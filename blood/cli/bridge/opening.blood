@@ -1,0 +1,34 @@
+/// What a client says first, on its way through the bridge: its `HELLO` gets the origin that ssh names.
+namespace phux.bridge
+
+pub struct Opening {
+    origin: Option<wire.SshOrigin> = .None,
+    /// What came of a frame that is not whole yet.
+    priv held: std.bytes.Bytes,
+    priv is_over: bool = false,
+}
+
+pub fn Opening.of(move origin: Option<wire.SshOrigin>) -> Opening { Opening { origin, held: std.bytes.Bytes.new() } }
+
+/// Takes what the client said, and puts what goes on behind `to`. After the `HELLO` that is everything.
+pub fn Opening.takes(mut o: Opening, bytes: [u8], mut to: std.bytes.Bytes) {
+    if o.is_over { to.push_bytes(bytes); return }
+    o.held.push_bytes(bytes)
+    while !o.is_over && o.passes(mut to) {}
+    if o.is_over { to.push_bytes(o.held.view_of()); o.held.clear() }
+}
+
+/// Lets the next frame go on, if it is whole. A client may ask whether anybody is there before it says who it is. What is
+/// no frame goes as it is, and the server says what is wrong with it.
+priv fn Opening.passes(mut o: Opening, mut to: std.bytes.Bytes) -> bool {
+    let n = match try wire.frame_len(o.held.view_of(), wire.MAX_PRE_HELLO_FRAME_LEN) {
+        .Ok(.Some(n)) => n,
+        .Ok(.None) => return false,
+        .Err(_) => { o.is_over = true; return true },
+    }
+    let frame = o.held.view_of()[..n]
+    o.is_over = frame[wire.LENGTH_PREFIX_LEN] != client.Ping.byte()
+    if o.is_over && wire.stamped(frame, o.origin) is .Some(new) { to.push_bytes(new.view_of()) } else { to.push_bytes(frame) }
+    o.held.consume(n)
+    true
+}

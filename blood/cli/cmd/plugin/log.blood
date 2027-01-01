@@ -21,6 +21,7 @@ priv fn log(c: Log, mut out: phux.Out) needs { phux.Io } fails { config.Trouble 
 
 /// What the server wrote of a program that it keeps running has a note, and no exit code.
 pub fn has_failed(r: plugin.RunRecord) -> bool {
+    if r.has_only_started() { return false }
     if r.kind != "startup" || r.error is .Some(_) { return !r.is_good() }
     !["started", "stopped", "exited 0 (not restarting)"].any({ fine => r.note == .Some(fine.clone()) })
 }
@@ -29,6 +30,7 @@ priv fn print(r: plugin.RunRecord, mut out: phux.Out) needs { phux.Io } {
     let name = if r.kind != "hook" && r.plugin_id is .Some(id) { "${id}/${r.name}" } else { r.name.clone() }
     let start = "${when(r.at_unix_ms)}  ${r.kind}${" ".repeat(6 - std.num.min(6, r.kind.len()))}  ${name}"
     if r.kind == "startup" { out.line("${start}  ${r.note ?? ""}"); return }
+    if r.has_only_started() { out.line("${start}  started"); return }
     out.line("${start}  ${how(r)}  ${r.duration_ms}ms")
     if r.is_good() { return }
     if r.error is .Some(why) { out.line("    ${why}"); return }

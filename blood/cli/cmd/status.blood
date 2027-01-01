@@ -35,7 +35,7 @@ pub struct Running {
     pub remote_listeners: Vec<std.json.Value>,
     /// Why this server can have none.
     pub remote_unavailable: Option<str> = .None,
-    /// A 1.x server beside this one. How much is in it is not known yet.
+    /// A 1.x server beside this one, and what came along from it when this one began.
     pub old_server: Option<std.json.Value> = .None,
     pub came_along: Option<std.json.Value> = .None,
     pub pane_problem: Option<str> = .None,
@@ -96,6 +96,7 @@ pub fn run(c: Status, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Re
             pid: l.pid(), socket: l.socket.clone(), host: host.name.clone(), protocol: phux.version.theirs(l), client_protocol: phux.version.ours(),
             server_version: l.version(), client_version: phux.update.own_label(), clients: attached.len(), sessions: all, keep_awake: awake, remote_listeners: listeners.listeners, remote_unavailable: if listeners.unavailable.is_empty() { .None } else { .Some(listeners.unavailable.clone()) },
             old_server: if phux.old.beside(l.socket) is .Some(b) { .Some(b.document()) } else { .None },
+            came_along: phux.old.came_document(l.socket),
             pane_problem: problem,
         })
         return 0
