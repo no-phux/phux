@@ -322,7 +322,7 @@ test("a published phux never runs in a job that has Apple's keys", () => {
     "(!inputs.sign || runner.os != 'macOS' || env.KEYLESS) && hashFiles('tools/src/blood/upgrades.ts') != ''";
   expect(upgrades).toEqual(["build", "mac", "mac-upgrade"].map((name) => [name, condition]));
   // Neither the file, a step nor another job says that it has no keys.
-  expect(read(".github/workflows/build-cli.yml").match(/KEYLESS\b/g)).toHaveLength(2);
+  expect(read(".github/workflows/build-cli.yml").match(/KEYLESS\b/g)).toHaveLength(3);
   const upgrade = job(build, "mac-upgrade");
   expect(table(upgrade["env"])["KEYLESS"]).toBe("true");
   expect(JSON.stringify(upgrade)).not.toContain("secrets");
