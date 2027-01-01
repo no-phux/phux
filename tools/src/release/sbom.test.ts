@@ -7,23 +7,35 @@ import { list, str, table } from "../lib/value.ts";
 import { completed, FONTS } from "./sbom.ts";
 
 const CRATES = {
-  metadata: { component: { "bom-ref": "phux", name: "phux" } },
+  metadata: { component: { "bom-ref": "edge", name: "phux-pairing" } },
   components: [{ "bom-ref": "tokio", name: "tokio" }],
-  dependencies: [{ ref: "phux", dependsOn: ["tokio"] }, { ref: "tokio" }],
+  dependencies: [{ ref: "edge", dependsOn: ["tokio"] }, { ref: "tokio" }],
 };
 const whole = completed(CRATES, "2.0.3");
 const parts = list(whole["components"]).map(table);
 const names = parts.map((part) => str(part["name"]));
 
-test("it names the engine, the terminal client, the page, Blood and the fonts beside the crates", () => {
-  const wanted = ["tokio", "engine", "bphux", "web", "blood", "vt", "ui.tokens"];
+test("it is of phux, and names its packages, the edge with its crates, what is in C, Blood and the fonts", () => {
+  const wanted = [
+    "phux-edge",
+    "tokio",
+    "phuxd",
+    "engine",
+    "bphux",
+    "web",
+    "SQLite",
+    "Lua",
+    "blood",
+    "vt",
+  ];
+  expect(table(whole["metadata"])["component"]).toMatchObject({ name: "phux", version: "2.0.3" });
   for (const name of [...wanted, ...FONTS.map((font) => font.name)]) expect(names).toContain(name);
 });
 
 test("each part has a licence, and a name of its own that something needs", () => {
   const refs = parts.map((part) => part["bom-ref"]);
   expect(new Set(refs).size).toBe(refs.length);
-  for (const part of parts.slice(1)) expect(part["licenses"]).not.toBeEmpty();
+  for (const part of parts.slice(2)) expect(part["licenses"]).not.toBeEmpty();
   const needed = list(whole["dependencies"]).flatMap((one) => list(table(one)["dependsOn"]));
   expect(new Set(needed)).toEqual(new Set(refs));
 });
@@ -38,5 +50,5 @@ test("no font is in the page that is not in the list", () => {
 
 test("the release publishes the whole list", () => {
   const release = readFileSync(repoPath(".github/workflows/release.yml"), "utf8");
-  expect(release).toContain('release-sbom crates/phux/sbom.json "$TAG"');
+  expect(release).toContain('release-sbom crates/phux-pairing/sbom.json "$TAG"');
 });
