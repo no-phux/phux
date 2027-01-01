@@ -24,6 +24,17 @@ test "a vendor that wants less is left alone, and what was read stays" {
     }
 }
 
+test "a clock that was ahead and is right again holds nobody up" {
+    let now: i64 = 1000000000
+    let ahead = now + 86400000
+    assert !(State { last_run_ms: ahead }).ran_just_now(now)
+    assert (State { last_run_ms: now - 5000 }).ran_just_now(now)
+    assert (Source { last_attempt_ms: ahead }).is_due(now, false)
+    assert (Source { retry_at_ms: ahead }).is_due(now, false)
+    assert !(Source { last_attempt_ms: now - 5000 }).is_due(now, false)
+    assert !(Source { retry_at_ms: now + 5000 }).is_due(now, true)
+}
+
 test "a refused sign-in says so, and an old reading is stale" {
     let s = Source {}
     let _ = s.takes(who(), .Ok([Window.long(10080, 5.0, .None)]), 1000)

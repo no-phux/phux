@@ -168,12 +168,13 @@ test "a run shows what was before the restart, and nothing of it if it begins as
             // It is kept once it is quiet, and then no more until something comes.
             s.all.truncate(1)
             s.clock.ns = 3 * QUIET_NS
-            assert s.keeps_lines(b.h.m).len() == 1 && s.all[0].owed.since is .None && s.keeps_lines(b.h.m).is_empty()
+            assert s.keeps_lines(b.h.m, 0).len() == 1 && s.all[0].owed.since is .None && s.keeps_lines(b.h.m, 0).is_empty()
             // What is not to be kept any more goes, though no output comes.
+            assert s.lines_until() is .None
             let _ = b.h.m.blocks.remove(one)
-            assert s.keeps_lines(b.h.m).is_empty() && s.lines_until() == Option.Some(3 * QUIET_NS + SWEEP_NS)
+            assert s.keeps_lines(b.h.m, 1).is_empty() && s.lines_until() == Option.Some(3 * QUIET_NS + SWEEP_NS)
             s.clock.ns += SWEEP_NS
-            assert s.keeps_lines(b.h.m).len() == 1 && s.lines_until() is .None
+            assert s.keeps_lines(b.h.m, 1).len() == 1 && s.lines_until() is .None
         })?
     }
 }

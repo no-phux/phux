@@ -27,6 +27,10 @@ test "a copy is kept whenever another program had the store, and the first one f
         let Folder { dir, path } = move new_place()?
         defer dir.close_quiet()
         Store.create(path, empty_seed(), NOW)?.close()
+        // No server had it yet.
+        let new = try_alone(path, own()?)?
+        assert new.kept is .None
+        new.failed()
         serves(path, false, "rust")?
         let was = files_beside(path)?
         let trial = try_alone(path, own()?)?

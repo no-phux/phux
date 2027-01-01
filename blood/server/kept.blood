@@ -70,6 +70,8 @@ pub struct Kept {
     /// The last commit in the store's journal.
     priv journal: u64,
     priv pending: Option<Pending> = .None,
+    /// How many changes came into the model.
+    pub landed: u64 = 0,
     priv after: std.BTreeMap<u64, After>,
     priv later: std.VecDeque<Later>,
     /// Requests of before that nobody knows the answer of.
@@ -269,6 +271,7 @@ pub fn Host.landed(mut h: Host, p: Pending) {
         if h.m.stops.get_cloned((block, run)) is .Some(stop) { h.carry_out(state.effect_of(h.m.host, stop), true) }
     }
     if p.done.replayed || p.done.deltas.is_empty() { return }
+    h.kept.landed += 1
     if p.done.receipt is .Some(row) { h.kept.young.note(row, h.at) }
     for one in p.homes { h.homes.insert((one.block, one.run), one.clone()) }
     h.tell(edge.Commit { done: p.done.clone(), ask: p.ask.clone(), at: p.at, after: h.m })

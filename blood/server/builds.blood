@@ -24,6 +24,7 @@ priv fn own_build(all: str) -> str needs { std.sys.Fs, std.os.Libc, Bsd } {
 
 /// A link more or less is no other file.
 pub fn build_of(is: std.sys.Stat) -> str { "${is.inode}-${is.len}-${is.modified.ns}" }
+pub fn built(path: str) -> Option<str> needs { std.os.Libc } { .Some(build_of(seen(path)?)) }
 
 /// The edge for this program. Who has one inside keeps it with this build, and there it is once `keeps_edge` was there.
 /// Else it is the one beside the program, unless there is another program in its place.

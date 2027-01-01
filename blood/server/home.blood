@@ -14,8 +14,9 @@ priv fn prepare(dir: str) -> str needs { std.sys.Fs, std.sys.Env, std.os.Libc } 
     let file = "$at/$STORE"
     if !(std.sys.Fs.exists(file) ?? false) {
         let others = std.sys.Fs.list(at) ?? { fail refused("$at can not be read") }
-        // A first start that was cut short leaves that.
-        if others.any({ one => one.name != CAME && one.name != BUILDS }) { fail refused("$at holds other files; the server needs a directory of its own") }
+        // A first start that was cut short leaves that, or what it was to become, and the builds come before the store.
+        others.retain { one => if one.name.starts_with(".$CAME.blood-tmp-") { std.sys.Fs.remove("$at/${one.name}") ?? {}; false } else { one.name != CAME && one.name != BUILDS } }
+        if !others.is_empty() { fail refused("$at holds other files; the server needs a directory of its own") }
     }
     file
 }
@@ -144,4 +145,5 @@ pub fn Host.after_restart(mut h: Host, goes_on: [(wire.BlockKey, wire.RunId)]) n
     h.says_who_is_away(all)
     h.waits_for_old_programs()
     h.begins_what_came()
+    h.names_what_is_over()
 }

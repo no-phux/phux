@@ -12,6 +12,8 @@ pub enum Scripting {
     Whoami(phux.whoami.Whoami),
     Man(phux.man.Man),
     @Family(with: true) Skill(phux.skill.Skill),
+    AgentsWorker(phux.stats.AgentsWorker),
+    HostWorker(phux.stats.host.Worker),
     @Family(with: true) Gone(phux.gone.Alone),
 }
 
@@ -26,6 +28,8 @@ pub fn Scripting.run(c: Scripting, mut out: Out) -> u8 needs { Io } fails { Refu
         .Whoami(one) => phux.whoami.run(one, mut out)?,
         .Man(one) => phux.man.run(one, mut out),
         .Skill(one) => phux.skill.run(one, mut out)?,
+        .AgentsWorker(one) => phux.stats.run(one.publish, mut out)?,
+        .HostWorker(one) => phux.stats.host.run(one, mut out)?,
         .Gone(one) => phux.gone.alone(one)?,
     }
 }

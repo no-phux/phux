@@ -143,7 +143,7 @@ pub fn Host.start_reviewed(mut h: Host, review: Review, said: creator.Reviewed) 
     let op: wire.Op = .RunAgain(review.op.clone())
     let beside = Beside { options: [said.options.clone()], runs: .Some(digest) }
     let .Some(client) = review.client else {
-        if said.needs_owner { h.name_stopped(row.key, said.summary) } else if !review.only_says { h.begins_again(row.key, move op, move beside) }
+        if said.needs_owner || review.only_says { h.name_stopped(row.key, said.summary) } else { h.begins_again(row.key, move op, move beside) }
         return
     }
     let .Some(ask) = review.ask else { return }
