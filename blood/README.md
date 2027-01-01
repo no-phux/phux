@@ -11,7 +11,7 @@ The parts of phux that are written in [Blood](https://github.com/anomalyco/blood
 | [`phone/`](./phone) | The mobile event loop and C interface | The iOS app and Android's opt-in native workspace |
 | [`desktop/`](./desktop/README.md) | The shared graphical workspace and desktop host | [`desktop/GAPS.md`](./desktop/GAPS.md) lists what is missing |
 | [`voice/`](./voice) | `phux-voice`, which turns speech into text with the engine of Hex (`.config/hex.json`) | Beside the desktop app; it speaks lines of JSON |
-| [`server/`](./server/README.md) | phux's server, which `phux server` in `cli/` is | In the works: sessions, terminals, creators and upgrades, on the Unix socket alone. `just server-judge` tries it |
+| [`server/`](./server/README.md) | phux's server, which `phux server` in `cli/` is | In the works: sessions, terminals, creators and upgrades, on the Unix socket alone. `just server-judge` tries it, and [SWITCH.md](./SWITCH.md) says what it still waits for |
 | [`config/`](./config) | phux's settings: every key with its default, check, help and reference; the files, and how one is written | For the server and commands in Blood; its tests compare it with what `phux config` said. `client/` still has its own |
 | [`plugin/`](./plugin) | Plugins: the reader and checker of `phux-plugin.toml`, the store with its lock file, getting one from git, and what is known of each | For the server and `phux plugin`. Its Carried service has files in the program, from `carried.c` |
 | [`lua/`](./lua) | What people and plugins write in Lua: the `rex` table, what a script may reach, its limits, and the programs it starts. Lua 5.1 itself is fetched (`.config/lua.json`) | For `phux lua`; no server runs Lua |
