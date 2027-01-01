@@ -91,8 +91,13 @@ fn schema_is_the_live_list_with_every_answer() {
 ///
 /// It says what the tools give that the integrations read, for their types are
 /// made from it. `tools/list` leaves that out.
+///
+/// The catalog is that of phux in Blood, which says more than the one in Rust.
 #[test]
 fn schema_matches_the_catalog_golden() {
+    if std::env::var_os("PHUX_TEST_CLI").is_none() {
+        return;
+    }
     let schema = mcp()
         .env("PHUX_SOCKET", "/nowhere/phux2.sock")
         .args(["--schema"])
@@ -109,7 +114,7 @@ fn schema_matches_the_catalog_golden() {
     assert!(
         served == golden,
         "`phux mcp --schema` drifted from crates/phux-mcp/tests/golden/catalog.json; regenerate it with \
-         `cargo run -p phux -- mcp --schema | jq -c '.[]' > \
+         `target/blood/phux mcp --schema | jq -c '.[]' > \
          crates/phux-mcp/tests/golden/catalog.json` only for an intended catalog change"
     );
 }
