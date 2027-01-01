@@ -87,8 +87,8 @@ pub enum Channel {
     Stable,
     /// The moving prerelease of green `main`.
     Next,
-    /// The moving prerelease of the green `BLOOD` branch: phux on the Blood
-    /// terminal engine, until that branch merges.
+    /// What next was called while phux 2.0 was made. It names builds that
+    /// are out; whoever has one [follows](Channel::follows) next.
     Blood,
     /// A numbered release a maintainer promoted for long-term support. Its
     /// manifest must carry a valid signature (docs/releasing.md#lts).
@@ -109,15 +109,31 @@ impl Channel {
         }
     }
 
-    /// Parse a channel name; `latest` is an alias for stable.
+    /// The channel somebody chose by that name; `latest` is an alias for
+    /// stable, and `blood` for next.
     #[must_use]
     pub fn parse(text: &str) -> Option<Self> {
         if text == "latest" {
             return Some(Self::Stable);
         }
+        Self::named(text).map(Self::follows)
+    }
+
+    /// The channel of exactly that name, as a build or a saved file has it.
+    #[must_use]
+    pub fn named(text: &str) -> Option<Self> {
         Self::ALL
             .into_iter()
             .find(|channel| channel.as_str() == text)
+    }
+
+    /// The channel that has the updates for this one.
+    #[must_use]
+    pub const fn follows(self) -> Self {
+        match self {
+            Self::Blood => Self::Next,
+            channel => channel,
+        }
     }
 
     /// Whether the channel publishes commits of a branch rather than numbered
