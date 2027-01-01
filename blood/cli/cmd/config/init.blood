@@ -25,7 +25,6 @@ pub struct Init {
 priv fn init(c: Init, mut out: phux.Out) -> u8 needs { phux.Io, plugin.Carried } fails { phux.Refusal } {
     let path = config.config_path()
     let text = try { if c.distro is .Some(name) { with_distro(name, path)? } else { config.starter(.None) } } catch { e => fail failed(e.text()) }
-    guarded(path)?
     let there = std.sys.Fs.exists(path) ?? false
     if there && !c.force { fail failed("${path} already exists; refusing to overwrite (use --force)") }
     try {
@@ -38,7 +37,7 @@ priv fn init(c: Init, mut out: phux.Out) -> u8 needs { phux.Io, plugin.Carried }
 
 priv fn with_distro(name: str, path: str) -> str needs { phux.Io, plugin.Carried } fails { config.Trouble } {
     let dirs = plugin.distro_dirs()
-    plugin.bring_distros(dirs, phux.VERSION)?
+    plugin.bring_distros(dirs, phux.VERSION, place.state_dir())?
     let layer = plugin.find_distro(name, dirs)?
     let text = config.starter(.Some(layer.clone()))
     let _ = config.load_text(text, path, config.Limits {}) catch { e => fail plugin.trouble("distro layer ${layer} does not produce a valid config: ${e.text()}") }

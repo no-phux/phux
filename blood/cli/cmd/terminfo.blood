@@ -7,7 +7,7 @@ namespace phux.terminfo
 /// output, cursor shapes and true colour. With `defaults.term = "auto"` (the default) new panes use it once `setup`
 /// has installed it, and xterm-256color until then.
 @derive(phux.Family)
-@phux.Family(name: "terminfo", heading: "Maintain", order: 131, examples: "phux terminfo setup\nphux terminfo status --json\nphux terminfo host mini")
+@phux.Family(name: "terminfo", heading: "Maintain", order: 125, examples: "phux terminfo setup\nphux terminfo status --json\nphux terminfo host mini")
 pub enum Terminfo { Host(Host), Setup(Setup), Show(ShowSource), Status(Status) }
 
 /// Install xterm-phux on another machine over ssh

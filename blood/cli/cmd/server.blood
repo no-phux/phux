@@ -9,7 +9,7 @@ namespace phux.server
 /// This is a phux 2.0 server, unless `--socket` or `PHUX_SOCKET` names a `phux.sock`: that is a 1.x one. A command of 1.x
 /// that is gone in 2.0 says what to do instead.
 @derive(phux.Family)
-@phux.Family(name: "server", heading: "Maintain", order: 111)
+@phux.Family(name: "server", heading: "Machines", order: 81)
 pub enum Servers { @phux.Family(itself: true) Serve(Serve), Permissions(Permissions), Restart(Restart), Restore(Restore), Stop(Stop) }
 
 /// Run a server in the foreground
@@ -20,7 +20,7 @@ pub enum Servers { @phux.Family(itself: true) Serve(Serve), Permissions(Permissi
 /// This is a phux 2.0 server, unless `--socket` or `PHUX_SOCKET` names a `phux.sock`: that is a 1.x one. A command of 1.x
 /// that is gone in 2.0 says what to do instead.
 @derive(phux.Verb)
-@phux.Verb(name: "server", heading: "Maintain", order: 111,
+@phux.Verb(name: "server", heading: "Machines", order: 81,
     examples: "phux server\nphux server --log-level debug\nphux server --ensure\nphux server --quic 0.0.0.0:8788",
     after: "See also: `phux service` keeps a server running across logout and reboot.")
 pub struct Serve {

@@ -10,10 +10,11 @@ priv fn save(path: str, change: str -> Result<str, config.Trouble>) needs { phux
 }
 
 priv fn link(c: Link, mut out: phux.Out) needs { phux.Io } fails { config.Trouble } {
+    let path = config.config_path()
     let m = plugin.load(c.manifest, phux.VERSION) catch { e => fail plugin.trouble("could not load ${c.manifest}: ${e.text()}") }
+    config.Document.open(path, false)?.close()
     plugin.move_state(m.root, m.id, place.state_dir())?
     let on = !c.disabled
-    let path = config.config_path()
     let said = plugin.path_said(m.path, path)
     let old: Option<str> = .None
     for h in known()?.held()? { if h.manifest.id == m.id { old = .Some(h.at.clone()); break } }
@@ -70,7 +71,7 @@ priv fn with_switch(text: str, name: str, on: bool) -> str fails { config.Troubl
 /// Its switch is a key of its own. What it runs from has to be there before the server looks.
 priv fn switch_own(path: str, name: str, on: bool, mut out: phux.Out) needs { phux.Io, plugin.Carried } fails { config.Trouble } {
     save(path, { text => try with_switch(text, name, on) })?
-    if on && plugin.own_root() is .Some(root) { plugin.bring_held(root, phux.VERSION)? }
+    if on && plugin.own_root() is .Some(root) { plugin.bring_held(root, phux.VERSION, place.state_dir())? }
     ring(mut out, out.json)
     if out.json { out.answer(OnePlugin { builtin: .Some(OwnOne { name: name.clone(), enabled: on }) }) } else { out.line("built-in plugin ${name} ${word_of(on)}") }
 }

@@ -12,7 +12,7 @@ pub enum Report { @phux.Family(itself: true) All(All), New(New), Show(Show) }
 /// writes a logs-and-version bundle; the TUI action `report-bug` (`C-a B`) also includes the live session, pane, and
 /// screen.
 @derive(phux.Verb, Copy)
-@phux.Verb(name: "report", heading: "Maintain", order: 118, alone: true,
+@phux.Verb(name: "report", also: "bug", heading: "Maintain", order: 113, alone: true,
     examples: "phux report\nphux report new \"attach hangs after sleep\"\nphux report show")
 pub struct All {
     @phux.Verb(with: true)

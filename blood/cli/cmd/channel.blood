@@ -7,7 +7,7 @@ namespace phux.channel
 /// `main`; `phux channel blood` has the newest of phux, with its desktop app; `phux channel latest` (also `stable`) the
 /// numbered releases. Switching persists the choice and updates as `phux update --channel` does.
 @derive(phux.Verb, Copy)
-@phux.Verb(name: "channel", heading: "Maintain", order: 114, examples: "phux channel\nphux channel next")
+@phux.Verb(name: "channel", heading: "Maintain", order: 118, examples: "phux channel\nphux channel next")
 pub struct Channel {
     /// Channel to follow. Omit to report the current rail without changing it.
     @phux.Verb(value: "CHANNEL")

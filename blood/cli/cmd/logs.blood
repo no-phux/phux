@@ -7,7 +7,7 @@ namespace phux.logs
 /// size, and age. `--server` tails the server log and `--client` the newest client log. `--json` prints the inventory
 /// only; it cannot combine with a tail.
 @derive(phux.Verb, Copy)
-@phux.Verb(name: "logs", heading: "Maintain", order: 116, alone: true,
+@phux.Verb(name: "logs", heading: "Maintain", order: 112, alone: true,
     examples: "phux logs\nphux logs --server -f\nphux logs --client -n 50")
 pub struct Logs {
     /// Tail the canonical server log.

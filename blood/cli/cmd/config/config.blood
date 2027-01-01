@@ -6,7 +6,7 @@ namespace phux.cfg
 /// Defaults ship in the binary and your `config.toml` is a sparse overlay on top. These subcommands never touch a
 /// running server, except `reload`, which signals attached clients to re-read their config.
 @derive(phux.Family)
-@phux.Family(name: "config", heading: "Maintain", order: 120,
+@phux.Family(name: "config", heading: "Maintain", order: 114,
     examples: "phux config check\nphux config show\nphux config reload\nphux config init")
 pub enum Cfg {
     Agents(Agents),

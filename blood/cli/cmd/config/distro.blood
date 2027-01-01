@@ -64,7 +64,7 @@ priv fn distro(c: Distro, mut out: phux.Out) -> u8 needs { phux.Io, plugin.Carri
             .Current(_) => { let path = config.config_path(); chosen(path, plugin.chosen_distro(path)?, false, mut out) },
             .Use(one) => {
                 let dirs = plugin.distro_dirs()
-                plugin.bring_distros(dirs, phux.VERSION)?
+                plugin.bring_distros(dirs, phux.VERSION, place.state_dir())?
                 distro_set(.Some(plugin.find_distro(one.spec, dirs)?), mut out)?
             },
             .Off(_) => distro_set(.None, mut out)?,
@@ -75,7 +75,7 @@ priv fn distro(c: Distro, mut out: phux.Out) -> u8 needs { phux.Io, plugin.Carri
 
 priv fn distro_list(mut out: phux.Out) needs { phux.Io, plugin.Carried } fails { config.Trouble } {
     let dirs = plugin.distro_dirs()
-    plugin.bring_distros(dirs, phux.VERSION)?
+    plugin.bring_distros(dirs, phux.VERSION, place.state_dir())?
     let all = plugin.distros(dirs)?
     if out.json { out.answer(Distros { distros: [OneDistro { name: d.name.clone(), path: d.path.clone() } for d in all], search_dirs: dirs }); return }
     let table = phux.Table.of(["DISTRO", "PATH"])

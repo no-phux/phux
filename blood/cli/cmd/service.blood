@@ -7,7 +7,7 @@ namespace phux.service
 /// rebooted host comes back with a server. A restarted server keeps its sessions; `phux restore` relaunches their
 /// processes.
 @derive(phux.Family)
-@phux.Family(name: "service", heading: "Maintain", order: 112,
+@phux.Family(name: "service", heading: "Machines", order: 82,
     examples: "phux service install\nphux service status\nphux service logs -f",
     after: "See also: `phux server` runs a server in the foreground.")
 pub enum Service { Install(Install), Start(Start), Reconcile(Reconcile), Uninstall(Uninstall), Status(Status), Logs(Logs), PruneLogs(PruneLogs) }

@@ -27,12 +27,12 @@ pub fn packages(rows: Vec<Row>, all: Vec<Configured>, version: str) -> Packages 
     defer if move fence is .Some(fd) { std.sys.Fs.close_quiet(move fd) }
     let path = std.path.join(root, LOCK)
     no_journal(root)?
-    let text = text_or_empty(path)?
+    let text = record(path)?
     let shelf = Shelf { owner: std.path.parent(plugins) ?? "/", root, lock: parse_lock(text, path)?, text }
     let out = Packages { facts: [], notes: [], manifests: Map.new() }
     for r in rows { shelf.look(r, version, mut out) }
     no_journal(shelf.root)?
-    if text_or_empty(path)? != shelf.text { fail trouble("package store changed during observation; retry") }
+    if record(path)? != shelf.text { fail trouble("package store changed during observation; retry") }
     let again = [Configured { at: p.at.clone(), enabled: p.enabled, manifest: try load(p.at, version) } for p in all]
     if source_json(catalog(again)) != source_json(rows) { fail trouble(TOO_LATE) }
     out
@@ -48,6 +48,12 @@ priv fn held_to_read(path: str) -> Option<std.os.Fd> needs { std.sys.Fs } fails 
         fail trouble("package writer busy or unavailable: ${if e.kind is .WouldBlock { "lock acquisition failed because the operation would block" } else { config.io_reason(e) }}")
     }
     .Some(move fd)
+}
+
+/// A file of the store. Another kind could keep who reads it waiting for ever.
+priv fn record(path: str) -> str needs { std.sys.Fs } fails { config.Trouble } {
+    if (try std.sys.Fs.lstat(path)) is .Ok(about) && !(about.kind is .File) { fail trouble("package record is not a regular file: ${path}") }
+    text_or_empty(path)?
 }
 
 priv fn no_journal(root: str) needs { std.sys.Fs } fails { config.Trouble } {

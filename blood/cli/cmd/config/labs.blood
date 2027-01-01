@@ -107,7 +107,6 @@ priv fn state_word(value: Option<bool>) -> str { match value { .Some(true) => "o
 
 priv fn lab_write(key: str, value: Option<bool>, when: str, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
     let path = config.config_path()
-    guarded(path)?
     let edit: config.Edit = if value is .Some(on) { .Set(.Bool(on)) } else { .Unset }
     let _ = try { config.write_edit(path, key, edit)? } catch { e => fail invalid(e.text(), LABS_HELP) }
     if out.json { out.line(std.json.encode(LabSaved { key: key.clone(), value, message: when.clone() })); return 0 }

@@ -7,7 +7,7 @@ namespace phux.audit
 /// directory. `tail` prints the newest records; `verify` checks the chain and every signature. Both work with no
 /// server running.
 @derive(phux.Family, Copy)
-@phux.Family(name: "audit", heading: "Maintain", order: 119, alone: true,
+@phux.Family(name: "audit", heading: "Maintain", order: 122, alone: true,
     examples: "phux audit tail\nphux audit verify")
 pub enum Audit { Tail(Tail), Verify(Verify) }
 
