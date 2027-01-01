@@ -22,6 +22,7 @@ judges = [
   "lifecycle_e2e::host_add_e2e::live_server::a_server_made_local_lets_nobody_in_after_an_upgrade",
   "lifecycle_e2e::host_add_e2e::live_server::host_add_opens_a_listener_on_a_server_already_running_there",
   "lifecycle_e2e::host_add_e2e::live_server::host_add_without_a_port_takes_the_next_free_one",
+  "lifecycle_e2e::pane_scope_e2e::a_pane_runs_in_its_own_systemd_scope",
   "lifecycle_e2e::pair_enable_e2e::pair_enable_writes_paired_mode_and_mints",
   "lifecycle_e2e::remote_session_verbs_e2e::session_verbs_create_list_rename_and_kill_over_remote",
   "lifecycle_e2e::ssh_bootstrap_e2e::bootstrap_prints_one_line_that_is_enough_to_dial",
