@@ -6,7 +6,9 @@
 
 mod by_address;
 mod pair;
+mod probe;
 mod revoke_satellite;
+mod run;
 mod sign_in;
 mod words;
 
@@ -43,6 +45,8 @@ fn form(words: Words) -> Option<(Form, Words)> {
         ("sign-in", "--ssh") => sign_in::over_ssh,
         ("sign-in", "--remote") => sign_in::adds,
         ("pair", _) => pair::run,
+        ("probe", _) => probe::run,
+        ("run", "--ssh") => run::run,
         ("start", _) => sign_in::starts,
         ("looks-again", "--ssh") => sign_in::looks_again,
         ("revoke-satellite", _) => revoke_satellite::run,

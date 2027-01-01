@@ -25,6 +25,13 @@ line on stdout is the answer:
 **On the records**, with one line of JSON as the answer, or `{"error":{"code":…,"message":…,"hint":…}}` and an exit code
 that is not 0: `revoke-satellite -- NAME` says `{"revoked":N}`, how many keys that computer had here.
 
+**On other computers**, with the same kind of answer:
+
+| Words | The answer |
+| --- | --- |
+| `probe -- NAME ENDPOINT` | `{"answers":true,"why":null}`, or `false` and why not. It dials that address (`quic://HOST:PORT`) once with the token, the pins and the key that NAME has now. |
+| `run --ssh DESTINATION -- COMMAND` | `{"code":0,"signal":null,"stdout":"…","stderr":"…"}`, whatever became of the command there; 255 is that of ssh. COMMAND is one word, for the shell there, and reads what this reads, which is 64 KiB at most. 1 MiB of each output is kept. |
+
 A token for an address comes in `PHUX_EDGE_TOKEN`, and a link from `phux pair` in `PHUX_EDGE_CODE`, never in the words,
 which every program here can read. Both are out of the environment before ssh or anything else is started. A word that is
 not known ends it with 2, and nothing was done.

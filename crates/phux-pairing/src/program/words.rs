@@ -28,10 +28,13 @@ impl Words {
 
     /// The value behind `name`.
     pub(super) fn value(&mut self, name: &str) -> Result<Option<String>, String> {
-        let Some(at) = self.left.iter().position(|word| word == name) else {
+        let Some(at) = self.left[..self.flags()]
+            .iter()
+            .position(|word| word == name)
+        else {
             return Ok(None);
         };
-        if at + 1 == self.left.len() {
+        if at + 1 >= self.flags() {
             return Err(format!("`{name}` needs a value"));
         }
         self.left.remove(at);
@@ -47,22 +50,36 @@ impl Words {
 
     /// Whether `name` is there. After every [`Self::value`], which may be that word.
     pub(super) fn is(&mut self, name: &str) -> bool {
-        let at = self.left.iter().position(|word| word == name);
+        let flags = &self.left[..self.flags()];
+        let at = flags.iter().position(|word| word == name);
         at.map(|at| self.left.remove(at)).is_some()
     }
 
-    /// The one word that is left, which names `what`. Behind `--` it may look like
-    /// a flag.
-    pub(super) fn one(mut self, what: &str) -> Result<String, String> {
+    /// The one word that is left, which names `what`.
+    pub(super) fn one(self, what: &str) -> Result<String, String> {
+        let [word] = self.names(what)?;
+        Ok(word)
+    }
+
+    /// The words that are left, which are `what`. Behind `--` they may look like
+    /// flags.
+    pub(super) fn names<const N: usize>(mut self, what: &str) -> Result<[String; N], String> {
         if self.left.first().is_some_and(|word| word == "--") {
             self.left.remove(0);
         } else if let Some(flag) = self.left.iter().find(|word| word.starts_with('-')) {
             return Err(format!("`{flag}` is not known to `{}`", self.form));
         }
-        match self.left.pop() {
-            Some(word) if self.left.is_empty() && !word.is_empty() => Ok(word),
-            _ => Err(format!("`{}` needs {what}, and nothing else", self.form)),
-        }
+        let names: Result<[String; N], _> = self.left.try_into();
+        names
+            .ok()
+            .filter(|names| !names.iter().any(String::is_empty))
+            .ok_or_else(|| format!("`{}` needs {what}, and nothing else", self.form))
+    }
+
+    /// What is in front of `--` alone: what is behind it is no flag.
+    fn flags(&self) -> usize {
+        let end = self.left.iter().position(|word| word == "--");
+        end.unwrap_or(self.left.len())
     }
 
     /// Nothing may be left.
@@ -114,6 +131,11 @@ mod tests {
         assert!(words(&["start", "-a"]).one("a computer").is_err());
         let dashed = words(&["start", "--", "-a"]).one("a computer");
         assert_eq!(dashed.as_deref(), Ok("-a"));
+        let mut named = words(&["ask", "--to", "a", "--", "--to", "b"]);
+        assert_eq!(named.needs("--to").as_deref(), Ok("a"));
+        assert!(!named.is("--to"));
+        let both = named.names("two words");
+        assert_eq!(both, Ok(["--to".to_owned(), "b".to_owned()]));
         let ended = words(&["pipe", "--new"]).end();
         assert!(ended.is_err_and(|why| why.contains("--new")));
     }

@@ -28,6 +28,7 @@ case \"$*\" in
 *gone*) echo 'connect to host gone: No route to host' >&2; exit 255 ;;
 *bootstrap*) echo 'no such command' >&2; exit 2 ;;
 *stdio-bridge*) exec /bin/cat ;;
+*count*) wc -l; echo done >&2; exit 3 ;;
 esac
 ";
         std::fs::write(&ssh, script)?;
@@ -106,6 +107,30 @@ fn an_address_is_called_or_refused_in_a_line() -> Tested {
     Ok(())
 }
 
+/// As after Ctrl-C, which a shell may have let it ignore.
+#[test]
+fn whoever_hangs_up_is_called_for_no_longer() -> Tested {
+    let home = Home::new()?;
+    // Who is asked here never answers.
+    let silent = std::net::UdpSocket::bind("127.0.0.1:0")?;
+    let at = silent.local_addr()?.to_string();
+    for said in [&b""[..], b"hello"] {
+        let (mut near, its_end) = UnixStream::pair()?;
+        let mut edge = home.edge(&["pipe", "--quic", &at]);
+        let mut child = edge.stdin(Stdio::from(OwnedFd::from(its_end))).spawn()?;
+        drop(edge);
+        silent.set_read_timeout(Some(Duration::from_secs(20)))?;
+        silent.recv_from(&mut [0; 2048])?;
+        near.write_all(said)?;
+        assert!(child.try_wait()?.is_none());
+        drop(near);
+        let since = std::time::Instant::now();
+        assert!(child.wait()?.success());
+        assert!(since.elapsed() < Duration::from_secs(3));
+    }
+    Ok(())
+}
+
 #[test]
 fn a_first_meeting_says_which_way_it_is_from_now_on() -> Tested {
     let home = Home::new()?;
@@ -180,6 +205,51 @@ fn pairing_answers_on_its_socket_alone() -> Tested {
     Ok(())
 }
 
+#[test]
+fn a_command_runs_on_another_computer() -> Tested {
+    let home = Home::new()?;
+    let given = home.0.path().join("given");
+    std::fs::write(&given, "one\ntwo\n")?;
+    let mut run = home.edge(&["run", "--ssh", "box", "--", "count -l; exit 3"]);
+    let done = run.stdin(std::fs::File::open(&given)?).output()?;
+    assert!(done.status.success(), "{done:?}");
+    let want = json!({"code": 3, "signal": null, "stdout": "2\n", "stderr": "done\n"});
+    assert_eq!(answer(&done)?, want);
+    let gone = home
+        .edge(&["run", "--ssh", "gone", "--", "true"])
+        .output()?;
+    assert_eq!(answer(&gone)?["code"], 255);
+    Ok(())
+}
+
+#[test]
+fn an_address_of_one_that_was_added_is_asked() -> Tested {
+    let home = Home::new()?;
+    let nobody = home.edge(&["probe", "--", "box", "quic://127.0.0.1:1"]);
+    let nobody = { nobody }.output()?;
+    assert_eq!(nobody.status.code(), Some(1));
+    assert!(answer(&nobody)?["error"]["message"].is_string());
+    let token = home.0.path().join("token");
+    std::fs::write(&token, "00".repeat(32))?;
+    std::fs::set_permissions(&token, std::fs::Permissions::from_mode(0o600))?;
+    let config = format!(
+        "[[remote]]\nname = \"box\"\nendpoint = \"ssh://box\"\ntoken-file = \"{}\"\n",
+        token.display()
+    );
+    std::fs::write(home.0.path().join("config/phux/config.toml"), config)?;
+    let silent = std::net::UdpSocket::bind("127.0.0.1:0")?;
+    let at = format!("quic://{}", silent.local_addr()?);
+    for at in [at.as_str(), "ssh://box"] {
+        let mut asked = home.edge(&["probe", "--", "box", at]);
+        let asked = asked.env("PHUX_DIRECT_PROBE_TIMEOUT_MS", "300").output()?;
+        assert!(asked.status.success(), "{asked:?}");
+        let said = answer(&asked)?;
+        assert_eq!(said["answers"], false);
+        assert!(said["why"].is_string());
+    }
+    Ok(())
+}
+
 /// Nothing is done by half when a word is not known.
 #[test]
 fn words_that_are_not_known_end_it() -> Tested {
@@ -191,6 +261,9 @@ fn words_that_are_not_known_end_it() -> Tested {
         &["sign-in", "--ssh", "box", "--new"],
         &["sign-in", "--remote"],
         &["start"],
+        &["run", "--ssh", "box", "--", "a", "b"],
+        &["run", "--ssh", "-oProxyCommand=id", "--", "a"],
+        &["probe", "--", "box"],
         &["pair", "more"],
         // Without a socket there is nobody to answer.
         &["pair"],
