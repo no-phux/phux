@@ -1,0 +1,52 @@
+/// Builds a package where it was unpacked, and puts it in the store.
+namespace plugin
+
+priv const BUILD_PATIENCE: u64 = 300
+priv const BUILD_SAYS: Room = Room { out: 67108864, err: 67108864 }
+
+/// The steps as a person sees them before one runs. Nothing in them can draw on the terminal.
+pub fn steps_said(steps: Vec<Build>) -> str {
+    let all = [
+        {
+            let words = std.text.join([config.escaped(w) for w in s.command], " ")
+            if s.platforms is .Some(on) { "platforms=[${std.text.join([config.escaped(p.label()) for p in on], " ")}] ${words}" } else { words }
+        } for s in steps
+    ]
+    std.text.join(all, "; ")
+}
+
+/// Runs the build steps in the unpacked package. The steps were agreed to, so they and the id must still be the same.
+pub fn Fetched.build(mut f: Fetched, reference: str, state: str, version: str) needs { Runs } fails { config.Trouble } {
+    let m = f.manifest.clone()
+    for i in 0..m.build.len() { if allowed_here(m.build[i].platforms) { m.run_step(i, state)? } }
+    let built = fetched_manifest(f.staged.root, reference, version)?
+    if built.id != m.id { fail trouble("build changed the plugin id; refusing publication") }
+    if steps_digest(built.build) != steps_digest(m.build) { fail trouble("build changed its approved build steps; refusing publication") }
+    f.manifest = built
+}
+
+priv fn Manifest.run_step(m: Manifest, i: u64, state: str) needs { Runs } fails { config.Trouble } {
+    let words = m.build[i].command.clone()
+    let label = "build step ${i + 1} (${std.text.join(words, " ")})"
+    let cmd = std.sys.argv_command(words)
+    cmd.cwd = m.root.clone()
+    cmd.env = .Some(env_with([("PHUX_PLUGIN_ID", m.id.clone()), ("PHUX_PLUGIN_ROOT", m.root.clone()), ("PHUX_PLUGIN_STATE", state_of(state, m.id))]))
+    let ran = run_to_end(cmd, BUILD_PATIENCE * 1000000000, BUILD_SAYS) catch { e => { fail trouble("${label} could not run: ${config.io_reason(e)}") } }
+    let code = match ran.how {
+        .Ended(.Some(0)) => return,
+        .TooSlow => { fail trouble("${label} timed out after ${BUILD_PATIENCE}s") },
+        .Ended(.Some(n)) => "${n}",
+        _ => "unknown",
+    }
+    fail trouble("${label} failed with exit code ${code}\nstdout: ${ran.out.trim()}\nstderr: ${ran.err.trim()}")
+}
+
+/// Puts it in the store. Says what it is there, and how `plugins.lock` names it.
+pub fn Fetched.keep(f: Fetched, s: Source, plugins: str, version: str) -> (Manifest, Locked) needs { std.sys.Fs } fails { config.Trouble } {
+    let (to, digest) = publish(plugins, f.manifest.id, f.staged)?
+    let m = fetched_manifest(to, s.reference(), version)?
+    (m.clone(), Locked {
+        id: m.id.clone(), source: s.kind, reference: s.reference(), branch: s.rev.clone(), subdir: s.subdir.clone(), rev: f.rev.clone(),
+        build_steps: steps_digest(f.manifest.build), source_digest: .Some(f.source_digest.clone()), content_digest: .Some(digest), directory: .Some(to[plugins.len() + 1..].clone()),
+    })
+}

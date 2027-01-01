@@ -1,0 +1,115 @@
+/// A manifest as JSON, for scripts and for a report that two programs compare.
+namespace plugin
+
+pub fn Manifest.json(m: Manifest) -> std.json.Value {
+    let o = std.json.object()
+    o.push("id", text(m.id))
+    o.push("name", text(m.name))
+    o.push("version", text(m.version))
+    o.push("min_phux_version", text(m.min_phux_version))
+    o.push("description", text_or_null(m.description))
+    if m.command is .Some(_) { o.push("command", text_or_null(m.command)) }
+    o.push("manifest_path", text(m.path))
+    o.push("plugin_root", text(m.root))
+    o.push("platforms", config.Setting.write(m.platforms))
+    o.push("build", config.Setting.write(m.build))
+    o.push("agents", config.Setting.write(m.agents))
+    o.push("actions", config.Setting.write(m.actions))
+    o.push("events", config.Setting.write(m.events))
+    o.push("panes", config.Setting.write(m.panes))
+    o.push("links", config.Setting.write(m.links))
+    o.push("profiles", config.Setting.write(m.profiles))
+    o.push("widgets", listed_json([w.json() for w in m.widgets]))
+    o.push("sidebar", config.Setting.write(m.sidebar))
+    o.push("themes", config.Setting.write(m.themes))
+    o.push("startup", listed_json([m.startup_json(s) for s in m.startup]))
+    o.push("creators", config.Setting.write(m.creators))
+    o.push("talks", config.Setting.write(m.talks))
+    o.push("ui", config.Setting.write(m.ui))
+    o.push("skipped", config.Setting.write(m.skipped))
+    o.finish()
+}
+
+pub fn text(value: str) -> std.json.Value { .Str { value: value.clone() } }
+
+pub fn listed_json(all: Vec<std.json.Value>) -> std.json.Value {
+    let out: buf<std.json.Value> = std.buf.new()
+    for v in all { std.buf.push(mut out, v.clone()) }
+    .List { items: out }
+}
+
+/// Its options stand in a record of their own, sorted.
+pub fn Widget.json(w: Widget) -> std.json.Value {
+    let names = [key.clone() for (key, _) in w.options.all]
+    names.sort()
+    let opts = std.json.object()
+    for name in names { if w.options.get(name) is .Some(value) { opts.push(name, config.Setting.write(value)) } }
+    let o = std.json.object()
+    o.push("id", text(w.id))
+    o.push("slot", config.Setting.write(w.slot))
+    o.push("kind", text(w.kind))
+    o.push("opts", opts.finish())
+    o.finish()
+}
+
+/// A program that is a Lua script also says which one, and what it may reach.
+priv fn Manifest.startup_json(m: Manifest, s: Startup) -> std.json.Value {
+    let o = std.json.object()
+    o.push("id", text(s.id))
+    o.push("platforms", config.Setting.write(s.platforms))
+    o.push("command", config.Setting.write(s.command))
+    if m.lua is .Some(lua) {
+        for script in lua.scripts {
+            if script.name.trim() != s.id { continue }
+            let one = std.json.object()
+            one.push("path", text(std.path.join(m.root, script.path.trim())))
+            one.push("capabilities", config.Setting.write(lua.capabilities))
+            o.push("lua", one.finish())
+        }
+    }
+    o.finish()
+}
+
+/// The rows as the server has them in its report, to see whether both mean the same.
+pub fn source_json(rows: Vec<Row>) -> std.json.Value {
+    let (each, entries, manifests): (Vec<std.json.Value>, Vec<std.json.Value>, Vec<std.json.Value>) = ([], [], [])
+    for r in rows {
+        each.push(r.json())
+        let .Some(m) = r.manifest else { continue }
+        for (part, said) in m.parts() {
+            let (o, what) = (std.json.object(), std.json.object())
+            what.push("kind", text(part.kind))
+            what.push("declaration", said)
+            o.push("id", part.json())
+            o.push("plugin_root", text(m.root))
+            o.push("contribution", what.finish())
+            entries.push(o.finish())
+        }
+        manifests.push(m.json())
+    }
+    let o = std.json.object()
+    o.push("rows", listed_json(each))
+    o.push("entries", listed_json(entries))
+    o.push("manifests", listed_json(manifests))
+    o.finish()
+}
+
+pub fn Part.json(p: Part) -> std.json.Value {
+    let o = std.json.object()
+    o.push("plugin", text(p.plugin))
+    o.push("local", text(p.name))
+    o.push("kind", text(p.kind))
+    o.finish()
+}
+
+priv fn Row.json(r: Row) -> std.json.Value {
+    let o = std.json.object()
+    o.push("manifest_path", text(r.at))
+    o.push("plugin_id", text_or_null(r.id))
+    o.push("enabled", .Bool { value: r.enabled })
+    o.push("status", text(r.standing.word()))
+    o.push("diagnostics", config.Setting.write(r.why))
+    o.push("invalid_contributions", config.Setting.write(r.invalid))
+    o.push("unavailable_contributions", listed_json([p.json() for p in r.unavailable]))
+    o.finish()
+}
