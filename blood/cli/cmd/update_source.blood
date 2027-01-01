@@ -6,7 +6,7 @@ namespace phux.update
 pub enum Source {
     /// The archive of a release, unpacked by the installer or by hand. Only here an update writes.
     Direct,
-    Homebrew, Cargo, Mise, Nix, Pacman, Apt, Dnf,
+    Homebrew, Mise, Nix, Pacman, Apt, Dnf,
     /// A checkout that somebody builds.
     Checkout,
     Unknown,
@@ -15,7 +15,7 @@ pub enum Source {
 /// As scripts know it.
 pub fn Source.name(s: Source) -> str {
     match s {
-        .Direct => "direct-release", .Homebrew => "homebrew", .Cargo => "cargo", .Mise => "mise", .Nix => "nix",
+        .Direct => "direct-release", .Homebrew => "homebrew", .Mise => "mise", .Nix => "nix",
         .Pacman => "pacman", .Apt => "apt", .Dnf => "dnf", .Checkout | .Unknown => "unknown",
     }
 }
@@ -36,7 +36,6 @@ pub fn Install.native(i: Install) -> Option<str> {
         .Pacman => .Some("sudo pacman -Syu"),
         .Apt => .Some("sudo apt update && sudo apt install --only-upgrade phux"),
         .Dnf => .Some("sudo dnf upgrade phux"),
-        .Cargo => .Some("from a phux checkout, with its terminal UI and its page for a browser:\n  export PHUX_BLOOD_CLIENT=\"$$PWD/target/blood/release/bphux\" PHUX_WEB_PAGE=\"$$PWD/target/blood/web\"\n  nix develop -c bun tools/main.ts blood-client ~/.cache/phux/blood \"$$PHUX_BLOOD_CLIENT\"\n  nix develop -c bun tools/main.ts web-app build \"$$PHUX_WEB_PAGE\"\n  nix develop -c cargo install --locked --path crates/phux"),
         .Mise => .Some(if i.program.contains("/installs/github-no-phux-phux/") { "mise upgrade github:no-phux/phux" } else { "mise upgrade phux" }),
         .Nix => .Some(if i.nixos {
             "update the flake input that provides phux, then rebuild:\n  nix flake update phux\n  sudo nixos-rebuild switch"
@@ -101,8 +100,6 @@ priv fn source_of(p: Probe) -> Source {
     let (program, bin) = (p.program.clone(), place.folder(p.program))
     if is_under(program, if p.store.is_empty() { "/nix/store" } else { p.store.clone() }) { return .Nix }
     if "${bin}/".contains("/Cellar/") || is_under(program, p.brew) || is_under(program, "/home/linuxbrew/.linuxbrew") { return .Homebrew }
-    let cargo = if p.cargo.is_empty() && !p.home.is_empty() { "${p.home}/.cargo" } else { p.cargo.clone() }
-    if !cargo.is_empty() && is_same(bin, "${trimmed(cargo)}/bin") { return .Cargo }
     if is_mise(p) { return .Mise }
     for dir in direct(p) { if is_same(bin, dir) { return .Direct } }
     if p.pacman && bin == "/usr/bin" { return .Pacman }
@@ -116,6 +113,9 @@ priv fn direct(p: Probe) -> Vec<str> {
     let all: Vec<str> = []
     if !p.chosen.is_empty() { all.push(p.chosen.clone()) }
     if !p.home.is_empty() { all.append_cloned(["${p.home}/.local/bin", "${p.home}/bin"]) }
+    // Cargo builds only the phux before this one. In its place the installer put this.
+    let cargo = if p.cargo.is_empty() && !p.home.is_empty() { "${p.home}/.cargo" } else { trimmed(p.cargo) }
+    if !cargo.is_empty() { all.push("${cargo}/bin") }
     all.append_cloned(["/usr/local/bin", "/opt/phux/bin"])
     all
 }
