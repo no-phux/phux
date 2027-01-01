@@ -163,7 +163,7 @@ fn a_half_named_identity_is_retired_through_its_enrolled_pair() {
         dir.path().join(format!("{stem}.key")),
     );
     certificate_until(&cert, 30);
-    let id = phux_server::workload::stored_credential_id(&cert).expect("id");
+    let id = phux_edge::workload::stored_credential_id(&cert).expect("id");
     let held = |certificate: Option<&PathBuf>, private_key: Option<&PathBuf>| HeldIdentity {
         certificate: certificate.cloned(),
         private_key: private_key.cloned(),

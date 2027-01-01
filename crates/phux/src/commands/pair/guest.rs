@@ -4,9 +4,9 @@ use std::cell::OnceCell;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use phux_edge::workload::WorkloadPaths;
+use phux_edge::workload::tickets::{self, Guest, GuestState, Invite, May, MintedTicket};
 use phux_protocol::v2::host::Reviewed;
-use phux_server::workload::WorkloadPaths;
-use phux_server::workload::tickets::{self, Guest, GuestState, Invite, May, MintedTicket};
 use serde_json::{Value, json};
 use usage::ValueEnum;
 

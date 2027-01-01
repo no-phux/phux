@@ -139,7 +139,7 @@ pub(crate) fn run(args: crate::commands::PairArgs, socket: Option<PathBuf>) -> E
 /// rest of the state.
 pub(crate) fn tokens_path() -> PathBuf {
     std::env::var_os("PHUX_WS_TOKENS")
-        .map_or_else(phux_server::auth::default_token_store_path, PathBuf::from)
+        .map_or_else(phux_edge::auth::default_token_store_path, PathBuf::from)
 }
 
 /// The mint behind [`run`], with the parsed flags settled into a door and
@@ -198,7 +198,7 @@ fn run_pair(
     // Everything that could make the credential useless is settled before
     // the store is touched. The store's own refusal comes first, in the
     // words a failed mint uses (a retired legacy store names its remedy).
-    if let Err(err) = phux_server::auth::TokenStore::load(&tokens) {
+    if let Err(err) = phux_edge::auth::TokenStore::load(&tokens) {
         return super::paired_mode::refuse(json, &format!("failed to mint token: {err}"));
     }
     let expires_at = expires_for.map(|duration| jiff::Timestamp::now() + duration);
@@ -257,7 +257,7 @@ fn run_pair(
     // so a certificate no workload CA issued has nothing to give
     // it. Refused before anything is minted.
     if enroll
-        && phux_server::transport::tls::presented_authority(&certificate.cert)
+        && phux_edge::transport::tls::presented_authority(&certificate.cert)
             .ok()
             .flatten()
             .is_none()
@@ -336,10 +336,10 @@ pub(super) fn mint_pairing_bundle(
     output: LinkOutput<'_>,
     enroll: bool,
 ) -> Option<(
-    phux_server::auth::MintedCredential,
-    Option<phux_server::workload::tickets::MintedTicket>,
+    phux_edge::auth::MintedCredential,
+    Option<phux_edge::workload::tickets::MintedTicket>,
 )> {
-    use phux_server::workload::{WorkloadPaths, tickets};
+    use phux_edge::workload::{WorkloadPaths, tickets};
     let ticket = match output.guest {
         Some(whom) => match super::guest::mint(whom, tokens, output.expires_at) {
             Ok(ticket) => Some(ticket),
@@ -380,7 +380,7 @@ pub(super) fn mint_pairing_bundle(
             .and_then(|ticket| super::confirm::hold(tokens, &ticket.id, &credential.id));
         if let Err(err) = held {
             error!("pair: could not hold the link for confirmation: {err}");
-            let _ = phux_server::auth::revoke_credential(tokens, &credential.id);
+            let _ = phux_edge::auth::revoke_credential(tokens, &credential.id);
             return None;
         }
     }
