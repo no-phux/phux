@@ -106,6 +106,7 @@ judges = [
   "server::creators::ties::a_block_that_a_narrow_device_has_is_not_tied_to_one_it_has_not",
   "server::creators::ties::a_call_ties_only_what_its_caller_may_arrange",
   "server::creators::ties::a_program_ties_its_block_to_the_pane_that_it_runs_in",
+  "server::creators::ties::who_only_looks_calls_nothing_that_changes_something",
   "server::cut::who_is_not_let_in_hears_why_at_a_terminal",
   "server::dialogs::a_question_ends_with_the_dialog_that_the_agent_says_it_has",
   "server::dialogs::a_question_that_comes_before_the_report_ends_with_it",
