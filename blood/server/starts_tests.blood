@@ -41,7 +41,7 @@ priv fn with_document() -> (Host, wire.BlockKey) needs { std.sys.Random } fails 
 }
 
 /// Its program comes, with this run or without one. Whether how it was started is read, which is how it runs again.
-priv fn Host.runs_again(mut h: Host, block: wire.BlockKey, takes_it: bool) -> bool fails { wire.Fault } {
+pub fn Host.runs_again(mut h: Host, block: wire.BlockKey, takes_it: bool) -> bool fails { wire.Fault } {
     let (run, generation) = (wire.RunId { n: 1 }, wire.CreatorGeneration { n: 5 })
     h.is_up(Maker {
         id: 7, name: wire.CreatorName.new("sh.phux.document")?, declaration: declaration()?, generation: .Some(generation), line: [7; 32], has_door: true, p: Program { expected: [(block, run)] },

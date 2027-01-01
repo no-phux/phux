@@ -108,6 +108,7 @@ pub fn Host.took_offers(mut h: Host, offers: Vec<Offer>) {
         h.later(.Asks(one.client, one.ask.clone()))
     }
     if was_known && h.starts.offers.any({ o => !before.any { b => b.name == o.name } }) { h.programs_come_back() }
+    h.hands_over()
 }
 
 pub fn Host.is_ready(h: Host, name: wire.CreatorName) -> bool { h.makers.any { m => m.name == name && m.has_listed() } }
@@ -122,6 +123,14 @@ pub fn Host.starts_program(mut h: Host, name: wire.CreatorName) {
 /// It registered, and may not have said everything yet.
 priv fn Host.has_come(h: Host, name: wire.CreatorName) -> bool { h.makers.any { m => m.name == name && m.generation is .Some(_) } }
 
+/// Whether it is expected any moment: it was started, connects, or is started again after a rest or because an earlier
+/// server had it. Nobody waits for one that was given up.
+pub fn Host.program_returns(h: Host, name: wire.CreatorName) -> bool {
+    if h.is_ready(name) || !h.can_start(name) { return false }
+    let rests = h.starts.failures.any { one => one.0 == name && one.2 > h.now }
+    h.is_running(name) || h.has_one(name) || rests || h.timers.any { t => t.due == .ComeBack }
+}
+
 /// What the process before this one had started.
 pub fn Host.knows_running(mut h: Host, name: wire.CreatorName, pid: i32) {
     h.starts.running.push(Running { name: name.clone(), since: h.now })
@@ -130,7 +139,9 @@ pub fn Host.knows_running(mut h: Host, name: wire.CreatorName, pid: i32) {
 
 /// One that was started has ended, or could not be started. Who waits for it hears that, unless it was an earlier one
 /// that had just ended: then another is started for them.
-pub fn Host.program_ended(mut h: Host, name: wire.CreatorName, why: Option<str>) {
+pub fn Host.program_ended(mut h: Host, name: wire.CreatorName, why: Option<str>) { h.goes_without(name, why); h.hands_over() }
+
+priv fn Host.goes_without(mut h: Host, name: wire.CreatorName, why: Option<str>) {
     let ran = h.now - (if (h.starts.running.find { one => one.name == name }) is .Some(one) { one.since } else { h.now })
     h.starts.running.retain { one => one.name != name }
     let (was_fresh, was_unnamed) = (h.starts.fresh.contains(name), h.starts.unnamed.contains(name))
@@ -176,6 +187,7 @@ pub fn Host.goes_on_with(mut h: Host, name: wire.CreatorName) {
         let one = h.take_coming(number) ?? { continue }
         h.later(.Asks(one.client, one.ask.clone()))
     }
+    h.hands_over()
 }
 
 priv fn Host.take_coming(mut h: Host, number: u32) -> Option<Coming> {

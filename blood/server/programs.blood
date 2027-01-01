@@ -197,6 +197,7 @@ pub fn Host.program_went(mut h: Host, maker: u64, why: str) {
     h.tells_stops()
     h.tells_released()
     h.own_comes_again(name, 0)
+    h.hands_over()
 }
 
 /// Who has the run of this block, by its place in `makers`. One that is over can still be shown by somebody.
