@@ -1,6 +1,5 @@
 //! A descriptor is the one that the line names, or none is.
 
-use std::cell::RefCell;
 use std::io::{IoSlice, Read as _, Write as _};
 use std::mem::MaybeUninit;
 use std::os::fd::{AsFd as _, BorrowedFd, OwnedFd};
@@ -43,7 +42,7 @@ fn is_closed(mut one: &Plain) -> Tested<bool> {
 async fn it_is_the_one_that_was_given() -> Tested {
     let (server, edge) = UnixStream::pair()?;
     let (mut near, far) = Plain::pair()?;
-    give(&server, &RefCell::default(), 7, far.into()).await?;
+    give(&server, 7, far.as_fd()).await?;
     let came = take(&edge, 7)?;
     let flags = rustix::io::fcntl_getfd(&came)?;
     assert!(flags.contains(rustix::io::FdFlags::CLOEXEC));
@@ -55,33 +54,59 @@ async fn it_is_the_one_that_was_given() -> Tested {
 }
 
 /// macOS may close a socket that is open in nothing but a message.
-#[tokio::test(start_paused = true)]
+#[tokio::test]
 async fn a_copy_stays_open_until_the_other_side_has_its_own() -> Tested {
     let (server, edge) = UnixStream::pair()?;
-    let kept = RefCell::<Kept>::default();
+    let kept = Kept::default();
+    let (near, far) = Plain::pair()?;
+    let far = OwnedFd::from(far);
+    kept.keep(1, &far)?;
+    give(&server, 1, far.as_fd()).await?;
+    drop((far, take(&edge, 1)?));
+    assert!(!is_closed(&near)?);
+    kept.took(1);
+    assert!(is_closed(&near)?);
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn who_is_not_taken_in_time_hears_that_it_is_over_and_nobody_else() -> Tested {
+    let (server, edge) = UnixStream::pair()?;
+    let kept = Kept::default();
     let mut near = Vec::new();
-    for number in 1..=3 {
+    for number in 1..=2 {
         let (here, far) = Plain::pair()?;
-        give(&server, &kept, number, far.into()).await?;
-        drop(take(&edge, number)?);
+        let far = OwnedFd::from(far);
+        kept.keep(number, &far)?;
+        give(&server, number, far.as_fd()).await?;
+        near.push(here);
+        drop(tokio::time::timeout(KEPT_FOR * 2 / 3, kept.ages()).await);
+    }
+    assert!(is_closed(&near[0])? && !is_closed(&near[1])?);
+    // Whoever takes it after all gets one that is over, and the next is whole.
+    assert!(is_closed(&take(&edge, 1)?.into())?);
+    let next = Plain::from(take(&edge, 2)?);
+    (&next).write_all(b"here")?;
+    assert!(!is_closed(&near[1])?);
+    Ok(())
+}
+
+#[test]
+fn when_so_many_wait_the_next_does_not_go_and_all_others_stay() -> Tested {
+    let kept = Kept::default();
+    let mut near = Vec::new();
+    for number in 1..=MOST_KEPT as u64 {
+        let (here, far) = Plain::pair()?;
+        kept.keep(number, &far.into())?;
         near.push(here);
     }
-    assert!(!is_closed(&near[1])?);
-    kept.borrow_mut().took(2);
-    assert!(is_closed(&near[1])?);
-    tokio::time::advance(KEPT_FOR / 2).await;
-    kept.borrow_mut().ages();
-    assert!(!is_closed(&near[0])? && !is_closed(&near[2])?);
-
-    // One that says nothing uses up no more than so many, and none for long.
-    for number in 4..MOST_KEPT as u64 + 3 {
-        give(&server, &kept, number, Plain::pair()?.1.into()).await?;
-        drop(take(&edge, number)?);
+    let (here, far) = Plain::pair()?;
+    assert!(kept.keep(0, &far.into()).is_err() && is_closed(&here)?);
+    for one in &near {
+        assert!(!is_closed(one)?);
     }
-    assert!(is_closed(&near[0])? && !is_closed(&near[2])?);
-    tokio::time::advance(KEPT_FOR / 2).await;
-    kept.borrow_mut().ages();
-    assert!(is_closed(&near[2])?);
+    kept.took(1);
+    assert!(kept.keep(0, &Plain::pair()?.1.into()).is_ok());
     Ok(())
 }
 
@@ -91,7 +116,8 @@ async fn one_that_is_not_as_named_is_closed_and_not_taken() -> Tested {
     assert!(matches!(take(&edge, 1), Err(Astray::Missing(1))));
 
     let (near, far) = Plain::pair()?;
-    give(&server, &RefCell::default(), 2, far.into()).await?;
+    give(&server, 2, far.as_fd()).await?;
+    drop(far);
     let took = take(&edge, 1);
     assert!(matches!(took, Err(Astray::Another { named: 1, came: 2 })));
     assert!(is_closed(&near)?);
@@ -134,7 +160,8 @@ async fn with_no_descriptor_free_none_is_taken() -> Tested {
     }
     let (server, edge) = UnixStream::pair()?;
     let (near, far) = Plain::pair()?;
-    give(&server, &RefCell::default(), 1, far.into()).await?;
+    give(&server, 1, far.as_fd()).await?;
+    drop(far);
     let limit = getrlimit(Resource::Nofile);
     // The lowest number that is free is the first that can't be had.
     let free = rustix::io::dup(&near)?;
@@ -156,7 +183,7 @@ async fn heard(line: &str) -> Tested<(Result<Heard, Deaf>, Lines, Ends)> {
     let (mut words, edge_words) = UnixStream::pair()?;
     let (hands, edge_hands) = UnixStream::pair()?;
     let (near, far) = Plain::pair()?;
-    give(&hands, &RefCell::default(), 1, far.try_clone()?.into()).await?;
+    give(&hands, 1, far.as_fd()).await?;
     words.write_all(line.as_bytes()).await?;
     let mut lines = Lines::new(edge_words.into_split().0);
     let heard = lines.next(&edge_hands).await;
@@ -187,7 +214,7 @@ async fn a_line_that_is_refused_takes_its_descriptor_with_it() -> Tested {
 
     // The next line gets its own.
     let (mut near, far) = Plain::pair()?;
-    give(&ends.hands, &RefCell::default(), 2, far.try_clone()?.into()).await?;
+    give(&ends.hands, 2, far.as_fd()).await?;
     let line = "{\"carry\":2,\"fd\":2}\n{\"hold\":true}\n";
     ends.words.write_all(line.as_bytes()).await?;
     let refused = lines.next(&ends.edge_hands).await;

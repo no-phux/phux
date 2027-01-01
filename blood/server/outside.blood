@@ -136,7 +136,6 @@ priv fn Edge.hand(mut e: Edge, number: u64) -> std.os.Fd needs { terminal.Tty } 
 /// Hears what it said. What it says of who comes ends up in `conns`; a connection that is refused is closed.
 pub fn Edge.hear(mut e: Edge, mut host: Host, mut conns: Vec<Conn>, mut next: u64, is_shut: bool, now: u64) needs { std.sys.Fs, terminal.Tty } fails { Misread } {
     e.read()
-    e.handed.ages(now)
     for _ in 0..AT_ONCE {
         let .Some(line) = e.next()? else { break }
         let word = EdgeWord.of(line)?
@@ -176,6 +175,8 @@ pub fn Edge.hear(mut e: Edge, mut host: Host, mut conns: Vec<Conn>, mut next: u6
             .Saw(what) => host.log.add(host.at.n, .None, false, what),
         }
     }
+    // After all that it said.
+    e.handed.ages(now)
     if e.ended && e.line_end() is .None { fail Misread { why: "it ended" } }
     if !e.greeted && now >= e.since + SAYS_NS { fail Misread { why: "it did not say which build it is" } }
     if e.greeted { e.asks_for(mut host) }
@@ -194,6 +195,7 @@ priv fn Edge.asks_for(mut e: Edge, mut host: Host) {
 priv fn Edge.carry(mut e: Edge, host: Host, c: Conn, to: client.To, now: u64) needs { terminal.Tty } fails { Misread } {
     let within: Option<Vec<str>> = if c.peer.guest is .Some(guest) { .Some(guest.within(to.computer)?) } else { .None }
     let line = carry_words(e.carried + 1, e.went + 1, c.outside, to, within, c.rx.view_of()) ?? { fail Misread { why: "too much was sent before '${to.computer}' was reached" } }
+    if e.handed.is_full() { fail Misread { why: "too many wait to reach another computer" } }
     let copy = terminal.send_hand(e.helper.hands, c.fd, e.went + 1) catch { _ => fail Misread { why: "no other computer can be reached now" } }
     e.went += 1
     e.handed.keeps(e.went, move copy, now)
