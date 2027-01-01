@@ -12,7 +12,7 @@ test.each<[string[], boolean]>([
   [["blood/server/main.blood"], true],
   [["packaging/linux-sysroot.sh"], true],
   [["blood/client/main.blood"], true],
-  [["crates/phux-edge/src/main.rs"], true],
+  [["crates/phux-pairing/src/main.rs"], true],
   [[".github/workflows/build-edge.yml"], true],
   [["tools/src/blood/edge-build.ts"], true],
   [["tools/src/dev/blood.ts"], true],

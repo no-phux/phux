@@ -52,7 +52,7 @@ grep -Fxq 'strip none --strip-debug target/release/phux' <<<"$output"
 touch "$tmp/work/target/release/phux-edge"
 edge="$(GHOSTTY_DIR='' build x86_64-unknown-linux-gnu phux-edge)"
 if ! grep -Fxq -- '-C target-cpu=x86-64 -C link-arg=-fuse-ld=mold' <<<"$edge" ||
-  ! grep -Fxq 'build --locked --release --bin phux-edge --package phux-edge' <<<"$edge" ||
+  ! grep -Fxq 'build --locked --release --bin phux-edge --package phux-pairing' <<<"$edge" ||
   ! grep -Fxq 'strip none --strip-debug target/release/phux-edge' <<<"$edge" ||
   ! grep -Fxq 'lto whole' <<<"$edge" || ! grep -Fxq 'lto off' <<<"$output" || grep -q '^bun ' <<<"$edge" || build x86_64-unknown-linux-gnu phux-other >/dev/null 2>&1; then
   phux_error 'the edge is not built as phux is'

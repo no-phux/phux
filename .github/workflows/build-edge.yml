@@ -1,4 +1,4 @@
-# Compiles phux-edge (crates/phux-edge), the network code that a phux in Blood carries, for each system whose edge is
+# Compiles phux-edge (crates/phux-pairing), the network code that a phux in Blood carries, for each system whose edge is
 # not there yet. It has no signature, and no secrets come in here: build-cli.yml signs it and puts it into phux.
 #
 # The whole file counts in the edge's name (tools/src/blood/edge-build.ts), so a changed system or step compiles anew.

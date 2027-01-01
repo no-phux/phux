@@ -27,7 +27,7 @@ test("our crates in the edge are those it is compiled with, and no others", () =
 });
 
 test("what goes into the edge makes another one, and nothing else does", () => {
-  const into = ["crates/phux-edge/src/main.rs", "crates/phux-dial/Cargo.toml", "Cargo.toml"];
+  const into = ["crates/phux-pairing/src/main.rs", "crates/phux-dial/Cargo.toml", "Cargo.toml"];
   into.push("rust-toolchain.toml", ".cargo/config.toml", "packaging/build-release-binaries.sh");
   for (const path of [...into, WORKFLOW]) expect(named(path, "1")).not.toBe(named(path, "2"));
   const not = ["crates/phux/src/lib.rs", "blood/server/main.blood", "CHANGELOG.md"];
@@ -46,7 +46,7 @@ test("all that counts besides the crates is there", () => {
 
 test("a file that cargo saw and that does not count is named", () => {
   const list = [
-    join(ROOT, "crates/phux-edge/src/main.rs"),
+    join(ROOT, "crates/phux-pairing/src/main.rs"),
     join(ROOT, "crates/phux-agent-rules/src/a\\ b.txt"),
     join(ROOT, "target/release/build/x/out/made.rs"),
     "/home/somebody/.cargo/registry/src/x/lib.rs",

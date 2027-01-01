@@ -11,7 +11,8 @@ import { ROOT } from "../lib/repo.ts";
 import { str, table, type Table } from "../lib/value.ts";
 import { fetched, fetchMain, find, keyOf, onMain } from "./same-rust.ts";
 
-const EDGE = "crates/phux-edge";
+/** The package that the program phux-edge is of. */
+const EDGE = "crates/phux-pairing";
 export const WORKFLOW = ".github/workflows/build-edge.yml";
 
 /** Besides its crates. The portable processor and the flags are in the first script. */
