@@ -1,0 +1,2 @@
+/// The terminal engine and its C interface. The others have workspaces of their own.
+Workspace { members: ["engine", "engine/c"] }

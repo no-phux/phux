@@ -1,6 +1,6 @@
 /// libghostty's header lets a host pass null for most of what an entry point takes. One that goes on
 /// all the same ends in a trap, which C sees as zero: success.
-namespace engine
+namespace ghostty
 
 /// Past the last option of any `set` or `get`.
 priv const PAST_OPTIONS: i32 = 48
