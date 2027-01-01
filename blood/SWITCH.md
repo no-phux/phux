@@ -57,8 +57,6 @@ It has two steps, each on its own word of the owner: `next` alone first, then `s
 - Before the tests of Rust go: the real program stopped at any write, and nothing lost.
 - `packed-device.ts` gives a server in Rust a second to see whose access was taken away. That second goes with that server.
 - Main's own jobs that try `target/debug/phux` take the phux that people get. So does the rig of the phone app.
-- The last release in Rust has the words of `phux update` for who installed with `cargo install`: they run that phux, and hear of it
-  only there. The docs say it too.
 - The docs of what only this phux does, and the command line for developers that takes the edge ready-made.
 - The check of a release's list of parts (SBOM) asks for the edge too.
 

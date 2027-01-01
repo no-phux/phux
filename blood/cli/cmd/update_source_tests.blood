@@ -42,12 +42,13 @@ test "Homebrew is known by its cellar and its prefix" {
     assert detect(p).source is .Homebrew
 }
 
-test "cargo is known at home and elsewhere" {
-    let i = detect(probe("/home/ada/.cargo/bin/phux"))
-    assert i.source is .Cargo && native(i).contains("\"$$PWD/target/blood/web\"") && native(i).contains("cargo install --locked --path crates/phux")
+test "what the installer put where cargo had one is ours" {
+    let at_home = detect(probe("/home/ada/.cargo/bin/phux"))
+    assert at_home.source is .Direct && at_home.is_ours() && left_to_others(at_home) is .None
     let p = probe("/opt/cargo/bin/phux")
-    p.cargo = "/opt/cargo"
-    assert detect(p).source is .Cargo
+    assert detect(p).source is .Unknown
+    p.cargo = "/opt/cargo/"
+    assert detect(p).source is .Direct
 }
 
 test "mise is known by its folder and by the form of a path" {
