@@ -56,19 +56,6 @@ test("a successful exact tree is reused", () => {
   expect(find()).toBe(3);
 });
 
-test("an exact-tree partial PR Linux receipt cannot replace full main qualification", () => {
-  const paths = ["clients/rune/src/main.rs"];
-  const c = new Classifier().classify(paths);
-  const options = { pullRequestFast: true, scope: { kind: "diff" as const, paths } };
-  const pr = { ...expected, coverage: plan(c, "pull_request", options).coverage };
-  const full = { ...expected, coverage: plan(c, "push", options).coverage };
-  files["receipt.json"] = JSON.stringify(pr);
-  expect(find(pr)).toBe(3);
-  expect(find(full)).toBeUndefined();
-  files["receipt.json"] = JSON.stringify(full);
-  expect(find(full)).toBe(3);
-});
-
 test("a ci run never attests a rune-macos receipt", () => {
   const apple = { ...expected, workflow: ".github/workflows/rune-macos.yml" };
   files["receipt.json"] = JSON.stringify(apple);
@@ -84,7 +71,7 @@ test("release qualification needs a full native receipt from the exact main push
   const apple = {
     ...expected,
     workflow: ".github/workflows/rune-macos.yml",
-    coverage: "macos,rune_ios",
+    coverage: "rune_ios",
   };
   files["receipt.json"] = JSON.stringify(apple);
   run["path"] = apple.workflow;
@@ -101,33 +88,31 @@ test("release qualification needs a full native receipt from the exact main push
   run["event"] = "workflow_dispatch";
   expect(find(apple, sha)).toBeUndefined();
   run["event"] = "push";
-  files["receipt.json"] = JSON.stringify({ ...apple, coverage: "macos" });
+  files["receipt.json"] = JSON.stringify({ ...apple, coverage: "" });
   expect(find(apple, sha)).toBeUndefined();
   files["receipt.json"] = JSON.stringify(apple);
   commitTree = "f".repeat(40);
   expect(find(apple, sha)).toBeUndefined();
 });
 
-test("web receipt reuse covers both browser jobs but keeps main's mandatory lanes", () => {
-  const paths = ["crates/phux-server/src/lib.rs"];
+test("integrations receipt reuse keeps main's mandatory lanes", () => {
+  const paths = ["crates/phux-server/src/lib.rs", "integrations/pi/src/index.ts"];
   const c = new Classifier().classify(paths);
   const options = { pullRequestFast: true, scope: { kind: "diff" as const, paths } };
   const pr = plan(c, "pull_request", options);
   const main = plan(c, "push", options);
   const receipt = { ...expected, coverage: main.coverage };
   expect(main.coverage).toBe(pr.coverage);
-  expect(pr.coverage.split(",")).toContain("web");
+  expect(pr.coverage.split(",")).toContain("integrations");
   expect(pr.lanes.has("icount")).toBe(false);
   expect(pr.lanes.has("native")).toBe(false);
-  files["receipt.json"] = JSON.stringify({ ...receipt, coverage: "guards,web" });
+  files["receipt.json"] = JSON.stringify({ ...receipt, coverage: "guards,integrations" });
   expect(find(receipt)).toBeUndefined();
   files["receipt.json"] = JSON.stringify(receipt);
   expect(find(receipt)).toBe(3);
-  expect([...reused(main).lanes]).toEqual(["ffi", "icount", "native"]);
-  // Both browser jobs share this output; reuse may skip them, not native/icount.
+  expect([...reused(main).lanes]).toEqual(["icount", "native"]);
   expect(planOutputs(reused(main), c)).toMatchObject({
-    web: false,
-    ffi: true,
+    integrations: false,
     native: true,
     icount: true,
   });

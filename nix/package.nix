@@ -1,11 +1,13 @@
-# The phux CLI (client and server in one binary) and phux-mcp, built from
-# source: `nix build`, `nix run`, `nix profile install github:no-phux/phux`.
+# The phux CLI, client and server in one binary, built from source:
+# `nix build`, `nix run`, `nix profile install github:no-phux/phux`.
 #
 # libghostty-vt-sys would download a prebuilt engine or clone Ghostty, and the
-# Nix sandbox allows neither. So the engine is built here, the way its
-# build.rs builds it, from the commit build.rs pins, with that commit's own Zig
-# package set and the pinned Zig release, and handed over through
-# GHOSTTY_DIR. `bun tools/main.ts ghostty-pin` fails when
+# Nix sandbox allows neither. So phux's own engine, in Blood, is built first
+# (nix/blood-engine.nix) and handed over through GHOSTTY_DIR.
+#
+# Blood builds no static library for an Intel Mac. There alone the engine is
+# libghostty, built the way build.rs builds it, with that commit's own Zig
+# package set and the pinned Zig release. `bun tools/main.ts ghostty-pin` fails when
 # ghosttyRev drifts from build.rs.
 #
 # Built with crane in two derivations: the dependency graph (keyed on the
@@ -43,6 +45,11 @@ let
     rev = ghosttyRev;
     narHash = "sha256-669n8tlPZwLD3gZZ0sFTcxdSD6/ld+oQXB5GCHycWTg=";
   };
+  engine =
+    if stdenv.hostPlatform.system == "x86_64-darwin" then
+      libghosttyVt
+    else
+      callPackage ./blood-engine.nix { };
   ghosttyZigDeps = callPackage "${ghosttySrc}/deps/packages.nix" { zig_0_17 = zigPinned; };
   libghosttyVt = stdenv.mkDerivation {
     pname = "libghostty-vt";
@@ -51,23 +58,18 @@ let
     # Ghostty's Darwin build runs `xcrun nmedit`.
     nativeBuildInputs = [
       zigPinned
-    ]
-    ++ lib.optionals stdenv.hostPlatform.isDarwin [
       cctools
       xcbuild
     ];
     dontConfigure = true;
     dontInstall = true;
     dontFixup = true;
-    # build.rs's flags for a release build. On Linux the target is explicit:
-    # the static Zig release finds no ELF interpreter in the sandbox (no
-    # /usr/bin/env) and would detect musl as the native ABI.
+    # build.rs's flags for a release build.
     buildPhase = ''
       runHook preBuild
       export ZIG_GLOBAL_CACHE_DIR="$TMPDIR/zig-global-cache"
       zig build -Demit-lib-vt=true -Doptimize=ReleaseFast -Dcpu=baseline \
         -Demit-xcframework=false -Dapp-runtime=none \
-        ${lib.optionalString stdenv.hostPlatform.isLinux "-Dtarget=${stdenv.hostPlatform.parsed.cpu.name}-linux-gnu"} \
         --system ${ghosttyZigDeps} --cache-dir "$TMPDIR/zig-cache" --prefix "$out"
       runHook postBuild
     '';
@@ -90,6 +92,9 @@ let
       ../packaging
       ../distros
       ../plugins
+      ../LICENSE
+      ../NOTICE
+      ../THIRD-PARTY-NOTICES.md
     ];
   };
   commonArgs = {
@@ -97,11 +102,10 @@ let
     pname = "phux";
     inherit (cargoToml.workspace.package) version;
     strictDeps = true;
-    # The release tarball's members (packaging/pack-release.sh).
-    cargoExtraArgs = "--locked --bin phux --bin phux-mcp";
+    cargoExtraArgs = "--locked --bin phux";
     # .cargo/config.toml links Linux targets with mold.
     nativeBuildInputs = lib.optional stdenv.hostPlatform.isLinux mold;
-    env.GHOSTTY_DIR = "${libghosttyVt}";
+    env.GHOSTTY_DIR = "${engine}";
   };
   # Dependencies only: no `cargo check` pass and no dev-dependencies, since
   # the package runs neither clippy nor tests.
@@ -118,12 +122,23 @@ craneLib.buildPackage (
   // {
     inherit cargoArtifacts;
 
+    # `nix build .#phux.engine` builds the engine alone.
+    passthru = { inherit engine; };
+
     # The suite needs PTYs, sockets and the test runner; CI runs it.
     doCheck = false;
+
+    postInstall = ''
+      install -Dm755 packaging/phux-mcp "$out/bin/phux-mcp"
+      install -Dm644 -t "$out/share/doc/phux" LICENSE NOTICE THIRD-PARTY-NOTICES.md
+    '';
 
     doInstallCheck = true;
     installCheckPhase = ''
       $out/bin/phux --version | grep -F "$version"
+      bash packaging/check-engine-notice.sh \
+        "$out/share/doc/phux/THIRD-PARTY-NOTICES.md" "$out/bin/phux"
+      $out/bin/phux-mcp --help >/dev/null
     '';
 
     meta = {

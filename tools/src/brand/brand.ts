@@ -22,7 +22,7 @@ import { isTable, table, type Table } from "../lib/value.ts";
 import { isDir, isSymlink, ZipArchive } from "./zip.ts";
 
 export const MAX_BYTES = 100 * 1024 * 1024;
-export const PUBLIC_BASE = "https://phux.sh/brand/releases";
+const PUBLIC_BASE = "https://phux.sh/brand/releases";
 const CONSUMERS = ["phux", "mobile", "website", "ops"];
 const VERSION = /^\d+\.\d+\.\d+$/;
 
@@ -189,7 +189,7 @@ function archiveNames(archive: ZipArchive): string[] {
 
 export type Files = Map<string, Uint8Array>;
 
-export function validateManifest(manifest: unknown, files: Files): void {
+function validateManifest(manifest: unknown, files: Files): void {
   const version = table(manifest)["version"] ?? "";
   if (table(manifest)["schema"] !== 1 || typeof version !== "string" || !VERSION.test(version)) {
     throw new BrandError("unsupported brand manifest or version");

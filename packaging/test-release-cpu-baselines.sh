@@ -16,25 +16,69 @@ mkdir "$tmp/bin" "$tmp/work"
 cat > "$tmp/bin/cargo" <<'EOF'
 #!/usr/bin/env bash
 mkdir -p target/release
-printf '%s\n%s\n%s\n' "$RUSTFLAGS" "$LIBGHOSTTY_VT_SYS_CPU" "$*"
+printf '%s\n%s\n%s\n' "$RUSTFLAGS" "$GHOSTTY_DIR" "$*"
 EOF
 printf '#!/bin/sh\necho "strip $CARGO_PROFILE_RELEASE_STRIP $*"\n' > "$tmp/bin/strip"
-chmod +x "$tmp/bin/cargo" "$tmp/bin/strip"
-build() { (cd "$tmp/work" && PATH="$tmp/bin:$PATH" bash "$ROOT/packaging/build-release-binaries.sh" "$1"); }
+# Says what the build is called with.
+printf '#!/bin/sh\nshift; echo "bun $*"\n' > "$tmp/bin/bun"
+chmod +x "$tmp/bin/cargo" "$tmp/bin/strip" "$tmp/bin/bun"
+# As the blood channel builds, with a terminal client that needs nothing.
+GIT_DIR="$(git rev-parse --absolute-git-dir)"
+export GIT_DIR PHUX_BUILD_CHANNEL=blood PHUX_BUILD_SHA=HEAD
+mkdir -p "$tmp/engine/bin"
+touch "$tmp/engine/bin/bphux"
+printf '#!/bin/sh\n' > "$tmp/bin/readelf"
+chmod +x "$tmp/bin/readelf"
+build() { (cd "$tmp/work" && GHOSTTY_DIR="$tmp/engine" PATH="$tmp/bin:$PATH" bash "$ROOT/packaging/build-release-binaries.sh" "$1"); }
+# The archive that a Mac's build checks, and what it is asked with: $MINOS is the macOS it says.
+mkdir -p "$tmp/engine/lib"
+touch "$tmp/engine/lib/libghostty-vt.a"
+# shellcheck disable=SC2016 # expands when the fake runs
+printf '#!/bin/sh\nfor minos in ${MINOS:-14.4}; do echo " minos $minos"; done\n' > "$tmp/bin/otool"
+chmod +x "$tmp/bin/otool"
 check_target() {
   output="$(build "$1")"
   grep -Fxq -- "$2" <<<"$output"
-  grep -Fxq baseline <<<"$output"
-  grep -Fq -- 'build --locked --release --bin phux --bin phux-mcp' <<<"$output"
-  grep -Fxq -- "$1 rust=$3 libghostty=baseline" "$tmp/work/target/release/.phux-cpu-baseline"
+  grep -Fxq -- "$tmp/engine" <<<"$output"
+  grep -Fq -- 'build --locked --release --bin phux' <<<"$output"
+  grep -Fxq 'bun build-name target/release/phux blood HEAD' <<<"$output"
+  grep -Fxq -- "$1 rust=$3 engine=blood" "$tmp/work/target/release/.phux-cpu-baseline"
 }
 check_target x86_64-unknown-linux-gnu '-C target-cpu=x86-64 -C link-arg=-fuse-ld=mold' x86-64
 check_target aarch64-unknown-linux-gnu '-C target-cpu=generic -C link-arg=-fuse-ld=mold' generic
 # The names of functions stay in a Linux program.
-grep -Fxq 'strip none --strip-debug target/release/phux target/release/phux-mcp' <<<"$output"
+grep -Fxq 'strip none --strip-debug target/release/phux' <<<"$output"
+# The archive is checked as on a Mac.
+printf '#!/bin/sh\necho Darwin\n' > "$tmp/bin/uname"
+chmod +x "$tmp/bin/uname"
 check_target aarch64-apple-darwin '-C target-cpu=apple-m1' apple-m1
+# A Mac's program says 14.4, no less and no more, and no part of the engine's archive says more.
+touch "$tmp/program"
+portable() { MINOS="$1" PATH="$tmp/bin:$PATH" bash "$ROOT/packaging/check-binary-portability.sh" "${@:2}" >/dev/null 2>&1; }
+if ! portable 14.4 "$tmp/program" || ! portable '11.0 14.4' "$tmp/engine/lib/libghostty-vt.a" ||
+  portable 11.0 "$tmp/program" || portable 15.0 "$tmp/program" ||
+  portable '14.4 15.0' "$tmp/engine/lib/libghostty-vt.a"; then
+  phux_error 'the macOS floor is not held'
+  exit 1
+fi
+# The rest is as on Linux, wherever this runs.
+printf '#!/bin/sh\necho Linux\n' > "$tmp/bin/uname"
+
+# A numbered release goes by its version alone, and next by its commit as blood does.
+if grep -Fq build-name <<<"$(PHUX_BUILD_CHANNEL=stable PHUX_BUILD_SHA='' build x86_64-unknown-linux-gnu)" ||
+  ! grep -Fxq 'bun build-name target/release/phux next HEAD' <<<"$(PHUX_BUILD_CHANNEL=next build x86_64-unknown-linux-gnu)"; then
+  phux_error 'a build has the wrong name for its channel'
+  exit 1
+fi
 if build x86_64-apple-darwin >/dev/null 2>&1; then
   phux_error 'release CPU baseline drift: unsupported target was accepted'
+  exit 1
+fi
+# An engine that cannot be built ends the release; it never falls back to libghostty.
+printf '#!/bin/sh\nexit 1\n' > "$tmp/bin/bun"
+if (cd "$tmp/work" && env -u GHOSTTY_DIR PATH="$tmp/bin:$PATH" \
+  bash "$ROOT/packaging/build-release-binaries.sh" aarch64-apple-darwin) >/dev/null 2>&1; then
+  phux_error 'release engine: a failed engine build was ignored'
   exit 1
 fi
 

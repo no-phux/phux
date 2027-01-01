@@ -4,9 +4,14 @@ import { mkdtempSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Failure, UsageError } from "../lib/command.ts";
+import { git, overtaken } from "../lib/git.ts";
+import { ROOT } from "../lib/repo.ts";
 import { table } from "../lib/value.ts";
 import {
+  desktopAssetNames,
+  desktopOf,
   assetName,
+  origin,
   bridgeRecord,
   COMMIT_CHANNELS,
   isCommitChannel,
@@ -18,17 +23,16 @@ import {
   serverAssetName,
   TARGETS,
 } from "./manifest.ts";
+import { assetDigests, hasDesktop, recordedDigest, verifiedAsset } from "./release-assets.ts";
 import {
-  assetDigests,
   ltsRefusal,
   newestStable,
-  recordedDigest,
   releaseManifest,
   soakPassed,
-  staleAssets,
-  verifiedAsset,
+  verifiedDesktop,
   verifiedDist,
 } from "./release-manifest.ts";
+import { staleAssets } from "./stale-assets.ts";
 
 // Every line shape the POSIX installers' awk parser accepts.
 const LINE =
@@ -53,7 +57,7 @@ describe("manifest", () => {
   test("names cover every target on every channel", () => {
     for (const channel of CHANNELS) {
       const products = table(fixture(channel)["products"]);
-      expect(Object.keys(products)).toEqual(["phux"]);
+      expect(Object.keys(products)).toEqual(channel === "next" ? ["phux"] : ["phux", "phux-blood"]);
       const artifacts = table(table(products["phux"])["artifacts"]);
       const identity = isCommitChannel(channel) ? `${channel}.${"a".repeat(40)}` : "v9.8.7";
       expect(Object.keys(artifacts)).toEqual([...TARGETS]);
@@ -93,7 +97,10 @@ describe("manifest", () => {
 describe("stable", () => {
   test("digests come from GitHub and must exist for every asset", () => {
     const names = TARGETS.map((target) => assetName("stable", "1.2.3", target));
-    const assets = names.map((name) => ({ name, digest: `sha256:${"d".repeat(64)}` }));
+    const assets = names.map((name) => ({
+      name,
+      digest: `sha256:${"d".repeat(64)}`,
+    }));
     const found = (given: unknown[]) => assetDigests(given, "stable", "1.2.3");
     expect(found(assets)).toEqual(digests("d"));
     for (const broken of [assets.slice(0, -1), [...assets.slice(1), { name: names[0] }]]) {
@@ -110,6 +117,23 @@ describe("stable", () => {
     ]);
     expect(newest?.["tag_name"]).toBe("v0.10.0");
     expect(newestStable([{ tag_name: "desktop-v0.20.0" }])).toBeUndefined();
+  });
+
+  test("the desktop app is named only when the release has all of it; 1.x has none", () => {
+    const names = desktopAssetNames("stable", "2.0.0");
+    expect(names).toEqual([
+      ...TARGETS.map((target) => `phux-desktop-v2.0.0-${target}.tar.gz`),
+      "phux-desktop-v2.0.0-aarch64-apple-darwin.dmg",
+    ]);
+    const files = names.flatMap((name) => [name, `${name}.sha256`, `${name}.sha256.minisig`]);
+    const assets = files.map((name) => ({ name }));
+    expect(hasDesktop(assets, "2.0.0")).toBe(true);
+    expect(hasDesktop([{ name: assetName("stable", "2.0.0", TARGETS[0]) }], "2.0.0")).toBe(false);
+    expect(() => hasDesktop(assets.slice(1), "2.0.0")).toThrow(`v2.0.0 is missing ${names[0]}`);
+    expect(desktopOf(fixture("stable"))).toEqual({
+      version: "9.8.7",
+      sha: "a".repeat(40),
+    });
   });
 });
 
@@ -200,13 +224,65 @@ describe.each([...COMMIT_CHANNELS])("%s", (channel) => {
       cli,
     ]);
   });
+
+  test("the desktop app is published whole, signed and with its disk image, and apart from the CLI", () => {
+    const [sha, old] = ["c".repeat(40), "d".repeat(40)];
+    const dist = mkdtempSync(join(tmpdir(), "release-manifest-desktop-"));
+    expect(() => verifiedDesktop(channel, sha, dist)).toThrow("was not built");
+    const names = desktopAssetNames(channel, sha);
+    expect(names).toEqual([
+      ...TARGETS.map((target) => `phux-desktop-${channel}.${sha}-${target}.tar.gz`),
+      `phux-desktop-${channel}.${sha}-aarch64-apple-darwin.dmg`,
+    ]);
+    const digest = new Bun.CryptoHasher("sha256").update("app").digest("hex");
+    for (const name of names) {
+      expect(() => verifiedAsset(dist, name)).toThrow("was not built");
+      writeFileSync(join(dist, name), "app");
+      writeFileSync(join(dist, `${name}.sha256`), `${digest}  ${name}\n`);
+      expect(() => verifiedDesktop(channel, sha, dist)).toThrow();
+      writeFileSync(join(dist, `${name}.sha256.minisig`), "signature\n");
+    }
+    expect(verifiedDesktop(channel, sha, dist)).toEqual(
+      Object.fromEntries(names.map((name) => [name, digest])),
+    );
+    const stale = desktopAssetNames(channel, old);
+    expect(staleAssets(channel, [...names, ...stale], [sha])).toEqual([]);
+    const cli = assetName(channel, old, TARGETS[0]);
+    expect(staleAssets(channel, [...names, ...stale, cli], [sha], ["phux-desktop-"])).toEqual(
+      stale,
+    );
+    // A publish of the CLI carries it over.
+    expect(desktopOf(fixture("blood"))).toEqual({
+      version: "9.8.6",
+      sha: "b".repeat(40),
+    });
+    expect(desktopOf(fixture("next"))).toBeUndefined();
+    expect(desktopOf(undefined)).toBeUndefined();
+  });
+
+  test("a published desktop app never goes back to an older commit", () => {
+    const commit = (ref: string): string => git(["rev-parse", ref], ROOT).trim();
+    const [newer, older] = [commit("HEAD"), commit("HEAD~1")];
+    for (const previous of ["", older, newer]) expect(overtaken(previous, newer, ROOT)).toBe(false);
+    // Two pushes shortly after each other: the run of the first is done last. Nothing failed there.
+    expect(overtaken(newer, older, ROOT)).toBe(true);
+    const tree = commit("HEAD^{tree}");
+    const who = ["-c", "user.name=t", "-c", "user.email=t@t"];
+    const beside = [...who, "commit-tree", tree, "-p", older, "-m", "beside"];
+    const other = git(beside, ROOT).trim();
+    expect(() => overtaken(other, newer, ROOT)).toThrow("is not older than");
+  });
 });
 
 test("bridge records keep the pre-manifest shape", () => {
   const sha = "c".repeat(40);
   const [name, text] = bridgeRecord(sha, "1.2.3");
   expect(name).toBe("channel.json");
-  expect(JSON.parse(text)).toMatchObject({ product: "phux", sha, version: "1.2.3" });
+  expect(JSON.parse(text)).toMatchObject({
+    product: "phux",
+    sha,
+    version: "1.2.3",
+  });
 });
 
 test("bad arguments are usage errors before any I/O", () => {
@@ -224,4 +300,12 @@ test("bad arguments are usage errors before any I/O", () => {
     expect(() => releaseManifest.run(bad)).toThrow(UsageError);
   }
   expect(releaseManifest.run(["fixtures", "--check"])).toBe(0);
+});
+
+test("the notes name the run that built a commit, and nothing else goes into them", () => {
+  const sha = "a".repeat(40);
+  expect(origin(sha, "12")).toBe(
+    `phux ${sha} was built by https://github.com/no-phux/phux/actions/runs/12`,
+  );
+  for (const run of ["", "12\n", "x"]) expect(() => origin(sha, run)).toThrow("--built-by");
 });

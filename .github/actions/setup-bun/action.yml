@@ -7,6 +7,7 @@ inputs:
 runs:
   using: composite
   steps:
+    - uses: ./.github/actions/stalled-fetch
     - id: pin
       shell: bash
       working-directory: ${{ inputs.source }}

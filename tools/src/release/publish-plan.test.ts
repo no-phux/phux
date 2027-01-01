@@ -2,12 +2,9 @@
 import { describe, expect, test } from "bun:test";
 import {
   applyRuneGate,
-  ciRefusal,
   decide,
   nativeReleaseProof,
   parseTag,
-  releaseRefusal,
-  runeMacosRefusal,
   splitLanes,
   validationState,
   type CiState,
@@ -56,10 +53,9 @@ describe("validationState", () => {
     }
     expect(state(run, { ...run, id: 2, conclusion: "failure" })).toBe("failure");
     expect(state(run, { ...run, run_attempt: 2, status: "in_progress" })).toBe("pending");
-    // No push run at all, or one still going, is no proof for a tag.
-    for (const pending of [state(), state({ ...run, status: "in_progress" })]) {
-      expect(releaseRefusal(pending, "abc", "success")).toBeDefined();
-    }
+    // No push run at all, or one still going, is no proof.
+    expect(state()).toBe("pending");
+    expect(state({ ...run, status: "in_progress" })).toBe("pending");
   });
 });
 
@@ -86,7 +82,7 @@ describe("decide", () => {
     const failed = decide(rows, () => "cancelled", { eventSha: "abc" });
     expect([failed.publish, failed.fail]).toEqual([
       [],
-      "ci.yml is cancelled for abc; not publishing v0.42.0",
+      "ci.yml or blood.yml is cancelled for abc; not publishing v0.42.0",
     ]);
   });
 
@@ -136,7 +132,7 @@ describe("decide", () => {
     const plan = decide(releases, ci);
     expect(plan.publish).toEqual(["pi-v0.2.0"]);
     expect(plan.blocked).toBe(
-      "still draft, ci is not green: pi-extension-v0.3.0 (ci.yml failure for red)",
+      "still draft, ci is not green: pi-extension-v0.3.0 (ci.yml or blood.yml failure for red)",
     );
     expect(plan.fail).toBeUndefined();
   });
@@ -165,29 +161,11 @@ test("lanes split root and integrations", () => {
   });
 });
 
-test("a tag needs a finished green ci on main", () => {
-  expect(ciRefusal("success", "abc")).toBeUndefined();
-  expect(ciRefusal("pending", "abc")).toContain("rerun when green");
-  expect(ciRefusal("failure", "abc")).toContain("failure");
-  expect(ciRefusal("cancelled", "abc")).toContain("cancelled");
-});
-
-test("rune-macos is required on every release commit", () => {
-  expect(runeMacosRefusal("success", "bump")).toBeUndefined();
-  expect(runeMacosRefusal("pending", "bump")).toContain("rune-macos");
-  expect(runeMacosRefusal("failure", "bump")).toContain("failure");
-  expect(releaseRefusal("success", "bump", "failure")).toContain("rune-macos is failure");
-  expect(releaseRefusal("failure", "bump", "success")).toContain("ci.yml is failure");
-  expect(releaseRefusal("success", "bump", "pending")).toBeDefined();
-});
-
 test.each(["pending", "failure", "cancelled", "missing", "success"])(
-  "both tag and publication gates require exact native state %s to be green",
+  "publication requires exact native state %s to be green",
   (native) => {
     const proof = nativeReleaseProof("bump", native, true);
     expect(proof).toEqual({ evidence: "bump", state: native });
-    const refusal = releaseRefusal("success", "bump", proof.state);
-    expect(refusal === undefined).toBe(native === "success");
     const plan: Plan = {
       publish: ["v1.2.3"],
       delete: [],

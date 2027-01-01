@@ -1,5 +1,5 @@
 /**
- * tokens/ios/{AccentColor,LaunchBackground,Status*}.colorset/Contents.json: asset-catalog colours with
+ * tokens/ios/{AccentColor,Status*}.colorset/Contents.json: asset-catalog colours with
  * Any, Dark and High Contrast (Any and Dark) appearances, in Xcode's own layout.
  */
 import { parse } from "../derive.ts";
@@ -55,15 +55,6 @@ export function emitColorsets(R: Resolved): { path: string; bytes: string }[] {
         h.dark.accent.accent,
         cm.light.accent.accent_text,
         cm.dark.accent.accent_text,
-      ),
-    },
-    {
-      path: "ios/LaunchBackground.colorset/Contents.json",
-      bytes: colorset(
-        h.light.layer.ground,
-        h.dark.layer.ground,
-        cm.light.layer.ground,
-        cm.dark.layer.ground,
       ),
     },
   ];

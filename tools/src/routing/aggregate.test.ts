@@ -1,6 +1,6 @@
 // The gate's own contract: log lines, receipts and malformed input. The
-// lane-by-lane verdicts run the workflow step in workflows.test.ts,
-// ci-gate.test.ts, native-gates.test.ts and web-lane.test.ts.
+// lane-by-lane verdicts are in workflows.test.ts, and run its step in
+// ci-gate.test.ts and native-gates.test.ts.
 import { expect, test } from "bun:test";
 import {
   chmodSync,
@@ -18,20 +18,15 @@ import { aggregate, parseResults } from "./aggregate.ts";
 import { LANES } from "./plan.ts";
 import { job, run, steps, workflow } from "../policy/workflows.ts";
 
-const outputs = Object.fromEntries(
-  [...LANES, "rune_qualify", "rune_release", "release_qualify"].map((key) => [key, "false"]),
-);
+const outputs = Object.fromEntries([...LANES, "release_qualify"].map((key) => [key, "false"]));
 const passing = {
   plan: { result: "success", outputs },
   lint: { result: "skipped" },
 };
-const all = ["guards", "lint", "test-build", "tests", "e2e", "ffi", "integrations"];
+const all = ["guards", "lint", "test-build", "tests", "e2e", "integrations"];
 const complete = {
   ...Object.fromEntries(
-    [...all, "web-vt", "web-client", "native", "icount", "rune"].map((id) => [
-      id,
-      { result: "skipped" },
-    ]),
+    [...all, "native", "icount", "rune"].map((id) => [id, { result: "skipped" }]),
   ),
   plan: { result: "success", outputs },
 };
@@ -96,7 +91,7 @@ test("iOS qualification finishes every journey, and one that fails fails the job
     run(step).includes("ios qualify"),
   );
   const script = run(qualify ?? {});
-  const invoke = (failWss: boolean) => {
+  const invoke = (failQuic: boolean) => {
     const dir = mkdtempSync(join(tmpdir(), "ios-pair-aggregate-"));
     try {
       const bundle = join(dir, "ios-qualify-bundle");
@@ -107,24 +102,23 @@ test("iOS qualification finishes every journey, and one that fails fails the job
       writeFileSync(
         driver,
         `#!/bin/bash
-out= transport= opencode=
+out= transport=
 while (($#)); do
   case "$1" in
     --out) out="$2"; shift ;;
     --transport) transport="$2"; shift ;;
-    --opencode) opencode="$2"; shift ;;
   esac
   shift
 done
 mkdir -p "$out"
-printf '%s\\n' "\${out##*/} $transport \${opencode##*/}" >> "$RUNNER_TEMP/calls"
-[[ -z "$FAIL_WSS" || "$out" != */wss ]]
+printf '%s\\n' "\${out##*/} $transport" >> "$RUNNER_TEMP/calls"
+[[ -z "$FAIL_QUIC" || "$out" != */quic ]]
 `,
       );
       chmodSync(driver, 0o755);
       const proc = Bun.spawnSync(["bash", "-e", "-c", script], {
         cwd: repoPath("."),
-        env: { ...process.env, RUNNER_TEMP: dir, FAIL_WSS: failWss ? "1" : "" },
+        env: { ...process.env, RUNNER_TEMP: dir, FAIL_QUIC: failQuic ? "1" : "" },
         stdout: "pipe",
         stderr: "pipe",
       });
@@ -134,12 +128,7 @@ printf '%s\\n' "\${out##*/} $transport \${opencode##*/}" >> "$RUNNER_TEMP/calls"
       rmSync(dir, { recursive: true, force: true });
     }
   };
-  const lanes = [
-    "quic quic ",
-    "wss wss ",
-    "opencode-quic quic opencode",
-    "opencode-wss wss opencode",
-  ];
+  const lanes = ["quic quic", "wss wss"];
   expect(invoke(false)).toMatchObject({ code: 0, calls: lanes });
   expect(invoke(true)).toMatchObject({ code: 1, calls: lanes });
 });

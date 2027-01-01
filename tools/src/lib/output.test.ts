@@ -120,6 +120,28 @@ describe.each(Object.keys(COMMANDS))("%s", (name) => {
   );
 });
 
+// Bit 04000 of the flags is O_NONBLOCK.
+test.skipIf(process.platform !== "linux")(
+  "whoever writes to the same pipe next can still wait",
+  () => {
+    const module = JSON.stringify(repoPath("tools/src/lib/output.ts"));
+    const says = `import { status, hint } from ${module}; status("info", "working"); hint("more");`;
+    const code =
+      '"$@"; while read -r name value; do [ "$name" != flags: ] || echo "$value"; done < /proc/$$/fdinfo/2';
+    const { stdout, stderr } = runStatus([
+      "/bin/sh",
+      "-c",
+      code,
+      "sh",
+      process.execPath,
+      "-e",
+      says,
+    ]);
+    expect(stderr).toBe("phux: info: working\n  hint: more\n");
+    expect(Number.parseInt(stdout, 8) & 0o4000).toBe(0);
+  },
+);
+
 describe.each(SHELLS)("%s", (shell) => {
   test("rendering does not change caller variables or exit", () => {
     const code =

@@ -138,7 +138,7 @@ function dispatchGate(
   } else {
     const state = ciState(selected.sha);
     if (state === "success") plan.publish = [tag];
-    else plan.fail = `ci.yml is ${state} for ${selected.sha}; ${tag} stays a draft`;
+    else plan.fail = `ci.yml or blood.yml is ${state} for ${selected.sha}; ${tag} stays a draft`;
   }
   return plan;
 }
@@ -156,7 +156,7 @@ function eventGate(plan: Plan, candidates: readonly Row[], ciState: CiState, sha
   const state = ciState(sha);
   if (PENDING.has(state)) plan.wait = true;
   else if (state !== "success") {
-    plan.fail = `ci.yml is ${state} for ${sha}; not publishing ${mine.map((row) => row.tag).join(", ")}`;
+    plan.fail = `ci.yml or blood.yml is ${state} for ${sha}; not publishing ${mine.map((row) => row.tag).join(", ")}`;
   }
 }
 
@@ -165,7 +165,8 @@ function reconcile(plan: Plan, candidates: readonly Row[], ciState: CiState): Pl
   for (const row of candidates) {
     const state = ciState(row.sha);
     if (state === "success") plan.publish.push(row.tag);
-    else if (!PENDING.has(state)) blocked.push(`${row.tag} (ci.yml ${state} for ${row.sha})`);
+    else if (!PENDING.has(state))
+      blocked.push(`${row.tag} (ci.yml or blood.yml ${state} for ${row.sha})`);
   }
   if (blocked.length > 0) plan.blocked = `still draft, ci is not green: ${blocked.join("; ")}`;
   return plan;
@@ -185,6 +186,7 @@ export function splitLanes(tags: readonly string[]): {
 }
 
 const CI_WORKFLOW = ".github/workflows/ci.yml";
+const BLOOD_WORKFLOW = ".github/workflows/blood.yml";
 const RUNE_MACOS_WORKFLOW = ".github/workflows/rune-macos.yml";
 
 function workflowConclusion(repository: string, sha: string, file: string, path: string): string {
@@ -197,37 +199,17 @@ function workflowConclusion(repository: string, sha: string, file: string, path:
   return validationState(runs, sha, path);
 }
 
+/** ci.yml's, and once that is green blood.yml's: only it tries the terminal client and the desktop app. */
 function ciConclusion(repository: string, sha: string): string {
-  return workflowConclusion(repository, sha, "ci.yml", CI_WORKFLOW);
+  const ci = workflowConclusion(repository, sha, "ci.yml", CI_WORKFLOW);
+  return ci === "success" ? workflowConclusion(repository, sha, "blood.yml", BLOOD_WORKFLOW) : ci;
 }
 
 function runeMacosConclusion(repository: string, sha: string): string {
   return workflowConclusion(repository, sha, "rune-macos.yml", RUNE_MACOS_WORKFLOW);
 }
 
-/** Why `sha` must not ship, or undefined when main's ci passed on that exact commit. */
-export function ciRefusal(state: string, sha: string): string | undefined {
-  if (state === "success") return undefined;
-  if (PENDING.has(state)) return `no finished ci.yml push run on main for ${sha}; rerun when green`;
-  return `ci.yml is ${state} on main for ${sha}`;
-}
-
-/** Why `sha` must not ship, or undefined when that commit's rune-macos push run passed. */
-export function runeMacosRefusal(state: string, sha: string): string | undefined {
-  if (state === "success") return undefined;
-  if (PENDING.has(state))
-    return `no finished full-coverage rune-macos push proof on main for ${sha}; rerun the qualified push when green`;
-  return `rune-macos is ${state} on main for ${sha}`;
-}
-
-/** Both qualified workflows must prove the release commit itself, never an ancestor. */
-export function releaseRefusal(ci: string, sha: string, rune: string): string | undefined {
-  const ciNo = ciRefusal(ci, sha);
-  if (ciNo !== undefined) return ciNo;
-  return runeMacosRefusal(rune, sha);
-}
-
-/** A cheap green workflow without both-leg evidence is still unqualified. */
+/** A cheap green workflow without its receipt is still unqualified. */
 export function nativeReleaseProof(
   sha: string,
   state: string,
@@ -243,7 +225,7 @@ function runeMacosOn(repository: string, sha: string): { evidence: string; state
     schema: 2,
     tree: git(["rev-parse", "--verify", `${sha}^{tree}`]).trim(),
     workflow: RUNE_MACOS_WORKFLOW,
-    coverage: "macos,rune_ios",
+    coverage: "rune_ios",
   };
   return nativeReleaseProof(
     sha,
@@ -338,17 +320,6 @@ export function scheduledDraftFates(repository: string): Map<string, DraftFate> 
     (commit) => ciConclusion(repository, commit),
     (commit) => runeMacosOn(repository, commit),
   );
-}
-
-/** Fail a tag whose commit main hasn't proved: rune-client.yml's preflight. */
-export function ciGreen(sha: string): number {
-  const repository = process.env["GITHUB_REPOSITORY"];
-  if (!repository) throw new Failure("GITHUB_REPOSITORY is unset");
-  const rune = runeMacosOn(repository, sha);
-  const refusal = releaseRefusal(ciConclusion(repository, sha), sha, rune.state);
-  if (refusal === undefined) return 0;
-  console.error(`::error::${refusal}`);
-  return 1;
 }
 
 const tagSha = (tag: string): string =>

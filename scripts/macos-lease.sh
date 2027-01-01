@@ -1,5 +1,5 @@
 #!/bin/sh
-# Lease a throwaway macOS VM as a satellite of this phux hub
+# Lease a throwaway macOS VM as a linked computer of this phux
 # (docs/macos-leases.md).
 #
 #   scripts/macos-lease.sh base     # once: vanilla image with SIP off
@@ -7,9 +7,9 @@
 #   scripts/macos-lease.sh run [--dir PATH] [--name NAME]
 #
 # `run` clones the golden image, boots it with PATH shared at
-# "/Volumes/My Shared Files/work", joins it to this hub as NAME, and keeps
-# it until this script ends (Ctrl-C, or the pane closing): then the satellite
-# entry and the clone are removed. One VM at a time, never while a CI job
+# "/Volumes/My Shared Files/work", links it to this phux as NAME, and keeps
+# it until this script ends (Ctrl-C, or the pane closing): then the link
+# and the clone are removed. One VM at a time, never while a CI job
 # runs here: every subcommand waits for both.
 set -eu
 # A pane's PATH may lack where tart and phux are usually installed.
@@ -180,6 +180,7 @@ cmd_run() {
 		esac
 	done
 	exists "$GOLDEN" || die "no $GOLDEN; run \`$0 golden\` first"
+	exists "$name" && die "$name exists; a lease is a new machine"
 	wait_idle
 	NAME=$name
 	trap cleanup EXIT
@@ -200,15 +201,19 @@ cmd_run() {
 	done
 	printf '%s\n' "$code" | guest '.local/bin/phux host join - >/dev/null'
 	tries=0
-	until "$PHUX" ls --json 2>/dev/null | grep -q "\"host\": *\"$NAME\""; do
+	until "$PHUX" ls "$NAME" >/dev/null 2>&1; do
 		tries=$((tries + 1))
-		[ "$tries" -lt 40 ] || die "$NAME joined but the hub cannot reach it"
+		[ "$tries" -lt 40 ] || die "$NAME joined but phux cannot reach it"
 		sleep 3
 	done
+	# A tile opens beside another one, so there is one.
+	at=$(guest ".local/bin/phux new --json -s work" |
+		sed -n "s/.*\"terminal_id\": *\([0-9]*\).*/\1/p" | head -1)
+	[ -n "$at" ] || die "no terminal opens in $NAME"
 	say "ready: $NAME (shared dir at \"/Volumes/My Shared Files/work\")"
-	say "  phux spawn --satellite $NAME -- CMD"
-	say "  phux spawn --satellite $NAME -- phux agent app run APP"
-	printf '%s\n' "$NAME"
+	say "  phux spawn --target $NAME/@$at --app APP"
+	say "  phux spawn --target $NAME/@$at -- CMD"
+	printf "%s\n" "$NAME/@$at"
 	wait "$TART_PID" || true
 }
 

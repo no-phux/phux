@@ -21,7 +21,7 @@ import { isAbsolute, join } from "node:path";
 import { Failure } from "../lib/command.ts";
 import { capture, captureBytes } from "../lib/process.ts";
 
-export const MAX_TOKENS = 5000;
+const MAX_TOKENS = 5000;
 export const MAX_BYTES = MAX_TOKENS * 4;
 const HEADER_BYTES = 2048;
 const GENERATED = /@generated|code generated|auto-?generated|do not edit/i;

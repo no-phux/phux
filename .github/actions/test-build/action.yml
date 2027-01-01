@@ -1,0 +1,82 @@
+# phux's tests with the engine, compiled once for all jobs of a run that need them or the phux they start. When a green
+# run on main's commits compiled all of them from the same Rust, those are taken (tools/src/blood/same-rust.ts), also
+# where fewer would do. Which tests run is not said here.
+name: test-build
+description: Compile phux's tests into phux-tests-ARCH, or take those of the same Rust.
+
+inputs:
+  github-token:
+    description: Reads this repository's runs and artifacts.
+    required: true
+  cachix-auth-token:
+    description: For setup-rust-lane.
+    required: true
+  unit-mode:
+    description: workspace or narrow, as just test-archive takes it.
+    required: true
+  unit-targets:
+    description: The targets of a narrow one.
+    required: true
+  e2e:
+    description: The end-to-end tests of a narrow one too.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - uses: ./.github/actions/setup-bun
+    - id: same
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        TARGETS: ${{ inputs.unit-targets }}
+        E2E: ${{ inputs.e2e }}
+      run: bun tools/main.ts blood-same-rust tests "$RUNNER_ARCH" "$RUNNER_TEMP/phux-tests.tar.zst" "$TARGETS" "$E2E"
+    - uses: ./.github/actions/blood-engine
+      if: steps.same.outputs.run == ''
+      with:
+        github-token: ${{ inputs.github-token }}
+        compiler: "false"
+    - uses: ./.github/actions/setup-rust-lane
+      if: steps.same.outputs.run == ''
+      with:
+        cachix-auth-token: ${{ inputs.cachix-auth-token }}
+        cache-lane: test
+    - if: steps.same.outputs.run == ''
+      shell: bash
+      env:
+        PHUX_UNIT_MODE: ${{ inputs.unit-mode }}
+        PHUX_UNIT_TARGETS: ${{ inputs.unit-targets }}
+        PHUX_E2E: ${{ inputs.e2e }}
+        PHUX_TEST_ARCHIVE: ${{ runner.temp }}/phux-tests.tar.zst
+        # Said here, as this file counts for which tests are the same and blood.yml does not.
+        CARGO_INCREMENTAL: "0"
+        CARGO_PROFILE_DEV_DEBUG: "0"
+      run: nix develop -c just test-archive
+    - name: Every chosen test is in it
+      shell: bash
+      env:
+        TARGETS: ${{ inputs.unit-targets }}
+        E2E: ${{ inputs.e2e }}
+      run: bun tools/main.ts blood-test-archive "$RUNNER_TEMP/phux-tests.tar.zst" "$TARGETS" "$E2E"
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: phux-tests-${{ runner.arch }}
+        path: ${{ runner.temp }}/phux-tests.tar.zst
+        if-no-files-found: error
+        compression-level: 0
+        retention-days: 3
+        overwrite: true
+    # Which Rust they are of. A narrow archive lacks tests, so nobody may take it.
+    - id: note
+      if: steps.same.outputs.run != '' || inputs.unit-mode == 'workspace'
+      shell: bash
+      run: echo "$GITHUB_SHA" > "$RUNNER_TEMP/same-tests"
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      if: steps.note.outcome == 'success'
+      with:
+        name: ${{ steps.same.outputs.name }}
+        path: ${{ runner.temp }}/same-tests
+        if-no-files-found: error
+        retention-days: 3
+        overwrite: true

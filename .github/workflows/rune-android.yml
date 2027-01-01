@@ -9,6 +9,9 @@ on:
   pull_request:
     paths:
       - "clients/rune/**"
+      - "blood/**"
+      - "tools/src/blood/**"
+      - ".config/blood-toolchain.json"
       - "crates/**"
       - "Cargo.lock"
       - ".github/workflows/rune-android.yml"
@@ -16,6 +19,9 @@ on:
     branches: [main]
     paths:
       - "clients/rune/**"
+      - "blood/**"
+      - "tools/src/blood/**"
+      - ".config/blood-toolchain.json"
       - "crates/**"
       - "Cargo.lock"
       - ".github/workflows/rune-android.yml"
@@ -47,6 +53,10 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y build-essential pkg-config mold
+          # The kit's web module is measured, so it is built with the clang that builds the one phux
+          # ships (the blood-engine action). Only Blood reads this; the app itself takes the NDK's.
+          sudo apt-get install -y --no-install-recommends clang-20 lld-20
+          echo "BLOOD_CC=clang-20" >> "$GITHUB_ENV"
       - uses: ./.github/actions/setup-bun
       - name: Toolchains
         run: |
@@ -71,7 +81,11 @@ jobs:
         run: |
           cargo xtask android build --abi arm64-v8a --out "$RUNNER_TEMP/android-kit"
           test -s "$RUNNER_TEMP/android-kit/jniLibs/arm64-v8a/libphux_rune_android.so"
-          test -f "$RUNNER_TEMP/android-kit/java/dev/rune/RuneActivity.kt"
+          test -s "$RUNNER_TEMP/android-kit/jniLibs/arm64-v8a/libphux_workspace.so"
+          test -s "$RUNNER_TEMP/android-kit/java/org/bloodlang/ui/BloodView.java"
+          bash android/tests/computers.sh
+          test -s "$RUNNER_TEMP/android-kit/java/dev/phux/phone/PhoneActivity.java"
+          test -s "$RUNNER_TEMP/android-kit/assets/phone/paired.js"
       - name: Clippy for the device ABI
         working-directory: clients/rune
         run: |

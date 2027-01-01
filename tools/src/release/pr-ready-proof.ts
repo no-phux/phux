@@ -4,7 +4,7 @@ import { list, str, table, type Table } from "../lib/value.ts";
 
 export const STRICT_AGGREGATE_STEP = "Strict CI aggregate v2";
 
-export function timestamp(value: unknown): number {
+function timestamp(value: unknown): number {
   const time = Date.parse(str(value) ?? "");
   if (!Number.isFinite(time)) throw new Failure("missing or invalid GitHub evidence timestamp");
   return time;

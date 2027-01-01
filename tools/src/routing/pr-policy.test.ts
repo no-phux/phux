@@ -29,9 +29,7 @@ function fixture(ref = "topic", headRepo = "no-phux/phux") {
 
 function aggregate(event: string, results: Record<string, unknown>): number | null {
   const script = run(steps(job(workflow("ci.yml"), "ci")).find((step) => run(step) !== "") ?? {});
-  const defaults = Object.fromEntries(
-    [...LANES, "rune_qualify", "rune_release", "release_qualify"].map((key) => [key, "false"]),
-  );
+  const defaults = Object.fromEntries([...LANES, "release_qualify"].map((key) => [key, "false"]));
   const complete = {
     ...Object.fromEntries(
       needs(job(workflow("ci.yml"), "ci")).map((id) => [id, { result: "skipped" }]),
@@ -98,12 +96,11 @@ test.each([
     expect(output).toMatchObject({
       release_qualify: "false",
       rune: "true",
-      rune_qualify: "false",
       native: "false",
       icount: "false",
     });
     const receipt = JSON.parse(output["receipt"] ?? "{}") as { coverage: string };
-    expect(receipt.coverage.includes("packaging")).toBe(false);
+    expect(receipt.coverage.includes("rune_ios")).toBe(false);
     const baseline = {
       plan: { result: "success", outputs: output },
       native: { result: "skipped" },
@@ -121,35 +118,28 @@ test.each([
   15_000,
 );
 
-test.each(["release-please--branches--main", "rune-release/next"])(
-  "a release bot's PR from %s keeps full Linux qualification and leaves Apple to main",
-  (ref) => {
-    const output = planRunePullRequest(ref);
-    expect(output).toMatchObject({
-      release_qualify: "true",
-      rune: "true",
-      rune_qualify: "true",
-      native: "true",
-      icount: "true",
-    });
-    const receipt = JSON.parse(output["receipt"] ?? "{}") as { coverage: string };
-    expect(receipt.coverage.includes("packaging")).toBe(true);
-    const baseline = {
-      plan: { result: "success", outputs: output },
-      native: { result: "success" },
-      icount: { result: "success" },
-      rune: { result: "success" },
-    };
-    expect(aggregate("pull_request", baseline)).toBe(0);
-    for (const lane of ["native", "icount", "rune"]) {
-      expect([
-        lane,
-        aggregate("pull_request", { ...baseline, [lane]: { result: "skipped" } }),
-      ]).toEqual([lane, 1]);
-    }
-  },
-  15_000,
-);
+test("a release bot's PR keeps native, icount and Rune, and leaves Apple to main", () => {
+  const output = planRunePullRequest("release-please--branches--main");
+  expect(output).toMatchObject({
+    release_qualify: "true",
+    rune: "true",
+    native: "true",
+    icount: "true",
+  });
+  const baseline = {
+    plan: { result: "success", outputs: output },
+    native: { result: "success" },
+    icount: { result: "success" },
+    rune: { result: "success" },
+  };
+  expect(aggregate("pull_request", baseline)).toBe(0);
+  for (const lane of ["native", "icount", "rune"]) {
+    expect([
+      lane,
+      aggregate("pull_request", { ...baseline, [lane]: { result: "skipped" } }),
+    ]).toEqual([lane, 1]);
+  }
+}, 15_000);
 
 test.each(["native", "icount"])("the main push aggregate rejects a skipped %s", (lane) => {
   const results = {
@@ -172,7 +162,7 @@ test.each([
     plan(c, "pull_request", { scope: { kind: "diff", paths: [path] } }),
     c,
   );
-  expect(output).toMatchObject({ native: true, icount: true, rune: true, rune_qualify: true });
+  expect(output).toMatchObject({ native: true, icount: true, rune: true });
 });
 
 test("release metadata fallback qualifies Rune rather than dropping exact-tree native proof", () => {
@@ -181,7 +171,6 @@ test("release metadata fallback qualifies Rune rather than dropping exact-tree n
     native: true,
     icount: true,
     rune: true,
-    rune_qualify: true,
   });
 });
 
@@ -189,18 +178,12 @@ test("an omitted or false fast path cannot waive PR qualification", () => {
   const paths = ["clients/rune/src/main.rs"];
   const c = new Classifier().classify(paths);
   const p = plan(c, "pull_request", { scope: { kind: "diff", paths } });
-  expect(planOutputs(p, c)).toMatchObject({ native: true, icount: true, rune_qualify: true });
-  expect(p.coverage.split(",")).toContain("packaging");
+  expect(planOutputs(p, c)).toMatchObject({ native: true, icount: true });
   const explicitCheap = plan(c, "pull_request", {
     scope: { kind: "diff", paths },
     pullRequestFast: false,
-    runeQualify: false,
   });
-  expect(planOutputs(explicitCheap, c)).toMatchObject({
-    native: true,
-    icount: true,
-    rune_qualify: true,
-  });
+  expect(planOutputs(explicitCheap, c)).toMatchObject({ native: true, icount: true });
 });
 
 test("rune-macos never selects an Apple leg on a pull request", () => {
@@ -214,7 +197,6 @@ test("rune-macos never selects an Apple leg on a pull request", () => {
         GITHUB_OUTPUT: "",
       },
     });
-    expect(text).toContain("macos=false");
     expect(text).toContain("ios=false");
     const receiptLine = text.split("\n").find((line) => line.startsWith("receipt=")) ?? "";
     expect(JSON.parse(receiptLine.slice("receipt=".length)) as unknown).toMatchObject({
@@ -248,7 +230,6 @@ test("a push that changes only ci.yml selects no Apple leg", () => {
         GITHUB_OUTPUT: "",
       },
     });
-    expect(text).toContain("macos=false");
     expect(text).toContain("ios=false");
   } finally {
     rmSync(dir, { recursive: true, force: true });

@@ -2,6 +2,7 @@
 // Build and CI logic for phux: `bun tools/main.ts <command> [args]`.
 // Each area owns its commands; this file only lists them.
 import { invoke, type Command } from "./src/lib/command.ts";
+import { commands as blood } from "./src/blood/commands.ts";
 import { commands as brand } from "./src/brand/commands.ts";
 import { commands as cargo } from "./src/cargo/commands.ts";
 import { commands as design } from "./src/design/commands.ts";
@@ -13,9 +14,9 @@ import { commands as perf } from "./src/perf/commands.ts";
 import { commands as policy } from "./src/policy/commands.ts";
 import { commands as release } from "./src/release/commands.ts";
 import { commands as routing } from "./src/routing/commands.ts";
-import { commands as web } from "./src/web/commands.ts";
 
 const COMMANDS: Record<string, Command> = {
+  ...blood,
   ...brand,
   ...cargo,
   ...design,
@@ -27,7 +28,6 @@ const COMMANDS: Record<string, Command> = {
   ...policy,
   ...release,
   ...routing,
-  ...web,
 };
 
 function usage(): string {

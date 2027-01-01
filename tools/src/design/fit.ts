@@ -19,7 +19,7 @@ import {
 import { MODES, type Sources } from "./sources.ts";
 
 /** Shortest decimal on a 0.001 grid that encodes the 8-bit alpha A exactly. */
-export function alphaOf(A: number): number {
+function alphaOf(A: number): number {
   const a = Math.round((A / 255) * 1000) / 1000;
   if (Math.round(a * 255) !== A) throw Error(`alpha ${A} has no 3-decimal encoding`);
   return a;
@@ -65,7 +65,7 @@ function oklab(c: Rgb): [number, number, number] {
     0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s,
   ];
 }
-export function deltaE(a: string, b: string): number {
+function deltaE(a: string, b: string): number {
   const x = oklab(rgb(a)),
     y = oklab(rgb(b));
   return Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]);

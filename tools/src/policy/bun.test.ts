@@ -69,7 +69,7 @@ test("guards install Bun unconditionally for tools-check", () => {
 });
 
 test("native build lanes run their recipes in the default shell, which pins Bun", () => {
-  for (const id of ["lint", "icount", "test-build", "ffi"]) {
+  for (const id of ["lint", "icount", "test-build"]) {
     for (const step of steps(job(workflow("ci.yml"), id)).filter((s) => run(s).includes("just "))) {
       expect([id, run(step).startsWith("nix develop -c just ")]).toEqual([id, true]);
     }

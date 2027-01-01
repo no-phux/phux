@@ -1,8 +1,10 @@
 /** tokens/rust/phux_tokens.rs for phux-design: plain const data, no dependencies, wasm-clean. */
-import type { CatalogTheme, Resolved, Sources } from "../tokens.ts";
+import { FINISH_SIZES, type CatalogTheme, type Finishes } from "../sources.ts";
+import type { Resolved, Sources } from "../tokens.ts";
 import {
   HEADER,
   build,
+  float,
   forPlatform,
   iosRoots,
   quote,
@@ -77,11 +79,12 @@ const UNREAD = new Set(["reader", "haptic"]);
 /** The theme catalog and the ids older clients stored, as `phux_design::catalog` wraps them. */
 function catalog({ themes, aliases, legacy }: Resolved["catalog"]): string[] {
   const rgb = (c: string) => `h(${grouped(`0x${c.slice(1)}`)})`;
-  const maybe = (c: string | null) => (c ? `Some(${rgb(c)})` : "None");
+  const maybe = (c: string | null | undefined) => (c ? `Some(${rgb(c)})` : "None");
   const theme = (t: CatalogTheme) =>
     [
       `    CatalogTheme { id: ${quote(t.id)}, name: ${quote(t.name)}, dark: ${t.dark}, icon: ${t.icon}, ships: &[${t.ships.map(quote).join(", ")}],`,
       `        bg: ${rgb(t.bg)}, fg: ${rgb(t.fg)}, cursor: ${rgb(t.cursor)}, accent: ${maybe(t.accent)}, selection_bg: ${maybe(t.selection_bg)},`,
+      `        good: ${maybe(t.good)}, quiet: ${maybe(t.quiet)},`,
       `        ansi: [${t.ansi.map(rgb).join(", ")}] },`,
     ].join("\n");
   const pairs = (name: string, doc: string, m: Record<string, string>) => [
@@ -104,6 +107,30 @@ function catalog({ themes, aliases, legacy }: Resolved["catalog"]): string[] {
     "",
     ...pairs("CATALOG_ALIASES", "Old id to catalog id, for stored preferences.", aliases),
     ...pairs("CATALOG_LEGACY_MOBILE", "Mobile's own older ids.", legacy?.mobile ?? {}),
+  ];
+}
+
+function finishRegistry(finishes: Finishes): string[] {
+  return [
+    "/// Corner radii and depth from 0 to 1.",
+    "#[derive(Debug, Clone, Copy, PartialEq)]",
+    "pub struct Finish {",
+    ...FINISH_SIZES.map((k) => `    pub ${k}: f32,`),
+    "}",
+    "",
+    "/// Classic and unknown finish ids use the client's defaults.",
+    "#[must_use]",
+    "pub fn finish(id: &str) -> Option<Finish> {",
+    "    match id {",
+    ...Object.entries(finishes).flatMap(([id, finish]) => [
+      `        ${quote(id)} => Some(Finish {`,
+      ...FINISH_SIZES.map((k) => `            ${k}: ${float(finish[k])},`),
+      "        }),",
+    ]),
+    "        _ => None,",
+    "    }",
+    "}",
+    "",
   ];
 }
 
@@ -195,5 +222,6 @@ export function emitRust({ R, S, sha }: { R: Resolved; S: Sources; sha: string }
     );
   }
   out.push(...catalog(R.catalog));
+  out.push(...finishRegistry(R.finishes));
   return out.join("\n").replace(/\n+$/, "\n");
 }

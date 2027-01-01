@@ -21,7 +21,7 @@ export class UsageError extends Error {}
 export class Failure extends Error {}
 
 /** A `node:util` parseArgs rejection (unknown flag, missing value, ...). */
-export function isParseArgsError(error: unknown): error is Error {
+function isParseArgsError(error: unknown): error is Error {
   return (
     error instanceof Error &&
     "code" in error &&
@@ -41,7 +41,7 @@ export function required<T>(value: T | undefined, name: string): T {
   return value;
 }
 
-export function usageLine(name: string, command: Command): string {
+function usageLine(name: string, command: Command): string {
   return `usage: bun tools/main.ts ${name}${command.usage === undefined ? "" : ` ${command.usage}`}`;
 }
 

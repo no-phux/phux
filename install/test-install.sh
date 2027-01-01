@@ -152,9 +152,8 @@ package() { # ID: pack a release whose binaries say ID, and serve it
   # `status` prints PHUX_STATUS (no server without it); `upgrade` exits
   # PHUX_UPGRADE_EXIT; `completion` says PHUX_COMPLETION_SAYS on stderr;
   # everything else exits PHUX_EXIT.
-  for binary in phux phux-mcp; do
-    {
-      cat <<'EOF'
+  {
+    cat <<'EOF'
 #!/bin/sh
 printf "%s\n" "$*" >> "${PHUX_CALLS:-/dev/null}"
 case "$1" in
@@ -164,10 +163,9 @@ case "$1" in
 esac
 exit "${PHUX_EXIT:-0}"
 EOF
-      printf '%s %s\n' "$binary" "$1"
-    } > "$TMP/build-$1/$binary"
-  done
-  chmod 755 "$TMP/build-$1/"*
+    printf 'phux %s\n' "$1"
+  } > "$TMP/build-$1/phux"
+  chmod 755 "$TMP/build-$1/phux"
   bash "$ROOT/packaging/pack-release.sh" --id "$1" --target "$TARGET" --bin-dir "$TMP/build-$1" --out-dir "$SERVED" >/dev/null 2>&1
   awk '{ print $1 }' "$SERVED/phux-$1-$TARGET.tar.gz.sha256"
 }
@@ -238,6 +236,18 @@ printf 'old phux\n' > "$TMP/stable/phux"
 refused 'checksum mismatch' --os linux --arch x86_64 --install-dir "$TMP/stable"
 grep -Fxq 'old phux' "$TMP/stable/phux" || fail "a mismatch replaced the binary"
 mutate stable ".products.phux.artifacts[\"$TARGET\"].sha256 = \"$digest_stable\""
+
+# A Mac that is too old is not touched, on any channel.
+mkdir -p "$TMP/mac-bin"
+printf '#!/bin/sh\necho Darwin\n' > "$TMP/mac-bin/uname"
+printf '#!/bin/sh\necho "$MACOS"\n' > "$TMP/mac-bin/sw_vers"
+chmod 755 "$TMP/mac-bin/"*
+mac() { TEST_PATH="$TMP/mac-bin:/usr/bin:/bin" "$@" --os darwin --arch arm64 --install-dir "$TMP/mac" --dry-run; }
+export MACOS=14.3.1
+mac refused 'phux needs macOS 14.4 or newer; this Mac has 14.3.1. Nothing was installed.'
+mac refused 'phux needs macOS 14.4 or newer' --channel blood
+MACOS=14.4 mac installer >/dev/null 2>&1 || fail "phux runs on macOS 14.4"
+unset MACOS
 
 # --- signatures (ADR-0178) ------------------------------------------------------
 
@@ -359,16 +369,7 @@ refused 'if none is running, remove' --os linux --arch x86_64 --install-dir "$TM
 
 source "$ROOT/install/lib/test-install-path.sh"
 
-# The website's install-desktop shim runs the installer with --rune.
-printf '#!/bin/sh\necho "args: $*"\n' > "$SERVED/install"
-out="$(PATH="$TMP/bin:/usr/bin:/bin" "$SH" "$ROOT/scripts/install-desktop.sh" --channel next)"
-[[ $out == 'args: --rune --channel next' ]] || fail "shim: $out"
-rm "$SERVED/install"
-if PATH="$TMP/bin:/usr/bin:/bin" "$SH" "$ROOT/scripts/install-desktop.sh" 2>"$TMP/err"; then fail "shim ran without an installer"; fi
-# People read it before piping it to sh: it names the product as it is now.
-if grep -Eiq 'phux rune|retired' "$ROOT/scripts/install-desktop.sh"; then fail "shim names a retired product"; fi
-grep -Fq 'could not download' "$TMP/err" || fail "shim failure message"
-
+source "$ROOT/install/lib/test-install-shim.sh"
 source "$ROOT/install/lib/test-install-service.sh"
 source "$ROOT/install/lib/test-install-repo.sh"
 

@@ -71,14 +71,13 @@ install_archive() {
     "$INSTALLER_SH" "$ROOT/scripts/install.sh" --version "$VERSION" --os linux --arch x86_64 \
       --install-dir "$dest" >/dev/null
   grep -Fxq ok "$dest/phux"
-  grep -Fxq ok "$dest/phux-mcp"
+  cmp "$dest/phux-mcp" "${3:-$ROOT/packaging/phux-mcp}" >/dev/null
 }
 
 BINS="$TMP/bins"
 mkdir -p "$BINS"
 printf 'ok\n' > "$BINS/phux"
-printf 'ok\n' > "$BINS/phux-mcp"
-chmod 755 "$BINS/phux" "$BINS/phux-mcp"
+chmod 755 "$BINS/phux"
 
 PACKED="$TMP/packed"
 mkdir "$PACKED"
@@ -100,6 +99,51 @@ if bash "$ROOT/packaging/pack-release.sh" \
 fi
 grep -Fq 'missing release doc' "$TMP/missing.err"
 
+# A binary that has the Blood engine ships its notice, or is not packed.
+ENGINE="$TMP/engine"
+mkdir -p "$ENGINE/bins" "$ENGINE/docs"
+printf 'ok\0std/bytes.blood\0' > "$ENGINE/bins/phux"
+chmod 755 "$ENGINE/bins/phux"
+bash "$ROOT/packaging/pack-release.sh" \
+  --id "$VERSION" --target "$TARGET" --bin-dir "$ENGINE/bins" --out-dir "$ENGINE/out"
+tar -xOzf "$ENGINE/out/${STAGE}.tar.gz" "$STAGE/THIRD-PARTY-NOTICES.md" > "$TMP/packed-notices"
+grep -Fqx 'Copyright (c) 2026 Anomaly' "$TMP/packed-notices"
+cp "$ROOT/README.md" "$ROOT/LICENSE" "$ROOT/NOTICE" "$ENGINE/docs/"
+sed '/^## Blood (MIT)$/,/^---$/d' "$ROOT/THIRD-PARTY-NOTICES.md" > "$ENGINE/docs/THIRD-PARTY-NOTICES.md"
+if bash "$ROOT/packaging/pack-release.sh" \
+  --id "$VERSION" --target "$TARGET" --bin-dir "$ENGINE/bins" --out-dir "$ENGINE/refused" \
+  --docs-dir "$ENGINE/docs" 2>"$TMP/engine.err"; then
+  echo "packer shipped the Blood engine without its notice" >&2
+  exit 1
+fi
+grep -Fq 'has no Blood notice' "$TMP/engine.err"
+[[ ! -e "$ENGINE/refused/${STAGE}.tar.gz" ]]
+
+# A build of a channel that does not say which one it is would update to stable.
+SHA=0123456789abcdef0123456789abcdef01234567
+mkdir -p "$TMP/named"
+pack_named() { # VERSION: pack a phux that says VERSION as the blood build of SHA
+  cat > "$TMP/named/phux" <<EOF
+#!/bin/sh
+case "\$1" in
+  --version) echo "phux $1" ;;
+  --capabilities) echo '{"schema_version":2}' ;;
+  mcp) echo '["tool"]' ;;
+esac
+EOF
+  chmod 755 "$TMP/named/phux"
+  bash "$ROOT/packaging/pack-release.sh" --id "blood.$SHA" --target "$TARGET" \
+    --bin-dir "$TMP/named" --out-dir "$TMP/named/out" --smoke
+}
+pack_named "9.8.7+blood.0123456"
+for version in 9.8.7 9.8.7+next.0123456 9.8.7+blood.7654321; do
+  if pack_named "$version" 2>"$TMP/named.err"; then
+    echo "packer accepted $version as the blood build of $SHA" >&2
+    exit 1
+  fi
+  grep -Fq "does not say that it is blood.$SHA" "$TMP/named.err"
+done
+
 # Historical dual-license tarball (<=v0.35.0) must still install.
 OLD="$TMP/old"
 mkdir -p "$OLD/$STAGE"
@@ -118,7 +162,7 @@ tar -czf "$OLD/${STAGE}.tar.gz" -C "$OLD" "$STAGE"
     shasum -a 256 "${STAGE}.tar.gz" > "${STAGE}.tar.gz.sha256"
   fi
 )
-install_archive "$OLD" "$TMP/from-old"
+install_archive "$OLD" "$TMP/from-old" "$OLD/$STAGE/phux-mcp"
 
 # A stranger file is still refused.
 HOSTILE="$TMP/hostile"
