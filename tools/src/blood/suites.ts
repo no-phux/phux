@@ -100,10 +100,17 @@ export async function runTests(
   return found;
 }
 
-/** Whether each judging test passed with the Blood client. One that did not run has not. */
-export async function runSuites(blood: string): Promise<ReadonlyMap<string, boolean>> {
+/** Whether each judging test passed with this phux and client. One that did not run has not. */
+export async function runSuites(subject: {
+  readonly phux: string;
+  readonly blood: string;
+}): Promise<ReadonlyMap<string, boolean>> {
   const { judges } = readSuites();
   const targets = BINARIES.flatMap((name) => ["--test", name]);
-  const found = await runTests(targets, ["-E", filterset(judges)], { PHUX_TEST_BLOOD_TUI: blood });
+  const found = await runTests(targets, ["-E", filterset(judges)], {
+    PHUX_TEST_BLOOD_TUI: subject.blood,
+    PHUX_TEST_CLI: subject.phux,
+    PHUX_TEST_SERVER: subject.phux,
+  });
   return new Map(judges.map((test) => [test, found.get(test) === true]));
 }
