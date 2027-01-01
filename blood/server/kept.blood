@@ -40,9 +40,10 @@ pub struct Kept {
     priv later: std.VecDeque<Later>,
     /// Requests of before that nobody knows the answer of.
     pub claimed: std.BTreeSet<wire.OperationId>,
+    pub young: state.Young,
 }
 
-pub fn Kept.new(journal: u64) -> Kept { Kept { journal, after: std.BTreeMap.new(), later: std.VecDeque.new(), claimed: std.BTreeSet.new() } }
+pub fn Kept.new(journal: u64) -> Kept { Kept { journal, after: std.BTreeMap.new(), later: std.VecDeque.new(), claimed: std.BTreeSet.new(), young: state.Young.new() } }
 
 /// Whether a change is on its way to the disk. What a client asks then waits.
 pub fn Host.is_busy(h: Host) -> bool { h.kept.pending is .Some(_) }
@@ -134,6 +135,7 @@ pub fn Host.was_not_kept(mut h: Host, p: Pending, why: store.Error) {
 pub fn Host.landed(mut h: Host, p: Pending) {
     if p.then is .Client { client, request_id } { h.say_applied(client, request_id, p.done) }
     if p.done.replayed || p.done.deltas.is_empty() { return }
+    if p.done.receipt is .Some(row) { h.kept.young.note(row, h.at) }
     h.tell(edge.Commit { done: p.done.clone(), ask: p.ask.clone(), at: p.at, after: h.m })
     for what in p.done.happened { h.acts_on(what, p.ask) }
     for effect in p.done.effects { h.carry_out(effect) }

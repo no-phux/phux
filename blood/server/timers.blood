@@ -12,6 +12,8 @@ pub enum Due {
     Sent(wire.OperationId),
     /// A creator did not answer.
     Call(u32),
+    /// Receipts that are past their time go. The store drops its own.
+    Prune,
 }
 
 pub struct Timer { pub at: u64, pub due: Due }
@@ -33,6 +35,10 @@ pub fn Host.until(h: Host) -> Option<u64> {
     next
 }
 
+priv const PRUNE_EVERY_NS: u64 = 3600 * 1000 * MS
+
+pub fn Host.prunes(mut h: Host) { h.m.prune(h.at); h.timer(PRUNE_EVERY_NS, .Prune) }
+
 /// Does what is due now.
 pub fn Host.step(mut h: Host) {
     let (now, due): (u64, Vec<Due>) = (h.now, [])
@@ -46,6 +52,7 @@ pub fn Host.step(mut h: Host) {
             .Lease { block, number } => h.lease_is_over(block, number),
             .Sent(operation) => h.input_became(operation, .Unknown, .None),
             .Call(number) => h.call_is_late(number),
+            .Prune => h.prunes(),
         }
     }
     if h.is_busy() || h.closes_again > now { return }

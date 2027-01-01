@@ -142,6 +142,12 @@ pub fn Host.nothing_of(h: Host, block: wire.BlockKey) -> edge.No {
 
 // ---- Changes ----
 
+priv fn busy(until: wire.Stamp, now: wire.Stamp) -> edge.No {
+    let no = edge.No.new(.ResourceExhausted, "busy", "too many requests in the last two hours; nothing was done")
+    no.refusal.again_in_ms = .Some(std.num.min(until.n.saturating_sub(now.n), std.u32.MAX.to_u64()).to_u32())
+    no
+}
+
 /// `APPLY`.
 pub fn Host.apply(mut h: Host, i: u64, ask: client.Apply) fails { edge.No } {
     if h.kept.claimed.contains(ask.operation) { fail edge.No.used() }
@@ -149,6 +155,7 @@ pub fn Host.apply(mut h: Host, i: u64, ask: client.Apply) fails { edge.No } {
     let asked = edge.Asked { op: ask.op.clone(), options: ask.options.clone() ?? [] }
     let is_new = !h.m.receipts.contains(ask.operation)
     if is_new {
+        if h.kept.young.waits_until(caller, ask.op, h.at) is .Some(until) { fail busy(until, h.at) }
         // Who asks to run it again has not read what that is: its creator says it first.
         if ask.op is .RunAgain(op) { if asked.options.is_empty() { return h.run_again(i, ask, op)? } }
         h.choose(mut asked)
