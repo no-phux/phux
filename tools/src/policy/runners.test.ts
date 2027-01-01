@@ -139,6 +139,32 @@ test("a numbered release compiles everything, and a commit's build takes only wh
   }
 });
 
+test("a numbered release takes no edge, page or compiled test of another run", () => {
+  const release = Object.values(jobs(workflow("release.yml"))).filter(
+    (each) => str(each["uses"]) === "./.github/workflows/build-cli.yml",
+  );
+  expect(release.map((each) => table(each["with"])["channel"])).toEqual(
+    release.map(() => "stable"),
+  );
+  expect(release.length).toBeGreaterThan(0);
+  const build = jobs(workflow("build-cli.yml"));
+  expect(table(job(workflow("build-cli.yml"), "edge")["with"])["channel"]).toBe(
+    "${{ inputs.channel }}",
+  );
+  const all = [build, jobs(workflow("build-edge.yml"))].flatMap((each) =>
+    Object.values(each).flatMap(steps),
+  );
+  for (const step of all) {
+    expect(run(step)).not.toMatch(/blood-same-rust|blood-ready|gh run download/);
+    // Without one of these a download is of this run.
+    for (const other of ["run-id", "kept-run"]) expect(withInput(step, other)).toBeUndefined();
+  }
+  // edge-build.test.ts has what `stable` means to them.
+  const edge = all.filter((step) => /blood-edge (?:plan|take)/.test(run(step)));
+  expect(edge.length).toBe(3);
+  for (const step of edge) expect(run(step)).toMatch(/blood-edge (?:plan|take) .*"\$CHANNEL"$/m);
+});
+
 test("only main prunes the build cache", () => {
   const prune = job(workflow("ci.yml"), "prune-build-cache");
   expect(str(prune["if"])).toContain(`github.event_name == 'push' && ${MAIN}`);
