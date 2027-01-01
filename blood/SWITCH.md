@@ -29,7 +29,6 @@ It has two steps, each on its own word of the owner: `next` alone first, then `s
 - On a Mac: a window goes on drawing over the upgrade to this phux.
 - On a Mac that hides the variables of other programs itself (system protection on): who counts as the person. GitHub's Macs have
   it off, so that was only tried with a stand-in that hides them.
-- On a Mac: what a program copies comes to who is attached.
 - From a build of `next` with this phux back to the `stable` that people have, on Linux and on a Mac.
 - On a Mac: typing into TextEdit in a tile, and copying from it.
 - On a Mac: programs that start late, and a build signed by Apple that keeps the permissions that a person gave.
