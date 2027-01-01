@@ -321,7 +321,8 @@ pub(crate) fn joins(code: &str, mail_only: bool, share_only: bool) -> Result<Joi
         .and_then(|rt| rt.block_on(phux_edge::uplink::join(&code, &uplinks())));
     let mut joined = joined.map_err(|why| {
         let remedy = "mint a fresh code with `phux host ticket NAME` on the hub; a code works once \
-                      and only for a few minutes";
+                      and only for a few minutes. If a fresh one is refused too, phux on the \
+                      hub may be too old to read this computer's key: update it there first";
         Refusal::new(
             codes::WORKLOAD,
             format!("could not join the hub: {why}"),

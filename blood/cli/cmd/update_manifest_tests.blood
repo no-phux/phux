@@ -56,6 +56,21 @@ test "a publish that does not end, or can't be read, changes nothing" {
     }
 }
 
+test "a channel whose file is missing is asked again, and then nothing is changed" {
+    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys, inside.Place, inside.Own } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = dir.path()
+        std.sys.Fs.make_dir_all("${root}/anew")?
+        then(root, 0, "no such file", "")?
+        assert why(look_at(root, .Blood)).starts_with("1 update_fetch_failed: the blood channel can't be read just now; nothing was changed")
+        let body = blood_body("c", now_text())
+        then(root, 1, body, by_us(body))?
+        assert look_at(root, .Blood)?.plan.target.commit() == .Some("c".repeat(40))
+        assert noted(root, "said").contains("the blood channel can't be read just now; waiting...")
+    }
+}
+
 test "an lts manifest counts only with a signature" {
     provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys, inside.Place, inside.Own } {
         let dir = std.r#test.TempDir.new()?

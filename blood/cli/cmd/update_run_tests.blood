@@ -129,7 +129,7 @@ test "an older release needs its tag, and a tag needs no manifest" {
         std.sys.Fs.remove(file_of(root, manifest_url(.Stable)))?
         let dry = went(root, Wish { tag: .Some("v0.0.1"), dry_run: true }, here_at(root))?
         assert dry.action == .Planned && dry.report(.None).latest_version == "v0.0.1"
-        assert why(went(root, plain(), here_at(root))).contains("no stable manifest")
+        assert why(went(root, plain(), here_at(root))).contains("the stable channel can't be read just now")
         assert why(went(root, Wish { tag: .Some("nightly"), check: true }, here_at(root))).contains("update_invalid_tag")
         assert why(went(root, Wish { tag: .Some("v0.13.0"), channel: .Some(.Next), check: true }, here_at(root))).contains("update_invalid_tag")
     }

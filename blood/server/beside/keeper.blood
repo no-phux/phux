@@ -18,6 +18,8 @@ pub enum Tell {
     End(wire.CreatorName),
     /// The process before this one started it, which was this one too.
     Had(wire.CreatorName, i32),
+    /// It started this one too, and nobody goes on with it.
+    Left(i32),
     /// Somebody looks at a conversation, wants something of its agent, took what was said of it, or looks no more.
     TalkBegins(Reads),
     TalkWants(u64, agents.TalkWish),
@@ -139,6 +141,8 @@ pub fn Keeper.told(mut k: Keeper, move what: Tell) needs { Keeps } {
         .Start(name) => match k.mode { .Goes | .Pauses => k.start_creator(name), .Rests => k.late.push(name.clone()), .Stops => k.says.push(.Ended(name.clone(), .Some("the server ends"))) },
         .End(name) => if k.creators.find({ c => c.0 == name }) is .Some(c) { k.runs.stop(c.1, ENDS_NS, now) },
         .Had(name, pid) => if k.runs.take_up(pid) is .Some(n) { k.has_creator(name, n, pid) } else { k.says.push(.Ended(name, .None)) },
+        // Once it has ended it is waited for, and nobody is told.
+        .Left(pid) => { let _ = k.runs.take_up(pid) },
         .TalkBegins(what) => if k.mode is .Goes { k.begin_talk(what, now) } else { k.says.push(.TalkOver(what.number)) },
         .TalkWants(number, wish) => k.talk_wants(number, wish),
         .TalkTook(number) => k.talk_was_taken(number),
