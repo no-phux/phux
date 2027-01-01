@@ -78,7 +78,8 @@ priv fn says_why(why: str, socket: str) needs { std.sys.Stdio } {
 }
 
 /// Another server asks so whether this program can take its place, and gives it what it would leave.
-pub fn says_version() -> u8 needs { Io } {
+priv fn says_version() -> u8 needs { Io } {
+    if std.sys.Env.var("PHUX_PROBE_BUILD_KIND").is_some() { std.sys.Stdio.write_out("${place.build_kind().text()}\n") ?? { return 1 }; return 0 }
     std.sys.Stdio.write_out("phux ${VERSION}\n") ?? { return 1 }
     if std.sys.Env.var("PHUX_PROBE_UPGRADE_BLOB").is_none() { return 0 }
     let left = std.sys.Fs.read("/dev/stdin") ?? { return 1 }

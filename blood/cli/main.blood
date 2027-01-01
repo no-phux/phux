@@ -44,15 +44,20 @@ pub fn main() -> u8 {
         if words.len() > 0 && words[0] == phux.tui.CLIENT {
             return provide { std.os.ExitCleanup, bphux.net.ResizeSym, bphux.net.ParentSym } { bphux.attach_command(words[1..]) }
         }
-        // Another server asks both before it becomes this program.
-        if std.sys.Env.var("PHUX_PROBE_BUILD_KIND").is_some() { std.sys.Stdio.write_out("${place.build_kind().text()}\n") ?? { return 1 }; return 0 }
-        let is_asked = std.sys.Env.var("PHUX_PROBE_UPGRADE_BLOB").is_some()
-        let (code, serves) = if is_asked { (0u8, Option<Vec<str>>.None) } else { provide { phux.old.Stdin, lua.Library } { answered() } }
-        if !is_asked && serves is .None { return code }
-        provide { store.Sqlite, store.Disk, std.tasks.PoolTasks, terminal.Sys, phuxd.Session, phuxd.Limits, machine.Libproc, machine.OneList, phuxd.Bsd } {
-            if is_asked { phuxd.says_version() } else { phuxd.command(serves ?? []) }
-        }
+        let (code, args) = match of_server(words) { .Some(args) => (0u8, Option.Some(args)), .None => provide { phux.old.Stdin, lua.Library } { answered() } }
+        let .Some(given) = args else { return code }
+        provide { store.Sqlite, store.Disk, std.tasks.PoolTasks, terminal.Sys, phuxd.Session, phuxd.Limits, machine.Libproc, machine.OneList, phuxd.Bsd } { phuxd.command(given) }
     }
+}
+
+/// What the server answers and not the command line: what another server asks before it becomes this program, and a store
+/// that this program has itself put back.
+priv fn of_server(words: Vec<str>) -> Option<Vec<str>> needs { std.sys.Env } {
+    for asks in ["PHUX_PROBE_BUILD_KIND", "PHUX_PROBE_UPGRADE_BLOB"] { if std.sys.Env.var(asks).is_some() { return .Some(["--version"]) } }
+    if words.is_empty() || words[0] != phux.server.RESTORES { return .None }
+    let out: Vec<str> = ["restore"]
+    out.append_move(words.slice(1, words.len()))
+    .Some(out)
 }
 
 priv fn answered() -> (u8, Option<Vec<str>>) needs { Shows, phux.old.Stdin, plugin.Carried, lua.Library } {

@@ -87,13 +87,15 @@ pub fn ending(socket: str) -> str needs { phux.Io } {
     "stop the server and end ${all} ${programs} in ${names.len()} ${sessions} (${std.text.join(names.slice(0, std.num.min(NAMED, names.len())), ", ")}${more})"
 }
 
-/// The server's program knows its store: it says what it would do, and after the person's yes it does that.
+/// The first word of this program when it is the server that puts a store back.
+pub const RESTORES: str = "server-restore"
+
+/// The server knows its store: it says what it would do, and after the person's yes it does that.
 priv fn restore(r: Restore, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
     let socket = phux.place.chosen(out)
     if place.is_line_one(socket) { fail not_restored("the server at ${socket} is not a 2.0 one, and keeps no backups") }
     let own = phux.place.program() ?? { fail phux.refused("cli_error", "phux does not know where its own program is", "", 1) }
-    let .Some(daemon) = phux.place.daemon(own) else { fail phux.not_here("`phux server restore` without `phuxd` beside it") }
-    let words: Vec<str> = [daemon, "restore", "--socket", socket]
+    let words: Vec<str> = [own, RESTORES, "--socket", socket]
     if r.from is .Some(copy) { words.append_cloned(["--from", copy.clone()]) }
     for (flag, said) in [("--empty", r.empty), ("--from-1x", r.from_1x)] { if said { words.push(flag.clone()) } }
     let asks = words.clone()
