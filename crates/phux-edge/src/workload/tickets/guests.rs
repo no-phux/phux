@@ -22,7 +22,7 @@ use crate::workload::{EnrolledFor, RegisteredCredential, WorkloadRegistry, crede
 
 pub(super) mod ends;
 mod name;
-pub use ends::{end_guest, end_guests};
+pub use ends::{end_former_guests, end_guest, end_guests};
 use name::checked;
 
 /// File name beside the workload registry.
