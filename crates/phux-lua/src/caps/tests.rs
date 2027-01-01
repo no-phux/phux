@@ -434,3 +434,109 @@ fn a_flavor_of_another_creator_is_no_terminal() {
         assert!(!makes(&format!("{CREATOR}{other}")), "{other}");
     }
 }
+
+/// A path is taken as a whole.
+#[test]
+fn a_path_is_taken_as_a_whole() {
+    let f = files();
+    let caps = with(|c| {
+        c.read = Grant::Only(vec![f.granted.clone()]);
+        c.write = Grant::Only(vec![f.granted.clone()]);
+    });
+    let (value, _) = script(
+        caps.clone(),
+        &format!(
+            r#"
+local good = {} .. "/new.txt"
+io.open(good, "w"):close()
+local bad, out = good .. "\0", {{}}
+local function why(f, ...) return tostring(select(2, pcall(f, ...))) end
+out.open, out.write = select(2, io.open(bad)), select(2, io.open(bad, "w"))
+out.lines, out.input, out.output = why(io.lines, bad), why(io.input, bad), why(io.output, bad)
+out.remove = select(2, os.remove(bad))
+out.from, out.to = select(2, os.rename(bad, good)), select(2, os.rename(good, bad))
+out.loadfile, out.dofile = select(2, loadfile(bad)), why(dofile, bad)
+out.number = select(2, io.open(42, "w"))
+return out
+"#,
+            lua_str(&f.granted)
+        ),
+    );
+    let all = value.as_object().unwrap_or_else(|| panic!("{value}"));
+    assert_eq!(all.len(), 11, "{value}");
+    for (name, said) in all {
+        assert!(
+            text(said).contains("capability denied: fs."),
+            "{name}: {said}"
+        );
+    }
+    assert!(f.granted.join("new.txt").exists());
+    let bad = f.granted.join("new.txt\0");
+    assert!(caps.check_read(&bad).is_err() && caps.check_write(&bad).is_err());
+}
+
+#[test]
+fn a_link_leads_where_the_system_goes() {
+    use std::os::unix::fs::symlink;
+    let f = files();
+    let out = f.granted.join("..");
+    std::fs::create_dir_all(out.join("other/deep")).unwrap_or_else(|e| panic!("{e}"));
+    let links = [
+        (out.join("other/deep"), "deep"),
+        (out.join("later.txt"), "later"),
+        (PathBuf::from("../later.txt"), "near"),
+        (PathBuf::from("round"), "round"),
+        (PathBuf::from("notes.txt"), "within"),
+    ];
+    for (to, name) in links {
+        symlink(to, f.granted.join(name)).unwrap_or_else(|e| panic!("{e}"));
+    }
+    let caps = with(|c| c.write = Grant::Only(vec![f.granted.clone()]));
+    let caps = caps.resolved(Path::new("/"));
+    let may = |name: &str| caps.check_write(&f.granted.join(name)).is_ok();
+    for name in ["deep", "deep/../b.txt", "later", "near", "round", ".."] {
+        assert!(!may(name), "{name}");
+    }
+    for name in ["new/er.txt", "within", "./x", "new/../x", ""] {
+        assert!(may(name), "{name}");
+    }
+}
+
+/// What runs is described, and not handed out.
+#[test]
+fn what_runs_is_described_by_its_lines() {
+    let code = r#"
+local found, levels = 0, 0
+local function look(...)
+  for _, what in ipairs({ "fS", "S", "f" }) do
+    for level = 0, 60 do
+      local args = { ... }
+      args[#args + 1], args[#args + 2] = level, what
+      local at = debug.getinfo(unpack(args))
+      if not at then break end
+      levels = levels + 1
+      if at.func then found = found + 1 end
+    end
+  end
+end
+look()
+pcall(look)
+xpcall(function() error("x") end, function() look() end)
+coroutine.wrap(function() look() look(coroutine.running()) end)()
+pcall(tostring, setmetatable({}, { __tostring = function() look() return "x" end }))
+local own = debug.getinfo(look).func
+local function named() return debug.getinfo(1, "n").name end
+local name = named()
+return { found, levels > 30, own == nil, debug.getinfo(1, "S").source, debug.getinfo(1, "l").currentline, name }
+"#;
+    let options = Options {
+        capabilities: Capabilities::NONE,
+        budget: crate::runtime::Budget::PLUGIN,
+        ..Options::default()
+    };
+    let rt = Runtime::new(Kind::Script, Rc::new(Recorder::default()), options);
+    let rt = rt.unwrap_or_else(|e| panic!("{e}"));
+    let end = rt.run_script_str("test", code);
+    assert_eq!(end.error, None);
+    assert_eq!(end.result, json!([0, true, true, "=test", 23, "named"]));
+}
