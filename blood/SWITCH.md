@@ -12,9 +12,10 @@ It has two steps, each on its own word of the owner: `next` alone first, then `s
 
 ## To be built
 
-- Missions, as a plugin that is off by default and uses only what any plugin can. Until then this phux has no `phux mission` and no
-  board. The goal and the tasks stay with their sessions, untouched, but nobody sees them or hears where they went, but by
-  typing `phux mission`. The tests of `server::mission`, `mission_board` and `mission_auto` hold it then.
+- Before `next`: who types `phux mission`, or has a board open, hears that missions come back as a plugin, and that the tasks are
+  kept. They are: the goal and the tasks stay with their sessions, untouched.
+- Before `stable`: missions as a plugin that is off by default and uses only what any plugin can. The tests of `server::mission`,
+  `mission_board` and `mission_auto` hold it then.
 
 ## To be seen
 
