@@ -201,7 +201,7 @@ priv fn Host.not_started(mut h: Host, block: wire.BlockKey, run: wire.RunId, why
 
 /// A creator says something. What changes the records waits for its turn, and what comes after that for the same block
 /// does as well.
-pub fn Host.heard(mut h: Host, maker: u64, move what: wire.FromCreator, cost: u64 = 0) { h.later(.Said { maker, what, cost }) }
+pub fn Host.heard(mut h: Host, maker: u64, move what: wire.FromCreator, cost: u64 = 0) { h.later(.Said { maker, what, cost, at: .None }) }
 
 pub fn Maker.caller(m: Maker) -> state.Caller {
     let own: Option<state.Registered> = if m.generation is .Some(generation) { .Some(state.Registered { name: m.name.clone(), generation }) } else { .None }

@@ -92,10 +92,10 @@ pub fn Host.says_announced(mut h: Host, maker: u64, request_id: u32, answer: wir
 pub fn Host.says_it_has_it(mut h: Host, then: Then) {
     match then {
         .Nobody | .Client { .. } => {},
-        .Again { maker, what } => h.next(.Said { maker, what: what.clone(), cost: 0 }),
+        .Again { maker, what } => h.next(.Said { maker, what: what.clone(), cost: 0, at: .Some(h.at) }),
         .TakenOver { maker, what, block, held } => {
             h.says_taken_over(block, held)
-            h.next(.Said { maker, what: what.clone(), cost: 0 })
+            h.next(.Said { maker, what: what.clone(), cost: 0, at: .Some(h.at) })
         },
         .Resumed { maker, block, run } => {
             h.says_resumed(maker, block, run, .Kept(wire.RunAnswerKept {}))

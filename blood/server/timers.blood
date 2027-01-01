@@ -110,7 +110,7 @@ pub fn Host.step(mut h: Host) {
             .Unanswered(number) => h.no_stamp(number),
             .Prune => h.prunes(),
             .Copy => h.copies(),
-            .Store => h.tries_store(),
+            .Store => h.is_time_for_store(),
             .Comes(number) => h.did_not_come(number),
             .Returns(number) => h.did_not_return(number),
             .ComeBack => h.programs_come_back(),
