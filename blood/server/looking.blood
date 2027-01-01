@@ -84,7 +84,10 @@ priv fn Shells.look_at(mut s: Shells, i: u64) needs { Shelled } {
         } }
     }
     let news = s.all[i].seat.finder.look(s.book, read, shows, now)
+    let had = s.all[i].seat.agent()
     s.all[i].seat.hears(s.book, news)
+    let now_there = s.all[i].seat.agent()
+    if now_there is .Some(_) && now_there != had { s.ts.begins_here(n) }
     s.all[i].looks_at = now + s.all[i].seat.finder.every()
     s.tells(i)
 }
