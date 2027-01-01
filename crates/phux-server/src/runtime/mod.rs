@@ -18,7 +18,6 @@ pub(crate) mod upgrade;
 pub(crate) mod upload;
 
 pub use config_sections::ConfigSections;
-pub(crate) use connections::*;
 
 /// Timeout for the "is the socket still live?" liveness probe used when an
 /// existing socket file is encountered during bind.
