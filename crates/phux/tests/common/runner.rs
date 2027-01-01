@@ -47,6 +47,9 @@ struct Others {
     server: Option<PathBuf>,
     /// `$PHUX_TEST_CLI` names another command line.
     cli: Option<PathBuf>,
+    /// `$PHUX_TEST_STORE_WAIT_MS`: so much longer the store of the server takes
+    /// for each change.
+    store_wait: Option<String>,
 }
 
 /// The `phux` to run in place of `phux` when another program is judged
@@ -61,6 +64,7 @@ pub fn judged(phux: &Path) -> Option<PathBuf> {
         let others = Others {
             server: named("PHUX_TEST_SERVER"),
             cli: named("PHUX_TEST_CLI"),
+            store_wait: std::env::var("PHUX_TEST_STORE_WAIT_MS").ok(),
         };
         if others.server.is_none() && others.cli.is_none() {
             return None;
@@ -75,6 +79,7 @@ fn side_by_side(phux: &Path, others: &Others) -> std::io::Result<PathBuf> {
     let parent = phux.with_file_name("judged");
     std::fs::create_dir_all(&parent)?;
     let mut set = std::hash::DefaultHasher::new();
+    others.store_wait.hash(&mut set);
     for file in [Some(phux), others.server.as_deref(), others.cli.as_deref()]
         .into_iter()
         .flatten()
@@ -115,6 +120,9 @@ fn fill(new: &Path, dir: &Path, phux: &Path, others: &Others) -> std::io::Result
         // a development build, and keeps its files where this `phux` looks.
         let beside = own.join("phux-test-server");
         put(server, &beside)?;
+        if let Some(wait) = &others.store_wait {
+            std::fs::write(own.join("phux-test-store-wait-ms"), wait)?;
+        }
         // It looks for its edge in its own folder.
         let edge = server.with_file_name("phux-edge");
         if edge.exists() {
