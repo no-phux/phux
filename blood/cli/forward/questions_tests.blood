@@ -1,0 +1,81 @@
+/// What the edge is asked for a connection, with a program in its place.
+namespace phux.forward
+
+priv fn there(host: str) -> There { There { spec: Ports { listen_host: "::1", listen_port: 1, host: host.clone(), port: 80 }, is_unix: host.starts_with("/") } }
+
+/// A program that answers as `script` does.
+priv fn stand_in(dir: str, script: str) -> str needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    let path = "$dir/phux-edge"
+    std.sys.Fs.write(path, std.bytes.of_str("#!/bin/sh\n$script\n"))?
+    let _ = std.sys.Process.run_status(std.sys.argv_command(["chmod", "700", path.clone()]))?
+    path
+}
+
+/// All that is answered until `until`.
+priv fn answers(mut q: Questions, until: u64) -> Vec<Answer> needs { std.sys.Process, std.sys.Clock } {
+    let all: Vec<Answer> = []
+    while all.is_empty() && std.sys.Clock.now() < until { std.sys.Clock.sleep(std.time.millis(5)); all = q.look(std.sys.Clock.now()) }
+    all
+}
+
+test "only a name is asked about where nobody rules, and everything where somebody does" {
+    for own in ["localhost", "db.localhost", "127.0.0.1", "::1", "10.0.0.1"] { assert about_to(there(own), false) == [] }
+    assert about_to(there("--box"), false) == ["may-forward", "--", "--box", "80"]
+    assert about_to(there("::1"), true) == ["may-forward", "--", "::1", "80"]
+    assert about_to(there("/run/a.sock"), false) == [] && about_to(there("/run/a.sock"), true) == about_unix()
+}
+
+test "nothing but an answer allows anything" {
+    assert (answer_in("{\"at\":[]}") ?? [std.sys.SocketAddr.localhost(1)]) == [] && (answer_in("{\"at\":[\"10.0.0.1:80\",\"[::1]:80\"]}\n") ?? []).len() == 2
+    for bad in ["", "yes", "{}", "{\"at\":[\"box:80\"]}", "{\"at\":[7]}"] { assert (try answer_in(bad)) is .Err(no) && no.code == "permission_denied" && no.exit == 2 }
+    let off = "{\"error\":{\"code\":\"permission_denied\",\"message\":\"turned off\",\"hint\":\"ask\"}}"
+    assert (try answer_in(off)) is .Err(no) && no.message == "turned off" && no.remedy == "ask" && no.exit == 2
+}
+
+test "a run begins only where the edge says that it may" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let agent_only = stand_in(dir.path(), "[ \"$*\" = 'may-forward --agent' ] && echo '{\"at\":[]}' && exit\necho '{\"error\":{\"code\":\"cli_error\",\"message\":\"network.deny-transports\",\"hint\":\"\"}}'; exit 1")?
+        assert (try may_begin([agent_only.clone()], true)).is_ok()
+        assert (try may_begin([agent_only], false)) is .Err(no) && no.message == "cannot listen: network.deny-transports" && no.exit == 1
+        let older = stand_in(dir.path(), "exit 2")?
+        let none: Vec<Vec<str>> = [[older], [], ["${dir.path()}/none"]]
+        for edge in none { assert (try may_begin(edge, false)) is .Err(no) && no.code == "permission_denied" && no.exit == 2 }
+    }
+}
+
+test "a name that nobody answers for holds up no other, and is given up" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let q = Questions.of([stand_in(dir.path(), "[ \"$3\" = slow ] && exec sleep 60\necho '{\"at\":[\"10.0.0.1:80\"]}'")?])
+        defer q.close()
+        let (slow, soon) = (about_to(there("slow"), false), about_to(there("soon"), false))
+        let began = std.sys.Clock.now()
+        q.ask(slow) catch { _ => assert false }
+        // Whoever wants the same waits with it.
+        q.ask(slow) catch { _ => assert false }
+        q.ask(soon) catch { _ => assert false }
+        assert q.all.len() == 2
+        let first = answers(mut q, began + 5 * phux.SECOND)
+        assert first.len() == 1 && first[0].about == soon && first[0].at is .Ok(at) && at.len() == 1
+        assert q.look(began + DIALS_NS - 1).is_empty() && q.all.len() == 1
+        let late = q.look(std.sys.Clock.now() + DIALS_NS)
+        assert late.len() == 1 && late[0].about == slow && late[0].at is .Err(why) && why == "no answer within 10 s"
+        assert q.all.len() == 0 && q.until(began) is .None
+    }
+}
+
+test "only so many questions wait at once" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let q = Questions.of([stand_in(dir.path(), "exec sleep 60")?])
+        defer q.close()
+        for i in 0..MOST_QUESTIONS { q.ask(about_from("10.0.0.$i")) catch { _ => assert false } }
+        assert (try q.ask(about_from("10.1.0.0"))).is_err() && q.all.len() == MOST_QUESTIONS
+        q.drops()
+        assert q.all.len() == 0
+    }
+}
