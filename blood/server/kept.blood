@@ -37,7 +37,7 @@ pub enum Then {
 pub struct Beside { pub options: Vec<wire.Opaque> = [], pub saved: Option<(wire.BlockKey, wire.Opaque)> = .None, pub filled: Option<state.Filled> = .None, pub runs: Option<wire.Digest> = .None, pub forget: Option<(wire.BlockKey, Option<str>)> = .None }
 
 /// `becomes` is what the records get once the store has it. Until then everybody sees and is judged by what was kept last.
-priv struct Pending { number: u64, done: state.Done, ask: state.Ask, becomes: state.Few, then: Then, by: Option<Doer>, at: wire.Stamp, homes: Vec<store.Lines> = [] }
+priv struct Pending { number: u64, done: state.Done, ask: state.Ask, becomes: state.Few, then: Then, by: Option<Doer>, at: wire.Stamp, homes: Vec<store.Lines> = [], saved: Option<(wire.BlockKey, u64)> = .None }
 
 /// What waits until the records can be changed again.
 pub enum Later {
@@ -243,7 +243,7 @@ pub fn Host.change_as(mut h: Host, operation: wire.OperationId, caller: state.Ca
             _ => {},
         }
     }
-    if beside.saved is .Some(one) { t.saved.push(one.clone()) }
+    if beside.saved is .Some(one) { t.saved.push(one.clone()); pending.saved = .Some((one.0, one.1.bytes.len())) }
     if beside.forget is .Some(one) { t.forget.push(one.clone()) }
     pending.homes = t.homes.clone()
     pending.number = h.give(.Commit(move t))
@@ -303,6 +303,7 @@ pub fn Host.landed(mut h: Host, p: Pending) {
     h.kept.landed += 1
     if p.done.receipt is .Some(row) { h.kept.young.note(row, h.at) }
     for one in p.homes { h.homes.insert((one.block, one.run), one.clone()) }
+    h.counts_saved(p.done.deltas, p.saved)
     h.tell(edge.Commit { done: p.done.clone(), ask: p.ask.clone(), at: p.at, after: h.m })
     h.tell_hosts(p.done)
     h.withdraw_after(p.done)
