@@ -29,6 +29,13 @@ pub fn Node.meant(here: Node, word: str, more: Vec<str>, one: str, several: str)
     similar(one, several, [n.clone() for n in near if !top || elsewhere(n).is_empty()])
 }
 
+/// Whether a `phux workload` line has a key in it. Other commands may carry such text, for a pane or to look for it.
+pub fn has_key(words: Vec<str>) -> bool {
+    let mine = words.slice(0, words.find_index({ w => w == "--" }) ?? words.len())
+    if (mine.find({ w => !w.starts_with("-") }) ?? "") != "workload" { return false }
+    mine.any({ w => w.contains("-----BEGIN") || w.contains("PRIVATE KEY") })
+}
+
 /// Long words of letters and digits may be a secret, and an error repeats what was typed.
 pub fn without_secrets(text: str) -> str {
     let out = ""

@@ -1,0 +1,62 @@
+/// `phux keeper`, which nobody types: the process that alone writes the work store of this person. Whoever needs the store
+/// starts one, as does the edge for computers that joined this one.
+namespace phux.keeper
+
+/// One with nothing to do for this long ends.
+priv const IDLE: u64 = 600 * phux.SECOND
+priv const IDLE_SECS: str = "PHUX_WORK_IDLE_EXIT_SECS"
+priv const ASKS_WITHIN: u64 = 5 * phux.SECOND
+
+pub const WORD: str = "keeper"
+
+/// What a keeper of this phux and its callers say of themselves. The Rust program has the same number.
+pub fn build() -> str { mail.build(phux.VERSION) }
+
+pub fn endpoint() -> mail.Endpoint needs { phux.Io } { mail.Endpoint.of(place.state_dir(), place.runtime_dir()) }
+
+/// The edge has the keys of the computers that joined this one.
+pub layer Here: mail.Joined needs { phux.Io } {
+    fn names() -> Vec<str> fails { mail.Fault } {
+        match try names() { .Ok(names) => names, .Err(why) => fail .Store { message: "could not read which machines joined: ${why.message}" } }
+    }
+}
+
+@derive(std.Json)
+priv struct Said { pub joined: Vec<str> }
+
+priv fn names() -> Vec<str> needs { phux.Io } fails { phux.Refusal } { asked(phux.there.edge_to(["joined"])?)? }
+
+priv fn asked(words: Vec<str>) -> Vec<str> needs { std.sys.Process } fails { phux.Refusal } {
+    let c = std.sys.argv_command(words)
+    c.stdout = .Capture
+    c.timeout_ns = ASKS_WITHIN
+    let done = std.sys.Process.run_status(c) catch { e => fail phux.failed(phux.line.in_words(e)) }
+    let said: Option<Said> = try std.json.decode<Said>(done.stdout)
+    if said is .Some(s) { s.joined.clone() } else { fail phux.failed("phux-edge said ${done.stderr.trim()}${done.stdout.trim()}") }
+}
+
+pub fn run(words: Vec<str>) -> u8 needs { phux.Io, mail.Io } {
+    std.sys.Process.ignore_sigpipe()
+    let idle = idle(words) ?? { std.sys.Stdio.eprintln("phux: error: `phux $WORD` takes only --idle-exit TIME"); return 2 }
+    match provide { Here } { try mail.keep(endpoint(), build(), idle) } {
+        .Ok(.StoreFailed) => 1,
+        .Ok(_) => 0,
+        .Err(why) => { std.sys.Stdio.eprintln("phux: error: ${why.text()}"); 1 },
+    }
+}
+
+priv fn idle(words: Vec<str>) -> Option<u64> needs { std.sys.Env } {
+    if words.len() == 1 {
+        let secs = std.text.parse_u64(std.sys.Env.var(IDLE_SECS) ?? "") ?? { return .Some(IDLE) }
+        return .Some(secs.saturating_mul(phux.SECOND))
+    }
+    let typed = if words.len() == 3 && words[1] == "--idle-exit" { words[2].clone() } else { words[1].strip_prefix("--idle-exit=") ?? { return .None } }
+    .Some(phux.duration(typed, phux.SECOND) ?? { return .None })
+}
+
+test "who joined is read from what the edge prints" {
+    provide { std.sys.Host } {
+        assert (try asked(["/bin/echo", "{\"joined\":[\"box\"]}"])) is .Ok(names) && names == ["box"]
+        assert (try asked(["/bin/echo", "no"])) is .Err(_)
+    }
+}
