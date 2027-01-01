@@ -203,6 +203,8 @@ pub fn peer_of(pid: Option<i32>, socket: str, server: i32) -> Peer needs { std.s
             // One that is there and can not be told from a later process with its number leaves it open who this is.
             if identity_of(one.session) is .Some(leader) { p.leaders.push(leader) } else if proc_of(one.session) is .Some(_) { break }
         }
+        // What the server runs itself, such as a hook, stays in its session. The program of a block leads one of its own.
+        if one.up == server { p.is_of_a_run = if proc_of(server) is .Some(own) { own.session != one.session } else { true } }
         at = one.up
     }
     // What the system itself started for a block, such as an app, never was in one.

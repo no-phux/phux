@@ -47,6 +47,8 @@ pub struct Peer {
     /// Whether all of its ancestors could be seen.
     pub is_certain: bool = true,
     pub has_left: bool = false,
+    /// This server started it for a block. In none that is known it is one whose block is gone, and nobody can say who asks.
+    pub is_of_a_run: bool = false,
     /// Set if it comes from another computer. Then nothing else here is about it.
     pub guest: Option<Guest> = .None,
 }
@@ -184,13 +186,16 @@ pub fn Host.fresh_operation(mut h: Host) -> wire.OperationId {
 /// A client whose person can open a link where they are.
 priv const OPEN_LINK: str = "open_link"
 
+/// Whether it is known where it runs: in a block, or for certain in none.
+pub fn Host.is_placed(h: Host, peer: Peer) -> bool { h.led_by(peer.leaders) is .Some(_) || peer.is_certain && !peer.is_of_a_run }
+
 /// Lets the sender of this `HELLO` in and answers it. Its version fits.
 pub fn Host.join(mut h: Host, hello: client.Hello, peer: Peer) -> u32 {
     h.last += 1
     let id = h.last
     let only_looks = hello.only_looks == Option.Some(true)
     let block = h.led_by(peer.leaders)
-    let evidence: wire.Evidence = if block is .Some(_) { .SameSession } else if peer.is_certain { .Issued } else { .Unconfirmed }
+    let evidence: wire.Evidence = if block is .Some(_) { .SameSession } else if h.is_placed(peer) { .Issued } else { .Unconfirmed }
     let caller = state.Caller { actor: store.Actor { principal: .Owner }, block, evidence }
     let (rights, is_person) = (state.Rights { only_looks, ..state.Rights.owner() }, true)
     if peer.guest is .Some(guest) {
@@ -207,7 +212,7 @@ pub fn Host.join(mut h: Host, hello: client.Hello, peer: Peer) -> u32 {
     }
     let chunk = std.num.clamp(hello.max_chunk_bytes ?? MAX_CHUNK, MIN_CHUNK, MAX_CHUNK)
     let client = Client {
-        id, name: hello.client_name.clone(), platform: hello.platform.clone(), features: if (hello.features ?? []).contains(OPEN_LINK) { [OPEN_LINK] } else { [] }, has_left: peer.has_left,
+        id, name: hello.client_name.clone(), platform: hello.platform.clone(), features: if (hello.features ?? []).contains(OPEN_LINK) { [OPEN_LINK] } else { [] }, has_left: peer.has_left || block is .None && peer.is_of_a_run,
         viewer: edge.Viewer { rights: rights.clone(), is_person }, guest: peer.guest.clone(), chunk: chunk.to_u64(), out: Out.new(), caller: caller.clone(),
     }
     let (may, held) = rights.somewhere(h.m)
