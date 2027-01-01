@@ -54,13 +54,7 @@ fn a_program_that_told_the_old_server_how_is_tried_once_in_its_shell() -> Tested
     let view = client.mirror.view().ok_or("no view")?;
     let seen = view.block(tiles[0]).ok_or("no block")?.revision;
     client.done(&Request::run_again(tiles[0], seen, None));
-    // The server in Rust begins only its shell.
-    let tries = std::env::var_os("PHUX_TEST_SERVER").is_some();
-    let all = if tries {
-        "ed new\ned done\n"
-    } else {
-        "ed new\n"
-    };
+    let all = "ed new\ned done\n";
     until("it is tried", || (ran() == all).then_some(()));
     runs(&mut client, tiles[0]);
     // It is over, and its shell is where it was.
