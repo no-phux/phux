@@ -159,7 +159,9 @@ priv fn door_in(v: std.json.Value) -> Result<str, str> fails { Misread } {
 
 /// Who is paired, and the links that start a block. Both are there, or why none can be read.
 priv fn everybody_in(v: std.json.Value) -> Result<Everybody, str> fails { Misread } {
-    exactly_these(v, ["paired", "starts", "why", "ask"], "'paired'")?
+    exactly_these(v, ["paired", "starts", "tailnet_owner", "why", "ask"], "'paired'")?
+    let owner: Option<bool> = if v.get_view("tailnet_owner") is .Some(said) { said.as_bool() } else { .None }
+    if owner is .None { fail Misread { why: "'tailnet_owner' is neither yes nor no" } }
     let (paired, why, starts) = (paired_in(v)?, why_in(v)?, v.get_view("starts") ?? std.json.Value.Null)
     if why is .Some(no) { if paired is .Some(_) || !starts.is_null() { fail Misread { why: "'paired' does not fit its 'why'" } }; return .Err(no) }
     let .Some(paired) = paired else { fail Misread { why: "nobody is said to be paired, and no word why" } }
