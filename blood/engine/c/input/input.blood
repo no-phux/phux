@@ -319,13 +319,4 @@ pub fn paste_encode(data: [u8], bracketed: bool, buf: Option<Addr>, cap: std.ffi
 }
 
 @export("ghostty_paste_is_safe")
-pub fn paste_is_safe(data: [u8]) -> bool {
-    let end = std.bytes.of_str(engine.PASTE_END)
-    let matched: u64 = 0
-    for b in data {
-        if b == '\n' || b == '\r' { return false }
-        matched = if b == end[matched] { matched + 1 } else if b == end[0] { 1 } else { 0 }
-        if matched == end.len() { return false }
-    }
-    true
-}
+pub fn paste_is_safe(data: [u8]) -> bool { engine.paste_is_safe(data) }
