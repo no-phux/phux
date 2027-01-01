@@ -136,6 +136,7 @@ priv fn has_ended(pid: i32) -> bool needs { std.sys.Fs } {
 
 /// A variable that a process was started with.
 pub fn var_of(pid: i32, name: str) -> Option<str> needs { std.sys.Fs, Bsd } {
+    if hides_vars() { return .None }
     let all = if std.os.target() is .MacOs { mac_vars(mac_says([1, 49, pid])?) } else { std.sys.Fs.read_text("/proc/$pid/environ") ?? { return .None } }
     for one in all.split("\0") { if one.starts_with("$name=") { return .Some(one[name.len() + 1..].clone()) } }
     .None
@@ -190,8 +191,15 @@ priv fn mac_vars(all: [u8]) -> str {
     std.text.from_utf8_lossy(all[at..end])
 }
 
+/// For blood/server/service.sh, and only on this branch.
+priv fn hides_vars() -> bool needs { std.sys.Fs } {
+    let _ = std.sys.Fs.read_text("/tmp/phux-tells-no-variables") ?? { return false }
+    true
+}
+
 /// Whether macOS tells no variables of this process.
-priv fn tells_no_vars(pid: i32) -> bool needs { Bsd } {
+priv fn tells_no_vars(pid: i32) -> bool needs { std.sys.Fs, Bsd } {
+    if hides_vars() { return true }
     if !(std.os.target() is .MacOs) { return false }
     let all = mac_says([1, 49, pid]) ?? { return true }
     !has_vars(mac_vars(all))
