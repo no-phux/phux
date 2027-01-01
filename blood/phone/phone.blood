@@ -8,20 +8,21 @@ namespace phone
 /// with that of the marks beside it.
 @export("phux_native_open")
 priv fn open(dark: bool, on_list: bool, icons: [u8]) -> u64 {
-    provide { std.os.Libc } { provide { std.sys.Host } { start(if dark { .Dark } else { .Light }, on_list, icons, "") } }
+    provide { std.os.Libc } { provide { std.sys.Host } { start(if dark { .Dark } else { .Light }, on_list, icons, "", 0.0) } }
 }
 
-/// A single unlocked computer, with its own private directory for snapshots.
+/// A single unlocked computer, with its own private directory for snapshots. This is how Android opens it, whose renderer
+/// draws every text as one line.
 @export("phux_native_open_at")
 priv fn open_at(dark: bool, icons: [u8], directory: [u8]) -> u64 {
-    provide { std.os.Libc } { provide { std.sys.Host } { start(if dark { .Dark } else { .Light }, true, icons, std.text.from_utf8_lossy(directory)) } }
+    provide { std.os.Libc } { provide { std.sys.Host } { start(if dark { .Dark } else { .Light }, true, icons, std.text.from_utf8_lossy(directory), WIDEST) } }
 }
 
-priv fn start(theme: ui.tokens.Theme, on_list: bool, icons: [u8], storage: str) -> u64 needs { Io } {
+priv fn start(theme: ui.tokens.Theme, on_list: bool, icons: [u8], storage: str, widest: f32) -> u64 needs { Io } {
     let a = desk.app.App.new(true)
     a.shade.follows = true
     a.system_is(if theme is .Dark { .Dark } else { .Light })
-    let h = Held { app: a, on_list, storage: storage.clone(), surface: ui.ios.Surface.new<desk.app.Event>(4096, theme), view: ui.Window.headless(theme), pace: desk.app.Pace.new(), icons: std.text.from_utf8_lossy(icons) }
+    let h = Held { app: a, on_list, storage: storage.clone(), widest, surface: ui.ios.Surface.new<desk.app.Event>(4096, theme), view: ui.Window.headless(theme), pace: desk.app.Pace.new(), icons: std.text.from_utf8_lossy(icons) }
     h.read_last()
     std.hot.box_new<Held>(move h)
 }
