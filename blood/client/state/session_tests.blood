@@ -52,9 +52,14 @@ priv fn met_as(role: u8) -> Core fails { std.Malformed } {
 
 priv fn greeted(mut c: Core) fails { std.Malformed } {
     c.meet(bphux.server.Link.new("work", .Makes { what: bphux.Launch {} }))
+    welcomed(mut c)?
+    c.apply(bphux.server.SESSION_VIEW, frame([(1, num(3, 4)), (4, std.bytes.of_str(session_json()))]))?
+}
+
+/// The server answers the greeting. Nothing is known of its session yet.
+priv fn welcomed(mut c: Core) fails { std.Malformed } {
     c.apply(bphux.HELLO_OK, frame([(5, S.bytes().view_of().to_vec()), (12, S.bytes().view_of().to_vec()), (13, num(4, 4))]))?
     c.apply(bphux.server.APPLIED, frame([(1, num(1, 4)), (4, std.bytes.of_str("{\"session\":\"${S.text()}\",\"tabs\":[],\"blocks\":[],\"views\":[]}"))]))?
-    c.apply(bphux.server.SESSION_VIEW, frame([(1, num(3, 4)), (4, std.bytes.of_str(session_json()))]))?
 }
 
 test "only a connection that said that it looks is one that watches" {

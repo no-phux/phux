@@ -108,6 +108,9 @@ pub fn Server.goes_to(s: Server) -> str { match s.target { .Name { name } | .Cre
 /// The server has been reached, though it may not have answered yet.
 pub fn Server.is_open(s: Server) -> bool { s.fd >= 0 && !s.asking }
 
+/// It had a connection and has none now, so nothing sent would arrive, whatever the session looks like.
+pub fn Server.is_cut(s: Server) -> bool { s.dials > 0 && !s.is_open() }
+
 /// What wakes the window when the server says something.
 pub fn Server.watch(s: Server) -> Option<i32> { if s.fd >= 0 { if s.rests_ns is .None { .Some(s.fd) } else { .None } } else if s.door >= 0 { .Some(s.door) } else { .None } }
 
@@ -294,7 +297,7 @@ pub fn Server.lose(mut s: Server, mut core: bphux.state.Core, why: str) -> bool 
     s.close()
     s.forget_keys(mut core)
     // One that ends the attach as it should said so first. The socket may close in the same read.
-    if core.stopping { core.client.connection = .Attached }
+    if core.stopping { core.client.connection = .Connecting }
     if core.client.connection is .Ended { .. } && !s.stays(core) { return true }
     if !core.client.session.name.is_empty() { s.target = .Name { name: core.client.session.name.clone() } }
     if core.placed { s.tries = 0 }
@@ -311,6 +314,8 @@ priv fn Server.forget_keys(mut s: Server, mut core: bphux.state.Core) {
     s.typing.lost()
     s.typing.unsent += core.drop_typed()
     s.typing.unsent += core.left_behind()
+    // What the session was told is no word of the next connection. What is done here meanwhile must not bring this one back.
+    core.line_over()
 }
 
 priv fn expecting(core: bphux.state.Core) -> Option<Reply> {
