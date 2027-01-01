@@ -20,7 +20,7 @@ the loop.
 | `makers`, `declared`, `terminals`, `screens` | who makes blocks. Only the last two know what a terminal is |
 | `door`, `spoken`, `written`, `declares`, `programs`, `programs_say`, `announced` | programs that make blocks ([docs/creators.md](../../docs/creators.md)) |
 | `starts` | phux's own programs for documents and windows, started when they are needed |
-| `upgrades`, `handover`, `terminals_go` | the next server process, and the file that it gets |
+| `upgrades`, `handover`, `terminals_go` | the next server process, and the file that it gets. [From an older phux](./FROM-1X.md) |
 
 The rules of a change are in [`blood/state`](../state), what a client sees of it in [`blood/edge`](../edge), and every
 message comes typed from [`blood/wire`](../wire). A change is made on the records, goes to the store, and only then is
