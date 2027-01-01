@@ -7,7 +7,7 @@ pub const VERSION: str = "0.194.0" // x-release-please-version
 /// What a command may use.
 pub bundle Io = {
     std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Process,
-    std.sys.Random, std.sys.Tty, std.sys.FsSys, std.os.Libc
+    std.sys.Random, std.sys.Tty, std.sys.Signals, std.sys.FsSys, std.os.Libc
 }
 
 pub fn main() -> u8 needs { Io } {

@@ -95,6 +95,8 @@ pub fn in_words(e: std.sys.IoError) -> str {
     match e.kind {
         .NotFound => "No such file or directory (os error 2)",
         .Denied => "Permission denied (os error 13)",
+        .IsDir => "Is a directory (os error 21)",
+        .NotDir => "Not a directory (os error 20)",
         .Other { code } if code == REFUSED_LINUX || code == REFUSED_MAC => "Connection refused (os error ${code})",
         other => other.message(),
     }
