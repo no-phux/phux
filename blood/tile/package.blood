@@ -1,0 +1,10 @@
+/// What every program has that makes blocks for a server and isn't a terminal: its place at the server, and what each
+/// of its blocks hears and says. The words are those of docs/creators.md, as for any plugin.
+Package {
+    name: "tile"
+    version: "0.1.0"
+    caps: [.Env, .Fs]
+    deps: [Dep { name: "wire", caps: [] }, Dep { name: "engine", caps: [.Env] }, Dep { name: "terminal", caps: [.Env, .Fs], allow_ffi: true }]
+    test_caps: [.Env, .Fs]
+    ffi: Ffi { symbols: ["setsid", "mkfifo"] }
+}

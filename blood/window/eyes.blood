@@ -1,0 +1,125 @@
+/// The film of a screen or a window of a Mac, on a thread of its own: macOS says when something changed, and takes its time to
+/// say where a window is.
+namespace window
+
+/// When nothing changes it is looked this often whether it is still what is shown, and whether it is wanted.
+priv const SLICE_MS: u32 = 100
+/// How long a film may be without its first picture, as when macOS asks the person something first.
+priv const BEGINS_WITHIN: u64 = 2000 * tile.MS
+/// So long it goes on though nobody looks. Then macOS stops telling the person that their screen is seen.
+priv const RESTS_AFTER: u64 = 1000 * tile.MS
+/// How often it is looked whether it is still there.
+priv const THERE_EVERY: u64 = 3000 * tile.MS
+
+@derive(Copy)
+pub enum Wish {
+    /// Shows this from now on. The number is what is held of a window, to hear that it is closed.
+    Shows(Target, i64),
+    /// A shot: of now, or once something changed.
+    Shoot(Why, bool),
+    /// None for the film.
+    Cut,
+}
+
+pub enum Sight {
+    Saw(Taken),
+    Lost(str),
+}
+
+pub struct Eyes { wishes: std.sync.Channel<Wish>, sights: std.sync.Channel<Sight>, wakes: i32 }
+
+pub fn Eyes.close(move e: Eyes) { let Eyes { wishes, sights, .. } = move e; wishes.release(); sights.release() }
+
+/// What is looked at, and what for.
+priv struct Looking {
+    target: Target,
+    held: i64,
+    film: i64 = 0,
+    of: Option<Place> = .None,
+    /// The number of the last picture of the film that was taken.
+    last: u64 = 0,
+    /// Whether the next one of the film is wanted, and if so whether only once something changed.
+    wants: Option<bool> = .None,
+    looks: bool = false,
+    /// Since when the one that is wanted is waited for, and since when none is.
+    since: u64 = 0,
+    idle: u64 = 0,
+    there_at: u64 = 0,
+}
+
+/// The thread. Fork it.
+pub fn Eyes.works(e: Eyes) needs { OnMac } {
+    if !(std.os.target() is .MacOs) { return }
+    let (target, held): (Target, i64) = match e.wishes.recv() ?? { return } { .Shows(target, held) => (target, held), _ => return }
+    let l = Looking { target, held, there_at: std.sys.Clock.now() + THERE_EVERY }
+    let how = try l.goes_on(e)
+    l.rests()
+    if how is .Err(no) {
+        e.says(.Lost(no.why.clone()))
+        // Until it ends, what is asked is read.
+        loop { let _ = e.wishes.recv() ?? { return } }
+    }
+}
+
+priv fn Eyes.says(e: Eyes, what: Sight) needs { std.os.Libc } { let _ = e.sights.send(what.clone()); let _ = std.os.Libc.write(e.wakes, [1]) ?? 0 }
+
+priv fn Looking.rests(mut l: Looking) needs { OnMac } { if l.film != 0 { Mac.film_ends(l.film) }; l.film = 0; l.of = .None; l.last = 0 }
+
+priv fn Looking.is_wanted(l: Looking) -> bool { l.looks || l.wants is .Some(_) }
+
+priv fn Looking.hears(mut l: Looking, what: Wish) needs { std.sys.Clock } {
+    if !l.is_wanted() { l.since = std.sys.Clock.now() }
+    match what {
+        .Shoot(.Look, _) => l.looks = true,
+        .Shoot(.Film, changed) => l.wants = .Some(changed),
+        .Cut => l.wants = .None,
+        .Shows(target, held) => { l.target = target; l.held = held },
+    }
+    if !l.is_wanted() { l.idle = std.sys.Clock.now() }
+}
+
+/// Until nobody asks any more. An error: it is gone.
+priv fn Looking.goes_on(mut l: Looking, e: Eyes) needs { OnMac } fails { Gone } {
+    loop {
+        let now = std.sys.Clock.now()
+        if l.there_at <= now { l.is_there()?; l.there_at = now + THERE_EVERY }
+        if !l.is_wanted() {
+            if l.film != 0 && now >= l.idle + RESTS_AFTER { l.rests() }
+            match e.wishes.recv_timeout(RESTS_AFTER) { .Ok(what) => l.hears(what), .Err(.Closed) => return, .Err(_) => {} }
+            continue
+        }
+        loop { match e.wishes.try_recv() { .Ok(what) => l.hears(what), .Err(.Closed) => return, .Err(_) => break } }
+        if !l.is_wanted() { continue }
+        // Whoever wants one of now is first.
+        let why: Why = if l.looks { .Look } else { .Film }
+        let shot = l.takes(why)? ?? { continue }
+        if why == .Look { l.looks = false } else { l.wants = .None }
+        l.since = std.sys.Clock.now()
+        l.idle = l.since
+        e.says(.Saw(Taken { why, shot }))
+    }
+}
+
+priv fn Looking.is_there(l: Looking) needs { OnMac } fails { Gone } {
+    if l.target.pid() != 0 && !terminal.runs(l.target.pid()) { fail gone("the program ended") }
+    if l.target is .Window(id, _) { if Mac.is_open(id) == 0 || Mac.is_closed(l.held) != 0 { fail gone("it was closed") } }
+}
+
+/// The next picture, Some(None) when there is none now, and None while it is waited for.
+priv fn Looking.takes(mut l: Looking, why: Why) -> Option<Option<(Shape, Pixels)>> needs { OnMac } fails { Gone } {
+    let place = l.target.place()? ?? { return .Some(.None) }
+    let is_it = if l.of is .Some(of) { of.is_as(place) } else { false }
+    if !is_it {
+        l.rests()
+        // It may have gone to sleep, or the person said no. It is tried again.
+        l.film = place.film() catch { no => { std.sys.Stdio.eprintln("it is not filmed: ${no.why}"); return .Some(.None) } }
+        l.of = .Some(place)
+    }
+    let (count, picture, width, height) = (if why == .Film && l.wants == Option.Some(true) { l.last } else { 0u64 }, 0i64, 0u32, 0u32)
+    let is_first = count == 0
+    match Mac.next(l.film, mut count, SLICE_MS, mut picture, mut width, mut height) {
+        1 => { if why == .Film { l.last = count }; .Some(.Some((Shape { width, height, stride: 0, is_red_first: false }, .OfMac(picture)))) },
+        0 => if is_first && std.sys.Clock.now() > l.since + BEGINS_WITHIN { .Some(.None) } else { .None },
+        _ => { l.rests(); .Some(.None) },
+    }
+}

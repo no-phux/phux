@@ -1,0 +1,7 @@
+/// A document: a text or a picture that somebody gave, shown as it is.
+Package {
+    name: "document"
+    version: "0.1.0"
+    caps: [.Env, .Fs]
+    deps: [Dep { name: "wire", caps: [] }, Dep { name: "tile", caps: [.Env, .Fs], allow_ffi: true }]
+}

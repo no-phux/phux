@@ -1,0 +1,401 @@
+/// A client of a screen: what it shows, and hands of our own on it.
+namespace window
+
+/// What a text is called, the best first.
+priv const TEXT: [str; 4] = ["text/plain;charset=utf-8", "UTF8_STRING", "text/plain", "STRING"]
+/// Of a pixel, for the pointer.
+priv const PARTS: u32 = 32
+/// The left button, as the kernel counts them.
+priv const LEFT: u32 = 0x110
+/// How far one notch of a wheel goes, in points.
+priv const NOTCH: f64 = 15.0
+priv const MEETS_NS: u64 = 10_000 * tile.MS
+
+/// What was made there, by the numbers that it has.
+priv const DISPLAY: u32 = 1
+/// `F_DUPFD_CLOEXEC`.
+priv const DUPLICATES: i32 = 1030
+
+/// What a shot was asked for: the film, as soon as something changed, or by somebody, of now.
+@derive(Copy, Eq)
+pub enum Why { Film, Look }
+
+/// Which way a wheel turns.
+@derive(Copy, Eq)
+pub enum Axis { Upright, Level }
+
+/// A shot: its shape and the file that it is in. Nothing if the size changed meanwhile, so whoever still wants one asks again.
+@derive(Copy)
+pub struct Taken { why: Why, shot: Option<(Shape, Pixels)> }
+
+/// Where the pixels of a shot are.
+@derive(Copy)
+pub enum Pixels { File(i32), OfMac(i64) }
+
+/// Nobody wants them.
+pub fn Pixels.drops(p: Pixels) needs { Mac } {
+    if !(std.os.target() is .MacOs) { return }
+    if p is .OfMac(one) { Mac.picture_ends(one) }
+}
+
+/// One that was asked for.
+@derive(Copy)
+priv struct Asked { why: Why, waits: bool, frame: u32, shape: Option<Shape> = .None, pixels: i32 = -1, buffer: u32 = 0 }
+
+priv struct Output { id: u32, number: u32, called: str = "" }
+
+/// Something that a program there copied.
+priv struct Offer { id: u32, kinds: Vec<str> = [] }
+
+/// A text on its way to a program that pastes it. Whoever reads it may take its time.
+priv struct Sending { to: i32, bytes: Vec<u8>, at: u64 = 0 }
+
+/// What the compositor has, before anything is made of it.
+priv struct Global { number: u32, what: str, version: u32 }
+
+pub linear struct Screen {
+    priv w: Wire,
+    /// Where files are made that the compositor reads and draws into.
+    priv home: str,
+    priv began: u64,
+    priv registry: u32,
+    priv globals: Vec<Global> = [],
+    priv met: u32 = 0,
+    priv has_met: bool = false,
+    priv shm: u32 = 0,
+    priv shots: u32 = 0,
+    priv pointer: u32 = 0,
+    priv keyboard: u32 = 0,
+    priv copies: u32 = 0,
+    priv device: u32 = 0,
+    priv output: u32 = 0,
+    priv outputs: Vec<Output> = [],
+    priv asked: Vec<Asked> = [],
+    /// Shots that nobody took yet.
+    pub taken: Vec<Taken> = [],
+    priv offers: Vec<Offer> = [],
+    /// What Ctrl+C took, and what is only marked.
+    priv copied: u32 = 0,
+    priv marked: u32 = 0,
+    /// Something was marked after that was copied.
+    priv is_marked_last: bool = false,
+    /// The texts that are in the clipboard from here.
+    priv texts: Vec<(u32, str)> = [],
+    priv sendings: Vec<Sending> = [],
+}
+
+priv fn lacks(why: str) -> Gone { gone("this screen cannot be shown: $why") }
+
+/// Joins the screen at `path`, with a pointer and a keyboard. They stay on it: a program drops keys while a keyboard comes and
+/// goes. It is seen as the output `name` shows it, or else as the first does.
+pub fn Screen.join(path: str, home: str, name: Option<str>, keymap: str) -> Screen needs { Io } fails { Gone } {
+    let s = Screen { w: Wire.to(path)?, home: home.clone(), began: std.sys.Clock.now(), registry: 2 }
+    s.joins(name, keymap) catch { no => { (move s).close(); fail no } }
+    s
+}
+
+priv fn Screen.joins(mut s: Screen, name: Option<str>, keymap: str) needs { Io } fails { Gone } {
+    s.registry = s.w.new_id()
+    s.w.ask(DISPLAY, 1, [.N(s.registry)])
+    s.meets()?
+    s.shm = s.bind("wl_shm", 1, 1)?
+    let all: Vec<(u32, u32)> = [(g.number, std.num.min(g.version, 4)) for g in s.globals if g.what == "wl_output"]
+    for (number, version) in all { let id = s.binds(number, "wl_output", version); s.outputs.push(Output { id, number }) }
+    s.meets()?
+    let found = s.outputs.find_index({ o => if name is .Some(name) { name == o.called } else { true } }) ?? { fail lacks("it is not one of these: ${std.text.join([o.called.clone() for o in s.outputs], ", ")}") }
+    s.output = s.outputs[found].id
+    let seat = s.bind("wl_seat", 1, 1)?
+    let pointers = s.bind("zwlr_virtual_pointer_manager_v1", 2, 2)?
+    let keyboards = s.bind("zwp_virtual_keyboard_manager_v1", 1, 1)?
+    s.copies = s.bind("zwlr_data_control_manager_v1", 2, 2)?
+    s.shots = s.bind("zwlr_screencopy_manager_v1", 3, 3)?
+    s.device = s.w.new_id()
+    s.w.ask(s.copies, 1, [.N(s.device), .N(seat)])
+    s.pointer = s.w.new_id()
+    s.w.ask(pointers, 2, [.N(seat), .N(s.output), .N(s.pointer)])
+    s.keyboard = s.w.new_id()
+    s.w.ask(keyboards, 0, [.N(seat), .N(s.keyboard)])
+    s.has_keys(keymap)?
+    s.w.flush()?
+}
+
+priv fn Screen.bind(mut s: Screen, what: str, least: u32, most: u32) -> u32 fails { Gone } {
+    let i = s.globals.find_index({ g => g.what == what && g.version >= least }) ?? { fail lacks("its compositor has no $what") }
+    let (number, version) = (s.globals[i].number, std.num.min(s.globals[i].version, most))
+    s.binds(number, what, version)
+}
+
+priv fn Screen.binds(mut s: Screen, number: u32, what: str, version: u32) -> u32 {
+    let id = s.w.new_id()
+    s.w.ask(s.registry, 0, [.N(number), .S(what.clone()), .N(version), .N(id)])
+    id
+}
+
+/// Waits until all is answered that was asked so far.
+priv fn Screen.meets(mut s: Screen) needs { Io } fails { Gone } {
+    s.met = s.w.new_id()
+    s.has_met = false
+    s.w.ask(DISPLAY, 0, [.N(s.met)])
+    let by = std.sys.Clock.now() + MEETS_NS
+    while !s.has_met {
+        if std.sys.Clock.now() > by { fail lacks("its compositor does not answer") }
+        s.w.flush()?
+        if ready([(s.fd(), std.os.POLLIN)], 100)[0] { s.hears()? }
+    }
+}
+
+pub fn Screen.fd(s: Screen) -> i32 { s.w.sock.borrow().raw_fd() }
+
+/// What to wait for there.
+pub fn Screen.waits(s: Screen) -> i16 { if s.w.wants() { std.os.POLLIN | std.os.POLLOUT } else { std.os.POLLIN } }
+
+pub fn Screen.flush(mut s: Screen) needs { Io } fails { Gone } { s.w.flush()? }
+
+/// Hears what there is. An error: the screen is gone.
+pub fn Screen.hears(mut s: Screen) needs { Io } fails { Gone } {
+    s.w.read()?
+    while s.w.next()? is .Some(e) { s.heard(e)? }
+}
+
+/// An error: there will be no more pictures of it.
+pub fn Screen.is_there(s: Screen) -> bool { s.outputs.any({ o => o.id == s.output }) }
+
+priv fn Screen.heard(mut s: Screen, e: Event) needs { Io } fails { Gone } {
+    if e.of == DISPLAY {
+        if e.what == 1 { s.w.is_free(e.n(0)); return }
+        if e.what == 0 { fail lacks(e.text(2)) }
+    } else if e.of == s.registry {
+        if e.what == 0 { let what = e.text(1); s.globals.push(Global { number: e.n(0), version: number_at(e.body, std.num.max(e.body.len(), 4) - 4) ?? 0, what }) }
+        if e.what == 1 { s.outputs.retain({ o => o.number != e.n(0) }) }
+        if e.what == 1 && s.output != 0 && !s.is_there() { fail lacks("its monitor was taken away") }
+    } else if e.of == s.met {
+        s.met = 0
+        s.has_met = true
+    } else if e.of == s.device {
+        s.holds(e)
+    } else if s.asked.find_index({ a => a.frame == e.of }) is .Some(i) {
+        s.draws(i, e)?
+    } else if s.offers.find_index({ o => o.id == e.of }) is .Some(i) {
+        if e.what == 0 && s.offers[i].kinds.len() < 256 { s.offers[i].kinds.push(e.text(0)) }
+    } else if s.texts.find_index({ t => t.0 == e.of }) is .Some(i) {
+        if e.what == 0 { let to = s.w.hand(); s.sends(to, std.bytes.of_str(s.texts[i].1)) }
+        if e.what == 1 { let _ = s.texts.remove(i) ?? (0u32, ""); s.w.ask(e.of, 1, []) }
+    } else if s.outputs.find_index({ o => o.id == e.of }) is .Some(i) {
+        if e.what == 4 { s.outputs[i].called = e.text(0) }
+    }
+}
+
+/// Goes on with the texts that programs there paste.
+pub fn Screen.sendings(s: Screen) -> Vec<i32> { [one.to for one in s.sendings] }
+
+priv fn Screen.sends(mut s: Screen, to: i32, bytes: [u8]) needs { Io } {
+    if to < 0 { return }
+    // So many at once nobody pastes.
+    if s.sendings.len() >= 4 { shut(to); return }
+    let fd = std.os.from_raw(to)
+    std.os.set_nonblocking(fd) ?? {}
+    s.sendings.push(Sending { to: std.os.into_raw(move fd), bytes: bytes.to_vec() })
+    s.sends_on()
+}
+
+pub fn Screen.sends_on(mut s: Screen) needs { Io } {
+    let i = 0u64
+    while i < s.sendings.len() {
+        let is_done = {
+            let one = s.sendings[i].clone()
+            match try std.os.Libc.write(one.to, one.bytes[one.at..]) {
+                .Ok(n) => { s.sendings[i].at = one.at + n.to_u64(); s.sendings[i].at >= one.bytes.len() },
+                .Err(e) => e.code != std.os.EAGAIN && e.code != std.os.EINTR,
+            }
+        }
+        if is_done { shut(s.sendings[i].to); let _ = s.sendings.remove(i) ?? Sending { to: -1, bytes: [] } } else { i += 1 }
+    }
+}
+
+/// Asks for a shot, of now or once something `changed`.
+pub fn Screen.shoot(mut s: Screen, why: Why, changed: bool) {
+    if s.asked.any({ a => a.why == why }) { return }
+    let frame = s.w.new_id()
+    s.w.ask(s.shots, 0, [.N(frame), .N(0), .N(s.output)])
+    s.asked.push(Asked { why, waits: changed, frame })
+}
+
+/// Waits no longer for one of the film.
+pub fn Screen.cut(mut s: Screen) needs { Io } {
+    if s.asked.find_index({ a => a.why == .Film }) is .Some(i) { if s.ends(i) is .Some((_, raw)) { shut(raw) } }
+    let i = 0u64
+    while i < s.taken.len() {
+        if s.taken[i].why != .Film { i += 1; continue }
+        if s.taken[i].shot is .Some((_, .File(raw))) { shut(raw) }
+        let _ = s.taken.remove(i) ?? Taken { why: .Film, shot: .None }
+    }
+}
+
+priv fn Screen.ends(mut s: Screen, i: u64) -> Option<(Shape, i32)> {
+    let one = s.asked.remove(i) ?? { return .None }
+    s.w.ask(one.frame, 1, [])
+    if one.buffer != 0 { s.w.ask(one.buffer, 0, []) }
+    let shape = one.shape?
+    .Some((shape, one.pixels))
+}
+
+/// What is said of a shot that was asked for.
+priv fn Screen.draws(mut s: Screen, i: u64, e: Event) needs { Io } fails { Gone } {
+    match e.what {
+        // Its shape, as shared memory.
+        0 => if s.asked[i].buffer == 0 { s.room(i, e)? },
+        1 => if s.asked[i].shape is .Some(shape) { s.asked[i].shape = .Some(Shape { is_flipped: e.n(0) & 1 != 0, ..shape }) },
+        // All its shapes were said.
+        6 => {
+            if s.asked[i].buffer == 0 { fail lacks("its pixels are of an unknown kind") }
+            s.w.ask(s.asked[i].frame, if s.asked[i].waits { 2 } else { 0 }, [.N(s.asked[i].buffer)])
+        },
+        2 => { let why = s.asked[i].why; let shot: Option<(Shape, Pixels)> = if s.ends(i) is .Some((shape, raw)) { .Some((shape, .File(raw))) } else { .None }; s.taken.push(Taken { why, shot }) },
+        3 => { let why = s.asked[i].why; if s.ends(i) is .Some((_, raw)) { shut(raw) }; s.taken.push(Taken { why, shot: .None }) },
+        _ => {},
+    }
+}
+
+/// Makes room for its pixels: a file without a name.
+priv fn Screen.room(mut s: Screen, i: u64, e: Event) needs { Io } fails { Gone } {
+    let (format, width, height, stride) = (e.n(0), e.n(1), e.n(2), e.n(3))
+    let is_red_first = match format { 0 | 1 => false, 0x3432_4241 | 0x3432_4258 => true, _ => return }
+    if width == 0 || height == 0 || width > 2 * WIDEST || height > 2 * WIDEST || stride < width * 4 || stride > 16 * WIDEST { return }
+    let shape = Shape { width, height, stride, is_red_first }
+    let raw = s.file([], shape.bytes())?
+    let its = std.os.Libc.fcntl(raw, DUPLICATES, 3) catch { e => { shut(raw); fail gone("no room for its pixels: $e") } }
+    let (pool, buffer) = (s.w.new_id(), s.w.new_id())
+    s.w.ask(s.shm, 0, [.N(pool), .F(its), .N(shape.bytes().to_u32())])
+    s.w.ask(pool, 0, [.N(buffer), .N(0), .N(width), .N(height), .N(stride), .N(format)])
+    s.w.ask(pool, 1, [])
+    s.asked[i].shape = .Some(shape)
+    s.asked[i].pixels = raw
+    s.asked[i].buffer = buffer
+}
+
+/// A file with `bytes` in it, `len` long, that is gone from its folder already.
+priv fn Screen.file(s: Screen, bytes: [u8], len: u64) -> i32 needs { Io } fails { Gone } {
+    let path = "${s.home}/shared"
+    let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), .ReadWriteCreateNoFollow, 0o600) catch { e => fail gone("no file for its screen: $e") }
+    std.sys.Fs.remove(path) ?? {}
+    let made = try std.os.ftruncate(mut fd, len)
+    let wrote = if bytes.is_empty() { Result<(), std.os.Errno>.Ok(()) } else { try std.os.write_all(fd, bytes) }
+    if made is .Err(_) || wrote is .Err(_) { std.os.close_quiet(move fd); fail gone("no room for its screen") }
+    std.os.into_raw(move fd)
+}
+
+/// What was copied or marked there.
+priv fn Screen.holds(mut s: Screen, e: Event) {
+    let id = e.n(0)
+    match e.what {
+        0 => { s.offers.push(Offer { id }); return },
+        1 => { s.is_marked_last = s.is_marked_last && id == 0; s.copied = id },
+        3 => { s.is_marked_last = s.is_marked_last || id != 0; s.marked = id },
+        _ => return,
+    }
+    // Nobody can ask for the others any more.
+    let over: Vec<u32> = [o.id for o in s.offers if o.id != s.copied && o.id != s.marked]
+    for one in over { s.w.ask(one, 1, []) }
+    s.offers.retain({ o => o.id == s.copied || o.id == s.marked })
+}
+
+/// Milliseconds that wrap, as those of every compositor.
+priv fn Screen.time(s: Screen) -> u32 needs { Io } { (((std.sys.Clock.now() - s.began) / tile.MS) & 0xffff_ffff).to_u32() }
+
+/// Puts the pointer at this pixel, of a screen of that size.
+pub fn Screen.points(mut s: Screen, x: u32, y: u32, width: u32, height: u32) needs { Io } {
+    let (x, y) = (std.num.min(x, width - 1), std.num.min(y, height - 1))
+    // Xwayland is told of the place and of the step to it, and adds them up until the next one: an X11 program would see a
+    // click too far off by the way that the pointer came. So the last step is next to none.
+    for part in [1u32, 0] {
+        s.w.ask(s.pointer, 1, [.N(s.time()), .N(x * PARTS + part), .N(y * PARTS), .N(width * PARTS), .N(height * PARTS)])
+        s.w.ask(s.pointer, 4, [])
+    }
+}
+
+/// The left button is 0, the right one 1, the middle one 2.
+pub fn Screen.button(mut s: Screen, which: u32, is_down: bool) needs { Io } {
+    s.w.ask(s.pointer, 2, [.N(s.time()), .N(LEFT + which), .N(if is_down { 1 } else { 0 })])
+    s.w.ask(s.pointer, 4, [])
+}
+
+/// A number with parts, as Wayland has it: 24 bits before the point and 8 after it.
+priv fn fixed(n: f64) -> u32 {
+    let whole = (std.num.min(std.num.max(n, -1_000_000.0), 1_000_000.0) * 256.0).to_i64()
+    (whole & 0xffff_ffff).to_u32()
+}
+
+/// Scrolls by so many points, to the right and down.
+pub fn Screen.wheel(mut s: Screen, dx: f64, dy: f64) needs { Io } {
+    for (axis, by) in [(0u32, dy), (1, dx)] {
+        if by == 0.0 { continue }
+        // As two fingers do it: a wheel turns by notches. To sway, a source is that of the axis before it, and it dies of a
+        // step with two sources.
+        s.w.ask(s.pointer, 3, [.N(s.time()), .N(axis), .N(fixed(by))])
+        s.turned_by(1)
+        s.w.ask(s.pointer, 6, [.N(s.time()), .N(axis)])
+        s.turned_by(1)
+    }
+}
+
+/// Ends one step of one axis.
+priv fn Screen.turned_by(mut s: Screen, source: u32) { s.w.ask(s.pointer, 5, [.N(source)]); s.w.ask(s.pointer, 4, []) }
+
+/// Turns the wheel by one notch, down or to the right, or back.
+pub fn Screen.notch(mut s: Screen, axis: Axis, is_back: bool) needs { Io } {
+    let by = if is_back { -NOTCH } else { NOTCH }
+    s.w.ask(s.pointer, 7, [.N(s.time()), .N(if axis == .Level { 1 } else { 0 }), .N(fixed(by)), .N(if is_back { 0xffff_ffff } else { 1 })])
+    s.turned_by(0)
+}
+
+priv fn Screen.has_keys(mut s: Screen, keymap: str) needs { Io } fails { Gone } {
+    // It ends with a zero, as a string in C.
+    let bytes = std.bytes.of_str(keymap)
+    bytes.push(0)
+    let raw = s.file(bytes, bytes.len())?
+    s.w.ask(s.keyboard, 0, [.N(1), .F(raw), .N(bytes.len().to_u32())])
+}
+
+/// Does these on the keyboard.
+pub fn Screen.acts(mut s: Screen, acts: [Act]) needs { Io } fails { Gone } {
+    for act in acts {
+        match act {
+            .Keymap(keymap) => s.has_keys(keymap)?,
+            .Mods(held) => s.w.ask(s.keyboard, 2, [.N(held), .N(0), .N(0), .N(0)]),
+            .Key(code, is_down) => s.w.ask(s.keyboard, 1, [.N(s.time()), .N(code), .N(if is_down { 1 } else { 0 })]),
+            .Holds(_) | .Types(_) => {},
+        }
+    }
+}
+
+/// Has `text` in the clipboard there.
+pub fn Screen.copies(mut s: Screen, text: str) {
+    let source = s.w.new_id()
+    s.w.ask(s.copies, 0, [.N(source)])
+    for kind in TEXT { s.w.ask(source, 0, [.S(kind.clone())]) }
+    s.w.ask(s.device, 0, [.N(source)])
+    s.texts.push((source, text.clone()))
+}
+
+/// Where the text comes out that was marked or copied there last.
+pub fn Screen.copied(mut s: Screen) -> Option<std.os.Fd> needs { Io } fails { Gone } {
+    let newest = if s.is_marked_last { [s.marked, s.copied] } else { [s.copied, s.marked] }
+    for id in newest {
+        let i = s.offers.find_index({ o => id != 0 && o.id == id }) ?? { continue }
+        for kind in TEXT {
+            if !s.offers[i].kinds.any({ one => one == kind }) { continue }
+            let (out, to) = terminal.pipe() catch { e => fail gone("no pipe: $e") }
+            s.w.ask(id, 0, [.S(kind.clone()), .F(std.os.into_raw(move to))])
+            return .Some(move out)
+        }
+    }
+    .None
+}
+
+pub fn Screen.close(move s: Screen) needs { Io } {
+    let Screen { w, asked, taken, sendings, .. } = move s
+    for one in asked { shut(one.pixels) }
+    for one in taken { if one.shot is .Some((_, .File(raw))) { shut(raw) } }
+    for one in sendings { shut(one.to) }
+    (move w).close()
+}

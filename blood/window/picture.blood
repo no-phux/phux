@@ -1,0 +1,65 @@
+/// The pixels of a screen as a picture that phux takes.
+namespace window
+
+/// No screen is larger.
+pub const WIDEST: u32 = 8192
+
+/// What one shot is.
+@derive(Copy)
+pub struct Shape {
+    width: u32,
+    height: u32,
+    /// Bytes from one row to the next.
+    stride: u32,
+    /// Red comes before blue.
+    is_red_first: bool,
+    /// The last row comes first.
+    is_flipped: bool = false,
+}
+
+/// How many bytes it has. Whoever makes one sees to it that this is not too much.
+pub fn Shape.bytes(s: Shape) -> u64 { s.stride.to_u64() * s.height.to_u64() }
+
+/// Reads the pixels out of their file, and closes that.
+pub fn pixels_in(raw: i32, s: Shape) -> Vec<u8> needs { std.os.Libc } fails { Gone } {
+    let file = std.os.from_raw(raw)
+    defer std.os.close_quiet(move file)
+    let (pixels, at): (Vec<u8>, u64) = (Vec.filled(s.bytes(), 0), 0)
+    while at < pixels.len() {
+        let n = file.borrow().pread(mut pixels[at..], at) catch { e => fail gone("its pixels can't be read: $e") }
+        if n == 0 { break }
+        at += n
+    }
+    pixels
+}
+
+/// As PNG, with one pixel of `every` so many in both directions, or of more: one that phux would not take is made smaller. It
+/// says of how many.
+pub fn Shape.png(s: Shape, pixels: [u8], every: u32) -> (u32, Vec<u8>) fails { Gone } {
+    let every = std.num.max(every, 1)
+    loop {
+        let png = image.png_encode(s.thin(pixels, every)) catch { _ => fail gone("its picture can't be written") }
+        if png.len() <= tile.LARGEST || every >= WIDEST { return (every, png) }
+        every *= 2
+    }
+}
+
+/// How many are left of so many.
+pub fn part(of: u32, every: u32) -> u32 { (of + every - 1) / every }
+
+priv fn Shape.thin(s: Shape, pixels: [u8], every: u32) -> image.Image {
+    let (width, height) = (part(s.width, every), part(s.height, every))
+    let (out, to): (Vec<u8>, u64) = (Vec.filled(width.to_u64() * height.to_u64() * 4, 0), 0)
+    for y in 0..height.to_u64() {
+        let down = y * every.to_u64()
+        let from = (if s.is_flipped { s.height.to_u64() - 1 - down } else { down }) * s.stride.to_u64()
+        for _ in 0..width {
+            let four = std.bytes.load_u32_le(pixels, from)
+            let red_first = if s.is_red_first { four } else { (four & 0xff00) | ((four >> 16) & 0xff) | ((four & 0xff) << 16) }
+            std.bytes.store_u32_le_slice(mut out, to, red_first | 0xff00_0000)
+            to += 4
+            from += every.to_u64() * 4
+        }
+    }
+    image.Image { w: width, h: height, pixels: out }
+}
