@@ -1,7 +1,5 @@
 namespace phuxd
 
-priv fn key(n: u64) -> wire.BlockKey { wire.BlockKey { hi: 1, lo: n } }
-
 priv fn nonces(to: std.bytes.Bytes) -> Vec<u64> {
     let (out, at): (Vec<u64>, u64) = ([], 0)
     let all = to.view_of()
@@ -12,26 +10,26 @@ priv fn nonces(to: std.bytes.Bytes) -> Vec<u64> {
     out
 }
 
-test "a picture lets what is about other blocks pass, and holds back its own" {
+test "a picture lets all pass but what comes after it in its view" {
     let o = Out.new()
-    let of_one = About { view: .Some(wire.StreamId { n: 1 }), block: .Some(key(1)) }
-    let of_two = About { view: .Some(wire.StreamId { n: 2 }), block: .Some(key(2)) }
+    let of_one: Option<wire.StreamId> = .Some(wire.StreamId { n: 1 })
+    let of_two: Option<wire.StreamId> = .Some(wire.StreamId { n: 2 })
     for n in 1..4 { o.say(server.Pong { nonce: n }, of_one, true) }
     o.say(server.Pong { nonce: 4 }, of_one, false)
     o.say(server.Pong { nonce: 5 }, of_two, false)
-    o.say(server.Pong { nonce: 6 }, About { block: .Some(key(1)) }, false)
+    o.say(server.Pong { nonce: 6 })
     let to = std.bytes.Bytes.new()
     o.take(mut to)
-    assert nonces(to) == [1, 5]
+    assert nonces(to) == [5, 6, 1]
     while !o.is_empty() { o.take(mut to) }
-    assert nonces(to) == [1, 5, 2, 3, 4, 6]
+    assert nonces(to) == [5, 6, 1, 2, 3, 4]
     assert o.total() == 0 && !o.has_picture()
 }
 
 test "one that reads nothing is given up" {
     let o = Out.new()
     let much = server.Output { stream: wire.StreamId { n: 1 }, cut: 1, seq: 1, bytes: std.Vec.filled(200_000, 0u8) }
-    for _ in 0..20 { o.say(much, About { view: .Some(wire.StreamId { n: 1 }) }, false) }
+    for _ in 0..20 { o.say(much, .Some(wire.StreamId { n: 1 }), false) }
     assert o.is_behind(wire.StreamId { n: 1 }) && o.is_full() && !o.is_lost
     for _ in 0..200 { o.say(much) }
     assert o.is_lost

@@ -14,7 +14,7 @@ pub const CONTRACT: u16 = 1
 priv const PIECE: u64 = 65536
 
 /// What a step of the terminals takes.
-pub bundle Shelled = { terminal.Runs, std.sys.Fs, std.sys.Clock, Bsd }
+pub bundle Shelled = { terminal.Runs, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, Bsd }
 
 // ---- What they declare ----
 
@@ -297,7 +297,7 @@ pub fn Shells.hear_one(mut s: Shells, i: u64, what: terminal.What) needs { Shell
         .Stays { why } => { s.all[i].goes = .Some(.Err(why.clone())) },
         .Bell => s.event(i, BELL, BELL, ""),
         .Note { title, body } => if agents.plain_note(agents.Note { title: title.clone(), body: .Some(body.clone()) }) is .Some(note) {
-            if s.settings.notes { s.event(i, NOTIFY, NOTIFY_BODY, std.json.encode(note)) } else { s.event(i, BELL, BELL, "") }
+            if s.settings.notes { s.event(i, NOTIFY, NOTIFY_BODY, std.json.encode(note)) }
         },
         .Runs { line } => {
             s.all[i].seat.runs(line)

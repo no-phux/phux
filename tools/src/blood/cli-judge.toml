@@ -4,20 +4,16 @@
 # What the command line in Blood lacks and the Rust one does for now. This list
 # and the next one only shrink. `phux` alone is `attach`.
 rust = [
-  "agent stats",
   "agent-pipe",
-  "agent-stats-worker",
   "bootstrap",
   "chat invite",
   "chat join",
   "claim",
   "creator run",
   "creator window",
-  "detach",
   "forward",
   "host",
   "host-pipe",
-  "host-stats-worker",
   "keeper",
   "machine",
   "mail",

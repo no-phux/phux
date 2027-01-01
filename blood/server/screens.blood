@@ -83,12 +83,14 @@ priv const ANEW: str = "Its conversation can't be taken up, so it would begin a 
 pub fn Shells.review(mut s: Shells, m: creator.Review) needs { Shelled } {
     let launch = terminal.read_options(m.options.bytes) ?? { return s.failed(.Some(m.request_id), m.generation, .Refused, "its options can't be read") }
     let saved = saved_from(m.saved)
-    let (next, needs_owner, options) = match s.settings.next(launch, saved.program, saved.token) {
+    let goes = s.settings.next(launch, saved.program, saved.token)
+    if goes is .Asks { if talk_again(launch, saved, s.settings.again.hears) is .Some(talk) { goes = .This(talk) } }
+    let (next, needs_owner, options) = match goes {
         .Same => (launch.clone(), false, m.options.clone()),
         .This(other) => (other.clone(), false, wire.Opaque { format: terminal.OPTIONS, bytes: std.bytes.of_str(terminal.options_of(other)) }),
         .Asks => (launch.clone(), true, m.options.clone()),
     }
-    let is_agent = launch.restore is .Some(_) || saved.conversation is .Some(_) || (!launch.argv.is_empty() && s.book.kind_in(launch.argv) is .Some(_))
+    let is_agent = needs_owner && (launch.restore is .Some(_) || saved.conversation is .Some(_) || (!launch.argv.is_empty() && (s.book.kind_in(launch.argv) is .Some(_) || starts_agent(launch.argv))))
     let again = terminal.tried(next)
     let whole: Option<str> = if next.argv.is_empty() { .Some("your shell, ${s.settings.shell}") } else if again is .Some(_) { .Some("and then your shell, ${s.settings.shell}") } else { .None }
     // One like LD_PRELOAD can run something else, so the owner reads what each is set to.
@@ -96,6 +98,6 @@ pub fn Shells.review(mut s: Shells, m: creator.Review) needs { Shelled } {
     if whole is .Some(first) { lines.push(first) }
     for (name, value) in next.env { lines.push("sets ${terminal.as_argument("${name}=${value}")}") }
     let directory = if again is .Some(_) { next.cwd.clone() } else { either(saved.directory, either(next.last_cwd, next.cwd)) }
-    let summary = wire.StartSummary { argv: next.argv.clone(), directory, env_names: [one.0.clone() for one in next.env], note: if needs_owner && is_agent { .Some(ANEW) } else { .None }, whole: if lines.is_empty() { .None } else { .Some(std.text.join(lines, "\n")) } }
+    let summary = wire.StartSummary { argv: next.argv.clone(), directory, env_names: [one.0.clone() for one in next.env], note: if is_agent { .Some(ANEW) } else { .None }, whole: if lines.is_empty() { .None } else { .Some(std.text.join(lines, "\n")) } }
     s.says.push(.Reviewed(creator.Reviewed { request_id: m.request_id, generation: m.generation, options, summary, needs_owner }))
 }

@@ -153,6 +153,17 @@ pub fn Host.begins_what_came(mut h: Host) needs { std.sys.Fs, Bsd } {
     if h.starts_again { for one in waits { h.later(.Again(one.0)) } }
 }
 
+/// What was over before anyone came in says what it would run, but for what begins by itself (`begins_what_ended`).
+pub fn Host.names_what_is_over(mut h: Host) {
+    let begins = h.starts_again && h.was is .Null
+    let came = [one.0 for one in h.waiting()]
+    for key in h.m.blocks_where({ row => !state.may_be_running(row) }) {
+        let .Some(row) = h.m.blocks.get_cloned(key) else { continue }
+        let goes_on = if row.run is .None { h.starts_again && came.contains(key) } else { begins && ended_with_a_server(row) }
+        if !goes_on { h.later(.NamesAgain(key)) }
+    }
+}
+
 /// Leaves all that came along to a person, but for a mere shell.
 pub fn Host.left_to_person(h: Host, block: wire.BlockKey, said: creator.Reviewed) -> creator.Reviewed {
     let waits = h.waiting()
@@ -167,8 +178,9 @@ pub fn Host.old_programs_until(h: Host) -> Option<u64> { if h.came is .Some(came
 
 /// Says it once a program in the old server has ended.
 pub fn Host.looks_at_old_programs(mut h: Host) needs { std.sys.Fs, Bsd } {
+    // Once there is none left, there is nothing more to look at.
+    if h.came is .Some(came) { if came.looks > h.now || (came.looks > 0 && came.there.is_empty()) { return } }
     let came = h.came.clone() ?? { return }
-    if came.looks > h.now { return }
     let there = [one.0 for one in h.waiting() if (if one.1.proc is .Some(p) { is_there(p) } else { false })]
     let ended = came.there.clone().filter({ key => !there.contains(key) })
     came.there = there
