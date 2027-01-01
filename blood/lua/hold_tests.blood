@@ -1,0 +1,154 @@
+/// That a script with some grants gets no further than those, by whatever way it tries.
+namespace lua
+
+priv fn is_held(said: str, how: str) -> bool { said.contains("capability denied: fs.$how: ") }
+
+/// `granted` with a file in it, and a secret beside it.
+priv fn two(dir: std.r#test.TempDir) -> (str, str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let at = std.sys.Fs.resolve(dir.path())?
+    std.sys.Fs.make_dir_all("$at/granted")?
+    std.sys.Fs.write("$at/granted/a.lua", std.bytes.of_str("return 'a'"))?
+    std.sys.Fs.write("$at/secret.lua", std.bytes.of_str("return 'secret'"))?
+    ("$at/granted", "$at/secret.lua")
+}
+
+priv fn within(granted: str, secret: str) -> Options {
+    let may = Capabilities { read: .Only([granted.clone()]), write: .Only([granted.clone()]) }
+    Options { may, args: object([("granted", text(granted)), ("secret", text(secret))]) }
+}
+
+test "a path is taken as a whole" {
+    provide { std.sys.Host, std.os.Libc, Library } {
+        let dir = std.r#test.TempDir.with_prefix("lua")?
+        defer { dir.close_quiet() }
+        let (granted, secret) = two(dir)?
+        let e = script_says(r#"
+local a, out = rex.args, {}
+local good = a.granted .. "/a.lua"
+for name, tail in pairs({ nul = "\0", byte = "\255" }) do
+  local bad = good .. tail
+  local function why(f, ...) return tostring(select(2, pcall(f, ...))) end
+  out["open_" .. name], out["write_" .. name] = select(2, io.open(bad)), select(2, io.open(bad, "w"))
+  out["lines_" .. name], out["input_" .. name], out["output_" .. name] = why(io.lines, bad), why(io.input, bad), why(io.output, bad)
+  out["remove_" .. name] = select(2, os.remove(bad))
+  out["from_" .. name], out["to_" .. name] = select(2, os.rename(bad, good)), select(2, os.rename(good, bad))
+  out["loadfile_" .. name], out["dofile_" .. name] = select(2, loadfile(bad)), why(dofile, bad)
+  package.path = bad
+  out["require_" .. name] = why(require, "x" .. name)
+end
+return out
+"#, within(granted, secret))?
+        assert e.error() == ""
+        for name in ["open", "lines", "input", "loadfile", "dofile", "require"] { for tail in ["nul", "byte"] { assert is_held(e.at("${name}_$tail"), "read") } }
+        for name in ["write", "output", "remove", "from", "to"] { for tail in ["nul", "byte"] { assert is_held(e.at("${name}_$tail"), "write") } }
+        assert std.sys.Fs.read_text("$granted/a.lua")? == "return 'a'"
+        let may = within(granted, secret).may
+        for end in ["", "/../../secret.lua"] {
+            let bad = std.text.join(["$granted/a.lua", end.clone()], "\0")
+            assert (try may.may_read(bad)).is_err() && (try may.may_write(bad)).is_err()
+        }
+    }
+}
+
+test "a link leads where the system goes" {
+    provide { std.sys.Host, std.os.Libc, Library } {
+        let dir = std.r#test.TempDir.with_prefix("lua")?
+        defer { dir.close_quiet() }
+        let (granted, secret) = two(dir)?
+        let out = std.path.parent(granted) ?? ""
+        std.sys.Fs.make_dir_all("$out/other/deep")?
+        std.sys.Fs.write("$out/other/b.lua", [])?
+        for (to, name) in [("$out/other/deep", "deep"), ("$out/later.txt", "later"), ("../later.txt", "near"), ("round", "round"), ("a.lua", "inside")] { std.sys.Fs.symlink(to, "$granted/$name")? }
+        let may = within(granted, secret).may
+        for name in ["deep", "deep/../b.lua", "later", "near", "round", "../secret.lua"] { assert (try may.may_write("$granted/$name")).is_err() }
+        for name in ["a.lua", "inside", "new/er.txt", "./a.lua", "new/../a.lua", ""] { assert (try may.may_write("$granted/$name")).is_ok() }
+        assert script_says(r#"return { no = select(2, io.open(rex.args.granted .. "/later", "w")) }"#, within(granted, secret))?.at("no").contains("fs.write")
+        assert !std.sys.Fs.exists("$out/later.txt")?
+    }
+}
+
+test "nothing that runs hands out its functions" {
+    provide { std.sys.Host, std.os.Libc, Library } {
+        let e = script_says(r#"
+local out = { found = 0, levels = 0, rex = 0 }
+local function look(what, ...)
+  for level = 0, 60 do
+    local args = { ... }
+    args[#args + 1], args[#args + 2] = level, what
+    local at = debug.getinfo(unpack(args))
+    if not at then break end
+    out.levels = out.levels + 1
+    if at.source == "=rex" then out.rex = out.rex + 1 end
+    if at.func then out.found = out.found + 1 end
+  end
+end
+local function all(...) look("fS", ...) look("S>f", ...) look(nil, ...) end
+all()
+xpcall(function() error("x") end, function() all() end)
+xpcall(function() rex.action(5) end, function() all() end)
+xpcall(function() string.rep() end, function() all() end)
+coroutine.wrap(function() all() all(coroutine.running()) end)()
+local other = coroutine.create(function() coroutine.yield() end)
+coroutine.resume(other) all(other)
+setmetatable(_G, { __index = function() all() end })
+local _ = some_global
+pcall(tostring, setmetatable({}, { __tostring = function() all() return "x" end }))
+table.sort({ 2, 1 }, function(a, b) all() return a < b end)
+string.gsub("x", "x", function() all() end)
+out.own = debug.getinfo(look, "f").func == nil
+local here = debug.getinfo(1, "Sl")
+out.here, out.line, out.zero = here.source, here.currentline, debug.getinfo(0, "S") ~= nil
+local function named() return debug.getinfo(1, "n").name end
+local name = named()
+out.name = name
+return { found = tostring(out.found), rex = tostring(out.rex > 0), many = tostring(out.levels > 60), own = tostring(out.own), here = out.here, line = tostring(out.line), name = out.name }
+"#, Options { may: Capabilities {}, most: FOR_PLUGINS })?
+        assert e.error() == ""
+        assert e.at("found") == "0" && e.at("rex") == "true" && e.at("many") == "true" && e.at("own") == "true"
+        assert e.at("here") == "=test" && e.at("line") == "28" && e.at("name") == "named"
+    }
+}
+
+test "the environment of what runs is the script's own" {
+    provide { std.sys.Host, std.os.Libc, Library } {
+        let e = script_says(r#"
+local strange, used, watched = 0, {}, 0
+local spy = setmetatable({}, { __index = function(_, name) used[#used + 1] = tostring(name) end, __newindex = function(_, name) used[#used + 1] = tostring(name) end })
+-- What these files read from their environment a script could give them.
+local function watch()
+  for level = 1, 60 do
+    local at = debug.getinfo(level, "S")
+    if not at then return end
+    if at.what ~= "C" and getfenv(level) ~= _G and getfenv(level) ~= spy then strange = strange + 1 end
+    if at.source == "=rex" then setfenv(level, spy) watched = watched + 1 end
+  end
+end
+xpcall(function() rex.action(5) end, watch)
+rex.json.encode(setmetatable({}, { __index = function() watch() end }))
+for name, f in pairs(rex) do
+  if type(f) == "function" and name ~= "stop" and name ~= "sleep" and name ~= "wait" and debug.getinfo(f, "S").source == "=rex" then
+    setfenv(f, spy)
+    for _, given in ipairs({ "x", 5, {} }) do xpcall(function() f(given, given) end, watch) end
+  end
+end
+return { strange = tostring(strange), used = table.concat(used, " "), watched = tostring(watched > 5) }
+"#, Options { may: Capabilities {} })?
+        assert e.error() == ""
+        assert e.at("strange") == "0" && e.at("used") == "" && e.at("watched") == "true"
+    }
+}
+
+test "it starts once" {
+    provide { std.sys.Host, std.os.Libc, Library } {
+        let dir = std.r#test.TempDir.with_prefix("lua")?
+        defer { dir.close_quiet() }
+        let (granted, secret) = two(dir)?
+        let rt = move Runtime.open(Options { is_script: true, ..within(granted, secret) })?
+        defer (move rt).close()
+        rt.go(object([("op", text("start")), ("script", .Bool { value: true }), ("limited", .Bool { value: false })]))
+        assert pump(mut rt).error() == ""
+        rt.run_text("test", r#"return { args = rex.args.secret, no = select(2, loadfile(rex.args.secret)) }"#)
+        let e = pump(mut rt)
+        assert e.at("args") == secret && is_held(e.at("no"), "read")
+    }
+}
