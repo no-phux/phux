@@ -168,7 +168,8 @@ them. `rune-macos.yml` prefixes its groups `standalone:` or `dispatch:`.
 
 `just test-archive` compiles once. Unit and end-to-end jobs share the
 nextest archive and run in the `test-archive` Nix shell. It includes Bun
-for the native chat test.
+for the native chat test. In `blood.yml` the page tests have a job of their own
+beside the unit shards.
 
 Rust lint runs in two halves. Rune runs lint and two shards of its tests in
 parallel, on x86_64. Use `just rune-check` for the local checks.
@@ -176,5 +177,10 @@ parallel, on x86_64. Use `just rune-check` for the local checks.
 Pull requests only restore caches. Pushes to `main` and the
 [cache warmer](../.github/workflows/cache-warm.yml) save them. GitHub keeps
 10 GB in all and drops what was not used longest, so only a job that pull
-requests or a release wait for keeps one. Rune caches omit Cargo's Git
-history and installed binaries.
+requests or a release wait for keeps one. Jobs share one only when they compile
+with the same flags. Rune caches omit Cargo's Git history and installed
+binaries.
+
+The simulator app and the command line for a commit start from the compiled
+dependencies that `main` stored. A stable release compiles everything, and
+the device app does too, as nothing waits for it.
