@@ -30,7 +30,7 @@ pub fn looks(f: Files, mut s: phux.usage.Source, now: i64, eager: bool) -> phux.
 }
 
 priv fn sign_in(f: Files, mut s: phux.usage.Source, now: i64) -> Option<SignIn> needs { std.sys.Fs, phux.usage.Keychain } {
-    if f.keychain && now >= s.credentials_retry_at_ms {
+    if f.keychain && (now >= s.credentials_retry_at_ms || s.credentials_retry_at_ms - now > COOLDOWN) {
         if phux.usage.Keychain.secret("Claude Code-credentials") is .Some(text) && sign_in_of(phux.values.of(text)) is .Some(has) { return .Some(has) }
         s.credentials_retry_at_ms = now + COOLDOWN
     }
