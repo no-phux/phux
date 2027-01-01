@@ -66,9 +66,9 @@ pub struct Host {
     pub socket: str = "",
     /// The store that it has instead of its own, which it could not use (`steps_anyhow`).
     pub beside: Option<str> = .None,
-    /// Where this program is installed.
     /// The file of the program that runs here, as it was when this began.
     pub began_as: Option<std.sys.Stat> = .None,
+    /// Where this program is installed.
     pub program: str = "",
     /// The program that phux is for everything else.
     pub phux: str = "phux",
@@ -120,6 +120,8 @@ pub struct Host {
     pub was: std.json.Value = std.json.Value.Null,
     /// The runs of this process' own creator that the server before gave it. One that had ended keeps its old generation.
     pub came_along: Vec<(wire.BlockKey, wire.RunId)> = [],
+    /// What came from a server of phux 1.x when this store was made.
+    pub came: Option<Came> = .None,
     pub upgrading: Upgrading = Upgrading {},
     /// Somebody asked for one and was not answered yet.
     pub is_upgraded: bool = false,

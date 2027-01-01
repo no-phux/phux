@@ -1,0 +1,252 @@
+/// The records of phux 1.x, as far as anything here is made of them. Whatever else they say is passed over.
+namespace phuxd
+
+pub struct OldSession {
+    pub key: wire.SessionKey, pub name: str, pub lifetime: wire.SessionLifetime, pub awaiting: bool, pub arrangement: Option<str>,
+    pub attrs: wire.Attrs, pub created: wire.Stamp, pub revision: wire.Revision,
+}
+
+/// What a tile was.
+@derive(Copy)
+pub enum OldKind { Terminal, Agent, Tree, Picture, Document, Process, Unknown }
+
+/// How it was started: a terminal with its options as they are now.
+pub enum OldLaunch { Terminal(str), Agent, Other }
+
+pub struct OldResource {
+    pub key: wire.BlockKey, pub kind: OldKind, pub launch: OldLaunch, pub session: wire.SessionKey, pub parent: Option<wire.BlockKey>, pub by: wire.PrincipalId,
+    name: Option<str>, run: Option<OldRun>, on_end: wire.OnEnd, revision: wire.Revision,
+}
+
+/// How it stands in the store.
+@derive(std.Json)
+priv struct SessionRecord {
+    key: str, name: str, lifetime: str, awaiting_organization: bool = false, arrangement: Option<str> = .None, attrs: std.json.Value = std.json.Value.Null,
+    created: u64, revision: u64,
+}
+
+@derive(std.Json)
+priv struct ResourceRecord {
+    key: str, session: str, name: Option<str> = .None, kind: str, provenance: Provenance, launch: std.json.Value = std.json.Value.Null,
+    on_exit: str, activation: Option<OldRun> = .None, revision: u64,
+}
+
+@derive(std.Json)
+priv struct Provenance { created_by: OldActor, parent: Option<str> = .None }
+@derive(std.Json)
+priv struct OldActor { principal: std.json.Value }
+
+@derive(std.Json)
+pub struct OldRun {
+    id: u64, instance: str, state: str, started: u64, ended: Option<u64> = .None, outcome: std.json.Value = std.json.Value.Null,
+    host_proc: Option<OldProc> = .None, diagnostic: Option<OldFault> = .None,
+}
+
+@derive(std.Json)
+pub struct OldProc { pid: i32, pgid: i32, start_raw: u64, boot_id: Vec<u8> }
+@derive(std.Json)
+priv struct OldFault { stage: str, errno: Option<i32> = .None }
+@derive(std.Json, Copy)
+priv struct OldExit { status: Option<i32> = .None, signal: Option<i32> = .None }
+
+/// The tabs of a session.
+@derive(std.Json)
+pub struct OldLayout { pub key: str, pub groups: Vec<OldGroup> }
+
+@derive(std.Json)
+pub struct OldGroup { pub id: Vec<u8>, pub name: Option<str> = .None, pub tree: std.json.Value, pub locked: bool = false }
+
+/// What is in a spot, with what is behind it there.
+@derive(std.Json)
+priv struct OldEntry { target: OldTarget, tabs: Vec<OldEntry> = [], shown_at: u64 = 0 }
+@derive(std.Json)
+priv struct OldTarget { member: Option<str> = .None, satellite: Option<std.json.Value> = .None }
+
+/// A terminal or something else of this computer, or of another one.
+@derive(Copy)
+pub struct OldSpot { pub block: Option<wire.BlockKey> }
+
+pub fn read_old<T: std.Json>(text: str, what: str) -> T fails { Refused } {
+    std.json.decode<T>(text) catch { why => fail refused("a $what in the 1.x store can't be read: ${why.format()}") }
+}
+
+priv fn bad(what: str, key: str, why: str) -> Refused { refused("$what $key in the 1.x store can't be read: $why") }
+
+/// In the order of their keys. Of two with one key the last counts.
+priv fn in_order<K: Ord + Eq + Clone, T: Clone>(mut all: Vec<(K, T)>) -> Vec<T> {
+    let (order, out): (Vec<(K, u64)>, Vec<T>) = ([], [])
+    for i in 0..all.len() { order.push((all[i].0.clone(), i)) }
+    order.sort()
+    for i in 0..order.len() { if i + 1 == order.len() || order[i + 1].0 != order[i].0 { out.push(all[order[i].1].1.clone()) } }
+    out
+}
+
+pub fn read_sessions(all: Vec<str>) -> Vec<OldSession> fails { Refused } {
+    let out: Vec<(wire.SessionKey, OldSession)> = []
+    for text in all {
+        let r = read_old<SessionRecord>(text, "session")?
+        let key = wire.SessionKey.from_text(r.key) catch { _ => fail bad("session", r.key, "its key is none") }
+        let lifetime: wire.SessionLifetime = match r.lifetime { "persistent" => .Persistent, "ephemeral" => .Ephemeral, other => fail bad("session", r.key, "its lifetime is $other") }
+        let attrs = if r.attrs.is_null() { wire.Attrs {} } else { wire.part_from<wire.Attrs>(r.attrs.encode()) catch { why => fail bad("session", r.key, why.text()) } }
+        out.push((key, OldSession { key, name: r.name, lifetime, awaiting: r.awaiting_organization, arrangement: r.arrangement, attrs, created: wire.Stamp { n: r.created }, revision: wire.Revision { n: r.revision } }))
+    }
+    in_order(mut out)
+}
+
+pub fn read_resources(all: Vec<str>) -> Vec<OldResource> fails { Refused } {
+    let out: Vec<(wire.BlockKey, OldResource)> = []
+    for text in all {
+        let r = read_old<ResourceRecord>(text, "resource")?
+        let key = wire.BlockKey.from_text(r.key) catch { _ => fail bad("resource", r.key, "its key is none") }
+        let session = wire.SessionKey.from_text(r.session) catch { _ => fail bad("resource", r.key, "its session is none") }
+        let parent: Option<wire.BlockKey> = if r.provenance.parent is .Some(up) { .Some(wire.BlockKey.from_text(up) catch { _ => fail bad("resource", r.key, "its parent is none") }) } else { .None }
+        let on_end: wire.OnEnd = match r.on_exit { "remove" => .Remove, "retain" => .Keep, other => fail bad("resource", r.key, "when it ends it has to $other") }
+        let kind = kind_of(r.kind)
+        let by_whom = wire.part_from<wire.PrincipalId>(r.provenance.created_by.principal.encode()) catch { why => fail bad("resource", r.key, why.text()) }
+        let launch = launch_of(kind, r.launch) catch { why => fail bad("resource", r.key, why.why) }
+        out.push((key, OldResource { key, kind, launch, session, parent, by: by_whom, name: r.name, run: r.activation, on_end, revision: wire.Revision { n: r.revision } }))
+    }
+    in_order(mut out)
+}
+
+priv fn kind_of(said: str) -> OldKind {
+    match said {
+        "terminal" => .Terminal, "agent_session" => .Agent, "accessibility_tree" => .Tree, "pixel_surface" => .Picture, "document" => .Document, "process" => .Process,
+        // Only a later 1.x knows it.
+        _ => .Unknown,
+    }
+}
+
+priv fn launch_of(kind: OldKind, launch: std.json.Value) -> OldLaunch fails { terminal.Refused } {
+    if launch.get_view("agent") is .Some(_) { return .Agent }
+    if !(kind is .Terminal) || launch.get_view("terminal") is .None { return .Other }
+    let text = launch.encode()
+    let said = terminal.read_options(std.bytes.of_str(text))?
+    // The file may have been written by anyone, so a program that is to go on is looked at again.
+    if said.program_resume is .Some(p) { if !p.is_valid() { return .Terminal(terminal.options_of(terminal.Launch { program_resume: .None, ..said })) } }
+    .Terminal(text)
+}
+
+pub fn OldResource.may_run(r: OldResource) -> bool { if r.run is .Some(run) { run.state == "starting" || run.state == "running" || run.state == "stopping" } else { false } }
+
+/// The terminal as it is here. What runs in the old server never ran in this one.
+pub fn OldResource.row(r: OldResource, numbers: std.BTreeMap<wire.BlockKey, u32>) -> wire.Block fails { Refused } {
+    let .Terminal(text) = r.launch else { fail refused("it is no terminal") }
+    let runs_something = !(terminal.read_options(std.bytes.of_str(text)) ?? terminal.Launch {}).argv.is_empty()
+    let flavor = wire.FlavorName.new(if runs_something { "command" } else { "shell" }) catch { _ => fail refused("no such flavor") }
+    let creator = wire.CreatorName.new("phux.terminal") catch { _ => fail refused("no such creator") }
+    wire.Block {
+        key: r.key, alias: wire.Alias { n: numbers.get_cloned(r.key) ?? 0 }, session: r.session, home: .Here,
+        facts: wire.Facts { placeable: true, needs_binding: false, can_be_bound_to: true, can_run_again: true, controllable: true, ends_with: .Server, holds_server: true },
+        made_by: wire.FlavorRef { creator, flavor }, name: a_name(r.name ?? ""), detached: .Some(wire.Detached { why: .Known(.NotPlaced), since: wire.Stamp { n: 0 } }),
+        started_by: wire.Attribution { party: .Known(.Principal(.Known(r.by.clone()))), evidence: .Known(.Imported), label: if r.by is .Credential(name) { .Some(name.clone()) } else { .None } },
+        acts_for: .Known(.Unknown), reach: .Granted, created: wire.Stamp { n: if r.run is .Some(run) { run.started } else { 0 } }, on_end: r.on_end,
+        run: r.run_that_ended()?, revision: r.revision,
+    }
+}
+
+priv fn OldResource.run_that_ended(r: OldResource) -> Option<wire.Run> fails { Refused } {
+    let .Some(run) = r.run else { return .None }
+    let outcome: wire.Outcome = match run.state {
+        "starting" | "running" | "stopping" | "lost" => return .None,
+        // Somebody gave up on it without seeing it end.
+        "abandoned" => .Unobserved,
+        "failed" => .NotStarted(wire.OutcomeNotStarted { stage: run.stage(), errno: if run.diagnostic is .Some(d) { d.errno } else { .None } }),
+        "completed" => run.how(),
+        other => fail refused("a run in the 1.x store is $other, which nobody knows"),
+    }
+    let server = wire.InstanceId.from_text(run.instance) catch { _ => fail refused("a run in the 1.x store names no server") }
+    .Some(wire.Run {
+        id: wire.RunId { n: std.num.max(run.id, 1) }, server, generation: wire.CreatorGeneration { n: 0 }, state: if run.state == "failed" { .Failed } else { .Ended }, started: wire.Stamp { n: run.started },
+        ended: .Some(wire.Stamp { n: run.ended ?? run.started }), outcome: .Some(.Known(outcome)), proc: if run.host_proc is .Some(p) { p.identity() } else { .None },
+    })
+}
+
+priv fn OldRun.stage(run: OldRun) -> str {
+    if run.diagnostic is .Some(d) { return d.stage.clone() }
+    // A restart found it still starting.
+    if run.outcome.as_str() == .Some("unobserved") { "interrupted" } else { "unknown" }
+}
+
+priv fn OldRun.how(run: OldRun) -> wire.Outcome {
+    let exit = std.json.decode<OldExit>((run.outcome.get_view("exit").cloned() ?? { return .Unobserved }).encode()) ?? { return .Unobserved }
+    if exit.signal is .Some(signal) { return .Signaled(wire.OutcomeSignaled { signal }) }
+    if exit.status is .Some(code) { return .Exited(wire.OutcomeExited { code }) }
+    // It was seen to end, and not how.
+    .Finished(wire.OutcomeFinished { ok: false })
+}
+
+priv fn OldProc.identity(p: OldProc) -> Option<wire.ProcIdentity> {
+    if p.boot_id.len() != 16 { return .None }
+    let boot_id: [u8; 16] = [0; 16]
+    for i in 0..16 { boot_id[i] = p.boot_id[i] }
+    .Some(wire.ProcIdentity { pid: p.pid, pgid: p.pgid, start_raw: p.start_raw, boot_id })
+}
+
+/// What ran in it, if that still runs, and the options to start it again. Where it is now the system says: 1.x writes that
+/// down only now and then.
+pub fn OldResource.pane(r: OldResource, launch: str) -> (OldPane, wire.Opaque) needs { std.sys.Fs, Bsd } {
+    let said = terminal.read_options(std.bytes.of_str(launch)) ?? terminal.Launch {}
+    let proc: Option<wire.ProcIdentity> = if r.run is .Some(run) { if r.may_run() || run.state == "lost" { if run.host_proc is .Some(p) { p.identity() } else { .None } } else { .None } } else { .None }
+    if proc is .Some(p) { if !is_there(p) { proc = .None } }
+    let is_shell = said.restore is .None && said.resume is .None && said.program_resume is .None
+    let text = launch.clone()
+    if proc is .Some(p) { if folder_in_use(p.pid) is .Some(folder) { text = terminal.options_of(terminal.Launch { last_cwd: .Some(folder), ..said }) } }
+    (OldPane { is_shell, proc }, wire.Opaque { format: LAUNCH, bytes: std.bytes.of_str(text).clone() })
+}
+
+/// Everything in it, in the order in which it is shown.
+pub fn spots_of(tree: std.json.Value) -> Vec<OldSpot> {
+    if slot_of(tree) is .Some(slot) { return [OldSpot { block: one.block() } for one in slot.strip()] }
+    let (out, split): (Vec<OldSpot>, Option<std.json.Value>) = ([], tree.get_view("split").cloned())
+    if split is .Some(s) { for side in ["left", "right"] { if s.get_view(side) is .Some(half) { out.append_move(spots_of(half)) } } }
+    out
+}
+
+/// One spot. Anything else is two parts with a divider.
+priv fn slot_of(tree: std.json.Value) -> Option<OldEntry> { try std.json.decode<OldEntry>((tree.get_view("leaf").cloned()?).encode()) }
+
+/// What is in one spot, from the left to the right. The one that is shown comes first in the record.
+priv fn OldEntry.strip(e: OldEntry) -> Vec<OldEntry> {
+    let all = [OldEntry { target: one.target.clone() } for one in e.tabs]
+    all.insert(e.front(), OldEntry { target: e.target.clone() }) ?? {}
+    all
+}
+
+priv fn OldEntry.front(e: OldEntry) -> u64 { std.num.min(e.shown_at, e.tabs.len()) }
+
+priv fn OldEntry.block(e: OldEntry) -> Option<wire.BlockKey> { try wire.BlockKey.from_text(e.target.member.clone()?) }
+
+/// With those of `free` that it has, which are not free then. `.None`: it has none.
+pub fn layout_from(tree: std.json.Value, mut free: Vec<wire.BlockKey>) -> Option<wire.LayoutNodeStack> {
+    if slot_of(tree) is .Some(slot) { return slot.as_stack(mut free) }
+    let split = tree.get_view("split").cloned()?
+    let (first, second) = (layout_from(split.get_view("left").cloned()?, mut free), layout_from(split.get_view("right").cloned()?, mut free))
+    let (is_row, ratio) = ((word(split, "dir") ?? "") == "horizontal", if split.get_view("ratio") is .Some(n) { n.as_f64() ?? 0.5 } else { 0.5 })
+    match (first, second) {
+        (.Some(first), .Some(second)) => .Some(.Split(wire.SplitStack { axis: if is_row { .Row } else { .Column }, share: share_of(ratio), first, second })),
+        (.Some(one), .None) | (.None, .Some(one)) => .Some(one),
+        _ => .None,
+    }
+}
+
+/// The nearest one: 1.x allows a part that is smaller than any here.
+pub fn share_of(ratio: f64) -> wire.Share {
+    let whole = wire.Share.WHOLE.to_f64()
+    let part = std.num.max(1.0, std.num.min(whole - 1.0, (ratio * whole).round()))
+    wire.Share { n: part.to_u16() }
+}
+
+priv fn OldEntry.as_stack(slot: OldEntry, mut free: Vec<wire.BlockKey>) -> Option<wire.LayoutNodeStack> {
+    let (strip, blocks, front): (Vec<OldEntry>, Vec<wire.BlockKey>, u64) = (slot.strip(), [], 0)
+    for i in 0..strip.len() {
+        // Without the one that is shown, the next one is.
+        if i == slot.front() { front = blocks.len() }
+        let key = strip[i].block() ?? { continue }
+        let at = free.find_index({ one => one == key }) ?? { continue }
+        let _ = free.remove(at) ?? { continue }
+        blocks.push(key)
+    }
+    if blocks.is_empty() { return .None }
+    .Some(.Leaf(wire.Stack { front: std.num.min(front, blocks.len() - 1).to_u16(), blocks }))
+}

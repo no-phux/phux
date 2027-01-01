@@ -79,8 +79,8 @@ pub fn tries(left: [u8]) needs { Io, std.sys.Random } fails { Refused } {
 priv fn has_edge(asked: Asked) needs { std.sys.Env, std.sys.Fs, std.sys.Process, Bsd } fails { Refused } {
     let own = proc_of(std.sys.Process.pid().to_i32())
     let theirs = if own is .Some(p) { (started_with(p.up) ?? ("", [])).0 } else { "" }
-    if (try edge_beside(own_program(), "", asked, "")) is .Ok(_) { return }
-    let _ = edge_beside(theirs, "", asked, "")?
+    if (try edge_words("${place.folder(own_program())}/$EDGE", "", asked, "")) is .Ok(_) { return }
+    let _ = edge_words("${place.folder(theirs)}/$EDGE", "", asked, "")?
 }
 
 /// The arguments of the server that started this process. None if that is no server. If the system does not say them,
@@ -96,10 +96,10 @@ priv fn asked_of_parent() -> Option<Asked> needs { std.sys.Fs, std.sys.Process, 
 
 /// The store of this socket's server and the host in it, at a start with nothing that runs. If another program had it
 /// last, all is tried on a copy first, and a copy is kept.
-pub fn open(socket: str) -> (store.Store, Host) needs { Io, std.sys.Random } fails { Refused } {
+pub fn open(socket: str, seed: Option<store.Seed> = .None) -> (store.Store, Host) needs { Io, std.sys.Random } fails { Refused } {
     let path = store_at(socket)?
     let name = own_name()?
-    if !store.is_from_another(path, name) { return open_at(path, .None)? }
+    if !store.is_from_another(path, name) { return open_at(path, .None, "", seed)? }
     let lock = store.Lock.take(path) catch { why => fail refused(why.text()) }
     let trial = match try store.try_alone(path, name) { .Ok(t) => t, .Err(why) => { lock.release(); fail refused(why.text()) } }
     let tried = try {
@@ -187,7 +187,7 @@ priv fn steps(fd: i32, asked: Asked, told: std.sync.Channel<News>) -> (Begun, Op
         Address.claim(named)?
     }
     let address = match move rest { .Ok(a) => a, .Err(no) => { trial.failed(); fail no } }
-    let words = match try edge_beside(own_program(), named, asked, phux_beside(installed(started_as()))) { .Ok(w) => w, .Err(no) => { trial.failed(); address.lets_go(); fail no } }
+    let words = match try edge_words(own_edge(named), named, asked, phux_beside(installed(started_as()))) { .Ok(w) => keeps_edge(named, w), .Err(no) => { trial.failed(); address.lets_go(); fail no } }
     let helper = match move (try greeted_edge(words, named, told)) { .Ok(h) => h, .Err(no) => { trial.failed(); address.lets_go(); fail no } }
     match move (try opens(path, lock, named)) {
         .Ok((kept, host)) => {

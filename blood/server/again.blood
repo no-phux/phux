@@ -15,6 +15,8 @@ pub struct Review {
     op: wire.OpRunAgain,
     /// What the run before left was not counted.
     as_made: bool = false,
+    /// It is only said what it is, and not begun.
+    only_says: bool = false,
 }
 
 priv fn read_again() -> edge.No {
@@ -57,11 +59,11 @@ priv fn may_open_again(rights: state.Rights, need: Option<wire.Need>, row: wire.
     if lacking(rights, need, state.On.block(row, op.options_digest is .Some(_)), "open that") is .Some(no) { fail no }
 }
 
-/// The server begins what an earlier one had running.
-pub fn Host.review_for_itself(mut h: Host, block: wire.BlockKey) {
+/// The server begins what an earlier one had running, or says what it is that a person has to begin.
+pub fn Host.review_for_itself(mut h: Host, block: wire.BlockKey, begins: bool = true) {
     let .Some(row) = h.m.blocks.get_cloned(block) else { return }
     let op = wire.OpRunAgain { block, expected: row.revision }
-    h.review(Review { block, revision: row.revision, client: .None, ask: .None, op })
+    h.review(Review { block, revision: row.revision, client: .None, ask: .None, op, only_says: !begins })
 }
 
 /// Whether what ran before runs again, or never will. Who came earlier would hear that it has ended. An edge that can't be
@@ -101,6 +103,7 @@ pub fn Host.reviewed(mut h: Host, said: creator.Reviewed) {
     if h.asks_first(.Reviewed(said.clone())) { return }
     let call = h.calls.all.remove(at) ?? { return }
     let .Review(review) = call.what else { return }
+    let said = h.left_to_person(review.block, said)
     if review.read is .Some(request) { return h.say_read(review, request, said) }
     if (try h.start_reviewed(review, said)) is .Err(no) {
         if h.holds_start(review, said, no) { return }
@@ -127,7 +130,7 @@ pub fn Host.start_reviewed(mut h: Host, review: Review, said: creator.Reviewed) 
     let op: wire.Op = .RunAgain(review.op.clone())
     let beside = Beside { options: [said.options.clone()], runs: .Some(digest) }
     let .Some(client) = review.client else {
-        if said.needs_owner { h.name_stopped(row.key, said.summary) } else { h.change_or_note(state.Caller.server(), .Op(op), beside) }
+        if said.needs_owner { h.name_stopped(row.key, said.summary) } else if !review.only_says { h.change_or_note(state.Caller.server(), .Op(op), beside) }
         return
     }
     let .Some(ask) = review.ask else { return }
