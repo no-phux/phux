@@ -491,11 +491,8 @@ fn blocked_log_open_is_bounded_by_the_overall_deadline() {
         .custom_flags(libc::O_NONBLOCK)
         .open(&log)
         .expect("read the log");
-    let until = Instant::now() + Duration::from_secs(2);
-    while Instant::now() < until && UnixStream::connect(&fixture.socket).is_err() {
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    if UnixStream::connect(&fixture.socket).is_ok() {
+    let serves = || UnixStream::connect(&fixture.socket).ok();
+    if common::until(Duration::from_secs(2), serves).is_some() {
         fixture.server.capture_pid();
         fixture.assert_cleaned_up();
     }

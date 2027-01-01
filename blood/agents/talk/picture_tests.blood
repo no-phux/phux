@@ -15,7 +15,7 @@ priv fn tell_all(mut p: TalkPicture, mut known: TalkCut) {
 
 test "text of others is clean and short" {
     assert clean("a\u{1b}[1;31mred\u{1b}[0m\u{1b}]0;title\u{7}b\u{1b}]8;;x\u{1b}\\c\u{1b}(\u{9b}d\r\n\te\u{7f}") == "aredbcd\n\te"
-    assert clean("\u{1b}]0;never ends\nmore") == "\nmore" && clean("\u{1b}[3\nmore") == "\nmore" && clean("é\u{1b}é😀") == "éé😀"
+    assert clean("\u{1b}]0;never ends\nmore") == "\nmore" && clean("\u{1b}[3\nmore") == "\nmore" && clean("é\u{1b}é\u{1f600}") == "éé\u{1f600}"
     assert clipped("aéé", 4) == "aé" && clipped("aé", 3) == "aé" && clipped_front("ééa", 4) == "éa" && clipped_front("éa", 3) == "éa"
     assert one_line(" a\n\tb  \u{1b}[1mcé ", 5) == "a b c" && one_line(" \n ", 5) == ""
     let text = "a\"\\\n\té"
