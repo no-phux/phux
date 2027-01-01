@@ -37,6 +37,8 @@ pub enum NetLinkConn {
         _endpoint: quinn::Endpoint,
         /// The established connection, kept for a clean close.
         _connection: quinn::Connection,
+        /// Says why it ended.
+        ended: phux_dial::quic::Ended,
         /// Opened bidi send half (auth preamble already written).
         send: quinn::SendStream,
         /// Opened bidi recv half.
@@ -77,7 +79,7 @@ pub enum NetLinkReader {
         /// Outlives the connection.
         _endpoint: quinn::Endpoint,
         /// Says why it ended.
-        connection: quinn::Connection,
+        ended: phux_dial::quic::Ended,
         /// What is read.
         recv: quinn::RecvStream,
         /// A frame that is not whole yet.
@@ -163,6 +165,7 @@ impl NetLinkTransport {
             .map_err(|err| format!("open a stream to the inbound satellite: {err}"))?;
         Ok(NetLinkConn::Quic {
             _endpoint: adopted.endpoint,
+            ended: phux_dial::quic::Ended::of(&adopted.connection),
             _connection: adopted.connection,
             send,
             recv,

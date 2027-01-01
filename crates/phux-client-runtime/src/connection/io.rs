@@ -150,6 +150,7 @@ impl Io {
         let relayed = !matches!(stream, phux_dial::quic::DialedStream::Plain { .. });
         let (reader, writer) = host_halves(stream);
         let link = QuicLink::Quinn {
+            ended: phux_dial::quic::Ended::of(&connection),
             endpoint,
             connection,
             relayed,
