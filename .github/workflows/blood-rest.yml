@@ -129,6 +129,7 @@ jobs:
           SHELL: /bin/sh
         run: sh blood/server/session.sh "$RUNNER_TEMP/own/phux" "$RUNNER_TEMP/own/phux"
       - name: A job that stops itself
+        if: ${{ !cancelled() }}
         run: sh blood/server/stops_on_a_mac.sh
       - name: What only a Mac has
         if: ${{ !cancelled() }}
