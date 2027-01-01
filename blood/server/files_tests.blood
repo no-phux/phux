@@ -100,9 +100,9 @@ test "what hangs holds up nothing of another kind" {
             // Nobody reads files, as when each thread for that hangs.
             files.give(.Read(1, Piece { path: "/etc/hosts", offset: 0, max: 10 }))
             let trying = fork { provide { std.sys.Env.Snapshot } { files.tries_servers() } }
-            files.give(.Try { program: "/bin/true", left: "", at: "" })
+            files.give(.Try { program: "/bin/true", left: "", at: "", socket: "" })
             tries = files.hears() is .Some(.Tried(.Ok(_)))
-            files.give(.Try { program: "$at/hangs", left: "", at: "" })
+            files.give(.Try { program: "$at/hangs", left: "", at: "", socket: "" })
             let hangs = said_pid("$at/tries")
             let reading = fork { provide { std.sys.Env.Snapshot } { files.reads_files() } }
             reads = files.hears() is .Some(.Piece(1, .Ok(_)))
@@ -174,5 +174,19 @@ test "a program that is new at its place is asked again, and a no is one" {
         assert works is .Ok(_)
         assert no is .Err(said) && said.why.contains("not this store")
         assert times == 1
+    }
+}
+
+test "a build that would take the name of a server for that of a 1.x takes no place there" {
+    provide { std.sys.Host, std.os.Libc, machine.OneList } {
+        let at = std.r#test.TempDir.with_prefix("phux-names")?
+        defer at.close() ?? {}
+        let (program, seen) = ("${at.path()}/phuxd", "${at.path()}/seen")
+        std.sys.Fs.write(seen, [])?
+        writes_program(program, seen, "echo $CAN_GO_ON")?
+        assert try tried(program, seen, "", "/run/phux2.sock") is .Ok(_)
+        assert try tried(program, seen, "", "/run/own.sock") is .Err(no) && no.why.contains("serves no socket but")
+        writes_program(program, seen, "echo $CAN_GO_ON; echo $ANY_NAME")?
+        assert try tried(program, seen, "", "/run/own.sock") is .Ok(_)
     }
 }

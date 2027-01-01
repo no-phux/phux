@@ -19,8 +19,7 @@ fn sets(here: &Computer, is_on: bool) -> Tested {
     let ed = ed.to_str().ok_or("no text")?;
     let text = format!(
         "[defaults]\nshell = \"/bin/sh\"\n[restore]\nprogram-resume = {is_on}\n\
-         [[restore.trust]]\ncommand = \"{}\"\n",
-        ed.display()
+         [[restore.trust]]\ncommand = {ed:?}\n"
     );
     configure(here.home.path(), &text)?;
     Ok(())

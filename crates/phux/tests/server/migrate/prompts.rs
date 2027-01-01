@@ -3,6 +3,7 @@
 //! `PHUX_UPDATE_MIGRATE_GOLDENS` set, `phux` in Rust writes them anew.
 
 use std::collections::BTreeSet;
+use std::fmt::Write as _;
 use std::fs;
 use std::path::Path;
 
@@ -96,7 +97,7 @@ fn is_new(text: &str) -> String {
     let fixed: BTreeSet<_> = TMUX.lines().chain(REST.lines()).collect();
     let text = text.split(ACTIONS).next().unwrap_or_default();
     let own = text.lines().filter(|line| !fixed.contains(line));
-    own.map(|line| format!("{line}\n")).collect()
+    own.flat_map(|line| [line, "\n"]).collect()
 }
 
 #[test]
@@ -109,7 +110,8 @@ fn each_choice_changes_what_is_told() -> Tested {
             "{} {} {} {}",
             doc["prefix"], doc["mode"], doc["theme"], doc["agent"]
         );
-        all += &format!("==== {}\n{doc}\n{}", args.join(" "), is_new(&text));
+        writeln!(all, "==== {}\n{doc}", args.join(" "))?;
+        all += &is_new(&text);
         Ok(())
     };
     add(&["--advanced", "--source", "tmux"])?;
