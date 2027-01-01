@@ -1,0 +1,132 @@
+# Compiles phux-edge (crates/phux-pairing), the network code that a phux in Blood carries, for each system whose edge is
+# not there yet. It has no signature, and no secrets come in here: build-cli.yml signs it and puts it into phux.
+#
+# The whole file counts in the edge's name (tools/src/blood/edge-build.ts), so a changed system or step compiles anew.
+# So does each release, as Cargo.toml has the version: phux takes only an edge of its own.
+name: build-edge
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: "Commit or tag to build."
+        required: true
+        type: string
+      hosts:
+        description: "all, linux or macos."
+        required: true
+        type: string
+      channel:
+        description: "For stable each edge is compiled here, and all of it."
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  plan:
+    name: find the edge
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      missing: ${{ steps.plan.outputs.missing }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: ./.github/actions/setup-bun
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HOSTS: ${{ inputs.hosts }}
+          CHANNEL: ${{ inputs.channel }}
+        run: bun tools/main.ts blood-edge plan "$HOSTS" "$CHANNEL"
+
+  x86_64:
+    name: compile the edge for x86_64-unknown-linux-gnu
+    needs: plan
+    if: fromJSON(needs.plan.outputs.missing)['x86_64-unknown-linux-gnu'] != null
+    runs-on: ubuntu-24.04
+    # Link against glibc 2.35.
+    container: ubuntu:22.04
+    defaults: &bash
+      run:
+        shell: bash
+    timeout-minutes: 45
+    env:
+      TARGET: x86_64-unknown-linux-gnu
+    steps: &linux
+      - name: Install git in the Ubuntu 22.04 container
+        run: |
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates git
+      - &source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - name: Setup Linux 22.04 release userspace
+        run: bash packaging/setup-linux-release-userspace.sh
+      - &bun
+        uses: ./.github/actions/setup-bun
+      - &rust
+        name: Install Rust
+        run: |
+          channel="$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)"
+          test -n "$channel"
+          rustup toolchain install "$channel" --profile minimal
+      # What others wrote changes seldom, and is most of the time: it is kept compiled. Our crates never are.
+      # A numbered release compiles everything.
+      - &kept
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: ${{ inputs.channel == 'stable' && 'release' || 'commit' }}-edge-${{ env.TARGET }}
+          cache-targets: ${{ inputs.channel != 'stable' }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - &compile
+        name: Compile
+        run: bash packaging/build-release-binaries.sh "$TARGET" phux-edge
+      - &check
+        name: See that nothing goes into it that does not count, and no database
+        run: bun tools/main.ts blood-edge check target/release/phux-edge
+      - &keep
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ fromJSON(needs.plan.outputs.missing)[env.TARGET] }}
+          path: target/release/phux-edge
+          if-no-files-found: error
+          retention-days: 30
+          overwrite: true
+
+  aarch64:
+    name: compile the edge for aarch64-unknown-linux-gnu
+    needs: plan
+    if: fromJSON(needs.plan.outputs.missing)['aarch64-unknown-linux-gnu'] != null
+    runs-on: ubuntu-24.04-arm
+    container: ubuntu:22.04
+    defaults: *bash
+    timeout-minutes: 45
+    env:
+      TARGET: aarch64-unknown-linux-gnu
+    steps: *linux
+
+  mac:
+    name: compile the edge for aarch64-apple-darwin
+    needs: plan
+    if: fromJSON(needs.plan.outputs.missing)['aarch64-apple-darwin'] != null
+    runs-on: xcode-27
+    defaults: *bash
+    timeout-minutes: 45
+    env:
+      TARGET: aarch64-apple-darwin
+    steps:
+      - *source
+      - *bun
+      - *rust
+      - *kept
+      - *compile
+      - *check
+      - *keep
