@@ -67,6 +67,14 @@ test "a run whose number is something else by now is not taken for a terminal" {
     }
 }
 
+test "only what nobody goes on with is left over of the children" {
+    let goes = terminal.owned(std.bytes.of_str("{\"cols\":80,\"rows\":24,\"child\":7,\"whole\":0}\n"))
+    let run = left("phux.terminal", .Some(9))
+    let runs: Vec<GoesOn> = [GoesOn { carried: terminal.Carried { format: "terminal.carried/1", bytes: move goes }, ..move run }, left("ended", .None)]
+    let before = Before { listener: 5, runs: move runs, memory: std.json.Value.parse("{\"makers\":[[\"phux.page\",8],[\"phux.page\"],7]}")? }
+    assert before.left_over([6, 7, 8, 10]) == [6, 10]
+}
+
 test "a close that runs out while the next server is tried is done once that is given up" {
     let b = new_bench()?
     let block = b.block(b.ours)?

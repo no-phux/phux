@@ -21,6 +21,10 @@ pub struct Far {
     pub agent: bool = false,
 }
 
+/// The block with this number, or one of the session's tabs, from 0.
+@derive(Copy, Eq, Show)
+pub enum Start { Block(u32), Tab(u64) }
+
 /// What the client is to show, and how.
 pub struct What {
     pub socket: str = "",
@@ -29,8 +33,8 @@ pub struct What {
     pub to: Option<phux.there.Route> = .None,
     /// Without one it is the session that was shown last.
     pub session: Option<str> = .None,
-    /// The block that gets the keyboard.
-    pub start: Option<u32> = .None,
+    /// What in it gets the keyboard.
+    pub start: Option<Start> = .None,
     pub role: Role = .Usual,
     pub locked: bool = false,
     /// Said on the screen once. The first line is its title.
@@ -221,7 +225,11 @@ priv fn What.command(s: What, handed: str) -> std.sys.Command needs { phux.Io } 
     let words: Vec<str> = if other() is .Some(path) { [path.clone()] } else { [program(), CLIENT] }
     words.append_cloned(["attach", s.socket.clone()])
     if s.session is .Some(name) { words.append_cloned(["--name", name.clone()]) }
-    if s.start is .Some(n) { words.append_cloned(["--pane", "@${n}"]) }
+    match s.start {
+        .Some(.Block(n)) => words.append_cloned(["--pane", "@${n}"]),
+        .Some(.Tab(n)) => words.append_cloned(["--tab", "${n}"]),
+        .None => {},
+    }
     // To take the keyboard is one deliberate act.
     if s.role is .Viewer { words.push("--viewer") } else if s.role is .Take && !s.again { words.push("--take") }
     if s.locked { words.push("--lock-size") }
