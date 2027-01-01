@@ -38,10 +38,8 @@ final class AttachTests: XCTestCase {
     @MainActor
     private func attach(_ kind: String, _ at: Int = 0, as endings: [String], is right: (Data) -> Bool) throws {
         let before = Set(uploads())
-        // Half of it can be under the edge of its group, which XCTest would not tap.
-        clip.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5)).tap()
         let library = app.buttons["Photo Library"]
-        try need(library, "the menu")
+        try openMenu(library)
         library.tap()
         let item = app.images.matching(NSPredicate(format: "label BEGINSWITH[c] %@", kind)).element(boundBy: at)
         try need(item, "a \(kind) in the picker", within: 60)
@@ -60,6 +58,20 @@ final class AttachTests: XCTestCase {
         // The next one may not be taken while the picker goes away.
         try need(clip, "the paperclip again")
         Thread.sleep(forTimeInterval: 2)
+    }
+
+    /// A tap can be lost while the picker before it goes away, and whoever sees no menu taps again.
+    @MainActor
+    private func openMenu(_ library: XCUIElement) throws {
+        for tap in 1...3 {
+            // Half of it can be under the edge of its group, which XCTest would not tap.
+            clip.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5)).tap()
+            if library.waitForExistence(timeout: 7) {
+                if tap > 1 { print("the menu came at tap \(tap)") }
+                return
+            }
+        }
+        throw said("the menu did not come after 3 taps")
     }
 
     private func uploads() -> [URL] {
