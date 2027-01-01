@@ -101,12 +101,18 @@ for host in ubuntu fedora; do
 done
 
 builder new
+apt_sees() {
+  on ubuntu 'rm -rf /var/lib/apt/lists/*pkgs* && apt-get update -qq -o Dir::Etc::sourcelist=sources.list.d/phux.list \
+    -o Dir::Etc::sourceparts=- -o APT::Get::List-Cleanup=0 && ls /var/lib/apt/lists/*pkgs*Packages*'
+}
+dnf_sees() { on fedora 'dnf clean all -q && dnf --repo=phux repoquery phux | grep -q ^phux'; }
 installs() {
-  on ubuntu 'rm -rf /var/lib/apt/lists/*pkgs* && apt-get update -o APT::Update::Error-Mode=any -o Dir::Etc::sourcelist=sources.list.d/phux.list \
-    -o Dir::Etc::sourceparts=- -o APT::Get::List-Cleanup=0 && apt-cache show phux' >/dev/null || fail "apt, at: $*"
+  apt_sees >/dev/null 2>&1 || fail "apt, at: $*"
   case "$*" in
-    "without repomd.xml" | repomd.xml | "without repomd.xml.asc") ;;
-    *) on fedora 'dnf clean all -q && dnf --repo=phux makecache -y -q' >/dev/null || fail "dnf, at: $*" ;;
+    # The check itself: nobody sees a repository without an index.
+    "without repomd.xml") ! dnf_sees >/dev/null 2>&1 || fail "dnf sees what is not there" ;;
+    repomd.xml | "without repomd.xml.asc") ;;
+    *) dnf_sees >/dev/null 2>&1 || fail "dnf, at: $*" ;;
   esac
   echo "ok  $*"
 }
