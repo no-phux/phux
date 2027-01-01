@@ -76,7 +76,36 @@ One difference is left on purpose: while somebody has a right to start that one 
 | handover file whole or refused; what was checked runs; children | came_over_tests (what the published 2.0.2 to 2.0.4 left), handover_tests, upgrades_tests |
 | a build is tried first; the way back | tried_tests, takeover_tests; the judge: upgrade, takes_over |
 
+## What is sent, and in what order
+
+From client/written. All of it is in server/order_tests and server/out_tests.
+
+| Rule | Blood |
+|---|---|
+| a letter, also the first one, goes before what other views put out | order_tests; with a client that reads slowly: conn_tests |
+| a view that says little goes beside one that says a lot; the others go on while somebody types | order_tests |
+| an answer, a change of the tree and what is about the same block keep their place | order_tests, also for what blocks say of themselves as the host sends it |
+| a picture stays behind what came before it; views with pictures take turns | order_tests |
+| so much goes at a time, also of one view alone, and the order stays when more waits | order_tests; what the connection holds: out_tests |
+| who is cut hears only why, also when the log does not have all it did | out_tests, conn_tests |
+| nothing is lost or out of order, in a thousand orders | order_tests. Answers that wait for the log are among them, which Rust did not try |
+| what waits for a client that does not read is bounded | out_tests |
+| what a forward carries waits for all else, one piece each time | order_tests. When nothing else waits, Blood sends up to 64 KiB of it at once |
+
+## What is true and not stored
+
+From edge/present. All of it is in edge/unseen_tests.
+
+| Rule | Blood |
+|---|---|
+| seen on one device is seen on all; who is gone shows nothing | unseen_tests |
+| an agent that looks clears nothing, and hears of nothing unseen | unseen_tests |
+| seen in the future counts until now; a weaker thing hides no stronger one | unseen_tests |
+| what a creator says first is no finish; a new run asks and says nothing | unseen_tests, now_tests |
+| a silent block is counted by how silent it is, and keeps the computer awake all the same | unseen_tests, awake_tests |
+| a part counts as the block it is bound to, and as itself for who may not see that | unseen_tests |
+| news of a hidden block is only a number | unseen_tests, follow_tests |
+
 ## Not looked at closely yet
 
-- Protocol: creators/again, late, linked; client/written (order and size of what is sent). Mostly returns_tests, unheld_tests, conn_tests.
-- Drawing and counting: edge/present (seen in the future, a weaker thing hides no stronger one, silent blocks): now_tests has only part of it.
+- Protocol: creators/again, late, linked. Mostly returns_tests, unheld_tests, conn_tests.

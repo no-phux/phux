@@ -8,8 +8,8 @@ Unix socket (`--quic` and its like are refused). Settings in Lua need nothing he
 
 One thread owns all state and waits for everything in one poll. `Host` is that state: every step of it takes what
 happened and never waits, and it touches no socket, disk or program. Work that blocks has a thread of its own and wakes
-the loop. What somebody types and what comes back of it go before the output of other programs (`turns.blood`), and
-none of these is read for longer than a few reads in a round.
+the loop. What somebody types and what comes back of it go before the output of other programs (`turns.blood`, and
+`out.blood` for a client that reads slowly), and none of these is read for longer than a few reads in a round.
 
 | Files | What they have |
 | --- | --- |
