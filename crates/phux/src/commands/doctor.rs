@@ -19,7 +19,7 @@ mod audit;
 mod browser_cert;
 mod checklist;
 mod credentials;
-pub(crate) mod other_host;
+mod other_host;
 mod permissions;
 mod plugins;
 mod policy;
