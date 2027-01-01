@@ -73,7 +73,7 @@ impl tile.Tile for Page {
 
     fn begin(start: tile.Start, now: u64) -> Self {
         match try starting(start, now) {
-            .Ok(t) => t,
+            .Ok(t) => { t.b.now = now; t.goes_on(now); t },
             .Err(no) => Page { b: Browser.new(), size: tile.Size { width: 1, height: 1, json: "{}" }, says: [.CanNot { stage: "browser", why: no.why }] },
         }
     }
