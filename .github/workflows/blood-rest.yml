@@ -159,7 +159,7 @@ jobs:
           echo "$RUNNER_TEMP/tools" >>"$GITHUB_PATH"
           bun tools/main.ts blood-client "${XDG_CACHE_HOME:-$HOME/.cache}/phux/blood" "$PWD/target/blood/bphux"
           PATH="$RUNNER_TEMP/tools:$PATH" cargo nextest list --locked -p phux --tests --message-format json >/dev/null
-      # There and back between this phux and 2.0.2. Left out: what needs a browser, and what port/batch-1 has.
+      # There and back between this phux and 2.0.2. Left out: what needs a browser.
       - name: The way back
         if: ${{ !cancelled() }}
         timeout-minutes: 12
@@ -167,7 +167,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           bun tools/main.ts server-judge --server "$RUNNER_TEMP/own/phux" \
-            'binary(=server) & test(/^way_back::|^phone::there_and_back::/) - test(/^way_back::(pages|waited_for)::/)'
+            'binary(=server) & test(/^way_back::|^phone::there_and_back::/) - test(/^way_back::pages::/)'
       # Who counts as the person, with each server as a service that launchd runs.
       - name: As a service
         if: ${{ !cancelled() }}
@@ -184,4 +184,7 @@ jobs:
           cp "$RUNNER_TEMP/phux-edge" "$RUNNER_TEMP/own/phux-edge"
           export PHUX_TEST_BLOOD_TUI="$PWD/target/blood/bphux" PHUX_TEST_EDGE="$RUNNER_TEMP/own/phux-edge"
           bun tools/main.ts old-phux || true
-          bun tools/main.ts switch-judge --phux "$RUNNER_TEMP/own/phux" --shard 1/3
+          # What takes the place of another program first, as it is the newest here.
+          bun tools/main.ts switch-judge --phux "$RUNNER_TEMP/own/phux" 'test(takes_over::)' || failed=1
+          bun tools/main.ts switch-judge --phux "$RUNNER_TEMP/own/phux" --shard 1/3 || failed=1
+          exit "${failed:-0}"
