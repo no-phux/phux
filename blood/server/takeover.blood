@@ -76,7 +76,7 @@ pub fn tries(left: [u8]) needs { Io, std.sys.Random } fails { Refused } {
 
 /// Nobody could connect from outside without the edge. This program may be a copy that is alone in its folder, and then
 /// the edge has to be where the server was started from.
-priv fn has_edge(asked: Asked) needs { std.sys.Fs, std.sys.Process, Bsd } fails { Refused } {
+priv fn has_edge(asked: Asked) needs { std.sys.Env, std.sys.Fs, std.sys.Process, Bsd } fails { Refused } {
     let own = proc_of(std.sys.Process.pid().to_i32())
     let theirs = if own is .Some(p) { (started_with(p.up) ?? ("", [])).0 } else { "" }
     if (try edge_beside(own_program(), "", asked, "")) is .Ok(_) { return }
