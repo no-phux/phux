@@ -160,6 +160,8 @@ pub fn Screen.set_colors(mut s: Screen, fg: engine.Rgb, bg: engine.Rgb) {
     let before = s.is_light()
     s.term.fg = .Some(fg)
     s.term.bg = .Some(bg)
+    s.term.vt.palette.base_fg = engine.to_rgb(fg)
+    s.term.vt.palette.base_bg = engine.to_rgb(bg)
     let now = s.is_light()
     if now == before || !s.term.vt.modes.color_scheme_reports { return }
     if now is .Some(light) { s.answers.push_str(scheme(light)) }
