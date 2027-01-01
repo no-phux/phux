@@ -147,7 +147,7 @@ test "the program that was put aside is known" {
         let root = phux.update.real(dir.path())
         for v in ["v1", "v2"] { std.sys.Fs.make_dir_all("${root}/Versions/${v}")? }
         std.sys.Fs.symlink("v2", "${root}/Versions/Current")?
-        for (program, is) in [("bin/.phux-update-backup/phux", true), ("bin/phux", false), ("state/builds/1-2-3/phux", true), ("Versions/v1/phux Server.app/Contents/MacOS/phux", true), ("Versions/v2/phux Server.app/Contents/MacOS/phux", false)] {
+        for (program, is) in [("bin/.phux-update-backup/phux", true), ("bin/phux", false), ("state/builds/1-2-3/phux", true), ("Versions/v1/phux Server.app/Contents/MacOS/phux", true), ("Versions/v2/phux Server.app/Contents/MacOS/phux", false), ("Versions/Current/phux Server.app/Contents/MacOS/phux", false)] {
             assert is_put_aside("${root}/${program}", .Some(root.clone())) == is
         }
     }
