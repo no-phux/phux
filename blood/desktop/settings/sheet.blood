@@ -76,7 +76,7 @@ priv const LABELS: [(str, str, str); 31] = [
     ("ended", "When an agent finishes", "How to signal a completed task"),
     ("bell", "Terminal bell", "Play a sound when a program rings the bell"),
     ("check-update", "Check for updates", "Review the latest version before installing"),
-    ("channels", "Update channel", "Blood, Stable, Next or LTS"),
+    ("channels", "Update channel", "Stable, Next or LTS"),
     ("updates", "Automatic update checks", "Check daily without installing"),
     ("start", "New windows", "Restore your workspace or open a shell"),
     ("login", "Open at login", "Start Phux when you sign in"),

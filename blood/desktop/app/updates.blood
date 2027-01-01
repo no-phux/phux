@@ -39,6 +39,15 @@ pub fn Updates.manual(mut u: Updates, news: desk.base.News) {
     u.channel = channel
 }
 
+/// Says that the channel has another name. phux writes that down then, and does not speak of it again.
+pub fn App.heard_channel(mut a: App, news: desk.base.News) {
+    let .Ran { status: .Some(0), out, .. } = news else { return }
+    let old = desk.places.old_channel_of(out)
+    if old.is_empty() || a.front() is .None { return }
+    a.say("The ${old} channel is called ${desk.places.channel_of(out)} now, and phux follows it")
+    a.effects.push(.Exec { to: Asker { win: 0, area: UPDATES, what: "renamed" }, args: ["phux", "update", "--after"], cwd: "" })
+}
+
 /// Asks when it is time. Whoever looks after this computer is asked first.
 pub fn App.look_for_updates(mut a: App) {
     if !a.updates.wanted { a.updates.newer = .None; return }
@@ -57,7 +66,8 @@ pub fn App.heard_updates(mut a: App, what: str, news: desk.base.News) {
         a.effects.push(.Exec { to: Asker { win: 0, area: UPDATES, what: "check" }, args: ["phux", "update", "--check", "--json"], cwd: "" })
         return
     }
-    if status != .Some(0) { return }
+    if what != "check" || status != .Some(0) { return }
+    a.heard_channel(news)
     let channel = desk.places.channel_of(out)
     if !channel.is_empty() { a.updates.channel = channel }
     // Somebody may have installed it since, in a pane.
