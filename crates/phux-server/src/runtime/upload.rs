@@ -6,7 +6,6 @@
 //! principal that created it. The directory is held to [`UploadLimits`];
 //! stale partials ([`PARTIAL_UPLOAD_TTL`]) are swept, completed files never.
 
-use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
