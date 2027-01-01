@@ -14,33 +14,38 @@ namespace phux.wait
 /// A bare `--tail` reads the next word as N, so spell N out when TARGET follows it.
 @derive(phux.Verb)
 @phux.Verb(name: "wait", heading: "Tabs and panes", order: 35, tool: "reads",
+    says: "Poll a pane until it contains text (`until`), matches a pattern (`regex`), or settles (`idle_ms`); `tail` and `output_only` narrow the lines matched. Returns whether the condition was met. Waits on a terminal only: a document resource is refused with `wrong_resource_kind`; wait on an accessibility tree with phux_tree_wait, and on a typed document with `phux wait @N --until TEXT` on the CLI.",
     examples: "phux wait --until \"BUILD SUCCESSFUL\" build\nphux wait --regex \"test result: (ok|FAILED)\" --output-only build\nphux wait --idle 750 repl")
 pub struct Wait {
     /// Target selector. Omit for the most-recently-focused session.
-    @phux.Verb(value: "TARGET", complete: "targets")
+    @phux.Verb(value: "TARGET", complete: "targets", tool: "target")
     pub session: Option<str>,
     /// Succeed once any line contains this substring, including the echo of a command you just typed unless
     /// `--output-only` is given.
-    @phux.Verb(flag: "--until", value: "TEXT", conflicts: "--regex")
+    @phux.Verb(flag: "--until", value: "TEXT", conflicts: "--regex", tool: "until", says: "Succeed once any visible line contains this substring.")
     pub until: Option<str>,
     /// Succeed once any single line matches this Rust regular expression. An invalid pattern is a usage error (exit 2).
-    @phux.Verb(flag: "--regex", value: "PATTERN")
+    @phux.Verb(flag: "--regex", value: "PATTERN", tool: "regex",
+        says: "Succeed once any single line matches this Rust regular expression. Cannot be combined with `until`; an invalid pattern is refused.")
     pub regex: Option<phux.pattern.Pattern>,
     /// Match only within the last N lines with content, reading that much history. Bare `--tail` uses 80; `--tail 0`
     /// uses all retained history, capped at 10000. Without it, only the viewport is read.
-    @phux.Verb(flag: "--tail", value: "N", bare: "80")
+    @phux.Verb(flag: "--tail", value: "N", bare: "80", tool: "tail", schema: r#"{"type":"integer","minimum":0}"#,
+        says: "Match only within the last N lines with content, reading that much history. 0 = all retained history, capped at 10000. Omit for the viewport only.")
     pub tail: Option<u32>,
     /// Ignore lines the shell marked as your own typed input. Needs a shell that marks its prompts (`phux config
     /// shell-integration`); with none, nothing is filtered and phux says so on stderr.
-    @phux.Verb(flag: "--output-only")
+    @phux.Verb(flag: "--output-only", tool: "output_only",
+        says: "Ignore lines the shell marked as typed input (OSC-133), so a command's own echo cannot match. Without shell marks nothing is filtered. Default false.")
     pub output_only: bool,
     /// Succeed once the matched lines hold still for this long. A bare number is milliseconds. Default when neither
     /// `--until` nor `--regex` is given.
-    @phux.Verb(flag: "--idle", value: "DURATION")
+    @phux.Verb(flag: "--idle", value: "DURATION", tool: "idle_ms", schema: r#"{"type":"integer","minimum":0}"#,
+        says: "Succeed once the screen holds still this long. Default when neither `until` nor `regex` is given.")
     pub idle: Option<phux.Millis>,
     /// Give up after this long (exit 124), counted from the start of the command. A bare number is seconds. The first
     /// read always gets at least 2s, so 0 checks the condition once. Default: wait forever.
-    @phux.Verb(flag: "--timeout", value: "DURATION")
+    @phux.Verb(flag: "--timeout", value: "DURATION", tool: "timeout_secs", schema: r#"{"type":"integer","minimum":0}"#, says: "Give up after this many seconds. Default: wait forever.")
     pub timeout: Option<phux.Seconds>,
     @phux.Verb(with: true)
     pub json: phux.Json<Waited>,

@@ -1,0 +1,53 @@
+namespace phux.tool
+
+priv fn words(name: str, args: str) -> Vec<str> fails { phux.Refusal } {
+    let t = all(phux.commands()).find({ t => t.name == name }) ?? { return ["no such tool"] }
+    let given = phux.values.of(args)
+    if phux.admit.why_not(given, t.input()) is .Some(why) { return [why] }
+    t.line(given)?
+}
+
+test "a call of a tool is a command line" {
+    assert words("phux_kill", "{\"target\":\"box/@3\",\"confirm\":true}")? == ["kill", "--json", "--yes", "--", "box/@3"]
+    assert words("phux_app_close", "{\"pane\":\"@3\",\"confirm\":true}")? == ["kill", "--json", "--yes", "--", "@3"]
+    assert words("phux_run", "{\"target\":\"@1\",\"command\":\"ls -l\",\"timeout_secs\":5,\"force\":true}")? == ["run", "--json", "--timeout=5", "--force", "--", "@1", "ls -l"]
+    assert words("phux_new", "{\"name\":\"a\",\"lifetime\":\"ephemeral\",\"command\":[\"-x\"]}")? == ["new", "--json", "--session=a", "--ephemeral", "--", "-x"]
+    assert words("phux_new", "{\"name\":\"a\",\"lifetime\":\"persistent\"}")? == ["new", "--json", "--session=a"]
+    assert words("phux_tag", "{\"action\":\"add\",\"target\":\"@1\",\"tags\":[\"a\",\"b\"],\"socket\":\"/x\"}")? == ["tag", "add", "--json", "--socket=/x", "--", "@1", "a", "b"]
+}
+
+test "what does not fit is refused in words" {
+    assert words("phux_kill", "{\"target\":\"@3\"}")? == ["missing required argument `confirm`"]
+    assert words("phux_kill", "{\"target\":\"@3\",\"confirm\":false}")? == ["`confirm` must match {\"type\":\"boolean\",\"const\":true}"]
+    assert words("phux_kill", "{\"target\":\"@3\",\"confirm\":true,\"all\":1}")? == ["unknown argument `all`"]
+    assert words("phux_run", "{\"target\":\"@3\",\"command\":\"a\",\"timeout_secs\":0}")? == ["`timeout_secs` must be an integer from 1 to 3600"]
+    assert words("phux_tag", "{\"action\":\"add\"}")? == ["missing required argument `target`"]
+    assert words("phux_tag", "{\"action\":\"no\",\"target\":\"@1\"}")? == ["`action` must be one of: ls, add, rm"]
+}
+
+/// A file of the repo, from wherever in it the tests run. Empty when there is none.
+pub fn repo_text(path: str) -> str needs { std.sys.Fs } {
+    let up = ""
+    for _ in 0..6u64 {
+        let text: Option<str> = try std.sys.Fs.read_text("$up$path")
+        if text is .Some(found) { return found }
+        up.push("../")
+    }
+    ""
+}
+
+/// What `phux-mcp` offered before this one, one tool on each line.
+test "every tool is as it was" {
+    let was = provide { std.sys.Host } { repo_text("crates/phux-mcp/tests/golden/catalog.json") }
+    let here = all(phux.commands())
+    let seen: u64 = 0
+    for line in was.lines() {
+        let old = std.json.Value.parse(line)?
+        let name = phux.values.text(old, "name") ?? ""
+        let t = here.find({ t => t.name == name }) ?? { continue }
+        seen += 1
+        let now = t.listed(false)
+        if !phux.values.same(now, phux.values.without(old, "outputSchema")) { assert now.encode() == line }
+    }
+    assert seen == here.len()
+}

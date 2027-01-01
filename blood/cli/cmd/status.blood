@@ -7,7 +7,9 @@ namespace phux.status
 /// where its logs live. Does not start a server: with none running it says so and exits non-zero (`--json` then
 /// prints `{"running": false, ...}`).
 @derive(phux.Verb, Copy)
-@phux.Verb(name: "status", heading: "Maintain", order: 110, tool: "reads",
+@phux.Verb(name: "status", heading: "Maintain", order: 110, tool: "reads", any_exit: true,
+    says: r#"Report the server behind one socket: whether it is running, its pid, when it bound the socket, the negotiated protocol version, attached-client and session counts, satellite panes, unreachable satellites, and the log paths to read next. READ-ONLY, and it never auto-starts a server — asking whether a server is running may not create one. A STOPPED SERVER IS AN ANSWER, NOT AN ERROR: the CLI exits non-zero and this tool still returns the document, so branch on `running`, never on whether the call succeeded. When `running` is false the document also carries `error` {code, message} and `remedy` from the same closed vocabulary every other phux JSON verb uses. `pid` MAY BE NULL ON A RUNNING SERVER — it comes from the socket's peer credentials rather than from the server itself — so never read a null pid as "no server"; `running` is the only field that answers that. `unreachable` is always present and empty means the fleet view is complete. This describes one server at one socket. Use phux_doctor for the wider question of whether the install is healthy: crash-looping, version-skewed, or supervised by a legacy unit."#,
+    schema: r#"{"properties":{"socket":{"description":"Override the UDS path of the server to diagnose. Defaults to PHUX_SOCKET or the daemon default."}}}"#,
     examples: "phux status\nphux status --json",
     after: "See also: `phux ls` lists the sessions the server holds.")
 pub struct Status {

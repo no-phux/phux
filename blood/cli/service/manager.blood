@@ -1,0 +1,91 @@
+/// The part of the system that keeps a server running: launchd on a Mac, systemd on Linux.
+namespace phux.service
+
+@derive(Copy, Eq, Show)
+pub enum Manager { Launchd, Systemd }
+
+/// Nothing on a system that phux writes no unit for.
+pub fn manager() -> Option<Manager> { match std.os.target() { .MacOs => .Some(.Launchd), .Linux => .Some(.Systemd), _ => .None } }
+
+pub fn Manager.name(m: Manager) -> str { match m { .Launchd => "launchd", .Systemd => "systemd" } }
+
+/// The profile, unless it is the usual one. Every other has a unit of its own, so that none replaces that one.
+pub fn profile() -> Option<str> needs { std.sys.Env, std.sys.Process } {
+    let p = phux.place.profile()
+    if p == "default" { .None } else { .Some(p) }
+}
+
+/// What launchd calls the job.
+pub fn label(profile: Option<str>) -> str { if profile is .Some(p) { "com.phux.server.${p}" } else { "com.phux.server" } }
+
+pub fn unit_name(profile: Option<str>) -> str { if profile is .Some(p) { "phux-${p}.service" } else { "phux.service" } }
+
+pub fn systemd_unit() -> str needs { std.sys.Env, std.sys.Process } { unit_name(profile()) }
+
+pub fn uid() -> u32 { std.os.current_euid() ?? 0 }
+
+pub fn launchd_target() -> str needs { std.sys.Env, std.sys.Process } { "gui/${uid()}/${label(profile())}" }
+
+/// Where the unit of this profile is, or why nobody knows.
+pub fn unit_path(m: Manager) -> Result<str, str> needs { std.sys.Env, std.sys.Process } {
+    let home = std.sys.Env.var_non_empty("HOME")
+    let none = "HOME is not set; cannot determine the per-user unit directory"
+    if m is .Launchd {
+        let .Some(h) = home else { return .Err(none) }
+        return .Ok("${h}/Library/LaunchAgents/${label(profile())}.plist")
+    }
+    let base = std.sys.Env.var_non_empty("XDG_CONFIG_HOME") ?? if home is .Some(h) { "${h}/.config" } else { return .Err(none) }
+    .Ok("${base}/systemd/user/${systemd_unit()}")
+}
+
+/// The same for who writes, loads or removes it: a phux that was just built stays away from the one in use.
+pub fn writable_unit(m: Manager) -> Result<str, str> needs { std.sys.Env, std.sys.Process, std.sys.Fs } {
+    let path = match unit_path(m) { .Ok(p) => p, .Err(why) => return .Err(why) }
+    if phux.guard.forbidden(path) is .Some(why) { .Err(why) } else { .Ok(path) }
+}
+
+/// What stands in the unit of this profile.
+pub fn unit_text(m: Manager) -> Option<str> needs { std.sys.Env, std.sys.Process, std.sys.Fs } {
+    let .Ok(path) = unit_path(m) else { return .None }
+    phux.files.read(path)
+}
+
+/// Runs a tool of the system. A number alone would say nothing, so a failure names the command.
+pub fn tool(words: Vec<str>) -> Result<(), str> needs { std.sys.Process } {
+    match try phux.files.said(words) {
+        .Ok(d) => judged(words, d.status, std.text.from_utf8_lossy(d.stderr)),
+        .Err(e) => .Err("could not run `${words[0]}`: ${phux.line.in_words(e)}"),
+    }
+}
+
+pub fn judged(words: Vec<str>, exit: std.sys.Exit, stderr: str) -> Result<(), str> {
+    if exit is .Code { code: 0 } { return .Ok(()) }
+    let said = stderr.trim()
+    .Err("`${std.text.join(words, " ")}` failed: ${if said.is_empty() { "exit ${phux.start.in_words(exit)}" } else { said.clone() }}")
+}
+
+/// What the system says of the unit: whether it runs, and its words.
+pub struct Said { pub runs: bool, pub text: str }
+
+pub fn asked(m: Manager) -> Result<Said, str> needs { std.sys.Env, std.sys.Process } {
+    let words: Vec<str> = match m { .Launchd => ["launchctl", "print", launchd_target()], .Systemd => ["systemctl", "--user", "status", systemd_unit()] }
+    match try phux.files.said(words) {
+        .Ok(done) => .Ok(Said { runs: done.status is .Code { code: 0 }, text: std.text.from_utf8_lossy(done.stdout) }),
+        .Err(e) => .Err(phux.line.in_words(e)),
+    }
+}
+
+pub fn unit_runs(m: Manager) -> bool needs { std.sys.Env, std.sys.Process } { asked(m) is .Ok(said) && said.runs }
+
+/// Has systemd read its units again, which stops nothing. launchd can not.
+pub fn reload(m: Manager) -> Result<(), str> needs { std.sys.Process } {
+    if m is .Launchd { .Ok(()) } else { tool(["systemctl", "--user", "daemon-reload"]) }
+}
+
+/// Starts a unit that is not loaded.
+pub fn start_unit(m: Manager) -> Result<(), str> needs { std.sys.Env, std.sys.Process } {
+    match m {
+        .Launchd => match unit_path(m) { .Ok(path) => tool(["launchctl", "bootstrap", "gui/${uid()}", path]), .Err(why) => .Err(why) },
+        .Systemd => tool(["systemctl", "--user", "start", systemd_unit()]),
+    }
+}

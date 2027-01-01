@@ -10,10 +10,26 @@ pub bundle Io = {
     std.sys.Random, std.sys.Tty, std.sys.FsSys, std.os.Libc
 }
 
+/// How `phux mcp` runs a command: the words are a line of JSON on stdin, for everybody can read the arguments of a process.
+pub const ON_STDIN: str = "words-on-stdin"
+/// The most bytes that the line may have.
+pub const MOST_WORDS: u64 = 16 * 1024 * 1024
+
+/// Without a word to read, `words-on-stdin` stays, which is no command.
+priv fn typed() -> Vec<str> needs { Io } {
+    let words = std.os.args()
+    if words != [ON_STDIN] { return words }
+    let lines = std.io.StdinLineReader.new(std.io.Options { max_line_bytes: MOST_WORDS })
+    let read: Option<Option<str>> = try lines.next_line()
+    let .Some(.Some(line)) = read else { return words }
+    let said = std.json.decode<Vec<str>>(line) ?? []
+    if said.is_empty() { words } else { said }
+}
+
 pub fn main() -> u8 needs { Io } {
     // A reader that goes away, such as `head`, ends the output and is no failure.
     std.sys.Process.ignore_sigpipe()
-    let words = std.os.args()
+    let words = typed()
     let out = Out.of(words)
     let code = started(words, mut out)
     out.end(code)
@@ -22,18 +38,19 @@ pub fn main() -> u8 needs { Io } {
 priv fn started(typed: Vec<str>, mut out: Out) -> u8 needs { Io } {
     let root = commands()
     if typed.len() > 0 && typed[0] == "__complete_word__" { return offered(root, typed, mut out) }
+    if typed.len() > 0 && typed[0] == phux.ensure.WORKER { return phux.ensure.work(typed, mut out) }
     if phux.help.asked(root, typed, mut out) is .Some(code) { return code }
-    let words = phux.help.turned(typed)
-    let line = read(root, words)
+    let (words, wants_help) = phux.help.turned(typed)
+    let line = read(root, words, wants_help)
     if line.stop is .Some(why) { return stopped(root, line, why, words, mut out) }
-    match try run(root, line, mut out) { .Ok(code) => code, .Err(no) => out.refuse(no) }
+    match try run(root, line, words, mut out) { .Ok(code) => code, .Err(no) => out.refuse(no) }
 }
 
-priv fn run(root: Node, move line: Line, mut out: Out) -> u8 needs { Io } fails { Refusal } {
+priv fn run(root: Node, move line: Line, words: Vec<str>, mut out: Out) -> u8 needs { Io } fails { Refusal } {
     let given = line.given[0].clone()
     let asked = match try Root.take(mut given) {
         .Ok(a) => a,
-        .Err(why) => return stopped(root, line, why, std.os.args(), mut out),
+        .Err(why) => return stopped(root, line, why, words, mut out),
     }
     may(asked, root, line)?
     out.socket = asked.socket ?? ""
@@ -42,7 +59,7 @@ priv fn run(root: Node, move line: Line, mut out: Out) -> u8 needs { Io } fails 
     let last = line.given[line.given.len() - 1].clone()
     let command = match try All.take(mut turn, mut last) {
         .Ok(c) => c,
-        .Err(why) => return stopped(root, line, why, std.os.args(), mut out),
+        .Err(why) => return stopped(root, line, why, words, mut out),
     }
     command.run(mut out)?
 }

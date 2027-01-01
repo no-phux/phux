@@ -21,6 +21,8 @@ pub struct Out {
     pub wide: u64 = 80,
     /// What waits until it is known whether the command fails.
     priv held: Vec<Held> = [],
+    /// What `collect` keeps of stdout.
+    priv kept: Option<str> = .None,
     priv streaming: bool = false,
     priv reported: bool = false,
     /// Nobody reads any more: there is nothing left to do.
@@ -75,6 +77,7 @@ priv fn wide() -> u64 needs { std.sys.Env, std.sys.Tty, std.os.Libc } {
 
 /// Writes to stdout. A reader who has gone away, such as `head`, is no failure.
 pub fn Out.write(mut o: Out, text: str) needs { std.sys.Stdio } {
+    if o.kept is .Some(had) { o.kept = .Some("${had}${text}"); return }
     if o.closed { return }
     if o.json && !o.streaming {
         o.streaming = true
@@ -140,6 +143,8 @@ priv fn Out.let_go(mut o: Out, which: (Held) -> bool) needs { std.sys.Stdio } {
     for h in o.held { if which(h) { o.print(h) } else { kept.push(h.clone()) } }
     o.held = kept
 }
+
+pub fn Out.has_error(o: Out) -> bool { o.reported || o.held.any({ h => h.level is .Error }) }
 
 /// Says why a command failed, and returns the exit code.
 pub fn Out.refuse(mut o: Out, r: Refusal) -> u8 needs { std.sys.Stdio } {

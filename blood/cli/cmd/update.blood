@@ -93,7 +93,8 @@ pub fn go(w: Wish, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refus
         if shadow is .Some(path) { out.line(shadow_line(path, here.install)) }
     }
     if done.action is .Installed {
-        services_follow(!out.json)
+        let tells = !out.json
+        phux.service.after_update(tells, mut out)
         if !out.json { ask_after(here.install.program, mut out) }
     }
     0
@@ -117,6 +118,3 @@ pub fn first_other(all: str, i: Install) -> Option<str> needs { std.sys.Fs } {
 pub fn shadow_line(path: str, i: Install) -> str {
     "warning:  `phux` on your PATH is ${path} first, not ${i.program}\n  remove the stale copy or put ${i.bin()} earlier on PATH (`which -a phux` lists them)"
 }
-
-/// The services that run phux are written for one version of it. `phux.service` renews them, once it is here.
-priv fn services_follow(_speaks: bool) {}

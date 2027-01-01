@@ -62,7 +62,7 @@ pub struct Probe {
 
 /// With links followed, since a program reached by a link is another file than the link.
 pub fn probed() -> Probe needs { phux.Io } fails { phux.Refusal } {
-    let raw = try { std.sys.Process.self_path()? } catch { e => fail phux.refused("internal_error", "could not resolve this binary's own path: ${said(e)}", "phux update needs to know which file it would replace", 1) }
+    let raw = try { phux.place.program()? } catch { e => fail phux.refused("internal_error", "could not resolve this binary's own path: ${said(e)}", "phux update needs to know which file it would replace", 1) }
     let program = real(raw)
     let data = if set("XDG_DATA_HOME").is_empty() { "" } else { "${set("XDG_DATA_HOME")}/mise" }
     Probe {
