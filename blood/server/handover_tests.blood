@@ -100,7 +100,7 @@ test "what was typed and what became of it is written in the words of the server
         (Said { verdict: .NoReader, why: .Some("vim") }, "{\"no_reader\":{\"name\":\"vim\"}}"),
     ] {
         assert said.for_next() == text
-        assert said_before(std.json.Value.parse(text)?) == Option.Some(said)
+        assert said_before(std.json.Value.parse(text)?) == Option.Some(said.clone())
     }
     assert Said { verdict: .Held }.for_next() == "\"not_taken\"" && said_before(std.json.Value.parse("\"later\"")?) is .None
 }
