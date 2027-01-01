@@ -14,7 +14,8 @@ priv fn unreadable(path: str, why: str) -> config.Trouble { trouble("distro laye
 /// The folder that is in use below `root`. One that is named and not there is an error, and never the one before.
 pub fn snapshot(root: str) -> Option<str> needs { std.sys.Fs } fails { config.Trouble } {
     let pointer = std.path.join(root, POINTER)
-    if !(std.sys.Fs.exists(pointer) ?? false) { return .None }
+    let about = std.sys.Fs.lstat(pointer) catch { e => if e.kind is .NotFound { return .None } else { fail unreadable(pointer, config.io_reason(e)) } }
+    if !(about.kind is .File) { fail unreadable(pointer, "bundled selector is not a regular file") }
     let bytes = std.sys.Fs.read_regular_bounded(pointer, 4096) catch { e => { fail unreadable(pointer, config.io_reason(e)) } }
     let name = (bytes.into_str() ?? "").trim()
     if !is_address(name) { fail unreadable(pointer, "invalid immutable bundled address") }

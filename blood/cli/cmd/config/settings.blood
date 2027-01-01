@@ -26,7 +26,7 @@ pub struct Set {
     pub key: str,
     /// The new value, after `--` when it starts with a dash. A command is one argument, quoted as a shell would read
     /// it.
-    @phux.Verb(value: "VALUE")
+    @phux.Verb(value: "VALUE", negative: true)
     pub value: str,
     @phux.Verb(with: true)
     pub json: phux.Json<Written>,
@@ -107,7 +107,6 @@ priv fn named(key: str) -> config.SettingRow fails { phux.Refusal } {
 
 priv fn write(row: config.SettingRow, edit: config.Edit, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
     let path = config.config_path()
-    guarded(path)?
     let done = try { config.write_edit(path, row.key, edit, themes())? } catch {
         // A file that is fine as it stands was refused for the new value.
         e => fail if (try read(path)) is .Ok(_) { phux.misused(e.text(), SEE) } else { invalid(e.text(), UNCHANGED) },
@@ -125,9 +124,6 @@ priv fn write(row: config.SettingRow, edit: config.Edit, mut out: phux.Out) -> u
     out.line(when)
     0
 }
-
-/// A phux that was just built does not write where the phux in use keeps its settings.
-pub fn guarded(path: str) needs { phux.Io } fails { phux.Refusal } { if place.guard.forbidden(path) is .Some(no) { fail failed(no) } }
 
 priv fn one(j: config.Joined, r: config.SettingRow) -> One {
     let parts: Vec<str> = [p.clone() for p in r.key.split(".")]

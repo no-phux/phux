@@ -76,6 +76,8 @@ pub struct Said {
     pub greedy: bool = false,
     /// It takes every word that is left, also one that is an option of phux.
     pub raw: bool = false,
+    /// It takes a number below zero, which looks like an option.
+    pub negative: bool = false,
     /// It takes only what comes after `--`.
     pub dashed: bool = false,
     /// A list that has to have something in it.
@@ -89,7 +91,7 @@ pub struct Said {
 }
 
 priv const TEXTS: [str; 17] = ["name", "also", "heading", "examples", "after", "tool", "tool_name", "says", "schema", "flag", "value", "default", "bare", "conflicts", "needs", "group", "complete"]
-priv const MARKS: [str; 10] = ["any_exit", "raw", "hidden", "alone", "joined", "greedy", "dashed", "required", "shared", "with"]
+priv const MARKS: [str; 11] = ["any_exit", "negative", "raw", "hidden", "alone", "joined", "greedy", "dashed", "required", "shared", "with"]
 
 priv fn said(s: std.meta.Schema, mut b: std.meta.Builder, attrs: Vec<std.meta.AttrArg>) -> std.meta.Expr fails { std.meta.Refused } {
     let inits: Vec<std.meta.FieldInit> = []

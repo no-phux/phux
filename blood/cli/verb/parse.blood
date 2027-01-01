@@ -60,12 +60,13 @@ pub fn reached(root: Node, words: Vec<str>) -> Reached {
 }
 
 priv fn looks_like_option(word: str) -> bool { word.starts_with("-") && word.len() > 1 }
+priv fn is_number(word: str) -> bool { (try std.num.parse_f64(word)) is .Ok(_) }
 
 priv fn Reader.step(mut r: Reader, root: Node) fails { Misuse } {
     let word = r.words[r.at].clone()
     r.at += 1
     if r.plain && (word != "--" || r.dashes) { return r.word(root, word)? }
-    if looks_like_option(word) && r.takes_any(root) { return r.word(root, word)? }
+    if looks_like_option(word) && r.takes_any(root, word) { return r.word(root, word)? }
     if word == "--" { return r.after_dashes(root) }
     if word.starts_with("--") { return r.long(root, word)? }
     if looks_like_option(word) { return r.short(root, word)? }
@@ -97,10 +98,10 @@ priv fn Reader.long(mut r: Reader, root: Node, word: str) fails { Misuse } {
     fail .UnknownOption(word.clone())
 }
 
-/// Whether the next argument takes what looks like an option.
-priv fn Reader.takes_any(r: Reader, root: Node) -> bool {
+/// Whether the next argument takes `word`, which looks like an option.
+priv fn Reader.takes_any(r: Reader, root: Node, word: str) -> bool {
     let args = r.arguments(root)
-    r.filled < args.len() && args[r.filled].said.raw
+    r.filled < args.len() && (args[r.filled].said.raw || args[r.filled].said.negative && is_number(word))
 }
 
 /// One letter, or several of which only the last may take a value: `-ql`, `-cDIR`.

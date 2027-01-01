@@ -56,6 +56,7 @@ pub fn setting_rows() -> Vec<SettingRow> {
 pub fn setting_row(key: str) -> SettingRow fails { Trouble } {
     let all = setting_rows()
     for r in all { if r.key == key { return r.clone() } }
+    if retired_at(key) is .Some(gone) { fail Trouble { path: "", message: "`${key}` ${gone.message()}" } }
     let near = did_you_mean(key, [r.key.clone() for r in all])
     let hint = if near is .Some(other) { "; did you mean `${other}`?" } else { "" }
     fail Trouble { path: "", message: "no setting is called `${key}`${hint}" }
