@@ -21,6 +21,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 mod hands;
+mod plain;
 mod screen;
 mod told;
 

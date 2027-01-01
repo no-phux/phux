@@ -218,7 +218,7 @@ function lastGreen(
   return undefined;
 }
 
-function isBelow(sha: string): boolean {
+export function isBelow(sha: string): boolean {
   try {
     git(["merge-base", "--is-ancestor", sha, "HEAD"], ROOT);
     return true;
