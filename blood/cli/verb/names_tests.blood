@@ -93,3 +93,9 @@ test "what this phux lacks is called so, and nothing that it has" {
     for name in phux.later.NAMES { assert list.contains("\"${name}\"") }
     assert phux.read(root, ["p", "list"]).path == phux.read(root, ["project", "list"]).path
 }
+
+test "whoever asks for missions reads that they are kept, and where" {
+    let no = phux.no_missions("/home/ann/.local/state/phux.two/main")
+    assert no.message == "this phux has no missions"
+    assert no.remedy.starts_with("your tasks are not lost: they are kept with their sessions, in /home/ann/.local/state/phux.two/main\n")
+}

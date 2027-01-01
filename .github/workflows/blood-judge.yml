@@ -1,5 +1,6 @@
 # The server and the command line in Blood, judged by phux's end-to-end tests (just/blood.just), so that what is
-# ported stays ported. The tests are those that blood.yml compiled for the run, and only Blood is built here.
+# ported stays ported. `switch-judge` has one program as all of phux and no Rust one: what would happen if it took that
+# one's place today. What is red there may be, until phux changes over, but nothing that was green once (`count`). The tests are those that blood.yml compiled for the run, and only Blood is built here.
 name: blood-judge
 
 on:
@@ -44,7 +45,7 @@ jobs:
           retention-days: 3
           overwrite: true
 
-  # A test has one try. One that wavers is mended or named in its list.
+  # A test has one try. One that wavers is mended, or named in the list of the servers.
   judge:
     name: ${{ matrix.judge }} ${{ matrix.shard }}
     needs: programs
@@ -55,11 +56,11 @@ jobs:
           - { judge: server-judge, shard: 1/3 }
           - { judge: server-judge, shard: 2/3 }
           - { judge: server-judge, shard: 3/3 }
-          - { judge: cli-judge, shard: 1/3 }
-          - { judge: cli-judge, shard: 2/3 }
-          - { judge: cli-judge, shard: 3/3 }
+          - { judge: switch-judge, shard: 1/3 }
+          - { judge: switch-judge, shard: 2/3 }
+          - { judge: switch-judge, shard: 3/3 }
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - *checkout
       - uses: ./.github/actions/setup-bun
@@ -91,7 +92,7 @@ jobs:
           bun tools/main.ts blood-carried put edge "$RUNNER_TEMP/programs/phux" "$RUNNER_TEMP/programs/phux-edge"
       - env:
           JUDGE: ${{ matrix.judge }}
-          LISTED: ${{ matrix.judge == 'server-judge' && '--listed' || '' }}
+          COUNT: ${{ runner.temp }}/switch-${{ strategy.job-index }}.json
           SHARD: ${{ matrix.shard }}
           PHUX_TEST_ARCHIVE: ${{ runner.temp }}/phux-tests.tar.zst
         run: |
@@ -101,7 +102,45 @@ jobs:
           if [ "$JUDGE" = server-judge ]; then export PHUX_TEST_SERVER="$programs/phux"
           else export PHUX_TEST_CLI="$programs/phux" PHUX_TEST_EDGE="$programs/phux-edge"; fi
           # shellcheck disable=SC2016
-          nix develop .#browser -c bash -c 'CHROME="$(command -v chromium)" just "$@"' judge "$JUDGE" ${LISTED:+"$LISTED"} --shard "$SHARD"
+          judge() { nix develop .#browser -c bash -c 'CHROME="$(command -v chromium)" just "$@"' judge "$JUDGE" "$@" --shard "$SHARD"; }
+          if [ "$JUDGE" = server-judge ]; then judge --listed; else judge --count "$COUNT"; fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && matrix.judge == 'switch-judge' }}
+        with:
+          name: switch-part-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/switch-*.json
+          retention-days: 3
+          overwrite: true
+
+  # How far phux in Blood is, in the summary of the run. Later runs hold theirs against it.
+  count:
+    name: the count
+    needs: judge
+    if: ${{ !cancelled() && needs.judge.result != 'skipped' }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    steps:
+      # The whole history, to know which counts are of earlier commits.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: ./.github/actions/setup-bun
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: switch-part-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/count
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: bun tools/main.ts switch-count "$RUNNER_TEMP/count" --earlier
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: switch-count
+          path: ${{ runner.temp }}/count/switch-count.json
+          retention-days: 90
+          overwrite: true
 
   # Claude Code itself in a pane, of the version that integrations/claude pins. It is told a home, a key and a service that
   # the test makes up, so it has nobody's sign-in and asks nobody.
@@ -135,7 +174,7 @@ jobs:
           nix develop .#browser -c bash -c 'CHROME="$(command -v chromium)" just "$@"' judge "$JUDGE" 'binary(=server) & test(/^talks::claude::/)'
       - if: ${{ !cancelled() }}
         env:
-          JUDGE: cli-judge
+          JUDGE: switch-judge
           PHUX_TEST_ARCHIVE: ${{ runner.temp }}/phux-tests.tar.zst
         run: *judges
 
