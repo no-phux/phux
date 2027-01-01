@@ -30,9 +30,12 @@ on:
       - rust-toolchain.toml
       - .config/zig-toolchain.json
       - .config/blood-toolchain.json
-      - blood/engine/**
-      - blood/workspace.blood
-      - blood/package.lock
+      - .config/lua.json
+      - .config/sqlite.json
+      - blood/**
+      - "!blood/desktop/**"
+      - "!blood/phone/**"
+      - "!blood/voice/**"
       - .github/workflows/nix-package.yml
   pull_request:
     # `closed` builds nothing: it cancels the run of a merged pull request.
@@ -104,3 +107,9 @@ jobs:
           skipPush: ${{ github.event_name == 'pull_request' }}
           pushFilter: '(-source$|nixpkgs\.tar\.gz$)'
       - run: nix build -L .#phux
+      # phux in Blood, which takes its place. An Intel Mac has none (flake.nix). `sandbox` is off on a Mac unless asked for.
+      - run: nix build -L --option sandbox true .#phux-blood
+        if: ${{ !cancelled() }}
+      - name: It runs, with its edge inside, and finds no other phux
+        if: ${{ !cancelled() }}
+        run: sh blood/server/alone.sh --no-page result/bin/phux
