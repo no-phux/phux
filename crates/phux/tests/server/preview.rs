@@ -12,10 +12,11 @@ use crate::line::Computer;
 
 const DEADLINE: Duration = Duration::from_secs(20);
 
-/// The binary, unpacked and not installed.
+/// The binary, unpacked and not installed. Below `target` one in Blood is a
+/// development build, as the one that it is a copy of.
 fn unpacked(into: &Path) -> PathBuf {
-    let phux = into.join("phux-v2.0.0/phux");
-    fs::create_dir(phux.parent().expect("a folder")).expect("mkdir");
+    let phux = into.join("target/phux-v2.0.0/phux");
+    fs::create_dir_all(phux.parent().expect("a folder")).expect("mkdir");
     fs::copy(crate::runner::phux_bin(), &phux).expect("unpack");
     phux
 }
@@ -232,14 +233,52 @@ fn a_preview_that_is_ended_leaves_no_copy() {
     assert!(left.exists());
     let (goes_on, folder) = stuck.copying(Some(&left));
     assert!(!left.exists());
-    fs::remove_file(stuck.pipe()).expect("unstick");
-    let refused = Out::of(&mut stuck.cmd());
+    // It may not have opened its pipe yet, and would end when that is gone. So
+    // the next has a store of its own.
+    let other = Stuck::new();
+    fs::remove_file(other.pipe()).expect("unstick");
+    let refused = Out::of(other.cmd().env("TMPDIR", stuck.temp()));
     assert_eq!(refused.code, 1);
     assert_eq!(refused.json_error()["error"]["code"], "store_damaged");
     assert!(folder.exists());
     common::signal(goes_on.id(), libc::SIGINT).expect("signal");
     let _ = goes_on.wait_with_output();
     assert!(is_empty(&stuck.temp()));
+}
+
+/// One that can't be opened or locked stays so, whatever its name is.
+#[test]
+fn a_folder_that_can_not_be_locked_ends_the_preview() {
+    if nix::unistd::geteuid().is_root() {
+        return;
+    }
+    let stuck = Stuck::new();
+    fs::remove_file(stuck.pipe()).expect("unstick");
+    let asked = stuck.cmd();
+    let mut cmd = Command::new("sh");
+    for (name, value) in asked.get_envs() {
+        match value {
+            Some(value) => cmd.env(name, value),
+            None => cmd.env_remove(name),
+        };
+    }
+    let mut child = cmd
+        .args(["-c", "umask 0777; exec \"$@\"", "sh"])
+        .arg(asked.get_program())
+        .args(asked.get_args())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("run phux");
+    let ended = common::until(DEADLINE, || child.try_wait().ok()?);
+    if ended.is_none() {
+        child.kill().expect("end it");
+    }
+    let refused = Out::from(child.wait_with_output().expect("wait"));
+    assert!(ended.is_some(), "it goes on for ever");
+    assert_eq!((refused.code, &refused.stdout[..]), (1, ""));
+    let left = fs::read_dir(stuck.temp()).expect("list").count();
+    assert!(left <= 1, "{left}");
 }
 
 #[test]

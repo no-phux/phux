@@ -9,9 +9,9 @@ use serde_json::json;
 
 use super::{Computer, Tested};
 use crate::mcp::Mcp;
-#[cfg(target_os = "linux")]
-use crate::server::built;
 use crate::server::{SOON, until};
+#[cfg(target_os = "linux")]
+use crate::server::{built, serving};
 
 /// Its programs go on, the person hears of them, and only the person ends
 /// them.
@@ -216,7 +216,7 @@ fn a_program_that_is_none_of_1x_after_all_says_so() -> Tested {
     let here = Computer::new()?;
     let (old, two) = (here.old(), here.socket());
     let copy = here.home.path().join("phux");
-    std::fs::copy(built("phux"), &copy)?;
+    std::fs::copy(crate::server::serving(), &copy)?;
     let two = two.to_str().ok_or("no text")?;
     let mut starts = here.runs_1x(&copy, &["--socket", two, "server", "--ensure"]);
     assert!(starts.status()?.success());
@@ -271,9 +271,10 @@ fn a_build_that_does_not_serve_that_name_takes_no_place_there() -> Tested {
     use std::os::unix::fs::PermissionsExt as _;
 
     let here = Computer::new()?;
-    let (own, installed) = (here.own(), here.home.path().join("phux"));
+    let (own, installed) = (here.own(), here.home.path().join("target/phux"));
+    std::fs::create_dir(here.home.path().join("target"))?;
     let own = own.to_str().ok_or("no text")?;
-    std::fs::copy(built("phux"), &installed)?;
+    std::fs::copy(serving(), &installed)?;
     let mut starts = here.runs_1x(&installed, &["--socket", own, "server", "--ensure"]);
     assert!(starts.status()?.success());
     here.does(&["--socket", own, "new", "--json", "-s", "work", "--", "cat"])?;
@@ -281,7 +282,7 @@ fn a_build_that_does_not_serve_that_name_takes_no_place_there() -> Tested {
     let older = format!(
         "#!/bin/sh\nphux='{}'\n[ -n \"$PHUX_PROBE_UPGRADE_BLOB\" ] || exec \"$phux\" \"$@\"\n\
          says=$(\"$phux\" \"$@\") || exit 1\necho \"$says\" | grep -v any-socket-name\n",
-        built("phux").display()
+        serving().display()
     );
     let new = installed.with_extension("new");
     std::fs::write(&new, older)?;
@@ -321,5 +322,32 @@ fn a_1x_server_of_another_name_is_handed_over_to() -> Tested {
     assert_ne!(said.code, Some(0), "{said:?}");
     assert!(said.err.contains("phux 1.x"), "{said:?}");
     assert!(!here.old().exists());
+    Ok(())
+}
+
+/// Each has a store of its own, and what is said of one is not of another.
+#[test]
+fn a_1x_server_beside_one_with_a_socket_of_its_own_is_counted_by_its_store() -> Tested {
+    let here = Computer::new()?;
+    let (own, old) = (here.own(), here.old());
+    let beside = own.with_file_name("phux.sock");
+    let own = own.to_str().ok_or("no text")?;
+    let old = old.to_str().ok_or("no text")?;
+    let beside = beside.to_str().ok_or("no text")?;
+    here.starts_1x()?;
+    for name in ["one", "two"] {
+        here.does(&["--socket", old, "new", "--json", "-s", name])?;
+    }
+    let starts = ["--socket", beside, "server", "--ensure", "--no-seed"];
+    let started = here.in_1x(&starts).output()?;
+    assert!(started.status.success(), "{started:?}");
+    here.does(&["--socket", beside, "new", "--json", "-s", "three"])?;
+
+    here.does(&["--socket", own, "server", "--ensure"])?;
+    let listed = here.phux(&["--socket", own, "status", "--json"])?.json();
+    assert_eq!(listed["old_server"]["socket"], beside);
+    assert_eq!(listed["old_server"]["panes"], 1, "{listed}");
+    assert_eq!(listed["old_server"]["sessions"], 1, "{listed}");
+    here.does(&["--socket", beside, "server", "stop", "--yes"])?;
     Ok(())
 }
