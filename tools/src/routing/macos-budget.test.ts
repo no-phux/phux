@@ -91,7 +91,11 @@ test("side branches share two of the five Macs, and main waits behind none of th
     expect(group).toMatch(
       /^\$\{\{ \(?github\.ref == 'refs\/heads\/main' .*(github\.run_id|outputs\.turn)/,
     );
-    return group.match(/mac-side-\d/g) ?? [];
+    // Which of the two it is depends on the commit, so that neither is full while the other is empty.
+    expect(group).toContain("github.sha < '8'");
+    const places = group.match(/mac-side-\d/g) ?? [];
+    expect(places.toSorted()).toEqual(["mac-side-1", "mac-side-2"]);
+    return places;
   };
   const shared = new Set([
     ...groups(jobs(workflow("blood.yml"))["cli-mac"] ?? {}),
@@ -106,6 +110,16 @@ test("side branches share two of the five Macs, and main waits behind none of th
     }
   }
   expect([...shared].toSorted()).toEqual(["mac-side-1", "mac-side-2"]);
+});
+
+test("a side branch's two Mac jobs that start together take both places", () => {
+  const first = (file: string, id: string) =>
+    /mac-side-\d/.exec(
+      str(table(table(jobs(workflow(file))[id])["concurrency"])["group"]) ?? "",
+    )?.[0];
+  expect(first("blood.yml", "cli-mac")).not.toBe(first("desk-build.yml", "mac"));
+  expect(first("release-rehearsal.yml", "cli-build")).not.toBe(first("desk-build.yml", "mac"));
+  expect(first("rune-build.yml", "ios-native")).not.toBe(first("rune-build.yml", "ios-device"));
 });
 
 test("main's older commits give way on the Macs, and a release never does", () => {

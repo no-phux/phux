@@ -348,9 +348,9 @@ jobs:
   cli-mac:
     needs: plan
     if: needs.plan.outputs.release == 'true'
-    # Side branches share two of the five Macs, so that main never waits for a queue of theirs.
+    # Side branches share two of the Macs (docs/ci.md).
     concurrency:
-      group: ${{ github.ref == 'refs/heads/main' && format('cli-mac-{0}', needs.plan.outputs.turn) || 'mac-side-1' }}
+      group: ${{ github.ref == 'refs/heads/main' && format('cli-{0}', needs.plan.outputs.turn) || (github.sha < '8' && 'mac-side-1' || 'mac-side-2') }}
       queue: ${{ github.ref == 'refs/heads/main' && 'single' || 'max' }}
     uses: ./.github/workflows/build-cli.yml
     with:

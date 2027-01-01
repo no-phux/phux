@@ -128,6 +128,8 @@ without signing secrets.
 Side branches have two of the five Mac runners between them: their Mac jobs wait
 for each other in the concurrency groups `mac-side-1` and `mac-side-2`, and a job
 of `main` waits for a Mac behind at most those two that already run.
+Which group a job takes depends on its commit, so that neither is full while the
+other is empty, and two jobs that start together take both.
 
 `main`'s own commits take turns on the blood channel's Mac jobs: one is built, and of
 those that wait only the newest stays. A release commit waits for nobody.
