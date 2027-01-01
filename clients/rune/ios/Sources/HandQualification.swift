@@ -211,14 +211,20 @@ extension HandSurface {
     }
 
     /// Lets go of the selection, and is done once its menu is gone. Paste is in the middle of that menu, which goes up and
-    /// down with its row whenever the program prints. So the finger comes down beside the menu, where it never is.
+    /// down with its row whenever the program prints. So the finger comes down beside the menu, where it never is. While
+    /// the app takes a new connection there is no pane to touch, and the menu may go with the old one.
     func letGo(at place: CGPoint) async throws {
-        guard pickMenu("Copy") != nil else { return }
-        guard let last = pickMenu("Select All") else { throw NativeFailure.message("The menu of the selection does not end with Select All") }
-        let beside = CGPoint(x: last.maxX + 8, y: place.y)
-        guard phux_native_pane_at(handle, Float(beside.x), Float(beside.y)) else {
-            throw NativeFailure.message("No room in the pane beside the menu of the selection")
+        var beside: CGPoint?
+        try await wait("the pane beside the menu of the selection") {
+            beside = nil
+            guard self.pickMenu("Copy") != nil else { return true }
+            guard let last = self.pickMenu("Select All") else { return false }
+            let at = CGPoint(x: last.maxX + 8, y: place.y)
+            guard phux_native_pane_at(self.handle, Float(at.x), Float(at.y)) else { return false }
+            beside = at
+            return true
         }
+        guard let beside else { return }
         await touch([beside])
         try await wait("the selection let go") { self.pickMenu("Copy") == nil }
     }
