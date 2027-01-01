@@ -85,8 +85,8 @@ export const commands: Record<string, Command> = {
   },
   "blood-store": {
     summary: "Build and test the server's store in Blood (blood/store)",
-    usage: "build store.main -o FILE | check | test . | prove | stop PHUX",
-    help: "First it fetches SQLite and Lua as .config/sqlite.json and .config/lua.json pin them. `prove` holds the store against the Rust one: each opens what the other wrote, whole, damaged, and after a kill. `stop` ends a server of the program PHUX at each write of its store, and fails when a later start lacks something that it said it did. Everything else goes to the compiler, whose paths are relative to blood/store.",
+    usage: "build store.main -o FILE | check | test . | prove | stop PHUX | other PHUX AS...",
+    help: "First it fetches SQLite and Lua as .config/sqlite.json and .config/lua.json pin them. `prove` holds the store against the Rust one: each opens what the other wrote, whole, damaged, and after a kill. `stop` ends a server of the program PHUX at each write of its store, and fails when a later start lacks something that it said it did. `other` opens its socket to another user, as whom AS runs a program (`sudo -n -u nobody`), and fails when that one is answered. Everything else goes to the compiler, whose paths are relative to blood/store.",
     run: (args) => store(args),
   },
   "desk-patches": {

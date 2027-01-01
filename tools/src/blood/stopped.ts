@@ -32,7 +32,7 @@ interface Run {
   readonly env: Record<string, string>;
 }
 
-function place(folder: string): Run {
+export function place(folder: string): Run {
   for (const name of ["home", "config/phux", "state", "data", "run"])
     mkdirSync(join(folder, name), { recursive: true });
   chmodSync(folder, 0o700);
@@ -83,7 +83,7 @@ const sizes = (folder: string): number =>
       .map((name) => statSync(name).size),
   );
 
-class Tried {
+export class Tried {
   /** They would look for a server that is gone for a while. */
   private readonly asking = new Set<Bun.Subprocess>();
 
