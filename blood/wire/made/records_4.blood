@@ -1,0 +1,612 @@
+/// Made by `bun tools/main.ts blood-wire` from docs/spec/wire-schema-2.json. Do not change it by hand.
+namespace wire
+
+/// What is in `Change.Lease`.
+@derive(Eq)
+pub struct ChangeLease {
+    /// The block.
+    pub block: BlockKey,
+    /// Who alone may. Absent: anyone allowed to.
+    pub lease: Option<InputLease> = .None,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for ChangeLease {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "ChangeLease")?
+        ChangeLease {
+            block: o.must("block", mut r)?,
+            lease: o.may_kept("lease", mut r)?,
+            extra: o.odd(["block", "lease"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "block", x.block)
+        member(mut out, "lease", x.lease)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// What is in `Change.Down`.
+@derive(Eq)
+pub struct ChangeDown {
+    /// The block.
+    pub block: BlockKey,
+    /// Why it can't be used. Absent: it can.
+    pub down: Option<Down> = .None,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for ChangeDown {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "ChangeDown")?
+        ChangeDown {
+            block: o.must("block", mut r)?,
+            down: o.may_kept("down", mut r)?,
+            extra: o.odd(["block", "down"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "block", x.block)
+        member(mut out, "down", x.down)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// What is in `Change.Custom`.
+@derive(Eq)
+pub struct ChangeCustom {
+    /// The block.
+    pub block: BlockKey,
+    /// The event's declared name.
+    pub name: str,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for ChangeCustom {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "ChangeCustom")?
+        ChangeCustom {
+            block: o.must("block", mut r)?,
+            name: o.must("name", mut r)?,
+            extra: o.odd(["block", "name"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "block", x.block)
+        member(mut out, "name", x.name)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// What is in `Change.HostGone`.
+@derive(Eq)
+pub struct ChangeHostGone {
+    /// The host.
+    pub host: HostKey,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for ChangeHostGone {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "ChangeHostGone")?
+        ChangeHostGone {
+            host: o.must("host", mut r)?,
+            extra: o.odd(["host"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "host", x.host)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// What is in `Change.ClientGone`.
+@derive(Eq)
+pub struct ChangeClientGone {
+    /// Its number.
+    pub client: u32,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for ChangeClientGone {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "ChangeClientGone")?
+        ChangeClientGone {
+            client: o.must("client", mut r)?,
+            extra: o.odd(["client"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "client", x.client)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// What is in `Change.Show`.
+@derive(Eq)
+pub struct ChangeShow {
+    /// The block.
+    pub block: BlockRef,
+    /// Who asks.
+    pub by: Attribution,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for ChangeShow {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "ChangeShow")?
+        ChangeShow {
+            block: o.must("block", mut r)?,
+            by: o.must_kept("by", mut r)?,
+            extra: o.odd(["block", "by"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "block", x.block)
+        member(mut out, "by", x.by)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// What is in `Change.Data`.
+@derive(Eq)
+pub struct ChangeData {
+    /// What it belongs to.
+    pub at: DataAt,
+    /// Its key.
+    pub key: str,
+    /// Its revision, or absent when it was removed.
+    pub revision: Option<u64> = .None,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for ChangeData {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "ChangeData")?
+        ChangeData {
+            at: o.must("at", mut r)?,
+            key: o.must("key", mut r)?,
+            revision: o.may("revision", mut r)?,
+            extra: o.odd(["at", "key", "revision"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "at", x.at)
+        member(mut out, "key", x.key)
+        member(mut out, "revision", x.revision)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// Which of the things a creator says about a block someone else decided.
+@derive(Eq)
+pub struct Chosen {
+    /// Its name.
+    pub name: bool = false,
+    /// Who may see it.
+    pub reach: bool = false,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for Chosen {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "Chosen")?
+        Chosen {
+            name: o.or("name", false, mut r)?,
+            reach: o.or("reach", false, mut r)?,
+            extra: o.odd(["name", "reach"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "name", x.name)
+        member(mut out, "reach", x.reach)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// A party as a request names it. It carries no evidence, because no sender
+/// can give any: what is stored says what phux knows.
+@derive(Eq)
+pub struct Claim {
+    /// Who.
+    pub party: Party,
+    /// Their name as people know it. Used only from a block's own creator;
+    /// for anyone else phux uses the name it knows.
+    pub label: Option<str> = .None,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for Claim {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "Claim")?
+        Claim {
+            party: o.must("party", mut r)?,
+            label: o.may("label", mut r)?,
+            extra: o.odd(["party", "label"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "party", x.party)
+        member(mut out, "label", x.label)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// Something about an announced block that can be taken back.
+@derive(Copy, Eq, Show)
+pub enum Clear {
+    /// Its name.
+    Name,
+    /// Its status.
+    Status,
+    /// Whose work it does.
+    ActsFor,
+    /// Who may see it: only the owner again.
+    Reach,
+}
+
+impl Part for Clear {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let t = tagged(n, "Clear")?
+        match t.tag {
+            "name" => { t.alone()?; .Name },
+            "status" => { t.alone()?; .Status },
+            "acts_for" => { t.alone()?; .ActsFor },
+            "reach" => { t.alone()?; .Reach },
+            _ => fail t.unknown(),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        match x {
+            .Name => std.json.push_str(mut out, "name"),
+            .Status => std.json.push_str(mut out, "status"),
+            .ActsFor => std.json.push_str(mut out, "acts_for"),
+            .Reach => std.json.push_str(mut out, "reach"),
+        }
+    }
+}
+
+impl Choice for Clear {
+    fn knows(tag: str) -> bool {
+        match tag {
+            "name" | "status" | "acts_for" | "reach" => true,
+            _ => false,
+        }
+    }
+}
+
+/// One connected client and what it last said it shows. What it left out is
+/// not known.
+@derive(Eq)
+pub struct ClientLine {
+    /// The client.
+    pub client: ClientRef,
+    /// The device it says it runs on.
+    pub platform: Option<str> = .None,
+    /// The session it shows.
+    pub session: Option<SessionKey> = .None,
+    /// The tab it shows.
+    pub tab: Option<TabKey> = .None,
+    /// The block that has its keyboard.
+    pub block: Option<BlockRef> = .None,
+    /// Whether that block fills its screen.
+    pub zoomed: Option<bool> = .None,
+    /// What the person at it can do there, of the words in its `HELLO`'s
+    /// `features` that this server knows: `OPEN_LINK`.
+    pub features: Vec<str> = [],
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for ClientLine {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "ClientLine")?
+        ClientLine {
+            client: o.must_kept("client", mut r)?,
+            platform: o.may("platform", mut r)?,
+            session: o.may("session", mut r)?,
+            tab: o.may("tab", mut r)?,
+            block: o.may("block", mut r)?,
+            zoomed: o.may("zoomed", mut r)?,
+            features: o.or("features", [], mut r)?,
+            extra: o.odd(["client", "platform", "session", "tab", "block", "zoomed", "features"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "client", x.client)
+        member(mut out, "platform", x.platform)
+        member(mut out, "session", x.session)
+        member(mut out, "tab", x.tab)
+        member(mut out, "block", x.block)
+        member(mut out, "zoomed", x.zoomed)
+        if !x.features.is_empty() { member(mut out, "features", x.features) }
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// A connected client. The number is good while it is connected, or comes
+/// back as the same one (`HELLO_OK.client`).
+@derive(Eq)
+pub struct ClientRef {
+    /// Its number, which `HELLO_OK` told it.
+    pub id: u32,
+    /// The name it gave.
+    pub name: str,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for ClientRef {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "ClientRef")?
+        ClientRef {
+            id: o.must("id", mut r)?,
+            name: o.must("name", mut r)?,
+            extra: o.odd(["id", "name"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "id", x.id)
+        member(mut out, "name", x.name)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// What a close names.
+@derive(Copy, Eq)
+pub enum CloseTarget {
+    /// One block, and everything bound to it.
+    Block(BlockKey),
+    /// Whatever the tab holds when the close lands.
+    Tab(TabKey),
+    /// A whole session.
+    Session(SessionKey),
+}
+
+impl Part for CloseTarget {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let t = tagged(n, "CloseTarget")?
+        match t.tag {
+            "block" => .Block(t.inside(mut r)?),
+            "tab" => .Tab(t.inside(mut r)?),
+            "session" => .Session(t.inside(mut r)?),
+            _ => fail t.unknown(),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        match x {
+            .Block(v) => choice(mut out, "block", v),
+            .Tab(v) => choice(mut out, "tab", v),
+            .Session(v) => choice(mut out, "session", v),
+        }
+    }
+}
+
+/// A close that can still be undone.
+@derive(Eq)
+pub struct Closing {
+    /// What `Op.UndoClose` names. It is an earlier request's when
+    /// the same thing was closing already.
+    pub close: OperationId,
+    /// When it lands.
+    pub until: Stamp,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for Closing {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "Closing")?
+        Closing {
+            close: o.must("close", mut r)?,
+            until: o.must("until", mut r)?,
+            extra: o.odd(["close", "until"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "close", x.close)
+        member(mut out, "until", x.until)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// A plugin's preset that stands on one of the creator's own.
+@derive(Eq)
+pub struct Contributed {
+    /// The name the plugin added.
+    pub flavor: FlavorName,
+    /// The plugin.
+    pub from: PluginId,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for Contributed {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "Contributed")?
+        Contributed {
+            flavor: o.must("flavor", mut r)?,
+            from: o.must("from", mut r)?,
+            extra: o.odd(["flavor", "from"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "flavor", x.flavor)
+        member(mut out, "from", x.from)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+impl Record for Contributed {
+    fn name() -> str { "Contributed" }
+    fn max_bytes() -> u64 { 4096 }
+    fn is_request() -> bool { false }
+}
+
+impl Value for Contributed {
+    fn take(bytes: [u8], name: str) -> Self fails { Fault } { take_record<Contributed, Contributed>(bytes)? }
+    fn put(x: Self, mut out: std.bytes.Bytes) fails { Fault } { put_record<Contributed, Contributed>(x, mut out)? }
+}
+
+/// What input to a block reaches.
+@derive(Copy, Eq, Show)
+pub enum ControlClass {
+    /// One browser page.
+    Page,
+    /// One application window.
+    Window,
+    /// A whole screen.
+    Display,
+}
+
+impl Part for ControlClass {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let t = tagged(n, "ControlClass")?
+        match t.tag {
+            "page" => { t.alone()?; .Page },
+            "window" => { t.alone()?; .Window },
+            "display" => { t.alone()?; .Display },
+            _ => fail t.unknown(),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        match x {
+            .Page => std.json.push_str(mut out, "page"),
+            .Window => std.json.push_str(mut out, "window"),
+            .Display => std.json.push_str(mut out, "display"),
+        }
+    }
+}
+
+impl Choice for ControlClass {
+    fn knows(tag: str) -> bool {
+        match tag {
+            "page" | "window" | "display" => true,
+            _ => false,
+        }
+    }
+}
+
+/// Someone, on a creator's word.
+///
+/// It is `Claim`, and keeps a kind of party this build does not
+/// know. It says nothing about how the creator
+/// knows, because only the server may: everyone else reads it as
+/// `Evidence.Vouched`.
+@derive(Eq)
+pub struct CreatorClaim {
+    /// Who.
+    pub party: Open<Party>,
+    /// Their name.
+    pub label: Option<str> = .None,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for CreatorClaim {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "CreatorClaim")?
+        CreatorClaim {
+            party: o.must("party", mut r)?,
+            label: o.may("label", mut r)?,
+            extra: o.odd(["party", "label"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "party", x.party)
+        member(mut out, "label", x.label)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+impl Record for CreatorClaim {
+    fn name() -> str { "CreatorClaim" }
+    fn max_bytes() -> u64 { 16384 }
+    fn is_request() -> bool { false }
+}
+
+impl Value for CreatorClaim {
+    fn take(bytes: [u8], name: str) -> Self fails { Fault } { take_record<CreatorClaim, CreatorClaim>(bytes)? }
+    fn put(x: Self, mut out: std.bytes.Bytes) fails { Fault } { put_record<CreatorClaim, CreatorClaim>(x, mut out)? }
+}
+
+/// One creator.
+@derive(Eq)
+pub struct CreatorLine {
+    /// Its name.
+    pub name: CreatorName,
+    /// What it last declared. Absent if it never has.
+    pub declared: Option<Declaration> = .None,
+    /// Why it can't be used now, if it can't.
+    pub down: Option<Down> = .None,
+    /// How many blocks it has.
+    pub blocks: u32,
+    /// The addresses and formats that its flavors open. Of several creators that
+    /// offer the same, only the one that counts here has it. A server that does
+    /// not know who opens what has this on no line.
+    pub opens: Vec<Opens> = [],
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for CreatorLine {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "CreatorLine")?
+        CreatorLine {
+            name: o.must("name", mut r)?,
+            declared: o.may("declared", mut r)?,
+            down: o.may_kept("down", mut r)?,
+            blocks: o.must("blocks", mut r)?,
+            opens: o.or_kept("opens", [], mut r)?,
+            extra: o.odd(["name", "declared", "down", "blocks", "opens"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "name", x.name)
+        member(mut out, "declared", x.declared)
+        member(mut out, "down", x.down)
+        member(mut out, "blocks", x.blocks)
+        if !x.opens.is_empty() { member(mut out, "opens", x.opens) }
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}

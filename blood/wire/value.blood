@@ -1,0 +1,234 @@
+/// How the value of one field is written. Fixed widths are exact and big-endian.
+namespace wire
+
+/// The longest name of a format, in bytes.
+pub const MAX_FORMAT_BYTES: u64 = 128
+/// The most entries in a list.
+pub const MAX_LIST: u64 = 1024
+/// The longest name of a unit, in bytes.
+priv const MAX_UNIT_BYTES: u64 = 32
+
+/// A value that fills one field. `name` is what a fault calls it: `HELLO.major`.
+pub trait Value {
+    fn take(bytes: [u8], name: str) -> Self fails { Fault };
+    fn put(x: Self, mut out: std.bytes.Bytes) fails { Fault };
+}
+
+/// The same as `T.take`, for the types of Blood itself.
+priv fn taken<T: Value>(bytes: [u8], name: str) -> T fails { Fault } { T.take(bytes, name)? }
+
+impl Value for u8 {
+    fn take(bytes: [u8], name: str) -> Self fails { Fault } { exactly(bytes, 1, name)?; bytes[0] }
+    fn put(x: Self, mut out: std.bytes.Bytes) fails { Fault } { out.push_byte(x) }
+}
+
+impl Value for u16 {
+    fn take(bytes: [u8], name: str) -> Self fails { Fault } { exactly(bytes, 2, name)?; std.bytes.load_u16_be(bytes, 0) }
+    fn put(x: Self, mut out: std.bytes.Bytes) fails { Fault } { out.push_u16_be(x) }
+}
+
+impl Value for u32 {
+    fn take(bytes: [u8], name: str) -> Self fails { Fault } { exactly(bytes, 4, name)?; std.bytes.load_u32_be(bytes, 0) }
+    fn put(x: Self, mut out: std.bytes.Bytes) fails { Fault } { out.push_u32_be(x) }
+}
+
+impl Value for i32 {
+    fn take(bytes: [u8], name: str) -> Self fails { Fault } { exactly(bytes, 4, name)?; std.bytes.load_i32_be(bytes, 0) }
+    fn put(x: Self, mut out: std.bytes.Bytes) fails { Fault } { out.push_u32_be(x.to_u32()) }
+}
+
+impl Value for u64 {
+    fn take(bytes: [u8], name: str) -> Self fails { Fault } { exactly(bytes, 8, name)?; std.bytes.load_u64_be(bytes, 0) }
+    fn put(x: Self, mut out: std.bytes.Bytes) fails { Fault } { out.push_u64_be(x) }
+}
+
+impl Value for bool {
+    fn take(bytes: [u8], name: str) -> Self fails { Fault } {
+        exactly(bytes, 1, name)?
+        if bytes[0] > 1 { fail .Damaged { what: name.clone(), why: "it is neither 0 nor 1" } }
+        bytes[0] == 1
+    }
+    fn put(x: Self, mut out: std.bytes.Bytes) fails { Fault } { out.push_byte(if x { 1 } else { 0 }) }
+}
+
+impl Value for str {
+    fn take(bytes: [u8], name: str) -> Self fails { Fault } {
+        std.text.from_utf8_slice(bytes) ?? { fail .Damaged { what: name.clone(), why: "it is no UTF-8" } }
+    }
+    fn put(x: Self, mut out: std.bytes.Bytes) fails { Fault } { out.push_str(x) }
+}
+
+/// Bytes that phux passes on and never reads.
+impl Value for Vec<u8> {
+    fn take(bytes: [u8], name: str) -> Self fails { Fault } { bytes.to_vec() }
+    fn put(x: Self, mut out: std.bytes.Bytes) fails { Fault } { out.push_bytes(x) }
+}
+
+/// The number of one view on its connection. Never 0.
+@derive(Copy, Eq, Ord, Hash, Show)
+pub struct StreamId { pub n: u64 }
+
+impl Value for StreamId {
+    fn take(bytes: [u8], name: str) -> Self fails { Fault } {
+        let n = taken<u64>(bytes, name)?
+        if n == 0 { fail .Damaged { what: name.clone(), why: "no stream is 0" } }
+        StreamId { n }
+    }
+    fn put(x: Self, mut out: std.bytes.Bytes) fails { Fault } {
+        if x.n == 0 { fail .Damaged { what: "a stream", why: "no stream is 0" } }
+        out.push_u64_be(x.n)
+    }
+}
+
+impl Value for BlockRef {
+    fn take(bytes: [u8], name: str) -> Self fails { Fault } {
+        exactly(bytes, 2 * KEY_LEN, name)?
+        BlockRef { host: HostKey.take(bytes[0..KEY_LEN], name)?, block: BlockKey.take(bytes[KEY_LEN..2 * KEY_LEN], name)? }
+    }
+    fn put(x: Self, mut out: std.bytes.Bytes) fails { Fault } {
+        x.host.put(mut out)?
+        x.block.put(mut out)?
+    }
+}
+
+/// Bytes that a creator owns, and the format it gave them, such as `terminal.launch/1`.
+@derive(Eq)
+pub struct Opaque {
+    /// The creator's own name and version of it: 1 to 128 bytes.
+    pub format: str,
+    pub bytes: Vec<u8> = [],
+}
+
+impl Value for Opaque {
+    fn take(bytes: [u8], name: str) -> Self fails { Fault } {
+        let at: u64 = 0
+        let format = cut_short(bytes, mut at, name)?
+        check_format(format, name)?
+        Opaque { format: taken<str>(format, name)?, bytes: bytes[at..bytes.len()].to_vec() }
+    }
+    fn put(x: Self, mut out: std.bytes.Bytes) fails { Fault } {
+        check_format(std.bytes.of_str(x.format), "an opaque value")?
+        put_short(mut out, x.format)?
+        out.push_bytes(x.bytes)
+    }
+}
+
+priv fn check_format(format: [u8], name: str) fails { Fault } {
+    if format.is_empty() || format.len() > MAX_FORMAT_BYTES {
+        fail .Damaged { what: name.clone(), why: "its format is 1 to 128 bytes" }
+    }
+}
+
+/// Text after a `u16` that says how long it is.
+priv fn put_short(mut out: std.bytes.Bytes, text: str) fails { Fault } {
+    if text.len() > std.u16.MAX.to_u64() { fail .Long("a list entry") }
+    out.push_u16_be(text.len().to_u16())
+    out.push_str(text)
+}
+
+/// The next `len` bytes. Leaves `at` behind them.
+priv fn cut(bytes: [u8], mut at: u64, len: u64, name: str) -> [u8] from { bytes } fails { Fault } {
+    if len > bytes.len() - at { fail .Short(name.clone()) }
+    let from = at
+    at += len
+    bytes[from..from + len]
+}
+
+priv fn cut_short(bytes: [u8], mut at: u64, name: str) -> [u8] from { bytes } fails { Fault } {
+    let len = std.bytes.load_u16_be(cut(bytes, mut at, 2, name)?, 0)
+    cut(bytes, mut at, len.to_u64(), name)?
+}
+
+priv fn check_count(len: u64, name: str) fails { Fault } { if len > MAX_LIST { fail .Long(name.clone()) } }
+
+impl Value for Vec<BlockKey> {
+    fn take(bytes: [u8], name: str) -> Self fails { Fault } {
+        check_count((bytes.len() + KEY_LEN - 1) / KEY_LEN, name)?
+        let all: Vec<BlockKey> = []
+        let at: u64 = 0
+        while at < bytes.len() { all.push(BlockKey.take(cut(bytes, mut at, KEY_LEN, name)?, name)?) }
+        all
+    }
+    fn put(x: Self, mut out: std.bytes.Bytes) fails { Fault } {
+        check_count(x.len(), "a list")?
+        for key in x { key.put(mut out)? }
+    }
+}
+
+impl Value for Vec<str> {
+    fn take(bytes: [u8], name: str) -> Self fails { Fault } {
+        let all: Vec<str> = []
+        let at: u64 = 0
+        while at < bytes.len() {
+            check_count(all.len() + 1, name)?
+            all.push(taken<str>(cut_short(bytes, mut at, name)?, name)?)
+        }
+        all
+    }
+    fn put(x: Self, mut out: std.bytes.Bytes) fails { Fault } {
+        check_count(x.len(), "a list")?
+        for text in x { put_short(mut out, text)? }
+    }
+}
+
+impl Value for Vec<Opaque> {
+    fn take(bytes: [u8], name: str) -> Self fails { Fault } {
+        let all: Vec<Opaque> = []
+        let at: u64 = 0
+        while at < bytes.len() {
+            check_count(all.len() + 1, name)?
+            let len = std.bytes.load_u32_be(cut(bytes, mut at, 4, name)?, 0)
+            all.push(Opaque.take(cut(bytes, mut at, len.to_u64(), name)?, name)?)
+        }
+        all
+    }
+    fn put(x: Self, mut out: std.bytes.Bytes) fails { Fault } {
+        check_count(x.len(), "a list")?
+        for one in x {
+            let start = out.len()
+            out.push_u32_be(0)
+            one.put(mut out)?
+            out.put_u32_be(start, (out.len() - start - 4).to_u32())
+        }
+    }
+}
+
+/// The unit is written as its name, so one that this build does not know is passed on like any other word.
+impl Value for Size {
+    fn take(bytes: [u8], name: str) -> Self fails { Fault } {
+        let at: u64 = 0
+        let sizes = cut(bytes, mut at, 12, name)?
+        let word = taken<str>(bytes[at..bytes.len()], name)?
+        check_unit(word, name)?
+        let unit: Open<SizeUnit> = match word {
+            "none" => .Known(.None),
+            "cells" => .Known(.Cells),
+            "pixels" => .Known(.Pixels),
+            _ => .Unknown(Raw.of_str(word)),
+        }
+        let cell = (std.bytes.load_u16_be(sizes, 8), std.bytes.load_u16_be(sizes, 10))
+        Size {
+            width: std.bytes.load_u32_be(sizes, 0), height: std.bytes.load_u32_be(sizes, 4), unit,
+            cell: if cell == (0, 0) { .None } else { .Some(cell) },
+        }
+    }
+    fn put(x: Self, mut out: std.bytes.Bytes) fails { Fault } {
+        let unit = match x.unit {
+            .Known(.None) => "none",
+            .Known(.Cells) => "cells",
+            .Known(.Pixels) => "pixels",
+            .Unknown(word) => word.as_word() ?? { fail .Damaged { what: "a size", why: "its unit is not a word" } },
+        }
+        check_unit(unit, "a size's unit")?
+        let cell = x.cell ?? (0, 0)
+        out.push_u32_be(x.width)
+        out.push_u32_be(x.height)
+        out.push_u16_be(cell.0)
+        out.push_u16_be(cell.1)
+        out.push_str(unit)
+    }
+}
+
+priv fn check_unit(unit: str, name: str) fails { Fault } {
+    if unit.is_empty() || unit.len() > MAX_UNIT_BYTES { fail .Damaged { what: name.clone(), why: "its unit is 1 to 32 bytes" } }
+}

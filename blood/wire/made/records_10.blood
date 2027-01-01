@@ -1,0 +1,562 @@
+/// Made by `bun tools/main.ts blood-wire` from docs/spec/wire-schema-2.json. Do not change it by hand.
+namespace wire
+
+/// What is in `Op.UndoClose`.
+@derive(Eq)
+pub struct OpUndoClose {
+    /// The close; the newest the caller may reach if left out.
+    pub close: Option<OperationId> = .None,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for OpUndoClose {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "OpUndoClose")?
+        OpUndoClose {
+            close: o.may("close", mut r)?,
+            extra: o.odd(["close"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "close", x.close)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// What is in `Op.StopRun`.
+@derive(Eq)
+pub struct OpStopRun {
+    /// The block.
+    pub block: BlockKey,
+    /// The run.
+    pub run: RunId,
+    /// Kill it at once, instead of asking first and killing after a grace
+    /// period.
+    pub force: bool,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for OpStopRun {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "OpStopRun")?
+        OpStopRun {
+            block: o.must("block", mut r)?,
+            run: o.must("run", mut r)?,
+            force: o.must("force", mut r)?,
+            extra: o.odd(["block", "run", "force"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "block", x.block)
+        member(mut out, "run", x.run)
+        member(mut out, "force", x.force)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// What is in `Op.RunAgain`.
+@derive(Eq)
+pub struct OpRunAgain {
+    /// The block.
+    pub block: BlockKey,
+    /// The revision the caller saw.
+    pub expected: Revision,
+    /// SHA-256 of new options, or of those that `host.review` said would
+    /// run, which then need not come with it. Absent runs what its creator
+    /// says now.
+    pub options_digest: Option<Digest> = .None,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for OpRunAgain {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "OpRunAgain")?
+        OpRunAgain {
+            block: o.must("block", mut r)?,
+            expected: o.must("expected", mut r)?,
+            options_digest: o.may("options_digest", mut r)?,
+            extra: o.odd(["block", "expected", "options_digest"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "block", x.block)
+        member(mut out, "expected", x.expected)
+        member(mut out, "options_digest", x.options_digest)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// What is in `Op.Undo`.
+@derive(Eq)
+pub struct OpUndo {
+    /// That request.
+    pub original: OperationId,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for OpUndo {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "OpUndo")?
+        OpUndo {
+            original: o.must("original", mut r)?,
+            extra: o.odd(["original"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "original", x.original)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// What a flavor opens.
+@derive(Eq)
+pub struct Opens {
+    /// Which of the creator's flavors.
+    pub flavor: FlavorName,
+    /// The schemes of the addresses that it goes to, such as `https`.
+    pub schemes: Vec<str> = [],
+    /// The formats that it shows, such as `text/markdown`. An HTML page that is
+    /// to have no network is `text/html;network=none`.
+    pub formats: Vec<str> = [],
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for Opens {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "Opens")?
+        Opens {
+            flavor: o.must("flavor", mut r)?,
+            schemes: o.or("schemes", [], mut r)?,
+            formats: o.or("formats", [], mut r)?,
+            extra: o.odd(["flavor", "schemes", "formats"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "flavor", x.flavor)
+        if !x.schemes.is_empty() { member(mut out, "schemes", x.schemes) }
+        if !x.formats.is_empty() { member(mut out, "formats", x.formats) }
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// How a run ended.
+@derive(Eq)
+pub enum Outcome {
+    /// A process exited.
+    Exited(OutcomeExited),
+    /// A signal ended a process.
+    Signaled(OutcomeSignaled),
+    /// Something that is not a process finished.
+    Finished(OutcomeFinished),
+    /// It never started.
+    NotStarted(OutcomeNotStarted),
+    /// It ended while nobody was watching.
+    Unobserved,
+}
+
+impl Part for Outcome {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let t = tagged(n, "Outcome")?
+        match t.tag {
+            "exited" => .Exited(t.inside(mut r)?),
+            "signaled" => .Signaled(t.inside(mut r)?),
+            "finished" => .Finished(t.inside(mut r)?),
+            "not_started" => .NotStarted(t.inside(mut r)?),
+            "unobserved" => { t.alone()?; .Unobserved },
+            _ => fail t.unknown(),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        match x {
+            .Exited(v) => choice(mut out, "exited", v),
+            .Signaled(v) => choice(mut out, "signaled", v),
+            .Finished(v) => choice(mut out, "finished", v),
+            .NotStarted(v) => choice(mut out, "not_started", v),
+            .Unobserved => std.json.push_str(mut out, "unobserved"),
+        }
+    }
+}
+
+impl Choice for Outcome {
+    fn knows(tag: str) -> bool {
+        match tag {
+            "exited" | "signaled" | "finished" | "not_started" | "unobserved" => true,
+            _ => false,
+        }
+    }
+}
+
+impl Record for Outcome {
+    fn name() -> str { "Outcome" }
+    fn max_bytes() -> u64 { 16384 }
+    fn is_request() -> bool { false }
+}
+
+impl Value for Outcome {
+    fn take(bytes: [u8], name: str) -> Self fails { Fault } { take_record<Outcome, Outcome>(bytes)? }
+    fn put(x: Self, mut out: std.bytes.Bytes) fails { Fault } { put_record<Outcome, Outcome>(x, mut out)? }
+}
+
+/// What is in `Outcome.Exited`.
+@derive(Eq)
+pub struct OutcomeExited {
+    /// Its exit code.
+    pub code: i32,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for OutcomeExited {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "OutcomeExited")?
+        OutcomeExited {
+            code: o.must("code", mut r)?,
+            extra: o.odd(["code"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "code", x.code)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// What is in `Outcome.Signaled`.
+@derive(Eq)
+pub struct OutcomeSignaled {
+    /// The signal number.
+    pub signal: i32,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for OutcomeSignaled {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "OutcomeSignaled")?
+        OutcomeSignaled {
+            signal: o.must("signal", mut r)?,
+            extra: o.odd(["signal"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "signal", x.signal)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// What is in `Outcome.Finished`.
+@derive(Eq)
+pub struct OutcomeFinished {
+    /// Whether it worked.
+    pub ok: bool,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for OutcomeFinished {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "OutcomeFinished")?
+        OutcomeFinished {
+            ok: o.must("ok", mut r)?,
+            extra: o.odd(["ok"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "ok", x.ok)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// What is in `Outcome.NotStarted`.
+@derive(Eq)
+pub struct OutcomeNotStarted {
+    /// The creator's word for how far it got.
+    pub stage: str,
+    /// The OS error, when there is one.
+    pub errno: Option<i32> = .None,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for OutcomeNotStarted {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "OutcomeNotStarted")?
+        OutcomeNotStarted {
+            stage: o.must("stage", mut r)?,
+            errno: o.may("errno", mut r)?,
+            extra: o.odd(["stage", "errno"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "stage", x.stage)
+        member(mut out, "errno", x.errno)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// One thing a block shows.
+@derive(Eq)
+pub struct OutputSpec {
+    /// Its name: `screen`, `events`, `tree`.
+    pub name: str,
+    /// How it is delivered.
+    pub delivery: Open<Delivery>,
+    /// The formats it can be served in, best first.
+    pub formats: Vec<str>,
+    /// What a viewer needs.
+    pub watch: Need,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for OutputSpec {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "OutputSpec")?
+        OutputSpec {
+            name: o.must("name", mut r)?,
+            delivery: o.must("delivery", mut r)?,
+            formats: o.must("formats", mut r)?,
+            watch: o.must_kept("watch", mut r)?,
+            extra: o.odd(["name", "delivery", "formats", "watch"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "name", x.name)
+        member(mut out, "delivery", x.delivery)
+        member(mut out, "formats", x.formats)
+        member(mut out, "watch", x.watch)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// What a `Party.Outside` party is.
+@derive(Copy, Eq, Show)
+pub enum OutsideKind {
+    /// A person.
+    Person,
+    /// An agent.
+    Agent,
+    /// Any other program.
+    Program,
+}
+
+impl Part for OutsideKind {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let t = tagged(n, "OutsideKind")?
+        match t.tag {
+            "person" => { t.alone()?; .Person },
+            "agent" => { t.alone()?; .Agent },
+            "program" => { t.alone()?; .Program },
+            _ => fail t.unknown(),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        match x {
+            .Person => std.json.push_str(mut out, "person"),
+            .Agent => std.json.push_str(mut out, "agent"),
+            .Program => std.json.push_str(mut out, "program"),
+        }
+    }
+}
+
+impl Choice for OutsideKind {
+    fn knows(tag: str) -> bool {
+        match tag {
+            "person" | "agent" | "program" => true,
+            _ => false,
+        }
+    }
+}
+
+/// A close its block's own host has not confirmed yet.
+@derive(Eq)
+pub struct Owed {
+    /// The host that must be told.
+    pub host: HostKey,
+    /// The block to close there. It has already left this host's records.
+    pub block: BlockKey,
+    /// The request that asked for it.
+    pub close: OperationId,
+    /// Since when.
+    pub since: Stamp,
+    /// Kill it at once, without asking it to stop first.
+    pub force: bool = false,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for Owed {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "Owed")?
+        Owed {
+            host: o.must("host", mut r)?,
+            block: o.must("block", mut r)?,
+            close: o.must("close", mut r)?,
+            since: o.must("since", mut r)?,
+            force: o.or("force", false, mut r)?,
+            extra: o.others(["host", "block", "close", "since", "force"]),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "host", x.host)
+        member(mut out, "block", x.block)
+        member(mut out, "close", x.close)
+        member(mut out, "since", x.since)
+        member(mut out, "force", x.force)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// Someone who can open a block or be worked for.
+///
+/// Every list in here may grow, the ones inside a choice too: an older build
+/// keeps what it does not know and refuses only a damaged known value.
+@derive(Eq)
+pub enum Party {
+    /// The owner, a paired device, or an automation key.
+    Principal(Open<PrincipalId>),
+    /// Another block, on this host or another. It may be gone.
+    Block(BlockRef),
+    /// Someone only the creator can name: a person signed in to its own
+    /// service, a webhook.
+    Outside(PartyOutside),
+    /// Not known. A real value, not a missing one.
+    Unknown,
+}
+
+impl Part for Party {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let t = tagged(n, "Party")?
+        match t.tag {
+            "principal" => .Principal(t.inside(mut r)?),
+            "block" => .Block(t.inside(mut r)?),
+            "outside" => .Outside(t.inside(mut r)?),
+            "unknown" => { t.alone()?; .Unknown },
+            _ => fail t.unknown(),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        match x {
+            .Principal(v) => choice(mut out, "principal", v),
+            .Block(v) => choice(mut out, "block", v),
+            .Outside(v) => choice(mut out, "outside", v),
+            .Unknown => std.json.push_str(mut out, "unknown"),
+        }
+    }
+}
+
+impl Choice for Party {
+    fn knows(tag: str) -> bool {
+        match tag {
+            "principal" | "block" | "outside" | "unknown" => true,
+            _ => false,
+        }
+    }
+}
+
+/// What is in `Party.Outside`.
+@derive(Eq)
+pub struct PartyOutside {
+    /// The creator that names them.
+    pub creator: CreatorName,
+    /// Its id for them.
+    pub id: ExternalId,
+    /// What they are.
+    pub kind: Open<OutsideKind>,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for PartyOutside {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "PartyOutside")?
+        PartyOutside {
+            creator: o.must("creator", mut r)?,
+            id: o.must("id", mut r)?,
+            kind: o.must("kind", mut r)?,
+            extra: o.odd(["creator", "id", "kind"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "creator", x.creator)
+        member(mut out, "id", x.id)
+        member(mut out, "kind", x.kind)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// A close that can still be undone. Stored, so an upgrade keeps it and
+/// every client sees when it lands.
+@derive(Eq)
+pub struct PendingClose {
+    /// The request that asked for it.
+    pub close: OperationId,
+    /// Who asked.
+    pub by: Attribution,
+    /// What it closes.
+    pub target: CloseTarget,
+    /// When they asked. The newest close is the last one asked for, whatever
+    /// its undo time.
+    pub asked: Stamp,
+    /// When it lands.
+    pub until: Stamp,
+    /// Kill what it closes at once when it lands. Without this it is asked to
+    /// stop first and killed after the server's grace period.
+    pub force: bool,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for PendingClose {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "PendingClose")?
+        PendingClose {
+            close: o.must("close", mut r)?,
+            by: o.must_kept("by", mut r)?,
+            target: o.must("target", mut r)?,
+            asked: o.must("asked", mut r)?,
+            until: o.must("until", mut r)?,
+            force: o.must("force", mut r)?,
+            extra: o.others(["close", "by", "target", "asked", "until", "force"]),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "close", x.close)
+        member(mut out, "by", x.by)
+        member(mut out, "target", x.target)
+        member(mut out, "asked", x.asked)
+        member(mut out, "until", x.until)
+        member(mut out, "force", x.force)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}

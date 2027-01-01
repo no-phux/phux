@@ -1,0 +1,533 @@
+/// Made by `bun tools/main.ts blood-wire` from docs/spec/wire-schema-2.json. Do not change it by hand.
+namespace wire
+
+/// Any message from a server, to a client.
+@derive(Eq)
+pub enum ToClient {
+    HelloOk(server.HelloOk),
+    Detached(server.Detached),
+    Failed(server.Failed),
+    Done(server.Done),
+    AppliedOk(server.AppliedOk),
+    HostViewed(server.HostViewed),
+    SessionViewed(server.SessionViewed),
+    Resolved(server.Resolved),
+    Flavors(server.Flavors),
+    Creators(server.Creators),
+    EventSent(server.EventSent),
+    ViewOpened(server.ViewOpened),
+    CutBegin(server.CutBegin),
+    CutChunk(server.CutChunk),
+    CutReady(server.CutReady),
+    Output(server.Output),
+    LogRecord(server.LogRecord),
+    LogGap(server.LogGap),
+    ViewDown(server.ViewDown),
+    ViewEnd(server.ViewEnd),
+    BlockResult(server.BlockResult),
+    Answered(server.Answered),
+    CallerAttached(server.CallerAttached),
+    AgentRegistered(server.AgentRegistered),
+    DataValue(server.DataValue),
+    NotKnown(server.NotKnown),
+    ViewRefused(server.ViewRefused),
+    Pong(server.Pong),
+}
+
+/// What the schema calls it: `VIEW_OPEN`.
+pub fn ToClient.name(m: ToClient) -> str {
+    match m {
+        .HelloOk(_) => "HELLO_OK",
+        .Detached(_) => "DETACHED",
+        .Failed(_) => "ERROR",
+        .Done(_) => "DONE",
+        .AppliedOk(_) => "APPLIED",
+        .HostViewed(_) => "HOST_VIEW",
+        .SessionViewed(_) => "SESSION_VIEW",
+        .Resolved(_) => "RESOLVED",
+        .Flavors(_) => "FLAVORS",
+        .Creators(_) => "CREATORS",
+        .EventSent(_) => "EVENT",
+        .ViewOpened(_) => "VIEW_OPENED",
+        .CutBegin(_) => "CUT_BEGIN",
+        .CutChunk(_) => "CUT_CHUNK",
+        .CutReady(_) => "CUT_READY",
+        .Output(_) => "OUTPUT",
+        .LogRecord(_) => "LOG_RECORD",
+        .LogGap(_) => "LOG_GAP",
+        .ViewDown(_) => "VIEW_DOWN",
+        .ViewEnd(_) => "VIEW_END",
+        .BlockResult(_) => "BLOCK_RESULT",
+        .Answered(_) => "ANSWERED",
+        .CallerAttached(_) => "CALLER_ATTACHED",
+        .AgentRegistered(_) => "AGENT_REGISTERED",
+        .DataValue(_) => "DATA",
+        .NotKnown(_) => "UNSUPPORTED",
+        .ViewRefused(_) => "VIEW_REFUSED",
+        .Pong(_) => "PONG",
+    }
+}
+
+/// Appends it to `out` as one frame. On a fault `out` is as it was.
+pub fn ToClient.encode(m: ToClient, mut out: std.bytes.Bytes) fails { Fault } {
+    match m {
+        .HelloOk(x) => encode(x, mut out)?,
+        .Detached(x) => encode(x, mut out)?,
+        .Failed(x) => encode(x, mut out)?,
+        .Done(x) => encode(x, mut out)?,
+        .AppliedOk(x) => encode(x, mut out)?,
+        .HostViewed(x) => encode(x, mut out)?,
+        .SessionViewed(x) => encode(x, mut out)?,
+        .Resolved(x) => encode(x, mut out)?,
+        .Flavors(x) => encode(x, mut out)?,
+        .Creators(x) => encode(x, mut out)?,
+        .EventSent(x) => encode(x, mut out)?,
+        .ViewOpened(x) => encode(x, mut out)?,
+        .CutBegin(x) => encode(x, mut out)?,
+        .CutChunk(x) => encode(x, mut out)?,
+        .CutReady(x) => encode(x, mut out)?,
+        .Output(x) => encode(x, mut out)?,
+        .LogRecord(x) => encode(x, mut out)?,
+        .LogGap(x) => encode(x, mut out)?,
+        .ViewDown(x) => encode(x, mut out)?,
+        .ViewEnd(x) => encode(x, mut out)?,
+        .BlockResult(x) => encode(x, mut out)?,
+        .Answered(x) => encode(x, mut out)?,
+        .CallerAttached(x) => encode(x, mut out)?,
+        .AgentRegistered(x) => encode(x, mut out)?,
+        .DataValue(x) => encode(x, mut out)?,
+        .NotKnown(x) => encode(x, mut out)?,
+        .ViewRefused(x) => encode(x, mut out)?,
+        .Pong(x) => encode(x, mut out)?,
+    }
+}
+
+/// The `byte` message with these fields. `.None` when there is no such message here.
+pub fn ToClient.from_body(byte: u8, body: [u8]) -> Option<ToClient> fails { Fault } {
+    .Some(match byte {
+        0x80 => .HelloOk(message(body)?),
+        0x82 => .Detached(message(body)?),
+        0xc1 => .Failed(message(body)?),
+        0xd5 => .Done(message(body)?),
+        0xd6 => .AppliedOk(message(body)?),
+        0xd7 => .HostViewed(message(body)?),
+        0xd8 => .SessionViewed(message(body)?),
+        0xd9 => .Resolved(message(body)?),
+        0xda => .Flavors(message(body)?),
+        0xdb => .Creators(message(body)?),
+        0xdc => .EventSent(message(body)?),
+        0xdd => .ViewOpened(message(body)?),
+        0xde => .CutBegin(message(body)?),
+        0xdf => .CutChunk(message(body)?),
+        0xe0 => .CutReady(message(body)?),
+        0xe1 => .Output(message(body)?),
+        0xe2 => .LogRecord(message(body)?),
+        0xe3 => .LogGap(message(body)?),
+        0xe5 => .ViewDown(message(body)?),
+        0xe6 => .ViewEnd(message(body)?),
+        0xe7 => .BlockResult(message(body)?),
+        0xe8 => .Answered(message(body)?),
+        0xe9 => .CallerAttached(message(body)?),
+        0xea => .AgentRegistered(message(body)?),
+        0xeb => .DataValue(message(body)?),
+        0xec => .NotKnown(message(body)?),
+        0xed => .ViewRefused(message(body)?),
+        0xff => .Pong(message(body)?),
+        _ => return .None,
+    })
+}
+
+/// `HELLO_OK`
+/// The greeting's answer.
+@derive(Eq)
+pub struct server.HelloOk {
+    /// Protocol major version. Same place as in 1.x.
+    pub major: u16,
+    /// Protocol minor version.
+    pub minor: u16,
+    /// Protocol patch version.
+    pub patch: u16,
+    /// This server process.
+    pub server: InstanceId,
+    /// Most bytes in one `CUT_CHUNK`.
+    pub max_chunk_bytes: u32,
+    /// The compression in use, as a set of one. Absent: none.
+    pub compression: Option<u8> = .None,
+    /// Names this connection's typing, for `HELLO.typed_resume`.
+    pub typed_stream: Option<TypedToken> = .None,
+    /// How many typed `INPUT`s came on the connection that `HELLO.typed_resume` named. It is over, and nothing more of it is taken. Absent: not known.
+    pub typed_resumed: Option<u64> = .None,
+    /// This host.
+    pub host: HostKey,
+    /// This client's number. The server process never gives it to another.
+    pub client: u32,
+    /// Who the server knows the caller to be. Absent: nobody it can confirm.
+    pub you: Option<Attribution> = .None,
+    /// Names of optional things that are on: `for_reader`, `open_link`.
+    pub features: Option<Vec<str>> = .None,
+    /// The server program's version, to show.
+    pub program: str,
+    /// What `HELLO.within` said. It is held to that.
+    pub within: Option<Vec<str>> = .None,
+    /// What this connection may do in one place at least, in the words of `Verb`. It says what to offer and grants nothing. Absent: the server is older, and nothing is known.
+    pub may: Option<Vec<str>> = .None,
+    /// The same for what the owner has to say yes to each time. No word is in both.
+    pub held: Option<Vec<str>> = .None,
+}
+
+impl Message for server.HelloOk {
+    fn name() -> str { "HELLO_OK" }
+    fn byte() -> u8 { 0x80 }
+    fn from_fields(f: Fields) -> Self fails { Fault } {
+        server.HelloOk {
+            major: f.must(1, "major")?,
+            minor: f.must(2, "minor")?,
+            patch: f.must(3, "patch")?,
+            server: f.must(5, "server")?,
+            max_chunk_bytes: f.must(7, "max_chunk_bytes")?,
+            compression: f.may(9, "compression")?,
+            typed_stream: f.may(10, "typed_stream")?,
+            typed_resumed: f.may(11, "typed_resumed")?,
+            host: f.must(12, "host")?,
+            client: f.must(13, "client")?,
+            you: f.may(14, "you")?,
+            features: f.may(15, "features")?,
+            program: f.must(16, "program")?,
+            within: f.may(17, "within")?,
+            may: f.may(18, "may")?,
+            held: f.may(19, "held")?,
+        }
+    }
+    fn put_fields(m: Self, mut out: std.bytes.Bytes) fails { Fault } {
+        put_field(mut out, 1, m.major)?
+        put_field(mut out, 2, m.minor)?
+        put_field(mut out, 3, m.patch)?
+        put_field(mut out, 5, m.server)?
+        put_field(mut out, 7, m.max_chunk_bytes)?
+        put_if(mut out, 9, m.compression)?
+        put_if(mut out, 10, m.typed_stream)?
+        put_if(mut out, 11, m.typed_resumed)?
+        put_field(mut out, 12, m.host)?
+        put_field(mut out, 13, m.client)?
+        put_if(mut out, 14, m.you)?
+        put_if(mut out, 15, m.features)?
+        put_field(mut out, 16, m.program)?
+        put_if(mut out, 17, m.within)?
+        put_if(mut out, 18, m.may)?
+        put_if(mut out, 19, m.held)?
+    }
+}
+
+/// `DETACHED`
+/// The server ends the connection. Same bytes as 1.x.
+@derive(Eq)
+pub struct server.Detached {
+    /// Why (`DetachReason`). One not known is no reason.
+    pub reason: Option<u8> = .None,
+    /// More about it.
+    pub message: Option<str> = .None,
+}
+
+impl Message for server.Detached {
+    fn name() -> str { "DETACHED" }
+    fn byte() -> u8 { 0x82 }
+    fn from_fields(f: Fields) -> Self fails { Fault } {
+        server.Detached {
+            reason: f.may(1, "reason")?,
+            message: f.may(2, "message")?,
+        }
+    }
+    fn put_fields(m: Self, mut out: std.bytes.Bytes) fails { Fault } {
+        put_if(mut out, 1, m.reason)?
+        put_if(mut out, 2, m.message)?
+    }
+}
+
+/// `ERROR`
+/// A request, or without one the connection, failed. Fields 1 to 3 keep their 1.x bytes forever.
+@derive(Eq)
+pub struct server.Failed {
+    /// The request.
+    pub request_id: Option<u32> = .None,
+    /// What kind of failure.
+    pub code: ErrorCode,
+    /// What to tell a person.
+    pub message: str,
+    /// What to tell a program.
+    pub refusal: Option<Refusal> = .None,
+    /// What that promises about what was asked. Always there for a request that has an operation. Absent, nothing is promised: do not ask again for what must not happen twice.
+    pub outcome: Option<Failure> = .None,
+    /// The operation that was asked for, when the request had one. It still says which request this was after a reconnect, when `request_id` no longer does.
+    pub operation: Option<OperationId> = .None,
+}
+
+impl Message for server.Failed {
+    fn name() -> str { "ERROR" }
+    fn byte() -> u8 { 0xc1 }
+    fn from_fields(f: Fields) -> Self fails { Fault } {
+        server.Failed {
+            request_id: f.may(1, "request_id")?,
+            code: f.must(2, "code")?,
+            message: f.must(3, "message")?,
+            refusal: f.may(4, "refusal")?,
+            outcome: f.may(5, "outcome")?,
+            operation: f.may(6, "operation")?,
+        }
+    }
+    fn put_fields(m: Self, mut out: std.bytes.Bytes) fails { Fault } {
+        put_if(mut out, 1, m.request_id)?
+        put_field(mut out, 2, m.code)?
+        put_field(mut out, 3, m.message)?
+        put_if(mut out, 4, m.refusal)?
+        put_if(mut out, 5, m.outcome)?
+        put_if(mut out, 6, m.operation)?
+    }
+}
+
+/// `DONE`
+/// It was done, and there is nothing else to say.
+@derive(Copy, Eq)
+pub struct server.Done {
+    /// The request.
+    pub request_id: u32,
+    /// The operation, when the request had one.
+    pub operation: Option<OperationId> = .None,
+}
+
+impl Message for server.Done {
+    fn name() -> str { "DONE" }
+    fn byte() -> u8 { 0xd5 }
+    fn from_fields(f: Fields) -> Self fails { Fault } {
+        server.Done {
+            request_id: f.must(1, "request_id")?,
+            operation: f.may(4, "operation")?,
+        }
+    }
+    fn put_fields(m: Self, mut out: std.bytes.Bytes) fails { Fault } {
+        put_field(mut out, 1, m.request_id)?
+        put_if(mut out, 4, m.operation)?
+    }
+}
+
+/// `APPLIED`
+/// What a change did.
+@derive(Eq)
+pub struct server.AppliedOk {
+    /// The request.
+    pub request_id: u32,
+    /// What it did.
+    pub applied: Applied,
+}
+
+impl Message for server.AppliedOk {
+    fn name() -> str { "APPLIED" }
+    fn byte() -> u8 { 0xd6 }
+    fn from_fields(f: Fields) -> Self fails { Fault } {
+        server.AppliedOk {
+            request_id: f.must(1, "request_id")?,
+            applied: f.must(4, "applied")?,
+        }
+    }
+    fn put_fields(m: Self, mut out: std.bytes.Bytes) fails { Fault } {
+        put_field(mut out, 1, m.request_id)?
+        put_field(mut out, 4, m.applied)?
+    }
+}
+
+/// `HOST_VIEW`
+/// The host.
+@derive(Eq)
+pub struct server.HostViewed {
+    /// The request.
+    pub request_id: u32,
+    /// The host, or a part of it.
+    pub r#view: HostView,
+    /// Whether another part follows.
+    pub more: Option<bool> = .None,
+}
+
+impl Message for server.HostViewed {
+    fn name() -> str { "HOST_VIEW" }
+    fn byte() -> u8 { 0xd7 }
+    fn from_fields(f: Fields) -> Self fails { Fault } {
+        server.HostViewed {
+            request_id: f.must(1, "request_id")?,
+            r#view: f.must(4, "view")?,
+            more: f.may(5, "more")?,
+        }
+    }
+    fn put_fields(m: Self, mut out: std.bytes.Bytes) fails { Fault } {
+        put_field(mut out, 1, m.request_id)?
+        put_field(mut out, 4, m.r#view)?
+        put_if(mut out, 5, m.more)?
+    }
+}
+
+/// `SESSION_VIEW`
+/// A session.
+@derive(Eq)
+pub struct server.SessionViewed {
+    /// The request.
+    pub request_id: u32,
+    /// The session, or a part of it.
+    pub r#view: Written<SessionView>,
+    /// Whether another part follows.
+    pub more: Option<bool> = .None,
+}
+
+impl Message for server.SessionViewed {
+    fn name() -> str { "SESSION_VIEW" }
+    fn byte() -> u8 { 0xd8 }
+    fn from_fields(f: Fields) -> Self fails { Fault } {
+        server.SessionViewed {
+            request_id: f.must(1, "request_id")?,
+            r#view: f.must(4, "view")?,
+            more: f.may(5, "more")?,
+        }
+    }
+    fn put_fields(m: Self, mut out: std.bytes.Bytes) fails { Fault } {
+        put_field(mut out, 1, m.request_id)?
+        put_field(mut out, 4, m.r#view)?
+        put_if(mut out, 5, m.more)?
+    }
+}
+
+/// `RESOLVED`
+/// What some words mean.
+@derive(Eq)
+pub struct server.Resolved {
+    /// The request.
+    pub request_id: u32,
+    /// Every block they could mean.
+    pub matches: Matches,
+    /// Whether another part follows. More than one block in all of them, and nothing is guessed.
+    pub more: Option<bool> = .None,
+}
+
+impl Message for server.Resolved {
+    fn name() -> str { "RESOLVED" }
+    fn byte() -> u8 { 0xd9 }
+    fn from_fields(f: Fields) -> Self fails { Fault } {
+        server.Resolved {
+            request_id: f.must(1, "request_id")?,
+            matches: f.must(4, "matches")?,
+            more: f.may(5, "more")?,
+        }
+    }
+    fn put_fields(m: Self, mut out: std.bytes.Bytes) fails { Fault } {
+        put_field(mut out, 1, m.request_id)?
+        put_field(mut out, 4, m.matches)?
+        put_if(mut out, 5, m.more)?
+    }
+}
+
+/// `FLAVORS`
+/// What a flavor name means. A guest hears only of what made a block they see, and of what they may open.
+@derive(Eq)
+pub struct server.Flavors {
+    /// The request.
+    pub request_id: u32,
+    /// Every match.
+    pub matches: FlavorList,
+    /// The options of each, in the same order.
+    pub options: Vec<Opaque>,
+    /// Whether another part follows.
+    pub more: Option<bool> = .None,
+}
+
+impl Message for server.Flavors {
+    fn name() -> str { "FLAVORS" }
+    fn byte() -> u8 { 0xda }
+    fn from_fields(f: Fields) -> Self fails { Fault } {
+        server.Flavors {
+            request_id: f.must(1, "request_id")?,
+            matches: f.must(4, "matches")?,
+            options: f.must(5, "options")?,
+            more: f.may(6, "more")?,
+        }
+    }
+    fn put_fields(m: Self, mut out: std.bytes.Bytes) fails { Fault } {
+        put_field(mut out, 1, m.request_id)?
+        put_field(mut out, 4, m.matches)?
+        put_field(mut out, 5, m.options)?
+        put_if(mut out, 6, m.more)?
+    }
+}
+
+/// `CREATORS`
+/// What can make blocks. A guest hears only of what made a block they see, and of what they may open.
+@derive(Eq)
+pub struct server.Creators {
+    /// The request.
+    pub request_id: u32,
+    /// They.
+    pub list: CreatorList,
+    /// Whether another part follows.
+    pub more: Option<bool> = .None,
+}
+
+impl Message for server.Creators {
+    fn name() -> str { "CREATORS" }
+    fn byte() -> u8 { 0xdb }
+    fn from_fields(f: Fields) -> Self fails { Fault } {
+        server.Creators {
+            request_id: f.must(1, "request_id")?,
+            list: f.must(4, "list")?,
+            more: f.may(5, "more")?,
+        }
+    }
+    fn put_fields(m: Self, mut out: std.bytes.Bytes) fails { Fault } {
+        put_field(mut out, 1, m.request_id)?
+        put_field(mut out, 4, m.list)?
+        put_if(mut out, 5, m.more)?
+    }
+}
+
+/// `EVENT`
+/// Something changed. A gap in `view` or `live` means one was missed: read again. One change can take several of these, all with the same number: a block that moves between tabs changes both. Gather them until one comes without `more`, then apply them at once. What is between is no state the session was ever in. If the connection ends first, the number was never reached: drop them and read again. It names no server process. A connection never outlives the one in `HELLO_OK.server`, so every one of these is from that one. Each has exactly one of `view` and `live`, and `missed` has neither. A change to both kinds is sent as two, `view` first.
+@derive(Eq)
+pub struct server.EventSent {
+    /// The host it happened on.
+    pub host: HostKey,
+    /// The session it is about. Absent: the host's own lists.
+    pub session: Option<SessionKey> = .None,
+    /// The session's `view` after a stored change.
+    pub r#view: Option<u64> = .None,
+    /// The session's `live` after any other change, or the host's after any change to its lists.
+    pub live: Option<u64> = .None,
+    /// What changed.
+    pub event: Event,
+    /// What a creator says about its own event.
+    pub body: Option<Opaque> = .None,
+    /// Whether another with the same number, for the same session, follows.
+    pub more: Option<bool> = .None,
+    /// The operation that did it, so a client knows its own block even when this comes before `APPLIED`. Absent: no request did.
+    pub operation: Option<OperationId> = .None,
+}
+
+impl Message for server.EventSent {
+    fn name() -> str { "EVENT" }
+    fn byte() -> u8 { 0xdc }
+    fn from_fields(f: Fields) -> Self fails { Fault } {
+        server.EventSent {
+            host: f.must(4, "host")?,
+            session: f.may(5, "session")?,
+            r#view: f.may(6, "view")?,
+            live: f.may(7, "live")?,
+            event: f.must(8, "event")?,
+            body: f.may(9, "body")?,
+            more: f.may(10, "more")?,
+            operation: f.may(11, "operation")?,
+        }
+    }
+    fn put_fields(m: Self, mut out: std.bytes.Bytes) fails { Fault } {
+        put_field(mut out, 4, m.host)?
+        put_if(mut out, 5, m.session)?
+        put_if(mut out, 6, m.r#view)?
+        put_if(mut out, 7, m.live)?
+        put_field(mut out, 8, m.event)?
+        put_if(mut out, 9, m.body)?
+        put_if(mut out, 10, m.more)?
+        put_if(mut out, 11, m.operation)?
+    }
+}
