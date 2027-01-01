@@ -152,9 +152,11 @@ pub fn Host.start_with(mut h: Host, key: wire.BlockKey, run: wire.RunId, move an
         return h.later(.Own(.RunEnded { block: key, run, outcome, why: .Some("how to start it is not on record") }))
     }
     let with = h.starts_with(key, payload)
+    let drawn = h.sizes.wanted(key)
+    let (size, scale): (Option<wire.Size>, Option<u16>) = if drawn is .Some(d) { (.Some(d.size.clone()), d.scale) } else { (.None, .None) }
     let start = creator.Start {
         generation: now.generation, block: key, run, flavor: base_of(block.made_by), options: with.options.clone(), saved: with.saved.clone(),
-        size: h.sizes.wanted(key), contributed: contributed(block.made_by),
+        size, scale, contributed: contributed(block.made_by),
     }
     // Before what waited for it.
     if h.maker_at(block.made_by.creator, now.generation) is .Some(i) { h.makers[i].told.insert(0, .Start(start)) ?? {} }

@@ -26,6 +26,8 @@ pub enum Then {
     Announced { maker: u64, what: creator.AnnounceBlock, is_new: bool },
     /// What a program said is heard again, before anything else.
     Again { maker: u64, what: wire.FromCreator },
+    /// The same, and the program that had the block under `held` hears that it is another's.
+    TakenOver { maker: u64, what: wire.FromCreator, block: wire.BlockKey, held: wire.CreatorGeneration },
 }
 
 /// What came with a request and is not in it.
@@ -47,6 +49,8 @@ pub enum Later {
     NotTakenBack { block: wire.BlockKey, run: wire.RunId, generation: wire.CreatorGeneration },
     /// To run it again, as it ran when an earlier server ended.
     Again(wire.BlockKey),
+    /// The same for a run that its program, which was started for it, may have taken back.
+    AgainIfOver(wire.BlockKey, wire.RunId),
 }
 
 pub struct Kept {
@@ -68,6 +72,9 @@ pub fn Kept.new(journal: u64) -> Kept { Kept { journal, after: std.BTreeMap.new(
 
 /// Whether a change is on its way to the disk. What a client asks then waits.
 pub fn Host.is_busy(h: Host) -> bool { h.kept.pending is .Some(_) }
+
+/// Whether the change of this request is.
+pub fn Host.is_on_its_way(h: Host, operation: wire.OperationId) -> bool { if h.kept.pending is .Some(one) { one.done.operation == operation } else { false } }
 
 /// Whether anything is still to be done with the records or the store.
 pub fn Host.has_work(h: Host) -> bool { h.is_busy() || h.kept.owed > 0 || !h.kept.later.is_empty() }
@@ -126,6 +133,7 @@ pub fn Host.go_on(mut h: Host) {
             .Asks(client, ask) => h.ask(client, ask),
             .NotTakenBack { block, run, generation } => h.not_taken_back(block, run, generation),
             .Again(block) => h.review_for_itself(block),
+            .AgainIfOver(block, run) => if h.run_is_over(block, run) { h.review_for_itself(block) },
         }
     }
 }
@@ -192,7 +200,7 @@ pub fn Host.stored(mut h: Host, number: u64, move answer: store.Answer) {
     if h.kept.pending is .Some(one) { if one.number == number {
         let pending = one.clone()
         h.kept.pending = .None
-        if answer is .Failed(why) { h.was_not_kept(pending, why) } else { h.kept.journal += 1; h.landed(pending) }
+        if answer is .Failed(why) { h.was_not_kept(pending, why) } else { h.kept.journal += 1; h.landed(pending); h.yes_landed(pending.done.operation, .None) }
         h.go_on()
         return
     } }
@@ -212,7 +220,9 @@ pub fn Host.was_not_kept(mut h: Host, p: Pending, why: store.Error) {
     h.says_not_kept(p.then, why.text())
     let .Client { client, request_id } = p.then else { return }
     let code: wire.ErrorCode = if why is .Full(_) { .ResourceExhausted } else { .InternalError }
-    h.fails(client, request_id, .Some(p.done.operation), edge.No.new(code, "store", why.text()))
+    let no = edge.No.new(code, "store", why.text())
+    h.fails(client, request_id, .Some(p.done.operation), no)
+    h.yes_landed(p.done.operation, .Some(no))
 }
 
 /// The change is on the disk: who asked hears of it, then everybody, and then it is acted on.
@@ -265,7 +275,11 @@ pub fn Host.acts_on(mut h: Host, what: state.Happened, ask: state.Ask) {
             match state {
                 .Ended | .Failed => h.end_views(block, .Some(run), .RunEnded),
                 .Lost => h.end_views(block, .Some(run), .CreatorAway),
-                .Running => if !(ask is .RunResumed { .. }) { h.size_again(block) },
+                // Who has it again hears that with the answer.
+                .Running => if !(ask is .RunResumed { .. } || ask is .Op(.Open(_))) {
+                    h.tell_watched(block)
+                    h.size_again(block)
+                },
                 _ => {},
             }
             h.says_who_is_away([block])

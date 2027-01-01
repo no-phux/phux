@@ -23,6 +23,9 @@ priv fn new_bench(seed: str = "seed") -> Bench fails { wire.Fault, state.Refusal
     b
 }
 
+/// The store has what it was given, or could not take it.
+pub fn Bench.store_says(mut b: Bench, is_kept: bool) { for one in b.h.take_jobs() { b.h.stored(one.number, if is_kept { .Done } else { .Failed(.Full("no room")) }) } }
+
 pub fn Bench.settle(mut b: Bench) {
     while true {
         let jobs = b.h.take_jobs()

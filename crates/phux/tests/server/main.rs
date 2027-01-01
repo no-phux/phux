@@ -84,6 +84,7 @@ mod mission_board;
 mod moving;
 mod newer;
 mod no_server;
+mod numbers;
 mod open_url;
 mod organize;
 mod outlasts;

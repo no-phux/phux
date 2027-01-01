@@ -229,6 +229,7 @@ pub fn Host.list_done(mut h: Host, i: u64) {
     let expected = std.mem.take(mut h.makers[i].p.expected)
     h.makers[i].p.is_listed = true
     for at in expected { h.later(.NotTakenBack { block: at.0, run: at.1, generation }) }
+    h.runs_it_again(h.makers[i].name.clone())
     h.says_who_is_away(h.m.blocks_where({ b => b.made_by.creator == h.makers[i].name }))
     h.tells_released()
     h.goes_on_with(h.makers[i].name.clone())

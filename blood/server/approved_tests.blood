@@ -57,3 +57,25 @@ test "a no meanwhile counts, and the yes comes too late" {
     b.settle()
     assert b.h.m.blocks.len() == 0 && b.reason(owner)? != ""
 }
+
+test "who says yes hears of it once the store has the change" {
+    for is_kept in [true, false] {
+        let b = new_bench()?
+        let block = b.block(b.ours)?
+        let (owner, guest) = (b.owner(), b.guest([everywhere([.Inventory, .Observe], [.Terminate])]))
+        b.changes(guest, closes(.Block(block)))
+        let (operation, request_id) = b.next()
+        let yes = json_of("{\"id\":\"${b.waiting()[0].id}\",\"approve\":true}")
+        b.h.ask(owner, .BlockCall(client.BlockCall { request_id, to: .Host, method: "host.approve", args: yes, operation }))
+        // The records are as they were, the guest has no more than before, and nobody heard anything.
+        assert b.h.m.blocks.contains(block) && b.waiting().is_empty() && b.h.clients[b.h.at(guest) ?? 9].viewer.rights.holds()
+        let (told, heard) = (b.heard(owner)?, b.heard(guest)?)
+        assert told.results.is_empty() && told.done == 0 && told.fails.is_empty() && heard.done == 0 && heard.fails.is_empty()
+        b.store_says(is_kept)
+        b.settle()
+        assert b.h.m.blocks.contains(block) == !is_kept
+        if is_kept { assert b.reason(guest)? == "" && b.reason(owner)? == ""; continue }
+        let (no, why) = (b.heard(owner)?.fails, b.reason(guest)?)
+        assert why == "store" && no.len() == 1 && no[0].message.contains("approved, but not done")
+    }
+}

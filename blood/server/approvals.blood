@@ -41,7 +41,10 @@ priv struct Asking { id: wire.OperationId, client: u32, ask: wire.FromClient, he
 @derive(Copy)
 priv struct Listener { client: u32, request: u32, number: u32 }
 
-pub struct Approvals { pub patience: Patience = Patience {}, priv all: Vec<Asking> = [], priv times: u64 = 0, priv listeners: Vec<Listener> = [], priv last: u32 = 0 }
+/// A yes whose change is on its way to the disk. Who gave it hears what became of it.
+priv struct Landing { by: u32, ask: Use, operation: wire.OperationId }
+
+pub struct Approvals { pub patience: Patience = Patience {}, priv all: Vec<Asking> = [], priv times: u64 = 0, priv listeners: Vec<Listener> = [], priv last: u32 = 0, priv landing: Option<Landing> = .None }
 
 @derive(Copy, std.Json)
 priv struct ApprovalsAsked { seen: Option<u64> = .None }
@@ -157,7 +160,16 @@ pub fn Host.decides(mut h: Host, i: u64, ask: Use) fails { edge.No } {
         h.says_no_to(one, no)
         if asked.approve { fail not_done(no) }
     }
+    if one.head.operation is .Some(operation) { if h.is_on_its_way(operation) { h.approvals.landing = .Some(Landing { by, ask: ask.clone(), operation }); return } }
     if h.at(by) is .Some(now) { h.say_json(now, ask, "null") }
+}
+
+/// The store has a change, or could not take it.
+pub fn Host.yes_landed(mut h: Host, operation: wire.OperationId, why: Option<edge.No>) {
+    if h.approvals.landing is .Some(now) { if now.operation != operation { return } }
+    let .Some(one) = std.mem.take(mut h.approvals.landing) else { return }
+    let .Some(i) = h.at(one.by) else { return }
+    if why is .Some(no) { h.fails(one.by, one.ask.request_id, one.ask.operation, not_done(no)) } else { h.say_json(i, one.ask, "null") }
 }
 
 priv fn not_done(no: edge.No) -> edge.No { edge.No { outcome: .Failed, ..edge.No.new(.InternalError, "failed", "approved, but not done: ${no.message}") } }

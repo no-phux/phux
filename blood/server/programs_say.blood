@@ -217,9 +217,9 @@ priv fn Host.withdraws(mut h: Host, i: u64, m: creator.Withdraw) fails { Not } {
 priv fn Host.withdraws_external(mut h: Host, i: u64, m: creator.WithdrawExternal) fails { Not } {
     let why = m.why.known().cloned() ?? { fail not("nobody here knows why it goes") }
     let .Some(row) = h.m.externals.get_cloned(state.ExternalName { creator: h.makers[i].name.clone(), id: m.external.clone() }) else { return }
-    match h.kept_from(i, row.block)? {
+    match h.kept_from(i, row.block, .WithdrawExternal(m.clone()))? {
         .By(_) => fail not("another registration holds it"),
-        .HandsOver => return h.next(.Said { maker: h.makers[i].id, what: .WithdrawExternal(m.clone()), cost: 0 }),
+        .HandsOver => {},
         .Free => h.takes_out(row.block, why)?,
     }
 }

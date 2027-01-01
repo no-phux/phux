@@ -57,6 +57,8 @@ pub struct Starts {
     priv unnamed: Vec<wire.CreatorName> = [],
     priv all: Vec<Coming> = [],
     priv last: u32 = 0,
+    /// What ran when an earlier server ended, of programs that were started for it.
+    priv runs: Vec<(wire.BlockKey, wire.RunId)> = [],
 }
 
 priv fn Host.offer_of(h: Host, name: wire.CreatorName) -> Option<Offer> { h.starts.offers.find { o => o.name == name } }
@@ -110,7 +112,7 @@ pub fn Host.program_ended(mut h: Host, name: wire.CreatorName, why: Option<str>)
     if h.is_ready(name) { return }
     let waits = [one.number for one in h.starts.all if one.creators.contains(name)]
     // A plugin that was put back before its program had ended: what ran there goes on.
-    if waits.is_empty() { if was_unnamed && h.away().contains(name) { h.starts_program(name) }; return }
+    if waits.is_empty() { if was_unnamed && h.away().contains(name) { h.brings_back(name) }; return }
     if !was_fresh && why is .None { return h.starts_program(name) }
     for number in waits { h.fails_to_come(number, why ?? "${name.text()} was started and ended at once") }
 }
@@ -192,7 +194,36 @@ priv fn renamed(block: wire.NewBlock) -> wire.NewBlock {
 
 /// Programs that were here before, and what of theirs went on, are started again if they do not come by themselves.
 pub fn Host.programs_come_back(mut h: Host) {
-    for name in h.away() { h.starts_program(name) }
+    for name in h.away() { h.brings_back(name) }
+}
+
+priv fn Host.brings_back(mut h: Host, name: wire.CreatorName) {
+    h.starts.runs.append_move(h.runs_of(name))
+    h.starts_program(name)
+}
+
+priv fn Host.runs_of(h: Host, name: wire.CreatorName) -> Vec<(wire.BlockKey, wire.RunId)> {
+    let out: Vec<(wire.BlockKey, wire.RunId)> = []
+    h.m.blocks.for_each { key, row =>
+        if row.made_by.creator != name { return }
+        if row.run is .Some(run) { if state.may_run(run.state) { out.push((key, run.id)) } }
+    }
+    out
+}
+
+/// A program said everything that it has. What it was started for and does not have runs again.
+pub fn Host.runs_it_again(mut h: Host, name: wire.CreatorName) {
+    for one in h.runs_of(name) {
+        if !h.starts.runs.contains(one) { continue }
+        h.starts.runs.retain { it => it != one }
+        h.later(.AgainIfOver(one.0, one.1))
+    }
+}
+
+pub fn Host.run_is_over(h: Host, block: wire.BlockKey, run: wire.RunId) -> bool {
+    let .Some(row) = h.m.blocks.get_cloned(block) else { return false }
+    let .Some(now) = row.run else { return false }
+    now.id == run && !state.is_open(now.state)
 }
 
 /// Those that the server can start and that had a run when it ended.
