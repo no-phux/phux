@@ -253,7 +253,7 @@ fn report_ticket(minted: &Minted, json: bool) -> ExitCode {
 ///
 /// The workload registry could not be read or written. The error is the
 /// caller's to surface.
-pub(super) fn revoke_satellite(name: &str) -> Result<usize, String> {
+pub(crate) fn revoke_satellite(name: &str) -> Result<usize, String> {
     phux_edge::workload::WorkloadRegistry::revoke_satellite(
         &WorkloadPaths::from_env().registry,
         name,
