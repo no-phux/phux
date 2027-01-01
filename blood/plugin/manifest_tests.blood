@@ -30,6 +30,7 @@ test "what a manifest may not say" {
             ("[[creators]]\nname = \"phux.terminal\"\ncommand = [\"x\"]", "are for what is part of phux"),
             ("[[creators]]\nname = \"com.example.a\"\ncommand = [\"x\"]\nopens = [{ flavor = \"a\", schemes = [\"https://\"] }]", "is no scheme"),
             ("[[talks]]\nprovider = \"opencode\"\ncommand = [\"x\"]\nonly_reads = true", "reads these conversations itself"),
+            ("[[talks]]\nprovider = \"claude\"\ncommand = [\"x\"]\nonly_reads = true", "ok"),
             ("[[talks]]\nprovider = \"a\"\ncommand = [\"x\"]\nonly_reads = false", "same session open"),
             ("[[talks]]\nprovider = \"a\"\ncommand = [\"x\"]\nonly_reads = true\nenv = [\"PHUX_SOCKET\"]", "no variable"),
             ("[ui]\nentry = \"a.js\"\ncontract = \"0.1\"", "ok"),
