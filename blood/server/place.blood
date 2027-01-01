@@ -94,6 +94,11 @@ priv fn private_folder(dir: str) -> str needs { std.sys.Fs, std.os.Libc } fails 
     real
 }
 
+/// How far this is from fitting in the address of a socket. It is made in a folder beside the path first.
+priv fn bytes_over(dir: str, path: str) -> u64 {
+    std.num.max(path.len(), dir.len() + "/.bs01234567/s".len()).saturating_sub(std.os.UNIX_PATH_MAX)
+}
+
 /// Takes `named` for this server, unless another has it.
 pub fn Address.claim(named: str) -> Address needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.os.Libc } fails { Refused } {
     let path = if named.starts_with("/") { named.clone() } else { std.path.join(std.sys.Fs.resolve(".") ?? "", named) }
@@ -101,6 +106,8 @@ pub fn Address.claim(named: str) -> Address needs { std.sys.Fs, std.sys.Env, std
     let dir = if cut == 0 { "/" } else { path[..cut].clone() }
     if path[cut + 1..] == OLD_SOCKET { fail refused("a socket called `${OLD_SOCKET}` is one of phux 1.x, and so ${path} is") }
     if is_installed(std.sys.Fs.resolve(dir) ?? dir.clone()) { fail refused("refusing to use the production phux socket ${path} from a development build") }
+    let over = bytes_over(dir, path)
+    if over > 0 { fail refused("${path} is ${over} bytes too long for a socket on this system: name a shorter path with `--socket` or PHUX_SOCKET") }
     // Before anything is made beside it.
     if not_a_socket(path) is .Some(what) {
         fail refused("${path} is ${what}, not a socket; phux leaves it as it is: name another path with `--socket` or PHUX_SOCKET")
