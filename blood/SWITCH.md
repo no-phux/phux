@@ -32,7 +32,8 @@ It has two steps, each on its own word of the owner: `next` alone first, then `s
   it off, so that was only tried with a stand-in that hides them.
 - On a Mac: what a program copies comes to who is attached.
 - From a build of `next` with this phux back to the `stable` that people have, on Linux and on a Mac.
-- On a Mac: typing into TextEdit in a tile, and copying from it.
+- On a Mac: copying from TextEdit in a tile. On GitHub's Macs macOS asks something in front of it, and it takes no keys then. What
+  is typed into it does show there (run 53202566318).
 - On a Mac: programs that start late, and a build signed by Apple that keeps the permissions that a person gave.
 - On a Mac: a managed profile, whose rules bind this phux and its edge as they bind the one in Rust.
 - On a Mac: the time until a typed letter is seen, much output at once, and the signed log, each beside the phux that is out.
