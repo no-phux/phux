@@ -183,7 +183,7 @@ static _Noreturn void child(struct plan *p) {
     for (char **dir = p->folders; *dir != NULL && !there; dir++) {
         uint32_t at = (uint32_t)(dir - p->folders);
         there = chdir(*dir) == 0;
-        if (!there && p->strict && errno == EACCES) failed(3, 1);
+        if (!there && p->strict && at + 1 == p->own) failed(3, 1);
         if (!there && at < p->own) why = errno;
         if (there && at >= p->own && why != 0) is_elsewhere(p, why);
     }
@@ -219,8 +219,8 @@ static pid_t begin(struct plan *p, struct texts t, void (*child)(struct plan *))
     return pid;
 }
 
-// Starts a program. It runs in the first folder that it can enter. With `strict` it does not run when one before
-// that is there and withheld. When none of the first `own` can be entered, it says `note` and why, if there is one.
+// Starts a program. It runs in the first folder that it can enter. With `strict` it does not run when it
+// can enter none of the first `own`. Without, it says `note` and why then, if there is one.
 // `said` ends when the program is there; before that it has where it failed (1 the folder, 2 the program, 3 the
 // terminal) and errno.
 int phux_start(const uint8_t *argv, uint64_t argv_len, const uint8_t *env, uint64_t env_len, const uint8_t *folders,

@@ -55,7 +55,7 @@ priv fn Size.height(s: Size) -> u32 { std.num.min(s.rows.to_u32() * s.cell_h.to_
 pub struct Command {
     pub argv: Vec<str>,
     pub env: std.sys.EnvMap,
-    /// The first of them that it can enter. With `strict` it does not start when one before that is there and withheld.
+    /// The first of them that it can enter. With `strict` it does not start when that is none of its own.
     pub folders: Vec<str>,
     pub strict: bool = false,
     /// It was meant for one of the first so many. When it can enter none of them, it begins with this and why.
