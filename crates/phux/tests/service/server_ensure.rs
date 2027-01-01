@@ -480,15 +480,10 @@ fn blocked_log_open_is_bounded_by_the_overall_deadline() {
             .env(phux::ENSURE_TIMEOUT_ENV, ENSURE_TIMEOUT_SECS)
             .args(["server", "--ensure"]),
     );
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
     assert!(started.elapsed() < Duration::from_secs(6));
-    // One that writes its log beside all else answers in spite of it.
-    if output.status.success() {
-        assert!(UnixStream::connect(&fixture.socket).is_ok(), "{output:?}");
-    } else {
-        assert_eq!(output.status.code(), Some(1), "{output:?}");
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        assert!(stderr.contains(ENSURE_TIMEOUT_RENDERED), "{stderr}");
-    }
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains(ENSURE_TIMEOUT_RENDERED), "{stderr}");
     // A server that was started may wait for that log as well. Somebody who
     // reads it lets the server go on, and then it can be stopped.
     let reads = std::fs::OpenOptions::new()
