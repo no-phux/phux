@@ -231,6 +231,11 @@ set` from files or stdin, never command arguments.
 `packaging/sign-macos-desktop.sh --check-config` checks them before a build;
 missing credentials fail closed.
 
+A Mac gives its permissions, such as Screen Recording, to whoever meets the designated
+requirement of the app that asked. `packaging/keeps-permissions.sh` holds each signed
+program and app against the last stable release, and a build that would have to ask
+everyone again fails.
+
 ### Key rotation
 
 Clients and the installer
