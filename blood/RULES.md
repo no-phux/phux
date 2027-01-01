@@ -121,7 +121,7 @@ From edge/present. All of it is in edge/unseen_tests.
 | linked: a noisy stream costs nobody else anything | linked_tests for who looks, terminal/run/run_tests and turns_tests for who types |
 | linked: a carried run goes on here or in the next server; one that is late keeps no other | terminal/run/carry_tests, unheld_tests; the judge: upgrade |
 | linked: an ended run is let go with its block | linked_tests |
-| linked: what needs no storing goes on while the store fails | stuck_tests. What creators say of their runs, and what the server changes itself, is tried again each second, in its order |
+| linked: what needs no storing goes on while the store fails | stuck_tests. What creators say of their runs, and what the server changes itself, is tried again each second, in its order, and is down for when it happened. An upgrade tries it once more and is refused if that fails: upgrade_keeps_tests |
 
 ## Not looked at closely yet
 
