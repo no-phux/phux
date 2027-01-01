@@ -1,0 +1,99 @@
+namespace bphux.state
+
+priv fn rows_of(rows: [(str, u8)]) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.new()
+    b.push_u32_be(rows.len().to_u32())
+    for r in rows {
+        let one = std.bytes.Bytes.new()
+        bphux.put_text(mut one, r.0)
+        // What a later server may add is passed over.
+        one.push_bytes([r.1, 9, 9])
+        b.push_u32_be(one.len().to_u32())
+        b.push_bytes(one)
+    }
+    b
+}
+
+priv fn reply(request: u32, fields: [(u64, std.bytes.Bytes)]) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.new()
+    bphux.put_field(mut b, 1, bphux.be(request.to_u64(), 4))
+    for f in fields { bphux.put_field(mut b, f.0, f.1) }
+    b
+}
+
+priv fn said(s: str) -> std.bytes.Bytes { let b = std.bytes.Bytes.new(); b.push_str(s); b }
+
+/// The number of the question that waits.
+priv fn asked_as(c: Core) -> u32 { if c.looking is .Some(l) { l.request } else { 0 } }
+
+priv fn takes(mut c: Core, kind: u8, body: [u8]) -> bool { (try c.place_frame(kind, bphux.uint(body, 1).to_u32(), body)) is .Ok(_) }
+
+test "a folder comes back to who still waits for it" {
+    let c = a_core()
+    c.client.overlay = .Some(.Wait { text: "Listing" })
+    c.act(.ListFolder { path: "~", host: "" })
+    let old = asked_as(c)
+    c.act(.ListFolder { path: "/srv", host: "" })
+    let body = reply(old, [(2, said("/home/me")), (4, rows_of([]))])
+    assert takes(mut c, bphux.DIRECTORY_LISTING, body) && c.listed is .None
+    let now = reply(asked_as(c), [(2, said("/srv")), (3, said("/")), (4, rows_of([("a", 0), ("b", 1)])), (5, said("\x01"))])
+    assert takes(mut c, bphux.DIRECTORY_LISTING, now) && c.client.overlay is .None
+    let f = c.listed ?? { assert false; return }
+    assert f.path == "/srv" && f.parent == .Some("/") && f.entries == [("a", false), ("b", true)] && f.cut && f.refused is .None
+    c.listed = .None
+    c.act(.ListFolder { path: "/x", host: "" })
+    assert takes(mut c, bphux.DIRECTORY_LISTING, now) && c.listed is .None
+}
+
+test "a folder that cannot be listed says why, and so does silence" {
+    let c = a_core()
+    c.client.overlay = .Some(.Wait { text: "Listing" })
+    c.act(.ListFolder { path: "/root", host: "" })
+    let no = reply(asked_as(c), [(2, said("/root")), (6, said("\x01")), (7, said("denied"))])
+    assert takes(mut c, bphux.DIRECTORY_LISTING, no)
+    let f = c.listed ?? { assert false; return }
+    assert f.refused == .Some((1, "denied")) && f.path == "/root"
+    c.listed = .None
+    c.client.overlay = .Some(.Wait { text: "Listing" })
+    c.act(.ListFolder { path: "/root", host: "" })
+    assert c.wake() == .Some(ANSWER_NS)
+    c.now_ns = ANSWER_NS
+    c.settle()
+    assert c.listed is .Some { value } && value.refused is .Some(why) && why.1 == "the server did not answer"
+}
+
+test "found paths fill the list that asked for them" {
+    let c = a_core()
+    let list: Overlay = .Paths { pane: at(1), root: "/s", query: "ma", cursor: 2, chosen: 3, found: .None }
+    c.client.overlay = .Some(list)
+    c.act(.FindPaths { root: "/s", query: "ma", host: "" })
+    let body = reply(asked_as(c), [(2, said("/s")), (3, said("/")), (4, rows_of([("/s/main.c", 0), ("/s/man", 1)])), (5, said("\x01"))])
+    assert takes(mut c, bphux.PATH_RESULTS, body)
+    assert c.client.overlay is .Some(.Paths { chosen, found, .. }) && chosen == 0 && found is .Some(f) && f.rows == [("/s/main.c", 0), ("/s/man", 1)] && f.status == 1
+    c.act(.FindPaths { root: "/s", query: "mai", host: "" })
+    let no = reply(asked_as(c), [(2, said("/s")), (6, said("\x01"))])
+    assert takes(mut c, bphux.PATH_RESULTS, no)
+    assert c.client.overlay is .Some(.Paths { found, .. }) && found is .Some(f) && f.refused == "the server refused"
+}
+
+test "the server lists folders, and one that cannot says why" {
+    let c = met()?
+    let _ = gone_out(mut c)
+    c.act(.Browse { path: "" })
+    let out = gone_out(mut c)
+    assert out.len() == 1 && out[0].0 == bphux.server.BLOCK_READ && (bphux.field(out[0].1, 4) ?? b"") == b"\"host\""
+    assert (bphux.field(out[0].1, 5) ?? b"") == b"host.folder"
+    let said = std.bytes.Bytes.new()
+    said.push_bytes(b"\x00\x0chost.reply/1")
+    bphux.put_field(mut said, 1, num(0, 4))
+    bphux.put_field(mut said, 2, b"/home/me")
+    bphux.put_field(mut said, 4, b"\x00\x00\x00\x01\x00\x00\x00\x08\x00\x00\x00\x03src\x00")
+    c.apply(bphux.server.BLOCK_RESULT, frame([(1, (bphux.field(out[0].1, 1) ?? b"").to_vec()), (4, said.view_of().to_vec())]))?
+    let .Some(got) = std.mem.take(mut c.browsed) else { assert false; return }
+    assert got.0.is_empty() && got.1.entries.len() == 1 && got.1.entries[0].0 == "src" && c.client.home == "/home/me"
+    c.act(.Browse { path: "/x" })
+    let again = gone_out(mut c)
+    c.apply(bphux.ERROR, frame([(1, (bphux.field(again[0].1, 1) ?? b"").to_vec()), (2, num(7, 2)), (3, b"not here".to_vec())]))?
+    let .Some(no) = std.mem.take(mut c.browsed) else { assert false; return }
+    assert no.1.refused == .Some((3, "not here"))
+}

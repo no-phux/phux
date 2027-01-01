@@ -1,0 +1,455 @@
+//! Pictures of a screen of a Mac or a window on it, and hands on it.
+//!
+//! It is filmed by `phux-screen`: macOS says when something changed. A look is a
+//! picture of that film too, so that a place in it is a place in what others see.
+
+mod hands;
+
+use std::fs::File;
+use std::io::{Error, Result, Write as _};
+use std::os::fd::OwnedFd;
+use std::process::{Command, Stdio};
+use std::sync::{Arc, Mutex, PoisonError, mpsc as line};
+use std::time::{Duration, Instant};
+
+use core_graphics::display::CGDisplay;
+use phux_screen::{Film, Of, Picture};
+use tokio::sync::mpsc;
+use tokio::task::AbortHandle;
+
+use self::hands::Hands;
+use super::keys::Act;
+use super::{desktop, tree};
+use crate::declare::JPEG;
+
+/// When nothing changes it is looked this often whether it is still what is shown.
+const LOOKS_EVERY: Duration = Duration::from_millis(100);
+/// How long a film may be without its first picture, as when macOS asks the person
+/// something first.
+const BEGINS_WITHIN: Duration = Duration::from_secs(2);
+/// How many pictures of a screen macOS makes in a second at most, and how long
+/// one is: enough to read what is on a dense display.
+const RATE: u32 = 30;
+const LONGEST: usize = 2560;
+/// How well a JPEG keeps small text.
+const QUALITY: f64 = 0.8;
+/// What is shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Target {
+    /// A screen; the main one is the first.
+    Screen(usize),
+    /// The front window of this program.
+    Program(i32),
+    /// This window of that program, and no other.
+    Window(u32, i32),
+}
+
+/// Why there is no picture, for whoever waits for one. macOS says of a screen that
+/// is asleep that it is locked too, whether or not it asks for a password.
+pub(crate) fn nothing() -> &'static str {
+    if CGDisplay::main().is_asleep() {
+        "The screen of that Mac is asleep. Wake it, and unlock it if it asks."
+    } else if phux_screen::is_locked() {
+        "That Mac is locked. Unlock it to see this."
+    } else {
+        "macOS gives no picture of this now. It may be minimized or on another space."
+    }
+}
+
+impl Target {
+    /// Whose windows those are.
+    pub(crate) const fn pid(self) -> Option<i32> {
+        match self {
+            Self::Screen(_) => None,
+            Self::Program(pid) | Self::Window(_, pid) => Some(pid),
+        }
+    }
+}
+
+/// What a shot was asked for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Why {
+    /// The film: as soon as something changed.
+    Film,
+    /// Somebody asked for a picture of now.
+    Look,
+}
+
+/// A picture.
+#[derive(Debug)]
+pub(crate) struct Shot {
+    picture: Picture,
+    pub(crate) width: u32,
+    pub(crate) height: u32,
+}
+
+/// The film, while somebody looks, and the number of the last picture
+/// that was taken of it.
+#[derive(Debug, Default)]
+struct Filming {
+    film: Option<Arc<Film>>,
+    last: u64,
+}
+
+/// A shot, or `None` when there is none now.
+pub(crate) type Taken = (Why, Option<Shot>);
+
+/// Where it is on the desktop, in points, and whose it is.
+#[derive(Debug, Clone, Copy)]
+struct Place {
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+    of: Of,
+    /// Nothing lies over it.
+    in_front: bool,
+}
+
+impl Place {
+    fn has(&self, (x, y): (f64, f64)) -> bool {
+        (self.x..self.x + self.width).contains(&x) && (self.y..self.y + self.height).contains(&y)
+    }
+}
+
+/// What the hands do.
+#[derive(Debug)]
+enum Does {
+    Acts(Vec<Act>),
+    /// To this part of the width and of the height.
+    Points(f64, f64),
+    Button(u32, bool),
+    /// By so many points.
+    Turns(f64, f64),
+    /// The left button, at this point of the desktop.
+    Clicks(f64, f64),
+}
+
+#[derive(Debug)]
+pub(crate) struct Screen {
+    target: Target,
+    filming: Arc<Mutex<Filming>>,
+    film: Option<AbortHandle>,
+    looks: bool,
+    takes: mpsc::UnboundedSender<Result<Taken>>,
+    shots: mpsc::UnboundedReceiver<Result<Taken>>,
+    hands: line::Sender<Does>,
+}
+
+impl Shot {
+    /// The picture in each of `formats`, all with one pixel of `every` so many in
+    /// both directions, or of more: one that phux would not take is made smaller. It
+    /// says of how many.
+    pub(crate) fn files(&self, formats: &[&str], mut every: u32) -> Result<(u32, Vec<Vec<u8>>)> {
+        loop {
+            let file = |format: &&str| {
+                if *format == JPEG {
+                    self.picture.jpeg(QUALITY, every)
+                } else {
+                    self.picture.png(every)
+                }
+            };
+            let files = formats.iter().map(file).collect::<Result<Vec<_>>>()?;
+            if files.iter().all(|file| file.len() <= phux_tile::LARGEST) {
+                return Ok((every, files));
+            }
+            every *= 2;
+        }
+    }
+}
+
+/// The window that is meant, what is seen of it, and whether that is the front one
+/// of all.
+pub(crate) struct Shown {
+    pub(crate) meant: phux_screen::Window,
+    /// A dialog that hangs on it, while there is one, as nothing else answers then.
+    pub(crate) seen: phux_screen::Window,
+    in_front: bool,
+}
+
+/// `None` when nothing of it is seen.
+pub(crate) fn window(target: Target) -> Option<Shown> {
+    // The front one of all is the first.
+    let all = phux_screen::windows();
+    let at = all.iter().position(|one| match target {
+        Target::Screen(_) => false,
+        Target::Program(pid) => one.pid == pid,
+        Target::Window(id, _) => one.id == id,
+    })?;
+    let (over, meant) = (all.get(..at)?, all.get(at)?);
+    let mut over = over.iter();
+    let dialog = over.position(|one| one.pid == meant.pid && tree::hangs(one, meant));
+    let at = dialog.unwrap_or(at);
+    Some(Shown {
+        meant: meant.clone(),
+        seen: all.get(at)?.clone(),
+        in_front: at == 0,
+    })
+}
+
+/// Where the target is now, or `None` when it shows nothing, as a screen that is
+/// asleep. An error: it is gone. This waits.
+fn place(target: Target) -> Result<Option<Place>> {
+    if let Target::Screen(number) = target {
+        return Ok(screen(number));
+    }
+    if target.pid().is_none_or(|pid| !desktop::runs(pid)) {
+        return Err(Error::other("the program ended"));
+    }
+    Ok(window(target).map(|Shown { seen, in_front, .. }| Place {
+        x: seen.x,
+        y: seen.y,
+        width: seen.width,
+        height: seen.height,
+        of: Of::window(&seen),
+        in_front,
+    }))
+}
+
+/// Which screen that is, or `None` when it is asleep or gone.
+fn display(number: usize) -> Option<u32> {
+    let all = CGDisplay::active_displays().unwrap_or_default();
+    all.get(number).copied()
+}
+
+fn screen(number: usize) -> Option<Place> {
+    let id = display(number)?;
+    let bounds = CGDisplay::new(id).bounds();
+    Some(Place {
+        x: bounds.origin.x,
+        y: bounds.origin.y,
+        width: bounds.size.width,
+        height: bounds.size.height,
+        of: Of::screen(id),
+        in_front: true,
+    })
+}
+
+impl Filming {
+    /// The film of that, begun if there is none, or `None` when macOS makes none.
+    fn film(&mut self, of: Of) -> Option<Arc<Film>> {
+        self.film.take_if(|film| film.what() != of);
+        if self.film.is_none() {
+            let film = Film::of(of, RATE, LONGEST);
+            // It may have gone to sleep, or the person said no. It is tried again.
+            let film = film.inspect_err(|why| tracing::warn!(%why, "it is not filmed"));
+            self.film = Some(Arc::new(film.ok()?));
+            self.last = 0;
+        }
+        self.film.clone()
+    }
+}
+
+/// The next picture: of now, or once something `changed`. An error: it is gone.
+fn films(
+    target: Target,
+    why: Why,
+    changed: bool,
+    filming: &Mutex<Filming>,
+    goes_on: impl Fn() -> bool,
+) -> Result<Taken> {
+    let began = Instant::now();
+    let locks = || filming.lock().unwrap_or_else(PoisonError::into_inner);
+    while goes_on() {
+        let place = place(target)?;
+        let mut now = locks();
+        let Some(film) = place.and_then(|place| now.film(place.of)) else {
+            return Ok((why, None));
+        };
+        let after = if changed { now.last } else { 0 };
+        drop(now);
+        match film.next(after, LOOKS_EVERY) {
+            Ok(Some((count, picture))) => {
+                if why == Why::Film {
+                    locks().last = count;
+                }
+                let (width, height) = picture.sides();
+                let shot = Shot {
+                    picture,
+                    width,
+                    height,
+                };
+                return Ok((why, Some(shot)));
+            }
+            Ok(None) if after == 0 && began.elapsed() > BEGINS_WITHIN => return Ok((why, None)),
+            Ok(None) => {}
+            Err(ended) => {
+                tracing::debug!(%ended, "a film ended");
+                locks().film = None;
+                return Ok((why, None));
+            }
+        }
+    }
+    // Nobody looks any more, and it may have begun only now.
+    locks().film = None;
+    Ok((why, None))
+}
+
+impl Screen {
+    /// See `target`, and have hands on it.
+    pub(crate) fn of(target: Target) -> Result<Self> {
+        if place(target)?.is_none() && matches!(target, Target::Screen(_)) {
+            return Err(Error::other("there is no such screen, or it is asleep"));
+        }
+        let (takes, shots) = mpsc::unbounded_channel();
+        let (hands, does) = line::channel();
+        std::thread::spawn(move || {
+            let mut hands = Hands::of(target);
+            while let Ok(what) = does.recv() {
+                if let Err(why) = hands.does(what) {
+                    tracing::warn!(%why, "something was not done in a window");
+                }
+            }
+        });
+        Ok(Self {
+            target,
+            filming: Arc::default(),
+            film: None,
+            looks: false,
+            takes,
+            shots,
+            hands,
+        })
+    }
+
+    /// Wait for the next shot. An error: what it shows is gone.
+    pub(crate) async fn next(&mut self) -> Result<Taken> {
+        let taken = self.shots.recv().await;
+        let taken = taken.unwrap_or_else(|| Err(Error::other("nobody takes pictures")))?;
+        match taken.0 {
+            Why::Film => self.film = None,
+            Why::Look => self.looks = false,
+        }
+        Ok(taken)
+    }
+
+    /// Ask for a shot, of now or once something `changed`. [`Self::next`] has it.
+    #[expect(
+        clippy::unnecessary_wraps,
+        reason = "on Linux the compositor may be gone"
+    )]
+    pub(crate) fn shoot(&mut self, why: Why, changed: bool) -> Result<()> {
+        let is_asked = match why {
+            Why::Film => self.film.is_some(),
+            Why::Look => std::mem::replace(&mut self.looks, true),
+        };
+        if is_asked {
+            return Ok(());
+        }
+        let (target, to) = (self.target, self.takes.clone());
+        let filming = Arc::clone(&self.filming);
+        let (is_wanted, ends) = line::channel::<()>();
+        let task = tokio::spawn(async move {
+            // Dropped when the film is cut, which the thread then hears.
+            let _is_wanted = is_wanted;
+            let goes_on = move || matches!(ends.try_recv(), Err(line::TryRecvError::Empty));
+            let films = move || films(target, why, changed, &filming, goes_on);
+            let taken = tokio::task::spawn_blocking(films);
+            let taken = taken.await.unwrap_or_else(|why| Err(Error::other(why)));
+            let _ = to.send(taken);
+        });
+        if why == Why::Film {
+            self.film = Some(task.abort_handle());
+        }
+        Ok(())
+    }
+
+    /// Wait no longer for one of the film.
+    #[expect(
+        clippy::unnecessary_wraps,
+        reason = "on Linux the compositor may be gone"
+    )]
+    pub(crate) fn cut(&mut self) -> Result<()> {
+        if let Some(film) = self.film.take() {
+            film.abort();
+        }
+        Ok(())
+    }
+
+    /// Nobody looks at the film. macOS then stops telling the person that their
+    /// screen is seen.
+    pub(crate) fn rests(&mut self) -> Result<()> {
+        self.cut()?;
+        // Who has the lock may be waiting for macOS, and lets go of it by itself.
+        if !self.looks
+            && let Ok(mut now) = self.filming.try_lock()
+        {
+            now.film = None;
+        }
+        Ok(())
+    }
+
+    fn does(&self, what: Does) -> Result<()> {
+        self.hands.send(what).map_err(Error::other)
+    }
+
+    /// Put the pointer at this pixel, of a picture of that size.
+    pub(crate) fn points(&self, (x, y): (u32, u32), (width, height): (u32, u32)) -> Result<()> {
+        let part = |at: u32, of: u32| f64::from(at.min(of.max(1) - 1)) / f64::from(of.max(1));
+        self.does(Does::Points(part(x, width), part(y, height)))
+    }
+
+    /// Click at this point of the desktop.
+    pub(crate) fn clicks_at(&self, x: f64, y: f64) -> Result<()> {
+        self.does(Does::Clicks(x, y))
+    }
+
+    /// The left button is 0, the right one 1, the middle one 2.
+    pub(crate) fn button(&self, number: u32, is_down: bool) -> Result<()> {
+        self.does(Does::Button(number, is_down))
+    }
+
+    /// Scroll by so many points, down and to the right.
+    pub(crate) fn wheel(&self, dx: f64, dy: f64) -> Result<()> {
+        self.does(Does::Turns(dx, dy))
+    }
+
+    /// Turn the wheel by one notch, down or to the right.
+    pub(crate) fn notch(&self, is_level: bool, by: i32) -> Result<()> {
+        let far = 40.0 * f64::from(by);
+        let (dx, dy) = if is_level { (far, 0.0) } else { (0.0, far) };
+        self.wheel(dx, dy)
+    }
+
+    /// Do these on the keyboard.
+    pub(crate) fn acts(&self, acts: &[Act]) -> Result<()> {
+        self.does(Does::Acts(acts.to_vec()))
+    }
+
+    /// Have `text` in the clipboard of this Mac.
+    #[expect(
+        clippy::unused_self,
+        clippy::needless_pass_by_value,
+        reason = "on Linux each screen has its own, which keeps it"
+    )]
+    pub(crate) fn copies(&self, text: String) -> Result<()> {
+        let mut copies = Command::new("/usr/bin/pbcopy")
+            .env("LC_CTYPE", "UTF-8")
+            .stdin(Stdio::piped())
+            .spawn()?;
+        if let Some(mut to) = copies.stdin.take() {
+            to.write_all(text.as_bytes())?;
+        }
+        copies.wait().map(drop)
+    }
+
+    /// Where the text comes out that was copied last. A Mac does not say what is
+    /// only marked.
+    #[expect(clippy::unused_self, reason = "on Linux each screen has its own")]
+    pub(crate) fn copied(&self) -> Result<Option<File>> {
+        let mut pastes = Command::new("/usr/bin/pbpaste")
+            .env("LC_CTYPE", "UTF-8")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .spawn()?;
+        let from = pastes.stdout.take();
+        std::thread::spawn(move || pastes.wait());
+        Ok(from.map(|from| File::from(OwnedFd::from(from))))
+    }
+}
+
+impl Drop for Screen {
+    fn drop(&mut self) {
+        self.cut().ok();
+    }
+}

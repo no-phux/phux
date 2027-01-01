@@ -1,0 +1,157 @@
+/// The keyboard in the sidebar and the agents filter.
+namespace bphux.input
+
+priv const FILTER_KEYS: str = "[keybindings.global]\n\"F1\" = \"agents-filter\"\n\"F2\" = { action = \"agents-filter\", scope = \"needs-you\" }\n\"F3\" = { action = \"agents-filter\", host = \"next\" }\n"
+
+/// The terminal wide enough for a sidebar.
+pub fn Rig.wide(config: str) -> Rig {
+    let r = Rig.new(config)
+    r.core.client.cols = 120
+    r.core.client.rows = 40
+    r
+}
+
+/// What the cursor stands on.
+pub fn Rig.stop(r: Rig) -> str {
+    let .Some(o) = r.core.client.overlay else { return "none" }
+    let .SidebarCursor { row } = o else { return "another overlay" }
+    for t in r.screen.side_stops(r.core.client) {
+        if t.0 != row { continue }
+        return match t.1 {
+            .Tab { index } => "tab ${index}", .Session { name } => "session ${name}", .Button { action } => action.clone(),
+            .Pane { pane, .. } => pane.address(), _ => "other",
+        }
+    }
+    "no row"
+}
+
+test "focus-sidebar opens the sidebar on the tab in view, and its keys stay out of the pane" {
+    let r = Rig.wide("")
+    r.core.act(.SelectTab { index: 1 })
+    r.send("\x01e")
+    assert r.core.client.sidebar
+    std.test.assert_eq("at ${r.stop()}", r.stop(), "tab 1")
+    r.send("k")
+    std.test.assert_eq("up ${r.stop()}", r.stop(), "tab 0")
+    r.send("k\x1b[A")
+    r.send("jx")
+    std.test.assert_eq("typed ${r.typed()}", r.typed(), "")
+    r.send("\x1b")
+    r.wait(100)
+    std.test.assert_eq("after ${r.stop()}", r.stop(), "none")
+    assert r.core.client.sidebar
+}
+
+test "Enter in the sidebar does what a click on the row does" {
+    let r = Rig.wide("")
+    r.send("\x01e")
+    std.test.assert_eq("at ${r.stop()}", r.stop(), "tab 0")
+    r.send("j\r")
+    assert r.core.client.active == 1 && r.core.client.overlay is .None
+    r.send("\x01ej")
+    std.test.assert_eq("at ${r.stop()}", r.stop(), "session two")
+    r.send("\r")
+    assert r.did.any({ a => if a is .SwitchSession { name } { name == "two" } else { false } })
+}
+
+test "the cursor stops at both ends" {
+    let r = Rig.wide("")
+    r.send("\x01e")
+    for _ in 0..60u64 { r.send("j") }
+    std.test.assert_eq("last ${r.stop()}", r.stop(), "new-tab")
+    for _ in 0..60u64 { r.send("k") }
+    std.test.assert_eq("first ${r.stop()}", r.stop(), "agent-fleet")
+}
+
+test "a row that goes leaves the cursor on one that is there" {
+    let r = Rig.wide("")
+    r.core.act(.SelectTab { index: 1 })
+    r.send("\x01ej")
+    r.core.client.sessions.truncate(1)
+    r.send("")
+    assert r.stop() != "no row" && r.stop() != "none"
+}
+
+test "where the sidebar does not fit it says so" {
+    let r = Rig.wide("")
+    r.core.client.cols = 30
+    r.send("\x01e")
+    assert r.core.client.overlay is .None
+    std.test.assert_eq("said ${r.said()}", r.said(), "no room for the sidebar")
+}
+
+test "agents-filter goes round, or to the scope it names" {
+    let r = Rig.wide(FILTER_KEYS)
+    for want in [bphux.state.AgentScope.Session, .NeedsYou, .All] {
+        r.send(F1)
+        assert r.core.client.agents_shown == want
+    }
+    r.send(F2)
+    assert r.core.client.agents_shown == .NeedsYou
+    for want in ["here", ""] {
+        r.send(F3)
+        std.test.assert_eq("on", r.core.client.agents_on, want)
+        assert r.core.client.agents_shown == .NeedsYou
+    }
+    for (host, want) in [("local", "here"), ("all", ""), ("edge", "edge")] {
+        let r = Rig.wide("[keybindings.global]\n\"F1\" = { action = \"agents-filter\", host = \"${host}\" }\n")
+        r.send(F1)
+        std.test.assert_eq(host, r.core.client.agents_on, want)
+    }
+}
+
+test "toggle-project-group folds the project it names" {
+    let r = Rig.wide("[keybindings.global]\n\"F1\" = { action = \"toggle-project-group\", project = \"github.com/a/b\" }\n\"F2\" = \"toggle-project-group\"\n")
+    r.send("\x1bOP")
+    assert r.core.client.collapsed == ["github.com/a/b"]
+    r.send("\x1bOP")
+    assert r.core.client.collapsed.is_empty()
+    r.send("\x1bOQ")
+    std.test.assert_eq("said ${r.said()}", r.said(), "toggle-project-group without a project is not in this client yet")
+}
+
+priv fn Rig.moves(r: Rig) -> str {
+    let out = ""
+    for a in r.did { if a is .MoveSession { id, onto } { out.push("${id}>${onto} ") } }
+    out
+}
+
+/// Where a session's row is on the terminal.
+priv fn Rig.row_of(r: Rig, name: str) -> (u64, u64) {
+    for y in 0..r.core.client.rows { if is_session(r.screen.hit(r.core.client, 4, y), name) { return (4, y) } }
+    (0, 0)
+}
+
+test "a session is dragged over another, and a press without a drag goes to it" {
+    let r = Rig.wide("")
+    r.core.act(.ToggleSidebar)
+    let (one, two) = (r.core.client.sessions[0].id, r.core.client.sessions[1].id)
+    let (from, to) = (r.row_of("one"), r.row_of("two"))
+    r.send("${sgr(0, from.0, from.1, true)}${sgr(32, to.0, to.1, true)}")
+    std.test.assert_eq("lit ${r.stop()}", r.stop(), "session two")
+    r.send(sgr(0, to.0, to.1, false))
+    assert r.moves() == "${one}>${two} " && r.core.client.overlay is .None && !r.did.any({ a => a is .SwitchSession { .. } })
+    // Out over the panes and up there: nothing. Neither when it comes back.
+    r.drag(0, from, (90, 10))
+    r.send("${sgr(0, to.0, to.1, true)}${sgr(32, 90, 10, true)}${sgr(0, to.0, to.1, false)}")
+    assert r.moves() == "" && !r.did.any({ a => a is .SwitchSession { .. } })
+    r.press(0, to.0, to.1)
+    assert r.did.any({ a => if a is .SwitchSession { name } { name == "two" } else { false } })
+}
+
+test "Shift with an arrow moves the session under the cursor, which stays on it" {
+    let r = Rig.wide("")
+    r.send("\x01e")
+    for _ in 0..60u64 { if r.stop() != "session one" { r.send("k") } }
+    let (one, two) = (r.core.client.sessions[0].id, r.core.client.sessions[1].id)
+    r.send("\x1b[1;2A")
+    assert r.moves() == ""
+    r.send("\x1b[1;2B")
+    assert r.moves() == "${one}>${two} "
+    r.core.client.sessions[0].place = 1
+    r.core.client.sessions[1].place = 0
+    r.send("")
+    std.test.assert_eq("at ${r.stop()}", r.stop(), "session one")
+    r.send("K")
+    assert r.moves() == "${one}>${two} "
+}

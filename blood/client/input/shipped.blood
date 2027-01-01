@@ -1,0 +1,101 @@
+/// phux's shipped keys: crates/phux-config/src/default/keybindings.toml without its comments, which would
+/// only make the web module larger. A test compares the two.
+namespace bphux.input
+
+pub const SHIPPED_KEYS: str = r#"
+[keybindings]
+prefix = "C-a"
+defaults = true
+which-key = true
+which-key-delay-ms = 400
+copy-mode-stay = false
+[keybindings.prefix-table]
+'"' = { action = "split-pane", direction = "horizontal" }
+"%" = { action = "split-pane", direction = "vertical" }
+"|" = { action = "split-pane", direction = "vertical" }
+"-" = { action = "split-pane", direction = "horizontal" }
+"x" = "kill-pane"
+"X" = "close-tab"
+"h" = { action = "focus-direction", direction = "left" }
+"j" = { action = "focus-direction", direction = "down" }
+"k" = { action = "focus-direction", direction = "up" }
+"l" = { action = "focus-direction", direction = "right" }
+"o" = "next-pane"
+";" = "previous-pane"
+"=" = "last-pane"
+"i" = "display-panes"
+"}" = "next-split-tab"
+"{" = "previous-split-tab"
+"z" = "toggle-zoom"
+"b" = "toggle-sidebar"
+"e" = "focus-sidebar"
+"[" = "copy-mode"
+"c" = "new-tab"
+"n" = "next-tab"
+"p" = "previous-tab"
+"t" = "last-tab"
+"Tab" = "next-tab"
+"0" = { action = "select-tab", index = 0 }
+"1" = { action = "select-tab", index = 1 }
+"2" = { action = "select-tab", index = 2 }
+"3" = { action = "select-tab", index = 3 }
+"4" = { action = "select-tab", index = 4 }
+"5" = { action = "select-tab", index = 5 }
+"6" = { action = "select-tab", index = 6 }
+"7" = { action = "select-tab", index = 7 }
+"8" = { action = "select-tab", index = 8 }
+"9" = { action = "select-tab", index = 9 }
+"<" = { action = "move-tab", delta = -1 }
+">" = { action = "move-tab", delta = 1 }
+"G" = "go-to-directory"
+"F" = "find-path"
+"," = "rename-tab"
+"$" = "rename-session"
+"Space" = "command-palette"
+":" = "command-palette"
+"?" = "command-palette"
+"w" = "tab-picker"
+"s" = "session-picker"
+"A" = "agent-fleet"
+"a" = "agents-filter"
+"q" = "next-attention"
+"Q" = "return-from-attention"
+"v" = "next-unseen"
+"S" = "settings"
+"O" = "organize"
+"B" = "report-bug"
+"C" = "new-session"
+"T" = "new-worktree"
+"U" = "url-picker"
+"N" = "next-session"
+"P" = "previous-session"
+")" = "last-session"
+"d" = "detach"
+"W" = "take-input"
+"g" = "give-input"
+"f" = { action = "signal-terminal", signal = "freeze" }
+"u" = { action = "signal-terminal", signal = "resume" }
+"y" = "sync-panes"
+"H" = { action = "resize-pane", direction = "left",  amount = 5 }
+"J" = { action = "resize-pane", direction = "down",  amount = 5 }
+"K" = { action = "resize-pane", direction = "up",    amount = 5 }
+"L" = { action = "resize-pane", direction = "right", amount = 5 }
+"R" = { action = "enter-mode", name = "resize" }
+[keybindings.global]
+[keybindings.modes.resize]
+"h" = { action = "resize-pane", direction = "left",  amount = 1 }
+"j" = { action = "resize-pane", direction = "down",  amount = 1 }
+"k" = { action = "resize-pane", direction = "up",    amount = 1 }
+"l" = { action = "resize-pane", direction = "right", amount = 1 }
+"Left" = { action = "resize-pane", direction = "left",  amount = 1 }
+"Down" = { action = "resize-pane", direction = "down",  amount = 1 }
+"Up" = { action = "resize-pane", direction = "up",    amount = 1 }
+"Right" = { action = "resize-pane", direction = "right", amount = 1 }
+"H" = { action = "resize-pane", direction = "left",  amount = 5 }
+"J" = { action = "resize-pane", direction = "down",  amount = 5 }
+"K" = { action = "resize-pane", direction = "up",    amount = 5 }
+"L" = { action = "resize-pane", direction = "right", amount = 5 }
+"Enter" = "exit-mode"
+[keybindings.mode-options.resize]
+exclusive = true
+"#

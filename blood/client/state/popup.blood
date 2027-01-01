@@ -1,0 +1,24 @@
+/// One command in a box over the panes: `popup`, or a plugin's. Its terminal is in no tab.
+namespace bphux.state
+
+pub struct Popup { pub pane: PaneId, pub title: str }
+
+/// The cells of the box and of the terminal inside its border: four fifths of `area`, but at least
+/// 24 by 8 where there is room.
+pub fn popup_box(area: Rect) -> (Rect, Rect) {
+    let w = std.num.min(std.num.max(area.w * 4 / 5, 24), area.w)
+    let h = std.num.min(std.num.max(area.h * 4 / 5, 8), area.h)
+    let outer = Rect { x: area.x + (area.w - w) / 2, y: area.y + (area.h - h) / 2, w, h }
+    let inner = Rect { x: outer.x + std.num.min(w, 1), y: outer.y + std.num.min(h, 1), w: w - std.num.min(w, 2), h: h - std.num.min(h, 2) }
+    (outer, inner)
+}
+
+pub fn Core.is_popup(c: Core, id: PaneId) -> bool { if c.client.popup is .Some(p) { p.pane == id } else { false } }
+
+/// Keeps the terminal as large as the box.
+pub fn Core.fit_popup(mut c: Core) {
+    let .Some(p) = c.client.popup else { return }
+    let r = popup_box(c.area).1
+    if r.w < 1 || r.h < 1 { return }
+    c.fit([Spot { pane: p.pane.clone(), rect: r }])
+}

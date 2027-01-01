@@ -1,0 +1,106 @@
+/// A client with a tab of panes, the real `Core` and the real `Screen` around an `Input`: what is
+/// typed goes in as bytes, and what the client is then is what a test looks at.
+namespace bphux.input
+
+pub struct Rig { core: bphux.state.Core, screen: bphux.screen.Screen, input: Input, now: u64 = 1000000000, did: Vec<bphux.state.Action> = [], asked: Vec<(bphux.state.PaneId, bphux.state.Question)> = [] }
+
+priv fn pid(n: u32) -> bphux.state.PaneId { bphux.state.PaneId.local(n) }
+
+/// Panes 1 and 2 side by side in 81 columns, the first focused, and pane 3 in a tab of its own.
+pub fn Rig.new(config: str) -> Rig {
+    Rig.in_tabs(config, [[1, 2], [3]])
+}
+
+pub fn Rig.in_tabs(config: str, tabs: [Vec<u64>]) -> Rig {
+    let r = Rig { core: bphux.state.with_tabs(81, 25, tabs), screen: bphux.screen.Screen.new([], bphux.screen.Outer {}), input: Input.new([config.clone()]) }
+    r.pictures_come()
+    r
+}
+
+/// No server says what programs ask, so the client forgets it whenever the server says something.
+pub fn Rig.still_asks(mut r: Rig) {
+    for q in r.asked { if r.core.pane_at(q.0) is .Some(i) { r.core.client.panes[i].ask = .Some(q.1.clone()) } }
+}
+
+/// The client is in this session now.
+pub fn Rig.goes_to(mut r: Rig, name: str, tabs: [Vec<u64>]) { r.hides(name, tabs, []) }
+
+/// The same, and these panes run without being shown.
+pub fn Rig.hides(mut r: Rig, name: str, tabs: [Vec<u64>], hidden: [u64]) {
+    r.core.has_panes(name, tabs, hidden)
+    r.pictures_come()
+}
+
+priv fn Rig.pictures_come(mut r: Rig) {
+    let placed = r.screen.placed(r.core.client)
+    for p in mut r.core.client.panes {
+        let new = bphux.Replica.new(40, 24)
+        new.gen.bootstrap = 1
+        new.phase = .Live
+        for t in placed { if t.pane == p.id { new.screen.resize(t.rect.h, t.rect.w) } }
+        p.replica = move new
+    }
+}
+
+priv fn leaf(n: u8) -> bphux.state.Node {
+    .Leaf { slot: bphux.state.Slot { entries: [bphux.state.Entry { entry: [n], pane: pid(n.to_u32()) }] } }
+}
+
+/// What changes the layout is only noted.
+pub fn Rig.settle(mut r: Rig) {
+    while r.input.next(r.core.client, r.screen, r.now) is .Some(acts) {
+        for a in acts {
+            if !(a is .ResizePane { .. } || a is .SetRatio { .. } || a is .MoveTab { .. } || a is .RenameTab { .. } || a is .MovePane { .. } || a is .HidePane { .. } || a is .ShowHidden { .. }
+                || a is .ListFolder { .. } || a is .FindPaths { .. } || a is .PasteTo { .. } || a is .NewTabIn { .. }) { r.core.act(a); r.still_asks() }
+            if a is .Answer { pane, .. } { r.asked.retain { q => q.0 != pane } }
+            r.did.push(a.clone())
+        }
+    }
+}
+
+/// Types `text` in one read. `did` then holds what it did.
+pub fn Rig.send(mut r: Rig, text: str) {
+    r.did.clear()
+    r.core.out.clear()
+    r.core.tty.clear()
+    r.input.feed(std.bytes.of_str(text), r.now)
+    r.settle()
+}
+
+pub fn Rig.wait(mut r: Rig, ms: u64) {
+    r.did.clear()
+    r.now += ms * 1000000
+    for a in r.input.tick(r.core.client, r.now) {
+        r.core.act(a)
+        r.did.push(a.clone())
+    }
+    r.settle()
+}
+
+/// What pane `n`'s program prints.
+pub fn Rig.print(mut r: Rig, n: u64, text: str) { r.core.client.panes[n - 1].replica.screen.feed_str(text) }
+
+/// The text of the keys sent to programs, `<code>` for one without text.
+pub fn Rig.typed(r: Rig) -> str {
+    let out = ""
+    for a in r.did { if a is .SendKey { key } { out.push(if key.text.is_empty() { "<${key.code.to_u64()}>" } else { key.text }) } }
+    out
+}
+
+/// The text now on the clipboard, decoded from what the terminal was sent.
+pub fn Rig.clip(r: Rig) -> str {
+    let sent = r.core.tty.to_str() ?? ""
+    let from = sent.find("\x1b]52;c;") ?? return ""
+    let rest = sent[from + 7..]
+    let end = rest.find("\x07") ?? return ""
+    std.text.from_utf8_lossy(std.enc.base64_decode_vec(rest[..end], .Standard) ?? [])
+}
+
+/// A mouse report at a cell of the terminal, `b` as SGR numbers buttons.
+priv fn sgr(b: u64, col: u64, row: u64, down: bool) -> str { "\x1b[<${b};${col + 1};${row + 1}${if down { "M" } else { "m" }}" }
+
+/// Where pane `n` is drawn.
+pub fn Rig.at(r: Rig, n: u32) -> bphux.state.Rect {
+    for t in r.screen.placed(r.core.client) { if t.pane == pid(n) { return t.rect } }
+    bphux.state.Rect {}
+}

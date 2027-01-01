@@ -1,0 +1,179 @@
+namespace bphux.state
+
+priv const HID: bphux.server.Key = bphux.server.Key { hi: 1, lo: 5 }
+priv const T2: bphux.server.Key = bphux.server.Key { hi: 1, lo: 6 }
+
+priv fn tab_json(k: bphux.server.Key, layout: str) -> str { "{\"key\":\"${k.text()}\",\"session\":\"${S.text()}\",\"locked\":false,\"layout\":${layout}}" }
+
+/// The session while the third pane is hidden, and once it is in a tab of its own.
+priv fn hides(mut c: Core, view: u64, hidden: bool) fails { std.Malformed } { off_screen(mut c, view, hidden, "hidden")? }
+
+priv fn off_screen(mut c: Core, view: u64, hidden: bool, why: str) fails { std.Malformed } {
+    let layout = "{\"split\":{\"axis\":\"row\",\"share\":5000,\"first\":${leaf_json(A)},\"second\":${leaf_json(B)}}}"
+    let first = tab_json(T, layout)
+    let keys = if hidden { "\"${T.text()}\"" } else { "\"${T.text()}\",\"${T2.text()}\"" }
+    let tabs = if hidden { first } else { "${first},${tab_json(T2, leaf_json(HID))}" }
+    let row = block_json(HID, 3)
+    if hidden { row = row.replace("\"home\":", "\"detached\":{\"why\":\"${why}\"},\"home\":") }
+    let all = "{\"host\":\"${S.text()}\",\"server\":\"${S.text()}\",\"view\":${view},\"live\":0,\"session\":{\"key\":\"${S.text()}\",\"name\":\"work\",\"tabs\":[${keys}]},\"tabs\":[${tabs}],\"blocks\":[${block_json(A, 1)},${block_json(B, 2)},${row}],\"closes\":[],\"left\":[]}"
+    c.apply(bphux.server.SESSION_VIEW, frame([(1, num(9, 4)), (4, std.bytes.of_str(all))]))?
+}
+
+priv fn inputs(mut c: Core) -> u64 {
+    let n: u64 = 0
+    for f in gone_out(mut c) { if f.0 == bphux.server.INPUT { n += 1 } }
+    n
+}
+
+priv fn hidden_one() -> Core fails { std.Malformed } {
+    let c = met()?
+    open_first(mut c)?
+    hides(mut c, 5, true)?
+    let _ = gone_out(mut c)
+    c
+}
+
+test "what a program shows and nobody gave a place is in the list until it is on screen" {
+    let c = met()?
+    open_first(mut c)?
+    off_screen(mut c, 5, true, "no_view")?
+    assert c.hidden().is_empty()
+    off_screen(mut c, 6, true, "not_placed")?
+    assert c.hidden().len() == 1
+    c.act(.ShowPane { pane: PaneId.local(3) })
+    assert c.client.tabs.len() == 2 && c.hidden().is_empty()
+}
+
+test "a tab may be chosen before it is here, and what is typed then is for it" {
+    let c = hidden_one()?
+    assert c.client.tabs.len() == 1 && c.hidden().len() == 1 && c.hidden()[0].0 == PaneId.local(3)
+    c.act(.PaneToTab { pane: PaneId.local(3) })
+    c.act(.SelectTab { index: 1 })
+    c.act(typed_a())
+    assert c.client.active == 0 && inputs(mut c) == 0
+    hides(mut c, 6, false)?
+    assert c.client.active == 1 && c.client.tabs[1].focus == PaneId.local(3)
+    assert c.ahead is .None && c.coming is .None
+}
+
+test "a pane that is brought back gets the keyboard" {
+    let c = hidden_one()?
+    c.act(.ShowPane { pane: PaneId.local(3) })
+    hides(mut c, 6, false)?
+    assert c.client.active == 1 && c.client.tabs[1].focus == PaneId.local(3)
+}
+
+test "hidden panes that are shown again get the keyboard, with what was typed meanwhile" {
+    let c = hidden_one()?
+    c.act(.ShowHidden {})
+    c.act(typed_a())
+    let out = gone_out(mut c)
+    assert !out.any({ f => f.0 == bphux.server.INPUT })
+    let asked = out.find({ f => f.0 == bphux.server.APPLY }) ?? { assert false; return }
+    c.apply(bphux.server.APPLIED, frame([(1, (bphux.field(asked.1, 1) ?? b"").to_vec()), (4, std.bytes.of_str("{\"tabs\":[],\"blocks\":[],\"views\":[{\"session\":\"${S.text()}\",\"view\":6}]}"))]))?
+    hides(mut c, 6, false)?
+    assert c.client.active == 1 && c.client.tabs[1].focus == PaneId.local(3) && c.ahead is .None
+}
+
+test "a tab chosen after that one counts" {
+    let c = hidden_one()?
+    c.act(.PaneToTab { pane: PaneId.local(3) })
+    c.act(.SelectTab { index: 1 })
+    c.act(.SelectTab { index: 0 })
+    c.act(typed_a())
+    assert inputs(mut c) == 1
+    hides(mut c, 6, false)?
+    assert c.client.active == 0
+}
+
+test "nobody is taken to a tab that came too late or that nobody asked for" {
+    let late = hidden_one()?
+    late.act(.PaneToTab { pane: PaneId.local(3) })
+    late.act(.SelectTab { index: 1 })
+    late.now_ns += 6_000_000_000
+    hides(mut late, 6, false)?
+    assert late.client.active == 0
+    late.act(typed_a())
+    late.act(typed_a())
+    assert inputs(mut late) >= 1
+    let c = hidden_one()?
+    // Someone else shows it.
+    c.act(.SelectTab { index: 1 })
+    c.act(typed_a())
+    assert inputs(mut c) == 1
+    hides(mut c, 6, false)?
+    assert c.client.active == 0
+    // Two were never on their way.
+    let far = hidden_one()?
+    far.act(.PaneToTab { pane: PaneId.local(3) })
+    far.act(.SelectTab { index: 2 })
+    far.act(typed_a())
+    assert inputs(mut far) == 1
+}
+
+test "what is typed into a tab that is left at once still arrives" {
+    let c = met()?
+    open_first(mut c)?
+    hides(mut c, 6, false)?
+    c.act(.SelectTab { index: 1 })
+    let third = [Spot { pane: PaneId.local(3), rect: Rect { w: 81, h: 23 } }]
+    let _ = gone_out(mut c)
+    c.fit(third)
+    let asks = gone_out(mut c)
+    let ask = asks.find_index({ f => f.0 == bphux.server.VIEW_OPEN }) ?? { assert false; return }
+    c.act(typed_a())
+    c.act(.SelectTab { index: 0 })
+    c.fit([Spot { pane: PaneId.local(1), rect: Rect { w: 40, h: 23 } }, Spot { pane: PaneId.local(2), rect: Rect { x: 41, w: 40, h: 23 } }])
+    let _ = gone_out(mut c)
+    let form = std.bytes.Bytes.new()
+    form.push_u16_be(16)
+    form.push_str("terminal.event/1")
+    c.apply(bphux.server.VIEW_OPENED, frame([(1, (bphux.field(asks[ask].1, 1) ?? b"").to_vec()), (2, num(33, 8)), (5, std.bytes.of_str(bphux.server.VT)), (7, form.view_of().to_vec())]))?
+    let out = gone_out(mut c)
+    let typed = out.find_index({ f => f.0 == bphux.server.INPUT }) ?? { assert false; return }
+    assert bphux.uint(out[typed].1, 2) == 33
+    // And only then it is let go.
+    let shut = out.find_index({ f => f.0 == bphux.server.VIEW_CLOSE }) ?? { assert false; return }
+    assert shut > typed
+    c.act(typed_a())
+    assert !gone_out(mut c).any({ f => f.0 == bphux.server.INPUT && bphux.uint(f.1, 2) == 33 })
+}
+
+test "a hidden pane is shown beside the one it stood by, and in a tab of its own once that is gone" {
+    let cases: Vec<(Vec<u64>, str)> = [([1, 3], "\"beside\":{\"block\":\"${block(3).text()}\",\"side\":\"above\"}"), ([1], "\"new_tab\":")]
+    for (left, want) in cases {
+        let c = a_typed_core()
+        c.act(.HidePane { pane: at(2) })
+        c.has_panes("work", [left.clone()], [2])
+        c.act(.ShowHidden {})
+        let asks = [text_of(f.1, 5) for f in gone_out(mut c) if f.0 == bphux.server.APPLY]
+        assert asks.len() == 1 && asks[0].contains("\"block\":\"${block(2).text()}\"") && asks[0].contains(want)
+    }
+}
+
+test "one hidden pane that is asked for is shown in its split, and the other stays hidden" {
+    let c = a_typed_core()
+    c.act(.HidePane { pane: at(1) })
+    c.has_panes("work", [[2, 3]], [1])
+    c.act(.HidePane { pane: at(3) })
+    c.has_panes("work", [[2]], [1, 3])
+    c.act(.ShowHidden { only: .Some(at(1)) })
+    let asks = [text_of(f.1, 5) for f in gone_out(mut c) if f.0 == bphux.server.APPLY]
+    assert asks.len() == 1 && asks[0].contains("\"block\":\"${block(1).text()}\"") && asks[0].contains("\"beside\":{\"block\":\"${block(2).text()}\"")
+}
+
+test "two hidden panes come back in one tab, whichever of them was hidden first" {
+    for (first, second, by_first, by_second) in [(1u32, 2u32, 2u64, 3u64), (2, 1, 3, 3), (3, 2, 2, 1)] {
+        let c = a_typed_core()
+        c.act(.HidePane { pane: at(first) })
+        c.has_panes("work", [[n for n in 1u64..=3 if n != first.to_u64()]], [first.to_u64()])
+        c.act(.HidePane { pane: at(second) })
+        c.has_panes("work", [[6 - first.to_u64() - second.to_u64()]], [first.to_u64(), second.to_u64()])
+        c.act(.ShowHidden {})
+        let asks = [text_of(f.1, 5) for f in gone_out(mut c) if f.0 == bphux.server.APPLY]
+        assert asks.len() == 2 && !asks.any({ a => a.contains("new_tab") })
+        for (ask, pane, by) in [(asks[0].clone(), second, by_second), (asks[1].clone(), first, by_first)] {
+            assert ask.contains("\"block\":\"${block(pane.to_u64()).text()}\"") && ask.contains("\"beside\":{\"block\":\"${block(by).text()}\"")
+        }
+    }
+}

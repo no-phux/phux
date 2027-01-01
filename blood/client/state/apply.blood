@@ -1,0 +1,48 @@
+/// Server frames, applied.
+namespace bphux.state
+
+/// Applies one frame: `kind` and the body after it.
+pub fn Core.apply(mut c: Core, kind: u8, body: [u8]) fails { std.Malformed } {
+    // What a server says after it refused the version is about that greeting.
+    if c.other_version is .Some(_) { return }
+    if kind == bphux.server.OUTPUT { c.printed = true } else { c.touched = true }
+    c.frame(kind, body)?
+}
+
+/// The server's refusal of a session that it does not have.
+priv const SESSION_NOT_FOUND: u64 = 102
+
+priv fn text_of(body: [u8], id: u64) -> str { std.text.from_utf8_lossy(bphux.field(body, id) ?? b"") }
+
+/// What the Rust client says for the same end; empty for a detach a person asked for.
+priv fn detach_reason(reason: u64) -> str {
+    if reason == 0 { return "" }
+    let why = if reason == 1 { "the server is shutting down" }
+        else if reason == 2 { "the session was killed" }
+        else if reason == 3 { "another client took over this attach" }
+        else if reason == 4 { "the connection violated the protocol" }
+        else if reason == 5 { "authentication failed" }
+        else if reason == 6 { "this connection's authorization was revoked" }
+        else if reason == 7 { "this connection's authorization expired" }
+        else { "the server hit an internal error" }
+    "detached: ${why}"
+}
+
+/// It ends and is started again right after, so it is waited for.
+priv const RESTARTING: u64 = 8
+
+/// The server's own word that this attach is over, with what it `said` of it, if anything.
+pub fn Core.detached(mut c: Core, reason: u64, said: str) {
+    if reason == RESTARTING { c.restarts = true; return }
+    c.stopping = reason == 1
+    let why = detach_reason(reason)
+    c.finish(if why.is_empty() || said.is_empty() { why } else { "detached: ${one_line(said)}" })
+}
+
+/// The end of an attach, which is not a failure. What came first stands: a
+/// program that ends its session is reported, then the end of the attach.
+pub fn Core.finish(mut c: Core, move why: str) {
+    if c.client.connection is .Ended { .. } { return }
+    c.clean = true
+    c.client.connection = .Ended { why }
+}

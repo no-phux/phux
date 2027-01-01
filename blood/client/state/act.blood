@@ -1,0 +1,145 @@
+/// What each `Action` does: to this client's view, and in frames for the server.
+namespace bphux.state
+
+pub fn Core.act(mut c: Core, a: Action) {
+    if c.type_ahead(a) || c.type_after(a) { return }
+    if a is .SwitchSession { .. } | .SwitchHost { .. } | .NewSession { .. } | .Detach { c.end_talk() }
+    match a {
+        .WindowFocus { focused } => { c.client.focused = focused },
+        .CopyText { text } => { c.to_clipboard(text); c.agreed_copy(text); c.say(.Info, copied_words(text)) },
+        .ReloadConfig => { c.reload = true },
+        .Welcome => { c.welcome = true },
+        .ReportBug { note } => { c.reporting = .Some(note.clone()) },
+        .TellTerminal { codes } => c.tty.push_str(codes),
+        .ListFolder { path, host } => c.list_folder(path, host),
+        .FindPaths { root, query, host } => c.find_paths(root, query, host),
+        .Browse { path } => c.browse(path),
+        .FindAgents => c.find_agents(),
+        // Also when no session is here.
+        .Approve { id, yes } => c.decide_approval(id, yes),
+        // Plugins and Lua run beside this client, and phux knows itself what server this is.
+        .RunPlugin { plugin, action, from } => c.run_plugin(plugin, action, from),
+        .TellPlugin { text } => c.tell_plugin(text),
+        .TellLua { picked, text } => { c.answered = .Some(Answered { picked: picked.clone(), text: text.clone() }) },
+        .RunPhux { args, starting, failed, then } => {
+            if !starting.is_empty() { c.say(.Info, starting) }
+            c.errands.push(Errand { args: args.clone(), failed: failed.clone(), then: then.clone() })
+        },
+        .Find { text } => c.find(text),
+        .Follow { pane, to } => c.follow(pane, to),
+        .Hover { pane, way } => { if c.pane_at(pane) is .Some(i) { c.client.panes[i].under = way } },
+        .EditLine { pane, .. } | .PointLine { pane, .. } => { let _ = c.use_content(pane, a) },
+        .ShowTalk { pane, on } => c.show_talk(pane, on),
+        .SayToAgent { pane } => { if c.agent_talk_at(pane) is .Some(k) && !c.only_looks() { c.says_to_agent(k) } },
+        .StopAgent { pane } => c.stop_agent(pane),
+        .FindJump { .. } | .Bound { .. } => {},
+        .Say { text } => c.say(.Info, text),
+        .LinkOpen | .LinkNo | .LinkDecline | .LinkScroll { .. } | .LinkTouch | .LinkAgree => c.act_on_link(a),
+        .SignLeft | .SignEnter | .SignRefuse | .SignPress { .. } | .SignTouch => c.act_on_sign(a),
+        .ReadClipboard { pane } => c.read_clipboard(pane),
+        .Unsupported { name } => c.say(.Warning, "${name} is not in this client yet"),
+        .Scroll { pane, rows } => { if c.pane_at(pane) is .Some(i) { c.scroll_pane(i, .Delta(rows)) } },
+        .ScrollToTop => c.scroll_to(.Top),
+        .ScrollToBottom => c.scroll_to(.Bottom),
+        .Show { .. } | .Dismiss | .SetCopy { .. } | .LeaveCopy | .SetMode { .. } | .SetPending { .. } | .ToggleSidebar | .ShowAgents { .. } | .ShowAgentsOn { .. } | .FoldProject { .. } | .ToggleSync => c.act_on_view(a),
+        .FocusPane { .. } | .NextPane | .PreviousPane | .NextSplitTab | .PreviousSplitTab | .SelectTab { .. } | .NextTab | .PreviousTab | .LastTab => c.go_to(a),
+        _ => c.act_on_server(a),
+    }
+}
+
+/// The actions that change only what this client shows.
+priv fn Core.act_on_view(mut c: Core, a: Action) {
+    match a {
+        .Show { overlay } => { c.client.overlay = .Some(overlay.clone()) },
+        .Dismiss => { c.client.overlay = .None; c.declined() },
+        .SetCopy { copy } => {
+            if c.client.copy is .None { if c.pane_at(copy.pane) is .Some(i) { c.client.panes[i].replica.screen.decompress_all_scrollback() } }
+            c.client.copy = .Some(copy.clone())
+        },
+        .LeaveCopy => { c.client.copy = .None; c.scroll_to(.Bottom) },
+        .SetMode { name } => { c.client.mode = name.clone() },
+        .SetPending { keys } => { c.client.pending = keys.clone() },
+        .ToggleSidebar => { c.client.sidebar = !c.client.sidebar_open(); c.client.sidebar_from = 0 },
+        .ShowAgents { scope } => { c.client.agents_shown = scope; c.filtered = true },
+        .ShowAgentsOn { host } => { c.client.agents_on = if host == "all" { "" } else { host.clone() }; c.filtered = true },
+        .FoldProject { key } => c.fold_project(key),
+        .ToggleSync => {
+            c.client.sync_panes = !c.client.sync_panes
+            c.say(.Info, if c.client.sync_panes { "typing now goes to every pane in this tab; run sync-panes again to stop" } else { "typing goes to the focused pane only" })
+        },
+        _ => {},
+    }
+}
+
+/// Goes to another pane or tab.
+priv fn Core.go_to(mut c: Core, a: Action) {
+    let count = c.client.tabs.len()
+    let i = c.client.active
+    if i >= count { return }
+    match a {
+        .FocusPane { pane } => { let _ = c.focus_pane(pane) },
+        .NextPane => c.step_pane(true),
+        .PreviousPane => c.step_pane(false),
+        .NextSplitTab => c.step_split_tab(c.client.tabs[i].focus.clone(), true),
+        .PreviousSplitTab => c.step_split_tab(c.client.tabs[i].focus.clone(), false),
+        .SelectTab { index } => c.select(index),
+        .NextTab => c.select(round(i, count, true)),
+        .PreviousTab => c.select(round(i, count, false)),
+        .LastTab => c.select(c.client.last_tab),
+        _ => {},
+    }
+}
+
+pub fn Core.focused(c: Core) -> Option<PaneId> {
+    match c.client.focus() { .Some(p) => .Some(p.to_owned()), .None => .None }
+}
+
+/// The panes typing goes to: the focused one, or every one on screen while they are in step.
+pub fn Core.typed_into(c: Core) -> Vec<PaneId> {
+    let out: Vec<PaneId> = []
+    if c.client.popup is .Some(p) { out.push(p.pane.clone()); return out }
+    let .Some(t) = c.client.tab() else { return out }
+    if !c.client.sync_panes || t.zoomed { out.push(t.focus.clone()); return out }
+    for s in t.root.slots() { if c.client.pane(s.pane()) is .Some(p) && !p.going.is_empty() { continue }; out.push(s.pane().to_owned()) }
+    out
+}
+
+/// A key or a paste for that pane, whether or not it has the keyboard.
+pub fn Core.type_into(mut c: Core, pane: PaneId, a: Action) {
+    if c.pane_at(pane) is .None || c.use_content(pane, a) { return }
+    match a {
+        .SendKey { key } => c.key_to(pane, key),
+        .Paste { text } => c.put(pane, .Paste { text: text.clone(), trusted: true }),
+        _ => {},
+    }
+}
+
+/// The next of `n` after `i`, going round.
+priv fn round(i: u64, n: u64, on: bool) -> u64 { if on { (i + 1) % n } else { (i + n - 1) % n } }
+
+priv fn Core.step_pane(mut c: Core, on: bool) {
+    let .Some(t) = c.client.tab() else { return }
+    let slots = t.root.slots()
+    for i in 0..slots.len() {
+        if slots[i].pane() == t.focus {
+            let next = slots[round(i, slots.len(), on)].pane().to_owned()
+            let _ = c.focus_pane(next)
+            return
+        }
+    }
+}
+
+priv fn Core.step_split_tab(mut c: Core, focus: PaneId, on: bool) {
+    let .Some(t) = c.client.tab() else { return }
+    let next: Option<PaneId> = .None
+    for s in t.root.slots() {
+        if s.pane() == focus && s.entries.len() > 1 { next = .Some(s.entries[round(s.shown, s.entries.len(), on)].pane.clone()) }
+    }
+    if next is .Some(p) { let _ = c.focus_pane(p) }
+}
+
+/// The id a pane has in the layout.
+pub fn Core.entry_of(c: Core, pane: PaneId) -> Option<Vec<u8>> {
+    for t in c.client.tabs { for s in t.root.slots() { for e in s.entries { if e.pane == pane { return .Some(e.entry.clone()) } } } }
+    .None
+}

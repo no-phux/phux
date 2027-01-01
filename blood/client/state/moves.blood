@@ -1,0 +1,72 @@
+/// Closing panes so that they can come back, and moving them between tabs and sessions.
+namespace bphux.state
+
+/// The longest the server keeps a closed pane.
+priv const KEPT_MS: u64 = 600000
+
+/// What closing that pane would end for good: empty at an idle prompt, and for what is no terminal where the
+/// server can bring it back as it was.
+pub fn Core.ends(c: Core, p: Pane) -> str { if p.is_content { "" } else { p.runs() } }
+
+/// Whether the server knows what runs in that terminal, and what it is: empty at an idle prompt.
+priv fn Pane.runs(p: Pane) -> str {
+    if !p.agent.is_empty() { return p.agent.clone() }
+    // These shells have no line editor, so their prompt looks like a program that reads a line.
+    if p.own_shell && (p.foreground == "sh" || p.foreground == "dash" || p.foreground == "ash") { return "" }
+    if p.asker_gone || p.ended is .Some(_) || !p.stopped.is_empty() { "" } else if p.foreground.is_empty() { "a program" } else { p.foreground.clone() }
+}
+
+/// The panes of this session that run and that no tab shows.
+pub fn Core.hidden(c: Core) -> Vec<(PaneId, str)> {
+    let all = c.hidden_keys()
+    [(p.id.clone(), p.title.clone()) for p in c.client.panes if all.any({ k => k.bytes() == p.key }) && c.entry_of(p.id) is .None]
+}
+
+/// What a pane is called on this server for good, to be written down. Empty while it is not known.
+pub fn Core.lasting(c: Core, id: PaneId) -> str {
+    if c.pane_at(id) is .Some(i) { std.enc.hex_str(c.client.panes[i].key) } else { "" }
+}
+
+/// The pane that `lasting` called so.
+pub fn Core.called(c: Core, lasting: str) -> Option<PaneId> {
+    for p in c.client.panes { if !p.key.is_empty() && std.enc.hex_str(p.key) == lasting { return .Some(p.id.clone()) } }
+    .None
+}
+
+/// The session a pane is in, when that is the one in view.
+pub fn Core.session_with(c: Core, id: PaneId) -> Option<str> { if c.pane_at(id) is .Some(_) { .Some(c.client.session.name.clone()) } else { .None } }
+
+/// How many panes stand along `dir` in a tab.
+pub fn Node.along(n: Node, dir: SplitDir) -> u64 {
+    match n {
+        .Leaf { .. } => 1,
+        .Split { dir: d, first, second, .. } => {
+            let (a, b) = (first.along(dir), second.along(dir))
+            if d == dir { a + b } else { std.num.max(a, b) }
+        },
+    }
+}
+
+/// The pane that `pane` stands next to in its tab, and on which side of that. None: it has the tab to itself.
+pub fn Core.neighbour_of(c: Core, pane: PaneId) -> Option<(PaneId, Direction)> {
+    for t in c.client.tabs { if t.root.next_to(pane) is .Some(n) { return .Some(n) } }
+    .None
+}
+
+priv fn Node.next_to(n: Node, pane: PaneId) -> Option<(PaneId, Direction)> {
+    let .Split { dir, first, second, .. } = n else { return .None }
+    let (a, b) = (first.slots(), second.slots())
+    if a.len() == 1 && a[0].pane() == pane { return .Some((b[0].pane().to_owned(), if dir is .Horizontal { .Left } else { .Up })) }
+    if b.len() == 1 && b[0].pane() == pane { return .Some((a[a.len() - 1].pane().to_owned(), if dir is .Horizontal { .Right } else { .Down })) }
+    if first.next_to(pane) is .Some(x) { .Some(x) } else { second.next_to(pane) }
+}
+
+pub fn Node.holds(n: Node, pane: PaneId) -> bool {
+    match n {
+        .Leaf { slot } => slot.entries.any { e => e.pane == pane },
+        .Split { first, second, .. } => first.holds(pane) || second.holds(pane),
+    }
+}
+
+/// What a pane of any session is called on its server, as `phux` writes it, or empty.
+pub fn Core.key_name(c: Core, id: PaneId) -> str { if c.block_of(id) is .Some(k) { k.text() } else { "" } }

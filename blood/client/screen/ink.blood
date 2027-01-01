@@ -1,0 +1,15 @@
+/// The colors a pane is drawn in. A palette color keeps its number, so it is the one of the person's own
+/// terminal and can be read on its ground, unless the program set it to another (OSC 4). A default color
+/// stays the terminal's, even when the program named another (OSC 10, 11).
+namespace bphux.screen
+
+priv fn in_ink(p: vt.Palette, c: ui.tokens.PackedColor) -> ui.tokens.PackedColor {
+    let .Indexed(n) = vt.Color.from_packed(c) else { return c }
+    let i = n.to_u64()
+    if i >= p.overrides.len() { return c }
+    let .Some(x) = p.overrides[i] else { return c }
+    ui.tokens.PackedColor.rgb(x.r, x.g, x.b)
+}
+
+/// `s` with its text and ground in ink. The color of an underline keeps its number.
+priv fn inked_cell(p: vt.Palette, s: vt.Style) -> vt.Style { vt.Style { fg: in_ink(p, s.fg), bg: in_ink(p, s.bg), ..s } }

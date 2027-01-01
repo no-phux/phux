@@ -1,0 +1,92 @@
+/// The part of the phux wire protocol an attached client needs (docs/protocol.md). Pure: bytes in,
+/// bytes out. Frame and field ids come from docs/spec/wire-schema.json.
+namespace bphux
+
+pub const HELLO: u8 = 1
+pub const ATTACH: u8 = 2
+pub const HELLO_OK: u8 = 128
+pub const DETACHED: u8 = 130
+pub const ATTACH_READY: u8 = 131
+pub const EVENT: u8 = 179
+pub const ERROR: u8 = 193
+
+/// Largest frame either side may send, type byte included.
+pub const MAX_FRAME: u64 = 8388608
+
+pub const MOD_CTRL: u16 = 2
+pub const MOD_ALT: u16 = 4
+
+pub const KEY_A: u32 = 20
+pub const KEY_ENTER: u32 = 58
+
+priv fn put_varint(mut out: std.bytes.Bytes, n: u64) {
+    let rest = n
+    while rest >= 128 {
+        out.push_byte(((rest & 127) | 128).to_u8())
+        rest = rest >> 7
+    }
+    out.push_byte(rest.to_u8())
+}
+
+pub fn put_field(mut out: std.bytes.Bytes, id: u64, value: [u8]) {
+    put_varint(mut out, id)
+    out.push_byte(4)
+    put_varint(mut out, value.len())
+    out.push_bytes(value)
+}
+
+pub fn put_text(mut out: std.bytes.Bytes, text: str) {
+    out.push_u32_be(text.len().to_u32())
+    out.push_str(text)
+}
+
+pub fn put_frame(mut out: std.bytes.Bytes, kind: u8, body: [u8]) {
+    out.push_u32_be((body.len() + 1).to_u32())
+    out.push_byte(kind)
+    out.push_bytes(body)
+}
+
+pub fn be(value: u64, width: u64) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.new()
+    for i in 0..width { b.push_byte(((value >> ((width - 1 - i) * 8)) & 255).to_u8()) }
+    b
+}
+
+/// A key or digest as the server's JSON has it: base32 in lower case, without padding.
+pub fn key_text(key: [u8]) -> str { std.text.ascii_lower_str(std.enc.base32_str(key, .StandardNoPad)) }
+
+priv fn varint_at(body: [u8], mut at: u64) -> Option<u64> {
+    let n: u64 = 0
+    let shift: u64 = 0
+    while shift < 63 && at < body.len() {
+        let b = body[at]
+        at += 1
+        n |= (b & 127).to_u64() << shift
+        if b < 128 { return .Some(n) }
+        shift += 7
+    }
+    .None
+}
+
+/// The value of field `id`; unknown fields are skipped, as the protocol requires.
+pub fn field(body: [u8], id: u64) -> Option<[u8]> {
+    let at: u64 = 0
+    while next_field(body, mut at) is .Some(f) { if f.id == id { return .Some(body[f.from..f.to]) } }
+    .None
+}
+
+pub fn uint(body: [u8], id: u64) -> u64 {
+    let v = field(body, id) ?? b""
+    let n: u64 = 0
+    for i in 0..std.num.min(v.len(), 8) { n = (n << 8) | v[i].to_u64() }
+    n
+}
+
+/// Whether `buf` from `at` starts with a whole frame: its body length, `.None` when more bytes are
+/// needed. Fails on a length no peer may send.
+pub fn frame_len(buf: [u8], at: u64) -> Option<u64> fails { std.Malformed } {
+    if buf.len() - at < 4 { return .None }
+    let n = (buf[at].to_u64() << 24) | (buf[at + 1].to_u64() << 16) | (buf[at + 2].to_u64() << 8) | buf[at + 3].to_u64()
+    if n == 0 || n > MAX_FRAME { fail std.Malformed { at } }
+    if buf.len() - at - 4 < n { .None } else { .Some(n) }
+}

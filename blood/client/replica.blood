@@ -1,0 +1,160 @@
+/// Client state for one attached terminal, with no I/O: frames go in, a screen comes out.
+namespace bphux
+
+@derive(Copy)
+pub enum Phase {
+    /// Nothing drawable yet.
+    Waiting,
+    /// A bootstrap is being staged; `screen` still shows the previous generation.
+    Staging,
+    Live,
+}
+
+/// Names one generation of a terminal stream. Frames from any other generation are stale.
+@derive(Copy, Eq, Show)
+pub struct Generation {
+    pub stream: u64 = 0,
+    pub bootstrap: u64 = 0,
+}
+
+pub struct Replica {
+    /// A program rang the bell since someone last asked.
+    pub rang: bool = false,
+    pub screen: vt.Terminal,
+    /// The screen being staged: its bytes, rows and columns.
+    priv sent: std.bytes.Bytes,
+    priv size: (u64, u64),
+    /// A screen has been published before.
+    priv shown: bool = false,
+    /// The words of ours that it shows, or empty.
+    priv says: str = "",
+    /// How many of the last rows they take, laid out for so many cells. No row: they are all there is.
+    priv says_rows: u64 = 0,
+    priv says_cols: u64 = 0,
+    /// This one replaced another.
+    pub again: bool = false,
+    pub phase: Phase,
+    pub gen: Generation,
+    /// The one on screen while the next has only begun.
+    priv before: Generation = Generation {},
+    pub seq: u64,
+    /// Of a 2.0 view: whether its next picture leaves older lines out, whether they are not here, and
+    /// whether they were asked for.
+    priv short: bool = false,
+    pub left_out: bool = false,
+    pub asked_older: bool = false,
+    /// They are on their way.
+    pub older_comes: bool = false,
+    /// Some were let go of here, of those that there usually is no room for.
+    priv let_go: bool = false,
+    /// How much of its history it has room for.
+    pub room: Room = .Usual,
+    pub stale_frames: u64,
+    /// The pixels of a cell that the server was told last.
+    priv cell: (u64, u64),
+}
+
+/// The server's cell width and height in pixels until a client reports them.
+pub fn default_cell() -> (u64, u64) { (8, 16) }
+
+/// A picture takes whole cells and moves the cursor past them, so the replica needs the server's pixel size.
+priv fn pixels(rows: u64, cols: u64, cell: (u64, u64)) -> Option<vt.PixelSize> {
+    .Some(vt.PixelSize.new((cols * cell.0).to_u32(), (rows * cell.1).to_u32()))
+}
+
+pub fn Replica.new(cols: u64, rows: u64) -> Replica {
+    Replica {
+        screen: blank(rows, cols),
+        sent: std.bytes.Bytes.new(),
+        size: (rows, cols),
+        phase: .Waiting,
+        gen: Generation {},
+        seq: 0,
+        stale_frames: 0,
+        cell: default_cell(),
+    }
+}
+
+/// A whole screen is there.
+pub fn Replica.published(mut r: Replica) {
+    r.says = ""
+    r.again = r.shown
+    r.shown = true
+    r.drop_replies()
+    r.phase = .Live
+}
+
+/// The server's terminal answers queries; a replica must drop its own replies.
+pub fn Replica.drop_replies(mut r: Replica) {
+    let dropped: Vec<vt.Event> = []
+    r.screen.drain_events(mut dropped)
+    if dropped.any({ e => e is .Bell }) { r.rang = true }
+}
+
+/// Shows the screen that `sent` draws. True when older rows were kept from before.
+pub fn Replica.replay(mut r: Replica, sent: [u8]) -> bool {
+    let next = blank(r.size.0, r.size.1)
+    next.pixel_size = pixels(r.size.0, r.size.1, r.cell)
+    hold_to(mut next, r.room)
+    next.feed(sent)
+    if next.modes.screen is .Primary {
+        // The rest is with the server.
+        if r.room is .Few { r.screen = move next; return false }
+        let whole = keep_history(mut r.screen, next, sent, r.room)
+        let kept = whole is .Some(_)
+        r.screen = if move whole is .Some(t) { move t } else { move next }
+        return kept
+    }
+    cover(mut r.screen, next.rows(), next.cols(), sent)
+    hold_to(mut r.screen, r.room)
+    true
+}
+
+/// Room for so much of the history from now on.
+pub fn Replica.gets_room(mut r: Replica, room: Room) {
+    let was = r.room
+    if was == room { return }
+    r.room = room
+    // What was asked for does not stay in less, and in more there is a use for what had no room.
+    if room is .Few { r.asked_older = false }
+    if room is .All {
+        r.asked_older = false
+        if r.let_go { r.left_out = true }
+    }
+    hold_to(mut r.screen, room)
+}
+
+/// What the rows of a terminal are counted from: the oldest one it still has.
+@derive(Copy)
+pub struct Ground { priv gone: u64, priv anew: u64, priv alternate: bool }
+
+pub fn Ground.of(t: vt.Terminal) -> Ground {
+    Ground { gone: t.primary.evicted_rows, anew: t.primary.reflow_gen, alternate: t.is_alt_screen() }
+}
+
+/// How many of the oldest rows were let go since. None where other rows took their place: after a reset, or on
+/// the other screen.
+pub fn Ground.gone_since(now: Ground, was: Ground) -> Option<u64> {
+    if now.anew != was.anew || now.alternate != was.alternate { .None } else { .Some(now.gone - was.gone) }
+}
+
+/// The server was told that a cell has so many pixels.
+pub fn Replica.set_cell(mut r: Replica, cell: (u64, u64)) {
+    r.cell = cell
+    r.screen.pixel_size = pixels(r.screen.rows(), r.screen.cols(), cell)
+}
+
+/// Drops the oldest picture there is.
+pub fn Replica.drop_picture(mut r: Replica) {
+    let store: view vt.KittyGraphicsStore = r.screen.sink.kitty
+    if store.images.is_empty() { return }
+    let id = store.images[0].id
+    let _ = r.screen.sink.kitty.execute(std.bytes.of_str("a=d,d=I,i=$id,q=2"), 0, 0, 0, vt.RowId.new(0), r.screen.is_alt_screen(), r.screen.size(), .None)
+}
+
+/// Which picture is on screen. The next one is not until it is whole.
+pub fn Replica.on_screen(r: Replica) -> Generation { if r.phase is .Live { r.gen } else { r.before } }
+
+/// Whether `screen` holds something to draw. After a resize the last whole screen stands until the
+/// next one is there, so that the pane does not go blank in between.
+pub fn Replica.drawable(r: Replica) -> bool { r.shown || r.gen.bootstrap != 0 && !(r.phase is .Waiting) }

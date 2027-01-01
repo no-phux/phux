@@ -1,0 +1,143 @@
+/// Has the terminal move rows it already shows when a pane scrolls: a few bytes instead of the text of every row.
+namespace bphux.screen
+
+/// Rows `top` to before `end` of the screen, whose text stood `by` rows lower, or higher unless `up`. The
+/// columns that move with them are `w` from `x` on.
+@derive(Copy, Eq, Show)
+pub struct Slide { priv x: u64, priv w: u64, priv top: u64, priv end: u64, priv by: u64, priv up: bool }
+
+/// The bytes of the sequences of a slide, about.
+priv const SLIDE_COST: u64 = 40
+
+/// Stands for the characters of a row: 0 for a blank one. Two rows with the same mark may differ in style, or in
+/// anything at all by a rare chance, so it only ever proposes a slide.
+@overflow(wrap)
+priv fn row_mark(cells: [Cell]) -> u64 {
+    let mark: u64 = 0
+    let text = false
+    for c in cells {
+        if c.glyph != ' ' { text = true }
+        mark = (mark ^ c.glyph.to_u64()) * 0x9E37_79B9_7F4A_7C15
+        mark = mark ^ (mark >> 32)
+    }
+    if text { mark | 1 } else { 0 }
+}
+
+/// Fewer changed rows are written faster than moved.
+priv const FEW: u64 = 3
+
+/// The rows of a pane that moved together, the most there are and of those the least far, for the marks of its
+/// rows before and now. The columns are the pane's.
+priv fn find_slide(was: [u64], now: [u64], pane: bphux.state.Rect) -> Option<Slide> {
+    let rows = std.num.min(was.len(), now.len())
+    let changed: u64 = 0
+    for i in 0..rows { if was[i] != now[i] { changed += 1 } }
+    if changed < FEW { return .None }
+    let best: Option<Slide> = .None
+    let most: u64 = 0
+    for by in 1..rows {
+        for up in [true, false] {
+            // Rows `i` to now that moved so, and how many of them changed: blank rows go along and count for nothing.
+            let (first, count): (u64, u64) = (0, 0)
+            for i in 0..rows - by {
+                let (to, from) = if up { (i, i + by) } else { (i + by, i) }
+                if was[from] != now[to] { first = i + 1; count = 0; continue }
+                if now[to] != 0 && was[to] != now[to] { count += 1 }
+                if count <= most { continue }
+                most = count
+                let top = pane.y + (if up { first } else { first + by })
+                best = .Some(Slide { x: pane.x, w: pane.w, top, end: pane.y + to + 1, by, up })
+            }
+        }
+    }
+    best
+}
+
+/// Keeps a slide of one pane. Without margins at the sides whole rows move, and only one slide can be right.
+pub fn Frame.keep_slide(mut f: Frame, s: Slide) {
+    if f.sides { f.slides.push(s); return }
+    if !f.slides.is_empty() { if f.slides[0].end - f.slides[0].top >= s.end - s.top { return } }
+    f.slides.clear()
+    f.slides.push(Slide { x: 0, w: f.cols, ..s })
+}
+
+/// The rows that move and those they move over.
+pub fn Slide.band(s: Slide) -> (u64, u64) { if s.up { (s.top, s.end + s.by) } else { (s.top - s.by, s.end) } }
+
+/// A jump to a changed character, and a change of colors, in bytes.
+priv const JUMP: u64 = 8
+priv const DYE: u64 = 30
+
+/// About how many bytes make row `row` of `was`, or a blank one, into row `y` of `now`.
+priv fn Slide.price(s: Slide, was: Frame, row: Option<u64>, now: Frame, y: u64) -> u64 {
+    let bytes: u64 = 0
+    // The end of the last change.
+    let after: Option<u64> = .None
+    let style = vt.Style.default()
+    for x in s.x..s.x + s.w {
+        let at = y * now.cols + x
+        let stays = if row is .Some(r) { same_at(was, r * now.cols + x, now, at) } else { now.cells[at].glyph == ' ' && now.cells[at].style.is_default() }
+        if stays { continue }
+        let gap = if after is .Some(a) { x - a } else { JUMP }
+        bytes += 1 + std.num.min(gap, JUMP)
+        after = .Some(x + 1)
+        if now.cells[at].style != style { style = now.cells[at].style; bytes += DYE }
+    }
+    bytes
+}
+
+/// Whether less is left to write after the slide. What stands beside a pane and moves with it is drawn again.
+pub fn Slide.pays(s: Slide, was: Frame, now: Frame) -> bool {
+    let (stay, slide): (u64, u64) = (0, SLIDE_COST)
+    let (top, end) = s.band()
+    for y in top..end {
+        let comes = if s.up { y + s.by < end } else { y >= top + s.by }
+        slide += s.price(was, if !comes { .None } else if s.up { .Some(y + s.by) } else { .Some(y - s.by) }, now, y)
+        stay += s.price(was, .Some(y), now, y)
+    }
+    slide < stay
+}
+
+/// Moves the rows, on the terminal and in `was`. Deleting and inserting lines between margins is what even
+/// the Linux console knows. The cursor's place is unknown after.
+pub fn Slide.carry(s: Slide, mut was: Frame, mut out: std.bytes.Bytes) {
+    let (top, end) = s.band()
+    let cols = was.cols
+    out.push_str("\x1b[0m")
+    if s.w < cols {
+        out.push_str("\x1b[?69h\x1b[")
+        out.push_u64(s.x + 1)
+        out.push_byte(';')
+        out.push_u64(s.x + s.w)
+        out.push_byte('s')
+    }
+    out.push_str("\x1b[")
+    out.push_u64(top + 1)
+    out.push_byte(';')
+    out.push_u64(end)
+    out.push_byte('r')
+    go(mut out, s.x, top)
+    out.push_str("\x1b[")
+    if s.by > 1 { out.push_u64(s.by) }
+    out.push_str(if s.up { "M\x1b[r" } else { "L\x1b[r" })
+    if s.w < cols { out.push_str("\x1b[?69l") }
+    for i in 0..end - top - s.by {
+        let (to, from) = if s.up { (top + i, top + i + s.by) } else { (end - 1 - i, end - 1 - i - s.by) }
+        was.cells.copy_within(to * cols + s.x, from * cols + s.x, s.w)
+    }
+    let bare = if s.up { end - s.by } else { top }
+    for y in bare..bare + s.by { for x in s.x..s.x + s.w { was.cells[y * cols + x] = Cell {} } }
+}
+
+/// What moved does not stand still, though it is as it was.
+pub fn Slide.stir(s: Slide, mut now: Frame) {
+    let (top, end) = s.band()
+    for y in top..end {
+        let n = now.first_still[y]
+        while n > 0 {
+            let at = n - 1
+            if now.still[at].from < s.x + s.w && now.still[at].to > s.x { now.still[at].from = now.cols }
+            n = now.still[at].next
+        }
+    }
+}

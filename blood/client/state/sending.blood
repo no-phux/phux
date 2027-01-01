@@ -1,0 +1,112 @@
+/// A file for the computer of a pane, which chooses its place there. It goes a piece at a time, each after the answer
+/// to the one before: so what is typed meanwhile waits behind one piece at most.
+namespace bphux.state
+
+pub struct Sending {
+    /// What the client calls it.
+    what: str,
+    block: bphux.server.Key,
+    /// The computer that was asked, when it is another one: each counts its requests from the start.
+    there: Option<bphux.server.Key>,
+    id: bphux.server.Key,
+    extension: str,
+    data: Vec<u8>,
+    at: u64 = 0,
+    request: u32 = 0,
+}
+
+/// What became of one: its place on that computer, or why it has none.
+pub struct Sent { pub what: str, pub path: str = "", pub why: str = "" }
+
+/// As much as a server takes.
+pub const MOST_SENT: u64 = 67108864
+priv const PIECE: u64 = 262144
+priv const PUT: str = "host.put"
+priv const PUT_PIECE: str = "host.put/1"
+priv const CUT_OFF: str = "The connection was lost before all of it was there."
+
+/// `extension` is without its dot.
+pub fn Core.send_file(mut c: Core, pane: PaneId, what: str, extension: str, move data: Vec<u8>) {
+    if data.len() > MOST_SENT { c.not_sent(what, "It is larger than 64 MiB."); return }
+    let block = c.block_of(pane) ?? { c.not_sent(what, "The pane is gone."); return }
+    let far = c.far_of(block)
+    if far is .Some(i) && c.far[i].stands is .Waits | .Lost { .. } { c.not_sent(what, c.why_not(i)); return }
+    let s = Sending { what: what.clone(), block, there: c.host_of(far), id: bphux.server.operation(c.seed, c.number()), extension: extension.clone(), data }
+    c.send_piece(move s)
+}
+
+priv fn Core.not_sent(mut c: Core, what: str, why: str) { c.sent.push(Sent { what: what.clone(), why: why.clone() }) }
+
+priv fn Core.send_piece(mut c: Core, move s: Sending) {
+    let body = s.piece()
+    let seed = c.seed.clone()
+    let n: u32 = 0
+    c.on_link(s.block) { mut l, mut out => { n = l.number(); bphux.server.call_host(mut out, n, bphux.server.operation(seed, n), PUT, PUT_PIECE, body) } }
+    if n == 0 { c.not_sent(s.what, CUT_OFF); return }
+    s.request = n
+    c.sending.push(move s)
+}
+
+/// Its last piece has the sum of the whole.
+priv fn Sending.piece(s: Sending) -> std.bytes.Bytes {
+    let end = std.num.min(s.at + PIECE, s.data.len())
+    let b = std.bytes.Bytes.new()
+    s.id.put(mut b)
+    b.push_bytes(bphux.be(s.at, 8))
+    bphux.put_text(mut b, s.extension)
+    b.push_u32_be((end - s.at).to_u32())
+    b.push_bytes(s.data[s.at..end])
+    if end < s.data.len() { b.push_byte(0); return b }
+    b.push_byte(1)
+    b.push_bytes(std.crypto.sha256(s.data))
+    b
+}
+
+/// Takes the answer to a piece, from here or from that other computer. False when it answers something else.
+pub fn Core.send_answered(mut c: Core, far: Option<u64>, kind: u8, body: [u8]) -> bool fails { std.Malformed } {
+    let request = bphux.uint(body, 1).to_u32()
+    let from = c.host_of(far)
+    let i = c.sending.find_index({ s => s.request == request && s.there == from }) ?? { return false }
+    let s = c.sending.remove(i) ?? { return false }
+    if kind == bphux.ERROR { c.not_sent(s.what, one_line(text_of(body, 3))); return true }
+    match landed(bphux.server.block_result(body)?.1)? {
+        .Done { path } => c.sent.push(Sent { what: s.what.clone(), path }),
+        .Refused { why } => c.not_sent(s.what, one_line(why)),
+        .Next { at } => {
+            if at <= s.at || at >= s.data.len() { c.not_sent(s.what, "The server lost count of its pieces."); return true }
+            s.at = at
+            c.send_piece(move s)
+        },
+    }
+    true
+}
+
+priv enum Landed { Next { at: u64 }, Done { path: str }, Refused { why: str } }
+
+/// The answer is a `COMMAND_RESULT` of phux 1.x.
+priv fn landed(answer: [u8]) -> Landed fails { std.Malformed } {
+    let b = bphux.field(answer, 2) ?? b""
+    let at: u64 = 0
+    let tag = bphux.read_uint(b, mut at, 1)?
+    if tag == FAILED { let _ = bphux.read_uint(b, mut at, 2)?; return .Refused { why: bphux.read_text(b, mut at)? } }
+    if tag != WITH || bphux.read_uint(b, mut at, 1)? != UPLOADED { return .Refused { why: "The server did not say where it is." } }
+    let next = bphux.read_uint(b, mut at, 8)?
+    if bphux.read_some(b, mut at)? { .Done { path: bphux.read_text(b, mut at)? } } else { .Next { at: next } }
+}
+
+priv const WITH: u64 = 1
+priv const FAILED: u64 = 2
+priv const UPLOADED: u64 = 5
+
+/// Nobody answers any more on a connection that is gone. None is the one of the session.
+pub fn Core.forgets_sends(mut c: Core, host: Option<bphux.server.Key>) {
+    let gone = [s.what.clone() for s in c.sending if s.there == host]
+    c.sending.retain { s => s.there != host }
+    for what in gone { c.not_sent(what, CUT_OFF) }
+}
+
+/// Takes over from the connection before. What was on its way is not sent again.
+pub fn Core.keep_sent(mut c: Core, mut old: Core) {
+    for s in std.mem.take(mut old.sending) { old.not_sent(s.what, CUT_OFF) }
+    c.sent = std.mem.take(mut old.sent)
+}

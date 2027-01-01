@@ -1,0 +1,47 @@
+/// What the server keeps about panes and about itself, as it comes in.
+namespace bphux.state
+
+/// What the server sees running in a terminal.
+@derive(Eq, Show)
+pub struct Occupant {
+    pub foreground: str = "",
+    /// The icon a program set.
+    pub icon: str = "",
+    /// The file of the script that an interpreter runs.
+    pub script: str = "",
+    /// It is the shell that the terminal was started with.
+    pub own_shell: bool = false,
+    /// The last command that was typed, and Git's branch where it is.
+    pub command: str = "",
+    /// What it exited with, once it ended.
+    pub exit: Option<i64> = .None,
+    pub branch: str = "",
+    pub password: bool = false,
+    /// Whole lines are read, not keys.
+    pub line_mode: bool = false,
+}
+
+pub fn Core.occupied(mut c: Core, i: u64, o: Occupant) {
+    c.client.panes[i].foreground = o.foreground.clone()
+    c.client.panes[i].icon = o.icon.clone()
+    c.client.panes[i].script = o.script.clone()
+    c.client.panes[i].own_shell = o.own_shell
+    c.client.panes[i].command = o.command.clone()
+    c.client.panes[i].last_exit = o.exit
+    c.client.panes[i].branch = o.branch.clone()
+    c.client.panes[i].asker_gone = o.shell_waits()
+    c.client.panes[i].password = o.password
+}
+
+/// The shell is at its prompt, so it and no program would take what is typed.
+pub fn Occupant.shell_waits(o: Occupant) -> bool { o.own_shell && !o.line_mode }
+
+priv fn yes(v: std.json.Value, key: str) -> bool {
+    let .Some(x) = v.get_view(key) else { return false }
+    x.as_bool() ?? false
+}
+
+priv fn word(v: std.json.Value, key: str) -> str {
+    let .Some(x) = v.get_view(key) else { return "" }
+    x.as_str() ?? ""
+}

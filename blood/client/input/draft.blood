@@ -1,0 +1,53 @@
+/// A message being written: lines that remember what they were.
+namespace bphux.input
+
+pub struct Draft {
+    pub line: Line = Line.message(),
+    priv past: std.VecDeque<Line> = std.VecDeque.new<Line>(),
+    /// Of all of those.
+    priv bytes: u64 = 0,
+    priv next: Vec<Line> = [],
+    /// The last change was a letter, so the next one belongs to it.
+    priv typing: bool = false,
+}
+
+/// So many steps are kept, and no more than so many bytes of them.
+priv const MOST_STEPS: u64 = 100
+priv const MOST_BYTES: u64 = 1048576
+
+pub fn Draft.new() -> Draft { Draft {} }
+
+pub fn Draft.undoes(d: Draft) -> bool { !d.past.is_empty() }
+
+/// Letters that follow each other are one step, up to the next word.
+pub fn Draft.does(mut d: Draft, e: Edit) {
+    if e is .Undo | .Redo { d.steps(e is .Undo); return }
+    let was = d.line.clone()
+    d.line.does(e)
+    if d.line.text == was.text { d.typing = d.typing && d.line.at == was.at; return }
+    let letter = if e is .Insert { text } { text != " " && text != "\n" && std.text.decode_char(text, 0).len == text.len() } else { false }
+    if !(letter && d.typing) { d.remembers(was) }
+    d.typing = letter
+    d.next.clear()
+}
+
+priv fn Draft.steps(mut d: Draft, back: bool) {
+    d.typing = false
+    if back {
+        let line = d.past.pop_back() ?? { return }
+        d.bytes -= line.text.len()
+        d.next.push(std.mem.replace(mut d.line, line))
+    } else {
+        let line = d.next.pop() ?? { return }
+        d.remembers(std.mem.replace(mut d.line, line))
+    }
+}
+
+priv fn Draft.remembers(mut d: Draft, move was: Line) {
+    d.bytes += was.text.len()
+    d.past.push_back(was)
+    while d.past.len() > MOST_STEPS || d.bytes > MOST_BYTES {
+        let old = d.past.pop_front() ?? { return }
+        d.bytes -= old.text.len()
+    }
+}

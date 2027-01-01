@@ -16,6 +16,7 @@ pub fn says(title: &str) -> Status {
         directory: None,
         progress: None,
         note: Some("two files left".to_owned()),
+        detail: None,
     }
 }
 
@@ -211,14 +212,36 @@ fn every_state_says_what_still_works() {
     let again = [vec![RunAgain], always.to_vec()].concat();
     assert_eq!(show(ended.clone()), ("ended with code 2".to_owned(), again));
     let mut read = host.read(session).unwrap();
-    read.blocks[0].block = ended;
-    read.blocks[0].live.down = Some(Down {
-        why: DownWhy::NotInstalled.into(),
-        note: None,
-        again: None,
-    });
-    let nobody_to_ask = card(&SessionView::new(read), shell);
-    assert_eq!(nobody_to_ask.actions, always);
+    read.blocks[0].block = ended.clone();
+    let over = ended;
+    let mut without = |why: DownWhy| {
+        read.blocks[0].live.down = Some(Down {
+            why: why.into(),
+            note: None,
+            again: None,
+        });
+        card(&SessionView::new(read.clone()), shell).actions
+    };
+    assert_eq!(without(DownWhy::NotInstalled), always);
+    // Why it ended is still said when its creator has left, but not in place of
+    // what keeps it from being started again.
+    for (why, note) in [
+        (DownWhy::CreatorAway, "two files left"),
+        (DownWhy::NotInstalled, "it left"),
+    ] {
+        let mut read = host.read(session).unwrap();
+        read.blocks[0].block = over.clone();
+        read.blocks[0].live.status = Some(says("busy"));
+        read.blocks[0].live.down = Some(Down {
+            why: why.into(),
+            note: Some("it left".to_owned()),
+            again: None,
+        });
+        let card = card(&SessionView::new(read), shell);
+        assert_eq!(card.note.as_deref(), Some(note));
+    }
+    // The server starts it.
+    assert_eq!(without(DownWhy::CreatorAway)[0], RunAgain);
     (old.run, old.facts.controllable) = (None, false);
     old.facts.can_run_again = false;
     old.home = Home::Unmatched {
@@ -285,7 +308,7 @@ fn a_title_is_never_made_up_from_a_number() {
     assert_eq!(card_of(&host, loose).title, "2024");
 }
 
-/// What a 2.0 server sends, down to the names of the fields.
+/// What the server sends, down to the names of the fields.
 #[test]
 fn live_facts_read_from_what_a_server_sends() {
     let status: Status = serde_json::from_value(json!({

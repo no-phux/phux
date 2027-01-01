@@ -1,0 +1,255 @@
+/// What a pane and a tab are called, by one rule everywhere: the name
+/// a person gave, else the work the program says it is doing, else what runs and where.
+namespace bphux.screen
+
+priv const SHELLS: [str; 9] = ["zsh", "bash", "fish", "sh", "dash", "ksh", "nu", "pwsh", "login"]
+
+priv fn is_shell(name: str) -> bool { SHELLS.any({ s => s == name }) }
+
+/// The program that runs in the pane, as far as this client knows.
+priv fn program(p: bphux.state.Pane) -> str { if p.foreground.is_empty() { p.agent.clone() } else { p.foreground.clone() } }
+
+pub fn pane_name(p: bphux.state.Pane) -> str {
+    let name = p.title.trim()
+    if name.is_empty() { work_name(p, p.cwd) } else { name }
+}
+
+/// What the pane is doing: its program's own words, else what runs, in `cwd` when that is worth saying.
+priv fn work_name(p: bphux.state.Pane, cwd: str) -> str { work_of(p.program_title, program(p), cwd) }
+
+priv fn work_of(said: str, ran: str, cwd: str) -> str {
+    let title = said.trim()
+    let runs = ran.trim()
+    let task = task_of(title, runs, cwd)
+    if !task.is_empty() { return task }
+    let at = if cwd.trim().is_empty() { "" } else { folder(cwd.trim()) }
+    if !runs.is_empty() {
+        if at.is_empty() { return runs }
+        // Of a shell the place says all.
+        return if is_shell(program_name(runs)) { at } else { "${runs} · ${at}" }
+    }
+    if !title.is_empty() && !title.starts_with("phux-ask") { return title }
+    at
+}
+
+/// Whether nobody named the tab: its name is a number, or empty until the server gives it one.
+priv fn numbered(name: str) -> bool {
+    for c in name.chars() { if c < '0' || c > '9' { return false } }
+    true
+}
+
+/// A tab's name. One named by a number only has its place in the strip, so it takes its focused
+/// pane's name, or else its place counted from 1, as when nothing is known of a linked machine's pane.
+/// Its focused pane's icon goes in front.
+pub fn tab_name(c: bphux.state.Client, t: bphux.state.Tab) -> str {
+    let icon = if c.pane(t.focus) is .Some(p) { bphux.state.icon_of(c, p) } else { "" }
+    if icon.is_empty() { plain_tab_name(c, t) } else { "${icon} ${plain_tab_name(c, t)}" }
+}
+
+priv fn plain_tab_name(c: bphux.state.Client, t: bphux.state.Tab) -> str {
+    if !numbered(t.name) { return t.name.clone() }
+    let place = if !t.name.is_empty() { t.name.clone() } else { match c.tabs.find_index({ x => x.id == t.id }) { .Some(i) => "${i + 1}", .None => "" } }
+    let .Some(p) = c.pane(t.focus) else { return place }
+    let name = if p.agent.is_empty() { pane_name(p) } else { agent_in(p) }
+    if name.is_empty() { place } else { name }
+}
+
+/// The agent of a pane: by the name a person gave it, else by its work.
+pub fn agent_in(p: bphux.state.Pane) -> str {
+    let name = p.title.trim()
+    if name.is_empty() { agent_label(p.program_title, p.agent, p.cwd) } else { name }
+}
+
+/// An agent names its work in the terminal title. Until then, show the agent itself.
+pub fn agent_label(title: str, agent: str, cwd: str) -> str {
+    let task = task_of(title.trim(), agent, cwd)
+    if task.is_empty() { agent.clone() } else { task }
+}
+
+/// The task in a terminal title, or "" when it names none: a shell's prompt, a path, `user@host:`,
+/// or the program's or folder's own name.
+priv fn task_of(title: str, runs: str, cwd: str) -> str {
+    if title.starts_with("~") || title.starts_with("/") || title.starts_with(".") { return "" }
+    if title.starts_with("phux-ask") { return "" }
+    let who = program_name(runs)
+    if is_shell(who) { return "" }
+    let task = untag(from_first_word(title))
+    let n: u64 = 0
+    for _ in task.chars() { n += 1 }
+    if n < 2 || (task.contains("@") && task.contains(":")) { return "" }
+    let flat = squash(task)
+    let places = [who, if cwd.trim().is_empty() { "" } else { folder(cwd.trim()) }]
+    for p in places {
+        let short = squash(p)
+        if !short.is_empty() && flat.starts_with(short) && flat.len() <= short.len() + 5 { return "" }
+    }
+    task
+}
+
+/// The command's first word, without its path or a login shell's `-`.
+priv fn program_name(runs: str) -> str {
+    let word = ""
+    for w in runs.split(" ") {
+        word = w.clone()
+        if !w.is_empty() { break }
+    }
+    for part in word.split("/") { word = part.clone() }
+    while word.starts_with("-") { word = word[1..].clone() }
+    word
+}
+
+priv fn is_word(c: u32) -> bool {
+    (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= 0xC0 && !is_symbol(c))
+}
+
+/// The spinners and badges programs put in front of a title.
+priv fn is_symbol(c: u32) -> bool { (c >= 0x2000 && c < 0x2C00) || (c >= 0x3000 && c < 0x3040) || c >= 0x1F000 }
+
+priv fn from_first_word(s: str) -> str {
+    let out = ""
+    let begun = false
+    for c in s.chars() {
+        if !begun && !is_word(c) { continue }
+        begun = true
+        std.text.push_scalar(mut out, c)
+    }
+    out.trim()
+}
+
+/// Drops a short tag in front, as in `OC | `.
+priv fn untag(s: str) -> str {
+    let at: Option<u64> = try s.find(" | ")
+    let .Some(i) = at else { return s.clone() }
+    let rest = s[i + 3..].trim()
+    if i <= 4 && !rest.is_empty() { rest } else { s.clone() }
+}
+
+priv fn squash(s: str) -> str {
+    let out = ""
+    for c in s.chars() { if is_word(c) { std.text.push_scalar(mut out, c) } }
+    std.text.lower(out)
+}
+
+/// The last part of a path, `~` for a home.
+pub fn folder(cwd: str) -> str {
+    let parts: Vec<str> = []
+    for p in cwd.split("/") { if !p.is_empty() { parts.push(p.clone()) } }
+    if parts.is_empty() { return "/" }
+    if parts.len() == 1 && parts[0] == "root" { return "~" }
+    if parts.len() == 2 && (parts[0] == "Users" || parts[0] == "home") { return "~" }
+    parts[parts.len() - 1].clone()
+}
+
+/// Where an agent is: the name a person gave its tab, else its pane's folder.
+pub fn whereabouts(t: bphux.state.Tab, p: bphux.state.Pane, home: str) -> str {
+    if !numbered(t.name) || p.cwd.trim().is_empty() { return t.name.clone() }
+    let last = ""
+    for part in p.cwd.split("/") { if !part.is_empty() { last = part.clone() } }
+    // `~` is this person's home alone, unlike in a tab's name.
+    if last.is_empty() { t.name.clone() } else if trim_slash(p.cwd) == trim_slash(home) { "~" } else { last }
+}
+
+priv fn trim_slash(path: str) -> str {
+    let n = path.len()
+    while n > 0 && path.byte(n - 1) == '/' { n -= 1 }
+    path[..n].clone()
+}
+
+/// What happened in `p` since a person last looked.
+priv fn unseen_of(c: bphux.state.Client, p: bphux.state.Pane) -> Option<bphux.state.UnseenMark> {
+    let mark: Option<bphux.state.UnseenMark> = .None
+    for u in c.unseen { if u.pane == p.id && weight(.Some(u.mark)) > weight(mark) { mark = .Some(u.mark) } }
+    mark
+}
+
+priv fn weight(m: Option<bphux.state.UnseenMark>) -> u64 {
+    match m { .None => 0, .Some(.Output) => 1, .Some(.Bell) => 2, .Some(.Finished) => 3 }
+}
+
+/// The mark beside a name whose own glyph shows `state`, which may say it already.
+priv fn unseen_piece(t: Theme, m: Option<bphux.state.UnseenMark>, state: Option<State>) -> Option<Piece> {
+    match m {
+        .None => .None,
+        .Some(.Output) => .Some(inked(t.mark(.Unknown), t.fg(DIM))),
+        .Some(.Bell) => .Some(inked(t.mark(.Bell), t.fg(ATTENTION))),
+        .Some(.Finished) => if state == .Some(.Done) { .None } else { .Some(inked(t.mark(.Done), t.state_style(.Done))) },
+    }
+}
+
+/// The pane's place on the status ladder, or `.None` for a plain living shell.
+pub fn pane_state(p: bphux.state.Pane) -> Option<State> {
+    let agent = !p.agent.is_empty()
+    if p.ended is .Some(e) {
+        if e.signal is .Some(_) { return .Some(.Failed) }
+        if (e.status ?? 0) != 0 { return .Some(.Failed) }
+        return .Some(if !agent { .Ended } else if p.seen { .Idle } else { .Done })
+    }
+    if !agent { return .None }
+    .Some(agent_state(p.agent_state, p.seen))
+}
+
+/// The place on the ladder of an agent that says it is `word`.
+priv fn agent_state(word: str, seen: bool) -> State {
+    match word {
+        "blocked" => .NeedsYou,
+        "working" => .Working,
+        // Read already, a finished one is as quiet as an idle one.
+        "done" => if seen { .Idle } else { .Done },
+        "idle" => .Idle,
+        _ => .Unknown,
+    }
+}
+
+/// The mark in a pane's own title: how it ended, else its question. What its agent is doing is for
+/// the tab and the sidebar to say.
+priv fn title_state(p: bphux.state.Pane) -> Option<State> {
+    if p.ended is .Some(e) { return .Some(if e.signal is .Some(_) || (e.status ?? 0) != 0 { .Failed } else { .Ended }) }
+    if p.ask is .Some(_) { .Some(.NeedsYou) } else { .None }
+}
+
+pub fn Theme.state_slot(t: Theme, s: State) -> u64 {
+    match s {
+        .NeedsYou => AGENT_BLOCKED,
+        .Failed => AGENT_FAILED,
+        .Done => AGENT_DONE,
+        .Working => AGENT_WORKING,
+        .Idle => AGENT_IDLE,
+        .Unknown | .Ended | .Bell => SIDEBAR_SECTION,
+    }
+}
+
+/// The style of a state's mark: bold for the ones that ask for a look.
+pub fn Theme.state_style(t: Theme, s: State) -> vt.Style {
+    let slot = t.state_slot(s)
+    if s == .NeedsYou || s == .Failed || s == .Done { t.bold(slot) } else { t.fg(slot) }
+}
+
+/// `exited 3`, `killed by signal 9`, or `exited`.
+pub fn ended_text(e: bphux.state.Ended) -> str {
+    let how = if e.never_ran { "not started" } else if e.status is .Some(n) { "exited ${n}" } else if e.signal is .Some(n) { "killed by signal ${n}" } else { "exited" }
+    let .Some(ms) = e.ran_ms else { return how }
+    let tenths = (ms + 50) / 100
+    "${how} · ${tenths / 10}.${tenths % 10} s"
+}
+
+/// The bar's word on the focused pane: how it ended, or that its machine is gone, or who and what
+/// holds it. Empty when there is nothing to say.
+pub fn standing(p: bphux.state.Pane) -> str {
+    if p.ended is .Some(e) { return "[ ${ended_text(e)} ]" }
+    let host: view str = p.id.host
+    if p.down && host.is_empty() { return " satellite down " }
+    if p.down { return " ${host} down " }
+    let out = ""
+    if !host.is_empty() { out.push(" ${host}") }
+    if p.frozen { out.push(" frozen") }
+    if p.holder is .Some(own) { out.push(if own { " wheel" } else { " wheel:other" }) }
+    if !out.is_empty() { out.push(" ") }
+    out
+}
+
+/// The same in a tab: ` ×3`, ` ×sig9`, or ` –` for a clean end.
+pub fn ended_mark(t: Theme, e: bphux.state.Ended) -> str {
+    let code = if e.status is .Some(n) { "${n}" } else if e.signal is .Some(n) { "sig${n}" } else { "" }
+    if code.is_empty() || code == "0" { return " ${t.mark(.Ended)}" }
+    " ${t.mark(.Failed)}${code}"
+}

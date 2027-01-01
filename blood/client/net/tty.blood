@@ -1,0 +1,146 @@
+/// The person's terminal: raw while the client runs, and put back on every way out.
+namespace bphux.net
+
+/// A question about the terminal's own colours, and how many answers it gets.
+priv const ASK_COLORS: str = "\x1b]10;?\x07\x1b]11;?\x07"
+priv const ANSWERS: u64 = 2
+
+/// Alternate screen, no cursor until one is drawn, and the window title put by.
+priv const ENTER: str = "\x1b[22;2t\x1b[?1049h\x1b[?25l\x1b[2J"
+
+/// Whether it can show a picture of one point, which it does not do. Only one that knows Kitty's graphics answers.
+priv const ASK_PICTURES: str = "\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\"
+
+/// Pictures, margins at the sides, what shape the cursor has, which kitty flags took, and the colours. Answers come in order, so
+/// the others are known once the colours are.
+priv const ASK: str = "${ASK_PICTURES}\x1b[?69$$p\x1bP$$q q\x1b\\\x1b[?u${ASK_COLORS}"
+
+/// Undoes `ENTER`, whatever reports are on, and the colour a program gave the cursor. The reports go
+/// first: some belong to the alternate screen. The cursor's shape is not here but in `shaped`.
+priv fn leaving() -> str { "\x1b[?2026l${bphux.input.modes_off()}\x1b]112\x07\x1b[0m\x1b[?69l\x1b[r\x1b[?25h\x1b[?1049l\x1b[23;2t" }
+
+/// The cursor as it was before; 0 is the terminal's own, for one that does not say.
+priv fn shaped(shape: u8) -> str { "\x1b[${shape} q" }
+
+pub struct Terminal { priv mode: Termios }
+
+/// `modes` turns on the reports the input reads. The way back is registered first, so a trap or a
+/// signal in between leaves a usable terminal.
+pub fn Terminal.enter(input: std.os.Fd, output: std.os.Fd, modes: str) -> Terminal needs { std.os.Libc, std.os.ExitCleanup, ModeSym } fails { std.os.Errno } {
+    let _ = std.os.ExitCleanup.register(output.borrow().raw_fd(), std.bytes.of_str(leaving()), input.borrow().raw_fd(), 0)?
+    let mode = make_raw(input)?
+    std.os.write_all(output, std.bytes.of_str("${ENTER}${modes}${ASK}"))?
+    Terminal { mode }
+}
+
+/// Waits a moment for the answers that `asked` is still owed: a shell would take them as typed.
+pub fn Terminal.leave(t: Terminal, input: std.os.Fd, output: std.os.Fd, mut asked: Asked) needs { std.os.Libc, std.os.ExitCleanup, ModeSym, std.sys.Poll, std.sys.Clock } {
+    std.os.write_all(output, std.bytes.of_str(leaving())) ?? {}
+    asked.hear_out(input) ?? {}
+    // Until then no shape was drawn that has to be undone.
+    if asked.kept { std.os.write_all(output, std.bytes.of_str(shaped(asked.shape))) ?? {} }
+    let _ = std.os.ExitCleanup.clear()
+    let _ = ModeSym.set(input.borrow().raw_fd(), std.os.TCSAFLUSH, t.mode) ?? { 0 }
+}
+
+/// A C `termios`, with room to spare on every system.
+@repr(C)
+pub struct Termios { priv words: [u64; 9] }
+
+pub shareable extern service ModeSym {
+    fn mode(fd: i32, mut mode: Termios) -> i32 fails { std.os.Errno } = "tcgetattr"
+    fn set(fd: i32, action: i32, mode: Termios) -> i32 fails { std.os.Errno } = "tcsetattr"
+    fn raw(mut mode: Termios) = "cfmakeraw"
+}
+
+/// Makes the terminal raw and answers how it was. `std.sys.Tty.raw_mode` drops what was typed before
+/// (anomalyco/blood#8041), and a person types on while this starts.
+priv fn make_raw(input: std.os.Fd) -> Termios needs { ModeSym } fails { std.os.Errno } {
+    let fd = input.borrow().raw_fd()
+    let before = Termios { words: [0; 9] }
+    let _ = ModeSym.mode(fd, mut before)?
+    let mode = Termios { words: [0; 9] }
+    let _ = ModeSym.mode(fd, mut mode)?
+    ModeSym.raw(mut mode)
+    let _ = ModeSym.set(fd, std.os.TCSANOW, mode)?
+    before
+}
+
+/// Whether the interrupt key sends its byte. Shells that edit a line leave that key alone, so it is this
+/// client that made the terminal so.
+priv fn is_raw(input: std.os.Fd) -> bool needs { ModeSym } {
+    let mode = Termios { words: [0; 9] }
+    let _ = ModeSym.mode(input.borrow().raw_fd(), mut mode) ?? { return false }
+    // The local flags: the fourth of four, 8 bytes each on a Mac and 4 on Linux.
+    let (flags, isig): (u64, u64) = if std.os.target_os() == 1u8 { (mode.words[3], 0x80) } else { (mode.words[1] >> 32, 1) }
+    flags & isig == 0
+}
+
+/// Lets `leave` put the terminal back though it is the shell's again, whose place this client is not in any
+/// more. bash, zsh and fish have done so themselves by then, and must not be disturbed.
+priv fn may_put_back(input: std.os.Fd) needs { ModeSym, std.sys.ProcSys } {
+    if is_raw(input) { let _ = std.sys.ProcSys.signal(SIGTTOU, SIG_IGN) }
+}
+
+priv const SIGTTOU: i32 = 22
+priv const SIG_IGN: u64 = 1
+
+/// Longer than a slow link takes both ways. A terminal that never answers is not waited for after.
+priv const ANSWER_NS: u64 = 1000000000
+
+/// The answers about colours that the terminal still owes, and the cursor's shape before this came.
+/// `pictures`: it can show them.
+/// `kept`: that shape is known as well as it will be, and a crash gives it back.
+@derive(Copy)
+pub struct Asked { priv owed: u64 = 0, priv until_ns: u64 = 0, priv shape: u8 = 0, priv kept: bool = false, priv pictures: bool = false }
+
+pub fn Asked.ask(mut a: Asked, now: u64) {
+    a.owed = ANSWERS
+    a.until_ns = now + ANSWER_NS
+}
+
+pub fn Asked.answered(mut a: Asked) { if a.owed > 0 { a.owed -= 1 } }
+
+/// The shape to go back to, once: when it is known, or no answer will come.
+pub fn Asked.to_keep(mut a: Asked, now: u64) -> Option<u8> {
+    if a.kept || (a.owed > 0 && now < a.until_ns) { return .None }
+    a.kept = true
+    .Some(a.shape)
+}
+
+/// Has a crash give the cursor its shape back too. What is registered can only be added to, in front,
+/// so it had no shape until now: one there would come last and win. Answers whether it did so just
+/// now. Before, no shape may be drawn: a crash would leave it.
+pub fn Asked.keep(mut a: Asked, now: u64) -> bool needs { std.os.ExitCleanup } {
+    let .Some(shape) = a.to_keep(now) else { return false }
+    let _ = std.os.ExitCleanup.step(b"", std.bytes.of_str(shaped(shape)))
+    true
+}
+
+priv fn Asked.hear_out(mut a: Asked, input: std.os.Fd) needs { std.os.Libc, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError, std.os.Errno } {
+    if a.owed == 0 { return }
+    let poll = std.sys.Poll.open()?
+    defer std.sys.Poll.close(mut poll) ?? {}
+    std.sys.Poll.register_fd(mut poll, input.borrow(), std.sys.Token { raw: 0 }, std.sys.Interest.of(.Readable))?
+    let ready: Vec<std.sys.PollEvent> = []
+    let typed = std.bytes.Bytes.new()
+    let decoder = bphux.input.Decoder.new()
+    let heard: Vec<bphux.input.Event> = []
+    while a.owed > 0 {
+        let now = std.sys.Clock.now()
+        if now >= a.until_ns { return }
+        let _ = std.sys.Poll.wait(mut poll, mut ready, .Some(a.until_ns - now))?
+        if ready.is_empty() { continue }
+        typed.clear()
+        if typed.read_from_fd_upto(input, 4096)? == 0 { return }
+        decoder.feed(typed, mut heard)
+        for e in heard {
+            if e is .HostColor { .. } { a.answered() }
+            if e is .CursorShape { code } { a.shape = code }
+        }
+        heard.clear()
+    }
+}
+
+/// The status of a program that a signal ended, as a shell gives it.
+pub fn status_of(s: std.sys.Signal) -> u8 { match s { .Hup => 129, .Int => 130, .Term => 143, _ => 1 } }

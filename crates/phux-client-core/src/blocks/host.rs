@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use phux_core::block::{BlockRef, HostKey, Open, Session, TabKey};
-use phux_core::{InstanceId, SessionKey};
+use phux_core::{InstanceId, SessionKey, Stamp};
 use serde::{Deserialize, Serialize};
 
 use super::live::ClientRef;
@@ -62,6 +62,9 @@ pub struct SessionLine {
     /// not looked since.
     #[serde(default)]
     pub unseen: u32,
+    /// When this person was last shown it. Only the first read says it.
+    #[serde(default)]
+    pub shown_at: Option<Stamp>,
 }
 
 /// One linked host.
@@ -164,7 +167,7 @@ impl HostView {
     #[must_use]
     pub fn sessions(&self) -> Vec<&SessionLine> {
         let mut lines: Vec<_> = self.sessions.values().collect();
-        lines.sort_by_key(|line| (line.host != self.host, line.host, line.session.created));
+        lines.sort_by_key(|line| (line.host != self.host, line.host, line.session.standing()));
         lines
     }
 

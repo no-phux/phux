@@ -1,0 +1,111 @@
+/// What the server says of a block beside its picture: how it ended, what it asks, what its agent
+/// does and what nobody has seen; and the box of a popup.
+namespace bphux.state
+
+pub fn Core.say_state(mut c: Core, i: u64, l: bphux.server.Link, v: bphux.server.View, r: bphux.server.Row) {
+    let b: view bphux.server.Block = r.block
+    if r.live.status is .Some(s) { c.occupied(i, s.detail.occupant) } else { c.occupied(i, Occupant {}) }
+    let (agent, state) = row_agent(r)
+    c.client.panes[i].agent = move agent
+    c.client.panes[i].agent_state = move state
+    c.client.panes[i].seen = row_seen(r)
+    c.client.panes[i].ended = how_ended(b)
+    c.client.panes[i].hidden = v.is_off(r)
+    // The server says so in this word.
+    c.client.panes[i].frozen = match r.live.status { .Some(s) => s.note == "frozen", .None => false }
+    c.client.panes[i].ask = c.question(l, v, r)
+    c.client.panes[i].notices = b.notices
+    if !b.notices.counts() { c.client.panes[i].bell = false }
+    c.mark(c.client.panes[i].id.clone(), row_unseen(r))
+}
+
+/// The agent in a block, and what it does.
+priv fn row_agent(r: bphux.server.Row) -> (str, str) {
+    let status = if r.live.status is .Some(s) { s.clone() } else { bphux.server.Status {} }
+    let state = if status.activity == "needs_you" { "blocked" } else if status.activity == "unknown" { "" } else { status.activity.clone() }
+    (one_line(if status.detail.agent.is_empty() && r.block.converses { r.block.flavor } else { status.detail.agent }), state)
+}
+
+/// Every client of the person clears it, not only this one.
+priv fn row_seen(r: bphux.server.Row) -> bool { match r.live.unseen { .Some(u) => u.0 != "finished", .None => true } }
+
+priv fn how_ended(b: bphux.server.Block) -> Option<Ended> {
+    let .Some(run) = b.run else { return .None }
+    if run.state != "ended" && run.state != "failed" && run.state != "lost" { return .None }
+    .Some(Ended { status: run.code, signal: run.signal, never_ran: run.how == "not_started" })
+}
+
+/// What nobody looked at yet, unless the person wants no mark of it.
+priv fn row_unseen(r: bphux.server.Row) -> Option<(str, u64)> { if r.block.notices.counts() { r.live.unseen } else { .None } }
+
+/// A word this client does not know still means that nobody looked.
+pub fn Core.mark(mut c: Core, id: PaneId, unseen: Option<(str, u64)>) {
+    let at = c.marks.find_index { m => m.pane == id }
+    let .Some(u) = unseen else { if at is .Some(_) { c.marks.retain { m => m.pane != id } }; return }
+    let mark: UnseenMark = if u.0 == "finished" { .Finished } else if u.0 == "bell" { .Bell } else { .Output }
+    match at { .Some(i) => { c.marks[i].mark = mark }, .None => c.marks.push(Mark { pane: id.clone(), mark, since_ns: c.now_ns }) }
+}
+
+/// Told like the notes of 1.x, by the person's own settings.
+pub fn Core.note(mut c: Core, block: bphux.server.Key, n: bphux.server.Note) {
+    let (pane, session) = if c.pane_of(block) is .Some(i) {
+        if !c.client.panes[i].notices.tells() { return }
+        (c.client.panes[i].id.clone(), c.client.session.name.clone())
+    } else {
+        let .Some(o) = c.elsewhere.panes.find_index({ o => o.key == .Some(block) }) else { return }
+        if !c.elsewhere.panes[o].notices.tells() { return }
+        let id = c.elsewhere.panes[o].id.clone()
+        (id, c.session_of(id) ?? "")
+    }
+    let title = one_line(n.title)
+    if title.is_empty() { return }
+    let body = one_line(n.body)
+    c.tell_note(move PaneNote { pane, title, body: if body.is_empty() { session } else { body }, loud: n.loud })
+}
+
+/// Runs `command` in a box over the panes, in `cwd` or where the focused pane is.
+pub fn Core.open_box(mut c: Core, command: str, cwd: str, host: str) {
+    if !host.is_empty() { c.say(.Warning, "the server opens no popup on another machine yet"); return }
+    c.launch_box(bphux.Launch { argv: ["/bin/sh", "-c", command.clone()], cwd: cwd.clone() }, command, true)
+}
+
+/// The same for a program with its arguments. `boxed` says when there is no box to come.
+pub fn Core.launch_box(mut c: Core, what: bphux.Launch, title: str, hold: bool) {
+    let .Some(s) = c.session() else { return }
+    let us = match c.link { .Some(l) => l.own.us ?? 0, .None => return }
+    let dir = what.cwd.clone()
+    if dir.is_empty() { if c.client.focus() is .Some(at) {
+        let id = at.to_owned()
+        // The box opens on this server's machine, and a command must not run on another than it seems to.
+        if !c.is_here(id) { let why = "a popup cannot open over a pane of another machine"; c.say(.Warning, why); c.boxed = .Some((.None, why)); return }
+        dir = c.shell(id).cwd.clone()
+    } }
+    c.open_with(bphux.server.run_in_box(s, us, bphux.Launch { argv: what.argv.clone(), cwd: dir, env: what.env.clone() }, title, hold))
+}
+
+/// Whether a pane, of this session or another, runs on the machine of the server.
+pub fn Core.is_here(c: Core, pane: PaneId) -> bool {
+    if !pane.host.is_empty() { return false }
+    let .Some(k) = c.block_of(pane) else { return true }
+    let .Some(l) = c.link else { return true }
+    if l.mirror.view is .Some(v) { if v.row(k) is .Some(r) { return r.block.home is .Here } }
+    for o in l.others { if o.mirror.view is .Some(v) { if v.row(k) is .Some(r) { return r.block.home is .Here } } }
+    true
+}
+
+pub fn Core.close_box(mut c: Core) {
+    // At once, whatever becomes of its pane: a key that waits for the box to go is tried until it has.
+    let .Some(p) = std.mem.take(mut c.client.popup) else { return }
+    let .Some(k) = c.block_of(p.pane) else { return }
+    let .Some(l) = std.mem.take(mut c.link) else { return }
+    let _ = l.shut_popup(mut c.out, c.seed, k)
+    c.link = .Some(move l)
+    c.show_session()
+}
+
+/// A box whose command ended well goes away. One that failed stays until a key.
+pub fn Core.end_box(mut c: Core) {
+    let .Some(p) = c.client.popup else { return }
+    let .Some(i) = c.pane_at(p.pane) else { return }
+    if c.client.panes[i].ended is .Some(e) { if e.status == .Some(0) { c.close_box() } }
+}

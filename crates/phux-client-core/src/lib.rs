@@ -1,73 +1,36 @@
-//! Frontend-neutral client session and pane-interior substrate.
+//! What every client knows of a session, without I/O.
 //!
-//! This crate owns synchronous terminal-session state and the reusable client
-//! policies that must compile unchanged for native and wasm frontends:
+//! - [`blocks`]: one session of the block model, what this client alone chose
+//!   about it, and what both make a screen.
+//! - `shown` (feature `native-engine`): a view of one terminal, in the engine
+//!   that a client draws from.
+//! - [`handshake`], [`other_major`], [`newer_server`]: whether a client and a
+//!   server understand each other, and what to say if not.
+//! - [`ask`], [`agent_record`], [`agent_stream`], [`agent_transcript`]: what
+//!   an agent tells of itself.
+//! - [`input_batch`], [`keys`], [`organization`]: small rules that the
+//!   commands share.
 //!
-//! - [`engine`] and [`session`] — the generic terminal adapter and synchronous
-//!   session kernel.
-//! - `grid` (feature `native-engine`) — the one plain-old-data cell layout
-//!   and the projector that flattens a libghostty viewport into it;
-//!   every binding lends or copies this buffer.
-//! - [`handshake`] — `HELLO_OK` acceptance shared by every frontend.
-//! - [`rename`] — the session-rename decision, write, and `GET_STATE`
-//!   barrier shared by every frontend.
-//! - [`layout`] — the pane-geometry layout tree, split math, and the CBOR
-//!   metadata envelope that persists it server-side.
-//! - [`motion`] — vi cursor motions within a row, for keyboard copy mode.
-//! - [`multi_pane`] — layout tree → per-pane rectangles + the divider
-//!   cells between them (pure compute; the chrome layer rasterizes the
-//!   `DividerCell`s to VT).
-//! - [`predict`] — Mosh-class predictive local echo over the pane mirror.
-//! - [`input_replay`] — acknowledged input ordering and reconnect policy.
-//! - [`org_ops`] — the organization operation retry journal and the
-//!   kill-session planner.
-//! - [`agent_record`] — the one `phux.agent/v1` record reader.
-//! - [`ask`] — the ADR-0035 ask-sentinel reader every answer path guards
-//!   with.
-//! - [`blocks`] — one session of the 2.0 block model, what this client alone
-//!   chose about it, and what both make a screen.
-//! - [`pane_label`] — what a list calls a pane, shared by every client.
-//! - [`sized_by`] — the one `phux.sized-by/v1` record reader.
-//! - [`document_view`] — what a document publication draws as, by its
-//!   content type.
-//!
-//! # Frontend boundary
-//!
-//! Transport, async execution, timers, rendering, clipboard delivery, and
-//! frontend event parsing stay in host crates. This crate carries no
-//! `ratatui`, `crossterm`, `tokio`, `web-sys`, or DOM dependency. The kernel
-//! exposes borrowed adapter-owned replicas and declarative effects; hosts
-//! execute those effects without re-entering an update.
+//! Connections, timers, drawing and the clipboard belong to the programs that
+//! use this crate: it depends on no runtime and no toolkit.
 
 #![forbid(unsafe_code)]
 #![deny(rustdoc::private_intra_doc_links)]
 
 pub mod agent_record;
-pub mod approvals;
+pub mod agent_stream;
+pub mod agent_transcript;
+pub use phux_protocol::approvals;
 pub mod ask;
 pub mod blocks;
-pub mod document_input;
-pub mod document_view;
+#[cfg(feature = "native-engine")]
 pub mod engine;
-#[cfg(all(feature = "native-engine", not(target_arch = "wasm32")))]
-pub mod grid;
 pub mod handshake;
-pub mod history;
-pub mod input_replay;
+pub mod input_batch;
 pub mod keys;
-pub mod layout;
-pub mod motion;
-pub mod multi_pane;
 pub mod newer_server;
-pub mod note;
-pub mod org_ops;
 pub mod organization;
-pub mod organize;
 pub mod other_major;
-pub mod pane_label;
-pub mod perf;
-pub mod predict;
-pub mod recap;
 pub mod rename;
-pub mod session;
-pub mod sized_by;
+#[cfg(feature = "native-engine")]
+pub mod shown;

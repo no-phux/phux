@@ -1,0 +1,206 @@
+namespace bphux.input
+
+priv fn setting_json(key: str, kind: str, more: str) -> str {
+    let table = key.split(".")[0].clone()
+    "{\"key\":\"${key}\",\"section\":\"${table}\",\"title\":\"${table}\",\"kind\":\"${kind}\",\"summary\":\"About ${key}\",\"applies\":\"reload\",${more}}"
+}
+
+priv fn settings_json() -> str {
+    let rows: Vec<str> = [
+        setting_json("defaults.mouse", "bool", "\"value\":\"true\",\"default\":\"true\",\"origin\":\"default\""),
+        setting_json("defaults.shell", "text", "\"optional\":true,\"origin\":\"default\""),
+        setting_json("defaults.history", "integer", "\"min\":0,\"max\":10,\"value\":\"9\",\"default\":\"5\",\"origin\":\"user\",\"layer\":\"/c\""),
+        setting_json("sidebar.position", "choice", "\"choices\":[\"left\",\"right\"],\"value\":\"left\",\"default\":\"left\",\"origin\":\"extends\",\"layer\":\"/etc/team.toml\""),
+        setting_json("sidebar.bold", "bool", "\"optional\":true,\"origin\":\"default\""),
+        setting_json("theme.accent", "color", "\"value\":\"cyan\",\"default\":\"cyan\",\"origin\":\"default\""),
+    ]
+    "{\"schema_version\":1,\"config\":\"/home/me/.config/phux/config.toml\",\"settings\":[${std.text.join(rows, ",")}]}"
+}
+
+priv fn settings_rig() -> Rig {
+    let r = Rig.new("[keybindings.global]\n\"F1\" = \"settings\"\n")
+    r.core.act(.Show { overlay: settings_shown(settings_json()) })
+    r
+}
+
+priv fn Rig.page(r: Rig) -> bphux.state.SettingsPage {
+    if r.core.client.overlay is .Some(.Settings { page }) { return page.clone() }
+    bphux.state.SettingsPage { broken: "no page" }
+}
+
+priv fn Rig.setting(r: Rig) -> str { if chosen_setting(r.page()) is .Some(s) { s.key.clone() } else { "none" } }
+
+priv fn Rig.page_said(r: Rig) -> str { if r.page().outcome is .Some(o) { "${o.0}: ${o.1}" } else { "" } }
+
+/// Puts the choice on `key` by moving to it.
+priv fn Rig.on(mut r: Rig, key: str) {
+    for _ in 0..4u64 {
+        r.send("\x1b[H")
+        for _ in 0..8u64 { if r.setting() == key { return }; r.send("\x1b[B") }
+        r.send("\t")
+    }
+    assert r.setting() == key
+}
+
+test "settings asks phux for them, and opens on the first section" {
+    let r = Rig.new("[keybindings.global]\n\"F1\" = \"settings\"\n")
+    r.send("\x1bOP")
+    std.test.assert_eq("asks", r.errands(), "config settings --json")
+    let r = settings_rig()
+    std.test.assert_eq("first", r.setting(), "defaults.mouse")
+    r.send("jj")
+    std.test.assert_eq("down", r.setting(), "defaults.history")
+    r.send("\t")
+    std.test.assert_eq("next section", r.setting(), "sidebar.position")
+    r.send("\x1b[Z\x1b[Z")
+    std.test.assert_eq("wraps", r.setting(), "theme.accent")
+}
+
+test "each kind of setting is changed by the keys the Rust page has" {
+    let cases: Vec<(str, str, str)> = [
+        ("defaults.mouse", "\r", "config set --json defaults.mouse -- false"),
+        ("defaults.mouse", " ", "config set --json defaults.mouse -- false"),
+        ("defaults.mouse", "\x1b[D", "config set --json defaults.mouse -- false"),
+        ("defaults.history", "\x1b[C", "config set --json defaults.history -- 10"),
+        ("defaults.history", "\x1b[D", "config set --json defaults.history -- 8"),
+        ("defaults.history", "\x1b[3~", "config unset --json defaults.history"),
+        ("defaults.history", "\x12", "config unset --json defaults.history"),
+        ("sidebar.position", "\r", "config set --json sidebar.position -- right"),
+        ("sidebar.position", "\x1b[D", "config set --json sidebar.position -- right"),
+        ("sidebar.bold", "\x1b[C", "config set --json sidebar.bold -- true"),
+        ("sidebar.bold", "\x1b[D", "config set --json sidebar.bold -- false"),
+        ("defaults.history", "\r\x15-3\r", "config set --json defaults.history -- -3"),
+        ("defaults.shell", "\r/bin/zsh -l\r", "config set --json defaults.shell -- /bin/zsh -l"),
+        ("defaults.shell", "\rUNSET\r", "config unset --json defaults.shell"),
+        ("theme.accent", "\r\x15#112233\r", "config set --json theme.accent -- #112233"),
+    ]
+    for one in cases {
+        let r = settings_rig()
+        r.on(one.0)
+        assert r.errands() == ""
+        r.send(one.1)
+        std.test.assert_eq("${one.0} ${one.2}", r.errands(), one.2)
+    }
+}
+
+test "what is refused here writes nothing and says why" {
+    let r = settings_rig()
+    r.send("\x1b[3~")
+    std.test.assert_eq("default", r.page_said(), "Outcome.Note: defaults.mouse is already at its shipped default")
+    r.send("\x1a")
+    std.test.assert_eq("undo", r.page_said(), "Outcome.Note: nothing to undo")
+    r.on("sidebar.position")
+    r.send("\x1b[3~")
+    std.test.assert_eq("layer", r.page_said(), "Outcome.Refused: sidebar.position is set by the extends layer /etc/team.toml; edit that file to change it")
+    r.on("theme.accent")
+    r.send("\r\x15\r")
+    std.test.assert_eq("empty", r.page_said(), "Outcome.Refused: cannot be empty; use Del to fall back to the shipped default")
+    assert r.page().typing is .Some(_) && r.errands() == ""
+}
+
+test "letters only filter, whatever they are" {
+    let r = settings_rig()
+    r.send("side pos")
+    std.test.assert_eq("found", r.setting(), "sidebar.position")
+    assert r.errands() == "" && r.page().query == "side pos"
+    r.send(" \x7f\x7f")
+    assert r.page().query == "side po" && r.errands() == ""
+    r.send("\x1b")
+    r.wait(1000)
+    assert r.page().query == "" && r.page().broken == ""
+    r.send("\x1b")
+    r.wait(1000)
+    assert r.core.client.overlay is .None && r.typed() == ""
+}
+
+priv const WIDER: str = "{\"setting\":{\"key\":\"defaults.history\",\"section\":\"defaults\",\"title\":\"defaults\",\"kind\":\"integer\",\"min\":0,\"max\":10,\"value\":\"10\",\"default\":\"5\",\"origin\":\"user\"},\"previous\":\"9\",\"line\":\"history = 10 # mine\"}"
+priv const LAYERED: str = "{\"setting\":{\"key\":\"defaults.history\",\"section\":\"defaults\",\"title\":\"defaults\",\"kind\":\"integer\",\"min\":0,\"max\":10,\"value\":\"7\",\"default\":\"5\",\"origin\":\"extends\",\"layer\":\"/t.toml\"},\"previous\":\"10\",\"line\":null}"
+
+test "what was written shows at once, and Control-Z puts back what the file held" {
+    let r = settings_rig()
+    r.on("defaults.history")
+    r.core.act(.Show { overlay: setting_saved(r.page(), WIDER, "defaults.history", false) })
+    std.test.assert_eq("saved", r.page_said(), "Outcome.Saved: saved [defaults] history = 10 # mine")
+    assert r.page().rows[2].value == .Some("10")
+    // As far as it goes: nothing to write.
+    r.send("\x1b[C")
+    assert r.errands() == ""
+    r.send("\x1a")
+    std.test.assert_eq("undo", r.errands(), "config set --json defaults.history -- 9")
+    r.core.act(.Show { overlay: setting_saved(r.page(), WIDER, "defaults.history", true) })
+    assert r.page().undo.is_empty() && r.page_said() == "Outcome.Saved: undid the last change to defaults.history"
+    r.core.act(.Show { overlay: setting_saved(r.page(), LAYERED, "defaults.history", false) })
+    std.test.assert_eq("layer", r.page_said(), "Outcome.Saved: removed your override of defaults.history; layer /t.toml now sets it to 7")
+}
+
+test "what came of a change goes when the choice moves on" {
+    for leave in ["\x1b[B", "\t", "acc", "\x1b[H"] {
+        let r = settings_rig()
+        r.send("\x1a")
+        assert r.page().outcome is .Some(_)
+        r.send(leave)
+        std.test.assert_eq(leave, r.page_said(), "")
+    }
+    let r = settings_rig()
+    r.on("defaults.history")
+    r.core.act(.Show { overlay: setting_refused(r.page(), "defaults.history", "no") })
+    r.push_on(.Row { index: 0 })
+    std.test.assert_eq("a press", r.page_said(), "")
+}
+
+test "a setting is found by its kind, its section and what it can be" {
+    let r = settings_rig()
+    for (typed, found) in [("color", "theme.accent"), ("right", "sidebar.position"), ("shell", "defaults.shell")] {
+        r.send(typed)
+        std.test.assert_eq(typed, r.setting(), found)
+        r.send("\x1b")
+        r.wait(1000)
+    }
+}
+
+test "a value phux refuses stays to be mended" {
+    let r = settings_rig()
+    r.on("defaults.history")
+    r.send("\r\x15many\r")
+    let _ = r.errands()
+    r.core.act(.Show { overlay: setting_refused(r.page(), "defaults.history", "defaults.history: expected an integer between 0 and 10") })
+    std.test.assert_eq("why", r.page_said(), "Outcome.Refused: expected an integer between 0 and 10")
+    assert r.page().typing == .Some(("many", 4)) && r.page().undo.is_empty()
+}
+
+/// Where the screen answers `want`.
+priv fn Rig.find(r: Rig, want: bphux.screen.Hit) -> Option<(u64, u64)> {
+    for y in 0..r.core.client.rows { for x in 0..r.core.client.cols { if r.screen.hit(r.core.client, x, y) == want { return .Some((x, y)) } } }
+    .None
+}
+
+priv fn Rig.push_on(mut r: Rig, want: bphux.screen.Hit) {
+    let .Some(at) = r.find(want) else { assert false; return }
+    r.send(sgr(0, at.0, at.1, true))
+    r.send(sgr(0, at.0, at.1, false))
+}
+
+test "the mouse chooses, and changes only what stands under it" {
+    let r = settings_rig()
+    r.push_on(.Row { index: 2 })
+    assert r.setting() == "defaults.history" && r.core.errands.is_empty()
+    r.push_on(.Tab { index: 1 })
+    assert r.setting() == "sidebar.position" && r.core.errands.is_empty()
+    r.push_on(.Row { index: 1 })
+    assert r.setting() == "sidebar.bold" && r.core.errands.is_empty()
+    r.push_on(.Button { action: "sidebar.position" })
+    std.test.assert_eq("pressed", r.errands(), "config set --json sidebar.position -- right")
+}
+
+test "a file that does not load is said so, and Escape leaves" {
+    let r = Rig.new("")
+    r.core.act(.Show { overlay: settings_broken("line 3: no such key") })
+    r.send("\r\x1b[C\x1a\tj")
+    assert r.errands() == ""
+    r.send("\x1b")
+    r.wait(1000)
+    // The first took back what was typed.
+    r.send("\x1b")
+    r.wait(1000)
+    assert r.core.client.overlay is .None
+}

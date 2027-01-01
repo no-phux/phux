@@ -1,34 +1,27 @@
 //! Poll-floor wait primitive (ADR-0022 §4).
 //!
-//! Polls the side-effect-free [`get_screen`] read until a condition holds:
+//! Reads the screen, which changes nothing, until a condition holds:
 //! no shell integration or new wire frames, safe on a pane another client
 //! uses. Conditions run client-side: new ones are code, not a wire enum.
 //!
-//! Every condition matches [`match_lines`] (rows as *written*, soft wraps
+//! Every condition matches `match_lines` (rows as *written*, soft wraps
 //! joined), never `ScreenState::lines`: a needle straddling a wrap is absent
 //! from painted rows, and matching those would hang to the timeout.
-//!
-//! [`get_screen`]: crate::snapshot::get_screen
 
-use std::path::Path;
 use std::str::FromStr;
 use std::time::Duration;
 
 use phux_core::screen::{ROW_WINDOW_ALL, ScreenState, SemanticContent, row_window};
-use phux_protocol::ids::ResourceId;
 use regex::Regex;
 use tokio::time::Instant;
 
-use crate::attach::AttachError;
 use crate::deadline::Deadline;
-use crate::snapshot::ScreenPollConnection;
 
-#[cfg(test)]
-mod deadline_tests;
 mod document;
-mod wake;
+mod screens;
 
 pub use document::WaitDocument;
+pub use screens::Screens;
 
 /// Default gap between polls; a text wait also wakes on pane output.
 pub const DEFAULT_POLL_INTERVAL: Duration = Duration::from_millis(150);
@@ -53,7 +46,7 @@ impl MatchRegex {
 
     /// Whether one logical `line` matches (`^`/`$` anchor to the line).
     #[must_use]
-    pub fn is_match(&self, line: &str) -> bool {
+    pub(crate) fn is_match(&self, line: &str) -> bool {
         self.0.is_match(line)
     }
 }
@@ -91,7 +84,7 @@ impl MatchScope {
 
     /// Whether the read must ask for per-cell semantic marks.
     #[must_use]
-    pub const fn wants_cells(&self) -> bool {
+    pub(crate) const fn wants_cells(&self) -> bool {
         self.output_only
     }
 }
@@ -179,7 +172,7 @@ fn input_marked_lines(screen: &ScreenState) -> Vec<bool> {
 /// window logical lines, then filter input, so `--tail N` means the pane's
 /// last N lines.
 #[must_use]
-pub fn match_lines(screen: &ScreenState, scope: &MatchScope) -> Vec<String> {
+pub(crate) fn match_lines(screen: &ScreenState, scope: &MatchScope) -> Vec<String> {
     let mut rows = screen.unwrapped_rows();
     let trimmed = if scope.tail.is_some() {
         // Blank rows below the cursor are padding; counting them would make
@@ -258,7 +251,7 @@ fn condition_met(
     }
 }
 
-/// Why [`poll_until`] returned.
+/// Why a wait returned.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WaitOutcome {
     /// The [`Condition`] was satisfied.
@@ -278,63 +271,31 @@ pub struct WaitResult {
     pub polls: u32,
 }
 
-/// Poll `terminal_id` until `condition` holds or `timeout` elapses (`None`
-/// waits forever), with the default [`MatchScope`]. A timeout is
-/// [`WaitOutcome::TimedOut`], not an error.
-///
-/// # Errors
-///
-/// Propagates [`AttachError`] from the screen read.
-pub async fn poll_until(
-    socket: &Path,
-    terminal_id: ResourceId,
-    condition: &Condition,
-    timeout: Option<Duration>,
-    interval: Duration,
-) -> Result<WaitResult, AttachError> {
-    poll_until_scoped_with_deadline(
-        socket,
-        terminal_id,
-        condition,
-        Deadline::new(timeout),
-        interval,
-        &MatchScope::default(),
-    )
-    .await
-}
-
 /// However short a wait's budget, its first screen read gets at least this
 /// long from the budget's start, so a zero timeout means "check once, now".
 pub const FIRST_READ_FLOOR: Duration = Duration::from_secs(2);
 
-/// [`poll_until`] with an explicit scope and a budget that also bounds
-/// connection setup; the first read is bounded by the budget raised to
-/// [`FIRST_READ_FLOOR`]. One connection is reused across polls.
-pub async fn poll_until_scoped_with_deadline(
-    socket: &Path,
-    terminal_id: ResourceId,
+/// The loop itself.
+///
+/// # Errors
+///
+/// Those of [`Screens::read`].
+pub async fn poll<S: Screens>(
     condition: &Condition,
     deadline: Deadline,
     interval: Duration,
     scope: &MatchScope,
-) -> Result<WaitResult, AttachError> {
+    mut screens: S,
+) -> Result<WaitResult, S::Error> {
     let start = Instant::now();
     let mut polls: u32 = 0;
     let mut idle = IdleTracker::new(start);
     let interval = effective_interval(condition, interval);
     let mut screen = ScreenState::default();
-    let mut connection = ScreenPollConnection::new(socket);
-    let wake = matches!(condition, Condition::Contains(_) | Condition::Matches(_))
-        .then(|| wake::OutputWake::spawn(socket, terminal_id.clone(), scope));
     let mut last_lines = None;
 
     loop {
-        let read = connection.read(
-            terminal_id.clone(),
-            scope.history_request(),
-            scope.wants_cells(),
-            crate::snapshot::SCREEN_FORMAT_NONE,
-        );
+        let read = screens.read(scope.history_request(), scope.wants_cells());
         let budget = if polls == 0 {
             deadline.floored(FIRST_READ_FLOOR)
         } else {
@@ -356,13 +317,11 @@ pub async fn poll_until_scoped_with_deadline(
         // A pane still changing may be mid-burst with its `dirty` missed.
         let changed = last_lines.as_ref() != Some(&lines);
         last_lines = Some(lines);
-        let pause = async {
-            match &wake {
-                Some(wake) => wake.pause(interval, changed).await,
-                None => tokio::time::sleep(interval).await,
-            }
-        };
-        if deadline.run(pause).await.is_none() {
+        if deadline
+            .run(screens.pause(interval, changed))
+            .await
+            .is_none()
+        {
             break;
         }
     }
@@ -374,258 +333,4 @@ pub async fn poll_until_scoped_with_deadline(
 }
 
 #[cfg(test)]
-mod tests {
-    use phux_core::screen::{CellInfo, CellStyle, SoftWrap};
-
-    use super::*;
-
-    fn screen(lines: &[&str]) -> ScreenState {
-        ScreenState {
-            schema_version: phux_core::screen::SCHEMA_VERSION,
-            pane: 1,
-            cols: 80,
-            rows: u16::try_from(lines.len()).unwrap_or(0),
-            lines: lines.iter().map(|s| (*s).to_owned()).collect(),
-            ..ScreenState::default()
-        }
-    }
-
-    fn wrapped(rows: &[&str]) -> ScreenState {
-        ScreenState {
-            soft_wrap: Some(SoftWrap {
-                lines: vec![0],
-                scrollback: Vec::new(),
-            }),
-            ..screen(rows)
-        }
-    }
-
-    fn lines(rows: &[&str]) -> Vec<String> {
-        rows.iter().map(|s| (*s).to_owned()).collect()
-    }
-
-    /// Run the loop's own predicate once against `screen` under `scope`.
-    fn met(condition: &Condition, screen: &ScreenState, scope: &MatchScope) -> bool {
-        let mut idle = IdleTracker::new(Instant::now());
-        condition_met(
-            condition,
-            &match_lines(screen, scope),
-            &mut idle,
-            Instant::now(),
-        )
-    }
-
-    fn contains(needle: &str) -> Condition {
-        Condition::Contains(needle.to_owned())
-    }
-
-    fn regex(pattern: &str) -> Condition {
-        Condition::Matches(pattern.parse().expect("test pattern compiles"))
-    }
-
-    const fn tail(n: u32) -> MatchScope {
-        MatchScope {
-            tail: Some(n),
-            output_only: false,
-        }
-    }
-
-    const OUTPUT_ONLY: MatchScope = MatchScope {
-        tail: None,
-        output_only: true,
-    };
-
-    fn mark(row: u16, semantic: SemanticContent) -> CellInfo {
-        CellInfo {
-            col: 0,
-            row,
-            semantic: Some(semantic),
-            style: CellStyle::default(),
-        }
-    }
-
-    /// Text conditions match logical lines: across a soft wrap and the
-    /// history seam, one line at a time, and verbatim without wrap info.
-    #[test]
-    fn text_conditions_match_logical_lines() {
-        let plain = screen(&["running 12 tests", "test result: ok. 12 passed"]);
-        let wrap = wrapped(&["cargo test: 41 passed, 1 fai", "led, 0 skipped"]);
-        let seam = ScreenState {
-            scrollback: lines(&["quiet", "BUILD SUCC"]),
-            soft_wrap: Some(SoftWrap {
-                lines: Vec::new(),
-                scrollback: vec![1],
-            }),
-            ..screen(&["ESSFUL in 4s"])
-        };
-        let default = MatchScope::default();
-        assert!(!wrap.lines.iter().any(|l| l.contains("1 failed")));
-        assert!(!plain.has_soft_wrap_info());
-        for (condition, s, scope, want) in [
-            (contains("12 passed"), &plain, default, true),
-            (contains("MISSING"), &plain, default, false),
-            (contains("tests test result"), &plain, default, false),
-            (contains("1 failed"), &wrap, default, true),
-            (contains("BUILD SUCCESSFUL"), &seam, tail(0), true),
-            (
-                regex(r"^test result: ok\. \d+ passed$"),
-                &plain,
-                default,
-                true,
-            ),
-            (regex(r"tests\s*test result"), &plain, default, false),
-            (regex(r"passed, \d+ failed"), &wrap, default, true),
-        ] {
-            assert_eq!(met(&condition, s, &scope), want, "{condition:?}");
-        }
-    }
-
-    /// The command-echo footgun: waiting for text that also appears in the
-    /// typed command matches its own echo instantly without the filter.
-    #[test]
-    fn output_only_skips_the_echoed_command() {
-        let s = ScreenState {
-            cells: Some(vec![
-                mark(0, SemanticContent::Prompt),
-                mark(0, SemanticContent::Input),
-            ]),
-            ..screen(&["$ cargo test | grep 'test result: ok'", "running 12 tests"])
-        };
-        assert!(met(
-            &contains("test result: ok"),
-            &s,
-            &MatchScope::default()
-        ));
-        assert!(!met(&contains("test result: ok"), &s, &OUTPUT_ONLY));
-        assert!(met(&contains("running 12 tests"), &s, &OUTPUT_ONLY));
-
-        // A wrapped command is input across its whole logical line.
-        let long = ScreenState {
-            cells: Some(vec![mark(0, SemanticContent::Input)]),
-            ..wrapped(&["$ cargo test 2>&1 | tee log # test re", "sult: ok"])
-        };
-        assert!(!met(&contains("test result: ok"), &long, &OUTPUT_ONLY));
-
-        // Prompt-marked text is not input.
-        let prompt = ScreenState {
-            cells: Some(vec![mark(1, SemanticContent::Prompt)]),
-            ..screen(&["done", "user@host ~/src $"])
-        };
-        assert!(met(&contains("user@host"), &prompt, &OUTPUT_ONLY));
-    }
-
-    /// Without OSC-133 marks the filter fails open, and the caller can tell.
-    #[test]
-    fn output_only_without_semantic_marks_filters_nothing() {
-        let s = ScreenState {
-            cells: Some(vec![CellInfo {
-                col: 0,
-                row: 0,
-                semantic: None,
-                style: CellStyle::default(),
-            }]),
-            ..screen(&["$ cargo test", "running"])
-        };
-        assert!(!has_semantic_marks(&s));
-        assert!(!has_semantic_marks(&screen(&["$ cargo test"])));
-        assert!(met(&contains("cargo test"), &s, &OUTPUT_ONLY));
-        let marked = ScreenState {
-            cells: Some(vec![mark(0, SemanticContent::Input)]),
-            ..screen(&["$ cargo test"])
-        };
-        assert!(has_semantic_marks(&marked));
-    }
-
-    #[test]
-    fn tail_scopes_the_search_to_the_last_n_logical_lines() {
-        let s = ScreenState {
-            scrollback: lines(&["MARKER far above", "noise"]),
-            ..screen(&["still noise", "tail line"])
-        };
-        assert!(met(&contains("MARKER"), &s, &tail(0)));
-        assert!(!met(&contains("MARKER"), &s, &tail(2)));
-        assert_eq!(
-            match_lines(&s, &tail(2)),
-            lines(&["still noise", "tail line"])
-        );
-        // Logical lines, not painted rows.
-        let wrap = wrapped(&["BUILD SUCC", "ESSFUL", "next"]);
-        assert_eq!(
-            match_lines(&wrap, &tail(2)),
-            lines(&["BUILD SUCCESSFUL", "next"])
-        );
-    }
-
-    /// Blank rows under the cursor do not count toward a window, and the
-    /// default projection is untrimmed.
-    #[test]
-    fn tail_does_not_count_the_blank_rows_under_the_cursor() {
-        let s = screen(&["MARKER here", "$", "", "", ""]);
-        assert_eq!(match_lines(&s, &tail(2)), lines(&["MARKER here", "$"]));
-        assert_eq!(match_lines(&s, &MatchScope::default()).len(), s.lines.len());
-    }
-
-    /// The window applies before the input filter, and the mask survives
-    /// both the trimmed end and the windowed front.
-    #[test]
-    fn tail_and_output_only_compose_on_the_same_window() {
-        let both = MatchScope {
-            tail: Some(2),
-            output_only: true,
-        };
-        let s = ScreenState {
-            cells: Some(vec![mark(1, SemanticContent::Input)]),
-            ..screen(&["older output", "$ echo MARKER", "fresh output"])
-        };
-        assert_eq!(match_lines(&s, &both), lines(&["fresh output"]));
-        let padded = ScreenState {
-            cells: Some(vec![mark(2, SemanticContent::Input)]),
-            ..screen(&["oldest", "output line", "$ echo MARKER", "", ""])
-        };
-        assert_eq!(match_lines(&padded, &both), lines(&["output line"]));
-    }
-
-    #[test]
-    fn effective_interval_clamps_idle_polling() {
-        let ms = Duration::from_millis;
-        for (condition, requested, want) in [
-            (regex("x"), DEFAULT_POLL_INTERVAL, DEFAULT_POLL_INTERVAL),
-            (contains("x"), DEFAULT_POLL_INTERVAL, DEFAULT_POLL_INTERVAL),
-            (
-                Condition::Idle(ms(40)),
-                DEFAULT_POLL_INTERVAL,
-                MIN_POLL_INTERVAL,
-            ),
-            (Condition::Idle(ms(400)), DEFAULT_POLL_INTERVAL, ms(100)),
-            (
-                Condition::Idle(ms(10_000)),
-                DEFAULT_POLL_INTERVAL,
-                DEFAULT_POLL_INTERVAL,
-            ),
-            // A ceiling below the floor must not panic; the cap wins.
-            (Condition::Idle(ms(400)), ms(10), ms(10)),
-        ] {
-            assert_eq!(
-                effective_interval(&condition, requested),
-                want,
-                "{condition:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn idle_settles_only_after_an_unchanged_dwell() {
-        let t0 = Instant::now();
-        let ms = Duration::from_millis;
-        let dwell = ms(100);
-        let mut idle = IdleTracker::new(t0);
-        // The first read only records a baseline, however late.
-        assert!(!idle.observe(&lines(&["a"]), t0 + ms(10_000), dwell));
-        assert!(!idle.observe(&lines(&["a"]), t0 + ms(10_060), dwell));
-        assert!(idle.observe(&lines(&["a"]), t0 + ms(10_160), dwell));
-        // Any change restarts the clock.
-        assert!(!idle.observe(&lines(&["b"]), t0 + ms(10_500), dwell));
-        assert!(!idle.observe(&lines(&["b"]), t0 + ms(10_560), dwell));
-        assert!(idle.observe(&lines(&["b"]), t0 + ms(10_610), dwell));
-    }
-}
+mod tests;

@@ -1,0 +1,49 @@
+namespace bphux.screen
+
+priv struct AreaCase { cols: u64, rows: u64, edge: Edge, width: u64, side: Side, content: bphux.state.Rect, rail: Option<u64> }
+
+priv fn box_at(x: u64, y: u64, w: u64, h: u64) -> bphux.state.Rect { bphux.state.Rect { x, y, w, h } }
+
+/// `content_layout`'s own cases, for a window that has a bar.
+test "the window is shared out as the Rust client does" {
+    let cases: Vec<AreaCase> = [
+        AreaCase { cols: 80, rows: 24, edge: .Bottom, width: 0, side: .Left, content: box_at(0, 1, 80, 22), rail: .Some(0) },
+        AreaCase { cols: 200, rows: 50, edge: .Bottom, width: 0, side: .Left, content: box_at(0, 1, 200, 48), rail: .Some(0) },
+        AreaCase { cols: 80, rows: 24, edge: .Top, width: 0, side: .Left, content: box_at(0, 2, 80, 22), rail: .Some(1) },
+        AreaCase { cols: 80, rows: 24, edge: .Top, width: 20, side: .Left, content: box_at(20, 2, 60, 22), rail: .Some(1) },
+        AreaCase { cols: 80, rows: 24, edge: .Bottom, width: 20, side: .Right, content: box_at(0, 1, 60, 22), rail: .Some(0) },
+        AreaCase { cols: 40, rows: 2, edge: .Top, width: 0, side: .Left, content: box_at(0, 1, 40, 1), rail: .None },
+        AreaCase { cols: 10, rows: 2, edge: .Bottom, width: 0, side: .Left, content: box_at(0, 0, 10, 1), rail: .None },
+        AreaCase { cols: 10, rows: 1, edge: .Bottom, width: 0, side: .Left, content: box_at(0, 0, 10, 0), rail: .None },
+        AreaCase { cols: 10, rows: 1, edge: .Top, width: 0, side: .Left, content: box_at(0, 1, 10, 0), rail: .None },
+    ]
+    for c in cases {
+        let got = share_out(c.cols, c.rows, c.edge, c.width, c.side)
+        assert got.content == c.content
+        assert got.rail == c.rail
+    }
+}
+
+test "the sidebar gives way to the panes" {
+    assert strip_width(100, sidebar(20, false), true, false) == 20
+    assert strip_width(60, sidebar(20, false), true, false) == 20
+    assert strip_width(59, sidebar(20, false), true, false) == 0
+    assert strip_width(59, sidebar(20, true), true, false) == RAIL_WIDTH
+    assert strip_width(100, sidebar(20, true), false, false) == RAIL_WIDTH
+    assert strip_width(80, sidebar(0, false), true, false) == 28
+    assert strip_width(400, sidebar(0, false), true, false) == 40
+    // One that nobody asked for leaves a program its 80 columns.
+    assert strip_width(100, sidebar(20, false), true, true) == 20
+    assert strip_width(99, sidebar(20, false), true, true) == 0
+}
+
+priv fn sidebar(width: u64, rail: bool) -> Look { Look { width, rail, min_pane_cols: 40, ..Look.read([], Outer {}) } }
+
+test "a sidebar one column wide still offers a new tab" {
+    let s = Screen.new([], Outer {})
+    for w in 0..4 {
+        let f = Frame.new(4, 1)
+        offer(mut f, s.look.theme, "+ new tab", 0, 0, w, vt.Style.default())
+        assert f.row_text(0) == ["    ", "…   ", "+…  ", "+ … "][w]
+    }
+}

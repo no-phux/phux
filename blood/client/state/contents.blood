@@ -1,0 +1,204 @@
+/// What is shown that is no terminal: a browser's page as pictures, a document, or something that this client knows
+/// only by name. This client has it sent only while somebody looks at it, and always the newest one alone.
+namespace bphux.state
+
+/// How it is shown.
+@derive(Copy, Eq, Show)
+pub enum Body {
+    /// Nothing came yet that says so.
+    Coming,
+    Picture,
+    Paper,
+    /// By its name and its format.
+    Other,
+}
+
+/// The only place that knows formats.
+pub fn body_for(format: str) -> Body {
+    if format.is_empty() { return .Coming }
+    let f = format.lower()
+    let end = f.find(";") ?? f.len()
+    let f = f[..end].trim()
+    if f.ends_with("+xml") || f.ends_with("+json") || f.starts_with("text/") || f == "application/json" { return .Paper }
+    if f.starts_with("image/") { .Picture } else { .Other }
+}
+
+/// What a tile is, by what it says of itself.
+@derive(Copy, Eq, Show)
+pub enum Shown {
+    Terminal,
+    /// A picture that is clicked and typed into, as a browser's page is.
+    Page,
+    Picture,
+    Paper,
+    /// It is told things and asks.
+    Talk,
+    Folder,
+    /// A window of another program, or a whole screen.
+    Window,
+    /// Nothing that this client knows.
+    Unknown,
+}
+
+/// What it says it is, by the words of phux's own creators, which others may use too. An older server says no more, and
+/// `made_as` knows better once a creator said what its flavors are.
+pub fn shown_by(b: bphux.server.Block) -> Shown {
+    if b.creator == bphux.server.TERMINAL { return .Terminal }
+    if b.converses { return .Talk }
+    match b.flavor { "page" => .Page, "document" => .Paper, "folder" => .Folder, "app" | "window" | "screen" => .Window, _ => .Unknown }
+}
+
+/// The pane of this session or another.
+pub fn Core.shown_in(c: Core, id: PaneId) -> Shown {
+    let made = c.made_here(id)
+    if made is .Talk | .Folder | .Window { return made }
+    // A document may be a picture, and of what says nothing known the content tells.
+    if c.pane_at(id) is .Some(i) && c.client.panes[i].is_content && c.content_at(id) is .Some(k) {
+        match c.contents[k].body() {
+            .Picture => return if c.contents[k].takes { .Page } else { .Picture },
+            .Paper => return .Paper,
+            .Coming | .Other => if made is .Terminal { return .Unknown },
+        }
+    }
+    made
+}
+
+priv fn Core.made_here(c: Core, id: PaneId) -> Shown {
+    let i = c.pane_at(id) ?? { return if c.pane_elsewhere(id) is .Some(p) { p.made } else { .Unknown } }
+    let made = c.client.panes[i].made
+    if made is .Terminal | .Talk { return made }
+    let k = c.block_of(id) ?? { return made }
+    let (creator, flavor) = c.made_in(k) ?? { return made }
+    c.declared_as(creator, flavor, c.host_of(c.far_of(k))) ?? made
+}
+
+pub struct Content {
+    pub id: PaneId,
+    /// The pane of the program that publishes it.
+    pub parent: Option<PaneId> = .None,
+    /// What it is, such as `text/markdown`. Empty until something came that says so.
+    pub format: str = "",
+    pub name: str = "",
+    /// It can be clicked and typed into.
+    pub takes: bool = false,
+    /// Its program is gone, and nothing new comes.
+    pub gone: bool = false,
+    /// Why this client may only look, or empty.
+    pub refused: str = "",
+    /// What it says of itself beside its name, such as an address.
+    pub note: str = "",
+    /// What became of the last input, when that is for the person to know.
+    pub says: str = "",
+    /// The newest: a picture's file, or the text of a document. The one who shows it may take it away.
+    pub bytes: Vec<u8> = [],
+    /// What is typed at its end, and what of that was told and has no answer.
+    pub draft: bphux.input.Draft = bphux.input.Draft.new(),
+    pub tells: Vec<Telling> = [],
+    /// Counts what came. 0 before the first.
+    pub version: u64 = 0,
+    priv live: bool = false,
+    priv gen: bphux.Generation = bphux.Generation {},
+    priv sent: std.bytes.Bytes,
+    /// The format of what is still coming.
+    priv coming: str = "",
+    /// Pictures that the server was not told are shown, by their version here.
+    priv unshown: Vec<(u64, bphux.Generation)> = [],
+}
+
+pub fn Content.body(m: Content) -> Body { body_for(m.format) }
+
+@derive(Copy, Eq, Show)
+pub enum PageKey { Enter, Tab, Backspace, Escape, Up, Down, Left, Right }
+
+/// What a person does to a page. Places and ways are in the pixels of its picture.
+@derive(Eq)
+pub enum PageInput {
+    Click { x: u32, y: u32 },
+    Drag { x: u32, y: u32, to_x: u32, to_y: u32 },
+    /// Down shows what is below, right what is to the right. `at` is where the pointer is.
+    Scroll { right: i64, down: i64, at: Option<(u32, u32)> = .None },
+    Type { text: str },
+    Key { key: PageKey },
+    Paste { text: str },
+    /// What is selected there. It comes to `content_copy`.
+    Copy,
+    SelectAll,
+    /// Goes to an address.
+    Visit { url: str },
+    /// Calls one of its own methods, as a button in its document asks. `args` is JSON.
+    Do { method: str, args: str },
+}
+
+priv const MOST_NEWEST: u64 = 4 * 1024 * 1024
+
+pub fn Core.content_at(c: Core, id: PaneId) -> Option<u64> { c.contents.find_index({ m => m.id == id }) }
+
+/// The server sends each one in pieces. What is shown stays until the last piece is here.
+pub fn Content.piece(mut m: Content, kind: u8, body: [u8]) {
+    let gen = bphux.Generation { stream: bphux.uint(body, 2), bootstrap: bphux.uint(body, 4) }
+    if kind == bphux.server.CUT_BEGIN {
+        m.gen = gen
+        m.live = true
+        m.sent.clear()
+        m.coming = std.text.from_utf8_lossy(bphux.field(body, 7) ?? b"")
+        return
+    }
+    if gen != m.gen || !m.live { return }
+    if kind == bphux.server.CUT_CHUNK {
+        let part = bphux.field(body, 6) ?? b""
+        if m.sent.len() + part.len <= MOST_NEWEST { m.sent.push_bytes(part) } else { m.live = false; m.sent.clear() }
+    } else if kind == bphux.server.CUT_READY {
+        m.live = false
+        m.format = std.mem.take(mut m.coming)
+        let sent = std.mem.take(mut m.sent)
+        m.show(sent)
+        m.unshown.retain { u => u.1.stream == gen.stream }
+        m.unshown.push((m.version, gen))
+    }
+}
+
+/// Whoever draws says so once the person sees this version, or was told that it cannot be drawn. Those before it that were
+/// left out need no word. While nobody can see it nothing is said, and the server soon sends no more.
+pub fn Core.content_shown(mut c: Core, id: PaneId, version: u64) {
+    let .Some(k) = c.content_at(id) else { return }
+    let done: Option<bphux.Generation> = .None
+    for u in c.contents[k].unshown { if u.0 <= version { done = .Some(u.1) } }
+    let .Some(gen) = done else { return }
+    c.contents[k].unshown.retain { u => u.0 > version }
+    let .Some(block) = c.block_of(id) else { return }
+    c.on_link(block) { _, mut out => bphux.server.shown_view(mut out, gen.stream, gen.bootstrap) }
+}
+
+/// The screen of this terminal shows the newest of everything that stands in it.
+pub fn Core.contents_shown(mut c: Core) {
+    for i in 0..c.contents.len() {
+        let id = c.contents[i].id.clone()
+        if c.in_view.contains(id) { c.content_shown(id, c.contents[i].version) }
+    }
+}
+
+pub fn Content.show(mut m: Content, data: [u8]) {
+    m.bytes = data.to_vec()
+    m.version += 1
+}
+
+pub fn Core.drive(mut c: Core, id: PaneId, input: PageInput) {
+    let i = c.content_at(id) ?? { return }
+    if input is .Do { .. } { if c.contents[i].gone { c.tile_says(id, "Its program has ended, so nothing was done."); return } }
+    else if !c.contents[i].takes || c.contents[i].gone || !c.contents[i].refused.is_empty() { return }
+    if c.only_looks() { c.only_watches(); return }
+    c.contents[i].says = ""
+    c.drive_block(id, input)
+}
+
+/// `text` is what was copied, when that was asked for.
+pub fn Core.drove(mut c: Core, id: PaneId, copies: bool, text: Option<str>) {
+    if !copies { return }
+    let i = c.content_at(id) ?? { return }
+    match text {
+        .None => c.contents[i].says = TOO_OLD,
+        .Some(t) => if t.is_empty() { c.contents[i].says = "Nothing is selected there." } else { c.content_copy = .Some(t.clone()) },
+    }
+}
+
+priv const TOO_OLD: str = "The program there is too old to copy. Update phux on that computer."

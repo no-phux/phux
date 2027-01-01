@@ -1,0 +1,92 @@
+/// What a person does with the mouse or a command to a tile of a server that is no terminal. A key or a paste goes
+/// to it as to any program.
+namespace bphux.state
+
+priv const LEFT: u32 = 1
+/// Places that a drag goes through.
+priv const STEPS: u32 = 8
+
+/// Places are in the pixels of its picture.
+pub fn Core.drive_block(mut c: Core, id: PaneId, input: PageInput) {
+    match input {
+        .Click { x, y } => { for kind in [MouseKind.Move, MouseKind.Down, MouseKind.Up] { c.points(id, kind, x, y) } },
+        .Drag { x, y, to_x, to_y } => {
+            c.points(id, .Down, x, y)
+            for n in 1..STEPS + 1 { c.points(id, .Move, between(x, to_x, n), between(y, to_y, n)) }
+            c.points(id, .Up, to_x, to_y)
+        },
+        .Scroll { right, down, at } => {
+            let there = match at { .Some(p) => ",\"x\":${p.0},\"y\":${p.1}", .None => "" }
+            c.ask_tile(id, "scroll", "{\"dx\":$right,\"dy\":$down$there}")
+        },
+        .Type { text } => c.press(id, Key { text: text.clone() }),
+        .Key { key } => c.press(id, Key { code: code_of(key) }),
+        .Paste { text } => c.put(id, .Paste { text: std.bytes.of_str(text), trusted: true }),
+        .SelectAll => c.press(id, Key { code: bphux.KEY_A, mods: bphux.MOD_CTRL }),
+        .Copy => c.ask_tile(id, "copy", "{}"),
+        .Do { method, args } => c.ask_tile(id, method, args),
+        .Visit { url } => c.ask_tile(id, "navigate", "{\"url\":${std.json.encode(url)}}"),
+    }
+}
+
+/// After `n` of the steps from one to the other.
+priv fn between(from: u32, to: u32, n: u32) -> u32 { (from * (STEPS - n) + to * n) / STEPS }
+
+priv fn code_of(key: PageKey) -> u32 {
+    match key {
+        .Enter => bphux.input.K_ENTER, .Tab => bphux.input.K_TAB, .Backspace => bphux.input.K_BACKSPACE, .Escape => bphux.input.K_ESCAPE,
+        .Up => bphux.input.K_UP, .Down => bphux.input.K_DOWN, .Left => bphux.input.K_LEFT, .Right => bphux.input.K_RIGHT,
+    }
+}
+
+/// Down and up again.
+priv fn Core.press(mut c: Core, id: PaneId, key: Key) { for press in [Press.Down, Press.Release] { c.put(id, .Key { key: Key { press, ..key.clone() } }) } }
+
+priv fn Core.points(mut c: Core, id: PaneId, kind: MouseKind, x: u32, y: u32) { c.put(id, .Point { kind, button: LEFT, x, y }) }
+
+/// Has it do what it declares by this name. What waits for a computer that isn't reached is thrown away when it is, so it
+/// is asked nothing until then: no answer would come, and one to something else could have the same number.
+priv fn Core.ask_tile(mut c: Core, id: PaneId, method: str, args: str) {
+    let k = c.block_of(id) ?? { return }
+    let far = c.far_of(k)
+    if far is .Some(i) && c.far[i].stands is .Waits | .Lost { .. } { c.tile_says(id, c.why_not(i)); return }
+    let (copies, seed) = (method == "copy", c.seed.clone())
+    let n: u32 = 0
+    c.on_link(k) { mut l, mut out => { n = l.number(); l.ask_block(mut out, seed, n, k, method, args, copies) } }
+    let there = c.host_of(far)
+    if n > 0 { c.waiting.push(Waiting { request: n, why: .Drive { id: id.clone(), copies, there } }) }
+}
+
+pub fn Core.host_of(c: Core, far: Option<u64>) -> Option<bphux.server.Key> { if far is .Some(i) { .Some(c.far[i].host) } else { .None } }
+
+/// Nobody answers any more on a connection that is gone.
+pub fn Core.forgets_drives(mut c: Core, host: bphux.server.Key) { c.waiting.retain { w => !(w.why is .Drive { there, .. } && there == .Some(host)) } }
+
+/// Takes the answer to one of them, from here or from that other computer. False when it answers something else.
+pub fn Core.drive_answered(mut c: Core, far: Option<u64>, kind: u8, body: [u8]) -> bool fails { std.Malformed } {
+    let request = bphux.uint(body, 1).to_u32()
+    let from = c.host_of(far)
+    let i = c.waiting.find_index({ w => w.request == request && w.why is .Drive { there, .. } && there == from }) ?? { return false }
+    let w = c.waiting.remove(i) ?? { return false }
+    let .Drive { id, copies, .. } = w.why else { return false }
+    if kind == bphux.ERROR { c.tile_says(id, one_line(text_of(body, 3))); return true }
+    if !copies { return true }
+    let got = std.json.decode_bytes<std.json.Value>(bphux.server.block_result(body)?.1) ?? std.json.Value.Null
+    c.drove(id, true, .Some(word(got, "text")))
+    true
+}
+
+pub fn Core.key_to(mut c: Core, pane: PaneId, key: Key) {
+    let enter = key.code == bphux.KEY_ENTER && bphux.input.is_bare(key) && key.press is .Down
+    if enter && c.enter(pane) || c.use_content(pane, .SendKey { key: key.clone() }) { return }
+    c.put(pane, .Key { key: key.clone() })
+}
+
+pub fn Core.put(mut c: Core, pane: PaneId, t: bphux.Typed) {
+    let .Some(k) = c.block_of(pane) else { return }
+    let (act, event) = (t.act(), t.bytes(c.cell))
+    if !c.takes(pane, k, act) { return }
+    let fits = true
+    c.on_link(k) { mut l, mut out => { fits = l.put(mut out, k, act, event) } }
+    if !fits { c.say(.Warning, "Too much waits to be typed. From here on it is left out.") }
+}

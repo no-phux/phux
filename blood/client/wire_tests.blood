@@ -1,0 +1,17 @@
+namespace bphux
+
+priv fn hex(b: std.bytes.Bytes) -> str { std.enc.hex_str(b) }
+
+test "a field after unknown fields is found, a truncated one is not" {
+    let body = [9u8, 4, 1, 7, 2, 4, 2, 1, 44]
+    assert uint(body, 2) == 300
+    assert field(body[0..8], 2) is .None
+}
+
+test "frame_len never claims bytes that have not arrived" (seed: u64, mut t: std.Tape) {
+    let out = std.bytes.Bytes.new()
+    ping(mut out, 7)
+    let cut = t.pick(out.len())
+    assert frame_len(out.view_of()[0..cut], 0)? is .None
+    assert frame_len(out, 0)? is .Some(n) && n == out.len() - 4
+}

@@ -1,0 +1,65 @@
+namespace bphux.state
+
+priv fn keyed(mut c: Core, code: u32) { c.act(.SendKey { key: Key { code } }); c.settle() }
+
+test "Tab goes through the ways out of a document and Enter follows, without typing there" {
+    let c = shows_content(bphux.paper.OWN)?
+    newest(mut c, bphux.paper.OWN, 1, b"# Top\n\n[@2](phux://pane/@2) [gone](phux://pane/@99) [Do it](phux:do/take?task=3) [top](#top) [out](https://a.b/c)\n")?
+    let i = c.pane_at(PaneId.local(1)) ?? 9
+    assert c.client.panes[i].ways.len() == 5
+    let _ = gone_out(mut c)
+    keyed(mut c, bphux.input.K_TAB)
+    assert c.client.panes[i].chosen == 1
+    keyed(mut c, bphux.KEY_ENTER)
+    assert c.client.focus() == .Some(PaneId.local(2)) && c.client.notices.len() == 1
+    c.act(.FocusPane { pane: PaneId.local(1) })
+    keyed(mut c, bphux.input.K_TAB)
+    keyed(mut c, bphux.KEY_ENTER)
+    assert c.client.notices.any({ n => n.text == "There is no pane @99" })
+    let _ = gone_out(mut c)
+    keyed(mut c, bphux.input.K_TAB)
+    keyed(mut c, bphux.KEY_ENTER)
+    let asked = gone_out(mut c)
+    std.test.assert_eq("asked", asked.len(), 1)
+    let sent = std.text.from_utf8_lossy(asked[0].1)
+    assert sent.contains("take") && sent.contains("{\"task\":\"3\"}")
+    // What was refused is said where the person looks.
+    c.apply(bphux.ERROR, frame([(1, (bphux.field(asked[0].1, 1) ?? b"").to_vec()), (3, std.bytes.of_str("somebody has it"))]))?
+    assert c.client.notices.any({ n => n.text == "somebody has it" })
+    c.follow(PaneId.local(1), "https://a.b/c")
+    assert c.client.notices.any({ n => n.text == "This leads to https://a.b/c" })
+    c.act(.SendKey { key: Key { code: bphux.input.K_TAB, mods: bphux.input.SHIFT } })
+    assert c.client.panes[i].chosen == 2
+}
+
+test "Enter does what was chosen, also when the document changed before" {
+    let c = shows_content(bphux.paper.OWN)?
+    newest(mut c, bphux.paper.OWN, 1, b"[One](phux:do/take?task=1)\n")?
+    let i = c.pane_at(PaneId.local(1)) ?? 9
+    keyed(mut c, bphux.input.K_TAB)
+    newest(mut c, bphux.paper.OWN, 2, b"[Drop](phux:do/drop?task=7) [One](phux:do/take?task=1)\n")?
+    let _ = gone_out(mut c)
+    assert c.client.panes[i].chosen == 2
+    keyed(mut c, bphux.KEY_ENTER)
+    let asked = gone_out(mut c)
+    assert asked.len() == 1 && std.text.from_utf8_lossy(asked[0].1).contains("take")
+    // It is gone, and another one is in its place.
+    newest(mut c, bphux.paper.OWN, 3, b"[Drop](phux:do/drop?task=7) [Drop](phux:do/drop?task=8)\n")?
+    let _ = gone_out(mut c)
+    keyed(mut c, bphux.KEY_ENTER)
+    c.follow(PaneId.local(1), "phux:do/take?task=1")
+    assert c.client.panes[i].chosen == 0 && gone_out(mut c).is_empty()
+}
+
+test "a button that has just come under the pointer is known by how long it is there" {
+    let c = shows_content(bphux.paper.OWN)?
+    let i = c.pane_at(PaneId.local(1)) ?? 9
+    c.now_ns = 1000
+    newest(mut c, bphux.paper.OWN, 1, b"[One](phux:do/take?task=1)\n\n[Two](phux:do/take?task=2)\n")?
+    c.now_ns = 2000
+    newest(mut c, bphux.paper.OWN, 2, b"[Drop](phux:do/drop) [One](phux:do/take?task=1)\n\n[Two](phux:do/take?task=2)\n")?
+    std.test.assert_eq("since", [w.since_ns for w in c.client.panes[i].ways], [2000, 2000, 1000])
+    c.now_ns = 3000
+    newest(mut c, bphux.paper.OWN, 3, b"[Drop](phux:do/drop) [One](phux:do/take?task=1) 5 s ago\n\n[Two](phux:do/take?task=2)\n")?
+    std.test.assert_eq("the row changes, they stay", [w.since_ns for w in c.client.panes[i].ways], [2000, 2000, 1000])
+}

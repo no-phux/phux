@@ -1,0 +1,169 @@
+/// Every case paints onto a real emulator and reads the cells back.
+namespace bphux.screen
+
+/// `paint` may change what it is given.
+priv fn copy(f: Frame) -> Frame { Frame { cols: f.cols, rows: f.rows, cells: f.cells.clone(), clusters: f.clusters.clone(), cursor: f.cursor } }
+
+priv fn show(mut t: vt.Terminal, was: Frame, now: Frame, fresh: bool) -> u64 {
+    let out = std.bytes.Bytes.new()
+    let (before, after) = (copy(was), copy(now))
+    paint(mut before, mut after, fresh, mut out)
+    t.feed(out)
+    out.len()
+}
+
+/// What the emulator holds in one cell, in a frame's terms.
+priv fn shown(t: vt.Terminal, x: u64, y: u64) -> str {
+    let c = t.cell(y, x)
+    if c.width() is .WideTail { return "" }
+    let cluster = t.grapheme_at(y, x)
+    if !cluster.is_empty() { return cluster }
+    if c.is_empty() || c.codepoint() == 0 { return " " }
+    std.text.from_scalar(c.codepoint())
+}
+
+priv fn assert_shows(t: vt.Terminal, f: Frame) needs { std.test.Asserts } {
+    for y in 0..f.rows {
+        for x in 0..f.cols {
+            let want = f.at(x, y)
+            assert t.style_at(y, x) == want.style
+            assert shown(t, x, y) == f.text_at(x, y)
+        }
+    }
+}
+
+priv fn styled(attrs: u16, fg: u8) -> vt.Style {
+    vt.Style { attrs, fg: ui.tokens.PackedColor.indexed(fg), ..vt.Style.default() }
+}
+
+priv fn scribble(mut f: Frame, mut t: std.Tape) {
+    let words = ["ab", "日本", "x", "e\u{301}y", "     ", "\u{2705}", "longer text here", " ", "\u{1f469}\u{200d}\u{1f4bb}!"]
+    for _ in 0..t.pick(8) {
+        let style = match t.pick(5) {
+            0 => vt.Style.default(),
+            1 => styled(vt.ATTR_BOLD | vt.ATTR_REVERSE, 3),
+            2 => styled(0, 12),
+            3 => vt.Style { bg: ui.tokens.PackedColor.rgb(1, 2, 3), underline: .Curly, ..vt.Style.default() },
+            _ => styled(vt.ATTR_DIM, 200),
+        }
+        let x = t.pick(f.cols)
+        let y = t.pick(f.rows)
+        let _ = f.write(x, y, f.cols, words[t.pick(words.len())], style)
+    }
+}
+
+test "a run of random changes always leaves the terminal showing the frame" (seed: u64) {
+    let t = std.tape.fresh(seed)
+    let cols = 1 + t.pick(30)
+    let rows = 1 + t.pick(6)
+    let term = vt.Terminal.new(rows, cols)
+    let was = Frame.new(cols, rows)
+    let _ = show(mut term, was, was, true)
+    for _ in 0..40 {
+        let now = Frame { cols, rows, cells: was.cells.clone(), clusters: was.clusters.clone(), cursor: was.cursor }
+        if t.pick(6) == 0 { now.clear(cols, rows) }
+        scribble(mut now, mut t)
+        let _ = show(mut term, was, now, false)
+        assert_shows(term, now)
+        was = now
+    }
+}
+
+priv fn point(c: u32) -> u32 { c }
+
+/// Characters that a terminal may join, in any order.
+priv fn jumble(mut f: Frame, mut t: std.Tape) {
+    let words = ["\u{1f1f3}", "\u{1f1f1}", "\u{1f44d}", "\u{1f3fd}", "\u{1f469}\u{200d}", "\u{1f467}", "\u{2764}", "a", " ", "\u{65e5}"]
+    for _ in 0..t.pick(4) + 1 {
+        let word = words[t.pick(words.len())]
+        let w = width(word)
+        let x = t.pick(f.cols - 1)
+        let y = t.pick(f.rows)
+        // Whatever it covers half of goes.
+        for i in x..x + w { let _ = f.write(i, y, f.cols, " ", vt.Style.default()) }
+        let glyph = f.cluster(word.clone())
+        let one: u32 = 0
+        let n: u64 = 0
+        for c in word.chars() { if n == 0 { one = point(c) }; n += 1 }
+        f.cells[y * f.cols + x].glyph = if n == 1 { one } else { glyph }
+        if w == 2 { f.cells[y * f.cols + x + 1].glyph = TAIL }
+    }
+}
+
+test "what a terminal joins is right after any change as it is when drawn anew" (seed: u64) {
+    let t = std.tape.fresh(seed)
+    let cols = 4 + t.pick(8)
+    let term = vt.Terminal.new(2, cols)
+    let was = Frame.new(cols, 2)
+    let _ = show(mut term, was, was, true)
+    for _ in 0..40 {
+        let now = Frame { cols, rows: 2, cells: was.cells.clone(), clusters: was.clusters.clone(), cursor: was.cursor }
+        jumble(mut now, mut t)
+        let _ = show(mut term, was, now, false)
+        let anew = vt.Terminal.new(2, cols)
+        let _ = show(mut anew, was, now, true)
+        for y in 0..2 { for x in 0..cols { assert shown(term, x, y) == shown(anew, x, y) } }
+        was = now
+    }
+}
+
+test "the same frame twice writes nothing, and one letter writes little" {
+    let was = Frame.new(80, 24)
+    let _ = was.write(0, 0, 80, "hello", vt.Style.default())
+    let term = vt.Terminal.new(24, 80)
+    let _ = show(mut term, was, was, true)
+    assert show(mut term, was, was, false) == 0
+    let now = Frame { cols: 80, rows: 24, cells: was.cells.clone(), clusters: [], cursor: .None }
+    let _ = now.write(5, 0, 80, "!", vt.Style.default())
+    assert show(mut term, was, now, false) < 48
+    assert term.row_text(0) == "hello!"
+}
+
+test "the cursor moves without redrawing" {
+    let was = Frame.new(10, 2)
+    let now = Frame.new(10, 2)
+    now.cursor = .Some(Cursor { x: 3, y: 1, code: 6 })
+    let out = std.bytes.Bytes.new()
+    paint(mut was, mut now, false, mut out)
+    assert (out.to_str() ?? "") == "\x1b[2;4H\x1b[6 q\x1b[?25h"
+}
+
+test "clipped text is exact and safe" {
+    let cases: [(str, u64, str); 10] = [
+        ("branch", 6, "branch"), ("wave2/sidebar", 6, "wave2…"), ("wave2/sidebar", 1, "…"),
+        ("anything", 0, ""), ("échantillon", 4, "éch…"), ("日本語", 4, "日…"),
+        ("cafe\u{301}/src", 8, "cafe\u{301}/src"), ("run\u{202e}gpj.exe", 40, "rungpj.exe"),
+        ("x\u{200f}y", 40, "xy"), ("a\x1b[31mb", 40, "a[31mb"),
+    ]
+    assert width("\u{1f469}\u{200d}\u{1f4bb}!") == 3 && width("\u{1f44d}\u{1f3fd}") == 2 && clip("\u{1f469}\u{200d}\u{1f4bb} dev", 4) == "\u{1f469}\u{200d}\u{1f4bb} …"
+    for c in cases { assert clip(c.0, c.1) == c.2 }
+}
+
+test "characters the pane's server keeps apart stay in their cells on a terminal that joins them" {
+    // The pane has its title above it.
+    let c = bphux.state.Client.new(12, 6)
+    let text = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}|\r\n\u{2764}\u{fe0f}|\r\n\u{1f1f3}\u{1f1f1}|\r\n\u{1f44d}\u{1f3fd}|"
+    let p = pane_with(1, 12, 4, "\x1b[?2027l${text}")
+    c.panes.push(p)
+    c.tabs = [tab_of("", leaf_of(1), 1)]
+    let screen = Screen.new(["[status]\nposition = \"bottom\"\n[sidebar]\nenabled = false\n"], Outer {})
+    let now = screen.frame(c, 0)
+    let was = Frame.new(12, 6)
+    for y in 0..5 { let _ = was.write(0, y, 12, "nnnnnnnnnnnn", vt.Style.default()) }
+    for joins in [true, false] {
+        let term = vt.Terminal.new(6, 12)
+        if !joins { term.feed_str("\x1b[?2027l") }
+        let blank = Frame.new(12, 6)
+        let _ = show(mut term, blank, was, true)
+        let _ = show(mut term, was, now, false)
+        for y in 0..4 {
+            for x in 0..12 {
+                assert (shown(term, x, y + 1) == "|") == (now.text_at(x, y + 1) == "|")
+                assert shown(term, x, y + 1) != "n"
+            }
+        }
+        assert shown(term, 0, 2) == "\u{2764}"
+        assert shown(term, 0, 1) == (if joins { "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}" } else { "\u{1f468}\u{200d}" })
+        assert shown(term, 0, 3) == (if joins { "\u{1f1f3}\u{1f1f1}" } else { "\u{1f1f3}" })
+    }
+}

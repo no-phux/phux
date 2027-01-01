@@ -1,0 +1,26 @@
+namespace bphux.state
+
+test "only a plain web link is asked about" {
+    let l = web_link("https://id.example/auth?client=a&state=b") ?? { assert false; return }
+    assert l.0 == "https://id.example/auth?client=a&state=b" && l.1 == "id.example"
+    for bad in ["", "id.example", "file:///etc/passwd", "javascript:alert(1)", "https://me@id.example/", "https://a:b@id.example/",
+        "https://good.example\\@evil.example/", "https://id.example/\x1b[2J", "https://id.example/a b", "https://", "https://g\u{f6}\u{f6}d.example/"] {
+        assert web_link(bad) is .None
+    }
+}
+
+test "a link back to the machine it was made on says which port it needs" {
+    let sign_in = "https://id.example/auth?client=a&redirect_uri=http%3A%2F%2Flocalhost%3A8085%2Fback"
+    let cases: Vec<(str, u16, str)> = [("http://localhost:3000/", 3000, "http://localhost:3000/"), ("http://localhost/", 80, "http://localhost/"), ("https://localhost/", 443, "https://localhost/"),
+        ("http://app.localhost:5173/a?b=c#d", 5173, "http://app.localhost:5173/a?b=c#d"), ("http://127.1.2.3:8080/a", 8080, "http://127.0.0.1:8080/a"),
+        ("http://0.0.0.0:8000/", 8000, "http://localhost:8000/"), ("http://[::1]:81/", 81, "http://[::1]:81/"), ("http://[::]:81/", 81, "http://localhost:81/"), (sign_in.clone(), 8085, sign_in.clone())]
+    for (url, port, opens) in cases {
+        let w = way_back(url) ?? { std.test.assert_eq(url, "nothing", "a port"); return }
+        std.test.assert_eq(url, w.url, opens)
+        assert w.port == port && w.returns == (url == sign_in)
+    }
+    for elsewhere in ["https://id.example/", "http://127.example/", "https://localhost.example/", "https://id.example/?q=http%3A%2F%2Flocalhost%3A1%2F",
+        "https://id.example/a?redirect_uri=https%3A%2F%2Fapp.example%2F", "https://id.example/a?redirect_uri=http%3A%2F%2F0.0.0.0%3A8%2F", "https://id.example/a?next=http%3A%2F%2Flocalhost%2F"] {
+        assert way_back(elsewhere) is .None
+    }
+}

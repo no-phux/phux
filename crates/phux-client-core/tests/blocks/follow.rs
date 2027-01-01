@@ -68,7 +68,6 @@ fn no_request_carries_a_layout_of_blocks_that_exist() {
         Request::undo(operation),
     ];
     for request in all {
-        assert!(!matches!(request.op(), Op::SessionArrange { .. }));
         let text = serde_json::to_string(request.op()).unwrap();
         assert!(!text.contains("layout") && !text.contains("leaf"), "{text}");
     }
@@ -85,7 +84,7 @@ fn no_request_carries_a_layout_of_blocks_that_exist() {
     assert_eq!(close(Request::close_if_empty(target)), (true, false));
     assert_eq!(close(Request::kill(target)), (false, true));
     let source = include_str!("../../src/blocks/request.rs");
-    assert!(!source.contains("SessionArrange") && !source.contains("pub Op"));
+    assert!(!source.contains("pub Op"));
 }
 
 const fn update(host: &Host, at: At, changes: Vec<Change>) -> Update {

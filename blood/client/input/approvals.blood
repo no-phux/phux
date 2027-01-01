@@ -1,0 +1,172 @@
+/// What the server holds until a person agrees to it, as `phux approvals --json` prints it: the list,
+/// one of them in full, and what came of a decision.
+namespace bphux.input
+
+priv const AGAIN: str = "Not retried. Refresh Approvals before deciding again."
+
+/// The connection that asked.
+priv struct Who { client: i64 = 0, credential: Option<str> = .None, name: Option<str> = .None }
+
+pub struct Approval {
+    priv id: str,
+    priv who: Who,
+    priv method: str,
+    priv subjects: Vec<str> = [],
+    /// What it would do, in the server's words, and what came with it.
+    priv says: str,
+    priv sent: Option<str> = .None,
+    priv asked_ms: i64 = 0,
+    priv ends_ms: i64 = 0,
+    priv secret: bool = false,
+}
+
+priv fn list_approvals() -> bphux.state.Action { approvals_errand(.Approvals) }
+
+priv fn approvals_errand(move then: bphux.state.Then) -> bphux.state.Action {
+    .RunPhux { args: ["approvals", "--json"], starting: "", failed: "", then }
+}
+
+priv fn text_at(v: std.json.Value, key: str) -> Option<str> { v.get_view(key)?.as_str() }
+
+priv fn number_at(v: std.json.Value, key: str) -> i64 {
+    let .Some(n) = v.get_view(key) else { return 0 }
+    n.as_i64() ?? 0
+}
+
+priv fn who_at(v: std.json.Value, key: str) -> Who {
+    let .Some(w) = v.get_view(key) else { return Who {} }
+    Who { client: number_at(w, "client"), credential: text_at(w, "credential_id"), name: text_at(w, "client_name") }
+}
+
+/// `.None` when `json` is not a list of them.
+priv fn read_approvals(json: str) -> Option<Vec<Approval>> {
+    let v = std.json.decode<std.json.Value>(json) ?? { return .None }
+    let list = v.get_view("approvals") ?? { return .None }
+    let out: Vec<Approval> = []
+    let n: u64 = 0
+    while list.at_view(n) is .Some(a) {
+        n += 1
+        let id = text_at(a, "id") ?? { return .None }
+        let method = text_at(a, "method") ?? { return .None }
+        out.push(Approval {
+            says: plain(text_at(a, "says") ?? method),
+            id, method,
+            who: who_at(a, "requester"),
+            sent: text_at(a, "sent"),
+            subjects: bphux.state.words(a, "subjects"),
+            asked_ms: number_at(a, "requested_at_ms"),
+            ends_ms: number_at(a, "expires_at_ms"),
+            secret: a.get_view("credential") is .Some(x) && !(x is .Null),
+        })
+    }
+    .Some(out)
+}
+
+priv fn turns_text(ch: u32) -> bool { ch == 0x61c || ch == 0x200e || ch == 0x200f || ch >= 0x202a && ch <= 0x202e || ch >= 0x2066 && ch <= 0x2069 }
+priv fn steers(ch: u32) -> bool { ch < 0x20 || ch >= 0x7f && ch < 0xa0 || turns_text(ch) }
+
+priv fn plain(text: str) -> str {
+    let out = ""
+    for ch in text.chars() { if !steers(ch) { std.text.push_scalar(mut out, ch) } }
+    out
+}
+
+/// `text` in quotes, with what could rewrite the line around it written out.
+priv fn safe(text: str) -> str {
+    let out = "'"
+    for ch in text.chars() {
+        if ch == 9 { out.push("\\t") } else if ch == 10 { out.push("\\n") } else if ch == 13 { out.push("\\r") }
+        else if steers(ch) { out.push("\\u{${hex_of(ch)}}") }
+        else { std.text.push_scalar(mut out, ch) }
+    }
+    out.push("'")
+    out
+}
+
+priv fn hex_of(n: u32) -> str { if n < 16 { "0123456789abcdef"[n.to_u64()..n.to_u64() + 1].clone() } else { "${hex_of(n / 16)}${hex_of(n % 16)}" } }
+
+priv fn or_none(text: Option<str>) -> str { if text is .Some(t) { safe(t) } else { "none" } }
+
+pub fn Approval.lines(a: Approval) -> Vec<str> {
+    let out: Vec<str> = ["a: approve once · d: deny · Esc: close without deciding"]
+    out.push(a.says.clone())
+    out.push("Approval: ${safe(a.id)}")
+    out.push("Method: ${safe(a.method)}")
+    out.push("Requester: client ${a.who.client}")
+    out.push("  Credential identity: ${or_none(a.who.credential)}")
+    out.push("  Announced name (untrusted): ${or_none(a.who.name)}")
+    if a.sent is .Some(sent) {
+        out.push("Sent with it (whoever asks wrote this):")
+        for line in sent.split("\n") { out.push("  ${plain(line)}") }
+    }
+    out.push("Subjects: ${if a.subjects.is_empty() { "none" } else { std.text.join([safe(s) for s in a.subjects], ", ") }}")
+    out.push("Requested: ${a.asked_ms} Unix ms")
+    out.push("Expires: ${a.ends_ms} Unix ms")
+    out
+}
+
+priv fn decide(id: str, approve: bool) -> bphux.state.Action {
+    let args: Vec<str> = if approve { ["approve", "--yes", "--json", id.clone()] } else { ["deny", "--json", id.clone()] }
+    .RunPhux { args, starting: "", failed: "", then: .Decided { id: id.clone(), approve } }
+}
+
+priv fn told(title: str, lines: Vec<str>) -> bphux.state.Overlay { .Toast { title: title.clone(), lines: lines.clone() } }
+
+/// What to show for the list phux printed: a row for each, or with `review` that one in full.
+pub fn approvals_shown(json: str, review: Option<str>) -> bphux.state.Overlay {
+    let .Some(all) = read_approvals(json) else { return told("Approval not confirmed", ["phux did not list the approvals.", AGAIN]) }
+    if review is .Some(id) {
+        let at = all.find_index({ a => a.id == id }) ?? return told("Approval not confirmed", ["Stale approval: already decided, expired, or withdrawn. Nothing sent.", AGAIN])
+        let keys: Vec<(u32, bphux.state.Action)> = [(K_D, decide(id, false)), (K_A, decide(id, true))]
+        return .Sheet { title: "Review approval", lines: all[at].lines(), scroll: 0, keys, foot: "↑↓ scroll · a approve · d deny · esc" }
+    }
+    let rows: Vec<bphux.state.Choice> = []
+    for a in all { rows.push(bphux.state.Choice { label: "${a.says} · requester ${a.who.client} · ${safe(a.id)}", action: approvals_errand(.Review { id: a.id.clone() }) }) }
+    rows.push(bphux.state.Choice { label: "Look again", action: list_approvals() })
+    .Menu { title: "Approvals", filter: "", chosen: 0, rows, foot: if all.is_empty() { "Nothing to approve" } else { "" } }
+}
+
+/// What to show once phux has said what came of a decision.
+pub fn decision_shown(id: str, approve: bool) -> bphux.state.Overlay {
+    told("Approval decided", ["Server accepted ${if approve { "approve" } else { "deny" }} for ${id}.", "This confirms the decision, not completion of the requested action."])
+}
+
+/// The same when phux did not answer in time.
+pub fn approval_unknown() -> bphux.state.Overlay { told("Approval outcome unknown", ["The control request timed out; a sent decision may have taken effect.", AGAIN]) }
+
+/// The same when phux failed.
+pub fn approval_failed(why: str, decided: bool) -> bphux.state.Overlay {
+    told("Approval not confirmed", [if decided { "Decision not confirmed (the request may now be stale): ${why}" } else { why.clone() }, AGAIN])
+}
+
+/// One thing that waits for a yes, in the words a person decides by.
+pub struct ApprovalRow {
+    pub id: str,
+    /// "Close pane @4".
+    pub title: str,
+    /// Who asks. The name is what the asker says of itself.
+    pub who: str,
+    /// The credential that the asker came in with, empty without one, and what the server calls the thing asked for.
+    pub credential: str = "",
+    pub method: str = "",
+    /// What came with it, which the asker wrote.
+    pub sent: str = "",
+    /// It asks for a secret. A yes needs more than one press: `phux approve` shows all of it first.
+    pub secret: bool = false,
+    /// All that it is about, when there is more of it than the title names.
+    pub about: Vec<str> = [],
+}
+
+/// The server names so many in the title. Of more it says how many they are.
+priv const NAMED: u64 = 3
+
+/// The rows of `phux approvals --json`, or `.None` when `json` is not such a list.
+pub fn approval_rows(json: str) -> Option<Vec<ApprovalRow>> {
+    let all = read_approvals(json)?
+    .Some([ApprovalRow { id: a.id.clone(), title: a.says.clone(), who: asker(a.who), credential: plain(a.who.credential ?? ""), method: plain(a.method), sent: a.sent.clone() ?? "", secret: a.secret, about: if a.subjects.len() > NAMED { [plain(s) for s in a.subjects] } else { [] } } for a in all])
+}
+
+priv fn asker(w: Who) -> str {
+    let named = if w.name is .Some(n) { ", which calls itself ${safe(n)}" } else { "" }
+    "Asked by client ${w.client}${named}"
+}

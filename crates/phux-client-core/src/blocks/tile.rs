@@ -71,10 +71,6 @@ pub struct Divider {
     /// A block on the first side and one on the second. They name it in
     /// [`super::Request::divider`] and [`super::Own::set_divider`].
     pub between: (BlockKey, BlockKey),
-    /// Where the first side begins along the axis.
-    start: u32,
-    /// What the two sides share.
-    room: u32,
 }
 
 impl Screen {
@@ -99,45 +95,6 @@ impl Tiles {
     #[must_use]
     pub fn at(&self, x: u32, y: u32) -> Option<&Tile> {
         self.spots.iter().find(|tile| tile.area.holds(x, y))
-    }
-
-    /// The divider at a point, or the nearest at most `reach` from it across
-    /// its own direction. Of two as near, the inner one.
-    #[must_use]
-    pub fn divider_at(&self, x: u32, y: u32, reach: u32) -> Option<&Divider> {
-        let near = self.dividers.iter().filter_map(|divider| {
-            let away = divider.distance(x, y)?;
-            (away <= reach).then_some((away, divider))
-        });
-        let nearest = near.reduce(|best, next| if next.0 <= best.0 { next } else { best });
-        nearest.map(|(_, divider)| divider)
-    }
-}
-
-impl Divider {
-    /// The share that puts this divider at a point.
-    #[must_use]
-    pub fn share_at(&self, x: u32, y: u32) -> Share {
-        let at = match self.axis {
-            Axis::Row => x,
-            Axis::Column => y,
-        };
-        let first = u64::from(at.saturating_sub(self.start).min(self.room));
-        let (room, whole) = (u64::from(self.room).max(1), u64::from(Share::WHOLE));
-        let part = (first * whole + room / 2) / room;
-        let part = u16::try_from(part.clamp(1, whole - 1)).unwrap_or(Share::HALF.get());
-        Share::new(part).unwrap_or(Share::HALF)
-    }
-
-    /// How far a point is from it, if it is beside it.
-    fn distance(&self, x: u32, y: u32) -> Option<u32> {
-        let area = self.area;
-        let (at, from, size, beside) = match self.axis {
-            Axis::Row => (x, area.x, area.width, within(y, area.y, area.height)),
-            Axis::Column => (y, area.y, area.height, within(x, area.x, area.width)),
-        };
-        let last = from + size.saturating_sub(1);
-        beside.then(|| from.saturating_sub(at).max(at.saturating_sub(last)))
     }
 }
 
@@ -205,8 +162,6 @@ fn cut(node: &LayoutNode<Spot>, area: Area, measure: Measure, out: &mut Tiles) {
         area: area.part(axis, divider, gap),
         axis,
         between: (a_block(&split.first), a_block(&split.second)),
-        start,
-        room,
     });
     cut(&split.first, area.part(axis, start, first), measure, out);
     let second = area.part(axis, divider + gap, room - first);

@@ -1,0 +1,40 @@
+/// Requests that wait for their answer, and what each is for.
+namespace bphux.state
+
+/// What a request's answer is for.
+priv enum Why {
+    /// The next request for this machine's ssh-agent.
+    Lent,
+    Installed,
+    /// The list of what waits for the owner, once it is not the one that was `seen`.
+    Approvals { seen: Option<u64> },
+    /// The person's decision about the approval `id`.
+    Decided { id: str },
+    /// More of the search `run`.
+    Hunt { run: u64 },
+    /// About the checkout that a pane is in.
+    Checkout,
+    /// Something that a tile was to do. `there` is the computer that was asked, when it is another one: each counts its
+    /// requests from the start.
+    Drive { id: PaneId, copies: bool, there: Option<bphux.server.Key> },
+    /// A search in the tile `block`.
+    Seek { block: bphux.server.Key, there: Option<bphux.server.Key> },
+    /// What the creators there declare.
+    Declares { there: Option<bphux.server.Key> },
+}
+
+priv struct Waiting { request: u32, why: Why }
+
+pub fn Core.ask(mut c: Core, move why: Why) -> u32 {
+    let n = c.number()
+    c.waiting.push(Waiting { request: n, why })
+    n
+}
+
+/// A number for a request. They are counted where the server is greeted and followed.
+pub fn Core.number(mut c: Core) -> u32 {
+    let .Some(l) = std.mem.take(mut c.link) else { return 0 }
+    let n = l.number()
+    c.link = .Some(move l)
+    n
+}

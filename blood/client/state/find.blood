@@ -1,0 +1,99 @@
+/// Looks for text in everything that panes still hold, of any kind. The server looks and says some at a time.
+namespace bphux.state
+
+/// A text to look for, and what was found so far.
+pub struct Hunt {
+    pub text: str,
+    /// Tells capitals from small letters.
+    pub exact: bool = false,
+    /// The most lines from one pane, and from all.
+    pub each: u16,
+    pub most: u64,
+    pub lines: Vec<FoundLine> = [],
+    /// What a server said that would not look.
+    pub refused: str = "",
+    /// The panes to look through, those of one machine together, as one question takes no others.
+    pub todo: Vec<Vec<PaneId>> = [],
+    /// Where the server goes on in the first of these.
+    pub after: Option<FindFrom> = .None,
+}
+
+/// A line that has the text `count` times, first at its byte `at`, `up` rows from the end of the pane.
+pub struct FoundLine { pub pane: PaneId, pub up: u64, pub text: str, pub at: u64, pub count: u64 }
+
+/// Only the server knows what it means.
+@derive(Copy, std.Json)
+pub struct FindFrom { pub pane: u16, pub up: u32, pub rows: u32, pub hits: u16 }
+@derive(std.Json)
+priv struct FindHit { pane: u64, up: u64, text: str, at: u64, count: u64 }
+@derive(std.Json)
+priv struct FindPage { hits: Vec<FindHit> = [], next: Option<FindFrom> = .None, skipped: Vec<FindSkip> = [] }
+@derive(std.Json)
+priv struct FindSkip { pane: u64, why: str }
+
+/// The most panes that the server takes at once.
+priv const MOST_PANES: u64 = 1024
+
+/// Nothing more will be found.
+pub fn Hunt.done(h: Hunt) -> bool { h.todo.is_empty() }
+
+/// Begins to look in `panes`, the first one first. The search before it ends.
+pub fn Core.hunt_in(mut c: Core, move h: Hunt, panes: [PaneId]) {
+    for p in panes {
+        let i = h.todo.find_index({ g => g[0].host == p.host && g.len() < MOST_PANES })
+        if i is .Some(i) { h.todo[i].push(p.clone()) } else { h.todo.push([p.clone()]) }
+    }
+    c.hunting += 1
+    c.hunt = .Some(move h)
+    c.hunt_on()
+}
+
+/// What was found since the last call, or that this is all.
+pub fn Core.newly_found(mut c: Core) -> Option<Hunt> {
+    let h = std.mem.take(mut c.hunt)?
+    if h.done() { return .Some(move h) }
+    if h.lines.is_empty() { c.hunt = .Some(move h); return .None }
+    c.hunt = .Some(Hunt { lines: [], most: h.most - std.num.min(h.most, h.lines.len()), ..h.clone() })
+    .Some(move h)
+}
+
+pub fn Core.end_hunt(mut c: Core) { c.hunting += 1; c.hunt = .None }
+
+priv fn Core.hunt_on(mut c: Core) {
+    let .Some(h) = std.mem.take(mut c.hunt) else { return }
+    if h.lines.len() >= h.most { h.todo.clear() }
+    if !h.todo.is_empty() {
+        let n = c.ask(.Hunt { run: c.hunting })
+        c.hunt(n, h)
+    }
+    c.hunt = .Some(move h)
+}
+
+/// The server's answer, or why there is none.
+pub fn Core.hunted(mut c: Core, run: u64, json: str, refused: str) {
+    if run != c.hunting { return }
+    let .Some(h) = std.mem.take(mut c.hunt) else { return }
+    let page = std.json.decode<FindPage>(json) ?? FindPage {}
+    for x in page.hits {
+        if x.pane >= h.todo[0].len() || x.at > x.text.len() { continue }
+        h.lines.push(FoundLine { pane: h.todo[0][x.pane].clone(), up: x.up, text: x.text.clone(), at: x.at, count: x.count })
+    }
+    h.after = page.next
+    if page.next is .None { h.todo.drop_front(1) }
+    // A picture has no text, and nobody looks for words there.
+    if page.skipped.any({ x => x.why == "silent" }) { h.refused = "A pane gave no answer. Look again in a moment." }
+    if !refused.is_empty() { h.refused = refused.clone() }
+    c.hunt = .Some(move h)
+    c.hunt_on()
+}
+
+/// Looks in every pane of the server for the person, who is shown a menu of them.
+pub fn Core.find(mut c: Core, text: str) {
+    c.end_hunt()
+    c.look_everywhere()
+    c.to_find = .Some(text.clone())
+    c.find_due()
+}
+
+/// Capitals count only when some are typed.
+pub fn is_exact(text: str) -> bool { text != text.lower() }

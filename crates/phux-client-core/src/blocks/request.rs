@@ -1,8 +1,11 @@
 //! The changes a client can ask for.
 
+use std::collections::BTreeSet;
+
 use phux_core::block::{
-    BlockKey, CloseTarget, FlavorRef, HostKey, LayoutNode, NewBlock, NewStack, NewTab, OnEnd, Op,
-    Opaque, PlaceAt, Reach, RunId, Share, StartNow, TabKey, Why,
+    Apart, Block, BlockKey, CloseTarget, FlavorRef, HostKey, LayoutNode, NewBlock, NewStack,
+    NewTab, Notices, OnEnd, Op, Opaque, PlaceAt, Reach, RunId, Share, StartNow, TabKey, TagName,
+    Why,
 };
 use phux_core::{Attrs, OperationId, Revision, SessionKey, SessionLifetime};
 use sha2::{Digest as _, Sha256};
@@ -141,6 +144,12 @@ impl Request {
         &self.options
     }
 
+    /// The request, and the options of its new blocks.
+    #[must_use]
+    pub fn into_parts(self) -> (Op, Vec<Opaque>) {
+        (self.op, self.options)
+    }
+
     /// Make a block, placed from the start. `on` is the host it runs on, this
     /// session's own if left out.
     #[must_use]
@@ -149,6 +158,25 @@ impl Request {
         let block = Box::new(block.put(&mut options));
         let op = Op::Open { block, at, on };
         Self { op, options }
+    }
+
+    /// Show a block of `host` here as well. It goes on there, and closing it
+    /// here only takes it off this host's screens.
+    #[must_use]
+    pub fn show(there: &Block, host: HostKey, at: PlaceAt) -> Self {
+        let mut new = Opening::new(
+            (*there.made_by).clone(),
+            // Nothing is started with them.
+            Opaque {
+                format: "none".into(),
+                bytes: Vec::new().into(),
+            },
+        );
+        new.block.key = Some(there.key);
+        new.block.name.clone_from(&there.name);
+        new.block.borrow = true;
+        new.block.start = StartNow::Later;
+        Self::open(&new, at, Some(host))
     }
 
     /// Make a tab and everything in it, all or nothing. `index` is its place
@@ -204,14 +232,6 @@ impl Request {
         Self { op, options }
     }
 
-    /// Accept an imported session. `seen` is its revision as the person saw
-    /// it.
-    #[must_use]
-    pub const fn accept_session(session: SessionKey, seen: Revision) -> Self {
-        let expected = seen;
-        Self::plain(Op::SessionAccept { session, expected })
-    }
-
     /// Link a session into a project, or unlink it.
     #[must_use]
     pub const fn set_project(session: SessionKey, project: Option<String>) -> Self {
@@ -229,6 +249,17 @@ impl Request {
         };
         let options = options.into_iter().collect();
         Self { op, options }
+    }
+
+    /// Start a block again with what `host.review` said it would run, which has
+    /// this digest, and with nothing else.
+    #[must_use]
+    pub const fn run_reviewed(block: BlockKey, seen: Revision, digest: [u8; 32]) -> Self {
+        Self::plain(Op::RunAgain {
+            block,
+            expected: seen,
+            options_digest: Some(digest),
+        })
     }
 
     /// Stop a run and keep its block. `force` kills it without asking first.
@@ -274,7 +305,35 @@ impl Request {
     /// Name a block, or clear its name.
     #[must_use]
     pub const fn rename_block(block: BlockKey, name: Option<String>) -> Self {
-        Self::plain(Op::BlockRename { block, name })
+        Self::plain(Op::BlockRename {
+            block,
+            name,
+            apart: None,
+        })
+    }
+
+    /// Name a block so that no other one has the name: with a number behind it
+    /// if need be. One that has a name keeps it, unless that is the one it `had`
+    /// from here. What it is called then, its records say.
+    #[must_use]
+    pub const fn name_apart(block: BlockKey, name: String, had: Option<String>) -> Self {
+        Self::plain(Op::BlockRename {
+            block,
+            name: Some(name),
+            apart: Some(Apart { had }),
+        })
+    }
+
+    /// Add tags to a block, and take tags off it.
+    #[must_use]
+    pub const fn tag(block: BlockKey, add: BTreeSet<TagName>, remove: BTreeSet<TagName>) -> Self {
+        Self::plain(Op::BlockTag { block, add, remove })
+    }
+
+    /// Change what a person hears of a block.
+    #[must_use]
+    pub const fn notices(block: BlockKey, notices: Notices) -> Self {
+        Self::plain(Op::BlockNotices { block, notices })
     }
 
     /// Name a tab, or clear its name. Never send a title that was made up for
@@ -300,6 +359,12 @@ impl Request {
     #[must_use]
     pub const fn rename_session(session: SessionKey, name: String) -> Self {
         Self::plain(Op::SessionRename { session, name })
+    }
+
+    /// Put a session in front of another of its host, or last.
+    #[must_use]
+    pub const fn move_session(session: SessionKey, before: Option<SessionKey>) -> Self {
+        Self::plain(Op::SessionMove { session, before })
     }
 
     /// Change whether a session survives empty.
