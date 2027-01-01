@@ -93,12 +93,38 @@ priv fn Slow.look(mut s: Slow, what: str) needs { phux.Io } {
 
 priv fn slow() -> Slow needs { phux.Io } { Slow { at: std.sys.Clock.now() + LONG } }
 
+priv fn json(text: str) -> wire.Opaque { wire.Opaque { format: "host.json/1", bytes: std.bytes.of_str(text) } }
+
+/// What a server that goes on says of its last upgrade.
+pub enum Told {
+    /// Why there is none, if it has a reason.
+    Why(Option<str>),
+    /// The Rust server does not know the question.
+    Nothing,
+}
+
+priv fn why_not(mut l: phux.line.Line) -> Told needs { phux.Io } {
+    if (try l.send(client.BlockRead { request_id: 1, to: .Host, method: "host.upgrade_failed", args: json("{}") })) is .Err(_) { return .Nothing }
+    let until = std.sys.Clock.now() + LONG
+    loop {
+        match try l.next(.Some(until)) {
+            .Ok(.Some(.BlockResult(r))) if r.request_id == 1 => return told_in(std.text.from_utf8_lossy(r.result.bytes)),
+            .Ok(.Some(.Failed(_))) | .Ok(.None) | .Err(_) => return .Nothing,
+            .Ok(.Some(_)) => {},
+        }
+    }
+}
+
+pub fn told_in(answer: str) -> Told {
+    let said = std.json.Value.parse(answer) ?? { return .Nothing }
+    .Why(said.as_str())
+}
+
 /// It may take as long as it needs to get ready, as long as it is heard of.
 priv fn called(mut l: phux.line.Line, ask: Ask) -> Answer needs { phux.Io } fails { phux.line.Trouble } {
     let id = std.sys.Random.bytes(16) ?? { fail .Nonsense("the system gives no random numbers") }
     let operation = wire.OperationId { hi: std.bytes.load_u64_be(id, 0), lo: std.bytes.load_u64_be(id, 8) }
-    let args = wire.Opaque { format: "host.json/1", bytes: std.bytes.of_str(std.json.encode(ask)) }
-    l.send(client.BlockCall { request_id: 1, to: .Host, method: "host.upgrade", args, operation })?
+    l.send(client.BlockCall { request_id: 1, to: .Host, method: "host.upgrade", args: json(std.json.encode(ask)), operation })?
     let said = slow()
     let heard = std.sys.Clock.now()
     loop {
@@ -126,8 +152,8 @@ priv fn followed(socket: str, before: wire.InstanceId, log: Log) -> Ack needs { 
     let said = slow()
     loop {
         match try phux.met.tried(socket, "", LONG) {
-            .Ok(l) if l.hello.server != before => return if went_back(socket, log) is .Some(told) { .WentBack(told) } else { .Upgrading },
-            .Ok(_) => return .Unexpected("upgrade: the new program did not start, and the server goes on as it was; its log says why"),
+            .Ok(l) if l.hello.server != before => return if went_back(socket) { .WentBack(told(match why_not(mut l) { .Why(why) => why, .Nothing => log.why() })) } else { .Upgrading },
+            .Ok(l) => return .Unexpected("upgrade: the new program did not start, and the server goes on as it was${if why_not(mut l) is .Why(.Some(why)) { ": ${why}" } else { "; its log says why" }}"),
             .Err(.Unreached { kind, .. }) if phux.line.is_nobody(kind) => return .Unexpected("upgrade: the server stopped during the upgrade; ${log_of(socket)}"),
             .Err(why) => if !why.is_lost() && !(why is .Silent(_)) { fail why },
         }

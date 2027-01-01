@@ -140,3 +140,9 @@ test "the reason is the last one since it was asked" {
         assert log.why() is .None && told(log.why()).ends_with("went on with the old one: its log says why")
     }
 }
+
+test "a server says itself why it was not replaced" {
+    assert told_in("\"/mnt/gone does not answer\"") is .Why(.Some(why)) && why == "/mnt/gone does not answer"
+    assert told_in("null") is .Why(.None)
+    assert told_in("") is .Nothing
+}
