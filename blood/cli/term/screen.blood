@@ -76,6 +76,11 @@ pub fn without_one(mut l: phux.link.Link, of: phux.link.Found) -> Option<wire.Fl
 /// Whether a block has one at all.
 pub fn has_one(mut l: phux.link.Link, of: phux.link.Found) -> bool needs { phux.Io } fails { phux.Refusal } { without_one(mut l, of)? is .None }
 
+/// For a command that types lines there.
+pub fn no_lines(at: phux.address.Address) -> phux.Refusal {
+    phux.misused("${at.text()} has no screen of text, so nothing can be run in it", "name a terminal; `phux ls --json` says of what kind each block is")
+}
+
 /// Rows with those that go on in the next one joined, of what is above the screen and of the screen.
 pub fn Screen.whole(s: Screen) -> (Vec<str>, Vec<str>) {
     let .Some(wrap) = s.soft_wrap else { return (s.scrollback.clone(), s.lines.clone()) }

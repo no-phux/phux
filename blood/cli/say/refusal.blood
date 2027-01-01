@@ -47,6 +47,12 @@ pub fn misused(message: str, remedy: str) -> Refusal { refused("usage_error", me
 /// It is part of phux, and not of this program yet.
 pub fn not_here(what: str) -> Refusal { refused("cli_error", "${what} is not in this phux yet", "the phux of the stable channel has it", 1) }
 
+/// It is in 1.x and not in 2.0, in no language. `instead` is what does most of it, if anything does.
+pub fn only_in_one(what: str, instead: str) -> Refusal {
+    let back = "`phux update --channel stable --version v0.194.0` goes back to phux 1.x, which has it"
+    refused("unsupported_server", "${what} is not in phux 2.0 yet", if instead.is_empty() { back.clone() } else { "${instead}; ${back}" }, 2)
+}
+
 /// `flag` is from 1.x and does nothing on a 2.0 server. `instead` is what does.
 pub fn no_longer(flag: str, instead: str) -> Refusal { refused("unsupported_server", "`${flag}` does not work on a phux 2.0 server", instead, 2) }
 

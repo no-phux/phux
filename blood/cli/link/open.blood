@@ -8,13 +8,23 @@ pub struct Opening { pub block: wire.NewBlock, pub options: wire.Opaque }
 priv struct Launch { terminal: Shell }
 
 @derive(std.Json)
-priv struct Shell { argv: Vec<str>, cwd: Option<str>, env: Vec<Vec<str>> }
+priv struct Shell {
+    argv: Vec<str>,
+    cwd: Option<str>,
+    env: Vec<Vec<str>>,
+    @std.Json(omit_empty: true)
+    restore: Option<Vec<u64>> = .None,
+}
 
 pub const TERMINAL: str = "phux.terminal"
 
 /// A terminal: a command if there is one, else the person's shell.
-pub fn terminal(command: Vec<str>, cwd: Option<str>, env: Vec<phux.Assignment>) -> Opening fails { phux.Refusal } {
-    let launch = Launch { terminal: Shell { argv: command.clone(), cwd: cwd.clone(), env: [[e.key.clone(), e.value.clone()] for e in env] } }
+pub fn terminal(command: Vec<str>, cwd: Option<str>, env: Vec<phux.Assignment>) -> Opening fails { phux.Refusal } { terminal_of(command, cwd, env, .None)? }
+
+/// The same with what the server keeps of it, so that a program that is started again goes on where it was.
+pub fn terminal_of(command: Vec<str>, cwd: Option<str>, env: Vec<phux.Assignment>, record: Option<str>) -> Opening fails { phux.Refusal } {
+    let restore: Option<Vec<u64>> = if record is .Some(r) { .Some([r.byte(i).to_u64() for i in 0..r.len()]) } else { .None }
+    let launch = Launch { terminal: Shell { argv: command.clone(), cwd: cwd.clone(), env: [[e.key.clone(), e.value.clone()] for e in env], restore } }
     let kind = Kind { creator: TERMINAL, flavor: if command.is_empty() { "shell" } else { "command" } }
     opening(kind, wire.Opaque { format: "v1.launch/1", bytes: std.bytes.of_str(std.json.encode(launch)) })?
 }

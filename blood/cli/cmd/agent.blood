@@ -28,7 +28,7 @@ pub fn run(c: Agent, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Ref
 pub fn gone(what: str, instead: str) -> phux.Refusal { phux.refused("unsupported_server", "`phux agent ${what}` is gone in phux 2.0", instead, 2) }
 
 pub fn only_in_one(what: str) -> phux.Refusal {
-    phux.refused("unsupported_server", "`phux agent ${what}` is not in phux 2.0 yet", "`phux update --channel stable --version v0.194.0` goes back to phux 1.x, which has it", 2)
+    phux.only_in_one("`phux agent ${what}`", "")
 }
 
 pub const CREATES: str = "`phux creator run --help` says how a program shows blocks of its own"
