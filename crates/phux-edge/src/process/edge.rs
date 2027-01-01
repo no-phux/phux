@@ -302,6 +302,7 @@ impl Edge {
                 }
                 ToEdge::LinksEnd { links_end } => self.ends_with(links_end),
                 ToEdge::Blocks { blocks } => self.ends_who_is_left(&blocks),
+                ToEdge::Paired { ask, .. } => self.says_paired(ask),
                 ToEdge::Computers { ask, .. } => self.says_computers(ask),
                 ToEdge::Door { ask, door } => self.opens(ask, &door).await,
                 ToEdge::Config { ask, .. } => self.follows(ask).await,

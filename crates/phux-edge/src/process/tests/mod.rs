@@ -2,6 +2,7 @@
 
 mod edge;
 mod hands;
+mod log;
 mod seen;
 mod start;
 mod words;
