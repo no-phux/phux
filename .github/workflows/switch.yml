@@ -1,7 +1,7 @@
 # phux as people get it, before it takes the place of the one that is out: the program in the release archives of a
 # run, with its edge and its page inside, as command line and server of all of phux's end-to-end tests, and no other
 # phux to be found (`just switch-judge`). Nothing but missions may be red. By hand, through soak.yml, and never on a
-# push: each push judges the same program without an archive (blood-judge.yml).
+# push: each push judges the same program as blood.yml built it (blood-judge.yml).
 name: switch
 
 on:
@@ -105,7 +105,7 @@ jobs:
     name: aarch64-apple-darwin
     if: inputs.mac
     concurrency:
-      group: ${{ github.ref == 'refs/heads/main' && format('switch-{0}', github.run_id) || (github.sha < '8' && 'mac-side-2' || 'mac-side-1') }}
+      group: ${{ github.ref == 'refs/heads/main' && format('switch-mac-{0}', github.run_id) || (github.sha < '8' && 'mac-side-2' || 'mac-side-1') }}
       queue: max
     runs-on: macos-26
     timeout-minutes: 120

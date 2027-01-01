@@ -23,7 +23,7 @@ on:
         type: boolean
         default: false
       only:
-        description: On another branch, run no more than these - pool, client, desktop, windows, rune, rest, counts.
+        description: On another branch, run no more than these - pool, client, judge, desktop, windows, rune, rest or a part of it, counts. With the word changed, those of them that the change needs.
         type: string
         default: ""
       tip:
@@ -57,6 +57,7 @@ jobs:
       pool: ${{ steps.lanes.outputs.pool }}
       pool_x86: ${{ steps.lanes.outputs.pool_x86 }}
       client: ${{ steps.lanes.outputs.client }}
+      judge: ${{ steps.lanes.outputs.judge }}
       desktop: ${{ steps.lanes.outputs.desktop }}
       windows: ${{ steps.lanes.outputs.windows }}
       rune: ${{ steps.lanes.outputs.rune }}
@@ -98,9 +99,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PACKAGE: ${{ inputs.package }}
         run: |
-          # A candidate builds what a landing would.
-          if [ "$GITHUB_REF_NAME" = main ] || [ "$PACKAGE" = true ]; then bun tools/main.ts next-plan next "$GITHUB_SHA"
-          else echo phux=false >> "$GITHUB_OUTPUT"; fi
+          # A candidate is built whatever main has published since; only main publishes.
+          if [ "$GITHUB_REF_NAME" = main ]; then bun tools/main.ts next-plan next "$GITHUB_SHA"
+          else echo "phux=${PACKAGE:-false}" >> "$GITHUB_OUTPUT"; fi
       - id: desk
         if: steps.push.outputs.busy != 'true' && vars.BLOOD_DESKTOP == 'on' && (github.ref == 'refs/heads/main' || inputs.package)
         env:
@@ -168,11 +169,16 @@ jobs:
           path: ${{ env.GHOSTTY_DIR }}
           if-no-files-found: error
           overwrite: true
+      # For who builds phux on a computer of their own (tools/src/blood/ready.ts).
+      - id: page
+        if: endsWith(matrix.os, 'arm')
+        run: bun tools/main.ts blood-ready page-name
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: endsWith(matrix.os, 'arm')
         with:
-          name: web-page
-          path: ${{ env.GHOSTTY_DIR }}/web
+          name: ${{ steps.page.outputs.name }}
+          path: ${{ env.GHOSTTY_DIR }}/web/phux.page
+          if-no-files-found: error
           overwrite: true
 
   # ci.yml lints each push to main.
@@ -187,7 +193,7 @@ jobs:
   test-build:
     name: test build (arm64)
     needs: [plan, engine]
-    if: needs.plan.outputs.pool == 'true' || needs.plan.outputs.client == 'true' || needs.plan.outputs.desktop == 'true'
+    if: needs.plan.outputs.pool == 'true' || needs.plan.outputs.client == 'true' || needs.plan.outputs.judge == 'true' || needs.plan.outputs.desktop == 'true'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
     steps: &test-build
@@ -244,36 +250,22 @@ jobs:
     needs: [plan, engine]
     if: needs.plan.outputs.client == 'true'
     uses: ./.github/workflows/blood-client.yml
+    secrets: *cachix
 
-  # Every probe, and the end-to-end tests that can judge it. The second has a server.
+  # Every probe of the terminal client, and the end-to-end tests that can judge it.
   terminal:
-    name: terminal client, ${{ matrix.check }}
+    name: terminal client
     needs: [plan, test-build]
     if: needs.plan.outputs.client == 'true'
-    strategy:
-      fail-fast: false
-      matrix:
-        check: [blood-tui-check, blood-server-check, web-check]
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 15
-    steps:
-      - *checkout
-      - uses: ./.github/actions/blood-engine
-        with:
-          github-token: ${{ github.token }}
-          compiler: "false"
-      - uses: ./.github/actions/setup-rust-lane
-        with:
-          cachix-auth-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
-          build-cache: none
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: phux-tests-${{ runner.arch }}
-          path: ${{ runner.temp }}
-      - env:
-          CHECK: ${{ matrix.check }}
-          PHUX_TEST_ARCHIVE: ${{ runner.temp }}/phux-tests.tar.zst
-        run: BPHUX="$GHOSTTY_DIR/bin/bphux" PHUX_WEB_PAGE="$GHOSTTY_DIR/web" nix develop -c just "$CHECK"
+    uses: ./.github/workflows/blood-terminal.yml
+    secrets: *cachix
+
+  # phux by its end-to-end tests. Every publish waits for it: here, in next.yml and of a numbered release.
+  judge:
+    needs: [plan, test-build]
+    if: needs.plan.outputs.judge == 'true'
+    uses: ./.github/workflows/blood-judge.yml
+    secrets: *cachix
 
   # The desktop app: its own tests, which need no phux, and its scripts against a server.
   app-tests:
@@ -302,23 +294,10 @@ jobs:
   rune:
     needs: plan
     if: needs.plan.outputs.rune == 'true'
-    strategy:
-      fail-fast: false
-      matrix:
-        phase: [test, lint]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    # As in rune-build.yml, or main's cache does not fit.
-    env:
-      CARGO_PROFILE_DEV_OPT_LEVEL: "0"
-    steps:
-      - *checkout
-      - uses: ./.github/actions/rune-host
-        with:
-          phase: ${{ matrix.phase }}
+    uses: ./.github/workflows/blood-rune.yml
 
   passed:
-    needs: [plan, engine, lint, tests, tests-x86, client, terminal, app-tests, desktop, windows, rune, rest, counts]
+    needs: [plan, engine, lint, tests, tests-x86, client, terminal, judge, app-tests, desktop, windows, rune, rest, counts]
     # The run may be red elsewhere: the next commit can still reuse what was green here.
     if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.engine == 'true' }}
     uses: ./.github/workflows/blood-passed.yml
@@ -342,7 +321,6 @@ jobs:
     with:
       ref: ${{ github.sha }}
       channel: next
-      engines: true
       hosts: linux
       sign: false
   cli-mac:
@@ -374,7 +352,7 @@ jobs:
   publish:
     name: publish next
     # rune and rest go on after it, and open an issue when they are red.
-    needs: [plan, engine, test-build, test-build-x86, tests, tests-x86, client, terminal, app-tests, desktop, windows, cli, cli-mac, desk, desk-proof]
+    needs: [plan, engine, test-build, test-build-x86, tests, tests-x86, client, terminal, judge, app-tests, desktop, windows, cli, cli-mac, desk, desk-proof]
     if: >-
       ${{ !failure() && !cancelled() && !contains(needs.*.result, 'cancelled') &&
       github.ref == 'refs/heads/main' && needs.plan.outputs.quick != 'true' &&
@@ -462,7 +440,7 @@ jobs:
 
   roll:
     name: commit what was tested
-    needs: [plan, engine, test-build, test-build-x86, tests, tests-x86, client, terminal, app-tests, desktop, windows, rune, rest, tip]
+    needs: [plan, engine, test-build, test-build-x86, tests, tests-x86, client, terminal, judge, app-tests, desktop, windows, rune, rest, tip]
     if: >-
       ${{ !failure() && !cancelled() && !contains(needs.*.result, 'cancelled') &&
       github.ref_name == 'main' && needs.tip.outputs.tip != '' &&
@@ -476,7 +454,7 @@ jobs:
 
   # Whoever pushed may not look. `tip` reports for itself.
   report:
-    needs: [plan, guards, engine, lint, test-build, test-build-x86, tests, tests-x86, client, terminal, app-tests, desktop, windows, rune, rest, counts, passed, cli, cli-mac, publish, desk, desk-proof, desk-quick, publish-quick, tip, roll]
+    needs: [plan, guards, engine, lint, test-build, test-build-x86, tests, tests-x86, client, terminal, judge, app-tests, desktop, windows, rune, rest, counts, passed, cli, cli-mac, publish, desk, desk-proof, desk-quick, publish-quick, tip, roll]
     # While the run of the push goes on, only that one closes the issue.
     if: ${{ !cancelled() && github.ref == 'refs/heads/main' && (needs.plan.outputs.busy != 'true' || contains(needs.*.result, 'failure')) }}
     permissions:

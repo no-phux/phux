@@ -1,22 +1,26 @@
 import { expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { git } from "../lib/git.ts";
+import { repoPath } from "../lib/repo.ts";
 import { needsBuild, reason } from "./next-plan.ts";
 
 test.each<[string[], boolean]>([
   [["packaging/pack-release.sh"], true],
   [["packaging/make-server-app.sh"], true],
-  [["blood/engine/grid/grid.blood"], true],
+  [["blood/server/main.blood"], true],
+  [["packaging/linux-sysroot.sh"], true],
   [["blood/client/main.blood"], true],
-  [["blood/web/page/draw.ts"], true],
-  [["tools/src/blood/web-app.ts"], true],
-  [["tools/src/blood/desk.ts"], true],
+  [["crates/phux-pairing/src/main.rs"], true],
+  [[".github/workflows/build-edge.yml"], true],
+  [["tools/src/blood/edge-build.ts"], true],
   [["tools/src/dev/blood.ts"], true],
   [["tools/src/release/build-name.ts"], true],
-  [["blood/desktop/patches/0008-feat-ui-scroll-a-terminal-by-points.patch"], true],
   [["THIRD-PARTY-NOTICES.md"], true],
+  [["blood/engine/grid/grid.blood"], true],
+  // The page for a browser is in it.
+  [["blood/web/page/draw.ts"], true],
   [["clients/rune/assets/fonts/JetBrainsMonoNLNerdFontMono-Regular.ttf"], true],
   [["blood/README.md"], false],
   [["crates/phux/tests/server/devices.rs"], false],
@@ -28,6 +32,28 @@ test.each<[string[], boolean]>([
   [["clients/rune/src/main.rs"], false],
 ])("phux for %p rebuilds: %p", (paths, rebuild) => {
   expect(reason(paths) !== undefined).toBe(rebuild);
+});
+
+test("each of our packages in phux makes a new phux", () => {
+  const files = git(["ls-files", "blood/**/package.blood", "blood/*/package.blood"]).split("\n");
+  const folders = new Map(
+    files.filter(Boolean).map((file) => {
+      const [, name = ""] = /^\s*name: "([^"]+)"/m.exec(readFileSync(repoPath(file), "utf8")) ?? [];
+      return [name, dirname(file)];
+    }),
+  );
+  const seen = new Set<string>();
+  const add = (name: string): void => {
+    const folder = folders.get(name);
+    // The others are Blood's own, which the pin names.
+    if (folder === undefined || seen.has(folder)) return;
+    seen.add(folder);
+    const text = readFileSync(repoPath(join(folder, "package.blood")), "utf8");
+    for (const [, dep = ""] of text.matchAll(/Dep \{\s*name: "([^"]+)"/g)) add(dep);
+  };
+  add("phux");
+  expect(seen.size).toBeGreaterThan(10);
+  expect([...seen].filter((folder) => reason([`${folder}/a.blood`]) === undefined)).toEqual([]);
 });
 
 test("out-of-order main CI cannot move next backwards or onto divergent history", () => {

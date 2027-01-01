@@ -7,6 +7,7 @@ import { status } from "../lib/output.ts";
 import { capture } from "../lib/process.ts";
 import { ROOT } from "../lib/repo.ts";
 import { desk } from "./desk.ts";
+import { keyOf, withImports } from "./same-rust.ts";
 
 const PAGE = join(ROOT, "blood/web/page");
 const FILES = ["index.html", "phux.css", "PaperMono-Regular.woff2", "PaperMono-OFL.txt"];
@@ -15,11 +16,34 @@ const FONTS = join(ROOT, "clients/rune/assets/fonts");
 const ICONS = "JetBrainsMonoNLNerdFontMono-Regular.ttf";
 const ICONS_LICENCE = "JetBrainsMono-OFL.txt";
 /** All that `phux web` gives out, in one file for phux to carry. */
-const PACKED = "phux.page";
+export const PACKED = "phux.page";
 /** What the module may take on its way to a phone, in bytes after brotli. */
 export const MOST = 850_000;
 
-/** The files NAMES of DIRECTORY as one, which crates/phux/src/commands/verbs/web/page.rs takes apart. */
+/** What the page is made of: the client, its manifests, Blood's packages with our patches, and what puts it together. */
+export const pageSources = (): string[] => [
+  "blood/client",
+  "blood/web",
+  "blood/phone/package.blood",
+  "blood/desktop/package.blood",
+  "blood/desktop/native/package.blood",
+  "blood/desktop/workspace",
+  "blood/desktop/patches",
+  ".config/blood-toolchain.json",
+  "clients/rune/assets/fonts",
+  ...withImports("tools/src/blood/web-app.ts"),
+];
+
+/** What to call the page that is made of TREE, the `git ls-tree -r` of a commit. */
+export function nameOfPage(tree: string): string {
+  const sources = pageSources();
+  const counts = (file: string): boolean =>
+    sources.some((one) => file === one || file.startsWith(`${one}/`));
+  const lines = tree.split("\n").filter((line) => counts(line.split("\t")[1] ?? ""));
+  return `phux-page-${keyOf(lines.join("\n"), [Bun.version], /^$/)}`;
+}
+
+/** The files NAMES of DIRECTORY as one, which crates/phux-pairing/src/commands/web/page.rs takes apart. */
 export function packed(directory: string, names: readonly string[]): Buffer {
   const files = names.map((name) => readFileSync(join(directory, name)));
   const head = names.map((name, at) => `${name} ${files[at]?.length ?? 0}\n`).join("");
@@ -60,12 +84,7 @@ export async function webBuild(out: string): Promise<number> {
     "web",
     linker(),
   );
-  return code === 0 ? webPage(to) : code;
-}
-
-/** Puts all that belongs to the module in TO beside it, and packs the page. */
-export async function webPage(to: string): Promise<number> {
-  const wasm = join(to, "phux.wasm");
+  if (code !== 0) return code;
   const made = await Bun.build({
     entrypoints: [join(PAGE, "main.ts")],
     minify: true,
@@ -89,7 +108,7 @@ export async function webPage(to: string): Promise<number> {
   const size = brotliCompressSync(module).length;
   if (size > MOST)
     throw new Failure(`the module takes ${size} bytes after brotli, and may take ${MOST}`);
-  status("ok", `${to}: the module takes ${size} bytes after brotli`);
+  status("ok", `${out}: the module takes ${size} bytes after brotli`);
   return 0;
 }
 
