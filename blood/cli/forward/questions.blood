@@ -97,7 +97,12 @@ priv fn Question.hear(mut x: Question) -> bool {
     }
 }
 
+/// Drops those in line that nobody waits for any more.
+pub fn Questions.keeps(mut q: Questions, asked: Vec<Vec<str>>) { q.line.retain({ one => asked.contains(one) }) }
+
 pub fn Questions.until(q: Questions, now: u64) -> Option<u64> {
+    // Those before may all have failed to begin.
+    if !q.line.is_empty() && q.all.len() < AT_A_TIME { return .Some(now) }
     let out: Option<u64> = .None
     for x in q.all { let next = now + (if now < x.since + phux.SECOND { SOON } else { LATER }); out = .Some(std.num.min(out ?? next, next)) }
     out

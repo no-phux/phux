@@ -23,3 +23,23 @@ test "an address that refuses does not hold up the next" {
         for raw in ear.sockets { std.os.close_quiet(std.os.from_raw(raw)) }
     }
 }
+
+/// Somebody who connects to `ear`, and what comes of it there. Both as raw descriptors.
+priv fn meets(ear: Bound) -> (i32, i32) needs { Sockets } fails { std.os.Errno, Wrong } {
+    let there = std.os.into_raw(std.os.tcp_connect_addr(ear.at, .None)?)
+    let _ = std.os.term_poll(ear.sockets[0], std.os.POLLIN, 5000)
+    (there, next_of(ear.sockets[0])? ?? -1)
+}
+
+test "who hung up is gone, and who only ended what it says is not" {
+    provide { std.sys.Host, std.os.Libc, Resets } {
+        let ear = bound(std.sys.SocketAddr.localhost(0), false) catch { _ => { assert false; return } }
+        let (half, first) = meets(ear)?
+        says_end(half)
+        let (whole, second) = meets(ear)?
+        refuses(whole)
+        let _ = std.os.term_poll(second, std.os.POLLIN, 5000)
+        assert !Carried.here(1, 1, first, "x").is_gone() && Carried.here(2, 1, second, "x").is_gone()
+        for raw in [half, first, second, ear.sockets[0]] { std.os.close_quiet(std.os.from_raw(raw)) }
+    }
+}

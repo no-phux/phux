@@ -173,6 +173,8 @@ priv fn Forwards.turns(mut f: Forwards, mut l: phux.link.Link, mut q: Questions,
     if !f.listens { f.listens = true; f.waits.insert(l.sends_read(NEXT, phux.link.host_json("{}"))?, .Next) }
     if !f.held.is_empty() && now >= f.again { f.asks_again(mut l, now)? }
     f.takes_here(mut l, mut q, now, mut out)?
+    for c in mut f.carried { if !c.asks.is_empty() && c.is_gone() { c.is_over = true } }
+    q.keeps([c.asks.clone() for c in f.carried if !c.is_over])
     for one in q.look(now) { f.is_told(mut l, one, now, mut out)? }
     f.carries(mut l, mut poll, mut out)?
     l.hands_over()?
