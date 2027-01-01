@@ -117,8 +117,6 @@ pub linear struct Begun {
     /// The program of the edge and its arguments, and the one that runs if it was started already.
     pub edge: Vec<str>,
     pub runs_edge: Option<terminal.Helper> = .None,
-    /// Why there is no edge, where there should be one.
-    pub no_edge: str = "",
     pub before: Option<Before> = .None,
 }
 
@@ -126,28 +124,28 @@ priv fn begins(asked: Asked, files: Files) -> Begun needs { Io, std.sys.Random }
     if asked.resume is .Some(fd) { return goes_on(fd, asked)? }
     if place.guard.kept_from(place.state_dir()) is .Some(root) { fail Refused { why: "$root is the phux that you use, and this server is in no release: name another with PHUX_PROFILE=dev" } }
     let address = Address.claim(named_in(asked))?
-    match try begins_cold(address, asked, files) { .Ok((edge, kept, host, door)) => Begun { address, door, kept, no_edge: host.no_edge.clone(), host, edge }, .Err(no) => { address.leave(); fail no } }
+    match try begins_cold(address, asked, files) { .Ok((edge, kept, host, door)) => Begun { address, door, kept, host, edge }, .Err(no) => { address.leave(); fail no } }
 }
 
 priv fn begins_cold(address: Address, asked: Asked, files: Files) -> (Vec<str>, store.Store, Host, std.os.Fd) needs { Io, std.sys.Random } fails { Refused } {
     let rules = Rules.first(config.config_path(), .None)?
     let edge = edge_words(own_edge(address.path), address.path, asked, phux_beside(installed(started_as())))?
-    // It is asked before anything is opened, so the one from inside has to be there. If it can't be, `keeps_edge` says why.
+    // It is asked before anything is opened, so the one from inside has to be there. If it can't be, `starts_edge` says why.
     if !edge.is_empty() { let _ = puts_edge(edge[0]) ?? false }
     let unasked = is_allowed(edge)?
     is_for_us_alone(place.state_dir())
     let (kept, host) = open(address.path, brings(store_at(address.path)?, files))?
     host.rules = rules
     if unasked is .Some(why) { host.notes.push("nobody knows yet whether the settings let anybody in from outside, as $why") }
-    // This computer is served all the same.
-    edge = match try keeps_edge(address.path, edge) { .Ok(words) => words, .Err(no) => { host.no_edge = no.why.clone(); [] } }
+    // This computer is served all the same, and `starts_edge` tries that again.
+    edge = keeps_edge(address.path, edge) ?? edge.clone()
     for path in others_beside(store_at(address.path) ?? "") { host.notes.push("another server could not use the store once, and what was done in it is in $path") }
     let ready = try { host.registers(mut kept, asked.policy)?; address.listen()? }
     match move ready { .Ok(door) => (edge, kept, host, door), .Err(no) => { kept.close(); fail no } }
 }
 
 priv fn in_place(move begun: Begun, signals: std.sys.SignalWatcher, asked: Asked, files: Files, seed: str) needs { Io, std.sys.Random } fails { Refused } {
-    let Begun { address, door, kept, host, edge, runs_edge, before, no_edge } = move begun
+    let Begun { address, door, kept, host, edge, runs_edge, before } = move begun
     let (rules, notes): (Rules, Vec<str>) = (host.rules.clone(), [])
     if rules.unread is .Some(why) { notes.push(if rules.is_unknown { "only the least is allowed, as nobody knows what the settings say: $why. Mend them and run `phux config reload`" } else { "the settings stay as they were before the upgrade: $why" }) }
     let writer = log_writer(if edge.is_empty() { own_edge(address.path) } else { edge[0].clone() }, place.store(address.path))
@@ -158,7 +156,6 @@ priv fn in_place(move begun: Begun, signals: std.sys.SignalWatcher, asked: Asked
     let doors = address.opens_aloud(move door, mut reaches, mut notes)
     drops_builds(address.path)
     host.has_edge = !edge.is_empty()
-    if !no_edge.is_empty() { notes.push("nobody can connect from outside: $no_edge"); host.no_edge = no_edge }
     host.key_files = files_of_keys(std.sys.Env.var_non_empty("PHUX_WORKLOAD_KEYS"), place.state_dir())
     host.may_have_keys = is_there_a_key(host.key_files)
     host.label = asked.label.clone()
