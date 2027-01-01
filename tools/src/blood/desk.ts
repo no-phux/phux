@@ -216,8 +216,6 @@ export function workspace(): void {
     "--exclude=workspace",
     "--exclude=patches",
     "--exclude=/client/package.blood",
-    // A program that others depend on may not take the whole machine, and here only its packages are used.
-    "--filter=H /client/main.blood",
     "--exclude=/web/page",
     // From bindings.sh.
     "--exclude=third_party",

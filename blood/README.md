@@ -5,7 +5,7 @@ The parts of phux that are written in [Blood](https://github.com/anomalyco/blood
 | Folder | What it is | How far it is |
 |---|---|---|
 | [`engine/`](./engine/README.md) | The terminal engine, behind libghostty's C interface | In every shipped build that Blood can make a library for |
-| [`client/`](./client) | The terminal client, `bphux` | What `phux attach` runs; `just blood-tui-check` tries it |
+| [`client/`](./client) | The terminal client | What `phux attach` runs; `just blood-tui-check` tries it. [`tui/`](./tui) is the program `bphux` with it alone |
 | [`web/`](./web) | The client in a browser: `client/` as WebAssembly, and its page | What `phux web` gives out |
 | [`phone/`](./phone) | The mobile event loop and C interface | The iOS app and Android's opt-in native workspace |
 | [`desktop/`](./desktop/README.md) | The shared graphical workspace and desktop host | [`desktop/GAPS.md`](./desktop/GAPS.md) lists what is missing |

@@ -15,9 +15,9 @@ blood-tui-build: worktree-claim
     if [[ -z "$blood" ]]; then
       blood="$(bun tools/main.ts install-blood "${XDG_CACHE_HOME:-$HOME/.cache}/phux/blood")/blood"
     fi
-    cd blood/client
+    cd blood/tui
     "$blood" pkg fetch
-    "$blood" build bphux.main --release -o "{{justfile_directory()}}/target/blood/bphux"
+    "$blood" build tui.main --release -o "{{justfile_directory()}}/target/blood/bphux"
 
 # The page that `phux web` gives out, in the browser that CHROME names. PHUX_WEB_PAGE names a built one.
 [group('test')]
