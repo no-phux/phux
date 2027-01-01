@@ -11,7 +11,7 @@ use crate::support::{copy, end, raw, reseal};
 
 /// Both open a copy of what `damage` left, and must leave the same. What they
 /// did differently.
-fn same_of(path: &Path, what: &str, damage: impl Fn(&Path)) -> Option<String> {
+pub(super) fn same_of(path: &Path, what: &str, damage: impl Fn(&Path)) -> Option<String> {
     let (_a, ours) = copy(path);
     damage(&ours);
     let (_b, theirs) = copy(&ours);
@@ -55,7 +55,7 @@ fn same_of(path: &Path, what: &str, damage: impl Fn(&Path)) -> Option<String> {
     None
 }
 
-fn none(differences: &[String], of: usize) {
+pub(super) fn none(differences: &[String], of: usize) {
     let all = differences.join("\n");
     assert!(
         differences.is_empty(),
