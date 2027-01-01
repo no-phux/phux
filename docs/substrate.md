@@ -111,7 +111,7 @@ no implicit path to local credentials merely because an adapter can call phux.
 Each server [checks scope on its own dispatch](./remote-reference.md#who-can-do-what); a
 hub's admission is not authority elsewhere. **Reverse join is different:** its
 streams splice into the satellite's owner socket, giving the hub that server's
-owner authority ([uplink](../crates/phux-server/src/uplink.rs)); use only
+owner authority ([uplink](../crates/phux-edge/src/uplink.rs)); use only
 between one person's machines, never as scoped sharing. Revocation closes live
 connections; pairing expiry caps at 30 days. An overlay address supplies
 transport, not authority.
