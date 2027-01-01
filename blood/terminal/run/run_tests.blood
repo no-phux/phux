@@ -100,6 +100,22 @@ test "signals go to the program, and an end that nobody asked for is told late" 
     }
 }
 
+test "a server that ends does not tell what the system ended just before" {
+    provide { std.sys.Host, std.os.Libc, Sys } {
+        let b = Bench.new()?
+        defer { (move b).close() }
+        let n = b.sh("trap 'exit 143' TERM; echo me $$$$ ; while :; do sleep 0.02; done")?
+        Sys.kill(b.number("me ")?, std.os.SIGTERM)?
+        let own = b.sh("exit 3")?
+        b.ts.server_ends()
+        assert(b.hears(own) { w => w is .Ended { .. } }? == What.Ended { how: .Exited(3), asked: false })
+        let until = std.sys.Clock.now() + 2 * S
+        while std.sys.Clock.now() < until { b.round()? }
+        assert(b.ts.until(std.sys.Clock.now()) is .None || b.ts.until(std.sys.Clock.now()).get()? > std.sys.Clock.now())
+        assert(!b.news.any { news => news.n == n && news.what is .Ended { .. } })
+    }
+}
+
 test "a flood in one terminal holds up no other" {
     provide { std.sys.Host, std.os.Libc, Sys } {
         let b = Bench.new()?

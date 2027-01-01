@@ -265,6 +265,9 @@ pub fn Terminals.reads(ts: Terminals, n: u64) -> Option<Reads> needs { Tty } {
 /// Nobody can type in any of them any more, and each says when it can go, or that it stays.
 pub fn Terminals.leave(mut ts: Terminals, now: u64) { for i in 0..ts.all.len() { ts.all[i].t.leaves(now) } }
 
+/// The server ends. What the system ended just before that is not told any more, as it ended with the server.
+pub fn Terminals.server_ends(mut ts: Terminals) { for i in 0..ts.all.len() { ts.all[i].t.server_ends = true } }
+
 /// None can go after all. They go on here.
 pub fn Terminals.stay(mut ts: Terminals) needs { Tty } {
     for i in 0..ts.all.len() { ts.all[i].t.stays(); ts.all[i].t.child.stays_open(false) ?? {} }

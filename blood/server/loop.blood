@@ -241,6 +241,7 @@ priv fn told_to_end(signals: std.sys.SignalWatcher, mut host: Host) -> bool need
 priv fn Loop.part_all(mut l: Loop, mut host: Host, now: u64) needs { Io } fails { std.sys.IoError } {
     l.ends = .Some(now + LAST_NS)
     l.shells.keep_all()
+    l.shells.ts.server_ends()
     if l.shut_until is .None { l.shuts_doors()? }
     l.shut_until = .None
     host.parts()
