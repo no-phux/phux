@@ -9,7 +9,6 @@ It has two steps, each on its own word of the owner: `next` alone first, then `s
 ## Mended on a branch, not here yet
 
 - On a Mac: who hung up looks like who only ended what it says, and a question with much in the answer fails (`port/mac-mends`).
-- The way back to phux in Rust from within the Mac's app (`port/way-back`).
 - What #4420 changed in Rust, in Blood too. `tools/src/blood/cli-judge.toml` names the tests.
 
 ## To be seen
@@ -19,6 +18,8 @@ It has two steps, each on its own word of the owner: `next` alone first, then `s
 - On a Mac: from the released phux to this one and back, with all that runs in it.
 - On a Mac: a home as umask 002 leaves it, taken from 2.0.4 straight to this phux by 2.0.4's own `phux update`. There is no way
   back that one time: the log names the folder and the command, and after that command there is one.
+- While this phux takes over, every pane stands still and takes no key, as a rule for a second. Old programs that don't answer
+  have 30 s for that, all of them together, and then the try with the copy of the store has 30 s. Seen only in a test.
 - On a Mac: a window goes on drawing over the upgrade to this phux.
 - On a Mac that hides the variables of other programs itself (system protection on): who counts as the person. GitHub's Macs have
   it off, so that was only tried with a stand-in that hides them.
