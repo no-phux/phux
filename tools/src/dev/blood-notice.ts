@@ -33,6 +33,7 @@ const NOT_IN_ENGINE = [
   "1BRC — Apache License 2.0",
   "Zoekt — Apache License 2.0",
   "wayland-protocols — MIT License",
+  "wayland-protocols (text-input-unstable-v3) - HPND-sell-variant",
   "wlr-protocols (wlr-layer-shell) — HPND-sell-variant",
   "Apache License 2.0",
   "LLVM Exceptions to the Apache 2.0 License",
