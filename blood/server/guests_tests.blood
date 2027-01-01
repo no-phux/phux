@@ -1,0 +1,115 @@
+namespace phuxd
+
+priv const KEY: str = "aeaqcaibaeaqcaibaeaqcaibae"
+
+/// A `who` with every field. `name` has `value` instead, or is left out if that is empty.
+priv fn who(name: str = "", value: str = "") -> str {
+    let usual: Vec<(str, str)> = [
+        ("id", "\"sha256:ab\""), ("kind", "\"human\""), ("for", "null"), ("label", "\"phone\""), ("may", "[\"observe,input@global\"]"),
+        ("looks", "false"), ("until", "1767225600"), ("shows", "null"), ("transport", "\"quic\""), ("from", "\"100.64.0.7\""),
+    ]
+    let all: Vec<str> = []
+    for one in usual { if one.0 != name { all.push("\"${one.0}\":${one.1}") } else if value != "" { all.push("\"$name\":$value") } }
+    "{${std.text.join(all, ",")}}"
+}
+
+priv fn read(text: str) -> Option<Guest> {
+    let v: Option<std.json.Value> = try std.json.Value.parse(text)
+    let out: Option<Guest> = try Guest.of(v?)
+    out
+}
+
+test "every field of who comes has to be there, and to be what it is" {
+    assert read(who()) is .Some(_)
+    for name in FIELDS { assert read(who(name)) is .None }
+    for name in FIELDS { for value in ["7.5", "{}", "[7]", "\"\"", "-1"] { assert read(who(name, value)) is .None } }
+    // Null only means something where the contract says so.
+    for name in FIELDS { assert read(who(name, "null")) is .Some(_) == (name == "for" || name == "label" || name == "until" || name == "shows" || name == "from") }
+    for (name, value) in [("id", "\"owner\""), ("id", "\"system\""), ("kind", "\"Human\""), ("looks", "0"), ("looks", "\"false\""), ("until", "\"never\""), ("until", "99999999999999999999"), ("may", "\"*@global\""), ("may", "[\"observe@global\",\"fly@global\"]"), ("may", "[null]"), ("transport", "\"pigeon\""), ("from", "\"100.64.0.7:50123\""), ("from", "\"[::1]:5\""), ("from", "\"1.2.3.256\""), ("from", "\"box\"")] { assert read(who(name, value)) is .None }
+    for name in ["id", "for", "label", "transport", "from"] { assert read(who(name, "\"${std.text.repeat("x", 1025)}\"")) is .None }
+    // One more than is known, or one twice, also with the same in it.
+    let text = who()
+    for more in [",\"admin\":true}", ",\"looks\":false}", ",\"until\":null}"] { assert read("${text[..text.len() - 1]}$more") is .None }
+    for no_object in ["null", "[]", "\"owner\"", "{}", ""] { assert read(no_object) is .None }
+}
+
+test "what a browser link shows is read whole" {
+    for good in ["{\"only\":\"session:$KEY\",\"made\":5}", "{\"made\":5,\"only\":\"resource:$KEY\"}"] { assert read(who("shows", good)) is .Some(_) }
+    for bad in ["{\"only\":\"session:$KEY\"}", "{\"only\":\"session:$KEY\",\"made\":null}", "{\"made\":5}", "{\"only\":\"session:x\",\"made\":5}", "{\"only\":\"$KEY\",\"made\":5}", "{\"only\":\"global\",\"made\":5}", "{\"only\":\"host:box\",\"made\":5}", "{\"session\":\"$KEY\",\"made\":5}", "{\"only\":\"session:$KEY\",\"made\":5,\"more\":1}", "true"] { assert read(who("shows", bad)) is .None }
+}
+
+priv fn greets(mut h: Host, text: str, within: Option<Vec<str>> = .None, only_looks: Option<bool> = .None) -> u64 {
+    let hello = client.Hello.new("one")
+    hello.within = within.clone()
+    hello.only_looks = only_looks
+    let id = h.join(hello, Peer { guest: if text.is_empty() { .None } else { read(text) } })
+    h.at(id) ?? 0
+}
+
+test "nobody but the owner's own device is the owner" {
+    provide { std.sys.Host } {
+        let h = bare_host()?
+        let all = "[\"*@global\"]"
+        let local = greets(mut h, "")
+        let own = greets(mut h, who("may", all))
+        assert h.clients[local].viewer.sees_all() && h.clients[own].viewer.sees_all()
+        for text in [who(), who("may", "[\"*@host\"]"), who("may", "[]")] { let i = greets(mut h, text); assert !h.clients[i].viewer.sees_all() }
+        let agent = greets(mut h, std.text.replace(who("may", all), "human", "agent"))
+        let other = greets(mut h, std.text.replace(who("may", all), "\"for\":null", "\"for\":\"x\""))
+        let looks = greets(mut h, std.text.replace(who("may", all), "\"looks\":false", "\"looks\":true"))
+        // Whoever another server lets through is not the owner here, though it comes as the owner's own program.
+        let passed = greets(mut h, "", .Some(["*@global"]))
+        let twice = greets(mut h, who("may", all), .Some(["observe@global"]))
+        for i in [agent, other, looks, passed, twice] { assert !h.clients[i].viewer.sees_all() }
+        assert h.clients[passed].viewer.rights.has(.Input, .Host) && !h.clients[twice].viewer.rights.has(.Input, .Host) && !h.clients[looks].viewer.rights.has(.Input, .Host)
+        let nothing = greets(mut h, "", .Some([]))
+        assert !h.clients[nothing].viewer.rights.has(.Observe, .Host)
+    }
+}
+
+test "who only looks changes nothing of others" {
+    provide { std.sys.Host } {
+        let h = bare_host()?
+        for i in [greets(mut h, "", .None, .Some(true)), greets(mut h, who("may", "[\"inventory,observe@global\"]"))] {
+            assert (try h.may_send(i, .DetachClients(client.DetachClients { request_id: 1 }))) is .Err(_)
+            assert (try h.may_send(i, .Ping(client.Ping { nonce: 1 }))) is .Ok(_)
+            assert (try h.data_at(i, .Host, .Organize, "write it")) is .Err(_)
+        }
+    }
+}
+
+test "a guest goes when its time is over, and nothing that it says then counts" {
+    provide { std.sys.Host } {
+        let h = bare_host()?
+        h.at = wire.Stamp { n: 1767225599_000 }
+        let i = greets(mut h, who())
+        let id = h.clients[i].id
+        h.step()
+        assert !h.is_cut(id) && (h.until() ?? 0) == h.now + 1_000_000_000
+        h.at = wire.Stamp { n: 1767225600_000 }
+        h.step()
+        assert h.is_cut(id)
+        h.clients[i].out = Out.new()
+        h.ask(id, .Ping(client.Ping { nonce: 1 }))
+        assert h.clients[i].out.is_empty()
+    }
+}
+
+/// What a link that was made at `made` milliseconds to this session gives.
+priv fn link(key: str, made: u64) -> Guest fails { Misread } { read(who("shows", "{\"only\":\"session:$key\",\"made\":$made}")) ?? { fail Misread { why: "the test" } } }
+
+test "what a link shows has to be there, and older than it" {
+    provide { std.sys.Host } {
+        let h = bare_host()?
+        let key = h.m.intake.text()
+        // To the millisecond: one that came right after the link has nothing to do with it.
+        let was: u64 = 1767139200001
+        let row = h.m.sessions.get_cloned(h.m.intake) ?? { fail Misread { why: "the test" } }
+        h.m.sessions.insert(h.m.intake, wire.Session { created: wire.Stamp { n: was }, ..row })
+        assert h.has_what_it_shows(link(key, was)?) && !h.has_what_it_shows(link(key, was - 1)?)
+        assert h.has_what_it_shows(link(key, was + 5)?) && !h.has_what_it_shows(link(KEY, 5)?)
+        // It shows that and nothing else, whatever its record says.
+        let r = link(key, was)?.rights(h.m)
+        assert r.may(.Observe, .Session(h.m.intake)) == .Yes && r.may(.Observe, .Host) == .No && r.may(.Input, .Session(h.m.intake)) == .No
+    }
+}

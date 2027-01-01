@@ -1,0 +1,237 @@
+/// Follows the records: counts live changes, and remembers for a while what left each session.
+namespace edge
+
+/// So many blocks of one reach that left a session are remembered.
+priv const MAX_REMEMBERED: u64 = 256
+priv const MAX_LEFT: u64 = 32
+
+@derive(Eq)
+priv enum Departure { Gone(state.Gone, Option<wire.Open<wire.Outcome>>), Moved(wire.SessionKey) }
+
+@derive(Eq)
+priv struct Departed { block: wire.Block, at: wire.Stamp, why: Departure, nameless: bool, order: u64 }
+
+priv struct SessionLive { count: u64, left: Vec<Departed>, departures: u64 }
+
+pub struct Live {
+    sessions: std.BTreeMap<wire.SessionKey, SessionLive>,
+    pub blocks: std.BTreeMap<wire.BlockKey, Now>,
+    /// What each client has on its screen.
+    shown: std.BTreeMap<u32, std.BTreeSet<wire.BlockKey>>,
+    /// Counts the changes of the host's own lists.
+    pub count: u64,
+    pub clients: std.BTreeMap<u32, wire.ClientLine>,
+    pub links: std.BTreeMap<wire.HostKey, wire.HostLine>,
+    /// The first time at which a question may end by itself.
+    pub asks_end: Option<wire.Stamp> = .None,
+}
+
+/// What is so when a server begins with these records.
+pub fn Live.of(m: state.Model) -> Live {
+    let l = Live.new()
+    m.blocks.for_each { key, block =>
+        if why_of(block.run) is .Some(_) { let now = Now {}; let _ = now.follow(key, block.run); l.blocks.insert(key, now) }
+    }
+    l
+}
+
+pub fn Live.new() -> Live {
+    Live { sessions: std.BTreeMap.new(), blocks: std.BTreeMap.new(), shown: std.BTreeMap.new(), count: 0, clients: std.BTreeMap.new(), links: std.BTreeMap.new() }
+}
+
+/// A change of the records, as it is told to everybody.
+pub struct Commit {
+    pub done: state.Done,
+    pub ask: state.Ask,
+    pub at: wire.Stamp,
+    pub after: view state.Model,
+}
+
+/// Blocks that became visible by it, others whose rows name one that did, and so on.
+priv struct Entered { session: wire.SessionKey, blocks: Vec<wire.BlockKey>, live: u64 }
+priv struct Relinked { session: wire.SessionKey, blocks: Vec<wire.BlockKey>, live: Option<u64> }
+priv struct Nameless { session: wire.SessionKey, lost: Vec<u64>, live: u64 }
+
+pub struct Followed {
+    departed: Vec<(wire.SessionKey, Departed)> = [],
+    forgotten: Vec<(wire.SessionKey, Departed)> = [],
+    relinked: Vec<Relinked> = [],
+    nameless: Vec<Nameless> = [],
+    news: News = News { sessions: [], host: .None },
+    entered: Vec<Entered> = [],
+}
+
+/// Every block whose row was written or dropped.
+pub fn Commit.blocks(c: Commit) -> Vec<wire.BlockKey> {
+    let all = std.BTreeSet.new<wire.BlockKey>()
+    for delta in c.done.deltas { match delta { .PutBlock(row) => { all.insert(row.key) }, .DropBlock(key) => { all.insert(key) }, _ => {} } }
+    all.to_vec_cloned()
+}
+
+/// Every session whose row was written or dropped, with its number.
+pub fn Commit.sessions(c: Commit) -> Vec<(wire.SessionKey, u64)> {
+    let all: Vec<(wire.SessionKey, u64)> = []
+    for delta in c.done.deltas {
+        match delta {
+            .PutSession(row) => all.push((row.key, row.r#view)),
+            .DropSession(key) => all.push((key, (if c.done.before.sessions.get_view(key) is .Some(row) { row.r#view } else { 0 }) + 1)),
+            _ => {},
+        }
+    }
+    all
+}
+
+pub fn Live.count_of(l: Live, session: wire.SessionKey) -> u64 { if l.sessions.get_view(session) is .Some(one) { one.count } else { 0 } }
+
+pub fn Live.raise(mut l: Live, session: wire.SessionKey) -> u64 {
+    let one = l.sessions.remove(session) ?? SessionLive { count: 0, left: [], departures: 0 }
+    one.count += 1
+    let count = one.count
+    l.sessions.insert(session, one)
+    count
+}
+
+/// Remembers one that left. The oldest of its reach goes when there are too many.
+pub fn Live.remember(mut l: Live, session: wire.SessionKey, departed: Departed) -> Option<Departed> {
+    let one = l.sessions.remove(session) ?? SessionLive { count: 0, left: [], departures: 0 }
+    one.departures += 1
+    let (reach, oldest, alike): (wire.Reach, Option<u64>, u64) = (departed.block.reach, .None, 0)
+    one.left.push(Departed { order: one.departures, ..departed.clone() })
+    for i in 0..one.left.len() { if one.left[i].block.reach == reach { alike += 1; if oldest is .None { oldest = .Some(i) } } }
+    let forgotten: Option<Departed> = .None
+    if alike > MAX_REMEMBERED { if oldest is .Some(at) { if (try one.left.remove(at)) is .Ok(gone) { forgotten = .Some(gone) } } }
+    l.sessions.insert(session, one)
+    forgotten
+}
+
+/// Blocks that other viewers see now than before: their reach or their session changed, or they came or went.
+priv fn shifted(c: Commit) -> Vec<wire.BlockKey> {
+    [key for key in c.blocks() if decides(c.done.before, key) != decides(c.after, key)]
+}
+priv fn decides(m: state.Model, key: wire.BlockKey) -> Option<(wire.Reach, wire.SessionKey)> { if m.blocks.get_view(key) is .Some(b) { .Some((b.reach, b.session)) } else { .None } }
+
+/// Takes in a commit. What it gives back says for every viewer what to send.
+pub fn Live.follow(mut l: Live, c: Commit) -> Followed {
+    let f = Followed { departed: departures(c) }
+    for (session, departed) in f.departed { if l.remember(session, departed) is .Some(oldest) { f.forgotten.push((session, oldest.clone())) } }
+    let changed = shifted(c)
+    f.relinked = l.relink(c, changed)
+    if c.ask is .Withdraw { block, why: .NotShared } { f.nameless = l.unname(block, .None) }
+    let g = Gathered.new()
+    for key in c.blocks() {
+        let .Some(block) = c.after.blocks.get_view(key) else {
+            let _ = l.blocks.remove(key)
+            for client in l.shown.keys_cloned() { if l.shown.remove(client) is .Some(all) { let _ = all.remove(key); l.shown.insert(client, all) } }
+            continue
+        }
+        let had = l.blocks.remove(key)
+        if had is .None && why_of(block.run) is .Some(_) { had = .Some(Now {}) }
+        if had is .Some(now) {
+            g.add(block.session, key, now.follow(key, block.run), false)
+            l.blocks.insert(key, now)
+        }
+    }
+    // Who holds a lease may be somebody else to a viewer now.
+    l.blocks.for_each { key, now =>
+        if now.lease is .Some(lease) && party_of(now) is .Some(by) {
+            if changed.contains(by) { if c.after.blocks.get_view(key) is .Some(block) { g.add(block.session, key, [.Lease(wire.ChangeLease { block: key, lease: .Some(lease.clone()) })], false) } }
+        }
+    }
+    let sessions = l.stir(g)
+    let entered = std.BTreeMap.new<wire.SessionKey, Vec<wire.BlockKey>>()
+    for key in changed {
+        if !l.blocks.contains(key) { continue }
+        if c.after.blocks.get_view(key) is .Some(block) { let all = entered.remove(block.session) ?? []; all.push(key); entered.insert(block.session, all) }
+    }
+    for session in entered.keys_cloned() { f.entered.push(Entered { session, blocks: entered.get_cloned(session) ?? [], live: l.raise(session) }) }
+    f.news = News { sessions, host: l.stir_host(of_commit(c)) }
+    for key in l.sessions.keys_cloned() { if !c.after.sessions.contains(key) { let _ = l.sessions.remove(key) } }
+    f
+}
+
+priv fn party_of(now: Now) -> Option<wire.BlockKey> { if now.lease is .Some(lease) { party(lease.by) } else { .None } }
+
+/// Rows that name a block which other viewers see now are sent again.
+pub fn Live.relink(mut l: Live, c: Commit, changed: Vec<wire.BlockKey>) -> Vec<Relinked> {
+    if changed.is_empty() { return [] }
+    let found = std.BTreeMap.new<wire.SessionKey, Vec<wire.BlockKey>>()
+    c.after.blocks.for_each { key, block =>
+        if named_by(block).any({ name => changed.contains(name) }) { let all = found.remove(block.session) ?? []; all.push(key); found.insert(block.session, all) }
+    }
+    c.after.closes.for_each { _k, close =>
+        let is_theirs = if party(close.by) is .Some(key) { changed.contains(key) } else { false }
+        if is_theirs { if c.after.session_of(close.target) is .Some(session) { if !found.contains(session) { found.insert(session, []) } } }
+    }
+    let stored: Vec<wire.SessionKey> = [s.0 for s in c.sessions()]
+    let out: Vec<Relinked> = []
+    for session in found.keys_cloned() {
+        out.push(Relinked { session, blocks: found.get_cloned(session) ?? [], live: if stored.contains(session) { .None } else { .Some(l.raise(session)) } })
+    }
+    out
+}
+
+/// What is not shared any more loses its name here too.
+pub fn Live.unname(mut l: Live, block: wire.BlockKey, by: Option<wire.CreatorName>) -> Vec<Nameless> {
+    let out: Vec<Nameless> = []
+    for session in l.sessions.keys_cloned() {
+        let .Some(one) = l.sessions.remove(session) else { continue }
+        let lost: Vec<u64> = []
+        for i in 0..one.left.len() {
+            let d = one.left[i].clone()
+            let theirs = by is .None || by == Option.Some(d.block.made_by.creator.clone())
+            if d.block.key == block && theirs && !d.nameless && d.block.name is .Some(_) { one.left[i].nameless = true; lost.push(d.order) }
+        }
+        if !lost.is_empty() { one.count += 1; out.push(Nameless { session, lost, live: one.count }) }
+        l.sessions.insert(session, one)
+    }
+    out
+}
+
+/// A creator takes back what it shared, of a block that is gone already.
+pub fn Live.not_shared(mut l: Live, block: wire.BlockKey, creator: wire.CreatorName) -> Followed { Followed { nameless: l.unname(block, .Some(creator.clone())) } }
+
+priv fn departures(c: Commit) -> Vec<(wire.SessionKey, Departed)> {
+    let out: Vec<(wire.SessionKey, Departed)> = []
+    for event in c.done.happened {
+        if event is .Left(key, gone) && c.done.before.blocks.get_cloned(key) is .Some(block) {
+            let nameless = if c.ask is .Withdraw { block: one, why: .NotShared } { one == key } else { false }
+            out.push((block.session, Departed { block, at: c.at, why: .Gone(gone, outcome(c, key, gone)), nameless, order: 0 }))
+        }
+    }
+    for delta in c.done.deltas {
+        if delta is .PutBlock(row) && c.done.before.blocks.get_cloned(row.key) is .Some(was) {
+            if was.session != row.session { out.push((was.session, Departed { block: was, at: c.at, why: .Moved(row.session), nameless: false, order: 0 })) }
+        }
+    }
+    out
+}
+
+priv fn outcome(c: Commit, key: wire.BlockKey, gone: state.Gone) -> Option<wire.Open<wire.Outcome>> {
+    if gone != .Ended { return .None }
+    if c.ask is .RunEnded { block, outcome, .. } { if block == key { return .Some(.Known(outcome.clone())) } }
+    if c.ask is .Withdraw { block, why: .Ended(e) } { if block == key { return .Some(e.outcome.clone()) } }
+    if c.done.before.blocks.get_view(key) is .Some(block) { if block.run is .Some(run) { if run.outcome is .Some(how) { return .Some(how.clone()) } } }
+    .Some(.Known(.Unobserved))
+}
+
+/// The newest that left a session and that this viewer may hear of, the oldest first.
+pub fn Live.left_for(l: Live, session: wire.SessionKey, v: Viewer) -> Vec<Departed> {
+    let .Some(one) = l.sessions.get_cloned(session) else { return [] }
+    let seen: Vec<Departed> = [d.clone() for d in one.left if v.sees_row(d.block)]
+    if seen.len() > MAX_LEFT { seen[seen.len() - MAX_LEFT..].to_vec() } else { seen }
+}
+
+priv fn left(d: Departed, v: Viewer) -> wire.Left {
+    let why: wire.LeftWhy = match d.why {
+        .Moved(to) => .Moved(wire.LeftWhyMoved { to: if v.sees_session(to) { .Some(to) } else { .None } }),
+        .Gone(.Closed, _) => .Closed,
+        .Gone(.Unshown, _) => .Unshown,
+        .Gone(.Withdrawn, _) => .Withdrawn,
+        .Gone(.Replaced, _) => .Replaced,
+        .Gone(.Ended, outcome) => .Ended(wire.LeftWhyEnded { outcome: outcome.clone() ?? .Known(.Unobserved) }),
+    }
+    wire.Left {
+        block: d.block.key, name: if d.nameless { .None } else { d.block.name.clone() }, made_by: d.block.made_by.clone(),
+        converses: d.block.facts.converses, at: d.at, why: .Known(why),
+    }
+}

@@ -1,0 +1,60 @@
+namespace phuxd
+
+priv const PANE: wire.BlockKey = wire.BlockKey { lo: 7 }
+priv const ITS_PART: wire.BlockKey = wire.BlockKey { lo: 8 }
+priv const THEIRS: wire.SessionKey = wire.SessionKey { lo: 1 }
+
+priv fn with_one() -> Ears {
+    let e = Ears { blocks: std.BTreeMap.new(), sessions: std.BTreeMap.new(), clients: std.BTreeMap.new() }
+    e.blocks.insert(PANE, KnownBlock { alias: 7, session: THEIRS, runs: true, part_of: .None })
+    e
+}
+
+priv fn Ears.told(mut e: Ears, change: wire.Change) -> Vec<Heard> { e.hear(.Some(THEIRS), change); std.mem.take(mut e.heard) }
+
+/// The block, and from what to what it changed.
+priv fn Ears.turned(mut e: Ears, block: wire.BlockKey, activity: wire.Activity) -> Option<(str, str, str)> fails { Refused } {
+    let detail = wire.Raw.from_json("{\"agent\":\"claude\",\"agent_kind\":\"claude-code\"}") catch { _ => fail refused("no detail") }
+    let all = e.told(.Status(wire.ChangeStatus { block, status: wire.Status { activity: .Known(activity), detail: .Some(detail) } }))
+    if all.is_empty() { return .None }
+    assert all[0].name == "agent-state-changed" && all[0].fact("agent-kind") == .Some("claude-code")
+    .Some((all[0].fact("terminal-id") ?? "", all[0].fact("from") ?? "", all[0].fact("to") ?? ""))
+}
+
+test "what an agent does is told in the words of 1.x" {
+    let e = with_one()
+    assert e.turned(PANE, .Working)? == .Some(("7", "", "working"))
+    assert e.turned(PANE, .Working)? == .None
+    assert e.turned(PANE, .NeedsYou)? == .Some(("7", "working", "blocked"))
+    assert e.turned(PANE, .Unknown)? == .Some(("7", "blocked", "unknown"))
+}
+
+test "a question of a part is told once" {
+    let e = with_one()
+    e.blocks.insert(ITS_PART, KnownBlock { alias: 8, session: THEIRS, runs: true, part_of: .Some(PANE) })
+    assert e.turned(PANE, .Working)? == .Some(("7", "", "working"))
+    assert e.turned(ITS_PART, .NeedsYou)? == .Some(("7", "working", "blocked"))
+    assert e.turned(PANE, .NeedsYou)? == .None
+    assert e.turned(ITS_PART, .Unknown)? == .None
+    assert e.turned(PANE, .Working)? == .Some(("7", "blocked", "working"))
+}
+
+priv fn gone(move why: wire.LeftWhy) -> wire.Change fails { Refused } {
+    let by = wire.FlavorRef { creator: wire.CreatorName.new(terminal.NAME) ?? { fail refused("no name") }, flavor: wire.FlavorName.new("shell") ?? { fail refused("no name") } }
+    .BlockGone(wire.ChangeBlockGone { block: PANE, left: .Some(wire.Left { block: PANE, made_by: by, converses: false, at: wire.Stamp { n: 0 }, why: .Known(why) }) })
+}
+
+test "a block that goes elsewhere has not ended" {
+    let e = with_one()
+    assert e.told(gone(.Moved(wire.LeftWhyMoved { to: .None }))?).is_empty()
+    assert e.told(gone(.Moved(wire.LeftWhyMoved { to: .Some(wire.SessionKey { lo: 9 }) }))?).is_empty()
+    assert e.told(.SessionGone).is_empty()
+    let closed = e.told(gone(.Closed)?)
+    assert closed.len() == 1 && closed[0].name == "pane-exit"
+}
+
+test "a session takes its blocks along" {
+    let e = with_one()
+    let all = e.told(.SessionGone)
+    assert all.len() == 1 && all[0].fact("terminal-id") == .Some("7")
+}

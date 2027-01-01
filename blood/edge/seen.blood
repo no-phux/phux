@@ -1,0 +1,143 @@
+/// The records as one client may see them. A link to a block that it can not see says only that there is one.
+namespace edge
+
+/// Stands for every block that a viewer can not see.
+priv fn hidden() -> wire.BlockKey { wire.BlockKey { hi: 0, lo: 0 } }
+priv fn hidden_ref() -> wire.BlockRef { wire.BlockRef { host: wire.HostKey { hi: 0, lo: 0 }, block: hidden() } }
+
+/// Who looks. Its own block it always sees.
+pub struct Viewer { pub rights: state.Rights, pub own: Option<wire.BlockKey> = .None, pub is_person: bool }
+
+pub fn Viewer.owner() -> Viewer { Viewer { rights: state.Rights.owner(), is_person: true } }
+
+/// The same rights, asked for a block, which then is no person.
+pub fn Viewer.asking_as(v: Viewer, block: Option<wire.BlockRef>, m: state.Model) -> Viewer {
+    let own: Option<wire.BlockKey> = if block is .Some(at) { m.local(at) } else { .None }
+    Viewer { rights: v.rights.clone(), own, is_person: v.is_person && block is .None }
+}
+
+pub fn Viewer.sees_all(v: Viewer) -> bool { v.rights.is_owners }
+pub fn Viewer.sees_session(v: Viewer, key: wire.SessionKey) -> bool { v.rights.sees_session(key) }
+pub fn Viewer.sees_row(v: Viewer, block: wire.Block) -> bool { v.own == Option.Some(block.key) || v.rights.sees(block) }
+
+pub fn Viewer.knows(v: Viewer, m: state.Model, key: wire.BlockKey) -> bool { if m.blocks.get_view(key) is .Some(block) { v.sees_row(block) } else { false } }
+
+/// The block here that a reference names, if it may be seen.
+pub fn Viewer.by_reference(v: Viewer, m: state.Model, at: wire.BlockRef) -> Option<wire.Block> {
+    let .Some(key) = m.local(at) else { return .None }
+    let .Some(block) = m.blocks.get_cloned(key) else { return .None }
+    if v.sees_row(block) { .Some(block) } else { .None }
+}
+
+pub fn Viewer.session(v: Viewer, m: state.Model, key: wire.SessionKey) -> Option<wire.Session> {
+    let .Some(row) = m.sessions.get_cloned(key) else { return .None }
+    if !v.sees_session(key) { return .None }
+    if v.sees_all() { return .Some(row) }
+    let tabs: Vec<wire.TabKey> = [tab for tab in row.tabs if v.tab(m, tab, key) is .Some(_)]
+    .Some(wire.Session { tabs, extra: [], ..row.clone() })
+}
+
+/// A tab of this session, without what can not be seen. One with nothing else is not there.
+pub fn Viewer.tab(v: Viewer, m: state.Model, key: wire.TabKey, session: wire.SessionKey) -> Option<wire.Tab> {
+    let .Some(tab) = m.tabs.get_cloned(key) else { return .None }
+    if tab.session != session { return .None }
+    if v.sees_all() { return .Some(tab) }
+    let out = std.BTreeSet.new<wire.BlockKey>()
+    for block in state.blocks_of(tab.layout) { if !v.knows(m, block) { out.insert(block) } }
+    let .Some(layout) = state.without_all(tab.layout, out) else { return .None }
+    .Some(wire.Tab { layout, extra: [], ..tab.clone() })
+}
+
+pub fn Viewer.block(v: Viewer, m: state.Model, key: wire.BlockKey, session: wire.SessionKey) -> Option<wire.Block> {
+    let .Some(block) = m.blocks.get_cloned(key) else { return .None }
+    if block.session != session || !v.sees_row(block) { return .None }
+    .Some(if v.sees_all() { block } else { v.cut(m, block) })
+}
+
+pub fn Viewer.closes(v: Viewer, m: state.Model, session: wire.SessionKey) -> Vec<wire.PendingClose> {
+    let out: Vec<wire.PendingClose> = []
+    m.closes.for_each { _k, close =>
+        let is_here = match close.target {
+            .Session(key) => key == session,
+            .Tab(key) => v.tab(m, key, session) is .Some(_),
+            .Block(key) => if m.blocks.get_view(key) is .Some(block) { block.session == session && v.sees_row(block) } else { false },
+        }
+        if is_here { out.push(if v.sees_all() { close.clone() } else { wire.PendingClose { by: v.who(m, close.by, .None), extra: [], ..close.clone() } }) }
+    }
+    out
+}
+
+/// Whether the record is there, and this viewer must not hear of it.
+pub fn Viewer.hides(v: Viewer, m: state.Model, record: state.Record) -> bool {
+    if v.sees_all() { return false }
+    match record {
+        .Session(key) => m.sessions.contains(key) && !v.sees_session(key),
+        .Tab(key) => if m.tabs.get_view(key) is .Some(tab) { !v.sees_session(tab.session) || v.tab(m, key, tab.session) is .None } else { false },
+        .Block(key) => m.blocks.contains(key) && !v.knows(m, key),
+        _ => false,
+    }
+}
+
+pub fn Viewer.cut(v: Viewer, m: state.Model, block: wire.Block) -> wire.Block {
+    let out = wire.Block { extra: [], ..block.clone() }
+    if block.bound_to is .Some(to) { if !v.knows(m, to) { out.bound_to = .Some(hidden()) } }
+    if block.runs_in is .Some(within) { if v.by_reference(m, within) is .None { out.runs_in = .Some(hidden_ref()) } }
+    let own = Option.Some(block.made_by.creator.clone())
+    out.started_by = v.who(m, block.started_by, own)
+    out.acts_for = match block.acts_for {
+        .Known(.One(who)) => .Known(.One(v.who(m, who, own))),
+        .Known(other) => .Known(other.clone()),
+        .Unknown(_) => .Known(.Unknown),
+    }
+    if block.detached is .Some(detached) {
+        let is_hidden = match detached.why { .Known(.ShownWith(w)) => !v.knows(m, w.block), .Known(_) => false, .Unknown(_) => true }
+        out.detached = .Some(wire.Detached {
+            why: if is_hidden { .Known(.ShownWith(wire.WhyShownWith { block: hidden() })) } else { detached.why.clone() },
+            since: detached.since,
+        })
+    }
+    out
+}
+
+pub fn Viewer.lease(v: Viewer, m: state.Model, lease: wire.InputLease) -> wire.InputLease {
+    if v.sees_all() { lease.clone() } else { wire.InputLease { by: v.who(m, lease.by, .None), ..lease.clone() } }
+}
+
+priv fn nobody(party: wire.Party) -> wire.Attribution { wire.Attribution { party: .Known(party.clone()), evidence: .Known(.Unconfirmed) } }
+
+/// Somebody, as far as this viewer may know. `own` is the creator whose word is in question.
+pub fn Viewer.who(v: Viewer, m: state.Model, who: wire.Attribution, own: Option<wire.CreatorName>) -> wire.Attribution {
+    if who.party is .Known(.Block(block)) { if v.by_reference(m, block) is .None { return nobody(.Block(hidden_ref())) } }
+    if who.party is .Known(.Outside(one)) { if own != Option.Some(one.creator.clone()) { return nobody(.Unknown) } }
+    if who.party is .Unknown(_) { return nobody(.Unknown) }
+    let evidence: wire.Evidence = match who.evidence {
+        .Known(.Vouched(by)) => if own == Option.Some(by.by.clone()) { .Vouched(by.clone()) } else { .Unconfirmed },
+        .Known(.Relayed(_)) | .Unknown(_) => .Unconfirmed,
+        .Known(other) => other.clone(),
+    }
+    wire.Attribution { party: who.party.clone(), evidence: .Known(evidence), label: who.label.clone() }
+}
+
+priv fn party(who: wire.Attribution) -> Option<wire.BlockKey> { if who.party is .Known(.Block(at)) { .Some(at.block) } else { .None } }
+
+/// Every other block that a row names.
+pub fn named_by(block: wire.Block) -> Vec<wire.BlockKey> {
+    let all: Vec<wire.BlockKey> = []
+    for one in [block.bound_to, party(block.started_by), state.shown_with(block)] { if one is .Some(key) { all.push(key) } }
+    if block.runs_in is .Some(at) { all.push(at.block) }
+    if block.acts_for is .Known(.One(who)) { if party(who) is .Some(key) { all.push(key) } }
+    all
+}
+
+/// The block that a person takes this one for: itself, or what it is bound to if it has no place of its own.
+pub fn whole_of(m: state.Model, key: wire.BlockKey) -> wire.BlockKey {
+    let at = key
+    for _ in 0..64 {
+        let .Some(block) = m.blocks.get_view(at) else { return at }
+        if block.facts.placeable { return at }
+        let .Some(next) = block.bound_to else { return at }
+        if !m.blocks.contains(next) { return at }
+        at = next
+    }
+    at
+}

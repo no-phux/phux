@@ -1,0 +1,31 @@
+/// What a block does while it asks.
+namespace edge
+
+priv fn does(activity: wire.Activity) -> Option<wire.Status> { .Some(wire.Status { title: .Some("work"), activity: .Known(activity) }) }
+
+test "a block waits for a person while it asks, until it says that it does something else" {
+    let (n, block, at) = (Now {}, wire.BlockKey {}, wire.Stamp { n: 5 })
+    let out: Vec<wire.Change> = []
+    assert !n.tells(block, at, mut out) && out.is_empty()
+    n.says = does(.Working)
+    assert !n.tells(block, at, mut out) && n.works()
+    n.ask(block, wire.Ask { id: wire.AskId.new("q")?, revision: 1, title: "Go?", form: .Known(.Confirm), answerable: true, answer_by: .Known(.Anyone), exact: false }, mut out)
+    assert !n.tells(block, at, mut out) && n.is_at(.NeedsYou)
+    assert (n.status.clone() ?? wire.Status {}).title == Option.Some("work")
+    n.asked_last = false
+    assert !n.tells(block, at, mut out) && n.works()
+    n.asked_last = true
+    let _ = n.tells(block, at, mut out)
+    n.asks = []
+    n.says = does(.Done)
+    assert n.tells(block, at, mut out) && n.is_at(.Done) && n.finished == Option.Some(at)
+}
+
+test "what could not be started says why, once" {
+    let block = wire.BlockKey {}
+    let run = wire.Run { id: wire.RunId { n: 1 }, server: wire.InstanceId { hi: 0, lo: 1 }, generation: wire.CreatorGeneration { n: 1 }, started: wire.Stamp { n: 1 }, state: .Failed, why: .Some("no such program") }
+    let n = Now { status: does(.Working) }
+    assert n.follow(block, .Some(run.clone())).len() == 2
+    assert n.status == Option.Some(wire.Status { note: .Some("no such program") })
+    assert n.follow(block, .Some(run.clone())).is_empty()
+}

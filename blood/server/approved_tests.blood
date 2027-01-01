@@ -1,0 +1,81 @@
+/// A yes to something whose creator has ended since it was asked.
+namespace phuxd
+
+priv fn document_maker() -> wire.CreatorName fails { wire.Fault } { wire.CreatorName.new("sh.phux.document")? }
+
+/// phux's own program for documents is there, a guest asks for one, and then the program ends. What the owner is asked.
+priv fn Bench.asks_for_document(mut b: Bench, guest: u32) -> str fails { wire.Fault } {
+    let (name, flavor, options) = (document_maker()?, wire.FlavorName.new("document")?, json_of("{}"))
+    let made = wire.Declaration { name: name.clone(), flavors: [wire.Flavor { name: flavor.clone(), ..b.h.makers[0].declaration.flavors[0].clone() }], ..b.h.makers[0].declaration.clone() }
+    b.h.is_up(Maker { id: 2, name: name.clone(), declaration: made, generation: .Some(wire.CreatorGeneration { n: 1 }), line: [1; 32] })
+    let new = wire.NewBlock {
+        made_by: wire.FlavorRef { creator: name, flavor }, options_digest: wire.Digest { bytes: std.crypto.sha256(options.bytes) }, on_end: .Keep, reach: .Granted, start: .Yes, borrow: false,
+    }
+    let op: wire.Op = .TabOpen(wire.OpTabOpen { session: b.ours, tab: wire.NewTab { locked: false, layout: .Leaf(wire.NewStack { blocks: [new], front: 0 }) } })
+    let (operation, request_id) = b.next()
+    b.asks(guest, .Apply(client.Apply { request_id, operation, op, options: .Some([options]) }))
+    b.h.makers[1].generation = .None
+    if b.waiting().is_empty() { "" } else { b.waiting()[0].id.clone() }
+}
+
+test "a yes waits until the creator that has ended is there again, and then it is done once" {
+    let b = new_bench()?
+    let (owner, guest) = (b.owner(), b.guest([everywhere([.Inventory, .Observe], [.Create])]))
+    let id = b.asks_for_document(guest)?
+    b.decide(owner, id, true)
+    assert b.h.starts.tells.any({ t => if t is .Start(name) { name.text() == "sh.phux.document" } else { false } }) && b.h.m.blocks.len() == 0 && b.waiting().len() == 1
+    assert b.heard(owner)?.done == 0 && b.reason(guest)? == ""
+    b.h.makers[1].generation = .Some(wire.CreatorGeneration { n: 2 })
+    b.h.goes_on_with(document_maker()?)
+    b.settle()
+    assert b.h.m.blocks.len() == 1 && b.waiting().is_empty() && b.heard(guest)?.done == 1 && b.reason(owner)? == ""
+    b.decide(owner, id, true)
+    assert b.reason(owner)? != "" && b.h.m.blocks.len() == 1
+}
+
+test "a yes to what nobody can make any more is said to be in vain" {
+    let b = new_bench()?
+    let (owner, guest) = (b.owner(), b.guest([everywhere([.Inventory, .Observe], [.Create])]))
+    let id = b.asks_for_document(guest)?
+    b.decide(owner, id, true)
+    b.h.now += 10_000_000_000
+    b.h.step()
+    b.settle()
+    assert b.reason(guest)? == "creator_away" && b.reason(owner)? == "failed"
+    assert b.waiting().is_empty() && b.h.m.blocks.len() == 0
+}
+
+test "a no meanwhile counts, and the yes comes too late" {
+    let b = new_bench()?
+    let (owner, other, guest) = (b.owner(), b.owner(), b.guest([everywhere([.Inventory, .Observe], [.Create])]))
+    let id = b.asks_for_document(guest)?
+    b.decide(owner, id, true)
+    b.decide(other, id, false)
+    assert b.reason(guest)? == "denied"
+    b.h.makers[1].generation = .Some(wire.CreatorGeneration { n: 2 })
+    b.h.goes_on_with(document_maker()?)
+    b.settle()
+    assert b.h.m.blocks.len() == 0 && b.reason(owner)? != ""
+}
+
+test "who says yes hears of it once the store has the change" {
+    for is_kept in [true, false] {
+        let b = new_bench()?
+        let block = b.block(b.ours)?
+        let (owner, guest) = (b.owner(), b.guest([everywhere([.Inventory, .Observe], [.Terminate])]))
+        b.changes(guest, closes(.Block(block)))
+        let (operation, request_id) = b.next()
+        let yes = json_of("{\"id\":\"${b.waiting()[0].id}\",\"approve\":true}")
+        b.h.ask(owner, .BlockCall(client.BlockCall { request_id, to: .Host, method: "host.approve", args: yes, operation }))
+        // The records are as they were, the guest has no more than before, and nobody heard anything.
+        assert b.h.m.blocks.contains(block) && b.waiting().is_empty() && b.h.clients[b.h.at(guest) ?? 9].viewer.rights.holds()
+        let (told, heard) = (b.heard(owner)?, b.heard(guest)?)
+        assert told.results.is_empty() && told.done == 0 && told.fails.is_empty() && heard.done == 0 && heard.fails.is_empty()
+        b.store_says(is_kept)
+        b.settle()
+        assert b.h.m.blocks.contains(block) == !is_kept
+        if is_kept { assert b.reason(guest)? == "" && b.reason(owner)? == ""; continue }
+        let (no, why) = (b.heard(owner)?.fails, b.reason(guest)?)
+        assert why == "store" && no.len() == 1 && no[0].message.contains("approved, but not done")
+    }
+}

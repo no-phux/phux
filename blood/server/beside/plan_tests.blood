@@ -1,0 +1,41 @@
+namespace phuxd
+
+priv fn hook(owner: Option<Owner>, id: str, when: Vec<(str, str)>) -> Hook { Hook { owner: owner.clone(), id: id.clone(), on: "pane-exit", when: when.clone(), argv: .None } }
+
+test "the first of the person's own that fits runs, and each of plugins" {
+    let plugin_one: Option<Owner> = .Some(Owner { id: "t.one", name: "One", version: "1", root: "/" })
+    let p = Plan { hooks: [
+        hook(.None, "other", [("exit-code", "0")]), hook(.None, "first", [("exit-code", "*")]), hook(.None, "late", []),
+        hook(plugin_one, "theirs", []), hook(plugin_one, "theirs too", []),
+    ] }
+    let ids = [h.id.clone() for h in p.hooks_for(Heard { name: "pane-exit", facts: [("exit-code", "4")] })]
+    assert ids == ["first", "theirs", "theirs too"]
+    assert p.hooks_for(Heard { name: "after-new-pane", facts: [] }).is_empty()
+}
+
+test "the start of a word is enough where the hook says so" {
+    let h = hook(.None, "one", [("session-startswith", "wo")])
+    assert h.fits(Heard { name: "pane-exit", facts: [("session", "work")] })
+    assert !h.fits(Heard { name: "pane-exit", facts: [("session", "home")] })
+    assert !h.fits(Heard { name: "pane-exit", facts: [] })
+}
+
+priv fn slot() -> Slot { Slot { what: Lasting { owner: Owner { id: "t", name: "t", version: "1", root: "/" }, id: "s", argv: [], print: "" } } }
+
+test "one that fails rests longer each time, and is given up when that is no help" {
+    let (s, now): (Slot, u64) = (slot(), 1_000_000_000_000)
+    for rest in [1u64, 2, 4, 8, 16] {
+        assert s.failed(0, now)
+        assert s.rests_until == .Some(now + rest * 1_000_000_000)
+        now += rest * 1_000_000_000
+    }
+    assert !s.failed(0, now)
+}
+
+test "one that ran for a while begins anew" {
+    let (s, now): (Slot, u64) = (slot(), 1_000_000_000_000)
+    for _ in 0..3 { assert s.failed(0, now) }
+    assert s.failed(61_000_000_000, now)
+    assert s.rests_until == .Some(now + 1_000_000_000)
+    for i in 0..20 { assert s.failed(0, now + (i + 5) * 200_000_000_000) }
+}

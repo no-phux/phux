@@ -1,0 +1,45 @@
+/// What one program may have here.
+namespace phuxd
+
+priv fn Programs.asks_it(mut t: Programs, block: wire.BlockKey, id: str, body: u64) -> str fails { Misread } {
+    t.of(t.acme, block, "\"type\":\"block_ask\",\"id\":\"$id\",\"revision\":1,\"title\":\"?\",\"body\":\"${std.text.repeat("x", body)}\",\"form\":\"confirm\",\"answerable\":true")?
+}
+
+test "a block has only so many questions open, and only so much in them" {
+    for (body, fit, why) in [(0u64, 32u64, "more than 32 things"), (64000, 16, "bytes together")] {
+        let t = acme_and_other()?
+        let _ = t.announces(t.acme, "t")?
+        let block = t.has(t.acme, "t")
+        for n in 0..fit { std.test.assert_eq("$n", t.asks_it(block, "q$n", body)?, "") }
+        assert t.asks_it(block, "more", body)?.contains(why)
+        // The same again is nothing new, and one that is over makes room.
+        assert t.asks_it(block, "q0", body)? == "" && t.of(t.acme, block, "\"type\":\"block_unask\",\"ask\":\"q0\"")? == ""
+        assert t.asks_it(block, "more", body)? == ""
+    }
+}
+
+test "a program has only so many names of its own, and keeps what it has" {
+    let t = acme_and_other()?
+    assert t.announces(t.acme, "first")? == ""
+    let .Some(one) = t.b.h.m.externals.get_cloned(state.ExternalName { creator: wire.CreatorName.new("acme.app")?, id: wire.ExternalId.new("first")? }) else { assert false; return }
+    for n in 1..4 * MOST_BLOCKS { t.b.h.m.externals.insert(state.ExternalName { creator: one.creator.clone(), id: wire.ExternalId.new("id-$n")? }, store.External { id: wire.ExternalId.new("id-$n")?, block: wire.BlockKey { hi: 50, lo: n }, ..one.clone() }) }
+    assert t.announces(t.acme, "one more")?.contains("it has used 16384 ids of its own")
+    assert t.announces(t.acme, "first", ",\"name\":\"new\"")? == "" && t.announces(t.acme, "id-7")? == ""
+    assert t.announces(t.other, "one more")? == ""
+}
+
+test "what all blocks of a program save together has a limit, which counts what is there" {
+    let t = acme_and_other()?
+    let _ = [t.announces(t.acme, "one")?, t.announces(t.acme, "two")?, t.announces(t.other, "theirs")?]
+    let (one, two, theirs) = (t.has(t.acme, "one"), t.has(t.acme, "two"), t.has(t.other, "theirs"))
+    let keep = "\"type\":\"block_keep\",\"saved\":{\"format\":\"x/1\",\"bytes\":\"AAAA\"}"
+    assert t.of(t.acme, one, keep)? == "" && t.b.h.saved.get_cloned(one) == Option.Some(3)
+    t.b.h.saved.insert(one, 64 * 1024 * 1024)
+    assert t.of(t.acme, two, keep)?.contains("bytes together") && !t.b.h.saved.contains(two)
+    // In place of what it has it still can, and so can everyone else.
+    assert t.of(t.other, theirs, keep)? == "" && t.of(t.acme, one, keep)? == "" && t.of(t.acme, two, keep)? == ""
+    t.b.h.saved.insert(one, 64 * 1024 * 1024)
+    assert t.of(t.acme, two, keep)?.contains("bytes together")
+    assert t.of(t.acme, one, "\"type\":\"block_withdraw\",\"why\":\"archived\"")? == "" && !t.b.h.saved.contains(one)
+    assert t.of(t.acme, two, keep)? == ""
+}

@@ -1,0 +1,108 @@
+namespace phuxd
+
+priv fn plain_errand(script: str) -> terminal.Errand {
+    terminal.Errand { argv: ["/bin/sh", "-c", script.clone()], env: std.sys.EnvMap.empty().set("PATH", "/usr/bin:/bin") ?? std.sys.EnvMap.empty(), is_bound: true }
+}
+
+/// What it wrote and how it ended, and what the time was then. It is asked to end after so long.
+priv fn over_with(script: str, stops_after_ms: Option<u64>, within_ms: u64) -> Over needs { terminal.Runs, std.sys.Poll, std.sys.Clock } fails { Refused } {
+    let poll = std.sys.Poll.open() catch { _ => fail refused("no poller") }
+    let r = Runs.new(move poll)
+    let begun = try r.start(plain_errand(script), .Heard, true)
+    let (n, _) = match begun { .Ok(both) => both, .Err(_) => { (move r).close(); fail refused("not started") } }
+    r.goes(n)
+    let began = std.sys.Clock.now()
+    let (over, asks): (Vec<Over>, Option<u64>) = ([], if stops_after_ms is .Some(ms) { .Some(began + ms * 1_000_000) } else { .None })
+    while over.is_empty() {
+        let now = std.sys.Clock.now()
+        if now > began + 20_000_000_000 { break }
+        if asks is .Some(at) { if now >= at { r.stop(n, within_ms * 1_000_000, now); asks = .None } }
+        r.wait(now + 20_000_000)
+        over = r.look()
+    }
+    (move r).close()
+    over.pop() ?? fail refused("it never ended")
+}
+
+test "what a program wrote last is kept, however much it was" {
+    provide { std.sys.Host, std.os.Libc, terminal.Sys } {
+        let one = over_with("head -c 3000000 /dev/zero | tr '\\0' x; echo; echo the end; echo wrong >&2; exit 3", .None, 0)?
+        assert one.how is .Ok(.Exited(3))
+        assert one.out.len() == 64 * 1024 && one.out.ends_with("x\nthe end\n")
+        assert one.err == "wrong\n"
+    }
+}
+
+test "what a program is told is in its environment, and not among the words that everybody can read" {
+    provide { std.sys.Host, std.os.Libc, terminal.Sys } {
+        let poll = std.sys.Poll.open() catch { _ => fail refused("no poller") }
+        let r = Runs.new(move poll)
+        let e = plain_errand("echo \"$$SAID\"; ps -o args= -p $$$$")
+        e.env = e.env.set("SAID", "a secret") ?? { assert false; std.sys.EnvMap.empty() }
+        let begun = try r.start(e, .Heard, true)
+        if begun is .Ok(both) { r.goes(both.0) }
+        let (over, until): (Vec<Over>, u64) = ([], std.sys.Clock.now() + 20_000_000_000)
+        while begun.is_ok() && over.is_empty() && std.sys.Clock.now() < until { r.wait(std.sys.Clock.now() + 20_000_000); over = r.look() }
+        (move r).close()
+        assert over.len() == 1 && over[0].out.starts_with("a secret\n/bin/sh -c") && !over[0].out[9..].contains("secret")
+    }
+}
+
+test "what a program leaves behind ends with it, and holds up nobody" {
+    provide { std.sys.Host, std.os.Libc, terminal.Sys } {
+        let one = over_with("sleep 100 & echo $!", .None, 0)?
+        assert one.how is .Ok(.Exited(0)) && one.took_ns < 5_000_000_000
+        assert is_gone(std.num.parse_i32(one.out.trim())?)
+    }
+}
+
+test "one that does not listen and never stops writing is ended, with its children" {
+    provide { std.sys.Host, std.os.Libc, terminal.Sys } {
+        let one = over_with("trap '' TERM; yes & yes", .Some(100), 200)?
+        assert one.how is .Ok(.Signaled(9))
+        assert one.out.len() == 64 * 1024 && one.took_ns < 5_000_000_000
+    }
+}
+
+test "one that is asked has its time to end well" {
+    provide { std.sys.Host, std.os.Libc, terminal.Sys } {
+        let one = over_with("trap 'echo bye; exit 0' TERM; while :; do sleep 0.02; done", .Some(200), 5000)?
+        assert one.how is .Ok(.Exited(0)) && one.out == "bye\n"
+    }
+}
+
+/// Whoever takes in orphans here may not have looked at it yet.
+priv fn is_gone(pid: i32) -> bool needs { std.sys.Fs, std.sys.Clock, terminal.Runs } {
+    for _ in 0..200 {
+        if (std.sys.Fs.read_text("/proc/$pid/stat") ?? "").contains(") Z ") || !terminal.exists(pid) { return true }
+        std.sys.Clock.sleep(std.time.millis(10))
+    }
+    false
+}
+
+test "a log that grew past all measure is put away but for its end" {
+    provide { std.sys.Host } {
+        let dir = short_dir()?
+        defer { dir.close_quiet() }
+        let path = "${dir.path()}/a.log"
+        std.sys.write_text(path, "short")?
+        assert rotate(path) == 5 && std.sys.Fs.read_text(path)? == "short"
+        for round in 0..5 {
+            std.sys.write_text(path, "first$round${"x".repeat(3 * 1024 * 1024)}last$round")?
+            assert rotate(path) > 3 * 1024 * 1024 && std.sys.Fs.read_text(path)? == ""
+        }
+        for (n, round) in [(1u64, 4u64), (2, 3), (3, 2)] {
+            let old = std.sys.Fs.read_text("$path.$n")?
+            assert old.len() == 1024 * 1024 && old.ends_with("last$round")
+        }
+        assert !std.sys.Fs.exists("$path.4")?
+    }
+}
+
+test "a log that nobody writes is looked at seldom" {
+    let (soon, idle) = (next_look(0, 0, 2 * 1024 * 1024), next_look(0, 7, 7))
+    assert soon == 20_000_000 && idle == 3_000_000_000
+    // One that is written again is seen twice a second at the least, and sooner once it is full.
+    assert next_look(idle, 7, 8) == 500_000_000 && next_look(idle, 7, 2 * 1024 * 1024) < 100_000_000
+    assert next_look(soon, 7, 8) == 2 * soon && next_look(0, 0, 5) == soon
+}

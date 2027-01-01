@@ -1,0 +1,139 @@
+/// What is asked in a terminal and who hears of it: the questions, their answers, and what its agent says of itself.
+namespace phuxd
+
+/// The number of the key Enter in `terminal.events/1`.
+priv const ENTER: u32 = 58
+
+/// Passes on what the seat of this terminal has to tell.
+pub fn Shells.tells(mut s: Shells, i: u64) needs { Shelled } {
+    if s.all[i].seat.question.asker() is .Some(asker) { if began_at(asker.pgid) != Option.Some(asker.started) { s.all[i].seat.asker_is_gone() } }
+    let (generation, block, run) = (s.all[i].generation, s.all[i].block, s.all[i].run)
+    let has_changed = false
+    for tell in move std.mem.take(mut s.all[i].seat.tells) {
+        match move tell {
+            .Ask(ask) => s.says.push(.Asked(creator.Asked { generation, block, run, ask })),
+            .Over(ask) => s.says.push(.Unasked(creator.Unasked { generation, block, run, ask })),
+            .Note(note) => s.event(i, NOTIFY, NOTIFY_BODY, note),
+            .Status => { has_changed = true },
+        }
+    }
+    if has_changed { s.status(i) }
+}
+
+/// Its title, its folder or its own word is another one.
+pub fn Shells.hear_words(mut s: Shells, i: u64) needs { Shelled } {
+    let .Some(about) = s.ts.about(s.all[i].n) else { return }
+    if s.all[i].seat.is_titled(about.title) { s.all[i].seat.title_asks(s.agent_in_front(i), s.clock) }
+    if !about.statuses.is_empty() || s.all[i].seat.says_itself() {
+        let front: Option<(i32, Option<u64>)> = .None
+        // A shell passes on what others say, so it is not who says it.
+        if s.ts.processes(s.all[i].n) is .Some(p) { if p.1 is .Some(pgid) { if group_in_front(p.0, pgid) is .Some(g) { if !agents.is_shell_to_type_in(g.argv) { front = .Some((pgid, g.started)) } } } }
+        s.all[i].seat.speaks(about.statuses, front)
+    }
+    s.tells(i)
+}
+
+/// What somebody sent means something for the agent that gets it.
+pub fn Shells.heed(mut s: Shells, i: u64, m: creator.BlockInput) {
+    match m.act {
+        .Typed | .Pasted => s.all[i].seat.was_typed_in(),
+        .Pointer => if is_click(m) { s.all[i].seat.was_clicked() },
+        .Focus => {},
+        _ => s.all[i].seat.was_sent_to(),
+    }
+}
+
+/// The left button went down.
+priv fn is_click(m: creator.BlockInput) -> bool {
+    m.format == "terminal.event/1" && m.bytes.len() > 9 && m.bytes[0] == terminal.EVENT_POINTER && std.bytes.load_u32_be(m.bytes, 1) == 0 && std.bytes.load_u32_be(m.bytes, 5) == 1
+}
+
+/// Whom input is for reads there now, or not. The terminal asks for that name.
+pub fn Shells.names_reader(mut s: Shells, i: u64) needs { Shelled } {
+    let (kind, front) = s.in_front(i)
+    s.ts.set_reader(s.all[i].n, s.all[i].seat.reader(s.book, kind, front))
+}
+
+/// Something may be written now that waited for one program. That may have gone meanwhile, and a number that was its
+/// own be somebody else's.
+pub fn Shells.names_readers(mut s: Shells) needs { Shelled } { for i in 0..s.all.len() { if s.ts.is_for_reader(s.all[i].n) { s.names_reader(i) } } }
+
+// ---- Methods ----
+
+/// Whether this is one of the methods about what is asked there, or what its agent does.
+pub fn is_about_agents(method: str) -> bool { agents.is_of_asking(method) || method == agents.REPORT || method == agents.CONVERSATION }
+
+pub fn asking_methods() -> Vec<wire.MethodSpec> {
+    let all: Vec<wire.MethodSpec> = []
+    for name in [agents.ASK, agents.ANSWER, agents.UNASK, agents.NOTIFY, agents.CONVERSATION, agents.REPORT] {
+        let repeat: wire.Repeat = if name == agents.CONVERSATION || name == agents.REPORT { .Safe } else { .Once }
+        all.push(wire.MethodSpec { repeat: .Known(repeat), ..method(name, if name == agents.ANSWER { .Read } else { .Write }, .Bind, 10_000) })
+    }
+    all
+}
+
+pub fn Shells.asked(mut s: Shells, i: u64, call: agents.Call) -> wire.Opaque needs { Shelled } fails { terminal.Refused } {
+    // What its program said before counts for the answer.
+    s.hear()
+    let result = try s.carry_out_call(i, call)
+    s.tells(i)
+    match result { .Ok(said) => said, .Err(no) => fail no_because(no.why) }
+}
+
+priv fn Shells.carry_out_call(mut s: Shells, i: u64, call: agents.Call) -> wire.Opaque needs { Shelled } fails { agents.Bad } {
+    if agents.is_of_asking(call.method) {
+        let front: Option<agents.Front> = if call.wants_front() { s.agent_in_front(i) } else { .None }
+        return s.all[i].seat.call(call, front, s.clock)?
+    }
+    if s.all[i].is_over { fail agents.Bad { why: "its program is gone" } }
+    if call.method == agents.REPORT { s.all[i].seat.reports(s.book, call, s.clock)?; s.all[i].is_new = true } else {
+        s.all[i].leaves.talks(agents.conversation_of(call)?)
+        s.keep(i, true)
+    }
+    agents.sent()
+}
+
+// ---- Answers ----
+
+/// Somebody who may has answered.
+pub fn Shells.answered(mut s: Shells, m: creator.AnswerGiven) needs { Shelled } {
+    s.hear()
+    let .Some(i) = s.at(m.block, m.run) else { return s.judges(m, .TooLate, .None) }
+    if s.all[i].is_over { return s.judges(m, .TooLate, .None) }
+    match s.all[i].seat.question.answer(m.ask, m.revision, m.reply, s.agent_in_front(i)) {
+        .Says(verdict, why) => s.judges(m, verdict, why),
+        .Types(text) => {
+            s.all[i].seat.question.was_typed()
+            s.numbered += 1
+            s.tickets.push(Ticket { n: s.numbered, block: m.block, run: m.run, generation: m.generation, operation: m.operation, answers: .Some(m.ask.clone()) })
+            s.all[i].seat.was_sent_to()
+            s.ts.input(s.all[i].n, terminal.Input { format: "terminal.events/1", body: typed_line(text), ticket: .Some(s.numbered) }, s.clock.ns)
+        },
+    }
+}
+
+priv fn Shells.judges(mut s: Shells, m: creator.AnswerGiven, verdict: wire.Verdict, why: Option<str>) {
+    if verdict == .Taken { if s.at(m.block, m.run) is .Some(i) { s.all[i].seat.was_typed_in() } }
+    s.says.push(.AnswerTaken(creator.AnswerTaken { generation: m.generation, block: m.block, run: m.run, ask: m.ask.clone(), operation: m.operation, verdict, why: why.clone() }))
+}
+
+/// The line as a person would paste it, and then Enter: one input, so that nothing comes between the two.
+priv fn typed_line(text: str) -> std.bytes.Bytes {
+    let (pasted, entered, both) = (std.bytes.Bytes.new(), std.bytes.Bytes.new(), std.bytes.Bytes.new())
+    // Vouched for: it is one line without a control character.
+    pasted.push_bytes([terminal.EVENT_PASTE, 0])
+    put_u32(mut pasted, text.len().to_u32())
+    pasted.push_str(text)
+    entered.push_bytes([terminal.EVENT_KEY])
+    put_u32(mut entered, 1)
+    put_u32(mut entered, ENTER)
+    // No modifiers, nothing composed, no text.
+    entered.push_bytes([0, 0, 0, 0, 0, 0, 0])
+    for one in [pasted, entered] {
+        put_u32(mut both, one.len().to_u32())
+        both.push_bytes(one.view_of())
+    }
+    both
+}
+
+priv fn put_u32(mut to: std.bytes.Bytes, n: u32) { for by in [24u32, 16, 8, 0] { to.push_byte((n >> by & 255).to_u8()) } }

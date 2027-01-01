@@ -1,0 +1,68 @@
+/// Puts together what a server needs for its loop, and takes it apart again at the end.
+namespace phuxd
+
+/// So long the end waits for a piece of a file that is being written.
+priv const WRITES_NS: u64 = 2_000_000_000
+
+/// The programs beside this one and their arguments, each empty if there is none: the edge, and who writes the log.
+pub struct Helpers { pub edge: Vec<str>, pub writer: Vec<str> }
+
+/// Serves who comes to `door` until a signal ends it, or nobody was there for `alone_ns`. The store has threads of its
+/// own, as it waits for the disk.
+pub fn serve(mut host: Host, move kept: store.Store, move settings: terminal.Settings, move sessions: Sessions, move doors: Doors, signals: std.sys.SignalWatcher, alone_ns: Option<u64>, move runs: Vec<GoesOn>, helpers: Helpers, move runs_edge: Option<terminal.Helper>, files: Files) needs { Io } fails { std.sys.IoError } {
+    let lock = kept.lock()
+    let outside = Outside.new(helpers.edge)
+    host.now = std.sys.Clock.now()
+    if move runs_edge is .Some(helper) { outside.has(Edge.of(move helper, mut host, host.now)) }
+    let poll = match try std.sys.Poll.open() {
+        .Ok(p) => p,
+        .Err(why) => { kept.close(); outside.close(); (move doors).close(); fail why },
+    }
+    let waker = match try std.sys.Poller.waker(mut poll, Whose.Work.token()) {
+        .Ok(w) => w,
+        .Err(why) => { kept.close(); outside.close(); std.sys.Poll.close(mut poll) ?? {}; (move doors).close(); fail why },
+    }
+    let beside = match try Aside.new(waker) {
+        .Ok(b) => b,
+        .Err(why) => { waker.release(); kept.close(); outside.close(); std.sys.Poll.close(mut poll) ?? {}; (move doors).close(); fail why },
+    }
+    let lines = Lines.open(host.rules, place.store(host.socket), host.m, { block => match try kept.payload(block) { .Ok(.Some(all)) => .Some(all.options.clone()), _ => .None } }, mut host.notes)
+    let worker = store.Worker.new(move kept, waker, waits_of_tests())
+    files.serves(waker)
+    let around = host.around(settings)
+    host.starts.tells.append_move(host.rules.first_tells())
+    // Until it is known whether a hook wants to hear, one may.
+    host.ears = (move host.ears).wanted(true, host.m, host.live)
+    let socket = settings.socket.clone()
+    let book = book_from(settings.env, mut host.notes)
+    host.installed.names = book.programs()
+    let keys = Keys.open(socket, host.rules.now.forward.agent && host.no_forward is .None, mut host.notes)
+    settings.agent = keys.at()
+    host.lends.at = settings.agent.clone()
+    let shells = Shells.new(Whose.Maker(0).token().raw, move settings, agents.Now { at: host.at, ns: std.sys.Clock.now() }, move book)
+    shells.lines = move lines
+    let l = Loop { poll, doors, conns: [], next: 1, shut_until: .None, alone_since: .Some(std.sys.Clock.now()), ends: .None, shells, sessions, shares: Shares.new(host.home), ports: Ports.new(), keys, outside, logs: Logs.new(helpers.writer), upgrade: .None, lock, inhibitor: Inhibitor {}, socket }
+    host.after_restart(l.take_up(move runs, mut host))
+    let end: Result<(), std.sys.IoError> = .Ok(())
+    scope {
+        let keeps = fork { worker.keep() }
+        let copies = fork { worker.make_copies() }
+        let keeps_beside = fork { provide { std.sys.Env.Snapshot } { beside.keep(around) } }
+        end = try l.rounds(mut host, worker, files, beside, signals, alone_ns)
+        l.keeps(host, files, true)
+        files.finish()
+        beside.tell(.Stop)
+        // The next server could go on with the same file as soon as the store is free.
+        let _ = files.wrote(WRITES_NS)
+        worker.finish()
+        keeps.join()
+        copies.join()
+        keeps_beside.join()
+    }
+    l.close()
+    worker.release()
+    files.serves_nobody()
+    beside.release()
+    waker.release()
+    end?
+}

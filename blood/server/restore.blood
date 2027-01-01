@@ -1,0 +1,154 @@
+/// `phux server restore`: another store in the place of the server's, when its own is damaged. The command line asks the
+/// person, and has this program do it, which is the one that knows the store.
+namespace phuxd
+
+/// So long a person waits for a store of 1.x, which can be large.
+priv const OLD_TAKES_NS: u64 = 60_000_000_000
+
+/// What takes the store's place.
+@derive(Eq, Show)
+pub enum With {
+    /// The person named it, or it is the newest.
+    Backup { copy: str, is_named: bool },
+    Nothing,
+    Old,
+}
+
+@derive(Eq, Show)
+pub struct Restoring {
+    pub socket: str = "",
+    pub from: Option<str> = .None,
+    pub empty: bool = false,
+    pub from_1x: bool = false,
+    /// Only says what it would do, in words that go behind "refusing to".
+    pub asks: bool = false,
+}
+
+/// The arguments behind `restore`.
+pub fn Restoring.of(a: [str]) -> Restoring fails { Refused } {
+    let r = Restoring {}
+    let i: u64 = 0
+    while i < a.len() {
+        match a[i] {
+            "--empty" => r.empty = true,
+            "--from-1x" => r.from_1x = true,
+            "--asks" => r.asks = true,
+            "--socket" | "--from" if i + 1 < a.len() => {
+                if a[i] == "--socket" { r.socket = a[i + 1].clone() } else { r.from = .Some(a[i + 1].clone()) }
+                i += 1
+            },
+            other => fail usage("unexpected argument $other"),
+        }
+        i += 1
+    }
+    if r.socket.is_empty() { fail usage("--socket is missing") }
+    r
+}
+
+/// What a person types to have that.
+pub fn restore_command(socket: str) -> str { "phux server restore --socket ${if socket.contains(" ") || socket.contains("'") { terminal.quoted(socket) } else { socket.clone() }}" }
+
+/// The first line says what was done, or why it was not. The others say more of that.
+priv fn restores(given: [str]) -> u8 needs { Io, std.sys.Random } {
+    let (lines, code) = match try restored(given) { .Ok(lines) => (lines, 0u8), .Err(no) => (no.why.split("\n"), if no.usage { 2u8 } else { 1u8 }) }
+    std.sys.Stdio.write_out("${std.text.join(lines, "\n")}\n") ?? { return 1 }
+    code
+}
+
+priv fn restored(given: [str]) -> Vec<str> needs { Io, std.sys.Random } fails { Refused } {
+    let r = Restoring.of(given)?
+    let path = "${place.store(r.socket)}/$STORE"
+    let with = with_what(r, store.backups(path))?
+    if r.asks { return [asked_of(with)] }
+    put(path, with)?
+}
+
+pub fn with_what(r: Restoring, backups: [str]) -> With fails { Refused } {
+    if r.empty { return .Nothing }
+    if r.from_1x { return .Old }
+    if r.from is .Some(copy) { return .Backup { copy: copy.clone(), is_named: true } }
+    if backups.is_empty() { fail refused("there is no backup; `${restore_command(r.socket)} --empty` begins without one") }
+    .Backup { copy: backups[0].clone(), is_named: false }
+}
+
+priv fn asked_of(with: With) -> str needs { std.sys.Fs } {
+    match with {
+        .Backup { copy, .. } => "put the server's sessions back as they were on ${made_on(copy)}",
+        .Nothing => "begin with no sessions, which computers linked to this one see as a new computer",
+        .Old => "put the sessions of phux 1.x in the place of those here",
+    }
+}
+
+/// When a copy was made.
+priv fn made_on(copy: str) -> str needs { std.sys.Fs } {
+    let is = place.at_end(copy) ?? { return "an unknown day ($copy)" }
+    day_and_time(is.modified)
+}
+
+pub fn day_and_time(at: std.time.Timestamp) -> str {
+    let text = std.time.format_rfc3339(at)
+    "${text[..10]} ${text[11..16]} UTC"
+}
+
+pub fn put(path: str, with: With) -> Vec<str> needs { Io, std.sys.Random } fails { Refused } {
+    // Its server may be stopped, and then nothing else is in the way.
+    if place.guard.kept_from(path) is .Some(root) { fail refused("$root is the phux that you use, and this program is in no release, so its store stays as it is") }
+    let (kept, said) = match with {
+        .Backup { copy, is_named } => from_backup(path, copy, is_named)?,
+        .Nothing => {
+            let rows = new_rows(wall()) ?? { fail refused("the system gives no random bytes") }
+            let kept = store.begin_anew(path, store.Seed { rows }, wall()) catch { why => fail refused(why.text()) }
+            (kept, ["the next start begins with no sessions"].to_vec())
+        },
+        .Old => (from_old(path)?, ["the next start begins with the sessions of phux 1.x"].to_vec()),
+    }
+    store.set_copy_aside(path)
+    if !kept.is_empty() { said.push("the store it replaced is now ${kept[0]}") }
+    said
+}
+
+priv fn from_backup(path: str, copy: str, is_named: bool) -> (Vec<str>, Vec<str>) needs { Io } fails { Refused } {
+    // It may have another name after that.
+    let of = made_on(copy)
+    let done = store.restore(path, copy, if is_named { store.Whose.Any } else { store.Whose.ThisHost }, wall()) catch { why => {
+        let more = if why is .OtherHost(_) { "\nname it with `--from` to take it all the same" } else { "" }
+        fail refused("${why.text()}$more")
+    } }
+    let said = ["the sessions are back as of $of"].to_vec()
+    if !done.is_certain { said.push("old notes and links may name other blocks: nobody can say which numbers were in use") }
+    (done.kept.clone(), said)
+}
+
+/// A folder that hangs, such as one on a network, holds whoever reads it for good, so this program ends without it. Nothing
+/// has changed by then.
+priv fn read_in_time(at: OldPlace) -> Option<Arrived> needs { Io } fails { Refused } {
+    let done = std.sync.Channel.unbounded<bool>()
+    let got = scope {
+        let watch = fork {
+            if done.recv_timeout(OLD_TAKES_NS) is .Err(_) {
+                std.sys.Stdio.write_out("the 1.x store could not be read within ${OLD_TAKES_NS / 1_000_000_000} s: does ${place.folder(at.store)} answer?\n") ?? {}
+                std.os.exit(1)
+            }
+        }
+        let got = try read_arrived(at)
+        let _ = done.send(true)
+        watch.join()
+        move got
+    }
+    done.release()
+    got?
+}
+
+priv fn from_old(path: str) -> Vec<str> needs { Io } fails { Refused } {
+    if !place.same(place.folder(path), place.store(place.own_socket())) { fail refused("only the server on the usual socket takes over what phux 1.x had") }
+    let temp = std.sys.temp_dir()
+    let old = read_in_time(OldPlace { store: "${place.state_dir()}/org/v1.sqlite3", temp: temp.clone(), standing: standing() })? ?? { fail refused("phux 1.x has no sessions here") }
+    let words = "${place.folder(path)}/$CAME"
+    let before: Option<str> = try std.sys.Fs.read_text(words)
+    // The words first: once the store is there, nobody else would say what may still run in the old server.
+    Came { along: old.along, panes: old.panes.clone() }.write(path)
+    store.bring_old(path, old.seed, temp, wall()) catch { why => {
+        if before is .Some(text) { plugin.write_whole(words, text) ?? {} } else { std.sys.Fs.remove(words) ?? {} }
+        fail refused(why.text())
+    } }
+}

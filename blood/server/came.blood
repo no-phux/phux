@@ -1,0 +1,196 @@
+/// What came along from the 1.x server when this one began.
+///
+/// The first start of the server on the usual socket reads the 1.x store, which stays as it is, and begins with its
+/// sessions. That happens once: from then on there is a 2.0 store, also when everything in it was closed.
+///
+/// Its programs stay in the old server. A shell is only where a person types, so each begins anew in its folder. Anything
+/// else waits for a person: it may still run there, and a conversation would then be open twice.
+namespace phuxd
+
+/// Beside the store. The command line says what is in it.
+pub const CAME: str = "came-along.json"
+
+/// So long it may take. Whoever started this server waits six seconds for it.
+priv const OLD_READ_NS: u64 = 4_000_000_000
+/// How often it is looked whether a program in the old server has ended.
+priv const OLD_ENDS_NS: u64 = 5_000_000_000
+priv const STILL_THERE: str = "It still runs in the old phux server, so starting it here runs it twice."
+
+pub struct Came {
+    pub along: Along = Along {},
+    /// Why nothing came, though there was something.
+    pub why: Option<str> = .None,
+    /// Whether a person was told.
+    pub is_said: bool = false,
+    pub panes: Vec<(wire.BlockKey, OldPane)> = [],
+    /// Whose program was still in the old server when that was looked at last, and when it is looked at again.
+    there: Vec<wire.BlockKey> = [],
+    looks: u64 = 0,
+}
+
+priv fn proc_json(p: wire.ProcIdentity) -> std.json.Value { std.json.Value.parse(std.text.from_utf8_lossy(wire.to_json(p) ?? { return std.json.Value.Null })) ?? std.json.Value.Null }
+
+pub fn Came.text(c: Came) -> str {
+    let panes = std.json.object()
+    for one in c.panes {
+        let pane = std.json.object()
+        pane.push("is_shell", std.json.Value.Bool(one.1.is_shell))
+        pane.push("proc", if one.1.proc is .Some(p) { proc_json(p) } else { std.json.Value.Null })
+        panes.push(one.0.text(), (move pane).finish())
+    }
+    let why = if c.why is .Some(said) { std.json.encode(said) } else { "null" }
+    "{\"along\":${std.json.encode(c.along)},\"why\":$why,\"is_said\":${c.is_said},\"panes\":${(move panes).finish().encode()}}"
+}
+
+/// What is written there. Whatever can't be read of it is left out: nothing depends on it but words.
+pub fn came_from(text: str) -> Option<Came> {
+    let all = std.json.Value.parse(text) ?? { return .None }
+    let came = Came { why: word(all, "why"), is_said: if all.get_view("is_said") is .Some(said) { said.as_bool() ?? false } else { false } }
+    if all.get_view("along") is .Some(n) { came.along = std.json.decode<Along>(n.encode()) ?? Along {} }
+    let .Some(.Object { keys, values }) = all.get_view("panes").cloned() else { return .Some(came) }
+    for i in 0..keys.len() {
+        let key = wire.BlockKey.from_text(keys[i]) ?? { continue }
+        let proc: Option<wire.ProcIdentity> = if values[i].get_view("proc") is .Some(p) { try wire.part_from<wire.ProcIdentity>(p.encode()) } else { .None }
+        let is_shell = if values[i].get_view("is_shell") is .Some(said) { said.as_bool() ?? false } else { false }
+        came.panes.push((key, OldPane { is_shell, proc }))
+    }
+    .Some(came)
+}
+
+/// What came to the server that keeps its store in `dir`, if there was anything.
+pub fn came_to(dir: str) -> Option<Came> needs { std.sys.Fs } { came_from(std.sys.Fs.read_text("$dir/$CAME") ?? { return .None }) }
+
+pub fn Came.write(c: Came, path: str) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.os.Libc } {
+    plugin.write_whole("${place.folder(path)}/$CAME", c.text()) catch { why => say_line("warning", "server: what came along can't be written down: ${why.text()}") }
+}
+
+/// What the store at `path` begins with, if it is that of the usual socket, is yet to be made, and the 1.x server has
+/// something. Whatever is wrong with that one's store, this server starts.
+pub fn brings(path: str, files: Files) -> Option<store.Seed> needs { Io } {
+    if !place.same(place.folder(path), place.store(place.own_socket())) || !store.is_yet_to_be_made(path) { return .None }
+    match try files.reads_old(OldPlace { store: "${place.state_dir()}/org/v1.sqlite3", temp: std.sys.temp_dir(), standing: standing() }, OLD_READ_NS) {
+        .Ok(.None) => .None,
+        // The words first: once there is a store, nobody else would say what may still run in the old server.
+        .Ok(.Some(old)) => { says_what_came(old.along); Came { along: old.along, panes: old.panes.clone() }.write(path); .Some(old.seed.clone()) },
+        .Err(why) => { nothing_came(path, why.why); .None },
+    }
+}
+
+/// Also what did not.
+priv fn says_what_came(a: Along) needs { std.sys.Stdio } {
+    let left = if a.left() is .Some(what) { "$what, " } else { "" }
+    std.sys.Stdio.eprintln("phux: info: server: ${a.sessions} sessions, ${a.tabs} tabs and ${a.panes} panes came along from the 1.x server. These stay there: $left$STAYS_THERE")
+}
+
+/// Writes down why, and says it.
+pub fn nothing_came(path: str, why: str) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.os.Libc } {
+    say_line("warning", "server: nothing comes along from the 1.x server: $why")
+    Came { why: .Some(why.clone()) }.write(path)
+}
+
+/// Where a 1.x server kept what it had, where a copy of that may be, and what it kept running for the settings.
+pub struct OldPlace { store: str, temp: str, standing: Vec<(str, Vec<str>)> }
+
+/// What is in the store there. `.None`: nothing. On a thread of its own: the folder may be another computer's.
+pub fn read_arrived(at: OldPlace) -> Option<Arrived> needs { store.Io, std.sys.Fs, Bsd } fails { Refused } {
+    let read = store.read_old_store(at.store, at.temp) catch { why => fail refused(why.why) }
+    let all = arrive(read ?? { return .None }, at.standing)?
+    if all.along == (Along {}) { .None } else { .Some(all) }
+}
+
+/// The sessions that 1.x kept running for the settings, by name, each with the command of its terminal.
+priv fn standing() -> Vec<(str, Vec<str>)> needs { std.sys.Fs, std.sys.Env } {
+    let path = config.config_path()
+    let (joined, _) = config.read_over(std.sys.Fs.read_text(path) ?? { return [] }, path, config.Limits {}) ?? { return [] }
+    standing_in(joined.value)
+}
+
+priv fn items_of(all: toml.Value, key: str) -> Vec<toml.Value> { if all.get(key) is .Some(.Array(items)) { items.clone() } else { [] } }
+
+priv fn said_in(one: toml.Value, key: str) -> Option<str> {
+    match one.get(key)? { .Str(said) => .Some(said.clone()), .Int(n) => .Some("$n"), _ => .None }
+}
+
+pub fn standing_in(all: toml.Value) -> Vec<(str, Vec<str>)> {
+    let out: Vec<(str, Vec<str>)> = []
+    for one in items_of(all, "mirrors") {
+        let target = said_in(one, "target") ?? { continue }
+        let argv = ["phux", "agent", "surface", "mirror"].to_vec()
+        for (flag, key) in [("interval", "interval-ms"), ("format", "format"), ("quality", "quality"), ("max-width", "max-width")] {
+            if said_in(one, key) is .Some(value) { argv.push("--$flag"); argv.push(value) }
+        }
+        argv.push("--")
+        argv.push(target.clone())
+        out.push((standing_name("mirror-", target), argv))
+    }
+    for one in items_of(all, "producers") {
+        let argv: Vec<str> = []
+        for part in items_of(one, "command") { if part is .Str(said) { argv.push(said.clone()) } }
+        if argv.is_empty() || argv[0].is_empty() { continue }
+        out.push((standing_name("producer-", said_in(one, "name") ?? { continue }), argv))
+    }
+    out
+}
+
+/// In small letters, and a dash for whatever is neither a letter nor a digit.
+priv fn standing_name(prefix: str, label: str) -> str {
+    let out = prefix.clone()
+    for c in label.chars() {
+        if c < 0x80 && (c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9') { out.push_char(c) } else if !out.ends_with("-") { out.push("-") }
+    }
+    while out.ends_with("-") { out = out[..out.len() - 1].clone() }
+    std.text.ascii_lower_str(out)
+}
+
+// ---- What waits here ----
+
+/// What came along and was not started here yet.
+priv fn Host.waiting(h: Host) -> Vec<(wire.BlockKey, OldPane)> {
+    let out: Vec<(wire.BlockKey, OldPane)> = []
+    let .Some(came) = h.came else { return out }
+    for one in came.panes { if h.m.blocks.get_view(one.0) is .Some(row) { if row.run is .None { out.push((one.0, one.1.clone())) } } }
+    out
+}
+
+/// What is only a shell begins by itself, and of the rest it is said what it is.
+pub fn Host.begins_what_came(mut h: Host) needs { std.sys.Fs, Bsd } {
+    let waits = h.waiting()
+    h.looks_at_old_programs()
+    if h.starts_again { for one in waits { h.later(.Again(one.0)) } }
+}
+
+/// What was over before anyone came in says what it would run, but for what begins by itself (`begins_what_ended`).
+pub fn Host.names_what_is_over(mut h: Host) {
+    let begins = h.starts_again && h.was is .Null
+    let came = [one.0 for one in h.waiting()]
+    for key in h.m.blocks_where({ row => !state.may_be_running(row) }) {
+        let .Some(row) = h.m.blocks.get_cloned(key) else { continue }
+        let goes_on = if row.run is .None { h.starts_again && came.contains(key) } else { begins && ended_with_a_server(row) }
+        if !goes_on { h.later(.NamesAgain(key)) }
+    }
+}
+
+/// Leaves all that came along to a person, but for a mere shell.
+pub fn Host.left_to_person(h: Host, block: wire.BlockKey, said: creator.Reviewed) -> creator.Reviewed {
+    let waits = h.waiting()
+    let at = waits.find_index({ one => one.0 == block }) ?? { return said.clone() }
+    if waits[at].1.is_shell && !said.needs_owner { return said.clone() }
+    let left = creator.Reviewed { needs_owner: true, ..said.clone() }
+    if h.came is .Some(came) { if came.there.contains(block) { left.summary.note = .Some(STILL_THERE) } }
+    left
+}
+
+pub fn Host.old_programs_until(h: Host) -> Option<u64> { if h.came is .Some(came) { if came.there.is_empty() { .None } else { .Some(came.looks) } } else { .None } }
+
+/// Says it once a program in the old server has ended.
+pub fn Host.looks_at_old_programs(mut h: Host) needs { std.sys.Fs, Bsd } {
+    // Once there is none left, there is nothing more to look at.
+    if h.came is .Some(came) { if came.looks > h.now || (came.looks > 0 && came.there.is_empty()) { return } }
+    let came = h.came.clone() ?? { return }
+    let there = [one.0 for one in h.waiting() if (if one.1.proc is .Some(p) { is_there(p) } else { false })]
+    let ended = came.there.clone().filter({ key => !there.contains(key) })
+    came.there = there
+    came.looks = h.now + OLD_ENDS_NS
+    h.came = .Some(came)
+    for block in ended { h.later(.NamesAgain(block)) }
+}

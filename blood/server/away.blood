@@ -1,0 +1,160 @@
+/// What a phone hears of this computer while its app is closed: how many blocks wait for the person, and how many work.
+/// Nothing else leaves the computer, no name and no question. The phone says where to post that, and with which secret,
+/// which is never printed. The edge says whether it is of use, and posts.
+namespace phuxd
+
+/// How often the counts are compared with what a card shows.
+priv const TICK_NS: u64 = 5_000_000_000
+/// Of the name of a device, and of all that it leaves.
+priv const MOST_NAME: u64 = 64
+priv const MOST_GRANT: u64 = 8192
+
+@derive(Copy, Eq)
+pub struct Counts { pub waiting: u64, pub working: u64 }
+
+/// What a device left, and the record that it was here on. When that goes, so does this.
+priv struct LeftWord { device: str, by: wire.PrincipalId, to: str }
+
+/// Word that is on its way to the edge, and then to the store. Without a `to` the device takes back what it left.
+priv struct Leaving { number: u32, device: str, by: wire.PrincipalId, client: u32, to: Option<str> }
+
+pub struct Phones {
+    priv left: Vec<LeftWord> = [],
+    /// What the edge was asked about.
+    priv asks: Vec<Leaving> = [],
+    /// The client that each device said it on. While that is there, its app shows what it sees by itself.
+    priv said_on: Vec<(str, u32)> = [],
+    /// What each card was last sent.
+    priv shows: Vec<(str, Counts)> = [],
+    priv ticks: bool = false,
+}
+
+priv fn is_device(name: str) -> bool {
+    if name.is_empty() || name.len() > MOST_NAME { return false }
+    [n for n in 0..name.len()].all { n => std.text.is_ascii_alnum(name.byte(n)) || name.byte(n) == '-' || name.byte(n) == '_' }
+}
+
+/// `host.away`.
+pub fn Host.leaves_word(mut h: Host, i: u64, ask: Use) fails { edge.No } {
+    if !h.clients[i].viewer.rights.approves() { fail not_allowed("leave word for the time that you are away") }
+    let said = std.json.Value.parse_bytes(ask.args.bytes) ?? { fail misasked("its arguments can't be read") }
+    let device = word_in(said, "device") ?? { fail misasked("its arguments can't be read") }
+    if !is_device(device) { fail misasked("a device is named by 1 to $MOST_NAME letters, digits, - and _") }
+    let to: Option<str> = if said.get_view("to") is .Some(one) { if one.is_null() { .None } else { .Some(one.encode()) } } else { .None }
+    if to is .Some(text) { if text.len() > MOST_GRANT { fail misasked("the push grant is too long") } }
+    let number = h.waits_for(i, ask, h.method_of(ask.to, ask.method)?)
+    // Only the last word of a device counts.
+    for older in std.mem.take(mut h.phones.asks) { if older.device == device { h.answered(older.number, .Err(misasked("$device said something else since"))) } else { h.phones.asks.push(older.clone()) } }
+    let one = Leaving { number, device, by: h.clients[i].caller.actor.principal.clone(), client: h.clients[i].id, to: to.clone() }
+    let .Some(grant) = to else { return h.keeps_word(one) }
+    h.phones.asks.push(one)
+    if h.edge.can_be_asked() { h.edge.asks.push((number, .Grant(grant))) } else { h.grant_is(number, .Some("nothing can be posted from this computer now; the log of its server says why")) }
+}
+
+/// The edge said whether something can be posted there, and why not. The device can be away by now.
+pub fn Host.grant_is(mut h: Host, number: u32, why: Option<str>) {
+    let n = h.phones.asks.find_index({ one => one.number == number }) ?? { return }
+    let one = h.phones.asks.remove(n) ?? { return }
+    if why is .Some(no) { return h.answered(number, .Err(misasked(no))) }
+    let to = grant_of(one.to ?? "") ?? { return h.answered(number, .Err(misasked("push grant is not a JSON object with gateway, grant and host"))) }
+    h.keeps_word(Leaving { to: .Some(to), ..one.clone() })
+}
+
+/// What 1.x takes, and nothing else.
+priv fn grant_of(text: str) -> Option<str> {
+    let said = std.json.Value.parse(text) ?? { return .None }
+    let finished: Option<bool> = if said.get_view("finished") is .Some(one) { one.as_bool() } else { .None }
+    let (gateway, grant, host) = (word_in(said, "gateway")?, word_in(said, "grant")?, word_in(said, "host")?)
+    .Some("{\"gateway\":${std.json.encode(gateway)},\"grant\":${std.json.encode(grant)},\"host\":${std.json.encode(host)},\"finished\":${finished ?? false}}")
+}
+
+priv fn word_in(v: std.json.Value, name: str) -> Option<str> { if v.get_view(name) is .Some(one) { one.as_str() } else { .None } }
+
+priv fn Host.keeps_word(mut h: Host, one: Leaving) {
+    let left: Option<Vec<u8>> = if one.to is .Some(to) { .Some(std.bytes.of_str(written(one.by, to))) } else { .None }
+    h.give_then(.PutAbsent { device: one.device.clone(), left }, .LeavesWord(one.clone()))
+}
+
+/// The store has it, or why not.
+pub fn Host.word_is_kept(mut h: Host, one: Leaving, answer: store.Answer) {
+    if answer is .Failed(why) { return h.answered(one.number, .Err(edge.No.new(.InternalError, "store", why.text()))) }
+    h.phones.forgets(one.device)
+    if one.to is .Some(to) {
+        h.phones.left.push(LeftWord { device: one.device.clone(), by: one.by.clone(), to: to.clone() })
+        h.phones.said_on.push((one.device.clone(), one.client))
+        h.watches_counts()
+    }
+    h.answered(one.number, .Ok(json_of("null")))
+}
+
+priv fn Phones.forgets(mut p: Phones, device: str) {
+    p.left.retain { one => one.device != device }
+    p.said_on.retain { one => one.0 != device }
+    p.shows.retain { one => one.0 != device }
+}
+
+// ---- As the store has it ----
+
+priv fn written(by: wire.PrincipalId, to: str) -> str {
+    let who = match by { .Owner => "\"owner\"", .System => "\"system\"", .Credential(id) => "{\"credential\":${std.json.encode(id)}}" }
+    "{\"by\":$who,\"to\":$to}"
+}
+
+priv fn read_word(device: str, bytes: [u8]) -> Option<LeftWord> {
+    let said = std.json.Value.parse_bytes(bytes) ?? { return .None }
+    let who = said.get_view("by")?
+    let by: wire.PrincipalId = if who.as_str() is .Some(word) { if word == "owner" { .Owner } else { return .None } } else { .Credential(who.get_view("credential")?.as_str()?) }
+    .Some(LeftWord { device: device.clone(), by, to: grant_of(said.get_view("to")?.encode())? })
+}
+
+/// What devices left with an earlier server. What can't be read is not kept.
+pub fn Host.had_word(mut h: Host, all: Vec<(str, Vec<u8>)>) {
+    for (device, bytes) in all { if read_word(device, bytes) is .Some(one) { h.phones.left.push(one.clone()) } else { h.forgets_word(device) } }
+    h.watches_counts()
+}
+
+priv fn Host.forgets_word(mut h: Host, device: str) {
+    h.phones.forgets(device)
+    h.give_then(.PutAbsent { device: device.clone(), left: .None }, .ForgetsWord)
+}
+
+// ---- Whom to tell ----
+
+priv fn Host.watches_counts(mut h: Host) {
+    if h.phones.ticks || h.phones.left.is_empty() { return }
+    h.phones.ticks = true
+    h.timer(TICK_NS, .Counts)
+}
+
+pub fn Host.counts_again(mut h: Host) {
+    h.phones.ticks = false
+    h.watches_counts()
+    if h.phones.ticks && h.edge.is_there { h.posts() }
+}
+
+/// Whether who left it could still ask for it. None: that can't be read now.
+priv fn Host.may_hear(h: Host, by: wire.PrincipalId) -> Option<bool> {
+    let .Credential(id) = by else { return .Some(true) }
+    let now = h.who_is_paired()
+    if id.starts_with(TAILNET_OWNER) { return now.tailnet_owner }
+    .Some(now.all?.paired.any({ one => one.id == id && one.rights(h.m).approves() }))
+}
+
+/// Of who comes in by the name on the tailnet, without a record.
+priv const TAILNET_OWNER: str = "tailnet:"
+
+/// Posts the counts to each device whose card shows others. They count as shown from here on.
+pub fn Host.posts(mut h: Host) {
+    if h.phones.left.any({ one => one.by is .Credential(_) }) { if h.asks_first(.Posts) { return } }
+    let counts = Counts { waiting: h.live.waiting(h.m) + h.approvals.shown_now().len(), working: h.live.working(h.m) }
+    for one in h.phones.left.clone() {
+        let .Some(may) = h.may_hear(one.by) else { continue }
+        if !may { h.forgets_word(one.device); continue }
+        let shown = h.phones.shows.find { had => had.0 == one.device }
+        if h.phones.said_on.any({ had => had.0 == one.device && h.at(had.1) is .Some(_) }) { h.phones.shows.retain { had => had.0 != one.device }; continue }
+        if shown is .Some(had) { if had.1 == counts { continue } }
+        h.phones.shows.retain { had => had.0 != one.device }
+        h.phones.shows.push((one.device.clone(), counts))
+        h.edge.posts.push((one.to.clone(), counts))
+    }
+}

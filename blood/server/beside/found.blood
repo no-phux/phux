@@ -1,0 +1,91 @@
+/// Which of some programs this computer has (docs/building.md, "Which agents are installed"). The person's own shell
+/// knows where they put things, and this server does not, so that shell is asked.
+namespace phuxd
+
+/// So long a shell has to start and answer.
+priv const SHELL_NS: u64 = 15_000_000_000
+/// So old an answer is still taken for true.
+priv const FRESH_NS: u64 = 10_000_000_000
+/// Stands before each name, as the person's startup files print what they like.
+priv const MARK: str = "phux-agent:"
+
+priv fn is_word(b: u8) -> bool { b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' }
+
+priv fn is_plain(name: str) -> bool {
+    !name.is_empty() && is_word(name.byte(0)) && name.skip_bytes(0, { b => is_word(b) || b == '-' || b == '_' || b == '.' }) == name.len()
+}
+
+/// One line that every shell reads alike. What is more than a name never reaches it.
+pub fn shell_question(names: Vec<str>) -> str {
+    "${std.text.join(["command -v $name >/dev/null && echo $MARK$name; " for name in names if is_plain(name)], "")}echo $MARK"
+}
+
+/// The names that it would run. None: it did not come to the end, so what is missing is not known.
+pub fn shell_answer(out: str, names: Vec<str>) -> Option<Vec<str>> {
+    let found: Vec<str> = []
+    for line in out.split("\n") {
+        let said = line.trim().clone()
+        if !said.starts_with(MARK) { continue }
+        let name = said[MARK.len()..].clone()
+        if name.is_empty() { return .Some(found) }
+        if names.contains(name) && !found.contains(name) { found.push(name) }
+    }
+    .None
+}
+
+/// A shell that is asked.
+pub struct Searching { pub n: u64, names: Vec<str>, until: u64 }
+
+pub fn Keeper.look_for(mut k: Keeper, shell: str, names: Vec<str>) needs { Keeps } {
+    if !(k.mode is .Goes) || !k.searches.is_empty() { k.says.push(.Found(.None)); return }
+    match try k.begin_search(shell, names) {
+        .Ok(n) => k.searches.push(Searching { n, names: names.clone(), until: std.sys.Clock.now() + SHELL_NS }),
+        .Err(_) => k.says.push(.Found(.None)),
+    }
+}
+
+priv fn Keeper.begin_search(mut k: Keeper, shell: str, names: Vec<str>) -> u64 needs { Keeps } fails { Refused } {
+    let errand = k.errand(.None, [shell.clone(), "-i", "-c", shell_question(names)], [])?
+    let (n, _) = k.runs.start(errand, .Heard, true) catch { no => fail refused(reason_not(no)) }
+    k.runs.goes(n)
+    n
+}
+
+/// Ends one that takes too long.
+pub fn Keeper.hurry_searches(mut k: Keeper, now: u64) needs { Keeps } { for s in k.searches { if now >= s.until { k.runs.stop(s.n, 0, now) } } }
+
+pub fn Keeper.searched(mut k: Keeper, i: u64, one: Over) {
+    let s = k.searches.remove(i) ?? { return }
+    k.says.push(.Found(shell_answer(one.out, s.names)))
+}
+
+// ---- Who asks ----
+
+/// What was found last, and who waits for more.
+pub struct Installed {
+    /// What is looked for, from the manifests.
+    pub names: Vec<str> = [],
+    found: Option<Vec<str>> = .None,
+    fresh_until: u64 = 0,
+    waits: Vec<u32> = [],
+    /// A shell is to be asked. The loop takes it out.
+    pub is_due: bool = false,
+}
+
+priv fn said_installed(found: Option<Vec<str>>) -> Result<wire.Opaque, edge.No> {
+    if found is .Some(names) { .Ok(json_of(std.json.encode(names))) } else { .Err(failed_as(.Failed, "the shell did not say what it would run")) }
+}
+
+/// `host.agents`. One shell is asked at a time, for all who wait.
+pub fn Host.says_installed(mut h: Host, i: u64, ask: Use) fails { edge.No } {
+    let number = h.waits_for(i, ask, h.method_of(ask.to, ask.method)?)
+    if h.now < h.installed.fresh_until { h.answered(number, said_installed(h.installed.found)); return }
+    if h.installed.waits.is_empty() { h.installed.is_due = true }
+    h.installed.waits.push(number)
+}
+
+pub fn Host.found_installed(mut h: Host, found: Option<Vec<str>>) {
+    h.installed.found = found.clone()
+    h.installed.fresh_until = h.now + FRESH_NS
+    for number in std.mem.take(mut h.installed.waits) { h.answered(number, said_installed(found)) }
+}

@@ -1,0 +1,157 @@
+/// What clients ask about the computer.
+namespace phuxd
+
+/// What the method answers, or why not.
+priv fn asks(mut h: Host, i: u64, method: str, args: str) -> str {
+    h.clients[i].out = Out.new()
+    let args = wire.Opaque { format: JSON, bytes: std.bytes.of_str(args) }
+    h.ask(h.clients[i].id, .BlockRead(client.BlockRead { request_id: 1, to: .Host, method: method.clone(), args }))
+    look_answer(mut h, i)
+}
+
+priv fn look_answer(mut h: Host, i: u64) -> str {
+    let all = std.bytes.Bytes.new()
+    h.clients[i].out.take(mut all, 0)
+    while !all.is_empty() {
+        match first(mut all) ?? { return "what it says can't be read" } {
+            .Failed(no) => return if no.refusal is .Some(r) { if r.reason == "not_allowed" { r.reason.clone() } else { no.message.clone() } } else { no.message.clone() },
+            .BlockResult(r) => return std.text.from_utf8_lossy(r.result.bytes),
+            _ => {},
+        }
+    }
+    ""
+}
+
+test "so many look at once, and the next hears that" {
+    provide { std.sys.Host } {
+        let h = bare_host()?
+        let i = greets(mut h, "")
+        for _ in 0..8 { assert asks(mut h, i, "host.folder", "{\"path\":\"\"}") == "" }
+        assert asks(mut h, i, "host.folder", "{\"path\":\"\"}").contains("too many directory listings in flight")
+        let (number, _look) = h.lookups.asked[0].clone()
+        // Nobody waits longer, and the thread that hangs is not free for it.
+        h.now += 6_000_000_000
+        h.step()
+        assert look_answer(mut h, i).contains("listing timed out")
+        assert asks(mut h, i, "host.folder", "{\"path\":\"\"}").contains("in flight")
+        h.found(number, .Ok(machine.Said { format: "host.reply/1", bytes: [] }))
+        assert look_answer(mut h, i) == "" && asks(mut h, i, "host.folder", "{\"path\":\"\"}") == ""
+    }
+}
+
+/// Every method that looks at the computer.
+priv const LOOKS: [(str, str); 4] = [
+    ("host.folder", "{\"path\":\"/\"}"),
+    ("host.paths", "{\"root\":\"/\",\"query\":\"\",\"recursive\":false}"),
+    ("host.checkout", "{\"folder\":\"/\",\"request\":{\"op\":\"status\"}}"),
+    ("host.checklist", "{}"),
+]
+
+test "who may not type on the computer sees no folder of it" {
+    provide { std.sys.Host } {
+        let (h, at) = host_with_block()?
+        let one = "[\"*@resource:${at.block.text()}\"]"
+        for i in [greets(mut h, "", .None, .Some(true)), greets(mut h, who("may", one)), greets(mut h, "", .Some(["inventory,observe@global"])), greets(mut h, "", .Some([]))] {
+            for (method, args) in LOOKS { std.test.assert_eq(method, asks(mut h, i, method, args), "not_allowed") }
+        }
+        assert h.lookups.asked.is_empty()
+        for i in [greets(mut h, ""), greets(mut h, who()), greets(mut h, "", .Some(["input@global"]))] {
+            for (method, args) in LOOKS { std.test.assert_eq(method, asks(mut h, i, method, args), "") }
+        }
+        assert h.lookups.asked.len() == 3 * LOOKS.len()
+    }
+}
+
+test "what a checkout is asked has to be whole, and changes nothing" {
+    provide { std.sys.Host } {
+        let h = bare_host()?
+        let i = greets(mut h, "")
+        for (folder, op, why) in [("/", "\"stage\",\"paths\":[\"a\"]", "only reads it"), ("/", "\"unstage\",\"paths\":[\"a\"]", "only reads it"), ("here", "\"status\"", "its whole path"), ("/", "\"show\"", "can't be read"), ("/", "\"push\"", "can't be read")] {
+            assert asks(mut h, i, "host.checkout", "{\"folder\":\"$folder\",\"request\":{\"op\":$op}}").contains(why)
+        }
+        assert h.lookups.asked.is_empty()
+    }
+}
+
+priv fn waits_since(mut h: Host, i: u64, seen: str) -> str { asks(mut h, i, "host.checkout", "{\"folder\":\"/\",\"request\":{\"op\":\"wait\",\"seen\":\"$seen\"}}") }
+
+test "who waits for a checkout hears when it is not as it was" {
+    provide { std.sys.Host } {
+        let h = bare_host()?
+        let (i, j) = (greets(mut h, ""), greets(mut h, ""))
+        for seen in ["old", "new", "new"] { assert waits_since(mut h, i, seen) == "" }
+        // Two look at once, and the third when one of them is done.
+        assert h.lookups.asked.len() == 2
+        let numbers = [one.0 for one in std.mem.take(mut h.lookups.asked)]
+        h.found(numbers[0], .Ok(machine.said_stamp("new")))
+        assert look_answer(mut h, i) == "{\"kind\":\"stamp\",\"stamp\":\"new\"}" && h.lookups.asked.len() == 1
+        h.now += 100_000_000
+        h.found(numbers[1], .Ok(machine.said_stamp("new")))
+        h.now += 1_900_000_000
+        h.step()
+        assert look_answer(mut h, i) == "" && h.lookups.asked.len() == 1
+        h.now += 200_000_000
+        h.step()
+        assert h.lookups.asked.len() == 2
+        // One that hangs is not waited for any more, and is the only one that does.
+        h.now += 30_000_000_000
+        h.step()
+        h.clients[i].out = Out.new()
+        assert h.lookups.waits.is_empty()
+        assert waits_since(mut h, j, "x") == "" && h.lookups.asked.len() == 2
+        h.found(h.lookups.asked[0].0, .Ok(machine.said_stamp("x")))
+        assert h.lookups.asked.len() == 3
+    }
+}
+
+test "only who may do everything hears what macOS allows, and how that was when the server began" {
+    provide { std.sys.Host } {
+        let h = bare_host()?
+        for i in [greets(mut h, "", .None, .Some(true)), greets(mut h, "", .Some(["input@global"]))] { assert asks(mut h, i, "host.permissions", "{}") == "not_allowed" }
+        h.found(0, .Ok(machine.Said { format: JSON, bytes: std.bytes.of_str("granted,denied,odd").clone() }))
+        let i = greets(mut h, "")
+        assert asks(mut h, i, "host.permissions", "{}") == "" && asks(mut h, i, "host.permissions", "{}").contains("an earlier privacy check")
+        let .Permissions(_, _, at_start) = h.lookups.asked[0].1 else { assert false; return }
+        assert at_start == Option.Some("granted,denied,unknown")
+        let next = bare_host()?
+        next.knows_again(std.json.Value.parse(h.memory([]))?)
+        assert next.allowed == at_start
+    }
+}
+
+/// A call that writes, as the operation with this number.
+priv fn writes(mut h: Host, i: u64, method: str, args: wire.Opaque, operation: u64) -> str {
+    h.clients[i].out = Out.new()
+    h.ask(h.clients[i].id, .BlockCall(client.BlockCall { request_id: 1, to: .Host, method: method.clone(), args: args.clone(), operation: wire.OperationId { hi: 77, lo: operation } }))
+    look_answer(mut h, i)
+}
+
+test "a file comes from who may type on the computer, and under the name of who sends it" {
+    provide { std.sys.Host } {
+        let (h, at) = host_with_block()?
+        let piece = wire.Opaque { format: machine.PUT_PIECE, bytes: [] }
+        for _ in 0..16 { piece.bytes.push(0) }
+        piece.bytes.push_bytes([0u8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 97, 0, 0, 0, 1, 98, 0])
+        let refused = [greets(mut h, "", .None, .Some(true)), greets(mut h, who("may", "[\"*@resource:${at.block.text()}\"]")), greets(mut h, "", .Some(["inventory,observe@global"]))]
+        for n in 0..refused.len() { std.test.assert_eq("nobody", writes(mut h, refused[n], "host.put", piece, n + 1), "not_allowed") }
+        let (own, other) = (greets(mut h, ""), greets(mut h, who()))
+        assert writes(mut h, own, "host.put", wire.Opaque { format: JSON, ..piece.clone() }, 4).contains("is asked in host.put/1")
+        assert writes(mut h, own, "host.put", wire.Opaque { format: machine.PUT_PIECE, bytes: [1] }, 5).contains("can't be read") && h.lookups.asked.is_empty()
+        for i in [own, other] { assert writes(mut h, i, "host.put", piece, 6 + i) == "" }
+        let names = [if one.1 is .Put(whose, _) { whose.clone() } else { "" } for one in h.lookups.asked]
+        assert names.len() == 2 && names[0] == "owner" && names[1].starts_with("credential:")
+    }
+}
+
+test "why an upgrade failed is told to who may ask for one, until the next" {
+    provide { std.sys.Host } {
+        let h = bare_host()?
+        let (own, other) = (greets(mut h, ""), greets(mut h, "", .Some(["input,observe@global"])))
+        assert asks(mut h, own, "host.upgrade_failed", "{}") == "null"
+        h.upgrade_failed("/mnt/gone does not answer")
+        assert asks(mut h, own, "host.upgrade_failed", "{}") == "\"/mnt/gone does not answer\""
+        assert asks(mut h, other, "host.upgrade_failed", "{}") == "not_allowed"
+        assert writes(mut h, own, "host.upgrade", json_of("{}"), 1) == ""
+        assert asks(mut h, own, "host.upgrade_failed", "{}") == "null"
+    }
+}

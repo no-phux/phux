@@ -1,0 +1,64 @@
+/// What may begin while another server takes over, or when this one ends.
+namespace phuxd
+
+pub fn new_keeper(at: str) -> Keeper needs { Keeps } fails { std.sys.IoError } {
+    let env = std.sys.EnvMap.empty().set("PATH", "/usr/bin:/bin") ?? std.sys.EnvMap.empty()
+    Keeper.new(Runs.new(move std.sys.Poll.open()?), Around { server: wire.InstanceId { hi: 1, lo: 1 }, socket: "$at/sock", store: at.clone(), profile: at.clone(), config: "$at/config.toml", own: own_of_tests(), phux: "/bin/true", env })
+}
+
+test "a program that is needed once the next server was told who goes along begins only if this one stays" {
+    provide { std.sys.Host, std.os.Libc, terminal.Sys, Bsd, plugin.Carried } {
+        let dir = std.test.TempDir.new()?
+        defer { dir.close_quiet() }
+        let k = new_keeper(dir.path())?
+        let name = wire.CreatorName.new("sh.phux.document") ?? { (move k).close(); assert false; return }
+        k.told(.Pause)
+        k.step()
+        let rests = k.take_says().any({ one => one is .Rests(_) })
+        k.told(.Start(name.clone()))
+        let waits = k.creators.is_empty()
+        k.told(.Resume)
+        let begins = k.creators.len() == 1
+        k.told(.Stop)
+        k.told(.Start(wire.CreatorName.new("sh.phux.window") ?? name.clone()))
+        let ends = k.creators.len() == 1
+        (move k).close()
+        assert rests && waits && begins && ends
+    }
+}
+
+test "a program that can't begin now keeps nobody from being heard who is registered" {
+    provide { std.sys.Host, std.os.Libc, terminal.Sys, Bsd, plugin.Carried } {
+        for how in ["as ever", "upgrade", "stop"] {
+            let dir = std.test.TempDir.new()?
+            defer { dir.close_quiet() }
+            let (name, h) = (wire.CreatorName.new("sh.phux.document")?, bare_host()?)
+            let k = new_keeper(dir.path())?
+            if how == "upgrade" { k.told(.Pause); k.step() }
+            if how == "stop" { k.told(.Stop) }
+            let _ = k.take_says()
+            h.starts_program(name)
+            if how != "as ever" { for one in move std.mem.take(mut h.starts.tells) { k.told(move one) } }
+            let after = k.take_says()
+            (move k).close()
+            // The start has no answer yet.
+            assert heard_as(mut h, .Some(1))? && !heard_as(mut h, .None)?
+            for one in after { if one is .Ended(name, why) { h.program_ended(name, why) } }
+            assert h.is_about_to_start() == (how != "stop")
+            assert heard_as(mut h, .Some(1))? && heard_as(mut h, .None)? == (how == "stop")
+        }
+    }
+}
+
+/// Whether what a program says is heard at once. It has this number if it is registered.
+priv fn heard_as(mut h: Host, maker: Option<u64>) -> bool needs { std.os.Libc } fails { std.os.Errno } {
+    let (ours, theirs) = std.os.unix_pair_nonblocking()?
+    std.os.close_quiet(move theirs)
+    let c = Conn.new(1, move ours, Peer {}, 1)
+    c.rx.push_str("{\"type\":3}\n")
+    if maker is .Some(_) { c.door = .Some(Door { speaker: Speaker.new(), maker }) }
+    c.hear(mut h, 1)
+    let is_heard = c.rx.is_empty()
+    c.close()
+    is_heard
+}

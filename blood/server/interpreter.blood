@@ -1,0 +1,109 @@
+/// A second socket, for programs that speak a protocol that is not phux's. One that comes there asks once and hears one
+/// answer. It is a client like any other, as the program that the kernel says it is, so what it asks for counts as
+/// asked by that one and by nobody else.
+namespace phuxd
+
+/// What the name of the socket has after that of the server's. A socket's path may not be long.
+priv const NAME: str = ".tb"
+/// The variable in which the programs of terminals find it.
+pub const FINDS: str = "TERMINAL_BROWSER_TERMINAL_SOCKET"
+/// How long one has, from its first byte to the end of its answer.
+pub const ANSWERED_NS: u64 = 7_000_000_000
+/// One more is hung up on.
+priv const MOST_ASKING: u64 = 32
+priv const LONGEST_REQUEST: u64 = 262144
+
+/// What is spoken on a connection.
+@derive(Copy, Eq, Show)
+pub enum Words { Phux, Browser }
+
+/// Where this server listens: for phux, and for the others.
+pub linear struct Doors { pub phux: std.os.Fd, pub aloud: Option<std.os.Fd> }
+
+pub fn Doors.close(move d: Doors) needs { std.os.Libc } {
+    let Doors { phux, aloud } = move d
+    std.os.close_quiet(move phux)
+    if move aloud is .Some(fd) { std.os.close_quiet(move fd) }
+}
+
+/// Listens there too, and says what the programs find it by. Without it the server is as good as ever.
+pub fn Address.opens_aloud(a: Address, move phux: std.os.Fd, mut reaches: Vec<(str, str)>, mut notes: Vec<str>) -> Doors needs { std.sys.Fs, std.os.Libc } {
+    match try a.listen_aloud() {
+        .Ok(door) => { reaches.push((FINDS, a.aloud())); Doors { phux, aloud: .Some(move door) } },
+        .Err(no) => { notes.push(no.why); Doors { phux, aloud: .None } },
+    }
+}
+
+/// Nobody else can have it while this server has the lock of its own, so what is there was left.
+priv fn Address.listen_aloud(a: Address) -> std.os.Fd needs { std.sys.Fs, std.os.Libc } fails { Refused } {
+    let path = a.aloud()
+    unlink(path)?
+    let got = try std.os.unix_listen_with_mode(path, BACKLOG, 0o600)
+    let .Ok(door) = move got else { fail refused("can not listen at $path, so terminal-browser opens nothing beside itself") }
+    if (try std.os.set_nonblocking(door)).is_err() { std.os.close_quiet(move door); fail refused("can not listen at $path") }
+    door
+}
+
+pub fn Address.aloud(a: Address) -> str { "${a.path}$NAME" }
+
+/// Whether another one may come in.
+pub fn has_room_for(conns: Vec<Conn>, words: Words) -> bool { words is .Phux || conns.count({ c => c.words == words }) < MOST_ASKING }
+
+/// Whether it said more than a request can be.
+pub fn Conn.says_too_much(c: Conn) -> bool { c.rx.len() > LONGEST_REQUEST }
+
+/// Hears its request, once it is whole and no change is on its way to the disk.
+pub fn Conn.hear_ask(mut c: Conn, mut host: Host, now_ns: u64) needs { std.sys.Fs, Bsd } {
+    if c.stage is .Leaves { .. } || c.client is .Some(_) { return }
+    let end = std.bytes.find_byte(c.rx.view_of(), 0, c.rx.len(), '\n')
+    if end == c.rx.len() || end >= LONGEST_REQUEST { if c.has_ended() || c.says_too_much() { c.leaves(now_ns) }; return }
+    // It may run in a block that the records do not say runs yet.
+    if host.is_busy() || host.is_about_to_know(c.peer.leaders) { return }
+    let line = c.rx.view_of()[..end].to_vec()
+    c.rx.clear()
+    let ask = match try BrowserAsk.of(line) { .Ok(ask) => ask, .Err(no) => return c.says_last(no.answer(), now_ns) }
+    if !host.is_placed(c.peer) {
+        let hides = host.may_be_led_by(c.peer.unread)
+        return c.says_last(ask.refused(if hides.is_empty() { "phux can't tell which program asks, so it does nothing for it" } else { is_hidden_by(hides) }), now_ns)
+    }
+    let client = host.join(client.Hello.new("terminal-browser"), c.peer)
+    c.client = .Some(client)
+    c.asked = .Some(ask.id.clone())
+    match try host.hears_browser(client, ask) {
+        .Ok(.Some(result)) => c.says_last(ask.answered(result), now_ns),
+        .Ok(.None) => c.take_answer(mut host, now_ns),
+        .Err(no) => c.says_last(ask.refused(no.why), now_ns),
+    }
+}
+
+priv fn Conn.says_last(mut c: Conn, line: str, now_ns: u64) {
+    c.asked = .None
+    c.tx.push_str(line)
+    c.tx.push_byte('\n')
+    c.leaves(now_ns)
+}
+
+/// Takes what the host says to it, until that is the answer.
+pub fn Conn.take_answer(mut c: Conn, mut host: Host, now_ns: u64) {
+    let .Some(client) = c.client else { return }
+    let .Some(id) = c.asked.clone() else { return }
+    let all = std.bytes.Bytes.new()
+    host.take_out(client, mut all, 0)
+    while (wire.frame_len(all.view_of(), wire.MAX_FRAME_LEN) ?? { .None }) is .Some(len) {
+        let said = try wire.FromServer.decode(all.view_of()[..len])
+        all.consume(len)
+        let .Ok(.Client(one)) = said else { continue }
+        if became(one) is .Some(how) { return c.says_last(match how { .Ok(_) => answer_of(id, "{}"), .Err(why) => refusal_of(id, why) }, now_ns) }
+    }
+    if host.is_over(client) || host.is_cut(client) { c.leaves(now_ns) }
+}
+
+/// What a message says of the one request that there is.
+priv fn became(said: wire.ToClient) -> Option<Result<(), str>> {
+    match said {
+        .AppliedOk(_) | .Done(_) => .Some(.Ok(())),
+        .Failed(no) => .Some(.Err(no.message.clone())),
+        .Detached(why) => .Some(.Err(why.message.clone() ?? "the server lets nobody ask now")),
+        _ => .None,
+    }
+}

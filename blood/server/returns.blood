@@ -1,0 +1,114 @@
+/// Requests to a block whose program is on its way back: it went and starts again, or had run when an earlier server
+/// ended, or has just begun to run it. They wait for it a short while, as opening a block does. Only what no program was ever given waits. What one had
+/// may have been done, and who asked hears that nobody knows.
+namespace phuxd
+
+/// So long a request waits for it at most.
+priv const RETURNS_NS: u64 = 10_000_000_000
+/// How many wait for one block, and how many bytes more than one of them may have.
+priv const MOST_FOR_BLOCK: u64 = 64
+priv const MOST_BYTES_FOR_BLOCK: u64 = 16 * 1024 * 1024
+
+priv struct Asker { number: u32, client: u32, block: wire.BlockKey, ask: wire.FromClient, bytes: u64, since: u64 }
+
+/// In the order in which they came.
+pub struct Returns { priv all: Vec<Asker> = [], priv last: u32 = 0 }
+
+/// What goes to the program of a block: the block, how much it is, and whether it waits though nothing is ahead of it.
+/// What is typed and answered is for now. It only never goes past what the same client asked for before.
+priv fn goes_to_program(ask: wire.FromClient) -> Option<(wire.BlockRef, u64, bool)> {
+    match ask {
+        .BlockRead(m) => if m.to is .Block(at) { .Some((at, m.args.bytes.len(), true)) } else { .None },
+        .BlockCall(m) => if m.to is .Block(at) { .Some((at, m.args.bytes.len(), true)) } else { .None },
+        .SendInput(m) => .Some((m.block, m.input.bytes.len(), false)),
+        .AskAnswer(m) => .Some((m.block, 0, false)),
+        _ => .None,
+    }
+}
+
+/// Whether it can be asked any moment: its program is on its way or has not yet said what it has, or its run begins, or
+/// begins again as it ended with its program.
+priv fn Host.is_coming_back(h: Host, key: wire.BlockKey) -> bool {
+    let .Some(row) = h.m.blocks.get_cloned(key) else { return false }
+    let .Some(run) = row.run else { return false }
+    if !(row.home is .Here) || run.stop is .Some(_) { return false }
+    run.state == .Starting || state.may_run(run.state) && h.program_returns(row.made_by.creator) || !state.is_open(run.state) && h.begins_soon(key, run.id, row.made_by.creator)
+}
+
+/// The server began to run it again, and nothing has come of that so far.
+priv fn Host.begins_soon(h: Host, key: wire.BlockKey, run: wire.RunId, name: wire.CreatorName) -> bool {
+    if h.starts.runs.contains((key, run)) && (h.has_one(name) || h.program_returns(name)) || h.is_to_be_read(key) { return true }
+    h.calls.all.any { call => if call.what is .Review(r) { r.begins() && r.block == key } else { false } }
+}
+
+/// Whether the request waits. Who may not know of the block hears at once that there is none.
+pub fn Host.waits_for_return(mut h: Host, i: u64, ask: wire.FromClient) -> bool fails { edge.No } {
+    let .Some((at, bytes, may_be_first)) = goes_to_program(ask) else { return false }
+    let client = h.clients[i].id
+    let is_behind = h.returns_wait.all.any { one => one.client == client && one.block == at.block }
+    let is_away = h.is_coming_back(at.block)
+    if !is_behind && !(may_be_first && is_away) || (try h.seen_block(i, at)).is_err() { return false }
+    if h.clients[i].calls >= MOST_CALLS { fail too_many() }
+    let others = h.returns_wait.all.filter { one => one.block == at.block }
+    let heap = bytes
+    for one in others { heap += one.bytes }
+    if others.len() >= MOST_FOR_BLOCK || (!others.is_empty() && heap > MOST_BYTES_FOR_BLOCK) { fail edge.No.new(.ResourceExhausted, "busy", "too many wait already for the program that shows it; nothing was asked of it") }
+    h.clients[i].calls += 1
+    h.returns_wait.last += 1
+    let number = h.returns_wait.last
+    h.returns_wait.all.push(Asker { number, client, block: at.block, ask: ask.clone(), bytes, since: h.now })
+    h.timer(std.num.min(RETURNS_NS, within_of(ask)), .Returns(number))
+    if !is_away { h.hands_over() }
+    true
+}
+
+/// How long who asks wants to wait for all of it.
+priv fn within_of(ask: wire.FromClient) -> u64 {
+    if ask is .BlockCall(m) { if m.within_ms is .Some(ms) { return ms.to_u64() * 1_000_000 } }
+    std.u64.MAX
+}
+
+priv fn Host.take_asker(mut h: Host, number: u32) -> Option<Asker> {
+    let n = h.returns_wait.all.find_index({ one => one.number == number })?
+    let one = h.returns_wait.all.remove(n) ?? { return .None }
+    if h.at(one.client) is .Some(i) { h.clients[i].calls -= 1 }
+    .Some(one)
+}
+
+/// Something changed: whoever waits for a program that is there, or that does not come any more, has their turn. They are
+/// judged as if they asked now, and hear why if there is nobody to ask.
+pub fn Host.looks_who_waits(mut h: Host) {
+    for one in h.returns_wait.all { if !h.is_coming_back(one.block) { h.kept.later.push_back(.Hands(one.number)) } }
+}
+
+/// The same at once, unless a change is on its way.
+pub fn Host.hands_over(mut h: Host) { if !h.returns_wait.is_empty() { h.looks_who_waits(); h.go_on() } }
+
+/// Hands one over, if its program did not go once more meanwhile.
+pub fn Host.hands(mut h: Host, number: u32) {
+    let .Some(was) = (h.returns_wait.all.find { one => one.number == number }) else { return }
+    if h.is_coming_back(was.block) { return }
+    let one = h.take_asker(number) ?? { return }
+    let .Some(i) = h.at(one.client) else { return }
+    let ask = if one.ask is .BlockCall(m) { wire.FromClient.BlockCall(client.BlockCall { within_ms: left_of(m.within_ms, h.now - one.since), ..m.clone() }) } else { one.ask.clone() }
+    if (try h.do_or_hold(i, ask)) is .Err(no) { h.says_no(one.client, ask, no) }
+}
+
+priv fn left_of(within_ms: Option<u32>, waited_ns: u64) -> Option<u32> {
+    .Some((within_ms?).saturating_sub(std.num.min(waited_ns / 1_000_000, std.u32.MAX.to_u64()).to_u32()))
+}
+
+/// It did not come in time. Nobody does it later.
+pub fn Host.did_not_return(mut h: Host, number: u32, why: str = "the program that shows it did not come back in time; nothing was asked of it") {
+    let one = h.take_asker(number) ?? { return }
+    h.says_no(one.client, one.ask, edge.No.new(.Unavailable, AWAY, why))
+}
+
+/// The server ends.
+pub fn Host.nobody_returns(mut h: Host) {
+    for number in [one.number for one in h.returns_wait.all] { h.did_not_return(number, "the server ended before the program that shows it was back; nothing was asked of it") }
+}
+
+/// Who left takes along what they asked.
+pub fn Returns.forget(mut r: Returns, client: u32) { r.all.retain { one => one.client != client } }
+pub fn Returns.is_empty(r: Returns) -> bool { r.all.is_empty() }

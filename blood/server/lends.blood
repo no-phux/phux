@@ -1,0 +1,177 @@
+/// The ssh keys of a client's person, for what runs here (docs/ssh.md#ssh-agent). This server holds none: a request goes to
+/// the client that offered its agent last, and only to list keys or to sign. Whoever asks for the next request offers its
+/// agent, until it leaves.
+namespace phuxd
+
+/// A message as ssh-agent has it, behind the number of the request.
+priv const SSH_AGENT: str = "host.ssh-agent/1"
+/// So long a client has to answer, and so long one waits for a request before it asks again.
+pub const LENDS_NS: u64 = 60_000_000_000
+pub const LONGEST_KEY_MESSAGE: u64 = 256 * 1024
+priv const MOST_LENT: u64 = 64
+/// A block hears so often at most that nobody answered: something in the background may ask every minute.
+priv const NOTES_NS: u64 = 300_000_000_000
+/// The whole of a no.
+pub const KEYS_REFUSED: u8 = 5
+
+/// What a program here asked for.
+priv struct Lent {
+    /// Never used again while this server runs.
+    id: u64,
+    /// The client that is asked.
+    client: u32,
+    block: Option<wire.BlockKey>,
+    message: Vec<u8>,
+    /// The key that is to sign, for the log.
+    key: Option<str>,
+    /// What an answer begins with.
+    expects: u8,
+    until: u64,
+    is_sent: bool = false,
+}
+
+pub struct Lends {
+    /// Where programs here find those keys, if the settings wanted that when this server began.
+    pub at: Option<str> = .None,
+    /// Who offers, the last one behind.
+    priv offers: Vec<u32> = [],
+    priv asked: Vec<Lent> = [],
+    priv nexts: Vec<(u32, u32, u64)> = [],
+    /// When blocks were told that nobody answered.
+    priv noted: Vec<(wire.BlockKey, u64)> = [],
+    /// What to tell the programs.
+    priv answers: Vec<LentAnswer> = [],
+    priv last: u64 = 0,
+}
+
+/// It goes once the line with the number `after` is in the log.
+priv struct LentAnswer { id: u64, body: Vec<u8>, after: u64 }
+
+/// The answers that can go, by the number of the request.
+pub fn Host.takes_key_answers(mut h: Host) -> Vec<(u64, Vec<u8>)> {
+    let (passed, all): (u64, Vec<(u64, Vec<u8>)>) = (h.log.passed(), [])
+    for one in move std.mem.take(mut h.lends.answers) { if one.after > passed { h.lends.answers.push(move one) } else { all.push((one.id, one.body.clone())) } }
+    all
+}
+
+/// Whether one waited only for the log, and can go now.
+pub fn Host.has_key_answer(h: Host) -> bool { let passed = h.log.passed(); h.lends.answers.any { one => one.after <= passed } }
+
+priv fn Host.answers_keys(mut h: Host, id: u64, move body: Vec<u8>, is_logged: bool) {
+    h.lends.answers.push(LentAnswer { id, body, after: if is_logged && h.log.has_writer { h.log.wants_last() } else { 0 } })
+}
+
+pub fn Host.lend(mut h: Host, i: u64, ask: Use) fails { edge.No } {
+    if h.lends.at is .None { fail misasked("this server does not forward ssh-agents: set `[forward] agent = true` there") }
+    let client = h.clients[i].id
+    if ask.method == "host.ssh_next" {
+        if !h.lends.offers.contains(client) { h.lends.offers.push(client); h.logs_lender(client) }
+        h.lends.nexts.push((client, h.waits_for(i, ask, h.method_of(ask.to, ask.method)?), h.now + LENDS_NS))
+        return h.hands_requests()
+    }
+    let said = ask.args.bytes
+    if ask.args.format != SSH_AGENT || said.len() < 8 || said.len() > 8 + LONGEST_KEY_MESSAGE { fail misasked("host.ssh_reply takes a request's number and an answer") }
+    let id = std.bytes.load_u64_be(said, 0)
+    let n = h.lends.asked.find_index({ one => one.id == id && one.client == client && one.is_sent }) ?? { fail misasked("no ssh-agent request $id waits for you") }
+    let one = h.lends.asked.remove(n) ?? { return }
+    // Anything else than what was asked for is a no.
+    let is_right = said.len() > 8 && said[8] == one.expects
+    h.logs_signature(one.key, .Some((client, id)), if is_right { .None } else { .Some("the offering client refused") })
+    h.answers_keys(id, if is_right { said[8..].to_vec() } else { [KEYS_REFUSED] }, one.key is .Some(_))
+    h.say_json(i, ask, "null")
+}
+
+/// A program in `block` asks. Gives the number that its answer will have, unless that is a no already.
+pub fn Host.asks_keys(mut h: Host, block: Option<wire.BlockKey>, message: [u8]) -> Option<u64> {
+    let expects: u8 = match message[0] { 11 => 12, 13 => 14, _ => return .None }
+    let key = signing_key(message)
+    h.drops_offers()
+    if h.lends.offers.is_empty() { return h.says_no_keys(block, key, "no client offers an agent") }
+    let client = h.lends.offers[h.lends.offers.len() - 1]
+    if h.lends.asked.len() >= MOST_LENT { return h.says_no_keys(block, key, "too many requests are waiting") }
+    h.lends.last += 1
+    h.lends.asked.push(Lent { id: h.lends.last, client, block, message: message.to_vec(), key, expects, until: h.now + LENDS_NS })
+    h.hands_requests()
+    .Some(h.lends.last)
+}
+
+/// Nobody could be asked. The no to a signature has a number, as it waits for its line in the log.
+priv fn Host.says_no_keys(mut h: Host, block: Option<wire.BlockKey>, key: Option<str>, why: str) -> Option<u64> {
+    h.notes_unanswered(block, why)
+    h.logs_signature(key, .None, .Some(why.clone()))
+    if key is .None { return .None }
+    h.lends.last += 1
+    h.answers_keys(h.lends.last, [KEYS_REFUSED], true)
+    .Some(h.lends.last)
+}
+
+/// Gives each client that waits what is asked of it.
+priv fn Host.hands_requests(mut h: Host) {
+    let waits: Vec<(u32, u32, u64)> = []
+    for (client, call, until) in std.mem.take(mut h.lends.nexts) {
+        let .Some(n) = (h.lends.asked.find_index { one => one.client == client && !one.is_sent }) else { waits.push((client, call, until)); continue }
+        h.lends.asked[n].is_sent = true
+        h.answered(call, .Ok(wire.Opaque { format: SSH_AGENT, bytes: request_bytes(h.lends.asked[n]) }))
+    }
+    h.lends.nexts = waits
+}
+
+/// The number, the key of the block or zeros, and the message.
+priv fn request_bytes(one: Lent) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    let of = one.block ?? wire.BlockKey { hi: 0, lo: 0 }
+    for n in [one.id, of.hi, of.lo] { out.push_u64_be(n) }
+    out.push_bytes(one.message)
+    std.bytes.Bytes.into_vec(move out)
+}
+
+/// Who is gone, or may not type here any more, is asked nothing.
+priv fn Host.drops_offers(mut h: Host) {
+    let there = [one for one in h.lends.offers if h.may_lend(one)]
+    h.lends.offers = there
+}
+
+priv fn Host.may_lend(h: Host, client: u32) -> bool { if h.at(client) is .Some(i) { h.lacks_on(i, needs(.Input), .Host, "lend keys here") is .None } else { false } }
+
+/// Ends what waits for a client that is gone, and what waited long enough.
+pub fn Host.settles_lends(mut h: Host) {
+    if h.lends.offers.is_empty() && h.lends.asked.is_empty() && h.lends.nexts.is_empty() { return }
+    h.drops_offers()
+    for one in std.mem.take(mut h.lends.nexts) {
+        if h.now >= one.2 { h.answered(one.1, .Ok(wire.Opaque { format: SSH_AGENT, bytes: [] })) } else if h.calls.has(one.1) { h.lends.nexts.push(one) }
+    }
+    for one in std.mem.take(mut h.lends.asked) {
+        let is_there = h.lends.offers.contains(one.client)
+        if is_there && h.now < one.until { h.lends.asked.push(one.clone()); continue }
+        let why = if is_there { "the offering client did not answer in time" } else { "the offering client disconnected" }
+        h.notes_unanswered(one.block, why)
+        h.logs_signature(one.key, .Some((one.client, one.id)), .Some(why))
+        h.answers_keys(one.id, [KEYS_REFUSED], one.key is .Some(_))
+    }
+}
+
+/// The program that asked is gone, so nobody has to answer.
+pub fn Host.forgets_keys(mut h: Host, id: u64) { h.lends.asked.retain { one => one.id != id } }
+
+/// Those who look at the block hear why it got no key, if its creator has an event for that.
+priv fn Host.notes_unanswered(mut h: Host, block: Option<wire.BlockKey>, why: str) {
+    let .Some(block) = block else { return }
+    let now = h.now
+    h.lends.noted.retain { one => now < one.1 + NOTES_NS }
+    if h.lends.noted.any({ one => one.0 == block }) { return }
+    let .Some(row) = h.m.blocks.get_cloned(block) else { return }
+    let .Some(flavor) = h.flavor_of(block) else { return }
+    if !flavor.events.any({ e => e.name == NOTIFY }) { return }
+    let .Some(run) = row.run else { return }
+    h.lends.noted.push((block, now))
+    let text = std.json.encode("A process here on ${h.name} asked for an ssh key, but $why.")
+    let body = wire.Opaque { format: NOTIFY_BODY, bytes: std.bytes.of_str("{\"title\":\"ssh key request not answered\",\"body\":$text}") }
+    h.reported(creator.Reported { generation: wire.CreatorGeneration { n: 0 }, block, run: run.id, name: NOTIFY, body: .Some(body) })
+}
+
+pub fn Lends.until(l: Lends) -> Option<u64> {
+    let at = NEVER
+    for one in l.nexts { at = std.num.min(at, one.2) }
+    for one in l.asked { at = std.num.min(at, one.until) }
+    if at == NEVER { .None } else { .Some(at) }
+}
