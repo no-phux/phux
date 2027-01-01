@@ -195,7 +195,8 @@ priv fn seen(name: str, way: Result<i32, phux.line.Trouble>, until: u64) -> wire
 priv fn why_not(name: str, no: phux.Refusal) -> str {
     if no.code == "unsupported_server" { return "${no.message}: ${no.remedy}" }
     if no.code == "timeout" { return "it did not answer within ${WITHIN / phux.SECOND} s" }
-    phux.there.why_alone(name, no.message)
+    let why = phux.there.why_alone(name, no.message)
+    if phux.there.is_sign_in(no) { "${why}; ${no.remedy}" } else { why }
 }
 
 /// Every key that is shown, for the fewest letters that tell them apart.
