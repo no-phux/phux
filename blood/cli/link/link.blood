@@ -196,6 +196,17 @@ priv fn Link.read_session(mut l: Link, session: wire.SessionKey) -> wire.Session
     }
 }
 
+/// Every session of this server. One that goes while the others are read is left out.
+pub fn Link.sessions(mut l: Link) -> Vec<wire.SessionView> needs { phux.Io } fails { phux.Refusal } {
+    let host = l.host()?
+    let all: Vec<wire.SessionView> = []
+    for line in host.sessions {
+        if line.host != host.host { continue }
+        match try l.session(line.session.key) { .Ok(s) => all.push(s), .Err(no) => if no.code != "no_such_target" { fail no } }
+    }
+    all
+}
+
 /// Follows a session: from now on `current` has it as it is at that moment.
 pub fn Link.watch(mut l: Link, session: wire.SessionKey) needs { phux.Io } fails { phux.Refusal } {
     if l.watched == .Some(session) && l.seen is .Some(_) { return }
@@ -246,7 +257,12 @@ pub fn Link.read(mut l: Link, block: wire.BlockRef, method: str, args: wire.Opaq
 
 /// The same of the server itself, in JSON. `.None` when it does not answer that to this client.
 pub fn Link.read_host_json(mut l: Link, method: str) -> Result<str, server.Failed> needs { phux.Io } fails { phux.Refusal } {
-    match try l.ask_block(.Host, method, wire.Opaque { format: "host.json/1", bytes: std.bytes.of_str("{}") }) {
+    l.read_host_with(method, "{}")?
+}
+
+/// The same, with what the method is asked.
+pub fn Link.read_host_with(mut l: Link, method: str, args: str) -> Result<str, server.Failed> needs { phux.Io } fails { phux.Refusal } {
+    match try l.ask_block(.Host, method, wire.Opaque { format: "host.json/1", bytes: std.bytes.of_str(args) }) {
         .Ok(answer) => .Ok(std.text.from_utf8(answer.bytes) ?? { fail refusal(.Nonsense("it is not text")) }),
         .Err(.Refused(no)) => .Err(no),
         .Err(why) => fail refusal(why),

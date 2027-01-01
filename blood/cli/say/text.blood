@@ -44,6 +44,20 @@ pub fn shell_word(word: str) -> str {
     if safe { word.clone() } else { "'${word.replace("'", "'\\''")}'" }
 }
 
+/// A command for a person to read. Each word stays one, and nothing in it can act on their terminal.
+pub fn command_line(words: Vec<str>) -> str { std.text.join([one_word(w) for w in words], " ") }
+
+priv fn one_word(word: str) -> str {
+    let body = ""
+    for c in word.chars() {
+        if c == 0x5c { body.push("\\\\") }
+        else if c == 0x27 { body.push("'\\''") }
+        else if std.text.is_term_hazard(c) { body.push("\\u{"); std.text.push_hex_u64(mut body, c.to_u64(), 1); body.push("}") }
+        else { body.push_scalar(c) }
+    }
+    if body.is_empty() || body.contains(" ") || body.contains("\t") { "'${body}'" } else { body }
+}
+
 /// A folder with `~` for the person's own.
 pub fn home_relative(dir: str) -> str needs { std.sys.Env } {
     let (text, home) = (printable(dir), std.sys.Env.var("HOME") ?? "")

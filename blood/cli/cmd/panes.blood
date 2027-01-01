@@ -14,6 +14,7 @@ pub enum Panes {
     @Family(with: true) Slot(phux.slot.Slot),
     Lock(phux.lock.Lock),
     Unlock(phux.lock.Unlock),
+    Reopen(phux.reopen.Reopen),
 }
 
 pub fn Panes.run(c: Panes, mut out: Out) -> u8 needs { Io } fails { Refusal } {
@@ -29,5 +30,6 @@ pub fn Panes.run(c: Panes, mut out: Out) -> u8 needs { Io } fails { Refusal } {
         .Slot(one) => phux.slot.run(one, mut out)?,
         .Lock(one) => phux.lock.lock(one, mut out)?,
         .Unlock(one) => phux.lock.unlock(one, mut out)?,
+        .Reopen(one) => phux.reopen.run(one, mut out)?,
     }
 }

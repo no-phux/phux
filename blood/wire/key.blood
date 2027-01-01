@@ -41,10 +41,12 @@ priv fn halves_text(hi: u64, lo: u64) -> str {
 @derive(Copy, Eq, Show)
 pub struct Digest { pub bytes: [u8; 32] }
 
+/// As records write it: base32.
+pub fn Digest.from_text(text: str) -> Digest fails { Fault } { Digest { bytes: thirty_two(from_base32(text, 32, "a digest")?, "a digest")? } }
+
 impl Part for Digest {
     fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
-        let text = part<str>(n, mut r)?
-        Digest { bytes: thirty_two(from_base32(text, 32, "a digest")?, "a digest")? }
+        Digest.from_text(part<str>(n, mut r)?)?
     }
     fn write(x: Self, mut out: std.bytes.Bytes) { std.json.push_str(mut out, to_base32(x.bytes)) }
 }

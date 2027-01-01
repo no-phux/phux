@@ -45,24 +45,46 @@ priv fn tab_called(s: wire.SessionView, name: str) -> wire.TabKey fails { phux.R
 }
 
 pub fn Thing.close(t: Thing) -> wire.Op {
-    let target: wire.CloseTarget = match t { .Session(k) => .Session(k), .Tab(k) => .Tab(k), .Block(k) => .Block(k) }
-    .Close(wire.OpClose { target, undo_for_ms: 0, only_if_empty: false, force: true })
+    .Close(wire.OpClose { target: target_of(t), undo_for_ms: 0, only_if_empty: false, force: true })
+}
+
+/// Closes it only if nothing in it runs.
+pub fn Thing.close_if_empty(t: Thing) -> wire.Op {
+    .Close(wire.OpClose { target: target_of(t), undo_for_ms: 0, only_if_empty: true, force: false })
+}
+
+priv fn target_of(t: Thing) -> wire.CloseTarget { match t { .Session(k) => .Session(k), .Tab(k) => .Tab(k), .Block(k) => .Block(k) } }
+
+/// What a close takes away.
+pub fn closed(t: wire.CloseTarget) -> Thing { match t { .Session(k) => .Session(k), .Tab(k) => .Tab(k), .Block(k) => .Block(k) } }
+
+/// `session ` or `tab ` before a key, which says by itself not what it is of.
+pub fn Held.kind(h: Held, target: str) -> str {
+    if !target.starts_with("^") { return "" }
+    match h.thing { .Session(_) => "session ", .Tab(_) => "tab ", .Block(_) => "" }
+}
+
+/// The blocks of a session in the order of their keys, which never changes.
+pub fn by_key(s: wire.SessionView) -> Vec<wire.BlockView> {
+    let all = s.blocks.clone()
+    all.sort_by_key({ b => b.block.key })
+    all
 }
 
 /// The blocks that end with it: its own and those bound to them. One that is only borrowed stays, unless it is the
 /// one that was named.
-pub fn Held.ends(h: Held) -> u64 {
+pub fn Held.ends(h: Held) -> Vec<wire.BlockView> {
     let s = h.view
     let own: Vec<wire.BlockKey> = match h.thing {
         .Session(_) => [b.block.key for b in s.blocks],
         .Tab(k) => blocks_of(s, k),
         .Block(k) => [k],
     }
-    let ends: u64 = 0
-    for b in s.blocks {
+    let ends: Vec<wire.BlockView> = []
+    for b in by_key(s) {
         if !is_bound_to(s, b, own) { continue }
         let elsewhere = b.block.borrowed || b.block.home is .Unmatched(_)
-        if !elsewhere || h.thing == Thing.Block(b.block.key) { ends += 1 }
+        if !elsewhere || h.thing == Thing.Block(b.block.key) { ends.push(b.clone()) }
     }
     ends
 }

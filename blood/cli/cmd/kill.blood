@@ -60,9 +60,8 @@ pub fn run(c: Kill, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refu
             fail no
         },
     }
-    let ends = held.ends()
-    let kind = if !target.starts_with("^") { "" } else { match held.thing { .Session(_) => "session ", .Tab(_) => "tab ", .Block(_) => "" } }
-    out.confirm(c.yes, "kill ${kind}${typed}${several(ends)}${c.remote.there()}")?
+    let ends = held.ends().len()
+    out.confirm(c.yes, "kill ${held.kind(target)}${typed}${several(ends)}${c.remote.there()}")?
     let op = held.thing.close()
     let done = match operation { .Some(o) => try l.change_as(o, op, []), .None => try l.change(op, []) }
     if done is .Err(no) { fail l.numbered(no, held.view) }
