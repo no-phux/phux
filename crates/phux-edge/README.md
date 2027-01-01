@@ -32,8 +32,10 @@ read, anything else wrong with it refuses that connection alone: its descriptor 
 [`words/`](words) has examples for both directions, good and bad, and what becomes of each: `taken`, `refused` (that
 connection) or `ends` (the edge). The tests of both sides read them. A new word goes in there first.
 
-`phuxd` starts it as `phux-edge --socket PATH [--listen ADDR] [--quic ADDR] [--connect RELAY] [--resume]`. `PATH` is
-its own socket, from which the edge knows whether phux 1.x has the ports. The others are as `phuxd` got them, and
+`phuxd` starts it as `phux-edge --socket PATH [--listen ADDR] [--quic ADDR] [--connect RELAY] [--phux PROGRAM]
+[--resume]`. `PATH` is its own socket, from which the edge knows whether phux 1.x has the ports. `PROGRAM` is `phux`,
+which keeps the mail and claims of computers that joined this one. Without it they have none: the edge does not look
+for it. The others are as `phuxd` got them, and
 `--resume` is there after an upgrade: then an address that can't be had is no reason to end. `--hub` is not passed on, as
 the computers that are linked are always reached. It reads the person's config and the machine's policy itself. Where they
 do not allow a start, or an argument can't be read, it ends before its first line, with a status that is not 0 and the
@@ -162,7 +164,7 @@ which is `null` when it did not.
 
 | To the edge | What it does, and says |
 | --- | --- |
-| `{"blocks": {"host": KEY, "there": [KEY, …]}}` | Right behind the greeting: every block that this host has, with those that were closed and can still come back. Whoever was invited to one that is not there has nothing left, and nobody has who was invited by a store that was here before. Where that does not fit in a line `phuxd` leaves it out, and never a part of it: then nobody is ended. |
+| `{"blocks": {"host": KEY, "there": [KEY, …]}}` | Right behind the greeting: every block that this host has, with those that were closed and can still come back. Whoever was invited to one that is not there has nothing left, and nobody has who was invited by a store that was here before. Where they do not fit in a line, `there` is `null` and never a part of them: then nobody is ended by it, but the rest holds. |
 | `{"links_end": KEY}` | The block is gone for good. So are the browser links to it, and whoever was invited to nothing else. |
 | `{"listeners": null, "ask": 3}` | `{"listeners": […], "ask": 3}`, as `phux status` shows them. Without a number the edge says it after each change. Only the answer has the replies that lately could not leave this computer: those change all the time. |
 | `{"computers": null, "ask": 3}` | `{"computers": […], "why": null, "ask": 3}`: what runs on each computer that is linked, or why it is away. It takes 3 s at most. Where there is too much for a line, the computers with the most are named without it, and `why` in each says so. |

@@ -161,6 +161,13 @@ pub(super) fn fitting(ask: u64, mut computers: Vec<Computer>) -> ToServer {
                 most.view = None;
                 most.why = Some("there is too much to list".to_owned());
             }
+            _ if answer.line().is_none() => {
+                return ToServer::Computers {
+                    ask,
+                    computers: Vec::new(),
+                    why: Some("too many computers are linked to list them".to_owned()),
+                };
+            }
             _ => return answer,
         }
     }

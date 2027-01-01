@@ -3,6 +3,7 @@
 mod edge;
 mod hands;
 mod seen;
+mod start;
 mod words;
 
 use std::error::Error;

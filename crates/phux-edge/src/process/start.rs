@@ -7,7 +7,6 @@ use std::os::fd::{AsFd, OwnedFd};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use phux_config::instance;
 use phux_config::machine_policy::MachinePolicy;
 use rustix::net::sockopt;
 use rustix::net::{AddressFamily, SocketType};
@@ -31,6 +30,8 @@ pub(super) struct Asked {
     pub(super) listen: Option<SocketAddr>,
     pub(super) quic: Option<SocketAddr>,
     pub(super) connect: Option<String>,
+    /// The program `phux`, which keeps the mail and claims of this computer.
+    pub(super) phux: Option<PathBuf>,
     /// The server goes on after an upgrade.
     pub(super) resumes: bool,
 }
@@ -51,6 +52,7 @@ impl Asked {
                 "--listen" => asked.listen = Some(address(&name, value()?)?),
                 "--quic" => asked.quic = Some(address(&name, value()?)?),
                 "--connect" => asked.connect = Some(text(&name, value()?)?),
+                "--phux" => asked.phux = Some(value()?.into()),
                 "--resume" => asked.resumes = true,
                 _ => return Err(format!("`{name}` is not known")),
             }
@@ -173,7 +175,7 @@ fn run(asked: Asked, (words, hands): (OwnedFd, OwnedFd)) -> Result<Ended, String
         .build()
         .map_err(|why| why.to_string())?;
     let socket = asked.socket;
-    let around = around(&socket)?;
+    let around = around(&socket, asked.phux)?;
     let comes_first = Box::new(move || -> IsBehind {
         let socket = socket.clone();
         Box::new(move || one_is_beside(&socket))
@@ -187,20 +189,17 @@ fn run(asked: Asked, (words, hands): (OwnedFd, OwnedFd)) -> Result<Ended, String
         .map_err(|why: io::Error| why.to_string())
 }
 
-fn around(socket: &Path) -> Result<Around, String> {
-    let program = instance::running_executable().map(|edge| edge.with_file_name("phux"));
+pub(super) fn around(socket: &Path, phux: Option<PathBuf>) -> Result<Around, String> {
+    if phux.is_none() {
+        tracing::warn!("joined computers have no mail or claims here: there is no `--phux`");
+    }
     Ok(Around {
         socket: socket.to_owned(),
         dir: crate::place::dir_of(socket).map_err(|why| why.to_string())?,
         linked: SatelliteSource::of_the_config(),
         uplinks: Some(crate::asked::uplink_source()),
         ssh: ServerEnv::from_process().ssh_program(),
-        work_store: program
-            .inspect_err(
-                |why| tracing::error!(%why, "joined computers have no mail or claims here"),
-            )
-            .ok()
-            .map(crate::asked::work_store),
+        work_store: phux.map(crate::asked::work_store),
     })
 }
 

@@ -20,17 +20,18 @@ impl Edge {
         let Some((registry, tokens)) = self.records() else {
             return;
         };
-        let there = blocks.there.iter();
-        let there: BTreeSet<_> = there
-            .map(|block| BlockKey::from_bytes(*block.as_bytes()))
-            .collect();
+        let key = |block: &phux_protocol::v2::BlockKey| BlockKey::from_bytes(*block.as_bytes());
+        let there = blocks.there.as_ref();
+        let there: Option<BTreeSet<_>> = there.map(|there| there.iter().map(key).collect());
         let dir = self.0.dir.clone();
         // It writes files, and nobody waits for it: what they had is gone.
         tokio::task::spawn_blocking(move || {
             ended(tickets::end_former_guests(&registry, &tokens, &dir, host));
-            ended(tickets::end_guests(&registry, &tokens, host, |block| {
-                !there.contains(&block)
-            }));
+            if let Some(there) = there {
+                ended(tickets::end_guests(&registry, &tokens, host, |block| {
+                    !there.contains(&block)
+                }));
+            }
         });
     }
 

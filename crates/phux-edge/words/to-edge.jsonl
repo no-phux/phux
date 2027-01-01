@@ -19,6 +19,7 @@
 {"to":"edge","then":"ends","why":"a question without a number","line":"{\"door\":{\"port_range\":null,\"linger_secs\":0}}"}
 {"to":"edge","then":"taken","why":"every block there is, after each greeting","line":"{\"blocks\":{\"host\":\"aebagbafaydqqcikbmga2dqpca\",\"there\":[\"aebagbafaydqqcikbmga2dqpca\"]}}"}
 {"to":"edge","then":"taken","why":"a host without blocks","line":"{\"blocks\":{\"host\":\"aebagbafaydqqcikbmga2dqpca\",\"there\":[]}}"}
+{"to":"edge","then":"taken","why":"too many to list, so nobody is ended by it","line":"{\"blocks\":{\"host\":\"aebagbafaydqqcikbmga2dqpca\",\"there\":null}}"}
 {"to":"edge","then":"ends","why":"no host","line":"{\"blocks\":{\"there\":[]}}"}
 {"to":"edge","then":"ends","why":"no list, and without one every guest would go","line":"{\"blocks\":{\"host\":\"aebagbafaydqqcikbmga2dqpca\"}}"}
 {"to":"edge","then":"refused","why":"nobody knows whose it is, and the owner's has more rights","line":"{\"carry\":9,\"fd\":4,\"to\":\"box\",\"request\":1,\"within\":[\"observe@global\"],\"had\":\"AAAA\"}"}

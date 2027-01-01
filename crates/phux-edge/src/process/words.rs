@@ -317,7 +317,9 @@ pub struct Blocks {
     /// Which host that is.
     pub host: HostKey,
     /// All that it has, with those that were closed and can still come back.
-    pub there: Vec<BlockKey>,
+    /// `null`: they are too many for a line.
+    #[serde(deserialize_with = "said")]
+    pub there: Option<Vec<BlockKey>>,
 }
 
 /// A connection of the server's that goes to another computer.
