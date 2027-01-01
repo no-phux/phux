@@ -1,0 +1,334 @@
+/// `[rune]`: the desktop app.
+namespace config
+
+/// `[rune]` table: settings the desktop app otherwise keeps in its own prefs.
+///
+/// A key set here wins over the app's saved choice and cannot be changed
+/// from Settings; an unset key stays the app's to remember.
+@derive(Setting)
+pub struct RuneConfig {
+    /// Theme id, as the theme picker lists them; `""` follows the system.
+    pub theme: Option<str> = .None,
+    /// Terminal text size in points each window starts at.
+    pub font_size: Option<f64> = .None,
+    /// Size of the sidebar, tabs, palette and Settings in percent, 80 to
+    /// 200; the terminal's text keeps `font-size`. 100 when unset.
+    pub interface_size: Option<u16> = .None,
+    /// Terminal font family, or families tried in order before the built-in
+    /// faces: a list, or one string with commas between names. `""` is the
+    /// built-in face.
+    pub font_family: Option<Families> = .None,
+    /// How much Liquid Glass shows through the window chrome on macOS, in
+    /// percent: 0 is solid, 100 the most the chrome allows. 0 when unset.
+    pub glass: Option<u8> = .None,
+    /// The sidebar's width in points, 160 to 480. Unset, it follows the
+    /// window: about a quarter of its width, 208 to 264. Dragging the
+    /// sidebar's edge sets it too; this key wins when a window opens.
+    pub sidebar_width: Option<f64> = .None,
+    /// Post desktop notifications for agents that need attention.
+    pub notifications: Option<bool> = .None,
+    /// Which Option keys send Meta (Esc-prefixed) instead of composing
+    /// characters: `"off"`, `"both"`, `"left"` or `"right"`. `true` is
+    /// `"both"` and `false` is `"off"`. Off when unset.
+    pub option_as_meta: Option<OptionKeys> = .None,
+    /// Copy a selection to the clipboard as soon as it is made.
+    pub copy_on_select: Option<bool> = .None,
+    /// The wheel over a full-screen program that doesn't use the mouse sends
+    /// arrow keys, unless the program resets DEC 1007. On when unset.
+    pub wheel_arrows: Option<bool> = .None,
+    /// A mouse wheel's notches and Page Up/Down ease through history point
+    /// by point instead of landing whole rows; Reduce Motion lands them
+    /// whole either way. On when unset.
+    pub smooth_scroll: Option<bool> = .None,
+    /// Trackpad gestures over the panes: spread two fingers over a pane to
+    /// zoom it and pinch to restore it, double-tap with two fingers to
+    /// toggle zoom, and swipe sideways from the sidebar's edge to show or
+    /// hide it. On when unset.
+    pub trackpad_gestures: Option<bool> = .None,
+    /// What the sidebar and title bar sit on: `"flat"` (the theme's colour,
+    /// the default), `"gradient"` or `"image"` (the picture `ground-image`
+    /// names).
+    pub ground: Option<GroundStyle> = .None,
+    /// The picture the `"image"` ground draws, scaled to cover the window:
+    /// a path to a PNG, JPEG, WebP or GIF; `~/` is your home folder.
+    pub ground_image: Option<str> = .None,
+    /// The corner of the panes where toasts, an agent's question and update
+    /// notices stack: `"bottom-left"`, `"bottom-right"` (the default),
+    /// `"top-left"` or `"top-right"`.
+    pub notifications_corner: Option<NoticeCorner> = .None,
+    /// With the sidebar folded, a pointer resting on the window's left edge
+    /// brings it out over the panes. On when unset.
+    pub sidebar_hover_peek: Option<bool> = .None,
+    /// A pointer resting on a tab shows a card of what runs in it. On when
+    /// unset.
+    pub tab_previews: Option<bool> = .None,
+    /// With the sidebar folded, the title bar stays shown with the tabs in
+    /// it, even with `title-bar = "hover"`. On when unset.
+    pub folded_tabs_shown: Option<bool> = .None,
+    /// Ask before closing a terminal or tab with something running.
+    pub confirm_close: Option<bool> = .None,
+    /// Bold text in ANSI colours 0 to 7 draws in the bright variant, 8 to
+    /// 15, like xterm's `boldColors`. Off when unset; true colour never
+    /// brightens.
+    pub bold_is_bright: Option<bool> = .None,
+    /// The least contrast terminal text may have on its background, as
+    /// WCAG's ratio from 1 to 21, like Ghostty's `minimum-contrast`: dimmer
+    /// text is lightened or darkened until it reads. 1 (off) when unset;
+    /// macOS Increase Contrast raises it to 4.5.
+    pub minimum_contrast: Option<f64> = .None,
+    /// Whether a full-screen program's background fills the pane's padding:
+    /// `"auto"` (beside each row the program colored edge to edge, no cell
+    /// a Powerline glyph), `"always"` (every edge cell's color) or `"off"`.
+    /// `"auto"` when unset.
+    pub padding_color: Option<PaddingColor> = .None,
+    /// Generate palette colours 16 to 255 from the theme, so 256-colour
+    /// programs match it. On when unset; `false` keeps xterm's palette.
+    pub extended_palette: Option<bool> = .None,
+    /// The cursor's shape: `"program"` (whatever the program asks for),
+    /// or `"block"`, `"bar"` or `"underline"`, which win over the program.
+    pub cursor_style: Option<CursorShape> = .None,
+    /// How a cursor the program asked to blink blinks: `"program"` (Ghostty's
+    /// 600 ms), `"off"` (never), `"slow"`, `"normal"`, `"fast"`, or a phase
+    /// in milliseconds, 100 to 2000.
+    pub cursor_blink: Option<CursorBlink> = .None,
+    /// A bar or underline cursor's thickness in points, 0.5 to 4. Unset,
+    /// it is two of the display's pixels.
+    pub cursor_thickness: Option<f64> = .None,
+    /// Round the cursor's corners. Off when unset.
+    pub cursor_rounded: Option<bool> = .None,
+    /// The cursor glides to where it moves instead of jumping; Reduce
+    /// Motion keeps it jumping. Off when unset.
+    pub cursor_smooth: Option<bool> = .None,
+    /// The terminal's line height as a multiple of the text size, 1.0 to
+    /// 2.0; 1.3 when unset.
+    pub line_height: Option<f64> = .None,
+    /// Extra width per cell as a fraction of the text size, -0.2 to 0.5;
+    /// 0 when unset.
+    pub cell_width: Option<f64> = .None,
+    /// The terminal font's weight, 100 to 900; bold text is 300 heavier.
+    /// 400 when unset.
+    pub font_weight: Option<u16> = .None,
+    /// OpenType features for the terminal's text, such as `["zero",
+    /// "cv02", "ss01 0"]`: a four-letter tag, optionally with a value.
+    /// Ligature tags are ignored: monospace text never takes ligatures.
+    pub font_features: Option<Families> = .None,
+    /// macOS: read theme and program colours as Display P3, like Ghostty's
+    /// `window-colorspace = display-p3`, on a wide-colour window. Applies
+    /// at the next launch. Off when unset.
+    pub display_p3: Option<bool> = .None,
+    /// List the session used last first, instead of in the arranged order.
+    pub recent_first: Option<bool> = .None,
+    /// macOS: buttons, switches and focus rings take the accent colour
+    /// picked in System Settings instead of the theme's. Off when unset.
+    pub system_accent: Option<bool> = .None,
+    /// Where the terminal tabs go: `"auto"` in the title bar while the
+    /// sidebar is folded (the sidebar lists them while it shows), `"top"`
+    /// always in the title bar, `"bottom"` under the panes, or `"hidden"`.
+    pub tab_bar: Option<TabBar> = .None,
+    /// The title bar: `"shown"`, `"hover"` (hidden until the pointer reaches
+    /// the window's top edge) or `"hidden"`.
+    pub title_bar: Option<TitleBar> = .None,
+    /// How the window's springs move: `"natural"` (the default), `"snappy"`
+    /// (a fifth quicker, the same bounce) or `"off"` (every change
+    /// lands at once, as the system's Reduce Motion does).
+    pub motion: Option<MotionStyle> = .None,
+    /// The display a new window opens on: `"current"` (where the window was
+    /// when it closed; New Window, beside the window in front), `"mouse"`
+    /// (the one under the pointer) or `"main"`.
+    pub new_window_screen: Option<NewWindowScreen> = .None,
+    /// Global chord that shows and hides the quick terminal, such as
+    /// `"ctrl+backquote"`; unset or `"none"` leaves it off.
+    pub quick_terminal: Option<str> = .None,
+    /// The quick terminal's height as a fraction of the display's, 0.2 to
+    /// 0.9; 0.4 when unset.
+    pub quick_terminal_size: Option<f64> = .None,
+    /// The display edge the quick terminal drops from: `"top"` or `"bottom"`.
+    pub quick_terminal_edge: Option<QuickTerminalEdge> = .None,
+    /// macOS: keep the quick terminal out of screen sharing, recordings and
+    /// screenshots. On when unset.
+    pub quick_terminal_private: Option<bool> = .None,
+    /// macOS: an icon in the menu bar with how many agents wait on you, and
+    /// a menu of them and your sessions. Off when unset.
+    pub menu_bar_icon: Option<bool> = .None,
+    /// macOS: hold the keyboard away from other apps while you type at a
+    /// password prompt (`sudo`, `ssh`) in the pane in front. On when unset.
+    pub secure_input: Option<bool> = .None,
+    /// Socket of the SSH agent `ssh://` hosts use, such as
+    /// `"~/.1password/agent.sock"`: an app opened from the Dock does not
+    /// see the shell's `SSH_AUTH_SOCK`.
+    pub ssh_agent: Option<str> = .None,
+    /// Markdown renderer argv: UTF-8 Markdown on stdin, plain UTF-8 on stdout.
+    /// `{width}` expands to columns. Unset uses bundled tmd; `[]` shows source.
+    pub markdown_viewer: Option<Vec<str>> = .None,
+    /// The phux session whose ACP agent a tap of the right Command key
+    /// prompts; `"chief"` when unset, `"none"` turns the tap off.
+    pub chief: Option<str> = .None,
+    /// `false` drops the built-in chords: only `[rune.keys]` acts, plus the
+    /// palette and Settings chords until you bind those commands.
+    pub key_defaults: Option<bool> = .None,
+    /// `[rune.activity.<status>]`: what `blocked`, `failed`, `done` and
+    /// `bell` do: `notify`, `badge`, `bounce` and `sound`.
+    pub activity: ActivityConfig = ActivityConfig {},
+    /// Milliseconds after the first key of a `[rune.keys]` sequence before
+    /// a panel lists the keys that can follow; 400 when unset.
+    pub which_key_delay_ms: Option<u64> = .None,
+    /// Milliseconds an answer from the Inbox or a question card waits in the
+    /// app, with Undo (Esc on a desktop), before it is sent; 0 sends at
+    /// once. 1500 when unset, at most 10000.
+    pub answer_hold_ms: Option<u64> = .None,
+    /// `[rune.keys]`: a chord such as `"cmd+shift+d"`, or a sequence such
+    /// as `"ctrl+b>v"`, and the command it runs, or `"none"` to take a
+    /// built-in chord away. `[rune.keys.modes.NAME]` holds a key mode.
+    pub keys: RuneKeys = RuneKeys {},
+}
+
+/// `[rune] ground`: what the window's chrome sits on.
+@derive(Copy, std.Eq, Setting)
+pub enum GroundStyle {
+    /// The theme's ground colour, edge to edge.
+    Flat,
+    /// The theme's ground leaning toward its accent across the window.
+    Gradient,
+    /// A picture under a veil of the theme's ground.
+    Image,
+}
+
+/// `[rune] notifications-corner`: where the notification stack sits.
+@derive(Copy, std.Eq, Setting)
+pub enum NoticeCorner {
+    /// The foot of the panes, on the left.
+    BottomLeft,
+    /// The foot of the panes, on the right.
+    BottomRight,
+    /// The top of the panes, on the left.
+    TopLeft,
+    /// The top of the panes, on the right.
+    TopRight,
+}
+
+/// `[rune] padding-color`: whether a program's background fills the
+/// padding around the grid.
+@derive(Copy, std.Eq, Setting)
+pub enum PaddingColor {
+    /// Beside each row the program colored edge to edge, no cell a
+    /// Powerline glyph: a full-screen program's ground, not a prompt's
+    /// segment.
+    Auto,
+    /// Every edge cell's background, whatever it is.
+    Always,
+    /// The theme's background.
+    Off,
+}
+
+/// `[rune] cursor-style`: the cursor's shape.
+@derive(Copy, std.Eq, Setting)
+pub enum CursorShape {
+    /// Whatever the program asks for.
+    Program,
+    /// A block, whatever the program asks for.
+    Block,
+    /// A bar, whatever the program asks for.
+    Bar,
+    /// An underline, whatever the program asks for.
+    Underline,
+}
+
+/// `[rune] tab-bar`: where the terminal tabs go.
+@derive(Copy, std.Eq, Setting)
+pub enum TabBar {
+    /// In the title bar while the sidebar is folded; while it shows, its
+    /// rows are the tabs.
+    Auto,
+    /// In the title bar.
+    Top,
+    /// Under the panes.
+    Bottom,
+    /// Nowhere; the palette and shortcuts still switch tabs.
+    Hidden,
+}
+
+/// `[rune] title-bar`: whether the band over the panes shows.
+@derive(Copy, std.Eq, Setting)
+pub enum TitleBar {
+    /// Always.
+    Shown,
+    /// While the pointer is at the window's top edge.
+    Hover,
+    /// Never; a thin strip along the top still moves the window.
+    Hidden,
+}
+
+/// `[rune] motion`: how the window's springs move.
+@derive(Copy, std.Eq, Setting)
+pub enum MotionStyle {
+    /// The house springs.
+    Natural,
+    /// The same springs, a fifth quicker.
+    Snappy,
+    /// No motion: every change lands at once.
+    Off,
+}
+
+/// `[rune] new-window-screen`: the display a new window opens on.
+@derive(Copy, std.Eq, Setting)
+pub enum NewWindowScreen {
+    /// Where the window was when it closed, on a display still connected;
+    /// New Window opens beside the window in front.
+    Current,
+    /// The display under the pointer.
+    Mouse,
+    /// The main display.
+    Main,
+}
+
+/// `[rune] quick-terminal-edge`: where the quick terminal opens.
+@derive(Copy, std.Eq, Setting)
+pub enum QuickTerminalEdge {
+    /// Across the top of the display.
+    Top,
+    /// Across the bottom of the display.
+    Bottom,
+}
+
+/// `[rune.activity]`: one table per program status. A key left unset keeps
+/// the app's default, or `[notifications]`' `blocked`, `done` and `sound`
+/// where the terminal UI's table sets them.
+@derive(Setting)
+pub struct ActivityConfig {
+    /// An agent is blocked or asking you something. Notifies, counts on
+    /// the Dock and bounces its icon until you look when unset.
+    pub blocked: Option<ActivityChannels> = .None,
+    /// A command failed. Notifies, counts and bounces the icon once when
+    /// unset.
+    pub failed: Option<ActivityChannels> = .None,
+    /// An agent finished. Notifies and counts when unset.
+    pub done: Option<ActivityChannels> = .None,
+    /// A program rang the bell. Counts when unset; in the pane you are
+    /// looking at, the pane's border flashes and `sound` plays.
+    pub bell: Option<ActivityChannels> = .None,
+}
+
+/// What one status does. Each key left unset keeps the default.
+@derive(Setting)
+pub struct ActivityChannels {
+    /// Post a system notification.
+    pub notify: Option<bool> = .None,
+    /// Count it on the Dock icon's badge.
+    pub badge: Option<bool> = .None,
+    /// Bounce the Dock icon while another app is in front (macOS).
+    pub bounce: Option<bool> = .None,
+    /// Play a sound: `true` for the system's alert sound, a macOS system
+    /// sound's name (`"Glass"`, `"Ping"`), or a path to a sound file.
+    pub sound: Option<ActivitySound> = .None,
+}
+
+/// `[rune.keys]`: chords and sequences, and the key modes beside them.
+@derive(Setting)
+pub struct RuneKeys {
+    /// `[rune.keys.modes.NAME]`: keys that act without their sequence
+    /// while the mode is on. `"enter-mode:NAME"` turns a mode on;
+    /// `"exit-mode"`, or Esc unless the mode binds it, turns it off.
+    pub modes: Named<Named<str>> = Named { all: [] },
+    @config.Setting(rest: true)
+    pub rest: Named<str> = Named { all: [] },
+}

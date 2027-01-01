@@ -1,0 +1,41 @@
+namespace config
+
+test "the terminfo entry is the one of the repository" {
+    provide { std.sys.SystemFs } { assert place.terminfo.SOURCE == checked_in("crates/phux-terminal-api/terminfo/xterm-phux.terminfo")? }
+}
+
+priv fn look(text: str) -> Result<Colors, NoColor> fails { Trouble } { let table = parse(text, "")?; try colors_of(table, false) }
+
+test "what a theme leaves out comes from what it has" {
+    let six = "color1 = \"#c04040\"\ncolor2 = \"#40c040\"\ncolor3 = \"#c0c040\"\ncolor4 = \"#4040c0\"\npurple = \"#c040c0ff\"\ncolor6 = \"#40c0c0\"\n"
+    let .Ok(c) = look("bg = \"#101418\"\nfg = \"#e0e0e0\"\ncursor = \"#123456\"\n${six}")? else { assert false; return }
+    assert !c.is_light && c.get("accent") == c.get("blue") && c.get("cursor") == c.get("foreground")
+    assert c.get("magenta").hex() == "#c040c0" && c.get("bright_red").hex() == "#cd6666" && c.get("brown").hex() == "#606020"
+    assert look("bg = \"#101418\"\nfg = \"#e0e0e0\"\nmode = \" Light\"\n${six}")? is .Ok(l) && l.is_light
+    assert look("bg = \"#101418\"\nfg = \"#e0e0e0\"\n")? is .Err(no) && no.name == "red"
+    assert std.text.fmt_f64_fixed(BLACK.contrast(WHITE), 2) == "21.00"
+}
+
+test "themes of Ghostty and OpenCode are read" {
+    assert from_ghostty("background = fafafa\npalette = 1=#e45649\npalette = 2=red\nfont-size = 14\n")? == "background = \"#fafafa\"\ncolor1 = \"#e45649\"\n"
+    assert (try from_ghostty("font-size = 14\n")) is .Err(_)
+    let hues = "\"error\":\"#f00\",\"success\":\"#0f0\",\"warning\":\"#ff0\",\"info\":\"#00f\",\"secondary\":\"#f0f\",\"accent\":\"#0ff\""
+    let all = from_opencode("{\"defs\":{\"b\":\"#101010\"},\"theme\":{\"background\":{\"dark\":\"b\",\"light\":\"#ffffff\"},\"text\":\"#808080\",\"primary\":\"primary\",${hues}}}")?
+    assert all.len() == 2 && all[0].suffix == "" && all[1].suffix == "-light" && all[0].text.contains("background = \"#101010\"") && !all[0].text.contains("accent")
+    let one = from_opencode("{\"theme\":{\"background\":\"#000\",\"text\":\"#fff\",${hues}}}")?
+    assert one.len() == 1
+    for bad in ["x", "[]", "{}", "{\"theme\":{}}", "{\"dark\":{\"seeds\":{\"neutral\":\"#111\"}}}"] { assert (try from_opencode(bad)) is .Err(_) }
+}
+
+test "a theme that is a link is drawn, and measured as what it leads to" {
+    provide { std.sys.Host } {
+        let dir = std.test.TempDir.new()?
+        defer { dir.close_quiet() }
+        let (real, link) = ("${dir.path()}/kept", "${dir.path()}/colors.toml")
+        std.sys.write_text(real, "bg = \"#101418\"\nfg = \"#e0e0e0\"\ncolor1 = \"#c04040\"\ncolor2 = \"#40c040\"\ncolor3 = \"#c0c040\"\ncolor4 = \"#4040c0\"\npurple = \"#c040c0\"\ncolor6 = \"#40c0c0\"\n")?
+        std.sys.Fs.symlink(real, link)?
+        assert (try config.colors_at(link)).is_ok()
+        std.sys.write_text(real, "#".repeat(65537))?
+        match try config.colors_at(link) { .Ok(_) => assert(false), .Err(no) => assert(no.why.contains("larger than")) }
+    }
+}

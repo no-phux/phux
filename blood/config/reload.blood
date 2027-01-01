@@ -1,0 +1,51 @@
+/// What a server does with a config that it reads again.
+namespace config
+
+/// What `phux config reload` tells.
+pub struct Reread {
+    /// The tables that differ from the config that counts now.
+    pub changed: Vec<str>,
+    /// Why each setting that waits for the next start of the server does.
+    pub waiting: Vec<str>,
+}
+
+/// The tables and keys that the server reads once, when it starts. Everything else counts when the config is read
+/// again, for what opens after it.
+pub fn read_at_start() -> Vec<str> {
+    let .Table { table: root } = Setting.shape<Config>() else { return [] }
+    let whole: Vec<str> = []
+    let parts: Vec<str> = []
+    for key in root.keys {
+        if key.at_start { whole.push(key.name.clone()) }
+        if key.shape is .Table { table } { for k in table.keys { if k.at_start { parts.push("${key.name}.${k.name}") } } }
+    }
+    whole.sort_by { (a: str, b: str) -> std.Ordering => a.cmp(b) }
+    parts.sort_by { (a: str, b: str) -> std.Ordering => a.cmp(b) }
+    whole.append_move(move parts)
+    whole
+}
+
+/// `boot` is what the server started with, `last` what counts now, and `next` what the files say.
+pub fn reread(boot: Config, last: Config, next: Config) -> Reread {
+    let (old, now, new) = (Setting.write(boot), Setting.write(last), Setting.write(next))
+    let changed: Vec<str> = []
+    if new is .Object { keys, .. } { for i in 0..keys.len() { if said_at(now, keys[i]) != said_at(new, keys[i]) { changed.push(keys[i].clone()) } } }
+    changed.sort_by { (a: str, b: str) -> std.Ordering => a.cmp(b) }
+    Reread { changed, waiting: ["${key} is read when the server starts" for key in read_at_start() if said_at(old, key) != said_at(new, key)] }
+}
+
+/// The value at `defaults.shell`, as one text.
+priv fn said_at(value: std.json.Value, key: str) -> str {
+    let held = value.clone()
+    for part in key.split(".") { held = held.get(part) ?? .Null }
+    held.encode()
+}
+
+/// The command that starts a program again in its session `token`, where the person listed one for it.
+pub fn RestoreConfig.resume_argv(r: RestoreConfig, app: str, token: str) -> Option<Vec<str>> {
+    for p in r.program { if p.app == app { return .Some([if word == RESUME_TOKEN { token.clone() } else { word.clone() } for word in p.command]) } }
+    .None
+}
+
+/// Whether what a program asks to be started again with is one that the person trusts.
+pub fn RestoreConfig.trusts(r: RestoreConfig, argv: Vec<str>) -> bool { !argv.is_empty() && r.trust.any({ t => t.command == argv[0] }) }
