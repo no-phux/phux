@@ -208,7 +208,7 @@ pub fn Conn.take_from(mut c: Conn, mut host: Host, now_ns: u64) {
     let .Some(id) = c.client else { return }
     c.holds = host.holds_answer(id)
     if c.words is .Browser { return }
-    if c.waits() <= BEHIND { host.take_out(id, mut c.tx, c.waits()) }
+    host.take_out(id, mut c.tx, c.waits())
     // Who reads nothing gets no time to read the last.
     if host.is_lost(id) { c.gone = true } else if host.is_over(id) || host.is_cut(id) { c.leaves(now_ns) }
 }

@@ -324,6 +324,9 @@ pub fn Host.take_out(mut h: Host, client: u32, mut to: std.bytes.Bytes, on_way: 
     if h.clients[i].out.has_room() && h.views.waits_for(client) { h.caught_up(client) }
 }
 
+/// The client says nothing more, and is still to read all that it asked for.
+pub fn Host.take_rest(mut h: Host, client: u32, mut to: std.bytes.Bytes) { if h.at(client) is .Some(i) { h.clients[i].out.take_rest(mut to, h.log.passed()) } }
+
 /// Whether more goes to a client that has read all it was sent. `take_out` has to be asked, as nothing else may happen.
 pub fn Host.has_for(h: Host, client: u32) -> bool {
     let .Some(i) = h.at(client) else { return false }
@@ -363,8 +366,18 @@ pub fn Client.tell(mut c: Client, events: Vec<server.EventSent>) {
             .None => c.wants.host,
             .Some(session) => c.wants.every_session || c.wants.sessions.contains(wire.SessionOn { host: event.host, session }),
         }
-        if !wanted { continue }
-        c.out.say(event)
+        if wanted { c.out.say(event, subject(event.event.change)) }
+    }
+}
+
+/// These come often, and most from what puts out a lot. So they hold up no letter in another view.
+priv fn subject(change: wire.Open<wire.Change>) -> About {
+    match change {
+        .Known(.Status(c)) => .Block(c.block),
+        .Known(.Unseen(c)) => .Block(c.block),
+        .Known(.Finished(c)) => .Block(c.block),
+        .Known(.Custom(c)) => .Block(c.block),
+        _ => .Any,
     }
 }
 
