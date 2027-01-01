@@ -1,0 +1,29 @@
+/// Which programs of plugins run, as the settings change.
+namespace phuxd
+
+priv fn told_now(mut h: Host) -> Vec<str> { heads(std.mem.take(mut h.starts.tells)) }
+
+test "a plugin that is put back before its program has ended has it again" {
+    provide { std.sys.Host } {
+        let (h, at) = host_with_block()?
+        let name = wire.CreatorName.new("t.web")?
+        let row = h.m.blocks.get_cloned(at.block) ?? { assert false; return }
+        h.m.blocks.insert(at.block, wire.Block { made_by: wire.FlavorRef { creator: name.clone(), ..row.made_by }, ..row })
+        let offer = Offer { name: name.clone(), argv: ["web"] }
+        h.took_offers([offer.clone()])
+        assert told_now(mut h) == ["start t.web"]
+        h.took_offers([])
+        assert told_now(mut h) == ["end t.web"]
+        h.took_offers([offer.clone()])
+        assert told_now(mut h).is_empty()
+        h.program_ended(name, .None)
+        assert told_now(mut h) == ["start t.web"]
+        // One that ends by itself again and again is not started again and again.
+        h.program_ended(name, .None)
+        assert told_now(mut h).is_empty()
+        // And what is gone for good stays gone.
+        h.took_offers([])
+        h.program_ended(name, .None)
+        assert told_now(mut h).is_empty()
+    }
+}

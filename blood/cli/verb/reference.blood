@@ -1,0 +1,37 @@
+/// The page `docs/reference/cli.md`: the long help of every command.
+namespace phux.reference
+
+priv const TOP: str = """
+# Command line
+
+The `--help` text of every `phux` command.
+
+<!--
+GENERATED FILE - do not edit. A unit test byte-compares this page
+against `phux gen-reference-docs` output and fails on any drift, so
+hand edits do not survive. Regenerate with `just docs-gen`.
+-->
+
+One section per command, in the order `phux <command> --help` would print them. The version line and hidden subcommands are left out.
+
+"""
+
+pub fn page(root: phux.Node) -> str {
+    let sections: Vec<str> = []
+    add(root, [], mut sections)
+    "${TOP}\n${std.text.join(sections, "\n")}"
+}
+
+priv fn add(root: phux.Node, path: Vec<u64>, mut out: Vec<str>) {
+    let here = root.at(path)
+    if here.spec.said.hidden { return }
+    out.push("## `${root.words(path)}`\n\n```text\n${phux.Page {}.of(root, path, true).trim_end()}\n```\n")
+    let order: Vec<(str, u64)> = []
+    for i in 0..here.under.len() { order.push((here.under[i].name(), i)) }
+    order.sort_by_key({ o => o.0.clone() })
+    for (_, i) in order {
+        let below = path.clone()
+        below.push(i)
+        add(root, below, mut out)
+    }
+}

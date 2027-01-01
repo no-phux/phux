@@ -81,15 +81,18 @@ priv fn names(all: Vec<wire.FromClient>) -> u64 {
 }
 
 /// Why a client is refused, or an empty text.
-priv fn reason_for(mut h: Host, i: u64, ask: wire.FromClient) -> str {
+priv fn reason_for(mut h: Host, i: u64, ask: wire.FromClient) -> str { refused_as(mut h, i, ask).0 }
+
+/// The reason, and what it is told.
+pub fn refused_as(mut h: Host, i: u64, ask: wire.FromClient) -> (str, str) {
     h.clients[i].out = Out.new()
     h.ask(h.clients[i].id, ask.clone())
     let all = std.bytes.Bytes.new()
     h.clients[i].out.take(mut all)
     while !all.is_empty() {
-        if (first(mut all) ?? { return "what it says can't be read" }) is .Failed(no) { return if no.refusal is .Some(r) { r.reason.clone() } else { "no reason" } }
+        if (first(mut all) ?? { return ("what it says can't be read", "") }) is .Failed(no) { return (if no.refusal is .Some(r) { r.reason.clone() } else { "no reason" }, no.message.clone()) }
     }
-    ""
+    ("", "")
 }
 
 test "no message of one client is done as if another had asked" {

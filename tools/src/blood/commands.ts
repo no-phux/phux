@@ -75,7 +75,7 @@ export const commands: Record<string, Command> = {
     summary: "Lint phux's own Blood; any finding fails, advice too",
     usage: "[--written] [FILE...]",
     help:
-      "Without FILE all of blood/{client,desktop,dev,engine,model,store,wire}. Findings from before this gate\n" +
+      "Without FILE all of blood/{client,config,desktop,dev,engine,model,store,wire}. Findings from before this gate\n" +
       "stand in blood/lint-known.json, which it lowers and never raises. --written is for the hook of an\n" +
       "agent: one FILE, or the hook's JSON on stdin. It is silent unless there are findings, exit 2.",
     async run(args) {
@@ -363,7 +363,7 @@ export const commands: Record<string, Command> = {
   "server-judge": {
     summary: "Run phux's end-to-end tests against another server program",
     usage: "--server PROGRAM [--listed | FILTER]",
-    help: "The program is started wherever a test would start `phux server`, with its arguments and environment (crates/phux/tests/common/runner.rs). Every test in tools/src/blood/server-judge.toml and server-judge-agents.toml has to pass. One that passes and is not listed there is named, unless it also passes with a server that does nothing. --listed runs only the listed ones, FILTER (a nextest filterset) only what it selects.",
+    help: "The program is started wherever a test would start `phux server`, with its arguments and environment (crates/phux/tests/common/runner.rs). Every test in tools/src/blood/server-judge.toml, server-judge-agents.toml and server-judge-plugins.toml has to pass. One that passes and is not listed there is named, unless it also passes with a server that does nothing. --listed runs only the listed ones, FILTER (a nextest filterset) only what it selects.",
     run(args) {
       const { values, positionals } = parseArgs({
         args,

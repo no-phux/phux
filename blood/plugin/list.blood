@@ -1,0 +1,137 @@
+/// The plugins that the config file itself names. Those that come from a layer below it are none of these, and are
+/// never changed here.
+namespace plugin
+
+pub const LIST: str = "plugins"
+/// Adds to those of the layers, where `plugins` takes their place.
+pub const MORE: str = "plugins-append"
+
+/// One entry of one of the two lists.
+@derive(Eq)
+pub struct Entry { pub list: str, pub index: u64, pub manifest: str, pub enabled: bool }
+
+pub fn entries_in(text: str) -> Vec<Entry> {
+    let out: Vec<Entry> = []
+    let whole = toml.parse(text) ?? { return out }
+    for list in [LIST, MORE] {
+        let .Some(.Array(items)) = whole.get(list) else { continue }
+        for i in 0..items.len() {
+            let .Some(manifest) = items[i].get_str("manifest") else { continue }
+            out.push(Entry { list: list.clone(), index: i, manifest, enabled: items[i].get_bool("enabled") ?? true })
+        }
+    }
+    out
+}
+
+pub fn Entry.path(e: Entry, config_path: str) -> str { manifest_path(config.PluginConfigEntry { manifest: e.manifest.clone(), enabled: e.enabled }, config_path) }
+
+/// The entry for the plugin whose manifest is at `manifest`, however either path is written.
+pub fn entry_of(text: str, config_path: str, manifest: str) -> Option<Entry> needs { std.sys.Fs } {
+    for e in entries_in(text) { if place.same(e.path(config_path), manifest) { return .Some(e.clone()) } }
+    .None
+}
+
+/// The entry of an installed plugin: the one that names `previous`, which may be gone, or whose manifest has the id.
+pub fn entry_installed(text: str, config_path: str, id: str, previous: Option<str>, version: str) -> Option<Entry> needs { std.sys.Fs } {
+    for e in entries_in(text) { if is_installed(e.path(config_path), id, previous, version) { return .Some(e.clone()) } }
+    .None
+}
+
+pub fn is_installed(path: str, id: str, previous: Option<str>, version: str) -> bool needs { std.sys.Fs } {
+    if previous is .Some(old) && place.real(old) == place.real(path) { return true }
+    if (try load(path, version)) is .Ok(m) { m.id == id } else { false }
+}
+
+/// With the entry at `e` as it says now.
+pub fn with_entry(text: str, e: Entry) -> str fails { config.Trouble } {
+    let way = "${e.list}[${e.index}]"
+    toml.edit(text, [
+        .Set { path: "${way}.manifest", raw_value: config.toml_text(.Str(e.manifest.clone())), as_string: false },
+        .Set { path: "${way}.enabled", raw_value: if e.enabled { "true" } else { "false" }, as_string: false },
+    ]) catch { _ => fail not_a_list(e.list) }
+}
+
+pub fn without_entry(text: str, e: Entry) -> str fails { config.Trouble } {
+    toml.delete_path(text, "${e.list}[${e.index}]") catch { _ => fail not_a_list(e.list) }
+}
+
+pub fn without_list(text: str, list: str) -> str fails { config.Trouble } {
+    toml.edit(text, [.Del { path: list.clone(), if_exists: true }]) catch { _ => fail not_a_list(list) }
+}
+
+priv fn not_a_list(list: str) -> config.Trouble { trouble("`${list}` must be an array of tables") }
+
+/// With one more entry, behind those that there are and written as they are.
+pub fn with_new(text: str, list: str, manifest: str, enabled: bool) -> str fails { config.Trouble } {
+    let d = toml.parse_cst_bytes_with(std.bytes.of_str(text), .V1_1) catch { toml.Error { msg, .. } => fail trouble(msg) }
+    let said = "manifest = ${config.toml_text(.Str(manifest.clone()))}"
+    for item in d.sections[0].items {
+        let .Entry { entry } = item else { continue }
+        if entry.keys[0].name != list { continue }
+        let .Array { arr } = entry.value else { fail not_a_list(list) }
+        for one in arr.items { if !(one.value is .InlineTable { .. }) { fail not_a_list(list) } }
+        return in_line(text, arr, "{ ${said}, enabled = ${enabled} }")
+    }
+    let (at, has_any): (u64, bool) = (0, false)
+    for s in d.sections {
+        // Another list ends before the sections that follow it.
+        let is_ours = !s.addr.is_empty() && s.addr[0].key == list
+        if is_ours && s.addr[0].aot_index is .None { fail not_a_list(list) }
+        if has_any && !is_ours { continue }
+        if is_ours { has_any = true }
+        at = last_line(s, at)
+    }
+    let gap = if at == 0 { "" } else if text[..at].ends_with("\n") { "\n" } else { "\n\n" }
+    spliced(text, toml.Span { start: at, end: at }, "${gap}[[${list}]]\n${said}\nenabled = ${enabled}\n")
+}
+
+/// Where the last key of a section ends, or its first line when it has none.
+priv fn last_line(s: toml.CstSection, before: u64) -> u64 {
+    let at = std.num.max(before, s.header_line_span.end)
+    for item in s.items { if item is .Entry { entry } { at = entry.line_span.end } }
+    at
+}
+
+priv fn in_line(text: str, arr: toml.CstArray, entry: str) -> str {
+    if arr.items.is_empty() { return spliced(text, arr.span, "[${entry}]") }
+    let last = arr.items[arr.items.len() - 1]
+    let end = last.value_span.end
+    let start = last.value_span.start
+    while start > 0 && (text.byte(start - 1) == ' ' || text.byte(start - 1) == '\t') { start -= 1 }
+    let gap = if start > 0 && text.byte(start - 1) == '\n' { "\n${text[start..last.value_span.start]}" } else { " " }
+    if last.comma_span is .Some(comma) { return spliced(text, toml.Span { start: comma.end, end: comma.end }, "${gap}${entry},") }
+    spliced(text, toml.Span { start: end, end }, ",${gap}${entry}")
+}
+
+/// A manifest as the config names it: from the folder of the config when it is below that.
+pub fn path_said(manifest: str, config_path: str) -> str {
+    let dir = std.path.parent(config_path) ?? "/"
+    if manifest.starts_with("${dir}/") { "./${manifest[dir.len() + 1..]}" } else { manifest.clone() }
+}
+
+/// The text in which the installed plugin `id` is the one at `manifest`, and whether it is on. `enabled` is nothing
+/// when that stays. Nothing where the config does not name it, unless `adds`.
+pub struct Switch { pub id: str, pub manifest: str, pub enabled: Option<bool>, pub previous: Option<str>, pub adds: bool }
+
+pub fn switched(text: str, config_path: str, s: Switch, version: str) -> (str, bool) needs { std.sys.Fs } fails { config.Trouble } {
+    let said = path_said(s.manifest, config_path)
+    if entry_installed(text, config_path, s.id, s.previous, version) is .Some(e) {
+        let on = s.enabled ?? e.enabled
+        return (with_entry(text, Entry { list: e.list.clone(), index: e.index, manifest: said, enabled: on })?, on)
+    }
+    let all = config.load_text(text, config_path, config.Limits {})?.config.plugins
+    for i in 0..all.len() {
+        if !is_installed(manifest_path(all[i], config_path), s.id, s.previous, version) { continue }
+        // It comes from a layer. Adding ours would name it twice, so the file says all of them from now on.
+        let on = s.enabled ?? all[i].enabled
+        let out = without_list(without_list(text, MORE)?, LIST)?
+        for j in 0..all.len() {
+            out = if i == j { with_new(out, LIST, said, on)? } else { with_new(out, LIST, path_said(manifest_path(all[j], config_path), config_path), all[j].enabled)? }
+        }
+        return (out, on)
+    }
+    if !s.adds { return (text.clone(), false) }
+    let on = s.enabled ?? true
+    let whole = toml.parse(text) ?? { return (text.clone(), false) }
+    (with_new(text, if whole.get("extends") is .Some(_) && whole.get(LIST) is .None { MORE } else { LIST }, said, on)?, on)
+}

@@ -1,0 +1,43 @@
+/// Typing for a program, which may have to wait for a person.
+namespace phux.link
+
+/// Nobody may have typed for `ns`, and it waits for that no longer than `patience`.
+@derive(Copy, Eq, Show)
+pub struct Quiet { pub ns: u64, pub patience: u64 }
+
+priv const LOOK: u64 = 200
+
+/// Types `events` into a block, whole or not at all.
+pub fn Link.type_in(mut l: Link, to: Found, events: Vec<phux.events.Event>, quiet: Option<Quiet>) needs { phux.Io } fails { phux.Refusal } {
+    let input = phux.events.packed(events)
+    let ms: Option<u32> = if quiet is .Some(q) { .Some(std.num.min(q.ns / phux.MS, 0xffffffff).to_u32()) } else { .None }
+    let until = if quiet is .Some(q) { std.sys.Clock.now() + q.patience } else { 0 }
+    let run = l.run_of(to)?
+    let (own, is_first) = (operation()?, true)
+    loop {
+        let why = match try l.send_input(own, to.block, input, ms) { .Ok(_) => return, .Err(why) => why }
+        // The same operation again: a server that took it does not type it twice.
+        if why.is_lost() && is_first && !l.socket.is_empty() {
+            is_first = false
+            l.again()?
+            if run is .Some(_) && l.run_of(to)? != run {
+                fail phux.refused("outcome_unknown", "what ran there ended while the server was replaced, and nobody can say whether it got this", "", 1)
+            }
+            continue
+        }
+        if quiet is .None || !is_held(why) { fail refusal(why) }
+        if std.sys.Clock.now() >= until { fail phux.refused("timed_out", "someone kept typing there, so nothing was sent", "", 124) }
+        std.sys.Clock.sleep(std.time.millis(LOOK.to_i64()))
+        own = operation()?
+    }
+}
+
+priv fn is_held(why: phux.line.Trouble) -> bool {
+    let .Refused(no) = why else { return false }
+    if no.refusal is .Some(r) { r.reason == "not_taken" } else { false }
+}
+
+priv fn Link.run_of(mut l: Link, to: Found) -> Option<wire.RunId> needs { phux.Io } fails { phux.Refusal } {
+    let b = view_of(l.session(to.session)?, to.block.block) ?? { return .None }
+    if b.block.run is .Some(r) { .Some(r.id) } else { .None }
+}

@@ -53,7 +53,11 @@ pub fn Host.say_written(mut h: Host, client: u32, request_id: u32, at: wire.Data
     if answer is .Failed(why) { return h.fails(client, request_id, .None, not_written(why)) }
     let .Revision(n) = answer else { return }
     h.done(client, request_id)
-    let revision: Option<u64> = if is_there { .Some(n) } else { .None }
+    h.say_changed(at, key, if is_there { .Some(n) } else { .None })
+}
+
+/// Whoever may read it hears that it is another one now.
+pub fn Host.say_changed(mut h: Host, at: wire.DataAt, key: str, revision: Option<u64>) {
     let news = h.live.data(h.m, at, key, revision)
     for i in 0..h.clients.len() {
         if !h.clients[i].listens() || (try h.data_at(i, at, .Observe, "read it")).is_err() { continue }

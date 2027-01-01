@@ -1,0 +1,352 @@
+/// Regular expressions, which Blood's std does not have: what `--regex` takes, tried on one line at a time. All ways to
+/// match are followed at once, so no pattern can make it slow. Groups match and capture nothing.
+namespace phux.pattern
+
+/// One step. The numbers say how far from it the next ones are.
+priv enum Step {
+    One(Set),
+    Split(i64, i64),
+    Jump(i64),
+    Start,
+    End,
+    Word(bool),
+}
+
+priv struct Set { ranges: Vec<(u32, u32)>, not: bool = false }
+
+pub struct Pattern { priv steps: Vec<Step>, pub text: str }
+
+priv struct Wrong { at: u64, why: str }
+
+impl cli.Value for Pattern {
+    fn kind() -> cli.Kind { .One }
+    fn choices() -> Vec<str> { [] }
+    fn read(move texts: Vec<str>) -> Pattern fails { cli.ValueError } {
+        let text = texts[texts.len() - 1].clone()
+        match try read(text) {
+            .Ok(p) => p,
+            .Err(no) => fail phux.unfit(text, "regex parse error:\n    ${text}\n    ${" ".repeat(no.at)}^\nerror: ${no.why}"),
+        }
+    }
+}
+
+priv struct Reader { chars: Vec<u32>, at: u64 = 0, folds: bool = false }
+
+priv const MOST_STEPS: u64 = 20000
+
+priv fn read(text: str) -> Pattern fails { Wrong } {
+    let r = Reader { chars: phux.scalars(text) }
+    let steps = r.either()?
+    if r.at < r.chars.len() { fail Wrong { at: r.at, why: "unopened group" } }
+    Pattern { steps, text: text.clone() }
+}
+
+priv fn Reader.peek(r: Reader) -> Option<u32> { if r.at < r.chars.len() { .Some(r.chars[r.at]) } else { .None } }
+priv fn Reader.take(mut r: Reader, c: u32) -> bool {
+    if r.peek() != .Some(c) { return false }
+    r.at += 1
+    true
+}
+
+priv fn Reader.either(mut r: Reader) -> Vec<Step> fails { Wrong } {
+    let folded = r.folds
+    let first = r.run()?
+    let out = if r.take('|') {
+        let second = r.either()?
+        let all: Vec<Step> = [.Split(1, first.len().to_i64() + 2)]
+        all.append_cloned(first)
+        all.push(.Jump(second.len().to_i64() + 1))
+        all.append_cloned(second)
+        all
+    } else { first }
+    r.folds = folded
+    out
+}
+
+priv fn Reader.run(mut r: Reader) -> Vec<Step> fails { Wrong } {
+    let out: Vec<Step> = []
+    loop {
+        let next = r.peek()
+        if next is .None || next == .Some('|') || next == .Some(')') { return out }
+        let from = r.at
+        let atom = r.atom()?
+        out.append_cloned(r.repeated(atom, from)?)
+        if out.len() > MOST_STEPS { fail Wrong { at: from, why: "compiled regex exceeds size limit" } }
+    }
+}
+
+priv fn Reader.repeated(mut r: Reader, move atom: Vec<Step>, from: u64) -> Vec<Step> fails { Wrong } {
+    let out = atom
+    loop {
+        let at = r.at
+        let (least, most): (u64, Option<u64>) = if r.take('*') { (0, .None) } else if r.take('+') { (1, .None) } else if r.take('?') { (0, .Some(1)) }
+            else if r.take('{') { r.counted(at)? } else { return out }
+        if at == from { fail Wrong { at, why: "repetition operator missing expression" } }
+        // `*?` takes as little as it can, which is the same when all that is asked is whether it matches.
+        let _ = r.take('?')
+        if (most ?? least) * out.len() > MOST_STEPS { fail Wrong { at, why: "compiled regex exceeds size limit" } }
+        out = times(out, least, most)
+    }
+}
+
+priv fn Reader.counted(mut r: Reader, at: u64) -> (u64, Option<u64>) fails { Wrong } {
+    let least = r.number() ?? { fail Wrong { at, why: if r.peek() is .None { "unclosed counted repetition" } else { "repetition quantifier expects a valid decimal" } } }
+    let most: Option<u64> = .Some(least)
+    if r.take(',') { most = r.number() }
+    if !r.take('}') { fail Wrong { at, why: "unclosed counted repetition" } }
+    if most is .Some(m) && m < least { fail Wrong { at, why: "invalid repetition count range, the start must be <= the end" } }
+    (least, most)
+}
+
+priv fn Reader.number(mut r: Reader) -> Option<u64> {
+    let n: Option<u64> = .None
+    while r.peek() is .Some(c) && c >= '0' && c <= '9' && (n ?? 0) < 100000 {
+        n = .Some((n ?? 0) * 10 + (c - '0').to_u64())
+        r.at += 1
+    }
+    n
+}
+
+priv fn times(atom: Vec<Step>, least: u64, most: Option<u64>) -> Vec<Step> {
+    let out: Vec<Step> = []
+    let long = atom.len().to_i64()
+    for _ in 0..least { out.append_cloned(atom) }
+    let .Some(top) = most else {
+        out.push(.Split(1, long + 2))
+        out.append_cloned(atom)
+        out.push(.Jump(-long - 1))
+        return out
+    }
+    for i in least..top {
+        out.push(.Split(1, (top - i).to_i64() * (long + 1)))
+        out.append_cloned(atom)
+    }
+    out
+}
+
+priv fn Reader.atom(mut r: Reader) -> Vec<Step> fails { Wrong } {
+    let at = r.at
+    let c = r.peek() ?? 0
+    r.at += 1
+    match c {
+        '(' => r.group(at)?,
+        '[' => [.One(r.class(at)?)],
+        '.' => [.One(Set { ranges: [(10, 10)], not: true })],
+        '^' => [.Start],
+        '$' => [.End],
+        '\\' => r.escaped(at)?,
+        '*' | '+' | '?' | '{' => fail Wrong { at, why: "repetition operator missing expression" },
+        _ => [.One(r.exactly(c))],
+    }
+}
+
+priv fn Reader.exactly(r: Reader, c: u32) -> Set {
+    let set = Set { ranges: [(c, c)] }
+    if r.folds { fold(mut set) }
+    set
+}
+
+/// Both cases of its ASCII letters.
+priv fn fold(mut s: Set) {
+    for (a, b) in s.ranges.clone() {
+        let (low, high) = (std.num.max(a, 'a'), std.num.min(b, 'z'))
+        if low <= high { s.ranges.push((low - 32, high - 32)) }
+        let (low, high) = (std.num.max(a, 'A'), std.num.min(b, 'Z'))
+        if low <= high { s.ranges.push((low + 32, high + 32)) }
+    }
+}
+
+priv fn Reader.group(mut r: Reader, at: u64) -> Vec<Step> fails { Wrong } {
+    let folded = r.folds
+    if r.take('?') {
+        if r.take('P') || r.peek() == .Some('<') {
+            if !r.take('<') { fail Wrong { at, why: "unrecognized flag" } }
+            while r.peek() is .Some(c) && c != '>' { r.at += 1 }
+            if !r.take('>') { fail Wrong { at, why: "unclosed capture group name" } }
+        } else {
+            let on = true
+            loop {
+                let c = r.peek() ?? { fail Wrong { at, why: "expected flag but got end of regex" } }
+                r.at += 1
+                match c {
+                    '-' => { on = false },
+                    'i' => { folded = on },
+                    // One line has no others, so these change nothing.
+                    'm' | 's' | 'u' | 'U' => {},
+                    // `(?i)` counts for the rest of what it stands in.
+                    ')' => { r.folds = folded; return [] },
+                    ':' => break,
+                    _ => fail Wrong { at: r.at - 1, why: "unrecognized flag" },
+                }
+            }
+        }
+    }
+    let before = r.folds
+    r.folds = folded
+    let inside = r.either()?
+    r.folds = before
+    if !r.take(')') { fail Wrong { at, why: "unclosed group" } }
+    inside
+}
+
+priv fn Reader.escaped(mut r: Reader, at: u64) -> Vec<Step> fails { Wrong } {
+    let c = r.peek() ?? { fail Wrong { at, why: "incomplete escape sequence, reached end of pattern prematurely" } }
+    r.at += 1
+    match c {
+        'b' => return [.Word(true)],
+        'B' => return [.Word(false)],
+        'A' => return [.Start],
+        'z' => return [.End],
+        _ => {},
+    }
+    if kind(c) is .Some(set) { return [.One(set)] }
+    [.One(r.exactly(r.literal(c, at)?))]
+}
+
+priv fn Reader.literal(mut r: Reader, c: u32, at: u64) -> u32 fails { Wrong } {
+    let is_letter = c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
+    match c {
+        'n' => 10,
+        't' => 9,
+        'r' => 13,
+        'f' => 12,
+        'v' => 11,
+        'a' => 7,
+        'x' => {
+            let wide = r.take('{')
+            let n: u32 = 0
+            let digits: u64 = 0
+            while (wide || digits < 2) && r.peek() is .Some(d) && hex(d) < 16 && digits < 8 { n = n * 16 + hex(d); digits += 1; r.at += 1 }
+            if digits == 0 || wide && !r.take('}') { fail Wrong { at, why: "invalid hexadecimal digit" } }
+            n
+        },
+        _ => if is_letter { fail Wrong { at, why: "unrecognized escape sequence" } } else { c },
+    }
+}
+
+priv fn hex(c: u32) -> u32 { if c >= '0' && c <= '9' { c - '0' } else if c >= 'a' && c <= 'f' { c - 'a' + 10 } else if c >= 'A' && c <= 'F' { c - 'A' + 10 } else { 16 } }
+
+/// `\d`, `\w`, `\s`, and what is none of them.
+priv fn kind(c: u32) -> Option<Set> {
+    match c {
+        'd' | 'D' => .Some(Set { ranges: [('0', '9')], not: c == 'D' }),
+        'w' | 'W' => .Some(Set { ranges: [('0', '9'), ('a', 'z'), ('A', 'Z'), ('_', '_'), (0xaa, 0xaa), (0xb5, 0xb5), (0xba, 0xba), (0xc0, 0x1fff), (0x2c00, 0xd7ff), (0xf900, 0xfffd)], not: c == 'W' }),
+        's' | 'S' => .Some(Set { ranges: [(9, 13), (32, 32), (0x85, 0x85), (0xa0, 0xa0), (0x2000, 0x200a), (0x3000, 0x3000)], not: c == 'S' }),
+        _ => .None,
+    }
+}
+
+priv fn Reader.class(mut r: Reader, at: u64) -> Set fails { Wrong } {
+    let set = Set { ranges: [], not: r.take('^') }
+    let is_first = true
+    loop {
+        let c = r.peek() ?? { fail Wrong { at, why: "unclosed character class" } }
+        let from = r.at
+        r.at += 1
+        if c == ']' && !is_first { break }
+        is_first = false
+        if c == '[' && r.take(':') { named(mut r, mut set, from)?; continue }
+        let low = c
+        if c == '\\' {
+            let e = r.peek() ?? { fail Wrong { at, why: "unclosed character class" } }
+            r.at += 1
+            if kind(e) is .Some(k) { add(mut set, k); continue }
+            low = r.literal(e, from)?
+        }
+        let high = low
+        if r.peek() == .Some('-') && r.at + 1 < r.chars.len() && r.chars[r.at + 1] != ']' {
+            r.at += 1
+            high = r.peek() ?? low
+            r.at += 1
+            if high == '\\' {
+                let e = r.peek() ?? { fail Wrong { at, why: "unclosed character class" } }
+                r.at += 1
+                high = r.literal(e, from)?
+            }
+            if high < low { fail Wrong { at: from, why: "invalid character class range, the start must be <= the end" } }
+        }
+        set.ranges.push((low, high))
+    }
+    if r.folds { fold(mut set) }
+    set
+}
+
+/// What `more` has, or all that it has not.
+priv fn add(mut set: Set, more: Set) {
+    if !more.not { set.ranges.append_cloned(more.ranges); return }
+    let sorted = more.ranges.clone()
+    sorted.sort_by_key({ r => r.0 })
+    let from: u32 = 0
+    for (a, b) in sorted {
+        if a > from { set.ranges.push((from, a - 1)) }
+        from = b + 1
+    }
+    set.ranges.push((from, 0x10ffff))
+}
+
+/// `[:alpha:]`, inside a class.
+priv fn named(mut r: Reader, mut set: Set, at: u64) fails { Wrong } {
+    let name = ""
+    while r.peek() is .Some(c) && c != ':' { name.push_scalar(c); r.at += 1 }
+    if !r.take(':') || !r.take(']') { fail Wrong { at, why: "unclosed character class" } }
+    let ranges: Vec<(u32, u32)> = match name {
+        "alpha" => [('a', 'z'), ('A', 'Z')],
+        "alnum" => [('a', 'z'), ('A', 'Z'), ('0', '9')],
+        "digit" => [('0', '9')],
+        "lower" => [('a', 'z')],
+        "upper" => [('A', 'Z')],
+        "space" => [(9, 13), (32, 32)],
+        "blank" => [(9, 9), (32, 32)],
+        "punct" => [(33, 47), (58, 64), (91, 96), (123, 126)],
+        "xdigit" => [('0', '9'), ('a', 'f'), ('A', 'F')],
+        _ => fail Wrong { at, why: "unrecognized POSIX class" },
+    }
+    set.ranges.append_cloned(ranges)
+}
+
+priv fn Set.has(s: Set, c: u32) -> bool { s.ranges.any({ r => c >= r.0 && c <= r.1 }) != s.not }
+
+priv fn is_word(c: u32) -> bool { if kind('w') is .Some(w) { w.has(c) } else { false } }
+
+/// Whether it matches anywhere in `line`.
+pub fn Pattern.is_in(p: Pattern, line: str) -> bool {
+    let chars: Vec<u32> = phux.scalars(line)
+    let now: Vec<u64> = []
+    let in_now = [false for _ in 0..p.steps.len() + 1]
+    for i in 0..chars.len() + 1 {
+        if p.reach(0, chars, i, mut now, mut in_now) { return true }
+        if i == chars.len() { break }
+        let next: Vec<u64> = []
+        let in_next = [false for _ in 0..p.steps.len() + 1]
+        for at in now {
+            if p.steps[at] is .One(set) && set.has(chars[i]) { if p.reach(at + 1, chars, i + 1, mut next, mut in_next) { return true } }
+        }
+        now = next
+        in_now = in_next
+    }
+    false
+}
+
+/// Notes every step that waits for a character and can be reached from `from` without one. Says whether the end can.
+priv fn Pattern.reach(p: Pattern, from: u64, chars: Vec<u32>, i: u64, mut into: Vec<u64>, mut has: Vec<bool>) -> bool {
+    let todo: Vec<u64> = [from]
+    while !todo.is_empty() {
+        let at = todo.pop() ?? 0
+        if has[at] { continue }
+        has[at] = true
+        if at == p.steps.len() { return true }
+        match p.steps[at] {
+            .One(_) => into.push(at),
+            .Split(a, b) => { todo.push((at.to_i64() + b).to_u64()); todo.push((at.to_i64() + a).to_u64()) },
+            .Jump(a) => todo.push((at.to_i64() + a).to_u64()),
+            .Start => if i == 0 { todo.push(at + 1) },
+            .End => if i == chars.len() { todo.push(at + 1) },
+            .Word(edge) => {
+                let before = i > 0 && is_word(chars[i - 1])
+                let after = i < chars.len() && is_word(chars[i])
+                if (before != after) == edge { todo.push(at + 1) }
+            },
+        }
+    }
+    false
+}

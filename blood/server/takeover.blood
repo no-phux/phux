@@ -57,12 +57,25 @@ priv fn Host.has_run(h: Host, block: wire.BlockKey, id: wire.RunId) -> bool {
 /// process.
 pub fn tries(left: [u8]) needs { Io, std.sys.Random } fails { Refused } {
     let before = can_go_on(left)?
+    // It would go on with less than what the person wants, so first they mend the file.
+    let rules = Rules.first(config.config_path(), .Some(before.memory.clone()))?
+    if rules.is_unknown { fail refused("the settings can't be read: ${rules.unread ?? ""}") }
     let asked = asked_of_parent()? ?? { return }
+    has_edge(asked)?
     let path = store_at(absolute(named_in(asked)))?
     let trial = store.try_in_use(path) catch { why => fail refused(why.text()) }
     let done = try starts_with(trial.path, before.runs, before.memory)
     trial.done()
     done?
+}
+
+/// Nobody could connect from outside without the edge. This program may be a copy that is alone in its folder, and then
+/// the edge has to be where the server was started from.
+priv fn has_edge(asked: Asked) needs { std.sys.Fs, std.sys.Process, Bsd } fails { Refused } {
+    let own = proc_of(std.sys.Process.pid().to_i32())
+    let theirs = if own is .Some(p) { std.sys.Fs.read_link("/proc/${p.up}/exe") ?? "" } else { "" }
+    if (try edge_beside(own_program(), "", asked)) is .Ok(_) { return }
+    let _ = edge_beside(theirs, "", asked)?
 }
 
 /// The arguments of the server that started this process. None where the system does not say them, or if it is no server.
@@ -118,6 +131,7 @@ priv fn steps(fd: i32, asked: Asked, told: std.sync.Channel<Told>) -> Begun need
     for n in open { std.sys.close_on_exec(n) catch { _ => fail refused("$n is no open file") } }
     let named = absolute(named_in(asked))
     if program_before(named, fd) is .Some(program) { let _ = told.send(.Back(program)) }
+    let rules = Rules.first(config.config_path(), .Some(before.memory.clone()))?
     stops_at("read", named)?
     builds(before)?
     stops_at("built", named)?
@@ -136,6 +150,7 @@ priv fn steps(fd: i32, asked: Asked, told: std.sync.Channel<Told>) -> Begun need
     let helper = match move (try greeted_edge(words, named, told)) { .Ok(h) => h, .Err(no) => { trial.failed(); address.lets_go(); fail no } }
     match move (try opens(path, lock, named)) {
         .Ok((kept, host)) => {
+            host.rules = rules
             trial.taken()
             std.os.close_quiet(std.os.from_raw(fd))
             if lock is .Some(n) { std.os.close_quiet(std.os.from_raw(n)) }
@@ -255,7 +270,7 @@ priv fn ends_edge(pid: i32) needs { Ways } {
 /// A test writes the name of a step into a file beside the socket, and what happens there: it fails, hangs, or the process
 /// is gone. Never for the phux that somebody works with.
 priv fn stops_at(step: str, named: str) needs { Io } fails { Refused } {
-    if phux_name() == "phux" { return }
+    if place.profile() == "default" { return }
     let said = std.sys.Fs.read_text("$named.stops") ?? { return }
     if said == "$step fails" { fail refused("a test stops it at `$step`") }
     if said == "$step hangs" { while true { std.sys.Clock.sleep(std.time.nanos(1_000_000_000)) } }

@@ -20,8 +20,9 @@ Tried on 2027-01-01 with the server of this branch in Rust (`0.194.0`, a develop
   `phuxd` beside the installed one is not beside the copy, and could be another one by the time it is needed.
 - It asks that copy four things, and the command line in Blood answers only the first two today: `--version`; `config
   check`; `PHUX_PROBE_BUILD_KIND=1 phux --version` (`release`, or a release refuses); `PHUX_PROBE_UPGRADE_BLOB=1 phux
-  --version` with the file on its input (the four words of `says_version`). To the last one, a program that ends well and says none of them counts as a yes. One that crashes, ends with an error or takes 30 s is a no
-  (`preflight_blob`, `wait_until`), so the trial needs no process of its own around it.
+  --version` with the file on its input (the four words of `says_version`). To the last one, a program that ends well
+  and says none of them counts as a yes. One that crashes, ends with an error or takes 30 s is a no (`preflight_blob`,
+  `wait_until`), so the trial needs no process of its own around it.
 
 ## The ways
 
@@ -35,10 +36,10 @@ Tried on 2027-01-01 with the server of this branch in Rust (`0.194.0`, a develop
 | `phuxd` → Rust 2.0, running | | | `missing field host`: refused, nothing changes | **refused** | nothing |
 | `phuxd` → Rust 2.0, cold | the store | programs | as after any restart | same format, never tried | nothing |
 
-## Where a person can lose something today
+## Where a person could lose something before this
 
 The last step of an upgrade is one `exec`. The terminals belong to that process: if the new program ends after it, every
-program in every terminal ends. `phuxd` still ends there for reasons that are none:
+program in every terminal ends. Before `takeover.blood`, `phuxd` ended there for reasons that are none:
 
 1. `--quic`, `--listen` or `--connect` among the arguments and no edge beside it.
 2. Somebody else has the lock of the socket for 3 s. (Rust goes on without it.)
@@ -84,6 +85,21 @@ An old store is only read, or worked on as a copy, until the step called *for go
 - That must not make two truths. The usual name stays with the old store, always. The one beside it is called
   `v2-TIME.sqlite3`. Such a server refuses to be upgraded, for its next start opens the old store again, and says where
   the other one is, in `phux status` and its log. Nothing is merged or chosen by itself.
+- **Settings that can't be read.** The old program asks `config check` of the new one first, and the trial in c refuses
+  too, unless the file has the settings of before (a `phuxd` leaves them there, Rust doesn't). If the file breaks only
+  between c and e, `phuxd` goes on, and until it can read the settings it takes the least of everything that they can
+  give to somebody else than the owner (`allows_least`), says so in its log, and tells whoever is refused:
+
+  | Setting | Until the file is read again |
+  | --- | --- |
+  | `defaults.approval-max-pending`, `-total` | nothing waits for the owner's yes: what a grant marks with `?` (`?signal`, `?terminate`, `?input`) is refused at once |
+  | `forward.tcp`, `forward.allow` | no port and no socket of this computer is reached |
+  | `forward.agent` | nobody uses the ssh keys of a client |
+  | `restore.on-start`, `program-resume`, `program`, `trust` | no program starts by itself |
+  | plugins | none starts, and none that runs is ended |
+
+  What a grant gives without `?`, and what the machine policy forbids, is not in this file and stays as it is. Mending the
+  file and `phux config reload` ends it.
 - Never two on one store: the lock goes along open and is never free. Never none reachable: the listening socket goes
   along open, and whoever connects meanwhile waits.
 - **Test**: a real server in Rust and the real new program under load (a program that counts, one that gets lines,
@@ -121,9 +137,10 @@ Test: killed at each step, and a start with both programs after each; there and 
 As `came.rs`, `old.rs` and `migrate/` do it: a copy of `org/v1.sqlite3` in a private folder is read, never the file
 itself, and its server is asked nothing. `came-along.json` is written before the store, as today, in the same format.
 This has to work before the switch, as nobody is made to go through Rust 2.0. No way back is needed: 1.x keeps all it
-has. Killed in between, the next start begins the same again. The names of makers that changed (`renamed.rs`) are put right at each start, in one change, but for runs that go on. Tests: the
-stores of published 1.x versions in `crates/phux/tests/server/old-stores`, `server::came`, and a real 1.x server beside.
+has. Killed in between, the next start begins the same again. The names of makers that changed (`renamed.rs`) are put
+right at each start, in one change, but for runs that go on. Tests: the stores of published 1.x versions in `crates/phux/tests/server/old-stores`, `server::came`, and a real 1.x server beside.
 
 ### 5. Copies and restore
 
-`phuxd` copies its store each day, as Rust does. Missing is `phux server restore` with `--from`, `--empty` and `--from-1x` in the command line, as in Rust.
+`phuxd` copies its store each day, as Rust does. Missing is `phux server restore` with `--from`, `--empty` and
+`--from-1x` in the command line, as in Rust.

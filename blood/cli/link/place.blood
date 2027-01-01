@@ -1,0 +1,7 @@
+/// How a person types what this program tells them to. Where the files are is in `place`, of blood/config.
+namespace phux.place
+
+/// How to type a command for the server at `socket`.
+pub fn typed(socket: str, words: str) -> str needs { std.sys.Env, std.sys.Process, std.sys.Fs } {
+    if place.same(socket, place.socket()) { "phux ${words}" } else { "phux --socket ${phux.shell_word(socket)} ${words}" }
+}

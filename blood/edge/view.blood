@@ -103,6 +103,14 @@ pub fn Live.client(mut l: Live, line: wire.ClientLine) -> News {
     l.own(.Client(line.clone()))
 }
 
+/// What blocks say that they do, and who is here.
+pub fn Live.so_far(l: Live) -> Vec<wire.Change> {
+    let out: Vec<wire.Change> = []
+    l.blocks.for_each { block, now => if now.status is .Some(status) { out.push(.Status(wire.ChangeStatus { block, status: status.clone() })) } }
+    l.clients.for_each { _, line => out.push(.Client(line.clone())) }
+    out
+}
+
 pub fn Live.client_gone(mut l: Live, client: u32) -> News {
     let _ = l.shown.remove(client)
     if l.clients.remove(client) is .None { return News.none() }

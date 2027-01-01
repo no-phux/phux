@@ -1,0 +1,150 @@
+/// The words of `phux send-keys`: names of keys, and text.
+namespace phux.keys
+
+priv enum Said { Text, Bytes(Vec<u8>), Key(phux.events.Key) }
+
+/// Names that a key has, the one that it goes by, and its number.
+priv const NAMES: [(str, u32); 26] = [
+    ("Tab", 64), ("BackTab", 64), ("Enter", 58), ("Esc", 120), ("Escape", 120), ("Space", 63), ("Backspace", 53), ("Delete", 68), ("Up", 78),
+    ("Down", 75), ("Left", 76), ("Right", 77), ("Home", 71), ("End", 69), ("PageUp", 74), ("PageDown", 73), ("Insert", 72), ("Return", 58),
+    ("BSpace", 53), ("PPage", 74), ("PgUp", 74), ("NPage", 73), ("PgDn", 73), ("IC", 72), ("DC", 68), ("BTab", 64),
+]
+
+/// Refuses a word that looks like the name of a key and is none.
+pub fn check(words: Vec<str>) fails { phux.Refusal } {
+    for i in 0..words.len() { if words[i].starts_with("--") && !has_space(words[i]) && words[i].len() > 2 && is_ascii_letter(words[i].byte(2)) {
+        fail wrong(i, words[i], "it is a flag, and flags go before TARGET (`phux send-keys ${words[i]} TARGET KEYS...`)")
+    } }
+    for i in 0..words.len() { match try said(words[i]) { .Ok(_) => {}, .Err(no) => fail wrong(i, words[i], no.why) } }
+}
+
+priv fn wrong(i: u64, word: str, why: str) -> phux.Refusal {
+    phux.refused("invalid_key_spec", "key ${i + 1} ('${word}') is not a key: ${why}; nothing was sent",
+        "key names: Enter, Tab, BTab, Escape, Space, BSpace, Up, Down, Left, Right, Home, End, PageUp (PPage), PageDown (NPage), Insert (IC), Delete (DC), F1-F24, each with optional C-/M-/S- prefixes. To type the word itself, use `phux paste`", 2)
+}
+
+/// The words as keys. Text right before Enter goes as a paste, so that what reads there takes it whole.
+pub fn events(words: Vec<str>) -> Vec<phux.events.Event> {
+    let out: Vec<phux.events.Event> = []
+    let r = phux.events.Reader.new()
+    let at: u64 = 0
+    while at < words.len() {
+        match meant(words[at]) {
+            .Bytes(bytes) => { r.feed(bytes, mut out); at += 1; continue },
+            .Key(key) => { r.end(mut out); out.push(.Key(key)); at += 1; continue },
+            .Text => {},
+        }
+        let text: Vec<u8> = []
+        while at < words.len() && meant(words[at]) is .Text { text.append_cloned(std.bytes.of_str(words[at])); at += 1 }
+        let is_sent = at < words.len() && (words[at].lower() == "enter" || words[at].lower() == "return")
+        if is_sent { r.end(mut out); out.push(.Paste(text)) } else { r.feed(text, mut out) }
+    }
+    r.end(mut out)
+    out
+}
+
+priv struct NoKey { why: str }
+
+priv fn meant(word: str) -> Said { said(word) ?? .Text }
+
+priv fn said(word: str) -> Said fails { NoKey } {
+    if word.is_empty() { fail NoKey { why: "an empty argument types nothing" } }
+    let (mods, key) = held(word)
+    if mods == 0 {
+        if bytes_of(word.lower()) is .Some(bytes) { return .Bytes(bytes) }
+        if named(word, 0)? is .Some(k) { return .Key(k) }
+        if mistyped(word) is .Some(why) { fail NoKey { why } }
+        return .Text
+    }
+    if key.is_empty() { fail NoKey { why: "`${word}` names no key after its modifier" } }
+    if key.char_count() == 1 {
+        if key.len() > 1 { fail NoKey { why: "a modifier takes one ASCII character or a key name" } }
+        return .Bytes(typed(key.byte(0), mods)?)
+    }
+    if named(key, mods)? is .Some(k) { return .Key(k) }
+    fail NoKey { why: mistyped(key) ?? "`${key}` is not a key name" }
+}
+
+/// `C-`, `M-` and `S-` in front, and the rest.
+priv fn held(word: str) -> (u16, str) {
+    let mods: u16 = 0
+    let at: u64 = 0
+    while at + 1 < word.len() && word.byte(at + 1) == '-' {
+        let one: u16 = match word.byte(at) { 'c' | 'C' => phux.events.CTRL, 'm' | 'M' => phux.events.ALT, 's' | 'S' => phux.events.SHIFT, _ => 0 }
+        if one == 0 { break }
+        mods |= one
+        at += 2
+    }
+    (mods, word[at..].clone())
+}
+
+priv fn bytes_of(name: str) -> Option<Vec<u8>> {
+    match name {
+        "enter" | "return" => .Some([13]),
+        "tab" => .Some([9]),
+        "escape" | "esc" => .Some([27]),
+        "space" => .Some([32]),
+        "bspace" | "backspace" => .Some([127]),
+        "up" => .Some([27, '[', 'A']),
+        "down" => .Some([27, '[', 'B']),
+        "right" => .Some([27, '[', 'C']),
+        "left" => .Some([27, '[', 'D']),
+        "home" => .Some([27, '[', 'H']),
+        "end" => .Some([27, '[', 'F']),
+        _ => .None,
+    }
+}
+
+priv fn named(name: str, mods: u16) -> Option<phux.events.Key> fails { NoKey } {
+    if function_key(name) is .Some(n) {
+        if n >= 1 && n <= 24 { return .Some(phux.events.Key { code: phux.events.F1 + n.to_u32() - 1, mods }) }
+        if name.starts_with("F") || mods != 0 { fail NoKey { why: "function keys run from F1 to F24" } }
+        return .None
+    }
+    for (known, code) in NAMES {
+        if known.lower() != name.lower() { continue }
+        let back = known == "BackTab" || known == "BTab"
+        let plain: Option<u32> = if code == phux.events.SPACE { .Some(32) } else { .None }
+        return .Some(phux.events.Key { code, mods: if back { mods | phux.events.SHIFT } else { mods }, plain })
+    }
+    .None
+}
+
+priv fn function_key(name: str) -> Option<u64> {
+    if name.len() < 2 || name.byte(0) != 'F' && name.byte(0) != 'f' || !phux.is_digits(name[1..]) { return .None }
+    .Some(std.text.parse_u64(name[1..]) ?? 1000)
+}
+
+priv fn typed(c: u8, mods: u16) -> Vec<u8> fails { NoKey } {
+    let b = if mods & phux.events.SHIFT != 0 && c >= 'a' && c <= 'z' { c - 32 } else { c }
+    if mods & phux.events.CTRL != 0 { b = control(b) ?? { fail NoKey { why: "Ctrl has no control byte for `${std.text.from_scalar(c.to_u32())}`" } } }
+    if mods & phux.events.ALT != 0 { [27, b] } else { [b] }
+}
+
+priv fn control(c: u8) -> Option<u8> {
+    let b = if c >= 'a' && c <= 'z' { c - 32 } else { c }
+    if b >= '@' && b <= '_' { return .Some(b & 31) }
+    match b { '/' => .Some(31), '?' | '8' => .Some(127), '2' => .Some(0), _ => if b >= '3' && b <= '7' { .Some(b - '3' + 27) } else { .None } }
+}
+
+priv fn has_space(word: str) -> bool { word.contains(" ") || word.contains("\t") || word.contains("\n") }
+priv fn is_ascii_letter(b: u8) -> bool { b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' }
+
+/// Why a word is a name with a letter wrong, if it is.
+priv fn mistyped(word: str) -> Option<str> {
+    if word.starts_with("F") && function_key(word) is .Some(_) { return .Some("function keys run from F1 to F24") }
+    if word.byte(0) < 'A' || word.byte(0) > 'Z' || has_space(word) { return .None }
+    for (known, _) in NAMES {
+        if known.len() >= 4 && known.byte(0) == word.byte(0) && is_one_off(word.lower(), known.lower()) { return .Some("one letter off `${known}`") }
+    }
+    .None
+}
+
+/// One letter was left out, added or changed.
+priv fn is_one_off(a: str, b: str) -> bool {
+    let (short, long) = if a.len() < b.len() { (a.clone(), b.clone()) } else { (b.clone(), a.clone()) }
+    if long.len() - short.len() > 1 || a == b { return false }
+    let same: u64 = 0
+    while same < short.len() && short.byte(same) == long.byte(same) { same += 1 }
+    short[if short.len() == long.len() { same + 1 } else { same }..] == long[same + 1..]
+}

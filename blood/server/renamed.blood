@@ -8,9 +8,8 @@ priv const ONCE: str = "sh.phux.page"
 
 /// Who makes it now, if that is another one.
 priv fn maker_of_today(made_by: wire.FlavorRef) -> Option<wire.CreatorName> {
-    let own = own_programs()[0].clone()
-    if made_by.creator.text() != ONCE || base_of(made_by).text() != own.flavor { return .None }
-    .Some(wire.CreatorName.new(own.name) ?? { return .None })
+    if made_by.creator.text() != ONCE || base_of(made_by).text() != "document" { return .None }
+    .Some(wire.CreatorName.new(OWN_DOCUMENTS) ?? { return .None })
 }
 
 /// What an older client asks for by the name that it had.

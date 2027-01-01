@@ -112,13 +112,25 @@ pub struct Host {
     pub reads: Vec<(u32, Piece)> = [],
     /// For the log, which the loop writes.
     pub notes: Vec<str> = [],
+    pub ears: Ears,
+    /// The programs that make blocks and stay when this process is another one, with their numbers.
+    pub goes_along: Vec<(wire.CreatorName, i32)> = [],
+    pub rules: Rules = Rules {},
+    /// The shell of the person.
+    pub shell: str = "/bin/sh",
+    /// The settings are to be read again, and the calls that wait for that.
+    pub rereads: bool = false,
+    pub reloads: Vec<u32> = [],
+    /// The calls that the reading under way is for.
+    pub read_for: Option<Vec<u32>> = .None,
     /// When somebody said that it is ended now and started again right after.
     pub returns: Option<u64> = .None,
 }
 
 pub fn Host.new(move m: state.Model, server: wire.InstanceId, name: str, home: str, seed: [u8; 32], journal: u64) -> Host {
+    let ears = Ears.new(m)
     Host {
-        m, live: edge.Live.new(), server, name: name.clone(), home: home.clone(), at: wire.Stamp { n: 0 }, now: 0, seed,
+        ears, m, live: edge.Live.new(), server, name: name.clone(), home: home.clone(), at: wire.Stamp { n: 0 }, now: 0, seed,
         kept: Kept.new(journal), views: Views.new(), sizes: Sizes.new(), leases: Leases.new(), sent: Sent.new(), calls: Calls.new(), homes: std.BTreeMap.new(), proofs: std.BTreeMap.new(), declared: std.BTreeMap.new(), places: Places.new(),
     }
 }
@@ -226,7 +238,10 @@ pub fn Host.say<M: wire.Message>(mut h: Host, client: u32, message: M) { if h.at
 pub fn Host.done(mut h: Host, client: u32, request_id: u32) { h.say(client, server.Done { request_id }) }
 
 pub fn Host.fails(mut h: Host, client: u32, request_id: u32, operation: Option<wire.OperationId>, no: edge.No) {
-    h.say(client, no.failed(.Some(request_id), operation))
+    let said = no.clone()
+    // The owner can't be asked then, and hears why from whoever wanted it.
+    if no.refusal.reason == "needs_approval" { if h.rules.why_not() is .Some(why) { said.message = why.clone() } }
+    h.say(client, said.failed(.Some(request_id), operation))
 }
 
 /// Nobody is told who did not ask for it.
@@ -253,6 +268,7 @@ pub fn Client.listens(c: Client) -> bool { c.wants.host || c.wants.every_session
 
 pub fn Host.announce(mut h: Host, news: edge.News) {
     if news.is_none() { return }
+    if h.ears.is_wanted { h.ears.hear_all(news.events(h.m, h.live, edge.Viewer.owner(), .None)) }
     for i in 0..h.clients.len() {
         if h.clients[i].listens() { h.clients[i].tell(news.events(h.m, h.live, h.clients[i].viewer, .None)) }
     }

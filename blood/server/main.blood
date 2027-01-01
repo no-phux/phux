@@ -1,12 +1,12 @@
 /// `phuxd`: phux's server, in the place of `phux server`.
 namespace phuxd
 
-priv extern service phuxd.Session { fn setsid() -> i32 = "setsid" }
+priv shareable extern service phuxd.Session { fn setsid() -> i32 = "setsid" }
 
 priv fn say_line(level: str, text: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln("phux: ${level}: ${text}") }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, std.os.Libc, store.Sqlite, store.Disk, std.tasks.PoolTasks, terminal.Sys, phuxd.Session, std.sys.ProcSys, Bsd } { start() }
+    provide { std.sys.Host, std.os.Libc, store.Sqlite, store.Disk, plugin.Carried, std.tasks.PoolTasks, terminal.Sys, phuxd.Session, std.sys.ProcSys, Bsd } { start() }
 }
 
 priv fn start() -> u8 needs { Io, std.sys.Random, phuxd.Session } {
@@ -24,8 +24,14 @@ priv fn start() -> u8 needs { Io, std.sys.Random, phuxd.Session } {
     }
     if asked.daemonize { let _ = phuxd.Session.setsid() }
     for what in asked.without { say_line("info", "server: ${what} is not in this server yet, and it goes on without") }
-    if (try run(asked)) is .Err(no) { say_line("error", "server failed: ${no.why}"); return 1 }
+    if (try run(asked)) is .Err(no) { says_why(no.why); return 1 }
     0
+}
+
+priv fn says_why(why: str) needs { std.sys.Stdio } {
+    if !why.starts_with(BROKEN) { return say_line("error", "server failed: $why") }
+    say_line("error", "server: $why")
+    std.sys.Stdio.eprintln("  hint: run `phux config check`")
 }
 
 /// Another server asks so whether this program can take its place, and gives it what it would leave.
@@ -39,7 +45,7 @@ priv fn says_version() -> u8 needs { Io } {
 }
 
 /// The socket that it is asked to have.
-pub fn named_in(asked: Asked) -> str needs { std.sys.Env, std.os.Libc } { if asked.socket.is_empty() { usual_socket() } else { asked.socket.clone() } }
+pub fn named_in(asked: Asked) -> str needs { std.sys.Env, std.sys.Process, std.sys.Fs } { if asked.socket.is_empty() { place.socket() } else { asked.socket.clone() } }
 
 priv fn run(asked: Asked) needs { Io, std.sys.Random } fails { Refused } {
     // Before anything of this process changes that a program of before would have to live with.
@@ -74,29 +80,40 @@ pub fn Begun.close(move b: Begun) needs { Io } {
 
 priv fn begins(asked: Asked) -> Begun needs { Io, std.sys.Random } fails { Refused } {
     if asked.resume is .Some(fd) { return if asked.anyhow.is_empty() { goes_on(fd, asked)? } else { goes_on_anyhow(fd, asked)? } }
+    if place.guard.in_use_at(place.state_dir()) is .Some(root) { fail Refused { why: "$root is the phux that you use, and this server is in no release: name another with PHUX_PROFILE=dev" } }
     let address = Address.claim(named_in(asked))?
     match try begins_cold(address, asked) { .Ok((edge, kept, host, door)) => Begun { address, door, kept, host, edge }, .Err(no) => { address.leave(); fail no } }
 }
 
 priv fn begins_cold(address: Address, asked: Asked) -> (Vec<str>, store.Store, Host, std.os.Fd) needs { Io, std.sys.Random } fails { Refused } {
+    let rules = Rules.first(config.config_path(), .None)?
     let edge = edge_beside(own_program(), address.path, asked)?
     let (kept, host) = open(address.path)?
+    host.rules = rules
+    for path in others_beside(store_at(address.path) ?? "") { host.notes.push("another server could not use the store once, and what was done in it is in $path") }
     let ready = try { host.registers(mut kept)?; address.listen()? }
     match move ready { .Ok(door) => (edge, kept, host, door), .Err(no) => { kept.close(); fail no } }
 }
 
 priv fn in_place(move begun: Begun, signals: std.sys.SignalWatcher, asked: Asked) needs { Io, std.sys.Random } fails { Refused } {
     let Begun { address, door, kept, host, edge, runs_edge, before } = move begun
-    let shell = std.sys.Env.var_non_empty("SHELL") ?? "/bin/sh"
+    let (rules, notes): (Rules, Vec<str>) = (host.rules.clone(), [])
+    if rules.unread is .Some(why) { notes.push(if rules.is_unknown { "only the least is allowed, as nobody knows what the settings say: $why. Mend them and run `phux config reload`" } else { "the settings stay as they were before the upgrade: $why" }) }
     host.socket = address.path.clone()
     host.program = installed(started_as())
     host.phux = phux_beside(host.program)
-    let settings = terminal.Settings { env: own_env(), shell, version: VERSION, socket: address.path.clone() }
+    let settings = terminal.Settings { env: own_env(), shell: "", version: VERSION, socket: address.path.clone() }
+    rules.panes(mut settings)
+    rules.panes_at_start(mut settings, host.phux, mut notes)
+    host.shell = settings.shell.clone()
+    host.starts.is_known = false
+    host.notes.append_move(move notes)
     let runs: Vec<GoesOn> = []
     if move before is .Some(b) {
         drops_program_copy()
         let Before { runs: left, memory, .. } = move b
         runs = move left
+        host.knows_programs(memory)
         host.was = memory
     }
     let end = try serve(mut host, move kept, move settings, move door, signals, asked.alone_ns, move runs, edge, move runs_edge)
