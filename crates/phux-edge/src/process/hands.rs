@@ -5,8 +5,11 @@
 //! taken for somebody else's. After anything that is not as it has to be, no
 //! descriptor here can be trusted to be the one that was meant.
 
+use std::cell::RefCell;
+use std::collections::VecDeque;
 use std::io;
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
+use std::time::Duration;
 
 use rustix::cmsg_space;
 use rustix::io::Errno;
@@ -17,6 +20,7 @@ use rustix::net::{
 use thiserror::Error;
 use tokio::io::Interest;
 use tokio::net::UnixStream;
+use tokio::time::Instant;
 
 /// Why nothing that is handed over can be believed any more.
 #[derive(Debug, Error)]
@@ -47,12 +51,65 @@ pub enum Astray {
     Io(#[from] io::Error),
 }
 
-/// Hand over `fd` as `number`. Waits for room.
+/// How many copies are kept. Of a server that lives, all are taken within a few
+/// turns of its loop.
+pub const MOST_KEPT: usize = 64;
+/// How long one is kept at most.
+pub const KEPT_FOR: Duration = Duration::from_secs(10);
+
+/// What was handed over, until the other process says that it has it.
+///
+/// macOS may close a socket that is open in nothing but a message on its way,
+/// and whoever has the other end is then cut off. A process that says nothing
+/// uses up no descriptors here: there are only so many, and none for long.
+#[derive(Debug, Default)]
+pub struct Kept(VecDeque<(u64, Instant, OwnedFd)>);
+
+impl Kept {
+    fn keep(&mut self, number: u64, fd: OwnedFd) {
+        if self.0.len() >= MOST_KEPT {
+            self.0.pop_front();
+        }
+        self.0.push_back((number, Instant::now() + KEPT_FOR, fd));
+    }
+
+    /// The other process has that one.
+    pub fn took(&mut self, number: u64) {
+        self.0.retain(|(kept, ..)| *kept != number);
+    }
+
+    /// When the next one is too old.
+    #[must_use]
+    pub fn until(&self) -> Option<Instant> {
+        self.0.front().map(|(_, until, _)| *until)
+    }
+
+    /// Close those that are too old.
+    pub fn ages(&mut self) {
+        let now = Instant::now();
+        while self.until().is_some_and(|until| until <= now) {
+            self.0.pop_front();
+        }
+    }
+}
+
+/// Hand over `fd` as `number`, and keep a copy. Waits for room.
 ///
 /// # Errors
 ///
 /// The other process is gone.
-pub async fn give(hands: &UnixStream, number: u64, fd: BorrowedFd<'_>) -> Result<(), Astray> {
+pub async fn give(
+    hands: &UnixStream,
+    kept: &RefCell<Kept>,
+    number: u64,
+    fd: OwnedFd,
+) -> Result<(), Astray> {
+    send(hands, number, fd.as_fd()).await?;
+    kept.borrow_mut().keep(number, fd);
+    Ok(())
+}
+
+async fn send(hands: &UnixStream, number: u64, fd: BorrowedFd<'_>) -> Result<(), Astray> {
     let bytes = number.to_le_bytes();
     let sent = hands.async_io(Interest::WRITABLE, || {
         let fds = [fd];

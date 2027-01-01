@@ -22,7 +22,7 @@ priv fn Pairs.gives(p: Pairs, number: u64) -> std.os.Fd needs { terminal.Tty } f
     let (mine, its) = std.os.unix_pair_nonblocking()?
     let sent = try terminal.send_hand(p.hands, its, number)
     std.os.close_quiet(move its)
-    if sent is .Err(e) { std.os.close_quiet(move mine); fail e }
+    match move sent { .Ok(copy) => std.os.close_quiet(move copy), .Err(e) => { std.os.close_quiet(move mine); fail e } }
     mine
 }
 
@@ -41,6 +41,8 @@ pub fn Pairs.told(mut p: Pairs) -> str needs { terminal.Tty } {
     let _ = all.read_from_fd_upto(p.words, 65536) ?? 0
     std.text.from_utf8_lossy(all.view_of())
 }
+
+priv fn Pairs.copies(p: Pairs) -> u64 { if p.o.edge is .Some(e) { e.handed.all.len() } else { 0 } }
 
 /// What every edge hears first: the build, and which blocks there are.
 pub fn greeting(h: Host) -> str { "{\"server\":\"$VERSION\"}\n${ToEdge.Blocks { host: h.m.host, there: .Some(h.m.blocks.keys_cloned()) }.line()}\n" }
@@ -186,6 +188,10 @@ test "who goes to another computer is handed over whole, with what it sent and n
             let (fd, number) = terminal.receive_hand(p.hands)?
             std.os.close_quiet(move fd)
             assert number == 1
+            // The copy here goes once that says it has its own.
+            assert p.copies() == 1
+            p.says("{\"took\":1}")
+            assert p.heard(mut h, mut conns) is .Ok(_) && p.copies() == 0
         }
         // Who was taken back in the meantime goes nowhere.
         let p = pairs(mut h)?
@@ -257,7 +263,7 @@ test "who was renewed stays longer, and who asks where it is reached hears it fr
         h.clients[0].out = Out.new()
         h.ask(id, .BlockRead(client.BlockRead { request_id: 9, to: .Host, method: "host.listeners", args: json_of("null") }))
         assert h.clients[0].out.is_empty() && p.heard(mut h, mut conns) is .Ok(_)
-        std.test.assert_eq("it is asked", p.told(), "${greeting(h)}{\"listeners\":null,\"ask\":1}\n")
+        std.test.assert_eq("it is asked", p.told(), "${greeting(h)}{\"took\":1}\n{\"listeners\":null,\"ask\":1}\n")
         // Another's number answers nobody.
         p.says("{\"listeners\":[1],\"ask\":2}")
         assert p.heard(mut h, mut conns) is .Ok(_) && h.clients[0].out.is_empty()

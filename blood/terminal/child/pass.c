@@ -58,7 +58,8 @@ static ssize_t pass(int sock, int *fd, int out) {
 int phux_send_fd(int sock, int fd) { return pass(sock, &fd, 1) == 1 ? 0 : -1; }
 int phux_recv_fd(int sock) { int fd = -1; return pass(sock, &fd, 0) < 0 ? -1 : fd; }
 
-// A descriptor with its number in 8 bytes, little endian. Neither waits.
+// A descriptor with its number in 8 bytes, little endian. Neither waits. Gives a copy, for who sends to keep until the
+// other side has it: macOS may close a socket that is open in nothing but a message on its way.
 int phux_send_hand(int sock, int fd, uint64_t number) {
     uint8_t bytes[8];
     for (int i = 0; i < 8; i++) bytes[i] = (uint8_t)(number >> (8 * i));
@@ -71,10 +72,15 @@ int phux_send_hand(int sock, int fd, uint64_t number) {
     c->cmsg_level = SOL_SOCKET, c->cmsg_type = SCM_RIGHTS, c->cmsg_len = CMSG_LEN(sizeof(int));
     memcpy(CMSG_DATA(c), &fd, sizeof(int));
     if (!is_quiet(sock)) return -1;
+    int copy = fcntl(fd, F_DUPFD_CLOEXEC, 0);
+    if (copy < 0) return -1;
     ssize_t n;
     do n = sendmsg(sock, &m, QUIET | MSG_DONTWAIT); while (n < 0 && errno == EINTR);
-    if (n >= 0 && n != sizeof bytes) errno = EPROTO;
-    return n == sizeof bytes ? 0 : -1;
+    if (n == sizeof bytes) return copy;
+    int why = n < 0 ? errno : EPROTO;
+    close(copy);
+    errno = why;
+    return -1;
 }
 
 // Only one whole descriptor with a whole number counts. Of anything else nothing stays open, and it is EPROTO.
