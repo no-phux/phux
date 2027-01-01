@@ -34,6 +34,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: ./.github/actions/setup-bun
       - name: Install the repository tools
         run: bash packaging/install-release-tools.sh apt-utils createrepo-c
       - name: Build and sign the repositories
@@ -41,8 +42,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PHUX_PACKAGES_GPG_KEY: ${{ secrets.PHUX_PACKAGES_GPG_KEY }}
         run: bash packaging/build-package-repo.sh "$RUNNER_TEMP/site"
-      # Data before the signed indexes that name it, then drop what no
-      # index names. Never "latest": the CLI release is.
+      # People install from these at any moment, so none is ever away. Data before the signed
+      # indexes that name it, and each list next to its index; then drop what no index names.
+      # Never "latest": the CLI release is.
       - name: Publish the repodata release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -55,10 +57,10 @@ jobs:
               --title "Package repositories" \
               --notes "apt and dnf metadata for phux. See docs/install.md#linux-package-repositories."
           fi
-          "$GITHUB_WORKSPACE/.github/again.sh" gh release upload repodata ./*.xml.gz Packages Packages.gz phux.asc phux.repo --clobber
-          "$GITHUB_WORKSPACE/.github/again.sh" gh release upload repodata repomd.xml repomd.xml.asc Release Release.gpg InRelease --clobber
+          bun "$GITHUB_WORKSPACE/tools/main.ts" replace-assets repodata "$PWD"/*.xml.gz "$PWD"/phux.{asc,repo} \
+            "$PWD"/{Packages.gz,Packages,InRelease,Release,Release.gpg,repomd.xml,repomd.xml.asc}
           gh release view repodata --json assets --jq '.assets[].name' | while read -r asset; do
-            [[ -f $asset ]] || gh release delete-asset repodata "$asset" --yes
+            [[ -f $asset ]] || "$GITHUB_WORKSPACE/.github/again.sh" gh release delete-asset repodata "$asset" --yes
           done
 
   # A job's name cannot read a secret, and nobody should take the next job for a published package.
