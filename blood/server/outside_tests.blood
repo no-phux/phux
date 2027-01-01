@@ -82,6 +82,7 @@ test "who comes is let in with the descriptor of its number, and nobody else" {
         ]
         for (hands, lines) in bad { let (may_stay, n) = comes_to(hands.clone(), lines.clone())?; assert !may_stay && n == 0 }
         assert comes_to([1, 2], ["{\"comes\":7,\"fd\":1}", comes(8, 2, who())])? == (true, 1)
+        assert comes_to([1, 2], ["{\"edge\":\"x\",\"comes\":7,\"fd\":1}", comes(8, 2, who())])? == (true, 1)
         assert comes_to([1, 2], [comes(7, 1, who()), comes(7, 2, who())])? == (false, 1)
     }
 }

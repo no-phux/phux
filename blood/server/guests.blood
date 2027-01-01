@@ -29,7 +29,7 @@ pub struct Guest {
 pub struct Misread { pub why: str }
 
 /// How somebody can come.
-priv const WAYS: [str; 5] = ["local", "quic", "wss", "ssh", "iroh"]
+priv const WAYS: [str; 4] = ["local", "quic", "wss", "ssh"]
 priv const FIELDS: [str; 10] = ["id", "kind", "for", "label", "may", "looks", "until", "shows", "transport", "from"]
 /// More than any name has.
 priv const LONGEST: u64 = 1024

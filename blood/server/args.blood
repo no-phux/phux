@@ -20,6 +20,14 @@ pub struct Asked {
     pub without: Vec<str> = [],
 }
 
+/// What the edge at `program` is started with. The computers that are linked are always reached, so it is not told.
+pub fn Asked.edge_args(asked: Asked, program: str, socket: str) -> Vec<str> {
+    let out: Vec<str> = [program.clone(), "--socket", socket.clone()]
+    for one in asked.outside { if one != "--hub" { out.push(one.clone()) } }
+    if asked.resume is .Some(_) { out.push("--resume") }
+    out
+}
+
 /// Why it does not start. `usage` is for a mistake in the arguments.
 @derive(Eq, Show)
 pub struct Refused { pub why: str, pub usage: bool = false }

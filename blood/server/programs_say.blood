@@ -168,7 +168,10 @@ priv fn Host.is_current(h: Host, i: u64, generation: wire.CreatorGeneration) fai
 }
 
 priv fn Host.was_asked(h: Host, i: u64, number: u32) fails { Not } {
-    if number.to_u64() < VIEWS && !h.is_asked(number, h.makers[i].id) { fail not("it was not asked that") }
+    let id = h.makers[i].id
+    // A view that is gone meanwhile asks nothing any more, and nobody hears of that.
+    let is_asked = if number.to_u64() < VIEWS { h.is_asked(number, id) } else { h.draws_for(number.to_u64()).all({ other => other == id }) }
+    if !is_asked { fail not("it was not asked that") }
 }
 
 pub fn Host.is_own(h: Host, i: u64, key: wire.BlockKey) fails { Not } {

@@ -73,6 +73,7 @@ priv fn paired_in(v: std.json.Value) -> Option<Vec<Guest>> fails { Misread } {
 priv fn saw_in(v: std.json.Value) -> str fails { Misread } {
     let saw = v.get_view("audit") ?? { fail Misread { why: "it saw nothing" } }
     exactly_these(saw, ["kind", "actor", "action", "target", "outcome", "detail"], "'audit'")?
+    exactly_these(saw.get_view("actor") ?? std.json.Value.Null, ["credential", "principal", "subject", "on_behalf_of", "transport"], "'actor'")?
     for name in ["kind", "action", "outcome"] { let _ = text_in(saw, name)? }
     saw.encode()
 }
@@ -95,7 +96,7 @@ priv fn listeners_in(v: std.json.Value) -> EdgeWord fails { Misread } {
 pub fn EdgeWord.of(line: [u8]) -> EdgeWord fails { Misread } {
     let v = std.json.Value.parse_bytes(line) ?? { fail Misread { why: "a line is no JSON" } }
     let what = ""
-    for one in ["edge", "comes", "stays", "gone", "paired", "reached", "listeners", "computers", "audit"] { if v.get_view(one) is .Some(_) { what = one.clone(); break } }
+    for one in ["comes", "edge", "stays", "gone", "paired", "reached", "listeners", "computers", "audit"] { if v.get_view(one) is .Some(_) { what = one.clone(); break } }
     if what == "comes" { return comes_in(v)? }
     if what == "listeners" { return listeners_in(v)? }
     let names: [str] = match what { "stays" => ["stays", "until"], "gone" => ["gone", "why"], "reached" => ["reached", "host"], "edge" | "paired" | "computers" | "audit" => [what.clone()], _ => fail Misread { why: "a line says nothing that is known" } }

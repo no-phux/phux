@@ -59,7 +59,7 @@ pub fn Host.step(mut h: Host) {
             .Drawn { at, asked } => h.not_drawn(at, asked, "it was not drawn"),
             .Early { at, asked } => h.waited(at, asked),
             .Lease { block, number } => h.lease_is_over(block, number),
-            .Sent(operation) => h.input_became(operation, .Unknown, .None),
+            .Sent(operation) => h.input_became(operation, .None, .Unknown, .None),
             .Call(number) => h.call_is_lost(number),
             .Prune => h.prunes(),
             .Comes(number) => h.did_not_come(number),

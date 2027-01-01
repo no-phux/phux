@@ -36,7 +36,7 @@ test "each line of the edge is read as the edge means it" {
 test "the edge reads each line that this server says" {
     provide { std.sys.Host } {
         let all = [one.clone() for one in examples()? if one.to == "edge" && one.then == "taken"]
-        let key = wire.BlockKey.from_text(KEY)?
+        let key = wire.BlockKey.from_text("aebagbafaydqqcikbmga2dqpca")?
         let to = client.To { request_id: 1, computer: "box" }
         let said: Vec<str> = [ToEdge.Server.line().replace(VERSION, "BUILD"), ToEdge.Hold(true).line(), ToEdge.Hold(false).line(), ToEdge.Watch(true).line(), ToEdge.Watch(false).line(), ToEdge.Ends("restarting").line(), ToEdge.Ends("stopping").line(), ToEdge.Listeners(3).line(), ToEdge.LinksEnd(key).line()]
         let carried: Vec<(Option<Vec<str>>, str)> = [(.Some(["observe@global"]), "\0\0\0"), (.None, ""), (.Some([]), "\0\0\0")]
