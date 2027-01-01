@@ -99,4 +99,3 @@ pub(crate) fn emit(json: bool, err: &CliError, exit_code: u8) -> ExitCode {
     }
     ExitCode::from(exit_code)
 }
-
