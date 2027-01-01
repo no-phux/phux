@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { countDebt, debtChanges, testSleeps } from "./lint-debt.ts";
+import { countDebt, debtChanges, debtIncreases, testSleeps } from "./lint-debt.ts";
 
 test("counts Rust calls and lint allowances across comments and whitespace", () => {
   const source = String.raw`
@@ -52,4 +52,19 @@ test("compares every metric within its own crate and requires lower budgets to b
     "c expect: 0 → 1",
   ]);
   expect(debtChanges(old, next, true)).toEqual(["a allow: 2 → 3", "c expect: 0 → 1"]);
+});
+
+test("lets a new crate bring along only what the others lost", () => {
+  const row = (unwrap: number) => ({ allow: 0, unwrap, expect: 0, sleep: 0 });
+  expect(debtIncreases({ a: row(5) }, { a: row(2), b: row(3) })).toEqual([]);
+  expect(debtIncreases({ a: row(5) }, { a: row(2), b: row(4) })).toEqual(["b unwrap: 0 → 4"]);
+  expect(debtIncreases({ a: row(5) }, { a: row(5), b: row(1) })).toEqual(["b unwrap: 0 → 1"]);
+  // One that was there takes nothing over, and two new ones share what was lost.
+  expect(debtIncreases({ a: row(5), c: row(0) }, { a: row(2), c: row(3) })).toEqual([
+    "c unwrap: 0 → 3",
+  ]);
+  expect(debtIncreases({ a: row(5) }, { a: row(2), b: row(2), d: row(2) })).toEqual([
+    "b unwrap: 0 → 2",
+    "d unwrap: 0 → 2",
+  ]);
 });
