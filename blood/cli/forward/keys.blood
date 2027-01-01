@@ -114,7 +114,7 @@ priv fn Lends.turns(mut f: Lends, mut l: phux.link.Link, mut looks: phux.link.Li
     f.goes_on(now, mut out)
     f.asks_one()
     for (id, message) in std.mem.take(mut f.says) { f.replies.push(l.sends_call(REPLY, reply_of(id, message))?) }
-    l.gives()?
+    l.hands_over()?
     for one in mut f.asked { if one.talk is .Some(t) { let t = t.clone(); t.watch(mut poll); one.talk = .Some(t) } }
 }
 

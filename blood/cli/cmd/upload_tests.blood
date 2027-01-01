@@ -1,0 +1,10 @@
+namespace phux.upload
+
+test "the extension of a file is short and plain, or bin" {
+    let said = [("a/b.txt", "txt"), ("b.tar.gz", "gz"), (".profile", "bin"), ("none", "bin"), ("a.b/none", "bin"), ("x.", "bin"), ("x.a-b", "bin"), ("x.abcdefghijklmnopq", "bin"), ("dir.d/", "d")]
+    for (path, want) in said { assert extension_of(path) == want }
+}
+
+test "a path that ends in no name has none" {
+    for (path, want) in [("/", ""), ("/a/..", ""), ("/a/b/", "b"), ("/a/./", "a"), ("b", "b")] { assert name_of(path) == want }
+}

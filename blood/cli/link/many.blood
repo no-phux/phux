@@ -9,7 +9,7 @@ pub fn Link.goes_many(l: Link) needs { std.os.Libc } fails { phux.line.Trouble }
 
 pub fn Link.socket_fd(l: Link) -> i32 { l.line.socket() }
 pub fn Link.owes(l: Link) -> bool { l.line.owes() }
-pub fn Link.gives(mut l: Link) needs { std.os.Libc } fails { phux.line.Trouble } { l.line.gives()? }
+pub fn Link.hands_over(mut l: Link) needs { std.os.Libc } fails { phux.line.Trouble } { l.line.gives()? }
 
 pub fn host_json(text: str) -> wire.Opaque { wire.Opaque { format: "host.json/1", bytes: std.bytes.of_str(text) } }
 

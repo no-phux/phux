@@ -3,12 +3,16 @@ namespace phux
 
 @derive(Family)
 pub enum Machines {
+    Cp(phux.cp.Cp),
+    Download(phux.download.Download),
     @Family(with: true) Forward(phux.forward.Forward),
     @Family(with: true) Share(phux.shares.Share),
 }
 
 pub fn Machines.run(c: Machines, mut out: Out) -> u8 needs { Io, phux.forward.Resets } fails { Refusal } {
     match c {
+        .Cp(one) => phux.cp.run(one, mut out)?,
+        .Download(one) => phux.download.run(one, mut out)?,
         .Forward(one) => phux.forward.run(one, mut out)?,
         .Share(one) => phux.shares.run(one, mut out)?,
     }

@@ -171,7 +171,7 @@ priv fn Forwards.turns(mut f: Forwards, mut l: phux.link.Link, mut poll: std.sys
     if !f.held.is_empty() && now >= f.again { f.asks_again(mut l, now)? }
     f.takes_here(mut l, now, mut out)?
     f.carries(mut l, mut poll, mut out)?
-    l.gives()?
+    l.hands_over()?
     for h in mut f.here { h.watch(mut poll) }
     for c in mut f.carried { c.watch(mut poll) }
     true
