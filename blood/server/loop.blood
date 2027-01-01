@@ -60,6 +60,8 @@ priv linear struct Loop {
     lock: i32,
     /// Nothing runs beside the server any more that the next one starts again.
     rests: bool = false,
+    /// Keeps this computer awake.
+    inhibitor: Inhibitor,
     /// Whether that is heard. At its first start a new phux puts many files on the disk before.
     begins: bool = false,
     /// Where it is found, as the programs in its blocks hear it.
@@ -110,7 +112,7 @@ pub fn serve(mut host: Host, move kept: store.Store, move settings: terminal.Set
     let book = book_from(settings.env, mut host.notes)
     host.installed.names = book.programs()
     let shells = Shells.new(Whose.Maker(0).token().raw, move settings, agents.Now { at: host.at, ns: std.sys.Clock.now() }, move book)
-    let l = Loop { poll, doors, conns: [], next: 1, shut_until: .None, alone_since: .Some(std.sys.Clock.now()), ends: .None, shells, sessions, outside, upgrade: .None, lock, socket }
+    let l = Loop { poll, doors, conns: [], next: 1, shut_until: .None, alone_since: .Some(std.sys.Clock.now()), ends: .None, shells, sessions, outside, upgrade: .None, lock, inhibitor: Inhibitor {}, socket }
     host.after_restart(l.take_up(move runs, mut host))
     let end: Result<(), std.sys.IoError> = .Ok(())
     scope {
@@ -149,6 +151,7 @@ priv fn Loop.rounds(mut l: Loop, mut host: Host, worker: store.Worker, files: Fi
         host.looks_after_unheld()
         host.looks_at_old_programs()
         l.carry(mut host, worker, now)?
+        l.inhibitor.follows(mut host)
         for why in std.mem.take(mut host.notes) { std.sys.Stdio.eprintln("phux: warning: server: $why") }
         for one in std.mem.take(mut host.reads) { files.give(.Read(one.0, one.1.clone())) }
         for one in std.mem.take(mut host.lookups.asked) { files.look(.Host(one.0), one.1.clone()) }
@@ -313,7 +316,7 @@ priv fn Loop.settle(mut l: Loop, mut host: Host, now: u64) needs { Io } fails { 
             std.sys.Poll.modify_fd(mut l.poll, l.conns[n].fd.borrow(), Whose.Conn(l.conns[n].id).token(), interest(wants))?
         }
     }
-    if l.shut_until == Option.Some(NEVER) && l.upgrade is .None && !host.has_work() {
+    if l.shut_until == Option.Some(NEVER) && l.upgrade is .None && host.is_back() {
         host.knows_again(std.mem.replace(mut host.was, .Null))
         host.begins()
         l.shut_until = .Some(now)
@@ -342,19 +345,6 @@ priv fn Loop.wait(l: Loop, host: Host, now: u64, other: Option<u64>) -> Option<u
     if l.shut_until is .Some(t) { at = .Some(std.num.min(at ?? t, t)) }
     if conns_until(l.conns, host, now) is .Some(t) { at = .Some(std.num.min(at ?? t, t)) }
     if at is .Some(t) { .Some(if t > now { t - now } else { 0 }) } else { .None }
-}
-
-/// Until when the connections need nothing. `now` when one goes on at once.
-pub fn conns_until(conns: Vec<Conn>, host: Host, now: u64) -> Option<u64> {
-    let at: Option<u64> = .None
-    for c in conns {
-        if c.gone || (if c.door is .Some(_) { c.has_line(now) } else { c.has_more() }) { return .Some(now) }
-        // The socket took all of it at once, and says nothing when it is ready for the rest.
-        if c.words is .Phux && c.waits() == 0 && !(c.stage is .Leaves { .. }) { if c.client is .Some(id) { if host.has_for(id) { return .Some(now) } } }
-        if c.rests_until() is .Some(t) { if t > now { at = .Some(std.num.min(at ?? t, t)) } }
-        if c.until() is .Some(t) { at = .Some(std.num.min(at ?? t, t)) }
-    }
-    at
 }
 
 priv fn Loop.opens_doors(mut l: Loop) needs { Io } fails { std.sys.IoError } {
@@ -402,7 +392,8 @@ priv fn Loop.let_in(mut l: Loop, words: Words, now: u64) needs { Io } fails { st
 }
 
 priv fn Loop.close(move l: Loop) needs { Io } {
-    let Loop { poll, doors, conns, shells, outside, upgrade, .. } = move l
+    let Loop { poll, doors, conns, shells, outside, upgrade, inhibitor, .. } = move l
+    (move inhibitor).close()
     (move outside).close()
     if move upgrade is .Some(up) { (move up).close() }
     for c in move conns { c.close() }

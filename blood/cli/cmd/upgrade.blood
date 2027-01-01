@@ -29,6 +29,10 @@ pub struct Restarted {
     pub version: Option<str>,
 }
 
+/// The same when the server went on with the program before.
+@derive(std.Json)
+priv struct Back { schema_version: u32 = 1, result: str = "went_back", detail: str, socket: str, previous_version: Option<str>, version: Option<str> }
+
 @derive(std.Json)
 priv struct Untouched { schema_version: u32 = 1, result: str, socket: str }
 
@@ -44,12 +48,18 @@ pub fn run(c: Upgrade, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.R
     }
     let before = version_of(socket)
     let ack = try { provide { Live(socket.clone(), out.json) } { asked()? } } catch { why => fail phux.met.judged(socket, "", phux.link.patience()?, why) }
+    let back: Option<str> = .None
     match ack {
+        .WentBack(told) => back = .Some(told),
         .Refused(why) => { out.error("upgrade refused: ${why}"); return 2 },
         .Unexpected(why) => { out.error(why); return 2 },
         .Upgrading => {},
     }
     let now = version_of(socket)
+    if back is .Some(told) {
+        if out.json { out.answer(Back { detail: told, socket, previous_version: before, version: now }) } else { out.error(told); out.hint(NOTHING_LOST) }
+        return 2
+    }
     if out.json {
         out.answer(Restarted { socket, previous_version: before, version: now })
         return 0

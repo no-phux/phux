@@ -21,8 +21,6 @@ test "an address of a block here is its number" {
 test "a target is what it is written as" {
     for text in ["self", "right", "@7", "box/@7", "^3fga2c", "box/%tests", "#build", "work:logs", "my repo", "a/b"] { assert phux.words.read(text)?.text() == text }
     for text in ["=", "@x", "^ab", "RIGHT", "right of @7", "work:1", "box/#tag", ""] { match try phux.words.read(text) { .Ok(_) => { assert text == "refused" }, .Err(_) => {} } }
-    assert phux.words.computer("box/@7") == ("box", "@7")
-    assert phux.words.computer("a/b") == ("", "a/b")
 }
 
 test "where a checkout came from is one address for every way to write it" {

@@ -35,7 +35,8 @@ pub struct Named { block: wire.BlockKey, alias: wire.Alias, ties: bool }
 pub struct Calls { priv all: Vec<Call> = [], priv last: u32 = 0 }
 
 pub fn Calls.new() -> Calls { Calls {} }
-pub fn Calls.is_empty(c: Calls) -> bool { c.all.is_empty() }
+/// But for who waits for something that may never come.
+pub fn Calls.owes_nothing(c: Calls) -> bool { c.all.all { one => if one.what is .Method { to, spec, .. } { to is .Host && waits_for_news(spec.name) } else { false } } }
 
 pub fn Host.waits(mut h: Host, move what: What, for_ms: u64) -> u32 {
     h.calls.last += 1

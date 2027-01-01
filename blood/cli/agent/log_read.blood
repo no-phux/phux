@@ -103,7 +103,7 @@ priv fn Records.hears(mut r: Records, e: server.EventSent, mut l: phux.link.Link
 }
 
 priv fn log(c: Log, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
-    let (l, rest) = phux.link.of(mut out, c.target)?
+    let (l, rest) = phux.link.of_read(mut out, c.target)?
     let its = its_session(mut l, "agent log", rest)?
     let r = Records { its, tail: c.tail, streams: c.follow || !out.json }
     let end: End = if c.follow {

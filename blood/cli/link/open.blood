@@ -18,11 +18,9 @@ priv struct Shell {
 
 pub const TERMINAL: str = "phux.terminal"
 
-/// A terminal: a command if there is one, else the person's shell.
-pub fn terminal(command: Vec<str>, cwd: Option<str>, env: Vec<phux.Assignment>) -> Opening fails { phux.Refusal } { terminal_of(command, cwd, env, .None)? }
-
-/// The same with what the server keeps of it, so that a program that is started again goes on where it was.
-pub fn terminal_of(command: Vec<str>, cwd: Option<str>, env: Vec<phux.Assignment>, record: Option<str>) -> Opening fails { phux.Refusal } {
+/// A terminal: a command if there is one, else the person's shell. `record` is what the server keeps of it, so that a
+/// program that is started again goes on where it was.
+pub fn terminal(command: Vec<str>, cwd: Option<str>, env: Vec<phux.Assignment>, record: Option<str> = .None) -> Opening fails { phux.Refusal } {
     let restore: Option<Vec<u64>> = if record is .Some(r) { .Some([r.byte(i).to_u64() for i in 0..r.len()]) } else { .None }
     let launch = Launch { terminal: Shell { argv: command.clone(), cwd: cwd.clone(), env: [[e.key.clone(), e.value.clone()] for e in env], restore } }
     let kind = Kind { creator: TERMINAL, flavor: if command.is_empty() { "shell" } else { "command" } }
@@ -58,7 +56,15 @@ pub struct Opened {
     pub session: Option<str>,
     /// Whether an earlier request under the same key did it.
     pub replayed: bool,
+    /// That phux's server was started for it on that computer.
+    @std.Json(omit_empty: true)
+    pub started_server: Option<bool>,
     pub block: Option<BlockRow>,
+}
+
+/// Its number. A program that was over at once has taken its block with it.
+pub fn Opened.number(o: Opened) -> u32 fails { phux.Refusal } {
+    o.terminal_id ?? { fail phux.refused("cli_error", "the block was made and has already gone", "", 1) }
 }
 
 /// `@7`, with the computer that it is on.
@@ -132,7 +138,7 @@ pub fn Link.opened(mut l: Link, applied: wire.Applied) -> Opened needs { phux.Io
     }
     let name: Option<str> = .None
     for s in l.host()?.sessions { if session == .Some(s.session.key) { name = .Some(s.session.name.clone()) } }
-    Opened { terminal_id: number, satellite: computer, session: name, replayed: applied.again, block: row }
+    Opened { terminal_id: number, satellite: computer, session: name, replayed: applied.again, started_server: if l.started { .Some(true) } else { .None }, block: row }
 }
 
 /// The block once it is not starting any more.
@@ -159,7 +165,7 @@ pub fn view_of(s: wire.SessionView, key: wire.BlockKey) -> Option<wire.BlockView
 priv fn never_ran(b: wire.BlockView) -> Option<str> {
     let .Some(run) = b.block.run else { return .None }
     let .Some(.Known(.NotStarted(no))) = run.outcome else { return .None }
-    .Some(if no.errno is .Some(n) { "${std.os.Errno { code: n }}" } else { no.stage.clone() })
+    .Some(if no.errno is .Some(n) { config.errno_reason(n) } else { no.stage.clone() })
 }
 
 /// The server's own words for it come a moment later.

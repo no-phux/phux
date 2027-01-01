@@ -24,7 +24,7 @@ priv fn method(name: str, effect: wire.Effect, verb: wire.Verb, timeout_ms: u32)
 }
 
 priv fn flavor(name: str, title: str) -> wire.Flavor fails { wire.Fault } {
-    let methods = [method("signal", .Write, .Signal, 10_000), method("end", .Dangerous, .Signal, 10_000), method("GET_SCREEN", .Read, .Observe, 10_000), method("text", .Read, .Observe, 1_000), method(PORTS, .Read, .Observe, 10_000)].to_vec()
+    let methods = [method("signal", .Write, .Signal, 10_000), method("end", .Dangerous, .Signal, 10_000), method("GET_SCREEN", .Read, .Observe, 10_000), method("text", .Read, .Observe, 1_000), wire.MethodSpec { drives: true, ..method("clipboard", .Write, .Input, 10_000) }, method(PORTS, .Read, .Observe, 10_000)].to_vec()
     methods.append_move(asking_methods())
     wire.Flavor {
         name: wire.FlavorName.new(name)?, title: title.clone(), options_format: terminal.OPTIONS,

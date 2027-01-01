@@ -40,7 +40,7 @@ priv struct After { after: Option<u64> }
 
 priv fn read(c: Read, mut out: phux.Out) needs { phux.Io } fails { phux.Refusal } {
     let until: Option<u64> = if c.timeout is .Some(t) { .Some(std.sys.Clock.now() + t.up() * phux.SECOND) } else { .None }
-    let (l, target) = phux.link.of(mut out, c.chat)?
+    let (l, target) = phux.link.of_read(mut out, c.chat)?
     let chat = chat_of(mut l, target)?
     // Before the first read, so that nothing falls between the two.
     if c.wait { l.watch(chat.session)? }

@@ -18,6 +18,11 @@ pub fn Loaded.is_ok(l: Loaded) -> bool { l.error is .None && !l.notes.any({ n =>
 
 pub fn Loaded.of(path: str, said: std.json.Value) -> Loaded {
     let notes = [Note { level: lua.text_in(n, "level") ?? "", source: lua.text_in(n, "source"), message: lua.text_in(n, "message") ?? "" } for n in lua.items_in(said, "notes")]
+    // Rex takes more names than the keys of phux do.
+    for m in lua.items_in(said, "modes") {
+        let name = lua.text_in(m, "name") ?? ""
+        if !config.is_mode_name(name) { notes.push(Note { level: "error", source: lua.text_in(m, "source"), message: config.bad_mode_name(name) }) }
+    }
     Loaded { path: path.clone(), error: lua.text_in(said, "error"), notes, said: said.clone() }
 }
 
@@ -63,7 +68,7 @@ pub fn alone(mut rt: lua.Runtime, ask: lua.Ask) needs { lua.Library } {
         .Call { method, .. } => rt.refuse("no_client", "${method} needs a phux client, and none ran this"),
         .Perform { action, .. } => rt.refuse("no_client", "${action} needs a phux client, and none ran this"),
         .Invoke { action, .. } => rt.refuse("not_found", "unknown action ${config.escaped(action)}"),
-        .Prompt { .. } => rt.answer(lua.object([("reason", lua.text("no_client"))])),
+        .Prompt { .. } => rt.go(lua.object([("reason", lua.text("no_client"))])),
         .Listen(_) => rt.refuse("unsupported", "events is not supported on phux"),
         .Servers => rt.answer(lua.list([])),
         .Server(_) | .Log { .. } => rt.answer(.Null),
@@ -78,7 +83,7 @@ pub fn wrong_in(settings: str) -> Option<str> needs { phux.Io, lua.Library } {
     .Some("${path}: ${why}")
 }
 
-pub fn Note.text(n: Note) -> str { if n.source is .Some(at) { "${n.level}: ${at}: ${n.message}" } else { "${n.level}: ${n.message}" } }
+pub fn Note.text(n: Note) -> str { if n.source is .Some(at) { "${n.level} ${at}: ${n.message}" } else { "${n.level} ${n.message}" } }
 
 @derive(Copy)
 pub enum List { Actions, Keys }
@@ -171,7 +176,7 @@ pub fn whole(path: str, why: str) -> str {
     for n in 1..parts.len() {
         if located(path, std.text.join([p.clone() for p in parts[..n]], ": ")) is .Some(at) { return "${at}: ${std.text.join([p.clone() for p in parts[n..]], ": ")}" }
     }
-    if why.contains(path) { why.clone() } else { "${path}: ${why}" }
+    if why.starts_with("cannot open ${path}") { why.clone() } else { "${path}: ${why}" }
 }
 
 /// `init.lua:4` with the whole path. Lua writes a long path with `...` before the last 52 or 72 bytes of it.

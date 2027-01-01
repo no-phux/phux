@@ -9,7 +9,7 @@ pub fn made(dir: std.r#test.TempDir, folders: [str]) -> str needs { std.sys.Fs }
 }
 
 priv fn names(f: Folder) -> Vec<str> { [row.0.clone() for row in f.rows] }
-priv fn why(asked: str, home: str) -> Option<Why> needs { std.os.Libc, std.sys.Fs } { if (try folder_at(asked, home)) is .Err(not) { .Some(not.why) } else { .None } }
+priv fn why(asked: str, home: str) -> Option<Why> needs { std.os.Libc } { if (try folder_at(asked, home)) is .Err(not) { .Some(not.why) } else { .None } }
 
 test "the folders come by their names, and nothing else does" {
     provide { std.sys.Host, std.os.Libc } {

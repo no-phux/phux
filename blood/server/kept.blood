@@ -15,6 +15,8 @@ priv enum After {
     Proves { maker: u64, declared: str, proof: Option<wire.Secret> },
     Registers { maker: u64, proof: wire.Secret, was_proven: bool },
     Places,
+    LeavesWord(Leaving),
+    ForgetsWord,
 }
 
 /// Who hears what became of a change.
@@ -53,7 +55,7 @@ pub enum Later {
     /// What it is that waits there is said again. It is not begun.
     NamesAgain(wire.BlockKey),
     /// The edge said who is paired, or could not.
-    Decides(Option<Everybody>, Decides),
+    Decides(WhoIsPaired, Decides),
     /// The same for a run that its program, which was started for it, may have taken back.
     AgainIfOver(wire.BlockKey, wire.RunId),
 }
@@ -154,7 +156,7 @@ pub fn Host.go_on(mut h: Host) {
             .CameUp { maker, proof, was_proven, generation } => h.came_up(maker, proof, was_proven, generation),
             .Asks(client, ask) => h.ask(client, ask),
             .NotTakenBack { block, run, generation } => h.not_taken_back(block, run, generation),
-            .Decides(all, what) => h.knowing(all, what),
+            .Decides(said, what) => h.knowing(said, what),
             .Again(block) => h.review_for_itself(block, true),
             .NamesAgain(block) => h.review_for_itself(block, false),
             .AgainIfOver(block, run) => if h.run_is_over(block, run) { h.review_for_itself(block, true) },
@@ -234,6 +236,8 @@ pub fn Host.stored(mut h: Host, number: u64, move answer: store.Answer) {
         .Writes { client, request_id, at, key, is_there } => h.say_written(client, request_id, at, key, is_there, answer),
         .Proves { maker, declared, proof } => h.proven(maker, declared, proof, answer),
         .Registers { maker, proof, was_proven } => h.registered(maker, proof, was_proven, answer),
+        .LeavesWord(one) => h.word_is_kept(one, answer),
+        .ForgetsWord => if answer is .Failed(why) { h.notes.push("what a device left stays after its record: ${why.text()}") },
         .Places => {
             h.kept.placing -= 1
             if answer is .Failed(why) { h.notes.push("where a session was left is not kept: ${why.text()}") }

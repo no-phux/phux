@@ -131,6 +131,10 @@ pub struct Host {
     pub reads: Vec<(u32, Piece)> = [],
     pub lookups: Lookups = Lookups {},
     pub searches: Searches = Searches {},
+    pub clipboards: Clipboards,
+    pub phones: Phones = Phones {},
+    /// Whether this computer stays awake.
+    pub awake: Awake = Awake {},
     /// What macOS allowed when this server began, over all upgrades.
     pub allowed: Option<str> = .None,
     /// For the log, which the loop writes.
@@ -156,7 +160,7 @@ pub fn Host.new(move m: state.Model, server: wire.InstanceId, name: str, home: s
     let ears = Ears.new(m)
     Host {
         ears, m, live: edge.Live.new(), server, name: name.clone(), home: home.clone(), at: wire.Stamp { n: 0 }, now: 0, seed,
-        kept: Kept.new(journal), views: Views.new(), sizes: Sizes.new(), leases: Leases.new(), sent: Sent.new(), calls: Calls.new(), answers: agents.Answers.new(), homes: std.BTreeMap.new(), proofs: std.BTreeMap.new(), declared: std.BTreeMap.new(), places: Places.new(),
+        kept: Kept.new(journal), views: Views.new(), sizes: Sizes.new(), leases: Leases.new(), sent: Sent.new(), calls: Calls.new(), clipboards: Clipboards.new(), answers: agents.Answers.new(), homes: std.BTreeMap.new(), proofs: std.BTreeMap.new(), declared: std.BTreeMap.new(), places: Places.new(),
     }
 }
 
@@ -219,7 +223,7 @@ pub fn Host.join(mut h: Host, hello: client.Hello, peer: Peer) -> u32 {
 }
 
 /// Whether both are one process.
-pub fn is_same(one: wire.ProcIdentity, other: wire.ProcIdentity) -> bool {
+priv fn is_same(one: wire.ProcIdentity, other: wire.ProcIdentity) -> bool {
     one.pid == other.pid && one.pgid == other.pgid && one.start_raw == other.start_raw && one.boot_id == other.boot_id
 }
 
@@ -251,6 +255,7 @@ pub fn Host.leave(mut h: Host, client: u32) {
     h.end_leases_of(client)
     h.withdraw_approvals_of(client)
     let _ = h.clients.remove(i) ?? { return }
+    let _ = h.clipboards.offers.remove(client)
     let news = h.live.client_gone(client)
     h.announce(news)
 }
@@ -327,7 +332,7 @@ pub fn Host.announce(mut h: Host, news: edge.News) {
 priv const RETURNS_WITHIN_NS: u64 = 10_000_000_000
 
 /// Whether everybody was told what became of what they asked for.
-pub fn Host.owes_nothing(h: Host) -> bool { h.calls.is_empty() && h.sent.is_told() }
+pub fn Host.owes_nothing(h: Host) -> bool { h.calls.owes_nothing() && h.sent.is_told() }
 
 /// The server ends.
 pub fn Host.parts(mut h: Host) {

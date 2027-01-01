@@ -106,6 +106,9 @@ pub fn suggestion(name: str, names: [str]) -> str {
     if did_you_mean(name, names) is .Some(hit) { " (did you mean `${hit}`?)" } else { "" }
 }
 
+/// What the system means by a number, as Rust says it.
+pub fn errno_reason(code: i32) -> str { "${std.os.Errno { code }.message()} (os error ${code})" }
+
 /// The reason of the system, with its number where a person may look it up.
 pub fn io_reason(error: std.sys.IoError) -> str {
     let code: i32 = match error.kind {

@@ -85,7 +85,7 @@ pub fn run(c: Surface, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.R
 }
 
 pub fn look(target: str, mut out: phux.Out) -> phux.document.Document needs { phux.Io } fails { phux.Refusal } {
-    let (l, rest) = phux.link.of(mut out, target)?
+    let (l, rest) = phux.link.of_read(mut out, target)?
     let block = l.block(rest)?.block
     phux.agent.read(mut l, block, "look")?
 }

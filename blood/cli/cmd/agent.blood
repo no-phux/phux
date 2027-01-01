@@ -41,6 +41,8 @@ pub fn only_in_one(what: str) -> phux.Refusal {
     phux.only_in_one("`phux agent ${what}`", "")
 }
 
+/// Why an agent is started on this computer alone.
+pub const STARTS_HERE: str = "this starts an agent with the programs, settings and conversations of this computer"
 pub const CREATES: str = "`phux creator run --help` says how a program shows blocks of its own"
 
 priv const JSON: str = "application/json"

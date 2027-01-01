@@ -31,7 +31,7 @@ pub fn Bench.store_says(mut b: Bench, is_kept: bool) { for one in b.h.take_jobs(
 
 pub fn Bench.settle(mut b: Bench) {
     while true {
-        for (number, what) in std.mem.take(mut b.h.edge.asks) { if what is .Everybody { b.h.everybody_is(number, if b.h.paired is .Some(all) { .Some(Everybody { paired: all.clone() }) } else { .None }) } }
+        for (number, what) in std.mem.take(mut b.h.edge.asks) { if what is .Everybody { b.h.everybody_is(number, WhoIsPaired { all: if b.h.paired is .Some(all) { .Some(Everybody { paired: all.clone() }) } else { .None } }) } }
         let jobs = b.h.take_jobs()
         if jobs.is_empty() { return }
         for one in jobs {

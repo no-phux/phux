@@ -146,7 +146,7 @@ pub fn key_troubles(k: KeybindingsConfig) -> Vec<KeyTrouble> {
     for (name, table) in k.modes.all {
         let path = child_path("keybindings.modes", name)
         if !is_mode_name(name) {
-            out.push(KeyTrouble { path, fault: .Mode, message: "invalid key mode name `${name}`: use lowercase letters, digits, `-`, and `_`" })
+            out.push(KeyTrouble { path, fault: .Mode, message: bad_mode_name(name) })
             continue
         }
         let own: Vec<Vec<Chord>> = []
@@ -165,6 +165,8 @@ priv fn prefix_trouble(k: KeybindingsConfig, prefix: Vec<Chord>, told: Vec<KeyTr
 }
 
 priv fn ambiguous(binding: str) -> str { "ambiguous prefix: '${binding}' is both a binding and a prefix" }
+
+pub fn bad_mode_name(name: str) -> str { "invalid key mode name `${name}`: use lowercase letters, digits, `-`, and `_`" }
 
 pub fn is_mode_name(name: str) -> bool {
     if name.is_empty() { return false }

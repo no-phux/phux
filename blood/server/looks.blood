@@ -16,16 +16,16 @@ pub fn asked_in<T: std.Json>(ask: Use) -> T fails { edge.No } {
     std.json.decode_bytes<T>(ask.args.bytes) ?? { fail misasked("its arguments can't be read") }
 }
 
-priv fn of_found(said: Result<machine.Said, str>) -> Result<wire.Opaque, edge.No> {
+priv fn of_found(said: Result<machine.Said, machine.Unsaid>) -> Result<wire.Opaque, edge.No> {
     match said {
         .Ok(one) => .Ok(wire.Opaque { format: one.format.clone(), bytes: one.bytes.clone() }),
-        .Err(why) => .Err(failed_as(.Failed, why)),
+        .Err(no) => .Err(failed_as(.Failed, no.why)),
     }
 }
 
 pub fn Host.looks_for(mut h: Host, i: u64, ask: Use, move look: machine.Look) fails { edge.No } {
     let number = h.waits_for(i, ask, h.method_of(ask.to, ask.method)?)
-    if !h.has_room(look) { h.answered(number, of_found(look.unfound(.Busy))); return }
+    if !h.has_room(look) { h.answered(number, of_found(try look.unfound(.Busy))); return }
     let within_ms = look.rules().within_ms
     h.lookups.runs.push((number, look.clone()))
     h.lookups.asked.push((number, look))
@@ -37,7 +37,7 @@ pub fn Host.has_room(h: Host, look: machine.Look) -> bool {
     [one.0 for one in h.lookups.runs if one.1.rules().kind == rules.kind].len() < rules.at_once
 }
 
-pub fn Host.found(mut h: Host, number: u32, said: Result<machine.Said, str>) {
+pub fn Host.found(mut h: Host, number: u32, said: Result<machine.Said, machine.Unsaid>) {
     h.lookups.runs.retain { one => one.0 != number }
     if number == OWN { if said is .Ok(one) { h.allowed = machine.known_words(std.text.from_utf8_lossy(one.bytes)) }; return }
     if h.stamped(number, said) { return }
@@ -56,5 +56,5 @@ pub fn Host.begins(mut h: Host) {
 
 pub fn Host.looks_too_long(mut h: Host, number: u32) {
     let one = h.lookups.runs.find({ one => one.0 == number }) ?? { return }
-    h.answered(number, of_found(one.1.unfound(.Late)))
+    h.answered(number, of_found(try one.1.unfound(.Late)))
 }

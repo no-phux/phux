@@ -101,7 +101,7 @@ priv const NOBODY: u32 = 0xffff_ffff
 
 /// The edge has settings of its own, and reads them again before anybody hears that it is done.
 priv fn Host.rereads_edge(mut h: Host, number: u32, said: str) {
-    if !h.edge.is_there { return h.answered(number, .Ok(json_of(said))) }
+    if !h.edge.can_be_asked() { return h.answered(number, .Ok(json_of(said))) }
     h.reread.push((number, said.clone()))
     h.edge.asks.push((number, .Config))
 }
@@ -119,6 +119,7 @@ pub fn Host.follows_rules(mut h: Host) {
     let d = h.rules.now.defaults
     h.starts_again = h.rules.now.restore.on_start
     h.approvals.patience = Patience { waits_ms: d.approval_ttl_secs.to_u64() * 1000, of_one: d.approval_max_pending.to_u64(), of_all: d.approval_max_pending_total.to_u64() }
+    h.decides_awake()
 }
 
 /// The clients of the owner hear by this value that they have to read their settings again too.

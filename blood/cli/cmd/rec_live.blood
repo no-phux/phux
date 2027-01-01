@@ -18,7 +18,7 @@ pub enum Heard {
 
 pub fn captured(c: Record, idle: Option<f64>, mut out: phux.Out) -> phux.cast.Cast needs { phux.Io } fails { phux.Refusal } {
     let size: (u16, u16) = if c.composited { cells_of(c.size)? } else { (0, 0) }
-    let (l, target) = phux.link.of(mut out, c.target ?? "")?
+    let (l, target) = phux.link.of_read(mut out, c.target ?? "")?
     let of = if c.composited { whole(l, target, size)? } else { one(l, if c.target is .Some(_) { .Some(target) } else { .None }, mut out)? }
     let live = Live { counts: !out.json && out.screen_err, tape: phux.cast.started(), marks: phux.cast.inbox() }
     let done = try live.record(mut of, c.duration)

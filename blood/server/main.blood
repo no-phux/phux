@@ -189,7 +189,7 @@ priv fn edge_words(at: str, socket: str, asked: Asked, phux: str) -> Vec<str> ne
     }
     let asked = asked.clone()
     if asked.resume is .Some(_) { if place.unit.of_this(socket) is .Some((m, body)) {
-        asked.listens({ name => if std.sys.Env.var_non_empty(name) is .Some(_) { .None } else { place.unit.value(m, body, name) } })
+        asked.listens({ name => place.unit.value(m, body, name) })
     } }
     asked.edge_args(at, socket, phux)
 }

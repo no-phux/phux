@@ -84,6 +84,7 @@ pub fn Host.remember(mut h: Host, kept: store.Store) needs { store.Sqlite } {
         h.declared.insert(one.0.clone(), read_declaration(text) ?? { continue })
     }
     for one in kept.homes() ?? [] { h.homes.insert((one.block, one.run), one.clone()) }
+    h.had_word(kept.absent() ?? [])
     let all = kept.shown(.Owner) ?? { return }
     for one in all {
         h.places.shown.insert(one.0, one.1)

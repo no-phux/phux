@@ -27,11 +27,13 @@ test "a file says what it declares, and calls no server" {
         std.sys.write_text(path, r#"
 rex.action{ name = "go", title = "Go", args = { file = "string" }, run = function() end }
 rex.bind("ctrl+x", "go")
+rex.mode("Bad")
 rex.call("session.list")
 error("stopped")
 "#)?
         let l = inspect(path, true)
-        assert !l.is_ok() && (l.error ?? "").ends_with("init.lua:5: stopped") && l.notes.len() == 1
+        assert !l.is_ok() && (l.error ?? "").ends_with("init.lua:6: stopped") && l.notes.len() == 2
+        assert l.notes[1].text() == "error init.lua:4: ${config.bad_mode_name("Bad")}"
         assert l.all("actions").len() == 1 && l.all("bindings").len() == 1
         assert lua.describe(lua.part(l.all("actions")[0], "args")) == "file"
     }

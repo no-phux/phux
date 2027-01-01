@@ -259,3 +259,16 @@ pub fn Conn.write(mut c: Conn) needs { std.os.Libc } {
     }
     c.gone = c.gone || c.shut && c.ended
 }
+
+/// Until when the connections need nothing. `now` when one goes on at once.
+pub fn conns_until(conns: Vec<Conn>, host: Host, now: u64) -> Option<u64> {
+    let at: Option<u64> = .None
+    for c in conns {
+        if c.gone || (if c.door is .Some(_) { c.has_line(now) } else { c.has_more() }) { return .Some(now) }
+        // The socket took all of it at once, and says nothing when it is ready for the rest.
+        if c.words is .Phux && c.waits() == 0 && !(c.stage is .Leaves { .. }) { if c.client is .Some(id) { if host.has_for(id) { return .Some(now) } } }
+        if c.rests_until() is .Some(t) { if t > now { at = .Some(std.num.min(at ?? t, t)) } }
+        if c.until() is .Some(t) { at = .Some(std.num.min(at ?? t, t)) }
+    }
+    at
+}

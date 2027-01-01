@@ -32,7 +32,7 @@ pub fn Link.type_for(mut l: Link, to: Found, events: Vec<phux.events.Event>, qui
         if reader is .Some(name) && !looks && !phux.agents.reads(mut l, to, name)? { fail phux.refused("agent_mismatch", GONE, "", 2) }
         let why = match try l.send_input(own, to.block, input, ms, reader) { .Ok(_) => return own, .Err(why) => why }
         // The same operation again: a server that took it does not type it twice.
-        if why.is_lost() && is_first && !l.socket.is_empty() {
+        if why.is_lost() && is_first && l.comes_back() {
             is_first = false
             l.again()?
             if run is .Some(_) && l.run_of(to)? != run {

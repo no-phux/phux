@@ -1,0 +1,66 @@
+/// `phux lua script`: an event script of a plugin, as the server starts it. Its working folder is that of the plugin, and
+/// what it prints goes to a log. It hears every session, may reach only what the manifest asked for, and each piece of its
+/// work has a limit. The server starts it again when it ends.
+namespace phux.rex
+
+/// Run a plugin's `[[lua.scripts]]` event script until it stops
+///
+/// The server starts this for each script a `phux-plugin.toml` declares and restarts it when it exits. The script hears
+/// every session, including later ones, and may reach only what `--capabilities` grants, plus reading the folder it runs
+/// in (the plugin's).
+@derive(phux.Verb)
+@phux.Verb(name: "script", hidden: true)
+pub struct Script {
+    /// The script's path.
+    @phux.Verb(value: "SCRIPT")
+    pub path: str,
+    /// What it may reach, as `[lua.capabilities]` in JSON.
+    @phux.Verb(flag: "--capabilities", value: "JSON")
+    pub capabilities: Option<str>,
+}
+
+pub fn script(c: Script, out: phux.Out) -> u8 needs { Io } {
+    match try script_end(c, out) {
+        .Ok(said) => {
+            let code = lua.part(said, "code").as_f64() ?? 1.0
+            if lua.text_in(said, "error") is .Some(why) { stamped("error", why) } else { stamped("info", "stopped with code ${code}") }
+            exit_of(said)
+        },
+        .Err(no) => { stamped("error", no.why); 1 },
+    }
+}
+
+/// What the script gives back says how the process ends.
+pub fn exit_of(said: std.json.Value) -> u8 {
+    let code = lua.part(said, "code").as_f64() ?? 0.0
+    if code >= 0.0 && code <= 255.0 { code.to_u8() } else { 1 }
+}
+
+priv fn script_end(c: Script, out: phux.Out) -> std.json.Value needs { Io } fails { lua.Trouble } {
+    let root = std.sys.cwd() catch { e => fail lua.Trouble { why: "the plugin folder: ${config.io_reason(e)}" } }
+    let may = granted(c.capabilities, root)?
+    let calls = phux.calls.Calls { socket: phux.place.chosen(out) }
+    // Without a server it has nothing to do, and is started again.
+    if (try calls.call("server.status", lua.object([]))) is .Err(no) { fail lua.Trouble { why: "connecting to ${calls.socket}: ${no.text()}" } }
+    let own: Option<str> = if may.is_all() { .None } else { .Some("${std.sys.Env.var("PHUX_PLUGIN_ID") ?? ""}/") }
+    let rt = move lua.Runtime.open(lua.Options { is_script: true, args: lua.object([]), hears_all: true, with_time: true, rex_bin: rex_bin(), may, most: lua.FOR_PLUGINS })?
+    defer (move rt).close()
+    let h = move Host.of_plugin(calls, own)
+    defer (move h).close()
+    stamped("info", "running ${c.path}")
+    rt.run_file(c.path)
+    let all = out.clone()
+    h.run(mut rt, mut all)?
+}
+
+/// What the manifest asked for, and reading the folder of the plugin: its modules and data are part of it.
+pub fn granted(said: Option<str>, root: str) -> lua.Capabilities fails { lua.Trouble } {
+    let may = lua.Capabilities {}
+    if said is .Some(text) { may = try { lua.Capabilities.read_json(text)? } catch { no => fail lua.Trouble { why: "--capabilities: ${no.why}" } } }
+    if may.read is .Only(paths) {
+        let all = paths.clone()
+        all.push(root.clone())
+        may.read = .Only(all)
+    }
+    may
+}

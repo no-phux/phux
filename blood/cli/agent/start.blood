@@ -72,7 +72,7 @@ priv struct Plan { kind: str, integration: str, cwd: str, line: str }
 
 pub fn start(c: Start, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
     let p = planned(c)?
-    let (l, target) = phux.link.of(mut out, c.target)?
+    let (l, target) = phux.link.of_here(mut out, c.target, phux.agent.STARTS_HERE)?
     let of = l.block(target)?
     let at = of.at.text()
     if !phux.screen.has_one(mut l, of)? { fail phux.screen.no_lines(of.at) }

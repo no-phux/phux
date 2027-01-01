@@ -59,7 +59,7 @@ pub fn run(c: Resize, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Re
     let (l, target) = phux.link.of(mut out, c.target)?
     let found = l.block(target)?
     let output = l.writes(found)? ?? {
-        fail phux.refused("wrong_resource_kind", "${phux.quoted(c.target)} has no size in columns and rows, as a terminal has", "it is as large as the tile that it is shown in", 2)
+        fail phux.refused("wrong_resource_kind", "${phux.quoted(target)} has no size in columns and rows, as a terminal has", "it is as large as the tile that it is shown in", 2)
     }
     let (cols, rows) = l.sized(found, output, c.geometry.cols, c.geometry.rows)?
     let applied = Grid { cols, rows }

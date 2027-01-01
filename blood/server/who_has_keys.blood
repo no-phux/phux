@@ -6,17 +6,27 @@ namespace phuxd
 /// Everybody with a record that counts, and the links that will start a block and were not used yet.
 pub struct Everybody { pub paired: Vec<Guest> = [], pub starts: Vec<(str, wire.BlockKey)> = [] }
 
+/// The whole answer of the edge. Nothing in it is known where there is no edge that says it, or none in time.
+pub struct WhoIsPaired {
+    /// None: that can't be read, so nobody can say.
+    pub all: Option<Everybody> = .None,
+    /// Whether the owner's own devices come in by who they are on the tailnet. They are in no list.
+    pub tailnet_owner: Option<bool> = .None,
+}
+
 /// What goes on once the edge has said it.
 pub enum Decides {
     Asks(u32, wire.FromClient),
     Starts { block: wire.BlockKey, run: wire.RunId, stored: store.Answer },
     Reviews { block: wire.BlockKey, review: Review, stored: store.Answer },
     Reviewed(creator.Reviewed),
+    /// Counts for the devices that are away.
+    Posts,
 }
 
 pub struct Who {
-    /// For the decision that is made right now. None: it did not ask. A none in it: that can't be read.
-    pub now: Option<Option<Everybody>> = .None,
+    /// For the decision that is made right now. None: it did not ask.
+    pub now: Option<WhoIsPaired> = .None,
     priv waits: Vec<(u32, Decides)> = [],
 }
 
@@ -36,29 +46,34 @@ pub fn Host.asks_first(mut h: Host, what: Decides) -> bool {
 }
 
 /// Nobody comes without an edge. But a key on disk comes to the next server.
-priv fn Host.without_edge(h: Host) -> Option<Everybody> { if h.may_have_keys { .None } else { .Some(Everybody {}) } }
+priv fn Host.without_edge(h: Host) -> WhoIsPaired { WhoIsPaired { all: if h.may_have_keys { .None } else { .Some(Everybody {}) } } }
 
 /// The edge said it, or it is not waited for any more.
-pub fn Host.everybody_is(mut h: Host, number: u32, all: Option<Everybody>) {
+pub fn Host.everybody_is(mut h: Host, number: u32, said: WhoIsPaired) {
     let n = h.who.waits.find_index({ one => one.0 == number }) ?? { return }
     let (_, what) = h.who.waits.remove(n) ?? { return }
     h.edge.asks.retain { one => one.0 != number }
-    h.later(.Decides(all.clone(), what))
+    h.later(.Decides(said.clone(), what))
 }
 
-pub fn Host.knowing(mut h: Host, all: Option<Everybody>, what: Decides) {
-    h.who.now = .Some(all.clone())
+pub fn Host.knowing(mut h: Host, said: WhoIsPaired, what: Decides) {
+    h.who.now = .Some(said.clone())
     match what {
         .Asks(client, ask) => h.ask(client, ask.clone()),
         .Starts { block, run, stored } => h.start_with(block, run, stored.clone()),
         .Reviews { block, review, stored } => h.review_with(block, review, stored),
-        .Reviewed(said) => h.reviewed(said),
+        .Reviewed(seen) => h.reviewed(seen),
+        .Posts => h.posts(),
     }
     h.who.now = .None
 }
 
+/// All that the edge said for the decision that is made right now, after `asks_first`. Nothing is known for what did not
+/// ask.
+pub fn Host.who_is_paired(h: Host) -> WhoIsPaired { h.who.now.clone() ?? WhoIsPaired {} }
+
 /// None while that can't be read, and for what did not ask.
-pub fn Host.everybody(h: Host) -> Option<Everybody> { h.who.now.clone() ?? .None }
+pub fn Host.everybody(h: Host) -> Option<Everybody> { h.who_is_paired().all }
 
 /// Whether this client is heard no further: an answer that it waits for depends on who is paired.
 pub fn Host.holds_up(h: Host, client: u32) -> bool { h.who.waits.any { one => if one.1 is .Asks(of, _) { of == client } else { false } } }
@@ -68,8 +83,11 @@ pub fn Host.begins_later(h: Host, key: wire.BlockKey, id: wire.RunId) -> bool {
     h.who.waits.any { one => if one.1 is .Starts { block, run, .. } { block == key && run == id } else { false } }
 }
 
+/// Whether something waits for it.
+pub fn Host.asks_who(h: Host) -> bool { !h.who.waits.is_empty() }
+
 /// Whether nothing is still to be done that the next server would not know of.
-pub fn Host.is_done(h: Host) -> bool { !h.has_work() && h.who.waits.is_empty() }
+pub fn Host.is_done(h: Host) -> bool { !h.has_work() && !h.asks_who() }
 
 /// Whether what this client asks may depend on who is paired.
 pub fn Host.depends_on_who(h: Host, i: u64, ask: wire.FromClient) -> bool {
