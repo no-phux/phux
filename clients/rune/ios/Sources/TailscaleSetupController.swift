@@ -80,7 +80,7 @@ final class TailscaleSetupController: UITableViewController {
     override func tableView(_ tableView: UITableView, titleForFooterInSection section: Int) -> String? {
         switch section {
         case 0: "Signing in adds a discovery-only Phux device to your tailnet. Its state stays on this phone, outside backups. No logs are uploaded."
-        case 1: message ?? "Choose an online Mac or Linux computer. Phux signs in to it over SSH once to get a pairing code; there's nothing else to type. Swipe a computer to reach it through a jump host."
+        case 1: message?.unhyphenated ?? "Choose an online Mac or Linux computer. Phux signs in to it over SSH once to get a pairing code; there's nothing else to type. Swipe a computer to reach it through a jump host."
         default: "Keep the Tailscale app connected to the same tailnet. Phux's discovery does not replace the phone's VPN. If SSH is unavailable, scan a pairing QR instead."
         }
     }
@@ -323,14 +323,16 @@ final class TailscaleSetupController: UITableViewController {
 
     private func showPairingFailure(_ error: Error, peer: TailnetPeer, username: String) {
         showPairingFailure(detail: Self.pairingFailure(error), peer: peer, username: username,
-                           retry: !Self.needsKeySignIn(error))
+                           copy: HostKeyMismatch.of(error)?.fingerprints, retry: !Self.needsKeySignIn(error))
     }
 
-    private func showPairingFailure(detail: String, peer: TailnetPeer, username: String, retry: Bool = true) {
+    private func showPairingFailure(detail: String, peer: TailnetPeer, username: String,
+                                    copy: String? = nil, retry: Bool = true) {
         message = detail
         UINotificationFeedbackGenerator().notificationOccurred(.error)
-        let alert = SSHAccountPrompt.failure(peer: peer, message: detail, retry: retry ? { [weak self] in
-            self?.confirmSSH(peer, username: username)
+        let alert = SSHAccountPrompt.failure(peer: peer, message: detail, copy: copy, retry: retry ? { [weak self] in
+            guard let self else { return }
+            self.confirmSSH(TailnetPairing.current(peer, among: self.snapshot.peers), username: username)
         } : nil, back: { [weak self] in
             self?.navigationController?.popToRootViewController(animated: true)
         })

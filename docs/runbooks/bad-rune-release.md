@@ -22,7 +22,7 @@ still ship.
    git show "rune-v$good:crates/phux-protocol/src/lib.rs" > "$dir/lib.rs"
    sha="$(git rev-parse "rune-v$good^{commit}")"
    (cd clients/rune && cargo xtask feed build "$good" "$sha" "$dir" "$dir/lib.rs") > "$dir/rune.json"
-   gh release upload channels "$dir/rune.json" --clobber --repo no-phux/phux
+   GH_REPO=no-phux/phux bun tools/main.ts replace-assets channels "$dir/rune.json"
    ```
 
 2. **Say so.** Edit the bad release's notes to name the problem. Keep the tag

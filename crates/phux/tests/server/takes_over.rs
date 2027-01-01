@@ -17,7 +17,11 @@ use crate::person::configure;
 use crate::server::{Server, program_at, until, until_within};
 
 #[cfg(target_os = "linux")]
+mod alone;
+#[cfg(target_os = "linux")]
 mod own_edge;
+#[cfg(target_os = "linux")]
+mod rehearsed;
 
 type Tested = Result<(), Box<dyn Error>>;
 
@@ -132,6 +136,15 @@ impl Site {
         let is = |name: &String| name.starts_with(starts) && is_store(Path::new(name));
         names.flatten().filter(is).count()
     }
+}
+
+/// The names of all blocks.
+fn blocks(site: &Site) -> Vec<String> {
+    let listed = phux(&site.server, &["ls", "--json"]).out;
+    let ids = listed.lines().filter(|line| line.contains("\"id\""));
+    let mut ids: Vec<String> = ids.map(str::to_owned).collect();
+    ids.sort();
+    ids
 }
 
 fn is_store(path: &Path) -> bool {
@@ -386,13 +399,6 @@ fn a_start_cut_off_anywhere_leaves_a_store_for_both() -> Tested {
     }
     site.update(true)?;
     let old = site.installed.with_file_name(".phux-update-backup/phux");
-    let blocks = |site: &Site| {
-        let listed = phux(&site.server, &["ls", "--json"]).out;
-        let ids = listed.lines().filter(|line| line.contains("\"id\""));
-        let mut ids: Vec<String> = ids.map(str::to_owned).collect();
-        ids.sort();
-        ids
-    };
     let before = blocks(&site);
     assert!(before.len() >= 2, "{before:?}");
     for step in ["copied", "tried", "store"] {

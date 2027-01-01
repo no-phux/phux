@@ -49,7 +49,14 @@ pub fn Asked.listens(mut asked: Asked, unit: str -> Option<str>) {
 
 /// Why it does not start. `usage` is for a mistake in the arguments.
 @derive(Eq, Show)
-pub struct Refused { pub why: str, pub usage: bool = false }
+pub struct Refused {
+    pub why: str,
+    pub usage: bool = false,
+    /// It was not done in time, or something killed it. That says nothing against it.
+    pub cut: bool = false,
+    /// The run that it crashed at, by its place in what was left.
+    pub at: Option<u64> = .None,
+}
 
 /// Each takes a value.
 priv const VALUES: [str; 13] = ["--socket", "--exit-after-idle", "--session", "--seed-command", "--seed-cwd", "--log-level", "--autosave", "--webtransport", "--listen", "--quic", "--connect", "--resume", ANYHOW]

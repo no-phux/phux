@@ -136,7 +136,7 @@ pub(crate) fn prepare_supported(conn: &Connection, supported: i64) -> Result<(),
     }
     // Additive tables leave `user_version` alone, so a binary that predates
     // them still opens the store and ignores them.
-    conn.execute_batch(crate::coord::SCHEMA)?;
+    conn.execute_batch(crate::store::SCHEMA)?;
     conn.execute_batch(LAUNCH_INTENT)?;
     Ok(())
 }
@@ -177,7 +177,7 @@ fn snapshot_then_begin(
 #[cfg(test)]
 pub(crate) fn install_version_one(conn: &Connection) -> Result<(), Error> {
     conn.execute_batch(SCHEMA)?;
-    conn.execute_batch(crate::coord::SCHEMA)?;
+    conn.execute_batch(crate::store::SCHEMA)?;
     conn.execute_batch(LAUNCH_INTENT)?;
     conn.pragma_update(None, "user_version", 1)?;
     Ok(())
