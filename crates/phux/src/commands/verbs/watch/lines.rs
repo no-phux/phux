@@ -11,7 +11,7 @@ use phux_protocol::v2::{
 use serde::Deserialize as _;
 use serde_json::{Value, json};
 
-use crate::commands::verbs::asks::question_json;
+use crate::commands::verbs::asks::{at_of, question_json};
 use crate::output::quoted;
 
 /// What is told of a block.
@@ -163,7 +163,7 @@ impl Known {
     pub(super) fn new(only: Option<&wire::Match>) -> Self {
         let had = only.map(|found| {
             let had = Had {
-                at: format!("@{}", found.alias.0),
+                at: at_of(found.alias.0),
                 ..Had::default()
             };
             (found.block.block, had)
@@ -316,7 +316,7 @@ impl Known {
             return lines;
         }
         let had = self.blocks.entry(block.key).or_insert_with(|| {
-            let at = format!("@{}", block.alias.0);
+            let at = at_of(block.alias.0);
             lines.push(Line::block(&at, "pane_spawned"));
             Had {
                 at,

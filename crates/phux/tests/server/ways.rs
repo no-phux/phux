@@ -103,6 +103,8 @@ fn an_answer_about_a_block_there_names_the_computer() {
     assert_eq!(listed["blocks"][0]["at"], "box/@1", "{listed}");
     let listed = near.does(&["ls", "box/work"]);
     assert!(listed.contains("box/@1"), "{listed}");
+    let ran = near.says(&["run", "box/@1", "true"]);
+    assert!(ran.err.contains("'box/@1' is running 'cat'"), "{ran:?}");
     // There it is as it was.
     let own: serde_json::Value =
         serde_json::from_str(&far.does(&["take", "--json", "--ttl", "30s", "@1"])).unwrap();
@@ -114,6 +116,16 @@ fn an_answer_about_a_block_there_names_the_computer() {
         refused.err.contains("`phux rm --yes box/@2`"),
         "{refused:?}"
     );
+    let mut watch = near.command(&["watch", "--json", "--until", "title_changed", "box/@3"]);
+    let shown = "while printf '\\033]2;%s\\007' $((n += 1)); do sleep 0.1; done";
+    far.does(&["spawn", "--session", "work", "--", "/bin/sh", "-c", shown]);
+    let told = watch.args(["--timeout", "30"]).output().unwrap();
+    let told: Vec<serde_json::Value> = String::from_utf8(told.stdout)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(told.last().unwrap()["terminal"], "box/@3", "{told:?}");
 }
 
 #[test]
