@@ -14,7 +14,7 @@ pub enum What {
     Changed,
     Bell,
     Note { title: str, body: str },
-    Runs { line: str },
+    Runs { line: Option<str> },
     Ran { code: Option<i32> },
     /// The icon that it wants. An empty one takes it back.
     Icon { icon: str },
