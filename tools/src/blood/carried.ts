@@ -1,6 +1,6 @@
 // What a built phux carries, the terminal client, the page of `phux web` and the edge, taken out and put back.
 // A program in it must have Apple's signature before phux gets its own, and phux need not be compiled for either.
-// crates/phux/build.rs lays each out: a mark, its id, its length and the length of its place, then the place.
+// crates/phux/build.rs and blood/inside/inside.c lay each out: a mark, its id, its length and the length of its place, then the place.
 import { createHash } from "node:crypto";
 import { chmodSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { Failure } from "../lib/command.ts";
@@ -51,8 +51,8 @@ export function take(what: What, phux: string, file: string): number {
  */
 export function put(what: What, phux: string, file: string, spare = 0): number {
   const program = readFileSync(phux);
-  // The edge is built apart from phux, and comes into an empty place.
-  const { at, room } = placeIn(program, what, what === "edge");
+  // These two are built apart from phux, and come into an empty place.
+  const { at, room } = placeIn(program, what, what !== "client");
   const next = readFileSync(file);
   if (next.length === 0 || next.length + spare > room) {
     throw new Failure(`${file} has ${next.length} bytes, and phux has room for ${room - spare}`);
