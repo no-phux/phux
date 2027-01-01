@@ -367,8 +367,13 @@ pub(super) fn remember_selection(plan: &Plan, opts: &UpdateOpts) -> Result<(), U
         .install
         .bin_dir()
         .ok_or_else(|| UpdateError::Install("missing install directory".to_owned()))?;
+    remember(dir, plan.channel)
+}
+
+/// Write which channel the install in `dir` follows, and never while another update runs there.
+pub(super) fn remember(dir: &Path, channel: Channel) -> Result<(), UpdateError> {
     let _lock = UpdateLock::acquire(dir)?;
-    channel::persist(dir, plan.channel)
+    channel::persist(dir, channel)
 }
 
 /// Atomically replace the release binaries in `bin_dir` from `staged`.

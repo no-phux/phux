@@ -84,7 +84,7 @@ fn write_manifest(
         "version": previous_version,
         "channel": channel::read_file(bin_dir).unwrap_or_else(channel::of_build).as_str(),
         "sha": phux_config::build_name::sha(),
-        "built_for": channel::of_build().as_str(),
+        "built_for": channel::built_for().as_str(),
         "binaries": targets,
         "saved_at": jiff::Timestamp::now().to_string(),
     });
@@ -161,7 +161,8 @@ fn journal(directory: &Path) -> Result<(Vec<String>, Option<Channel>), UpdateErr
 }
 
 fn saved_channel(manifest: &serde_json::Value) -> Option<Channel> {
-    manifest["channel"].as_str().and_then(Channel::parse)
+    // By its own name: an older phux that comes back may know no other.
+    manifest["channel"].as_str().and_then(Channel::named)
 }
 
 /// The commit build a manifest saved. Before `built_for`, only next had any.
@@ -171,7 +172,7 @@ fn saved_commit(manifest: &serde_json::Value) -> Option<Build> {
         .filter(|sha| is_lower_hex(sha, 40))?;
     let built_for = manifest["built_for"]
         .as_str()
-        .map_or(Some(Channel::Next), Channel::parse)
+        .map_or(Some(Channel::Next), Channel::named)
         .filter(|channel| channel.tracks_commits())?;
     Some(Build::Commit(built_for, sha.to_owned()))
 }
