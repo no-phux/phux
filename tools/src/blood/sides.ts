@@ -77,6 +77,6 @@ async function asks(phux: string, env: Env): Promise<void> {
 
 function renamed(phux: string, build: number): void {
   const program = readFileSync(phux);
-  name(program, "blood", commit(build), []);
+  name(program, "next", commit(build), []);
   replace(phux, program);
 }
