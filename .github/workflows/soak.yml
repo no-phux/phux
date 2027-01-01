@@ -115,7 +115,7 @@ jobs:
 
   server-soak:
     name: server 1h ${{ inputs.ref || 'latest stable' }}
-    if: inputs.what != 'blood'
+    if: inputs.what != 'blood' && inputs.what != 'switch'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 120
     permissions:
