@@ -20,7 +20,7 @@ pub fn all(root: phux.Node) -> Vec<Tool> {
     out
 }
 
-priv const ORDER: str = "ls snapshot send_keys upload paste run wait new kill detach watch ask launch spawn signal tag rename insert_pane move_pane swap_pane archive plugin_action plugin_profile rm relaunch agent_list agent_show agent_explain agent_questions agent_set agent_clear agent_wait agent_send_keys agent_prompt agent_answer agent_start agent_session_open agent_session_close agent_emit agent_log status doctor whoami resource_show resource_wait resource_methods show tree_snapshot tree_wait surface_snapshot document_navigate document_click document_type document_key document_scroll click_element app_open app_close approvals approve git share_ls share_read share_write share_edit share_grep share_changes share_rm"
+priv const ORDER: str = "ls snapshot send_keys upload paste run wait new kill detach watch ask launch spawn signal tag rename insert_pane move_pane swap_pane archive plugin_action plugin_profile rm relaunch agent_list agent_show agent_explain agent_questions agent_set agent_clear agent_wait agent_send_keys agent_prompt agent_answer agent_start agent_session_open agent_session_close agent_emit agent_log status doctor whoami mail_send mail_read mail_ack claim_take claim_renew claim_release claim_list resource_show resource_wait resource_methods show tree_snapshot tree_wait surface_snapshot document_navigate document_click document_type document_key document_scroll click_element app_open app_close approvals approve git share_ls share_read share_write share_edit share_grep share_changes share_rm"
 
 priv fn own_words(name: str) -> Vec<str> { [w.clone() for w in name.split(" ")] }
 
