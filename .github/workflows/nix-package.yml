@@ -31,9 +31,16 @@ on:
       - rust-toolchain.toml
       - .config/zig-toolchain.json
       - .config/blood-toolchain.json
-      - blood/engine/**
-      - blood/workspace.blood
-      - blood/package.lock
+      - .config/lua.json
+      - .config/sqlite.json
+      - blood/**
+      - "!blood/desktop/**"
+      - "!blood/dev/**"
+      - "!blood/model/**"
+      - "!blood/phone/**"
+      - "!blood/voice/**"
+      - tools/src/blood/**
+      - clients/rune/assets/fonts/**
       - .github/workflows/nix-package.yml
   pull_request:
     # `closed` builds nothing: it cancels the run of a merged pull request.
@@ -101,6 +108,7 @@ jobs:
           skipPush: ${{ github.event_name == 'pull_request' }}
           pushFilter: '(-source$|nixpkgs\.tar\.gz$)'
       - run: nix build -L .#phux
-      # What takes its place with the next step. On a Mac it doesn't build yet (blood/SWITCH.md).
-      - if: runner.os == 'Linux'
-        run: nix build -L .#phux-blood && sh blood/server/alone.sh --no-page result/bin/phux
+      # On a Mac it is still the one in Rust (blood/SWITCH.md).
+      - name: It runs, with its edge inside, and finds no other phux
+        if: runner.os == 'Linux'
+        run: sh blood/server/alone.sh --no-page result/bin/phux
