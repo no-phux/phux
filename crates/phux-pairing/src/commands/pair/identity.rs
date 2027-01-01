@@ -3,20 +3,20 @@
 use std::path::PathBuf;
 
 /// The certificate material one pairing run reads and may provision.
-pub(super) struct CertificatePaths {
+pub(crate) struct CertificatePaths {
     /// Whether the operator named the certificate (`--cert` or
     /// `PHUX_WS_TLS_CERT`). An operator-supplied cert is used as-is, never
     /// generated over.
-    pub(super) operator_supplied: bool,
+    pub(crate) operator_supplied: bool,
     /// The certificate whose fingerprint pairing prints.
-    pub(super) cert: PathBuf,
+    pub(crate) cert: PathBuf,
     /// The private key beside it.
-    pub(super) key: PathBuf,
+    pub(crate) key: PathBuf,
 }
 
 /// Resolve the certificate and key paths: by default the shared paths the
 /// server itself reads.
-pub(super) fn resolve_certificate_paths(cert: Option<PathBuf>) -> CertificatePaths {
+pub(crate) fn resolve_certificate_paths(cert: Option<PathBuf>) -> CertificatePaths {
     let (env_cert, env_key) =
         phux_edge::transport::tls::operator_tls_paths(|var| std::env::var_os(var));
     let operator_supplied = cert.is_some() || env_cert.is_some();

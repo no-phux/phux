@@ -27,20 +27,24 @@ pub(super) fn hold(tokens: &Path, ticket: &str, bearer: &str) -> Result<(), Stri
 /// Answer the claim. An approval releases the bearer first, so the device's
 /// first dial finds it live; whatever ends refused revokes it. `Ok(false)`
 /// when the claim was already answered (the server's hold may have lapsed).
-fn answer(tokens: &Path, claim: &Claim, approve: bool) -> Result<bool, String> {
+pub(crate) fn answer(
+    path: &Path,
+    tokens: &Path,
+    claim: &Claim,
+    approve: bool,
+) -> Result<bool, String> {
     let bearer = &claim.bearer;
     if approve {
         phux_edge::auth::hold_credential(tokens, bearer, false).map_err(|err| err.to_string())?;
     }
-    let path = tickets_path();
     let answered =
-        tickets::decide_claim(&path, &claim.ticket, approve).map_err(|err| err.to_string())?;
+        tickets::decide_claim(path, &claim.ticket, approve).map_err(|err| err.to_string())?;
     // Answered first elsewhere: that answer stands, so a late approval
     // must not revoke a bearer another terminal just released.
     let refused = if answered {
         !approve
     } else {
-        tickets::claims(&path)
+        tickets::claims(path)
             .map_err(|err| err.to_string())?
             .into_iter()
             .find(|held| held.ticket == claim.ticket)
@@ -54,7 +58,7 @@ fn answer(tokens: &Path, claim: &Claim, approve: bool) -> Result<bool, String> {
 }
 
 /// A claim still waiting for an answer, and within the window to give one.
-fn open(claim: &Claim) -> bool {
+pub(crate) fn open(claim: &Claim) -> bool {
     claim.approved.is_none()
         && jiff::Timestamp::now().as_second() - claim.claimed_at < ANSWER_WINDOW
 }
@@ -108,7 +112,7 @@ pub(super) fn wait_and_ask(tokens: &Path, ticket: &tickets::MintedTicket) -> Exi
         }
         if !open(&current) {
             // The server answers no once its hold lapses; make sure of it.
-            let _ = answer(tokens, &current, false);
+            let _ = answer(&path, tokens, &current, false);
             outln!();
             outln!("No answer in time: the claim was refused. Run `phux pair --confirm` again.");
             return ExitCode::FAILURE;
@@ -121,7 +125,7 @@ pub(super) fn wait_and_ask(tokens: &Path, ticket: &tickets::MintedTicket) -> Exi
             |answers| answers.recv_timeout(Duration::from_millis(250)).ok(),
         );
         if let Some(approve) = typed {
-            match answer(tokens, &current, approve) {
+            match answer(&path, tokens, &current, approve) {
                 Ok(true) => return said(approve),
                 // Answered meanwhile: the next pass reads which way.
                 Ok(false) => {}
@@ -166,7 +170,7 @@ pub(super) fn run_decide(tokens: &Path, code: &str, approve: bool, json: bool) -
     else {
         return refuse(&format!("no device is waiting with code {code}"));
     };
-    match answer(tokens, &claim, approve) {
+    match answer(&tickets_path(), tokens, &claim, approve) {
         Ok(true) if json => crate::output::json(&serde_json::json!({
             "schema_version": 1,
             "operation": if approve { "confirm" } else { "reject" },
