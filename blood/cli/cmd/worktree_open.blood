@@ -1,0 +1,99 @@
+/// A worktree and its session are made, or the session is found.
+namespace phux.worktree
+
+priv fn new(c: New, mut out: phux.Out) -> u8 needs { phux.Shows } fails { phux.Refusal } {
+    // Before anything is made, so that nothing is left behind.
+    if c.attach { out.needs_terminal()? }
+    // Git would take it as an option of its own.
+    for (what, word) in [("the branch", c.branch.clone()), ("--from", c.from.clone() ?? ""), ("--path", c.path.clone() ?? "")] {
+        if word.starts_with("-") { fail phux.refused("usage_error", "${what} can not begin with `-`: ${phux.quoted(word)}", "write a path as `./NAME`, and a branch or a commit without the `-`", 2) }
+    }
+    let top = phux.repo.top(c.repo) catch { e => fail phux.refused("workspace", e.why, POINT_AT_ONE) }
+    // In a folder inside the checkout it would be gone with it.
+    let to = c.path.clone() ?? beside(top, c.branch)
+    if std.sys.Fs.exists(to) ?? false { fail phux.refused("workspace", "${to} already exists — pass --path to choose another location", "pass --path to put the worktree somewhere else") }
+    let name = c.session.clone() ?? phux.repo.session_name(to)
+    if c.session is .None {
+        for w in phux.repo.worktrees(top) ?? [] {
+            if phux.repo.session_name(w.path) == name { fail phux.refused("workspace", "session name '${name}' is already derived by worktree ${w.path} — pass -s NAME", "pass -s NAME to give this worktree its own session name") }
+        }
+    }
+    let words: Vec<str> = ["worktree", "add"]
+    if (try phux.repo.git(top, ["rev-parse", "--verify", "--quiet", "refs/heads/${c.branch}"])) is .Ok(_) { words.append_move([to.clone(), c.branch.clone()]) }
+    else {
+        words.append_move(["-b", c.branch.clone(), to.clone()])
+        if c.from is .Some(start) { words.push(start.clone()) }
+    }
+    let _ = phux.repo.git(top, words) catch { e => fail phux.refused("workspace", e.why, "git refused the checkout; the message above is git's own") }
+    if !out.json { out.line("worktree ${to} ${c.branch}") }
+    let w = Wanted { name, path: to, branch: .Some(c.branch.clone()), command: c.command.clone(), is_found: false, is_shown: c.attach }
+    tell(w, top, out)
+    bind(w, mut out)?
+}
+
+priv fn open(c: Open, mut out: phux.Out) -> u8 needs { phux.Shows } fails { phux.Refusal } {
+    let (_, w) = meant(c.target, c.repo)?
+    // Before anything is made, so that nothing is left behind.
+    if c.attach { out.needs_terminal()? }
+    let name = phux.repo.session_name(w.path)
+    if phux.repo.sessions(mut out) is .Some(live) {
+        let b = phux.repo.binding(live, w.path)
+        if b.session(name) is .Some(own) { name = own } else if b.namesake is .Some(other) {
+            // One that does not say where it was made may be this worktree's own.
+            if !phux.repo.may_be_from(other, w.path) { fail phux.refused("workspace", "session '${name}' ${phux.repo.made_in(other)}", "rename that session with `phux rename`, then retry") }
+        }
+    }
+    bind(Wanted { name, path: w.path.clone(), branch: w.branch.clone(), command: [], is_found: true, is_shown: c.attach }, mut out)?
+}
+
+priv fn beside(top: str, branch: str) -> str {
+    let flat = ""
+    for c in branch.chars() { flat.push_scalar(if c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '.' || c == '_' { c } else { '-' }) }
+    std.path.join(place.folder(top), "${place.leaf(top)}-${flat}")
+}
+
+/// Runs the hooks on `worktree-created`, one after the other, so that one can make the checkout ready. They run here
+/// because no server sees that a worktree is made.
+priv fn tell(w: Wanted, top: str, out: phux.Out) needs { phux.Io } {
+    let path = config.config_path()
+    let loaded = config.load_file(path, config.Limits {}) ?? { return }
+    let facts: Vec<(str, str)> = [("branch", w.branch.clone() ?? ""), ("repo", top.clone()), ("session", w.name.clone()), ("worktree", w.path.clone())]
+    let state = place.state_dir()
+    let socket = if out.socket.is_empty() { place.socket() } else { out.socket.clone() }
+    for h in plugin.hooks(loaded.config, plugin.running(loaded.config, path, phux.VERSION), plugin.Happened { name: "worktree-created", facts }, socket, state) { h.run(state) }
+}
+
+/// The session that a worktree is to have.
+priv struct Wanted { name: str, path: str, branch: Option<str>, command: Vec<str>, is_found: bool, is_shown: bool }
+
+priv fn bind(w: Wanted, mut out: phux.Out) -> u8 needs { phux.Shows } fails { phux.Refusal } {
+    let l = phux.link.here(mut out, true)?
+    if w.is_shown { l.check_outside()? }
+    let id: Option<u32> = if w.is_found && l.session_called(w.name)? is .Some(_) { .None } else { made(mut l, w)? }
+    if w.is_shown { return l.present(phux.tui.What { session: .Some(w.name.clone()) }, mut out)? }
+    if id is .None {
+        if !out.json { out.line("Session ${w.name} is already open. Next: `phux attach ${w.name}`."); return 0 }
+        id = .Some(l.block(w.name)?.at.number)
+    }
+    if out.json { out.answer(Bound { branch: w.branch.clone(), path: w.path.clone(), session: w.name.clone(), terminal_id: id ?? 0 }); return 0 }
+    out.line("Created session ${w.name} for ${w.path}. Next: `phux attach ${w.name}`.")
+    0
+}
+
+/// The number of its first block. `.None` when somebody else made the session meanwhile, and that is as good.
+priv fn made(mut l: phux.link.Link, w: Wanted) -> Option<u32> needs { phux.Io } fails { phux.Refusal } {
+    let path = std.sys.Fs.resolve(w.path) ?? w.path.clone()
+    let o = phux.link.terminal(w.command, .Some(path.clone()), [])?
+    let attrs = wire.Attrs { directory: .Some(path.clone()), repository: phux.checkout.find(path, place.host()) }
+    match try l.change(.SessionCreate(wire.OpSessionCreate { name: w.name.clone(), lifetime: .Persistent, attrs, tabs: [phux.link.tab_of(o)] }), [o.options.clone()]) {
+        // Whoever looks at it sees what became of its program.
+        .Ok(applied) => if w.is_shown { .None } else { match try l.opened(applied) { .Ok(made) => made.terminal_id, .Err(no) => fail kept(no, w, path) } },
+        .Err(no) => if w.is_found && no.cause == "name_taken" { .None } else { fail no },
+    }
+}
+
+/// Names what a program that did not start leaves behind, if this made it.
+priv fn kept(move no: phux.Refusal, w: Wanted, path: str) -> phux.Refusal {
+    if !w.is_found && no.code == "spawn_failed" { no.remedy = "the worktree and its session ${w.name} are kept: `phux worktree remove ${phux.command_line([path.clone()])}` takes both away" }
+    no
+}

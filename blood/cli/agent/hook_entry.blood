@@ -1,0 +1,224 @@
+/// One entry of a conversation as hooks tell it: a prompt, a call of a tool or the last answer of a turn.
+/// crates/phux-client-core/src/agent_transcript.rs says what it is made of.
+namespace phux.hook
+
+priv const SCHEMA: str = "phux.transcript/v1"
+/// What fits in a record beside what the server writes around it.
+priv const MOST: u64 = 16128
+/// Of what a tool said only the end is kept.
+priv const MOST_OUTPUT: u64 = 4096
+priv const LONGEST_LABEL: u64 = 256
+priv const LONGEST_SUMMARY: u64 = 512
+/// The longest value in a summary that has to name several.
+priv const LONGEST_VALUE: u64 = 80
+/// Where the last answer is looked for in a file of Claude Code.
+priv const END_OF_FILE: u64 = 4194304
+
+/// What names the thing that a call is about, the clearest first.
+priv const NAMING: [str; 9] = ["command", "file_path", "notebook_path", "path", "pattern", "url", "query", "description", "prompt"]
+/// What is in a file or goes into one. No summary has it.
+priv const CONTENTS: [str; 13] = ["content", "contents", "new_string", "old_string", "newText", "oldText", "new_source", "edits", "text", "body", "data", "patch", "diff"]
+
+@derive(std.Json)
+pub struct Call { pub name: str, pub call_id: str, pub summary: str, pub status: str, pub output: str }
+
+@derive(std.Json)
+pub struct Entry {
+    pub id: str,
+    pub role: str,
+    pub text: str,
+    pub truncated: bool = false,
+    @std.Json(rename: "final")
+    pub is_final: bool = true,
+    @std.Json(omit_empty: true)
+    pub tool: Option<Call> = .None,
+}
+
+@derive(std.Json)
+priv struct Data { provider: str, schema: str, entry: Entry }
+
+/// None for an event that says nothing of the conversation.
+pub fn entry_of(v: std.json.Value, now: u64, is_full: bool) -> Option<Entry> needs { std.sys.Fs } {
+    match phux.values.text(v, "hook_event_name") ?? "" {
+        "UserPromptSubmit" => {
+            let prompt = phux.values.text(v, "prompt") ?? ""
+            if prompt.trim().is_empty() { .None } else { .Some(Entry { id: "user-${now}", role: "user", text: prompt }) }
+        },
+        "PostToolUse" => call_of(v, .Worked, is_full),
+        "PostToolUseFailure" => call_of(v, .Failed, is_full),
+        "Stop" => answer_of(v, now),
+        _ => .None,
+    }
+}
+
+@derive(Copy, Eq)
+priv enum Ended { Worked, Failed }
+
+priv fn call_of(v: std.json.Value, ended: Ended, is_full: bool) -> Option<Entry> {
+    let name = phux.values.text(v, "tool_name")?
+    let id = phux.values.text(v, "tool_use_id") ?? ""
+    if id.is_empty() { return .None }
+    let said = phux.values.at(v, "tool_response")
+    let is_error = ended is .Failed || phux.values.at(said, "is_error") is .Bool { value: true } || !(phux.values.text(said, "error") ?? "").is_empty()
+    let output = if !is_full { "" } else { readable(if ended is .Failed { phux.values.at(v, "error") } else { said }) }
+    let call = Call { name, call_id: id.clone(), summary: summary_of(phux.values.at(v, "tool_input")), status: if is_error { "error" } else { "ok" }, output }
+    .Some(Entry { id, role: "tool", text: "", tool: .Some(call) })
+}
+
+priv fn answer_of(v: std.json.Value, now: u64) -> Option<Entry> needs { std.sys.Fs } {
+    let said = phux.values.text(v, "last_assistant_message") ?? ""
+    if !said.trim().is_empty() { return .Some(Entry { id: "assistant-${now}", role: "assistant", text: said }) }
+    let (id, text) = last_answer(end_of(phux.values.text(v, "transcript_path")?)?)?
+    .Some(Entry { id: "assistant-${id}", role: "assistant", text })
+}
+
+/// What a call is about, on one line, and never what it writes.
+pub fn summary_of(input: std.json.Value) -> str {
+    if input is .Str { value } { return one_line(value, LONGEST_SUMMARY) }
+    for key in NAMING { if phux.values.text(input, key) is .Some(text) { if !text.trim().is_empty() { return one_line(text, LONGEST_SUMMARY) }; break } }
+    let keys = [k.clone() for k in phux.values.keys_of(input) if !CONTENTS.any({ c => c == k })]
+    keys.sort()
+    one_line(std.text.join(["${k}=${shown(phux.values.at(input, k))}" for k in keys], " "), LONGEST_SUMMARY)
+}
+
+priv fn shown(v: std.json.Value) -> str {
+    match v { .Str { value } => one_line(value, LONGEST_VALUE), .Object { .. } | .List { .. } => "\u{2026}", _ => v.encode() }
+}
+
+/// What a tool said, in whatever it is wrapped.
+pub fn readable(v: std.json.Value) -> str {
+    match v {
+        .Null => "",
+        .Str { value } => value.clone(),
+        .List { .. } => lines_of([readable(one) for one in phux.values.items_of(v)]),
+        .Object { .. } => {
+            let streams = lines_of([phux.values.text(v, "stdout") ?? "", phux.values.text(v, "stderr") ?? ""])
+            if !streams.is_empty() { return streams }
+            for key in ["text", "content", "output", "result", "error", "file"] {
+                let inner = readable(phux.values.at(v, key))
+                if !inner.is_empty() { return inner }
+            }
+            v.encode()
+        },
+        _ => v.encode(),
+    }
+}
+
+priv fn lines_of(all: Vec<str>) -> str { std.text.join([l.clone() for l in all if !l.is_empty()], "\n") }
+
+/// The end of a file, from the first line that is whole in it.
+priv fn end_of(path: str) -> Option<str> needs { std.sys.Fs } {
+    let fd = std.sys.Fs.open(path, .Read) ?? { return .None }
+    let size = std.sys.Fs.size(fd) ?? 0
+    let begins = if size > END_OF_FILE { size - END_OF_FILE } else { 0 }
+    let bytes = std.bytes.Bytes.new()
+    while begins + bytes.len() < size {
+        let n = std.sys.Fs.read_at(fd, begins + bytes.len(), size - begins - bytes.len(), mut bytes) ?? 0
+        if n == 0 { break }
+    }
+    std.sys.Fs.close_quiet(move fd)
+    let text = std.text.from_utf8_lossy(bytes.view_of())
+    if begins == 0 { return .Some(text) }
+    .Some(text[(text.find("\n") ?? { return .Some("") }) + 1..].clone())
+}
+
+/// The last message of the model that has words, with its name. Claude Code writes each part of one on a line of its own.
+pub fn last_answer(text: str) -> Option<(str, str)> {
+    let found: Option<str> = .None
+    let parts: Vec<str> = []
+    let lines = text.lines()
+    for i in 0..lines.len() {
+        let line = phux.values.of(lines[lines.len() - 1 - i])
+        let who = phux.values.text(line, "type") ?? ""
+        if who == "user" && found is .Some(_) { break }
+        let message = phux.values.at(line, "message")
+        if who != "assistant" || message is .Null { continue }
+        let id = phux.values.text(message, "id") ?? (phux.values.text(line, "uuid") ?? "")
+        if found is .Some(one) && one != id { break }
+        let words = words_in(message)
+        if words.is_empty() { continue }
+        found = .Some(id)
+        parts.push(words)
+    }
+    let id = found?
+    parts.reverse()
+    .Some((id, std.text.join(parts, "\n")))
+}
+
+priv fn words_in(message: std.json.Value) -> str {
+    let content = phux.values.at(message, "content")
+    if content is .Str { value } { return value.clone() }
+    std.text.join([phux.values.text(b, "text") ?? "" for b in phux.values.items_of(content) if phux.values.text(b, "type") == .Some("text") && phux.values.text(b, "text") is .Some(_)], "\n")
+}
+
+/// As one line of JSON that fits in a record: of a long text the beginning, of what a tool said the end.
+pub fn Entry.data(e: Entry, provider: str) -> str {
+    let cleaned = bare(e.text)
+    let d = Data { provider: label(provider), schema: SCHEMA, entry: Entry { id: label(e.id), role: e.role.clone(), text: head(cleaned, MOST), truncated: e.truncated || cleaned.len() > MOST, is_final: e.is_final } }
+    if e.tool is .Some(t) {
+        d.entry.tool = .Some(Call { name: label(t.name), call_id: label(t.call_id), summary: one_line(t.summary, LONGEST_SUMMARY), status: t.status.clone(), output: tail(bare(t.output), MOST_OUTPUT) })
+    }
+    loop {
+        let line = std.json.encode(d)
+        if line.len() <= MOST { return line }
+        let over = line.len() - MOST
+        if !d.entry.text.is_empty() {
+            d.entry.text = head(d.entry.text, d.entry.text.len() - std.num.min(over, d.entry.text.len()))
+            d.entry.truncated = true
+            continue
+        }
+        let .Some(t) = d.entry.tool.clone() else { return line }
+        if t.output.is_empty() { return line }
+        t.output = tail(t.output, t.output.len() - std.num.min(over, t.output.len()))
+        d.entry.tool = .Some(t)
+    }
+}
+
+priv fn label(text: str) -> str { head(one_line(text, LONGEST_LABEL), LONGEST_LABEL) }
+
+priv fn head(text: str, most: u64) -> str { if text.len() <= most { text.clone() } else { text[..text.floor_char_boundary(most)].clone() } }
+
+priv fn tail(text: str, most: u64) -> str {
+    if text.len() <= most { return text.clone() }
+    let cut = text.len() - most
+    while !text.is_char_boundary(cut) { cut += 1 }
+    text[cut..].clone()
+}
+
+pub fn one_line(text: str, most: u64) -> str {
+    let out = ""
+    let n: u64 = 0
+    for c in std.text.join(std.text.split_whitespace(bare(text)), " ").chars() {
+        if n == most { break }
+        out.push_scalar(c)
+        n += 1
+    }
+    out
+}
+
+/// Without what tells a terminal to do something. Lines and tabs stay.
+pub fn bare(text: str) -> str {
+    let all = phux.scalars(text)
+    let out = ""
+    let i: u64 = 0
+    while i < all.len() {
+        let c = all[i]
+        i += 1
+        if c == 0x1b { i = after_escape(all, i) } else if c == 10 || c == 9 || !(c < 32 || c >= 127 && c < 160) { out.push_scalar(c) }
+    }
+    out
+}
+
+/// Where the text goes on after an escape that began before `at`.
+priv fn after_escape(all: Vec<u32>, at: u64) -> u64 {
+    if at >= all.len() { return at }
+    let i = at + 1
+    if all[at] == '[' {
+        while i < all.len() && !(all[i] >= 0x40 && all[i] <= 0x7e) { i += 1 }
+        return std.num.min(i + 1, all.len())
+    }
+    if all[at] != ']' { return i }
+    while i < all.len() && all[i] != 7 && all[i] != 0x1b { i += 1 }
+    if i + 1 < all.len() && all[i] == 0x1b && all[i + 1] == '\\' { i += 1 }
+    std.num.min(i + 1, all.len())
+}

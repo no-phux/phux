@@ -1,0 +1,205 @@
+/// The computers in both lists, as they are shown.
+namespace phux.host
+
+/// One of either list. Of tokens and keys it has only where they are.
+@derive(std.Json, std.JsonSchema)
+pub struct Row {
+    pub name: str,
+    pub role: Role,
+    pub endpoint: str,
+    /// `null` for a remote that is not paused.
+    pub enabled: Option<bool>,
+    pub token_file: Option<str>,
+    pub cert_fingerprint: Option<str>,
+    /// The name that a dial offers: the route through a relay.
+    pub tls_server_name: Option<str> = .None,
+    pub session: Option<str> = .None,
+    pub ssh: Option<str> = .None,
+    pub direct: Option<str> = .None,
+    pub client_cert: Option<str> = .None,
+    pub client_key: Option<str> = .None,
+    /// `file`, or `hardware` where this computer itself keeps it.
+    pub client_key_kind: Option<str> = .None,
+    pub color: config.host_color.Color,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Shown { pub schema_version: u32 = 1, pub host: Row }
+
+@derive(std.Json, std.JsonSchema)
+pub struct Listing { pub schema_version: u32 = 1, pub hosts: Vec<Themed>, pub local: Local }
+
+@derive(std.Json, std.JsonSchema)
+pub struct Themed {
+    @std.Json(flatten: true)
+    pub host: Row,
+    /// What a client wears while it shows that one.
+    pub theme: Option<str>,
+}
+
+/// This computer.
+@derive(std.Json, std.JsonSchema)
+pub struct Local { pub name: str, pub color: config.host_color.Color, pub theme: Option<str>, pub cert_fingerprint: Option<str> }
+
+/// All of them, with one colour for one name.
+priv fn rows() -> Vec<Row> needs { phux.Io } fails { phux.Refusal } { rows_of(settings()?, .None)? }
+
+priv fn settings() -> config.Loaded needs { phux.Io } fails { phux.Refusal } {
+    try { phux.cfg.loaded()? } catch { e => fail registry_failure(e.text()) }
+}
+
+/// What is wrong with a list that is not `wanted` keeps nobody from the other.
+priv fn rows_of(l: config.Loaded, wanted: Option<Role>) -> Vec<Row> needs { phux.Io } fails { phux.Refusal } {
+    let out: Vec<Row> = []
+    let (remotes, linked) = (colors_in(l, .Remote), colors_in(l, .Satellite))
+    for role in [Role.Remote, .Satellite] {
+        if wanted != .None && wanted != .Some(role) { continue }
+        let names: Vec<str> = if role is .Remote { [e.name.clone() for e in l.config.remote] } else { [e.name.clone() for e in l.config.satellites] }
+        for i in 0..names.len() { if names[..i].any({ n => n == names[i] }) { fail registry_failure("duplicate ${role.word()} name ${phux.quoted(names[i])}") } }
+    }
+    for i in 0..l.config.remote.len() {
+        let e = l.config.remote[i]
+        out.push(Row {
+            name: e.name.clone(), role: .Remote, endpoint: e.endpoint.clone(), enabled: if e.paused { .Some(false) } else { .None },
+            token_file: e.token_file.clone(), cert_fingerprint: e.cert_fingerprint.clone(), tls_server_name: e.tls_server_name.clone(),
+            session: e.session.clone(), ssh: e.ssh.clone(), direct: e.direct.clone(), client_cert: e.client_cert.clone(), client_key: e.client_key.clone(),
+            client_key_kind: kind_of(e.client_key), color: config.host_color.of(e.name, one_of(remotes[i].1, chosen_in(linked, e.name))),
+        })
+    }
+    for i in 0..l.config.satellites.len() {
+        let e = l.config.satellites[i]
+        out.push(Row {
+            name: e.name.clone(), role: .Satellite, endpoint: e.endpoint.clone(), enabled: .Some(e.enabled), token_file: e.token_file.clone(),
+            cert_fingerprint: e.cert_fingerprint.clone(), color: config.host_color.of(e.name, one_of(linked[i].1, chosen_in(remotes, e.name))),
+        })
+    }
+    out
+}
+
+/// The names of a list with what was chosen for each. The settings that are read don't have it, as no client draws it.
+priv fn colors_in(l: config.Loaded, role: Role) -> Vec<(str, Option<str>)> {
+    let .Some(.Array(all)) = config.held_at(l.joined.value, [role.list().key()]) else { return [] }
+    [(word_at(e, "name") ?? "", word_at(e, "color")) for e in all]
+}
+
+priv fn word_at(v: toml.Value, key: str) -> Option<str> { if v.get(key) is .Some(.Str(text)) { .Some(text.clone()) } else { .None } }
+
+priv fn chosen_in(all: Vec<(str, Option<str>)>, name: str) -> Option<str> {
+    for (other, color) in all { if other == name && color is .Some(_) { return color.clone() } }
+    .None
+}
+
+priv fn one_of(own: Option<str>, other: Option<str>) -> Option<str> { if own is .Some(_) { own.clone() } else { other.clone() } }
+
+/// A key that the chip of a Mac keeps is in its file only wrapped, below this line.
+priv const WRAPPED: str = "phux-secure-enclave-key-v1"
+
+priv fn kind_of(key: Option<str>) -> Option<str> needs { phux.Io } {
+    let .Some(path) = key else { return .None }
+    .Some(if (std.sys.Fs.read_text(path) ?? "").starts_with(WRAPPED) { "hardware" } else { "file" })
+}
+
+priv fn list(role: Option<Role>, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let l = settings()?
+    let all = [r.clone() for r in rows_of(l, role)? if role == .None || role == .Some(r.role)]
+    all.sort_by({ a, b => match a.name.cmp(b.name) { .Equal => a.role.word().cmp(b.role.word()), other => other } })
+    if out.json {
+        let hosts = [Themed { theme: theme_for(l, r.name), host: r.clone() } for r in all]
+        let own = local(l)
+        out.answer(Listing { hosts, local: own })
+        return 0
+    }
+    if all.is_empty() { out.line(nobody(role)); return 0 }
+    let t = phux.Table.of(["NAME", "ROLE", "ENDPOINT", "STATE", "AUTH", "KEY"])
+    for r in all { t.row([r.name.clone(), r.role.word(), r.address(), r.state(), r.auth(), r.client_key_kind.clone() ?? "-"]) }
+    out.table(t)
+    0
+}
+
+priv fn nobody(role: Option<Role>) -> str {
+    match role {
+        .None => "No hosts registered.\nAdd a machine you can ssh to with `phux host add me@HOST`; it is set up end to end.\nAdd a satellite this hub dials with `phux host add --role satellite me@HOST`.",
+        .Some(.Remote) => "No remote hosts registered.\nAdd a machine you can ssh to with `phux host add me@HOST`; it is set up end to end.",
+        .Some(.Satellite) => "No satellite hosts registered.\nAdd one with `phux host add --role satellite me@HOST`.",
+    }
+}
+
+priv fn Row.state(r: Row) -> str {
+    match r.enabled { .None => "-", .Some(true) => "enabled", .Some(false) => if r.role is .Remote { "paused" } else { "disabled" } }
+}
+
+priv fn Row.address(r: Row) -> str {
+    if r.tls_server_name is .Some(route) && r.endpoint.starts_with("quic://") { "${r.endpoint} (relay route ${route})" } else { r.endpoint.clone() }
+}
+
+/// A computer that dials this one, with a key that its ticket got it.
+priv const INBOUND: str = "inbound://"
+
+/// How each side knows the other.
+priv fn Row.auth(r: Row) -> str needs { phux.Io } {
+    if r.endpoint.trim().starts_with("ssh://") { return "ssh" }
+    if r.endpoint.trim() == INBOUND { return "cert" }
+    // By its own key a server is known through who vouches for it.
+    let key = r.endpoint.trim().strip_prefix("iroh://") ?? ""
+    let pinned = if key.is_empty() { r.cert_fingerprint is .Some(_) } else { config.authorities.known(std.sys.Fs.read_text(config.authorities.store()) ?? "", key, .None) is .Some(_) }
+    if r.token_file is .Some(_) { if pinned { "token+pin" } else { "token" } } else if pinned { "pin" } else { "none" }
+}
+
+priv fn theme_for(l: config.Loaded, name: str) -> Option<str> {
+    let .Some(e) = l.config.remote.find({ e => e.name == name }) else { return .None }
+    worn(e.theme)
+}
+
+priv fn worn(theme: Option<str>) -> Option<str> { if (theme ?? "").trim().is_empty() { .None } else { theme.clone() } }
+
+priv fn local(l: config.Loaded) -> Local needs { phux.Io } {
+    Local { name: place.host(), color: color_here(l), theme: worn(l.config.host.theme), cert_fingerprint: pin_here() }
+}
+
+priv fn color_here(l: config.Loaded) -> config.host_color.Color needs { phux.Io } {
+    config.host_color.of(place.host(), if config.held_at(l.joined.value, ["host", "color"]) is .Some(.Str(id)) { .Some(id.clone()) } else { .None })
+}
+
+/// What a device that pairs here keeps of the certificate of this computer, as `phux pair` prints it.
+pub fn pin_here() -> Option<str> needs { phux.Io } {
+    let usual = "${place.state_dir()}/remote-cert.pem"
+    let path = std.sys.Env.var("PHUX_WS_TLS_CERT") ?? usual
+    if std.sys.Fs.exists(path) ?? false { pin_of(std.sys.Fs.read_text(path) ?? "") } else { .None }
+}
+
+/// The first certificate in `pem`, as `AB:CD:…`.
+priv fn pin_of(pem: str) -> Option<str> {
+    let der = phux.cert.first(pem)?
+    let hex = std.text.upper(std.enc.hex_str(std.crypto.sha256(der)))
+    .Some(std.text.join([hex[i * 2..i * 2 + 2].clone() for i in 0..hex.len() / 2], ":"))
+}
+
+priv fn show(c: Show, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let r = found(c.name, c.role, "show")?
+    if out.json { out.answer(Shown { host: r }); return 0 }
+    out.line("${r.name} (${r.role.word()})")
+    out.line("  Endpoint: ${r.endpoint}")
+    if r.enabled is .Some(on) { out.line("  State: ${if on { "enabled" } else { "disabled" }}") }
+    out.line("  Auth: ${r.auth()}")
+    for (label, value) in [
+        ("Token file", r.token_file), ("Certificate fingerprint", r.cert_fingerprint), ("TLS server name", r.tls_server_name), ("Session", r.session), ("SSH", r.ssh),
+        ("Direct route (tried first)", r.direct), ("Client certificate", r.client_cert),
+    ] { if value is .Some(text) { out.line("  ${label}: ${text}") } }
+    out.line("  Color: ${r.color.id} (${if r.color.chosen { "set" } else { "automatic" }})")
+    0
+}
+
+/// The one that is called so. `verb` is for the advice where a name is in both lists.
+priv fn found(name: str, role: Option<Role>, verb: str) -> Row needs { phux.Io } fails { phux.Refusal } {
+    let all = [r.clone() for r in rows()? if r.name == name]
+    let meant = [r.clone() for r in all if role == .None || role == .Some(r.role)]
+    if meant.len() == 1 { return meant[0].clone() }
+    if meant.len() > 1 {
+        let more = match verb { "color" => " COLOR", "rename" => " NEW_NAME", _ => "" }
+        fail phux.refused("registry", "${phux.quoted(name)} is registered as both a remote and a satellite",
+            "name the registry: `phux host ${verb} --role remote ${name}${more}` or `phux host ${verb} --role satellite ${name}${more}`", 2)
+    }
+    if all.is_empty() { fail phux.refused("registry", "${phux.quoted(name)} is not registered", "`phux host ls` lists every registered host", 1) }
+    let other = all[0].role.word()
+    fail phux.refused("registry", "${phux.quoted(name)} is not registered as a ${all[0].role.other().word()}", "it is registered as a ${other}; run `phux host ${verb} --role ${other} ${name}`", 1)
+}

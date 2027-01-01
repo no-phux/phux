@@ -1,0 +1,175 @@
+/// What changes the computers in the lists.
+namespace phux.host
+
+/// Whether the server here has read its list again.
+pub enum Told { Taken, NoServer, Failed(str) }
+
+/// A server that links computers reads anew which ones, and leaves every other link alone.
+priv fn tell_server() -> Told needs { phux.Io } {
+    match try phux.cfg.ring_quietly("") { .Ok(true) => .Taken, .Ok(false) => .NoServer, .Err(no) => .Failed(no.text.clone()) }
+}
+
+pub fn Told.token(t: Told) -> str { match t { .Taken => "signalled", .NoServer => "no_server", .Failed(_) => "failed" } }
+
+pub fn Told.words(t: Told) -> str {
+    match t {
+        .Taken => "signalled the running server: it re-reads [[satellites]] now and becomes a hub if it was not one, no restart",
+        .NoServer => "no server running; the hub reads [[satellites]] when it starts",
+        .Failed(why) => "could not signal the running server (${why}); run `phux config reload` or restart the hub",
+    }
+}
+
+priv fn entry_for(r: Row) -> config.registry.Entry { config.registry.Entry { role: r.role.list(), name: r.name.clone(), endpoint: r.endpoint.clone() } }
+
+priv fn change(r: Row, fields: Vec<(str, Option<toml.Value>)>) needs { phux.Io } fails { phux.Refusal } {
+    try { config.registry.change(config.config_path(), entry_for(r), fields)? } catch { e => fail registry_failure(e.message) }
+}
+
+/// What a change of a linked computer says in the end.
+priv fn with_told(fields: Vec<(str, std.json.Value)>, told: Option<Told>, needs_restart: bool) -> std.json.Value {
+    let all: Vec<(str, std.json.Value)> = [("schema_version", phux.values.of("1"))]
+    all.append_cloned(fields)
+    if needs_restart { all.push(("requires_restart", phux.values.flag(told is .Some(.Failed(_))))) }
+    if told is .Some(t) { all.push(("hub_reload", phux.values.word(t.token()))) }
+    phux.values.record(all)
+}
+
+priv fn turn(name: str, on: bool, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    // One in both lists is the linked one, as it always was.
+    let linked = rows()?.any({ r => r.name == name && r.role is .Satellite })
+    let r = found(name, if linked { .Some(.Satellite) } else { .None }, if on { "enable" } else { "disable" })?
+    let is_remote = r.role is .Remote
+    change(r, [if is_remote { ("paused", .Some(.Bool(!on))) } else { ("enabled", .Some(.Bool(on))) }])?
+    r.enabled = if is_remote && on { .None } else { .Some(on) }
+    let told: Option<Told> = if is_remote { .None } else { .Some(tell_server()) }
+    if out.json { out.answer(with_told([("host", phux.values.of(std.json.encode(r)))], told, true)); return 0 }
+    out.line(if is_remote { "Remote ${phux.quoted(name)} ${if on { "resumed" } else { "paused" }} in config." } else { "Satellite ${phux.quoted(name)} ${if on { "enabled" } else { "disabled" }} in config." })
+    if told is .Some(t) { out.line("  ${t.words()}") }
+    0
+}
+
+priv fn rename(c: Rename, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let r = found(c.name, c.role, "rename")?
+    if r.endpoint.trim() == INBOUND {
+        fail phux.refused("usage_error", "${phux.quoted(r.name)} is an inbound satellite; its credential is bound to that name",
+            "run `phux host rm NAME` (which revokes it), then `phux host ticket NEW` and `phux host join` on that machine again", 2)
+    }
+    let new = c.new_name.trim()
+    may_be_called(r, new)?
+    let held: Option<Adding> = if r.role is .Remote { hold_adding(r.name, mut out)? } else { .None }
+    let named = try give_name(r, new)
+    if held is .Some(a) && named is .Ok(_) { a.goes_along(new, mut out) }
+    match held { .Some(a) => a.ends(), .None => {} }
+    named?
+    let told: Option<Told> = if r.role is .Satellite { .Some(tell_server()) } else { .None }
+    if out.json {
+        let renamed = phux.values.record([("from", phux.values.word(c.name)), ("to", phux.values.word(new)), ("role", phux.values.word(r.role.word()))])
+        out.answer(with_told([("renamed", renamed)], told, true))
+        return 0
+    }
+    out.line("Renamed ${r.role.word()} ${phux.quoted(c.name)} to ${phux.quoted(new)}.")
+    if told is .Some(t) { out.line("  ${t.words()}") }
+    0
+}
+
+priv fn may_be_called(r: Row, new: str) needs { phux.Io } fails { phux.Refusal } {
+    if !is_name(new) && r.role is .Satellite { fail misfit(BAD_NAME) }
+    if r.role is .Remote && !is_remote_name(new) { fail misfit(BAD_REMOTE_NAME) }
+    if new == r.name { fail misfit("new name is the same as the current name") }
+    if rows()?.any({ o => o.name == new && o.role == r.role }) { fail misfit("${phux.quoted(new)} is already registered in this role") }
+}
+
+/// A renewal that broke off is finished by the name of its computer, so it comes along.
+priv fn give_name(r: Row, new: str) needs { phux.Io } fails { phux.Refusal } {
+    let fields: Vec<(str, Option<toml.Value>)> = [("name", .Some(.Str(new.clone())))]
+    // ssh went there by the old name.
+    if r.role is .Remote && r.ssh is .None && !r.endpoint.starts_with("ssh://") { fields.push(("ssh", .Some(.Str(r.name.clone())))) }
+    if r.role is .Satellite { change(r, fields)?; return }
+    let .Some(waiting) = hold_renewal(r.name)? else { change(r, fields)?; return }
+    let other = waiting.also_as(new) catch { e => { waiting.ends(); fail registry_failure("its renewal can't be taken along: ${phux.line.in_words(e)}") } }
+    let done = try change(r, fields)
+    match other {
+        .None => waiting.ends(),
+        .Some(o) => if done is .Ok(_) { o.ends(); let _ = waiting.forget() } else { let _ = o.forget(); waiting.ends() },
+    }
+    done?
+}
+
+priv fn remove(c: Rm, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let r = found(c.name, c.role, "rm")?
+    let held: Option<Adding> = if r.role is .Remote { hold_adding(r.name, mut out)? } else { .None }
+    let done = try taken_out(r, mut out)
+    if held is .Some(a) && done is .Ok(_) { a.leaves(mut out) }
+    match held { .Some(a) => a.ends(), .None => {} }
+    done?
+}
+
+priv fn taken_out(r: Row, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let is_linked = r.role is .Satellite
+    let there = phux.there.entry_of(r.name)
+    let waiting: Option<Waiting> = if is_linked { .None } else { hold_renewal(r.name)? }
+    if (try config.registry.remove(config.config_path(), entry_for(r))) is .Err(no) {
+        match waiting { .Some(w) => w.ends(), .None => {} }
+        fail registry_failure(no.message)
+    }
+    let left: Option<str> = match waiting { .Some(w) => w.forget(), .None => .None }
+    // Nobody has that key any more, and the other computer may let it in.
+    let revoke: Option<(str, str)> = if left is .Some(id) { .Some((id.clone(), "ssh ${if there is .Some(e) { phux.there.by_ssh(e) } else { r.name.clone() }} ${if there is .Some(e) { e.remote_phux ?? "phux" } else { "phux" }} workload revoke ${id}")) } else { .None }
+    let revoked: Option<u64> = if is_linked { taken_back(r.name, mut out) } else { .None }
+    let told: Option<Told> = if is_linked { .Some(tell_server()) } else { .None }
+    told_removed(r, revoke, revoked, told, mut out)
+}
+
+/// `revoke` is the id of a key that nobody has any more, and what takes it back there.
+priv fn told_removed(r: Row, revoke: Option<(str, str)>, revoked: Option<u64>, told: Option<Told>, mut out: phux.Out) -> u8 needs { phux.Io } {
+    if out.json {
+        let fields: Vec<(str, std.json.Value)> = [("removed", phux.values.record([("name", phux.values.word(r.name)), ("role", phux.values.word(r.role.word()))]))]
+        if revoked is .Some(n) { fields.push(("revoked_credentials", phux.values.of("$n"))) }
+        if revoke is .Some((id, line)) { fields.push(("unfinished_renewal", phux.values.record([("credential_id", phux.values.word(id)), ("revoke", phux.values.word(line))]))) }
+        out.answer(with_told(fields, told, false))
+        return 0
+    }
+    out.line("Removed ${r.role.word()} ${phux.quoted(r.name)}.")
+    if told is .Some(t) { out.line("  ${t.words()}") }
+    if revoked is .Some(n) && n > 0 { out.line("  revoked its satellite credential ($n)") }
+    if revoke is .Some((_, line)) { out.line("Its renewal was not finished, and the new key may be let in there: `${line}` ends that.") }
+    if r.token_file is .Some(path) { out.line("Its token file is still at ${path}.") }
+    0
+}
+
+/// A computer that dialed in has a key that this one gave it. What can't be taken back is said and undoes nothing.
+priv fn taken_back(name: str, mut out: phux.Out) -> Option<u64> needs { phux.Io } {
+    match try phux.there.taken_back(name) {
+        .Ok(n) => .Some(n),
+        .Err(no) => { out.say(.Warn, "could not revoke ${phux.quoted(name)}'s satellite credential (${no.text}); revoke it with `phux workload revoke`"); .None },
+    }
+}
+
+priv fn color(c: Colors, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    if c.args.len() != (if c.local { 1u64 } else { 2 }) || c.local && c.role is .Some(_) {
+        fail phux.refused("usage_error", "name a host and a colour, or pass `--local` (without `--role`) and a colour", "`phux host color mini violet` or `phux host color --local violet`", 2)
+    }
+    let id = c.args[c.args.len() - 1].trim()
+    if id != config.host_color.AUTO && !config.host_color.is_known(id) {
+        fail phux.refused("usage_error", "${phux.quoted(id)} is not a host colour", "use one of ${std.text.join([known.0.clone() for known in config.host_color.ALL], ", ")} or `${config.host_color.AUTO}`", 2)
+    }
+    let chosen: Option<str> = if id == config.host_color.AUTO { .None } else { .Some(id) }
+    let (name, now) = if c.local {
+        try { config.registry.color_here(config.config_path(), chosen)? } catch { e => fail registry_failure(e.message) }
+        (place.host(), color_here(settings()?))
+    } else {
+        let r = found(c.args[0], c.role, "color")?
+        change(r, [("color", match chosen { .Some(one) => .Some(.Str(one.clone())), .None => .None })])?
+        // The other list may still have one for the name.
+        (r.name.clone(), found(r.name, .Some(r.role), "color")?.color)
+    }
+    if out.json { out.answer(Colored { host: OneColor { name, local: c.local, color: now } }); return 0 }
+    out.line("${name} is ${now.id} (${if now.chosen { "override" } else { "automatic" }}).")
+    0
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Colored { pub schema_version: u32 = 1, pub host: OneColor }
+
+@derive(std.Json, std.JsonSchema)
+pub struct OneColor { pub name: str, pub local: bool, pub color: config.host_color.Color }

@@ -1,0 +1,200 @@
+/// The sockets of this computer that `phux forward` has, as numbers: it has many, and they end with it.
+namespace phux.forward
+
+pub bundle Sockets = { std.os.Libc, std.sys.Net, std.sys.Dns, Resets }
+
+@derive(Copy)
+@repr(C)
+pub struct Linger { on: i32, secs: i32 }
+
+/// `std.os.set_option` takes one number only.
+pub shareable extern service Resets {
+    fn set(fd: i32, level: i32, name: i32, value: Linger, len: u32) -> i32 fails { std.os.Errno } = "setsockopt"
+}
+
+priv const SO_LINGER_LINUX: i32 = 13
+priv const SO_LINGER_MAC: i32 = 0x80
+
+/// What a socket did without waiting.
+pub enum Did { Bytes(u64), NotNow, Broke(str) }
+
+priv fn did(r: Result<u64, std.os.Errno>) -> Did {
+    match r {
+        .Ok(n) => .Bytes(n),
+        .Err(e) => if e.code == std.os.EAGAIN || e.code == std.os.EINTR { .NotNow } else { .Broke(e.message()) },
+    }
+}
+
+pub fn takes(raw: i32, mut buf: [u8]) -> Did needs { std.os.Libc } {
+    let fd = std.os.from_raw(raw)
+    let got = try std.os.recv(fd, mut buf)
+    let _ = std.os.into_raw(move fd)
+    did(got)
+}
+
+pub fn gives(raw: i32, bytes: [u8]) -> Did needs { std.os.Libc } {
+    let fd = std.os.from_raw(raw)
+    let sent = try std.os.send(fd, bytes)
+    let _ = std.os.into_raw(move fd)
+    did(sent)
+}
+
+pub fn says_end(raw: i32) needs { std.os.Libc } {
+    let fd = std.os.from_raw(raw)
+    std.os.shutdown_write(fd) ?? {}
+    let _ = std.os.into_raw(move fd)
+}
+
+/// What came and nobody read would turn the end into a reset, which on a Mac may never arrive.
+pub fn closes(raw: i32) needs { std.os.Libc } {
+    let buf: [u8; 4096] = [0; 4096]
+    for _ in 0..64u64 { if takes(raw, mut buf) is .Bytes(n) { if n == 0 { break } } else { break } }
+    std.os.close_quiet(std.os.from_raw(raw))
+}
+
+/// A program then sees that it was refused, and no empty answer.
+pub fn refuses(raw: i32) needs { Sockets } {
+    // If that can't be had it still ends, only not as a refusal.
+    let _ = Resets.set(raw, std.os.SOL_SOCKET, if std.os.target() is .MacOs { SO_LINGER_MAC } else { SO_LINGER_LINUX }, Linger { on: 1, secs: 0 }, 8) ?? 0
+    std.os.close_quiet(std.os.from_raw(raw))
+}
+
+/// The next that connected to this port.
+pub fn next_of(raw: i32) -> Option<i32> needs { std.os.Libc } fails { Wrong } {
+    let fd = std.os.from_raw(raw)
+    let got = try std.os.accept_nonblocking(fd)
+    let _ = std.os.into_raw(move fd)
+    match move got {
+        .Ok(one) => { at_once(one); .Some(std.os.into_raw(move one)) },
+        .Err(e) => if e.code == std.os.EAGAIN || e.code == std.os.EINTR || e.code == std.os.ECONNABORTED { .None } else { fail Wrong { why: e.message() } },
+    }
+}
+
+/// Who is at the other end.
+pub fn peer_of(raw: i32) -> Option<str> needs { std.os.Libc } {
+    let (at, len) = (std.os.SockAddrIn { len: 0, family: 0, port: 0, addr: 0, zero: [0; 120] }, std.os.SockLen { len: 128 })
+    let _ = std.os.Libc.getpeername(raw, mut at, mut len) ?? { return .None }
+    .Some((std.os.sockaddr_decode(at, len.len) ?? { return .None }).ip().text())
+}
+
+/// A key should not wait for the next one. A Unix socket has no such option.
+priv fn at_once(fd: std.os.Fd) needs { std.os.Libc } { std.os.set_option(fd, TCP, std.os.TCP_NODELAY, 1) ?? {} }
+priv const TCP: i32 = 6
+
+// ---- Listening ----
+
+/// The first decides the port and is what a person reads.
+pub struct Bound { pub at: std.sys.SocketAddr, pub sockets: Vec<i32> }
+
+priv struct NotBound { is_taken: bool = false, is_forbidden: bool = false, is_absent: bool = false, why: str }
+
+/// The port of a `-L`, on the one address that it names.
+pub fn listens(bind: str, port: u16) -> Bound needs { Sockets } fails { Wrong } {
+    let last = "no address"
+    for addr in addresses(bind, port)? {
+        match try bound(addr, true) { .Ok(one) => return one, .Err(no) => last = no.why }
+    }
+    fail Wrong { why: last }
+}
+
+/// The port of a pane: its own number if that is free here, else another. Both loopback addresses, as a browser may try
+/// either first.
+pub fn listens_as(port: u16) -> Bound needs { Sockets } fails { Wrong } {
+    match try both(port, !(std.os.target() is .MacOs)) {
+        .Ok(two) => return two,
+        .Err(no) => {
+            if !no.is_taken && !no.is_forbidden { fail Wrong { why: "cannot listen on this machine: ${no.why}" } }
+            // A Mac would share the port with a program that listens everywhere, so only what is left of old connections
+            // is stepped over.
+            if no.is_taken && std.os.target() is .MacOs && !is_served(port) { if (try both(port, true)) is .Ok(two) { return two } }
+        },
+    }
+    let one = try { bound(std.sys.SocketAddr.localhost(0), false)? } catch { no => fail Wrong { why: "cannot listen on this machine: ${no.why}" } }
+    if (try bound(std.sys.SocketAddr.localhost_v6(one.at.port()), false)) is .Ok(six) { one.sockets.append_cloned(six.sockets) }
+    one
+}
+
+priv fn both(port: u16, over_old: bool) -> Bound needs { Sockets } fails { NotBound } {
+    let one = bound(std.sys.SocketAddr.localhost(port), over_old)?
+    match try bound(std.sys.SocketAddr.localhost_v6(port), over_old) {
+        .Ok(six) => one.sockets.append_cloned(six.sockets),
+        .Err(no) => if !no.is_absent { for raw in one.sockets { std.os.close_quiet(std.os.from_raw(raw)) }; fail no },
+    }
+    one
+}
+
+priv fn bound(addr: std.sys.SocketAddr, over_old: bool) -> Bound needs { Sockets } fails { NotBound } {
+    let options = std.sys.ListenOptions { reuse_addr: over_old, v6_only: if addr.is_v6() { .Some(true) } else { .None } }
+    let fd = try { std.sys.Net.listen(addr, options)? } catch { e => fail not_bound(e) }
+    std.sys.Net.set_nonblocking(fd, true) ?? {}
+    let port = std.sys.Net.local_port(fd) ?? addr.port()
+    Bound { at: addr.with_port(port), sockets: [std.os.into_raw(move fd)] }
+}
+
+priv fn not_bound(e: std.sys.IoError) -> NotBound {
+    let code = if e.kind is .Other { code } { code } else { 0 }
+    if code == std.os.EADDRINUSE { return NotBound { is_taken: true, why: "Address already in use (os error $code)" } }
+    NotBound { is_forbidden: e.kind is .Denied, is_absent: code == std.os.EADDRNOTAVAIL, why: phux.line.in_words(e) }
+}
+
+priv const PROBES_NS: i64 = 250_000_000
+
+priv fn is_served(port: u16) -> bool needs { std.os.Libc } {
+    for addr in [std.sys.SocketAddr.localhost(port), std.sys.SocketAddr.localhost_v6(port)] {
+        if (try std.os.tcp_connect_addr(addr, .Some(std.os.Timespec { sec: 0, nsec: PROBES_NS }))) is .Ok(fd) { std.os.close_quiet(move fd); return true }
+    }
+    false
+}
+
+// ---- Connecting ----
+
+/// Names of this computer itself are never looked up (RFC 6761).
+priv fn is_localhost(host: str) -> bool {
+    let name = std.text.ascii_lower_str(host.strip_suffix(".") ?? host)
+    name == "localhost" || name.ends_with(".localhost") && !name.starts_with(".") && !name.contains("..")
+}
+
+/// Where that is, if nobody has to be asked for it.
+pub fn known(host: str, port: u16) -> Option<Vec<std.sys.SocketAddr>> {
+    if (try std.sys.SocketAddr.parse_ip(host, port)) is .Ok(addr) { return .Some([addr]) }
+    if is_localhost(host) { .Some([std.sys.SocketAddr.localhost(port), std.sys.SocketAddr.localhost_v6(port)]) } else { .None }
+}
+
+/// Waits for a name, so it is only for what comes before the loop.
+priv fn addresses(host: str, port: u16) -> Vec<std.sys.SocketAddr> needs { std.sys.Dns } fails { Wrong } {
+    if known(host, port) is .Some(all) { return all }
+    let all = std.sys.Dns.resolve(host) catch { _ => fail Wrong { why: "nobody knows the name $host" } }
+    std.sys.SocketAddr.from_dns(all, port) ?? { fail Wrong { why: "nobody knows the name $host" } }
+}
+
+pub enum Dialed { There(i32), Waits(i32), No(str) }
+
+pub fn dials(addr: std.sys.SocketAddr) -> Dialed needs { std.os.Libc } {
+    match try std.os.tcp_connect_start(addr) {
+        .Ok(.Connected { fd }) => .There(std.os.into_raw(move fd)),
+        .Ok(.InProgress { fd }) => .Waits(std.os.into_raw(move fd)),
+        .Err(e) => .No(in_words(e)),
+    }
+}
+
+/// What became of one that waits.
+pub fn finishes(raw: i32) -> Dialed needs { std.os.Libc } {
+    if std.os.term_poll(raw, std.os.POLLOUT, 0) == 0 { return .Waits(raw) }
+    let fd = std.os.from_raw(raw)
+    let done = try std.os.tcp_connect_finish(fd)
+    let _ = std.os.into_raw(move fd)
+    if done is .Err(e) { std.os.close_quiet(std.os.from_raw(raw)); .No(in_words(e)) } else { .There(raw) }
+}
+
+pub fn dials_unix(path: str) -> Dialed needs { std.os.Libc } {
+    match try std.os.unix_connect(path) {
+        .Ok(fd) => {
+            let raw = std.os.into_raw(move fd)
+            std.os.fcntl_nonblocking(raw, true) ?? {}
+            .There(raw)
+        },
+        .Err(e) => .No(in_words(e)),
+    }
+}
+
+priv fn in_words(e: std.os.Errno) -> str { phux.line.in_words(std.sys.io_of(e.code, "")) }

@@ -1,0 +1,54 @@
+/// The links that a program may ask to have opened at the person's machine (`docs/ssh.md#opening-links`).
+namespace phux.web
+
+/// Its text is all printable ASCII, so that what a question shows is exactly what is opened.
+@derive(Eq, Show)
+pub struct Link { pub text: str, pub host: str }
+
+priv const MAX: u64 = 8192
+
+/// An absolute `http` or `https` link with a host and no user name or password. Fails with why it is none.
+pub fn link(raw: str) -> Link fails { phux.Why } {
+    if raw.len() > MAX { fail phux.Why { text: TOO_LONG } }
+    for c in raw.chars() { if c < 32 || c >= 127 && c < 160 { fail phux.Why { text: "the link holds a control character" } } }
+    let u = std.url.parse(raw) ?? { fail phux.Why { text: "not an absolute link" } }
+    if u.scheme != "http" && u.scheme != "https" { fail phux.Why { text: "only http and https links can be opened" } }
+    if !u.userinfo.is_empty() { fail phux.Why { text: "the link holds a user name or password" } }
+    if u.text.len() > MAX { fail phux.Why { text: TOO_LONG } }
+    if u.host.is_empty() || u.text.skip_bytes(0, { b => b > 32 && b < 127 }) != u.text.len() { fail phux.Why { text: "the link has no readable host" } }
+    Link { text: u.text, host: u.host }
+}
+
+priv const TOO_LONG: str = "the link is longer than 8 KiB"
+
+/// The query parameters in which a sign-in names its way back.
+priv const REDIRECTS: [str; 15] = ["redirect_uri", "redirecturi", "redirect_url", "redirecturl", "redirect", "redirect_to", "callback", "callback_url", "callbackurl", "return_to", "returnto", "return_url", "returnurl", "next", "continue"]
+
+/// The port of the machine it was made on that it goes to, or comes back to after a sign-in.
+pub fn Link.port_there(l: Link) -> Option<u16> {
+    let u = std.url.parse(l.text) ?? { return .None }
+    if loops(u.host) { return .Some(u.port ?? (if u.scheme == "https" { 443 } else { 80 })) }
+    let at: u64 = 0
+    loop {
+        let p = std.url.next_param(u.query ?? "", mut at) ?? { return .None }
+        if !is_way_back(p.key.lower()) { continue }
+        let .Ok(back) = try link(p.value) else { continue }
+        let to = std.url.parse(back.text) ?? { continue }
+        // The browser goes to exactly this host, and a forward listens on 127.0.0.1 and [::1] only.
+        if to.port is .Some(port) { if loops(to.host) && is_forwarded(to.host) { return .Some(port) } }
+    }
+}
+
+priv fn is_way_back(name: str) -> bool {
+    for one in REDIRECTS { if one == name { return true } }
+    false
+}
+
+/// Whether `host` names the machine that says it.
+priv fn loops(host: str) -> bool { is_forwarded(host) || host == "0.0.0.0" || host == "[::]" || host.starts_with("127.") && is_number(host) }
+
+priv fn is_forwarded(host: str) -> bool { host == "127.0.0.1" || host == "[::1]" || is_local(host) }
+
+priv fn is_local(host: str) -> bool { host == "localhost" || host.ends_with(".localhost") && !host.starts_with(".") && !host.contains("..") }
+
+priv fn is_number(host: str) -> bool { host.skip_bytes(0, { b => b >= '0' && b <= '9' || b == '.' }) == host.len() }

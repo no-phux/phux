@@ -1,0 +1,117 @@
+/// A server that nobody added: named by its address, or reached over ssh for this once.
+/// crates/phux/src/commands/{attach/remote,ssh_bootstrap}.rs are the reference.
+namespace phux.attach
+
+/// How long one that is dialed may take. The edge gives up sooner, and says why.
+priv const DIALS_WITHIN: u64 = 30 * phux.SECOND
+
+/// Attaches as `--quic` or `--ws` says.
+pub fn Attach.by_address(c: Attach, what: phux.tui.What, mut out: phux.Out) -> u8 needs { phux.Shows } fails { phux.Refusal } {
+    let is_quic = c.quic is .Some(_)
+    let at = ((if is_quic { c.quic } else { c.ws }) ?? "").clone()
+    if is_quic { check_address(at)? }
+    let words: Vec<str> = [if is_quic { "--quic" } else { "--ws" }, at.clone()]
+    for (flag, value) in [("--cert-fingerprint", c.cert_fingerprint.clone()), ("--tls-server-name", c.tls_server_name.clone()), ("--ca-fingerprint", c.ca_fingerprint.clone())] {
+        if value is .Some(v) { words.append_cloned([flag.clone(), v.clone()]) }
+    }
+    let to = phux.there.Route { name: at.clone(), words, token: (c.token ?? "").clone() }
+    match try phux.link.at_route(to, DIALS_WITHIN) {
+        .Ok(l) => l.present_at(c.session, what.led(to, if is_quic { "quic" } else { "websocket" }), mut out)?,
+        .Err(why) => fail not_attached("${if is_quic { "QUIC" } else { "WebSocket" }} attach${if is_quic { " to ${at}" } else { "" }} failed", why),
+    }
+}
+
+/// `HOST:PORT`.
+pub fn check_address(at: str) fails { phux.Refusal } {
+    let end = at.rfind(":") ?? { fail no_address(at, "is missing a port (expected HOST:PORT)") }
+    if end == 0 { fail no_address(at, "is missing a host (expected HOST:PORT)") }
+    let port = at[end + 1..]
+    if !phux.is_digits(port) || (std.num.parse_u64(port) ?? 65536) > 65535 { fail no_address(at, "has an invalid port") }
+}
+
+priv fn no_address(at: str, why: str) -> phux.Refusal { phux.refused("usage_error", "--quic target '${at}' ${why}", "", 1) }
+
+/// What goes wrong before anybody is asked is a sentence of its own.
+pub fn not_attached(what: str, why: phux.line.Trouble) -> phux.Refusal {
+    if !(why is .Away(_)) { return phux.refused("transport", "${what}: ${why.text()}", "", 1) }
+    let reason = reason_of(why)
+    if reason.starts_with("refusing ") { return phux.refused("usage_error", reason, "`phux pair` on the computer of the server prints what it takes", 1) }
+    phux.refused("transport", "${what}: ${reason}", if why.text().starts_with("lost ") { "nobody checked a key yet: `phux doctor` on the computer of the server looks at what it listens on" } else { "" }, 1)
+}
+
+/// Without the word of the edge for how it went.
+priv fn reason_of(why: phux.line.Trouble) -> str {
+    let said = why.text()
+    if !(why is .Away(_)) { return said }
+    said[said.find(" ") ?? said.len()..].trim().clone()
+}
+
+priv fn phux.tui.What.led(w: phux.tui.What, to: phux.there.Route, transport: str) -> phux.tui.What {
+    let s = w.clone()
+    s.far = phux.tui.Far { name: to.name.clone(), transport: transport.clone() }
+    s.to = .Some(to.clone())
+    s
+}
+
+/// What the edge says once ssh let it in.
+@derive(std.Json)
+priv struct Opened {
+    way: str,
+    at: str = "",
+    cert_fingerprint: str = "",
+    token: str = "",
+    why: str = "",
+}
+
+/// Attaches as `--ssh` says: ssh has a listener opened there for this once and is done with it, or else carries it all.
+pub fn Attach.over_ssh(c: Attach, to: str, what: phux.tui.What, mut out: phux.Out) -> u8 needs { phux.Shows } fails { phux.Refusal } {
+    if to.is_empty() || to.starts_with("-") { fail phux.refused("usage_error", "--ssh needs an ssh destination such as me@host, got ${phux.quoted(to)}", "", 2) }
+    if c.udp_ports is .Some(range) { check_ports(range)? }
+    let (said, code) = phux.there.met_over_ssh(to, c.remote_phux, c.udp_ports)?
+    // It has said why.
+    if code != 0 { return code }
+    let o = std.json.decode<Opened>(said) ?? { fail phux.failed("phux-edge does not say how ${to} is reached") }
+    if o.way == "quic" {
+        out.say(.Info, "attaching over QUIC to ${o.at}; ssh is out of the path")
+        let way = phux.there.Route { name: o.at.clone(), words: ["--quic", o.at.clone(), "--cert-fingerprint", o.cert_fingerprint.clone()], token: o.token.clone() }
+        let l = phux.link.at_route(way, DIALS_WITHIN) catch { why => fail not_attached("QUIC attach to ${o.at} failed", why) }
+        return l.present_at(c.session, what.led(way, "quic"), mut out)?
+    }
+    out.say(.Warn, o.why)
+    out.say(.Warn, "attaching through ssh instead; it does not roam between networks")
+    let way = phux.there.Route { name: to.clone(), words: ["--ssh", to.clone(), "--remote-phux", c.remote_phux.clone()] }
+    match try phux.link.at_route(first_time(way, what.role), DIALS_WITHIN) {
+        .Ok(l) => l.present_at(c.session, what.led(way, "ssh"), mut out)?,
+        .Err(why) => c.by_its_client(to, why, what, mut out)?,
+    }
+}
+
+/// A server that does not run there is started for who wants to be there, and not for who only looks. Later, when the
+/// connection is made again, nothing is started.
+pub fn first_time(way: phux.there.Route, role: phux.tui.Role) -> phux.there.Route {
+    let w = way.clone()
+    if !(role is .Viewer) { w.words.push("--start") }
+    w
+}
+
+/// Shows the client of that computer.
+priv fn Attach.by_its_client(c: Attach, to: str, why: phux.line.Trouble, what: phux.tui.What, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    out.say(.Warn, "the ssh bridge did not attach: ${reason_of(why)}")
+    out.say(.Warn, "falling back to `ssh -t ${to} ${c.remote_phux} attach` (no local rendering)")
+    if c.rec is .Some(_) { out.say(.Warn, "--rec does not carry over ssh; run `phux --rec` on the host to record") }
+    its_client(to, c.remote_phux, c.session, what)?
+}
+
+/// `60000-61000`, or one port.
+pub fn check_ports(range: str) fails { phux.Refusal } {
+    let at = range.find("-") ?? range.len()
+    let least = port_of(range[..at])?
+    let most = if at == range.len() { least } else { port_of(range[at + 1..])? }
+    if least > most { fail phux.refused("usage_error", "--udp-ports: ${phux.quoted(range)} has its lower bound last", "", 2) }
+}
+
+priv fn port_of(text: str) -> u64 fails { phux.Refusal } {
+    let n = if phux.is_digits(text.trim()) { std.num.parse_u64(text.trim()) ?? 0 } else { 0 }
+    if n == 0 || n > 65535 { fail phux.refused("usage_error", "--udp-ports: ${phux.quoted(text)} is not a port in 1-65535", "", 2) }
+    n
+}

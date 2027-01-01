@@ -1,0 +1,85 @@
+/// Names and messages that come from elsewhere, made safe to print.
+namespace phux
+
+/// As one word of a shell.
+pub fn shell_quoted(text: str) -> str { "'${text.replace("'", "'\\''")}'" }
+
+/// `'value'`. No character in it can move the cursor or turn the line around.
+pub fn quoted(value: str) -> str { "'${seen(value, "")}'" }
+
+/// What others wrote, for a person: a line of it stays one line.
+pub fn shown(value: str) -> str { seen(value, "") }
+
+/// A message with its own lines and tabs, and nothing else that a terminal acts on.
+pub fn plain(text: str) -> str { seen(text, "\n\t") }
+
+/// Characters that nobody sees are written out, apart from those in `keep`.
+priv fn seen(text: str, keep: str) -> str {
+    let out = ""
+    for c in text.chars() {
+        if !std.text.is_term_hazard(c) || keep.contains(std.text.from_scalar(c)) { out.push_scalar(c); continue }
+        match c {
+            0x0a => out.push("\\n"),
+            0x0d => out.push("\\r"),
+            0x09 => out.push("\\t"),
+            _ => { out.push("\\u{"); std.text.push_hex_u64(mut out, c.to_u64(), 2); out.push("}") },
+        }
+    }
+    out
+}
+
+/// Without the characters that nobody sees.
+pub fn printable(text: str) -> str {
+    let out = ""
+    for c in text.chars() { if !std.text.is_term_hazard(c) { out.push_scalar(c) } }
+    out
+}
+
+/// A name in a table, in quotes when it would read as something else.
+pub fn name_cell(name: str) -> str {
+    let shown = printable(name)
+    let plain = !shown.is_empty() && !shown.contains("'") && !shown.contains("\"") && !shown.contains("\\")
+    for c in shown.chars() { if std.text.is_whitespace(c) { plain = false } }
+    if plain { return shown }
+    "'${shown.replace("\\", "\\\\").replace("'", "\\'")}'"
+}
+
+/// A word as a shell reads it, in quotes only where it needs them.
+pub fn shell_word(word: str) -> str {
+    let safe = !word.is_empty() && word.skip_bytes(0, { b => b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' || b == '_' || b == '-' || b == '.' || b == '/' || b == ':' || b == '@' || b == '%' || b == '+' || b == '=' || b == ',' || b == '~' }) == word.len()
+    if safe { word.clone() } else { "'${word.replace("'", "'\\''")}'" }
+}
+
+/// A command for a person to read. Each word stays one, and nothing in it can act on their terminal.
+pub fn command_line(words: Vec<str>) -> str { std.text.join([one_word(w) for w in words], " ") }
+
+priv fn one_word(word: str) -> str {
+    let body = ""
+    for c in word.chars() {
+        if c == 0x5c { body.push("\\\\") }
+        else if c == 0x27 { body.push("'\\''") }
+        else if std.text.is_term_hazard(c) { body.push("\\u{"); std.text.push_hex_u64(mut body, c.to_u64(), 1); body.push("}") }
+        else { body.push_scalar(c) }
+    }
+    if body.is_empty() || body.contains(" ") || body.contains("\t") { "'${body}'" } else { body }
+}
+
+/// A folder with `~` for the person's own.
+pub fn home_relative(dir: str) -> str needs { std.sys.Env } {
+    let (text, home) = (printable(dir), std.sys.Env.var("HOME") ?? "")
+    if home.is_empty() { return text }
+    if text == home { return "~" }
+    if text.starts_with("${home}/") { "~${text[home.len()..]}" } else { text }
+}
+
+pub fn scalars(text: str) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for c in text.chars() {
+        let n: u32 = c
+        out.push(n)
+    }
+    out
+}
+
+/// All but the word at `at`.
+pub fn without(words: Vec<str>, at: u64) -> Vec<str> { [words[i].clone() for i in 0..words.len() if i != at] }

@@ -1,0 +1,193 @@
+/// `phux rec`.
+namespace phux.rec
+
+/// Record a pane to a cast, GIF, or APNG
+///
+/// Exports an asciinema cast, an animated GIF, or an APNG. TARGET is a selector (default: the focused pane). Recording
+/// one pane neither attaches the session nor resizes the pane.
+///
+/// --composited records a whole session in one picture, its panes and the lines between them, of --size pixels (default
+/// 1920x1080, 240x67 cells); real panes keep their size. It needs a 2.0 server.
+///
+/// The format follows the output extension (.cast, .gif, .png, .apng) unless --format is given. --from re-renders an
+/// existing recording. `phux rec mark LABEL` posts a marker to every recording in progress.
+@derive(phux.Verb)
+@phux.Verb(name: "rec", heading: "Recording", order: 100,
+    examples: "phux rec -o demo.gif\nphux rec -o demo.cast --duration 30 @7\nphux rec --composited --size 1920x1080 -o demo.cast work\nphux rec --from demo.cast -o demo.gif --speed-marked 2 --marker-labels")
+pub struct Record {
+    /// Pane selector, or a session with --composited. Defaults to the focused pane, or the session you were in last.
+    @phux.Verb(complete: "targets")
+    pub target: Option<str>,
+    /// Output path. The extension picks the format unless --format is given; a path with no extension gets `.gif`.
+    /// Required to capture or re-render; `phux rec mark` does not take it.
+    @phux.Verb(flag: "-o, --out", value: "PATH")
+    pub out: Option<str>,
+    /// Output format, overriding the extension.
+    @phux.Verb(flag: "--format", value: "FMT")
+    pub format: Option<phux.RecFormat>,
+    /// Re-render an existing .cast instead of capturing a live pane.
+    @phux.Verb(flag: "--from", value: "FILE", conflicts: "TARGET, --duration, --composited")
+    pub from: Option<str>,
+    /// Stop after this long (default: until Ctrl-C or the pane exits). A bare number is seconds.
+    @phux.Verb(flag: "--duration", value: "DURATION")
+    pub duration: Option<phux.Seconds>,
+    /// Animation sample rate for GIF/APNG output.
+    @phux.Verb(flag: "--fps", value: "FPS", default: "10")
+    pub fps: Fps,
+    /// Collapse any pause longer than this down to it. A bare number is seconds. 0 disables.
+    @phux.Verb(flag: "--idle-limit", value: "DURATION", default: "2s")
+    pub idle_limit: phux.Seconds,
+    /// Stop encoding and warn once the output reaches BYTES.
+    @phux.Verb(flag: "--max-bytes", value: "BYTES", default: "8388608")
+    pub max_bytes: u64,
+    /// asciicast format version to write (2 is the interoperable default).
+    @phux.Verb(flag: "--cast-version", value: "N", default: "2")
+    pub cast_version: Version,
+    /// Record a whole session in one picture. No pane is resized. Needs a 2.0 server.
+    @phux.Verb(flag: "--composited")
+    pub composited: bool,
+    /// Pixel size of that picture, `WIDTHxHEIGHT`. `1920x1080` is the default. The cast grid is that size floored to an
+    /// 8x16 cell.
+    @phux.Verb(flag: "--size", value: "WIDTHxHEIGHT", needs: "--composited")
+    pub size: Option<str>,
+    /// Play each marked span this many times faster when rendering a GIF or APNG. Greater than 1 and at most 100. The
+    /// .cast is unchanged.
+    @phux.Verb(flag: "--speed-marked", value: "FACTOR")
+    pub speed_marked: Option<f64>,
+    /// Draw the opening marker's label on rendered GIF/APNG frames.
+    @phux.Verb(flag: "--marker-labels")
+    pub marker_labels: bool,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Recorded>,
+}
+
+/// Pictures in a second.
+@derive(Copy)
+pub struct Fps { pub n: u8 }
+
+impl cli.Value for Fps {
+    fn kind() -> cli.Kind { .One }
+    fn choices() -> Vec<str> { [] }
+    fn read(move texts: Vec<str>) -> Fps fails { cli.ValueError } { Fps { n: between(texts[texts.len() - 1], 1, 50, "must be between 1 and 50")? } }
+}
+
+/// Of the file.
+@derive(Copy)
+pub struct Version { pub n: u8 }
+
+impl cli.Value for Version {
+    fn kind() -> cli.Kind { .One }
+    fn choices() -> Vec<str> { [] }
+    fn read(move texts: Vec<str>) -> Version fails { cli.ValueError } { Version { n: between(texts[texts.len() - 1], 2, 3, "must be 2 or 3")? } }
+}
+
+priv fn between(text: str, least: u64, most: u64, why: str) -> u8 fails { cli.ValueError } {
+    let n = if phux.is_digits(text) { std.num.parse_u64(text) ?? 0 } else { 0 }
+    if n < least || n > most { fail phux.unfit(text, why) }
+    n.to_u8()
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Recorded {
+    pub schema_version: u32 = 1,
+    pub path: str,
+    pub format: str,
+    pub bytes: u64,
+    pub duration_ms: u64,
+    /// Pictures, or of a cast its events.
+    pub frames: u64,
+    pub cols: u16,
+    pub rows: u16,
+    pub truncated: bool = false,
+}
+
+@derive(phux.Family)
+@phux.Family(name: "rec", heading: "Recording", order: 100)
+pub enum Rec { @phux.Family(itself: true) Record(Record), Mark(Mark) }
+
+pub fn run(c: Rec, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    match c {
+        .Record(one) => match try record(one, mut out) {
+            .Ok(code) => code,
+            .Err(no) => { if !no.code.is_empty() { fail no }; out.say(.Error, no.message); 1 },
+        },
+        .Mark(one) => mark(one, mut out)?,
+    }
+}
+
+priv fn record(c: Record, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let .Some(path) = c.out else { fail phux.refused("io", "rec needs --out PATH to capture or re-render", "`phux rec -o demo.cast` records; `phux rec mark LABEL` posts a marker and writes no file", 2) }
+    // What is wrong with the flags is said before anything is recorded.
+    if c.speed_marked is .Some(n) && !(n > 1.0 && n <= 100.0) {
+        fail phux.refused("io", "--speed-marked must be greater than 1 and at most 100 (got ${phux.play.plain(n)})", "pass a factor such as 2, or omit the flag to keep original timing", 2)
+    }
+    let plan = plan(path, c.format)?
+    let limit: Option<f64> = if c.idle_limit.ns == 0 { .None } else { .Some(c.idle_limit.ns.to_f64() / phux.SECOND.to_f64()) }
+    let cast = if c.from is .Some(file) { try { phux.cast.load(file)? } catch { no => fail plainly("rec: cannot read ${file}: ${no.why}") } } else { captured(c, limit, mut out)? }
+    cast.calm(limit)
+    try { written(plan.cast, cast, c.cast_version.n)? } catch { no => fail plainly("rec failed: writing ${plan.cast}: ${no.why}") }
+    if plan.format is .Cast && !out.json && (c.speed_marked is .Some(_) || c.marker_labels) {
+        out.say(.Info, "rec: --speed-marked and --marker-labels apply when rendering a GIF or APNG; ${plan.cast} keeps the original timing and marker events. Re-render with `phux rec --from ${plan.cast} -o demo.gif --speed-marked 2`")
+    }
+    match try exported(Look { fps: c.fps.n, names: c.marker_labels, most: c.max_bytes, speed: c.speed_marked }, plan, cast) {
+        .Ok(one) => { told(one, mut out); 0 },
+        .Err(no) => { plan.kept(no, mut out); 1 },
+    }
+}
+
+priv fn is_there(path: str) -> bool needs { std.sys.Fs } { match try std.sys.Fs.lstat(path) { .Ok(_) => true, .Err(_) => false } }
+
+/// Ends what was recorded of an attach: as a picture if the person wanted one, with how `rec` draws it unasked.
+pub fn Plan.finish(p: Plan, mut out: phux.Out) needs { phux.Io } {
+    let cast = phux.cast.load(p.cast) catch { no => { out.say(.Error, "recording at ${p.cast} could not be read back: ${no.why}"); return } }
+    if cast.events.is_empty() {
+        out.say(.Warn, "--rec captured no output; nothing was exported")
+        if p.cast != p.path { std.sys.Fs.remove(p.cast) ?? {} }
+        return
+    }
+    match try exported(Look {}, p, cast) { .Ok(one) => told(one, mut out), .Err(no) => p.kept(no, mut out) }
+}
+
+/// What was recorded stays when no picture comes of it.
+priv fn Plan.kept(p: Plan, no: phux.Refusal, mut out: phux.Out) needs { phux.Io } {
+    out.say(.Error, no.message)
+    if p.cast != p.path && is_there(p.cast) { out.hint("the capture is intact at ${p.cast}; re-render it with `phux rec --from ${p.cast} -o ${p.path}`") }
+}
+
+/// How a picture is drawn.
+@derive(Copy)
+priv struct Look { fps: u8 = 10, names: bool = false, most: u64 = 8388608, speed: Option<f64> = .None }
+
+/// One that is only a sentence.
+priv fn plainly(why: str) -> phux.Refusal { phux.refused("", why, "", 1) }
+
+priv fn written(path: str, cast: phux.cast.Cast, version: u8) needs { phux.Io } fails { phux.cast.Bad } {
+    let text = cast.text(version)?
+    try { phux.cast.put(path, std.bytes.of_str(text))? } catch { why => fail phux.cast.Bad { why: "io: ${phux.line.in_words(why)}" } }
+}
+
+priv fn exported(l: Look, plan: Plan, cast: phux.cast.Cast) -> Recorded needs { phux.Io } fails { phux.Refusal } {
+    if !(plan.format is .Cast) { return drawn(l, plan, cast)? }
+    let size = try { place.at_end(plan.cast)? } catch { why => fail plainly("rec failed: io: ${phux.line.in_words(why)}") }
+    Recorded { bytes: size.len, cols: cast.header.cols, duration_ms: cast.lasts(), format: "cast", frames: cast.events.len(), path: plan.path.clone(), rows: cast.header.rows }
+}
+
+/// The recording is taken away when the picture is there, and not before.
+priv fn drawn(l: Look, plan: Plan, cast: phux.cast.Cast) -> Recorded needs { phux.Io } fails { phux.Refusal } {
+    let fast = phux.cast.Cast { header: cast.header.clone(), events: cast.events.clone() }
+    if l.speed is .Some(speed) { fast.hurry(speed) }
+    let one = try { phux.draw.made(fast, phux.draw.Wanted { is_gif: plan.format is .Gif, fps: l.fps, names: l.names, most: l.most })? } catch { no => fail plainly("rec failed: ${no.why}") }
+    try { phux.cast.put(plan.path, one.bytes)? } catch { why => fail plainly("rec failed: io: ${phux.line.in_words(why)}") }
+    std.sys.Fs.remove(plan.cast) ?? {}
+    Recorded { bytes: one.bytes.len(), cols: cast.header.cols, duration_ms: fast.lasts(), format: if plan.format is .Gif { "gif" } else { "apng" }, frames: one.frames.to_u64(), path: plan.path.clone(), rows: cast.header.rows, truncated: one.is_short }
+}
+
+priv fn told(r: Recorded, mut out: phux.Out) needs { phux.Io } {
+    if out.json { out.line(std.json.encode(r)); return }
+    out.line("phux: wrote ${r.path} (${sized(r.bytes)}, ${r.frames} ${if r.frames == 1 { "frame" } else { "frames" }}, ${phux.cast.tenths(r.duration_ms, 1000)}s)")
+    if r.truncated { out.say(.Warn, "rec: stopped at the --max-bytes limit; the artifact is complete but short") }
+}
+
+pub fn sized(n: u64) -> str {
+    if n < 1024 { "${n} B" } else if n < 1048576 { "${phux.cast.tenths(n, 1024)} KiB" } else { "${phux.cast.tenths(n, 1048576)} MiB" }
+}

@@ -1,0 +1,51 @@
+/// The commands under `Maintain`.
+namespace phux
+
+@derive(Family)
+pub enum Maintain {
+    @Family(with: true) Config(phux.cfg.Config),
+    @Family(with: true) Plugin(phux.plugins.Plugin),
+    Status(phux.status.Status),
+    Channel(phux.channel.Channel),
+    Update(phux.update.Update),
+    Upgrade(phux.upgrade.Upgrade),
+    @phux.Family(with: true)
+    Server(phux.server.Servers),
+    @phux.Family(with: true)
+    Service(phux.service.Service),
+    Logs(phux.logs.Logs),
+    @Family(with: true) Terminfo(phux.terminfo.Terminfo),
+    @Family(with: true) Lua(phux.rex.Lua),
+    @Family(with: true) Theme(phux.theme.Theme),
+    Version(phux.version.Version),
+    Doctor(phux.doctor.Doctor),
+    @phux.Family(with: true)
+    Report(phux.report.Report),
+    @phux.Family(with: true)
+    Audit(phux.audit.Audit),
+    PreviewUpgrade(phux.preview.Upgrade),
+    Migrate(phux.migrate.Migrate),
+}
+
+pub fn Maintain.run(c: Maintain, mut out: Out) -> u8 needs { Shows, plugin.Carried, lua.Library } fails { Refusal } {
+    match c {
+        .Config(one) => phux.cfg.run(one, mut out)?,
+        .Plugin(one) => phux.plugins.run(one, mut out)?,
+        .Status(one) => phux.status.run(one, mut out)?,
+        .Channel(one) => phux.channel.run(one, mut out)?,
+        .Update(one) => phux.update.run(one, mut out)?,
+        .Upgrade(one) => phux.upgrade.run(one, mut out)?,
+        .Server(one) => phux.server.run(one, mut out)?,
+        .Service(one) => phux.service.run(one, mut out)?,
+        .Logs(one) => phux.logs.run(one, mut out)?,
+        .Terminfo(one) => phux.terminfo.run(one, mut out)?,
+        .Lua(one) => phux.rex.run(one, mut out)?,
+        .Theme(one) => phux.theme.run(one, mut out)?,
+        .Version(one) => phux.version.run(one, mut out)?,
+        .Doctor(one) => phux.doctor.run(one, mut out)?,
+        .Report(one) => phux.report.run(one, mut out)?,
+        .Audit(one) => phux.audit.run(one, mut out)?,
+        .PreviewUpgrade(one) => phux.preview.run(one, mut out),
+        .Migrate(one) => phux.migrate.run(one, mut out)?,
+    }
+}

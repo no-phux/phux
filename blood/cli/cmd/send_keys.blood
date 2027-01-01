@@ -1,0 +1,87 @@
+/// `phux send-keys`.
+namespace phux.send_keys
+
+/// Send keys to a pane
+///
+/// Each KEY is a named key or a literal string. A key is any `[keybindings]` name (`Enter`, `Tab`, `BackTab`,
+/// `Escape`, `Space`, `Backspace`, `Up`, `Down`, `Left`, `Right`, `Home`, `End`, `PageUp`, `PageDown`, `Insert`,
+/// `Delete`, `F1`-`F24`) or tmux name (`PPage`, `NPage`, `IC`, `DC`, `BTab`, `BSpace`), in any case, optionally
+/// after `C-`, `M-` or `S-` (`C-c`, `M-x`, `C-Space`). A word written like a key name that is none (`PageUpp`,
+/// `F25`, `C-cc`) is refused with exit 2 and nothing is sent; any other word is text. A literal run immediately
+/// before `Enter` is delivered as a paste followed by the real key, and all the keys reach the pane as one unit
+/// that no other client's input can split. The pane is neither attached nor resized.
+///
+/// Flags (`--json`, `--socket`) MUST precede TARGET: anything after TARGET is taken as a key to send, and a word
+/// spelled like a flag there (`--json`) is refused with exit 2. Type such text with `phux paste`.
+///
+/// A failure partway carries `error.recovery` in `--json`: part of the keys reached the pane, so read it before
+/// sending again.
+///
+/// With `--when-quiet`, the server holds the keys until no attached client has typed into the pane for that long
+/// and no typed line is left unsubmitted, then writes them whole. If that does not happen within `--timeout`,
+/// nothing is sent and it exits 124.
+@derive(phux.Verb)
+@phux.Verb(name: "send-keys", heading: "Tabs and panes", order: 32, tool: "acts",
+    says: "Send input to a pane. Each key is a named key (Enter, Tab, C-c, ...) or a literal string, tmux-style. Keys reach a terminal only: a document resource is refused with `wrong_resource_kind`, because a page's or an app window's tree and surface take typed intents (phux_document_type, phux_document_key) and a typed document takes no input.",
+    examples: "phux send-keys demo \"echo hi\" Enter\nphux send-keys @7 C-c\nphux send-keys --when-quiet 2 --timeout 5m @7 \"run the tests\" Enter")
+pub struct SendKeys {
+    /// Target selector: session, session:tab, session:tab.pane, @id, or `.` (focused). `=` is unsupported by headless
+    /// commands.
+    @phux.Verb(complete: "targets", tool: "target")
+    pub target: str,
+    /// Keys to send: named keys and/or literal strings, in order.
+    @phux.Verb(greedy: true, required: true, tool: "keys", schema: r#"{"minItems":1,"maxItems":4096,"items":{"minLength":1,"maxLength":1048576}}"#,
+        says: "Key specs: named keys (`Enter`, `C-c`, `M-x`, `Up`) or literal text. A literal run immediately before `Enter` is sent as one submission-safe paste.")
+    pub keys: Vec<str>,
+    /// Hold the keys until nobody has typed into the pane for this long and no typed line is pending, then send them
+    /// whole. A bare number is seconds. Use it when a person may be typing in the pane.
+    @phux.Verb(flag: "--when-quiet", value: "DURATION", tool: "when_quiet", schema: r#"{"type":"number","exclusiveMinimum":0,"maximum":3600}"#,
+        says: "Hold the input until nobody has typed into the pane for this many seconds and no typed line is pending, then send it whole. Use it when a person may be typing in the pane.")
+    pub when_quiet: Option<phux.Seconds>,
+    /// With `--when-quiet`, give up after this long, send nothing, and exit 124. A bare number is seconds. Defaults to
+    /// 60s.
+    @phux.Verb(flag: "--timeout", value: "DURATION", needs: "--when-quiet", tool: "timeout", schema: r#"{"type":"number","exclusiveMinimum":0,"maximum":3600}"#,
+        says: "With `when_quiet`, give up after this many seconds and send nothing: a `timed_out` error. Default 60.")
+    pub timeout: Option<phux.Seconds>,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Sent>,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Sent {
+    pub schema_version: u32 = 1,
+    pub sent: bool = true,
+    pub pane: str,
+    /// Its number here. Nothing for a block of another computer.
+    pub terminal_id: Option<u32>,
+    pub terminal_ids: Vec<Option<u32>>,
+    pub events: u64,
+}
+
+pub fn run(c: SendKeys, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    phux.keys.check(c.keys)?
+    let quiet = phux.link.Quiet.of(c.when_quiet, c.timeout)
+    let (l, target) = phux.link.of(mut out, c.target)?
+    let found = l.blocks(target)?
+    let most: u64 = 0
+    let had: Vec<str> = []
+    for one in found {
+        match try sent(mut l, one, c.keys, quiet) {
+            .Ok(n) => { most = std.num.max(most, n); had.push(one.at.text()) },
+            .Err(no) => fail phux.link.partly(no, had),
+        }
+    }
+    if out.json { out.answer(Sent { pane: found[0].at.text(), terminal_id: found[0].at.local(), terminal_ids: [f.at.local() for f in found], events: most }) }
+    0
+}
+
+priv fn sent(mut l: phux.link.Link, to: phux.link.Found, keys: Vec<str>, quiet: Option<phux.link.Quiet>) -> u64 needs { phux.Io } fails { phux.Refusal } {
+    let whole = phux.keys.events(keys)
+    let single: Vec<phux.events.Event> = []
+    for k in keys { single.append_cloned(phux.keys.events([k.clone()])) }
+    // Only what converses takes a line as a paste; a shell shows one as it is typed.
+    let takes_pastes = whole == single || keys.any({ k => k.contains("\n") }) || l.converses(to)?
+    let events = if takes_pastes { whole } else { single }
+    l.type_in(to, events, quiet)?
+    events.len()
+}

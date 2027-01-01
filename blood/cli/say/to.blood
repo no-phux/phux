@@ -1,0 +1,202 @@
+/// Where a command says what it has to say.
+namespace phux
+
+@derive(Copy, Eq, Show)
+pub enum Level { Error, Warn, Info, Ok }
+
+priv struct Held { level: Level, message: str, hints: Vec<str> }
+
+/// The outputs, and what was said of them.
+pub struct Out {
+    /// From `--socket`. `phux.link` knows what it is without one.
+    pub socket: str = "",
+    /// Said in place of the hint when something is not found here, because its name may be that of something elsewhere.
+    pub elsewhere: str = "",
+    /// `--json` stands before any `--`. Then stderr has one document or nothing.
+    pub json: bool = false,
+    pub ink: bool = false,
+    pub ink_err: bool = false,
+    /// Each goes to a person's terminal.
+    pub screen: bool = false,
+    pub screen_err: bool = false,
+    pub asks: bool = false,
+    pub wide: u64 = 80,
+    /// What waits until it is known whether the command fails.
+    priv held: Vec<Held> = [],
+    /// What `say_once` said.
+    priv once: Vec<str> = [],
+    /// What `collect` keeps of stdout.
+    priv kept: Option<str> = .None,
+    priv streaming: bool = false,
+    priv reported: bool = false,
+    /// What the server was asked for that this process goes on as, once the command is over.
+    pub serves: Option<Vec<str>> = .None,
+    /// Nobody reads any more: there is nothing left to do.
+    pub closed: bool = false,
+}
+
+/// Whether the words say `--json` before any `--`.
+pub fn json_in(words: Vec<str>) -> bool {
+    for w in words {
+        if w == "--" { return false }
+        if w == "--json" || w.starts_with("--json=") { return true }
+    }
+    false
+}
+
+/// The last `--color` before any `--`.
+priv fn colour_in(words: Vec<str>) -> str {
+    let when = "auto"
+    for i in 0..words.len() {
+        if words[i] == "--" { break }
+        if words[i] == "--color" && i + 1 < words.len() { when = words[i + 1].clone() }
+        if words[i].starts_with("--color=") { when = words[i][8..].clone() }
+    }
+    when
+}
+
+pub fn Out.of(words: Vec<str>) -> Out needs { std.sys.Stdio, std.sys.Env, std.sys.Tty, std.os.Libc } {
+    let (screen, screen_err) = (std.sys.Stdio.is_tty(1), std.sys.Stdio.is_tty(2))
+    let (ink, ink_err) = match colour_in(words) {
+        "always" => (true, true),
+        "never" => (false, false),
+        _ => (coloured(screen), coloured(screen_err)),
+    }
+    Out { json: json_in(words), ink, ink_err, screen, screen_err, asks: std.sys.Stdio.is_tty(0), wide: wide() }
+}
+
+priv fn coloured(screen: bool) -> bool needs { std.sys.Env } {
+    if std.sys.Env.var_non_empty("NO_COLOR") is .Some(_) || std.sys.Env.var("TERM") == .Some("dumb") { return false }
+    let force = std.sys.Env.var("CLICOLOR_FORCE") ?? ""
+    if !force.is_empty() && force != "0" { return true }
+    screen && std.sys.Env.var("CLICOLOR") != .Some("0")
+}
+
+priv fn wide() -> u64 needs { std.sys.Env, std.sys.Tty, std.os.Libc } {
+    let said = std.text.parse_u64(std.sys.Env.var("COLUMNS") ?? "") ?? 0
+    if said > 0 { return said }
+    let out = std.os.from_raw(1)
+    let size = try std.sys.Tty.winsize(out)
+    let _ = std.os.into_raw(move out)
+    match size { .Ok(s) if s.cols > 0 => s.cols.to_u64(), _ => 80 }
+}
+
+/// Fails when something is to be shown, and there is nothing to show it on.
+pub fn Out.needs_terminal(o: Out) fails { Refusal } {
+    if o.asks && o.screen { return }
+    fail refused("not_a_terminal", "phux needs a terminal to attach, and stdin or stdout isn't one",
+        "from a script, create a session with `phux new -s NAME --json` and drive it with `phux send-keys` and `phux snapshot`.")
+}
+
+/// Writes to stdout. A reader who has gone away, such as `head`, is no failure.
+pub fn Out.write(mut o: Out, text: str) needs { std.sys.Stdio } {
+    if o.kept is .Some(had) { o.kept = .Some("${had}${text}"); return }
+    if o.closed { return }
+    if o.json && !o.streaming {
+        o.streaming = true
+        o.let_go({ h => !(h.level is .Error) })
+    }
+    match try std.sys.Stdio.write_out_or_broken_pipe(text) {
+        .Ok(there) => { o.closed = !there },
+        .Err(e) => { o.closed = true; std.sys.Stdio.eprintln("phux: error: cannot write to stdout: ${e}") },
+    }
+}
+
+/// What is not text, as it is.
+pub fn Out.bytes(mut o: Out, data: [u8]) needs { std.os.Libc } {
+    if !o.closed { std.os.write_raw_all(1, data) ?? { o.closed = true } }
+}
+
+pub fn Out.line(mut o: Out, text: str) needs { std.sys.Stdio } { o.write("${text}\n") }
+
+pub fn Out.table(mut o: Out, t: Table) needs { std.sys.Stdio } { for l in t.lines() { o.line(l) } }
+
+pub fn Out.answer<T: std.Json>(mut o: Out, value: T) needs { std.sys.Stdio } { o.line(std.json.encode_pretty(value)) }
+
+/// Something new: a person reads a sentence, a script only what it is called.
+pub fn Out.created(mut o: Out, name: str, sentence: str) needs { std.sys.Stdio } {
+    o.line(if o.screen { sentence.clone() } else { name.clone() })
+    if !o.screen && o.screen_err { o.say(.Info, sentence) }
+}
+
+/// A sentence on stderr. Lines `hint: ...` in it go below it.
+pub fn Out.say(mut o: Out, level: Level, text: str) needs { std.sys.Stdio } {
+    let r = refused("", plain(text), "", 0)
+    let h = Held { level, message: r.message, hints: if r.remedy.is_empty() { [] } else { lines_of(r.remedy) } }
+    if o.json && (!o.streaming || level is .Error) { o.held.push(h) } else { o.print(h) }
+}
+
+/// A command may reach the same computer over and over.
+pub fn Out.say_once(mut o: Out, level: Level, text: str) needs { std.sys.Stdio } {
+    if o.once.contains(text) { return }
+    o.once.push(text.clone())
+    o.say(level, text)
+}
+
+pub fn Out.hint(mut o: Out, text: str) needs { std.sys.Stdio } {
+    for line in lines_of(plain(text)) {
+        if o.json && !o.held.is_empty() {
+            let last = o.held.len() - 1
+            o.held[last].hints.push(line.clone())
+        } else { std.sys.Stdio.eprintln("  hint: ${line}") }
+    }
+}
+
+priv fn lines_of(text: str) -> Vec<str> {
+    [(l.trim_start().strip_prefix("hint: ") ?? l.trim_start()) for l in text.trim_end().split("\n")]
+}
+
+priv fn Out.print(o: Out, h: Held) needs { std.sys.Stdio } {
+    let (label, colour): (str, u8) = match h.level { .Error => ("error", 31), .Warn => ("warn", 33), .Info => ("info", 36), .Ok => ("ok", 32) }
+    std.sys.Stdio.eprintln(if o.ink_err && !o.json { "\x1b[1mphux\x1b[0m: \x1b[${colour}m${label}\x1b[0m: ${h.message}" } else { "phux: ${label}: ${h.message}" })
+    for line in h.hints { std.sys.Stdio.eprintln("  hint: ${line}") }
+}
+
+/// Prints those that `which` picks, and keeps the others.
+priv fn Out.let_go(mut o: Out, which: (Held) -> bool) needs { std.sys.Stdio } {
+    let kept: Vec<Held> = []
+    for h in o.held { if which(h) { o.print(h) } else { kept.push(h.clone()) } }
+    o.held = kept
+}
+
+pub fn Out.has_error(o: Out) -> bool { o.reported || o.held.any({ h => h.level is .Error }) }
+
+/// Says why a command failed, and returns the exit code.
+pub fn Out.refuse(mut o: Out, no: Refusal) -> u8 needs { std.sys.Stdio } {
+    let r = no.clone()
+    if !o.elsewhere.is_empty() && r.is_not_here { r.remedy = o.elsewhere.clone() }
+    if o.json {
+        let warnings = [h.message.clone() for h in o.held if h.level is .Warn]
+        std.sys.Stdio.eprintln(r.document(warnings))
+        o.reported = true
+        return r.exit
+    }
+    // Who was asked and said no has made no mistake.
+    if r.code.is_empty() { o.say(.Info, r.message); return r.exit }
+    o.say(.Error, r.message)
+    if !r.not_started.is_empty() { o.hint("could not start one: ${r.not_started}") }
+    if !r.remedy.is_empty() { o.hint(r.remedy) }
+    r.exit
+}
+
+/// Says what is wrong with a command line: its message, and what is below it set out as it is.
+pub fn Out.lesson(mut o: Out, l: Lesson) needs { std.sys.Stdio } {
+    o.print(Held { level: .Error, message: plain(l.message), hints: [] })
+    std.sys.Stdio.write_err_bytes(l.below) ?? {}
+    if !l.hint.is_empty() { std.sys.Stdio.eprintln("  hint: ${l.hint}") }
+}
+
+/// The end: with `--json`, errors that were only said become the one document.
+pub fn Out.end(mut o: Out, exit: u8) -> u8 needs { std.sys.Stdio } {
+    if o.reported { return exit }
+    let errors = [h.clone() for h in o.held if h.level is .Error]
+    if exit == 0 || errors.is_empty() { o.let_go({ _ => true }); return exit }
+    let hints: Vec<str> = []
+    for e in errors { hints.append_cloned(e.hints) }
+    o.refuse(Refusal {
+        code: "cli_error",
+        message: std.text.join([e.message.clone() for e in errors], "; "),
+        remedy: if hints.is_empty() { ADVICE.clone() } else { std.text.join(hints, "\n") },
+        exit,
+    })
+}

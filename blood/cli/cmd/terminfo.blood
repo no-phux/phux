@@ -1,0 +1,144 @@
+/// `phux terminfo`: what programs are told that a pane can draw.
+namespace phux.terminfo
+
+/// Install xterm-phux, the terminfo entry for panes
+///
+/// xterm-phux tells programs what a pane can draw beyond xterm-256color: styled and coloured underlines, synchronized
+/// output, cursor shapes and true colour. With `defaults.term = "auto"` (the default) new panes use it once `setup`
+/// has installed it, and xterm-256color until then.
+@derive(phux.Family)
+@phux.Family(name: "terminfo", heading: "Maintain", order: 125, examples: "phux terminfo setup\nphux terminfo status --json\nphux terminfo host mini")
+pub enum Terminfo { Host(Host), Setup(Setup), Show(ShowSource), Status(Status) }
+
+/// Install xterm-phux on another machine over ssh
+///
+/// DESTINATION is a registered machine's name (`phux host ls`) or anything ssh accepts. The source is piped to `tic`
+/// there, into that user's ~/.terminfo.
+@derive(phux.Verb)
+@phux.Verb(name: "host", alone: true)
+pub struct Host {
+    /// The machine's name or ssh destination.
+    @phux.Verb(value: "DESTINATION", complete: "hosts")
+    pub destination: str,
+    @phux.Verb(with: true)
+    pub json: phux.Json<OnHost>,
+}
+
+/// Install xterm-phux in ~/.terminfo and write the ssh guard
+///
+/// Compiles the entry with `tic`, so new panes get TERM=xterm-phux. A host you ssh to without the entry cannot
+/// describe that TERM; source the guard it writes (`ssh-term.sh` beside your config) from your shell's startup file,
+/// and ssh from a pane sends xterm-256color instead. `phux terminfo host` installs the entry on a host.
+@derive(phux.Verb, Copy)
+@phux.Verb(name: "setup", alone: true)
+pub struct Setup {
+    @phux.Verb(with: true)
+    pub json: phux.Json<Done>,
+}
+
+/// Print the xterm-phux terminfo source
+@derive(phux.Verb, Copy)
+@phux.Verb(name: "show", alone: true)
+pub struct ShowSource {}
+
+/// Report which TERM a new pane gets, and why
+@derive(phux.Verb, Copy)
+@phux.Verb(name: "status", alone: true)
+pub struct Status {
+    @phux.Verb(with: true)
+    pub json: phux.Json<Now>,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct OnHost { pub schema_version: u32 = 1, pub host: str, pub installed: str }
+
+@derive(std.Json, std.JsonSchema)
+pub struct Done { pub schema_version: u32 = 1, pub entry: str, pub ssh_guard: str, pub term: str }
+
+@derive(std.Json, std.JsonSchema)
+pub struct Now { pub schema_version: u32 = 1, pub term: str, pub configured: str, pub reason: str, pub entry: Option<str> }
+
+/// From a pane, ssh takes a `TERM` along that every computer knows.
+priv const SSH_GUARD: str = r##"# Written by `phux terminfo setup`. Source it from your shell's startup file.
+# A pane's TERM is xterm-phux; ssh carries TERM to a host that may not know
+# it, so ssh from a pane sends xterm-256color. `phux terminfo host HOST`
+# installs xterm-phux on a host.
+if [ "$TERM" = xterm-phux ]; then
+  ssh() { TERM=xterm-256color command ssh "$@"; }
+fi
+"##
+
+pub fn run(c: Terminfo, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    match c {
+        .Host(one) => host(one.destination, mut out)?,
+        .Setup(_) => setup(mut out)?,
+        .Show(_) => out.write(place.terminfo.SOURCE),
+        .Status(_) => status(mut out),
+    }
+    0
+}
+
+/// What the settings say. Settings that can not be read count as `auto`.
+priv fn said() -> str needs { phux.Io } { let c = phux.cfg.in_use() ?? { return place.terminfo.AUTO }; c.defaults.term.clone() }
+
+priv fn status(mut out: phux.Out) needs { phux.Io } {
+    let configured = said()
+    let entry = place.terminfo.installed()
+    let term = place.terminfo.term(configured, entry is .Some(_))
+    let is_auto = configured == place.terminfo.AUTO
+    if out.json {
+        out.answer(Now { term, configured, reason: if !is_auto { "configured" } else if entry is .Some(_) { "installed" } else { "not-installed" }, entry })
+        return
+    }
+    out.line("TERM for new panes: ${term}")
+    if !is_auto { out.line("defaults.term = ${phux.quoted(configured)} names it."); return }
+    if entry is .Some(path) { out.line("${place.terminfo.NAME} is installed at ${path}."); return }
+    out.line("${place.terminfo.NAME} is not installed, so `auto` falls back.")
+    out.hint("`phux terminfo setup` installs it")
+}
+
+priv fn setup(mut out: phux.Out) needs { phux.Io } fails { phux.Refusal } {
+    let home = std.sys.Env.var_non_empty("HOME") ?? { fail no("HOME is not set, so there is no ~/.terminfo to install into") }
+    let dir = std.path.join(home, ".terminfo")
+    std.sys.Fs.make_dir_all(dir) catch { e => fail no("could not create ${dir}: ${config.io_reason(e)}") }
+    compile_to(dir)?
+    let entry = place.terminfo.compiled_in(dir) ?? { fail no("tic ran but wrote no ${place.terminfo.NAME} under ${dir}") }
+    let guard = std.path.join(place.folder(config.config_path()), "ssh-term.sh")
+    std.sys.Fs.make_dir_all(place.folder(guard)) catch { e => fail no("could not create ${place.folder(guard)}: ${config.io_reason(e)}") }
+    std.sys.Fs.write(guard, std.bytes.of_str(SSH_GUARD)) catch { e => fail no("could not write ${guard}: ${config.io_reason(e)}") }
+    let configured = said()
+    if out.json { out.answer(Done { entry, ssh_guard: guard, term: place.terminfo.term(configured, true) }); return }
+    out.say(.Ok, "installed ${place.terminfo.NAME} at ${entry}")
+    out.line(if configured == place.terminfo.AUTO { "New panes get TERM=${place.terminfo.NAME}." } else { "defaults.term = ${phux.quoted(configured)} still wins; set it to 'auto' to use ${place.terminfo.NAME}." })
+    out.line("For ssh to hosts without it, add this to your shell's startup file:")
+    out.line("  . ${phux.shell_quoted(guard)}")
+}
+
+priv fn compile_to(dir: str) needs { phux.Io } fails { phux.Refusal } {
+    let (pid, n) = std.sys.Fs.temp_seed("terminfo")
+    let source = std.path.join(dir, ".${place.terminfo.NAME}-${pid}-${n}")
+    std.sys.Fs.write(source, std.bytes.of_str(place.terminfo.SOURCE)) catch { e => fail no("could not write ${source}: ${config.io_reason(e)}") }
+    let ran = try plugin.run_to_end(std.sys.argv_command(["tic", "-x", "-o", dir.clone(), source.clone()]), 0, plugin.Room { out: MOST_SAID, err: MOST_SAID })
+    std.sys.Fs.remove(source) ?? {}
+    let why = match ran { .Err(e) => config.io_reason(e), .Ok(r) => if r.how is .Ended(.Some(0)) { return } else if r.err.trim().is_empty() { r.how.text() } else { r.err.trim().clone() } }
+    fail no("tic could not compile ${place.terminfo.NAME}: ${why}")
+}
+
+/// `tic` says little.
+priv const MOST_SAID: u64 = 65536
+
+priv fn no(message: str) -> phux.Refusal { phux.refused("cli_error", message, "install ncurses' `tic`, or keep `defaults.term = \"xterm-256color\"`", 1) }
+
+/// For the shell there, with the source on stdin.
+priv const COMPILES: str = "mkdir -p \"$$HOME/.terminfo\" && tic -x -o \"$$HOME/.terminfo\" -"
+
+priv fn host(destination: str, mut out: phux.Out) needs { phux.Io } fails { phux.Refusal } {
+    if destination.is_empty() || destination.starts_with("-") {
+        fail phux.refused("usage_error", "expected a machine name or ssh destination, got ${phux.quoted(destination)}", "name a machine from `phux host ls`, or user@host", 2)
+    }
+    let to = if phux.there.entry_of(destination) is .Some(e) { phux.there.ssh_name(e) } else { destination.clone() }
+    let ran = phux.there.run_there(to, COMPILES, place.terminfo.SOURCE)?
+    if ran.why() is .Some(why) { fail phux.refused("transport", "could not install ${place.terminfo.NAME} on ${to}: ${why}", "check `ssh HOST` works and that the host has `tic` (ncurses)", phux.there.exit_for(why)) }
+    if out.json { out.answer(OnHost { host: to, installed: place.terminfo.NAME }); return }
+    out.say(.Ok, "installed ${place.terminfo.NAME} on ${to}")
+}

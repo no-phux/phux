@@ -1,0 +1,127 @@
+/// What tmux says of itself as settings of phux. Only what is known whole is taken over: a word more, a script or a
+/// format, and the key stays free and is told.
+namespace phux.cfg.tmux
+
+pub struct Plan { pub toml: str = "", pub entries: Vec<phux.cfg.Entry> = [], pub notes: Vec<str> = [] }
+
+pub fn Plan.note(mut p: Plan, source: str, status: str, detail: str) {
+    p.entries.push(phux.cfg.Entry { source: source.clone(), status: status.clone(), detail: detail.clone() })
+}
+
+priv const NOTES: [str; 4] = [
+    "Imports global tmux preferences and prefix/root bindings for the phux TUI. Per-session/window overrides and desktop shortcuts are separate.",
+    "Plugins, hooks, custom/copy-mode tables, status formats and live sessions/processes are not migrated. Shell commands are never executed.",
+    "Phux's shipped prefix bindings are disabled in this layer before importing tmux keys. Unsupported keys stay unbound; phux passes an unbound key through to the pane.",
+    "Phux tab targets are positions, not persistent tmux window numbers. Existing phux layers/settings take precedence when applying.",
+]
+priv const HEAD: str = "# Imported from tmux by phux config import-tmux.\n# Native phux TOML; tmux is not needed after import.\n"
+
+/// One table of keys as it grows, and what was bound in it.
+pub struct Keys { pub all: Vec<toml.Entry> = [], pub seen: Vec<(Vec<config.Chord>, u64)> = [] }
+
+pub fn plan(session: str, window: str, keys: str) -> Plan needs { std.sys.Fs, std.sys.Env } fails { config.Trouble } {
+    let (options, of_windows) = (options_in(session)?, options_in(window)?)
+    let out = Plan { notes: NOTES.to_vec() }
+    let prefix = chord(option(options, "prefix") ?? { fail plugin.trouble("tmux did not report a prefix") })?
+    out.note("prefix ${prefix}", "mapped", "keybindings.prefix")
+    let root = preferences(options, of_windows, mut out)
+    let shipped = config.load_text("", "tmux-import.toml", config.Limits {})?.config.keybindings.prefix_table
+    let after = Keys { all: [toml.Entry { key: key.clone(), value: .Str("none") } for (key, _) in shipped.all] }
+    let global = Keys {}
+    let others: Vec<(str, u64)> = []
+    for line in keys.split("\n") {
+        if line.trim().is_empty() { continue }
+        let b = binding(line)?
+        match b.table {
+            "prefix" => take(b, prefix, options, mut after, mut out),
+            "root" => take(b, prefix, options, mut global, mut out),
+            name => count(mut others, name),
+        }
+    }
+    others.sort_by_key({ row => row.0.clone() })
+    for (table, n) in others { out.note("table ${table}", "unsupported", "${n} bindings; custom and copy-mode tables need manual configuration") }
+    let tables: Vec<toml.Entry> = [
+        toml.Entry { key: "global", value: in_order(global.all) }, toml.Entry { key: "prefix", value: .Str(prefix.clone()) }, toml.Entry { key: "prefix-table", value: in_order(after.all) },
+    ]
+    root.push(toml.Entry { key: "keybindings", value: .Table(tables) })
+    out.toml = "${HEAD}${config.toml_page(in_order(root))}"
+    let report = config.check(out.toml, "tmux-import.toml", [])?
+    if !report.is_ok() { fail plugin.trouble("translated config failed validation: ${phux.cfg.faults_of(report)}") }
+    out
+}
+
+priv fn in_order(entries: Vec<toml.Entry>) -> toml.Value {
+    let out = entries.clone()
+    out.sort_by_key({ e => e.key.clone() })
+    .Table(out)
+}
+
+priv fn count(mut all: Vec<(str, u64)>, name: str) {
+    for i in 0..all.len() { if all[i].0 == name { all[i].1 += 1; return } }
+    all.push((name.clone(), 1))
+}
+
+/// A line `bind-key ...` of `list-keys`.
+pub struct Binding { pub table: str = "prefix", pub key: str = "", pub command: Vec<str> = [], pub repeats: bool = false, pub source: str }
+
+pub fn binding(line: str) -> Binding fails { config.Trouble } {
+    let words = config.shell_words(line) catch { e => fail plugin.trouble("cannot decode tmux binding: ${e.message}") }
+    if words.is_empty() || words[0] != "bind-key" && words[0] != "bind" { fail plugin.trouble("unexpected tmux list-keys output") }
+    let out = Binding { source: line.clone() }
+    let at: u64 = 1
+    while at < words.len() {
+        match words[at] {
+            "-r" => out.repeats = true,
+            "-n" => out.table = "root",
+            "-T" | "-N" => {
+                if at + 1 >= words.len() { fail plugin.trouble("incomplete tmux binding flag") }
+                if words[at] == "-T" { out.table = words[at + 1].clone() }
+                at += 1
+            },
+            "--" => { at += 1; break },
+            _ => break,
+        }
+        at += 1
+    }
+    if at >= words.len() { fail plugin.trouble("tmux binding has no key") }
+    out.key = words[at].clone()
+    out.command = words[at + 1..].to_vec()
+    if out.command.is_empty() { fail plugin.trouble("tmux binding has no command") }
+    out
+}
+
+/// One key of tmux, as phux writes it.
+pub fn chord(key: str) -> str fails { config.Trouble } {
+    let out = match key { "BSpace" => "Backspace", "BTab" => "BackTab", "PPage" => "PageUp", "NPage" => "PageDown", _ => key.clone() }
+    let _ = config.parse_chord(out) catch { config.BadKey { why } => fail plugin.trouble(why) }
+    out
+}
+
+/// A key has one spelling in the layer, so each that means the same goes.
+priv fn Keys.free(mut k: Keys, chords: Vec<config.Chord>) { k.all = [e.clone() for e in k.all if (config.parse_chords(e.key) ?? []) != chords] }
+
+priv fn take(b: Binding, prefix: str, options: Vec<(str, str)>, mut k: Keys, mut out: Plan) {
+    let key = chord(b.key) ?? { out.note(b.source, "unsupported", "key/mouse event cannot be represented by a phux chord"); return }
+    let chords = config.parse_chords(key) ?? { return }
+    if b.table == "root" && chords == (config.parse_chords(prefix) ?? []) { out.note(b.source, "unsupported", "the prefix takes precedence over a global binding"); return }
+    k.free(chords)
+    for i in 0..k.seen.len() {
+        if k.seen[i].0 != chords { continue }
+        // Two keys of tmux that are one in phux.
+        let detail = "collides with another tmux key after phux key normalization; disabled"
+        let first = k.seen[i].1
+        out.entries[first].status = "unsupported"
+        out.entries[first].detail = detail.clone()
+        k.all.push(toml.Entry { key, value: .Str("none") })
+        k.seen[i].1 = out.entries.len()
+        out.note(b.source, "unsupported", detail)
+        return
+    }
+    k.seen.push((chords, out.entries.len()))
+    let found = meaning(b.command, key, prefix, options)
+    let status = if found is .None { "unsupported" } else if b.repeats || found is .Some((_, .Some(_))) { "approximate" } else { "mapped" }
+    let (value, note): (toml.Value, Option<str>) = if found is .Some((v, n)) { (v.clone(), n.clone()) } else { (.Str("none"), .Some("unsupported command/arguments; left unbound")) }
+    let detail = note ?? "${b.key} -> ${config.toml_text(value)}"
+    k.all.push(toml.Entry { key, value })
+    out.note(b.source, status, if b.repeats { "${detail}; tmux repeat timing is not imported" } else { detail })
+}

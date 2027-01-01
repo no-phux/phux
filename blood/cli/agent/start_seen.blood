@@ -1,0 +1,44 @@
+/// Whether an agent can be started in a block, and whether it came up there.
+namespace phux.agents
+
+/// What has just ended is still said to run for a moment, and a new shell says nothing yet.
+priv const SHELL_WITHIN: u64 = 650 * phux.MS
+
+/// Nothing else has the name, and no agent is there already.
+priv fn is_free(others: Vec<One>, key: wire.BlockKey, name: str) fails { phux.Refusal } {
+    for o in others {
+        let at = o.report.terminal
+        if o.key == key {
+            if o.is_agent && o.record.state != "unknown" { fail phux.refused("agent_pane_busy", "${at} has an agent already, ${o.record.name}", "`agent start` starts one and takes over none; name another shell", 2) }
+        } else if o.record.name.lower() == name {
+            fail phux.refused("agent_name_taken", "'${name}' is the name of ${at} already", "choose another, so that `%NAME` means one block", 2)
+        }
+    }
+}
+
+priv fn reads_lines(at: str, s: phux.shell.State) fails { phux.Refusal } {
+    let other = "wait for the foreground job to finish, pick another pane, or pass `--force` if you know the pane is free"
+    let (message, remedy): (str, str) = match s {
+        .Free(_) => return,
+        .Busy(name) => ("${at} is running '${name}' in the foreground, not its pane shell", other),
+        .Covered => ("${at} is not sitting at its shell prompt — the cursor is not on a marked command line, so something else has the screen", other),
+        .Unknown => ("cannot establish that ${at} is at an idle shell prompt: the pane reports no OSC-133 shell-integration marks",
+            "phux refuses to type a launch command into a pane it cannot see the state of. Enable your shell's OSC-133 integration, use `phux launch` (which spawns its own pane and needs no precondition), or pass `--force`"),
+    }
+    fail phux.refused("agent_pane_not_available", message, remedy, 2)
+}
+
+/// What the agent of the plan does when it is first seen in the block to do something.
+priv fn seen_there(mut l: phux.link.Link, of: phux.link.Found, p: Plan, until: u64) -> str needs { phux.Io } fails { phux.Refusal } {
+    let at = of.at.text()
+    loop {
+        if agent_in(mut l, of.block.block, .None)? is .Some(o) && o.record.state != "unknown" && o.record.kind is .Some(kind) {
+            if plugin.same_kind(kind, p.kind) { return o.record.state.clone() }
+            fail phux.refused("agent_kind_mismatch", "${at} has ${kind} now, and not ${p.kind}", "the name stays; `phux agent clear ${at}` takes it back", 1)
+        }
+        if !l.news(.Some(until))? {
+            fail phux.refused("agent_start_timeout", "no ${p.kind} was seen in ${at} after the line that starts it was typed",
+                "`phux snapshot ${at}` shows why; the name stays, and `phux agent clear ${at}` takes it back", 124)
+        }
+    }
+}

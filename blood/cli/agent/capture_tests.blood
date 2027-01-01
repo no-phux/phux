@@ -1,0 +1,35 @@
+namespace phux.agents
+
+priv fn book_of_two() -> agents.Book {
+    let all = agents.Book.new()
+    all.add(agents.Manifest.read("kind = \"robot\"\nname = \"robot\"\nbinaries = [\"robo\"]\n[[rules]]\nid = \"asks\"\nstate = \"blocked\"\npriority = 5\nregion = \"viewport\"\nmatch = { any = [{ contains = \"Go on?\" }, { not = { regex = \"x\" } }] }\n") ?? { return all })
+    all
+}
+
+test "a kept screen is read by its rules, and it says which test held" {
+    let e = book_of_two().explained("robot", agents.Shows { title: "", lines: ["Go on? x"] }) ?? { assert false; return }
+    assert e.detector_state == "blocked"
+    assert e.matched_rule == .Some("asks")
+    assert [c.matched for c in e.evaluated_rules[0].evidence.children] == [true, false]
+    assert e.regions[0].empty == true
+}
+
+test "nothing that held is idle, with the reason" {
+    let e = book_of_two().explained("robot", agents.Shows { title: "", lines: ["x"] }) ?? { assert false; return }
+    assert e.state == .None
+    assert e.detector_state == "idle"
+    assert e.fallback_reason is .Some(_)
+}
+
+test "a capture is a snapshot or plain text, and one with no rows is refused" {
+    let shot = kept("{\"schema_version\":1,\"pane\":1,\"cols\":80,\"rows\":1,\"cursor\":null,\"lines\":[\"hi\"],\"title\":\"t\"}", .Auto)?
+    assert shot.title == "t"
+    assert shot.cols == .Some(80)
+    assert kept("hi", .Auto)?.cols == .None
+    assert ((try kept("\n \n", .Auto)).err() ?? { assert false; return }).code == "capture_invalid"
+}
+
+test "a kind is known by its name or its program" {
+    assert resolved(book_of_two(), .Some("robo"))? == "robot"
+    assert ((try resolved(book_of_two(), .None)).err() ?? { assert false; return }).code == "unknown_agent_kind"
+}

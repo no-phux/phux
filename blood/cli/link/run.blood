@@ -1,0 +1,34 @@
+/// One command on another computer, over ssh. `phux-edge` runs it: it knows what the administrator of this computer
+/// forbids, and keeps one login for all.
+namespace phux.there
+
+@derive(std.Json)
+pub struct Ran { pub code: Option<i64> = .None, pub signal: Option<i64> = .None, pub stdout: str = "", pub stderr: str = "", error: Option<NotRun> = .None }
+
+@derive(std.Json)
+priv struct NotRun { code: str = "transport", message: str, hint: Option<str> = .None }
+
+/// Why it did not do it, as it says itself. `.None` when it did.
+pub fn Ran.why(r: Ran) -> Option<str> {
+    if r.code == .Some(0) { return .None }
+    let said = r.stderr.trim()
+    if !said.is_empty() { return .Some(said.clone()) }
+    .Some(if r.code is .Some(n) { "exit status: ${n}" } else { "signal: ${r.signal ?? 0}" })
+}
+
+/// `command` is for the shell there, and reads `input`.
+pub fn run_there(to: str, command: str, input: str) -> Ran needs { phux.Io } fails { phux.Refusal } {
+    let cmd = std.sys.argv_command(edge_to(["run", "--ssh", to.clone(), "--", command.clone()])?)
+    let how = std.sys.SpawnOptions { stdin: .Pipe, stdout: .Capture, stderr: .Inherit, own_group: false, reset_sigpipe: true }
+    let child = std.sys.spawn_io(cmd, how) catch { e => fail phux.failed("could not run ${cmd.program}: ${phux.line.in_words(e)}") }
+    // One that reads nothing says why itself.
+    child.write_all(std.bytes.of_str(input)) ?? {}
+    child.close_stdin()
+    let done = (move child).close() catch { e => fail phux.failed("could not run ${cmd.program}: ${phux.line.in_words(e)}") }
+    let ran = std.json.decode<Ran>(done.stdout.trim()) ?? { fail phux.refused("cli_error", "phux-edge did not say what ${to} answered", "install phux again") }
+    if ran.error is .Some(no) { fail phux.refused(no.code, no.message, no.hint ?? "", if no.code == "permission_denied" { 2 } else { 1 }) }
+    ran
+}
+
+/// What ssh takes for a computer that was added.
+pub fn ssh_name(e: config.RemoteConfigEntry) -> str { (e.ssh ?? (e.endpoint.strip_prefix("ssh://") ?? e.name)).clone() }

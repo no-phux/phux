@@ -1,0 +1,16 @@
+namespace phux.relay
+
+priv fn why(relay: str, pin: Option<str>) -> str { match try may_dial(relay, pin) { .Ok(_) => "", .Err(no) => no.message.clone() } }
+
+test "what no server could dial is refused before the token is asked for" {
+    let pin: Option<str> = .Some("ab".repeat(32))
+    for here in ["127.0.0.1:7443", "localhost:1", "[::1]:7443"] { assert why(here, .None) == "" }
+    for (relay, said) in [
+        ("relay.example:7443", "connector relay relay.example:7443 is routable and requires cert-fingerprint"),
+        ("nope", "connector relay 'nope' is malformed: expected HOST:PORT"), (":1", "connector relay ':1' is malformed: host is empty"),
+        ("a:0", "connector relay 'a:0' is malformed: port must be an integer from 1 to 65535"),
+        ("[::1", "connector relay '[::1' is malformed: bracketed IPv6 must end with ]:PORT"),
+    ] { assert why(relay, .None) == "relay connect: $said" }
+    assert why("relay.example:7443", pin) == ""
+    assert why("127.0.0.1:1", .Some("zz")).contains("64 hex digits")
+}

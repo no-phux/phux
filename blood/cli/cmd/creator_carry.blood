@@ -1,0 +1,201 @@
+/// A program and its connection: what is carried between them, and how the two end.
+namespace phux.creator
+
+/// What is needed for it.
+bundle Passes = { phux.Io, terminal.Sys }
+
+priv const END_WITHIN: u64 = 5 * phux.SECOND
+priv const TERM_WITHIN: u64 = 2 * phux.SECOND
+/// After the program exits, how long its last bytes may take to leave the pipe. What it started may still hold that open.
+priv const DRAIN_WITHIN: u64 = 2 * phux.SECOND
+/// How much of the last that a server said is kept, and how much is carried at once.
+priv const KEPT: u64 = 16384
+priv const AT_ONCE: u64 = 65536
+
+/// How it came to an end.
+@derive(Copy)
+pub enum Carried {
+    Code(u8),
+    /// The server is gone, or let the program go.
+    Gone,
+}
+
+/// One of the four descriptors, which is closed once nothing more goes through it.
+priv linear struct Ways {
+    socket: std.os.Fd,
+    /// To the program and from it.
+    input: Option<std.os.Fd>,
+    out: Option<std.os.Fd>,
+    to_program: std.bytes.Bytes,
+    to_server: std.bytes.Bytes,
+    /// The server said all that it will, or takes no more.
+    is_over: bool = false,
+    is_deaf: bool = false,
+}
+
+/// Starts the program and carries until it, the server or a person ends that. `last` is what the server said last.
+pub fn carried(e: Ends, argv: Vec<str>, socket: str, mut last: Vec<u8>) -> Carried needs { Passes } {
+    last = []
+    // It was there a moment ago. Whoever asks again hears why it is not.
+    let .Ok(to) = move (try std.sys.Unix.connect(socket)) else { return .Gone }
+    std.sys.Net.set_nonblocking(to, true) ?? {}
+    let (p, input, out) = started(argv, socket) catch { no => {
+        std.os.close_quiet(move to)
+        std.sys.Stdio.eprintln("phux: error: creator run: cannot start ${argv[0]}: ${no.why}")
+        return .Code(1)
+    } }
+    let w = Ways { socket: move to, input: .Some(move input), out: .Some(move out), to_program: std.bytes.Bytes.new(), to_server: std.bytes.Bytes.new() }
+    let end = w.carry(e, p, mut last)
+    let Ways { socket: to, input, out, .. } = move w
+    std.os.close_quiet(move to)
+    terminal.shut(move input)
+    terminal.shut(move out)
+    // The exit code is the program's, and what it started goes on as under any shell.
+    if end is .Ended(code) { (move p).close(); return .Code(code) }
+    stop(p)
+    (move p).close()
+    if end is .Told(code) { .Code(code) } else { .Gone }
+}
+
+priv fn started(argv: Vec<str>, socket: str) -> (terminal.Program, std.os.Fd, std.os.Fd) needs { Passes } fails { tile.NotRun } {
+    let at = if socket.starts_with("/") { socket.clone() } else { "${std.sys.cwd() ?? "."}/$socket" }
+    let env = std.sys.Env.snapshot().set("PHUX_CREATOR_SERVER", at) catch { _ => fail tile.NotRun { why: "its environment is not right" } }
+    let (source, to_out) = terminal.pipe() catch { no => fail tile.NotRun { why: "$no" } }
+    let (its, input) = terminal.pipe_to() catch { no => { std.os.close_quiet(move source); std.os.close_quiet(move to_out); fail tile.NotRun { why: "$no" } } }
+    let errors = std.os.from_raw(2)
+    let p = try terminal.Program.start(terminal.Errand { argv: argv.clone(), env }, .Some(to_out.borrow()), .Some(errors.borrow()), .Some(its.borrow()))
+    let _ = std.os.into_raw(move errors)
+    std.os.close_quiet(move to_out)
+    std.os.close_quiet(move its)
+    match move p {
+        .Ok(p) => { p.goes(); (move p, move input, move source) },
+        .Err(no) => { std.os.close_quiet(move input); std.os.close_quiet(move source); fail tile.NotRun { why: "error ${no.errno}" } },
+    }
+}
+
+@derive(Copy)
+priv enum End { Ended(u8), Told(u8), Gone }
+
+/// The program's own exit wins when it and the connection end together.
+priv fn Ways.carry(mut w: Ways, e: Ends, p: terminal.Program, mut last: Vec<u8>) -> End needs { Passes } {
+    loop {
+        if exit_code(p) is .Some(ended) {
+            // Its last bytes are still in the pipe.
+            let until = std.sys.Clock.now() + DRAIN_WITHIN
+            while (w.out is .Some(_) || !w.to_server.is_empty()) && !w.is_deaf && std.sys.Clock.now() < until { w.waits(-1, -1, until); w.takes_out(); w.gives_server() }
+            return match ended { .Ok(code) => .Ended(code), .Err(why) => { std.sys.Stdio.eprintln("phux: error: creator run: cannot start the program: $why"); .Ended(1) } }
+        }
+        if e.code() is .Some(code) { return .Told(code) }
+        w.takes_out()
+        w.gives_server()
+        w.hears(mut last)
+        w.gives_program()
+        if w.is_deaf {
+            // A server that refuses says why, and reads no more.
+            let until = std.sys.Clock.now() + DRAIN_WITHIN
+            while !w.is_over && std.sys.Clock.now() < until {
+                if e.code() is .Some(code) { return .Told(code) }
+                w.to_program.clear()
+                w.waits(e.fd(), -1, until)
+                w.hears(mut last)
+            }
+            return .Gone
+        }
+        if w.is_over {
+            terminal.shut(std.mem.take(mut w.input))
+            if w.out is .Some(_) { return .Gone }
+            // It said all that it had to say, and that is why the connection ended. Its exit is the answer, if that comes soon.
+            return if ends_within(p, END_WITHIN) is .Some(code) { .Ended(code) } else { .Gone }
+        }
+        w.waits(e.fd(), if p.ends is .Some(fd) { fd.borrow().raw_fd() } else { -1 }, std.sys.Clock.now() + (if p.ends is .Some(_) { 60 * phux.SECOND } else { 50 * phux.MS }))
+    }
+}
+
+/// Until something can go on. Nothing is asked of a way that is full further on.
+priv fn Ways.waits(w: Ways, told: i32, ended: i32, until: u64) needs { Passes } {
+    let socket = (if w.to_program.is_empty() && !w.is_over { std.os.POLLIN } else { 0 }) | (if w.to_server.is_empty() { 0 } else { std.os.POLLOUT })
+    let all = std.os.poll_batch(told, std.os.POLLIN)
+    all.items[1] = asked(ended, std.os.POLLIN)
+    all.items[2] = asked(w.socket.borrow().raw_fd(), socket)
+    all.items[3] = asked(if w.input is .Some(fd) { fd.borrow().raw_fd() } else { -1 }, if w.to_program.is_empty() { 0 } else { std.os.POLLOUT })
+    all.items[4] = asked(if w.out is .Some(fd) { fd.borrow().raw_fd() } else { -1 }, if w.to_server.is_empty() { std.os.POLLIN } else { 0 })
+    let left = until.saturating_sub(std.sys.Clock.now()) / phux.MS + 1
+    let _ = std.os.Libc.poll(mut all, std.ffi.CNfds.from_u64(5), std.num.min(left, 60_000).to_i32()) ?? 0
+}
+
+priv fn asked(fd: i32, events: i16) -> std.os.PollFd { std.os.PollFd { fd: if events == 0 { -1 } else { fd }, events, revents: 0 } }
+
+priv fn Ways.takes_out(mut w: Ways) needs { Passes } {
+    if !w.to_server.is_empty() { return }
+    let is_over = if w.out is .Some(fd) {
+        match try w.to_server.read_from_fd_upto(fd, AT_ONCE) { .Ok(n) => n == 0, .Err(no) => no.code != std.os.EAGAIN && no.code != std.os.EINTR }
+    } else { return }
+    if !is_over { return }
+    // That need not mean that it ended.
+    terminal.shut(std.mem.take(mut w.out))
+    std.os.shutdown_write(w.socket) ?? {}
+}
+
+priv fn Ways.gives_server(mut w: Ways) needs { Passes } {
+    while !w.to_server.is_empty() {
+        match try std.os.Libc.write(w.socket.borrow().raw_fd(), w.to_server.view_of()) {
+            .Ok(n) => w.to_server.consume(n.to_u64()),
+            .Err(no) if no.code == std.os.EINTR => {},
+            .Err(no) => { if no.code != std.os.EAGAIN { w.is_deaf = true; w.to_server.clear() }; return },
+        }
+    }
+}
+
+priv fn Ways.hears(mut w: Ways, mut last: Vec<u8>) needs { Passes } {
+    if w.is_over || !w.to_program.is_empty() { return }
+    match try w.to_program.read_from_fd_upto(w.socket, AT_ONCE) {
+        .Ok(0) => w.is_over = true,
+        .Ok(_) => {
+            last.append_move(w.to_program.view_of().to_vec())
+            if last.len() > KEPT { last = last[last.len() - KEPT..].to_vec() }
+            // One that closed its input hears nothing, and that is no end.
+            if w.input is .None { w.to_program.clear() }
+        },
+        .Err(no) => w.is_over = no.code != std.os.EAGAIN && no.code != std.os.EINTR,
+    }
+}
+
+priv fn Ways.gives_program(mut w: Ways) needs { Passes } {
+    while !w.to_program.is_empty() {
+        let fd = if w.input is .Some(fd) { fd.borrow().raw_fd() } else { w.to_program.clear(); return }
+        match try std.os.Libc.write(fd, w.to_program.view_of()) {
+            .Ok(n) => w.to_program.consume(n.to_u64()),
+            .Err(no) if no.code == std.os.EINTR => {},
+            .Err(no) if no.code == std.os.EAGAIN => return,
+            .Err(_) => { terminal.shut(std.mem.take(mut w.input)); w.to_program.clear() },
+        }
+    }
+}
+
+/// As a shell says it.
+priv fn exit_code(p: terminal.Program) -> Option<Result<u8, str>> needs { Passes } {
+    match p.ended()? {
+        .Ok(.Exited(code)) => .Some(.Ok((code & 255).to_u8())),
+        .Ok(.Signaled(signal)) => .Some(.Ok(((128 + signal) & 255).to_u8())),
+        .Ok(.Unobserved) => .Some(.Ok(1)),
+        .Err(no) => .Some(.Err("error ${no.errno}")),
+    }
+}
+
+priv fn ends_within(p: terminal.Program, time: u64) -> Option<u8> needs { Passes } {
+    let until = std.sys.Clock.now() + time
+    loop {
+        if exit_code(p) is .Some(how) { return .Some(match how { .Ok(code) => code, .Err(_) => 1 }) }
+        if std.sys.Clock.now() >= until { return .None }
+        std.sys.Clock.sleep(std.time.millis(10))
+    }
+}
+
+/// Its input is closed by now. What it started, as a shell does with a pipeline, ends with it.
+priv fn stop(p: terminal.Program) needs { Passes } {
+    let has_ended = ends_within(p, END_WITHIN) is .Some(_)
+    p.signal(std.os.SIGTERM)
+    if has_ended || ends_within(p, TERM_WITHIN) is .Some(_) { return }
+    p.signal(std.sys.SIGKILL)
+    let _ = ends_within(p, TERM_WITHIN)
+}

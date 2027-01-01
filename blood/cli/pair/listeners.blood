@@ -1,0 +1,67 @@
+/// Where the server is open for other computers, as it says itself.
+namespace phux.pair
+
+/// The addresses that a device is paired with.
+@derive(Eq, Show)
+pub struct Live { pub wss: Option<str> = .None, pub quic: Option<str> = .None }
+
+pub struct Heard { pub server: wire.InstanceId, pub all: Vec<phux.doctor.Slot> }
+
+@derive(std.Json)
+priv struct Report { listeners: Vec<phux.doctor.Slot> = [] }
+
+pub fn heard(socket: str) -> Heard needs { phux.Io } fails { phux.Refusal } {
+    let wait = phux.link.patience()?
+    try { heard_within(socket, wait)? } catch { why => fail no_server(socket, why) }
+}
+
+pub enum Deaf { Nobody, Says(str) }
+
+/// The same, and why not as it is.
+pub fn heard_within(socket: str, wait: u64) -> Heard needs { phux.Io } fails { Deaf } {
+    let l = phux.link.at_socket(socket, wait) catch { why => fail if why is .Unreached { kind, .. } && phux.line.is_nobody(kind) { .Nobody } else { .Says(why.text()) } }
+    let server = l.hello().server
+    let said = l.read_host_json("host.listeners") catch { no => fail .Says(no.message) }
+    l.close()
+    match said {
+        .Err(no) => fail .Says(no.message),
+        .Ok(text) => {
+            let report = std.json.decode<Option<Report>>(text) ?? { fail .Says("its listeners can't be read") }
+            Heard { server, all: if report is .Some(r) { r.listeners.clone() } else { [] } }
+        },
+    }
+}
+
+priv fn no_server(socket: str, why: Deaf) -> phux.Refusal needs { phux.Io } {
+    let reason = place.not_a_socket(socket) ?? match why {
+        .Nobody => "no server is running at ${socket}",
+        .Says(text) => "could not ask the server at ${socket} what it is listening on: ${text}",
+    }
+    refuse("${reason}; a credential minted now would pair with nothing, so none was minted.\n  start one that stays up (`phux service install`, or `phux server --ensure`), then rerun `phux pair`; pass --socket PATH to pair with a server on another socket")
+}
+
+/// A way out to a relay and an iroh endpoint have links of their own.
+priv fn is_listener(s: phux.doctor.Slot) -> bool { s.transport != "relay" && s.transport != "iroh" }
+
+/// What is open, or a line for each that should be.
+pub fn live(all: Vec<phux.doctor.Slot>) -> Result<Live, Vec<str>> {
+    let own = [s.clone() for s in all if is_listener(s)]
+    if !own.any({ s => s.bound }) { return .Err(["${s.transport} at ${s.addr ?? "?"} ${s.closed()}" for s in own if s.is_down()]) }
+    .Ok(Live { wss: open_at(own, "wss"), quic: open_at(own, "quic") })
+}
+
+/// A device keeps the address that it is paired with, and finds the port that stands in for it by itself.
+priv fn open_at(all: Vec<phux.doctor.Slot>, transport: str) -> Option<str> {
+    for s in all { if s.transport == transport && s.bound { return .Some(s.instead_of.clone() ?? (s.addr.clone() ?? "")) } }
+    .None
+}
+
+/// Whether the endpoint of iroh is the only way in.
+pub fn is_only_iroh(all: Vec<phux.doctor.Slot>) -> bool {
+    all.any({ s => s.bound && s.transport == "iroh" }) && !all.any({ s => s.bound && is_listener(s) })
+}
+
+pub fn iroh_of(all: Vec<phux.doctor.Slot>) -> Option<phux.doctor.Slot> {
+    for s in all { if s.transport == "iroh" { return .Some(s.clone()) } }
+    .None
+}

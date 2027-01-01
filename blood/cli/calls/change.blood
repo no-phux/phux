@@ -1,0 +1,126 @@
+/// What changes or closes something. Each is one small request that names only what it changes.
+namespace phux.calls
+
+/// How a session counts after a request.
+pub fn revision(done: wire.Applied, of: wire.SessionKey) -> std.json.Value {
+    for one in done.views { if one.session == of { return std.json.Value.from_u64(one.r#view) } }
+    .Null
+}
+
+priv fn Calls.revised(mut c: Calls, of: wire.SessionKey, move op: wire.Op) -> std.json.Value needs { Io } fails { Wrong } {
+    let done = c.change(op, [])?
+    lua.object([("revision", revision(done, of))])
+}
+
+/// `direction`: horizontal is side by side.
+pub fn axis(args: std.json.Value) -> Option<wire.Axis> fails { Wrong } {
+    match lua.part(args, "direction") {
+        .Null => .None,
+        .Str { value } if value == "horizontal" => .Some(.Row),
+        .Str { value } if value == "vertical" => .Some(.Column),
+        other => fail bad("direction must be horizontal or vertical, not ${other.encode()}"),
+    }
+}
+
+/// A whole spot, in parts of it.
+pub const WHOLE: f64 = 10000.0
+
+/// `ratio`: the part of the first side, a half when it is left out.
+pub fn share(args: std.json.Value) -> wire.Share fails { Wrong } {
+    let said = lua.part(args, "ratio")
+    if said is .Null { return wire.Share { n: 5000 } }
+    let ratio = said.as_f64() ?? 0.0
+    if !(ratio > 0.0 && ratio < 1.0) { fail bad("ratio must be a number between 0 and 1") }
+    wire.Share { n: std.num.clamp((ratio * WHOLE).round(), 1.0, WHOLE - 1.0).to_u16() }
+}
+
+/// Beside `block`, as `direction`, `side` and `ratio` say.
+pub fn beside(args: std.json.Value, block: wire.BlockKey) -> wire.PlaceAt fails { Wrong } {
+    let along = axis(args)? ?? wire.Axis.Row
+    let side: wire.Side = match optional(args, "side")? ?? "after" {
+        "after" => after(along),
+        "before" => if along is .Row { .Left } else { .Above },
+        other => fail bad("side must be before or after, not ${config.escaped(other)}"),
+    }
+    .Beside(wire.PlaceAtBeside { block, side, share: .Some(share(args)?) })
+}
+
+pub fn after(along: wire.Axis) -> wire.Side { if along is .Row { .Right } else { .Below } }
+
+/// An empty `label` takes the name of a block or a window away.
+pub fn Calls.rename(mut c: Calls, method: str, args: std.json.Value) -> std.json.Value needs { Io } fails { Wrong } {
+    let session = c.watch(args)?
+    let op: wire.Op = match method {
+        "session.set_label" => .SessionRename(wire.OpSessionRename { session, name: required(args, "label")? }),
+        "session.set_block_label" => .BlockRename(wire.OpBlockRename { block: c.block(required(args, "block_id")?)?.block.key, name: optional(args, "label")? }),
+        _ => .TabRename(wire.OpTabRename { tab: c.tab(required(args, "window_id")?)?.key, name: optional(args, "label")? }),
+    }
+    c.revised(session, op)?
+}
+
+pub fn Calls.swap(mut c: Calls, args: std.json.Value) -> std.json.Value needs { Io } fails { Wrong } {
+    let session = c.watch(args)?
+    let (a, b) = (c.block(required(args, "block_id")?)?.block.key, c.block(required(args, "other_block_id")?)?.block.key)
+    c.revised(session, .Swap(wire.OpSwap { a, b }))?
+}
+
+pub fn Calls.move_block(mut c: Calls, args: std.json.Value) -> std.json.Value needs { Io } fails { Wrong } {
+    let session = c.watch(args)?
+    let (block, anchor) = (c.block(required(args, "block_id")?)?.block.key, c.block(required(args, "anchor_block_id")?)?.block.key)
+    let done = c.change(.Place(wire.OpPlace { block, at: beside(args, anchor)? }), [])?
+    c.read_again(session)?
+    let border = c.whole()?.between(block, anchor)
+    lua.object([("created_split_id", if border is .Some(b) { lua.text(b.id) } else { .Null }), ("revision", revision(done, session))])
+}
+
+/// Moves the border between two blocks.
+pub fn Calls.resize(mut c: Calls, args: std.json.Value) -> std.json.Value needs { Io } fails { Wrong } {
+    let session = c.watch(args)?
+    let (before, after) = (required(args, "before_block_id")?, required(args, "after_block_id")?)
+    let (first, second) = (c.block(before)?.block.key, c.block(after)?.block.key)
+    let along = axis(args)? ?? { fail bad("direction is required") }
+    let part = share(args)?
+    let is_there = if c.whole()?.between(first, second) is .Some(b) { b.axis == along && b.in_order } else { false }
+    if !is_there { fail missing("no such border between ${before} and ${after}") }
+    c.revised(session, .SetDivider(wire.OpSetDivider { between: (first, second), share: part }))?
+}
+
+/// Never by force: what is locked refuses, and a script can't get past that.
+priv fn closes(target: wire.CloseTarget) -> wire.Op { .Close(wire.OpClose { target, undo_for_ms: 0, only_if_empty: false, force: false }) }
+
+pub fn Calls.destroy(mut c: Calls, args: std.json.Value) -> std.json.Value needs { Io } fails { Wrong } {
+    let session = c.watch(args)?
+    let _ = c.change(closes(.Session(session)), [])?
+    lua.object([])
+}
+
+/// Closes every block in the window, those stacked behind another too.
+pub fn Calls.close_window(mut c: Calls, args: std.json.Value) -> std.json.Value needs { Io } fails { Wrong } {
+    let session = c.watch(args)?
+    let t = if optional(args, "window_id")? is .Some(id) { c.tab(id)? } else { c.whole()?.shown_tab() ?? { fail missing("the session has no windows") } }
+    c.revised(session, closes(.Tab(t.key)))?
+}
+
+/// The named block, else the one with the keyboard.
+pub fn Calls.close_block(mut c: Calls, args: std.json.Value) -> std.json.Value needs { Io } fails { Wrong } {
+    let session = c.watch(args)?
+    let block = if optional(args, "block_id")? is .Some(id) { c.block(id)?.block.key } else { c.focused(optional(args, "window_id")?)? }
+    let id = c.whole()?.id(block)
+    let done = c.change(closes(.Block(block)), [])?
+    lua.object([("block_id", id), ("revision", revision(done, session))])
+}
+
+/// Lets a block do what its creator declares, whatever kind it is: `method`, with `args` written as `format` says. What
+/// can't be undone is refused, since a person has to say yes to that.
+pub fn Calls.call_block(mut c: Calls, args: std.json.Value) -> std.json.Value needs { Io } fails { Wrong } {
+    let (id, method) = (required(args, "block_id")?, required(args, "method")?)
+    let body = wire.Opaque { format: required(args, "format")?, bytes: written(lua.part(args, "args")) }
+    let _ = c.watch_block(id)?
+    let to = wire.BlockRef { host: c.whole()?.view.host, block: c.block(id)?.block.key }
+    let answer = try c.links[0].read(to, method, body)
+    // `false`: nobody was asked, so what needs a yes is refused.
+    if answer is .Err(no) && no.cause == "not_a_read" { answer = try c.links[0].call(to, method, body, false) }
+    let said = c.settle(move answer)?
+    let text = std.text.from_utf8_lossy(said.bytes)
+    lua.object([("format", lua.text(said.format)), ("result", std.json.Value.parse(text) ?? lua.text(text))])
+}

@@ -1,0 +1,97 @@
+/// `phux server permissions`: what macOS lets the server do.
+namespace phux.grants
+
+@derive(cli.Value, Copy, Eq, Show)
+pub enum Privacy {
+    @cli.Value(alias: "full_disk_access")
+    FullDiskAccess,
+    @cli.Value(alias: "screen_recording")
+    ScreenRecording,
+    Accessibility,
+}
+
+priv fn Privacy.label(p: Privacy) -> str { match p { .FullDiskAccess => "Full Disk Access", .ScreenRecording => "Screen Recording", .Accessibility => "Accessibility" } }
+priv fn Privacy.wire(p: Privacy) -> str { match p { .FullDiskAccess => "full_disk_access", .ScreenRecording => "screen_recording", .Accessibility => "accessibility" } }
+priv fn Privacy.url(p: Privacy) -> str {
+    "x-apple.systempreferences:com.apple.preference.security?Privacy_${match p { .FullDiskAccess => "AllFiles", .ScreenRecording => "ScreenCapture", .Accessibility => "Accessibility" }}"
+}
+
+/// As System Settings calls it, or as the server does when this program does not know it.
+pub fn label(wire: str) -> str {
+    for p in [Privacy.FullDiskAccess, Privacy.ScreenRecording, Privacy.Accessibility] { if p.wire() == wire { return p.label() } }
+    wire.clone()
+}
+
+/// What `--open` takes for it.
+pub fn option(wire: str) -> Option<str> { if label(wire) == wire { .None } else { .Some(wire.replace("_", "-")) } }
+
+@derive(std.Json)
+pub struct Held { pub executable: Option<str>, pub responsible_path: Option<str>, pub permissions: Vec<Grant> = [] }
+
+@derive(std.Json)
+pub struct Grant { pub service: str = "?", pub status: str = "unknown", pub at_start: Option<str> }
+
+/// Only this one waits for a new server. The others count for every program that is started from then on.
+pub fn Grant.is_late(g: Grant) -> bool {
+    g.status == "granted" && g.service == "full_disk_access" && (g.at_start == .Some("denied") || g.at_start == .Some("not_determined"))
+}
+
+/// What the running server says, as it said it.
+pub fn held(mut out: phux.Out) -> str needs { phux.Io } fails { phux.Refusal } {
+    let l = phux.link.here(mut out, false)?
+    match l.read_host_json("host.permissions")? {
+        .Ok(said) => said,
+        .Err(no) => if no.code is .Unsupported { fail phux.refused("server_too_old", "the running server is too old to say what macOS lets it do", "`phux upgrade` hands it to the installed binary without losing sessions", 1) } else { fail phux.link.refusal(.Refused(no)) },
+    }
+}
+
+priv fn charged_to(said: str) -> Option<str> { match try std.json.decode<Held>(said) { .Ok(h) => h.responsible_path, .Err(_) => .None } }
+
+/// The app of the server, through the link that follows every update.
+pub fn app() -> Option<str> needs { std.sys.Env, std.sys.Fs } {
+    if !(std.os.target() is .MacOs) { return .None }
+    let app = "${std.sys.Env.var_non_empty("HOME") ?? { return .None }}/Library/Application Support/sh.phux/Server/Versions/Current/phux Server.app"
+    if std.sys.Fs.exists("${app}/Contents/MacOS/phux") ?? false { .Some(app) } else { .None }
+}
+
+pub fn run(itself: bool, open: Option<Privacy>, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    if itself {
+        // Asking macOS needs its own libraries, which only the server has.
+        if std.os.target() is .MacOs { fail phux.not_here("asking macOS what this process may do") }
+        out.line("unknown,unknown,unknown")
+        return 0
+    }
+    if open is .Some(which) { return pane(which, mut out)? }
+    let said = held(mut out)?
+    if out.json {
+        let bundle = if app() is .Some(a) { std.json.encode(a) } else { "null" }
+        let text = said.trim_end()
+        if !text.ends_with("}") { fail phux.link.refusal(.Nonsense("it is no object")) }
+        out.line("${text[..text.len() - 1]}${if text.len() > 2 { "," } else { "" }}\"bundle\":${bundle}}")
+        return 0
+    }
+    let h = std.json.decode<Held>(said) ?? { fail phux.link.refusal(.Nonsense("nobody here can read what it says")) }
+    let rows: Vec<(str, str)> = [("Server", h.executable ?? "unknown"), ("Charged to", h.responsible_path ?? "unknown")]
+    if app() is .Some(a) { rows.push(("Bundle", a)) }
+    for g in h.permissions { rows.push((label(g.service), "${g.status.replace("_", " ")}${if g.is_late() { " after the server started; `phux doctor` says how to apply it" } else { "" }}")) }
+    for l in phux.key_values(rows) { out.line(l) }
+    0
+}
+
+@derive(std.Json)
+priv struct Opened { opened: bool, path: Option<str>, service: str, url: str }
+
+priv fn pane(which: Privacy, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    if !(std.os.target() is .MacOs) { fail phux.refused("usage_error", "System Settings privacy panes exist only on macOS", "on this platform the server needs no privacy grants", 2) }
+    let charged: Option<str> = match try held(mut out) { .Ok(said) => charged_to(said), .Err(_) => .None }
+    let opened = (try phux.service.tool(["open", which.url()])) is .Ok(_)
+    // macOS knows the app by its place, so it is named through its link.
+    let path: Option<str> = if app() is .Some(a) && (charged is .None || place.same(charged ?? "", a)) { .Some(a) } else { charged }
+    if out.json { out.line(std.json.encode(Opened { opened, path, service: which.wire(), url: which.url() })); return if opened { 0 } else { 1 } }
+    if !opened { out.say(.Warn, "could not open System Settings; open it at ${which.url()}") }
+    out.line(match path {
+        .Some(p) => "In Privacy & Security > ${which.label()}, turn on (or add with +)${if which is .FullDiskAccess { " and restart the server" } else { "" }}:\n  ${p}",
+        .None => "In Privacy & Security > ${which.label()}, add the phux server.",
+    })
+    if opened { 0 } else { 1 }
+}

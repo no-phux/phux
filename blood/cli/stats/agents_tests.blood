@@ -1,0 +1,77 @@
+namespace phux.stats
+
+priv fn says(at: str, from: str, to: str) -> Event { .State(Change { at: at.clone(), kind: "claude", name: "fox", from: from.clone(), to: to.clone() }) }
+
+/// One state each second, from the first second on.
+priv fn walked(states: [str]) -> Agent {
+    let c = Counted {}
+    let (from, now): (str, i64) = ("", 1000)
+    for to in states { c.takes(says("@1", from, to), now); from = to.clone(); now += 1000 }
+    c.agents[0].1.clone()
+}
+
+test "done, and working to idle, finish one task each" {
+    assert walked(["idle", "working", "done", "idle", "working", "idle"]).turns == 2
+    // A stop to ask for leave is not a task.
+    assert walked(["working", "blocked", "working", "idle"]).turns == 1
+    assert walked(["done"]).turns == 1
+}
+
+test "the time at work adds up, also while it works" {
+    let a = walked(["idle", "working", "blocked", "working"])
+    assert a.working_ms == 1000
+    assert a.working_s(4000) == 1
+    assert a.working_s(6500) == 3
+}
+
+test "a hook that comes late counts its task and not its state" {
+    let c = Counted {}
+    c.takes(says("@1", "idle", "working"), 5000)
+    c.takes(says("@1", "working", "done"), 4000)
+    let a = c.agents[0].1
+    assert a.turns == 1
+    assert a.state == "working"
+    assert a.updated_ms == 5000
+}
+
+test "a clock that was ahead and is right again stops no counting" {
+    let c = Counted {}
+    c.takes(says("@1", "idle", "working"), 90000)
+    c.rights(5000)
+    c.takes(says("@1", "working", "done"), 6000)
+    let a = c.agents[0].1
+    assert a.state == "done"
+    assert a.updated_ms == 6000
+    assert a.working_ms == 1000
+}
+
+test "a pane that ended is forgotten, and one that says nothing of itself is not taken" {
+    let c = Counted {}
+    c.takes(says("@1", "", "working"), 1000)
+    c.takes(says("@2", "", "working"), 1000)
+    c.takes(.Exit("@1"), 9000)
+    c.takes(.State(Change { at: "@9", kind: "", name: "", from: "", to: "unknown" }), 9000)
+    c.takes(.State(Change { at: "@2", kind: "", name: "", from: "working", to: "unknown" }), 9000)
+    assert [id.clone() for (id, _) in c.agents] == ["@2"]
+    assert c.agents[0].1.kind == "claude"
+    assert c.agents[0].1.working_ms == 8000
+}
+
+test "another program in the same pane starts again" {
+    let c = Counted {}
+    c.takes(says("@1", "working", "done"), 2000)
+    c.takes(.State(Change { at: "@1", kind: "codex", name: "", from: "", to: "idle" }), 9000)
+    assert c.agents[0].1.turns == 0
+    assert c.agents[0].1.first_seen_ms == 9000
+}
+
+test "the newest agents stay, and what is told is small" {
+    let c = Counted {}
+    for i in 0..200u64 { c.takes(.State(Change { at: "@${i}", kind: "claude", name: "é\"".repeat(40), from: "", to: "working" }), i.to_i64() + 1) }
+    let text = c.told(1000)
+    assert text.len() <= MOST_BYTES
+    assert !phux.values.has(phux.values.at(phux.values.of(text), "agents"), "@0")
+    assert phux.values.has(phux.values.at(phux.values.of(text), "agents"), "@199")
+    assert cut("é".repeat(60)) == "é".repeat(48)
+    assert Counted.of(c.text()).text() == c.text()
+}
