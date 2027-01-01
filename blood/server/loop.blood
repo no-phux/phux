@@ -85,6 +85,7 @@ pub fn Loop.rounds(mut l: Loop, mut host: Host, worker: store.Worker, files: Fil
         if std.mem.take(mut host.installed.is_due) { beside.tell(.LookFor(host.shell.clone(), host.installed.names.clone())) }
         for one in move std.mem.take(mut host.starts.tells) { beside.tell(move one) }
         for one in std.mem.take(mut l.shells.begun) { beside.tell(.Scope(one.clone())) }
+        host.ears.settles(now)
         // Behind the settings, which say who hears of it.
         for one in move std.mem.take(mut host.ears.heard) { beside.tell(.Heard(move one)) }
         l.edges(mut host, now)
@@ -307,7 +308,7 @@ pub fn Loop.say_all(mut l: Loop, mut host: Host, now: u64) { for i in 0..l.conns
 /// How long nothing has to be done if nothing happens.
 priv fn Loop.wait(l: Loop, host: Host, now: u64, other: Option<u64>) -> Option<u64> {
     let at = other
-    for due in [host.lends.until(), l.ports.until(), l.shares.until(), host.until(), l.sessions.until(), l.shells.looks_next(), l.shells.ts.until(now), host.unheld_until(), host.old_programs_until(), l.outside.until(now), l.logs.until(host, now), l.upgrades_at(now), l.shut_until, conns_until(l.conns, host, now)] { if due is .Some(t) { at = .Some(std.num.min(at ?? t, t)) } }
+    for due in [host.lends.until(), l.ports.until(), l.shares.until(), host.until(), l.sessions.until(), l.shells.looks_next(), l.shells.ts.until(now), host.unheld_until(), host.old_programs_until(), host.ears.settles_at, l.outside.until(now), l.logs.until(host, now), l.upgrades_at(now), l.shut_until, conns_until(l.conns, host, now)] { if due is .Some(t) { at = .Some(std.num.min(at ?? t, t)) } }
     if at is .Some(t) { .Some(if t > now { t - now } else { 0 }) } else { .None }
 }
 

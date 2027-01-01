@@ -1,0 +1,22 @@
+/// Which permission somebody lacks, for the words that refuse them.
+///
+/// Only for content of a class: a grant on all else gives none of it, so nothing that they do have hints at what is
+/// missing.
+namespace state
+
+/// As `phux workload grant` takes it, and whether the computer in between has to give it. None when no grant that names
+/// the class would give it: then it is something else that is in the way.
+pub fn Rights.lacking(r: Rights, need: wire.Need, on: On) -> Option<(str, bool)> {
+    let .Some(.Known(class)) = need.class else { return .None }
+    let verbs = [v for verb in need.verbs if verb is .Known(v)]
+    if r.only_looks && verbs.any({ v => v != .Inventory && v != .Observe }) { return .None }
+    if missing(r.clauses, verbs, on, class) is .Some(scope) { return .Some((scope, false)) }
+    for one in r.within { if missing(.Some(one.clone()), verbs, on, class) is .Some(scope) { return .Some((scope, true)) } }
+    .None
+}
+
+priv fn missing(clauses: Option<Vec<Clause>>, verbs: Vec<wire.Verb>, on: On, class: wire.ControlClass) -> Option<str> {
+    let names = [verb_name(v) for v in all_verbs() if verbs.contains(v) && given_by(clauses, v, on, .Some(class)) == .No]
+    if names.is_empty() { return .None }
+    .Some("${std.text.join(names, ",")}@${match class { .Page => "page", .Window => "window", .Display => "display" }}")
+}
