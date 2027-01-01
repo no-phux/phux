@@ -91,7 +91,7 @@ priv fn says_version(label: str) -> u8 needs { Io } {
     std.sys.Stdio.write_out("phux ${label}\n") ?? { return 1 }
     let on = std.sys.Env.var("PHUX_PROBE_UPGRADE_BLOB") ?? { return 0 }
     let left = std.sys.Fs.read("/dev/stdin") ?? { return 1 }
-    let can = if on.starts_with("/") { try rehearses(left, on) } else { try tries(left) }
+    let can = if on == "1" { try tries(left) } else { try rehearses(left, on) }
     if can is .Err(no) { say_line("error", no.why); return 1 }
     for one in [CAN_GO_ON, "upgrade-engines-readable", ANY_NAME, "upgrade-store-lock-taken-over"] { std.sys.Stdio.write_out("${one}\n") ?? { return 1 } }
     0

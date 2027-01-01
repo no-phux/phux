@@ -75,12 +75,13 @@ An old store is only read, or worked on as a copy, until the step called *for go
   changed. The file is read by position, no terminal was read, and the file, the lock and the socket stay open until the
   thread that leads back has heard that all is done. What g itself writes, Rust can read: the format is the same.
 - The worst is a crash of the process that has the terminals: nobody goes back, and all programs end. That is why c does
-  all of it first, and another process once more in e, with the same functions. What neither covers: a crash in opening
-  the store itself or in starting the edge, or one that comes only the second time. Sessions, tabs and names stay then. A **hang** in e to g leads back. A thread of its own waits 20 s for the next thing to be done (a
-  screen built, the store copied, tried, the edge there), and can go back while the other one still waits. So a hang
-  ends, and much to take over is no hang. The old program gets 30 s more to say that it can have all again. If it says
-  nothing in that time there is no way back, which the log tells, and phuxd goes on with the store as usual.
-  For an hour the same program then refuses in c, and says how to try it at once and the way with a stop.
+  all of it first, and another process once more in e. What neither covers: a crash in opening the store itself or in
+  starting the edge, or one that comes only the second time. Sessions, tabs and names stay then.
+- A **hang** in e to g leads back. A thread of its own waits 20 s for the next thing to be done, so much to take over is
+  no hang. The old program gets 30 s to say that it can have all again. For an hour the same program then refuses in c,
+  and says how to try it at once and the way with a stop.
+- **With no old program**, as after a package manager, `phuxd` does in e by itself what took the other process over 30 s.
+  If that one crashed, it goes on beside the store, without the terminals that other processes crashed on.
 - **What a killed program leaves**, only the owner can read, and the next start of `phuxd` removes it.
 - **A number that is no open file** counts as none. Without the lock the store is locked anew, as Rust does. On the way
   back everything is passed on that is open.

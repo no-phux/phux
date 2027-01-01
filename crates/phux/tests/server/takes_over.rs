@@ -17,6 +17,8 @@ use crate::person::configure;
 use crate::server::{Server, program_at, until, until_within};
 
 #[cfg(target_os = "linux")]
+mod alone;
+#[cfg(target_os = "linux")]
 mod own_edge;
 #[cfg(target_os = "linux")]
 mod rehearsed;

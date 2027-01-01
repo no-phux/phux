@@ -25,9 +25,17 @@ priv fn no_from(out: machine.Ran) -> str {
     if !said.is_empty() { said.clone() } else if out.code is .Some(code) { "it ended with $code and says nothing" } else if out.signal == Option.Some(KILLED) { "something killed it, which the system does when memory runs out" } else if out.signal is .Some(number) { "it ended with signal $number" } else { "the system ended it" }
 }
 
+/// Where it was when it crashed, if it said so.
+priv fn crashed_at(out: machine.Ran) -> Option<u64> {
+    let .Some(_) = out.signal else { return .None }
+    let last: Option<u64> = .None
+    for line in std.text.from_utf8_lossy(out.out).split("\n") { if line.starts_with(AT) { last = .Some(std.num.parse_u64(line[AT.len()..]) ?? { continue }) } }
+    last
+}
+
 /// Why it could not be asked.
 priv fn not_asked(program: str, why: std.sys.IoError, within: u64) -> Refused {
-    Refused { why: if why.kind is .TimedOut { "$program did not answer within ${within / 1_000_000} ms" } else { "$program can't be run: ${why}" } }
+    Refused { why: if why.kind is .TimedOut { "$program did not answer within ${within / 1_000_000} ms" } else { "$program can't be run: ${why}" }, cut: why.kind is .TimedOut }
 }
 
 /// It is asked again for so long at most, if it was too early.
@@ -35,7 +43,7 @@ priv const EARLY_NS: u64 = 1_000_000_000
 
 /// A program that is to take this place, and go on with what is in the file `left`, if one is named, at `socket`. It is
 /// started from `at`, if that is another name for the same file. With `copy`, it does all that it would do with
-/// that copy of the store, and nothing else.
+/// that copy of the store, and nothing else. What else `copy` may say is in `rehearses`.
 pub struct Next { pub program: str, pub left: str = "", pub at: str = "", pub socket: str = "", pub copy: str = "" }
 
 /// Whether it could.
@@ -51,7 +59,7 @@ pub fn tried(next: Next, within: u64 = TRIES_NS) needs { std.sys.Process, std.sy
         rest *= 2
         out = machine.run_helper(c, MOST_TRIED) catch { why => fail not_asked(program, why, within) }
     }
-    if !out.ok { fail Refused { why: "$program can't take over: ${no_from(out)}" } }
+    if !out.ok { fail Refused { why: "$program can't take over: ${no_from(out)}", cut: out.signal == Option.Some(KILLED), at: crashed_at(out) } }
     let says = std.text.from_utf8_lossy(out.out)
     if !left.is_empty() && !says.contains(CAN_GO_ON) { fail Refused { why: "$program does not say that it can take over" } }
     let is_named = !next.socket.is_empty() && !place.is_line_two(next.socket)

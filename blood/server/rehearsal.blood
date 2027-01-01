@@ -4,6 +4,11 @@
 /// settings, as those may run what a person wrote, and starts nothing.
 namespace phuxd
 
+/// Before what it is at, a line for who waits.
+pub const AT: str = "at "
+/// Says instead of a copy to only build what was left, but for those whose places follow.
+priv const SCREENS: str = "screens"
+
 /// Does with the copy at `copy` what its parent will do with the store. It ends by itself, also if nobody waits any more.
 pub fn rehearses(left: [u8], copy: str) needs { Io, std.sys.Random } fails { Refused } {
     let over = std.sync.Channel.unbounded<()>()
@@ -23,22 +28,61 @@ priv fn acts(left: [u8], copy: str) needs { Io, std.sys.Random } fails { Refused
     let named = absolute(named_in(asked))
     let before = read_before(left)?
     stops_at("read there", named)?
-    builds(before)?
+    let places = copy.split(" ")
+    if places[0] == SCREENS { return builds_all(before, named, places[1..], false)? }
+    builds_all(before, named, [], true)?
     stops_at("built there", named)?
     starts_with(copy, store_at(named)?, before.runs, before.memory)?
     stops_at("tried there", named)?
 }
 
-/// Has another process of this program do it, and waits until it is gone.
-pub fn rehearsed(named: str, fd: i32, copy: str) needs { Io } fails { Refused } {
-    // Its file may have another name by now, or none.
-    let own = if std.os.target() is .Linux { "/proc/${std.sys.Process.pid()}/exe" } else { own_program() }
+/// Builds all but the ones at these places. Only if all have to, one that says that it can't is the end.
+priv fn builds_all(before: Before, named: str, but: [str], all: bool) needs { Io } fails { Refused } {
+    for i in 0..before.runs.len() {
+        if but.any({ one => one == "$i" }) { continue }
+        std.sys.Stdio.write_out("$AT$i\n") ?? {}
+        stops_at("screen $i", named)?
+        if (try before.runs[i].builds()) is .Err(no) { if all { fail no } }
+    }
+}
+
+/// Has another process of this program do it, and waits until it is gone. If somebody else `can_go_on`, one that hangs is
+/// not tried again for a while.
+pub fn rehearsed(named: str, fd: i32, copy: str, can_go_on: bool) needs { Io } fails { Refused } {
     let since = std.sys.Clock.now()
-    asks_with(named, fd, Next { program: own_program(), at: own, copy: copy.clone() }) catch { no => {
-        if std.sys.Clock.now() - since >= TRIES_NS { notes_hang(named) }
-        fail refused("it was tried once more before anything was done: ${no.why}")
+    asks_itself(named, fd, copy) catch { no => {
+        if can_go_on && std.sys.Clock.now() - since >= TRIES_NS { notes_hang(named) }
+        fail Refused { why: "it was tried once more before anything was done: ${no.why}", ..no }
     } }
 }
+
+priv fn asks_itself(named: str, fd: i32, copy: str) needs { Io } fails { Refused } {
+    // Its file may have another name by now, or none.
+    let own = if std.os.target() is .Linux { "/proc/${std.sys.Process.pid()}/exe" } else { own_program() }
+    asks_with(named, fd, Next { program: own_program(), at: own, copy: copy.clone() })?
+}
+
+/// The places of what would end this process, each found by another one that it ended.
+pub fn that_crash(named: str, fd: i32, told: std.sync.Channel<News>) -> Vec<u64> needs { Io } {
+    let found: Vec<u64> = []
+    loop {
+        let _ = told.send(.Waits(TRIES_NS))
+        let but = ""
+        for i in found { but = "$but $i" }
+        let .Err(no) = try asks_itself(named, fd, "$SCREENS$but") else { return found }
+        // If it took too long, nobody knows of a crash.
+        if no.cut { return found }
+        let .Some(at) = no.at else { return found }
+        if found.contains(at) { return found }
+        found.push(at)
+    }
+}
+
+/// How the file ends, beside the socket, with what was left for who is asked.
+priv const ASKS_WITH: str = ".back"
+
+/// Removes the one of a program that was killed. Only for who has the lock of the store: it may be in use.
+pub fn clears_asked(named: str) needs { std.sys.Fs } { std.sys.Fs.remove("$named$ASKS_WITH") ?? {} }
 
 /// Asks a program whether it can go on with what was left in `fd`.
 pub fn asks_with(named: str, fd: i32, next: Next) needs { Io } fails { Refused } {
@@ -54,8 +98,6 @@ pub fn asks_with(named: str, fd: i32, next: Next) needs { Io } fails { Refused }
 
 // ---- One that hangs ----
 
-/// How the file ends, beside the socket, with what was left for who is asked.
-pub const ASKS_WITH: str = ".back"
 priv const HUNG: str = ".hung"
 /// So long nobody waits once more for the same program.
 priv const HUNG_NS: i64 = 3_600_000_000_000
