@@ -25,7 +25,7 @@ pub struct Run {
     @phux.Verb(flag: "--dry-run")
     pub dry_run: bool,
     /// The pane it opens beside; this process's own pane when absent.
-    @phux.Verb(flag: "--pane", names: true, value: "PANE")
+    @phux.Verb(flag: "--pane", names: true, value: "PANE", complete: "targets")
     pub pane: Option<str>,
     /// Arguments for the application; they follow `--`.
     @phux.Verb(greedy: true)
