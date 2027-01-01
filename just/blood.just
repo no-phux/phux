@@ -108,11 +108,11 @@ _blood-member DIR ENTRY OUT:
 # or the program that PHUX_TEST_SERVER names. Prints which pass. Those in
 # tools/src/blood/server-judge*.toml have to, and a new one that does is named. `--listed` runs only
 # those, with `--shard M/N` one part of them, and a nextest filterset only what it selects. With `--late` the disk of
-# the server is slow.
+# the server is slow. CI names what it has built: PHUX_TEST_SERVER and BPHUX.
 [group('test')]
 [doc('Judge a phux server by the end-to-end tests: just server-judge [--late] [--listed [--shard M/N] | FILTER].')]
 [positional-arguments]
-server-judge *ARGS: worktree-claim && (worktree-verify "server-judge")
+server-judge *ARGS: worktree-claim blood-tui-build && (worktree-verify "server-judge")
     #!/usr/bin/env bash
     set -euo pipefail
     server="${PHUX_TEST_SERVER:-}"
@@ -120,10 +120,11 @@ server-judge *ARGS: worktree-claim && (worktree-verify "server-judge")
       just _blood-member cli phux.main phux
       server="{{justfile_directory()}}/target/blood/phux"
       # It looks for the edge in its own folder.
-      cargo build -p phux-edge
+      cargo build -p phux-pairing
       ln -sfn "${CARGO_TARGET_DIR:-{{justfile_directory()}}/target}/debug/phux-edge" "${server%/*}/phux-edge"
     fi
-    # Some tests have a phux 1.x beside it.
+    # Some tests attach, and some have a phux 1.x beside it.
+    export PHUX_TEST_BLOOD_TUI="{{justfile_directory()}}/target/blood/bphux"
     bun tools/main.ts old-phux
     bun tools/main.ts server-judge --server "$server" "$@"
 

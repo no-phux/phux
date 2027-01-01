@@ -19,7 +19,8 @@ import { api, type Api } from "../lib/github.ts";
 import { capture } from "../lib/process.ts";
 import { ROOT } from "../lib/repo.ts";
 import { isTable, list, str, table, type Table } from "../lib/value.ts";
-import { PARTIAL, type Lanes } from "./lanes.ts";
+import type { Lanes } from "./lanes.ts";
+import { PARTIAL } from "./past-runs.ts";
 
 export const WORKFLOW = ".github/workflows/blood.yml";
 /** The jobs of blood.yml that a lane consists of. */
