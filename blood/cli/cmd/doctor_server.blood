@@ -79,7 +79,7 @@ priv fn server(socket: str, h: Heard) -> Check needs { phux.Io } {
     }
     let detail = "reachable at ${socket} (${count(h.sessions, "session", "sessions")}, ${count(h.blocks, "block", "blocks")}); ${h.version}"
     if h.version == phux.update.own_label() { return pass("server", detail) }
-    warn("server", "${detail}; this phux is ${phux.update.own_label()}", "`${phux.place.typed(socket, "upgrade")}` takes it along; what runs in it goes on")
+    warn("server", "${detail}; this phux is ${phux.update.own_label()}", phux.upgrade.remedy_at(socket, "; what runs in it goes on"))
 }
 
 /// A server that systemd did not start does not come back after a restart of the computer, and may end at logout.

@@ -11,7 +11,7 @@ use phux_resource::proc_query::{process_argv, process_executable};
 
 use super::{LiveUpgrade, UpgradeAck, request_with_retry, version_of};
 use crate::commands::update::apply::BACKUP_DIR;
-use crate::commands::update::handoff::{Handoff, Served};
+use crate::commands::update::handoff::{Handoff, Served, command_at};
 use crate::commands::update::source::{Probe, detect};
 
 /// Which servers are upgraded.
@@ -160,6 +160,43 @@ fn is_from(program: &Path, bin_dir: &Path, bundle: Option<&Path>) -> bool {
     };
     let is_in = |dir: &Path| program.starts_with(dir) || real(program).starts_with(real(dir));
     is_of(bin_dir) || is_of(&bin_dir.join(BACKUP_DIR)) || bundle.is_some_and(is_in)
+}
+
+/// What a person can do about the older server at `socket`. `and` follows what
+/// `phux upgrade` does, which starts the server's own program again: one of
+/// another installation stays as old as it is.
+pub(crate) fn remedy_at(socket: &Path, and: &str) -> String {
+    stays_old(socket).map_or_else(
+        || format!("`{}` takes it along{and}", command_at(socket)),
+        |program| {
+            format!(
+                "the server runs {}, of another installation: update that one",
+                program.display()
+            )
+        },
+    )
+}
+
+/// The program of the server, if an upgrade would change nothing.
+fn stays_old(socket: &Path) -> Option<PathBuf> {
+    let pid = server_pid(socket)?;
+    if is_replaced(pid) {
+        return None;
+    }
+    let mut asking = Asking::here(Some(socket), true);
+    if asking.bin_dir.is_none() {
+        let own = phux_config::instance::running_executable().ok()?;
+        asking.bin_dir = own.parent().map(Path::to_path_buf);
+    }
+    asking.is_ours(pid).err().flatten()
+}
+
+/// Whether another program is by now where that one was started. Only Linux says so.
+fn is_replaced(pid: i32) -> bool {
+    process_executable(pid).is_some_and(|program| {
+        let named = phux_config::instance::without_deleted_suffix(&program);
+        named != program && named.is_file()
+    })
 }
 
 /// The servers that do not run this phux, by the installation that this one is
