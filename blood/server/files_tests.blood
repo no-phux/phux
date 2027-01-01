@@ -146,3 +146,14 @@ test "before another program takes its place nothing of what waits begins, and a
         assert none && again
     }
 }
+
+test "it is known where a thread hangs, and only once nobody waits for that any more" {
+    provide { std.sys.Host, std.os.Libc } {
+        let files = Files.new()
+        let now = std.sys.Clock.now()
+        let said = files.at("/gone", 1_000, { => files.at("/new", 60_000_000_000, { => (files.hangs_at(now), files.hangs_at(now + 1_000_000_000), files.hangs_at(now + 61_000_000_000, true)) }) })
+        assert said == (Option.None, Option.Some("/gone"), Option.Some("/gone"))
+        assert files.hangs_at(now + 90_000_000_000, true) is .None
+        files.release()
+    }
+}

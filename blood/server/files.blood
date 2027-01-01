@@ -33,6 +33,9 @@ pub enum For {
     Branch(u64),
 }
 
+/// A file or folder that a thread is at, and when nobody waits for that any more.
+priv struct Visit { place: str, since: u64, late_at: u64 }
+
 pub struct Files {
     priv reads: std.sync.Channel<Chore>,
     priv tries: std.sync.Channel<Chore>,
@@ -48,6 +51,8 @@ pub struct Files {
     /// How many wait or are done now: what is written, and everything else.
     priv writing: std.sync.Atomic<u64>,
     priv busy: std.sync.Atomic<u64>,
+    /// What is looked at now.
+    priv doing: std.sync.Mutex<Vec<Visit>>,
     /// Nothing is begun now.
     priv rests: std.sync.Atomic<bool>,
 }
@@ -55,7 +60,7 @@ pub struct Files {
 pub fn Files.new() -> Files {
     Files {
         reads: std.sync.Channel.unbounded(), tries: std.sync.Channel.unbounded(), starts: std.sync.Channel.unbounded(), looks: std.sync.Channel.unbounded(), turns: std.sync.Channel.unbounded(), known: machine.Known.new(), read: std.sync.Channel.unbounded(),
-        wakes: std.sync.Mutex.new([]), writing: std.sync.Atomic.new(0), busy: std.sync.Atomic.new(0), rests: std.sync.Atomic.new(false),
+        wakes: std.sync.Mutex.new([]), writing: std.sync.Atomic.new(0), busy: std.sync.Atomic.new(0), rests: std.sync.Atomic.new(false), doing: std.sync.Mutex.new([]),
     }
 }
 
@@ -79,7 +84,7 @@ pub fn Files.give(f: Files, move chore: Chore) {
 
 pub fn Files.take(f: Files) -> Option<Fetched> { if f.read.try_recv() is .Ok(one) { .Some(one) } else { .None } }
 
-pub bundle Chores = { std.sys.Fs, std.os.Libc, std.sys.Process, machine.Helpers }
+pub bundle Chores = { std.sys.Clock, std.sys.Fs, std.os.Libc, std.sys.Process, machine.Helpers }
 
 /// So many files are read at once, as in Rust. More wait until one is done.
 pub const READERS: u64 = 8
@@ -94,12 +99,30 @@ priv fn Files.does(f: Files, from: std.sync.Channel<Chore>) needs { Chores } {
         let chore = from.recv() ?? { return }
         let rests = f.rests.load(.Acquire)
         match chore {
-            .Read(number, piece) => { let _ = f.read.send(.Piece(number, if rests { .Err(failed_as(.Failed, NOT_NOW)) } else { try piece_of(piece) })) },
+            .Read(number, piece) => { let _ = f.read.send(.Piece(number, if rests { .Err(failed_as(.Failed, NOT_NOW)) } else { f.at(piece.path, READ_NS, { => try piece_of(piece) }) })) },
             .Try { program, left } => { let _ = f.read.send(.Tried(if rests { .Err(NOT_NOW) } else { tried(program, left) })) },
             .Start { phux, does, socket } => if !rests { start_program(phux, does, socket) },
         }
         f.did(f.busy)
     }
+}
+
+/// So long a client waits for a piece of a file.
+priv const READ_NS: u64 = 20_000_000_000
+
+/// Does it, and has it known meanwhile where.
+pub fn Files.at<T>(f: Files, place: str, within_ns: u64, does: || -> T) -> T needs { std.sys.Clock } {
+    let since = std.sys.Clock.now()
+    f.doing.with { all => all.push(Visit { place: place.clone(), since, late_at: since + within_ns }) }
+    let out = does()
+    f.doing.with { all => if (all.find_index { one => one.since == since && one.place == place }) is .Some(i) { let _ = all.remove(i) ?? { return } } }
+    out
+}
+
+/// The file or folder where a thread hangs: one that took longer than anybody waits for it, or `.None`. With `any` the
+/// one where a thread is for the longest time.
+pub fn Files.hangs_at(f: Files, now: u64, any: bool = false) -> Option<str> {
+    f.doing.with { all => if all.find({ one => any || now >= one.late_at }) is .Some(one) { .Some(one.place.clone()) } else { .None } }
 }
 
 priv const NOT_NOW: str = "the server is ending"
@@ -125,7 +148,7 @@ pub fn Files.in_turn(f: Files, around: machine.Around) needs { machine.Sight } {
 priv fn Files.finds(f: Files, from: std.sync.Channel<(For, machine.Look)>, count: std.sync.Atomic<u64>, around: machine.Around) needs { machine.Sight } {
     loop {
         let (whom, look) = from.recv() ?? { return }
-        let _ = f.read.send(.Found(whom, if f.rests.load(.Acquire) { .Err(NOT_NOW) } else { look.find(around, f.known) }))
+        let _ = f.read.send(.Found(whom, if f.rests.load(.Acquire) { .Err(NOT_NOW) } else { f.at(look.place(), std.num.max(look.rules().within_ms, 5_000) * 1_000_000, { => look.find(around, f.known) }) }))
         f.did(count)
     }
 }
@@ -182,7 +205,8 @@ pub fn end_helpers() needs { Ending } {
 }
 
 pub fn Files.release(move f: Files) needs { std.os.Libc } {
-    let Files { reads, tries, starts, looks, turns, known, read, wakes, writing: _, busy: _, rests: _ } = move f
+    let Files { reads, tries, starts, looks, turns, known, read, wakes, writing: _, busy: _, rests: _, doing } = move f
+    let _ = std.sync.Mutex.into_inner(move doing)
     reads.release()
     tries.release()
     starts.release()

@@ -53,6 +53,17 @@ priv const PUT: u8 = 7
 /// Whether only one of these is done at a time, after the one before it.
 pub fn Look.is_in_turn(l: Look) -> bool { l.rules().kind == PUT }
 
+/// The file or folder that it looks at first. It may hang there.
+pub fn Look.place(l: Look) -> str {
+    match l {
+        .Folder(at) | .Checkout(at, _) | .Stamp(at, _) | .Branch(at) => at.clone(),
+        .Paths(root, _, _) => root.clone(),
+        .Put(_, _) => "the folder for uploads",
+        .Checklist(phux) | .Permissions(phux, _, _) | .Allowed(phux) => phux.program.clone(),
+        .Ports(_) => "/proc",
+    }
+}
+
 /// What looking takes.
 pub bundle Sight = { std.os.Libc, std.sys.Clock, std.sys.Fs, std.sys.Process, Helpers, Libproc }
 

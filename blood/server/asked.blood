@@ -23,6 +23,8 @@ priv fn host_methods() -> Vec<wire.MethodSpec> {
         spec_of("host.computers", .Read, all_verbs()),
         spec_of("host.review", .Read, all_verbs()),
         wire.MethodSpec { repeat: .Known(.Once), ..spec_of("host.upgrade", .Write, all_verbs()) },
+        // The reason of an upgrade that failed after everybody was parted, as text, or `null`.
+        spec_of("host.upgrade_failed", .Read, all_verbs()),
         spec_of("host.returns", .Write, all_verbs()),
         spec_of("host.file", .Read, needs(.Input)),
         spec_of("host.folder", .Read, needs(.Input)),
@@ -49,6 +51,7 @@ pub fn Host.host_method(mut h: Host, i: u64, ask: Use) fails { edge.No } {
         },
         "host.computers" => h.say_json(i, ask, h.edge.computers.clone()),
         "host.upgrade" => h.upgrade(i, ask)?,
+        "host.upgrade_failed" => h.why_no_upgrade(i, ask),
         "host.returns" => { h.returns = .Some(h.now); h.say_json(i, ask, "null") },
         "host.review" => {
             let asked = asked_in<ReviewAsked>(ask)?

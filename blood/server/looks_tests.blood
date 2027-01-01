@@ -142,3 +142,16 @@ test "a file comes from who may type on the computer, and under the name of who 
         assert names.len() == 2 && names[0] == "owner" && names[1].starts_with("credential:")
     }
 }
+
+test "why an upgrade failed is told to who may ask for one, until the next" {
+    provide { std.sys.Host } {
+        let h = bare_host()?
+        let (own, other) = (greets(mut h, ""), greets(mut h, "", .Some(["input,observe@global"])))
+        assert asks(mut h, own, "host.upgrade_failed", "{}") == "null"
+        h.upgrade_failed("/mnt/gone does not answer")
+        assert asks(mut h, own, "host.upgrade_failed", "{}") == "\"/mnt/gone does not answer\""
+        assert asks(mut h, other, "host.upgrade_failed", "{}") == "not_allowed"
+        assert writes(mut h, own, "host.upgrade", json_of("{}"), 1) == ""
+        assert asks(mut h, own, "host.upgrade_failed", "{}") == "null"
+    }
+}
