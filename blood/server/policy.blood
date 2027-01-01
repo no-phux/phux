@@ -12,12 +12,15 @@ priv struct Decision { transport: str, allowed: bool, reason: str = "" }
 @derive(std.Json)
 priv struct Explained { decisions: Vec<Decision> }
 @derive(std.Json)
-priv struct Judged { warnings: Vec<str>, explain: Explained }
+priv struct Judged { warnings: Vec<str>, explain: Explained, audit_reads: Option<str> = .None }
+
+/// What there is to say of the policy, and whether each read has to be in the signed log.
+pub struct Policy { pub warnings: Vec<str> = [], pub has_full_log: bool = false }
 
 /// Whether this server may run, and what there is to say of the policy.
-pub fn read_policy(phux: str) -> Vec<str> needs { std.sys.Fs, std.sys.Process } fails { Refused } {
+pub fn read_policy(phux: str) -> Policy needs { std.sys.Fs, std.sys.Process } fails { Refused } {
     for path in POLICIES { if may_be_there(path) { return judged_by(phux)? } }
-    []
+    Policy {}
 }
 
 /// A folder that others can write to is for the command line to refuse, so it is enough that there is one.
@@ -26,12 +29,12 @@ pub fn may_be_there(path: str) -> bool needs { std.sys.Fs } {
 }
 
 /// What nobody can read may forbid anything.
-pub fn judged_by(phux: str) -> Vec<str> needs { std.sys.Process } fails { Refused } {
+pub fn judged_by(phux: str) -> Policy needs { std.sys.Process } fails { Refused } {
     let ask = std.sys.Command { args: ["policy", "show", "--transport", "unix", "--json"], timeout_ns: READS_NS, ..std.sys.command(phux) }
     let said = std.sys.Process.run_status(ask) catch { _ => fail Refused { why: "the machine policy can not be read: $phux does not start" } }
     if said.status != .Code(0) { fail Refused { why: "the machine policy can not be trusted" } }
     let judged = std.json.decode<Judged>(said.stdout) ?? { fail Refused { why: "the machine policy can not be read: $phux says something else" } }
     let unix = judged.explain.decisions.find({ d => d.transport == "unix" }) ?? { fail Refused { why: "the machine policy can not be read: $phux says nothing of this server" } }
     if !unix.allowed { fail Refused { why: unix.reason.clone() } }
-    judged.warnings
+    Policy { warnings: judged.warnings, has_full_log: judged.audit_reads == Option.Some("full") }
 }

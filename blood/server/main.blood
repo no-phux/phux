@@ -24,10 +24,11 @@ priv fn start() -> u8 needs { Io, std.sys.Random, phuxd.Session, phuxd.Limits } 
     }
     // Before anything is opened.
     match try read_policy(phux_beside(own_program())) {
-        .Ok(warnings) => for one in warnings { say_line("warning", one) },
+        .Ok(policy) => { for one in policy.warnings { say_line("warning", one) }; asked.has_full_log = policy.has_full_log },
         // After an upgrade its programs would be lost with it.
         .Err(no) => {
             say_line(if asked.resume is .Some(_) { "warning" } else { "error" }, "server: ${no.why}")
+            asked.has_full_log = true
             if asked.resume is .None { std.sys.Stdio.eprintln("  hint: ${REMEDY}"); return 1 }
         },
     }
@@ -81,6 +82,10 @@ priv fn in_place(address: Address, signals: std.sys.SignalWatcher, asked: Asked)
     let program = installed(started_as())
     let edge = edge_beside(own_program(), address.path, asked, phux_beside(program))?
     let (kept, host) = open(address.path, lock)?
+    let writer = log_writer(own_program(), place.store(address.path))
+    host.log.has_writer = !writer.is_empty()
+    if writer.is_empty() { notes.push("nothing of what happens is in a signed log: there is no phux-edge beside this program") }
+    host.has_full_log = asked.has_full_log
     let ready = try {
         host.register_own(mut kept, TERMINALS, declaration() catch { _ => fail odd_name() })?
         host.register_own(mut kept, LOGS, sessions_declared() catch { _ => fail odd_name() })?
@@ -113,21 +118,30 @@ priv fn in_place(address: Address, signals: std.sys.SignalWatcher, asked: Asked)
         host.knows_programs(memory)
         host.was = memory
     } else if asked.first is .Some(first) { host.begins_with(first, host.shell) }
-    serve(mut host, move kept, move settings, Sessions.new(log_bytes), move door, signals, asked.alone_ns, move runs, edge) ?? { fail Refused { why: "the system can not wait for connections" } }
+    serve(mut host, move kept, move settings, Sessions.new(log_bytes), move door, signals, asked.alone_ns, move runs, edge, writer) ?? { fail Refused { why: "the system can not wait for connections" } }
 }
 
 priv fn odd_name() -> Refused { Refused { why: "what it can make has a name that none can have" } }
+
+priv fn edge_at(program: str) -> str { "${program[..program.rfind("/") ?? 0]}/phux-edge" }
 
 /// The edge that came with this program, and what it is asked for. Without one this server is for this computer alone.
 /// It is started whenever it is there, also when nothing was asked for: only it reads the settings, the environment and
 /// the records, where a listener, a linked computer, an [[uplink]], a key or a guest can be.
 priv fn edge_beside(program: str, socket: str, asked: Asked, phux: str) -> Vec<str> needs { std.sys.Fs } fails { Refused } {
-    let at = "${program[..program.rfind("/") ?? 0]}/phux-edge"
+    let at = edge_at(program)
     if (try std.sys.Fs.stat(at)).is_err() {
         if asked.outside.is_empty() { return [] }
         fail Refused { why: "nobody can connect from outside (${asked.outside[0]}): there is no $at" }
     }
     asked.edge_args(at, socket, phux)
+}
+
+/// Who signs and writes the log of what happens, and where: beside the store. It is the same program as the edge.
+priv fn log_writer(program: str, kept_at: str) -> Vec<str> needs { std.sys.Fs } {
+    let at = edge_at(program)
+    if (try std.sys.Fs.stat(at)).is_err() { return [] }
+    [at, "--log", "${kept_at[..kept_at.rfind("/") ?? 0]}/audit"]
 }
 
 /// A server in Rust starts the next one from a copy of the program, which is of no use once that runs.

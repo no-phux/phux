@@ -9,6 +9,8 @@ pub enum Whose {
     Signal,
     /// The words of the edge.
     Edge,
+    /// Those of who writes the signed log.
+    Log,
     /// A task has finished something that would have held up the loop, such as a write of the store.
     Work,
     /// The connection with this number.
@@ -20,13 +22,13 @@ pub enum Whose {
 priv const KIND_BITS: u64 = 56
 
 pub fn Whose.token(w: Whose) -> std.sys.Token {
-    let (kind, n): (u64, u64) = match w { .Door => (0, 0), .Signal => (1, 0), .Work => (2, 0), .Conn(n) => (3, n), .Maker(n) => (4, n), .Edge => (5, 0) }
+    let (kind, n): (u64, u64) = match w { .Door => (0, 0), .Signal => (1, 0), .Work => (2, 0), .Conn(n) => (3, n), .Maker(n) => (4, n), .Edge => (5, 0), .Log => (6, 0) }
     std.sys.Token { raw: (kind << KIND_BITS) | n }
 }
 
 pub fn Whose.of(t: std.sys.Token) -> Whose {
     let n = t.raw & ((1 << KIND_BITS) - 1)
-    match t.raw >> KIND_BITS { 0 => .Door, 1 => .Signal, 2 => .Work, 3 => .Conn(n), 5 => .Edge, _ => .Maker(n) }
+    match t.raw >> KIND_BITS { 0 => .Door, 1 => .Signal, 2 => .Work, 3 => .Conn(n), 5 => .Edge, 6 => .Log, _ => .Maker(n) }
 }
 
 /// More than any person has. The rest hear why not.
@@ -52,6 +54,7 @@ priv linear struct Loop {
     shells: Shells,
     sessions: Sessions,
     outside: Outside,
+    logs: Logs,
     /// The next program is this process.
     upgrade: Option<Upgrade>,
     /// The open lock of the store.
@@ -77,7 +80,7 @@ pub const LOGS: u64 = 2
 
 /// Serves who comes to `door` until a signal ends it, or nobody was there for `alone_ns`. The store has threads of its
 /// own, as it waits for the disk.
-pub fn serve(mut host: Host, move kept: store.Store, move settings: terminal.Settings, move sessions: Sessions, move door: std.os.Fd, signals: std.sys.SignalWatcher, alone_ns: Option<u64>, move runs: Vec<GoesOn>, edge: Vec<str>) needs { Io } fails { std.sys.IoError } {
+pub fn serve(mut host: Host, move kept: store.Store, move settings: terminal.Settings, move sessions: Sessions, move door: std.os.Fd, signals: std.sys.SignalWatcher, alone_ns: Option<u64>, move runs: Vec<GoesOn>, edge: Vec<str>, writer: Vec<str>) needs { Io } fails { std.sys.IoError } {
     let lock = kept.lock()
     let poll = match try std.sys.Poll.open() {
         .Ok(p) => p,
@@ -101,7 +104,7 @@ pub fn serve(mut host: Host, move kept: store.Store, move settings: terminal.Set
     let book = book_from(settings.env, mut host.notes)
     host.installed.names = book.programs()
     let shells = Shells.new(Whose.Maker(0).token().raw, move settings, agents.Now { at: host.at, ns: std.sys.Clock.now() }, move book)
-    let l = Loop { poll, door, conns: [], next: 1, shut_until: .None, alone_since: .Some(std.sys.Clock.now()), ends: .None, shells, sessions, outside: Outside.new(edge), upgrade: .None, lock, socket }
+    let l = Loop { poll, door, conns: [], next: 1, shut_until: .None, alone_since: .Some(std.sys.Clock.now()), ends: .None, shells, sessions, outside: Outside.new(edge), logs: Logs.new(writer), upgrade: .None, lock, socket }
     // What it puts off is counted from now.
     host.now = std.sys.Clock.now()
     host.after_restart(l.take_up(move runs, mut host))
@@ -152,6 +155,8 @@ priv fn Loop.rounds(mut l: Loop, mut host: Host, worker: store.Worker, files: Fi
         l.outside.carries(host, mut l.conns, now)
         l.upgrades(mut host, files, now)
         l.settle(mut host, now)?
+        // Behind all that happened in this round.
+        l.writes_log(mut host, now)
         let end = l.end_at(alone_ns)
         if end is .Some(t) { if now >= t { return } }
         if l.ends is .Some(_) && !host.is_left() { for i in 0..l.conns.len() { l.conns[i].leaves(now) } }
@@ -159,7 +164,11 @@ priv fn Loop.rounds(mut l: Loop, mut host: Host, worker: store.Worker, files: Fi
             // The edge still sends what it has of them.
             l.outside.ends_now("stopping", now)
             l.edge_settles()?
-            if l.outside.is_gone() { return }
+            if l.outside.is_gone() {
+                l.logs.ends_now(host, now)
+                l.writes_log(mut host, now)
+                if l.logs.is_gone() { return }
+            }
         }
         let _ = std.sys.Poll.wait(mut l.poll, mut ready, l.wait(host, now, end))?
         now = std.sys.Clock.now()
@@ -242,7 +251,7 @@ priv fn Loop.take(mut l: Loop, e: std.sys.PollEvent, mut host: Host, signals: st
         },
         .Maker(_) => { l.shells.names_readers(); l.shells.ts.ready(e, now) },
         // The loop takes the answers in each round.
-        .Work | .Edge => {},
+        .Work | .Edge | .Log => {},
     }
 }
 
@@ -321,6 +330,7 @@ priv fn Loop.wait(l: Loop, host: Host, now: u64, other: Option<u64>) -> Option<u
     if l.shells.ts.until(now) is .Some(t) { at = .Some(std.num.min(at ?? t, t)) }
     if host.unheld_until() is .Some(t) { at = .Some(std.num.min(at ?? t, t)) }
     if l.outside.until(now) is .Some(t) { at = .Some(std.num.min(at ?? t, t)) }
+    if l.logs.until(host, now) is .Some(t) { at = .Some(std.num.min(at ?? t, t)) }
     if l.upgrades_at(now) is .Some(t) { at = .Some(std.num.min(at ?? t, t)) }
     if l.shut_until is .Some(t) { at = .Some(std.num.min(at ?? t, t)) }
     for c in l.conns {
@@ -359,8 +369,9 @@ priv fn Loop.let_in(mut l: Loop, now: u64) needs { Io } fails { std.sys.IoError 
 }
 
 priv fn Loop.close(move l: Loop) needs { Io } {
-    let Loop { poll, door, conns, shells, outside, upgrade, .. } = move l
+    let Loop { poll, door, conns, shells, outside, logs, upgrade, .. } = move l
     (move outside).close()
+    (move logs).close()
     if move upgrade is .Some(up) { (move up).close() }
     for c in move conns { c.close() }
     (move shells).close(mut poll)

@@ -344,9 +344,9 @@ static ssize_t pass(int sock, int *fd, int out) {
 int phux_send_fd(int sock, int fd) { return pass(sock, &fd, 1) == 1 ? 0 : -1; }
 int phux_recv_fd(int sock) { int fd = -1; return pass(sock, &fd, 0) < 0 ? -1 : fd; }
 
-// Where a helper's own ends of the two sockets go: 0 and 1. Nothing else of the server is open in it but 2.
+// Where a helper's own ends of the two sockets go: 0 and 1. With no second one nobody hears what it prints. Nothing else of the server is open in it but 2.
 static _Noreturn void helper(char **argv, int words, int hands) {
-    words = fcntl(words, F_DUPFD, 3), hands = fcntl(hands, F_DUPFD, 3);
+    words = fcntl(words, F_DUPFD, 3), hands = hands < 0 ? open("/dev/null", O_WRONLY | O_CLOEXEC) : fcntl(hands, F_DUPFD, 3);
     if (words < 0 || hands < 0 || dup2(words, 0) < 0 || dup2(hands, 1) < 0) _exit(127);
     drop_descriptors(3);
     as_at_first();
@@ -356,7 +356,7 @@ static _Noreturn void helper(char **argv, int words, int hands) {
     _exit(127);
 }
 
-// Starts a program that talks with the server over two sockets. `argv` has a 0 after each string.
+// Starts a program that talks with the server over two sockets, or one if `hands` is below 0. `argv` has a 0 after each string.
 int phux_start_helper(const uint8_t *argv, uint64_t len, int32_t words, int32_t hands) {
     char **all = strings(argv, len);
     if (all == NULL || all[0] == NULL) { free(all); errno = EINVAL; return -1; }

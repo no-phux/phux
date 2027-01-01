@@ -87,12 +87,17 @@ pub fn Host.use_method(mut h: Host, i: u64, ask: Use) fails { edge.No } {
     let client = h.clients[i].id
     if h.clients[i].calls >= MOST_CALLS { fail too_many() }
     if spec.drives { if ask.to is .Block(at) { if h.held_from(h.leased_as(at.block), client) is .Some(no) { fail no } } }
-    if ask.to is .Host { return h.host_method(i, ask)? }
+    let is_change = spec.effect != .Known(.Read)
+    if ask.to is .Host {
+        if is_change { h.logs_call(h.clients[i].doer(), ask) }
+        return h.host_method(i, ask)?
+    }
     let longest = spec.timeout_ms.to_u64() + SLACK_MS
     let within = std.num.min(longest, (ask.within_ms ?? 0xffff_ffff).to_u64())
     let (maker, block, run) = h.asked_of(ask.to)?
     let named = h.named_by(i, spec, ask.args)?
     let generation = h.makers[maker].generation ?? { fail edge.No.new(.InvalidCommand, "refused", h.makers[maker].why) }
+    if is_change { h.logs_call(h.clients[i].doer(), ask) }
     let by = h.clients[i].caller.attribution()
     let number = h.waits_for(i, ask, spec)
     h.asks_of(number, h.makers[maker].id, named)
@@ -202,7 +207,7 @@ pub fn Host.answered(mut h: Host, number: u32, said: Result<wire.Opaque, edge.No
             if h.may_no_more(at, to, spec) is .Some(no) { now = without_words(said, operation is .Some(_), no) }
             match now {
                 .Ok(result) => h.say(client, server.BlockResult { request_id, result, operation }),
-                .Err(no) => h.fails(client, request_id, operation, no),
+                .Err(no) => { h.logs_refusal(client, spec.name, no); h.fails(client, request_id, operation, no) },
             }
         },
     }

@@ -14,6 +14,8 @@ pub struct Asked {
     pub autosave: bool = false,
     /// The open file that the server before left for this one.
     pub resume: Option<i32> = .None,
+    /// Each read has to be in the signed log, whatever the settings say.
+    pub has_full_log: bool = false,
     /// What the edge gets: where it listens, and to whom it connects.
     pub outside: Vec<str> = [],
     /// The session that it begins with, unless it is to begin with none.

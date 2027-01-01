@@ -58,11 +58,12 @@ pub fn Host.ask(mut h: Host, client: u32, move ask: wire.FromClient) {
     if h.depends_on_who(i, ask) { if h.asks_first(.Asks(client, ask.clone())) { return } }
     let head = head_of(ask)
     let done = if head.for_other { Result<(), edge.No>.Err(not_yet("requests for another caller")) } else { try h.do_or_hold(i, ask) }
-    if done is .Err(no) { if head.request is .Some(request) { h.fails(client, request, head.operation, no) } }
+    if done is .Err(no) { h.says_no(client, ask, no) }
 }
 
 pub fn Host.says_no(mut h: Host, client: u32, ask: wire.FromClient, no: edge.No) {
     let head = head_of(ask)
+    h.logs_refusal(client, if ask is .BlockCall(m) { m.method.clone() } else { if ask is .BlockRead(m) { m.method.clone() } else { ask.name() } }, no)
     if head.request is .Some(request) { h.fails(client, request, head.operation, no) }
 }
 
@@ -90,8 +91,13 @@ pub fn Host.may_send(h: Host, i: u64, ask: wire.FromClient) fails { edge.No } {
 }
 
 pub fn Host.carry_out_ask(mut h: Host, i: u64, ask: wire.FromClient) fails { edge.No } {
-    let client = h.clients[i].id
+    let (client, by) = (h.clients[i].id, h.clients[i].doer())
     h.may_send(i, ask)?
+    h.carry_out_allowed(i, client, ask)?
+    h.logs_ask(by, ask)
+}
+
+priv fn Host.carry_out_allowed(mut h: Host, i: u64, client: u32, ask: wire.FromClient) fails { edge.No } {
     match ask {
         .Ping(m) => h.say(client, server.Pong { nonce: m.nonce }),
         .Apply(m) => h.apply(i, m)?,

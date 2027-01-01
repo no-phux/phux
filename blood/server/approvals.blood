@@ -42,7 +42,7 @@ priv struct Asking { id: wire.OperationId, client: u32, ask: wire.FromClient, he
 priv struct Listener { client: u32, request: u32, number: u32 }
 
 /// A yes whose change is on its way to the disk. Who gave it hears what became of it.
-priv struct Landing { by: u32, ask: Use, operation: wire.OperationId }
+priv struct Landing { by: u32, doer: Option<Doer>, one: Asking, ask: Use, operation: wire.OperationId }
 
 pub struct Approvals { pub patience: Patience = Patience {}, priv all: Vec<Asking> = [], priv times: u64 = 0, priv listeners: Vec<Listener> = [], priv last: u32 = 0, priv landing: Option<Landing> = .None }
 
@@ -96,6 +96,7 @@ pub fn Host.hold(mut h: Host, i: u64, ask: wire.FromClient, runs: Option<Reading
         id: id_text(id), requester: Requester { client, client_name: h.clients[i].name.clone() }, method: if ask is .BlockCall(m) { m.method.clone() } else { ask.name() },
         subjects: subjects(would.reach), says: would.says.clone(), sent: would.sent.clone(), requested_at_ms: h.at.n, expires_at_ms: h.at.n + h.approvals.patience.waits_ms,
     }
+    h.logs_held(h.clients[i].doer(), shown)
     h.approvals.all.push(Asking { id, client, ask: ask.clone(), head, reach: would.reach.clone(), runs: runs.clone(), shown })
     h.timer(h.approvals.patience.waits_ms * 1_000_000, .Approval(id))
     h.approvals_changed()
@@ -151,16 +152,18 @@ pub fn Host.decides(mut h: Host, i: u64, ask: Use) fails { edge.No } {
         let again: wire.FromClient = .BlockCall(client.BlockCall { request_id: ask.request_id, to: ask.to.clone(), method: ask.method.clone(), args: ask.args.clone(), operation: ask.operation ?? { fail misasked("it has no id") } })
         if h.waits_for_programs(i, under_its_name(m.op), again, .Some(asked.id.clone()))? { return }
     } }
-    let by = h.clients[i].id
+    let (by, doer) = (h.clients[i].id, Option.Some(h.clients[i].doer()))
     let one = h.approvals.all.remove(at) ?? { return }
     h.approvals_changed()
     let done: Result<(), edge.No> = if asked.approve { try h.do_approved(one) } else { .Err(denied("denied", "the owner said no")) }
+    let waits = done.is_ok() && (if one.head.operation is .Some(operation) { h.is_on_its_way(operation) } else { false })
+    if !waits { h.logs_decided(one.shown, one.client, doer, if asked.approve { "approved" } else { "denied" }, if asked.approve && done is .Err(no) { .Some(no.message.clone()) } else { .None }) }
     h.notes.push("${one.shown.method} of client ${one.client} was ${if asked.approve { "approved" } else { "denied" }} by client $by")
     if done is .Err(no) {
         h.says_no_to(one, no)
         if asked.approve { fail not_done(no) }
     }
-    if one.head.operation is .Some(operation) { if h.is_on_its_way(operation) { h.approvals.landing = .Some(Landing { by, ask: ask.clone(), operation }); return } }
+    if waits { if one.head.operation is .Some(operation) { h.approvals.landing = .Some(Landing { by, doer, one, ask: ask.clone(), operation }); return } }
     if h.at(by) is .Some(now) { h.say_json(now, ask, "null") }
 }
 
@@ -168,6 +171,7 @@ pub fn Host.decides(mut h: Host, i: u64, ask: Use) fails { edge.No } {
 pub fn Host.yes_landed(mut h: Host, operation: wire.OperationId, why: Option<edge.No>) {
     if h.approvals.landing is .Some(now) { if now.operation != operation { return } }
     let .Some(one) = std.mem.take(mut h.approvals.landing) else { return }
+    h.logs_decided(one.one.shown, one.one.client, one.doer, "approved", if why is .Some(no) { .Some(no.message.clone()) } else { .None })
     let .Some(i) = h.at(one.by) else { return }
     if why is .Some(no) { h.fails(one.by, one.ask.request_id, one.ask.operation, not_done(no)) } else { h.say_json(i, one.ask, "null") }
 }
@@ -179,6 +183,7 @@ pub fn Host.approved_in_vain(mut h: Host, id: str, no: edge.No) -> Option<edge.N
     let at = h.approvals.all.find_index({ one => one.shown.id == id })?
     let one = h.approvals.all.remove(at) ?? { return .None }
     h.approvals_changed()
+    h.logs_decided(one.shown, one.client, .None, "approved", .Some(no.message.clone()))
     h.says_no_to(one, no)
     .Some(not_done(no))
 }
@@ -199,27 +204,29 @@ priv fn Host.do_as_shown(mut h: Host, i: u64, one: Asking) fails { edge.No } {
     if (try h.start_reviewed(read.review, read.said)) is .Err(no) { h.clients[i].calls -= 1; fail no }
 }
 
-priv fn Host.says_no_to(mut h: Host, one: Asking, no: edge.No) { if one.head.request is .Some(request) { h.fails(one.client, request, one.head.operation, no) } }
+priv fn Host.says_no_to(mut h: Host, one: Asking, no: edge.No) { h.logs_refusal(one.client, one.shown.method, no); if one.head.request is .Some(request) { h.fails(one.client, request, one.head.operation, no) } }
 
 pub fn Host.approval_expired(mut h: Host, id: wire.OperationId) {
     let Option.Some(at) = (h.approvals.all.find_index { one => one.id == id }) else { return }
     let one = h.approvals.all.remove(at) ?? { return }
+    h.logs_decided(one.shown, one.client, .None, "expired")
     h.says_no_to(one, denied("expired", "the owner did not answer in time"))
     h.approvals_changed()
 }
 
 /// The next server can't know what the owner was shown. Whoever waits hears that it may ask again.
 pub fn Host.refuse_held(mut h: Host) {
-    for one in move std.mem.take(mut h.approvals.all) { h.says_no_to(one, denied("withdrawn", "the server ended meanwhile; ask again")) }
+    for one in move std.mem.take(mut h.approvals.all) { h.logs_decided(one.shown, one.client, .None, "withdrawn"); h.says_no_to(one, denied("withdrawn", "the server ended meanwhile; ask again")) }
     h.approvals_changed()
 }
 
 /// A client left, and with it what it asked.
 pub fn Host.withdraw_approvals_of(mut h: Host, client: u32) {
     h.approvals.listeners.retain { one => one.client != client }
-    let was = h.approvals.all.len()
+    let gone = h.approvals.all.filter { one => one.client == client }
     h.approvals.all.retain { one => one.client != client }
-    if h.approvals.all.len() != was { h.approvals_changed() }
+    for one in gone { h.logs_decided(one.shown, one.client, .None, "withdrawn") }
+    if !gone.is_empty() { h.approvals_changed() }
 }
 
 // ---- Listening ----

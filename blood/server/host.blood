@@ -123,7 +123,10 @@ pub struct Host {
     pub unheld: Vec<Unheld> = [],
     /// What is read of files, and for which call. The loop takes it out after each step.
     pub reads: Vec<(u32, Piece)> = [],
-    /// For the log, which the loop writes.
+    /// What the signed log does not have yet, and whether an administrator wants each read in it.
+    pub log: LogBook = LogBook.new(),
+    pub has_full_log: bool = false,
+    /// What the loop tells the person who runs this server.
     pub notes: Vec<str> = [],
     pub ears: Ears,
     /// The programs that make blocks and stay when this process is another one, with their numbers.
@@ -205,6 +208,7 @@ pub fn Host.join(mut h: Host, hello: client.Hello, peer: Peer) -> u32 {
     h.clients.push(client)
     let news = h.live.client(line)
     h.announce(news)
+    h.logs_connection(id, true)
     id
 }
 
@@ -233,6 +237,7 @@ pub fn Host.is_about_to_know(h: Host, leaders: Vec<wire.ProcIdentity>) -> bool {
 
 pub fn Host.leave(mut h: Host, client: u32) {
     let .Some(i) = h.at(client) else { return }
+    h.logs_connection(client, false)
     h.shows_no_more(i)
     for at in h.views.of_client(client) { h.end_view(at, .Asked, .None) }
     h.end_leases_of(client)

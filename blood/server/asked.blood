@@ -26,6 +26,7 @@ priv fn host_methods() -> Vec<wire.MethodSpec> {
         spec_of("host.review", .Read, all_verbs()),
         wire.MethodSpec { repeat: .Known(.Once), ..spec_of("host.upgrade", .Write, all_verbs()) },
         spec_of("host.returns", .Write, all_verbs()),
+        spec_of("host.audit", .Read, all_verbs()),
         // For the owner alone, whatever somebody else was given.
         spec_of("host.approvals", .Read, nothing()),
         spec_of("host.approve", .Write, nothing()),
@@ -42,6 +43,7 @@ pub fn Host.host_method(mut h: Host, i: u64, ask: Use) fails { edge.No } {
     match ask.method {
         // It never keeps the computer awake.
         "host.awake" => h.say_json(i, ask, "null"),
+        "host.audit" => h.say_json(i, ask, "{\"failures\":${h.log.failures()}}"),
         "host.listeners" => h.asks_edge(i, ask, .Listeners)?,
         "host.computers" => h.asks_edge(i, ask, .Computers)?,
         "host.reload" => h.reload(i, ask)?,
@@ -92,7 +94,8 @@ pub fn Host.edge_answers(mut h: Host, number: u64, said: EdgeAnswer) fails { Mis
     let (call, ask) = h.edge.asked.remove(n) ?? { return }
     if !ask.is_met_by(said) { h.edge.asked.push((call, ask)); fail Misread { why: "it answered something else than it was asked" } }
     if said is .Everybody(all) {
-        if all is .Err(why) { h.notes.push("it can't be read who is paired, so only the owner does what depends on that: $why") }
+        if all is .Err(why) { if why != h.who.why { h.notes.push("it can't be read who is paired, so only the owner does what depends on that: $why") } }
+        h.who.why = if all is .Err(why) { why.clone() } else { "" }
         return h.everybody_is(call, if all is .Ok(is) { .Some(is.clone()) } else { .None })
     }
     let text: Result<str, str> = match said {
