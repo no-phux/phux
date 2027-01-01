@@ -40,7 +40,8 @@ pub fn judged_by(edge: Vec<str>) -> Policy needs { std.sys.Process } fails { Ref
 }
 
 priv fn judgement(edge: Vec<str>, about: Vec<str>) -> Judged needs { std.sys.Process } fails { Refused } {
-    let program = edge[edge.len() - 1]
+    if edge.is_empty() { fail Refused { why: "the machine policy can not be read: there is no phux-edge" } }
+    let program = edge[edge.len() - 1].clone()
     let words = edge.clone()
     words.append_move(["policy", "--explain"])
     words.append_cloned(about)
@@ -73,7 +74,7 @@ pub fn may_come(edge: Vec<str>, ip: std.sys.IpAddr) needs { inside.Writes } fail
 pub fn may_forward(edge: Vec<str>, host: Option<str>, ip: Option<std.sys.IpAddr>, way: Leads) -> Option<str> needs { inside.Writes } fails { Refused } {
     if place.machine_policy() is .None { return .None }
     // Somebody may have cleared its folder since the server began.
-    let _ = puts_edge(edge[edge.len() - 1])?
+    if !edge.is_empty() { let _ = puts_edge(edge[edge.len() - 1])? }
     forwards_by(edge, host, ip, way)?
 }
 

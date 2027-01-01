@@ -40,9 +40,14 @@ test "what is no text goes as base64, and has no lines" {
     assert (try Part.Lines(1, 9).described("a", version, bytes)) is .Err(_)
 }
 
+/// A folder that may be shared. On a Mac the temporary ones belong to the system.
+priv fn free_dir(name: str) -> std.r#test.TempDir needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    std.r#test.TempDir.new_in(if std.os.target() is .MacOs { std.sys.Env.var("HOME") ?? "" } else { std.sys.temp_dir() }, name)?
+}
+
 test "a folder that is missing is not made before it may be shared, and a file is shared alone" {
     provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys, inside.Place, inside.Own } {
-        let dir = std.r#test.TempDir.new()?
+        let dir = free_dir("phux-share")?
         defer std.r#test.TempDir.close_quiet(move dir)
         let top = std.sys.Fs.resolve(dir.path())?
         std.sys.Fs.make_dir_all("${top}/real/in")?

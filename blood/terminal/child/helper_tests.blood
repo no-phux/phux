@@ -30,12 +30,14 @@ priv fn refused(sock: std.os.Fd) -> i32 needs { Tty } {
     match try receive_hand(sock) { .Ok(both) => { let (fd, _) = move both; std.os.close_quiet(move fd); 0 }, .Err(e) => e.code }
 }
 
+/// Says which descriptors it has. `ls` of a Mac lists more, as it opens some itself.
+priv const OPEN: str = "all=; for fd in 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do if [ -e /dev/fd/$$fd ]; then all=\"$$all $$fd\"; fi; done; echo $$all >&0; read line; exit 3"
+
 test "a helper has its two sockets and no other descriptor of the server" {
     provide { std.sys.Host, std.os.Libc, Sys } {
-        let h = Helper.start(["/bin/sh", "-c", "echo $(ls /dev/fd) >&0; read line; exit 3"])?
+        let h = Helper.start(["/bin/sh", "-c", OPEN])?
         let said = first_line(h.words)
-        // The fourth is the list that `ls` reads.
-        std.test.assert_eq("open", said, "0 1 2 3\n")
+        std.test.assert_eq("open", said, "0 1 2\n")
         let pid = (move h).close()
         ends(pid)
         assert !exists(pid)
@@ -87,9 +89,9 @@ test "it is the same where the system makes no thread, or can't close them all a
         defer Sys.goes_without(0)
         for what in [1i32, 2] {
             Sys.goes_without(what)
-            let h = Helper.start(["/bin/sh", "-c", "echo $(ls /dev/fd) >&0; read line; exit 3"])?
+            let h = Helper.start(["/bin/sh", "-c", OPEN])?
             let said = first_line(h.words)
-            std.test.assert_eq("open", said, "0 1 2 3\n")
+            std.test.assert_eq("open", said, "0 1 2\n")
             ends((move h).close())
         }
     }

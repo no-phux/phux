@@ -100,7 +100,7 @@ test "what hangs holds up nothing of another kind" {
             // Nobody reads files, as when each thread for that hangs.
             files.give(.Read(1, Piece { path: "/etc/hosts", offset: 0, max: 10 }))
             let trying = fork { provide { std.sys.Env.Snapshot } { files.tries_servers() } }
-            files.give(.Try(Next { program: "/bin/true" }))
+            files.give(.Try(Next { program: "/usr/bin/true" }))
             tries = files.hears() is .Some(.Tried(.Ok(_)))
             files.give(.Try(Next { program: "$at/hangs" }))
             let hangs = said_pid("$at/tries")
