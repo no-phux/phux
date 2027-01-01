@@ -4,10 +4,14 @@ namespace phux
 @derive(Family)
 pub enum Agents {
     Signal(phux.signal.Send),
+    Notify(phux.notify.Notify),
+    Seen(phux.seen.Seen),
 }
 
 pub fn Agents.run(c: Agents, mut out: Out) -> u8 needs { Io } fails { Refusal } {
     match c {
         .Signal(one) => phux.signal.run(one, mut out)?,
+        .Notify(one) => phux.notify.run(one, mut out)?,
+        .Seen(one) => phux.seen.run(one, mut out)?,
     }
 }

@@ -91,7 +91,7 @@ pub struct Said {
 }
 
 priv const TEXTS: [str; 17] = ["name", "also", "heading", "examples", "after", "tool", "tool_name", "says", "schema", "flag", "value", "default", "bare", "conflicts", "needs", "group", "complete"]
-priv const MARKS: [str; 11] = ["itself", "any_exit", "raw", "hidden", "alone", "joined", "greedy", "dashed", "required", "shared", "with"]
+priv const MARKS: [str; 11] = ["any_exit", "itself", "raw", "hidden", "alone", "joined", "greedy", "dashed", "required", "shared", "with"]
 
 priv fn said(s: std.meta.Schema, mut b: std.meta.Builder, attrs: Vec<std.meta.AttrArg>) -> std.meta.Expr fails { std.meta.Refused } {
     let inits: Vec<std.meta.FieldInit> = []

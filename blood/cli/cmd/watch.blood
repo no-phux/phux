@@ -1,0 +1,118 @@
+/// `phux watch`.
+namespace phux.watch
+
+/// Stream a pane's events as they happen
+///
+/// Subscribes to the server's event stream and prints one event per line (one JSON object with `--json`). The subscription
+/// neither attaches nor resizes the pane. Omit TARGET for the most-recently-focused session.
+///
+/// `--all` follows the whole server instead: every pane's events, and sessions and panes being created, renamed, moved
+/// and removed. Each line names its pane, or `server` for a server-wide event.
+///
+/// With no bounds the stream runs until EOF or Ctrl-C. `--until EVENT` prints the first matching event and exits 0;
+/// `--timeout DURATION` exits 124; a stream the server closes before an `--until` event exits 1.
+///
+/// See also: `phux wait` blocks on a pane's screen, and `phux on` runs a command for each event.
+@derive(phux.Verb)
+@phux.Verb(name: "watch", heading: "Tabs and panes", order: 36, tool: "reads",
+    examples: "phux watch build\nphux watch --json @7\nphux watch --until asked --timeout 120 reviewer\nphux watch --all --json | jq -c 'select(.event == \"asked\")'")
+pub struct Watch {
+    /// Target selector. Omit for the most-recently-focused session.
+    @phux.Verb(value: "TARGET", complete: "targets")
+    pub session: Option<str>,
+    /// Follow every pane and session on the server instead of one pane.
+    @phux.Verb(flag: "--all", conflicts: "--session")
+    pub all: bool,
+    /// Exit 0 as soon as an event with this name arrives. Repeatable. The names are the ones this stream prints, such as
+    /// `agent_state`, `asked`, `bell`, `command_finished`, `idle`, and `pane_closed`. Server-wide events such as
+    /// `session_created` and `session_renamed` need `--all`. An unrecognized name, or a server-wide one without `--all`,
+    /// is a usage error (exit 2).
+    @phux.Verb(flag: "--until", value: "EVENT")
+    pub until: Vec<str>,
+    /// Give up after this long (exit 124). A bare number is seconds. Subscribing always gets at least 2s. Default: stream
+    /// until Ctrl-C (exit 0); a server that stops or restarts ends the watch with exit 1.
+    @phux.Verb(flag: "--timeout", value: "DURATION")
+    pub timeout: Option<phux.Seconds>,
+    /// Resume from the cursor a previous run printed as its last stderr line: events the server still holds since then are
+    /// replayed first.
+    @phux.Verb(flag: "--after", value: "CURSOR")
+    pub after: Option<str>,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Told>,
+}
+
+/// One line. What else it has depends on the event.
+@derive(std.Json, std.JsonSchema)
+pub struct Told {
+    pub event: str,
+    @std.Json(omit_empty: true)
+    pub terminal: Option<str>,
+    @std.Json(omit_empty: true)
+    pub session: Option<str>,
+}
+
+/// Following starts within this, however short `--timeout` is.
+priv const FIRST: u64 = 2 * phux.SECOND
+
+pub fn run(c: Watch, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    if c.after is .Some(_) { fail phux.no_longer("--after", "leave it out, and it tells what happens from now on") }
+    let (l, target) = if c.session is .Some(typed) { phux.link.of(mut out, typed)? } else { (phux.link.here(mut out, false)?, "") }
+    let of: Option<phux.link.Found> = if c.all { .None } else { .Some(l.block_to_read(if c.session is .Some(_) { .Some(target) } else { .None }, mut out)?) }
+    check(mut l, c.until, of)?
+    let signals = phux.stop.held()?
+    l.stops_on(signals)
+    let done = try follow(c, mut l, of, mut out)
+    signals.close() ?? {}
+    done?
+}
+
+/// A word for what never comes is refused, with those that do.
+priv fn check(mut l: phux.link.Link, until: Vec<str>, of: Option<phux.link.Found>) needs { phux.Io } fails { phux.Refusal } {
+    let words = [w.clone() for w in OF_BLOCK]
+    if of is .None { for w in OF_SESSION { words.push(w.clone()) } }
+    if until.all({ w => words.contains(w) }) { return }
+    let flavors: Vec<wire.Flavor> = if of is .Some(f) { if l.declared(f)? is .Some(one) { [one] } else { [] } } else { l.flavors()? }
+    for f in flavors { for e in f.events { words.push(e.name.clone()) } }
+    words.sort()
+    words.dedup()
+    for w in until {
+        if words.contains(w) { continue }
+        if of is .Some(_) && w.starts_with("session_") { fail phux.refused("unknown_event_name", "'${w}' is not of one pane", "`phux watch --all` tells it", 2) }
+        fail phux.refused("unknown_event_name", "'${w}' is not an event this stream emits", "use one of: ${std.text.join(words, ", ")}", 2)
+    }
+}
+
+priv fn follow(c: Watch, mut l: phux.link.Link, of: Option<phux.link.Found>, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let until: Option<u64> = if c.timeout is .Some(t) { .Some(std.sys.Clock.now() + std.num.max(t.up() * phux.SECOND, FIRST)) } else { .None }
+    let news = if of is .Some(one) { phux.link.Follow.one(one) } else { phux.link.Follow.all() }
+    let known = Known.of(l.home, of)
+    let is_over = false
+    loop {
+        let .Some(some) = heard(c, try news.next(mut l, until))? else { if phux.poll.past(until) { fail timed_out(c) } else { return 0 } }
+        for line in known.hear(some) {
+            out.line(if out.json { line.json() } else { line.text() })
+            if c.until.contains(line.word) { return 0 }
+            is_over = is_over || !c.all && (line.word == "exited" || line.word == "pane_closed")
+            if !c.all && line.word == "pane_closed" && !c.until.is_empty() { fail too_soon(c, "the pane closed") }
+        }
+        if out.closed || is_over && c.until.is_empty() { return 0 }
+    }
+}
+
+priv fn heard(c: Watch, move news: Result<Option<Vec<phux.link.News>>, phux.line.Trouble>) -> Option<Vec<phux.link.News>> fails { phux.Refusal } {
+    match news {
+        .Ok(some) => some,
+        .Err(why) => fail if why.is_lost() && !c.until.is_empty() { too_soon(c, "the server closed the event stream") } else { phux.link.refusal(why) },
+    }
+}
+
+priv fn timed_out(c: Watch) -> phux.Refusal {
+    let long = if c.timeout is .Some(t) { t.up() } else { 0 }
+    let what = if c.until.is_empty() { "" } else { " waiting for ${std.text.join(c.until, " or ")}" }
+    phux.refused("timed_out", "watch timed out after ${long}s${what}", "wait longer with `--timeout`, or see with `phux ls` what is there", 124)
+}
+
+/// None of the events can come any more.
+priv fn too_soon(c: Watch, what: str) -> phux.Refusal {
+    phux.refused("stream_ended", "${what} before ${std.text.join(c.until, " or ")} arrived", "`phux ls` shows what is left", 1)
+}

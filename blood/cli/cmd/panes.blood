@@ -21,6 +21,8 @@ pub enum Panes {
     OpenUrl(phux.open_url.OpenUrl),
     @Family(with: true) Clipboard(phux.clipboard.Clipboard),
     Show(phux.show.Show),
+    Search(phux.search.Search),
+    Watch(phux.watch.Watch),
 }
 
 pub fn Panes.run(c: Panes, mut out: Out) -> u8 needs { Io } fails { Refusal } {
@@ -43,5 +45,7 @@ pub fn Panes.run(c: Panes, mut out: Out) -> u8 needs { Io } fails { Refusal } {
         .OpenUrl(one) => phux.open_url.run(one, mut out)?,
         .Clipboard(one) => phux.clipboard.run(one, mut out)?,
         .Show(one) => phux.show.run(one, mut out)?,
+        .Search(one) => phux.search.run(one, mut out)?,
+        .Watch(one) => phux.watch.run(one, mut out)?,
     }
 }

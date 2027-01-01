@@ -50,6 +50,8 @@ pub struct Line {
     pub pid: Option<i32> = .None,
     /// How long the server may say nothing when something was asked; 0 for as long as it likes.
     pub patience: u64 = 0,
+    /// `next` ends when something comes here. From `phux.stop`.
+    pub stop: i32 = -1,
 }
 
 /// Connects to a server on this computer, or through it to a linked one.
@@ -119,7 +121,8 @@ pub fn Line.send<M: wire.Message>(mut l: Line, m: M) needs { Io } fails { Troubl
     if sent is .Err(e) { fail .Broke(in_words(e)) }
 }
 
-/// The next message. `.None` when none has come whole until `until`, on the clock of `std.sys.Clock.now`.
+/// The next message. `.None` when none has come whole until `until`, on the clock of `std.sys.Clock.now`, or when `stop` is
+/// ready.
 pub fn Line.next(mut l: Line, until: Option<u64>) -> Option<wire.ToClient> needs { Io } fails { Trouble } {
     loop {
         if l.whole()? is .Some(m) { return .Some(move m) }
@@ -129,10 +132,19 @@ pub fn Line.next(mut l: Line, until: Option<u64>) -> Option<wire.ToClient> needs
             if now >= at { return .None }
             left = std.num.min((at - now + phux.MS - 1) / phux.MS, 1000000).to_i32()
         }
-        let ready = std.os.term_poll(l.socket, std.os.POLLIN, left)
-        if ready == 0 { continue }
-        l.take()?
+        match l.ready(left) { .Stop => return .None, .Nothing => continue, .Came => l.take()? }
     }
+}
+
+@derive(Copy)
+priv enum Ready { Nothing, Came, Stop }
+
+priv fn Line.ready(l: Line, left: i32) -> Ready needs { Io } {
+    if l.stop < 0 { return if std.os.term_poll(l.socket, std.os.POLLIN, left) == 0 { .Nothing } else { .Came } }
+    let both = std.os.poll_batch(l.socket, std.os.POLLIN)
+    both.items[1] = std.os.PollFd { fd: l.stop, events: std.os.POLLIN, revents: 0 }
+    let n = std.os.Libc.poll(mut both, std.ffi.CNfds.from_u64(2), left) ?? 0
+    if n == 0 { .Nothing } else if both.items[1].revents != 0 { .Stop } else { .Came }
 }
 
 priv fn Line.take(mut l: Line) needs { Io } fails { Trouble } {
