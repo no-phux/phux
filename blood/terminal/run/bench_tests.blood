@@ -1,7 +1,7 @@
 /// Terminals with real programs, in a loop like that of the server.
 namespace terminal
 
-bundle World = { Runs, std.sys.Clock, std.sys.Env, std.sys.Fs }
+bundle World = { Runs, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio }
 
 priv const S: u64 = 1_000_000_000
 priv const BASE: u64 = 4 << 56
@@ -50,7 +50,7 @@ pub fn Bench.sees(mut b: Bench, text: str) needs { World } fails { std.sys.IoErr
     let (want, from): (Vec<u8>, u64) = (std.bytes.of_str(text), 0)
     while std.bytes.find(b.out.view_of(), from, b.out.len(), want.view_of()) == b.out.len() {
         from = b.out.len() - std.num.min(b.out.len(), want.len())
-        if std.sys.Clock.now() >= until { assert std.text.from_utf8_lossy(b.out.view_of()) == text }
+        if std.sys.Clock.now() >= until { std.sys.Stdio.eprintln("no $text in what came: ${std.json.encode(std.text.from_utf8_lossy(b.out.view_of()))}"); assert(false) }
         b.round()?
     }
 }
