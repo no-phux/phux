@@ -4,6 +4,10 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+use phux_client::selector::{Selector, parse};
+use phux_config::socket::default_socket_path;
+
+use crate::commands::attach::asks;
 use crate::{commands, exit_codes};
 
 /// usage-rs `requires(a, b)` is all-of, so `--token` / `--cert-fingerprint` /
@@ -71,6 +75,9 @@ fn attach_remote_target(
 ) -> ExitCode {
     use commands::remote_target::{Bootstrap, RemoteAttach, parse_target};
 
+    if commands::attach::far::linked(target).is_some() {
+        return commands::verbs::attach_there(target, session, None, rec);
+    }
     let target = match parse_target(target) {
         Ok(target) => target,
         Err(err) => {
@@ -78,7 +85,7 @@ fn attach_remote_target(
             return ExitCode::from(2);
         }
     };
-    commands::remote_target::run(RemoteAttach {
+    commands::remote_target::run(&RemoteAttach {
         target,
         session,
         code,
@@ -93,7 +100,9 @@ fn attach_remote_target(
 
 /// Resolve `--rec` into a recording plan on the cooked terminal, before the
 /// alt screen is up.
-fn plan_rec(opts: &commands::RecOpts) -> Result<Option<commands::rec::RecordSpec>, ExitCode> {
+pub(crate) fn plan_rec(
+    opts: &commands::RecOpts,
+) -> Result<Option<commands::rec::RecordSpec>, ExitCode> {
     opts.rec
         .as_deref()
         .map(|path| commands::rec::spec::plan(path, opts.rec_format))
@@ -116,8 +125,35 @@ pub(crate) const fn declared_attach_role(
     }
 }
 
+/// The added computer that `text` names, and the session there that holds what
+/// it names. `None` for a name of this computer.
+fn elsewhere(text: &str) -> Result<Option<(String, String)>, ExitCode> {
+    let refused = |refusal: commands::json_err::Refusal| refusal.emit(false);
+    let found = commands::attach::far::split(text, &default_socket_path()).map_err(refused)?;
+    let Some((computer, target)) = found else {
+        return Ok(None);
+    };
+    if matches!(parse(&target), Ok(Selector::Session(_))) {
+        return Ok(Some((computer, target)));
+    }
+    let far = commands::attach::far::Far::open(
+        &computer,
+        commands::attach::far::Takes::Targets,
+        commands::attach::far::Ends::OnEvery,
+    )
+    .map_err(refused)?;
+    let session = commands::cli_runtime()?
+        .block_on(commands::verbs::session_of(&target, far.socket()))
+        .map_err(refused)?;
+    Ok(Some((computer, session)))
+}
+
 /// Run `phux attach`: resolve the recording plan, then dial whichever
 /// transport the flags named.
+#[allow(
+    clippy::needless_pass_by_value,
+    reason = "every verb entry point takes its parsed Args by value, as dispatch hands them over"
+)]
 pub(crate) fn run(args: commands::AttachArgs, socket: Option<PathBuf>) -> ExitCode {
     let commands::AttachArgs {
         session,
@@ -140,7 +176,7 @@ pub(crate) fn run(args: commands::AttachArgs, socket: Option<PathBuf>) -> ExitCo
     } = args;
     // Every ATTACH this process sends carries it, whichever transport the
     // flags below pick, so a reconnect keeps the role too.
-    phux_tui::attach::set_attach_role(declared_attach_role(viewer, take));
+    asks::set_role(declared_attach_role(viewer, take));
 
     // `phux attach` owns its own `--rec`; the root copy is reserved
     // for the naked invocation below.
@@ -175,7 +211,7 @@ pub(crate) fn run(args: commands::AttachArgs, socket: Option<PathBuf>) -> ExitCo
             return ExitCode::from(exit_codes::EXIT_USAGE);
         }
     };
-    let config = declare_size_lock(lock_size);
+    declare_size_lock(lock_size);
     if let Some(destination) = ssh {
         return commands::ssh_bootstrap::run(commands::ssh_bootstrap::SshAttach {
             destination,
@@ -189,6 +225,23 @@ pub(crate) fn run(args: commands::AttachArgs, socket: Option<PathBuf>) -> ExitCo
     if let Some(target) = remote {
         return attach_remote_target(&target, session, code.as_deref(), no_enroll, rec_spec);
     }
+    if quic.is_none()
+        && ws.is_none()
+        && socket.is_none()
+        && let Some(text) = session.as_deref()
+        && let Some(found) = elsewhere(text).transpose()
+    {
+        return match found {
+            Ok((computer, session)) => {
+                attach_remote_target(&computer, Some(session), None, no_enroll, rec_spec)
+            }
+            Err(code) => code,
+        };
+    }
+    if let (None, None, Some(computer)) = (&quic, &ws, &session) {
+        // Any other attach is a request to the server.
+        return attach_remote_target(computer, None, None, no_enroll, rec_spec);
+    }
     match (quic, ws) {
         (Some(addr), None) => commands::attach::remote::run_attach_quic(
             session,
@@ -196,7 +249,6 @@ pub(crate) fn run(args: commands::AttachArgs, socket: Option<PathBuf>) -> ExitCo
             token,
             cert_fingerprint,
             relay,
-            config,
             rec_spec,
         ),
         (None, Some(url)) => commands::attach::remote::run_attach_ws(
@@ -205,45 +257,29 @@ pub(crate) fn run(args: commands::AttachArgs, socket: Option<PathBuf>) -> ExitCo
             token,
             cert_fingerprint,
             tls_server_name,
-            config,
             rec_spec,
         ),
-        (None, None) => commands::attach::run_attach_rec(session, socket, rec_spec, config),
-        (Some(_), Some(_)) => {
+        _ => {
             error!("choose only one remote attach transport (--quic or --ws)");
             ExitCode::FAILURE
         }
     }
 }
 
-/// `--lock-size` or `defaults.lock-size`: every ATTACH this process sends
-/// claims the view size lock. Local and direct WS/QUIC attaches reuse this
-/// result, including failures. An explicit flag defers the read to dispatch.
-fn declare_size_lock(flag: bool) -> Option<commands::attach::AttachConfig> {
-    if flag {
-        phux_tui::attach::set_size_lock(true);
-        return None;
-    }
-    let config = phux_config::loader::load();
-    phux_tui::attach::set_size_lock(config.as_ref().is_ok_and(|cfg| cfg.defaults.lock_size));
-    Some(config)
+/// `--lock-size` or `defaults.lock-size`: every attach of this process claims
+/// the view size lock.
+pub(crate) fn declare_size_lock(flag: bool) {
+    let configured = || phux_config::loader::load().is_ok_and(|config| config.defaults.lock_size);
+    asks::lock_size(flag || configured());
 }
 
-/// Run the naked `phux` — no verb, so attach to the user's session, locally
-/// or at the root `--remote` target.
-pub(crate) fn run_naked_invocation(
-    root_rec: &commands::RecOpts,
-    root_remote: Option<String>,
-    socket: Option<PathBuf>,
-) -> ExitCode {
-    let rec_spec = match plan_rec(root_rec) {
-        Ok(spec) => spec,
+/// `phux --remote COMPUTER` and nothing else: the session there that was shown
+/// last.
+pub(crate) fn there(computer: &str, rec: &commands::RecOpts) -> ExitCode {
+    let rec = match plan_rec(rec) {
+        Ok(rec) => rec,
         Err(code) => return code,
     };
-    let config = declare_size_lock(false);
-    if let Some(target) = root_remote {
-        // The `--socket` collision was already refused post-parse.
-        return attach_remote_target(&target, None, None, false, rec_spec.as_ref());
-    }
-    commands::attach::run_attach_rec(None, socket, rec_spec.as_ref(), config)
+    declare_size_lock(false);
+    attach_remote_target(computer, None, None, false, rec.as_ref())
 }

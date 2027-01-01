@@ -5,6 +5,7 @@ use std::time::Instant;
 
 use phux_core::process::PortsRecord;
 use phux_resource::proc_query::LineModes;
+use phux_terminal_api::agent_detect::Ran;
 use tracing::trace;
 
 use super::rules::RuleSet;
@@ -92,8 +93,7 @@ impl AgentDetector {
             .identity
             .observe(master_fd, pane_child_pid, &self.rules);
         if let Some(mut occupant) = occupant {
-            occupant.password = self.modes.password;
-            occupant.line_mode = self.modes.line;
+            self.join(&mut occupant);
             self.occupant.observe(occupant);
         }
         // The ports ride the same cadence: a full recheck, never a tick.
@@ -114,11 +114,27 @@ impl AgentDetector {
             return;
         };
         self.modes = modes;
+        self.rewrite_occupant();
+    }
+
+    /// Offer the shell's last command, which joins the record as the modes do.
+    pub(crate) fn observe_ran(&mut self, ran: Ran) {
+        self.ran = ran;
+        self.rewrite_occupant();
+    }
+
+    fn rewrite_occupant(&mut self) {
         if let Some(mut occupant) = self.occupant.latest().cloned() {
-            occupant.password = modes.password;
-            occupant.line_mode = modes.line;
+            self.join(&mut occupant);
             self.occupant.observe(occupant);
         }
+    }
+
+    /// Add what does not come from the process.
+    fn join(&self, occupant: &mut identify::PaneOccupant) {
+        occupant.password = self.modes.password;
+        occupant.line_mode = self.modes.line;
+        occupant.ran = self.ran.clone();
     }
 
     /// Offer a port sample. A failed query is held once (a root caught
@@ -139,9 +155,7 @@ impl AgentDetector {
 
     /// The manifest's name for `kind`, or the slug itself.
     pub(super) fn manifest_name(&self, kind: &str) -> String {
-        self.rules
-            .manifest(kind)
-            .map_or_else(|| kind.to_owned(), |m| m.name.clone())
+        self.rules.name_of(kind)
     }
 
     /// Everything after the kernel answered who owns the foreground group.

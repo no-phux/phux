@@ -30,22 +30,6 @@ macro_rules! host_commands {
         /// Expected whole-file SHA-256 digest; required on the final chunk.
         sha256: Option<[u8; 32]>,
     },
-    /// Read one bounded chunk of a file the serving user can read, on this
-    /// server or on the named satellite. The reply is
-    /// [`CommandValue::FileChunk`]; the chunk that reaches the end carries
-    /// the whole-file SHA-256.
-    GetFile {
-        /// A satellite of the serving hub whose filesystem is read; `None`
-        /// reads the serving server's own.
-        host: Option<String>,
-        /// Absolute UTF-8 path on that host.
-        path: String,
-        /// Byte offset at which this chunk begins.
-        offset: u64,
-        /// Most bytes to return, at most
-        /// [`MAX_FILE_UPLOAD_CHUNK`](super::MAX_FILE_UPLOAD_CHUNK).
-        max_bytes: u32,
-    },
     /// One operation on a named share. The reply is
     /// [`CommandValue::Json`](super::CommandValue::Json) carrying a
     /// [`ShareAnswer`](crate::share::ShareAnswer). Advertised only while
@@ -59,7 +43,7 @@ macro_rules! host_commands {
     /// The provider endpoint of the `AgentSession` `agent_session_id`: where
     /// its program's own server listens and the credential it takes
     /// ([`crate::agent_endpoint`]). `INPUT` on the session's parent Terminal
-    /// and on the server (`docs/security.md#agent-provider-endpoints`). The
+    /// and on the server (`docs/agent-security.md#agent-provider-endpoints`). The
     /// reply is [`CommandValue::AgentEndpoint`](super::CommandValue::AgentEndpoint);
     /// gated on `features_ext2.AGENT_SESSION_ENDPOINT`.
     AgentSessionEndpoint {

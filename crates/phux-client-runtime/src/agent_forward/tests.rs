@@ -11,7 +11,7 @@ use super::{
     AgentServing, Consent, DEADLINE, Question, comment_of, fingerprint, identities, local_agent,
     printable,
 };
-use crate::control::forward::AgentRequest;
+use crate::forward::AgentRequest;
 
 const KEY: &[u8] = b"the-key-blob";
 const OTHER: &[u8] = b"another-key";
@@ -317,6 +317,7 @@ fn the_comment_is_found_by_key_and_shown_without_control_bytes() {
 #[test]
 fn the_asker_is_named_without_the_remotes_control_bytes() {
     let question = |pane| Question {
+        request: 1,
         host: "mini".to_owned(),
         pane,
         key: String::new(),

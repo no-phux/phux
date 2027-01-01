@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 
 use phux_core::block::{Attribution, Claim, CreatorName, Evidence, Opaque, Party};
+use phux_core::escape_command;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -31,6 +32,10 @@ pub struct Size {
     /// One cell in pixels, when the viewer knows it.
     #[serde(default)]
     pub cell: Option<(u16, u16)>,
+    /// How dense the viewer's display is, in percent of one pixel for each
+    /// point, for a size in pixels: 200 when two make one point. Absent: 100.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scale: Option<u16>,
 }
 
 /// What a block is doing, in the few words every list can show.
@@ -67,8 +72,11 @@ pub const MAX_LABEL_BYTES: usize = 256;
 /// Most bytes in a directory a creator names.
 pub const MAX_DIRECTORY_BYTES: usize = 4096;
 
-/// Most bytes in [`Status::title`] and in [`Status::note`].
+/// Most bytes in each text of a [`Status`].
 pub const MAX_STATUS_TEXT_BYTES: usize = 256;
+
+/// Most bytes in [`Status::detail`], written as text.
+pub const MAX_DETAIL_BYTES: usize = 4096;
 
 /// The small common set every list can show. The newest replaces the last
 /// whole: what is left out is no longer so.
@@ -86,6 +94,34 @@ pub struct Status {
     pub progress: Option<Progress>,
     /// One plain line.
     pub note: Option<String>,
+    /// More about it, in words of the creator's own.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub detail: Option<serde_json::Value>,
+}
+
+/// `text` as the one plain line that a [`Status`] takes, or nothing if that is
+/// empty.
+#[must_use]
+pub fn status_line(text: &str) -> Option<String> {
+    let mut line: String = text.chars().filter(|c| !c.is_control()).collect();
+    line.truncate(line.floor_char_boundary(MAX_STATUS_TEXT_BYTES));
+    (!line.is_empty()).then_some(line)
+}
+
+impl StartSummary {
+    /// It also sets these. The owner reads the values too, as one like `PATH`
+    /// or `LD_PRELOAD` can run something else.
+    #[must_use]
+    pub fn sets(mut self, env: impl IntoIterator<Item = (String, String)>) -> Self {
+        let mut lines: Vec<_> = self.whole.take().into_iter().collect();
+        for (name, value) in env {
+            let one = escape_command(&[format!("{name}={value}")]);
+            lines.push(format!("sets {one}"));
+            self.env_names.push(name);
+        }
+        self.whole = (!lines.is_empty()).then(|| lines.join("\n"));
+        self
+    }
 }
 
 impl Status {
@@ -95,8 +131,7 @@ impl Status {
     ///
     /// [`Refused`] for text that is too long or is not one plain line.
     pub fn check(&self) -> Result<(), Refused> {
-        let texts = [("title", &self.title), ("note", &self.note)];
-        for (name, text) in texts {
+        for (name, text) in [("title", &self.title), ("note", &self.note)] {
             let Some(text) = text else { continue };
             if text.len() > MAX_STATUS_TEXT_BYTES || text.chars().any(char::is_control) {
                 return Err(Refused::new(format!(
@@ -107,6 +142,11 @@ impl Status {
         let directory = self.directory.as_ref();
         if directory.is_some_and(|path| path.as_os_str().len() > MAX_DIRECTORY_BYTES) {
             return Err(Refused::new("the directory is too long"));
+        }
+        let detail = self.detail.as_ref().map(ToString::to_string);
+        if detail.is_some_and(|text| text.len() > MAX_DETAIL_BYTES) {
+            let why = format!("its detail is over {MAX_DETAIL_BYTES} bytes");
+            return Err(Refused::new(why));
         }
         Ok(())
     }
@@ -150,6 +190,14 @@ pub struct StartSummary {
     /// The names of the environment variables it gets.
     #[serde(default)]
     pub env_names: Vec<String>,
+    /// What else they should know first, in one line.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    /// The rest of what they should read, for the owner alone: what `note`
+    /// leaves out, what the environment is set to. A line for each thing, with
+    /// nothing in it that could look like the next one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub whole: Option<String>,
 }
 
 /// `claim` as core records it, vouched for by the creator `by`. A creator

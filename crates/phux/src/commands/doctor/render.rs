@@ -89,7 +89,7 @@ pub(super) fn lines_text(lines: Vec<String>) -> String {
 }
 
 /// `n` and the noun that agrees with it: `1 session`, `2 sessions`.
-pub(super) fn count<N>(n: N, one: &str, many: &str) -> String
+pub(crate) fn count<N>(n: N, one: &str, many: &str) -> String
 where
     N: Copy + Display + PartialEq + From<u8>,
 {

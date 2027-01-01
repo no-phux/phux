@@ -66,8 +66,17 @@
 [builtin-plugins]
 agent-stats = false
 agent-tools = false
+browser = true
 continuum = false
+host-stats = false
 usage = false
+
+# What a plugin wants to know from you, in a table named by the plugin's id.
+# phux passes over it: the plugin's own words say what may stand there.
+#
+# [plugin-settings."com.phux.browser"]
+# command = ["chromium"]   # what shows web pages in tiles; unset, what is found
+[plugin-settings]
 
 # Federation satellites are remote phux servers a hub can route to. The registry
 # lands before routing so operators can declare stable names and endpoints.
@@ -117,14 +126,9 @@ usage = false
 # client-key = "/home/me/.local/state/phux/uplinks/uplink.sandbox.0123456789abcdef.key"
 # link = "full"    # or "mail-only" or "share-only". Only full dials the hub.
 
-# Standing mirrors: displays and windows this server keeps mirrored, so
-# every client finds the host's screens without anyone running `phux agent
-# surface mirror` by hand. Each entry runs that mirror in its own session
-# (`mirror-display`, `mirror-display-hdmi-a-1`), restarted with backoff
-# when it exits and recreated after a restart; `phux config reload` adds
-# and removes them. On macOS the server cannot hold Screen Recording
-# access, so the desktop app runs the mirrors into those sessions while it is open.
-# An older server refuses a config with this table, so upgrade it first.
+# Screens and windows that a 1.x server keeps mirrored. In phux 2.0
+# `phux spawn --window screen` shows a screen as a tile, and nothing reads
+# this table. Keep it until your 1.x sessions have come over.
 #
 # [[mirrors]]
 # target = "display"          # or "display:OUTPUT", "App", "App:title"
@@ -134,8 +138,8 @@ usage = false
 # interval-ms = 1000
 
 # Standing producers: any command this server keeps running as a document
-# producer (`docs/resource-kinds.md#standing-producers`), in its own session
-# `producer-<name>`, restarted and reloaded like the mirrors above. A first
+# producer, in its own session
+# `producer-<name>`, restarted with backoff when it exits; `phux config reload` adds and removes them. A first
 # word `phux` is this server's own binary.
 #
 # [[producers]]

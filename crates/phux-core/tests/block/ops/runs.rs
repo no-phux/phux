@@ -54,6 +54,7 @@ fn a_standalone_agent_is_not_lost_after_a_restart() {
         block: agent,
         run,
         outcome: Outcome::Finished { ok: true },
+        why: None,
     };
     let old = host
         .try_as(&creator(OUTSIDE, 3), ended.clone())
@@ -208,6 +209,15 @@ fn an_end_nobody_would_understand_keeps_the_block() {
         [child]
     );
     assert!(host.model.block(child).is_none());
+    // Nobody could look at this one, or start it again.
+    host.facts = Facts {
+        placeable: false,
+        can_run_again: false,
+        ..host.facts
+    };
+    let hidden = host.open(new_block(LOCAL), detached(session));
+    host.ended(hidden, Outcome::Unobserved);
+    assert!(host.model.block(hidden).is_none());
 }
 
 #[test]

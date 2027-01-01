@@ -57,7 +57,7 @@ impl Sandbox {
         }
         cmd.env("HOME", home)
             .env("TMPDIR", self.tmp())
-            .env("PHUX_SOCKET", self.root.path().join("dead.sock"))
+            .env("PHUX_SOCKET", self.root.path().join("phux2.sock"))
             .env("PHUX_TAILSCALE", "phux-test-no-such-overlay-command");
         for (key, value) in env {
             cmd.env(key, value);

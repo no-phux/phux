@@ -2,7 +2,7 @@
 //!
 //! It shares nothing with [`super::super::take`] and was written without
 //! reading it, nor the code that translates requests or compares the two. It
-//! goes only by what is written down: docs/organization.md for what a 1.x
+//! goes only by what is written down: docs/organization.md of 1.x for what a
 //! record means, and the plan for blocks for what each is to become. Both
 //! sides are described in the same plain words ([`plain`]) by code that knows
 //! one side only ([`old`], [`new`]), and then compared ([`compare`]).

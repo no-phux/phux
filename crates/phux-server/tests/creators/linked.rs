@@ -2,24 +2,36 @@
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
+use std::time::Duration;
 
 use phux_core::block::{BlockKey, CreatorName, OnEnd, Op, RunId, RunState};
 use phux_creator_kit::toy::{Board, Echo};
-use phux_creator_kit::{Core, Restart, Use, owner};
+use phux_creator_kit::{Core, Restart};
 use phux_resource::creator::{
-    Body, Creator, Input, InputAct, InputVerdict, OpenView, Resume, Stop, Tag,
+    Body, Creator, Hold, Input, InputAct, InputVerdict, OpenView, Refused, Resume, Stop, Tag,
 };
-use phux_server::creators::{Linked, QUEUED_MESSAGES, STREAM_CHUNKS};
+use phux_server::creators::{HandedOver, Linked, STREAM_CHUNKS};
+use tokio::sync::Notify;
 
 use crate::core::{Server, new_block, nowhere, run};
+use crate::late::{Heard, Late, NEVER};
 use crate::puppet::settle;
 
-fn tag(text: &str) -> Tag {
+const SOON: Duration = Duration::from_secs(1);
+
+pub(crate) fn tag(text: &str) -> Tag {
     text.parse().unwrap()
 }
 
+/// What the next server process gets, and this one gives up.
+fn taken(handed: HandedOver) -> BTreeMap<(BlockKey, RunId), Resume> {
+    assert!(handed.refused.is_empty());
+    handed.holds.into_iter().for_each(Hold::taken);
+    handed.carried
+}
+
 /// Link a creator in, as the server would.
-fn hold(
+pub(crate) fn hold(
     server: &Server,
     creator: Arc<dyn Creator>,
     carried: BTreeMap<(BlockKey, RunId), Resume>,
@@ -30,21 +42,22 @@ fn hold(
         server.with(|registry, _| registry.connect_built_in(&name, linked.clone(), said.clone()));
     let server = server.clone();
     tokio::task::spawn_local(async move {
-        while said.more().await {
+        loop {
+            said.more().await;
             server.with(|registry, now| registry.listen(id, now));
         }
-        server.with(|registry, _| registry.disconnected(id));
     });
     linked
 }
 
-fn text(body: &'static str) -> Input {
+pub(crate) fn text(body: &'static str) -> Input {
     Input {
         format: tag("text/plain"),
         body: Body::from(body),
         act: InputAct::Typed,
         operation: Some(phux_core::OperationId::from_bytes([7; 16])),
         quiet_ms: None,
+        for_reader: None,
     }
 }
 
@@ -98,6 +111,34 @@ fn a_linked_creator_announces_and_asks() {
     });
 }
 
+/// The next server process never came, twice, so the run goes on in this one.
+#[test]
+fn a_carried_run_that_nobody_takes_goes_on_here() {
+    run(async {
+        let server = Server::new();
+        let echo = Arc::new(Echo::default());
+        let name: CreatorName = echo.declare().name;
+        let linked = hold(&server, echo, BTreeMap::new());
+        settle().await;
+        let opened = Core::open(&server, &name, &Echo::flavor(), Echo::options("hi "), None);
+        let Ok((block, _)) = opened.await else {
+            panic!("it did not open");
+        };
+        for typed in ["a", "b"] {
+            let handed = linked.hand_over(SOON).await;
+            assert_eq!(handed.carried.len(), 1);
+            let again = linked.hand_over(SOON).await;
+            assert_eq!(again.refused.len(), 1, "it is carried already");
+            drop(handed);
+            let verdict = Core::input(&server, block, text(typed)).await;
+            assert_eq!(verdict, Some(InputVerdict::Taken));
+        }
+        settle().await;
+        let (_, bytes) = Core::stream(&server, block, &tag("screen"));
+        assert!(String::from_utf8_lossy(&bytes).ends_with("ab"));
+    });
+}
+
 /// What an upgrade carried over goes on under the same run, and what could
 /// not be carried is lost.
 #[test]
@@ -113,7 +154,7 @@ fn a_carried_run_goes_on_in_the_next_server() {
             let opened = Core::open(&server, &name, &Echo::flavor(), options, None);
             let (block, run) = opened.await.unwrap();
             Core::input(&server, block, text("a")).await;
-            let mut carried = linked.hand_over().await;
+            let mut carried = taken(linked.hand_over(SOON).await);
             assert_eq!(carried.len(), 1);
             if !is_carried {
                 carried.clear();
@@ -140,46 +181,65 @@ fn a_carried_run_goes_on_in_the_next_server() {
     });
 }
 
-/// It has no credit, so its queue is what bounds it.
+/// Far more than waits for a program from outside before that is given up. A
+/// creator that is built in never is: every program would end with it.
 #[test]
-fn a_linked_creator_that_floods_is_given_up() {
+fn a_thousand_blocks_speak_and_end_at_once() {
     run(async {
         let server = Server::new();
         let echo = Arc::new(Echo::default());
-        let name = echo.declare().name;
-        let (linked, said) = Linked::new(echo, BTreeMap::new(), None);
-        let id = server.with(|registry, _| registry.connect_built_in(&name, linked, said.clone()));
-        assert!(said.more().await);
-        server.with(|registry, now| registry.listen(id, now));
+        let name: CreatorName = echo.declare().name;
+        drop(hold(&server, echo, BTreeMap::new()));
         settle().await;
-        let options = Echo::options("hi ");
-        let op = Op::Open {
-            block: Box::new(new_block(&name, &Echo::flavor(), &options)),
-            at: nowhere(),
-            on: None,
-        };
-        // The creator is done with its list, which nobody has taken yet.
-        let opened = server.ask_with(op, vec![options], None).unwrap();
-        let block = opened.reply.blocks[0].block;
-        settle().await;
-        for _ in 0..=QUEUED_MESSAGES {
-            let used = Use {
-                method: tag("text"),
-                args: Echo::options(""),
-                from: owner(),
-            };
-            drop(server.ask_of(&name, block, used));
+        let mut blocks = Vec::new();
+        for _ in 0..1000 {
+            let options = Echo::options("");
+            let opened = Core::open(&server, &name, &Echo::flavor(), options, None);
+            blocks.push(opened.await.unwrap());
         }
+        for (block, _) in &blocks {
+            let sent = server.with(|registry, _| registry.input(*block, text("last words")));
+            assert!(sent.is_ok());
+            Core::stop(&server, *block, Stop::Now);
+        }
+        // The server writes only so often. This ends when all of them came.
+        for (block, run) in blocks {
+            while Core::ended(&server, block, run).is_none() {
+                settle().await;
+            }
+        }
+        assert!(server.see(|registry| registry.is_ready(&name)));
+    });
+}
+
+/// Each says something before the server listens for the first time, as after
+/// an upgrade.
+#[test]
+fn hundreds_of_carried_blocks_speak_at_once() {
+    run(async {
+        let server = Server::new();
+        let echo = Arc::new(Echo::default());
+        let name: CreatorName = echo.declare().name;
+        let linked = hold(&server, echo, BTreeMap::new());
         settle().await;
-        // It said something, and then too much.
-        assert!(said.more().await);
-        assert!(!said.more().await);
-        server.with(|registry, _| registry.disconnected(id));
-        assert!(!server.see(|registry| registry.is_connected(id)));
-        // Nobody knows whether what it was starting runs.
-        let model = Core::model(&server);
-        let run = model.block(block).unwrap().run.clone().unwrap();
-        assert_eq!(run.state, RunState::Starting);
+        for _ in 0..300 {
+            let options = Echo::options("");
+            let opened = Core::open(&server, &name, &Echo::flavor(), options, None);
+            opened.await.unwrap();
+        }
+        let carried = taken(linked.hand_over(SOON).await);
+        Core::restart(&server, Restart::Upgrade).await.unwrap();
+        let go = Arc::new(Notify::new());
+        let late = Arc::new(Late {
+            go: go.clone(),
+            heard: Heard::default(),
+            turn: Arc::default(),
+        });
+        drop(hold(&server, late, carried));
+        settle().await;
+        go.notify_waiters();
+        settle().await;
+        assert!(server.see(|registry| registry.is_ready(&name)));
     });
 }
 
@@ -239,17 +299,17 @@ fn every_carried_run_comes_back_however_many_there_are() {
         let name: CreatorName = echo.declare().name;
         let linked = hold(&server, echo, BTreeMap::new());
         settle().await;
-        let count = 2 * QUEUED_MESSAGES + 10;
+        let count = 500;
         for _ in 0..count {
             let options = Echo::options("");
             let opened = Core::open(&server, &name, &Echo::flavor(), options, None);
             opened.await.unwrap();
         }
-        let carried = linked.hand_over().await;
+        let carried = taken(linked.hand_over(SOON).await);
         assert_eq!(carried.len(), count);
         Core::restart(&server, Restart::Upgrade).await.unwrap();
         drop(hold(&server, Arc::new(Echo::default()), carried));
-        tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+        tokio::time::sleep(Duration::from_secs(30)).await;
         let model = Core::model(&server);
         let newest = model
             .blocks()
@@ -260,6 +320,41 @@ fn every_carried_run_comes_back_however_many_there_are() {
             run.state == RunState::Running && run.generation == newest
         });
         assert_eq!(back.count(), count);
+    });
+}
+
+/// Together they take far longer than one may. Only the one that never answers
+/// is refused, once the others are done.
+#[test]
+fn runs_that_are_carried_one_after_another_are_not_late() {
+    run(async {
+        let server = Server::new();
+        let go = Arc::new(Notify::new());
+        let late = Arc::new(Late {
+            go: go.clone(),
+            heard: Heard::default(),
+            turn: Arc::default(),
+        });
+        let name = late.declare().name;
+        let linked = hold(&server, late, BTreeMap::new());
+        settle().await;
+        let mut blocks = Vec::new();
+        for greeting in ["", "", NEVER, "", "", ""] {
+            go.notify_one();
+            let options = Echo::options(greeting);
+            let opened = Core::open(&server, &name, &Echo::flavor(), options, None);
+            blocks.push(opened.await.unwrap());
+        }
+        let never = blocks.remove(2);
+        // Enough for one of them, and not for three.
+        let within = Duration::from_millis(140);
+        let handed = linked.hand_over(within).await;
+        assert!(handed.carried.into_keys().eq(blocks));
+        let refused: Vec<_> = handed.refused.into_iter().collect();
+        assert_eq!(
+            refused,
+            [(never, Refused::new("it did not answer in time"))]
+        );
     });
 }
 
@@ -285,7 +380,7 @@ fn what_needs_no_storing_goes_on_while_the_store_fails() {
         server.works.set(Some(0));
         settle().await;
         assert!(server.see(phux_server::creators::Registry::is_stalled));
-        let count = 2 * QUEUED_MESSAGES;
+        let count = 500;
         for _ in 0..count {
             let verdict = Core::input(&server, goes_on, text("x")).await;
             assert_eq!(verdict, Some(InputVerdict::Taken));

@@ -160,7 +160,7 @@ mod tests {
         use phux_server::hooks::HookEvent;
 
         let terminal = phux_protocol::ids::ResourceId::local(7);
-        let client = phux_server::state::ClientId(3);
+        let client = 3;
         let minimal = [
             HookEvent::after_new_pane(&terminal, None),
             HookEvent::pane_exit(&terminal, None),

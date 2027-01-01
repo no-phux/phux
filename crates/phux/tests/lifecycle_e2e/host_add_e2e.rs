@@ -97,6 +97,11 @@ fn host_add_registers_a_direct_route_and_attach_restarts_a_stopped_server() {
     );
     let calls = host.ssh_calls();
     assert_eq!(
+        calls.matches("phux service install").count(),
+        1,
+        "attaching starts what is set up there and changes nothing of it; calls={calls:?}"
+    );
+    assert_eq!(
         calls.matches("phux pair --json").count(),
         1,
         "pairing happened exactly once, at the add; calls={calls:?}"
@@ -184,4 +189,94 @@ fn host_add_install_puts_phux_on_a_host_without_it() {
     assert!(!err.contains("installing the latest"), "stderr={err}");
     let curl = std::fs::read_to_string(host.dir.path().join("curl-calls")).unwrap_or_default();
     assert_eq!(curl.lines().count(), 1, "installed once: {curl}");
+}
+
+/// A server that answers and says no is not repaired: neither one with
+/// another certificate, nor one that no longer knows the key.
+#[test]
+#[ignore = "spawns a real server and a PTY-backed binary; runs in the e2e lane"]
+fn an_attach_that_is_refused_starts_nothing_and_pairs_with_nobody() {
+    let host = FarHost::start();
+    let port = host.port.to_string();
+    let out = host.phux(&["host", "add", "me@box", "--quic-port", &port]);
+    assert!(out.status.success(), "host add: {}", stderr(&out));
+
+    let config = host.dir.path().join("config/phux/config.toml");
+    let paired = host.config();
+    let pin = paired
+        .lines()
+        .find(|line| line.starts_with("cert-fingerprint"))
+        .expect("the entry pins the certificate");
+    let another = format!("cert-fingerprint = \"{}\"", "ab".repeat(32));
+    std::fs::write(&config, paired.replace(pin, &another)).expect("pin another certificate");
+    assert_nothing_done(&host, &["attach", "box"], "fingerprint mismatch");
+
+    std::fs::write(&config, &paired).expect("pin the right one again");
+    let out = host.phux(&["whoami", "--remote", "box", "--json"]);
+    let me: serde_json::Value = serde_json::from_slice(&out.stdout).expect("whoami --json");
+    let credential = me["credential_id"].as_str().expect("a paired credential");
+    host.revoke(credential);
+    let why = "doesn't take this computer's key";
+    assert_nothing_done(&host, &["attach", "box"], why);
+
+    // What it names lets this computer in again.
+    let out = host.phux(&["ls", "--remote", "box"]);
+    let add = format!("phux host add me@box --name box --quic-port {port}");
+    assert!(stderr(&out).contains(&add), "{}", stderr(&out));
+    let words: Vec<_> = add.split(' ').skip(1).collect();
+    let out = host.phux(&words);
+    assert!(out.status.success(), "host add: {}", stderr(&out));
+    let out = host.phux(&["ls", "--remote", "box"]);
+    assert!(out.status.success(), "{}", stderr(&out));
+}
+
+/// A new session on a computer that was stopped begins there.
+#[test]
+#[ignore = "spawns a real server and a PTY-backed binary; runs in the e2e lane"]
+fn a_new_session_starts_the_stopped_server_and_a_scripts_does_not() {
+    let mut host = FarHost::start();
+    let port = host.port.to_string();
+    let out = host.phux(&["host", "add", "me@box", "--quic-port", &port]);
+    assert!(out.status.success(), "host add: {}", stderr(&out));
+    host.stop_server();
+    let calls = host.ssh_calls();
+    let out = host.phux(&["new", "--remote", "box", "--json", "work"]);
+    assert!(!out.status.success(), "{}", stderr(&out));
+    assert_eq!(host.ssh_calls(), calls, "a script: {}", stderr(&out));
+    let seen = host.run_until(&["new", "--remote", "box", "work"], "\u{1b}[?1049h");
+    assert!(
+        seen.contains("starting its server over ssh (me@box)") && seen.contains("\u{1b}[?1049h"),
+        "{seen}"
+    );
+}
+
+/// Its ports open after its socket, and a dial in between is refused.
+#[test]
+#[ignore = "spawns a real server and a PTY-backed binary; runs in the e2e lane"]
+fn a_stopped_server_comes_back_with_its_websocket() {
+    let mut host = FarHost::start();
+    let port = host.port.to_string();
+    let out = host.phux(&["host", "add", "me@box", "--quic-port", &port]);
+    assert!(out.status.success(), "host add: {}", stderr(&out));
+    host.stop_server();
+    let endpoint = host.moves_to_ws();
+    let config = host.config();
+    let seen = host.run_until(&["attach", "box"], "\u{1b}[?1049h");
+    assert!(
+        seen.contains(&format!("box is not answering at {endpoint}"))
+            && seen.contains("\u{1b}[?1049h"),
+        "{seen}"
+    );
+    assert_eq!(host.config(), config);
+}
+
+/// The attach `args` fails and says `why`, with nothing done over ssh or
+/// to the entry.
+fn assert_nothing_done(host: &FarHost, args: &[&str], why: &str) {
+    let (calls, config) = (host.ssh_calls(), host.config());
+    let seen = host.run_until(args, "hint:");
+    assert!(seen.contains(why), "{why}: {seen}");
+    assert!(!seen.contains("\u{1b}[?1049h"), "{why}: attached: {seen}");
+    assert_eq!(host.ssh_calls(), calls, "{why}: {seen}");
+    assert_eq!(host.config(), config, "{why}: {seen}");
 }

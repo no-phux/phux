@@ -37,15 +37,6 @@ const SIBLING_SINKS: &[(&str, &[&str])] = &[
         "phux-server",
         &["send_error(", "push_error(", "CommandResult::error("],
     ),
-    // The terminal UI's pickers: approvals, sessions.
-    (
-        "phux-tui",
-        &[
-            "SelectItem::new(",
-            "SelectItem::header(",
-            "SelectList::new(",
-        ],
-    ),
 ];
 
 fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {

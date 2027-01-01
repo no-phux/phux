@@ -1,23 +1,14 @@
 use super::{
-    BoundedSnapshotBytes, CellIterator, CellWide, GRAPHEME_INLINE, GhosttyTerminal, GridRef, Pen,
-    Point, PointCoordinate, RowIterator, Snapshot, SnapshotSynthesizer, Style, SynthesisError,
-    emit_cell_bounded, emit_screen_mode, encode_graphemes_bounded, history_window_start,
-    kitty_replay, viewport_row_is_wrapped, walk_viewport_rows, write_cup,
-    write_reset_and_sgr_unresolved,
+    BoundedSnapshotBytes, CellWide, Extras, Format, GhosttyTerminal, GridRef, Point,
+    PointCoordinate, Selection, SnapshotSynthesizer, SynthesisError, emit_screen_mode,
+    history_window_start, kitty_replay,
 };
-use std::io::Write as _;
-
-use libghostty_vt::{
-    screen::{CellContentTag, keys as cell},
-    style::StyleColor,
-    value::MultiSource as _,
-};
+use std::{io::Write as _, sync::OnceLock};
 
 impl<'alloc> SnapshotSynthesizer<'alloc> {
-    /// History rows `[start, total)` as styled VT, rows joined by CRLF, then
-    /// an SGR reset and an `SU` that scrolls them into the client's
-    /// scrollback. Reads via `Point::History`, which never mutates the
-    /// terminal.
+    /// History rows `[start, total)` as styled VT, then an SGR reset and an
+    /// `SU` that scrolls them into the client's scrollback. Reads via
+    /// `Point::History`, which never mutates the terminal.
     pub(super) fn scrollback_styled_bytes_bounded(
         terminal: &GhosttyTerminal<'alloc>,
         want: u32,
@@ -25,39 +16,129 @@ impl<'alloc> SnapshotSynthesizer<'alloc> {
         max_bytes: usize,
     ) -> Result<Vec<u8>, SynthesisError> {
         let total = terminal.scrollback_rows()?;
-        if total == 0 {
-            return Ok(Vec::new());
-        }
-        let cols = terminal.cols()?;
         let start = history_window_start(total, want);
-        let requested = (total - start)
-            .checked_mul(usize::from(cols))
-            .unwrap_or(max_bytes);
-        let mut out = BoundedSnapshotBytes::with_capacity(max_bytes, requested)?;
-        let mut row_count: usize = 0;
-        for y in start..total {
-            if row_count > 0 {
-                out.write_all(b"\r\n")
-                    .map_err(|_| SynthesisError::LimitExceeded)?;
-            }
-            emit_history_row_styled(terminal, cols, y, &mut out)?;
-            row_count += 1;
-        }
-        if row_count == 0 {
+        if start == total {
             return Ok(Vec::new());
         }
-        write_scrollback_scroll_off(&mut out, row_count, viewport_rows)?;
+        let mut out = BoundedSnapshotBytes::new(max_bytes);
+        let last = paint_rows(terminal, Point::History, (start, total), &mut out)?;
+        write_scrollback_scroll_off(&mut out, total - start, viewport_rows, last)?;
         Ok(out.into_inner())
     }
 }
 
-/// Capacity hint for a full bounded paint: two bytes per cell, falling back to
-/// the ceiling itself when that product overflows.
-pub(super) fn full_paint_hint(cols: u16, rows_n: u16, max_bytes: usize) -> usize {
-    usize::from(cols)
-        .checked_mul(usize::from(rows_n))
-        .and_then(|cells| cells.checked_mul(2))
-        .unwrap_or(max_bytes)
+/// Write rows as styled VT, from row `start` up to row `end`,
+/// and say how the last one ends. Replayed from a blank cell on, it draws them:
+/// CRLF joins the rows, printing on past the edge marks a soft wrap, and empty
+/// cells are stepped over. As spaces they would be text to the replica, and a
+/// resize would wrap them onto rows of their own.
+pub(super) fn paint_rows(
+    terminal: &GhosttyTerminal<'_>,
+    space: fn(PointCoordinate) -> Point,
+    (start, end): (usize, usize),
+    out: &mut BoundedSnapshotBytes,
+) -> Result<RowEnd, SynthesisError> {
+    let edge = terminal.cols()? - 1;
+    let at = |x, y| {
+        let y = u32::try_from(y).unwrap_or(u32::MAX);
+        terminal.grid_ref(space(PointCoordinate { x, y }))
+    };
+    let mut last = at(edge, end - 1)?;
+    let row_end = RowEnd::of(last.row()?.is_wrapped()?, last.cell()?.wide()?);
+    // With the free column selected, the formatter adds the glyph after it.
+    if row_end == RowEnd::WrapsEarly && edge > 0 {
+        last = at(edge - 1, end - 1)?;
+    }
+    let mut from = start;
+    if loses_wraps() {
+        for y in start..end - 1 {
+            let tail = at(edge, y)?;
+            let (cell, wraps) = (tail.cell()?, tail.row()?.is_wrapped()?);
+            let end = RowEnd::of(wraps, cell.wide()?);
+            let to = edge.saturating_sub(u16::from(end == RowEnd::WrapsEarly));
+            format_rows(terminal, (at(0, y)?, at(to, y)?), 1, out)?;
+            let next = at(0, y + 1)?.cell()?;
+            let full = if end == RowEnd::WrapsEarly {
+                let _ = write!(out.bytes, "\x1b[{}G", edge + 1);
+                // A wide glyph goes over the edge by itself, but another may be there now.
+                if next.wide()? != CellWide::Wide {
+                    out.bytes.push(b' ');
+                }
+                true
+            } else {
+                cell.has_text()? || cell.wide()? == CellWide::SpacerTail
+            };
+            if end == RowEnd::Stops || !full {
+                out.bytes.extend_from_slice(b"\r\n");
+            } else if !next.has_text()? {
+                // A space goes over the edge, and leaves an empty cell.
+                out.bytes.extend_from_slice(b" \r\x1b[1K");
+            }
+            out.check()?;
+            from = y + 1;
+        }
+    }
+    format_rows(terminal, (at(0, from)?, last), end - from, out)?;
+    Ok(row_end)
+}
+
+/// Write from the first cell to the last one, both included, which are on `rows` rows.
+fn format_rows(
+    terminal: &GhosttyTerminal<'_>,
+    (first, last): (GridRef<'_>, GridRef<'_>),
+    rows: usize,
+    out: &mut BoundedSnapshotBytes,
+) -> Result<(), SynthesisError> {
+    let cells = Selection::new(terminal, first, last, false);
+    let mut formatter = phux_vt::selection_formatter(terminal, cells)?;
+    formatter
+        .set_format(Format::Vt)?
+        .set_trim(false)?
+        .set_unwrap(true)?
+        .set_extras(Extras::NONE)?;
+    let guess = rows * usize::from(terminal.cols()?);
+    out.append_with(guess, |buffer| formatter.format_buf(buffer))
+}
+
+/// Whether the engine's formatter steps over blanks where a row wraps, which loses the wrap and can
+/// lose the row. libghostty's does, and the Nix package for Intel Macs has that engine: there the
+/// rows are formatted one by one. Goes away with libghostty.
+pub(super) fn loses_wraps() -> bool {
+    static LOSES: OnceLock<bool> = OnceLock::new();
+    let probe = || -> Result<bool, SynthesisError> {
+        let mut source = GhosttyTerminal::new(2, 2)?;
+        source.vt_write(b"abc\x1b[2;1H\x1b[X");
+        let at = |x, y| source.grid_ref(Point::Active(PointCoordinate { x, y }));
+        let mut out = BoundedSnapshotBytes::new(usize::MAX);
+        format_rows(&source, (at(0, 0)?, at(1, 1)?), 2, &mut out)?;
+        let mut copy = GhosttyTerminal::new(2, 2)?;
+        copy.vt_write(&out.bytes);
+        let top = copy.grid_ref(Point::Active(PointCoordinate { x: 0, y: 0 }))?;
+        Ok(!top.row()?.is_wrapped()?)
+    };
+    *LOSES.get_or_init(|| probe().unwrap_or(false))
+}
+
+/// How a row ends.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum RowEnd {
+    /// It soft-wraps at its edge.
+    Wraps,
+    /// It soft-wraps a column early, as a wide glyph did not fit there.
+    WrapsEarly,
+    /// The next row does not belong to it.
+    Stops,
+}
+
+impl RowEnd {
+    /// The end of a row with `last` in its last column.
+    const fn of(wrapped: bool, last: CellWide) -> Self {
+        match (wrapped, last) {
+            (false, _) => Self::Stops,
+            (true, CellWide::SpacerHead) => Self::WrapsEarly,
+            (true, _) => Self::Wraps,
+        }
+    }
 }
 
 /// Reset (`DECSTR + ED 2 + CUP home`) then select the screen buffer, which
@@ -70,33 +151,6 @@ pub(super) fn write_full_paint_prologue(
         .map_err(|_| SynthesisError::LimitExceeded)?;
     emit_screen_mode(&mut out.bytes, terminal)?;
     out.check()
-}
-
-/// `CUP` to each viewport row and emit its cells within the byte ceiling.
-/// A row below a soft-wrapped one skips the `CUP`: the row above ends with
-/// the cursor's wrap pending at its edge, so printing on wraps onto this row
-/// and marks the wrap, as no cursor move can.
-pub(super) fn paint_all_rows_bounded<'alloc>(
-    rows: &mut RowIterator<'alloc>,
-    cells: &mut CellIterator<'alloc>,
-    snapshot: &Snapshot<'alloc, '_>,
-    rows_n: u16,
-    out: &mut BoundedSnapshotBytes,
-) -> Result<(), SynthesisError> {
-    let mut prev_style: Option<Pen> = None;
-    let mut flows = false;
-    walk_viewport_rows(rows, snapshot, rows_n, |row_index, row| {
-        if !flows {
-            write_cup(&mut out.bytes, row_index, 0);
-            out.check()?;
-        }
-        flows = viewport_row_is_wrapped(row)?;
-        let mut cell_iter = cells.update(row)?;
-        while let Some(cell) = cell_iter.next() {
-            emit_cell_bounded(cell, out, &mut prev_style)?;
-        }
-        Ok(())
-    })
 }
 
 /// Replay supported Kitty state without charging unsupported payloads.
@@ -124,89 +178,27 @@ pub(super) fn replay_kitty_graphics_bounded(
     Ok(())
 }
 
-/// Emit one history row as styled VT. The pen restarts every row.
-fn emit_history_row_styled(
-    terminal: &GhosttyTerminal<'_>,
-    cols: u16,
-    y: usize,
-    out: &mut BoundedSnapshotBytes,
-) -> Result<(), SynthesisError> {
-    // History `y` is a `u32` in libghostty's coordinate space; clamp
-    // defensively rather than truncate.
-    let y = u32::try_from(y).unwrap_or(u32::MAX);
-    let mut prev_style: Option<Style> = None;
-    for x in 0..cols {
-        let point = Point::History(PointCoordinate { x, y });
-        let grid_ref = terminal.grid_ref(point)?;
-        let raw_cell = grid_ref.cell()?;
-        let (Some(wide), Some(content)) =
-            raw_cell.get_multi::<(cell::Wide, cell::ContentTag)>(Default::default())?
-        else {
-            return Err(libghostty_vt::Error::InvalidValue.into());
-        };
-        if matches!(wide, CellWide::SpacerTail) {
-            continue;
-        }
-        let mut style = grid_ref.style()?;
-        // Erasure stores the background directly on blank cells.
-        style.bg_color = match content {
-            CellContentTag::BgColorPalette => StyleColor::Palette(raw_cell.bg_color_palette()?),
-            CellContentTag::BgColorRgb => StyleColor::Rgb(raw_cell.bg_rgb_color()?),
-            CellContentTag::Codepoint | CellContentTag::CodepointGrapheme => style.bg_color,
-        };
-        if prev_style.as_ref() != Some(&style) {
-            write_reset_and_sgr_unresolved(&mut out.bytes, &style);
-            out.check()?;
-            prev_style = Some(style);
-        }
-        write_history_grapheme_bounded(&grid_ref, out)?;
-    }
-    Ok(())
-}
-
-/// Write a history cell's grapheme (or a space) into the bounded buffer.
-/// The heap retry is charged against the budget before allocating.
-fn write_history_grapheme_bounded(
-    grid_ref: &GridRef<'_>,
-    out: &mut BoundedSnapshotBytes,
-) -> Result<(), SynthesisError> {
-    let mut inline = [char::from(0u8); GRAPHEME_INLINE];
-    match grid_ref.graphemes(&mut inline) {
-        Ok(0) => out
-            .write_all(b" ")
-            .map_err(|_| SynthesisError::LimitExceeded)?,
-        Ok(n) => encode_graphemes_bounded(out, &inline[..n])?,
-        Err(libghostty_vt::Error::OutOfSpace { required }) => {
-            let allocation_bytes = required
-                .checked_mul(std::mem::size_of::<char>())
-                .ok_or(SynthesisError::LimitExceeded)?;
-            if allocation_bytes > out.remaining() {
-                return Err(SynthesisError::LimitExceeded);
-            }
-            let mut heap = Vec::new();
-            heap.try_reserve_exact(required)
-                .map_err(|_| SynthesisError::OutOfMemory)?;
-            heap.resize(required, char::from(0_u8));
-            let n = grid_ref.graphemes(&mut heap)?;
-            encode_graphemes_bounded(out, &heap[..n])?;
-        }
-        Err(err) => return Err(err.into()),
-    }
-    Ok(())
-}
-
 /// End the scrollback prologue: SGR reset, then an `SU` scrolling history
-/// into the client's scrollback.
+/// into the client's scrollback. A last row that runs on into the viewport is
+/// marked by printing past its edge; that glyph stays on the screen, where
+/// the viewport replay clears it.
 fn write_scrollback_scroll_off(
     out: &mut BoundedSnapshotBytes,
     row_count: usize,
     viewport_rows: u16,
+    last: RowEnd,
 ) -> Result<(), SynthesisError> {
     out.write_all(b"\x1b[0m")
         .map_err(|_| SynthesisError::LimitExceeded)?;
-    let visible = u16::try_from(row_count)
-        .unwrap_or(viewport_rows)
-        .min(viewport_rows);
+    let past_edge = match last {
+        RowEnd::Stops => "",
+        RowEnd::Wraps => " ",
+        RowEnd::WrapsEarly => "\u{3000}",
+    };
+    out.write_all(past_edge.as_bytes())
+        .map_err(|_| SynthesisError::LimitExceeded)?;
+    let most = viewport_rows - u16::from(last != RowEnd::Stops);
+    let visible = u16::try_from(row_count).unwrap_or(most).min(most);
     if visible > 0 {
         write!(out, "\x1b[{visible}S").map_err(|_| SynthesisError::LimitExceeded)?;
     }

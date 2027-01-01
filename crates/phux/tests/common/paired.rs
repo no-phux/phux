@@ -10,6 +10,7 @@
 #![allow(unreachable_pub, reason = "shared by sibling integration-test crates")]
 #![allow(clippy::expect_used, clippy::panic, reason = "test harness")]
 
+use std::net::{SocketAddr, TcpListener, UdpSocket};
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::process::Output;
@@ -69,10 +70,28 @@ pub fn output_with_stdin(mut command: std::process::Command, stdin: &[u8]) -> Ou
     child.wait_with_output().expect("wait for phux")
 }
 
-/// Create the workload CA if missing and enroll a fresh client key with
-/// every verb at `global`, writing the pair under `files`. `phux` runs a
-/// `phux` command in the server's environment with the given stdin.
+/// [`enroll`] a person's own device, as `phux host add` does.
 pub fn enroll_client(files: &Path, phux: impl Fn(&[&str], &[u8]) -> Output) -> Enrolled {
+    enroll(files, "e2e-client", &["*@global"], |args, stdin| {
+        let is_key = args.contains(&"add-key");
+        let human: &[&str] = if is_key {
+            &["--principal", "human"]
+        } else {
+            &[]
+        };
+        phux(&[args, human].concat(), stdin)
+    })
+}
+
+/// Create the workload CA if missing and enroll a fresh client key of `name`
+/// with these scopes, writing the pair under `files`. `phux` runs a `phux`
+/// command in the server's environment with the given stdin.
+pub fn enroll(
+    files: &Path,
+    name: &str,
+    scopes: &[&str],
+    phux: impl Fn(&[&str], &[u8]) -> Output,
+) -> Enrolled {
     let init = phux(&["workload", "authority", "--init"], b"");
     assert!(
         init.status.success(),
@@ -80,29 +99,21 @@ pub fn enroll_client(files: &Path, phux: impl Fn(&[&str], &[u8]) -> Output) -> E
         String::from_utf8_lossy(&init.stderr)
     );
     let key = rcgen::KeyPair::generate().expect("client key");
-    let csr = rcgen::CertificateParams::new(vec!["e2e-client".to_owned()])
+    let csr = rcgen::CertificateParams::new(vec![name.to_owned()])
         .expect("params")
         .serialize_request(&key)
         .expect("csr")
         .pem()
         .expect("csr pem");
-    let cert_path = files.join("e2e-client.pem");
-    let key_path = files.join("e2e-client.key");
+    let cert_path = files.join(format!("{name}.pem"));
+    let key_path = files.join(format!("{name}.key"));
     std::fs::write(&key_path, key.serialize_pem()).expect("write client key");
     std::fs::set_permissions(&key_path, std::fs::Permissions::from_mode(0o600))
         .expect("chmod client key");
-    let out = phux(
-        &[
-            "workload",
-            "add-key",
-            "--json",
-            "--cert-out",
-            cert_path.to_str().expect("utf-8 path"),
-            "--scope",
-            "*@global",
-        ],
-        csr.as_bytes(),
-    );
+    let cert_out = cert_path.to_str().expect("utf-8 path");
+    let mut args = vec!["workload", "add-key", "--json", "--cert-out", cert_out];
+    args.extend(scopes.iter().flat_map(|scope| ["--scope", scope]));
+    let out = phux(&args, csr.as_bytes());
     assert!(
         out.status.success(),
         "add-key: {}",
@@ -117,4 +128,20 @@ pub fn enroll_client(files: &Path, phux: impl Fn(&[&str], &[u8]) -> Output) -> E
             .expect("credential_id")
             .to_owned(),
     }
+}
+
+/// A port for QUIC and one for the web. The two after them are free as well: a 2.0
+/// server listens there while a 1.x one has these. A system gives none of them to
+/// whoever asks for any port, and tests beside each other look in different places.
+pub fn doors() -> Option<(SocketAddr, SocketAddr)> {
+    let first = 20_000 + u16::try_from(std::process::id() % 600).ok()? * 20;
+    let is_free = |port| {
+        let at = ("127.0.0.1", port);
+        UdpSocket::bind(at).is_ok() && TcpListener::bind(at).is_ok()
+    };
+    let quic = (first..32_000)
+        .step_by(4)
+        .find(|quic| (*quic..quic + 4).all(is_free))?;
+    let at = |port| SocketAddr::from(([127, 0, 0, 1], port));
+    Some((at(quic), at(quic + 1)))
 }

@@ -1,16 +1,13 @@
 //! The declarative status-bar widget surface: per-kind specs and option
-//! validators, the [`CellStyle`] config and plugin manifests deserialize, and
-//! plugin contribution merging.
+//! validators, and the [`CellStyle`] config and plugin manifests deserialize.
 //!
-//! [`crate::Widget`] is the parsed TOML entry. The runtime (the widget trait,
-//! registry, composer, and renderers) lives in `phux-tui`, whose factories
-//! build from the same [`kinds`] parsers `phux config check` validates with.
+//! [`crate::Widget`] is the parsed TOML entry. `phux config check`
+//! validates it with the [`kinds`] parsers; the terminal UI draws it
+//! (`blood/client/screen/bar.blood`).
 
-mod contributions;
 pub mod kinds;
 mod spec;
 
-pub use contributions::merge_widget_contributions;
 pub use spec::{
     BUILTIN_WIDGET_SPECS, OptsValidator, UniversalOpts, WidgetKindSpec, WidgetOptSpec,
     builtin_spec, split_universal, validate,
@@ -88,8 +85,7 @@ mod tests {
     use super::BUILTIN_WIDGET_SPECS;
 
     /// Each documented spec is renderable and unambiguous
-    /// (`docs/reference/widgets.md`); `phux-tui` pins the kinds to its
-    /// registry.
+    /// (`docs/reference/widgets.md`).
     #[test]
     fn builtin_specs_are_renderable_and_unambiguous() {
         for spec in BUILTIN_WIDGET_SPECS {

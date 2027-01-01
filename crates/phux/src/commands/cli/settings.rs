@@ -22,9 +22,9 @@ pub(crate) struct ConfigArgs {
 
 /// Manage plugin manifests in the config
 ///
-/// Validates `phux-plugin.toml` and edits `[[plugins]]` entries. `enable`
-/// and `disable` also signal a running server to start or stop that
-/// plugin's `[[startup]]` sidecars.
+/// Validates `phux-plugin.toml` and edits `[[plugins]]` entries. A
+/// running server and its attached clients take up each change at once,
+/// with the plugins' `[[startup]]` sidecars.
 #[derive(Debug, Args)]
 #[usage(
     example = "phux plugin list",
@@ -391,6 +391,17 @@ pub(crate) enum LuaAction {
         /// What it may reach, as `[lua.capabilities]` in JSON.
         #[usage(long, value_name = "JSON")]
         capabilities: Option<String>,
+    },
+
+    /// Run the Lua configuration for a client, over stdin and stdout
+    ///
+    /// The Blood desktop app starts this for each computer it shows. A line
+    /// of JSON for each thing said (`commands/lua/serve.rs`).
+    #[usage(hide)]
+    Serve {
+        /// The registered computer whose server the Lua calls.
+        #[usage(long, value_name = "HOST")]
+        host: Option<String>,
     },
 
     /// List the actions the Lua configuration defines

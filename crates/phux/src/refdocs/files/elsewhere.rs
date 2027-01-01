@@ -19,6 +19,5 @@ pub(super) const fn sections() -> &'static str {
      Neither path exists today; a crash loses every pane's \
      scrollback. The `EVENT` stream is a separate, memory-bounded \
      journal that carries no PTY bytes. Workspace \
-     archives are written only where `phux archive export` or \
-     `phux server --autosave` is pointed.\n"
+     archives are written only where `phux archive export` is pointed.\n"
 }

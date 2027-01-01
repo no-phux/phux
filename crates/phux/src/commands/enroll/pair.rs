@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use phux_client::attach::connection::Connection;
+use phux_client_runtime::Target;
 use phux_dial::TlsClientIdentity;
 
 // Default QUIC port for an enrolled server, the one
@@ -21,6 +21,11 @@ pub(super) const PROBE_DEADLINE: Duration = Duration::from_secs(5);
 /// Test seam for [`PROBE_DEADLINE`], in milliseconds. Undocumented for
 /// operators: shortening it turns a slow host into an `ssh://` entry.
 pub(super) const PROBE_DEADLINE_ENV: &str = "PHUX_DIRECT_PROBE_TIMEOUT_MS";
+
+/// Test seam for the port [`first_quic_port`] gives. It does what
+/// `--quic-port` does, but goes on to the next port when this one is taken,
+/// so a test need not hold the port that this computer's own phux is on.
+const FIRST_PORT_ENV: &str = "PHUX_FIRST_QUIC_PORT";
 
 /// What `phux pair --json` reported on the remote host.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -280,26 +285,23 @@ pub(crate) fn probe_within(
 ) -> Result<(), String> {
     let rt = crate::commands::build_cli_runtime()
         .map_err(|err| format!("could not build a runtime: {err}"))?;
-    let plan = super::super::attach::native::plan_quic_dial(
-        &rt,
-        target,
-        super::super::attach::native::RemoteCredentials {
-            name: None,
-            token: Some(token.to_owned()),
-            cert_fingerprint: cert_fingerprint.map(str::to_owned),
-            authority: authority.clone(),
-            identity,
-        },
-        None,
-    )
-    .map_err(|refusal| refusal.to_string())?;
+    let identity = identity
+        .map_or_else(phux_dial::tls::client_identity_from_env, Ok)
+        .map_err(|why| why.to_string())?;
+    let server = Target {
+        token: Some(token.to_owned()),
+        cert_fingerprint: cert_fingerprint.map(str::to_owned),
+        authority: authority.clone(),
+        client_identity: identity,
+        ..Target::quic(target)
+    };
     rt.block_on(async {
-        match tokio::time::timeout(deadline, Connection::connect_dial(&plan.dial)).await {
-            Ok(Ok(_connection)) => {
+        match tokio::time::timeout(deadline, Box::pin(answers(&server))).await {
+            Ok(Ok(())) => {
                 super::unanswered::record(target, true);
                 Ok(())
             }
-            Ok(Err(err)) => Err(err.to_string()),
+            Ok(Err(why)) => Err(why),
             Err(_) => {
                 super::unanswered::record(target, false);
                 Err(format!(
@@ -311,7 +313,18 @@ pub(crate) fn probe_within(
     })
 }
 
-/// The default QUIC port, exposed for the CLI's `default_value_t`.
-pub(crate) const fn default_quic_port() -> u16 {
-    DEFAULT_QUIC_PORT
+/// Whether the server there lets this computer in.
+async fn answers(server: &Target) -> Result<(), String> {
+    let answers = phux_client::blocks::Link::answers(server, "phux").await;
+    answers.map_err(|why| why.to_string())
+}
+
+/// The port tried first when none was asked for: [`DEFAULT_QUIC_PORT`], or the
+/// test seam.
+pub(super) fn first_quic_port() -> u16 {
+    std::env::var(FIRST_PORT_ENV)
+        .ok()
+        .and_then(|raw| raw.trim().parse::<u16>().ok())
+        .filter(|port| *port > 0)
+        .unwrap_or(DEFAULT_QUIC_PORT)
 }

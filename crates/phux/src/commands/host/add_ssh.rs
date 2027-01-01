@@ -34,7 +34,7 @@ pub(super) fn run_add_over_ssh(raw_target: &str, opts: &AddOpts) -> ExitCode {
     // `ssh` takes the typed `user@host` spelling as its destination.
     let ssh_host = target.registry_name();
     let name = add_name(&target, opts);
-    let quic_port = target.port.unwrap_or(opts.quic_port);
+    let quic_port = target.port.or(opts.quic_port);
 
     if opts.ssh_only {
         return run_add_ssh_only(&name, &ssh_host, opts);
@@ -127,7 +127,7 @@ pub(super) fn run_add_over_ssh(raw_target: &str, opts: &AddOpts) -> ExitCode {
                 settlement,
                 warnings,
             };
-            report_ssh_add(&row, &outcome, &enrollment, &ssh_host, quic_port, opts)
+            report_ssh_add(&row, &outcome, &enrollment, &ssh_host, opts)
         }
         Err(err) => json_err::emit(json, &err, 1),
     }
@@ -235,7 +235,6 @@ pub(super) fn report_ssh_add(
     outcome: &enroll::EnrollOutcome,
     enrollment: &EnrollmentReport,
     ssh_host: &str,
-    quic_port: u16,
     opts: &AddOpts,
 ) -> ExitCode {
     let supervision = outcome.supervision.as_ref().map_or_else(
@@ -254,8 +253,9 @@ pub(super) fn report_ssh_add(
             notes.push(format!("tried {}", outcome.tried.join(", ")));
         }
         notes.push(format!(
-            "rerun `phux host add {ssh_host}` once UDP {quic_port} is open between here and there; \
-             an attach also tries the direct route first and upgrades the entry when it answers"
+            "rerun `phux host add {ssh_host}` once UDP {} is open between here and there; \
+             an attach also tries the direct route first and upgrades the entry when it answers",
+            outcome.quic_port
         ));
     }
     report_registered(

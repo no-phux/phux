@@ -1,7 +1,9 @@
+use std::ops::ControlFlow;
+
 use super::{
     Bytes, EncodedInputRequest, MAX_INPUT_COALESCE, MAX_PTY_COALESCE, MAX_PTY_COALESCE_BYTES,
-    PtyBurst, PtyEvent, PtyTurn, ResourceOutput, ResyncDebounce, TerminalActor, TerminalInput,
-    debug, error, join_pty_burst, mpsc,
+    PtyBurst, PtyEvent, ResourceOutput, TerminalActor, TerminalInput, debug, error, join_pty_burst,
+    mpsc,
 };
 use phux_terminal_api::actor::Turn;
 
@@ -10,20 +12,15 @@ impl TerminalActor {
     /// already-queued requests. A size that was asked for before a request
     /// came in goes first, so each waits for one reflow at most, however many
     /// sizes were asked for, and input never holds up a size.
-    pub(in crate::actor) fn service_encoded_input_batch(
-        &mut self,
-        request: EncodedInputRequest,
-        resync: &mut ResyncDebounce,
-        mut deadline: std::pin::Pin<&mut tokio::time::Sleep>,
-    ) {
+    pub(in crate::actor) fn service_encoded_input_batch(&mut self, request: EncodedInputRequest) {
         phux_perf::echo_hop::record("actor");
-        self.service_size_before(request.turn(), resync, deadline.as_mut());
+        self.service_size_before(request.turn());
         self.service_encoded_input(request);
         for _ in 1..MAX_INPUT_COALESCE {
             match self.process.encoded_input_rx.try_recv() {
                 Ok(next) => {
                     phux_perf::echo_hop::record("actor");
-                    self.service_size_before(next.turn(), resync, deadline.as_mut());
+                    self.service_size_before(next.turn());
                     self.service_encoded_input(next);
                 }
                 Err(_) => break,
@@ -32,20 +29,11 @@ impl TerminalActor {
     }
 
     /// Whoever resizes and then types expects the program to have the size
-    /// when it reads the keys. Input does not wait for a native capture,
-    /// during which no size can be applied.
-    fn service_size_before(
-        &mut self,
-        turn: Option<Turn>,
-        resync: &mut ResyncDebounce,
-        deadline: std::pin::Pin<&mut tokio::time::Sleep>,
-    ) {
-        if self.native_bootstrap_pending() {
-            return;
-        }
+    /// when it reads the keys.
+    fn service_size_before(&mut self, turn: Option<Turn>) {
         let size = turn.and_then(|turn| self.resize_rx.take_geometry_before(turn));
         if let Some(size) = size {
-            self.service_resize_request(size, resync, deadline);
+            self.service_resize_request(size);
         }
     }
 
@@ -61,19 +49,23 @@ impl TerminalActor {
     }
 
     /// Ingest one PTY event: a bounded coalesced write and broadcast, or EOF.
-    pub(super) async fn service_pty_event(&mut self, evt: Option<PtyEvent>) -> PtyTurn {
+    /// `Break` means the output sequence is exhausted; the PTY is torn down.
+    pub(in crate::actor) async fn service_pty_event(
+        &mut self,
+        evt: Option<PtyEvent>,
+    ) -> ControlFlow<()> {
         let Some(PtyEvent::Bytes {
             chunk: first,
             read_at,
         }) = evt
         else {
             if evt.is_none() && self.reader_stopped() {
-                return PtyTurn::Continue;
+                return ControlFlow::Continue(());
             }
             self.leave = crate::actor::leave::Leave::No;
             // `Some(PtyEvent::Eof)` or a dropped sender (`None`).
             self.handle_pty_eof().await;
-            return PtyTurn::Continue;
+            return ControlFlow::Continue(());
         };
         phux_perf::echo_hop::record("main");
         crate::perf::PTY_QUEUE_WAIT.record_elapsed(read_at);
@@ -103,18 +95,14 @@ impl TerminalActor {
         let Some(seq) = self.core.next_seq() else {
             error!("resource output sequence exhausted");
             self.process.shutdown_pty().await;
-            return PtyTurn::Shutdown;
+            return ControlFlow::Break(());
         };
-        let deferred = self.buffer_native_live_output(seq, &burst.payload);
-        if !deferred {
-            self.ingest_pty_payload(&burst.payload);
-        }
+        self.ingest_pty_payload(&burst.payload);
         let _ = self.core.output_tx.send(ResourceOutput::Live {
             seq,
             bytes: burst.payload,
             at: read_at,
         });
-        let native_step_due = self.native_work_pending();
         if burst.saw_eof {
             self.handle_pty_eof().await;
         } else if burst.hit_byte_cap {
@@ -123,7 +111,7 @@ impl TerminalActor {
             tokio::task::yield_now().await;
             crate::perf::PTY_YIELD_WAIT.record_elapsed(yield_started);
         }
-        PtyTurn::Stepped(native_step_due)
+        ControlFlow::Continue(())
     }
 
     /// [`Self::service_pty_event`] for a fixture that runs no runtime:
@@ -176,7 +164,7 @@ impl TerminalActor {
 
     /// Write one coalesced payload into the canonical `Terminal` and fan out
     /// everything derived from it (encoder snapshot, dirty bits, semantic
-    /// events, native bootstrap advance). The engine answers queries itself,
+    /// events). The engine answers queries itself,
     /// in byte order, through `on_pty_write`. The encoder snapshot is
     /// recaptured every chunk (a handful of mode reads) and published only
     /// when it changed.
@@ -188,17 +176,16 @@ impl TerminalActor {
         self.observe_program_resume(payload);
         self.observe_icon(payload);
         let started = std::time::Instant::now();
-        self.terminal.borrow_mut().vt_write(payload);
+        self.changing().vt_write(payload);
         self.unfinished.wrote(payload);
         let parsed = std::time::Instant::now();
         self.publish_input_snapshot();
-        self.terminal_dirty_since_tick = true;
         self.agent_dirty_since_detect = true;
         if let Some(keep) = &mut self.keep {
             keep.touch(started);
         }
+        self.owe_packing();
         self.source_events();
-        self.start_next_native_bootstrap();
         let done = std::time::Instant::now();
         crate::perf::PTY_VT_PARSE.record_duration(parsed.saturating_duration_since(started));
         crate::perf::PTY_POST_APPLY.record_duration(done.saturating_duration_since(parsed));

@@ -48,6 +48,8 @@
 //! listeners and a server [`MAX_FORWARD_LISTENERS`]; a connection already
 //! holding 32 forwards closes what its listeners accept.
 
+use serde::{Deserialize, Serialize};
+
 /// The most bytes one `FORWARD_READ` may ask for and one `FORWARD_WRITE`
 /// may carry, and so the largest [`ForwardChunk`].
 pub const MAX_FORWARD_CHUNK_BYTES: usize = 256 * 1024;
@@ -234,7 +236,7 @@ pub const MAX_FORWARD_CLIENT_NAME_BYTES: usize = 255;
 
 /// A listener and the target its connections reach, as `FORWARD_LISTEN`
 /// and `FORWARD_ANNOUNCE` declare it and `FORWARD_LIST` shows it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ForwardSpec {
     /// The address the listener listens on, on the machine that listens.
     /// At most [`MAX_FORWARD_ADDR_BYTES`].
@@ -269,7 +271,8 @@ impl ForwardSpec {
 }
 
 /// Which side listens.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ForwardDirection {
     /// The client listens and the server dials (`-L`, `FORWARD_ANNOUNCE`).
     Local,
@@ -309,7 +312,7 @@ impl ForwardDirection {
 
 /// What a server listener's connections have carried. A client's own
 /// listener has none: the server does not see which forwards it opened.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ForwardTraffic {
     /// Accepted connections still open.
     pub active: u32,
@@ -321,7 +324,7 @@ pub struct ForwardTraffic {
 
 /// One registered listener (`CommandValue::ForwardListener`, and each entry
 /// of `CommandValue::ForwardListeners`).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ForwardListener {
     /// Names the listener in `FORWARD_STOP` and `forward_*` events. Never
     /// reused within a server process.

@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use phux_core::block::{
-    Alias, Attribution, Block, BlockKey, Evidence, Extra, FlavorRef, Home, LayoutNode, Model,
+    Alias, Attribution, Block, BlockKey, Evidence, Extra, FlavorRef, Home, LayoutNode, Model, Open,
     Party, Reach, Tab, TabKey, Why,
 };
 use phux_core::{Revision, Stamp};
@@ -171,6 +171,8 @@ fn unmatched(key: BlockKey, alias: Alias, session: phux_core::SessionKey, placed
         facts: facts(1).into(),
         made_by: plain_flavor().into(),
         name: None,
+        tags: BTreeSet::new(),
+        notices: Open::default(),
         detached: (!placed).then(|| detached.into()),
         bound_to: None,
         runs_in: None,

@@ -18,9 +18,11 @@ use std::time::Duration;
 
 use phux_config::UplinkConfigEntry;
 use phux_config::uplink::split_host_port;
+use phux_dial::hub::BESIDE_OLD;
 use phux_dial::{CertTrust, QuicDial, TlsClientIdentity};
 use phux_protocol::policy::SATELLITE_ALPN;
 use tokio_util::sync::CancellationToken;
+use tokio_util::task::TaskTracker;
 use tracing::{debug, info, warn};
 
 mod enroll;
@@ -34,11 +36,15 @@ use crate::hub::link::{BACKOFF_BASE, BACKOFF_CAP, Backoff};
 /// How long joining may wait for the hub's enrollment answer.
 const JOIN_DEADLINE: Duration = Duration::from_secs(15);
 
-/// Streams the hub may hold open on one uplink at once: it opens one per
-/// link session, so this only bounds a misbehaving hub.
-const MAX_HUB_STREAMS: usize = 16;
+/// Streams the hub may hold open on one uplink at once. A 2.0 hub opens one
+/// for each client that is here through it.
+const MAX_HUB_STREAMS: usize = 100;
 
 use crate::transport::quic::AUTH_FAILED_CODE;
+
+/// Who ends an uplink sooner than this has no use for it, as a 1.x server that
+/// has the port which was written down.
+const HUNG_UP: Duration = Duration::from_secs(5);
 
 /// Why an `[[uplink]]` entry cannot be supervised; refused before anything
 /// binds.
@@ -48,7 +54,7 @@ use crate::transport::quic::AUTH_FAILED_CODE;
     phux_protocol::text::quoted(name),
     phux_protocol::text::quoted(hub)
 )]
-pub struct UplinkError {
+pub(crate) struct UplinkError {
     /// The entry's satellite name.
     pub name: String,
     /// The entry's hub endpoint.
@@ -60,7 +66,7 @@ pub struct UplinkError {
 /// A validated uplink dial plan. The identity stays on disk, re-read every
 /// attempt.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct UplinkSpec {
+pub(crate) struct UplinkSpec {
     name: String,
     hub: String,
     host: String,
@@ -85,7 +91,7 @@ impl UplinkSpec {
 /// # Errors
 ///
 /// The first entry that cannot be dialed safely.
-pub fn plan_uplinks(entries: &[UplinkConfigEntry]) -> Result<Vec<UplinkSpec>, UplinkError> {
+pub(crate) fn plan_uplinks(entries: &[UplinkConfigEntry]) -> Result<Vec<UplinkSpec>, UplinkError> {
     entries
         .iter()
         .filter(|entry| entry.enabled && entry.link.is_full())
@@ -167,6 +173,8 @@ pub(crate) struct Uplinks {
     /// Parent of every supervisor; `None` until the runtime arms them.
     cancel: Option<CancellationToken>,
     running: BTreeMap<String, (UplinkSpec, CancellationToken)>,
+    /// What goes over them, until the hub has the last of it.
+    streams: TaskTracker,
 }
 
 impl Uplinks {
@@ -181,6 +189,29 @@ impl Uplinks {
         self.source = source;
         self.socket = Some(socket);
         self.cancel = Some(cancel);
+    }
+
+    /// What goes over the links now. Each ends once the hub has all of it.
+    pub(crate) fn streams(&self) -> TaskTracker {
+        self.streams.clone()
+    }
+
+    /// Re-read `[[uplink]]` and apply it. A source that fails to read or
+    /// validate keeps the running uplinks, and is the `Err`.
+    pub(crate) fn reload(&mut self) -> Result<(), String> {
+        let Some(source) = &self.source else {
+            return Ok(());
+        };
+        let planned =
+            (source.0)().and_then(|entries| plan_uplinks(&entries).map_err(|err| err.to_string()));
+        let specs = planned.inspect_err(|error| {
+            warn!(%error, "uplink reload failed; keeping the running uplinks");
+        })?;
+        let (started, stopped) = self.apply(specs);
+        if started + stopped > 0 {
+            info!(started, stopped, "uplinks reloaded");
+        }
+        Ok(())
     }
 
     /// Run exactly `specs`: start new ones, stop missing ones, and restart
@@ -207,7 +238,12 @@ impl Uplinks {
                 continue;
             }
             let cancel = parent.child_token();
-            tokio::task::spawn_local(supervise(spec.clone(), socket.clone(), cancel.clone()));
+            tokio::task::spawn_local(supervise(
+                spec.clone(),
+                socket.clone(),
+                self.streams.clone(),
+                cancel.clone(),
+            ));
             self.running.insert(key, (spec, cancel));
             started += 1;
         }
@@ -215,37 +251,20 @@ impl Uplinks {
     }
 }
 
-/// Re-read `[[uplink]]` and apply it (the config-reload doorbell). A source
-/// that fails to read or validate keeps the running uplinks, and is the
-/// `Err`.
-pub(crate) fn reload_uplinks(state: &crate::state::SharedState) -> Result<(), String> {
-    let Some(source) = state.with(|s| s.uplinks().source.clone()) else {
-        return Ok(());
-    };
-    let planned =
-        (source.0)().and_then(|entries| plan_uplinks(&entries).map_err(|err| err.to_string()));
-    match planned {
-        Ok(specs) => {
-            let (started, stopped) = state.with_mut(|s| s.uplinks_mut().apply(specs));
-            if started + stopped > 0 {
-                info!(started, stopped, "uplinks reloaded");
-            }
-            Ok(())
-        }
-        Err(error) => {
-            warn!(%error, "uplink reload failed; keeping the running uplinks");
-            Err(error)
-        }
-    }
-}
-
-/// Keep one uplink up until `cancel`.
-async fn supervise(spec: UplinkSpec, socket: PathBuf, cancel: CancellationToken) {
+/// Keep one uplink up until `cancel`. Where a server hangs up at once, the port
+/// at which a 2.0 one listens beside it has the next turn.
+async fn supervise(
+    spec: UplinkSpec,
+    socket: PathBuf,
+    streams: TaskTracker,
+    cancel: CancellationToken,
+) {
     let mut backoff = Backoff::new(BACKOFF_BASE, BACKOFF_CAP);
+    let mut port = spec.port;
     loop {
         let attempt = backoff.failures().saturating_add(1);
         let dialed = async {
-            let resolved = resolve(&spec.host, spec.port).await?;
+            let resolved = resolve(&spec.host, port).await?;
             let dial = QuicDial {
                 addr: resolved.addr,
                 alternates: resolved.alternates,
@@ -260,7 +279,7 @@ async fn supervise(spec: UplinkSpec, socket: PathBuf, cancel: CancellationToken)
                 }),
                 inner: None,
             };
-            phux_dial::quic::connect_with_alpn(&dial, SATELLITE_ALPN)
+            phux_dial::hub::connect(&dial, SATELLITE_ALPN)
                 .await
                 .map_err(|err| err.to_string())
         };
@@ -270,16 +289,25 @@ async fn supervise(spec: UplinkSpec, socket: PathBuf, cancel: CancellationToken)
         };
         let (failed_attempt, error) = match outcome {
             Ok((endpoint, connection)) => {
-                info!(satellite = %spec.name, hub = %spec.hub, attempt, "uplink to the hub established");
+                info!(satellite = %spec.name, hub = %spec.hub, at = %connection.remote_address(), attempt, "uplink to the hub established");
                 let up_at = tokio::time::Instant::now();
-                let lost = serve(&connection, &socket, &cancel).await;
+                let lost = serve(&connection, &socket, &streams, &cancel).await;
                 drop(endpoint);
                 let Some(lost) = lost else {
                     return;
                 };
-                (backoff.settle_after_loss(up_at.elapsed()), lost)
+                let up_for = up_at.elapsed();
+                let is_beside = port != spec.port;
+                port = match spec.port.checked_add(BESIDE_OLD) {
+                    Some(beside) if up_for < HUNG_UP && !is_beside => beside,
+                    _ => spec.port,
+                };
+                (backoff.settle_after_loss(up_for), lost)
             }
-            Err(error) => (attempt, error),
+            Err(error) => {
+                port = spec.port;
+                (attempt, error)
+            }
         };
         warn!(
             satellite = %spec.name,
@@ -301,6 +329,7 @@ async fn supervise(spec: UplinkSpec, socket: PathBuf, cancel: CancellationToken)
 async fn serve(
     connection: &quinn::Connection,
     socket: &Path,
+    streams: &TaskTracker,
     cancel: &CancellationToken,
 ) -> Option<String> {
     let open = Arc::new(AtomicUsize::new(0));
@@ -325,7 +354,7 @@ async fn serve(
         open.fetch_add(1, Ordering::SeqCst);
         let open = Arc::clone(&open);
         let socket = socket.to_path_buf();
-        tokio::spawn(async move {
+        streams.spawn(async move {
             splice(send, recv, &socket).await;
             open.fetch_sub(1, Ordering::SeqCst);
         });
@@ -333,7 +362,8 @@ async fn serve(
 }
 
 /// Splice one hub stream to the owner socket, byte for byte, until either
-/// side ends.
+/// side ends and the hub has all that was said to it. A connection that closes
+/// before drops the rest.
 async fn splice(send: quinn::SendStream, recv: quinn::RecvStream, socket: &Path) {
     let mut uds = match tokio::net::UnixStream::connect(socket).await {
         Ok(uds) => uds,
@@ -346,6 +376,12 @@ async fn splice(send: quinn::SendStream, recv: quinn::RecvStream, socket: &Path)
     if let Err(err) = tokio::io::copy_bidirectional(&mut hub, &mut uds).await {
         debug!(%err, "uplink stream ended");
     }
+    // When the copy failed, this server is still to hear that nobody is there.
+    drop(uds);
+    let (_, mut send) = hub.into_inner();
+    // It is finished already, unless the copy failed.
+    drop(send.finish());
+    drop(send.stopped().await);
 }
 
 fn loss_reason(err: &quinn::ConnectionError) -> String {

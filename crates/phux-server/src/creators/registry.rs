@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fmt;
+use std::path::PathBuf;
 
 use phux_core::block::{
     Block, BlockKey, BlockRef, Caller, CreatorGeneration, CreatorName, Effect, ExternalId, Model,
@@ -12,7 +13,7 @@ use phux_resource::creator::{Declaration, Refused, RunAt, Stop, ToCore, ToCreato
 
 use super::ask::Waits;
 use super::conn::Credit;
-use super::live::Live;
+use super::live::{Live, why};
 use super::pace::Pace;
 use super::port::Linked;
 use super::said::Said;
@@ -62,10 +63,14 @@ pub(super) struct Conn {
     pub(super) inbox: VecDeque<(ToCore, u64)>,
     /// Lines that were no message.
     pub(super) bad_lines: u32,
+    /// How many events it has told ([`super::Registry::events_of`]).
+    pub(super) events: u64,
     /// What it says, when it is built into the server.
     pub(super) said: Option<Said>,
     /// What piled up for it and is not sent yet.
     pub(super) unsent: Unsent,
+    /// The block that its program runs in ([`super::Registry::runs_in`]).
+    pub(super) runs_in: Option<BlockKey>,
 }
 
 /// A connection's registration.
@@ -85,6 +90,8 @@ pub(super) struct Registration {
     pub(super) waiting: BTreeMap<BlockKey, (RunId, Option<ExternalId>)>,
     /// Runs it was told are closed. What it still says of them crossed that.
     pub(super) closed: BTreeSet<(BlockKey, RunId)>,
+    /// Runs that were over before it registered, and that it still shows.
+    pub(super) shows: BTreeMap<BlockKey, RunId>,
 }
 
 /// The registry. See the [module](super).
@@ -97,6 +104,8 @@ pub struct Registry<K, A> {
     pub(super) keys: Keys,
     pub(super) conns: BTreeMap<ConnId, Conn>,
     next: u64,
+    /// Names programs may never take, even while a linked creator is away.
+    linked_names: BTreeSet<CreatorName>,
     /// Registrations that may speak.
     pub(super) up: Up,
     /// Those of them something may be started on.
@@ -123,6 +132,10 @@ pub struct Registry<K, A> {
     pub(super) answering: Option<BlockKey>,
     /// Stops that wait for that answer, or for the start before them.
     pub(super) late_stops: BTreeMap<BlockKey, Effect>,
+    /// Runs that end because the server does.
+    pub(super) leaves: BTreeSet<(BlockKey, RunId)>,
+    /// Where programs reach the ssh keys that clients lend, if they may.
+    pub(super) ssh_agent: Option<PathBuf>,
     /// How many ids of its own each creator has used.
     pub(super) ids: BTreeMap<CreatorName, usize>,
 }
@@ -167,7 +180,7 @@ impl<K: Keep, A: Around> Registry<K, A> {
     pub fn new(
         model: Model,
         keep: K,
-        around: A,
+        mut around: A,
         server: InstanceId,
         keys: Box<dyn FreshKeys>,
     ) -> Result<Self, Failed> {
@@ -177,6 +190,10 @@ impl<K: Keep, A: Around> Registry<K, A> {
         for external in model.clone().into_rows().externals {
             *ids.entry(external.creator).or_default() += 1;
         }
+        // All else that a block says, its creator says again.
+        for block in model.blocks().filter(|block| why(block).is_some()) {
+            around.news(News::Live(block.key));
+        }
         Ok(Self {
             model,
             keep,
@@ -185,6 +202,7 @@ impl<K: Keep, A: Around> Registry<K, A> {
             keys: Keys(keys),
             conns: BTreeMap::new(),
             next: 1,
+            linked_names: BTreeSet::new(),
             up: Up::new(),
             ready: Up::new(),
             homes,
@@ -198,8 +216,16 @@ impl<K: Keep, A: Around> Registry<K, A> {
             saved,
             answering: None,
             late_stops: BTreeMap::new(),
+            leaves: BTreeSet::new(),
+            ssh_agent: None,
             ids,
         })
+    }
+
+    /// What a flavor that uses it is started with from now on: the socket of
+    /// the ssh keys that clients lend.
+    pub fn set_ssh_agent(&mut self, socket: Option<PathBuf>) {
+        self.ssh_agent = socket;
     }
 
     /// The records.
@@ -212,6 +238,11 @@ impl<K: Keep, A: Around> Registry<K, A> {
     /// ([`Model::prune_receipts`]). Call it now and then.
     pub fn prune_receipts(&mut self, before: Stamp, keep_at_most: usize, young: Stamp) {
         self.model.prune_receipts(before, keep_at_most, young);
+    }
+
+    /// Where it stores things.
+    pub const fn stored(&self) -> &K {
+        &self.keep
     }
 
     /// Where it stores things.
@@ -247,7 +278,22 @@ impl<K: Keep, A: Around> Registry<K, A> {
     /// own queue is bounded ([`super::Linked`]), and its word on a process is
     /// the server's.
     pub fn connect_linked(&mut self, name: &CreatorName, peer: Box<dyn Peer>) -> ConnId {
+        self.linked_names.insert(name.clone());
         self.add(name, peer, None)
+    }
+
+    /// Whether this name belongs to a creator linked into the server.
+    #[must_use]
+    pub fn is_linked_name(&self, name: &CreatorName) -> bool {
+        self.linked_names.contains(name)
+    }
+
+    /// Whether a program of this name is connected already.
+    #[must_use]
+    pub fn has_program(&self, name: &CreatorName) -> bool {
+        self.conns
+            .values()
+            .any(|conn| conn.credit.is_some() && conn.name == *name)
     }
 
     /// Take a creator that is built into the server ([`Linked::new`]). Call
@@ -270,8 +316,10 @@ impl<K: Keep, A: Around> Registry<K, A> {
             registered: None,
             inbox: VecDeque::new(),
             bad_lines: 0,
+            events: 0,
             said: None,
             unsent: Unsent::default(),
+            runs_in: None,
         };
         self.conns.insert(id, conn);
         id
@@ -291,22 +339,44 @@ impl<K: Keep, A: Around> Registry<K, A> {
         self.conns.get_mut(&id)?.registered.as_mut()
     }
 
+    /// Whether a creator is there and can start things.
+    #[must_use]
+    pub fn is_ready(&self, creator: &CreatorName) -> bool {
+        self.ready.get(creator).is_some_and(|up| !up.is_empty())
+    }
+
+    /// Whether a creator is there, even if it has not said its whole list yet.
+    #[must_use]
+    pub fn is_up(&self, creator: &CreatorName) -> bool {
+        self.up.contains_key(creator)
+    }
+
     /// The newest registration of a creator that starts things.
     pub(super) fn newest(&self, creator: &CreatorName) -> Option<(ConnId, &Registration)> {
         newest_of(&self.conns, creator)
     }
 
-    /// The live connection that holds a block's run, and how it names it.
+    /// The live connection that holds a block's run, or shows what is left
+    /// of it, and how it names it.
     pub(super) fn owner(&self, key: BlockKey) -> Option<(ConnId, RunAt)> {
         let block = self.model.block(key)?;
         let run = block.run.as_ref()?;
+        let holds = self.conn_of(&block.made_by.creator, run.generation);
+        let holds = holds.map(|id| (id, run.generation));
+        let (id, generation) = holds.or_else(|| self.shown_by(key, run.id))?;
         let at = RunAt {
             block: key,
             run: run.id,
-            generation: run.generation,
+            generation,
         };
-        self.conn_of(&block.made_by.creator, run.generation)
-            .map(|id| (id, at))
+        Some((id, at))
+    }
+
+    fn shown_by(&self, block: BlockKey, run: RunId) -> Option<(ConnId, CreatorGeneration)> {
+        self.conns.iter().find_map(|(id, conn)| {
+            let at = conn.registered.as_ref()?;
+            (at.shows.get(&block) == Some(&run)).then_some((*id, at.generation))
+        })
     }
 
     pub(super) fn conn_of(
@@ -430,6 +500,5 @@ pub(super) const fn is_open(state: RunState) -> bool {
 
 /// The declared flavor a block stands on.
 pub(super) fn base_of(block: &Block) -> &phux_core::block::FlavorName {
-    let made_by = &block.made_by;
-    made_by.base.as_ref().unwrap_or(&made_by.flavor)
+    block.made_by.stands_on()
 }

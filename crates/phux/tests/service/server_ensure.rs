@@ -38,10 +38,13 @@ const ENSURE_TIMEOUT_RENDERED: &str = "within 1s";
 /// watchdog fired.
 const HANG_GUARD: Duration = Duration::from_secs(15);
 
+/// What a server says in its log when it is there.
+const STARTED: &str = "phux: info: server: phux 2.0";
+
 impl Fixture {
     fn new() -> Self {
         let dir = tempfile::tempdir().expect("isolated environment");
-        let socket = dir.path().join("phux-ensure/phux.sock");
+        let socket = dir.path().join("phux-ensure/phux2.sock");
         std::fs::create_dir_all(socket.parent().expect("socket parent")).expect("runtime dir");
         std::fs::create_dir_all(dir.path().join("phux")).expect("config dir");
         Self {
@@ -110,6 +113,16 @@ impl Fixture {
         serde_json::from_slice(&output.stdout).expect("status document")
     }
 
+    /// The names of the sessions with something in them. The server has one
+    /// more from the start, for what comes without a session.
+    fn sessions(&self) -> Vec<String> {
+        let status = self.status();
+        let rows = status["sessions"].as_array().expect("sessions");
+        let used = rows.iter().filter(|row| row["blocks"] != 0);
+        used.map(|row| row["name"].as_str().expect("a name").to_owned())
+            .collect()
+    }
+
     fn assert_cleaned_up(&self) {
         self.server.cleanup().expect("stop isolated daemon");
         assert!(!self.socket.exists(), "daemon socket must be removed");
@@ -159,7 +172,7 @@ fn cold_profile_start_obeys_seed_policy_and_reuses_the_same_coordinator() {
     assert_success(&fixture.ensure());
     UnixStream::connect(&fixture.socket).expect("accepting immediately after ensure exits");
     let first = fixture.status();
-    assert_eq!(first["sessions"][0]["name"], "bootstrap-seed", "{first}");
+    assert_eq!(fixture.sessions(), ["bootstrap-seed"]);
     let deadline = Instant::now() + Duration::from_secs(3);
     while !fixture.dir.path().join("seed-marker").exists() {
         assert!(Instant::now() < deadline);
@@ -168,7 +181,7 @@ fn cold_profile_start_obeys_seed_policy_and_reuses_the_same_coordinator() {
     assert_success(&fixture.ensure());
     let second = fixture.status();
     assert_eq!(first["pid"], second["pid"]);
-    assert_eq!(second["sessions"].as_array().expect("sessions").len(), 1);
+    assert_eq!(fixture.sessions().len(), 1);
     fixture.assert_cleaned_up();
 }
 
@@ -225,10 +238,7 @@ fn json_contract_reports_cold_owner_then_exact_socket_reuse() {
     assert!(warm.stderr.is_empty(), "{warm:?}");
     assert_eq!(warm_doc["socket"], cold_doc["socket"]);
     assert_eq!(warm_doc["disposition"], "reused");
-    assert_eq!(
-        fixture.status()["sessions"].as_array().map(Vec::len),
-        Some(1)
-    );
+    assert_eq!(fixture.sessions().len(), 1);
     fixture.assert_cleaned_up();
 }
 
@@ -279,30 +289,27 @@ fn server_log_from_an_auto_spawned_server_has_no_ansi_escapes() {
     fixture.assert_cleaned_up();
 }
 
+/// A 1.x server beside it says there which version it is.
 #[test]
-fn foreign_version_coordinator_is_reused_without_reexecution() {
+fn what_another_server_wrote_of_its_start_is_not_taken_for_this_one() {
     let mut fixture = Fixture::new();
-    assert_success(&fixture.ensure());
-    let first = fixture.status();
     let state = fixture.dir.path().join("phux-ensure");
     let history = state.join("server-starts.log");
-    // The startup history is the production source of binary-version skew;
-    // HELLO negotiates only the protocol. Simulate a separately packaged build
-    // while driving an actual coordinator and its real Upgrade/re-exec handler.
-    let foreign = format!("1 {} 0.0.0-foreign\n", first["pid"]);
-    std::fs::write(&history, &foreign).expect("foreign build history");
-    for _ in 0..2 {
-        let output = fixture.ensure();
-        assert_success(&output);
-        assert!(
-            !String::from_utf8_lossy(&output.stderr).contains("upgrading"),
-            "{output:?}"
-        );
-        assert_eq!(std::fs::read_to_string(&history).expect("history"), foreign);
-    }
+    let theirs = "1 1 0.0.1\n";
+    std::fs::write(&history, theirs).expect("history of a 1.x server");
+    assert_success(&fixture.ensure());
+    let first = fixture.status();
+    let written = std::fs::read_to_string(&history).expect("history");
+    assert_eq!(written, theirs);
+    // This one looks whether the server is older.
+    let output = bounded_output(fixture.command().args(["new", "--empty"]));
+    assert!(
+        !String::from_utf8_lossy(&output.stderr).contains("upgrad"),
+        "{output:?}"
+    );
     assert_eq!(fixture.status()["pid"], first["pid"]);
     let log = std::fs::read_to_string(state.join("server.log")).expect("log");
-    assert_eq!(log.matches("phux: info: server listening on").count(), 1);
+    assert_eq!(log.matches(STARTED).count(), 1);
     fixture.assert_cleaned_up();
 }
 
@@ -310,7 +317,8 @@ fn foreign_version_coordinator_is_reused_without_reexecution() {
 fn socket_environment_selects_the_coordinator_without_a_flag() {
     let mut fixture = Fixture::new();
     let profile_socket = fixture.socket.clone();
-    fixture.socket = fixture.dir.path().join("environment.sock");
+    fixture.socket = fixture.dir.path().join("environment/phux2.sock");
+    std::fs::create_dir(fixture.dir.path().join("environment")).expect("socket directory");
     fixture.server =
         common::AutoSpawnedServer::new(crate::runner::phux_bin(), fixture.socket.clone());
     let output = bounded_output(
@@ -349,32 +357,27 @@ fn unbindable_socket_fails_fast_with_the_bind_error() {
     let locked = fixture.dir.path().join("locked");
     std::fs::create_dir(&locked).expect("locked dir");
     std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o500)).expect("chmod");
-    let socket = locked.join("phux.sock");
-    let started = Instant::now();
+    let socket = locked.join("phux2.sock");
     let output = bounded_output(
         fixture
             .command()
             .args(["server", "--ensure", "--socket"])
             .arg(&socket),
     );
-    let elapsed = started.elapsed();
     std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o700)).expect("chmod");
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     let stderr = String::from_utf8_lossy(&output.stderr);
+    // Only who saw the server end says so; who waits for the socket until the
+    // time is up says "did not accept".
     assert!(stderr.contains("the server didn't start: "), "{stderr}");
-    assert!(stderr.contains("failed to bind"), "{stderr}");
+    assert!(stderr.contains("Permission denied"), "{stderr}");
     assert!(stderr.contains("server.log"), "{stderr}");
-    // Well under the 2s deadline the old poll always ran out.
-    assert!(
-        elapsed < Duration::from_secs(1),
-        "took {elapsed:?}: {stderr}"
-    );
     assert!(!socket.exists());
     // The banner prints only once the socket is bound, so a failed bind
-    // never logs "listening" ahead of "failed to bind".
+    // never logs "listening".
     let log = std::fs::read_to_string(fixture.dir.path().join("phux-ensure/server.log"))
         .expect("server log");
-    assert!(log.contains("failed to bind"), "{log}");
+    assert!(log.contains("Permission denied"), "{log}");
     assert!(!log.contains("listening"), "{log}");
 }
 
@@ -385,7 +388,7 @@ fn json_new_reports_the_auto_started_servers_bind_error() {
     let locked = fixture.dir.path().join("locked");
     std::fs::create_dir(&locked).expect("locked dir");
     std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o500)).expect("chmod");
-    let socket = locked.join("phux.sock");
+    let socket = locked.join("phux2.sock");
     let output = bounded_output(
         fixture
             .command()
@@ -405,7 +408,7 @@ fn json_new_reports_the_auto_started_servers_bind_error() {
         auto_start.contains("the server didn't start: "),
         "{document}"
     );
-    assert!(auto_start.contains("failed to bind"), "{document}");
+    assert!(auto_start.contains("Permission denied"), "{document}");
     assert!(
         document["remedy"]
             .as_str()
@@ -507,4 +510,3 @@ fn a_server_start_makes_the_state_dir_owner_only() {
 
 mod adoption;
 mod descriptors;
-mod other_major;

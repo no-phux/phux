@@ -16,8 +16,9 @@ pub(crate) struct EnrollRequest<'a> {
     /// `--endpoint`: the one address to register, probed but never
     /// second-guessed.
     pub(crate) endpoint_override: Option<&'a str>,
-    /// The QUIC port to configure on the host and dial.
-    pub(crate) quic_port: u16,
+    /// The QUIC port to configure on the host and dial. `None`: the usual
+    /// one, or the next that is free there.
+    pub(crate) quic_port: Option<u16>,
     /// Whether to install the host's service unit.
     pub(crate) service: ServicePolicy,
     /// Bearer token already held for this name when re-enrolling: probed first
@@ -201,8 +202,12 @@ pub(crate) fn renewal_due(cert: &Path, now: i64) -> Option<String> {
         return None;
     }
     let date = calendar_date(ends);
-    Some(if remaining <= 0 {
+    // Rounded, it says the day alone: until that is over it may still be good.
+    let is_over = phux_server::workload::stored_certificate_expiry(cert) <= Some(now);
+    Some(if is_over {
         format!("expired on {date}")
+    } else if remaining <= 0 {
+        format!("expires on {date} (today)")
     } else {
         match remaining / SECONDS_PER_DAY {
             0 => format!("expires on {date} (in less than a day)"),
@@ -236,6 +241,16 @@ impl HeldIdentity {
         let certificate = self.certificate.as_deref()?;
         let private_key = self.private_key.as_deref()?;
         Some(ClientIdentityFiles::existing(certificate, private_key))
+    }
+
+    /// The files of both halves, also when the entry names one of them alone and
+    /// an enrollment left the other beside it.
+    pub(crate) fn whole(&self, dir: &Path, name: &str) -> Option<(PathBuf, PathBuf)> {
+        let named = self.certificate.clone().zip(self.private_key.clone());
+        named.or_else(|| {
+            let mut files = self.enrolled_files(dir, name).into_iter();
+            files.next().zip(files.next())
+        })
     }
 
     /// The enrollment that replaces this identity for `name` under `dir`:
@@ -290,6 +305,19 @@ impl HeldIdentity {
                 .filter(|path| is_enrolled_file(path, dir, name, CERT_EXTENSION))
                 .find_map(|path| read(path))
         })
+    }
+
+    /// Remove those files, except what `fresh` names too.
+    pub(super) fn remove_enrolled_but(
+        &self,
+        fresh: &ClientIdentityFiles,
+        workload: &WorkloadEnrollment<'_>,
+    ) {
+        for path in self.enrolled_files(workload.dir, workload.name) {
+            if path != fresh.certificate && path != fresh.private_key {
+                phux_server::workload::remove_owned_file(&path);
+            }
+        }
     }
 
     /// The files an enrollment wrote for `name` under `dir` that this

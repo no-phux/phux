@@ -88,6 +88,9 @@ pub(super) fn rotate_credential_at(
         .max_by_key(|record| record.generation)
         .cloned()
         .ok_or_else(|| AuthError::CredentialNotFound(id.to_owned()))?;
+    if latest.is_browser_guest() {
+        return Err(AuthError::GuestInBrowser(id.to_owned()));
+    }
     if latest.revoked_at.is_some() {
         return Err(AuthError::CredentialRevoked(id.to_owned()));
     }
@@ -347,18 +350,25 @@ pub fn hold_credential(path: &Path, id: &str, held_back: bool) -> Result<(), Aut
 
 /// Revoke every generation of a credential for future connection attempts.
 pub fn revoke_credential(path: &Path, id: &str) -> Result<CommitOutcome, AuthError> {
+    revoke_where(path, |record| record.id == id)?
+        .ok_or_else(|| AuthError::CredentialNotFound(id.to_owned()))
+}
+
+/// Revoke every generation that `goes`. `None`: there is none, and nothing was
+/// written.
+pub(super) fn revoke_where(
+    path: &Path,
+    goes: impl Fn(&CredentialRecord) -> bool,
+) -> Result<Option<CommitOutcome>, AuthError> {
     with_lock(path, |held| {
         let mut file = load_file_for_update(path)?;
         let now = Timestamp::now();
         let mut found = false;
-        for record in file.credentials.iter_mut().filter(|record| record.id == id) {
+        for record in file.credentials.iter_mut().filter(|record| goes(record)) {
             record.revoked_at = Some(now);
             found = true;
         }
-        if !found {
-            return Err(AuthError::CredentialNotFound(id.to_owned()));
-        }
-        commit(path, &file, held)
+        found.then(|| commit(path, &file, held)).transpose()
     })
 }
 
@@ -375,7 +385,7 @@ pub(super) fn commit(
     Ok(secure_file::atomic_replace(path, &bytes, held)?)
 }
 
-fn load_file_for_update(path: &Path) -> Result<CredentialFile, AuthError> {
+pub(super) fn load_file_for_update(path: &Path) -> Result<CredentialFile, AuthError> {
     Ok(TokenStore::load(path)?.file)
 }
 

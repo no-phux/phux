@@ -4,7 +4,8 @@
 ///
 /// One id space serves commands, `COMMITTED` / `ARRANGEMENT` values, session
 /// and resource records, and organization events, so a field means the same
-/// thing wherever it appears; each body names which ids it carries.
+/// thing wherever it appears; each body names which ids it carries. Ids 24
+/// and 37 to 40 are retired and never reused.
 pub mod org {
     /// `OperationId` (16 non-zero bytes).
     pub const OPERATION: u32 = 1;
@@ -55,9 +56,6 @@ pub mod org {
     pub const CURSOR: u32 = 22;
     /// The `OperationId` an undo reverses (16 non-zero bytes).
     pub const UNDO: u32 = 23;
-    /// One bulk-move item, positional: `resource: bytes16 || from: bytes16 ||
-    /// from_expected: u64`. Repeated.
-    pub const MOVE_ITEM: u32 = 24;
     /// One record revision, positional: `key: bytes16 || revision: u64`.
     /// Repeated.
     pub const PIN: u32 = 25;
@@ -85,19 +83,10 @@ pub mod org {
     pub const MEMBERS: u32 = 35;
     /// `WorkspaceKey` (16 bytes).
     pub const WORKSPACE: u32 = 36;
-    /// Requested delegated-credential lifetime in seconds (`u32`); `0` asks
-    /// for the server default.
-    pub const TTL_SECS: u32 = 37;
-    /// Delegated credential id (`str`, at most 256 bytes).
-    pub const CREDENTIAL: u32 = 38;
-    /// Path of a delegated credential's socket (`str`, at most 4 KiB).
-    pub const SOCKET_PATH: u32 = 39;
-    /// When a delegated credential expires, Unix milliseconds (`u64`).
-    pub const EXPIRES_AT: u32 = 40;
     /// `LaunchMode` (`u8`); absent = `IMMEDIATE`.
     pub const LAUNCH_MODE: u32 = 41;
-    /// Session project link (`str`, at most 256 bytes); absent on
-    /// `SESSION_SET_PROJECT` clears it.
+    /// Session project link (`str`, at most 256 bytes); absent
+    /// means none.
     pub const PROJECT: u32 = 42;
     /// Creation placement (tagged record); requires `CREATE_PLACEMENT`.
     pub const PLACEMENT: u32 = 43;

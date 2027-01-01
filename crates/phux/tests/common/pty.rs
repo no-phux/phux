@@ -13,6 +13,7 @@
 )]
 
 use std::path::Path;
+use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -29,6 +30,14 @@ pub fn isolated_attach_command(
     configure: impl FnOnce(&Path, &mut portable_pty::CommandBuilder),
 ) -> portable_pty::CommandBuilder {
     isolated_client_command("attach", args, config, configure)
+}
+
+/// The client to attach with, which `$PHUX_TEST_BLOOD_TUI` names: `phux` as the
+/// tests build it carries none. Without one an attach says all that it says
+/// before it starts the client, which many tests look at; those that need more
+/// are the `judges` in `tools/src/blood/suites.toml`.
+pub fn terminal_client() -> std::ffi::OsString {
+    std::env::var_os("PHUX_TEST_BLOOD_TUI").unwrap_or_else(|| "no-terminal-client".into())
 }
 
 fn isolated_client_command(
@@ -48,10 +57,19 @@ fn isolated_client_command(
     command.env("RUST_LOG", "off");
     command.env("XDG_CONFIG_HOME", config);
     command.env("XDG_STATE_HOME", &ambient::isolated_xdg().state);
+    command.env("XDG_DATA_HOME", ambient::isolated_xdg().data());
     configure(config, &mut command);
+    // Not before: some start from an empty environment.
+    if command.get_env("PHUX_BLOOD_TUI").is_none() {
+        command.env("PHUX_BLOOD_TUI", terminal_client());
+    }
     command.env(ambient::NO_UPDATE_CHECK_ENV, ambient::NO_UPDATE_CHECK_VALUE);
     command
 }
+
+/// How long the last words of a client that is gone may take. A program that it
+/// left behind may hold the terminal for longer.
+const DRAINS_WITHIN: Duration = Duration::from_secs(2);
 
 /// A real `phux attach` TUI on a pseudo-terminal: `/bin/sh` panes, a private
 /// empty config dir (so the embedded defaults apply), every painted byte
@@ -61,6 +79,8 @@ pub struct PtyAttach {
     child: Box<dyn portable_pty::Child + Send + Sync>,
     writer: Box<dyn std::io::Write + Send>,
     transcript: Arc<Mutex<Vec<u8>>>,
+    /// Hung up once nobody holds the terminal any more and `transcript` has all of it.
+    reads: Receiver<()>,
     pub config: tempfile::TempDir,
     master: Box<dyn portable_pty::MasterPty + Send>,
 }
@@ -130,7 +150,9 @@ impl PtyAttach {
         let transcript = Arc::new(Mutex::new(Vec::new()));
         let sink = Arc::clone(&transcript);
         let mut reader = pair.master.try_clone_reader().expect("clone PTY reader");
+        let (reading, reads) = channel();
         std::thread::spawn(move || {
+            let _reading: std::sync::mpsc::Sender<()> = reading;
             let mut bytes = [0u8; 8192];
             while let Ok(count) = reader.read(&mut bytes) {
                 if count == 0 {
@@ -146,6 +168,7 @@ impl PtyAttach {
             child,
             writer,
             transcript,
+            reads,
             config,
             master: pair.master,
         }
@@ -172,8 +195,12 @@ impl PtyAttach {
             .expect("resize client PTY");
     }
 
+    pub fn pid(&self) -> u32 {
+        self.child.process_id().expect("client pid")
+    }
+
     pub fn signal(&self, signal: i32) {
-        super::signal(self.child.process_id().expect("client pid"), signal).expect("signal client");
+        super::signal(self.pid(), signal).expect("signal client");
     }
 
     pub fn send(&mut self, bytes: &[u8]) {
@@ -181,16 +208,28 @@ impl PtyAttach {
         self.writer.flush().expect("flush attach PTY");
     }
 
+    /// Whether something that was typed is there for the client, unread. The
+    /// system may take a while to pass it on.
+    pub fn has_typed(&self) -> bool {
+        let terminal = self
+            .master
+            .tty_name()
+            .expect("name of the client's terminal");
+        let terminal = std::fs::File::open(terminal).expect("the client's terminal");
+        rustix::io::ioctl_fionread(terminal).expect("what is unread") > 0
+    }
+
     pub fn is_running(&mut self) -> bool {
         matches!(self.child.try_wait(), Ok(None))
     }
 
     /// Poll until the client exits, or `None` once `within` passes (the
-    /// client is then killed on drop).
+    /// client is then killed on drop). What it wrote last is read by then.
     pub fn exit_within(&mut self, within: Duration) -> Option<portable_pty::ExitStatus> {
         let deadline = Instant::now() + within;
         loop {
             if let Some(status) = self.child.try_wait().expect("client try_wait") {
+                let _ = self.reads.recv_timeout(DRAINS_WITHIN);
                 return Some(status);
             }
             if Instant::now() >= deadline {
@@ -203,6 +242,11 @@ impl PtyAttach {
     /// Every byte the client wrote to its terminal so far, controls included.
     pub fn transcript(&self) -> Vec<u8> {
         self.transcript.lock().expect("transcript lock").clone()
+    }
+
+    /// Only what comes from now on counts, and is kept.
+    pub fn forget(&self) {
+        self.transcript.lock().expect("transcript lock").clear();
     }
 
     pub fn painted(&self) -> String {
@@ -274,6 +318,7 @@ pub fn pty_transcript(
     let mut cmd = portable_pty::CommandBuilder::new(crate::runner::phux_bin());
     cmd.args(args);
     configure(&mut cmd);
+    cmd.env("PHUX_BLOOD_TUI", terminal_client());
     cmd.env("TERM", "xterm-256color");
     cmd.env(ambient::NO_UPDATE_CHECK_ENV, ambient::NO_UPDATE_CHECK_VALUE);
     let mut child = pty.slave.spawn_command(cmd).expect("spawn phux");

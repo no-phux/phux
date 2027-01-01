@@ -117,6 +117,9 @@ impl Declaration {
             out.when(method.drives, &join(&at, "drives"), || {
                 "only a method of a block can drive one".to_owned()
             });
+            out.when(method.on_session, &join(&at, "on_session"), || {
+                "only a block is in a session".to_owned()
+            });
         }
         out.0
     }
@@ -150,6 +153,10 @@ fn check_flavor(flavor: &Flavor, at: &str, out: &mut Faults) {
     out.when(!creates, &join(at, "open_need"), || {
         "opening needs at least the permission to create".to_owned()
     });
+    let types = flavor.input_need.verbs.contains(Verb::Input);
+    out.when(!types, &join(at, "input_need"), || {
+        "typing needs at least the permission to type".to_owned()
+    });
     let told = flavor.method(TELL).is_some();
     out.when(
         told && !flavor.facts.converses,
@@ -164,13 +171,23 @@ fn check_flavor(flavor: &Flavor, at: &str, out: &mut Faults) {
 }
 
 fn check_method(method: &MethodSpec, at: &str, out: &mut Faults) {
-    out.need(&method.need, &join(at, "need"));
     let reads = method.effect == Effect::Read;
-    out.when(
-        reads && (method.need.verbs.mutates() || method.drives),
-        &join(at, "need"),
-        || "a read may ask for nothing more than inventory or observe".to_owned(),
-    );
+    out.need(&method.need, &join(at, "need"));
+    if let Some(names) = &method.names {
+        out.need(&names.need, &join(at, "names.need"));
+        // A class is asked for in place of the block.
+        let organizes = |need: &Need| need.verbs.contains(Verb::Organize) && need.class.is_none();
+        let may_tie = organizes(&method.need) && organizes(&names.need) && !reads;
+        out.when(names.ties && !may_tie, &join(at, "names.ties"), || {
+            "only a method that needs organize on both, of no class, and is no read, ties them"
+                .to_owned()
+        });
+    }
+    // It may need more than looking takes, such as a file does that whoever
+    // may type could read there.
+    out.when(reads && method.drives, &join(at, "drives"), || {
+        "a read drives nothing".to_owned()
+    });
     out.when(
         method.timeout_ms == 0 || method.timeout_ms > MAX_TIMEOUT_MS,
         &join(at, "timeout_ms"),

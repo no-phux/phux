@@ -55,6 +55,14 @@ impl Channel {
             }
         }
         let (socket, peer) = UnixDatagram::pair()?;
+        let hints: Vec<_> = host.parse::<IpAddr>().into_iter().collect();
+        let request = serde_json::json!({
+            "version":1, "direction":direction, "host":host, "port":port,
+            "transport":"ws", "ips":hints
+        });
+        // Before the plugin runs: it may refuse and go without reading this, and
+        // sending to one that is gone throws away what it said.
+        socket.send(request.to_string().as_bytes()).await?;
         let child = Command::new(&plugin.path)
             .args(&plugin.args)
             .env_clear()
@@ -63,12 +71,6 @@ impl Channel {
             .stderr(Stdio::null())
             .kill_on_drop(true)
             .spawn()?;
-        let hints: Vec<_> = host.parse::<IpAddr>().into_iter().collect();
-        let request = serde_json::json!({
-            "version":1, "direction":direction, "host":host, "port":port,
-            "transport":"ws", "ips":hints
-        });
-        socket.send(request.to_string().as_bytes()).await?;
         Ok(Self {
             socket,
             child: Mutex::new(Some(child)),

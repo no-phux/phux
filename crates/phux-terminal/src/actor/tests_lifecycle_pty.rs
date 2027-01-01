@@ -1,4 +1,5 @@
 use super::*;
+use phux_terminal_api::handoff::EngineState;
 
 /// A real 20x5 PTY with a `cat` child, set up for adoption: the child's pid,
 /// an owned duplicate of the master fd for the actor, and the original
@@ -74,7 +75,7 @@ async fn adopted_actor_replays_seed_and_serves_live_pty() {
             5,
             test_scrollback(1000),
             CancellationToken::new(),
-            b"resumed",
+            &EngineState::drawn(b"resumed".to_vec()),
         )
         .expect("new_with_adopted_pty");
         let handle = bundle.handle.clone();
@@ -88,7 +89,7 @@ async fn adopted_actor_replays_seed_and_serves_live_pty() {
         );
 
         // The adopted child is live and wired into the actor.
-        let h = request_upgrade(&handle).await;
+        let h = request_upgrade(&handle, phux_terminal_api::handoff::Wants::Picture).await;
         assert_eq!(h.child_pid, Some(pid));
         assert!(h.master_fd.is_some());
         // Nobody takes it, so this one reads on.
@@ -121,21 +122,17 @@ async fn adopted_actor_replays_seed_and_serves_live_pty() {
 )]
 async fn signal_freezes_resumes_and_kills_the_child() {
     async fn next_control(
-        rx: &mut mpsc::Receiver<phux_resource::event_sink::Emitted>,
-    ) -> (
-        ControlAction,
-        ResourceLifecycle,
-        Option<phux_protocol::ids::IdempotencyKey>,
-    ) {
+        rx: &mut mpsc::Receiver<AgentEvent>,
+    ) -> (ControlAction, ResourceLifecycle) {
         // Skip incidental Dirty/Idle events.
         let scan = async {
             loop {
-                let emitted = rx.recv().await.expect("event channel open");
+                let event = rx.recv().await.expect("event channel open");
                 if let AgentEvent::TerminalControl {
                     action, lifecycle, ..
-                } = emitted.event
+                } = event
                 {
-                    return (action, lifecycle, emitted.operation_id);
+                    return (action, lifecycle);
                 }
             }
         };
@@ -154,57 +151,40 @@ async fn signal_freezes_resumes_and_kills_the_child() {
             5,
             test_scrollback(1000),
             CancellationToken::new(),
-            b"",
+            &EngineState::default(),
         )
         .expect("new_with_adopted_pty");
         let handle = bundle.handle.clone();
         let token = bundle.token.clone();
         let mut exit_rx = bundle.exit_notify.expect("exit notify");
-        // Observe the TerminalControl events the runtime would journal.
+        // Observe the TerminalControl events.
         let mut actor = bundle.actor;
-        let (evt_tx, mut evt_rx) = mpsc::channel::<phux_resource::event_sink::Emitted>(64);
+        let (evt_tx, mut evt_rx) = mpsc::channel::<AgentEvent>(64);
         actor.set_event_sink(evt_tx);
         tokio::task::spawn_local(actor.run());
 
-        let by = phux_protocol::ids::ClientId::new(7);
-        let signal = async |signal, operation_id| {
+        let signal = async |signal| {
             let (reply, ack) = oneshot::channel();
             let control = &handle.terminal().expect("a Terminal").control;
-            let request = ControlRequest::Signal {
-                signal,
-                input_holder: None,
-                by,
-                reply,
-                operation_id,
-            };
+            let request = ControlRequest::Signal { signal, reply };
             control.send(request).await.expect("send signal");
             ack.await.expect("signal ack").expect("signal delivered");
         };
 
         // Freeze → Frozen.
-        signal(
-            TerminalSignal::Freeze,
-            phux_protocol::ids::IdempotencyKey::new([4; 16]),
-        )
-        .await;
-        let (action, lifecycle, operation_id) = next_control(&mut evt_rx).await;
+        signal(TerminalSignal::Freeze).await;
+        let (action, lifecycle) = next_control(&mut evt_rx).await;
         assert_eq!(action, ControlAction::Frozen);
         assert_eq!(lifecycle, ResourceLifecycle::Frozen);
-        assert_eq!(
-            operation_id,
-            phux_protocol::ids::IdempotencyKey::new([4; 16]),
-            "a keyed signal's terminal_control carries its operation_id (L1 §5.1.1)"
-        );
 
         // Resume → Running.
-        signal(TerminalSignal::Resume, None).await;
-        let (action, lifecycle, operation_id) = next_control(&mut evt_rx).await;
-        assert_eq!(operation_id, None, "an unkeyed signal carries none");
+        signal(TerminalSignal::Resume).await;
+        let (action, lifecycle) = next_control(&mut evt_rx).await;
         assert_eq!(action, ControlAction::Resumed);
         assert_eq!(lifecycle, ResourceLifecycle::Running);
 
         // Kill → the child actually dies; its EOF fires the exit notify.
-        signal(TerminalSignal::Kill, None).await;
+        signal(TerminalSignal::Kill).await;
         tokio::time::timeout(std::time::Duration::from_secs(5), &mut exit_rx)
             .await
             .expect("killed child should exit and notify")
@@ -276,10 +256,10 @@ async fn input_interleaves_with_a_large_pty_output_burst() {
         let mut emitted: usize = 0;
         loop {
             match out_rx.try_recv() {
-                Ok(ResourceOutput::Live { bytes, .. } | ResourceOutput::Resync { bytes, .. }) => {
+                Ok(ResourceOutput::Live { bytes, .. }) => {
                     emitted += bytes.len();
                 }
-                Ok(ResourceOutput::Control { .. }) => {}
+                Ok(ResourceOutput::Resized) => {}
                 Err(tokio::sync::broadcast::error::TryRecvError::Lagged(n)) => {
                     let skipped = usize::try_from(n).unwrap_or(usize::MAX);
                     emitted += skipped.saturating_mul(MAX_PTY_COALESCE_BYTES);
@@ -313,7 +293,7 @@ async fn the_first_output_names_the_pane_before_any_tick() -> Result<(), Box<dyn
             5,
             test_scrollback(1000),
             CancellationToken::new(),
-            b"",
+            &EngineState::default(),
         )?;
         let mut actor = bundle.actor;
         let (tx, mut rx) = mpsc::channel(8);

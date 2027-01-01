@@ -1,34 +1,26 @@
 //! Thin headless download consumer: `GET_FILE` chunks into a local file.
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::time::Instant;
 
 use phux_client::download::{DownloadOutcome, DownloadReceipt, DownloadRequest};
 
 use super::json_err::{self, codes};
 
-/// Run `phux download` as parsed.
-pub(crate) fn run(
-    args: crate::commands::DownloadArgs,
-    socket: Option<std::path::PathBuf>,
-) -> ExitCode {
-    let start = Instant::now();
-    let crate::commands::DownloadArgs {
-        source,
-        local,
-        force,
-        timeout,
-        json,
-        remote,
-    } = args;
-    let (host, remote_path) = split_source(&source);
+/// What to read and where to put it, or a refusal that needs no server.
+pub(crate) fn request(
+    source: &str,
+    local: Option<PathBuf>,
+    force: bool,
+    json: bool,
+) -> Result<DownloadRequest, ExitCode> {
+    let (host, remote_path) = split_source(source);
     let path = Path::new(remote_path);
     let Some(file_name) = path.file_name().filter(|_| path.is_absolute()) else {
-        return fail(
+        return Err(fail(
             json,
             "SOURCE must be an absolute path to a file on the host, as PATH or HOST:PATH",
             2,
-        );
+        ));
     };
     let mut local_path = local.unwrap_or_else(|| file_name.into());
     if local_path.is_dir() {
@@ -37,45 +29,18 @@ pub(crate) fn run(
     // The authoritative guard is the exclusive publish in the client helper;
     // this only saves a connection when the answer is already known.
     if local_path.exists() && !force {
-        return fail(
-            json,
-            &format!(
-                "{} exists; pass --force to replace it",
-                local_path.display()
-            ),
-            2,
+        let exists = format!(
+            "{} exists; pass --force to replace it",
+            local_path.display()
         );
+        return Err(fail(json, &exists, 2));
     }
-    let request = DownloadRequest {
+    Ok(DownloadRequest {
         host: host.map(str::to_owned),
         remote_path: remote_path.to_owned(),
         local_path,
         force,
-    };
-    let deadline = start + timeout.get();
-    let (rt, server, budget) = match remote.with_socket(socket).prepare_transfer(
-        "download",
-        json,
-        deadline,
-        "download deadline elapsed during server resolution; nothing written",
-        |message| fail(json, message, 1),
-    ) {
-        Ok(prepared) => prepared,
-        Err(code) => return code,
-    };
-    let status = rt.block_on(async {
-        let deadline = tokio::time::Instant::now() + budget;
-        let mut conn = match server.connect().await {
-            Ok(conn) => conn,
-            Err(err) => return server.report_unreachable(json, &err, "download"),
-        };
-        match phux_client::download::download_on(&mut conn, request, deadline).await {
-            Ok(receipt) => print_receipt(&receipt, json),
-            Err(err) => fail(json, &err.to_string(), 1),
-        }
-    });
-    rt.shutdown_background();
-    status
+    })
 }
 
 /// `HOST:/abs/path` names a satellite of the connected server; a bare
@@ -90,7 +55,7 @@ fn split_source(source: &str) -> (Option<&str>, &str) {
     }
 }
 
-fn print_receipt(receipt: &DownloadReceipt, json: bool) -> ExitCode {
+pub(crate) fn print_receipt(receipt: &DownloadReceipt, json: bool) -> ExitCode {
     let completed = receipt.outcome == DownloadOutcome::Completed;
     if json {
         outln!(
@@ -150,7 +115,7 @@ pub(crate) fn refusal_words(
     }
 }
 
-fn fail(json: bool, message: &str, status: u8) -> ExitCode {
+pub(crate) fn fail(json: bool, message: &str, status: u8) -> ExitCode {
     json_err::Refusal::new(
         codes::TRANSPORT,
         message,

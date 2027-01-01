@@ -29,6 +29,15 @@ pub fn proc_identity(pid: i32) -> Option<phux_core::ProcIdentity> {
     })
 }
 
+/// Whether `proc` still runs, and not another with its number.
+#[must_use]
+pub fn is_there(proc: &phux_core::ProcIdentity) -> bool {
+    let is_same = |now: phux_core::ProcIdentity| {
+        (now.start_raw, now.boot_id) == (proc.start_raw, proc.boot_id)
+    };
+    proc_identity(proc.pid).is_some_and(is_same) && !has_ended(proc.pid)
+}
+
 /// This boot's identity: Linux `/proc/sys/kernel/random/boot_id`, macOS
 /// `kern.boottime` (seconds and microseconds, big-endian).
 #[must_use]

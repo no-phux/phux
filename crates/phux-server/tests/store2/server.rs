@@ -251,6 +251,7 @@ impl Server {
             block,
             run,
             outcome,
+            why: None,
         });
     }
 
@@ -314,6 +315,7 @@ pub fn busy_and(check: bool) -> Server {
         block: last,
         run,
         outcome,
+        why: None,
     });
     let going = s.block(plain(), new_tab(work));
     s.ok(close(CloseTarget::Block(going), 0));
@@ -324,6 +326,7 @@ pub fn busy_and(check: bool) -> Server {
     s.ok(Op::BlockRename {
         block: talk,
         name: Some("private".to_owned()),
+        apart: None,
     });
     s.try_as(
         &creator(OUTSIDE, 3),

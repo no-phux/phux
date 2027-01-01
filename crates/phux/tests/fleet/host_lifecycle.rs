@@ -2,7 +2,7 @@
 
 use tempfile::TempDir;
 
-use crate::common::run_with_xdg;
+use crate::common::{phux_in, run_with_xdg};
 
 const BANNER_FRAGMENT: &str = concat!("phux ", env!("CARGO_PKG_VERSION"));
 
@@ -213,14 +213,19 @@ fn an_ssh_entry_names_only_commands_that_work() {
         assert_eq!(code, 0, "{stderr}");
         assert!(
             stdout.contains("phux attach box")
-                && stdout.contains(&format!("ssh {destination} phux ls"))
-                && !stdout.contains("--remote box"),
+                && stdout.contains("phux ls --remote box")
+                && stdout.contains(&format!("ssh {destination} phux doctor"))
+                && !stdout.contains("doctor --remote"),
             "{stdout}"
         );
-        let (code, _, stderr) = run_with_xdg(&["ls", "--remote", "box"], &xdg);
+        let env = [
+            ("XDG_CONFIG_HOME", xdg.as_path()),
+            ("PHUX_SSH", &*xdg.join("no-such-ssh")),
+        ];
+        let (code, _, stderr) = phux_in(env, &["ls", "--remote", "box"]).into_parts();
         assert_eq!(code, 1, "{stderr}");
         assert!(
-            stderr.contains(&format!("ssh {destination} phux ls"))
+            stderr.contains("the computer 'box' is not reached")
                 && !stderr.contains("phux host add box"),
             "{stderr}"
         );

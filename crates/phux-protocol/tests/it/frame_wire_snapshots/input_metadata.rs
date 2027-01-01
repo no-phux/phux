@@ -115,20 +115,6 @@ pub(super) fn fixtures() -> Vec<(&'static str, FrameKind)> {
                 viewport: ViewportInfo::new(120, 40).with_pixels(Some(1920), Some(1080)),
             },
         ),
-        // VIEWPORT_COLORS — the outer terminal's new default colours.
-        (
-            "snap_viewport_colors",
-            FrameKind::ViewportColors {
-                colors: phux_protocol::caps::TerminalDefaultColors {
-                    foreground: phux_protocol::caps::TerminalColor { r: 1, g: 2, b: 3 },
-                    background: phux_protocol::caps::TerminalColor {
-                        r: 250,
-                        g: 251,
-                        b: 252,
-                    },
-                },
-            },
-        ),
         // ERROR — server-emitted structured error frames; sibling refusal
         // paths share the wire shape. The internal fixture exercises the
         // u16::MAX (=65535) wire value to lock in the high end of the
@@ -291,6 +277,28 @@ pub(super) fn fixtures() -> Vec<(&'static str, FrameKind)> {
                     ],
                     truncated: true,
                 }),
+            },
+        ),
+        // `blood/client/wire_send_tests.blood` holds the same bytes.
+        (
+            "snap_command_search",
+            FrameKind::Command {
+                request_id: 0x0000_0021,
+                command: phux_protocol::wire::frame::Command::Search {
+                    query: phux_protocol::search::SearchQuery {
+                        panes: vec![ResourceId::local(5)],
+                        text: "error".to_owned(),
+                        exact: true,
+                        each: 20,
+                        limit: 200,
+                        after: Some(phux_protocol::search::SearchAt {
+                            pane: 0,
+                            up: 4_096,
+                            rows: 50_000,
+                            hits: 3,
+                        }),
+                    },
+                },
             },
         ),
         (

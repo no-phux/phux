@@ -40,8 +40,10 @@ fn id(dice: &mut Dice) -> Option<[u8; 16]> {
 
 /// Whether a 1.x server would take this layout from anyone.
 pub(super) fn is_taken(layout: &Arrangement) -> bool {
-    let document = crate::org_wire::document(&layout.groups);
-    document.validate_wire().is_ok()
+    layout
+        .groups
+        .iter()
+        .all(|group| depth(&group.tree) <= DEEPEST)
 }
 
 /// Cut a tab again and again. What is put beside it is a remote entry, or a

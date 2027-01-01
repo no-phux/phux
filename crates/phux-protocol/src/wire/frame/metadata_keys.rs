@@ -5,29 +5,6 @@
 /// registry rename.
 pub const SESSION_NAME_KEY: &str = "phux.session.name/v1";
 
-/// Encode a [`SESSION_NAME_KEY`] value: `current\0new`.
-#[must_use]
-pub fn encode_session_rename(current: &str, new_name: &str) -> Vec<u8> {
-    let mut value = current.as_bytes().to_vec();
-    value.push(0);
-    value.extend_from_slice(new_name.as_bytes());
-    value
-}
-
-/// Decode a [`SESSION_NAME_KEY`] value into `(current, new)`.
-///
-/// `None` for anything other than UTF-8 `current\0new` with both sides
-/// non-empty and no extra NULs.
-#[must_use]
-pub fn decode_session_rename(value: &[u8]) -> Option<(&str, &str)> {
-    let text = std::str::from_utf8(value).ok()?;
-    let (current, new_name) = text.split_once('\0')?;
-    if current.is_empty() || new_name.is_empty() || new_name.contains('\0') {
-        return None;
-    }
-    Some((current, new_name))
-}
-
 /// Conventional L3 metadata key creating a named session without attaching.
 ///
 /// ADR-0019 / ADR-0027. Value: UTF-8 JSON `{ "name", "command"?, "cwd"? }`
@@ -63,29 +40,22 @@ pub const SESSION_KEEP_EMPTY_KEY: &str = "phux.session.keep_empty/v1";
 /// each `ATTACHED`. An older server stores the value and ignores it.
 pub const VIEW_SIZE_LOCK_KEY: &str = "phux.view.size-lock/v1";
 
+/// Terminal key a view sets (`true`) when it no longer shows a pane that it
+/// sized with `RESIZE_TERMINAL`, as when another tab comes to the front.
+///
+/// Applied to the writing attachment, not stored or broadcast. The size that
+/// view gave is forgotten; the pane takes the one asked for by the view used
+/// last, and keeps its own when there is none. A view that shows the pane again
+/// sends `RESIZE_TERMINAL` again. An older server stores the value and ignores
+/// it, so see [`ServerFeatureExt2::SizeRelease`](crate::caps::ServerFeatureExt2::SizeRelease).
+pub const VIEW_SIZE_RELEASE_KEY: &str = "phux.view.size-release/v1";
+
 /// Global key grouping sessions under a project tag.
 ///
 /// Stored, not intercepted (`docs/organization.md`). Value: `name\0project`,
 /// both non-empty UTF-8. A `GET` returns the stored bytes. `DELETE` clears
 /// the tag. Pickers group sessions that share the project side.
 pub const SESSION_PROJECT_KEY: &str = "phux.session.project/v1";
-
-/// Global key for the host a session is organized on.
-///
-/// Stored, not intercepted (`docs/organization.md`). Value: `name\0host`,
-/// both non-empty UTF-8. A `GET` returns the stored bytes. `DELETE` clears
-/// the tag. A focused satellite pane names its own host at save time; this
-/// tag is the host recorded for a pane on the attached server.
-pub const SESSION_HOST_KEY: &str = "phux.session.host/v1";
-
-/// Global key for the directory a session is organized in.
-///
-/// Stored, not intercepted (`docs/organization.md`). Value: `name\0directory`,
-/// both non-empty UTF-8. A `GET` returns the stored bytes. `DELETE` clears
-/// the tag. Workspace save uses this tag when it is set, so a directory the
-/// child could not enter still round-trips. The pane's own cwd stays the
-/// directory the process actually started in.
-pub const SESSION_DIRECTORY_KEY: &str = "phux.session.directory/v1";
 
 // Keep the key-specific names for clients using the original API.
 pub use decode_session_tag as decode_session_directory;
@@ -134,10 +104,6 @@ pub fn decode_session_keep_empty(value: &[u8]) -> Option<(&str, bool)> {
     }
 }
 
-/// Terminal-scoped key holding the public native-agent launch recipe (a
-/// serialized `SpawnNativeAgent`) that `relaunch` replays. Stored opaquely.
-pub const RESOURCE_NATIVE_LAUNCH_KEY: &str = "phux.native-launch/v1";
-
 /// Terminal-scoped key holding freeform tags as a JSON array of unique,
 /// non-empty strings (`docs/scripting.md#organizing-panes`). Stored opaquely.
 pub const RESOURCE_TAGS_KEY: &str = "phux.tags/v1";
@@ -148,7 +114,7 @@ pub const RESOURCE_TAGS_KEY: &str = "phux.tags/v1";
 pub const RESOURCE_LINK_KEY: &str = "phux.link/v1";
 
 /// Terminal-scoped key naming the pane this one was started from, so a list
-/// can fold children under their parent (`docs/scripting.md#child-panes`).
+/// can fold children under their parent.
 ///
 /// UTF-8 bare digits, the parent's local pane id (`7` for `@7`). Unlike a
 /// spawn `parent`, it binds no lifecycle: closing the parent leaves the child,
@@ -194,7 +160,8 @@ pub const RESOURCE_ASKED_KEY: &str = "phux.agent.asked/v1";
 pub const RESOURCE_AGENT_SESSION_KEY: &str = "phux.agent-session/v1";
 
 /// Conventional Terminal-scoped metadata key for the server-observed
-/// foreground process and available-shell answer.
+/// foreground process, last command and branch
+/// (`docs/building.md#what-runs-in-a-pane`).
 ///
 /// It also carries the `icon` a program in the pane set
 /// (`OSC 1337 ; SetUserVar=phux_icon`). Clients may read and subscribe to
@@ -210,7 +177,7 @@ pub const RESOURCE_PANE_OCCUPANT_KEY: &str = "phux.pane-occupant/v1";
 /// and `platform` are the sender's own `HELLO` words and `route` the whoami
 /// `auth_route` word, so the record is a hint and never an authentication
 /// fact. `client_name` stays free-form. phux's own programs send
-/// `phux-tui/<version>`, `phux-cli/<version>`, or `phux-mcp/<version>`;
+/// `bphux/<version>`, `phux-cli/<version>`, or `phux-mcp/<version>`;
 /// split on the last `/`, the same parse as the older `phux-client/<version>`.
 /// Clients must not set or delete it.
 pub const RESOURCE_CONTROLLER_KEY: &str = "phux.controller/v1";
@@ -242,74 +209,14 @@ pub const RESOURCE_PORTS_KEY: &str = "phux.ports/v1";
 /// oldest first, one per `id`: UTF-8 JSON `{ "notes": [...] }`.
 pub const RESOURCE_NOTE_HISTORY_KEY: &str = "phux.note-history/v1";
 
-/// Server-owned global index of OSC 7577 program-resume records.
+/// Server-owned global list of the agents that are installed on this computer:
+/// a UTF-8 JSON array of the names to start them with, sorted
+/// (`docs/building.md#which-agents-are-installed`).
 ///
-/// JSON object keyed by the resource key's text form. Each value is
-/// `{ "command", "trusted", "tried" }` with `command` already escaped.
-/// The per-pane token is never included. Clients may read it and must not write it.
-pub const PROGRAM_RESUME_INDEX_KEY: &str = "phux.program-resume/v1";
-
-/// Server-computed global plan of what `phux restore` would do, answered
-/// on read and never stored.
-///
-/// JSON object keyed by the resource key's text form, one entry per
-/// Terminal a relaunch could start now: `{ "action": TEXT }` (`"shell"`,
-/// `"resume INTEGRATION session ID"`, `"run: COMMAND"`, ...) or
-/// `{ "refused": REASON }`, the reason the relaunch would be refused.
-/// Clients may read it and must not write it.
-pub const RESTORE_PLAN_KEY: &str = "phux.restore-plan/v1";
-
-/// Read-only global projection of cold-start admission, including live panes.
-/// Unlike the restore preview it never contains argv, paths or session tokens.
-pub const REBOOT_PLAN_KEY: &str = "phux.reboot-plan/v1";
-
-/// The server's effective recovery policy and snapshot of its Terminal recipes.
-#[derive(Debug, serde::Serialize, serde::Deserialize)]
-pub struct RebootPlan {
-    /// Whether the running restore policy still matches the next startup's.
-    pub policy_current: bool,
-    /// Whether the server automatically starts panes.
-    pub on_start: bool,
-    /// Whether the server accepts OSC 7577.
-    pub program_resume: bool,
-    /// Configured limit, not a guarantee that output was saved.
-    pub scrollback: u32,
-    /// Keyed by full resource key, never a transient pane id.
-    pub panes: std::collections::BTreeMap<String, RebootEntry>,
-}
-
-/// A prediction is only valid for the resource revision it was made for.
-#[derive(Debug, serde::Serialize, serde::Deserialize)]
-pub struct RebootEntry {
-    /// Organization resource revision.
-    pub revision: u64,
-    /// Result of applying the current relaunch policy.
-    pub action: RebootAction,
-    /// Only for a live OSC 7577 owner whose start time still matches.
-    pub owner_pid: Option<i32>,
-}
-
-/// What a terminal recipe can bring back, not what is currently running.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum RebootAction {
-    /// The pane's shell only.
-    Shell,
-    /// A native integration with a conversation identity.
-    Agent,
-    /// A fresh integration, without a conversation identity.
-    Fresh,
-    /// A trusted OSC 7577 command.
-    Program,
-    /// A configured OSC 7501 recipe.
-    Legacy,
-    /// A command not admitted by the current policy.
-    Refused,
-    /// The recipe's directory is no longer available.
-    MissingDirectory,
-    /// A required executable is not available to the server.
-    MissingExecutable,
-}
+/// `GET_METADATA` answers with what was found before and makes the server look
+/// again; subscribers are told when it found another list. Absent until the
+/// first look is done. Clients must not set or delete it.
+pub const INSTALLED_AGENTS_KEY: &str = "phux.agents.installed/v1";
 
 /// Server-owned OSC 7501 record index and active status.
 pub const RESOURCE_PROGRAM_STATUS_KEY: &str = "phux.program-status/v1";
@@ -367,17 +274,6 @@ pub const APPROVAL_KEY_PREFIX: &str = "phux.approval/v1/";
 /// `approve` or `deny`. The server intercepts the write, classifies it as
 /// `SIGNAL` on the held action's subject, and stores nothing.
 pub const APPROVAL_DECIDE_KEY_PREFIX: &str = "phux.approval.decide/v1/";
-
-/// `Global`-scope key family a device registers a background-push grant
-/// under (`docs/protocol-files.md#background-push`).
-///
-/// `phux.push/v1/<device>` holds a client-owned UTF-8 JSON object naming the
-/// gateway the device trusts, the bearer secret that gateway minted for it,
-/// and the id the device knows this server by. The server posts a
-/// content-free notice there when an agent asks while the connection that
-/// wrote the key is gone, and, when the object says `"finished": true`, when
-/// an agent finishes.
-pub const PUSH_GRANT_KEY_PREFIX: &str = "phux.push/v1/";
 
 /// `Global`-scope key family a device registers its Lock Screen card under
 /// (`docs/protocol-files.md#live-activity`).

@@ -1,4 +1,4 @@
-//! The 2.0 store as the registry's storage, and a way to make it fail.
+//! The store as the registry's storage, and a way to make it fail.
 
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -106,5 +106,13 @@ impl Keep for Stored {
 
     fn saved_bytes(&self) -> Result<BTreeMap<BlockKey, u64>, String> {
         self.store.saved_bytes().map_err(|e| e.to_string())
+    }
+
+    fn known_creators(&self) -> Result<Vec<(CreatorName, Option<String>)>, String> {
+        let known = self.store.creators().map_err(|e| e.to_string())?;
+        Ok(known
+            .into_iter()
+            .map(|(name, creator)| (name, creator.declaration))
+            .collect())
     }
 }

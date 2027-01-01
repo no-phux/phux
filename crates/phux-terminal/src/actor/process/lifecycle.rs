@@ -37,30 +37,6 @@ impl super::TerminalProcess {
         outcome
     }
 
-    /// Release a retained pane's PTY after its process exited;
-    /// the grid stays. A child EOF could not reap goes to a reaper thread,
-    /// decided by the recorded exit, not a second `try_wait` on a maybe
-    /// recycled pid.
-    pub(in crate::actor) fn release_pty_after_exit(&mut self) {
-        self.close_input();
-        let Some(mut pty) = self.pty.take() else {
-            return;
-        };
-        let pid = pty.child.process_id();
-        self.released_child_pid = pid.and_then(|pid| i32::try_from(pid).ok());
-        let reaped = self
-            .exit
-            .as_ref()
-            .is_some_and(|exit| exit.status.is_some() || exit.signal.is_some());
-        if !reaped {
-            spawn_detached_reaper(pid);
-        }
-        // Both halves end on their own; detach rather than join.
-        pty.reader.detach();
-        drop(pty.writer_thread.take());
-        drop(pty);
-    }
-
     /// Tear down the PTY: gracefully stop a live child, drop the master, and
     /// join the bridge threads (bounded). Errors are logged.
     pub(in crate::actor) async fn shutdown_pty(&mut self) {

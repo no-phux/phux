@@ -22,7 +22,7 @@ use super::rc::{install_rc_block, remove_rc_block, shell_activation, shell_rc};
 use super::{InstallReport, SCHEMA_MARKER, detected_shell};
 
 /// Behavioral version of the launch-only wrapper (see [`super::SHIM_SCHEMA`]
-/// for Claude's). Version 2 preserves explicit chat launches outside panes.
+/// for Claude's).
 pub(super) const AGENT_SHIM_SCHEMA: u32 = 4;
 
 /// `(subcommands, flags)` that mean a one-shot or non-interactive run, as
@@ -96,7 +96,7 @@ in_pane() {{
       major=${{major%%[!0-9]*}}
       ;;
   esac
-  [ "${{major:-{protocol}}}" = {protocol} ]
+  case "${{major:-1}}" in 1 | 2) ;; *) return 1 ;; esac
 }}
 
 inner=false
@@ -124,14 +124,12 @@ if [ "$inner" = false ] && {{ [ "$passthrough" = true ] || [ ! -t 0 ] || [ ! -t 
   exec "$real" "$@"
 fi
 
-# Chat launches already own their process context. Do not move them into a
-# new pane; the CLI validates the inherited record when it is used.
-if [ "$inner" = true ] || [ -n "${{PHUX_TERMINAL_ID:-}}" ] || [ -n "${{PHUX_CHAT_RECORD:-}}" ]; then
+if [ "$inner" = true ] || [ -n "${{PHUX_TERMINAL_ID:-}}" ]; then
   if in_pane; then
     target="@$PHUX_TERMINAL_ID"
     # Identity only, never a state: the screen rules derive that.
     "$phux" agent set "$target" --name {name} --kind {name} >/dev/null 2>&1 || :
-    trap '"$phux" agent clear "$target" >/dev/null 2>&1 || :' EXIT
+    trap 'PHUX_AGENT_KIND={name} "$phux" agent clear "$target" >/dev/null 2>&1 || :' EXIT
     trap 'exit 130' INT
     trap 'exit 143' TERM
     trap 'exit 129' HUP
@@ -161,7 +159,6 @@ exec "$real" "$@"
 "#,
         marker = SCHEMA_MARKER,
         schema = AGENT_SHIM_SCHEMA,
-        protocol = phux_protocol::PROTOCOL_VERSION.major,
         real = sh_quote(&real.to_string_lossy()),
         phux = sh_quote(&phux.to_string_lossy()),
         shim = sh_quote(&shim.to_string_lossy()),

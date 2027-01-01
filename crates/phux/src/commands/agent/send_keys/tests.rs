@@ -1,5 +1,4 @@
 use super::*;
-use phux_client::agent_prompt::Refusal;
 
 fn keys(specs: &[&str]) -> Vec<String> {
     specs.iter().map(|s| (*s).to_owned()).collect()
@@ -28,36 +27,6 @@ fn key_specs_pass_or_refuse_the_whole_batch() {
             "'{spec}' must be refused rather than typed literally"
         );
     }
-}
-
-/// A literal run not followed by `Enter` types one event per character, so
-/// a long argument crosses the event cap and is refused whole.
-#[test]
-fn a_batch_past_the_event_cap_is_refused_whole_and_never_split() {
-    let long = "x".repeat(phux_protocol::wire::frame::MAX_APPLY_INPUT_EVENTS + 1);
-    let events = phux_client::send_keys::events_for(&[long]);
-    assert!(
-        events.len() > phux_protocol::wire::frame::MAX_APPLY_INPUT_EVENTS,
-        "a literal run types one event per character: got {}",
-        events.len()
-    );
-    match validate_batch(&events) {
-        Err(Refusal::TooLarge {
-            unit,
-            limit,
-            wire: true,
-            ..
-        }) => {
-            assert_eq!(unit, "events");
-            assert_eq!(limit, phux_protocol::wire::frame::MAX_APPLY_INPUT_EVENTS);
-        }
-        other => panic!("an over-cap batch must be refused: {other:?}"),
-    }
-
-    // A literal run before `Enter` collapses to one paste plus one key.
-    let submitted = phux_client::send_keys::events_for(&keys(&["yes please", "Enter"]));
-    assert_eq!(submitted.len(), 2);
-    assert_eq!(validate_batch(&submitted), Ok(()));
 }
 
 #[test]

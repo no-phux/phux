@@ -2,11 +2,10 @@
 //! UDP cannot reach, with the user's ssh config, jump hosts, and keys.
 
 use std::process::ExitCode;
-use std::time::Duration;
 
-use phux_client::attach::{AttachError, Dial};
+use phux_client::attach::{AttachError, Dial, NoServer};
 
-use super::{remote::attach_remote, report_attach_end};
+use super::remote::attach_remote;
 use crate::commands::rec::RecordSpec;
 
 /// Run the attach loop over an ssh stdio bridge to `destination`.
@@ -27,17 +26,13 @@ pub(crate) fn run_attach_stdio(
     let dial = Dial::Ssh {
         destination: destination.to_owned(),
         remote_phux: remote_phux.to_owned(),
+        no_server: NoServer::Start,
         askpass: None,
     };
-    let result = attach_remote(&rt, &dial, None, session, rec, None);
-    // An idle stdin read cannot be cancelled; do not wait on it.
-    rt.shutdown_timeout(Duration::ZERO);
+    let result = attach_remote(&rt, &dial, session, rec);
     match result {
-        Ok(end) => {
-            report_attach_end(end);
-            Ok(ExitCode::SUCCESS)
-        }
-        // The reconnect window already reported this.
+        Ok(()) => Ok(ExitCode::SUCCESS),
+        // It has been said.
         Err(AttachError::Disconnected) => Ok(ExitCode::FAILURE),
         Err(err) => Err(err),
     }

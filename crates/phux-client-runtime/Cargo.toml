@@ -13,26 +13,13 @@ authors.workspace = true
 workspace = true
 
 [features]
-default = ["engine"]
-# The libghostty engine behind every replica (ADR-0133 decision 4): the
-# owner thread hosts `SessionKernel<GhosttyAdapter>` and publishes the
-# projected grid. Without it a bounded byte adapter keeps the transport and
-# control-plane lanes buildable and testable with no Zig toolchain, the way
-# phux-mobile's headless `wire` lane does.
-engine = ["dep:libghostty-vt", "dep:phux-design", "dep:phux-vt", "phux-client-core/native-engine"]
-# Test-only hooks a consumer's tests need to drive session and publication
-# state without a network, the way phux-dial's `testing` feature exposes its fixtures.
-testing = []
+default = []
 # Direct device-to-device connections dialed by iroh endpoint id
-# (`iroh://ID` hosts). The CLI and Rune, phones included, turn it on.
+# (`iroh://ID` hosts). The CLI and the phone apps turn it on.
 iroh = ["phux-dial/iroh", "dep:iroh"]
 
 [dependencies]
-# Every dependency below was already carried by phux-client-ffi or the
-# phux-mobile bridge at these exact specs (ADR-0133 moves that code here);
-# nothing new enters Cargo.lock.
-#
-# The `[[remote]]` registry and `[organize]` are read through the CLI's own
+# The `[[remote]]` registry is read through the CLI's own
 # schema and layer merge, so an entry means one thing to the CLI and to
 # every embedder. The client-neutral crate only: the TUI's schema, defaults
 # and widgets in phux-config stay out of every embedder's build.
@@ -53,15 +40,6 @@ phux-protocol.workspace = true
 # The sans-IO session kernel the control plane drives and the one cell
 # layout the owner thread projects.
 phux-client-core.workspace = true
-# Always-on owner-thread metrics (`perf`), reported beside the kernel table.
-phux-perf.workspace = true
-# The engine the owner thread hosts; optional so the headless lane links no
-# Zig (see the `engine` feature).
-libghostty-vt = { workspace = true, optional = true }
-# The extended palette a theme generates (`TerminalTheme::extended`).
-phux-design = { workspace = true, optional = true }
-# Kitty storage bounds and input conversions for the engine owner thread.
-phux-vt = { workspace = true, optional = true, features = ["kitty"] }
 # The QUIC lane's connection handle and close reasons; phux-dial re-exports
 # neither.
 quinn.workspace = true
@@ -72,8 +50,7 @@ bytes.workspace = true
 tracing.workspace = true
 # Typed errors for the control plane and the engine host.
 thiserror.workspace = true
-# Fresh 128-bit acknowledged-input operation ids (`InputOperationId`), the
-# same source phux-client-ffi already draws its session-create tokens from.
+# Fresh 128-bit acknowledged-input operation ids (`InputOperationId`).
 uuid.workspace = true
 # Runtime-owned file upload hashes complete payloads before chunking so every
 # binding shares the same reconnect-safe transfer state machine.
@@ -92,11 +69,8 @@ rustls.workspace = true
 # minisign author's verify-only crate: no dependencies of its own, no C, and
 # already locked by the `phux` crate at this spec.
 minisign-verify = "0.3"
-# TRANSCRIBE returns the protocol's open-shaped JSON command value.
+# The open questions of an agent are a JSON command value.
 serde_json.workspace = true
-# Predictive text commits are segmented by grapheme before entering the
-# shared phux-client-core predictor.
-unicode-segmentation.workspace = true
 # `local_forward::LoopbackLink` reads a pane's links with the WHATWG parser
 # browsers use; already locked through phux-config at this spec.
 url = "2"
@@ -110,11 +84,16 @@ security-framework = "3.7"
 security-framework-sys = "2.17"
 
 [dev-dependencies]
+# Paused time for the driver's limits, and a look into the certificate requests made here.
+tokio = { workspace = true, features = ["test-util"] }
+rcgen = { version = "0.14", default-features = false, features = ["x509-parser"] }
+# The server end of a TLS handshake that stops halfway, at phux-dial's spec.
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "logging"] }
 # A registry fixture file for the resolution tests.
 tempfile.workspace = true
-# The real server the end-to-end tests attach to over a Unix socket.
-phux-server-testkit.workspace = true
-# Its policy seam, for a scoped-grant server (already built by the testkit).
-phux-server.workspace = true
-# Frame builders for the fed-frame tests.
+# The relay that a phone is enrolled through.
+phux-dial = { workspace = true, features = ["relay"] }
+# The released 1.x server the end-to-end tests attach to.
+phux-old-server.workspace = true
+# A server's frames, for the session tests.
 phux-wire-fixtures.workspace = true

@@ -73,7 +73,10 @@ impl StreamRead<'_> {
 
 impl StreamWrite<'_> {
     /// The whole batch, budgeted by the existing stream write rules.
-    pub(crate) async fn write_batch(&mut self, frames: &[Vec<u8>]) -> Result<(), LinkError> {
+    pub(crate) async fn write_batch<F: AsRef<[u8]>>(
+        &mut self,
+        frames: &[F],
+    ) -> Result<(), LinkError> {
         write_stream_batch(self.writer.as_mut(), frames)
             .await
             .map_err(|error| refused_or(error, self.quic))

@@ -175,8 +175,13 @@ fn ended(
     is: Option<&Kept<Run>>,
     out: &mut Faults,
 ) {
-    let seen = !matches!(outcome, Outcome::NotStarted { .. } | Outcome::Unobserved);
-    let goes = seen && case.before.blocks[&key].on_end == OnEnd::Remove;
+    let block = &case.before.blocks[&key];
+    let stays = match outcome {
+        Outcome::NotStarted { .. } => true,
+        Outcome::Unobserved => block.facts.placeable || block.facts.can_run_again,
+        _ => false,
+    };
+    let goes = !stays && block.on_end == OnEnd::Remove;
     let want = if goes {
         case.before.with_bound([key].into())
     } else {
@@ -314,6 +319,7 @@ fn told_ended(case: &Case<'_>, out: &mut Faults) {
             block,
             run,
             outcome,
+            ..
         } => (*block, Some(*run), Some(outcome)),
         Op::Withdraw {
             block,

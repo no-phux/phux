@@ -1,7 +1,4 @@
-//! Protocol 2.0, beside 1.x until it replaces it.
-//!
-//! Unfinished, and compiled only with the `line2` feature. No 1.x code may
-//! look at it, and no released program speaks it.
+//! Protocol 2.0. No code of 1.x may look at it.
 //!
 //! # Reading a connection
 //!
@@ -30,7 +27,7 @@
 //! | Where | Then |
 //! | --- | --- |
 //! | A message | `UNSUPPORTED`: as an `ERROR` with its request number, or as a message of that name when it had none |
-//! | A field of a message | Skipped; kept when a hub passes the message on ([`relay`]) |
+//! | A field of a message | Skipped |
 //! | A creator, flavor, format, method, reason or feature name | It is text, so it is ordinary data |
 //! | A field or choice in any other record | Kept and written back ([`Extra`], [`Kept`], [`Open`]) |
 //! | A field or choice in a request | Refused, because doing half of what was asked is worse. The exception is what goes into a row as it is ([`Split`], [`ActsFor::One`]), which the row then keeps |
@@ -46,6 +43,7 @@
 //! `docs/spec/wire-schema-2.json` lists every message, field and record. It
 //! is generated from the declarations here.
 
+pub mod agent;
 mod ask;
 pub mod client;
 pub mod creator;
@@ -54,7 +52,9 @@ mod digest;
 mod event;
 mod facts;
 mod fault;
+pub mod forward;
 mod greeting;
+pub mod host;
 mod json;
 mod keys;
 mod layout;
@@ -63,13 +63,13 @@ mod names;
 mod open;
 mod party;
 mod record;
-pub mod relay;
 mod request;
 pub mod rules;
 mod run;
 pub mod server;
 mod session;
 mod status;
+pub mod talk;
 pub mod terminal;
 mod value;
 mod view;
@@ -82,13 +82,15 @@ pub use ask::{
 pub use client::{Act, FromClient, Hello, Hold, Target};
 pub use creator::{FromCreator, ToCreator};
 pub use declaration::{
-    CONTRACT, ControlClass, Declaration, Delivery, Effect, EventSpec, Flavor, MethodSpec, Need,
-    OutputSpec, Repeat, Verb,
+    BlockArg, CONTRACT, ControlClass, Declaration, Delivery, Effect, EventSpec, Flavor, MethodSpec,
+    Need, OutputSpec, Repeat, Verb,
 };
 pub use event::{Change, DataAt, Event, Looked, LookedAt, SessionOn, Subscription};
 pub use facts::{EndsWith, Facts};
 pub use fault::{Fault, Unreadable};
-pub use greeting::{LEGACY_CAPS, VERSION, offered_version, refuse_version};
+pub use greeting::{
+    FOR_READER, FOR_RUN, LEGACY_CAPS, OPEN_LINK, VERSION, offered_version, refuse_version,
+};
 pub use json::{MAX_NESTING, Record};
 pub use keys::{
     Alias, BlockKey, BlockRef, CreatorGeneration, HostKey, InstanceId, KeyError, LogId,
@@ -98,15 +100,18 @@ pub use layout::{
     Axis, LayoutNode, MAX_LAYOUT_DEPTH, Share, ShareError, Side, Split, Stack, StackError,
 };
 pub use message::{FieldSpec, MessageSpec};
-pub use names::{AskId, CreatorName, ExternalId, FlavorName, FlavorRef, NameError, PluginId};
+pub use names::{
+    AskId, CreatorName, ExternalId, FlavorName, FlavorRef, NameError, PluginId, TagName,
+};
 pub use open::{Extra, Kept, Open};
 pub use party::{
     ActsFor, Attribution, Claim, Evidence, OutsideKind, Party, PrincipalId, Reach, Role,
 };
 pub use record::{
-    Block, Chosen, Detached, Home, MAX_BOUND_DEPTH, MAX_OPTIONS_BYTES, MAX_SAVED_BYTES, OnEnd, Why,
+    Block, Chosen, Detached, Home, MAX_BOUND_DEPTH, MAX_OPTIONS_BYTES, MAX_SAVED_BYTES, MAX_TAGS,
+    Notices, OnEnd, Why,
 };
-pub use request::{NewBlock, NewStack, NewTab, Op, PlaceAt, StartNow};
+pub use request::{Apart, NewBlock, NewStack, NewTab, Op, PlaceAt, StartNow};
 pub use run::{
     CloseTarget, Outcome, Owed, PendingClose, PendingStop, ProcIdentity, Run, RunState, StopBy,
 };
@@ -123,7 +128,7 @@ pub use value::{
 pub use view::{
     Applied, BlockView, ClientLine, Closing, CreatorLine, CreatorList, Down, DownWhy, FlavorLine,
     FlavorList, HIDDEN_BLOCK, HostLine, HostView, Left, LeftWhy, Link, MAX_LEFT, Made, Match,
-    Matches, Refusal, SessionLine, SessionView, ViewAt,
+    Matches, Refusal, SessionLine, SessionView, Shown, ViewAt,
 };
 
 use bytes::{Bytes, BytesMut};

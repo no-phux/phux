@@ -13,6 +13,7 @@ use super::super::ids::Alias;
 use super::super::layout::{LayoutNode, Stack};
 use super::super::map::Map;
 use super::super::model::External;
+use super::super::open::Open;
 use super::super::ops::Caller;
 use super::super::party::{ActsFor, Party, Reach};
 use super::super::record::{Detached, OnEnd, Why};
@@ -64,6 +65,7 @@ fn a_run(id: u64) -> Run {
         outcome: None,
         proc: None,
         stop: None,
+        why: None,
     }
 }
 
@@ -134,6 +136,7 @@ fn sound() -> Option<Model> {
         name: "one".to_owned(),
         lifetime: SessionLifetime::Persistent,
         awaiting: false,
+        place: None,
         tabs: vec![tab(1), tab(2)],
         view: 0,
         attrs: Attrs::default().into(),
@@ -187,6 +190,8 @@ fn sound() -> Option<Model> {
             }
             .into(),
             name: None,
+            tags: BTreeSet::new(),
+            notices: Open::default(),
             detached: (n > 3).then(|| Detached { why, since }.into()),
             bound_to: match n {
                 4 => Some(block(1)),

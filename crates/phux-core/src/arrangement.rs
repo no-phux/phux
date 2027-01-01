@@ -16,12 +16,7 @@ use thiserror::Error;
 
 use crate::keys::{ArrangementKey, FreshKeys, ResourceKey, Revision, SessionKey, WorkspaceKey};
 
-mod lock;
 mod slot;
-
-pub(crate) use lock::held_open;
-pub use lock::{locked_tab_closed_by, tab_label};
-pub use slot::carry_tabs;
 
 /// A node in a binary split tree whose leaves are `L`.
 ///
@@ -40,10 +35,7 @@ pub enum LayoutNode<L> {
         /// Fraction of the parent dimension given to `left`. Arrangement
         /// trees hold the open interval `(0.0, 1.0)`, which
         /// [`LayoutNode::split`] and [`LayoutNode::validate_ratios`]
-        /// enforce; the type does not. Client trees
-        /// (`phux_client_core::layout::LayoutNode`) also hold the banked
-        /// endpoints `0.0` and `1.0`, so they are never
-        /// validated.
+        /// enforce; the type does not.
         ratio: f32,
         /// Left (for [`SplitDir::Horizontal`]) or top child.
         left: Box<Self>,

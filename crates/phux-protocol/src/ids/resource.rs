@@ -1,11 +1,11 @@
 //! Resource identity: the server instance, satellite hosts, [`ResourceId`],
-//! [`ResourceKind`], and [`FrameId`].
+//! and [`ResourceKind`].
 
 /// The server's resource id space, 16 random bytes (`docs/protocol.md#commands-events-resources`,
 /// ADR-0109).
 ///
 /// Re-minted whenever the `ResourceId` allocator restarts, so
-/// `KILL_RESOURCE_IF` cannot land on a pane that merely reuses an id. Opaque;
+/// a late close cannot land on a pane that merely reuses an id. Opaque;
 /// distinct from `HELLO_OK.server_id`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ServerInstance([u8; 16]);
@@ -162,13 +162,6 @@ impl ResourceId {
     pub const fn is_local(&self) -> bool {
         matches!(self, Self::Local { .. })
     }
-
-    /// The link that shows this pane in a client: `phux://pane/@3`, or
-    /// `phux://pane/HOST/@3` for a satellite's pane.
-    #[must_use]
-    pub fn pane_link(&self) -> String {
-        format!("phux://pane/{self}")
-    }
 }
 
 impl Default for ResourceId {
@@ -286,8 +279,15 @@ impl ResourceKind {
     #[must_use]
     #[inline]
     pub const fn is_document(self) -> bool {
+        use crate::kinds::{Delivery, StreamContract};
         match crate::kinds::kind_spec(self) {
-            Some(spec) => spec.stream.delivers(crate::kinds::Delivery::WholeDocument),
+            Some(spec) => matches!(
+                spec.stream,
+                Some(StreamContract {
+                    delivery: Delivery::WholeDocument,
+                    ..
+                })
+            ),
             None => false,
         }
     }
@@ -325,38 +325,5 @@ impl core::fmt::Display for ResourceKind {
             Self::Unknown { tag } => write!(f, "unknown({tag})"),
             other => f.write_str(other.as_str()),
         }
-    }
-}
-
-/// Monotonic per-terminal frame id; `0` is the empty initial frame.
-#[derive(
-    Debug,
-    Clone,
-    Copy,
-    PartialEq,
-    Eq,
-    Hash,
-    PartialOrd,
-    Ord,
-    Default,
-    serde::Serialize,
-    serde::Deserialize,
-)]
-pub struct FrameId(pub u64);
-
-impl FrameId {
-    /// The empty initial frame, before any output.
-    pub const ZERO: Self = Self(0);
-
-    /// Advance to the next frame.
-    #[must_use]
-    pub const fn next(self) -> Self {
-        Self(self.0.wrapping_add(1))
-    }
-}
-
-impl core::fmt::Display for FrameId {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        write!(f, "FrameId({})", self.0)
     }
 }

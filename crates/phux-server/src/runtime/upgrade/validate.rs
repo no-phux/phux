@@ -11,15 +11,15 @@ use std::process::{Child, Command, ExitStatus, Output, Stdio};
 use std::time::{Duration, Instant};
 
 use phux_config::instance::{BuildKind, PROBE_BUILD_KIND_ENV, PROBE_UPGRADE_BLOB_ENV, build_kind};
+use phux_config::socket::{LINE_TWO_SOCKET, is_line_two};
 
-use super::{FdFlagsGuard, UPGRADE_SNAPSHOT_DIR, UPGRADE_SOURCE_EXE, UpgradeError};
-use crate::runtime::delegation;
-use crate::upgrade::blob::{PREFLIGHT_PASSED, StateBlob};
+use super::{UPGRADE_SNAPSHOT_DIR, UPGRADE_SOURCE_EXE, UpgradeError};
+use crate::upgrade::{PREFLIGHT_PASSED, SERVES_ANY_NAME, TAKES_STORE_LOCK};
 
 /// The most one probe may take. The server's runtime waits on it, so a hung
 /// candidate costs this much; a healthy one answers in moments, and only the
 /// blob preflight scales with the server, parsing every pane's scrollback.
-const PROBE_TIMEOUT: Duration = Duration::from_secs(30);
+pub(crate) const PROBE_TIMEOUT: Duration = Duration::from_secs(30);
 const PROBE_POLL: Duration = Duration::from_millis(5);
 /// How long a killed candidate has to be reaped before it is abandoned.
 const PROBE_REAP_GRACE: Duration = Duration::from_secs(2);
@@ -32,10 +32,11 @@ const MAX_PROBE_OUTPUT: u64 = 1024 * 1024;
 /// installed path cannot be swapped between copy and validation. Re-exec
 /// uses the installed path while it still matches: macOS Application
 /// Firewall allowlists by path, and a deleted tempfile never can be.
-pub(super) struct PinnedExecutable {
-    pub(super) path: PathBuf,
-    pub(super) source_path: PathBuf,
-    pub(super) dir: tempfile::TempDir,
+#[derive(Debug)]
+pub(crate) struct PinnedExecutable {
+    pub(crate) path: PathBuf,
+    pub(crate) source_path: PathBuf,
+    pub(crate) dir: tempfile::TempDir,
 }
 
 impl PinnedExecutable {
@@ -69,20 +70,6 @@ impl PinnedExecutable {
             source_path: path.to_path_buf(),
             dir,
         })
-    }
-
-    /// Path to `execve`: the installed source, so the running image is a
-    /// path operators can allowlist. The snapshot stays for validation; if
-    /// the source no longer matches, refuse rather than exec the tempfile.
-    pub(super) fn exec_path(&self) -> std::io::Result<&Path> {
-        if files_have_same_bytes(&self.source_path, &self.path)? {
-            Ok(self.source_path.as_path())
-        } else {
-            Err(std::io::Error::new(
-                std::io::ErrorKind::InvalidData,
-                "installed binary changed after validation; aborting upgrade so the old image keeps serving",
-            ))
-        }
     }
 }
 
@@ -134,7 +121,7 @@ pub(crate) fn cleanup_executable_snapshot(dir: Option<&Path>) {
 /// Pin and validate the replacement image before any descriptor flag changes.
 /// A broken replacement binary must leave the old process's descriptor policy
 /// untouched.
-pub(super) fn pin_validated_executable(
+pub(crate) fn pin_validated_executable(
     inherited_source: Option<&Path>,
 ) -> Result<PinnedExecutable, UpgradeError> {
     // An image upgraded from a pre-#1111 server inherited its
@@ -164,6 +151,8 @@ pub(crate) struct InheritedUpgradeEnv {
     pub(crate) snapshot_dir: Option<PathBuf>,
     /// The privacy statuses this process started with, before any re-exec.
     pub(crate) privacy_at_start: Option<String>,
+    /// The open file with the lock of the store, unless that is free.
+    pub(crate) store_lock: Option<RawFd>,
 }
 
 impl InheritedUpgradeEnv {
@@ -173,6 +162,7 @@ impl InheritedUpgradeEnv {
             source_exe: None,
             snapshot_dir: None,
             privacy_at_start: None,
+            store_lock: None,
         }
     }
 
@@ -183,6 +173,9 @@ impl InheritedUpgradeEnv {
             source_exe: std::env::var_os(UPGRADE_SOURCE_EXE).map(PathBuf::from),
             snapshot_dir: std::env::var_os(UPGRADE_SNAPSHOT_DIR).map(PathBuf::from),
             privacy_at_start: std::env::var(phux_resource::handoff_env::PRIVACY_AT_START_ENV).ok(),
+            store_lock: std::env::var(phux_resource::handoff_env::STORE_LOCK_ENV)
+                .ok()
+                .and_then(|fd| fd.parse().ok()),
         };
         for key in crate::upgrade::HANDOFF_ENV_VARS {
             if std::env::var_os(key).is_some() {
@@ -198,27 +191,6 @@ impl InheritedUpgradeEnv {
     }
 }
 
-/// Everything the re-exec'd image must inherit needs `FD_CLOEXEC` cleared: the
-/// blob, the listener, every descriptor a kind's cut carries (a Terminal's
-/// PTY master), and every delegated socket.
-pub(super) fn clear_inherited_cloexec(
-    blob_fd: RawFd,
-    listener_fd: RawFd,
-    blob: &StateBlob,
-    cuts: &[Box<dyn crate::runtime::upgrade::kinds::UpgradeCut>],
-) -> Result<FdFlagsGuard, UpgradeError> {
-    let mut fd_flags = FdFlagsGuard::new();
-    fd_flags.clear_cloexec(blob_fd)?;
-    fd_flags.clear_cloexec(listener_fd)?;
-    for fd in cuts.iter().flat_map(|cut| cut.inherited_fds(blob)) {
-        fd_flags.clear_cloexec(fd)?;
-    }
-    for delegation in &blob.delegations {
-        fd_flags.clear_cloexec(delegation::carried_fd(delegation))?;
-    }
-    Ok(fd_flags)
-}
-
 pub(super) fn validate_binary(exe: &Path) -> Result<(), UpgradeError> {
     probe_binary(exe, &["--version"])?;
     probe_binary(exe, &["config", "check"])?;
@@ -228,20 +200,36 @@ pub(super) fn validate_binary(exe: &Path) -> Result<(), UpgradeError> {
 /// Ask the candidate to read the staged blob, leaving the file rewound for
 /// the real resume. A resume failure kills every pane, so this is the check
 /// that matters most; a candidate that predates it ignores the variable,
-/// answers `--version`, and proceeds as upgrades always did.
-pub(super) fn preflight_blob(exe: &Path, blob: &mut File) -> Result<(), UpgradeError> {
-    let output = probe_output(
+/// answers `--version`, and proceeds as upgrades always did. Only one that
+/// says so goes on at a socket with a name of its person's own. Gives whether
+/// it takes over the lock of the store.
+pub(crate) fn preflight_blob(
+    exe: &Path,
+    socket: &Path,
+    blob: &mut File,
+    within: Duration,
+) -> Result<bool, UpgradeError> {
+    let output = probe_within(
         Command::new(exe)
             .arg("--version")
             .env(PROBE_UPGRADE_BLOB_ENV, "1"),
         Some(blob),
+        within,
     )?;
     blob.rewind()?;
     if output.status.success() {
-        if !String::from_utf8_lossy(&output.stdout).contains(PREFLIGHT_PASSED) {
+        let says = String::from_utf8_lossy(&output.stdout);
+        if !is_line_two(socket) && !says.contains(SERVES_ANY_NAME) {
+            return Err(UpgradeError::Validation(format!(
+                "{} serves no socket but one called `{LINE_TWO_SOCKET}`, and this server is on {}",
+                exe.display(),
+                socket.display()
+            )));
+        }
+        if !says.contains(PREFLIGHT_PASSED) {
             tracing::warn!("upgrade candidate predates the blob preflight; resuming unverified");
         }
-        return Ok(());
+        return Ok(says.contains(TAKES_STORE_LOCK));
     }
     Err(UpgradeError::Validation(format!(
         "{} cannot resume this server: {}",
@@ -467,9 +455,11 @@ fn probe_binary(exe: &Path, args: &[&str]) -> Result<(), UpgradeError> {
     }))
 }
 
-fn files_have_same_bytes(a: &Path, b: &Path) -> std::io::Result<bool> {
-    let mut fa = std::fs::File::open(a)?;
-    let mut fb = std::fs::File::open(b)?;
+/// Whether two files that were just opened are the same to the end.
+pub(crate) fn have_same_bytes(
+    mut fa: &std::fs::File,
+    mut fb: &std::fs::File,
+) -> std::io::Result<bool> {
     if fa.metadata()?.len() != fb.metadata()?.len() {
         return Ok(false);
     }

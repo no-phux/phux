@@ -19,10 +19,26 @@ thread_local! {
     static TEST_LOG: std::cell::RefCell<Option<AuditLog>> = const { std::cell::RefCell::new(None) };
 }
 
+/// The directory's name.
+const DIR: &str = "audit";
+
 /// Where this profile's audit log lives.
 #[must_use]
 pub fn default_dir() -> PathBuf {
-    crate::telemetry::state_dir().join("audit")
+    crate::telemetry::state_dir().join(DIR)
+}
+
+/// Where the server at `socket` keeps its log: one of 2.0 with its store, one of
+/// 1.x in this profile's state.
+#[must_use]
+pub fn dir_of(socket: &Path) -> PathBuf {
+    with_store(socket).unwrap_or_else(default_dir)
+}
+
+fn with_store(socket: &Path) -> Option<PathBuf> {
+    let two = Some(socket).filter(|socket| !phux_config::socket::is_line_one(socket))?;
+    let store = crate::server::dir_of(two).ok()?;
+    Some(store.join(DIR))
 }
 
 /// Start recording for this process (the server, once at startup) using the
@@ -34,7 +50,7 @@ pub fn init(dir: &Path) {
 
 /// Start recording for this process with `reads` controlling whether local
 /// owner reads fold into `command.summary` records.
-pub fn init_with_reads(dir: &Path, reads: AuditReads) {
+pub(crate) fn init_with_reads(dir: &Path, reads: AuditReads) {
     match AuditLog::open_with_reads(dir, reads) {
         Ok(log) => {
             *LOG.lock()
@@ -61,8 +77,15 @@ impl Recording {
     /// Start recording to [`default_dir`] with `reads` controlling whether
     /// local owner reads fold into `command.summary` records.
     #[must_use]
-    pub fn start_with_reads(reads: AuditReads) -> Self {
+    pub(crate) fn start_with_reads(reads: AuditReads) -> Self {
         init_with_reads(&default_dir(), reads);
+        Self(())
+    }
+
+    /// Start recording in `store`, a server's own directory.
+    #[must_use]
+    pub(crate) fn start_in(store: &Path, reads: AuditReads) -> Self {
+        init_with_reads(&store.join(DIR), reads);
         Self(())
     }
 }
@@ -81,17 +104,31 @@ pub fn shutdown() {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .take();
     if let Some(log) = log.as_mut() {
-        if let Err(error) = log.flush_summaries() {
-            failed(&error);
-        }
-        if let Err(error) = log.sync() {
+        settle(log);
+    }
+}
+
+/// Write what is still only counted, and go on: this process is about to
+/// become another program.
+pub(crate) fn write_out() {
+    let mut log = LOG
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(log) = log.as_mut() {
+        settle(log);
+    }
+}
+
+fn settle(log: &mut AuditLog) {
+    for written in [log.flush_summaries(), log.sync()] {
+        if let Err(error) = written {
             failed(&error);
         }
     }
 }
 
 /// Flush any folded local-read summaries whose minute window has closed.
-pub fn flush_due() {
+pub(crate) fn flush_due() {
     if !ENABLED.load(Ordering::Relaxed) {
         return;
     }
@@ -266,6 +303,11 @@ pub fn emit(
             detail,
         });
     }
+}
+
+/// Records this process could not write.
+pub(crate) fn write_failures() -> u64 {
+    crate::perf::AUDIT_WRITE_FAILURES.get()
 }
 
 fn failed(error: &io::Error) {

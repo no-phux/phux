@@ -146,11 +146,13 @@ impl World {
                     block,
                     run,
                     outcome,
+                    why: None,
                 },
                 Fate::Ask(_) if !there => Op::RunEnded {
                     block,
                     run,
                     outcome,
+                    why: None,
                 },
                 Fate::Ask(_) | Fate::Lost => Op::RunLost { block, run },
             };
@@ -184,6 +186,7 @@ impl World {
                     block,
                     run,
                     outcome,
+                    why: None,
                 },
             );
         }

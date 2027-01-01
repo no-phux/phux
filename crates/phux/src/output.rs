@@ -234,7 +234,7 @@ impl ColorWhen {
 /// parsed command line, so a usage error and `-h` honour it too.
 fn color_when() -> ColorWhen {
     static WHEN: std::sync::OnceLock<ColorWhen> = std::sync::OnceLock::new();
-    *WHEN.get_or_init(|| color_when_in(std::env::args_os().skip(1)))
+    *WHEN.get_or_init(|| color_when_in(crate::argv::argv().iter().skip(1).cloned()))
 }
 
 /// The last `--color WHEN` or `--color=WHEN` before `--`; `auto` when there
@@ -315,7 +315,7 @@ pub(crate) fn human_line(severity: Severity, args: fmt::Arguments<'_>, color: bo
 pub(crate) fn diagnostic(severity: Severity, args: fmt::Arguments<'_>) {
     // A refusal carries its remedies as trailing `hint: ` lines
     // (`phux_config::production::split_hints`); they print as hints.
-    let text = args.to_string();
+    let text = phux_protocol::text::plain_message(&args.to_string());
     let (message, hints) = phux_config::production::split_hints(&text);
     // Under `--json` the line waits to learn whether it is a failure.
     if machine::holding() && machine::hold(severity, message, &hints) {
@@ -330,9 +330,6 @@ fn print_diagnostic(severity: Severity, message: &str, hints: &[impl AsRef<str>]
     // Held lines printed after a `--json` success stay unstyled.
     let color = !machine::holding() && color_enabled(io::stderr().is_terminal());
     let line = human_line(severity, format_args!("{message}"), color);
-    // A `switch-host` successor that has not attached yet is still on the
-    // previous process's alt screen; the message belongs on the shell's.
-    phux_tui::attach::leave_inherited_alt_screen();
     let _ = writeln!(io::stderr().lock(), "{line}");
     for remedy in hints {
         print_hint(remedy.as_ref());
@@ -342,7 +339,7 @@ fn print_diagnostic(severity: Severity, message: &str, hints: &[impl AsRef<str>]
 /// Remedies may span lines, but every line is an unstyled hint. A line
 /// that already carries the `hint: ` marker is not marked twice.
 pub(crate) fn hint(args: fmt::Arguments<'_>) {
-    let text = args.to_string();
+    let text = phux_protocol::text::plain_message(&args.to_string());
     if machine::holding() && machine::hold_hint(&text) {
         return;
     }
@@ -350,7 +347,6 @@ pub(crate) fn hint(args: fmt::Arguments<'_>) {
 }
 
 fn print_hint(text: &str) {
-    phux_tui::attach::leave_inherited_alt_screen();
     let mut stderr = io::stderr().lock();
     for line in text.lines() {
         let line = line.trim_start();

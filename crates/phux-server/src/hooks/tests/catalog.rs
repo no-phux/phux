@@ -24,34 +24,6 @@ fn first_matching_config_entry_wins_and_consumes_the_event() {
     assert_eq!(runs[0].label, "hooks.pane-exit[1]");
 }
 
-#[test]
-fn plugin_events_match_on_name_only_and_all_fire() {
-    let hook = |on: &str, id: &str| PluginEventHook {
-        plugin_id: "p".to_owned(),
-        event_id: id.to_owned(),
-        on: on.to_owned(),
-        command: vec!["true".to_owned()],
-        plugin_root: PathBuf::from("/tmp"),
-    };
-    let catalog = HookCatalog {
-        config_hooks: BTreeMap::new(),
-        plugin_events: vec![
-            hook(AFTER_NEW_PANE, "a"),
-            hook(PANE_EXIT, "b"),
-            hook(AFTER_NEW_PANE, "c"),
-        ],
-    };
-    let event = HookEvent::new(AFTER_NEW_PANE, []);
-    let runs = matched_runs(&catalog, &event, None);
-    assert_eq!(runs.len(), 2, "both after-new-pane plugin hooks fire");
-    assert!(runs.iter().all(|run| {
-        run.spec
-            .env
-            .contains(&("PHUX_PLUGIN_ID".to_owned(), "p".to_owned()))
-    }));
-    assert_eq!(runs[0].spec.cwd.as_deref(), Some(Path::new("/tmp")));
-}
-
 fn write(path: &Path, contents: &str) {
     std::fs::create_dir_all(path.parent().expect("parent")).expect("mkdir");
     std::fs::write(path, contents).expect("write");

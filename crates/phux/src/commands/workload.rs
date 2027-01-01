@@ -1,7 +1,8 @@
 //! `phux workload` — the mTLS workload authority (ADR-0116,
 //! `docs/remote.md#who-can-connect`): `authority [--init|--rotate]`, `add-key` (enroll a
 //! certificate or sign a CSR, read from stdin or `--file`, never argv), `list`,
-//! `repair-paired`, `grant`/`ungrant` (one scope, no re-pair), `revoke`, and
+//! `repair-paired`, `grant`/`ungrant` (one scope, no re-pair), `renew` (a new key
+//! for the same credential), `revoke`, and
 //! `sync-managed` (an organization's credentials, as one document).
 //! Like `phux pair` these write the state directory directly; a running
 //! server sees the new registry generation on its next connection.
@@ -20,13 +21,10 @@ use super::json_err::{self, CliError, codes};
 
 mod add_key;
 mod registry;
+mod renew;
 
 use self::add_key::{AddKey, IssuedTo, add_key};
 use self::registry::{authority, change_scope, list, repair_paired, revoke, rotate, sync_managed};
-
-pub(crate) use self::add_key::{
-    IssuedTo as ShareIssuedTo, check_cert_out, read_material, write_issued,
-};
 
 /// Who an enrolled credential is for: `--principal`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -86,8 +84,8 @@ pub(crate) enum WorkloadAction {
         /// inventory, observe, create, bind, input, signal, organize,
         /// terminate, or `*`, and a selector is global, host, host:NAME,
         /// session:KEY, or resource:KEY (a record's full 26-character key,
-        /// the `key` of a `phux ls --json` row; session and pane ids
-        /// restart with the server, so `group:ID` and `terminal:ID` are
+        /// the `key` of a `phux ls --json` row; a session or pane number
+        /// is not a lasting name, so `group:ID` and `terminal:ID` are
         /// refused), or a control class: `page`, `window`, `display`, alone
         /// or as CLASS:HOST, the only selectors besides resource:KEY that
         /// let input reach a mirrored page, window or display, or let
@@ -179,6 +177,22 @@ pub(crate) enum WorkloadAction {
         #[usage(value_name = "VERBS@SELECTOR")]
         scope: String,
     },
+    /// Give a credential a new key, with the rights it has
+    ///
+    /// Reads PEM from stdin, in two steps, with the certificate that is
+    /// replaced at the end both times. A certificate signing request is
+    /// signed and the certificate printed; nothing changes yet. That
+    /// certificate then puts its key in the place of the old one: scopes, name
+    /// and kind stay, it lasts as long as the old one was made for, the old
+    /// key's connections end, and `list` and `revoke` know one credential, by
+    /// the new key's id. This is how `phux host renew` works over
+    /// ssh. A revoked credential is not renewed, nor one that came by a link
+    /// of `phux pair --only`: that takes a new link.
+    Renew {
+        /// The credential's `sha256:...` id from `phux workload list`.
+        #[usage(value_name = "CREDENTIAL_ID")]
+        credential_id: String,
+    },
     /// Revoke a credential: new connections are refused and live ones end
     ///
     /// A running server observes the registry write and closes every
@@ -260,6 +274,7 @@ pub(crate) fn run_action(action: WorkloadAction, json: bool) -> ExitCode {
             credential_id,
             scope,
         } => change_scope(&paths, &credential_id, &scope, false),
+        WorkloadAction::Renew { credential_id } => renew::renew(&paths, &credential_id),
         WorkloadAction::Revoke { credential_id } => revoke(&paths, &credential_id),
         WorkloadAction::SyncManaged { org, file } => sync_managed(&paths, &org, file.as_deref()),
     };
@@ -314,13 +329,17 @@ pub(crate) fn cli_error(error: &WorkloadError) -> CliError {
             "pass --scope VERBS@SELECTOR, for example --scope observe,input@host"
         }
         WorkloadError::InvalidShareGrant => {
-            "a share grant is read@share:NAME or rw@share:NAME/prefix; mint it with `phux share grant`"
+            "a share grant is read@share:NAME or rw@share:NAME/prefix"
         }
-        WorkloadError::InvalidShareExpiry => {
-            "a share grant expires within 12 hours; `phux share grant` takes --ttl, and --no-expiry is refused"
-        }
+        WorkloadError::InvalidShareExpiry => "a share grant expires within 12 hours",
         WorkloadError::UnstableSelector { .. } => {
-            "name a session or Terminal by its record key (session:<key> or resource:<key>, the `key` `phux ls --json` prints); session and Terminal ids restart with the server"
+            "name a session or Terminal by its record key (session:<key> or resource:<key>, the `key` `phux ls --json` prints); a session or pane number is not a lasting name"
+        }
+        WorkloadError::NotFound(id) if workload::is_canonical_credential_id(id) => {
+            "a renewed key has another id; `phux workload list` lists who gets in"
+        }
+        WorkloadError::CannotRenew(_) => {
+            "`phux host add` over ssh, or a new link, adds the computer anew"
         }
         WorkloadError::Insecure { .. } | WorkloadError::PartialPair { .. } => {
             "workload authority files are owner-only regular files in a directory only their owner can write"

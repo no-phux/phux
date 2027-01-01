@@ -1,7 +1,7 @@
 //! L1 resource lifecycle, command, and event frame bodies.
 
 use crate::ids::ResourceId;
-use crate::wire::frame::{CommandResult, MoveResult};
+use crate::wire::frame::CommandResult;
 
 tlv_body! {
     /// `SPAWN_RESOURCE` body fields (`docs/protocol.md#commands-events-resources`).
@@ -65,28 +65,6 @@ tlv_body! {
         pub const INSTANCE: u32 = 3;
         /// Optional `u8` replay flag, only beside `Ok`.
         pub const REPLAYED: u32 = 4;
-    }
-}
-
-tlv_body! {
-    /// `MOVE_RESOURCE` body fields (`docs/protocol.md#commands-events-resources`).
-    pub mod move_terminal for MoveResource => decode_move_terminal {
-        /// Correlating `request_id` (`u32`).
-        pub const REQUEST_ID: u32 = 1 => default request_id: u32;
-        /// The Terminal to re-parent (positional tagged union).
-        pub const TERMINAL: u32 = 2 => required terminal: ResourceId;
-        /// Terminal whose owning window becomes the destination (positional).
-        pub const OWNER_TERMINAL: u32 = 3 => required owner_terminal: ResourceId;
-    }
-}
-
-tlv_body! {
-    /// `RESOURCE_MOVED` body fields (`docs/protocol.md#commands-events-resources`).
-    pub mod terminal_moved for ResourceMoved => decode_terminal_moved {
-        /// Correlating `request_id` (`u32`).
-        pub const REQUEST_ID: u32 = 1 => default request_id: u32;
-        /// `MoveResult` tagged union (positional).
-        pub const RESULT: u32 = 2 => required result: MoveResult;
     }
 }
 

@@ -1,10 +1,10 @@
 //! Sessions, tabs and places.
 
 use phux_core::block::{
-    CloseTarget, Event, LayoutNode, Model, NewBlock, NewTab, Op, Place, PlaceAt, Reach, Record,
-    Refusal, Rule, Share, Side, Why,
+    Apart, CloseTarget, Delta, Event, LayoutNode, Model, NewBlock, NewTab, Op, Place, PlaceAt,
+    Reach, Record, Refusal, Rule, Share, Side, Why,
 };
-use phux_core::{Attrs, SessionLifetime, Verb};
+use phux_core::{Attrs, SessionKey, SessionLifetime, Verb};
 
 use super::host::{Host, LOCAL, beside, close, detached, new_block, new_tab, open, stack_of};
 use crate::support::{INTAKE, block_key, block_mut, leaf, row, rows, tab_key};
@@ -113,6 +113,79 @@ fn a_block_moves_between_sessions_in_one_commit() {
         .iter()
         .filter(|e| matches!(e, Event::Moved(_)));
     assert_eq!(moves.count(), 3);
+}
+
+fn listed(host: &Host) -> Vec<SessionKey> {
+    let mut all: Vec<_> = host
+        .model
+        .sessions()
+        .map(phux_core::block::Session::standing)
+        .collect();
+    all.sort_unstable();
+    all.into_iter().map(|(_, key)| key).collect()
+}
+
+const fn to(session: SessionKey, before: Option<SessionKey>) -> Op {
+    Op::SessionMove { session, before }
+}
+
+#[test]
+fn sessions_stand_where_people_put_them() {
+    let mut host = Host::new();
+    let one = host.work();
+    let two = host.session("two", SessionLifetime::Persistent, Vec::new());
+    assert_eq!(listed(&host), [INTAKE, one, two]);
+    let moved = host.ok(to(two, Some(one)));
+    let touched = moved.transition.deltas.iter();
+    let touched = touched.filter(|delta| matches!(delta, Delta::PutSession(_)));
+    assert_eq!(touched.count(), 1, "the others stay as they are");
+    let three = host.session("three", SessionLifetime::Persistent, Vec::new());
+    assert_eq!(
+        listed(&host),
+        [INTAKE, two, one, three],
+        "a new one is last"
+    );
+    host.ok(to(INTAKE, None));
+    assert_eq!(listed(&host), [two, one, three, INTAKE]);
+    // To where it stands, and in front of itself.
+    for op in [to(two, Some(one)), to(one, Some(one)), to(INTAKE, None)] {
+        assert!(host.ok(op).transition.deltas.is_empty());
+    }
+    let nowhere = SessionKey::from_bytes([9; 16]);
+    let refused = host.refused(to(one, Some(nowhere)));
+    assert_eq!(refused, Refusal::NotFound(Record::Session(nowhere)));
+    host.forbidden = vec![(Verb::Organize, Record::Host)];
+    let guest = host.refused(to(one, None));
+    assert!(matches!(guest, Refusal::Unauthorized { .. }), "{guest:?}");
+    host.forbidden.clear();
+    // Somebody else's rename does not keep a move from being undone.
+    let original = host.ok(to(three, Some(two))).operation;
+    host.ok(Op::SessionRename {
+        session: one,
+        name: "other".to_owned(),
+    });
+    // To undo a move is one as well.
+    host.forbidden = vec![(Verb::Organize, Record::Host)];
+    let guest = host.refused(Op::Undo { original });
+    assert!(matches!(guest, Refusal::Unauthorized { .. }), "{guest:?}");
+    host.forbidden.clear();
+    host.ok(Op::Undo { original });
+    assert_eq!(listed(&host), [two, one, three, INTAKE]);
+}
+
+#[test]
+fn sessions_make_room_where_no_rank_is_left() {
+    let mut host = Host::new();
+    let (a, last) = (host.work(), INTAKE);
+    let b = host.session("b", SessionLifetime::Persistent, Vec::new());
+    host.ok(to(last, None));
+    for turn in 0..40 {
+        // Always into the one gap in front of the last but one.
+        let (mover, other) = if turn % 2 == 0 { (a, b) } else { (b, a) };
+        host.ok(to(mover, Some(other)));
+        host.ok(to(mover, Some(last)));
+        assert_eq!(listed(&host), [other, mover, last], "turn {turn}");
+    }
 }
 
 #[test]
@@ -249,10 +322,10 @@ fn names_and_places_are_checked_before_anything_changes() {
         name: name.to_owned(),
     };
     assert_eq!(host.refused(named("intake")), Refusal::NameTaken(INTAKE));
-    assert_eq!(
-        host.refused(named("right")),
-        Refusal::NameReserved("right".to_owned())
-    );
+    for name in ["right", "a:b", "@7", "#x", "%claude", "=", "box/@7"] {
+        let no = Refusal::NameReserved(name.to_owned());
+        assert_eq!(host.refused(named(name)), no);
+    }
     assert!(matches!(host.refused(named(" ")), Refusal::Breaks(_)));
     let at = beside(loose, Side::Left);
     assert_eq!(
@@ -354,6 +427,7 @@ fn a_record_from_a_newer_build_is_closed_but_not_changed() {
         Op::BlockRename {
             block: one,
             name: None,
+            apart: None,
         },
         Op::SetReach {
             block: one,
@@ -457,4 +531,50 @@ fn a_tab_goes_where_it_is_told() {
     let tab = opened.reply.tabs[0];
     assert_eq!(host.model.session(session).unwrap().tabs[0], tab);
     assert_eq!(host.model.tab(tab).unwrap().name.as_deref(), Some("first"));
+}
+
+/// A name that only begins so is somebody's own.
+#[test]
+fn a_name_made_apart_is_known() {
+    for name in ["claude", "Claude", "claude-2", "claude-10"] {
+        assert!(Apart::makes("claude", name), "{name}");
+    }
+    for name in ["claude tests", "claude-", "claude-x", "claude2", "a-2", ""] {
+        assert!(!Apart::makes("claude", name), "{name}");
+    }
+}
+
+/// Two blocks of one name can't be told apart by it.
+#[test]
+fn a_block_is_named_apart_from_all_others() {
+    let mut host = Host::new();
+    let session = host.work();
+    let mut block = || host.block(new_tab(session));
+    let [a, b, c] = [block(), block(), block()];
+    let mut named = |block, name: &str, apart| {
+        let name = Some(name.to_owned());
+        host.ok(Op::BlockRename { block, name, apart });
+        host.model.block(block).unwrap().name.clone().unwrap()
+    };
+    let had = |had: &str| {
+        let had = Some(had.to_owned()).filter(|had| !had.is_empty());
+        Some(Apart { had })
+    };
+    assert_eq!(named(a, "claude", had("")), "claude");
+    assert_eq!(named(b, "claude", had("")), "claude-2");
+    assert_eq!(named(c, "Claude", had("")), "Claude-3");
+    // Each keeps its own, also when a lower one is free again.
+    assert_eq!(named(a, "codex", had("claude")), "codex");
+    assert_eq!(named(c, "claude", had("Claude-3")), "Claude-3");
+    assert_eq!(named(a, "claude", had("codex")), "claude");
+    // A person may call two alike. The next one to be named apart leaves.
+    assert_eq!(named(a, "claude-2", None), "claude-2");
+    assert_eq!(named(b, "claude", had("claude-2")), "claude");
+    // This is no number.
+    assert_eq!(named(a, "claude-x", None), "claude-x");
+    assert_eq!(named(a, "claude", had("claude-x")), "claude-2");
+    // What somebody else chose stays, however late it came.
+    assert_eq!(named(a, "mine", None), "mine");
+    assert_eq!(named(a, "claude", had("claude-2")), "mine");
+    assert_eq!(named(a, "claude", had("")), "mine");
 }

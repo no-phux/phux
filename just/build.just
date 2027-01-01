@@ -20,7 +20,7 @@ gc *ARGS: worktree-claim
 # Build the developer executables (debug).
 [group('build')]
 build: worktree-claim
-    {{ cargo_build }} build --locked -p phux -p phux-mcp
+    {{ cargo_build }} build --locked -p phux
 
 
 # Build every workspace target, including test harnesses, examples and benches.
@@ -32,7 +32,7 @@ build-all: worktree-claim
 # Release executables with full LTO.
 [group('build')]
 build-release: worktree-claim
-    {{ cargo_build }} build --locked -p phux -p phux-mcp --release
+    {{ cargo_build }} build --locked -p phux --release
 
 
 # Build the current checkout and atomically install its developer binaries.
@@ -45,14 +45,14 @@ build-release: worktree-claim
 install-dev: worktree-claim
     #!/usr/bin/env bash
     set -euo pipefail
-    {{ cargo_build }} build -p phux -p phux-mcp
+    {{ cargo_build }} build -p phux
     install_dir="${CARGO_HOME:-$HOME/.cargo}/bin"
     mkdir -p "$install_dir"
     install -m 755 target/debug/phux "$install_dir/.phux.new"
-    install -m 755 target/debug/phux-mcp "$install_dir/.phux-mcp.new"
+    install -m 755 packaging/phux-mcp "$install_dir/.phux-mcp.new"
     # macOS: one privacy identity across rebuilds. Sign the staged copies, never
     # the installed files a running server is using.
-    bash packaging/sign-dev-macos.sh "$install_dir/.phux.new" "$install_dir/.phux-mcp.new"
+    bash packaging/sign-dev-macos.sh "$install_dir/.phux.new"
     mv -f "$install_dir/.phux.new" "$install_dir/phux"
     mv -f "$install_dir/.phux-mcp.new" "$install_dir/phux-mcp"
     echo "installed development binaries to $install_dir"

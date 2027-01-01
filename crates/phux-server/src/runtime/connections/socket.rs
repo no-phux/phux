@@ -169,16 +169,15 @@ const STALE_PROBE_RETRY: std::time::Duration = std::time::Duration::from_millis(
 
 /// Handle the case where `socket_path` already exists. If something accepts a
 /// connection on it within the probe budget, treat it as live and refuse to
-/// start. Otherwise unlink the stale entry so `bind` can succeed. Callers hold
-/// the [`SocketLock`] first, so no lock-holding server can be behind it.
+/// start. Otherwise unlink the stale entry so `bind` can succeed; what is no
+/// socket stays, and is an error. Callers hold the [`SocketLock`] first, so no
+/// lock-holding server can be behind it.
 pub(crate) async fn handle_existing_socket(socket_path: &Path) -> Result<(), ServerError> {
     let metadata = match std::fs::symlink_metadata(socket_path) {
         Ok(m) => m,
         Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(()),
         Err(err) => return Err(ServerError::Io(err)),
     };
-    // Anything sitting in the way — socket, file, symlink — gets probed and
-    // either rejected or removed.
     for attempt in 0..STALE_PROBE_ATTEMPTS {
         if attempt > 0 {
             tokio::time::sleep(STALE_PROBE_RETRY).await;
@@ -194,13 +193,14 @@ pub(crate) async fn handle_existing_socket(socket_path: &Path) -> Result<(), Ser
         file_type = ?metadata.file_type(),
         "removing stale socket entry",
     );
-    std::fs::remove_file(socket_path).map_err(ServerError::Io)?;
+    phux_config::socket::unlink_socket(socket_path)?;
     Ok(())
 }
 
 /// How long [`SocketLock::acquire`] waits for another server to let go:
 /// long enough for a restart's old image to finish exiting.
-const SOCKET_LOCK_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
+const SOCKET_LOCK_WAIT: std::time::Duration =
+    std::time::Duration::from_millis(if cfg!(test) { 100 } else { 3000 });
 
 /// The exclusive `flock` on [`phux_config::socket::server_lock_path`], held
 /// for the server's lifetime: one server per socket path, and what client
@@ -239,39 +239,6 @@ impl SocketLock {
                 Err(errno) => return Err(errno.into()),
             }
         }
-    }
-}
-
-/// The `(device, inode)` of the entry at `path`, if it can be stat'd.
-pub(in crate::runtime) fn socket_identity(path: &Path) -> Option<(u64, u64)> {
-    use std::os::unix::fs::MetadataExt as _;
-    std::fs::symlink_metadata(path)
-        .ok()
-        .map(|meta| (meta.dev(), meta.ino()))
-}
-
-/// Unlink `path` only when it still resolves to the socket this server bound.
-/// Unprovable ownership leaves the entry: a stale file is reaped by the next
-/// stale probe, but deleting a live server's socket strands it.
-pub(in crate::runtime) fn unlink_socket_if_ours(path: &Path, bound: Option<(u64, u64)>) {
-    let Some(bound) = bound else {
-        return;
-    };
-    match socket_identity(path) {
-        Some(current) if current == bound => {
-            if let Err(err) = std::fs::remove_file(path)
-                && err.kind() != io::ErrorKind::NotFound
-            {
-                warn!(path = %path.display(), error = %err, "failed to unlink socket");
-            }
-        }
-        Some(_) => {
-            warn!(
-                path = %path.display(),
-                "socket path now belongs to another server; leaving it in place",
-            );
-        }
-        None => {}
     }
 }
 

@@ -124,7 +124,7 @@ async fn wss_with_a_configured_ca_looks_up_the_client_certificate_like_quic() {
     );
 }
 
-/// A share link (`docs/remote.md#sharing-a-session-read-only`) needs no
+/// A share link needs no
 /// client certificate on a CA-verifying WSS listener: a browser has none.
 /// It is admitted as itself, with its bearer kept for live revocation.
 #[tokio::test]
@@ -139,7 +139,8 @@ async fn wss_admits_a_share_link_without_a_certificate() -> Result<(), Box<dyn s
     let tokens = dir.path().join("tokens.json");
     let key = phux_protocol::ids::SessionKey::new([7; 16]).ok_or("a nonzero key")?;
     let expires_at = jiff::Timestamp::now() + jiff::SignedDuration::from_hours(1);
-    let minted = crate::auth::mint_share_link(&tokens, &key, expires_at)?;
+    let minted =
+        crate::auth::mint_share_link(&tokens, crate::auth::LinkTo::Session(key), expires_at)?;
     let ca = crate::workload::authority_certificate(&paths.ca_cert)?.into();
     let acceptor =
         crate::transport::tls::acceptor_from_pem_with_client_ca(&leaf, &leaf_key, Some(&ca))?;

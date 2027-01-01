@@ -162,8 +162,8 @@ pub struct SpawnResource {
     /// [`SpawnResult::Replayed`]. Needs
     /// [`ServerFeature::SpawnIdempotency`](crate::caps::ServerFeature::SpawnIdempotency).
     pub idempotency_key: Option<IdempotencyKey>,
-    /// What input to a document controls (field 18,
-    /// `docs/resource-kinds.md#authority`); `None` takes input from the
+    /// What input to a document controls (field 18); `None`
+    /// takes input from the
     /// owner socket only. An older server ignores it, which is `None`.
     pub control: Option<super::ControlClass>,
 }
@@ -261,6 +261,9 @@ pub enum AttachTarget {
     /// Look up a session by name; create one if no such session exists.
     CreateIfMissing {
         /// Name for the new session (also used to match an existing one).
+        /// Empty asks for the session [`Self::Last`] joins, or when there is
+        /// none for a first one, with the name and command the server's config
+        /// gives. Older servers refuse it with `SESSION_NOT_FOUND`.
         name: String,
         /// Initial command to run in the seed pane, if creation occurs.
         command: Option<Vec<String>>,
@@ -400,28 +403,4 @@ impl SpawnResult {
     pub const fn is_replayed(&self) -> bool {
         matches!(self, Self::Replayed { .. })
     }
-}
-
-/// Why a move was refused.
-#[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum MoveError {
-    /// The move was refused or failed; carries a diagnostic.
-    MoveFailed(String),
-    /// A satellite-tagged Terminal was named; moves are local-only.
-    UnsupportedSatelliteRoute,
-    /// A result this build cannot read, kept verbatim: a newer server's
-    /// error tag, a `MoveResult` tag no 1.0 build defines, or a payload this
-    /// build cannot decode. Whether the move happened is not stated.
-    Unknown(crate::wire::UnreadableResult),
-}
-
-/// The `RESOURCE_MOVED` result; the id is stable across a move.
-#[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum MoveResult {
-    /// The moved Terminal's identifier (stable across the move).
-    Ok(ResourceId),
-    /// Structured failure; see [`MoveError`].
-    Err(MoveError),
 }

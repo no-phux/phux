@@ -71,29 +71,6 @@ pub fn parse_note(bytes: &[u8]) -> Option<Note> {
     (!note.title.is_empty()).then_some(note)
 }
 
-/// Most notes a `phux.note-history/v1` record holds.
-pub const NOTE_HISTORY_LEN: usize = 5;
-
-/// The `phux.note-history/v1` record: a pane's last notes, oldest first.
-#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct NoteHistory {
-    /// Oldest first.
-    pub notes: Vec<Note>,
-}
-
-impl NoteHistory {
-    /// Add `note` as the newest: it replaces the note with its id, and the
-    /// oldest go past [`NOTE_HISTORY_LEN`].
-    pub fn push(&mut self, note: Note) {
-        if let Some(id) = &note.id {
-            self.notes.retain(|held| held.id.as_ref() != Some(id));
-        }
-        self.notes.push(note);
-        let excess = self.notes.len().saturating_sub(NOTE_HISTORY_LEN);
-        self.notes.drain(..excess);
-    }
-}
-
 fn clean(text: &str) -> String {
     let flat: String = text
         .chars()
@@ -131,28 +108,5 @@ mod tests {
         assert_eq!(parse_note(huge.as_bytes()), None);
         let blank_id = parse_note(br#"{"title":"t","id":" \u0007 "}"#);
         assert_eq!(blank_id.map(|n| n.id), Some(None));
-    }
-
-    #[test]
-    fn history_keeps_the_last_few_and_one_per_id() {
-        let note = |title: &str, id: Option<&str>| Note {
-            level: NoteLevel::Info,
-            title: title.to_owned(),
-            body: None,
-            at: 0,
-            notify: false,
-            id: id.map(str::to_owned),
-        };
-        let mut history = NoteHistory::default();
-        history.push(note("build 10%", Some("build")));
-        history.push(note("hello", None));
-        history.push(note("hello", None));
-        history.push(note("build done", Some("build")));
-        let titles = |h: &NoteHistory| h.notes.iter().map(|n| n.title.clone()).collect::<Vec<_>>();
-        assert_eq!(titles(&history), ["hello", "hello", "build done"]);
-        for n in 0..NOTE_HISTORY_LEN {
-            history.push(note(&n.to_string(), None));
-        }
-        assert_eq!(titles(&history), ["0", "1", "2", "3", "4"]);
     }
 }

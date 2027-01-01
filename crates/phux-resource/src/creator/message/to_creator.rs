@@ -17,6 +17,7 @@ use crate::creator::input::Input;
 use crate::creator::linked::Start;
 use crate::creator::output::OpenView;
 use crate::creator::port::{Announced, Gone, RunAnswer, RunAt};
+use crate::creator::tag::Tag;
 use crate::creator::values::{Refused, Size, Stop};
 
 /// What core says to a creator.
@@ -65,6 +66,14 @@ pub enum ToCreator {
         /// The options.
         #[serde(with = "crate::creator::text::opaque")]
         saved: Opaque,
+        /// What an earlier run of the block left with `block_keep`. It may say
+        /// how to go on.
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            with = "crate::creator::text::opaque_or_none"
+        )]
+        kept: Option<Opaque>,
     },
     /// An answer to `run_resumed`. Every one gets this.
     RunAnswered {
@@ -100,13 +109,29 @@ pub enum ToCreator {
         /// The input. One with an operation is answered with `input_taken`.
         input: Input,
     },
-    /// A new size.
+    /// A new size, and once after each `run_resumed` and each announcement that
+    /// takes a run back, for who has been away.
     BlockResize {
         /// The run.
         #[serde(flatten)]
         at: RunAt,
         /// The size.
         size: Size,
+    },
+    /// Whether anyone looks at an output, on every change and once after each
+    /// start, `run_resumed` and announcement that takes a run back.
+    ///
+    /// Nobody looking stops no run and no work: only drawing for nobody does.
+    /// Once somebody looks again, show what is true then. A method that reads
+    /// is answered from that too, for whoever uses it needs no view.
+    BlockWatched {
+        /// The run.
+        #[serde(flatten)]
+        at: RunAt,
+        /// The output.
+        output: Tag,
+        /// Whether.
+        watched: bool,
     },
     /// Use a method that changes nothing. Answered with `block_result`.
     BlockRead(Asked),
@@ -143,9 +168,13 @@ pub enum ToCreator {
         #[serde(flatten)]
         at: RunAt,
     },
-    /// Stop. Answered with `block_ended` when it has. Also sent when the
-    /// server stops for good; one that only replaces itself says nothing and
-    /// the connection drops.
+    /// Stop. Answered with `block_ended` when it has.
+    ///
+    /// Also sent when the server stops for good, for every run that does not
+    /// live elsewhere ([`EndsWith`](phux_core::block::EndsWith)). One that is
+    /// replaced, or killed, says nothing and the connection drops. Another may
+    /// follow it at once, so such a run is kept for 30 seconds and ends after
+    /// them.
     BlockStop {
         /// The run.
         #[serde(flatten)]

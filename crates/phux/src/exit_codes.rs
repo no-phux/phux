@@ -1,6 +1,6 @@
 //! The canonical exit-code table, rendered by `phux help exit-codes` and
-//! `docs/reference/exit-codes.md`. Verbs exit 0, 1, or 2; selector paths add 3
-//! (partial view); a server that never answers is 4; `wait` adds 124; `run` and plugin actions add 125 (`run`
+//! `docs/reference/exit-codes.md`. Verbs exit 0, 1, or 2; a server that
+//! never answers is 4; `wait` adds 124; `run` and plugin actions add 125 (`run`
 //! otherwise mirrors the child's code). Call sites use these consts so the
 //! table and the behavior cannot drift.
 
@@ -14,12 +14,6 @@ pub(crate) const EXIT_FAILURE: u8 = 1;
 /// Usage error (clap's own code for a bad invocation), or the server
 /// refused the request.
 pub(crate) const EXIT_USAGE: u8 = 2;
-
-/// The selector was resolved against a partial view of the fleet (a
-/// federation satellite was unreachable) — distinct from
-/// [`EXIT_FAILURE`] so a script can branch: retry is right for 3 and
-/// wrong for 1. See `commands::partial`.
-pub(crate) const EXIT_PARTIAL_VIEW: u8 = 3;
 
 /// The server did not answer within `PHUX_TIMEOUT`, or a remote host never
 /// answered the dial — distinct from [`EXIT_FAILURE`] so a script can tell
@@ -89,14 +83,6 @@ pub(crate) const EXIT_CODES: &[ExitCodeSpec] = &[
     ExitCodeSpec {
         code: EXIT_USAGE,
         lines: &["Usage error, or the server refused the request."],
-    },
-    ExitCodeSpec {
-        code: EXIT_PARTIAL_VIEW,
-        lines: &[
-            "Unanswerable: the selector was resolved against a partial view",
-            "of the fleet (a federation satellite was unreachable). Retry",
-            "once the link is back — unlike 1, the target may exist.",
-        ],
     },
     ExitCodeSpec {
         code: EXIT_UNREACHABLE,

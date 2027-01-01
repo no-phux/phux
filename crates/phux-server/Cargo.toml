@@ -14,17 +14,8 @@ authors.workspace = true
 workspace = true
 
 [features]
-# Builds the `#[ignore]`d `stress` storms. Only `just stress` runs them, so
-# the default test build skips compiling and linking that binary.
-stress = []
-# Builds the `#[ignore]`d `perf` wall-clock gates, which only `just e2e` runs.
-measure = []
-# `policy::testing::FnPolicy`, a scripted HELLO engine for other crates'
-# live-server tests. Never enabled by a runtime dependency.
+# `server::measured`, for the benches. Never enabled by a runtime dependency.
 testing = []
-# Compiles the unfinished 2.0 code in beside 1.x. It changes nothing that runs,
-# and no release turns it on.
-line2 = ["phux-protocol/line2"]
 
 
 [dependencies]
@@ -34,6 +25,8 @@ phux-core.workspace = true
 phux-resource.workspace = true
 phux-agent-session.workspace = true
 phux-agent-rules.workspace = true
+# Agents that are talked with through their own APIs.
+phux-talk.workspace = true
 # Terminal operations only: this contract cannot link a VT or PTY implementation.
 phux-terminal-api.workspace = true
 # ssh-agent key fingerprints, as `ssh-add -l` prints them.
@@ -76,8 +69,6 @@ phux-perf.workspace = true
 # Typed checkout methods run the shared Git module on the checkout a
 # Terminal is in.
 phux-git.workspace = true
-# `openat(O_NOFOLLOW)` publish of a share file.
-phux-beneath.workspace = true
 # `FuturesUnordered` for concurrent per-pane attach snapshots.
 futures-util = { version = "0.3", default-features = false, features = ["std", "sink"] }
 # WebSocket transport; TLS is terminated by rustls below, not by tungstenite.
@@ -95,9 +86,6 @@ subtle = "2"
 getrandom = "0.4"
 sha2 = "0.11"
 hex = "0.4"
-# Share `grep`. `regex` is linear-time. Already in Cargo.lock via
-# `phux-client` and `phux-agent-rules`; this names that crate.
-regex = "1"
 # Ed25519 signatures on audit records (`docs/security.md#audit-log`); already locked
 # through rustls and rcgen, so nothing new enters Cargo.lock.
 ring = "0.17"
@@ -117,7 +105,7 @@ quinn.workspace = true
 phux-dial = { workspace = true, features = ["provision", "iroh"] }
 iroh.workspace = true
 # Upgrade handoff `FD_CLOEXEC` flags, credential store locks, and cwd checks.
-rustix = { version = "1.1", default-features = false, features = ["std", "fs", "process"] }
+rustix = { version = "1.1", default-features = false, features = ["std", "fs", "net", "process"] }
 # The upgrade blob travels in an anonymous temp file.
 tempfile.workspace = true
 # The organization store (ADR-0162): sessions, resources, arrangements, and
@@ -133,17 +121,12 @@ proptest.workspace = true
 # Terminal fixtures for the host's own tests.
 phux-terminal = { workspace = true, features = ["test-support"] }
 phux-terminal-api = { workspace = true, features = ["test-support"] }
-phux-agent-session = { workspace = true, features = ["test-support"] }
 # Instruction-count guard. Not a default feature: `cargo test` does not build benches.
 iai-callgrind.workspace = true
 # `test-util`: paused time for tick and deadline tests.
 tokio = { workspace = true, features = ["test-util"] }
 # Tests drive the native engine the client kernel uses.
 phux-client-core = { workspace = true, features = ["native-engine"] }
-# Kitty replay for the image-resync tests.
-phux-vt = { workspace = true, features = ["kitty"] }
-# Shared integration-test scaffolding, built once as an rlib.
-phux-server-testkit.workspace = true
 # Checks that the creator registry keeps its side of the contract.
 phux-creator-kit = { path = "../phux-creator-kit" }
 # `testing` adds `DropProxy` for the send-window tests. `relay`: the relay
@@ -152,32 +135,20 @@ phux-creator-kit = { path = "../phux-creator-kit" }
 phux-dial = { workspace = true, features = ["relay", "testing"] }
 
 [[test]]
-name = "stress"
-path = "tests/stress/main.rs"
-required-features = ["stress"]
-
-[[test]]
 name = "creators"
 path = "tests/creators/main.rs"
-required-features = ["line2"]
 
 [[test]]
 name = "store2"
 path = "tests/store2/main.rs"
-required-features = ["line2"]
 
 [[test]]
-name = "edge2"
-path = "tests/edge2/main.rs"
-required-features = ["line2"]
-
-[[test]]
-name = "perf"
-path = "tests/perf/main.rs"
-required-features = ["measure"]
+name = "edge"
+path = "tests/edge/main.rs"
 
 # Callgrind instruction counts for the hot paths. No Criterion feature:
 # `cargo bench -p phux-server --bench icount` builds this alone.
 [[bench]]
 name = "icount"
 harness = false
+required-features = ["testing"]

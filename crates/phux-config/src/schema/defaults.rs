@@ -69,6 +69,11 @@ pub struct DefaultsCfg {
     #[serde(rename = "browser-shim")]
     pub browser_shim: Option<bool>,
 
+    /// The older place for the browser that shows web pages in panes on this
+    /// machine, and arguments for it. It counts while `command` under
+    /// `[plugin-settings."com.phux.browser"]` says nothing, and is the same.
+    pub browser: Option<Vec<String>>,
+
     /// Whether a Terminal spawned without `retain_secs` stays in the
     /// inventory, exited, after its process exits.
     #[serde(rename = "retain-on-exit")]
@@ -176,6 +181,7 @@ impl Default for DefaultsCfg {
             event_journal_bytes: DEFAULT_EVENT_JOURNAL_BYTES,
             shell_integration: false,
             browser_shim: None,
+            browser: None,
             retain_on_exit: false,
             retain_on_exit_secs: DEFAULT_RETAIN_ON_EXIT_SECS,
             retain_on_exit_max_secs: DEFAULT_RETAIN_ON_EXIT_MAX_SECS,
@@ -204,14 +210,6 @@ impl DefaultsCfg {
     #[must_use]
     pub const fn scrollback_limits(&self) -> ScrollbackLimits {
         ScrollbackLimits::new(self.history_limit, self.history_bytes)
-    }
-
-    /// Where new panes and sessions start under `cwd-inheritance = "fixed"`
-    /// (`fixed-cwd`, else `$HOME`); `None` under any other policy.
-    #[must_use]
-    pub fn fixed_start_dir(&self) -> Option<std::path::PathBuf> {
-        (self.cwd_inheritance == CwdInheritance::Fixed)
-            .then(|| crate::theme::expand_home(self.fixed_cwd.as_deref().unwrap_or("~/")))
     }
 }
 
@@ -330,17 +328,4 @@ pub enum KeepAwake {
     WhileAgentsWork,
     /// For as long as the server runs.
     Always,
-}
-
-impl KeepAwake {
-    /// Global metadata key a client writes to switch the running server's
-    /// mode until it restarts; the value is the mode as a JSON string
-    /// (`"always"`). Unset, the server follows `defaults.keep-awake`.
-    pub const MODE_KEY: &str = "phux.keep-awake.mode/v1";
-
-    /// Global metadata key of the server's keep-awake state, published while
-    /// the mode is not `off`: `{"state": "on" | "idle" | "unavailable",
-    /// "working": N, "mode": "while-agents-work" | "always"}`;
-    /// `unavailable` means the inhibitor is wanted but could not be held.
-    pub const STATUS_KEY: &str = "phux.keep-awake/v1";
 }

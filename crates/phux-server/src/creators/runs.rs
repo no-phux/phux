@@ -5,7 +5,7 @@ use phux_core::block::{
 };
 use phux_core::{ProcIdentity, Stamp};
 use phux_resource::creator::{
-    Contributed, Gone, GoneWhy, RunAnswer, RunAt, Start, StartFailed, ToCreator,
+    Contributed, Gone, GoneWhy, RunAnswer, RunAt, Start, StartFailed, ToCreator, status_line,
 };
 
 use super::ask::Wait;
@@ -22,7 +22,7 @@ impl<K: Keep, A: Around> Registry<K, A> {
             return;
         };
         let opening = self.openings.remove(&key);
-        match self.start_of(at, opening.unwrap_or_default()) {
+        match self.start_of(id, at, opening.unwrap_or_default()) {
             Ok(start) => {
                 let generation = at.generation;
                 let start = Box::new(start);
@@ -40,6 +40,7 @@ impl<K: Keep, A: Around> Registry<K, A> {
                     block: key,
                     run,
                     outcome,
+                    why: status_line(&failed.why),
                 };
                 drop(self.change(&Caller::server(), op, &[], Beside::default(), now));
                 self.waits.started(id, at, Err(failed));
@@ -47,15 +48,20 @@ impl<K: Keep, A: Around> Registry<K, A> {
         }
     }
 
-    fn start_of(&mut self, at: RunAt, opening: Opening) -> Result<Start, String> {
+    fn start_of(&mut self, id: ConnId, at: RunAt, opening: Opening) -> Result<Start, String> {
         let gone = "how to start it is not on record";
         let payload = self.keep.payload(at.block);
         let payload = payload.map_err(|error| error.to_string())?.ok_or(gone)?;
+        let payload = self.around.starts_with(at.block, payload);
         let access = self.around.access(at.block, at.run);
         let block = self.model.block(at.block).ok_or(gone)?;
         let made_by = &block.made_by;
+        let declared = self.registration(id).map(|of| &of.declaration);
+        let flavor = declared.and_then(|declared| declared.flavor(base_of(block)));
+        let uses_keys = flavor.is_some_and(|flavor| flavor.uses_ssh_keys);
         Ok(Start {
             block: self.here(at.block),
+            alias: Some(block.alias),
             run: at.run,
             flavor: base_of(block).clone(),
             contributed: made_by.from.clone().map(|from| Contributed {
@@ -67,6 +73,7 @@ impl<K: Keep, A: Around> Registry<K, A> {
             size: opening.size,
             hints: opening.hints,
             access,
+            ssh_keys: self.ssh_agent.clone().filter(|_| uses_keys),
         })
     }
 
@@ -84,7 +91,11 @@ impl<K: Keep, A: Around> Registry<K, A> {
             return resumed.map(|_| ());
         }
         let answer = resumed.as_ref().map_or(RunAnswer::Over, Clone::clone);
+        let is_kept = matches!(answer, RunAnswer::Kept { .. });
         self.say(id, ToCreator::RunAnswered { at, answer });
+        if is_kept {
+            self.around.news(super::News::Resumed(at));
+        }
         self.answered(at.block);
         self.deliver_stops(id);
         resumed.map(|_| ())
@@ -104,10 +115,16 @@ impl<K: Keep, A: Around> Registry<K, A> {
             return Ok(RunAnswer::Over);
         };
         self.is_own(id, at.block)?;
-        let run = block.run.as_ref().filter(|run| run.id == at.run);
-        let Some(run) = run.filter(|run| run.state.may_be_running()) else {
+        let Some(run) = block.run.as_ref().filter(|run| run.id == at.run) else {
             return Ok(RunAnswer::Over);
         };
+        if !run.state.may_be_running() {
+            let conn = self.conns.get_mut(&id);
+            if let Some(own) = conn.and_then(|conn| conn.registered.as_mut()) {
+                own.shows.insert(at.block, at.run);
+            }
+            return Ok(RunAnswer::Over);
+        }
         let is_known = run.generation == at.generation
             && is_open(run.state)
             && run.state != RunState::Starting;
@@ -380,6 +397,7 @@ impl<K: Keep, A: Around> Registry<K, A> {
             block,
             run,
             outcome,
+            why: None,
         });
         self.change(&Caller::server(), op, &[], Beside::default(), now)?;
         if let Some(stop) = self

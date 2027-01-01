@@ -18,35 +18,40 @@ Learn more:
   phux help exit-codes     Exit statuses, for scripts
 ";
 
-/// The `phux help targets` topic: the selector grammar every TARGET-taking
-/// verb shares. The sigils are the ones `selector::Selector` parses; the
-/// help-inventory test that walks the parser keeps this list honest.
+/// The `phux help targets` topic: the grammar every TARGET-taking verb shares,
+/// which is that of `phux_protocol::v2::words::Target`. A help-inventory test
+/// keeps this list honest.
 const TARGETS_HELP: &str = "\
 TARGETS
   A TARGET names what a verb acts on. Every verb that takes one
   (kill, snapshot, send-keys, paste, run, wait, watch, resize, tag,
   take, give, signal, ask) reads the same grammar:
 
-  name              A session by name             phux snapshot work
-  name:T            Tab T of a session            phux kill work:1
-  name:T.P          Pane P of tab T               phux send-keys work:1.0 C-c
+  name              A session or a pane by name   phux snapshot work
+  name:TAB          A tab by its name             phux kill work:logs
   @N                A pane by id (`phux ls`)      phux run @7 \"cargo test\"
   host/@N           A pane on another machine     phux snapshot edge/@7
   #tag              Every pane carrying a tag     phux kill #build
-  %agent            The pane an agent runs in     phux wait %reviewer
-  ^key              A session or pane by key      phux kill ^3f9a2c
-  .                 The focused pane              phux signal . kill
+  %name             A pane or an agent by name    phux wait %reviewer
+  ^key              What has this key             phux kill ^3fga2c
+  self              The pane you type this in     phux tag add self mine
+  starter           The pane that opened it       phux snapshot starter
+  left, right, ...  What is beside it, or above   phux snapshot right
+                    or below
+  phux://...        A link to one of these        phux snapshot phux://pane/@7
 
   A #tag reaches every pane carrying it in kill, tag, send-keys and
   paste. A verb that reads or drives one pane (snapshot, run, wait, ...)
   refuses a tag that matches several, naming them, so pick one by @N.
-  `=` is reserved: it means the attached view's focus history, which a
-  headless caller does not have, so the verbs refuse it and say so.
-  Tab and pane numbers count from zero; a tab name works in place of T.
-  A unique pane label set with rename also works as label or session:label.
-  Session and tab names take precedence. If several panes match a label,
-  qualify it by session or address one by @N.
-  A key prefix (`phux ls -l` shows keys) needs six or more digits. A
+  `.` is the same as self, and `=` is refused.
+  A tab has no number. One without a name has its key, as sessions and
+  panes do: `phux ls -l` shows keys, and six characters of one are enough.
+  A link is phux://pane/ before @N, or phux://session/ before a name.
+  HOST/ before @N or a name is that pane or session of a linked machine
+  or of a computer in `phux host ls`; a linked one goes first. To type,
+  close or change on a computer you added, use HOST/@N, not a name.
+  A name set with rename works as name or %name. A session of that name
+  goes first. If several panes have it, address one by @N. A
   name that is also a registered host (`phux host ls`) dials that host
   from `phux attach`; pass `--socket` to force the local reading.
 ";
@@ -84,7 +89,7 @@ REMOTE
 
   Examples:
     phux ls --remote me@mini
-    phux kill --remote me@mini work:1
+    phux kill --remote me@mini work:logs
     phux host add me@mini
 ";
 
@@ -102,7 +107,6 @@ Start here:\n  \
   phux send-keys TARGET K  Send input to a pane\n  \
   phux host add me@HOST    Reach another machine over ssh\n  \
   phux agent list          See agents and their current state\n  \
-  phux api list            Discover the connected server's public operations\n  \
   phux --skill             Teach an agent how to drive phux\n\n\
 Run `phux help all` for every command, `phux --help` for more help,\n\
 or `phux <command> --help` for details.\n";

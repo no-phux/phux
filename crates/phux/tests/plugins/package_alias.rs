@@ -44,7 +44,7 @@ fn builtin_list_and_inspect_verify_selector_at_logical_owner_through_symlink_sto
 }
 
 #[test]
-fn list_keeps_original_manifest_label_and_escapes_version_controls_in_text() {
+fn list_keeps_the_manifest_label_and_prints_no_control_characters() {
     let home = TestHome::new();
     let root = home
         .config_toml()
@@ -69,5 +69,5 @@ fn list_keeps_original_manifest_label_and_escapes_version_controls_in_text() {
     let output = home.run_ok(&["plugin", "list"]);
     assert!(!output.contains('\u{1b}'));
     assert!(!output.contains('\u{7}'));
-    assert!(output.contains("\\u001b"));
+    assert!(output.contains("example.relative 0.1.0]52;test"));
 }

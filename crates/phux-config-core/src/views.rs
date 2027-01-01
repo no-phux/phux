@@ -277,12 +277,6 @@ impl ViewSpec {
     pub fn groups_by(&self, level: Level) -> bool {
         self.group.contains(&level)
     }
-
-    /// The name to show: the title, else `name`.
-    #[must_use]
-    pub fn title_or<'a>(&'a self, name: &'a str) -> &'a str {
-        self.title.as_deref().unwrap_or(name)
-    }
 }
 
 type Make = fn() -> ViewSpec;

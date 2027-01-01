@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use phux_core::block::{CreatorName, Facts, FlavorName, Opaque, PluginId};
+use phux_core::block::{BlockKey, CreatorName, Facts, FlavorName, Opaque, PluginId};
 use phux_protocol::kinds::{Verb, Verbs};
 use phux_protocol::wire::frame::ControlClass;
 use serde::{Deserialize, Serialize};
@@ -71,6 +71,11 @@ pub struct Flavor {
     /// Input formats it accepts. Empty: nothing can be typed into it.
     #[serde(default)]
     pub input: Vec<Tag>,
+    /// What typing into one takes, and holding its keyboard. It names more
+    /// than the permission to type when that reaches more than its own block,
+    /// such as a page with the person's logins.
+    #[serde(default = "typing")]
+    pub input_need: Need,
     /// What can be asked of a block of this flavor. Another flavor may have a
     /// method of the same name that takes another permission: a click in a
     /// window is not a click on the whole display.
@@ -82,6 +87,14 @@ pub struct Flavor {
     /// What its size counts.
     #[serde(default)]
     pub size: SizeUnit,
+    /// Whether what is started may use the ssh keys that people lend this
+    /// server. It is told where in [`Start::ssh_keys`](super::Start).
+    #[serde(default)]
+    pub uses_ssh_keys: bool,
+    /// Whether its creator sees which program reads the input, so that input
+    /// can be [for that program alone](super::Input::for_reader).
+    #[serde(default)]
+    pub knows_reader: bool,
     /// What core's rules need to know.
     pub facts: Facts,
 }
@@ -92,6 +105,10 @@ const fn yes() -> bool {
 
 const fn create() -> Need {
     Need::of(&[Verb::Create])
+}
+
+const fn typing() -> Need {
+    Need::of(&[Verb::Input])
 }
 
 /// A flavor a plugin adds to a creator that takes them.
@@ -212,9 +229,20 @@ pub struct MethodSpec {
     pub need: Need,
     /// Whether it drives the block the way typing does. Then it is refused
     /// while someone else holds the block's input, and it counts as
-    /// activity.
+    /// activity. A block that is a part of another ([`Flavor::is_part`]) has
+    /// no input of its own: there it is that of the other one.
     #[serde(default)]
     pub drives: bool,
+    /// Which argument names another block, and what a caller needs there. Its
+    /// creator is told which block that is in [`super::Call::names`], and
+    /// takes it from nowhere else.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub names: Option<BlockArg>,
+    /// Whether it changes the session that the block is in, or makes something
+    /// there. A caller then needs [`Self::needs`] on that session: who has only
+    /// the block may not call it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub on_session: bool,
     /// JSON Schema text for the arguments.
     #[serde(default)]
     pub args_schema: Option<String>,
@@ -237,6 +265,36 @@ impl MethodSpec {
             Effect::Read => self.need.verbs,
             Effect::Write | Effect::Dangerous => self.need.verbs.union(Verbs::of(&[Verb::Input])),
         }
+    }
+}
+
+/// An argument that names a block of this server by its key. The arguments of
+/// such a method are a JSON object.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BlockArg {
+    /// The name of the argument.
+    pub arg: Tag,
+    /// What a caller needs on that block.
+    pub need: Need,
+    /// Whether the creator may bind its block to that one while the call is
+    /// out ([`super::CreatorPort::rebind`]). A caller has to be allowed to
+    /// arrange both.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ties: bool,
+}
+
+impl BlockArg {
+    /// The block that these arguments name.
+    ///
+    /// # Errors
+    ///
+    /// They name none.
+    pub fn read(&self, args: &Opaque) -> Result<BlockKey, Refused> {
+        let args: serde_json::Value = serde_json::from_slice(&args.bytes)
+            .map_err(|why| Refused::new(format!("the arguments are not JSON: {why}")))?;
+        let key = args.get(self.arg.as_str()).and_then(|key| key.as_str());
+        let key = key.and_then(|key| key.parse().ok());
+        key.ok_or_else(|| Refused::new(format!("{} has to be the key of a block", self.arg)))
     }
 }
 
@@ -315,9 +373,26 @@ impl Flavor {
         self.events.iter().find(|event| event.name == *name)
     }
 
-    /// Whether anything drives a block of this flavor: input, or a method.
+    /// Whether a block of this flavor may ask a person something: one that
+    /// converses, one that people type into, whose program may, or one that is
+    /// there only bound to another, which asks for that.
+    #[must_use]
+    pub const fn may_ask(&self) -> bool {
+        self.facts.converses || self.facts.controllable || self.facts.needs_binding
+    }
+
+    /// Whether a block of this flavor is no more than a part of the one that it
+    /// is bound to: it is in no tab.
+    #[must_use]
+    pub const fn is_part(&self) -> bool {
+        self.facts.needs_binding && !self.facts.placeable
+    }
+
+    /// Whether anything drives a block of this flavor: input, or a method. The
+    /// methods of a part drive what it is a part of.
     #[must_use]
     pub fn is_driven(&self) -> bool {
-        !self.input.is_empty() || self.methods.iter().any(|method| method.drives)
+        let has_driver = || self.methods.iter().any(|method| method.drives);
+        !self.input.is_empty() || (!self.is_part() && has_driver())
     }
 }

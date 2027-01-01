@@ -10,7 +10,6 @@ use std::fs::File;
 use std::io::{self, BufRead, Read, Write};
 use std::process::ExitCode;
 
-use phux_client_core::ask::PICK_ID_PREFIX;
 use phux_protocol::text::{plain_answer, plain_answers};
 use rustix::termios::{self, LocalModes, OptionalActions};
 
@@ -192,7 +191,7 @@ pub(crate) fn run(args: crate::commands::PickArgs) -> ExitCode {
     };
     let in_pane =
         std::env::var_os(crate::environment::TERMINAL_ID_ENV).is_some_and(|v| !v.is_empty());
-    let id = format!("{PICK_ID_PREFIX}{}", std::process::id());
+    let id = format!("pick-{}", std::process::id());
     let ask = in_pane.then(|| ask_title(&id, &prompt, &items));
     match pick_on(&mut tty, &prompt, &items, ask.as_deref()) {
         Ok(Step::Picked(item)) => {

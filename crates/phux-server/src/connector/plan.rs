@@ -58,7 +58,7 @@ pub enum ConnectorError {
 ///
 /// No DNS or file I/O occurs here. That keeps startup deterministic while the
 /// supervisor still re-reads rotating token files on every attempt.
-pub fn plan_connectors(
+pub(crate) fn plan_connectors(
     entries: &[phux_config::ConnectorConfigEntry],
 ) -> Result<Vec<ConnectorSpec>, ConnectorError> {
     entries.iter().map(plan_connector).collect()

@@ -19,40 +19,22 @@ path = "src/main.rs"
 # Integration tests still build it and receive `CARGO_BIN_EXE_phux`.
 test = false
 
-[[bin]]
-# The unfinished 2.0 server (`phux_server::server2`). No release builds it.
-name = "phux2-server"
-path = "src/bin/phux2-server.rs"
-required-features = ["line2"]
-test = false
-
-# A 2.0 session in this terminal, just as unfinished.
-[[bin]]
-name = "phux2-attach"
-path = "src/bin/phux2-attach.rs"
-required-features = ["line2"]
-test = false
-
 [[test]]
-name = "server2"
-path = "tests/server2/main.rs"
-required-features = ["line2"]
+name = "server"
+path = "tests/server/main.rs"
 
 [features]
-decision-inbox = ["phux-work/decision-inbox", "phux-lua/decision-inbox", "phux-tui/decision-inbox"]
-# The unfinished 2.0: `phux preview-upgrade`, `phux2-server` and
-# `phux2-attach`. No release turns it on yet.
-line2 = ["phux-server/line2", "phux-protocol/line2", "phux-client/line2", "phux-tui/line2"]
 
 [dependencies]
-# Offline fleet attestations use dedicated keys, never terminal credentials.
-ed25519-dalek = "3"
-getrandom = "0.4"
+# `phux share link` comes to its own link as a browser does, to say whether it opens.
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "logging"] }
+webpki-roots = "1"
 hex = "0.4"
 # Native ANSI tokens only; output.rs owns the styling policy.
 anstyle = "1.0"
 phux-protocol.workspace = true
 phux-core.workspace = true
+bytes.workspace = true
 # `snapshot --format vt` decodes the server's base64 rendered capture.
 base64.workspace = true
 # Defaults are controlled by this executable's feature forwarding below.
@@ -62,15 +44,11 @@ phux-terminal.workspace = true
 phux-terminal-api.workspace = true
 # `phux agent explain` evaluates detection manifests with no daemon running.
 phux-agent-rules.workspace = true
-# Durable SDK owner; the daemon-managed guardian outlives native viewers.
-phux-agent-host.workspace = true
 phux-client.workspace = true
-# `archive import --plan` prints the shared host/directory/project lines.
-phux-client-core.workspace = true
-# The attach loop's reconnect cadence is the client runtime's ladder.
+# `film` draws terminals; `archive import --plan` prints the shared lines.
+phux-client-core = { workspace = true, features = ["native-engine"] }
+# The way to a server: dialing, sign-in, pairing, forwards.
 phux-client-runtime = { workspace = true, features = ["iroh"] }
-# The reference TUI (`phux attach`, `phux snapshot --render`).
-phux-tui.workspace = true
 # In-process performance telemetry: `phux perf` renders a `PerfReport`.
 phux-perf.workspace = true
 phux-config.workspace = true
@@ -78,14 +56,23 @@ phux-config.workspace = true
 phux-design.workspace = true
 # `phux agent surface standing` exits once `phux update` replaced its binary.
 phux-resource.workspace = true
-# `phux mission`: the mission documents and the work store's keeper and client.
+# `phux mail` and `phux claim`: the work store's keeper and client.
 phux-work.workspace = true
 phux-plugin.workspace = true
 phux-lua.workspace = true
+# `phux mcp`, which `phux-mcp` also starts.
+phux-mcp.workspace = true
 # `phux agent usage`: the plan-usage collector.
 phux-usage.workspace = true
 # `phux agent tree|surface|page|doc|app`: the producers the verbs run.
-phux-producer.workspace = true
+# `phux creator page`: browser pages on the server.
+phux-document.workspace = true
+phux-page.workspace = true
+# `phux creator window`: programs with windows on the server.
+phux-window.workspace = true
+# `phux share`: folders as blocks of the server.
+phux-share.workspace = true
+phux-chat.workspace = true
 # `phux doctor` probes its own listener through the dial stack real clients
 # use; `relay` is the reference relay behind `phux relay` and `phux pair`.
 phux-dial = { workspace = true, features = ["relay"] }
@@ -96,6 +83,8 @@ phux-record.workspace = true
 usage.workspace = true
 # `phux pair --qr` renders the pairing connect-link as a scannable terminal QR.
 qrcode.workspace = true
+# How wide a table cell is on a terminal.
+unicode-width.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 # `phux config show` renders the effective merged config table as TOML.
@@ -108,6 +97,10 @@ sha2 = "0.11"
 # `phux status` renders the server's up-since wall-clock timestamp.
 jiff.workspace = true
 tokio.workspace = true
+# `phux web`: the secret, and the connection of a page.
+getrandom = "0.4"
+futures-util = { version = "0.3", default-features = false, features = ["std", "sink"] }
+tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
 tracing.workspace = true
 # Provider-native session ids.
 uuid.workspace = true
@@ -115,24 +108,20 @@ uuid.workspace = true
 # terminal. `termios`: `phux play` clears OPOST and ECHO on its own PTY.
 rustix = { version = "1.1", default-features = false, features = ["std", "process", "termios", "fs"] }
 # Direct spawn for event handlers; no ENOEXEC shell fallback.
-nix = { version = "0.31", default-features = false, features = ["process", "signal"] }
+nix = { version = "0.31", default-features = false, features = ["process", "signal", "user"] }
 
 [dev-dependencies]
-phux-frozen.workspace = true
+# The 1.x server that a person may still have.
+phux-old-server.workspace = true
+# The stores of published 1.x servers.
+phux-frozen = { workspace = true, features = ["sqlite"] }
 # `testing`: the scripted `FnPolicy` HELLO engine for the live-server tests.
 phux-server = { path = "../phux-server", default-features = false, features = ["testing"] }
-# Creators to ask and to be asked, for the 2.0 server's tests.
+# Creators to ask and to be asked, for the server's tests.
 phux-creator-kit = { path = "../phux-creator-kit" }
 tokio-util = { version = "0.7", default-features = false, features = ["rt"] }
-# The one scripted server (`phux_client::testkit`); dev-only.
-phux-client = { workspace = true, features = ["testkit"] }
-# The cell-projection conformance test drives `ReplicaWalk` through its test seam.
-phux-tui = { workspace = true, features = ["testkit"] }
-# Command-level wire mocks encode framed replies with `BytesMut`.
+# Command-level wire mocks, and the server tests, encode frames with `BytesMut`.
 bytes.workspace = true
-# The WebSocket HELLO test serves a WebSocket handshake.
-futures-util = { version = "0.3", default-features = false, features = ["std", "sink"] }
-tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
 # The PTY e2e suites run the real `phux attach` in a pseudoterminal and read
 # what it paints through a libghostty oracle.
 portable-pty.workspace = true
@@ -145,10 +134,9 @@ tempfile.workspace = true
 libc = "0.2"
 # The `phux workload` e2e generates a client key and CSR as an outside workload would.
 rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem"] }
-# Validates `phux mission --json` against the committed JSON Schema; the
-# default features pull an HTTP resolver this schema does not use.
+# Validates documents against the published JSON Schemas; the default features pull an HTTP resolver this schema does not use.
 jsonschema = { version = "0.60", default-features = false }
-# Read-only inspection of the work store while the keeper holds its lock.
+# Writes the store of phux 1.x that `phux mission import` reads.
 rusqlite.workspace = true
 # The update tests sign fake releases as minisign does (Ed25519 over BLAKE2b-512).
 ring = "0.17"

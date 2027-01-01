@@ -25,6 +25,12 @@ pub struct Input {
     /// [`InputVerdict::NotTaken`].
     #[serde(default)]
     pub quiet_ms: Option<u32>,
+    /// Take it only while the program of this name reads there, after any wait
+    /// for quiet and right before it is delivered. Otherwise it is
+    /// [`InputVerdict::NoReader`]. Only a flavor that
+    /// [knows its reader](super::Flavor::knows_reader) is sent one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub for_reader: Option<String>,
 }
 
 /// What a piece of input is, which decides whether someone is typing and who
@@ -60,6 +66,11 @@ pub enum InputVerdict {
     /// None of it was: there was no room, or nobody to give it to. It may be
     /// sent again.
     NotTaken,
+    /// None of it was: the program it was for does not read there now.
+    NoReader {
+        /// The program that it was for.
+        name: String,
+    },
     /// Some of it may have been. It is never sent again.
     Unknown,
 }

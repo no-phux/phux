@@ -9,16 +9,18 @@
 
 use libghostty_vt::Terminal;
 use libghostty_vt::effect::{
-    ClipboardWrite, DesktopNotification, OnBell, OnClipboardWrite, OnDesktopNotification,
-    OnProgramStatus, OnProgressReport, OnPtyWrite, OnSemanticPrompt, OnSize, ProgramStatus,
-    ProgressReport, Replied, SemanticPrompt,
+    ClipboardWrite, DesktopNotification, OnBell, OnClipboardWrite, OnColorScheme,
+    OnDesktopNotification, OnProgramStatus, OnProgressReport, OnPtyWrite, OnSemanticPrompt, OnSize,
+    ProgramStatus, ProgressReport, Replied, SemanticPrompt,
 };
-use libghostty_vt::report::SizeReportSize;
+use libghostty_vt::report::{ColorScheme, SizeReportSize};
 
 /// A reply to the PTY (DA, mode and status queries, and similar).
 pub type PtyWriteFn = Box<dyn for<'t> FnMut(&'t [u8])>;
 /// The answer to an XTWINOPS size query, or `None` to report nothing.
 pub type SizeFn = Box<dyn FnMut() -> Option<SizeReportSize>>;
+/// The answer to `CSI ? 996 n`, whether the colours are light or dark.
+pub type ColorSchemeFn = Box<dyn FnMut(&Terminal<'_>) -> Option<ColorScheme>>;
 /// A clipboard write, which must be answered before returning.
 pub type ClipboardWriteFn = Box<dyn for<'t> FnMut(ClipboardWrite<'t>) -> Replied>;
 /// An OSC 133 semantic prompt step.
@@ -39,6 +41,8 @@ pub struct EffectHandlers {
     pub bell: Option<Box<dyn FnMut()>>,
     /// [`OnSize`].
     pub size: Option<SizeFn>,
+    /// [`OnColorScheme`].
+    pub color_scheme: Option<ColorSchemeFn>,
     /// [`OnClipboardWrite`].
     pub clipboard_write: Option<ClipboardWriteFn>,
     /// [`OnSemanticPrompt`].
@@ -57,6 +61,7 @@ impl std::fmt::Debug for EffectHandlers {
             .field("pty_write", &self.pty_write.is_some())
             .field("bell", &self.bell.is_some())
             .field("size", &self.size.is_some())
+            .field("color_scheme", &self.color_scheme.is_some())
             .field("clipboard_write", &self.clipboard_write.is_some())
             .field("semantic_prompt", &self.semantic_prompt.is_some())
             .field("progress_report", &self.progress_report.is_some())
@@ -92,6 +97,7 @@ fn register(
         pty_write,
         bell,
         size,
+        color_scheme,
         clipboard_write,
         semantic_prompt,
         progress_report,
@@ -102,6 +108,7 @@ fn register(
         pty_write.is_some(),
         bell.is_some(),
         size.is_some(),
+        color_scheme.is_some(),
         clipboard_write.is_some(),
         semantic_prompt.is_some(),
         progress_report.is_some(),
@@ -113,6 +120,7 @@ fn register(
         pty_write,
         bell,
         size,
+        color_scheme,
         clipboard_write,
         semantic_prompt,
         progress_report,
@@ -127,6 +135,9 @@ fn register(
     }
     if size {
         effects = effects.with_on_size()?;
+    }
+    if color_scheme {
+        effects = effects.with_on_color_scheme()?;
     }
     if clipboard_write {
         effects = effects.with_on_clipboard_write()?;
@@ -165,6 +176,12 @@ impl OnBell for EffectHandlers {
 impl OnSize for EffectHandlers {
     fn on_size(&mut self, _terminal: &Terminal<'_>) -> Option<SizeReportSize> {
         self.size.as_mut().and_then(|f| f())
+    }
+}
+
+impl OnColorScheme for EffectHandlers {
+    fn on_color_scheme(&mut self, terminal: &Terminal<'_>) -> Option<ColorScheme> {
+        self.color_scheme.as_mut().and_then(|f| f(terminal))
     }
 }
 

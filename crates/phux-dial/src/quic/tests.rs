@@ -115,6 +115,21 @@ async fn dial_and_get_closed(code: u32, reason: &'static [u8]) -> DialError {
     classified
 }
 
+/// The refusal may come before the client has opened its stream.
+#[test]
+fn a_refusal_before_the_stream_is_one_too() {
+    let refused = not_opened(&application_close(AUTH_FAILED_CODE, b"unauthorized"));
+    assert!(
+        matches!(refused, DialError::AuthRefused(ref why) if why == "unauthorized"),
+        "got {refused:?}"
+    );
+    let other = not_opened(&application_close(0, b"bye"));
+    assert!(
+        matches!(other, DialError::Connect(ref why) if why.starts_with("open QUIC stream: ")),
+        "got {other:?}"
+    );
+}
+
 #[tokio::test]
 async fn refused_token_surfaces_auth_close_not_connection_lost() {
     let classified = dial_and_get_closed(AUTH_FAILED_CODE, b"unauthorized").await;

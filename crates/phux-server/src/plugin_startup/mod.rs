@@ -4,7 +4,7 @@
 //! process-group leader. The task starts after the accept loop is polling,
 //! including on an upgrade resume, and it is stopped before the `LocalSet`
 //! drops, before `execve` in an upgrade, and when a plugin is disabled.
-//! Sidecars are not part of the upgrade `StateBlob`.
+//! Sidecars are not part of what an upgrade hands over.
 
 mod backoff;
 mod cloexec;
@@ -12,7 +12,6 @@ mod exit_watch;
 pub(crate) use exit_watch::watch_exit;
 mod gate;
 mod observation;
-pub(crate) use observation::bounded_reason;
 mod plan;
 mod reap;
 mod rotate;
@@ -22,14 +21,16 @@ mod supervise;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
-use crate::state::SharedState;
+use crate::hooks::HookDispatcher;
 
+pub(crate) use plan::StartupCatalog;
 pub(crate) use plan::catalog_from_plugins;
-pub use plan::{StartupCatalog, StartupSpec};
+pub(crate) use spawn::Owner;
 use supervise::Cmd;
 
 /// How the supervisor re-reads `[[plugins]]` on a config-reload doorbell.
@@ -59,13 +60,16 @@ impl PluginStartupSource {
 pub struct PluginStartupConfig {
     /// Catalog at process start. A reload replaces it from [`Self::reload`].
     pub catalog: StartupCatalog,
-    /// Profile state directory. Logs, pidfiles, and `PHUX_PLUGIN_STATE` live
-    /// under `plugin-startup/` here. Lifecycle lines append to
-    /// `plugin-runs.jsonl` in this directory. Canonical plugin state lives
-    /// under `plugin-state/` and is also exported as `PHUX_PLUGIN_STATE_ROOT`;
-    /// the legacy per-sidecar `PHUX_PLUGIN_STATE` mapping is unchanged.
-    /// The bounded local activation observation is a sibling profile file.
+    /// The server's state directory. Logs and pidfiles live under
+    /// `plugin-startup/` here, and the bounded activation observation beside it.
     pub state_dir: PathBuf,
+    /// The profile's state directory, which is the same one for most servers.
+    /// Clients run actions and panes with it too, so here is what a plugin
+    /// keeps, and `plugin-runs.jsonl` with every run.
+    ///
+    /// A plugin has `plugin-state/` (`PHUX_PLUGIN_STATE_ROOT`), and for each
+    /// sidecar the legacy `PHUX_PLUGIN_STATE` under `plugin-startup/`.
+    pub profile: PathBuf,
     /// Re-read on the config-reload doorbell. `None` keeps the start catalog.
     pub reload: Option<PluginStartupSource>,
 }
@@ -81,7 +85,7 @@ impl PluginStartupConfig {
             return fallback;
         }
         let mut hooks = self.catalog.hooks.clone().unwrap_or(fallback);
-        if observation::prepare_catalog(&self.catalog, &self.state_dir).is_err() {
+        if observation::prepare_catalog(&self.catalog, &self.profile).is_err() {
             hooks.plugin_events.clear();
         }
         hooks
@@ -92,7 +96,7 @@ impl PluginStartupConfig {
 ///
 /// The reload closure re-reads `config_path` the same way startup did.
 #[must_use]
-pub fn config_from(
+pub(crate) fn config_from(
     config_path: &Path,
     plugins: &[phux_config::plugin::PluginConfigEntry],
     state_dir: &Path,
@@ -110,6 +114,7 @@ pub fn config_from(
     PluginStartupConfig {
         catalog,
         state_dir: state_dir.to_path_buf(),
+        profile: state_dir.to_path_buf(),
         reload: Some(PluginStartupSource::new(move || {
             let cfg = phux_config::loader::load_from(&path).map_err(|err| err.to_string())?;
             let mut catalog = plan::prepare_catalog(&path, &cfg.plugins)?;
@@ -123,8 +128,7 @@ pub fn config_from(
     }
 }
 
-/// Handle stored on the server so upgrade and config reload can reach the
-/// supervisor without waiting on it while holding the state lock.
+/// How an upgrade and a config reload reach the supervisor.
 #[derive(Clone, Debug)]
 pub(crate) struct StartupHandle {
     tx: mpsc::UnboundedSender<Cmd>,
@@ -144,13 +148,12 @@ impl StartupHandle {
     }
 
     /// Stop every sidecar and wait until the grace has finished.
-    pub(crate) async fn pause(&self) {
+    pub(crate) async fn pause(&self, grace: Duration) {
         let (tx, rx) = oneshot::channel();
-        if self.tx.send(Cmd::Pause(tx)).is_err() {
+        if self.tx.send(Cmd::Pause(grace, tx)).is_err() {
             return;
         }
-        let _ =
-            tokio::time::timeout(stop::STOP_GRACE + std::time::Duration::from_secs(3), rx).await;
+        let _ = tokio::time::timeout(grace + Duration::from_secs(3), rx).await;
     }
 
     /// Start the catalog again after [`Self::pause`], if upgrade did not exec.
@@ -159,51 +162,32 @@ impl StartupHandle {
     }
 }
 
-/// Spawn the supervisor on the current `LocalSet` and store its handle.
+/// Takes the programs of a catalog that counts from now on, which are started
+/// when they are wanted.
+pub(crate) type Offer = Box<dyn Fn(&StartupCatalog)>;
+
+/// Spawn the supervisor on the current `LocalSet`. It also swaps the catalog of
+/// `hooks` on a reload, and gives it to `offer`. `incarnation` names this server
+/// process in the report.
 /// The caller awaits the join handle before dropping the `LocalSet`, after
 /// the root token is cancelled, so the grace period finishes first.
 pub(crate) fn install(
-    state: &SharedState,
     cfg: PluginStartupConfig,
     socket: PathBuf,
+    incarnation: Vec<u8>,
+    hooks: Option<HookDispatcher>,
+    offer: Offer,
     root: CancellationToken,
-) -> tokio::task::JoinHandle<()> {
+) -> (StartupHandle, tokio::task::JoinHandle<()>) {
     let (tx, rx) = mpsc::unbounded_channel();
-    let incarnation =
-        state.with(|server| server.lifecycle().server_incarnation().as_bytes().to_vec());
     let observation = observation::ObservationWriter::shared(&cfg.state_dir, &socket, incarnation);
-    let hooks = state.with(|server| server.hook_dispatcher().cloned());
-    state.with_mut(|server| {
-        server.set_plugin_startup(StartupHandle {
-            tx,
-            observation: observation.clone(),
-        });
-    });
-    tokio::task::spawn_local(async move {
-        supervise::run(rx, cfg, socket, root, observation, hooks).await;
-    })
-}
 
-/// Stop sidecars before upgrade `exec`. No-op when none are supervised.
-pub(crate) async fn pause(state: &SharedState) {
-    let handle = state.with(|server| server.plugin_startup().cloned());
-    if let Some(handle) = handle {
-        handle.pause().await;
-    }
-}
-
-/// Start sidecars again after a failed upgrade prepare or exec.
-pub(crate) fn resume(state: &SharedState) {
-    if let Some(handle) = state.with(|server| server.plugin_startup().cloned()) {
-        handle.resume();
-    }
-}
-
-/// Queue a reconcile from the config-reload doorbell.
-pub(crate) fn request_reload(state: &SharedState) {
-    if let Some(handle) = state.with(|server| server.plugin_startup().cloned()) {
-        handle.request_reload();
-    }
+    let handle = StartupHandle {
+        tx,
+        observation: observation.clone(),
+    };
+    let task = supervise::run(rx, cfg, socket, root, observation, hooks, offer);
+    (handle, tokio::task::spawn_local(task))
 }
 
 #[cfg(test)]

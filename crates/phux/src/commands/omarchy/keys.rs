@@ -8,7 +8,8 @@ use std::process::ExitCode;
 use phux_config::KeybindingsCfg;
 use phux_config::loader as config_loader;
 use phux_config::plugin::actions as plugin_actions;
-use phux_tui::render::overlay::which_key::legend;
+
+use crate::actions::legend::legend;
 
 pub(super) fn print() -> Result<ExitCode, String> {
     let cfg = config_loader::load().map_err(|err| err.to_string())?;

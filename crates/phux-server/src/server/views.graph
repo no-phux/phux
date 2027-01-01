@@ -1,0 +1,6532 @@
+# @generated: blood run . in blood/model
+closed O:1 C:2 W:3
+waits C:4 W:5 D:6 A:7
+closed O:8 C:9 W:10
+closed O:11 C:10 W:12
+waits C:13 W:14 D:15 A:16
+0,p0 C:17 W:18 R:19 U:20
+waits C:21 W:5 P:22
+waits C:15 P:23
+waits C:24 W:14 D:25 A:26
+closed O:27 C:28 W:29
+closed O:30 C:29 W:31
+waits C:32 W:33 D:34 A:35
+closed O:36 C:31
+waits C:37 W:38 D:39 A:40
+1,p1 C:41 W:42 R:43 U:44
+waits C:45 W:14 P:46
+waits C:39 P:47
+1,p0,1 C:48 W:49 R:43 U:50
+behind,p0 C:51 R:52 U:53
+0 C:54 W:55 U:56
+waits?,p0 C:57 W:53 D:58 A:59 R:56
+waits C:60 W:14 P:61
+0,p0 C:61 W:62 R:63 U:64
+1,p1 C:46 R:65 U:66
+waits C:67 W:38 D:68 A:69
+waits C:70 W:14 P:46
+waits C:68 P:47
+waits C:71 W:38 D:72 A:73
+closed O:74 C:75 W:76
+closed O:77 C:76 W:78
+waits C:79 W:80 D:81 A:82
+closed O:83 C:78
+waits C:84 W:80 D:85 A:86
+0,p0 C:87 R:88 U:89
+waits C:90 W:33 P:5
+waits C:85 P:91
+waits C:92 D:93 A:94
+waits C:95 W:96 D:97 A:98
+2,p2 C:99 W:100 R:101 U:102
+waits C:103 W:38 P:104
+waits C:97 P:105
+2,p1,2 C:106 W:107 R:101 U:108
+behind,p1 C:109 R:110 U:111
+1 C:112 W:113 U:114
+waits?,p1 C:115 W:111 D:116 A:117 R:114
+waits C:118 W:38 P:13
+1,p1 C:119 W:120 R:121 U:122
+2,p2 C:104 R:123 U:124
+2,p0,1,2 C:125 W:126 R:101 U:127
+behind,p0,1 C:128 R:110 U:129
+waits?,p0,1 C:130 W:129 D:131 A:132 R:114
+behind,p0 C:133 R:134 U:135
+waits C:136 D:137 A:138
+behind?,p0 C:135 R:139
+1,1 C:140 W:141 R:43 U:142
+0,p0 C:143 R:88 U:144
+waits? C:145 W:144 D:146 A:147
+waits?,p0 C:148 W:135 D:149 A:150 R:145
+waits?,p0 C:151 W:53 P:152 R:146
+waits?,p0 C:149 P:153 R:147
+waits C:154 W:38 P:13
+1,p0,1 C:155 W:156 R:121 U:157
+behind,p0 C:158 W:18 R:159 U:152
+0 C:160 W:161 U:162
+waits?,p0 C:163 W:152 D:164 A:165 R:162
+1 C:121 U:166
+waits?,p1 C:167 D:168 A:168 R:166
+waits C:169 W:96 D:170 A:171
+waits C:172 W:38 P:104
+waits C:170 P:105
+waits C:173 W:38 P:119
+waits C:95 W:96 D:174 A:175
+waits C:176 W:38 P:104
+waits C:174 P:105
+waits C:177 W:96 D:178 A:179
+closed O:180 W:181
+closed O:182 C:181 W:183
+waits C:184 W:185 D:186 A:187
+closed O:188 C:183
+waits C:189 W:185 D:190 A:191
+1,p1 C:192 R:193 U:194
+waits C:195 W:80 P:14
+waits C:190 P:196
+waits C:197 D:198 A:199
+waits C:200 W:185 D:201 A:202
+waits C:203 W:80 P:14
+waits C:201 P:196
+1,p0,1 C:204 R:193 U:205
+0 C:206 U:207
+waits?,p0 C:208 D:209 A:210 R:207
+waits C:211 W:80 P:17
+1,p1 C:14 R:212 U:213
+waits C:214 D:215 A:216
+waits C:217 P:33
+waits C:215 P:218
+waits W:219 D:220
+3,p3 C:221 W:222 R:223 U:224
+waits C:225 W:96 P:226
+waits C:220 P:227
+3,p2,3 C:228 W:229 R:223 U:230
+behind,p2 C:231 R:232 U:233
+2 C:234 W:235 U:236
+waits?,p2 C:237 W:233 D:238 A:239 R:236
+waits C:240 W:96 P:241
+2,p2 C:241 W:242 R:243 U:244
+3,p3 C:226 R:245 U:246
+3,p1,2,3 C:247 W:248 R:223 U:249
+behind,p1,2 C:250 R:232 U:251
+waits?,p1,2 C:252 W:251 D:253 A:254 R:236
+behind,p1 C:255 R:256 U:257
+waits C:258 D:259 A:260
+behind?,p1 C:257 R:261
+2,2 C:262 W:263 R:101 U:264
+1,p1 C:265 R:193 U:266
+waits? C:267 W:266 D:268 A:269
+waits?,p1 C:270 W:257 D:271 A:272 R:267
+waits?,p1 C:273 W:111 P:274 R:268
+waits?,p1 C:271 P:275 R:269
+waits C:276 W:96 P:37
+2,p1,2 C:277 W:278 R:243 U:279
+behind,p1 C:280 W:42 R:281 U:274
+1 C:282 W:283 U:284
+waits?,p1 C:285 W:274 D:286 A:287 R:284
+2 C:243 U:288
+waits?,p2 C:289 D:290 A:290 R:288
+behind,p0,1,2 C:291 W:292 R:293 U:294
+behind,p0,1,2 C:292 R:232 U:295
+waits?,p0,1,2 C:296 W:295 D:297 A:298 R:236
+behind,p0,1 C:299 R:256 U:300
+behind?,p0,1 C:300 R:261
+waits?,p0,1 C:301 W:300 D:302 A:303 R:267
+waits?,p0,1 C:304 W:129 P:305 R:268
+waits?,p0,1 C:302 P:306 R:269
+behind,p0 C:307 R:308 U:309
+waits C:310 D:311 A:312
+behind?,p0 C:309 R:313
+waits C:314 D:315 A:316
+waits C:317 P:55
+waits C:315 P:318
+waits? C:319 D:320 A:321
+2,1,2 C:322 W:323 R:101 U:324
+1,1,p1 C:325 R:193 U:326
+waits?,1 C:327 W:326 D:328 A:329 R:114
+1,p0,1 C:330 R:193 U:331
+waits?,p0 C:332 D:333 A:334 R:207
+waits? C:335 W:326 D:336 A:337
+waits? C:338 W:144 P:339
+waits? C:336 P:340
+waits?,p0 C:341 W:309 D:342 A:343 R:335
+waits?,p0 C:344 W:135 P:345 R:336
+waits?,p0 C:342 P:346 R:337
+waits?,p0 C:347 W:135 P:345 R:338
+behind?,p0 C:345 W:53 R:348
+early?,p0 C:345 R:340 T:349
+waits C:350 W:96 P:37
+2,p0,1,2 C:351 W:352 R:243 U:353
+behind,p0,1 C:354 W:49 R:281 U:305
+waits?,p0,1 C:355 W:305 D:356 A:357 R:284
+behind,p0 C:358 W:51 R:359 U:345
+waits C:360 W:55 D:361 A:362
+1,1 C:363 W:364 R:121 U:365
+0,p0 C:366 W:367 R:19 U:368
+waits? C:369 W:368 D:370 A:371
+waits?,p0 C:372 W:345 D:373 A:374 R:369
+waits?,p0 C:375 W:152 P:376 R:370
+waits?,p0 C:373 P:377 R:371
+waits? C:378 D:379 A:379
+waits?,p1 C:380 W:274 D:381 A:382 R:378
+waits?,p1 C:381 P:383 R:379
+waits W:219 D:384
+waits C:385 W:96 P:226
+waits C:384 P:227
+waits C:386 W:96 P:67
+waits C:387 W:96 P:67
+waits C:225 W:96 P:226
+waits C:220 P:227
+waits C:240 W:96 P:241
+waits W:219 D:388
+waits C:389 W:96 P:226
+waits C:388 P:227
+waits W:219 D:390
+closed O:391 W:392
+waits C:393 W:394 D:395 A:396
+closed O:397 C:392
+waits C:398 W:394 D:399 A:400
+2,p2 C:401 R:402 U:403
+waits C:404 W:185 P:38
+waits C:399 P:405
+waits C:406 D:407 A:408
+waits C:409 W:394 D:410 A:411
+waits C:412 W:185 P:38
+waits C:410 P:405
+2,p1,2 C:413 R:402 U:414
+1 C:415 U:416
+waits?,p1 C:417 D:418 A:419 R:416
+waits C:420 W:185 P:41
+2,p2 C:38 R:421 U:422
+waits C:423 D:424 A:425
+waits C:426 P:80
+waits C:424 P:427
+waits C:398 W:394 D:428 A:429
+waits C:430 W:185 P:38
+waits C:428 P:405
+waits C:431 W:185 P:84
+2,p0,1,2 C:292 R:402 U:432
+waits?,p0,1 C:433 D:434 A:435 R:416
+1,1 C:436 R:193 U:437
+waits? C:438 D:439 A:440
+waits?,p0 C:441 D:442 A:443 R:438
+waits?,p0 C:444 P:53 R:439
+waits?,p0 C:442 P:445 R:440
+waits C:446 W:185 P:84
+1 C:43 U:447
+waits?,p1 C:448 D:449 A:449 R:447
+waits C:450 D:451 A:452
+waits C:453 P:80
+waits C:451 P:427
+waits C:454 P:87
+1,p1 C:80 R:455 U:456
+4,p4 W:457 R:458 U:459
+waits W:219 P:460
+4,p3,4 W:461 R:458 U:462
+behind,p3 C:463 R:464 U:465
+3 C:466 W:467 U:468
+waits?,p3 C:469 W:465 D:470 A:471 R:468
+waits W:219 P:95
+3,p3 C:472 W:473 R:474 U:475
+4,p4 C:460 R:476 U:477
+4,p2,3,4 W:478 R:458 U:479
+behind,p2,3 C:480 R:464 U:481
+waits?,p2,3 C:482 W:481 D:483 A:484 R:468
+behind,p2 C:485 R:486 U:487
+waits C:488 D:489 A:490
+behind?,p2 C:487 R:491
+3,3 C:492 W:493 R:223 U:494
+2,p2 C:495 R:402 U:496
+waits? C:497 W:496 D:498 A:499
+waits?,p2 C:500 W:487 D:501 A:502 R:497
+waits?,p2 C:503 W:233 P:504 R:498
+waits?,p2 C:501 P:505 R:499
+waits W:219 P:95
+3,p2,3 C:506 W:507 R:474 U:508
+behind,p2 C:509 W:100 R:510 U:504
+2 C:511 W:512 U:513
+waits?,p2 C:514 W:504 D:515 A:516 R:513
+3 C:474 U:517
+waits?,p3 C:518 D:519 A:519 R:517
+behind,p1,2,3 W:520 R:521 U:522
+behind,p1,2,3 C:520 R:464 U:523
+waits?,p1,2,3 C:524 W:523 D:525 A:526 R:468
+behind,p1,2 C:527 R:486 U:528
+behind?,p1,2 C:528 R:491
+waits?,p1,2 C:529 W:528 D:530 A:531 R:497
+waits?,p1,2 C:532 W:251 P:533 R:498
+waits?,p1,2 C:530 P:534 R:499
+behind,p1 C:535 R:536 U:537
+waits C:538 D:539 A:540
+behind?,p1 C:537 R:541
+waits C:542 D:543 A:544
+waits C:545 P:113
+waits C:543 P:546
+waits? C:547 D:548 A:549
+3,2,3 C:550 W:551 R:223 U:552
+2,2,p2 C:553 R:402 U:554
+waits?,2 C:555 W:554 D:556 A:557 R:236
+2,p1,2 C:558 R:402 U:559
+waits?,p1 C:560 D:561 A:562 R:416
+waits? C:563 W:554 D:564 A:565
+waits? C:566 W:266 P:567
+waits? C:564 P:568
+waits?,p1 C:569 W:537 D:570 A:571 R:563
+waits?,p1 C:572 W:257 P:573 R:564
+waits?,p1 C:570 P:574 R:565
+waits?,p1 C:575 W:257 P:573 R:566
+behind?,p1 C:573 W:111 R:576
+early?,p1 C:573 R:568 T:577
+waits W:219 P:95
+3,p1,2,3 C:578 W:579 R:474 U:580
+behind,p1,2 C:581 W:107 R:510 U:533
+waits?,p1,2 C:582 W:533 D:583 A:584 R:513
+behind,p1 C:585 W:109 R:586 U:573
+waits C:587 W:113 D:588 A:589
+2,2 C:590 W:591 R:243 U:592
+1,p1 C:593 W:594 R:43 U:595
+waits? C:596 W:595 D:597 A:598
+waits?,p1 C:599 W:573 D:600 A:601 R:596
+waits?,p1 C:602 W:274 P:603 R:597
+waits?,p1 C:600 P:604 R:598
+waits? C:605 D:606 A:606
+waits?,p2 C:607 W:504 D:608 A:609 R:605
+waits?,p2 C:608 P:610 R:606
+behind,p0,1,2 W:611 R:612 U:613
+behind,p0,1,2 C:611 R:486 U:614
+waits C:615 W:616 D:617 A:618
+behind?,p0,1,2 C:613 W:614 R:619
+behind?,p0,1,2 C:614 R:491
+waits?,p0,1,2 C:620 W:614 D:621 A:622 R:497
+waits?,p0,1,2 C:623 W:295 P:624 R:498
+waits?,p0,1,2 C:621 P:625 R:499
+behind,p0,1 C:626 R:536 U:627
+behind?,p0,1 C:627 R:541
+waits?,p0,1 C:628 W:627 D:629 A:630 R:563
+waits?,p0,1 C:631 W:300 P:632 R:564
+waits?,p0,1 C:629 P:633 R:565
+waits?,p0,1 C:634 W:300 P:632 R:566
+behind?,p0,1 C:632 W:129 R:576
+early?,p0,1 C:632 R:568 T:635
+behind,p0 C:636 R:637 U:638
+waits C:639 D:640 A:641
+behind?,p0 C:638 R:642
+waits C:643 D:644 A:645
+waits C:646 P:647
+waits C:644 P:648
+waits? C:649 D:650 A:651
+waits C:652 D:653 A:654
+waits C:655 P:647
+waits C:653 P:648
+waits C:656 P:143
+1,p1 C:647 R:455 U:657
+waits? C:658 D:659 A:660
+waits? C:661 P:662
+waits? C:659 P:663
+behind,1,2 C:664 W:665 R:293 U:666
+behind,1,2 C:665 R:232 U:667
+waits?,1,2 C:668 W:667 D:669 A:670 R:236
+2,1,p1,2 C:671 R:402 U:672
+waits?,1,p1 C:673 D:674 A:675 R:416
+waits?,1 C:676 W:677 D:678 A:679 R:267
+waits?,1 C:680 W:326 P:681 R:268
+waits?,1 C:678 P:682 R:269
+2,p0,1,2 C:683 R:402 U:684
+waits?,p0,1 C:685 D:686 A:687 R:416
+waits?,p0 C:688 D:689 A:690 R:438
+waits?,p0 C:691 P:692 R:439
+waits?,p0 C:689 P:693 R:440
+waits? C:694 W:695 D:696 A:697
+waits? C:698 W:326 P:681
+waits? C:696 P:699
+waits? C:700 W:326 P:701
+0,o0 C:701 W:702 R:19 U:703
+early? C:681 T:704
+waits?,p0 C:705 W:638 D:706 A:707 R:694
+waits?,p0 C:708 W:309 P:709 R:696
+waits?,p0 C:706 P:710 R:697
+waits?,p0 C:711 W:309 P:709 R:698
+behind?,p0 C:709 W:135 R:712
+early?,p0 C:709 R:699 T:713
+waits?,p0 C:714 W:309 P:709 R:700
+waits? C:715 W:144 D:716 A:717
+behind?,p0 C:345 R:718
+waits W:219 P:95
+behind,p0,1,2 C:719 W:125 R:720 U:721
+behind,p0,1,2 C:125 W:126 R:510 U:624
+waits?,p0,1,2 C:722 W:624 D:723 A:724 R:513
+behind,p0,1 C:725 W:128 R:586 U:632
+waits?,p0,1 C:726 W:632 D:727 A:728 R:596
+waits?,p0,1 C:729 W:305 P:730 R:597
+waits?,p0,1 C:727 P:731 R:598
+behind,p0 C:732 W:133 R:733 U:709
+waits C:734 W:647 D:735 A:736
+waits C:737 W:647 D:738 A:739
+waits C:740 W:55 P:161
+waits C:738 P:741
+2,1,2 C:742 W:743 R:243 U:744
+1,1,p1 C:745 W:746 R:43 U:747
+waits?,1 C:748 W:747 D:749 A:750 R:284
+1,p0,1 C:751 W:752 R:43 U:753
+behind,p0 C:754 R:52 U:692
+waits?,p0 C:755 W:692 D:756 A:757 R:56
+waits? C:758 W:747 D:759 A:760
+waits? C:761 W:368 P:762
+waits? C:759 P:763
+waits?,p0 C:764 W:709 D:765 A:766 R:758
+waits?,p0 C:767 W:345 P:768 R:759
+waits?,p0 C:765 P:769 R:760
+waits?,p0 C:770 W:345 P:768 R:761
+behind?,p0 C:768 W:152 R:771
+early?,p0 C:768 R:763 T:772
+waits? C:773 W:595 D:774 A:775
+waits? C:774 P:776
+waits?,p1 C:777 W:573 D:778 A:779 R:773
+waits?,p1 C:780 W:274 P:603 R:774
+waits?,p1 C:778 P:781 R:775
+behind?,p1 C:603 R:782
+waits W:219 P:460
+waits W:219 P:472
+waits W:219 P:169
+waits W:219 P:169
+waits W:219 P:460
+waits W:219 P:472
+waits W:219 P:460
+waits W:783 D:784
+closed O:785
+waits W:783 D:786
+3,p3 C:787 R:788 U:789
+waits C:790 W:394 P:96
+waits C:786 P:791
+waits C:792 D:793 A:794
+waits W:783 D:795
+waits C:796 W:394 P:96
+waits C:795 P:791
+3,p2,3 C:797 R:788 U:798
+2 C:799 U:800
+waits?,p2 C:801 D:802 A:803 R:800
+waits C:804 W:394 P:99
+3,p3 C:96 R:805 U:806
+waits C:807 D:808 A:809
+waits C:810 P:185
+waits C:808 P:811
+waits W:783 D:812
+waits C:813 W:394 P:96
+waits C:812 P:791
+waits C:814 W:394 P:189
+3,p1,2,3 C:520 R:788 U:815
+waits?,p1,2 C:816 D:817 A:818 R:800
+2,2 C:819 R:402 U:820
+waits? C:821 D:822 A:823
+waits?,p1 C:824 D:825 A:826 R:821
+waits?,p1 C:827 P:111 R:822
+waits?,p1 C:825 P:828 R:823
+waits C:829 W:394 P:189
+2 C:101 U:830
+waits?,p2 C:831 D:832 A:832 R:830
+waits C:833 D:834 A:835
+waits C:836 P:185
+waits C:834 P:811
+waits C:837 P:192
+2,p2 C:185 R:838 U:839
+waits C:796 W:394 P:96
+waits C:795 P:791
+waits C:804 W:394 P:99
+waits C:840 W:394 P:200
+waits?,p0,1,2 C:841 D:842 A:843 R:800
+waits?,p0,1 C:844 D:845 A:846 R:821
+waits?,p0,1 C:847 P:129 R:822
+waits?,p0,1 C:845 P:848 R:823
+2,1,2 C:665 R:402 U:849
+waits?,1 C:850 D:851 A:852 R:416
+waits? C:853 D:854 A:855
+waits? C:856 P:662
+waits? C:854 P:857
+waits?,p0 C:858 D:859 A:860 R:853
+waits?,p0 C:861 P:135 R:854
+waits?,p0 C:859 P:862 R:855
+waits?,p0 C:863 P:135 R:856
+early?,p0 C:135 R:857 T:864
+waits C:865 W:394 P:200
+waits? C:866 D:867 A:867
+waits?,p1 C:868 W:111 D:869 A:870 R:866
+waits?,p1 C:869 P:871 R:867
+waits C:807 D:872 A:873
+waits C:874 P:185
+waits C:872 P:811
+waits C:875 P:214
+waits C:876 P:214
+1 C:193 U:877
+waits?,p1 C:878 D:879 A:879 R:877
+behind,p4 R:880 U:881
+4 W:882 U:883
+waits?,p4 W:881 D:884 R:883
+4,p4 W:885 R:886 U:887
+behind,p3,4 R:880 U:888
+waits?,p3,4 W:888 D:889 R:883
+behind,p3 R:890 U:891
+waits C:892 D:893 A:894
+behind?,p3 C:891 R:895
+4,4 W:896 R:458 U:897
+3,p3 C:898 R:788 U:899
+waits? C:900 W:899 D:901 A:902
+waits?,p3 W:891 D:903 R:900
+waits?,p3 C:904 W:465 P:905 R:901
+waits?,p3 C:903 P:906 R:902
+4,p3,4 W:907 R:886 U:908
+behind,p3 C:909 W:222 R:910 U:905
+3 C:911 W:912 U:913
+waits?,p3 C:914 W:905 D:915 A:916 R:913
+4 C:886 U:917
+waits?,p4 C:918 D:919 A:919 R:917
+behind,p2,3,4 R:880 U:920
+waits?,p2,3,4 W:920 D:921 R:883
+behind,p2,3 R:890 U:922
+behind?,p2,3 C:922 R:895
+waits?,p2,3 W:922 D:923 R:900
+waits?,p2,3 C:924 W:481 P:925 R:901
+waits?,p2,3 C:923 P:926 R:902
+behind,p2 R:927 U:928
+waits C:929 D:930 A:931
+behind?,p2 C:928 R:932
+waits C:933 D:934 A:935
+waits C:936 P:235
+waits C:934 P:937
+waits? C:938 D:939 A:940
+4,3,4 W:941 R:458 U:942
+3,3,p3 C:943 R:788 U:944
+waits?,3 C:945 W:944 D:946 A:947 R:468
+3,p2,3 C:948 R:788 U:949
+waits?,p2 C:950 D:951 A:952 R:800
+waits? C:953 W:944 D:954 A:955
+waits? C:956 W:496 P:957
+waits? C:954 P:958
+waits?,p2 W:928 D:959 R:953
+waits?,p2 C:960 W:487 P:961 R:954
+waits?,p2 C:959 P:962 R:955
+waits?,p2 C:963 W:487 P:961 R:956
+behind?,p2 C:961 W:233 R:964
+early?,p2 C:961 R:958 T:965
+4,p2,3,4 W:966 R:886 U:967
+behind,p2,3 C:968 W:229 R:910 U:925
+waits?,p2,3 C:969 W:925 D:970 A:971 R:913
+behind,p2 C:972 W:231 R:293 U:961
+waits C:973 W:235 D:974 A:975
+3,3 C:976 W:977 R:474 U:978
+2,p2 C:979 W:980 R:101 U:981
+waits? C:982 W:981 D:983 A:984
+waits?,p2 C:985 W:961 D:986 A:987 R:982
+waits?,p2 C:988 W:504 P:989 R:983
+waits?,p2 C:986 P:990 R:984
+waits? C:991 D:992 A:992
+waits?,p3 C:993 W:905 D:994 A:995 R:991
+waits?,p3 C:994 P:996 R:992
+behind,p1,2,3 R:890 U:997
+waits W:998 D:999
+behind?,p1,2,3 W:997 R:1000
+behind?,p1,2,3 C:997 R:895
+waits?,p1,2,3 W:997 D:1001 R:900
+waits?,p1,2,3 C:1002 W:523 P:1003 R:901
+waits?,p1,2,3 C:1001 P:1004 R:902
+behind,p1,2 R:927 U:1005
+behind?,p1,2 C:1005 R:932
+waits?,p1,2 W:1005 D:1006 R:953
+waits?,p1,2 C:1007 W:528 P:1008 R:954
+waits?,p1,2 C:1006 P:1009 R:955
+waits?,p1,2 C:1010 W:528 P:1008 R:956
+behind?,p1,2 C:1008 W:251 R:964
+early?,p1,2 C:1008 R:958 T:1011
+behind,p1 R:1012 U:1013
+waits C:1014 D:1015 A:1016
+behind?,p1 C:1013 R:1017
+waits C:1018 D:1019 A:1020
+waits C:1021 P:1022
+waits C:1019 P:1023
+waits? C:1024 D:1025 A:1026
+waits C:1027 D:1028 A:1029
+waits C:1030 P:1022
+waits C:1028 P:1023
+waits C:1031 P:265
+2,p2 C:1022 R:838 U:1032
+waits? C:1033 D:1034 A:1035
+waits? C:1036 P:1037
+waits? C:1034 P:1038
+behind,2,3 W:1039 R:521 U:1040
+behind,2,3 C:1039 R:464 U:1041
+waits?,2,3 C:1042 W:1041 D:1043 A:1044 R:468
+3,2,p2,3 C:1045 R:788 U:1046
+waits?,2,p2 C:1047 D:1048 A:1049 R:800
+waits?,2 C:1050 W:1051 D:1052 A:1053 R:497
+waits?,2 C:1054 W:554 P:1055 R:498
+waits?,2 C:1052 P:1056 R:499
+3,p1,2,3 C:1057 R:788 U:1058
+waits?,p1,2 C:1059 D:1060 A:1061 R:800
+waits?,p1 C:1062 D:1063 A:1064 R:821
+waits?,p1 C:1065 P:1066 R:822
+waits?,p1 C:1063 P:1067 R:823
+waits? C:1068 W:1069 D:1070 A:1071
+waits? C:1072 W:554 P:1055
+waits? C:1070 P:1073
+waits? C:1074 W:554 P:1075
+1,o1 C:1075 W:1076 R:43 U:1077
+early? C:1055 T:1078
+waits?,p1 W:1013 D:1079 R:1068
+waits?,p1 C:1080 W:537 P:1081 R:1070
+waits?,p1 C:1079 P:1082 R:1071
+waits?,p1 C:1083 W:537 P:1081 R:1072
+behind?,p1 C:1081 W:257 R:1084
+early?,p1 C:1081 R:1073 T:1085
+waits?,p1 C:1086 W:537 P:1081 R:1074
+waits? C:1087 W:266 D:1088 A:1089
+behind?,p1 C:573 R:1090
+behind,p1,2,3 W:247 R:1091 U:1092
+behind,p1,2,3 C:247 W:248 R:910 U:1003
+waits?,p1,2,3 C:1093 W:1003 D:1094 A:1095 R:913
+behind,p1,2 C:1096 W:250 R:293 U:1008
+waits?,p1,2 C:1097 W:1008 D:1098 A:1099 R:982
+waits?,p1,2 C:1100 W:533 P:1101 R:983
+waits?,p1,2 C:1098 P:1102 R:984
+behind,p1 C:1103 W:255 R:1104 U:1081
+waits C:1105 W:1022 D:1106 A:1107
+waits C:1108 W:1022 D:1109 A:1110
+waits C:1111 W:113 P:283
+waits C:1109 P:1112
+3,2,3 C:1113 W:1114 R:474 U:1115
+2,2,p2 C:1116 W:1117 R:101 U:1118
+waits?,2 C:1119 W:1118 D:1120 A:1121 R:513
+2,p1,2 C:1122 W:1123 R:101 U:1124
+behind,p1 C:1125 R:110 U:1066
+waits?,p1 C:1126 W:1066 D:1127 A:1128 R:114
+waits? C:1129 W:1118 D:1130 A:1131
+waits? C:1132 W:595 P:1133
+waits? C:1130 P:1134
+waits?,p1 C:1135 W:1081 D:1136 A:1137 R:1129
+waits?,p1 C:1138 W:573 P:1139 R:1130
+waits?,p1 C:1136 P:1140 R:1131
+waits?,p1 C:1141 W:573 P:1139 R:1132
+behind?,p1 C:1139 W:274 R:1142
+early?,p1 C:1139 R:1134 T:1143
+waits? C:1144 W:981 D:1145 A:1146
+waits? C:1145 P:1147
+waits?,p2 C:1148 W:961 D:1149 A:1150 R:1144
+waits?,p2 C:1151 W:504 P:989 R:1145
+waits?,p2 C:1149 P:1152 R:1146
+behind?,p2 C:989 R:1153
+behind,p0,1,2 R:927 U:1154
+waits W:1155 D:1156
+behind?,p0,1,2 W:1154 R:1157
+behind?,p0,1,2 C:1154 R:932
+waits W:1155 D:1158
+3,p3 C:1159 R:788 U:1160
+waits C:1161 W:616 P:1162
+waits C:1158 P:1163
+waits? C:1164 W:1160 D:1165 A:1166
+waits?,p0,1,2 W:1154 D:1167 R:953
+waits?,p0,1,2 C:1168 W:614 P:294 R:954
+waits?,p0,1,2 C:1167 P:1169 R:955
+waits?,p0,1,2 C:1170 W:614 P:294 R:956
+behind?,p0,1,2 C:294 W:295 R:964
+early?,p0,1,2 C:294 R:958 T:1171
+behind,p0,1 R:1012 U:1172
+behind?,p0,1 C:1172 R:1017
+waits?,p0,1 W:1172 D:1173 R:1068
+waits?,p0,1 C:1174 W:627 P:1175 R:1070
+waits?,p0,1 C:1173 P:1176 R:1071
+waits?,p0,1 C:1177 W:627 P:1175 R:1072
+behind?,p0,1 C:1175 W:300 R:1084
+early?,p0,1 C:1175 R:1073 T:1178
+waits?,p0,1 C:1179 W:627 P:1175 R:1074
+behind?,p0,1 C:632 R:1090
+behind,p0 R:1180 U:1181
+waits C:1182 D:1183 A:1184
+behind?,p0 C:1181 R:1185
+waits C:1186 D:1187 A:1188
+waits C:1189 P:1190
+waits C:1187 P:1191
+waits? C:1192 D:1193 A:1194
+waits C:1195 D:1196 A:1197
+waits C:1198 P:1190
+waits C:1196 P:1191
+waits C:1199 P:1200
+1,p1 C:1200 R:193 U:1201
+2,p2 C:1190 R:838 U:1202
+waits? C:1203 D:1204 A:1205
+waits? C:1206 P:1207
+waits? C:1204 P:1208
+waits C:1186 D:1209 A:1210
+waits C:1211 P:1190
+waits C:1209 P:1191
+waits C:1212 P:314
+waits C:1213 P:314
+waits?,p1 C:1214 D:1215 A:1215 R:877
+waits? C:1216 D:1217 A:1218
+waits? C:1219 P:1207
+waits? C:1217 P:1208
+waits? C:1220 P:1221
+0,o0 C:1221 R:88 U:1222
+1,o1 C:1207 R:455 U:1223
+behind,1,2 W:1224 R:612 U:1225
+behind,1,2 C:1224 R:486 U:1226
+behind?,1,2 C:1225 W:1226 R:619
+behind?,1,2 C:1226 R:491
+waits?,1,2 C:1227 W:1226 D:1228 A:1229 R:497
+waits?,1,2 C:1230 W:667 P:1231 R:498
+waits?,1,2 C:1228 P:1232 R:499
+behind,1,p1,2 C:1233 R:486 U:1234
+waits?,1,p1,2 C:1235 D:1236 A:1237 R:800
+waits?,1,p1 C:1238 D:1239 A:1240 R:821
+waits?,1,p1 C:1241 P:1242 R:822
+waits?,1,p1 C:1239 P:1243 R:823
+waits?,1 C:1244 W:1245 D:1246 A:1247 R:563
+waits?,1,2,p2 C:1248 D:1249 A:1250 R:800
+waits?,1 C:1251 W:677 P:1252 R:564
+waits?,1 C:1246 P:1253 R:565
+waits?,1 C:1254 W:677 P:1255 R:566
+1,1,o1 C:1255 W:1256 R:43 U:1257
+early?,1 C:1252 R:568 T:1258
+behind,p0,1,2 C:1259 R:486 U:1260
+waits?,p0,1,2 C:1261 D:1262 A:1263 R:800
+waits?,p0,1 C:1264 D:1265 A:1266 R:821
+waits?,p0,1 C:1267 P:1268 R:822
+waits?,p0,1 C:1265 P:1269 R:823
+waits?,p0 C:1270 D:1271 A:1272 R:853
+waits?,p0 C:1273 P:1274 R:854
+waits?,p0 C:1271 P:1275 R:855
+waits?,p0 C:1276 P:1274 R:856
+behind?,p0 C:1274 R:139
+early?,p0 C:1274 R:857 T:1277
+waits? C:1278 W:1279 D:1280 A:1281
+waits?,p2 C:1282 D:1283 A:1284 R:800
+waits? C:1285 W:695 P:1286
+waits? C:1280 P:1287
+waits? C:1288 W:695 P:335
+early? C:1286 T:1258
+waits? C:1289 W:695 P:335
+1,o0,1 C:1290 W:1291 R:43 U:1292
+behind,o0 C:1293 R:52 U:1294
+waits?,o0 C:1295 W:1294 D:1296 A:1297 R:56
+1,o1 C:1298 R:212 U:1299
+waits?,p0 W:1181 D:1300 R:1278
+waits?,p0 C:1301 W:638 P:1302 R:1280
+waits?,p0 C:1300 P:1303 R:1281
+waits?,p0 C:1304 W:638 P:1302 R:1285
+behind?,p0 C:1302 W:309 R:1305
+early?,p0 C:1302 R:1287 T:1306
+waits?,p0 C:1307 W:638 P:1302 R:1288
+waits? C:1308 W:1201 D:1309 A:1310
+behind?,p0 C:709 R:1311
+waits?,p0 C:1312 W:638 P:1302 R:1289
+waits? C:1313 W:1201 D:1314 A:1315
+waits? C:1316 W:144 P:339
+waits? C:1314 P:704
+waits? C:715 D:717 A:717
+behind,p0,1,2 W:291 R:1317 U:1318
+waits C:1319 W:1162 D:1320 A:1321
+behind?,p0,1,2 C:1318 W:294 R:1322
+waits?,p0,1,2 C:1323 W:294 D:1324 A:1325 R:982
+waits?,p0,1,2 C:1326 W:624 P:1327 R:983
+waits?,p0,1,2 C:1324 P:1328 R:984
+behind,p0,1 C:1329 W:299 R:1104 U:1175
+waits?,p0,1 C:1330 W:1175 D:1331 A:1332 R:1129
+waits?,p0,1 C:1333 W:632 P:1334 R:1130
+waits?,p0,1 C:1331 P:1335 R:1131
+waits?,p0,1 C:1336 W:632 P:1334 R:1132
+behind?,p0,1 C:1334 W:305 R:1142
+early?,p0,1 C:1334 R:1134 T:1337
+behind,p0 C:1338 W:307 R:1339 U:1302
+waits C:1340 W:1190 D:1341 A:1342
+waits C:1343 W:1190 D:1344 A:1345
+waits C:1346 W:647 P:1347
+waits C:1344 P:1348
+waits C:1349 W:1190 D:1350 A:1351
+waits C:1352 W:647 P:1347
+waits C:1350 P:1348
+waits C:1353 W:647 P:366
+1,p1 C:1347 R:212 U:1354
+behind,1,2 C:1355 W:322 R:720 U:1356
+behind,1,2 C:322 W:323 R:510 U:1231
+waits?,1,2 C:1357 W:1231 D:1358 A:1359 R:513
+2,1,p1,2 C:1360 W:1361 R:101 U:1362
+behind,1,p1 C:1363 R:110 U:1242
+waits?,1,p1 C:1364 W:1242 D:1365 A:1366 R:114
+waits?,1 C:1367 W:1368 D:1369 A:1370 R:596
+waits?,1 C:1371 W:747 P:1372 R:597
+waits?,1 C:1369 P:1373 R:598
+2,p0,1,2 C:1374 W:1375 R:101 U:1376
+behind,p0,1 C:1377 R:110 U:1268
+waits?,p0,1 C:1378 W:1268 D:1379 A:1380 R:114
+behind,p0 C:1381 R:134 U:1274
+waits?,p0 C:1382 W:1274 D:1383 A:1384 R:145
+waits?,p0 C:1385 W:692 P:1386 R:146
+waits?,p0 C:1383 P:1387 R:147
+waits? C:1388 W:1389 D:1390 A:1391
+waits? C:1392 W:747 P:1372
+waits? C:1390 P:1393
+waits? C:1394 W:747 P:1395
+0,o0 C:1395 W:1396 R:63 U:1397
+early? C:1372 T:1398
+waits?,p0 C:1399 W:1302 D:1400 A:1401 R:1388
+waits?,p0 C:1402 W:709 P:1403 R:1390
+waits?,p0 C:1400 P:1404 R:1391
+waits?,p0 C:1405 W:709 P:1403 R:1392
+behind?,p0 C:1403 W:345 R:1406
+early?,p0 C:1403 R:1393 T:1407
+waits?,p0 C:1408 W:709 P:1403 R:1394
+waits? C:1409 W:368 D:1410 A:1411
+behind?,p0 C:768 R:1412
+waits? C:1413 W:1414 D:1415 A:1416
+waits? C:1417 W:595 P:1133
+waits? C:1415 P:1418
+1,o1 C:1133 R:65 U:1419
+waits?,p1 C:1420 W:1081 D:1421 A:1422 R:1413
+waits?,p1 C:1423 W:573 P:1139 R:1415
+waits?,p1 C:1421 P:1424 R:1416
+waits?,p1 C:1425 W:573 P:1139 R:1417
+early?,p1 C:1139 R:1418 T:1143
+waits? C:1426 D:1427 A:1427
+4,p4 R:1428 U:1429
+waits W:783 P:219
+waits D:1430
+waits W:783 P:219
+4,p3,4 R:1428 U:1431
+3 C:1432 U:1433
+waits?,p3 C:1434 D:1435 A:1436 R:1433
+waits W:783 P:221
+4,p4 C:219 R:1437 U:1438
+waits D:1439
+waits C:1440 P:394
+waits C:1439 P:1441
+waits W:783 P:219
+waits W:783 P:398
+4,p2,3,4 R:1428 U:1442
+waits?,p2,3 C:1443 D:1444 A:1445 R:1433
+3,3 C:1446 R:788 U:1447
+waits? C:1448 D:1449 A:1450
+waits?,p2 C:1451 D:1452 A:1453 R:1448
+waits?,p2 C:1454 P:233 R:1449
+waits?,p2 C:1452 P:1455 R:1450
+waits W:783 P:398
+3 C:223 U:1456
+waits?,p3 C:1457 D:1458 A:1458 R:1456
+waits D:1459
+waits C:1460 P:394
+waits C:1459 P:1441
+waits C:1461 P:401
+3,p3 C:394 R:1462 U:1463
+waits W:783 P:219
+waits W:783 P:221
+waits W:783 P:409
+waits?,p1,2,3 C:1464 D:1465 A:1466 R:1433
+waits?,p1,2 C:1467 D:1468 A:1469 R:1448
+waits?,p1,2 C:1470 P:251 R:1449
+waits?,p1,2 C:1468 P:1471 R:1450
+3,2,3 C:1039 R:788 U:1472
+waits?,2 C:1473 D:1474 A:1475 R:800
+waits? C:1476 D:1477 A:1478
+waits? C:1479 P:1037
+waits? C:1477 P:1480
+waits?,p1 C:1481 D:1482 A:1483 R:1476
+waits?,p1 C:1484 P:257 R:1477
+waits?,p1 C:1482 P:1485 R:1478
+waits?,p1 C:1486 P:257 R:1479
+early?,p1 C:257 R:1480 T:1487
+waits W:783 P:409
+waits? C:1488 D:1489 A:1489
+waits?,p2 C:1490 W:233 D:1491 A:1492 R:1488
+waits?,p2 C:1491 P:1493 R:1489
+waits D:1494
+waits C:1495 P:394
+waits C:1494 P:1441
+waits C:1496 P:423
+waits C:1497 P:423
+2 C:402 U:1498
+waits?,p2 C:1499 D:1500 A:1500 R:1498
+waits W:783 P:398
+waits?,p0,1,2 C:1501 D:1502 A:1503 R:1448
+waits?,p0,1,2 C:1504 P:295 R:1449
+waits?,p0,1,2 C:1502 P:1505 R:1450
+waits?,p0,1 C:1506 D:1507 A:1508 R:1476
+waits?,p0,1 C:1509 P:300 R:1477
+waits?,p0,1 C:1507 P:1510 R:1478
+waits?,p0,1 C:1511 P:300 R:1479
+early?,p0,1 C:300 R:1480 T:1512
+waits?,1,2 C:1513 D:1514 A:1515 R:800
+waits?,1 C:1516 D:1517 A:1518 R:821
+waits?,1 C:1519 P:1520 R:822
+waits?,1 C:1517 P:1521 R:823
+waits? C:1522 D:1523 A:1524
+waits? C:1525 P:1520
+waits? C:1523 P:1526
+waits? C:1527 P:1221
+early? C:1520 T:663
+waits?,p0 C:1528 D:1529 A:1530 R:1522
+waits?,p0 C:1531 P:309 R:1523
+waits?,p0 C:1529 P:1532 R:1524
+waits?,p0 C:1533 P:309 R:1525
+early?,p0 C:309 R:1526 T:1534
+waits?,p0 C:1535 P:309 R:1527
+behind?,p0 C:135 R:1536
+waits W:783 P:398
+waits? C:1537 W:266 D:1538 A:1539
+waits? C:1538 P:1540
+waits?,p1 C:1541 W:257 D:1542 A:1543 R:1537
+waits?,p1 C:1544 W:111 P:274 R:1538
+waits?,p1 C:1542 P:1545 R:1539
+behind?,p1 C:274 R:1546
+waits C:1460 P:394
+waits C:1459 P:1441
+waits C:1461 P:401
+waits C:1547 P:450
+waits C:1548 P:450
+waits? C:1549 D:1550 A:1550
+waits?,p1 C:1551 D:1552 A:1553 R:1549
+waits?,p1 C:1552 P:1554 R:1550
+waits D:1555
+behind?,p4 R:1556
+4,p4 R:1428 U:1557
+waits? W:1557 D:1558
+waits?,p4 W:881 P:1559 R:1558
+behind,p4 W:457 R:1560 U:1559
+4 W:1561 U:1562
+waits?,p4 W:1559 D:1563 R:1562
+behind?,p3,4 R:1556
+waits?,p3,4 W:888 P:1564 R:1558
+waits D:1565
+behind?,p3 R:1566
+waits D:1567
+waits C:1568 P:467
+waits C:1567 P:1569
+waits? C:1570 D:1571 A:1572
+4,4,p4 R:1428 U:1573
+waits?,4 W:1573 D:1574 R:883
+4,p3,4 R:1428 U:1575
+waits?,p3 C:1576 D:1577 A:1578 R:1433
+waits? W:1573 D:1579
+waits? C:1580 W:899 P:1581
+waits? C:1579 P:1582
+waits?,p3 W:891 P:1583 R:1579
+waits?,p3 W:891 P:1583 R:1580
+behind?,p3 C:1583 W:465 R:1584
+early?,p3 C:1583 R:1582 T:1585
+behind,p3,4 W:461 R:1560 U:1564
+waits?,p3,4 W:1564 D:1586 R:1562
+behind,p3 W:463 R:521 U:1583
+waits C:1587 W:467 D:1588 A:1589
+4,4 W:1590 R:886 U:1591
+3,p3 C:1592 W:1593 R:223 U:1594
+waits? C:1595 W:1594 D:1596 A:1597
+waits?,p3 W:1583 D:1598 R:1595
+waits?,p3 C:1599 W:905 P:1600 R:1596
+waits?,p3 C:1598 P:1601 R:1597
+waits? C:1602 D:1603 A:1603
+waits?,p4 W:1559 D:1604 R:1602
+waits?,p4 C:1604 P:1605 R:1603
+behind?,p2,3,4 R:1556
+waits?,p2,3,4 W:920 P:1606 R:1558
+behind?,p2,3 R:1566
+waits?,p2,3 W:922 P:1607 R:1579
+waits?,p2,3 W:922 P:1607 R:1580
+behind?,p2,3 C:1607 W:481 R:1584
+early?,p2,3 C:1607 R:1582 T:1608
+waits D:1609
+behind?,p2 R:1610
+waits D:1611
+waits C:1612 P:616
+waits C:1611 P:1613
+waits? C:1614 D:1615 A:1616
+waits D:1617
+waits C:1618 P:616
+waits C:1617 P:1613
+waits C:1619 P:495
+3,p3 C:616 R:1462 U:1620
+waits? C:1621 D:1622 A:1623
+waits? C:1624 P:1625
+waits? C:1622 P:1626
+behind,3,4 R:880 U:1627
+waits?,3,4 W:1627 D:1628 R:883
+4,3,p3,4 R:1428 U:1629
+waits?,3,p3 C:1630 D:1631 A:1632 R:1433
+waits?,3 W:1633 D:1634 R:900
+waits?,3 C:1635 W:944 P:1636 R:901
+waits?,3 C:1634 P:1637 R:902
+4,p2,3,4 R:1428 U:1638
+waits?,p2,3 C:1639 D:1640 A:1641 R:1433
+waits?,p2 C:1642 D:1643 A:1644 R:1448
+waits?,p2 C:1645 P:1646 R:1449
+waits?,p2 C:1643 P:1647 R:1450
+waits? W:1648 D:1649
+waits? C:1650 W:944 P:1636
+waits? C:1649 P:1651
+waits? C:1652 W:944 P:1653
+2,o2 C:1653 W:1654 R:101 U:1655
+early? C:1636 T:1656
+waits?,p2 W:928 P:1657 R:1649
+waits?,p2 W:928 P:1657 R:1650
+behind?,p2 C:1657 W:487 R:619
+early?,p2 C:1657 R:1651 T:1658
+waits?,p2 W:928 P:1657 R:1652
+waits? C:1659 W:496 D:1660 A:1661
+behind?,p2 C:961 R:1662
+behind,p2,3,4 W:478 R:1560 U:1606
+waits?,p2,3,4 W:1606 D:1663 R:1562
+behind,p2,3 W:480 R:521 U:1607
+waits?,p2,3 W:1607 D:1664 R:1595
+waits?,p2,3 C:1665 W:925 P:1666 R:1596
+waits?,p2,3 C:1664 P:1667 R:1597
+behind,p2 W:485 R:612 U:1657
+waits C:1668 W:616 D:1669 A:1670
+waits C:1671 W:235 P:512
+waits C:1669 P:1672
+4,3,4 W:1673 R:886 U:1674
+3,3,p3 C:1675 W:1676 R:223 U:1677
+waits?,3 C:1678 W:1677 D:1679 A:1680 R:913
+3,p2,3 C:1681 W:1682 R:223 U:1683
+behind,p2 C:1684 R:232 U:1646
+waits?,p2 C:1685 W:1646 D:1686 A:1687 R:236
+waits? C:1688 W:1677 D:1689 A:1690
+waits? C:1691 W:981 P:1692
+waits? C:1689 P:1693
+waits?,p2 W:1657 D:1694 R:1688
+waits?,p2 C:1695 W:961 P:1696 R:1689
+waits?,p2 C:1694 P:1697 R:1690
+waits?,p2 C:1698 W:961 P:1696 R:1691
+behind?,p2 C:1696 W:504 R:1699
+early?,p2 C:1696 R:1693 T:1700
+waits? C:1701 W:1594 D:1702 A:1703
+waits? C:1702 P:1704
+waits?,p3 W:1583 D:1705 R:1701
+waits?,p3 C:1706 W:905 P:1600 R:1702
+waits?,p3 C:1705 P:1707 R:1703
+behind?,p3 C:1600 R:1708
+behind?,p1,2,3 R:1566
+4,p4 R:1428 U:1709
+waits W:998 P:1710
+waits? W:1709 D:1711
+waits?,p1,2,3 W:997 P:522 R:1579
+waits?,p1,2,3 W:997 P:522 R:1580
+behind?,p1,2,3 C:522 W:523 R:1584
+early?,p1,2,3 C:522 R:1582 T:1712
+behind?,p1,2 R:1610
+waits?,p1,2 W:1005 P:1713 R:1649
+waits?,p1,2 W:1005 P:1713 R:1650
+behind?,p1,2 C:1713 W:528 R:619
+early?,p1,2 C:1713 R:1651 T:1714
+waits?,p1,2 W:1005 P:1713 R:1652
+behind?,p1,2 C:1008 R:1662
+waits D:1715
+behind?,p1 R:1716
+waits D:1717
+waits C:1718 P:1719
+waits C:1717 P:1720
+waits? C:1721 D:1722 A:1723
+waits D:1724
+waits C:1725 P:1719
+waits C:1724 P:1720
+waits C:1726 P:1727
+2,p2 C:1727 R:402 U:1728
+3,p3 C:1719 R:1462 U:1729
+waits? C:1730 D:1731 A:1732
+waits? C:1733 P:1734
+waits? C:1731 P:1735
+waits D:1736
+waits C:1737 P:1719
+waits C:1736 P:1720
+waits C:1738 P:542
+waits C:1739 P:542
+waits?,p2 C:1740 D:1741 A:1741 R:1498
+waits? C:1742 D:1743 A:1744
+waits? C:1745 P:1734
+waits? C:1743 P:1735
+waits? C:1746 P:1747
+1,o1 C:1747 R:193 U:1748
+2,o2 C:1734 R:838 U:1749
+behind,2,3 R:890 U:1750
+behind?,2,3 W:1750 R:1000
+behind?,2,3 C:1750 R:895
+waits?,2,3 W:1750 D:1751 R:900
+waits?,2,3 C:1752 W:1041 P:1753 R:901
+waits?,2,3 C:1751 P:1754 R:902
+behind,2,p2,3 R:890 U:1755
+waits?,2,p2,3 C:1756 D:1757 A:1758 R:1433
+waits?,2,p2 C:1759 D:1760 A:1761 R:1448
+waits?,2,p2 C:1762 P:1763 R:1449
+waits?,2,p2 C:1760 P:1764 R:1450
+waits?,2 W:1765 D:1766 R:953
+waits?,2,3,p3 C:1767 D:1768 A:1769 R:1433
+waits?,2 C:1770 W:1051 P:1771 R:954
+waits?,2 C:1766 P:1772 R:955
+waits?,2 C:1773 W:1051 P:1774 R:956
+2,2,o2 C:1774 W:1775 R:101 U:1776
+early?,2 C:1771 R:958 T:1777
+behind,p1,2,3 R:890 U:1778
+waits?,p1,2,3 C:1779 D:1780 A:1781 R:1433
+waits?,p1,2 C:1782 D:1783 A:1784 R:1448
+waits?,p1,2 C:1785 P:1786 R:1449
+waits?,p1,2 C:1783 P:1787 R:1450
+waits?,p1 C:1788 D:1789 A:1790 R:1476
+waits?,p1 C:1791 P:1792 R:1477
+waits?,p1 C:1789 P:1793 R:1478
+waits?,p1 C:1794 P:1792 R:1479
+behind?,p1 C:1792 R:261
+early?,p1 C:1792 R:1480 T:1795
+waits? W:1796 D:1797
+waits?,p3 C:1798 D:1799 A:1800 R:1433
+waits? C:1801 W:1069 P:1802
+waits? C:1797 P:1803
+waits? C:1804 W:1069 P:563
+early? C:1802 T:1777
+waits? C:1805 W:1069 P:563
+2,o1,2 C:1806 W:1807 R:101 U:1808
+behind,o1 C:1809 R:110 U:1810
+waits?,o1 C:1811 W:1810 D:1812 A:1813 R:114
+2,o2 C:1814 R:421 U:1815
+waits?,p1 W:1013 P:1816 R:1797
+waits?,p1 W:1013 P:1816 R:1801
+behind?,p1 C:1816 W:537 R:1817
+early?,p1 C:1816 R:1803 T:1818
+waits?,p1 W:1013 P:1816 R:1804
+waits? C:1819 W:1728 D:1820 A:1821
+behind?,p1 C:1081 R:1822
+waits?,p1 W:1013 P:1816 R:1805
+waits? C:1823 W:1728 D:1824 A:1825
+waits? C:1826 W:266 P:567
+waits? C:1824 P:1078
+waits? C:1087 D:1089 A:1089
+waits W:1710 D:1827
+behind?,p1,2,3 W:522 R:1828
+waits?,p1,2,3 W:522 D:1829 R:1595
+waits?,p1,2,3 C:1830 W:1003 P:1831 R:1596
+waits?,p1,2,3 C:1829 P:1832 R:1597
+behind,p1,2 W:527 R:612 U:1713
+waits?,p1,2 W:1713 D:1833 R:1688
+waits?,p1,2 C:1834 W:1008 P:1835 R:1689
+waits?,p1,2 C:1833 P:1836 R:1690
+waits?,p1,2 C:1837 W:1008 P:1835 R:1691
+behind?,p1,2 C:1835 W:533 R:1699
+early?,p1,2 C:1835 R:1693 T:1838
+behind,p1 W:535 R:1839 U:1816
+waits C:1840 W:1719 D:1841 A:1842
+waits C:1843 W:1719 D:1844 A:1845
+waits C:1846 W:1022 P:1847
+waits C:1844 P:1848
+waits C:1849 W:1719 D:1850 A:1851
+waits C:1852 W:1022 P:1847
+waits C:1850 P:1848
+waits C:1853 W:1022 P:593
+2,p2 C:1847 R:421 U:1854
+behind,2,3 W:550 R:1091 U:1855
+behind,2,3 C:550 W:551 R:910 U:1753
+waits?,2,3 C:1856 W:1753 D:1857 A:1858 R:913
+3,2,p2,3 C:1859 W:1860 R:223 U:1861
+behind,2,p2 C:1862 R:232 U:1763
+waits?,2,p2 C:1863 W:1763 D:1864 A:1865 R:236
+waits?,2 C:1866 W:1867 D:1868 A:1869 R:982
+waits?,2 C:1870 W:1118 P:1871 R:983
+waits?,2 C:1868 P:1872 R:984
+3,p1,2,3 C:1873 W:1874 R:223 U:1875
+behind,p1,2 C:1876 R:232 U:1786
+waits?,p1,2 C:1877 W:1786 D:1878 A:1879 R:236
+behind,p1 C:1880 R:256 U:1792
+waits?,p1 C:1881 W:1792 D:1882 A:1883 R:267
+waits?,p1 C:1884 W:1066 P:1885 R:268
+waits?,p1 C:1882 P:1886 R:269
+waits? C:1887 W:1888 D:1889 A:1890
+waits? C:1891 W:1118 P:1871
+waits? C:1889 P:1892
+waits? C:1893 W:1118 P:1894
+1,o1 C:1894 W:1895 R:121 U:1896
+early? C:1871 T:1897
+waits?,p1 W:1816 D:1898 R:1887
+waits?,p1 C:1899 W:1081 P:1900 R:1889
+waits?,p1 C:1898 P:1901 R:1890
+waits?,p1 C:1902 W:1081 P:1900 R:1891
+behind?,p1 C:1900 W:573 R:1903
+early?,p1 C:1900 R:1892 T:1904
+waits?,p1 C:1905 W:1081 P:1900 R:1893
+waits? C:1906 W:595 D:1907 A:1908
+behind?,p1 C:1139 R:1909
+waits? C:1910 W:1911 D:1912 A:1913
+waits? C:1914 W:981 P:1692
+waits? C:1912 P:1915
+2,o2 C:1692 R:123 U:1916
+waits?,p2 W:1657 D:1917 R:1910
+waits?,p2 C:1918 W:961 P:1696 R:1912
+waits?,p2 C:1917 P:1919 R:1913
+waits?,p2 C:1920 W:961 P:1696 R:1914
+early?,p2 C:1696 R:1915 T:1700
+waits? C:1921 D:1922 A:1922
+behind?,p0,1,2 R:1610
+4,p4 R:1428 U:1648
+waits W:1155 P:1923
+waits? W:1648 D:1924
+waits W:1155 P:1923
+4,p3,4 R:1428 U:1925
+waits?,p3 C:1926 D:1927 A:1928 R:1433
+waits W:1155 P:1929
+3,p3 C:1929 W:1930 R:223 U:1911
+4,p4 C:1923 R:1437 U:1931
+waits? W:1648 D:1932
+waits? C:1933 W:1160 P:1934
+waits? C:1932 P:1935
+waits?,p0,1,2 W:1154 P:613 R:1649
+waits?,p0,1,2 W:1154 P:613 R:1650
+early?,p0,1,2 C:613 R:1651 T:1936
+waits?,p0,1,2 W:1154 P:613 R:1652
+behind?,p0,1,2 C:294 R:1662
+behind?,p0,1 R:1716
+waits?,p0,1 W:1172 P:1937 R:1797
+waits?,p0,1 W:1172 P:1937 R:1801
+behind?,p0,1 C:1937 W:627 R:1817
+early?,p0,1 C:1937 R:1803 T:1938
+waits?,p0,1 W:1172 P:1937 R:1804
+behind?,p0,1 C:1175 R:1822
+waits?,p0,1 W:1172 P:1937 R:1805
+waits D:1939
+behind?,p0 R:1940
+waits D:1941
+waits C:1942 P:1943
+waits C:1941 P:1944
+waits? C:1945 D:1946 A:1947
+waits D:1948
+waits C:1949 P:1943
+waits C:1948 P:1944
+waits C:1950 P:1951
+2,p2 C:1951 R:402 U:695
+3,p3 C:1943 R:1462 U:1952
+waits? C:1953 D:1954 A:1955
+waits? C:1956 P:1957
+waits? C:1954 P:1958
+waits D:1959
+waits C:1960 P:1943
+waits C:1959 P:1944
+waits C:1961 P:643
+waits C:1962 P:643
+2,p1,2 C:1963 R:402 U:1964
+waits?,p1 C:1965 D:1966 A:1967 R:416
+waits?,p2 C:1968 D:1969 A:1969 R:1498
+waits? C:1970 D:1971 A:1972
+waits? C:1973 P:1957
+waits? C:1971 P:1958
+waits? C:1974 P:1975
+1,o1 C:1975 R:193 U:1976
+2,o2 C:1957 R:838 U:1977
+waits C:1949 P:1943
+waits C:1948 P:1944
+waits C:1950 P:1951
+waits C:1978 P:652
+waits C:1979 P:652
+waits?,p1 C:1980 D:1981 A:1982 R:1549
+waits?,p1 C:1981 P:1983 R:1550
+waits? C:1953 D:1984 A:1985
+waits? C:1986 P:1957
+waits? C:1984 P:1958
+waits? C:1987 P:658
+waits? C:1988 P:658
+1,o0,1 C:1989 R:193 U:1990
+waits?,o0 C:1991 D:1992 A:1993 R:207
+waits?,o1 C:1994 D:1995 A:1995 R:877
+behind,1,2 R:927 U:1996
+behind?,1,2 W:1996 R:1157
+behind?,1,2 C:1996 R:932
+waits?,1,2 W:1996 D:1997 R:953
+waits?,1,2 C:1998 W:1226 P:666 R:954
+waits?,1,2 C:1997 P:1999 R:955
+waits?,1,2 C:2000 W:1226 P:666 R:956
+behind?,1,2 C:666 W:667 R:964
+early?,1,2 C:666 R:958 T:2001
+behind,1,p1,2 R:927 U:2002
+behind?,1,p1,2 C:2002 R:932
+waits?,1,p1,2 C:2003 D:2004 A:2005 R:1448
+waits?,1,p1,2 C:2006 P:2007 R:1449
+waits?,1,p1,2 C:2004 P:2008 R:1450
+waits?,1,p1 C:2009 D:2010 A:2011 R:1476
+waits?,1,p1 C:2012 P:2013 R:1477
+waits?,1,p1 C:2010 P:2014 R:1478
+waits?,1,p1 C:2015 P:2013 R:1479
+behind?,1,p1 C:2013 R:261
+early?,1,p1 C:2013 R:1480 T:2016
+waits?,1 W:2017 D:2018 R:1068
+waits?,1,p3 C:2019 D:2020 A:2021 R:1433
+waits?,1 C:2022 W:1245 P:2023 R:1070
+waits?,1 C:2018 P:2024 R:1071
+waits?,1,2,p2 C:2025 D:2026 A:2027 R:1448
+waits?,1,2,p2 C:2028 P:2029 R:1449
+waits?,1,2,p2 C:2026 P:2030 R:1450
+waits?,1 C:2031 W:1245 P:676 R:1072
+2,1,2,o2 C:2032 W:2033 R:101 U:2034
+early?,1 C:2023 R:1073 T:2035
+waits?,1 C:2036 W:1245 P:676 R:1074
+2,1,o1,2 C:2037 W:2038 R:101 U:2039
+behind,1,o1 C:2040 R:110 U:2041
+waits?,1,o1 C:2042 W:2041 D:2043 A:2044 R:114
+2,1,o2 C:2045 R:421 U:2046
+behind,p0,1,2 R:927 U:2047
+behind?,p0,1,2 C:2047 R:932
+waits?,p0,1,2 C:2048 D:2049 A:2050 R:1448
+waits?,p0,1,2 C:2051 P:2052 R:1449
+waits?,p0,1,2 C:2049 P:2053 R:1450
+waits?,p0,1 C:2054 D:2055 A:2056 R:1476
+waits?,p0,1 C:2057 P:2058 R:1477
+waits?,p0,1 C:2055 P:2059 R:1478
+waits?,p0,1 C:2060 P:2058 R:1479
+behind?,p0,1 C:2058 R:261
+early?,p0,1 C:2058 R:1480 T:2061
+waits?,p0 C:2062 D:2063 A:2064 R:1522
+waits?,p0 C:2065 P:2066 R:1523
+waits?,p0 C:2063 P:2067 R:1524
+waits?,p0 C:2068 P:2066 R:1525
+behind?,p0 C:2066 R:313
+early?,p0 C:2066 R:1526 T:2069
+waits?,p0 C:2070 P:2066 R:1527
+behind?,p0 C:1274 R:1536
+waits? W:2071 D:2072
+waits?,p3 C:2073 D:2074 A:2075 R:1433
+waits? C:2076 W:1279 P:2077
+waits? C:2072 P:2078
+waits?,p2 C:2079 D:2080 A:2081 R:1448
+waits?,p2 C:2082 P:2083 R:1449
+waits?,p2 C:2080 P:2084 R:1450
+waits? C:2085 W:1279 P:2086
+2,o2 C:2086 W:2087 R:101 U:2088
+early? C:2077 T:2089
+waits? C:2090 W:1279 P:694
+waits? C:2091 W:1279 P:694
+2,o0,1,2 C:2092 W:2093 R:101 U:2094
+behind,o0,1 C:2095 R:110 U:2096
+waits?,o0,1 C:2097 W:2096 D:2098 A:2099 R:114
+behind,o0 C:2100 R:134 U:2101
+behind?,o0 C:2101 R:139
+waits?,o0 C:2102 W:2101 D:2103 A:2104 R:145
+waits?,o0 C:2105 W:1294 P:2106 R:146
+waits?,o0 C:2103 P:2107 R:147
+1,o1 C:2108 W:2109 R:43 U:2110
+waits?,o1 C:2111 D:2112 A:2112 R:447
+waits?,p0 W:1181 P:2113 R:2072
+waits?,p0 W:1181 P:2113 R:2076
+behind?,p0 C:2113 W:638 R:2114
+early?,p0 C:2113 R:2078 T:2115
+waits?,p0 W:1181 P:2113 R:2085
+waits? C:2116 W:695 D:2117 A:2118
+behind?,p0 C:1302 R:2119
+waits?,p0 W:1181 P:2113 R:2090
+waits? C:2120 W:695 D:2121 A:2122
+waits? C:2123 W:1201 P:1298
+waits? C:2121 P:2124
+waits? C:1308 D:1310 A:1310
+waits?,p0 W:1181 P:2113 R:2091
+waits? C:2125 W:695 D:2126 A:2127
+waits? C:2128 W:1201 P:1298
+waits? C:2126 P:2124
+waits? C:2129 W:1201 P:701
+waits W:1923 D:2130
+behind?,p0,1,2 W:613 R:2131
+waits W:1923 D:2132
+waits C:2133 W:1162 P:2134
+waits C:2132 P:2135
+waits? C:2136 W:1911 D:2137 A:2138
+waits?,p0,1,2 W:613 D:2139 R:1688
+waits?,p0,1,2 C:2140 W:294 P:721 R:1689
+waits?,p0,1,2 C:2139 P:2141 R:1690
+waits?,p0,1,2 C:2142 W:294 P:721 R:1691
+behind?,p0,1,2 C:721 W:624 R:1699
+early?,p0,1,2 C:721 R:1693 T:2143
+behind,p0,1 W:626 R:1839 U:1937
+waits?,p0,1 W:1937 D:2144 R:1887
+waits?,p0,1 C:2145 W:1175 P:2146 R:1889
+waits?,p0,1 C:2144 P:2147 R:1890
+waits?,p0,1 C:2148 W:1175 P:2146 R:1891
+behind?,p0,1 C:2146 W:632 R:1903
+early?,p0,1 C:2146 R:1892 T:2149
+waits?,p0,1 C:2150 W:1175 P:2146 R:1893
+behind?,p0,1 C:1334 R:1909
+behind,p0 W:636 R:2151 U:2113
+waits C:2152 W:1943 D:2153 A:2154
+waits C:2155 W:1943 D:2156 A:2157
+waits C:2158 W:1190 P:2159
+waits C:2156 P:2160
+waits C:2161 W:1943 D:2162 A:2163
+waits C:2164 W:1190 P:2159
+waits C:2162 P:2160
+waits C:2165 W:1190 P:2166
+1,p1 C:2166 W:2167 R:43 U:2168
+2,p2 C:2159 R:421 U:2169
+waits C:2155 W:1943 D:2170 A:2171
+waits C:2172 W:1190 P:2159
+waits C:2170 P:2160
+waits C:2173 W:1190 P:737
+waits C:2174 W:1190 P:737
+waits?,p1 C:2175 D:2176 A:2176 R:447
+behind,1,2 W:664 R:1317 U:2177
+behind?,1,2 C:2177 W:666 R:1322
+waits?,1,2 C:2178 W:666 D:2179 A:2180 R:982
+waits?,1,2 C:2181 W:1231 P:2182 R:983
+waits?,1,2 C:2179 P:2183 R:984
+behind,1,p1,2 C:2184 W:671 R:293 U:2185
+behind,1,p1,2 C:671 R:232 U:2007
+waits?,1,p1,2 C:2186 W:2007 D:2187 A:2188 R:236
+behind,1,p1 C:2189 R:256 U:2013
+waits?,1,p1 C:2190 W:2013 D:2191 A:2192 R:267
+waits?,1,p1 C:2193 W:1242 P:2194 R:268
+waits?,1,p1 C:2191 P:2195 R:269
+waits?,1 C:2196 W:2197 D:2198 A:2199 R:1129
+waits?,1,2,p2 C:2200 W:2029 D:2201 A:2202 R:236
+waits?,1 C:2203 W:1368 P:2204 R:1130
+waits?,1 C:2198 P:2205 R:1131
+waits?,1 C:2206 W:1368 P:2207 R:1132
+1,1,o1 C:2207 W:2208 R:121 U:2209
+early?,1 C:2204 R:1134 T:2210
+behind,p0,1,2 C:2211 W:683 R:293 U:2212
+behind,p0,1,2 C:683 R:232 U:2052
+waits?,p0,1,2 C:2213 W:2052 D:2214 A:2215 R:236
+behind,p0,1 C:2216 R:256 U:2058
+waits?,p0,1 C:2217 W:2058 D:2218 A:2219 R:267
+waits?,p0,1 C:2220 W:1268 P:2221 R:268
+waits?,p0,1 C:2218 P:2222 R:269
+behind,p0 C:2223 R:308 U:2066
+waits?,p0 C:2224 W:2066 D:2225 A:2226 R:335
+waits?,p0 C:2227 W:1274 P:2228 R:336
+waits?,p0 C:2225 P:2229 R:337
+waits?,p0 C:2230 W:1274 P:2228 R:338
+behind?,p0 C:2228 W:692 R:348
+early?,p0 C:2228 R:340 T:2231
+waits? C:2232 W:2233 D:2234 A:2235
+waits?,p2 C:2236 W:2083 D:2237 A:2238 R:236
+waits? C:2239 W:1389 P:2240
+waits? C:2234 P:2241
+waits? C:2242 W:1389 P:758
+early? C:2240 T:2210
+waits? C:2243 W:1389 P:758
+1,o0,1 C:2244 W:2245 R:121 U:2246
+behind,o0 C:2247 W:702 R:159 U:2106
+waits?,o0 C:2248 W:2106 D:2249 A:2250 R:162
+1,o1 C:2251 R:65 U:2252
+waits?,p0 W:2113 D:2253 R:2232
+waits?,p0 C:2254 W:1302 P:2255 R:2234
+waits?,p0 C:2253 P:2256 R:2235
+waits?,p0 C:2257 W:1302 P:2255 R:2239
+behind?,p0 C:2255 W:709 R:2258
+early?,p0 C:2255 R:2241 T:2259
+waits?,p0 C:2260 W:1302 P:2255 R:2242
+waits? C:2261 W:2168 D:2262 A:2263
+behind?,p0 C:1403 R:2264
+waits?,p0 C:2265 W:1302 P:2255 R:2243
+waits? C:2266 W:2168 D:2267 A:2268
+waits? C:2269 W:368 P:762
+waits? C:2267 P:1398
+waits? C:1409 D:1411 A:1411
+waits? C:2270 W:1888 D:2271 A:2272
+waits?,p2 C:2273 W:2274 D:2275 A:2276 R:236
+waits? C:2277 W:1414 P:2278
+waits? C:2271 P:2279
+waits? C:2280 W:1414 P:773
+early? C:2278 T:1897
+waits?,o1 C:2281 D:2282 A:2282 R:166
+waits?,p1 W:1816 D:2283 R:2270
+waits?,p1 C:2284 W:1081 P:1900 R:2271
+waits?,p1 C:2283 P:2285 R:2272
+waits?,p1 C:2286 W:1081 P:1900 R:2277
+early?,p1 C:1900 R:2279 T:1904
+waits?,p1 C:2287 W:1081 P:1900 R:2280
+waits? C:2288 W:595 D:2289 A:2290
+waits? C:2289 P:776
+4 U:2291
+waits?,p4 D:2292 R:2291
+waits P:783
+waits?,p3,4 D:2293 R:2291
+4,4 R:1428 U:2294
+waits? C:2295 D:2296 A:2297
+waits?,p3 D:2298 R:2295
+waits?,p3 C:2299 P:465 R:2296
+waits?,p3 C:2298 P:2300 R:2297
+4 C:458 U:2301
+waits?,p4 C:2302 D:2303 A:2303 R:2301
+waits P:783
+waits P:787
+4,p4 C:783 R:2304 U:2305
+waits?,p2,3,4 D:2306 R:2291
+waits?,p2,3 D:2307 R:2295
+waits?,p2,3 C:2308 P:481 R:2296
+waits?,p2,3 C:2307 P:2309 R:2297
+4,3,4 R:1428 U:2310
+waits?,3 C:2311 D:2312 A:2313 R:1433
+waits? C:2314 D:2315 A:2316
+waits? C:2317 P:1625
+waits? C:2315 P:2318
+waits?,p2 D:2319 R:2314
+waits?,p2 C:2320 P:487 R:2315
+waits?,p2 C:2319 P:2321 R:2316
+waits?,p2 C:2322 P:487 R:2317
+early?,p2 C:487 R:2318 T:2323
+waits? C:2324 D:2325 A:2325
+waits?,p3 C:2326 W:465 D:2327 A:2328 R:2324
+waits?,p3 C:2327 P:2329 R:2325
+waits P:783
+waits P:807
+waits P:807
+3 C:788 U:2330
+waits?,p3 C:2331 D:2332 A:2332 R:2330
+waits?,p1,2,3 D:2333 R:2295
+waits?,p1,2,3 C:2334 P:523 R:2296
+waits?,p1,2,3 C:2333 P:2335 R:2297
+waits?,p1,2 D:2336 R:2314
+waits?,p1,2 C:2337 P:528 R:2315
+waits?,p1,2 C:2336 P:2338 R:2316
+waits?,p1,2 C:2339 P:528 R:2317
+early?,p1,2 C:528 R:2318 T:2340
+waits?,2,3 C:2341 D:2342 A:2343 R:1433
+waits?,2 C:2344 D:2345 A:2346 R:1448
+waits?,2 C:2347 P:2348 R:1449
+waits?,2 C:2345 P:2349 R:1450
+waits? C:2350 D:2351 A:2352
+waits? C:2353 P:2348
+waits? C:2351 P:2354
+waits? C:2355 P:1747
+early? C:2348 T:1038
+waits?,p1 D:2356 R:2350
+waits?,p1 C:2357 P:537 R:2351
+waits?,p1 C:2356 P:2358 R:2352
+waits?,p1 C:2359 P:537 R:2353
+early?,p1 C:537 R:2354 T:2360
+waits?,p1 C:2361 P:537 R:2355
+behind?,p1 C:257 R:2362
+waits? C:2363 W:496 D:2364 A:2365
+waits? C:2364 P:2366
+waits?,p2 C:2367 W:487 D:2368 A:2369 R:2363
+waits?,p2 C:2370 W:233 P:504 R:2364
+waits?,p2 C:2368 P:2371 R:2365
+behind?,p2 C:504 R:2372
+waits P:783
+waits P:787
+waits P:833
+waits P:833
+waits? C:2373 D:2374 A:2374
+waits?,p2 C:2375 D:2376 A:2377 R:2373
+waits?,p2 C:2376 P:2378 R:2374
+waits?,p0,1,2 D:2379 R:2314
+waits?,p0,1,2 C:2380 P:614 R:2315
+waits?,p0,1,2 C:2379 P:2381 R:2316
+waits?,p0,1,2 C:2382 P:614 R:2317
+early?,p0,1,2 C:614 R:2318 T:2383
+waits?,p0,1 D:2384 R:2350
+waits?,p0,1 C:2385 P:627 R:2351
+waits?,p0,1 C:2384 P:2386 R:2352
+waits?,p0,1 C:2387 P:627 R:2353
+early?,p0,1 C:627 R:2354 T:2388
+waits?,p0,1 C:2389 P:627 R:2355
+behind?,p0,1 C:300 R:2362
+waits?,1,2 C:2390 D:2391 A:2392 R:1448
+waits?,1,2 C:2393 P:667 R:1449
+waits?,1,2 C:2391 P:2394 R:1450
+waits?,1 C:2395 D:2396 A:2397 R:1476
+waits?,1 C:2398 P:2399 R:1477
+waits?,1 C:2396 P:2400 R:1478
+waits?,1 C:2401 P:2402 R:1479
+1,1,o1 C:2402 R:193 U:2403
+early?,1 C:2399 R:1480 T:2404
+waits? C:2405 D:2406 A:2407
+waits? C:2408 P:1957
+waits? C:2406 P:2409
+waits? C:2410 P:853
+early? C:1957 T:2404
+waits? C:2411 P:853
+waits?,p0 D:2412 R:2405
+waits?,p0 C:2413 P:638 R:2406
+waits?,p0 C:2412 P:2414 R:2407
+waits?,p0 C:2415 P:638 R:2408
+early?,p0 C:638 R:2409 T:2416
+waits?,p0 C:2417 P:638 R:2410
+behind?,p0 C:309 R:2418
+waits?,p0 C:2419 P:638 R:2411
+waits? C:319 D:321 A:321
+waits? C:2420 W:1728 D:2421 A:2422
+waits? C:2423 W:266 P:567
+waits? C:2421 P:2424
+1,o1 C:567 R:212 U:2425
+waits?,p1 C:2426 W:537 D:2427 A:2428 R:2420
+waits?,p1 C:2429 W:257 P:573 R:2421
+waits?,p1 C:2427 P:2430 R:2422
+waits?,p1 C:2431 W:257 P:573 R:2423
+early?,p1 C:573 R:2424 T:577
+waits? C:2432 D:2433 A:2433
+waits P:807
+waits P:807
+waits? C:2434 D:2435 A:2436
+waits? C:2435 P:2437
+waits?,p1 C:2438 D:2439 A:2440 R:2434
+waits?,p1 C:2441 P:111 R:2435
+waits?,p1 C:2439 P:2442 R:2436
+behind?,p1 C:111 R:2443
+waits P:882
+waits? D:2444
+waits?,p4 D:2445 R:2291
+waits? W:1557 P:2446
+behind?,p4 W:881 R:2447
+waits W:882 D:2448
+4,p4 W:2449 R:458 U:2450
+waits? W:2450 D:2451
+waits?,p4 W:1559 P:2452 R:2451
+behind?,p3,4 W:888 R:2447
+waits P:998
+waits? D:2453
+waits P:998
+waits P:898
+4,p4 C:998 R:2304 U:2454
+waits? D:2455
+waits? C:2456 P:2457
+waits? C:2455 P:2458
+waits?,4,p4 D:2459 R:2291
+waits?,4 W:1573 P:2460 R:1558
+waits?,p3,4 D:2461 R:2291
+waits?,p3 D:2462 R:2295
+waits?,p3 C:2463 P:2464 R:2296
+waits?,p3 C:2462 P:2465 R:2297
+waits? W:1573 P:2460
+waits? W:1573 P:2466
+3,o3 C:2466 W:2467 R:223 U:2468
+early? C:2460 T:2469
+behind?,p3 W:891 R:1000
+waits? C:2470 W:899 D:2471 A:2472
+behind?,p3 C:1583 R:2473
+waits?,p3,4 W:1564 P:2474 R:2451
+waits W:998 D:2475
+waits C:2476 W:467 P:912
+waits C:2475 P:2477
+4,4,p4 W:2478 R:458 U:2479
+waits?,4 W:2479 D:2480 R:1562
+4,p3,4 W:2481 R:458 U:2482
+behind,p3 C:2483 R:464 U:2464
+waits?,p3 C:2484 W:2464 D:2485 A:2486 R:468
+waits? W:2479 D:2487
+waits? C:2488 W:1594 P:2489
+waits? C:2487 P:2490
+waits?,p3 W:1583 P:2491 R:2487
+waits?,p3 W:1583 P:2491 R:2488
+behind?,p3 C:2491 W:905 R:2492
+early?,p3 C:2491 R:2490 T:2493
+waits? W:2450 D:2494
+waits? C:2494 P:2495
+waits?,p4 W:1559 P:2452 R:2494
+behind?,p4 C:2452 R:2496
+behind?,p2,3,4 W:920 R:2447
+behind?,p2,3 W:922 R:1000
+behind?,p2,3 C:1607 R:2473
+waits P:1155
+waits? D:2497
+waits P:1155
+waits P:1159
+4,p4 C:1155 R:2304 U:2498
+waits? D:2499
+waits? C:2500 P:2501
+waits? C:2499 P:2502
+waits P:1155
+waits P:933
+waits P:933
+waits?,p3 C:2503 D:2504 A:2504 R:2330
+waits? D:2505
+waits? C:2506 P:2501
+waits? C:2505 P:2502
+waits? C:2507 P:2508
+2,o2 C:2508 R:402 U:2509
+3,o3 C:2501 R:1462 U:2510
+behind?,3,4 R:1556
+waits?,3,4 W:1627 P:2511 R:1558
+waits?,3,p3,4 D:2512 R:2291
+waits?,3,p3 D:2513 R:2295
+waits?,3,p3 C:2514 P:2515 R:2296
+waits?,3,p3 C:2513 P:2516 R:2297
+waits?,3,4,p4 D:2517 R:2291
+waits?,3 W:1633 P:2518 R:1579
+waits?,3 W:1633 P:2519 R:1580
+3,3,o3 C:2519 W:2520 R:223 U:2521
+early?,3 C:2518 R:1582 T:2522
+waits?,p2,3,4 D:2523 R:2291
+waits?,p2,3 D:2524 R:2295
+waits?,p2,3 C:2525 P:2526 R:2296
+waits?,p2,3 C:2524 P:2527 R:2297
+waits?,p2 D:2528 R:2314
+waits?,p2 C:2529 P:2530 R:2315
+waits?,p2 C:2528 P:2531 R:2316
+waits?,p2 C:2532 P:2530 R:2317
+behind?,p2 C:2530 R:491
+early?,p2 C:2530 R:2318 T:2533
+waits?,p4 D:2534 R:2291
+waits? W:1648 P:2535
+waits? W:1648 P:953
+early? C:2535 T:2522
+waits? W:1648 P:953
+3,o2,3 C:2536 W:2537 R:223 U:2538
+behind,o2 C:2539 R:232 U:2540
+waits?,o2 C:2541 W:2540 D:2542 A:2543 R:236
+3,o3 C:1934 R:805 U:2544
+behind?,p2 W:928 R:1157
+behind?,p2 C:1657 R:2545
+waits? C:2546 W:1160 D:2547 A:2548
+waits? C:2549 W:496 P:957
+waits? C:2547 P:1656
+waits? C:1659 D:1661 A:1661
+waits?,p2,3,4 W:1606 P:2550 R:2451
+waits?,p2,3 W:1607 P:2551 R:2487
+waits?,p2,3 W:1607 P:2551 R:2488
+behind?,p2,3 C:2551 W:925 R:2492
+early?,p2,3 C:2551 R:2490 T:2552
+waits W:1155 D:2553
+waits C:2554 W:616 P:1162
+waits C:2553 P:1163
+waits C:2555 W:616 P:979
+3,p3 C:1162 R:805 U:2556
+behind,3,4 W:941 R:1560 U:2511
+waits?,3,4 W:2511 D:2557 R:1562
+4,3,p3,4 W:2558 R:458 U:2559
+behind,3,p3 C:2560 R:464 U:2515
+waits?,3,p3 C:2561 W:2515 D:2562 A:2563 R:468
+waits?,3 W:2564 D:2565 R:1595
+waits?,3 C:2566 W:1677 P:2567 R:1596
+waits?,3 C:2565 P:2568 R:1597
+4,p2,3,4 W:2569 R:458 U:2570
+behind,p2,3 C:2571 R:464 U:2526
+waits?,p2,3 C:2572 W:2526 D:2573 A:2574 R:468
+behind,p2 C:2575 R:486 U:2530
+waits?,p2 C:2576 W:2530 D:2577 A:2578 R:497
+waits?,p2 C:2579 W:1646 P:2580 R:498
+waits?,p2 C:2577 P:2581 R:499
+waits? W:2582 D:2583
+waits? C:2584 W:1677 P:2567
+waits? C:2583 P:2585
+waits? C:2586 W:1677 P:2587
+2,o2 C:2587 W:2588 R:243 U:2589
+early? C:2567 T:2590
+waits?,p2 W:1657 P:2591 R:2583
+waits?,p2 W:1657 P:2591 R:2584
+behind?,p2 C:2591 W:961 R:1322
+early?,p2 C:2591 R:2585 T:2592
+waits?,p2 W:1657 P:2591 R:2586
+waits? C:2593 W:981 D:2594 A:2595
+behind?,p2 C:1696 R:2596
+waits? W:2597 D:2598
+waits? C:2599 W:1594 P:2489
+waits? C:2598 P:2600
+3,o3 C:2489 R:245 U:2601
+waits?,p3 W:1583 P:2491 R:2598
+waits?,p3 W:1583 P:2491 R:2599
+early?,p3 C:2491 R:2600 T:2493
+waits? C:2602 D:2603 A:2603
+waits?,p4 D:2604 R:2291
+4,p4 W:2605 R:458 U:2597
+waits? W:1709 P:2606
+behind?,p1,2,3 C:522 R:2473
+behind?,p1,2 W:1005 R:1157
+behind?,p1,2 C:1713 R:2545
+waits P:2607
+waits? D:2608
+waits P:2607
+waits P:2609
+3,p3 C:2609 R:788 U:1069
+4,p4 C:2607 R:2304 U:2610
+waits? D:2611
+waits? C:2612 P:2613
+waits? C:2611 P:2614
+waits P:2607
+waits P:1018
+waits P:1018
+3,p2,3 C:2615 R:788 U:2616
+waits?,p2 C:2617 D:2618 A:2619 R:800
+waits?,p3 C:2620 D:2621 A:2621 R:2330
+waits? D:2622
+waits? C:2623 P:2613
+waits? C:2622 P:2614
+waits? C:2624 P:2625
+2,o2 C:2625 R:402 U:2626
+3,o3 C:2613 R:1462 U:2627
+waits P:2607
+waits P:2609
+waits P:1027
+waits P:1027
+waits?,p2 C:2628 D:2629 A:2630 R:2373
+waits?,p2 C:2629 P:2631 R:2374
+waits? D:2632
+waits? C:2633 P:2613
+waits? C:2632 P:2614
+waits? C:2634 P:1033
+waits? C:2635 P:1033
+2,o1,2 C:2636 R:402 U:2637
+waits?,o1 C:2638 D:2639 A:2640 R:416
+waits?,o2 C:2641 D:2642 A:2642 R:1498
+behind?,2,3 R:1566
+waits?,2,3 W:1750 P:1040 R:1579
+waits?,2,3 W:1750 P:1040 R:1580
+behind?,2,3 C:1040 W:1041 R:1584
+early?,2,3 C:1040 R:1582 T:2643
+behind?,2,p2,3 R:1566
+waits?,2,p2,3 D:2644 R:2295
+waits?,2,p2,3 C:2645 P:2646 R:2296
+waits?,2,p2,3 C:2644 P:2647 R:2297
+waits?,2,p2 D:2648 R:2314
+waits?,2,p2 C:2649 P:2650 R:2315
+waits?,2,p2 C:2648 P:2651 R:2316
+waits?,2,p2 C:2652 P:2650 R:2317
+behind?,2,p2 C:2650 R:491
+early?,2,p2 C:2650 R:2318 T:2653
+waits?,2,p4 D:2654 R:2291
+waits?,2 W:1765 P:2655 R:1649
+waits?,2,3,p3 D:2656 R:2295
+waits?,2,3,p3 C:2657 P:2658 R:2296
+waits?,2,3,p3 C:2656 P:2659 R:2297
+waits?,2 W:1765 P:1050 R:1650
+3,2,3,o3 C:2660 W:2661 R:223 U:2662
+early?,2 C:2655 R:1651 T:2663
+waits?,2 W:1765 P:1050 R:1652
+3,2,o2,3 C:2664 W:2665 R:223 U:2666
+behind,2,o2 C:2667 R:232 U:2668
+waits?,2,o2 C:2669 W:2668 D:2670 A:2671 R:236
+3,2,o3 C:2672 R:805 U:2673
+behind?,p1,2,3 R:1566
+waits?,p1,2,3 D:2674 R:2295
+waits?,p1,2,3 C:2675 P:2676 R:2296
+waits?,p1,2,3 C:2674 P:2677 R:2297
+waits?,p1,2 D:2678 R:2314
+waits?,p1,2 C:2679 P:2680 R:2315
+waits?,p1,2 C:2678 P:2681 R:2316
+waits?,p1,2 C:2682 P:2680 R:2317
+behind?,p1,2 C:2680 R:491
+early?,p1,2 C:2680 R:2318 T:2683
+waits?,p1 D:2684 R:2350
+waits?,p1 C:2685 P:2686 R:2351
+waits?,p1 C:2684 P:2687 R:2352
+waits?,p1 C:2688 P:2686 R:2353
+behind?,p1 C:2686 R:541
+early?,p1 C:2686 R:2354 T:2689
+waits?,p1 C:2690 P:2686 R:2355
+behind?,p1 C:1792 R:2362
+waits?,p4 D:2691 R:2291
+waits? W:1796 P:2692
+waits?,p3 D:2693 R:2295
+waits?,p3 C:2694 P:2695 R:2296
+waits?,p3 C:2693 P:2696 R:2297
+waits? W:1796 P:2697
+3,o3 C:2697 W:2698 R:223 U:2699
+early? C:2692 T:2700
+waits? W:1796 P:1068
+waits? W:1796 P:1068
+3,o1,2,3 C:2701 W:2702 R:223 U:2703
+behind,o1,2 C:2704 R:232 U:2705
+waits?,o1,2 C:2706 W:2705 D:2707 A:2708 R:236
+behind,o1 C:2709 R:256 U:2710
+behind?,o1 C:2710 R:261
+waits?,o1 C:2711 W:2710 D:2712 A:2713 R:267
+waits?,o1 C:2714 W:1810 P:2715 R:268
+waits?,o1 C:2712 P:2716 R:269
+2,o2 C:2717 W:2718 R:101 U:2719
+waits?,o2 C:2720 D:2721 A:2721 R:830
+behind?,p1 W:1013 R:2722
+waits? C:2723 W:1069 D:2724 A:2725
+behind?,p1 C:1816 R:2726
+waits? C:2727 W:1069 D:2728 A:2729
+waits? C:2730 W:1728 P:1814
+waits? C:2728 P:2731
+waits? C:1819 D:1821 A:1821
+waits? C:2732 W:1069 D:2733 A:2734
+waits? C:2735 W:1728 P:1814
+waits? C:2733 P:2731
+waits? C:2736 W:1728 P:1075
+waits W:1710 P:2737
+waits? W:2597 D:2738
+waits?,p1,2,3 W:522 P:1092 R:2487
+waits?,p1,2,3 W:522 P:1092 R:2488
+behind?,p1,2,3 C:1092 W:1003 R:2492
+early?,p1,2,3 C:1092 R:2490 T:2739
+waits?,p1,2 W:1713 P:2740 R:2583
+waits?,p1,2 W:1713 P:2740 R:2584
+behind?,p1,2 C:2740 W:1008 R:1322
+early?,p1,2 C:2740 R:2585 T:2741
+waits?,p1,2 W:1713 P:2740 R:2586
+behind?,p1,2 C:1835 R:2596
+waits W:2607 D:2742
+waits W:2607 D:2743
+waits C:2744 W:1719 P:2745
+waits C:2743 P:2746
+waits W:2607 D:2747
+waits C:2748 W:1719 P:2745
+waits C:2747 P:2746
+waits C:2749 W:1719 P:2750
+2,p2 C:2750 W:2751 R:101 U:1414
+3,p3 C:2745 R:805 U:2752
+waits W:2607 D:2753
+waits C:2754 W:1719 P:2745
+waits C:2753 P:2746
+waits C:2755 W:1719 P:1108
+waits C:2756 W:1719 P:1108
+waits?,p2 C:2757 D:2758 A:2758 R:830
+behind?,2,3 W:1040 R:1828
+waits?,2,3 W:1040 D:2759 R:1595
+waits?,2,3 C:2760 W:1753 P:2761 R:1596
+waits?,2,3 C:2759 P:2762 R:1597
+behind,2,p2,3 W:1045 R:521 U:2763
+behind,2,p2,3 C:1045 R:464 U:2646
+waits?,2,p2,3 C:2764 W:2646 D:2765 A:2766 R:468
+behind,2,p2 C:2767 R:486 U:2650
+waits?,2,p2 C:2768 W:2650 D:2769 A:2770 R:497
+waits?,2,p2 C:2771 W:1763 P:2772 R:498
+waits?,2,p2 C:2769 P:2773 R:499
+waits?,2 W:2774 D:2775 R:1688
+waits?,2,3,p3 C:2776 W:2658 D:2777 A:2778 R:468
+waits?,2 C:2779 W:1867 P:2780 R:1689
+waits?,2 C:2775 P:2781 R:1690
+waits?,2 C:2782 W:1867 P:2783 R:1691
+2,2,o2 C:2783 W:2784 R:243 U:2785
+early?,2 C:2780 R:1693 T:2786
+behind,p1,2,3 W:1057 R:521 U:2787
+behind,p1,2,3 C:1057 R:464 U:2676
+waits?,p1,2,3 C:2788 W:2676 D:2789 A:2790 R:468
+behind,p1,2 C:2791 R:486 U:2680
+waits?,p1,2 C:2792 W:2680 D:2793 A:2794 R:497
+waits?,p1,2 C:2795 W:1786 P:2796 R:498
+waits?,p1,2 C:2793 P:2797 R:499
+behind,p1 C:2798 R:536 U:2686
+waits?,p1 C:2799 W:2686 D:2800 A:2801 R:563
+waits?,p1 C:2802 W:1792 P:2803 R:564
+waits?,p1 C:2800 P:2804 R:565
+waits?,p1 C:2805 W:1792 P:2803 R:566
+behind?,p1 C:2803 W:1066 R:576
+early?,p1 C:2803 R:568 T:2806
+waits? W:2807 D:2808
+waits?,p3 C:2809 W:2695 D:2810 A:2811 R:468
+waits? C:2812 W:1888 P:2813
+waits? C:2808 P:2814
+waits? C:2815 W:1888 P:1129
+early? C:2813 T:2786
+waits? C:2816 W:1888 P:1129
+2,o1,2 C:2817 W:2818 R:243 U:2819
+behind,o1 C:2820 W:1076 R:281 U:2715
+waits?,o1 C:2821 W:2715 D:2822 A:2823 R:284
+2,o2 C:2278 R:123 U:2824
+waits?,p1 W:1816 P:2825 R:2808
+waits?,p1 W:1816 P:2825 R:2812
+behind?,p1 C:2825 W:1081 R:2826
+early?,p1 C:2825 R:2814 T:2827
+waits?,p1 W:1816 P:2825 R:2815
+waits? C:2828 W:1414 D:2829 A:2830
+behind?,p1 C:1900 R:2831
+waits?,p1 W:1816 P:2825 R:2816
+waits? C:2832 W:1414 D:2833 A:2834
+waits? C:2835 W:595 P:1133
+waits? C:2833 P:1897
+waits? C:1906 D:1908 A:1908
+waits? W:2582 D:2836
+waits?,p3 C:2837 W:2838 D:2839 A:2840 R:468
+waits? C:2841 W:1911 P:2842
+waits? C:2836 P:2843
+waits? C:2844 W:1911 P:1144
+early? C:2842 T:2590
+waits?,o2 C:2845 D:2846 A:2846 R:288
+waits?,p2 W:1657 P:2591 R:2836
+waits?,p2 W:1657 P:2591 R:2841
+early?,p2 C:2591 R:2843 T:2592
+waits?,p2 W:1657 P:2591 R:2844
+waits? C:2847 W:981 D:2848 A:2849
+waits? C:2848 P:1147
+4,p4 W:2850 R:458 U:2582
+waits? W:1648 P:2535
+waits?,p3,4 D:2851 R:2291
+waits?,p3 D:2852 R:2295
+waits?,p3 C:2853 P:2838 R:2296
+waits?,p3 C:2852 P:2854 R:2297
+4,p3,4 W:2855 R:458 U:2856
+behind,p3 C:2857 R:464 U:2838
+waits?,p4 C:2858 D:2859 A:2859 R:2301
+waits? W:1648 P:2535
+waits? W:1648 P:2860
+3,o3 C:2860 W:2861 R:223 U:2862
+4,o4 C:2535 R:1437 U:2863
+behind?,p0,1,2 C:613 R:2545
+behind?,p0,1 W:1172 R:2722
+behind?,p0,1 C:1937 R:2726
+waits P:2864
+waits? D:2865
+waits P:2864
+waits P:2866
+3,p3 C:2866 R:788 U:1279
+4,p4 C:2864 R:2304 U:2867
+waits? D:2868
+waits? C:2869 P:2870
+waits? C:2868 P:2871
+waits P:2864
+waits P:1186
+waits P:1186
+3,p2,3 C:2872 R:788 U:2873
+waits?,p3 C:2874 D:2875 A:2875 R:2330
+waits? D:2876
+waits? C:2877 P:2870
+waits? C:2876 P:2871
+waits? C:2878 P:2879
+2,o2 C:2879 R:402 U:2880
+3,o3 C:2870 R:1462 U:2881
+waits P:2864
+waits P:2866
+waits P:1195
+waits P:1195
+3,p1,2,3 C:2882 R:788 U:2883
+waits?,p1,2 C:2884 D:2885 A:2886 R:800
+waits?,p1 C:2887 D:2888 A:2889 R:821
+waits?,p1 C:2890 P:2891 R:822
+waits?,p1 C:2888 P:2892 R:823
+waits?,p2 C:2893 D:2894 A:2895 R:2373
+waits?,p2 C:2894 P:2896 R:2374
+waits? D:2897
+waits? C:2898 P:2870
+waits? C:2897 P:2871
+waits? C:2899 P:1203
+waits? C:2900 P:1203
+2,o1,2 C:2901 R:402 U:2902
+waits?,o1 C:2903 D:2904 A:2905 R:416
+waits?,o2 C:2906 D:2907 A:2907 R:1498
+waits P:1186
+waits P:1186
+waits?,p1 C:2908 D:2909 A:2910 R:2434
+waits?,p1 C:2911 P:2891 R:2435
+waits?,p1 C:2909 P:2912 R:2436
+behind?,p1 C:2891 R:2443
+waits? C:2877 P:2870
+waits? C:2876 P:2871
+waits? C:2878 P:2879
+waits? C:2913 P:1216
+waits? C:2914 P:1216
+2,o0,1,2 C:2915 R:402 U:2916
+waits?,o0,1 C:2917 D:2918 A:2919 R:416
+waits?,o0 C:2920 D:2921 A:2922 R:438
+waits?,o0 C:2923 P:1294 R:439
+waits?,o0 C:2921 P:2924 R:440
+waits?,o1 C:2925 D:2926 A:2927 R:1549
+waits?,o1 C:2926 P:2928 R:1550
+behind?,1,2 R:1610
+waits?,1,2 W:1996 P:1225 R:1649
+waits?,1,2 W:1996 P:1225 R:1650
+early?,1,2 C:1225 R:1651 T:2929
+waits?,1,2 W:1996 P:1225 R:1652
+behind?,1,2 C:666 R:1662
+behind?,1,p1,2 R:1610
+waits?,1,p1,2 D:2930 R:2314
+waits?,1,p1,2 C:2931 P:1234 R:2315
+waits?,1,p1,2 C:2930 P:2932 R:2316
+waits?,1,p1,2 C:2933 P:1234 R:2317
+behind?,1,p1,2 C:1234 R:491
+early?,1,p1,2 C:1234 R:2318 T:2934
+waits?,1,p1 D:2935 R:2350
+waits?,1,p1 C:2936 P:2937 R:2351
+waits?,1,p1 C:2935 P:2938 R:2352
+waits?,1,p1 C:2939 P:2937 R:2353
+behind?,1,p1 C:2937 R:541
+early?,1,p1 C:2937 R:2354 T:2940
+waits?,1,p1 C:2941 P:2937 R:2355
+behind?,1,p1 C:2013 R:2362
+waits?,1,p4 D:2942 R:2291
+waits?,1 W:2017 P:2943 R:1797
+waits?,1,p3 D:2944 R:2295
+waits?,1,p3 C:2945 P:2946 R:2296
+waits?,1,p3 C:2944 P:2947 R:2297
+waits?,1 W:2017 P:2948 R:1801
+3,1,o3 C:2948 W:2949 R:223 U:2950
+early?,1 C:2943 R:1803 T:2951
+waits?,1,2,p2 D:2952 R:2314
+waits?,1,2,p2 C:2953 P:2954 R:2315
+waits?,1,2,p2 C:2952 P:2955 R:2316
+waits?,1,2,p2 C:2956 P:2954 R:2317
+behind?,1,2,p2 C:2954 R:491
+early?,1,2,p2 C:2954 R:2318 T:2957
+waits?,1 W:2017 P:1244 R:1804
+behind,1,2,o2 C:2958 W:2959 R:293 U:2960
+behind,1,2,o2 C:2959 R:232 U:2961
+waits?,1,2,o2 C:2962 W:2961 D:2963 A:2964 R:236
+3,1,2,o3 C:2965 R:805 U:2966
+waits?,1 W:2017 P:1244 R:1805
+behind,1,o1,2 C:2967 W:2968 R:293 U:2969
+behind,1,o1,2 C:2968 R:232 U:2970
+waits?,1,o1,2 C:2971 W:2970 D:2972 A:2973 R:236
+behind,1,o1 C:2974 R:256 U:2975
+behind?,1,o1 C:2975 R:261
+waits?,1,o1 C:2976 W:2975 D:2977 A:2978 R:267
+waits?,1,o1 C:2979 W:2041 P:2980 R:268
+waits?,1,o1 C:2977 P:2981 R:269
+2,1,o2 C:2982 W:2983 R:101 U:2984
+waits?,1,o2 C:2985 D:2986 A:2986 R:830
+behind?,p0,1,2 R:1610
+waits?,p0,1,2 D:2987 R:2314
+waits?,p0,1,2 C:2988 P:1260 R:2315
+waits?,p0,1,2 C:2987 P:2989 R:2316
+waits?,p0,1,2 C:2990 P:1260 R:2317
+behind?,p0,1,2 C:1260 R:491
+early?,p0,1,2 C:1260 R:2318 T:2991
+waits?,p0,1 D:2992 R:2350
+waits?,p0,1 C:2993 P:2994 R:2351
+waits?,p0,1 C:2992 P:2995 R:2352
+waits?,p0,1 C:2996 P:2994 R:2353
+behind?,p0,1 C:2994 R:541
+early?,p0,1 C:2994 R:2354 T:2997
+waits?,p0,1 C:2998 P:2994 R:2355
+behind?,p0,1 C:2058 R:2362
+waits?,p0 D:2999 R:2405
+waits?,p0 C:3000 P:3001 R:2406
+waits?,p0 C:2999 P:3002 R:2407
+waits?,p0 C:3003 P:3001 R:2408
+behind?,p0 C:3001 R:642
+early?,p0 C:3001 R:2409 T:3004
+waits?,p0 C:3005 P:3001 R:2410
+behind?,p0 C:2066 R:2418
+waits?,p0 C:3006 P:3001 R:2411
+waits?,p4 D:3007 R:2291
+waits? W:2071 P:3008
+waits?,p3 D:3009 R:2295
+waits?,p3 C:3010 P:3011 R:2296
+waits?,p3 C:3009 P:3012 R:2297
+waits? W:2071 P:1278
+3,o3 C:3013 W:3014 R:223 U:3015
+early? C:3008 T:3016
+waits?,p2 D:3017 R:2314
+waits?,p2 C:3018 P:3019 R:2315
+waits?,p2 C:3017 P:3020 R:2316
+waits?,p2 C:3021 P:3019 R:2317
+behind?,p2 C:3019 R:491
+early?,p2 C:3019 R:2318 T:3022
+waits? W:2071 P:1278
+3,o2,3 C:3023 W:3024 R:223 U:3025
+behind,o2 C:3026 R:232 U:3027
+waits?,o2 C:3028 W:3027 D:3029 A:3030 R:236
+3,o3 C:2077 R:805 U:3031
+waits? W:2071 P:1278
+waits? W:2071 P:1278
+behind,o0,1,2 C:3032 W:2915 R:293 U:3033
+behind,o0,1,2 C:2915 R:232 U:3034
+waits?,o0,1,2 C:3035 W:3034 D:3036 A:3037 R:236
+behind,o0,1 C:3038 R:256 U:3039
+behind?,o0,1 C:3039 R:261
+waits?,o0,1 C:3040 W:3039 D:3041 A:3042 R:267
+waits?,o0,1 C:3043 W:2096 P:3044 R:268
+waits?,o0,1 C:3041 P:3045 R:269
+behind,o0 C:3046 R:308 U:3047
+behind?,o0 C:3047 R:313
+waits?,o0 C:3048 W:3047 D:3049 A:3050 R:335
+waits?,o0 C:3051 W:2101 P:3052 R:336
+waits?,o0 C:3049 P:3053 R:337
+waits?,o0 C:3054 W:2101 P:3052 R:338
+behind?,o0 C:3052 W:1294 R:348
+early?,o0 C:3052 R:340 T:3055
+2,o1,2 C:3056 W:3057 R:101 U:3058
+behind,o1 C:3059 R:110 U:3060
+waits?,o1 C:3061 W:3060 D:3062 A:3063 R:114
+waits?,o1 C:3064 W:3060 D:3065 A:3066 R:866
+waits?,o1 C:3065 P:3067 R:867
+behind?,p0 W:1181 R:3068
+waits? C:3069 W:1279 D:3070 A:3071
+behind?,p0 C:2113 R:3072
+waits? C:3073 W:1279 D:3074 A:3075
+waits? C:3076 W:695 P:1286
+waits? C:3074 P:2089
+waits? C:2116 D:2118 A:2118
+waits? C:3077 W:1279 D:3078 A:3079
+waits? C:3080 W:695 P:1286
+waits? C:3078 P:2089
+waits? C:3081 W:695 P:2108
+2,o2 C:1286 R:421 U:3082
+waits? C:3073 W:1279 D:3083 A:3084
+waits? C:3085 W:695 P:1286
+waits? C:3083 P:2089
+waits? C:3086 W:695 P:1313
+waits? C:3087 W:695 P:1313
+waits W:1923 P:3088
+waits? W:2582 D:3089
+waits W:1923 P:3088
+waits W:1923 P:3090
+3,p3 C:3090 W:3091 R:474 U:3092
+4,p4 C:3088 R:476 U:3093
+waits? W:2582 D:3094
+waits? C:3095 W:1911 P:2842
+waits? C:3094 P:3096
+waits?,p0,1,2 W:613 P:1318 R:2583
+waits?,p0,1,2 W:613 P:1318 R:2584
+early?,p0,1,2 C:1318 R:2585 T:3097
+waits?,p0,1,2 W:613 P:1318 R:2586
+behind?,p0,1,2 C:721 R:2596
+waits?,p0,1 W:1937 P:3098 R:2808
+waits?,p0,1 W:1937 P:3098 R:2812
+behind?,p0,1 C:3098 W:1175 R:2826
+early?,p0,1 C:3098 R:2814 T:3099
+waits?,p0,1 W:1937 P:3098 R:2815
+behind?,p0,1 C:2146 R:2831
+waits?,p0,1 W:1937 P:3098 R:2816
+waits W:2864 D:3100
+waits W:2864 D:3101
+waits C:3102 W:1943 P:3103
+waits C:3101 P:3104
+waits W:2864 D:3105
+waits C:3106 W:1943 P:3103
+waits C:3105 P:3104
+waits C:3107 W:1943 P:3108
+2,p2 C:3108 W:3109 R:101 U:1389
+3,p3 C:3103 R:805 U:3110
+waits W:2864 D:3111
+waits C:3112 W:1943 P:3103
+waits C:3111 P:3104
+waits C:3113 W:1943 P:1343
+waits C:3114 W:1943 P:1343
+2,p1,2 C:3115 W:3116 R:101 U:3117
+behind,p1 C:3118 R:110 U:2891
+waits?,p1 C:3119 W:2891 D:3120 A:3121 R:114
+waits?,p2 C:3122 D:3123 A:3123 R:830
+waits C:3106 W:1943 P:3103
+waits C:3105 P:3104
+waits C:3107 W:1943 P:3108
+waits C:3124 W:1943 P:1349
+waits C:3125 W:1943 P:1349
+waits?,p1 C:3126 W:2891 D:3127 A:3128 R:866
+waits?,p1 C:3127 P:3129 R:867
+behind?,1,2 W:1225 R:2131
+waits?,1,2 W:1225 D:3130 R:1688
+waits?,1,2 C:3131 W:666 P:1356 R:1689
+waits?,1,2 C:3130 P:3132 R:1690
+waits?,1,2 C:3133 W:666 P:1356 R:1691
+behind?,1,2 C:1356 W:1231 R:1699
+early?,1,2 C:1356 R:1693 T:3134
+behind,1,p1,2 W:1233 R:612 U:3135
+behind?,1,p1,2 C:3135 W:1234 R:619
+waits?,1,p1,2 C:3136 W:1234 D:3137 A:3138 R:497
+waits?,1,p1,2 C:3139 W:2007 P:3140 R:498
+waits?,1,p1,2 C:3137 P:3141 R:499
+behind,1,p1 C:3142 R:536 U:2937
+waits?,1,p1 C:3143 W:2937 D:3144 A:3145 R:563
+waits?,1,p1 C:3146 W:2013 P:3147 R:564
+waits?,1,p1 C:3144 P:3148 R:565
+waits?,1,p1 C:3149 W:2013 P:3147 R:566
+behind?,1,p1 C:3147 W:1242 R:576
+early?,1,p1 C:3147 R:568 T:3150
+waits?,1 W:3151 D:3152 R:1887
+waits?,1,p3 C:3153 W:2946 D:3154 A:3155 R:468
+waits?,1 C:3156 W:2197 P:3157 R:1889
+waits?,1 C:3152 P:3158 R:1890
+waits?,1,2,p2 C:3159 W:2954 D:3160 A:3161 R:497
+waits?,1,2,p2 C:3162 W:2029 P:3163 R:498
+waits?,1,2,p2 C:3160 P:3164 R:499
+waits?,1 C:3165 W:2197 P:1367 R:1891
+2,1,2,o2 C:3166 W:3167 R:243 U:3168
+early?,1 C:3157 R:1892 T:3169
+waits?,1 C:3170 W:2197 P:1367 R:1893
+2,1,o1,2 C:3171 W:3172 R:243 U:3173
+behind,1,o1 C:3174 W:1256 R:281 U:2980
+waits?,1,o1 C:3175 W:2980 D:3176 A:3177 R:284
+2,1,o2 C:3178 R:123 U:3179
+behind,p0,1,2 W:1259 R:612 U:3180
+behind?,p0,1,2 C:3180 W:1260 R:619
+waits?,p0,1,2 C:3181 W:1260 D:3182 A:3183 R:497
+waits?,p0,1,2 C:3184 W:2052 P:3185 R:498
+waits?,p0,1,2 C:3182 P:3186 R:499
+behind,p0,1 C:3187 R:536 U:2994
+waits?,p0,1 C:3188 W:2994 D:3189 A:3190 R:563
+waits?,p0,1 C:3191 W:2058 P:3192 R:564
+waits?,p0,1 C:3189 P:3193 R:565
+waits?,p0,1 C:3194 W:2058 P:3192 R:566
+behind?,p0,1 C:3192 W:1268 R:576
+early?,p0,1 C:3192 R:568 T:3195
+behind,p0 C:3196 R:637 U:3001
+waits?,p0 C:3197 W:3001 D:3198 A:3199 R:694
+waits?,p0 C:3200 W:2066 P:3201 R:696
+waits?,p0 C:3198 P:3202 R:697
+waits?,p0 C:3203 W:2066 P:3201 R:698
+behind?,p0 C:3201 W:1274 R:712
+early?,p0 C:3201 R:699 T:3204
+waits?,p0 C:3205 W:2066 P:3201 R:700
+behind?,p0 C:2228 R:718
+waits? W:3206 D:3207
+waits?,p3 C:3208 W:3011 D:3209 A:3210 R:468
+waits? C:3211 W:2233 P:3212
+waits? C:3207 P:3213
+waits?,p2 C:3214 W:3019 D:3215 A:3216 R:497
+waits?,p2 C:3217 W:2083 P:3218 R:498
+waits?,p2 C:3215 P:3219 R:499
+waits? C:3220 W:2233 P:3221
+2,o2 C:3221 W:3222 R:243 U:3223
+early? C:3212 T:3224
+waits? C:3225 W:2233 P:1388
+waits? C:3226 W:2233 P:1388
+2,o0,1,2 C:3227 W:3228 R:243 U:3229
+behind,o0,1 C:3230 W:1291 R:281 U:3044
+waits?,o0,1 C:3231 W:3044 D:3232 A:3233 R:284
+behind,o0 C:3234 W:1293 R:359 U:3052
+waits?,o0 C:3235 W:3052 D:3236 A:3237 R:369
+waits?,o0 C:3238 W:2106 P:3239 R:370
+waits?,o0 C:3236 P:3240 R:371
+1,o1 C:3241 W:3242 R:121 U:3243
+waits?,o1 C:3244 D:3245 A:3245 R:166
+waits?,p0 W:2113 P:3246 R:3207
+waits?,p0 W:2113 P:3246 R:3211
+behind?,p0 C:3246 W:1302 R:3247
+early?,p0 C:3246 R:3213 T:3248
+waits?,p0 W:2113 P:3246 R:3220
+waits? C:3249 W:1389 D:3250 A:3251
+behind?,p0 C:2255 R:3252
+waits?,p0 W:2113 P:3246 R:3225
+waits? C:3253 W:1389 D:3254 A:3255
+waits? C:3256 W:2168 P:2251
+waits? C:3254 P:3257
+waits? C:2261 D:2263 A:2263
+waits?,p0 W:2113 P:3246 R:3226
+waits? C:3258 W:1389 D:3259 A:3260
+waits? C:3261 W:2168 P:2251
+waits? C:3259 P:3257
+waits? C:3262 W:2168 P:1395
+waits? W:2807 D:3263
+waits? C:3264 W:1888 P:2813
+waits? C:3263 P:3265
+waits?,p2 C:3266 W:3267 D:3268 A:3269 R:497
+behind?,p2 C:3267 R:491
+waits?,p2 C:3270 W:2274 P:3271 R:498
+waits?,p2 C:3268 P:3272 R:499
+waits? C:3273 W:1888 P:3274
+2,o2 C:3274 W:3275 R:243 U:3276
+early? C:2813 T:3277
+waits? C:3278 W:1888 P:1413
+waits?,o1 C:3279 W:2715 D:3280 A:3281 R:378
+waits?,o1 C:3280 P:3282 R:379
+waits?,p1 W:1816 P:2825 R:3263
+waits?,p1 W:1816 P:2825 R:3264
+early?,p1 C:2825 R:3265 T:2827
+waits?,p1 W:1816 P:2825 R:3273
+waits?,p1 W:1816 P:2825 R:3278
+waits? C:3283 W:1414 D:3284 A:3285
+waits? C:3286 W:595 P:1133
+waits? C:3284 P:1897
+waits? D:3287
+waits?,p4 P:881 R:3287
+waits?,p3,4 P:888 R:3287
+waits?,4 D:3288 R:2291
+waits? D:3289
+waits? C:3290 P:2457
+waits? C:3289 P:3291
+waits?,p3 P:891 R:3289
+waits?,p3 P:891 R:3290
+early?,p3 C:891 R:3291 T:3292
+waits? C:3293 D:3294 A:3294
+waits?,p4 W:881 D:3295 R:3293
+waits?,p4 C:3295 P:3296 R:3294
+4 C:1428 U:3297
+waits?,p4 C:3298 D:3299 A:3299 R:3297
+waits?,p2,3,4 P:920 R:3287
+waits?,p2,3 P:922 R:3289
+waits?,p2,3 P:922 R:3290
+early?,p2,3 C:922 R:3291 T:3300
+waits?,3,4 D:3301 R:2291
+waits?,3 D:3302 R:2295
+waits?,3 C:3303 P:3304 R:2296
+waits?,3 C:3302 P:3305 R:2297
+waits? D:3306
+waits? C:3307 P:3304
+waits? C:3306 P:3308
+waits? C:3309 P:2508
+early? C:3304 T:1626
+waits?,p2 P:928 R:3306
+waits?,p2 P:928 R:3307
+early?,p2 C:928 R:3308 T:3310
+waits?,p2 P:928 R:3309
+behind?,p2 C:487 R:3311
+waits? C:3312 W:899 D:3313 A:3314
+waits? C:3313 P:3315
+waits?,p3 W:891 D:3316 R:3312
+waits?,p3 C:3317 W:465 P:905 R:3313
+waits?,p3 C:3316 P:3318 R:3314
+behind?,p3 C:905 R:3319
+waits? C:3320 D:3321 A:3321
+waits?,p3 C:3322 D:3323 A:3324 R:3320
+waits?,p3 C:3323 P:3325 R:3321
+waits?,p1,2,3 P:997 R:3289
+waits?,p1,2,3 P:997 R:3290
+early?,p1,2,3 C:997 R:3291 T:3326
+waits?,p1,2 P:1005 R:3306
+waits?,p1,2 P:1005 R:3307
+early?,p1,2 C:1005 R:3308 T:3327
+waits?,p1,2 P:1005 R:3309
+behind?,p1,2 C:528 R:3311
+waits?,2,3 D:3328 R:2295
+waits?,2,3 C:3329 P:1041 R:2296
+waits?,2,3 C:3328 P:3330 R:2297
+waits?,2 D:3331 R:2314
+waits?,2 C:3332 P:3333 R:2315
+waits?,2 C:3331 P:3334 R:2316
+waits?,2 C:3335 P:3336 R:2317
+2,2,o2 C:3336 R:402 U:3337
+early?,2 C:3333 R:2318 T:3338
+waits? D:3339
+waits? C:3340 P:2613
+waits? C:3339 P:3341
+waits? C:3342 P:1476
+early? C:2613 T:3338
+waits? C:3343 P:1476
+waits?,p1 P:1013 R:3339
+waits?,p1 P:1013 R:3340
+early?,p1 C:1013 R:3341 T:3344
+waits?,p1 P:1013 R:3342
+behind?,p1 C:537 R:3345
+waits?,p1 P:1013 R:3343
+waits? C:547 D:549 A:549
+waits? C:3346 W:1160 D:3347 A:3348
+waits? C:3349 W:496 P:957
+waits? C:3347 P:3350
+2,o2 C:957 R:421 U:3351
+waits?,p2 W:928 D:3352 R:3346
+waits?,p2 C:3353 W:487 P:961 R:3347
+waits?,p2 C:3352 P:3354 R:3348
+waits?,p2 C:3355 W:487 P:961 R:3349
+early?,p2 C:961 R:3350 T:965
+waits? C:3356 D:3357 A:3357
+waits? C:3358 D:3359 A:3360
+waits? C:3359 P:3361
+waits?,p2 C:3362 D:3363 A:3364 R:3358
+waits?,p2 C:3365 P:233 R:3359
+waits?,p2 C:3363 P:3366 R:3360
+behind?,p2 C:233 R:3367
+waits?,p0,1,2 P:1154 R:3306
+waits?,p0,1,2 P:1154 R:3307
+early?,p0,1,2 C:1154 R:3308 T:3368
+waits?,p0,1,2 P:1154 R:3309
+behind?,p0,1,2 C:614 R:3311
+waits?,p0,1 P:1172 R:3339
+waits?,p0,1 P:1172 R:3340
+early?,p0,1 C:1172 R:3341 T:3369
+waits?,p0,1 P:1172 R:3342
+behind?,p0,1 C:627 R:3345
+waits?,p0,1 P:1172 R:3343
+waits?,1,2 D:3370 R:2314
+waits?,1,2 C:3371 P:1226 R:2315
+waits?,1,2 C:3370 P:3372 R:2316
+waits?,1,2 C:3373 P:1226 R:2317
+early?,1,2 C:1226 R:2318 T:3374
+waits?,1 D:3375 R:2350
+waits?,1 C:3376 P:3377 R:2351
+waits?,1 C:3375 P:3378 R:2352
+waits?,1 C:3379 P:1516 R:2353
+2,1,2,o2 C:2959 R:402 U:3380
+early?,1 C:3377 R:2354 T:3381
+waits?,1 C:3382 P:1516 R:2355
+2,1,o1,2 C:2968 R:402 U:3383
+waits?,1,o1 C:3384 D:3385 A:3386 R:416
+2,1,o2 C:3387 R:838 U:3388
+waits? D:3389
+waits? C:3390 P:2870
+waits? C:3389 P:3391
+waits? C:3392 P:2879
+early? C:2870 T:1958
+waits? C:3393 P:1522
+waits? C:3394 P:1522
+waits?,p0 P:1181 R:3389
+waits?,p0 P:1181 R:3390
+early?,p0 C:1181 R:3391 T:3395
+waits?,p0 P:1181 R:3392
+behind?,p0 C:638 R:3396
+waits?,p0 P:1181 R:3393
+waits? C:649 D:651 A:651
+waits?,p0 P:1181 R:3394
+waits? C:3397 W:1069 D:3398 A:3399
+waits? C:3400 W:1728 P:1814
+waits? C:3398 P:3401
+waits? C:3402 W:1728 P:1537
+early? C:1814 T:1078
+waits?,o1 C:3403 D:3404 A:3404 R:447
+waits?,p1 W:1013 D:3405 R:3397
+waits?,p1 C:3406 W:537 P:1081 R:3398
+waits?,p1 C:3405 P:3407 R:3399
+waits?,p1 C:3408 W:537 P:1081 R:3400
+early?,p1 C:1081 R:3401 T:1085
+waits?,p1 C:3409 W:537 P:1081 R:3402
+waits? C:3410 W:266 D:3411 A:3412
+waits? C:3411 P:1540
+waits? C:3413 D:3414 A:3415
+waits? C:3416 P:1037
+waits? C:3414 P:3417
+1,o1 C:1037 R:455 U:3418
+waits?,p1 C:3419 D:3420 A:3421 R:3413
+waits?,p1 C:3422 P:257 R:3414
+waits?,p1 C:3420 P:3423 R:3415
+waits?,p1 C:3424 P:257 R:3416
+early?,p1 C:257 R:3417 T:1487
+waits? C:3425 D:3426 A:3426
+waits? P:3427
+waits?,p4 P:3428 R:3287
+4,o4 W:3429 R:458 U:3430
+waits? W:1557 D:3431
+waits W:882 P:1561
+behind,p4 R:880 U:3428
+waits?,p4 W:3428 D:3432 R:883
+waits? W:2450 P:3433
+behind?,p4 W:1559 R:3434
+waits? P:3435
+waits?,p4 C:3436 D:3437 A:3437 R:3297
+waits? P:3435
+waits? P:3438
+3,o3 C:3438 R:788 U:3439
+4,o4 C:3435 R:2304 U:3440
+waits?,4,p4 P:3441 R:3287
+4,4,o4 W:3442 R:458 U:3443
+waits?,p3,4 P:3444 R:3287
+waits?,p3 P:3445 R:3289
+waits?,p3 P:3445 R:3290
+behind?,p3 C:3445 R:895
+early?,p3 C:3445 R:3291 T:3446
+4,o3,4 W:3447 R:458 U:3448
+behind,o3 C:3449 R:464 U:3450
+waits?,o3 C:3451 W:3450 D:3452 A:3453 R:468
+4,o4 C:2606 R:1437 U:3454
+waits? W:1709 D:3455
+waits? C:3456 W:899 P:1581
+waits? C:3455 P:2469
+waits? C:2470 D:2472 A:2472
+behind?,p3,4 W:1564 R:3434
+waits W:998 P:1710
+waits W:998 P:1592
+4,p4 C:1710 R:1437 U:3457
+behind,4,p4 R:880 U:3441
+waits?,4,p4 W:3441 D:3458 R:883
+waits?,4 W:2479 P:3459 R:2451
+behind,p3,4 R:880 U:3444
+waits?,p3,4 W:3444 D:3460 R:883
+behind,p3 R:890 U:3445
+waits?,p3 W:3445 D:3461 R:900
+waits?,p3 C:3462 W:2464 P:3463 R:901
+waits?,p3 C:3461 P:3464 R:902
+waits? W:2479 P:3459
+waits? W:2479 P:3465
+3,o3 C:3465 W:3466 R:474 U:3467
+early? C:3459 T:3468
+behind?,p3 W:1583 R:1828
+waits? C:3469 W:1594 D:3470 A:3471
+behind?,p3 C:2491 R:3472
+waits? W:2450 P:3433
+4,o4 C:3433 R:476 U:3473
+waits? C:3474 D:3475 A:3475
+waits? P:3476
+waits?,p4 C:3477 D:3478 A:3478 R:3297
+waits? P:3476
+waits? P:3479
+3,o3 C:3479 R:788 U:3480
+4,o4 C:3476 R:2304 U:3481
+waits?,p3 C:3482 D:3483 A:3484 R:3320
+waits?,p3 C:3483 P:3485 R:3321
+waits? P:3476
+waits? P:1621
+waits? P:1621
+3,o2,3 C:3486 R:788 U:3487
+waits?,o2 C:3488 D:3489 A:3490 R:800
+waits?,o3 C:3491 D:3492 A:3492 R:2330
+behind?,3,4 W:1627 R:2447
+waits?,3,p3,4 P:3493 R:3287
+waits?,3,p3 P:3494 R:3289
+waits?,3,p3 P:3494 R:3290
+behind?,3,p3 C:3494 R:895
+early?,3,p3 C:3494 R:3291 T:3495
+waits?,3,4,p4 P:3496 R:3287
+4,3,4,o4 W:3497 R:458 U:3498
+4,3,o3,4 W:3499 R:458 U:3500
+behind,3,o3 C:3501 R:464 U:3502
+waits?,3,o3 C:3503 W:3502 D:3504 A:3505 R:468
+4,3,o4 C:3506 R:1437 U:3507
+waits?,p2,3,4 P:3508 R:3287
+waits?,p2,3 P:3509 R:3289
+waits?,p2,3 P:3509 R:3290
+behind?,p2,3 C:3509 R:895
+early?,p2,3 C:3509 R:3291 T:3510
+waits?,p2 P:3511 R:3306
+waits?,p2 P:3511 R:3307
+behind?,p2 C:3511 R:932
+early?,p2 C:3511 R:3308 T:3512
+waits?,p2 P:3511 R:3309
+behind?,p2 C:2530 R:3311
+waits?,p4 P:3513 R:3287
+4,o4 W:3514 R:458 U:3515
+4,o2,3,4 W:3516 R:458 U:3517
+behind,o2,3 C:3518 R:464 U:3519
+waits?,o2,3 C:3520 W:3519 D:3521 A:3522 R:468
+behind,o2 C:3523 R:486 U:3524
+behind?,o2 C:3524 R:491
+waits?,o2 C:3525 W:3524 D:3526 A:3527 R:497
+waits?,o2 C:3528 W:2540 P:3529 R:498
+waits?,o2 C:3526 P:3530 R:499
+waits?,o3 C:3531 D:3532 A:3532 R:1456
+waits? C:1164 D:1166 A:1166
+waits? W:1648 D:3533
+waits? C:3534 W:1160 P:1934
+waits? C:3533 P:1935
+waits? C:3535 W:1160 P:1653
+behind?,p2,3,4 W:1606 R:3434
+behind?,p2,3 W:1607 R:1828
+behind?,p2,3 C:2551 R:3472
+waits W:1155 P:1923
+waits W:1155 P:1668
+waits W:1155 P:1668
+waits?,p3 C:3536 D:3537 A:3537 R:1456
+waits?,3,4 W:2511 P:3538 R:2451
+behind,3,p3,4 R:880 U:3493
+waits?,3,p3,4 W:3493 D:3539 R:883
+behind,3,p3 R:890 U:3494
+waits?,3,p3 W:3494 D:3540 R:900
+waits?,3,p3 C:3541 W:2515 P:3542 R:901
+waits?,3,p3 C:3540 P:3543 R:902
+waits?,3,4,p4 W:3496 D:3544 R:883
+waits?,3 W:2564 P:3545 R:2487
+waits?,3 W:2564 P:3546 R:2488
+3,3,o3 C:3546 W:3547 R:474 U:3548
+early?,3 C:3545 R:2490 T:3549
+behind,p2,3,4 R:880 U:3508
+waits?,p2,3,4 W:3508 D:3550 R:883
+behind,p2,3 R:890 U:3509
+waits?,p2,3 W:3509 D:3551 R:900
+waits?,p2,3 C:3552 W:2526 P:3553 R:901
+waits?,p2,3 C:3551 P:3554 R:902
+behind,p2 R:927 U:3511
+waits?,p2 W:3511 D:3555 R:953
+waits?,p2 C:3556 W:2530 P:3557 R:954
+waits?,p2 C:3555 P:3558 R:955
+waits?,p2 C:3559 W:2530 P:3557 R:956
+behind?,p2 C:3557 W:1646 R:964
+early?,p2 C:3557 R:958 T:3560
+waits?,p4 W:3513 D:3561 R:883
+waits? W:2582 P:3562
+waits? W:2582 P:1688
+early? C:3562 T:3549
+waits? W:2582 P:1688
+3,o2,3 C:3563 W:3564 R:474 U:3565
+behind,o2 C:3566 W:1654 R:510 U:3529
+waits?,o2 C:3567 W:3529 D:3568 A:3569 R:513
+3,o3 C:2842 R:245 U:3570
+behind?,p2 W:1657 R:2131
+behind?,p2 C:2591 R:3571
+waits? C:3572 W:1911 D:3573 A:3574
+waits? C:3575 W:981 P:1692
+waits? C:3573 P:2590
+waits? C:2593 D:2595 A:2595
+waits?,p4 W:3576 D:3577 R:883
+waits? W:2597 P:3578
+waits? W:2597 P:1701
+early? C:3578 T:3468
+waits?,o3 C:3579 D:3580 A:3580 R:517
+waits? C:3581 W:1594 D:3582 A:3583
+waits? C:3582 P:1704
+waits?,p4 P:3576 R:3287
+behind,p4 R:880 U:3576
+4,o4 W:3584 R:458 U:3585
+4,p4 R:1428 U:1796
+waits? P:3586
+4,p3,4 R:1428 U:3587
+waits?,p4 C:3588 D:3589 A:3589 R:3297
+waits? P:3586
+waits? P:3590
+3,o3 C:3590 R:788 U:3591
+4,o4 C:3586 R:2304 U:3592
+4,p2,3,4 R:1428 U:3593
+waits?,p2,3 C:3594 D:3595 A:3596 R:1433
+waits?,p2 C:3597 D:3598 A:3599 R:1448
+waits?,p2 C:3600 P:2274 R:1449
+waits?,p2 C:3598 P:3601 R:1450
+waits?,p3 C:3602 D:3603 A:3604 R:3320
+waits?,p3 C:3603 P:3605 R:3321
+waits? P:3586
+waits? P:1730
+waits? P:1730
+3,o2,3 C:3606 R:788 U:3607
+waits?,o2 C:3608 D:3609 A:3610 R:800
+waits?,o3 C:3611 D:3612 A:3612 R:2330
+waits?,p2 C:3613 D:3614 A:3615 R:3358
+waits?,p2 C:3616 P:2274 R:3359
+waits?,p2 C:3614 P:3617 R:3360
+behind?,p2 C:2274 R:3367
+waits? P:3586
+waits? P:3590
+waits? P:1742
+waits? P:1742
+3,o1,2,3 C:3618 R:788 U:3619
+waits?,o1,2 C:3620 D:3621 A:3622 R:800
+waits?,o1 C:3623 D:3624 A:3625 R:821
+waits?,o1 C:3626 P:1810 R:822
+waits?,o1 C:3624 P:3627 R:823
+waits?,o2 C:3628 D:3629 A:3630 R:2373
+waits?,o2 C:3629 P:3631 R:2374
+behind?,2,3 C:1040 R:2473
+waits?,2,p2,3 P:1755 R:3289
+waits?,2,p2,3 P:1755 R:3290
+behind?,2,p2,3 C:1755 R:895
+early?,2,p2,3 C:1755 R:3291 T:3632
+waits?,2,p2 P:3633 R:3306
+waits?,2,p2 P:3633 R:3307
+behind?,2,p2 C:3633 R:932
+early?,2,p2 C:3633 R:3308 T:3634
+waits?,2,p2 P:3633 R:3309
+behind?,2,p2 C:2650 R:3311
+waits?,2,p4 P:3635 R:3287
+4,2,o4 W:3636 R:458 U:3637
+waits?,2,3,p3 P:3638 R:3289
+waits?,2,3,p3 P:3638 R:3290
+behind?,2,3,p3 C:3638 R:895
+early?,2,3,p3 C:3638 R:3291 T:3639
+behind,2,3,o3 W:3640 R:521 U:3641
+behind,2,3,o3 C:3640 R:464 U:3642
+waits?,2,3,o3 C:3643 W:3642 D:3644 A:3645 R:468
+4,2,3,o4 C:3646 R:1437 U:3647
+behind,2,o2,3 W:3648 R:521 U:3649
+behind,2,o2,3 C:3648 R:464 U:3650
+waits?,2,o2,3 C:3651 W:3650 D:3652 A:3653 R:468
+behind,2,o2 C:3654 R:486 U:3655
+behind?,2,o2 C:3655 R:491
+waits?,2,o2 C:3656 W:3655 D:3657 A:3658 R:497
+waits?,2,o2 C:3659 W:2668 P:3660 R:498
+waits?,2,o2 C:3657 P:3661 R:499
+3,2,o3 C:3662 W:3663 R:223 U:3664
+waits?,2,o3 C:3665 D:3666 A:3666 R:1456
+waits?,p1,2,3 P:1778 R:3289
+waits?,p1,2,3 P:1778 R:3290
+behind?,p1,2,3 C:1778 R:895
+early?,p1,2,3 C:1778 R:3291 T:3667
+waits?,p1,2 P:3668 R:3306
+waits?,p1,2 P:3668 R:3307
+behind?,p1,2 C:3668 R:932
+early?,p1,2 C:3668 R:3308 T:3669
+waits?,p1,2 P:3668 R:3309
+behind?,p1,2 C:2680 R:3311
+waits?,p1 P:3670 R:3339
+waits?,p1 P:3670 R:3340
+behind?,p1 C:3670 R:1017
+early?,p1 C:3670 R:3341 T:3671
+waits?,p1 P:3670 R:3342
+behind?,p1 C:2686 R:3345
+waits?,p1 P:3670 R:3343
+waits?,p4 P:3672 R:3287
+4,o4 W:3673 R:458 U:3674
+waits?,p3 P:3675 R:3289
+waits?,p3 P:3675 R:3290
+behind?,p3 C:3675 R:895
+early?,p3 C:3675 R:3291 T:3676
+4,o3,4 W:3677 R:458 U:3678
+behind,o3 C:3679 R:464 U:3680
+waits?,o3 C:3681 W:3680 D:3682 A:3683 R:468
+4,o4 C:2692 R:1437 U:3684
+behind,o1,2,3 W:3618 R:521 U:3685
+behind,o1,2,3 C:3618 R:464 U:3686
+waits?,o1,2,3 C:3687 W:3686 D:3688 A:3689 R:468
+behind,o1,2 C:3690 R:486 U:3691
+behind?,o1,2 C:3691 R:491
+waits?,o1,2 C:3692 W:3691 D:3693 A:3694 R:497
+waits?,o1,2 C:3695 W:2705 P:3696 R:498
+waits?,o1,2 C:3693 P:3697 R:499
+behind,o1 C:3698 R:536 U:3699
+behind?,o1 C:3699 R:541
+waits?,o1 C:3700 W:3699 D:3701 A:3702 R:563
+waits?,o1 C:3703 W:2710 P:3704 R:564
+waits?,o1 C:3701 P:3705 R:565
+waits?,o1 C:3706 W:2710 P:3704 R:566
+behind?,o1 C:3704 W:1810 R:576
+early?,o1 C:3704 R:568 T:3707
+3,o2,3 C:3708 W:3709 R:223 U:3710
+behind,o2 C:3711 R:232 U:3712
+waits?,o2 C:3713 W:3712 D:3714 A:3715 R:236
+waits?,o2 C:3716 W:3712 D:3717 A:3718 R:1488
+waits?,o2 C:3717 P:3719 R:1489
+waits? W:1796 D:3720
+waits? W:1796 D:3721
+waits? C:3722 W:1069 P:1802
+waits? C:3721 P:2700
+waits? C:2723 D:2725 A:2725
+waits? W:1796 D:3723
+waits? C:3724 W:1069 P:1802
+waits? C:3723 P:2700
+waits? C:3725 W:1069 P:2717
+3,o3 C:1802 R:805 U:3726
+waits? W:1796 D:3727
+waits? C:3728 W:1069 P:1802
+waits? C:3727 P:2700
+waits? C:3729 W:1069 P:1823
+waits? C:3730 W:1069 P:1823
+4,p4 W:3731 R:886 U:3732
+waits? W:2597 P:3578
+behind?,p1,2,3 C:1092 R:3472
+behind?,p1,2 W:1713 R:2131
+behind?,p1,2 C:2740 R:3571
+waits W:2607 P:3733
+waits W:2607 P:3733
+waits W:2607 P:3734
+3,p3 C:3734 W:3735 R:223 U:1888
+4,p4 C:3733 R:1437 U:3736
+waits W:2607 P:3733
+waits W:2607 P:1843
+waits W:2607 P:1843
+3,p2,3 C:3737 W:3738 R:223 U:3739
+behind,p2 C:3740 R:232 U:2274
+waits?,p3 C:3741 D:3742 A:3742 R:1456
+waits W:2607 P:3733
+waits W:2607 P:3734
+waits W:2607 P:1849
+waits W:2607 P:1849
+waits?,p2 C:3743 W:2274 D:3744 A:3745 R:1488
+waits?,p2 C:3744 P:3746 R:1489
+waits?,2,3 W:1040 P:1855 R:2487
+waits?,2,3 W:1040 P:1855 R:2488
+behind?,2,3 C:1855 W:1753 R:2492
+early?,2,3 C:1855 R:2490 T:3747
+behind?,2,p2,3 W:1755 R:1000
+waits?,2,p2,3 W:1755 D:3748 R:900
+waits?,2,p2,3 C:3749 W:2646 P:3750 R:901
+waits?,2,p2,3 C:3748 P:3751 R:902
+behind,2,p2 R:927 U:3633
+waits?,2,p2 W:3633 D:3752 R:953
+waits?,2,p2 C:3753 W:2650 P:3754 R:954
+waits?,2,p2 C:3752 P:3755 R:955
+waits?,2,p2 C:3756 W:2650 P:3754 R:956
+behind?,2,p2 C:3754 W:1763 R:964
+early?,2,p2 C:3754 R:958 T:3757
+waits?,2,p4 W:3635 D:3758 R:883
+waits?,2 W:2774 P:3759 R:2583
+waits?,2,3,p3 W:3638 D:3760 R:900
+waits?,2,3,p3 C:3761 W:2658 P:3762 R:901
+waits?,2,3,p3 C:3760 P:3763 R:902
+waits?,2 W:2774 P:1866 R:2584
+3,2,3,o3 C:3764 W:3765 R:474 U:3766
+early?,2 C:3759 R:2585 T:3767
+waits?,2 W:2774 P:1866 R:2586
+3,2,o2,3 C:3768 W:3769 R:474 U:3770
+behind,2,o2 C:3771 W:1775 R:510 U:3660
+waits?,2,o2 C:3772 W:3660 D:3773 A:3774 R:513
+3,2,o3 C:3775 R:245 U:3776
+behind?,p1,2,3 W:1778 R:1000
+waits?,p1,2,3 W:1778 D:3777 R:900
+waits?,p1,2,3 C:3778 W:2676 P:3779 R:901
+waits?,p1,2,3 C:3777 P:3780 R:902
+behind,p1,2 R:927 U:3668
+waits?,p1,2 W:3668 D:3781 R:953
+waits?,p1,2 C:3782 W:2680 P:3783 R:954
+waits?,p1,2 C:3781 P:3784 R:955
+waits?,p1,2 C:3785 W:2680 P:3783 R:956
+behind?,p1,2 C:3783 W:1786 R:964
+early?,p1,2 C:3783 R:958 T:3786
+behind,p1 R:1012 U:3670
+waits?,p1 W:3670 D:3787 R:1068
+waits?,p1 C:3788 W:2686 P:3789 R:1070
+waits?,p1 C:3787 P:3790 R:1071
+waits?,p1 C:3791 W:2686 P:3789 R:1072
+behind?,p1 C:3789 W:1792 R:1084
+early?,p1 C:3789 R:1073 T:3792
+waits?,p1 C:3793 W:2686 P:3789 R:1074
+behind?,p1 C:2803 R:1090
+waits?,p4 W:3672 D:3794 R:883
+waits? W:2807 P:3795
+waits?,p3 W:3675 D:3796 R:900
+waits?,p3 C:3797 W:2695 P:3798 R:901
+waits?,p3 C:3796 P:3799 R:902
+waits? W:2807 P:3800
+3,o3 C:3800 W:3801 R:474 U:3802
+early? C:3795 T:3803
+waits? W:2807 P:1887
+waits? W:2807 P:1887
+3,o1,2,3 C:3804 W:3805 R:474 U:3806
+behind,o1,2 C:3807 W:1807 R:510 U:3696
+waits?,o1,2 C:3808 W:3696 D:3809 A:3810 R:513
+behind,o1 C:3811 W:1809 R:586 U:3704
+waits?,o1 C:3812 W:3704 D:3813 A:3814 R:596
+waits?,o1 C:3815 W:2715 P:3816 R:597
+waits?,o1 C:3813 P:3817 R:598
+waits?,o2 C:3818 D:3819 A:3819 R:288
+behind?,p1 W:1816 R:3820
+waits? C:3821 W:1888 D:3822 A:3823
+behind?,p1 C:2825 R:3824
+waits? C:3825 W:1888 D:3826 A:3827
+waits? C:3828 W:1414 P:2278
+waits? C:3826 P:3277
+waits? C:2828 D:2830 A:2830
+waits? C:3829 W:1888 D:3830 A:3831
+waits? C:3832 W:1414 P:2278
+waits? C:3830 P:3277
+waits? C:3833 W:1414 P:1894
+waits? W:2582 P:3562
+waits?,p3 W:3834 D:3835 R:900
+behind?,p3 C:3834 R:895
+waits?,p3 C:3836 W:2838 P:3837 R:901
+waits?,p3 C:3835 P:3838 R:902
+waits? W:2582 P:3839
+3,o3 C:3839 W:3840 R:474 U:3841
+early? C:3562 T:3096
+waits? W:2582 P:1910
+waits?,o2 C:3842 W:3529 D:3843 A:3844 R:605
+waits?,o2 C:3843 P:3845 R:606
+waits? C:3846 W:1911 D:3847 A:3848
+waits? C:3849 W:981 P:1692
+waits? C:3847 P:2590
+behind,p4 R:880 U:3513
+waits?,p3,4 P:3850 R:3287
+waits?,p3 P:3834 R:3289
+waits?,p3 P:3834 R:3290
+early?,p3 C:3834 R:3291 T:3851
+behind,p3,4 R:880 U:3850
+waits?,p3,4 W:3850 D:3852 R:883
+behind,p3 R:890 U:3834
+waits?,p4 W:3513 D:3853 R:3293
+waits?,p4 C:3853 P:3854 R:3294
+4,o3,4 W:3855 R:458 U:3856
+behind,o3 C:3857 R:464 U:3858
+waits?,o3 C:3859 W:3858 D:3860 A:3861 R:468
+waits?,o4 C:3862 D:3863 A:3863 R:2301
+4,p4 R:1428 U:2071
+waits? P:3864
+4,p3,4 R:1428 U:3865
+waits?,p4 C:3866 D:3867 A:3867 R:3297
+waits? P:3864
+waits? P:3868
+3,o3 C:3868 R:788 U:3869
+4,o4 C:3864 R:2304 U:3870
+4,p2,3,4 R:1428 U:3871
+waits?,p2,3 C:3872 D:3873 A:3874 R:1433
+waits?,p3 C:3875 D:3876 A:3877 R:3320
+waits?,p3 C:3876 P:3878 R:3321
+waits? P:3864
+waits? P:1953
+waits? P:1953
+3,o2,3 C:3879 R:788 U:3880
+waits?,o2 C:3881 D:3882 A:3883 R:800
+waits?,o3 C:3884 D:3885 A:3885 R:2330
+behind,p1,2,3 R:890 U:3886
+waits?,p1,2,3 C:3887 D:3888 A:3889 R:1433
+waits?,p1,2 C:3890 D:3891 A:3892 R:1448
+waits?,p1,2 C:3893 P:3894 R:1449
+waits?,p1,2 C:3891 P:3895 R:1450
+waits?,p1 C:3896 D:3897 A:3898 R:1476
+waits?,p1 C:3899 P:3900 R:1477
+waits?,p1 C:3897 P:3901 R:1478
+waits?,p1 C:3902 P:3900 R:1479
+behind?,p1 C:3900 R:261
+early?,p1 C:3900 R:1480 T:3903
+waits?,p2 C:3904 D:3905 A:3906 R:3358
+waits?,p2 C:3907 P:2083 R:3359
+waits?,p2 C:3905 P:3908 R:3360
+behind?,p2 C:2083 R:3367
+waits? P:3864
+waits? P:3868
+waits? P:1970
+waits? P:1970
+3,o1,2,3 C:3909 R:788 U:3910
+waits?,o1,2 C:3911 D:3912 A:3913 R:800
+waits?,o1 C:3914 D:3915 A:3916 R:821
+waits?,o1 C:3917 P:3060 R:822
+waits?,o1 C:3915 P:3918 R:823
+waits?,o2 C:3919 D:3920 A:3921 R:2373
+waits?,o2 C:3920 P:3922 R:2374
+waits?,p1 C:3923 D:3924 A:3925 R:3413
+waits?,p1 C:3926 P:3900 R:3414
+waits?,p1 C:3924 P:3927 R:3415
+waits?,p1 C:3928 P:3900 R:3416
+early?,p1 C:3900 R:3417 T:3903
+waits? P:1953
+waits? P:1953
+behind,o0,1,2 C:3929 R:486 U:3930
+waits?,o0,1,2 C:3931 D:3932 A:3933 R:800
+waits?,o0,1 C:3934 D:3935 A:3936 R:821
+waits?,o0,1 C:3937 P:2096 R:822
+waits?,o0,1 C:3935 P:3938 R:823
+waits?,o0 C:3939 D:3940 A:3941 R:853
+waits?,o0 C:3942 P:2101 R:854
+waits?,o0 C:3940 P:3943 R:855
+waits?,o0 C:3944 P:2101 R:856
+early?,o0 C:2101 R:857 T:3945
+waits?,o1 C:3946 D:3947 A:3948 R:2434
+waits?,o1 C:3949 P:3060 R:2435
+waits?,o1 C:3947 P:3950 R:2436
+behind?,o1 C:3060 R:2443
+behind?,1,2 C:1225 R:2545
+waits?,1,p1,2 P:2002 R:3306
+waits?,1,p1,2 P:2002 R:3307
+early?,1,p1,2 C:2002 R:3308 T:3951
+waits?,1,p1,2 P:2002 R:3309
+behind?,1,p1,2 C:1234 R:3311
+waits?,1,p1 P:3952 R:3339
+waits?,1,p1 P:3952 R:3340
+behind?,1,p1 C:3952 R:1017
+early?,1,p1 C:3952 R:3341 T:3953
+waits?,1,p1 P:3952 R:3342
+behind?,1,p1 C:2937 R:3345
+waits?,1,p1 P:3952 R:3343
+waits?,1,p4 P:3954 R:3287
+4,1,o4 W:3955 R:458 U:3956
+waits?,1,p3 P:3957 R:3289
+waits?,1,p3 P:3957 R:3290
+behind?,1,p3 C:3957 R:895
+early?,1,p3 C:3957 R:3291 T:3958
+4,1,o3,4 W:3959 R:458 U:3960
+behind,1,o3 C:3961 R:464 U:3962
+waits?,1,o3 C:3963 W:3962 D:3964 A:3965 R:468
+4,1,o4 C:2943 R:1437 U:3966
+waits?,1,2,p2 P:3967 R:3306
+waits?,1,2,p2 P:3967 R:3307
+behind?,1,2,p2 C:3967 R:932
+early?,1,2,p2 C:3967 R:3308 T:3968
+waits?,1,2,p2 P:3967 R:3309
+behind?,1,2,p2 C:2954 R:3311
+behind,1,2,o2 W:3969 R:612 U:3970
+behind,1,2,o2 C:3969 R:486 U:3971
+behind?,1,2,o2 C:3970 W:3971 R:619
+behind?,1,2,o2 C:3971 R:491
+waits?,1,2,o2 C:3972 W:3971 D:3973 A:3974 R:497
+waits?,1,2,o2 C:3975 W:2961 P:3976 R:498
+waits?,1,2,o2 C:3973 P:3977 R:499
+3,1,2,o3 C:3978 W:3979 R:223 U:3980
+waits?,1,2,o3 C:3981 D:3982 A:3982 R:1456
+behind,1,o1,2 W:3983 R:612 U:3984
+behind,1,o1,2 C:3983 R:486 U:3985
+behind?,1,o1,2 C:3984 W:3985 R:619
+behind?,1,o1,2 C:3985 R:491
+waits?,1,o1,2 C:3986 W:3985 D:3987 A:3988 R:497
+waits?,1,o1,2 C:3989 W:2970 P:3990 R:498
+waits?,1,o1,2 C:3987 P:3991 R:499
+behind,1,o1 C:3992 R:536 U:3993
+behind?,1,o1 C:3993 R:541
+waits?,1,o1 C:3994 W:3993 D:3995 A:3996 R:563
+waits?,1,o1 C:3997 W:2975 P:3998 R:564
+waits?,1,o1 C:3995 P:3999 R:565
+waits?,1,o1 C:4000 W:2975 P:3998 R:566
+behind?,1,o1 C:3998 W:2041 R:576
+early?,1,o1 C:3998 R:568 T:4001
+3,1,o2,3 C:4002 W:4003 R:223 U:4004
+behind,1,o2 C:4005 R:232 U:4006
+waits?,1,o2 C:4007 W:4006 D:4008 A:4009 R:236
+waits?,1,o2 C:4010 W:4006 D:4011 A:4012 R:1488
+waits?,1,o2 C:4011 P:4013 R:1489
+waits?,p0,1,2 P:2047 R:3306
+waits?,p0,1,2 P:2047 R:3307
+early?,p0,1,2 C:2047 R:3308 T:4014
+waits?,p0,1,2 P:2047 R:3309
+behind?,p0,1,2 C:1260 R:3311
+waits?,p0,1 P:4015 R:3339
+waits?,p0,1 P:4015 R:3340
+behind?,p0,1 C:4015 R:1017
+early?,p0,1 C:4015 R:3341 T:4016
+waits?,p0,1 P:4015 R:3342
+behind?,p0,1 C:2994 R:3345
+waits?,p0,1 P:4015 R:3343
+waits?,p0 P:4017 R:3389
+waits?,p0 P:4017 R:3390
+behind?,p0 C:4017 R:1185
+early?,p0 C:4017 R:3391 T:4018
+waits?,p0 P:4017 R:3392
+behind?,p0 C:3001 R:3396
+waits?,p0 P:4017 R:3393
+waits?,p0 P:4017 R:3394
+waits?,p4 P:4019 R:3287
+4,o4 W:4020 R:458 U:4021
+waits?,p3 P:4022 R:3289
+waits?,p3 P:4022 R:3290
+behind?,p3 C:4022 R:895
+early?,p3 C:4022 R:3291 T:4023
+4,o3,4 W:4024 R:458 U:4025
+behind,o3 C:4026 R:464 U:4027
+waits?,o3 C:4028 W:4027 D:4029 A:4030 R:468
+4,o4 C:3008 R:1437 U:4031
+waits?,p2 P:4032 R:3306
+waits?,p2 P:4032 R:3307
+behind?,p2 C:4032 R:932
+early?,p2 C:4032 R:3308 T:4033
+waits?,p2 P:4032 R:3309
+behind?,p2 C:3019 R:3311
+4,o2,3,4 W:4034 R:458 U:4035
+behind,o2,3 C:4036 R:464 U:4037
+waits?,o2,3 C:4038 W:4037 D:4039 A:4040 R:468
+behind,o2 C:4041 R:486 U:4042
+behind?,o2 C:4042 R:491
+waits?,o2 C:4043 W:4042 D:4044 A:4045 R:497
+waits?,o2 C:4046 W:3027 P:4047 R:498
+waits?,o2 C:4044 P:4048 R:499
+waits?,o3 C:4049 D:4050 A:4050 R:1456
+behind,o0,1,2 W:3929 R:612 U:4051
+behind?,o0,1,2 C:4051 W:3930 R:619
+behind?,o0,1,2 C:3930 R:491
+waits?,o0,1,2 C:4052 W:3930 D:4053 A:4054 R:497
+waits?,o0,1,2 C:4055 W:3034 P:4056 R:498
+waits?,o0,1,2 C:4053 P:4057 R:499
+behind,o0,1 C:4058 R:536 U:4059
+behind?,o0,1 C:4059 R:541
+waits?,o0,1 C:4060 W:4059 D:4061 A:4062 R:563
+waits?,o0,1 C:4063 W:3039 P:4064 R:564
+waits?,o0,1 C:4061 P:4065 R:565
+waits?,o0,1 C:4066 W:3039 P:4064 R:566
+behind?,o0,1 C:4064 W:2096 R:576
+early?,o0,1 C:4064 R:568 T:4067
+behind,o0 C:4068 R:637 U:4069
+behind?,o0 C:4069 R:642
+waits?,o0 C:4070 W:4069 D:4071 A:4072 R:694
+waits?,o0 C:4073 W:3047 P:4074 R:696
+waits?,o0 C:4071 P:4075 R:697
+waits?,o0 C:4076 W:3047 P:4074 R:698
+behind?,o0 C:4074 W:2101 R:712
+early?,o0 C:4074 R:699 T:4077
+waits?,o0 C:4078 W:3047 P:4074 R:700
+behind?,o0 C:3052 R:718
+3,o1,2,3 C:4079 W:4080 R:223 U:4081
+behind,o1,2 C:4082 R:232 U:4083
+waits?,o1,2 C:4084 W:4083 D:4085 A:4086 R:236
+behind,o1 C:4087 R:256 U:4088
+behind?,o1 C:4088 R:261
+waits?,o1 C:4089 W:4088 D:4090 A:4091 R:267
+waits?,o1 C:4092 W:3060 P:4093 R:268
+waits?,o1 C:4090 P:4094 R:269
+waits?,o1 C:4095 W:4088 D:4096 A:4097 R:1537
+waits?,o1 C:4098 W:3060 P:4093 R:1538
+waits?,o1 C:4096 P:4099 R:1539
+behind?,o1 C:4093 R:1546
+waits? W:2071 D:4100
+waits? W:2071 D:4101
+waits? C:4102 W:1279 P:2077
+waits? C:4101 P:3016
+waits? C:3069 D:3071 A:3071
+waits? W:2071 D:4103
+waits? C:4104 W:1279 P:2077
+waits? C:4103 P:3016
+waits? C:4105 W:1279 P:2086
+waits? W:2071 D:4106
+waits? C:4107 W:1279 P:2077
+waits? C:4106 P:3016
+waits? C:4108 W:1279 P:2120
+waits? C:4109 W:1279 P:2120
+waits?,o2 C:4110 D:4111 A:4111 R:830
+waits? C:4104 W:1279 P:2077
+waits? C:4103 P:3016
+waits? C:4105 W:1279 P:2086
+waits? C:4112 W:1279 P:2125
+waits? C:4113 W:1279 P:2125
+4,p4 W:4114 R:886 U:4115
+waits? W:2582 P:3562
+4,p3,4 W:4116 R:886 U:4117
+behind,p3 C:4118 W:1930 R:910 U:3837
+waits?,p3 C:4119 W:3837 D:4120 A:4121 R:913
+waits?,p4 C:4122 D:4123 A:4123 R:917
+waits? W:2582 P:3562
+waits? W:2582 P:3839
+4,o4 C:3562 R:476 U:4124
+behind?,p0,1,2 C:1318 R:3571
+behind?,p0,1 W:1937 R:3820
+behind?,p0,1 C:3098 R:3824
+waits W:2864 P:4125
+waits W:2864 P:4125
+waits W:2864 P:4126
+3,p3 C:4126 W:4127 R:223 U:2233
+4,p4 C:4125 R:1437 U:4128
+waits W:2864 P:4125
+waits W:2864 P:2155
+waits W:2864 P:2155
+3,p2,3 C:4129 W:4130 R:223 U:4131
+behind,p2 C:4132 R:232 U:2083
+waits?,p3 C:4133 D:4134 A:4134 R:1456
+waits W:2864 P:4125
+waits W:2864 P:4126
+waits W:2864 P:2161
+waits W:2864 P:2161
+3,p1,2,3 C:4135 W:4136 R:223 U:4137
+behind,p1,2 C:4138 R:232 U:3894
+waits?,p1,2 C:4139 W:3894 D:4140 A:4141 R:236
+behind,p1 C:4142 R:256 U:3900
+waits?,p1 C:4143 W:3900 D:4144 A:4145 R:267
+waits?,p1 C:4146 W:2891 P:4147 R:268
+waits?,p1 C:4144 P:4148 R:269
+waits?,p2 C:4149 W:2083 D:4150 A:4151 R:1488
+waits?,p2 C:4150 P:4152 R:1489
+waits W:2864 P:2155
+waits W:2864 P:2155
+waits?,p1 C:4153 W:3900 D:4154 A:4155 R:1537
+waits?,p1 C:4156 W:2891 P:4147 R:1538
+waits?,p1 C:4154 P:4157 R:1539
+behind?,p1 C:4147 R:1546
+waits?,1,2 W:1225 P:2177 R:2583
+waits?,1,2 W:1225 P:2177 R:2584
+early?,1,2 C:2177 R:2585 T:4158
+waits?,1,2 W:1225 P:2177 R:2586
+behind?,1,2 C:1356 R:2596
+behind?,1,p1,2 W:2002 R:1157
+waits?,1,p1,2 W:2002 D:4159 R:953
+waits?,1,p1,2 C:4160 W:1234 P:2185 R:954
+waits?,1,p1,2 C:4159 P:4161 R:955
+waits?,1,p1,2 C:4162 W:1234 P:2185 R:956
+behind?,1,p1,2 C:2185 W:2007 R:964
+early?,1,p1,2 C:2185 R:958 T:4163
+behind,1,p1 R:1012 U:3952
+waits?,1,p1 W:3952 D:4164 R:1068
+waits?,1,p1 C:4165 W:2937 P:4166 R:1070
+waits?,1,p1 C:4164 P:4167 R:1071
+waits?,1,p1 C:4168 W:2937 P:4166 R:1072
+behind?,1,p1 C:4166 W:2013 R:1084
+early?,1,p1 C:4166 R:1073 T:4169
+waits?,1,p1 C:4170 W:2937 P:4166 R:1074
+behind?,1,p1 C:3147 R:1090
+waits?,1,p4 W:3954 D:4171 R:883
+waits?,1 W:3151 P:4172 R:2808
+waits?,1,p3 W:3957 D:4173 R:900
+waits?,1,p3 C:4174 W:2946 P:4175 R:901
+waits?,1,p3 C:4173 P:4176 R:902
+waits?,1 W:3151 P:4177 R:2812
+3,1,o3 C:4177 W:4178 R:474 U:4179
+early?,1 C:4172 R:2814 T:4180
+waits?,1,2,p2 W:3967 D:4181 R:953
+waits?,1,2,p2 C:4182 W:2954 P:4183 R:954
+waits?,1,2,p2 C:4181 P:4184 R:955
+waits?,1,2,p2 C:4185 W:2954 P:4183 R:956
+behind?,1,2,p2 C:4183 W:2029 R:964
+early?,1,2,p2 C:4183 R:958 T:4186
+waits?,1 W:3151 P:2196 R:2815
+behind,1,2,o2 C:4187 W:2032 R:720 U:4188
+behind,1,2,o2 C:2032 W:2033 R:510 U:3976
+waits?,1,2,o2 C:4189 W:3976 D:4190 A:4191 R:513
+3,1,2,o3 C:4192 R:245 U:4193
+waits?,1 W:3151 P:2196 R:2816
+behind,1,o1,2 C:4194 W:2037 R:720 U:4195
+behind,1,o1,2 C:2037 W:2038 R:510 U:3990
+waits?,1,o1,2 C:4196 W:3990 D:4197 A:4198 R:513
+behind,1,o1 C:4199 W:2040 R:586 U:3998
+waits?,1,o1 C:4200 W:3998 D:4201 A:4202 R:596
+waits?,1,o1 C:4203 W:2980 P:4204 R:597
+waits?,1,o1 C:4201 P:4205 R:598
+2,1,o2 C:4206 W:4207 R:243 U:4208
+waits?,1,o2 C:4209 D:4210 A:4210 R:288
+behind?,p0,1,2 W:2047 R:1157
+waits?,p0,1,2 W:2047 D:4211 R:953
+waits?,p0,1,2 C:4212 W:1260 P:2212 R:954
+waits?,p0,1,2 C:4211 P:4213 R:955
+waits?,p0,1,2 C:4214 W:1260 P:2212 R:956
+behind?,p0,1,2 C:2212 W:2052 R:964
+early?,p0,1,2 C:2212 R:958 T:4215
+behind,p0,1 R:1012 U:4015
+waits?,p0,1 W:4015 D:4216 R:1068
+waits?,p0,1 C:4217 W:2994 P:4218 R:1070
+waits?,p0,1 C:4216 P:4219 R:1071
+waits?,p0,1 C:4220 W:2994 P:4218 R:1072
+behind?,p0,1 C:4218 W:2058 R:1084
+early?,p0,1 C:4218 R:1073 T:4221
+waits?,p0,1 C:4222 W:2994 P:4218 R:1074
+behind?,p0,1 C:3192 R:1090
+behind,p0 R:1180 U:4017
+waits?,p0 W:4017 D:4223 R:1278
+waits?,p0 C:4224 W:3001 P:4225 R:1280
+waits?,p0 C:4223 P:4226 R:1281
+waits?,p0 C:4227 W:3001 P:4225 R:1285
+behind?,p0 C:4225 W:2066 R:1305
+early?,p0 C:4225 R:1287 T:4228
+waits?,p0 C:4229 W:3001 P:4225 R:1288
+behind?,p0 C:3201 R:1311
+waits?,p0 C:4230 W:3001 P:4225 R:1289
+waits?,p4 W:4019 D:4231 R:883
+waits? W:3206 P:4232
+waits?,p3 W:4022 D:4233 R:900
+waits?,p3 C:4234 W:3011 P:4235 R:901
+waits?,p3 C:4233 P:4236 R:902
+waits? W:3206 P:2232
+3,o3 C:4237 W:4238 R:474 U:4239
+early? C:4232 T:4240
+waits?,p2 W:4032 D:4241 R:953
+waits?,p2 C:4242 W:3019 P:4243 R:954
+waits?,p2 C:4241 P:4244 R:955
+waits?,p2 C:4245 W:3019 P:4243 R:956
+behind?,p2 C:4243 W:2083 R:964
+early?,p2 C:4243 R:958 T:4246
+waits? W:3206 P:2232
+3,o2,3 C:4247 W:4248 R:474 U:4249
+behind,o2 C:4250 W:2087 R:510 U:4047
+waits?,o2 C:4251 W:4047 D:4252 A:4253 R:513
+3,o3 C:3212 R:245 U:4254
+waits? W:3206 P:2232
+waits? W:3206 P:2232
+behind,o0,1,2 C:4255 W:2092 R:720 U:4256
+behind,o0,1,2 C:2092 W:2093 R:510 U:4056
+waits?,o0,1,2 C:4257 W:4056 D:4258 A:4259 R:513
+behind,o0,1 C:4260 W:2095 R:586 U:4064
+waits?,o0,1 C:4261 W:4064 D:4262 A:4263 R:596
+waits?,o0,1 C:4264 W:3044 P:4265 R:597
+waits?,o0,1 C:4262 P:4266 R:598
+behind,o0 C:4267 W:2100 R:733 U:4074
+waits?,o0 C:4268 W:4074 D:4269 A:4270 R:758
+waits?,o0 C:4271 W:3052 P:4272 R:759
+waits?,o0 C:4269 P:4273 R:760
+waits?,o0 C:4274 W:3052 P:4272 R:761
+behind?,o0 C:4272 W:2106 R:771
+early?,o0 C:4272 R:763 T:4275
+2,o1,2 C:4276 W:4277 R:243 U:4278
+behind,o1 C:4279 W:2109 R:281 U:4093
+waits?,o1 C:4280 W:4093 D:4281 A:4282 R:284
+waits?,o1 C:4283 W:4093 D:4284 A:4285 R:378
+waits?,o1 C:4284 P:4286 R:379
+behind?,p0 W:2113 R:4287
+waits? C:4288 W:2233 D:4289 A:4290
+behind?,p0 C:3246 R:4291
+waits? C:4292 W:2233 D:4293 A:4294
+waits? C:4295 W:1389 P:2240
+waits? C:4293 P:3224
+waits? C:3249 D:3251 A:3251
+waits? C:4296 W:2233 D:4297 A:4298
+waits? C:4299 W:1389 P:2240
+waits? C:4297 P:3224
+waits? C:4300 W:1389 P:3241
+2,o2 C:2240 R:123 U:4301
+waits? C:4292 W:2233 D:4302 A:4303
+waits? C:4304 W:1389 P:2240
+waits? C:4302 P:3224
+waits? C:4305 W:1389 P:2266
+waits? C:4306 W:1389 P:2266
+waits? W:2807 P:3795
+waits? W:2807 P:2270
+early? C:3795 T:3803
+waits?,p2 W:4307 D:4308 R:953
+behind?,p2 C:4307 R:932
+waits?,p2 C:4309 W:3267 P:4310 R:954
+waits?,p2 C:4308 P:4311 R:955
+waits?,p2 C:4312 W:3267 P:4310 R:956
+behind?,p2 C:4310 W:2274 R:964
+early?,p2 C:4310 R:958 T:4313
+waits? W:2807 P:2270
+3,o2,3 C:4314 W:4315 R:474 U:4316
+behind,o2 C:4317 W:2718 R:510 U:4318
+waits?,o2 C:4319 W:4318 D:4320 A:4321 R:513
+3,o3 C:2813 R:245 U:4322
+waits? W:2807 P:2270
+waits?,o1 C:4323 W:3704 D:4324 A:4325 R:773
+waits?,o1 C:4326 W:2715 P:3816 R:774
+waits?,o1 C:4324 P:4327 R:775
+behind?,o1 C:3816 R:782
+waits? C:3825 W:1888 D:4328 A:4329
+waits? C:4330 W:1414 P:2278
+waits? C:4328 P:3277
+waits? C:4331 W:1414 P:2288
+waits? P:3427
+waits?,4 P:4332 R:3287
+waits? P:4332
+waits? P:3438
+early? C:4332 T:2458
+behind?,p3 C:891 R:4333
+waits? W:1557 D:4334
+waits? C:4334 P:4335
+waits?,p4 W:881 P:1559 R:4334
+behind?,p4 C:1559 R:4336
+waits? C:4337 D:4338 A:4338
+waits?,p4 D:4339 R:4337
+waits?,p4 C:4339 P:4340 R:4338
+behind?,p2,3 C:922 R:4333
+waits?,3,4 P:1627 R:3287
+waits?,3 P:4341 R:3289
+waits?,3 P:4342 R:3290
+3,3,o3 C:4342 R:788 U:4343
+early?,3 C:4341 R:3291 T:4344
+waits? P:3476
+waits? P:2314
+early? C:3476 T:4344
+waits? P:2314
+behind?,p2 C:928 R:4345
+waits? C:938 D:940 A:940
+waits? W:1709 D:4346
+waits? C:4347 W:899 P:1581
+waits? C:4346 P:4348
+3,o3 C:1581 R:805 U:4349
+waits?,p3 W:891 P:1583 R:4346
+waits?,p3 W:891 P:1583 R:4347
+early?,p3 C:1583 R:4348 T:1585
+waits? C:4350 D:4351 A:4351
+waits? C:4352 D:4353 A:4354
+waits? C:4353 P:4355
+waits?,p3 D:4356 R:4352
+waits?,p3 C:4357 P:465 R:4353
+waits?,p3 C:4356 P:4358 R:4354
+behind?,p3 C:465 R:4359
+behind?,p1,2,3 C:997 R:4333
+behind?,p1,2 C:1005 R:4345
+waits?,2,3 P:1750 R:3289
+waits?,2,3 P:1750 R:3290
+early?,2,3 C:1750 R:3291 T:4360
+waits?,2 P:4361 R:3306
+waits?,2 P:2344 R:3307
+3,2,3,o3 C:3640 R:788 U:4362
+early?,2 C:4361 R:3308 T:4363
+waits?,2 P:2344 R:3309
+3,2,o2,3 C:3648 R:788 U:4364
+waits?,2,o2 C:4365 D:4366 A:4367 R:800
+3,2,o3 C:4368 R:1462 U:4369
+waits? P:3586
+waits? P:3590
+early? C:3586 T:2614
+waits? P:2350
+waits? P:2350
+behind?,p1 C:1013 R:4370
+waits? C:1024 D:1026 A:1026
+waits? W:1648 D:4371
+waits? C:4372 W:1160 P:1934
+waits? C:4371 P:4373
+waits? C:4374 W:1160 P:2363
+early? C:1934 T:1656
+waits?,o2 C:4375 D:4376 A:4376 R:830
+waits?,p2 W:928 P:1657 R:4371
+waits?,p2 W:928 P:1657 R:4372
+early?,p2 C:1657 R:4373 T:1658
+waits?,p2 W:928 P:1657 R:4374
+waits? C:4377 W:496 D:4378 A:4379
+waits? C:4378 P:2366
+waits? C:4380 D:4381 A:4382
+waits? C:4383 P:1625
+waits? C:4381 P:4384
+2,o2 C:1625 R:838 U:4385
+waits?,p2 D:4386 R:4380
+waits?,p2 C:4387 P:487 R:4381
+waits?,p2 C:4386 P:4388 R:4382
+waits?,p2 C:4389 P:487 R:4383
+early?,p2 C:487 R:4384 T:2323
+waits? C:4390 D:4391 A:4391
+behind?,p0,1,2 C:1154 R:4345
+behind?,p0,1 C:1172 R:4370
+waits?,1,2 P:1996 R:3306
+waits?,1,2 P:1996 R:3307
+early?,1,2 C:1996 R:3308 T:4392
+waits?,1,2 P:1996 R:3309
+behind?,1,2 C:1226 R:3311
+waits?,1 P:4393 R:3339
+waits?,1 P:4394 R:3340
+3,1,o3 C:4394 R:788 U:4395
+early?,1 C:4393 R:3341 T:4396
+waits?,1 P:2395 R:3342
+waits?,1,2,o2 C:4397 D:4398 A:4399 R:800
+3,1,2,o3 C:4400 R:1462 U:4401
+waits?,1 P:2395 R:3343
+waits?,1,o1,2 C:4402 D:4403 A:4404 R:800
+waits?,1,o1 C:4405 D:4406 A:4407 R:821
+waits?,1,o1 C:4408 P:2041 R:822
+waits?,1,o1 C:4406 P:4409 R:823
+2,1,o2 C:4410 R:402 U:4411
+waits?,1,o2 C:4412 D:4413 A:4413 R:1498
+waits? P:3864
+waits? P:2405
+early? C:3864 T:2871
+waits? P:2405
+waits? P:2405
+waits? P:2405
+behind?,p0 C:1181 R:4414
+waits? C:1192 D:1194 A:1194
+waits? W:1796 D:4415
+waits? C:4416 W:1069 P:1802
+waits? C:4415 P:4417
+waits? C:4418 W:1069 P:2717
+early? C:1802 T:2731
+waits? C:4419 W:1069 P:2420
+waits?,o1 C:4420 W:1810 D:4421 A:4422 R:866
+waits?,o1 C:4421 P:4423 R:867
+waits?,p1 W:1013 P:1816 R:4415
+waits?,p1 W:1013 P:1816 R:4416
+early?,p1 C:1816 R:4417 T:1818
+waits?,p1 W:1013 P:1816 R:4418
+waits?,p1 W:1013 P:1816 R:4419
+waits? C:4424 W:1728 D:4425 A:4426
+waits? C:4427 W:266 P:567
+waits? C:4425 P:1078
+waits? C:4428 D:4429 A:4430
+waits? C:4431 P:1734
+waits? C:4429 P:4432
+waits? C:4433 P:2434
+early? C:1734 T:1038
+waits?,o1 C:4434 D:4435 A:4435 R:877
+waits?,p1 D:4436 R:4428
+waits?,p1 C:4437 P:537 R:4429
+waits?,p1 C:4436 P:4438 R:4430
+waits?,p1 C:4439 P:537 R:4431
+early?,p1 C:537 R:4432 T:2360
+waits?,p1 C:4440 P:537 R:4433
+waits? C:4441 D:4442 A:4443
+waits? C:4442 P:2437
+4,o4 R:1428 U:4444
+behind?,p4 R:1556
+behind,o4 R:880 U:4445
+waits?,o4 W:4445 D:4446 R:883
+waits? W:1557 P:2446
+waits?,p4 W:3428 P:4447 R:1558
+4,o4 W:4448 R:886 U:4449
+waits? W:2450 D:4450
+4,o4 R:1428 U:4451
+waits?,p4 D:4452 R:4337
+waits?,p4 C:4452 P:4453 R:4338
+4,o3,4 R:1428 U:4454
+waits?,o3 C:4455 D:4456 A:4457 R:1433
+waits?,o4 C:4458 D:4459 A:4459 R:3297
+behind?,4,p4 R:1556
+behind,4,o4 R:880 U:4460
+waits?,4,o4 W:4460 D:4461 R:883
+behind?,p3,4 R:1556
+behind?,p3 R:1566
+behind?,p3 C:3445 R:4333
+behind,o3,4 R:880 U:4462
+waits?,o3,4 W:4462 D:4463 R:883
+behind,o3 R:890 U:4464
+behind?,o3 C:4464 R:895
+waits?,o3 W:4464 D:4465 R:900
+waits?,o3 C:4466 W:3450 P:4467 R:901
+waits?,o3 C:4465 P:4468 R:902
+waits?,o4 C:4469 D:4470 A:4470 R:2301
+waits? W:1709 P:2606
+waits? W:1709 P:2466
+waits?,p4 C:4471 D:4472 A:4472 R:2301
+waits?,4,p4 W:3441 P:4473 R:1558
+4,4,o4 W:4474 R:886 U:4475
+waits?,p3,4 W:3444 P:4476 R:1558
+waits?,p3 W:3445 P:4477 R:1579
+waits?,p3 W:3445 P:4477 R:1580
+behind?,p3 C:4477 W:2464 R:1584
+early?,p3 C:4477 R:1582 T:4478
+4,o3,4 W:4479 R:886 U:4480
+behind,o3 C:4481 W:2467 R:910 U:4467
+waits?,o3 C:4482 W:4467 D:4483 A:4484 R:913
+4,o4 C:3578 R:476 U:4485
+waits? W:2597 D:4486
+waits? C:4487 W:1594 P:2489
+waits? C:4486 P:3468
+waits? C:3469 D:3471 A:3471
+waits?,o4 C:4488 D:4489 A:4489 R:917
+waits? W:2450 D:4490
+waits? C:4490 P:2495
+4,o4 R:1428 U:4491
+waits?,p4 D:4492 R:4337
+waits?,p4 C:4492 P:4493 R:4338
+4,o3,4 R:1428 U:4494
+waits?,o3 C:4495 D:4496 A:4497 R:1433
+waits?,o4 C:4498 D:4499 A:4499 R:3297
+waits?,p3 D:4500 R:4352
+waits?,p3 C:4501 P:2838 R:4353
+waits?,p3 C:4500 P:4502 R:4354
+behind?,p3 C:2838 R:4359
+4,o2,3,4 R:1428 U:4503
+waits?,o2,3 C:4504 D:4505 A:4506 R:1433
+waits?,o2 C:4507 D:4508 A:4509 R:1448
+waits?,o2 C:4510 P:2540 R:1449
+waits?,o2 C:4508 P:4511 R:1450
+waits?,o3 C:4512 D:4513 A:4514 R:3320
+waits?,o3 C:4513 P:4515 R:3321
+behind?,3,p3,4 R:1556
+behind?,3,p3 R:1566
+behind?,3,p3 C:3494 R:4333
+behind?,3,4,p4 R:1556
+behind,3,4,o4 R:880 U:4516
+waits?,3,4,o4 W:4516 D:4517 R:883
+behind,3,o3,4 R:880 U:4518
+waits?,3,o3,4 W:4518 D:4519 R:883
+behind,3,o3 R:890 U:4520
+behind?,3,o3 C:4520 R:895
+waits?,3,o3 W:4520 D:4521 R:900
+waits?,3,o3 C:4522 W:3502 P:4523 R:901
+waits?,3,o3 C:4521 P:4524 R:902
+4,3,o4 W:4525 R:458 U:4526
+waits?,3,o4 C:4527 D:4528 A:4528 R:2301
+behind?,p2,3,4 R:1556
+behind?,p2,3 R:1566
+behind?,p2,3 C:3509 R:4333
+behind?,p2 R:1610
+behind?,p2 C:3511 R:4345
+behind?,p4 R:1556
+behind,o4 R:880 U:4529
+waits?,o4 W:4529 D:4530 R:883
+behind,o2,3,4 R:880 U:4531
+waits?,o2,3,4 W:4531 D:4532 R:883
+behind,o2,3 R:890 U:4533
+behind?,o2,3 C:4533 R:895
+waits?,o2,3 W:4533 D:4534 R:900
+waits?,o2,3 C:4535 W:3519 P:4536 R:901
+waits?,o2,3 C:4534 P:4537 R:902
+behind,o2 R:927 U:4538
+behind?,o2 C:4538 R:932
+waits?,o2 W:4538 D:4539 R:953
+waits?,o2 C:4540 W:3524 P:4541 R:954
+waits?,o2 C:4539 P:4542 R:955
+waits?,o2 C:4543 W:3524 P:4541 R:956
+behind?,o2 C:4541 W:2540 R:964
+early?,o2 C:4541 R:958 T:4544
+waits?,o3 C:4545 W:3858 D:4546 A:4547 R:2324
+waits?,o3 C:4546 P:4548 R:2325
+waits? W:1648 P:2535
+waits? W:1648 P:2546
+waits? W:1648 P:2546
+waits?,p3 C:4549 W:2838 D:4550 A:4551 R:2324
+waits?,p3 C:4550 P:4552 R:2325
+behind?,3,4 W:2511 R:3434
+waits?,3,p3,4 W:3493 P:4553 R:1558
+waits?,3,p3 W:3494 P:4554 R:1579
+waits?,3,p3 W:3494 P:4554 R:1580
+behind?,3,p3 C:4554 W:2515 R:1584
+early?,3,p3 C:4554 R:1582 T:4555
+waits?,3,4,p4 W:3496 P:4556 R:1558
+4,3,4,o4 W:4557 R:886 U:4558
+4,3,o3,4 W:4559 R:886 U:4560
+behind,3,o3 C:4561 W:2520 R:910 U:4523
+waits?,3,o3 C:4562 W:4523 D:4563 A:4564 R:913
+4,3,o4 C:4565 R:476 U:4566
+waits?,p2,3,4 W:3508 P:4567 R:1558
+waits?,p2,3 W:3509 P:4568 R:1579
+waits?,p2,3 W:3509 P:4568 R:1580
+behind?,p2,3 C:4568 W:2526 R:1584
+early?,p2,3 C:4568 R:1582 T:4569
+waits?,p2 W:3511 P:4570 R:1649
+waits?,p2 W:3511 P:4570 R:1650
+behind?,p2 C:4570 W:2530 R:619
+early?,p2 C:4570 R:1651 T:4571
+waits?,p2 W:3511 P:4570 R:1652
+behind?,p2 C:3557 R:1662
+waits?,p4 W:3513 P:4572 R:1558
+4,o4 W:4573 R:886 U:4574
+4,o2,3,4 W:4575 R:886 U:4576
+behind,o2,3 C:4577 W:2537 R:910 U:4536
+waits?,o2,3 C:4578 W:4536 D:4579 A:4580 R:913
+behind,o2 C:4581 W:2539 R:293 U:4541
+waits?,o2 C:4582 W:4541 D:4583 A:4584 R:982
+waits?,o2 C:4585 W:3529 P:4586 R:983
+waits?,o2 C:4583 P:4587 R:984
+waits?,o3 C:4588 D:4589 A:4589 R:517
+waits? C:2136 D:2138 A:2138
+waits? W:2582 D:4590
+waits? C:4591 W:1911 P:2842
+waits? C:4590 P:3096
+waits? C:4592 W:1911 P:2587
+behind?,p4 R:1556
+waits?,p4 W:3576 P:4593 R:1558
+4,o4 W:4594 R:886 U:4595
+waits?,o3 C:4596 W:4467 D:4597 A:4598 R:991
+waits?,o3 C:4597 P:4599 R:992
+waits? W:2597 D:4600
+waits? C:4601 W:1594 P:2489
+waits? C:4600 P:3468
+behind,o4 R:880 U:4602
+waits?,o4 W:4602 D:4603 R:883
+4,o4 R:1428 U:4604
+waits?,p3,4 D:4605 R:2291
+waits?,p4 D:4606 R:4337
+waits?,p4 C:4606 P:4607 R:4338
+4,o3,4 R:1428 U:4608
+waits?,o3 C:4609 D:4610 A:4611 R:1433
+waits?,o4 C:4612 D:4613 A:4613 R:3297
+waits?,p2,3,4 D:4614 R:2291
+waits?,p2,3 D:4615 R:2295
+waits?,p2,3 C:4616 P:4617 R:2296
+waits?,p2,3 C:4615 P:4618 R:2297
+waits?,p2 D:4619 R:2314
+waits?,p2 C:4620 P:3267 R:2315
+waits?,p2 C:4619 P:4621 R:2316
+waits?,p2 C:4622 P:3267 R:2317
+early?,p2 C:3267 R:2318 T:4623
+waits?,p3 D:4624 R:4352
+waits?,p3 C:4625 P:2695 R:4353
+waits?,p3 C:4624 P:4626 R:4354
+behind?,p3 C:2695 R:4359
+4,o2,3,4 R:1428 U:4627
+waits?,o2,3 C:4628 D:4629 A:4630 R:1433
+waits?,o2 C:4631 D:4632 A:4633 R:1448
+waits?,o2 C:4634 P:3712 R:1449
+waits?,o2 C:4632 P:4635 R:1450
+waits?,o3 C:4636 D:4637 A:4638 R:3320
+waits?,o3 C:4637 P:4639 R:3321
+waits?,p2 D:4640 R:4380
+waits?,p2 C:4641 P:3267 R:4381
+waits?,p2 C:4640 P:4642 R:4382
+waits?,p2 C:4643 P:3267 R:4383
+early?,p2 C:3267 R:4384 T:4623
+behind,o1,2,3 R:890 U:4644
+waits?,o1,2,3 C:4645 D:4646 A:4647 R:1433
+waits?,o1,2 C:4648 D:4649 A:4650 R:1448
+waits?,o1,2 C:4651 P:2705 R:1449
+waits?,o1,2 C:4649 P:4652 R:1450
+waits?,o1 C:4653 D:4654 A:4655 R:1476
+waits?,o1 C:4656 P:2710 R:1477
+waits?,o1 C:4654 P:4657 R:1478
+waits?,o1 C:4658 P:2710 R:1479
+early?,o1 C:2710 R:1480 T:4659
+waits?,o2 C:4660 D:4661 A:4662 R:3358
+waits?,o2 C:4663 P:3712 R:3359
+waits?,o2 C:4661 P:4664 R:3360
+behind?,o2 C:3712 R:3367
+behind?,2,p2,3 C:1755 R:4333
+behind?,2,p2 R:1610
+behind?,2,p2 C:3633 R:4345
+behind?,2,p4 R:1556
+behind,2,o4 R:880 U:4665
+waits?,2,o4 W:4665 D:4666 R:883
+behind?,2,3,p3 R:1566
+behind?,2,3,p3 C:3638 R:4333
+behind,2,3,o3 R:890 U:4667
+behind?,2,3,o3 W:4667 R:1000
+behind?,2,3,o3 C:4667 R:895
+waits?,2,3,o3 W:4667 D:4668 R:900
+waits?,2,3,o3 C:4669 W:3642 P:4670 R:901
+waits?,2,3,o3 C:4668 P:4671 R:902
+4,2,3,o4 W:4672 R:458 U:4673
+waits?,2,3,o4 C:4674 D:4675 A:4675 R:2301
+behind,2,o2,3 R:890 U:4676
+behind?,2,o2,3 W:4676 R:1000
+behind?,2,o2,3 C:4676 R:895
+waits?,2,o2,3 W:4676 D:4677 R:900
+waits?,2,o2,3 C:4678 W:3650 P:4679 R:901
+waits?,2,o2,3 C:4677 P:4680 R:902
+behind,2,o2 R:927 U:4681
+behind?,2,o2 C:4681 R:932
+waits?,2,o2 W:4681 D:4682 R:953
+waits?,2,o2 C:4683 W:3655 P:4684 R:954
+waits?,2,o2 C:4682 P:4685 R:955
+waits?,2,o2 C:4686 W:3655 P:4684 R:956
+behind?,2,o2 C:4684 W:2668 R:964
+early?,2,o2 C:4684 R:958 T:4687
+4,2,o3,4 W:4688 R:458 U:4689
+behind,2,o3 C:4690 R:464 U:4691
+waits?,2,o3 C:4692 W:4691 D:4693 A:4694 R:468
+waits?,2,o3 C:4695 W:4691 D:4696 A:4697 R:2324
+waits?,2,o3 C:4696 P:4698 R:2325
+behind?,p1,2,3 C:1778 R:4333
+behind?,p1,2 R:1610
+behind?,p1,2 C:3668 R:4345
+behind?,p1 R:1716
+behind?,p1 C:3670 R:4370
+behind?,p4 R:1556
+behind,o4 R:880 U:4699
+waits?,o4 W:4699 D:4700 R:883
+behind?,p3 R:1566
+behind?,p3 C:3675 R:4333
+behind,o3,4 R:880 U:4701
+waits?,o3,4 W:4701 D:4702 R:883
+behind,o3 R:890 U:4703
+behind?,o3 C:4703 R:895
+waits?,o3 W:4703 D:4704 R:900
+waits?,o3 C:4705 W:3680 P:4706 R:901
+waits?,o3 C:4704 P:4707 R:902
+waits?,o4 C:4708 D:4709 A:4709 R:2301
+behind?,o1,2,3 W:4644 R:1000
+behind?,o1,2,3 C:4644 R:895
+waits?,o1,2,3 W:4644 D:4710 R:900
+waits?,o1,2,3 C:4711 W:3686 P:4712 R:901
+waits?,o1,2,3 C:4710 P:4713 R:902
+behind,o1,2 R:927 U:4714
+behind?,o1,2 C:4714 R:932
+waits?,o1,2 W:4714 D:4715 R:953
+waits?,o1,2 C:4716 W:3691 P:4717 R:954
+waits?,o1,2 C:4715 P:4718 R:955
+waits?,o1,2 C:4719 W:3691 P:4717 R:956
+behind?,o1,2 C:4717 W:2705 R:964
+early?,o1,2 C:4717 R:958 T:4720
+behind,o1 R:1012 U:4721
+behind?,o1 C:4721 R:1017
+waits?,o1 W:4721 D:4722 R:1068
+waits?,o1 C:4723 W:3699 P:4724 R:1070
+waits?,o1 C:4722 P:4725 R:1071
+waits?,o1 C:4726 W:3699 P:4724 R:1072
+behind?,o1 C:4724 W:2710 R:1084
+early?,o1 C:4724 R:1073 T:4727
+waits?,o1 C:4728 W:3699 P:4724 R:1074
+behind?,o1 C:3704 R:1090
+4,o2,3,4 W:4729 R:458 U:4730
+behind,o2,3 C:4731 R:464 U:4732
+waits?,o2,3 C:4733 W:4732 D:4734 A:4735 R:468
+behind,o2 C:4736 R:486 U:4737
+behind?,o2 C:4737 R:491
+waits?,o2 C:4738 W:4737 D:4739 A:4740 R:497
+waits?,o2 C:4741 W:3712 P:4318 R:498
+waits?,o2 C:4739 P:4742 R:499
+waits?,o2 C:4743 W:4737 D:4744 A:4745 R:2363
+waits?,o2 C:4746 W:3712 P:4318 R:2364
+waits?,o2 C:4744 P:4747 R:2365
+behind?,o2 C:4318 R:2372
+waits? W:1796 P:2692
+waits? W:1796 P:2692
+waits? W:1796 P:2697
+waits? W:1796 P:2692
+waits? W:1796 P:2727
+waits? W:1796 P:2727
+waits?,o3 C:4748 D:4749 A:4749 R:1456
+waits? W:1796 P:2692
+waits? W:1796 P:2697
+waits? W:1796 P:2732
+waits? W:1796 P:2732
+behind,p4 W:2605 R:1560 U:4593
+waits?,p4 W:4593 D:4750 R:1562
+4,p4 W:4751 R:458 U:2807
+4,p3,4 W:4752 R:458 U:4753
+behind,p3 C:4754 R:464 U:2695
+waits?,p4 C:4755 D:4756 A:4756 R:2301
+4,p2,3,4 W:4757 R:458 U:4758
+behind,p2,3 C:4759 R:464 U:4617
+waits?,p2,3 C:4760 W:4617 D:4761 A:4762 R:468
+behind,p2 C:4763 R:486 U:3267
+waits?,p3 C:4764 W:2695 D:4765 A:4766 R:2324
+waits?,p3 C:4765 P:4767 R:2325
+waits?,p2 C:4768 W:3267 D:4769 A:4770 R:2363
+waits?,p2 C:4771 W:2274 P:3271 R:2364
+waits?,p2 C:4769 P:4772 R:2365
+behind?,p2 C:3271 R:2372
+behind?,2,3 C:1855 R:3472
+waits?,2,p2,3 W:1755 P:2763 R:1579
+waits?,2,p2,3 W:1755 P:2763 R:1580
+behind?,2,p2,3 C:2763 W:2646 R:1584
+early?,2,p2,3 C:2763 R:1582 T:4773
+waits?,2,p2 W:3633 P:4774 R:1649
+waits?,2,p2 W:3633 P:4774 R:1650
+behind?,2,p2 C:4774 W:2650 R:619
+early?,2,p2 C:4774 R:1651 T:4775
+waits?,2,p2 W:3633 P:4774 R:1652
+behind?,2,p2 C:3754 R:1662
+waits?,2,p4 W:3635 P:4776 R:1558
+4,2,o4 W:4777 R:886 U:4778
+waits?,2,3,p3 W:3638 P:4779 R:1579
+waits?,2,3,p3 W:3638 P:4779 R:1580
+behind?,2,3,p3 C:4779 W:2658 R:1584
+early?,2,3,p3 C:4779 R:1582 T:4780
+behind,2,3,o3 W:2660 R:1091 U:4781
+behind,2,3,o3 C:2660 W:2661 R:910 U:4670
+waits?,2,3,o3 C:4782 W:4670 D:4783 A:4784 R:913
+4,2,3,o4 C:4785 R:476 U:4786
+behind,2,o2,3 W:2664 R:1091 U:4787
+behind,2,o2,3 C:2664 W:2665 R:910 U:4679
+waits?,2,o2,3 C:4788 W:4679 D:4789 A:4790 R:913
+behind,2,o2 C:4791 W:2667 R:293 U:4684
+waits?,2,o2 C:4792 W:4684 D:4793 A:4794 R:982
+waits?,2,o2 C:4795 W:3660 P:4796 R:983
+waits?,2,o2 C:4793 P:4797 R:984
+3,2,o3 C:4798 W:4799 R:474 U:4800
+waits?,2,o3 C:4801 D:4802 A:4802 R:517
+waits?,p1,2,3 W:1778 P:2787 R:1579
+waits?,p1,2,3 W:1778 P:2787 R:1580
+behind?,p1,2,3 C:2787 W:2676 R:1584
+early?,p1,2,3 C:2787 R:1582 T:4803
+waits?,p1,2 W:3668 P:4804 R:1649
+waits?,p1,2 W:3668 P:4804 R:1650
+behind?,p1,2 C:4804 W:2680 R:619
+early?,p1,2 C:4804 R:1651 T:4805
+waits?,p1,2 W:3668 P:4804 R:1652
+behind?,p1,2 C:3783 R:1662
+waits?,p1 W:3670 P:4806 R:1797
+waits?,p1 W:3670 P:4806 R:1801
+behind?,p1 C:4806 W:2686 R:1817
+early?,p1 C:4806 R:1803 T:4807
+waits?,p1 W:3670 P:4806 R:1804
+behind?,p1 C:3789 R:1822
+waits?,p1 W:3670 P:4806 R:1805
+waits?,p4 W:3672 P:4808 R:1558
+4,o4 W:4809 R:886 U:4810
+waits?,p3 W:3675 P:4811 R:1579
+waits?,p3 W:3675 P:4811 R:1580
+behind?,p3 C:4811 W:2695 R:1584
+early?,p3 C:4811 R:1582 T:4812
+4,o3,4 W:4813 R:886 U:4814
+behind,o3 C:4815 W:2698 R:910 U:4706
+waits?,o3 C:4816 W:4706 D:4817 A:4818 R:913
+4,o4 C:3795 R:476 U:4819
+behind,o1,2,3 W:2701 R:1091 U:4820
+behind,o1,2,3 C:2701 W:2702 R:910 U:4712
+waits?,o1,2,3 C:4821 W:4712 D:4822 A:4823 R:913
+behind,o1,2 C:4824 W:2704 R:293 U:4717
+waits?,o1,2 C:4825 W:4717 D:4826 A:4827 R:982
+waits?,o1,2 C:4828 W:3696 P:4829 R:983
+waits?,o1,2 C:4826 P:4830 R:984
+behind,o1 C:4831 W:2709 R:1104 U:4724
+waits?,o1 C:4832 W:4724 D:4833 A:4834 R:1129
+waits?,o1 C:4835 W:3704 P:4836 R:1130
+waits?,o1 C:4833 P:4837 R:1131
+waits?,o1 C:4838 W:3704 P:4836 R:1132
+behind?,o1 C:4836 W:2715 R:1142
+early?,o1 C:4836 R:1134 T:4839
+waits?,o2 C:4840 W:4318 D:4841 A:4842 R:605
+waits?,o2 C:4841 P:4843 R:606
+waits? W:2807 D:4844
+waits? W:2807 D:4845
+waits? C:4846 W:1888 P:2813
+waits? C:4845 P:3803
+waits? C:3821 D:3823 A:3823
+waits? W:2807 D:4847
+waits? C:4848 W:1888 P:2813
+waits? C:4847 P:3803
+waits? C:4849 W:1888 P:3274
+waits? W:2807 D:4850
+waits? C:4851 W:1888 P:2813
+waits? C:4850 P:3803
+waits? C:4852 W:1888 P:2832
+waits? C:4853 W:1888 P:2832
+behind?,p3 R:1566
+waits?,p3 W:3834 P:4854 R:1579
+waits?,p3 W:3834 P:4854 R:1580
+behind?,p3 C:4854 W:2838 R:1584
+early?,p3 C:4854 R:1582 T:4855
+4,o3,4 W:4856 R:886 U:4857
+behind,o3 C:4858 W:2861 R:910 U:4859
+waits?,o3 C:4860 W:4859 D:4861 A:4862 R:913
+waits?,o2 C:4863 W:4541 D:4864 A:4865 R:1144
+waits?,o2 C:4866 W:3529 P:4586 R:1145
+waits?,o2 C:4864 P:4867 R:1146
+behind?,o2 C:4586 R:1153
+waits? W:2582 D:4868
+waits? C:4869 W:1911 P:2842
+waits? C:4868 P:3096
+waits? C:4870 W:1911 P:2847
+behind?,p3,4 R:1556
+behind?,p3 C:3834 R:4333
+waits?,p3,4 W:3850 P:4871 R:1558
+waits?,p4 W:3513 P:4572 R:4334
+behind?,p4 C:4572 R:4336
+behind,o3,4 R:880 U:4872
+waits?,o3,4 W:4872 D:4873 R:883
+behind,o3 R:890 U:4874
+behind?,o3 C:4874 R:895
+waits?,o3 W:4874 D:4875 R:900
+waits?,o3 C:4876 W:3858 P:4859 R:901
+waits?,o3 C:4875 P:4877 R:902
+waits?,o4 W:4529 D:4878 R:3293
+waits?,o4 C:4878 P:4879 R:3294
+4,o4 R:1428 U:4880
+waits?,p3,4 D:4881 R:2291
+waits?,p4 D:4882 R:4337
+waits?,p4 C:4882 P:4883 R:4338
+4,o3,4 R:1428 U:4884
+waits?,o3 C:4885 D:4886 A:4887 R:1433
+waits?,o4 C:4888 D:4889 A:4889 R:3297
+waits?,p2,3,4 D:4890 R:2291
+waits?,p2,3 D:4891 R:2295
+waits?,p2,3 C:4892 P:4893 R:2296
+waits?,p2,3 C:4891 P:4894 R:2297
+waits?,p3 D:4895 R:4352
+waits?,p3 C:4896 P:3011 R:4353
+waits?,p3 C:4895 P:4897 R:4354
+behind?,p3 C:3011 R:4359
+4,o2,3,4 R:1428 U:4898
+waits?,o2,3 C:4899 D:4900 A:4901 R:1433
+waits?,o2 C:4902 D:4903 A:4904 R:1448
+waits?,o2 C:4905 P:3027 R:1449
+waits?,o2 C:4903 P:4906 R:1450
+waits?,o3 C:4907 D:4908 A:4909 R:3320
+waits?,o3 C:4908 P:4910 R:3321
+behind?,p1,2,3 R:1566
+waits?,p1,2,3 D:4911 R:2295
+waits?,p1,2,3 C:4912 P:4913 R:2296
+waits?,p1,2,3 C:4911 P:4914 R:2297
+waits?,p1,2 D:4915 R:2314
+waits?,p1,2 C:4916 P:4917 R:2315
+waits?,p1,2 C:4915 P:4918 R:2316
+waits?,p1,2 C:4919 P:4917 R:2317
+behind?,p1,2 C:4917 R:491
+early?,p1,2 C:4917 R:2318 T:4920
+waits?,p1 D:4921 R:2350
+waits?,p1 C:4922 P:4923 R:2351
+waits?,p1 C:4921 P:4924 R:2352
+waits?,p1 C:4925 P:4923 R:2353
+behind?,p1 C:4923 R:541
+early?,p1 C:4923 R:2354 T:4926
+waits?,p1 C:4927 P:4923 R:2355
+behind?,p1 C:3900 R:2362
+waits?,p2 D:4928 R:4380
+waits?,p2 C:4929 P:3019 R:4381
+waits?,p2 C:4928 P:4930 R:4382
+waits?,p2 C:4931 P:3019 R:4383
+early?,p2 C:3019 R:4384 T:3022
+behind,o1,2,3 R:890 U:4932
+waits?,o1,2,3 C:4933 D:4934 A:4935 R:1433
+waits?,o1,2 C:4936 D:4937 A:4938 R:1448
+waits?,o1,2 C:4939 P:4083 R:1449
+waits?,o1,2 C:4937 P:4940 R:1450
+waits?,o1 C:4941 D:4942 A:4943 R:1476
+waits?,o1 C:4944 P:4088 R:1477
+waits?,o1 C:4942 P:4945 R:1478
+waits?,o1 C:4946 P:4088 R:1479
+early?,o1 C:4088 R:1480 T:4947
+waits?,o2 C:4948 D:4949 A:4950 R:3358
+waits?,o2 C:4951 P:3027 R:3359
+waits?,o2 C:4949 P:4952 R:3360
+behind?,o2 C:3027 R:3367
+waits?,p1 D:4953 R:4428
+waits?,p1 C:4954 P:4923 R:4429
+waits?,p1 C:4953 P:4955 R:4430
+waits?,p1 C:4956 P:4923 R:4431
+early?,p1 C:4923 R:4432 T:4926
+waits?,p1 C:4957 P:4923 R:4433
+behind,o0,1,2 R:927 U:4958
+behind?,o0,1,2 C:4958 R:932
+waits?,o0,1,2 C:4959 D:4960 A:4961 R:1448
+waits?,o0,1,2 C:4962 P:3034 R:1449
+waits?,o0,1,2 C:4960 P:4963 R:1450
+waits?,o0,1 C:4964 D:4965 A:4966 R:1476
+waits?,o0,1 C:4967 P:3039 R:1477
+waits?,o0,1 C:4965 P:4968 R:1478
+waits?,o0,1 C:4969 P:3039 R:1479
+early?,o0,1 C:3039 R:1480 T:4970
+waits?,o0 C:4971 D:4972 A:4973 R:1522
+waits?,o0 C:4974 P:3047 R:1523
+waits?,o0 C:4972 P:4975 R:1524
+waits?,o0 C:4976 P:3047 R:1525
+early?,o0 C:3047 R:1526 T:4977
+waits?,o0 C:4978 P:3047 R:1527
+behind?,o0 C:2101 R:1536
+waits?,o1 C:4979 D:4980 A:4981 R:3413
+waits?,o1 C:4982 P:4088 R:3414
+waits?,o1 C:4980 P:4983 R:3415
+waits?,o1 C:4984 P:4088 R:3416
+early?,o1 C:4088 R:3417 T:4947
+behind?,1,p1,2 C:2002 R:4345
+behind?,1,p1 R:1716
+behind?,1,p1 C:3952 R:4370
+behind?,1,p4 R:1556
+behind,1,o4 R:880 U:4985
+waits?,1,o4 W:4985 D:4986 R:883
+behind?,1,p3 R:1566
+behind?,1,p3 C:3957 R:4333
+behind,1,o3,4 R:880 U:4987
+waits?,1,o3,4 W:4987 D:4988 R:883
+behind,1,o3 R:890 U:4989
+behind?,1,o3 C:4989 R:895
+waits?,1,o3 W:4989 D:4990 R:900
+waits?,1,o3 C:4991 W:3962 P:4992 R:901
+waits?,1,o3 C:4990 P:4993 R:902
+waits?,1,o4 C:4994 D:4995 A:4995 R:2301
+behind?,1,2,p2 R:1610
+behind?,1,2,p2 C:3967 R:4345
+behind,1,2,o2 R:927 U:4996
+behind?,1,2,o2 W:4996 R:1157
+behind?,1,2,o2 C:4996 R:932
+waits?,1,2,o2 W:4996 D:4997 R:953
+waits?,1,2,o2 C:4998 W:3971 P:2960 R:954
+waits?,1,2,o2 C:4997 P:4999 R:955
+waits?,1,2,o2 C:5000 W:3971 P:2960 R:956
+behind?,1,2,o2 C:2960 W:2961 R:964
+early?,1,2,o2 C:2960 R:958 T:5001
+behind,1,2,o3 W:5002 R:521 U:5003
+behind,1,2,o3 C:5002 R:464 U:5004
+waits?,1,2,o3 C:5005 W:5004 D:5006 A:5007 R:468
+waits?,1,2,o3 C:5008 W:5004 D:5009 A:5010 R:2324
+waits?,1,2,o3 C:5009 P:5011 R:2325
+behind,1,o1,2 R:927 U:5012
+behind?,1,o1,2 W:5012 R:1157
+behind?,1,o1,2 C:5012 R:932
+waits?,1,o1,2 W:5012 D:5013 R:953
+waits?,1,o1,2 C:5014 W:3985 P:2969 R:954
+waits?,1,o1,2 C:5013 P:5015 R:955
+waits?,1,o1,2 C:5016 W:3985 P:2969 R:956
+behind?,1,o1,2 C:2969 W:2970 R:964
+early?,1,o1,2 C:2969 R:958 T:5017
+behind,1,o1 R:1012 U:5018
+behind?,1,o1 C:5018 R:1017
+waits?,1,o1 W:5018 D:5019 R:1068
+waits?,1,o1 C:5020 W:3993 P:5021 R:1070
+waits?,1,o1 C:5019 P:5022 R:1071
+waits?,1,o1 C:5023 W:3993 P:5021 R:1072
+behind?,1,o1 C:5021 W:2975 R:1084
+early?,1,o1 C:5021 R:1073 T:5024
+waits?,1,o1 C:5025 W:3993 P:5021 R:1074
+behind?,1,o1 C:3998 R:1090
+behind,1,o2,3 W:5026 R:521 U:5027
+behind,1,o2,3 C:5026 R:464 U:5028
+waits?,1,o2,3 C:5029 W:5028 D:5030 A:5031 R:468
+behind,1,o2 C:5032 R:486 U:5033
+behind?,1,o2 C:5033 R:491
+waits?,1,o2 C:5034 W:5033 D:5035 A:5036 R:497
+waits?,1,o2 C:5037 W:4006 P:5038 R:498
+waits?,1,o2 C:5035 P:5039 R:499
+waits?,1,o2 C:5040 W:5033 D:5041 A:5042 R:2363
+waits?,1,o2 C:5043 W:4006 P:5038 R:2364
+waits?,1,o2 C:5041 P:5044 R:2365
+behind?,1,o2 C:5038 R:2372
+behind?,p0,1,2 C:2047 R:4345
+behind?,p0,1 R:1716
+behind?,p0,1 C:4015 R:4370
+behind?,p0 R:1940
+behind?,p0 C:4017 R:4414
+behind?,p4 R:1556
+behind,o4 R:880 U:5045
+waits?,o4 W:5045 D:5046 R:883
+behind?,p3 R:1566
+behind?,p3 C:4022 R:4333
+behind,o3,4 R:880 U:5047
+waits?,o3,4 W:5047 D:5048 R:883
+behind,o3 R:890 U:5049
+behind?,o3 C:5049 R:895
+waits?,o3 W:5049 D:5050 R:900
+waits?,o3 C:5051 W:4027 P:5052 R:901
+waits?,o3 C:5050 P:5053 R:902
+waits?,o4 C:5054 D:5055 A:5055 R:2301
+behind?,p2 R:1610
+behind?,p2 C:4032 R:4345
+behind,o2,3,4 R:880 U:5056
+waits?,o2,3,4 W:5056 D:5057 R:883
+behind,o2,3 R:890 U:5058
+behind?,o2,3 C:5058 R:895
+waits?,o2,3 W:5058 D:5059 R:900
+waits?,o2,3 C:5060 W:4037 P:5061 R:901
+waits?,o2,3 C:5059 P:5062 R:902
+behind,o2 R:927 U:5063
+behind?,o2 C:5063 R:932
+waits?,o2 W:5063 D:5064 R:953
+waits?,o2 C:5065 W:4042 P:5066 R:954
+waits?,o2 C:5064 P:5067 R:955
+waits?,o2 C:5068 W:4042 P:5066 R:956
+behind?,o2 C:5066 W:3027 R:964
+early?,o2 C:5066 R:958 T:5069
+waits?,o3 C:5070 W:4027 D:5071 A:5072 R:2324
+waits?,o3 C:5071 P:5073 R:2325
+behind?,o0,1,2 W:4958 R:1157
+waits?,o0,1,2 W:4958 D:5074 R:953
+waits?,o0,1,2 C:5075 W:3930 P:3033 R:954
+waits?,o0,1,2 C:5074 P:5076 R:955
+waits?,o0,1,2 C:5077 W:3930 P:3033 R:956
+behind?,o0,1,2 C:3033 W:3034 R:964
+early?,o0,1,2 C:3033 R:958 T:5078
+behind,o0,1 R:1012 U:5079
+behind?,o0,1 C:5079 R:1017
+waits?,o0,1 W:5079 D:5080 R:1068
+waits?,o0,1 C:5081 W:4059 P:5082 R:1070
+waits?,o0,1 C:5080 P:5083 R:1071
+waits?,o0,1 C:5084 W:4059 P:5082 R:1072
+behind?,o0,1 C:5082 W:3039 R:1084
+early?,o0,1 C:5082 R:1073 T:5085
+waits?,o0,1 C:5086 W:4059 P:5082 R:1074
+behind?,o0,1 C:4064 R:1090
+behind,o0 R:1180 U:5087
+behind?,o0 C:5087 R:1185
+waits?,o0 W:5087 D:5088 R:1278
+waits?,o0 C:5089 W:4069 P:5090 R:1280
+waits?,o0 C:5088 P:5091 R:1281
+waits?,o0 C:5092 W:4069 P:5090 R:1285
+behind?,o0 C:5090 W:3047 R:1305
+early?,o0 C:5090 R:1287 T:5093
+waits?,o0 C:5094 W:4069 P:5090 R:1288
+behind?,o0 C:4074 R:1311
+waits?,o0 C:5095 W:4069 P:5090 R:1289
+behind,o1,2,3 W:3909 R:521 U:5096
+behind,o1,2,3 C:3909 R:464 U:5097
+waits?,o1,2,3 C:5098 W:5097 D:5099 A:5100 R:468
+behind,o1,2 C:5101 R:486 U:5102
+behind?,o1,2 C:5102 R:491
+waits?,o1,2 C:5103 W:5102 D:5104 A:5105 R:497
+waits?,o1,2 C:5106 W:4083 P:5107 R:498
+waits?,o1,2 C:5104 P:5108 R:499
+behind,o1 C:5109 R:536 U:5110
+behind?,o1 C:5110 R:541
+waits?,o1 C:5111 W:5110 D:5112 A:5113 R:563
+waits?,o1 C:5114 W:4088 P:5115 R:564
+waits?,o1 C:5112 P:5116 R:565
+waits?,o1 C:5117 W:4088 P:5115 R:566
+behind?,o1 C:5115 W:3060 R:576
+early?,o1 C:5115 R:568 T:5118
+waits?,o1 C:5119 W:5110 D:5120 A:5121 R:2420
+waits?,o1 C:5122 W:4088 P:5115 R:2421
+waits?,o1 C:5120 P:5123 R:2422
+waits?,o1 C:5124 W:4088 P:5115 R:2423
+early?,o1 C:5115 R:2424 T:5118
+waits? W:2071 P:3008
+waits? W:2071 P:3008
+waits? W:2071 P:3013
+waits? W:2071 P:3008
+waits? W:2071 P:3073
+waits? W:2071 P:3073
+waits? W:2071 P:3008
+waits? W:2071 P:3013
+waits? W:2071 P:3077
+waits? W:2071 P:3077
+waits?,o2 C:5125 W:3027 D:5126 A:5127 R:1488
+waits?,o2 C:5126 P:5128 R:1489
+waits? W:2071 P:3073
+waits? W:2071 P:3073
+behind,p4 W:2850 R:1560 U:4572
+waits?,p4 W:4572 D:5129 R:1562
+behind,p3,4 W:2855 R:1560 U:4871
+waits?,p3,4 W:4871 D:5130 R:1562
+behind,p3 W:2857 R:521 U:4854
+waits?,p3 W:4854 D:5131 R:1595
+waits?,p3 C:5132 W:3837 P:5133 R:1596
+waits?,p3 C:5131 P:5134 R:1597
+waits?,p4 W:4572 D:5135 R:1602
+waits?,p4 C:5135 P:5136 R:1603
+waits?,o4 C:5137 D:5138 A:5138 R:917
+4,p4 W:5139 R:458 U:3206
+4,p3,4 W:5140 R:458 U:5141
+behind,p3 C:5142 R:464 U:3011
+waits?,p4 C:5143 D:5144 A:5144 R:2301
+4,p2,3,4 W:5145 R:458 U:5146
+behind,p2,3 C:5147 R:464 U:4893
+waits?,p2,3 C:5148 W:4893 D:5149 A:5150 R:468
+behind,p2 C:5151 R:486 U:3019
+waits?,p3 C:5152 W:3011 D:5153 A:5154 R:2324
+waits?,p3 C:5153 P:5155 R:2325
+behind,p1,2,3 W:2882 R:521 U:5156
+behind,p1,2,3 C:2882 R:464 U:4913
+waits?,p1,2,3 C:5157 W:4913 D:5158 A:5159 R:468
+behind,p1,2 C:5160 R:486 U:4917
+waits?,p1,2 C:5161 W:4917 D:5162 A:5163 R:497
+waits?,p1,2 C:5164 W:3894 P:5165 R:498
+waits?,p1,2 C:5162 P:5166 R:499
+behind,p1 C:5167 R:536 U:4923
+waits?,p1 C:5168 W:4923 D:5169 A:5170 R:563
+waits?,p1 C:5171 W:3900 P:5172 R:564
+waits?,p1 C:5169 P:5173 R:565
+waits?,p1 C:5174 W:3900 P:5172 R:566
+behind?,p1 C:5172 W:2891 R:576
+early?,p1 C:5172 R:568 T:5175
+waits?,p2 C:5176 W:3019 D:5177 A:5178 R:2363
+waits?,p2 C:5179 W:2083 P:3218 R:2364
+waits?,p2 C:5177 P:5180 R:2365
+behind?,p2 C:3218 R:2372
+waits?,p1 C:5181 W:4923 D:5182 A:5183 R:2420
+waits?,p1 C:5184 W:3900 P:5172 R:2421
+waits?,p1 C:5182 P:5185 R:2422
+waits?,p1 C:5186 W:3900 P:5172 R:2423
+early?,p1 C:5172 R:2424 T:5175
+behind?,1,2 C:2177 R:3571
+waits?,1,p1,2 W:2002 P:3135 R:1649
+waits?,1,p1,2 W:2002 P:3135 R:1650
+early?,1,p1,2 C:3135 R:1651 T:5187
+waits?,1,p1,2 W:2002 P:3135 R:1652
+behind?,1,p1,2 C:2185 R:1662
+waits?,1,p1 W:3952 P:5188 R:1797
+waits?,1,p1 W:3952 P:5188 R:1801
+behind?,1,p1 C:5188 W:2937 R:1817
+early?,1,p1 C:5188 R:1803 T:5189
+waits?,1,p1 W:3952 P:5188 R:1804
+behind?,1,p1 C:4166 R:1822
+waits?,1,p1 W:3952 P:5188 R:1805
+waits?,1,p4 W:3954 P:5190 R:1558
+4,1,o4 W:5191 R:886 U:5192
+waits?,1,p3 W:3957 P:5193 R:1579
+waits?,1,p3 W:3957 P:5193 R:1580
+behind?,1,p3 C:5193 W:2946 R:1584
+early?,1,p3 C:5193 R:1582 T:5194
+4,1,o3,4 W:5195 R:886 U:5196
+behind,1,o3 C:5197 W:2949 R:910 U:4992
+waits?,1,o3 C:5198 W:4992 D:5199 A:5200 R:913
+4,1,o4 C:4172 R:476 U:5201
+waits?,1,2,p2 W:3967 P:5202 R:1649
+waits?,1,2,p2 W:3967 P:5202 R:1650
+behind?,1,2,p2 C:5202 W:2954 R:619
+early?,1,2,p2 C:5202 R:1651 T:5203
+waits?,1,2,p2 W:3967 P:5202 R:1652
+behind?,1,2,p2 C:4183 R:1662
+behind,1,2,o2 W:2958 R:1317 U:5204
+behind?,1,2,o2 C:5204 W:2960 R:1322
+waits?,1,2,o2 C:5205 W:2960 D:5206 A:5207 R:982
+waits?,1,2,o2 C:5208 W:3976 P:5209 R:983
+waits?,1,2,o2 C:5206 P:5210 R:984
+3,1,2,o3 C:5211 W:5212 R:474 U:5213
+waits?,1,2,o3 C:5214 D:5215 A:5215 R:517
+behind,1,o1,2 W:2967 R:1317 U:5216
+behind?,1,o1,2 C:5216 W:2969 R:1322
+waits?,1,o1,2 C:5217 W:2969 D:5218 A:5219 R:982
+waits?,1,o1,2 C:5220 W:3990 P:5221 R:983
+waits?,1,o1,2 C:5218 P:5222 R:984
+behind,1,o1 C:5223 W:2974 R:1104 U:5021
+waits?,1,o1 C:5224 W:5021 D:5225 A:5226 R:1129
+waits?,1,o1 C:5227 W:3998 P:5228 R:1130
+waits?,1,o1 C:5225 P:5229 R:1131
+waits?,1,o1 C:5230 W:3998 P:5228 R:1132
+behind?,1,o1 C:5228 W:2980 R:1142
+early?,1,o1 C:5228 R:1134 T:5231
+3,1,o2,3 C:5232 W:5233 R:474 U:5234
+behind,1,o2 C:5235 W:2983 R:510 U:5038
+waits?,1,o2 C:5236 W:5038 D:5237 A:5238 R:513
+waits?,1,o2 C:5239 W:5038 D:5240 A:5241 R:605
+waits?,1,o2 C:5240 P:5242 R:606
+waits?,p0,1,2 W:2047 P:3180 R:1649
+waits?,p0,1,2 W:2047 P:3180 R:1650
+early?,p0,1,2 C:3180 R:1651 T:5243
+waits?,p0,1,2 W:2047 P:3180 R:1652
+behind?,p0,1,2 C:2212 R:1662
+waits?,p0,1 W:4015 P:5244 R:1797
+waits?,p0,1 W:4015 P:5244 R:1801
+behind?,p0,1 C:5244 W:2994 R:1817
+early?,p0,1 C:5244 R:1803 T:5245
+waits?,p0,1 W:4015 P:5244 R:1804
+behind?,p0,1 C:4218 R:1822
+waits?,p0,1 W:4015 P:5244 R:1805
+waits?,p0 W:4017 P:5246 R:2072
+waits?,p0 W:4017 P:5246 R:2076
+behind?,p0 C:5246 W:3001 R:2114
+early?,p0 C:5246 R:2078 T:5247
+waits?,p0 W:4017 P:5246 R:2085
+behind?,p0 C:4225 R:2119
+waits?,p0 W:4017 P:5246 R:2090
+waits?,p0 W:4017 P:5246 R:2091
+waits?,p4 W:4019 P:5248 R:1558
+4,o4 W:5249 R:886 U:5250
+waits?,p3 W:4022 P:5251 R:1579
+waits?,p3 W:4022 P:5251 R:1580
+behind?,p3 C:5251 W:3011 R:1584
+early?,p3 C:5251 R:1582 T:5252
+4,o3,4 W:5253 R:886 U:5254
+behind,o3 C:5255 W:3014 R:910 U:5052
+waits?,o3 C:5256 W:5052 D:5257 A:5258 R:913
+4,o4 C:4232 R:476 U:5259
+waits?,p2 W:4032 P:5260 R:1649
+waits?,p2 W:4032 P:5260 R:1650
+behind?,p2 C:5260 W:3019 R:619
+early?,p2 C:5260 R:1651 T:5261
+waits?,p2 W:4032 P:5260 R:1652
+behind?,p2 C:4243 R:1662
+4,o2,3,4 W:5262 R:886 U:5263
+behind,o2,3 C:5264 W:3024 R:910 U:5061
+waits?,o2,3 C:5265 W:5061 D:5266 A:5267 R:913
+behind,o2 C:5268 W:3026 R:293 U:5066
+waits?,o2 C:5269 W:5066 D:5270 A:5271 R:982
+waits?,o2 C:5272 W:4047 P:5273 R:983
+waits?,o2 C:5270 P:5274 R:984
+waits?,o3 C:5275 D:5276 A:5276 R:517
+behind,o0,1,2 W:3032 R:1317 U:5277
+behind?,o0,1,2 C:5277 W:3033 R:1322
+waits?,o0,1,2 C:5278 W:3033 D:5279 A:5280 R:982
+waits?,o0,1,2 C:5281 W:4056 P:5282 R:983
+waits?,o0,1,2 C:5279 P:5283 R:984
+behind,o0,1 C:5284 W:3038 R:1104 U:5082
+waits?,o0,1 C:5285 W:5082 D:5286 A:5287 R:1129
+waits?,o0,1 C:5288 W:4064 P:5289 R:1130
+waits?,o0,1 C:5286 P:5290 R:1131
+waits?,o0,1 C:5291 W:4064 P:5289 R:1132
+behind?,o0,1 C:5289 W:3044 R:1142
+early?,o0,1 C:5289 R:1134 T:5292
+behind,o0 C:5293 W:3046 R:1339 U:5090
+waits?,o0 C:5294 W:5090 D:5295 A:5296 R:1388
+waits?,o0 C:5297 W:4074 P:5298 R:1390
+waits?,o0 C:5295 P:5299 R:1391
+waits?,o0 C:5300 W:4074 P:5298 R:1392
+behind?,o0 C:5298 W:3052 R:1406
+early?,o0 C:5298 R:1393 T:5301
+waits?,o0 C:5302 W:4074 P:5298 R:1394
+behind?,o0 C:4272 R:1412
+3,o1,2,3 C:5303 W:5304 R:474 U:5305
+behind,o1,2 C:5306 W:3057 R:510 U:5107
+waits?,o1,2 C:5307 W:5107 D:5308 A:5309 R:513
+behind,o1 C:5310 W:3059 R:586 U:5115
+waits?,o1 C:5311 W:5115 D:5312 A:5313 R:596
+waits?,o1 C:5314 W:4093 P:5315 R:597
+waits?,o1 C:5312 P:5316 R:598
+waits?,o1 C:5317 W:5115 D:5318 A:5319 R:773
+waits?,o1 C:5320 W:4093 P:5315 R:774
+waits?,o1 C:5318 P:5321 R:775
+behind?,o1 C:5315 R:782
+waits? W:3206 D:5322
+waits? W:3206 D:5323
+waits? C:5324 W:2233 P:3212
+waits? C:5323 P:4240
+waits? C:4288 D:4290 A:4290
+waits? W:3206 D:5325
+waits? C:5326 W:2233 P:3212
+waits? C:5325 P:4240
+waits? C:5327 W:2233 P:3221
+waits? W:3206 D:5328
+waits? C:5329 W:2233 P:3212
+waits? C:5328 P:4240
+waits? C:5330 W:2233 P:3253
+waits? C:5331 W:2233 P:3253
+waits?,o2 C:5332 D:5333 A:5333 R:288
+waits? C:5326 W:2233 P:3212
+waits? C:5325 P:4240
+waits? C:5327 W:2233 P:3221
+waits? C:5334 W:2233 P:3258
+waits? C:5335 W:2233 P:3258
+behind?,p2 R:1610
+waits?,p2 W:4307 P:5336 R:1649
+waits?,p2 W:4307 P:5336 R:1650
+behind?,p2 C:5336 W:3267 R:619
+early?,p2 C:5336 R:1651 T:5337
+waits?,p2 W:4307 P:5336 R:1652
+behind?,p2 C:4310 R:1662
+4,o2,3,4 W:5338 R:886 U:5339
+behind,o2,3 C:5340 W:3709 R:910 U:5341
+waits?,o2,3 C:5342 W:5341 D:5343 A:5344 R:913
+behind,o2 C:5345 W:3711 R:293 U:5346
+behind?,o2 C:5346 W:3712 R:964
+waits?,o2 C:5347 W:5346 D:5348 A:5349 R:982
+waits?,o2 C:5350 W:4318 P:5351 R:983
+waits?,o2 C:5348 P:5352 R:984
+waits?,o3 C:5353 D:5354 A:5354 R:517
+waits?,o1 C:5355 W:4724 D:5356 A:5357 R:1413
+waits?,o1 C:5358 W:3704 P:4836 R:1415
+waits?,o1 C:5356 P:5359 R:1416
+waits?,o1 C:5360 W:3704 P:4836 R:1417
+early?,o1 C:4836 R:1418 T:4839
+waits? C:4848 W:1888 P:2813
+waits? C:4847 P:3803
+waits? C:4849 W:1888 P:3274
+waits? C:5361 W:1888 P:3283
+4,4,o4 R:1428 U:5362
+waits? C:1570 D:1572 A:1572
+waits? W:1557 P:2446
+4,o4 C:2446 R:1437 U:5363
+waits? C:5364 D:5365 A:5365
+waits? D:5366
+waits? C:5366 P:5367
+waits?,p4 P:881 R:5366
+behind?,p4 C:881 R:5368
+4,3,4,o4 R:1428 U:5369
+4,3,o3,4 R:1428 U:5370
+waits?,3,o3 C:5371 D:5372 A:5373 R:1433
+4,3,o4 C:5374 R:2304 U:5375
+waits? C:1614 D:1616 A:1616
+waits? W:1709 P:2606
+waits? W:1709 P:3312
+early? C:2606 T:2469
+waits?,o3 C:5376 D:5377 A:5377 R:1456
+waits? C:5378 W:899 D:5379 A:5380
+waits? C:5379 P:3315
+waits? D:5381
+waits? C:5382 P:2457
+waits? C:5381 P:5383
+3,o3 C:2457 R:1462 U:5384
+waits?,p3 P:891 R:5381
+waits?,p3 P:891 R:5382
+early?,p3 C:891 R:5383 T:3292
+waits? C:5385 D:5386 A:5386
+behind?,2,3 C:1750 R:4333
+4,2,o4 R:1428 U:5387
+waits?,2,3,o3 C:5388 D:5389 A:5390 R:1433
+4,2,3,o4 C:5391 R:2304 U:5392
+waits?,2,o2,3 C:5393 D:5394 A:5395 R:1433
+waits?,2,o2 C:5396 D:5397 A:5398 R:1448
+waits?,2,o2 C:5399 P:2668 R:1449
+waits?,2,o2 C:5397 P:5400 R:1450
+3,2,o3 C:5401 R:788 U:5402
+waits?,2,o3 C:5403 D:5404 A:5404 R:2330
+waits? C:1721 D:1723 A:1723
+waits? W:1648 P:2535
+waits? W:1648 P:2860
+early? C:2535 T:1935
+waits? W:1648 P:3346
+waits?,o2 C:5405 W:2540 D:5406 A:5407 R:1488
+waits?,o2 C:5406 P:5408 R:1489
+waits? C:5409 W:1160 D:5410 A:5411
+waits? C:5412 W:496 P:957
+waits? C:5410 P:1656
+waits? D:5413
+waits? C:5414 P:2501
+waits? C:5413 P:5415
+waits? C:5416 P:3358
+early? C:2501 T:1626
+waits?,o2 C:5417 D:5418 A:5418 R:1498
+waits?,p2 P:928 R:5413
+waits?,p2 P:928 R:5414
+early?,p2 C:928 R:5415 T:3310
+waits?,p2 P:928 R:5416
+waits? C:5419 D:5420 A:5421
+waits? C:5420 P:3361
+behind?,1,2 C:1996 R:4345
+4,1,o4 R:1428 U:5422
+4,1,o3,4 R:1428 U:5423
+waits?,1,o3 C:5424 D:5425 A:5426 R:1433
+4,1,o4 C:4393 R:2304 U:5427
+waits?,1,2,o2 C:5428 D:5429 A:5430 R:1448
+waits?,1,2,o2 C:5431 P:2961 R:1449
+waits?,1,2,o2 C:5429 P:5432 R:1450
+3,1,2,o3 C:5002 R:788 U:5433
+waits?,1,2,o3 C:5434 D:5435 A:5435 R:2330
+waits?,1,o1,2 C:5436 D:5437 A:5438 R:1448
+waits?,1,o1,2 C:5439 P:2970 R:1449
+waits?,1,o1,2 C:5437 P:5440 R:1450
+waits?,1,o1 C:5441 D:5442 A:5443 R:1476
+waits?,1,o1 C:5444 P:2975 R:1477
+waits?,1,o1 C:5442 P:5445 R:1478
+waits?,1,o1 C:5446 P:2975 R:1479
+early?,1,o1 C:2975 R:1480 T:5447
+3,1,o2,3 C:5026 R:788 U:5448
+waits?,1,o2 C:5449 D:5450 A:5451 R:800
+waits?,1,o2 C:5452 D:5453 A:5454 R:2373
+waits?,1,o2 C:5453 P:5455 R:2374
+waits? C:1945 D:1947 A:1947
+waits? W:1796 P:2692
+waits? W:1796 P:3397
+early? C:2692 T:2700
+waits? W:1796 P:3397
+waits? W:1796 P:3397
+waits?,o1 C:5456 W:2710 D:5457 A:5458 R:1537
+waits?,o1 C:5459 W:1810 P:2715 R:1538
+waits?,o1 C:5457 P:5460 R:1539
+behind?,o1 C:2715 R:1546
+waits? C:2727 W:1069 D:5461 A:5462
+waits? C:5463 W:1728 P:1814
+waits? C:5461 P:2731
+waits? C:5464 W:1728 P:3410
+waits? D:5465
+waits? C:5466 P:2613
+waits? C:5465 P:5467
+waits? C:5468 P:2625
+early? C:2613 T:1735
+waits? C:5469 P:3413
+waits?,o1 C:5470 D:5471 A:5472 R:1549
+waits?,o1 C:5471 P:5473 R:1550
+waits?,p1 P:1013 R:5465
+waits?,p1 P:1013 R:5466
+early?,p1 C:1013 R:5467 T:3344
+waits?,p1 P:1013 R:5468
+waits?,p1 P:1013 R:5469
+waits? C:5474 D:5475 A:5476
+waits? C:5477 P:1037
+waits? C:5475 P:1038
+waits?,o4 D:5478 R:2291
+behind?,o4 R:1556
+waits?,o4 W:4445 P:5479 R:1558
+behind?,p4 W:3428 R:2447
+behind,o4 W:3429 R:1560 U:5479
+waits?,o4 W:5479 D:5480 R:1562
+waits? W:2450 P:3433
+waits?,o4 D:5481 R:2291
+waits?,p4 P:3576 R:5366
+behind?,p4 C:3576 R:5368
+waits?,o3,4 D:5482 R:2291
+waits?,o3 D:5483 R:2295
+waits?,o3 C:5484 P:3450 R:2296
+waits?,o3 C:5483 P:5485 R:2297
+waits?,o4 D:5486 R:4337
+waits?,o4 C:5486 P:5487 R:4338
+behind?,4,o4 R:1556
+waits?,4,o4 W:4460 P:5488 R:1558
+behind?,o3,4 R:1556
+waits?,o3,4 W:4462 P:5489 R:1558
+behind?,o3 R:1566
+waits?,o3 W:4464 P:5490 R:1579
+waits?,o3 W:4464 P:5490 R:1580
+behind?,o3 C:5490 W:3450 R:1584
+early?,o3 C:5490 R:1582 T:5491
+waits?,o4 W:4602 D:5492 R:3293
+waits?,o4 C:5492 P:5493 R:3294
+waits?,p4 W:3576 D:5494 R:3293
+waits?,p4 C:5494 P:5495 R:3294
+behind?,4,p4 W:3441 R:2447
+behind,4,o4 W:3442 R:1560 U:5488
+waits?,4,o4 W:5488 D:5496 R:1562
+behind?,p3,4 W:3444 R:2447
+behind?,p3 W:3445 R:1000
+behind?,p3 C:4477 R:2473
+behind,o3,4 W:3447 R:1560 U:5489
+waits?,o3,4 W:5489 D:5497 R:1562
+behind,o3 W:3449 R:521 U:5490
+waits?,o3 W:5490 D:5498 R:1595
+waits?,o3 C:5499 W:4467 P:5500 R:1596
+waits?,o3 C:5498 P:5501 R:1597
+waits?,o4 C:5502 D:5503 A:5503 R:917
+waits? W:2597 P:3578
+waits? W:2597 P:3465
+waits?,o4 W:5479 D:5504 R:1602
+waits?,o4 C:5504 P:5505 R:1603
+waits? W:2450 P:3433
+waits?,o4 D:5506 R:2291
+waits?,p4 P:3513 R:5366
+behind?,p4 C:3513 R:5368
+waits?,o3,4 D:5507 R:2291
+waits?,o3 D:5508 R:2295
+waits?,o3 C:5509 P:3858 R:2296
+waits?,o3 C:5508 P:5510 R:2297
+waits?,o4 D:5511 R:4337
+waits?,o4 C:5511 P:5512 R:4338
+waits?,p3 P:3834 R:5381
+waits?,p3 P:3834 R:5382
+early?,p3 C:3834 R:5383 T:3851
+waits?,o2,3,4 D:5513 R:2291
+waits?,o2,3 D:5514 R:2295
+waits?,o2,3 C:5515 P:3519 R:2296
+waits?,o2,3 C:5514 P:5516 R:2297
+waits?,o2 D:5517 R:2314
+waits?,o2 C:5518 P:3524 R:2315
+waits?,o2 C:5517 P:5519 R:2316
+waits?,o2 C:5520 P:3524 R:2317
+early?,o2 C:3524 R:2318 T:5521
+waits?,o3 D:5522 R:4352
+waits?,o3 C:5523 P:3858 R:4353
+waits?,o3 C:5522 P:5524 R:4354
+behind?,o3 C:3858 R:4359
+behind?,3,4,o4 R:1556
+waits?,3,4,o4 W:4516 P:5525 R:1558
+behind?,3,o3,4 R:1556
+waits?,3,o3,4 W:4518 P:5526 R:1558
+behind?,3,o3 R:1566
+waits?,3,o3 W:4520 P:5527 R:1579
+waits?,3,o3 W:4520 P:5527 R:1580
+behind?,3,o3 C:5527 W:3502 R:1584
+early?,3,o3 C:5527 R:1582 T:5528
+behind,3,o4 R:880 U:5529
+waits?,3,o4 W:5529 D:5530 R:883
+waits?,3,o4 W:5529 D:5531 R:3293
+waits?,3,o4 C:5531 P:5532 R:3294
+behind?,o4 R:1556
+waits?,o4 W:4529 P:5533 R:1558
+behind?,o2,3,4 R:1556
+waits?,o2,3,4 W:4531 P:5534 R:1558
+behind?,o2,3 R:1566
+waits?,o2,3 W:4533 P:5535 R:1579
+waits?,o2,3 W:4533 P:5535 R:1580
+behind?,o2,3 C:5535 W:3519 R:1584
+early?,o2,3 C:5535 R:1582 T:5536
+behind?,o2 R:1610
+waits?,o2 W:4538 P:5537 R:1649
+waits?,o2 W:4538 P:5537 R:1650
+behind?,o2 C:5537 W:3524 R:619
+early?,o2 C:5537 R:1651 T:5538
+waits?,o2 W:4538 P:5537 R:1652
+behind?,o2 C:4541 R:1662
+waits?,o3 W:4874 D:5539 R:3312
+waits?,o3 C:5540 W:3858 P:4859 R:3313
+waits?,o3 C:5539 P:5541 R:3314
+behind?,o3 C:4859 R:3319
+waits?,p3 W:3834 D:5542 R:3312
+waits?,p3 C:5543 W:2838 P:3837 R:3313
+waits?,p3 C:5542 P:5544 R:3314
+behind?,p3 C:3837 R:3319
+behind?,3,p3,4 W:3493 R:2447
+behind?,3,p3 W:3494 R:1000
+behind?,3,p3 C:4554 R:2473
+behind?,3,4,p4 W:3496 R:2447
+behind,3,4,o4 W:3497 R:1560 U:5525
+waits?,3,4,o4 W:5525 D:5545 R:1562
+behind,3,o3,4 W:3499 R:1560 U:5526
+waits?,3,o3,4 W:5526 D:5546 R:1562
+behind,3,o3 W:3501 R:521 U:5527
+waits?,3,o3 W:5527 D:5547 R:1595
+waits?,3,o3 C:5548 W:4523 P:5549 R:1596
+waits?,3,o3 C:5547 P:5550 R:1597
+4,3,o4 W:5551 R:886 U:5552
+waits?,3,o4 C:5553 D:5554 A:5554 R:917
+behind?,p2,3,4 W:3508 R:2447
+behind?,p2,3 W:3509 R:1000
+behind?,p2,3 C:4568 R:2473
+behind?,p2 W:3511 R:1157
+behind?,p2 C:4570 R:2545
+behind?,p4 W:3513 R:2447
+behind,o4 W:3514 R:1560 U:5533
+waits?,o4 W:5533 D:5555 R:1562
+behind,o2,3,4 W:3516 R:1560 U:5534
+waits?,o2,3,4 W:5534 D:5556 R:1562
+behind,o2,3 W:3518 R:521 U:5535
+waits?,o2,3 W:5535 D:5557 R:1595
+waits?,o2,3 C:5558 W:4536 P:5559 R:1596
+waits?,o2,3 C:5557 P:5560 R:1597
+behind,o2 W:3523 R:612 U:5537
+waits?,o2 W:5537 D:5561 R:1688
+waits?,o2 C:5562 W:4541 P:5563 R:1689
+waits?,o2 C:5561 P:5564 R:1690
+waits?,o2 C:5565 W:4541 P:5563 R:1691
+behind?,o2 C:5563 W:3529 R:1699
+early?,o2 C:5563 R:1693 T:5566
+waits?,o3 C:5567 W:4859 D:5568 A:5569 R:991
+waits?,o3 C:5568 P:5570 R:992
+waits? W:2582 P:3562
+waits? W:2582 P:3572
+waits? W:2582 P:3572
+behind?,p4 W:3576 R:2447
+behind,o4 W:3584 R:1560 U:5571
+waits?,o4 W:5571 D:5572 R:1562
+waits?,o3 W:5490 D:5573 R:1701
+waits?,o3 C:5574 W:4467 P:5500 R:1702
+waits?,o3 C:5573 P:5575 R:1703
+behind?,o3 C:5500 R:1708
+waits? W:2597 P:3578
+waits? W:2597 P:3581
+behind?,o4 R:1556
+waits?,o4 W:4602 P:5571 R:1558
+waits?,o4 D:5576 R:2291
+waits?,p3,4 P:5577 R:3287
+waits?,p4 P:3672 R:5366
+behind?,p4 C:3672 R:5368
+waits?,o3,4 D:5578 R:2291
+waits?,o3 D:5579 R:2295
+waits?,o3 C:5580 P:3680 R:2296
+waits?,o3 C:5579 P:5581 R:2297
+waits?,o4 D:5582 R:4337
+waits?,o4 C:5582 P:5583 R:4338
+waits?,p2,3,4 P:5584 R:3287
+waits?,p2,3 P:5585 R:3289
+waits?,p2,3 P:5585 R:3290
+behind?,p2,3 C:5585 R:895
+early?,p2,3 C:5585 R:3291 T:5586
+waits?,p2 P:4307 R:3306
+waits?,p2 P:4307 R:3307
+early?,p2 C:4307 R:3308 T:5587
+waits?,p2 P:4307 R:3309
+behind?,p2 C:3267 R:3311
+waits?,p3 P:3675 R:5381
+waits?,p3 P:3675 R:5382
+early?,p3 C:3675 R:5383 T:3676
+waits?,o2,3,4 D:5588 R:2291
+waits?,o2,3 D:5589 R:2295
+waits?,o2,3 C:5590 P:4732 R:2296
+waits?,o2,3 C:5589 P:5591 R:2297
+waits?,o2 D:5592 R:2314
+waits?,o2 C:5593 P:4737 R:2315
+waits?,o2 C:5592 P:5594 R:2316
+waits?,o2 C:5595 P:4737 R:2317
+early?,o2 C:4737 R:2318 T:5596
+waits?,o3 D:5597 R:4352
+waits?,o3 C:5598 P:3680 R:4353
+waits?,o3 C:5597 P:5599 R:4354
+behind?,o3 C:3680 R:4359
+waits?,p2 P:4307 R:5413
+waits?,p2 P:4307 R:5414
+early?,p2 C:4307 R:5415 T:5587
+waits?,p2 P:4307 R:5416
+behind?,o1,2,3 R:1566
+waits?,o1,2,3 D:5600 R:2295
+waits?,o1,2,3 C:5601 P:3686 R:2296
+waits?,o1,2,3 C:5600 P:5602 R:2297
+waits?,o1,2 D:5603 R:2314
+waits?,o1,2 C:5604 P:3691 R:2315
+waits?,o1,2 C:5603 P:5605 R:2316
+waits?,o1,2 C:5606 P:3691 R:2317
+early?,o1,2 C:3691 R:2318 T:5607
+waits?,o1 D:5608 R:2350
+waits?,o1 C:5609 P:3699 R:2351
+waits?,o1 C:5608 P:5610 R:2352
+waits?,o1 C:5611 P:3699 R:2353
+early?,o1 C:3699 R:2354 T:5612
+waits?,o1 C:5613 P:3699 R:2355
+behind?,o1 C:2710 R:2362
+waits?,o2 D:5614 R:4380
+waits?,o2 C:5615 P:4737 R:4381
+waits?,o2 C:5614 P:5616 R:4382
+waits?,o2 C:5617 P:4737 R:4383
+early?,o2 C:4737 R:4384 T:5596
+behind?,2,o4 R:1556
+waits?,2,o4 W:4665 P:5618 R:1558
+behind?,2,3,o3 R:1566
+waits?,2,3,o3 W:4667 P:3641 R:1579
+waits?,2,3,o3 W:4667 P:3641 R:1580
+behind?,2,3,o3 C:3641 W:3642 R:1584
+early?,2,3,o3 C:3641 R:1582 T:5619
+behind,2,3,o4 R:880 U:5620
+waits?,2,3,o4 W:5620 D:5621 R:883
+waits?,2,3,o4 W:5620 D:5622 R:3293
+waits?,2,3,o4 C:5622 P:5623 R:3294
+behind?,2,o2,3 R:1566
+waits?,2,o2,3 W:4676 P:3649 R:1579
+waits?,2,o2,3 W:4676 P:3649 R:1580
+behind?,2,o2,3 C:3649 W:3650 R:1584
+early?,2,o2,3 C:3649 R:1582 T:5624
+behind?,2,o2 R:1610
+waits?,2,o2 W:4681 P:5625 R:1649
+waits?,2,o2 W:4681 P:5625 R:1650
+behind?,2,o2 C:5625 W:3655 R:619
+early?,2,o2 C:5625 R:1651 T:5626
+waits?,2,o2 W:4681 P:5625 R:1652
+behind?,2,o2 C:4684 R:1662
+behind,2,o3,4 R:880 U:5627
+waits?,2,o3,4 W:5627 D:5628 R:883
+behind,2,o3 R:890 U:5629
+behind?,2,o3 C:5629 R:895
+waits?,2,o3 W:5629 D:5630 R:900
+waits?,2,o3 C:5631 W:4691 P:5632 R:901
+waits?,2,o3 C:5630 P:5633 R:902
+waits?,2,o3 W:5629 D:5634 R:3312
+waits?,2,o3 C:5635 W:4691 P:5632 R:3313
+waits?,2,o3 C:5634 P:5636 R:3314
+behind?,2,o3 C:5632 R:3319
+behind?,o4 R:1556
+waits?,o4 W:4699 P:5637 R:1558
+behind?,o3,4 R:1556
+waits?,o3,4 W:4701 P:5638 R:1558
+behind?,o3 R:1566
+waits?,o3 W:4703 P:5639 R:1579
+waits?,o3 W:4703 P:5639 R:1580
+behind?,o3 C:5639 W:3680 R:1584
+early?,o3 C:5639 R:1582 T:5640
+waits?,o4 W:4699 D:5641 R:3293
+waits?,o4 C:5641 P:5642 R:3294
+waits?,o1,2,3 W:4644 P:3685 R:1579
+waits?,o1,2,3 W:4644 P:3685 R:1580
+behind?,o1,2,3 C:3685 W:3686 R:1584
+early?,o1,2,3 C:3685 R:1582 T:5643
+behind?,o1,2 R:1610
+waits?,o1,2 W:4714 P:5644 R:1649
+waits?,o1,2 W:4714 P:5644 R:1650
+behind?,o1,2 C:5644 W:3691 R:619
+early?,o1,2 C:5644 R:1651 T:5645
+waits?,o1,2 W:4714 P:5644 R:1652
+behind?,o1,2 C:4717 R:1662
+behind?,o1 R:1716
+waits?,o1 W:4721 P:5646 R:1797
+waits?,o1 W:4721 P:5646 R:1801
+behind?,o1 C:5646 W:3699 R:1817
+early?,o1 C:5646 R:1803 T:5647
+waits?,o1 W:4721 P:5646 R:1804
+behind?,o1 C:4724 R:1822
+waits?,o1 W:4721 P:5646 R:1805
+behind,o2,3,4 R:880 U:5648
+waits?,o2,3,4 W:5648 D:5649 R:883
+behind,o2,3 R:890 U:5650
+behind?,o2,3 C:5650 R:895
+waits?,o2,3 W:5650 D:5651 R:900
+waits?,o2,3 C:5652 W:4732 P:5341 R:901
+waits?,o2,3 C:5651 P:5653 R:902
+behind,o2 R:927 U:5654
+behind?,o2 C:5654 R:932
+waits?,o2 W:5654 D:5655 R:953
+waits?,o2 C:5656 W:4737 P:5346 R:954
+waits?,o2 C:5655 P:5657 R:955
+waits?,o2 C:5658 W:4737 P:5346 R:956
+early?,o2 C:5346 R:958 T:5659
+waits?,o2 W:5654 D:5660 R:3346
+waits?,o2 C:5661 W:4737 P:5346 R:3347
+waits?,o2 C:5660 P:5662 R:3348
+waits?,o2 C:5663 W:4737 P:5346 R:3349
+early?,o2 C:5346 R:3350 T:5659
+waits?,o3 C:5664 W:3680 D:5665 A:5666 R:2324
+waits?,o3 C:5665 P:5667 R:2325
+waits?,p4 W:4593 P:5668 R:2451
+behind,p4 R:880 U:3672
+behind,p3,4 R:880 U:5577
+waits?,p3,4 W:5577 D:5669 R:883
+behind,p3 R:890 U:3675
+waits?,p4 W:3672 D:5670 R:3293
+waits?,p4 C:5670 P:5671 R:3294
+behind,p2,3,4 R:880 U:5584
+waits?,p2,3,4 W:5584 D:5672 R:883
+behind,p2,3 R:890 U:5585
+waits?,p2,3 W:5585 D:5673 R:900
+waits?,p2,3 C:5674 W:4617 P:5675 R:901
+waits?,p2,3 C:5673 P:5676 R:902
+behind,p2 R:927 U:4307
+waits?,p3 W:3675 D:5677 R:3312
+waits?,p3 C:5678 W:2695 P:3798 R:3313
+waits?,p3 C:5677 P:5679 R:3314
+behind?,p3 C:3798 R:3319
+waits?,p2 W:4307 D:5680 R:3346
+waits?,p2 C:5681 W:3267 P:4310 R:3347
+waits?,p2 C:5680 P:5682 R:3348
+waits?,p2 C:5683 W:3267 P:4310 R:3349
+early?,p2 C:4310 R:3350 T:4313
+behind?,2,p2,3 C:2763 R:2473
+behind?,2,p2 W:3633 R:1157
+behind?,2,p2 C:4774 R:2545
+behind?,2,p4 W:3635 R:2447
+behind,2,o4 W:3636 R:1560 U:5618
+waits?,2,o4 W:5618 D:5684 R:1562
+behind?,2,3,p3 W:3638 R:1000
+behind?,2,3,p3 C:4779 R:2473
+behind?,2,3,o3 W:3641 R:1828
+waits?,2,3,o3 W:3641 D:5685 R:1595
+waits?,2,3,o3 C:5686 W:4670 P:5687 R:1596
+waits?,2,3,o3 C:5685 P:5688 R:1597
+4,2,3,o4 W:5689 R:886 U:5690
+waits?,2,3,o4 C:5691 D:5692 A:5692 R:917
+behind?,2,o2,3 W:3649 R:1828
+waits?,2,o2,3 W:3649 D:5693 R:1595
+waits?,2,o2,3 C:5694 W:4679 P:5695 R:1596
+waits?,2,o2,3 C:5693 P:5696 R:1597
+behind,2,o2 W:3654 R:612 U:5625
+waits?,2,o2 W:5625 D:5697 R:1688
+waits?,2,o2 C:5698 W:4684 P:5699 R:1689
+waits?,2,o2 C:5697 P:5700 R:1690
+waits?,2,o2 C:5701 W:4684 P:5699 R:1691
+behind?,2,o2 C:5699 W:3660 R:1699
+early?,2,o2 C:5699 R:1693 T:5702
+4,2,o3,4 W:5703 R:886 U:5704
+behind,2,o3 C:5705 W:3663 R:910 U:5632
+waits?,2,o3 C:5706 W:5632 D:5707 A:5708 R:913
+waits?,2,o3 C:5709 W:5632 D:5710 A:5711 R:991
+waits?,2,o3 C:5710 P:5712 R:992
+behind?,p1,2,3 C:2787 R:2473
+behind?,p1,2 W:3668 R:1157
+behind?,p1,2 C:4804 R:2545
+behind?,p1 W:3670 R:2722
+behind?,p1 C:4806 R:2726
+behind?,p4 W:3672 R:2447
+behind,o4 W:3673 R:1560 U:5637
+waits?,o4 W:5637 D:5713 R:1562
+behind?,p3 W:3675 R:1000
+behind?,p3 C:4811 R:2473
+behind,o3,4 W:3677 R:1560 U:5638
+waits?,o3,4 W:5638 D:5714 R:1562
+behind,o3 W:3679 R:521 U:5639
+waits?,o3 W:5639 D:5715 R:1595
+waits?,o3 C:5716 W:4706 P:5717 R:1596
+waits?,o3 C:5715 P:5718 R:1597
+waits?,o4 C:5719 D:5720 A:5720 R:917
+behind?,o1,2,3 W:3685 R:1828
+waits?,o1,2,3 W:3685 D:5721 R:1595
+waits?,o1,2,3 C:5722 W:4712 P:5723 R:1596
+waits?,o1,2,3 C:5721 P:5724 R:1597
+behind,o1,2 W:3690 R:612 U:5644
+waits?,o1,2 W:5644 D:5725 R:1688
+waits?,o1,2 C:5726 W:4717 P:5727 R:1689
+waits?,o1,2 C:5725 P:5728 R:1690
+waits?,o1,2 C:5729 W:4717 P:5727 R:1691
+behind?,o1,2 C:5727 W:3696 R:1699
+early?,o1,2 C:5727 R:1693 T:5730
+behind,o1 W:3698 R:1839 U:5646
+waits?,o1 W:5646 D:5731 R:1887
+waits?,o1 C:5732 W:4724 P:5733 R:1889
+waits?,o1 C:5731 P:5734 R:1890
+waits?,o1 C:5735 W:4724 P:5733 R:1891
+behind?,o1 C:5733 W:3704 R:1903
+early?,o1 C:5733 R:1892 T:5736
+waits?,o1 C:5737 W:4724 P:5733 R:1893
+behind?,o1 C:4836 R:1909
+waits?,o2 C:5738 W:5346 D:5739 A:5740 R:1144
+waits?,o2 C:5741 W:4318 P:5351 R:1145
+waits?,o2 C:5739 P:5742 R:1146
+behind?,o2 C:5351 R:1153
+waits? W:2807 P:3795
+waits? W:2807 P:3795
+waits? W:2807 P:3800
+waits? W:2807 P:3795
+waits? W:2807 P:3825
+waits? W:2807 P:3825
+waits? W:2807 P:3795
+waits? W:2807 P:3800
+waits? W:2807 P:3829
+waits? W:2807 P:3829
+behind?,p3 W:3834 R:1000
+behind?,p3 C:4854 R:2473
+behind,o3,4 W:3855 R:1560 U:5743
+waits?,o3,4 W:5743 D:5744 R:1562
+behind,o3 W:3857 R:521 U:5745
+behind?,o3 C:5745 W:3858 R:1584
+waits?,o3 W:5745 D:5746 R:1595
+waits?,o3 C:5747 W:4859 P:5748 R:1596
+waits?,o3 C:5746 P:5749 R:1597
+waits?,o2 W:5537 D:5750 R:1910
+waits?,o2 C:5751 W:4541 P:5563 R:1912
+waits?,o2 C:5750 P:5752 R:1913
+waits?,o2 C:5753 W:4541 P:5563 R:1914
+early?,o2 C:5563 R:1915 T:5566
+waits? W:2582 P:3562
+waits? W:2582 P:3839
+waits? W:2582 P:3846
+behind?,p3,4 W:3850 R:2447
+behind?,o3,4 R:1556
+waits?,o3,4 W:4872 P:5743 R:1558
+behind?,o3 R:1566
+waits?,o3 W:4874 P:5745 R:1579
+waits?,o3 W:4874 P:5745 R:1580
+early?,o3 C:5745 R:1582 T:5754
+waits?,o4 W:4529 P:5533 R:4334
+behind?,o4 C:5533 R:4336
+waits?,o4 D:5755 R:2291
+waits?,p3,4 P:5756 R:3287
+waits?,p4 P:4019 R:5366
+behind?,p4 C:4019 R:5368
+waits?,o3,4 D:5757 R:2291
+waits?,o3 D:5758 R:2295
+waits?,o3 C:5759 P:4027 R:2296
+waits?,o3 C:5758 P:5760 R:2297
+waits?,o4 D:5761 R:4337
+waits?,o4 C:5761 P:5762 R:4338
+waits?,p2,3,4 P:5763 R:3287
+waits?,p2,3 P:5764 R:3289
+waits?,p2,3 P:5764 R:3290
+behind?,p2,3 C:5764 R:895
+early?,p2,3 C:5764 R:3291 T:5765
+waits?,p3 P:4022 R:5381
+waits?,p3 P:4022 R:5382
+early?,p3 C:4022 R:5383 T:4023
+waits?,o2,3,4 D:5766 R:2291
+waits?,o2,3 D:5767 R:2295
+waits?,o2,3 C:5768 P:4037 R:2296
+waits?,o2,3 C:5767 P:5769 R:2297
+waits?,o2 D:5770 R:2314
+waits?,o2 C:5771 P:4042 R:2315
+waits?,o2 C:5770 P:5772 R:2316
+waits?,o2 C:5773 P:4042 R:2317
+early?,o2 C:4042 R:2318 T:5774
+waits?,o3 D:5775 R:4352
+waits?,o3 C:5776 P:4027 R:4353
+waits?,o3 C:5775 P:5777 R:4354
+behind?,o3 C:4027 R:4359
+waits?,p1,2,3 P:3886 R:3289
+waits?,p1,2,3 P:3886 R:3290
+behind?,p1,2,3 C:3886 R:895
+early?,p1,2,3 C:3886 R:3291 T:5778
+waits?,p1,2 P:5779 R:3306
+waits?,p1,2 P:5779 R:3307
+behind?,p1,2 C:5779 R:932
+early?,p1,2 C:5779 R:3308 T:5780
+waits?,p1,2 P:5779 R:3309
+behind?,p1,2 C:4917 R:3311
+waits?,p1 P:5781 R:3339
+waits?,p1 P:5781 R:3340
+behind?,p1 C:5781 R:1017
+early?,p1 C:5781 R:3341 T:5782
+waits?,p1 P:5781 R:3342
+behind?,p1 C:4923 R:3345
+waits?,p1 P:5781 R:3343
+waits?,p2 P:4032 R:5413
+waits?,p2 P:4032 R:5414
+early?,p2 C:4032 R:5415 T:4033
+waits?,p2 P:4032 R:5416
+behind?,o1,2,3 R:1566
+waits?,o1,2,3 D:5783 R:2295
+waits?,o1,2,3 C:5784 P:5097 R:2296
+waits?,o1,2,3 C:5783 P:5785 R:2297
+waits?,o1,2 D:5786 R:2314
+waits?,o1,2 C:5787 P:5102 R:2315
+waits?,o1,2 C:5786 P:5788 R:2316
+waits?,o1,2 C:5789 P:5102 R:2317
+early?,o1,2 C:5102 R:2318 T:5790
+waits?,o1 D:5791 R:2350
+waits?,o1 C:5792 P:5110 R:2351
+waits?,o1 C:5791 P:5793 R:2352
+waits?,o1 C:5794 P:5110 R:2353
+early?,o1 C:5110 R:2354 T:5795
+waits?,o1 C:5796 P:5110 R:2355
+behind?,o1 C:4088 R:2362
+waits?,o2 D:5797 R:4380
+waits?,o2 C:5798 P:4042 R:4381
+waits?,o2 C:5797 P:5799 R:4382
+waits?,o2 C:5800 P:4042 R:4383
+early?,o2 C:4042 R:4384 T:5774
+waits?,p1 P:5781 R:5465
+waits?,p1 P:5781 R:5466
+early?,p1 C:5781 R:5467 T:5782
+waits?,p1 P:5781 R:5468
+waits?,p1 P:5781 R:5469
+behind?,o0,1,2 R:1610
+waits?,o0,1,2 D:5801 R:2314
+waits?,o0,1,2 C:5802 P:3930 R:2315
+waits?,o0,1,2 C:5801 P:5803 R:2316
+waits?,o0,1,2 C:5804 P:3930 R:2317
+early?,o0,1,2 C:3930 R:2318 T:5805
+waits?,o0,1 D:5806 R:2350
+waits?,o0,1 C:5807 P:4059 R:2351
+waits?,o0,1 C:5806 P:5808 R:2352
+waits?,o0,1 C:5809 P:4059 R:2353
+early?,o0,1 C:4059 R:2354 T:5810
+waits?,o0,1 C:5811 P:4059 R:2355
+behind?,o0,1 C:3039 R:2362
+waits?,o0 D:5812 R:2405
+waits?,o0 C:5813 P:4069 R:2406
+waits?,o0 C:5812 P:5814 R:2407
+waits?,o0 C:5815 P:4069 R:2408
+early?,o0 C:4069 R:2409 T:5816
+waits?,o0 C:5817 P:4069 R:2410
+behind?,o0 C:3047 R:2418
+waits?,o0 C:5818 P:4069 R:2411
+waits?,o1 D:5819 R:4428
+waits?,o1 C:5820 P:5110 R:4429
+waits?,o1 C:5819 P:5821 R:4430
+waits?,o1 C:5822 P:5110 R:4431
+early?,o1 C:5110 R:4432 T:5795
+waits?,o1 C:5823 P:5110 R:4433
+behind?,1,o4 R:1556
+waits?,1,o4 W:4985 P:5824 R:1558
+behind?,1,o3,4 R:1556
+waits?,1,o3,4 W:4987 P:5825 R:1558
+behind?,1,o3 R:1566
+waits?,1,o3 W:4989 P:5826 R:1579
+waits?,1,o3 W:4989 P:5826 R:1580
+behind?,1,o3 C:5826 W:3962 R:1584
+early?,1,o3 C:5826 R:1582 T:5827
+waits?,1,o4 W:4985 D:5828 R:3293
+waits?,1,o4 C:5828 P:5829 R:3294
+behind?,1,2,o2 R:1610
+waits?,1,2,o2 W:4996 P:3970 R:1649
+waits?,1,2,o2 W:4996 P:3970 R:1650
+early?,1,2,o2 C:3970 R:1651 T:5830
+waits?,1,2,o2 W:4996 P:3970 R:1652
+behind?,1,2,o2 C:2960 R:1662
+behind,1,2,o3 R:890 U:5831
+behind?,1,2,o3 W:5831 R:1000
+behind?,1,2,o3 C:5831 R:895
+waits?,1,2,o3 W:5831 D:5832 R:900
+waits?,1,2,o3 C:5833 W:5004 P:5834 R:901
+waits?,1,2,o3 C:5832 P:5835 R:902
+waits?,1,2,o3 W:5831 D:5836 R:3312
+waits?,1,2,o3 C:5837 W:5004 P:5834 R:3313
+waits?,1,2,o3 C:5836 P:5838 R:3314
+behind?,1,2,o3 C:5834 R:3319
+behind?,1,o1,2 R:1610
+waits?,1,o1,2 W:5012 P:3984 R:1649
+waits?,1,o1,2 W:5012 P:3984 R:1650
+early?,1,o1,2 C:3984 R:1651 T:5839
+waits?,1,o1,2 W:5012 P:3984 R:1652
+behind?,1,o1,2 C:2969 R:1662
+behind?,1,o1 R:1716
+waits?,1,o1 W:5018 P:5840 R:1797
+waits?,1,o1 W:5018 P:5840 R:1801
+behind?,1,o1 C:5840 W:3993 R:1817
+early?,1,o1 C:5840 R:1803 T:5841
+waits?,1,o1 W:5018 P:5840 R:1804
+behind?,1,o1 C:5021 R:1822
+waits?,1,o1 W:5018 P:5840 R:1805
+behind,1,o2,3 R:890 U:5842
+behind?,1,o2,3 W:5842 R:1000
+behind?,1,o2,3 C:5842 R:895
+waits?,1,o2,3 W:5842 D:5843 R:900
+waits?,1,o2,3 C:5844 W:5028 P:5845 R:901
+waits?,1,o2,3 C:5843 P:5846 R:902
+behind,1,o2 R:927 U:5847
+behind?,1,o2 C:5847 R:932
+waits?,1,o2 W:5847 D:5848 R:953
+waits?,1,o2 C:5849 W:5033 P:5850 R:954
+waits?,1,o2 C:5848 P:5851 R:955
+waits?,1,o2 C:5852 W:5033 P:5850 R:956
+behind?,1,o2 C:5850 W:4006 R:964
+early?,1,o2 C:5850 R:958 T:5853
+waits?,1,o2 W:5847 D:5854 R:3346
+waits?,1,o2 C:5855 W:5033 P:5850 R:3347
+waits?,1,o2 C:5854 P:5856 R:3348
+waits?,1,o2 C:5857 W:5033 P:5850 R:3349
+early?,1,o2 C:5850 R:3350 T:5853
+behind?,o4 R:1556
+waits?,o4 W:5045 P:5858 R:1558
+behind?,o3,4 R:1556
+waits?,o3,4 W:5047 P:5859 R:1558
+behind?,o3 R:1566
+waits?,o3 W:5049 P:5860 R:1579
+waits?,o3 W:5049 P:5860 R:1580
+behind?,o3 C:5860 W:4027 R:1584
+early?,o3 C:5860 R:1582 T:5861
+waits?,o4 W:5045 D:5862 R:3293
+waits?,o4 C:5862 P:5863 R:3294
+behind?,o2,3,4 R:1556
+waits?,o2,3,4 W:5056 P:5864 R:1558
+behind?,o2,3 R:1566
+waits?,o2,3 W:5058 P:5865 R:1579
+waits?,o2,3 W:5058 P:5865 R:1580
+behind?,o2,3 C:5865 W:4037 R:1584
+early?,o2,3 C:5865 R:1582 T:5866
+behind?,o2 R:1610
+waits?,o2 W:5063 P:5867 R:1649
+waits?,o2 W:5063 P:5867 R:1650
+behind?,o2 C:5867 W:4042 R:619
+early?,o2 C:5867 R:1651 T:5868
+waits?,o2 W:5063 P:5867 R:1652
+behind?,o2 C:5066 R:1662
+waits?,o3 W:5049 D:5869 R:3312
+waits?,o3 C:5870 W:4027 P:5052 R:3313
+waits?,o3 C:5869 P:5871 R:3314
+behind?,o3 C:5052 R:3319
+waits?,o0,1,2 W:4958 P:4051 R:1649
+waits?,o0,1,2 W:4958 P:4051 R:1650
+early?,o0,1,2 C:4051 R:1651 T:5872
+waits?,o0,1,2 W:4958 P:4051 R:1652
+behind?,o0,1,2 C:3033 R:1662
+behind?,o0,1 R:1716
+waits?,o0,1 W:5079 P:5873 R:1797
+waits?,o0,1 W:5079 P:5873 R:1801
+behind?,o0,1 C:5873 W:4059 R:1817
+early?,o0,1 C:5873 R:1803 T:5874
+waits?,o0,1 W:5079 P:5873 R:1804
+behind?,o0,1 C:5082 R:1822
+waits?,o0,1 W:5079 P:5873 R:1805
+behind?,o0 R:1940
+waits?,o0 W:5087 P:5875 R:2072
+waits?,o0 W:5087 P:5875 R:2076
+behind?,o0 C:5875 W:4069 R:2114
+early?,o0 C:5875 R:2078 T:5876
+waits?,o0 W:5087 P:5875 R:2085
+behind?,o0 C:5090 R:2119
+waits?,o0 W:5087 P:5875 R:2090
+waits?,o0 W:5087 P:5875 R:2091
+behind?,o1,2,3 W:4932 R:1000
+behind?,o1,2,3 C:4932 R:895
+waits?,o1,2,3 W:4932 D:5877 R:900
+waits?,o1,2,3 C:5878 W:5097 P:5879 R:901
+waits?,o1,2,3 C:5877 P:5880 R:902
+behind,o1,2 R:927 U:5881
+behind?,o1,2 C:5881 R:932
+waits?,o1,2 W:5881 D:5882 R:953
+waits?,o1,2 C:5883 W:5102 P:5884 R:954
+waits?,o1,2 C:5882 P:5885 R:955
+waits?,o1,2 C:5886 W:5102 P:5884 R:956
+behind?,o1,2 C:5884 W:4083 R:964
+early?,o1,2 C:5884 R:958 T:5887
+behind,o1 R:1012 U:5888
+behind?,o1 C:5888 R:1017
+waits?,o1 W:5888 D:5889 R:1068
+waits?,o1 C:5890 W:5110 P:5891 R:1070
+waits?,o1 C:5889 P:5892 R:1071
+waits?,o1 C:5893 W:5110 P:5891 R:1072
+behind?,o1 C:5891 W:4088 R:1084
+early?,o1 C:5891 R:1073 T:5894
+waits?,o1 C:5895 W:5110 P:5891 R:1074
+behind?,o1 C:5115 R:1090
+waits?,o1 W:5888 D:5896 R:3397
+waits?,o1 C:5897 W:5110 P:5891 R:3398
+waits?,o1 C:5896 P:5898 R:3399
+waits?,o1 C:5899 W:5110 P:5891 R:3400
+early?,o1 C:5891 R:3401 T:5894
+waits?,o1 C:5900 W:5110 P:5891 R:3402
+waits?,o2 C:5901 W:4042 D:5902 A:5903 R:2363
+waits?,o2 C:5904 W:3027 P:4047 R:2364
+waits?,o2 C:5902 P:5905 R:2365
+behind?,o2 C:4047 R:2372
+waits?,p4 W:4572 P:5906 R:2451
+waits?,p3,4 W:4871 P:5907 R:2451
+waits?,p3 W:4854 P:5908 R:2487
+waits?,p3 W:4854 P:5908 R:2488
+behind?,p3 C:5908 W:3837 R:2492
+early?,p3 C:5908 R:2490 T:5909
+waits?,p4 W:4572 P:5906 R:2494
+behind?,p4 C:5906 R:2496
+waits?,o4 W:5533 D:5910 R:1602
+waits?,o4 C:5910 P:5911 R:1603
+behind,p4 R:880 U:4019
+behind,p3,4 R:880 U:5756
+waits?,p3,4 W:5756 D:5912 R:883
+behind,p3 R:890 U:4022
+waits?,p4 W:4019 D:5913 R:3293
+waits?,p4 C:5913 P:5914 R:3294
+behind,p2,3,4 R:880 U:5763
+waits?,p2,3,4 W:5763 D:5915 R:883
+behind,p2,3 R:890 U:5764
+waits?,p2,3 W:5764 D:5916 R:900
+waits?,p2,3 C:5917 W:4893 P:5918 R:901
+waits?,p2,3 C:5916 P:5919 R:902
+behind,p2 R:927 U:4032
+waits?,p3 W:4022 D:5920 R:3312
+waits?,p3 C:5921 W:3011 P:4235 R:3313
+waits?,p3 C:5920 P:5922 R:3314
+behind?,p3 C:4235 R:3319
+behind?,p1,2,3 W:3886 R:1000
+waits?,p1,2,3 W:3886 D:5923 R:900
+waits?,p1,2,3 C:5924 W:4913 P:5925 R:901
+waits?,p1,2,3 C:5923 P:5926 R:902
+behind,p1,2 R:927 U:5779
+waits?,p1,2 W:5779 D:5927 R:953
+waits?,p1,2 C:5928 W:4917 P:5929 R:954
+waits?,p1,2 C:5927 P:5930 R:955
+waits?,p1,2 C:5931 W:4917 P:5929 R:956
+behind?,p1,2 C:5929 W:3894 R:964
+early?,p1,2 C:5929 R:958 T:5932
+behind,p1 R:1012 U:5781
+waits?,p1 W:5781 D:5933 R:1068
+waits?,p1 C:5934 W:4923 P:5935 R:1070
+waits?,p1 C:5933 P:5936 R:1071
+waits?,p1 C:5937 W:4923 P:5935 R:1072
+behind?,p1 C:5935 W:3900 R:1084
+early?,p1 C:5935 R:1073 T:5938
+waits?,p1 C:5939 W:4923 P:5935 R:1074
+behind?,p1 C:5172 R:1090
+waits?,p2 W:4032 D:5940 R:3346
+waits?,p2 C:5941 W:3019 P:4243 R:3347
+waits?,p2 C:5940 P:5942 R:3348
+waits?,p2 C:5943 W:3019 P:4243 R:3349
+early?,p2 C:4243 R:3350 T:4246
+waits?,p1 W:5781 D:5944 R:3397
+waits?,p1 C:5945 W:4923 P:5935 R:3398
+waits?,p1 C:5944 P:5946 R:3399
+waits?,p1 C:5947 W:4923 P:5935 R:3400
+early?,p1 C:5935 R:3401 T:5938
+waits?,p1 C:5948 W:4923 P:5935 R:3402
+behind?,1,p1,2 C:3135 R:2545
+behind?,1,p1 W:3952 R:2722
+behind?,1,p1 C:5188 R:2726
+behind?,1,p4 W:3954 R:2447
+behind,1,o4 W:3955 R:1560 U:5824
+waits?,1,o4 W:5824 D:5949 R:1562
+behind?,1,p3 W:3957 R:1000
+behind?,1,p3 C:5193 R:2473
+behind,1,o3,4 W:3959 R:1560 U:5825
+waits?,1,o3,4 W:5825 D:5950 R:1562
+behind,1,o3 W:3961 R:521 U:5826
+waits?,1,o3 W:5826 D:5951 R:1595
+waits?,1,o3 C:5952 W:4992 P:5953 R:1596
+waits?,1,o3 C:5951 P:5954 R:1597
+waits?,1,o4 C:5955 D:5956 A:5956 R:917
+behind?,1,2,p2 W:3967 R:1157
+behind?,1,2,p2 C:5202 R:2545
+behind?,1,2,o2 W:3970 R:2131
+waits?,1,2,o2 W:3970 D:5957 R:1688
+waits?,1,2,o2 C:5958 W:2960 P:4188 R:1689
+waits?,1,2,o2 C:5957 P:5959 R:1690
+waits?,1,2,o2 C:5960 W:2960 P:4188 R:1691
+behind?,1,2,o2 C:4188 W:3976 R:1699
+early?,1,2,o2 C:4188 R:1693 T:5961
+behind,1,2,o3 W:3978 R:1091 U:5962
+behind,1,2,o3 C:3978 W:3979 R:910 U:5834
+waits?,1,2,o3 C:5963 W:5834 D:5964 A:5965 R:913
+waits?,1,2,o3 C:5966 W:5834 D:5967 A:5968 R:991
+waits?,1,2,o3 C:5967 P:5969 R:992
+behind?,1,o1,2 W:3984 R:2131
+waits?,1,o1,2 W:3984 D:5970 R:1688
+waits?,1,o1,2 C:5971 W:2969 P:4195 R:1689
+waits?,1,o1,2 C:5970 P:5972 R:1690
+waits?,1,o1,2 C:5973 W:2969 P:4195 R:1691
+behind?,1,o1,2 C:4195 W:3990 R:1699
+early?,1,o1,2 C:4195 R:1693 T:5974
+behind,1,o1 W:3992 R:1839 U:5840
+waits?,1,o1 W:5840 D:5975 R:1887
+waits?,1,o1 C:5976 W:5021 P:5977 R:1889
+waits?,1,o1 C:5975 P:5978 R:1890
+waits?,1,o1 C:5979 W:5021 P:5977 R:1891
+behind?,1,o1 C:5977 W:3998 R:1903
+early?,1,o1 C:5977 R:1892 T:5980
+waits?,1,o1 C:5981 W:5021 P:5977 R:1893
+behind?,1,o1 C:5228 R:1909
+behind,1,o2,3 W:4002 R:1091 U:5982
+behind,1,o2,3 C:4002 W:4003 R:910 U:5845
+waits?,1,o2,3 C:5983 W:5845 D:5984 A:5985 R:913
+behind,1,o2 C:5986 W:4005 R:293 U:5850
+waits?,1,o2 C:5987 W:5850 D:5988 A:5989 R:982
+waits?,1,o2 C:5990 W:5038 P:5991 R:983
+waits?,1,o2 C:5988 P:5992 R:984
+waits?,1,o2 C:5993 W:5850 D:5994 A:5995 R:1144
+waits?,1,o2 C:5996 W:5038 P:5991 R:1145
+waits?,1,o2 C:5994 P:5997 R:1146
+behind?,1,o2 C:5991 R:1153
+behind?,p0,1,2 C:3180 R:2545
+behind?,p0,1 W:4015 R:2722
+behind?,p0,1 C:5244 R:2726
+behind?,p0 W:4017 R:3068
+behind?,p0 C:5246 R:3072
+behind?,p4 W:4019 R:2447
+behind,o4 W:4020 R:1560 U:5858
+waits?,o4 W:5858 D:5998 R:1562
+behind?,p3 W:4022 R:1000
+behind?,p3 C:5251 R:2473
+behind,o3,4 W:4024 R:1560 U:5859
+waits?,o3,4 W:5859 D:5999 R:1562
+behind,o3 W:4026 R:521 U:5860
+waits?,o3 W:5860 D:6000 R:1595
+waits?,o3 C:6001 W:5052 P:6002 R:1596
+waits?,o3 C:6000 P:6003 R:1597
+waits?,o4 C:6004 D:6005 A:6005 R:917
+behind?,p2 W:4032 R:1157
+behind?,p2 C:5260 R:2545
+behind,o2,3,4 W:4034 R:1560 U:5864
+waits?,o2,3,4 W:5864 D:6006 R:1562
+behind,o2,3 W:4036 R:521 U:5865
+waits?,o2,3 W:5865 D:6007 R:1595
+waits?,o2,3 C:6008 W:5061 P:6009 R:1596
+waits?,o2,3 C:6007 P:6010 R:1597
+behind,o2 W:4041 R:612 U:5867
+waits?,o2 W:5867 D:6011 R:1688
+waits?,o2 C:6012 W:5066 P:6013 R:1689
+waits?,o2 C:6011 P:6014 R:1690
+waits?,o2 C:6015 W:5066 P:6013 R:1691
+behind?,o2 C:6013 W:4047 R:1699
+early?,o2 C:6013 R:1693 T:6016
+waits?,o3 C:6017 W:5052 D:6018 A:6019 R:991
+waits?,o3 C:6018 P:6020 R:992
+behind?,o0,1,2 W:4051 R:2131
+waits?,o0,1,2 W:4051 D:6021 R:1688
+waits?,o0,1,2 C:6022 W:3033 P:4256 R:1689
+waits?,o0,1,2 C:6021 P:6023 R:1690
+waits?,o0,1,2 C:6024 W:3033 P:4256 R:1691
+behind?,o0,1,2 C:4256 W:4056 R:1699
+early?,o0,1,2 C:4256 R:1693 T:6025
+behind,o0,1 W:4058 R:1839 U:5873
+waits?,o0,1 W:5873 D:6026 R:1887
+waits?,o0,1 C:6027 W:5082 P:6028 R:1889
+waits?,o0,1 C:6026 P:6029 R:1890
+waits?,o0,1 C:6030 W:5082 P:6028 R:1891
+behind?,o0,1 C:6028 W:4064 R:1903
+early?,o0,1 C:6028 R:1892 T:6031
+waits?,o0,1 C:6032 W:5082 P:6028 R:1893
+behind?,o0,1 C:5289 R:1909
+behind,o0 W:4068 R:2151 U:5875
+waits?,o0 W:5875 D:6033 R:2232
+waits?,o0 C:6034 W:5090 P:6035 R:2234
+waits?,o0 C:6033 P:6036 R:2235
+waits?,o0 C:6037 W:5090 P:6035 R:2239
+behind?,o0 C:6035 W:4074 R:2258
+early?,o0 C:6035 R:2241 T:6038
+waits?,o0 C:6039 W:5090 P:6035 R:2242
+behind?,o0 C:5298 R:2264
+waits?,o0 C:6040 W:5090 P:6035 R:2243
+behind,o1,2,3 W:4079 R:1091 U:6041
+behind,o1,2,3 C:4079 W:4080 R:910 U:5879
+waits?,o1,2,3 C:6042 W:5879 D:6043 A:6044 R:913
+behind,o1,2 C:6045 W:4082 R:293 U:5884
+waits?,o1,2 C:6046 W:5884 D:6047 A:6048 R:982
+waits?,o1,2 C:6049 W:5107 P:6050 R:983
+waits?,o1,2 C:6047 P:6051 R:984
+behind,o1 C:6052 W:4087 R:1104 U:5891
+waits?,o1 C:6053 W:5891 D:6054 A:6055 R:1129
+waits?,o1 C:6056 W:5115 P:6057 R:1130
+waits?,o1 C:6054 P:6058 R:1131
+waits?,o1 C:6059 W:5115 P:6057 R:1132
+behind?,o1 C:6057 W:4093 R:1142
+early?,o1 C:6057 R:1134 T:6060
+waits?,o1 C:6061 W:5891 D:6062 A:6063 R:1413
+waits?,o1 C:6064 W:5115 P:6057 R:1415
+waits?,o1 C:6062 P:6065 R:1416
+waits?,o1 C:6066 W:5115 P:6057 R:1417
+early?,o1 C:6057 R:1418 T:6060
+waits? W:3206 P:4232
+waits? W:3206 P:4232
+waits? W:3206 P:4237
+waits? W:3206 P:4232
+waits? W:3206 P:4292
+waits? W:3206 P:4292
+waits? W:3206 P:4232
+waits? W:3206 P:4237
+waits? W:3206 P:4296
+waits? W:3206 P:4296
+waits?,o2 C:6067 W:4047 D:6068 A:6069 R:605
+waits?,o2 C:6068 P:6070 R:606
+waits? W:3206 P:4292
+waits? W:3206 P:4292
+behind?,p2 W:4307 R:1157
+behind?,p2 C:5336 R:2545
+behind,o2,3,4 W:4729 R:1560 U:6071
+waits?,o2,3,4 W:6071 D:6072 R:1562
+behind,o2,3 W:4731 R:521 U:6073
+behind?,o2,3 C:6073 W:4732 R:1584
+waits?,o2,3 W:6073 D:6074 R:1595
+waits?,o2,3 C:6075 W:5341 P:6076 R:1596
+waits?,o2,3 C:6074 P:6077 R:1597
+behind,o2 W:4736 R:612 U:6078
+behind?,o2 C:6078 W:4737 R:619
+waits?,o2 W:6078 D:6079 R:1688
+waits?,o2 C:6080 W:5346 P:6081 R:1689
+waits?,o2 C:6079 P:6082 R:1690
+waits?,o2 C:6083 W:5346 P:6081 R:1691
+behind?,o2 C:6081 W:4318 R:1699
+early?,o2 C:6081 R:1693 T:6084
+waits?,o3 C:6085 W:4706 D:6086 A:6087 R:991
+waits?,o3 C:6086 P:6088 R:992
+waits?,o1 W:5646 D:6089 R:2270
+waits?,o1 C:6090 W:4724 P:5733 R:2271
+waits?,o1 C:6089 P:6091 R:2272
+waits?,o1 C:6092 W:4724 P:5733 R:2277
+early?,o1 C:5733 R:2279 T:5736
+waits?,o1 C:6093 W:4724 P:5733 R:2280
+waits? W:2807 P:3825
+waits?,4,o4 D:6094 R:2291
+waits?,o4 C:6095 D:6096 A:6096 R:2301
+waits? W:1557 D:6097
+waits? C:6097 P:4335
+waits? P:3427
+4,o4 C:3427 R:2304 U:6098
+waits? C:6099 D:6100 A:6100
+waits?,3,4,o4 D:6101 R:2291
+waits?,3,o3,4 D:6102 R:2291
+waits?,3,o3 D:6103 R:2295
+waits?,3,o3 C:6104 P:3502 R:2296
+waits?,3,o3 C:6103 P:6105 R:2297
+4,3,o4 R:1428 U:6106
+waits?,3,o4 C:6107 D:6108 A:6108 R:3297
+waits?,o3 C:6109 W:3450 D:6110 A:6111 R:2324
+waits?,o3 C:6110 P:6112 R:2325
+waits? W:1709 D:6113
+waits? C:6114 W:899 P:1581
+waits? C:6113 P:2469
+waits? P:3435
+waits? P:4352
+early? C:3435 T:2458
+waits?,o3 C:6115 D:6116 A:6116 R:2330
+waits? C:6117 D:6118 A:6119
+waits? C:6118 P:4355
+waits?,2,o4 D:6120 R:2291
+waits?,2,3,o3 D:6121 R:2295
+waits?,2,3,o3 C:6122 P:3642 R:2296
+waits?,2,3,o3 C:6121 P:6123 R:2297
+4,2,3,o4 R:1428 U:6124
+waits?,2,3,o4 C:6125 D:6126 A:6126 R:3297
+waits?,2,o2,3 D:6127 R:2295
+waits?,2,o2,3 C:6128 P:3650 R:2296
+waits?,2,o2,3 C:6127 P:6129 R:2297
+waits?,2,o2 D:6130 R:2314
+waits?,2,o2 C:6131 P:3655 R:2315
+waits?,2,o2 C:6130 P:6132 R:2316
+waits?,2,o2 C:6133 P:3655 R:2317
+early?,2,o2 C:3655 R:2318 T:6134
+4,2,o3,4 R:1428 U:6135
+waits?,2,o3 C:6136 D:6137 A:6138 R:1433
+waits?,2,o3 C:6139 D:6140 A:6141 R:3320
+waits?,2,o3 C:6140 P:6142 R:3321
+waits?,o2 C:6143 W:3524 D:6144 A:6145 R:2363
+waits?,o2 C:6146 W:2540 P:3529 R:2364
+waits?,o2 C:6144 P:6147 R:2365
+behind?,o2 C:3529 R:2372
+waits? W:1648 D:6148
+waits? C:6149 W:1160 P:1934
+waits? C:6148 P:1935
+waits? C:6150 W:1160 P:4377
+waits? P:3476
+waits? P:3479
+early? C:3476 T:2502
+waits? P:4380
+waits?,o2 C:6151 D:6152 A:6153 R:2373
+waits?,o2 C:6152 P:6154 R:2374
+waits? C:6155 D:6156 A:6157
+waits? C:6158 P:1625
+waits? C:6156 P:1626
+waits?,1,o4 D:6159 R:2291
+waits?,1,o3,4 D:6160 R:2291
+waits?,1,o3 D:6161 R:2295
+waits?,1,o3 C:6162 P:3962 R:2296
+waits?,1,o3 C:6161 P:6163 R:2297
+waits?,1,o4 C:6164 D:6165 A:6165 R:3297
+waits?,1,2,o2 D:6166 R:2314
+waits?,1,2,o2 C:6167 P:3971 R:2315
+waits?,1,2,o2 C:6166 P:6168 R:2316
+waits?,1,2,o2 C:6169 P:3971 R:2317
+early?,1,2,o2 C:3971 R:2318 T:6170
+waits?,1,2,o3 C:6171 D:6172 A:6173 R:1433
+waits?,1,2,o3 C:6174 D:6175 A:6176 R:3320
+waits?,1,2,o3 C:6175 P:6177 R:3321
+waits?,1,o1,2 D:6178 R:2314
+waits?,1,o1,2 C:6179 P:3985 R:2315
+waits?,1,o1,2 C:6178 P:6180 R:2316
+waits?,1,o1,2 C:6181 P:3985 R:2317
+early?,1,o1,2 C:3985 R:2318 T:6182
+waits?,1,o1 D:6183 R:2350
+waits?,1,o1 C:6184 P:3993 R:2351
+waits?,1,o1 C:6183 P:6185 R:2352
+waits?,1,o1 C:6186 P:3993 R:2353
+early?,1,o1 C:3993 R:2354 T:6187
+waits?,1,o1 C:6188 P:3993 R:2355
+behind?,1,o1 C:2975 R:2362
+waits?,1,o2,3 C:6189 D:6190 A:6191 R:1433
+waits?,1,o2 C:6192 D:6193 A:6194 R:1448
+waits?,1,o2 C:6195 P:4006 R:1449
+waits?,1,o2 C:6193 P:6196 R:1450
+waits?,1,o2 C:6197 D:6198 A:6199 R:3358
+waits?,1,o2 C:6200 P:4006 R:3359
+waits?,1,o2 C:6198 P:6201 R:3360
+behind?,1,o2 C:4006 R:3367
+waits?,o1 C:6202 W:3699 D:6203 A:6204 R:2420
+waits?,o1 C:6205 W:2710 P:3704 R:2421
+waits?,o1 C:6203 P:6206 R:2422
+waits?,o1 C:6207 W:2710 P:3704 R:2423
+early?,o1 C:3704 R:2424 T:3707
+waits? C:3724 W:1069 P:1802
+waits? C:3723 P:2700
+waits? C:3725 W:1069 P:2717
+waits? C:6208 W:1069 P:4424
+waits? P:3586
+waits? P:4428
+early? C:3586 T:2614
+waits? P:4428
+waits? P:4428
+waits?,o1 C:6209 D:6210 A:6211 R:2434
+waits?,o1 C:6212 P:1810 R:2435
+waits?,o1 C:6210 P:6213 R:2436
+behind?,o1 C:1810 R:2443
+waits? C:1730 D:6214 A:6215
+waits? C:6216 P:1734
+waits? C:6214 P:1735
+waits? C:6217 P:4441
+waits?,o4 P:4445 R:3287
+behind?,o4 W:4445 R:2447
+waits?,o4 W:5479 P:6218 R:2451
+waits?,o4 P:4602 R:3287
+waits?,o3,4 P:4462 R:3287
+waits?,o3 P:4464 R:3289
+waits?,o3 P:4464 R:3290
+early?,o3 C:4464 R:3291 T:6219
+waits?,o4 P:4602 R:5366
+behind?,o4 C:4602 R:5368
+behind?,4,o4 W:4460 R:2447
+behind?,o3,4 W:4462 R:2447
+behind?,o3 W:4464 R:1000
+behind?,o3 C:5490 R:2473
+waits?,o4 W:4602 P:5571 R:4334
+behind?,o4 C:5571 R:4336
+waits?,p4 W:3576 P:4593 R:4334
+behind?,p4 C:4593 R:4336
+waits?,4,o4 W:5488 P:6220 R:2451
+waits?,o3,4 W:5489 P:6221 R:2451
+waits?,o3 W:5490 P:6222 R:2487
+waits?,o3 W:5490 P:6222 R:2488
+behind?,o3 C:6222 W:4467 R:2492
+early?,o3 C:6222 R:2490 T:6223
+waits?,o4 W:5571 D:6224 R:1602
+waits?,o4 C:6224 P:6225 R:1603
+waits?,o4 W:5479 P:6218 R:2494
+behind?,o4 C:6218 R:2496
+waits?,o4 P:4529 R:3287
+waits?,o3,4 P:4872 R:3287
+waits?,o3 P:4874 R:3289
+waits?,o3 P:4874 R:3290
+early?,o3 C:4874 R:3291 T:6226
+waits?,o4 P:4529 R:5366
+behind?,o4 C:4529 R:5368
+waits?,o2,3,4 P:4531 R:3287
+waits?,o2,3 P:4533 R:3289
+waits?,o2,3 P:4533 R:3290
+early?,o2,3 C:4533 R:3291 T:6227
+waits?,o2 P:4538 R:3306
+waits?,o2 P:4538 R:3307
+early?,o2 C:4538 R:3308 T:6228
+waits?,o2 P:4538 R:3309
+behind?,o2 C:3524 R:3311
+waits?,o3 P:4874 R:5381
+waits?,o3 P:4874 R:5382
+early?,o3 C:4874 R:5383 T:6226
+behind?,3,4,o4 W:4516 R:2447
+behind?,3,o3,4 W:4518 R:2447
+behind?,3,o3 W:4520 R:1000
+behind?,3,o3 C:5527 R:2473
+behind?,3,o4 R:1556
+waits?,3,o4 W:5529 P:6229 R:1558
+waits?,3,o4 W:5529 P:6229 R:4334
+behind?,3,o4 C:6229 R:4336
+behind?,o4 W:4529 R:2447
+behind?,o2,3,4 W:4531 R:2447
+behind?,o2,3 W:4533 R:1000
+behind?,o2,3 C:5535 R:2473
+behind?,o2 W:4538 R:1157
+behind?,o2 C:5537 R:2545
+waits?,o3 W:4874 P:5745 R:4346
+waits?,o3 W:4874 P:5745 R:4347
+early?,o3 C:5745 R:4348 T:5754
+waits?,p3 W:3834 P:4854 R:4346
+waits?,p3 W:3834 P:4854 R:4347
+early?,p3 C:4854 R:4348 T:4855
+waits?,3,4,o4 W:5525 P:6230 R:2451
+waits?,3,o3,4 W:5526 P:6231 R:2451
+waits?,3,o3 W:5527 P:6232 R:2487
+waits?,3,o3 W:5527 P:6232 R:2488
+behind?,3,o3 C:6232 W:4523 R:2492
+early?,3,o3 C:6232 R:2490 T:6233
+behind,3,o4 W:4525 R:1560 U:6229
+waits?,3,o4 W:6229 D:6234 R:1562
+waits?,3,o4 W:6229 D:6235 R:1602
+waits?,3,o4 C:6235 P:6236 R:1603
+waits?,o4 W:5533 P:6237 R:2451
+waits?,o2,3,4 W:5534 P:6238 R:2451
+waits?,o2,3 W:5535 P:6239 R:2487
+waits?,o2,3 W:5535 P:6239 R:2488
+behind?,o2,3 C:6239 W:4536 R:2492
+early?,o2,3 C:6239 R:2490 T:6240
+waits?,o2 W:5537 P:6241 R:2583
+waits?,o2 W:5537 P:6241 R:2584
+behind?,o2 C:6241 W:4541 R:1322
+early?,o2 C:6241 R:2585 T:6242
+waits?,o2 W:5537 P:6241 R:2586
+behind?,o2 C:5563 R:2596
+waits?,o3 W:5745 D:6243 R:1701
+waits?,o3 C:6244 W:4859 P:5748 R:1702
+waits?,o3 C:6243 P:6245 R:1703
+behind?,o3 C:5748 R:1708
+behind?,o4 W:4602 R:2447
+waits?,o4 W:5571 P:6246 R:2451
+waits?,o3 W:5490 P:6222 R:2598
+waits?,o3 W:5490 P:6222 R:2599
+early?,o3 C:6222 R:2600 T:6223
+waits?,o4 P:4699 R:3287
+behind?,p3,4 R:1556
+waits?,o3,4 P:4701 R:3287
+waits?,o3 P:4703 R:3289
+waits?,o3 P:4703 R:3290
+early?,o3 C:4703 R:3291 T:6247
+waits?,o4 P:4699 R:5366
+behind?,o4 C:4699 R:5368
+behind?,p2,3,4 R:1556
+behind?,p2,3 R:1566
+behind?,p2,3 C:5585 R:4333
+behind?,p2 C:4307 R:4345
+waits?,o2,3,4 P:5648 R:3287
+waits?,o2,3 P:5650 R:3289
+waits?,o2,3 P:5650 R:3290
+early?,o2,3 C:5650 R:3291 T:6248
+waits?,o2 P:5654 R:3306
+waits?,o2 P:5654 R:3307
+early?,o2 C:5654 R:3308 T:6249
+waits?,o2 P:5654 R:3309
+behind?,o2 C:4737 R:3311
+waits?,o3 P:4703 R:5381
+waits?,o3 P:4703 R:5382
+early?,o3 C:4703 R:5383 T:6247
+waits?,o1,2,3 P:4644 R:3289
+waits?,o1,2,3 P:4644 R:3290
+early?,o1,2,3 C:4644 R:3291 T:6250
+waits?,o1,2 P:4714 R:3306
+waits?,o1,2 P:4714 R:3307
+early?,o1,2 C:4714 R:3308 T:6251
+waits?,o1,2 P:4714 R:3309
+behind?,o1,2 C:3691 R:3311
+waits?,o1 P:4721 R:3339
+waits?,o1 P:4721 R:3340
+early?,o1 C:4721 R:3341 T:6252
+waits?,o1 P:4721 R:3342
+behind?,o1 C:3699 R:3345
+waits?,o1 P:4721 R:3343
+waits?,o2 P:5654 R:5413
+waits?,o2 P:5654 R:5414
+early?,o2 C:5654 R:5415 T:6249
+waits?,o2 P:5654 R:5416
+behind?,2,o4 W:4665 R:2447
+behind?,2,3,o3 C:3641 R:2473
+behind?,2,3,o4 R:1556
+waits?,2,3,o4 W:5620 P:6253 R:1558
+waits?,2,3,o4 W:5620 P:6253 R:4334
+behind?,2,3,o4 C:6253 R:4336
+behind?,2,o2,3 C:3649 R:2473
+behind?,2,o2 W:4681 R:1157
+behind?,2,o2 C:5625 R:2545
+behind?,2,o3,4 R:1556
+waits?,2,o3,4 W:5627 P:6254 R:1558
+behind?,2,o3 R:1566
+waits?,2,o3 W:5629 P:6255 R:1579
+waits?,2,o3 W:5629 P:6255 R:1580
+behind?,2,o3 C:6255 W:4691 R:1584
+early?,2,o3 C:6255 R:1582 T:6256
+waits?,2,o3 W:5629 P:6255 R:4346
+waits?,2,o3 W:5629 P:6255 R:4347
+early?,2,o3 C:6255 R:4348 T:6256
+behind?,o4 W:4699 R:2447
+behind?,o3,4 W:4701 R:2447
+behind?,o3 W:4703 R:1000
+behind?,o3 C:5639 R:2473
+waits?,o4 W:4699 P:5637 R:4334
+behind?,o4 C:5637 R:4336
+behind?,o1,2,3 C:3685 R:2473
+behind?,o1,2 W:4714 R:1157
+behind?,o1,2 C:5644 R:2545
+behind?,o1 W:4721 R:2722
+behind?,o1 C:5646 R:2726
+behind?,o2,3,4 R:1556
+waits?,o2,3,4 W:5648 P:6071 R:1558
+behind?,o2,3 R:1566
+waits?,o2,3 W:5650 P:6073 R:1579
+waits?,o2,3 W:5650 P:6073 R:1580
+early?,o2,3 C:6073 R:1582 T:6257
+behind?,o2 R:1610
+waits?,o2 W:5654 P:6078 R:1649
+waits?,o2 W:5654 P:6078 R:1650
+early?,o2 C:6078 R:1651 T:6258
+waits?,o2 W:5654 P:6078 R:1652
+behind?,o2 C:5346 R:1662
+waits?,o2 W:5654 P:6078 R:4371
+waits?,o2 W:5654 P:6078 R:4372
+early?,o2 C:6078 R:4373 T:6258
+waits?,o2 W:5654 P:6078 R:4374
+waits?,o3 W:4703 D:6259 R:3312
+waits?,o3 C:6260 W:3680 P:4706 R:3313
+waits?,o3 C:6259 P:6261 R:3314
+behind?,o3 C:4706 R:3319
+behind?,p4 W:4593 R:3434
+waits?,p3,4 W:5577 P:6262 R:1558
+waits?,p4 W:3672 P:4808 R:4334
+behind?,p4 C:4808 R:4336
+waits?,p2,3,4 W:5584 P:6263 R:1558
+waits?,p2,3 W:5585 P:6264 R:1579
+waits?,p2,3 W:5585 P:6264 R:1580
+behind?,p2,3 C:6264 W:4617 R:1584
+early?,p2,3 C:6264 R:1582 T:6265
+waits?,p3 W:3675 P:4811 R:4346
+waits?,p3 W:3675 P:4811 R:4347
+early?,p3 C:4811 R:4348 T:4812
+waits?,p2 W:4307 P:5336 R:4371
+waits?,p2 W:4307 P:5336 R:4372
+early?,p2 C:5336 R:4373 T:5337
+waits?,p2 W:4307 P:5336 R:4374
+waits?,2,o4 W:5618 P:6266 R:2451
+waits?,2,3,o3 W:3641 P:4781 R:2487
+waits?,2,3,o3 W:3641 P:4781 R:2488
+behind?,2,3,o3 C:4781 W:4670 R:2492
+early?,2,3,o3 C:4781 R:2490 T:6267
+behind,2,3,o4 W:4672 R:1560 U:6253
+waits?,2,3,o4 W:6253 D:6268 R:1562
+waits?,2,3,o4 W:6253 D:6269 R:1602
+waits?,2,3,o4 C:6269 P:6270 R:1603
+waits?,2,o2,3 W:3649 P:4787 R:2487
+waits?,2,o2,3 W:3649 P:4787 R:2488
+behind?,2,o2,3 C:4787 W:4679 R:2492
+early?,2,o2,3 C:4787 R:2490 T:6271
+waits?,2,o2 W:5625 P:6272 R:2583
+waits?,2,o2 W:5625 P:6272 R:2584
+behind?,2,o2 C:6272 W:4684 R:1322
+early?,2,o2 C:6272 R:2585 T:6273
+waits?,2,o2 W:5625 P:6272 R:2586
+behind?,2,o2 C:5699 R:2596
+behind,2,o3,4 W:4688 R:1560 U:6254
+waits?,2,o3,4 W:6254 D:6274 R:1562
+behind,2,o3 W:4690 R:521 U:6255
+waits?,2,o3 W:6255 D:6275 R:1595
+waits?,2,o3 C:6276 W:5632 P:6277 R:1596
+waits?,2,o3 C:6275 P:6278 R:1597
+waits?,2,o3 W:6255 D:6279 R:1701
+waits?,2,o3 C:6280 W:5632 P:6277 R:1702
+waits?,2,o3 C:6279 P:6281 R:1703
+behind?,2,o3 C:6277 R:1708
+waits?,o4 W:5637 P:6282 R:2451
+waits?,o3,4 W:5638 P:6283 R:2451
+waits?,o3 W:5639 P:6284 R:2487
+waits?,o3 W:5639 P:6284 R:2488
+behind?,o3 C:6284 W:4706 R:2492
+early?,o3 C:6284 R:2490 T:6285
+waits?,o4 W:5637 D:6286 R:1602
+waits?,o4 C:6286 P:6287 R:1603
+waits?,o1,2,3 W:3685 P:4820 R:2487
+waits?,o1,2,3 W:3685 P:4820 R:2488
+behind?,o1,2,3 C:4820 W:4712 R:2492
+early?,o1,2,3 C:4820 R:2490 T:6288
+waits?,o1,2 W:5644 P:6289 R:2583
+waits?,o1,2 W:5644 P:6289 R:2584
+behind?,o1,2 C:6289 W:4717 R:1322
+early?,o1,2 C:6289 R:2585 T:6290
+waits?,o1,2 W:5644 P:6289 R:2586
+behind?,o1,2 C:5727 R:2596
+waits?,o1 W:5646 P:6291 R:2808
+waits?,o1 W:5646 P:6291 R:2812
+behind?,o1 C:6291 W:4724 R:2826
+early?,o1 C:6291 R:2814 T:6292
+waits?,o1 W:5646 P:6291 R:2815
+behind?,o1 C:5733 R:2831
+waits?,o1 W:5646 P:6291 R:2816
+waits?,o2 W:6078 D:6293 R:1910
+waits?,o2 C:6294 W:5346 P:6081 R:1912
+waits?,o2 C:6293 P:6295 R:1913
+waits?,o2 C:6296 W:5346 P:6081 R:1914
+early?,o2 C:6081 R:1915 T:6084
+behind?,o3,4 W:4872 R:2447
+waits?,o3,4 W:5743 P:6297 R:2451
+behind?,o3 W:4874 R:1000
+waits?,o3 W:5745 P:6298 R:2487
+waits?,o3 W:5745 P:6298 R:2488
+behind?,o3 C:6298 W:4859 R:2492
+early?,o3 C:6298 R:2490 T:6299
+waits?,o2 W:5537 P:6241 R:2836
+waits?,o2 W:5537 P:6241 R:2841
+early?,o2 C:6241 R:2843 T:6242
+waits?,o2 W:5537 P:6241 R:2844
+behind?,o3 C:5745 R:2473
+waits?,o4 P:5045 R:3287
+behind?,p3,4 R:1556
+waits?,o3,4 P:5047 R:3287
+waits?,o3 P:5049 R:3289
+waits?,o3 P:5049 R:3290
+early?,o3 C:5049 R:3291 T:6300
+waits?,o4 P:5045 R:5366
+behind?,o4 C:5045 R:5368
+behind?,p2,3,4 R:1556
+behind?,p2,3 R:1566
+behind?,p2,3 C:5764 R:4333
+waits?,o2,3,4 P:5056 R:3287
+waits?,o2,3 P:5058 R:3289
+waits?,o2,3 P:5058 R:3290
+early?,o2,3 C:5058 R:3291 T:6301
+waits?,o2 P:5063 R:3306
+waits?,o2 P:5063 R:3307
+early?,o2 C:5063 R:3308 T:6302
+waits?,o2 P:5063 R:3309
+behind?,o2 C:4042 R:3311
+waits?,o3 P:5049 R:5381
+waits?,o3 P:5049 R:5382
+early?,o3 C:5049 R:5383 T:6300
+behind?,p1,2,3 C:3886 R:4333
+behind?,p1,2 R:1610
+behind?,p1,2 C:5779 R:4345
+behind?,p1 R:1716
+behind?,p1 C:5781 R:4370
+waits?,o1,2,3 P:4932 R:3289
+waits?,o1,2,3 P:4932 R:3290
+early?,o1,2,3 C:4932 R:3291 T:6303
+waits?,o1,2 P:5881 R:3306
+waits?,o1,2 P:5881 R:3307
+early?,o1,2 C:5881 R:3308 T:6304
+waits?,o1,2 P:5881 R:3309
+behind?,o1,2 C:5102 R:3311
+waits?,o1 P:5888 R:3339
+waits?,o1 P:5888 R:3340
+early?,o1 C:5888 R:3341 T:6305
+waits?,o1 P:5888 R:3342
+behind?,o1 C:5110 R:3345
+waits?,o1 P:5888 R:3343
+waits?,o2 P:5063 R:5413
+waits?,o2 P:5063 R:5414
+early?,o2 C:5063 R:5415 T:6302
+waits?,o2 P:5063 R:5416
+waits?,o0,1,2 P:4958 R:3306
+waits?,o0,1,2 P:4958 R:3307
+early?,o0,1,2 C:4958 R:3308 T:6306
+waits?,o0,1,2 P:4958 R:3309
+behind?,o0,1,2 C:3930 R:3311
+waits?,o0,1 P:5079 R:3339
+waits?,o0,1 P:5079 R:3340
+early?,o0,1 C:5079 R:3341 T:6307
+waits?,o0,1 P:5079 R:3342
+behind?,o0,1 C:4059 R:3345
+waits?,o0,1 P:5079 R:3343
+waits?,o0 P:5087 R:3389
+waits?,o0 P:5087 R:3390
+early?,o0 C:5087 R:3391 T:6308
+waits?,o0 P:5087 R:3392
+behind?,o0 C:4069 R:3396
+waits?,o0 P:5087 R:3393
+waits?,o0 P:5087 R:3394
+waits?,o1 P:5888 R:5465
+waits?,o1 P:5888 R:5466
+early?,o1 C:5888 R:5467 T:6305
+waits?,o1 P:5888 R:5468
+waits?,o1 P:5888 R:5469
+behind?,1,o4 W:4985 R:2447
+behind?,1,o3,4 W:4987 R:2447
+behind?,1,o3 W:4989 R:1000
+behind?,1,o3 C:5826 R:2473
+waits?,1,o4 W:4985 P:5824 R:4334
+behind?,1,o4 C:5824 R:4336
+behind?,1,2,o2 C:3970 R:2545
+behind?,1,2,o3 R:1566
+waits?,1,2,o3 W:5831 P:5003 R:1579
+waits?,1,2,o3 W:5831 P:5003 R:1580
+behind?,1,2,o3 C:5003 W:5004 R:1584
+early?,1,2,o3 C:5003 R:1582 T:6309
+waits?,1,2,o3 W:5831 P:5003 R:4346
+waits?,1,2,o3 W:5831 P:5003 R:4347
+early?,1,2,o3 C:5003 R:4348 T:6309
+behind?,1,o1,2 C:3984 R:2545
+behind?,1,o1 W:5018 R:2722
+behind?,1,o1 C:5840 R:2726
+behind?,1,o2,3 R:1566
+waits?,1,o2,3 W:5842 P:5027 R:1579
+waits?,1,o2,3 W:5842 P:5027 R:1580
+behind?,1,o2,3 C:5027 W:5028 R:1584
+early?,1,o2,3 C:5027 R:1582 T:6310
+behind?,1,o2 R:1610
+waits?,1,o2 W:5847 P:6311 R:1649
+waits?,1,o2 W:5847 P:6311 R:1650
+behind?,1,o2 C:6311 W:5033 R:619
+early?,1,o2 C:6311 R:1651 T:6312
+waits?,1,o2 W:5847 P:6311 R:1652
+behind?,1,o2 C:5850 R:1662
+waits?,1,o2 W:5847 P:6311 R:4371
+waits?,1,o2 W:5847 P:6311 R:4372
+early?,1,o2 C:6311 R:4373 T:6312
+waits?,1,o2 W:5847 P:6311 R:4374
+behind?,o4 W:5045 R:2447
+behind?,o3,4 W:5047 R:2447
+behind?,o3 W:5049 R:1000
+behind?,o3 C:5860 R:2473
+waits?,o4 W:5045 P:5858 R:4334
+behind?,o4 C:5858 R:4336
+behind?,o2,3,4 W:5056 R:2447
+behind?,o2,3 W:5058 R:1000
+behind?,o2,3 C:5865 R:2473
+behind?,o2 W:5063 R:1157
+behind?,o2 C:5867 R:2545
+waits?,o3 W:5049 P:5860 R:4346
+waits?,o3 W:5049 P:5860 R:4347
+early?,o3 C:5860 R:4348 T:5861
+behind?,o0,1,2 C:4051 R:2545
+behind?,o0,1 W:5079 R:2722
+behind?,o0,1 C:5873 R:2726
+behind?,o0 W:5087 R:3068
+behind?,o0 C:5875 R:3072
+waits?,o1,2,3 W:4932 P:5096 R:1579
+waits?,o1,2,3 W:4932 P:5096 R:1580
+behind?,o1,2,3 C:5096 W:5097 R:1584
+early?,o1,2,3 C:5096 R:1582 T:6313
+behind?,o1,2 R:1610
+waits?,o1,2 W:5881 P:6314 R:1649
+waits?,o1,2 W:5881 P:6314 R:1650
+behind?,o1,2 C:6314 W:5102 R:619
+early?,o1,2 C:6314 R:1651 T:6315
+waits?,o1,2 W:5881 P:6314 R:1652
+behind?,o1,2 C:5884 R:1662
+behind?,o1 R:1716
+waits?,o1 W:5888 P:6316 R:1797
+waits?,o1 W:5888 P:6316 R:1801
+behind?,o1 C:6316 W:5110 R:1817
+early?,o1 C:6316 R:1803 T:6317
+waits?,o1 W:5888 P:6316 R:1804
+behind?,o1 C:5891 R:1822
+waits?,o1 W:5888 P:6316 R:1805
+waits?,o1 W:5888 P:6316 R:4415
+waits?,o1 W:5888 P:6316 R:4416
+early?,o1 C:6316 R:4417 T:6317
+waits?,o1 W:5888 P:6316 R:4418
+waits?,o1 W:5888 P:6316 R:4419
+waits?,o2 W:5063 D:6318 R:3346
+waits?,o2 C:6319 W:4042 P:5066 R:3347
+waits?,o2 C:6318 P:6320 R:3348
+waits?,o2 C:6321 W:4042 P:5066 R:3349
+early?,o2 C:5066 R:3350 T:5069
+behind?,p4 W:4572 R:3434
+behind?,p3,4 W:4871 R:3434
+behind?,p3 W:4854 R:1828
+behind?,p3 C:5908 R:3472
+waits?,o4 W:5533 P:6237 R:2494
+behind?,o4 C:6237 R:2496
+waits?,p3,4 W:5756 P:6322 R:1558
+waits?,p4 W:4019 P:5248 R:4334
+behind?,p4 C:5248 R:4336
+waits?,p2,3,4 W:5763 P:6323 R:1558
+waits?,p2,3 W:5764 P:6324 R:1579
+waits?,p2,3 W:5764 P:6324 R:1580
+behind?,p2,3 C:6324 W:4893 R:1584
+early?,p2,3 C:6324 R:1582 T:6325
+waits?,p3 W:4022 P:5251 R:4346
+waits?,p3 W:4022 P:5251 R:4347
+early?,p3 C:5251 R:4348 T:5252
+waits?,p1,2,3 W:3886 P:5156 R:1579
+waits?,p1,2,3 W:3886 P:5156 R:1580
+behind?,p1,2,3 C:5156 W:4913 R:1584
+early?,p1,2,3 C:5156 R:1582 T:6326
+waits?,p1,2 W:5779 P:6327 R:1649
+waits?,p1,2 W:5779 P:6327 R:1650
+behind?,p1,2 C:6327 W:4917 R:619
+early?,p1,2 C:6327 R:1651 T:6328
+waits?,p1,2 W:5779 P:6327 R:1652
+behind?,p1,2 C:5929 R:1662
+waits?,p1 W:5781 P:6329 R:1797
+waits?,p1 W:5781 P:6329 R:1801
+behind?,p1 C:6329 W:4923 R:1817
+early?,p1 C:6329 R:1803 T:6330
+waits?,p1 W:5781 P:6329 R:1804
+behind?,p1 C:5935 R:1822
+waits?,p1 W:5781 P:6329 R:1805
+waits?,p2 W:4032 P:5260 R:4371
+waits?,p2 W:4032 P:5260 R:4372
+early?,p2 C:5260 R:4373 T:5261
+waits?,p2 W:4032 P:5260 R:4374
+waits?,p1 W:5781 P:6329 R:4415
+waits?,p1 W:5781 P:6329 R:4416
+early?,p1 C:6329 R:4417 T:6330
+waits?,p1 W:5781 P:6329 R:4418
+waits?,p1 W:5781 P:6329 R:4419
+waits?,1,o4 W:5824 P:6331 R:2451
+waits?,1,o3,4 W:5825 P:6332 R:2451
+waits?,1,o3 W:5826 P:6333 R:2487
+waits?,1,o3 W:5826 P:6333 R:2488
+behind?,1,o3 C:6333 W:4992 R:2492
+early?,1,o3 C:6333 R:2490 T:6334
+waits?,1,o4 W:5824 D:6335 R:1602
+waits?,1,o4 C:6335 P:6336 R:1603
+waits?,1,2,o2 W:3970 P:5204 R:2583
+waits?,1,2,o2 W:3970 P:5204 R:2584
+early?,1,2,o2 C:5204 R:2585 T:6337
+waits?,1,2,o2 W:3970 P:5204 R:2586
+behind?,1,2,o2 C:4188 R:2596
+behind?,1,2,o3 W:5003 R:1828
+waits?,1,2,o3 W:5003 D:6338 R:1595
+waits?,1,2,o3 C:6339 W:5834 P:6340 R:1596
+waits?,1,2,o3 C:6338 P:6341 R:1597
+waits?,1,2,o3 W:5003 D:6342 R:1701
+waits?,1,2,o3 C:6343 W:5834 P:6340 R:1702
+waits?,1,2,o3 C:6342 P:6344 R:1703
+behind?,1,2,o3 C:6340 R:1708
+waits?,1,o1,2 W:3984 P:5216 R:2583
+waits?,1,o1,2 W:3984 P:5216 R:2584
+early?,1,o1,2 C:5216 R:2585 T:6345
+waits?,1,o1,2 W:3984 P:5216 R:2586
+behind?,1,o1,2 C:4195 R:2596
+waits?,1,o1 W:5840 P:6346 R:2808
+waits?,1,o1 W:5840 P:6346 R:2812
+behind?,1,o1 C:6346 W:5021 R:2826
+early?,1,o1 C:6346 R:2814 T:6347
+waits?,1,o1 W:5840 P:6346 R:2815
+behind?,1,o1 C:5977 R:2831
+waits?,1,o1 W:5840 P:6346 R:2816
+behind?,1,o2,3 W:5027 R:1828
+waits?,1,o2,3 W:5027 D:6348 R:1595
+waits?,1,o2,3 C:6349 W:5845 P:6350 R:1596
+waits?,1,o2,3 C:6348 P:6351 R:1597
+behind,1,o2 W:5032 R:612 U:6311
+waits?,1,o2 W:6311 D:6352 R:1688
+waits?,1,o2 C:6353 W:5850 P:6354 R:1689
+waits?,1,o2 C:6352 P:6355 R:1690
+waits?,1,o2 C:6356 W:5850 P:6354 R:1691
+behind?,1,o2 C:6354 W:5038 R:1699
+early?,1,o2 C:6354 R:1693 T:6357
+waits?,1,o2 W:6311 D:6358 R:1910
+waits?,1,o2 C:6359 W:5850 P:6354 R:1912
+waits?,1,o2 C:6358 P:6360 R:1913
+waits?,1,o2 C:6361 W:5850 P:6354 R:1914
+early?,1,o2 C:6354 R:1915 T:6357
+waits?,o4 W:5858 P:6362 R:2451
+waits?,o3,4 W:5859 P:6363 R:2451
+waits?,o3 W:5860 P:6364 R:2487
+waits?,o3 W:5860 P:6364 R:2488
+behind?,o3 C:6364 W:5052 R:2492
+early?,o3 C:6364 R:2490 T:6365
+waits?,o4 W:5858 D:6366 R:1602
+waits?,o4 C:6366 P:6367 R:1603
+waits?,o2,3,4 W:5864 P:6368 R:2451
+waits?,o2,3 W:5865 P:6369 R:2487
+waits?,o2,3 W:5865 P:6369 R:2488
+behind?,o2,3 C:6369 W:5061 R:2492
+early?,o2,3 C:6369 R:2490 T:6370
+waits?,o2 W:5867 P:6371 R:2583
+waits?,o2 W:5867 P:6371 R:2584
+behind?,o2 C:6371 W:5066 R:1322
+early?,o2 C:6371 R:2585 T:6372
+waits?,o2 W:5867 P:6371 R:2586
+behind?,o2 C:6013 R:2596
+waits?,o3 W:5860 D:6373 R:1701
+waits?,o3 C:6374 W:5052 P:6002 R:1702
+waits?,o3 C:6373 P:6375 R:1703
+behind?,o3 C:6002 R:1708
+waits?,o0,1,2 W:4051 P:5277 R:2583
+waits?,o0,1,2 W:4051 P:5277 R:2584
+early?,o0,1,2 C:5277 R:2585 T:6376
+waits?,o0,1,2 W:4051 P:5277 R:2586
+behind?,o0,1,2 C:4256 R:2596
+waits?,o0,1 W:5873 P:6377 R:2808
+waits?,o0,1 W:5873 P:6377 R:2812
+behind?,o0,1 C:6377 W:5082 R:2826
+early?,o0,1 C:6377 R:2814 T:6378
+waits?,o0,1 W:5873 P:6377 R:2815
+behind?,o0,1 C:6028 R:2831
+waits?,o0,1 W:5873 P:6377 R:2816
+waits?,o0 W:5875 P:6379 R:3207
+waits?,o0 W:5875 P:6379 R:3211
+behind?,o0 C:6379 W:5090 R:3247
+early?,o0 C:6379 R:3213 T:6380
+waits?,o0 W:5875 P:6379 R:3220
+behind?,o0 C:6035 R:3252
+waits?,o0 W:5875 P:6379 R:3225
+waits?,o0 W:5875 P:6379 R:3226
+behind?,o1,2,3 W:5096 R:1828
+waits?,o1,2,3 W:5096 D:6381 R:1595
+waits?,o1,2,3 C:6382 W:5879 P:6383 R:1596
+waits?,o1,2,3 C:6381 P:6384 R:1597
+behind,o1,2 W:5101 R:612 U:6314
+waits?,o1,2 W:6314 D:6385 R:1688
+waits?,o1,2 C:6386 W:5884 P:6387 R:1689
+waits?,o1,2 C:6385 P:6388 R:1690
+waits?,o1,2 C:6389 W:5884 P:6387 R:1691
+behind?,o1,2 C:6387 W:5107 R:1699
+early?,o1,2 C:6387 R:1693 T:6390
+behind,o1 W:5109 R:1839 U:6316
+waits?,o1 W:6316 D:6391 R:1887
+waits?,o1 C:6392 W:5891 P:6393 R:1889
+waits?,o1 C:6391 P:6394 R:1890
+waits?,o1 C:6395 W:5891 P:6393 R:1891
+behind?,o1 C:6393 W:5115 R:1903
+early?,o1 C:6393 R:1892 T:6396
+waits?,o1 C:6397 W:5891 P:6393 R:1893
+behind?,o1 C:6057 R:1909
+waits?,o1 W:6316 D:6398 R:2270
+waits?,o1 C:6399 W:5891 P:6393 R:2271
+waits?,o1 C:6398 P:6400 R:2272
+waits?,o1 C:6401 W:5891 P:6393 R:2277
+early?,o1 C:6393 R:2279 T:6396
+waits?,o1 C:6402 W:5891 P:6393 R:2280
+waits?,o2 C:6403 W:5066 D:6404 A:6405 R:1144
+waits?,o2 C:6406 W:4047 P:5273 R:1145
+waits?,o2 C:6404 P:6407 R:1146
+behind?,o2 C:5273 R:1153
+behind?,o2,3,4 W:5648 R:2447
+waits?,o2,3,4 W:6071 P:6408 R:2451
+behind?,o2,3 W:5650 R:1000
+waits?,o2,3 W:6073 P:6409 R:2487
+waits?,o2,3 W:6073 P:6409 R:2488
+behind?,o2,3 C:6409 W:5341 R:2492
+early?,o2,3 C:6409 R:2490 T:6410
+behind?,o2 W:5654 R:1157
+waits?,o2 W:6078 P:6411 R:2583
+waits?,o2 W:6078 P:6411 R:2584
+behind?,o2 C:6411 W:5346 R:1322
+early?,o2 C:6411 R:2585 T:6412
+waits?,o2 W:6078 P:6411 R:2586
+behind?,o2 C:6081 R:2596
+waits?,o3 W:5639 D:6413 R:1701
+waits?,o3 C:6414 W:4706 P:5717 R:1702
+waits?,o3 C:6413 P:6415 R:1703
+behind?,o3 C:5717 R:1708
+waits?,o1 W:5646 P:6291 R:3263
+waits?,o1 W:5646 P:6291 R:3264
+early?,o1 C:6291 R:3265 T:6292
+waits?,o1 W:5646 P:6291 R:3273
+waits?,o1 W:5646 P:6291 R:3278
+waits?,4,o4 P:4460 R:3287
+waits?,o4 W:4445 D:6416 R:3293
+waits?,o4 C:6416 P:6417 R:3294
+waits? W:1557 P:2446
+waits?,o4 C:6418 D:6419 A:6419 R:3297
+waits? D:6420
+waits? C:6420 P:5367
+waits?,3,4,o4 P:4516 R:3287
+waits?,3,o3,4 P:4518 R:3287
+waits?,3,o3 P:4520 R:3289
+waits?,3,o3 P:4520 R:3290
+early?,3,o3 C:4520 R:3291 T:6421
+waits?,3,o4 D:6422 R:2291
+waits?,3,o4 D:6423 R:4337
+waits?,3,o4 C:6423 P:6424 R:4338
+waits?,o3 W:4464 D:6425 R:3312
+waits?,o3 C:6426 W:3450 P:4467 R:3313
+waits?,o3 C:6425 P:6427 R:3314
+behind?,o3 C:4467 R:3319
+waits? W:1709 P:2606
+waits? W:1709 P:5378
+waits?,o3 C:6428 D:6429 A:6430 R:3320
+waits?,o3 C:6429 P:6431 R:3321
+waits? D:6432
+waits? C:6433 P:2457
+waits? C:6432 P:2458
+waits?,2,o4 P:4665 R:3287
+waits?,2,3,o3 P:4667 R:3289
+waits?,2,3,o3 P:4667 R:3290
+early?,2,3,o3 C:4667 R:3291 T:6434
+waits?,2,3,o4 D:6435 R:2291
+waits?,2,3,o4 D:6436 R:4337
+waits?,2,3,o4 C:6436 P:6437 R:4338
+waits?,2,o2,3 P:4676 R:3289
+waits?,2,o2,3 P:4676 R:3290
+early?,2,o2,3 C:4676 R:3291 T:6438
+waits?,2,o2 P:4681 R:3306
+waits?,2,o2 P:4681 R:3307
+early?,2,o2 C:4681 R:3308 T:6439
+waits?,2,o2 P:4681 R:3309
+behind?,2,o2 C:3655 R:3311
+waits?,2,o3,4 D:6440 R:2291
+waits?,2,o3 D:6441 R:2295
+waits?,2,o3 C:6442 P:4691 R:2296
+waits?,2,o3 C:6441 P:6443 R:2297
+waits?,2,o3 D:6444 R:4352
+waits?,2,o3 C:6445 P:4691 R:4353
+waits?,2,o3 C:6444 P:6446 R:4354
+behind?,2,o3 C:4691 R:4359
+waits?,o2 W:4538 D:6447 R:3346
+waits?,o2 C:6448 W:3524 P:4541 R:3347
+waits?,o2 C:6447 P:6449 R:3348
+waits?,o2 C:6450 W:3524 P:4541 R:3349
+early?,o2 C:4541 R:3350 T:4544
+waits? W:1648 P:2535
+waits? W:1648 P:2860
+waits? W:1648 P:5409
+waits?,o2 C:6451 D:6452 A:6453 R:3358
+waits?,o2 C:6454 P:2540 R:3359
+waits?,o2 C:6452 P:6455 R:3360
+behind?,o2 C:2540 R:3367
+waits? D:6456
+waits? C:6457 P:2501
+waits? C:6456 P:2502
+waits? C:6458 P:5419
+waits?,1,o4 P:4985 R:3287
+waits?,1,o3,4 P:4987 R:3287
+waits?,1,o3 P:4989 R:3289
+waits?,1,o3 P:4989 R:3290
+early?,1,o3 C:4989 R:3291 T:6459
+waits?,1,o4 D:6460 R:4337
+waits?,1,o4 C:6460 P:6461 R:4338
+waits?,1,2,o2 P:4996 R:3306
+waits?,1,2,o2 P:4996 R:3307
+early?,1,2,o2 C:4996 R:3308 T:6462
+waits?,1,2,o2 P:4996 R:3309
+behind?,1,2,o2 C:3971 R:3311
+waits?,1,2,o3 D:6463 R:2295
+waits?,1,2,o3 C:6464 P:5004 R:2296
+waits?,1,2,o3 C:6463 P:6465 R:2297
+waits?,1,2,o3 D:6466 R:4352
+waits?,1,2,o3 C:6467 P:5004 R:4353
+waits?,1,2,o3 C:6466 P:6468 R:4354
+behind?,1,2,o3 C:5004 R:4359
+waits?,1,o1,2 P:5012 R:3306
+waits?,1,o1,2 P:5012 R:3307
+early?,1,o1,2 C:5012 R:3308 T:6469
+waits?,1,o1,2 P:5012 R:3309
+behind?,1,o1,2 C:3985 R:3311
+waits?,1,o1 P:5018 R:3339
+waits?,1,o1 P:5018 R:3340
+early?,1,o1 C:5018 R:3341 T:6470
+waits?,1,o1 P:5018 R:3342
+behind?,1,o1 C:3993 R:3345
+waits?,1,o1 P:5018 R:3343
+waits?,1,o2,3 D:6471 R:2295
+waits?,1,o2,3 C:6472 P:5028 R:2296
+waits?,1,o2,3 C:6471 P:6473 R:2297
+waits?,1,o2 D:6474 R:2314
+waits?,1,o2 C:6475 P:5033 R:2315
+waits?,1,o2 C:6474 P:6476 R:2316
+waits?,1,o2 C:6477 P:5033 R:2317
+early?,1,o2 C:5033 R:2318 T:6478
+waits?,1,o2 D:6479 R:4380
+waits?,1,o2 C:6480 P:5033 R:4381
+waits?,1,o2 C:6479 P:6481 R:4382
+waits?,1,o2 C:6482 P:5033 R:4383
+early?,1,o2 C:5033 R:4384 T:6478
+waits?,o1 W:4721 D:6483 R:3397
+waits?,o1 C:6484 W:3699 P:4724 R:3398
+waits?,o1 C:6483 P:6485 R:3399
+waits?,o1 C:6486 W:3699 P:4724 R:3400
+early?,o1 C:4724 R:3401 T:4727
+waits?,o1 C:6487 W:3699 P:4724 R:3402
+waits? W:1796 P:2727
+waits?,o1 C:6488 D:6489 A:6490 R:3413
+waits?,o1 C:6491 P:2710 R:3414
+waits?,o1 C:6489 P:6492 R:3415
+waits?,o1 C:6493 P:2710 R:3416
+early?,o1 C:2710 R:3417 T:4659
+waits? C:2623 P:2613
+waits? C:2622 P:2614
+waits? C:2624 P:2625
+waits? C:6494 P:5474
+behind?,o4 W:5479 R:3434
+behind?,o3 C:4464 R:4333
+behind?,4,o4 W:5488 R:3434
+behind?,o3,4 W:5489 R:3434
+behind?,o3 W:5490 R:1828
+behind?,o3 C:6222 R:3472
+waits?,o4 W:5571 P:6246 R:2494
+behind?,o4 C:6246 R:2496
+behind?,o3 C:4874 R:4333
+behind?,o2,3 C:4533 R:4333
+behind?,o2 C:4538 R:4345
+behind?,3,o4 W:5529 R:2447
+behind?,3,4,o4 W:5525 R:3434
+behind?,3,o3,4 W:5526 R:3434
+behind?,3,o3 W:5527 R:1828
+behind?,3,o3 C:6232 R:3472
+waits?,3,o4 W:6229 P:6495 R:2451
+waits?,3,o4 W:6229 P:6495 R:2494
+behind?,3,o4 C:6495 R:2496
+behind?,o4 W:5533 R:3434
+behind?,o2,3,4 W:5534 R:3434
+behind?,o2,3 W:5535 R:1828
+behind?,o2,3 C:6239 R:3472
+behind?,o2 W:5537 R:2131
+behind?,o2 C:6241 R:3571
+waits?,o3 W:5745 P:6298 R:2598
+waits?,o3 W:5745 P:6298 R:2599
+early?,o3 C:6298 R:2600 T:6299
+behind?,o4 W:5571 R:3434
+behind?,o3 C:4703 R:4333
+behind?,o2,3 C:5650 R:4333
+behind?,o2 C:5654 R:4345
+behind?,o1,2,3 C:4644 R:4333
+behind?,o1,2 C:4714 R:4345
+behind?,o1 C:4721 R:4370
+behind?,2,3,o4 W:5620 R:2447
+behind?,2,o3,4 W:5627 R:2447
+behind?,2,o3 W:5629 R:1000
+behind?,2,o3 C:6255 R:2473
+behind?,o2,3 C:6073 R:2473
+behind?,o2 C:6078 R:2545
+waits?,o3 W:4703 P:5639 R:4346
+waits?,o3 W:4703 P:5639 R:4347
+early?,o3 C:5639 R:4348 T:5640
+behind?,p3,4 W:5577 R:2447
+behind?,p2,3,4 W:5584 R:2447
+behind?,p2,3 W:5585 R:1000
+behind?,p2,3 C:6264 R:2473
+behind?,2,o4 W:5618 R:3434
+behind?,2,3,o3 C:4781 R:3472
+waits?,2,3,o4 W:6253 P:6496 R:2451
+waits?,2,3,o4 W:6253 P:6496 R:2494
+behind?,2,3,o4 C:6496 R:2496
+behind?,2,o2,3 C:4787 R:3472
+behind?,2,o2 W:5625 R:2131
+behind?,2,o2 C:6272 R:3571
+waits?,2,o3,4 W:6254 P:6497 R:2451
+waits?,2,o3 W:6255 P:6498 R:2487
+waits?,2,o3 W:6255 P:6498 R:2488
+behind?,2,o3 C:6498 W:5632 R:2492
+early?,2,o3 C:6498 R:2490 T:6499
+waits?,2,o3 W:6255 P:6498 R:2598
+waits?,2,o3 W:6255 P:6498 R:2599
+early?,2,o3 C:6498 R:2600 T:6499
+behind?,o4 W:5637 R:3434
+behind?,o3,4 W:5638 R:3434
+behind?,o3 W:5639 R:1828
+behind?,o3 C:6284 R:3472
+waits?,o4 W:5637 P:6282 R:2494
+behind?,o4 C:6282 R:2496
+behind?,o1,2,3 C:4820 R:3472
+behind?,o1,2 W:5644 R:2131
+behind?,o1,2 C:6289 R:3571
+behind?,o1 W:5646 R:3820
+behind?,o1 C:6291 R:3824
+waits?,o2 W:6078 P:6411 R:2836
+waits?,o2 W:6078 P:6411 R:2841
+early?,o2 C:6411 R:2843 T:6412
+waits?,o2 W:6078 P:6411 R:2844
+behind?,o3,4 W:5743 R:3434
+behind?,o3 W:5745 R:1828
+behind?,o3 C:6298 R:3472
+behind?,o3 C:5049 R:4333
+behind?,o2,3 C:5058 R:4333
+behind?,o2 C:5063 R:4345
+behind?,o1,2,3 C:4932 R:4333
+behind?,o1,2 C:5881 R:4345
+behind?,o1 C:5888 R:4370
+behind?,o0,1,2 C:4958 R:4345
+behind?,o0,1 C:5079 R:4370
+behind?,o0 C:5087 R:4414
+behind?,1,2,o3 C:5003 R:2473
+behind?,1,o2,3 C:5027 R:2473
+behind?,1,o2 W:5847 R:1157
+behind?,1,o2 C:6311 R:2545
+behind?,o1,2,3 C:5096 R:2473
+behind?,o1,2 W:5881 R:1157
+behind?,o1,2 C:6314 R:2545
+behind?,o1 W:5888 R:2722
+behind?,o1 C:6316 R:2726
+waits?,o2 W:5063 P:5867 R:4371
+waits?,o2 W:5063 P:5867 R:4372
+early?,o2 C:5867 R:4373 T:5868
+waits?,o2 W:5063 P:5867 R:4374
+behind?,p3,4 W:5756 R:2447
+behind?,p2,3,4 W:5763 R:2447
+behind?,p2,3 W:5764 R:1000
+behind?,p2,3 C:6324 R:2473
+behind?,p1,2,3 C:5156 R:2473
+behind?,p1,2 W:5779 R:1157
+behind?,p1,2 C:6327 R:2545
+behind?,p1 W:5781 R:2722
+behind?,p1 C:6329 R:2726
+behind?,1,o4 W:5824 R:3434
+behind?,1,o3,4 W:5825 R:3434
+behind?,1,o3 W:5826 R:1828
+behind?,1,o3 C:6333 R:3472
+waits?,1,o4 W:5824 P:6331 R:2494
+behind?,1,o4 C:6331 R:2496
+behind?,1,2,o2 C:5204 R:3571
+waits?,1,2,o3 W:5003 P:5962 R:2487
+waits?,1,2,o3 W:5003 P:5962 R:2488
+behind?,1,2,o3 C:5962 W:5834 R:2492
+early?,1,2,o3 C:5962 R:2490 T:6500
+waits?,1,2,o3 W:5003 P:5962 R:2598
+waits?,1,2,o3 W:5003 P:5962 R:2599
+early?,1,2,o3 C:5962 R:2600 T:6500
+behind?,1,o1,2 C:5216 R:3571
+behind?,1,o1 W:5840 R:3820
+behind?,1,o1 C:6346 R:3824
+waits?,1,o2,3 W:5027 P:5982 R:2487
+waits?,1,o2,3 W:5027 P:5982 R:2488
+behind?,1,o2,3 C:5982 W:5845 R:2492
+early?,1,o2,3 C:5982 R:2490 T:6501
+waits?,1,o2 W:6311 P:6502 R:2583
+waits?,1,o2 W:6311 P:6502 R:2584
+behind?,1,o2 C:6502 W:5850 R:1322
+early?,1,o2 C:6502 R:2585 T:6503
+waits?,1,o2 W:6311 P:6502 R:2586
+behind?,1,o2 C:6354 R:2596
+waits?,1,o2 W:6311 P:6502 R:2836
+waits?,1,o2 W:6311 P:6502 R:2841
+early?,1,o2 C:6502 R:2843 T:6503
+waits?,1,o2 W:6311 P:6502 R:2844
+behind?,o4 W:5858 R:3434
+behind?,o3,4 W:5859 R:3434
+behind?,o3 W:5860 R:1828
+behind?,o3 C:6364 R:3472
+waits?,o4 W:5858 P:6362 R:2494
+behind?,o4 C:6362 R:2496
+behind?,o2,3,4 W:5864 R:3434
+behind?,o2,3 W:5865 R:1828
+behind?,o2,3 C:6369 R:3472
+behind?,o2 W:5867 R:2131
+behind?,o2 C:6371 R:3571
+waits?,o3 W:5860 P:6364 R:2598
+waits?,o3 W:5860 P:6364 R:2599
+early?,o3 C:6364 R:2600 T:6365
+behind?,o0,1,2 C:5277 R:3571
+behind?,o0,1 W:5873 R:3820
+behind?,o0,1 C:6377 R:3824
+behind?,o0 W:5875 R:4287
+behind?,o0 C:6379 R:4291
+waits?,o1,2,3 W:5096 P:6041 R:2487
+waits?,o1,2,3 W:5096 P:6041 R:2488
+behind?,o1,2,3 C:6041 W:5879 R:2492
+early?,o1,2,3 C:6041 R:2490 T:6504
+waits?,o1,2 W:6314 P:6505 R:2583
+waits?,o1,2 W:6314 P:6505 R:2584
+behind?,o1,2 C:6505 W:5884 R:1322
+early?,o1,2 C:6505 R:2585 T:6506
+waits?,o1,2 W:6314 P:6505 R:2586
+behind?,o1,2 C:6387 R:2596
+waits?,o1 W:6316 P:6507 R:2808
+waits?,o1 W:6316 P:6507 R:2812
+behind?,o1 C:6507 W:5891 R:2826
+early?,o1 C:6507 R:2814 T:6508
+waits?,o1 W:6316 P:6507 R:2815
+behind?,o1 C:6393 R:2831
+waits?,o1 W:6316 P:6507 R:2816
+waits?,o1 W:6316 P:6507 R:3263
+waits?,o1 W:6316 P:6507 R:3264
+early?,o1 C:6507 R:3265 T:6508
+waits?,o1 W:6316 P:6507 R:3273
+waits?,o1 W:6316 P:6507 R:3278
+waits?,o2 W:5867 D:6509 R:1910
+waits?,o2 C:6510 W:5066 P:6013 R:1912
+waits?,o2 C:6509 P:6511 R:1913
+waits?,o2 C:6512 W:5066 P:6013 R:1914
+early?,o2 C:6013 R:1915 T:6016
+behind?,o2,3,4 W:6071 R:3434
+behind?,o2,3 W:6073 R:1828
+behind?,o2,3 C:6409 R:3472
+behind?,o2 W:6078 R:2131
+behind?,o2 C:6411 R:3571
+waits?,o3 W:5639 P:6284 R:2598
+waits?,o3 W:5639 P:6284 R:2599
+early?,o3 C:6284 R:2600 T:6285
+waits?,o4 W:4445 P:5479 R:4334
+behind?,o4 C:5479 R:4336
+waits?,o4 D:6513 R:4337
+waits?,o4 C:6513 P:6514 R:4338
+waits? P:3427
+behind?,3,o3 C:4520 R:4333
+waits?,3,o4 P:5529 R:3287
+waits?,3,o4 P:5529 R:5366
+behind?,3,o4 C:5529 R:5368
+waits?,o3 W:4464 P:5490 R:4346
+waits?,o3 W:4464 P:5490 R:4347
+early?,o3 C:5490 R:4348 T:5491
+waits?,o3 D:6515 R:4352
+waits?,o3 C:6516 P:3450 R:4353
+waits?,o3 C:6515 P:6517 R:4354
+behind?,o3 C:3450 R:4359
+waits? P:3435
+waits? P:6117
+behind?,2,3,o3 C:4667 R:4333
+waits?,2,3,o4 P:5620 R:3287
+waits?,2,3,o4 P:5620 R:5366
+behind?,2,3,o4 C:5620 R:5368
+behind?,2,o2,3 C:4676 R:4333
+behind?,2,o2 C:4681 R:4345
+waits?,2,o3,4 P:5627 R:3287
+waits?,2,o3 P:5629 R:3289
+waits?,2,o3 P:5629 R:3290
+early?,2,o3 C:5629 R:3291 T:6518
+waits?,2,o3 P:5629 R:5381
+waits?,2,o3 P:5629 R:5382
+early?,2,o3 C:5629 R:5383 T:6518
+waits?,o2 W:4538 P:5537 R:4371
+waits?,o2 W:4538 P:5537 R:4372
+early?,o2 C:5537 R:4373 T:5538
+waits?,o2 W:4538 P:5537 R:4374
+waits?,o2 D:6519 R:4380
+waits?,o2 C:6520 P:3524 R:4381
+waits?,o2 C:6519 P:6521 R:4382
+waits?,o2 C:6522 P:3524 R:4383
+early?,o2 C:3524 R:4384 T:5521
+waits? P:3476
+waits? P:3479
+waits? P:6155
+behind?,1,o3 C:4989 R:4333
+waits?,1,o4 P:4985 R:5366
+behind?,1,o4 C:4985 R:5368
+behind?,1,2,o2 C:4996 R:4345
+waits?,1,2,o3 P:5831 R:3289
+waits?,1,2,o3 P:5831 R:3290
+early?,1,2,o3 C:5831 R:3291 T:6523
+waits?,1,2,o3 P:5831 R:5381
+waits?,1,2,o3 P:5831 R:5382
+early?,1,2,o3 C:5831 R:5383 T:6523
+behind?,1,o1,2 C:5012 R:4345
+behind?,1,o1 C:5018 R:4370
+waits?,1,o2,3 P:5842 R:3289
+waits?,1,o2,3 P:5842 R:3290
+early?,1,o2,3 C:5842 R:3291 T:6524
+waits?,1,o2 P:5847 R:3306
+waits?,1,o2 P:5847 R:3307
+early?,1,o2 C:5847 R:3308 T:6525
+waits?,1,o2 P:5847 R:3309
+behind?,1,o2 C:5033 R:3311
+waits?,1,o2 P:5847 R:5413
+waits?,1,o2 P:5847 R:5414
+early?,1,o2 C:5847 R:5415 T:6525
+waits?,1,o2 P:5847 R:5416
+waits?,o1 W:4721 P:5646 R:4415
+waits?,o1 W:4721 P:5646 R:4416
+early?,o1 C:5646 R:4417 T:5647
+waits?,o1 W:4721 P:5646 R:4418
+waits?,o1 W:4721 P:5646 R:4419
+waits?,o1 D:6526 R:4428
+waits?,o1 C:6527 P:3699 R:4429
+waits?,o1 C:6526 P:6528 R:4430
+waits?,o1 C:6529 P:3699 R:4431
+early?,o1 C:3699 R:4432 T:5612
+waits?,o1 C:6530 P:3699 R:4433
+waits? P:1730
+behind?,3,o4 W:6229 R:3434
+behind?,2,3,o4 W:6253 R:3434
+behind?,2,o3,4 W:6254 R:3434
+behind?,2,o3 W:6255 R:1828
+behind?,2,o3 C:6498 R:3472
+behind?,1,2,o3 C:5962 R:3472
+behind?,1,o2,3 C:5982 R:3472
+behind?,1,o2 W:6311 R:2131
+behind?,1,o2 C:6502 R:3571
+behind?,o1,2,3 C:6041 R:3472
+behind?,o1,2 W:6314 R:2131
+behind?,o1,2 C:6505 R:3571
+behind?,o1 W:6316 R:3820
+behind?,o1 C:6507 R:3824
+waits?,o2 W:5867 P:6371 R:2836
+waits?,o2 W:5867 P:6371 R:2841
+early?,o2 C:6371 R:2843 T:6372
+waits?,o2 W:5867 P:6371 R:2844
+waits?,o4 P:4445 R:5366
+behind?,o4 C:4445 R:5368
+waits?,o3 P:4464 R:5381
+waits?,o3 P:4464 R:5382
+early?,o3 C:4464 R:5383 T:6219
+behind?,2,o3 C:5629 R:4333
+waits?,o2 P:4538 R:5413
+waits?,o2 P:4538 R:5414
+early?,o2 C:4538 R:5415 T:6228
+waits?,o2 P:4538 R:5416
+behind?,1,2,o3 C:5831 R:4333
+behind?,1,o2,3 C:5842 R:4333
+behind?,1,o2 C:5847 R:4345
+waits?,o1 P:4721 R:5465
+waits?,o1 P:4721 R:5466
+early?,o1 C:4721 R:5467 T:6252
+waits?,o1 P:4721 R:5468
+waits?,o1 P:4721 R:5469

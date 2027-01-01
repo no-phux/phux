@@ -47,10 +47,15 @@ macro_rules! records {
 }
 pub(super) use records;
 
-/// `record` as text [`read`] accepts.
-pub(super) fn write<T: Record>(record: &T) -> Result<Vec<u8>, Fault> {
+/// `record`, which has the JSON of a `T`, as text.
+///
+/// Only its length is checked. Whoever reads it checks the rest, and has to,
+/// whoever wrote it.
+pub(super) fn write<T: Record>(record: &impl Serialize) -> Result<Vec<u8>, Fault> {
     let bytes = serde_json::to_vec(record).map_err(|e| fault::<T>(&e))?;
-    check::<T>(&bytes)?;
+    if bytes.len() > T::MAX_BYTES {
+        return Err(Fault::Long(T::NAME));
+    }
     Ok(bytes)
 }
 

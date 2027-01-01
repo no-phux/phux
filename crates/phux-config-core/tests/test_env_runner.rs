@@ -70,7 +70,7 @@ fn a_test_binary_loses_production_addresses_and_keeps_test_knobs() {
             ("PHUX_SOMETHING_ADDED_LATER", "1"),
             ("PHUX_DESKTOP_DEV_SOCKET", "/tmp/phux-prod/phux.sock"),
             ("PHUX_AUTO_SPAWN_EXIT_AFTER_IDLE", "600"),
-            ("PHUX_TEST_MCP_BIN", "/kept"),
+            ("PHUX_TEST_BIN", "/kept"),
             ("MY_PHUX_THING", "kept"),
         ],
     ));
@@ -84,7 +84,7 @@ fn a_test_binary_loses_production_addresses_and_keeps_test_knobs() {
     }
     for kept in [
         "PHUX_AUTO_SPAWN_EXIT_AFTER_IDLE=600",
-        "PHUX_TEST_MCP_BIN=/kept",
+        "PHUX_TEST_BIN=/kept",
         "MY_PHUX_THING=kept",
     ] {
         assert!(env.contains(kept), "{kept} was removed:\n{env}");

@@ -1,6 +1,6 @@
 //! QUIC transport ([ADR-0007]): the identical length-prefixed phux frames
 //! (`docs/protocol.md#framing`) over one bidirectional QUIC stream per
-//! connection, plus the per-Terminal stream multiplexer.
+//! connection.
 //!
 //! TLS 1.3 is intrinsic to QUIC. Routable consumers authenticate with a
 //! bearer-token **preamble** (`len: u32 BE` + token) as the first bytes of
@@ -12,13 +12,11 @@
 use std::io;
 use std::net::SocketAddr;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use bytes::BytesMut;
 use phux_dial::window::{SendWindow, TrackedSend};
 use phux_protocol::policy::{PeerIdentity, TransportType};
-use phux_protocol::wire::framing;
 use tokio::io::AsyncWriteExt;
 use tracing::{debug, warn};
 
@@ -44,7 +42,7 @@ const MAX_CONCURRENT_BIDI_STREAMS: u64 = 128;
 /// stalled peer frees its admission slot.
 const ADMISSION_DEADLINE: Duration = super::HANDSHAKE_DEADLINE;
 
-type QuicAccepted = (QuicMuxReader, QuicWriter, crate::auth::ConnectionIdentity);
+type QuicAccepted = (QuicReader, QuicWriter, crate::auth::ConnectionIdentity);
 
 /// A QUIC listener: a quinn endpoint bound to a UDP socket.
 pub(crate) struct QuicListener {
@@ -74,8 +72,7 @@ pub(crate) enum QuicAdmission {
     Open,
     /// A bearer token from the pairing store (ADR-0031).
     Store(Arc<crate::auth::ReloadingTokenStore>),
-    /// Only the token this listener was opened with (`OPEN_LISTENER`,
-    /// ADR-0120); pairing-store tokens are refused.
+    /// Only the token this listener was opened with (ADR-0120); pairing-store tokens are refused.
     Listener(Arc<crate::auth::ListenerToken>),
 }
 
@@ -258,8 +255,10 @@ impl FrameReader for QuicReader {
         self.frames.read_frame_capped(&mut self.recv, max_len).await
     }
 
-    fn frame_waiting(&self) -> bool {
-        self.frames.frame_waiting()
+    async fn drain(&mut self) {
+        self.frames = super::FrameAssembler::default();
+        let mut lost = [0; 4096];
+        while let Ok(Some(_)) = self.recv.read(&mut lost).await {}
     }
 }
 
@@ -269,63 +268,21 @@ impl FrameReader for QuicReader {
 pub(crate) struct QuicWriter {
     send: TrackedSend<quinn::SendStream>,
     finished: bool,
-    diagnostics: crate::stream_diagnostics::StreamRegistration,
 }
 
 impl QuicWriter {
     /// Wrap one already-authenticated send stream. `window` belongs to the
     /// connection: build it once and clone it per stream.
-    pub(crate) fn from_stream(send: quinn::SendStream, window: SendWindow) -> Self {
-        Self::with_lane(send, window, crate::stream_diagnostics::StreamLane::Control)
-    }
-
-    pub(crate) fn from_terminal_stream(send: quinn::SendStream, window: SendWindow) -> Self {
-        Self::with_lane(
-            send,
-            window,
-            crate::stream_diagnostics::StreamLane::Terminal,
-        )
-    }
-
-    fn with_lane(
-        send: quinn::SendStream,
-        window: SendWindow,
-        lane: crate::stream_diagnostics::StreamLane,
-    ) -> Self {
-        use std::hash::BuildHasher;
-        // Quinn's stable id is address-derived; hash it with a process-random
-        // key so snapshots correlate streams without exposing an address.
-        static IDS: std::sync::OnceLock<std::collections::hash_map::RandomState> =
-            std::sync::OnceLock::new();
-        let connection_id = IDS
-            .get_or_init(std::collections::hash_map::RandomState::new)
-            .hash_one(window.connection().stable_id());
-        let diagnostics =
-            crate::stream_diagnostics::register(crate::stream_diagnostics::StreamContext {
-                connection_id,
-                stream_id: u64::from(send.id()),
-                lane,
-            });
-        diagnostics.tracker().set_active(true);
+    pub(crate) const fn from_stream(send: quinn::SendStream, window: SendWindow) -> Self {
         Self {
             send: TrackedSend::new(send, window),
             finished: false,
-            diagnostics,
         }
-    }
-
-    pub(crate) fn diagnostic_tracker(&self) -> crate::stream_diagnostics::StreamTracker {
-        self.diagnostics.tracker()
     }
 }
 
 impl FrameWriter for QuicWriter {
-    fn stream_tracker(&self) -> Option<crate::stream_diagnostics::StreamTracker> {
-        Some(self.diagnostic_tracker())
-    }
-
     async fn write_frame(&mut self, frame: &[u8]) -> io::Result<()> {
-        let _write = self.diagnostics.tracker().begin_write();
         self.send.write_all(frame).await
     }
 
@@ -333,7 +290,6 @@ impl FrameWriter for QuicWriter {
     /// their own length prefix, so the bytes are identical and a burst costs
     /// one write instead of one per frame.
     async fn write_frames(&mut self, batch: &mut BytesMut, _ends: &[usize]) -> io::Result<()> {
-        let _write = self.diagnostics.tracker().begin_write();
         self.send.write_all(batch).await
     }
 
@@ -359,15 +315,11 @@ impl Drop for QuicWriter {
 }
 
 impl Incoming for QuicListener {
-    type Reader = QuicMuxReader;
+    type Reader = QuicReader;
     type Writer = QuicWriter;
 
     fn transport_type(&self) -> TransportType {
         TransportType::Quic
-    }
-
-    fn supports_quic_streams(&self) -> bool {
-        true
     }
 
     /// One endpoint multiplexes many connections, so a failed or refused
@@ -403,22 +355,16 @@ impl Incoming for QuicListener {
             .await
     }
 
-    fn max_connections(&self) -> Option<usize> {
-        matches!(self.admission, QuicAdmission::Open).then_some(super::ANONYMOUS_MAX_CONNECTIONS)
-    }
-
     fn kind(&self) -> &'static str {
         "quic"
     }
 }
 
 pub mod admission;
-pub mod mux;
 pub mod streams;
 
 use admission::admit_connection;
-pub(crate) use mux::*;
-pub(crate) use streams::*;
+use streams::read_exact_quic;
 
 mod enroll;
 mod replies;

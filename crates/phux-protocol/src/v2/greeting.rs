@@ -23,6 +23,25 @@ pub const VERSION: Version = Version {
     patch: 0,
 };
 
+/// Of `HELLO_OK`'s `features`: input `for_reader` goes in only while that
+/// program reads there. A server that does not say so would pass over the field
+/// and type, so it is not to be sent there.
+pub const FOR_READER: &str = "for_reader";
+
+/// Of `HELLO_OK`'s `features`: the same for the `run` that input is for.
+pub const FOR_RUN: &str = "for_run";
+
+/// Of `HELLO_OK`'s `features`: a terminal on this server takes
+/// [`Asked::link`](super::terminal::Asked::link). One that does not say so
+/// would pass over the link and ask a plain question.
+///
+/// Of `HELLO`'s `features`: this client can open a web page for the person at
+/// it, and shows them the questions of every session it may see. So it can be
+/// asked whichever session it shows.
+/// [`ClientLine::features`](super::ClientLine::features) then says so to whoever
+/// wants to ask, unless nobody at it may answer.
+pub const OPEN_LINK: &str = "open_link";
+
 const HELLO: u8 = 0x01;
 
 /// The 1.x capability record in every 2.0 `HELLO`: what a 1.x client that
@@ -59,6 +78,8 @@ impl Hello {
             shared: None,
             features: None,
             max_chunk_bytes: None,
+            only_looks: None,
+            within: None,
         }
     }
 

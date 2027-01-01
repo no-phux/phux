@@ -15,7 +15,7 @@ use std::time::Duration;
 use phux_dial::{CertTrust, DialError, QuicDial};
 
 use super::super::Incoming as _;
-use super::{QuicAdmission, QuicListener};
+use super::QuicListener;
 use crate::workload::WorkloadPaths;
 
 /// A server state directory: the workload CA and the server's own pair.
@@ -42,11 +42,13 @@ impl State {
 
     /// A listener presenting the pair as it is on disk now (a restart).
     fn listener(&self) -> (QuicListener, SocketAddr) {
-        let listener = QuicListener::with_admission(
+        let listener = QuicListener::from_pem_with_client_ca_and_registry(
             "127.0.0.1:0".parse().unwrap(),
             &self.cert,
             &self.key,
-            QuicAdmission::Open,
+            None,
+            None,
+            None,
             None,
         )
         .unwrap();

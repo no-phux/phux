@@ -25,7 +25,6 @@ pub(super) struct TerminalProcess {
     pub(super) last_output_at: Cell<Option<std::time::Instant>>,
     pub(super) prompt: super::effects::PromptTracker,
     pub(super) child_start_ms: Option<u64>,
-    pub(super) released_child_pid: Option<i32>,
     pub(super) exit: Option<phux_core::process::ProcessExit>,
     pub(super) lifecycle: phux_protocol::wire::frame::ResourceLifecycle,
     pub(super) hangup: HangupPolicy,

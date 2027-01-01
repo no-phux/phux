@@ -61,7 +61,7 @@ fn hub_flag_reaches_direct_units_and_restore_wrapper() {
 
     plan.restore = Some(PathBuf::from("/home/u/archive.json"));
     let script = render_wrapper_script(&plan);
-    assert!(script.contains("\"$phux\" server --hub --autosave \"$archive\" &"));
+    assert!(script.contains("\"$phux\" server --hub &"));
     // The generated wrapper is already current for the `--hub` patcher.
     assert!(matches!(ensure_hub_in_wrapper(&script), HubEnsure::Current));
 }
@@ -218,16 +218,15 @@ fn socket_override_reaches_both_units_and_the_wrapper() {
     );
 }
 
-/// The server autosaves and restores the archive itself; the
-/// wrapper only adds the final save on stop.
+/// The server keeps its sessions itself; the archive is written on stop.
 #[test]
-fn wrapper_autosaves_through_the_server_and_saves_on_term() {
+fn wrapper_saves_on_term() {
     let mut plan = plan();
     plan.restore = Some(PathBuf::from("/home/u/archive.json"));
     let script = render_wrapper_script(&plan);
     assert!(script.starts_with("#!/bin/sh\n"));
     assert!(script.contains("archive='/home/u/archive.json'"));
-    assert!(script.contains("\"$phux\" server --autosave \"$archive\" &"));
+    assert!(script.contains("\"$phux\" server &"));
     assert!(script.contains("trap 'save;"), "must save on stop");
     assert!(script.contains("TERM INT"));
     assert!(script.contains("archive export --output \"$archive\""));

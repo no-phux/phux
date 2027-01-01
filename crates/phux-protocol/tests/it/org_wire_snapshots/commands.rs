@@ -5,8 +5,8 @@ use super::{
 };
 use phux_protocol::ids::{IdempotencyKey, ResourceKind};
 use phux_protocol::wire::frame::{
-    Command, CreatePlacement, ExitPolicy, FrameKind, LaunchMode, MoveItem, OrgFilter,
-    RecordRevision, SessionLifetime, TerminateMode,
+    Command, CreatePlacement, ExitPolicy, FrameKind, LaunchMode, OrgFilter, RecordRevision,
+    SessionLifetime, TerminateMode,
 };
 
 #[allow(
@@ -50,30 +50,6 @@ pub(super) fn command_fixtures() -> Vec<(&'static str, FrameKind)> {
                 operation: op(),
                 session: session(),
                 name: "play".to_owned(),
-            }),
-        ),
-        (
-            "snap_org_session_set_project",
-            command(Command::SessionSetProject {
-                operation: op(),
-                session: session(),
-                project: Some("phux".to_owned()),
-            }),
-        ),
-        (
-            "snap_org_session_clear_project",
-            command(Command::SessionSetProject {
-                operation: op(),
-                session: session(),
-                project: None,
-            }),
-        ),
-        (
-            "snap_org_session_set_lifetime",
-            command(Command::SessionSetLifetime {
-                operation: op(),
-                session: session(),
-                lifetime: SessionLifetime::Persistent,
             }),
         ),
         (
@@ -144,19 +120,6 @@ pub(super) fn command_fixtures() -> Vec<(&'static str, FrameKind)> {
             }),
         ),
         (
-            "snap_org_resource_move_many",
-            command(Command::ResourceMoveMany {
-                operation: op(),
-                items: vec![MoveItem {
-                    resource: resource(),
-                    from: session(),
-                    from_expected: rev(4),
-                }],
-                to: other_session(),
-                to_expected: rev(7),
-            }),
-        ),
-        (
             "snap_org_resource_rename",
             command(Command::ResourceRename {
                 operation: op(),
@@ -186,10 +149,6 @@ pub(super) fn command_fixtures() -> Vec<(&'static str, FrameKind)> {
                 resource: resource(),
                 expected: rev(2),
             }),
-        ),
-        (
-            "snap_org_inbox_resolve",
-            command(Command::intake_resolve(op(), session(), rev(4))),
         ),
         (
             "snap_org_organization_undo",
@@ -225,21 +184,6 @@ pub(super) fn command_fixtures() -> Vec<(&'static str, FrameKind)> {
                 arrangement: arrangement(),
                 group: [7; 16],
                 locked: true,
-            }),
-        ),
-        (
-            "snap_org_delegate_agent",
-            command(Command::DelegateAgent {
-                operation: op(),
-                session: session(),
-                ttl_secs: 3600,
-            }),
-        ),
-        (
-            "snap_org_revoke_delegation",
-            command(Command::RevokeDelegation {
-                operation: op(),
-                credential_id: "delegated:0f0f".to_owned(),
             }),
         ),
     ]

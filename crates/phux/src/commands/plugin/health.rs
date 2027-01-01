@@ -10,6 +10,7 @@ use phux_plugin::catalog::{CatalogRow, CatalogSnapshot, CatalogStatus};
 use phux_plugin::health::{HealthFact, HealthReport};
 
 use super::{PackageEvidence, observe_packages};
+use crate::human::printable;
 
 struct Inspection {
     source: CatalogSnapshot,
@@ -32,7 +33,11 @@ pub(super) fn run(
             if json {
                 return print_json(&inspection);
             }
-            print_text(&inspection, inspect);
+            if inspect {
+                print_text(&inspection);
+            } else {
+                print_list(&inspection);
+            }
             ExitCode::SUCCESS
         }
         Err(error) => super::fail(json, &error),
@@ -44,7 +49,7 @@ fn load(socket: Option<PathBuf>) -> Result<Inspection, String> {
     let source = CatalogSnapshot::from_entries(&path, &config.plugins, 0);
     let packages = observe_packages(&source);
     let owner = packages.as_ref().ok().map(PackageEvidence::as_observation);
-    let observation = observe_local(&source, socket);
+    let observation = observe_local(&source, socket)?;
     let report =
         phux_plugin::health::project_health(&source, owner.as_ref(), None, Some(&observation))
             .map_err(|err| err.to_string())?;
@@ -55,22 +60,23 @@ fn load(socket: Option<PathBuf>) -> Result<Inspection, String> {
         report,
     })
 }
-fn observe_local(source: &CatalogSnapshot, socket: Option<PathBuf>) -> Observation {
-    let state = phux_config::instance::state_dir();
+fn observe_local(source: &CatalogSnapshot, socket: Option<PathBuf>) -> Result<Observation, String> {
     if socket.is_none() && remote_transport_selected() {
-        return activation::read_observation(&state, None);
+        let state = phux_config::instance::state_dir();
+        return Ok(activation::read_observation(&state, None));
     }
     let socket = socket.unwrap_or_else(phux_config::socket::default_socket_path);
+    let state = super::state_beside(&socket)?;
     if phux_config::socket::refuse_dev_on_production(&socket).is_err() {
-        return activation::read_observation(&state, None);
+        return Ok(activation::read_observation(&state, None));
     }
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build();
-    runtime.map_or_else(
+    Ok(runtime.map_or_else(
         |_| activation::read_observation(&state, None),
         |runtime| runtime.block_on(observe(&state, &socket, source)),
-    )
+    ))
 }
 fn remote_transport_selected() -> bool {
     ["PHUX_WS_ADDR", "PHUX_QUIC_ADDR"]
@@ -85,27 +91,19 @@ pub(in crate::commands) async fn observe(
     socket: &Path,
     source: &CatalogSnapshot,
 ) -> Observation {
-    let connection = tokio::time::timeout(
-        Duration::from_secs(2),
-        phux_client::attach::connection::Connection::connect(socket),
-    )
-    .await;
-    let Ok(Ok(connection)) = connection else {
+    let link = phux_client::blocks::Link::connect(socket, "phux");
+    let Ok(Ok(link)) = tokio::time::timeout(Duration::from_secs(2), link).await else {
         return activation::read_observation(state, None);
     };
-    let Some(incarnation) = connection.server_id() else {
-        return activation::read_observation(state, None);
+    let server = link.server();
+    // It stays connected while the file is read.
+    let observer = LiveObserver {
+        socket,
+        server_incarnation: server.as_bytes(),
+        peer_pid: link.server_pid(),
+        source,
     };
-    // The negotiated local connection remains alive throughout the shared read.
-    activation::read_observation(
-        state,
-        Some(&LiveObserver {
-            socket,
-            server_incarnation: incarnation,
-            peer_pid: connection.peer_pid(),
-            source,
-        }),
-    )
+    activation::read_observation(state, Some(&observer))
 }
 fn select(inspection: &mut Inspection, name: Option<&str>) -> Result<(), String> {
     let Some(name) = name else {
@@ -185,18 +183,42 @@ fn manifest_for_row<'a>(
         .find(|manifest| Some(&manifest.id) == row.plugin_id.as_ref())
 }
 
-fn print_text(inspection: &Inspection, inspect: bool) {
+fn print_list(inspection: &Inspection) {
     if inspection.report.plugins.is_empty() {
         outln!("No plugins configured. Install one with `phux plugin install SOURCE`.");
     }
+    let mut rows = inspection.source.rows.iter();
     for plugin in &inspection.report.plugins {
-        print_plugin(plugin, inspect);
+        let row = rows
+            .find(|row| row.manifest_path == plugin.manifest_path && row.enabled == plugin.enabled);
+        let manifest = row.and_then(|row| manifest_for_row(inspection, row));
+        for line in super::listing::lines(plugin, row, manifest) {
+            outln!("{}", printable(&line));
+        }
+    }
+    match &inspection.packages {
+        Ok(owner) => {
+            for diagnostic in &owner.diagnostics {
+                outln!("{}", printable(diagnostic));
+            }
+        }
+        Err(error) => outln!(
+            "the installed packages cannot be read: {}",
+            printable(error)
+        ),
+    }
+    for error in &inspection.report.errors {
+        outln!("{}", printable(error));
+    }
+}
+
+fn print_text(inspection: &Inspection) {
+    for plugin in &inspection.report.plugins {
+        print_plugin(plugin);
     }
     print_fact("frontend", &inspection.report.frontend);
     print_server(&inspection.report);
-    if inspect {
-        print_server_records(&inspection.report);
-    }
+    print_server_records(&inspection.report);
     if let Err(error) = &inspection.packages {
         outln!("package observer unknown: {}", encoded(error));
     }
@@ -209,7 +231,7 @@ fn print_text(inspection: &Inspection, inspect: bool) {
         outln!("health error: {}", encoded(error));
     }
 }
-fn print_plugin(plugin: &phux_plugin::health::PluginHealth, inspect: bool) {
+fn print_plugin(plugin: &phux_plugin::health::PluginHealth) {
     let id = plugin.plugin_id.as_deref().unwrap_or("<unresolved>");
     let version = plugin.version.value.as_deref().unwrap_or("version unknown");
     outln!(
@@ -225,9 +247,7 @@ fn print_plugin(plugin: &phux_plugin::health::PluginHealth, inspect: bool) {
     );
     print_fact("package", &plugin.package);
     print_fact("package version", &plugin.package_version);
-    if inspect {
-        print_details(plugin);
-    }
+    print_details(plugin);
     for runtime in &plugin.runtime {
         outln!(
             "  runtime {}:{}",
@@ -235,8 +255,7 @@ fn print_plugin(plugin: &phux_plugin::health::PluginHealth, inspect: bool) {
             encoded(&runtime.entry_id)
         );
         print_fact("runtime activation", &runtime.activation);
-        if inspect
-            && runtime.kind == "startup"
+        if runtime.kind == "startup"
             && let Some(id) = &plugin.plugin_id
         {
             let target = format!("{id}/{}", runtime.entry_id);

@@ -52,6 +52,7 @@ fn a_run_says_how_it_ended_when_its_block_goes_with_it() {
         block: shell,
         run,
         outcome: how.clone(),
+        why: None,
     });
     assert!(told(&done.transition.events, &how).0.is_some());
 
@@ -133,6 +134,7 @@ fn an_id_is_forgotten_when_nobody_can_miss_it() {
         block: blocks[3],
         run: phux_core::block::RunId::FIRST,
         outcome: Outcome::Finished { ok: true },
+        why: None,
     });
     // Ended with what it was bound to, and still to be stopped.
     let lead = host.block(new_tab(session));

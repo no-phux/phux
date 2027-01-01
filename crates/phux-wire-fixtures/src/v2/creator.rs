@@ -3,21 +3,21 @@
 use phux_protocol::v2::creator::{
     AnnounceBlock, Announcement, AnswerGiven, AnswerTaken, Asked, BlockInput, BlockResize,
     ClosedHere, Credit, Cut, CutWhy, Ended, InputTaken, InputVerdict, Keep, ListDone, LogOutput,
-    Lost, MethodCall, MethodRead, MethodResult, NotKnown, NotTaken, Ready, Rebind, Register,
-    Released, Replaced, Reported, RequestFailed, Review, Reviewed, RunAnswered, RunResumed, Save,
-    Saved, SnapshotOutput, Start, StartFailed, Started, StatusChanged, Stop, StreamOutput, Unasked,
-    View, Withdraw, WithdrawExternal,
+    Lost, MethodCall, MethodRead, MethodResult, NotKnown, NotTaken, OutputWatched, Ready, Rebind,
+    Register, Released, Replaced, Reported, RequestFailed, Review, Reviewed, RunAnswered,
+    RunResumed, Save, Saved, SnapshotOutput, Start, StartFailed, Started, StatusChanged, Stop,
+    StreamOutput, Unasked, View, Withdraw, WithdrawExternal,
 };
 use phux_protocol::v2::{
     Act, BlockKey, CreatorGeneration, Failure, FromCreator, RunId, Secret, Stamp, ToCreator,
-    Verdict, Written,
+    Verdict,
 };
 use serde_json::{Value, json};
 
 use super::blocks::{OPERATION, SERVER, facts, outcomes};
 use super::client::{SIZE, data, opaque};
 use super::live::{ACTIVITIES, status};
-use super::{HOST, block, here, read, sample};
+use super::{HOST, block, here, read, sample, written};
 
 const GENERATION: CreatorGeneration = CreatorGeneration(4);
 const BLOCK: BlockKey = block(1);
@@ -40,6 +40,7 @@ pub(super) fn declaration() -> Value {
     let method = |effect, repeat| {
         json!({
             "name": "wipe", "effect": effect, "need": need("page"), "drives": true,
+            "names": {"arg": "block", "need": need("window"), "ties": true}, "on_session": true,
             "args_schema": "{}", "result_schema": "{}", "repeat": repeat, "timeout_ms": 5000,
         })
     };
@@ -54,7 +55,8 @@ pub(super) fn declaration() -> Value {
             ],
             "methods": [method("read", "safe"), method("write", "once"), method("dangerous", "once")],
             "events": [{"name": "wiped", "need": need("page"), "schema": "{}"}],
-            "input": ["acme.stroke/1"], "size": unit, "facts": facts("creator"),
+            "input": ["acme.stroke/1"], "input_need": need("page"), "size": unit, "uses_ssh_keys": true, "knows_reader": true,
+            "facts": facts("creator"),
         })
     };
     json!({
@@ -138,7 +140,10 @@ pub(super) fn records() -> Vec<(&'static str, Vec<Value>)> {
         ),
         (
             "StartSummary",
-            vec![json!({"argv": ["cat"], "directory": "/work", "env_names": ["PATH"]})],
+            vec![
+                json!({"argv": ["cat"], "directory": "/work", "env_names": ["PATH"]}),
+                json!({"argv": ["cat"], "directory": null, "env_names": [], "note": "Anew.", "whole": "Anew, with all of it."}),
+            ],
         ),
     ]
 }
@@ -164,11 +169,10 @@ macro_rules! about {
 }
 
 fn about_runs() -> Vec<FromCreator> {
-    let declaration = Written::new(&read(declaration()));
     vec![
         Register {
             request_id: 1,
-            declaration: declaration.unwrap_or_else(|fault| panic!("{fault}")),
+            declaration: written(declaration()),
             proof: Some(Secret([9; 32])),
         }
         .into(),
@@ -349,8 +353,16 @@ fn told() -> Vec<ToCreator> {
             bytes: data(),
             operation: Some(OPERATION),
             quiet_ms: Some(1000),
+            for_reader: Some("claude".to_owned()),
         }),
-        about!(BlockResize { size: SIZE }),
+        about!(BlockResize {
+            size: SIZE,
+            scale: Some(200),
+        }),
+        about!(OutputWatched {
+            output: "screen".to_owned(),
+            watched: true,
+        }),
         Credit {
             generation: GENERATION,
             bytes: 65536,
@@ -387,6 +399,7 @@ fn asked() -> Vec<ToCreator> {
             contributed: Some(sample("Contributed", 0)),
             socket: Some(data()),
             token: Some(Secret([9; 32])),
+            scale: Some(200),
         }),
         MethodRead {
             request_id: 5,
@@ -430,6 +443,7 @@ fn asked() -> Vec<ToCreator> {
             generation: GENERATION,
             flavor: read("wide".into()),
             options: opaque(),
+            saved: Some(opaque().into()),
         }
         .into(),
     ]

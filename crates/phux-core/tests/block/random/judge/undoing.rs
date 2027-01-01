@@ -22,6 +22,7 @@ pub fn session(row: &Session) -> impl PartialEq + std::fmt::Debug + use<> {
         row.name.clone(),
         row.lifetime,
         row.awaiting,
+        row.place,
         row.tabs.clone(),
         row.attrs.project_link.clone(),
     )
@@ -32,6 +33,7 @@ pub fn give_session(then: &Session, left: &Session, to: &mut Session) {
     give_back(&then.name, &left.name, &mut to.name);
     give_back(&then.lifetime, &left.lifetime, &mut to.lifetime);
     give_back(&then.awaiting, &left.awaiting, &mut to.awaiting);
+    give_back(&then.place, &left.place, &mut to.place);
     let project = &mut to.attrs.known.project_link;
     give_back(&then.attrs.project_link, &left.attrs.project_link, project);
 }

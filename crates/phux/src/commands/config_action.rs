@@ -155,6 +155,56 @@ pub(crate) enum ConfigAction {
         json: bool,
     },
 
+    /// List every setting with its value and the file that set it
+    ///
+    /// One row for each scalar setting and theme colour, as the terminal
+    /// UI's Settings page shows them. `--json` adds what each one does, the
+    /// values it accepts, its shipped default, and when a change applies.
+    /// Tables and lists, such as key bindings, are not here: edit the file.
+    Settings {
+        /// Print JSON instead of text (`phux help json`).
+        #[usage(long)]
+        json: bool,
+    },
+
+    /// Write one setting to your config file
+    ///
+    /// Checks VALUE against the setting and changes nothing when it does not
+    /// fit. Everything else in the file stays as it is, comments included.
+    /// Your file is the top layer, so the new value wins over an `extends`
+    /// layer. Run `phux config reload` for running clients to apply it.
+    #[usage(
+        example = "phux config set sidebar.width 32",
+        example = "phux config set defaults.shell /bin/zsh",
+        example = "phux config set voice.transcriber 'whisper --stdin'"
+    )]
+    Set {
+        /// The setting, as `phux config settings` prints it.
+        #[usage(value_name = "KEY")]
+        key: String,
+        /// The new value, after `--` when it starts with a dash. A command is
+        /// one argument, quoted as a shell would read it.
+        #[usage(value_name = "VALUE", allow_negative_numbers)]
+        value: String,
+        /// Print JSON instead of text (`phux help json`).
+        #[usage(long)]
+        json: bool,
+    },
+
+    /// Remove one setting from your config file
+    ///
+    /// The value beneath shows through: an `extends` layer's, else the
+    /// shipped default. The output names it. Layers are never edited.
+    #[usage(example = "phux config unset sidebar.width")]
+    Unset {
+        /// The setting, as `phux config settings` prints it.
+        #[usage(value_name = "KEY")]
+        key: String,
+        /// Print JSON instead of text (`phux help json`).
+        #[usage(long)]
+        json: bool,
+    },
+
     /// List, turn on, or turn off labs: the feature flags all of phux reads
     ///
     /// A lab is a feature that is off (or decided for you) until it is ready.

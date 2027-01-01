@@ -6,37 +6,28 @@ use std::net::SocketAddr;
 use std::time::{Duration, Instant};
 
 use bytes::BytesMut;
-use futures_util::{SinkExt, StreamExt};
+use futures_util::SinkExt;
 use phux_protocol::policy::TransportType;
-use tokio::io::AsyncWriteExt;
 use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::handshake::server::Request;
 use tokio_tungstenite::tungstenite::{Error as WebSocketError, Message};
 
 use phux_protocol::wire::framing::{self, LENGTH_PREFIX_LEN as LENGTH_PREFIX};
 
-use phux_protocol::caps::ClientCapabilities;
-use phux_protocol::wire::frame::{AttachTarget, FrameKind, ViewportInfo};
 use tokio::net::TcpStream;
-use tokio::task::LocalSet;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
-use tokio_util::sync::CancellationToken;
 
-use crate::test_support::TEST_TOKEN;
+use crate::test_support::{TEST_TOKEN, token_store};
 /// One complete framed message: 4-byte length prefix (body = 3) + body.
 const FRAME: [u8; 7] = [0, 0, 0, 3, 0xde, 0xad, 0xbe];
 
-/// A plaintext token-gated listener with one known token. The token file
-/// is returned because the store re-reads it on every connection.
-async fn token_listener() -> (WsListener, SocketAddr, String, tempfile::NamedTempFile) {
-    let file = tempfile::NamedTempFile::new().unwrap();
-    crate::auth::write_test_credential(file.path(), &TEST_TOKEN);
-    let store = crate::auth::ReloadingTokenStore::load(file.path().to_path_buf()).unwrap();
-    let listener = WsListener::loopback_with_tokens(Arc::new(store))
-        .await
-        .unwrap();
+/// A plaintext token-gated listener with one known token. The folder of
+/// `tokens` is returned because the store re-reads it on every connection.
+async fn token_listener() -> (WsListener, SocketAddr, String, tempfile::TempDir) {
+    let (dir, store) = token_store();
+    let listener = WsListener::loopback_with_tokens(store).await.unwrap();
     let addr = listener.local_addr().unwrap();
-    (listener, addr, hex::encode(TEST_TOKEN), file)
+    (listener, addr, hex::encode(TEST_TOKEN), dir)
 }
 
 fn request(addr: SocketAddr) -> Request {
@@ -134,6 +125,6 @@ fn assert_generic_unauthorized(error: WebSocketError) {
 mod admission;
 mod anonymous;
 mod auth;
+mod guests;
 mod mtls;
-mod revocation;
 mod uds;

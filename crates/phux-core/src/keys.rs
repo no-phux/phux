@@ -2,9 +2,8 @@
 //! `u64` counters that version them.
 //!
 //! Keys are minted outside core (the server draws them from the OS RNG) and
-//! handed to [`crate::apply::apply`] through [`FreshKeys`]; core itself never
-//! generates randomness. Live handles ([`crate::SessionId`],
-//! [`crate::ResourceId`]) are a separate family and never appear in records.
+//! handed to what needs one through [`FreshKeys`]; core itself never generates
+//! randomness.
 //!
 //! Text form: lowercase RFC 4648 base32 without padding, 26 characters for
 //! 16 bytes. [`Key16::short`] shortens it to the shortest unique prefix of
@@ -65,6 +64,17 @@ pub fn encode_base32(bytes: &[u8]) -> String {
         out.push(char::from(ALPHABET[usize::from((acc << (5 - bits)) & 31)]));
     }
     out
+}
+
+/// The same text for a key, which is written many hundred times in one read of
+/// a session, without a `String`.
+fn key_text(bytes: [u8; 16]) -> [u8; KEY_TEXT_LEN] {
+    let mut rest = u128::from_be_bytes(bytes);
+    std::array::from_fn(|_| {
+        let [first, ..] = rest.to_be_bytes();
+        rest <<= 5;
+        ALPHABET[usize::from(first >> 3)]
+    })
 }
 
 fn symbol_value(c: char) -> Option<u16> {
@@ -224,7 +234,8 @@ macro_rules! key16 {
 
         impl Serialize for $name {
             fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-                s.serialize_str(&encode_base32(&self.0))
+                let text = key_text(self.0);
+                s.serialize_str(std::str::from_utf8(&text).map_err(serde::ser::Error::custom)?)
             }
         }
 
@@ -341,7 +352,7 @@ counter!(
     LeaseEpoch
 );
 
-/// Source of fresh random keys for [`crate::apply::apply`]. The server
+/// Source of fresh random keys. The server
 /// implements it with the OS RNG; tests use [`SequentialKeys`].
 pub trait FreshKeys {
     /// Sixteen fresh bytes, never returned before.
@@ -382,7 +393,7 @@ mod tests {
     fn base32_round_trips_and_is_canonical() {
         for bytes in [[0_u8; 16], [0xff; 16], *b"0123456789abcdef"] {
             let text = encode_base32(&bytes);
-            assert_eq!(text.len(), KEY_TEXT_LEN);
+            assert_eq!(text.as_bytes(), key_text(bytes));
             assert_eq!(decode_base32::<16>(&text), Ok(bytes));
             assert_eq!(decode_base32::<16>(&text.to_uppercase()), Ok(bytes));
         }

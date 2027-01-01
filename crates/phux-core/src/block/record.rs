@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use super::facts::Facts;
 use super::ids::{Alias, BlockRef, HostKey};
-use super::names::{ExternalId, FlavorRef};
+use super::names::{ExternalId, FlavorRef, TagName};
 use super::open::{Extra, Kept, Opaque, Open};
 use super::party::{ActsFor, Attribution, Reach};
 use super::run::Run;
@@ -22,6 +22,9 @@ pub const MAX_SAVED_BYTES: usize = 1024 * 1024;
 /// Most blocks from one to the last it is bound to in the end, both counted.
 /// Keeps following a binding cheap, whoever made the blocks.
 pub const MAX_BOUND_DEPTH: usize = 64;
+
+/// Most tags on one block. More than that, and finding them stops being cheap.
+pub const MAX_TAGS: usize = 32;
 
 /// Feature names this build understands in a row's `needs`.
 const KNOWN_NEEDS: &[&str] = &[];
@@ -59,6 +62,14 @@ pub struct Block {
     pub made_by: Kept<FlavorRef>,
     /// Its name, if someone gave it one.
     pub name: Option<String>,
+    /// Tags people and programs find it by. Empty is left out. At most
+    /// [`MAX_TAGS`].
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub tags: BTreeSet<TagName>,
+    /// What a person hears of it, whoever made it. Left out while nobody
+    /// changed it.
+    #[serde(default, skip_serializing_if = "Notices::are_on")]
+    pub notices: Open<Notices>,
     /// Set exactly when no tab holds it. Where it *is* placed is written
     /// only in the tab, so the two can't disagree
     /// ([`super::Model::place`]).
@@ -99,6 +110,45 @@ pub struct Block {
     /// Fields this build does not know.
     #[serde(flatten)]
     pub extra: Extra,
+}
+
+/// What a person hears of a block. What it does and asks is not changed by
+/// that, and an approval that waits for the person is always told.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Notices {
+    /// As the person's settings say.
+    #[default]
+    On,
+    /// It is marked and counted, and nothing more: no toast, no sound and no
+    /// notice of the system.
+    UnreadOnly,
+    /// Not even counted.
+    Off,
+}
+
+impl Notices {
+    fn are_on(of: &Open<Self>) -> bool {
+        *of == Open::Known(Self::On)
+    }
+}
+
+impl Block {
+    /// Whether a person may be told of it by a toast, a sound or a notice of
+    /// the system. A word of a newer build doesn't silence it.
+    #[must_use]
+    pub const fn is_told(&self) -> bool {
+        !matches!(
+            self.notices,
+            Open::Known(Notices::UnreadOnly | Notices::Off)
+        )
+    }
+
+    /// Whether it is among what a person sees marked and counted.
+    #[must_use]
+    pub const fn is_counted(&self) -> bool {
+        !matches!(self.notices, Open::Known(Notices::Off))
+    }
 }
 
 /// Which of the things a creator says about a block someone else decided.

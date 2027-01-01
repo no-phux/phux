@@ -207,25 +207,6 @@ mod tests {
         }
     }
 
-    fn entry(name: &str, endpoint: &str, ssh: Option<&str>) -> RemoteEntry {
-        RemoteEntry {
-            index: 0,
-            name: name.to_owned(),
-            endpoint: endpoint.to_owned(),
-            token_file: None,
-            cert_fingerprint: None,
-            tls_server_name: None,
-            session: None,
-            ssh: ssh.map(str::to_owned),
-            direct: None,
-            remote_phux: None,
-            client_cert: None,
-            client_key: None,
-            color: None,
-            paused: false,
-        }
-    }
-
     fn running(peers: Vec<TailnetPeer>) -> Tailnet {
         Tailnet {
             state: TailnetState::Running,
@@ -241,8 +222,8 @@ mod tests {
     fn a_peer_is_registered_by_the_route_that_reaches_it_not_by_name() {
         let mini = peer("mini", "linux", true);
         let entries = [
-            entry("mini", "quic://192.168.1.9:8788", None),
-            entry(
+            RemoteEntry::of_test("mini", "quic://192.168.1.9:8788", None),
+            RemoteEntry::of_test(
                 "lab",
                 "ssh://me@mini.tail9a8b.ts.net",
                 Some("me@mini.tail9a8b.ts.net"),
@@ -254,7 +235,7 @@ mod tests {
             None,
             "same name, other machine"
         );
-        let by_address = [entry("m", "quic://100.70.0.4:8788", None)];
+        let by_address = [RemoteEntry::of_test("m", "quic://100.70.0.4:8788", None)];
         assert_eq!(registered_as(&mini, &by_address), Some("m"));
     }
 

@@ -342,11 +342,17 @@ pub(super) fn add_failure_error(
                     "pick a free port: `phux host add {ssh_host}{role_flag} --quic-port PORT`, \
                      or use the machine over ssh alone: `phux attach --ssh {ssh_host}`"
                 )
-            } else {
+            } else if detail.contains(crate::commands::pair::NO_BOUND_LISTENER) {
                 format!(
                     "update phux there, which keeps its panes: \
                      `phux host add {ssh_host}{role_flag} --install`, \
                      or use the machine over ssh alone: `phux attach --ssh {ssh_host}`"
+                )
+            } else {
+                format!(
+                    "look at the host (`ssh {ssh_host} phux doctor`) and rerun \
+                     `phux host add {ssh_host}{role_flag}`, or use the machine over ssh alone: \
+                     `phux attach --ssh {ssh_host}`"
                 )
             },
         ),

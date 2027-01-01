@@ -1,5 +1,9 @@
-use super::*;
+use phux_client::agent_session::EmitRecord;
 use phux_client::attach::AttachError;
+use phux_client::resource;
+use phux_protocol::ids::ResourceId;
+
+use super::*;
 
 #[test]
 fn data_defaults_to_an_empty_object_and_refuses_non_json() {
@@ -19,41 +23,6 @@ fn data_defaults_to_an_empty_object_and_refuses_non_json() {
         EmitRecord::new("stop", parsed),
         Err(AgentSessionError::RecordInvalid(_))
     ));
-}
-
-/// A `--type` outside the closed set must reach the verb (not die at
-/// argv) so it is refused as the machine-readable `record_invalid`.
-#[test]
-fn an_unknown_record_type_is_a_record_invalid_refusal_not_a_usage_error() {
-    let cli = crate::parse_cli([
-        "phux",
-        "agent",
-        "emit",
-        "@1",
-        "--type",
-        "not_a_type",
-        "--json",
-    ])
-    .expect("an unknown --type must reach the verb, not die at argv");
-    let Some(crate::commands::Command::Agent(crate::commands::AgentArgs {
-        action:
-            super::super::AgentAction::Emit {
-                flags: super::super::action_flags::EmitFlags { event_type, .. },
-                ..
-            },
-    })) = cli.command
-    else {
-        panic!("`agent emit` must parse to the emit action");
-    };
-    assert_eq!(event_type, "not_a_type", "argv carries the word verbatim");
-
-    assert!(
-        matches!(
-            EmitRecord::new(&event_type, serde_json::json!({})),
-            Err(AgentSessionError::RecordInvalid(_))
-        ),
-        "the closed set is enforced by the record validator",
-    );
 }
 
 #[test]
@@ -133,26 +102,4 @@ fn every_library_error_lands_on_its_registered_code_and_exit() {
         report_session_error(false, &err, socket, "agent log"),
         ExitCode::from(1)
     );
-}
-
-/// For a session verb too, an unread layout is not "no such target".
-#[tokio::test]
-async fn an_unread_layout_is_not_a_missing_target() -> Result<(), Box<dyn std::error::Error>> {
-    use phux_client::testkit::{OrgFixture, ScriptSpec, serve_one};
-    use phux_protocol::wire::frame::{ArrangementDoc, Refusal as Refused, SessionLifetime};
-
-    let mut fixture = OrgFixture::new();
-    let work = fixture.session("work", SessionLifetime::Persistent);
-    fixture.shell(work);
-    fixture.arrangement(work, ArrangementDoc::default());
-    let fixture = fixture.refuse_next("arrangement_get", Refused::ExecutionUncertain);
-    let snapshot = fixture.snapshot();
-    let dir = tempfile::tempdir()?;
-    let spec = ScriptSpec::new().organization(fixture);
-    let (socket, _server) = serve_one(dir.path(), spec);
-    let selector = phux_client::selector::parse("work:0")?;
-    let picked = pick(&snapshot, &socket, &selector).await;
-    let refusal = picked.err().ok_or("resolved without a layout")?;
-    assert_eq!(refusal.err.code, phux_client::contract::codes::PARTIAL_VIEW);
-    Ok(())
 }

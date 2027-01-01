@@ -4,6 +4,7 @@
 use std::path::Path;
 use std::process::ExitCode;
 
+use super::super::doctor::other_host;
 use super::super::enroll::{
     self, CertificateStatus, ClientIdentityFiles, EnrollEvent, EnrollRequest, FarHost,
     HeldIdentity, Settlement,
@@ -11,11 +12,12 @@ use super::super::enroll::{
 use super::super::json_err::{CliError, codes};
 use super::super::remote::{self, RemoteEntry};
 use super::super::satellite as satellite_registry;
-use super::super::{server_target, service};
+use super::super::service;
+use super::super::ssh_bootstrap::shell_quote;
 
 use super::HostRole;
 use super::add::{add_failure_error, registry_failure, reject_entry};
-use super::hub::{add_hub_reload, reload_local_hub, report_local_hub};
+use super::hub::{add_hub_reload, give_hub, reload_local_hub, report_local_hub};
 use super::list::{HostRow, row_json};
 
 /// Token, pin, and client identity already held for `name`, when
@@ -126,13 +128,17 @@ pub(super) fn register_enrollment(
         return registered.map(|row| (row, Settlement::default()));
     };
     let fresh = outcome.identity.as_ref();
+    let is_recorded = |fresh: &&ClientIdentityFiles| recorded == Some(fresh.certificate.as_path());
+    if let Some(fresh) = fresh.filter(is_recorded) {
+        give_hub(held.certificate.as_deref(), fresh);
+    }
     let settlement = enroll::settle_identity(
         &FarHost {
             ssh_host: req.ssh_host,
             remote_phux: req.remote_phux,
         },
         fresh,
-        fresh.is_some_and(|identity| recorded == Some(identity.certificate.as_path())),
+        fresh.is_some_and(|fresh| is_recorded(&fresh)),
         held,
         workload,
         &mut |event| narrate(&event),
@@ -316,50 +322,60 @@ pub(super) fn report_registered(
         outln!("  {note}");
     }
     match row.role {
-        HostRole::Remote => {
-            let name = &row.name;
-            let mut rows = vec![(format!("phux attach {name}"), "attach (over ssh)")];
-            // An ssh:// entry carries only an interactive attach.
-            if let Ok(remote::Endpoint::Ssh(destination)) = remote::Endpoint::parse(&row.endpoint) {
-                let entry = remote::find(name);
-                let phux = entry.as_ref().map_or("phux", RemoteEntry::remote_phux);
-                let over = |verb| server_target::over_ssh(&destination, phux, verb);
-                rows.push((
-                    over("ls"),
-                    "list its sessions (--remote needs a direct route)",
-                ));
-                rows.push((over("doctor"), "what works there"));
-            } else {
-                let relayed =
-                    remote::find(name).is_some_and(|entry| entry.tls_server_name.is_some());
-                rows[0].1 = if relayed {
-                    "attach (through the relay, no ssh in the path)"
-                } else {
-                    "attach (direct, no ssh in the path)"
-                };
-                rows.push((format!("phux ls --remote {name}"), "list its sessions"));
-                rows.push((format!("phux doctor --remote {name}"), "what works there"));
-            }
-            rows.push(("phux host ls".to_owned(), "every registered machine"));
-            // One column for the rows, sized to the longest command, so a
-            // long host name never runs into its description.
-            let col = rows.iter().map(|(cmd, _)| cmd.len()).max().unwrap_or(0) + 2;
-            for (cmd, what) in rows {
-                outln!("  {cmd:<col$}{what}");
-            }
-            // An ssh:// entry carries only an interactive attach.
-            if !row.endpoint.starts_with("ssh://")
-                && let Some(lines) = crate::commands::doctor::other_host::missing_agents(name)
-            {
-                outln!();
-                for line in lines {
-                    outln!("{line}");
-                }
-            }
-        }
+        HostRole::Remote => report_remote(row),
         HostRole::Satellite => report_local_hub(hub, reload.as_ref()),
     }
     ExitCode::SUCCESS
+}
+
+/// What a person does next with a computer that was added.
+fn report_remote(row: &HostRow) {
+    let name = &row.name;
+    // An ssh:// entry carries only an interactive attach.
+    let is_ssh = row.endpoint.starts_with("ssh://");
+    let works = (!is_ssh).then(|| other_host::checklist_for_add(name));
+    // Who was invited to one block may not ask what works there.
+    let may_ask = !matches!(&works, Some(Err(no)) if no.err.code == codes::PERMISSION_DENIED);
+    let rows = next_commands(row, may_ask);
+    // One column for the rows, sized to the longest command, so a
+    // long host name never runs into its description.
+    let col = rows.iter().map(|(cmd, _)| cmd.len()).max().unwrap_or(0) + 2;
+    for (cmd, what) in rows {
+        outln!("  {cmd:<col$}{what}");
+    }
+    let missing = works.and_then(Result::ok);
+    if let Some(lines) = missing.and_then(|works| other_host::agent_lines(name, &works)) {
+        outln!();
+        for line in lines {
+            outln!("{line}");
+        }
+    }
+}
+
+/// The commands that work with it, and what each does.
+fn next_commands(row: &HostRow, may_ask: bool) -> Vec<(String, &'static str)> {
+    let name = &row.name;
+    let entry = remote::find(name);
+    let mut doctor = may_ask.then(|| format!("phux doctor --remote {name}"));
+    let attach =
+        if let Ok(remote::Endpoint::Ssh(destination)) = remote::Endpoint::parse(&row.endpoint) {
+            // `doctor` needs a direct route.
+            let phux = entry.as_ref().map_or("phux", RemoteEntry::remote_phux);
+            let (there, phux) = (shell_quote(&destination), shell_quote(phux));
+            doctor = Some(format!("ssh {there} {phux} doctor"));
+            "attach (over ssh)"
+        } else if entry.is_some_and(|entry| entry.tls_server_name.is_some()) {
+            "attach (through the relay, no ssh in the path)"
+        } else {
+            "attach (direct, no ssh in the path)"
+        };
+    let mut rows = vec![
+        (format!("phux attach {name}"), attach),
+        (format!("phux ls --remote {name}"), "list its sessions"),
+    ];
+    rows.extend(doctor.map(|doctor| (doctor, "what works there")));
+    rows.push(("phux host ls".to_owned(), "every registered machine"));
+    rows
 }
 
 /// What `host add` or `host renew` did about the workload client

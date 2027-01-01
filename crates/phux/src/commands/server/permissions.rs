@@ -1,16 +1,15 @@
 //! `phux server permissions`: the macOS privacy grants the running server
-//! holds (`PRIVACY_STATUS`), and `--open` for the System Settings pane that
+//! holds, and `--open` for the System Settings pane that
 //! grants one (`docs/install.md#macos-permissions`).
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use phux_client::org::OrgError;
 use phux_config::server_bundle;
 use phux_config::socket::default_socket_path;
 
-use crate::commands::cli_runtime;
-use crate::commands::json_err::{self, codes};
+use crate::commands::build_cli_runtime;
+use crate::commands::json_err::{Refusal, codes};
 
 /// A privacy service `--open` can show. The JSON names are accepted too.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, usage::ValueEnum)]
@@ -49,16 +48,6 @@ impl PrivacyService {
         }
     }
 
-    /// The service a `PRIVACY_STATUS` row names (`full_disk_access`).
-    fn from_wire(name: &str) -> Option<Self> {
-        match name {
-            "full_disk_access" => Some(Self::FullDiskAccess),
-            "screen_recording" => Some(Self::ScreenRecording),
-            "accessibility" => Some(Self::Accessibility),
-            _ => None,
-        }
-    }
-
     /// The `--open` value that shows this service's pane.
     const fn cli_name(self) -> &'static str {
         match self {
@@ -67,15 +56,25 @@ impl PrivacyService {
             Self::Accessibility => "accessibility",
         }
     }
+
+    /// The service a row names (`full_disk_access`).
+    fn from_wire(name: &str) -> Option<Self> {
+        match name {
+            "full_disk_access" => Some(Self::FullDiskAccess),
+            "screen_recording" => Some(Self::ScreenRecording),
+            "accessibility" => Some(Self::Accessibility),
+            _ => None,
+        }
+    }
 }
 
-/// A `PRIVACY_STATUS` service as System Settings names it, or the wire
+/// A service as System Settings names it, or the wire
 /// name of one this binary does not know.
 pub(crate) fn service_label(wire: &str) -> &str {
     PrivacyService::from_wire(wire).map_or(wire, |service| service.label())
 }
 
-/// The `--open` value for a `PRIVACY_STATUS` service, when it has one.
+/// The `--open` value for a service, when it has one.
 pub(crate) fn service_cli_name(wire: &str) -> Option<&'static str> {
     PrivacyService::from_wire(wire).map(PrivacyService::cli_name)
 }
@@ -85,11 +84,12 @@ pub(crate) fn status_label(status: &str) -> String {
     status.replace('_', " ")
 }
 
-/// Whether a `PRIVACY_STATUS` row was granted after the server started.
-/// macOS gives the server, and every program in its panes, the answers it
-/// had at start, so such a grant applies only once a new server runs.
+/// Whether a row was granted after the server started, and applies only once a
+/// new server runs. Only Full Disk Access waits for that: programs that are
+/// started after the grant have the others.
 pub(crate) fn granted_after_start(row: &serde_json::Value) -> bool {
     row["status"] == "granted"
+        && row["service"] == "full_disk_access"
         && matches!(row["at_start"].as_str(), Some("denied" | "not_determined"))
 }
 
@@ -97,11 +97,7 @@ pub(crate) fn granted_after_start(row: &serde_json::Value) -> bool {
 /// server; `--open` works without one.
 pub(crate) fn run(socket: Option<PathBuf>, json: bool, open: Option<PrivacyService>) -> ExitCode {
     let socket = socket.unwrap_or_else(default_socket_path);
-    let rt = match cli_runtime() {
-        Ok(rt) => rt,
-        Err(code) => return code,
-    };
-    let status = rt.block_on(phux_client::privacy::privacy_status(&socket));
+    let status = held(&socket);
     let bundle =
         server_bundle::root().filter(|root| server_bundle::current_executable(root).is_file());
     match open {
@@ -111,31 +107,28 @@ pub(crate) fn run(socket: Option<PathBuf>, json: bool, open: Option<PrivacyServi
                 print_report(json, report, bundle.as_deref());
                 ExitCode::SUCCESS
             }
-            Err(err) => report_error(json, &socket, err),
+            Err(why) => why.emit(json),
         },
     }
 }
 
-fn report_error(json: bool, socket: &Path, err: OrgError) -> ExitCode {
-    match err {
-        OrgError::Attach(err) => {
-            json_err::report_no_server(json, &err, socket, "server permissions")
-        }
-        OrgError::Unsupported => json_err::Refusal::new(
-            codes::SERVER_TOO_OLD,
-            "the running server predates PRIVACY_STATUS",
-            "`phux upgrade` hands it to the installed binary without losing sessions",
-            1,
-        )
-        .emit(json),
-        other => json_err::Refusal::new(
-            codes::TRANSPORT,
-            format!("the server did not report its permissions: {other}"),
-            "retry; `phux doctor` checks the server",
-            1,
-        )
-        .emit(json),
-    }
+/// What macOS lets the server on `socket` do, as that server says.
+pub(crate) fn held(socket: &Path) -> Result<serde_json::Value, Refusal> {
+    let runtime = build_cli_runtime().map_err(|why| {
+        let message = format!("no connection can be made: {why}");
+        Refusal::new(codes::CLI_ERROR, message, "", 1)
+    })?;
+    runtime.block_on(crate::commands::verbs::permissions(socket))
+}
+
+/// A server that was started before it could say.
+pub(crate) fn too_old() -> Refusal {
+    Refusal::new(
+        codes::SERVER_TOO_OLD,
+        "the running server is too old to say what macOS lets it do",
+        "`phux upgrade` hands it to the installed binary without losing sessions",
+        1,
+    )
 }
 
 /// Print the server's document, plus `bundle`: the `Current` bundle path
@@ -178,7 +171,7 @@ fn open_pane(
     bundle: Option<&Path>,
 ) -> ExitCode {
     if !cfg!(target_os = "macos") {
-        return json_err::Refusal::new(
+        return Refusal::new(
             codes::USAGE_ERROR,
             "System Settings privacy panes exist only on macOS",
             "on this platform the server needs no privacy grants",
@@ -203,8 +196,12 @@ fn open_pane(
         }
         match &target {
             Some(path) => outln!(
-                "In Privacy & Security > {}, turn on (or add with +) and restart the server:\n  {}",
+                "In Privacy & Security > {}, turn on (or add with +){}:\n  {}",
                 service.label(),
+                match service {
+                    PrivacyService::FullDiskAccess => " and restart the server",
+                    _ => "",
+                },
                 path.display()
             ),
             None => outln!(
@@ -249,6 +246,21 @@ impl serde::Serialize for PrivacyService {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_grant_that_needs_a_new_server_asks_for_one() {
+        let row = |service, status, at_start| {
+            let row = serde_json::json!({
+                "service": service, "status": status, "at_start": at_start,
+            });
+            granted_after_start(&row)
+        };
+        assert!(row("full_disk_access", "granted", "denied"));
+        assert!(!row("full_disk_access", "granted", "granted"));
+        assert!(!row("full_disk_access", "denied", "denied"));
+        assert!(!row("screen_recording", "granted", "not_determined"));
+        assert!(!row("accessibility", "granted", "not_determined"));
+    }
 
     #[test]
     fn a_grant_names_the_bundle_through_current() {
