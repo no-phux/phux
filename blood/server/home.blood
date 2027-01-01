@@ -19,6 +19,13 @@ priv fn prepare(dir: str) -> str needs { std.sys.Fs, std.sys.Env, std.os.Libc } 
     file
 }
 
+/// Nobody else has to see what is in there, also if an older phux made it.
+pub fn is_for_us_alone(dir: str) needs { std.sys.Fs, std.os.Libc } {
+    let fd = std.sys.Fs.open(dir, .Read) ?? { return }
+    std.os.fchmod(fd.borrow().raw_fd(), 0o700) ?? {}
+    std.sys.Fs.close_quiet(move fd)
+}
+
 priv fn random() -> u64 needs { std.sys.Random } fails { std.os.Errno } { std.bytes.load_u64_be(std.sys.Random.bytes(8)?, 0) }
 
 pub fn wall() -> wire.Stamp needs { std.sys.Clock } { wire.Stamp { n: (std.sys.Clock.wall().ns / 1_000_000).to_u64() } }
@@ -111,6 +118,7 @@ pub fn Host.after_restart(mut h: Host, goes_on: [(wire.BlockKey, wire.RunId)]) n
     h.kept.young = state.Young.of(h.m, h.at)
     h.prunes()
     h.came_along = goes_on.to_vec()
+    h.begins_what_ended()
     h.settle_runs(goes_on)
     let all = h.m.blocks_where { _ => true }
     h.says_who_is_away(all)

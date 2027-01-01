@@ -236,6 +236,8 @@ priv fn Terminal.close(mut t: Terminal, now: u64, mut news: Vec<News>) needs { T
     groups.push(t.child.pid)
     let heard = false
     for group in groups { if (try signal_group(group, std.os.SIGHUP)).is_ok() { heard = true } }
+    // One that is frozen hears nothing before it goes on.
+    for group in groups { signal_group(group, std.os.SIGCONT) ?? {} }
     if !heard { signal_group(t.child.pid, std.sys.SIGKILL) ?? {} }
     t.stage = .Closes { until: now + GRACE_NS, groups, killed: false }
     let told: Vec<(u64, Verdict)> = []

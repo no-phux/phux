@@ -97,6 +97,7 @@ priv fn run(asked: Asked, signals: std.sys.SignalWatcher, files: Files) needs { 
     let seed = std.enc.hex_str(std.sys.Random.bytes(32) ?? { fail Refused { why: "the system has no chance to give" } })
     let begun = begins(asked)?
     say_line("info", "server: phux 2.0 (Ctrl-C to stop)")
+    if std.sys.Env.var_non_empty("RUST_LOG") is .Some(_) { say_line("info", "phux server started, process ${std.sys.Process.pid()}") }
     in_place(move begun, signals, asked, files, seed)?
     say_line("info", "server: shutting down cleanly")
 }
@@ -131,6 +132,7 @@ priv fn begins(asked: Asked) -> Begun needs { Io, std.sys.Random } fails { Refus
 priv fn begins_cold(address: Address, asked: Asked) -> (Vec<str>, store.Store, Host, std.os.Fd) needs { Io, std.sys.Random } fails { Refused } {
     let rules = Rules.first(config.config_path(), .None)?
     let edge = edge_beside(own_program(), address.path, asked, phux_beside(installed(started_as())))?
+    is_for_us_alone(place.state_dir())
     let (kept, host) = open(address.path)?
     host.rules = rules
     for path in others_beside(store_at(address.path) ?? "") { host.notes.push("another server could not use the store once, and what was done in it is in $path") }

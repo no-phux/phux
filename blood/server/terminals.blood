@@ -78,6 +78,8 @@ priv struct Shell {
     is_new: bool = true,
     was_looked_at: bool = false,
     title: Option<str> = .None,
+    /// Signals and clipboards that went to its program.
+    sent: Vec<Once> = [],
     /// It can go to the next server, or why not. None while that is not known.
     goes: Option<Result<(), str>> = .None,
 }

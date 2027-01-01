@@ -24,6 +24,15 @@ pub struct Live {
     pub links: std.BTreeMap<wire.HostKey, wire.HostLine>,
 }
 
+/// What is so when a server begins with these records.
+pub fn Live.of(m: state.Model) -> Live {
+    let l = Live.new()
+    m.blocks.for_each { key, block =>
+        if why_of(block.run) is .Some(_) { let now = Now {}; let _ = now.follow(key, block.run); l.blocks.insert(key, now) }
+    }
+    l
+}
+
 pub fn Live.new() -> Live {
     Live { sessions: std.BTreeMap.new(), blocks: std.BTreeMap.new(), shown: std.BTreeMap.new(), count: 0, clients: std.BTreeMap.new(), links: std.BTreeMap.new() }
 }
@@ -113,7 +122,9 @@ pub fn Live.follow(mut l: Live, c: Commit) -> Followed {
             for client in l.shown.keys_cloned() { if l.shown.remove(client) is .Some(all) { let _ = all.remove(key); l.shown.insert(client, all) } }
             continue
         }
-        if l.blocks.remove(key) is .Some(now) {
+        let had = l.blocks.remove(key)
+        if had is .None && why_of(block.run) is .Some(_) { had = .Some(Now {}) }
+        if had is .Some(now) {
             g.add(block.session, key, now.follow(key, block.run), false)
             l.blocks.insert(key, now)
         }
