@@ -11,10 +11,10 @@ priv struct Saved { schema_version: u64, version: str, channel: str, sha: Option
 /// Saves the programs as they are, and gives the journal its name when it is whole.
 pub fn prepare(bin: str, names: Vec<str>, version: str) needs { std.sys.Fs, std.sys.Clock } fails { phux.Refusal } {
     for name in names {
-        if !is_file("${bin}/${name}") { fail install("cannot start an update transaction because ${bin}/${name} is missing or not a regular file") }
+        if !is_file("${bin}/${name}") { fail refusal(.Install, "cannot start an update transaction because ${bin}/${name} is missing or not a regular file") }
     }
     let (journal, preparing) = ("${bin}/${JOURNAL}", "${bin}/${PREPARING}")
-    try { std.sys.Fs.create_dir(preparing)? } catch { e => fail install("could not create ${preparing}: ${said(e)}") }
+    try { std.sys.Fs.create_dir(preparing)? } catch { e => fail refusal(.Install, "could not create ${preparing}: ${said(e)}") }
     for name in names {
         doubled("${bin}/${name}", "${preparing}/${name}", "could not save ${bin}/${name} before replacing it")?
         sync_file("${preparing}/${name}", "saved binary")?
@@ -26,7 +26,7 @@ pub fn prepare(bin: str, names: Vec<str>, version: str) needs { std.sys.Fs, std.
         saved_at: std.time.format_rfc3339(std.sys.Clock.wall()),
     }
     let path = "${preparing}/${SAVED}"
-    try { write_new(path, std.json.encode_pretty(saved), .None)? } catch { e => fail install("could not write ${path}: ${said(e)}") }
+    try { write_new(path, std.json.encode_pretty(saved), .None)? } catch { e => fail refusal(.Install, "could not write ${path}: ${said(e)}") }
     sync_directory(preparing)?
     moved(preparing, journal, "could not publish transaction journal ${journal}")?
     sync_directory(bin)?
@@ -108,12 +108,12 @@ priv fn undo(bin: str) needs { std.sys.Fs } fails { phux.Refusal } {
     if !there(journal) { return }
     let path = "${journal}/${SAVED}"
     let saved = try { saved_in(journal)? } catch {
-        Unread.Gone(why) => fail install("could not read transaction ${path}: ${why}"),
-        Unread.Garbled(why) => fail install("transaction ${path} is malformed: ${why}"),
-        Unread.Newer => fail install("transaction ${path} is from a newer phux; finish it with that release"),
-        Unread.Nameless => fail install("transaction ${path} names no valid release binaries"),
+        Unread.Gone(why) => fail refusal(.Install, "could not read transaction ${path}: ${why}"),
+        Unread.Garbled(why) => fail refusal(.Install, "transaction ${path} is malformed: ${why}"),
+        Unread.Newer => fail refusal(.Install, "transaction ${path} is from a newer phux; finish it with that release"),
+        Unread.Nameless => fail refusal(.Install, "transaction ${path} names no valid release binaries"),
     }
-    for name in saved.programs { if !is_file("${journal}/${name}") { fail install("interrupted transaction is missing ${journal}/${name}") } }
+    for name in saved.programs { if !is_file("${journal}/${name}") { fail refusal(.Install, "interrupted transaction is missing ${journal}/${name}") } }
     for name in saved.programs { restored("${journal}/${name}", "${bin}/${name}", bin)? }
     if saved.channel is .Some(c) { persist(bin, c)? }
     if there(older) && !there(backup) {
@@ -143,12 +143,12 @@ pub fn rollback_in_steps(bin: str, step: |Step| -> ()) -> RolledBack needs { std
     let backup = "${bin}/${BACKUP}"
     let path = "${backup}/${SAVED}"
     let saved = try { saved_in(backup)? } catch {
-        Unread.Gone(why) => fail no_backup("no saved binaries at ${backup}: ${why}"),
-        Unread.Garbled(why) => fail no_backup("${path} is not readable: ${why}"),
-        Unread.Newer => fail no_backup("${path} is from a newer phux; roll back with that release"),
-        Unread.Nameless => fail no_backup("${path} lists no valid saved binaries"),
+        Unread.Gone(why) => fail refusal(.NoBackup, "no saved binaries at ${backup}: ${why}"),
+        Unread.Garbled(why) => fail refusal(.NoBackup, "${path} is not readable: ${why}"),
+        Unread.Newer => fail refusal(.NoBackup, "${path} is from a newer phux; roll back with that release"),
+        Unread.Nameless => fail refusal(.NoBackup, "${path} lists no valid saved binaries"),
     }
-    for name in saved.programs { if !there("${backup}/${name}") { fail no_backup("${backup}/${name} is missing; the backup is incomplete and was not applied") } }
+    for name in saved.programs { if !there("${backup}/${name}") { fail refusal(.NoBackup, "${backup}/${name} is missing; the backup is incomplete and was not applied") } }
     prepare(bin, saved.programs, "unknown")?
     step(.Journal)
     try { put_back(bin, saved, step)? } catch {

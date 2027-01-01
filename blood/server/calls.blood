@@ -76,7 +76,7 @@ pub fn Host.method_of(h: Host, to: wire.Target, name: str) -> wire.MethodSpec fa
 
 /// Somebody else answers it.
 pub fn Host.waits_for(mut h: Host, i: u64, ask: Use, spec: wire.MethodSpec) -> u32 {
-    h.clients[i].calls += 1
+    if !(ask.to is .Host && is_apart(ask.method)) { h.clients[i].calls += 1 }
     let within = std.num.min(spec.timeout_ms.to_u64() + SLACK_MS, (ask.within_ms ?? 0xffff_ffff).to_u64())
     h.waits(.Method { client: h.clients[i].id, request_id: ask.request_id, operation: ask.operation, to: ask.to.clone(), spec: spec.clone() }, within)
 }
@@ -88,7 +88,7 @@ pub fn Host.use_method(mut h: Host, i: u64, ask: Use) fails { edge.No } {
     if h.lacks_on(i, spec.need, on, "use ${spec.name} here") is .Some(no) { fail no }
     if not_fit(spec, ask) is .Some(no) { fail no }
     let client = h.clients[i].id
-    if h.clients[i].calls >= MOST_CALLS { fail too_many() }
+    if h.clients[i].calls >= MOST_CALLS && !(ask.to is .Host && is_apart(ask.method)) { fail too_many() }
     if spec.drives { if ask.to is .Block(at) { if h.held_from(h.leased_as(at.block), client) is .Some(no) { fail no } } }
     let is_change = spec.effect != .Known(.Read)
     if ask.to is .Host {
@@ -205,12 +205,16 @@ pub fn Host.answered(mut h: Host, number: u32, said: Result<wire.Opaque, edge.No
         .Text(search) => h.text_came(search, said),
         .Method { client, request_id, operation, to, spec } => {
             let .Some(at) = h.at(client) else { return }
-            h.clients[at].calls -= 1
+            if !(to is .Host && is_apart(spec.name)) { h.clients[at].calls -= 1 }
             let now = said.clone()
             // What it may see can have changed meanwhile.
             if h.may_no_more(at, to, spec) is .Some(no) { now = without_words(said, operation is .Some(_), no) }
             match now {
-                .Ok(result) => h.say(client, server.BlockResult { request_id, result, operation }),
+                // What a forwarded port carries lets everything else pass.
+                .Ok(result) => {
+                    let said = server.BlockResult { request_id, result, operation }
+                    if to is .Host && spec.name == FORWARD_READ { h.clients[at].out.say_behind(said) } else { h.say(client, said) }
+                },
                 .Err(no) => { h.logs_refusal(client, spec.name, no); h.fails(client, request_id, operation, no) },
             }
         },

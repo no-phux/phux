@@ -18,16 +18,20 @@ pub enum Whose {
     Conn(u64),
     /// A descriptor that the creators watch, such as a terminal, by the number that they gave it.
     Maker(u64),
+    /// A forwarded connection, or a listener for some, with this number.
+    Port(u64),
+    /// A program that asks for ssh keys. 0 is where they come in.
+    Key(u64),
 }
 
 pub const KIND_BITS: u64 = 56
 
 pub fn Whose.token(w: Whose) -> std.sys.Token {
-    let (kind, n): (u64, u64) = match w { .Door => (0, 0), .Signal => (1, 0), .Work => (2, 0), .Conn(n) => (3, n), .Maker(n) => (4, n), .Edge => (5, 0), .Log => (6, 0), .Aloud => (7, 0) }
+    let (kind, n): (u64, u64) = match w { .Door => (0, 0), .Signal => (1, 0), .Work => (2, 0), .Conn(n) => (3, n), .Maker(n) => (4, n), .Edge => (5, 0), .Log => (6, 0), .Aloud => (7, 0), .Port(n) => (8, n), .Key(n) => (9, n) }
     std.sys.Token { raw: (kind << KIND_BITS) | n }
 }
 
 pub fn Whose.of(t: std.sys.Token) -> Whose {
     let n = t.raw & ((1 << KIND_BITS) - 1)
-    match t.raw >> KIND_BITS { 0 => .Door, 1 => .Signal, 2 => .Work, 3 => .Conn(n), 5 => .Edge, 6 => .Log, 7 => .Aloud, _ => .Maker(n) }
+    match t.raw >> KIND_BITS { 0 => .Door, 1 => .Signal, 2 => .Work, 3 => .Conn(n), 5 => .Edge, 6 => .Log, 7 => .Aloud, 8 => .Port(n), 9 => .Key(n), _ => .Maker(n) }
 }

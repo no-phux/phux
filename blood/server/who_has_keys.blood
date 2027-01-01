@@ -36,6 +36,8 @@ pub struct Who {
     priv left: Vec<(wire.BlockKey, wire.RunId)> = [],
     /// Why it could not be read the last time.
     pub why: str = "",
+    /// Runs that begin as their block was made, until their creator is told.
+    pub as_made: Vec<wire.RunId> = [],
     /// It had its time to come, and the doors open without it.
     pub opens: bool = false,
     /// This server started, and has no answer of it yet.

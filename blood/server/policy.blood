@@ -14,10 +14,15 @@ priv struct Explained { decisions: Vec<Decision> }
 @derive(std.Json)
 priv struct Judged { warnings: Vec<str>, explain: Explained, audit_reads: Option<str> = .None }
 
-/// What there is to say of the policy, and whether each read has to be in the signed log.
-pub struct Policy { pub warnings: Vec<str> = [], pub has_full_log: bool = false }
+/// What there is to say of the policy, why nothing is shared or forwarded from here, if that is so, and whether each read
+/// has to be in the signed log.
+@derive(Eq, Show)
+pub struct Policy { pub warnings: Vec<str> = [], pub no_share: Option<str> = .None, pub no_forward: Option<str> = .None, pub has_full_log: bool = false }
 
-/// Whether this server may run, and what there is to say of the policy.
+/// What holds where nobody can read it: all that it could forbid to a server that runs already.
+pub fn untrusted(why: str) -> Policy { Policy { no_share: .Some(why.clone()), no_forward: .Some(why.clone()), has_full_log: true } }
+
+/// Whether this server may run, and what it may do.
 pub fn read_policy(phux: str) -> Policy needs { std.sys.Fs, std.sys.Process } fails { Refused } {
     for path in POLICIES { if may_be_there(path) { return judged_by(phux)? } }
     Policy {}
@@ -30,11 +35,48 @@ pub fn may_be_there(path: str) -> bool needs { std.sys.Fs } {
 
 /// What nobody can read may forbid anything.
 pub fn judged_by(phux: str) -> Policy needs { std.sys.Process } fails { Refused } {
-    let ask = std.sys.Command { args: ["policy", "show", "--transport", "unix", "--json"], timeout_ns: READS_NS, ..std.sys.command(phux) }
+    let judged = judgement(phux, [])?
+    if judged.forbids("unix")? is .Some(why) { fail Refused { why } }
+    Policy { no_share: judged.forbids("share")?, no_forward: judged.forbids("forward", ["hosts", "egress", "ingress"])?, has_full_log: judged.audit_reads == Option.Some("full"), warnings: judged.warnings }
+}
+
+priv fn judgement(phux: str, about: Vec<str>) -> Judged needs { std.sys.Process } fails { Refused } {
+    let args: Vec<str> = ["policy", "show", "--explain", "--json"]
+    args.append_cloned(about)
+    let ask = std.sys.Command { args, timeout_ns: READS_NS, ..std.sys.command(phux) }
     let said = std.sys.Process.run_status(ask) catch { _ => fail Refused { why: "the machine policy can not be read: $phux does not start" } }
     if said.status != .Code(0) { fail Refused { why: "the machine policy can not be trusted" } }
-    let judged = std.json.decode<Judged>(said.stdout) ?? { fail Refused { why: "the machine policy can not be read: $phux says something else" } }
-    let unix = judged.explain.decisions.find({ d => d.transport == "unix" }) ?? { fail Refused { why: "the machine policy can not be read: $phux says nothing of this server" } }
-    if !unix.allowed { fail Refused { why: unix.reason.clone() } }
-    Policy { warnings: judged.warnings, has_full_log: judged.audit_reads == Option.Some("full") }
+    std.json.decode<Judged>(said.stdout) ?? { fail Refused { why: "the machine policy can not be read: $phux says something else" } }
+}
+
+/// Why not, or `.None` where it is allowed. A rule whose name ends with one of `besides` is about a place that was not
+/// named here, so it does not count. The command line judges those last.
+priv fn Judged.forbids(j: Judged, what: str, besides: Vec<str> = []) -> Option<str> fails { Refused } {
+    let said = j.explain.decisions.find({ d => d.transport == what }) ?? { fail Refused { why: "the machine policy can not be read: it says nothing of $what" } }
+    if said.allowed || besides.any({ one => said.reason.contains("network.allow-$one") || said.reason.contains("network.deny-$one") }) { .None } else { .Some(said.reason.clone()) }
+}
+
+@derive(Copy, Eq)
+pub enum Leads { Dials, Listens }
+
+/// Why nobody may come from there to what listens here for a client. Nothing but a yes lets one in.
+pub fn may_come(phux: str, ip: std.sys.IpAddr) needs { std.sys.Fs, std.sys.Process } fails { Refused } {
+    if may_forward(phux, .None, .Some(ip), .Listens)? is .Some(why) { fail Refused { why } }
+}
+
+/// Why a client may not get there from here. The policy is read each time, since it counts from when it is written.
+pub fn may_forward(phux: str, host: Option<str>, ip: Option<std.sys.IpAddr>, way: Leads) -> Option<str> needs { std.sys.Fs, std.sys.Process } fails { Refused } {
+    for path in POLICIES { if may_be_there(path) { return forwards_by(phux, host, ip, way)? } }
+    .None
+}
+
+pub fn forwards_by(phux: str, host: Option<str>, ip: Option<std.sys.IpAddr>, way: Leads) -> Option<str> needs { std.sys.Process } fails { Refused } {
+    let about: Vec<str> = ["--transport", "forward"]
+    if way == .Listens { about.push("--listen") }
+    if host is .Some(name) { about.push("--host=$name") }
+    // The port plays no part.
+    if ip is .Some(addr) { about.push("--peer=${std.sys.SocketAddr.from_ip(addr, 1).text()}") }
+    let besides: Vec<str> = if host is .None { ["hosts"] } else { [] }
+    if ip is .None { besides.append_move(["egress", "ingress"]) }
+    judgement(phux, about)?.forbids("forward", besides)?
 }

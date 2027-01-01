@@ -15,6 +15,7 @@ pub fn greeted(socket: str, computer: str, wait: u64, name: str = "phux") -> phu
 pub fn tried(socket: str, computer: str, wait: u64, name: str = "phux") -> phux.line.Line needs { phux.Io } fails { phux.line.Trouble } {
     if place.forbidden(socket) is .Some(why) { fail .Unreached { kind: .Denied, why } }
     if place.shared(socket) is .Some(why) { fail .Unreached { kind: .Denied, why } }
+    if phux.link.is_way(socket) { return phux.line.at_door(socket, wait)? }
     match try phux.line.to(socket, computer, wait, name) {
         .Ok(l) => return l,
         .Err(why) => if !(why is .Over(_)) { fail why },

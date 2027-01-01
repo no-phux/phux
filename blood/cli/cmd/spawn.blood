@@ -170,8 +170,8 @@ priv fn page(mut l: phux.link.Link, browser: str, url: str, args: Vec<str>) -> p
     let lower = browser.lower()
     let is_one = false
     for b in BROWSERS { if b == lower { is_one = true } }
-    if !is_one { fail phux.misused("a page cannot say to run ${phux.quoted(browser)}", remedy) }
-    if !args.is_empty() { fail phux.misused("a page cannot say what its browser is started with", remedy) }
+    if !is_one { fail phux.refused("usage_error", "a page cannot say to run ${phux.quoted(browser)}", remedy, 2) }
+    if !args.is_empty() { fail phux.refused("usage_error", "a page cannot say what its browser is started with", remedy, 2) }
     phux.opener.opening(mut l, .Address(url.clone()))?
 }
 
@@ -204,7 +204,7 @@ priv fn shown(name: str) -> phux.link.Opening fails { phux.Refusal } {
     let which: Option<str> = if name.len() > program.len() + 1 { .Some(name[program.len() + 1..].clone()) } else { .None }
     if program == "screen" { return phux.link.in_json(window("screen"), Screen { of: which })? }
     if program.is_empty() {
-        fail phux.misused("that names no window", "name a screen, as `screen`, or on a Mac a program that is open, as `Safari` or `Safari:TITLE`")
+        fail phux.refused("usage_error", "that names no window", "name a screen, as `screen`, or on a Mac a program that is open, as `Safari` or `Safari:TITLE`", 2)
     }
     phux.link.in_json(window("window"), Window { program, title: which })?
 }

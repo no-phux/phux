@@ -48,10 +48,10 @@ pub fn hooked(p: Places, a: Agent, t: Task) -> (State, Option<str>) needs { phux
 
 priv fn settings_of(path: str) -> std.json.Value needs { phux.Io } fails { phux.Refusal } {
     if !(std.sys.Fs.exists(path) ?? true) { return phux.values.record([]) }
-    let bytes = match try std.sys.Fs.read(path) { .Ok(b) => b, .Err(e) => fail wrong("could not read ${path}: ${phux.line.in_words(e)}") }
-    let text = std.text.from_utf8(bytes) ?? { fail wrong("could not parse ${path}: it is no text") }
-    let v = match try std.json.Value.parse(text) { .Ok(v) => v, .Err(_) => fail wrong("could not parse ${path}: it is not valid JSON") }
-    if v is .Object { .. } { v } else { fail wrong("${path} is not a JSON object") }
+    let bytes = match try std.sys.Fs.read(path) { .Ok(b) => b, .Err(e) => fail phux.refused("io", "could not read ${path}: ${phux.line.in_words(e)}", MEND) }
+    let text = std.text.from_utf8(bytes) ?? { fail phux.refused("io", "could not parse ${path}: it is no text", MEND) }
+    let v = match try std.json.Value.parse(text) { .Ok(v) => v, .Err(_) => fail phux.refused("io", "could not parse ${path}: it is not valid JSON", MEND) }
+    if v is .Object { .. } { v } else { fail phux.refused("io", "${path} is not a JSON object", MEND) }
 }
 
 priv fn groups_of(settings: std.json.Value) -> Vec<std.json.Value> { phux.values.items_of(phux.values.at(phux.values.at(settings, "hooks"), "SessionStart")) }

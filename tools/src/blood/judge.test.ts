@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { repoPath } from "../lib/repo.ts";
-import { cliVerdict, readCliList, readJudges, verdict } from "./judge.ts";
+import { cliVerdict, hasBrowser, readCliList, readJudges, verdict } from "./judge.ts";
 
 test("a listed test that fails or did not run is an error", () => {
   const all = new Map([
@@ -49,6 +49,14 @@ test("the list has tests that exist, each once and in order", () => {
   const judges = readJudges();
   expect(judges).toEqual([...new Set(judges)].toSorted());
   exist(judges);
+});
+
+test("those that need a browser are left out without one, but never in CI", () => {
+  expect(hasBrowser({ CHROME: "chrome", CI: "true" })).toBe(true);
+  expect(hasBrowser({})).toBe(false);
+  expect(() => hasBrowser({ CI: "true" })).toThrow("CHROME");
+  expect(() => hasBrowser({ CHROME: "", CI: "true" })).toThrow("CHROME");
+  expect(readJudges(false).length).toBeLessThan(readJudges().length);
 });
 
 test("with another command line every test has to pass but those named", () => {

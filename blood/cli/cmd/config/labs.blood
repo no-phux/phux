@@ -106,7 +106,7 @@ priv fn labs(c: Labs, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Re
 }
 
 priv fn lab_list(mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
-    let c = try { loaded()?.config } catch { e => fail invalid(e.text(), LABS_HELP) }
+    let c = try { loaded()?.config } catch { e => fail phux.refused("invalid_config", e.text(), LABS_HELP) }
     let (rows, unknown): (Vec<LabRow>, Vec<str>) = ([], [])
     for l in all_labs() {
         let value = c.labs.rest.get(l.id)
@@ -119,7 +119,7 @@ priv fn lab_list(mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal
     for r in rows { wide = std.num.max(wide, r.id.len()) }
     out.line("${pad("ID", wide)}  STATE    SCOPE   TITLE")
     for r in rows { out.line("${pad(r.id, wide)}  ${pad(r.state, 7)}  ${pad(r.scope, 6)}  ${r.title}") }
-    for id in unknown { out.warn("[labs] ${id} is not a lab; it does nothing") }
+    for id in unknown { out.say(.Warn, "[labs] ${id} is not a lab; it does nothing") }
     0
 }
 
@@ -131,7 +131,7 @@ priv fn state_word(value: Option<bool>) -> str { match value { .Some(true) => "o
 priv fn lab_write(key: str, value: Option<bool>, when: str, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
     let path = config.config_path()
     let edit: config.Edit = if value is .Some(on) { .Set(.Bool(on)) } else { .Unset }
-    let _ = try { config.write_edit(path, key, edit)? } catch { e => fail invalid(e.text(), LABS_HELP) }
+    let _ = try { config.write_edit(path, key, edit)? } catch { e => fail phux.refused("invalid_config", e.text(), LABS_HELP) }
     if out.json { out.line(std.json.encode(LabSaved { key: key.clone(), value, message: when.clone() })); return 0 }
     out.line("${key} = ${state_word(value)}")
     out.line(when)

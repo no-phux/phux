@@ -214,10 +214,10 @@ priv fn set(c: Set, mut out: phux.Out) needs { phux.Io } fails { config.Trouble 
     // Both at once, so a file that can not be written never has neither.
     config.write_edits(config.config_path(), [(off, .Unset), (on, .Set(.Str(label.clone())))], phux.cfg.themes())?
     let lines: Vec<str> = ["theme = ${label}"]
-    match phux.cfg.ring_quietly(out.socket) {
+    match try phux.cfg.ring_quietly(out.socket) {
         .Ok(true) => lines.push("reload signalled to attached clients"),
         .Ok(false) => lines.push("no running server at ${if out.socket.is_empty() { place.socket() } else { out.socket.clone() }}; clients pick it up on attach"),
-        .Err(why) => out.error(why),
+        .Err(why) => out.say(.Error, why.text),
     }
     phux.cfg.told(mut out, "theme set", lines)
 }

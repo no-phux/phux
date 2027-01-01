@@ -157,7 +157,7 @@ pub fn follow_app(here: Here, p: Plan) -> Option<Desktop> needs { Outside, phux.
     .Some(try { replace_app(here, p, build, app)?; Desktop.Updated { from, to: in_short(build.tag()) } } catch { no => Desktop.Failed(no.message) })
 }
 
-priv fn older_app(b: Build) -> phux.Refusal { older("the channel names an older app (${b.tag()}); keeping the installed one") }
+priv fn older_app(b: Build) -> phux.Refusal { refusal(.Older, "the channel names an older app (${b.tag()}); keeping the installed one") }
 
 /// By the commits that this phux knows, as for the program itself.
 priv fn is_known_older(app: str, p: Plan, build: Build) -> bool needs { std.sys.Fs } {
@@ -195,7 +195,7 @@ priv fn replace_app(here: Here, p: Plan, build: Build, app: str) needs { Outside
 priv fn get_app(here: Here, computer: str, build: Build, dir: str) -> str needs { Outside, phux.Io } fails { phux.Refusal } {
     let from = beside(asset(build, computer), "phux-desktop-")
     let fresh = unpack_app(from, dir, layout().name, here.keys)?
-    if !is_file("${fresh}/${layout().program}") || !holds(fresh, build) { fail archive("${from.name} is not Phux Blood of ${build.tag()}") }
+    if !is_file("${fresh}/${layout().program}") || !holds(fresh, build) { fail refusal(.Archive, "${from.name} is not Phux Blood of ${build.tag()}") }
     Outside.vouch_app(fresh)?
     fresh
 }

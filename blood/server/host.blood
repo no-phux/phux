@@ -68,9 +68,9 @@ pub struct Host {
     pub socket: str = "",
     /// The store that it has instead of its own, which it could not use (`steps_anyhow`).
     pub beside: Option<str> = .None,
-    /// Where this program is installed.
     /// The file of the program that runs here, as it was when this began.
     pub began_as: Option<std.sys.Stat> = .None,
+    /// Where this program is installed.
     pub program: str = "",
     /// The program that phux is for everything else.
     pub phux: str = "phux",
@@ -124,6 +124,8 @@ pub struct Host {
     pub was: std.json.Value = std.json.Value.Null,
     /// The runs of this process' own creator that the server before gave it. One that had ended keeps its old generation.
     pub came_along: Vec<(wire.BlockKey, wire.RunId)> = [],
+    /// What came from a server of phux 1.x when this store was made.
+    pub came: Option<Came> = .None,
     pub upgrading: Upgrading = Upgrading {},
     /// Somebody asked for one and was not answered yet.
     pub is_upgraded: bool = false,
@@ -135,6 +137,11 @@ pub struct Host {
     pub log: LogBook = LogBook.new(),
     pub has_full_log: bool = false,
     pub lookups: Lookups = Lookups {},
+    /// What is asked of ports, and why whoever manages this computer forbids that, if so.
+    pub ports: Vec<PortCall> = [],
+    pub no_forward: Option<str> = .None,
+    /// The ssh keys that clients lend to programs here.
+    pub lends: Lends = Lends {},
     pub searches: Searches = Searches {},
     pub clipboards: Clipboards,
     pub phones: Phones = Phones {},
@@ -164,7 +171,7 @@ pub struct Host {
 pub fn Host.new(move m: state.Model, server: wire.InstanceId, name: str, home: str, seed: [u8; 32], journal: u64) -> Host {
     let ears = Ears.new(m)
     Host {
-        ears, m, live: edge.Live.new(), server, name: name.clone(), home: home.clone(), at: wire.Stamp { n: 0 }, now: 0, seed,
+        ears, live: edge.Live.of(m), m, server, name: name.clone(), home: home.clone(), at: wire.Stamp { n: 0 }, now: 0, seed,
         kept: Kept.new(journal), views: Views.new(), sizes: Sizes.new(), leases: Leases.new(), sent: Sent.new(), calls: Calls.new(), clipboards: Clipboards.new(), answers: agents.Answers.new(), homes: std.BTreeMap.new(), proofs: std.BTreeMap.new(), declared: std.BTreeMap.new(), places: Places.new(),
     }
 }
@@ -342,14 +349,14 @@ pub fn Host.announce(mut h: Host, news: edge.News) {
 priv const RETURNS_WITHIN_NS: u64 = 10_000_000_000
 
 /// Whether everybody was told what became of what they asked for.
-pub fn Host.owes_nothing(h: Host) -> bool { h.calls.owes_nothing() && h.sent.is_told() }
+pub fn Host.owes_nothing(h: Host) -> bool { h.calls.owes_nothing() && h.sent.is_told() && !h.answers.is_waited_for() }
 
 /// The server ends.
 pub fn Host.parts(mut h: Host) {
     h.refuse_held()
     let returns = if h.returns is .Some(at) { h.now < at + RETURNS_WITHIN_NS } else { false }
     for i in 0..h.clients.len() {
-        if returns { h.clients[i].go(.Restarting, "the server is restarting") } else { h.clients[i].go(.ServerShutdown, "the server is shutting down") }
+        if returns { h.clients[i].go(.Restarting, "the server is starting again") } else { h.clients[i].go(.ServerShutdown, "the server is shutting down") }
     }
 }
 

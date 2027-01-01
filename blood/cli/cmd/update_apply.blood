@@ -33,9 +33,9 @@ pub fn sha256_file(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoErro
 
 /// All that follows runs only when this says yes.
 pub fn verify_digest(archive: str, expected: str, name: str) -> str needs { std.sys.Fs } fails { phux.Refusal } {
-    let actual = try { sha256_file(archive)? } catch { e => fail checksum("could not hash the download: ${said(e)}") }
+    let actual = try { sha256_file(archive)? } catch { e => fail refusal(.Checksum, "could not hash the download: ${said(e)}") }
     if actual == std.text.ascii_lower_str(expected) { return actual }
-    fail refusal("update_checksum_mismatch", "checksum mismatch for ${name}: the release publishes ${std.text.ascii_lower_str(expected)}, the download hashed to ${actual}")
+    fail refusal(.Mismatch, "checksum mismatch for ${name}: the release publishes ${std.text.ascii_lower_str(expected)}, the download hashed to ${actual}")
 }
 
 priv fn may_hold(stem: str, member: str) -> bool {
@@ -51,30 +51,30 @@ pub fn unpack_verified(path: str, stem: str, into: str) -> str needs { std.sys.F
     for line in std.text.lines(tar(["-tzf", path.clone()])?) {
         let member = line.trim()
         if member.is_empty() { continue }
-        if !may_hold(stem, member) { fail archive("unexpected member `${member}` in ${path}") }
+        if !may_hold(stem, member) { fail refusal(.Archive, "unexpected member `${member}` in ${path}") }
         if member == "${stem}/phux" { whole = true }
     }
-    if !whole { fail archive("${path} does not contain ${stem}/phux") }
+    if !whole { fail refusal(.Archive, "${path} does not contain ${stem}/phux") }
     let _ = tar(["-xzf", path.clone(), "-C", into.clone()])?
     let staged = "${into}/${stem}"
     unpacked_well(staged, stem)?
     staged
 }
 
-priv fn unreadable(path: str, e: std.sys.IoError) -> phux.Refusal { archive("${path} is unreadable: ${said(e)}") }
+priv fn unreadable(path: str, e: std.sys.IoError) -> phux.Refusal { refusal(.Archive, "${path} is unreadable: ${said(e)}") }
 
 priv fn unpacked_well(staged: str, stem: str) needs { std.sys.Fs } fails { phux.Refusal } {
     let met = try { std.sys.Fs.lstat(staged)? } catch { e => fail unreadable(staged, e) }
-    if met.kind is .Dir {} else { fail archive("${staged} is not a directory") }
+    if met.kind is .Dir {} else { fail refusal(.Archive, "${staged} is not a directory") }
     let all = try { std.sys.Fs.list_lossless(staged)? } catch { e => fail unreadable(staged, e) }
-    if all.invalid.len() > 0 { fail archive("unexpected extracted member") }
+    if all.invalid.len() > 0 { fail refusal(.Archive, "unexpected extracted member") }
     for entry in all.entries {
-        if !may_hold(stem, "${stem}/${entry.name}") { fail archive("unexpected extracted member `${entry.name}`") }
+        if !may_hold(stem, "${stem}/${entry.name}") { fail refusal(.Archive, "unexpected extracted member `${entry.name}`") }
         let one = try { std.sys.Fs.lstat("${staged}/${entry.name}")? } catch { e => fail unreadable("${staged}/${entry.name}", e) }
         match one.kind {
             .File => (),
-            .Symlink => fail archive("extracted member `${entry.name}` is a symlink"),
-            _ => fail archive("extracted member `${entry.name}` is not a regular file"),
+            .Symlink => fail refusal(.Archive, "extracted member `${entry.name}` is a symlink"),
+            _ => fail refusal(.Archive, "extracted member `${entry.name}` is not a regular file"),
         }
     }
 }
@@ -82,9 +82,9 @@ priv fn unpacked_well(staged: str, stem: str) needs { std.sys.Fs } fails { phux.
 pub fn tar(args: Vec<str>) -> str needs { std.sys.Process } fails { phux.Refusal } {
     let cmd = std.sys.command("tar")
     cmd.args = args.clone()
-    let out = try { std.sys.Process.run_status(cmd)? } catch { e => fail archive("could not run `tar`: ${said(e)}") }
+    let out = try { std.sys.Process.run_status(cmd)? } catch { e => fail refusal(.Archive, "could not run `tar`: ${said(e)}") }
     if out.status is .Code { code: 0 } { return out.stdout.clone() }
-    fail archive("`tar` exited with ${ended(out.status)}: ${out.stderr.trim()}")
+    fail refusal(.Archive, "`tar` exited with ${ended(out.status)}: ${out.stderr.trim()}")
 }
 
 @derive(Eq, Show)
@@ -98,16 +98,16 @@ pub enum Step { Journal, FirstVisible, First, AllVisible, All, OlderVisible, Old
 pub fn locked(bin: str) -> std.os.Fd needs { std.sys.Fs } fails { phux.Refusal } {
     let path = "${bin}/${LOCK}"
     let fd = try { std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), .ReadWriteCreateNoFollow, 0o600)? } catch {
-        e => fail install("could not open update lock ${path}: ${said(e)}"),
+        e => fail refusal(.Install, "could not open update lock ${path}: ${said(e)}"),
     }
     errdefer std.sys.Fs.close_quiet(move fd)
-    let met = try { std.sys.Fs.stat_fd(fd)? } catch { e => fail install("could not inspect update lock ${path}: ${said(e)}") }
-    if met.kind is .File {} else { fail install("update lock ${path} is not a regular file") }
-    try { std.sys.Fs.lock(fd, .Exclusive)? } catch { e => fail install("could not lock ${path}: ${said(e)}") }
+    let met = try { std.sys.Fs.stat_fd(fd)? } catch { e => fail refusal(.Install, "could not inspect update lock ${path}: ${said(e)}") }
+    if met.kind is .File {} else { fail refusal(.Install, "update lock ${path} is not a regular file") }
+    try { std.sys.Fs.lock(fd, .Exclusive)? } catch { e => fail refusal(.Install, "could not lock ${path}: ${said(e)}") }
     let interrupted = there("${bin}/${JOURNAL}")
     recover(bin)?
     // This program may be one that is no longer there, and what it has planned is not for the one that came back.
-    if interrupted { fail install("recovered an interrupted update; retry with the restored phux binary") }
+    if interrupted { fail refusal(.Install, "recovered an interrupted update; retry with the restored phux binary") }
     fd
 }
 
@@ -145,7 +145,7 @@ pub fn replace_in_steps(bin: str, staged: str, version: str, channel: Channel, s
 
 /// After a failure. What could not be put back either is worse than `first`, and is what is told.
 pub fn undone(bin: str, what: str, first: phux.Refusal) needs { std.sys.Fs } fails { phux.Refusal } {
-    try { recover(bin)? } catch { no => fail install("${what} failed and recovery also failed: ${no.message} (after: ${first.message})") }
+    try { recover(bin)? } catch { no => fail refusal(.Install, "${what} failed and recovery also failed: ${no.message} (after: ${first.message})") }
 }
 
 priv fn put(bin: str, staged: str, names: Vec<str>, channel: Channel, step: |Step| -> ()) needs { std.sys.Fs } fails { phux.Refusal } {
@@ -170,7 +170,7 @@ pub fn visible(i: u64, n: u64) -> Option<Step> { if i == 0 && n > 1 { .Some(.Fir
 priv fn adopt_mode(staged: str, target: str) needs { std.sys.Fs } fails { phux.Refusal } {
     let old: Option<std.sys.Stat> = try std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(target))
     let mode: u16 = if old is .Some(s) { s.mode & 0o7777 } else { 0o755 }
-    try { set_mode(staged, mode)? } catch { e => fail install("could not set mode ${mode / 64 % 8}${mode / 8 % 8}${mode % 8} on ${staged}: ${said(e)}") }
+    try { set_mode(staged, mode)? } catch { e => fail refusal(.Install, "could not set mode ${mode / 64 % 8}${mode / 8 % 8}${mode % 8} on ${staged}: ${said(e)}") }
 }
 
 /// The journal becomes the backup. An older backup waits aside until that is on the disk.

@@ -99,15 +99,19 @@ pub fn Page.of(p: Page, root: Node, path: Vec<u64>, long: bool) -> str {
     p.commands(mut out, root, path)
     let args = [p.row_of(t, long) for t in here.spec.takes if !t.is_option() && !t.said.hidden]
     p.rows(mut out, "Arguments", args, p.column(widest(args)))
-    let own = [p.row_of(t, long) for t in here.spec.takes if t.is_option() && !t.said.hidden]
+    let options = [t.clone() for t in here.spec.takes if t.is_option() && !t.said.hidden]
+    let own = [p.row_of(t, long) for t in options if t.said.heading.is_empty()]
     own.push(p.row_of(built_in("h", "help", "Print help"), long))
     if path.is_empty() { own.push(p.row_of(built_in("V", "version", "Print version"), long)) }
     let shared: Vec<Entry> = []
     for i in 0..path.len() {
         for t in root.at(path.slice(0, path.len() - 1 - i)).spec.takes { if t.said.shared && !t.said.hidden { shared.push(p.row_of(t, long)) } }
     }
-    let column = p.column(std.num.max(widest(own), widest(shared)))
+    let column = p.column(std.num.max(widest([p.row_of(t, long) for t in options]), std.num.max(widest(own), widest(shared))))
     p.rows(mut out, "Flags", own, column)
+    let headings: Vec<str> = []
+    for t in options { if !t.said.heading.is_empty() && !headings.contains(t.said.heading) { headings.push(t.said.heading.clone()) } }
+    for h in headings { p.rows(mut out, h, [p.row_of(t, long) for t in options if t.said.heading == h], column) }
     p.rows(mut out, "Global flags", shared, column)
     let examples = [e.clone() for e in here.spec.said.examples.split("\n") if !e.is_empty()]
     if !examples.is_empty() { out.push("\n${p.bold("Examples:")}\n    $ ${std.text.join(examples, "\n\n    $ ")}\n") }

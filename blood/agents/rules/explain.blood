@@ -1,0 +1,91 @@
+/// Why a screen reads as it does, for whoever writes a manifest: what each part of it held, and which test held.
+namespace agents
+
+/// One test and what came of it.
+@derive(std.Json)
+pub struct Evidence {
+    pub op: str,
+    @std.Json(omit_empty: true)
+    pub pattern: Option<str> = .None,
+    pub matched: bool,
+    /// All of them, also those that no longer mattered.
+    @std.Json(omit_empty: true)
+    pub children: Vec<Evidence> = [],
+}
+
+@derive(std.Json)
+pub struct EvaluatedRule {
+    pub id: str,
+    pub priority: i64,
+    @std.Json(rename: "region") pub part: str,
+    @std.Json(omit_empty: true)
+    pub state: Option<str>,
+    pub matched: bool,
+    pub visible_idle: bool,
+    pub skip_state_update: bool,
+    pub evidence: Evidence,
+}
+
+/// What a part of the screen held. No rule for an empty one can hold.
+@derive(std.Json)
+pub struct PartHeld { @std.Json(rename: "region") pub part: str, pub empty: bool, pub lines: Vec<str> }
+
+@derive(std.Json)
+pub struct Explained {
+    pub kind: str,
+    pub name: str,
+    @std.Json(omit_empty: true)
+    pub state: Option<str>,
+    /// What would be told of it.
+    pub detector_state: str,
+    @std.Json(omit_empty: true)
+    pub matched_rule: Option<str>,
+    /// Why that is not what a rule said.
+    @std.Json(omit_empty: true)
+    pub fallback_reason: Option<str>,
+    pub freeze: bool,
+    pub visible_idle: bool,
+    pub regions: Vec<PartHeld>,
+    pub evaluated_rules: Vec<EvaluatedRule>,
+}
+
+priv const FREEZES: str = "a skip-state-update rule matched: this screen carries no agent-state information, so the detector holds its previous state"
+priv const NO_STATE: str = "no state-bearing rule matched; the detector fails safe to idle, never blocked"
+
+pub fn Does.word(d: Does) -> str { match d { .Idle => "idle", .Working => "working", .Blocked => "blocked", .Done => "done" } }
+
+priv fn When.evidence(t: When, text: Text) -> Evidence {
+    match t {
+        .Contains(words) => Evidence { op: "contains", pattern: .Some(words.clone()), matched: t.holds(text) },
+        .Regex { pattern, .. } => Evidence { op: "regex", pattern: .Some(pattern.clone()), matched: t.holds(text) },
+        .LineRegex { pattern, .. } => Evidence { op: "line-regex", pattern: .Some(pattern.clone()), matched: t.holds(text) },
+        .All(all) => Evidence { op: "all", matched: t.holds(text), children: [one.evidence(text) for one in all] },
+        .Any(all) => Evidence { op: "any", matched: t.holds(text), children: [one.evidence(text) for one in all] },
+        .Not(one) => Evidence { op: "not", matched: t.holds(text), children: [o.evidence(text) for o in one] },
+    }
+}
+
+priv fn Rule.evaluated(r: Rule, shows: Shows) -> EvaluatedRule {
+    let evidence = r.when.evidence(r.part.text(shows))
+    let state: Option<str> = if r.does is .Some(d) { .Some(d.word()) } else { .None }
+    EvaluatedRule { id: r.id.clone(), priority: r.priority, part: r.part.word(), state, matched: evidence.matched, visible_idle: r.visible_idle, skip_state_update: r.skips, evidence }
+}
+
+pub fn Manifest.explained(k: Manifest, shows: Shows) -> Explained {
+    let found = k.reads(shows)
+    let state: Option<str> = if found.does is .Some(d) { .Some(d.word()) } else { .None }
+    let (told, why): (str, Option<str>) = if found.freezes { ("frozen", .Some(FREEZES)) } else if state is .Some(word) { (word.clone(), .None) } else { ("idle", .Some(NO_STATE)) }
+    let parts = usual_parts()
+    for r in k.rules { if !parts.contains(r.part) { parts.push(r.part) } }
+    let regions: Vec<PartHeld> = []
+    for part in parts {
+        let lines = part.lines(shows)
+        regions.push(PartHeld { part: part.word(), empty: lines.all { l => l.trim().is_empty() }, lines })
+    }
+    Explained {
+        kind: k.kind.clone(), name: k.name.clone(), state, detector_state: told, matched_rule: found.rule.clone(), fallback_reason: why,
+        freeze: found.freezes, visible_idle: found.visible_idle, regions, evaluated_rules: [r.evaluated(shows) for r in k.rules],
+    }
+}
+
+pub fn Book.explained(b: Book, kind: str, shows: Shows) -> Option<Explained> { .Some(b.all[b.at(kind)?].explained(shows)) }

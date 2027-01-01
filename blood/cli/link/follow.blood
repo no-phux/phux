@@ -65,9 +65,7 @@ priv fn Link.is_back(mut l: Link) -> bool needs { phux.Io } {
     let until = std.sys.Clock.now() + BACK_WITHIN
     while std.sys.Clock.now() < until {
         if (try l.dialed()) is .Ok(line) {
-            let stop = l.line.stop
-            l.line = line
-            l.line.stop = stop
+            l.goes_on(line)
             return true
         }
         std.sys.Clock.sleep(std.time.nanos(LOOK_AGAIN))

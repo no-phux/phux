@@ -133,7 +133,7 @@ priv fn tell(mut l: phux.link.Link, h: Host, asked: phux.link.Asked, mut out: ph
     let to = wire.BlockRef { host: l.hello().host, block: h.key }
     let why = (try l.call(to, "ask", wire.Opaque { format: "terminal.ask/1", bytes: std.bytes.of_str(std.json.encode(asked)) })).err() ?? { return }
     // It is refused while somebody waits for the answer to another question.
-    if why.code != "no_such_target" && why.code != "cli_error" { out.warn("the record is kept, but its pane does not ask it: ${why.message}") }
+    if why.code != "no_such_target" && why.code != "cli_error" { out.say(.Warn, "the record is kept, but its pane does not ask it: ${why.message}") }
 }
 
 /// The creator of sessions says in the first word which kind of reason it is.

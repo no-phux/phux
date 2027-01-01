@@ -353,8 +353,8 @@ priv fn finish(w: Waited, mut out: phux.Out) -> u8 needs { phux.Io } {
     if out.json { out.answer(w); return code }
     match w.outcome {
         "exited" => out.line("${w.resource} exited: ${if w.exit is .Some(e) { e.text() } else { "status unknown" }}"),
-        "gone" => out.error("${w.resource} is gone"),
-        _ => out.error("resource wait timed out after ${w.waited_ms}ms"),
+        "gone" => out.say(.Error, "${w.resource} is gone"),
+        _ => out.say(.Error, "resource wait timed out after ${w.waited_ms}ms"),
     }
     code
 }

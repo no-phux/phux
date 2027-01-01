@@ -51,7 +51,7 @@ priv const COUNTS: [str; 2] = ["session_handle", "activation"]
 priv const TOO_LATE: u8 = 125
 
 priv fn run_action(c: Run, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
-    if !out.socket.is_empty() { fail phux.misused("`phux config run` never dials a server, so --socket has no effect here; drop it", "run `phux --help` for usage") }
+    if !out.socket.is_empty() { fail phux.refused("usage_error", "`phux config run` never dials a server, so --socket has no effect here; drop it", "run `phux --help` for usage", 2) }
     let (target, input) = (facts(c.target_json ?? "{}")?, parsed(c.input_json ?? "null", "--input-json")?)
     let context = std.json.object()
     context.push("schema_version", phux.values.of("1"))
@@ -85,7 +85,7 @@ priv fn no_action(no: plugin.NoAction) -> phux.Refusal {
 }
 
 priv fn parsed(text: str, option: str) -> std.json.Value fails { phux.Refusal } { std.json.Value.parse(text) catch { _ => fail bad_json(option, "it is not JSON") } }
-priv fn bad_json(option: str, why: str) -> phux.Refusal { invalid("invalid ${option}: ${why}", "supply bounded valid JSON for --target-json and --input-json") }
+priv fn bad_json(option: str, why: str) -> phux.Refusal { phux.refused("invalid_config", "invalid ${option}: ${why}", "supply bounded valid JSON for --target-json and --input-json") }
 
 priv fn facts(text: str) -> std.json.Value fails { phux.Refusal } {
     let v = parsed(text, "--target-json")?

@@ -16,8 +16,8 @@ pub fn persist(bin: str, channel: Channel) needs { std.sys.Fs } fails { phux.Ref
     let dir = staging(bin)?
     defer swept(dir)
     try { mark(path, "${dir}/${CHANNEL_FILE}", channel)? } catch {
-        std.sys.IoError { kind, path: at } => fail install("could not record the update channel in ${path}: ${said(std.sys.IoError { kind, path: at })}"),
-        NoMark => fail install("could not record the update channel in ${path}: not a regular channel file"),
+        std.sys.IoError { kind, path: at } => fail refusal(.Install, "could not record the update channel in ${path}: ${said(std.sys.IoError { kind, path: at })}"),
+        NoMark => fail refusal(.Install, "could not record the update channel in ${path}: not a regular channel file"),
     }
     sync_directory(bin)?
 }

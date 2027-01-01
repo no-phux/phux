@@ -270,6 +270,14 @@ priv fn Host.rebinds(mut h: Host, i: u64, m: creator.Rebind) fails { Not } {
 
 priv fn is_line(text: Option<str>) -> bool { if text is .Some(t) { t.len() <= LONGEST_TEXT && std.bytes.of_str(t).all { b => b >= 32 && b != 127 } } else { true } }
 
+/// The text as a status can have it.
+pub fn status_line(text: str) -> Option<str> {
+    let line = std.bytes.Bytes.new()
+    for c in text.chars() { let n: u32 = c; if !agents.is_control(n) { line.push_scalar(n) } }
+    let all = std.text.from_utf8_lossy(line.view_of())
+    if all.is_empty() { .None } else { .Some(all[..all.floor_char_boundary(LONGEST_TEXT)].clone()) }
+}
+
 pub fn checks_status(s: wire.Status) fails { Not } {
     if !is_line(s.title) { fail not("title is not one line of at most $LONGEST_TEXT bytes") }
     if !is_line(s.note) { fail not("note is not one line of at most $LONGEST_TEXT bytes") }

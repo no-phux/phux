@@ -68,7 +68,7 @@ pub fn run(c: Wait, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refu
     let called = if c.session is .Some(_) { target.clone() } else { of.at.there() }
     let scope = phux.poll.Scope { tail: c.tail, output_only: c.output_only }
     if c.output_only && !phux.poll.has_marks(phux.screen.read(mut l, of, phux.screen.Ask { scrollback: c.tail, cells: true })?) {
-        out.info("wait --output-only: this pane reports no OSC-133 shell marks, so no line can be identified as your typed input; matching every line. Enable shell integration, or match on text that appears only in output.")
+        out.say(.Info, "wait --output-only: this pane reports no OSC-133 shell marks, so no line can be identified as your typed input; matching every line. Enable shell integration, or match on text that appears only in output.")
     }
     let what: phux.poll.Until = if c.until is .Some(text) { .Shows(text.clone()) } else if c.regex is .Some(p) { .Matches(p.clone()) } else if c.idle is .Some(ms) { .Still(ms.ns) } else { .Still(500 * phux.MS) }
     let got = phux.poll.run(mut l, of, what, scope, started, until)?

@@ -19,8 +19,9 @@ priv const MOST_LISTEN: u64 = 32
 /// What a start would run, as its creator said it.
 pub struct Reading { pub review: Review, pub said: creator.Reviewed }
 
+/// `credential_id` is the name of its key here, for who connects from outside with one.
 @derive(std.Json)
-priv struct Requester { client: u32, credential_id: Option<str> = .None, client_name: str }
+priv struct Requester { client: u32, @std.Json(omit_empty: true) credential_id: Option<str>, client_name: str }
 
 /// It as the owner is shown it.
 @derive(std.Json)
@@ -95,7 +96,7 @@ pub fn Host.hold(mut h: Host, i: u64, ask: wire.FromClient, runs: Option<Reading
     }
     let id = h.fresh_operation()
     let shown = Approval {
-        id: id_text(id), requester: Requester { client, credential_id: h.clients[i].doer().actor.credential, client_name: h.clients[i].name.clone() }, method: if ask is .BlockCall(m) { m.method.clone() } else { ask.name() },
+        id: id_text(id), requester: Requester { client, credential_id: key_of(h.clients[i].caller), client_name: h.clients[i].name.clone() }, method: if ask is .BlockCall(m) { m.method.clone() } else { ask.name() },
         subjects: subjects(would.reach), says: would.says.clone(), sent: would.sent.clone(), requested_at_ms: h.at.n, expires_at_ms: h.at.n + h.approvals.patience.waits_ms,
     }
     h.logs_held(h.clients[i].doer(), shown)
@@ -103,6 +104,8 @@ pub fn Host.hold(mut h: Host, i: u64, ask: wire.FromClient, runs: Option<Reading
     h.timer(h.approvals.patience.waits_ms * 1_000_000, .Approval(id))
     h.approvals_changed()
 }
+
+priv fn key_of(c: state.Caller) -> Option<str> { match c.actor.principal { .Credential(name) => .Some(name.clone()), .Owner | .System => .None } }
 
 /// 32 digits, as the other server writes it.
 priv fn id_text(id: wire.OperationId) -> str { "${std.text.fmt_hex_u64(id.hi, 16)}${std.text.fmt_hex_u64(id.lo, 16)}" }

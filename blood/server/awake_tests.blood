@@ -18,6 +18,9 @@ test "it stays awake while something works, or as a client says" {
         assert h.awake.wants == Option.Some(false)
         h.stays_awake(.Idle)
         assert asks(mut h, own, "host.awake", "{}") == "{\"state\":\"idle\",\"working\":0,\"mode\":\"while-agents-work\"}"
+        let next = bare_host()?
+        next.knows_again(std.json.Value.parse(h.memory([]))?)
+        assert next.awake.for_next() == "\"while-agents-work\"" && next.awake.wants == Option.Some(false)
         // What the settings say does not count until the server starts again.
         h.took_rules(.Ok(config.load_text("[defaults]\nkeep-awake = \"always\"\n", "config.toml", config.Limits {})?.config))
         assert h.awake.wants == Option.Some(false)

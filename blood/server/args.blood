@@ -14,14 +14,14 @@ pub struct Asked {
     pub autosave: bool = false,
     /// The open file that the server before left for this one.
     pub resume: Option<i32> = .None,
-    /// Each read has to be in the signed log, whatever the settings say.
-    pub has_full_log: bool = false,
     /// No program of before could go on with that file: whether the store can be copied (`copy`), or is left alone (`new`).
     pub anyhow: str = "",
     /// What the edge gets: where it listens, and to whom it connects.
     pub outside: Vec<str> = [],
     /// The session that it begins with, unless it is to begin with none.
     pub first: Option<First> = .Some(First {}),
+    /// What the administrator of this computer lets no server do.
+    pub policy: Policy = Policy {},
 }
 
 /// What the edge at `program` is started with. `phux` keeps the mail of the computers that joined this one. The computers that are linked are always reached, so it is not told.

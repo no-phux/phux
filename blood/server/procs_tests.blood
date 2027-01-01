@@ -114,3 +114,42 @@ test "a program that outlives its block is not the owner, and what the server ru
         assert !its.is_of_a_run && !peer_of(.Some(me), "/s", me).is_of_a_run && !other.is_of_a_run
     }
 }
+
+test "the system says where a program is and what it started" {
+    provide { std.sys.Host, std.os.Libc, Bsd } {
+        let at = std.r#test.TempDir.with_prefix("phux-procs")?
+        defer at.close() ?? {}
+        let whole = std.sys.Fs.resolve(at.path())?
+        let c = std.sys.Command { args: ["30"], cwd: whole.clone(), ..std.sys.command("sleep") }
+        let child = std.sys.spawn_io(c, std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, own_group: true, detached: false, reset_sigpipe: true })?
+        let (me, pid) = (std.sys.Process.pid().to_i32(), child.pid().to_i32())
+        let (own, folder, started, below) = (folder_in_use(me), folder_in_use(pid), children_of(me), children_of(pid))
+        std.sys.IoChild.abort(move child)
+        assert folder == .Some(whole)
+        assert own == .Some(std.sys.Fs.resolve(".")?) && folder_in_use(2147483646) is .None
+        // Linux says of a process only what its first thread started.
+        assert !(std.os.target() is .MacOs) || started.contains(pid)
+        assert below.is_empty()
+    }
+}
+
+/// Whether it is seen as ended in time.
+priv fn is_seen_to_end(proc: wire.ProcIdentity) -> bool needs { std.sys.Clock, std.sys.Fs, Bsd } {
+    let until = std.sys.Clock.now() + 5_000_000_000
+    while is_there(proc) { if std.sys.Clock.now() > until { return false }; std.sys.Clock.sleep(std.time.millis(5)) }
+    true
+}
+
+test "a program that ended is not there, also while nobody waited for it" {
+    provide { std.sys.Host, std.os.Libc, Bsd } {
+        // It ends once it has nothing more to read.
+        let child = std.sys.spawn_io(std.sys.command("cat"), std.sys.SpawnOptions { stdin: .Pipe, stdout: .Null, stderr: .Null, own_group: true, detached: false, reset_sigpipe: true })?
+        let proc = identity_of(child.pid().to_i32())
+        let began = if proc is .Some(one) { is_there(one) } else { false }
+        child.close_stdin()
+        let ended = if proc is .Some(one) { is_seen_to_end(one) } else { false }
+        let folder = folder_in_use(child.pid().to_i32())
+        std.sys.IoChild.abort(move child)
+        assert began && ended && folder is .None
+    }
+}

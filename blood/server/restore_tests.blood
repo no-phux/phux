@@ -1,0 +1,20 @@
+namespace phuxd
+
+test "what takes the store's place is what the person asked for, or else the newest copy" {
+    let r = Restoring.of(["--socket", "/a b/phux2.sock", "--from", "/old", "--asks"])?
+    assert r == Restoring { socket: "/a b/phux2.sock", from: .Some("/old"), asks: true }
+    assert with_what(r, ["/new"])? == With.Backup { copy: "/old", is_named: true }
+    r.from = .None
+    assert with_what(r, ["/new", "/older"])? == With.Backup { copy: "/new", is_named: false }
+    let none = match try with_what(r, []) { .Ok(_) => "", .Err(no) => no.why.clone() }
+    assert none == "there is no backup; `phux server restore --socket '/a b/phux2.sock' --empty` begins without one"
+    r.empty = true
+    assert with_what(r, [])? == With.Nothing
+    for wrong in [["--empty"].to_vec(), ["--socket"].to_vec(), ["--socket", "/a", "--force"].to_vec()] {
+        assert match try Restoring.of(wrong) { .Ok(_) => false, .Err(no) => no.usage }
+    }
+}
+
+test "the day of a copy is one that a person reads" {
+    assert day_and_time(std.time.Timestamp { ns: 1798790580 * 1000000000 }) == "2027-01-01 08:03 UTC"
+}

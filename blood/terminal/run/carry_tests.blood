@@ -180,3 +180,24 @@ test "what a program left goes on too" {
         assert(b.ts.about(m) is .Some(a) && a.size == Size { cols: 80, rows: 24 })
     }
 }
+
+test "a program with another engine goes on with a picture" {
+    provide { std.sys.Host, std.os.Libc, Sys } {
+        let b = Bench.new()?
+        defer { (move b).close() }
+        let n = b.sh("stty -echo; printf '\\033]2;here\\007'; seq 1 90; while read a; do echo got $$a; done")?
+        b.sees("90\r\n")?
+        b.ts.leave(std.sys.Clock.now())
+        let _ = b.hears(n) { w => w is .CanGo }?
+        let (c, _) = b.ts.carry(n, std.sys.Clock.now(), true)?
+        let text = std.text.from_utf8_lossy(c.bytes.view_of())
+        assert text.contains("\"whole\":0,") && text.contains("\"copy\":null") && !text.contains("\"picture\":0,")
+        let (_, _, screen, rest) = read_carried(c, .None, Kept {})?
+        assert rest is .None && screen.title() == "here"
+        let shown = screen.text(200)
+        assert shown.contains("1\n2\n3\n") && shown.contains("89\n90")
+        b.ts.stay()
+        b.type(n, "on\r", 1)
+        b.sees("got on\r\n")?
+    }
+}

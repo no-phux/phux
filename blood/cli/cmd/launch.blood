@@ -92,8 +92,8 @@ pub fn run(c: Launch, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Re
         list(offers, mut out)
         return 0
     }
-    if c.session is .Some(_) && !c.acp { fail phux.misused("--session works only with --acp", "to start it beside a pane instead: `phux launch INTEGRATION --target SESSION`") }
-    let integration = c.integration.clone() ?? { fail phux.misused("launch requires an INTEGRATION name (or --list)", "`phux launch --list` names the integrations enabled plugins provide") }
+    if c.session is .Some(_) && !c.acp { fail phux.refused("usage_error", "--session works only with --acp", "to start it beside a pane instead: `phux launch INTEGRATION --target SESSION`", 2) }
+    let integration = c.integration.clone() ?? { fail phux.refused("usage_error", "launch requires an INTEGRATION name (or --list)", "`phux launch --list` names the integrations enabled plugins provide", 2) }
     let here = c.cwd.clone() ?? (std.sys.cwd() ?? { fail phux.refused("io", "launch could not read the current directory", "pass `-c DIR`, or run from a directory that still exists", 1) })
     let found = try { plugin.launch_of(all()?, plugin.LaunchAsk { integration, extra: c.extra.clone(), cwd: here, mode })? } catch { why => fail refusal(why) }
     if c.acp {

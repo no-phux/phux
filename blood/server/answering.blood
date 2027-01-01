@@ -47,6 +47,7 @@ priv fn Host.give_answer(h: Host, i: u64, row: wire.Block, ask: client.AskAnswer
 pub fn Client.is_no_owner(c: Client) -> Option<str> {
     let doubt = c.doubt()
     if c.viewer.rights.is_owners && c.viewer.is_person && !c.viewer.rights.only_looks && c.caller.block is .None && doubt is .None { return .None }
+    if c.is_an_old_phone() is .Some(what) { return .Some(what) }
     let how = if c.caller.block is .None { doubt ?? "whoever may type can answer in the block itself" } else { "whoever may type can answer in the block itself" }
     .Some("only the owner may answer it here; $how")
 }

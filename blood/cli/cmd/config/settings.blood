@@ -88,28 +88,28 @@ priv fn settings(_c: Settings, mut out: phux.Out) -> u8 needs { phux.Io } fails 
 }
 
 priv fn read(path: str) -> config.Joined needs { phux.Io } fails { phux.Refusal } {
-    try { config.load_text(own_text(path)?, path, config.Limits {})?.joined } catch { e => fail invalid(e.text(), UNCHANGED) }
+    try { config.load_text(own_text(path)?, path, config.Limits {})?.joined } catch { e => fail phux.refused("invalid_config", e.text(), UNCHANGED) }
 }
 
 priv fn set(c: Set, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
     let row = named(c.key)?
     let value = c.value.trim()
-    if value.is_empty() && !row.is_optional { fail phux.misused("${c.key} cannot be empty; `phux config unset ${c.key}` takes your value away", SEE) }
-    let edit = try { row.read(value)? } catch { e => fail phux.misused("${c.key}: ${e.message}", SEE) }
+    if value.is_empty() && !row.is_optional { fail phux.refused("usage_error", "${c.key} cannot be empty; `phux config unset ${c.key}` takes your value away", SEE, 2) }
+    let edit = try { row.read(value)? } catch { e => fail phux.refused("usage_error", "${c.key}: ${e.message}", SEE, 2) }
     write(row, edit, mut out)?
 }
 
 priv fn unset(c: Unset, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } { write(named(c.key)?, .Unset, mut out)? }
 
 priv fn named(key: str) -> config.SettingRow fails { phux.Refusal } {
-    try { config.setting_row(key)? } catch { e => fail phux.misused(e.message, SEE) }
+    try { config.setting_row(key)? } catch { e => fail phux.refused("usage_error", e.message, SEE, 2) }
 }
 
 priv fn write(row: config.SettingRow, edit: config.Edit, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
     let path = config.config_path()
     let done = try { config.write_edit(path, row.key, edit, themes())? } catch {
         // A file that is fine as it stands was refused for the new value.
-        e => fail if (try read(path)) is .Ok(_) { phux.misused(e.text(), SEE) } else { invalid(e.text(), UNCHANGED) },
+        e => fail if (try read(path)) is .Ok(_) { phux.refused("usage_error", e.text(), SEE, 2) } else { phux.refused("invalid_config", e.text(), UNCHANGED) },
     }
     let joined = read(path)?
     let now = one(joined, row)

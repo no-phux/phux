@@ -90,8 +90,18 @@ async fn one_that_is_not_as_named_is_closed_and_not_taken() -> Tested {
     Ok(())
 }
 
+/// The limit is that of the whole process, so this runs in one of its own.
 #[tokio::test]
 async fn with_no_descriptor_free_none_is_taken() -> Tested {
+    const ALONE: &str = "PHUX_TEST_NO_DESCRIPTOR_FREE";
+    if std::env::var_os(ALONE).is_none() {
+        let own = "process::tests::hands::with_no_descriptor_free_none_is_taken";
+        let mut alone = std::process::Command::new(std::env::current_exe()?);
+        let output = alone.args(["--exact", own]).env(ALONE, "1").output()?;
+        assert!(output.status.success(), "{output:?}");
+        assert!(String::from_utf8_lossy(&output.stdout).contains("1 passed"));
+        return Ok(());
+    }
     let (server, edge) = UnixStream::pair()?;
     let (near, far) = Plain::pair()?;
     give(&server, 1, far.as_fd()).await?;

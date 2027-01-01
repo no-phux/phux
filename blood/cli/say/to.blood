@@ -77,6 +77,13 @@ priv fn wide() -> u64 needs { std.sys.Env, std.sys.Tty, std.os.Libc } {
     match size { .Ok(s) if s.cols > 0 => s.cols.to_u64(), _ => 80 }
 }
 
+/// Fails when something is to be shown, and there is nothing to show it on.
+pub fn Out.needs_terminal(o: Out) fails { Refusal } {
+    if o.asks && o.screen { return }
+    fail refused("not_a_terminal", "phux needs a terminal to attach, and stdin or stdout isn't one",
+        "from a script, create a session with `phux new -s NAME --json` and drive it with `phux send-keys` and `phux snapshot`.")
+}
+
 /// Writes to stdout. A reader who has gone away, such as `head`, is no failure.
 pub fn Out.write(mut o: Out, text: str) needs { std.sys.Stdio } {
     if o.kept is .Some(had) { o.kept = .Some("${had}${text}"); return }
@@ -105,16 +112,11 @@ pub fn Out.answer<T: std.Json>(mut o: Out, value: T) needs { std.sys.Stdio } { o
 /// Something new: a person reads a sentence, a script only what it is called.
 pub fn Out.created(mut o: Out, name: str, sentence: str) needs { std.sys.Stdio } {
     o.line(if o.screen { sentence.clone() } else { name.clone() })
-    if !o.screen && o.screen_err { o.info(sentence) }
+    if !o.screen && o.screen_err { o.say(.Info, sentence) }
 }
 
-pub fn Out.error(mut o: Out, text: str) needs { std.sys.Stdio } { o.say(.Error, text) }
-pub fn Out.warn(mut o: Out, text: str) needs { std.sys.Stdio } { o.say(.Warn, text) }
-pub fn Out.info(mut o: Out, text: str) needs { std.sys.Stdio } { o.say(.Info, text) }
-pub fn Out.ok(mut o: Out, text: str) needs { std.sys.Stdio } { o.say(.Ok, text) }
-
-/// Lines `hint: ...` in it go below it.
-priv fn Out.say(mut o: Out, level: Level, text: str) needs { std.sys.Stdio } {
+/// A sentence on stderr. Lines `hint: ...` in it go below it.
+pub fn Out.say(mut o: Out, level: Level, text: str) needs { std.sys.Stdio } {
     let r = refused("", plain(text), "", 0)
     let h = Held { level, message: r.message, hints: if r.remedy.is_empty() { [] } else { lines_of(r.remedy) } }
     if o.json && (!o.streaming || level is .Error) { o.held.push(h) } else { o.print(h) }
@@ -159,8 +161,8 @@ pub fn Out.refuse(mut o: Out, no: Refusal) -> u8 needs { std.sys.Stdio } {
         return r.exit
     }
     // Who was asked and said no has made no mistake.
-    if r.code.is_empty() { o.info(r.message); return r.exit }
-    o.error(r.message)
+    if r.code.is_empty() { o.say(.Info, r.message); return r.exit }
+    o.say(.Error, r.message)
     if !r.not_started.is_empty() { o.hint("could not start one: ${r.not_started}") }
     if !r.remedy.is_empty() { o.hint(r.remedy) }
     r.exit
