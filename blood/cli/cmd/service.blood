@@ -151,7 +151,7 @@ priv fn start(mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } 
 priv fn status(mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
     let .Some(m) = place.unit.manager() else {
         if out.json { out.answer(State { supported: false }); return 0 }
-        out.info("${NONE_HERE}, so there is no phux unit\nto report on. `phux doctor` still checks the server itself.")
+        out.say(.Info, "${NONE_HERE}, so there is no phux unit\nto report on. `phux doctor` still checks the server itself.")
         return 1
     }
     let path = match place.unit.path(m) { .Ok(path) => path, .Err(why) => fail failed(why) }
@@ -161,7 +161,7 @@ priv fn status(mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal }
     }
     if !out.json { out.line("unit  ${path}") }
     let waits = is_armed()
-    let said = match asked(m) { .Ok(s) => s, .Err(why) => fail failed("could not query the init system: ${why}") }
+    let said = asked(m) catch { why => fail failed("could not query the init system: ${why.text}") }
     // It runs, so the hand-over is done.
     if waits && said.runs { unmark() }
     if out.json {
@@ -189,6 +189,6 @@ priv fn prune(dry: bool, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux
     let gone: u64 = 0
     for path in all { if (try std.sys.Fs.remove(path)) is .Ok(_) { gone += 1 } }
     out.line("Removed ${gone} client logs from ${dir}.")
-    if gone < all.len() { out.error("service: ${all.len() - gone} could not be removed."); return 1 }
+    if gone < all.len() { out.say(.Error, "service: ${all.len() - gone} could not be removed."); return 1 }
     0
 }

@@ -1,0 +1,70 @@
+/// The client while it runs.
+namespace phux.tui
+
+/// How a client ended, and the last that it said.
+pub struct Ran { pub exit: std.sys.Exit, pub said: Vec<u8> }
+
+/// The most that is kept of it, from the end.
+priv const MOST: u64 = 65536
+/// What a client left behind may still hold its output, so its end is also looked for.
+priv const LOOKS_EVERY: u64 = phux.SECOND
+
+priv const T_SAID: u64 = 0
+priv const T_SIGNAL: u64 = 1
+
+/// Runs `cmd` on this terminal. If it fails, the terminal is put back.
+pub fn drive(cmd: std.sys.Command) -> Ran needs { phux.Shows } fails { std.sys.IoError } {
+    let before = bphux.net.mode_of(0) catch { e => fail std.sys.io_of(e.code, "") }
+    // Caught before the client has the terminal: this outlives it.
+    let signals = std.sys.Signals.open([.Term, .Hup, .Int])?
+    let ran = try watched(cmd, signals)
+    std.sys.Signals.close(move signals) ?? {}
+    let fine = ran is .Ok(r) && r.exit == (std.sys.Exit.Code { code: 0 })
+    if !fine {
+        let _ = bphux.net.ModeSym.set(0, std.os.TCSAFLUSH, before) ?? 0
+        std.os.write_raw_all(1, std.bytes.of_str(RESET)) ?? {}
+    }
+    ran?
+}
+
+/// Its screen is up while it says something, so that is taken here and said after it.
+priv fn watched(cmd: std.sys.Command, signals: std.sys.SignalWatcher) -> Ran needs { phux.Io } fails { std.sys.IoError } {
+    let (near, far) = std.sys.Unix.pair()?
+    defer std.sys.close_quiet(move near)
+    let own = phux.spawned.lend(2, move far)
+    let begun = try std.sys.spawn_io(cmd, std.sys.SpawnOptions { stdin: .Inherit, stdout: .Inherit, stderr: .Inherit, own_group: false, reset_sigpipe: true })
+    phux.spawned.give_back(2, own)
+    let child = (move begun)?
+    let said = std.bytes.Bytes.new()
+    let heard = try child.heard_out(near, signals, mut said)
+    // Nobody is left without a terminal because this could not listen.
+    let exit = (move child).wait()?
+    heard?
+    Ran { exit, said: said.view_of().to_vec() }
+}
+
+/// Keeps what it says and passes signals on, until it has ended.
+priv fn std.sys.IoChild.heard_out(mut c: std.sys.IoChild, near: std.os.Fd, signals: std.sys.SignalWatcher, mut said: std.bytes.Bytes) needs { phux.Io } fails { std.sys.IoError } {
+    let poll = std.sys.Poll.open()?
+    defer std.sys.Poll.close(mut poll) ?? {}
+    let read = std.sys.Interest.of(.Readable)
+    std.sys.Poll.register_fd(mut poll, near.borrow(), std.sys.Token { raw: T_SAID }, read)?
+    if std.sys.Signals.poll_fd(signals) is .Some(fd) { std.sys.Poll.register_fd(mut poll, fd, std.sys.Token { raw: T_SIGNAL }, read)? }
+    let ready: Vec<std.sys.PollEvent> = []
+    loop {
+        let _ = std.sys.Poll.wait(mut poll, mut ready, .Some(LOOKS_EVERY))?
+        for e in ready {
+            if e.token.raw == T_SIGNAL {
+                if std.sys.Signals.try_recv(signals)? is .Some(s) { std.sys.Process.kill(c.pid().to_u64(), number(s)) ?? {} }
+            } else {
+                let n = said.read_from_fd_upto(near, 8192) catch { e => fail std.sys.io_of(e.code, "") }
+                if said.len() > MOST { said.consume(said.len() - MOST) }
+                // Only its own end closes this.
+                if n == 0 { return }
+            }
+        }
+        if ready.is_empty() && c.try_wait()? is .Some(_) { return }
+    }
+}
+
+priv fn number(s: std.sys.Signal) -> i32 { match s { .Hup => 1, .Int => 2, _ => 15 } }

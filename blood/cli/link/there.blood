@@ -70,9 +70,16 @@ priv fn away(computer: str, said: str) -> phux.Refusal needs { phux.Io } {
     let at = said.find(" ") ?? said.len()
     let why = plain(said[at..].trim())
     let r = lost(computer, why, "`phux attach ${computer}` starts it")
+    // ssh asks nobody on this way.
+    if r.code == "transport" && said[..at] == SIGN_IN { r.remedy = "${SIGNS_IN}`phux attach ${phux.shell_word(computer)}`" }
     if r.code == "transport" && said[..at] == "refused" && is_unresolved(computer, why) { r.code = "remote_unresolved" }
     r
 }
+
+/// What the edge says when a person has to answer ssh first.
+pub const SIGN_IN: str = "sign-in"
+priv const SIGNS_IN: str = "sign in with "
+pub fn is_sign_in(no: phux.Refusal) -> bool { no.remedy.starts_with(SIGNS_IN) }
 
 /// The server here is the way to `computer`, and does not get there.
 pub fn cut_off(computer: str, why: str) -> phux.Refusal needs { phux.Io } {
@@ -143,8 +150,8 @@ priv fn new_key(computer: str) -> phux.Refusal needs { phux.Io } {
     let entry = entry_of(computer)
     let remedy = match entry {
         .None => repairs(.None),
-        .Some(e) => if e.ssh is .None && !e.endpoint.starts_with("ssh://") { "ask there for a new link, then `phux host add ${e.name} --code LINK`" }
-            else if is_unfinished(e.name) { "renew it with `phux host renew ${e.name}`" } else { "`${add_command(e)}` adds this computer anew" },
+        .Some(e) => if e.ssh is .None && !e.endpoint.starts_with("ssh://") { "ask there for a new link, then `phux host add ${phux.shell_word(e.name)} --code LINK`" }
+            else if is_unfinished(e.name) { "renew it with `phux host renew ${phux.shell_word(e.name)}`" } else { "`${add_command(e)}` adds this computer anew" },
     }
     phux.refused("transport", "${away_words(computer)}it doesn't take this computer's key, which was taken back, has run out or was never right", remedy, 1)
 }
@@ -154,10 +161,10 @@ priv fn is_unfinished(name: str) -> bool needs { phux.Io } {
     match try std.sys.Fs.stat("${place.state_dir()}/remotes/${name}.renewal") { .Ok(s) => s.len > 0, .Err(_) => false }
 }
 
-/// What ssh is given for it.
+/// What ssh is given for it, as a word to copy.
 priv fn by_ssh(e: config.RemoteConfigEntry) -> str {
-    if e.ssh is .Some(there) { return there.clone() }
-    (e.endpoint.strip_prefix("ssh://") ?? e.name).clone()
+    if e.ssh is .Some(there) { return phux.shell_word(there) }
+    phux.shell_word(e.endpoint.strip_prefix("ssh://") ?? e.name)
 }
 
 /// The usual port of QUIC, which needs no word.
@@ -171,36 +178,39 @@ priv fn add_command(e: config.RemoteConfigEntry) -> str {
         let n = e.endpoint[at + 1..]
         if phux.is_digits(n) && n != USUAL { port = " --quic-port ${n}" }
     }
-    "phux host add ${by_ssh(e)} --name ${e.name}${port}"
+    "phux host add ${by_ssh(e)} --name ${phux.shell_word(e.name)}${port}"
 }
 
 pub fn read(typed: str, label: str) -> Place fails { phux.Refusal } {
     let raw = typed.trim()
     if raw.is_empty() { fail no("${label} needs a target, e.g. ${label} me@mini") }
     if raw.contains("://") {
-        fail no("${label} takes [USER@]HOST[:PORT], not a URI (got ${phux.quoted(raw)}); register a full endpoint with `phux host add NAME ${raw}`")
+        fail no("${label} takes [USER@]HOST[:PORT], not a URI (got ${named(raw)}); register a full endpoint with `phux host add NAME ${raw}`")
     }
     let from = if raw.contains("@") { (raw.rfind("@") ?? 0) + 1 } else { 0 }
-    if from == 1 { fail no("${label} target ${phux.quoted(raw)} has an empty user") }
+    if from == 1 { fail no("${label} target ${named(raw)} has an empty user") }
     let user = if from == 0 { "" } else { raw[..from - 1].clone() }
     let (host, port) = host_and_port(raw[from..].clone(), label)?
-    if host.is_empty() { fail no("${label} target ${phux.quoted(raw)} has an empty host") }
+    if host.is_empty() { fail no("${label} target ${named(raw)} has an empty host") }
     let first = host.byte(0)
     if host.contains("/") || first == '@' || first == '#' || first == '.' || first == '=' {
-        fail no("${label} host ${phux.quoted(host)} must not contain '/' or start with a selector sigil (@ # . =)")
+        fail no("${label} host ${named(host)} must not contain '/' or start with a selector sigil (@ # . =)")
     }
     Place { user, host, port }
 }
 
-priv fn no(message: str) -> phux.Refusal { phux.misused(message, "run `phux --help` for usage") }
+/// As it was typed, between double quotes.
+priv fn named(typed: str) -> str { "\"${phux.plain(typed).replace("\\", "\\\\").replace("\"", "\\\"")}\"" }
+
+priv fn no(message: str) -> phux.Refusal { phux.refused("usage_error", message, "run `phux --help` for usage", 2) }
 
 priv fn host_and_port(rest: str, label: str) -> (str, Option<u16>) from {} fails { phux.Refusal } {
     if rest.starts_with("[") {
-        let end = rest.find("]") ?? { fail no("${label} target ${phux.quoted(rest)} has an unclosed '['") }
+        let end = rest.find("]") ?? { fail no("${label} target ${named(rest)} has an unclosed '['") }
         let host = rest[1..end].clone()
         let tail = rest[end + 1..].clone()
         if tail.is_empty() { return (host, .None) }
-        if !tail.starts_with(":") { fail no("${label} target ${phux.quoted(rest)} has trailing text after ']'") }
+        if !tail.starts_with(":") { fail no("${label} target ${named(rest)} has trailing text after ']'") }
         return (host, .Some(port_of(tail[1..], label)?))
     }
     let parts = rest.split(":")
@@ -210,6 +220,6 @@ priv fn host_and_port(rest: str, label: str) -> (str, Option<u16>) from {} fails
 
 priv fn port_of(text: str, label: str) -> u16 fails { phux.Refusal } {
     let n = if phux.is_digits(text) { std.text.parse_u64(text) ?? 0 } else { 0 }
-    if n == 0 || n > 65535 { fail no("${label} port ${phux.quoted(text)} must be 1..=65535") }
+    if n == 0 || n > 65535 { fail no("${label} port ${named(text)} must be 1..=65535") }
     n.to_u16()
 }

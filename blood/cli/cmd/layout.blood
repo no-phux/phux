@@ -35,7 +35,7 @@ impl cli.Value for Ratio {
 /// Next to a block, divided so.
 pub fn beside(block: wire.BlockKey, split: Split, ratio: Ratio) -> wire.PlaceAt fails { phux.Refusal } {
     let n = (ratio.n * 10000.0).round().to_u16()
-    if n == 0 || n > 9999 { fail phux.misused("--ratio: a share is 1 to 9999, got ${n}", "") }
+    if n == 0 || n > 9999 { fail phux.refused("usage_error", "--ratio: a share is 1 to 9999, got ${n}", "", 2) }
     let side: wire.Side = match split { .Horizontal => .Below, .Vertical => .Right }
     .Beside(wire.PlaceAtBeside { block, side, share: .Some(wire.Share { n }) })
 }

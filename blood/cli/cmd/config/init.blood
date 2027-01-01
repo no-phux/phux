@@ -24,13 +24,13 @@ pub struct Init {
 
 priv fn init(c: Init, mut out: phux.Out) -> u8 needs { phux.Io, plugin.Carried } fails { phux.Refusal } {
     let path = config.config_path()
-    let text = try { if c.distro is .Some(name) { with_distro(name, path)? } else { config.starter(.None) } } catch { e => fail failed(e.text()) }
+    let text = try { if c.distro is .Some(name) { with_distro(name, path)? } else { config.starter(.None) } } catch { e => fail phux.failed(e.text()) }
     let there = std.sys.Fs.exists(path) ?? false
-    if there && !c.force { fail failed("${path} already exists; refusing to overwrite (use --force)") }
+    if there && !c.force { fail phux.failed("${path} already exists; refusing to overwrite (use --force)") }
     try {
         std.sys.Fs.make_dir_all(place.folder(path))?
         std.sys.Fs.write(path, std.bytes.of_str(text))?
-    } catch { e => fail failed("could not write config: ${config.io_reason(e)}") }
+    } catch { e => fail phux.failed("could not write config: ${config.io_reason(e)}") }
     told(mut out, "config init", ["wrote ${path}"])
     0
 }
@@ -61,7 +61,7 @@ pub struct ShellIntegration {
 priv fn shell_integration(c: ShellIntegration, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
     let marks = match c.shell {
         .Zsh => config.ZSH_MARKS, .Bash => config.BASH_MARKS, .Fish => config.FISH_MARKS,
-        _ => fail failed("no shell integration for this shell; phux ships zsh, bash and fish"),
+        _ => fail phux.failed("no shell integration for this shell; phux ships zsh, bash and fish"),
     }
     out.write(marks)
     0

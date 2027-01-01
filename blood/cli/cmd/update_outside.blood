@@ -36,11 +36,11 @@ pub fn published_digest(from: Asset, dir: str, keys: Vec<str>) -> str needs { Ou
     let (sidecar, minisig) = ("${dir}/${from.name}.sha256", "${dir}/${from.name}.sha256.minisig")
     Outside.download(from.sidecar(), sidecar, "")?
     try { Outside.download(from.signature(), minisig, "")? } catch {
-        no => fail unsigned("no signature for ${from.name} could be fetched (${no.message}); an unsigned release is never installed"),
+        no => fail refusal(.Unsigned, "no signature for ${from.name} could be fetched (${no.message}); an unsigned release is never installed"),
     }
     signed_digest(whole(sidecar)?, whole(minisig)?, from.name, keys)?
 }
 
 priv fn whole(path: str) -> Vec<u8> needs { std.sys.Fs } fails { phux.Refusal } {
-    try { std.sys.Fs.read(path)? } catch { e => fail checksum("could not read ${path}: ${said(e)}") }
+    try { std.sys.Fs.read(path)? } catch { e => fail refusal(.Checksum, "could not read ${path}: ${said(e)}") }
 }

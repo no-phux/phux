@@ -54,7 +54,7 @@ priv fn print(answer: std.json.Value, mut out: phux.Out) needs { phux.Io } fails
             out.line("commit ${sha}\n\n${s.message.trim_end()}\n")
             out.write(s.diff)
         },
-        "refused" | "applied" => out.error("git: ${s.code}: ${s.message}"),
+        "refused" | "applied" => out.say(.Error, "git: ${s.code}: ${s.message}"),
         _ => out.answer(answer),
     }
 }

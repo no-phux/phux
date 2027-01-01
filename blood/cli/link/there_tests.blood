@@ -21,3 +21,8 @@ test "a list that names the computer has only the reason" {
     assert why_alone("box", "the computer 'box' is not reached: it is away") == "it is away"
     assert why_alone("box", "something else") == "something else"
 }
+
+test "a name from the settings stays one word of a command to copy" {
+    let e = config.RemoteConfigEntry { name: "a;id", endpoint: "ssh://me@box" }
+    assert add_command(e) == "phux host add me@box --name 'a;id'"
+}

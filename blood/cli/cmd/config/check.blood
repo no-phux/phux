@@ -105,8 +105,8 @@ priv const MERGE: str = "fix the file, then run `phux config check`"
 priv fn show(c: ShowAll, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
     if c.default { out.write(config.shipped()); return 0 }
     let path = config.config_path()
-    let text = try { own_text(path)? } catch { e => fail invalid(e.message, MERGE) }
-    let (joined, _) = try { config.read_over(text, path, config.Limits {})? } catch { e => fail if c.layers { invalid(e.text(), MERGE) } else { failed(e.text()) } }
+    let text = try { own_text(path)? } catch { e => fail phux.refused("invalid_config", e.message, MERGE) }
+    let (joined, _) = try { config.read_over(text, path, config.Limits {})? } catch { e => fail if c.layers { phux.refused("invalid_config", e.text(), MERGE) } else { phux.failed(e.text()) } }
     if !c.layers { out.write(config.toml_page(without_secrets(joined.value))); return 0 }
     if out.json { out.answer(layers_of(joined, path)); return 0 }
     out.line("layers (merge order; later layers win):")

@@ -95,7 +95,7 @@ pub fn Document.print_as(d: Document, kind: Kind, file: Option<str>, mut out: ph
     if file is .None && !out.json {
         if d.text(kind) is .Some(text) { out.write(safe(text)); return }
         if !d.bytes.is_empty() && out.screen {
-            fail phux.misused("the document is ${d.bytes.len()} bytes of binary, which would drive this terminal", "pass `--out FILE`, or redirect stdout to a file")
+            fail phux.refused("usage_error", "the document is ${d.bytes.len()} bytes of binary, which would drive this terminal", "pass `--out FILE`, or redirect stdout to a file", 2)
         }
     }
     if !d.bytes.is_empty() {

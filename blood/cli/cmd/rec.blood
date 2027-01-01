@@ -109,7 +109,7 @@ pub fn run(c: Rec, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refus
     match c {
         .Record(one) => match try record(one, mut out) {
             .Ok(code) => code,
-            .Err(no) => { if !no.code.is_empty() { fail no }; out.error(no.message); 1 },
+            .Err(no) => { if !no.code.is_empty() { fail no }; out.say(.Error, no.message); 1 },
         },
         .Mark(one) => mark(one, mut out)?,
     }
@@ -127,12 +127,12 @@ priv fn record(c: Record, mut out: phux.Out) -> u8 needs { phux.Io } fails { phu
     cast.calm(limit)
     try { written(plan.cast, cast, c.cast_version.n)? } catch { no => fail plainly("rec failed: writing ${plan.cast}: ${no.why}") }
     if plan.format is .Cast && !out.json && (c.speed_marked is .Some(_) || c.marker_labels) {
-        out.info("rec: --speed-marked and --marker-labels apply when rendering a GIF or APNG; ${plan.cast} keeps the original timing and marker events. Re-render with `phux rec --from ${plan.cast} -o demo.gif --speed-marked 2`")
+        out.say(.Info, "rec: --speed-marked and --marker-labels apply when rendering a GIF or APNG; ${plan.cast} keeps the original timing and marker events. Re-render with `phux rec --from ${plan.cast} -o demo.gif --speed-marked 2`")
     }
     match try exported(c, plan, cast) {
         .Ok(one) => { told(one, mut out); 0 },
         .Err(no) => {
-            out.error(no.message)
+            out.say(.Error, no.message)
             if plan.cast != plan.path && is_there(plan.cast) { out.hint("the capture is intact at ${plan.cast}; re-render it with `phux rec --from ${plan.cast} -o ${plan.path}`") }
             1
         },
@@ -168,7 +168,7 @@ priv fn drawn(c: Record, plan: Plan, cast: phux.cast.Cast) -> Recorded needs { p
 priv fn told(r: Recorded, mut out: phux.Out) needs { phux.Io } {
     if out.json { out.line(std.json.encode(r)); return }
     out.line("phux: wrote ${r.path} (${sized(r.bytes)}, ${r.frames} ${if r.frames == 1 { "frame" } else { "frames" }}, ${phux.cast.tenths(r.duration_ms, 1000)}s)")
-    if r.truncated { out.warn("rec: stopped at the --max-bytes limit; the artifact is complete but short") }
+    if r.truncated { out.say(.Warn, "rec: stopped at the --max-bytes limit; the artifact is complete but short") }
 }
 
 pub fn sized(n: u64) -> str {

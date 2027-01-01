@@ -44,8 +44,6 @@ interface Place {
   readonly from: string;
   /** The folder that is linted there, when that is not all of `from`. */
   readonly under?: string;
-  /** The one file of it that is linted there. Without this all are. */
-  readonly only?: string;
 }
 
 /** The client goes with the desktop and the browser: an export that only one of them calls is used. */
@@ -73,15 +71,13 @@ const MEMBERS = [
   "shipped",
   "state",
   "terminal",
+  "tui",
   "wire",
   "words",
 ].map((name) => `blood/${name}`);
 for (const under of MEMBERS) ALONE.push({ cwd: SERVER, root: SERVER, from: "blood", under });
 const STORE = "blood/store";
 ALONE.push({ cwd: join(ROOT, STORE), root: SERVER, from: "blood", under: STORE });
-/** The client's program is not in the workspace. */
-const CLIENT = join(ROOT, "blood/client");
-ALONE.push({ cwd: CLIENT, root: CLIENT, from: "blood/client", only: "main.blood" });
 /** It is compiled with the speech engine of Hex, in a workspace of its own. */
 const VOICE: Place = {
   cwd: join(VOICE_WORK, "voice"),
@@ -91,13 +87,12 @@ const VOICE: Place = {
 };
 ALONE.push(VOICE);
 
-const holds = ({ from, under = from, only }: Place, file: string) =>
-  only === undefined ? file.startsWith(`${under}/`) : file === `${from}/${only}`;
+const holds = ({ from, under = from }: Place, file: string) => file.startsWith(`${under}/`);
 
 /** Whether a path from the root of the repository is Blood code that is linted. */
 export function isOurs(file: string): boolean {
   if (
-    !/^(?:blood\/(?:agents|cli|client|config|desktop|dev|edge|engine|lua|machine|model|phone|plugin|server|shipped|state|store|terminal|voice|web|wire|words)|plugins\/claude-talk)\/.*\.blood$/.test(
+    !/^(?:blood\/(?:agents|cli|client|config|desktop|dev|edge|engine|lua|machine|model|phone|plugin|server|shipped|state|store|terminal|tui|voice|web|wire|words)|plugins\/claude-talk)\/.*\.blood$/.test(
       file,
     )
   )

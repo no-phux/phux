@@ -25,7 +25,7 @@ impl Client {
         }
         while let Some(frame) = self.comes() {
             let said = wire::FromServer::decode(&frame).unwrap();
-            if matches!(said, wire::FromServer::Client(ToClient::Pong(pong)) if pong.nonce == LAST)
+            if matches!(said, wire::FromServer::Client(ToClient::Pong(back)) if back.nonce == LAST)
             {
                 return true;
             }

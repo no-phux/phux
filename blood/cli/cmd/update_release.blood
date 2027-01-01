@@ -112,8 +112,8 @@ pub struct Entry { pub build: Build, pub version: Version, pub sha: str, pub pro
 
 /// The release that the manifest of `channel` names. What it has beside that is left unread.
 pub fn published(body: str, channel: Channel, target: str) -> Entry fails { phux.Refusal } {
-    let found = try { entry(body, channel, target)? } catch { Invalid { why } => fail fetch("the ${channel.name()} release manifest is invalid: ${why}") }
-    found ?? { fail fetch("no phux release is published on the ${channel.name()} channel yet") }
+    let found = try { entry(body, channel, target)? } catch { Invalid { why } => fail refusal(.Fetch, "the ${channel.name()} release manifest is invalid: ${why}") }
+    found ?? { fail refusal(.Fetch, "no phux release is published on the ${channel.name()} channel yet") }
 }
 
 priv struct Invalid { why: str }
@@ -173,8 +173,8 @@ pub fn host_target() -> str fails { phux.Refusal } {
         (.MacOs, .Aarch64) => "aarch64-apple-darwin",
         (.Linux, .X86_64) => "x86_64-unknown-linux-gnu",
         (.Linux, .Aarch64) => "aarch64-unknown-linux-gnu",
-        (.MacOs, .X86_64) => fail refusal("update_unsupported_platform", "macos/x86_64 has no published release artifact; build from source"),
-        _ => fail refusal("update_unsupported_platform", "this system has no published release artifact; build from source"),
+        (.MacOs, .X86_64) => fail refusal(.Platform, "macos/x86_64 has no published release artifact; build from source"),
+        _ => fail refusal(.Platform, "this system has no published release artifact; build from source"),
     }
 }
 
@@ -183,5 +183,5 @@ pub fn is_mac() -> bool { std.os.target() is .MacOs }
 /// A tag names a download, so it is exactly `vX.Y.Z`.
 pub fn tag_of(tag: str) -> Version fails { phux.Refusal } {
     if tag.starts_with("v") && version_of(tag[1..]) is .Some(v) { return v }
-    fail refusal("update_invalid_tag", "`${tag}` is not a release tag; releases are tagged vMAJOR.MINOR.PATCH")
+    fail refusal(.Tag, "`${tag}` is not a release tag; releases are tagged vMAJOR.MINOR.PATCH")
 }

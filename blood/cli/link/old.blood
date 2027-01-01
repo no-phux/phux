@@ -140,10 +140,25 @@ pub fn Beside.document(b: Beside) -> std.json.Value {
 /// Tells a person of it, beside what they asked for.
 pub fn say(socket: str, mut out: phux.Out) needs { phux.Io } {
     let .Some(b) = beside(socket) else { return }
-    out.warn(b.words())
+    out.say(.Warn, b.words())
     out.hint(if b.is_reached {
         "to look at it: `${phux.place.typed(b.socket, "attach")}`; to end it and them: `${phux.place.typed(b.socket, "server stop")}`"
     } else { far_way() })
+}
+
+/// The same for the screen of an attach, which covers what was said before it: once for each such server. The first line is
+/// its title.
+pub fn card(socket: str) -> Option<str> needs { phux.Io } {
+    let pid = "${phux.upgrade.server_pid("${place.folder(socket)}/${place.LINE_ONE}")?}"
+    let known = "${place.state_dir()}/told-of-old"
+    if std.text.from_utf8_lossy(std.sys.Fs.read(known) ?? []) == pid { return .None }
+    let b = beside(socket)?
+    // Told again and again is worse than not at all.
+    std.sys.Fs.write_atomic(known, std.bytes.of_str(pid)) ?? { return .None }
+    let ways = if b.is_reached {
+        "To see them:\n  ${phux.place.typed(b.socket, "attach")}\nTo end it and them:\n  ${phux.place.typed(b.socket, "server stop")}"
+    } else { "To see them, with phux 1.x:\n  ${BACK}\nTo come back here:\n  phux update" }
+    .Some("The phux from before 2.0 still runs\nUntil they end, its programs stay in it.\n\n${ways}")
 }
 
 /// What a build says after it was installed.
@@ -286,7 +301,7 @@ priv fn ends(program: str, move env: std.sys.EnvMap, mut out: phux.Out) -> u8 ne
     cmd.stdout = .Capture
     cmd.env = .Some(words_of(with(move env, HANDED_BY, "of-${std.sys.Process.pid()}")))
     let ended = try { std.sys.Process.run_status(cmd)? } catch { e => fail does_not_start(phux.line.in_words(e)) }
-    if ended.status is .Code { code: 0 } { out.ok("server stopped"); return 0 }
+    if ended.status is .Code { code: 0 } { out.say(.Ok, "server stopped"); return 0 }
     fail phux.refused("cli_error", "the phux 1.x server was not stopped: ${ended.stderr.trim_end()}", "", 1)
 }
 

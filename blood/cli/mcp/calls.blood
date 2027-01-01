@@ -78,7 +78,7 @@ priv fn Calls.taken(mut c: Calls, id: std.json.Value, name: str, given: std.json
     let background = match phux.values.at(args, "background") {
         .Null if !phux.values.has(args, "background") => false,
         .Bool { value } => value,
-        _ => fail sentence("`background` must be a boolean"),
+        _ => fail phux.refused("", "`background` must be a boolean", "", 2),
     }
     args = phux.values.without(args, "background")
     let .Some(key) = c.key_of(name, args, background)? else {
@@ -121,10 +121,10 @@ priv fn Calls.begun(mut c: Calls, tag: u64, name: str, args: std.json.Value) -> 
 priv fn Calls.start(mut c: Calls, tag: u64, name: str, args: std.json.Value) needs { phux.Io } fails { phux.Refusal } {
     if c.is_for_share {
         if !is_of_share(name) { fail phux.refused("share_key_only", "a share key cannot call ${name}", "call another phux_share_* tool, or start `phux mcp` without PHUX_SHARE_KEY", 1) }
-        if phux.values.has(args, "socket") { fail sentence("a share key cannot set `socket`; share calls use this process's owner socket") }
+        if phux.values.has(args, "socket") { fail phux.refused("", "a share key cannot set `socket`; share calls use this process's owner socket", "", 2) }
     }
-    let tool = c.tools.find({ t => t.name == name }) ?? { fail sentence("unknown tool: ${name}") }
-    if phux.admit.why_not(args, tool.input()) is .Some(why) { fail sentence(why) }
+    let tool = c.tools.find({ t => t.name == name }) ?? { fail phux.refused("", "unknown tool: ${name}", "", 2) }
+    if phux.admit.why_not(args, tool.input()) is .Some(why) { fail phux.refused("", why, "", 2) }
     c.jobs.start(tag, tool.line(args)?)?
     c.running.push(Running { tag, tool: tool.clone(), args: args.clone() })
 }
@@ -178,7 +178,7 @@ priv fn receipt(key: str) -> std.json.Value { phux.values.with(about(key, "pendi
 
 /// `phux_operation_status`: what became of a call with a key. It waits for nothing.
 priv fn Calls.status(c: Calls, args: std.json.Value) -> std.json.Value needs { phux.Io } fails { phux.Refusal } {
-    if phux.admit.why_not(args, phux.values.of(r#"{"properties":{"idempotency_key":{"type":"string"}},"required":["idempotency_key"]}"#)) is .Some(why) { fail sentence(why) }
+    if phux.admit.why_not(args, phux.values.of(r#"{"properties":{"idempotency_key":{"type":"string"}},"required":["idempotency_key"]}"#)) is .Some(why) { fail phux.refused("", why, "", 2) }
     let key = std.text.ascii_lower_str(phux.values.text(args, "idempotency_key") ?? "")
     let _ = phux.link.keyed(.Some(key.clone()))?
     let kept = c.kept.find({ k => k.key == key }) ?? {

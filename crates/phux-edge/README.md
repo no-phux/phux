@@ -142,23 +142,14 @@ is. When the record of `guest` is taken back, its way ends at once.
 **For a command** (`phux attach box`, `--remote`) no server is needed. The command starts `phux-edge pipe box` with one end of a
 socket pair as descriptor 0, and with `pipe --start box` a server is started there if none runs. `phux-edge sign-in box`
 only opens the way, which stays open a while for whoever comes next. The first line back is empty when it got there, or `sign-in WHY`, `refused WHY` or `lost
-WHY`, as with `phux host-pipe`, which is the same code ([`pipe.rs`](src/pipe.rs)) behind a socket that the caller listens on. Then frames follow as on the local socket. `ssh` can still ask on the terminal.
+WHY`, as with `phux host-pipe`, the same code ([`pipe.rs`](src/pipe.rs)). Then frames follow as on the local socket. `ssh` can still ask on the terminal.
 Each new try is a new pipe. Keys and tokens never come into the command's own process.
 
 Over QUIC a 1.x server hangs up on a 2.0 client before its refusal is out. So a command whose pipe ended without a word
-asks with `phux-edge is-old box`, which says hello as a 1.x client would and ends. It takes the same way as `pipe`, with
-the same keys and the same machine policy, but never ssh: it asks nobody to sign in, starts no server and writes nothing.
-Its exit code is the answer, and stderr has the reason of 1 and 2:
-
-| Exit code | Meaning |
-| --- | --- |
-| 0 | A 1.x server answers there. |
-| 1 | It could not be asked: nobody knows the computer, it is not reached over QUIC, the machine policy forbids it, the key is refused, or it hung up again without an answer. |
-| 2 | The command was wrong, as for a `phux-edge` that does not know `is-old`. |
-| 3 | Nobody answers there within 5 s. |
-| 4 | A server answers, and it is not of 1.x. |
-
-So only 0 means old, and only 3 means away.
+asks with `phux-edge is-old box`, which says hello as a 1.x client would. It goes the way of `pipe`, never over ssh,
+and asks, starts and writes nothing. Exit code 0 means old, 3 that nobody answers within 5 s, 4
+that the server is not of 1.x, 1 that it could not be asked, and 2 that the command was wrong, as where
+`is-old` is not known.
 
 **Pairing and records** (`phux pair`, `host`, `workload`) are commands of `phux-edge` that work on the files, as they
 do now. The command line passes them on.
@@ -200,7 +191,7 @@ passes it on with its own.
 
 - Anybody can be refused as often as they like. The same refusal, by address and reason, is told once; then it is only
   counted for a minute, and told once more with `"times"`. After 64 different ones in that minute the rest are counted
-  as one, with no address. So no stranger can fill the words or the log. This is new: today each is a record.
+  as one, with no address. So no stranger can fill the words or the log.
 - What was on its way when the edge dies is lost. `phuxd` then has a record written that the edge ended, so the gap shows.
 - Commands that pair or take back write the records and nothing in the log, as today. A server that runs sees the
   change when it reads them next, within 250 ms while a device is here and else when one comes, and logs that. What was

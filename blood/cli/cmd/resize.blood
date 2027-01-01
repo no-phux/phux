@@ -66,6 +66,6 @@ pub fn run(c: Resize, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Re
     let held = applied == c.geometry
     if out.json { out.answer(Resized { terminal_id: found.at.local(), requested: c.geometry, applied, held }) } else { out.line("${cols}x${rows}") }
     if held { return 0 }
-    out.error("it is ${cols}x${rows}, not ${c.geometry.cols}x${c.geometry.rows}: a client shows it, and it has the size it is drawn at there")
+    out.say(.Error, "it is ${cols}x${rows}, not ${c.geometry.cols}x${c.geometry.rows}: a client shows it, and it has the size it is drawn at there")
     1
 }

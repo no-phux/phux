@@ -8,17 +8,17 @@ priv fn remove(c: Remove, mut out: phux.Out) needs { phux.Io } fails { phux.Refu
     let (top, w) = meant(c.target, c.repo)?
     let loses = c.discard_changes || c.force
     // What git would refuse is refused first, while the session still runs.
-    if w.current { fail no("refusing to remove the worktree you are standing in — run this from another checkout", "run this from another checkout") }
-    if w.is_main { fail no("refusing to remove the main working tree — git will not remove it either", "remove one of the repository's other worktrees instead") }
-    if w.locked { fail no("${w.path} is locked — run `git worktree unlock` first (the session was left running)", "run `git worktree unlock` and retry") }
+    if w.current { fail phux.refused("workspace", "refusing to remove the worktree you are standing in — run this from another checkout", "run this from another checkout") }
+    if w.is_main { fail phux.refused("workspace", "refusing to remove the main working tree — git will not remove it either", "remove one of the repository's other worktrees instead") }
+    if w.locked { fail phux.refused("workspace", "${w.path} is locked — run `git worktree unlock` first (the session was left running)", "run `git worktree unlock` and retry") }
     if !loses && unsaved(w.path) is .Some(what) {
-        fail no("${w.path} has ${what} — commit, stash, or pass --discard-changes (the session was left running)", "commit or stash the work, or pass --discard-changes to lose it")
+        fail phux.refused("workspace", "${w.path} has ${what} — commit, stash, or pass --discard-changes (the session was left running)", "commit or stash the work, or pass --discard-changes to lose it")
     }
     let (ended, left) = end_session(c, w.path, mut out)?
     let words: Vec<str> = ["worktree", "remove"]
     if loses { words.push("--force") }
     words.push(w.path.clone())
-    let _ = phux.repo.git(top, words) catch { e => fail no(e.why, if ended is .Some(_) { "git refused the removal after the bound session was already killed" } else { "git refused the removal; the message above is git's own" }) }
+    let _ = phux.repo.git(top, words) catch { e => fail phux.refused("workspace", e.why, if ended is .Some(_) { "git refused the removal after the bound session was already killed" } else { "git refused the removal; the message above is git's own" }) }
     if !out.json { out.line("removed worktree ${w.path}"); return }
     let (killed_session, session) = (ended is .Some(_), ended.clone() ?? phux.repo.session_name(w.path))
     out.answer(Removed {
@@ -80,15 +80,15 @@ priv fn without_slash(path: str) -> str { if path.ends_with("/") { path[..path.l
 priv fn end_session(c: Remove, path: str, mut out: phux.Out) -> (Option<str>, Option<str>) needs { phux.Io } fails { phux.Refusal } {
     let b = phux.repo.binding(phux.repo.sessions(mut out) ?? [], path)
     if b.here.len() > 1 {
-        fail no("${path} has ${b.here.len()} sessions (${std.text.join([s.name.clone() for s in b.here], ", ")}); worktree left in place", "end the ones you no longer need with `phux kill`, then retry")
+        fail phux.refused("workspace", "${path} has ${b.here.len()} sessions (${std.text.join([s.name.clone() for s in b.here], ", ")}); worktree left in place", "end the ones you no longer need with `phux kill`, then retry")
     }
     if b.here.len() == 1 && !(c.end_session || c.force) && !is_its_own(b.here[0], path) {
-        fail no("this would end session '${b.here[0].name}', which was made in ${path}; worktree left in place", "pass --end-session to end it too, or end it with `phux kill` and retry")
+        fail phux.refused("workspace", "this would end session '${b.here[0].name}', which was made in ${path}; worktree left in place", "pass --end-session to end it too, or end it with `phux kill` and retry")
     }
     let left: Option<str> = .None
     if b.namesake is .Some(other) {
         if !c.force && phux.repo.may_be_from(other, path) {
-            fail no("session '${other.name}' may be running in ${path}: it ${phux.repo.made_in(other)}; worktree left in place",
+            fail phux.refused("workspace", "session '${other.name}' may be running in ${path}: it ${phux.repo.made_in(other)}; worktree left in place",
                 "end or rename that session and retry, or pass --force, which leaves it running and discards uncommitted changes")
         }
         if !out.json { out.line("left session ${other.name} running: it ${phux.repo.made_in(other)}") }
@@ -110,13 +110,13 @@ priv fn is_its_own(s: wire.Session, path: str) -> bool needs { phux.Io } {
 priv fn close(s: wire.Session, path: str, mut out: phux.Out) needs { phux.Io } fails { phux.Refusal } {
     let l = phux.link.here(mut out, false)?
     let _ = l.change(phux.link.Thing.Session(s.key).close(), []) catch {
-        why => fail no("could not kill session '${s.name}' bound to ${path}; worktree left in place: ${why.message}", "kill the session yourself with `phux kill`, then retry"),
+        why => fail phux.refused("workspace", "could not kill session '${s.name}' bound to ${path}; worktree left in place: ${why.message}", "kill the session yourself with `phux kill`, then retry"),
     }
     // It is accepted before its programs are gone.
     let until = std.sys.Clock.now() + PATIENCE_MS * phux.MS
     while phux.repo.sessions_of(mut l) is .Some(all) && all.any({ one => one.name == s.name }) {
         if std.sys.Clock.now() >= until {
-            fail no("session '${s.name}' did not shut down within ${PATIENCE_MS}ms — worktree left in place; retry once its processes exit", "retry once the session's processes exit")
+            fail phux.refused("workspace", "session '${s.name}' did not shut down within ${PATIENCE_MS}ms — worktree left in place; retry once its processes exit", "retry once the session's processes exit")
         }
         std.sys.Clock.sleep(std.time.millis(50))
     }

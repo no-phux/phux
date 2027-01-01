@@ -136,7 +136,7 @@ pub fn talks(mut l: phux.link.Link, host: wire.BlockKey, about: About, closed: b
     let to = wire.BlockRef { host: l.hello().host, block: host }
     // At the end of a session its agent is often gone already.
     if (try l.call(to, "conversation", args)) is .Err(why) {
-        if !closed && why.code != "no_such_target" { out.warn("the session is open, but its pane does not keep its conversation: ${why.message}") }
+        if !closed && why.code != "no_such_target" { out.say(.Warn, "the session is open, but its pane does not keep its conversation: ${why.message}") }
     }
 }
 
