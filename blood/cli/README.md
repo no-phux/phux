@@ -41,3 +41,4 @@ The struct is the only declaration. Its comment is the help, each field is an op
 - The configuration. `phux.kept` reads the few settings that a command needs, and not the files under `extends`.
   `link/names.blood` and the name of a session in `phux new` wait for the whole.
 - The server. A command that needs one starts `phuxd` from the folder that `phux` itself is in, and `phux server` becomes it.
+- The store. `phux server restore`, and how much a 1.x server beside this one still has, wait for it.
