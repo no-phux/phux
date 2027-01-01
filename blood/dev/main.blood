@@ -1,0 +1,25 @@
+/// `pdev`: phux's development and CI commands, written in Blood.
+namespace pdev
+
+/// The commands a person and CI run in the same way.
+@derive(cli.Command)
+priv enum Cmd {
+    /// Hold a package's benchmarks to the allocations its bench.json records.
+    @cli.Command(help: "Run a Blood package's benchmarks against what its bench.json records")
+    Bench {
+        @cli.Command(positional: true, help: "Blood package directory", value_name: "PACKAGE")
+        package: str,
+        @cli.Command(help: "Record the allocations this run finds")
+        save: bool,
+    },
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio } {
+        cli.run<Cmd> { cmd =>
+            match cmd {
+                Cmd.Bench { package, save } => bench(package, save),
+            }
+        }
+    }
+}
