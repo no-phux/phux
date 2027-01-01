@@ -1,0 +1,95 @@
+/// The ssh-agent of this computer while another one uses it: every request with its connection to the agent. Who passes
+/// the requests on also asks the person, `phux agent-pipe` by its client and `phux forward --agent` in its terminal.
+namespace phux.lend
+
+pub struct Lent { priv agent: str, pub asks: Asks, priv talks: Vec<Talk> = [], priv again: Option<u64> = .None }
+
+/// The agent at `agent`, which lends only the keys `only`, or with `.None` every one.
+pub fn Lent.of(agent: str, only: Option<Vec<str>>) -> Lent { Lent { agent: agent.clone(), asks: Asks { only: only.clone() } } }
+
+/// Where the agent of this computer is, which has to answer.
+pub fn agent_here() -> str needs { phux.Io } fails { phux.Refusal } {
+    let agent = std.sys.Env.var_non_empty("SSH_AUTH_SOCK") ?? { fail phux.failed("SSH_AUTH_SOCK is not set: there is no ssh-agent here to serve") }
+    let first = std.sys.Unix.connect(agent) catch { e => fail phux.failed("no ssh-agent answers at ${agent}: ${phux.line.in_words(e)}") }
+    std.sys.close_quiet(move first)
+    agent
+}
+
+/// Does all that needs no waiting. What is left is for the person, and for the one who passes requests on.
+pub fn Lent.turns(mut l: Lent, mut poll: std.sys.Poller) -> Vec<Do> needs { phux.Io } {
+    let out: Vec<Do> = []
+    loop {
+        l.again = l.asks.late(std.sys.Clock.now())
+        l.hears(mut poll)
+        if l.asks.todo.is_empty() { return out }
+        for what in move std.mem.take(mut l.asks.todo) {
+            match move what {
+                .Send { id, message } => match try began(id, l.agent, message, mut poll) { .Ok(t) => l.talks.push(t), .Err(_) => l.asks.answered(id, .None) },
+                other => out.push(move other),
+            }
+        }
+    }
+}
+
+/// When `turns` has something to do though nothing came.
+pub fn Lent.until(l: Lent) -> Option<u64> { l.again }
+
+priv fn Lent.hears(mut l: Lent, mut poll: std.sys.Poller) needs { phux.Io } {
+    let i: u64 = 0
+    while i < l.talks.len() {
+        let id = l.talks[i].id
+        let over: Option<Vec<u8>> = .None
+        // What was refused needs no answer any more.
+        if l.asks.open.any({ one => one.id == id }) {
+            match try l.talks[i].goes_on(mut poll) { .Ok(.None) => { i += 1; continue }, .Ok(.Some(answer)) => over = .Some(answer), .Err(_) => {} }
+        }
+        let t = l.talks.remove(i) ?? { return }
+        t.close(mut poll)
+        l.asks.answered(id, over)
+    }
+}
+
+/// Nobody waits for any of it.
+pub fn Lent.forgets(mut l: Lent, mut poll: std.sys.Poller) needs { phux.Io } {
+    for t in l.talks { t.close(mut poll) }
+    l.talks.clear()
+    l.asks = Asks { only: l.asks.only.clone() }
+    l.again = .None
+}
+
+/// A question to the agent here, on a connection of its own.
+priv struct Talk { id: u64, fd: i32, unsent: std.bytes.Bytes, came: std.bytes.Bytes }
+
+priv fn began(id: u64, agent: str, message: Vec<u8>, mut poll: std.sys.Poller) -> Talk needs { phux.Io } fails { std.sys.IoError } {
+    let to = std.sys.Unix.connect(agent)?
+    if (try std.os.set_nonblocking(to)) is .Err(e) { std.sys.close_quiet(move to); fail std.sys.io_of(e.code, "") }
+    let fd = std.os.into_raw(move to)
+    let t = Talk { id, fd, unsent: std.bytes.Bytes.new(), came: std.bytes.Bytes.new() }
+    t.unsent.push_u32_be(message.len().to_u32())
+    t.unsent.push_bytes(message)
+    if (try std.sys.Poll.register(mut poll, fd, std.sys.Token { raw: fd.to_u64() }, std.sys.Interest.of(.Writable))) is .Err(e) { std.sys.close_quiet(std.os.from_raw(fd)); fail e }
+    t
+}
+
+priv fn Talk.close(t: Talk, mut poll: std.sys.Poller) needs { phux.Io } {
+    std.sys.Poll.deregister(mut poll, t.fd) ?? {}
+    std.sys.close_quiet(std.os.from_raw(t.fd))
+}
+
+/// The whole answer, when it is there.
+priv fn Talk.goes_on(mut t: Talk, mut poll: std.sys.Poller) -> Option<Vec<u8>> needs { phux.Io } fails { std.sys.IoError } {
+    let fd = std.os.from_raw(t.fd)
+    let did = try t.step(fd)
+    let _ = std.os.into_raw(move fd)
+    match did { .Err(e) => if e.code == std.os.EAGAIN || e.code == std.os.EINTR { return .None } else { fail std.sys.io_of(e.code, "") }, .Ok(_) => {} }
+    if t.unsent.is_empty() && t.came.is_empty() { std.sys.Poll.modify(mut poll, t.fd, std.sys.Token { raw: t.fd.to_u64() }, std.sys.Interest.of(.Readable))? }
+    if t.came.len() < 4 { return .None }
+    let long = std.bytes.load_u32_be(t.came.view_of(), 0).to_u64()
+    if long > MOST { fail std.sys.io_of(std.os.EMSGSIZE, "") }
+    if t.came.len() < 4 + long { .None } else { .Some(t.came.view_of()[4..4 + long].to_vec()) }
+}
+
+priv fn Talk.step(mut t: Talk, fd: std.os.Fd) needs { phux.Io } fails { std.os.Errno } {
+    if !t.unsent.is_empty() { t.unsent.consume(std.os.send(fd, t.unsent.view_of())?); return }
+    if t.came.read_from_fd_upto(fd, 65536)? == 0 { fail std.os.Errno { code: std.os.ECONNRESET } }
+}

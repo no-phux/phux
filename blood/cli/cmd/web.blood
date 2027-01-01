@@ -1,0 +1,43 @@
+/// `phux web`: the client in a browser on this computer. This program becomes `phux-edge web`: the server tells who asks by
+/// the process that connects, and the page's way in has to end with its terminal.
+namespace phux.web
+
+/// Show phux in a browser on this computer
+///
+/// Prints an address and opens it, until Ctrl-C. Only this computer can reach it, and only with the secret in the address,
+/// which is new each time. One page is open at a time: another one takes its place. The page may do what this command may
+/// do.
+///
+/// Run in a pane, it opens nothing: click the address.
+@derive(phux.Verb)
+@phux.Verb(name: "web", heading: "Machines", order: 96, examples: "phux web\nphux web work --port 8080")
+pub struct Web {
+    /// The session to show.
+    @phux.Verb(value: "SESSION", names: true)
+    pub session: Option<str>,
+    /// The port, in place of any free one.
+    @phux.Verb(flag: "--port", value: "PORT")
+    pub port: Option<u16>,
+    /// Print the address and open nothing.
+    @phux.Verb(flag: "--no-open")
+    pub no_open: bool,
+}
+
+priv const NAMED: str = "PHUX_WEB_PAGE"
+
+pub fn run(c: Web, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    // Who has no server is told so here, as with every other command.
+    let l = phux.link.here(mut out, false)?
+    let args: Vec<str> = ["web", "--socket", l.socket.clone(), "--page", page()?]
+    l.close()
+    if c.port is .Some(port) { args.append_cloned(["--port", "${port}"]) }
+    if c.session is .Some(name) { args.append_cloned(["--session", name.clone()]) }
+    if c.no_open { args.push("--no-open") }
+    phux.there.becomes_edge(args)?
+}
+
+/// The directory that somebody named, or the one file in this program.
+priv fn page() -> str needs { phux.Io } fails { phux.Refusal } {
+    if std.sys.Env.var_non_empty(NAMED) is .Some(dir) { return dir }
+    inside.page() catch { no => fail phux.refused("cli_error", if inside.hash_of(.Page) is .None { "this phux was built without its page for a browser" } else { no.why }, "a released phux has it; in a checkout, `bun tools/main.ts web-app build DIR` makes one, and ${NAMED}=DIR names it", 1) }
+}

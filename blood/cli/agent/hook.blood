@@ -1,0 +1,77 @@
+/// What the scripts of `phux agent install-claude` ask of phux: they can not read JSON themselves. Nothing here fails, for
+/// a hook that fails stops the agent.
+namespace phux.hook
+
+/// The commands for hooks. No list names them.
+@derive(phux.Family)
+pub enum Hooks { Payload(Payload), Recap(Recap), Transcript(Transcript) }
+
+/// Internal: read one Claude Code hook payload from stdin and print the fields the generated shim splices into its `phux`
+/// calls, as one line of shell-safe tokens. Hidden because it is the wrapper's JSON reader, not a promise that phux ships a
+/// JSON tool.
+@derive(phux.Verb, Copy)
+@phux.Verb(name: "hook-payload", hidden: true)
+pub struct Payload {}
+
+/// Internal: read one Claude Code hook payload from stdin and print the `provider_raw` data of its `phux.transcript/v1`
+/// entry, or nothing. Called by the generated shim and the Claude and Grok plugins.
+@derive(phux.Verb, Copy)
+@phux.Verb(name: "hook-transcript", hidden: true)
+pub struct Transcript {}
+
+/// Internal: hooks of phux 1.x call it. It wrote what a turn had done.
+@derive(phux.Verb)
+@phux.Verb(name: "hook-recap", hidden: true)
+pub struct Recap {
+    /// Whatever it was given.
+    @phux.Verb(raw: true, hidden: true)
+    pub args: Vec<str>,
+}
+
+/// A tool's whole answer can be in it.
+priv const LONGEST: u64 = 67108864
+/// The longest word, in characters.
+priv const LONGEST_WORD: u64 = 128
+
+pub fn run(c: Hooks, mut out: phux.Out) -> u8 needs { phux.Io } {
+    match c {
+        .Payload(_) => out.line(words_of(payload())),
+        .Recap(_) => {},
+        .Transcript(_) => {
+            let now = std.sys.Clock.wall().ns.to_u64() / phux.MS
+            let (is_full, is_grok) = (std.sys.Env.var("PHUX_AGENT_TRANSCRIPT") == .Some("full"), std.sys.Env.var("PHUX_AGENT_KIND") == .Some("grok"))
+            if entry_of(payload(), now, is_full) is .Some(e) { out.line(e.data(if is_grok { "grok" } else { "claude" })) }
+        },
+    }
+    0
+}
+
+priv fn payload() -> std.json.Value needs { std.sys.Stdio } {
+    let all: Option<std.bytes.Bytes> = try std.sys.Stdio.read_all_bytes(LONGEST)
+    let text: Option<str> = if all is .Some(bytes) { try std.text.from_utf8_slice(bytes.view_of()) } else { .None }
+    phux.values.of(text ?? "")
+}
+
+/// Session, event, tool, kind of notice, length of the prompt, reason and source, in that order. What is not there is `-`,
+/// and of what was said there is only the length.
+pub fn words_of(v: std.json.Value) -> str {
+    let length = if phux.values.text(v, "prompt") is .Some(p) { phux.scalars(p).len() } else { 0 }
+    let words = [word(v, "session_id"), word(v, "hook_event_name"), word(v, "tool_name"), word(v, "notification_type"), "${length}", word(v, "reason"), word(v, "source")]
+    std.text.join(words.to_vec(), " ")
+}
+
+/// A shell neither splits it nor reads anything in it.
+priv fn word(v: std.json.Value, key: str) -> str {
+    let out = ""
+    let n: u64 = 0
+    for c in (phux.values.text(v, key) ?? "").chars() {
+        if n == LONGEST_WORD { break }
+        n += 1
+        if is_plain(c) { out.push_scalar(c) } else { out.push("_") }
+    }
+    if out.is_empty() { "-" } else { out }
+}
+
+priv fn is_plain(c: u32) -> bool {
+    c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '.' || c == '_' || c == ':' || c == '@' || c == '/' || c == '+' || c == '-'
+}

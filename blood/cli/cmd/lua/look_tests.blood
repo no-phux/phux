@@ -1,0 +1,40 @@
+namespace phux.rex
+
+test "a mistake is said with the whole path of the file" {
+    let path = "/home/a/.config/phux/init.lua"
+    assert whole(path, "init.lua:3: no: really") == "${path}:3: no: really"
+    assert whole(path, "no: really") == "${path}: no: really"
+    assert whole(path, "cannot open ${path}: gone") == "cannot open ${path}: gone"
+    // A name can have a colon in it, as on a Mac.
+    assert whole("/a/b: c.lua", "/a/b: c.lua:2: no") == "/a/b: c.lua:2: no"
+}
+
+test "a path that Lua wrote short is known again by its end" {
+    let path = "/home/somebody/a-folder-with-a-long-name/and-one-more-below-it/and-the-last-one/init.lua"
+    let bytes = std.bytes.of_str(path)
+    for keep in [52u64, 72] {
+        let end = std.text.from_utf8_lossy(bytes[bytes.len() - keep..])
+        assert whole(path, "...${end}:7: no") == "${path}:7: no"
+    }
+    assert whole(path, "...init.lua:7: no") == "${path}: ...init.lua:7: no"
+}
+
+test "a file says what it declares, and calls no server" {
+    provide { std.sys.Host, std.os.Libc, lua.Library } {
+        let dir = std.test.TempDir.new()?
+        defer { dir.close_quiet() }
+        let path = std.path.join(dir.path(), "init.lua")
+        std.sys.write_text(path, r#"
+rex.action{ name = "go", title = "Go", args = { file = "string" }, run = function() end }
+rex.bind("ctrl+x", "go")
+rex.mode("Bad")
+rex.call("session.list")
+error("stopped")
+"#)?
+        let l = inspect(path, true)
+        assert !l.is_ok() && (l.error ?? "").ends_with("init.lua:6: stopped") && l.notes.len() == 2
+        assert l.notes[1].text() == "error init.lua:4: ${config.bad_mode_name("Bad")}"
+        assert l.all("actions").len() == 1 && l.all("bindings").len() == 1
+        assert lua.describe(lua.part(l.all("actions")[0], "args")) == "file"
+    }
+}

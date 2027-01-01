@@ -81,7 +81,7 @@ function roll(tags: string): { code: number; out: string; err: string; files: st
   try {
     const files = [
       ".config/blood-toolchain.json",
-      ...["engine", "engine/c", "terminal", "client", "config", "plugin"].map(
+      ...["engine", "engine/c", "terminal", "cli", "client", "config", "plugin"].map(
         (name) => `blood/${name}/package.blood`,
       ),
     ];

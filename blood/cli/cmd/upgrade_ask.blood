@@ -1,0 +1,178 @@
+/// Asks a server to go on as the program that is installed now, and waits for that one.
+///
+/// Some refusals say to ask again: what the server holds changed while it got ready. Those are asked again a few times,
+/// and everything else is final.
+namespace phux.upgrade
+
+pub enum Ack {
+    Upgrading,
+    /// The one before serves again with everything. What to tell of it.
+    WentBack(str),
+    Refused(str),
+    Unexpected(str),
+}
+
+/// The pauses before it is asked again: long enough for a pane to end or a tab to settle, short enough to wait for.
+pub const PAUSES: [u64; 3] = [500, 1500, 3000]
+
+/// Whether asking again shortly can help.
+pub fn is_passing(why: str) -> bool { why.contains("retry the upgrade") || why.contains("did not complete within the aggregate deadline") }
+
+/// The server, the clock and the person, which a test replaces.
+pub service Seam {
+    fn send() -> Ack fails { phux.line.Trouble };
+    fn pause(ms: u64);
+    fn say(line: str);
+}
+
+pub layer Live(socket: str, quiet: bool): Seam needs { phux.Io } {
+    fn send() -> Ack fails { phux.line.Trouble } { sent(socket, quiet, LONG)? }
+    fn pause(ms: u64) { std.sys.Clock.sleep(std.time.Duration { ns: (ms * phux.MS).to_i64() }) }
+    fn say(line: str) { if !quiet { let out = phux.Out.of([]); out.say(.Info, line) } }
+}
+
+pub fn asked() -> Ack needs { Seam } fails { phux.line.Trouble } {
+    let ack = Seam.send()?
+    for i in 0..PAUSES.len {
+        let .Refused(why) = ack else { return ack }
+        if !is_passing(why) { return ack }
+        if i == 0 { Seam.say("server not ready to hand off (${why}); retrying for up to 5s") }
+        Seam.pause(PAUSES[i])
+        ack = Seam.send()?
+    }
+    ack
+}
+
+@derive(std.Json)
+priv struct Ask { may_end: Vec<std.json.Value> }
+
+@derive(std.Json)
+priv struct Answer { began: bool, ends: Vec<Ends> = [], no_way_back: Option<str> = .None }
+
+/// A block that can't go on in another server.
+@derive(std.Json)
+priv struct Ends { block: std.json.Value, name: str, why: str }
+
+/// Once. What would end with the server is named first, and ends only when somebody says so.
+priv fn sent(socket: str, quiet: bool, long: u64) -> Ack needs { phux.Io } fails { phux.line.Trouble } {
+    let may_end: Vec<std.json.Value> = []
+    let log = log_now(place.log())
+    loop {
+        let l = phux.met.tried(socket, "", long)?
+        let before = l.hello.server
+        let answer = match try called(mut l, Ask { may_end }) {
+            .Ok(a) => a,
+            .Err(.Refused(no)) => return .Refused(no.message),
+            .Err(why) => fail why,
+        }
+        if answer.no_way_back is .Some(why) && !quiet { let out = phux.Out.of([]); out.say(.Info, why) }
+        if answer.began { return followed(socket, before, log)? }
+        let names = std.text.join(["${e.name} (${e.why})" for e in answer.ends], ", ")
+        if quiet || !agreed("end ${names} and upgrade") { return .Refused("it would end ${names}") }
+        may_end = [e.block.clone() for e in answer.ends]
+    }
+}
+
+priv fn agreed(what: str) -> bool needs { phux.Io } {
+    let out = phux.Out.of([])
+    let said = try out.confirm(false, what)
+    said is .Ok(_)
+}
+
+/// How long the first word may take, and how long the rest does before a person hears of it.
+priv const LONG: u64 = 5 * phux.SECOND
+/// While a server gets ready it holds back every message for a while, and may take minutes in all.
+priv const HELD: u64 = 60 * phux.SECOND
+@derive(Copy)
+priv struct Slow { at: u64, told: bool = false }
+
+priv fn Slow.look(mut s: Slow, what: str) needs { phux.Io } {
+    if s.told || std.sys.Clock.now() < s.at { return }
+    s.told = true
+    std.sys.Stdio.eprintln("phux: ${what}")
+}
+
+priv fn slow() -> Slow needs { phux.Io } { Slow { at: std.sys.Clock.now() + LONG } }
+
+priv fn json(text: str) -> wire.Opaque { wire.Opaque { format: "host.json/1", bytes: std.bytes.of_str(text) } }
+
+/// What a server that goes on says of its last upgrade.
+pub enum Told {
+    /// Why there is none, if it has a reason.
+    Why(Option<str>),
+    /// The Rust server does not know the question.
+    Nothing,
+}
+
+priv fn why_not(mut l: phux.line.Line) -> Told needs { phux.Io } {
+    if (try l.send(client.BlockRead { request_id: 1, to: .Host, method: "host.upgrade_failed", args: json("{}") })) is .Err(_) { return .Nothing }
+    let until = std.sys.Clock.now() + LONG
+    loop {
+        match try l.next(.Some(until)) {
+            .Ok(.Some(.BlockResult(r))) if r.request_id == 1 => return told_in(std.text.from_utf8_lossy(r.result.bytes)),
+            .Ok(.Some(.Failed(_))) | .Ok(.None) | .Err(_) => return .Nothing,
+            .Ok(.Some(_)) => {},
+        }
+    }
+}
+
+pub fn told_in(answer: str) -> Told {
+    let said = std.json.Value.parse(answer) ?? { return .Nothing }
+    .Why(said.as_str())
+}
+
+/// It may take as long as it needs to get ready, as long as it is heard of.
+priv fn called(mut l: phux.line.Line, ask: Ask) -> Answer needs { phux.Io } fails { phux.line.Trouble } {
+    let id = std.sys.Random.bytes(16) ?? { fail .Nonsense("the system gives no random numbers") }
+    let operation = wire.OperationId { hi: std.bytes.load_u64_be(id, 0), lo: std.bytes.load_u64_be(id, 8) }
+    l.send(client.BlockCall { request_id: 1, to: .Host, method: "host.upgrade", args: json(std.json.encode(ask)), operation })?
+    let said = slow()
+    let heard = std.sys.Clock.now()
+    loop {
+        match l.next(.Some(std.sys.Clock.now() + phux.SECOND))? {
+            .Some(.BlockResult(r)) if r.request_id == 1 => {
+                let text = std.text.from_utf8(r.result.bytes) ?? { fail .Nonsense("it is not text") }
+                return std.json.decode<Answer>(text) ?? { fail .Nonsense("its answer can't be read") }
+            },
+            .Some(.Failed(no)) => fail .Refused(no.clone()),
+            .Some(_) => { heard = std.sys.Clock.now() },
+            .None => {
+                if std.sys.Clock.now() - heard > HELD { fail .Silent(HELD) }
+                l.send(client.Ping { nonce: 0 })?
+            },
+        }
+        said.look("the server is still getting ready to hand over what the panes hold")
+    }
+}
+
+/// What became of the server that was `before`. It hears nobody until it is replaced, or was not. The socket stays open
+/// all that time, so one that nobody has open has ended, and one that is slow has much to take over. After 5 s a person
+/// hears of it, and this goes on waiting. What ends a hang is the server's own limit, after which it goes on as it was
+/// (blood/server/FROM-1X.md).
+priv fn followed(socket: str, before: wire.InstanceId, log: Log) -> Ack needs { phux.Io } fails { phux.line.Trouble } {
+    let said = slow()
+    loop {
+        match try phux.met.tried(socket, "", LONG) {
+            .Ok(l) if l.hello.server != before => return if went_back(socket) { .WentBack(told(match why_not(mut l) { .Why(why) => why, .Nothing => log.why() })) } else { .Upgrading },
+            .Ok(l) => return .Unexpected("upgrade: the new program did not start, and the server goes on as it was${if why_not(mut l) is .Why(.Some(why)) { ": ${why}" } else { "; its log says why" }}"),
+            .Err(.Unreached { kind, .. }) if phux.line.is_nobody(kind) => return .Unexpected("upgrade: the server stopped during the upgrade; ${log_of(socket)}"),
+            .Err(why) => if !why.is_lost() && !(why is .Silent(_)) { fail why },
+        }
+        said.look("the new server is still taking over what the panes hold; it does so without this command too")
+        std.sys.Clock.sleep(std.time.Duration { ns: (50 * phux.MS).to_i64() })
+    }
+}
+
+/// Another one may have been started with a folder of its own.
+priv fn log_of(socket: str) -> str needs { phux.Io } { if socket == place.socket() { "its log is ${place.log()}" } else { "its `server.log` says why" } }
+
+/// Lets the server at `socket` go on as the program that is installed now, in its own place, and waits until it answers
+/// again. What it says when it will not comes back. For the commands that restart a server.
+pub fn in_place(socket: str, quiet: bool) needs { phux.Io } fails { phux.Why } {
+    let ack = provide { Live(socket, quiet) } { try asked() }
+    match ack {
+        .Err(why) => fail phux.Why { text: why.text() },
+        .Ok(.Refused(why)) => fail phux.Why { text: why },
+        .Ok(_) => {},
+    }
+}

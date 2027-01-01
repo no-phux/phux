@@ -1,0 +1,82 @@
+/// The manifest of a channel with the signature that belongs to it.
+///
+/// A publish replaces the two files one after the other, and GitHub serves the old ones for up to a minute more. Read in
+/// that minute they need not belong together, and the manifest may name the new program beside the app from before. For a
+/// moment there may be none at all.
+namespace phux.update
+
+/// A manifest younger than this can be one half of a publish that still goes on.
+priv const PUBLISHING: u64 = 600
+
+/// When the signature does not fit, both are read anew for as long as the channel may be in the middle of a publish. After
+/// that nothing is installed. One that is older and still does not fit is judged by `believe`.
+pub fn trusted(channel: Channel, keys: Vec<str>) -> str needs { Outside, std.sys.Clock } fails { phux.Refusal } {
+    let turn: u64 = 0
+    let (body, signature): (str, Result<str, phux.Refusal>) = match Outside.manifest(channel)? {
+        .Some(body) => (body, try Outside.manifest_signature(channel)),
+        .None => {
+            let read = is_back(channel, mut turn)?
+            (read.body, .Ok(read.signature))
+        },
+    }
+    let failed: Option<phux.Refusal> = .None
+    while !belongs(body, signature, keys) {
+        // The first reading anew comes at once and is not worth a word.
+        if turn > 0 { Outside.shows("the ${channel.name()} channel is being published just now; waiting...") }
+        match Outside.manifest_anew(channel, turn) {
+            .None => {
+                // What was read first may be the one from before the publish.
+                if failed is .Some(why) { fail why }
+                if is_new(body, now_s()) { fail publishing(channel) }
+                break
+            },
+            .Some(.Err(why)) => { failed = .Some(why); turn += 1 },
+            .Some(.Ok(read)) => {
+                body = read.body
+                signature = .Ok(read.signature)
+                failed = .None
+                turn += 1
+                if !belongs(body, signature, keys) && !is_new(body, now_s()) { break }
+            },
+        }
+    }
+    believe(channel, body, signature, keys)?
+    body
+}
+
+/// The manifest that was not there, once it is.
+priv fn is_back(channel: Channel, mut turn: u64) -> Reread needs { Outside } fails { phux.Refusal } {
+    loop {
+        if turn > 0 { Outside.shows("the ${channel.name()} channel can't be read just now; waiting...") }
+        let .Some(read) = Outside.manifest_anew(channel, turn) else { fail away(channel) }
+        turn += 1
+        if read is .Ok(found) { return Reread { body: found.body.clone(), signature: found.signature.clone() } }
+    }
+}
+
+priv fn now_s() -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns / 1000000000 }
+
+/// Whether there is nothing to wait for: they belong together, or no signature could be read.
+priv fn belongs(body: str, signature: Result<str, phux.Refusal>, keys: Vec<str>) -> bool {
+    let .Ok(minisig) = signature else { return true }
+    let held = try vouched(body, minisig, keys)
+    held is .Ok(_)
+}
+
+pub fn is_new(body: str, now: i64) -> bool {
+    let whole = std.json.decode<std.json.Value>(body) ?? { return false }
+    let made = std.time.parse_rfc3339(text_at(whole, ["generated_at"]) ?? "") ?? { return false }
+    let age = now - made.ns / 1000000000
+    (if age < 0 { -age } else { age }) < PUBLISHING.to_i64()
+}
+
+/// An lts manifest without a good signature is refused. Those of the other channels were unsigned once, so they pass: what
+/// is installed needs the signature over its own digest.
+priv fn believe(channel: Channel, body: str, signature: Result<str, phux.Refusal>, keys: Vec<str>) fails { phux.Refusal } {
+    if !(channel is .Lts) { return }
+    let why = match signature {
+        .Err(no) => "its signature could not be fetched (${no.message})",
+        .Ok(minisig) => try { vouched(body, minisig, keys)?; return } catch { Distrust { why } => why },
+    }
+    fail refusal(.Unsigned, "the lts release manifest is not trusted: ${why}")
+}

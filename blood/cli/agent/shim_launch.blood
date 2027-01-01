@@ -1,0 +1,93 @@
+/// What stands for the other agents in a shell: it opens them in phux and says which agent the pane has. It is the script
+/// of crates/phux/src/commands/agent/shim/agents.rs, and a test holds them together.
+namespace phux.shims
+
+pub const LAUNCH: str = r#"#!/bin/sh
+@marker@@schema@
+set -u
+
+real=@real@
+phux=${PHUX_AGENT_PHUX_BIN:-@phux@}
+shim=@shim@
+
+# Whether this runs in the pane its environment names. A process detached
+# from its pane keeps the variable; phux tells.
+in_pane() {
+  [ -n "${PHUX_TERMINAL_ID:-}" ] || return 1
+  # One short wait for a server that does not answer, not one per call.
+  status_json=$(PHUX_TIMEOUT="${PHUX_TIMEOUT:-2}" "$phux" status --json 2>/dev/null) || return 1
+  case $status_json in
+    *'"pane_problem": "'* | *'"pane_problem":"'*) return 1 ;;
+  esac
+  # Nothing is reported to a phux of another protocol major.
+  major=
+  case $status_json in
+    *'"client_protocol"'*'"major"'*)
+      major=${status_json#*'"client_protocol"'}
+      major=${major#*'"major"'}
+      major=${major#*:}
+      major=${major# }
+      major=${major%%[!0-9]*}
+      ;;
+  esac
+  case "${major:-1}" in 1 | 2) ;; *) return 1 ;; esac
+}
+
+inner=false
+if [ "${1:-}" = "--phux-inner" ]; then
+  inner=true
+  shift
+  # The launch sentinel: stamping it tells the outer wrapper the phux
+  # session really started, so a later nonzero exit is not a launch failure.
+  if [ "$#" -ge 1 ]; then
+    printf started > "$1" 2>/dev/null || true
+    shift
+  fi
+fi
+
+passthrough=false
+case "${1:-}" in
+  @subcommands@) passthrough=true ;;
+esac
+for arg in "$@"; do
+  case "$arg" in
+    @flags@) passthrough=true ;;
+  esac
+done
+if [ "$inner" = false ] && { [ "$passthrough" = true ] || [ ! -t 0 ] || [ ! -t 1 ]; }; then
+  exec "$real" "$@"
+fi
+
+if [ "$inner" = true ] || [ -n "${PHUX_TERMINAL_ID:-}" ]; then
+  if in_pane; then
+    target="@$PHUX_TERMINAL_ID"
+    # Identity only, never a state: the screen rules derive that.
+    "$phux" agent set "$target" --name @name@ --kind @name@ >/dev/null 2>&1 || :
+    trap 'PHUX_AGENT_KIND=@name@ "$phux" agent clear "$target" >/dev/null 2>&1 || :' EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    trap 'exit 129' HUP
+  fi
+  status=0
+  "$real" "$@" || status=$?
+  exit "$status"
+fi
+
+# Never silently relaunch a session that started and died: that would re-run
+# the original argv outside phux without the user noticing.
+marker=$(mktemp 2>/dev/null) || marker=/dev/null
+"$phux" new -c "$(pwd -P)" -- "$shim" --phux-inner "$marker" "$@" && {
+  [ "$marker" = /dev/null ] || rm -f "$marker"
+  exit 0
+}
+status=$?
+started=false
+[ -s "$marker" ] && started=true
+[ "$marker" = /dev/null ] || rm -f "$marker"
+if [ "$started" = true ]; then
+  printf '@name@-in-phux: phux session ended abnormally (exit %s); not relaunching @name@\n' "$status" >&2
+  exit "$status"
+fi
+printf '@name@-in-phux: phux launch failed (exit %s); running @name@ directly\n' "$status" >&2
+exec "$real" "$@"
+"#

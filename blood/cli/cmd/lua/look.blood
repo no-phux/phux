@@ -1,0 +1,194 @@
+/// What a Lua file declares: read without a server and without a client.
+namespace phux.rex
+
+/// A client reads the keys of such a file while a person waits.
+priv const LOOKS: f64 = 3.0
+
+/// The version of the table `rex` that plugins ask for.
+priv const REX_API: u32 = 1
+
+@derive(Eq)
+pub struct Note { pub level: str, pub source: Option<str>, pub message: str }
+
+/// The file, and what it declared before it ended or failed.
+pub struct Loaded { pub path: str, pub said: std.json.Value, pub error: Option<str>, pub notes: Vec<Note> }
+
+pub fn Loaded.all(l: Loaded, name: str) -> Vec<std.json.Value> { lua.items_in(l.said, name) }
+pub fn Loaded.is_ok(l: Loaded) -> bool { l.error is .None && !l.notes.any({ n => n.level == "error" }) }
+
+pub fn Loaded.of(path: str, said: std.json.Value) -> Loaded {
+    let notes = [Note { level: lua.text_in(n, "level") ?? "", source: lua.text_in(n, "source"), message: lua.text_in(n, "message") ?? "" } for n in lua.items_in(said, "notes")]
+    // Rex takes more names than the keys of phux do.
+    for m in lua.items_in(said, "modes") {
+        let name = lua.text_in(m, "name") ?? ""
+        if !config.is_mode_name(name) { notes.push(Note { level: "error", source: lua.text_in(m, "source"), message: config.bad_mode_name(name) }) }
+    }
+    Loaded { path: path.clone(), error: lua.text_in(said, "error"), notes, said: said.clone() }
+}
+
+/// The Lua file: the one that was given, else what the settings name, else `init.lua` beside them.
+pub fn file_of(given: Option<str>) -> Option<str> needs { phux.Io } fails { config.Trouble } {
+    if given is .Some(path) { return .Some(path.clone()) }
+    phux.cfg.loaded()?.config.lua.init_path(place.folder(config.config_path()))
+}
+
+pub const NO_FILE: str = "no Lua configuration: set [lua] init in config.toml, or pass --config FILE"
+
+/// What the file declares. Its calls fail as they do in Rex before a server answers.
+pub fn inspect(path: str, is_quiet: bool) -> Loaded needs { lua.Io } {
+    let said = try { inspected(path, is_quiet)? } catch { no => lua.object([("error", lua.text(no.why))]) }
+    Loaded.of(path, said)
+}
+
+priv fn inspected(path: str, is_quiet: bool) -> std.json.Value needs { lua.Io } fails { lua.Trouble } {
+    let rt = move lua.Runtime.open(lua.Options { is_quiet })?
+    defer (move rt).close()
+    rt.load(path, LOOKS)
+    loop {
+        match rt.step()? {
+            .Done(said) => return with_arguments(rt, said),
+            .Waits(ns) => std.sys.Clock.sleep(std.time.nanos(ns)),
+            .Asks(.Call { method, .. }) => rt.refuse("no_server", "${method}: no server while only reading the file"),
+            .Asks(.Log { .. }) => rt.answer(.Null),
+            .Asks(other) => alone(mut rt, other),
+        }
+    }
+}
+
+/// What a file declared, with the arguments of each action as their schema.
+pub fn with_arguments(rt: lua.Runtime, said: std.json.Value) -> std.json.Value {
+    let all = [lua.object([(name.clone(), if name == "args" { rt.schema(lua.text_in(a, "name") ?? "") ?? std.json.Value.Null } else { lua.part(a, name) })
+        for name in ["name", "title", "description", "category", "args", "source"]]) for a in lua.items_in(said, "actions")]
+    lua.with(said, "actions", lua.list(all))
+}
+
+/// The answer to what only a client or another program could do, when there is none.
+pub fn alone(mut rt: lua.Runtime, ask: lua.Ask) needs { lua.Library } {
+    match ask {
+        .Call { method, .. } => rt.refuse("no_client", "${method} needs a phux client, and none ran this"),
+        .Perform { action, .. } => rt.refuse("no_client", "${action} needs a phux client, and none ran this"),
+        .Invoke { action, .. } => rt.refuse("not_found", "unknown action ${config.escaped(action)}"),
+        .Prompt { .. } => rt.go(lua.object([("reason", lua.text("no_client"))])),
+        .Listen(_) => rt.refuse("unsupported", "events is not supported on phux"),
+        .Servers => rt.answer(lua.list([])),
+        .Server(_) | .Log { .. } => rt.answer(.Null),
+    }
+}
+
+/// Why the Lua file of these settings does not load, if they have one that does not.
+pub fn wrong_in(settings: str) -> Option<str> needs { phux.Io, lua.Library } {
+    let path = match try file_of(.None) { .Ok(found) => found?, .Err(e) => return .Some(e.text()) }
+    let l = inspect(path, true)
+    let why = l.error ?? { l.notes[l.notes.find_index({ n => n.level == "error" })?].text() }
+    .Some("${path}: ${why}")
+}
+
+pub fn Note.text(n: Note) -> str { if n.source is .Some(at) { "${n.level} ${at}: ${n.message}" } else { "${n.level} ${n.message}" } }
+
+@derive(Copy)
+pub enum List { Actions, Keys }
+
+/// Shows one list of the file, or why there is none.
+pub fn look(given: Option<str>, list: List, mut out: phux.Out) -> u8 needs { phux.Io, lua.Library } {
+    let l = loaded(given, mut out) ?? { return 2 }
+    if l.is_ok() { match list { .Actions => actions(l, mut out), .Keys => keymap(l, mut out) }; return 0 }
+    for n in l.notes { if n.level == "error" { out.say(.Error, "${n.place_in(l.path)}: ${n.message}") } }
+    if l.error is .Some(why) { out.say(.Error, whole(l.path, why)) }
+    1
+}
+
+priv fn loaded(given: Option<str>, mut out: phux.Out) -> Option<Loaded> needs { phux.Io, lua.Library } {
+    let path = match try file_of(given) {
+        .Ok(.Some(path)) => path,
+        .Ok(.None) => { out.say(.Error, NO_FILE); return .None },
+        .Err(e) => { out.say(.Error, e.text()); return .None },
+    }
+    .Some(inspect(path, out.json))
+}
+
+pub fn check(c: Check, mut out: phux.Out) -> u8 needs { phux.Io, lua.Library } {
+    let l = loaded(c.config, mut out) ?? { return 2 }
+    let (actions, bindings, removals, modes) = (l.all("actions").len(), l.all("bindings").len(), l.all("unbound").len(), l.all("modes").len())
+    let settings = lua.part(l.said, "settings")
+    if c.json {
+        out.answer(lua.object([
+            ("file", lua.text(l.path)), ("rex_api", std.json.Value.from_u64(REX_API.to_u64())), ("actions", std.json.Value.from_u64(actions)), ("bindings", std.json.Value.from_u64(bindings)), ("removals", std.json.Value.from_u64(removals)),
+            ("modes", std.json.Value.from_u64(modes)), ("settings", if settings is .Null { lua.object([]) } else { settings }), ("error", lua.or_null(l.error)),
+            ("diagnostics", lua.list([lua.object([("level", lua.text(n.level)), ("source", lua.or_null(n.source)), ("message", lua.text(n.message))]) for n in l.notes])),
+            ("ok", .Bool { value: l.is_ok() }),
+        ]))
+    } else {
+        out.line(l.path)
+        out.line("Actions: ${actions}  Bindings: ${bindings}  Removals: ${removals}  Modes: ${modes}  Settings: ${lua.members(settings).len()}")
+        for n in l.notes { out.line(n.text()) }
+        if l.error is .Some(why) {
+            out.line("error: ${why}")
+            out.line("Loading stopped. Counts include only declarations made before the error.")
+        }
+    }
+    if l.is_ok() { 0 } else { 1 }
+}
+
+priv fn actions(l: Loaded, mut out: phux.Out) needs { std.sys.Stdio } {
+    let all = l.all("actions")
+    if out.json {
+        out.answer(lua.list(all))
+        return
+    }
+    let table = phux.Table.of(["NAME", "TITLE", "ARGS", "SOURCE"])
+    for a in all {
+        let takes = lua.part(a, "args")
+        table.row([lua.text_in(a, "name") ?? "", lua.text_in(a, "title") ?? "", if takes is .Null { "" } else { lua.describe(takes) }, lua.text_in(a, "source") ?? ""])
+    }
+    if all.is_empty() { table.line("No Lua actions. Define one with rex.action.") }
+    out.table(table)
+}
+
+/// In the order in which a client tries them: the last one that was bound is first.
+priv fn keymap(l: Loaded, mut out: phux.Out) needs { std.sys.Stdio } {
+    let all = l.all("bindings")
+    all.reverse()
+    let keys = [lua.text_in(lua.part(b, "key"), "text") ?? "" for b in all]
+    let ours = [if lua.Key.read(k) is .Some(key) { key.in_phux() } else { "" } for k in keys]
+    if out.json {
+        out.answer(lua.list([lua.object([
+            ("key", lua.text(keys[i])), ("phux", lua.text(ours[i])), ("action", lua.part(all[i], "action")), ("args", lua.part(all[i], "args")), ("source", lua.part(all[i], "source")),
+        ]) for i in 0..all.len()]))
+        return
+    }
+    let table = phux.Table.of(["KEY", "PHUX", "ACTION", "SOURCE"])
+    for i in 0..all.len() { table.row([keys[i].clone(), ours[i].clone(), lua.text_in(all[i], "action") ?? "(function)", lua.text_in(all[i], "source") ?? ""]) }
+    if all.is_empty() { table.line("No Lua bindings. Use rex.bind or see `phux config keys` for defaults.") }
+    out.table(table)
+    let modes = phux.Table.of(["MODE", "EXCLUSIVE", "SOURCE"])
+    for m in l.all("modes") { modes.row([lua.text_in(m, "name") ?? "", "${lua.part(m, "exclusive").as_bool() ?? false}", lua.text_in(m, "source") ?? ""]) }
+    out.table(modes)
+}
+
+priv fn Note.place_in(n: Note, path: str) -> str {
+    let said = n.source ?? { return path.clone() }
+    located(path, said) ?? said.clone()
+}
+
+/// A mistake with the whole path of the file before it. `: ` can also be in the name of the file, or in what it says.
+pub fn whole(path: str, why: str) -> str {
+    let parts = why.split(": ")
+    for n in 1..parts.len() {
+        if located(path, std.text.join([p.clone() for p in parts[..n]], ": ")) is .Some(at) { return "${at}: ${std.text.join([p.clone() for p in parts[n..]], ": ")}" }
+    }
+    if why.starts_with("cannot open ${path}") { why.clone() } else { "${path}: ${why}" }
+}
+
+/// `init.lua:4` with the whole path. Lua writes a long path with `...` before the last 52 or 72 bytes of it.
+priv fn located(path: str, at: str) -> Option<str> {
+    let colon = at.rfind(":") ?? { return .None }
+    let (file, line) = (at[..colon].clone(), at[colon + 1..].clone())
+    if line.is_empty() || std.bytes.of_str(line).any({ b => !std.text.is_ascii_digit(b) }) { return .None }
+    let is_it = file == path || file == place.leaf(path) || file.starts_with("...") && [52u64, 72].any({ keep => is_end(path, file[3..].clone(), keep) })
+    if is_it { .Some("${path}:${line}") } else { .None }
+}
+
+priv fn is_end(path: str, tail: str, keep: u64) -> bool {
+    let bytes = std.bytes.of_str(path)
+    bytes.len() > keep && std.text.from_utf8_lossy(bytes[bytes.len() - keep..]) == tail
+}

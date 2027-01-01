@@ -1,0 +1,94 @@
+/// Why an update did not happen. Each code has its one way out.
+namespace phux.update
+
+@derive(Copy, Eq)
+pub enum What {
+    Tag,
+    Platform,
+    /// What is published could not be read.
+    Fetch,
+    Checksum,
+    Mismatch,
+    /// Nothing vouches for what was downloaded.
+    Unsigned,
+    Older,
+    /// The archive holds something else than it should.
+    Archive,
+    Install,
+    NoBackup,
+}
+
+/// What a script goes by.
+priv fn What.code(w: What) -> str {
+    match w {
+        .Tag => "update_invalid_tag",
+        .Platform => "update_unsupported_platform",
+        .Fetch => "update_fetch_failed",
+        .Checksum => "update_checksum_invalid",
+        .Mismatch => "update_checksum_mismatch",
+        .Unsigned => "update_signature_invalid",
+        .Older => "update_downgrade_refused",
+        .Archive => "update_archive_rejected",
+        .Install => "update_install_failed",
+        .NoBackup => "update_no_backup",
+    }
+}
+
+pub fn refusal(what: What, message: str) -> phux.Refusal {
+    phux.Refusal { code: what.code(), message: message.clone(), remedy: way_out(what), exit: if what is .Tag | .Platform { 2 } else { 1 } }
+}
+
+priv fn way_out(what: What) -> str {
+    match what {
+        .Tag => "pass a tag from https://github.com/no-phux/phux/releases, like `--version v1.2.3`",
+        .Platform => "build from source: see https://docs.phux.sh/installation#build-from-source",
+        .Fetch => "check network access to github.com, then retry; `phux update --check` re-reads the release manifest, and `--version vX.Y.Z` installs a pinned release without it",
+        .Checksum | .Mismatch => "nothing was installed. Re-run to download again; if it mismatches a second time, do not install this artifact by hand — report it at https://github.com/no-phux/phux/issues",
+        .Unsigned => "nothing was installed. Re-run in a minute in case a release is still uploading; if it fails again, do not install this artifact by hand — report it at https://github.com/no-phux/phux/issues",
+        .Older => "nothing was installed. To go back on purpose, pin the release: `phux update --version <tag>`",
+        .Archive => "nothing was installed. Re-run to download again; a repeat failure means the published artifact is malformed",
+        .Install => "the previous binaries are saved; `phux update --rollback` restores them",
+        .NoBackup => "a backup exists only after a successful `phux update`; reinstall with the curl installer in docs/install.md",
+    }
+}
+
+/// The channel's file is not there.
+pub fn away(channel: Channel) -> phux.Refusal {
+    let r = refusal(.Fetch, "the ${channel.name()} channel can't be read just now; nothing was changed")
+    r.remedy = "run `phux update` again in a minute"
+    r
+}
+
+/// The channel serves files that do not belong together yet.
+pub fn publishing(channel: Channel) -> phux.Refusal {
+    let r = refusal(.Fetch, "the ${channel.name()} channel is being published just now; nothing was changed")
+    r.remedy = "run `phux update` again in a minute"
+    r
+}
+
+/// This macOS is older than any phux.
+pub fn old_system(message: str) -> phux.Refusal {
+    let r = refusal(.Platform, message)
+    r.remedy = "update macOS first; the phux that is here stays"
+    r
+}
+
+/// The same with what is installed, which was asked too and needs no network.
+pub fn with_ours(r: phux.Refusal, here: str) -> phux.Refusal {
+    let out = r.clone()
+    if r.code == "update_fetch_failed" || r.code == "update_signature_invalid" { out.message = "${r.message}; ${here}" }
+    out
+}
+
+/// As the system words it, and Rust after it.
+pub fn said(e: std.sys.IoError) -> str {
+    let mac = is_mac()
+    match e.kind {
+        .NotPermitted => "Operation not permitted (os error 1)",
+        .Exists => "File exists (os error 17)",
+        .NotDir => "Not a directory (os error 20)",
+        .IsDir => "Is a directory (os error 21)",
+        .NotEmpty => "Directory not empty (os error ${if mac { "66" } else { "39" }})",
+        _ => phux.line.in_words(e),
+    }
+}

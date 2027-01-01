@@ -1,0 +1,86 @@
+/// What the options of `phux pair` take.
+namespace phux.pair
+
+/// Where the credentials are.
+@derive(phux.Verb)
+pub struct Store {
+    /// Credential store (default: `$PHUX_WS_TOKENS`).
+    @phux.Verb(flag: "--tokens", value: "PATH")
+    pub tokens: Option<str>,
+}
+
+pub fn Store.path(s: Store) -> str needs { phux.Io } { s.tokens.clone() ?? (std.sys.Env.var("PHUX_WS_TOKENS") ?? "${place.state_dir()}/remote-tokens") }
+
+/// What a guest may do in the block.
+@derive(cli.Value, Copy, std.Eq, std.Show)
+pub enum May { Look, Type, Start }
+
+pub fn May.word(m: May) -> str { match m { .Look => "look", .Type => "type", .Start => "start" } }
+
+/// From a second to 30 days.
+@derive(Copy, Eq, Show)
+pub struct Expiry { pub ns: u64 }
+/// A second at least.
+@derive(Copy, Eq, Show)
+pub struct Idle { pub ns: u64 }
+/// A day at most.
+@derive(Copy, Eq, Show)
+pub struct Overlap { pub ns: u64 }
+
+priv const DAY: u64 = 86400 * phux.SECOND
+
+impl cli.Value for Expiry {
+    fn kind() -> cli.Kind { .One }
+    fn choices() -> Vec<str> { [] }
+    fn read(move texts: Vec<str>) -> Expiry fails { cli.ValueError } { Expiry { ns: within(texts, phux.SECOND, 30 * DAY, "must be between 1s and 30d")? } }
+}
+
+impl cli.Value for Idle {
+    fn kind() -> cli.Kind { .One }
+    fn choices() -> Vec<str> { [] }
+    fn read(move texts: Vec<str>) -> Idle fails { cli.ValueError } { Idle { ns: within(texts, phux.SECOND, 0xffffffffffffffff, "must be at least 1s")? } }
+}
+
+impl cli.Value for Overlap {
+    fn kind() -> cli.Kind { .One }
+    fn choices() -> Vec<str> { [] }
+    fn read(move texts: Vec<str>) -> Overlap fails { cli.ValueError } { Overlap { ns: within(texts, 0, DAY, "must be at most 1d")? } }
+}
+
+priv fn within(texts: Vec<str>, least: u64, most: u64, why: str) -> u64 fails { cli.ValueError } {
+    let said = texts[texts.len() - 1].clone()
+    let ns = phux.duration(said, phux.SECOND)?
+    if ns < least || ns > most { fail phux.unfit(said, why) }
+    ns
+}
+
+/// Where a device finds the server, as a person says it. It is a whole address of a WebSocket.
+@derive(Eq, Show)
+pub struct Dialed { pub url: str }
+
+impl cli.Value for Dialed {
+    fn kind() -> cli.Kind { .One }
+    fn choices() -> Vec<str> { [] }
+    fn read(move texts: Vec<str>) -> Dialed fails { cli.ValueError } {
+        let said = texts[texts.len() - 1].clone()
+        let url = if said.contains("://") { said.clone() } else { "wss://${said}" }
+        if name_in(url) is .None { fail phux.unfit(said, "expected HOST:PORT or a ws:// or wss:// URL") }
+        Dialed { url }
+    }
+}
+
+/// The name of the computer in the address of a WebSocket, without brackets.
+pub fn name_in(url: str) -> Option<str> {
+    let rest = url.strip_prefix("wss://") ?? (url.strip_prefix("ws://") ?? { return .None })
+    let whole = rest[..rest.skip_bytes(0, { b => b != '/' && b != '?' && b != '#' })]
+    let at = whole[if whole.contains("@") { (whole.rfind("@") ?? 0) + 1 } else { 0 }..].clone()
+    let end = if at.starts_with("[") { (at.find("]") ?? { return .None }) + 1 } else { at.find(":") ?? at.len() }
+    let port = at[end..].clone()
+    if !port.is_empty() {
+        let n: Option<u16> = if port.starts_with(":") { try std.num.parse_u16(port[1..]) } else { .None }
+        if n is .None { return .None }
+    }
+    let host = at[..end].trim_bytes({ b => b == '[' || b == ']' }).clone()
+    let fits = host.skip_bytes(0, { b => b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' || b == '-' || b == '.' || b == '_' || b == '~' || b == '%' || b == ':' })
+    if host.is_empty() || fits < host.len() { .None } else { .Some(host) }
+}

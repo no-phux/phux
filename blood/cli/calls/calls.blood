@@ -1,0 +1,125 @@
+/// The methods of Rex that a server answers: `rex.call`, as docs/lua.md lists them.
+namespace phux.calls
+
+pub bundle Io = { phux.Io }
+
+/// What a script reads when something is not done.
+@derive(Eq, Show)
+pub struct Wrong { pub code: str, pub message: str }
+
+pub fn Wrong.text(w: Wrong) -> str { "${w.message} (code=${w.code})" }
+
+/// One connection, which is made when something is asked first, and again after it broke.
+pub struct Calls {
+    pub socket: str,
+    /// The computer whose server it is. Empty for the one at `socket`.
+    pub computer: str = "",
+    /// None or one.
+    pub links: Vec<phux.link.Link> = [],
+    /// The session that was read last, and the block there with the keyboard of the client that came last.
+    pub seen: Option<wire.SessionView> = .None,
+    pub shown: Option<wire.BlockKey> = .None,
+}
+
+/// How others see this program, and how long a server has for its welcome.
+pub const NAME: str = "phux-lua"
+pub const WELCOME: u64 = 5 * phux.SECOND
+
+/// What only the terminal client of a person can do.
+priv const OF_A_CLIENT: [str; 16] = [
+    "session.focus_block", "session.focus_direction", "session.focus_next_pane", "session.focus_previous_pane", "session.focus_window",
+    "session.focus_next_window", "session.focus_previous_window", "session.zoom_block", "session.new_layer", "session.float_block",
+    "session.close_layer", "session.resize_layer", "session.raise_layer", "session.lower_layer", "session.set_layer_state", "client.undo_close",
+]
+
+pub fn Calls.call(mut c: Calls, method: str, args: std.json.Value) -> std.json.Value needs { Io } fails { Wrong } {
+    for name in OF_A_CLIENT { if name == method { fail Wrong { code: "needs_client", message: "${method} needs a phux client" } } }
+    if (try method.strip_prefix("${lua.TERMINAL}.")) is .Ok(name) { return c.terminal(name, flat(args))? }
+    if (try method.strip_prefix("phux.data.")) is .Ok(name) { return c.data(name, args)? }
+    match method {
+        "server.status" => c.status()?,
+        "server.version" => version(),
+        "client.list" => c.clients(args)?,
+        // Taken, and shown nowhere.
+        "client.set_label" => { let _ = text(args, "label")?; lua.object([]) },
+        "target.resolve" => c.resolve(args)?,
+        "session.list" => c.list()?,
+        "session.view" => { let _ = c.watch(args)?; c.whole()?.json() },
+        "session.attach" => c.attach(args)?,
+        "session.detach" => { let _ = c.watch(args)?; lua.object([]) },
+        "session.list_blocks" => { let _ = c.watch(args)?; c.whole()?.blocks() },
+        "session.describe_block" => c.describe(args)?,
+        _ => c.changes(method, args)?,
+    }
+}
+
+/// What opens, changes or closes something.
+priv fn Calls.changes(mut c: Calls, method: str, args: std.json.Value) -> std.json.Value needs { Io } fails { Wrong } {
+    match method {
+        "session.create" => c.create_session(args)?,
+        "session.new_window" => c.new_window(args)?,
+        "session.new_split" => c.new_split(args)?,
+        "session.new_block" => c.new_block(args)?,
+        "session.set_label" | "session.set_block_label" | "session.set_window_label" => c.rename(method, args)?,
+        "session.swap_blocks" => c.swap(args)?,
+        "session.move_block" => c.move_block(args)?,
+        "session.resize_pane" => c.resize(args)?,
+        "session.destroy" => c.destroy(args)?,
+        "session.close_window" => c.close_window(args)?,
+        "block.close" => c.close_block(args)?,
+        "block.call" => c.call_block(args)?,
+        _ => fail unsupported(method),
+    }
+}
+
+/// From here on `links[0]` is there.
+pub fn Calls.connect(mut c: Calls) needs { Io } fails { Wrong } {
+    if !c.links.is_empty() { return }
+    c.links.push(linked(c.socket, c.computer)?)
+}
+
+/// The way to another computer may take a person's time, so that has the limit of every command.
+pub fn linked(socket: str, computer: str = "") -> phux.link.Link needs { Io } fails { Wrong } {
+    try { phux.link.quick(socket, if computer.is_empty() { WELCOME } else { phux.link.patience()? }, NAME, computer)? } catch { no => fail wrong(no) }
+}
+
+priv fn Calls.hangs_up(mut c: Calls) needs { Io } {
+    for i in 0..c.links.len() { c.links[i].close() }
+    c.links = []
+}
+
+/// The answer. After one that says that the connection is no good there is none any more.
+pub fn Calls.settle<T>(mut c: Calls, move answer: Result<T, phux.Refusal>) -> T needs { Io } fails { Wrong } {
+    match move answer {
+        .Ok(t) => t,
+        .Err(no) => {
+            if no.code == "server_disconnected" || no.code == "timeout" || no.code == "transport" { c.hangs_up() }
+            fail wrong(no)
+        },
+    }
+}
+
+pub fn Calls.change(mut c: Calls, move op: wire.Op, move options: Vec<wire.Opaque>) -> wire.Applied needs { Io } fails { Wrong } {
+    c.connect()?
+    let did = try c.links[0].change(op, options)
+    c.settle(move did)?
+}
+
+/// What went wrong, in the codes of Rex.
+pub fn wrong(no: phux.Refusal) -> Wrong {
+    if no.cause == "name_taken" || no.cause == "changed" { return Wrong { code: "conflict", message: no.message.clone() } }
+    match no.code {
+        "no_such_target" => missing(no.message),
+        "permission_denied" => Wrong { code: "permission_denied", message: no.message.clone() },
+        "no_server" => Wrong { code: "no_server", message: "no phux server is running: ${no.message}" },
+        "cli_error" | "ambiguous_target" | "usage_error" | "invalid_selector" => bad(no.message),
+        _ => internal("phux server: ${no.message}"),
+    }
+}
+
+/// The platform as Rex writes it: `darwin_arm64`.
+priv fn version() -> std.json.Value {
+    let os = match std.os.target() { .MacOs => "darwin", .Linux => "linux", _ => "unknown" }
+    let cpu = match std.os.host_cpu() { .Aarch64 => "arm64", .X86_64 => "amd64" }
+    lua.object([("rex_version", lua.text(phux.VERSION)), ("platform", lua.text("${os}_${cpu}")), ("dirty", .Bool { value: false })])
+}

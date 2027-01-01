@@ -1,0 +1,45 @@
+/// What the last `phux organize` asked for, so that it can be taken back.
+namespace phux.past
+
+/// In the order it was done.
+@derive(std.Json)
+pub struct Run {
+    /// The key of the host whose sessions it sorted.
+    pub host: str,
+    pub steps: Vec<Step>,
+}
+
+@derive(std.Json)
+pub struct Step {
+    pub operation: str,
+    /// It made a session, which the server closes but does not undo.
+    pub is_new_session: bool,
+}
+
+pub fn step(is_new_session: bool) -> Step needs { phux.Io } fails { phux.Refusal } { Step { operation: phux.link.operation()?.text(), is_new_session } }
+
+pub fn Step.id(s: Step) -> wire.OperationId fails { phux.Refusal } { wire.OperationId.from_text(s.operation) ?? { fail phux.refused("cli_error", "the last run has no name for a change", "", 1) } }
+
+/// Not the file of phux 1.x, which has the names of its server in it.
+priv fn path() -> str needs { phux.Io } { "${place.state_dir()}/organize/last-2.json" }
+
+priv fn failed(why: str) -> phux.Refusal needs { phux.Io } {
+    phux.refused("cli_error", "${path()}: ${why}", "it says how to take the run back, so nothing is done without it", 1)
+}
+
+/// Keeps it instead of the one before. Without a step there is none.
+pub fn save(run: Run) needs { phux.Io } fails { phux.Refusal } {
+    try {
+        if run.steps.is_empty() { std.sys.Fs.remove(path())?; return }
+        std.sys.Fs.make_dir_all(place.folder(path()))?
+        std.sys.Fs.write_atomic(path(), std.bytes.of_str(std.json.encode(run)))?
+    } catch { e => fail failed(phux.line.in_words(e)) }
+}
+
+pub fn load() -> Option<Run> needs { phux.Io } fails { phux.Refusal } {
+    let text = match try std.sys.Fs.read(path()) {
+        .Ok(bytes) => std.text.from_utf8(bytes) ?? "",
+        .Err(e) => { if e.kind is .NotFound { return .None } else { fail failed(phux.line.in_words(e)) } },
+    }
+    .Some(std.json.decode<Run>(text) ?? { fail failed("it is no record of a run") })
+}

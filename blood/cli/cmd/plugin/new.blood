@@ -1,0 +1,93 @@
+/// `phux plugin new`: the smallest plugin that does something.
+namespace phux.plugins
+
+priv const FIRST: str = "0.1.0"
+priv const LONGEST_ID: u64 = 120
+
+priv const SCRIPT: str = r##"#!/bin/sh
+# Example action. phux runs this from the plugin directory.
+set -eu
+printf 'hello from %s\n' "${PHUX_PLUGIN_ID:-this plugin}"
+"##
+
+priv const PARTS: str = r##"
+[[actions]]
+id = "hello"
+title = "Say hello"
+description = "Prints a one-line greeting."
+contexts = ["workspace"]
+command = ["sh", "scripts/hello.sh"]
+
+[[events]]
+id = "log-pane-exit"
+title = "Log pane exits"
+description = "Appends each pane exit to pane-exits.log."
+on = "pane-exit"
+command = ["sh", "-c", "printf '%s %s\\n' \"$PHUX_EVENT\" \"${PHUX_EXIT_CODE:-}\" >> pane-exits.log"]
+"##
+
+priv const README: str = r##"
+A minimal phux plugin. The `hello` action runs `scripts/hello.sh`.
+The `log-pane-exit` hook runs when a pane exits.
+
+```sh
+phux plugin validate .
+phux plugin link .
+phux config reload
+```
+
+Hooks are read when the server starts. After linking, run `phux upgrade`
+to restart it in place.
+"##
+
+priv fn scaffold(c: New, mut out: phux.Out) needs { phux.Io } fails { config.Trouble } {
+    check_id(c.name)?
+    if c.dir == .Some("") { fail plugin.trouble("--dir must be a path") }
+    let dir = (c.dir ?? std.path.join(std.sys.cwd() catch { e => fail plugin.trouble("could not resolve the working directory: ${config.io_reason(e)}") }, c.name)).clone()
+    let is_new = prepare(dir)?
+    if (try write_all(dir, c.name)) is .Err(e) {
+        if is_new { plugin.clear(dir) } else { for name in [plugin.FILE, "README.md", "scripts/hello.sh", "scripts"] { std.sys.Fs.remove(std.path.join(dir, name)) ?? {} } }
+        fail e
+    }
+    if out.json { out.answer(Created { created: CreatedOne { id: c.name.clone(), name: c.name.clone(), version: FIRST.clone(), min_phux_version: phux.VERSION.clone(), dir } }); return }
+    out.line("created ${c.name} in ${dir}")
+    out.line("check your edits: phux plugin validate -- ${phux.shell_word(dir)}")
+}
+
+priv fn check_id(name: str) fails { config.Trouble } {
+    if std.text.ascii_lower_str(name) == "server" { fail plugin.trouble("server is reserved by phux; choose another plugin name") }
+    let (has_letter, is_fine) = (false, name.len() <= LONGEST_ID)
+    for b in std.bytes.of_str(name) {
+        if std.text.is_ascii_alnum(b) { has_letter = true } else if b != '_' && b != '-' && b != ':' && b != '.' { is_fine = false }
+    }
+    if has_letter && is_fine { return }
+    fail plugin.trouble("plugin name ${phux.quoted(name)} is not a plugin id: include an ASCII letter or digit; '.', '_', '-', and ':' are also allowed (at most ${LONGEST_ID} characters)")
+}
+
+/// An empty folder for it. Says whether it was made here.
+priv fn prepare(dir: str) -> bool needs { phux.Io } fails { config.Trouble } {
+    let about = std.sys.Fs.lstat(dir) catch {
+        e => {
+            if !(e.kind is .NotFound) { fail plugin.trouble("could not inspect ${dir}: ${config.io_reason(e)}") }
+            std.sys.Fs.make_dir_all(dir) catch { no => fail plugin.trouble("could not create ${dir}: ${config.io_reason(no)}") }
+            return true
+        },
+    }
+    if about.kind is .Symlink { fail plugin.trouble("${dir} is a symlink; phux plugin new refuses to write through it") }
+    if !(about.kind is .Dir) { fail plugin.trouble("${dir} exists and is not a directory") }
+    let inside = std.sys.Fs.list(dir) catch { e => fail plugin.trouble("could not read ${dir}: ${config.io_reason(e)}") }
+    if !inside.is_empty() { fail plugin.trouble("${dir} is not empty; phux plugin new refuses to overwrite a non-empty directory") }
+    false
+}
+
+priv fn write_all(dir: str, name: str) needs { phux.Io } fails { config.Trouble } {
+    let scripts = std.path.join(dir, "scripts")
+    std.sys.Fs.make_dir_all(scripts) catch { e => fail plugin.trouble("could not create ${scripts}: ${config.io_reason(e)}") }
+    let head = "id = \"${name}\"\nname = \"${name}\"\nversion = \"${FIRST}\"\nmin_phux_version = \"${phux.VERSION}\"\ndescription = \"A minimal phux plugin.\"\n"
+    let script = std.path.join(scripts, "hello.sh")
+    for (path, text) in [(std.path.join(dir, plugin.FILE), "${head}${PARTS}"), (std.path.join(dir, "README.md"), "# ${name}\n${README}"), (script.clone(), SCRIPT.clone())] {
+        std.sys.write_text(path, text) catch { e => fail plugin.trouble("could not write ${path}: ${config.io_reason(e)}") }
+    }
+    for path in [std.path.join(dir, plugin.FILE), std.path.join(dir, "README.md")] { plugin.with_mode(path, 0o644) }
+    plugin.with_mode(script, 0o755)
+}

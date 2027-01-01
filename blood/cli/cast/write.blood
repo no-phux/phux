@@ -1,0 +1,99 @@
+namespace phux.cast
+
+/// A recording as the file that it is. The same bytes as from the Rust program.
+pub fn Cast.text(c: Cast, version: u8) -> str fails { Bad } {
+    let out = ""
+    out.push(c.header.line(version))
+    out.push("\n")
+    let last: u64 = 0
+    for e in c.events {
+        if e.kind is .Input { continue }
+        // A clock that went backwards must not give a pause below nothing.
+        let at = std.num.max(e.at, last)
+        let stamp = if version == 3 { at - last } else { at }
+        last = at
+        out.push(e.line(stamp, checked(e)?))
+    }
+    out
+}
+
+pub fn Event.line(e: Event, stamp: u64, data: str) -> str { "[${seconds(stamp)}, \"${e.kind.letter()}\", ${std.json.encode(data)}]\n" }
+
+/// `1.005`, of milliseconds.
+pub fn seconds(at: u64) -> str { "${at / 1000}.${"${1000 + at % 1000}"[1..]}" }
+
+priv fn checked(e: Event) -> str fails { Bad } {
+    match e.kind {
+        .Resize => { let (cols, rows) = size_of(e.data) ?? { fail bad("resize event data ${phux.quoted(e.data)} is not COLSxROWS") }; "${cols}x${rows}" },
+        .Exit => { let code = std.num.parse_i32(e.data.trim()) ?? { fail bad("unsupported exit event data ${phux.quoted(e.data)}") }; "$code" },
+        _ => e.data.clone(),
+    }
+}
+
+/// A theme, as both versions have it.
+@derive(std.Json)
+priv struct Colours { fg: str, bg: str, palette: str }
+
+@derive(std.Json)
+priv struct Term {
+    cols: u16,
+    rows: u16,
+    @std.Json(omit_empty: true)
+    theme: Option<Colours>,
+}
+
+/// The first line of either version.
+@derive(std.Json)
+priv struct First {
+    version: u8,
+    @std.Json(omit_empty: true)
+    width: Option<u16> = .None,
+    @std.Json(omit_empty: true)
+    height: Option<u16> = .None,
+    @std.Json(omit_empty: true)
+    term: Option<Term> = .None,
+    @std.Json(omit_empty: true)
+    timestamp: Option<u64>,
+    @std.Json(omit_empty: true)
+    idle_time_limit: Option<f64>,
+    @std.Json(omit_empty: true)
+    command: Option<str>,
+    @std.Json(omit_empty: true)
+    title: Option<str>,
+    @std.Json(omit_empty: true)
+    env: Option<std.BTreeMap<str, str>> = .None,
+    @std.Json(omit_empty: true)
+    theme: Option<Colours> = .None,
+}
+
+pub fn Header.line(h: Header, version: u8) -> str {
+    let theme: Option<Colours> = if h.theme is .Some(t) { .Some(t.colours()) } else { .None }
+    let first = First { version, timestamp: h.timestamp, idle_time_limit: h.idle, command: h.command.clone(), title: h.title.clone() }
+    if !h.env.is_empty() {
+        let env = std.BTreeMap.new()
+        for (k, v) in h.env { let _ = env.insert(k.clone(), v.clone()) }
+        first.env = .Some(env)
+    }
+    if version == 3 { first.term = .Some(Term { cols: h.cols, rows: h.rows, theme }) } else {
+        first.width = .Some(h.cols)
+        first.height = .Some(h.rows)
+        first.theme = theme
+    }
+    std.json.encode(first)
+}
+
+priv fn Theme.colours(t: Theme) -> Colours {
+    let palette: Vec<str> = [c.hex() for c in t.palette]
+    Colours { fg: t.fg.hex(), bg: t.bg.hex(), palette: std.text.join(palette, ":") }
+}
+
+pub fn Colour.hex(c: Colour) -> str { "#${std.enc.hex_str([c.r, c.g, c.b])}" }
+
+/// Writes it where it stands, also to what is no file.
+pub fn put(path: str, bytes: [u8]) needs { phux.Io } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(path, .Truncate)?
+    let done = try std.sys.Fs.write_all(fd, bytes)
+    let closed = try std.sys.Fs.close(move fd)
+    done?
+    closed?
+}

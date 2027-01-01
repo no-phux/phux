@@ -1,0 +1,132 @@
+/// `phux agent explain --file`: what the rules for agents make of a screen that somebody kept. No server is asked.
+/// crates/phux/src/commands/agent/offline.rs is the reference.
+namespace phux.agents
+
+/// So many rows of a part are shown to a person. JSON has them all.
+priv const PREVIEW: u64 = 12
+
+/// The screen, and how it was read.
+priv struct CapturedScreen {
+    lines: Vec<str>,
+    title: str = "",
+    /// None of a plain text.
+    cols: Option<u16> = .None,
+}
+
+/// Of what `phux snapshot --json` writes.
+@derive(std.Json)
+priv struct Snapshot {
+    schema_version: u32,
+    pane: u32,
+    cols: u16,
+    rows: u16,
+    lines: Vec<str>,
+    title: Option<str> = .None,
+}
+
+@derive(std.Json)
+priv struct Capture { path: str, format: str, rows: u64, cols: Option<u16>, title: str, title_source: str }
+
+@derive(std.Json)
+priv struct Document { schema_version: u8 = 1, capture: Capture, explain: agents.Explained }
+
+priv fn captured(c: Explain, path: str, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let kept = kept(bytes_of(path)?, c.format)?
+    let all = book()
+    let kind = resolved(all, c.kind)?
+    let source = "none"
+    let title = (c.title ?? "").clone()
+    if !title.is_empty() { source = "flag" } else if !kept.title.is_empty() { source = "capture"; title = kept.title.clone() }
+    let shows = agents.Shows { title, lines: kept.lines }
+    let e = all.explained(kind, shows) ?? { fail phux.failed("there are no rules for '${kind}'") }
+    let of = Capture {
+        path: if path == "-" { "<stdin>" } else { path.clone() }, format: if kept.cols is .Some(_) { "json" } else { "text" },
+        rows: shows.lines.len(), cols: kept.cols, title: shows.title.clone(), title_source: source,
+    }
+    if out.json { out.answer(Document { capture: of, explain: e }) } else { tell_why(of, e, mut out) }
+    0
+}
+
+priv fn bytes_of(path: str) -> str needs { phux.Io } fails { phux.Refusal } {
+    if path == "-" {
+        let all = std.sys.Stdio.read_all_bytes(std.u64.MAX) catch { why => fail unreadable("from stdin: ${phux.line.in_words(why)}", "pipe a screen in, e.g. `phux snapshot --json | phux agent explain --file - --kind claude`") }
+        return std.text.from_utf8_lossy(all.view_of().to_vec())
+    }
+    let all = std.sys.Fs.read(path) catch { why => fail unreadable("at ${path}: ${phux.line.in_words(why)}", "capture one with `phux snapshot --json > screen.json`, or pass `-` to read stdin") }
+    std.text.from_utf8_lossy(all)
+}
+
+priv fn unreadable(why: str, remedy: str) -> phux.Refusal { phux.refused("capture_unreadable", "could not read the capture ${why}", remedy, 1) }
+
+priv fn kept(text: str, format: Format) -> CapturedScreen fails { phux.Refusal } {
+    let is_json = match format { .Json => true, .Text => false, .Auto => text.trim_start().starts_with("{") }
+    let k = if is_json { from_snapshot(text)? } else { CapturedScreen { lines: text.lines() } }
+    if k.lines.all({ l => l.trim().is_empty() }) { fail no_screen("the capture has no non-empty rows", "capture a screen with content on it: `phux snapshot --json > screen.json`") }
+    k
+}
+
+priv fn from_snapshot(text: str) -> CapturedScreen fails { phux.Refusal } {
+    let s = std.json.decode<Snapshot>(text) catch { why => fail no_screen("the capture is not a `phux snapshot --json` screen: ${why}", "re-capture with `phux snapshot --json`, or pass `--format text` for a plain screen dump") }
+    CapturedScreen { lines: s.lines, title: s.title ?? "", cols: .Some(s.cols) }
+}
+
+priv fn no_screen(why: str, remedy: str) -> phux.Refusal { phux.refused("capture_invalid", why, remedy, 1) }
+
+/// The kind is asked for: a file has no program to tell it by.
+priv fn resolved(all: agents.Book, kind: Option<str>) -> str fails { phux.Refusal } {
+    let known = if all.is_empty() { "no manifests are loaded (is PHUX_AGENT_DETECT=0 set?)" } else { "known kinds: ${std.text.join(all.kinds(), ", ")}" }
+    let .Some(name) = kind else { fail phux.refused("unknown_agent_kind", "--kind is required with --file: offline there is no foreground process group to identify the agent from", known, 2) }
+    if all.at(name) is .Some(_) { return name.clone() }
+    all.kind_of(name) ?? { fail phux.refused("unknown_agent_kind", "no detection manifest for `${name}`", "${known}; drop a manifest in $$PHUX_AGENT_RULES_DIR (else $$XDG_CONFIG_HOME/phux/agent-rules) to add one", 2) }
+}
+
+priv fn tell_why(c: Capture, e: agents.Explained, mut out: phux.Out) needs { phux.Io } {
+    out.line("capture  ${c.path} (${c.format}, ${c.rows} rows${if c.cols is .Some(n) { ", ${n} cols" } else { "" }})")
+    out.line("kind     ${e.kind} (${e.name})")
+    if c.title_source == "none" {
+        out.line("title    <none — every `title` rule sees an empty region>")
+        if c.format == "text" { out.line("         a text capture carries no title; pass --title to supply one") }
+    } else { out.line("title    ${phux.quoted(c.title)}  (from ${if c.title_source == "flag" { "--title" } else { "the capture" }})") }
+    out.line("")
+    out.line(if e.state is .Some(state) && e.matched_rule is .Some(rule) { "verdict  ${state}  (rule `${rule}`)" } else { "verdict  ${e.detector_state}" })
+    if e.fallback_reason is .Some(why) { out.line("         ${why}") }
+    let flags = Marks { idle: e.visible_idle, holds: e.freeze }.words()
+    if !flags.is_empty() { out.line("         positive evidence: ${std.text.join(flags, ", ")}") }
+    out.line("")
+    out.line("regions  (what each region resolved to on THIS screen)")
+    for part in e.regions { tell_part(part, mut out) }
+    out.line("")
+    out.line("rules    (${e.evaluated_rules.len()} evaluated, ${e.evaluated_rules.filter({ r => r.matched }).len()} matched)")
+    for r in e.evaluated_rules {
+        let flags = Marks { idle: r.visible_idle, holds: r.skip_state_update }.words()
+        let more = if flags.is_empty() { "" } else { "  ${std.text.join(flags, " ")}" }
+        out.line("  ${if r.matched { "[match]" } else { "[ miss]" }} ${padded(r.id, 28)} ${padded(r.state ?? "-", 8)} p${padded("${r.priority}", 4)} ${r.part}${more}")
+        tell_test(r.evidence, "    ", mut out)
+    }
+}
+
+@derive(Copy)
+priv struct Marks { idle: bool, holds: bool }
+
+priv fn Marks.words(m: Marks) -> Vec<str> {
+    let all: Vec<str> = []
+    if m.idle { all.push("visible-idle") }
+    if m.holds { all.push("skip-state-update") }
+    all
+}
+
+priv fn tell_part(part: agents.PartHeld, mut out: phux.Out) needs { phux.Io } {
+    let name = padded(part.part, 16)
+    if part.empty { out.line("  ${name} EMPTY — no rule scoped here can match"); return }
+    let n = part.lines.len()
+    out.line("  ${name} ${n} line${if n == 1 { "" } else { "s" }}")
+    for l in part.lines[..std.num.min(n, PREVIEW)] { out.line("    | ${l}") }
+    if n > PREVIEW { out.line("    | ... ${n - PREVIEW} more (use --json for all of them)") }
+}
+
+priv fn tell_test(e: agents.Evidence, pad: str, mut out: phux.Out) needs { phux.Io } {
+    out.line("${pad}${if e.matched { "+" } else { "-" }} ${e.op}${if e.pattern is .Some(p) { " ${phux.quoted(p)}" } else { "" }}")
+    for one in e.children { tell_test(one, "${pad}  ", mut out) }
+}
+
+priv fn padded(text: str, to: u64) -> str { "${text}${std.text.repeat(" ", to.saturating_sub(agents.width_of(text)))}" }

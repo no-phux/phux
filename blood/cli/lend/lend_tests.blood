@@ -1,0 +1,209 @@
+namespace phux.lend
+
+priv fn bytes(text: str) -> Vec<u8> { std.bytes.of_str(text) }
+priv fn key(blob: str, comment: str) -> Key { Key { blob: bytes(blob), comment: bytes(comment) } }
+/// What the agent here has.
+priv fn held() -> Vec<u8> { list_of([key("another-key", "other"), key("the-key-blob", "me@here")]) }
+priv fn sign(blob: str) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    out.push_bytes([SIGN])
+    for text in [blob.clone(), "data"] { out.push_u32_be(text.len().to_u32()); out.push_str(text) }
+    out.push_u32_be(0)
+    out.view_of().to_vec()
+}
+/// What there is to do, a word and number each.
+priv fn todo(mut a: Asks) -> str {
+    let said = [match x { .Send { id, message } => "send ${id} ${message[0]}", .Ask { id, .. } => "ask ${id}", .Reply { id, message } => "reply ${id} ${message[0]}", .Tell { id, went, .. } => "tell ${id} ${went}" } for x in std.mem.take(mut a.todo)]
+    std.text.join(said, ", ")
+}
+
+test "a list passes without a question" {
+    let a = Asks { only: .None }
+    a.takes(1, [LIST], 0)
+    assert todo(mut a) == "send 1 11"
+    a.answered(1, .Some(held()))
+    assert a.todo[0] is .Reply { message, .. } && message == held()
+    assert a.open.is_empty()
+}
+
+test "only a yes signs, and the question names the key" {
+    let a = Asks { only: .None }
+    a.takes(1, sign("the-key-blob"), 0)
+    a.answered(1, .Some(held()))
+    assert a.todo[1] is .Ask { key, .. } && key == "${fingerprint(bytes("the-key-blob"))} (me@here)"
+    assert todo(mut a) == "send 1 11, ask 1"
+    a.says(1, true, 5)
+    assert a.todo[0] is .Send { message, .. } && message == sign("the-key-blob")
+    assert todo(mut a) == "send 1 13"
+    a.answered(1, .Some([14, 1]))
+    assert todo(mut a) == "tell 1 Went.Signed, reply 1 14"
+    a.takes(2, sign("the-key-blob"), 0)
+    a.answered(2, .Some(held()))
+    a.says(2, false, 5)
+    assert todo(mut a) == "send 2 11, ask 2, reply 2 5"
+}
+
+test "a word counts only for the question that is there" {
+    let a = Asks { only: .None }
+    for id in [1u64, 2, 3] { a.takes(id, sign("the-key-blob"), 0) }
+    // Before anybody was asked.
+    a.says(1, true, 1)
+    for id in [1u64, 2, 3] { a.answered(id, .Some(held())) }
+    assert todo(mut a) == "send 1 11, send 2 11, send 3 11, ask 1"
+    a.says(2, true, 1)
+    a.says(9, true, 1)
+    assert todo(mut a) == ""
+    a.says(1, true, 1)
+    a.says(1, true, 1)
+    assert todo(mut a) == "send 1 13, ask 2"
+    a.says(2, false, 1)
+    assert todo(mut a) == "reply 2 5, ask 3"
+}
+
+test "the same number twice is refused, so that one yes is for one message" {
+    let a = Asks { only: .None }
+    a.takes(1, sign("the-key-blob"), 0)
+    a.takes(1, sign("another-key"), 0)
+    a.answered(1, .Some(held()))
+    a.says(1, true, 1)
+    assert todo(mut a) == "send 1 11, reply 1 5"
+}
+
+test "a computer with its own keys sees and uses no other" {
+    let a = Asks { only: .Some([fingerprint(bytes("the-key-blob"))]) }
+    a.takes(1, [LIST], 0)
+    a.answered(1, .Some(held()))
+    assert a.todo[1] is .Reply { message, .. } && message == list_of([key("the-key-blob", "me@here")])
+    let _ = todo(mut a)
+    a.takes(2, sign("another-key"), 0)
+    a.answered(2, .Some(held()))
+    assert todo(mut a) == "send 2 11, tell 2 Went.NotOffered, reply 2 5"
+    let none = Asks { only: .Some([]) }
+    none.takes(1, [LIST], 0)
+    none.answered(1, .Some(held()))
+    assert none.todo[1] is .Reply { message, .. } && message == [LISTED, 0, 0, 0, 0]
+}
+
+test "nothing but a list and a signature gets to the agent" {
+    let a = Asks { only: .None }
+    for kind in 0..256u64 { if kind != 11 && kind != 13 { a.takes(kind, [kind.to_u8(), 0, 0, 0, 0], 0) } }
+    a.takes(300, [], 0)
+    a.takes(301, [SIGN, 0, 0], 0)
+    assert a.todo.all({ x => x is .Reply { .. } })
+    assert a.open.is_empty()
+    a.todo.clear()
+    a.takes(302, sign("not-held"), 0)
+    a.answered(302, .Some(held()))
+    a.takes(303, [LIST], 0)
+    a.answered(303, .None)
+    assert todo(mut a) == "send 302 11, tell 302 Went.NotOffered, reply 302 5, send 303 11, reply 303 5"
+}
+
+test "nobody signs when it is too late, and not more than so many wait" {
+    let a = Asks { only: .None }
+    a.takes(1, sign("the-key-blob"), 0)
+    a.answered(1, .Some(held()))
+    a.says(1, true, WAITS)
+    assert todo(mut a) == "send 1 11, ask 1, reply 1 5"
+    a.takes(2, sign("the-key-blob"), 0)
+    assert a.late(WAITS - 1) == .Some(WAITS)
+    assert a.late(WAITS) is .None
+    assert todo(mut a) == "send 2 11, reply 2 5"
+    for id in 0..MOST_OPEN + 1 { a.takes(id, [LIST], 0) }
+    assert a.open.len() == MOST_OPEN
+    assert a.todo[MOST_OPEN] is .Reply { .. }
+}
+
+test "a list that is cut off holds no key, and a comment is shown plain" {
+    let whole = held()
+    assert listed(whole[..whole.len() - 3]) is .None
+    assert listed([LISTED, 255, 255, 255, 255]) is .None
+    assert listed([FAILURE]) is .None
+    assert printable(bytes("me\u{1b}[2J@here\n")) == "me[2J@here"
+    assert fingerprint([]) == "SHA256:47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU"
+}
+
+test "a line is a request or an answer and nothing else" {
+    assert read("request 7 0bff") == .Some(.Request { id: 7, message: [11, 255] })
+    assert read("yes 7") == .Some(.Answer { id: 7, yes: true })
+    assert read("no 7") == .Some(.Answer { id: 7, yes: false })
+    for bad in ["", "yes", "yes x", "yes 7 8", "request 7", "request 7 0b0", "request 7 zz", "maybe 7"] { assert read(bad) is .None }
+}
+
+test "after a question that nobody answered there is a pause before the next" {
+    let a = Asks { only: .None }
+    for (id, at) in [(1u64, 0u64), (2, phux.SECOND * 30)] { a.takes(id, sign("the-key-blob"), at); a.answered(id, .Some(held())) }
+    let _ = todo(mut a)
+    assert a.late(WAITS) == .Some(WAITS + PAUSE)
+    assert todo(mut a) == "tell 1 Went.Expired, reply 1 5"
+    // A yes that was on its way.
+    a.says(2, true, WAITS + 1)
+    let _ = a.late(WAITS + PAUSE - 1)
+    assert todo(mut a) == ""
+    let _ = a.late(WAITS + PAUSE)
+    assert todo(mut a) == "ask 2"
+}
+
+priv fn limited(name: str, endpoint: str, key: str) -> config.RemoteConfigEntry { config.RemoteConfigEntry { name: name.clone(), endpoint: endpoint.clone(), forward_agent_keys: .Some([key.clone()]) } }
+
+/// The one key for `typed`, `every` or `refused`.
+priv fn lent_to(remote: Vec<config.RemoteConfigEntry>, typed: str) -> str {
+    let c = config.Config { remote: remote.clone(), satellites: [config.SatelliteConfigEntry { name: "linked", endpoint: "ssh://linked" }] }
+    match try keys_for(c, typed) { .Ok(.Some(few)) => std.text.join(few, " "), .Ok(.None) => "every", .Err(_) => "refused" }
+}
+
+test "a computer has the limit of its entry however it is named, and none that is not clear gets a key" {
+    let all: Vec<config.RemoteConfigEntry> = [limited("mini", "quic://10.0.0.1:8788", "A"), limited("mini-99", "quic://10.0.0.1:99", "B"), config.RemoteConfigEntry { name: "free", endpoint: "ssh://free" }]
+    for (typed, key) in [
+        ("mini", "A"), (" mini ", "A"), ("me@mini", "A"), ("mini:8788", "A"), ("mini:7", "A"), ("me@mini:99", "B"), ("10.0.0.1:8788", "A"), ("me@10.0.0.1:99", "B"),
+        ("free", "every"), ("linked", "every"), ("10.0.0.1", "refused"), ("10.0.0.1:7", "refused"), ("MINI", "refused"), ("other", "refused"), ("", "refused"),
+    ] { assert lent_to(all, typed) == key }
+    let twice: Vec<config.RemoteConfigEntry> = [limited("mini", "quic://10.0.0.1:8788", "A"), config.RemoteConfigEntry { name: "mini", endpoint: "quic://10.0.0.2:8788" }, limited("box", "ssh://box", "C")]
+    for typed in ["mini", "me@mini", "mini:8788", "10.0.0.1", "box"] { assert lent_to(twice, typed) == "refused" }
+}
+
+/// Answers who asks the agent at `fd`, and returns what was asked.
+priv fn agent_answers(fd: std.os.Fd) -> Vec<u8> needs { std.os.Libc } {
+    let seen: Vec<u8> = []
+    while (try std.os.accept_nonblocking(fd)) is .Ok(one) {
+        let buf: [u8; 256] = [0; 256]
+        if (std.os.recv(one, mut buf) ?? 0) > 4 {
+            seen.push(buf[4])
+            let answer: Vec<u8> = if buf[4] == LIST { held() } else { [14, 1] }
+            let out = std.bytes.Bytes.new()
+            out.push_u32_be(answer.len().to_u32())
+            out.push_bytes(answer)
+            let _ = std.os.send(one, out.view_of()) ?? 0
+        }
+        std.os.close_quiet(move one)
+    }
+    seen
+}
+
+test "each question to the agent has its own connection, and one that hangs up signs nothing" {
+    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys, inside.Place, inside.Own } {
+        let dir = std.r#test.TempDir.new_in("/tmp", "phux-lend")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let poll = std.sys.Poll.open()?
+        defer std.sys.Poll.close(mut poll) ?? {}
+        let fd = std.os.unix_listen("${dir.path()}/agent", 8) catch { e => fail std.sys.io_of(e.code, "") }
+        std.os.set_nonblocking(fd) ?? {}
+        let l = Lent.of("${dir.path()}/agent", .None)
+        let (said, seen): (Vec<Do>, Vec<u8>) = ([], [])
+        let now = std.sys.Clock.now()
+        l.asks.takes(1, [LIST], now)
+        l.asks.takes(2, sign("the-key-blob"), now)
+        for _ in 0..4 {
+            for what in l.turns(mut poll) { if what is .Ask { id, .. } { l.asks.says(id, true, now) } else { said.push(what.clone()) } }
+            seen.append_move(agent_answers(fd))
+        }
+        assert seen == [LIST, LIST, SIGN] && l.talks.is_empty()
+        assert said.any({ x => x is .Reply { id, message } && id == 1 && message == held() })
+        assert said.any({ x => x is .Reply { id, message } && id == 2 && message == [14, 1] })
+        l.asks.takes(3, [LIST], now)
+        let _ = l.turns(mut poll)
+        std.os.close_quiet(move fd)
+        let over = l.turns(mut poll)
+        assert over.any({ x => x is .Reply { id, message } && id == 3 && message == [FAILURE] })
+    }
+}

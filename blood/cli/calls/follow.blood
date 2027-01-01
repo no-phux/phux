@@ -1,0 +1,163 @@
+/// Following the server for `rex.on`.
+///
+/// One connection follows every session. What it hears, and what it reads when it begins, when it missed something or
+/// when the server was replaced, goes through `Known`, which says what is different from before. So a script hears once of
+/// what changed while nobody was connected.
+namespace phux.calls
+
+/// Until a server that is gone is looked for again, and how long the first reading may take.
+priv const RETRY: u64 = phux.SECOND
+priv const READY: u64 = 5 * phux.SECOND
+
+pub struct Follow {
+    priv socket: str,
+    /// Without `session:` before them. `.None` for all.
+    priv only: Option<Vec<str>>,
+    /// How the keys begin of the values that it may hear of. `.None` for all.
+    priv own: Option<str>,
+    priv lines: Vec<phux.line.Line> = [],
+    priv asked: u32 = 0,
+    priv known: Known = Known {},
+    priv reads: Reading = Reading {},
+    /// Whether what was there at first is known. Only then is there news.
+    priv has_begun: bool = false,
+    priv again_at: u64 = 0,
+    priv news: Vec<std.json.Value> = [],
+}
+
+/// What was asked of the server and has not come yet.
+priv struct Reading {
+    /// The request that reads the host.
+    host: u32 = 0,
+    all_listed: bool = false,
+    listed: Vec<wire.SessionKey> = [],
+    /// Each session that is being read, with the request for it and what came of it.
+    sessions: Vec<(wire.SessionKey, u32, Option<wire.SessionView>)> = [],
+    /// What none of them has is told.
+    is_judged: bool = false,
+}
+
+/// It hears other sessions from now on.
+pub fn Follow.hears(mut f: Follow, only: Option<Vec<str>>) { f.only = if only is .Some(all) { .Some([bare(id) for id in all]) } else { .None } }
+
+/// It returns once the server is followed, so nothing after it is missed. It fails when no server is there; one that goes
+/// away later is waited for.
+pub fn follow(socket: str, only: Option<Vec<str>>, own: Option<str>) -> Follow needs { Io } fails { Wrong } {
+    let f = Follow { socket: socket.clone(), only: .None, own: own.clone() }
+    f.hears(only)
+    let end = std.sys.Clock.now() + READY
+    let began = try {
+        f.connect()?
+        while !f.has_begun && std.sys.Clock.now() < end { f.take(.Some(end))? }
+    }
+    if began is .Err(why) { fail wrong(phux.met.judged(socket, "", WELCOME, why)) }
+    f
+}
+
+/// The news that came. Waits for some until `until`.
+pub fn Follow.next(mut f: Follow, until: u64) -> Vec<std.json.Value> needs { Io } {
+    loop {
+        let now = std.sys.Clock.now()
+        let is_due = now >= until
+        if f.lines.is_empty() && now < f.again_at {
+            if is_due { return f.says() }
+            std.sys.Clock.sleep(std.time.nanos(std.num.min(f.again_at, until) - now))
+            continue
+        }
+        let went = try {
+            if f.lines.is_empty() { f.connect()? }
+            f.take(.Some(until))?
+        }
+        if went is .Err(_) { for i in 0..f.lines.len() { f.lines[i].close() }; f.lines = []; f.again_at = std.sys.Clock.now() + RETRY }
+        if !f.news.is_empty() || is_due { return f.says() }
+    }
+}
+
+priv fn Follow.says(mut f: Follow) -> Vec<std.json.Value> { std.mem.take(mut f.news) }
+
+/// First it listens, then it reads: nothing falls in between.
+priv fn Follow.connect(mut f: Follow) needs { Io } fails { phux.line.Trouble } {
+    f.lines = [phux.line.to(f.socket, "", WELCOME, NAME)?]
+    f.lines[0].send(client.Subscribe { request_id: f.number(), to: wire.Subscription { host: true, every_session: true, sessions: [], blocks: [] } })?
+    f.reads_all()?
+}
+
+priv fn Follow.number(mut f: Follow) -> u32 { f.asked += 1; f.asked }
+
+priv fn Follow.reads_all(mut f: Follow) needs { Io } fails { phux.line.Trouble } {
+    f.known.begin()
+    f.reads = Reading { host: f.number() }
+    f.lines[0].send(client.HostRead { request_id: f.reads.host })?
+}
+
+/// Takes one message in.
+priv fn Follow.take(mut f: Follow, until: Option<u64>) needs { Io } fails { phux.line.Trouble } {
+    let message = f.lines[0].next(until)? ?? { return }
+    let out: Vec<std.json.Value> = []
+    match message {
+        .Failed(no) => if !f.has_closed(no, mut out) { fail .Refused(no) },
+        .HostViewed(part) => if part.request_id == f.reads.host { f.host_came(part, mut out)? },
+        .SessionViewed(part) => f.session_came(part, mut out)?,
+        .EventSent(e) => f.heard(e, mut out)?,
+        _ => {},
+    }
+    let is_over = f.reads.all_listed && f.reads.sessions.is_empty()
+    if is_over && !f.reads.is_judged { f.reads.is_judged = true; f.known.lost(mut out) }
+    if f.has_begun { for one in out { if f.admits(one) { f.news.push(one.clone()) } } }
+    if is_over { f.has_begun = true }
+}
+
+priv fn Follow.heard(mut f: Follow, e: server.EventSent, mut out: Vec<std.json.Value>) needs { Io } fails { phux.line.Trouble } {
+    // A value stands for itself: no reading of a session has it.
+    if e.event.change is .Known(.Data(_)) { f.known.hear(e, mut out); return }
+    // The server answers in the order in which things happen, so what is still to be read of a session has this in it.
+    let is_ahead = if e.session is .Some(key) { f.reads.sessions.any({ s => s.0 == key }) } else { false }
+    if !f.reads.all_listed || is_ahead { return }
+    if e.event.change is .Known(.Missed) | .Unknown(_) { f.reads_all()?; return }
+    f.known.hear(e, mut out)
+}
+
+/// Reads each session that the host has, and lets go of the others.
+priv fn Follow.host_came(mut f: Follow, part: server.HostViewed, mut out: Vec<std.json.Value>) needs { Io } fails { phux.line.Trouble } {
+    for s in sessions(part.r#view) {
+        f.reads.listed.push(s.key)
+        let n = f.number()
+        f.reads.sessions.push((s.key, n, .None))
+        f.lines[0].send(client.SessionRead { request_id: n, session: s.key })?
+    }
+    if part.more == .Some(true) { return }
+    f.reads.all_listed = true
+    f.known.only(f.reads.listed, mut out)
+    // Which values changed until now, nobody can say.
+    out.push(any_data())
+}
+
+/// Whether the server says so of a session that closed after it was listed. Then it is as if it had not been.
+pub fn Follow.has_closed(mut f: Follow, no: server.Failed, mut out: Vec<std.json.Value>) -> bool {
+    if !(no.code is .NotFound) { return false }
+    let i = f.reads.sessions.find_index({ s => no.request_id == .Some(s.1) }) ?? { return false }
+    let key = f.reads.sessions[i].0
+    f.reads.sessions.retain { s => s.0 != key }
+    f.reads.listed.retain { k => k != key }
+    if f.reads.all_listed { f.known.only(f.reads.listed, mut out) }
+    true
+}
+
+/// A part of a session. The blocks of one can come in several.
+priv fn Follow.session_came(mut f: Follow, part: server.SessionViewed, mut out: Vec<std.json.Value>) fails { phux.line.Trouble } {
+    let v = try { part.r#view.read()? } catch { why => fail .Nonsense(why.text()) }
+    let i = f.reads.sessions.find_index({ s => s.0 == v.session.key }) ?? { return }
+    if f.reads.sessions[i].2.clone() is .Some(had) { had.blocks.append_cloned(v.blocks); v = had }
+    if part.more == .Some(true) { f.reads.sessions[i].2 = .Some(v); return }
+    f.reads.sessions.retain { s => s.0 != v.session.key }
+    f.known.read(v, mut out)
+}
+
+/// Whether the script hears of it. Of a session that comes or goes every script does.
+priv fn Follow.admits(f: Follow, e: std.json.Value) -> bool {
+    let name = lua.text_in(e, "name") ?? ""
+    if name == DATA_CHANGED && f.own is .Some(start) { if lua.text_in(lua.part(e, "fields"), "key") is .Some(key) { if !key.starts_with(start) { return false } } }
+    if name == "session_created" || name == "session_destroyed" { return true }
+    let (all, session) = (f.only.clone() ?? { return true }, lua.text_in(e, "session_id") ?? { return true })
+    all.contains(bare(session))
+}

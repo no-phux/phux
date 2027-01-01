@@ -61,6 +61,7 @@ const SERVER = join(ROOT, "blood");
 const MEMBERS = [
   "agents",
   "chat",
+  "cli",
   "config",
   "document",
   "edge",
@@ -99,7 +100,7 @@ const holds = ({ from, under = from }: Place, file: string) => file.startsWith(`
 /** Whether a path from the root of the repository is Blood code that is linted. */
 export function isOurs(file: string): boolean {
   if (
-    !/^(?:blood\/(?:agents|chat|client|config|desktop|dev|document|edge|engine|inside|lua|machine|mail|model|page|phone|plugin|server|share|shipped|state|store|terminal|tile|tui|voice|web|window|wire|words)|plugins\/claude-talk)\/.*\.blood$/.test(
+    !/^(?:blood\/(?:agents|chat|cli|client|config|desktop|dev|document|edge|engine|inside|lua|machine|mail|model|page|phone|plugin|server|share|shipped|state|store|terminal|tile|tui|voice|web|window|wire|words)|plugins\/claude-talk)\/.*\.blood$/.test(
       file,
     )
   )
@@ -120,6 +121,16 @@ export function bareItems(file: string, source: string): Finding[] {
     if (name === undefined) return [];
     const text = `\`${name}\` is neither \`pub\` nor \`priv\` | fix: write \`pub\` if another folder uses it, else \`priv\``;
     return [{ file, line: i + 1, rule: "bare_item", text }];
+  });
+}
+
+/** `Fs.stat`, which reads as if it told of the file and tells of a link to it. Its other name says so. */
+export function looksAtLinks(file: string, source: string): Finding[] {
+  return source.split("\n").flatMap((line, i) => {
+    if (!/\bFs\.stat\(/.test(line)) return [];
+    const text =
+      "`Fs.stat` tells of a link itself | fix: `place.at_end` or `Fs.stat_follow_os` for what it leads to, `Fs.lstat` for the link";
+    return [{ file, line: i + 1, rule: "stat_of_a_link", text }];
   });
 }
 
@@ -256,7 +267,8 @@ function lintAt(place: Place, files: readonly string[], limit?: number): Finding
   });
   if (ran.late) throw new Late("the compiler takes too long");
   const said = findingsOf(ran.stdout || ran.stderr, place.from, sources);
-  return [...said, ...[...sources].flatMap(([file, source]) => bareItems(file, source))];
+  const own = [...sources].flatMap((one) => [...bareItems(...one), ...looksAtLinks(...one)]);
+  return [...said, ...own];
 }
 
 /** `Quick` leaves out what only CI looks for. */

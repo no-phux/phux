@@ -1,0 +1,199 @@
+/// `phux forward --agent`: this computer's ssh-agent, for what runs on the server.
+///
+/// The server is trusted for nothing. Only a list of keys and a signature pass, only for the keys that its entry in the
+/// config allows, and a signature only after somebody here said yes to it. Questions are asked one at a time.
+namespace phux.forward
+
+priv const NEXT_KEYS: str = "host.ssh_next"
+priv const REPLY: str = "host.ssh_reply"
+/// How requests and answers are written.
+priv const SSH_AGENT: str = "host.ssh-agent/1"
+
+@derive(Copy, Eq)
+pub enum Consent { Always, Never, Ask }
+
+/// The terminal of `phux.lend.Lent`, which decides what gets to the agent: it has who asks, the question and the yes.
+pub struct Lends {
+    lent: phux.lend.Lent,
+    /// What the server is called.
+    host: str,
+    consent: Consent,
+    /// Who wants each signature, for a person.
+    who: Vec<(u64, str)> = [],
+    /// The request that a person is asked about, and with which key.
+    asked: Option<(u64, str)> = .None,
+    is_shown: bool = false,
+    /// What was typed of a line.
+    typed: str = "",
+    /// Calls that answered, which the server may not have waited for.
+    replies: Vec<u32> = [],
+    next: Option<u32> = .None,
+}
+
+pub fn lends(agent: str, host: str, allowed: Option<Vec<str>>, consent: Consent) -> Lends { Lends { lent: phux.lend.Lent.of(agent, allowed), host: host.clone(), consent } }
+
+pub fn Consent.text(c: Consent) -> str {
+    match c {
+        .Always => "signing without asking",
+        .Ask => "each signature is asked here",
+        .Never => "listing keys only: stdin is not a terminal, so every signature is refused (--yes signs without asking)",
+    }
+}
+
+/// Until Ctrl-C. `looks` only looks up who asks.
+pub fn Lends.run(mut f: Lends, mut l: phux.link.Link, mut looks: phux.link.Link, mut out: phux.Out) -> u8 needs { Runs } fails { phux.Refusal } {
+    let poll = std.sys.Poll.open() catch { e => fail phux.failed("cannot wait: ${phux.line.in_words(e)}") }
+    defer std.sys.Poll.close(mut poll) ?? {}
+    let nobody = Forwards.new([], [])
+    out.line("Serving your ssh-agent to panes on ${f.host}; ${f.consent.text()}; Ctrl-C stops")
+    loop {
+        let done = try f.serves(mut l, mut looks, mut poll, mut out)
+        f.forgets(mut poll)
+        l.close()
+        match move done { .Ok(_) => return 0, .Err(why) => if !why.is_lost() { fail said_no(why) } }
+        out.say(.Warn, "lost the phux connection; panes get no agent until it is back")
+        looks.close()
+        if !back(mut l, mut nobody, mut poll, mut out)? || !back(mut looks, mut nobody, mut poll, mut out)? { return 0 }
+        out.say(.Info, "reconnected; serving again")
+    }
+}
+
+priv fn Lends.serves(mut f: Lends, mut l: phux.link.Link, mut looks: phux.link.Link, mut poll: std.sys.Poller, mut out: phux.Out) needs { Runs } fails { phux.line.Trouble } {
+    l.goes_many()?
+    let signals = phux.stop.held() catch { no => fail .Nonsense(no.message) }
+    defer signals.close() ?? {}
+    let stop = ctrl_c(signals)
+    let on_stop = watches(mut poll, stop, Wants {}, Wants { read: true })
+    defer { let _ = watches(mut poll, stop, on_stop, Wants {}) }
+    let fd = l.socket_fd()
+    let (on_server, on_keys) = (Wants {}, Wants {})
+    let done: Result<(), phux.line.Trouble> = loop {
+        if (try f.turns(mut l, mut looks, mut poll, mut out)) is .Err(why) { break .Err(why) }
+        on_server = watches(mut poll, fd, on_server, Wants { read: true, write: l.owes() })
+        on_keys = watches(mut poll, 0, on_keys, Wants { read: f.consent == .Ask })
+        if (try waits(mut poll, f.lent.until())) is .Err(no) { break .Err(.Nonsense(no.why)) }
+        if is_ready(stop) { break .Ok(()) }
+    }
+    let _ = watches(mut poll, fd, on_server, Wants {})
+    let _ = watches(mut poll, 0, on_keys, Wants {})
+    done?
+}
+
+priv fn Lends.turns(mut f: Lends, mut l: phux.link.Link, mut looks: phux.link.Link, mut poll: std.sys.Poller, mut out: phux.Out) needs { Runs } fails { phux.line.Trouble } {
+    for said in l.answers()? {
+        if f.next == .Some(said.call) {
+            f.next = .None
+            match said.what { .Ok(asked) => f.is_asked(mut looks, asked)?, .Err(why) => fail .Refused(server.Failed { code: .Unsupported, message: why.clone() }) }
+        } else if f.replies.find_index({ n => n == said.call }) is .Some(i) {
+            let _ = f.replies.remove(i) ?? 0
+            if said.what is .Err(_) { out.say(.Warn, "${f.host}: the server had stopped waiting for that answer") }
+        }
+    }
+    if f.next is .None { f.next = .Some(l.sends_read(NEXT_KEYS, phux.link.host_json("{}"))?) }
+    let now = std.sys.Clock.now()
+    if f.consent == .Ask && is_ready(0) { f.reads(now, mut out) }
+    loop {
+        let todo = f.lent.turns(mut poll)
+        if todo.is_empty() { break }
+        for what in todo { if f.does(what, now, mut out) is .Some((id, message)) { f.replies.push(l.sends_call(REPLY, reply_of(id, message))?) } }
+    }
+    f.shows()
+    l.hands_over()?
+}
+
+priv fn reply_of(id: u64, message: [u8]) -> wire.Opaque {
+    let out = std.bytes.Bytes.new()
+    out.push_u64_be(id)
+    out.push_bytes(message)
+    wire.Opaque { format: SSH_AGENT, bytes: std.bytes.Bytes.into_vec(move out) }
+}
+
+/// The number of the request, the block that it came from or zeros, and the words for the agent. Nothing at all only says
+/// to ask again.
+priv fn Lends.is_asked(mut f: Lends, mut looks: phux.link.Link, said: [u8]) needs { Runs } fails { phux.line.Trouble } {
+    if said.is_empty() { return }
+    if said.len() < 24 { fail .Nonsense("that is no request for an ssh-agent") }
+    let message = said[24..].to_vec()
+    let who = if f.consent == .Ask && phux.lend.key_of(message) is .Some(_) { f.who(mut looks, wire.BlockKey { hi: std.bytes.load_u64_be(said, 8), lo: std.bytes.load_u64_be(said, 16) }) } else { "" }
+    let id = std.bytes.load_u64_be(said, 0)
+    if !who.is_empty() { f.who.push((id, who)) }
+    f.lent.asks.takes(id, message, std.sys.Clock.now())
+}
+
+/// A hint and no more: any process of that user can look like one in a pane.
+priv fn Lends.who(f: Lends, mut looks: phux.link.Link, block: wire.BlockKey) -> str needs { Runs } {
+    if !(block.hi == 0 && block.lo == 0) { if (try looks.block("^${block.text()}")) is .Ok(found) { return "pane @${found.at.number} on ${f.host}" } }
+    "a process on ${f.host} (pane unknown)"
+}
+
+/// Does one thing that is to be done. What it returns is for the server.
+pub fn Lends.does(mut f: Lends, what: phux.lend.Do, now: u64, mut out: phux.Out) -> Option<(u64, Vec<u8>)> needs { std.sys.Stdio } {
+    match what {
+        .Ask { id, key } => match f.consent {
+            .Always => f.lent.asks.says(id, true, now),
+            .Never => {
+                out.say(.Warn, "${f.host}: refused a signature with ${key}: there is no one to ask")
+                f.lent.asks.says(id, false, now)
+            },
+            .Ask => { f.asked = .Some((id, key.clone())); f.is_shown = false },
+        },
+        .Tell { id, key, went } => f.tells(id, key, went, mut out),
+        .Reply { id, message } => { f.who.retain({ one => one.0 != id }); return .Some((id, message.clone())) },
+        // That is done already.
+        .Send { .. } => {},
+    }
+    .None
+}
+
+priv fn Lends.tells(mut f: Lends, id: u64, key: str, went: phux.lend.Went, mut out: phux.Out) needs { std.sys.Stdio } {
+    match went {
+        .Signed => if f.consent == .Always { out.say(.Info, "${f.host}: signed with ${key}") },
+        .NotOffered => out.say(.Warn, "${f.host}: refused a signature with ${key}, a key not offered to it"),
+        .Expired => {
+            if f.asked is .Some(one) { if one.0 == id { f.asked = .None; f.typed = ""; if f.is_shown { std.sys.Stdio.write_err_bytes("\n") ?? {} } } }
+            out.say(.Warn, "${f.host}: a request to sign with ${key} expired unanswered")
+        },
+    }
+}
+
+// ---- Asking a person ----
+
+/// Puts the question on screen. What was typed before, also without its end, was meant for another one.
+priv fn Lends.shows(mut f: Lends) needs { phux.Io } {
+    let .Some((id, key)) = f.asked else { return }
+    if f.is_shown { return }
+    f.is_shown = true
+    f.typed = ""
+    phux.drops_typed()
+    let who = if f.who.find({ one => one.0 == id }) is .Some(one) { one.1.clone() } else { "a process on ${f.host}" }
+    std.sys.Stdio.write_err_bytes("phux: let ${who} sign with ${key}? [y/N] ") ?? {}
+}
+
+priv fn Lends.reads(mut f: Lends, now: u64, mut out: phux.Out) needs { std.os.Libc, std.sys.Stdio } {
+    let buf: [u8; 256] = [0; 256]
+    let n = std.os.Libc.read(0, mut buf) ?? 0
+    // Nobody is there any more.
+    if n <= 0 { f.consent = .Never; f.typed = "\n" } else { f.typed.push(std.text.from_utf8_lossy(buf[..n.to_u64()])) }
+    f.is_told(now, mut out)
+}
+
+/// What was typed before there was a question answers none, and a yes that comes too late signs nothing.
+pub fn Lends.is_told(mut f: Lends, now: u64, mut out: phux.Out) needs { std.sys.Stdio } {
+    let .Some((id, _)) = f.asked else { f.typed = ""; return }
+    if !f.typed.contains("\n") { return }
+    let said = f.typed.trim().lower()
+    let yes = said == "y" || said == "yes"
+    f.typed = ""
+    f.asked = .None
+    if !yes { out.say(.Info, "refused") }
+    f.lent.asks.says(id, yes, now)
+}
+
+/// The server is gone, and nobody waits for these.
+priv fn Lends.forgets(mut f: Lends, mut poll: std.sys.Poller) needs { phux.Io } {
+    f.lent.forgets(mut poll)
+    f.who.clear()
+    f.asked = .None
+    f.replies.clear()
+    f.next = .None
+}

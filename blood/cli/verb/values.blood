@@ -1,0 +1,92 @@
+/// JSON of any shape: what the records of a command do not cover.
+namespace phux.values
+
+pub fn of(text: str) -> std.json.Value { std.json.Value.parse(text) ?? .Null }
+
+pub fn word(text: str) -> std.json.Value { .Str { value: text.clone() } }
+
+pub fn flag(on: bool) -> std.json.Value { .Bool { value: on } }
+
+pub fn list(all: Vec<std.json.Value>) -> std.json.Value { of(std.json.encode(all)) }
+
+pub fn words(all: Vec<str>) -> std.json.Value { of(std.json.encode(all)) }
+
+pub fn record(fields: [(str, std.json.Value)]) -> std.json.Value {
+    let out = std.json.object()
+    for (key, value) in fields { out.push(key, value) }
+    out.finish()
+}
+
+pub fn has(v: std.json.Value, key: str) -> bool { v.get_view(key) is .Some(_) }
+
+/// The text at `key`, if there is one.
+pub fn text(v: std.json.Value, key: str) -> Option<str> {
+    let found = v.get_view(key)?
+    found.as_str()
+}
+
+/// `null` when there is nothing.
+pub fn at(v: std.json.Value, key: str) -> std.json.Value { v.get(key) ?? .Null }
+
+pub fn keys_of(v: std.json.Value) -> Vec<str> {
+    let out: Vec<str> = []
+    if v is .Object { keys, .. } { for i in 0..keys.len() { out.push(keys[i].clone()) } }
+    out
+}
+
+pub fn items_of(v: std.json.Value) -> Vec<std.json.Value> {
+    let out: Vec<std.json.Value> = []
+    if v is .List { items } { for i in 0..items.len() { out.push(items[i].clone()) } }
+    out
+}
+
+/// With `value` at `key`, where it was or at the end.
+pub fn with(v: std.json.Value, key: str, value: std.json.Value) -> std.json.Value {
+    let out = std.json.object()
+    let done = false
+    if v is .Object { keys, values } {
+        for i in 0..keys.len() {
+            if keys[i] != key { out.push(keys[i], values[i]); continue }
+            if !done { out.push(key, value) }
+            done = true
+        }
+    }
+    if !done { out.push(key, value) }
+    out.finish()
+}
+
+pub fn without(v: std.json.Value, key: str) -> std.json.Value {
+    let out = std.json.object()
+    if v is .Object { keys, values } { for i in 0..keys.len() { if keys[i] != key { out.push(keys[i], values[i]) } } }
+    out.finish()
+}
+
+/// `v` changed by `patch`, as RFC 7396 has it: `null` takes a key out.
+pub fn merged(v: std.json.Value, patch: std.json.Value) -> std.json.Value {
+    let .Object { keys, values } = patch else { return patch.clone() }
+    let out = if v is .Object { .. } { v.clone() } else { std.json.object().finish() }
+    for i in 0..keys.len() {
+        out = if values[i] is .Null { without(out, keys[i]) } else { with(out, keys[i], merged(at(out, keys[i]), values[i])) }
+    }
+    out
+}
+
+/// The same whatever order the keys are in.
+pub fn same(a: std.json.Value, b: std.json.Value) -> bool {
+    match (a, b) {
+        (.Object { keys, .. }, .Object { keys: others, .. }) => {
+            if keys.len() != others.len() { return false }
+            for i in 0..keys.len() {
+                let (.Some(x), .Some(y)) = (a.get_view(keys[i]), b.get_view(keys[i])) else { return false }
+                if !same(x, y) { return false }
+            }
+            true
+        },
+        (.List { items }, .List { items: others }) => {
+            if items.len() != others.len() { return false }
+            for i in 0..items.len() { if !same(items[i], others[i]) { return false } }
+            true
+        },
+        _ => a == b,
+    }
+}

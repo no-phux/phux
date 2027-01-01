@@ -1,0 +1,110 @@
+/// `phux agent list`, `show` and `explain`.
+namespace phux.agents
+
+/// List every pane's detected or declared agent and current state
+///
+/// The third column is the pane's `%name` (`opencode`, `opencode-2`), `-` with no agent record, or the `phux agent
+/// set` that names the pane when `%` cannot reach its name. JSON carries `address` and `address_refusal`.
+@derive(phux.Verb)
+@phux.Verb(name: "list", also: "ls", order: 90, tool: "reads", tool_name: "phux_agent_list",
+    says: "List every pane's projected agent state (declared phux.agent/v1 record where present, otherwise the server's detector). This is a LEVEL read: it asserts only the absence of contrary evidence, so a pane reported `idle` may equally be finished, crashed, or running a program with no detection manifest. Use phux_agent_wait for a completion gate. Optional states are ORed; query words are ANDed across inventory fields, never terminal contents.")
+pub struct List {
+    /// Lifecycle state to include; repeat to OR several. Omit for all states.
+    @phux.Verb(flag: "--state", value: "STATE", tool: "states", schema: r#"{"maxItems":64}"#, says: "Include only these current states; omit or empty for all.")
+    pub state: Vec<State>,
+    /// Case-insensitive words matched across pane, session, agent, title and cwd. Every word must match; terminal
+    /// contents are not searched.
+    @phux.Verb(flag: "--query", value: "TEXT", tool: "query", schema: r#"{"minLength":1,"maxLength":4096}"#,
+        says: "Case-insensitive words across pane address, session, agent kind/name, title and cwd.")
+    pub query: Option<str>,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Reports>,
+}
+
+/// Show inferred state for one pane
+@derive(phux.Verb)
+@phux.Verb(name: "show", order: 190, tool: "reads", tool_name: "phux_agent_show",
+    says: "Show the projected agent state for one pane. LEVEL read — see phux_agent_list for what that does and does not assert.")
+pub struct Show {
+    /// Target selector (resolves to one pane). `.` or none: the pane this runs in, else the focused pane.
+    @phux.Verb(complete: "targets", tool: "target")
+    pub target: Option<str>,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Reports>,
+}
+
+/// Explain the evidence behind one pane's state
+///
+/// With `--file` this runs offline: it evaluates the compiled detection manifests against a captured screen (`phux
+/// snapshot --json` output or plain text, `-` for stdin) and prints the text every region resolved to. That is the
+/// mode for authoring a manifest. A text capture carries no title, so pass `--title` for title-scoped rules.
+@derive(phux.Verb)
+@phux.Verb(name: "explain", order: 50, tool: "reads", tool_name: "phux_agent_explain",
+    says: "Show one pane's projected agent state together with the evidence behind it: every detection source that fired, its confidence, and what it observed. Use this when a state looks wrong. The offline capture-file mode of the CLI verb is deliberately not exposed here — it is a manifest-authoring debugger over a local file, not a control-plane read.")
+pub struct Explain {
+    /// Target selector (resolves to one pane). `.` or none: the pane this runs in, else the focused pane. Not used in
+    /// offline (`--file`) mode.
+    @phux.Verb(complete: "targets", tool: "target")
+    pub target: Option<str>,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Reports>,
+    /// Evaluate a captured screen offline instead of querying the server. `-` reads stdin.
+    @phux.Verb(flag: "--file", value: "PATH", conflicts: "target")
+    pub file: Option<str>,
+    /// Agent kind whose manifest to evaluate, or one of its binary aliases. Required with `--file`: offline there is no
+    /// foreground process group to identify the agent from.
+    @phux.Verb(flag: "--kind", value: "KIND", needs: "--file")
+    pub kind: Option<str>,
+    /// OSC 0/2 title to evaluate `title`-scoped rules against. Overrides a JSON capture's own title; defaults to it,
+    /// else to empty.
+    @phux.Verb(flag: "--title", value: "TEXT", needs: "--file")
+    pub title: Option<str>,
+    /// How to read `--file`. `auto` picks JSON when the first non-whitespace byte is `{`.
+    @phux.Verb(flag: "--format", default: "auto", needs: "--file")
+    pub format: Format,
+}
+
+@derive(cli.Value, Copy, Eq, std.Show)
+pub enum State { Unknown, Idle, Working, Blocked, Done }
+
+pub fn State.word(s: State) -> str { match s { .Unknown => "unknown", .Idle => "idle", .Working => "working", .Blocked => "blocked", .Done => "done" } }
+
+@derive(cli.Value, Copy, Eq, std.Show)
+pub enum Format { Auto, Json, Text }
+
+@derive(std.Json, std.JsonSchema)
+pub struct Reports { pub schema_version: u8 = 1, pub agents: Vec<Report> }
+
+/// JSON has every block, also with no agent in it: a script that looks for a pane to drive starts there.
+priv fn list(c: List, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let l = phux.link.here(mut out, false)?
+    let found: Vec<Report> = []
+    for o in all(mut l)? {
+        if o.is_session || !out.json && !o.is_agent { continue }
+        if !c.state.is_empty() && !c.state.any({ s => s.word() == o.report.state }) { continue }
+        if c.query is .Some(q) && !o.report.matches(q) { continue }
+        found.push(o.report.clone())
+    }
+    if found.is_empty() && !out.json { out.line(if c.state.is_empty() && c.query is .None { "No block says that it is an agent." } else { "No agent is like that." }) }
+    print(found, mut out)
+}
+
+priv fn show(target: Option<str>, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let (l, rest) = phux.link.of_read(mut out, target ?? "")?
+    let of = looked_at(mut l, if target is .Some(_) { .Some(rest) } else { .None }, mut out)?
+    let found: Vec<Report> = []
+    for o in all(mut l)? { if o.key == of.block.block { found.push(o.report.clone()) } }
+    print(found, mut out)
+}
+
+/// The block that these words mean, or the one that this runs in, for what only looks.
+pub fn looked_at(mut l: phux.link.Link, target: Option<str>, mut out: phux.Out) -> phux.link.Found needs { phux.Io } fails { phux.Refusal } {
+    if target is .None { if l.own()? is .Some(own) { return own } }
+    l.block_to_read(target, mut out)?
+}
+
+priv fn print(all: Vec<Report>, mut out: phux.Out) -> u8 needs { phux.Io } {
+    if out.json { out.answer(Reports { agents: all.clone() }); return 0 }
+    for r in all { out.line("${r.terminal}\t${r.agent.id}\t${r.address_column()}\t${r.state}\t${if r.confidence > 0.5 { "1.00" } else { "0.00" }}\t${r.explanation}") }
+    0
+}

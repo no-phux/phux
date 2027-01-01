@@ -1,0 +1,23 @@
+namespace phux.element
+
+priv const APP: str = r#"{"role":"AXWindow","id":"0","title":"Notes","children":[{"id":"0.0","role":"AXButton","title":"Save"},{"id":"0.1","role":"AXButton","title":"","description":"Save as"},{"id":"0.2","role":"push button","title":"Ärger"},{"role":"AXGroup","children":[{"id":"0.3.0","role":"AXText","title":"save"}]}]}"#
+priv const PAGE: str = r#"{"nodes":[{"nodeId":"1","role":{"value":"button"},"name":{"value":"Go"}},{"nodeId":"2","ignored":true},{"nodeId":"3","role":{"value":"link"}}]}"#
+
+priv fn named_in(tree: str, name: str, role: Option<str>) -> str {
+    match try find(all(phux.values.of(tree)), .None, name, role) { .Ok(e) => e.id, .Err(no) => no.message }
+}
+
+test "an element is found by its name, and by its role when several have it" {
+    assert named_in(APP, "SAVE AS", .None) == "0.1"
+    assert named_in(APP, "ärg", .None) == "0.2"
+    assert named_in(APP, "save", .None) == "2 nodes match: [0.0] AXButton \"Save\"; [0.3.0] AXText \"save\";"
+    assert named_in(APP, "save", .Some("axbutton")) == "0.0"
+    assert named_in(APP, "no", .Some("AXMenu")) == "no node matches"
+    assert named_in("{}", "no", .None).starts_with("no node matches: the tree names no nodes")
+}
+
+test "the tree of a page is a list" {
+    assert named_in(PAGE, "go", .None) == "1"
+    let ids: Vec<str> = [e.id.clone() for e in all(phux.values.of(PAGE))]
+    assert ids == ["1", "3"]
+}

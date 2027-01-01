@@ -1,0 +1,34 @@
+/// What a script names things by. It hands them back as it got them:
+///
+/// | In Rex | In phux | Written |
+/// | --- | --- | --- |
+/// | session | session | `session:KEY` |
+/// | window | tab | `window:SESSION/TAB` |
+/// | layer | the layout of the tab | `layer:SESSION/TAB` |
+/// | split | a split in it | `split:SESSION/TAB/pPATH`, with a `0` (before) or `1` (after) for each step from the root |
+/// | block | block of any kind | `block:NUMBER`, and also `@7` or `7` |
+namespace phux.calls
+
+pub fn session_id(s: wire.SessionKey) -> str { "session:${s.text()}" }
+pub fn window_id(s: wire.SessionKey, t: wire.TabKey) -> str { "window:${s.text()}/${t.text()}" }
+pub fn layer_id(s: wire.SessionKey, t: wire.TabKey) -> str { "layer:${s.text()}/${t.text()}" }
+pub fn split_id(s: wire.SessionKey, t: wire.TabKey, path: str) -> str { "split:${s.text()}/${t.text()}/p${path}" }
+pub fn block_id(a: wire.Alias) -> str { "block:${a.n}" }
+pub fn client_id(n: u32) -> str { "client:${n}" }
+
+pub fn bare(id: str) -> str { id.strip_prefix("session:") ?? id.clone() }
+
+pub fn parse_window(id: str) -> Option<(wire.SessionKey, wire.TabKey)> {
+    let parts = (id.strip_prefix("window:") ?? { return .None }).split("/")
+    if parts.len() != 2 { return .None }
+    let (session, tab) = (try wire.SessionKey.from_text(parts[0]), try wire.TabKey.from_text(parts[1]))
+    if session is .Ok(s) && tab is .Ok(t) { .Some((s, t)) } else { .None }
+}
+
+pub fn parse_block(id: str) -> wire.Alias fails { Wrong } {
+    let rest = id.strip_prefix("block:") ?? id.clone()
+    let digits = rest.strip_prefix("@") ?? rest
+    if !phux.is_digits(digits) { fail bad("invalid block id ${config.escaped(id)}") }
+    let n: Option<u32> = try std.num.parse_u32(digits)
+    wire.Alias { n: n ?? { fail bad("invalid block id ${config.escaped(id)}") } }
+}

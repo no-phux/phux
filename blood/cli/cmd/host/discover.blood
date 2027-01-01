@@ -1,0 +1,96 @@
+/// `phux host discover`: who of the tailnet could be added, and who was.
+namespace phux.host
+
+/// List the machines on this computer's Tailscale network
+///
+/// Reads the local Tailscale client: whether it is connected, every other machine on the tailnet, which run an OS phux
+/// ships for, and which are already registered. Nothing is registered or contacted. `--login` first brings the client up,
+/// printing a browser sign-in link when one is needed (`tailscale.auth_url` under `--json`).
+@derive(phux.Verb, Copy)
+@phux.Verb(name: "discover")
+pub struct Discover {
+    /// Sign in to Tailscale, or reconnect it, before listing.
+    @phux.Verb(flag: "--login")
+    pub login: bool,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Found>,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Found { pub schema_version: u32 = 1, pub tailscale: Client, pub peers: Vec<FoundPeer> }
+
+@derive(std.Json, std.JsonSchema)
+pub struct Client {
+    pub state: str,
+    pub cli: Option<str>,
+    pub auth_url: Option<str>,
+    pub tailnet: Option<str>,
+    @std.Json(rename: "self")
+    pub own: Option<str>,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct FoundPeer {
+    pub name: str,
+    pub dns_name: Option<str>,
+    pub host_name: str,
+    pub os: str,
+    pub online: bool,
+    pub addresses: Vec<str>,
+    pub tailscale_ssh: bool,
+    pub supported: bool,
+    pub ssh_host: str,
+    pub registered: Option<str>,
+}
+
+priv fn discover(c: Discover, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let t = if c.login { phux.tailnet.sign_in()? } else { phux.tailnet.look() }
+    let added = [r.clone() for r in rows()? if r.role is .Remote]
+    let peers = [found_peer(p, added) for p in t.peers]
+    if out.json {
+        out.answer(Found { tailscale: Client { state: t.state.word(), cli: t.cli.clone(), auth_url: t.auth_url.clone(), tailnet: t.name.clone(), own: t.own_name.clone() }, peers })
+        return 0
+    }
+    out.line("Tailscale: ${said_of(t.state)}")
+    if t.auth_url is .Some(url) { out.line("Sign in at ${url}") }
+    if !(t.state is .Running) { return 0 }
+    if t.name is .Some(name) { out.line("Tailnet: ${name}") }
+    tell_peers([p.clone() for p in peers if p.supported], mut out)
+    0
+}
+
+priv fn found_peer(p: phux.tailnet.Peer, added: Vec<Row>) -> FoundPeer {
+    FoundPeer {
+        name: p.name.clone(), dns_name: p.dns_name.clone(), host_name: p.host_name.clone(), os: p.os.clone(), online: p.online, addresses: p.addresses.clone(),
+        tailscale_ssh: p.tailscale_ssh, supported: p.fits(), ssh_host: p.for_ssh(), registered: if added.find({ r => r.leads_to(p) }) is .Some(r) { .Some(r.name.clone()) } else { .None },
+    }
+}
+
+/// A name proves nothing, as another computer may have it. Only a way there does.
+priv fn Row.leads_to(r: Row, p: phux.tailnet.Peer) -> bool {
+    if p.is_called(computer_in(r.endpoint) ?? "") || p.is_called(computer_in(r.direct ?? "") ?? "") { return true }
+    let .Some(to) = r.ssh else { return false }
+    p.is_called(computer_in(if to.starts_with("ssh://") { to.clone() } else { "ssh://${to}" }) ?? "")
+}
+
+priv fn said_of(s: phux.tailnet.State) -> str {
+    match s {
+        .Running => "connected",
+        .Starting => "connecting; run this again in a moment",
+        .Stopped => "signed in but disconnected; `phux host discover --login` reconnects it",
+        .NeedsLogin => "not signed in; `phux host discover --login` starts a sign-in",
+        .NeedsApproval => "waiting for a tailnet admin to approve this device in the admin console",
+        .NotRunning => "installed but not running; start the Tailscale app or tailscaled",
+        .NotInstalled => "not installed; get it from https://tailscale.com/download to find your machines",
+    }
+}
+
+priv fn tell_peers(peers: Vec<FoundPeer>, mut out: phux.Out) needs { phux.Io } {
+    if peers.is_empty() { out.line("No other Linux or macOS machines on the tailnet."); return }
+    let t = phux.Table.of(["NAME", "OS", "STATE", "SSH TO", "REGISTERED"])
+    for p in peers { t.row([p.name.clone(), p.os.clone(), if p.online { "online" } else { "offline" }, p.ssh_host.clone(), p.registered.clone() ?? "-"]) }
+    out.line("")
+    out.table(t)
+    let .Some(one) = peers.find({ p => p.online && p.registered is .None }) else { return }
+    out.line("\nSet one up, installing phux there if needed:\n  phux host add ${one.ssh_host} --name ${one.name} --install --accept-new-host-key")
+}

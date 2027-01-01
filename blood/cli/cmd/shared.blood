@@ -1,0 +1,29 @@
+/// What several commands take.
+namespace phux
+
+@derive(Verb)
+pub struct Remote {
+    /// Use the server on another machine (`phux help remote`).
+    @Verb(flag: "--remote", value: "HOST", complete: "hosts")
+    pub remote: Option<str>,
+}
+
+/// `KEY=VALUE`.
+@derive(Show)
+pub struct Assignment { pub key: str, pub value: str }
+
+impl cli.Value for Assignment {
+    fn kind() -> cli.Kind { .One }
+    fn choices() -> Vec<str> { [] }
+    fn read(move texts: Vec<str>) -> Assignment fails { cli.ValueError } {
+        let text = texts[texts.len() - 1].clone()
+        let at = text.find("=") ?? { fail unfit(text, "environment assignment must be KEY=VALUE") }
+        if at == 0 { fail unfit(text, "environment key must not be empty") }
+        if text.contains("\0") { fail unfit(text, "environment assignment must not contain NUL") }
+        let key = text[..at].clone()
+        Assignment { key, value: text[at + 1..].clone() }
+    }
+}
+
+/// A word that says something else than it should, in our words.
+pub fn unfit(text: str, detail: str) -> cli.ValueError { cli.ValueError { text: text.clone(), detail: detail.clone() } }

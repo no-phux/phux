@@ -1,0 +1,106 @@
+/// Whether the arguments of a call fit its schema, and what is wrong in words that a model can go by.
+namespace phux.admit
+
+/// Why `args` do not fit `schema`. The schemas are ours, so only what stands in them is looked at.
+pub fn why_not(args: std.json.Value, schema: std.json.Value) -> Option<str> {
+    let .Object { keys, values } = args else { return .Some("tool arguments must be an object") }
+    let fields = phux.values.at(schema, "properties")
+    for i in 0..keys.len() { if !phux.values.has(fields, keys[i]) { return .Some("unknown argument `${keys[i]}`") } }
+    for must in phux.values.items_of(phux.values.at(schema, "required")) {
+        let name = must.as_str() ?? ""
+        if !phux.values.has(args, name) { return .Some("missing required argument `${name}`") }
+    }
+    // One of two names for the same thing, of which the first is told.
+    let either = [phux.values.items_of(phux.values.at(one, "required")) for one in phux.values.items_of(phux.values.at(schema, "anyOf"))]
+    if !either.is_empty() && !either.any({ musts => musts.all({ m => phux.values.has(args, m.as_str() ?? "") }) }) {
+        return .Some("missing required argument `${either[0][0].as_str() ?? ""}`")
+    }
+    for i in 0..keys.len() {
+        let field = phux.values.without(phux.values.at(fields, keys[i]), "description")
+        if fits(field, values[i]) { continue }
+        return .Some(match rule(field) { .Some(said) => "`${keys[i]}` must be ${said}", .None => "`${keys[i]}` must match ${field.encode()}" })
+    }
+    .None
+}
+
+priv fn number(v: std.json.Value, key: str) -> Option<f64> {
+    let found = v.get_view(key)?
+    found.as_f64()
+}
+
+/// A text counts in bytes.
+priv fn counts(field: std.json.Value, size: u64, least: str, most: str) -> bool {
+    let n = size.to_f64()
+    (number(field, least) ?? n) <= n && n <= (number(field, most) ?? n)
+}
+
+priv fn fits(field: std.json.Value, v: std.json.Value) -> bool {
+    let kind = phux.values.text(field, "type") ?? ""
+    let is_right = match v {
+        .Str { value } => kind == "string" && counts(field, value.len(), "minLength", "maxLength"),
+        .List { items } => {
+            let each = phux.values.at(field, "items")
+            let all = kind == "array" && counts(field, items.len(), "minItems", "maxItems")
+            for i in 0..items.len() { if !fits(each, items[i]) { all = false } }
+            all
+        },
+        .Number { value } => (kind == "number" || kind == "integer" && is_whole(value.text)) && within(field, v.as_f64() ?? 0.0),
+        .Bool { .. } => kind == "boolean",
+        .Object { .. } => kind == "object",
+        .Null => false,
+    }
+    if !kind.is_empty() && !is_right { return false }
+    let choices = phux.values.items_of(phux.values.at(field, "enum"))
+    if !choices.is_empty() && !choices.contains(v) { return false }
+    !phux.values.has(field, "const") || phux.values.at(field, "const") == v
+}
+
+priv fn is_whole(text: str) -> bool { !text.contains(".") && !text.contains("e") && !text.contains("E") }
+
+priv fn within(field: std.json.Value, n: f64) -> bool {
+    if number(field, "minimum") is .Some(least) { if n < least { return false } }
+    if number(field, "maximum") is .Some(most) { if n > most { return false } }
+    if number(field, "exclusiveMinimum") is .Some(above) { if n <= above { return false } }
+    if number(field, "exclusiveMaximum") is .Some(below) { if n >= below { return false } }
+    true
+}
+
+/// `an integer from 0 to 86400`. Nothing for a field with more to it than that.
+priv fn rule(field: std.json.Value) -> Option<str> {
+    if phux.values.has(field, "pattern") || phux.values.has(field, "const") || phux.values.has(field, "properties") { return .None }
+    let choices = phux.values.items_of(phux.values.at(field, "enum"))
+    if !choices.is_empty() { return .Some("one of: ${std.text.join([c.as_str() ?? c.encode() for c in choices], ", ")}") }
+    match phux.values.text(field, "type")? {
+        "boolean" => .Some("a boolean"),
+        "object" => .Some("an object"),
+        "string" => .Some(counted("a string", span(field, "minLength", "maxLength"), "bytes")),
+        "array" => {
+            let all = counted("a list", span(field, "minItems", "maxItems"), "items")
+            if phux.values.has(field, "items") { .Some("${all}, each ${rule(phux.values.at(field, "items"))?}") } else { .Some(all) }
+        },
+        "integer" => .Some(measured(field, "an integer")),
+        "number" => .Some(measured(field, "a number")),
+        _ => .None,
+    }
+}
+
+/// `1 to 4096`, `at least 1`.
+priv fn span(field: std.json.Value, least: str, most: str) -> Option<str> {
+    let (low, high) = (phux.values.at(field, least), phux.values.at(field, most))
+    if low is .Null { if high is .Null { return .None }; return .Some("at most ${high.encode()}") }
+    .Some(if high is .Null { "at least ${low.encode()}" } else { "${low.encode()} to ${high.encode()}" })
+}
+
+priv fn counted(noun: str, span: Option<str>, unit: str) -> str {
+    match span { .Some(said) => "${noun} of ${said} ${unit}", .None => noun.clone() }
+}
+
+priv fn measured(field: std.json.Value, noun: str) -> str {
+    let out = noun.clone()
+    if span(field, "minimum", "maximum") is .Some(said) { out.push(if said.starts_with("at ") { " ${said}" } else { " from ${said}" }) }
+    let and = " "
+    for (key, how) in [("exclusiveMinimum", "greater than"), ("exclusiveMaximum", "less than")] {
+        if phux.values.has(field, key) { out.push("${and}${how} ${phux.values.at(field, key).encode()}"); and = " and " }
+    }
+    out
+}

@@ -1,0 +1,85 @@
+/// Much at once over one connection, each call with an answer of its own. None is ever sent again.
+namespace phux.link
+
+/// The answer to the call of that number: its bytes, or why not.
+pub struct Said { pub call: u32, pub what: Result<Vec<u8>, str> }
+
+/// From now on only the functions in this file are of use.
+pub fn Link.goes_many(l: Link) needs { std.os.Libc } fails { phux.line.Trouble } { l.line.never_waits()? }
+
+pub fn Link.socket_fd(l: Link) -> i32 { l.line.socket() }
+pub fn Link.owes(l: Link) -> bool { l.line.owes() }
+pub fn Link.hands_over(mut l: Link) needs { std.os.Libc } fails { phux.line.Trouble } { l.line.gives()? }
+
+pub fn host_json(text: str) -> wire.Opaque { wire.Opaque { format: "host.json/1", bytes: std.bytes.of_str(text) } }
+
+/// Asks the server itself for something that changes nothing.
+pub fn Link.sends_read(mut l: Link, method: str, args: wire.Opaque) -> u32 fails { phux.line.Trouble } {
+    let id = l.number()
+    l.line.puts(client.BlockRead { request_id: id, to: .Host, method: method.clone(), args: args.clone() })?
+    id
+}
+
+/// Has the server itself do something.
+pub fn Link.sends_call(mut l: Link, method: str, args: wire.Opaque) -> u32 needs { std.sys.Random } fails { phux.line.Trouble } {
+    let id = l.number()
+    l.line.puts(client.BlockCall { request_id: id, to: .Host, method: method.clone(), args: args.clone(), operation: fresh_name()?, confirm: .None })?
+    id
+}
+
+priv fn fresh_name() -> wire.OperationId needs { std.sys.Random } fails { phux.line.Trouble } { operation() catch { no => fail .Nonsense(no.message) } }
+
+pub fn Link.answers(mut l: Link) -> Vec<Said> needs { phux.Io } fails { phux.line.Trouble } {
+    let all: Vec<Said> = []
+    for m in l.line.arrived()? {
+        match m {
+            .BlockResult(r) => all.push(Said { call: r.request_id, what: .Ok(r.result.bytes.clone()) }),
+            .Failed(no) => if no.request_id is .Some(call) { all.push(Said { call, what: .Err(no.message.clone()) }) },
+            _ => {},
+        }
+    }
+    all
+}
+
+/// The same for one thing, and it waits for the answer.
+pub fn Link.host_says(mut l: Link, method: str, args: str) -> str needs { phux.Io } fails { phux.line.Trouble } {
+    let id = l.number()
+    l.send(client.BlockCall { request_id: id, to: .Host, method: method.clone(), args: host_json(args), operation: fresh_name()?, confirm: .None })?
+    loop { if l.answer(id)? is .BlockResult(r) && r.request_id == id { return std.text.from_utf8(r.result.bytes) ?? { fail .Nonsense("it is not text") } } }
+}
+
+/// What became of one try to reach the server again.
+pub enum Again {
+    Back,
+    /// It may be there later. Why not now, if another computer has to do with it.
+    Later(str),
+    /// It takes this computer no more, or is another one now.
+    Never(phux.Refusal),
+}
+
+/// The server here takes up to 12 s to dial a linked computer.
+priv const DIALS: u64 = 20 * phux.SECOND
+
+/// Connects once more. The old connection is closed before.
+pub fn Link.tries(mut l: Link) -> Again needs { phux.Io } {
+    l.line.patience = std.num.max(l.line.patience, DIALS)
+    if !l.far.is_empty() { return l.tries_far() }
+    match try l.dialed() {
+        .Ok(line) => { l.goes_on(line); .Back },
+        .Err(no) => if no.code == "unsupported_server" { .Never(no) } else { .Later(if l.through.is_empty() { "" } else { no.message.clone() }) },
+    }
+}
+
+/// Only `lost` may come back: the edge says so (crates/phux-edge/src/pipe.rs).
+priv fn Link.tries_far(mut l: Link) -> Again needs { phux.Io } {
+    match try l.by_edge() {
+        .Ok(line) => { l.goes_on(line); .Back },
+        .Err(why) => {
+            let no = phux.there.judged(l.far, why)
+            let is_final = match why { .Away(said) => !said.starts_with("lost "), .Old | .Newer | .NotLetIn(_) => true, _ => false }
+            if is_final { .Never(no) } else { .Later(no.message) }
+        },
+    }
+}
+
+priv fn Link.by_edge(l: Link) -> phux.line.Line needs { phux.Io } fails { phux.line.Trouble } { phux.there.by_way(l.far, phux.there.opened(l.far, false)?, l.line.patience)? }

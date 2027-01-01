@@ -1,0 +1,57 @@
+/// What a call was given. Nothing and `null` are the same.
+namespace phux.calls
+
+pub fn bad(why: str) -> Wrong { Wrong { code: "bad_request", message: why.clone() } }
+pub fn missing(why: str) -> Wrong { Wrong { code: "not_found", message: why.clone() } }
+pub fn unsupported(what: str) -> Wrong { Wrong { code: "unsupported", message: "${what} is not supported on phux" } }
+pub fn internal(why: str) -> Wrong { Wrong { code: "internal", message: why.clone() } }
+
+/// Text, where an empty one says something, as it does of a name.
+pub fn text(args: std.json.Value, name: str) -> Option<str> fails { Wrong } {
+    match lua.part(args, name) { .Null => .None, .Str { value } => .Some(value), _ => fail bad("${name} must be a string") }
+}
+
+pub fn optional(args: std.json.Value, name: str) -> Option<str> fails { Wrong } {
+    let said = text(args, name)? ?? { return .None }
+    if said.is_empty() { .None } else { .Some(said) }
+}
+
+pub fn required(args: std.json.Value, name: str) -> str fails { Wrong } { optional(args, name)? ?? { fail bad("${name} is required") } }
+
+pub fn flag(args: std.json.Value, name: str) -> bool fails { Wrong } {
+    match lua.part(args, name) { .Null => false, .Bool { value } => value, _ => fail bad("${name} must be a boolean") }
+}
+
+pub fn integer(args: std.json.Value, name: str) -> Option<i64> fails { Wrong } {
+    let said = lua.part(args, name)
+    if said is .Null { return .None }
+    if said.as_i64() is .Some(n) { return .Some(n) }
+    let n = said.as_f64() ?? { fail bad("${name} must be an integer") }
+    if n != n.floor() || n > 9000000000000000.0 || n < -9000000000000000.0 { fail bad("${name} must be an integer") }
+    .Some(n.to_i64())
+}
+
+pub fn words(args: std.json.Value, name: str, wrong: str) -> Vec<str> fails { Wrong } {
+    let said = lua.part(args, name)
+    if said is .Null || said.is_object() && lua.members(said).is_empty() { return [] }
+    if !(said is .List { .. }) { fail bad(wrong) }
+    let all: Vec<str> = []
+    for one in lua.items_in(args, name) { all.push(one.as_str() ?? { fail bad(wrong) }) }
+    all
+}
+
+/// The arguments of a terminal's method, with those that lie in a table `args` of their own.
+pub fn flat(args: std.json.Value) -> std.json.Value {
+    let inner = lua.part(args, "args")
+    if !inner.is_object() { return args.clone() }
+    let all = [(name.clone(), value.clone()) for (name, value) in lua.members(args) if name != "args"]
+    for (name, value) in lua.members(inner) { if !all.any({ had => had.0 == name }) { all.push((name.clone(), value.clone())) } }
+    lua.object(all)
+}
+
+/// What a creator is handed: a table as JSON, and text as it is.
+pub fn written(value: std.json.Value) -> Vec<u8> {
+    match value { .Null => [], .Str { value } => bytes_of(value), other => bytes_of(other.encode()) }
+}
+
+priv fn bytes_of(said: str) -> Vec<u8> { std.bytes.of_str(said).clone() }

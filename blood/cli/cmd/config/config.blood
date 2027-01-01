@@ -1,0 +1,105 @@
+/// `phux config`. What the settings mean is in the package `config`; here is what a person types and reads.
+namespace phux.cfg
+
+/// Inspect, scaffold, and reload the config file
+///
+/// Defaults ship in the binary and your `config.toml` is a sparse overlay on top. These subcommands never touch a
+/// running server, except `reload`, which signals attached clients to re-read their config.
+@derive(phux.Family)
+@phux.Family(name: "config", heading: "Maintain", order: 114,
+    examples: "phux config check\nphux config show\nphux config reload\nphux config init")
+pub enum Config {
+    Agents(Agents),
+    Check(Check),
+    @phux.Family(with: true) Distro(Distro),
+    ImportTmux(ImportTmux),
+    Init(Init),
+    Keys(Keys),
+    @phux.Family(with: true) Labs(Labs),
+    Path(Path),
+    Profiles(Profiles),
+    Plugins(Plugins),
+    Reload(Reload),
+    Run(Run),
+    Set(Set),
+    Settings(Settings),
+    ShellIntegration(ShellIntegration),
+    Show(ShowAll),
+    Unset(Unset),
+}
+
+pub fn run(c: Config, mut out: phux.Out) -> u8 needs { phux.Io, plugin.Carried, lua.Library } fails { phux.Refusal } {
+    match c {
+        .Agents(one) => agents(one, mut out)?,
+        .Check(one) => check(one, mut out)?,
+        .Distro(one) => distro(one, mut out)?,
+        .ImportTmux(one) => import_tmux(one, mut out)?,
+        .Init(one) => init(one, mut out)?,
+        .Keys(one) => keys(one, mut out)?,
+        .Labs(one) => labs(one, mut out)?,
+        .Path(one) => path(one, mut out),
+        .Profiles(one) => profiles(one, mut out)?,
+        .Plugins(one) => plugins(one, mut out)?,
+        .Reload(one) => reload(one, mut out)?,
+        .Run(one) => run_action(one, mut out)?,
+        .Set(one) => set(one, mut out)?,
+        .Settings(one) => settings(one, mut out)?,
+        .ShellIntegration(one) => shell_integration(one, mut out)?,
+        .Show(one) => show(one, mut out)?,
+        .Unset(one) => unset(one, mut out)?,
+    }
+}
+
+/// Print the resolved config path
+///
+/// Pure path math: prints the path whether or not the file exists. `--json` prints
+/// `{"schema_version":1,"path":"...","exists":bool}`.
+@derive(phux.Verb, Copy)
+@phux.Verb(name: "path", alone: true)
+pub struct Path {
+    @phux.Verb(with: true)
+    pub json: phux.Json<Where>,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Where { pub schema_version: u32 = 1, pub path: str, pub exists: bool }
+
+priv fn path(_c: Path, mut out: phux.Out) -> u8 needs { phux.Io } {
+    let at = config.config_path()
+    if out.json { out.answer(Where { path: at.clone(), exists: std.sys.Fs.exists(at) ?? false }) } else { out.line(at) }
+    0
+}
+
+/// What the person's own file says, or nothing when there is none.
+pub fn own_text(path: str) -> str needs { phux.Io } fails { config.Trouble } {
+    try { std.sys.Fs.read_text(path)? } catch {
+        std.sys.IoError { kind, path: at } => if kind is .NotFound { "" } else { fail config.Trouble { path: "", message: "could not read ${path}: ${config.io_reason(std.sys.IoError { kind, path: at })}" } },
+        std.Malformed { .. } => fail config.Trouble { path: "", message: "could not read ${path}: stream did not contain valid UTF-8" },
+    }
+}
+
+/// The settings in use, or why they can not be read.
+pub fn loaded() -> config.Loaded needs { phux.Io } fails { config.Trouble } {
+    let path = config.config_path()
+    config.load_text(own_text(path)?, path, config.Limits {})?
+}
+
+/// The same for a command that only needs a few of them.
+pub fn in_use() -> config.Config needs { phux.Io } fails { phux.Refusal } {
+    try { loaded()?.config } catch { e => fail phux.failed(e.text()) }
+}
+
+/// What a session is called that nobody named, and the program that it begins with. `taken` are the names in use.
+pub fn first_session(taken: Vec<str>) -> (str, Option<str>) needs { phux.Io } {
+    let d = match try loaded() { .Ok(l) => l.config.defaults, .Err(_) => config.DefaultsConfig { session_name_template: "default" } }
+    (config.session_name(d.session_name_template, std.sys.Fs.resolve(".") ?? "", taken, phux.link.chance()), d.spawn_on_attach.clone())
+}
+
+/// The answer of a command that has sentences and no more.
+@derive(std.Json, std.JsonSchema)
+pub struct Said { pub schema_version: u32 = 1, pub command: str, pub ok: bool = true, pub lines: Vec<str> }
+
+pub fn told(mut out: phux.Out, command: str, lines: Vec<str>) needs { phux.Io } {
+    if out.json { out.answer(Said { command: command.clone(), lines: [l.clone() for l in lines] }); return }
+    for l in lines { out.line(l) }
+}

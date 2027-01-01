@@ -1,0 +1,24 @@
+namespace phux.old
+
+priv fn at(words: str) -> Named { named([w.clone() for w in words.split(" ")]) }
+
+test "what a line names is known without its command" {
+    assert at("--socket /a ls") == Named { verb: "ls", socket: "/a" }
+    assert at("perf --socket=/b --json") == Named { verb: "perf", socket: "/b" }
+    assert at("--color never new -- --socket /c") == Named { verb: "new" }
+    assert at("ls --remote box").a_computer
+}
+
+test "what stays here whichever server is named" {
+    assert !is_ours(at("ls"), .Some(Read { path: ["ls"], never_dials: false }), ["ls"])
+    assert is_ours(at("ls --remote box"), .Some(Read { path: ["ls"], never_dials: false }), ["ls"])
+    assert is_ours(at("server"), .Some(Read { path: ["server"], never_dials: false }), ["server"])
+    assert !is_ours(at("server stop"), .Some(Read { path: ["server", "stop"], never_dials: false }), ["server", "stop"])
+    assert is_ours(at("update"), .Some(Read { path: ["update"], never_dials: false }), ["update"])
+    assert is_ours(at("logs"), .Some(Read { path: ["logs"], never_dials: true }), ["logs"])
+    assert !is_ours(at("mcp"), .Some(Read { path: ["mcp"], never_dials: false }), ["mcp"])
+    assert is_ours(at("mcp --help"), .Some(Read { path: ["mcp"], never_dials: false }), ["mcp", "--help"])
+    // Not readable here: 1.x may know it, unless it is ours in some form.
+    assert !is_ours(at("perf --json"), .None, ["perf"])
+    assert is_ours(at("plugin of-1x"), .None, ["plugin"])
+}

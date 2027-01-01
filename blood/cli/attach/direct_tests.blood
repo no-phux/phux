@@ -1,0 +1,42 @@
+namespace phux.attach
+
+priv fn said(at: str) -> str { match try check_address(at) { .Ok(_) => "", .Err(no) => no.message } }
+priv fn said_of_ports(range: str) -> str { match try check_ports(range) { .Ok(_) => "", .Err(no) => no.message } }
+
+test "an address has a host and a port" {
+    assert said("box:8788") == "" && said("[::1]:8788") == ""
+    assert said("box") == "--quic target 'box' is missing a port (expected HOST:PORT)"
+    assert said(":8788") == "--quic target ':8788' is missing a host (expected HOST:PORT)"
+    assert said("box:x") == "--quic target 'box:x' has an invalid port" && said("box:65536") != ""
+}
+
+test "ports are one or a range" {
+    assert said_of_ports("60000-61000") == "" && said_of_ports("60000") == ""
+    assert said_of_ports("9-3") == "--udp-ports: '9-3' has its lower bound last"
+    assert said_of_ports("0") == "--udp-ports: '0' is not a port in 1-65535" && said_of_ports("1-x") != ""
+}
+
+test "what the edge refused to dial is said as it is, and the rest with what was tried" {
+    assert not_attached("QUIC attach to h:1 failed", .Away("refused refusing to dial h:1")).message == "refusing to dial h:1"
+    let lost = not_attached("QUIC attach to h:1 failed", .Away("lost no answer within 15s"))
+    assert lost.message == "QUIC attach to h:1 failed: no answer within 15s" && !lost.remedy.is_empty()
+    assert not_attached("QUIC attach to h:1 failed", .Away("refused pairing token refused")).remedy.is_empty()
+}
+
+test "the client there is told all that the person asked for, and a session is no option" {
+    let what = phux.tui.What { role: .Take, locked: true }
+    assert line_there("phux", .Some("-x y"), what) == "phux attach --take --lock-size -- '-x y'"
+    assert line_there("/opt/a b/phux", .None, phux.tui.What { role: .Viewer }) == "'/opt/a b/phux' attach --viewer"
+    assert line_there("phux", .None, phux.tui.What {}) == "phux attach"
+}
+
+test "only for who wants to be there is a server started" {
+    let way = phux.there.Route { name: "box", words: ["--ssh", "box"] }
+    assert first_time(way, .Usual).words == ["--ssh", "box", "--start"] && first_time(way, .Take).words.contains("--start")
+    assert first_time(way, .Viewer).words == ["--ssh", "box"]
+}
+
+test "where a person goes from the client is no option either" {
+    assert phux.tui.words_to(["--remote", "box"], "-x") == ["phux", "attach", "--remote", "box", "--", "-x"]
+    assert phux.tui.words_to(["--socket", "/s"], "") == ["phux", "attach", "--socket", "/s"]
+}

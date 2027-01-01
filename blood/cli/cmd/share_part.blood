@@ -1,0 +1,90 @@
+/// A part of a file, by bytes or by lines.
+namespace phux.shares
+
+/// The most bytes that JSON has when nobody says how many.
+priv const MOST_IN_JSON: u64 = 65536
+priv const MOST_LINES: u64 = 200
+
+/// From a byte or a line on, and how many. Lines count from 1.
+@derive(Copy, Eq, Show)
+pub enum Part { Bytes(u64, u64), Lines(u64, u64) }
+
+pub fn part_of(c: Read, is_json: bool) -> Part {
+    if c.line is .Some(_) || c.max_lines is .Some(_) { return .Lines(std.num.max(c.line ?? 1, 1), c.max_lines ?? MOST_LINES) }
+    .Bytes(c.offset ?? 0, c.max_bytes ?? if is_json { MOST_IN_JSON } else { std.u64.MAX })
+}
+
+priv fn plus(a: u64, b: u64) -> u64 { if b > std.u64.MAX - a { std.u64.MAX } else { a + b } }
+
+/// Where the line after the first `count` ones begins.
+priv fn after(all: [u8], count: u64) -> u64 {
+    let at: u64 = 0
+    let left = count
+    while left > 0 && at < all.len() {
+        at = std.num.min(std.bytes.find(all, at, all.len(), std.bytes.of_str("\n")) + 1, all.len())
+        left -= 1
+    }
+    at
+}
+
+/// `to`, or the start of the character that it is in the middle of. A part always has something of what follows.
+priv fn whole(all: [u8], from: u64, to: u64) -> u64 {
+    let at = to
+    while at > from && to - at <= 3 {
+        if at >= all.len() || all[at] & 0xC0 != 0x80 { return at }
+        at -= 1
+    }
+    to
+}
+
+/// Where it begins and ends, and where the next one begins when there is one.
+pub fn Part.cut(p: Part, all: [u8]) -> (u64, u64, Option<u64>) {
+    let (from, to, next) = match p {
+        .Bytes(from, most) => {
+            let start = std.num.min(from, all.len())
+            let end = whole(all, start, std.num.min(plus(from, most), all.len()))
+            (start, end, end)
+        },
+        .Lines(from, most) => (after(all, from - 1), after(all, plus(from - 1, most)), plus(from, most)),
+    }
+    (from, to, if to < all.len() { .Some(next) } else { .None })
+}
+
+/// It, as JSON has it.
+pub fn Part.described(p: Part, path: str, version: share.Version, all: [u8]) -> Piece fails { phux.Refusal } {
+    let (from, to, next) = p.cut(all)
+    let out = Piece { path: path.clone(), version: version.version.clone(), size: version.size, truncated: next is .Some(_) }
+    match p {
+        .Bytes(at, _) => { out.offset = .Some(at); out.next_offset = next },
+        .Lines(at, _) => { out.line = .Some(at); out.next_line = next },
+    }
+    match try std.text.from_utf8(all[from..to].to_vec()) {
+        .Ok(text) => { out.text = .Some(text.clone()) },
+        .Err(_) => {
+            if p is .Lines(_, _) { fail phux.refused("usage_error", "it is not text, so it has no lines", "ask for a part of it with `--offset` and `--max-bytes`", 2) }
+            out.data_base64 = .Some(std.enc.base64_str(all[from..to], .Standard))
+        },
+    }
+    out
+}
+
+@derive(std.Json)
+pub struct Piece {
+    pub schema_version: u32 = 1,
+    pub path: str,
+    pub version: str,
+    pub size: u64,
+    @std.Json(omit_empty: true)
+    pub text: Option<str> = .None,
+    @std.Json(omit_empty: true)
+    pub data_base64: Option<str> = .None,
+    @std.Json(omit_empty: true)
+    pub offset: Option<u64> = .None,
+    @std.Json(omit_empty: true)
+    pub line: Option<u64> = .None,
+    pub truncated: bool,
+    @std.Json(omit_empty: true)
+    pub next_offset: Option<u64> = .None,
+    @std.Json(omit_empty: true)
+    pub next_line: Option<u64> = .None,
+}

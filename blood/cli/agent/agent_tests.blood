@@ -1,0 +1,68 @@
+namespace phux.agents
+
+priv fn seen_as(state: str, again: u32) -> One {
+    let at = phux.address.Address.of(wire.Alias { n: 1 }, .Here)
+    let report = Report {
+        terminal: "@1", session: "work", agent: Identity { id: "claude", label: "Fix it", kind: "claude" }, state: state.clone(), confidence: 1.0,
+        attention: attention_of(state), title: .Some("Fix it"), cwd: .Some("/src/phux"), sources: [], explanation: "",
+    }
+    One {
+        at, key: wire.BlockKey {}, session: wire.SessionKey {}, is_agent: true, name: .None,
+        is_session: false, asks: false, record: Record { name: "claude", kind: .Some("claude"), state: state.clone() }, said_again: again, report,
+    }
+}
+
+test "only a change is one" {
+    let w = Watched.of(seen_as("idle", 0))
+    let until = words_of([])
+    assert w.sees(.Some(seen_as("idle", 0)), until) == .Pending
+    assert w.sees(.Some(seen_as("working", 0)), until) == .Pending
+    assert w.sees(.Some(seen_as("blocked", 0)), until) == .There { from: "working", to: "blocked" }
+    // It worked in between, or it would not say the same again.
+    assert w.sees(.Some(seen_as("blocked", 1)), until) == .There { from: "working", to: "blocked" }
+    assert w.sees(.Some(seen_as("blocked", 1)), until) == .Pending
+    assert w.edges == 4
+    assert w.sees(.Some(seen_as("unknown", 1)), until) is .Away { .. }
+    assert w.sees(.None, until) is .Away { .. }
+}
+
+test "a name that the server made of another is known" {
+    assert is_made_of("claude", "claude") && is_made_of("Claude", "claude-12")
+    assert !is_made_of("claude", "claude-code") && !is_made_of("claude", "claud")
+}
+
+test "percent finds only a plain name" {
+    assert is_addressable("pi") && is_addressable("claude-2")
+    assert !is_addressable("") && !is_addressable("2pi") && !is_addressable("Claude") && !is_addressable("a b")
+}
+
+test "every word has to be somewhere" {
+    let r = seen_as("idle", 0).report
+    assert r.matches("") && r.matches("WORK fix") && r.matches("@1 phux")
+    assert !r.matches("work nothing")
+}
+
+test "input is for the agent that is expected" {
+    let r = Record { name: "reviewer", kind: .Some("claude") }
+    assert other_than(r, .Some("Reviewer"), .None) is .None
+    assert other_than(r, .Some("claude"), .Some("CLAUDE")) is .None
+    assert other_than(r, .Some("codex"), .None) == .Some("'reviewer', not 'codex'")
+    assert other_than(r, .None, .Some("codex")) == .Some("'reviewer' of kind 'claude', not kind 'codex'")
+}
+
+test "a prompt that can not go whole does not go" {
+    assert (try check_text("@1", "")) is .Err(_)
+    assert (try check_text("@1", "a\nb")) is .Err(_)
+    assert (try check_text("@1", "x".repeat(4097))) is .Err(_)
+    assert (try check_text("@1", "x".repeat(4096))) is .Ok(_)
+}
+
+test "what begins says all that it takes" {
+    let f = Fresh { id: "ses_1", directory: "/x", agent: "build", model: FreshModel { provider: "p", id: "m" } }
+    checked(f)?
+    f.directory = "x"
+    assert (try checked(f)) is .Err(_)
+    f.directory = "/x"
+    f.model.variant = .Some(" ")
+    assert (try checked(f)) is .Err(_)
+}

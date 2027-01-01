@@ -1,0 +1,177 @@
+/// What only a client can do for Lua. Rex's own actions (`pane.zoom`, `client.tab.goto`) and the methods that change what a
+/// person sees (`session.focus_direction`, `session.new_layer`) become a wish in one vocabulary for every client.
+namespace phux.rex
+
+pub enum Wish {
+    /// For the client: `{ op, … }`. `code` is what it is called when it can't.
+    Do { what: std.json.Value, code: str },
+    /// Types a key into the pane that the work is for.
+    Type(lua.Chord),
+    /// Asks for the name of that pane.
+    Rename,
+    Open(str),
+}
+
+/// The id of a floating layer is that of its pane.
+pub const LAYER: str = "layer:float/"
+
+priv fn plain(op: str) -> Wish { .Do { what: lua.object([("op", lua.text(op))]), code: "failed" } }
+priv fn sided(op: str, to: str) -> Wish { .Do { what: lua.object([("op", lua.text(op)), ("to", lua.text(to))]), code: "failed" } }
+/// What names a thing that is not there says so.
+priv fn named(op: str, field: str, value: std.json.Value) -> Wish { .Do { what: lua.object([("op", lua.text(op)), (field.clone(), value.clone())]), code: "not_found" } }
+
+priv fn side(said: Option<str>) -> Option<str> { for one in ["left", "right", "up", "down"] { if said == .Some(one.clone()) { return said.clone() } }; .None }
+
+/// An action that the person's file does not have: one of Rex's own.
+pub fn of_action(name: str, args: std.json.Value) -> Wish fails { phux.calls.Wrong } {
+    // `pane.split.left` is `pane.split` with a direction.
+    for op in ["split", "focus", "move"] {
+        let base = "pane.$op"
+        let to: Option<str> = if name == base { lua.text_in(args, "direction") } else if (try name.strip_prefix("$base.")) is .Ok(rest) { .Some(rest.clone()) } else { .None }
+        if side(to) is .Some(to) { return sided(op, to) }
+    }
+    if of_pane(name, args) is .Some(wish) { return wish }
+    if of_client(name, args) is .Some(wish) { return wish }
+    fail phux.calls.unsupported(name)
+}
+
+/// `.None` also when it lacks what it is about.
+priv fn of_client(name: str, args: std.json.Value) -> Option<Wish> {
+    .Some(match name {
+        "client.tab.new" => plain("new-tab"),
+        "client.tab.close" => plain("close-tab"),
+        "client.tab.next" => plain("next-tab"),
+        "client.tab.previous" => plain("previous-tab"),
+        "client.tab.rename" => plain("rename-tab"),
+        "client.tab.goto" => named("tab", "n", std.json.Value.from_u64(lua.part(args, "index").as_u64()?)),
+        "session.new" => plain("new-session"),
+        "session.next" => plain("next-session"),
+        "session.previous" => plain("previous-session"),
+        // One finder has both in a client.
+        "session.switch" => sided("find", "sessions"),
+        "session.select" => named("show-session", "session", lua.text(phux.calls.bare(lua.text_in(args, "session_id")?))),
+        "client.palette.toggle" => plain("find"),
+        "client.url.open" => .Open(lua.text_in(args, "url")?),
+        _ => return .None,
+    })
+}
+
+priv fn of_pane(name: str, args: std.json.Value) -> Option<Wish> {
+    .Some(match name {
+        "pane.zoom" => zoom(.Null),
+        "pane.focus_next" => plain("next-pane"),
+        "pane.focus_previous" => plain("previous-pane"),
+        "pane.close" => plain("close-pane"),
+        "pane.rename" => .Rename,
+        "pane.new_floating" => float(.Null),
+        "pane.send_key" => .Type(lua.Chord.read(lua.text_in(args, "key")?)?),
+        "pane.resize" => {
+            let to = side(lua.text_in(args, "direction"))?
+            let cells = lua.part(args, "amount").as_u64() ?? 1
+            .Do { what: lua.object([("op", lua.text("resize")), ("to", lua.text(to)), ("cells", std.json.Value.from_u64(if cells > 65535 { 1 } else { cells }))]), code: "failed" }
+        },
+        _ => return .None,
+    })
+}
+
+priv fn zoom(want: std.json.Value) -> Wish { .Do { what: lua.object([("op", lua.text("zoom")), ("want", if want.is_bool() { want.clone() } else { .Null })]), code: "failed" } }
+
+/// A method of a session that no server has. `.None` for one that it has, and for one that lacks what it is about.
+pub fn of_method(name: str, args: std.json.Value) -> Option<Wish> fails { phux.calls.Wrong } {
+    match name {
+        "session.focus_direction" => .Some(sided("focus", side(lua.text_in(args, "direction"))?)),
+        "session.focus_block" => .Some(focus(lua.text_in(args, "block_id")?)?),
+        "session.focus_next_pane" => .Some(plain("next-pane")),
+        "session.focus_previous_pane" => .Some(plain("previous-pane")),
+        "session.focus_window" => {
+            let id = lua.text_in(args, "window_id")?
+            let at = id.rfind("/") ?? { fail phux.calls.bad("$id is not a window id") }
+            .Some(named("show-tab", "tab", lua.text(id[at + 1..].clone())))
+        },
+        "session.focus_next_window" => .Some(plain("next-tab")),
+        "session.focus_previous_window" => .Some(plain("previous-tab")),
+        "session.zoom_block" => .Some(zoom(lua.part(args, "zoomed"))),
+        "session.new_layer" => .Some(float(first_block(lua.part(args, "layout")))),
+        "session.close_layer" => {
+            let id = lua.text_in(args, "layer_id")?
+            let block = id.strip_prefix(LAYER) ?? { fail phux.calls.missing("no floating layer $id") }
+            .Some(named("close-float", "pane", lua.text(pane(block))))
+        },
+        _ => .None,
+    }
+}
+
+pub fn focus(block: str) -> Wish fails { phux.calls.Wrong } { named("focus-pane", "pane", lua.text("@${phux.calls.parse_block(block)?.n}")) }
+
+/// A pane as phux writes it: `@7`.
+pub fn pane(block: str) -> str {
+    let id = block.strip_prefix("block:") ?? block.clone()
+    if id.contains("@") { id } else { "@$id" }
+}
+
+/// A program over the others. Of a layout only its first block is shown.
+priv fn float(block: std.json.Value) -> Wish {
+    let options = lua.part(block, "options")
+    let env = [lua.list([lua.text(name), value.clone()]) for (name, value) in lua.members(lua.part(options, "env")) if value is .Str { .. }]
+    .Do { what: lua.object([
+        ("op", lua.text("float")), ("argv", lua.list([one.clone() for one in lua.items_in(options, "command") if one is .Str { .. }])), ("cwd", lua.or_null(lua.text_in(options, "cwd"))),
+        ("env", lua.list(env)), ("label", lua.or_null(lua.text_in(block, "label"))), ("type", lua.or_null(lua.text_in(options, "initial_input"))),
+    ]), code: "failed" }
+}
+
+priv fn first_block(layout: std.json.Value) -> std.json.Value {
+    if layout.get_view("block") is .Some(_) { return lua.part(layout, "block") }
+    let split = lua.part(layout, "split")
+    if split is .Null { return .Null }
+    let before = first_block(lua.part(split, "before"))
+    if before is .Null { first_block(lua.part(split, "after")) } else { before }
+}
+
+/// A question as a client shows it, from what `rex.ui` asks.
+pub fn question(prompt: std.json.Value) -> std.json.Value {
+    let all: Vec<(str, std.json.Value)> = [
+        ("title", lua.part(prompt, "title")), ("hint", lua.part(prompt, "placeholder")), ("text", lua.part(prompt, "value")), ("confirm", lua.part(prompt, "confirm")),
+        ("seconds", lua.part(prompt, "timeout")),
+    ]
+    if lua.text_in(prompt, "kind") == .Some("pick") {
+        all.push(("items", lua.list([row(one) for one in lua.items_in(prompt, "items")])))
+        all.push(("several", lua.part(prompt, "multiple")))
+        all.push(("other", lua.part(prompt, "allow_other")))
+    }
+    lua.object(all)
+}
+
+priv fn row(item: std.json.Value) -> std.json.Value {
+    let detail = lua.part(item, "detail")
+    lua.object([("id", lua.part(item, "id")), ("label", lua.part(item, "title")), ("detail", if detail is .Null { lua.part(item, "subtitle") } else { detail }), ("ticked", lua.part(item, "selected"))])
+}
+
+/// The answer in the kind that the question wants. Who closes a question says neither.
+pub fn answer_to(prompt: std.json.Value, picked: std.json.Value, text: std.json.Value) -> std.json.Value {
+    let none = lua.object([("reason", lua.text("cancelled"))])
+    if lua.text_in(prompt, "kind") != .Some("pick") { return if text is .Str { .. } { lua.object([("text", text.clone())]) } else { none } }
+    let is_several = lua.part(prompt, "multiple").as_bool() ?? false
+    if picked is .List { .. } && is_several { return lua.object([("ids", picked.clone())]) }
+    if picked.at_view(0) is .Some(first) && !is_several { return lua.object([("id", lua.text(first.as_str() ?? ""))]) }
+    if text is .Str { .. } && lua.part(prompt, "allow_other").as_bool() == .Some(true) { lua.object([("other", text.clone())]) } else { none }
+}
+
+/// Whether the opener reads it as an address, and neither as an option of its own nor as a file.
+priv fn has_scheme(url: str) -> bool {
+    let end = url.find(":") ?? { return false }
+    let name = std.bytes.of_str(url[..end].lower())
+    end > 0 && is_letter(name[0]) && name.all({ b => is_letter(b) || b >= '0' && b <= '9' || b == '+' || b == '-' || b == '.' })
+}
+
+priv fn is_letter(b: u8) -> bool { b >= 'a' && b <= 'z' }
+
+/// Opens an address on the computer that the client runs on.
+pub fn opened(url: str) -> std.json.Value needs { std.sys.Process } fails { phux.calls.Wrong } {
+    if !has_scheme(url) { fail phux.calls.bad("url has to be an address with a scheme, such as https://phux.dev") }
+    let opener = if std.os.macos() { "open" } else { "xdg-open" }
+    // The shell puts it in the background, so nobody has to wait for its end.
+    let line = "command -v \"$$1\" >/dev/null || exit 1; \"$$1\" \"$$2\" </dev/null >/dev/null 2>&1 &"
+    let went = phux.files.said(["sh", "-c", line, "sh", opener.clone(), url.clone()]) catch { e => fail phux.calls.Wrong { code: "failed", message: "$opener $url: ${config.io_reason(e)}" } }
+    if !(went.status is .Code { code: 0 }) { fail phux.calls.Wrong { code: "failed", message: "$opener $url: there is no $opener here" } }
+    .Null
+}

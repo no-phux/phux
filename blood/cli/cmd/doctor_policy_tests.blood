@@ -1,0 +1,12 @@
+namespace phux.doctor
+
+test "no hint offers what the administrator turned off" {
+    let r = Rules { said: std.json.Value.parse(r#"{"summary":"managed by IT; turns off relaying (`phux policy`)","is_trusted":true,"document":{"path":"/etc/phux/policy.toml","managed_by":"IT","profile":null,"features":{"pairing":{"cause":null,"source":null},"relay":{"cause":"allow-relay is false","source":"file"}}}}"#)? }
+    assert policy(.Some(.Ok(Rules { said: r.said.clone() }))) == .Some(pass("machine-policy", "managed by IT; turns off relaying (`phux policy`)"))
+    let no = "relaying is turned off by the machine policy that IT manages on this machine: allow-relay is false in /etc/phux/policy.toml"
+    assert r.refuses("run `phux relay pair`") == .Some(no.clone()) && r.refuses("phux pair") is .None
+    let checks: Vec<Check> = [bad("a", "b", "phux relay run"), bad("a", "b", "phux pair")]
+    r.change(mut checks)
+    assert checks[0].hint == .Some("${no}; ${ASK_THEM}") && checks[1].hint == .Some("phux pair")
+    assert policy(.None) is .None && policy(.Some(.Err("no edge"))) is .Some(c) && c.status == "warn"
+}
