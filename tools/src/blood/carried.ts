@@ -1,5 +1,5 @@
-// What a built phux carries, the terminal client and the page of `phux web`, taken out and put back. The
-// client must have Apple's signature before phux gets its own, and phux need not be compiled for either.
+// What a built phux carries, the terminal client, the page of `phux web` and the edge, taken out and put back.
+// A program in it must have Apple's signature before phux gets its own, and phux need not be compiled for either.
 // crates/phux/build.rs lays each out: a mark, its id, its length and the length of its place, then the place.
 import { createHash } from "node:crypto";
 import { chmodSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
@@ -8,6 +8,7 @@ import { Failure } from "../lib/command.ts";
 const MARKS = {
   client: Buffer.from("phux carries its Blood UI here:\n"),
   page: Buffer.from("phux carries its web page here:\n"),
+  edge: Buffer.from("phux carries its own edge here:\n"),
 };
 export type What = keyof typeof MARKS;
 export const isCarried = (word: string): word is What => Object.hasOwn(MARKS, word);
@@ -19,7 +20,7 @@ interface Place {
   readonly room: number;
 }
 
-function placeIn(phux: Buffer, what: What): Place {
+function placeIn(phux: Buffer, what: What, mayBeEmpty = false): Place {
   const sign = MARKS[what];
   const mark = phux.indexOf(sign);
   if (mark < 0 || phux.includes(sign, mark + 1)) {
@@ -30,7 +31,8 @@ function placeIn(phux: Buffer, what: What): Place {
   const short = `the ${what} in phux is cut short`;
   if (start > phux.length) throw new Failure(short);
   const [length, room] = [phux.readBigUInt64LE(at + 8), phux.readBigUInt64LE(at + 16)];
-  if (length === 0n || length > room || BigInt(start) + room > BigInt(phux.length)) {
+  if (length === 0n && !mayBeEmpty) throw new Failure(`phux carries no ${what}`);
+  if (length > room || BigInt(start) + room > BigInt(phux.length)) {
     throw new Failure(short);
   }
   return { at, file: phux.subarray(start, start + Number(length)), room: Number(room) };
@@ -39,7 +41,7 @@ function placeIn(phux: Buffer, what: What): Place {
 /** Write WHAT the program PHUX carries to FILE. */
 export function take(what: What, phux: string, file: string): number {
   writeFileSync(file, placeIn(readFileSync(phux), what).file);
-  chmodSync(file, what === "client" ? 0o755 : 0o644);
+  chmodSync(file, what === "page" ? 0o644 : 0o755);
   return 0;
 }
 
@@ -49,7 +51,8 @@ export function take(what: What, phux: string, file: string): number {
  */
 export function put(what: What, phux: string, file: string, spare = 0): number {
   const program = readFileSync(phux);
-  const { at, room } = placeIn(program, what);
+  // The edge is built apart from phux, and comes into an empty place.
+  const { at, room } = placeIn(program, what, what === "edge");
   const next = readFileSync(file);
   if (next.length === 0 || next.length + spare > room) {
     throw new Failure(`${file} has ${next.length} bytes, and phux has room for ${room - spare}`);
