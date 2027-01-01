@@ -69,12 +69,14 @@ export function verdict(
 
 /** So much longer the store takes for each change with `--late`: whoever counts on a quick disk is found. */
 const LATE_MS = "300";
+/** Left out then: it has ten thousand changes, one after another, which would take most of an hour. */
+const TOO_MANY = "server::terminal_browser::a_block_that_asked_for_too_much_splits_nothing_either";
 
 /** Run the tests that `what` selects against `server`. Listed ones that fail are an error. */
 export async function judge(server: string, what: string, late = false): Promise<number> {
   if (!existsSync(server)) throw new Failure(`there is no ${server}`);
   const browser = hasBrowser(process.env);
-  const listed = readJudges(browser);
+  const listed = readJudges(browser).filter((test) => !late || test !== TOO_MANY);
   if (what === "listed" && listed.length === 0) throw new Failure(`${LIST} names no test`);
   const filter = what === "listed" ? filterset(listed) : `kind(test) & (${what})`;
   if (!browser) console.log(`left out: ${named(BROWSER_LIST).length} that need a browser`);
