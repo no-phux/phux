@@ -17,8 +17,6 @@ It has two steps, each on its own word of the owner: `next` alone first, then `s
 - What is still to be compared with Rust, rule by rule, of data and of who is let in (`port/rules-held`).
 - The way back to phux in Rust from within the Mac's app (`port/way-back`).
 - What #4407 changed in Rust, in Blood too (`port/batch-2`).
-- Who may see and do what: four mends, among them that who may only look can't call what changes something, whatever its
-  creator says of it.
 
 ## To be seen
 
