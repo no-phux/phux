@@ -1,0 +1,54 @@
+/// Text that a block has whole, for a search to read a part at a time.
+namespace tile
+
+/// Most bytes of a row, where a longer line goes on in the next one, and of a part.
+priv const ROW: u64 = 4 * 1024
+priv const PART: u64 = 64 * 1024
+
+/// The lines of a text, without what acts on a screen or can't be seen. Each ends in a newline.
+pub struct Rows { priv text: str = "", priv starts: Vec<u64> = [] }
+
+@derive(std.Json)
+priv struct Part { text: str, starts: Vec<u64>, up: u32, last: u64 }
+
+pub fn Rows.of(text: str) -> Rows {
+    let (out, starts): (std.bytes.Bytes, Vec<u64>) = (std.bytes.Bytes.new(), [])
+    let lines = text.split("\n")
+    for i in 0..lines.len() {
+        if i + 1 == lines.len() && lines[i].is_empty() { break }
+        let start = out.len()
+        starts.push(start)
+        for c in lines[i].chars() {
+            let n: u32 = c
+            if is_unseen(n) || (is_control(n) && n != '\t') { continue }
+            let bytes: u64 = if n < 0x80 { 1 } else if n < 0x800 { 2 } else if n < 0x10000 { 3 } else { 4 }
+            if out.len() - start + bytes > ROW { start = out.len(); starts.push(start) }
+            out.push_scalar(n)
+        }
+        out.push_byte('\n')
+    }
+    Rows { text: std.text.from_utf8_lossy(out.view_of()), starts }
+}
+
+pub fn Rows.len(r: Rows) -> u64 { r.starts.len() }
+
+/// Those that end `up` rows above the last one. A line is whole unless it is longer than a part.
+pub fn Rows.part(r: Rows, up: u32) -> wire.Opaque { r.part_of(up.to_u64(), up, r.len()) }
+
+/// The same where these are only some of `last` rows: those that end `above` the last one here.
+pub fn Rows.part_of(r: Rows, above: u64, up: u32, last: u64) -> wire.Opaque {
+    let end = r.len().saturating_sub(above)
+    if end == 0 { return Part { text: "", starts: [], up, last }.said() }
+    let ends = if end < r.len() { r.starts[end] } else { r.text.len() }
+    let first = end - 1
+    while first > 0 && ends - r.starts[first - 1] <= PART { first -= 1 }
+    let whole = first
+    while whole < end && !r.begins_line(whole) { whole += 1 }
+    if whole < end { first = whole }
+    let begin = r.starts[first]
+    Part { text: r.text[begin..ends].clone(), starts: [s - begin for s in r.starts[first..end]], up, last }.said()
+}
+
+priv fn Part.said(p: Part) -> wire.Opaque { wire.Opaque { format: HOST_JSON, bytes: std.bytes.of_str(std.json.encode(p)) } }
+
+priv fn Rows.begins_line(r: Rows, row: u64) -> bool { let at = r.starts[row]; at == 0 || std.bytes.of_str(r.text)[at - 1] == '\n' }

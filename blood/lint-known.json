@@ -29,7 +29,7 @@
   "blood/desktop/pane/head.blood": {"bool_param_flag":1},
   "blood/desktop/paper/lay.blood": {"bool_param_flag":1},
   "blood/desktop/waiting/draw.blood": {"bool_param_flag":1},
-  "blood/engine/select/gesture.blood": {"bool_param_flag":1},
-  "blood/engine/select/select.blood": {"bool_param_flag":1},
+  "blood/engine/c/select/gesture.blood": {"bool_param_flag":1},
+  "blood/engine/c/select/select.blood": {"bool_param_flag":1},
   "blood/engine/snapshot/kitty.blood": {"bool_param_flag":1}
 }

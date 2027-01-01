@@ -1,0 +1,71 @@
+/// A new program may find that it can't take over, and then it becomes the one before again, with everything that runs.
+/// That one is another server than the one that was asked, so only its program tells the two apart.
+/// crates/phux/src/commands/upgrade/back.rs is the reference, in its words too.
+namespace phux.upgrade
+
+/// What goes for everything in a server that went back.
+pub const NOTHING_LOST: str = "nothing was lost: everything in the server runs on"
+
+/// What the new program writes into the log before its reason.
+priv const CAN_NOT: str = "this program can't take over: "
+
+/// As much of the log as is read.
+priv const LONGEST: u64 = 65536
+
+/// The log of the servers that nobody gave another one, from where it ended when this was made.
+pub struct Log { path: str, from: u64 }
+
+pub fn log_now(path: str) -> Log needs { std.sys.Fs } { Log { path: path.clone(), from: length(path) } }
+
+priv fn length(path: str) -> u64 needs { std.sys.Fs } { match try place.at_end(path) { .Ok(s) => s.len, .Err(_) => 0 } }
+
+/// The last reason in it since then.
+pub fn Log.why(l: Log) -> Option<str> needs { std.sys.Fs } {
+    let len = length(l.path)
+    // One that is shorter now was begun anew.
+    let from = if len < l.from { 0 } else { l.from }
+    if len - from > LONGEST { from = len - LONGEST }
+    let fd = std.sys.Fs.open(l.path, .Read) ?? { return .None }
+    let new = std.bytes.Bytes.new()
+    while from + new.len() < len {
+        let n = std.sys.Fs.read_at(fd, from + new.len(), len - from - new.len(), mut new) ?? 0
+        if n == 0 { break }
+    }
+    std.sys.Fs.close_quiet(move fd)
+    let text = std.text.from_utf8_lossy(new.view_of())
+    let at = (text.rfind(CAN_NOT) ?? { return .None }) + CAN_NOT.len()
+    let why = text[at..text.find_from("\n", at) ?? text.len()].trim().clone()
+    if why.is_empty() { .None } else { .Some(why) }
+}
+
+/// Whether the server on `socket` runs the program of before, and not the one that is installed: one that an update put
+/// aside, or that only the server itself still has.
+pub fn went_back(socket: str) -> bool needs { phux.Io } {
+    let .Some(pid) = server_pid(socket) else { return false }
+    let programs: Vec<str> = []
+    if program_of(pid) is .Some(started) { programs.push(started) }
+    if (try std.sys.Fs.read_link("/proc/${pid}/exe")) is .Ok(image) {
+        if image.ends_with(" (deleted)") { return true }
+        programs.push(image)
+    }
+    let root = phux.update.server_root()
+    programs.any({ p => is_put_aside(p, root) })
+}
+
+pub fn told(why: Option<str>) -> str {
+    "the new program could not take over, and the server went on with the old one: ${why ?? "its log says why"}"
+}
+
+/// Whether `program` is where an update keeps the one that it replaced: beside the new one, or on a Mac as a version that
+/// is not the current one, or where `phuxd` keeps its own there, `builds/BUILD` beside its store.
+pub fn is_put_aside(program: str, app: Option<str>) -> bool needs { std.sys.Fs } {
+    let folder = place.folder(program)
+    if place.leaf(folder) == phux.update.BACKUP || place.leaf(place.folder(folder)) == "builds" { return true }
+    let .Some(root) = app else { return false }
+    let current = std.sys.Fs.read_link("${root}/Versions/Current") ?? { return false }
+    for base in [root.clone(), phux.update.real(root)] {
+        let rest = program.strip_prefix("${base}/Versions/") ?? { continue }
+        return rest.split("/")[0] != current
+    }
+    false
+}

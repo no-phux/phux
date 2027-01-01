@@ -1,0 +1,234 @@
+/// What a program that makes blocks says: a line of JSON for each message (docs/creators.md). Here it becomes what a
+/// creator in this process says.
+namespace phuxd
+
+pub const LONGEST_LINE: u64 = 8 * 1024 * 1024
+
+pub enum Spoken {
+    Registers { declaration: str, proof: Option<wire.Secret> },
+    Said(wire.FromCreator),
+    /// A message of this name is not known here.
+    Unknown(str),
+    /// It is no message, and why.
+    Bad(str),
+}
+
+/// What an answer does not say again of what it was asked.
+pub struct Speaker {
+    pub generation: wire.CreatorGeneration = wire.CreatorGeneration { n: 0 },
+    pub drew: std.BTreeMap<u32, (wire.BlockKey, wire.RunId, str)>,
+    pub announced: std.BTreeMap<u32, wire.ExternalId>,
+    priv numbered: u32 = 0,
+}
+
+pub fn Speaker.new() -> Speaker { Speaker { drew: std.BTreeMap.new(), announced: std.BTreeMap.new() } }
+
+priv struct Misspoken { why: str }
+
+priv fn damaged(why: str) -> Misspoken { Misspoken { why: "damaged: $why" } }
+
+/// What nobody may claim in a line.
+priv const FORBIDDEN: [str; 7] = ["proof", "socket", "token", "credential", "credentials", "evidence", "authority"]
+
+priv fn forbidden(v: std.json.Value, registers: bool) -> Option<str> {
+    match v {
+        .Object { keys, values } => for i in 0..keys.len() {
+            if one_of(FORBIDDEN, keys[i]) && !(registers && keys[i] == "proof") { return .Some(keys[i].clone()) }
+            if forbidden(values[i], false) is .Some(name) { return .Some(name) }
+        },
+        .List { items } => for i in 0..items.len() { if forbidden(items[i], false) is .Some(name) { return .Some(name) } },
+        _ => {},
+    }
+    .None
+}
+
+pub fn Speaker.hear(mut s: Speaker, line: [u8]) -> Spoken {
+    let text = std.text.from_utf8(line.to_vec()) ?? { return .Bad("damaged: it is not UTF-8") }
+    let v = std.json.Value.parse(text) ?? { return .Bad("damaged: it is no JSON") }
+    let .Some(what) = word(v, "type") else { return .Bad("damaged: no type") }
+    if forbidden(v, what == "creator_register") is .Some(name) { return .Bad("a creator may not send \"$name\"") }
+    match try s.read(what, v) { .Ok(said) => said, .Err(no) => .Bad(no.why) }
+}
+
+priv fn Speaker.read(mut s: Speaker, what: str, v: std.json.Value) -> Spoken fails { Misspoken } {
+    let said: wire.FromCreator = match what {
+        "creator_register" => return .Registers { declaration: (v.get_view("declaration") ?? { fail damaged("no declaration") }).encode(), proof: secret(v)? },
+        "list_done" => .ListDone(creator.ListDone { generation: field(v, "generation")? }),
+        "block_announce" => .AnnounceBlock(s.announce(v)?),
+        "block_withdraw_external" => .WithdrawExternal(creator.WithdrawExternal { generation: field(v, "generation")?, external: field(v, "external")?, why: field(v, "why")? }),
+        "start_review" | "block_result" | "block_cut" | "block_saved" => s.answer(what, v)?,
+        "unsupported" => .NotKnown(creator.NotKnown { request_id: maybe(v, "request")?, what: word(v, "what") ?? "" }),
+        "block_output" => output(At1.of(v)?, v)?,
+        _ => if about_run(what, v)? is .Some(said) { said } else { return .Unknown(what.clone()) },
+    }
+    .Said(said)
+}
+
+/// The run that a line is about.
+@derive(Copy)
+priv struct At1 { block: wire.BlockKey, run: wire.RunId, generation: wire.CreatorGeneration }
+
+priv fn At1.of(v: std.json.Value) -> At1 fails { Misspoken } { At1 { block: field(v, "block")?, run: field(v, "run")?, generation: field(v, "generation")? } }
+
+priv fn about_run(what: str, v: std.json.Value) -> Option<wire.FromCreator> fails { Misspoken } {
+    if !one_of(ABOUT_RUNS, what) { return .None }
+    let At1 { block, run, generation } = At1.of(v)?
+    .Some(match what {
+        "run_resumed" => .RunResumed(creator.RunResumed { generation, block, run, proc: maybe(v, "proc")? }),
+        "block_started" => .Started(creator.Started { generation, block, run, proc: maybe(v, "proc")? }),
+        "block_failed" => {
+            let failed = v.get_view("failed") ?? { fail damaged("no failed") }
+            .StartFailed(creator.StartFailed { generation, block, run, stage: field(failed, "stage")?, errno: maybe(failed, "errno")?, message: field(failed, "why")? })
+        },
+        "block_withdraw" => .Withdraw(creator.Withdraw { generation, block, run, why: field(v, "why")? }),
+        "block_rebind" => .Rebind(creator.Rebind { generation, block, run, bound_to: maybe(v, "bound_to")?, runs_in: maybe(v, "runs_in")? }),
+        "answer_taken" => answer_taken(block, run, generation, v)?,
+        "block_ended" => .Ended(creator.Ended { generation, block, run, outcome: field(v, "outcome")? }),
+        "block_lost" => .Lost(creator.Lost { generation, block, run }),
+        "block_status" => .StatusChanged(creator.StatusChanged { generation, block, run, status: picked(v, STATUS, "")? }),
+        "block_keep" => .Keep(creator.Keep { generation, block, run, state: opaque(v, "saved")? }),
+        "block_event" => .Reported(creator.Reported { generation, block, run, name: field(v, "name")?, body: .Some(opaque(v, "body")?) }),
+        "block_ask" => .Asked(creator.Asked { generation, block, run, ask: picked(v, ASK, ASK_USUAL)? }),
+        "block_unask" => .Unasked(creator.Unasked { generation, block, run, ask: field(v, "ask")? }),
+        _ => input_taken(block, run, generation, v)?,
+    })
+}
+
+priv const ABOUT_RUNS: [str; 14] = [
+    "run_resumed", "block_started", "block_failed", "block_withdraw", "block_rebind", "answer_taken", "block_ended", "block_lost", "block_status",
+    "block_keep", "block_event", "block_ask", "block_unask", "input_taken",
+]
+priv const STATUS: [str; 6] = ["title", "activity", "directory", "progress", "note", "detail"]
+priv const ASK: [str; 10] = ["id", "revision", "title", "body", "form", "open_in", "answerable", "answer_by", "until", "exact"]
+priv const ASK_USUAL: str = "answerable exact"
+
+priv fn Speaker.announce(mut s: Speaker, v: std.json.Value) -> creator.AnnounceBlock fails { Misspoken } {
+    let what: wire.Announce = field(v, "announce")?
+    s.numbered += 1
+    s.announced.insert(s.numbered, what.external.clone())
+    creator.AnnounceBlock { request_id: s.numbered, generation: field(v, "generation")?, what }
+}
+
+/// `answer` is `{"ok": …}` or `{"failed": …}`.
+priv fn Speaker.answer(mut s: Speaker, what: str, v: std.json.Value) -> wire.FromCreator fails { Misspoken } {
+    let (request_id, generation): (u32, wire.CreatorGeneration) = (field(v, "request")?, s.generation)
+    let answer = v.get_view("answer") ?? { fail damaged("no answer") }
+    let .Some(ok) = answer.get_view("ok") else {
+        let (failure, why) = failure_of(answer.get_view("failed") ?? { fail damaged("no answer") })
+        return .RequestFailed(creator.RequestFailed { request_id, generation, failure, why })
+    }
+    match what {
+        "start_review" => .Reviewed(creator.Reviewed { request_id, generation, options: opaque(ok, "options")?, summary: field(ok, "summary")?, needs_owner: field(ok, "needs_owner")? }),
+        "block_result" => .MethodResult(creator.MethodResult { request_id, generation, result: opaque_of(ok)? }),
+        "block_saved" => .Saved(creator.Saved { request_id, generation, state: if ok.is_null() { .None } else { .Some(opaque_of(ok)?) } }),
+        _ => {
+            let (block, run, output) = s.drew.remove(request_id) ?? { fail Misspoken { why: "it was not asked that" } }
+            .Cut(cut(At1 { block, run, generation }, output, .Some(request_id), .None, ok)?)
+        },
+    }
+}
+
+/// `{"refused": {"why": …}}`, `"no_format"`, or only `{"why": …}`, which is a no as well.
+priv fn failure_of(v: std.json.Value) -> (wire.Failure, str) {
+    if v.as_str() is .Some(_) { return (.NoFormat, "no format in common") }
+    let all: [(str, wire.Failure); 3] = [("refused", .Refused), ("failed", .Failed), ("unknown", .Unknown)]
+    for one in all { if v.get_view(one.0) is .Some(inner) { return (one.1, word(inner, "why") ?? "") } }
+    (.Refused, word(v, "why") ?? "")
+}
+
+priv fn answer_taken(block: wire.BlockKey, run: wire.RunId, generation: wire.CreatorGeneration, v: std.json.Value) -> wire.FromCreator fails { Misspoken } {
+    let (name, why) = verdict(v)?
+    let verdict: wire.Verdict = match name { "taken" => .Taken, "refused" => .Refused, "too_late" => .TooLate, "unknown" => .Unknown, _ => fail damaged("verdict") }
+    .AnswerTaken(creator.AnswerTaken { generation, block, run, ask: field(v, "ask")?, operation: field(v, "operation")?, verdict, why })
+}
+
+priv fn input_taken(block: wire.BlockKey, run: wire.RunId, generation: wire.CreatorGeneration, v: std.json.Value) -> wire.FromCreator fails { Misspoken } {
+    let (name, why) = verdict(v)?
+    let verdict: wire.InputVerdict = match name {
+        "taken" => .Taken, "refused" => .Refused, "not_taken" => .NotTaken, "no_reader" => .NoReader, "unknown" => .Unknown, _ => fail damaged("verdict"),
+    }
+    .InputTaken(creator.InputTaken { generation, block, run, operation: field(v, "operation")?, verdict, why })
+}
+
+/// A word, or one with why: `{"refused": {"why": …}}`.
+priv fn verdict(v: std.json.Value) -> (str, Option<str>) fails { Misspoken } {
+    let said = v.get_view("verdict") ?? { fail damaged("no verdict") }
+    if said is .Object { keys, values } {
+        if keys.len() == 1 { return (keys[0].clone(), if word(values[0], "why") is .Some(why) { .Some(why) } else { word(values[0], "name") }) }
+    }
+    (said.as_str() ?? { fail damaged("verdict") }, .None)
+}
+
+priv fn output(at: At1, v: std.json.Value) -> wire.FromCreator fails { Misspoken } {
+    let output: str = field(v, "output")?
+    let item = v.get_view("item") ?? { fail damaged("no item") }
+    let At1 { block, run, generation } = at
+    if item.get_view("chunk") is .Some(x) { return .StreamOutput(creator.StreamOutput { generation, block, run, output, seq: place(x, "seq")?, bytes: bytes(x, "body")? }) }
+    if item.get_view("cut") is .Some(x) {
+        let why: wire.CutWhy = match word(x, "why") ?? "" { "resized" => .Resized, "final" => .Final, "restarted" => .Restarted, _ => fail damaged("why") }
+        return .Cut(cut(at, output, .None, .Some(why), x.get_view("cut") ?? { fail damaged("no cut") })?)
+    }
+    if item.get_view("record") is .Some(x) {
+        return .LogOutput(creator.LogOutput {
+            generation, block, run, output, source_seq: maybe(x, "source_seq")?, at: maybe(x, "at")?, kind: field(x, "kind")?, withheld: maybe(x, "withheld")?,
+            by: maybe(x, "by")?, body: bytes(x, "body")?,
+        })
+    }
+    let x = item.get_view("snapshot") ?? { fail damaged("item") }
+    .SnapshotOutput(creator.SnapshotOutput { generation, block, run, output, format: field(x, "format")?, size: maybe(x, "size")?, body: bytes(x, "body")? })
+}
+
+priv fn cut(at: At1, output: str, request_id: Option<u32>, why: Option<wire.CutWhy>, x: std.json.Value) -> creator.Cut fails { Misspoken } {
+    creator.Cut {
+        request_id, generation: at.generation, block: at.block, run: at.run, output: output.clone(), format: field(x, "format")?, after: place(x, "after")?,
+        size: maybe(x, "size")?, why, bytes: bytes(x, "body")?, leaves_out: maybe(x, "leaves_out")?,
+    }
+}
+
+// ---- Fields ----
+
+priv fn word(v: std.json.Value, key: str) -> Option<str> { if v.get_view(key) is .Some(x) { x.as_str() } else { .None } }
+
+priv fn maybe<T: wire.Part>(v: std.json.Value, key: str) -> Option<T> fails { Misspoken } {
+    let .Some(x) = v.get_view(key) else { return .None }
+    if x.is_null() { return .None }
+    .Some(wire.part_from<T>(x.encode()) catch { why => fail damaged("$key: ${why.text()}") })
+}
+
+priv fn field<T: wire.Part>(v: std.json.Value, key: str) -> T fails { Misspoken } { maybe<T>(v, key)? ?? { fail damaged("no $key") } }
+
+/// Where in an output something is. There is always one behind it.
+priv fn place(v: std.json.Value, key: str) -> u64 fails { Misspoken } {
+    let at: u64 = field(v, key)?
+    if at == std.u64.MAX { fail damaged("$key is too large") }
+    at
+}
+
+/// A record of which the fields stand among others. `no` are those that are false when they are left out.
+priv fn picked<T: wire.Part>(v: std.json.Value, keys: [str], no: str) -> T fails { Misspoken } {
+    let parts: Vec<str> = []
+    for key in keys {
+        let found = v.get_view(key)
+        if found is .Some(x) { parts.push("\"$key\":${x.encode()}") } else if no.contains(key) { parts.push("\"$key\":false") }
+    }
+    wire.part_from<T>("{${std.text.join(parts, ",")}}") catch { why => fail damaged(why.text()) }
+}
+
+/// Nothing when it is left out.
+priv fn bytes(v: std.json.Value, key: str) -> Vec<u8> fails { Misspoken } {
+    let .Some(x) = v.get_view(key) else { return [] }
+    let text = x.as_str_view() ?? { fail damaged("$key is no text") }
+    std.enc.base64_decode_vec(std.bytes.of_str(text), .Standard) ?? { fail damaged("$key is no base64") }
+}
+
+priv fn opaque_of(x: std.json.Value) -> wire.Opaque fails { Misspoken } { wire.Opaque { format: field(x, "format")?, bytes: bytes(x, "bytes")? } }
+priv fn opaque(v: std.json.Value, key: str) -> wire.Opaque fails { Misspoken } { opaque_of(v.get_view(key) ?? { fail damaged("no $key") })? }
+
+priv fn secret(v: std.json.Value) -> Option<wire.Secret> fails { Misspoken } {
+    let .Some(_) = word(v, "proof") else { return .None }
+    let given = bytes(v, "proof")?
+    if given.len() != 32 { fail damaged("the proof is not 32 bytes") }
+    let all: [u8; 32] = [0; 32]
+    for i in 0..32u64 { all[i] = given[i] }
+    .Some(wire.Secret { bytes: all })
+}

@@ -1,0 +1,146 @@
+/// `phux audit`.
+namespace phux.audit
+
+/// Read and verify this host's signed audit log
+///
+/// The server appends one signed, hash-chained record per security-relevant event to `audit/audit.jsonl` in the state
+/// directory. `tail` prints the newest records; `verify` checks the chain and every signature. Both work with no
+/// server running.
+@derive(phux.Family, Copy)
+@phux.Family(name: "audit", heading: "Maintain", order: 122, alone: true,
+    examples: "phux audit tail\nphux audit verify")
+pub enum Audit { Tail(Tail), Verify(Verify) }
+
+/// Print the newest records, oldest first
+@derive(phux.Verb, Copy)
+@phux.Verb(name: "tail")
+pub struct Tail {
+    /// How many records to print; 20 when omitted.
+    @phux.Verb(flag: "-n, --lines", value: "NUM")
+    pub lines: Option<u32>,
+    /// Keep printing records as the server appends them.
+    @phux.Verb(flag: "-f, --follow")
+    pub follow: bool,
+    /// Only records with this seq or later.
+    @phux.Verb(flag: "--since-seq", value: "SEQ")
+    pub since_seq: Option<u64>,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Record>,
+}
+
+/// Check the hash chain and every signature; exits 1 at the first bad record and names its seq
+@derive(phux.Verb, Copy)
+@phux.Verb(name: "verify")
+pub struct Verify {
+    @phux.Verb(with: true)
+    pub json: phux.Json<Verdict>,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Verdict {
+    pub schema_version: u32 = 1,
+    pub ok: bool,
+    pub dir: str,
+    pub records: u64,
+    pub first_seq: Option<u64>,
+    pub last_seq: Option<u64>,
+    pub from_genesis: bool,
+    pub failure: Option<Failure>,
+}
+
+pub fn run(c: Audit, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let socket = if out.socket.is_empty() { place.socket() } else { out.socket.clone() }
+    let dir = folder(socket)
+    match c { .Tail(one) => show(one, dir, mut out)?, .Verify(_) => judge(dir, mut out)? }
+}
+
+/// Where the server at `socket` keeps its log: beside its store, or for one of 1.x in the state folder.
+pub fn folder(socket: str) -> str needs { std.sys.Env, std.sys.Process, std.sys.Fs } {
+    if place.is_line_one(socket) { "${place.state_dir()}/audit" } else { "${place.store(socket)}/audit" }
+}
+
+priv fn show(c: Tail, dir: str, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let since = c.since_seq ?? 0
+    let all = try { tail(dir, (c.lines ?? 20).to_u64(), since)? } catch { e =>
+        fail phux.refused("cli_error", "audit: cannot read ${dir}: ${phux.line.in_words(e)}", "the server writes it from its first connection; `phux server` starts one", 1)
+    }
+    for r in all { out.line(r.told(out.json)) }
+    if c.follow { follow(dir, since, mut out) }
+    0
+}
+
+priv fn Record.told(r: Record, json: bool) -> str {
+    if json { return std.json.encode(r) }
+    let actor = (r.actor.credential ?? r.actor.transport).clone()
+    if r.kind == "command.summary" && r.count() is .Some(n) {
+        actor = if r.client() is .Some(name) { "${actor} (${name}, x${n})" } else { "${actor} (x${n})" }
+    }
+    let seq = "${r.seq}"
+    "${" ".repeat(6 - std.num.min(6, seq.len()))}${seq}  ${r.ts}  ${wide(r.kind, 18)}  ${wide(r.outcome, 8)}  ${wide(r.action, 22)}  ${wide(r.target ?? "-", 24)}  ${actor}"
+}
+
+priv fn Record.count(r: Record) -> Option<u64> {
+    let v = r.detail.get("count") ?? { return .None }
+    let n: Option<u64> = try std.json.decode<u64>(std.json.encode(v))
+    n
+}
+
+priv fn Record.client(r: Record) -> Option<str> {
+    match try r.detail.get("client") { .Ok(.Str { value }) => .Some(value.clone()), _ => .None }
+}
+
+priv fn wide(text: str, to: u64) -> str { "${text}${" ".repeat(to - std.num.min(to, phux.scalars(text).len()))}" }
+
+/// Prints what is appended until somebody ends it. What is left of a file that was put away comes first.
+priv fn follow(dir: str, since: u64, mut out: phux.Out) needs { phux.Io } {
+    let live = "${dir}/${LOG}"
+    let (inode, at): (u64, u64) = match try place.at_end(live) { .Ok(s) => (s.inode, s.len), .Err(_) => (0, 0) }
+    while !out.closed {
+        std.sys.Clock.sleep(std.time.millis(500))
+        let now = place.at_end(live) ?? { continue }
+        if now.inode != inode {
+            let _ = more("${live}.1", at, since, mut out)
+            inode = now.inode
+            at = 0
+        }
+        if now.len < at { at = 0 }
+        at = more(live, at, since, mut out)
+    }
+}
+
+/// Prints the whole lines after `at`, and says where they end.
+priv fn more(path: str, at: u64, since: u64, mut out: phux.Out) -> u64 needs { phux.Io } {
+    let bytes = std.sys.Fs.read(path) ?? { return at }
+    let end = bytes.len()
+    while end > at && bytes[end - 1] != 10 { end -= 1 }
+    if end <= at { return at }
+    let new = bytes[at..end]
+    for (from, to) in lines(new) { if record(new[from..to]) is .Some(r) && r.seq >= since { out.line(r.told(out.json)) } }
+    end
+}
+
+priv fn judge(dir: str, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let done = try { verify(dir)? } catch { no => {
+        let why = "cannot verify the audit log in ${dir}: ${no.why}"
+        if out.json { fail phux.refused("io", why, "the server writes the log and its key on start; `phux doctor` names it", 1) }
+        fail phux.refused("io", "audit: ${why}", "", 1)
+    } }
+    let exit: u8 = if done.failure is .None { 0 } else { 1 }
+    if out.json {
+        out.answer(Verdict {
+            ok: exit == 0, dir: dir.clone(), records: done.records, first_seq: done.first_seq, last_seq: done.last_seq, from_genesis: done.from_genesis,
+            failure: done.failure.clone(),
+        })
+        return exit
+    }
+    if done.failure is .Some(f) {
+        out.say(.Error, "audit: verification failed at seq ${if f.seq is .Some(n) { "${n}" } else { "?" }} (${f.file}:${f.line}): ${f.reason}")
+        if done.records > 0 { out.say(.Info, "${done.records} earlier record(s) verified") }
+        return exit
+    }
+    let range = "no records yet"
+    if done.first_seq is .Some(a) && done.last_seq is .Some(b) { range = "seq ${a}..=${b}" }
+    let rest = if done.from_genesis || done.records == 0 { "" } else { "; older records were rotated away" }
+    out.say(.Ok, "audit: ${done.records} record(s) verified (${range})${rest}")
+    exit
+}

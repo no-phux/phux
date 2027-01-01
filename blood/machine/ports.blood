@@ -1,0 +1,41 @@
+/// The TCP ports that a program, or one that it started, listens on. The system is asked each time, and no tool is run.
+namespace machine
+
+@derive(std.Json, Eq, Show)
+pub struct Port { pub port: u16, pub address: str, pub family: str, pub pid: i32 }
+@derive(std.Json, Eq, Show)
+pub struct Ports { pub ports: Vec<Port> = [] }
+/// There are more than these.
+@derive(std.Json)
+priv struct ManyPorts { ports: Vec<Port>, more: bool }
+
+pub const PORTS: str = "terminal.ports/1"
+priv const MOST_PORTS: u64 = 64
+
+/// None if that can't be known of the program itself. One of its own that can't be looked at is left out.
+pub fn ports_of(root: i32) -> Option<Vec<Port>> needs { std.sys.Fs, Libproc } {
+    if root <= 0 { return .None }
+    let tree = tree_of(root)
+    if std.os.target() is .MacOs { mac_ports(tree) } else { linux_ports(tree) }
+}
+
+/// Each once, for the lowest process that has it.
+priv fn sorted(move all: Vec<Port>) -> Vec<Port> {
+    all.sort_by_key({ one => (one.port, one.family.clone(), address_key(one.address), one.pid) })
+    let out: Vec<Port> = []
+    for one in move all {
+        let is_there = !out.is_empty() && out[out.len() - 1].port == one.port && out[out.len() - 1].family == one.family && out[out.len() - 1].address == one.address
+        if !is_there { out.push(move one) }
+    }
+    out
+}
+
+/// By its numbers and not by how it is written.
+priv fn address_key(address: str) -> Vec<u8> { match std.sys.IpAddr.parse(address) ?? { return [] } { .V4(ip) => ip.octets().to_vec(), .V6(ip) => ip.octets().to_vec() } }
+
+pub fn said_ports(move found: Vec<Port>) -> Said {
+    let ports = sorted(move found)
+    if ports.len() <= MOST_PORTS { return Said { format: PORTS, bytes: std.bytes.of_str(std.json.encode(Ports { ports })) } }
+    ports.truncate(MOST_PORTS)
+    Said { format: PORTS, bytes: std.bytes.of_str(std.json.encode(ManyPorts { ports, more: true })) }
+}

@@ -1,0 +1,281 @@
+/// `phux config check`: everything that is wrong in a config, each with its key and the file that says it.
+namespace config
+
+priv const MOST_FINDINGS: u64 = 64
+
+@derive(Copy, std.Eq)
+pub enum Fault { UnknownKey, BadValue, BadChord, UnknownName, DeadAction, NoEffect }
+
+pub fn Fault.label(f: Fault) -> str {
+    match f {
+        .UnknownKey => "unknown key", .BadValue => "bad value", .BadChord => "bad chord",
+        .UnknownName => "unknown name", .DeadAction => "dead action", .NoEffect => "no effect",
+    }
+}
+
+pub struct Finding {
+    pub path: str,
+    pub fault: Fault,
+    pub message: str,
+    /// The layer that said it, where that is known.
+    pub layer: Option<u64>,
+    /// The config is read all the same.
+    pub is_warning: bool = false,
+}
+
+pub struct Report {
+    pub findings: Vec<Finding> = [],
+    /// There were more.
+    pub is_cut: bool = false,
+    pub joined: Joined,
+}
+
+pub fn Report.is_ok(r: Report) -> bool { !r.findings.any({ f => !f.is_warning }) }
+
+pub fn Report.file(r: Report, f: Finding) -> str { r.joined.file(f.layer) }
+
+/// Checks `text`, which stands in `path`. It fails where nothing can be told key by key, as with broken TOML.
+/// `themes` are those of the plugins that are on.
+pub fn check(text: str, path: str, themes: Vec<PluginTheme>) -> Report needs { std.sys.Fs, std.sys.Env } fails { Trouble } {
+    let (joined, _) = read_over(text, path, Limits {})?
+    let r = Report { joined }
+    let value = r.peel() ?? { return r }
+    let config = config_of(value)
+    r.look_at(config, themes)
+    r.tell_retired(value)
+    if r.findings.len() > MOST_FINDINGS { r.findings.truncate(MOST_FINDINGS); r.is_cut = true }
+    r
+}
+
+priv fn Report.add(mut r: Report, path: str, fault: Fault, message: str) {
+    r.findings.push(Finding { path: path.clone(), fault, message: message.clone(), layer: r.joined.layer_of(path) })
+}
+
+priv fn Report.warn(mut r: Report, path: str, fault: Fault, message: str) {
+    r.add(path, fault, message)
+    r.findings[r.findings.len() - 1].is_warning = true
+}
+
+/// Takes one wrong key after the other out until the rest fits. Nothing when one of them can not be taken out: what
+/// is wrong within a list would be found again for ever.
+priv fn Report.peel(mut r: Report) -> Option<toml.Value> {
+    let value = r.joined.value.clone()
+    let shape = Setting.shape<Config>()
+    loop {
+        let wrong = first_misfit(value, shape, []) ?? { return .Some(value) }
+        let fault: Fault = if wrong.is_unknown { .UnknownKey } else { .BadValue }
+        let path = path_text(wrong.path)
+        value = without_steps(value, wrong.path) ?? {
+            r.findings.push(Finding { path, fault, message: wrong.message, layer: .None })
+            return .None
+        }
+        r.add(path, fault, wrong.message)
+        if r.findings.len() >= MOST_FINDINGS { r.is_cut = true; return .None }
+    }
+}
+
+priv fn without_steps(value: toml.Value, steps: Vec<Step>) -> Option<toml.Value> {
+    let keys: Vec<str> = [if step is .Key(key) { key.clone() } else { "" } for step in steps]
+    for step in steps { if step is .Item(_) { return .None } }
+    if keys.is_empty() { .None } else { without_at(value, keys) }
+}
+
+priv fn Report.look_at(mut r: Report, c: Config, themes: Vec<PluginTheme>) needs { std.sys.Fs, std.sys.Env } {
+    r.look_at_limits(c.defaults)
+    r.look_at_switches(c)
+    r.look_at_keys(c.keybindings)
+    for (event, hooks) in c.hooks.all { r.look_at_hooks(event, hooks) }
+    r.look_at_widgets("status.left", c.status.left)
+    r.look_at_widgets("status.center", c.status.center)
+    r.look_at_widgets("status.right", c.status.right)
+    r.look_at_theme(c.theme, themes)
+    if c.browser.certificate_fault() is .Some(why) { r.add("browser.certificate", .BadValue, why) }
+}
+
+/// Why more than this is not taken. The numbers are beside the keys.
+priv fn why_no_more(key: str) -> str {
+    match key {
+        "history-bytes" => " bytes (64 MiB); retained history is held resident per pane for the life of the session, so a larger value is memory the server will not spend",
+        "agent-log-bytes" => " bytes (64 MiB); a session's retained records are replayed in full on every attach to its stream, so a larger value buys a transcript nobody waits out",
+        "approval-max-pending" => "; each pending approval keeps its command and a record in the server's metadata",
+        _ => "",
+    }
+}
+
+priv fn whole_at(said: std.json.Value, key: str) -> Option<i64> {
+    let held = said.get(key) ?? { return .None }
+    let .Number { value } = held else { return .None }
+    try std.num.parse_i64(value.text)
+}
+
+priv fn Report.look_at_limits(mut r: Report, d: DefaultsConfig) {
+    let .Table(table) = Setting.shape<DefaultsConfig>() else { return }
+    let said = Setting.write(d)
+    for key in table.keys {
+        let n = whole_at(said, key.name) ?? { continue }
+        let path = "defaults.${key.name}"
+        if key.low > 0 {
+            if n < key.low || n > key.high {
+                r.add(path, .BadValue, "${n} is outside ${key.low}..=${key.high}: a held action must stay visible long enough to be decided, and an approval is never a standing grant")
+            }
+        } else if key.high > 0 && n > key.high {
+            r.add(path, .BadValue, "${n} exceeds the accepted maximum of ${key.high}${why_no_more(key.name)}")
+        }
+    }
+}
+
+/// Labs and the plugins that come with phux: a name that it does not have may be one of a newer phux, and a file may
+/// have it. An error would keep a person from going back to this one.
+priv fn Report.look_at_switches(mut r: Report, c: Config) {
+    let labs: Vec<str> = [l.id.clone() for l in LABS]
+    for (id, _) in c.labs.rest.all {
+        if lab(id) is .Some(_) || retired_at("labs.${id}") is .Some(_) { continue }
+        r.warn("labs.${id}", .UnknownName, "no lab is called `${id}`${suggestion(id, labs)}; it does nothing (phux config labs lists them)")
+    }
+    let plugins: Vec<str> = [p.clone() for p in OWN_PLUGINS]
+    for (name, _) in c.builtin_plugins.all {
+        if plugins.contains(name) { continue }
+        r.warn("builtin-plugins.${name}", .UnknownName, "phux ships no built-in plugin called `${name}`${suggestion(name, plugins)}; it does nothing (built-ins: ${std.text.join(plugins, ", ")})")
+    }
+}
+
+priv fn Report.look_at_keys(mut r: Report, k: KeybindingsConfig) {
+    if key_fault(k.prefix) is .Some(why) { r.add("keybindings.prefix", .BadChord, why) }
+    r.look_at_bindings("keybindings.global", k.global)
+    r.look_at_bindings("keybindings.prefix-table", k.prefix_table)
+    for (name, table) in k.modes.all { r.look_at_bindings(child_path("keybindings.modes", name), table) }
+    for (name, _) in k.mode_options.all {
+        if k.modes.get(name) is .Some(_) { continue }
+        r.add(child_path("keybindings.mode-options", name), .UnknownName, "options for key mode `${name}`, which no [keybindings.modes.${name}] table defines")
+    }
+    for t in key_troubles(k) {
+        let fault: Fault = match t.fault { .Ambiguous => .BadChord, .Mode => .BadValue, .NoMode => .UnknownName }
+        r.add(t.path, fault, t.message)
+    }
+}
+
+priv fn key_fault(chord: str) -> Option<str> { try { let _ = parse_chord(chord)?; .None } catch { BadKey { why } => .Some(why) } }
+
+priv fn Report.look_at_bindings(mut r: Report, table: str, bindings: Named<Action>) {
+    for (binding, action) in bindings.all {
+        let path = child_path(table, binding)
+        let wrong: Option<str> = try { let _ = parse_chords(binding)?; .None } catch { BadKey { why } => .Some(why) }
+        if wrong is .Some(why) { r.add(path, .BadChord, why) }
+        if is_action(action.name) { continue }
+        let meant = if suggested_action(action.name) is .Some(hit) { " (did you mean `${hit}`?)" } else { "" }
+        r.add(path, .UnknownName, "unknown action `${action.name}`${meant}")
+    }
+}
+
+/// A hook for what never happens, with a condition that never holds or with nothing to run would be quiet for ever.
+priv fn Report.look_at_hooks(mut r: Report, event: str, hooks: Vec<HookEntry>) {
+    let table = child_path("hooks", event)
+    let facts = hook_facts(event)
+    if facts.is_empty() {
+        let names: Vec<str> = [name.clone() for (name, _) in HOOK_EVENTS]
+        r.add(table, .UnknownName, "unknown hook event `${event}`${suggestion(event, names)}; these entries will never fire")
+        return
+    }
+    for i in 0..hooks.len() {
+        let layer = r.joined.layer_of_part(table, i)
+        for (key, _) in hooks[i].when.all {
+            let base = if key.ends_with("-startswith") { key[..key.len() - "-startswith".len()].clone() } else { key.clone() }
+            if facts.contains(base) { continue }
+            let message = "unknown when key `${key}`: this clause can never match; `${event}` context keys are ${std.text.join(facts, ", ")}${suggestion(base, facts)}"
+            r.findings.push(Finding { path: child_path("${table}[${i}].when", key), fault: .UnknownName, message, layer })
+        }
+        if dead_action(hooks[i].action) is .Some(message) { r.findings.push(Finding { path: "${table}[${i}].action", fault: .DeadAction, message, layer }) }
+    }
+}
+
+/// What the server tells a hook for `event`, or nothing when there is no such event.
+pub fn hook_facts(event: str) -> Vec<str> {
+    for (name, facts) in HOOK_EVENTS { if name == event { return [fact.clone() for fact in facts.split(" ")] } }
+    []
+}
+
+/// Whether the server can run it.
+pub fn Action.runs(a: Action) -> bool {
+    if a.name != "run" { return false }
+    match a.arg("command") {
+        .Some(.Str(line)) => !line.trim().is_empty(),
+        .Some(.Array(words)) => !words.is_empty() && !words.any({ w => !(w is .Str(_)) }),
+        _ => false,
+    }
+}
+
+priv fn dead_action(a: Action) -> Option<str> {
+    if a.name == "noop" || a.runs() { return .None }
+    .Some(if a.name == "run" {
+        "`run` action has no usable `command` (need a non-blank string or a non-empty array of strings); a match consumes the event and runs nothing"
+    } else { "action `${a.name}` never executes server-side (only `run` does; `noop` is the deliberate no-op); a match still consumes the event" })
+}
+
+priv fn Report.look_at_widgets(mut r: Report, slot: str, widgets: Vec<Widget>) {
+    let kinds: Vec<str> = [kind.clone() for kind in WIDGETS]
+    for i in 0..widgets.len() {
+        let w = widgets[i].clone()
+        let (fault, message): (Fault, str) = if !kinds.contains(w.kind) { (.UnknownName, "unknown widget kind `${w.kind}`${suggestion(w.kind, kinds)}") } else {
+            (.BadValue, widget_fault(w) ?? { continue })
+        }
+        r.findings.push(Finding { path: "${slot}[${i}]", fault, message, layer: r.joined.layer_of_part(slot, i) })
+    }
+}
+
+priv fn Report.look_at_theme(mut r: Report, theme: ThemeConfig, themes: Vec<PluginTheme>) needs { std.sys.Fs, std.sys.Env } {
+    let names: Vec<str> = [slot.name.clone() for slot in SLOTS]
+    for (key, color) in theme.rest.all {
+        if key == "name" || key == "file" { continue }
+        let path = child_path("theme", key)
+        if !is_slot(key) { r.add(path, .UnknownName, "unknown theme slot `${key}`${suggestion(key, names)}; the override is ignored") } else if !is_color(color) {
+            r.add(path, .BadValue, "`${color}` is not a colour (use a name like `cyan`, an index 0-255, or `#rrggbb`); the slot keeps its default")
+        }
+    }
+    try { if theme_file(theme, themes)? is .Some(file) { let _ = colors_at(file)? } } catch {
+        NoTheme { why, is_unknown } => r.add(if theme.rest.get("file") is .Some(_) { "theme.file" } else { "theme.name" }, if is_unknown { .UnknownName } else { .BadValue }, why),
+    }
+}
+
+priv fn Report.tell_retired(mut r: Report, value: toml.Value) {
+    r.tell_shares(value)
+    for one in RETIRED {
+        let layer = r.joined.set_retired(one) ?? { continue }
+        // What is wrong with it was said, and that is to be mended first.
+        if r.findings.any({ f => f.path == one.key }) { continue }
+        r.findings.push(Finding { path: one.key.clone(), fault: .NoEffect, message: one.message(), layer: .Some(layer), is_warning: true })
+    }
+}
+
+/// Every folder that 1.x shared, as the line that shares it again.
+priv fn Report.tell_shares(mut r: Report, value: toml.Value) {
+    let share = value.get_table("share") ?? { return }
+    if share.get_bool("enabled") is .Some(false) { return }
+    let .Some(.Array(entries)) = held_at(share, ["entries"]) else { return }
+    let more = ""
+    if held_at(share, ["excludes"]) is .Some(.Array(names)) {
+        for name in names {
+            let said = config.internal.said(name)
+            while said.ends_with("/") { said = said[..said.len() - 1].clone() }
+            if !has_word(".git .env node_modules .venv target", said) { more.push(" --leave-out ${shell_word(said)}") }
+        }
+    }
+    for i in 0..entries.len() {
+        let path = entries[i].get_str("path") ?? { continue }
+        if path.is_empty() { continue }
+        let line = "phux share create ${shell_word(path)} --name ${shell_word(entries[i].get_str("name") ?? "")}${more}"
+        r.findings.push(Finding {
+            path: "share.entries[${i}]", fault: .NoEffect, message: "not shared by a phux 2.0 server; to share it again: ${line}",
+            layer: r.joined.layer_of_part("share.entries", i), is_warning: true,
+        })
+    }
+}
+
+priv fn has_word(words: str, word: str) -> bool { words.split(" ").any({ w => w == word }) }
+
+/// `word` as a shell reads it back. `~/` stays what it is.
+priv fn shell_word(word: str) -> str {
+    let (home, rest): (str, str) = if word.starts_with("~/") { ("~/", word[2..].clone()) } else { ("", word.clone()) }
+    let is_plain = !rest.is_empty()
+    for i in 0..rest.len() { if !std.text.is_ascii_alnum(rest.byte(i)) && !has_byte("/._-+:@%", rest.byte(i)) { is_plain = false } }
+    if is_plain { word.clone() } else { "${home}'${rest.replace("'", "'\\''")}'" }
+}

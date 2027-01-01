@@ -1,0 +1,100 @@
+/// What a commit changed for one viewer: its rows before and after, compared.
+namespace edge
+
+/// The events of a commit for one viewer, in the order in which they go out.
+pub fn Commit.events(c: Commit, live: Live, f: Followed, v: Viewer) -> Vec<server.EventSent> {
+    let operation: Option<wire.OperationId> = if c.ask is .Op(_) { .Some(c.done.operation) } else { .None }
+    let (tabs, blocks) = touched(c, f)
+    let out: Vec<server.EventSent> = []
+    let numbers: Vec<(wire.SessionKey, Number)> = [(s.0, .View(s.1)) for s in c.sessions()]
+    for one in f.relinked { if one.live is .Some(n) { numbers.push((one.session, .Live(n))) } }
+    for (session, number) in numbers {
+        let .Some(changes) = c.changes(session, tabs, blocks, v) else { continue }
+        let changes = changes.clone()
+        let gone: Vec<wire.Change> = []
+        for (from, departed) in f.departed {
+            if from == session && v.block(c.done.before, departed.block.key, session) is .Some(_) { gone.push(block_gone(departed, v)) }
+        }
+        // A session that is gone goes last.
+        if v.session(c.after, session) is .None { let last = changes.clone(); changes = gone; gone = last }
+        changes.append_move(gone)
+        out.append_move(group(c.after, .Some(session), number, changes, operation))
+    }
+    out.append_move(f.renamed(c.after, live, v, operation))
+    out.append_move(f.news.events(c.after, live, v, operation))
+    for one in f.entered {
+        if v.session(c.after, one.session) is .None { continue }
+        let changes: Vec<wire.Change> = []
+        for key in one.blocks {
+            if v.block(c.done.before, key, one.session) is .Some(_) || !v.knows(c.after, key) { continue }
+            if live.blocks.get_view(key) is .Some(now) { for change in now.all(key) { if told(change, c.after, v) is .Some(said) { changes.push(said.clone()) } } }
+        }
+        out.append_move(group(c.after, .Some(one.session), .Live(one.live), changes, operation))
+    }
+    out.append_move(f.missed(c.after, live, v))
+    out
+}
+
+/// None if this viewer saw nothing of the session before, and sees nothing now.
+pub fn Commit.changes(c: Commit, key: wire.SessionKey, tabs: Vec<wire.TabKey>, blocks: Vec<wire.BlockKey>, v: Viewer) -> Option<Vec<wire.Change>> {
+    let (old, new) = (v.session(c.done.before, key), v.session(c.after, key))
+    let .Some(row) = new else { return if old is .Some(_) { .Some([.SessionGone]) } else { .None } }
+    let out: Vec<wire.Change> = []
+    let same = if old is .Some(o) { wire.Session { r#view: row.r#view, ..o.clone() } == row } else { false }
+    if !same { out.push(.Session(row.clone())) }
+    for block in blocks {
+        let (a, b) = (v.block(c.done.before, block, key), v.block(c.after, block, key))
+        if b is .Some(now) { if a != b { out.push(.Block(now.clone())) }; continue }
+        // One that left says so with the reason, below.
+        let stays = if c.after.blocks.get_view(block) is .Some(now) { now.session == key } else { false }
+        if a is .Some(_) && stays { out.push(.BlockGone(wire.ChangeBlockGone { block })) }
+    }
+    for tab in tabs {
+        let (a, b) = (v.tab(c.done.before, tab, key), v.tab(c.after, tab, key))
+        if b is .Some(now) { if a != b { out.push(.Tab(now.clone())) } } else if a is .Some(_) { out.push(.TabGone(wire.ChangeTabGone { tab })) }
+    }
+    let (had, has) = (v.closes(c.done.before, key), v.closes(c.after, key))
+    for close in has { if !had.contains(close) { out.push(.Closing(close.clone())) } }
+    for close in had {
+        if has.any({ one => one.close == close.close }) { continue }
+        out.push(.ClosingOver(wire.ChangeClosingOver { close: close.close, undone: !c.done.happened.contains(.CloseLanded(close.close)) }))
+    }
+    .Some(out)
+}
+
+priv fn block_gone(d: Departed, v: Viewer) -> wire.Change { .BlockGone(wire.ChangeBlockGone { block: d.block.key, left: .Some(left(d, v)) }) }
+
+/// Tabs and blocks that may look different now.
+priv fn touched(c: Commit, f: Followed) -> (Vec<wire.TabKey>, Vec<wire.BlockKey>) {
+    let (tabs, blocks) = (std.BTreeSet.new<wire.TabKey>(), std.BTreeSet.new<wire.BlockKey>())
+    for delta in c.done.deltas { match delta { .PutTab(row) => { tabs.insert(row.key) }, .DropTab(key) => { tabs.insert(key) }, _ => {} } }
+    for block in c.blocks() {
+        blocks.insert(block)
+        if c.done.before.tab_of(block) is .Some(tab) { tabs.insert(tab) }
+        if c.after.tab_of(block) is .Some(tab) { tabs.insert(tab) }
+    }
+    for one in f.relinked { for block in one.blocks { blocks.insert(block) } }
+    (tabs.to_vec_cloned(), blocks.to_vec_cloned())
+}
+
+/// What lost its name in the lists of what left.
+pub fn Followed.renamed(f: Followed, m: state.Model, live: Live, v: Viewer, operation: Option<wire.OperationId>) -> Vec<server.EventSent> {
+    let out: Vec<server.EventSent> = []
+    for one in f.nameless {
+        if !m.sessions.contains(one.session) || !v.sees_session(one.session) { continue }
+        let changes: Vec<wire.Change> = [block_gone(d, v) for d in live.left_for(one.session, v) if one.lost.contains(d.order)]
+        out.append_move(group(m, .Some(one.session), .Live(one.live), changes, operation))
+    }
+    out
+}
+
+/// A viewer whose list still has what is forgotten has to read the session anew.
+pub fn Followed.missed(f: Followed, m: state.Model, live: Live, v: Viewer) -> Vec<server.EventSent> {
+    let sessions = std.BTreeSet.new<wire.SessionKey>()
+    for (session, old) in f.forgotten {
+        if !v.sees_session(session) || !v.sees_row(old.block) || !m.sessions.contains(session) { continue }
+        let newer = live.left_for(session, v).filter { d => d.order > old.order }
+        if newer.len() < MAX_LEFT { sessions.insert(session) }
+    }
+    [server.EventSent { host: m.host, session: .Some(s), event: wire.Event { change: .Known(.Missed) } } for s in sessions.to_vec_cloned()]
+}

@@ -1,0 +1,15 @@
+/// `lua`: what people and plugins write in Lua 5.1, and the table `rex` that it talks to phux through (docs/lua.md).
+/// Only a process of its own runs it, `phux lua …`, and never the server.
+Package {
+    name: "lua"
+    version: "0.1.0"
+    deps: [Dep { name: "config", caps: [.Fs, .Env, .Process] }]
+    caps: [.Fs, .Env, .Process, .Clock]
+    test_caps: [.Fs, .Env, .Process, .Clock]
+    ffi: Ffi {
+        symbols: ["phux_lua_*"]
+        // `bun tools/main.ts blood-store` puts Lua into vendor/, as `.config/lua.json` says.
+        common: Link { c_sources: ["lua.c", "vm.c"], c_flags: ["-std=gnu23", "-O2", "-w"] }
+        linux: Link { libs: ["m"], ld_flags: ["-pthread"] }
+    }
+}

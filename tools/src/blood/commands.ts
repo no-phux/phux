@@ -1,3 +1,4 @@
+import { check as checkEdge, plan as planEdge, take as takeEdge } from "./edge-build.ts";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { required, UsageError, type Command } from "../lib/command.ts";
@@ -12,7 +13,7 @@ import { main as chooseLanes } from "./lanes.ts";
 import { busy, sum, write } from "./proof.ts";
 import { built } from "./built.ts";
 import { isCarried, put, take } from "./carried.ts";
-import { keep as keepPhux, take as takePhux, takeCompiler, takeTests } from "./same-rust.ts";
+import { takeCompiler, takeTests } from "./same-rust.ts";
 import { check as checkArchive } from "./test-archive.ts";
 import { liveCheck } from "./live.ts";
 import { pointerCheck } from "./live-pointer.ts";
@@ -33,9 +34,12 @@ import { exitCheck } from "./outer-exits.ts";
 import { packedServerCheck } from "./packed-server.ts";
 import { sizeCheck } from "./size.ts";
 import { packedCheck } from "./packed.ts";
+import { screensCheck } from "./screens.ts";
 import { allCheck, upgradesCheck } from "./upgrades.ts";
 import { check } from "./run.ts";
-import { judge } from "./judge.ts";
+import { judges } from "./judge-commands.ts";
+import { wordsCheck } from "./words.ts";
+import { store } from "./store.ts";
 import { wire } from "./wire.ts";
 
 export const commands: Record<string, Command> = {
@@ -74,7 +78,7 @@ export const commands: Record<string, Command> = {
     summary: "Lint phux's own Blood; any finding fails, advice too",
     usage: "[--written] [FILE...]",
     help:
-      "Without FILE all of blood/{client,desktop,dev,engine,model,wire}. Findings from before this gate\n" +
+      "Without FILE all of blood/{client,config,desktop,dev,engine,model,store,wire}. Findings from before this gate\n" +
       "stand in blood/lint-known.json, which it lowers and never raises. --written is for the hook of an\n" +
       "agent: one FILE, or the hook's JSON on stdin. It is silent unless there are findings, exit 2.",
     async run(args) {
@@ -91,6 +95,12 @@ export const commands: Record<string, Command> = {
       const options = { check: { type: "boolean", default: false } } as const;
       return wire(parseArgs({ args, options }).values.check);
     },
+  },
+  "blood-store": {
+    summary: "Build and test the server's store in Blood (blood/store)",
+    usage: "build store.main -o FILE | check | test . | prove",
+    help: "First it fetches SQLite and Lua as .config/sqlite.json and .config/lua.json pin them. `prove` holds the store against the Rust one: each opens what the other wrote, whole, damaged, and after a kill. Everything else goes to the compiler, whose paths are relative to blood/store.",
+    run: (args) => store(args),
   },
   "desk-patches": {
     summary: "Check that phux's patches (blood/desktop/patches) fit Blood",
@@ -149,7 +159,7 @@ export const commands: Record<string, Command> = {
   "blood-lanes": {
     summary: "Choose blood.yml's jobs by what changed since its last green commit (CI).",
     usage: "BRANCH [--everything] [--x86] [--released] [--only NAMES]",
-    help: "--x86: only phux's tests on x86_64, unless they have passed on these files. --released says that this run builds the release archives, which need the engine. NAMES are of pool, client, desktop, rune and rest, with spaces.",
+    help: "--x86: only phux's tests on x86_64, unless they have passed on these files. --released says that this run builds the release archives, which need the engine. NAMES are of pool, client, judge, desktop, rune and rest or a part of it, with spaces, and all of them run. With `changed` among them, those that the change needs.",
     run(args) {
       const { values, positionals } = parseArgs({
         args,
@@ -195,22 +205,24 @@ export const commands: Record<string, Command> = {
     },
   },
   "blood-same-rust": {
-    summary: "Make phux of one that an earlier commit compiled from the same Rust (CI).",
-    usage: "take TARGET PHUX CLIENT PAGE | keep TARGET | tests CPU FILE [TARGETS E2E]",
-    help: "take looks for a green package run whose commit is on origin/main, and puts CLIENT, PAGE (`phux.page` of `web-app build`) and this commit's name into its phux. Output `run` names it, and is empty when phux is to be compiled. keep says in output `name` what the artifact of a compiled one has to be called. tests takes the archive of all compiled tests to FILE in the same way, if TARGETS (as PHUX_UNIT_TARGETS) and with E2E `true` the end-to-end tests are in it.",
-    run([action, target, phux, client = "", last]) {
-      const cpu = required(target, "TARGET");
-      if (action === "keep") return keepPhux(cpu);
-      if (action === "tests")
-        return takeTests(cpu, required(phux, "FILE"), client, last === "true");
-      if (action === "take")
-        return takePhux(
-          cpu,
-          required(phux, "PHUX"),
-          required(client, "CLIENT"),
-          required(last, "PAGE"),
-        );
-      throw new UsageError("take, keep or tests");
+    summary: "Take the tests that an earlier commit compiled from the same Rust (CI).",
+    usage: "tests CPU FILE [TARGETS E2E]",
+    help: "It looks for a green package run whose commit is on origin/main, and takes the archive of all compiled tests to FILE, if TARGETS (as PHUX_UNIT_TARGETS) and with E2E `true` the end-to-end tests are in it. Output `run` names that run, and is empty when they are to be compiled.",
+    run([action, cpu, file, targets = "", e2e]) {
+      if (action !== "tests") throw new UsageError("tests");
+      return takeTests(required(cpu, "CPU"), required(file, "FILE"), targets, e2e === "true");
+    },
+  },
+  "blood-edge": {
+    summary:
+      "Find the phux-edge that a build of phux carries, or say which are to be compiled (CI).",
+    usage: "plan all|linux|macos | take TARGET FILE | check PROGRAM",
+    help: "An edge is the same as long as nothing changed of what goes into it: its crates, the lock file, the compiler and what builds it. It comes from this run, or from a green package run whose commit is on origin/main. plan says in output `missing` which systems have none, each with the name that its artifact has to get. take fails when there is none. check reads what cargo wrote beside a compiled one, and fails if it was made of a file that does not count.",
+    run([action, what, file]) {
+      if (action === "plan") return planEdge(required(what, "HOSTS"));
+      if (action === "take") return takeEdge(required(what, "TARGET"), required(file, "FILE"));
+      if (action === "check") return checkEdge(required(what, "PROGRAM"));
+      throw new UsageError("plan, take or check");
     },
   },
   "blood-test-archive": {
@@ -229,12 +241,38 @@ export const commands: Record<string, Command> = {
     },
   },
   "blood-carried": {
-    summary: "Take the terminal client or the page of phux web out of a built phux, or put one in",
-    usage: "take|put client|page PHUX FILE",
+    summary: "Take the edge or the page of phux web out of a built phux, or put one in",
+    usage: "take|put edge|page PHUX FILE",
     run([verb, what = "", phux, file]) {
-      if (verb !== "take" && verb !== "put") throw new UsageError(`unknown verb ${verb ?? ""}`);
-      if (!isCarried(what)) throw new UsageError("client or page");
+      if (verb !== "take" && verb !== "put") throw new UsageError("take or put");
+      if (!isCarried(what)) throw new UsageError("edge or page");
       return (verb === "take" ? take : put)(what, required(phux, "PHUX"), required(file, "FILE"));
+    },
+  },
+  "blood-words": {
+    summary: "Type the words that plugins bring to phux, `phux omarchy` among them",
+    usage: "PHUX",
+    async run(args) {
+      const [phux, ...rest] = args;
+      if (rest.length > 0) throw new UsageError(`unexpected ${rest.join(" ")}`);
+      await wordsCheck(required(phux, "PHUX"), (line) => {
+        console.log(line);
+      });
+      return 0;
+    },
+  },
+  "blood-screens": {
+    summary:
+      "End the programs behind a program's own screen at a bad moment, and look at what is left",
+    usage: "PHUX [SERVER]",
+    help: "Needs sway and dbus-daemon. SERVER is phuxd, where phux does not have it in itself.",
+    async run(args) {
+      const [phux, server, ...rest] = args;
+      if (rest.length > 0) throw new UsageError(`unexpected ${rest.join(" ")}`);
+      await screensCheck(required(phux, "PHUX"), server, (line) => {
+        console.log(line);
+      });
+      return 0;
     },
   },
   "blood-packed": {
@@ -353,21 +391,5 @@ export const commands: Record<string, Command> = {
       return check({ phux, blood }, positionals, Number(values.jobs));
     },
   },
-  "server-judge": {
-    summary: "Run phux's end-to-end tests against another server program",
-    usage: "--server PROGRAM [--listed | FILTER]",
-    help: "The program is started wherever a test would start `phux server`, with its arguments and environment (crates/phux/tests/common/runner.rs). Every test in tools/src/blood/server-judge.toml has to pass. One that passes and is not listed there is named, unless it also passes with a server that does nothing. --listed runs only the listed ones, FILTER (a nextest filterset) only what it selects.",
-    run(args) {
-      const { values, positionals } = parseArgs({
-        args,
-        allowPositionals: true,
-        options: { server: { type: "string" }, listed: { type: "boolean", default: false } },
-      });
-      const [filter, more] = positionals;
-      if (more !== undefined || (values.listed && filter !== undefined))
-        throw new UsageError("name either --listed or one FILTER");
-      const server = resolve(required(values.server, "--server"));
-      return judge(server, values.listed ? "listed" : (filter ?? "all()"));
-    },
-  },
+  ...judges,
 };

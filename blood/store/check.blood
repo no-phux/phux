@@ -1,0 +1,328 @@
+/// Checks a host's records against every rule.
+namespace store
+
+/// Everything that one host's store holds, but for creators' bytes and plugins' data.
+@derive(Eq)
+pub struct Rows {
+    pub host: wire.HostKey,
+    /// The persistent session that work with no other home goes to.
+    pub intake: wire.SessionKey,
+    /// The next number that a block gets.
+    pub next_alias: wire.Alias,
+    pub sessions: Vec<wire.Session> = [],
+    pub tabs: Vec<wire.Tab> = [],
+    pub blocks: Vec<wire.Block> = [],
+    pub closes: Vec<wire.PendingClose> = [],
+    pub owed: Vec<wire.Owed> = [],
+    pub stops: Vec<wire.PendingStop> = [],
+    pub externals: Vec<External> = [],
+    pub receipts: Vec<Receipt> = [],
+}
+
+/// Where each record is in its list.
+priv struct Places {
+    sessions: std.BTreeMap<wire.SessionKey, u64>,
+    tabs: std.BTreeMap<wire.TabKey, u64>,
+    blocks: std.BTreeMap<wire.BlockKey, u64>,
+    externals: std.BTreeMap<Name, u64>,
+}
+
+pub fn Rows.check(rows: Rows) -> Vec<Broken> {
+    let out: Vec<Broken> = []
+    let places = Places { sessions: std.BTreeMap.new(), tabs: std.BTreeMap.new(), blocks: std.BTreeMap.new(), externals: std.BTreeMap.new() }
+    for i in 0..rows.sessions.len() { places.sessions.insert(rows.sessions[i].key, i) }
+    for i in 0..rows.tabs.len() { places.tabs.insert(rows.tabs[i].key, i) }
+    for i in 0..rows.blocks.len() { places.blocks.insert(rows.blocks[i].key, i) }
+    for i in 0..rows.externals.len() { places.externals.insert(rows.externals[i].name(), i) }
+    find_twice(rows.sessions, mut out)
+    find_twice(rows.tabs, mut out)
+    find_twice(rows.blocks, mut out)
+    find_twice(rows.closes, mut out)
+    find_twice(rows.owed, mut out)
+    find_twice(rows.stops, mut out)
+    find_twice(rows.externals, mut out)
+    let c = Checker { rows, at: places, out }
+    c.host()
+    c.sessions()
+    for tab in rows.tabs { c.tab(tab) }
+    c.blocks()
+    c.unique()
+    for close in rows.closes { c.close(close) }
+    for stop in rows.stops { c.stop(stop) }
+    for owed in rows.owed { c.owed(owed) }
+    for external in rows.externals { c.external(external) }
+    let Checker { out, .. } = move c
+    out
+}
+
+priv fn find_twice<T: Row>(all: Vec<T>, mut out: Vec<Broken>) {
+    let seen = std.BTreeSet.new<Name>()
+    for row in all { if !seen.insert(row.name()) { out.push(Broken { name: row.name(), rule: .StoredTwice }) } }
+}
+
+priv struct Checker { rows: view Rows, at: Places, out: Vec<Broken> }
+
+priv fn Checker.when(mut c: Checker, broken: bool, name: Name, move rule: Rule) { if broken { c.out.push(Broken { name: name.clone(), rule }) } }
+
+priv fn Checker.find_session(c: Checker, key: wire.SessionKey) -> Option<view wire.Session> from { c } {
+    let .Some(at) = c.at.sessions.get_cloned(key) else { return .None }
+    .Some(c.rows.sessions[at])
+}
+priv fn Checker.find_tab(c: Checker, key: wire.TabKey) -> Option<view wire.Tab> from { c } {
+    let .Some(at) = c.at.tabs.get_cloned(key) else { return .None }
+    .Some(c.rows.tabs[at])
+}
+priv fn Checker.find_block(c: Checker, key: wire.BlockKey) -> Option<view wire.Block> from { c } {
+    let .Some(at) = c.at.blocks.get_cloned(key) else { return .None }
+    .Some(c.rows.blocks[at])
+}
+
+priv fn Checker.host(mut c: Checker) {
+    let intake = c.rows.intake
+    let (is_there, ends) = if c.find_session(intake) is .Some(session) { (true, session.lifetime == .Ephemeral) } else { (false, false) }
+    c.when(!is_there, .Host, .IntakeMissing(intake))
+    c.when(ends, .Session(intake), .IntakeEphemeral)
+}
+
+priv fn Checker.sessions(mut c: Checker) {
+    // Bound blocks don't count: they are here only while another is.
+    let kept = std.BTreeSet.new<wire.SessionKey>()
+    for block in c.rows.blocks { if block.bound_to is .None { kept.insert(block.session) } }
+    for i in 0..c.rows.sessions.len() {
+        let session = c.rows.sessions[i].clone()
+        let name: Name = .Session(session.key)
+        c.when(session.revision.n == 0, name, .RevisionZero)
+        c.when(!is_name(session.name), name, .BadName)
+        c.when(session.lifetime == .Ephemeral && !kept.contains(session.key), name, .EphemeralEmpty)
+        let seen = std.BTreeSet.new<wire.TabKey>()
+        for key in session.tabs {
+            let own = c.find_tab(key) is .Some(tab) && tab.session == session.key
+            c.when(!own, name, .OrdersOtherTab(key))
+            c.when(!seen.insert(key), name, .OrdersTabTwice(key))
+        }
+    }
+}
+
+priv fn Checker.tab(mut c: Checker, tab: wire.Tab) {
+    let name: Name = .Tab(tab.key)
+    c.when(tab.revision.n == 0, name, .RevisionZero)
+    c.when(tab.name is .Some(said) && !is_name(said), name, .BadName)
+    c.when(depth_of(tab.layout) > MAX_LAYOUT_DEPTH, name, .TooDeep)
+    let (no_session, not_ordered) = match c.find_session(tab.session) {
+        .None => (true, false),
+        .Some(session) => (false, !session.tabs.contains(tab.key)),
+    }
+    c.when(no_session, name, .NoSession(tab.session))
+    c.when(not_ordered, name, .NotOrdered)
+    for key in blocks_in(tab.layout) {
+        let (missing, foreign) = match c.find_block(key) { .None => (true, false), .Some(block) => (false, block.session != tab.session) }
+        c.when(missing, name, .HoldsMissing(key))
+        c.when(foreign, name, .HoldsForeign(key))
+    }
+}
+
+/// Every spot of every block, by the tab it is in: the first is the one that its session orders first.
+priv fn Checker.spots(c: Checker) -> std.BTreeMap<wire.BlockKey, Vec<wire.TabKey>> {
+    let order: Vec<wire.TabKey> = []
+    for session in c.rows.sessions { for key in session.tabs { if c.find_tab(key) is .Some(tab) { if tab.session == session.key { order.push(key) } } } }
+    for tab in c.rows.tabs { order.push(tab.key) }
+    let seen = std.BTreeSet.new<wire.TabKey>()
+    let spots = std.BTreeMap.new<wire.BlockKey, Vec<wire.TabKey>>()
+    for key in order {
+        if !seen.insert(key) { continue }
+        let .Some(tab) = c.find_tab(key) else { continue }
+        for block in blocks_in(tab.layout) {
+            let all = spots.remove(block) ?? []
+            all.push(key)
+            spots.insert(block, move all)
+        }
+    }
+    spots
+}
+
+priv fn Checker.blocks(mut c: Checker) {
+    let spots = c.spots()
+    let loops = Loops { bound: c.loops_of(.Bound), shown: c.loops_of(.Shown), acts_for: c.loops_of(.ActsFor) }
+    for i in 0..c.rows.blocks.len() {
+        let block = c.rows.blocks[i].clone()
+        c.block(block)
+        c.place(block, spots.get_cloned(block.key) ?? [])
+        c.creator(block, loops)
+        c.binding(block, loops)
+    }
+}
+
+priv fn Checker.block(mut c: Checker, block: wire.Block) {
+    let name: Name = .Block(block.key)
+    c.when(block.revision.n == 0, name, .RevisionZero)
+    c.when(block.name is .Some(said) && !is_name(said), name, .BadName)
+    c.when(!c.at.sessions.contains(block.session), name, .NoSession(block.session))
+    c.when(block.alias.n >= c.rows.next_alias.n, name, .AliasNotSpent(block.alias))
+    c.when(block.home is .On(host) && host == c.rows.host, name, .HomeIsHere)
+    c.when(block.home is .Here && block.borrowed, name, .BorrowedHere)
+    c.when(block.run is .Some(run) && run.id.n == 0, name, .RunZero)
+    c.when(block.run is .Some(run) && !agrees(run), name, .RunDisagrees)
+}
+
+/// Whether the run's state, its end and its outcome fit.
+priv fn agrees(run: wire.Run) -> bool {
+    let over = run.state == .Ended || run.state == .Failed
+    if run.ended.is_some() != over || run.outcome.is_some() != over { return false }
+    if run.outcome is .Some(.Known(outcome)) { return (run.state == .Failed) == (outcome is .NotStarted(_)) }
+    true
+}
+
+/// One place per block: exactly one spot, or a reason for none.
+priv fn Checker.place(mut c: Checker, block: wire.Block, spots: Vec<wire.TabKey>) {
+    let name: Name = .Block(block.key)
+    if spots.is_empty() { c.when(block.detached is .None, name, .NoPlace); return }
+    let first = spots[0]
+    c.when(spots.len() > 1, name, .PlacedTwice(first))
+    c.when(block.detached is .Some(_), name, .PlacedAndDetached(first))
+    c.when(!block.facts.placeable, name, .NotPlaceable(first))
+}
+
+/// Rules about whom and what a block refers to.
+priv fn Checker.creator(mut c: Checker, block: wire.Block, loops: Loops) {
+    let name: Name = .Block(block.key)
+    c.when(loops.acts_for.contains(block.key), name, .ActsForLoop)
+    if shown_with(block) is .Some(key) {
+        let can_show = c.find_block(key) is .Some(other) && other.session == block.session
+        c.when(loops.shown.contains(block.key) || !can_show, name, .ShownNowhere(key))
+    }
+    // A creator's ids are unique among the blocks of this host. Another host's creators number their own.
+    if block.external is .Some(id) && block.home is .Here {
+        let named: Name = .External { creator: block.made_by.creator.text(), id: id.text() }
+        let .Some(at) = c.at.externals.get_cloned(named) else { c.when(true, name, .ExternalNotRecorded); return }
+        let other = c.rows.externals[at].block
+        c.when(other != block.key, name, .ExternalTaken(other))
+    }
+}
+
+priv fn Checker.binding(mut c: Checker, block: wire.Block, loops: Loops) {
+    let name: Name = .Block(block.key)
+    let .Some(key) = block.bound_to else { c.when(block.facts.needs_binding, name, .Unbound); return }
+    let .Some(at) = c.at.blocks.get_cloned(key) else { c.when(true, name, .BoundToMissing(key)); return }
+    let parent = c.rows.blocks[at].clone()
+    c.when(parent.session != block.session || !same_host(parent.home, block.home), name, .BoundApart(key))
+    c.when(!parent.facts.can_be_bound_to || parent.home is .Unmatched(_), name, .BoundToUnfit(key))
+    c.when(loops.bound.contains(block.key), name, .BoundLoop)
+    c.when(c.bound_depth(block) > MAX_BOUND_DEPTH, name, .BoundTooDeep)
+}
+
+/// How many blocks there are from this one on, each bound to the next, up to the first repeat or one too many.
+priv fn Checker.bound_depth(c: Checker, block: wire.Block) -> u64 {
+    let seen: Vec<wire.BlockKey> = [block.key]
+    let next = block.bound_to
+    while next is .Some(key) && seen.len() <= MAX_BOUND_DEPTH {
+        if seen.contains(key) { break }
+        let .Some(above) = c.find_block(key) else { break }
+        seen.push(key)
+        next = above.bound_to
+    }
+    seen.len()
+}
+
+priv fn same_host(a: wire.Home, b: wire.Home) -> bool {
+    if a is .Unmatched(x) && b is .Unmatched(y) { return x.host_name == y.host_name }
+    a == b
+}
+
+/// The block whose spot a detached one is drawn in.
+priv fn shown_with(block: wire.Block) -> Option<wire.BlockKey> {
+    if block.detached is .Some(detached) { if detached.why is .Known(.ShownWith(other)) { return .Some(other.block) } }
+    .None
+}
+
+/// A relation that leads from block to block and may have no loop.
+@derive(Copy)
+priv enum Leads { Bound, Shown, ActsFor }
+
+/// The blocks that lead back to themselves, by the relation that does.
+priv struct Loops { bound: std.BTreeSet<wire.BlockKey>, shown: std.BTreeSet<wire.BlockKey>, acts_for: std.BTreeSet<wire.BlockKey> }
+
+priv fn Checker.next(c: Checker, block: wire.Block, leads: Leads) -> Option<wire.BlockKey> {
+    match leads {
+        .Bound => block.bound_to,
+        .Shown => shown_with(block),
+        .ActsFor => if block.acts_for is .Known(.One(who)) && who.party is .Known(.Block(other)) { c.local(other) } else { .None },
+    }
+}
+
+/// The record here that a reference names: one with its key whose home is the host that it names.
+priv fn Checker.local(c: Checker, of: wire.BlockRef) -> Option<wire.BlockKey> {
+    let .Some(block) = c.find_block(of.block) else { return .None }
+    let home = match block.home { .Here => c.rows.host, .On(host) => host, .Unmatched(_) => return .None }
+    if home == of.host { .Some(of.block) } else { .None }
+}
+
+/// Every block that following `leads` comes back to. Walks each block once, however long the ways between them are.
+priv fn Checker.loops_of(c: Checker, leads: Leads) -> std.BTreeSet<wire.BlockKey> {
+    let (done, looped) = (std.BTreeSet.new<wire.BlockKey>(), std.BTreeSet.new<wire.BlockKey>())
+    for start in c.rows.blocks {
+        let path: Vec<wire.BlockKey> = []
+        let on_path = std.BTreeSet.new<wire.BlockKey>()
+        let at: Option<wire.BlockKey> = .Some(start.key)
+        while at is .Some(key) {
+            if done.contains(key) { break }
+            if !on_path.insert(key) {
+                let in_loop = false
+                for one in path { in_loop = in_loop || one == key; if in_loop { looped.insert(one) } }
+                break
+            }
+            path.push(key)
+            at = if c.find_block(key) is .Some(block) { c.next(block, leads) } else { .None }
+        }
+        for one in path { done.insert(one) }
+    }
+    looped
+}
+
+/// Names and numbers that no two records may share. The later key is the broken one.
+priv fn Checker.unique(mut c: Checker) {
+    let names = std.BTreeMap.new<str, wire.SessionKey>()
+    for i in 0..c.rows.sessions.len() {
+        let (key, name) = (c.rows.sessions[i].key, c.rows.sessions[i].name.clone())
+        if names.get_cloned(name) is .Some(first) { c.when(true, .Session(key), .NameTaken(first)) } else { names.insert(name, key) }
+    }
+    let aliases = std.BTreeMap.new<u32, wire.BlockKey>()
+    for i in 0..c.rows.blocks.len() {
+        let (key, alias) = (c.rows.blocks[i].key, c.rows.blocks[i].alias.n)
+        if aliases.get_cloned(alias) is .Some(first) { c.when(true, .Block(key), .AliasTaken(first)) } else { aliases.insert(alias, key) }
+    }
+}
+
+priv fn Checker.close(mut c: Checker, close: wire.PendingClose) {
+    let has = match close.target {
+        .Block(k) => c.at.blocks.contains(k),
+        .Tab(k) => c.at.tabs.contains(k),
+        .Session(k) => c.at.sessions.contains(k),
+    }
+    c.when(!has, close.name(), .ClosesMissing)
+    c.when(close.target is .Session(k) && k == c.rows.intake, close.name(), .ClosesIntake)
+}
+
+priv fn Checker.stop(mut c: Checker, stop: wire.PendingStop) {
+    let still = c.find_block(stop.block) is .Some(block) && block.run is .Some(run) && run.id == stop.run.id
+    c.when(still, stop.name(), .StopButHere)
+    c.when(stop.run.state == .Ended || stop.run.state == .Failed, stop.name(), .StopOver)
+}
+
+priv fn Checker.owed(mut c: Checker, owed: wire.Owed) {
+    let here = owed.host == c.rows.host
+    c.when(here, owed.name(), .OwedHere)
+    let still = c.find_block(owed.block) is .Some(block) && block.home is .On(host) && host == owed.host
+    c.when(still && !here, owed.name(), .OwedButHere)
+}
+
+priv fn Checker.external(mut c: Checker, external: External) {
+    let .Some(at) = c.at.blocks.get_cloned(external.block) else { return }
+    let block = c.rows.blocks[at].clone()
+    let carries = block.home is .Here && block.made_by.creator == external.creator && block.external is .Some(id) && id == external.id
+    c.when(!carries, external.name(), .ExternalElsewhere(block.key))
+    c.when(external.closed is .Some(_), external.name(), .ExternalNotClosed(block.key))
+    c.when(external.left is .Some(_), external.name(), .ExternalNotLeft(block.key))
+}
+
+/// The same rule as for a tag.
+priv fn is_name(name: str) -> bool { (try wire.TagName.new(name)) is .Ok(_) }

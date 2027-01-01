@@ -1,0 +1,83 @@
+# The end-to-end tests of crates/phux/tests with the command line in blood/cli
+# wherever they run `phux`, and the Rust server. `just cli-judge` runs them all.
+
+# What the command line in Blood lacks, or still refuses in part, and the Rust one
+# does for now. This list and the next one only shrink, and a test compares it
+# with blood/cli/verb/later.blood. `phux` alone is `attach`.
+rust = [
+  "chat invite",
+  "chat join",
+  "claim",
+  "host add",
+  "host join",
+  "host minimal",
+  "host renew",
+  "host ticket",
+  "keeper",
+  "machine add",
+  "machine join",
+  "machine minimal",
+  "machine renew",
+  "machine ticket",
+  "mail",
+  "migrate",
+  "mission",
+  "policy",
+  "relay",
+  "web",
+  "workload",
+]
+
+# The tests that do not pass yet, and why. Every other one has to. Those with
+# `here:` fail with the Rust command line too, on a computer that lacks what
+# they name, so there is nothing to look for in them:
+# - The browser: Ubuntu's AppArmor lets no program make a sandbox, and Chromium
+#   starts without one only when it is told to. Only root can allow it. CI
+#   does, and has the screen and ffmpeg: there these tests have to pass.
+# - Claude Code in CLAUDE: a job of its own in blood-judge.yml has it, and there
+#   the test of it has to pass.
+# - `soak::nothing_rises` (SOAK_MINUTES): soak.yml runs it each night, also
+#   with this command line and the server in Blood.
+[fails]
+"mcp::coord::mail_and_claims_reach_the_store_without_the_cli" = "plugins: mail, claims and missions"
+"mcp::coord::mail_unknown_reply_keeps_durable_identity_across_cached_failure_and_adapter_restart" = "plugins: mail, claims and missions"
+"mcp::discovery::schema_matches_the_catalog_golden" = "until the catalog is written by this phux: it lacks mail and claims, which go to plugins, and says what it answers, where the catalog has the phux_ls of 1.x"
+"mcp::parity::every_tool_names_its_verb_or_is_automation_only" = "plugins: mail, claims and missions"
+"server::goes_on::pages::a_page_comes_back_with_the_next_server" = "here: needs a browser that may make its sandbox"
+"server::mcp::a_tool_gives_what_its_verb_does" = "plugins: mail, claims and missions"
+"server::mcp::tiles::a_page_is_used_by_its_tools" = "here: needs a browser that may make its sandbox"
+"server::mission::a_kill_names_the_open_tasks" = "plugins: mail, claims and missions"
+"server::page::a_page_goes_where_it_is_told" = "here: needs a browser that may make its sandbox"
+"server::page::a_page_is_a_tile_like_any_other" = "here: needs a browser that may make its sandbox"
+"server::page::ends::a_page_starts_where_its_owner_read" = "here: needs a browser that may make its sandbox"
+"server::page::ends::a_page_that_ended_runs_again_when_its_program_is_gone" = "here: needs a browser that may make its sandbox"
+"server::page::ends::pages_end_with_what_holds_them" = "here: needs a browser that may make its sandbox"
+"server::page::ends::pages_that_are_opened_at_once_all_stay" = "here: needs a browser that may make its sandbox"
+"server::page::ends::what_is_too_large_to_send_is_refused_in_words" = "here: needs a browser that may make its sandbox"
+"server::page::film::a_video_is_a_tile_like_any_other" = "here: needs ffmpeg"
+"server::page::find::a_large_page_says_that_there_is_more" = "here: needs a browser that may make its sandbox"
+"server::page::find::a_page_is_looked_through_again_wherever_it_goes" = "here: needs a browser that may make its sandbox"
+"server::page::find::a_page_is_looked_through_whole" = "here: needs a browser that may make its sandbox"
+"server::page::find::a_search_of_everything_finds_words_in_pages" = "here: needs a browser that may make its sandbox"
+"server::page::find::nothing_stays_marked_once_nobody_looks" = "here: needs a browser that may make its sandbox"
+"server::page::find::whoever_goes_to_a_match_sees_it" = "here: needs a browser that may make its sandbox"
+"server::page::guest::a_device_does_in_a_page_what_its_record_says" = "here: needs a browser that may make its sandbox"
+"server::page::guest::a_page_never_leaves_the_web" = "here: needs a browser that may make its sandbox"
+"server::page::held::a_button_is_let_go_when_its_viewer_leaves" = "here: needs a browser that may make its sandbox"
+"server::page::moves::a_page_that_moves_is_as_new_as_its_line_allows" = "here: needs a browser that may make its sandbox"
+"server::page::plugin::pages_come_back_when_the_plugin_is_on_again" = "here: needs a browser that may make its sandbox"
+"server::page::show::an_address_is_told_without_what_may_let_somebody_in" = "here: needs a browser that may make its sandbox"
+"server::page::show::an_svg_is_a_picture_and_no_program" = "here: needs a browser that may make its sandbox"
+"server::page::show::html_is_a_page_without_network" = "here: needs a browser that may make its sandbox"
+"server::page::the_command_line_has_pages_by_the_same_words" = "here: needs a browser that may make its sandbox"
+"server::soak::nothing_rises" = "here: needs a variable that names what to run"
+"server::talks::claude::the_conversation_of_claude_code_is_the_one_in_front" = "here: needs Claude Code"
+"server::window::a_program_with_windows_is_a_tile_like_any_other" = "here: needs a browser that may make its sandbox"
+"server::window::a_terminal_can_have_a_screen" = "here: needs a browser that may make its sandbox"
+"server::window::nothing_of_a_program_outlasts_its_tile" = "here: needs a browser that may make its sandbox"
+"server::window::the_command_line_opens_and_drives_one" = "here: needs a browser that may make its sandbox"
+"server::window::theirs::nothing_stays_held_on_the_screen_of_whoever_sits_there" = "here: needs a browser that may make its sandbox"
+"server::window::theirs::the_screen_of_whoever_sits_here_is_a_tile_too" = "here: needs a browser that may make its sandbox"
+"server::window::theirs::whoever_only_watches_gets_the_picture_and_nothing_more" = "here: needs a browser that may make its sandbox"
+"server::window::typing_across_keymaps_keeps_every_character" = "here: needs a browser that may make its sandbox"
+"server::window::what_is_in_a_window_is_read_and_pressed_by_name" = "here: needs a browser that may make its sandbox"

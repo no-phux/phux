@@ -1,0 +1,66 @@
+import { resolve } from "node:path";
+import { parseArgs } from "node:util";
+import { required, UsageError, type Command } from "../lib/command.ts";
+import { EVERY, judge, judgeCli, judgeSwitch, parseShard, type Shard } from "./judge.ts";
+
+const shardOf = (text: string | undefined): Shard | undefined =>
+  text === undefined ? undefined : parseShard(text);
+
+export const judges: Record<string, Command> = {
+  "server-judge": {
+    summary: "Run phux's end-to-end tests against another server program",
+    usage: "--server PROGRAM [--late] [--listed [--shard M/N] | FILTER]",
+    help: "The program is started wherever a test would start `phux server`, with its arguments and environment (crates/phux/tests/common/runner.rs). Every test in tools/src/blood/server-judge.toml and the lists beside it has to pass; those in server-judge-browser.toml count only where CHROME names a browser, which it has to in CI. One that passes and is not listed there is named, unless it also passes with a server that does nothing. --listed runs only the listed ones, with --shard the Mth of N parts of them, FILTER (a nextest filterset) only what it selects. With --late each change takes the store 300 ms more, and without a FILTER only the listed tests run.",
+    run(args) {
+      const { values, positionals } = parseArgs({
+        args,
+        allowPositionals: true,
+        options: {
+          server: { type: "string" },
+          listed: { type: "boolean", default: false },
+          shard: { type: "string" },
+          late: { type: "boolean", default: false },
+        },
+      });
+      const [filter, more] = positionals;
+      if (more !== undefined || (values.listed && filter !== undefined))
+        throw new UsageError("name either --listed or one FILTER");
+      if (values.shard !== undefined && !values.listed)
+        throw new UsageError("--shard goes with --listed");
+      const server = resolve(required(values.server, "--server"));
+      const listed = values.listed || (values.late && filter === undefined);
+      const how = { late: values.late, shard: shardOf(values.shard) };
+      return judge(server, listed ? "listed" : (filter ?? "all()"), how);
+    },
+  },
+  "cli-judge": {
+    summary: "Run phux's end-to-end tests with another command line",
+    usage: "--cli PROGRAM [--shard M/N] [FILTER]",
+    help: "The program is run wherever a test runs `phux`, and the Rust server wherever that starts one (crates/phux/tests/common/runner.rs). What tools/src/blood/cli-judge.toml names under `rust` goes to the Rust command line. Every test has to pass but those that it names under `fails`, each with its cause; one of those that passes is named. What only lacks a browser or a screen has to pass where CHROME names a browser, which it has to in CI. --shard runs the Mth of N parts. FILTER is a nextest filterset. With `--cli false` the tests that pass are those that need no command line.",
+    run(args) {
+      const { values, positionals } = parseArgs({
+        args,
+        allowPositionals: true,
+        options: { cli: { type: "string" }, shard: { type: "string" } },
+      });
+      const [filter = EVERY, more] = positionals;
+      if (more !== undefined) throw new UsageError("name one FILTER");
+      return judgeCli(resolve(required(values.cli, "--cli")), filter, shardOf(values.shard));
+    },
+  },
+  "switch-judge": {
+    summary: "Run phux's end-to-end tests with one program as all of phux, and no Rust",
+    usage: "--phux PROGRAM [--shard M/N] [FILTER]",
+    help: "The program is the command line and the server, as people get it, with the edge beside it. No Rust phux is beside it, in PATH or in a variable of cargo's; the tests about the phux that ran before an update have it as PHUX_TEST_RUST. Prints how many pass, what these still have of Rust, and the red ones by the command that they ask for: for that they run once more with what `rust` in tools/src/blood/cli-judge.toml names done by Rust. Every test has to pass but those that lack something on this computer.",
+    run(args) {
+      const { values, positionals } = parseArgs({
+        args,
+        allowPositionals: true,
+        options: { phux: { type: "string" }, shard: { type: "string" } },
+      });
+      const [filter = EVERY, more] = positionals;
+      if (more !== undefined) throw new UsageError("name one FILTER");
+      return judgeSwitch(resolve(required(values.phux, "--phux")), filter, shardOf(values.shard));
+    },
+  },
+};

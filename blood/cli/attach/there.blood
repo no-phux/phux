@@ -1,0 +1,175 @@
+/// A session on another computer.
+/// crates/phux/src/commands/{verbs/enter,remote_target}.rs are the reference.
+namespace phux.attach
+
+/// The computer that is meant, and where a person wants to be on it.
+pub struct There {
+    pub far: phux.tui.Far,
+    priv session: Option<str>,
+    /// How it was added. A linked computer has none of it.
+    priv entry: Option<config.RemoteConfigEntry>,
+    /// Nobody was asked to do it without ssh.
+    priv may_wake: bool = true,
+}
+
+/// What the person says of a computer that was perhaps not added.
+pub struct Asked {
+    /// A link from `phux pair` there.
+    pub link: Option<str> = .None,
+    /// No ssh to add it or to start its server.
+    pub alone: bool = false,
+}
+
+/// The same, and adds it first if nobody did or there is a new link.
+pub fn there_now(typed: str, session: Option<str>, asked: Asked) -> There needs { phux.Io } fails { phux.Refusal } {
+    let name = typed.trim().clone()
+    let place = phux.there.read(typed, "--remote")?
+    let is_known = phux.far.known(name) is .Linked(_) || meant(phux.cfg.in_use()?.remote, place) is .Some(_)
+    if asked.link is .None && (is_known || asked.alone) {
+        let t = there(typed, session)?
+        t.may_wake = !asked.alone
+        return t
+    }
+    let (called, code) = phux.there.added_now(name, asked.link)?
+    // It has said why.
+    if code != 0 { fail phux.refused("cli_error", "${name} is not a registered host", ADDS, code) }
+    there(called, session)?
+}
+
+priv const ADDS: str = "`phux host add NAME` adds one over ssh, and `phux host add NAME --code LINK` with a link from `phux pair` there"
+
+/// Reads `[USER@]HOST[:PORT]`, which has to be a computer that was added or linked.
+pub fn there(typed: str, session: Option<str>) -> There needs { phux.Io } fails { phux.Refusal } {
+    let place = phux.there.read(typed, "--remote")?
+    let name = typed.trim().clone()
+    if phux.far.known(name) is .Linked(_) {
+        return There { far: phux.tui.Far { name: name.clone(), transport: "linked" }, session: session.clone(), entry: .None }
+    }
+    let c = phux.cfg.in_use()?
+    let .Some(entry) = meant(c.remote, place) else {
+        fail phux.refused("cli_error", "${name} is not a registered host", "add it with `phux host add ${phux.shell_word(name)}`, which uses ssh, or with a link from `phux pair` there: `phux host add NAME --code LINK`")
+    }
+    if entry.paused { fail phux.refused("cli_error", "${entry.name} is paused", "run `phux host enable ${entry.name}` to use it again") }
+    let computer = if place.port is .Some(port) { "${entry.name}:${port}" } else { entry.name.clone() }
+    let far = phux.tui.Far { name: computer, transport: transport_of(entry.endpoint), agent: entry.forward_agent }
+    There { far, session: if session is .Some(_) { session.clone() } else { entry.session.clone() }, entry: .Some(entry) }
+}
+
+/// One added for that very port, one of that name, or one whose address is that.
+pub fn meant(all: Vec<config.RemoteConfigEntry>, p: phux.there.Place) -> Option<config.RemoteConfigEntry> {
+    if named(all, p) is .Some(e) { return .Some(e) }
+    let near = at_address(all, p)
+    if near.is_empty() { .None } else { .Some(near[0].clone()) }
+}
+
+/// The one that has the name that was typed, with its port, its user or alone.
+pub fn named(all: Vec<config.RemoteConfigEntry>, p: phux.there.Place) -> Option<config.RemoteConfigEntry> {
+    let whole = if p.user.is_empty() { p.host.clone() } else { "${p.user}@${p.host}" }
+    let names: Vec<str> = []
+    if p.port is .Some(port) { names.append_cloned(["${whole}-${port}", "${p.host}-${port}"]) }
+    names.append_cloned([whole.clone(), p.host.clone()])
+    for name in names { if all.find({ e => e.name == name }) is .Some(e) { return .Some(e.clone()) } }
+    .None
+}
+
+/// All whose address is what was typed.
+pub fn at_address(all: Vec<config.RemoteConfigEntry>, p: phux.there.Place) -> Vec<config.RemoteConfigEntry> {
+    let out: Vec<config.RemoteConfigEntry> = []
+    for e in all {
+        let (host, port) = address_of(e.endpoint)
+        if host == p.host && (p.port is .None || port is .None || port == p.port) { out.push(e.clone()) }
+    }
+    out
+}
+
+priv fn address_of(endpoint: str) -> (str, Option<u16>) {
+    let u = std.url.parse(endpoint) ?? { return ("", .None) }
+    (u.host.clone(), u.port)
+}
+
+/// As the client calls it.
+priv fn transport_of(endpoint: str) -> str {
+    let at = endpoint.find("://") ?? { return "quic" }
+    match endpoint[..at] { "ws" | "wss" => "websocket", kind => kind.clone() }
+}
+
+/// Greets its server for a person who wants to be there: one that does not run is started, and where ssh has something
+/// to ask, it asks here.
+pub fn There.met(t: There, mut out: phux.Out) -> phux.link.Link needs { phux.Io } fails { phux.Refusal } {
+    let way: phux.far.Way = if t.entry is .None { .Linked(t.far.name.clone()) } else { .Added(t.far.name.clone()) }
+    match try phux.link.to(mut out, way, true) {
+        .Ok(l) => return l,
+        .Err(no) => if phux.there.is_sign_in(no) { phux.there.signed_in(t.far.name)? } else { return t.woken(move no, way, mut out)? },
+    }
+    phux.link.to(mut out, way, true)?
+}
+
+/// How long its ports have to open once its server has started, which they do last.
+priv const OPENS_WITHIN: u64 = 5 * phux.SECOND
+
+/// Nobody answers at its address: its server is started over ssh, as it is set up, and asked again. Over ssh the way
+/// itself starts it.
+priv fn There.woken(t: There, move unanswered: phux.Refusal, way: phux.far.Way, mut out: phux.Out) -> phux.link.Link needs { phux.Io } fails { phux.Refusal } {
+    let .Some(e) = t.entry else { fail unanswered }
+    if !t.may_wake || !is_unanswered(unanswered) || !is_at_address(e.endpoint) { fail unanswered }
+    let to = phux.there.by_ssh(e)
+    out.say(.Info, "${e.name} is not answering at ${e.endpoint}; starting its server over ssh (${to})...")
+    let anew = "`${phux.there.add_command(e)}` sets it up again"
+    let code = phux.there.woken(t.far.name)?
+    if code != 0 {
+        let hint = if code == unanswered.exit { "`ssh ${to}` shows whether it answers" } else { "`phux update` there, or ${anew}" }
+        fail phux.refused("transport", "${unanswered.message}; and its server could not be started over ssh", hint, code)
+    }
+    let until = std.sys.Clock.now() + OPENS_WITHIN
+    loop {
+        match try phux.link.to(mut out, way, true) {
+            .Ok(l) => return l,
+            .Err(no) => {
+                if !is_unanswered(no) { fail no }
+                if std.sys.Clock.now() >= until { fail phux.refused(no.code, no.message, anew, no.exit) }
+            },
+        }
+        std.sys.Clock.sleep(std.time.millis(100))
+    }
+}
+
+/// Whoever refuses a key was there.
+priv fn is_unanswered(no: phux.Refusal) -> bool { no.code == "transport" && no.exit == 4 }
+
+priv fn is_at_address(endpoint: str) -> bool { ["quic://", "ws://", "wss://"].any({ kind => endpoint.starts_with(kind) }) }
+
+/// Shows it until the person leaves.
+pub fn There.present(t: There, what: phux.tui.What, mut out: phux.Out) -> u8 needs { phux.Shows } fails { phux.Refusal } {
+    let l = match try t.met(mut out) {
+        .Ok(l) => l,
+        // ssh keeps no login here, so each connection would ask again: the client of that computer needs only one.
+        .Err(no) => { if phux.there.is_sign_in(no) { return t.by_ssh(what, mut out)? }; fail no },
+    }
+    let s = what.clone()
+    s.far = t.far.clone()
+    l.present_at(t.session, s, mut out)?
+}
+
+priv fn There.by_ssh(t: There, what: phux.tui.What, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let .Some(e) = t.entry else { fail phux.failed("nobody can sign in to ${t.far.name} from here") }
+    let to = phux.there.ssh_name(e)
+    out.say(.Info, "ssh keeps no login here, so this shows the client of ${t.far.name}${if what.rec is .Some(_) { ", and nothing is recorded" } else { "" }}")
+    its_client(to, e.remote_phux ?? "phux", t.session, what)?
+}
+
+/// Shows the client of that computer, which draws there.
+pub fn its_client(to: str, program: str, session: Option<str>, what: phux.tui.What) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    // ssh would take it for an option. With that refused there is no `--` before it, which the ssh that a person has of
+    // their own may not know.
+    if to.starts_with("-") { fail phux.refused("usage_error", "${phux.quoted(to)} is no destination for ssh", "", 2) }
+    phux.there.on_terminal([std.sys.Env.var_non_empty("PHUX_SSH") ?? "ssh", "-t", to.clone(), line_there(program, session, what)])?
+}
+
+/// What the shell there is given. All that the person asked for goes along.
+pub fn line_there(program: str, session: Option<str>, what: phux.tui.What) -> str {
+    let words: Vec<str> = [program.clone(), "attach"]
+    if what.role is .Viewer { words.push("--viewer") } else if what.role is .Take { words.push("--take") }
+    if what.locked { words.push("--lock-size") }
+    if session is .Some(name) { words.append_cloned(["--", name.clone()]) }
+    std.text.join([phux.shell_word(w) for w in words], " ")
+}

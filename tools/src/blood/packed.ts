@@ -5,7 +5,6 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
-  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -46,15 +45,19 @@ export async function run(argv: readonly string[], env: Env): Promise<string> {
   return out;
 }
 
-/** The client that `parent` runs. */
+/** The client below `parent`: the same program, started as that (blood/cli/attach/tui.blood). */
 async function clientOf(parent: number): Promise<number | undefined> {
   const all = await run(["ps", "-axo", "pid=,ppid=,args="], { PATH: "/usr/bin:/bin" });
+  const parents = new Map<number, number>();
+  const clients: number[] = [];
   for (const line of all.split("\n")) {
-    const [pid, ppid, program = "", verb] = line.trim().split(/\s+/);
-    const attached = basename(program).startsWith("bphux-") && verb === "attach";
-    if (Number(ppid) === parent && attached) return Number(pid);
+    const [pid, ppid, , word] = line.trim().split(/\s+/);
+    parents.set(Number(pid), Number(ppid));
+    if (word === "terminal-client") clients.push(Number(pid));
   }
-  return undefined;
+  const isBelow = (pid: number | undefined): boolean =>
+    pid !== undefined && (pid === parent || isBelow(parents.get(pid)));
+  return clients.find(isBelow);
 }
 
 /** What a program must give back. */
@@ -98,7 +101,7 @@ export class Attach {
     this.terminal = this.child.terminal;
   }
 
-  /** Waits for the shell in the session, drawn by the client that phux carries. */
+  /** Waits for the shell in the session, drawn by the client in phux. */
   async shown(): Promise<void> {
     await until(
       () => this.output.includes("ready>"),
@@ -321,27 +324,6 @@ async function cases(home: Home, say: (line: string) => void): Promise<number> {
   await attaches("phux attach --ssh", far, link);
   await attaches("phux new", ["new", "another"]);
 
-  // Nowhere to put the client: a file is where its directory should be.
-  const directory = join(home.folder, ".local/state/phux/blood-ui");
-  const beside = join(home.folder, "run/phux/blood-ui");
-  if (!existsSync(directory)) throw new Failure(`the client is not in ${directory}`);
-  rmSync(directory, { recursive: true });
-  writeFileSync(directory, "");
-  mkdirSync(join(home.folder, "run/phux"), { recursive: true, mode: 0o700 });
-  await attaches("a client that has no place in the state directory", session);
-  if (!existsSync(beside)) throw new Failure(`the client is not in ${beside}`);
-  rmSync(beside, { recursive: true });
-  writeFileSync(beside, "");
-  const refused = async (one: Attach) => {
-    await one.ended(1);
-    const why = one.output.split("\n").filter((line) => line.includes("cannot start"));
-    if (why.length !== 1) throw new Failure(`not one line with the reason:\n${one.output}`);
-  };
-  await attempt("a client that has no place at all", session, refused);
-  await attempt("the same with --ssh", far, refused, link);
-  rmSync(beside);
-  rmSync(directory);
-
   if (Bun.which("bwrap") === null) say("not run, without bwrap: a read-only state directory");
   else {
     const local = join(home.folder, ".local");
@@ -349,10 +331,6 @@ async function cases(home: Home, say: (line: string) => void): Promise<number> {
     const sealed = home.script("sealed", `#!/bin/sh\n${bound} '${home.phux}' "$@"\n`);
     await attaches("a read-only state directory", session, {}, sealed);
   }
-  await attaches("a client written anew", session);
-  for (const name of readdirSync(directory)) chmodSync(join(directory, name), 0o600);
-  await attaches("a client that may not be run is written anew", session);
-  rmSync(directory, { recursive: true });
 
   await attempt("a client that fails at once", session, async (one) => {
     await one.crash();
@@ -383,7 +361,7 @@ async function cases(home: Home, say: (line: string) => void): Promise<number> {
   return failed;
 }
 
-/** Fails unless ARCHIVE attaches with the client it carries, and says why when it cannot. */
+/** Fails unless ARCHIVE attaches with its own client, and says why when it cannot. */
 export async function packedCheck(archive: string, say: (line: string) => void): Promise<void> {
   // Short: a socket's path has a limit of about a hundred bytes.
   const home = new Home(mkdtempSync(join(tmpdir(), "bp.")));

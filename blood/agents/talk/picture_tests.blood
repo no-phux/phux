@@ -1,0 +1,97 @@
+/// A picture of a conversation, and what is told of it.
+namespace agents
+
+priv fn an_entry(id: u64, text: str, queued: bool) -> Entry { Entry { id: "e$id", role: .User, text: text.clone(), is_final: true, queued } }
+priv fn ids_in(cut: TalkCut) -> Vec<str> { [e.id.clone() for e in cut.entries] }
+
+/// Takes all news, and checks what each chunk weighs.
+priv fn tell_all(mut p: TalkPicture, mut known: TalkCut) {
+    while p.has_news() {
+        let changes = p.changes()
+        assert !changes.is_empty() && chunk_json(changes).len() <= MOST_CHUNK
+        for one in changes { known.take(one) }
+    }
+}
+
+test "text of others is clean and short" {
+    assert clean("a\u{1b}[1;31mred\u{1b}[0m\u{1b}]0;title\u{7}b\u{1b}]8;;x\u{1b}\\c\u{1b}(\u{9b}d\r\n\te\u{7f}") == "aredbcd\n\te"
+    assert clean("\u{1b}]0;never ends\nmore") == "\nmore" && clean("\u{1b}[3\nmore") == "\nmore" && clean("é\u{1b}é\u{1f600}") == "éé\u{1f600}"
+    assert clipped("aéé", 4) == "aé" && clipped("aé", 3) == "aé" && clipped_front("ééa", 4) == "éa" && clipped_front("éa", 3) == "éa"
+    assert one_line(" a\n\tb  \u{1b}[1mcé ", 5) == "a b c" && one_line(" \n ", 5) == ""
+    let text = "a\"\\\n\té"
+    assert written_len(text) == std.json.encode(text).len() - 2
+}
+
+test "a conversation is written as its viewers read it" {
+    let entry = Entry { id: "c1", role: .Tool, is_final: false, tool: .Some(ToolUse { name: "ls", status: .Running }) }
+    assert TalkChange.Put(entry).json() == "{\"put\":{\"id\":\"c1\",\"role\":\"tool\",\"text\":\"\",\"truncated\":false,\"final\":false,\"queued\":false,\"tool\":{\"name\":\"ls\",\"summary\":\"\",\"status\":\"running\",\"output\":\"\"}}}"
+    assert std.json.encode(TalkCut {}) == "{\"entries\":[],\"older\":false,\"state\":{\"phase\":\"joining\",\"busy\":false}}"
+    assert chunk_json([.Drop("a"), .Older(true), .Add(AddText { id: "b", text: "c" })]) == "{\"changes\":[{\"drop\":\"a\"},{\"older\":true},{\"add\":{\"id\":\"b\",\"text\":\"c\"}}]}"
+}
+
+test "whoever takes the changes has the picture" {
+    let number: u64 = 7
+    for _ in 0..60 {
+        let p = TalkPicture {}
+        let (known, plain) = (p.cut(), TalkCut {})
+        for step in 0..60 {
+            number = (number * 1103515245 + 12345) % 2147483648
+            let (id, kind, other) = ((number >> 4) % 12, (number >> 9) % 8, (number >> 14) % 10)
+            let name = "e$id"
+            let change: TalkChange = .Drop(name.clone())
+            if kind < 3 {
+                // What waited is taken, and never the other way.
+                let waits = if plain.entries.find({ e => e.id == name }) is .Some(had) { had.queued } else { true }
+                change = .Put(an_entry(id, "text $step\n", waits && other < 5))
+            } else if kind < 6 { change = .Add(AddText { id: name, text: " \"${step}é" }) } else if kind == 7 { change = .State(TalkState { title: .Some("$step") }) }
+            match change {
+                .Put(entry) => p.put(entry),
+                .Add(add) => p.add(add.id, add.text),
+                .Drop(id) => p.drop(id),
+                .State(state) => p.state = state.clone(),
+                .Older(_) => {},
+            }
+            plain.take(change)
+            if other < 2 { tell_all(mut p, mut known); assert known == plain }
+        }
+        for held in p.held { assert held.bytes == size_of_entry(held.entry) }
+        assert p.cut() == plain
+    }
+}
+
+test "the oldest go first" {
+    let p = TalkPicture {}
+    p.put(an_entry(0, "waits", true))
+    for id in 1..MOST_ENTRIES + 1 { p.put(an_entry(id, "", false)) }
+    let known = p.cut()
+    let ids = ids_in(known)
+    assert known.older && ids.len() == MOST_ENTRIES && ids[0] == "e2" && ids[MOST_ENTRIES - 1] == "e0"
+    p.put(an_entry(500, "", false))
+    tell_all(mut p, mut known)
+    assert known == p.cut()
+}
+
+test "a cut and each chunk keep their weight, even when each character takes two in JSON" {
+    let text = std.text.repeat("\n", MOST_TEXT)
+    let p = TalkPicture {}
+    let known = p.cut()
+    for id in 0u64..10 { p.put(an_entry(id, text, false)) }
+    tell_all(mut p, mut known)
+    let cut = p.cut()
+    assert std.json.encode(cut).len() <= MOST_CUT && ids_in(cut) == ["e7", "e8", "e9"] && cut == known
+}
+
+test "a text ends where its limit is, and nothing new is no news" {
+    let p = TalkPicture {}
+    p.put(an_entry(1, std.text.repeat("x", MOST_TEXT - 1), false))
+    let known = p.cut()
+    p.add("e1", "éa")
+    p.add("e1", "b")
+    tell_all(mut p, mut known)
+    let had = p.get("e1") ?? { assert false; return }
+    assert had.truncated && had.text.len() == MOST_TEXT - 1 && known == p.cut()
+    p.put(had)
+    p.add("e2", "nobody has it")
+    p.drop("e2")
+    assert !p.has_news() && p.changes().is_empty()
+}

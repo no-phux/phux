@@ -1,0 +1,98 @@
+/// What each `phux plugin` command says with `--json`. A plugin is its manifest, with `manifest` as the config writes
+/// the path, `manifest_path`, and `enabled`.
+namespace phux.plugins
+
+/// A plugin that was linked, or switched on or off. One of phux's own only has its name.
+@derive(std.Json, std.JsonSchema)
+pub struct OnePlugin {
+    pub schema_version: u32 = 1,
+    @std.Json(omit_empty: true)
+    pub plugin: Option<std.json.Value> = .None,
+    @std.Json(omit_empty: true)
+    pub builtin: Option<OwnOne> = .None,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct OwnOne { pub name: str, pub enabled: bool }
+
+@derive(std.Json, std.JsonSchema)
+pub struct Unlinked { pub schema_version: u32 = 1, pub removed: std.json.Value }
+
+@derive(std.Json, std.JsonSchema)
+pub struct Installed { pub schema_version: u32 = 1, pub installed: InstalledOne }
+
+@derive(std.Json, std.JsonSchema)
+pub struct InstalledOne {
+    pub id: str, pub version: str, pub dir: str, pub source: str,
+    @std.Json(rename: "ref")
+    pub reference: str,
+    pub branch: Option<str>, pub subdir: Option<str>, pub rev: Option<str>,
+    /// Why a path was taken that could also have been on GitHub.
+    pub note: Option<str>,
+    pub enabled: bool,
+}
+
+/// `updated` or `restored`, after the command.
+@derive(std.Json, std.JsonSchema)
+pub struct Renewed {
+    pub schema_version: u32 = 1,
+    @std.Json(omit_empty: true)
+    pub updated: Option<Vec<RenewedOne>> = .None,
+    @std.Json(omit_empty: true)
+    pub restored: Option<Vec<RenewedOne>> = .None,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct RenewedOne { pub id: str, pub version: str, pub rev: Option<str>, pub dir: str }
+
+@derive(std.Json, std.JsonSchema)
+pub struct Removed { pub schema_version: u32 = 1, pub removed: RemovedOne }
+
+@derive(std.Json, std.JsonSchema)
+pub struct RemovedOne { pub id: str, pub unlinked: bool, pub uninstalled: bool, pub directory: Option<str> }
+
+@derive(std.Json, std.JsonSchema)
+pub struct Created { pub schema_version: u32 = 1, pub created: CreatedOne }
+
+@derive(std.Json, std.JsonSchema)
+pub struct CreatedOne { pub id: str, pub name: str, pub version: str, pub min_phux_version: str, pub dir: str }
+
+@derive(std.Json, std.JsonSchema)
+pub struct State { pub schema_version: u32 = 1, pub id: str, pub state_path: str }
+
+@derive(std.Json, std.JsonSchema)
+pub struct Valid { pub schema_version: u32 = 1, pub valid: bool = true, pub plugins: Vec<std.json.Value> }
+
+/// The runs, or with `--startup` the logs.
+@derive(std.Json, std.JsonSchema)
+pub struct Runs {
+    pub schema_version: u32 = 1,
+    @std.Json(omit_empty: true)
+    pub path: Option<str> = .None,
+    @std.Json(omit_empty: true)
+    pub runs: Option<Vec<std.json.Value>> = .None,
+    @std.Json(omit_empty: true)
+    pub logs: Option<Vec<LogOne>> = .None,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct LogOne { pub plugin_id: str, pub startup_id: str, pub path: str, pub tail: str }
+
+@derive(std.Json, std.JsonSchema)
+pub struct Listed {
+    pub schema_version: u32 = 1,
+    pub plugins: Vec<std.json.Value>,
+    /// What is known of each, and from whom.
+    pub health: std.json.Value,
+    pub package_observer: Observer,
+}
+
+/// Whether the store could be looked at.
+@derive(std.Json, std.JsonSchema)
+pub struct Observer { pub available: bool, pub source: str = "local-package-store/lock-v2", pub reason: str, pub diagnostics: Vec<str> }
+
+/// A plugin as scripts read it.
+pub fn shown(m: plugin.Manifest, said: str, at: str, enabled: bool) -> std.json.Value {
+    let v = phux.values.with(m.json(), "manifest", phux.values.word(said))
+    phux.values.with(phux.values.with(v, "manifest_path", phux.values.word(at)), "enabled", phux.values.flag(enabled))
+}

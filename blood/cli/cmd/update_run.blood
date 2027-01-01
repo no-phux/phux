@@ -1,0 +1,90 @@
+/// The whole of an update: what is published, whether it is newer, the download, its checks, the change, the servers.
+///
+/// What is trusted: the digest beside an archive must be signed by a key in this program, and the download must have that
+/// digest before anything is unpacked. Nothing that was downloaded is run to find out whether to install it. An install
+/// that phux does not own is told its own command instead.
+namespace phux.update
+
+pub fn execute(w: Wish, here: Here) -> Outcome needs { Outside, phux.Io } fails { phux.Refusal } {
+    let out = of_program(w, here)?
+    // Also when the program is the newest: the app comes some minutes after it.
+    out.desktop = match out.action {
+        .RolledBack => app_back(here, out.plan),
+        _ if !w.changes() => look_at_app(here, out.plan),
+        _ => follow_app(here, out.plan),
+    }
+    out
+}
+
+priv fn of_program(w: Wish, here: Here) -> Outcome needs { Outside, phux.Io } fails { phux.Refusal } {
+    let bin = here.install.bin()
+    let changes = w.changes() && here.install.is_ours()
+    if changes { recover_before(bin)? }
+    if w.rollback { return went_back(w, here)? }
+    let p = planned(w, here)?
+    if w.check { return Outcome { action: .Checked, servers: Outside.hand_off(.Look), plan: p } }
+    if !(p.change is .Same) {
+        refuse_older(p)?
+        return get_release(w, here, p)?
+    }
+    if changes && w.channel is .Some(_) && !p.pinned { remember(bin, p.channel)? }
+    // A server may still run the phux from before.
+    Outcome { action: .UpToDate, servers: Outside.hand_off(if w.no_restart || w.dry_run { .Look } else { .Behind }), plan: p }
+}
+
+priv fn get_release(w: Wish, here: Here, p: Plan) -> Outcome needs { Outside, phux.Io } fails { phux.Refusal } {
+    require_system(macos())?
+    let bin = here.install.bin()
+    let from = asset(p.target, p.computer)
+    // Everything that comes goes in there, and with it when this ends.
+    let dir = staging(bin)?
+    defer swept(dir)
+    let (staged, digest) = staged_release(here, p, from, dir)?
+    if w.dry_run {
+        let names = [n.clone() for n in PROGRAMS if n == "phux" || there("${bin}/${n}")]
+        return Outcome { action: .Planned, plan: p.clone(), artifact: .Some(from), digest: .Some(digest), programs: names }
+    }
+    Outside.shows("installing...")
+    let done = replace_programs(bin, staged, p.current.text(), p.channel)?
+    // Before the servers go on, so that they do from the new one. Without it a server runs from the program.
+    if here.server_root is .Some(root) {
+        try { install_server(from, p.target, root, here.keys)? } catch {
+            no => if !w.quiet { std.sys.Stdio.eprintln("phux: warning: phux Server.app was not updated (${no.message}); the server runs from the CLI binary") },
+        }
+    }
+    Outcome { action: .Installed, plan: p.clone(), artifact: .Some(from), digest: .Some(digest), programs: done.programs, backup: .Some(done.backup), servers: handed(w) }
+}
+
+/// Nothing below the digest runs unless a release key signed it and the bytes have it.
+priv fn staged_release(here: Here, p: Plan, from: Asset, dir: str) -> (str, str) needs { Outside, std.sys.Fs, std.sys.Process } fails { phux.Refusal } {
+    let path = "${dir}/${from.name}"
+    Outside.download(from.url, path, "downloading phux ${p.target.tag()}...")?
+    Outside.shows("verifying the signature...")
+    let signed = published_digest(from, dir, here.keys)?
+    if p.vouched() is .Some(e) && e.sha256 != signed {
+        fail refusal(.Unsigned, "the ${p.channel.name()} release manifest publishes ${e.sha256} for ${from.name}, but the signed checksum is ${signed}")
+    }
+    let digest = verify_digest(path, signed, from.name)?
+    (unpack_verified(path, from.stem, dir)?, digest)
+}
+
+priv fn handed(w: Wish) -> Vec<phux.upgrade.Served> needs { Outside, phux.Io } {
+    if w.no_restart { return [phux.upgrade.Served { socket: place.socket(), is_usual: true, went: .Skipped }] }
+    Outside.shows("handing the server off...")
+    Outside.hand_off(.Every)
+}
+
+/// The programs from before the last update, and the servers with them.
+priv fn went_back(w: Wish, here: Here) -> Outcome needs { Outside, phux.Io } fails { phux.Refusal } {
+    let (installed, current) = (own_build()?, current_version()?)
+    let back = rollback(here.install.bin())?
+    let version = version_of(back.version) ?? current
+    let target = back.commit ?? Build.Numbered(version)
+    // Its server app may be there still.
+    if here.server_root is .Some(root) && version_dir(target) is .Some(release) && is_dir("${root}/Versions/${release}") { let _ = point_current(root, release) ?? .None }
+    let plan = Plan {
+        install: here.install.clone(), current, installed, channel: back.channel ?? target.channel(), target, restored: .Some(version),
+        change: if target == installed { .Same } else { .Other }, computer: host_target() ?? "unknown",
+    }
+    Outcome { action: .RolledBack, plan, programs: back.programs.clone(), servers: handed(w) }
+}

@@ -12,6 +12,13 @@ mod listeners;
 #[path = "common/runner.rs"]
 mod runner;
 
+use std::io::{Read as _, Write as _};
+use std::net::Shutdown;
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use common::ServerGuard;
 use serde_json::Value;
 
@@ -113,12 +120,11 @@ fn upload_refused_and_unknown_keep_receipts_and_do_not_retry() {
     assert_eq!(doc["receipt"]["outcome"], "refused");
     assert!(doc["receipt"]["path"].is_null());
     assert!(warning.contains("do not blindly retry"));
-    let hold = dir.path().join("hold");
     let root = dir.path().join("unknown");
-    let server = ServerGuard::builder("upload-unknown")
+    let mut server = ServerGuard::builder("upload-unknown")
         .env("PHUX_UPLOAD_DIR", &root)
-        .env("PHUX_TEST_UPLOAD_HOLD", &hold)
         .start();
+    server.socket = silent_after(&server.socket, b"bytes");
     let started = std::time::Instant::now();
     let (status, output, warning) = server.run(&[
         "upload",
@@ -128,11 +134,49 @@ fn upload_refused_and_unknown_keep_receipts_and_do_not_retry() {
         "1",
         "--json",
     ]);
-    std::fs::write(hold.join("release"), []).unwrap();
     assert_eq!(status, 1, "{warning}");
     assert!(started.elapsed() < std::time::Duration::from_secs(4));
     let doc: Value = serde_json::from_str(&output).unwrap();
     assert_eq!(doc["receipt"]["outcome"], "unknown");
     assert!(doc["receipt"]["path"].is_null());
     assert!(warning.contains("do not blindly retry"));
+}
+
+/// A socket in front of `server` that says nothing more once `sent` went
+/// through it, so whoever sent that never hears what became of it.
+fn silent_after(server: &Path, sent: &'static [u8]) -> PathBuf {
+    let socket = server.with_extension("quiet");
+    let listener = UnixListener::bind(&socket).unwrap();
+    let server = server.to_owned();
+    std::thread::spawn(move || {
+        for client in listener.incoming().map_while(Result::ok) {
+            let server = UnixStream::connect(&server).unwrap();
+            let quiet = Arc::new(AtomicBool::new(false));
+            let (from, to) = (client.try_clone().unwrap(), server.try_clone().unwrap());
+            let is_quiet = Arc::clone(&quiet);
+            std::thread::spawn(move || {
+                carry(from, to, |part| {
+                    if part.windows(sent.len()).any(|part| part == sent) {
+                        is_quiet.store(true, Ordering::SeqCst);
+                    }
+                    true
+                });
+            });
+            std::thread::spawn(move || {
+                carry(server, client, |_| !quiet.load(Ordering::SeqCst));
+            });
+        }
+    });
+    socket
+}
+
+/// What comes from one goes to the other, but for what `passes` refuses.
+fn carry(mut from: UnixStream, mut to: UnixStream, mut passes: impl FnMut(&[u8]) -> bool) {
+    let mut part = vec![0; 65536];
+    while let Ok(len @ 1..) = from.read(&mut part) {
+        if passes(&part[..len]) && to.write_all(&part[..len]).is_err() {
+            break;
+        }
+    }
+    drop(to.shutdown(Shutdown::Write));
 }

@@ -1,0 +1,68 @@
+/// `phux config init` and `phux config shell-integration`.
+namespace phux.cfg
+
+/// Write a commented starter config to the canonical path
+///
+/// The file is the shipped defaults, fully commented out: inert until you uncomment a line, so the binary's defaults
+/// stay authoritative. Refuses to overwrite an existing config unless `--force`.
+///
+/// With `--distro`, the scaffold additionally carries one active `extends` line layering the named starter distribution
+/// (a bundled name like `starter`, or a path to a distro layer `.toml`) between the shipped defaults and your file.
+@derive(phux.Verb)
+@phux.Verb(name: "init", alone: true)
+pub struct Init {
+    /// Overwrite an existing config file instead of refusing.
+    @phux.Verb(flag: "--force")
+    pub force: bool,
+    /// Starter distribution to extend: a bundled name (resolved under `$PHUX_DISTROS_DIR`, the XDG data dir, or the repo
+    /// checkout) or a path to a distro layer `.toml` / directory.
+    @phux.Verb(flag: "--distro", value: "NAME_OR_PATH", complete: "files")
+    pub distro: Option<str>,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Said>,
+}
+
+priv fn init(c: Init, mut out: phux.Out) -> u8 needs { phux.Io, plugin.Carried } fails { phux.Refusal } {
+    let path = config.config_path()
+    let text = try { if c.distro is .Some(name) { with_distro(name, path)? } else { config.starter(.None) } } catch { e => fail phux.failed(e.text()) }
+    let there = std.sys.Fs.exists(path) ?? false
+    if there && !c.force { fail phux.failed("${path} already exists; refusing to overwrite (use --force)") }
+    try {
+        std.sys.Fs.make_dir_all(place.folder(path))?
+        std.sys.Fs.write(path, std.bytes.of_str(text))?
+    } catch { e => fail phux.failed("could not write config: ${config.io_reason(e)}") }
+    told(mut out, "config init", ["wrote ${path}"])
+    0
+}
+
+priv fn with_distro(name: str, path: str) -> str needs { phux.Io, plugin.Carried } fails { config.Trouble } {
+    let dirs = plugin.distro_dirs()
+    plugin.bring_distros(dirs, phux.VERSION, place.state_dir())?
+    let layer = plugin.find_distro(name, dirs)?
+    let text = config.starter(.Some(layer.clone()))
+    let _ = config.load_text(text, path, config.Limits {}) catch { e => fail plugin.trouble("distro layer ${layer} does not produce a valid config: ${e.text()}") }
+    text
+}
+
+/// Print the snippet that makes a shell mark prompts and commands
+///
+/// phux reads the marks a shell writes around its prompt and each command: `phux wait --output-only`, copy mode's "last
+/// command's output" key and the exit-code widget rely on them. This prints the snippet for zsh, bash or fish; it
+/// contacts no server and reads no config. Add the line for your shell to its startup file (`~/.zshrc`, `~/.bashrc`, or
+/// `config.fish`).
+@derive(phux.Verb, Copy)
+@phux.Verb(name: "shell-integration", alone: true, examples: "eval \"$$(phux config shell-integration zsh)\"\neval \"$$(phux config shell-integration bash)\"\nphux config shell-integration fish | source")
+pub struct ShellIntegration {
+    /// The shell to print the snippet for: zsh, bash or fish.
+    @phux.Verb(value: "SHELL")
+    pub shell: phux.completion.Shell,
+}
+
+priv fn shell_integration(c: ShellIntegration, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let marks = match c.shell {
+        .Zsh => config.ZSH_MARKS, .Bash => config.BASH_MARKS, .Fish => config.FISH_MARKS,
+        _ => fail phux.failed("no shell integration for this shell; phux ships zsh, bash and fish"),
+    }
+    out.write(marks)
+    0
+}

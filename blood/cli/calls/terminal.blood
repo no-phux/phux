@@ -1,0 +1,102 @@
+/// What Rex asks of a terminal: `com.superlogical.terminal.METHOD`.
+namespace phux.calls
+
+pub fn Calls.terminal(mut c: Calls, method: str, args: std.json.Value) -> std.json.Value needs { Io } fails { Wrong } {
+    let id = required(args, "block_id")?
+    let _ = c.watch_block(id)?
+    let b = c.block(id)?
+    if !is_terminal(b) { fail unsupported("a terminal's method on a block of ${b.block.made_by.creator.text()}") }
+    let (title, cwd): (Option<str>, Option<str>) = if b.status is .Some(st) { (st.title.clone(), st.directory.clone()) } else { (.None, .None) }
+    match method {
+        "write" => {
+            let said = text(args, "data")? ?? { fail bad("data is required") }
+            c.type_text(wire.BlockRef { host: c.whole()?.view.host, block: b.block.key }, said)?
+            lua.object([("bytes_written", std.json.Value.from_u64(said.len()))])
+        },
+        "format" => c.format(b, args)?,
+        "process" => process(b, cwd),
+        "pwd" => if cwd is .Some(at) { lua.object([("pwd", lua.text(at))]) } else { lua.object([]) },
+        "title" => lua.object([("title", lua.text(title ?? ""))]),
+        "size" => {
+            let s = c.screen(b, phux.screen.Ask {})?
+            lua.object([("columns", std.json.Value.from_u64(s.cols.to_u64())), ("rows", std.json.Value.from_u64(s.rows.to_u64()))])
+        },
+        "list_dir" => list_dir(cwd, args)?,
+        "program_status" => lua.object([("records", lua.list([]))]),
+        _ => fail unsupported("${lua.TERMINAL}.${method}"),
+    }
+}
+
+/// Types it with nothing of anybody else in between. `\r` is Enter, and escape sequences are keys.
+pub fn Calls.type_text(mut c: Calls, to: wire.BlockRef, said: str) needs { Io } fails { Wrong } {
+    let (reader, events): (phux.events.Reader, Vec<phux.events.Event>) = (phux.events.Reader.new(), [])
+    reader.feed(std.bytes.of_str(said), mut events)
+    reader.end(mut events)
+    let own = try { phux.link.operation()? } catch { no => fail wrong(no) }
+    let sent = try c.links[0].send_input(own, to, phux.events.packed(events), .None, .None)
+    c.settle(match sent { .Ok(_) => .Ok(()), .Err(why) => .Err(phux.link.refusal(why)) })?
+}
+
+priv fn Calls.screen(mut c: Calls, b: wire.BlockView, ask: phux.screen.Ask) -> phux.screen.Screen needs { Io } fails { Wrong } {
+    let of = c.links[0].found(c.whole()?.view, b)
+    let screen = try phux.screen.read(mut c.links[0], of, ask)
+    c.settle(move screen)?
+}
+
+/// The screen with all that it showed before. phux leaves out the empty end of each line, so `trim` says nothing new.
+priv fn Calls.format(mut c: Calls, b: wire.BlockView, args: std.json.Value) -> std.json.Value needs { Io } fails { Wrong } {
+    let most = integer(args, "max_bytes")? ?? 0
+    if most < 0 { fail bad("max_bytes must not be negative") }
+    let joins = flag(args, "unwrap")?
+    let which: u8 = match optional(args, "format")? ?? "text" {
+        "text" | "plain" => 0,
+        "html" => 1,
+        "vt" => 2,
+        other => fail bad("unknown format ${config.escaped(other)}, want \"text\", \"html\", or \"vt\""),
+    }
+    let s = c.screen(b, phux.screen.Ask { scrollback: .Some(0), format: if which > 0 && joins { which | 0x80 } else { which } })?
+    if which == 0 {
+        if joins { s.unwrap() }
+        let all = s.scrollback.clone()
+        all.append_cloned(s.lines)
+        return cut(std.text.join(all, "\n"), most.to_u64())
+    }
+    let r = s.rendered ?? { fail unsupported("this format (${s.rendered_error ?? "no rendering"})") }
+    if which == 1 { return cut(r.data, most.to_u64()) }
+    let bytes = std.enc.base64_decode_vec(std.bytes.of_str(r.data), .Standard) ?? { fail internal("malformed VT capture") }
+    cut(std.text.from_utf8_lossy(bytes), most.to_u64())
+}
+
+/// No more than `most` bytes, if that is not 0. Nobody can ask for the rest.
+pub fn cut(content: str, most: u64) -> std.json.Value {
+    if most == 0 { return lua.object([("content", lua.text(content))]) }
+    let end = std.num.min(most, content.len())
+    let bytes = std.bytes.of_str(content)
+    while end < bytes.len() && end > 0 && bytes[end] & 0xC0 == 0x80 { end -= 1 }
+    lua.object([("content", lua.text(content[..end].clone())), ("total", std.json.Value.from_u64(content.len())), ("eof", .Bool { value: end == content.len() })])
+}
+
+/// The program in front and its folder, and how the last one ended.
+priv fn process(b: wire.BlockView, cwd: Option<str>) -> std.json.Value needs { Io } {
+    let all: Vec<(str, std.json.Value)> = [("last_exit", last_exit(b.block))]
+    if phux.link.occupant(b) is .Some(o) {
+        let named: Vec<(str, std.json.Value)> = [("name", lua.text(o.foreground))]
+        if cwd is .Some(at) { named.push(("cwd", lua.text(at))) }
+        if o.is_pane_shell { all.push(("child", lua.object(named))) }
+        all.push(("foreground", lua.object(named)))
+    }
+    if std.sys.Env.var("HOME") is .Some(home) { all.push(("home", lua.text(home))) }
+    lua.object(all)
+}
+
+/// -1 when nobody knows with what, and nothing while it runs.
+priv fn last_exit(b: wire.Block) -> std.json.Value {
+    let run = b.run ?? { return .Null }
+    let outcome = run.outcome ?? { return .Null }
+    exited(match outcome { .Known(.Exited(e)) => e.code, _ => -1 })
+}
+
+pub fn exited(code: i32) -> std.json.Value {
+    let n = std.json.Value.from_i64(code.to_i64())
+    if code == 0 { lua.object([("exit_code", n)]) } else { lua.object([("exit_code", n), ("error", lua.text("exit status ${code}"))]) }
+}

@@ -1,0 +1,22 @@
+namespace phux.skill
+
+test "the guide is the one of the repo" {
+    provide { std.sys.Host } { assert guide() == phux.tool.repo_text(".agents/skills/using-phux/SKILL.md") }
+}
+
+test "a scope has its own part, and no marks" {
+    for (scope, has, lacks) in [(phux.Scope.Quick, "## Workflow", "## Supervising agents"), (.Agent, "## Supervising agents", "--cells"), (.Terminal, "--cells", "## Supervising agents"), (.Full, "## Discovering the rest", "phux-skill-region")] {
+        let t = text(scope)
+        assert t.starts_with("---\nname: using-phux\n")
+        assert t.contains(has) && !t.contains(lacks) && !t.contains("phux-skill-region")
+    }
+}
+
+test "what others have in the file stays when the hook comes and goes" {
+    for was in [r#"{"a":1.50,"hooks":{"Stop":[],"SessionStart":[{"matcher":"x","hooks":[{"command":"other"}]}]},"z":null}"#, r#"{"model":"m"}"#, "{}"] {
+        let v = phux.values.of(was)
+        let with_it = put_in(v, entry(.Claude))
+        assert ours(with_it).len() == 1
+        assert taken_out(with_it).encode() == was
+    }
+}

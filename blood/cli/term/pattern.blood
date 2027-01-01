@@ -1,0 +1,59 @@
+/// Regular expressions: what `--regex` takes, tried on one line at a time. Blood's `regex` reads and follows them, in time
+/// that grows with the line and not with how the pattern is written.
+namespace phux.pattern
+
+pub struct Pattern { priv find: regex.Matcher, pub text: str }
+
+/// A longer program is refused, as Rust refuses one that gets too large.
+priv const MOST: u64 = 400000
+
+/// Rust's words for what people get wrong most. The rest is said in those of Blood. True: only the first letter is meant.
+priv const SAID: [(str, str, bool); 9] = [
+    ("a group needs", "unclosed group", true),
+    ("an unmatched", "unopened group", true),
+    ("an unclosed character class", "unclosed character class", true),
+    ("a repetition has nothing", "repetition operator missing expression", true),
+    ("a repetition bound has nothing", "repetition operator missing expression", true),
+    ("a repetition bound needs", "unclosed counted repetition", false),
+    ("an unknown escape", "unrecognized escape sequence", false),
+    ("lookbehind", LOOKS, false),
+    ("`(?=...)`", LOOKS, false),
+]
+priv const LOOKS: str = "look-around, including look-ahead and look-behind, is not supported"
+
+impl cli.Value for Pattern {
+    fn kind() -> cli.Kind { .One }
+    fn choices() -> Vec<str> { [] }
+    fn read(move texts: Vec<str>) -> Pattern fails { cli.ValueError } {
+        read(texts[texts.len() - 1])?
+    }
+}
+
+priv fn read(text: str) -> Pattern fails { cli.ValueError } {
+    let parsed = match try regex.parse_runtime(text) { .Ok(p) => p, .Err(no) => fail shown(text, no) }
+    // `(?!x)` is the one that Blood knows, and Rust has none.
+    if parsed.info().has_lookaround {
+        let at = text.find("(?!") ?? 0
+        fail shown(text, regex.Refused { from: at, to: at + 3, why: LOOKS })
+    }
+    let options = regex.CompileOptions { budget: regex.BudgetMode.Runtime, max_ops: .Some(MOST) }
+    let find = match try regex.Matcher.from_parsed(parsed, options) { .Ok(m) => m, .Err(_) => fail phux.unfit(text, "Compiled regex exceeds size limit") }
+    Pattern { find, text: text.clone() }
+}
+
+/// The pattern with a mark under what is wrong.
+priv fn shown(text: str, no: regex.Refused) -> cli.ValueError {
+    let (why, is_short) = said(no.why)
+    let before = text[..std.num.min(no.from, text.len())].char_count()
+    let to = if is_short { no.from + 1 } else { no.to }
+    let under = std.num.max(text[..std.num.min(to, text.len())].char_count(), before + 1) - before
+    phux.unfit(text, "regex parse error:\n    ${text}\n    ${" ".repeat(before)}${"^".repeat(under)}\nerror: ${why}")
+}
+
+priv fn said(why: str) -> (str, bool) {
+    for (blood, rust, is_short) in SAID { if why.starts_with(blood) { return (rust.clone(), is_short) } }
+    (why.clone(), false)
+}
+
+/// Whether some part of `line` is what the pattern means.
+pub fn Pattern.is_in(p: Pattern, line: str) -> bool { regex.is_match(p.find, line) }

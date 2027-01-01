@@ -1,0 +1,121 @@
+/// Commands of 1.x that no 2.0 server has. Whatever they are given, they say what does the same now.
+namespace phux.gone
+
+@derive(phux.Family)
+pub enum Alone { Api(Api), Credentials(Credentials), Fleet(Fleet), Pane(Pane), Perf(Perf), Process(Process), Terminal(Terminal) }
+
+/// Below `phux agent`.
+@derive(phux.Family)
+pub enum Agents { Display(Display), Doc(Doc), QuestionReceipt(QuestionReceipt), RespondQuestion(RespondQuestion) }
+
+/// JSON requests of phux 1.x
+@derive(phux.Verb)
+@phux.Verb(name: "api", hidden: true)
+pub struct Api {
+    /// Whatever it was given.
+    @phux.Verb(raw: true, hidden: true)
+    pub args: Vec<str>,
+}
+/// Credentials from 1Password
+@derive(phux.Verb)
+@phux.Verb(name: "credentials", hidden: true)
+pub struct Credentials {
+    /// Whatever it was given.
+    @phux.Verb(raw: true, hidden: true)
+    pub args: Vec<str>,
+}
+/// Work handed to agents on other computers
+@derive(phux.Verb)
+@phux.Verb(name: "fleet", hidden: true)
+pub struct Fleet {
+    /// Whatever it was given.
+    @phux.Verb(raw: true, hidden: true)
+    pub args: Vec<str>,
+}
+/// The link to a pane
+@derive(phux.Verb)
+@phux.Verb(name: "pane", hidden: true)
+pub struct Pane {
+    /// Whatever it was given.
+    @phux.Verb(raw: true, hidden: true)
+    pub args: Vec<str>,
+}
+/// How the server performs
+@derive(phux.Verb)
+@phux.Verb(name: "perf", hidden: true)
+pub struct Perf {
+    /// Whatever it was given.
+    @phux.Verb(raw: true, hidden: true)
+    pub args: Vec<str>,
+}
+/// A program without a terminal
+@derive(phux.Verb)
+@phux.Verb(name: "process", hidden: true)
+pub struct Process {
+    /// Whatever it was given.
+    @phux.Verb(raw: true, hidden: true)
+    pub args: Vec<str>,
+}
+/// JSON requests of phux 1.x
+@derive(phux.Verb)
+@phux.Verb(name: "terminal", hidden: true)
+pub struct Terminal {
+    /// Whatever it was given.
+    @phux.Verb(raw: true, hidden: true)
+    pub args: Vec<str>,
+}
+/// A display of its own for a command
+@derive(phux.Verb)
+@phux.Verb(name: "display", hidden: true)
+pub struct Display {
+    /// Whatever it was given.
+    @phux.Verb(raw: true, hidden: true)
+    pub args: Vec<str>,
+}
+/// Documents that a program of yours writes
+@derive(phux.Verb)
+@phux.Verb(name: "doc", hidden: true)
+pub struct Doc {
+    /// Whatever it was given.
+    @phux.Verb(raw: true, hidden: true)
+    pub args: Vec<str>,
+}
+/// JSON requests of phux 1.x
+@derive(phux.Verb)
+@phux.Verb(name: "question-receipt", hidden: true)
+pub struct QuestionReceipt {
+    /// Whatever it was given.
+    @phux.Verb(raw: true, hidden: true)
+    pub args: Vec<str>,
+}
+/// JSON requests of phux 1.x
+@derive(phux.Verb)
+@phux.Verb(name: "respond-question", hidden: true)
+pub struct RespondQuestion {
+    /// Whatever it was given.
+    @phux.Verb(raw: true, hidden: true)
+    pub args: Vec<str>,
+}
+
+pub fn alone(c: Alone) -> u8 fails { phux.Refusal } {
+    fail match c {
+        .Api(_) => gone("api", "`phux --capabilities --json` lists what this phux does, and `phux resource methods TARGET` what a block does"),
+        .Credentials(_) => phux.only_in_one("`phux credentials`", ""),
+        .Fleet(_) => gone("fleet", "`phux pair --only BLOCK --may start` lets another computer start one command here, and `phux ls --all` shows what runs on the others"),
+        .Pane(_) => gone("pane", "`phux://pane/@N` is the link, with the number that `phux ls NAME` shows"),
+        .Perf(_) => gone("perf", "`phux status` says how the server is, and `phux doctor` looks for what is wrong"),
+        .Process(_) => gone("process", "`phux spawn --retain -- COMMAND` runs a program in a terminal that stays when it ends, `phux snapshot` reads what it said, and `phux kill` ends it"),
+        .Terminal(_) => gone("terminal", "`phux spawn --help` says how `--idempotency-key` opens a terminal only once and `--retain` keeps it when its program ends, and `phux resource wait --help` how to wait for the end of its program"),
+    }
+}
+
+pub fn agents(c: Agents) -> u8 fails { phux.Refusal } {
+    fail match c {
+        .Display(_) => phux.only_in_one("`phux agent display`", "`phux spawn --help` says how to start the program; its windows open on your screen"),
+        .Doc(_) => gone("agent doc", "`phux show --help` says how to show a file or a page as a tile"),
+        .QuestionReceipt(_) => gone("agent question-receipt", "`phux agent questions TARGET` lists what is asked, and `phux agent answer --help` says how to answer"),
+        .RespondQuestion(_) => gone("agent respond-question", "`phux agent questions TARGET` lists what is asked, and `phux agent answer --help` says how to answer"),
+    }
+}
+
+priv fn gone(what: str, instead: str) -> phux.Refusal { phux.refused("unsupported_server", "`phux ${what}` is gone in phux 2.0", instead, 2) }

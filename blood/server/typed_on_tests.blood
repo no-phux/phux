@@ -1,0 +1,76 @@
+/// Who types on after a connection that went silent.
+namespace phuxd
+
+priv fn joins(mut h: Host, before: Option<wire.TypedToken> = .None, only: Option<str> = .None) -> server.HelloOk fails { Misread, wire.Fault, wire.Unreadable } {
+    let guest: Option<Guest> = if only is .Some(words) { read(words) } else { .None }
+    let id = h.join(client.Hello { typed_resume: before, ..client.Hello.new("one") }, Peer { guest })
+    let to = std.bytes.Bytes.new()
+    h.take_out(id, mut to, 0)
+    let .HelloOk(said) = first(mut to)? else { fail Misread { why: "no welcome" } }
+    said
+}
+
+priv fn types(mut h: Host, client: u32, act: wire.Act = .Typed) {
+    h.ask(client, .Input(client.Input { stream: wire.StreamId { n: 1 }, seq: 1, act, format: 0, bytes: [65] }))
+}
+
+test "who comes back hears how much came, and the connection before is over" {
+    provide { std.sys.Host } {
+        let h = bare_host()?
+        let one = joins(mut h)?
+        assert one.typed_resumed is .None
+        for act in [wire.Act.Typed, .Pasted, .Pointer, .Focus] { types(mut h, one.client, act) }
+        let two = joins(mut h, one.typed_stream)?
+        assert two.typed_resumed == Option.Some(2u64) && h.at(one.client) is .None && h.is_over(one.client)
+        // What is late is not taken, and not counted.
+        types(mut h, one.client)
+        types(mut h, two.client)
+        assert joins(mut h, one.typed_stream)?.typed_resumed == Option.Some(2u64)
+        assert h.at(two.client) is .Some(_) && two.typed_stream != one.typed_stream
+    }
+}
+
+test "the token of another changes nothing" {
+    provide { std.sys.Host } {
+        let h = bare_host()?
+        let one = joins(mut h)?
+        types(mut h, one.client)
+        assert joins(mut h, one.typed_stream, .Some(who("may", "[\"*@global\"]")))?.typed_resumed is .None
+        assert joins(mut h, .Some(wire.TypedToken { hi: 0, lo: 0 }))?.typed_resumed is .None
+        assert h.at(one.client) is .Some(_)
+        h.leave(one.client)
+        assert joins(mut h, one.typed_stream, .Some(who("may", "[\"*@global\"]")))?.typed_resumed is .None
+        assert joins(mut h, one.typed_stream)?.typed_resumed == Option.Some(1u64)
+    }
+}
+
+test "the next server knows how much was typed on each connection, also what came while it took over" {
+    provide { std.sys.Host } {
+        let h = bare_host()?
+        let (one, left) = (joins(mut h)?, joins(mut h)?)
+        types(mut h, one.client)
+        types(mut h, left.client)
+        h.leave(left.client)
+        h.upgrading.withholds = true
+        types(mut h, one.client)
+        let next = bare_host()?
+        next.knows_again(std.json.Value.parse(h.memory([]))?)
+        assert joins(mut next, one.typed_stream, .Some(who("may", "[\"*@global\"]")))?.typed_resumed is .None
+        assert joins(mut next, one.typed_stream)?.typed_resumed == Option.Some(2u64)
+        assert joins(mut next, left.typed_stream)?.typed_resumed == Option.Some(1u64)
+        // The one that goes on instead hears it a second time, and counts it once.
+        h.hears_withheld()
+        assert joins(mut h, one.typed_stream)?.typed_resumed == Option.Some(2u64)
+    }
+}
+
+test "only so many are remembered, and who typed nothing goes first" {
+    provide { std.sys.Host } {
+        let h = bare_host()?
+        let one = joins(mut h)?
+        types(mut h, one.client)
+        h.leave(one.client)
+        for _ in 0..600 { h.leave(joins(mut h)?.client) }
+        assert h.gone.all.len() == 512 && joins(mut h, one.typed_stream)?.typed_resumed == Option.Some(1u64)
+    }
+}

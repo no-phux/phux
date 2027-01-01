@@ -1,0 +1,39 @@
+/// `phux plugin validate` and `state-path`.
+namespace phux.plugins
+
+priv fn validate(c: Validate, mut out: phux.Out) -> u8 needs { phux.Io } fails { config.Trouble, phux.Refusal } {
+    let all: Vec<Held> = []
+    if c.manifest is .Some(path) {
+        let m = plugin.load(path, phux.VERSION) catch {
+            e => fail phux.refused("registry", "could not load ${path}: ${e.text()}", "check the path and phux-plugin.toml; `phux plugin new NAME` creates a valid example", 1),
+        }
+        all.push(Held { said: path.clone(), at: m.path.clone(), enabled: true, manifest: m })
+    } else { all = known()?.held()? }
+    let dead: Vec<str> = []
+    for h in all { for why in h.manifest.dead_events() { dead.push("${h.at}: ${why}") } }
+    if !dead.is_empty() { fail plugin.trouble(std.text.join(dead, "; ")) }
+    if out.json { out.answer(Valid { plugins: [shown(h.manifest, h.said, h.at, h.enabled) for h in all] }); return 0 }
+    for h in all {
+        out.line("valid ${h.manifest.id}")
+        if !h.manifest.skipped.is_empty() { out.line("  has parts for a newer phux, which this one leaves out: ${std.text.join(h.manifest.skipped, ", ")}") }
+        if h.manifest.ui is .Some(ui) && ui.is_newer() { out.line("  [ui] contract ${ui.contract} is newer than this phux's ${plugin.UI_CONTRACT}: what it adds is absent") }
+    }
+    0
+}
+
+/// For a script that somebody starts by hand, so that it finds what it keeps.
+priv fn state_path(c: StatePath, mut out: phux.Out) needs { phux.Io } fails { config.Trouble } {
+    let m = plugin.load(c.manifest, phux.VERSION)?
+    let state = std.path.join(m.root, "state")
+    if !c.for_script || is_installed(m.root)? {
+        state = plugin.state_of(place.state_dir(), m.id)
+        plugin.private_folder(state)?
+    }
+    if out.json { out.answer(State { id: m.id.clone(), state_path: state }) } else { out.line(state) }
+}
+
+priv fn is_installed(root: str) -> bool needs { phux.Io } fails { config.Trouble } {
+    let store = plugin.plugins_dir() ?? { fail plugin.trouble("package store directory is unavailable") }
+    let real = std.sys.Fs.resolve(store) catch { e => if e.kind is .NotFound { store.clone() } else { fail plugin.trouble("cannot determine managed state ownership: ${config.io_reason(e)}") } }
+    root == real || root.starts_with("${real}/")
+}

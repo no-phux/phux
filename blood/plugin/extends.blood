@@ -1,0 +1,146 @@
+/// The one line of `extends` that `phux config distro` looks after. A comment before it says so; the others, and
+/// whatever a person wrote around them, stay as they are.
+namespace plugin
+
+priv const MARK: str = "# phux-managed-distro"
+priv const SCAFFOLDED: str = "# phux configuration, scaffolded on top of a starter distribution.\n"
+
+/// The list in the text: where its items are, and which of them is ours.
+priv struct Extends { items: Vec<toml.CstArrayItem>, at: toml.Span, ours: Option<u64> }
+
+priv fn extends_in(text: str) -> Option<Extends> fails { config.Trouble } {
+    let bytes = std.bytes.of_str(text)
+    let d = toml.parse_cst_bytes_with(bytes, .V1_0) catch { e => { fail trouble(e.msg) } }
+    for item in d.sections[0].items {
+        let .Entry { entry } = item else { continue }
+        if entry.keys.len() != 1 || entry.keys[0].name != "extends" { continue }
+        let .Array { arr } = entry.value else { fail trouble("extends must be an array of strings") }
+        let marked: Vec<u64> = []
+        for i in 0..arr.items.len() { if arr.items[i].leading.any({ t => t is .Comment { span } && text[span.start..span.end].trim() == MARK }) { marked.push(i) } }
+        if marked.len() > 1 { fail trouble("multiple phux-managed-distro entries; edit extends to keep just one") }
+        let items = [i.clone() for i in arr.items]
+        let ours: Option<u64> = if marked.is_empty() { scaffolded(text, items) } else { .Some(marked[0]) }
+        return .Some(Extends { items, at: arr.span, ours })
+    }
+    .None
+}
+
+/// What `phux config init --distro` wrote before there was a mark.
+priv fn scaffolded(text: str, items: Vec<toml.CstArrayItem>) -> Option<u64> {
+    if !text.starts_with(SCAFFOLDED) { return .None }
+    for line in text.split("\n") {
+        if !line.is_empty() && !line.starts_with("#") { return .None }
+        if line.starts_with("#   ") {
+            for i in 0..items.len() { if text_in(text, items[i].value_span) == line[4..] { return .Some(i) } }
+            return .None
+        }
+    }
+    .None
+}
+
+priv fn text_in(text: str, span: toml.Span) -> str {
+    let value = config.parse("a = ${text[span.start..span.end]}", "") ?? { return "" }
+    value.get_str("a") ?? ""
+}
+
+/// The distro that was chosen here, whether it can be read or not. Other lines of `extends` are not ours.
+pub fn chosen_distro(path: str) -> Option<str> needs { std.sys.Fs } fails { config.Trouble } {
+    let text = text_or_empty(path)?
+    let e = extends_in(text)? ?? { return .None }
+    let named = text_in(text, e.items[e.ours ?? { return .None }].value_span)
+    .Some(if named.starts_with("/") { named } else { std.path.join(std.path.parent(path) ?? ".", named) })
+}
+
+/// Chooses `layer`, or none. The whole config has to be right with it, and everything else in the file stays.
+pub fn choose_distro(path: str, layer: Option<str>, version: str) needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock } fails { config.Trouble } {
+    if place.guard.forbidden(path) is .Some(no) { fail trouble(no) }
+    let real: Option<str> = if layer is .Some(file) { .Some(checked_layer(file, version)?) } else { .None }
+    let d = config.Document.open(path, .ProductionState)?
+    match try with_distro(d.text, real, path) {
+        .Err(e) => { d.close(); fail e },
+        .Ok(text) => if text == d.text { d.close() } else { d.save(text)? },
+    }
+}
+
+priv fn with_distro(text: str, layer: Option<str>, path: str) -> str needs { std.sys.Fs, std.sys.Env } fails { config.Trouble } {
+    let e = extends_in(text)?
+    let out = if layer is .Some(file) { put_ours(text, e, config.toml_text(.Str(file.clone()))) } else if e is .Some(all) && all.ours is .Some(i) { take_ours(text, all, i) } else { return text.clone() }
+    whole(out, path)?
+    out
+}
+
+/// The text with `layer` below everything else that it extends.
+pub fn extended_first(text: str, layer: str) -> str fails { config.Trouble } {
+    let there = extends_in(text)?
+    let value = config.toml_text(.Str(layer.clone()))
+    let .Some(all) = there else { let at = last_root_key(text); return spliced(text, toml.Span { start: at, end: at }, "${if at > 0 && !text[..at].ends_with("\n") { "\n" } else { "" }}extends = [${value}]\n") }
+    if all.items.any({ i => text_in(text, i.value_span) == layer }) { fail trouble("config already extends ${layer}; restore/review that import first") }
+    let after = all.at.start + 1
+    spliced(text, toml.Span { start: after, end: after }, if all.items.is_empty() { value } else { "${value}, " })
+}
+
+/// Where the last key that stands in no table ends, or 0.
+priv fn last_root_key(text: str) -> u64 {
+    let at: u64 = 0
+    let d = toml.parse_cst_bytes_with(std.bytes.of_str(text), .V1_0) ?? { return 0 }
+    for item in d.sections[0].items { if item is .Entry { entry } { at = entry.line_span.end } }
+    at
+}
+
+/// A text with something else in it from `from` to `to`.
+pub fn spliced(text: str, span: toml.Span, new: str) -> str { "${text[..span.start]}${new}${text[span.end..]}" }
+
+priv fn put_ours(text: str, e: Option<Extends>, value: str) -> str {
+    let .Some(all) = e else {
+        let at = last_root_key(text)
+        let gap = if at > 0 && !text[..at].ends_with("\n") { "\n" } else { "" }
+        return spliced(text, toml.Span { start: at, end: at }, "${gap}extends = [\n  ${MARK}\n  ${value}\n]\n")
+    }
+    let .Some(i) = all.ours else {
+        let after = all.at.start + 1
+        return spliced(text, toml.Span { start: after, end: after }, "\n  ${MARK}\n  ${value}${if all.items.is_empty() { "\n" } else { "," }}")
+    }
+    let is_marked = all.items[i].leading.any({ t => t is .Comment { span } && text[span.start..span.end].trim() == MARK })
+    spliced(text, all.items[i].value_span, if is_marked { value.clone() } else { "\n  ${MARK}\n  ${value}" })
+}
+
+/// What a person wrote beside our line stays when the line goes.
+priv fn take_ours(text: str, all: Extends, i: u64) -> str {
+    let item = all.items[i]
+    let start = all.at.start + 1
+    if i > 0 { start = ended(all.items[i - 1]) }
+    let end = ended(item)
+    let notes = ""
+    for line in "${text[start..item.value_span.start]}\n${text[item.value_span.end..end]}".split("\n") {
+        let note = if line.contains("#") { line[line.find("#") ?? 0..].trim() } else { "" }
+        if !note.is_empty() && note != MARK { notes.push("\n  ${note}") }
+    }
+    if all.items.len() == 1 && notes.is_empty() { return spliced(text, all.at, "[]") }
+    spliced(text, toml.Span { start, end }, if notes.is_empty() { "" } else { "${notes}\n  " })
+}
+
+priv fn ended(item: toml.CstArrayItem) -> u64 {
+    let end = item.value_span.end
+    if item.comma_span is .Some(s) { end = s.end }
+    if item.inline_comment is .Some(s) { end = std.num.max(end, s.end) }
+    end
+}
+
+/// The real path of a layer whose settings and plugins can all be read.
+priv fn checked_layer(file: str, version: str) -> str needs { std.sys.Fs, std.sys.Env } fails { config.Trouble } {
+    let real = std.sys.Fs.resolve(file) catch { e => { fail trouble("distro layer ${file}: ${config.io_reason(e)}") } }
+    let c = whole(text_or_empty(real)?, real)?
+    for p in c.plugins {
+        if !p.enabled { continue }
+        let at = manifest_path(p, real)
+        let _ = load(at, version) catch { e => { fail trouble("distro plugin ${at}: ${e.text()}") } }
+    }
+    real
+}
+
+priv fn whole(text: str, path: str) -> config.Config needs { std.sys.Fs, std.sys.Env } fails { config.Trouble } {
+    let c = config.load_text(text, path, config.Limits {})?.config
+    let report = config.check(text, path, [])?
+    for f in report.findings { if !f.is_warning { fail trouble("${report.file(f)}: ${f.path}: ${f.message}") } }
+    c
+}

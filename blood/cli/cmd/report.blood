@@ -1,0 +1,120 @@
+/// `phux report`: what was written down about a problem, and writing it down from a shell when the terminal client is
+/// what is broken.
+namespace phux.report
+
+@derive(phux.Family)
+@phux.Family(name: "report")
+pub enum Report { @phux.Family(itself: true) All(All), New(New), Show(Show) }
+
+/// Capture or list local bug reports
+///
+/// Bare `phux report` lists bundles, newest first. `phux report show [ID]` prints one `report.md`. `phux report new`
+/// writes a logs-and-version bundle; the TUI action `report-bug` (`C-a B`) also includes the live session, pane, and
+/// screen.
+@derive(phux.Verb, Copy)
+@phux.Verb(name: "report", also: "bug", heading: "Maintain", order: 113, alone: true,
+    examples: "phux report\nphux report new \"attach hangs after sleep\"\nphux report show")
+pub struct All {
+    @phux.Verb(with: true)
+    pub json: phux.Json<Listing>,
+}
+
+/// Write a logs-and-version bundle (no live screen)
+///
+/// Prefer the TUI action (`C-a B`) while attached so the session and pane are included.
+@derive(phux.Verb)
+@phux.Verb(name: "new")
+pub struct New {
+    /// Optional free-text description of what went wrong.
+    pub note: Vec<str>,
+    /// Take the session, pane and screen as JSON from standard input.
+    ///
+    /// A terminal UI that runs beside phux tells it this way.
+    @phux.Verb(flag: "--stdin")
+    pub stdin: bool,
+    @phux.Verb(with: true)
+    pub json: phux.Json<One>,
+}
+
+/// Print one report
+///
+/// Omit ID to show the latest.
+@derive(phux.Verb)
+@phux.Verb(name: "show")
+pub struct Show {
+    /// Report id (`r-…`), or `latest`.
+    pub id: Option<str>,
+    @phux.Verb(with: true)
+    pub json: phux.Json<One>,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Listing { pub schema_version: u32 = 1, pub reports_dir: str, pub latest: Option<str>, pub reports: Vec<One> }
+
+@derive(std.Json, std.JsonSchema)
+pub struct One { pub id: str, pub path: str, pub report: str }
+
+priv fn One.of(w: Written) -> One { One { id: w.id.clone(), path: w.dir.clone(), report: "${w.dir}/report.md" } }
+
+pub fn run(c: Report, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let root = "${place.state_dir()}/reports"
+    match c {
+        .All(_) => list(root, mut out),
+        .New(one) => new(one, root, mut out)?,
+        .Show(one) => show(one, root, mut out)?,
+    }
+}
+
+priv fn list(root: str, mut out: phux.Out) -> u8 needs { phux.Io } {
+    let all = written(root)
+    let newest: Option<str> = match latest(root) { .Some(w) => .Some(w.id.clone()), .None => .None }
+    if out.json { out.answer(Listing { reports_dir: root.clone(), latest: newest, reports: [One.of(w) for w in all] }); return 0 }
+    if all.is_empty() {
+        out.write("phux report: no reports in ${root}\nCapture one from the TUI with C-a B (report-bug), or run `phux report new`.\n")
+        return 0
+    }
+    let t = phux.Table.of(["REPORT", "DIRECTORY"])
+    for w in all { t.row([if (newest ?? "") == w.id { "${w.id} (latest)" } else { w.id.clone() }, w.dir.clone()]) }
+    out.table(t)
+    0
+}
+
+/// More than any pane keeps.
+priv const MOST: u64 = 64 * 1024 * 1024
+
+priv fn new(c: New, root: str, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let seen = View {}
+    if c.stdin {
+        let text = try { std.sys.Stdio.read_all_bytes(MOST)? } catch { e => fail unread(phux.line.in_words(e)) }
+        seen = try { std.json.decode_bytes<View>(text)? } catch { bad => fail unread(bad.format()) }
+    }
+    let note = std.text.join(c.note, " ").trim()
+    let draft = Draft { note: if note.is_empty() { .None } else { .Some(note.clone()) }, seen }
+    let made = try { write_in(root, place.state_dir(), draft)? } catch { e => {
+        let why = "could not write a bug report: ${phux.line.in_words(e)}"
+        if out.json { fail phux.refused("io", why, "check that the phux state directory is writable; `phux doctor` names it", 1) }
+        fail phux.refused("io", "report: ${why}", "", 1)
+    } }
+    if out.json { out.answer(One.of(made)) } else { out.line(made.dir) }
+    0
+}
+
+priv fn unread(why: str) -> phux.Refusal {
+    phux.refused("io", "could not read the view on standard input: ${why}", "pass one JSON object, or leave out --stdin", 2)
+}
+
+priv fn show(c: Show, root: str, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let wanted: Option<str> = match c.id { .Some(id) if id != LATEST => .Some(id.clone()), _ => .None }
+    let found = if wanted is .Some(id) { called(root, id) } else { latest(root) }
+    let .Some(w) = found else {
+        let why = if c.id is .Some(id) { "no report named ${id} in ${root}" } else { "no reports in ${root}" }
+        if out.json { fail phux.refused("no_such_target", why, "capture one from the TUI with C-a B, or run `phux report new`", 1) }
+        fail phux.refused("no_such_target", "report: ${why}", "", 1)
+    }
+    if out.json { out.answer(One.of(w)); return 0 }
+    let path = "${w.dir}/report.md"
+    match try { std.sys.Fs.read(path)? } {
+        .Ok(body) => { out.write(std.text.from_utf8_lossy(body)); 0 },
+        .Err(e) => fail phux.refused("io", "report: could not read ${path}: ${phux.line.in_words(e)}", "", 1),
+    }
+}

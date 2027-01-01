@@ -1,0 +1,139 @@
+/// `phux config labs`.
+namespace phux.cfg
+
+/// List, turn on, or turn off labs: the feature flags all of phux reads
+///
+/// A lab is a feature that is off (or decided for you) until it is ready. Choices live under `[labs]` in config.toml,
+/// which the server, the terminal UI and the app all read, so one choice reaches every part that acts on the lab (its
+/// scope). Every client lists Labs. `developer` turns developer mode, observability for working on phux, on or off.
+@derive(phux.Family)
+@phux.Family(name: "labs", examples: "phux config labs list\nphux config labs set predictive-echo on\nphux config labs developer on")
+pub enum Labs { Developer(LabsDeveloper), List(LabsList), Set(LabsSet) }
+
+/// Turn developer mode on or off: observability such as the app's performance overlay
+@derive(phux.Verb, Copy)
+@phux.Verb(name: "developer", alone: true)
+pub struct LabsDeveloper {
+    /// on or off.
+    @phux.Verb(value: "STATE")
+    pub state: Switch,
+    @phux.Verb(with: true)
+    pub json: phux.Json<LabSaved>,
+}
+
+/// Every lab with its state and scope, and whether developer mode is on
+@derive(phux.Verb, Copy)
+@phux.Verb(name: "list", alone: true)
+pub struct LabsList {
+    @phux.Verb(with: true)
+    pub json: phux.Json<LabRows>,
+}
+
+/// Turn a lab on or off, or back to its default
+///
+/// Writes `[labs] ID` in config.toml (`default` removes the key). A client-scoped lab applies on each client's next
+/// attach; a server one on `phux config reload` or the next server start.
+@derive(phux.Verb)
+@phux.Verb(name: "set", alone: true)
+pub struct LabsSet {
+    /// The lab's id, as `phux config labs list` prints it.
+    @phux.Verb(value: "ID")
+    pub id: str,
+    /// on, off, or default.
+    @phux.Verb(value: "STATE")
+    pub state: LabState,
+    @phux.Verb(with: true)
+    pub json: phux.Json<LabSaved>,
+}
+
+@derive(cli.Value, Copy, Eq, Show)
+pub enum Switch { On, Off }
+
+@derive(cli.Value, Copy, Eq, Show)
+pub enum LabState { On, Off, Default }
+
+@derive(std.Json, std.JsonSchema)
+pub struct LabSaved { pub schema_version: u32 = 1, pub key: str, pub value: Option<bool>, pub message: str }
+
+@derive(std.Json, std.JsonSchema)
+pub struct LabRows { pub schema_version: u32 = 1, pub config: str, pub developer_mode: bool, pub labs: Vec<LabRow>, pub unknown: Vec<str> }
+
+@derive(std.Json, std.JsonSchema)
+pub struct LabRow { pub id: str, pub title: str, pub detail: str, pub scope: str, pub value: Option<bool>, pub default: Option<bool>, pub state: str }
+
+/// Two that did something in a 1.x server. Files and scripts still name them.
+priv const OLD_LABS: [config.Lab; 2] = [
+    config.Lab {
+        id: "resync-logs", title: "Terminal resync logs", summary: "", scope: .Server, start: .Some(false), unset: "",
+        detail: "Does nothing since phux 2.0. A 1.x server logged each full terminal output queue that triggers a resync.",
+    },
+    config.Lab {
+        id: "block-model", title: "2.0 model check", summary: "", scope: .Server, start: .Some(false), unset: "",
+        detail: "Does nothing since phux 2.0. A 1.x server tried its form of sessions, tabs and panes out with it.",
+    },
+]
+
+priv fn all_labs() -> Vec<config.Lab> {
+    let all: Vec<config.Lab> = [l.clone() for l in config.LABS]
+    for l in OLD_LABS { all.push(l.clone()) }
+    all
+}
+
+priv fn lab_called(id: str) -> Option<config.Lab> {
+    for l in all_labs() { if l.id == id { return .Some(l.clone()) } }
+    .None
+}
+
+priv const LABS_HELP: str = "run `phux config labs list` and `phux config check`; nothing was changed"
+
+priv fn labs(c: Labs, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    match c {
+        .List(_) => lab_list(mut out)?,
+        .Developer(one) => lab_write("developer.mode", .Some(one.state is .On), "Clients show Labs in Settings the next time they open it.", mut out)?,
+        .Set(one) => {
+            let .Some(lab) = lab_called(one.id) else {
+                fail phux.refused("usage_error", "no lab is called `${one.id}`; labs are ${std.text.join([l.id.clone() for l in all_labs()], ", ")}", LABS_HELP, 2)
+            }
+            let value: Option<bool> = match one.state { .On => .Some(true), .Off => .Some(false), .Default => .None }
+            let when = match lab.scope {
+                .Client => "Each client applies it on its next attach.",
+                .Server => "Run `phux config reload`, or restart the server, for the server to apply it.",
+                .System => "Clients apply it on their next attach; run `phux config reload` for the server.",
+            }
+            lab_write("labs.${lab.id}", value, when, mut out)?
+        },
+    }
+}
+
+priv fn lab_list(mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let c = try { loaded()?.config } catch { e => fail phux.refused("invalid_config", e.text(), LABS_HELP) }
+    let (rows, unknown): (Vec<LabRow>, Vec<str>) = ([], [])
+    for l in all_labs() {
+        let value = c.labs.rest.get(l.id)
+        rows.push(LabRow { id: l.id.clone(), title: l.title.clone(), detail: l.detail.clone(), scope: scope_word(l.scope), value, default: l.start, state: state_word(value) })
+    }
+    for (id, _) in c.labs.rest.all { if lab_called(id) is .None { unknown.push(id.clone()) } }
+    if out.json { out.line(std.json.encode(LabRows { config: config.config_path(), developer_mode: c.developer.mode, labs: rows, unknown })); return 0 }
+    out.line("developer mode: ${if c.developer.mode { "on" } else { "off" }}")
+    let wide: u64 = 0
+    for r in rows { wide = std.num.max(wide, r.id.len()) }
+    out.line("${pad("ID", wide)}  STATE    SCOPE   TITLE")
+    for r in rows { out.line("${pad(r.id, wide)}  ${pad(r.state, 7)}  ${pad(r.scope, 6)}  ${r.title}") }
+    for id in unknown { out.say(.Warn, "[labs] ${id} is not a lab; it does nothing") }
+    0
+}
+
+priv fn pad(text: str, to: u64) -> str { "${text}${" ".repeat(to - text.len())}" }
+
+priv fn scope_word(s: config.LabScope) -> str { match s { .Server => "server", .Client => "client", .System => "system" } }
+priv fn state_word(value: Option<bool>) -> str { match value { .Some(true) => "on", .Some(false) => "off", .None => "default" } }
+
+priv fn lab_write(key: str, value: Option<bool>, when: str, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let path = config.config_path()
+    let edit: config.Edit = if value is .Some(on) { .Set(.Bool(on)) } else { .Unset }
+    let _ = try { config.write_edit(path, key, edit)? } catch { e => fail phux.refused("invalid_config", e.text(), LABS_HELP) }
+    if out.json { out.line(std.json.encode(LabSaved { key: key.clone(), value, message: when.clone() })); return 0 }
+    out.line("${key} = ${state_word(value)}")
+    out.line(when)
+    0
+}

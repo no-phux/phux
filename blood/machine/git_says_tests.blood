@@ -1,0 +1,33 @@
+/// Git's words, read.
+namespace machine
+
+priv fn said(text: str, is_cut: bool = false) -> Ran { Ran { ok: true, code: .Some(0), out: std.bytes.of_str(text).clone(), err: "", is_cut } }
+
+test "each change is read with its area, and what is cut off is left out" {
+    let s = read_status(records(said("# branch.oid abc\0# branch.head main\0# branch.upstream origin/main\0# branch.ab +2 -1\0? b c\01 .M N... 1 1 1 a b src/a b.rs\02 RM N... 1 1 1 a b R100 new.txt\0old.txt\0u UU N... 1 1 1 1 a b c both.txt\0")))
+    assert s.branch == Option.Some("main") && s.head == Option.Some("abc") && s.upstream == Option.Some("origin/main") && s.ahead == 2 && s.behind == 1
+    assert s.entries == [
+        Change { path: "both.txt", area: "conflicted", code: "U" }, Change { path: "new.txt", from: .Some("old.txt"), area: "staged", code: "R" },
+        Change { path: "new.txt", area: "unstaged", code: "M" }, Change { path: "src/a b.rs", area: "unstaged", code: "M" }, Change { path: "b c", area: "untracked", code: "?" },
+    ]
+    let s = read_status(records(said("# branch.oid (initial)\0# branch.head (detached)\0? a\0? half", true)))
+    assert s.head is .None && s.branch is .None && s.entries.len() == 1
+    assert read_status(records(said("2 R. N... 1 1 1 a b R100 new.txt\0old", true))).entries.is_empty()
+}
+
+test "a renamed file counts under its new name" {
+    assert read_counts(said("3\t1\tsrc/a.rs\0-\t-\timg.png\00\t0\t\0old.rs\0new.rs\0")) == [
+        Counted { path: "src/a.rs", added: .Some(3), deleted: .Some(1) }, Counted { path: "img.png", binary: true }, Counted { path: "new.rs", from: .Some("old.rs"), added: .Some(0), deleted: .Some(0) },
+    ]
+}
+
+test "commits and branches are read, whatever is in their subject" {
+    let c = read_commit("\nabc\x1fab\x1fAnn\x1fa@x\x1f17\x1f\x1fsubject with \x1f inside") ?? Commit {}
+    assert c.subject == "subject with \x1f inside" && c.refs.is_empty() && c.time == 17
+    assert read_commit("") is .None
+    assert read_branch("refs/remotes/origin/HEAD\x1forigin\x1f\x1f\x1fabc\x1f1\x1fs", "") is .None
+    let gone = read_branch("refs/heads/x\x1fx\x1forigin/x\x1fgone\x1fabc\x1f1\x1fs", "x") ?? Branch { name: "" }
+    assert gone.ahead is .None && gone.behind is .None && gone.current && gone.upstream == Option.Some("origin/x")
+    let even = read_branch("refs/heads/x\x1fx\x1forigin/x\x1f\x1fabc\x1f1\x1fs", "") ?? Branch { name: "" }
+    assert even.ahead == Option.Some(0) && !even.current && after("ahead 3, behind 2", "behind ") == 2
+}

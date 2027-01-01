@@ -1,0 +1,116 @@
+namespace phux.update
+
+priv fn cut_off(place: str, name: str, marker: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let aside = "${place}/${name}/kept"
+    std.sys.Fs.make_dir_all(aside)?
+    put_file("${aside}/phux", "blood.cli", 0o644)?
+    std.sys.Fs.rename(seed_app(place, marker, "blood.x")?, "${aside}/app")?
+    "${place}/${name}"
+}
+
+test "an app that the power left aside comes back, and never over another" {
+    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys, inside.Place, inside.Own } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let place = "${dir.path()}/a"
+        let left = cut_off(place, ".phux-update-7-7", "mine")?
+        assert find(place) is .None
+        let app = app_put_back(place) ?? ""
+        assert find(place) == .Some(app.clone()) && marker_of(app) == "mine" && !there(left) && app_put_back(place) is .None
+
+        let other = "${dir.path()}/b"
+        let kept = cut_off(other, ".phux-update-7-7", "left")?
+        let present = seed_app(other, "present", "blood.y")?
+        assert app_put_back(other) is .None && marker_of(present) == "present"
+        std.sys.Fs.remove_tree(present)?
+        std.sys.Fs.symlink("nowhere", present)?
+        assert app_put_back(other) is .None && is_dir("${kept}/kept/app")
+    }
+}
+
+test "a dry run and a look put no app back" {
+    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys, inside.Place, inside.Own } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let (bin, place) = ("${dir.path()}/bin", "${dir.path()}/apps")
+        std.sys.Fs.make_dir_all(bin)?
+        put_file("${bin}/${PLACE_FILE}", "${place}\n", 0o644)?
+        let left = cut_off(place, ".phux-update-7-7", "mine")?
+        for w in [Wish { check: true }, Wish { dry_run: true }] {
+            mend_app(bin, w)
+            assert is_dir(left) && find(place) is .None
+        }
+        mend_app(bin, Wish {})
+        assert find(place) is .Some(_)
+    }
+}
+
+test "only a whole app in a folder of an update comes back" {
+    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys, inside.Place, inside.Own } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let (place, elsewhere) = ("${dir.path()}/a", "${dir.path()}/b")
+        assert app_put_back("${place}/missing") is .None
+        let other = cut_off(elsewhere, ".phux-update-7-7", "other")?
+        for name in [".phux-update-2-2", ".phux-update-3-3/kept/app"] { std.sys.Fs.make_dir_all("${place}/${name}")? }
+        std.sys.Fs.symlink(other, "${place}/.phux-update-1-1")?
+        std.sys.Fs.symlink("${other}/kept", "${place}/.phux-update-2-2/kept")?
+        let _ = cut_off(place, "unrelated", "unrelated")?
+        assert app_put_back(place) is .None && find(place) is .None
+    }
+}
+
+test "the app is where the installer noted it, and nowhere else" {
+    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys, inside.Place, inside.Own } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let (bin, place) = ("${dir.path()}/bin", "${dir.path()}/my apps")
+        std.sys.Fs.make_dir_all(bin)?
+        let app = seed_app(place, "app", "blood.x")?
+        let usual = places(bin)
+        put_file("${bin}/.phux-blood-app", "${place}\n", 0o644)?
+        assert app_of(bin) == .Some(app.clone())
+        std.sys.Fs.make_dir_all("${dir.path()}/l")?
+        std.sys.Fs.symlink(app, "${dir.path()}/l/${layout().name}")?
+        assert find("${dir.path()}/l") is .None
+        std.sys.Fs.remove_tree(app)?
+        assert places(bin) == [place] && app_of(bin) is .None
+        put_file("${bin}/.phux-blood-app", "my apps\n", 0o644)?
+        assert places(bin) == usual
+    }
+}
+
+test "the installer knows the same note and asks Apple the same" {
+    provide { std.sys.Host } {
+        let installer = repo_file("scripts/install.sh")
+        assert installer.contains("/.phux-blood-app\"")
+        assert installer.split("'-R=${REQUIREMENT}' --check-notarization").len() == 2
+    }
+}
+
+priv fn mac_why(has: str, wants: str) -> str { match try new_enough(has, wants) { .Ok(_) => "fine", .Err(no) => no.message.clone() } }
+
+test "an app for a newer macOS is refused" {
+    for (has, wants) in [("14.4", "14.4"), ("14.10", "14.4"), ("15", "14.4"), ("26.1.2", "14.4.0")] { assert mac_why(has, wants) == "fine" }
+    for (has, wants) in [("14.3.1", "14.4"), ("14", "14.4"), ("", "14.4"), ("15.0", "")] { assert mac_why(has, wants) != "fine" }
+    assert mac_why("14.2", "14.4") == "it needs macOS 14.4 or newer; this Mac has 14.2"
+}
+
+test "an app that is left alone is named with the way to take it over" {
+    let left = Desktop.LeftAlone("/Applications")
+    assert left.line().contains("Phux Blood in /Applications") && left.line().contains("--applications-dir /Applications")
+    assert left.row().result == "left_alone" && left.row().detail == .Some("/Applications")
+}
+
+test "an older phux that comes first on PATH is named" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let (stale, ours) = ("${dir.path()}/cargo", "${dir.path()}/local")
+        for bin in [stale.clone(), ours.clone()] { std.sys.Fs.make_dir_all(bin)?; put_file("${bin}/phux", "#!/bin/sh\n", 0o755)? }
+        let i = Install { source: .Direct, program: "${ours}/phux" }
+        assert first_other("${stale}:${ours}", i) == .Some("${stale}/phux") && first_other("${ours}:${stale}", i) is .None
+        assert first_other("${stale}:${ours}", Install { source: .Homebrew, program: "${ours}/phux" }) is .None
+        assert shadow_line("/a/phux", i).contains("`phux` on your PATH is /a/phux first")
+    }
+}

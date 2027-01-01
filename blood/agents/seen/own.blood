@@ -1,0 +1,85 @@
+/// What a program says of itself (OSC 7501, `docs/program-protocol.md`). It knows better than whoever looks at its
+/// screen, so while it says something, that is what is told.
+namespace agents
+
+/// Its states, the one that counts most first.
+@derive(Copy, Eq)
+pub enum State { Blocked, Failed, Done, Working, Idle }
+
+@derive(Eq)
+pub struct Word {
+    /// Names what it is about, as a path. The root is what a person talks to.
+    pub id: str,
+    pub state: State,
+    pub app: Option<str> = .None,
+    pub note: Option<str> = .None,
+    pub percent: Option<u32> = .None,
+}
+
+priv fn state_of(name: str) -> Option<State> {
+    .Some(match name { "blocked" => .Blocked, "error" => .Failed, "done" => .Done, "working" => .Working, "idle" => .Idle, _ => return .None })
+}
+
+priv fn rank(w: Word, root_rests: bool) -> u64 {
+    // Work in the background of who waits for a person is not what that person sees.
+    if root_rests && w.id != "" && w.state == .Working { return 5 }
+    match w.state { .Blocked => 0, .Failed => 1, .Done => 2, .Working => 3, .Idle => 4 }
+}
+
+priv fn in_text(value: str) -> Option<str> { as_line(std.text.from_utf8_lossy(std.enc.base64_decode_vec(value, .Standard) ?? { return .None })) }
+
+/// One report, as the terminal keeps it: the whole sequence.
+pub fn word_of(id: str, sequence: [u8]) -> Option<Word> {
+    let text = std.text.from_utf8_lossy(sequence)
+    let w = Word { id: id.clone(), state: .Idle }
+    let (title, message, is_known): (Option<str>, Option<str>, bool) = (.None, .None, false)
+    let from = (text.find(";") ?? { return .None }) + 1
+    let pairs = text[from..].clone().replace("\x1b\\", "")
+    for pair in pairs.split(":") {
+        let at = pair.find("=") ?? { continue }
+        let value = pair[at + 1..].clone()
+        match pair[..at] {
+            "state" => { w.state = state_of(value) ?? { return .None }; is_known = true },
+            "app" => { w.app = as_line(value) },
+            "progress" => { w.percent = .Some(std.num.min(std.num.parse_u32(value) ?? { continue }, 100)) },
+            "title" => { title = in_text(value) },
+            "msg" => { message = in_text(value) },
+            _ => {},
+        }
+    }
+    w.note = if message is .Some(_) { message } else if title is .Some(_) { title } else if w.state == .Failed { .Some("it failed") } else { .None }
+    if is_known { .Some(w) } else { .None }
+}
+
+/// All that it says, what counts most first. They come as they were said, the last one last.
+pub fn words_of(said: Vec<(str, std.bytes.Bytes)>) -> Vec<Word> {
+    let all: Vec<Word> = []
+    for (id, sequence) in said { if word_of(id, sequence.view_of()) is .Some(w) { all.push(w) } }
+    let root_rests = all.any { w => w.id == "" && w.state == .Idle }
+    let ranked: Vec<Word> = []
+    for place in 0..6 {
+        let i = all.len()
+        while i > 0 { i -= 1; if rank(all[i], root_rests) == place { ranked.push(Word { app: app_of(all, all[i]), ..all[i].clone() }) } }
+    }
+    ranked
+}
+
+/// What is under a name has its program.
+priv fn app_of(all: Vec<Word>, w: Word) -> Option<str> {
+    if w.app is .Some(app) { return .Some(app.clone()) }
+    let id = w.id.clone()
+    while id != "" {
+        let up = id.rfind("/") ?? 0
+        id = id[..up].clone()
+        if (all.find { o => o.id == id }) is .Some(o) { if o.app is .Some(app) { return .Some(app.clone()) } }
+    }
+    .None
+}
+
+pub fn Word.does(w: Word) -> wire.Activity { match w.state { .Idle => .Idle, .Working => .Working, .Blocked => .NeedsYou, _ => .Done } }
+
+/// At the prompt of its shell nothing works or waits any more: it ended without a word, and this shell marks no prompt.
+pub fn Word.is_over(w: Word, there: Option<Occupant>) -> bool {
+    let at_prompt = if there is .Some(o) { o.is_pane_shell && !o.line_mode } else { false }
+    at_prompt && (w.state == .Working || w.state == .Blocked)
+}

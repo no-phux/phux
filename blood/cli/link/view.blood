@@ -1,0 +1,82 @@
+/// What a block shows, for a command that only looks: it has no say in the size, and types nothing.
+namespace phux.link
+
+/// All of what an output shows at one time. The format says what the bytes are.
+pub struct Picture {
+    pub format: str,
+    pub size: Option<wire.Size>,
+    /// The number of the last output that is in it.
+    pub after: u64,
+    pub bytes: Vec<u8> = [],
+    priv cut: u32,
+}
+
+pub enum Seen {
+    /// Forget what was there before: this is all of it.
+    Picture(Picture),
+    /// It goes on from there with this.
+    Output(Vec<u8>),
+    Ended(wire.EndWhy),
+}
+
+pub struct View {
+    priv stream: wire.StreamId,
+    /// A picture that is not all here, and what there is of it.
+    priv coming: Option<Picture> = .None,
+    priv held: Vec<u8> = [],
+    /// The picture that output goes on from, without what it shows, and with the number of the last output that came.
+    priv shown: Option<Picture> = .None,
+}
+
+/// Looks at one output of a block, in whichever of these formats it likes best.
+pub fn Link.look(mut l: Link, block: wire.BlockRef, output: str, formats: Vec<str>) -> View needs { phux.Io } fails { phux.Refusal } {
+    let id = l.number()
+    try {
+        l.send(client.ViewOpen { request_id: id, block, output: output.clone(), formats: formats.clone(), only_looks: .Some(true) })?
+        loop { if l.answer(id)? is .ViewOpened(v) && v.request_id == id { return View { stream: v.stream } } }
+    } catch { why => fail refusal(why) }
+}
+
+/// A view that the server has opened.
+pub fn on(stream: wire.StreamId) -> View { View { stream } }
+
+/// What came next. `.None` when that is nothing until `until`, or when a signal came.
+pub fn View.next(mut v: View, mut l: Link, until: Option<u64>) -> Option<Seen> needs { phux.Io } fails { phux.line.Trouble } {
+    loop {
+        let m = l.line.next(until)? ?? { return .None }
+        if v.take(move m) is .Some(seen) { return .Some(seen) }
+    }
+}
+
+/// What a message of this view means. Nothing of any other.
+pub fn View.take(mut v: View, move m: wire.ToClient) -> Option<Seen> {
+    match m {
+        .CutBegin(c) => if c.stream == v.stream {
+            v.held = []
+            v.coming = .Some(Picture { format: c.format, size: c.size, after: c.after, cut: c.cut })
+        },
+        .CutChunk(part) => if part.stream == v.stream && v.coming is .Some(p) && p.cut == part.cut { v.held.append_cloned(part.bytes) },
+        .CutReady(ready) => if ready.stream == v.stream { return v.ready(ready.cut) },
+        // What goes on from another picture is out of date.
+        .Output(o) => if o.stream == v.stream && v.shown is .Some(p) && p.cut == o.cut {
+            let had = p.clone()
+            had.after = o.seq
+            v.shown = .Some(had)
+            return .Some(.Output(o.bytes))
+        },
+        .ViewEnd(e) => if e.stream == v.stream { return .Some(.Ended(e.why)) },
+        _ => {},
+    }
+    .None
+}
+
+priv fn View.ready(mut v: View, cut: u32) -> Option<Seen> {
+    let p = (v.coming?).clone()
+    if p.cut != cut { return .None }
+    // The end of a run brings one more, of what was all seen.
+    let is_new = if v.shown is .Some(had) { had.after != p.after || had.size != p.size } else { true }
+    v.coming = .None
+    v.shown = .Some(p.clone())
+    p.bytes = std.mem.take(mut v.held)
+    if is_new { .Some(.Picture(p)) } else { .None }
+}

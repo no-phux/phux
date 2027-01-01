@@ -1,0 +1,44 @@
+/// `[keybindings]`.
+namespace config
+
+/// `[keybindings]` table: prefix key, prefix-table, global table, and key
+/// modes.
+@derive(Setting)
+pub struct KeybindingsConfig {
+    /// Prefix chord (default `C-a`; some emulators swallow `C-Space`).
+    @config.Setting(summary: "Prefix chord captured before everything else", detail: "After the prefix, the next keystroke is matched against the prefix-table. Chord syntax: modifier letters C, M, A, S joined to the key by a dash, e.g. C-a or M-Space. C-a is the default because some emulators swallow C-Space before it reaches the client.", applies: "LiveReload", kind: "chord")
+    pub prefix: str = "C-a",
+    /// Keep the shipped bindings. `false` starts from an empty keymap: only
+    /// your own layers' bindings apply, plus the shipped `command-palette`
+    /// keys unless you bind the palette yourself.
+    @config.Setting(summary: "Keep the shipped key bindings", detail: "false starts from an empty keymap: only bindings from your own config layers apply. The shipped command-palette keys stay as the way out until you bind command-palette yourself.", applies: "LiveReload")
+    pub defaults: bool = true,
+    /// Bindings that fire after the prefix.
+    pub prefix_table: Named<Action> = Named { all: [] },
+    /// Bindings that fire any time.
+    pub global: Named<Action> = Named { all: [] },
+    /// Key modes (`[keybindings.modes.<name>]`): named tables whose bindings
+    /// fire without the prefix while `enter-mode` has the mode active.
+    pub modes: Named<Named<Action>> = Named { all: [] },
+    /// Per-mode options (`[keybindings.mode-options.<name>]`).
+    pub mode_options: Named<ModeOptions> = Named { all: [] },
+    /// Show the which-key popup when no chord follows the prefix within
+    /// [`Self::which_key_delay_ms`].
+    @config.Setting(summary: "Show the which-key popup after the prefix", detail: "Press the prefix and hesitate for which-key-delay-ms and a panel lists every prefix-table continuation, built from your bindings. It is display-only: any key dismisses it and executes normally; Esc cancels the prefix.", applies: "LiveReload")
+    pub which_key: bool = true,
+    /// Milliseconds after the prefix before the which-key popup shows.
+    @config.Setting(summary: "Milliseconds of hesitation before the which-key popup", detail: "400 is deliberately snappier than tmux-ish 600: the popup is the primary discovery surface, so it should feel like a hint that arrives while you hesitate, not a timeout you wait out. A fast continuation chord always suppresses it. Capped here at 60000 (one minute): a hint that arrives after a minute of hesitation is no hint, and the cap keeps an editor from stepping into the full u64 range.", applies: "LiveReload", high: 60000)
+    pub which_key_delay_ms: u64 = 400,
+    /// Stay in copy mode after `y` copies, dropping the selection.
+    @config.Setting(summary: "Stay in copy mode after y copies", detail: "false (the default) leaves copy mode on every yank, as tmux does. true copies, drops the selection, and keeps the cursor where it is for the next one. Enter still copies and leaves.", applies: "LiveReload")
+    pub copy_mode_stay: bool = false,
+}
+
+/// `[keybindings.mode-options.<name>]`: how a key mode treats keys it does
+/// not bind.
+@derive(Copy, Setting)
+pub struct ModeOptions {
+    /// Swallow keys the mode does not bind instead of handling them as they
+    /// are outside the mode (prefix and global bindings, then the pane).
+    pub exclusive: bool = false,
+}

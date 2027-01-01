@@ -1,0 +1,140 @@
+/// `phux search`.
+namespace phux.search
+
+/// Find text across every pane
+///
+/// Searches the screen and recent history of every pane this caller may read, newest first: each line names the pane,
+/// its session, how many lines up the match is, and the line. A pane the caller's key may not observe is skipped. Each
+/// pane contributes at most 20 lines from its last 10000 rows. The match is a case-sensitive substring, as copy-mode
+/// search is. Exits 0 with a hit and 1 with none.
+@derive(phux.Verb)
+@phux.Verb(name: "search", heading: "Tabs and panes", order: 39,
+    examples: "phux search \"connection refused\"\nphux search --json --limit 5 panicked")
+pub struct Search {
+    /// The text to find.
+    pub pattern: str,
+    /// Print at most this many lines.
+    @phux.Verb(flag: "--limit", value: "N", default: "50")
+    pub limit: u64,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Hits>,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Hits { pub hits: Vec<Hit> = [] }
+
+@derive(std.Json, std.JsonSchema)
+pub struct Hit {
+    pub pane: str,
+    pub session: Option<str>,
+    /// 0 is the last line with text.
+    pub lines_up: u32,
+    /// Which match it is in the pane, counted from the newest.
+    pub nth: u32,
+    /// The line, cut around its first match.
+    pub text: str,
+}
+
+/// The method of the server, and what it takes and gives.
+priv const METHOD: str = "host.search"
+priv const MOST_BLOCKS: u64 = 1024
+priv const MOST_TEXT: u64 = 512
+/// From any one block, so that one which repeats itself does not fill the list.
+priv const EACH: u16 = 20
+
+@derive(std.Json)
+priv struct Query { panes: Vec<Place>, text: str, exact: bool = true, each: u16 = EACH, limit: u16 = 500, after: Option<At> = .None }
+
+@derive(std.Json)
+priv struct Place { host: str, block: str }
+
+/// How far the server has looked.
+@derive(std.Json, Copy)
+priv struct At { pane: u16, up: u32, rows: u32, hits: u16 }
+
+@derive(std.Json)
+priv struct Page { hits: Vec<Match> = [], next: Option<At> = .None, skipped: Vec<Skip> = [] }
+
+@derive(std.Json)
+priv struct Match { pane: u16, up: u32, text: str, at: u16, count: u32 }
+
+@derive(std.Json)
+priv struct Skip { pane: u16, why: str }
+
+pub fn run(c: Search, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let found = Hits {}
+    if !c.pattern.is_empty() {
+        let l = phux.link.here(mut out, false)?
+        let silent: u64 = 0
+        let (places, names) = everywhere(mut l)?
+        if !places.is_empty() && (c.pattern.len() > MOST_TEXT || c.pattern.contains("\n")) { fail phux.refused("usage_error", "a search is for a short text on one line", "", 2) }
+        let from: u64 = 0
+        while from < places.len() {
+            let to = std.num.min(from + MOST_BLOCKS, places.len())
+            let query = Query { panes: [p.clone() for p in places[from..to]], text: c.pattern.clone() }
+            silent += look(mut l, mut query, names[from..to], mut found.hits)?
+            from = to
+        }
+        if silent > 0 { out.say(.Warn, "${silent} blocks did not answer in time and were left out") }
+        found.hits.sort_by_key({ h => h.lines_up })
+        found.hits.truncate(c.limit)
+    }
+    let code: u8 = if found.hits.is_empty() { 1 } else { 0 }
+    if out.json { out.answer(found); return code }
+    for h in found.hits { out.line("${h.pane}  ${h.session ?? "-"}  ${h.lines_up} up  ${h.text}") }
+    code
+}
+
+/// Every block of this host, and for each its address and its session.
+priv fn everywhere(mut l: phux.link.Link) -> (Vec<Place>, Vec<(str, str)>) needs { phux.Io } fails { phux.Refusal } {
+    let places: Vec<Place> = []
+    let names: Vec<(str, str)> = []
+    let host = l.hello().host.text()
+    for s in l.sessions()? {
+        for b in phux.link.by_key(s) {
+            places.push(Place { host: host.clone(), block: b.block.key.text() })
+            names.push((l.address(b.block.alias).text(), s.session.name.clone()))
+        }
+    }
+    (places, names)
+}
+
+/// Asks page after page. Returns how many blocks did not answer.
+priv fn look(mut l: phux.link.Link, mut q: Query, names: [(str, str)], mut hits: Vec<Hit>) -> u64 needs { phux.Io } fails { phux.Refusal } {
+    let silent: u64 = 0
+    let (counted, before): (u16, u32) = (0, 0)
+    loop {
+        let text = match l.read_host_json(METHOD, std.json.encode(q))? { .Ok(t) => t, .Err(no) => fail phux.link.refusal(.Refused(no)) }
+        let page = std.json.decode<Page>(text) ?? { fail phux.link.refusal(.Nonsense("its search can't be read")) }
+        for m in page.hits {
+            if m.pane.to_u64() >= names.len() { continue }
+            if counted != m.pane { counted = m.pane; before = 0 }
+            let (pane, session) = names[m.pane.to_u64()]
+            hits.push(Hit { pane: pane.clone(), session: .Some(session.clone()), lines_up: m.up, nth: before, text: clip(m.text, m.at.to_u64(), q.text.len()) })
+            before += m.count
+        }
+        for s in page.skipped { if s.why == "silent" { silent += 1 } }
+        // An answer always gets on. One that does not would go on for ever.
+        let .Some(next) = page.next else { return silent }
+        let gets_on = if q.after is .Some(was) { next.pane > was.pane || next.pane == was.pane && next.up > was.up } else { true }
+        if !gets_on || next.pane.to_u64() >= names.len() { return silent }
+        q.after = page.next
+    }
+}
+
+/// How many characters are kept on each side of a match.
+priv const AROUND: u64 = 60
+
+priv fn clip(row: str, at: u64, long: u64) -> str {
+    let from = row.floor_char_boundary(std.num.min(at, row.len()))
+    let to = row.floor_char_boundary(std.num.min(from + long, row.len()))
+    let before = phux.scalars(row[..from])
+    let after = phux.scalars(row[to..])
+    let out = ""
+    if before.len() > AROUND { out.push("…") }
+    for i in 0..before.len() { if i + AROUND >= before.len() { out.push_scalar(before[i]) } }
+    out.push(row[from..to])
+    for i in 0..std.num.min(after.len(), AROUND) { out.push_scalar(after[i]) }
+    if after.len() > AROUND { out.push("…") }
+    out.trim().clone()
+}
