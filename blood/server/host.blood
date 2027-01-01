@@ -86,6 +86,8 @@ pub struct Host {
     pub answers: agents.Answers,
     pub approvals: Approvals = Approvals {},
     pub hooks: Hooks = Hooks {},
+    /// Whether what ran begins again after a restart (`[restore] on-start`).
+    pub starts_again: bool = true,
     /// What blocks were told of the agents in them.
     pub agents_told: std.BTreeMap<wire.BlockKey, ToldAgent> = std.BTreeMap.new(),
     pub timers: Vec<Timer> = [],

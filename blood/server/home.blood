@@ -156,7 +156,7 @@ pub fn Host.after_restart(mut h: Host, goes_on: [(wire.BlockKey, wire.RunId)]) n
     }
     for one in lost { h.later(.Own(.RunLost { block: one.0, run: one.1 })) }
     for one in over { h.later(.Own(.RunEnded { block: one.0, run: one.1, outcome: .Unobserved, why: .None })) }
-    for one in over { h.later(.Again(one.0)) }
+    if h.starts_again { for one in over { h.later(.Again(one.0)) } }
     let all = h.m.blocks_where { _ => true }
     h.says_who_is_away(all)
     h.waits_for_old_programs()
