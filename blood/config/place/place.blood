@@ -27,10 +27,10 @@ pub fn is_dev() -> bool needs { std.sys.Process } {
     own.contains("/target/")
 }
 
-/// How a development build starts its edge, which lies in a folder from where it would take the files of the phux in use.
-/// What it is started with stays the same process.
+/// How phux starts its edge, which may be another kind of build and would then take the files of another profile. What it
+/// is started with stays the same process. A release carries the edge that was built with it, and needs no more.
 pub fn in_profile(words: Vec<str>) -> Vec<str> needs { std.sys.Env, std.sys.Process } {
-    if is_dev() { says(words, std.sys.Env.var("PHUX_PROFILE"), profile()) } else { words.clone() }
+    if build_kind() is .Release { words.clone() } else { says(words, std.sys.Env.var("PHUX_PROFILE"), profile()) }
 }
 
 /// WORDS, started with the profile NAME. SAID is what they would be told without that.

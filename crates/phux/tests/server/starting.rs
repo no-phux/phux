@@ -1,11 +1,13 @@
 //! How a server is started for whoever needs one, how that fails, and which
 //! signals end it.
 
+use std::collections::BTreeSet;
 use std::error::Error;
 use std::fs::{self, Permissions};
 use std::io::Read as _;
 use std::os::unix::fs::PermissionsExt as _;
 use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::Path;
 use std::process::Stdio;
 use std::time::{Duration, Instant};
 
@@ -14,7 +16,7 @@ use serde_json::Value;
 
 use crate::line::Computer;
 use crate::person::configure;
-use crate::server::{runs, until};
+use crate::server::{built, runs, until};
 
 type Tested<T = ()> = Result<T, Box<dyn Error>>;
 
@@ -54,6 +56,35 @@ fn it_is_started_once_and_said_so() -> Tested {
     let mode = fs::metadata(&state)?.permissions().mode();
     assert_eq!(mode & 0o777, 0o700, "{mode:o}");
     here.stops()
+}
+
+/// Its edge may be a development build where phux is none. They would look for
+/// each other's files in two places.
+#[test]
+fn one_home_has_one_state_folder() -> Tested {
+    let mut here = Computer::new()?;
+    let program = here.home.path().join("own/phux");
+    fs::copy(built("phux"), &program)?;
+    let edge = Path::new(&built("phux")).with_file_name("phux-edge");
+    if edge.exists() {
+        fs::copy(edge, program.with_file_name("phux-edge"))?;
+    }
+    here.program = program;
+    here.does(&["server", "--ensure"])?;
+    here.does(&["new", "--json", "-s", "work"])?;
+    here.does(&[
+        "mail", "send", "bob", "-m", "hello", "--as", "ann", "-t", "work",
+    ])?;
+    here.phux(&["pair", "--json"])?;
+    here.does(&["server", "restart"])?;
+    here.stops()?;
+    let mut profiles = BTreeSet::new();
+    for one in fs::read_dir(here.home.path().join("state"))? {
+        let name = one?.file_name().into_string().map_err(|_| "no text")?;
+        profiles.insert(name.trim_end_matches(".two").to_owned());
+    }
+    assert_eq!(profiles.len(), 1, "{profiles:?}");
+    Ok(())
 }
 
 /// A path that somebody got wrong names something of theirs.
