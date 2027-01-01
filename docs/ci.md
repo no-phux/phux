@@ -141,6 +141,10 @@ A push lints on the Mac what only a Mac compiles, in the build of the apps: `RUS
 of our own crates, and `CARGO_BUILD_WARNINGS=deny` fails on a warning. Linux
 lints everything else on each push.
 
+`mac-upgrade` in `build-cli.yml` upgrades servers from what people have to the signed Mac files, and `packaging/tried-first.sh`
+lets nothing else be published. If it could not fetch a published file, run the failed jobs again. If it says that no upgrade was
+shown, this build is not newer than what is out: publish a later commit. Never take the check out to get a release through.
+
 What a release needs:
 
 - **Stable CLI draft** (`release.yml`): a green `main` push `ci` for the
