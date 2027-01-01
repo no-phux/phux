@@ -6,7 +6,7 @@ priv extern service phuxd.Session { fn setsid() -> i32 = "setsid" }
 priv fn say_line(level: str, text: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln("phux: ${level}: ${text}") }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, std.os.Libc, store.Sqlite, store.Disk, std.tasks.PoolTasks, terminal.Sys, phuxd.Session } { start() }
+    provide { std.sys.Host, std.os.Libc, store.Sqlite, store.Disk, std.tasks.PoolTasks, terminal.Sys, phuxd.Session, Bsd } { start() }
 }
 
 priv fn start() -> u8 needs { Io, std.sys.Random, phuxd.Session } {

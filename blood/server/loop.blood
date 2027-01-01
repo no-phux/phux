@@ -32,7 +32,7 @@ priv const MOST_CONNS: u64 = 512
 /// Out of descriptors, most likely. It passes.
 priv const DOOR_AGAIN_NS: u64 = 100000000
 
-bundle Io = { std.os.Libc, std.sys.Poll, std.sys.Signals, std.sys.Clock, std.sys.Stdio, std.sys.Fs, std.sys.Process, std.sys.Env, terminal.Runs, store.Io, std.tasks.Tasks }
+bundle Io = { std.os.Libc, std.sys.Poll, std.sys.Signals, std.sys.Clock, std.sys.Stdio, std.sys.Fs, std.sys.Process, std.sys.Env, terminal.Runs, store.Io, std.tasks.Tasks, Bsd }
 
 priv linear struct Loop {
     poll: std.sys.Poller,
