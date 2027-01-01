@@ -137,7 +137,7 @@ priv fn told(text: Result<str, server.Failed>) -> Option<std.json.Value> {
 
 priv fn beside_ours(l: phux.link.Link) -> str needs { phux.Io } {
     if l.version() == phux.update.own_label() { return phux.update.own_label() }
-    "${l.version()} (this client: ${phux.update.own_label()}); `${phux.place.typed(l.socket, "upgrade")}` takes it along"
+    "${l.version()} (this client: ${phux.update.own_label()}); ${phux.upgrade.remedy_at(l.socket)}"
 }
 
 priv fn keeps_awake(v: std.json.Value) -> str {
