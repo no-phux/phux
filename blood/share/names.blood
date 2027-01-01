@@ -1,0 +1,88 @@
+/// Which paths there are in a share, and which folders can be one.
+namespace share
+
+/// Why something is not done, for whoever asked. It never names a path outside of the share.
+pub struct No { pub why: str, pub fault: Fault = .Other }
+
+@derive(Eq, Copy)
+priv enum Fault { Other, Missing, Taken }
+
+pub fn no(why: str) -> No { No { why: why.clone() } }
+
+priv const LONGEST_PATH: u64 = 4096
+/// Names that the share keeps for itself.
+pub const HERE: str = ".phux-share"
+pub const TEMP: str = ".phux-tmp-"
+/// What is not shared unless somebody says it otherwise.
+pub const LEFT_OUT: [str; 5] = [".git", ".env", "node_modules", ".venv", "target"]
+
+/// What HFS+ leaves out of a name.
+priv fn is_ignored(c: std.text.Char) -> bool { (c >= 0x200c && c <= 0x200f) || (c >= 0x202a && c <= 0x202e) || (c >= 0x206a && c <= 0x206f) || c == 0xfeff }
+
+pub fn is_control(c: std.text.Char) -> bool { c < 0x20 || (c >= 0x7f && c <= 0x9f) }
+
+/// A name as some file system compares it: without case, without what is not seen, and without dots and spaces at its end.
+pub fn key_of(name: str) -> str {
+    let key = ""
+    for c in name.chars() { if !is_ignored(c) { key.push_char(c) } }
+    key = std.text.ascii_lower_str(key)
+    let end = key.len()
+    while end > 0 && (key.byte(end - 1) == '.' || key.byte(end - 1) == ' ' || key.byte(end - 1) == '/') { end -= 1 }
+    key[..end].clone()
+}
+
+priv fn is_git(key: str) -> bool { key == ".git" || key == "git~1" }
+
+priv fn is_own(key: str) -> bool { key == HERE || key.starts_with(TEMP) }
+
+/// Why `path` is none in a share, or nothing.
+pub fn fault_of(path: str) -> str {
+    for c in path.chars() { if is_control(c) { return "contains a control character" } }
+    if path.is_empty() || path.len() > LONGEST_PATH { return "is not a path inside this directory" }
+    for name in path.split("/") {
+        if name.is_empty() || name == "." || name == ".." { return "is not a plain path inside this directory" }
+        let key = key_of(name)
+        if is_git(key) { return "is inside .git" }
+        if is_own(key) { return "uses a reserved name" }
+    }
+    ""
+}
+
+/// Why `name` can't be left out of a share. One that never fits is a mistake, and would share what was meant.
+pub fn left_out_fault(name: str) -> str {
+    let plain = std.text.trim(name)
+    let quoted = std.json.encode(name)
+    if plain.is_empty() { return "share exclude $quoted is empty; remove it. Write one component such as \"secret\"" }
+    if std.text.trim_start(name) != name { return "share exclude $quoted has leading whitespace; write one component such as \"secret\" with no leading space" }
+    if plain == "." || plain == ".." { return "share exclude $quoted is not a file name; write one component such as \"secret\"" }
+    if plain.contains("\\") { return "share exclude $quoted contains a backslash; write one component such as \"secret\", not a Windows path" }
+    if plain.starts_with("./") { return "share exclude $quoted starts with ./; drop the dot-slash and write one component such as \"secret\"" }
+    if plain.starts_with("/") { return "share exclude $quoted starts with /; drop the leading slash and write one component such as \"secret\"" }
+    let end = plain.len()
+    while end > 0 && plain.byte(end - 1) == '/' { end -= 1 }
+    if plain[..end].contains("/") { return "share exclude $quoted contains a slash; excludes are one component, so write \"secret\" rather than a path" }
+    ""
+}
+
+/// Folders of the system. Nothing in them is shared.
+priv const OF_SYSTEM: [str; 20] = [
+    "etc", "usr", "bin", "sbin", "var", "lib", "lib64", "opt", "root", "run", "srv", "nix", "system", "library", "private", "proc", "sys", "dev", "boot", "applications",
+]
+
+/// Why the folder at `path` can't be shared, or nothing. Both paths lead through no link.
+pub fn root_fault(path: str, home: str) -> str {
+    if path == "/" { return "is the filesystem root" }
+    let keys: Vec<str> = []
+    for name in path[1..].clone().split("/") {
+        for c in name.chars() { if is_control(c) { return "has a control character in its name" } }
+        let key = key_of(name)
+        if is_git(key) { return "is inside .git" }
+        keys.push(key)
+    }
+    let alone = keys.len() == 1
+    if OF_SYSTEM.any({ one => one == keys[0] }) || alone && keys[0] == "tmp" { return "is a system directory" }
+    if alone && (keys[0] == "home" || keys[0] == "users") { return "is /home or /Users" }
+    if home.is_empty() { return "HOME is not set" }
+    if path == home || home.starts_with("$path/") { return "is the home directory" }
+    ""
+}

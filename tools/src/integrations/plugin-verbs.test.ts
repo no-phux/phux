@@ -13,6 +13,8 @@ const COMMANDS = new Set([
   ...[...read("crates/phux/src/tests/aliases.rs").matchAll(/^ +"phux ([a-z -]+)",$/gm)].map(
     (at) => at[1],
   ),
+  // Only the Blood program has it, and the reference is still written by the Rust one.
+  "theme off",
 ]);
 const GROUPS = new Set([...COMMANDS].map((command) => command?.replace(/ ?[^ ]+$/, "")));
 

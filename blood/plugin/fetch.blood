@@ -1,0 +1,102 @@
+/// Gets a package into a folder that goes away, and finds the plugin in it. A package stands for itself: what links
+/// to elsewhere is refused.
+namespace plugin
+
+/// What was fetched. `source_digest` is from before anything was built.
+pub struct Fetched { pub staged: Staged, pub manifest: Manifest, pub rev: Option<str>, pub source_digest: str }
+
+/// The commit that is installed, and how far an update may go from it.
+pub struct Pin {
+    pub commit: str,
+    pub branch: Option<str>,
+    /// A commit was asked for, and not a branch.
+    pub is_fixed: bool,
+    pub latest: bool,
+}
+
+pub fn fetched(s: Source, plugins: str, reference: str, pin: Option<Pin>, version: str) -> Fetched needs { Runs } fails { config.Trouble } {
+    let dir = staging(plugins)
+    errdefer clear(dir)
+    let rev: Option<str> = .None
+    match s.kind {
+        .Dir => copy_tree(s.from, dir)?,
+        .Tarball => unpack(s.from, dir)?,
+        .Git => { rev = .Some(clone_at(s.from, s.rev, dir)?) },
+    }
+    let root = if s.subdir is .Some(inside) { folder_in(dir, inside)? } else { only_plugin(dir)? }
+    if rev is .Some(commit) {
+        no_links(root)?
+        if pin is .Some(p) { p.allow(dir, commit)? }
+        clear(std.path.join(dir, ".git"))
+    }
+    let source_digest = digest_of(root)?
+    let manifest = fetched_manifest(root, reference, version)?
+    Fetched { staged: Staged { dir, root }, manifest, rev, source_digest }
+}
+
+pub fn fetched_manifest(root: str, reference: str, version: str) -> Manifest needs { std.sys.Fs } fails { config.Trouble } {
+    load(root, version) catch { e => { fail trouble("fetched plugin from ${reference} failed validation: ${e.text()}") } }
+}
+
+priv fn unpack(archive: str, to: str) needs { Runs } fails { config.Trouble } {
+    std.sys.Fs.make_dir_all(to) catch { e => { fail trouble("could not create ${to}: ${config.io_reason(e)}") } }
+    let ran = run_to_end(std.sys.argv_command(["tar", "-xf", archive.clone(), "-C", to.clone()]), 0, GIT_SAYS) catch { e => { fail trouble("could not spawn tar extract: ${config.io_reason(e)}") } }
+    if !(ran.how is .Ended(.Some(0))) { fail trouble("tar extract failed (${ran.how.text()}): ${ran.err.trim()}") }
+}
+
+/// Whether an update from `p` to `new` is what the person agreed to.
+priv fn Pin.allow(p: Pin, repo: str, new: str) needs { Runs } fails { config.Trouble } {
+    if p.latest || p.commit.eq_ignore_ascii_case(new) { return }
+    if p.is_fixed { fail trouble("pinned commit ${p.commit} would move to ${new}; pass --latest to move off that commit") }
+    let (is_after, why) = comes_from(repo, p.commit, new, p.branch)?
+    if is_after { return }
+    fail trouble("commit ${new} is not a descendant of recorded commit ${p.commit}. The check looked ${LOOK_BACK} commits deep and the history may be deeper; pass --latest to accept this update${if why.is_empty() { "" } else { ". ${why}" }}")
+}
+
+pub fn entries_of(dir: str) -> Vec<std.sys.DirEntry> needs { std.sys.Fs } fails { config.Trouble } {
+    [e.clone() for e in std.sys.Fs.list(dir) catch { no => { fail trouble("could not read ${dir}: ${config.io_reason(no)}") } }]
+}
+
+priv fn no_links(dir: str) needs { std.sys.Fs } fails { config.Trouble } {
+    for e in entries_of(dir)? {
+        if e.name == ".git" { continue }
+        let path = std.path.join(dir, e.name)
+        if e.kind is .Symlink { fail a_link(path) }
+        if e.kind is .Dir { no_links(path)? }
+    }
+}
+
+priv fn a_link(path: str) -> config.Trouble { trouble("${path} is a symlink; plugin installs must be self-contained") }
+
+priv fn copy_tree(from: str, to: str) needs { std.sys.Fs } fails { config.Trouble } {
+    std.sys.Fs.make_dir_all(to) catch { e => { fail trouble("could not create ${to}: ${config.io_reason(e)}") } }
+    for e in entries_of(from)? {
+        if e.name == ".git" { continue }
+        let path = std.path.join(from, e.name)
+        if e.kind is .Symlink { fail a_link(path) }
+        if e.kind is .Dir { copy_tree(path, std.path.join(to, e.name))?; continue }
+        if !(e.kind is .File) { fail trouble("${path} is not a regular file or directory") }
+        let _ = std.sys.Fs.copy_file_with(path, std.path.join(to, e.name), std.sys.CopyOptions {}) catch { no => { fail trouble("could not copy ${path}: ${config.io_reason(no)}") } }
+    }
+}
+
+/// The folder itself, or the one folder in it, as archives often have it.
+priv fn only_plugin(dir: str) -> str needs { std.sys.Fs } fails { config.Trouble } {
+    if config.is_file(std.path.join(dir, FILE)) { return dir.clone() }
+    let all = [std.path.join(dir, e.name) for e in entries_of(dir)? if is_dir(std.path.join(dir, e.name))]
+    if all.len() == 1 && config.is_file(std.path.join(all[0], FILE)) { return all[0].clone() }
+    fail trouble("fetched package does not contain a ${FILE} at its root")
+}
+
+priv fn folder_in(dir: str, inside: str) -> str needs { std.sys.Fs } fails { config.Trouble } {
+    let root = dir.clone()
+    for part in inside.split("/") {
+        if part.is_empty() || part == "." || part == ".." { fail trouble("subdirectory ${config.quoted(inside)} is not inside the clone") }
+        root = std.path.join(root, part)
+        let about = std.sys.Fs.lstat(root) catch { e => { fail trouble("subdirectory ${inside} of the clone is missing (${part}): ${config.io_reason(e)}") } }
+        if about.kind is .Symlink { fail trouble("subdirectory ${inside} of the clone contains a symlink (${part}); plugin installs must be self-contained") }
+        if !(about.kind is .Dir) { fail trouble("subdirectory ${inside} of the clone is not a directory") }
+    }
+    if !config.is_file(std.path.join(root, FILE)) { fail trouble("subdirectory ${inside} of the clone has no ${FILE}") }
+    root
+}

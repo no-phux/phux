@@ -1,0 +1,20 @@
+/// What is known of the programs that run in blocks, in plain values: what one asks and who answers it, what it says
+/// that it does, and what its screen shows of that. Which programs there are is data that the server hands in.
+Package {
+    name: "agents"
+    version: "0.1.0"
+    deps: [
+        Dep { name: "wire", caps: [] }
+        Dep {
+            name: "toml"
+            source: .Git { url: "https://github.com/anomalyco/blood.git", rev: "02d7dd3e91e50049a881107c8561d706500a8777", path: "pkg/toml" }
+            caps: []
+        }
+        Dep {
+            name: "regex"
+            source: .Git { url: "https://github.com/anomalyco/blood.git", rev: "02d7dd3e91e50049a881107c8561d706500a8777", path: "pkg/regex" }
+            caps: []
+        }
+    ]
+    caps: []
+}

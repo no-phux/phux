@@ -1,0 +1,137 @@
+/// Where installed plugins are kept. Each version has a folder of its own, named by what is in it, and is never
+/// changed again: a program that runs from there keeps its files, and a broken download never counts.
+namespace plugin
+
+/// The folder of all of them.
+pub fn plugins_dir() -> Option<str> needs { std.sys.Env } { .Some(std.path.join(config.data_root()?, "plugins")) }
+
+/// The name of a folder for an id, where no two ids have the same, also on a disk that ignores case.
+pub fn component(id: str) -> str { "id-${std.enc.hex_str(std.bytes.of_str(id))}" }
+
+pub fn revision(plugins: str, id: str, digest: str) -> str { "${plugins}/revisions/${component(id)}/${digest}" }
+
+/// What an installed plugin keeps for itself, whatever version of it runs. `state` is the folder of this phux.
+pub fn state_of(state: str, id: str) -> str { "${state}/plugin-state/${component(id)}" }
+
+pub fn failed(e: std.sys.IoError) -> config.Trouble { trouble(config.io_reason(e)) }
+
+/// A temporary folder in `plugins`. Who gets one clears it away, or `publish` takes it.
+pub fn staging(plugins: str) -> str needs { std.sys.Fs } {
+    let (pid, n) = std.sys.Fs.temp_seed("staging")
+    "${plugins}/.staging-${pid}-${n}"
+}
+
+/// A package that is ready, in a folder that goes away.
+pub struct Staged { pub dir: str, pub root: str }
+
+/// Moves a package to where its contents belong, and says where that is and the digest. All of it is on the disk then.
+pub fn publish(plugins: str, id: str, s: Staged) -> (str, str) needs { std.sys.Fs } fails { config.Trouble } {
+    let root = s.root
+    let digest = digest_of(root)?
+    let to = revision(plugins, id, digest)
+    let is_new = !(std.sys.Fs.exists(to) ?? false)
+    if is_new {
+        std.sys.Fs.make_dir_all(std.path.parent(to) ?? plugins) catch { e => { fail failed(e) } }
+        flush_tree(root)?
+        std.sys.Fs.rename(root, to) catch { e => { fail trouble("could not move ${root} to ${to}: ${config.io_reason(e)}") } }
+    }
+    clear(s.dir)
+    if is_new { flush_above(plugins, to)? } else { settle(plugins, to, digest)? }
+    (to, digest)
+}
+
+/// Clears a folder away. One that is not there is fine too.
+pub fn clear(dir: str) needs { std.sys.Fs } { std.sys.Fs.remove_tree(dir) ?? {} }
+
+/// Makes sure that `root` has what its digest says, and that all of it is on the disk, before anything names it. A
+/// move that was cut short may have left neither.
+pub fn settle(plugins: str, root: str, digest: str) needs { std.sys.Fs } fails { config.Trouble } {
+    verify(root, digest)?
+    flush_tree(root)?
+    flush_above(plugins, root)?
+}
+
+/// The names of the folders down to `root`.
+priv fn flush_above(plugins: str, root: str) needs { std.sys.Fs } fails { config.Trouble } {
+    let at = std.path.parent(root) ?? plugins
+    loop {
+        flush(at)?
+        if at == plugins { return }
+        at = std.path.parent(at) ?? { fail trouble("revision was not under the managed store") }
+    }
+}
+
+priv fn flush(path: str) needs { std.sys.Fs } fails { config.Trouble } {
+    let fd = std.sys.Fs.open(path, .Read) catch { e => { fail failed(e) } }
+    let done = try std.sys.Fs.sync(fd, .Stable)
+    std.sys.Fs.close_quiet(move fd)
+    if done is .Err(e) { fail failed(e) }
+}
+
+priv fn flush_tree(dir: str) needs { std.sys.Fs } fails { config.Trouble } {
+    for e in listed(dir)? { if e.kind is .Dir { flush_tree(std.path.join(dir, e.name))? } else { flush(std.path.join(dir, e.name))? } }
+    flush(dir)?
+}
+
+priv fn listed(dir: str) -> Vec<std.sys.DirEntry> needs { std.sys.Fs } fails { config.Trouble } {
+    let all = std.sys.Fs.list(dir) catch { e => { fail trouble("could not read ${dir}: ${config.io_reason(e)}") } }
+    all.sort_by { (a: std.sys.DirEntry, b: std.sys.DirEntry) -> std.Ordering => a.name.cmp(b.name) }
+    all
+}
+
+pub fn verify(root: str, digest: str) needs { std.sys.Fs } fails { config.Trouble } {
+    let found = digest_of(root)?
+    if found != digest { fail trouble("content digest mismatch at ${root}: expected ${digest}, found ${found}; retained files were not changed") }
+}
+
+/// SHA-256 over the names in their order, what each is, whether it can be run, and what is in it. A link, or
+/// anything else that is no file and no folder, is refused.
+pub fn digest_of(root: str) -> str needs { std.sys.Fs } fails { config.Trouble } {
+    let h = std.crypto.Sha256.new()
+    h.update(std.bytes.of_str("phux-package-tree-v1\0"))
+    add_folder(root, "", mut h)?
+    std.enc.hex_str(h.finish())
+}
+
+priv fn add_folder(root: str, below: str, mut h: std.crypto.Sha256) needs { std.sys.Fs } fails { config.Trouble } {
+    for e in listed(std.path.join(root, below))? {
+        let name = if below.is_empty() { e.name.clone() } else { "${below}/${e.name}" }
+        let path = "${root}/${name}"
+        let s = std.sys.Fs.lstat(path) catch { e => { fail failed(e) } }
+        h.update(little(name.len(), 8))
+        h.update(std.bytes.of_str(name))
+        if s.kind is .Dir { h.update(std.bytes.of_str("d")); add_folder(root, name, mut h)?; continue }
+        if !(s.kind is .File) { fail trouble("${path} is not a regular file or directory; packages must be self-contained") }
+        h.update(std.bytes.of_str("f"))
+        h.update(little((s.mode & 0o111).to_u64(), 4))
+        h.update(little(s.len, 8))
+        h.update(std.sys.Fs.read(path) catch { e => { fail trouble("could not read ${path}: ${config.io_reason(e)}") } })
+    }
+}
+
+/// A number in so many bytes, the small end first.
+priv fn little(n: u64, size: u64) -> Vec<u8> { [(n >> (8 * i) & 0xff).to_u8() for i in 0..size] }
+
+/// Makes a folder, and those above it, that only their person may look into.
+pub fn private_folder(dir: str) needs { std.sys.Fs } fails { config.Trouble } {
+    if std.sys.Fs.exists(dir) ?? false { return }
+    let above = std.path.parent(dir) ?? "/"
+    if above != dir { private_folder(above)? }
+    if (try std.sys.Fs.create_dir_mode(dir, 0o700)) is .Err(e) {
+        // Somebody else made it just now.
+        if !(std.sys.Fs.exists(dir) ?? false) { fail trouble("could not create ${dir}: ${config.io_reason(e)}") }
+    }
+    flush(above)?
+}
+
+/// Puts `text` at `path` so that whoever looks finds the old file or the new one, also after the power went.
+pub fn write_whole(path: str, text: str) needs { std.sys.Fs } fails { config.Trouble } {
+    std.sys.Fs.write_durable(path, std.bytes.of_str(text), .Stable) catch { e => { fail failed(e) } }
+    with_mode(path, 0o600)
+}
+
+pub fn with_mode(path: str, mode: u32) needs { std.sys.Fs } {
+    let fd = std.sys.Fs.open(path, .Read) ?? { return }
+    std.sys.set_file_mode(fd, mode) ?? {}
+    std.sys.Fs.close_quiet(move fd)
+}

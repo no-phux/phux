@@ -1,0 +1,158 @@
+/// The parts of a screen that a rule can look at.
+namespace agents
+
+/// What a program shows: its title, what it says of its progress, and its rows without the blanks at their ends.
+pub struct Shows { pub title: str = "", pub progress: str = "", pub lines: Vec<str> = [] }
+
+@derive(Copy, Eq, Show)
+pub enum Part {
+    Title,
+    OscProgress,
+    BottomLines(u64),
+    TopNonEmptyLines(u64),
+    AfterLastRule,
+    PromptBox,
+    Viewport,
+}
+
+priv const USUAL_BOTTOM: u64 = 6
+priv const USUAL_TOP: u64 = 1
+priv const MOST_LINES: u64 = 512
+/// So many lines of a footer may stand under a box.
+priv const FOOTER: u64 = 4
+priv const RULE_CHARS: str = "─━═╌┄┈—-_╭╮╯╰┌┐└┘├┤┬┴┼│┃┏┓┗┛"
+priv const BOX_OPEN: str = "│╭╰┌└┃┏┗"
+priv const BOX_CORNERS: str = "╭╰┌└┏┗"
+priv const BOX_ENDS: str = "│╮╯┐┘┃"
+priv const RULE_WIDTH: u64 = 8
+
+priv fn windowed(arg: Option<str>, usual: u64) -> u64 fails { Bad } {
+    let .Some(text) = arg else { return usual }
+    let count = text.parse_u64() ?? { fail bad("`$text` is not a line count") }
+    if count == 0 || count > 65535 { fail bad("`$text` is not a line count") }
+    std.num.min(count, MOST_LINES)
+}
+
+pub fn Part.of(spec: str) -> Part fails { Bad } {
+    let (word, arg): (str, Option<str>) = (spec.trim().clone(), .None)
+    if word.ends_with(")") {
+        let at = word.find("(") ?? { fail bad("region `$spec`: `)` without a matching `(`") }
+        arg = .Some(word[at + 1..word.len() - 1].trim().clone())
+        word = word[..at].trim().clone()
+    }
+    let part: Part = match word {
+        "title" => .Title,
+        "osc-progress" => .OscProgress,
+        "after-last-rule" => .AfterLastRule,
+        "prompt-box" => .PromptBox,
+        "viewport" => .Viewport,
+        "bottom-lines" => return .BottomLines(windowed(arg, USUAL_BOTTOM)?),
+        "top-non-empty-lines" => return .TopNonEmptyLines(windowed(arg, USUAL_TOP)?),
+        _ => fail bad("region `$spec` is not known"),
+    }
+    if arg is .Some(_) { fail bad("region `$spec`: `$word` takes no line count") }
+    part
+}
+
+/// As a manifest names it.
+pub fn Part.word(r: Part) -> str {
+    match r {
+        .Title => "title",
+        .OscProgress => "osc-progress",
+        .BottomLines(n) => if n == USUAL_BOTTOM { "bottom-lines" } else { "bottom-lines($n)" },
+        .TopNonEmptyLines(n) => if n == USUAL_TOP { "top-non-empty-lines" } else { "top-non-empty-lines($n)" },
+        .AfterLastRule => "after-last-rule",
+        .PromptBox => "prompt-box",
+        .Viewport => "viewport",
+    }
+}
+
+/// The parts that whoever writes a rule can choose from, each as it is without a count.
+pub fn usual_parts() -> Vec<Part> { [.Title, .OscProgress, .PromptBox, .AfterLastRule, .BottomLines(USUAL_BOTTOM), .Viewport] }
+
+/// The lines of it.
+pub fn Part.lines(r: Part, shows: Shows) -> Vec<str> {
+    let all = shows.lines
+    match r {
+        .Title => [shows.title.clone()],
+        .OscProgress => [shows.progress.clone()],
+        .Viewport => all.clone(),
+        .BottomLines(count) => { let some = all.filter { l => !l.trim().is_empty() }; some[some.len().saturating_sub(count)..].to_vec() },
+        .TopNonEmptyLines(count) => { let some = all.filter { l => !l.trim().is_empty() }; some[..std.num.min(count, some.len())].to_vec() },
+        .AfterLastRule => if last_where(all, all.len(), is_rule) is .Some(at) { all[at + 1..].to_vec() } else { [] },
+        .PromptBox => prompt_box(all),
+    }
+}
+
+/// The last one before `end` of which this is so.
+priv fn last_where(all: Vec<str>, end: u64, is_it: (str) -> bool) -> Option<u64> {
+    let at = end
+    while at > 0 { at -= 1; if is_it(all[at]) { return .Some(at) } }
+    .None
+}
+
+priv fn is_one_of(c: u32, all: str) -> bool { for one in std.text.chars(all) { if one == c { return true } }; false }
+
+/// How many characters it has.
+pub fn width_of(text: str) -> u64 { let n: u64 = 0; for _c in std.text.chars(text) { n += 1 }; n }
+
+priv fn all_of(text: str, of: str) -> bool {
+    for c in std.text.chars(text) { if !is_one_of(c, of) { return false } }
+    true
+}
+
+priv fn starts_with_one(text: str, of: str) -> bool {
+    for c in std.text.chars(text) { return is_one_of(c, of) }
+    false
+}
+
+/// Whether it is a line drawn across the screen.
+pub fn is_rule(line: str) -> bool {
+    let text = line.trim()
+    width_of(text) >= RULE_WIDTH && all_of(text, RULE_CHARS)
+}
+
+priv fn is_box_line(line: str) -> bool { starts_with_one(line.trim(), BOX_OPEN) }
+
+priv fn without_first(text: str) -> str { let at = 1; while !text.is_char_boundary(at) { at += 1 }; text[at..].clone() }
+
+/// What stands in a row of a box.
+priv fn without_borders(line: str) -> str {
+    let s = line.trim().clone()
+    if starts_with_one(s, BOX_CORNERS) { return "" }
+    if starts_with_one(s, BOX_OPEN) { s = without_first(s) }
+    if !s.is_empty() {
+        let at = s.floor_char_boundary(s.len() - 1)
+        if starts_with_one(s[at..], BOX_ENDS) { s = s[..at].clone() }
+    }
+    s = s.trim().clone()
+    if all_of(s, RULE_CHARS) { "" } else { s }
+}
+
+/// What is in the lowest box, or between the two lowest rules.
+priv fn prompt_box(all: Vec<str>) -> Vec<str> {
+    let .Some(end) = box_bottom(all) else { return [] }
+    let from: u64 = 0
+    let to = end
+    if is_box_line(all[end]) {
+        if last_where(all, end, { l => !is_box_line(l) }) is .Some(above) { from = above + 1 }
+        to = end + 1
+    } else {
+        let .Some(open) = last_where(all, end, { l => is_box_line(l) || is_rule(l) }) else { return [] }
+        if is_box_line(all[open]) { return [] }
+        from = open + 1
+    }
+    [without_borders(l) for l in all[from..to]]
+}
+
+priv fn box_bottom(all: Vec<str>) -> Option<u64> {
+    let (footer, at) = (FOOTER, all.len())
+    while at > 0 {
+        at -= 1
+        if all[at].trim().is_empty() { continue }
+        if is_rule(all[at]) || is_box_line(all[at]) { return .Some(at) }
+        if footer == 0 { return .None }
+        footer -= 1
+    }
+    .None
+}
