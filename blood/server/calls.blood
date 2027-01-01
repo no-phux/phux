@@ -80,7 +80,15 @@ pub fn Host.method_of(h: Host, to: wire.Target, name: str) -> wire.MethodSpec fa
         .Creator(creator) => if h.maker_named(creator) is .Some(i) { h.makers[i].declaration.methods.clone() } else { [] },
         .Host => host_methods(),
     }
-    all.find({ m => m.name == name }) ?? { fail edge.No.new(.NotFound, "not_found", "this server does not know $name here") }
+    let found = all.find({ m => m.name == name }) ?? { fail edge.No.new(.NotFound, "not_found", "this server does not know $name here") }
+    if to is .Host { found.clone() } else { needs_typing(found) }
+}
+
+/// What is no read takes at least the right to type, also where its program asks for less.
+priv fn needs_typing(m: wire.MethodSpec) -> wire.MethodSpec {
+    let out = m.clone()
+    if m.effect != .Known(.Read) && !m.need.verbs.contains(.Known(.Input)) { out.need.verbs.push(.Known(.Input)) }
+    out
 }
 
 /// Somebody else answers it.

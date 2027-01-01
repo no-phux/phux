@@ -160,7 +160,7 @@ test "input and a method wait, and show what they send" {
 test "what the owner can not read or not see whole does not wait" {
     let b = new_bench()?
     let block = b.block(b.ours)?
-    let guest = b.guest([everywhere([.Inventory, .Observe], [.Signal])])
+    let guest = b.guest([everywhere([.Inventory, .Observe, .Input], [.Signal])])
     b.calls(guest, .Block(b.here(block)), "signal", wire.Opaque { format: "image/png", bytes: [0x89, 0x50, 0xff] })
     assert b.reason(guest)? == "unreadable"
     for (length, why) in [(4097u64, "too_long"), (70_000u64, "too_many_wait"), (4096u64, "")] {
