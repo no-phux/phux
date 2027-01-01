@@ -28,7 +28,7 @@ jobs:
           set -euo pipefail
           cd "$RUNNER_TEMP"
           mkdir new v2.0.3 v2.0.4
-          gh run download 53192231216 -R "$GITHUB_REPOSITORY" -n "cli-$TARGET" -D new
+          gh run download 53192231216 -R "$GITHUB_REPOSITORY" -n "cli-$TARGET" -D new; rm -f new/phux-server-*; ls new
           for tag in v2.0.3 v2.0.4; do gh release download "$tag" -R "$GITHUB_REPOSITORY" -p "phux-$tag-$TARGET.tar.gz" -D "$tag"; done
           for one in new v2.0.3 v2.0.4; do (cd "$one" && tar -xzf ./*.tar.gz --strip-components 1 && ls -l phux && shasum -a 256 phux); done
       - run: bash trial/there-and-back.sh "$RUNNER_TEMP/v2.0.4/phux" "$RUNNER_TEMP/new/phux"
