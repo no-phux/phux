@@ -1,0 +1,7 @@
+namespace store
+
+test "a file system without an end has room, and no sum runs over" {
+    // As a mounted cloud folder says it: more blocks than there are bytes to count.
+    let said: [u8; 256] = [0xFF; 256]
+    assert free_in(said) is .Some(left) && left > 1_000_000
+}

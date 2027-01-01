@@ -21,6 +21,7 @@ use crate::server::{busy, busy_and};
 use crate::support::{copy, crashed, raw, reseal};
 
 mod damage;
+mod odd;
 
 const NOW: Stamp = Stamp(5_000);
 
@@ -323,7 +324,9 @@ fn killed_at_random_moments() {
     let (_dir, path) = copy(&server.path());
     let copies = tempfile::tempdir().unwrap();
     let (mut wait, mut kept) = (7_u64, 0);
-    for _ in 0..40 {
+    let kills = std::env::var("STORE2_KILLS").ok();
+    let kills: u64 = kills.map_or(40, |kills| kills.parse().unwrap());
+    for turn in 0..kills {
         let mut child = Command::new(program())
             .args(["endless", path.to_str().unwrap(), "2000000"])
             .stdout(Stdio::piped())
@@ -333,7 +336,9 @@ fn killed_at_random_moments() {
         assert!(lines.any(|line| line.unwrap() == "ready"));
         // It is some commits ahead of what it says, in the middle of anything.
         wait = wait * 7_919 % 60_013;
-        let most = usize::try_from(wait % 41).unwrap();
+        // Every fourth time long enough to fold the log in, some times over.
+        let most = if turn % 4 == 3 { 1_500 } else { 41 };
+        let most = usize::try_from(wait % most).unwrap();
         let heard: Vec<_> = lines.by_ref().take(most).map_while(Result::ok).collect();
         child.kill().unwrap();
         child.wait().unwrap();
@@ -359,6 +364,6 @@ fn killed_at_random_moments() {
             assert!(opened.model.tabs().any(|t| t.name.as_deref() == Some(&tab)));
         }
     }
-    println!("{kept} commits over 40 kills");
+    println!("{kept} commits over {kills} kills");
     assert!(kept > 100, "{kept}");
 }

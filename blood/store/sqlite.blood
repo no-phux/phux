@@ -150,25 +150,28 @@ priv fn Stmt.bind(st: Stmt, at: i32, value: Value) -> i32 needs { Sqlite } {
     }
 }
 
-priv fn Stmt.copied(st: Stmt, at: i32) -> Vec<u8> needs { Sqlite } {
+priv fn Stmt.copied(st: Stmt, at: i32) -> Vec<u8> needs { Sqlite } fails { Error } {
     // In this order: the first call settles the form that the second one counts.
     let from = Sqlite.blob(st, at)
     let len = Sqlite.bytes(st, at).to_u64()
+    if len == 0 { return [] }
+    // Zeros in its place would look like what somebody wrote.
+    let .Some(p) = from else { fail .Sqlite(Fault { code: 7, text: "out of memory" }) }
     let all = Vec.zeroed_u8(len)
-    if from is .Some(p) { if len > 0 { let _ = Sqlite.copy(mut all, p, std.ffi.CSize.from_u64(len)) } }
+    let _ = Sqlite.copy(mut all, p, std.ffi.CSize.from_u64(len))
     all
 }
 
 /// Text that is not UTF-8 was written by nobody; its bytes are kept.
-priv fn Stmt.value(st: Stmt, at: i32) -> Value needs { Sqlite } {
+priv fn Stmt.value(st: Stmt, at: i32) -> Value needs { Sqlite } fails { Error } {
     match Sqlite.kind(st, at) {
         1 => .Integer(Sqlite.int(st, at)),
         2 => .Real(Sqlite.real(st, at)),
         3 => {
-            let bytes = st.copied(at)
+            let bytes = st.copied(at)?
             if (try std.text.from_utf8_slice(bytes)) is .Ok(text) { .Text(text) } else { .Blob(move bytes) }
         },
-        4 => .Blob(st.copied(at)),
+        4 => .Blob(st.copied(at)?),
         _ => .Null,
     }
 }
@@ -186,7 +189,7 @@ pub fn Query.next(q: Query) -> Option<Vec<Value>> needs { Sqlite } fails { Error
     if code == DONE { return .None }
     if code != ROW { fail .Sqlite(q.db.fault()) }
     let row: Vec<Value> = []
-    for i in 0..Sqlite.columns(q.st) { row.push(q.st.value(i)) }
+    for i in 0..Sqlite.columns(q.st) { row.push(q.st.value(i)?) }
     .Some(move row)
 }
 

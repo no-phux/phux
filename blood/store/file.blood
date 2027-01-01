@@ -149,12 +149,16 @@ priv fn space_left(path: str) -> Option<u64> needs { Disk } {
     let out: [u8; 256] = [0; 256]
     let code: i32 = provide { std.mem.Arena } { Disk.statvfs(std.ffi.CStr.from_str(dir) ?? { return .None }, mut out) }
     if code != 0 { return .None }
+    free_in(out)
+}
+
+priv fn free_in(out: [u8]) -> Option<u64> {
     // Both start with two longs. Then a Mac counts blocks in 32 bits: all, free, and free for us.
     let unit = std.bytes.load_u64_le(out, 8)
     let (all, left) = if std.os.target() is .MacOs { (std.bytes.load_u32_le(out, 16).to_u64(), std.bytes.load_u32_le(out, 24).to_u64()) } else {
         (std.bytes.load_u64_le(out, 16), std.bytes.load_u64_le(out, 32))
     }
-    if all == 0 { .None } else { .Some(left * unit) }
+    if all == 0 { .None } else { .Some(left.saturating_mul(unit)) }
 }
 
 /// One server for each store.
