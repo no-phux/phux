@@ -34,10 +34,10 @@ index fc6e93b04a013d5a72b7937dc640eaaa7b90c974..1a0ee05a7485448d61722cce5982d0c7
  pub fn Cmds.send<Msg>(mut c: ui.Cmds<Msg>, move msg: Msg) {
      c.items.push(ui.Effect<Msg>.Send { msg: move msg })
 diff --git a/pkg/ui/app/runner.blood b/pkg/ui/app/runner.blood
-index cecf866bf3e89cfc2d814748777775b1e37ce864..f457c244c4d02ab1e57d822ca35fea70eb7fa981 100644
+index d9ede8c2ea4684d44da6c5fdbe1112a9d52cb56d..71f8915f656a87dc6c95187cd0456e0736abe175 100644
 --- a/pkg/ui/app/runner.blood
 +++ b/pkg/ui/app/runner.blood
-@@ -2501,6 +2501,12 @@ priv fn after_shell_draw<WinId: std.Copy + std.Eq, Msg: std.Clone>(mut r: ui.app
+@@ -2507,6 +2507,12 @@ priv fn after_shell_draw<WinId: std.Copy + std.Eq, Msg: std.Clone>(mut r: ui.app
          r.measure_passes = 0u8
      }
      let pump = r.shell_input.after_draw(mut r.live[ix].session.scene)
@@ -50,7 +50,7 @@ index cecf866bf3e89cfc2d814748777775b1e37ce864..f457c244c4d02ab1e57d822ca35fea70
      if !(pump is .Done) {
          return pump_to_turn(ix, move pump)
      }
-@@ -2609,6 +2615,21 @@ pub fn Runner.send<WinId: std.Copy + std.Eq + std.Storable, S: std.Storable, Msg
+@@ -2615,6 +2621,21 @@ pub fn Runner.send<WinId: std.Copy + std.Eq + std.Storable, S: std.Storable, Msg
      true
  }
  
@@ -72,7 +72,7 @@ index cecf866bf3e89cfc2d814748777775b1e37ce864..f457c244c4d02ab1e57d822ca35fea70
  /// Advances one full desktop turn (shell -> reconcile windows -> pre-shell messages -> step &
  /// present -> wake/timer/fd dispatch -> poll -> route -> post-route shell). Returns `false` when
  /// the app should exit. Accepts inline closures or bare named functions for all callbacks.
-@@ -2685,7 +2706,7 @@ pub fn Runner.next<WinId: std.Copy + std.Eq + std.Storable, S: std.Storable, Msg
+@@ -2691,7 +2712,7 @@ pub fn Runner.next<WinId: std.Copy + std.Eq + std.Storable, S: std.Storable, Msg
              .On { slot, msg } => {
                  let sink = r.begin_on_any(slot)
                  update(mut state, move msg, mut sink)
@@ -82,10 +82,10 @@ index cecf866bf3e89cfc2d814748777775b1e37ce864..f457c244c4d02ab1e57d822ca35fea70
              .ShellChange { slot, info } => {
                  probe_slot = slot
 diff --git a/pkg/ui/step.blood b/pkg/ui/step.blood
-index 3e867dfffeee377a753be3b51885b0efd0c44d38..4894dda34677adff06c0bd9ecf862ef583203a36 100644
+index 03a7bafb80f6670b6bef696a7d59c7143e5724ab..e4d13318ee63c43eae2f3d6f17511852fcfe122a 100644
 --- a/pkg/ui/step.blood
 +++ b/pkg/ui/step.blood
-@@ -2270,6 +2270,7 @@ fn dispatch_prepare<Msg>(mut w: ui.Scene<Msg>) -> ui.Cmds<Msg> {
+@@ -2301,6 +2301,7 @@ fn dispatch_prepare<Msg>(mut w: ui.Scene<Msg>) -> ui.Cmds<Msg> {
      let sink = move w.cmd_buf
      w.cmd_buf = ui.Cmds.new<Msg>()
      sink.unseen = false
@@ -93,7 +93,7 @@ index 3e867dfffeee377a753be3b51885b0efd0c44d38..4894dda34677adff06c0bd9ecf862ef5
      sink
  }
  
-@@ -2279,6 +2280,19 @@ pub fn start_refresh_draft<Msg>(mut w: ui.Scene<Msg>) {
+@@ -2310,6 +2311,19 @@ pub fn start_refresh_draft<Msg>(mut w: ui.Scene<Msg>) {
      w.draft.clear_simple_field_rollback()
  }
  
@@ -113,7 +113,7 @@ index 3e867dfffeee377a753be3b51885b0efd0c44d38..4894dda34677adff06c0bd9ecf862ef5
  /// Internal to `pkg/ui`: moves `sink`'s effects onto `w.cmd_pending` and returns `sink` to `w`.
  pub fn dispatch_enqueue<Msg>(mut w: ui.Scene<Msg>, move sink: ui.Cmds<Msg>) {
      drain_sink(mut sink, mut w.cmd_pending)
-@@ -2531,6 +2545,14 @@ fn InputDriver.for_dispatch(floor: u64) -> InputDriver {
+@@ -2562,6 +2576,14 @@ fn InputDriver.for_dispatch(floor: u64) -> InputDriver {
      InputDriver { phase: .AfterDraw, floor, flags: DRV_SKIP }
  }
  

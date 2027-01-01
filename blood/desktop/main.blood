@@ -106,7 +106,7 @@ pub fn main() -> u8 needs { Io } {
         let studio = Studio {}
         let jobs = std.sync.Channel<Work>.new(1)
         let done = std.sync.Channel<desk.app.Painted>.new(1)
-        provide { std.tasks.PoolTasks } { scope {
+        provide { std.tasks.Tasks.Live } { scope {
         let painter = fork { paint_all(jobs, done) }
         let attached: Option<(u32, ui.terminal.LocalSession)> = .None
         loop {

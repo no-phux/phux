@@ -7,7 +7,7 @@ Blood names left, right and middle. Back and Forward take the next two codes, on
 Blood's issue 3940. Delete this patch when that closes.
 
 diff --git a/pkg/ui/linux/shell_linux.h b/pkg/ui/linux/shell_linux.h
-index f5c5df6899f9acc549d8195fc6480b5624198b19..8610ee505f0ea7dd82dc61634c7f19042dba0886 100644
+index 67dfeb0e5c98e0a8d02230257ed14584234bb4b1..7049ababa2724ba92029bff9a74c12c832bdb142 100644
 --- a/pkg/ui/linux/shell_linux.h
 +++ b/pkg/ui/linux/shell_linux.h
 @@ -156,7 +156,7 @@ typedef struct LinuxShell {
@@ -20,7 +20,7 @@ index f5c5df6899f9acc549d8195fc6480b5624198b19..8610ee505f0ea7dd82dc61634c7f1904
      int32_t               out_x[MAX_OUTPUTS];
      int32_t               out_y[MAX_OUTPUTS];
 diff --git a/pkg/ui/linux/wayland_linux.c b/pkg/ui/linux/wayland_linux.c
-index 97cbfaaabefe5082c423fc26347e79339fdcbe05..194b3f2323c66e913eefb7f7943e0add3ea6cf4f 100644
+index 647159840083867163780abe50e442f0f7118e0f..fbc02ac4e2ac3addd7e56fef9a5f99a50594c27c 100644
 --- a/pkg/ui/linux/wayland_linux.c
 +++ b/pkg/ui/linux/wayland_linux.c
 @@ -897,6 +897,8 @@ static inline bool wayland_button_code(uint32_t button, uint32_t *out) {
@@ -165,7 +165,7 @@ index 76d1b3bd59f388edd365dc9cff954208910ceaca..042e9dcb3ef429f03a9b473d9545f8d2
  }
  
 diff --git a/pkg/ui/ui_host_abi.h b/pkg/ui/ui_host_abi.h
-index 0500dfae9e9dce5ea35587356199effa20c8e499..af680de4b8a42b0d57be31abda476a803107b284 100644
+index 4bf763ed796186c465176a6764d2c2ded2a33b8d..7e6aaf4b678ba9c9bf56afa89f19fd93cdca32b5 100644
 --- a/pkg/ui/ui_host_abi.h
 +++ b/pkg/ui/ui_host_abi.h
 @@ -189,16 +189,18 @@ static inline uint64_t ui_clamp_scale_milli(uint64_t scale_milli, bool is_panel)
@@ -191,7 +191,7 @@ index 0500dfae9e9dce5ea35587356199effa20c8e499..af680de4b8a42b0d57be31abda476a80
  // Enforced by macOS (windowed surfaces closed off the main thread) and Windows (windowed surfaces
  // closed off their owning UI thread; Windows also sets ERROR_ACCESS_DENIED): both return
 diff --git a/pkg/ui/view.blood b/pkg/ui/view.blood
-index fd5b0dd2270f5476a027eb3bd0ea5d1247612f4d..2d9f7dc73a5a3b772eac7292245aaea00ecacf78 100644
+index 7ad35379efbd855c1fdf65c30afbbb65b73a50ff..cc9ad9886e5a3bfea3561e110545b67a37acece5 100644
 --- a/pkg/ui/view.blood
 +++ b/pkg/ui/view.blood
 @@ -1710,12 +1710,14 @@ pub fn View.on_drag<Msg>(mut v: ui.View<Msg>, send: |ui.DragEvent| -> Option<Msg
@@ -211,7 +211,7 @@ index fd5b0dd2270f5476a027eb3bd0ea5d1247612f4d..2d9f7dc73a5a3b772eac7292245aaea0
  
  /// Reply returned by `View.on_input`.
 diff --git a/pkg/ui/window/core.blood b/pkg/ui/window/core.blood
-index faf6fd102dcada7fcf2578599511e6bc9b862e5a..08a9ab1a0f25b966329aef91dc6aa4370436221b 100644
+index 71a68fbe20eecc69a624ceff8c145d4525eb2f3c..957508c7160e69474abb92083fed98ca80863d8b 100644
 --- a/pkg/ui/window/core.blood
 +++ b/pkg/ui/window/core.blood
 @@ -54,9 +54,9 @@ pub const WHEEL_PRECISE: u32 = 0x00400000u32

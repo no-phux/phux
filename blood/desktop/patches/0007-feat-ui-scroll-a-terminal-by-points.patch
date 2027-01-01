@@ -8,10 +8,10 @@ then has the row below the viewport too, and the pointer is on the row that is
 seen under it.
 
 diff --git a/pkg/ui/terminal/render.blood b/pkg/ui/terminal/render.blood
-index 0efdfe7f7f7e5f893c08acd11c08b35c5c1b66d2..7dc0bce905a067dbeb3371e473fa40822ab3d95b 100644
+index ce0e8ec4c3c502955dbea89db8d417bae0490778..0eb36b11cb64dc52b937166830ab2a62cd4194aa 100644
 --- a/pkg/ui/terminal/render.blood
 +++ b/pkg/ui/terminal/render.blood
-@@ -3223,6 +3223,21 @@ priv fn rn_pane_dims(state: PaneState) -> (f32, f32) {
+@@ -932,6 +932,21 @@ priv fn rn_pane_dims(state: PaneState) -> (f32, f32) {
      (rn_safe_pos(state.view_width_pt, fallback_w), rn_safe_pos(state.view_h_pt, fallback_h))
  }
  
@@ -33,7 +33,7 @@ index 0efdfe7f7f7e5f893c08acd11c08b35c5c1b66d2..7dc0bce905a067dbeb3371e473fa4082
  /// Renders `state` strictly from its published snapshot (`state.snap` and `state.snap_palette`)
  /// into the open `ui.View<Msg>`.
  pub fn view_pane<Msg>(state: PaneState, mut v: ui.View<Msg>) {
-@@ -3265,7 +3280,10 @@ pub fn view_pane<Msg>(state: PaneState, mut v: ui.View<Msg>) {
+@@ -977,7 +992,10 @@ pub fn view_pane<Msg>(state: PaneState, mut v: ui.View<Msg>) {
  
          let grid_w: f32 = cols.to_f32() * cw
          let grid_h: f32 = rows.to_f32() * ch
@@ -42,9 +42,9 @@ index 0efdfe7f7f7e5f893c08acd11c08b35c5c1b66d2..7dc0bce905a067dbeb3371e473fa4082
          let has_kitty_draws: bool = state.media.draws.len() > 0u64
 +        let raised: Option<(ui.Group, ui.Group)> = if up > 0.0 { .Some(rn_open_raised(mut v, "term_raised", layer_h, up)) } else { .None }
          if has_kitty_draws {
-             rn_emit_kitty_layer(mut v, state, "term_kitty_bg", false, false, pad_x, pad_y, grid_w, grid_h)
+             rn_emit_kitty_layer(mut v, state, .Background, pad_x, pad_y, grid_w, grid_h)
          }
-@@ -3308,7 +3326,7 @@ pub fn view_pane<Msg>(state: PaneState, mut v: ui.View<Msg>) {
+@@ -1000,7 +1018,7 @@ pub fn view_pane<Msg>(state: PaneState, mut v: ui.View<Msg>) {
          }
  
          emit_prompt_gutter_marks(mut v, state, rows, pad_x, pad_y, ch)
@@ -53,18 +53,18 @@ index 0efdfe7f7f7e5f893c08acd11c08b35c5c1b66d2..7dc0bce905a067dbeb3371e473fa4082
          let link_preview: Option<(str, ui.Justify)> = if state.overlay is .SafePaste(_) {
              .None
          } else if state.hover is .Some(hover) {
-@@ -3332,7 +3350,9 @@ pub fn view_pane<Msg>(state: PaneState, mut v: ui.View<Msg>) {
-             // Demote foreground Kitty images out of the overlay pass while Find, SafePaste, the
-             // hovered-link preview, or the unfocused-pane dim veil is active so they stay beneath them.
-             let allow_fg_overlay: bool = (state.overlay is .None) && (link_preview is .None) && dim_alpha == 0.0
+@@ -1029,7 +1047,9 @@ pub fn view_pane<Msg>(state: PaneState, mut v: ui.View<Msg>) {
+             } else {
+                 .Foreground
+             }
 +            let raised_fg: Option<(ui.Group, ui.Group)> = if up > 0.0 { .Some(rn_open_raised(mut v, "term_raised_fg", layer_h, up)) } else { .None }
-             rn_emit_kitty_layer(mut v, state, "term_kitty_fg", true, allow_fg_overlay, pad_x, pad_y, grid_w, grid_h)
+             rn_emit_kitty_layer(mut v, state, fg_layer, pad_x, pad_y, grid_w, grid_h)
 +            rn_close_raised(mut v, move raised_fg)
          }
  
          emit_scrollbar(mut v, state, pad_y, ch)
 diff --git a/pkg/ui/terminal/session.blood b/pkg/ui/terminal/session.blood
-index c5aa0cf25fb591ce6afb82f644eb817c06721294..334f2744b2ea0cde9ff501e7cd6e7debd195f2a8 100644
+index d34d7065f08527cd700d3b630319dcc56a4991ea..36cac56a9fcd48f9a3096b34b5aae3aa30d12cf0 100644
 --- a/pkg/ui/terminal/session.blood
 +++ b/pkg/ui/terminal/session.blood
 @@ -151,6 +151,10 @@ pub struct PaneState {
@@ -78,19 +78,43 @@ index c5aa0cf25fb591ce6afb82f644eb817c06721294..334f2744b2ea0cde9ff501e7cd6e7deb
      priv view_width_pt: f32,
      priv view_h_pt: f32,
      priv scrollbar: ScrollbarPhase = .Hidden,
-@@ -1221,7 +1225,10 @@ priv fn se_refresh_snapshot(mut state: PaneState) {
+diff --git a/pkg/ui/terminal/session/input.blood b/pkg/ui/terminal/session/input.blood
+index ad2e077b12d60fb193d2c1aacb7591444e0f86bf..42eb3bb9323417839e350b76033a247ce4bb9e90 100644
+--- a/pkg/ui/terminal/session/input.blood
++++ b/pkg/ui/terminal/session/input.blood
+@@ -384,6 +384,18 @@ pub fn PaneState.handle_input(
+     if se_has_pending_mode_invalidation(state) {
+         se_reconcile_safepaste_modes(mut state)
      }
-     state.held_sel_row_ids = .None
-     state.held_anchor_row_id = .None
--    state.term.snapshot_into(mut state.snap)
-+    let below: u64 = se_rows_below(state)
-+    if below == 0u64 { state.shift_pt = 0.0 }
-+    state.term.snapshot_below_into(below, mut state.snap)
-+    state.snap_shift_pt = se_round_to_pixel(state.shift_pt, state.metrics.scale_factor)
-     state.term.clear_dirty()
-     let sel_fg_changed: bool = state.selection_fg_override != state.live_selection_fg_override
-     state.selection_bg_override = state.live_selection_bg_override
-@@ -1590,13 +1597,72 @@ priv fn se_term_row_line_size(term: vt.Terminal, row: u64) -> vt.LineSize {
++    match se_unshift(state, input) {
++        .Some(moved) => se_handle_input(mut state, moved, now_ns, mut actions),
++        .None => se_handle_input(mut state, input, now_ns, mut actions),
++    }
++}
++
++priv fn se_handle_input(
++    mut state: PaneState,
++    input: PaneInput,
++    now_ns: u64,
++    mut actions: Vec<PaneAction>,
++) {
+     if state.overlay is Overlay.SafePaste(_) {
+         se_handle_safepaste_input(mut state, input, now_ns, mut actions)
+         return
+@@ -572,7 +584,7 @@ pub fn PaneState.handle_input(
+                     let cr: u64 = if row >= rows { rows - 1u64 } else { row }
+                     (rn_viewport_abs_row(state.snap, cr), state.snap.rows[cr].key.id, state.snap.screen)
+                 } else {
+-                    let rows: u64 = state.term.rows()
++                    let rows: u64 = state.term.rows() + se_rows_below(state)
+                     let cr: u64 = if rows == 0u64 { 0u64 } else if row >= rows { rows - 1u64 } else { row }
+                     (se_viewport_abs_row(state, cr), state.term.row_id(cr), modes.screen)
+                 }
+diff --git a/pkg/ui/terminal/session/selection.blood b/pkg/ui/terminal/session/selection.blood
+index e8f94b41cf155ac01765bf6245d71cd74ee7ea29..bb936464ba81674e1eee35f17d73d3a57f9778ec 100644
+--- a/pkg/ui/terminal/session/selection.blood
++++ b/pkg/ui/terminal/session/selection.blood
+@@ -43,13 +43,72 @@ priv fn se_term_row_line_size(term: vt.Terminal, row: u64) -> vt.LineSize {
      }
  }
  
@@ -164,8 +188,24 @@ index c5aa0cf25fb591ce6afb82f644eb817c06721294..334f2744b2ea0cde9ff501e7cd6e7deb
      let abs_r: u64 = top + clamped_row
      if total == 0u64 { 0u64 } else if abs_r >= total { total - 1u64 } else { abs_r }
  }
-@@ -2607,14 +2673,14 @@ priv fn se_apply_resize(mut state: PaneState, next: vt.GridSize, mut actions: Ve
-     actions.push(PaneAction.ResizePty { size: next, pixels })
+diff --git a/pkg/ui/terminal/session/snapshot.blood b/pkg/ui/terminal/session/snapshot.blood
+index ce8ff4ef3f78679ae21e4b62e8e6ecc083ac23a7..035548bb605d4bd5a0f06dfacf4f575780b24a3a 100644
+--- a/pkg/ui/terminal/session/snapshot.blood
++++ b/pkg/ui/terminal/session/snapshot.blood
+@@ -515,7 +515,10 @@ priv fn refresh_snapshot_at(mut state: PaneState, now_ns: u64) {
+     state.held_sel_row_ids = .None
+     state.held_anchor_row_id = .None
+     let was_blinking: bool = cursor_blinks(state)
+-    state.term.snapshot_into(mut state.snap)
++    let below: u64 = se_rows_below(state)
++    if below == 0u64 { state.shift_pt = 0.0 }
++    state.term.snapshot_below_into(below, mut state.snap)
++    state.snap_shift_pt = se_round_to_pixel(state.shift_pt, state.metrics.scale_factor)
+     state.term.clear_dirty()
+     let blinks: bool = cursor_blinks(state)
+     if !blinks || !was_blinking {
+@@ -855,14 +858,14 @@ priv fn se_handle_osc_ext(mut state: PaneState, move ext: vt.OscExtEvent, mut ac
+     }
  }
  
 -priv fn se_term_cursor_snapshot(term: vt.Terminal) -> vt.CursorSnapshot {
@@ -181,7 +221,7 @@ index c5aa0cf25fb591ce6afb82f644eb817c06721294..334f2744b2ea0cde9ff501e7cd6e7deb
          if off > 0u64 && c.row + off >= rows {
              .ScrolledAway
          } else {
-@@ -2660,14 +2726,14 @@ priv fn se_term_visual_changed(state: PaneState) -> bool {
+@@ -908,14 +911,14 @@ priv fn se_term_visual_changed(state: PaneState) -> bool {
          || modes.screen != state.snap.screen
          || rows != state.snap.size.rows
          || cols != state.snap.size.cols
@@ -198,56 +238,25 @@ index c5aa0cf25fb591ce6afb82f644eb817c06721294..334f2744b2ea0cde9ff501e7cd6e7deb
          || state.selection != state.term.selection()
          || state.term.sink.title_str != state.snap_title
          || state.term.sink.cwd_str != state.snap_cwd
-@@ -3281,6 +3347,18 @@ pub fn PaneState.handle_input(
-     if se_has_pending_mode_invalidation(state) {
-         se_reconcile_safepaste_modes(mut state)
-     }
-+    match se_unshift(state, input) {
-+        .Some(moved) => se_handle_input(mut state, moved, now_ns, mut actions),
-+        .None => se_handle_input(mut state, input, now_ns, mut actions),
-+    }
-+}
-+
-+priv fn se_handle_input(
-+    mut state: PaneState,
-+    input: PaneInput,
-+    now_ns: u64,
-+    mut actions: Vec<PaneAction>,
-+) {
-     if state.overlay is Overlay.SafePaste(_) {
-         se_handle_safepaste_input(mut state, input, now_ns, mut actions)
-         return
-@@ -3467,7 +3545,7 @@ pub fn PaneState.handle_input(
-                     let cr: u64 = if row >= rows { rows - 1u64 } else { row }
-                     (rn_viewport_abs_row(state.snap, cr), state.snap.rows[cr].key.id, state.snap.screen)
-                 } else {
--                    let rows: u64 = state.term.rows()
-+                    let rows: u64 = state.term.rows() + se_rows_below(state)
-                     let cr: u64 = if rows == 0u64 { 0u64 } else if row >= rows { rows - 1u64 } else { row }
-                     (se_viewport_abs_row(state, cr), state.term.row_id(cr), modes.screen)
-                 }
 diff --git a/pkg/vt/snapshot.blood b/pkg/vt/snapshot.blood
-index cce2a3e8a6fb094939e2593ff857d0cd7a8d40e9..c18250b76d06a2662900c15055122b4b20006d15 100644
+index 6f88534ba9c2de1be2faecbc9a030cc90d26209b..72944ea57f5178d2a842211e08f0d0500cc06b6d 100644
 --- a/pkg/vt/snapshot.blood
 +++ b/pkg/vt/snapshot.blood
-@@ -102,17 +102,33 @@ pub fn Snapshot.empty() -> Snapshot {
+@@ -102,14 +102,30 @@ pub fn Snapshot.empty() -> Snapshot {
  /// links by `RowKey`, while still refreshing `wrapped` and `line_size` and reporting `dirty = true`
  /// (`out.dirty = .Full`). Scrolls with no matching endpoint key rebuild in place.
- pub fn build_snapshot_into(t: Terminal, mut out: Snapshot) {
+ pub fn Terminal.snapshot_into(t: Terminal, mut out: Snapshot) {
 +    sn_build_into(t, 0u64, mut out)
 +}
 +
 +priv fn sn_build_into(t: Terminal, below: u64, mut out: Snapshot) {
      let source_id: u64 = t.instance_id()
      let generation: u64 = t.generation
-     let screen: ActiveScreen = t.modes.screen
-     let sync_output: bool = t.modes.sync_output
-     let cursor_visible: bool = t.modes.cursor_visible
-     match screen {
--        .Primary => sn_fill_screen(t.primary, source_id, generation, screen, sync_output, cursor_visible, mut out),
--        .Alternate => sn_fill_screen(t.alt, source_id, generation, screen, sync_output, cursor_visible, mut out),
-+        .Primary => sn_fill_screen(t.primary, t.rows_below(below), source_id, generation, screen, sync_output, cursor_visible, mut out),
-+        .Alternate => sn_fill_screen(t.alt, 0u64, source_id, generation, screen, sync_output, cursor_visible, mut out),
+     match t.modes.screen {
+-        .Primary => sn_fill_screen(t.primary, source_id, generation, t.modes, mut out),
+-        .Alternate => sn_fill_screen(t.alt, source_id, generation, t.modes, mut out),
++        .Primary => sn_fill_screen(t.primary, t.rows_below(below), source_id, generation, t.modes, mut out),
++        .Alternate => sn_fill_screen(t.alt, 0u64, source_id, generation, t.modes, mut out),
      }
  }
  
@@ -266,15 +275,15 @@ index cce2a3e8a6fb094939e2593ff857d0cd7a8d40e9..c18250b76d06a2662900c15055122b4b
  priv fn sn_blank_row() -> RowSnapshot {
      RowSnapshot {
          key: RowKey.new(RowId.new(0u64), RowGen.new(0u32)),
-@@ -127,6 +143,7 @@ priv fn sn_blank_row() -> RowSnapshot {
+@@ -124,6 +140,7 @@ priv fn sn_blank_row() -> RowSnapshot {
  
  priv fn sn_fill_screen(
      s: Screen,
 +    below: u64,
      source_id: u64,
      generation: u64,
-     screen: ActiveScreen,
-@@ -148,12 +165,12 @@ priv fn sn_fill_screen(
+     modes: Modes,
+@@ -146,12 +163,12 @@ priv fn sn_fill_screen(
      }
  
      let new_size: GridSize = GridSize { rows: s.rows, cols: s.cols }

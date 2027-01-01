@@ -9,10 +9,10 @@ and fingers bring their phases, as on macOS. Parts of a movement that one event
 cannot say are kept for the next.
 
 diff --git a/pkg/ui/linux/shell_linux.h b/pkg/ui/linux/shell_linux.h
-index 01e46e91a77ac4bcbe266855086f924f5e29636f..f5c5df6899f9acc549d8195fc6480b5624198b19 100644
+index 3518bf827baec94626b45c8a82b5b2ecc3bb8388..67dfeb0e5c98e0a8d02230257ed14584234bb4b1 100644
 --- a/pkg/ui/linux/shell_linux.h
 +++ b/pkg/ui/linux/shell_linux.h
-@@ -195,8 +195,12 @@ typedef struct LinuxShell {
+@@ -199,8 +199,12 @@ typedef struct LinuxShell {
      bool                  pending_exact;      // maximized (xdg-shell requires exact geometry)
      bool                  acked_exact;        // maximized or opposite-anchored layer axis
      double                ptr_x, ptr_y;
@@ -28,7 +28,7 @@ index 01e46e91a77ac4bcbe266855086f924f5e29636f..f5c5df6899f9acc549d8195fc6480b56
      // Keyboard: xkbcommon state, and key repeat on Wayland (X11 repeats on its own).
      struct xkb_context   *xkb_ctx;
 diff --git a/pkg/ui/linux/wayland_linux.c b/pkg/ui/linux/wayland_linux.c
-index a8e32128d42bd5c8fcc50abce85fd8299562ffa2..97cbfaaabefe5082c423fc26347e79339fdcbe05 100644
+index 760d355e99b7d4a11be998fcb12b4502088965f1..647159840083867163780abe50e442f0f7118e0f 100644
 --- a/pkg/ui/linux/wayland_linux.c
 +++ b/pkg/ui/linux/wayland_linux.c
 @@ -864,10 +864,16 @@ static void ptr_enter(void *d, struct wl_pointer *p, uint32_t ser, struct wl_sur

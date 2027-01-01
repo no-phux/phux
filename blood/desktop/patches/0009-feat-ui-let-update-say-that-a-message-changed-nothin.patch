@@ -36,10 +36,10 @@ index ea5bc3497d802f952f34776af0fdf12f3fe92d85..fc6e93b04a013d5a72b7937dc640eaaa
  pub fn Cmds.send<Msg>(mut c: ui.Cmds<Msg>, move msg: Msg) {
      c.items.push(ui.Effect<Msg>.Send { msg: move msg })
 diff --git a/pkg/ui/app/runner.blood b/pkg/ui/app/runner.blood
-index b7b57de92e0589a1bb4dead2f4c54492dec31663..7a05f58aa45cc9a4f71222d8e9ffc58cd50f8d35 100644
+index 1fe741a0927ae8ae882d454b04b9317fcf75db02..d50274bbbd4045d099f195eeef95952b8a8af03d 100644
 --- a/pkg/ui/app/runner.blood
 +++ b/pkg/ui/app/runner.blood
-@@ -2387,6 +2387,7 @@ pub fn Runner.finish_shell_change<WinId: std.Copy, Msg>(mut r: ui.app.Runner<Win
+@@ -2393,6 +2393,7 @@ pub fn Runner.finish_shell_change<WinId: std.Copy, Msg>(mut r: ui.app.Runner<Win
  /// pump: returns `.On` to coalesce queued `Cmds.send` messages, or `.Draw { slot }` (moving
  /// `.Shell` into `.ShellDraw` with a fresh dispatch driver and zeroed measure-pass count).
  pub fn Runner.end_on_pump<WinId: std.Copy, Msg>(mut r: ui.app.Runner<WinId, Msg>, slot: u64, move sink: ui.Cmds<Msg>) -> ui.app.TurnPump<Msg> {
@@ -47,7 +47,7 @@ index b7b57de92e0589a1bb4dead2f4c54492dec31663..7a05f58aa45cc9a4f71222d8e9ffc58c
      ui.dispatch_enqueue(mut r.live[slot].session.scene, move sink)
      let next: ui.engine.Pump<Msg> = match r.phase {
          .Shell => ui.dispatch_next_pump(mut r.live[slot].session.scene, r.shell_cmd_floor)
-@@ -2394,7 +2395,7 @@ pub fn Runner.end_on_pump<WinId: std.Copy, Msg>(mut r: ui.app.Runner<WinId, Msg>
+@@ -2400,7 +2401,7 @@ pub fn Runner.end_on_pump<WinId: std.Copy, Msg>(mut r: ui.app.Runner<WinId, Msg>
          .RouteEvent => r.route.after_on(mut r.live[slot].session.scene)
          _ => { ui.start_refresh_draft(mut r.live[slot].session.scene); .Draw }
      }
@@ -57,7 +57,7 @@ index b7b57de92e0589a1bb4dead2f4c54492dec31663..7a05f58aa45cc9a4f71222d8e9ffc58c
          .On { msg } => .On { slot: .Some(slot), msg: move msg }
          _ => {
 diff --git a/pkg/ui/step.blood b/pkg/ui/step.blood
-index 5a8a74598d6d0400803a775dfc8611cb962a9c42..3e867dfffeee377a753be3b51885b0efd0c44d38 100644
+index 1a451e4899a39e237ceb4b3f92bfc9c768abb292..03a7bafb80f6670b6bef696a7d59c7143e5724ab 100644
 --- a/pkg/ui/step.blood
 +++ b/pkg/ui/step.blood
 @@ -191,6 +191,9 @@ pub struct Scene<Msg> {
@@ -70,7 +70,7 @@ index 5a8a74598d6d0400803a775dfc8611cb962a9c42..3e867dfffeee377a753be3b51885b0ef
      later: Vec<ui.engine.Later<Msg>>
      priv cmd_buf: ui.Cmds<Msg>
      priv cmd_pending: Vec<ui.Effect<Msg>>
-@@ -1192,6 +1195,8 @@ pub fn Scene.drag_id<Msg>(w: Scene<Msg>) -> ui.Id {
+@@ -1208,6 +1211,8 @@ pub fn Scene.drag_id<Msg>(w: Scene<Msg>) -> ui.Id {
  /// host mismatch, unlike `RouteDriver`/`RunDriver` which retry first), stages the fallback
  /// declaration normally and marks `Rebuild` via `note_measure_stale()` for the next host `step`.
  fn finish_refresh_live<Msg>(mut w: Scene<Msg>) {
@@ -79,7 +79,7 @@ index 5a8a74598d6d0400803a775dfc8611cb962a9c42..3e867dfffeee377a753be3b51885b0ef
      w.draft.finish_build()
      w.draft.prune_simple_fields()
      w.draft.springs.commit(w.draft.now_ns)
-@@ -1215,6 +1220,7 @@ fn finish_refresh_live<Msg>(mut w: Scene<Msg>) {
+@@ -1231,6 +1236,7 @@ fn finish_refresh_live<Msg>(mut w: Scene<Msg>) {
      let _ = ui.engine.reconcile_field_selection(mut w)
      w.live_routes_hash = members_fingerprint(w.members, w.draft.fields.view_of())
      if w.draft.has_pending_measure() { w.note_measure_stale() }
@@ -87,7 +87,7 @@ index 5a8a74598d6d0400803a775dfc8611cb962a9c42..3e867dfffeee377a753be3b51885b0ef
  }
  
  /// Internal step state carried between `step_begin` and `step_finish*`.
-@@ -2259,9 +2265,11 @@ priv fn drain_sink<Msg>(mut sink: ui.Cmds<Msg>, mut dst: Vec<ui.Effect<Msg>>) {
+@@ -2290,9 +2296,11 @@ priv fn drain_sink<Msg>(mut sink: ui.Cmds<Msg>, mut dst: Vec<ui.Effect<Msg>>) {
  /// Internal to `pkg/ui`: marks a rebuild and takes the reusable `Cmds` sink before calling `on`.
  fn dispatch_prepare<Msg>(mut w: ui.Scene<Msg>) -> ui.Cmds<Msg> {
      w.hover_only_paint = false
@@ -99,7 +99,7 @@ index 5a8a74598d6d0400803a775dfc8611cb962a9c42..3e867dfffeee377a753be3b51885b0ef
      sink
  }
  
-@@ -2274,6 +2282,7 @@ pub fn start_refresh_draft<Msg>(mut w: ui.Scene<Msg>) {
+@@ -2305,6 +2313,7 @@ pub fn start_refresh_draft<Msg>(mut w: ui.Scene<Msg>) {
  /// Internal to `pkg/ui`: moves `sink`'s effects onto `w.cmd_pending` and returns `sink` to `w`.
  pub fn dispatch_enqueue<Msg>(mut w: ui.Scene<Msg>, move sink: ui.Cmds<Msg>) {
      drain_sink(mut sink, mut w.cmd_pending)
@@ -107,7 +107,7 @@ index 5a8a74598d6d0400803a775dfc8611cb962a9c42..3e867dfffeee377a753be3b51885b0ef
      w.cmd_buf = move sink
  }
  
-@@ -2331,6 +2340,7 @@ priv fn abort_dispatch_state<Msg>(mut w: ui.Scene<Msg>, floor: u64, clear_clip:
+@@ -2362,6 +2371,7 @@ priv fn abort_dispatch_state<Msg>(mut w: ui.Scene<Msg>, floor: u64, clear_clip:
          w.cmd_pending.truncate(floor)
      }
      w.staged = false

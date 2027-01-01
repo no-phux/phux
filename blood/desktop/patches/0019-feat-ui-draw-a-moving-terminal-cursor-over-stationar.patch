@@ -7,67 +7,10 @@ Keep the logical cursor for input and accessibility. Only the row paint
 and its inverted ink give way to the moving cursor.
 
 diff --git a/pkg/ui/terminal/render.blood b/pkg/ui/terminal/render.blood
-index 004f5d90814486a8adbcb1ca2b2bf7aa6c920896..a99087abec96ac1bf0cb1325716536dee8011a44 100644
+index c3bde6a90b379ab0a85d50269f269e7a949d6847..a0947f9f9c9ef53b90c63baa1e0b1cb43202a4c8 100644
 --- a/pkg/ui/terminal/render.blood
 +++ b/pkg/ui/terminal/render.blood
-@@ -1629,6 +1629,8 @@ priv fn rn_a11y_root_desc(state: PaneState) -> str {
- priv fn rn_emit_row<Msg>(
-     mut v: ui.View<Msg>,
-     state: PaneState,
-+    cursor_at_rest: vt.CursorSnapshot,
-+    rounded: bool,
-     row_idx: u64,
-     cols: u64,
-     cw: f32,
-@@ -1733,12 +1735,13 @@ priv fn rn_emit_row<Msg>(
-             // 4. Focused block cursor background (behind text so the cell glyph renders inverted).
-             let active = rn_active_ink(state, abs_row, cols)
-             let block_cursor_col: Option<u64> = .None
--            if state.snap.cursor is vt.CursorSnapshot.Visible { row: cr, col: cc, shape, blink } {
-+            if cursor_at_rest is vt.CursorSnapshot.Visible { row: cr, col: cc, shape, blink } {
-                 let visible_now: bool = rn_cursor_visible_now(state, blink)
-                 if cr == row_idx && cc < vis_cols && visible_now && state.focused && (shape is vt.CursorShape.Block) {
-                     block_cursor_col = .Some(cc)
-                     let _ = v.paint_rect(ui.PaintRect {
-                         at: ui.Rect.new(rn_vis_col(bidi, cc).to_f32() * step_cw, 0.0, step_cw, ch),
-+                        radius: rn_cursor_radius(rounded, step_cw, ch),
-                         fill: srgb_to_ui(eff_cursor, 1.0),
-                     })
-                 }
-@@ -1842,7 +1845,7 @@ priv fn rn_emit_row<Msg>(
-             rn_emit_vec_canvases(mut v, row_w, ch, vec_prims)
- 
-             // 8. Foreground cursor (unfocused hollow block, underline, or bar).
--            if state.snap.cursor is vt.CursorSnapshot.Visible { row: cr, col: cc, shape, blink } {
-+            if cursor_at_rest is vt.CursorSnapshot.Visible { row: cr, col: cc, shape, blink } {
-                 let visible_now: bool = rn_cursor_visible_now(state, blink)
-                 if cr == row_idx && cc < vis_cols && visible_now {
-                     let cx: f32 = rn_vis_col(bidi, cc).to_f32() * step_cw
-@@ -1850,6 +1853,7 @@ priv fn rn_emit_row<Msg>(
-                         v.col_ix(rn_CURSOR_KEY_BASE, ui.Box { w: .Fill, h: .Fixed { pt: ch } }) { mut v =>
-                             let _ = v.paint_rect(ui.PaintRect {
-                                 at: ui.Rect.new(cx, 0.0, step_cw, ch),
-+                                radius: rn_cursor_radius(rounded, step_cw, ch),
-                                 fill: ui.Color.clear(),
-                                 border_w: rn_HOLLOW_BORDER_W,
-                                 border_color: srgb_to_ui(eff_cursor, 0.42),
-@@ -1859,6 +1863,7 @@ priv fn rn_emit_row<Msg>(
-                         v.col_ix(rn_CURSOR_KEY_BASE, ui.Box { w: .Fill, h: .Fixed { pt: ch } }) { mut v =>
-                             let _ = v.paint_rect(ui.PaintRect {
-                                 at: ui.Rect.new(cx, if ch > rn_UNDERLINE_THICKNESS { ch - rn_UNDERLINE_THICKNESS } else { 0.0 }, step_cw, rn_UNDERLINE_THICKNESS),
-+                                radius: rn_cursor_radius(rounded, step_cw, rn_UNDERLINE_THICKNESS),
-                                 fill: srgb_to_ui(eff_cursor, 1.0),
-                             })
-                         }
-@@ -1866,6 +1871,7 @@ priv fn rn_emit_row<Msg>(
-                         v.col_ix(rn_CURSOR_KEY_BASE, ui.Box { w: .Fill, h: .Fixed { pt: ch } }) { mut v =>
-                             let _ = v.paint_rect(ui.PaintRect {
-                                 at: ui.Rect.new(cx, 0.0, rn_BAR_WIDTH, ch),
-+                                radius: rn_cursor_radius(rounded, rn_BAR_WIDTH, ch),
-                                 fill: srgb_to_ui(eff_cursor, 1.0),
-                             })
-                         }
-@@ -3275,6 +3281,91 @@ priv fn rn_close_raised<Msg>(mut v: ui.View<Msg>, move raised: Option<(ui.Group,
+@@ -957,6 +957,91 @@ priv fn rn_close_raised<Msg>(mut v: ui.View<Msg>, move raised: Option<(ui.Group,
  /// Renders `state` strictly from its published snapshot (`state.snap` and `state.snap_palette`)
  /// into the open `ui.View<Msg>`.
  pub fn view_pane<Msg>(state: PaneState, mut v: ui.View<Msg>) {
@@ -159,16 +102,13 @@ index 004f5d90814486a8adbcb1ca2b2bf7aa6c920896..a99087abec96ac1bf0cb1325716536de
      let cw: f32 = rn_safe_pos(state.metrics.cell_w, rn_SAFE_CELL_W)
      let ch: f32 = rn_safe_pos(state.metrics.cell_h, rn_SAFE_CELL_H)
      let pad_x: f32 = rn_safe_nonneg(state.metrics.pad_x)
-@@ -3337,6 +3428,8 @@ pub fn view_pane<Msg>(state: PaneState, mut v: ui.View<Msg>) {
-                 rn_emit_row(
-                     mut v,
-                     state,
-+                    cursor_at_rest,
-+                    cursor.rounded,
-                     r,
-                     cols,
-                     cw,
-@@ -3359,6 +3452,9 @@ pub fn view_pane<Msg>(state: PaneState, mut v: ui.View<Msg>) {
+@@ -1019,11 +1104,14 @@ pub fn view_pane<Msg>(state: PaneState, mut v: ui.View<Msg>) {
+         }) { mut v =>
+             let r: u64 = 0u64
+             while r < rows {
+-                rn_emit_row(mut v, state, pane, r, mut match_cursor, mut fallback_budget)
++                rn_emit_row(mut v, state, cursor_at_rest, cursor.rounded, pane, r, mut match_cursor, mut fallback_budget)
+                 r += 1u64
              }
          }
  
@@ -178,3 +118,64 @@ index 004f5d90814486a8adbcb1ca2b2bf7aa6c920896..a99087abec96ac1bf0cb1325716536de
          emit_prompt_gutter_marks(mut v, state, rows, pad_x, pad_y, ch)
          rn_close_raised(mut v, move raised)
          let link_preview: Option<(str, ui.Justify)> = if state.overlay is .SafePaste(_) {
+diff --git a/pkg/ui/terminal/render/row.blood b/pkg/ui/terminal/render/row.blood
+index 003bdcafdce7c18378737b12f8120017593c4df0..1c4d6ac7d95378c3a7772df6ffcac78115a74c23 100644
+--- a/pkg/ui/terminal/render/row.blood
++++ b/pkg/ui/terminal/render/row.blood
+@@ -510,6 +510,8 @@ priv fn rn_font_for_style(state: PaneState, style: vt.Style, size_pt: f32) -> ui
+ priv fn rn_emit_row<Msg>(
+     mut v: ui.View<Msg>,
+     state: PaneState,
++    cursor_at_rest: vt.CursorSnapshot,
++    rounded: bool,
+     pane: PanePaint,
+     row_idx: u64,
+     mut match_cursor: u64,
+@@ -613,12 +615,13 @@ priv fn rn_emit_row<Msg>(
+             // 4. Focused block cursor background (behind text so the cell glyph renders inverted).
+             let active = rn_active_ink(state, abs_row, cols)
+             let block_cursor_col: Option<u64> = .None
+-            if state.snap.cursor is vt.CursorSnapshot.Visible { row: cr, col: cc, shape, blink } {
++            if cursor_at_rest is vt.CursorSnapshot.Visible { row: cr, col: cc, shape, blink } {
+                 let visible_now: bool = rn_cursor_visible_now(state, blink)
+                 if cr == row_idx && cc < vis_cols && visible_now && state.focused && (shape is vt.CursorShape.Block) {
+                     block_cursor_col = .Some(cc)
+                     let _ = v.paint_rect(ui.PaintRect {
+                         at: ui.Rect.new(rn_vis_col(bidi, cc).to_f32() * step_cw, 0.0, step_cw, ch),
++                        radius: rn_cursor_radius(rounded, step_cw, ch),
+                         fill: srgb_to_ui(eff_cursor, 1.0),
+                     })
+                 }
+@@ -696,7 +699,7 @@ priv fn rn_emit_row<Msg>(
+             rn_emit_vec_canvases(mut v, row_w, ch, vec_prims)
+ 
+             // 8. Foreground cursor (unfocused hollow block, underline, or bar).
+-            if state.snap.cursor is vt.CursorSnapshot.Visible { row: cr, col: cc, shape, blink } {
++            if cursor_at_rest is vt.CursorSnapshot.Visible { row: cr, col: cc, shape, blink } {
+                 let visible_now: bool = rn_cursor_visible_now(state, blink)
+                 if cr == row_idx && cc < vis_cols && visible_now {
+                     let cx: f32 = rn_vis_col(bidi, cc).to_f32() * step_cw
+@@ -704,6 +707,7 @@ priv fn rn_emit_row<Msg>(
+                         v.col_ix(rn_CURSOR_KEY_BASE, ui.Box { w: .Fill, h: .Fixed { pt: ch } }) { mut v =>
+                             let _ = v.paint_rect(ui.PaintRect {
+                                 at: ui.Rect.new(cx, 0.0, step_cw, ch),
++                                radius: rn_cursor_radius(rounded, step_cw, ch),
+                                 fill: ui.Color.clear(),
+                                 border_w: rn_HOLLOW_BORDER_W,
+                                 border_color: srgb_to_ui(eff_cursor, 0.42),
+@@ -713,6 +717,7 @@ priv fn rn_emit_row<Msg>(
+                         v.col_ix(rn_CURSOR_KEY_BASE, ui.Box { w: .Fill, h: .Fixed { pt: ch } }) { mut v =>
+                             let _ = v.paint_rect(ui.PaintRect {
+                                 at: ui.Rect.new(cx, if ch > rn_UNDERLINE_THICKNESS { ch - rn_UNDERLINE_THICKNESS } else { 0.0 }, step_cw, rn_UNDERLINE_THICKNESS),
++                                radius: rn_cursor_radius(rounded, step_cw, rn_UNDERLINE_THICKNESS),
+                                 fill: srgb_to_ui(eff_cursor, 1.0),
+                             })
+                         }
+@@ -720,6 +725,7 @@ priv fn rn_emit_row<Msg>(
+                         v.col_ix(rn_CURSOR_KEY_BASE, ui.Box { w: .Fill, h: .Fixed { pt: ch } }) { mut v =>
+                             let _ = v.paint_rect(ui.PaintRect {
+                                 at: ui.Rect.new(cx, 0.0, rn_BAR_WIDTH, ch),
++                                radius: rn_cursor_radius(rounded, rn_BAR_WIDTH, ch),
+                                 fill: srgb_to_ui(eff_cursor, 1.0),
+                             })
+                         }

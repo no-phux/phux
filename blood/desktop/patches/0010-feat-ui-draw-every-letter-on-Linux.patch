@@ -231,10 +231,10 @@ index 0000000000000000000000000000000000000000..1640fb9b805adbcde002367cd73180b0
 +    memset(l, 0, sizeof(*l));
 +}
 diff --git a/pkg/ui/linux/shell_linux.c b/pkg/ui/linux/shell_linux.c
-index d3525c681905f2fa2f3aa9a3bc69ab802a0df75d..9d47cd362e5cdd6f920ad2f64b6e54c82d1e9cc4 100644
+index 06400b11db60acccae498c8f22f235588560abc1..b7dc5fcf470665241b8610600dd2aa4cabdb4703 100644
 --- a/pkg/ui/linux/shell_linux.c
 +++ b/pkg/ui/linux/shell_linux.c
-@@ -1908,6 +1908,8 @@ static void linux_lower_icons(
+@@ -1909,6 +1909,8 @@ static void linux_lower_icons(
              glyph = ui_lookup_symbol(name, ic->byte_len);
          }
          tr.face = 0u;
@@ -243,7 +243,7 @@ index d3525c681905f2fa2f3aa9a3bc69ab802a0df75d..9d47cd362e5cdd6f920ad2f64b6e54c8
  
          // File and emoji icons ignore size_milli (matching macOS). Symbol icons clamp explicit
          // size_milli to 0.95*side, and glyphs are fitted against actual shaped advance so wide
-@@ -1919,7 +1921,7 @@ static void linux_lower_icons(
+@@ -1920,7 +1922,7 @@ static void linux_lower_icons(
              float req_pt = (float)ic->size_milli / 64.0f;
              pt = req_pt < cap_pt ? req_pt : cap_pt;
          } else {
@@ -426,10 +426,10 @@ index 0044fe7f015b2bb8313d717639dc5ae2b4f1784e..e85bad63886358dec8de2c61b580b0ed
          }
          pen += g->adv;
 diff --git a/pkg/ui/linux/wgpu_linux.c b/pkg/ui/linux/wgpu_linux.c
-index 57ef491f749c527e60881e8478e3f1517c50870f..01ac36e2468c54656456401ac8aa103dab38d665 100644
+index 19511b10c06501baae360101ce0f2bb729833f0d..bcc261d923c952588e515d686aa5c0e86ba91215 100644
 --- a/pkg/ui/linux/wgpu_linux.c
 +++ b/pkg/ui/linux/wgpu_linux.c
-@@ -2174,6 +2174,7 @@ UI_LINUX_DEP_LIB("freetype");
+@@ -2194,6 +2194,7 @@ UI_LINUX_DEP_LIB("freetype");
  #include <hb.h>
  #include <hb-ft.h>
  #include "hb_linux.h"
@@ -437,7 +437,7 @@ index 57ef491f749c527e60881e8478e3f1517c50870f..01ac36e2468c54656456401ac8aa103d
  
  #define MEASURE_PATH_CAP  1024u
  #define MEASURE_FONT_CAP  64u
-@@ -2215,6 +2216,7 @@ typedef struct {
+@@ -2235,6 +2236,7 @@ typedef struct {
      MeasureFaceFile   sys_faces[UI_FACE_USER];
      MeasureFaceFile   fallback;
      MeasureFaceFile   emoji;
@@ -445,7 +445,7 @@ index 57ef491f749c527e60881e8478e3f1517c50870f..01ac36e2468c54656456401ac8aa103d
      MeasureRegFace    reg_faces[MEASURE_REG_CAP];
      MeasureSizedFont  fonts[MEASURE_FONT_CAP];
      uint64_t          clock;
-@@ -2353,6 +2355,28 @@ static MeasureSizedFont *ui_measure_get_sized_locked(const MeasureFaceFile *ff,
+@@ -2373,6 +2375,28 @@ static MeasureSizedFont *ui_measure_get_sized_locked(const MeasureFaceFile *ff,
      return slot;
  }
  
@@ -474,7 +474,7 @@ index 57ef491f749c527e60881e8478e3f1517c50870f..01ac36e2468c54656456401ac8aa103d
  static const MeasureRegFace *ui_measure_find_reg_locked(const UiText *t, uint8_t face) {
      for (uint32_t i = 0u; i < MEASURE_REG_CAP; i++) {
          if (g_measure.reg_faces[i].used &&
-@@ -2517,6 +2541,17 @@ float ui_text_measure(
+@@ -2537,6 +2561,17 @@ float ui_text_measure(
      bool has_emoji = g_measure.emoji.set && g_measure.emoji_buf != NULL;
      uint32_t failed_emoji_start = 0u;
      uint32_t failed_emoji_end = 0u;
@@ -492,7 +492,7 @@ index 57ef491f749c527e60881e8478e3f1517c50870f..01ac36e2468c54656456401ac8aa103d
      double w_px = 0.0;
      for (unsigned int i = 0; i < count; ) {
          uint32_t cl = info[i].cluster;
-@@ -2536,6 +2571,13 @@ float ui_text_measure(
+@@ -2556,6 +2591,13 @@ float ui_text_measure(
              i++;
              continue;
          }
