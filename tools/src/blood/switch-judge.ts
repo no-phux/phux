@@ -50,15 +50,18 @@ export interface How {
 
 /**
  * They are about a development build: that it leaves the files of a release alone, and may be told which computer it is
- * on. The one of the ticket starts the edge below `target`, which takes itself for a development build there.
+ * on. A release's own edge, taken out of it, has to be PHUX_TEST_EDGE, away from `target`, where an edge takes itself for
+ * a development build.
  */
 const DEVELOPERS = [
   "fleet::production_state_guard::a_code_registration_is_refused_before_its_ticket_is_spent",
   "fleet::production_state_guard::an_inherited_production_token_store_is_refused",
   "fleet::production_state_guard::relay_enrollment_into_production_is_refused_and_a_sandbox_is_not",
-  "server::enrolled::by_the_edge::a_ticket_lets_one_computer_join_once",
   "server::shared_home::each_computer_keeps_its_own",
 ];
+
+/** These stop a takeover at each of its steps, which only a development build can be told to do. */
+const STOPPED = "(binary(=server) & test(/^takes_over::/))";
 
 /** Whether packaging wrote into `phux` that it is a release, which it then is wherever it lies. */
 function isRelease(phux: string): boolean {
@@ -84,8 +87,9 @@ export async function judgeSwitch(phux: string, filter: string, { shard, count }
   };
   const left = new Set<string>();
   const release = isRelease(phux);
-  if (release) console.log(["left out, as this is a release:", ...DEVELOPERS].join("\n  "));
-  const chosen = release ? `(${filter}) & not (${filterset(DEVELOPERS)})` : filter;
+  if (release)
+    console.log(["left out, as this is a release:", ...DEVELOPERS, STOPPED].join("\n  "));
+  const chosen = release ? `(${filter}) & not (${filterset(DEVELOPERS)} + ${STOPPED})` : filter;
   const run = (choose: readonly string[], add: Record<string, string>, stayed?: Set<string>) =>
     noted((asked) =>
       runTests(
