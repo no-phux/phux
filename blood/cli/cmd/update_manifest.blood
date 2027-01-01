@@ -62,5 +62,5 @@ priv fn believe(channel: Channel, body: str, signature: Result<str, phux.Refusal
         .Err(no) => "its signature could not be fetched (${no.message})",
         .Ok(minisig) => try { vouched(body, minisig, keys)?; return } catch { Distrust { why } => why },
     }
-    fail unsigned("the lts release manifest is not trusted: ${why}")
+    fail refusal(.Unsigned, "the lts release manifest is not trusted: ${why}")
 }

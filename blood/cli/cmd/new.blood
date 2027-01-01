@@ -57,7 +57,7 @@ pub fn run(c: New, mut out: phux.Out) -> u8 needs { phux.Shows } fails { phux.Re
     let name = match c.name {
         .Some(name) => {
             if c.session is .Some(flag) && name != flag {
-                fail phux.misused("conflicting session names: '${name}' (positional) vs '${flag}' (-s) — pass just one", "pass either the positional NAME or `-s NAME`, not both")
+                fail phux.refused("usage_error", "conflicting session names: '${name}' (positional) vs '${flag}' (-s) — pass just one", "pass either the positional NAME or `-s NAME`, not both", 2)
             }
             name.clone()
         },
@@ -65,7 +65,7 @@ pub fn run(c: New, mut out: phux.Out) -> u8 needs { phux.Shows } fails { phux.Re
     }
     if !out.json {
         if !name.is_empty() { phux.name.check(name)? }
-        if !out.asks || !out.screen { fail phux.no_terminal() }
+        out.needs_terminal()?
         if c.remote.remote is .Some(_) { fail phux.not_here("showing a session of another computer") }
     }
     let is_named = c.name is .Some(_) || c.session is .Some(_)

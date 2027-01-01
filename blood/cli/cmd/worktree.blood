@@ -143,12 +143,10 @@ pub fn run(c: Worktree, mut out: phux.Out) -> u8 needs { phux.Shows } fails { ph
     match c { .List(one) => { list(one, mut out)?; 0 }, .New(one) => new(one, mut out)?, .Open(one) => open(one, mut out)?, .Remove(one) => { remove(one, mut out)?; 0 } }
 }
 
-pub fn no(why: str, remedy: str) -> phux.Refusal { phux.refused("workspace", why, remedy, 1) }
-
 priv const POINT_AT_ONE: str = "run this inside a git repository, or point --repo at one"
 
 priv fn list(c: List, mut out: phux.Out) needs { phux.Io } fails { phux.Refusal } {
-    let all = try { phux.repo.worktrees(phux.repo.top(c.path)?)? } catch { e => fail no(e.why, "run this inside a git repository, or pass a path to one") }
+    let all = try { phux.repo.worktrees(phux.repo.top(c.path)?)? } catch { e => fail phux.refused("workspace", e.why, "run this inside a git repository, or pass a path to one") }
     // Without a server the worktrees are there all the same.
     let live = phux.repo.sessions(mut out)
     let rows: Vec<Row> = []
@@ -167,7 +165,7 @@ priv fn list(c: List, mut out: phux.Out) needs { phux.Io } fails { phux.Refusal 
 
 /// The one worktree that a path, a branch or the name of its session means, and the checkout that it was asked from.
 priv fn meant(target: str, repo: str) -> (str, phux.repo.Worktree) needs { phux.Io } fails { phux.Refusal } {
-    let (top, all) = try { let t = phux.repo.top(repo)?; (t, phux.repo.worktrees(t)?) } catch { e => fail no(e.why, POINT_AT_ONE) }
+    let (top, all) = try { let t = phux.repo.top(repo)?; (t, phux.repo.worktrees(t)?) } catch { e => fail phux.refused("workspace", e.why, POINT_AT_ONE) }
     let real: Option<str> = try std.sys.Fs.resolve(target)
     if real is .Some(at) { for w in all { if (std.sys.Fs.resolve(w.path) ?? "") == at { return (top, w.clone()) } } }
     for w in all { if w.branch == .Some(target.clone()) { return (top, w.clone()) } }

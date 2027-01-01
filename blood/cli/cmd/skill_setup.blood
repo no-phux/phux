@@ -86,10 +86,10 @@ pub struct Places {
 }
 
 priv fn places(project: bool) -> Places needs { phux.Io } fails { phux.Refusal } {
-    let .Some(home) = std.sys.Env.var_non_empty("HOME") else { fail wrong("HOME is unset, so there is no skill directory to use") }
+    let .Some(home) = std.sys.Env.var_non_empty("HOME") else { fail phux.refused("io", "HOME is unset, so there is no skill directory to use", MEND) }
     let codex = std.sys.Env.var_non_empty("CODEX_HOME") ?? "${home}/.codex"
     if !project { return Places { base: home.clone(), home, codex, project } }
-    let here = std.sys.cwd() ?? { fail wrong("could not read the current directory") }
+    let here = std.sys.cwd() ?? { fail phux.refused("io", "could not read the current directory", MEND) }
     let base = here.clone()
     while !(std.sys.Fs.exists("${base}/.git") ?? false) {
         let up = base[..base.rfind("/") ?? 0].clone()
@@ -99,11 +99,12 @@ priv fn places(project: bool) -> Places needs { phux.Io } fails { phux.Refusal }
     Places { home, base, codex, project }
 }
 
-pub fn wrong(why: str) -> phux.Refusal { phux.refused("io", why, "fix the path above and re-run", 1) }
+/// What to do when a file of it can not be written.
+priv const MEND: str = "fix the path above and re-run"
 
 /// Fails with what could not be done.
 pub fn worked(done: Result<(), std.sys.IoError>, what: str) fails { phux.Refusal } {
-    if done is .Err(e) { fail wrong("could not ${what}: ${phux.line.in_words(e)}") }
+    if done is .Err(e) { fail phux.refused("io", "could not ${what}: ${phux.line.in_words(e)}", MEND) }
 }
 
 pub fn apply(t: Task, asked: Vec<Agent>, project: bool, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
@@ -185,7 +186,7 @@ priv fn stub(folder: str, t: Task) -> State needs { phux.Io } fails { phux.Refus
     if found is .Some(s) {
         // A link goes, and what it leads to stays as it is.
         if s.kind is .Symlink { worked((try std.sys.Fs.remove(dir)), "replace ${dir}")? }
-        else if s.kind is .File { fail wrong("${dir} is a file, not a skill directory") }
+        else if s.kind is .File { fail phux.refused("io", "${dir} is a file, not a skill directory", MEND) }
     }
     put(file, STUB)?
     next
@@ -196,6 +197,6 @@ pub fn put(path: str, text: str) needs { phux.Io } fails { phux.Refusal } {
     let dir = path[..path.rfind("/") ?? 0].clone()
     worked((try std.sys.Fs.make_dir_all(dir)), "create ${dir}")?
     let is_new = !(std.sys.Fs.exists(path) ?? false)
-    if phux.files.write(path, text) is .Err(why) { fail wrong("could not write ${path}: ${why}") }
-    if is_new && phux.files.with_mode(path, 0o644) is .Err(why) { fail wrong("could not chmod ${path}: ${why}") }
+    phux.files.write(path, text) catch { why => fail phux.refused("io", "could not write ${path}: ${why.text}", MEND) }
+    if is_new { phux.files.with_mode(path, 0o644) catch { why => fail phux.refused("io", "could not chmod ${path}: ${why.text}", MEND) } }
 }

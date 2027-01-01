@@ -207,7 +207,7 @@ priv fn init(target: Option<str>, mut out: phux.Out) -> u8 needs { phux.Io } fai
     std.sys.Fs.make_dir_all(folder) catch { e => fail phux.failed("could not create ${folder}: ${config.io_reason(e)}") }
     written(p.recipe) catch { e => fail phux.failed("could not write ${p.recipe}: ${config.io_reason(e)}") }
     // It is phux's own text, so nothing new is trusted. The first edit ends that.
-    approve(p.approval(digest(STARTER))) catch { no => out.warn("could not approve the starter recipe: ${no.why}") }
+    approve(p.approval(digest(STARTER))) catch { no => out.say(.Warn, "could not approve the starter recipe: ${no.why}") }
     out.line("Wrote ${p.recipe} (approved as written). After editing it, run `phux project trust`; `phux project open` builds the session.")
     0
 }

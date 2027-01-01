@@ -7,7 +7,7 @@ priv const TERMINAL: str = "phux.terminal"
 priv fn open(c: Open, mut out: phux.Out) -> u8 needs { phux.Shows } fails { phux.Refusal } {
     let p = meant(c.target) catch { no => fail phux.refused("workspace", no.why, "pass a directory or a `[[projects]]` name", 1) }
     // Nobody is asked about a recipe whose session can not be shown after that.
-    if !out.json && (!out.asks || !out.screen) { fail phux.no_terminal() }
+    if !out.json { out.needs_terminal()? }
     let l = phux.link.here(mut out, true)?
     if !out.json { l.check_outside()? }
     let created = !l.has_session_of(p)? && made(mut l, p, mut out)?
@@ -64,7 +64,7 @@ priv fn allowed(p: Found, mut out: phux.Out) -> Vec<Tab> needs { phux.Io } fails
 priv fn asked(p: Found, r: Read, mut out: phux.Out) needs { phux.Io } fails { phux.Refusal } {
     if out.json || !out.asks { fail phux.refused("workspace", "project recipe ${p.recipe} is not trusted", "read ${p.recipe} and run `phux project trust ${p.root}` to approve it", 2) }
     let own = p.approval(r.sha256)
-    out.warn("${p.recipe} can run commands and ${if is_known(own) ?? false { "has changed since it was approved" } else { "has not been approved on this machine" }}:\n")
+    out.say(.Warn, "${p.recipe} can run commands and ${if is_known(own) ?? false { "has changed since it was approved" } else { "has not been approved on this machine" }}:\n")
     std.sys.Stdio.write_err_bytes("${for_review(r.text)}\n") ?? {}
     out.confirm(false, "trust and run this recipe")?
     approve(own) catch { e => fail phux.refused("workspace", e.why, "repair or remove the trust store", 1) }

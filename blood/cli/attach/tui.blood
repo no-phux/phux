@@ -65,7 +65,7 @@ pub fn shown(what: What, mut out: phux.Out) -> u8 needs { phux.Shows } {
             .Crashed { why, session } => {
                 let now = std.sys.Clock.now()
                 if again_at is .Some(at) && now - at <= STEADY { return failed(why, mut out) }
-                out.warn("the terminal UI failed and starts again: ${why}")
+                out.say(.Warn, "the terminal UI failed and starts again: ${why}")
                 if session is .Some(name) { s.session = .Some(name.clone()) }
                 s.start = .None
                 s.card = .None
@@ -77,7 +77,7 @@ pub fn shown(what: What, mut out: phux.Out) -> u8 needs { phux.Shows } {
 }
 
 priv fn failed(why: str, mut out: phux.Out) -> u8 needs { phux.Io } {
-    out.error("the terminal UI failed: ${why}")
+    out.say(.Error, "the terminal UI failed: ${why}")
     out.hint(if other() is .Some(_) { "the session is still on the server; unset ${OTHER} to attach with the one of this phux" } else { "the session is still on the server; attach again" })
     1
 }
@@ -85,10 +85,10 @@ priv fn failed(why: str, mut out: phux.Out) -> u8 needs { phux.Io } {
 /// A socket that is gone is a clean end, and one that nobody accepts at is a crash.
 priv fn lost(socket: str, mut out: phux.Out) needs { phux.Io } {
     if std.sys.Fs.exists(socket) ?? false {
-        out.error("the server did not come back within 10s — it may have crashed")
+        out.say(.Error, "the server did not come back within 10s — it may have crashed")
         out.hint("server log: ${place.log()}")
     } else {
-        out.error("the server shut down (its socket is gone) and is not restarting")
+        out.say(.Error, "the server shut down (its socket is gone) and is not restarting")
         out.hint("start a new one with `phux` (attaches, auto-starting a server) or `phux server --ensure`")
     }
     out.hint("run `phux doctor` for a health check")
@@ -101,7 +101,7 @@ priv fn go_to(computer: str, session: str, mut out: phux.Out) -> u8 needs { phux
     if !session.is_empty() { words.push(session.clone()) }
     let own = program()
     let gone = provide { std.sys.ProcSys } { try std.sys.exec_replace(own, words, std.sys.Env.snapshot()) }
-    out.error("could not go to ${session} on ${computer}: ${match gone { .Err(e) => "${e}", .Ok(_) => "" }}")
+    out.say(.Error, "could not go to ${session} on ${computer}: ${match gone { .Err(e) => "${e}", .Ok(_) => "" }}")
     1
 }
 

@@ -45,7 +45,7 @@ pub fn stays(mut out: phux.Out, text: str, why: str) needs { phux.Io } fails { p
     let .Some((computer, rest)) = halves(text) else { return }
     if known(computer) is .Here { return }
     if is_exact(rest) && !(dialed(mut out, computer)? is .Here) {
-        fail phux.misused("${text} is on '${computer}', and ${why}", "run it on '${computer}', or name one on this computer")
+        fail phux.refused("usage_error", "${text} is on '${computer}', and ${why}", "run it on '${computer}', or name one on this computer", 2)
     }
     out.elsewhere = "this looks only on this computer; for one on '${computer}', run it there"
 }
@@ -114,12 +114,12 @@ priv fn dialed(mut out: phux.Out, computer: str) -> Way needs { phux.Io } fails 
     let is_linked = linked(c).contains(computer.clone())
     if added(c, computer) is .None { return if is_linked { .Linked(computer.clone()) } else { .Here } }
     if twice([s.name.clone() for s in c.satellites]) is .Some(name) {
-        fail phux.misused("which computer '${computer}' is cannot be read: duplicate satellite name ${phux.quoted(name)}", "`phux config check` shows what is wrong")
+        fail phux.refused("usage_error", "which computer '${computer}' is cannot be read: duplicate satellite name ${phux.quoted(name)}", "`phux config check` shows what is wrong", 2)
     }
-    if is_linked { out.warn("'${computer}' is both a linked and an added computer; the linked one is meant"); return .Linked(computer.clone()) }
+    if is_linked { out.say(.Warn, "'${computer}' is both a linked and an added computer; the linked one is meant"); return .Linked(computer.clone()) }
     if c.satellites.any({ s => s.name == computer }) {
-        fail phux.misused("'${computer}' is a linked computer that is switched off, and an added one has the same name",
-            "`phux host enable ${computer}` switches it on; or give one of the two another name")
+        fail phux.refused("usage_error", "'${computer}' is a linked computer that is switched off, and an added one has the same name",
+            "`phux host enable ${computer}` switches it on; or give one of the two another name", 2)
     }
     .Added(computer.clone())
 }

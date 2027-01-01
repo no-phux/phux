@@ -3,7 +3,7 @@ namespace phux
 
 @derive(Family)
 pub enum Maintain {
-    @Family(with: true) Config(phux.cfg.Cfg),
+    @Family(with: true) Config(phux.cfg.Config),
     @Family(with: true) Plugin(phux.plugins.Plugin),
     Status(phux.status.Status),
     Channel(phux.channel.Channel),

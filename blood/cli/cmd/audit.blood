@@ -134,13 +134,13 @@ priv fn judge(dir: str, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.
         return exit
     }
     if done.failure is .Some(f) {
-        out.error("audit: verification failed at seq ${if f.seq is .Some(n) { "${n}" } else { "?" }} (${f.file}:${f.line}): ${f.reason}")
-        if done.records > 0 { out.info("${done.records} earlier record(s) verified") }
+        out.say(.Error, "audit: verification failed at seq ${if f.seq is .Some(n) { "${n}" } else { "?" }} (${f.file}:${f.line}): ${f.reason}")
+        if done.records > 0 { out.say(.Info, "${done.records} earlier record(s) verified") }
         return exit
     }
     let range = "no records yet"
     if done.first_seq is .Some(a) && done.last_seq is .Some(b) { range = "seq ${a}..=${b}" }
     let rest = if done.from_genesis || done.records == 0 { "" } else { "; older records were rotated away" }
-    out.ok("audit: ${done.records} record(s) verified (${range})${rest}")
+    out.say(.Ok, "audit: ${done.records} record(s) verified (${range})${rest}")
     exit
 }

@@ -33,7 +33,7 @@ priv struct Reread { changed: Vec<str> = [], waiting: Vec<str> = [] }
 priv fn reload(c: Reload, mut out: phux.Out) -> u8 needs { phux.Io, lua.Library } fails { phux.Refusal } {
     let _ = c
     if wrong_here() is .Some(why) {
-        out.error("config invalid, not signalling reload: ${why}")
+        out.say(.Error, "config invalid, not signalling reload: ${why}")
         out.hint("check TOML with `phux config check` and Lua with `phux lua check`")
         return 1
     }
@@ -48,14 +48,14 @@ priv fn reload(c: Reload, mut out: phux.Out) -> u8 needs { phux.Io, lua.Library 
 
 /// Lets the server read its config again. Its clients then read theirs.
 priv fn ring(mut l: phux.link.Link) -> Reread needs { phux.Io } fails { phux.Refusal } {
-    let said = match l.call_host("host.reload", "{}")? { .Ok(s) => s, .Err(no) => fail failed("the server refused the config and kept the running one: ${no.message}") }
-    std.json.decode<Reread>(said) catch { _ => fail failed("config reload could not be confirmed: its answer can not be read") }
+    let said = match l.call_host("host.reload", "{}")? { .Ok(s) => s, .Err(no) => fail phux.failed("the server refused the config and kept the running one: ${no.message}") }
+    std.json.decode<Reread>(said) catch { _ => fail phux.failed("config reload could not be confirmed: its answer can not be read") }
 }
 
 /// The same for a command that has changed the settings: whether a server took them. One that does not run is none.
-pub fn ring_quietly(socket: str) -> Result<bool, str> needs { phux.Io } {
-    let l = match try phux.link.quick(if socket.is_empty() { place.socket() } else { socket.clone() }, 10 * phux.SECOND) { .Ok(l) => l, .Err(no) => return if no.code == "no_server" { .Ok(false) } else { .Err(no.message) } }
-    match try ring(mut l) { .Ok(_) => .Ok(true), .Err(no) => .Err(no.message) }
+pub fn ring_quietly(socket: str) -> bool needs { phux.Io } fails { phux.Why } {
+    let l = match try phux.link.quick(if socket.is_empty() { place.socket() } else { socket.clone() }, 10 * phux.SECOND) { .Ok(l) => l, .Err(no) => { if no.code == "no_server" { return false }; fail phux.Why { text: no.message } } }
+    match try ring(mut l) { .Ok(_) => true, .Err(no) => fail phux.Why { text: no.message } }
 }
 
 /// What a check has against the file of this computer. Such a file is handed to nobody.

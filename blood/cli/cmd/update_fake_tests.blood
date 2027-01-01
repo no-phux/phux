@@ -8,23 +8,23 @@ pub const RELEASE_SEED: u8 = 7
 /// Releases in a folder: `files` by address, `anew` with what a manifest gives when it is read again, `log` with what was
 /// downloaded and `said` with what was shown.
 pub layer Fake(root: str): Outside needs { phux.Io } {
-    fn manifest(c: Channel) -> str fails { phux.Refusal } { served_at(root, manifest_url(c)) ?? { fail fetch("no ${c.name()} manifest") } }
+    fn manifest(c: Channel) -> str fails { phux.Refusal } { served_at(root, manifest_url(c)) ?? { fail refusal(.Fetch, "no ${c.name()} manifest") } }
     fn manifest_signature(c: Channel) -> str fails { phux.Refusal } {
         let url = manifest_signature_url(c)
-        served_at(root, url) ?? { fail fetch("404 for ${url}") }
+        served_at(root, url) ?? { fail refusal(.Fetch, "404 for ${url}") }
     }
     fn manifest_anew(_c: Channel, turn: u64) -> Option<Result<Reread, phux.Refusal>> {
         let at = "${root}/anew/${turn}"
         if !there(at) { return .None }
         let body = text_of(at)
-        if body.starts_with("no ") { return .Some(.Err(fetch(body))) }
+        if body.starts_with("no ") { return .Some(.Err(refusal(.Fetch, body))) }
         .Some(.Ok(Reread { body, signature: text_of("${at}.minisig") }))
     }
     fn download(url: str, path: str, _line: str) fails { phux.Refusal } {
         note(root, "log", url)
         let from = file_of(root, url)
-        if !there(from) { fail fetch("404 for ${url}") }
-        let _ = try { std.sys.Fs.copy_file(from, path)? } catch { e => fail fetch("could not write ${path}: ${said(e)}") }
+        if !there(from) { fail refusal(.Fetch, "404 for ${url}") }
+        let _ = try { std.sys.Fs.copy_file(from, path)? } catch { e => fail refusal(.Fetch, "could not write ${path}: ${said(e)}") }
     }
     fn vouch_app(_app: str) fails { phux.Refusal } {}
     fn shows(line: str) { note(root, "said", line) }

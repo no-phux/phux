@@ -2,7 +2,7 @@ namespace phux.web
 
 test "only plain web links are one, and they read as they open" {
     for bad in ["", "a.example", "//a.example", "https://", "file:///etc/passwd", "javascript:alert(1)", "-https://a.example", "https://bank.example@evil.example/", "https://a.example/\u{1b}[2J", "ht\ttps://a.example/", "https://a.example/\u{85}"] {
-        assert link(bad) is .Err(_)
+        assert (try link(bad)) is .Err(_)
     }
     for (raw, shown, host) in [
         ("https://a.example", "https://a.example/", "a.example"),
@@ -12,11 +12,11 @@ test "only plain web links are one, and they read as they open" {
         ("http://0x7f.1/", "http://127.0.0.1/", "127.0.0.1"),
         ("http://[::1]:3000/", "http://[::1]:3000/", "[::1]"),
     ] {
-        assert link(raw) == .Ok(Link { text: shown.clone(), host: host.clone() })
+        assert (try link(raw)) == .Ok(Link { text: shown.clone(), host: host.clone() })
     }
 }
 
-priv fn port(raw: str) -> Option<u16> { if link(raw) is .Ok(l) { l.port_there() } else { .None } }
+priv fn port(raw: str) -> Option<u16> { if (try link(raw)) is .Ok(l) { l.port_there() } else { .None } }
 
 test "a link to the machine it was made on names a port" {
     assert port("http://localhost:3000/a") == .Some(3000)

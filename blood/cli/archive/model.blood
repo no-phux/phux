@@ -129,8 +129,8 @@ pub enum Dir { Horizontal, Vertical }
 pub const SCHEMA: u8 = 3
 
 pub fn read(text: str) -> Archive fails { phux.Refusal } {
-    let a = try { std.json.decode<Archive>(text)? } catch { why => fail wrong("invalid workspace archive JSON: ${told(why, text)}") }
-    if a.schema_version < 1 || a.schema_version > SCHEMA { fail wrong("unsupported workspace archive schema ${a.schema_version}; expected 1, 2 or ${SCHEMA}") }
+    let a = try { std.json.decode<Archive>(text)? } catch { why => fail phux.refused("cli_error", "invalid workspace archive JSON: ${told(why, text)}") }
+    if a.schema_version < 1 || a.schema_version > SCHEMA { fail phux.refused("cli_error", "unsupported workspace archive schema ${a.schema_version}; expected 1, 2 or ${SCHEMA}") }
     check(a)?
     a
 }
@@ -141,16 +141,14 @@ pub fn told(why: std.json.Bad, text: str) -> str {
     "expected ${why.expected}${if why.field is .Some(f) { " in `${f}`" } else { "" }} at line ${at.line} column ${at.column}"
 }
 
-pub fn wrong(why: str) -> phux.Refusal { phux.refused("cli_error", why, "", 1) }
-
 priv fn check(a: Archive) fails { phux.Refusal } {
     if a.schema_version == 1 && a.sessions.any({ s => s.windows.any({ w => w.panes.any({ p => p.agent_session is .Some(_) }) }) }) {
-        fail wrong("workspace archive schema 1 cannot contain native agent session records")
+        fail phux.refused("cli_error", "workspace archive schema 1 cannot contain native agent session records")
     }
     let names: Vec<str> = []
     for s in a.sessions {
-        if s.name.trim().is_empty() { fail wrong("workspace archive contains a session with an empty name") }
-        if names.contains(s.name) { fail wrong("workspace archive contains duplicate session '${s.name}'") }
+        if s.name.trim().is_empty() { fail phux.refused("cli_error", "workspace archive contains a session with an empty name") }
+        if names.contains(s.name) { fail phux.refused("cli_error", "workspace archive contains duplicate session '${s.name}'") }
         names.push(s.name.clone())
         for w in s.windows { for p in w.panes { check_pane(a.schema_version, s.name, p)? } }
     }
@@ -158,14 +156,14 @@ priv fn check(a: Archive) fails { phux.Refusal } {
 
 priv fn check_pane(schema: u8, session: str, p: Pane) fails { phux.Refusal } {
     if p.native_launch is .Some(native) {
-        if schema != SCHEMA { fail wrong("native SDK recipes require workspace archive schema 3") }
-        if p.command is .Some(_) || p.agent_session is .Some(_) { fail wrong("a native SDK pane cannot also declare a terminal command or TUI agent session") }
+        if schema != SCHEMA { fail phux.refused("cli_error", "native SDK recipes require workspace archive schema 3") }
+        if p.command is .Some(_) || p.agent_session is .Some(_) { fail phux.refused("cli_error", "a native SDK pane cannot also declare a terminal command or TUI agent session") }
         if native.guardian is .Some(_) || native.guardian_key is .Some(_) || native.guardian_expected is .Some(_) {
-            fail wrong("archived native SDK recipes cannot carry source resource bindings or host runtime paths")
+            fail phux.refused("cli_error", "archived native SDK recipes cannot carry source resource bindings or host runtime paths")
         }
     }
     let .Some(agent) = p.agent_session else { return }
-    if agent.wrong() is .Some(why) { fail wrong("workspace archive session '${session}' has an invalid agent session record: ${why}") }
+    if agent.wrong() is .Some(why) { fail phux.refused("cli_error", "workspace archive session '${session}' has an invalid agent session record: ${why}") }
 }
 
 priv const LONGEST_NAME: u64 = 120

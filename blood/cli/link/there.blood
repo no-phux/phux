@@ -201,7 +201,7 @@ pub fn read(typed: str, label: str) -> Place fails { phux.Refusal } {
 /// As it was typed, between double quotes.
 priv fn named(typed: str) -> str { "\"${phux.plain(typed).replace("\\", "\\\\").replace("\"", "\\\"")}\"" }
 
-priv fn no(message: str) -> phux.Refusal { phux.misused(message, "run `phux --help` for usage") }
+priv fn no(message: str) -> phux.Refusal { phux.refused("usage_error", message, "run `phux --help` for usage", 2) }
 
 priv fn host_and_port(rest: str, label: str) -> (str, Option<u16>) from {} fails { phux.Refusal } {
     if rest.starts_with("[") {

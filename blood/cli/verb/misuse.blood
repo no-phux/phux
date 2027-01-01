@@ -183,5 +183,5 @@ pub fn Lesson.as_refusal(l: Lesson) -> Refusal {
         rest.push(line.clone())
     }
     let message = if items.is_empty() { l.message.clone() } else { "${l.message} ${std.text.join(items, ", ")}" }
-    misused(message, if l.hint.is_empty() { std.text.join(rest, "\n").trim() } else { l.hint.clone() })
+    refused("usage_error", message, if l.hint.is_empty() { std.text.join(rest, "\n").trim() } else { l.hint.clone() }, 2)
 }

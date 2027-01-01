@@ -170,9 +170,9 @@ priv fn decide(mut l: phux.link.Link, id: str, approve: bool, mut out: phux.Out)
 
 priv fn check(verb: str, id: str) fails { phux.Refusal } {
     if id.len() == 32 && id.skip_bytes(0, { b => b >= '0' && b <= '9' || b >= 'a' && b <= 'f' }) == 32 { return }
-    fail phux.misused("${verb}: ${phux.quoted(id)} is not an approval id (32 lowercase hex digits)", "`phux approvals` lists the pending ids")
+    fail phux.refused("usage_error", "${verb}: ${phux.quoted(id)} is not an approval id (32 lowercase hex digits)", "`phux approvals` lists the pending ids", 2)
 }
 
-priv fn not_pending() -> phux.Refusal { phux.misused("approval is no longer pending", "`phux approvals` lists the pending ids") }
+priv fn not_pending() -> phux.Refusal { phux.refused("usage_error", "approval is no longer pending", "`phux approvals` lists the pending ids", 2) }
 
 priv fn now() -> u64 needs { std.sys.Clock } { std.sys.Clock.wall().ns.to_u64() / phux.MS }

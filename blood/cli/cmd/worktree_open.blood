@@ -2,19 +2,20 @@
 namespace phux.worktree
 
 priv fn new(c: New, mut out: phux.Out) -> u8 needs { phux.Shows } fails { phux.Refusal } {
-    if c.attach { seen(out)? }
+    // Before anything is made, so that nothing is left behind.
+    if c.attach { out.needs_terminal()? }
     // Git would take it as an option of its own.
     for (what, word) in [("the branch", c.branch.clone()), ("--from", c.from.clone() ?? ""), ("--path", c.path.clone() ?? "")] {
-        if word.starts_with("-") { fail phux.misused("${what} can not begin with `-`: ${phux.quoted(word)}", "write a path as `./NAME`, and a branch or a commit without the `-`") }
+        if word.starts_with("-") { fail phux.refused("usage_error", "${what} can not begin with `-`: ${phux.quoted(word)}", "write a path as `./NAME`, and a branch or a commit without the `-`", 2) }
     }
-    let top = phux.repo.top(c.repo) catch { e => fail no(e.why, POINT_AT_ONE) }
+    let top = phux.repo.top(c.repo) catch { e => fail phux.refused("workspace", e.why, POINT_AT_ONE) }
     // In a folder inside the checkout it would be gone with it.
     let to = c.path.clone() ?? beside(top, c.branch)
-    if std.sys.Fs.exists(to) ?? false { fail no("${to} already exists — pass --path to choose another location", "pass --path to put the worktree somewhere else") }
+    if std.sys.Fs.exists(to) ?? false { fail phux.refused("workspace", "${to} already exists — pass --path to choose another location", "pass --path to put the worktree somewhere else") }
     let name = c.session.clone() ?? phux.repo.session_name(to)
     if c.session is .None {
         for w in phux.repo.worktrees(top) ?? [] {
-            if phux.repo.session_name(w.path) == name { fail no("session name '${name}' is already derived by worktree ${w.path} — pass -s NAME", "pass -s NAME to give this worktree its own session name") }
+            if phux.repo.session_name(w.path) == name { fail phux.refused("workspace", "session name '${name}' is already derived by worktree ${w.path} — pass -s NAME", "pass -s NAME to give this worktree its own session name") }
         }
     }
     let words: Vec<str> = ["worktree", "add"]
@@ -23,7 +24,7 @@ priv fn new(c: New, mut out: phux.Out) -> u8 needs { phux.Shows } fails { phux.R
         words.append_move(["-b", c.branch.clone(), to.clone()])
         if c.from is .Some(start) { words.push(start.clone()) }
     }
-    let _ = phux.repo.git(top, words) catch { e => fail no(e.why, "git refused the checkout; the message above is git's own") }
+    let _ = phux.repo.git(top, words) catch { e => fail phux.refused("workspace", e.why, "git refused the checkout; the message above is git's own") }
     if !out.json { out.line("worktree ${to} ${c.branch}") }
     let w = Wanted { name, path: to, branch: .Some(c.branch.clone()), command: c.command.clone(), is_found: false, is_shown: c.attach }
     tell(w, top, out)
@@ -32,20 +33,18 @@ priv fn new(c: New, mut out: phux.Out) -> u8 needs { phux.Shows } fails { phux.R
 
 priv fn open(c: Open, mut out: phux.Out) -> u8 needs { phux.Shows } fails { phux.Refusal } {
     let (_, w) = meant(c.target, c.repo)?
-    if c.attach { seen(out)? }
+    // Before anything is made, so that nothing is left behind.
+    if c.attach { out.needs_terminal()? }
     let name = phux.repo.session_name(w.path)
     if phux.repo.sessions(mut out) is .Some(live) {
         let b = phux.repo.binding(live, w.path)
         if b.session(name) is .Some(own) { name = own } else if b.namesake is .Some(other) {
             // One that does not say where it was made may be this worktree's own.
-            if !phux.repo.may_be_from(other, w.path) { fail no("session '${name}' ${phux.repo.made_in(other)}", "rename that session with `phux rename`, then retry") }
+            if !phux.repo.may_be_from(other, w.path) { fail phux.refused("workspace", "session '${name}' ${phux.repo.made_in(other)}", "rename that session with `phux rename`, then retry") }
         }
     }
     bind(Wanted { name, path: w.path.clone(), branch: w.branch.clone(), command: [], is_found: true, is_shown: c.attach }, mut out)?
 }
-
-/// Before anything is made, so that nothing is left behind.
-priv fn seen(out: phux.Out) fails { phux.Refusal } { if !out.asks || !out.screen { fail phux.no_terminal() } }
 
 priv fn beside(top: str, branch: str) -> str {
     let flat = ""

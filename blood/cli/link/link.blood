@@ -209,13 +209,8 @@ pub fn Link.read(mut l: Link, block: wire.BlockRef, method: str, args: wire.Opaq
     l.twice({ l => try l.ask_block(.Block(block), method, args) })?
 }
 
-/// The same of the server itself, in JSON. `.None` when it does not answer that to this client.
-pub fn Link.read_host_json(mut l: Link, method: str) -> Result<str, server.Failed> needs { phux.Io } fails { phux.Refusal } {
-    l.read_host_with(method, "{}")?
-}
-
-/// The same, with what the method is asked.
-pub fn Link.read_host_with(mut l: Link, method: str, args: str) -> Result<str, server.Failed> needs { phux.Io } fails { phux.Refusal } {
+/// The same of the server itself, in JSON. `.Err` when it does not answer that to this client.
+pub fn Link.read_host_json(mut l: Link, method: str, args: str = "{}") -> Result<str, server.Failed> needs { phux.Io } fails { phux.Refusal } {
     match try l.ask_block(.Host, method, wire.Opaque { format: "host.json/1", bytes: std.bytes.of_str(args) }) {
         .Ok(answer) => .Ok(std.text.from_utf8(answer.bytes) ?? { fail refusal(.Nonsense("it is not text")) }),
         .Err(.Refused(no)) => .Err(no),
@@ -268,13 +263,8 @@ pub fn Link.became(mut l: Link, operation: wire.OperationId) -> Option<wire.Appl
     }
 }
 
-/// Lets a block do something.
-pub fn Link.call(mut l: Link, block: wire.BlockRef, method: str, args: wire.Opaque) -> wire.Opaque needs { phux.Io } fails { phux.Refusal } {
-    l.call_sure(block, method, args, false)?
-}
-
-/// The same. `sure` says that whoever asks has agreed to something dangerous.
-pub fn Link.call_sure(mut l: Link, block: wire.BlockRef, method: str, args: wire.Opaque, sure: bool) -> wire.Opaque needs { phux.Io } fails { phux.Refusal } {
+/// Lets a block do something. `sure` says that whoever asks has agreed to something dangerous.
+pub fn Link.call(mut l: Link, block: wire.BlockRef, method: str, args: wire.Opaque, sure: bool = false) -> wire.Opaque needs { phux.Io } fails { phux.Refusal } {
     match try l.calls(operation()?, .Block(block), method, args, sure) { .Ok(answer) => answer, .Err(why) => fail refusal(why) }
 }
 

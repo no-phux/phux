@@ -84,7 +84,8 @@ pub struct Attach {
 priv const LOOKS_WITHIN: u64 = 2 * phux.SECOND
 
 pub fn run(c: Attach, mut out: phux.Out) -> u8 needs { phux.Shows } fails { phux.Refusal } {
-    if !out.asks || !out.screen { fail c.unseen(out) ?? phux.no_terminal() }
+    if !out.asks || !out.screen { if c.unseen(out) is .Some(no) { fail no } }
+    out.needs_terminal()?
     c.check(out)?
     recorded(c.rec, c.rec_format)?
     if c.goes_elsewhere(mut out)? { fail phux.not_here("attaching to another computer") }
@@ -96,7 +97,7 @@ pub fn run(c: Attach, mut out: phux.Out) -> u8 needs { phux.Shows } fails { phux
 
 /// `phux` without a word: the session that was shown last.
 pub fn alone(asked: phux.Root, mut out: phux.Out) -> u8 needs { phux.Shows } fails { phux.Refusal } {
-    if !out.asks || !out.screen { fail phux.no_terminal() }
+    out.needs_terminal()?
     recorded(asked.rec, asked.rec_format)?
     if asked.remote is .Some(_) { fail phux.not_here("attaching to another computer") }
     let l = opened(mut out, true)?
@@ -128,11 +129,11 @@ priv fn Attach.unseen(c: Attach, out: phux.Out) -> Option<phux.Refusal> needs { 
 /// What the parser can't say of several options together.
 pub fn Attach.check(c: Attach, out: phux.Out) fails { phux.Refusal } {
     let is_direct = c.quic is .Some(_) || c.ws is .Some(_)
-    if !out.socket.is_empty() && (is_direct || c.ssh is .Some(_)) { fail phux.misused("--socket dials a local UDS and cannot combine with --quic/--ws/--ssh; drop one", "") }
+    if !out.socket.is_empty() && (is_direct || c.ssh is .Some(_)) { fail phux.refused("usage_error", "--socket dials a local UDS and cannot combine with --quic/--ws/--ssh; drop one", "", 2) }
     if !is_direct && (c.token is .Some(_) || c.cert_fingerprint is .Some(_) || c.tls_server_name is .Some(_)) {
-        fail phux.misused("--token, --cert-fingerprint, and --tls-server-name need --quic or --ws", "")
+        fail phux.refused("usage_error", "--token, --cert-fingerprint, and --tls-server-name need --quic or --ws", "", 2)
     }
-    if c.ca_fingerprint is .Some(_) && (c.quic is .None || c.tls_server_name is .None) { fail phux.misused("--ca-fingerprint needs --quic and --tls-server-name", "") }
+    if c.ca_fingerprint is .Some(_) && (c.quic is .None || c.tls_server_name is .None) { fail phux.refused("usage_error", "--ca-fingerprint needs --quic and --tls-server-name", "", 2) }
 }
 
 /// A computer goes before a session here that is called the same.

@@ -32,7 +32,7 @@ priv const MOST: u64 = 1048576
 
 pub fn run(c: Clipboard, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
     let l = phux.link.here(mut out, false)?
-    let own = l.own()? ?? { fail phux.misused("this does not run in a pane, so it is nobody's clipboard", "run it in one") }
+    let own = l.own()? ?? { fail phux.refused("usage_error", "this does not run in a pane, so it is nobody's clipboard", "run it in one", 2) }
     let block = own.block.block.text()
     let (method, asked) = match c {
         .Copy(_) => ("host.clipboard_copy", std.json.encode(Copied { block, text: typed_in()? })),

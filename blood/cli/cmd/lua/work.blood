@@ -79,7 +79,7 @@ priv fn Host.listen(mut h: Host, only: Option<Vec<str>>) -> std.json.Value needs
 priv fn Host.log(h: Host, level: str, message: str, mut out: phux.Out) needs { Io } { if h.is_plugin { stamped(level, message) } else { said(level, message, mut out) } }
 
 pub fn said(level: str, message: str, mut out: phux.Out) needs { std.sys.Stdio } {
-    match level { "error" => out.error(message), "warn" => out.warn(message), _ => out.info(message) }
+    match level { "error" => out.say(.Error, message), "warn" => out.say(.Warn, message), _ => out.say(.Info, message) }
 }
 
 /// A line of the log that the server keeps of a plugin.

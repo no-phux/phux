@@ -145,7 +145,7 @@ priv fn elsewhere(mut l: phux.link.Link, mut out: phux.Out) -> Vec<ComputerRow> 
     let text = match l.read_host_json("host.computers")? {
         .Ok(text) => text,
         .Err(no) => {
-            if !(no.code is .PermissionDenied) && !(no.code is .NotFound) { out.warn("the linked computers are not listed: ${no.message}") }
+            if !(no.code is .PermissionDenied) && !(no.code is .NotFound) { out.say(.Warn, "the linked computers are not listed: ${no.message}") }
             return []
         },
     }

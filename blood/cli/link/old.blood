@@ -140,7 +140,7 @@ pub fn Beside.document(b: Beside) -> std.json.Value {
 /// Tells a person of it, beside what they asked for.
 pub fn say(socket: str, mut out: phux.Out) needs { phux.Io } {
     let .Some(b) = beside(socket) else { return }
-    out.warn(b.words())
+    out.say(.Warn, b.words())
     out.hint(if b.is_reached {
         "to look at it: `${phux.place.typed(b.socket, "attach")}`; to end it and them: `${phux.place.typed(b.socket, "server stop")}`"
     } else { far_way() })
@@ -301,7 +301,7 @@ priv fn ends(program: str, move env: std.sys.EnvMap, mut out: phux.Out) -> u8 ne
     cmd.stdout = .Capture
     cmd.env = .Some(words_of(with(move env, HANDED_BY, "of-${std.sys.Process.pid()}")))
     let ended = try { std.sys.Process.run_status(cmd)? } catch { e => fail does_not_start(phux.line.in_words(e)) }
-    if ended.status is .Code { code: 0 } { out.ok("server stopped"); return 0 }
+    if ended.status is .Code { code: 0 } { out.say(.Ok, "server stopped"); return 0 }
     fail phux.refused("cli_error", "the phux 1.x server was not stopped: ${ended.stderr.trim_end()}", "", 1)
 }
 

@@ -42,12 +42,12 @@ pub struct Held { pub enabled: bool, pub manifest: plugin.Manifest }
 
 /// Every plugin of the config. One that can not be read fails all of it.
 pub fn held(path: str) -> Vec<Held> needs { phux.Io } fails { phux.Refusal } {
-    let c = try { config.load_text(own_text(path)?, path, config.Limits {})?.config } catch { e => fail failed(e.text()) }
+    let c = try { config.load_text(own_text(path)?, path, config.Limits {})?.config } catch { e => fail phux.failed(e.text()) }
     let out: Vec<Held> = []
     for p in plugin.configured(c, path, phux.VERSION) {
         match p.manifest {
             .Ok(m) => out.push(Held { enabled: p.enabled, manifest: m.clone() }),
-            .Err(e) => fail failed("could not load ${p.at}: ${e.text()}"),
+            .Err(e) => fail phux.failed("could not load ${p.at}: ${e.text()}"),
         }
     }
     out
@@ -80,7 +80,7 @@ priv fn profiles(c: Profiles, mut out: phux.Out) -> u8 needs { phux.Io } fails {
             if (c.profile ?? one.id) == one.id { found.push(ProfileRow { plugin_id: m.id.clone(), plugin_name: m.name.clone(), enabled: p.enabled, profile: config.Setting.write(one) }) }
         }
     }
-    if found.is_empty() && (c.plugin is .Some(_) || c.profile is .Some(_)) { fail failed("no matching plugin profile") }
+    if found.is_empty() && (c.plugin is .Some(_) || c.profile is .Some(_)) { fail phux.failed("no matching plugin profile") }
     if out.json { let count = found.len(); out.answer(ProfileRows { profiles: found, count }); return 0 }
     for f in found { out.line("${f.plugin_id}:${phux.values.text(f.profile, "id") ?? ""}") }
     0
