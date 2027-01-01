@@ -3,7 +3,7 @@
 
 use phux_dial::TlsClientIdentity;
 use phux_dial::enroll::CONFIRM_WAIT;
-use phux_server::workload::{ClientRequest, IssuedIdentity};
+use phux_edge::workload::{ClientRequest, IssuedIdentity};
 
 use super::events::{EnrollEvent, Retired};
 use super::flow::{FarHost, HOST_ADD_WORKLOAD_SCOPE};
@@ -214,7 +214,7 @@ pub(crate) fn enroll_with_ticket(
 ) -> Result<ClientIdentityFiles, String> {
     let ticket = phux_dial::quic::parse_token_hex(ticket_hex)
         .ok()
-        .filter(|ticket| ticket.len() == phux_server::workload::tickets::TICKET_BYTES)
+        .filter(|ticket| ticket.len() == phux_edge::workload::tickets::TICKET_BYTES)
         .ok_or_else(|| "the link's enrollment ticket is not 64 hex digits".to_owned())?;
     let Some(pinned) = pins.authority else {
         return Err(
@@ -223,15 +223,15 @@ pub(crate) fn enroll_with_ticket(
         );
     };
     let request = workload.client_request()?;
-    let csr = match phux_server::workload::ClientMaterial::from_pem(request.csr_pem().as_bytes()) {
-        Ok(phux_server::workload::ClientMaterial::Request(der)) => der.as_ref().to_vec(),
+    let csr = match phux_edge::workload::ClientMaterial::from_pem(request.csr_pem().as_bytes()) {
+        Ok(phux_edge::workload::ClientMaterial::Request(der)) => der.as_ref().to_vec(),
         _ => return Err("could not encode the enrollment request".to_owned()),
     };
     let rt = crate::commands::build_cli_runtime()
         .map_err(|err| format!("could not build a runtime: {err}"))?;
     let enrollment = phux_protocol::enroll::Request { ticket, csr };
     if let Some(code) =
-        phux_server::workload::tickets::pairing_code(&enrollment.ticket, &enrollment.csr)
+        phux_edge::workload::tickets::pairing_code(&enrollment.ticket, &enrollment.csr)
     {
         info!(
             "pairing code {}: if the server asks, check it shows the same",
@@ -384,7 +384,7 @@ impl IssuedReply {
                 })
         };
         let credential_id = field("credential_id")?;
-        if !phux_server::workload::is_canonical_credential_id(&credential_id) {
+        if !phux_edge::workload::is_canonical_credential_id(&credential_id) {
             return Err("the host reported a malformed credential id".to_owned());
         }
         Ok(Self {

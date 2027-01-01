@@ -2,7 +2,7 @@
 
 use std::process::ExitCode;
 
-use phux_server::workload::{WorkloadPaths, tickets};
+use phux_edge::workload::{WorkloadPaths, tickets};
 
 use super::PairAction;
 
@@ -25,7 +25,7 @@ pub(super) fn run_credential_action(
 }
 
 fn run_pair_ls(tokens: &std::path::Path, json: bool) -> ExitCode {
-    let rows = match phux_server::auth::list_credentials(tokens) {
+    let rows = match phux_edge::auth::list_credentials(tokens) {
         Ok(rows) => rows,
         Err(error) => {
             error!("pair ls: {error}");
@@ -136,7 +136,7 @@ fn tailnet_owner_mode() -> bool {
 /// `revoked`, `expired`, `unused` (never admitted), or `active`, and the
 /// instant it stops working when one is set (#2398).
 fn status(
-    row: &phux_server::auth::CredentialSummary,
+    row: &phux_edge::auth::CredentialSummary,
     now: jiff::Timestamp,
 ) -> (&'static str, Option<jiff::Timestamp>) {
     let until = match (row.first_use_by, row.expires_at) {
@@ -164,7 +164,7 @@ fn run_pair_prune(
         error!("pair prune: --unused-for is too long");
         return ExitCode::from(crate::exit_codes::EXIT_USAGE);
     };
-    let outcome = match phux_server::auth::prune_unused(tokens, duration) {
+    let outcome = match phux_edge::auth::prune_unused(tokens, duration) {
         Ok(outcome) => outcome,
         Err(error) => {
             error!("pair prune: {error}");
@@ -208,7 +208,7 @@ fn run_pair_rotate(
     json: bool,
 ) -> ExitCode {
     let overlap = jiff::SignedDuration::from_secs(overlap_seconds);
-    let rotated = match phux_server::auth::rotate_credential(tokens, credential_id, overlap) {
+    let rotated = match phux_edge::auth::rotate_credential(tokens, credential_id, overlap) {
         Ok(rotated) => rotated,
         Err(error) => {
             error!("pair rotate: {error}");
@@ -279,7 +279,7 @@ fn run_pair_revoke(tokens: &std::path::Path, credential_id: &str, json: bool) ->
     if tickets::is_ticket_id(credential_id) {
         return revoke_ticket(tokens, credential_id, json);
     }
-    let outcome = match phux_server::auth::revoke_credential(tokens, credential_id) {
+    let outcome = match phux_edge::auth::revoke_credential(tokens, credential_id) {
         Ok(outcome) => outcome,
         Err(error) => {
             error!("pair revoke: {error}");
@@ -309,7 +309,7 @@ fn run_pair_revoke(tokens: &std::path::Path, credential_id: &str, json: bool) ->
 #[cfg(test)]
 mod tests {
     use jiff::{SignedDuration, Timestamp};
-    use phux_server::auth::CredentialSummary;
+    use phux_edge::auth::CredentialSummary;
 
     #[test]
     fn json_timestamps_read_as_chrono_wrote_them() {

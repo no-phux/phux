@@ -32,7 +32,7 @@ pub(crate) fn write_paired_mode(config: &Path) -> Result<(), String> {
     .map_err(|err| format!("could not set [policy] mode in {}: {err}", config.display()))?;
     // A paired server refuses to start on a state directory others can write.
     let state = phux_config::instance::state_dir();
-    phux_server::owner_dir::tighten(&state)
+    phux_edge::owner_dir::tighten(&state)
         .map_err(|err| format!("could not make {} owner-only: {err}", state.display()))
 }
 

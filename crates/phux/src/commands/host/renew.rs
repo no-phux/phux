@@ -238,7 +238,7 @@ impl RenewPlan {
 
     /// Refuse a certificate from another authority than the held one's.
     fn is_from_there(&self, fresh: &ClientIdentityFiles, ssh_host: &str) -> Result<(), CliError> {
-        let issued_by = phux_server::workload::stored_chain_authority(&fresh.certificate);
+        let issued_by = phux_edge::workload::stored_chain_authority(&fresh.certificate);
         if self.authority.is_none() || issued_by == self.authority {
             return Ok(());
         }
@@ -267,7 +267,7 @@ pub(super) fn report_renewed(row: &HostRow, enrollment: &EnrollmentReport, json:
     }
     let cert = row.client_cert.as_deref();
     let id = cert
-        .and_then(phux_server::workload::stored_credential_id)
+        .and_then(phux_edge::workload::stored_credential_id)
         .unwrap_or_default();
     let until = cert
         .and_then(enroll::admission_ends)
