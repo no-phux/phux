@@ -21,13 +21,14 @@ const ENGINE = [
   ".github/actions/{blood-engine,setup-rust-lane,test-build}/**",
   ".config/blood-toolchain.json",
   "blood/{ghostty,engine}/**",
+  "blood/{workspace.blood,package.lock}",
   "tools/src/dev/blood.ts",
 ];
 /** The Rust side of the engine's C calls. C passes structs differently on each processor. */
 const CALLS = ["crates/phux-vt/**", "Cargo.lock", "rust-toolchain.toml", ".cargo/**"];
 const CLIENT = [
   ".github/workflows/blood-client.yml",
-  "blood/{client,web,dev,edge,model,server,state,store,wire,words}/**",
+  "blood/{client,web,dev,edge,model,server,state,store,terminal,wire,words}/**",
   "blood/workspace.blood",
   ".config/sqlite.json",
   "crates/phux-wire-fixtures/tests/v2/*.txt",

@@ -1,0 +1,48 @@
+/// A child by itself, with real programs.
+namespace terminal
+
+priv fn run_of(move argv: Vec<str>) -> Command needs { std.sys.Env } {
+    Command { argv, env: std.sys.Env.snapshot(), folders: ["/"] }
+}
+
+/// Reads until it is over, and says what came and how it ended.
+priv fn all_of(mut c: Child) -> (str, Outcome) needs { Tty, std.sys.Clock } {
+    let all = std.bytes.Bytes.new()
+    let until = std.sys.Clock.now() + 20_000_000_000
+    while std.sys.Clock.now() < until {
+        let moved = c.read(mut all, 65536)
+        if c.started() is .Some(.Err(why)) { return ("${why.stage} ${why.errno}", .Unobserved) }
+        if moved is .Some(_) { continue }
+        if c.ended() is .Some(how) { if c.read(mut all, 65536) is .Some(_) { continue }; return (std.text.from_utf8_lossy(all.view_of()), how) }
+        std.time.sleep(std.time.millis(1))
+    }
+    ("late: ${std.text.from_utf8_lossy(all.view_of())}", .Unobserved)
+}
+
+test "a program has a terminal of its own, and its status is known" {
+    provide { std.sys.Host, std.os.Libc, Sys } {
+        let c = Child.start(run_of(["sh", "-c", "tty -s && stty size && pwd; exit 7"]), Size { cols: 91, rows: 17 })?
+        let (said, how) = all_of(mut c)
+        c.close()
+        std.test.assert_eq("what it said", said, "17 91\r\n/\r\n")
+        assert(how == Outcome.Exited(7))
+    }
+}
+
+test "what can not be started says why" {
+    provide { std.sys.Host, std.os.Libc, Sys } {
+        for (name, why) in [("/nowhere/to/be", "exec 2"), ("no-such-program-at-all", "exec 2"), ("/etc/passwd", "exec 13")] {
+            let c = Child.start(run_of([name.clone()]), Size { cols: 80, rows: 24 })?
+            let (said, _) = all_of(mut c)
+            c.close()
+            std.test.assert_eq("why", said, why)
+        }
+        let strict = run_of(["true"])
+        strict.folders = ["/nowhere", "/"]
+        strict.strict = true
+        let c = Child.start(strict, Size { cols: 80, rows: 24 })?
+        let (said, _) = all_of(mut c)
+        c.close()
+        std.test.assert_eq("why", said, "cwd 2")
+    }
+}

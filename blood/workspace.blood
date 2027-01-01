@@ -1,2 +1,3 @@
-/// The packages that are compiled together. The others here have workspaces of their own, or none.
-Workspace { members: ["edge", "server", "state", "store", "wire", "words"] }
+/// The server and the packages that it is made of, with the terminal engine and its C interface. The client and the
+/// rest stand alone, and the desktop app has a workspace of its own.
+Workspace { members: ["edge", "engine", "engine/c", "server", "state", "store", "terminal", "wire", "words"] }

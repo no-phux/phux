@@ -118,10 +118,10 @@ priv fn put_wire_modes(mut b: std.bytes.Bytes, term: Term) {
     b.push_u64_le(first)
 }
 
-priv fn put_rgb(mut b: std.bytes.Bytes, c: CRgb) { b.push_byte(c.r); b.push_byte(c.g); b.push_byte(c.b) }
+priv fn put_rgb(mut b: std.bytes.Bytes, c: Rgb) { b.push_byte(c.r); b.push_byte(c.g); b.push_byte(c.b) }
 
-priv fn put_dynamic(mut b: std.bytes.Bytes, standard: Option<CRgb>, change: Option<vt.Rgb>) {
-    let zero = CRgb { r: 0, g: 0, b: 0 }
+priv fn put_dynamic(mut b: std.bytes.Bytes, standard: Option<Rgb>, change: Option<vt.Rgb>) {
+    let zero = Rgb { r: 0, g: 0, b: 0 }
     put_bool(mut b, standard is .Some(_))
     put_rgb(mut b, standard ?? zero)
     put_bool(mut b, change is .Some(_))

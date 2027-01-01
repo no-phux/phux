@@ -12,7 +12,7 @@ priv const MAX_HELD: u64 = 16_777_216
 priv const MAX_FEED: u64 = 65_536
 
 /// What the host has to hear about after a stretch of output.
-priv enum Step {
+pub enum Step {
     /// Nothing further; `events` may still hold replies and bells.
     Plain,
     /// The body of an operating system command that has just been applied.
@@ -29,7 +29,9 @@ priv enum Step {
     Screen,
     /// The screen that shows, or else the alternate one, was wiped, images and all.
     Wiped { alternate: bool },
-    /// A Kitty image waits for the host to decode it.
+    /// A Kitty command points at a file or at shared memory. `complete_graphics` takes what is there.
+    Transfer(vt.KittyTransferRequest),
+    /// A Kitty image, or a question about one, waits for the host's decoder.
     Decode,
     /// Bytes for the engine in place of the sequence, and whether they wipe the screen.
     Instead { bytes: std.bytes.Bytes, wipes: bool },
@@ -41,40 +43,8 @@ priv enum Step {
     StatusQuery(str),
 }
 
-pub fn write(t: Addr, data: [u8]) needs { std.Unsafe, Heap, Call, std.os.Libc, Media } {
-    let .Some(term) = take(t) else { return }
-    // libghostty answers a settings query that is cancelled as one it does not know.
-    let cancelled = data.len() > 0 && (data[0] == 0x18u8 || data[0] == 0x1Au8)
-        && std.bytes.starts_with(term[0].tail.view_of(), std.bytes.of_str("\x1bP$$q"))
-    if term[0].held.len() == 0 {
-        give(t, move term)
-        if cancelled { reply(t, std.bytes.of_str("\x1bP0$$r\x1b\\")) }
-        run(t, data)
-        return
-    }
-    let joined = std.mem.take(mut term[0].held)
-    give(t, move term)
-    joined.push_bytes(data)
-    run(t, joined.view_of())
-}
-
-priv fn run(t: Addr, data: [u8]) needs { std.Unsafe, Heap, Call, std.os.Libc, Media } {
-    let at: u64 = 0
-    while at < data.len() {
-        let .Some(term) = take(t) else { return }
-        let (next, step) = advance(mut term[0], data, at)
-        let events: Vec<vt.Event> = []
-        term[0].vt.drain_events(mut events)
-        give(t, move term)
-        if step is .Decode { decode_images(t, mut events) }
-        deliver(t, move events)
-        perform(t, data, move step)
-        at = next
-    }
-}
-
 /// Feeds from `from` through the next sequence the host cares about.
-priv fn advance(mut term: Term, data: [u8], from: u64) -> (u64, Step) needs { std.Unsafe, Heap, std.os.Libc, Media } {
+pub fn advance(mut term: Term, data: [u8], from: u64) -> (u64, Step) {
     if in_graphics(term) { return advance_graphics(mut term, data, from) }
     let n = data.len()
     let at = from
@@ -111,7 +81,7 @@ priv fn advance(mut term: Term, data: [u8], from: u64) -> (u64, Step) needs { st
 }
 
 /// Feeds an application string up to its terminator, then the terminator on its own.
-priv fn advance_graphics(mut term: Term, data: [u8], from: u64) -> (u64, Step) needs { std.Unsafe, Heap, std.os.Libc, Media } {
+priv fn advance_graphics(mut term: Term, data: [u8], from: u64) -> (u64, Step) {
     let n = data.len()
     let esc = std.bytes.find_byte(data, from, n, 0x1Bu8)
     if esc > from {
@@ -119,11 +89,14 @@ priv fn advance_graphics(mut term: Term, data: [u8], from: u64) -> (u64, Step) n
         feed(mut term, data[from..esc])
         return (esc, .Plain)
     }
-    if esc + 1 == n { hold(mut term, data[esc..n]); return (n, .Plain) }
+    if esc + 1 == n {
+        // The escape alone ends the string, as in libghostty, and begins what comes next.
+        let step = finish_graphics(mut term)
+        hold(mut term, data[esc..n])
+        return (n, move step)
+    }
     if data[esc + 1] != '\\' { feed(mut term, data[esc..esc + 2]); return (esc + 2, .Plain) }
-    let waits = finish_graphics(mut term)
-    catch_up(mut term, data[esc..esc + 2])
-    (esc + 2, if waits { .Decode } else { .Plain })
+    (esc + 2, finish_graphics(mut term))
 }
 
 priv fn feed(mut term: Term, data: [u8]) {
@@ -133,7 +106,7 @@ priv fn feed(mut term: Term, data: [u8]) {
 }
 
 /// Brings the engine and its continuation up to date after it was fed `data`.
-priv fn catch_up(mut term: Term, data: [u8]) {
+pub fn catch_up(mut term: Term, data: [u8]) {
     settle_scroll(mut term.vt.primary)
     settle_scroll(mut term.vt.alt)
     follow_screen(mut term)
@@ -146,7 +119,7 @@ priv fn catch_up(mut term: Term, data: [u8]) {
 priv fn settle_scroll(mut s: vt.Screen) { if s.pages.deferred_scroll > 0 { s.flush_sb0_ring() } }
 
 /// Keeps an open sequence. A control character inside an open CSI acts at once, as it would have.
-priv fn hold(mut term: Term, data: [u8]) {
+pub fn hold(mut term: Term, data: [u8]) {
     term.held.clear()
     if data.len() > MAX_HELD { return }
     if data.len() < 2 || data[1] != '[' { term.held.push_bytes(data); return }
@@ -283,7 +256,7 @@ priv fn classify_csi(mut term: Term, body: [u8]) -> (Step, bool) {
 
 pub fn is_text(a: [u8], b: str) -> bool { std.bytes.eq(a, std.bytes.of_str(b)) }
 
-priv fn number(b: [u8]) -> Option<u64> {
+pub fn number(b: [u8]) -> Option<u64> {
     if b.len() == 0 || b.len() > 9 { return .None }
     let v: u64 = 0
     for c in b {
@@ -373,81 +346,4 @@ priv fn note_modes(mut term: Term, params: [u8], on: bool) -> (Step, bool) {
         at = stop + 1
     }
     (move step, false)
-}
-
-/// Sends replies and bells. Blood's other events are repeated in more detail by `perform`.
-pub fn deliver(t: Addr, move events: Vec<vt.Event>) needs { std.Unsafe, Heap, Call } {
-    for e in move events {
-        match e {
-            .Reply(bytes) => reply(t, bytes.view_of()),
-            .Bell => notify(t, OPT_BELL),
-            .OscExt(.ProgramStatus { status, .. }) => program_status(t, status),
-            _ => {},
-        }
-    }
-}
-
-pub fn reply(t: Addr, bytes: [u8]) needs { std.Unsafe, Call } {
-    let fp = hook(t, OPT_WRITE_PTY)
-    if fp != 0 { Call.bytes(fp, t, user(t), bytes) }
-}
-
-pub fn notify(t: Addr, option: u64) needs { std.Unsafe, Call } {
-    let fp = hook(t, option)
-    if fp != 0 { Call.event(fp, t, user(t)) }
-}
-
-priv fn perform(t: Addr, data: [u8], move step: Step) needs { std.Unsafe, Heap, Call } {
-    match move step {
-        .Plain | .DefaultCursor | .Instead { .. } | .EraseOpen(_) | .Screen | .Wiped { .. } | .Decode => {},
-        .StatusQuery(end) => if hook(t, OPT_PROGRAM_STATUS) != 0 {
-            reply(t, std.bytes.of_str("\x1b]7501;?:states=idle,working,done,blocked,error:kinds=permission,question,auth${end}"))
-        },
-        .Osc { from, to } => osc(t, data[from..to]),
-        .Size(kind) => report_size(t, kind),
-        .Title => report_title(t),
-        .Scheme => report_scheme(t),
-        .Reply(text) => reply(t, std.bytes.of_str(text)),
-        .Hold(held) => render_hold(t, held),
-        .Reset => { clear_progress(t); clear_program_status(t); notify(t, OPT_RESET) },
-    }
-}
-
-/// Tells the host to stop or resume drawing around synchronized output.
-pub fn render_hold(t: Addr, held: bool) needs { std.Unsafe, Call } {
-    let fp = hook(t, OPT_RENDER_HOLD)
-    if fp != 0 { Call.hold(fp, t, user(t), held) }
-}
-
-@repr(C) @derive(Copy)
-pub struct CSizeReport { pub rows: u16, pub cols: u16, pub cell_w: u32, pub cell_h: u32 }
-
-priv fn report_size(t: Addr, kind: u64) needs { std.Unsafe, Heap, Call } {
-    let fp = hook(t, OPT_SIZE)
-    if fp == 0 { return }
-    let out = c_memory(16)
-    defer c_release(out.slot())
-    let _ = store<CSizeReport>(out, CSizeReport { rows: 0, cols: 0, cell_w: 0, cell_h: 0 })
-    if !Call.fill(fp, t, user(t), out) { return }
-    let s = load<CSizeReport>(out)
-    let text = size_report(match kind { 14 => 1, 16 => 2, 18 => 3, _ => 4 }, s)
-    reply(t, std.bytes.of_str(text))
-}
-
-priv fn report_title(t: Addr) needs { std.Unsafe, Call } {
-    let .Some(term) = take(t) else { return }
-    let on = term[0].title_report
-    let text = "\x1b]l${term[0].vt.title()}\x1b\\"
-    give(t, move term)
-    if on { reply(t, std.bytes.of_str(text)) }
-}
-
-priv fn report_scheme(t: Addr) needs { std.Unsafe, Heap, Call } {
-    let fp = hook(t, OPT_COLOR_SCHEME)
-    if fp == 0 { return }
-    let out = c_memory(4)
-    defer c_release(out.slot())
-    let _ = store<i32>(out, 0)
-    if !Call.fill(fp, t, user(t), out) { return }
-    reply(t, std.bytes.of_str(if load<i32>(out) == 1 { "\x1b[?997;1n" } else { "\x1b[?997;2n" }))
 }

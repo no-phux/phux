@@ -1,0 +1,244 @@
+// What Blood has no call for: a program in a terminal of its own, and a descriptor that is passed on. The same
+// source is for macOS. Every function gives -1 and errno when it fails.
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
+#if defined(__APPLE__) && !defined(_DARWIN_C_SOURCE)
+#define _DARWIN_C_SOURCE
+#endif
+#include <errno.h>
+#include <fcntl.h>
+#include <signal.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/ioctl.h>
+#include <sys/socket.h>
+#include <sys/wait.h>
+#include <termios.h>
+#include <unistd.h>
+#ifdef __linux__
+#include <sched.h>
+#include <sys/syscall.h>
+#else
+#include <sys/event.h>
+#endif
+
+int phux_resize(int fd, uint32_t cols, uint32_t rows, uint32_t width, uint32_t height) {
+    struct winsize w = {(unsigned short)rows, (unsigned short)cols, (unsigned short)width, (unsigned short)height};
+    return ioctl(fd, TIOCSWINSZ, &w);
+}
+
+static int keep_to_us(int fd) { return fcntl(fd, F_SETFD, FD_CLOEXEC); }
+
+#ifdef __linux__
+#define OURS O_CLOEXEC
+static int open_pipe(int *ends) { return pipe2(ends, O_CLOEXEC | O_NONBLOCK); }
+#else
+#define OURS 0
+static int open_pipe(int *ends) {
+    return pipe(ends) == 0 && keep_to_us(ends[0]) == 0 && keep_to_us(ends[1]) == 0 ? fcntl(ends[0], F_SETFL, O_NONBLOCK) : -1;
+}
+#endif
+
+static void close_both(int a, int b) {
+    int why = errno;
+    if (a >= 0) close(a);
+    if (b >= 0) close(b);
+    errno = why;
+}
+
+static int open_terminal(int *master, int *slave, uint32_t cols, uint32_t rows, uint32_t width, uint32_t height) {
+    *slave = -1;
+    *master = posix_openpt(O_RDWR | O_NOCTTY | OURS);
+    if (*master < 0) return -1;
+    char *name;
+    if (keep_to_us(*master) == 0 && grantpt(*master) == 0 && unlockpt(*master) == 0 && (name = ptsname(*master)) != NULL &&
+        (*slave = open(name, O_RDWR | O_NOCTTY | O_CLOEXEC)) >= 0 && phux_resize(*slave, cols, rows, width, height) == 0 &&
+        fcntl(*master, F_SETFL, O_NONBLOCK) == 0)
+        return 0;
+    close_both(*master, *slave);
+    return -1;
+}
+
+// The strings in a list, each with its 0, as what exec takes.
+static char **strings(const uint8_t *list, uint64_t len) {
+    uint64_t count = 0, n = 0;
+    for (uint64_t i = 0; i < len; i++) count += list[i] == 0;
+    char **all = calloc(count + 1, sizeof *all);
+    for (uint64_t at = 0; all != NULL && n < count; at += strlen(all[n++]) + 1) all[n] = (char *)(uintptr_t)(list + at);
+    return all;
+}
+
+// From here to the exec only what a signal handler may do.
+struct plan { char **argv, **env, **folders; const char *path; char *file; int strict, slave, said; };
+
+static _Noreturn void failed(int said, int32_t stage) {
+    int32_t what[2] = {stage, errno};
+    (void)!write(said, what, sizeof what);
+    _exit(127);
+}
+
+static void as_at_first(void) {
+    struct sigaction usual;
+    memset(&usual, 0, sizeof usual);
+    usual.sa_handler = SIG_DFL;
+    for (int s = 1; s < NSIG; s++) sigaction(s, &usual, NULL);
+    sigset_t none;
+    sigemptyset(&none);
+    sigprocmask(SIG_SETMASK, &none, NULL);
+}
+
+#ifdef __linux__
+static int holds(void *none) { while (none == NULL) pause(); return 0; }
+// Linux gives a child a table as large as that of the server, hundreds of kilobytes with a thousand terminals. Only
+// a table that two share is made anew, so somebody shares it for a moment.
+static void drop_descriptors(int from) {
+    static char stack[8192] __attribute__((aligned(16)));
+    int other = clone(holds, stack + sizeof stack, CLONE_FILES | CLONE_VM | SIGCHLD, NULL);
+    syscall(SYS_close_range, from, ~0U, 2 /* CLOSE_RANGE_UNSHARE */);
+    if (other > 0) { kill(other, SIGKILL); while (waitpid(other, NULL, 0) < 0 && errno == EINTR) {} }
+}
+#else
+static void drop_descriptors(int from) { for (int fd = from, end = getdtablesize(); fd < end && fd < 65536; fd++) close(fd); }
+#endif
+
+// As execvp, in the PATH that the program gets.
+static void become(struct plan *p) {
+    char *name = p->argv[0];
+    if (strchr(name, '/') != NULL) { execve(name, p->argv, p->env); return; }
+    int denied = 0;
+    for (const char *dir = p->path, *end; dir != NULL; dir = end == NULL ? NULL : end + 1) {
+        end = strchr(dir, ':');
+        size_t len = end == NULL ? strlen(dir) : (size_t)(end - dir);
+        memcpy(p->file, dir, len);
+        if (len != 0) p->file[len++] = '/';
+        strcpy(p->file + len, name);
+        execve(p->file, p->argv, p->env);
+        if (errno == EACCES) denied = 1;
+        else if (errno != ENOENT && errno != ENOTDIR && errno != ELOOP && errno != ENAMETOOLONG && errno != ESTALE) return;
+    }
+    errno = denied ? EACCES : ENOENT;
+}
+
+static _Noreturn void child(struct plan *p) {
+    int said = fcntl(p->said, F_DUPFD, 4);
+    if (said < 0) failed(p->said, 3);
+    int slave = fcntl(p->slave, F_DUPFD, 4);
+    if (slave < 0) failed(said, 3);
+    for (int fd = 0; fd < 3; fd++) if (dup2(slave, fd) < 0) failed(said, 3);
+    if (dup2(said, 3) < 0 || keep_to_us(3) < 0) failed(said, 3);
+    drop_descriptors(4);
+    as_at_first();
+    if (setsid() < 0 || ioctl(0, TIOCSCTTY, 0) < 0) failed(3, 3);
+    int there = 0;
+    for (char **dir = p->folders; *dir != NULL && !there; dir++) {
+        there = chdir(*dir) == 0;
+        if (!there && p->strict) failed(3, 1);
+    }
+    become(p);
+    failed(3, 2);
+}
+
+// Starts a program. `argv`, `env` and `folders` are strings with a 0 after each. It runs in the first folder that it
+// can enter, and with `strict` in the first or not at all. `said` ends when the program is there; before that it
+// has where it failed (1 the folder, 2 the program, 3 the terminal) and errno.
+int phux_start(const uint8_t *argv, uint64_t argv_len, const uint8_t *env, uint64_t env_len, const uint8_t *folders,
+               uint64_t folders_len, int32_t strict, uint32_t cols, uint32_t rows, uint32_t width, uint32_t height,
+               int32_t *fd, int32_t *pid, int32_t *said) {
+    int master, slave, pipes[2];
+    if (open_terminal(&master, &slave, cols, rows, width, height) < 0) return -1;
+    if (open_pipe(pipes) < 0) { close_both(master, slave); return -1; }
+    struct plan p = {strings(argv, argv_len), strings(env, env_len), strings(folders, folders_len), "/usr/bin:/bin", NULL,
+                     strict, slave, pipes[1]};
+    for (char **e = p.env; e != NULL && *e != NULL; e++) if (strncmp(*e, "PATH=", 5) == 0) p.path = *e + 5;
+    if (p.argv != NULL && p.argv[0] != NULL) p.file = malloc(strlen(p.path) + strlen(p.argv[0]) + 2);
+    *pid = -1;
+    errno = ENOMEM;
+    if (p.file != NULL && p.env != NULL && p.folders != NULL) {
+        sigset_t all, had;
+        sigfillset(&all);
+        // No handler of the server may run in the child.
+        pthread_sigmask(SIG_SETMASK, &all, &had);
+        *pid = fork();
+        if (*pid == 0) child(&p);
+        int why = errno;
+        pthread_sigmask(SIG_SETMASK, &had, NULL);
+        errno = why;
+    }
+    int why = errno;
+    free(p.argv), free(p.env), free(p.folders), free(p.file);
+    errno = why;
+    close_both(slave, pipes[1]);
+    *fd = master, *said = pipes[0];
+    if (*pid > 0) return 0;
+    close_both(master, pipes[0]);
+    return -1;
+}
+
+// A descriptor that can be read once this process has ended, whoever started it.
+int phux_watch(int32_t pid) {
+#ifdef __linux__
+    return (int)syscall(SYS_pidfd_open, pid, 0);
+#else
+    int queue = kqueue();
+    struct kevent ends;
+    EV_SET(&ends, pid, EVFILT_PROC, EV_ADD | EV_ONESHOT, NOTE_EXIT, 0, NULL);
+    if (queue < 0) return -1;
+    if (keep_to_us(queue) == 0 && kevent(queue, &ends, 1, NULL, 0, NULL) == 0) return queue;
+    close_both(queue, -1);
+    return -1;
+#endif
+}
+
+// How a child ended: its status, or 256 and the signal. EAGAIN while it runs, ECHILD when it is not ours.
+int phux_ended(int32_t pid) {
+    int st, r;
+    do r = waitpid(pid, &st, WNOHANG); while (r < 0 && errno == EINTR);
+    if (r == 0) errno = EAGAIN;
+    if (r <= 0) return -1;
+    return WIFEXITED(st) ? WEXITSTATUS(st) : 256 + WTERMSIG(st);
+}
+
+// How the program reads: 1 whole lines, 2 a return ends a line too, 4 what is typed is not shown.
+int phux_reads(int fd) {
+    struct termios t;
+    if (tcgetattr(fd, &t) < 0) return -1;
+    return ((t.c_lflag & ICANON) ? 1 : 0) | ((t.c_iflag & ICRNL) && !(t.c_iflag & IGNCR) ? 2 : 0) | ((t.c_lflag & ECHO) ? 0 : 4);
+}
+
+// The longest line that fits while a program reads whole lines.
+int phux_longest_line(int fd) {
+#ifdef __linux__
+    long least = 4096;
+#else
+    long least = 255;
+#endif
+    long most = fpathconf(fd, _PC_MAX_CANON);
+    return (int)(most > least ? most : least);
+}
+
+static ssize_t pass(int sock, int *fd, int out) {
+    char byte = 'f';
+    struct iovec io = {&byte, 1};
+    union { char buf[CMSG_SPACE(sizeof(int))]; struct cmsghdr align; } room;
+    memset(&room, 0, sizeof room);
+    struct msghdr m = {0};
+    m.msg_iov = &io, m.msg_iovlen = 1, m.msg_control = room.buf, m.msg_controllen = sizeof room.buf;
+    struct cmsghdr *c = CMSG_FIRSTHDR(&m);
+    ssize_t n;
+    if (out) {
+        c->cmsg_level = SOL_SOCKET, c->cmsg_type = SCM_RIGHTS, c->cmsg_len = CMSG_LEN(sizeof(int));
+        memcpy(CMSG_DATA(c), fd, sizeof(int));
+        do n = sendmsg(sock, &m, 0); while (n < 0 && errno == EINTR);
+        return n;
+    }
+    do n = recvmsg(sock, &m, 0); while (n < 0 && errno == EINTR);
+    c = n == 1 ? CMSG_FIRSTHDR(&m) : NULL;
+    if (c == NULL || c->cmsg_level != SOL_SOCKET || c->cmsg_type != SCM_RIGHTS) { if (n >= 0) errno = n == 0 ? EPIPE : EPROTO; return -1; }
+    memcpy(fd, CMSG_DATA(c), sizeof(int));
+    return keep_to_us(*fd);
+}
+// A descriptor over a Unix socket, with one byte. EAGAIN on a socket that does not wait.
+int phux_send_fd(int sock, int fd) { return pass(sock, &fd, 1) == 1 ? 0 : -1; }
+int phux_recv_fd(int sock) { int fd = -1; return pass(sock, &fd, 0) < 0 ? -1 : fd; }
