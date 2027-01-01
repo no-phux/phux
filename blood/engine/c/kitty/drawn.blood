@@ -3,7 +3,7 @@
 /// Runs of placeholder cells come first, row by row, then the placements a program positioned, in
 /// the order they were made. The list is built anew on each update of a screen that has
 /// placements, and `Frame.image_changes` moves only when it came out different.
-namespace engine
+namespace ghostty
 
 @repr(C) @derive(Copy, Eq)
 priv struct Drawn {
@@ -19,7 +19,7 @@ priv struct DrawnWalk { frame: Slot, at: i64 }
 @derive(Copy)
 priv struct Anchored { index: u64, row: i64, col: i64 }
 
-pub fn update_images(mut f: Frame, mut term: Term) needs { std.Unsafe, Heap } {
+pub fn update_images(mut f: Frame, mut term: engine.Term) needs { std.Unsafe, Heap } {
     if f.image_count == 0 && term.vt.sink.kitty.placements.len() == 0 { return }
     let list = draw_list(f, mut term)
     if same_list(f, list) { return }
@@ -38,7 +38,7 @@ priv fn same_list(f: Frame, list: Vec<Drawn>) -> bool needs { std.Unsafe } {
     true
 }
 
-priv fn draw_list(f: Frame, mut term: Term) -> Vec<Drawn> {
+priv fn draw_list(f: Frame, mut term: engine.Term) -> Vec<Drawn> {
     let out: Vec<Drawn> = []
     let anchors: Vec<Anchored> = []
     let alternate = term.vt.is_alt_screen()
@@ -57,7 +57,7 @@ priv fn draw_list(f: Frame, mut term: Term) -> Vec<Drawn> {
 
 /// Runs of placeholder cells in the rows held, each with its viewport row. Blood scans one viewport
 /// at a time, so the overscan rows are read by scrolling there and back.
-priv fn placeholder_runs(f: Frame, mut term: Term) -> Vec<(i64, vt.KittyVirtualRun)> {
+priv fn placeholder_runs(f: Frame, mut term: engine.Term) -> Vec<(i64, vt.KittyVirtualRun)> {
     let out: Vec<(i64, vt.KittyVirtualRun)> = []
     if f.above == 0 && f.below == 0 {
         for run in term.vt.kitty_viewport_placeholders() { out.push((run.row.to_i64(), run)) }
@@ -83,22 +83,22 @@ priv fn placeholder_runs(f: Frame, mut term: Term) -> Vec<(i64, vt.KittyVirtualR
 }
 
 /// One row of placeholder cells, showing its part of a virtual placement.
-priv fn draw_run(term: Term, alternate: bool, row: i64, run: vt.KittyVirtualRun, mut out: Vec<Drawn>, mut anchors: Vec<Anchored>) {
+priv fn draw_run(term: engine.Term, alternate: bool, row: i64, run: vt.KittyVirtualRun, mut out: Vec<Drawn>, mut anchors: Vec<Anchored>) {
     let st = term.vt.sink.kitty
     let .Some(index) = find_virtual(st, alternate, run.image_id, run.placement_id) else { return }
     note_anchor(mut anchors, index, row, run.col.to_i64())
     let .Some(at) = st.get_image(run.image_id) else { return }
-    let cell = cell_pixels(term)
+    let cell = engine.cell_pixels(term)
     if cell.w == 0 || cell.h == 0 { return }
     let image = st.images[at]
     let part = fit_run(run, st.placements[index], image.width, image.height, cell)
     if part.dest.w == 0 || part.dest.h == 0 { return }
     out.push(Drawn {
-        generation: image_generation(term, image), image_id: run.image_id, layer: 1, z: -1,
+        generation: engine.image_generation(term, image), image_id: run.image_id, layer: 1, z: -1,
         col: run.col.to_i32(), row: row.to_i32(), cols: run.width_cols, rows: 1,
         off_x: part.dest.x, off_y: part.dest.y, w: part.dest.w, h: part.dest.h,
         src_x: part.source.x, src_y: part.source.y, src_w: part.source.w, src_h: part.source.h,
-        placement_id: run.placement_id, kind: VIRTUAL,
+        placement_id: run.placement_id, kind: engine.VIRTUAL,
     })
 }
 
@@ -113,20 +113,20 @@ priv fn note_anchor(mut anchors: Vec<Anchored>, index: u64, row: i64, col: i64) 
 }
 
 /// A fixed or relative placement, unless it lies outside the rows held or has no size.
-priv fn draw_placed(f: Frame, term: Term, index: u64, anchors: Vec<Anchored>) -> Option<Drawn> {
-    let p = placed(term, index)
+priv fn draw_placed(f: Frame, term: engine.Term, index: u64, anchors: Vec<Anchored>) -> Option<Drawn> {
+    let p = engine.placed(term, index)
     let .Some(at) = term.vt.sink.kitty.get_image(p.image_id) else { return .None }
     let image = term.vt.sink.kitty.images[at]
-    let cell = cell_pixels(term)
-    let (cols, rows) = grid_size(p, image.width, image.height, cell)
-    let (w, h) = pixel_size(p, image.width, image.height, cell)
+    let cell = engine.cell_pixels(term)
+    let (cols, rows) = engine.grid_size(p, image.width, image.height, cell)
+    let (w, h) = engine.pixel_size(p, image.width, image.height, cell)
     if cols == 0 || rows == 0 || w == 0 || h == 0 { return .None }
     let .Some((col, row)) = start_cell(term, p, index, anchors) else { return .None }
-    if !overlaps(row + f.above.to_i64(), rows, f.rows) || !overlaps(col, cols, term.vt.cols()) { return .None }
-    let (off_x, off_y) = offset_in_cell(p, cell)
-    let source = source_box(p, image.width, image.height)
+    if !engine.overlaps(row + f.above.to_i64(), rows, f.rows) || !engine.overlaps(col, cols, term.vt.cols()) { return .None }
+    let (off_x, off_y) = engine.offset_in_cell(p, cell)
+    let source = engine.source_box(p, image.width, image.height)
     .Some(Drawn {
-        generation: image_generation(term, image), image_id: p.image_id, layer: layer_of(p.z), z: p.z,
+        generation: engine.image_generation(term, image), image_id: p.image_id, layer: layer_of(p.z), z: p.z,
         col: col.to_i32(), row: row.to_i32(), cols, rows, off_x, off_y, w, h,
         src_x: source.x, src_y: source.y, src_w: source.w, src_h: source.h,
         placement_id: if p.external { p.placement_id } else { 0 }, kind: p.kind,
@@ -134,11 +134,11 @@ priv fn draw_placed(f: Frame, term: Term, index: u64, anchors: Vec<Anchored>) ->
 }
 
 /// A chain that ends at a virtual placement starts from that placement's cells in view.
-priv fn start_cell(term: Term, p: Placed, index: u64, anchors: Vec<Anchored>) -> Option<(i64, i64)> {
-    if p.rooted { return viewport_cell(term, p) }
-    let .Some(root) = root_of(term.vt.sink.kitty, index) else { return .None }
+priv fn start_cell(term: engine.Term, p: engine.Placed, index: u64, anchors: Vec<Anchored>) -> Option<(i64, i64)> {
+    if p.rooted { return engine.viewport_cell(term, p) }
+    let .Some(root) = engine.root_of(term.vt.sink.kitty, index) else { return .None }
     for a in anchors {
-        if a.index == root.index { return .Some((clamp_i32(a.col + root.cols), clamp_i32(a.row + root.rows))) }
+        if a.index == root.index { return .Some((engine.clamp_i32(a.col + root.cols), engine.clamp_i32(a.row + root.rows))) }
     }
     .None
 }
@@ -146,7 +146,7 @@ priv fn start_cell(term: Term, p: Placed, index: u64, anchors: Vec<Anchored>) ->
 // ---- Placeholder geometry ----
 
 @derive(Copy)
-priv struct RunPart { dest: Box, source: Box }
+priv struct RunPart { dest: engine.Box, source: engine.Box }
 
 /// One axis of a run: the image's side in pixels, the run's place among the placement's cells, and
 /// how the image is centred in them. `pad` is the empty border on each side, in image pixels.
@@ -158,8 +158,8 @@ priv struct Stretch { dest_at: f64, dest_len: f64, source_at: f64, source_len: f
 
 /// The part of the image one run shows, with the image fitted into the placement's cells and
 /// centred, and its place inside the run.
-priv fn fit_run(run: vt.KittyVirtualRun, p: vt.KittyPlacement, w: u32, h: u32, cell: CellPixels) -> RunPart {
-    let none = Box { x: 0, y: 0, w: 0, h: 0 }
+priv fn fit_run(run: vt.KittyVirtualRun, p: vt.KittyPlacement, w: u32, h: u32, cell: engine.CellPixels) -> RunPart {
+    let none = engine.Box { x: 0, y: 0, w: 0, h: 0 }
     let rows = if p.req_rows > 0 { p.req_rows } else { ceil_cells(h, cell.h) }
     let cols = if p.req_cols > 0 { p.req_cols } else { ceil_cells(w, cell.w) }
     if rows == 0 || cols == 0 || rows > 65535 || cols > 65535 { return RunPart { dest: none, source: none } }
@@ -173,8 +173,8 @@ priv fn fit_run(run: vt.KittyVirtualRun, p: vt.KittyPlacement, w: u32, h: u32, c
     let y = run_span(Axis { image: image_h, pad: pad_y, scale, start: run.src_row.to_f64(), len: 1.0, cells: rows.to_f64() }, cell.h)
     if x.source_len <= 0.0 || y.source_len <= 0.0 { return RunPart { dest: none, source: none } }
     RunPart {
-        dest: Box { x: to_pixels(x.dest_at), y: to_pixels(y.dest_at), w: to_pixels(x.dest_len), h: to_pixels(y.dest_len) },
-        source: Box { x: to_pixels(x.source_at), y: to_pixels(y.source_at), w: to_pixels(x.source_len), h: to_pixels(y.source_len) },
+        dest: engine.Box { x: to_pixels(x.dest_at), y: to_pixels(y.dest_at), w: to_pixels(x.dest_len), h: to_pixels(y.dest_len) },
+        source: engine.Box { x: to_pixels(x.source_at), y: to_pixels(y.source_at), w: to_pixels(x.source_len), h: to_pixels(y.source_len) },
     }
 }
 
