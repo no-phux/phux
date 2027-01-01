@@ -54,26 +54,34 @@ fn who_only_looks_here_only_looks_there() -> Tested {
     Ok(())
 }
 
+/// It hears why, as it does here, and does not go on trying.
 #[test]
 fn who_is_removed_here_is_out_there_too() -> Tested {
-    let (mut paired, far) = linked(PHONE)?;
-    let target = paired.target(&format!("quic://{}", paired.quic))?;
-    let mut there = Phone::new(target.behind("box".to_owned()))?;
-    let session = there.shows();
-    let block = there.opens(session)?;
-    let keys = there.types(block, "before");
-    there.are_done(keys);
-    paired.here.does(&["workload", "revoke", &paired.device])?;
-    // The server here is its way there, and does not pass it on any more.
-    let is_out = |state: &State| matches!(state, State::Looking { why: Some(_) });
-    there.is("the end", is_out);
-    there.types(block, "after");
-    let shown = far.does(&["snapshot", "@1"]);
-    assert!(
-        shown.contains("before") && !shown.contains("after"),
-        "{shown}"
-    );
-    paired.here.stops()?;
-    paired.server.wait()?;
+    for scheme in ["quic", "wss"] {
+        let (mut paired, far) = linked(PHONE)?;
+        let at = match scheme {
+            "quic" => paired.quic,
+            _ => paired.web,
+        };
+        let target = paired.target(&format!("{scheme}://{at}"))?;
+        let mut there = Phone::new(target.behind("box".to_owned()))?;
+        let session = there.shows();
+        let block = there.opens(session)?;
+        let keys = there.types(block, "before");
+        there.are_done(keys);
+        paired.here.does(&["workload", "revoke", &paired.device])?;
+        let refused = there.is("a refusal", |state| matches!(state, State::Refused(_)));
+        let State::Refused(why) = refused else {
+            return Err("not refused".into());
+        };
+        // A WebSocket has no words for it, only the status.
+        assert!(why.contains("pair") || why.contains("401"), "{why}");
+        there.types(block, "after");
+        let shown = far.does(&["snapshot", "@1"]);
+        assert!(shown.contains("before"), "{shown}");
+        assert!(!shown.contains("after"), "{shown}");
+        paired.here.stops()?;
+        paired.server.wait()?;
+    }
     Ok(())
 }
