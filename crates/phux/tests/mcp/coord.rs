@@ -19,6 +19,7 @@ fn calls(root: &std::path::Path, calls: &[(&str, Value)]) -> Vec<Value> {
 fn calls_as(root: &std::path::Path, identity: (&str, &str), calls: &[(&str, Value)]) -> Vec<Value> {
     let mut child = crate::runner::mcp()
         .env_clear()
+        .env("PHUX_NO_AUTO_LISTEN", "1")
         .env("HOME", root)
         .env("XDG_STATE_HOME", root.join("state"))
         .env("XDG_CONFIG_HOME", root.join("config"))
