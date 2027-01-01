@@ -1,7 +1,7 @@
 # The server and the command line in Blood, judged by phux's end-to-end tests (just/blood.just), so that what is
 # ported stays ported. `switch-judge` has one program as all of phux and no Rust one: what would happen if it took that
 # one's place today. What is red there may be, until phux changes over, but nothing that was green once (`count`). The
-# tests are those that port.yml compiled for the run, and only Blood is built here.
+# tests are those that blood.yml compiled for the run, and only Blood is built here.
 name: blood-judge
 
 on:

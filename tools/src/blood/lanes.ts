@@ -3,12 +3,11 @@
 // green jobs where later commits cannot have broken them.
 import { writeOutputs } from "../lib/actions.ts";
 import { describe } from "../lib/command.ts";
-import { ghLines } from "../lib/github.ts";
-import { git } from "../lib/git.ts";
-import { ROOT } from "../lib/repo.ts";
-import { str, table } from "../lib/value.ts";
+import { table } from "../lib/value.ts";
 import { Classifier, type UnitMode } from "../routing/classify.ts";
+import { failedProofs, isBelow, lastGreen, listed, treeOf, type BranchRuns } from "./past-runs.ts";
 import { NOTHING, proofs, without, type Proof } from "./proof.ts";
+import { readJudges } from "./judge.ts";
 import { BINARIES } from "./suites.ts";
 import { diffPaths } from "../routing/detect.ts";
 import { NATIVE_SETUP_PATHS } from "../routing/plan.ts";
@@ -27,8 +26,16 @@ const ENGINE = [
 /** The Rust side of the engine's C calls. C passes structs differently on each processor. */
 const CALLS = ["crates/phux-vt/**", "Cargo.lock", "rust-toolchain.toml", ".cargo/**"];
 const CLIENT = [
-  ".github/workflows/blood-client.yml",
-  "blood/{client,tui,web,dev,model}/**",
+  ".github/workflows/blood-{client,terminal}.yml",
+  "blood/{agents,chat,cli,client,config,web,dev,document,edge,inside,lua,machine,mail,model,page,plugin,server,share,shipped,state,store,terminal,tile,tui,window,wire,words}/**",
+  "blood/workspace.blood",
+  ".config/{lua,sqlite}.json",
+  "crates/phux-wire-fixtures/tests/v2/*.txt",
+  "crates/phux-agent-rules/{rules,src/fixtures}/**",
+  "docs/spec/{wire-schema-2,config.schema,plugin.schema}.json",
+  "docs/{reference/*,agent-reference}.md",
+  "crates/phux-mcp/tests/golden/catalog.json",
+  "crates/phux-config/src/default/**",
   "tools/src/blood/**",
   "tools/src/dev/blood-client.ts",
   "just/{blood,test}.just",
@@ -51,12 +58,29 @@ const WINDOWS = [
 ];
 /** What a new machine is set up with, and Neovim's plugin, which is tried there. */
 const NATIVE = NATIVE_SETUP_PATHS.filter((path) => path !== ".github/workflows/ci.yml");
+/** The server in Blood, which is tried on a Mac too. */
+const SERVER = [
+  ".config/{blood-toolchain,sqlite}.json",
+  "blood/{edge,engine,machine,server,state,store,terminal,window,wire,words}/**",
+  "blood/workspace.blood",
+  "tools/src/blood/store.ts",
+];
+/** What the port to Blood is judged by, beside phux itself. The engine counts for everything. */
+const JUDGE = [
+  ".github/workflows/blood-judge.yml",
+  ".config/{lua,old-phux,sqlite}.json",
+  "blood/{agents,chat,cli,config,document,edge,inside,lua,machine,mail,page,plugin,server,share,shipped,state,store,terminal,tile,window,wire,words}/**",
+  "crates/phux-{edge,pairing}/**",
+  "crates/phux-wire-fixtures/tests/v2/*.txt",
+  "docs/spec/wire-schema-2.json",
+  "tools/src/blood/{cli-judge,server-judge*}.toml",
+  "tools/src/blood/{answers,judge*,rust-help,sources,suites,switch-*}.ts",
+  "just/blood.just",
+];
 /** Values alone. The app has a copy of its own of them, and phux's tests try them. */
 const COLOURS = ["crates/phux-design/{tokens,src/generated,tests}/**"];
 /** What a push may hold and still have its app out before the whole list is over. clients/rune is in neither. */
 const APP_ONLY = ["blood/desktop/**", "clients/rune/**", "docs/**", "**/*.md", ...COLOURS];
-/** How blood.yml names a run in which somebody chose the jobs. */
-export const PARTIAL = "only ";
 /** The programs and end-to-end tests that the terminal client is checked with, and nothing else. */
 const CLIENT_TARGETS = BINARIES.map((name) => `phux:${name}:`).join(",");
 
@@ -66,6 +90,8 @@ export interface Lanes {
   /** The same on x86_64, for a change of the engine or of the calls to it. */
   readonly pool_x86: boolean;
   readonly client: boolean;
+  /** The server and the command line in Blood, by phux's end-to-end tests. */
+  readonly judge: boolean;
   /** The desktop app in Blood, and the linter for all of our Blood. */
   readonly desktop: boolean;
   /** Blood's own tests of its windows, with our patches and without. */
@@ -85,6 +111,7 @@ export interface Lanes {
 }
 
 const REST = ".github/workflows/blood-rest.yml";
+const RUNE = ".github/workflows/blood-rune.yml";
 /** The jobs of phux's own tests. */
 const POOL = ".github/workflows/blood-pool.yml";
 
@@ -110,32 +137,44 @@ export function lanes(
     own ||
     (pool && !isNarrow) ||
     unitTargets.split(",").some((one) => BINARIES.includes(one.split(":")[1] ?? ""));
+  // Any test may judge the command line. One in no list waits for the clock, and keeps its narrow archive.
+  const judged = new Set([...BINARIES, ...readJudges().map((test) => test.split("::")[0] ?? "")]);
+  const judge =
+    all ||
+    paths.some((path) => matchesAny(path, JUDGE)) ||
+    (pool && !isNarrow) ||
+    unitTargets
+      .split(",")
+      .some((one) => one.startsWith("phux:") && judged.has(one.split(":")[1] ?? ""));
   const desktop = all || paths?.some((path) => matchesAny(path, DESKTOP)) === true;
   const windows = paths?.some((path) => matchesAny(path, WINDOWS)) !== false;
   // A new engine is none for ci.yml.
-  const rune = all || (!beside && needed.has("rune"));
+  const rune = all || paths.includes(RUNE) || (!beside && needed.has("rune"));
   const isWhole = paths === undefined || paths.includes(REST);
   const rest = Object.entries({
     integrations: isWhole || (!beside && needed.has("integrations")),
     native: !beside && (isWhole || paths.some((path) => matchesAny(path, NATIVE))),
+    "server-mac": isWhole || paths.some((path) => matchesAny(path, SERVER)),
   })
     .flatMap(([part, isNeeded]) => (isNeeded ? [part] : []))
     .join(" ");
   // `just e2e` goes by the targets whatever the mode, and a proof of the whole has to have tried it.
   const whole = { unit_mode: "workspace", unit_targets: "" } as const;
   const few = { unit_mode: "narrow", unit_targets: pool ? unitTargets : CLIENT_TARGETS } as const;
-  const archive = !pool || (isNarrow && !client && !desktop) ? few : whole;
+  // The judges run all of phux's tests, and its edge.
+  const archive = !judge && (!pool || (isNarrow && !client && !desktop)) ? few : whole;
   return {
     pool,
     pool_x86: isPool || (pool && paths.some((path) => matchesAny(path, CALLS))),
     client,
+    judge,
     desktop,
     windows,
     rune,
     rest,
     counts: !beside && paths === undefined,
     e2e: isPool || (pool && e2eNeeded),
-    engine: pool || client || desktop || windows || rune || rest !== "" || released,
+    engine: pool || client || judge || desktop || windows || rune || rest !== "" || released,
     ...archive,
   };
 }
@@ -156,188 +195,32 @@ export function isQuick(paths: readonly string[], runs: readonly unknown[], base
   return !isRed && paths.every(isApp);
 }
 
-/** Of what a change needs, or of everything, no more than the jobs in ONLY. */
+/** Of what a change needs, or of everything, no more than the jobs in ONLY. A part of `rest` is one too. */
 export function only(chosen: Lanes, names: readonly string[]): Lanes {
   const wants = (name: string): boolean => names.includes(name);
   const some = {
     pool: chosen.pool && wants("pool"),
     pool_x86: chosen.pool_x86 && (wants("pool") || wants("pool_x86")),
     client: chosen.client && wants("client"),
+    judge: chosen.judge && wants("judge"),
     desktop: chosen.desktop && wants("desktop"),
     windows: chosen.windows && wants("windows"),
     rune: chosen.rune && wants("rune"),
-    rest: wants("rest") ? chosen.rest : "",
+    rest: wants("rest") ? chosen.rest : chosen.rest.split(" ").filter(wants).join(" "),
     counts: chosen.counts && wants("counts"),
   };
   const narrow = { unit_mode: "narrow", unit_targets: CLIENT_TARGETS } as const;
-  return { ...chosen, ...some, ...(some.pool || some.pool_x86 ? {} : { ...narrow, e2e: false }) };
+  const e2e = chosen.e2e && (some.pool || some.pool_x86);
+  return { ...chosen, ...some, ...(some.pool || some.pool_x86 || some.judge ? {} : narrow), e2e };
 }
 
-/** The commits that the workflow passed, newest first. RUNS are of one branch, as `gh run list` tells them. */
-export function greens(runs: readonly unknown[]): string[] {
-  const all = runs.map(table);
-  const pushed = new Set(all.flatMap((run) => (run["event"] === "push" ? [run["headSha"]] : [])));
-  return all.flatMap((run) => {
-    const sha = str(run["headSha"]) ?? "";
-    if (run["conclusion"] !== "success" || !/^[0-9a-f]{40}$/.test(sha)) return [];
-    // It says nothing about the jobs that somebody left out.
-    if (str(run["displayTitle"])?.startsWith(PARTIAL) === true) return [];
-    // The clock may leave nearly all of a pushed commit to the run of its push, so only that one counts.
-    return run["event"] === "push" || !pushed.has(sha) ? [sha] : [];
-  });
-}
-
-interface BranchRuns {
-  readonly name: string;
-  readonly runs: readonly unknown[];
-}
+/** Beside names of jobs: of these, what the change needs. It is how to leave one out, such as the Mac of `rest`. */
+const CHANGED = "changed";
 
 interface History {
   readonly paths: readonly string[] | undefined;
   readonly lists: readonly BranchRuns[];
   readonly base: string | undefined;
-}
-
-/** The workflow's runs on this branch and on main, newest first. */
-function listed(branch: string): BranchRuns[] {
-  return [...new Set([branch, "main"])].map((name) => {
-    const query = ["run", "list", "--workflow", "blood.yml", "--branch", name, "--limit", "200"];
-    const fields = ["--json", "conclusion,event,headSha,displayTitle,status", "--jq", ".[]"];
-    return { name, runs: ghLines([...query, ...fields]) };
-  });
-}
-
-/** The newest commit below HEAD that the workflow passed, looked for on this branch first, and the runs there. */
-function lastGreen(
-  lists: readonly BranchRuns[],
-): { on: string; base: string; runs: readonly unknown[] } | undefined {
-  for (const { name, runs } of lists) {
-    const base = greens(runs).find(isBelow);
-    if (base !== undefined) return { on: name, base, runs };
-  }
-  return undefined;
-}
-
-export function isBelow(sha: string): boolean {
-  try {
-    git(["merge-base", "--is-ancestor", sha, "HEAD"], ROOT);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-function descends(base: string, sha: string): boolean {
-  try {
-    git(["merge-base", "--is-ancestor", base, sha], ROOT);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-function treeOf(sha: string): string {
-  return git(["rev-parse", `${sha}^{tree}`], ROOT).trim();
-}
-
-/**
- * A failed run whose commit is below HEAD, after the last green commit, and which is not a run for
- * chosen jobs. Its green jobs may stand for lanes that the commits after it cannot break.
- */
-export function failedRun(
-  run: unknown,
-  base: string | undefined,
-  below: (sha: string) => boolean,
-  after: (base: string, sha: string) => boolean,
-): string | undefined {
-  if (base === undefined || !/^[0-9a-f]{40}$/.test(base)) return undefined;
-  const each = table(run);
-  const sha = str(each["headSha"]) ?? "";
-  if (each["conclusion"] !== "failure" || each["status"] !== "completed") return undefined;
-  if (str(each["displayTitle"])?.startsWith(PARTIAL) === true) return undefined;
-  if (each["event"] !== "push" && each["event"] !== "workflow_dispatch") return undefined;
-  if (!/^[0-9a-f]{40}$/.test(sha) || !below(sha) || sha === base) return undefined;
-  if (!after(base, sha)) return undefined;
-  return sha;
-}
-
-const LOOKED_BACK = 20;
-
-export interface FailedLookup {
-  readonly below?: (sha: string) => boolean;
-  readonly after?: (base: string, sha: string) => boolean;
-  readonly treeOf?: (sha: string) => string;
-  readonly proofs?: (sha: string) => Proof[];
-}
-
-/**
- * Proofs of the failed runs after BASE whose commits are below HEAD. A proof counts only when its
- * own run's commit is in that same line of ancestry, so its changes to HEAD are known.
- */
-export function failedProofs(
-  lists: readonly BranchRuns[],
-  base: string | undefined,
-  headTree: string,
-  lookup: FailedLookup = {},
-): Proof[] {
-  if (base === undefined || !/^[0-9a-f]{40}$/.test(base) || !/^[0-9a-f]{40}$/.test(headTree)) {
-    return [];
-  }
-  const below = lookup.below ?? isBelow;
-  const after = lookup.after ?? descends;
-  const tree = lookup.treeOf ?? treeOf;
-  const read = lookup.proofs ?? ((sha: string) => proofs(sha, { includeFailed: true }));
-  const found: Proof[] = [];
-  const seenRuns = new Set<string>();
-  const seenProofs = new Set<string>();
-  const trees = new Set([headTree]);
-  let looked = 0;
-  for (const { runs } of lists) {
-    for (const each of runs) {
-      const sha = failedRun(each, base, below, after);
-      if (sha === undefined || seenRuns.has(sha)) continue;
-      seenRuns.add(sha);
-      let files: string;
-      try {
-        files = tree(sha);
-      } catch {
-        continue;
-      }
-      if (trees.has(files)) continue;
-      trees.add(files);
-      if (looked >= LOOKED_BACK) {
-        console.error(`failed runs before ${sha} are not looked at, so their jobs run again`);
-        return found;
-      }
-      looked++;
-      let proofList: Proof[];
-      try {
-        proofList = read(sha);
-      } catch (error) {
-        console.error(`failed run ${sha}: cannot read its proof: ${describe(error)}`);
-        continue;
-      }
-      for (const proof of proofList) {
-        // An `only` run says nothing of the jobs that it left out.
-        if (proof.partial === true) continue;
-        if (!/^[0-9a-f]{40}$/.test(proof.sha)) continue;
-        if (proof.sha !== base && !after(base, proof.sha)) continue;
-        if (!below(proof.sha)) continue;
-        let provedTree: string;
-        try {
-          provedTree = tree(proof.sha);
-        } catch {
-          continue;
-        }
-        if (provedTree !== files) continue;
-        const key = `${proof.run}:${proof.sha}`;
-        if (seenProofs.has(key)) continue;
-        seenProofs.add(key);
-        found.push(proof);
-      }
-    }
-  }
-  return found;
 }
 
 export interface StaleLookup {
@@ -397,7 +280,7 @@ export interface Options {
   readonly released: boolean;
   /** ci.yml runs for the same push. */
   readonly beside: boolean;
-  /** Not chosen by what changed, but these: pool, client, desktop, windows, rune, rest. */
+  /** Only these, changed or not: pool, client, judge, desktop, windows, rune, rest or a part of it. See CHANGED. */
   readonly names: readonly string[];
 }
 
@@ -414,10 +297,11 @@ function choose(chosen: Lanes, released: boolean): number {
 /** For blood.yml's `plan`: BRANCH is what it runs on. */
 export function main(branch: string, options: Options): number {
   const { everything, x86, released, beside, names } = options;
-  const isAll = everything || x86 || names.length > 0;
+  const isChosen = names.length > 0;
+  const isAll = everything || x86 || (isChosen && !names.includes(CHANGED));
   const history = isAll ? { paths: undefined, lists: [], base: undefined } : since(branch);
   const needed = lanes(history.paths, released, beside);
-  if (names.length > 0) return choose(only(needed, names), released);
+  if (isChosen) return choose(only(needed, names), released);
   // A run on the same files need not be repeated, nor the green jobs of a failed run on the changes before.
   const candidate = branch !== "main";
   const earlier = proofs("HEAD", { includeFailed: candidate });

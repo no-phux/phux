@@ -9,7 +9,7 @@
 #
 #   bash examples/agents/06-client.sh
 #
-# $PHUX, else target/debug/phux (see lib.sh).
+# $PHUX, else target/blood/phux (see lib.sh).
 
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 phux_start_server

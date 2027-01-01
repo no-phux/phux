@@ -14,7 +14,7 @@ import { Failure } from "../lib/command.ts";
 import { api, gh, type Api } from "../lib/github.ts";
 import { list, str, strings, table } from "../lib/value.ts";
 import { excused, readCliList, type Need } from "./judge.ts";
-import { isBelow } from "./lanes.ts";
+import { isBelow } from "./past-runs.ts";
 import { added, countVerdict, type Count } from "./switch-judge.ts";
 
 /** How blood-judge.yml names the whole count, as artifact. */

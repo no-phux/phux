@@ -1,7 +1,11 @@
 # What our Blood modules test and measure by themselves, on the engine that the caller built.
 name: blood-client
 
-on: workflow_call
+on:
+  workflow_call:
+    secrets:
+      CACHIX_AUTH_TOKEN:
+        required: false
 
 permissions:
   actions: read
@@ -13,18 +17,21 @@ jobs:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ./.github/actions/setup-bun
-      - uses: ./.github/actions/blood-engine
+      - &bun
+        uses: ./.github/actions/setup-bun
+      - &blood
+        uses: ./.github/actions/blood-engine
         with:
           github-token: ${{ github.token }}
       - run: |
-          # What people get is tested here, and the server and the command line in Blood in port.yml: a plain `test` in any
-          # package of the workspace has all of them.
-          (cd blood/tui && "$BLOOD" pkg fetch && "$BLOOD" test bphux engine ghostty)
-          for part in model dev; do
+          # First: it fetches SQLite and Lua, which the server and the command line are built with.
+          bun tools/main.ts blood-store test .
+          # In any package of the workspace this tests all of it, so once is enough. The other two stand alone.
+          for part in server model dev; do
             (cd "blood/$part" && "$BLOOD" pkg fetch && "$BLOOD" test)
           done
           cd blood/dev && "$BLOOD" build --dev pdev.main -o "$RUNNER_TEMP/pdev"
@@ -37,3 +44,21 @@ jobs:
         run: |
           "$RUNNER_TEMP/pdev" bench blood/client
           "$RUNNER_TEMP/pdev" bench blood/engine
+
+  store:
+    name: the store by the tests of the one in Rust
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - *checkout
+      - *bun
+      - *blood
+      - uses: ./.github/actions/setup-rust-lane
+        with:
+          cachix-auth-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
+          build-cache: none
+      # Without the two that stop it at each write and try each odd value. They take longer than all the rest, and
+      # soak.yml has them each night.
+      - run: |
+          bun tools/main.ts blood-store check
+          nix develop -c bun tools/main.ts blood-store prove -- --skip stopped_at_any_write_of_a_commit --skip both_read_odd_values_alike
