@@ -30,6 +30,7 @@ test "the worker answers in the order it was asked, and after a failure keeps no
         got.sort_by { a, b => a.0.cmp(b.0) }
         for n in 0..20u64 { assert got[n].1 is .Done }
         assert got[20].1 is .Failed(.OutOfOrder { .. }) && got[21].1 is .Failed(.OutOfOrder { .. })
+        if got[23].1 is .Failed(why) { std.test.assert_eq("the copy", "$why", "") }
         assert got[22].1 is .Registered(_) && got[23].1 is .Copied(.Some(_))
         w.release()
         waker.release()
