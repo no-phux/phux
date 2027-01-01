@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Upgrades servers to PHUX from the one that people have on each CHANNEL, as `phux update` does it. It never goes
-# back, so a build that is out and not an earlier one is left out.
+# back. What is out and not of an earlier commit, or has no 2.0 server, fails: a build that takes the place of another
+# without an upgrade from it shown goes to nobody.
 #
 # usage: upgrade-published.sh PHUX CHANNEL...     (in a checkout of the commit that PHUX was built from)
 set -euo pipefail
@@ -29,12 +30,14 @@ earlier() {
 }
 for channel; do
   home="$PWD/.people-$channel"
+  # A build of stable names it twice.
+  [ ! -e "$home" ] || continue
   bash "$root/packaging/published-phux.sh" "$channel" "$home"
   out="$home/bin/phux"
   build="$(label "$out")"
   echo "== from $channel, $build"
-  if ! earlier "$build"; then echo "::notice::$build is not of an earlier commit: no upgrade from it is shown"; continue; fi
-  if ! two "$out"; then echo "::notice::$build has no 2.0 server: no upgrade is shown"; continue; fi
+  if ! earlier "$build"; then echo "::error::$build is out, and not of an earlier commit: no upgrade from it can be shown"; exit 1; fi
+  if ! two "$out"; then echo "::error::$build is out, and has no 2.0 server: no upgrade from it can be shown"; exit 1; fi
   bun "$root/tools/main.ts" blood-upgrades 2.0 "$out" "$own"
   bun "$root/tools/main.ts" blood-upgrades all "$out" "$own"
 done

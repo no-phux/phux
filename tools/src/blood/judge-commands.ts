@@ -2,11 +2,10 @@ import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { required, UsageError, type Command } from "../lib/command.ts";
 import { EVERY, judge, judgeCli, parseShard, type Shard } from "./judge.ts";
+import { forJudges } from "./ready.ts";
 import { policyCheck } from "./policy.ts";
 import { countSwitch } from "./switch-count.ts";
 import { judgeSwitch } from "./switch-judge.ts";
-import { wordsCheck } from "./words.ts";
-import { screensCheck } from "./screens.ts";
 
 const shardOf = (text: string | undefined): Shard | undefined =>
   text === undefined ? undefined : parseShard(text);
@@ -48,6 +47,7 @@ export const judges: Record<string, Command> = {
         throw new UsageError("--shard goes with --listed");
       const server = resolve(required(values.server, "--server"));
       const listed = values.listed || (values.late && filter === undefined);
+      forJudges();
       const how = { late: values.late, shard: shardOf(values.shard) };
       return judge(server, listed ? "listed" : (filter ?? "all()"), how);
     },
@@ -64,6 +64,7 @@ export const judges: Record<string, Command> = {
       });
       const [filter = EVERY, more] = positionals;
       if (more !== undefined) throw new UsageError("name one FILTER");
+      forJudges();
       return judgeCli(resolve(required(values.cli, "--cli")), filter, shardOf(values.shard));
     },
   },
@@ -83,6 +84,7 @@ export const judges: Record<string, Command> = {
       });
       const [filter = EVERY, more] = positionals;
       if (more !== undefined) throw new UsageError("name one FILTER");
+      forJudges();
       return judgeSwitch(resolve(required(values.phux, "--phux")), filter, {
         shard: shardOf(values.shard),
         count: values.count,
@@ -105,32 +107,6 @@ export const judges: Record<string, Command> = {
         ? (process.env["GITHUB_REPOSITORY"] ?? "no-phux/phux")
         : undefined;
       return countSwitch(resolve(folder), repo);
-    },
-  },
-  "blood-words": {
-    summary: "Type the words that plugins bring to phux, `phux omarchy` among them",
-    usage: "PHUX",
-    async run(args) {
-      const [phux, ...rest] = args;
-      if (rest.length > 0) throw new UsageError(`unexpected ${rest.join(" ")}`);
-      await wordsCheck(required(phux, "PHUX"), (line) => {
-        console.log(line);
-      });
-      return 0;
-    },
-  },
-  "blood-screens": {
-    summary:
-      "End the programs behind a program's own screen at a bad moment, and look at what is left",
-    usage: "PHUX [SERVER]",
-    help: "Needs sway and dbus-daemon. SERVER is phuxd, where phux does not have it in itself.",
-    async run(args) {
-      const [phux, server, ...rest] = args;
-      if (rest.length > 0) throw new UsageError(`unexpected ${rest.join(" ")}`);
-      await screensCheck(required(phux, "PHUX"), server, (line) => {
-        console.log(line);
-      });
-      return 0;
     },
   },
 };

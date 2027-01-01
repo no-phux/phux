@@ -103,9 +103,8 @@ enforces it. Rust `E0514` means the toolchain changed under a build: check
 
 ## Forge (developer builds)
 
-`just build`, `build-release` and `install-dev` (and so `just rebuild`)
-compile with [Forge](https://github.com/0xtlt/forge), a rustc backend without
-LLVM, when `~/.forge/bin/forge` exists. It runs the Cargo on PATH, so mbx
+`just build-rust` compiles with [Forge](https://github.com/0xtlt/forge), a
+rustc backend without LLVM, when `~/.forge/bin/forge` exists. It runs the Cargo on PATH, so mbx
 still applies. Clean release builds run about five times faster, with runtime
 within a few percent of LLVM; measurements and method are in
 [`forge-eval/RESULTS.md`](../forge-eval/RESULTS.md). Forge falls back to LLVM
@@ -116,7 +115,7 @@ gates, CI and release packaging stay on plain Cargo.
 ```sh
 curl -fsSL https://raw.githubusercontent.com/0xtlt/forge/main/install.sh | sh
 ~/.forge/bin/forge doctor
-PHUX_NO_FORGE=1 just build   # one build with plain Cargo
+PHUX_NO_FORGE=1 just build-rust   # one build with plain Cargo
 ```
 
 Switching between Forge and Cargo in one worktree rebuilds the workspace
@@ -158,7 +157,7 @@ worktrees or reach for `cargo clean` as routine maintenance.
 | server, TUI, CLI | `just crate-check phux-server` |
 | agent integrations | `just integration-check pi` (or runtime, opencode-v2, opencode-rune, omp, claude, grok, muse, minimal) |
 | one real agent, with no login (Linux, `bwrap`) | `just agent-real claude` (or codex, grok, opencode, pi, omp) |
-| OpenCode in its terminal and as a chat (Linux, `bwrap`) | `just agent-real opencode target/debug/phux --chat` |
+| OpenCode in its terminal and as a chat (Linux, `bwrap`) | `just agent-real opencode target/blood/phux --chat` |
 | phone client (Rune) | `just rune-check` |
 | everything | `just check` |
 
@@ -226,13 +225,15 @@ a scheduled job; `git worktree lock` opts a worktree out.
 ### Running the result
 
 ```sh
-just build        # target/debug/phux
+just build        # target/blood/phux
+just run attach   # build it without the page of `phux web`, and run it
 just install-dev  # install it to Cargo's bin dir
 just rebuild      # install, then hot-swap the dev server, keeping its sessions
+just build-rust   # target/debug/phux, for the tests that are still Rust
 ```
 
-A development build uses the `dev` profile, with its own socket, state and
-server. Never replace the installed `phux` or `phux upgrade` the production
+A development build says in itself that it is one: wherever it is, it uses the
+`dev` profile, with its own socket, state and server. Never replace the installed `phux` or `phux upgrade` the production
 server.
 
 On macOS, `install-dev` signs the binary before it installs it

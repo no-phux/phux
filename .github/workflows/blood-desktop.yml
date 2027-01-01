@@ -116,7 +116,8 @@ jobs:
       - name: Run the scripts
         if: inputs.part != 'tests'
         run: |
-          export DESK=$GITHUB_WORKSPACE/blood/.work/desk/desk BPHUX=$GHOSTTY_DIR/bin/bphux
+          export DESK=$GITHUB_WORKSPACE/blood/.work/desk/desk BPHUX=$GHOSTTY_DIR/bin/bphux \
+            PHUX=$GITHUB_WORKSPACE/target/debug/phux
           bun tools/main.ts desk build desk.main -o "$DESK"
           set -o pipefail
           # A skipped script fails here. One that may be skipped needs its reason: --may-skip NAME=REASON

@@ -1,19 +1,16 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync } from "node:fs";
 import { dirname, join, normalize } from "node:path";
 import type { Api } from "../lib/github.ts";
-import { take } from "./carried.ts";
 import { git } from "../lib/git.ts";
 import { repoPath } from "../lib/repo.ts";
 import { table } from "../lib/value.ts";
 import {
-  APART,
   APART_OF_TESTS,
   compilerFrom,
+  isOfHistory,
   find,
   keyOf,
-  renew,
   TRIED_COMPILER,
   triedCompiler,
   withImports,
@@ -21,9 +18,9 @@ import {
 
 const file = (path: string, blob: string): string => `100644 blob ${blob}\t${path}`;
 const key = (path: string, blob: string, ...others: string[]): string =>
-  keyOf([file("Cargo.lock", "1"), file(path, blob)].join("\n"), others);
+  keyOf([file("Cargo.lock", "1"), file(path, blob)].join("\n"), others, APART_OF_TESTS);
 
-test("what cargo does not see makes no other phux", () => {
+test("what cargo does not see makes no other tests", () => {
   for (const path of ["blood/desktop/desk.blood", ".github/workflows/blood.yml", "tools/main.ts"]) {
     expect(key(path, "1")).toBe(key(path, "2"));
   }
@@ -31,16 +28,15 @@ test("what cargo does not see makes no other phux", () => {
 
 test("all else does, and so do the engine and the compiler", () => {
   const seen = ["crates/phux/src/lib.rs", "docs/building.md", "bloodless/new", "new.toml"];
-  seen.push(".github/workflows/build-cli.yml", ".github/actions/blood-engine/action.yml");
+  seen.push(".github/actions/blood-engine/action.yml");
   for (const path of seen) {
     expect(key(path, "1")).not.toBe(key(path, "2"));
   }
   expect(key("a", "1", "engine-1")).not.toBe(key("a", "1", "engine-2"));
 });
 
-// Whatever is built into phux from outside of the key has to be swapped in a kept one, as the terminal client and
-// the page are (carried.ts), or count in the key. Else a kept phux goes out with an old copy of it.
-test("nothing of what does not count is built into phux, but for the client and the page, which are swapped", () => {
+// The phux that the tests run has the terminal client and the page in it, which are built for each run.
+test("nothing of what does not count is built into the tests, but for the client and the page", () => {
   const files = git(["ls-files", "crates/**/*.rs"]).split("\n").filter(Boolean);
   const inside: string[] = [];
   const named = new Set<string>();
@@ -51,8 +47,6 @@ test("nothing of what does not count is built into phux, but for the client and 
       for (const [, name = ""] of text.matchAll(/"(?:cargo::?rerun-if-env-changed=)?(PHUX_\w+)"/g))
         named.add(name);
     }
-    // The tests are no part of it. What they have in them counts for them alone.
-    const apart = /\/tests\/|\/tests\.rs$/.test(file) ? APART_OF_TESTS : APART;
     const paths =
       /(?:include(?:_str|_bytes)?!\(|#\[path =)\s*(?:concat!\(\s*env!\("(\w+)"\),\s*)?"([^"]+)"/g;
     const found = [...text.matchAll(paths)];
@@ -68,13 +62,14 @@ test("nothing of what does not count is built into phux, but for the client and 
       if (root === "OUT_DIR") continue;
       const base = root === undefined ? dirname(file) : file.split("/", 2).join("/");
       const from = normalize(join(base, `./${path}`));
-      if (apart.test(from)) inside.push(`${file} has ${from}`);
+      if (APART_OF_TESTS.test(from)) inside.push(`${file} has ${from}`);
     }
     // A build script says its paths from the root or from its crate.
     if (!file.endsWith("/build.rs")) continue;
     for (const [, path = ""] of text.matchAll(/"([\w./-]+)"/g)) {
       const from = normalize(join(dirname(file), path));
-      if ([path, from].some((each) => APART.test(`${each}/`))) inside.push(`${file} names ${path}`);
+      if ([path, from].some((each) => APART_OF_TESTS.test(`${each}/`)))
+        inside.push(`${file} names ${path}`);
     }
   }
   expect(files.length).toBeGreaterThan(100);
@@ -92,7 +87,7 @@ test("the phone app and the action that compiles them make other tests", () => {
   }
 });
 
-test("a phux comes from a green run of a push or a candidate, of a commit on main", () => {
+test("what was compiled comes from a green run of a push or a candidate, of a commit on main", () => {
   const own = { id: 1 };
   const good = {
     id: 7,
@@ -159,6 +154,40 @@ test("a note does not stand for an archive that came after it", () => {
   expect(() => from(31)).toThrow("not exactly one tests");
 });
 
+test("a program of a branch gets only to who has that branch", () => {
+  const of = (sha: string, from = 1): object => ({
+    id: 8,
+    head_sha: sha,
+    head_repository: { id: from },
+    repository: { id: 1 },
+  });
+  const known = (sha: string): boolean => sha === "a";
+  expect([of("a"), of("b"), of("a", 2), {}].map((run) => isOfHistory(table(run), known))).toEqual([
+    true,
+    false,
+    false,
+    false,
+  ]);
+  // As it asks git, of this checkout.
+  const head = git(["rev-parse", "HEAD"]).trim();
+  const other = git([
+    "-c",
+    "user.name=a",
+    "-c",
+    "user.email=a@b",
+    "commit-tree",
+    "HEAD^{tree}",
+    "-m",
+    "another branch",
+  ]).trim();
+  expect([head, other, "", "HEAD"].map((sha) => isOfHistory(table(of(sha))))).toEqual([
+    true,
+    false,
+    false,
+    false,
+  ]);
+});
+
 test("only a trial takes a compiler that a branch made", () => {
   const of = (id: number, from = 1): object => ({
     id,
@@ -178,13 +207,16 @@ test("only a trial takes a compiler that a branch made", () => {
     false,
     false,
   ]);
-  const action = readFileSync(repoPath(".github/actions/blood-engine/action.yml"), "utf8");
-  // Nothing is published of a run for which this is true, and refusal() and enginesOf() hold it away from the others.
-  expect(action.replace(/\s+/g, " ")).toContain(
-    "TRIAL: >- ${{ github.ref != 'refs/heads/main' && " +
-      "(github.event_name == 'pull_request' || github.event.inputs.only != '') }}",
-  );
-  expect(action).not.toContain("actions/artifacts");
+  for (const name of ["blood-engine", "test-build"]) {
+    const action = readFileSync(repoPath(`.github/actions/${name}/action.yml`), "utf8");
+    // Nothing is published of a run for which this is true, and refusal() and enginesOf() hold it away from the others.
+    expect(action.replace(/\s+/g, " ")).toContain(
+      "TRIAL: >- ${{ github.ref != 'refs/heads/main' && " +
+        "(github.event_name == 'pull_request' || github.event.inputs.only != '') }}",
+    );
+    expect(action.match(/--trial/g)).toHaveLength(1);
+    expect(action).not.toContain("actions/artifacts");
+  }
 });
 
 test("a push that is red elsewhere gives its compiler on, if that was tried", () => {
@@ -241,42 +273,4 @@ test("what builds the engine is all that its builder imports", () => {
   // Only another of them imports this one.
   expect(withImports("tools/src/dev/blood-notice.ts")).toContain("tools/src/lib/output.ts");
   expect(files).toContain("tools/src/lib/output.ts");
-});
-
-/** A program that carries FILE after SIGN, with the room of a real one. */
-function carrying(sign: string, file: string): Buffer {
-  const numbers = Buffer.alloc(24);
-  numbers.writeBigUInt64LE(BigInt(file.length), 8);
-  const place = Buffer.alloc(256 * 1024);
-  numbers.writeBigUInt64LE(BigInt(place.length), 16);
-  place.write(file);
-  return Buffer.concat([Buffer.from(sign), numbers, place]);
-}
-
-test("a kept phux with an older page gets the new one, or is not taken", () => {
-  const root = mkdtempSync(join(tmpdir(), "phux-same-test."));
-  const at = (name: string) => join(root, name);
-  try {
-    const client = carrying("phux carries its Blood UI here:\n", "old client");
-    const page = carrying("phux carries its web page here:\n", "old page");
-    writeFileSync(at("client"), "new client");
-    writeFileSync(at("page"), "new page");
-    writeFileSync(at("phux"), Buffer.concat([client, page]));
-    renew(at("phux"), at("client"), at("page"));
-    for (const what of ["client", "page"] as const) {
-      take(what, at("phux"), at("out"));
-      expect(readFileSync(at("out"), "utf8")).toBe(`new ${what}`);
-    }
-    const renewed = () => {
-      renew(at("phux"), at("client"), at("page"));
-    };
-    // What fails here is compiled. First a page that has outgrown its place, then a phux from before the page.
-    writeFileSync(at("page"), Buffer.alloc(256 * 1024 + 1));
-    expect(renewed).toThrow("room for");
-    writeFileSync(at("page"), "new page");
-    writeFileSync(at("phux"), client);
-    expect(renewed).toThrow("page");
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
 });

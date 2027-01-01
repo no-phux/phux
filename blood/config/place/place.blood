@@ -30,8 +30,13 @@ pub fn is_dev() -> bool needs { std.sys.Process } {
 /// How a development build starts its edge, which lies in a folder from where it would take the files of the phux in use.
 /// What it is started with stays the same process.
 pub fn in_profile(words: Vec<str>) -> Vec<str> needs { std.sys.Env, std.sys.Process } {
-    if !is_dev() || std.sys.Env.var_non_empty("PHUX_PROFILE").is_some() { return words.clone() }
-    let out: Vec<str> = ["/usr/bin/env", "PHUX_PROFILE=${profile()}"]
+    if is_dev() { says(words, std.sys.Env.var("PHUX_PROFILE"), profile()) } else { words.clone() }
+}
+
+/// WORDS, started with the profile NAME. SAID is what they would be told without that.
+priv fn says(words: Vec<str>, said: Option<str>, name: str) -> Vec<str> {
+    if said is .Some(s) && s == name { return words.clone() }
+    let out: Vec<str> = ["/usr/bin/env", "PHUX_PROFILE=${name}"]
     out.append_cloned(words)
     out
 }

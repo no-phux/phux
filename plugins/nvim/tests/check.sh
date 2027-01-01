@@ -3,7 +3,7 @@
 # Supply the SAME CHECKOUT's dev CLI, not an installed production binary.
 set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
-phux=$(python3 -c 'import pathlib,sys; print(pathlib.Path(sys.argv[1]).resolve())' "${1:-target/debug/phux}")
+phux=$(python3 -c 'import pathlib,sys; print(pathlib.Path(sys.argv[1]).resolve())' "${1:-target/blood/phux}")
 socket=phux2.sock
 work=$(mktemp -d /tmp/phux-nvim-check.XXXXXX)
 trap 'rm -rf "$work"' EXIT

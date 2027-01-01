@@ -17,7 +17,7 @@
 # `gh workflow run soak.yml --ref BRANCH -f what=blood`.
 #
 # Before phux in Blood takes the place of the Rust one, `-f what=switch -f run=RUN` tries the archives of that run,
-# which each run of port.yml has for Linux (switch.yml). `-f mac=true` has a Mac do it too, when the run has its archive.
+# which a run of blood.yml with `package` has (switch.yml). `-f mac=true` has a Mac do it too.
 name: soak
 
 on:
