@@ -26,6 +26,7 @@
 
 mod events;
 mod flow;
+mod going;
 mod identity;
 mod pair;
 mod provision;
@@ -41,6 +42,7 @@ mod workload;
 
 pub(crate) use events::{EnrollEvent, EnrollFailure, ServicePolicy, Supervision};
 pub(crate) use flow::{EnrollOutcome, FarHost, HOST_ADD_WORKLOAD_SCOPE, enroll_over_ssh};
+pub(crate) use going::{Going, is_recorded};
 pub use identity::{
     CertificateStatus, ClientIdentityFiles, EnrollRequest, HeldIdentity, WorkloadEnrollment,
     admission_ends, calendar_date, is_hardware_key, renewal_due,
@@ -50,8 +52,8 @@ pub use pair::{
 };
 pub use provision::{channel_of_build, provision_remote_phux};
 pub(crate) use renewal::{
-    NotPlaced, Waiting, enrolled_pair, files_of, forget_replaced, is_replaced, is_unfinished,
-    names, sign_renewal, take_place,
+    NotPlaced, Waiting, enrolled_pair, files_of, forget_replaced, is_unfinished, sign_renewal,
+    take_place,
 };
 pub use server::{PORT_TAKEN, start_remote_server};
 pub use ssh::{
