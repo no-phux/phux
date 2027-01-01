@@ -2,6 +2,7 @@
 // needs no compiler. crates/phux-config-core/src/build_name.rs lays it out: a mark, then the channel, the commit and
 // those before it, a line each, then zeros.
 import { chmodSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { edgeIn } from "../blood/carried.ts";
 import { Failure } from "../lib/command.ts";
 import { git } from "../lib/git.ts";
 import { capture } from "../lib/process.ts";
@@ -29,10 +30,20 @@ export function markRelease(file: string): number {
   return 0;
 }
 
+/** Where PROGRAM has the mark. The edge that it carries is a program too, and has its own. */
+function marks(program: Buffer): number[] {
+  const edge = edgeIn(program);
+  const all: number[] = [];
+  for (let at = program.indexOf(MARK); at >= 0; at = program.indexOf(MARK, at + 1)) {
+    if (edge === undefined || at < edge.from || at >= edge.to) all.push(at);
+  }
+  return all;
+}
+
 /** The place for the name in PROGRAM. */
 function placeIn(program: Buffer): Buffer {
-  const mark = program.indexOf(MARK);
-  if (mark < 0 || program.includes(MARK, mark + 1)) {
+  const [mark, another] = marks(program);
+  if (mark === undefined || another !== undefined) {
     throw new Failure("phux has no one place for its build's name");
   }
   const at = mark + MARK.length;

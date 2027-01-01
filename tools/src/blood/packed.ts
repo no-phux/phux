@@ -25,7 +25,7 @@ const LEFT = "\x1b[?1049l";
  */
 const KERNELS = process.platform === "darwin" ? 0x2000_0000 : 0;
 
-type Env = Record<string, string>;
+export type Env = Record<string, string>;
 
 export async function until(
   done: () => boolean | Promise<boolean>,
