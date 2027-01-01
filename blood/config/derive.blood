@@ -37,7 +37,7 @@ priv fn table_fns(mut b: std.meta.Builder, s: std.meta.Schema, plans: Vec<Plan>)
     let take = std.meta.declared_use(s, "config.internal.take")?
     let take_rest = std.meta.declared_use(s, "config.internal.take_rest")?
     let pair = std.meta.declared_use(s, "config.internal.pair")?
-    let record = std.meta.declared_use(s, "config.internal.record")?
+    let record = std.meta.declared_use(s, "config.internal.spread")?
     let self_ty = std.meta.push_ty(mut b, .SelfType)
     let keys: Vec<std.meta.Expr> = []
     let others: Vec<std.meta.Expr> = []
@@ -51,15 +51,18 @@ priv fn table_fns(mut b: std.meta.Builder, s: std.meta.Schema, plans: Vec<Plan>)
         if p.needed { inits.push(std.meta.FieldInit { name: name.clone(), value: quote { $setting.start::<$(p.ty)>() } }) }
         if p.rest {
             others.push(quote { $setting.shape::<$(p.ty)>() })
+            puts.push(quote { $pair("", $setting.write($value.$name)) })
         } else {
             let (key, doc, needed) = (p.key.clone(), p.doc.clone(), p.needed)
             let summary = std.meta.attr_str(p.attrs, "summary", "")?
             let detail = std.meta.attr_str(p.attrs, "detail", "")?
             let applies = std.meta.attr_str(p.attrs, "applies", "")?
             let kind = std.meta.attr_str(p.attrs, "kind", "")?
+            let unset = std.meta.attr_str(p.attrs, "unset", "")?
+            let moment = if std.meta.attr_bool(p.attrs, "at_start")? { "start" } else { "" }
             let low = std.meta.attr_int(p.attrs, "low", 0)?.to_u64()
             let high = std.meta.attr_int(p.attrs, "high", 0)?.to_u64()
-            keys.push(quote { $key_fn::<$(p.ty)>($key, $doc, $needed, $blank.$name, [$summary, $detail, $applies, $kind], $low, $high) })
+            keys.push(quote { $key_fn::<$(p.ty)>($key, $doc, $needed, $blank.$name, [$summary, $detail, $applies, $kind, $unset, $moment], $low, $high) })
             names.push(quote { $key })
             puts.push(quote { $pair($key, $setting.write($value.$name)) })
         }

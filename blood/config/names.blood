@@ -53,3 +53,11 @@ pub const HOOK_EVENTS: [(str, str); 7] = [
     ("agent-state-changed", "agent-kind agent-name from terminal-id to"),
     ("worktree-created", "branch repo session worktree"),
 ]
+
+pub fn is_action(name: str) -> bool {
+    for a in ACTIONS { if a == name { return true } }
+    false
+}
+
+/// The plugins that come with phux, as `[builtin-plugins]` names them.
+pub const OWN_PLUGINS: [str; 6] = ["agent-stats", "agent-tools", "browser", "continuum", "host-stats", "usage"]

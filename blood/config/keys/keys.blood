@@ -36,7 +36,7 @@ pub struct KeybindingsCfg {
 
 /// `[keybindings.mode-options.<name>]`: how a key mode treats keys it does
 /// not bind.
-@derive(Setting)
+@derive(Copy, Setting)
 pub struct ModeOptions {
     /// Swallow keys the mode does not bind instead of handling them as they
     /// are outside the mode (prefix and global bindings, then the pane).

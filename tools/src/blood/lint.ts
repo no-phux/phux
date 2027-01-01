@@ -54,6 +54,7 @@ const DESK: Place = { cwd: join(WORK, "desktop"), root: WORK, from: "blood" };
 // an entry point takes pointers that may be null, and goes on under the same names with those that are not.
 /** What nothing else of ours is compiled with. */
 const ALONE = [
+  "blood/config",
   "blood/dev",
   "blood/engine",
   "blood/model",

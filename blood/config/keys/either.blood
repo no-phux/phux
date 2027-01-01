@@ -118,6 +118,7 @@ impl Setting for Families {
 }
 
 /// `[rune] cursor-blink`: a named speed, or a phase in milliseconds.
+@derive(Copy)
 pub enum CursorBlink { Speed(BlinkSpeed), Millis(u16) }
 
 impl Setting for CursorBlink {
@@ -132,6 +133,7 @@ impl Setting for CursorBlink {
 }
 
 /// `option-as-meta` as written: a choice, or the switch it used to be.
+@derive(Copy)
 pub struct OptionKeys { pub keys: OptionAsMeta }
 
 impl Setting for OptionKeys {

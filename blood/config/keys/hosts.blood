@@ -81,6 +81,8 @@ pub struct UplinkConfigEntry {
     /// `full` dials the hub. `mail-only` and `share-only` do not, so the hub
     /// reaches no terminal here. Absent means `full`.
     pub link: UplinkLink = .Full,
+    /// v0.114 spelling of a mail-only uplink. `true` loads as `link = "mail-only"` and cannot be combined with another link.
+    pub mail_only: Option<bool> = .None,
 }
 
 /// A remote phux server declared in `config.toml`.

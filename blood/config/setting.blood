@@ -98,7 +98,8 @@ priv fn whole(value: toml.Value, high: u64) -> u64 {
     if value is .Int(v) && v >= 0 && v.to_u64() <= high { v.to_u64() } else { 0 }
 }
 
-pub fn config.internal.said(value: toml.Value) -> str { if value is .Str(v) { v.clone() } else { "" } }
+/// A date is its text too.
+pub fn config.internal.said(value: toml.Value) -> str { match value { .Str(v) => v.clone(), .DateTime { raw, .. } => raw.clone(), _ => "" } }
 
 pub fn config.internal.text(value: str) -> std.json.Value { .Str { value: value.clone() } }
 
@@ -114,6 +115,17 @@ pub fn config.internal.record(pairs: Vec<(str, std.json.Value)>) -> std.json.Val
     .Object { keys, values }
 }
 
+/// The same for a type, where what has no name of its own is a record that goes into this one.
+pub fn config.internal.spread(pairs: Vec<(str, std.json.Value)>) -> std.json.Value {
+    let out: Vec<(str, std.json.Value)> = []
+    for (key, value) in pairs {
+        if key.is_empty() && value is .Object { keys, values } {
+            for i in 0..keys.len() { out.push((keys[i].clone(), values[i].clone())) }
+        } else { out.push((key.clone(), value.clone())) }
+    }
+    config.internal.record(out)
+}
+
 pub fn config.internal.word(word: str, doc: str) -> Word { Word { word: word.clone(), doc: doc.clone() } }
 
 pub fn config.internal.choice(name: str, doc: str, words: Vec<Word>) -> Shape { .Word { name: name.clone(), doc: doc.clone(), words: words.clone() } }
@@ -122,13 +134,15 @@ pub fn config.internal.table(name: str, doc: str, keys: Vec<Key>, others: Vec<Sh
     .Table { table: Table { name: name.clone(), doc: doc.clone(), keys: keys.clone(), others: [if o is .Named { of } { of[0].clone() } else { o.clone() } for o in others] } }
 }
 
-/// `said` is the summary, the detail, when it counts, and the kind.
+/// `said` is the summary, the detail, when it counts, the kind, what holds without a value, and `start` for what
+/// the server reads once.
 pub fn config.internal.key<T: Setting>(name: str, doc: str, needed: bool, start: T, said: Vec<str>, low: u64, high: u64) -> Key {
     let applies: Applies = match said[2] { "LiveReload" => .LiveReload, "NextAttach" => .NextAttach, _ => .NextSpawn }
-    let help = Help { summary: said[0].clone(), detail: said[1].clone(), applies, low: low.to_i64(), high: high.to_i64(), kind: said[3].clone() }
+    let help = Help { summary: said[0].clone(), detail: said[1].clone(), applies, kind: said[3].clone() }
     Key {
         name: name.clone(), doc: doc.clone(), shape: Setting.shape<T>(), needed,
         default: if needed { .Null } else { Setting.write(start) },
+        unset: said[4].clone(), low: low.to_i64(), high: high.to_i64(), at_start: !said[5].is_empty(),
         help: if said[0].is_empty() { .None } else { .Some(help) },
     }
 }

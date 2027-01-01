@@ -1,0 +1,212 @@
+### a bare name is a layer beside the file
+## config.toml
+extends = ["work"]
+[defaults]
+mouse = false
+## layers/work.toml
+[defaults]
+history-limit = 5
+mouse = true
+### a path is relative to the file that names it
+## config.toml
+extends = ["a/one.toml"]
+## a/one.toml
+extends = ["two", "../b/three.TOML"]
+## a/layers/two.toml
+defaults.term = "two"
+defaults.shell = "two"
+## b/three.TOML
+defaults.term = "three"
+### two roads to one file
+## config.toml
+extends = ["left", "right"]
+## layers/left.toml
+extends = ["../shared.toml"]
+defaults.term = "left"
+## layers/right.toml
+extends = ["../shared.toml"]
+defaults.shell = "right"
+## shared.toml
+defaults.term = "shared"
+defaults.shell = "shared"
+### a circle
+## config.toml
+extends = ["a"]
+## layers/a.toml
+extends = ["b.toml"]
+## layers/b.toml
+extends = ["a.toml"]
+### a file that extends itself
+## config.toml
+extends = ["./config.toml"]
+### a layer that is not there
+## config.toml
+extends = ["nope"]
+### a layer that is a folder
+## config.toml
+extends = ["./dir"]
+## dir/x
+### a layer with broken TOML
+## config.toml
+extends = ["bad"]
+## layers/bad.toml
+[defaults
+### a layer with a wrong value
+## config.toml
+extends = ["bad"]
+## layers/bad.toml
+defaults.mouse = 1
+defaults.terrm = "x"
+### four files deep
+## config.toml
+extends = ["a"]
+## layers/a.toml
+extends = ["b.toml"]
+## layers/b.toml
+extends = ["c.toml"]
+## layers/c.toml
+extends = ["d.toml"]
+## layers/d.toml
+defaults.term = "deep"
+### five files deep
+## config.toml
+extends = ["a"]
+## layers/a.toml
+extends = ["b.toml"]
+## layers/b.toml
+extends = ["c.toml"]
+## layers/c.toml
+extends = ["d.toml"]
+## layers/d.toml
+extends = ["e.toml"]
+## layers/e.toml
+defaults.term = "deep"
+### extends is no list
+## config.toml
+extends = "work"
+### extends has a number
+## config.toml
+extends = ["work", 3]
+### extends is empty
+## config.toml
+extends = []
+### appends over two files
+## config.toml
+extends = ["a"]
+[status]
+left-append = [{ kind = "text", value = "user" }]
+## layers/a.toml
+[status]
+left-append = ["spacer", { kind = "nope" }]
+right = ["time"]
+### an append and the list in one file
+## config.toml
+status.left = []
+status.left-append = []
+### an append that is no list
+## config.toml
+status.left-append = "x"
+### an append onto what is no list
+## config.toml
+extends = ["a"]
+plugins-append = [{ manifest = "x.toml" }]
+## layers/a.toml
+plugins = "x"
+### an append to what is not there
+## config.toml
+icons-append = [{ icon = "x", process = "y" }]
+### appends within an entry of a list stay as they are
+## config.toml
+remote = [{ name = "a", endpoint = "b", session-append = ["c"] }]
+### plugins of a layer are named beside it
+## config.toml
+extends = ["a", "sub/b.toml"]
+plugins-append = [{ manifest = "mine/phux-plugin.toml" }]
+## layers/a.toml
+plugins = [{ manifest = "x/phux-plugin.toml" }, { manifest = "/abs/phux-plugin.toml", enabled = false }]
+## sub/b.toml
+plugins-append = [{ manifest = "../up/./phux-plugin.toml" }]
+### a table over a value and a value over a table
+## config.toml
+extends = ["a"]
+plugin-settings.one = { b = 1 }
+plugin-settings.two = { c = [1, 2], "d e" = { f = 1.5 } }
+## layers/a.toml
+plugin-settings.one = { a = 1, b = { c = 2 } }
+plugin-settings.two = { c = { d = 1 } }
+### a key bound anew keeps nothing
+## config.toml
+extends = ["a"]
+keybindings.prefix-table.y = { action = "new-pane" }
+keybindings.global.C-y = { action = "split-pane", direction = "vertical" }
+keybindings.modes.m.y = { action = "new-pane" }
+## layers/a.toml
+keybindings.prefix-table.y = { action = "new-pane", direction = "vertical" }
+keybindings.global.C-y = { action = "new-pane", direction = "vertical" }
+keybindings.modes.m.y = { action = "new-pane", direction = "vertical" }
+### the newest spelling of a key wins
+## config.toml
+extends = ["a"]
+keybindings.prefix-table."S-5" = "detach"
+keybindings.prefix-table.Escape = "detach"
+keybindings.prefix-table."ctrl-y" = "none"
+## layers/a.toml
+keybindings.prefix-table.Esc = "new-tab"
+keybindings.prefix-table."C-y" = "new-tab"
+### two spellings of a key in one file
+## config.toml
+keybindings.prefix-table.Escape = "detach"
+keybindings.prefix-table.Esc = "detach"
+### keys that are taken away
+## config.toml
+extends = ["a"]
+[keybindings.prefix-table]
+"%" = "none"
+"z" = { action = "none" }
+"C-g" = "none"
+[keybindings.global]
+"C-g" = "none"
+[keybindings.modes.resize]
+"h" = "none"
+## layers/a.toml
+keybindings.global.C-g = "detach"
+keybindings.modes.resize = { h = "detach", l = "detach" }
+### no shipped keys
+## config.toml
+[keybindings]
+defaults = false
+[keybindings.prefix-table]
+q = "detach"
+### no shipped keys and another way out
+## config.toml
+[keybindings]
+defaults = false
+[keybindings.global]
+"C-p" = "command-palette"
+### an older name of an action
+## config.toml
+keybindings.global.C-w = "new-window"
+keybindings.prefix-table.q = { action = "select-window", index = 3 }
+### keys that stand in each other's way
+## config.toml
+[keybindings.global]
+"C-a" = "detach"
+"C-x" = "detach"
+"C-x y" = "detach"
+"C-c d" = "detach"
+"C-c" = "detach"
+"C-a %" = "detach"
+"ctrl-a" = "detach"
+[keybindings.modes.one]
+"g" = "detach"
+"g g" = "detach"
+"x" = { action = "enter-mode", name = "two" }
+"y" = { action = "enter-mode", name = "onee" }
+"z" = "enter-mode"
+"v" = "exit-mode"
+[keybindings.modes."Bad Name"]
+"g" = "nope"
+[keybindings.mode-options.one]
+exclusive = true
+[keybindings.mode-options.gone]
+exclusive = true

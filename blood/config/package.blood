@@ -10,5 +10,5 @@ Package {
         }
     ]
     caps: [.Fs, .Env]
-    test_caps: [.Fs, .Env]
+    test_caps: [.Fs, .Env, .Clock]
 }

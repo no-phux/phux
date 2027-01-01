@@ -32,7 +32,7 @@ pub struct DefaultsCfg {
     /// Make the default shell of new panes mark its prompts and commands
     /// (OSC 133) without the person editing a startup file. Read at server
     /// start.
-    @config.Setting(summary: "Have new panes' shells mark prompts and commands", detail: "zsh, bash and fish started as a pane's default shell emit the OSC 133 marks that phux wait --output-only, copy mode's last-output key and the exit widget read, with no line in a startup file. A pane running its own command is left alone. The server reads this when it starts.", applies: "NextSpawn")
+    @config.Setting(summary: "Have new panes' shells mark prompts and commands", detail: "zsh, bash and fish started as a pane's default shell emit the OSC 133 marks that phux wait --output-only, copy mode's last-output key and the exit widget read, with no line in a startup file. A pane running its own command is left alone. The server reads this when it starts.", applies: "NextSpawn", at_start: true)
     pub shell_integration: bool = false,
     /// Give panes a stand-in `BROWSER`, and an `xdg-open` where there is
     /// none, for a machine with no screen: it asks the person typing in the
@@ -41,22 +41,22 @@ pub struct DefaultsCfg {
     /// when the server has no screen (not macOS, and neither `DISPLAY` nor
     /// `WAYLAND_DISPLAY` set) and no `BROWSER`; `true` / `false` force it. Read at server
     /// start.
-    @config.Setting(summary: "Hand a pane's browser links to you; unset is on with no screen", detail: "For a server with no screen. Panes start with BROWSER set to a small script, also last on their PATH as xdg-open, that asks the person typing in the pane to open the link on their own machine. Declined, or with nobody to ask, it prints the link in the pane and copies it to their clipboard. Nothing opens by itself. Unset turns it on when the server has no screen (not macOS, and neither DISPLAY nor WAYLAND_DISPLAY set) and was given no BROWSER; true or false forces it. The server reads this when it starts.", applies: "NextSpawn")
+    @config.Setting(summary: "Hand a pane's browser links to you; unset is on with no screen", detail: "For a server with no screen. Panes start with BROWSER set to a small script, also last on their PATH as xdg-open, that asks the person typing in the pane to open the link on their own machine. Declined, or with nobody to ask, it prints the link in the pane and copies it to their clipboard. Nothing opens by itself. Unset turns it on when the server has no screen (not macOS, and neither DISPLAY nor WAYLAND_DISPLAY set) and was given no BROWSER; true or false forces it. The server reads this when it starts.", applies: "NextSpawn", unset: "on when the server has no screen (not macOS, and neither `DISPLAY` nor `WAYLAND_DISPLAY` set) and was given no `BROWSER`, off otherwise. `true` / `false` force it", at_start: true)
     pub browser_shim: Option<bool> = .None,
     /// The older place for the browser that shows web pages in panes on this
     /// machine, and arguments for it. It counts while `command` under
     /// `[plugin-settings."com.phux.browser"]` says nothing, and is the same.
-    @config.Setting(summary: "The browser for web pages in panes; unset finds one", detail: "The first word is chrome, chromium or a path, and the rest are arguments for it. Unset uses the Chrome or Chromium on this machine. phux keeps each page to http and https addresses, and refuses a browser that does not. Whoever opens a page can name no other browser. Read when a page starts. command under [plugin-settings.\"com.phux.browser\"] counts before it.", applies: "NextSpawn")
+    @config.Setting(summary: "The browser for web pages in panes; unset finds one", detail: "The first word is chrome, chromium or a path, and the rest are arguments for it. Unset uses the Chrome or Chromium on this machine. phux keeps each page to http and https addresses, and refuses a browser that does not. Whoever opens a page can name no other browser. Read when a page starts. command under [plugin-settings.\"com.phux.browser\"] counts before it.", applies: "NextSpawn", unset: "the Chrome or Chromium that is found. An argv: `chrome`, `chromium` or a path, then its arguments")
     pub browser: Option<Vec<str>> = .None,
     /// Seconds a held `SIGNAL` action waits for a decision before its
     /// requester is denied. Read at server start.
-    @config.Setting(summary: "Seconds a held action waits for a decision before it expires", detail: "Only a workload grant spelled ?signal, ?terminate or ?input holds anything, so this is inert until one exists. A held command that nobody approves or denies in time is refused as expired and never runs. 86400 (one day) is the accepted maximum; phux config check rejects 0 and anything larger.", applies: "NextSpawn", low: 1, high: 86400)
+    @config.Setting(summary: "Seconds a held action waits for a decision before it expires", detail: "Only a workload grant spelled ?signal, ?terminate or ?input holds anything, so this is inert until one exists. A held command that nobody approves or denies in time is refused as expired and never runs. 86400 (one day) is the accepted maximum; phux config check rejects 0 and anything larger.", applies: "NextSpawn", low: 1, high: 86400, at_start: true)
     pub approval_ttl_secs: u32 = 120,
     /// Actions one connection may hold for approval at once.
-    @config.Setting(summary: "How many actions one connection may hold for approval at once", detail: "One more is refused as resource exhausted rather than held. 0 refuses every hold. 1024 is the accepted maximum; phux config check rejects more and the server clamps to it.", applies: "NextSpawn", high: 1024)
+    @config.Setting(summary: "How many actions one connection may hold for approval at once", detail: "One more is refused as resource exhausted rather than held. 0 refuses every hold. 1024 is the accepted maximum; phux config check rejects more and the server clamps to it.", applies: "NextSpawn", high: 1024, at_start: true)
     pub approval_max_pending: u32 = 64,
     /// Actions the whole server may hold for approval at once.
-    @config.Setting(summary: "How many actions the whole server may hold for approval at once", detail: "The server-wide bound beside the per-connection one: one more hold is refused as resource exhausted rather than held. 65536 is the accepted maximum; phux config check rejects more and the server clamps to it.", applies: "NextSpawn", high: 65536)
+    @config.Setting(summary: "How many actions the whole server may hold for approval at once", detail: "The server-wide bound beside the per-connection one: one more hold is refused as resource exhausted rather than held. 65536 is the accepted maximum; phux config check rejects more and the server clamps to it.", applies: "NextSpawn", high: 65536, at_start: true)
     pub approval_max_pending_total: u32 = 1024,
     /// Whether the client enables outer-terminal mouse tracking on attach.
     /// `false` leaves the host's native selection untouched.
