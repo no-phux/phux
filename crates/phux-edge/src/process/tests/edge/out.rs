@@ -309,6 +309,9 @@ async fn whoever_was_invited_to_a_block_that_is_gone_has_nothing_left() -> Teste
                 .await
                 .map_err(|_| format!("there are {:?}", left()))?
         };
+        let blocks = json!({ "host": host, "there": null });
+        server.says(&json!({ "blocks": blocks })).await?;
+        until(&["goes later (guest)", "is gone (guest)", "stays (guest)"]).await?;
         let there = [block(1), block(2)];
         server
             .says(&json!({ "blocks": { "host": host, "there": there } }))
