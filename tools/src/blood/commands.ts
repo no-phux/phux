@@ -1,3 +1,4 @@
+import { check as checkEdge, plan as planEdge, take as takeEdge } from "./edge-build.ts";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { required, UsageError, type Command } from "../lib/command.ts";
@@ -218,6 +219,18 @@ export const commands: Record<string, Command> = {
           required(last, "PAGE"),
         );
       throw new UsageError("take, keep or tests");
+    },
+  },
+  "blood-edge": {
+    summary:
+      "Find the phux-edge that a build of phux carries, or say which are to be compiled (CI).",
+    usage: "plan all|linux|macos | take TARGET FILE | check PROGRAM",
+    help: "An edge is the same as long as nothing changed of what goes into it: its crates, the lock file, the compiler and what builds it. It comes from this run, or from a green package run whose commit is on origin/main. plan says in output `missing` which systems have none, as rows of a matrix. take fails when there is none. check reads what cargo wrote beside a compiled one, and fails if it was made of a file that does not count.",
+    run([action, what, file]) {
+      if (action === "plan") return planEdge(required(what, "HOSTS"));
+      if (action === "take") return takeEdge(required(what, "TARGET"), required(file, "FILE"));
+      if (action === "check") return checkEdge(required(what, "PROGRAM"));
+      throw new UsageError("plan, take or check");
     },
   },
   "blood-test-archive": {
