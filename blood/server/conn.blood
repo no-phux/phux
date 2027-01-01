@@ -31,6 +31,12 @@ pub linear struct Conn {
     pub client: Option<u32> = .None,
     /// Who is at the other end.
     pub peer: Peer,
+    /// The number that the edge has for it, if it comes from there.
+    pub outside: Option<u64> = .None,
+    /// It wants to go to another computer, and the edge takes it there.
+    pub goes_to: Option<client.To> = .None,
+    /// The poll knows it.
+    pub is_watched: bool = false,
     /// Set if it is a program that makes blocks.
     pub door: Option<Door> = .None,
     /// Heard, and waiting until a change is on the disk.
@@ -109,7 +115,7 @@ priv fn Conn.longest(c: Conn) -> u64 { if c.stage is .In { wire.MAX_FRAME_LEN } 
 
 /// Whether it can be heard now, without anything else from the other side.
 pub fn Conn.has_more(c: Conn) -> bool {
-    if c.held is .Some(_) || c.stage is .Leaves { .. } || c.waits() > BEHIND { return false }
+    if c.held is .Some(_) || c.goes_to is .Some(_) || c.stage is .Leaves { .. } || c.waits() > BEHIND { return false }
     (wire.frame_len(c.rx.view_of(), c.longest()) ?? { return true }) is .Some(_)
 }
 
@@ -183,16 +189,15 @@ priv fn Conn.hear_one(mut c: Conn, mut host: Host, now_ns: u64) fails { wire.Fau
 
 /// The first message, which has to be a `HELLO`.
 priv fn Conn.greet(mut c: Conn, mut host: Host, frame: [u8], now_ns: u64) fails { wire.Fault } {
+    if c.peer.guest is .Some(guest) { if host.may_not_stay(guest) is .Some(_) { part(mut c.tx, .Some("your record gives you nothing here")); return c.leaves(now_ns) } }
+    if (try wire.ToServer.decode(frame)) is .Ok(.Client(.To(ask))) { c.goes_to = .Some(ask); return }
     let .Some(offered) = wire.offered_version(frame)? else { return c.leaves(now_ns) }
     if offered.major != wire.VERSION.major {
         wire.refuse_version(offered, mut c.tx)?
         return c.leaves(now_ns)
     }
     match try wire.ToServer.decode(frame) {
-        .Ok(.Client(.Hello(hello))) => {
-            if c.peer.guest is .Some(guest) { if host.may_not_stay(guest) is .Some(_) { part(mut c.tx, .Some("your record gives you nothing here")); return c.leaves(now_ns) } }
-            c.client = .Some(host.join(hello, c.peer)); c.stage = .In
-        },
+        .Ok(.Client(.Hello(hello))) => { c.client = .Some(host.join(hello, c.peer)); c.stage = .In },
         .Ok(_) => c.leaves(now_ns),
         .Err(no) => fail no.fault,
     }

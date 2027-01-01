@@ -75,6 +75,8 @@ pub struct Host {
     priv last: u32 = 0,
     /// Everybody who is paired, here or not. None while that can't be read.
     pub paired: Option<Vec<Guest>> = .None,
+    /// The edge, as far as others ask for it.
+    pub edge: EdgeSeen = EdgeSeen {},
     pub makers: Vec<Maker> = [],
     /// The registrations that each run began with and was had by last, each by the hash of its proof.
     pub homes: std.BTreeMap<(wire.BlockKey, wire.RunId), store.Lines>,

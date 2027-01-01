@@ -1,0 +1,189 @@
+/// The edge, with a test in its place.
+namespace phuxd
+
+/// Both sides of the two sockets: what this server has of an edge, and what the edge would have.
+priv linear struct Pairs { o: Outside, words: std.os.Fd, hands: std.os.Fd }
+
+priv fn pairs() -> Pairs needs { terminal.Tty } fails { std.os.Errno } {
+    let (words, its_words) = std.os.unix_pair_nonblocking()?
+    let (hands, its_hands) = std.os.unix_pair_nonblocking() catch { e => { std.os.close_quiet(move words); std.os.close_quiet(move its_words); fail e } }
+    // No process has the number 0, so none is ended for it.
+    let o = Outside.new([])
+    o.has(Edge.of(terminal.Helper.of(0, move words, move hands), 0))
+    let p = Pairs { o, words: its_words, hands: its_hands }
+    p.says("{\"edge\":${std.json.encode(VERSION)}}")
+    p
+}
+
+priv fn Pairs.says(p: Pairs, line: str) needs { std.os.Libc } { let _ = std.os.send(p.words, std.bytes.of_str("$line\n")) ?? 0 }
+
+/// Hands over one end of a new pair with the number, and keeps the other.
+priv fn Pairs.gives(p: Pairs, number: u64) -> std.os.Fd needs { terminal.Tty } fails { std.os.Errno } {
+    let (mine, its) = std.os.unix_pair_nonblocking()?
+    let sent = try terminal.send_hand(p.hands, its, number)
+    std.os.close_quiet(move its)
+    if sent is .Err(e) { std.os.close_quiet(move mine); fail e }
+    mine
+}
+
+priv fn Pairs.heard(mut p: Pairs, mut h: Host, mut conns: Vec<Conn>) -> Result<(), Misread> needs { terminal.Tty } {
+    let next: u64 = 1 + conns.len()
+    let e = std.mem.take(mut p.o.edge) ?? { return .Err(Misread { why: "it is gone" }) }
+    let heard = try e.hear(mut h, mut conns, mut next, false, 1)
+    p.o.has(move e)
+    heard
+}
+
+/// What this server said to it.
+priv fn Pairs.told(mut p: Pairs) -> str needs { terminal.Tty } {
+    if move std.mem.take(mut p.o.edge) is .Some(e) { e.write(); p.o.has(move e) }
+    let all = std.bytes.Bytes.new()
+    let _ = all.read_from_fd_upto(p.words, 65536) ?? 0
+    std.text.from_utf8_lossy(all.view_of())
+}
+
+priv fn Pairs.close(move p: Pairs) needs { terminal.Tty } {
+    let Pairs { o, words, hands } = move p
+    (move o).close()
+    std.os.close_quiet(move words)
+    std.os.close_quiet(move hands)
+}
+
+priv fn close_all(move conns: Vec<Conn>) needs { std.os.Libc } { for c in move conns { c.close() } }
+
+priv fn comes(number: u64, fd: u64, move whose: str) -> str { "{\"comes\":$number,\"fd\":$fd,\"who\":$whose}" }
+
+/// What one connection with such lines comes to: whether the edge may stay, and how many were let in.
+priv fn comes_to(hands: Vec<u64>, lines: Vec<str>) -> (bool, u64) needs { terminal.Tty, std.sys.Random } fails { std.os.Errno } {
+    let h = bare_host()?
+    let p = pairs()?
+    defer { p.close() }
+    let conns: Vec<Conn> = []
+    defer { close_all(move conns) }
+    for n in hands { std.os.close_quiet(p.gives(n)?) }
+    for line in lines { p.says(line) }
+    let heard = p.heard(mut h, mut conns)
+    (heard is .Ok(_), conns.len())
+}
+
+test "who comes is let in with the descriptor of its number, and nobody else" {
+    provide { std.sys.Host, std.os.Libc, terminal.Sys } {
+        assert comes_to([1, 2], [comes(7, 1, who()), comes(8, 2, who())])? == (true, 2)
+        // That one is refused, its descriptor is closed, and the next has the next number.
+        assert comes_to([1, 2], [comes(7, 1, who("until")), comes(8, 2, who())])? == (true, 1)
+        let bad: Vec<(Vec<u64>, Vec<str>)> = [
+            ([], [comes(7, 1, who())]), ([2], [comes(7, 1, who())]), ([1], [comes(7, 2, who())]), ([2], [comes(7, 2, who())]),
+            // One that no line was about.
+            ([1, 2], [comes(7, 2, who())]),
+            ([0], [comes(7, 0, who())]), ([1], ["{\"comes\":7,\"fd\":1}"]), ([1], ["{\"fd\":1,\"who\":${who()}}"]),
+        ]
+        for (hands, lines) in bad { let (may_stay, n) = comes_to(hands.clone(), lines.clone())?; assert !may_stay && n == 0 }
+        assert comes_to([1, 2], [comes(7, 1, who()), comes(7, 2, who())])? == (false, 1)
+    }
+}
+
+test "a line that is no line of this build ends the edge" {
+    provide { std.sys.Host, std.os.Libc, terminal.Sys } {
+        for bad in ["", "no", "[]", "{}", "{\"news\":1}", "{\"gone\":7}", "{\"gone\":7,\"why\":\"tired\"}", "{\"gone\":7,\"why\":\"expired\",\"more\":1}", "{\"paired\":7}", "{\"listeners\":null}", "{\"edge\":\"again\"}"] {
+            assert comes_to([], [bad.clone()])? == (false, 0)
+        }
+        assert comes_to([], ["{\"listeners\":[]}", "{\"gone\":7,\"why\":\"expired\"}", "{\"paired\":null}"])? == (true, 0)
+    }
+}
+
+test "a line that is too long ends the edge before it is all there" {
+    provide { std.sys.Host, std.os.Libc, terminal.Sys } {
+        let h = bare_host()?
+        let p = pairs()?
+        defer { p.close() }
+        let conns: Vec<Conn> = []
+        defer { close_all(move conns) }
+        let (sent, piece) = (0u64, std.text.repeat(" ", 65536))
+        let heard: Result<(), Misread> = .Ok(())
+        while heard is .Ok(_) && sent < 4 * LONGEST_WORDS {
+            sent += std.os.send(p.words, std.bytes.of_str(piece)) ?? 0
+            heard = p.heard(mut h, mut conns)
+        }
+        assert heard is .Err(_) && sent >= LONGEST_WORDS && sent < 2 * LONGEST_WORDS
+    }
+}
+
+test "one that is gone says nothing more, whatever it sent already" {
+    provide { std.sys.Host, std.os.Libc, terminal.Sys } {
+        let h = bare_host()?
+        let p = pairs()?
+        defer { p.close() }
+        let conns: Vec<Conn> = []
+        defer { close_all(move conns) }
+        let (one, two) = (p.gives(1)?, p.gives(2)?)
+        defer { std.os.close_quiet(move one); std.os.close_quiet(move two) }
+        p.says(comes(7, 1, who()))
+        p.says(comes(9, 2, who()))
+        p.says("{\"paired\":[${who()},${who("may", "[]")}]}")
+        assert p.heard(mut h, mut conns) is .Ok(_) && conns.len() == 2
+        assert (h.paired.clone() ?? []).len() == 2
+        for i in 0..2 { conns[i].rx.push_bytes(hello("phone", 2)?.view_of()); conns[i].hear(mut h, 1) }
+        assert h.clients.len() == 2 && !h.clients[0].viewer.sees_all()
+        let id = conns[0].client ?? 0
+        conns[0].rx.push_bytes(ping(3)?.view_of())
+        conns[1].rx.push_bytes(ping(4)?.view_of())
+        p.says("{\"gone\":7,\"why\":\"revoked\"}")
+        // One that can't be read could be anybody.
+        p.says("{\"paired\":[${who()},${who("may")}]}")
+        assert p.heard(mut h, mut conns) is .Ok(_) && h.paired is .None
+        for i in 0..2 { conns[i].hear(mut h, 1); conns[i].take_from(mut h, 1) }
+        assert h.is_cut(id) && conns[0].stage is .Leaves { .. } && conns[1].stage is .In
+        assert first(mut conns[0].tx)? is .HelloOk(_)
+        assert first(mut conns[0].tx)? is .Detached(_) && conns[0].tx.is_empty()
+        assert first(mut conns[1].tx)? is .HelloOk(_)
+        assert first(mut conns[1].tx)? == .Pong(server.Pong { nonce: 4 })
+    }
+}
+
+/// A connection whose first message goes to `box`, with `behind` after it.
+priv fn to_box(mut h: Host, peer: Peer, behind: str) -> Conn needs { std.os.Libc } fails { std.os.Errno } {
+    let (ours, theirs) = std.os.unix_pair_nonblocking()?
+    std.os.close_quiet(move theirs)
+    let c = Conn.new(1, move ours, peer.clone(), 1)
+    wire.encode(client.To { request_id: 5, computer: "box" }, mut c.rx) ?? {}
+    c.rx.push_str(behind)
+    c.hear(mut h, 1)
+    c
+}
+
+priv fn guest(may: str) -> Peer { Peer { guest: read(who("may", may)) } }
+
+test "who goes to another computer is handed over whole, with what it sent and no more than it may" {
+    provide { std.sys.Host, std.os.Libc, terminal.Sys } {
+        let h = bare_host()?
+        let start = "{\"carry\":1,\"fd\":1,\"to\":\"box\",\"request\":5,\"within\""
+        let all: Vec<(Peer, str, str)> = [
+            (Peer {}, "more", "$start:null,\"had\":\"bW9yZQ==\"}\n"),
+            (guest("[\"*@global\"]"), "", "$start:null,\"had\":\"\"}\n"),
+            (guest("[\"observe@global\",\"input@host\",\"?signal@host:box\",\"input@page:box\",\"input@page:other\"]"), "", "$start:[\"observe@global\",\"?signal@host\",\"input@page\"],\"had\":\"\"}\n"),
+            // Nothing that it may do reaches that one, or more was read than is handed over.
+            (guest("[\"*@host\"]"), "", ""),
+            (Peer {}, std.text.repeat("x", MOST_HAD + 1), ""),
+        ]
+        for (peer, behind, line) in all {
+            let p = pairs()?
+            defer { p.close() }
+            let conns: Vec<Conn> = [to_box(mut h, peer.clone(), behind)?]
+            defer { close_all(move conns) }
+            p.o.carries(h, mut conns, 1)
+            assert conns[0].gone == !line.is_empty()
+            std.test.assert_eq("line", p.told(), "{\"server\":\"$VERSION\"}\n$line")
+            if line.is_empty() { assert first(mut conns[0].tx)? is .Failed(_) && conns[0].stage is .Leaves { .. }; continue }
+            let (fd, number) = terminal.receive_hand(p.hands)?
+            std.os.close_quiet(move fd)
+            assert number == 1
+        }
+        // Without an edge nobody gets there, and hears so.
+        let conns: Vec<Conn> = [to_box(mut h, Peer {}, "")?]
+        defer { close_all(move conns) }
+        let none = Outside.new([])
+        none.carries(h, mut conns, 1)
+        (move none).close()
+        assert first(mut conns[0].tx)? is .Failed(_)
+    }
+}

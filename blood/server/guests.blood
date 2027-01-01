@@ -14,6 +14,8 @@ pub struct Guest {
     pub behalf: Option<str>,
     pub label: Option<str>,
     pub may: Vec<state.Clause>,
+    /// The same as it was written, for a computer behind this one.
+    pub words: Vec<str>,
     pub looks: bool,
     /// Nobody is let in after that.
     pub until: Option<wire.Stamp>,
@@ -55,12 +57,12 @@ priv fn count_in(v: std.json.Value, name: str) -> u64 fails { Misread } {
     n.to_u64()
 }
 
-priv fn grants_in(v: std.json.Value, name: str) -> Vec<state.Clause> fails { Misread } {
+priv fn words_in(v: std.json.Value, name: str) -> Vec<str> fails { Misread } {
     let .Some(list) = v.get_view(name) else { fail Misread { why: "there is no '$name'" } }
     let .List { items } = list else { fail Misread { why: "'$name' is no list" } }
     let words: Vec<str> = []
     for i in 0..items.len() { words.push(items[i].as_str() ?? { fail Misread { why: "'$name' has something in it that is no text" } }) }
-    state.clauses_of(words) catch { no => fail Misread { why: no.why } }
+    words
 }
 
 priv fn Shows.of(v: std.json.Value) -> Option<Shows> fails { Misread } {
@@ -81,10 +83,12 @@ pub fn Guest.of(v: std.json.Value) -> Guest fails { Misread } {
     let until: Option<wire.Stamp> = .None
     if v.get_view("until") is .Some(x) { if !x.is_null() { until = .Some(wire.Stamp { n: count_in(v, "until")? * 1000 }) } }
     let id = text_in(v, "id")?
+    let words = words_in(v, "may")?
+    let may = state.clauses_of(words) catch { no => fail Misread { why: no.why } }
     // The edge can't name the owner, nor this server.
     if id == "owner" || id == "system" { fail Misread { why: "nobody from outside is '$id'" } }
     Guest {
-        id, kind, behalf: text_or_null(v, "for")?, label: text_or_null(v, "label")?, may: grants_in(v, "may")?, looks, until,
+        id, kind, behalf: text_or_null(v, "for")?, label: text_or_null(v, "label")?, may, words, looks, until,
         shows: Shows.of(v.get_view("shows") ?? std.json.Value.Null)?, transport: text_in(v, "transport")?, from: text_in(v, "from")?,
     }
 }
@@ -100,6 +104,22 @@ pub fn Guest.rights(g: Guest, m: state.Model) -> state.Rights {
     let r = state.Rights { clauses: .Some(may), within, only_looks: g.looks, is_owners }
     r.follow(m)
     r
+}
+
+/// What it may do at most on `computer`, in the words that the server there reads. None for the owner. It fails where
+/// nothing of its record reaches that one.
+pub fn Guest.within(g: Guest, m: state.Model, computer: str) -> Option<Vec<str>> fails { Misread } {
+    if g.rights(m).is_owners { return .None }
+    let out: Vec<str> = []
+    for one in g.words {
+        let at = one.find("@") ?? { continue }
+        let (verbs, on) = (one[..at].clone(), one[at + 1..].clone())
+        if on == "global" { out.push(one.clone()); continue }
+        for kind in ["host", "page", "window", "display"] { if on == "$kind:$computer" { out.push("$verbs@$kind") } }
+    }
+    // Who only looks, or at one thing, was let in to this computer alone.
+    if out.is_empty() || g.looks || g.shows is .Some(_) { fail Misread { why: "no computer called '$computer' is linked here" } }
+    .Some(out)
 }
 
 pub fn Guest.caller(g: Guest) -> state.Caller {
