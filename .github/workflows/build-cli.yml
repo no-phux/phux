@@ -236,7 +236,7 @@ jobs:
           shared-key: ${{ inputs.channel }}-deps
           cache-targets: ${{ inputs.channel != 'stable' }}
           # A branch's copy would serve that branch alone.
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ci/fast' }}
 
       - &compile
         name: Build

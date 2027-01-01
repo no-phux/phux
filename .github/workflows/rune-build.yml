@@ -71,7 +71,7 @@ jobs:
           cache-directories: "!~/.cargo/git"
           cache-bin: "false"
           shared-key: rune-ios-native
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ci/fast' }}
       # The simulator journeys talk to this server, built from the same commit.
       - name: Build and stage the same-source dev server
         run: |
