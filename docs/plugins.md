@@ -104,6 +104,7 @@ fields for each section. Start with `id`, `name`, `version` and `min_phux_versio
 | To add | Section | Example |
 | --- | --- | --- |
 | A command | `[[actions]]` | [External picker](../examples/plugins/external-picker/README.md) |
+| [A word for `phux`](#a-word-for-phux) | `command` | [Omarchy](../plugins/omarchy/phux-plugin.toml) |
 | A status item | `[[widgets]]` | [Session count](../examples/plugins/lua-sessions/phux-plugin.toml) |
 | A colour scheme | `[[themes]]` | [Theme pack](../examples/plugins/theme-pack/README.md) |
 | A background process | `[[startup]]` | [Agent sidecar](../examples/plugins/agent-sidecar/README.md) |
@@ -253,6 +254,25 @@ It prints the action's output and exits with its code. Bind one yourself with
 `plugin-action` ([Key bindings](./keys.md#tables)); `input = { ... }` in the
 binding passes JSON input.
 
+### A word for `phux`
+
+With `command = "omarchy"` at the top of the manifest, `phux omarchy setup` runs
+the action `setup` of a plugin that is on. `phux --help` lists such words, and
+`phux omarchy --help` lists the actions. Words typed behind the action follow its
+`command`, one argument each, and no shell reads them.
+
+The script takes the place of `phux`: the terminal, the output and the exit code
+are its own, without the limits of `phux config run`. It also has the environment
+it was typed in, so a `phux` in it reaches the same server and may do what
+whoever typed it may, and no more. It starts in the package like every action;
+`$OLDPWD` is the folder it was typed in.
+
+A word has at most 32 lower-case letters, digits and `-`, a letter first. phux's
+own words win, and when two plugins bring the same one, neither runs; `phux plugin
+enable`, `link` and `install` say so. `phux plugin log` notes that an action
+started, without the words behind it. phux 2.0.4 and older refuse a manifest with
+`command` at its top, unless it also says `manifest = 2`.
+
 `PHUX_ACTION_CONTEXT` is versioned JSON (at most 16 KiB) with `schema_version`,
 `executor`, `source`, `target`, `input` and `observed`. The UI captures the
 target before the job starts, so an action must not look up the client's later
@@ -388,9 +408,10 @@ the starter [distro](./distros.md) enables some of them.
 [Built-in plugins](./builtin-plugins.md) ship inside phux and are switched
 on and off by name under `[builtin-plugins]`: `agent-stats` (work per
 agent), `agent-tools`, `browser` (web pages, on by default), `continuum`, `host-stats` (this host's load, memory,
-swap, disk and agents over the last day, sampled by a startup sidecar), `teleport`
-(move sessions, git state, and agent conversations between hosts), and
-`usage` (vendor plan limits).
+swap, disk and agents over the last day, sampled by a startup sidecar),
+`omarchy` ([an Omarchy desktop](./distros.md#omarchy); its command works while
+it is off), `teleport` (move sessions, git state, and agent conversations
+between hosts), and `usage` (vendor plan limits).
 
 An `[[actions]]` entry that includes `"session-drop"` in its `contexts` runs
 when you drag a session header onto another reachable computer in the desktop
