@@ -9,6 +9,7 @@ mod pair;
 mod probe;
 mod revoke_satellite;
 mod run;
+mod share_link;
 mod sign_in;
 mod words;
 
@@ -50,6 +51,7 @@ fn form(words: Words) -> Option<(Form, Words)> {
         ("start", _) => sign_in::starts,
         ("looks-again", "--ssh") => sign_in::looks_again,
         ("revoke-satellite", _) => revoke_satellite::run,
+        ("share-link", _) => share_link::run,
         _ => return None,
     };
     Some((form, words))

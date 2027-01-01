@@ -23,7 +23,12 @@ line on stdout is the answer:
 | `start COMPUTER` | None. Its server is started over ssh, as it is set up there. |
 
 **On the records**, with one line of JSON as the answer, or `{"error":{"code":…,"message":…,"hint":…}}` and an exit code
-that is not 0: `revoke-satellite -- NAME` says `{"revoked":N}`, how many keys that computer had here.
+that is not 0:
+
+| Words | The answer |
+| --- | --- |
+| `revoke-satellite -- NAME` | `{"revoked":N}`, how many keys that computer had here. |
+| `share-link --socket PATH --block KEY --secs N [--host HOST] -- NAME`, or `--session KEY` | `{"link":"…","credential_id":"…","expires_at":"…","says":[["warn","…"],["info","…"]]}`: a link that shows this one thing, and what a person reads beside it. `--socket` is the server's own, and NAME is only for the words of `says`. Whoever has the link may look, so it is for who asked alone, and never in a log. |
 
 **On other computers**, with the same kind of answer:
 
