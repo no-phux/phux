@@ -102,6 +102,7 @@ pub fn serve(mut host: Host, move kept: store.Store, move settings: terminal.Set
         .Ok(b) => b,
         .Err(why) => { waker.release(); kept.close(); outside.close(); std.sys.Poll.close(mut poll) ?? {}; (move doors).close(); fail why },
     }
+    let lines = Lines.open(host.rules, place.store(host.socket), host.m, { block => match try kept.payload(block) { .Ok(.Some(all)) => .Some(all.options.clone()), _ => .None } }, mut host.notes)
     let worker = store.Worker.new(move kept, waker)
     files.serves(waker)
     let around = host.around(settings)
@@ -112,6 +113,7 @@ pub fn serve(mut host: Host, move kept: store.Store, move settings: terminal.Set
     let book = book_from(settings.env, mut host.notes)
     host.installed.names = book.programs()
     let shells = Shells.new(Whose.Maker(0).token().raw, move settings, agents.Now { at: host.at, ns: std.sys.Clock.now() }, move book)
+    shells.lines = move lines
     let l = Loop { poll, doors, conns: [], next: 1, shut_until: .None, alone_since: .Some(std.sys.Clock.now()), ends: .None, shells, sessions, outside, upgrade: .None, lock, inhibitor: Inhibitor {}, socket }
     host.after_restart(l.take_up(move runs, mut host))
     let end: Result<(), std.sys.IoError> = .Ok(())
@@ -120,6 +122,7 @@ pub fn serve(mut host: Host, move kept: store.Store, move settings: terminal.Set
         let copies = fork { worker.make_copies() }
         let keeps_beside = fork { provide { std.sys.Env.Snapshot } { beside.keep(around) } }
         end = try l.rounds(mut host, worker, files, beside, signals, alone_ns)
+        l.keeps(host, files, true)
         files.finish()
         beside.tell(.Stop)
         // The next server could go on with the same file as soon as the store is free.
@@ -164,6 +167,7 @@ priv fn Loop.rounds(mut l: Loop, mut host: Host, worker: store.Worker, files: Fi
         l.outside.carries(host, mut l.conns, now)
         l.upgrades(mut host, files, now)
         l.settle(mut host, now)?
+        l.keeps(host, files)
         let end = l.end_at(alone_ns)
         if end is .Some(t) { if now >= t { return } }
         if l.ends is .Some(_) && !host.is_left() { for i in 0..l.conns.len() { l.conns[i].leaves(now) } }
@@ -182,6 +186,7 @@ priv fn Loop.rounds(mut l: Loop, mut host: Host, worker: store.Worker, files: Fi
                 .Piece(number, said) => host.answered(number, said),
                 .Tried(said) => l.was_tried(mut host, said, now),
                 .Settings(read) => { host.took_rules(read); l.shells.follows(host.rules); host.shell = l.shells.shell() },
+                .Note(why) => host.notes.push(why),
                 .Found(whom, said) => if whom is .Host(number) { host.found(number, said) } else { l.shells.found(whom, said) },
             }
         }
@@ -221,7 +226,7 @@ priv fn Loop.carry(mut l: Loop, mut host: Host, worker: store.Worker, now: u64) 
             // Who has a door takes it there.
             if host.makers[i].has_door { continue }
             let for_logs = host.makers[i].id == LOGS
-            for what in host.mail_for(i) { if for_logs { l.sessions.told(what, host.at) } else { l.shells.told(what, host.alias_for(what), now, host.up_for(what)) } }
+            for what in host.mail_for(i) { let as_made = host.takes_as_made(what); if for_logs { l.sessions.told(what, host.at) } else { l.shells.told(what, host.alias_for(what), now, host.up_for(what), as_made) } }
         }
         l.shells.hear()
         let (terminals, logs) = (l.shells.take_says(), l.sessions.take_says())

@@ -63,6 +63,7 @@ pub fn Shells.goes_on(mut s: Shells, n: u64, block: wire.BlockKey, run: wire.Run
     let one = Shell { n, block, run, generation, size: about.size, folder: .None, branch_is: .Wanted, leaves, is_over: s.ts.note(n, PLACE) is .None, seat }
     if s.ts.note(n, PLACE) is .Some(text) { if (try wire.part_from<wire.Status>(text.encode())) is .Ok(was) { one.folder = was.directory.clone(); one.title = was.title.clone() } }
     if s.ts.note(n, SENT) is .Some(all) { one.sent = once_from(all) }
+    one.owed.touch(s.clock.ns)
     s.all.push(one)
     let i = s.all.len() - 1
     if s.all[i].is_over { return }

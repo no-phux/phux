@@ -129,6 +129,8 @@ judges = [
   "server::organize::an_undo_says_what_it_leaves",
   "server::organize::tabs_go_whole_to_the_session_of_their_repository_and_back",
   "server::outlasts::a_hang_up_ends_no_server",
+  "server::outlasts::kept_lines_are_back_after_a_crash",
+  "server::outlasts::what_is_not_to_be_kept_is_not_on_the_disk",
   "server::pictures::a_large_picture_does_not_come_again_and_again",
   "server::pictures::pictures_that_do_not_fit_are_left_out",
   "server::pictures::who_comes_later_gets_the_pictures_too",
