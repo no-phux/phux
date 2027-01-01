@@ -232,7 +232,7 @@ priv fn opens(path: str, lock: Option<i32>, named: str) -> (store.Store, Host) n
 /// Starts the edge, and waits until it says that it is there.
 priv fn greeted_edge(words: Vec<str>, named: str, told: std.sync.Channel<News>) -> Option<terminal.Helper> needs { Io } fails { Refused } {
     if words.is_empty() { return .None }
-    let helper = terminal.Helper.start(words) catch { why => fail refused("the edge can't be started (${why.errno})") }
+    let helper = terminal.Helper.start(place.in_profile(words)) catch { why => fail refused("the edge can't be started (${why.errno})") }
     let _ = told.send(.Edge(helper.pid))
     let said = try {
         stops_at("edge", named)?

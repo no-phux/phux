@@ -41,13 +41,13 @@ pub fn by_way(computer: str, way: i32, wait: u64, name: str = "phux") -> phux.li
 pub fn opened(computer: str, starts: bool) -> i32 needs { phux.Io } fails { phux.line.Trouble } {
     let edge = phux.place.edge() catch { no => fail .Away("lost ${no.why}") }
     let argv: Vec<str> = if starts { [edge, "pipe", "--start", computer.clone()] } else { [edge, "pipe", computer.clone()] }
-    try { phux.spawned.with_socket(argv)? } catch { e => fail .Away("lost ${phux.line.in_words(e)}") }
+    try { phux.spawned.with_socket(place.in_profile(argv))? } catch { e => fail .Away("lost ${phux.line.in_words(e)}") }
 }
 
 /// Whether a 1.x server runs there, over a way on which it can't say so itself.
 priv fn is_old(computer: str) -> bool needs { phux.Io } {
     let edge = phux.place.edge() ?? { return false }
-    let c = std.sys.argv_command([edge, "is-old", computer.clone()])
+    let c = std.sys.argv_command(place.in_profile([edge, "is-old", computer.clone()]))
     c.stderr = .Null
     let done = std.sys.Process.run_status(c) ?? { return false }
     done.status is .Code { code: 0 }
