@@ -63,4 +63,7 @@ It has two steps, each on its own word of the owner: `next` alone first, then `s
 
 ## Decided by the owner, not by a commit
 
-Whether an Intel Mac gets no phux any more, what becomes of missions, and the word to switch, for each of the two steps.
+- Whether an Intel Mac gets no phux any more.
+- What becomes of missions. This server has none: whoever has one loses it at the switch. `phux.mission` is part of the server
+  in Rust, and no program of its own. The tests of `server::mission_auto` are red here until that is decided.
+- The word to switch, for each of the two steps.

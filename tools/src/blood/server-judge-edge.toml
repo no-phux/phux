@@ -1,5 +1,8 @@
 # The same as server-judge.toml, for who comes in from outside or goes on to another
 # computer. These need the edge, `phux-edge`, in the folder of the server.
+#
+# server::stand_in::waits_outlast_an_upgrade_of_the_hub is not here: the command line in Rust connects again only once.
+# 97fa6197f0 (#4420) mends that, and the test is added when that is in. `switch-judge` holds it.
 
 judges = [
   "fleet::pair_credentials::a_mint_reports_the_listener_the_server_bound",
