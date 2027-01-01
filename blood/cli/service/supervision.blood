@@ -23,7 +23,7 @@ priv enum Waits { No, Gone, Yes(place.unit.Manager) }
 priv fn waits(socket: str) -> Waits needs { std.sys.Env, std.sys.Process, std.sys.Fs } {
     if !place.unit.is_marked() { return .No }
     let .Some(m) = place.unit.manager() else { return .No }
-    if !(place.unit.path(m) is .Ok(_)) { return .No }
+    if (try place.unit.path(m)).is_err() { return .No }
     let .Some(body) = place.unit.text(m) else { return .Gone }
     if socket.is_empty() || place.unit.serves(m, body, socket) { .Yes(m) } else { .No }
 }
@@ -35,7 +35,7 @@ pub fn is_armed() -> bool needs { std.sys.Env, std.sys.Process, std.sys.Fs } { w
 pub fn armed_unit(socket: str) -> Option<str> needs { std.sys.Env, std.sys.Process, std.sys.Fs } {
     let .Yes(m) = waits(socket) else { return .None }
     if unit_runs(m) { return .None }
-    match place.unit.path(m) { .Ok(p) => .Some(p), .Err(_) => .None }
+    match try place.unit.path(m) { .Ok(p) => .Some(p), .Err(_) => .None }
 }
 
 /// Takes away a marker that nothing waits behind any more: a login starts a unit without phux.
@@ -88,7 +88,7 @@ pub fn unit_command(s: Supervision, ends_first: bool) -> Option<Vec<str>> needs 
     let loaded = match s { .Running { .. } => true, .Stopped => false, _ => return .None }
     let .Some(m) = place.unit.manager() else { return .None }
     if m is .Systemd { return .Some(["systemctl", "--user", if ends_first { "restart" } else { "start" }, place.unit.systemd_unit()]) }
-    if !loaded { return match place.unit.path(m) { .Ok(path) => .Some(["launchctl", "bootstrap", "gui/${place.unit.uid()}", path]), .Err(_) => .None } }
+    if !loaded { return match try place.unit.path(m) { .Ok(path) => .Some(["launchctl", "bootstrap", "gui/${place.unit.uid()}", path]), .Err(_) => .None } }
     .Some(if ends_first { ["launchctl", "kickstart", "-k", place.unit.launchd_target()] } else { ["launchctl", "kickstart", place.unit.launchd_target()] })
 }
 
