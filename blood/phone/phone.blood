@@ -145,6 +145,15 @@ pub fn run(handle: u64, bytes: [u8]) {
     with(handle) { mut h => if h.app.front() is .Some(w) { h.came.push(.In { win: h.app.windows[w].id, msg: .Run { name: name.clone() } }) } }
 }
 
+/// The system's Back: the step of a right swipe, or the order `computers` where there is none.
+@export("phux_native_back")
+pub fn back(handle: u64) {
+    with(handle) { mut h =>
+        if h.app.front() is .Some(w) { h.came.push(.In { win: h.app.windows[w].id, msg: .Run { name: "back-out" } }) }
+        else { h.app.pair_requested = true }
+    }
+}
+
 /// Bits of `ui.ios.Surface.requests`.
 @export("phux_native_turn")
 pub fn turn(handle: u64) -> u32 {

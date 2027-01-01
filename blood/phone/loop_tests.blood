@@ -44,6 +44,15 @@ test "the size of the text is kept when the keyboard comes, and stays within wha
     std.hot.box_drop<Held>(handle)
 }
 
+test "back leads to the computers when no window is open yet" {
+    let handle = std.hot.box_new<Held>(held())
+    back(handle)
+    let .Some(h) = std.hot.try_box_take<Held>(handle) else { assert false; return }
+    assert h.came.is_empty() && h.app.pair_requested
+    std.hot.box_put<Held>(handle, move h)
+    std.hot.box_drop<Held>(handle)
+}
+
 priv fn told(h: Held) -> Vec<str> { [o.text.clone() for o in h.edge.orders if o.what == "ground"] }
 
 test "the phone is told what the app is drawn on, once for each change, and not what the system wears" {

@@ -345,6 +345,7 @@ public final class PhoneActivity extends Activity {
     }
 
     @Override public void onBackPressed() {
+        if (workspace != null && workspace.back()) return;
         if (page != null || workspace != null) home("");
         else super.onBackPressed();
     }

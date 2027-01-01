@@ -40,11 +40,16 @@ case "$(uname)" in
         source ../../../dev/lib/apple-toolchain-env.sh
         platform=darwin
         strip=-Wl,-dead_strip
+        lib=dylib
         ;;
-    Linux) platform=linux; strip=-Wl,--gc-sections ;;
+    Linux) platform=linux; lib=so; strip=-Wl,--gc-sections ;;
     *) exit 0 ;;
 esac
 "${BLOOD_CC:-clang}" -std=gnu2x -O2 -ffunction-sections "$strip" \
     -I"$jdk/include" -I"$jdk/include/$platform" -I"$ui/.." tests/gestures.c -lm -o "$tmp/gestures"
 "$tmp/gestures"
 echo "Android swipe recognition passed"
+
+# The Activity itself, which loads the transport. An empty library stands in for that.
+"${BLOOD_CC:-clang}" -shared -x c /dev/null -o "$tmp/libphux_rune_android.$lib"
+java -ea -Djava.library.path="$tmp" -cp "$tmp/typing:$tmp:$api" dev.phux.phone.BackTest
