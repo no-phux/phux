@@ -9,7 +9,7 @@ rust = [
   "chat invite",
   "chat join",
   "claim",
-  "creator",
+  "creator window",
   "forward",
   "host add",
   "host join",

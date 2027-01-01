@@ -120,15 +120,20 @@ fn fill(new: &Path, dir: &Path, phux: &Path, others: &Others) -> std::io::Result
         // The one that cargo built never has it, so no other run finds it there.
         // It is no link to another folder: the server knows by its own that it is
         // a development build, and keeps its files where this `phux` looks.
-        let beside = own.join("phux-test-server");
-        put(server, &beside)?;
+        put(server, &new.join("phux-test-server"))?;
+        if others.cli.is_some() {
+            // What it starts itself, such as a creator, is of that one too.
+            let there = dir.join("phux-test-server");
+            let goes = format!("exec '{}' \"$@\"\n", there.display());
+            script(&own.join("phux-test-server"), &goes)?;
+        }
         if let Some(wait) = &others.store_wait {
-            std::fs::write(own.join("phux-test-store-wait-ms"), wait)?;
+            std::fs::write(new.join("phux-test-store-wait-ms"), wait)?;
         }
         // It looks for its edge in its own folder.
         let edge = server.with_file_name("phux-edge");
         if edge.exists() {
-            put(&edge.canonicalize()?, &own.join("phux-edge"))?;
+            put(&edge.canonicalize()?, &new.join("phux-edge"))?;
         }
     }
     if let Some(cli) = &others.cli {

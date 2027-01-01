@@ -11,6 +11,10 @@ Package {
         Dep { name: "agents", caps: [] }
         Dep { name: "bphux", caps: [.Clock, .Env, .Fs, .Process, .Random, .Stdio, .Tty], allow_ffi: true }
         Dep { name: "config", caps: [.Fs, .Env, .Process], allow_ffi: true }
+        Dep { name: "document", caps: [.Fs, .Env], allow_ffi: true }
+        Dep { name: "page", caps: [.Fs, .Env], allow_ffi: true }
+        Dep { name: "terminal", caps: [.Fs, .Env], allow_ffi: true }
+        Dep { name: "tile", caps: [.Fs, .Env], allow_ffi: true }
         Dep { name: "lua", caps: [.Fs, .Env, .Process, .Clock], allow_ffi: true }
         Dep { name: "plugin", caps: [.Fs, .Env, .Process, .Clock], allow_ffi: true }
         Dep { name: "shipped", caps: [] }
