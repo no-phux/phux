@@ -1,9 +1,9 @@
-/// A request while it is carried out. It changes the records in place and remembers each row as it was, so that one that
-/// fails can put everything back.
+/// A request while it is carried out. It changes the records in place and remembers each row as it was, so that everything
+/// can be put back: if it fails, and until the store has it.
 namespace state
 
-/// Rows as they were before the request, and none for those that were not there. Every row that it wrote is in here.
-priv struct Was {
+/// Some of the rows, and none for those that are not there.
+pub struct Few {
     sessions: std.BTreeMap<wire.SessionKey, Option<wire.Session>>,
     tabs: std.BTreeMap<wire.TabKey, Option<wire.Tab>>,
     blocks: std.BTreeMap<wire.BlockKey, Option<wire.Block>>,
@@ -16,7 +16,8 @@ priv struct Was {
 
 priv struct Work {
     m: Model,
-    was: Was,
+    /// Every row that it wrote, as it was before the request.
+    was: Few,
     operation: wire.OperationId,
     given: Given,
     caller: Caller,
@@ -38,11 +39,15 @@ priv struct Work {
 }
 
 pub fn Work.new(move m: Model, operation: wire.OperationId, move given: Given, move caller: Caller) -> Work {
-    let was = Was {
+    let was = no_rows(m.next_alias)
+    Work { m: move m, was, operation, given: move given, caller: move caller, gone: std.BTreeMap.new() }
+}
+
+pub fn no_rows(next_alias: wire.Alias) -> Few {
+    Few {
         sessions: std.BTreeMap.new(), tabs: std.BTreeMap.new(), blocks: std.BTreeMap.new(), closes: std.BTreeMap.new(),
-        owed: std.BTreeMap.new(), stops: std.BTreeMap.new(), externals: std.BTreeMap.new(), next_alias: m.next_alias,
+        owed: std.BTreeMap.new(), stops: std.BTreeMap.new(), externals: std.BTreeMap.new(), next_alias,
     }
-    Work { m: move m, was: move was, operation, given: move given, caller: move caller, gone: std.BTreeMap.new() }
 }
 
 // Each write notes first what was there.
@@ -82,20 +87,33 @@ pub fn Work.session(w: Work, key: wire.SessionKey) -> wire.Session fails { Refus
 pub fn Work.tab(w: Work, key: wire.TabKey) -> wire.Tab fails { Refusal } { w.m.tabs.get_cloned(key) ?? { fail .NotFound(.Tab(key)) } }
 pub fn Work.block(w: Work, key: wire.BlockKey) -> wire.Block fails { Refusal } { w.m.blocks.get_cloned(key) ?? { fail .NotFound(.Block(key)) } }
 
-/// The records, as the request made them or as they were before it.
-pub fn Work.out(move w: Work, stands: bool) -> Model {
+/// The records as they were before it, and what it made of them.
+pub fn Work.made(move w: Work) -> (Model, Few) {
     let Work { m, was, .. } = move w
-    if stands { return m }
-    let Was { sessions, tabs, blocks, closes, owed, stops, externals, next_alias } = move was
-    restore(mut m.sessions, sessions)
-    restore(mut m.tabs, tabs)
-    restore(mut m.blocks, blocks)
-    restore(mut m.closes, closes)
-    restore(mut m.owed, owed)
-    restore(mut m.stops, stops)
-    restore(mut m.externals, externals)
-    m.next_alias = next_alias
-    m
+    let made = Few {
+        sessions: same_rows(was.sessions, m.sessions), tabs: same_rows(was.tabs, m.tabs), blocks: same_rows(was.blocks, m.blocks), closes: same_rows(was.closes, m.closes),
+        owed: same_rows(was.owed, m.owed), stops: same_rows(was.stops, m.stops), externals: same_rows(was.externals, m.externals), next_alias: m.next_alias,
+    }
+    m.take_in(was)
+    (m, made)
+}
+
+/// The records have these rows from now on.
+pub fn Model.take_in(mut m: Model, few: Few) {
+    restore(mut m.sessions, few.sessions)
+    restore(mut m.tabs, few.tabs)
+    restore(mut m.blocks, few.blocks)
+    restore(mut m.closes, few.closes)
+    restore(mut m.owed, few.owed)
+    restore(mut m.stops, few.stops)
+    restore(mut m.externals, few.externals)
+    m.next_alias = few.next_alias
+}
+
+priv fn same_rows<K: std.Ord + std.Clone, V: std.Clone>(few: std.BTreeMap<K, Option<V>>, all: std.BTreeMap<K, V>) -> std.BTreeMap<K, Option<V>> {
+    let out = std.BTreeMap.new<K, Option<V>>()
+    for key in few.keys_cloned() { out.insert(key.clone(), all.get_cloned(key)) }
+    out
 }
 
 priv fn restore<K: std.Ord + std.Clone, V: std.Clone>(mut all: std.BTreeMap<K, V>, was: std.BTreeMap<K, Option<V>>) {
