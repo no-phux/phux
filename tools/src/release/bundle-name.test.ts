@@ -2,6 +2,8 @@ import { expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { table } from "../lib/value.ts";
+import { job, jobs, workflow, workflowNames, workflowText } from "../policy/workflows.ts";
 
 const ROOT = join(import.meta.dir, "../../..");
 const run = (...command: string[]) => Bun.spawnSync(command, { cwd: ROOT });
@@ -19,9 +21,32 @@ test.each([`blood.${HEAD}`, `next.${HEAD}`, "v2.0.0", "v12.34.56"])(
   },
 );
 
-test("an app of a commit that is not here is not named", () => {
+test.each([
+  [`blood.${"0".repeat(40)}`, "names no commit that is here"],
+  ["v2.0", "neither vX.Y.Z nor CHANNEL.COMMIT"],
+  ["2.0.0", "neither vX.Y.Z nor CHANNEL.COMMIT"],
+  ["blood.0", "neither vX.Y.Z nor CHANNEL.COMMIT"],
+])("no app is named %s", (build, why) => {
   const file = join(mkdtempSync(join(tmpdir(), "phux-name-")), "phux-build");
-  const named = run("bash", "packaging/blood-desktop/bundle.sh", "name", `blood.${"0".repeat(40)}`, file);
+  const named = run("bash", "packaging/blood-desktop/bundle.sh", "name", build, file);
   expect(named.exitCode).toBe(1);
-  expect(named.stderr.toString()).toContain("names no commit that is here");
+  expect(named.stderr.toString()).toContain(why);
+});
+
+test("only the rehearsal builds a release without a tag, and it signs, publishes and keeps nothing", () => {
+  const named = workflowNames().filter((file) =>
+    Object.values(jobs(workflow(file))).some(
+      (each) => table(each["with"] ?? {})["id"] !== undefined,
+    ),
+  );
+  expect(named).toEqual(["release-rehearsal.yml"]);
+  const rehearsal = workflow("release-rehearsal.yml");
+  for (const id of ["cli-build", "desk-build"]) {
+    expect(table(job(rehearsal, id)["with"])["sign"]).toBe(false);
+    expect(table(job(workflow("release.yml"), id)["with"])["sign"] ?? true).toBe(true);
+  }
+  expect(rehearsal["permissions"]).toEqual({ actions: "read", contents: "read" });
+  expect(workflowText("release-rehearsal.yml")).not.toMatch(
+    /secrets\.\w|secrets: |gh release|: write/,
+  );
 });
