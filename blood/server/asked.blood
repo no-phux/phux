@@ -71,7 +71,7 @@ pub fn Host.host_method(mut h: Host, i: u64, ask: Use) fails { edge.No } {
         "host.returns" => { h.returns = .Some(h.now); h.say_json(i, ask, "null") },
         "host.review" => {
             let asked = asked_in<ReviewAsked>(ask)?
-            h.read_start(i, ask.request_id, wire.BlockKey.from_text(asked.block) ?? { fail misasked("that is no block") })?
+            h.read_start(i, ask, wire.BlockKey.from_text(asked.block) ?? { fail misasked("that is no block") })?
         },
         "host.approvals" => h.list_approvals(i, ask)?,
         "host.approve" => h.decides(i, ask)?,

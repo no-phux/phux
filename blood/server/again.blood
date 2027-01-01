@@ -178,13 +178,16 @@ priv const MOST_READ: u64 = 256 * 1024
 priv const MOST_SHOWN: u64 = 4096
 
 /// Reads what a block would run, for a person who may then agree to it.
-pub fn Host.read_start(mut h: Host, i: u64, request: u32, block: wire.BlockKey) fails { edge.No } {
+pub fn Host.read_start(mut h: Host, i: u64, ask: Use, block: wire.BlockKey) fails { edge.No } {
     let row = h.seen_block(i, wire.BlockRef { host: h.m.host, block })?
     // Until it ends that may still change, but not while a key starts it.
     if state.may_be_running(row) && !h.begins_as_made(block) { fail edge.No.new(.PreconditionFailed, "still_running", "it is still running") }
-    h.clients[i].calls += 1
     let op = wire.OpRunAgain { block, expected: row.revision }
-    h.review(Review { block, revision: row.revision, client: .Some(h.clients[i].id), ask: .None, read: .Some(request), op })
+    // Its program says what would run, and may have to come for that.
+    let read = client.BlockRead { request_id: ask.request_id, to: .Host, method: ask.method.clone(), args: ask.args.clone() }
+    if h.waits_for_programs(i, .RunAgain(op.clone()), .BlockRead(read))? { return }
+    h.clients[i].calls += 1
+    h.review(Review { block, revision: row.revision, client: .Some(h.clients[i].id), ask: .None, read: .Some(ask.request_id), op })
 }
 
 pub fn Host.say_read(mut h: Host, review: Review, request: u32, said: creator.Reviewed) {
