@@ -16,7 +16,7 @@ mkdir "$tmp/bin" "$tmp/work"
 cat > "$tmp/bin/cargo" <<'EOF'
 #!/usr/bin/env bash
 mkdir -p target/release
-printf '%s\n%s\n%s\n' "$RUSTFLAGS" "$GHOSTTY_DIR" "$*"
+printf '%s\n%s\n%s\nlto %s\n' "$RUSTFLAGS" "$GHOSTTY_DIR" "$*" "${CARGO_PROFILE_RELEASE_LTO:-whole}"
 EOF
 printf '#!/bin/sh\necho "strip $CARGO_PROFILE_RELEASE_STRIP $*"\n' > "$tmp/bin/strip"
 # Says what the build is called with.
@@ -29,7 +29,7 @@ mkdir -p "$tmp/engine/bin"
 touch "$tmp/engine/bin/bphux"
 printf '#!/bin/sh\n' > "$tmp/bin/readelf"
 chmod +x "$tmp/bin/readelf"
-build() { (cd "$tmp/work" && GHOSTTY_DIR="$tmp/engine" PATH="$tmp/bin:$PATH" bash "$ROOT/packaging/build-release-binaries.sh" "$1"); }
+build() { (cd "$tmp/work" && GHOSTTY_DIR="$tmp/engine" PATH="$tmp/bin:$PATH" bash "$ROOT/packaging/build-release-binaries.sh" "$@"); }
 # The archive that a Mac's build checks, and what it is asked with: $MINOS is the macOS it says.
 mkdir -p "$tmp/engine/lib"
 touch "$tmp/engine/lib/libghostty-vt.a"
@@ -48,6 +48,16 @@ check_target x86_64-unknown-linux-gnu '-C target-cpu=x86-64 -C link-arg=-fuse-ld
 check_target aarch64-unknown-linux-gnu '-C target-cpu=generic -C link-arg=-fuse-ld=mold' generic
 # The names of functions stay in a Linux program.
 grep -Fxq 'strip none --strip-debug target/release/phux' <<<"$output"
+# The edge is built for the same processors, without an engine, and stripped as phux is. It is always optimized whole.
+touch "$tmp/work/target/release/phux-edge"
+edge="$(GHOSTTY_DIR='' build x86_64-unknown-linux-gnu phux-edge)"
+if ! grep -Fxq -- '-C target-cpu=x86-64 -C link-arg=-fuse-ld=mold' <<<"$edge" ||
+  ! grep -Fxq 'build --locked --release --bin phux-edge --package phux-pairing' <<<"$edge" ||
+  ! grep -Fxq 'strip none --strip-debug target/release/phux-edge' <<<"$edge" ||
+  ! grep -Fxq 'lto whole' <<<"$edge" || ! grep -Fxq 'lto off' <<<"$output" || grep -q '^bun ' <<<"$edge" || build x86_64-unknown-linux-gnu phux-other >/dev/null 2>&1; then
+  phux_error 'the edge is not built as phux is'
+  exit 1
+fi
 # The archive is checked as on a Mac.
 printf '#!/bin/sh\necho Darwin\n' > "$tmp/bin/uname"
 chmod +x "$tmp/bin/uname"
