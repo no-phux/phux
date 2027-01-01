@@ -2,7 +2,7 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { repoPath } from "../lib/repo.ts";
-import { strings, table, type Table } from "../lib/value.ts";
+import { str, strings, table, type Table } from "../lib/value.ts";
 import { job, jobs, run, steps, withInput, workflow } from "./workflows.ts";
 
 const needsOf = (lane: Table): string[] =>
@@ -10,14 +10,13 @@ const needsOf = (lane: Table): string[] =>
 const read = (path: string): string => readFileSync(repoPath(path), "utf8");
 
 test("a numbered release takes no edge, page or compiled test of another run", () => {
-  // build-rust.yml takes the page that a Linux job of its own run made, and compiles all else.
-  const rust = Object.values(jobs(workflow("build-rust.yml"))).flatMap(steps);
-  expect(rust.length).toBeGreaterThan(0);
-  for (const step of rust) {
-    expect(run(step)).not.toMatch(/blood-same-rust|blood-ready|blood-edge/);
-    expect(run(step)).not.toMatch(/gh run download (?!"\$GITHUB_RUN_ID" )/);
-    for (const other of ["run-id", "kept-run"]) expect(withInput(step, other)).toBeUndefined();
-  }
+  const release = Object.values(jobs(workflow("release.yml"))).filter(
+    (each) => str(each["uses"]) === "./.github/workflows/build-cli.yml",
+  );
+  expect(release.map((each) => table(each["with"])["channel"])).toEqual(
+    release.map(() => "stable"),
+  );
+  expect(release.length).toBeGreaterThan(0);
   const build = jobs(workflow("build-cli.yml"));
   expect(table(job(workflow("build-cli.yml"), "edge")["with"])["channel"]).toBe(
     "${{ inputs.channel }}",

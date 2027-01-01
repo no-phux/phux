@@ -24,7 +24,7 @@ main commits ──► Release Please draft PR ──► ready + pr-ready-ci
 
 | Product | Tag | Workflow |
 | ------- | --- | -------- |
-| `phux` (macOS arm64, Linux x86_64 and arm64), `phux Server.app`, SBOM, `.deb`/`.rpm`, design-token CSS | `vX.Y.Z` | `release.yml` → `build-rust.yml`, `packages.yml` |
+| `phux` (macOS arm64, Linux x86_64 and arm64), `phux Server.app`, SBOM, `.deb`/`.rpm`, design-token CSS | `vX.Y.Z` | `release.yml` → `build-cli.yml`, `packages.yml` |
 | `@phux/pi`, `@phux/opencode`, `@phux/omp` on npm; Claude and Grok plugins | `<component>-vX.Y.Z` | `agent-integration-release.yml` |
 | `phux-protocol` on crates.io | `vX.Y.Z` | `just publish-protocol`, by hand |
 | The desktop app (code name Rune) and its feed `rune.json` | `rune-vX.Y.Z` | built from `main` |

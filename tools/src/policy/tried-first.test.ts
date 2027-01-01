@@ -6,26 +6,24 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runsFrom } from "../blood/runs-from.ts";
 import { ROOT } from "../lib/repo.ts";
-import { table } from "../lib/value.ts";
-import { job, run, steps, workflow } from "./workflows.ts";
+import { list, str, table } from "../lib/value.ts";
+import { job, jobs, run, steps, workflow } from "./workflows.ts";
 
 const MAC = "aarch64-apple-darwin";
 
 test("whoever publishes asks for what was tried before anything is signed", () => {
-  for (const build of ["build-cli.yml", "build-rust.yml"]) {
-    const upgrade = job(workflow(build), "mac-upgrade");
-    expect(upgrade["if"]).toBe("inputs.sign");
-    expect(upgrade["continue-on-error"]).toBeUndefined();
-    expect(JSON.stringify(upgrade)).not.toContain("secrets");
-    const all = steps(upgrade);
-    const tries = all.findIndex((step) => run(step).includes("upgrade-published.sh"));
-    const leaves = all.findIndex(
-      (step) => table(step["with"] ?? {})["name"] === "cli-tried-${{ env.TARGET }}",
-    );
-    expect(tries).toBeGreaterThan(-1);
-    expect(leaves).toBeGreaterThan(tries);
-    expect(all[leaves]?.["if"]).toBeUndefined();
-  }
+  const upgrade = job(workflow("build-cli.yml"), "mac-upgrade");
+  expect(upgrade["if"]).toBe("inputs.sign");
+  expect(upgrade["continue-on-error"]).toBeUndefined();
+  expect(JSON.stringify(upgrade)).not.toContain("secrets");
+  const all = steps(upgrade);
+  const tries = all.findIndex((step) => run(step).includes("upgrade-published.sh"));
+  const leaves = all.findIndex(
+    (step) => table(step["with"] ?? {})["name"] === "cli-tried-${{ env.TARGET }}",
+  );
+  expect(tries).toBeGreaterThan(-1);
+  expect(leaves).toBeGreaterThan(tries);
+  expect(all[leaves]?.["if"]).toBeUndefined();
   for (const [file, name, id] of [
     ["next.yml", "publish", "next.$SHA"],
     ["blood-publish.yml", "publish", "blood.$GITHUB_SHA"],
@@ -39,6 +37,28 @@ test("whoever publishes asks for what was tried before anything is signed", () =
       `bash packaging/tried-first.sh "${id}" dist`,
     ]);
   }
+});
+
+test("next gives out a build when somebody can go back from it to stable, and when blood.yml has passed", () => {
+  const next = jobs(workflow("next.yml"));
+  const [back, publish] = [table(next["back"]), table(next["publish"])];
+  expect(steps(back).map(run).join("\n")).toContain("next-to-stable.sh dist");
+  expect(back["continue-on-error"]).toBeUndefined();
+  expect(JSON.stringify(back)).not.toContain("secrets");
+  const targets = list(table(table(back["strategy"])["matrix"])["include"]).map(
+    (leg) => str(table(leg)["target"]) ?? "",
+  );
+  expect(targets.toSorted()).toEqual([
+    "aarch64-apple-darwin",
+    "aarch64-unknown-linux-gnu",
+    "x86_64-unknown-linux-gnu",
+  ]);
+  expect(publish["needs"]).toEqual(["plan", "cli", "back"]);
+  expect(publish["if"]).toBe(
+    "${{ !cancelled() && needs.cli.result == 'success' && needs.back.result == 'success' }}",
+  );
+  const plan = steps(table(next["plan"])).map(run).join("\n");
+  expect(plan).toContain("blood.yml is not green for $SHA");
 });
 
 test("nothing is published without the sums of what was tried, or with others", () => {
