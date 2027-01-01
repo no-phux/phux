@@ -5,11 +5,17 @@ use pair::PairAction;
 
 mod cli;
 mod diagnostics;
+pub(crate) mod native;
+pub(crate) mod no_server;
+mod quote;
+mod runtime;
 mod targets;
 
 pub(crate) use chat::ChatArgs;
 pub(crate) use cli::*;
 pub(crate) use diagnostics::report_no_server;
+pub(crate) use quote::sh_quote;
+pub(crate) use runtime::{build_cli_runtime, cli_runtime};
 
 /// The verb-scoped `--remote` this command carries, if any.
 pub(crate) fn verb_remote(command: &Command) -> Option<&str> {
@@ -41,6 +47,7 @@ pub(crate) mod agent_pipe;
 pub(crate) mod agent_stats;
 pub(crate) mod approvals;
 pub(crate) mod archive;
+pub(crate) mod around;
 pub(crate) mod ask;
 pub(crate) mod attach;
 pub(crate) mod attach_cli;
@@ -55,6 +62,7 @@ pub(crate) mod completion;
 pub(crate) mod config;
 pub(crate) mod config_action;
 pub(crate) mod confirm;
+mod consent;
 pub(crate) mod coord;
 pub(crate) mod cp;
 pub(crate) mod creator;
@@ -62,6 +70,7 @@ pub(crate) mod doctor;
 pub(crate) mod download;
 pub(crate) mod duration;
 pub(crate) mod enroll;
+pub(crate) mod for_pairing;
 pub(crate) mod forward;
 mod forward_agent;
 mod forward_list;
@@ -77,6 +86,7 @@ pub(crate) mod json_err;
 pub(crate) mod kill;
 pub(crate) mod launch;
 pub(crate) mod listening;
+mod locked;
 pub(crate) mod logs;
 pub(crate) mod ls;
 pub(crate) mod lua;
@@ -100,6 +110,7 @@ pub(crate) mod read_kind;
 pub(crate) mod rec;
 pub(crate) mod relay;
 pub(crate) mod remote;
+pub(crate) mod remote_attach;
 pub(crate) mod remote_target;
 pub(crate) mod rename;
 pub(crate) mod report;
@@ -285,14 +296,6 @@ pub(crate) const fn socketless_verb(command: &Command) -> Option<&'static str> {
     }
 }
 
-/// Quote one word for a POSIX shell, unconditionally (`'` becomes `'\''`).
-/// No "looks safe" fast path: paths and native session ids may carry
-/// spaces, `$(...)`, or `;`. [`ssh_bootstrap::shell_quote`] is the variant
-/// that leaves an already-safe word bare.
-pub(crate) fn sh_quote(word: &str) -> String {
-    format!("'{}'", word.replace('\'', r"'\''"))
-}
-
 /// Fail fast when `socket_path` cannot fit in a `sockaddr_un`.
 ///
 /// A too-long path can never bind or connect, so naming the platform's
@@ -305,23 +308,6 @@ pub(crate) fn ensure_socket_path_fits(socket_path: &Path) -> Result<(), ExitCode
     };
     error!("{why}");
     Err(ExitCode::FAILURE)
-}
-
-/// Build a current-thread tokio runtime, or print why and return the
-/// failure exit code.
-pub(crate) fn cli_runtime() -> Result<tokio::runtime::Runtime, ExitCode> {
-    build_cli_runtime().map_err(|err| {
-        error!("failed to build runtime: {err}");
-        ExitCode::FAILURE
-    })
-}
-
-/// A current-thread tokio runtime with IO and time enabled, the one every
-/// blocking CLI path drives its async client calls on.
-pub(crate) fn build_cli_runtime() -> std::io::Result<tokio::runtime::Runtime> {
-    tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
 }
 
 #[cfg(test)]

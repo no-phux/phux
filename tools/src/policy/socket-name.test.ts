@@ -8,6 +8,8 @@ import { productionFiles } from "./rust-production.ts";
 
 const NAME = /\bphux2?\.sock\b/g;
 const HOME = "crates/phux-config-core/src/socket/line_two.rs";
+/** The server in Blood, which takes the place of the other. */
+const SERVER = "blood/server/place.blood";
 /** What a person reads: it has to name the default, and nothing else. */
 const TEXT = ["commands/man.rs", "environment.rs", "refdocs/files.rs"].map(
   (path) => `crates/phux/src/${path}`,
@@ -43,7 +45,9 @@ const RUST = rust();
 
 test("one place names the socket", () => {
   const all = [...RUST.keys(), ...blood().keys()].filter((path) => !TEXT.includes(path));
-  expect(all.sort()).toEqual([HOME]);
+  expect(all.sort()).toEqual([SERVER, HOME]);
+  const [, name] = /SOCKET: str = "([^"]+)"/.exec(read(SERVER)) ?? [];
+  expect(read(HOME)).toContain(`"${name}"`);
 });
 
 test("the help names the socket that is used", () => {

@@ -1,0 +1,587 @@
+/// Made by `bun tools/main.ts blood-wire` from docs/spec/wire-schema-2.json. Do not change it by hand.
+namespace wire
+
+/// How a run is asked to stop.
+@derive(Copy, Eq, Show)
+pub enum StopBy {
+    /// Asked first, and killed after the server's grace period.
+    Asking,
+    /// Killed at once.
+    Force,
+}
+
+impl Part for StopBy {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let t = tagged(n, "StopBy")?
+        match t.tag {
+            "asking" => { t.alone()?; .Asking },
+            "force" => { t.alone()?; .Force },
+            _ => fail t.unknown(),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        match x {
+            .Asking => std.json.push_str(mut out, "asking"),
+            .Force => std.json.push_str(mut out, "force"),
+        }
+    }
+}
+
+impl Choice for StopBy {
+    fn knows(tag: str) -> bool {
+        match tag {
+            "asking" | "force" => true,
+            _ => false,
+        }
+    }
+}
+
+/// Everything a connection wants to hear of. It replaces what it asked for
+/// before.
+@derive(Eq)
+pub struct Subscription {
+    /// The host's own lists: sessions, hosts, clients and creators.
+    pub host: bool,
+    /// Every session on this host, those made later included.
+    pub every_session: bool,
+    /// These sessions.
+    pub sessions: Vec<SessionOn>,
+    /// These blocks, wherever they are.
+    pub blocks: Vec<BlockRef>,
+}
+
+impl Part for Subscription {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "Subscription")?
+        o.closed(["host", "every_session", "sessions", "blocks"])?
+        Subscription {
+            host: o.must("host", mut r)?,
+            every_session: o.must("every_session", mut r)?,
+            sessions: o.must("sessions", mut r)?,
+            blocks: o.must("blocks", mut r)?,
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "host", x.host)
+        member(mut out, "every_session", x.every_session)
+        member(mut out, "sessions", x.sessions)
+        member(mut out, "blocks", x.blocks)
+        out.push_byte('}')
+    }
+}
+
+impl Record for Subscription {
+    fn name() -> str { "Subscription" }
+    fn max_bytes() -> u64 { 262144 }
+    fn is_request() -> bool { true }
+}
+
+impl Value for Subscription {
+    fn take(bytes: [u8], name: str) -> Self fails { Fault } { take_record<Subscription, Subscription>(bytes)? }
+    fn put(x: Self, mut out: std.bytes.Bytes) fails { Fault } { put_record<Subscription, Subscription>(x, mut out)? }
+}
+
+/// One screen of blocks. It has its own revision, so edits to different tabs
+/// don't collide.
+@derive(Eq)
+pub struct Tab {
+    /// Names it forever.
+    pub key: TabKey,
+    /// The session whose order holds it.
+    pub session: SessionKey,
+    /// Absent means absent. Clients work out a title and never write it
+    /// back.
+    pub name: Option<str> = .None,
+    /// No close or move may empty it.
+    pub locked: bool = false,
+    /// Its blocks. Never empty, because no `Stack` is.
+    pub layout: LayoutNodeStack,
+    /// Feature names a build must know to change this row.
+    pub needs: Vec<str> = [],
+    /// Bumps on every committed change to this record.
+    pub revision: Revision,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for Tab {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "Tab")?
+        Tab {
+            key: o.must("key", mut r)?,
+            session: o.must("session", mut r)?,
+            name: o.may("name", mut r)?,
+            locked: o.or("locked", false, mut r)?,
+            layout: o.must("layout", mut r)?,
+            needs: sorted(o.or("needs", [], mut r)?),
+            revision: o.must("revision", mut r)?,
+            extra: o.others(["key", "session", "name", "locked", "layout", "needs", "revision"]),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "key", x.key)
+        member(mut out, "session", x.session)
+        member(mut out, "name", x.name)
+        member(mut out, "locked", x.locked)
+        member(mut out, "layout", x.layout)
+        member(mut out, "needs", x.needs)
+        member(mut out, "revision", x.revision)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// What a method is asked of.
+@derive(Eq)
+pub enum Target {
+    /// The server itself: host work such as files, forwards, approvals and
+    /// upgrades.
+    Host,
+    /// A block.
+    Block(BlockRef),
+    /// A creator.
+    Creator(CreatorName),
+}
+
+impl Part for Target {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let t = tagged(n, "Target")?
+        match t.tag {
+            "host" => { t.alone()?; .Host },
+            "block" => .Block(t.inside(mut r)?),
+            "creator" => .Creator(t.inside(mut r)?),
+            _ => fail t.unknown(),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        match x {
+            .Host => std.json.push_str(mut out, "host"),
+            .Block(v) => choice(mut out, "block", v),
+            .Creator(v) => choice(mut out, "creator", v),
+        }
+    }
+}
+
+impl Record for Target {
+    fn name() -> str { "Target" }
+    fn max_bytes() -> u64 { 4096 }
+    fn is_request() -> bool { true }
+}
+
+impl Value for Target {
+    fn take(bytes: [u8], name: str) -> Self fails { Fault } { take_record<Target, Target>(bytes)? }
+    fn put(x: Self, mut out: std.bytes.Bytes) fails { Fault } { put_record<Target, Target>(x, mut out)? }
+}
+
+/// A message to a block, as the arguments of `TELL`.
+@derive(Eq)
+pub struct Tell {
+    /// At most 64 KiB.
+    pub text: str,
+    /// What to do if it is busy. Who sent it is beside the call.
+    pub when_busy: Open<WhenBusy> = .Known(.Queue),
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for Tell {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "Tell")?
+        Tell {
+            text: o.must("text", mut r)?,
+            when_busy: o.or("when_busy", .Known(.Queue), mut r)?,
+            extra: o.others(["text", "when_busy"]),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "text", x.text)
+        member(mut out, "when_busy", x.when_busy)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+impl Record for Tell {
+    fn name() -> str { "Tell" }
+    fn max_bytes() -> u64 { 524288 }
+    fn is_request() -> bool { false }
+}
+
+impl Value for Tell {
+    fn take(bytes: [u8], name: str) -> Self fails { Fault } { take_record<Tell, Tell>(bytes)? }
+    fn put(x: Self, mut out: std.bytes.Bytes) fails { Fault } { put_record<Tell, Tell>(x, mut out)? }
+}
+
+/// What became of a message.
+///
+/// Queued is not delivered, and delivered is not understood. One that was refused, or that nobody can say about, is a
+/// failed call like any other, and is never sent again by another way.
+@derive(Copy, Eq, Show)
+pub enum TellResult {
+    /// It has it.
+    Accepted,
+    /// It will get it.
+    Queued,
+    /// phux typed it at the prompt of an agent that has no other way in.
+    Typed,
+}
+
+impl Part for TellResult {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let t = tagged(n, "TellResult")?
+        match t.tag {
+            "accepted" => { t.alone()?; .Accepted },
+            "queued" => { t.alone()?; .Queued },
+            "typed" => { t.alone()?; .Typed },
+            _ => fail t.unknown(),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        match x {
+            .Accepted => std.json.push_str(mut out, "accepted"),
+            .Queued => std.json.push_str(mut out, "queued"),
+            .Typed => std.json.push_str(mut out, "typed"),
+        }
+    }
+}
+
+impl Record for TellResult {
+    fn name() -> str { "TellResult" }
+    fn max_bytes() -> u64 { 16384 }
+    fn is_request() -> bool { false }
+}
+
+impl Value for TellResult {
+    fn take(bytes: [u8], name: str) -> Self fails { Fault } { take_record<TellResult, TellResult>(bytes)? }
+    fn put(x: Self, mut out: std.bytes.Bytes) fails { Fault } { put_record<TellResult, TellResult>(x, mut out)? }
+}
+
+/// What happened in a block since a person last looked at it.
+///
+/// Each person has their own, the same on all of their devices: whatever is
+/// enrolled as a person's device belongs to the owner, as the owner's local
+/// clients do. Clients of agents and scripts have none, and never clear one.
+@derive(Eq)
+pub struct Unseen {
+    /// The strongest thing that happened.
+    pub what: Open<UnseenWhat>,
+    /// When that happened last.
+    pub since: Stamp,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for Unseen {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "Unseen")?
+        Unseen {
+            what: o.must("what", mut r)?,
+            since: o.must("since", mut r)?,
+            extra: o.odd(["what", "since"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "what", x.what)
+        member(mut out, "since", x.since)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// What a person has not seen yet, weakest first. A weaker one never takes
+/// the place of a stronger one.
+@derive(Copy, Eq, Show)
+pub enum UnseenWhat {
+    /// It put something out.
+    Output,
+    /// It asked for attention.
+    Bell,
+    /// It finished what it was asked.
+    Finished,
+}
+
+impl Part for UnseenWhat {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let t = tagged(n, "UnseenWhat")?
+        match t.tag {
+            "output" => { t.alone()?; .Output },
+            "bell" => { t.alone()?; .Bell },
+            "finished" => { t.alone()?; .Finished },
+            _ => fail t.unknown(),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        match x {
+            .Output => std.json.push_str(mut out, "output"),
+            .Bell => std.json.push_str(mut out, "bell"),
+            .Finished => std.json.push_str(mut out, "finished"),
+        }
+    }
+}
+
+impl Choice for UnseenWhat {
+    fn knows(tag: str) -> bool {
+        match tag {
+            "output" | "bell" | "finished" => true,
+            _ => false,
+        }
+    }
+}
+
+/// One permission.
+@derive(Copy, Eq, Show)
+pub enum Verb {
+    /// See that something exists.
+    Inventory,
+    /// See what it shows.
+    Observe,
+    /// Make things.
+    Create,
+    /// Attach to it.
+    Bind,
+    /// Type into it.
+    Input,
+    /// Signal it.
+    Signal,
+    /// Name and move it.
+    Organize,
+    /// End it.
+    Terminate,
+}
+
+impl Part for Verb {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let t = tagged(n, "Verb")?
+        match t.tag {
+            "inventory" => { t.alone()?; .Inventory },
+            "observe" => { t.alone()?; .Observe },
+            "create" => { t.alone()?; .Create },
+            "bind" => { t.alone()?; .Bind },
+            "input" => { t.alone()?; .Input },
+            "signal" => { t.alone()?; .Signal },
+            "organize" => { t.alone()?; .Organize },
+            "terminate" => { t.alone()?; .Terminate },
+            _ => fail t.unknown(),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        match x {
+            .Inventory => std.json.push_str(mut out, "inventory"),
+            .Observe => std.json.push_str(mut out, "observe"),
+            .Create => std.json.push_str(mut out, "create"),
+            .Bind => std.json.push_str(mut out, "bind"),
+            .Input => std.json.push_str(mut out, "input"),
+            .Signal => std.json.push_str(mut out, "signal"),
+            .Organize => std.json.push_str(mut out, "organize"),
+            .Terminate => std.json.push_str(mut out, "terminate"),
+        }
+    }
+}
+
+impl Choice for Verb {
+    fn knows(tag: str) -> bool {
+        match tag {
+            "inventory" | "observe" | "create" | "bind" | "input" | "signal" | "organize" | "terminate" => true,
+            _ => false,
+        }
+    }
+}
+
+/// A session's `view` number.
+@derive(Eq)
+pub struct ViewAt {
+    /// The session.
+    pub session: SessionKey,
+    /// The number.
+    pub r#view: u64,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for ViewAt {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "ViewAt")?
+        ViewAt {
+            session: o.must("session", mut r)?,
+            r#view: o.must("view", mut r)?,
+            extra: o.odd(["session", "view"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "session", x.session)
+        member(mut out, "view", x.r#view)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// What to do with a message to something busy.
+@derive(Copy, Eq, Show)
+pub enum WhenBusy {
+    /// Hold it until it is free.
+    Queue,
+    /// Give it now, to change what it is doing.
+    Steer,
+    /// Refuse it.
+    Refuse,
+}
+
+impl Part for WhenBusy {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let t = tagged(n, "WhenBusy")?
+        match t.tag {
+            "queue" => { t.alone()?; .Queue },
+            "steer" => { t.alone()?; .Steer },
+            "refuse" => { t.alone()?; .Refuse },
+            _ => fail t.unknown(),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        match x {
+            .Queue => std.json.push_str(mut out, "queue"),
+            .Steer => std.json.push_str(mut out, "steer"),
+            .Refuse => std.json.push_str(mut out, "refuse"),
+        }
+    }
+}
+
+impl Choice for WhenBusy {
+    fn knows(tag: str) -> bool {
+        match tag {
+            "queue" | "steer" | "refuse" => true,
+            _ => false,
+        }
+    }
+}
+
+/// Why no tab holds a block.
+@derive(Eq)
+pub enum Why {
+    /// Opened without a place.
+    NotPlaced,
+    /// Someone took it off screen.
+    Hidden,
+    /// Its flavor has nothing to show.
+    NoView,
+    /// Drawn inside another block's spot.
+    ShownWith(WhyShownWith),
+    /// A floating block owned by one client. It closes with that client.
+    Popup(WhyPopup),
+    /// Opened from another host, which holds its place.
+    ShownOn(WhyShownOn),
+}
+
+impl Part for Why {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let t = tagged(n, "Why")?
+        match t.tag {
+            "not_placed" => { t.alone()?; .NotPlaced },
+            "hidden" => { t.alone()?; .Hidden },
+            "no_view" => { t.alone()?; .NoView },
+            "shown_with" => .ShownWith(t.inside(mut r)?),
+            "popup" => .Popup(t.inside(mut r)?),
+            "shown_on" => .ShownOn(t.inside(mut r)?),
+            _ => fail t.unknown(),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        match x {
+            .NotPlaced => std.json.push_str(mut out, "not_placed"),
+            .Hidden => std.json.push_str(mut out, "hidden"),
+            .NoView => std.json.push_str(mut out, "no_view"),
+            .ShownWith(v) => choice(mut out, "shown_with", v),
+            .Popup(v) => choice(mut out, "popup", v),
+            .ShownOn(v) => choice(mut out, "shown_on", v),
+        }
+    }
+}
+
+impl Choice for Why {
+    fn knows(tag: str) -> bool {
+        match tag {
+            "not_placed" | "hidden" | "no_view" | "shown_with" | "popup" | "shown_on" => true,
+            _ => false,
+        }
+    }
+}
+
+/// What is in `Why.ShownWith`.
+@derive(Eq)
+pub struct WhyShownWith {
+    /// That block.
+    pub block: BlockKey,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for WhyShownWith {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "WhyShownWith")?
+        WhyShownWith {
+            block: o.must("block", mut r)?,
+            extra: o.odd(["block"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "block", x.block)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// What is in `Why.Popup`.
+@derive(Eq)
+pub struct WhyPopup {
+    /// The client: `HELLO_OK.client` in decimal. A server refuses any but
+    /// the sender's own.
+    pub client: str,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for WhyPopup {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "WhyPopup")?
+        WhyPopup {
+            client: o.must("client", mut r)?,
+            extra: o.odd(["client"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "client", x.client)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// What is in `Why.ShownOn`.
+@derive(Eq)
+pub struct WhyShownOn {
+    /// That host.
+    pub host: HostKey,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for WhyShownOn {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "WhyShownOn")?
+        WhyShownOn {
+            host: o.must("host", mut r)?,
+            extra: o.odd(["host"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "host", x.host)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}

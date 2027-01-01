@@ -1,0 +1,70 @@
+/// Frames damaged at random: what is read says the same again, and nothing stops the program.
+namespace wire
+
+/// xorshift64*, as in `fuzz.rs`.
+@derive(Copy)
+priv struct Random { state: u64 }
+
+pub fn Random.below(mut r: Random, n: u64) -> u64 {
+    r.state = r.state ^ (r.state >> 12)
+    r.state = r.state ^ (r.state << 25)
+    r.state = r.state ^ (r.state >> 27)
+    (std.u64.wrapping_mul(r.state, 0x2545_F491_4F6C_DD1D) >> 33) % std.num.max(n, 1)
+}
+
+pub fn Random.byte(mut r: Random) -> u8 { r.below(256).to_u8() }
+
+/// One change to a message. The framing stays right most of the time, or nothing past it would ever be reached.
+priv fn damaged(mut r: Random, all: Vec<Sample>, one: Sample) -> Vec<u8> fails { std.NotFound } {
+    let fields = one.fields.clone()
+    let byte = if r.below(40) == 0 { r.byte() } else { one.byte }
+    if fields.is_empty() { return build(byte, [(1, [1, 2, 3, r.byte()])]) }
+    let at = r.below(fields.len())
+    match r.below(9) {
+        0 => { let _ = fields.remove(at)? },
+        1 => fields.push(fields[at].clone()),
+        2 => { fields[at].0 = r.below(24) },
+        3 => {
+            let other = r.below(all.len())
+            if !all[other].fields.is_empty() { fields[at].1 = all[other].fields[r.below(all[other].fields.len())].1.clone() }
+        },
+        4 => fields[at].1.truncate(r.below(fields[at].1.len() + 1)),
+        5 => fields[at].1.insert(r.below(fields[at].1.len() + 1), r.byte())?,
+        6 | 7 => {
+            for _ in 0..r.below(4) + 1 {
+                if fields[at].1.is_empty() { break }
+                let end = r.below(fields[at].1.len())
+                let bytes: [u8; 4] = [r.byte(), '"', '{', '0']
+                fields[at].1[end] = bytes[r.below(4)]
+            }
+        },
+        _ => {
+            let raw = build(byte, fields)
+            let end = r.below(raw.len())
+            raw[end] = r.byte()
+            return raw
+        },
+    }
+    build(byte, fields)
+}
+
+test "damaged frames are read the same twice or refused" {
+    let all = provide { std.sys.Host } { samples()? }
+    let r = Random { state: 0x9E37_79B9_7F4A_7C15 }
+    let (rounds, read): (u64, u64) = (20_000, 0)
+    for _ in 0..rounds {
+        let one = r.below(all.len())
+        let frame = damaged(mut r, all, all[one])?
+        let _: Option<Option<Version>> = try offered_version(frame)
+        match again(all[one].is_up, frame)? {
+            .Ok(back) => {
+                read += 1
+                assert again(all[one].is_up, back)? == .Ok(back)
+            },
+            // There is an answer only where there is a connection to give it.
+            .Err(u) => { assert !u.ends_connection() || u.answer() is .None },
+        }
+    }
+    // Damage that is always refused would prove nothing.
+    assert read > rounds / 20
+}

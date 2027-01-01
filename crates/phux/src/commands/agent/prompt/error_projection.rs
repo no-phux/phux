@@ -112,7 +112,7 @@ pub(crate) fn failure_details(
             "inspect the pane with `phux agent explain` or `phux snapshot`",
         ),
         PromptError::Transport(err @ AttachError::Io(_)) => {
-            json_err::no_server_error(err, socket_path, name)
+            crate::commands::no_server::no_server_error(err, socket_path, name)
         }
         PromptError::Transport(err) => error(
             json_err::codes::TRANSPORT,

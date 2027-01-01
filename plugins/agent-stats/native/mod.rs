@@ -300,7 +300,14 @@ pub(crate) fn run(publish: bool, socket: Option<PathBuf>) -> ExitCode {
     match rt.block_on(published::read(&socket, &[STATS_KEY])) {
         Ok(values) if values.iter().any(Option::is_some) => {}
         Ok(_) => state = State::default(),
-        Err(err) => return json_err::report_no_server(false, &err, &socket, "agent stats"),
+        Err(err) => {
+            return crate::commands::no_server::report_no_server(
+                false,
+                &err,
+                &socket,
+                "agent stats",
+            );
+        }
     }
     state.apply(event, now_ms);
     let bytes = state.bounded_document(now_ms);
@@ -321,7 +328,7 @@ pub(crate) fn run(publish: bool, socket: Option<PathBuf>) -> ExitCode {
             json_err::emit(false, &err, 1)
         }
         Err(NotKept::Unreachable(err)) => {
-            json_err::report_no_server(false, &err, &socket, "agent stats")
+            crate::commands::no_server::report_no_server(false, &err, &socket, "agent stats")
         }
     }
 }

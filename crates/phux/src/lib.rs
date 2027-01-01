@@ -311,6 +311,7 @@ fn answered_before_parsing(args: &[std::ffi::OsString]) -> Option<ExitCode> {
 }
 
 fn run_cli() -> ExitCode {
+    commands::around::set(&commands::for_pairing::Phux);
     let raw: Vec<std::ffi::OsString> = argv::argv().to_vec();
     if let Some(code) = answered_before_parsing(&raw[1..]) {
         return code;
