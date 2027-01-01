@@ -582,7 +582,7 @@
           "type": "text"
         },
         {
-          "doc": "The dropped connection whose typing it continues, as in 1.x.",
+          "doc": "`typed_stream` of the connection that this one takes the place of. The server takes nothing more that still comes on that one.",
           "id": 16,
           "name": "typed_resume",
           "required": false,
@@ -3519,7 +3519,7 @@
           "type": "key"
         },
         {
-          "doc": "How many typed `INPUT`s the resumed connection delivered. Absent: not known, and nothing may be typed again.",
+          "doc": "How many typed `INPUT`s came on the connection that `HELLO.typed_resume` named. It is over, and nothing more of it is taken. Absent: not known.",
           "id": 11,
           "name": "typed_resumed",
           "required": false,
@@ -3535,7 +3535,7 @@
           "type": "key"
         },
         {
-          "doc": "This client's number. The server process never gives it to another. A connection that goes on with another's typing (`typed_resumed` is there) keeps that one's number, and with it its place in line for a size and its popups.",
+          "doc": "This client's number. The server process never gives it to another.",
           "id": 13,
           "name": "client",
           "required": true,

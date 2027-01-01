@@ -126,6 +126,11 @@ impl Between {
         self.net.turns(|now| now.slow = slow);
     }
 
+    /// Everything passes again.
+    pub fn is_back(&self) {
+        self.net.turns(|now| (now.up, now.down) = (true, true));
+    }
+
     /// Another network, on which everything passes.
     pub fn changes(&self) {
         self.net.turns(|now| {
@@ -159,12 +164,22 @@ impl Between {
         let passes = net.clone();
         thread::spawn(move || {
             let mut backs = HashMap::new();
+            // What can't pass is lost, unless it arrives late.
+            let mut held: Vec<(u32, Arc<UdpSocket>, Vec<u8>)> = Vec::new();
             let mut bytes = [0; 16384];
             while !passes.now().over {
-                let Ok((len, from)) = front.recv_from(&mut bytes) else {
+                let came = front.recv_from(&mut bytes);
+                let now = passes.now();
+                if now.old == Old::Late {
+                    for (which, back, bytes) in std::mem::take(&mut held) {
+                        if now.is(which) {
+                            send(&back, &bytes);
+                        }
+                    }
+                }
+                let Ok((len, from)) = came else {
                     continue;
                 };
-                let now = passes.now();
                 // One that was open before is not known on another network.
                 let (which, back) = backs.entry(from).or_insert_with(|| {
                     let back = Arc::new(UdpSocket::bind("127.0.0.1:0").unwrap());
@@ -174,8 +189,10 @@ impl Between {
                     thread::spawn(move || answers(&passes, now.which, &down, &front, from));
                     (now.which, back)
                 });
-                if now.is(*which) && now.up {
-                    drop(back.send(&bytes[..len]));
+                if now.is(*which) && now.passes(*which, now.up) {
+                    send(back, &bytes[..len]);
+                } else {
+                    held.push((*which, back.clone(), bytes[..len].to_vec()));
                 }
             }
         });
@@ -212,12 +229,18 @@ impl Between {
     }
 }
 
+fn send(to: &UdpSocket, bytes: &[u8]) {
+    drop(to.send(bytes));
+}
+
 fn answers(net: &Net, which: u32, from: &UdpSocket, front: &UdpSocket, to: SocketAddr) {
     let mut bytes = [0; 16384];
     while net.now().is(which) {
-        if let Ok(len) = from.recv(&mut bytes)
-            && net.now().down
-        {
+        let Ok(len) = from.recv(&mut bytes) else {
+            continue;
+        };
+        let now = net.now();
+        if now.passes(which, now.down) {
             drop(front.send_to(&bytes[..len], to));
         }
     }

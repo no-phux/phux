@@ -257,6 +257,11 @@ impl Phone {
     }
 
     fn opens_block(&mut self, key: BlockKey) -> Result<Block, Box<dyn Error>> {
+        self.opens_to(key, true)
+    }
+
+    /// Open a block to look at it only, or to type into the view as well.
+    fn opens_to(&mut self, key: BlockKey, looks: bool) -> Result<Block, Box<dyn Error>> {
         let State::Here(welcome) = self.is("it", |state| matches!(state, State::Here(_))) else {
             return Err("it is not here".into());
         };
@@ -275,7 +280,7 @@ impl Phone {
             after_log: None,
             after_run: None,
             after: None,
-            only_looks: Some(true),
+            only_looks: looks.then_some(true),
             scale: None,
             gives_way: None,
             up: None,
