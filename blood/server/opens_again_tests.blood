@@ -35,3 +35,18 @@ test "only a person takes the keyboard from a person" {
         }
     }
 }
+
+test "who had the keyboard with the server before is a person only if that is said" {
+    let b = new_bench()?
+    let block = b.block(b.ours)?
+    let person = b.owner()
+    if b.h.at(person) is .Some(i) { b.h.take_lease(block, i, .Some(60_000)) }
+    let was = b.h.leases.texts()[0]
+    assert was.contains("\"kind\":\"human\"")
+    for (kind, is_person) in [("\"kind\":\"human\"", true), ("\"kind\":\"agent\"", false), ("\"kind\":\"robot\"", false), ("\"kind\":null", false), ("\"kinds\":\"human\"", false)] {
+        b.h.leases.forget(block)
+        b.h.leases_again(std.json.Value.parse(was.replace("\"kind\":\"human\"", kind)) ?? { assert false; return })
+        let .Some(now) = b.h.leases.all.get_cloned(block) else { assert false; return }
+        assert now.is_person == is_person
+    }
+}
