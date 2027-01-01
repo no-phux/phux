@@ -92,16 +92,16 @@ pub enum List { Actions, Keys }
 pub fn look(given: Option<str>, list: List, mut out: phux.Out) -> u8 needs { phux.Io, lua.Library } {
     let l = loaded(given, mut out) ?? { return 2 }
     if l.is_ok() { match list { .Actions => actions(l, mut out), .Keys => keymap(l, mut out) }; return 0 }
-    for n in l.notes { if n.level == "error" { out.error("${n.place_in(l.path)}: ${n.message}") } }
-    if l.error is .Some(why) { out.error(whole(l.path, why)) }
+    for n in l.notes { if n.level == "error" { out.say(.Error, "${n.place_in(l.path)}: ${n.message}") } }
+    if l.error is .Some(why) { out.say(.Error, whole(l.path, why)) }
     1
 }
 
 priv fn loaded(given: Option<str>, mut out: phux.Out) -> Option<Loaded> needs { phux.Io, lua.Library } {
     let path = match try file_of(given) {
         .Ok(.Some(path)) => path,
-        .Ok(.None) => { out.error(NO_FILE); return .None },
-        .Err(e) => { out.error(e.text()); return .None },
+        .Ok(.None) => { out.say(.Error, NO_FILE); return .None },
+        .Err(e) => { out.say(.Error, e.text()); return .None },
     }
     .Some(inspect(path, out.json))
 }

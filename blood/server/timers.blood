@@ -55,7 +55,7 @@ pub fn Host.until(h: Host) -> Option<u64> {
     let next: Option<u64> = .None
     for one in h.timers { next = .Some(std.num.min(next ?? one.at, one.at)) }
     if h.guests_until() is .Some(at) { next = .Some(std.num.min(next ?? at, at)) }
-    if h.is_busy() { return next }
+    if h.is_busy() || h.upgrading.withholds { return next }
     h.m.closes.for_each { _k, close =>
         // One that could not end is tried again after a while.
         let left = std.num.max(close.until.n.saturating_sub(h.at.n) * MS, if h.closes_again > h.now { h.closes_again - h.now } else { 0 })
@@ -86,8 +86,8 @@ pub fn Host.step(mut h: Host) {
             .Answer(operation) => h.answer_is_late(operation),
             .Approval(id) => h.approval_expired(id),
             .Listens(number) => h.answer_listeners(.Some(number)),
-            .Who(number) => { h.who.is_mute = h.who.starts; h.everybody_is(number, WhoIsPaired {}) },
-            .Opens => h.who.opens = true,
+            .Who(number) => h.who_is_late(number),
+            .Opens => h.opens_anyway(),
             .Call(number) => h.call_is_lost(number),
             .Clipboard(number) => h.clipboard_late(number),
             .Counts => h.counts_again(),
@@ -102,7 +102,8 @@ pub fn Host.step(mut h: Host) {
             .Leaves => h.leaves_over(),
         }
     }
-    if h.is_busy() || h.closes_again > now { return }
+    // What is on its way to the next server is closed by that one, which would miss it otherwise.
+    if h.is_busy() || h.upgrading.withholds || h.closes_again > now { return }
     let over: Vec<wire.OperationId> = []
     h.m.closes.for_each { _k, close => if close.until.n <= h.at.n { over.push(close.close) } }
     if over.is_empty() { return }

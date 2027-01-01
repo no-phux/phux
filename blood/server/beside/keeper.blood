@@ -18,6 +18,11 @@ pub enum Tell {
     End(wire.CreatorName),
     /// The process before this one started it, which was this one too.
     Had(wire.CreatorName, i32),
+    /// Somebody looks at a conversation, wants something of its agent, took what was said of it, or looks no more.
+    TalkBegins(Reads),
+    TalkWants(u64, agents.TalkWish),
+    TalkTook(u64),
+    TalkEnds(u64),
     /// A terminal has begun, and gets its place.
     Scope(wire.ProcIdentity),
     /// Another server takes over: everything ends that the next one starts again.
@@ -40,6 +45,11 @@ pub enum Say {
     /// Everything has ended that had to. These go on.
     Rests(Vec<(wire.CreatorName, i32)>),
     Note(str),
+    /// Who reads conversations now.
+    Talkers(Vec<Talker>),
+    TalkSays(u64, Vec<agents.TalkNews>),
+    /// Nothing more comes of it.
+    TalkOver(u64),
     /// The programs that were looked for and are there. None: the shell did not say.
     Found(Option<Vec<str>>),
 }
@@ -78,6 +88,7 @@ pub linear struct Keeper {
     /// Those that were needed once the next server had been told who goes along. It starts them itself.
     late: Vec<wire.CreatorName> = [],
     searches: Vec<Searching> = [],
+    readings: Vec<TalkRun> = [],
     scopes: Vec<Scope> = [],
     unscoped: Vec<wire.ProcIdentity> = [],
     /// The name that the person logs in with, once it was asked for.
@@ -124,6 +135,10 @@ pub fn Keeper.told(mut k: Keeper, move what: Tell) needs { Keeps } {
         .Start(name) => match k.mode { .Goes | .Pauses => k.start_creator(name), .Rests => k.late.push(name.clone()), .Stops => {} },
         .End(name) => if k.creators.find({ c => c.0 == name }) is .Some(c) { k.runs.stop(c.1, ENDS_NS, now) },
         .Had(name, pid) => if k.runs.take_up(pid) is .Some(n) { k.creators.push((name, n)) },
+        .TalkBegins(what) => if k.mode is .Goes { k.begin_talk(what, now) } else { k.says.push(.TalkOver(what.number)) },
+        .TalkWants(number, wish) => k.talk_wants(number, wish),
+        .TalkTook(number) => k.talk_was_taken(number),
+        .TalkEnds(number) => k.end_talk(number, .None, now),
         .Scope(proc) => k.scope(proc),
         .Pause => if k.mode is .Goes { k.mode = .Pauses; k.end_all(PAUSES_NS, now) },
         .Resume => if !(k.mode is .Stops) { k.mode = .Goes; k.reports_at = now; for name in std.mem.take(mut k.late) { k.start_creator(name) } },
@@ -155,11 +170,13 @@ priv fn Keeper.follow(mut k: Keeper, c: config.Config, now: u64) needs { Keeps }
     k.report.follows(k.plan.source)
     k.settles = .Some(k.report.requested)
     k.says.push(.Offers(k.plan.offers.clone(), !k.plan.hooks.is_empty()))
+    k.keep_talkers(now)
     k.reports_at = now
 }
 
 priv fn Keeper.end_all(mut k: Keeper, within: u64, now: u64) needs { Keeps } {
     for i in 0..k.slots.len() { k.end_slot(i, within, now) }
+    k.end_talks(now)
     k.heard = []
     for h in k.hooks { k.runs.stop(h.n, 0, now) }
     for s in k.searches { k.runs.stop(s.n, 0, now) }
@@ -176,6 +193,7 @@ pub fn Keeper.step(mut k: Keeper) needs { Keeps } {
     k.slots.retain { s => !s.ends || s.run is .Some(_) }
     if k.mode is .Goes && !k.has_orphans { k.start_lasting(now) }
     k.run_hooks()
+    k.step_talks(now)
     k.hurry_searches(now)
     k.run_scopes()
     if k.mode is .Pauses && !k.is_ending() && k.hooks.is_empty() && k.searches.is_empty() && k.scopes.is_empty() { k.rests() }
@@ -195,6 +213,7 @@ priv fn Keeper.is_over_with(mut k: Keeper, move one: Over) needs { Keeps } {
     if k.slots.find_index({ s => s.run == Option.Some(one.n) }) is .Some(i) { return k.slot_over(i, one) }
     if k.hooks.find_index({ h => h.n == one.n }) is .Some(i) { return k.hook_over(i, move one) }
     if k.searches.find_index({ s => s.n == one.n }) is .Some(i) { return k.searched(i, one) }
+    if k.talker_over(one, std.sys.Clock.now()) { return }
     if k.scopes.find_index({ s => s.n == one.n }) is .Some(i) { return k.scoped(i, one) }
     if k.creators.find_index({ c => c.1 == one.n }) is .Some(i) {
         let (name, _) = k.creators.remove(i) ?? { return }
@@ -204,7 +223,7 @@ priv fn Keeper.is_over_with(mut k: Keeper, move one: Over) needs { Keeps } {
 
 /// When something is due next.
 pub fn Keeper.until(k: Keeper, now: u64) -> u64 {
-    let at = k.reports_at
+    let at = std.num.min(k.reports_at, k.talks_until())
     if k.has_orphans { at = std.num.min(at, now + PEEKS_NS) }
     for s in k.searches { at = std.num.min(at, std.num.max(s.until, now + PEEKS_NS)) }
     for s in k.scopes { at = std.num.min(at, std.num.max(s.until, now + PEEKS_NS)) }
@@ -218,7 +237,8 @@ pub fn reason_not(no: terminal.NotStarted) -> str {
 }
 
 pub fn Keeper.close(move k: Keeper) needs { Keeps } {
-    let Keeper { runs, .. } = move k
+    let Keeper { runs, readings, .. } = move k
+    for r in move readings { (move r).close(mut runs) }
     (move runs).close()
 }
 

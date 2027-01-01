@@ -66,7 +66,7 @@ pub struct Killed {
 pub fn run(c: Kill, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
     if c.server { return server(c, mut out)? }
     let .Some(typed) = c.target else {
-        fail phux.misused("kill needs a target: a session name, a pane like @3, or --server", "`phux ls` lists the sessions and panes")
+        fail phux.refused("usage_error", "kill needs a target: a session name, a pane like @3, or --server", "`phux ls` lists the sessions and panes", 2)
     }
     let (l, target) = phux.link.to_change(mut out, typed, c.remote)?
     if phux.link.read(target)? is .Tag(_) { return tagged(mut l, c, target, mut out)? }
@@ -103,8 +103,8 @@ priv fn told(l: phux.link.Link, target: str, members: Option<u64>, mut out: phux
 
 priv fn server(c: Kill, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
     if c.remote.remote is .Some(_) {
-        fail phux.misused("`kill --server` is local-socket only: no server is ended from another computer",
-            "`ssh HOST phux kill --server` ends it there; `phux kill --remote HOST NAME` ends a session")
+        fail phux.refused("usage_error", "`kill --server` is local-socket only: no server is ended from another computer",
+            "`ssh HOST phux kill --server` ends it there; `phux kill --remote HOST NAME` ends a session", 2)
     }
     phux.stop.stopped(mut out)?
 }

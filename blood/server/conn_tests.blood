@@ -187,6 +187,9 @@ test "who leaves or is cut with something left for it keeps nobody busy" {
             if how == 1 { host.clients[host.at(id) ?? 9].is_cut = true }
             if how == 2 { host.clients[host.at(id) ?? 9].out.is_lost = true }
             conns[0].take_from(mut host, NOW)
+            // Who reads nothing has no time to read the last.
+            assert conns[0].gone == (how == 2)
+            if conns[0].gone { continue }
             // The socket took what there was, and the other end reads no more.
             conns[0].tx.clear()
             assert host.has_for(id) && conns[0].waits() == 0

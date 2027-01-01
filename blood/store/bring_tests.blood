@@ -1,0 +1,19 @@
+namespace store
+
+test "what 1.x had takes the place of a store, and that one is kept" {
+    provide { std.sys.Host, std.os.Libc, Sqlite, Disk } {
+        let Folder { dir, path } = move new_place()?
+        defer dir.close_quiet()
+        { let store = Store.create(path, empty_seed(), NOW)?; defer store.close() }
+        let (temp, _) = split(path)
+        let old = empty_seed()
+        old.rows.host = wire.HostKey { hi: 7, lo: 9 }
+        old.migrated_from = .Some("v1.sqlite3")
+        let kept = bring_old(path, old, temp, NOW)?
+        assert !kept.is_empty() && is_there(kept[0])
+        assert !names_in(temp)?.any({ name => name.starts_with(OLD_COPY) })
+        let (store, read) = (move Store.open(path, NOW)?).apart()
+        defer store.close()
+        assert read.rows.host == wire.HostKey { hi: 7, lo: 9 }
+    }
+}

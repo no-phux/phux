@@ -3,7 +3,10 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+use phux_client::upgrade::UpgradeAck;
+
 use super::{ListenerQueryError, live_listeners, no_live_server};
+use crate::commands::around::around;
 use crate::commands::listening::{Listening, listening};
 
 /// How long to wait for the restarted server to answer, and then for an
@@ -23,16 +26,9 @@ pub(crate) fn rebind_server(socket: &Path) -> Result<(), String> {
     let runtime = crate::commands::build_cli_runtime()
         .map_err(|err| format!("could not build a runtime to wait for the server: {err}"))?;
     let before = ask(&runtime, socket).ok().and_then(|answer| answer.server);
-    let outcome = crate::commands::upgrade::LiveUpgrade::new(socket, false)
-        .and_then(|mut env| crate::commands::upgrade::request_with_retry(&mut env));
-    match outcome {
-        Ok(crate::commands::upgrade::UpgradeAck::Upgrading) => {
-            wait_for_rebind(&runtime, socket, before.as_deref())
-        }
-        Ok(
-            crate::commands::upgrade::UpgradeAck::Refused(message)
-            | crate::commands::upgrade::UpgradeAck::Unexpected(message),
-        ) => Err(format!(
+    match around().upgrades(socket) {
+        Ok(UpgradeAck::Upgrading) => wait_for_rebind(&runtime, socket, before.as_deref()),
+        Ok(UpgradeAck::Refused(message) | UpgradeAck::Unexpected(message)) => Err(format!(
             "could not restart the server to bind a listener: {message}"
         )),
         Err(err) => Err(format!(

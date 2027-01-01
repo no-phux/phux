@@ -14,13 +14,15 @@ pub enum Chore {
     /// For the call with this number.
     Read(u32, Piece),
     /// Whether this program can be run, and go on with what is in that file, if one is named.
-    Try { program: str, left: str },
+    Try { program: str, left: str, at: str },
     /// Reads the settings of this file again.
     Reread(str),
+    /// Reads what the server of phux 1.x with this store had.
+    Old(OldPlace),
 }
 
 /// What became of one.
-pub enum Fetched { Piece(u32, Result<wire.Opaque, edge.No>), Tried(Result<(), str>), Settings(Result<config.Config, Refused>), Found(For, Result<machine.Said, machine.Unsaid>), Shared(u64, share.Did), Port(PortDid) }
+pub enum Fetched { Piece(u32, Result<wire.Opaque, edge.No>), Tried(Result<(), str>), Settings(Result<config.Config, Refused>), Found(For, Result<machine.Said, machine.Unsaid>), Shared(u64, share.Did), Port(PortDid), Note(str), Old(Result<Option<Arrived>, Refused>) }
 
 /// Who something is found out for.
 @derive(Copy, Eq)
@@ -43,6 +45,9 @@ pub struct Files {
     priv looks: std.sync.Channel<(For, machine.Look)>,
     /// What is done one after the other.
     priv turns: std.sync.Channel<(For, machine.Look)>,
+    /// What is kept of terminals: the newest of each, and a word for each that waits.
+    priv lines: std.sync.Mutex<Vec<LinesFile>>,
+    priv due: std.sync.Channel<()>,
     /// What is done in the folders that are shared.
     priv shares: std.sync.Channel<ToShare>,
     /// What waits for other computers. It holds up no upgrade: nothing keeps such a thread from ending.
@@ -66,7 +71,7 @@ pub struct Files {
 
 pub fn Files.new(phux: str = "") -> Files {
     Files {
-        reads: std.sync.Channel.unbounded(), tries: std.sync.Channel.unbounded(), rules: std.sync.Channel.unbounded(), looks: std.sync.Channel.unbounded(), turns: std.sync.Channel.unbounded(), shares: std.sync.Channel.unbounded(), ports: std.sync.Channel.unbounded(), dialing: std.sync.Atomic.new(0), phux: phux.clone(), known: machine.Known.new(), read: std.sync.Channel.unbounded(),
+        reads: std.sync.Channel.unbounded(), tries: std.sync.Channel.unbounded(), rules: std.sync.Channel.unbounded(), looks: std.sync.Channel.unbounded(), turns: std.sync.Channel.unbounded(), lines: std.sync.Mutex.new([]), due: std.sync.Channel.unbounded(), shares: std.sync.Channel.unbounded(), ports: std.sync.Channel.unbounded(), dialing: std.sync.Atomic.new(0), phux: phux.clone(), known: machine.Known.new(), read: std.sync.Channel.unbounded(),
         wakes: std.sync.Mutex.new([]), writing: std.sync.Atomic.new(0), busy: std.sync.Atomic.new(0), rests: std.sync.Atomic.new(false), doing: std.sync.Mutex.new([]),
     }
 }
@@ -85,13 +90,19 @@ pub fn Files.did(f: Files, of: std.sync.Atomic<u64>) {
 
 pub fn Files.give(f: Files, move chore: Chore) {
     let _ = f.busy.fetch_add(1, .AcqRel)
-    let sent = match chore { .Read(_, _) => f.reads.send(move chore), .Try { .. } => f.tries.send(move chore), .Reread(_) => f.rules.send(move chore) }
+    let sent = match chore { .Read(_, _) | .Old(_) => f.reads.send(move chore), .Try { .. } => f.tries.send(move chore), .Reread(_) => f.rules.send(move chore) }
     if sent.is_err() { f.did(f.busy) }
 }
 
 pub fn Files.take(f: Files) -> Option<Fetched> { if f.read.try_recv() is .Ok(one) { .Some(one) } else { .None } }
 
-pub bundle Chores = { std.sys.Clock, std.sys.Fs, std.os.Libc, std.sys.Process, machine.Helpers }
+/// What a 1.x server had, before there is a loop. One that hangs is left alone.
+pub fn Files.reads_old(f: Files, move at: OldPlace, within_ns: u64) -> Option<Arrived> fails { Refused } {
+    f.give(.Old(move at))
+    if f.read.recv_timeout(within_ns) is .Ok(.Old(said)) { said? } else { fail refused("reading the 1.x store took too long") }
+}
+
+pub bundle Chores = { std.sys.Fs, std.os.Libc, std.sys.Process, machine.Helpers, store.Io, Bsd }
 
 /// So many files are read at once, as in Rust. More wait until one is done.
 pub const READERS: u64 = 8
@@ -107,7 +118,8 @@ priv fn Files.does(f: Files, from: std.sync.Channel<Chore>) needs { Chores } {
         let rests = f.rests.load(.Acquire)
         match chore {
             .Read(number, piece) => { let _ = f.read.send(.Piece(number, if rests { .Err(failed_as(.Failed, NOT_NOW)) } else { f.at(piece.path, READ_NS, { => try piece_of(piece) }) })) },
-            .Try { program, left } => { let _ = f.read.send(.Tried(if rests { .Err(NOT_NOW) } else { match try tried(program, left) { .Ok(_) => .Ok(()), .Err(no) => .Err(no.why) } })) },
+            .Try { program, left, at } => { let _ = f.read.send(.Tried(if rests { .Err(NOT_NOW) } else { match try tried(program, left, at) { .Ok(_) => .Ok(()), .Err(no) => .Err(no.why) } })) },
+            .Old(at) => { let _ = f.read.send(.Old(try read_arrived(at))) },
             .Reread(path) => { let _ = f.read.send(.Settings(f.at(path, READ_NS, { => try read_rules(path) }))) },
         }
         f.did(f.busy)
@@ -125,13 +137,13 @@ pub fn Files.at<T>(f: Files, place: str, within_ns: u64, does: || -> T) -> T nee
     out
 }
 
-priv fn Files.enters(f: Files, place: str, within_ns: u64) -> u64 needs { std.sys.Clock } {
+pub fn Files.enters(f: Files, place: str, within_ns: u64) -> u64 needs { std.sys.Clock } {
     let since = std.sys.Clock.now()
     f.doing.with { all => all.push(Visit { place: place.clone(), since, late_at: since + within_ns }) }
     since
 }
 
-priv fn Files.leaves(f: Files, place: str, since: u64) {
+pub fn Files.leaves(f: Files, place: str, since: u64) {
     f.doing.with { all => if (all.find_index { one => one.since == since && one.place == place }) is .Some(i) { let _ = all.remove(i) ?? { return } } }
 }
 
@@ -169,56 +181,41 @@ priv fn Files.finds(f: Files, from: std.sync.Channel<(For, machine.Look)>, count
     }
 }
 
-/// So many threads work in shared folders. One share has five of them at most, four that read and one that changes, so
-/// one folder that hangs holds up no other. Four that hang do: then all threads but one wait for them.
-pub const SHARERS: u64 = 16
-
-/// The end waits longer for what is written.
-priv fn Files.did_share(f: Files, writes: bool) { if writes { f.did(f.writing) } else { f.did(f.busy) } }
-
-pub fn Files.share(f: Files, move one: ToShare) {
-    let writes = one.work.writes()
-    let _ = if writes { f.writing.fetch_add(1, .AcqRel) } else { f.busy.fetch_add(1, .AcqRel) }
-    if f.shares.send(move one).is_err() { f.did_share(writes) }
-}
-
-/// One of these threads.
-pub fn Files.works_in_shares(f: Files) needs { Chores, share.Renames } {
-    loop {
-        let ToShare { id, place, work } = f.shares.recv() ?? { return }
-        let writes = work.writes()
-        let rests: Option<str> = if f.rests.load(.Acquire) { .Some(NOT_NOW) } else { .None }
-        let since = f.enters(place, READ_NS)
-        let did = (move work).does(rests, std.time.wall_ns().to_u64() / 1_000_000)
-        f.leaves(place, since)
-        let _ = f.read.send(.Shared(id, move did))
-        f.did_share(writes)
-    }
-}
-
-/// So many connections are made at once. More wait, for ten seconds at most.
-pub const DIALERS: u64 = 16
-
-pub fn Files.forward(f: Files, move one: PortWork) {
-    let _ = f.dialing.fetch_add(1, .AcqRel)
-    if f.ports.send(move one).is_err() { f.did(f.dialing) }
-}
-
-/// One of these threads.
-pub fn Files.dials(f: Files) needs { Dials } {
-    loop {
-        let did: PortDid = match f.ports.recv() ?? { return } {
-            .Dial(id, to) => .Dialed(id, match try to.dial(f.phux) { .Ok(fd) => .Ok(std.os.into_raw(move fd)), .Err(no) => .Err(no.why) }),
-            .Ask(id, ip) => .Asked(id, match try may_come(f.phux, ip) { .Ok(_) => .Ok(()), .Err(no) => .Err(no.why) }),
-            .Listen(id, all, port) => .Bound(id, match try listens_at(all, port, f.phux) { .Ok(at) => .Ok(at), .Err(no) => .Err(no.why) }),
+/// These are written in any case, also while the server ends. One that still waits gives its place to the newer one.
+pub fn Files.keep_lines(f: Files, move all: Vec<LinesFile>) {
+    for one in move all {
+        let path = one.path.clone()
+        let waited = f.lines.with { waits =>
+            let at = waits.find_index { other => other.path == path }
+            if at is .Some(i) { waits[i] = move one } else { waits.push(move one) }
+            at is .Some(_)
         }
-        let _ = f.read.send(.Port(move did))
-        f.did(f.dialing)
+        if waited { continue }
+        let _ = f.writing.fetch_add(1, .AcqRel)
+        if f.due.send(()).is_err() { f.did(f.writing) }
     }
 }
 
-/// Whether one still waits for another computer.
-pub fn Files.is_dialing(f: Files) -> bool { f.dialing.load(.Acquire) > 0 }
+priv fn first_of(mut all: Vec<LinesFile>) -> Option<LinesFile> { .Some(all.remove(0) ?? { return .None }) }
+
+/// The one thread for them. It says once that a file can't be written, until it can be again.
+pub fn Files.writes_lines(f: Files) needs { std.sys.Fs } {
+    let failing: Vec<str> = []
+    loop {
+        f.due.recv() ?? { return }
+        if f.lines.with({ waits => first_of(mut waits) }) is .Some(one) {
+            let path = one.path.clone()
+            let did = try (move one).write()
+            let was = failing.contains(path)
+            failing.retain { other => other != path }
+            if did is .Err(no) {
+                if !was { let _ = f.read.send(.Note(no.why.clone())) }
+                failing.push(path)
+            }
+        }
+        f.did(f.writing)
+    }
+}
 
 /// From now on nothing is begun, also nothing of what waits, or everything again.
 pub fn Files.rest(f: Files, rests: bool) needs { machine.Helpers } { f.rests.store(rests, .Release); machine.Helpers.allows(!rests) }
@@ -231,6 +228,7 @@ pub fn Files.finish(f: Files) needs { machine.Helpers } {
     f.rules.close()
     f.looks.close()
     f.turns.close()
+    f.due.close()
     f.shares.close()
     f.ports.close()
     while f.reads.try_recv() is .Ok(_) { f.did(f.busy) }
@@ -276,13 +274,15 @@ pub fn end_helpers() needs { Ending } {
 }
 
 pub fn Files.release(move f: Files) needs { std.os.Libc } {
-    let Files { reads, tries, rules, looks, turns, shares, ports, dialing: _, phux: _, known, read, wakes, writing: _, busy: _, rests: _, doing } = move f
+    let Files { reads, tries, rules, looks, turns, lines, due, shares, ports, dialing: _, phux: _, known, read, wakes, writing: _, busy: _, rests: _, doing } = move f
     let _ = std.sync.Mutex.into_inner(move doing)
     reads.release()
     tries.release()
     rules.release()
     looks.release()
     turns.release()
+    let _ = std.sync.Mutex.into_inner(move lines)
+    due.release()
     shares.release()
     ports.release()
     known.release()
@@ -329,7 +329,7 @@ priv fn digest_of(fd: std.os.Fd) -> [u8; 32] needs { std.sys.Fs } fails { edge.N
 }
 
 /// It has `--version`, and says there whether it can go on with what it reads.
-priv const TRY: str = "exec \"$$1\" --version </dev/null"
+priv const TRY: str = "\"$$1\" --version </dev/null >/dev/null || exit $$?; PHUX_PROBE_BUILD_KIND=1 exec \"$$1\" --version </dev/null"
 priv const TRY_WITH: str = "PHUX_PROBE_UPGRADE_BLOB=1 exec \"$$1\" --version <\"$$2\""
 pub const CAN_GO_ON: str = "upgrade-blob-readable"
 /// So long a program has to answer.
@@ -345,9 +345,10 @@ priv fn is_too_early(out: machine.Ran) -> bool {
 /// It is asked again for so long at most, if it was too early.
 priv const EARLY_NS: u64 = 1_000_000_000
 
-pub fn tried(program: str, left: str) needs { std.sys.Process, std.sys.Clock, machine.Helpers } fails { Refused } {
+/// Whether `program` could take over. It is started from `at`, if that is another name for the same file.
+pub fn tried(program: str, left: str, at: str = "") needs { std.sys.Process, std.sys.Clock, machine.Helpers } fails { Refused } {
     let c = std.sys.command("/bin/sh")
-    c.args = ["-c", if left.is_empty() { TRY.clone() } else { TRY_WITH.clone() }, "sh", program.clone(), left.clone()]
+    c.args = ["-c", if left.is_empty() { TRY.clone() } else { TRY_WITH.clone() }, "sh", if at.is_empty() { program.clone() } else { at.clone() }, left.clone()]
     c.timeout_ns = TRIES_NS
     let (since, rest) = (std.sys.Clock.now(), 1_000_000u64)
     let out = machine.run_helper(c, MOST_TRIED) catch { why => fail Refused { why: "$program can't be run: ${why}" } }
@@ -358,6 +359,7 @@ pub fn tried(program: str, left: str) needs { std.sys.Process, std.sys.Clock, ma
     }
     if !out.ok { fail Refused { why: "$program can't take over: ${std.text.trim(out.err)}" } }
     if !left.is_empty() && !std.text.from_utf8_lossy(out.out).contains(CAN_GO_ON) { fail Refused { why: "$program does not say that it can take over" } }
+    if left.is_empty() { if place.build_kind().refuses(place.BuildKind.of(std.text.from_utf8_lossy(out.out))) is .Some(why) { fail Refused { why: "$why: $program. To switch deliberately, stop this server and start the other build" } } }
 }
 
 /// The `phux` in the folder of this program.

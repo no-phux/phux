@@ -2,12 +2,38 @@
 
 use std::path::Path;
 
+use super::super::around::around;
 use super::super::enroll::ClientIdentityFiles;
-use super::super::{satellite, service};
+use super::super::satellite;
+
+/// What ensuring `--hub` on this machine's per-user service did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum LocalHub {
+    /// The installed unit (or restore wrapper) already ran with `--hub`.
+    Already,
+    /// `--hub` was inserted; every other byte of the unit was left alone.
+    Patched,
+    /// No unit existed; a hub unit was written and armed, not loaded.
+    Installed,
+    /// The unit could not be made a hub. The satellite is still registered.
+    Skipped(String),
+}
+
+impl LocalHub {
+    /// Stable token for the satellite-enroll JSON document.
+    pub(crate) const fn as_json_str(&self) -> &'static str {
+        match self {
+            Self::Already => "already",
+            Self::Patched => "patched",
+            Self::Installed => "installed",
+            Self::Skipped(_) => "skipped",
+        }
+    }
+}
 
 /// What telling the running local server about a `[[satellites]]` edit did.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum HubReload {
+pub(crate) enum HubReload {
     /// The server confirmed the config-reload doorbell; a running hub has
     /// already re-read `[[satellites]]` (a non-hub server ignores it).
     Signalled,
@@ -56,23 +82,11 @@ impl HubReload {
 /// and leaves every other link and pane alone. A development
 /// build never rings the production server.
 pub(super) fn reload_local_hub() -> HubReload {
-    use super::super::config::{ReloadRingError, ring_config_reload};
-
     let socket_path = phux_config::socket::default_socket_path();
     if let Err(refusal) = phux_config::socket::refuse_dev_on_production(&socket_path) {
         return HubReload::Failed(refusal);
     }
-    let Ok(rt) = super::super::cli_runtime() else {
-        return HubReload::Failed("could not build a runtime".to_owned());
-    };
-    match rt.block_on(ring_config_reload(&socket_path)) {
-        Ok(_) => HubReload::Signalled,
-        Err(ReloadRingError::NoServer(err)) if err.is_no_server() => HubReload::NoServer,
-        Err(ReloadRingError::NoServer(err)) => HubReload::Failed(err.to_string()),
-        Err(ReloadRingError::Unconfirmed(refusal) | ReloadRingError::Refused(refusal)) => {
-            HubReload::Failed(refusal)
-        }
-    }
+    around().reloads(&socket_path)
 }
 
 /// The hub here may present the pair of a remote, too. Give it the `fresh` one
@@ -103,22 +117,22 @@ pub(super) fn give_hub(old: Option<&Path>, fresh: &ClientIdentityFiles) {
     }
 }
 
-pub(super) fn report_local_hub(hub: Option<&service::LocalHub>, reload: Option<&HubReload>) {
+pub(super) fn report_local_hub(hub: Option<&LocalHub>, reload: Option<&HubReload>) {
     if let Some(reload) = reload {
         outln!("  {}", reload.describe());
     }
     match hub {
-        Some(service::LocalHub::Already) => {
+        Some(LocalHub::Already) => {
             outln!("  local hub service already runs with --hub");
         }
-        Some(service::LocalHub::Patched) => {
+        Some(LocalHub::Patched) => {
             outln!("  local hub service: --hub added; existing listeners kept");
             outln!("  a server already running without --hub dials it after its next restart");
         }
-        Some(service::LocalHub::Installed) => {
+        Some(LocalHub::Installed) => {
             outln!("  local hub service installed with --hub");
         }
-        Some(service::LocalHub::Skipped(reason)) => {
+        Some(LocalHub::Skipped(reason)) => {
             warn!("host add: could not enable local --hub: {reason}");
             outln!("  Hub route ready once this host runs `phux service install --hub`.");
         }

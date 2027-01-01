@@ -77,7 +77,7 @@ priv struct Place { session: wire.SessionKey, at: wire.PlaceAt }
 
 pub fn run(c: Show, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
     let source = phux.source.read(c.what)
-    if c.follow && !(source is .File(_)) { fail phux.misused("`--follow` is for a file", "leave it out") }
+    if c.follow && !(source is .File(_)) { fail phux.refused("usage_error", "`--follow` is for a file", "leave it out", 2) }
     let content = read(c, source)?
     let key = key_of(source, content)
     let (l, target) = phux.link.of(mut out, c.target ?? "")?
@@ -101,10 +101,10 @@ pub fn run(c: Show, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refu
 
 /// What the bytes are: as it was said, as the file is called, or text.
 priv fn format_of(c: Show, path: str, bytes: Vec<u8>) -> str fails { phux.Refusal } {
-    if c.kind is .Some(said) { return phux.source.format(said) ?? { fail phux.misused("there is no type ${phux.quoted(said)}", TYPES) } }
+    if c.kind is .Some(said) { return phux.source.format(said) ?? { fail phux.refused("usage_error", "there is no type ${phux.quoted(said)}", TYPES, 2) } }
     if phux.source.named(std.path.extension(path) ?? "") is .Some(format) { return format }
     let is_text = match try std.text.from_utf8(bytes) { .Ok(text) => !text.contains("\0"), .Err(_) => false }
-    if !is_text { fail phux.misused("this is no text, and nothing says what it is", TYPES) }
+    if !is_text { fail phux.refused("usage_error", "this is no text, and nothing says what it is", TYPES, 2) }
     phux.source.TEXT.clone()
 }
 
@@ -115,9 +115,9 @@ priv fn read(c: Show, source: phux.source.Source) -> Content needs { phux.Io } f
         .File(path) => (path.clone(), try phux.file_of(path, MOST)),
     }
     let bytes = match got { .Ok(bytes) => bytes, .Err(e) => fail phux.refused("cli_error", "${phux.quoted(c.what)}: ${phux.line.in_words(e)}", "", 1) }
-    if bytes.len() > MOST { fail phux.misused("more than ${MOST >> 20} MiB cannot be shown", "") }
+    if bytes.len() > MOST { fail phux.refused("usage_error", "more than ${MOST >> 20} MiB cannot be shown", "", 2) }
     let format = format_of(c, path, bytes)?
-    if c.network && format != phux.opener.HTML { fail phux.misused("`--network` is for HTML", "leave it out") }
+    if c.network && format != phux.opener.HTML { fail phux.refused("usage_error", "`--network` is for HTML", "leave it out", 2) }
     if format == phux.source.SVG {
         format = phux.opener.HTML.clone()
         bytes = std.bytes.of_str("${PAGE}${std.enc.base64_str(bytes, .Standard)}'>")

@@ -82,7 +82,7 @@ priv const SEE: str = "see `phux agent set --help`"
 priv fn set(c: Set, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
     if c.state is .Some(_) { fail phux.no_longer("--state", HOOKS) }
     let typed = c.name.trim().clone()
-    if typed.is_empty() { fail phux.misused("agent --name must not be empty", SEE) }
+    if typed.is_empty() { fail phux.refused("usage_error", "agent --name must not be empty", SEE, 2) }
     let (l, rest) = phux.link.of(mut out, c.target ?? "")?
     let of = l.block_to_change(if c.target is .Some(_) { .Some(rest) } else { .None })?
     let had = said_of(mut l, of.block.block)? ?? Declared {}
@@ -103,7 +103,7 @@ priv fn set(c: Set, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refu
     let record = Record { name: name.clone() }
     said.tell(mut record)
     let size = std.json.encode(record).len()
-    if size > LONGEST { fail phux.misused("agent record is ${size} bytes; the limit is ${LONGEST} (shorten --name, --kind or --session)", SEE) }
+    if size > LONGEST { fail phux.refused("usage_error", "agent record is ${size} bytes; the limit is ${LONGEST} (shorten --name, --kind or --session)", SEE, 2) }
     if kept is .None {
         if is_plain { record.name = name_apart(mut l, of, name, had.name)?; said.name = .Some(record.name.clone()) } else { let _ = l.change(.BlockRename(wire.OpBlockRename { block: of.block.block, name: .Some(name) }), [])? }
     }
@@ -147,7 +147,7 @@ priv fn clear(c: Clear, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.
     }
     declare(mut l, of.block.block, kept)?
     if kept is .Some(k) && k.name is .Some(name) {
-        out.warn("the name ${name} stays: PHUX_AGENT_KIND says that an agent clears it")
+        out.say(.Warn, "the name ${name} stays: PHUX_AGENT_KIND says that an agent clears it")
         out.hint("run `env -u PHUX_AGENT_KIND phux agent clear ${of.at.there()}` to take it away")
     }
     if out.json { out.answer(Written { action: "clear", terminal: of.at.there(), record: .None }) } else { out.line("${of.at.there()}\t-") }

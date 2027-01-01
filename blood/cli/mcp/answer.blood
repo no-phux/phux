@@ -100,13 +100,11 @@ priv fn named(document: std.json.Value) -> std.json.Value {
 
 /// The arguments with a `resource_id` as the `target` that it stands for.
 pub fn aimed(args: std.json.Value) -> std.json.Value fails { phux.Refusal } {
-    if !(args is .Object { .. }) { fail sentence("tool arguments must be an object") }
+    if !(args is .Object { .. }) { fail phux.refused("", "tool arguments must be an object", "", 2) }
     let .Some(given) = args.get_view("resource_id") else { return args.clone() }
-    if phux.values.has(args, "target") { fail sentence("`resource_id` conflicts with `target`") }
-    let .Some(id) = given.as_str() else { fail sentence("`resource_id` must be an exact resource ID") }
-    if id.len() > 4096 { fail sentence("`resource_id` must be an exact resource ID") }
-    if exact(id) is .None { fail sentence("`resource_id` must be @N or host/@N, not a selector") }
+    if phux.values.has(args, "target") { fail phux.refused("", "`resource_id` conflicts with `target`", "", 2) }
+    let .Some(id) = given.as_str() else { fail phux.refused("", "`resource_id` must be an exact resource ID", "", 2) }
+    if id.len() > 4096 { fail phux.refused("", "`resource_id` must be an exact resource ID", "", 2) }
+    if exact(id) is .None { fail phux.refused("", "`resource_id` must be @N or host/@N, not a selector", "", 2) }
     phux.values.with(phux.values.without(args, "resource_id"), "target", given)
 }
-
-pub fn sentence(why: str) -> phux.Refusal { phux.refused("", why, "", 2) }

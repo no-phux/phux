@@ -13,7 +13,7 @@ test "a yes does it once" {
     let heard = b.heard(guest)?
     assert heard.done == 0 && heard.fails.is_empty() && b.h.m.blocks.len() == 2
     let all = b.waiting()
-    assert all.len() == 1 && all[0].subjects == ["resource:${block.text()}"] && all[0].says == "Close @1 in session 'ours'"
+    assert all.len() == 1 && all[0].subjects == ["resource:${block.text()}"] && all[0].says == "Close @1 in session 'ours'" && all[0].requester.credential_id == Option.Some("guest")
     b.decide(owner, all[0].id, true)
     assert b.heard(guest)?.done == 1 && b.h.m.blocks.len() == 1 && b.waiting().is_empty()
     // A second yes finds nothing.

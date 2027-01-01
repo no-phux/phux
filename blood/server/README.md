@@ -3,7 +3,7 @@
 `phuxd` takes the arguments of `phux server` and listens where the one in `crates/phux-server` would. It keeps
 sessions, tabs and blocks in the [store](../store), runs terminals, lets other programs make blocks, and can be
 replaced by another build of itself while everything in it goes on. What it does not have yet: listeners beyond the
-Unix socket (`--quic` and its like are refused), plugins that talk with agents. Settings in Lua need nothing here: no server runs Lua, `phux lua` does.
+Unix socket (`--quic` and its like are refused). Settings in Lua need nothing here: no server runs Lua, `phux lua` does.
 
 One thread owns all state and waits for everything in one poll. `Host` is that state: every step of it takes what
 happened and never waits, and it touches no socket, disk or program. Work that blocks has a thread of its own and wakes
@@ -14,7 +14,7 @@ the loop.
 | `main`, `args`, `address`, `home` | the start: arguments, the socket and its lock, the folder of the store |
 | `guests` | who comes from another computer |
 | `settings`, `panes` | what the settings say, when they are read again, and what programs in terminals meet |
-| `looks`, `checkouts`, `files` | what the computer is asked ([`blood/machine`](../machine) finds it out), on threads beside the loop |
+| `looks`, `checkouts`, `files`, `files_apart` | what the computer is asked ([`blood/machine`](../machine) finds it out), on threads beside the loop |
 | `finds`, `buttons`, `clipboards`, `awake` | search in folders, mouse buttons of who leaves, copy and paste of linked computers, and no sleep |
 | `away` | what a phone hears while it is away |
 | `shares` | folders that several work in ([`blood/share`](../share) does what is asked), on threads too |
@@ -27,11 +27,12 @@ the loop.
 | `views`, `shown`, `sizes`, `leases`, `typing`, `pace` | who looks, at what size, and who may type |
 | `makers`, `declared`, `terminals`, `screens` | who makes blocks. Only the last two know what a terminal is |
 | `asking`, `looking`, `sessions`, `agent_hosts` | what is asked in a terminal, which program is in front, the logs of agents and what blocks hear of them |
+| `talks`, `talking`, `talk_finds`, `beside/talkers` | the conversation with an agent, through the program of a plugin that reads it or reaches the agent |
 | `answering`, `rights`, `approvals`, `would` | who may answer, and what the owner has to say yes to |
 | `door`, `spoken`, `written`, `declares`, `programs`, `programs_say`, `announced` | programs that make blocks ([docs/creators.md](../../docs/creators.md)) |
 | `interpreter`, `browser` | a second socket for programs of another protocol, and the one of terminal-browser |
 | `starts` | which program makes what, phux's own and those of plugins, and who waits for one |
-| `upgrades`, `taken_up`, `handover`, `terminals_go` | the next server process, and the file that it gets. [From an older phux](./FROM-1X.md) |
+| `upgrades`, `becomes`, `taken_up`, `handover`, `terminals_go` | the next server process, and the file that it gets. [From an older phux](./FROM-1X.md) |
 | `beside/` | the programs that run beside the server: `runs` has them all, `keeper` decides for plugins (`plan`), `lasting` and `hooks` say when one runs, `orphans` ends those of a server that was killed, `found` asks the shell which agents there are, `report` says how they are |
 
 The rules of a change are in [`blood/state`](../state), what a client sees of it in [`blood/edge`](../edge), and every
@@ -45,6 +46,9 @@ A new kind of block is a creator. No file but its own asks what kind a block is.
 
 `just server-judge` runs phux's own end-to-end tests with the Rust command line and this server. Those in
 `tools/src/blood/server-judge*.toml` have to pass. Those in `server-judge-edge.toml` need `phux-edge` beside the server.
+`just server-judge --late` runs the listed ones with a disk that takes 300 ms more for each change: what counts on a quick
+one fails there. Run it before a part of the server lands.
+Those in `server-judge-browser.toml` count only where `CHROME` names a browser, which it has to in CI; that file says how to run them.
 
 ## When this and the command line are one program
 

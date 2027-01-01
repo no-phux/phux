@@ -44,20 +44,23 @@ pub fn entry_of(v: std.json.Value, now: u64, is_full: bool) -> Option<Entry> nee
             let prompt = phux.values.text(v, "prompt") ?? ""
             if prompt.trim().is_empty() { .None } else { .Some(Entry { id: "user-${now}", role: "user", text: prompt }) }
         },
-        "PostToolUse" => call_of(v, false, is_full),
-        "PostToolUseFailure" => call_of(v, true, is_full),
+        "PostToolUse" => call_of(v, .Worked, is_full),
+        "PostToolUseFailure" => call_of(v, .Failed, is_full),
         "Stop" => answer_of(v, now),
         _ => .None,
     }
 }
 
-priv fn call_of(v: std.json.Value, has_failed: bool, is_full: bool) -> Option<Entry> {
+@derive(Copy, Eq)
+priv enum Ended { Worked, Failed }
+
+priv fn call_of(v: std.json.Value, ended: Ended, is_full: bool) -> Option<Entry> {
     let name = phux.values.text(v, "tool_name")?
     let id = phux.values.text(v, "tool_use_id") ?? ""
     if id.is_empty() { return .None }
     let said = phux.values.at(v, "tool_response")
-    let is_error = has_failed || phux.values.at(said, "is_error") is .Bool { value: true } || !(phux.values.text(said, "error") ?? "").is_empty()
-    let output = if !is_full { "" } else { readable(if has_failed { phux.values.at(v, "error") } else { said }) }
+    let is_error = ended is .Failed || phux.values.at(said, "is_error") is .Bool { value: true } || !(phux.values.text(said, "error") ?? "").is_empty()
+    let output = if !is_full { "" } else { readable(if ended is .Failed { phux.values.at(v, "error") } else { said }) }
     let call = Call { name, call_id: id.clone(), summary: summary_of(phux.values.at(v, "tool_input")), status: if is_error { "error" } else { "ok" }, output }
     .Some(Entry { id, role: "tool", text: "", tool: .Some(call) })
 }

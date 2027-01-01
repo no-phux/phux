@@ -19,7 +19,7 @@ priv fn stand_ins(all: Vec<Slot>) -> Vec<str> {
     let out: Vec<str> = []
     for s in all {
         let .Some(port) = s.instead_of else { continue }
-        out.push("${s.transport} ${s.addr ?? "?"} ${if s.bound { "open" } else { "taken, so not open" }} for ${port} while phux 1.x has that port")
+        out.push("${s.transport} ${s.addr ?? "?"} ${if s.bound { "open" } else { "taken, so not open" }} for ${port} while that port is kept for phux 1.x")
     }
     out
 }

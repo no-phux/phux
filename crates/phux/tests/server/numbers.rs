@@ -331,7 +331,7 @@ fn no_number_of_a_client_ends_the_server() {
         ],
         tab,
     };
-    let served = owner.host_view().server;
+    let seen_now = owner.host_view().server;
     let (mut client, mut stream) = who_looks(&server, &here);
     let mut tried = 0;
     for message in messages(&here) {
@@ -344,7 +344,7 @@ fn no_number_of_a_client_ends_the_server() {
         }
     }
     assert!(tried > 300, "{tried}");
-    assert_eq!(Client::new(&server.socket()).host_view().server, served);
+    assert_eq!(Client::new(&server.socket()).host_view().server, seen_now);
 }
 
 /// A program with one of each kind of output.
@@ -459,7 +459,7 @@ fn no_number_of_a_program_ends_the_server() {
     let server = Server::new();
     let mut owner = Client::new(&server.socket());
     let _work = session(&mut owner, "work");
-    let served = owner.host_view().server;
+    let seen_now = owner.host_view().server;
     let mut programs = 0;
     let mut next = || {
         programs += 1;
@@ -499,5 +499,5 @@ fn no_number_of_a_program_ends_the_server() {
         door.send_line(&line.replace("acme.odd", &format!("acme.odd{n}")));
         door.read_line().unwrap();
     }
-    assert_eq!(Client::new(&server.socket()).host_view().server, served);
+    assert_eq!(Client::new(&server.socket()).host_view().server, seen_now);
 }

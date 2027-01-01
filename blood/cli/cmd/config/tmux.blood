@@ -46,11 +46,11 @@ priv fn import_tmux(c: ImportTmux, mut out: phux.Out) -> u8 needs { phux.Io } fa
         (plan, saved)
     } catch { e => fail phux.refused("invalid_config", e.text(), START_TMUX, 2) }
     if out.json { out.line(std.json.encode(Imported { toml: plan.toml, entries: plan.entries, notes: plan.notes, saved, applied: c.apply })); return 0 }
-    for n in plan.notes { out.info("tmux import: ${n}") }
+    for n in plan.notes { out.say(.Info, "tmux import: ${n}") }
     let counts: Vec<str> = []
     for status in ["mapped", "approximate", "unsupported"] { counts.push("${[e.status.clone() for e in plan.entries if e.status == status].len()} ${status}") }
-    for e in plan.entries { if e.status != "mapped" { out.warn("${e.status}: ${shown(e.source)} — ${shown(e.detail)}") } }
-    out.info("tmux import: ${std.text.join(counts, ", ")}. Preview with --json for every entry.")
+    for e in plan.entries { if e.status != "mapped" { out.say(.Warn, "${e.status}: ${shown(e.source)} — ${shown(e.detail)}") } }
+    out.say(.Info, "tmux import: ${std.text.join(counts, ", ")}. Preview with --json for every entry.")
     let .Some(at) = saved else { out.write(plan.toml); return 0 }
     out.line("saved ${at}")
     if c.apply {

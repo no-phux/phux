@@ -82,13 +82,13 @@ pub fn run(itself: bool, open: Option<Privacy>, mut out: phux.Out) -> u8 needs {
 priv struct Opened { opened: bool, path: Option<str>, service: str, url: str }
 
 priv fn pane(which: Privacy, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
-    if !(std.os.target() is .MacOs) { fail phux.misused("System Settings privacy panes exist only on macOS", "on this platform the server needs no privacy grants") }
+    if !(std.os.target() is .MacOs) { fail phux.refused("usage_error", "System Settings privacy panes exist only on macOS", "on this platform the server needs no privacy grants", 2) }
     let charged: Option<str> = match try held(mut out) { .Ok(said) => charged_to(said), .Err(_) => .None }
-    let opened = phux.service.tool(["open", which.url()]) is .Ok(_)
+    let opened = (try phux.service.tool(["open", which.url()])) is .Ok(_)
     // macOS knows the app by its place, so it is named through its link.
     let path: Option<str> = if app() is .Some(a) && (charged is .None || place.same(charged ?? "", a)) { .Some(a) } else { charged }
     if out.json { out.line(std.json.encode(Opened { opened, path, service: which.wire(), url: which.url() })); return if opened { 0 } else { 1 } }
-    if !opened { out.warn("could not open System Settings; open it at ${which.url()}") }
+    if !opened { out.say(.Warn, "could not open System Settings; open it at ${which.url()}") }
     out.line(match path {
         .Some(p) => "In Privacy & Security > ${which.label()}, turn on (or add with +)${if which is .FullDiskAccess { " and restart the server" } else { "" }}:\n  ${p}",
         .None => "In Privacy & Security > ${which.label()}, add the phux server.",

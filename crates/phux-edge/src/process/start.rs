@@ -7,6 +7,7 @@ use std::net::SocketAddr;
 use std::os::fd::{AsFd, OwnedFd};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::Arc;
 
 use phux_client_runtime::dial::NoServer;
 use phux_config::machine_policy::MachinePolicy;
@@ -17,6 +18,7 @@ use tokio::signal::unix::{SignalKind, signal};
 
 use super::{Around, Ended, Seen, keep, serve};
 use crate::hub::SatelliteSource;
+use crate::policy::PolicyEngine;
 use crate::pipe::{Found, carry, is_old, sign_in};
 use crate::runtime::ServerEnv;
 use crate::runtime::listeners::listening::Listening;
@@ -83,7 +85,8 @@ fn address(name: &str, value: OsString) -> Result<SocketAddr, String> {
 /// Be the edge of the server that started this process, with what it was given
 /// behind the program's name.
 ///
-/// With `--log DIR` it keeps the audit log there instead. With `pipe HOST` it is
+/// With `--check` in front of that it only says why it could not be. With
+/// `--log DIR` it keeps the audit log there instead. With `pipe HOST` it is
 /// the way of one program to another computer, and `sign-in HOST` only opens that.
 /// `is-old HOST` says by its exit code whether a 1.x server answers there.
 pub fn main(words: impl IntoIterator<Item = OsString>) -> ExitCode {
@@ -97,6 +100,7 @@ pub fn main(words: impl IntoIterator<Item = OsString>) -> ExitCode {
     hide();
     match work {
         Work::Edge(asked, sockets) => is_the_edge(asked, sockets),
+        Work::Check(asked) => does(async { listening(&asked).map(drop) }),
         Work::Log(dir, words) => keeps_the_log(&dir, words),
         Work::Pipe(host, no_server, near) => {
             does(async { carry(&host, near.into(), no_server).await })
@@ -127,6 +131,7 @@ fn says_if_old(host: &str) -> ExitCode {
 /// What this process is for.
 enum Work {
     Edge(Asked, (OwnedFd, OwnedFd)),
+    Check(Asked),
     Log(PathBuf, OwnedFd),
     Pipe(String, NoServer, OwnedFd),
     SignIn(String),
@@ -137,6 +142,9 @@ impl Work {
     fn of(words: impl IntoIterator<Item = OsString>) -> Result<Self, String> {
         let mut words = words.into_iter().peekable();
         let mut is = |word: &str| words.next_if(|next| next == word).is_some();
+        if is("--check") {
+            return Ok(Self::Check(Asked::of(words)?));
+        }
         if is("--log") {
             let dir = one("`--log` needs a folder", words)?;
             return Ok(Self::Log(dir.into(), sockets(words_alone)?));
@@ -298,18 +306,25 @@ fn hide() {
     }
 }
 
-fn run(asked: Asked, (words, hands): (OwnedFd, OwnedFd)) -> Result<Ended, String> {
+/// Who is let in, and where, as the settings, the environment and the records
+/// say. A server that could let in nobody, or somebody it must not, is not
+/// started, so this is asked before there is one.
+fn listening(asked: &Asked) -> Result<(Arc<dyn PolicyEngine>, Listening), String> {
     let policy = MachinePolicy::read();
     let mut theirs = phux_config::loader::load().map_err(|why| why.to_string())?;
     let listen = crate::asked::listens(
         &policy,
         &mut theirs,
         [asked.listen, asked.quic],
-        asked.connect,
+        asked.connect.clone(),
         asked.resumes,
     )?;
+    Listening::of(listen, asked.resumes).map_err(|why| why.to_string())
+}
+
+fn run(asked: Asked, (words, hands): (OwnedFd, OwnedFd)) -> Result<Ended, String> {
     let seen = Seen::begins();
-    let listening = Listening::of(listen, asked.resumes).map_err(|why| why.to_string())?;
+    let listening = listening(&asked)?;
     let runtime = runtime().map_err(|why| why.to_string())?;
     let socket = asked.socket;
     let around = around(&socket, asked.phux)?;

@@ -37,7 +37,7 @@ pub fn name_in(text: str) -> Name {
 pub fn built_for() -> Channel { channel_called(own_name().channel) ?? .Stable }
 
 pub fn current_version() -> Version fails { phux.Refusal } {
-    version_of(phux.VERSION) ?? { fail install("this build's version (`${phux.VERSION}`) is not a release version") }
+    version_of(phux.VERSION) ?? { fail refusal(.Install, "this build's version (`${phux.VERSION}`) is not a release version") }
 }
 
 pub fn own_build() -> Build fails { phux.Refusal } {
