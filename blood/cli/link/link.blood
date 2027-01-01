@@ -63,9 +63,12 @@ pub fn to_change(mut out: phux.Out, target: str, remote: phux.Remote) -> (Link, 
 priv fn to(mut out: phux.Out, computer: str, starts: bool) -> Link needs { phux.Io } fails { phux.Refusal } {
     let socket = if out.socket.is_empty() { place.socket() } else { out.socket.clone() }
     let wait = patience()?
-    let line = if starts && computer.is_empty() { phux.start.started(mut out, socket, wait)? } else { phux.met.greeted(socket, computer, wait)? }
+    let line = if starts && computer.is_empty() && !is_way(socket) { phux.start.started(mut out, socket, wait)? } else { phux.met.greeted(socket, computer, wait)? }
     Link { line, socket, home: if computer.is_empty() { .Here } else { .On(computer.clone()) }, through: computer.clone() }
 }
+
+/// The client of an attach says so of a socket that leads to another computer. Nobody starts a server there.
+pub fn is_way(socket: str) -> bool needs { std.sys.Env } { std.sys.Env.var("PHUX_WAY") == .Some(socket.clone()) }
 
 /// The one at `socket` if it answers at once.
 pub fn quick(socket: str, within: u64) -> Link needs { phux.Io } fails { phux.Refusal } {

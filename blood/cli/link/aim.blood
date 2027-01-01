@@ -43,6 +43,23 @@ pub fn Link.own(mut l: Link) -> Option<Found> needs { phux.Io } fails { phux.Ref
     .Some(l.block("self")?)
 }
 
+/// Why this is not in the pane that its environment names, when that is sure. A program that left its pane still has the
+/// variable, and a hook of it is not to report for the pane.
+pub fn Link.pane_problem(mut l: Link) -> Option<str> needs { phux.Io } fails { phux.Refusal } {
+    let named = std.sys.Env.var("PHUX_TERMINAL_ID") ?? ""
+    let of = std.sys.Env.var("PHUX_TERMINAL_SERVER") ?? (std.sys.Env.var("PHUX_SOCKET") ?? "")
+    if named.is_empty() || !of.is_empty() && !phux.repo.same_place(of, l.socket) { return .None }
+    let id = std.num.parse_u32(named.strip_prefix("@") ?? named) ?? { return .Some("PHUX_TERMINAL_ID names pane ${named}, but that is not a pane id") }
+    if !l.host_has(id)? { return .Some("PHUX_TERMINAL_ID names pane @${id}, but its server has no such pane") }
+    let own = l.own()?
+    if l.asker() is .Unconfirmed || own is .Some(f) && f.at.number == id { return .None }
+    .Some("PHUX_TERMINAL_ID names pane @${id}, but this process is not running in it: it left the pane, inherited the variable elsewhere, or is a hook told which pane its event is about")
+}
+
+priv fn Link.host_has(mut l: Link, id: u32) -> bool needs { phux.Io } fails { phux.Refusal } {
+    match try l.block("@${id}") { .Ok(_) => true, .Err(no) => if no.code == "no_such_target" { false } else { fail no } }
+}
+
 /// What the server knows of who asks.
 @derive(Eq, Show)
 pub enum Asker { Block, NoBlock(str), Unconfirmed }

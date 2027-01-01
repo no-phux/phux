@@ -8,7 +8,7 @@ namespace phux.agents
 /// pane that is not asking is refused with nothing written. The answer rides one acknowledged, idempotent input
 /// batch.
 @derive(phux.Verb)
-@phux.Verb(name: "answer", order: 10, tool: "ends", tool_name: "phux_agent_answer",
+@phux.Verb(name: "answer", order: 10, tool: "acts", tool_name: "phux_agent_answer",
     schema: r#"{"properties":{"socket":{"description":null}}}"#,
     says: "Answer one exact live agent ask. The ask id must still match, and so must the `revision` that phux_agent_questions gave: pass it, so that a question that changed since is not answered. The answer must be either a 1-based published choice or explicit text. Text outside the published suggestions requires allow_unlisted=true. Delivery is one acknowledged, idempotent paste-plus-Enter batch; stale or unidentified asks write nothing.")
 pub struct Answer {

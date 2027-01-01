@@ -47,6 +47,8 @@ pub struct AppClose {
     /// Required explicit destructive-operation confirmation.
     @phux.Verb(flag: "--yes", tool: "confirm", schema: r#"{"required":true,"const":true}"#)
     pub yes: bool,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Killed>,
 }
 
 @derive(std.Json, std.JsonSchema)

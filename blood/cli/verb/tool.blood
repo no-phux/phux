@@ -128,7 +128,8 @@ pub fn Tool.line(t: Tool, args: std.json.Value) -> Vec<str> fails { phux.Refusal
     }
     t.only(part, args)?
     if !part.said.adds.is_empty() { out.push(part.said.adds.clone()) }
-    out.push("--json")
+    // One that gives nothing but JSON has no word for it.
+    if part.takes.any({ x => x.long == "json" }) { out.push("--json") }
     if phux.values.text(args, "socket") is .Some(path) { out.push("--socket=${path}") }
     let known = [x.clone() for x in part.takes if !x.said.tool.is_empty()]
     for x in known {

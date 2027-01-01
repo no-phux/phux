@@ -96,6 +96,8 @@ pub struct AppOpen {
     /// The tile that it opens beside.
     @phux.Verb(flag: "--target", tool: "target")
     pub target: Option<str>,
+    @phux.Verb(with: true)
+    pub json: phux.Json<phux.link.Opened>,
 }
 
 /// How long it is kept. A 2.0 server keeps it until somebody takes it away.

@@ -43,7 +43,7 @@ pub struct Deny {
 
 /// The same two in one tool
 @derive(phux.Verb)
-@phux.Verb(name: "decide", hidden: true, tool: "ends", tool_name: "phux_approve",
+@phux.Verb(name: "approve", hidden: true, tool: "ends", tool_name: "phux_approve",
     says: "Decide one held action. `approve` releases it: the server runs it once, as the workload that asked, under that workload's own grant. `deny` refuses it and nothing runs. Deciding needs the held verbs (`signal`, `terminate`, or `input`) un-held on the held action's subject. Approving requires confirm=true; a denial never does. Credential requests may be denied but require a supported interactive review client to approve.")
 pub struct Decide {
     /// The approval id `phux_approvals` lists.

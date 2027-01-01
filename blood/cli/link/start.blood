@@ -62,6 +62,7 @@ priv fn outlived(mut out: phux.Out, socket: str, seeds: bool, wait: u64) -> (How
 
 /// Makes sure that somebody accepts at `socket`. Of several commands that come at once, one does it.
 pub fn ensure(mut out: phux.Out, socket: str, seeds: bool) -> How needs { phux.Io } fails { NoServer } {
+    if phux.link.is_way(socket) { return .Reused }
     if place.not_a_socket(socket) is .Some(what) { fail NoServer { why: "${what}; ${phux.met.ANOTHER_PATH}" } }
     if place.forbidden(socket) is .Some(why) { fail NoServer { why } }
     if phux.probe.settled(socket) is .Live { phux.service.sweep(socket); return .Reused }

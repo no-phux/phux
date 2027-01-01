@@ -44,7 +44,7 @@ pub struct SessionOpen {
 ///
 /// TARGET is the session (`@N`), the pane hosting it, or `%name`. Prints `@N<TAB>closed`.
 @derive(phux.Verb)
-@phux.Verb(name: "close", order: 2, tool: "ends", tool_name: "phux_agent_session_close",
+@phux.Verb(name: "close", order: 2, tool: "acts", tool_name: "phux_agent_session_close",
     schema: r#"{"properties":{"socket":{"description":null}}}"#,
     says: "Close a pane's AgentSession resource. Closing a child never affects the parent pane. Returns {schema_version, resource, closed}.")
 pub struct SessionClose {
