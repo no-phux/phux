@@ -2,7 +2,6 @@ import { expect, test } from "bun:test";
 import { parseTree, violations } from "./build-features.ts";
 
 const CLEAN = `phux v0.102.0 (/repo/crates/phux)|default
-ratatui-core v0.1.0|default,std
 rustls v0.23.0|ring,std
 rustls v0.23.0|ring,std (*)
 `;
@@ -19,12 +18,6 @@ test("clean graphs hold every boundary", () => {
   expect(violations({ full: parseTree(CLEAN), mcp: clean, ...HOST })).toEqual([]);
 });
 
-test("ratcn may bring the layout cache, and only ratcn", () => {
-  const clean = parseTree(CLEAN);
-  const full = parseTree(`${CLEAN.replace("default,std", "layout-cache")}ratcn v0.1.0|\n`);
-  expect(violations({ full, mcp: clean, ...HOST })).toEqual([]);
-});
-
 test("iroh may bring TLS 1.2, and only iroh", () => {
   const clean = parseTree(CLEAN);
   const full = parseTree(`${CLEAN.replaceAll("ring,std", "ring,std,tls12")}iroh v1.6.0|\n`);
@@ -32,14 +25,9 @@ test("iroh may bring TLS 1.2, and only iroh", () => {
 });
 
 test("each broken boundary is reported", () => {
-  const full = parseTree(`${CLEAN.replace("default,std", "layout-cache")}ratatui-macros v0.1.0|\n`);
-  const mcp = parseTree(`${CLEAN.replaceAll("ring,std", "tls12")}ratatui v0.30.0|\n`);
-  expect(violations({ full, mcp, ...HOST })).toEqual([
-    "layout cache re-enabled without ratcn",
-    "headless MCP must not compile TUI chrome",
-    "full: unused TUI macros",
-    "mcp: TLS 1.2 re-enabled without iroh",
-  ]);
+  const full = parseTree(CLEAN);
+  const mcp = parseTree(CLEAN.replaceAll("ring,std", "tls12"));
+  expect(violations({ full, mcp, ...HOST })).toEqual(["mcp: TLS 1.2 re-enabled without iroh"]);
 });
 
 test("each host graph rejects a native terminal dependency", () => {
@@ -82,7 +70,7 @@ test("phux-protocol rejects VT crates and optional features, and every productio
   const clean = parseTree(CLEAN);
   expect(
     violations({
-      full: new Map(parseTree(CLEAN)).set("phux-server-testkit", new Set()),
+      full: new Map(parseTree(CLEAN)).set("phux-old-server", new Set()),
       mcp: new Map(clean).set("phux-creator-kit", new Set<string>()),
       ...HOST,
       protocol: parseTree("phux-protocol v0.120.1|extra\nphux-vt v0.120.1|\n"),
@@ -90,7 +78,7 @@ test("phux-protocol rejects VT crates and optional features, and every productio
   ).toEqual([
     "phux-protocol must not compile phux-vt",
     "phux-protocol must keep no optional Cargo features",
-    "full: production graph reaches dev-only phux-server-testkit",
+    "full: production graph reaches dev-only phux-old-server",
     "mcp: production graph reaches dev-only phux-creator-kit",
   ]);
 });

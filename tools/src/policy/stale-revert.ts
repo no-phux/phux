@@ -18,7 +18,7 @@ import { git } from "../lib/git.ts";
  * ponytail: thresholds from 150 merged PRs (reverts 86-100%, edits at most
  * 40%); retune if a real edit trips it.
  */
-export const MIN_RESTORED = 3;
+const MIN_RESTORED = 3;
 
 export interface Finding {
   commit: string;
@@ -77,7 +77,8 @@ function hunks(cwd: string, base: string, head: string): Map<string, Hunk[]> {
     }
   }
   for (const [path, list] of files) {
-    const removing = list.filter((h) => h.oldCount > 0);
+    // Without a line in its place a removed one puts nothing back, and blaming whole deleted files takes an hour.
+    const removing = list.filter((h) => h.oldCount > 0 && h.added.some((l) => meaningful(l)));
     if (removing.length === 0) files.delete(path);
     else files.set(path, removing);
   }

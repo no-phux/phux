@@ -3,7 +3,6 @@ import { expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { strings } from "../lib/value.ts";
 import { job, run, steps, uses, withInput, workflow, workflowText } from "../policy/workflows.ts";
 
 const HEAD = "3bbef2bd820c1c16118c96d0d2e6fa2c216149c6";
@@ -23,59 +22,40 @@ interface Fixture {
   armed?: boolean;
   last?: string;
   releaseEpoch?: number;
-  listError?: boolean;
-  viewError?: boolean;
+  fails?: "list" | "view" | "compare";
   moved?: string;
-  compareError?: boolean;
   armedAt?: string;
   mainRuns?: { conclusion: string; url: string }[];
 }
 
-const MOCK = `#!${process.execPath}
-import { appendFileSync } from "node:fs";
-import { basename } from "node:path";
-import { spawnSync } from "node:child_process";
-const command = basename(process.argv[1]);
-const args = process.argv.slice(2);
-const fixture = JSON.parse(process.env.FIXTURE);
-appendFileSync(process.env.TRACE, JSON.stringify([command, ...args]) + "\\n");
-const output = (value) => console.log(value);
-const gh = {
-  "pr list": () => {
-    if (fixture.listError) process.exit(1);
-    if (fixture.armed !== undefined) return output(String(fixture.armed));
-    output(fixture.pr === null ? "" : JSON.stringify(fixture.pr));
-  },
-  "pr view": () => {
-    if (fixture.viewError) process.exit(1);
-    output(JSON.stringify(fixture.current));
-  },
-  "pr ready": () => {},
-  "pr merge": () => {},
-  "run list": () => {
-    const runs = fixture.mainRuns ?? [{ conclusion: "success", url: "green" }];
-    const jq = spawnSync("jq", ["-r", args[args.indexOf("--jq") + 1]], { input: JSON.stringify(runs) });
-    process.stdout.write(jq.stdout);
-    process.exit(jq.status);
-  },
-  "release list": () => output(fixture.last ?? ""),
-  api: () => {
-    if (args[1].endsWith("/timeline")) return output(fixture.armedAt ?? "");
-    if (fixture.compareError) process.exit(1);
-    output(fixture.moved ?? "");
-  },
-};
-const commands = {
-  gh: () => {
-    const handler = args[0] === "api" ? gh.api : gh[args.slice(0, 2).join(" ")];
-    if (!handler) throw new Error("unexpected gh command " + args);
-    handler();
-  },
-  bun: () => process.exit(fixture.guard ?? 0),
-  date: () => output(args[0] === "+%s" ? 20000 : fixture.releaseEpoch),
-};
-commands[command]();
+// Functions of the press's own shell, as programs would take longer to start than the rest of
+// the test takes. Each writes down its call: 0x1f after each word, 0x1e after the last one.
+const MOCK = String.raw`
+traced() { printf '%s\037' "$@" >>"$TRACE"; printf '\036' >>"$TRACE"; }
+says() { [ "$FAILS" != "$1" ] && printf '%s\n' "$2"; }
+gh() {
+  traced gh "$@"
+  case "$1 $2" in
+    "pr list") says list "$PR_LIST" ;;
+    "pr view") says view "$PR_VIEW" ;;
+    "pr ready" | "pr merge") ;;
+    "run list")
+      while [ "$1" != --jq ]; do shift; done
+      jq -r "$2" <<<"$MAIN_RUNS" ;;
+    "release list") printf '%s\n' "$LAST_RELEASE" ;;
+    "api "*/timeline) printf '%s\n' "$ARMED_AT" ;;
+    "api "*) says compare "$MOVED" ;;
+    *) echo "unexpected gh command $*" >&2; return 1 ;;
+  esac
+}
+bun() { traced bun "$@"; return "$GUARD"; }
+date() { traced date "$@"; if [ "$1" = +%s ]; then echo 20000; else echo "$RELEASE_EPOCH"; fi; }
 `;
+
+function pullRequests({ armed, pr = READY }: Fixture): string {
+  if (armed !== undefined) return String(armed);
+  return pr === null ? "" : JSON.stringify(pr);
+}
 
 function execute(
   fixture: Fixture,
@@ -84,17 +64,13 @@ function execute(
 ): { calls: string[][]; stdout: string; output: string; code: number } {
   const dir = mkdtempSync(join(tmpdir(), "release-press-"));
   try {
-    for (const name of ["gh", "bun", "date"]) {
-      writeFileSync(join(dir, name), MOCK, { mode: 0o755 });
-    }
     const trace = join(dir, "trace");
     const output = join(dir, "output");
     writeFileSync(trace, "");
     writeFileSync(output, "");
-    const result = Bun.spawnSync(["bash", "-c", script], {
+    const result = Bun.spawnSync(["bash", "-c", MOCK + script], {
       env: {
         ...process.env,
-        PATH: `${dir}:${process.env.PATH}`,
         GH_TOKEN: "fixture",
         GH_REPO: "no-phux/phux",
         EVENT: "workflow_dispatch",
@@ -104,11 +80,17 @@ function execute(
         CADENCE_SECONDS: "7200",
         STALE_SECONDS: "10800",
         GITHUB_OUTPUT: output,
-        FIXTURE: JSON.stringify({
-          pr: READY,
-          current: { ...CURRENT, isDraft: fixture.pr?.isDraft ?? false },
-          ...fixture,
-        }),
+        PR_LIST: pullRequests(fixture),
+        PR_VIEW: JSON.stringify(
+          fixture.current ?? { ...CURRENT, isDraft: fixture.pr?.isDraft ?? false },
+        ),
+        MAIN_RUNS: JSON.stringify(fixture.mainRuns ?? [{ conclusion: "success", url: "green" }]),
+        LAST_RELEASE: fixture.last ?? "",
+        ARMED_AT: fixture.armedAt ?? "",
+        MOVED: fixture.moved ?? "",
+        RELEASE_EPOCH: String(fixture.releaseEpoch ?? ""),
+        GUARD: String(fixture.guard ?? 0),
+        FAILS: fixture.fails ?? "",
         TRACE: trace,
         ...environment,
       },
@@ -116,12 +98,9 @@ function execute(
     if (result.stderr.length > 0) throw new Error(result.stderr.toString());
     return {
       calls: readFileSync(trace, "utf8")
-        .split("\n")
-        .filter(Boolean)
-        .map((line) => {
-          const value: unknown = JSON.parse(line);
-          return strings(value);
-        }),
+        .split("\x1e")
+        .slice(0, -1)
+        .map((call) => call.split("\x1f").slice(0, -1)),
       stdout: result.stdout.toString(),
       output: readFileSync(output, "utf8"),
       code: result.exitCode ?? -1,
@@ -172,7 +151,7 @@ test("a draft built before main's lockfile change waits for Release Please to re
     stale.calls.some((call) => call.includes(`repos/no-phux/phux/compare/${HEAD}...main`)),
   ).toBe(true);
   expect(stale.stdout).toContain("predates main's change to clients/rune/Cargo.lock");
-  const unreadable = execute({ ...draft, compareError: true });
+  const unreadable = execute({ ...draft, fails: "compare" });
   expect(unreadable.code).not.toBe(0);
   expect(mutations(unreadable.calls)).toEqual([]);
 });
@@ -193,7 +172,7 @@ test("an armed PR whose lockfile main has since changed returns to draft, never 
   ).toEqual([]);
   expect(stale.calls.some(([command]) => command === "bun")).toBe(false);
   expect(stale.stdout).toContain("predates main's change to Cargo.lock; not merging");
-  const unreadable = execute({ compareError: true });
+  const unreadable = execute({ fails: "compare" });
   expect(unreadable.code).not.toBe(0);
   expect(mutations(unreadable.calls)).toEqual([]);
 });
@@ -283,7 +262,7 @@ test("no pending PR is a no-op, but unreadable state fails closed", () => {
   const absent = execute({ pr: null });
   expect(absent.code).toBe(0);
   expect(mutations(absent.calls)).toEqual([]);
-  for (const fixture of [{ listError: true }, { viewError: true }]) {
+  for (const fixture of [{ fails: "list" }, { fails: "view" }] as const) {
     const result = execute(fixture);
     expect(result.code).not.toBe(0);
     expect(mutations(result.calls)).toEqual([]);
@@ -368,25 +347,19 @@ test("Release Please freezes PR rewriting only, keeps tag creation and fails clo
     expect(result.code).toBe(0);
     expect(result.output).toBe(`armed=${value}\n`);
   }
-  expect(execute({ listError: true }, {}, run(armed)).code).not.toBe(0);
+  expect(execute({ fails: "list" }, {}, run(armed)).code).not.toBe(0);
   expect(run(armed)).toContain("(.isCrossRepository | not) and (.isDraft | not)");
 });
 
-test("both trains use pinned Bun from a main checkout, without blind reruns", () => {
-  for (const [name, id] of [
-    ["phux-auto-release.yml", "press"],
-    ["rune-auto-release.yml", "step"],
-  ] as const) {
-    const all = steps(job(workflow(name), id));
-    const checkout = all.find((step) => uses(step).startsWith("actions/checkout@"));
-    expect(checkout).toBeDefined();
-    expect(withInput(checkout ?? {}, "ref")).toBe("main");
-    if (id === "press") expect(withInput(checkout ?? {}, "fetch-depth")).toBe(0);
-    const setup = all.findIndex((step) => uses(step) === "./.github/actions/setup-bun");
-    expect(setup).toBeGreaterThanOrEqual(0);
-    const train = all.findIndex((step) => /pr-ready-ci|"\$RUNE_XTASK" release/.test(run(step)));
-    expect(train).toBeGreaterThan(setup);
-    expect(workflowText(name)).not.toMatch(/gh run rerun|actions: write/);
-  }
+test("the train uses pinned Bun from a main checkout, without blind reruns", () => {
+  const all = steps(job(workflow("phux-auto-release.yml"), "press"));
+  const checkout = all.find((step) => uses(step).startsWith("actions/checkout@"));
+  expect(checkout).toBeDefined();
+  expect(withInput(checkout ?? {}, "ref")).toBe("main");
+  expect(withInput(checkout ?? {}, "fetch-depth")).toBe(0);
+  const setup = all.findIndex((step) => uses(step) === "./.github/actions/setup-bun");
+  expect(setup).toBeGreaterThanOrEqual(0);
+  expect(all.findIndex((step) => run(step).includes("pr-ready-ci"))).toBeGreaterThan(setup);
+  expect(workflowText("phux-auto-release.yml")).not.toMatch(/gh run rerun|actions: write/);
   expect(SCRIPT).toContain("select(.isCrossRepository | not)");
 });

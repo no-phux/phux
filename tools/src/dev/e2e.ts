@@ -1,3 +1,5 @@
+import { filterset } from "../blood/suites.ts";
+
 // The e2e lane's selection, read by `just test-archive` and `just e2e`
 // through `eval "$(bun tools/main.ts e2e-select)"`. These are nextest binary
 // IDs; Cargo's --test names are their suffixes. Keep them unique across
@@ -6,19 +8,15 @@
 export const E2E_BINARIES = [
   "phux::automation_e2e",
   "phux::terminal_e2e",
-  "phux::recording_e2e",
   "phux::lifecycle_e2e",
-  "phux::first_five_minutes_e2e",
   "phux::upload_e2e",
   "phux::download_e2e",
   "phux::cp_e2e",
   "phux::git_e2e",
-  "phux::credentials_e2e",
-  "phux-server::perf",
 ] as const;
 
 export interface E2eSelection {
-  /** Cargo `--test` arguments, MCP's `discovery` first. */
+  /** Cargo `--test` arguments. */
   readonly targets: readonly string[];
   /** The nextest filterset naming every selected binary. */
   readonly filter: string;
@@ -29,9 +27,10 @@ export interface E2eSelection {
 /**
  * The binaries `PHUX_UNIT_TARGETS` (`pkg:bin[:features]`, comma-separated)
  * names. Narrow only when every requested target maps to this lane: a mixed
- * selection may contain an e2e consumer outside this list.
+ * selection may contain an e2e consumer outside this list. The tests in
+ * `attaching` are left out: they need a terminal client.
  */
-export function selectE2e(unitTargets: string): E2eSelection {
+export function selectE2e(unitTargets: string, attaching: readonly string[] = []): E2eSelection {
   // `IFS=, read -ra` drops one trailing empty field.
   const specs = unitTargets === "" ? [] : unitTargets.replace(/,$/, "").split(",");
   const selected: string[] = [];
@@ -46,13 +45,11 @@ export function selectE2e(unitTargets: string): E2eSelection {
     partitionExtra = [];
     chosen = E2E_BINARIES;
   }
-  // discovery is not executed here. It makes Cargo build phux-mcp for the
-  // smoke tests that launch the same-checkout executable.
-  const targets = ["--test", "discovery"];
-  for (const id of chosen) targets.push("--test", id.slice(id.indexOf("::") + 2));
+  const targets = chosen.flatMap((id) => ["--test", id.slice(id.indexOf("::") + 2)]);
+  const all = chosen.map((id) => `binary_id(${id})`).join(" + ");
   return {
     targets,
-    filter: chosen.map((id) => `binary_id(${id})`).join(" + "),
+    filter: attaching.length === 0 ? all : `(${all}) - (${filterset(attaching)})`,
     partitionExtra,
   };
 }
@@ -62,12 +59,16 @@ export function shellQuote(value: string): string {
   return /^[\w@%+=:,./-]+$/.test(value) ? value : `'${value.replaceAll("'", `'\\''`)}'`;
 }
 
-/** Bash assignments of `e2e_targets`, `e2e_filter` and `e2e_partition_extra`. */
-export function e2eAssignments(selection: E2eSelection): string {
+/**
+ * Bash assignments of `e2e_targets`, `e2e_filter`, `e2e_partition_extra`, and
+ * of `attaching_filter`: the tests that need a terminal client.
+ */
+export function e2eAssignments(selection: E2eSelection, attaching: readonly string[]): string {
   const array = (values: readonly string[]) => `(${values.map(shellQuote).join(" ")})`;
   return [
     `e2e_targets=${array(selection.targets)}`,
     `e2e_filter=${shellQuote(selection.filter)}`,
     `e2e_partition_extra=${array(selection.partitionExtra)}`,
+    `attaching_filter=${shellQuote(filterset(attaching))}`,
   ].join("\n");
 }

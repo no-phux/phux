@@ -1,0 +1,49 @@
+# The end-to-end tests that attach. `just blood-tui-check` runs `judges` with the
+# client that $PHUX_TEST_BLOOD_TUI names (crates/phux/tests/common/pty.rs), and
+# `just e2e`, which has none, leaves them out. Each of them fails with a client
+# that does nothing, so a pass says something.
+# tools/src/blood/suites.test.ts fails when a file attaches a client and has no line here.
+
+judges = [
+  "server::box_there::a_person_attaches_to_another_computer",
+  "server::by_address::tabs_that_were_made_there_stay",
+  "server::by_address::what_is_left_after_a_block_ended_has_all_the_room",
+  "server::cut::a_link_that_breaks_is_made_again",
+  "server::cut::a_server_is_shown_by_its_address",
+  "server::cut::a_signal_gives_the_terminal_back",
+  "server::cut::what_is_typed_without_a_link_waits_for_the_next",
+  "server::first_use::a_key_that_is_none_leaves_the_others",
+  "server::first_use::the_first_command_starts_it_and_the_next_comes_back",
+  "server::line::reads_back::the_server_here_gives_the_older_lines_also_after_an_upgrade",
+  "server::line::reads_back::who_loses_the_way_to_a_server_still_reads_all_that_came",
+  "server::no_server::a_client_that_loses_the_server_does_not_start_it_again",
+  "server::no_server::who_goes_there_starts_it_and_who_only_looks_does_not",
+  "lifecycle_e2e::host_add_e2e::a_new_session_starts_the_stopped_server_and_a_scripts_does_not",
+  "lifecycle_e2e::host_add_e2e::a_stopped_server_comes_back_with_its_websocket",
+  "lifecycle_e2e::host_add_e2e::host_add_registers_a_direct_route_and_attach_restarts_a_stopped_server",
+  "lifecycle_e2e::ssh_bootstrap_e2e::a_server_with_nothing_open_gets_a_shell_for_who_goes_there_and_none_for_who_only_looks",
+  "lifecycle_e2e::ssh_bootstrap_e2e::attach_over_ssh_falls_back_when_the_host_cannot_bootstrap",
+  "lifecycle_e2e::ssh_bootstrap_e2e::attach_over_ssh_rides_the_stdio_bridge_when_udp_does_not_connect",
+  "lifecycle_e2e::ssh_bootstrap_e2e::attach_over_ssh_skips_the_probe_for_a_host_udp_left_unanswered",
+  "lifecycle_e2e::ssh_bootstrap_e2e::who_only_looks_does_so_through_the_fallback_too",
+  "terminal_e2e::ask_e2e::a_question_asked_while_detached_is_shown_after_attach",
+  "terminal_e2e::ask_e2e::c_a_q_shows_a_question_and_a_key_answers_it",
+  "terminal_e2e::clipboard_e2e::a_copy_reaches_the_attached_terminal_and_a_denied_paste_names_the_policy",
+  "terminal_e2e::clipboard_e2e::an_allowed_paste_prints_what_the_attached_terminal_answers",
+  "terminal_e2e::ghostty_theme_e2e::an_installed_ghostty_theme_paints_the_chrome",
+  "terminal_e2e::notice_expiry_e2e::a_notice_expires_while_a_pane_keeps_printing",
+  "terminal_e2e::popup_e2e::a_popup_that_ends_at_once_shows_its_failure_and_lets_go_of_the_keys",
+  "terminal_e2e::recorded_e2e::a_recording_is_what_the_terminal_showed",
+  "terminal_e2e::recorded_e2e::a_key_marks_the_recording",
+  "terminal_e2e::recorded_e2e::a_full_disk_ends_the_recording_and_not_the_attach",
+  "terminal_e2e::recorded_e2e::a_client_that_crashes_gives_the_terminal_back_and_keeps_its_recording",
+  "terminal_e2e::resize_e2e::attach_sizes_the_pane_to_the_viewport_minus_the_status_bar",
+]
+
+# Tests, or whole files, that show nothing of a client.
+[not-applicable]
+"lifecycle_e2e::pair_enable_e2e" = "`phux pair`, not an attach"
+"lifecycle_e2e::host_add_e2e::far_host" = "the computer that host_add_e2e adds"
+"lifecycle_e2e::remote_target_e2e" = "attaches to another machine"
+"lifecycle_e2e::workload_e2e" = "`phux workload`, not an attach"
+"server::line" = "the computer that first_use and cut attach on"

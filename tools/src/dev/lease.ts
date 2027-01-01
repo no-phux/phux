@@ -33,26 +33,23 @@
 //   - CI (GITHUB_ACTIONS) has one checkout per job and is never checked.
 //
 // The lease file is `key=value` lines: owner, claimed_at (Unix seconds),
-// caller and head. dev/worktree-prune and clients/rune/upstream/tick.sh read
-// or remove it by that name and format.
+// caller and head. dev/worktree-prune reads or removes it
+// by that name and format.
 import { existsSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
+import { say } from "../lib/output.ts";
 import { output } from "./shell.ts";
 
 /** A refusal: the message lines for stderr, and exit 3. */
 export const REFUSED = 3;
 
-export const LEASE_NAME = "phux-worktree-owner";
+const LEASE_NAME = "phux-worktree-owner";
 export const DEFAULT_LEASE_SECONDS = 21600;
 
 type Env = Record<string, string | undefined>;
 
-function say(line: string): void {
-  process.stderr.write(`${line}\n`);
-}
-
 /** The running agent session id, or undefined for a human shell. */
-export function ownerId(env: Env = process.env): string | undefined {
+function ownerId(env: Env = process.env): string | undefined {
   for (const name of [
     "PHUX_WORKTREE_OWNER",
     "CLAUDE_CODE_SESSION_ID",
@@ -66,13 +63,13 @@ export function ownerId(env: Env = process.env): string | undefined {
 }
 
 /** The lease file of the worktree holding `dir`, or undefined outside git. */
-export function leasePath(dir: string): string | undefined {
+function leasePath(dir: string): string | undefined {
   const git = output(["git", "-C", dir, "rev-parse", "--absolute-git-dir"]);
   return git ? `${git}/${LEASE_NAME}` : undefined;
 }
 
 /** The first `key=` value in a lease file, or "". */
-export function leaseField(lease: string, key: string): string {
+function leaseField(lease: string, key: string): string {
   let text: string;
   try {
     text = readFileSync(lease, "utf8");

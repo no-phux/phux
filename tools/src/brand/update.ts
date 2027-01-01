@@ -19,7 +19,7 @@ const SOURCE = "no-phux/phux-brand";
 const REPOSITORIES = ["phux", "phux-mobile", "website", "ops"];
 
 /** A child that exited non-zero, like subprocess.CalledProcessError. */
-export class CommandError extends Error {}
+class CommandError extends Error {}
 
 /** Run `args` and return its trimmed stdout; stderr goes to the caller's. */
 function run(args: string[], cwd?: string, source = false): string {
@@ -54,7 +54,7 @@ export function approvedReleaseTag(value: unknown): string {
   return tag;
 }
 
-export function archiveChecksum(value: unknown): string {
+function archiveChecksum(value: unknown): string {
   const assets = list(field(value, "assets")).filter(
     (item) => field(item, "name") === "phux-brand.zip",
   );

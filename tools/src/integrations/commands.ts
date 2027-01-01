@@ -43,8 +43,8 @@ export const commands: Record<string, Command> = {
   },
   "agent-real": {
     summary: "Run a real agent in phux against a scripted model: no login, no network.",
-    usage: "AGENT --phux PATH [--program PATH] [--server 1|2]",
-    help: "Checks which conversation phux knows at the start, after a new one, with another agent inside and (2) after kill -9; also its state, its question and its end.",
+    usage: "AGENT --phux PATH [--program PATH] [--server 1|2] [--chat]",
+    help: "Checks which conversation phux knows at the start, after a new one, with another agent inside and (2) after kill -9; also its state, its question and its end. --chat (opencode, server 2) checks instead that its pane flips: one live session, in the TUI and in a client's chat.",
     run(args) {
       const { values, positionals } = parseArgs({
         args,
@@ -53,6 +53,7 @@ export const commands: Record<string, Command> = {
           phux: { type: "string" },
           program: { type: "string" },
           server: { type: "string", default: "2" },
+          chat: { type: "boolean", default: false },
         },
       });
       const name = required(positionals[0], "AGENT");
@@ -60,7 +61,16 @@ export const commands: Record<string, Command> = {
         throw new UsageError(`AGENT is one of ${Object.keys(agents).join(", ")}`);
       const sockets: Record<string, string> = { "1": "phux.sock", "2": "phux2.sock" };
       const socket = required(sockets[values.server], "--server 1 or 2");
-      return runInSandbox(name, values.program ?? name, required(values.phux, "--phux"), socket);
+      if (values.chat && (name !== "opencode" || values.server !== "2")) {
+        throw new UsageError("--chat is for opencode on a server 2");
+      }
+      return runInSandbox({
+        name,
+        agent: values.program ?? name,
+        phux: required(values.phux, "--phux"),
+        socket,
+        isChat: values.chat,
+      });
     },
   },
 };

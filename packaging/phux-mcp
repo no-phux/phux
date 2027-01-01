@@ -1,0 +1,21 @@
+#!/bin/sh
+# The tool server is `phux mcp`. This is its older name, for the settings that
+# people have, and for the updater of older releases, which expects the file.
+if [ "${PHUX_MCP_PID:-}" = "$$" ]; then
+  # An older phux starts the phux-mcp beside it: this one, again.
+  echo 'phux: error: mcp: the phux beside this phux-mcp is older' >&2
+  echo '  hint: if an update is running, start it again after that; or reinstall phux' >&2
+  exit 127
+fi
+export PHUX_MCP_PID=$$
+self=$0
+while [ -L "$self" ]; do
+  to="$(readlink "$self")"
+  case "$to" in
+    /*) self=$to ;;
+    *) self=${self%/*}/$to ;;
+  esac
+done
+phux=${self%/*}/phux
+[ -x "$phux" ] || phux=phux
+exec "$phux" mcp "$@"

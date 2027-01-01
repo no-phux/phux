@@ -33,18 +33,18 @@ usage() {
   cat <<'EOF'
 Usage: curl -fsSL https://phux.sh/install | sh -s -- [options]
 
-Installs phux and phux-mcp. With --app, installs Phux, the desktop
-app (Apple silicon macOS 14+, or x86_64 or arm64 GNU/Linux), and the CLI
-only when none is found.
+Installs phux and phux-mcp. With --app, installs Phux Blood, the desktop
+app, too. Both need Apple silicon with macOS 14.4 or newer, or x86_64 or
+arm64 GNU/Linux.
 
   --channel <stable|latest|next|blood|lts>
                                   Release channel (default: stable, or $PHUX_CHANNEL).
-                                  lts is the promoted long-term-support release; blood is
-                                  next on the Blood terminal engine.
+                                  lts is the promoted long-term-support release; blood has
+                                  the newest of phux, before a release does.
   --version <X.Y.Z>               Pin a stable release (vX.Y.Z also accepted).
   --revision <sha>                Pin a next or blood build by its 40-character commit.
   --sha256 <hex>                  Expected digest of a pinned artifact, instead of its sidecar.
-  --install-dir <dir>             Where phux, phux-mcp and the phux-rune launcher go
+  --install-dir <dir>             Where phux and phux-mcp go
                                   (default: $PHUX_INSTALL_DIR, or ~/.local/bin).
   --no-modify-path                Leave the shell profile alone (also $PHUX_NO_MODIFY_PATH=1).
   --no-repo                       On Debian, Ubuntu, Fedora and RHEL, install the release
@@ -55,8 +55,8 @@ only when none is found.
                                   asking: a systemd user unit plus linger, so sessions
                                   survive logout and reboot. Default: ask on a terminal,
                                   install otherwise (also $PHUX_NO_SERVICE=1).
-  --app                           Install the Phux desktop app from its own feed; takes no
-                                  channel or pin.
+  --app                           Install Phux Blood, the desktop app, and the channel's
+                                  CLI. Takes no pin.
   --desktop                       The same as --app.
   --applications-dir <dir>        Desktop destination (default: /Applications if writable,
                                   else ~/Applications on macOS; $XDG_DATA_HOME or
@@ -334,9 +334,10 @@ verify_signature() {
 }
 
 # Download PRODUCT's asset for TARGET into the work directory and verify it.
+# $1 is what to say when it is not there.
 fetch_verified() {
   download "$asset_url" "${work}/${asset_name}" \
-    || die "could not download ${asset_name}; nothing was installed"
+    || die "${1:-could not download ${asset_name}}; nothing was installed"
   verify_signature
   if [ -z "$build_sha256" ]; then
     download "$sidecar_url" "${work}/sidecar" \

@@ -1,24 +1,15 @@
-/** Every token export, where phux commits it, and the mobile set with its manifest. */
-import { createHash } from "node:crypto";
+/** Every token export and where phux commits it. */
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
+import { emitBloodThemes } from "./emit/blood.ts";
 import { emitColorsets } from "./emit/colorset.ts";
 import { emitCss } from "./emit/css.ts";
-import { emitKotlin, emitKotlinThemes } from "./emit/kotlin.ts";
-import { emitPlurals } from "./emit/plurals.ts";
 import { emitRust } from "./emit/rust.ts";
-import { emitStrings } from "./emit/strings.ts";
-import { emitSwift, emitSwiftThemes } from "./emit/swift.ts";
-import { emitXml } from "./emit/xml.ts";
 import { paramsSha256 } from "./fit.ts";
 import { validate } from "./schema.ts";
 import { loadSources, type Sources } from "./sources.ts";
 import { resolveTokens, type Resolved } from "./tokens.ts";
 import { vectorSubset, vectors } from "./vectors.ts";
-
-export function encodeJson(v: unknown, indent = 2): string {
-  return JSON.stringify(v, null, indent) + "\n";
-}
 
 export interface Export {
   path: string;
@@ -29,7 +20,8 @@ export interface Export {
 const COMMITTED: Record<string, string> = {
   "rust/phux_tokens.rs": "crates/phux-design/src/generated/tokens.rs",
   "derive-vectors.subset.json": "crates/phux-design/tokens/derive-vectors.subset.json",
-  "css/phux-tokens.css": "clients/phux-web/assets/phux-tokens.css",
+  "blood/catalog.blood": "blood/desktop/settings/catalog.blood",
+  "css/phux-tokens.css": "crates/phux-design/tokens/css/phux-tokens.css",
   "ios/AccentColor.colorset/Contents.json":
     "clients/rune/ios/Assets/AccentColor.colorset/Contents.json",
   ...Object.fromEntries(
@@ -39,27 +31,18 @@ const COMMITTED: Record<string, string> = {
     ]),
   ),
 };
-/** Committed exports the mobile apps also take. */
-const SHARED = new Set(["ios/AccentColor.colorset/Contents.json"]);
 
 export function tokenExports(R: Resolved, S: Sources): Export[] {
   const sha = paramsSha256(R.params);
   const model = { R, S, sha };
-  const mobileThemes = R.catalog.themes.filter((t) => t.ships.includes("mobile"));
+  const desktopThemes = R.catalog.themes.filter((t) => t.ships.includes("rune"));
   return [
     { path: "derive-vectors.subset.json", bytes: vectorSubset(vectors(R, S)) },
     { path: "rust/phux_tokens.rs", bytes: emitRust(model) },
-    { path: "swift/PhuxTokens.swift", bytes: emitSwift(model) },
-    { path: "swift/PhuxThemes.swift", bytes: emitSwiftThemes(mobileThemes, R.catalog) },
-    { path: "swift/Localizable.xcstrings", bytes: emitStrings(S.vocabulary) },
-    { path: "kotlin/PhuxTokens.kt", bytes: emitKotlin(model) },
-    { path: "kotlin/PhuxThemes.kt", bytes: emitKotlinThemes(mobileThemes, R.catalog) },
-    { path: "android/values/phux_tokens.xml", bytes: emitXml(R.house.light, "light", S.version) },
     {
-      path: "android/values-night/phux_tokens.xml",
-      bytes: emitXml(R.house.dark, "dark", S.version),
+      path: "blood/catalog.blood",
+      bytes: emitBloodThemes(desktopThemes, R.catalog.aliases, R.finishes),
     },
-    { path: "android/values/phux_plurals.xml", bytes: emitPlurals(S.vocabulary, S.version) },
     { path: "css/phux-tokens.css", bytes: emitCss(model) },
     ...emitColorsets(R),
   ];
@@ -88,24 +71,7 @@ export async function renderTokens(
 
 /** The committed exports, keyed by repository path. */
 export function committed(exports: Export[]): Export[] {
-  return exports.flatMap((e) =>
-    e.path in COMMITTED ? [{ path: COMMITTED[e.path]!, bytes: e.bytes }] : [],
-  );
-}
-
-/** The mobile exports, keyed by their path under the FFI archives' design/ directory. */
-export function mobile(exports: Export[]): Export[] {
-  return exports.filter((e) => !(e.path in COMMITTED) || SHARED.has(e.path));
-}
-
-/** design/manifest.json: every mobile file's sha256 and the phux commit they were generated from. */
-export function manifest(files: Export[], commit: string): string {
-  const sha256 = (bytes: string) => createHash("sha256").update(bytes).digest("hex");
-  return encodeJson({
-    schema: 1,
-    phux_rev: commit,
-    files: Object.fromEntries(files.map((f) => [f.path, sha256(f.bytes)])),
-  });
+  return exports.map((e) => ({ path: COMMITTED[e.path]!, bytes: e.bytes }));
 }
 
 /** Write exports under a directory, or with check, list the ones whose bytes differ. */

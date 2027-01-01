@@ -119,7 +119,7 @@ test("every failure is unexplained without --base, and the pool runs to the end"
   expect(outcome.out).toContain("test-report: 2 unexplained failure(s).");
   const log = readFileSync(join(repo, "target/nextest/report/run.log"), "utf8");
   expect(log).toContain(
-    "args: nextest run --profile report --no-fail-fast --no-tests=warn --workspace --features phux-server/measure",
+    "args: nextest run --profile report --no-fail-fast --no-tests=warn --workspace",
   );
 });
 

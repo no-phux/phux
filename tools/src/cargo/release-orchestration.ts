@@ -17,7 +17,7 @@ export const ROOT_TRAIN = {
 export const TRAINS = [ROOT_TRAIN] as const;
 
 /** Locks that record the root path crates outside the root workspace. */
-export const STANDALONE_LOCKS = ["clients/phux-web/Cargo.lock", "clients/rune/Cargo.lock"];
+export const STANDALONE_LOCKS = ["clients/rune/Cargo.lock"];
 
 /** Every lock a root release rewrites, in the release commit itself. */
 export const WORKSPACE_LOCKS = ["Cargo.lock", ...STANDALONE_LOCKS];
@@ -83,7 +83,7 @@ function workspaceVersion(root: string): string | undefined {
 }
 
 /** The path crates `lock` pins at the workspace version: what a release must bump. */
-export function workspaceCrates(lock: string, version: string, root = ROOT): string[] {
+function workspaceCrates(lock: string, version: string, root = ROOT): string[] {
   return parseLock(readFileSync(join(root, lock), "utf8"))
     .filter((pkg) => pkg.isPath && pkg.version === version)
     .map((pkg) => pkg.name)
