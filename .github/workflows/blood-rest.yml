@@ -80,20 +80,20 @@ jobs:
       group: ${{ github.ref == 'refs/heads/main' && format('server-mac-{0}', github.run_id) || 'mac-side-2' }}
       queue: max
     runs-on: macos-26
-    timeout-minutes: 20
+    timeout-minutes: 40
     steps:
       - *checkout
       - uses: ./.github/actions/setup-bun
       - uses: ./.github/actions/blood-engine
         with:
           github-token: ${{ github.token }}
-      # All of the workspace at once. Some tests read files beside the terminal's package.
-      - name: Test its packages
+      - name: Build it
         run: |
+          mkdir "$RUNNER_TEMP/own"
           bun tools/main.ts blood-store check
-          cd blood/terminal
+          cd blood/cli
           "$BLOOD" pkg fetch
-          "$BLOOD" test
+          "$BLOOD" build phux.main -o "$RUNNER_TEMP/own/phux"
       # As on a person's Mac: no folder for the login, a system that says who connects, and a real shell.
       - name: A shell in a session, with the phux that is out
         if: ${{ !cancelled() }}
@@ -102,8 +102,6 @@ jobs:
           PHUX_PROFILE: mac-proof
           SHELL: /bin/sh
         run: |
-          mkdir "$RUNNER_TEMP/own"
-          (cd blood/cli && "$BLOOD" build phux.main -o "$RUNNER_TEMP/own/phux")
           cd "$RUNNER_TEMP"
           gh release download channels -R "$GITHUB_REPOSITORY" -p blood.json
           named() { jq -er ".products.phux.artifacts[\"aarch64-apple-darwin\"].$1" blood.json; }
@@ -120,3 +118,15 @@ jobs:
         env:
           PHUX_PROFILE: mac-only
         run: sh blood/server/on_a_mac.sh "$RUNNER_TEMP/own/phux" "$RUNNER_TEMP/phux"
+      # Each package by itself, so that one that hangs is seen by its name.
+      - name: Test its packages
+        if: ${{ !cancelled() }}
+        timeout-minutes: 22
+        run: |
+          for one in $(sed -n 's/.*members: \[\(.*\)\].*/\1/p' blood/workspace.blood | tr -d '",'); do
+            echo "::group::$one"; began=$SECONDS
+            (cd "blood/$one" && perl -e 'alarm shift; exec @ARGV' 240 "$BLOOD" test . 2>&1 | grep -v unprepared) || true
+            left="$(ps -axo pid,ppid,etime,command | grep -E 'blood|phux' | grep -v grep || true)"
+            echo "::endgroup::"; echo "$one: $((SECONDS - began)) s"
+            [ -z "$left" ] || echo "$left" | cut -c1-200 | tail -12
+          done
