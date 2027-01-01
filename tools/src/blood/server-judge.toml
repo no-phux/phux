@@ -29,6 +29,7 @@ judges = [
   "lifecycle_e2e::worktree_session_e2e::a_session_that_may_be_the_worktrees_stops_its_removal",
   "lifecycle_e2e::worktree_session_e2e::removing_a_worktree_ends_its_own_session_and_asks_about_others",
   "lifecycle_e2e::worktree_session_e2e::worktree_commands_leave_another_repositorys_session_alone",
+  "server::again::a_wait_goes_on_over_an_upgrade",
   "server::box_there::a_block_on_an_added_computer_is_reached",
   "server::box_there::a_computer_that_runs_1x_is_to_be_updated",
   "server::box_there::a_name_that_is_not_there_is_looked_for_in_the_right_place",
