@@ -4,6 +4,10 @@
 on the computer, open or paste the link, then compare the confirmation code
 before approving. Tap a computer to connect. Back returns to the list.
 
+Android gives the app its first link again when it restarts it, for example
+after an update. `UsedLinks` keeps digests of the links that were paired by,
+so such a link opens the list instead.
+
 On arm64 Android 9 (API 28) or newer with Vulkan 1.1, check **Native Blood
 workspace (preview)** before opening a computer. This runs the
 [shared phone workspace](../../../blood/phone) on BloodView. The session
