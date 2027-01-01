@@ -1,7 +1,7 @@
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { required, UsageError, type Command } from "../lib/command.ts";
-import { judge, judgeCli } from "./judge.ts";
+import { EVERY, judge, judgeCli } from "./judge.ts";
 
 export const judges: Record<string, Command> = {
   "server-judge": {
@@ -29,14 +29,14 @@ export const judges: Record<string, Command> = {
   "cli-judge": {
     summary: "Run phux's end-to-end tests with another command line",
     usage: "--cli PROGRAM [FILTER]",
-    help: "The program is run wherever a test runs `phux`, and the Rust server wherever that starts one (crates/phux/tests/common/runner.rs). What tools/src/blood/cli-judge.toml names under `rust` goes to the Rust command line. Every test has to pass but those that it names under `fails`, each with its cause; one of those that passes is named. FILTER is a nextest filterset. With `--cli false` the tests that pass are those that need no command line.",
+    help: "The program is run wherever a test runs `phux`, and the Rust server wherever that starts one (crates/phux/tests/common/runner.rs). What tools/src/blood/cli-judge.toml names under `rust` goes to the Rust command line. Every test has to pass but those that it names under `fails`, each with its cause; one of those that passes is named. Without a FILTER (a nextest filterset) each tool of `phux mcp` is called too, and has to answer as its schema says. With `--cli false` the tests that pass are those that need no command line.",
     run(args) {
       const { values, positionals } = parseArgs({
         args,
         allowPositionals: true,
         options: { cli: { type: "string" } },
       });
-      const [filter = "all()", more] = positionals;
+      const [filter = EVERY, more] = positionals;
       if (more !== undefined) throw new UsageError("name one FILTER");
       return judgeCli(resolve(required(values.cli, "--cli")), filter);
     },

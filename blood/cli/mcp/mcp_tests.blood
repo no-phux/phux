@@ -20,6 +20,19 @@ test "an answer says which block it is about, with its computer" {
     assert told_of("phux_ls", "{}", Done { tag: 1, how, out: "[1]" }) == "{\"result\":[1]}"
 }
 
+priv fn fields_of(answer: str, has_target: bool) -> std.json.Value { phux.values.at(with_place(phux.values.of(answer), has_target), "properties") }
+
+test "the schema of an answer has what is put to it" {
+    let fields = fields_of("{\"properties\":{\"pane\":{}}}", true)
+    assert phux.values.has(fields, "resource_id") && phux.values.has(fields, "computer")
+    assert fields_of("{\"properties\":{\"name\":{}}}", false).encode() == "{\"name\":{}}"
+    let t = phux.tool.all(phux.commands()).find({ t => t.name == "phux_launch" }) ?? { panic("no such tool") }
+    let whole = phux.values.items_of(phux.values.at(phux.values.at(t.listed(true), "outputSchema"), "anyOf"))
+    let either = phux.values.items_of(phux.values.at(whole[0], "anyOf"))
+    assert [phux.values.has(phux.values.at(one, "properties"), "resource_id") for one in either] == [true, false]
+    assert phux.values.has(phux.values.at(whole[1], "properties"), "operation_id")
+}
+
 test "how a command ended decides whether the tool failed" {
     let one: std.sys.Exit = .Code { code: 1 }
     let late: std.sys.Exit = .Code { code: 124 }
