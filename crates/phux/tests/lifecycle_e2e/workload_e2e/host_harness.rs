@@ -86,9 +86,10 @@ impl FarHost {
              while [ \"$1\" = \"-o\" ]; do shift 2; done\n\
              shift 2\n\
              {exports}\
+             cat > '{stdin}'.$$; exec 3< '{stdin}'.$$; cat '{stdin}'.$$ >> '{stdin}'; rm '{stdin}'.$$\n\
              case \"$*\" in *'workload add-key'*|*'workload renew'*) if [ -f '{tamper}' ]; then \
-               tee -a '{stdin}' | '{PHUX}' \"$@\" | sed 's/-----BEGIN CERTIFICATE-----/-----BEGIN PRIVATE KEY-----/'; exit 0; fi ;; esac\n\
-             tee -a '{stdin}' | '{PHUX}' \"$@\"\n",
+               '{PHUX}' \"$@\" <&3 | sed 's/-----BEGIN CERTIFICATE-----/-----BEGIN PRIVATE KEY-----/'; exit 0; fi ;; esac\n\
+             '{PHUX}' \"$@\" <&3\n",
             calls = dir.join("ssh-calls").display(),
             stdin = dir.join("ssh-stdin").display(),
             tamper = dir.join("tamper-add-key").display(),
