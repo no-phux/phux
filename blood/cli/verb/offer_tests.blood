@@ -1,0 +1,30 @@
+namespace phux.offer
+
+priv fn told(line: str) -> str {
+    let q = question(["--shell", "bash", "--line", line.clone()])
+    let w = wanted(phux.commands(), q.typed)
+    if w.live.is_empty() { return q.told(w.with([])) }
+    q.told(w.with([Candidate { value: "b" }, Candidate { value: "my repo" }]))
+}
+
+test "a shell is offered what the declaration has" {
+    assert told("phux renam") == "rename\n"
+    assert told("phux snapshot --format ") == "html\ntext\nvt\n"
+    assert told("phux snapshot --format=h") == "--format=html\n"
+    assert told("phux kill --i") == "--idempotency-key\n"
+    assert told("phux kill m") == "my\\ repo\n"
+    assert told("phux kill 'm") == "my repo\n\u{1}quoted\n"
+    assert told("phux run @1 l") == "\u{1}commands\n"
+}
+
+test "a call of a tool is a command line" {
+    let root = phux.commands()
+    let args = std.json.Value.parse("{\"target\":\"box/@3\",\"confirm\":true}")?
+    assert phux.tool.words(root, "phux_kill", args)? == ["kill", "--json", "--yes", "--", "box/@3"]
+    let run = std.json.Value.parse("{\"target\":\"@1\",\"command\":[\"ls\",\"-l\"],\"timeout\":5,\"force\":true}")?
+    assert phux.tool.words(root, "phux_run", run)? == ["run", "--json", "--timeout=5", "--force", "--", "@1", "ls", "-l"]
+    for no in ["{\"target\":\"@3\"}", "{\"target\":\"@3\",\"confirm\":false}", "{\"target\":\"@3\",\"confirm\":true,\"all\":1}"] {
+        let given = std.json.Value.parse(no)?
+        match try phux.tool.words(root, "phux_kill", given) { .Ok(_) => { assert no == "refused" }, .Err(_) => {} }
+    }
+}
