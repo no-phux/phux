@@ -14,8 +14,6 @@ import { basename, join, resolve } from "node:path";
 import { Failure } from "../lib/command.ts";
 import { repoPath } from "../lib/repo.ts";
 import { table } from "../lib/value.ts";
-import { isInBlood } from "./carried.ts";
-import { carriedCases } from "./packed-rust.ts";
 
 const SESSION = "packed";
 /** After it, a client that fails is not taken for one that could not start. */
@@ -47,17 +45,15 @@ export async function run(argv: readonly string[], env: Env): Promise<string> {
   return out;
 }
 
-/** The client below `parent`: the same program, started as that (blood/cli/attach/tui.blood), or the one that the phux
- * in Rust carries. */
+/** The client below `parent`: the same program, started as that (blood/cli/attach/tui.blood). */
 async function clientOf(parent: number): Promise<number | undefined> {
   const all = await run(["ps", "-axo", "pid=,ppid=,args="], { PATH: "/usr/bin:/bin" });
   const parents = new Map<number, number>();
   const clients: number[] = [];
   for (const line of all.split("\n")) {
-    const [pid, ppid, program = "", word] = line.trim().split(/\s+/);
+    const [pid, ppid, , word] = line.trim().split(/\s+/);
     parents.set(Number(pid), Number(ppid));
-    const carried = basename(program).startsWith("bphux-") && word === "attach";
-    if (word === "terminal-client" || carried) clients.push(Number(pid));
+    if (word === "terminal-client") clients.push(Number(pid));
   }
   const isBelow = (pid: number | undefined): boolean =>
     pid !== undefined && (pid === parent || isBelow(parents.get(pid)));
@@ -282,19 +278,16 @@ function recorded(path: string): void {
   }
 }
 
-/** Runs phux with ARGS on a terminal and fails where CHECK does. */
-export type Attempt = (
-  what: string,
-  args: readonly string[],
-  check: (one: Attach) => Promise<void>,
-  env?: Env,
-  program?: string,
-) => Promise<void>;
-
 /** Runs every case, also after one that fails, and gives how many failed. */
 async function cases(home: Home, say: (line: string) => void): Promise<number> {
   let failed = 0;
-  const attempt: Attempt = async (what, args, check, env = {}, program = home.phux) => {
+  const attempt = async (
+    what: string,
+    args: readonly string[],
+    check: (one: Attach) => Promise<void>,
+    env: Env = {},
+    program = home.phux,
+  ) => {
     const one = new Attach(home, args, env, program);
     try {
       await check(one);
@@ -332,7 +325,6 @@ async function cases(home: Home, say: (line: string) => void): Promise<number> {
   const link = { PHUX_SSH: home.script("ssh", ssh(home.phux, home.env["PHUX_SOCKET"] ?? "")) };
   await attaches("phux attach --ssh", far, link);
   await attaches("phux new", ["new", "another"]);
-  if (!isInBlood(readFileSync(home.phux))) await carriedCases(home, attempt, session, [far, link]);
 
   if (Bun.which("bwrap") === null) say("not run, without bwrap: a read-only state directory");
   else {

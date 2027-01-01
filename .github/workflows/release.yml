@@ -138,9 +138,10 @@ jobs:
     name: build ${{ needs.plan.outputs.phux_tag }}
     needs: plan
     if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.phux_tag != '' && needs.plan.outputs.built == '' }}
-    uses: ./.github/workflows/build-rust.yml
+    uses: ./.github/workflows/build-cli.yml
     with:
       ref: ${{ needs.plan.outputs.phux_tag }}
+      channel: stable
     secrets: &apple
       APPLE_DEVELOPER_ID_P12: ${{ secrets.APPLE_DEVELOPER_ID_P12 }}
       APPLE_DEVELOPER_ID_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_PASSWORD }}
