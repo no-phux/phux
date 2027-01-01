@@ -18,7 +18,7 @@ use tokio_rustls::rustls::{
 const WAIT: Duration = Duration::from_secs(3);
 
 #[derive(Debug, PartialEq, Eq)]
-pub(super) enum Opens {
+pub(crate) enum Opens {
     Yes,
     /// Browsers don't trust the certificate there.
     Untrusted,
@@ -76,7 +76,7 @@ impl ResolvesClientCert for Asked {
 /// Shake hands with what is at this `wss://` URL as a browser does, and say
 /// nothing more. `pin` is the fingerprint of a certificate of one's own, which
 /// some browsers may trust.
-pub(super) fn opens(url: &str, pin: Option<String>) -> Opens {
+pub(crate) fn opens(url: &str, pin: Option<String>) -> Opens {
     let roots = webpki_roots::TLS_SERVER_ROOTS.iter().cloned().collect();
     let met = trusts(roots).and_then(|config| shakes_hands(url, config));
     let met = met.unwrap_or_else(Opens::Unknown);

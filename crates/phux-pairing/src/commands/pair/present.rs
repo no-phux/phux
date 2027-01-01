@@ -242,6 +242,6 @@ pub(super) fn prepare_secret_file(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-pub(super) fn format_rfc3339(stamp: jiff::Timestamp) -> String {
+pub(crate) fn format_rfc3339(stamp: jiff::Timestamp) -> String {
     format!("{stamp:.0}")
 }
