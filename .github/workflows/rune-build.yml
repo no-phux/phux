@@ -238,6 +238,7 @@ jobs:
           cargo build --release --locked -p phux-pairing --bin phux-edge
           own="$RUNNER_TEMP/own"
           mkdir "$own"
+          bun tools/main.ts blood-store check
           (cd blood/cli && "$BLOOD" pkg fetch && "$BLOOD" build phux.main -o "$own/phux")
           strip -o "$RUNNER_TEMP/phux-edge" target/release/phux-edge
           codesign --force --sign - "$RUNNER_TEMP/phux-edge"
