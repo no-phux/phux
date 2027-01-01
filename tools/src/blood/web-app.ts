@@ -52,9 +52,11 @@ export function packed(directory: string, names: readonly string[]): Buffer {
 
 /**
  * The linker that comes with our Rust. It compiles the module too, and the one of Ubuntu 24.04, of
- * LLVM 20.1.2, crashes on Blood's base64. A Rust without one leaves it to what the system has.
+ * LLVM 20.1.2, crashes on Blood's base64. A system without our Rust links with its own.
+ * It can go when https://github.com/anomalyco/blood/issues/14914 is done.
  */
 function linker(): Record<string, string> {
+  if (Bun.which("rustc") === null) return {};
   const rust = (what: string) => capture(["rustc", "--print", what], { cwd: ROOT }).trim();
   const found = join(rust("sysroot"), "lib/rustlib", rust("host-tuple"), "bin/gcc-ld/wasm-ld");
   return existsSync(found) ? { BLOOD_WASM_LD: found } : {};
