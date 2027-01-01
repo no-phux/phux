@@ -58,15 +58,16 @@ impl Log {
 /// update put aside, and not the one that is installed.
 pub(super) fn went_back(socket: &Path, log: &Log) -> Option<String> {
     let pid = server_pid(socket)?;
-    let started = process_argv(pid).and_then(|argv| Some(argv.into_iter().next()?.into()));
-    let programs: [Option<PathBuf>; 2] = [process_executable(pid), started];
     let bundle = phux_config::server_bundle::root();
-    let is_old = |program: &PathBuf| is_put_aside(program, bundle.as_deref());
-    programs
-        .iter()
-        .flatten()
-        .any(is_old)
-        .then(|| told(log.why()))
+    is_put_aside(&program_of(pid)?, bundle.as_deref()).then(|| told(log.why()))
+}
+
+/// The program that runs there. What it was called when it started counts only
+/// where the system tells no more: whoever starts it writes there what they
+/// like, and the name of the one before may have stayed.
+fn program_of(pid: i32) -> Option<PathBuf> {
+    let called = || process_argv(pid)?.into_iter().next().map(PathBuf::from);
+    process_executable(pid).or_else(called)
 }
 
 fn told(why: Option<String>) -> String {
@@ -111,6 +112,28 @@ mod tests {
         assert!(!is("Versions/v2/phux Server.app/Contents/MacOS/phux"));
         // The installer and every update start it by that name.
         assert!(!is("Versions/Current/phux Server.app/Contents/MacOS/phux"));
+        Ok(())
+    }
+
+    /// As after an update that worked, in a server that had gone back before.
+    #[test]
+    fn a_server_that_kept_the_name_of_the_old_program_runs_the_new_one() -> Tested {
+        use std::os::unix::process::CommandExt as _;
+        let old = Path::new("/home/me/bin").join(BACKUP_DIR).join("phux");
+        assert!(is_put_aside(&old, None));
+        let mut server = std::process::Command::new("/bin/sleep")
+            .arg0(&old)
+            .arg("60")
+            .spawn()?;
+        let pid = i32::try_from(server.id())?;
+        let (called, runs) = (process_argv(pid), program_of(pid));
+        server.kill()?;
+        server.wait()?;
+        assert_eq!(
+            called.ok_or("no name")?.first(),
+            old.to_str().map(String::from).as_ref()
+        );
+        assert!(!is_put_aside(&runs.ok_or("no program")?, None));
         Ok(())
     }
 
