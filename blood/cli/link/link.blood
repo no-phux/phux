@@ -18,6 +18,9 @@ pub struct Link {
     priv stale: bool = false,
     /// What happens while an answer is waited for, when somebody wants it.
     priv kept: Option<Vec<server.EventSent>> = .None,
+    /// The same of what came for views.
+    priv aside: Vec<wire.ToClient> = [],
+    priv has_views: bool = false,
 }
 
 /// The server on this computer. `starts` says whether the command starts one when none runs.
@@ -108,14 +111,14 @@ pub fn Link.answer(mut l: Link, id: u32) -> wire.ToClient needs { phux.Io } fail
         match l.line.soon()? {
             .Failed(no) if no.request_id == .Some(id) => fail .Refused(no),
             .EventSent(e) => l.heard(e),
-            m => return m,
+            m => if !l.put_aside(m) { return m },
         }
     }
 }
 
 pub fn Link.send<M: wire.Message>(mut l: Link, m: M) needs { phux.Io } fails { phux.line.Trouble } { l.line.send(m)? }
 
-priv fn Link.heard(mut l: Link, e: server.EventSent) {
+pub fn Link.heard(mut l: Link, e: server.EventSent) {
     if l.kept is .Some(had) { let all = had.clone(); all.push(e.clone()); l.kept = .Some(all) }
     if e.session is .Some(_) && e.session == l.watched { l.stale = true }
 }

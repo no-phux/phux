@@ -70,7 +70,7 @@ pub struct Snapshot {
 pub enum Format { Text, Html, Vt }
 
 pub fn run(c: Snapshot, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
-    if c.rendered { fail phux.not_here("`phux snapshot --rendered`") }
+    if c.rendered { return c.session_drawn(mut out)? }
     let (l, target) = if c.session is .Some(typed) { phux.link.of(mut out, typed)? } else { (phux.link.here(mut out, false)?, "") }
     let of = l.block_to_read(if target.is_empty() { .None } else { .Some(target) }, mut out)?
     if phux.screen.without_one(mut l, of)? is .Some(flavor) {
@@ -126,5 +126,24 @@ priv fn rendered(s: phux.screen.Screen, mut out: phux.Out) -> u8 needs { phux.Io
     if r.format != "vt" { out.write(r.data); return 0 }
     let bytes = std.enc.base64_decode_vec(std.bytes.of_str(r.data), .Standard) ?? { fail phux.refused("cli_error", "snapshot: malformed base64 in rendered VT capture", "", 1) }
     out.bytes(bytes)
+    0
+}
+
+/// The session in one picture, in cells.
+priv fn Snapshot.session_drawn(c: Snapshot, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let (l, target) = phux.link.of(mut out, c.session ?? "")?
+    let (session, at) = l.session_or_shown(target)?
+    let film = phux.film.open(l, session, at, c.cols, c.rows)?
+    if film.next_frame(.None)? is .Over { fail phux.refused("no_such_target", "the session has nothing to show", "", 1) }
+    let f = film.frame()
+    if out.json { out.answer(f); return 0 }
+    // Like the plain read: the box and the line below it are for a person.
+    let bar = "─".repeat(f.cols.to_u64())
+    if out.screen { out.line("┌${bar}┐") }
+    for y in 0..f.rows.to_u64() { out.line(if out.screen { "│${f.row(y)}│" } else { f.row(y).trim_end() }) }
+    if out.screen {
+        out.line("└${bar}┘")
+        out.line("${f.cols}x${f.rows} cursor=${if f.cursor is .Some(at) { "${at.x},${at.y}" } else { "none" }}")
+    }
     0
 }

@@ -1,0 +1,165 @@
+/// A whole session in one picture, for `phux snapshot --rendered` and for `phux rec --composited`: the blocks of a tab,
+/// the lines between them, and why one does not run. It only looks. No block gets another size for it, and none counts
+/// as seen.
+namespace phux.film
+
+/// How long the first pictures may take. A creator has 10 s for one.
+priv const DRAWS_WITHIN: u64 = 15 * phux.SECOND
+/// The least time between two frames.
+priv const FRAME: u64 = 16 * phux.MS
+
+pub struct Film {
+    pub link: phux.link.Link,
+    pub cols: u16,
+    pub rows: u16,
+    priv place: phux.link.Place,
+    priv session: wire.SessionView,
+    priv tiles: phux.link.Tiles = phux.link.Tiles {},
+    priv focus: Option<wire.BlockKey> = .None,
+    /// There is nothing to look at, or the server went away.
+    priv is_over: bool = false,
+    priv panes: Vec<Pane> = [],
+    /// The last frame.
+    priv shown: Option<phux.frame.Frame> = .None,
+    priv drawn: u64,
+    /// When the next frame may be drawn, if one is due.
+    priv due: Option<u64>,
+}
+
+/// Looks at a session, at the tab with `at` if that is there.
+pub fn open(move link: phux.link.Link, session: wire.SessionKey, at: Option<wire.BlockKey>, cols: u16, rows: u16) -> Film needs { phux.Io } fails { phux.Refusal } {
+    let now = std.sys.Clock.now()
+    let seen = link.tells(session)?
+    let f = Film { link, cols: std.num.max(cols, 1), rows: std.num.max(rows, 1), place: phux.link.at_block(at), session: seen, drawn: now, due: .Some(now) }
+    f.settle()?
+    while !f.is_over && !f.is_drawn() {
+        if !f.hear(.Some(now + DRAWS_WITHIN))? && !f.is_over { fail phux.refused("cli_error", "the blocks were not drawn in time", "", 1) }
+    }
+    f.due = .Some(now)
+    f
+}
+
+pub enum Next {
+    /// The bytes of a frame, which goes on from the one before. The first takes nothing for granted.
+    Frame(str),
+    /// None until then, or a signal came.
+    Nothing,
+    /// There is nothing left to look at, or the server went away.
+    Over,
+}
+
+pub fn Film.next_frame(mut f: Film, until: Option<u64>) -> Next needs { phux.Io } fails { phux.Refusal } {
+    while !f.is_over {
+        if phux.poll.past(f.due) {
+            let bytes = f.draw()
+            if !bytes.is_empty() { return .Frame(bytes) }
+        }
+        let end: Option<u64> = if f.due is .Some(d) { if until is .Some(u) { .Some(std.num.min(d, u)) } else { .Some(d) } } else { until }
+        if f.hear(end)? { continue }
+        if phux.poll.past(f.due) { continue }
+        if !f.is_over { return .Nothing }
+    }
+    .Over
+}
+
+/// Nothing of it was drawn yet.
+pub fn Film.is_new(f: Film) -> bool { f.shown is .None }
+
+/// The last frame, in cells.
+pub fn Film.frame(f: Film) -> phux.frame.Frame { f.shown.clone() ?? phux.frame.blank(f.cols, f.rows) }
+
+/// Whether there is all to show of every block that comes by itself, if only why there is no more.
+priv fn Film.is_drawn(f: Film) -> bool { f.panes.all({ p => p.is_here() || p.is_over() && p.note is .Some(_) }) }
+
+/// Takes what comes until then. `false`: nothing came, or there is nothing more to look at.
+priv fn Film.hear(mut f: Film, until: Option<u64>) -> bool needs { phux.Io } fails { phux.Refusal } {
+    let (news, lost): (Option<wire.ToClient>, bool) = match try f.link.told(until) {
+        .Ok(m) => (m, false),
+        .Err(why) => if why.is_lost() { (.None, true) } else { fail phux.link.refusal(why) },
+    }
+    if lost { f.is_over = true; return false }
+    let .Some(m) = news else { return false }
+    let is_drawn = m is .EventSent(_)
+    for i in 0..f.panes.len() { if f.panes[i].hear(m) is .Some(draws) { is_drawn = draws; break } }
+    if !is_drawn { return true }
+    if f.due is .None { f.due = .Some(f.drawn + FRAME) }
+    f.settle()?
+    !f.is_over
+}
+
+/// Fits everything to the session as it is now: which blocks are drawn and where, and a view of each.
+priv fn Film.settle(mut f: Film) needs { phux.Io } fails { phux.Refusal } {
+    match try f.link.changed() {
+        .Ok(.Some(s)) => { f.session = s },
+        .Ok(.None) => {},
+        .Err(.Refused(no)) if no.code is .NotFound => { f.is_over = true; return },
+        .Err(why) => if why.is_lost() { f.is_over = true; return } else { fail phux.link.refusal(why) },
+    }
+    let .Some(seat) = f.place.settle(f.session) else { f.is_over = true; return }
+    f.focus = .Some(if seat.guest is .Some((_, guest)) { guest } else { seat.focus })
+    f.tiles = phux.link.Tiles {}
+    f.tiles.cut(seat.layout, phux.link.Area { width: f.cols.to_u32(), height: f.rows.to_u32() })
+    f.view_all(seat)?
+}
+
+/// A view of every block that is drawn, and of no other.
+priv fn Film.view_all(mut f: Film, seat: phux.link.Seat) needs { phux.Io } fails { phux.Refusal } {
+    let wanted: Vec<wire.BlockKey> = [seat.in_front(t.stack) for t in f.tiles.spots]
+    for i in 0..wanted.len() { f.tiles.spots[i].stack = wire.Stack { blocks: [wanted[i]], front: 0 } }
+    let left: Vec<wire.StreamId> = []
+    for p in f.panes { if p.stream is .Some(stream) && !wanted.contains(p.key) { left.push(stream) } }
+    for stream in left { f.say(client.ViewClose { stream })? }
+    f.panes.retain({ p => wanted.contains(p.key) })
+    for t in f.tiles.spots {
+        let key = t.stack.blocks[0]
+        let i = f.panes.find_index({ p => p.key == key }) ?? f.panes.len()
+        if i == f.panes.len() { f.panes.push(Pane { key, size: (80, 24) }) }
+        f.fit(i, t.area)?
+    }
+}
+
+/// The block that is drawn in a spot.
+priv fn phux.link.Seat.in_front(s: phux.link.Seat, stack: wire.Stack) -> wire.BlockKey {
+    if !stack.blocks.contains(s.focus) { return phux.link.front_of(stack) }
+    if s.guest is .Some((host, guest)) { if host == s.focus { return guest } }
+    s.focus
+}
+
+/// To a server that went away it says nothing; that is found out soon enough.
+priv fn Film.say<M: wire.Message>(mut f: Film, m: M) needs { phux.Io } fails { phux.Refusal } {
+    try { f.link.send(m)? } catch { why => if !why.is_lost() { fail phux.link.refusal(why) } }
+}
+
+/// Sees that a block has a view.
+priv fn Film.fit(mut f: Film, i: u64, area: phux.link.Area) needs { phux.Io } fails { phux.Refusal } {
+    let of = phux.link.view_of(f.session, f.panes[i].key)
+    let now = Of.now(of)
+    if f.panes[i].is_over() && f.panes[i].of != .Some(now) {
+        let id = f.link.number()
+        f.panes[i].ask(id, now, area)
+        let block = wire.BlockRef { host: f.session.host, block: f.panes[i].key }
+        // The server is told no size.
+        f.say(client.ViewOpen { request_id: id, block, output: "screen", formats: [phux.link.VT], only_looks: .Some(true) })?
+    }
+    let over: Option<str> = if f.panes[i].is_over() && !f.panes[i].is_here() { f.panes[i].why.clone() } else { .None }
+    f.panes[i].note = if of is .Some(b) { if note(f.session, b) is .Some(n) { .Some(n) } else { over } } else { over }
+}
+
+priv fn Film.draw(mut f: Film) -> str needs { std.sys.Clock } {
+    f.due = .None
+    f.drawn = std.sys.Clock.now()
+    let frame = phux.frame.blank(f.cols, f.rows)
+    for d in f.tiles.dividers {
+        let line = (if d.axis is .Row { "│" } else { "─" }).repeat(d.area.width.to_u64())
+        for y in d.area.y..d.area.y + d.area.height { frame.text(line, d.area.x.to_u64(), y.to_u64(), phux.frame.Style {}) }
+    }
+    for t in f.tiles.spots {
+        let key = t.stack.blocks[0]
+        let .Some(i) = f.panes.find_index({ p => p.key == key }) else { continue }
+        let cursor = f.panes[i].draw(mut frame, t.area)
+        if f.focus == .Some(key) { frame.cursor = cursor }
+    }
+    let bytes = frame.update(f.shown)
+    f.shown = .Some(frame)
+    bytes
+}

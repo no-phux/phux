@@ -127,7 +127,7 @@ pub fn Link.in_front(mut l: Link) -> Option<Found> needs { phux.Io } fails { phu
     .Some(l.block("^${b.block.text()}")?)
 }
 
-priv fn Link.own_session(mut l: Link) -> Option<wire.SessionKey> needs { phux.Io } fails { phux.Refusal } {
+pub fn Link.own_session(mut l: Link) -> Option<wire.SessionKey> needs { phux.Io } fails { phux.Refusal } {
     if l.own()? is .Some(f) { .Some(f.session) } else { .None }
 }
 

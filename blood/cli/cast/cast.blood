@@ -84,10 +84,9 @@ pub fn Cast.calm(mut c: Cast, limit: Option<f64>) {
 /// How long it is: the latest event, for those of foreign recordings need not be in order.
 pub fn Cast.ends_at(c: Cast) -> u64 { c.events.fold(0, { most, e => std.num.max(most, e.at) }) }
 
-/// How many times `of` is in `n`, with one digit behind the point. Halves that a fraction holds exactly go to the even
-/// digit, as Rust prints them.
+/// How many times `of` is in `n`, with one digit behind the point.
 pub fn tenths(n: u64, of: u64) -> str {
-    let (t, rest) = (n * 10 / of, n * 10 % of)
-    if rest * 2 > of || rest * 2 == of && (t % 2 == 1 || n * 4 % of != 0) { t += 1 }
-    "${t / 10}.${t % 10}"
+    let out = ""
+    std.text.push_f64_ties_even(mut out, n.to_f64() / of.to_f64(), 1)
+    out
 }

@@ -170,7 +170,7 @@ priv fn note(b: wire.BlockView, is_over: bool) -> Option<str> {
 }
 
 /// A close that can still be undone takes it along.
-priv fn is_closing(s: wire.SessionView, key: wire.BlockKey) -> bool {
+pub fn is_closing(s: wire.SessionView, key: wire.BlockKey) -> bool {
     let at = key
     for _ in 0..64u64 {
         for c in s.closes {

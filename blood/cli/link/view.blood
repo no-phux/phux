@@ -37,6 +37,9 @@ pub fn Link.look(mut l: Link, block: wire.BlockRef, output: str, formats: Vec<st
     } catch { why => fail refusal(why) }
 }
 
+/// A view that the server has opened.
+pub fn on(stream: wire.StreamId) -> View { View { stream } }
+
 /// What came next. `.None` when that is nothing until `until`, or when a signal came.
 pub fn View.next(mut v: View, mut l: Link, until: Option<u64>) -> Option<Seen> needs { phux.Io } fails { phux.line.Trouble } {
     loop {
