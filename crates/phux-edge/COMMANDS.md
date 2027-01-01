@@ -65,5 +65,7 @@ and nothing was taken back. With `--recorded` and `--renewed` the entry NAME has
 writes the entry first, and the same pair into each entry that had the old one. A file that no enrollment wrote is never
 removed.
 
+**Mail and claims** for another computer are in [mail.md](mail.md).
+
 `phux host add` first looks whether the entry that is there still answers, and then does nothing more. `enroll` does not
 look, so whoever asks has to: `probe` says it.
