@@ -80,50 +80,53 @@ jobs:
       group: ${{ github.ref == 'refs/heads/main' && format('server-mac-{0}', github.run_id) || 'mac-port' }}
       queue: max
     runs-on: macos-26
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - *checkout
       - uses: ./.github/actions/setup-bun
       - uses: ./.github/actions/blood-engine
         with:
           github-token: ${{ github.token }}
+      # A release carries the edge, which reads what an administrator of the Mac forbids.
+      - name: Install Rust
+        run: rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)" --profile minimal
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: port-mac-edge
+      - name: Compile the edge
+        run: cargo build --locked -p phux-pairing --bin phux-edge
       - name: Build it
         run: |
-          mkdir "$RUNNER_TEMP/own"
+          own="$RUNNER_TEMP/own"
+          mkdir "$own"
           bun tools/main.ts blood-store check
-          cd blood/cli
-          "$BLOOD" pkg fetch
-          "$BLOOD" build phux.main -o "$RUNNER_TEMP/own/phux"
-      # As on a person's Mac: no folder for the login, a system that says who connects, and a real shell.
-      - name: A shell in a session, with the phux that is out
-        if: ${{ !cancelled() }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PHUX_PROFILE: mac-proof
-          SHELL: /bin/sh
-        run: |
-          cd "$RUNNER_TEMP"
-          gh release download channels -R "$GITHUB_REPOSITORY" -p blood.json
-          named() { jq -er ".products.phux.artifacts[\"aarch64-apple-darwin\"].$1" blood.json; }
-          archive="$(named name)"
-          gh release download blood -R "$GITHUB_REPOSITORY" -p "$archive"
-          echo "$(named sha256)  $archive" | shasum -a 256 -c -
-          tar -xzf "$archive" --strip-components 1
-          sh "$GITHUB_WORKSPACE/blood/server/session.sh" "$PWD/own/phux" "$PWD/phux"
-      - name: Alone, with no other phux to be found
-        if: ${{ !cancelled() }}
-        run: sh blood/server/alone.sh "$RUNNER_TEMP/own/phux"
-      - name: What only a Mac has
-        if: ${{ !cancelled() }}
-        env:
-          PHUX_PROFILE: mac-only
-        run: sh blood/server/on_a_mac.sh "$RUNNER_TEMP/own/phux" "$RUNNER_TEMP/phux"
+          (cd blood/cli && "$BLOOD" pkg fetch && "$BLOOD" build phux.main -o "$own/phux")
+          strip -x -o "$RUNNER_TEMP/phux-edge" target/debug/phux-edge
+          codesign --force --sign - "$RUNNER_TEMP/phux-edge"
+          bun tools/main.ts blood-carried put edge "$own/phux" "$RUNNER_TEMP/phux-edge"
+          codesign --force --sign - "$own/phux"
       # It is thrown away after this, so the step may allow phux Server.app what a person would.
       - name: Its windows and its screen
         if: ${{ !cancelled() }}
         env:
           PHUX_PROFILE: mac-windows
         run: sh blood/window/on_a_mac.sh --throwaway "$RUNNER_TEMP/own/phux"
+      # No phux in Rust is on this Mac: with one, a step could go well through its server.
+      - name: Alone, with no other phux to be found
+        if: ${{ !cancelled() }}
+        run: sh blood/server/alone.sh "$RUNNER_TEMP/own/phux"
+      # As on a person's Mac: no folder for the login, a system that says who connects, and a real shell.
+      - name: A shell in a session
+        if: ${{ !cancelled() }}
+        env:
+          PHUX_PROFILE: mac-proof
+          SHELL: /bin/sh
+        run: sh blood/server/session.sh "$RUNNER_TEMP/own/phux" "$RUNNER_TEMP/own/phux"
+      - name: What only a Mac has
+        if: ${{ !cancelled() }}
+        env:
+          PHUX_PROFILE: mac-only
+        run: sh blood/server/on_a_mac.sh "$RUNNER_TEMP/own/phux" "$RUNNER_TEMP/own/phux"
       # All of the workspace at once. Some tests read files beside the terminal's package.
       # It takes longest, and says nothing until its end, so it is last.
       - name: Test its packages
