@@ -62,7 +62,12 @@ pub(super) fn run(
     }
 }
 
-fn connect(relay: &str, fingerprint: Option<&str>, socket: &Path) -> Result<Connected, CliError> {
+/// Write the token's file, and give the `[[connector]]` entry that names it.
+pub(crate) fn stored(
+    relay: &str,
+    fingerprint: Option<&str>,
+    token: impl FnOnce() -> Result<String, CliError>,
+) -> Result<phux_config::ConnectorConfigEntry, CliError> {
     let fingerprint = fingerprint
         .map(|fp| toml_registry::validate_fingerprint(fp, "relay"))
         .transpose()
@@ -71,12 +76,24 @@ fn connect(relay: &str, fingerprint: Option<&str>, socket: &Path) -> Result<Conn
     let entry = phux_config::ConnectorConfigEntry {
         relay: relay.to_owned(),
         token_file: Some(token_file.clone()),
-        cert_fingerprint: fingerprint.clone(),
+        cert_fingerprint: fingerprint,
     };
     // The server's own plan check, so this accepts exactly what it dials.
-    phux_server::connector::plan_connector(&entry).map_err(usage)?;
-    let token = read_token()?;
+    phux_edge::connector::plan_connector(&entry).map_err(usage)?;
+    let token = token()?;
+    if !is_token(&token) {
+        return Err(usage(
+            "stdin did not hold a tunnel token (64 hex digits); paste the one `phux relay \
+             pair --route NAME` printed on the relay"
+                .to_owned(),
+        ));
+    }
     crate::commands::enroll::write_token(&token_file, &token).map_err(io)?;
+    Ok(entry)
+}
+
+fn connect(relay: &str, fingerprint: Option<&str>, socket: &Path) -> Result<Connected, CliError> {
+    let entry = stored(relay, fingerprint, read_token)?;
     let config_path = phux_config::loader::config_path();
     upsert_connector(&config_path, &entry).map_err(registry)?;
     let policy_set = ensure_paired(&config_path)?;
@@ -84,8 +101,8 @@ fn connect(relay: &str, fingerprint: Option<&str>, socket: &Path) -> Result<Conn
     Ok(Connected {
         schema_version: 1,
         relay: relay.to_owned(),
-        token_file,
-        cert_fingerprint: fingerprint,
+        token_file: token_path(relay),
+        cert_fingerprint: entry.cert_fingerprint,
         config_path,
         policy_set,
         tunnel,
@@ -124,19 +141,11 @@ fn read_token() -> Result<String, CliError> {
         .lock()
         .read_line(&mut line)
         .map_err(|err| io(format!("could not read the tunnel token from stdin: {err}")))?;
-    let token = line.trim().to_owned();
-    if !is_token(&token) {
-        return Err(usage(
-            "stdin did not hold a tunnel token (64 hex digits); paste the one `phux relay \
-             pair --route NAME` printed on the relay"
-                .to_owned(),
-        ));
-    }
-    Ok(token)
+    Ok(line.trim().to_owned())
 }
 
 fn is_token(token: &str) -> bool {
-    token.len() == 2 * phux_server::auth::TOKEN_LEN && token.chars().all(|c| c.is_ascii_hexdigit())
+    token.len() == 2 * phux_edge::auth::TOKEN_LEN && token.chars().all(|c| c.is_ascii_hexdigit())
 }
 
 /// Write `entry`, replacing a root entry for the same relay.
