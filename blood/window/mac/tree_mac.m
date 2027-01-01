@@ -57,6 +57,19 @@ static id element(const WindowAt *w, NSString *title, NSString **why) {
     return found.count == 1 ? found[0] : nil;
 }
 
+/* Whether that program takes what is typed on this Mac. One that does not say counts as such. */
+int32_t phux_window_is_active(int32_t pid) {
+    @autoreleasepool {
+        id is = asked((__bridge AXUIElementRef)program(pid), T("AXFrontmost"));
+        return is == nil || [is boolValue];
+    }
+}
+
+/* Brings it to the front by way of what it says to those who cannot see. */
+int32_t phux_window_leads(int32_t pid) {
+    @autoreleasepool { return mac.AXUIElementSetAttributeValue((__bridge AXUIElementRef)program(pid), (__bridge CFStringRef)T("AXFrontmost"), (__bridge CFTypeRef)@YES) == kAXErrorSuccess; }
+}
+
 /* Lays it over all other windows of its program. */
 int64_t phux_window_raise(const uint8_t *title, uint64_t len, int32_t pid, double x, double y, double width, double height) {
     @autoreleasepool {
