@@ -141,7 +141,7 @@ priv fn Row.auth(r: Row) -> str needs { phux.Io } {
     if r.endpoint.trim() == INBOUND { return "cert" }
     // By its own key a server is known through who vouches for it.
     let key = r.endpoint.trim().strip_prefix("iroh://") ?? ""
-    let pinned = if key.is_empty() { r.cert_fingerprint is .Some(_) } else { config.authorities.has(std.sys.Fs.read_text(config.authorities.store()) ?? "", key) }
+    let pinned = if key.is_empty() { r.cert_fingerprint is .Some(_) } else { config.authorities.known(std.sys.Fs.read_text(config.authorities.store()) ?? "", key, .None) is .Some(_) }
     if r.token_file is .Some(_) { if pinned { "token+pin" } else { "token" } } else if pinned { "pin" } else { "none" }
 }
 
