@@ -23,7 +23,8 @@ pub(super) fn register_from_code(target: &RemoteTarget, code: &str) -> Result<Re
             warn!(
                 "{name}: could not enroll a workload certificate: {err}; \
                  a server in `paired` mode refuses this host until it does (mint a new link with \
-                 `phux pair --enroll` there)"
+                 `phux pair --enroll` there; if that is refused too, phux there may be too old \
+                 to read this computer's key: update it first)"
             );
             None
         }
@@ -96,7 +97,9 @@ pub(crate) fn enroll_from_code(
     let identity = redeem_ticket(&name, &link, hardware_key).map_err(|err| {
         format!(
             "--code: could not enroll with the link's single-use ticket ({err}); \
-             the link may have expired or been used already, or the machine is unreachable"
+             the link may have expired or been used already, the machine may be unreachable, or \
+             phux there may be too old to read this computer's key: update it if a new link \
+             is refused too"
         )
     })?;
     let status = if identity.is_some() {
