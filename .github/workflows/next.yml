@@ -1,7 +1,8 @@
 # The next channel: release builds of main's newest green commit on a moving
 # prerelease, recorded in channels/next.json (ADR-0176). blood.yml publishes
 # blood. The CLI rebuilds only when its inputs moved since
-# the commit the channel names (tools/src/release/next-plan.ts). One run per
+# the commit the channel names (tools/src/release/next-plan.ts). The desktop app follows,
+# built and proved as blood.yml does it, when it changed since the one that is out. One run per
 # channel at a time; a newer one queues instead of cancelling, so a busy branch
 # still ships its tip and the manifest's read-modify-write never races.
 name: next
@@ -80,6 +81,7 @@ jobs:
     outputs:
       sha: ${{ steps.plan.outputs.sha }}
       phux: ${{ steps.plan.outputs.phux }}
+      desk: ${{ steps.plan.outputs.desk }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -91,6 +93,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           SHA: ${{ inputs.sha }}
+          DESKTOP: ${{ vars.BLOOD_DESKTOP }}
         run: |
           set -euo pipefail
           if [ -z "$SHA" ]; then
@@ -100,6 +103,11 @@ jobs:
           fi
           git merge-base --is-ancestor "$SHA" origin/main || { echo "::error::$SHA is not on main"; exit 1; }
           bun tools/main.ts next-plan next "$SHA"
+          # The app's own tests are in blood.yml, so only an app that passed there goes out.
+          passed="$(gh run list --workflow blood.yml --event push --branch main --commit "$SHA" --status success --limit 1 --json databaseId --jq length)"
+          if [ "$DESKTOP" != on ]; then echo "::notice::the desktop app is switched off"
+          elif [ "$passed" = 0 ]; then echo "::notice::blood.yml is not green for $SHA: no desktop app this time"
+          else bun tools/main.ts desk-plan next "$SHA"; fi
 
   cli:
     needs: plan
@@ -109,7 +117,7 @@ jobs:
       ref: ${{ needs.plan.outputs.sha }}
       channel: next
     # The same Developer ID as stable: one macOS privacy identity per install.
-    secrets:
+    secrets: &apple
       APPLE_DEVELOPER_ID_P12: ${{ secrets.APPLE_DEVELOPER_ID_P12 }}
       APPLE_DEVELOPER_ID_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_PASSWORD }}
       APPLE_NOTARY_KEY_P8: ${{ secrets.APPLE_NOTARY_KEY_P8 }}
@@ -147,4 +155,57 @@ jobs:
       - name: Publish phux
         env:
           PHUX_MINISIGN_SECRET_KEY: ${{ secrets.PHUX_MINISIGN_SECRET_KEY }}
-        run: bun tools/main.ts release-manifest next --sha "$SHA" --dist dist
+          # Off again, the switch takes back an app that was published.
+          APP: ${{ vars.BLOOD_DESKTOP != 'on' && '--no-desktop' || '' }}
+        run: bun tools/main.ts release-manifest next --sha "$SHA" --dist dist ${APP:+"$APP"}
+
+  desk:
+    needs: plan
+    if: needs.plan.outputs.desk == 'true'
+    uses: ./.github/workflows/desk-build.yml
+    with:
+      ref: ${{ needs.plan.outputs.sha }}
+      channel: next
+      sign: true
+    secrets: *apple
+
+  # With the phux of this run, or without one the phux that is out.
+  desk-proof:
+    needs: [plan, cli, desk]
+    if: ${{ !failure() && !cancelled() && needs.desk.result == 'success' }}
+    uses: ./.github/workflows/desk-proof.yml
+    with:
+      ref: ${{ needs.plan.outputs.sha }}
+      channel: next
+      phux: ${{ needs.plan.outputs.phux == 'true' }}
+      signed: true
+
+  # After phux, as both write the manifest. What it is tried with is then out.
+  publish-desk:
+    name: publish the desktop app
+    needs: [plan, publish, desk-proof]
+    if: >-
+      ${{ !failure() && !cancelled() && !contains(needs.*.result, 'cancelled') &&
+      needs.desk-proof.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SHA: ${{ needs.plan.outputs.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup-bun
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: desk-*
+          path: dist
+          merge-multiple: true
+      - name: Sign the checksums and publish the app
+        env:
+          PHUX_MINISIGN_SECRET_KEY: ${{ secrets.PHUX_MINISIGN_SECRET_KEY }}
+        run: |
+          bash packaging/sign-release.sh dist/*.sha256
+          bun tools/main.ts release-manifest next-desktop --sha "$SHA" --dist dist

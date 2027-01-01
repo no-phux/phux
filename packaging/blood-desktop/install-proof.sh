@@ -30,14 +30,14 @@ sum() { if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 
 work="$(mktemp -d)" && work="$(cd "$work" && pwd -P)" || exit 2
 server= two=
 trap 'for pid in $server $two; do kill "$pid" 2>/dev/null; done; rm -rf "${work:?}"' EXIT
-archive="$(find "$dist" -name 'phux-desktop-blood.*.tar.gz')"
+archive="$(find "$dist" -name 'phux-desktop-*.tar.gz')"
 stem="$(basename "$archive" .tar.gz)"
-[[ $stem =~ ^phux-desktop-blood\.([0-9a-f]{40})-(.*)$ ]] || { echo "install-proof.sh: no archive of the app in $dist" >&2; exit 2; }
-new=${BASH_REMATCH[1]} target=${BASH_REMATCH[2]}
+[[ $stem =~ ^phux-desktop-(next|blood)\.([0-9a-f]{40})-(.*)$ ]] || { echo "install-proof.sh: no archive of the app in $dist" >&2; exit 2; }
+channel=${BASH_REMATCH[1]} new=${BASH_REMATCH[2]} target=${BASH_REMATCH[3]}
 old=facefacefacefacefacefacefacefacefaceface old_app=$old
 earlier=
 if [ -n "${FROM:-}" ]; then
-  earlier="$(find "$FROM" -name "phux-desktop-blood.*-$target.tar.gz")"
+  earlier="$(find "$FROM" -name "phux-desktop-$channel.*-$target.tar.gz")"
   old_app="$(basename "$earlier" | cut -d. -f2 | cut -c1-40)"
   [[ $old_app =~ ^[0-9a-f]{40}$ && $old_app != "$new" ]] || { echo "install-proof.sh: no earlier archive of the app in $FROM" >&2; exit 2; }
 fi
@@ -67,36 +67,36 @@ chmod 755 "$work"/{old,new}/*
 if [ "$mac" -eq 1 ]; then app="Phux Blood.app" build=Contents/Resources/phux-build program=Contents/MacOS/phux-blood
 else app=phux-blood build=phux-build program=phux-blood; fi
 tar -xzf "$archive" -C "$work/app" --strip-components 1
-check "the archive says which build it is" grep -qx "blood.$new" "$work/app/$app/$build"
+check "the archive says which build it is" grep -qx "$channel.$new" "$work/app/$app/$build"
 if [ -n "$earlier" ]; then
   say "      updates from the earlier build $old_app"
   cp "$earlier" "$earlier.sha256" "$SERVED/"
 fi
 if [ -z "$earlier" ] || [ "$mac" -eq 1 ]; then
   cp -Rp "$work/app/$app" "$work/first/"
-  echo "blood.$old" >"$work/first/$app/$build"
+  echo "$channel.$old" >"$work/first/$app/$build"
   touch -t 202601010000 "$work/first/$app/$build"
   # Changed, it is Apple's no more: only this first one is sealed without a certificate.
   [ "$mac" -eq 0 ] || codesign --force --deep --options runtime --sign - "$work/first/$app" 2>/dev/null
-  bash "$here/bundle.sh" pack "$work/first/$app" "blood.$old" "$target" "$SERVED" >/dev/null
+  bash "$here/bundle.sh" pack "$work/first/$app" "$channel.$old" "$target" "$SERVED" >/dev/null
 fi
 cp "$archive" "$archive.sha256" "$SERVED/"
 for name in old new; do
   commit=${!name}
-  bash "$root/packaging/pack-release.sh" --id "blood.$commit" --target "$target" --bin-dir "$work/$name" --out-dir "$SERVED" >"$work/pack.log" 2>&1 ||
+  bash "$root/packaging/pack-release.sh" --id "$channel.$commit" --target "$target" --bin-dir "$work/$name" --out-dir "$SERVED" >"$work/pack.log" 2>&1 ||
     say "FAIL  pack phux: $(tail -2 "$work/pack.log")"
 done
 for file in "$SERVED"/*.sha256; do minisign -S -s "$kit/key" -m "$file" -x "$file.minisig" </dev/null >/dev/null; done
 publish() { # COMMIT [APP]: the channel's newest phux, and its newest app or none
-  local file="phux-blood.$1-$target.tar.gz" version name=new
+  local file="phux-$channel.$1-$target.tar.gz" version name=new
   [ "$1" = "$new" ] || name=old
   version="$("$work/$name/phux" --version | awk '{ print $2; exit }')"
   version="${version%%[+-]*}"
-  jq --arg sha "$1" --arg target "$target" --arg file "$file" --arg digest "$(sum "$SERVED/$file")" --arg version "$version" --arg app "${2:-}" \
+  jq --arg sha "$1" --arg channel "$channel" --arg target "$target" --arg file "$file" --arg digest "$(sum "$SERVED/$file")" --arg version "$version" --arg app "${2:-}" \
     '(if $app == "" then del(.products["phux-blood"]) else .products["phux-blood"] = {version: $version, sha: $app} end) | .products.phux |= (.sha = $sha | .version = $version | .artifacts = {($target): {name: $file, sha256: $digest,
-      url: "https://github.com/no-phux/phux/releases/download/blood/\($file)"}})' \
-    "$root/packaging/release-manifest/blood.json" >"$SERVED/blood.json"
-  minisign -S -s "$kit/key" -m "$SERVED/blood.json" -x "$SERVED/blood.json.minisig" </dev/null >/dev/null
+      url: "https://github.com/no-phux/phux/releases/download/\($channel)/\($file)"}})' \
+    "$root/packaging/release-manifest/$channel.json" >"$SERVED/$channel.json"
+  minisign -S -s "$kit/key" -m "$SERVED/$channel.json" -x "$SERVED/$channel.json.minisig" </dev/null >/dev/null
 }
 
 # --- a person's computer ---------------------------------------------------------
@@ -142,7 +142,7 @@ links() { # rust|blood: that app opens them
   [ "$got" = "$want" ] || { echo "$got opens them, not $want"; return 1; }
 }
 is() { # PHUX [APP]: the builds that are installed
-  [ "$(cat "$installed/$build")" = "blood.${2:-$1}" ] && LC_ALL=C grep -aqF "$1" "$bin/phux"
+  [ "$(cat "$installed/$build")" = "$channel.${2:-$1}" ] && LC_ALL=C grep -aqF "$1" "$bin/phux"
 }
 use() { # NAME: a window, typing, pictures, with a server of 2.0 of its own
   local proof="$here/linux-proof.sh" what="$installed/$program" socket="$work/run/$1"
@@ -159,7 +159,7 @@ goes_on() { sessions || { [ "$mac" -eq 1 ] && kill -0 "$server" && { ! phux ls 2
 installer="$kit/install.sh"
 if [ "$mac" -eq 1 ]; then
   publish "$old" "$old"
-  if env PATH="$work/tools:$bin:$tools:/usr/bin:/bin:/usr/sbin:/sbin" sh "$kit/install.sh" --app --channel blood >"$out/ad-hoc.txt" 2>&1; then
+  if env PATH="$work/tools:$bin:$tools:/usr/bin:/bin:/usr/sbin:/sbin" sh "$kit/install.sh" --app --channel "$channel" >"$out/ad-hoc.txt" 2>&1; then
     say "FAIL  the installer takes an app that is only sealed ad hoc"
   fi
   check "an app that is only sealed ad hoc is refused, and that is said" grep -q 'Apple has not notarized this Phux Blood as ours; nothing was installed' "$out/ad-hoc.txt"
@@ -171,7 +171,7 @@ if [ "$mac" -eq 1 ]; then
 fi
 publish "$old" "$old_app"
 # The line of the page, as a person copies it, for this channel. The installer that it gets is the kit's.
-line="$(grep -E '^curl .*/install .*--app$' "$root/docs/blood-desktop.md") --channel blood"
+line="$(grep -E '^curl .*/install .*--app$' "$root/docs/blood-desktop.md") --channel $channel"
 cp "$installer" "$SERVED/install"
 say "      $line"
 check "install it with the line of docs/blood-desktop.md" env PATH="$work/tools:$bin:$tools:/usr/bin:/bin:/usr/sbin:/sbin" bash -o pipefail -c "${line:?}"
