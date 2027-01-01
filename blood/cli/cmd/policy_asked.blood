@@ -22,8 +22,9 @@ pub fn read_ruled(said: std.json.Value, transport: str) -> Ruled {
     let explained = phux.values.at(phux.values.at(said, "document"), "explain")
     let .Some(one) = phux.values.items_of(phux.values.at(explained, "decisions")).find({ d => (phux.values.text(d, "transport") ?? "") == transport }) else { return Ruled { no: .Some(unread("it says nothing of ${transport}")) } }
     let by_plugin = transport == "ws" && phux.values.items_of(phux.values.at(explained, "sources")).any({ s => !(phux.values.at(s, "ws-listen-plugin") is .Null) })
-    if phux.pair.is_on(one, "allowed") { return Ruled { by_plugin } }
+    if phux.pair.is_on(one, "allowed") && phux.pair.is_on(said, "is_trusted") { return Ruled { by_plugin } }
     let why = phux.values.text(one, "reason") ?? unread("it gives no reason")
+    if !phux.pair.is_on(said, "is_trusted") { return Ruled { no: .Some(why), by_plugin } }
     let of_others = ["hosts", "egress", "ingress"].any({ of => why.contains("network.allow-${of}") || why.contains("network.deny-${of}") })
     Ruled { no: if of_others { .None } else { .Some(why) }, by_plugin }
 }

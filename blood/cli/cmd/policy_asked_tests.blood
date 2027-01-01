@@ -1,7 +1,7 @@
 namespace phux.policy
 
-priv fn decided(transport: str, rest: str, sources: str = "") -> Ruled {
-    read_ruled(std.json.Value.parse("{\"document\":{\"explain\":{\"sources\":[${sources}],\"decisions\":[{\"transport\":\"${transport}\",${rest}}]}}}") ?? .Null, transport)
+priv fn decided(transport: str, rest: str, sources: str = "", trusted: bool = true) -> Ruled {
+    read_ruled(std.json.Value.parse("{\"is_trusted\":${trusted},\"document\":{\"explain\":{\"sources\":[${sources}],\"decisions\":[{\"transport\":\"${transport}\",${rest}}]}}}") ?? .Null, transport)
 }
 
 test "a rule about a way counts, and one about who is at its other end is not asked yet" {
@@ -21,6 +21,9 @@ test "what nobody can make sense of forbids it" {
         assert !lets_look(std.json.Value.parse(text)?)
     }
     assert decided("quic", "\"allowed\":\"yes\"").no is .Some(_)
+    // Whatever it says, when it can't be trusted.
+    assert decided("quic", "\"allowed\":true", "", false).no is .Some(_)
+    assert decided("quic", "\"allowed\":false,\"reason\":\"network.deny-hosts\"", "", false).no is .Some(_)
 }
 
 priv fn looks(trusted: bool, sources: str) -> bool {

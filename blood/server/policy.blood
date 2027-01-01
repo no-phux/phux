@@ -2,8 +2,6 @@
 /// does for the command line, so both judge it alike.
 namespace phuxd
 
-/// Where a policy is: a file, and what a profile of a Mac says.
-priv const POLICIES: [str; 2] = ["/etc/phux/policy.toml", "/Library/Managed Preferences/sh.phux.policy.plist"]
 pub const REMEDY: str = "only an administrator of this machine can change its policy, so ask whoever manages it; `phux policy` shows it"
 priv const READS_NS: u64 = 10_000_000_000
 
@@ -26,19 +24,13 @@ pub fn untrusted(why: str) -> Policy { Policy { no_share: .Some(why.clone()), no
 
 /// Whether the server at `socket` may run, and what it may do.
 pub fn read_policy(socket: str) -> Policy needs { inside.Writes, std.sys.Env, Bsd } fails { Refused } {
-    if !POLICIES.any({ path => may_be_there(path) }) { return Policy {} }
+    if place.machine_policy() is .None { return Policy {} }
     let _ = puts_edge(own_edge(socket))?
     judged_by(who_judges(socket))?
 }
 
 /// The edge for this program, and no other that lies somewhere. An install without one starts where there is no policy.
 pub fn who_judges(socket: str) -> Vec<str> needs { inside.Program, std.sys.Fs, std.sys.Env, std.sys.Process, std.os.Libc, Bsd } { place.in_profile([own_edge(socket)]) }
-
-/// A folder that others can write to is for the command line to refuse, so it is enough that there is one.
-/// A link there is one too, wherever it leads: its disk may not be mounted now.
-pub fn may_be_there(path: str) -> bool needs { std.sys.Fs } {
-    match try std.sys.Fs.lstat(path[..path.rfind("/") ?? 0]) { .Ok(_) => true, .Err(why) => why.kind != .NotFound }
-}
 
 /// What nobody can read may forbid anything.
 pub fn judged_by(edge: Vec<str>) -> Policy needs { std.sys.Process } fails { Refused } {
@@ -73,14 +65,16 @@ priv fn Judged.forbids(j: Judged, what: str, besides: Vec<str> = []) -> Option<s
 pub enum Leads { Dials, Listens }
 
 /// Why nobody may come from there to what listens here for a client. Nothing but a yes lets one in.
-pub fn may_come(edge: Vec<str>, ip: std.sys.IpAddr) needs { std.sys.Fs, std.sys.Process } fails { Refused } {
+pub fn may_come(edge: Vec<str>, ip: std.sys.IpAddr) needs { inside.Writes } fails { Refused } {
     if may_forward(edge, .None, .Some(ip), .Listens)? is .Some(why) { fail Refused { why } }
 }
 
 /// Why a client may not get there from here. The policy is read each time, since it counts from when it is written.
-pub fn may_forward(edge: Vec<str>, host: Option<str>, ip: Option<std.sys.IpAddr>, way: Leads) -> Option<str> needs { std.sys.Fs, std.sys.Process } fails { Refused } {
-    for path in POLICIES { if may_be_there(path) { return forwards_by(edge, host, ip, way)? } }
-    .None
+pub fn may_forward(edge: Vec<str>, host: Option<str>, ip: Option<std.sys.IpAddr>, way: Leads) -> Option<str> needs { inside.Writes } fails { Refused } {
+    if place.machine_policy() is .None { return .None }
+    // Somebody may have cleared its folder since the server began.
+    let _ = puts_edge(edge[edge.len() - 1])?
+    forwards_by(edge, host, ip, way)?
 }
 
 pub fn forwards_by(edge: Vec<str>, host: Option<str>, ip: Option<std.sys.IpAddr>, way: Leads) -> Option<str> needs { std.sys.Process } fails { Refused } {

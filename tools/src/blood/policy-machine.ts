@@ -146,6 +146,12 @@ export class Machine {
     return { one, asks };
   }
 
+  /** Takes away each edge that phux unpacked, as somebody does who clears folders. How many there were. */
+  async clears(): Promise<number> {
+    const words = [this.p.at(".local"), "-name", "phux-edge", "-type", "f", "-print", "-delete"];
+    return (await run(["find", ...words], PATH)).split("\n").length - 1;
+  }
+
   /** The keys of this computer, as a program in a block sees them. */
   async lends(): Promise<void> {
     const env = { SSH_AUTH_SOCK: this.p.at("run/agent") };

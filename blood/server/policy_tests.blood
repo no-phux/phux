@@ -22,26 +22,12 @@ test "a server does not start against the machine policy, nor against one that n
             "[ \"$*\" = 'policy --explain' ] && echo '${policy_answer(true, "")}'",
             "echo '${policy_answer(true, "")}' | sed s/is_trusted.:true/is_trusted\\\":false/",
         ]] }
-        let (here, gone) = (may_be_there("$at/policy.toml"), may_be_there("$at/none/policy.toml"))
         root.close()?
         let all = all?
         assert all[0] == "goes on, odd, shares, no tunnels" && all[1] == "network.deny-transports" && all[2] == "the machine policy can not be trusted"
         assert all[3].starts_with("the machine policy can not be read") && all[4].ends_with("says nothing of unix") && all[7] == all[0] && all[8] == all[2]
         assert all[5] == "${all[0]}, each read" && all[6] == all[0]
-        assert here && !gone
         assert (try judged_by(["$at/none/phux-edge"])).is_err()
-    }
-}
-
-test "a policy folder that leads nowhere now may still have rules" {
-    provide { std.sys.Host } {
-        let root = std.r#test.TempDir.with_prefix("phux-policy")?
-        defer { root.close_quiet() }
-        let link = "${root.path()}/phux"
-        std.sys.Fs.symlink("${root.path()}/not-mounted", link)?
-        assert may_be_there("$link/policy.toml")
-        std.sys.Fs.make_dir_all("${root.path()}/not-mounted")?
-        assert may_be_there("$link/policy.toml")
     }
 }
 

@@ -22,7 +22,7 @@ pub struct ToDial { pub host: str, pub target: Target }
 /// What a client asks to connect to.
 pub enum ToReach { Tcp(str, u16), Unix(str) }
 
-pub bundle Dials = { std.os.Libc, std.sys.Fs, std.sys.Process, std.sys.Dns, std.sys.Net, std.sys.Clock }
+pub bundle Dials = { inside.Program, std.os.Libc, std.sys.Fs, std.sys.Process, std.sys.Dns, std.sys.Net, std.sys.Clock }
 
 pub fn reach_in(text: str) -> ToReach fails { edge.No } {
     let all = std.json.Value.parse(text) ?? { fail misasked("that is nothing to connect to") }

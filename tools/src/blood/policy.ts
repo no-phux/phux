@@ -53,6 +53,9 @@ async function meanwhile(m: Machine): Promise<void> {
   await m.terminal("once the policy has changed");
   await policy(m, IT);
   for (const { asks } of ways) same("a connection that is allowed again", await asks(), "through");
+  // The edge that says what is allowed comes back by itself.
+  if ((await m.clears()) === 0) throw new Failure("there is no edge to take away");
+  for (const { asks } of ways) same("a connection after a clearing", await asks(), "through");
   for (const { one } of ways) await m.ends(one);
   await m.ends(server);
 }
