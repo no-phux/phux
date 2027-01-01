@@ -120,7 +120,7 @@ server-judge *ARGS: worktree-claim && (worktree-verify "server-judge")
       just _blood-member cli phux.main phux
       server="{{justfile_directory()}}/target/blood/phux"
       # It looks for the edge in its own folder.
-      cargo build -p phux-edge
+      cargo build -p phux-pairing --bin phux-edge
       ln -sfn "${CARGO_TARGET_DIR:-{{justfile_directory()}}/target}/debug/phux-edge" "${server%/*}/phux-edge"
     fi
     # Some tests have a phux 1.x beside it.
@@ -144,5 +144,5 @@ cli-judge *ARGS: worktree-claim blood-tui-build && (worktree-verify "cli-judge")
     fi
     export PHUX_TEST_BLOOD_TUI="{{justfile_directory()}}/target/blood/bphux"
     bun tools/main.ts old-phux
-    if [[ -z "${PHUX_TEST_EDGE:-}" ]]; then cargo build -p phux-edge; fi
+    if [[ -z "${PHUX_TEST_EDGE:-}" ]]; then cargo build -p phux-pairing --bin phux-edge; fi
     bun tools/main.ts cli-judge --cli "$cli" "$@"
