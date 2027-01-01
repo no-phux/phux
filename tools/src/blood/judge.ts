@@ -122,8 +122,7 @@ function edge(): string {
 /** Run the tests that `filter` selects with `cli` wherever they run `phux`, and the Rust server. */
 export async function judgeCli(cli: string, filter: string): Promise<number> {
   const beside = edge();
-  for (const one of [cli, beside])
-    if (!existsSync(one)) throw new Failure(`there is no ${one}`);
+  for (const one of [cli, beside]) if (!existsSync(one)) throw new Failure(`there is no ${one}`);
   const { rust, fails } = readCliList();
   forget();
   try {
