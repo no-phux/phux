@@ -240,8 +240,21 @@ public final class ComputersTest implements Computers.Vault {
         assert app().open(host("a", "abcd")).getString("key").equals("new-key");
     }
 
+    /** Android gives a remade activity its first intent again, also after another computer was paired. */
+    private static void usedLinksOutliveTheApp(File root) throws Exception {
+        File file = new File(root, "used-links");
+        String first = "phux://connect?quic=quic://a:8788#enroll=1", second = first + "2";
+        assert !new UsedLinks(file).has(first) : "a new link is not offered";
+        new UsedLinks(file).add(first);
+        assert !new UsedLinks(file).has(second) : "a new link is not offered";
+        new UsedLinks(file).add(second);
+        assert new UsedLinks(file).has(first) && new UsedLinks(file).has(second) : "a used link is offered again";
+        assert !new String(Files.readAllBytes(file.toPath()), UTF_8).contains("enroll") : "a link is kept in clear";
+    }
+
     public static void main(String[] args) throws Exception {
         File root = new File(args[0]);
+        usedLinksOutliveTheApp(root);
         new ComputersTest(root).isolatedRetry();
         new ComputersTest(root).replaceAndForget();
         new ComputersTest(root).pairedAgain();
