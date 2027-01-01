@@ -1,0 +1,2 @@
+/// The packages that are built where they are: the terminal engine, its C interface, and the server's.
+Workspace { members: ["engine", "engine/c", "terminal"] }

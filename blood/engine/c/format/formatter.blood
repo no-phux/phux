@@ -1,33 +1,5 @@
 /// `ghostty_formatter_*`: terminal contents as plain text, VT sequences or HTML.
-///
-/// The bytes follow libghostty's formatter, which hosts store, compare and replay. libghostty
-/// starts styles (and, in HTML, the outer element) afresh at each of its memory pages. Blood's
-/// pages break elsewhere, so here the whole output is one run.
-namespace engine
-
-pub const EMIT_PLAIN: i32 = 0
-pub const EMIT_VT: i32 = 1
-pub const EMIT_HTML: i32 = 2
-
-/// `GhosttyFormatterExtras` bits.
-pub const EXTRA_PALETTE: u32 = 1
-pub const EXTRA_MODES: u32 = 2
-pub const EXTRA_REGION: u32 = 4
-pub const EXTRA_TABSTOPS: u32 = 8
-pub const EXTRA_PWD: u32 = 16
-pub const EXTRA_KEYBOARD: u32 = 32
-pub const EXTRA_CURSOR: u32 = 64
-pub const EXTRA_STYLE: u32 = 128
-pub const EXTRA_HYPERLINK: u32 = 256
-pub const EXTRA_PROTECTION: u32 = 512
-pub const EXTRA_KITTY: u32 = 1024
-pub const EXTRA_CHARSETS: u32 = 2048
-pub const EXTRAS_KNOWN: u32 = 4095
-pub const EXTRAS_SCREEN: u32 = 4032
-pub const EXTRAS_DEFAULT: u32 = EXTRA_PALETTE | EXTRA_STYLE | EXTRA_HYPERLINK
-
-/// Tag and payload of a cell: equal for two erased cells of one background.
-pub const CONTENT_BITS: u64 = 0x03FF_FFFF
+namespace ghostty
 
 @repr(C) @derive(Copy)
 pub struct CFormatter {
@@ -40,22 +12,14 @@ pub struct CFormatter {
     pub extras: u32,
 }
 
-/// How cells become text.
-@derive(Copy)
-pub struct Look { pub emit: i32, pub unwrap: bool, pub trim: bool }
-
-/// The cells to write, from the top left one to the bottom right one, both included.
-@derive(Copy)
-pub struct Span { pub from: vt.AbsPoint, pub to: vt.AbsPoint, pub rectangle: bool }
-
 /// The selection with its corners put in order, or `None` when it names cells that are gone.
-pub fn span_of(s: vt.Screen, sel: CSelection) -> Option<Span> needs { std.Unsafe } {
+pub fn span_of(s: vt.Screen, sel: CSelection) -> Option<engine.Span> needs { std.Unsafe } {
     let .Some((_, a)) = ref_target(sel.start) else { return .None }
     let .Some((_, b)) = ref_target(sel.end) else { return .None }
     let (ax, bx) = (sel.start.x.to_u64(), sel.end.x.to_u64())
     if std.num.max(a, b) >= s.pages.total_rows || std.num.max(ax, bx) >= s.cols { return .None }
     if sel.rectangle {
-        return .Some(Span {
+        return .Some(engine.Span {
             from: vt.AbsPoint.new(std.num.min(a, b), std.num.min(ax, bx)),
             to: vt.AbsPoint.new(std.num.max(a, b), std.num.max(ax, bx)),
             rectangle: true,
@@ -63,30 +27,26 @@ pub fn span_of(s: vt.Screen, sel: CSelection) -> Option<Span> needs { std.Unsafe
     }
     let (from, to) = (vt.AbsPoint.new(a, ax), vt.AbsPoint.new(b, bx))
     let forward = a < b || (a == b && ax <= bx)
-    .Some(if forward { Span { from, to, rectangle: false } } else { Span { from: to, to: from, rectangle: false } })
-}
-
-pub fn whole(s: vt.Screen) -> Span {
-    Span { from: vt.AbsPoint.new(0, 0), to: vt.AbsPoint.new(s.pages.total_rows - 1, s.cols - 1), rectangle: false }
+    .Some(if forward { engine.Span { from, to, rectangle: false } } else { engine.Span { from: to, to: from, rectangle: false } })
 }
 
 /// Everything `f` asks for. A selection may name the screen that is not showing.
-priv fn format_terminal(f: CFormatter, mut term: Term) -> Option<std.bytes.Bytes> needs { std.Unsafe } {
+priv fn format_terminal(f: CFormatter, mut term: engine.Term) -> Option<std.bytes.Bytes> needs { std.Unsafe } {
     let showing = term.vt.is_alt_screen()
-    let look = Look { emit: f.emit, unwrap: f.unwrap, trim: f.trim }
-    let pen = new_pen(f.emit)
-    let vt_only = if f.emit == EMIT_VT { f.extras } else { 0 }
-    if f.emit != EMIT_PLAIN && (f.extras & EXTRA_PALETTE) != 0 { put_palette(mut pen.out, term, f.emit) }
-    if (vt_only & EXTRA_MODES) != 0 { put_modes(mut pen.out, term) }
-    if (vt_only & EXTRA_TABSTOPS) != 0 { put_tabstops(mut pen.out, active_screen(term.vt)) }
+    let look = engine.Look { emit: f.emit, unwrap: f.unwrap, trim: f.trim }
+    let pen = engine.new_pen(f.emit)
+    let vt_only = if f.emit == engine.EMIT_VT { f.extras } else { 0 }
+    if f.emit != engine.EMIT_PLAIN && (f.extras & engine.EXTRA_PALETTE) != 0 { engine.put_palette(mut pen.out, term, f.emit) }
+    if (vt_only & engine.EXTRA_MODES) != 0 { engine.put_modes(mut pen.out, term) }
+    if (vt_only & engine.EXTRA_TABSTOPS) != 0 { engine.put_tabstops(mut pen.out, engine.active_screen(term.vt)) }
     if f.selected {
         let alternate = ref_alternate(f.selection.start)
-        let .Some(span) = span_of(screen_of(term.vt, alternate), f.selection) else { return .None }
-        put_contents(mut pen, mut term, alternate, span, look)
+        let .Some(span) = span_of(engine.screen_of(term.vt, alternate), f.selection) else { return .None }
+        engine.put_contents(mut pen, mut term, alternate, span, look)
     } else {
-        put_contents(mut pen, mut term, showing, whole(active_screen(term.vt)), look)
+        engine.put_contents(mut pen, mut term, showing, engine.whole(engine.active_screen(term.vt)), look)
     }
-    if vt_only != 0 { put_terminal_state(mut pen, term, active_screen(term.vt), vt_only) }
+    if vt_only != 0 { engine.put_terminal_state(mut pen, term, engine.active_screen(term.vt), vt_only) }
     .Some(std.mem.take(mut pen.out))
 }
 
@@ -96,7 +56,7 @@ priv fn output_of(formatter: Addr) -> Option<std.bytes.Bytes> needs { std.Unsafe
     let .Some(term) = take_to_read(f.terminal.at(0)) else { return .None }
     defer { give(f.terminal.at(0), move term) }
     // A whole history may just have been read.
-    defer { close_rows(mut term[0]) }
+    defer { engine.close_rows(mut term[0]) }
     format_terminal(f, mut term[0])
 }
 
@@ -108,7 +68,7 @@ pub fn formatter_terminal_new(allocator: Option<Addr>, out: Option<Addr>, termin
         let none = CGridRef { node: null(), x: 0, y: 0 }
         handle_new<CFormatter>(allocator, out, CFormatter {
             terminal: terminal.slot(), selection: CSelection { start: none, end: none, rectangle: false }, selected: false,
-            unwrap: false, trim: true, emit: EMIT_PLAIN, extras: EXTRAS_DEFAULT,
+            unwrap: false, trim: true, emit: engine.EMIT_PLAIN, extras: engine.EXTRAS_DEFAULT,
         })
     } }
 }
@@ -124,13 +84,13 @@ pub fn formatter_set(formatter: Option<Addr>, option: i32, value: Option<Addr>) 
         if option < 0 || option > 5 { return UNSUPPORTED }
         let f = load<CFormatter>(formatter)
         match option {
-            1 => { f.emit = load_or<i32>(value, EMIT_PLAIN) },
+            1 => { f.emit = load_or<i32>(value, engine.EMIT_PLAIN) },
             2 => { f.unwrap = load_or<bool>(value, false) },
             3 => { f.trim = load_or<bool>(value, true) },
             4 => { f.selected = value is .Some(_); f.selection = load_or<CSelection>(value, f.selection) },
-            _ => { f.extras = load_or<u32>(value, EXTRAS_DEFAULT) },
+            _ => { f.extras = load_or<u32>(value, engine.EXTRAS_DEFAULT) },
         }
-        if f.emit < EMIT_PLAIN || f.emit > EMIT_HTML || (f.extras & ~EXTRAS_KNOWN) != 0 { return INVALID }
+        if f.emit < engine.EMIT_PLAIN || f.emit > engine.EMIT_HTML || (f.extras & ~engine.EXTRAS_KNOWN) != 0 { return INVALID }
         if f.selected && (f.selection.start.node.is_null() || f.selection.end.node.is_null()) { return INVALID }
         store<CFormatter>(formatter, f)
     }

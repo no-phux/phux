@@ -21,7 +21,7 @@ jobs:
         with:
           github-token: ${{ github.token }}
       - run: |
-          for part in engine client model dev; do
+          for part in engine terminal client model dev; do
             (cd "blood/$part" && "$BLOOD" pkg fetch && "$BLOOD" test)
           done
           cd blood/dev && "$BLOOD" build --dev pdev.main -o "$RUNNER_TEMP/pdev"

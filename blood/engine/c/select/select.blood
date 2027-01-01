@@ -1,5 +1,5 @@
 /// Selections: the terminal's own, and the ones derived from a point.
-namespace engine
+namespace ghostty
 
 /// The screen's columns a selection covers in `row`, or (-1, -1).
 pub fn selected_columns(s: vt.Screen, row: u64) -> (i32, i32) {
@@ -15,14 +15,14 @@ pub fn selected_columns(s: vt.Screen, row: u64) -> (i32, i32) {
 }
 
 /// The cell a reference names on the screen that is showing.
-pub fn ref_at(term: Term, r: CGridRef) -> Option<vt.AbsPoint> needs { std.Unsafe } {
+pub fn ref_at(term: engine.Term, r: CGridRef) -> Option<vt.AbsPoint> needs { std.Unsafe } {
     let .Some((_, row)) = ref_target(r) else { return .None }
-    let s = active_screen(term.vt)
+    let s = engine.active_screen(term.vt)
     if ref_alternate(r) != term.vt.is_alt_screen() || row >= s.pages.total_rows || r.x.to_u64() >= s.cols { return .None }
     .Some(vt.AbsPoint.new(row, r.x.to_u64()))
 }
 
-pub fn set_selection(mut term: Term, value: Option<Addr>) -> i32 needs { std.Unsafe } {
+pub fn set_selection(mut term: engine.Term, value: Option<Addr>) -> i32 needs { std.Unsafe } {
     let .Some(value) = value else { term.vt.clear_selection(); return OK }
     let sel = load<CSelection>(value)
     let .Some(from) = ref_at(term, sel.start) else { return INVALID }
@@ -31,12 +31,12 @@ pub fn set_selection(mut term: Term, value: Option<Addr>) -> i32 needs { std.Uns
     OK
 }
 
-pub fn get_selection(t: Addr, term: Term, out: Addr) -> i32 needs { std.Unsafe } {
-    let .Some(sel) = active_screen(term.vt).selection else { return NO_VALUE }
+pub fn get_selection(t: Addr, term: engine.Term, out: Addr) -> i32 needs { std.Unsafe } {
+    let .Some(sel) = engine.active_screen(term.vt).selection else { return NO_VALUE }
     store_selection(t, term, out, sel.anchor, sel.focus, sel.kind is .Block)
 }
 
-pub fn store_selection(t: Addr, term: Term, out: Addr, a: vt.AbsPoint, b: vt.AbsPoint, rectangle: bool) -> i32 needs { std.Unsafe } {
+pub fn store_selection(t: Addr, term: engine.Term, out: Addr, a: vt.AbsPoint, b: vt.AbsPoint, rectangle: bool) -> i32 needs { std.Unsafe } {
     store<CSelection>(out, CSelection {
         start: new_ref(t, term.vt, a.abs_row, a.col.to_u16()),
         end: new_ref(t, term.vt, b.abs_row, b.col.to_u16()),
@@ -83,11 +83,11 @@ pub fn select_all(s: vt.Screen) -> Option<(vt.AbsPoint, vt.AbsPoint)> {
 /// The codepoint a word test sees at `p`: the padding around a wide character counts as that
 /// character. 0 means no text.
 priv fn word_scalar(s: vt.Screen, p: vt.AbsPoint) -> u32 {
-    let width = raw_cell(s, p.abs_row, p.col).width_bits()
+    let width = engine.raw_cell(s, p.abs_row, p.col).width_bits()
     if width == vt.WIDE_TAIL && p.col > 0 { return codepoint_of(s, p.abs_row, p.col - 1) }
     if width != vt.WIDE_HEAD { return codepoint_of(s, p.abs_row, p.col) }
     let below = p.abs_row + 1
-    if below >= s.pages.total_rows || raw_cell(s, below, 0).width_bits() != vt.WIDE_PRIMARY { return 0 }
+    if below >= s.pages.total_rows || engine.raw_cell(s, below, 0).width_bits() != vt.WIDE_PRIMARY { return 0 }
     codepoint_of(s, below, 0)
 }
 
@@ -234,7 +234,7 @@ priv fn select_from(t: Addr, from: CGridRef, to: CGridRef, out: Addr, f: (vt.Scr
     unpack(mut term[0])
     let .Some(p) = ref_at(term[0], from) else { return INVALID }
     let .Some(q) = ref_at(term[0], to) else { return INVALID }
-    let .Some((a, b)) = f(active_screen(term[0].vt), p, q) else { return NO_VALUE }
+    let .Some((a, b)) = f(engine.active_screen(term[0].vt), p, q) else { return NO_VALUE }
     store_selection(t, term[0], out, a, b, false)
 }
 
@@ -286,7 +286,7 @@ pub fn terminal_select_all(t: Option<Addr>, out: Option<Addr>) -> i32 {
         let .Some(term) = take(t) else { return INVALID }
         defer { give(t, move term) }
         unpack(mut term[0])
-        let .Some((a, b)) = select_all(active_screen(term[0].vt)) else { return NO_VALUE }
+        let .Some((a, b)) = select_all(engine.active_screen(term[0].vt)) else { return NO_VALUE }
         store_selection(t, term[0], out, a, b, false)
     }
 }

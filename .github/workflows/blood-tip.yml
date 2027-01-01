@@ -103,6 +103,8 @@ jobs:
           "$BLOOD" pkg fetch
           "$BLOOD" build bphux.main --release -o "$RUNNER_TEMP/bphux"
           "$BLOOD" test
+          cd ../terminal
+          "$BLOOD" test
           cd ../engine
           "$BLOOD" test
           cd ../model

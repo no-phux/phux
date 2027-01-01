@@ -1,5 +1,5 @@
 /// Walking the cells of one captured row.
-namespace engine
+namespace ghostty
 
 /// A walk along one captured row. It keeps what every cell needs from the frame, because a host
 /// asks for one property of one cell at a time.
@@ -42,18 +42,18 @@ pub fn row_cells_next(cells: Option<Addr>) -> bool {
     }
 }
 
-priv fn resolve(w: CellWalk, c: CColor) -> Option<CRgb> needs { std.Unsafe } {
+priv fn resolve(w: CellWalk, c: engine.CColor) -> Option<engine.Rgb> needs { std.Unsafe } {
     match c.tag {
-        1 => .Some(load<CRgb>(w.palette.at(c.r.to_u64() * 3))),
-        2 => .Some(CRgb { r: c.r, g: c.g, b: c.b }),
+        1 => .Some(load<engine.Rgb>(w.palette.at(c.r.to_u64() * 3))),
+        2 => .Some(engine.Rgb { r: c.r, g: c.g, b: c.b }),
         _ => .None,
     }
 }
 
-priv fn background_of(w: CellWalk, raw: u64, style: CStyle) -> Option<CRgb> needs { std.Unsafe } {
+priv fn background_of(w: CellWalk, raw: u64, style: engine.CStyle) -> Option<engine.Rgb> needs { std.Unsafe } {
     match vt.Cell.from_raw(raw).content() {
-        .BgPalette(i) => .Some(load<CRgb>(w.palette.at(i.to_u64() * 3))),
-        .BgRgb { r, g, b } => .Some(CRgb { r, g, b }),
+        .BgPalette(i) => .Some(load<engine.Rgb>(w.palette.at(i.to_u64() * 3))),
+        .BgRgb { r, g, b } => .Some(engine.Rgb { r, g, b }),
         _ => resolve(w, style.bg),
     }
 }
@@ -80,7 +80,7 @@ priv fn walked_cell(w: CellWalk, data: i32, out: Addr) -> i32 needs { std.Unsafe
     let raw = load<u64>(w.words.at(i * 8))
     match data {
         1 => store<u64>(out, raw),
-        2 => store<CStyle>(out, load<CStyle>(w.styles.at(i * STYLE_BYTES))),
+        2 => store<engine.CStyle>(out, load<engine.CStyle>(w.styles.at(i * STYLE_BYTES))),
         3 => store<u32>(out, if has_text(raw) { 1 + load<Extra>(w.extras.at(i * EXTRA_BYTES)).len.to_u32() } else { 0 }),
         4 => {
             let b = load<CBuffer>(out)
@@ -94,8 +94,8 @@ priv fn walked_cell(w: CellWalk, data: i32, out: Addr) -> i32 needs { std.Unsafe
             }
             if room < n { OUT_OF_SPACE } else { OK }
         },
-        5 => if background_of(w, raw, load<CStyle>(w.styles.at(i * STYLE_BYTES))) is .Some(c) { store<CRgb>(out, c) } else { NO_VALUE },
-        6 => if resolve(w, load<CStyle>(w.styles.at(i * STYLE_BYTES)).fg) is .Some(c) { store<CRgb>(out, c) } else { NO_VALUE },
+        5 => if background_of(w, raw, load<engine.CStyle>(w.styles.at(i * STYLE_BYTES))) is .Some(c) { store<engine.Rgb>(out, c) } else { NO_VALUE },
+        6 => if resolve(w, load<engine.CStyle>(w.styles.at(i * STYLE_BYTES)).fg) is .Some(c) { store<engine.Rgb>(out, c) } else { NO_VALUE },
         7 => {
             store<bool>(out, w.from >= 0 && w.x >= w.from.to_i64() && w.x <= w.to.to_i64())
         },
@@ -122,4 +122,3 @@ priv fn cell_utf8(raw: u64, e: Extra, out: Addr) -> i32 needs { std.Unsafe } {
     copy_out(b.ptr.at(0), text.view_of())
     OK
 }
-
