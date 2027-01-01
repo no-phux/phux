@@ -6,25 +6,32 @@ use std::process::{Command, Stdio};
 
 use crate::box_there::stands_in;
 use crate::guests::Tested;
-use crate::line::Computer;
 use crate::server::until;
 
 use super::{Programs, crosses, makes};
 
-/// The state and the program of each process that `parent` started.
-fn children(parent: u32) -> Vec<(String, String)> {
+/// The number, the state and the program of each process that `parent` started.
+pub fn children(parent: u32) -> Vec<(i32, String, String)> {
     let said = Command::new("ps")
-        .args(["-axo", "ppid=,stat=,args="])
+        .args(["-axo", "ppid=,pid=,stat=,args="])
         .output();
     let said = said.map_or_default(|said| said.stdout);
     let said = String::from_utf8_lossy(&said);
     let rows = said.lines().filter_map(|row| {
         let mut words = row.split_whitespace();
         let is_its = words.next()?.parse() == Ok(parent);
+        let pid = words.next()?.parse().ok()?;
         let state = words.next()?.to_owned();
-        is_its.then(|| (state, words.collect::<Vec<_>>().join(" ")))
+        is_its.then(|| (pid, state, words.collect::<Vec<_>>().join(" ")))
     });
     rows.collect()
+}
+
+/// Whether it has an open way to another computer. In Blood its edge has that.
+fn reaches(parent: u32) -> bool {
+    let all = children(parent).into_iter();
+    let mut all = all.map(|(pid, _, args)| (pid.cast_unsigned(), args));
+    all.any(|(pid, args)| args.contains("stdio-bridge") || reaches(pid))
 }
 
 /// An upgrade ends the ssh to each linked computer, and the server that begins
@@ -54,12 +61,7 @@ fn nothing_that_ended_is_left() -> Tested {
     for next in [&programs.blood, &programs.blood, &programs.rust] {
         let mut watch = near.command(&["watch", "--json", "box/@1"]);
         let mut watch = watch.stdout(Stdio::null()).stderr(Stdio::null()).spawn()?;
-        until("it is connected", || {
-            let all = children(server.id());
-            all.iter()
-                .any(|(_, args)| args.contains("stdio-bridge"))
-                .then_some(())
-        });
+        until("it is connected", || reaches(server.id()).then_some(()));
         crosses(&near, server.id(), next)?;
         watch.kill()?;
         watch.wait()?;
@@ -67,7 +69,7 @@ fn nothing_that_ended_is_left() -> Tested {
             &format!("all that ended is gone: {}", next.display()),
             || {
                 let mut all = children(server.id()).into_iter();
-                (!all.any(|(state, _)| state.starts_with('Z'))).then_some(())
+                (!all.any(|(_, state, _)| state.starts_with('Z'))).then_some(())
             },
         );
     }
