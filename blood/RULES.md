@@ -70,7 +70,7 @@ One difference is left on purpose: while somebody has a right to start that one 
 | stopping the real program at any write | `blood-store stop`: about 580 stops, in a new store and in one that was in use. A server that answers before it writes is found |
 | the lock is not kept by a program that is starting | `blood-store stop`: killed 60 times while programs began, the next server came each time. A start waits for the lock of the socket, of which the same program has a copy |
 | two servers that start at once: one store, one server | `blood-store stop`: ten times, one stayed each time, with all that was there |
-| a full disk | the judge: branch fix/full-disk |
+| a full disk | the judge: full_disk |
 | 1.x stores come along as in Rust | came_along_tests (14 made-up stores and three old ones, frozen), old_rows_tests, preview_tests |
 | a broken or cut store of 1.x is refused | came_along_tests, store/old_tests |
 | handover file whole or refused; what was checked runs; children | handover_tests, upgrades_tests |
