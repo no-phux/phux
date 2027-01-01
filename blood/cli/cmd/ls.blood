@@ -117,7 +117,7 @@ priv fn row(s: wire.SessionLine, host: wire.HostView) -> SessionRow {
     }
 }
 
-priv fn rows(mut l: phux.link.Link, key: wire.SessionKey) -> Vec<phux.link.BlockRow> needs { phux.Io } fails { phux.Refusal } {
+pub fn rows(mut l: phux.link.Link, key: wire.SessionKey) -> Vec<phux.link.BlockRow> needs { phux.Io } fails { phux.Refusal } {
     let s = l.session(key)?
     [l.row(s, b) for b in phux.link.in_order(s)]
 }

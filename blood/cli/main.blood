@@ -19,6 +19,7 @@ pub fn main() -> u8 needs { Io } {
 
 priv fn started(typed: Vec<str>, mut out: Out) -> u8 needs { Io } {
     let root = commands()
+    if typed.len() > 0 && typed[0] == "__complete_word__" { return offered(root, typed, mut out) }
     if phux.help.asked(root, typed, mut out) is .Some(code) { return code }
     let words = phux.help.turned(typed)
     let line = read(root, words)
@@ -77,4 +78,12 @@ priv fn stopped(root: Node, line: Line, why: Misuse, words: Vec<str>, mut out: O
     if out.json { return out.refuse(l.as_refusal()) }
     out.lesson(l)
     2
+}
+
+/// Answers a shell on Tab. It is quiet whatever happens, because the shell shows nothing else while it waits.
+priv fn offered(root: Node, words: Vec<str>, mut out: Out) -> u8 needs { Io } {
+    let q = phux.offer.question(words.slice(1, words.len()))
+    let w = phux.offer.wanted(root, q.typed)
+    out.write(q.told(w.with(phux.names.known(w.live, q.typed.words, mut out))))
+    0
 }

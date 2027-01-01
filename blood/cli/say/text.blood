@@ -51,3 +51,12 @@ pub fn home_relative(dir: str) -> str needs { std.sys.Env } {
     if text == home { return "~" }
     if text.starts_with("${home}/") { "~${text[home.len()..]}" } else { text }
 }
+
+pub fn scalars(text: str) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for c in text.chars() {
+        let n: u32 = c
+        out.push(n)
+    }
+    out
+}

@@ -33,6 +33,30 @@ pub fn read(root: Node, words: Vec<str>) -> Line {
     r.line
 }
 
+/// Where a line that is not finished leads, for what may come next.
+pub struct Reached {
+    pub path: Vec<u64>,
+    /// The option whose value is missing.
+    pub waits: Option<Take> = .None,
+    /// The argument that the next word goes to.
+    pub next: Option<Take> = .None,
+    /// No word has gone to an argument, so the next one may be a command.
+    pub is_first: bool,
+    pub may_be_option: bool,
+    pub dashes: bool,
+}
+
+pub fn reached(root: Node, words: Vec<str>) -> Reached {
+    let r = Reader { words: words.clone(), line: Line { given: [Given.of(root.spec)] } }
+    let waits: Option<Take> = .None
+    while r.at < r.words.len() {
+        match try r.step(root) { .Ok(_) => {}, .Err(.NoValue(t)) => { waits = .Some(t) }, .Err(_) => {} }
+    }
+    let args = r.arguments(root)
+    let next: Option<Take> = if r.filled < args.len() { .Some(args[r.filled].clone()) } else { .None }
+    Reached { path: r.line.path, waits, next, is_first: !r.any && !r.plain, may_be_option: !r.plain, dashes: r.dashes }
+}
+
 fn looks_like_option(word: str) -> bool { word.starts_with("-") && word.len() > 1 }
 
 priv fn Reader.step(mut r: Reader, root: Node) fails { Misuse } {

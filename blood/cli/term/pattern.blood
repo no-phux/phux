@@ -35,7 +35,7 @@ priv struct Reader { chars: Vec<u32>, at: u64 = 0, folds: bool = false }
 priv const MOST_STEPS: u64 = 20000
 
 priv fn read(text: str) -> Pattern fails { Wrong } {
-    let r = Reader { chars: scalars(text) }
+    let r = Reader { chars: phux.scalars(text) }
     let steps = r.either()?
     if r.at < r.chars.len() { fail Wrong { at: r.at, why: "unopened group" } }
     Pattern { steps, text: text.clone() }
@@ -310,7 +310,7 @@ priv fn is_word(c: u32) -> bool { if kind('w') is .Some(w) { w.has(c) } else { f
 
 /// Whether it matches anywhere in `line`.
 pub fn Pattern.is_in(p: Pattern, line: str) -> bool {
-    let chars: Vec<u32> = scalars(line)
+    let chars: Vec<u32> = phux.scalars(line)
     let now: Vec<u64> = []
     let in_now = [false for _ in 0..p.steps.len() + 1]
     for i in 0..chars.len() + 1 {
@@ -349,13 +349,4 @@ priv fn Pattern.reach(p: Pattern, from: u64, chars: Vec<u32>, i: u64, mut into: 
         }
     }
     false
-}
-
-priv fn scalars(text: str) -> Vec<u32> {
-    let out: Vec<u32> = []
-    for c in text.chars() {
-        let n: u32 = c
-        out.push(n)
-    }
-    out
 }

@@ -50,6 +50,12 @@ priv fn to(mut out: phux.Out, computer: str, starts: bool) -> Link needs { phux.
     Link { line, socket, home: if computer.is_empty() { .Here } else { .On(computer.clone()) }, through: computer.clone() }
 }
 
+/// The one at `socket` if it answers at once.
+pub fn quick(socket: str, within: u64) -> Link needs { phux.Io } fails { phux.Refusal } {
+    let line = phux.met.greeted(socket, "", within)?
+    Link { line, socket: "", home: .Here, through: "" }
+}
+
 /// From `PHUX_TIMEOUT`: nanoseconds, 0 for without end.
 pub fn patience() -> u64 needs { std.sys.Env } fails { phux.Refusal } {
     let raw = (std.sys.Env.var("PHUX_TIMEOUT") ?? "").trim().clone()
