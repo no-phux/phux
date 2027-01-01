@@ -128,7 +128,8 @@ priv fn Doing.does(mut d: Doing, what: Does) needs { OnMac } fails { Gone } {
             // Another program may draw a dialog, such as the one that saves, and only what comes from the keyboard gets there.
             let pid = d.target.pid()
             let own = if pid != 0 && Mac.is_asking(pid) == 0 { pid } else { 0 }
-            for act in acts { d.acts(act, own)? }
+            let only = if own == 0 { pid } else { 0 }
+            for act in acts { d.acts(act, own, only)? }
         },
         .Points(x, y) => {
             d.x = place.x + x * place.width
@@ -150,10 +151,19 @@ priv fn Doing.does(mut d: Doing, what: Does) needs { OnMac } fails { Gone } {
 
 priv fn taken_by_mac(how: i32) fails { Gone } { if how == 0 { fail gone("macOS takes no input") } }
 
-priv fn Doing.acts(mut d: Doing, act: Act, own: i32) needs { OnMac } fails { Gone } {
+/// Whether a key may go to whatever takes keys on this Mac: on a screen always, or else while that is the program `only`.
+priv fn goes_to_all(only: i32, is_active: i32) fails { Gone } {
+    if only != 0 && is_active == 0 { fail gone("a dialog is open in it, and another program takes what is typed") }
+}
+
+/// A key goes to the program `own`. If that is 0, it goes to whatever takes keys now, and that is asked anew for each one.
+priv fn Doing.acts(mut d: Doing, act: Act, own: i32, only: i32) needs { OnMac } fails { Gone } {
     match act {
         .Holds(held) => d.held = held,
-        .Types(key) => taken_by_mac(Mac.key(key.code, if key.is_down { 1 } else { 0 }, flags(key.held), std.bytes.of_str(key.text), own))?,
+        .Types(key) => {
+            if only != 0 { goes_to_all(only, Mac.is_active(only))? }
+            taken_by_mac(Mac.key(key.code, if key.is_down { 1 } else { 0 }, flags(key.held), std.bytes.of_str(key.text), own))?
+        },
         // Of a screen with Linux.
         _ => {},
     }
