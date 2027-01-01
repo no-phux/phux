@@ -197,9 +197,3 @@ priv fn browser(k: Result<config.Loaded, config.Trouble>) -> Option<Check> {
     if l.config.browser.certificate is .None { return .None }
     .Some(unseen("browser-cert", "whether browsers get a certificate"))
 }
-
-/// Without a policy there is nothing to say.
-priv fn policy() -> Option<Check> needs { std.sys.Fs } {
-    let .Some(path) = place.machine_policy() else { return .None }
-    .Some(unseen("machine-policy", "${path} manages this machine and may refuse a command that a hint names here; what it turns off"))
-}
