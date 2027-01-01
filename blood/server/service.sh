@@ -1,5 +1,5 @@
 #!/bin/sh
-# Who counts as the person, with a server that the system runs as a service: service.sh PHUX
+# Who counts as the person, with a server that the system runs as a service: service.sh PHUX [hides]
 # On a Mac launchd runs it, elsewhere this shell. Everything is under a name of its own and goes at the end.
 set -u
 here="$(mktemp -d /tmp/psv.XXXXXX)"
@@ -80,8 +80,12 @@ is "nor is one in its pane" "and not a program that was started in a block" "$he
 "$phux" spawn --app chrome --browser https://a.invalid >/dev/null 2>&1 || true
 "$phux" show https://a.invalid >"$here/show" 2>&1 || true
 is "nor is the program of a creator" "and not a program that was started in a block" "$here/creator"
-# The same with no variables told, as a Mac does of its own programs. This build takes that from a file.
-touch "$hides"
+how=
+if [ "${2:-}" = hides ]; then
+    # No variables are told, as a Mac does of its own programs. This build takes that from a file.
+    how="hidden: "
+    touch "$hides"
+fi
 {
     for name in HOME XDG_CONFIG_HOME XDG_STATE_HOME XDG_DATA_HOME XDG_CACHE_HOME XDG_RUNTIME_DIR PHUX_PROFILE PHUX_SOCKET PHUX_NO_UPDATE_CHECK; do
         eval "value=\$$name"
@@ -92,13 +96,13 @@ touch "$hides"
 } >"$here/ask.sh"
 person="approve it at a terminal"
 "$phux" relaunch "$block" >"$here/hidden" 2>&1
-is "hidden: a terminal beside it is the person" "$person" "$here/hidden"
+is "${how}a terminal beside it is the person" "$person" "$here/hidden"
 printf '#!/bin/sh\nsh "%s" "%s"\n"%s" -L "%s" -f /dev/null new-session -d "sh %s %s"\n' \
     "$here/ask.sh" "$here/terminal" "$(command -v tmux)" "$label" "$here/ask.sh" "$here/tmux" >"$here/it.command"
 chmod +x "$here/it.command"
 if [ "$(uname)" = Darwin ]; then open -a Terminal "$here/it.command"; else script -qefc "$here/it.command" /dev/null >/dev/null; fi
-is "hidden: a login shell of Terminal is the person" "$person" "$here/terminal"
-is "hidden: tmux started there is the person" "$person" "$here/tmux"
+is "${how}a login shell of Terminal is the person" "$person" "$here/terminal"
+is "${how}tmux started there is the person" "$person" "$here/tmux"
 ssh-keygen -q -t ed25519 -N '' -f "$here/key"
 if [ "$(uname)" = Darwin ] && [ "${RUNNER_ENVIRONMENT:-}" = github-hosted ]; then
     # The one of the system, on a computer that is thrown away.
@@ -117,14 +121,25 @@ fi
 sleep 1
 ssh -F none -i "$here/key" -o IdentitiesOnly=yes -o IdentityAgent=none -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
     -p "$port" "$(id -un)@127.0.0.1" "sh $here/ask.sh $here/ssh" 2>"$here/ssh.log" || cat "$here/ssh.log"
-is "hidden: who comes over ssh is the person" "$person" "$here/ssh"
+is "${how}who comes over ssh is the person" "$person" "$here/ssh"
+if [ "$(uname)" = Darwin ]; then
+    mkdir -p "$here/Try.app/Contents/MacOS"
+    printf '#!/bin/sh\nsh "%s" "%s"\n' "$here/ask.sh" "$here/app" >"$here/Try.app/Contents/MacOS/Try"
+    chmod +x "$here/Try.app/Contents/MacOS/Try"
+    {
+        echo '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleExecutable</key><string>Try</string>'
+        echo '<key>CFBundleIdentifier</key><string>'"$label"'</string><key>CFBundlePackageType</key><string>APPL</string></dict></plist>'
+    } >"$here/Try.app/Contents/Info.plist"
+    "$phux" send-keys one "open -n '$here/Try.app'" Enter >/dev/null
+    is "${how}an app that a pane opened is the person" "$person" "$here/app"
+fi
 "$phux" new -s two --json >/dev/null
 "$phux" send-keys two "( trap '' HUP; sleep 3; sh $here/ask.sh $here/outlived; : ) >/dev/null 2>&1 </dev/null &" Enter >/dev/null
 sleep 1
 "$phux" send-keys two exit Enter >/dev/null
 for _ in $(seq 100); do [ -s "$here/outlived" ] && break; sleep 0.1; done
 if [ "$(tr -d ' ' <"$here/outlived.up")" = 1 ]; then
-    is "hidden: a program that outlived its pane is not" "and not a program that was started in a block" "$here/outlived"
+    is "${how}a program that outlived its pane is not" "and not a program that was started in a block" "$here/outlived"
 else
     echo "not asked: a program that outlived its pane, as it is below $(cat "$here/outlived.up") here"
 fi

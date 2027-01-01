@@ -191,8 +191,8 @@ jobs:
         run: |
           command -v tmux || HOMEBREW_NO_AUTO_UPDATE=1 brew install tmux
           failed=0
-          sh blood/server/service.sh "$RUNNER_TEMP/own/phux" || failed=1
-          sh blood/server/service.sh "$PWD/target/debug/phux" || failed=1
+          sh blood/server/service.sh "$RUNNER_TEMP/own/phux" hides || failed=1
+          sh blood/server/service.sh "$PWD/target/debug/phux" hides || failed=1
           exit $failed
       - name: Judge it with no phux in Rust
         if: ${{ !cancelled() }}
