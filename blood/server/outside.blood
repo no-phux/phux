@@ -133,6 +133,8 @@ priv fn Edge.hand(mut e: Edge, number: u64) -> std.os.Fd needs { terminal.Tty } 
 /// Hears what it said. What it says of who comes ends up in `conns`; a connection that is refused is closed.
 pub fn Edge.hear(mut e: Edge, mut host: Host, mut conns: Vec<Conn>, mut next: u64, is_shut: bool, now: u64) needs { std.sys.Fs, terminal.Tty } fails { Misread } {
     e.read()
+    // It is read in every round, whatever woke the loop.
+    if e.line_end() is .Some(_) { host.looks_for_keys() }
     for _ in 0..AT_ONCE {
         let .Some(line) = e.next()? else { break }
         let word = EdgeWord.of(line)?
