@@ -1,0 +1,69 @@
+/// What a thread does for a share. The state goes with it and comes back, so that two never work on it at once.
+namespace share
+
+/// Each has a handle of its own on the folder, which ends with the work.
+pub enum Work {
+    Open { options: Options, home: str, carried: Option<str> },
+    /// Only reads, so that several run beside each other. The number is that of who asked.
+    Read { root: i32, folder: Folder, number: u32, method: str, args: Said },
+    /// Looks at what others did, and does what is asked before it, if anything is.
+    Step { root: i32, folder: Folder, state: State, call: Option<Call>, draws: bool },
+}
+
+pub struct Opened { pub root: i32, pub folder: Folder, pub state: State }
+
+pub struct Stepped { pub state: State, pub is_news: bool, pub answer: Option<Result<Said, No>>, pub page: Option<Said> }
+
+pub enum Did { Opened(Result<Opened, No>), Read(u32, Result<Said, No>), Stepped(Stepped) }
+
+priv const F_DUPFD_CLOEXEC_LINUX: i32 = 1030
+priv const F_DUPFD_CLOEXEC_MAC: i32 = 67
+
+/// Another handle on the same open folder. No program that is started has it.
+pub fn handle_of(root: i32) -> Option<i32> needs { std.os.Libc } {
+    .Some(std.os.Libc.fcntl(root, if std.os.target() is .MacOs { F_DUPFD_CLOEXEC_MAC } else { F_DUPFD_CLOEXEC_LINUX }, 3) ?? { return .None })
+}
+
+pub fn close_handle(root: i32) needs { std.os.Libc } { std.os.DirFd.close_quiet(std.os.DirFd.from_raw(root)) }
+
+/// Whether it changes files, so that the end of the server waits for it.
+pub fn Work.writes(w: Work) -> bool { if w is .Step { call, .. } { call is .Some(_) } else { false } }
+
+/// `rests` is why nothing is begun now.
+pub fn Work.does(move w: Work, rests: Option<str>, now: u64) -> Did needs { Disk } {
+    match move w {
+        .Open { options, home, carried } => .Opened(if rests is .Some(why) { .Err(no(why)) } else { try opens(options, home, carried, now) }),
+        .Read { root, folder, number, method, args } => {
+            let dir = std.os.DirFd.from_raw(root)
+            let said: Result<Said, No> = if rests is .Some(why) { .Err(no(why)) } else { try folder.answer(dir, method, args) }
+            std.os.DirFd.close_quiet(move dir)
+            .Read(number, said)
+        },
+        .Step { root, folder, state, call, draws } => {
+            let dir = std.os.DirFd.from_raw(root)
+            let out = if rests is .Some(why) { Stepped { state, is_news: false, answer: if call is .Some(_) { .Some(.Err(no(why))) } else { .None }, page: .None } } else { steps(dir, folder, state, call, draws, now) }
+            std.os.DirFd.close_quiet(move dir)
+            .Stepped(out)
+        },
+    }
+}
+
+priv fn opens(options: Options, home: str, carried: Option<str>, now: u64) -> Opened needs { Disk } fails { No } {
+    let (folder, root) = open_folder(options, home)?
+    match try state_of(folder, root, carried, now) {
+        .Ok(state) => Opened { root: std.os.DirFd.into_raw(move root), folder, state },
+        .Err(why) => { std.os.DirFd.close_quiet(move root); fail why },
+    }
+}
+
+priv fn steps(dir: std.os.DirFd, folder: Folder, move state: State, call: Option<Call>, draws: bool, now: u64) -> Stepped needs { Disk } {
+    let last = state.last()
+    if call is .Some(one) {
+        let answer: Result<Said, No> = match try state.change(folder, dir, one, now) { .Ok(text) => .Ok(json_said(text)), .Err(why) => .Err(why) }
+        return Stepped { is_news: state.last() != last, state, answer: .Some(answer), page: .None }
+    }
+    let is_news = state.look(folder, dir, now)
+    // While something changes it is not drawn each time.
+    let page: Option<Said> = if draws && !is_news && state.is_undrawn() { .Some(state.draw(folder, dir)) } else { .None }
+    Stepped { state, is_news, answer: .None, page }
+}

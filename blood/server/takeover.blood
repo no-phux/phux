@@ -198,7 +198,7 @@ priv fn steps(fd: i32, asked: Asked, told: std.sync.Channel<News>) -> (Begun, Op
     let address = match move rest { .Ok(a) => a, .Err(no) => { trial.failed(); fail no } }
     let words = match try edge_beside(own_program(), named, asked, phux_beside(installed(started_as()))) { .Ok(w) => w, .Err(no) => { trial.failed(); address.lets_go(); fail no } }
     let helper = match move (try greeted_edge(words, named, told)) { .Ok(h) => h, .Err(no) => { trial.failed(); address.lets_go(); fail no } }
-    match move (try opens(path, lock, named)) {
+    match move (try opens(path, lock, named, asked.policy)) {
         .Ok((kept, host)) => {
             host.rules = rules
             trial.taken()
@@ -216,12 +216,12 @@ priv fn steps(fd: i32, asked: Asked, told: std.sync.Channel<News>) -> (Begun, Op
 
 /// Opens the store itself. It gets the lock under another number, so that the one that the program of before knows is
 /// open until all is done.
-priv fn opens(path: str, lock: Option<i32>, named: str) -> (store.Store, Host) needs { Io, std.sys.Random } fails { Refused } {
+priv fn opens(path: str, lock: Option<i32>, named: str, policy: Policy) -> (store.Store, Host) needs { Io, std.sys.Random } fails { Refused } {
     stops_at("store", named)?
     let held: Option<i32> = if lock is .Some(n) { .Some(std.os.Libc.fcntl(n, F_DUPFD, 3) catch { why => fail refused(why.message()) }) } else { .None }
     let (kept, host) = open_at(path, held)?
     let noted = try {
-        host.registers(mut kept)?
+        host.registers(mut kept, policy)?
         stops_at("opened", named)?
     }
     if noted is .Err(no) { kept.close(); fail no }
@@ -265,9 +265,9 @@ priv fn program_before(named: str, fd: i32) -> Option<Back> needs { Io } {
     let file = made_for_us(path) ?? { return .None }
     let wrote = try std.sys.Fs.write_at(file, 0, left_in(fd) ?? [])
     std.os.close_quiet(move file)
-    let can: Result<(), str> = if wrote is .Ok(_) { tried(program, path) } else { .Err("what it is asked can't be written") }
+    let can: Result<(), Refused> = if wrote is .Ok(_) { try tried(program, path) } else { .Err(Refused { why: "what it is asked can't be written" }) }
     let _ = std.sys.Fs.remove(path) ?? {}
-    if can is .Err(why) { say_line("warning", "server: there is no way back from here: $why"); return .None }
+    if can is .Err(no) { say_line("warning", "server: there is no way back from here: ${no.why}"); return .None }
     .Some(Back { program: program.clone(), name: program })
 }
 

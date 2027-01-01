@@ -31,7 +31,7 @@ pub fn steps_anyhow(fd: i32, asked: Asked, told: std.sync.Channel<News>) -> Begu
     }
     let address = Address.anyhow(named_in(asked)) ?? { fail refused("no file can be opened") }
     let edge = match try edge_beside(own_program(), address.path, asked, phux_beside(installed(started_as()))) { .Ok(words) => words, .Err(no) => { notes.push(no.why.clone()); [] } }
-    match move (try makes_beside(address.path, runs, asked.anyhow)) {
+    match move (try makes_beside(address.path, runs, asked)) {
         .Ok((kept, host, path)) => {
             notes.push("the store of before can't be used now. This server goes on with $path, and the next start opens the one of before again")
             host.rules = Rules.first(config.config_path(), .Some(memory.clone())) ?? Rules {}
@@ -44,7 +44,8 @@ pub fn steps_anyhow(fd: i32, asked: Asked, told: std.sync.Channel<News>) -> Begu
 }
 
 /// A store beside the one of this socket, or beside the socket if there is no room.
-priv fn makes_beside(socket: str, runs: Vec<GoesOn>, how: str) -> (store.Store, Host, str) needs { Io, std.sys.Random } fails { Refused } {
+priv fn makes_beside(socket: str, runs: Vec<GoesOn>, asked: Asked) -> (store.Store, Host, str) needs { Io, std.sys.Random } fails { Refused } {
+    let how = asked.anyhow
     let ways: Vec<(str, bool)> = [("$socket.store/$STORE", false)]
     if how != ELSEWHERE { if (try store_at(socket)) is .Ok(usual) { ways = [(usual.clone(), how == COPY), (usual, false), ways[0].clone()] } }
     let name = "$BESIDE${wall().n}.sqlite3"
@@ -53,12 +54,12 @@ priv fn makes_beside(socket: str, runs: Vec<GoesOn>, how: str) -> (store.Store, 
         stops_at(if copy { "copy beside" } else if how == ELSEWHERE { "elsewhere" } else { "new beside" }, socket)?
         let dir = path[..path.len() - STORE.len() - 1]
         std.sys.Fs.create_dir_mode(dir, 0o700) ?? {}
-        match try made_beside(path, "$dir/$name", runs, copy) { .Ok((kept, host)) => return (kept, host, "$dir/$name"), .Err(no) => last = no.clone() }
+        match try made_beside(path, "$dir/$name", runs, copy, asked.policy) { .Ok((kept, host)) => return (kept, host, "$dir/$name"), .Err(no) => last = no.clone() }
     }
     fail last
 }
 
-priv fn made_beside(old: str, path: str, runs: Vec<GoesOn>, copy: bool) -> (store.Store, Host) needs { Io, std.sys.Random } fails { Refused } {
+priv fn made_beside(old: str, path: str, runs: Vec<GoesOn>, copy: bool, policy: Policy) -> (store.Store, Host) needs { Io, std.sys.Random } fails { Refused } {
     if copy {
         let name = own_name()?
         let trial = store.try_alone(old, name) catch { why => fail refused(why.text()) }
@@ -69,7 +70,7 @@ priv fn made_beside(old: str, path: str, runs: Vec<GoesOn>, copy: bool) -> (stor
         made.close()
     }
     let (kept, host) = open_at(path, .None)?
-    if (try host.registers(mut kept)) is .Err(no) { kept.close(); fail no }
+    if (try host.registers(mut kept, policy)) is .Err(no) { kept.close(); fail no }
     (kept, host)
 }
 
@@ -77,11 +78,11 @@ priv fn made_beside(old: str, path: str, runs: Vec<GoesOn>, copy: bool) -> (stor
 pub fn rows_of(runs: [GoesOn]) -> store.Rows needs { std.sys.Random, std.sys.Clock } fails { std.os.Errno, wire.Fault } {
     let now = wall()
     let rows = new_rows(now)?
-    let (makers, one) = ([declaration()?, sessions_declared()?], wire.Revision { n: 1 })
+    let (makers, one) = ([declaration()?, sessions_declared()?, shares_declared()?], wire.Revision { n: 1 })
     let session = wire.SessionKey { hi: random()?, lo: random()? }
     let tabs: Vec<wire.TabKey> = []
     for i in 0..runs.len() {
-        let m = if runs[i].creator == SESSIONS { 1 } else { 0 }
+        let m = if runs[i].creator == SESSIONS { 1 } else if runs[i].creator == SHARES { 2 } else { 0 }
         let (creator, flavor) = (makers[m].name.clone(), makers[m].flavors[0].clone())
         let (key, tab) = (runs[i].block, wire.TabKey { hi: random()?, lo: random()? })
         let run = wire.Run { id: runs[i].run, server: wire.InstanceId { hi: 0, lo: 0 }, generation: wire.CreatorGeneration { n: 0 }, state: .Running, started: now }

@@ -1,0 +1,23 @@
+/// The page with the names.
+namespace share
+
+test "sizes are below each other" {
+    std.test.assert_eq("two", table([("a.md", 6u64), ("sub/numbers.csv", 19_000u64)]), "| Name            |   Size |\n| :-------------- | -----: |\n| a.md            |    6 B |\n| sub/numbers.csv | 19 KiB |\n")
+    assert table([]) == "no files yet\n"
+    let many = [("a", 1u64) for _ in 0..502u64]
+    assert table(many).ends_with("|\n\nand 2 more\n")
+}
+
+test "a name stays in its cell and is never a link" {
+    let text = table([("a`|[x](phux:do/go)\n\u{202e}<b>", 1u64)])
+    let lines = text.split("\n")
+    assert lines.len() == 4 && lines[2].starts_with("| a\\`\\|\\[x\\]\\(phux\\:do\\/go\\) \\<b\\> |")
+}
+
+test "only a name that would be read as more is changed" {
+    for usual in ["my_notes-2.md", "Zoë/plan (1).md", "c++/a=b.txt", "it's, so.md"] { std.test.assert_eq(usual, shown(usual), usual) }
+    for one in [
+        ("__init__.py", "\\_\\_init\\_\\_\\.py"), ("a_ b.md", "a\\_ b\\.md"), ("www.evil.com", "www\\.evil\\.com"), ("x/WWW.evil.com", "x\\/WWW\\.evil\\.com"), ("me@evil.com", "me\\@evil\\.com"),
+        ("https:evil", "https\\:evil"), ("*a*", "\\*a\\*"), ("&lt;", "\\&lt;"), ("a\u{1b}[31m", "a \\[31m"), ("a\u{202e}b", "ab"),
+    ] { std.test.assert_eq(one.0, shown(one.0), one.1) }
+}

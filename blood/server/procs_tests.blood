@@ -82,3 +82,21 @@ test "who comes before the records say that its block runs is known to come" {
     }
     assert b.h.led_by([one.clone()]) == Option.Some(b.here(block)) && !b.h.is_about_to_know([one])
 }
+
+test "the system says where a program is and what it started" {
+    provide { std.sys.Host, std.os.Libc, Bsd } {
+        let at = std.r#test.TempDir.with_prefix("phux-procs")?
+        defer at.close() ?? {}
+        let whole = std.sys.Fs.resolve(at.path())?
+        let c = std.sys.Command { args: ["30"], cwd: whole.clone(), ..std.sys.command("sleep") }
+        let child = std.sys.spawn_io(c, std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, own_group: true, detached: false, reset_sigpipe: true })?
+        let (me, pid) = (std.sys.Process.pid().to_i32(), child.pid().to_i32())
+        let (own, folder, started, below) = (folder_in_use(me), folder_in_use(pid), children_of(me), children_of(pid))
+        std.sys.IoChild.abort(move child)
+        assert folder == .Some(whole)
+        assert own == .Some(std.sys.Fs.resolve(".")?) && folder_in_use(2147483646) is .None
+        // Linux says of a process only what its first thread started.
+        assert !(std.os.target() is .MacOs) || started.contains(pid)
+        assert below.is_empty()
+    }
+}

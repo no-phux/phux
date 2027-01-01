@@ -93,10 +93,13 @@ pub fn Host.remember(mut h: Host, kept: store.Store) needs { store.Sqlite } {
 }
 
 /// Registers this server, and notes that the store is its own now.
-pub fn Host.registers(mut h: Host, mut kept: store.Store) needs { store.Sqlite } fails { Refused } {
+pub fn Host.registers(mut h: Host, mut kept: store.Store, policy: Policy = Policy {}) needs { store.Sqlite } fails { Refused } {
     let odd = refused("what it can make has a name that none can have")
     h.register_own(mut kept, TERMINALS, declaration() catch { _ => fail odd })?
     h.register_own(mut kept, LOGS, sessions_declared() catch { _ => fail odd })?
+    // Without it there is nothing that could be shared, whatever the settings say when they are read again.
+    if policy.no_share is .None { h.register_own(mut kept, FOLDERS, shares_declared() catch { _ => fail odd })? }
+    h.no_forward = policy.no_forward.clone()
     let name = own_name()?
     kept.is_ours_now(name, h.at) catch { why => fail refused(why.text()) }
 }

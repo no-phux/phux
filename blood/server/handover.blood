@@ -112,6 +112,7 @@ pub fn builds(before: Before) fails { Refused } {
 
 pub fn GoesOn.builds(one: GoesOn) fails { Refused } {
     if one.creator == SESSIONS { let _ = log_carried(one.carried, MOST_RECORDS) catch { why => fail damaged_file(why.why) }; return }
+    if one.creator == SHARES { let _ = share_carried(one.carried) catch { why => fail damaged_file(why.why) }; return }
     terminal.can_take_up(one.carried, one.engine) catch { why => fail damaged_file(why.why) }
 }
 
