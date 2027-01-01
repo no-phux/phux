@@ -67,7 +67,8 @@ priv fn choice_of(text: str, of: Vec<str>) -> str fails { Trouble } {
     fail refused("expected one of ${std.text.join(of, ", ")}")
 }
 
-/// Words as a shell parts them: quotes keep spaces, and a backslash keeps what follows.
+/// Words as a shell parts them: quotes keep spaces, a backslash keeps what follows, and a word that begins with `#` is a
+/// comment to the end of its line.
 pub fn shell_words(text: str) -> Vec<str> fails { Trouble } {
     let words: Vec<str> = []
     let word: Option<str> = .None
@@ -79,6 +80,10 @@ pub fn shell_words(text: str) -> Vec<str> fails { Trouble } {
         if std.text.is_whitespace(c) {
             if word is .Some(done) { words.push(done.clone()) }
             word = .None
+            continue
+        }
+        if c == '#' && word is .None {
+            while at < chars.len() && chars[at] != '\n' { at += 1 }
             continue
         }
         let held = word ?? ""

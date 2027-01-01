@@ -18,7 +18,7 @@ pub fn book() -> agents.Book needs { phux.Io } {
     files.truncate(MOST_FILES)
     for name in files {
         let at = std.path.join(dir, name)
-        let about = std.sys.Fs.stat(at) ?? { continue }
+        let about = place.at_end(at) ?? { continue }
         if !(about.kind is .File) || about.len > LARGEST { continue }
         all.add(agents.Manifest.read(std.sys.Fs.read_text(at) ?? { continue }) ?? { continue })
     }

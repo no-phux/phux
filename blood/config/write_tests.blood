@@ -52,6 +52,7 @@ test "what does not fit is refused" {
 test "words are parted as a shell does it" {
     assert shell_words("curl -sf 'a b' \"c \\\" d\" e\\ f")? == ["curl", "-sf", "a b", "c \" d", "e f"]
     assert shell_words("   ")?.is_empty()
+    assert shell_words("a#b \\#c # d 'e\nf")? == ["a#b", "#c", "f"]
     assert shell_words("a '' b")? == ["a", "", "b"]
     assert shell_words("x'y z'\"w\"")? == ["xy zw"]
     assert shell_words("\"\\$$ \\` \\n\"")? == ["$$ ` \\n"]

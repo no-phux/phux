@@ -1,5 +1,5 @@
 import { UsageError, type Command } from "../lib/command.ts";
-import { bloodClient } from "./blood-client.ts";
+import { bloodClient, bloodPhux } from "./blood-client.ts";
 import { bloodEngine, installBlood, rollBlood } from "./blood.ts";
 import { DOCTOR_SCOPES, doctor, isDoctorScope } from "./doctor.ts";
 import { readSuites } from "../blood/suites.ts";
@@ -85,6 +85,18 @@ export const commands: Record<string, Command> = {
         throw new UsageError("takes the compiler's DIRECTORY and the FILE to write");
       }
       return bloodClient(directory, file);
+    },
+  },
+  "blood-phux": {
+    summary:
+      "Build phux in Blood for a release, with the compiler under DIRECTORY and no edge in it yet.",
+    usage: "DIRECTORY FILE",
+    run(args) {
+      const [directory, file, ...rest] = args;
+      if (directory === undefined || file === undefined || rest.length > 0) {
+        throw new UsageError("takes the compiler's DIRECTORY and the FILE to write");
+      }
+      return bloodPhux(directory, file);
     },
   },
   "roll-blood": {

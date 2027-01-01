@@ -1,7 +1,7 @@
 /// `phux doctor`: why does this not work?
 ///
 /// A check that could not look says so with a warning, and never that all is well. Nothing here changes anything.
-/// What this phux can not look into yet: the settings, plugins, certificates, stores of keys, the policy of a machine,
+/// What this phux can not look into yet: the settings, plugins, certificates, stores of keys,
 /// and a dial from outside. `unseen` says each of them.
 namespace phux.doctor
 
@@ -67,8 +67,11 @@ pub fn run(c: Doctor, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Re
     if replies(heard) is .Some(one) { all.push(one) }
     if chain() is .Some(one) { all.push(one) }
     if browser(settings) is .Some(one) { all.push(one) }
-    if policy() is .Some(one) { all.push(one) }
+    let rules = rules()
+    if policy(rules) is .Some(one) { all.push(one) }
+    if rules is .Some(.Ok(r)) { r.change(mut all) }
     let works = checklist(socket, heard, all)
+    if rules is .Some(.Ok(r)) { r.change_works(mut works) }
     let failed = tally(all, "fail")
     if out.json { out.answer(Document { ok: failed == 0, failed, checks: all, checklist: Checklist { items: works } }) } else { out.write(report(all, works, out.ink)) }
     if failed == 0 { 0 } else { 1 }

@@ -10,8 +10,8 @@ priv fn joins(mut h: Host, before: Option<wire.TypedToken> = .None, only: Option
     said
 }
 
-priv fn types(mut h: Host, client: u32, act: wire.Act = .Typed) {
-    h.ask(client, .Input(client.Input { stream: wire.StreamId { n: 1 }, seq: 1, act, format: 0, bytes: [65] }))
+priv fn types(mut h: Host, client: u32, act: wire.Act = .Typed, view: wire.StreamId = wire.StreamId { n: 1 }) {
+    h.ask(client, .Input(client.Input { stream: view, seq: 1, act, format: 0, bytes: [65] }))
 }
 
 test "who comes back hears how much came, and the connection before is over" {
@@ -44,23 +44,29 @@ test "the token of another changes nothing" {
     }
 }
 
-test "the next server knows how much was typed on each connection, also what came while it took over" {
+test "the next server knows how much was typed on each connection, with what it types itself" {
     provide { std.sys.Host } {
-        let h = bare_host()?
-        let (one, left) = (joins(mut h)?, joins(mut h)?)
-        types(mut h, one.client)
+        let (h, blocks, client) = two_programs()?
+        let left = joins(mut h)?
         types(mut h, left.client)
         h.leave(left.client)
+        let output = (h.flavor_of(blocks[0]) ?? { fail Misread { why: "no flavor" } }).outputs[0].clone()
+        h.ask(client, .ViewOpen(client.ViewOpen { request_id: 1, block: h.here(blocks[0]), output: output.name.clone(), formats: output.formats.clone() }))
+        let shown = h.views.of_client(client)[0].stream
+        let token = h.clients[h.at(client) ?? 9].typing.named()
+        types(mut h, client, .Typed, shown)
         h.upgrading.withholds = true
-        types(mut h, one.client)
+        // Nobody can type what is for no view, so it is not said to have come.
+        types(mut h, client, .Typed, shown)
+        types(mut h, client, .Typed, wire.StreamId { n: 77 })
         let next = bare_host()?
         next.knows_again(std.json.Value.parse(h.memory([]))?)
-        assert joins(mut next, one.typed_stream, .Some(who("may", "[\"*@global\"]")))?.typed_resumed is .None
-        assert joins(mut next, one.typed_stream)?.typed_resumed == Option.Some(2u64)
+        assert joins(mut next, .Some(token), .Some(who("may", "[\"*@global\"]")))?.typed_resumed is .None
+        assert joins(mut next, .Some(token))?.typed_resumed == Option.Some(2u64)
         assert joins(mut next, left.typed_stream)?.typed_resumed == Option.Some(1u64)
-        // The one that goes on instead hears it a second time, and counts it once.
+        // The one that goes on instead hears all of them again, and each counts once.
         h.hears_withheld()
-        assert joins(mut h, one.typed_stream)?.typed_resumed == Option.Some(2u64)
+        assert joins(mut h, .Some(token))?.typed_resumed == Option.Some(3u64)
     }
 }
 

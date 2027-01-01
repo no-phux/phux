@@ -11,8 +11,9 @@ program, which is the one that ships.
    one to the `match` below it. A heading of your own is a new enum and a line in `cmd/all.blood`.
 3. Take it out of `rust` in `tools/src/blood/cli-judge.toml` and out of `verb/later.blood`, and run `just cli-judge`: every
    end-to-end test has to pass but those that the file names, each with its cause.
-4. Compare the help: `phux gen-reference-docs --out DIR` has to give the section that `docs/reference/cli.md` has. A tool
-   has to be what `crates/phux-mcp/tests/golden/catalog.json` says of it, which a test looks at.
+4. Test the help: the pages and the tools made from it are held to those in `docs/reference` and to
+   `crates/phux-mcp/tests/golden/catalog.json`. A line that is meant to differ stands in `reference/differs.txt`, or in
+   `reference/catalog_tests.blood` with its reason.
 
 The struct is the only declaration. Its comment is the help, each field is an option or an argument, and the parser,
 `--help`, completion, the reference page and the MCP tool are made from it. `verb/derive.blood` lists the attributes.
@@ -45,8 +46,9 @@ The struct is the only declaration. Its comment is the help, each field is an op
 - QUIC, TLS and iroh: `phux.there` is the one place that goes to another computer, and lets `phux-edge pipe` do it, which
   `phux.place.edge()` unpacks, or finds beside a build that has none inside. `phux.far` says which computer a target is on: `link.of` is for a change, `link.of_read`
   for what only shows, and `link.of_here` for what works on this computer alone.
-- The rules of an administrator (`phux policy`). `place.machine_policy()` says that there are some; what they may forbid is
-  refused until they can be read. `verb/later.blood` says which commands to come have to ask.
+- All rules of an administrator (`phux policy`). `place.machine_policy()` says that there may be some, and
+  `phux.doctor.rules()` asks `phux-edge` what they turn off. Where nobody asks it yet (the listeners of a service, the
+  tailnet, the notice of an update), what they may forbid is refused or left out.
 - `phux update`: a channel's new name (`channel_was`, and `next` in the file of one that says `blood`). When it comes, a dry
   run neither renames the file nor says so, and keeps `channel_was` in its JSON (ffba9b829f).
 - How much a 1.x server beside this one still has.

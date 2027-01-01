@@ -151,6 +151,21 @@ pub fn Host.later(mut h: Host, move what: Later) {
     h.go_on()
 }
 
+/// Whether what this creator was asked with that number is answered, and only waits for its turn.
+pub fn Host.has_answer(h: Host, number: u32, of: u64) -> bool {
+    for i in 0..h.kept.later.len() {
+        let .Some(.Said { maker, what, .. }) = h.kept.later.get(i) else { continue }
+        let answers: Option<u32> = match what {
+            .Reviewed(m) => .Some(m.request_id),
+            .MethodResult(m) => .Some(m.request_id),
+            .RequestFailed(m) => .Some(m.request_id),
+            _ => .None,
+        }
+        if maker == of && answers == Option.Some(number) { return true }
+    }
+    false
+}
+
 pub fn Host.go_on(mut h: Host) {
     while !h.is_busy() {
         match h.kept.later.pop_front() ?? { return } {

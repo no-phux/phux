@@ -2,20 +2,12 @@
 /// of themselves is the same. What they answer may differ only as written here.
 namespace phux.reference
 
-/// Tools that are not here.
-priv const GONE: [(str, str); 7] = [
-    ("phux_mail_send", "mail is not written in Blood yet"),
-    ("phux_mail_read", "mail is not written in Blood yet"),
-    ("phux_mail_ack", "mail is not written in Blood yet"),
-    ("phux_claim_take", "claims are not written in Blood yet"),
-    ("phux_claim_renew", "claims are not written in Blood yet"),
-    ("phux_claim_release", "claims are not written in Blood yet"),
-    ("phux_claim_list", "claims are not written in Blood yet"),
-]
+/// Of mail and claims.
+priv const WHO: str = "the command prints it, and the schema in Rust doesn't say so"
 
 /// What an answer has no longer (`-`) or only now (`+`), and why. Rust's schemas are mostly of what a 1.x server
 /// answers, and the document for a 2.0 one is what is here.
-priv const ANSWERS: [(str, str, str); 12] = [
+priv const ANSWERS: [(str, str, str); 18] = [
     ("phux_ls", "-hosts -hosts_complete -resources -terminals -unreachable -sessions.exec -sessions.keep_empty -sessions.panes -sessions.project -sessions.touched", "version 4, of a 1.x server"),
     ("phux_ls", "+blocks +computers +sessions.needs_you +sessions.unseen", "version 5, of a 2.0 server"),
     ("phux_new", "+block +replayed +satellite +started_server", "what was made, as `phux ls` has it"),
@@ -28,6 +20,12 @@ priv const ANSWERS: [(str, str, str); 12] = [
     ("phux_move_pane", "+terminal_id +block +slot_terminal_id +slot_block +source_block +target_block +new_terminal_id +new_block +first_terminal_id +first_block +second_terminal_id +second_block", "one record for every command that puts a block somewhere"),
     ("phux_swap_pane", "-session_id", "a 2.0 server numbers no sessions, and only says what was put where"),
     ("phux_swap_pane", "+terminal_id +block +slot_terminal_id +slot_block +source_terminal_id +source_block +target_terminal_id +target_block +new_terminal_id +new_block +first_block +second_block", "one record for every command that puts a block somewhere"),
+    ("phux_mail_read", "+identity_note +schema_version", WHO),
+    ("phux_mail_ack", "+identity_note +schema_version", WHO),
+    ("phux_claim_take", "+identity_note +schema_version", WHO),
+    ("phux_claim_renew", "+identity_note +schema_version", WHO),
+    ("phux_claim_release", "+identity_note +schema_version", WHO),
+    ("phux_claim_list", "+schema_version", WHO),
 ]
 
 /// Any answer may have these, which tell what it is about: `with_place` in mcp/added.blood.
@@ -84,8 +82,8 @@ test "the tools differ from the checked-in ones only as written down" {
     let was = provide { std.sys.Host } { parsed(phux.tool.repo_text("crates/phux-mcp/tests/golden/catalog.json")) }
     let now = parsed(catalog())
     let wrong: Vec<str> = []
-    let (old, new) = ([name_of(t) for t in was if !GONE.any({ g => g.0 == name_of(t) })], [name_of(t) for t in now])
-    std.test.assert_eq("the tools and their order", std.text.join(new, " "), std.text.join(old, " "))
+    let (old, new) = ([name_of(t) for t in was], [name_of(t) for t in now])
+    std.test.assert_eq("the tools and their order:\n${std.text.join(old, " ")}\n${std.text.join(new, " ")}", old == new, true)
     for t in now {
         let name = name_of(t)
         let Some(before) = was.find({ o => name_of(o) == name }) else { continue }
@@ -100,8 +98,7 @@ test "the tools differ from the checked-in ones only as written down" {
         for f in found { if !meant.contains(f) { wrong.push("${name}: ${f} is not written down") } }
         for f in meant { if !found.contains(f) { wrong.push("${name}: ${f} no longer holds") } }
     }
-    for (name, _) in GONE { if new.contains(name) { wrong.push("${name} is here") } }
-    none(wrong)
+    expect_none(wrong)
 }
 
 /// Every word that a value may be, wherever in it.
@@ -133,5 +130,5 @@ test "an editor is told the same of a plugin's manifest" {
     had.sort()
     has.sort()
     if had != has { wrong.push("${std.text.join(had, " ")}\n${std.text.join(has, " ")}") }
-    none(wrong)
+    expect_none(wrong)
 }

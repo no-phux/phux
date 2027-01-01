@@ -26,6 +26,8 @@ pub struct Carried {
     pub to: str,
     /// Its number there, once it is open.
     pub id: Option<u64> = .None,
+    /// What the edge was asked for it, until it answers.
+    pub asks: Vec<str> = [],
     /// What is still to be tried, and up to when.
     dialing: Option<Dialing> = .None,
     /// Pieces that were asked for, and that were sent, with no answer yet.
@@ -48,15 +50,13 @@ priv struct Dialing { others: Vec<std.sys.SocketAddr>, until: u64, no: str = "" 
 pub fn Carried.here(n: u64, port: u64, fd: i32, to: str) -> Carried { Carried { n, fd, began: .Here(port), to: to.clone(), owed: std.bytes.Bytes.new() } }
 
 /// Somebody connected to a port there, which is to reach `to` here. What it reaches is only ever what was typed here.
-pub fn Carried.there(n: u64, id: u64, to: Ports, is_unix: bool, now: u64) -> Carried needs { Sockets } fails { Wrong } {
-    let c = Carried { n, fd: -1, began: .There, to: label(to.host, to.port), id: .Some(id), owed: std.bytes.Bytes.new() }
-    let first: Dialed = if is_unix { dials_unix(to.host) } else {
-        let all = addresses(to.host, to.port)?
-        c.dialing = .Some(Dialing { others: all, until: now + DIALS_NS })
-        .No("no address")
-    }
-    c.goes_on(first)?
-    c
+pub fn Carried.there(n: u64, id: u64, to: str) -> Carried { Carried { n, fd: -1, began: .There, to: to.clone(), id: .Some(id), owed: std.bytes.Bytes.new() } }
+
+/// Connects to the first of `all` that takes it, or to the Unix socket that is its `to`.
+pub fn Carried.reaches(mut c: Carried, all: Option<Vec<std.sys.SocketAddr>>, now: u64) needs { Sockets } fails { Wrong } {
+    let .Some(others) = all else { return c.goes_on(dials_unix(c.to))? }
+    c.dialing = .Some(Dialing { others: others.clone(), until: now + DIALS_NS })
+    c.goes_on(.No("no address"))?
 }
 
 /// Takes what became of dialing, and tries the next address when that was nothing. The first that failed is what a person
@@ -69,6 +69,8 @@ priv fn Carried.goes_on(mut c: Carried, move first: Dialed) needs { Sockets } fa
             .Waits(fd) => { c.fd = fd; return },
             .No(why) => {
                 c.fd = -1
+                // It went with its descriptor, and the next may get the same number.
+                c.watched = Wants {}
                 let d = c.dialing ?? { fail Wrong { why: "cannot connect: $why" } }
                 let next = d.clone()
                 if next.no.is_empty() && why != "no address" { next.no = why.clone() }
@@ -84,12 +86,19 @@ priv fn Carried.goes_on(mut c: Carried, move first: Dialed) needs { Sockets } fa
 
 /// Goes on with what waited to be connected.
 pub fn Carried.dials(mut c: Carried, now: u64) needs { Sockets } fails { Wrong } {
+    if c.is_over { return }
     let .Some(d) = c.dialing else { return }
     if now >= d.until { fail Wrong { why: "no answer within ${DIALS_NS / phux.SECOND} s" } }
     c.goes_on(finishes(c.fd))?
 }
 
 pub fn Carried.until(c: Carried) -> Option<u64> { if c.dialing is .Some(d) { .Some(d.until) } else { .None } }
+
+/// Whether the program here hung up before it was led anywhere. One that only ended what it says still listens. A poll that
+/// asks for nothing tells of the former alone.
+pub fn Carried.is_gone(c: Carried) -> bool needs { std.os.Libc } {
+    c.fd >= 0 && std.os.term_poll(c.fd, 0, 0) > 0
+}
 
 pub fn Carried.wants(c: Carried) -> Wants {
     if c.is_over || c.fd < 0 { return Wants {} }

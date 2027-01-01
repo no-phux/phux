@@ -24,7 +24,7 @@ priv fn login_shell() -> Option<str> needs { std.sys.Fs } {
         let parts = line.split(":")
         if parts.len() < 7 || parts[2] != me { continue }
         let shell = parts[6].trim()
-        let is = std.sys.Fs.stat(std.sys.Fs.resolve(shell) ?? { return .None }) ?? { return .None }
+        let is = place.at_end(shell) ?? { return .None }
         let logs_in = !["nologin", "false"].any({ n => n == place.leaf(shell) })
         return if shell.starts_with("/") && logs_in && is.mode & 0o111 != 0 { .Some(shell.clone()) } else { .None }
     }

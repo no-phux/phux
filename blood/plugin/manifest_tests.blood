@@ -30,6 +30,7 @@ test "what a manifest may not say" {
             ("[[creators]]\nname = \"phux.terminal\"\ncommand = [\"x\"]", "are for what is part of phux"),
             ("[[creators]]\nname = \"com.example.a\"\ncommand = [\"x\"]\nopens = [{ flavor = \"a\", schemes = [\"https://\"] }]", "is no scheme"),
             ("[[talks]]\nprovider = \"opencode\"\ncommand = [\"x\"]\nonly_reads = true", "reads these conversations itself"),
+            ("[[talks]]\nprovider = \"claude\"\ncommand = [\"x\"]\nonly_reads = true", "ok"),
             ("[[talks]]\nprovider = \"a\"\ncommand = [\"x\"]\nonly_reads = false", "same session open"),
             ("[[talks]]\nprovider = \"a\"\ncommand = [\"x\"]\nonly_reads = true\nenv = [\"PHUX_SOCKET\"]", "no variable"),
             ("[ui]\nentry = \"a.js\"\ncontract = \"0.1\"", "ok"),
@@ -60,5 +61,16 @@ test "the plugins of this repository can be read, and a Lua script becomes a pro
         std.sys.write_text(std.path.join(dir.path(), "a.lua"), "")?
         let m = read("${HEAD}[[lua.scripts]]\nname = \"s\"\npath = \"a.lua\"\n[lua.capabilities]\nexec = true\nread = [\"~/x\"]\n", Place { shown: "m", real: "${dir.path()}/m" }, "0.194.0")?
         assert m.startup[0].command == ["phux", "lua", "script", "${dir.path()}/a.lua", "--capabilities", "{\"exec\":true,\"read\":[\"~/x\"],\"write\":false,\"network\":false}"]
+    }
+}
+
+test "the colors of a theme may be a link" {
+    provide { std.sys.Host } {
+        let dir = std.test.TempDir.new()?
+        defer { dir.close_quiet() }
+        std.sys.write_text(std.path.join(dir.path(), "kept"), "")?
+        std.sys.Fs.make_dir_all(std.path.join(dir.path(), "t"))?
+        std.sys.Fs.symlink("../kept", std.path.join(dir.path(), "t/colors.toml"))?
+        assert said("[[themes]]\nname = \"t\"\npath = \"t\"", dir.path()) == "ok"
     }
 }

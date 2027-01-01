@@ -118,6 +118,7 @@ pub fn Host.review_with(mut h: Host, key: wire.BlockKey, review: Review, answer:
     if review.is_of_server() && !is_made && h.everybody() is .None { if row.run is .Some(run) { return h.leaves_it(key, run.id) } }
     if review.is_of_server() { h.waits_no_more(key) }
     let (as_made, with) = (h.begins_as_made(key), h.starts_with(key, payload))
+    if row.run is .Some(_) { with.options = has_run(with.options) }
     let number = h.waits(.Review(Review { as_made, ..review.clone() }), REVIEWS_MS)
     h.asks_of(number, h.makers[i].id)
     h.makers[i].told.push(.Review(creator.Review { request_id: number, generation, flavor: base_of(row.made_by), options: with.options.clone(), saved: with.saved.clone() }))

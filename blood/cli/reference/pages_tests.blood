@@ -11,7 +11,7 @@ priv fn between(was: Vec<str>, now: Vec<str>, mut out: Vec<str>) {
 }
 
 /// The label is what a failure prints.
-priv fn none(wrong: Vec<str>) needs { std.test.Asserts } { std.test.assert_eq(std.text.join(wrong, "\n"), wrong.len(), 0) }
+priv fn expect_none(wrong: Vec<str>) needs { std.test.Asserts } { std.test.assert_eq(std.text.join(wrong, "\n"), wrong.len(), 0) }
 
 priv const SECTION: str = "\n## "
 
@@ -53,7 +53,7 @@ test "the pages differ from the checked-in ones only as written down" {
         // Here `-` is a line of differs.txt that no longer holds, and `+` one that it lacks.
         let wrong: Vec<str> = []
         between(known, [l.trim_end().clone() for l in now], mut wrong)
-        none(wrong)
+        expect_none(wrong)
     }
 }
 
@@ -75,7 +75,7 @@ test "what an agent is told to use is a tool, or it is said why not" {
         if tools.contains(words) == NO_TOOL.any({ n => "phux ${n.0}" == words }) { wrong.push(words) }
     }
     for (words, _) in NO_TOOL { if !known.contains("phux ${words}") { wrong.push("no command: ${words}") } }
-    none(wrong)
+    expect_none(wrong)
     assert seen > 25
 }
 
@@ -89,6 +89,6 @@ test "the page of files names the files that are used" {
         for path in files {
             if path.is_empty() || !text.contains(path) { wrong.push(path.clone()) }
         }
-        none(wrong)
+        expect_none(wrong)
     }
 }

@@ -66,7 +66,7 @@ pub fn open_at(path: str, held: Option<i32>, of: str = "", seed: Option<store.Se
     }
 }
 
-priv fn open_or_make(path: str, held: Option<i32>, at: wire.Stamp, of: str, seed: Option<store.Seed>) -> (store.Store, store.Read) needs { store.Io, std.sys.Random, std.sys.Fs, std.sys.Stdio } fails { Refused } {
+priv fn open_or_make(path: str, held: Option<i32>, at: wire.Stamp, of: str, seed: Option<store.Seed>) -> (store.Store, store.Read) needs { std.sys.Env, store.Io, std.sys.Random, std.sys.Fs, std.sys.Stdio } fails { Refused } {
     let found = match held { .Some(fd) => try store.Store.go_on(path, std.os.from_raw(fd), at), .None => try store.Store.open(path, at) }
     match move found {
         .Ok(opened) => return (move opened).apart(),

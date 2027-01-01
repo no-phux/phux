@@ -61,25 +61,39 @@ pub(super) fn launch(flavor: &str, options: &Opaque) -> Result<TerminalLaunch, S
 /// converted has its last folder there, and how a program wanted to go on.
 /// Those of anything else stay as they are.
 pub(in crate::server) fn as_made(options: Opaque) -> Opaque {
-    let Ok(launch) = launch("", &options) else {
+    let Ok(mut launch) = launch("", &options) else {
         return options;
     };
-    // One that was tried says that the shell is next.
-    let (tried, program) = match launch.program_resume {
-        Some(record) if record.tried => (Some(record), None),
-        record => (None, record),
-    };
-    if launch.last_cwd.is_none() && launch.resume.is_none() && program.is_none() {
+    let had_program = forgets(&mut launch);
+    if launch.last_cwd.is_none() && launch.resume.is_none() && !had_program {
         return options;
     }
     let made = TerminalLaunch {
         last_cwd: None,
         resume: None,
-        program_resume: tried,
         ..launch
     };
     // What was read from text can be written as text.
     written(made).unwrap_or(options)
+}
+
+/// The options of a terminal that ran here already. A program that 1.x had on
+/// record may be long over, so it is not tried any more.
+pub(in crate::server) fn has_run(options: Opaque) -> Opaque {
+    let Ok(mut launch) = launch("", &options) else {
+        return options;
+    };
+    if !forgets(&mut launch) {
+        return options;
+    }
+    written(launch).unwrap_or(options)
+}
+
+/// Take out the program that 1.x had on record, unless it was tried: that one
+/// says that the shell is next. Whether there was one.
+fn forgets(launch: &mut TerminalLaunch) -> bool {
+    let record = &mut launch.program_resume;
+    record.take_if(|record| !record.tried).is_some()
 }
 
 fn written(launch: TerminalLaunch) -> Result<Opaque, serde_json::Error> {
@@ -173,11 +187,7 @@ impl Terminals {
             shell: (&settings.shell, self.login),
             config: &loader::config_path(),
         };
-        let (next, asks) = ways.next(&launch, &saved);
-        // What a converted terminal had in its launch may be long over if its
-        // shell ran here since.
-        let is_from_before = saved.program.is_none() && again::tried(&next).is_some();
-        let needs_owner = asks || (is_from_before && kept.is_some());
+        let (next, needs_owner) = ways.next(&launch, &saved);
         let is_new = needs_owner && ways.is_agent(&launch, &saved);
         let options = if next == launch {
             options.clone()

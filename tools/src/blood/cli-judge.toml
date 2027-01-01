@@ -1,32 +1,9 @@
 # The end-to-end tests of crates/phux/tests with the command line in blood/cli
 # wherever they run `phux`, and the Rust server. `just cli-judge` runs them all.
 
-# What the command line in Blood lacks, or still refuses in part, and the Rust one
-# does for now. This list and the next one only shrink, and a test compares it
-# with blood/cli/verb/later.blood. `phux` alone is `attach`.
-rust = [
-  "chat invite",
-  "chat join",
-  "claim",
-  "host add",
-  "host join",
-  "host minimal",
-  "host renew",
-  "host ticket",
-  "keeper",
-  "machine add",
-  "machine join",
-  "machine minimal",
-  "machine renew",
-  "machine ticket",
-  "mail",
-  "migrate",
-  "mission",
-  "policy",
-  "relay",
-  "web",
-  "workload",
-]
+# What the command line in Blood lacks, and the Rust one does for now. This list and
+# the next one only shrink, and a test compares it with blood/cli/verb/later.blood. `phux` alone is `attach`.
+rust = ["mission"]
 
 # The tests that do not pass yet, and why. Every other one has to. Those with
 # `here:` fail with the Rust command line too, on a computer that lacks what
@@ -39,14 +16,10 @@ rust = [
 # - `soak::nothing_rises` (SOAK_MINUTES): soak.yml runs it each night, also
 #   with this command line and the server in Blood.
 [fails]
-"mcp::coord::mail_and_claims_reach_the_store_without_the_cli" = "plugins: mail, claims and missions"
-"mcp::coord::mail_unknown_reply_keeps_durable_identity_across_cached_failure_and_adapter_restart" = "plugins: mail, claims and missions"
-"mcp::discovery::schema_matches_the_catalog_golden" = "until the catalog is written by this phux: it lacks mail and claims, which go to plugins, and says what it answers, where the catalog has the phux_ls of 1.x"
-"mcp::parity::every_tool_names_its_verb_or_is_automation_only" = "plugins: mail, claims and missions"
+"mcp::discovery::schema_matches_the_catalog_golden" = "until the switch, when this phux writes the catalog. blood/cli/reference/catalog_tests.blood says what differs"
 "server::goes_on::pages::a_page_comes_back_with_the_next_server" = "here: needs a browser that may make its sandbox"
-"server::mcp::a_tool_gives_what_its_verb_does" = "plugins: mail, claims and missions"
 "server::mcp::tiles::a_page_is_used_by_its_tools" = "here: needs a browser that may make its sandbox"
-"server::mission::a_kill_names_the_open_tasks" = "plugins: mail, claims and missions"
+"server::mission::a_kill_names_the_open_tasks" = "plugins: missions"
 "server::page::a_page_goes_where_it_is_told" = "here: needs a browser that may make its sandbox"
 "server::page::a_page_is_a_tile_like_any_other" = "here: needs a browser that may make its sandbox"
 "server::page::ends::a_page_starts_where_its_owner_read" = "here: needs a browser that may make its sandbox"

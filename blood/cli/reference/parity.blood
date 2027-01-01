@@ -2,7 +2,8 @@
 namespace phux.reference
 
 /// Commands that an agent may look for among the tools, and why there is none.
-pub const NO_TOOL: [(str, str); 21] = [
+pub const NO_TOOL: [(str, str); 22] = [
+    ("host renew", "operator host-registry certificate renewal, not an agent action"),
     ("config distro list", "local distro package inventory; no server action"),
     ("config distro current", "local configured selection; no server action"),
     ("config distro use", "operator config-file selection; reload is explicitly separate"),

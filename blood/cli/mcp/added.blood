@@ -60,6 +60,25 @@ pub fn with_place(answer: std.json.Value, has_target: bool) -> std.json.Value {
     phux.values.with(answer, "properties", fields)
 }
 
+/// What has a value of its own is in every answer, so a reader may count on it. An empty list may be left out.
+pub fn always(schema: std.json.Value) -> std.json.Value {
+    match schema {
+        .List { items } => phux.values.list([always(items[i]) for i in 0..items.len()]),
+        .Object { keys, values } => {
+            let out = phux.values.record([(keys[i].clone(), always(values[i])) for i in 0..keys.len()])
+            let fields = phux.values.at(schema, "properties")
+            let must = phux.values.items_of(phux.values.at(schema, "required"))
+            for key in phux.values.keys_of(fields) {
+                let given = phux.values.at(fields, key)
+                let is_told = phux.values.has(given, "default") && phux.values.at(given, "default").encode() != "[]"
+                if is_told && !must.contains(phux.values.word(key)) { must.push(phux.values.word(key)) }
+            }
+            if must.is_empty() { out } else { phux.values.with(out, "required", phux.values.list(must)) }
+        },
+        _ => schema.clone(),
+    }
+}
+
 /// What a tool answers, or the receipt of a call in the background.
 pub fn or_receipt(answer: std.json.Value) -> std.json.Value {
     let either = phux.values.record([("type", phux.values.word("object")), ("anyOf", phux.values.list([phux.values.without(answer, "$$defs"), phux.values.of(RECEIPT)]))])

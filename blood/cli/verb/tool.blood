@@ -20,7 +20,7 @@ pub fn all(root: phux.Node) -> Vec<Tool> {
     out
 }
 
-priv const ORDER: str = "ls snapshot send_keys upload paste run wait new kill detach watch ask launch spawn signal tag rename insert_pane move_pane swap_pane archive plugin_action plugin_profile rm relaunch agent_list agent_show agent_explain agent_questions agent_set agent_clear agent_wait agent_send_keys agent_prompt agent_answer agent_start agent_session_open agent_session_close agent_emit agent_log status doctor whoami resource_show resource_wait resource_methods show tree_snapshot tree_wait surface_snapshot document_navigate document_click document_type document_key document_scroll click_element app_open app_close approvals approve git share_ls share_read share_write share_edit share_grep share_changes share_rm"
+priv const ORDER: str = "ls snapshot send_keys upload paste run wait new kill detach watch ask launch spawn signal tag rename insert_pane move_pane swap_pane archive plugin_action plugin_profile rm relaunch agent_list agent_show agent_explain agent_questions agent_set agent_clear agent_wait agent_send_keys agent_prompt agent_answer agent_start agent_session_open agent_session_close agent_emit agent_log status doctor whoami mail_send mail_read mail_ack claim_take claim_renew claim_release claim_list resource_show resource_wait resource_methods show tree_snapshot tree_wait surface_snapshot document_navigate document_click document_type document_key document_scroll click_element app_open app_close approvals approve git share_ls share_read share_write share_edit share_grep share_changes share_rm"
 
 priv fn own_words(name: str) -> Vec<str> { [w.clone() for w in name.split(" ")] }
 
@@ -42,7 +42,9 @@ priv fn found(here: phux.Node, words: Vec<str>, above: Vec<phux.Take>) -> Vec<To
     for u in here.under {
         let below = words.clone()
         below.push(u.name())
-        out.append_cloned(found(u, below, [t.clone() for t in s.takes if t.said.shared && t.said.flag == "--json"]))
+        let under = u.clone()
+        under.spec.said.alone = under.spec.said.alone || s.said.alone
+        out.append_cloned(found(under, below, [t.clone() for t in s.takes if t.said.shared && t.said.flag == "--json"]))
     }
     out
 }
@@ -70,7 +72,7 @@ pub fn Tool.listed(t: Tool, answers: bool) -> std.json.Value {
     let out = phux.values.record([("name", phux.values.word(t.name)), ("description", phux.values.word(about)), ("inputSchema", t.input())])
     // A client may refuse an answer that is not what the schema says, and that of a server may be newer than this program.
     if s.answer is .Some(answer) && (answers || s.said.alone) { 
-        let whole = phux.mcp.with_place(answer, t.takes().any({ x => x.said.complete == "targets" }))
+        let whole = phux.mcp.with_place(phux.mcp.always(answer), t.takes().any({ x => x.said.complete == "targets" }))
         out = phux.values.with(out, "outputSchema", if t.reads() { whole } else { phux.mcp.or_receipt(whole) })
     }
     phux.values.with(out, "annotations", phux.values.record([("readOnlyHint", phux.values.flag(t.reads())), ("destructiveHint", phux.values.flag(t.ends() || s.said.tool == "acts"))]))
