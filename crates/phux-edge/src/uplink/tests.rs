@@ -152,23 +152,24 @@ async fn apply_starts_stops_and_restarts_only_what_changed() {
         .await;
 }
 
-/// Someone at the hub hears why it ends, also when the link closes right
-/// behind that.
-#[tokio::test]
-async fn the_hub_has_the_last_that_was_said_before_the_link_closes()
--> Result<(), Box<dyn std::error::Error>> {
-    use crate::transport::tls::{QUIC_ALPN, ensure_self_signed, quic_server_config_with_client_ca};
-    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+type Tested<T> = Result<T, Box<dyn std::error::Error>>;
 
-    // More than goes out before the hub answers.
-    let last = vec![7; 256 * 1024];
-    let dir = tempfile::tempdir()?;
-    let (cert, key) = (dir.path().join("cert.pem"), dir.path().join("key.pem"));
+/// Where a hub listens, for phones and for computers that join it.
+fn hub(dir: &Path) -> Tested<quinn::Endpoint> {
+    use crate::transport::tls::{ensure_self_signed, quic_server_config_with_client_ca};
+
+    let (cert, key) = (dir.join("cert.pem"), dir.join("key.pem"));
     ensure_self_signed(&cert, &key)?;
     let tls = quic_server_config_with_client_ca(&cert, &key, None, false)?;
     let tls = quinn::crypto::rustls::QuicServerConfig::try_from(tls)?;
     let config = quinn::ServerConfig::with_crypto(Arc::new(tls));
-    let hub = quinn::Endpoint::server(config, "127.0.0.1:0".parse()?)?;
+    Ok(quinn::Endpoint::server(config, "127.0.0.1:0".parse()?)?)
+}
+
+/// Somebody who dials `hub`, and the same connection as the hub has it.
+async fn joins(
+    hub: &quinn::Endpoint,
+) -> Tested<(quinn::Endpoint, quinn::Connection, quinn::Connection)> {
     let dial = QuicDial {
         addr: hub.local_addr()?,
         alternates: Vec::new(),
@@ -179,12 +180,53 @@ async fn the_hub_has_the_last_that_was_said_before_the_link_closes()
         inner: None,
     };
     let (ours, theirs) = tokio::join!(
-        phux_dial::quic::connect_with_alpn(&dial, QUIC_ALPN),
+        phux_dial::quic::connect_with_alpn(&dial, crate::transport::tls::QUIC_ALPN),
         async {
             Ok::<_, Box<dyn std::error::Error>>(hub.accept().await.ok_or("nobody came")?.await?)
         }
     );
-    let ((_endpoint, ours), theirs) = (ours?, theirs?);
+    let ((endpoint, ours), theirs) = (ours?, theirs?);
+    Ok((endpoint, ours, theirs))
+}
+
+/// A phone at the same address keeps nobody waiting who ends the links.
+#[tokio::test]
+async fn a_joined_computer_hears_that_its_link_ends_while_a_phone_says_nothing() -> Tested<()> {
+    use crate::hub::adopt::{Adopted, SatelliteAdopter};
+
+    let dir = tempfile::tempdir()?;
+    let hub = hub(dir.path())?;
+    let (_phone, _there, _here) = joins(&hub).await?;
+    let (_endpoint, computer, connection) = joins(&hub).await?;
+    let host = phux_protocol::ids::SatelliteHost::new("laptop".to_owned());
+    let adopter = SatelliteAdopter::default();
+    adopter.accept_only(std::slice::from_ref(&host));
+    let arrival = Adopted {
+        endpoint: hub.clone(),
+        connection,
+        credential: "its".to_owned(),
+    };
+    adopter.offer(&host, arrival).map_err(|_| "not accepted")?;
+
+    let links = adopter.connections();
+    assert_eq!(links.len(), 1);
+    adopter.accept_only(&[]);
+    tokio::time::timeout(Duration::from_secs(5), heard(&links[0])).await?;
+    assert!(computer.close_reason().is_some());
+    Ok(())
+}
+
+/// Someone at the hub hears why it ends, also when the link closes right
+/// behind that.
+#[tokio::test]
+async fn the_hub_has_the_last_that_was_said_before_the_link_closes() -> Tested<()> {
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+
+    // More than goes out before the hub answers.
+    let last = vec![7; 256 * 1024];
+    let dir = tempfile::tempdir()?;
+    let hub = hub(dir.path())?;
+    let (_endpoint, ours, theirs) = joins(&hub).await?;
 
     let socket = dir.path().join("own.sock");
     let listener = tokio::net::UnixListener::bind(&socket)?;
