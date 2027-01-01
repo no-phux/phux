@@ -17,3 +17,10 @@ test "no variable makes a try of the place where somebody works" {
         assert kept_from("/tmp/a/state/phux", "/srv/run/phux-dev/phux2.sock") is .None
     }
 }
+
+test "only a build that a channel gives out as the phux in Blood may have the place of the one in use" {
+    for channel in ["next", "blood"] { assert may_take_over(.Release, channel) }
+    // A numbered release has no channel in its name.
+    for channel in ["", "stable", "lts"] { assert !may_take_over(.Release, channel) }
+    for channel in ["", "next", "blood"] { assert !may_take_over(.Local, channel) && !may_take_over(.Dev, channel) }
+}
