@@ -49,8 +49,8 @@ phux you built yourself keeps its own, separate sessions.
 failed, `journalctl --user -u UNIT` with the unit it names says more.
 
 **`can't enter ..., so this shell began at home`.** The folder is gone, or phux
-isn't allowed in it. A command isn't moved like this: if phux isn't allowed in its
-folder, it doesn't start.
+isn't allowed in it. A command isn't moved like this: if phux can't enter its folder,
+it doesn't start, and phux names the folder.
 
 **It still won't start.** It's usually a mistake in your settings file. This
 points at the line:

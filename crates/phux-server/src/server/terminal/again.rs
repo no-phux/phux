@@ -240,6 +240,18 @@ pub(super) fn folder(launch: &TerminalLaunch, saved: &Saved) -> Option<PathBuf> 
     last.or_else(|| launch.cwd.clone())
 }
 
+/// Every folder that a command may start in, the best first. At home it would do
+/// what was meant for one of them.
+pub(super) fn folders(launch: &TerminalLaunch, saved: &Saved) -> Vec<PathBuf> {
+    let made = launch.cwd.clone();
+    if tried(launch).is_some() {
+        return made.into_iter().collect();
+    }
+    let last = saved.directory.as_ref().map(PathBuf::from);
+    let all = [last, launch.last_cwd.clone(), made];
+    all.into_iter().flatten().collect()
+}
+
 /// The command for a program that is tried again. `phux` waits for it in the
 /// place of the shell and then becomes that shell.
 pub(super) fn then_shell(launch: &TerminalLaunch, shell: (&str, bool)) -> Option<LaunchCommand> {
