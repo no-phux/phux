@@ -27,7 +27,7 @@ use crate::runtime::listeners::listening::{Listen, Listening};
 use crate::test_support::{private_tempdir, write_test_credential};
 use crate::transport::FrameReader as _;
 use crate::transport::quic::QuicReader;
-use crate::workload::{EnrolledFor, WorkloadPaths, init_authority};
+use crate::workload::{EnrolledFor, WorkloadPaths, WorkloadRegistry, init_authority};
 
 mod asks;
 mod out;
@@ -247,6 +247,28 @@ impl Far {
         let next = self.from.read_frame_capped(MAX_FRAME_LEN);
         Ok(tokio::time::timeout(SOON, next).await?.ok().flatten())
     }
+}
+
+/// Nothing was said to the edge, and it looks at the records only now and then.
+#[tokio::test]
+async fn what_is_sent_after_a_record_is_taken_back_never_arrives() -> Tested {
+    local(async {
+        let mut server = Server::new().await?;
+        for n in 0..5 {
+            let (way, id) = server.pair(&format!("phone-{n}"), &["observe@global"])?;
+            let mut far = Far::dial(&way).await?;
+            far.to.write_all(&frame(9)).await?;
+            let (_, mut here) = server.comes().await?;
+            here.read_exact(&mut [0; 13]).await?;
+            WorkloadRegistry::revoke(&server.paths.registry, &id)?;
+            drop(far.to.write_all(&frame(9)).await);
+            let mut came = Vec::new();
+            tokio::time::timeout(SOON, here.read_to_end(&mut came)).await??;
+            assert!(came.is_empty(), "{n}: {came:?}");
+        }
+        Ok(())
+    })
+    .await
 }
 
 /// A frame of a kind that nobody knows.
