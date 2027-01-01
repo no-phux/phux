@@ -21,8 +21,10 @@ jobs:
         with:
           github-token: ${{ github.token }}
       - run: |
-          # In any package of the workspace this tests all of it, the client and the engine. The other two stand alone.
-          for part in tui model dev; do
+          # What people get is tested here, and the server and the command line in Blood in port.yml: a plain `test` in any
+          # package of the workspace has all of them.
+          (cd blood/tui && "$BLOOD" pkg fetch && "$BLOOD" test bphux engine ghostty)
+          for part in model dev; do
             (cd "blood/$part" && "$BLOOD" pkg fetch && "$BLOOD" test)
           done
           cd blood/dev && "$BLOOD" build --dev pdev.main -o "$RUNNER_TEMP/pdev"
