@@ -190,7 +190,7 @@ priv fn Loop.take(mut l: Loop, e: std.sys.PollEvent, mut host: Host, signals: st
         .Conn(id) => if (l.conns.find_index { c => c.id == id }) is .Some(i) {
             if e.readable || e.hangup || e.error { l.conns[i].read(now) }
         },
-        .Maker(_) => l.shells.ts.ready(e, now),
+        .Maker(_) => { l.shells.names_readers(); l.shells.ts.ready(e, now) },
         // The loop takes the answers in each round.
         .Work => {},
     }

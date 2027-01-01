@@ -54,6 +54,10 @@ pub fn Shells.names_reader(mut s: Shells, i: u64) needs { Shelled } {
     s.ts.set_reader(s.all[i].n, s.all[i].seat.reader(s.book, kind, front))
 }
 
+/// Something may be written now that waited for one program. That may have gone meanwhile, and a number that was its
+/// own be somebody else's.
+pub fn Shells.names_readers(mut s: Shells) needs { Shelled } { for i in 0..s.all.len() { if s.ts.is_for_reader(s.all[i].n) { s.names_reader(i) } } }
+
 // ---- Methods ----
 
 /// Whether this is one of the methods about what is asked there, or what its agent does.

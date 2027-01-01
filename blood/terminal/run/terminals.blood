@@ -144,6 +144,9 @@ pub fn Terminals.give_clipboard(mut ts: Terminals, n: u64, text: [u8], ticket: O
     ts.input(n, Input { format: "terminal.bytes/1", body: clipboard_answer(text), ticket }, now)
 }
 
+/// Whether something waits there for one program. Before it is written, who reads there has to be said again.
+pub fn Terminals.is_for_reader(ts: Terminals, n: u64) -> bool { if ts.find(n) is .Some(i) { ts.all[i].t.queue.is_for_reader() } else { false } }
+
 pub fn Terminals.set_reader(mut ts: Terminals, n: u64, name: Option<str>) needs { Runs } {
     if ts.find(n) is .Some(i) { ts.all[i].t.set_reader(name) }
 }

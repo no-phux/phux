@@ -162,6 +162,21 @@ test "a line that the system would cut is refused, and one for another program i
     }
 }
 
+test "what waits for one program is not typed once another reads there" {
+    provide { std.sys.Host, std.os.Libc, Sys } {
+        let b = Bench.new()?
+        defer { (move b).close() }
+        let n = b.sh("stty raw -echo; echo up; sleep 0.5; exec cat > /dev/null")?
+        b.sees("up")?
+        b.ts.set_reader(n, .Some("mate"))
+        b.type(n, "x".repeat(200_000), 1)
+        b.ts.input(n, Input { format: "terminal.bytes/1", body: owned(b"hi"), ticket: .Some(2), reader: .Some("mate") }, std.sys.Clock.now())
+        assert(b.ts.is_for_reader(n))
+        b.ts.set_reader(n, .None)
+        assert(b.verdict(n, 1)? == .Taken && b.verdict(n, 2)? == Verdict.NoReader { name: "mate" } && !b.ts.is_for_reader(n))
+    }
+}
+
 test "programs are answered, and what they say is told with a limit" {
     provide { std.sys.Host, std.os.Libc, Sys } {
         let b = Bench.new()?
