@@ -131,7 +131,8 @@ server on the usual socket takes anything over.
 
 Both can run at once, and then the old one keeps the ports on which other
 devices reach it, also while it restarts. The 2.0 server takes a port once it
-was free for three minutes. Until then it listens two ports further on the same
+was free for half a minute after the old one was stopped, or for three minutes
+after it broke down: a service may start it again. Until then it listens two ports further on the same
 address: 8790 instead of 8788. The same devices are let in there and nobody
 else, and `phux status` names it. phux 2.0 on another device looks there by
 itself. A firewall that lets the first port through has to
