@@ -256,6 +256,9 @@ pub fn part(mut out: std.bytes.Bytes, move why: Option<str>) {
     wire.encode(server.Detached { message: move why }, mut out) ?? {}
 }
 
+/// The same with the reason in a number.
+pub fn goodbye(reason: wire.DetachReason, message: str) -> server.Detached { server.Detached { reason: .Some(reason.number()), message: .Some(message.clone()) } }
+
 pub fn Conn.close(move c: Conn) needs { std.os.Libc } {
     let Conn { fd, .. } = move c
     std.os.close_quiet(move fd)

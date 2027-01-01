@@ -399,8 +399,6 @@ pub fn Host.parts(mut h: Host) {
 
 pub fn Client.go(mut c: Client, reason: wire.DetachReason, message: str) { c.out.say(goodbye(reason, message)); c.has_to_go = true }
 
-pub fn goodbye(reason: wire.DetachReason, message: str) -> server.Detached { server.Detached { reason: .Some(reason.number()), message: .Some(message.clone()) } }
-
 pub fn Client.reference(c: Client) -> wire.ClientRef { wire.ClientRef { id: c.id, name: c.name.clone() } }
 
 pub fn Client.line(c: Client) -> wire.ClientLine {
