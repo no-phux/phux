@@ -9,7 +9,8 @@ It has two steps, each on its own word of the owner: `next` alone first, then `s
 ## Mended on a branch, not here yet
 
 - On a Mac: who hung up looks like who only ended what it says, and a question with much in the answer fails (`port/mac-mends`).
-- The way back to phux in Rust from within the Mac's app (`port/way-back`).
+- While this phux takes over, every pane stands still and takes no key, as a rule for a second. Old programs that don't answer
+  have 30 s for that, all of them together, and then the try with the copy of the store has 30 s. Seen only in a test.
 - What #4420 and #4454 changed in Rust, in Blood too. `tools/src/blood/cli-judge.toml` names the tests.
 
 ## To be seen
