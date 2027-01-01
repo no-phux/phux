@@ -17,6 +17,8 @@ const SOON: Duration = Duration::from_secs(30);
 fn attached(here: &Computer, env: &[(&str, &str)]) {
     let mut person = here.at_a_terminal_with(env, "attach", &["work"]);
     person.await_painted(&["secret"], SOON);
+    person.send(b"typed-words");
+    person.await_painted(&["typed-words"], SOON);
     person.send(b"\x01d");
     person.wait_exit(SOON);
 }
@@ -66,6 +68,7 @@ fn who_asks_for_it_has_a_log_of_the_client() -> Tested {
         "{said}"
     );
     assert!(!said.contains("secret"), "{said}");
+    assert!(!said.contains("typed-words"), "{said}");
     let mode = std::fs::metadata(&named)?.permissions().mode();
     assert_eq!(mode & 0o777, 0o600);
     assert_eq!(own_logs(&here)?, Vec::<PathBuf>::new());

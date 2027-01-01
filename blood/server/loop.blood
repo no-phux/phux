@@ -76,7 +76,7 @@ pub fn Loop.rounds(mut l: Loop, mut host: Host, worker: store.Worker, files: Fil
         l.carry(mut host, worker, files, now)?
         l.inhibitor.follows(mut host)
         if files.rules_hang(now) is .Some(why) { host.notes.push(why) }
-        for why in std.mem.take(mut host.notes) { say_line("warning", "server: $why") }
+        for why in std.mem.take(mut host.notes) { tells(.Warning, why) }
         for one in std.mem.take(mut host.reads) { files.give(.Read(one.0, one.1.clone())) }
         for one in std.mem.take(mut host.lookups.asked) { files.look(.Host(one.0), one.1.clone()) }
         for one in l.shells.looks() { files.look(one.0, one.1.clone()) }
