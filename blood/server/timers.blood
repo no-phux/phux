@@ -88,7 +88,7 @@ pub fn Host.step(mut h: Host) {
             .Listens(number) => h.answer_listeners(.Some(number)),
             .Who(number) => h.who_is_late(number),
             .Opens => h.opens_anyway(),
-            .Call(number) => h.call_is_lost(number),
+            .Call(number) => h.call_is_due(number),
             .Clipboard(number) => h.clipboard_late(number),
             .Counts => h.counts_again(),
             .Awake => h.awake_again(),
