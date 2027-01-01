@@ -13,6 +13,8 @@ priv const NOTE: str = "terminal.notify/1"
 /// So many calls are remembered, so that the same one twice is done once.
 priv const MOST_CALLS: u64 = 256
 priv const LONGEST_LINK: u64 = 8192
+/// Of a question that an earlier run had.
+priv const LOST: str = "what ran there has ended since, and the question with it; an answer that nobody read is not kept, so ask again"
 
 @derive(std.Json)
 priv struct Asked { id: str, question: str, suggestions: Vec<str> = [], for_program: bool = false, link: Option<str> = .None }
@@ -72,7 +74,7 @@ pub fn Seat.call(mut s: Seat, c: Call, front: Option<Front>, now: Now) -> wire.O
         has_format(c, ANSWER_ARGS)?
         let of = std.json.decode_bytes<AskRef>(c.args.bytes) ?? { fail unread() }
         if of.waits is .Some(waits) { s.question.hears(of.id, of.revision, waits, now) }
-        let became = s.question.became(of.id, of.revision, now.at) ?? { fail bad("no such question is known here") }
+        let became = s.question.became(of.id, of.revision, now.at) ?? { fail bad(if s.question.is_lost(of.id, of.revision) { LOST } else { "no such question is known here" }) }
         return opaque(ANSWER_ARGS, std.json.encode(match became {
             .Open => AskState { state: "open" },
             .Answered(answer) => AskState { state: "answered", answer: .Some(answer) },

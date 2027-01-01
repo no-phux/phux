@@ -8,6 +8,7 @@ priv const ENTER: u32 = 58
 pub fn Shells.tells(mut s: Shells, i: u64) needs { Shelled } {
     if s.all[i].seat.question.asker() is .Some(asker) { if began_at(asker.pgid) != Option.Some(asker.started) { s.all[i].seat.asker_is_gone() } }
     let (generation, block, run) = (s.all[i].generation, s.all[i].block, s.all[i].run)
+    s.all[i].leaves.now.asked = s.all[i].seat.question.names(s.clock.at)
     let has_changed = false
     for tell in move std.mem.take(mut s.all[i].seat.tells) {
         match move tell {
