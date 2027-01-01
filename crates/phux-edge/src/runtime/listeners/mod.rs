@@ -20,8 +20,11 @@ mod discover;
 pub mod listening;
 pub mod one_attach;
 pub(super) mod remote;
+mod report;
 mod retry;
 mod stand_in;
+
+pub use report::ListenerReport;
 
 /// The server that whoever comes in on these listeners is for.
 pub trait Home: Clone {
