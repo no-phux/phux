@@ -137,6 +137,11 @@ pub fn Terminals.input(mut ts: Terminals, n: u64, move i: Input, now: u64) needs
     }
 }
 
+/// Answers a program that asked for the clipboard (OSC 52), once the person lets it read that.
+pub fn Terminals.give_clipboard(mut ts: Terminals, n: u64, text: [u8], ticket: Option<u64>, now: u64) needs { Runs } {
+    ts.input(n, Input { format: "terminal.bytes/1", body: clipboard_answer(text), ticket }, now)
+}
+
 pub fn Terminals.set_reader(mut ts: Terminals, n: u64, name: Option<str>) needs { Runs } {
     if ts.find(n) is .Some(i) { ts.all[i].t.set_reader(name) }
 }
