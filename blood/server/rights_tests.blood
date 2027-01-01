@@ -139,6 +139,13 @@ test "a word for who may answer that is not known here is of a person" {
         let _ = b.answers(b.guest([everywhere(state.all_verbs())]), block)?
         std.test.assert_eq(word, b.is_told_an_answer(), is_given)
     }
+    // What a program leaves out of its line is the stricter one too.
+    let b = new_bench()?
+    let block = b.block(b.ours)?
+    let line = "{\"type\":\"block_ask\",\"generation\":1,\"block\":\"${block.text()}\",\"run\":${b.run_of(block).n},\"id\":\"left\",\"revision\":1,\"title\":\"?\",\"form\":\"confirm\"}"
+    let s = Speaker.new()
+    let .Said(.Asked(said)) = s.hear(std.bytes.of_str(line)) else { assert false; return }
+    assert !said.ask.answerable && said.ask.answer_by != .Known(.Anyone)
 }
 
 test "what a program says changes something takes the right to type, whatever it asks for itself" {

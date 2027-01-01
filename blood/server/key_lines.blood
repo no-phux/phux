@@ -59,7 +59,7 @@ priv fn Keys.lets_in(mut k: Keys, host: Host, socket: str) needs { std.os.Libc, 
         let .Ok(fd) = move came else { return }
         let peer = try std.os.unix_peer(fd)
         let .Ok(who) = peer else { std.os.close_quiet(move fd); continue }
-        if std.os.current_euid() != Option.Some(who.uid()) || k.lines.len() >= MOST_KEY_LINES { std.os.close_quiet(move fd); continue }
+        if !is_us(std.os.current_euid(), who.uid()) || k.lines.len() >= MOST_KEY_LINES { std.os.close_quiet(move fd); continue }
         let leaders = peer_of(who.pid(), socket, std.sys.Process.pid().to_i32()).leaders.clone()
         k.last += 1
         k.lines.push(KeyLine { id: k.last, fd, leaders, rx: std.bytes.Bytes.new(), tx: std.bytes.Bytes.new() })
