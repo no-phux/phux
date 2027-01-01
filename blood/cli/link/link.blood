@@ -16,6 +16,8 @@ pub struct Link {
     priv seen: Option<wire.SessionView> = .None,
     /// Something happened in the watched session since it was read.
     priv stale: bool = false,
+    /// What happens while an answer is waited for, when somebody wants it.
+    priv kept: Option<Vec<server.EventSent>> = .None,
 }
 
 /// The server on this computer. `starts` says whether the command starts one when none runs.
@@ -113,7 +115,10 @@ pub fn Link.answer(mut l: Link, id: u32) -> wire.ToClient needs { phux.Io } fail
 
 pub fn Link.send<M: wire.Message>(mut l: Link, m: M) needs { phux.Io } fails { phux.line.Trouble } { l.line.send(m)? }
 
-priv fn Link.heard(mut l: Link, e: server.EventSent) { if e.session is .Some(_) && e.session == l.watched { l.stale = true } }
+priv fn Link.heard(mut l: Link, e: server.EventSent) {
+    if l.kept is .Some(had) { let all = had.clone(); all.push(e.clone()); l.kept = .Some(all) }
+    if e.session is .Some(_) && e.session == l.watched { l.stale = true }
+}
 
 pub fn Link.again(mut l: Link) needs { phux.Io } fails { phux.Refusal } {
     l.line = phux.met.greeted(l.socket, l.through, l.line.patience)?
@@ -133,7 +138,7 @@ priv fn Link.twice<T>(mut l: Link, read: |mut Link| -> Result<T, phux.line.Troub
 
 pub fn Link.host(mut l: Link) -> wire.HostView needs { phux.Io } fails { phux.Refusal } { l.twice({ l => try l.read_host() })? }
 
-priv fn Link.read_host(mut l: Link) -> wire.HostView needs { phux.Io } fails { phux.line.Trouble } {
+pub fn Link.read_host(mut l: Link) -> wire.HostView needs { phux.Io } fails { phux.line.Trouble } {
     let id = l.number()
     l.line.send(client.HostRead { request_id: id })?
     let whole: Option<wire.HostView> = .None
@@ -160,7 +165,7 @@ pub fn Link.find(mut l: Link, said: phux.words.Target) -> Vec<wire.Match> needs 
     l.twice({ l => try l.resolve(words) })?
 }
 
-priv fn Link.resolve(mut l: Link, words: str) -> Vec<wire.Match> needs { phux.Io } fails { phux.line.Trouble } {
+pub fn Link.resolve(mut l: Link, words: str) -> Vec<wire.Match> needs { phux.Io } fails { phux.line.Trouble } {
     let id = l.number()
     l.line.send(client.Resolve { request_id: id, words: words.clone() })?
     let found: Vec<wire.Match> = []
@@ -177,7 +182,7 @@ pub fn Link.session(mut l: Link, key: wire.SessionKey) -> wire.SessionView needs
     l.twice({ l => try l.read_session(key) })?
 }
 
-priv fn Link.read_session(mut l: Link, session: wire.SessionKey) -> wire.SessionView needs { phux.Io } fails { phux.line.Trouble } {
+pub fn Link.read_session(mut l: Link, session: wire.SessionKey) -> wire.SessionView needs { phux.Io } fails { phux.line.Trouble } {
     let id = l.number()
     l.line.send(client.SessionRead { request_id: id, session })?
     let whole: Option<wire.SessionView> = .None
@@ -369,6 +374,13 @@ pub fn Link.declared(mut l: Link, of: Found) -> Option<wire.Flavor> needs { phux
 
 /// Who makes blocks on this server, and what each can make and open.
 pub fn Link.creators(mut l: Link) -> Vec<wire.CreatorLine> needs { phux.Io } fails { phux.Refusal } { l.twice({ l => try l.read_creators() })? }
+
+/// What every creator says of each of its kinds.
+pub fn Link.flavors(mut l: Link) -> Vec<wire.Flavor> needs { phux.Io } fails { phux.Refusal } {
+    let all: Vec<wire.Flavor> = []
+    for c in l.creators()? { if c.declared is .Some(d) { all.append_cloned(d.flavors) } }
+    all
+}
 
 priv fn Link.read_creators(mut l: Link) -> Vec<wire.CreatorLine> needs { phux.Io } fails { phux.line.Trouble } {
     let id = l.number()

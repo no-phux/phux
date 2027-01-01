@@ -19,6 +19,7 @@ pub enum Panes {
     Paste(phux.paste.Paste),
     Resize(phux.resize.Resize),
     Search(phux.search.Search),
+    Watch(phux.watch.Watch),
 }
 
 pub fn Panes.run(c: Panes, mut out: Out) -> u8 needs { Io } fails { Refusal } {
@@ -39,5 +40,6 @@ pub fn Panes.run(c: Panes, mut out: Out) -> u8 needs { Io } fails { Refusal } {
         .Paste(one) => phux.paste.run(one, mut out)?,
         .Resize(one) => phux.resize.run(one, mut out)?,
         .Search(one) => phux.search.run(one, mut out)?,
+        .Watch(one) => phux.watch.run(one, mut out)?,
     }
 }
