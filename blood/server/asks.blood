@@ -154,7 +154,10 @@ pub fn Host.lacks(h: Host, i: u64, need: wire.Need, block: wire.BlockKey, what: 
     h.lacks_on(i, need, state.On.block(row), what)
 }
 
-pub fn Host.lacks_on(h: Host, i: u64, need: wire.Need, on: state.On, what: str) -> Option<edge.No> { lacking(h.clients[i].viewer.rights, need, on, what) }
+pub fn Host.lacks_on(h: Host, i: u64, need: wire.Need, on: state.On, what: str) -> Option<edge.No> {
+    let no = lacking(h.clients[i].viewer.rights, need, on, what)?
+    .Some(h.says_what_lacks(i, need, on, no))
+}
 
 pub fn lacking(rights: state.Rights, need: wire.Need, on: state.On, what: str) -> Option<edge.No> {
     let class: Option<wire.ControlClass> = .None

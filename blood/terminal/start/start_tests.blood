@@ -30,8 +30,8 @@ test "a program has the environment of a pane of phux" {
 
 test "the first folder that is there is the one" {
     provide { std.sys.Host, std.os.Libc } {
-        let all = folders(settings("/bin/sh"), Launch { cwd: .Some("/asked"), last_cwd: .Some("/was") }, .Some("/last"))
-        std.test.assert_eq("", all[..3].to_vec(), ["/last", "/was", "/asked"])
+        let all = folders(Launch { cwd: .Some("/asked"), last_cwd: .Some("/was") }, .Some("/last"))
+        std.test.assert_eq("", all, ["/last", "/was", "/asked"])
     }
 }
 
@@ -72,4 +72,8 @@ test "what a client asks for is started, or refused with a reason" {
             std.test.assert_eq(method, (try signal_of(method, std.bytes.of_str(args).view_of())).err(), Option.Some(Refused { why: why.clone() }))
         }
     }
+}
+
+test "a shell says where it was meant to begin, and no more than that" {
+    std.test.assert_eq("", elsewhere("/not\x1bmine"), "phux: can't enter \"/not\\u{1b}mine\", so this shell began at home: ")
 }
