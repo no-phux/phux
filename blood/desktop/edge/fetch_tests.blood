@@ -1,0 +1,40 @@
+namespace desk.edge
+
+priv fn there(path: str) -> bool needs { std.sys.Fs } { std.sys.Fs.exists(path) ?? false }
+
+test "the folder of a drop goes with the last of its files that is taken away, and no sooner" {
+    provide { std.sys.Host } { provide { std.os.Libc } { provide { native.AppSys, native.AppHost.Memory } {
+        let dir = std.test.TempDir.with_prefix("desk-drop")?
+        defer std.test.TempDir.close_quiet(move dir)
+        let folder = "${dir.path()}/phux-drop-1"
+        let files: Vec<str> = ["${folder}/one.png", "${folder}/two.png"]
+        std.sys.Fs.make_dir_all(folder)?
+        for x in files { std.sys.Fs.write(x, std.bytes.of_str("picture"))? }
+        let e = Edge.new("", true)
+        let _ = e.arrived("phux-drop-1", files)
+        e.forget(files[0])
+        // A program may still open the other one.
+        let (gone, other) = (!there(files[0]), there(files[1]))
+        e.forget(files[1])
+        let left = there(folder)
+        Edge.close(move e)
+        assert gone && other && !left
+    } } }
+}
+
+test "a folder that a picture of ours lay in by itself stays" {
+    provide { std.sys.Host } { provide { std.os.Libc } { provide { native.AppSys, native.AppHost.Memory } {
+        let dir = std.test.TempDir.with_prefix("desk-shot")?
+        defer std.test.TempDir.close_quiet(move dir)
+        let folder = "${dir.path()}/run"
+        let path = "${folder}/phux-shot-1.png"
+        std.sys.Fs.make_dir_all(folder)?
+        std.sys.Fs.write(path, std.bytes.of_str("picture"))?
+        let e = Edge.new("", true)
+        e.pictures.push(path.clone())
+        e.forget(path)
+        let (gone, stays) = (!there(path), there(folder))
+        Edge.close(move e)
+        assert gone && stays
+    } } }
+}
