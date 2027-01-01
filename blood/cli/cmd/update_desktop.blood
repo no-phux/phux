@@ -164,7 +164,7 @@ priv fn is_known_older(app: str, p: Plan, build: Build) -> bool needs { std.sys.
     let parts = tag_in(app).split(".")
     let .Some(own) = p.installed.commit() else { return false }
     let .Some(target) = build.commit() else { return false }
-    known_older(own, own_name().ancestors, parts[parts.len() - 1], target)
+    known_older(own, place.own_name().ancestors, parts[parts.len() - 1], target)
 }
 
 /// Whoever changes the channel wants the app of the new one, which can be older.
