@@ -78,6 +78,8 @@ priv fn in_place(address: Address, signals: std.sys.SignalWatcher, asked: Asked)
 }
 
 /// The edge that came with this program, and what it is asked for. Without one this server is for this computer alone.
+/// It is started whenever it is there, also when nothing was asked for: only it reads the settings, the environment and
+/// the records, where a listener, a linked computer, an [[uplink]], a key or a guest can be.
 priv fn edge_beside(program: str, socket: str, asked: Asked, phux: str) -> Vec<str> needs { std.sys.Fs } fails { Refused } {
     let at = "${program[..program.rfind("/") ?? 0]}/phux-edge"
     if (try std.sys.Fs.stat(at)).is_err() {
