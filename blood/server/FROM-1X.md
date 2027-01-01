@@ -9,16 +9,15 @@ Tried on 2027-01-01 with the server of this branch in Rust (`0.194.0`, a develop
   too, and `install.sh` refuse an archive with any file but `phux`, `phux-mcp` and the licenses (`RELEASE_BINARIES`,
   `allowed_members`). Decided: **`phux` is one program in Blood, with the command line and `phuxd` in it, and carries
   `phux-edge`** as it carries the terminal client today: in a place in the file, signed by Apple on its own, put in after
-  the build. Who builds that is not written here. This page counts on it, and on this:
-  - The edge is unpacked at the start of `phuxd`, not when it is needed, into a folder of the owner under *state* (not
-    *cache*), named by its hash, and compared with the carried bytes before each start of it. So `phuxd` starts the edge of
-    its own build also after `phux update` replaced the file. Nobody sweeps that folder while it runs.
-  - Tried on 2027-01-01, release builds for Linux, x86-64: command line 11.0 MB, `phuxd` 9.5 MB, both in one program
-    16.6 MB, `phux-edge` 24.1 MB, so about **41 MB** in all (17 MB with gzip). `--version`, `--help` and `ls` without a
-    server take the same time in all of them, with 75 MB of anything behind the program too: 3.1 to 3.7 ms.
+  the build ([`blood/inside`](../inside)). This page counts on it, and on this:
+  - The edge is unpacked at the start of `phuxd`, not when it is needed, into the folder for this build beside the store
+    (`builds.blood`), and compared with the carried bytes before each start of it. So `phuxd` starts the edge of its own
+    build also after `phux update` replaced the file. Only a server that has really taken over clears those of others.
+  - Linux, x86-64, on 2027-01-01: 72 MB, of which 48 are the place for the edge (33.8 MB), and 25 MB with gzip. `--version`
+    takes 4 to 5 ms, with the edge in it or not.
 - The server in Rust tries a **copy of `phux` alone in a folder of its own**, and then becomes the installed `phux`. A
   `phuxd` beside the installed one is not beside the copy, and could be another one by the time it is needed.
-- It asks that copy four things, and the command line in Blood answers only the first two today: `--version`; `config
+- It asks that copy four things, and the command line in Blood answers all of them: `--version`; `config
   check`; `PHUX_PROBE_BUILD_KIND=1 phux --version` (`release`, or a release refuses); `PHUX_PROBE_UPGRADE_BLOB=1 phux
   --version` with the file on its input (the four words of `says_version`). To the last one, a program that ends well
   and says none of them counts as a yes. One that crashes, ends with an error or takes 30 s is a no (`preflight_blob`,

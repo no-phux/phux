@@ -12,8 +12,8 @@ pub struct Edge {
 }
 
 pub fn edge(tokens: str) -> Edge needs { phux.Io } fails { phux.Refusal } {
-    let program = phux.place.edge() ?? { fail phux.refused("cli_error", "phux-edge, which has the keys of this computer, is not beside phux", "install phux again") }
-    let fd = phux.spawned.with_socket(std.sys.argv_command([program, "pair"])) catch { e => fail phux.failed("phux-edge does not start: ${phux.line.in_words(e)}") }
+    let argv = phux.there.edge_to(["pair"])?
+    let fd = phux.spawned.with_socket(std.sys.argv_command(argv)) catch { e => fail phux.failed("phux-edge does not start: ${phux.line.in_words(e)}") }
     Edge { fd, tokens: tokens.clone() }
 }
 

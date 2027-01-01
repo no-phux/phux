@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   programs:
-    name: phuxd and phux in Blood
+    name: phux in Blood
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 15
     steps:
@@ -32,7 +32,6 @@ jobs:
           programs="$RUNNER_TEMP/programs"
           mkdir "$programs"
           cp "$GHOSTTY_DIR/bin/bphux" "$programs"
-          (cd blood/server && "$BLOOD" pkg fetch && "$BLOOD" build phuxd.main --release -o "$programs/phuxd")
           (cd blood/cli && "$BLOOD" pkg fetch && "$BLOOD" build phux.main --release -o "$programs/phux")
           tar --zstd -cf "$programs.tar.zst" -C "$programs" .
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -88,7 +87,7 @@ jobs:
           PHUX_TEST_ARCHIVE: ${{ runner.temp }}/phux-tests.tar.zst
         run: |
           programs="$RUNNER_TEMP/programs"
-          if [ "$JUDGE" = server-judge ]; then export PHUX_TEST_SERVER="$programs/phuxd"
+          if [ "$JUDGE" = server-judge ]; then export PHUX_TEST_SERVER="$programs/phux"
           else export PHUX_TEST_CLI="$programs/phux" PHUX_TEST_EDGE="$programs/phux-edge" BPHUX="$programs/bphux"; fi
           # shellcheck disable=SC2016
           nix develop .#browser -c bash -c 'CHROME="$(command -v chromium)" just "$@"' judge "$JUDGE" ${LISTED:+"$LISTED"} --shard "$SHARD"

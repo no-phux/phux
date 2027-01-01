@@ -4,8 +4,10 @@
 namespace phuxd
 
 priv const EDGE: str = "phux-edge"
+/// It may be beside a store that is still to be made, as the edge is asked before.
+priv const BUILDS: str = "builds"
 
-priv fn builds_of(socket: str) -> str needs { std.sys.Env, std.sys.Process, std.sys.Fs } { "${place.store(socket)}/builds" }
+priv fn builds_of(socket: str) -> str needs { std.sys.Env, std.sys.Process, std.sys.Fs } { "${place.store(socket)}/$BUILDS" }
 
 /// The program of this process, whatever is in its place by now. On a Mac nobody can tell that.
 priv fn own_file() -> str needs { std.sys.Fs, Bsd } { if std.os.target() is .MacOs { own_program() } else { "/proc/self/exe" } }
@@ -24,27 +26,44 @@ priv fn own_build(all: str) -> str needs { std.sys.Fs, std.os.Libc, Bsd } {
 pub fn build_of(is: std.sys.Stat) -> str { "${is.inode}-${is.len}-${is.modified.ns}" }
 pub fn built(path: str) -> Option<str> needs { std.os.Libc } { .Some(build_of(seen(path)?)) }
 
-/// The edge for this program: the one beside it, unless there is another program in its place.
-pub fn own_edge(socket: str) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.os.Libc, Bsd } {
+/// The edge for this program. Who has one inside keeps it with this build, and there it is once `keeps_edge` was there.
+/// Else it is the one beside the program, unless there is another program in its place.
+pub fn own_edge(socket: str) -> str needs { inside.Program, std.sys.Fs, std.sys.Env, std.sys.Process, std.os.Libc, Bsd } {
     let program = own_program()
+    if inside.edge_hash() is .Some(_) { return "${own_build(builds_of(socket))}/$EDGE" }
     let beside = "${place.folder(program)}/$EDGE"
     if store.is_same_file(program, own_file()) { return beside }
     let kept = "${own_build(builds_of(socket))}/$EDGE"
     if std.sys.Fs.exists(kept) ?? false { kept } else { beside }
 }
 
-/// Keeps the edge with these words, and says where that is. Where nothing can be kept or run it stays where it was.
-pub fn keeps_edge(socket: str, words: Vec<str>) -> Vec<str> needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.os.Libc, Bsd } {
+/// Keeps the edge with these words, and says where that is. Where nothing can be kept or run, one from beside the program
+/// stays where it was, and one from inside fails.
+pub fn keeps_edge(socket: str, words: Vec<str>) -> Vec<str> needs { inside.Writes, std.sys.Env, Bsd } fails { Refused } {
     let all = builds_of(socket)
-    if words.is_empty() || words[0].starts_with("$all/") { return words.clone() }
+    let is_inside = inside.edge_hash() is .Some(_)
+    if words.is_empty() || !is_inside && words[0].starts_with("$all/") { return words.clone() }
     let dir = own_build(all)
     for one in [all.clone(), dir.clone()] { std.sys.Fs.create_dir_mode(one, 0o700) ?? {} }
     if std.os.target() is .MacOs { let _ = keeps(own_program(), "$dir/${place.leaf(own_program())}") }
+    if is_inside { puts_edge(words[0])?; return words.clone() }
     let kept = "$dir/$EDGE"
     if !keeps(words[0], kept) { return words.clone() }
     let out = [kept]
     out.append_move(words[1..].to_vec())
     out
+}
+
+/// Before each start of the edge: the one from inside is at `path`, whole and unchanged, also if somebody took it away.
+pub fn puts_edge(path: str) -> bool needs { inside.Writes } fails { Refused } {
+    if inside.edge_hash() is .None { return false }
+    inside.edge_at(path) catch { no => fail refused(no.why) }
+}
+
+/// Whether the edge from inside could be there, for a server that asks before it ends. What this writes does not stay.
+pub fn could_keep_edge(socket: str) needs { inside.Writes, std.sys.Env, Bsd } fails { Refused } {
+    let path = own_edge(socket)
+    if puts_edge(path)? { std.sys.Fs.remove_tree(place.folder(path)) ?? {} }
 }
 
 priv fn keeps(from: str, to: str) -> bool needs { std.sys.Fs, std.os.Libc } {

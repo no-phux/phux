@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { repoPath } from "../lib/repo.ts";
 import {
+  askedOfRust,
   cliVerdict,
   excused,
   hasBrowser,
@@ -115,4 +116,9 @@ test("what the command line in Blood does not pass has a cause and exists", () =
   expect([...fails.keys()]).toEqual([...fails.keys()].toSorted());
   expect([...fails.values()].filter((cause) => cause === "")).toEqual([]);
   exist([...fails.keys()]);
+});
+
+test("says what the server had the Rust phux do", () => {
+  expect(askedOfRust("")).toContain("no command");
+  expect(askedOfRust("creator\nkeeper\ncreator\n")).toEndWith("creator (2), keeper (1)");
 });
