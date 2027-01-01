@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Updates the phux and Phux Blood that people have to those of a numbered release, before it is out, while a server
 # runs. `phux update` must end well, and what runs in the server goes on. It asks the phux of before, so then the new
-# one takes the server over by itself with `phux upgrade`. A release 1.x has no app, and its server goes on beside the
-# one of 2.0, with what runs in it.
+# one takes the server over by itself with `phux upgrade`, and two ways lead back with everything running. A release 1.x
+# has no app, and its server goes on beside the one of 2.0, with what runs in it.
 #
 # usage: stable-update.sh DIST FROM     each holds phux-vX.Y.Z-TARGET, phux-desktop-vX.Y.Z-TARGET and, for a Mac,
 #                                       phux-server-vX.Y.Z-TARGET. FROM is the release that is out.
@@ -150,3 +150,20 @@ ends_well upgrade
 until_ok is_from "$new" || fail "after phux upgrade the server runs $(runs)"
 goes_on "after phux upgrade" upgraded
 echo "ok    the new phux took the server over by itself"
+
+leads_back() { # ARGUMENT...: to the release of before, by these words
+  ends_well "$@"
+  [ "$(phux --version)" = "phux $old" ] || fail "after phux $* it is $(phux --version)"
+  until_ok is_from "$old" || fail "after phux $* the server runs $(runs)"
+  goes_on "after phux $*" "back$#"
+  echo "ok    phux $* brought $old back, and the server went on with it"
+}
+leads_back update --rollback
+# In a try of one version there is nothing to go back to by its number.
+if [ "$served" != "$old" ]; then
+  ends_well update
+  until_ok is_from "$new" || fail "after another update the server runs $(runs)"
+  goes_on "after another update" again
+  takes_key "$bin/phux" "$(tail -n 1 "$work/key.pub")" "$unsigned"
+  leads_back update --channel stable --version "v$old"
+fi

@@ -47,9 +47,15 @@ export interface How {
   readonly count?: string | undefined;
 }
 
-/** They are about a development build: that it leaves the files of a release alone, and may be told which computer it is on. */
+/**
+ * They are about a development build: that it leaves the files of a release alone, and may be told which computer it is
+ * on. The one of the ticket starts the edge below `target`, which takes itself for a development build there.
+ */
 const DEVELOPERS = [
+  "fleet::production_state_guard::a_code_registration_is_refused_before_its_ticket_is_spent",
   "fleet::production_state_guard::an_inherited_production_token_store_is_refused",
+  "fleet::production_state_guard::relay_enrollment_into_production_is_refused_and_a_sandbox_is_not",
+  "server::enrolled::by_the_edge::a_ticket_lets_one_computer_join_once",
   "server::shared_home::each_computer_keeps_its_own",
 ];
 

@@ -36,6 +36,12 @@ function placeIn(phux: Buffer, what: What): Place {
   return { at, file: phux.subarray(start, start + Number(length)), room: Number(room) };
 }
 
+/** Whether PHUX carries WHAT, and undefined when it has no place for it. */
+export function carries(what: What, phux: string): boolean | undefined {
+  const program = readFileSync(phux);
+  return program.includes(MARKS[what]) ? placeIn(program, what).file.length > 0 : undefined;
+}
+
 /** Where the edge begins and ends that PROGRAM carries. An edge itself has no place for one. */
 export function edgeIn(program: Buffer): { from: number; to: number } | undefined {
   if (!program.includes(MARKS.edge)) return undefined;

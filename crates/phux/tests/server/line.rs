@@ -29,6 +29,8 @@ pub struct Computer {
     pub home: tempfile::TempDir,
     /// Its phux.
     pub program: PathBuf,
+    /// Whether that is a released one, whatever its edge was built as.
+    pub is_released: bool,
 }
 
 impl Computer {
@@ -44,7 +46,11 @@ impl Computer {
         std::fs::DirBuilder::new().mode(0o700).create(own)?;
         // Not the shell of whoever runs this, which may ask something first.
         crate::person::configure(home.path(), "[defaults]\nshell = \"/bin/sh\"\n")?;
-        Ok(Self { home, program })
+        Ok(Self {
+            home,
+            program,
+            is_released: false,
+        })
     }
 
     pub fn command(&self, args: &[&str]) -> Command {
@@ -64,6 +70,9 @@ impl Computer {
             .current_dir(home)
             .stdin(Stdio::null())
             .args(args);
+        if self.is_released {
+            command.env("PHUX_PROFILE", "default");
+        }
         command
     }
 
