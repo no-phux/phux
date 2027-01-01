@@ -31,6 +31,8 @@ private func outlivesClosedPipe() throws {
 extension HandSurface {
     /// Where slow taps are written while the check runs. Set by qualify; touch reads it.
     @MainActor static var timingProbe: QualificationProbe?
+    /// What Paste took from the pasteboard last.
+    @MainActor static var pasted: String?
 
     /// Opens the check's session from the list as VoiceOver does, taps the
     /// pane, types into its shell with the keyboard, and selects, copies and
@@ -192,19 +194,40 @@ extension HandSurface {
     func word(at place: CGPoint, picture probe: QualificationProbe? = nil) async throws -> String {
         UIPasteboard.general.string = ""
         await touch([place], resting: HandTouches.hold + 0.2)
-        var copy: CGRect?
-        for _ in 0..<10 where copy == nil {
-            try await Task.sleep(for: .milliseconds(100))
-            copy = reader.elements.first { $0.accessibilityLabel == "Copy" }?.accessibilityFrameInContainerSpace
-        }
-        guard let copy else { return "" }
-        if let probe { try await picture("ios-hand-selection", probe) }
+        for _ in 0..<10 where pickMenu("Copy") == nil { try await Task.sleep(for: .milliseconds(100)) }
+        if let probe, pickMenu("Copy") != nil { try await picture("ios-hand-selection", probe) }
+        // Where it is now: it moves with its row when the program prints.
+        guard let copy = pickMenu("Copy") else { return "" }
         await touch([CGPoint(x: copy.midX, y: copy.midY)])
         try await Task.sleep(for: .milliseconds(200))
-        // Lets go of the selection, away from its ends. Near the top that is below it: above is the title, with its menu.
-        let above = phux_native_pane_at(handle, Float(bounds.midX), Float(place.y - 90))
-        await touch([CGPoint(x: bounds.midX, y: place.y + (above ? -90 : 90))])
+        try await letGo(at: place)
+        try nothingPasted()
         return UIPasteboard.general.string ?? ""
+    }
+
+    /// Where a word of the menu over a selection is, while there is one.
+    func pickMenu(_ word: String) -> CGRect? {
+        reader.elements.first { $0.accessibilityLabel == word }?.accessibilityFrameInContainerSpace
+    }
+
+    /// Lets go of the selection, and is done once its menu is gone. Paste is in the middle of that menu, which goes up and
+    /// down with its row whenever the program prints. So the finger comes down beside the menu, where it never is.
+    func letGo(at place: CGPoint) async throws {
+        guard pickMenu("Copy") != nil else { return }
+        guard let last = pickMenu("Select All") else { throw NativeFailure.message("The menu of the selection does not end with Select All") }
+        let beside = CGPoint(x: last.maxX + 8, y: place.y)
+        guard phux_native_pane_at(handle, Float(beside.x), Float(beside.y)) else {
+            throw NativeFailure.message("No room in the pane beside the menu of the selection")
+        }
+        await touch([beside])
+        try await wait("the selection let go", seconds: 1) { self.pickMenu("Copy") == nil }
+    }
+
+    /// No step pastes. A finger of the check that hits Paste puts the word it copied last at the prompt, and that looks as
+    /// if the phone had sent letters twice.
+    func nothingPasted() throws {
+        guard let text = HandSurface.pasted else { return }
+        throw NativeFailure.message("The check itself hit Paste: \(screenLine(text)) went into the pane, and was not typed or sent twice")
     }
 
     private func line(from: CGPoint, by far: CGFloat) -> [CGPoint] {
@@ -248,6 +271,7 @@ extension HandSurface {
             if done() { return }
             try await Task.sleep(for: .milliseconds(100))
         }
+        try nothingPasted()
         throw NativeFailure.message("Phux on the phone did not show \(what): \(diagnostics(nil))")
     }
 
@@ -259,6 +283,7 @@ extension HandSurface {
             if wanted(last) { return last }
             try await Task.sleep(for: .milliseconds(500))
         }
+        try nothingPasted()
         throw NativeFailure.message("Phux on the phone did not show \(what): last line \(screenLine(last)), \(diagnostics(nil))")
     }
 
