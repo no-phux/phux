@@ -1,7 +1,7 @@
 /// The files that are in this program: the plugins that phux brings along, and the starter settings.
 namespace plugin
 
-pub extern service Carried {
+pub shareable extern service Carried {
     fn read(file: u32, part: u32, mut to: [u8]) -> u64 = "phux_carried"
 }
 
