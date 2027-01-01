@@ -52,10 +52,10 @@ index 8e6ffd49e62b8de67cbe2520ed8a9920b254b149..3d824f5f63b2de562e6d80ec3e1607ae
          ca_box_art(cp, cell_w, cell_h, t, mut out)
      } else if cp >= 0x2580u32 && cp <= 0x259fu32 {
 diff --git a/pkg/ui/terminal/render.blood b/pkg/ui/terminal/render.blood
-index 14057a19f55b3212b67170e5fa1985b501ce3cc2..b00cfd86f2a3dc428fc219fefcda49902943cafb 100644
+index 6fa397f095531866fe5bb8500b61f1d30b97f28f..af8360a203cc886e42e28e7cd75b889aacf373ba 100644
 --- a/pkg/ui/terminal/render.blood
 +++ b/pkg/ui/terminal/render.blood
-@@ -485,14 +485,41 @@ priv fn rn_all_spaces(text: str) -> bool {
+@@ -490,14 +490,41 @@ priv fn rn_all_spaces(text: str) -> bool {
      true
  }
  
@@ -98,7 +98,7 @@ index 14057a19f55b3212b67170e5fa1985b501ce3cc2..b00cfd86f2a3dc428fc219fefcda4990
          .Rect { x, y, w, h, alpha } => {
              let a: f32 = if alpha < 0.0 { 0.0 } else if alpha > 1.0 { 1.0 } else { alpha }
              let _ = v.paint_rect(ui.PaintRect {
-@@ -501,7 +528,7 @@ priv fn rn_push_art_prim<Msg>(
+@@ -506,7 +533,7 @@ priv fn rn_push_art_prim<Msg>(
              })
          }
          .Line { .. } | .Quad { .. } | .Tri { .. } => {
@@ -107,7 +107,11 @@ index 14057a19f55b3212b67170e5fa1985b501ce3cc2..b00cfd86f2a3dc428fc219fefcda4990
          }
      }
  }
-@@ -1083,6 +1110,7 @@ priv fn rn_emit_underline_span<Msg>(
+diff --git a/pkg/ui/terminal/render/row.blood b/pkg/ui/terminal/render/row.blood
+index 5e3ea9f3264c628f095316aa3f84a255646de0ec..ddbff312079cc8790a6e577ef24501f730fbe5cb 100644
+--- a/pkg/ui/terminal/render/row.blood
++++ b/pkg/ui/terminal/render/row.blood
+@@ -96,6 +96,7 @@ priv fn rn_emit_underline_span<Msg>(
      step_cw: f32,
      ch: f32,
      baseline_ratio: f32,
@@ -115,7 +119,7 @@ index 14057a19f55b3212b67170e5fa1985b501ce3cc2..b00cfd86f2a3dc428fc219fefcda4990
      color: vt.Rgb,
      mut ul_buf: Vec<ArtPrim>,
      mut vec_prims: Vec<RnVecPrim>,
-@@ -1094,7 +1122,7 @@ priv fn rn_emit_underline_span<Msg>(
+@@ -107,7 +108,7 @@ priv fn rn_emit_underline_span<Msg>(
              underline_prims(u_style, c1 - c0, step_cw, ch, baseline_ratio, mut ul_buf)
              let x: f32 = c0.to_f32() * step_cw
              for p in ul_buf {
@@ -124,7 +128,7 @@ index 14057a19f55b3212b67170e5fa1985b501ce3cc2..b00cfd86f2a3dc428fc219fefcda4990
              }
          },
          .Some(bm) => {
-@@ -1105,7 +1133,7 @@ priv fn rn_emit_underline_span<Msg>(
+@@ -118,7 +119,7 @@ priv fn rn_emit_underline_span<Msg>(
                  underline_prims(u_style, seg_hi - seg_lo + 1u64, step_cw, ch, baseline_ratio, mut ul_buf)
                  let x: f32 = seg_lo.to_f32() * step_cw
                  for p in ul_buf {
@@ -133,15 +137,15 @@ index 14057a19f55b3212b67170e5fa1985b501ce3cc2..b00cfd86f2a3dc428fc219fefcda4990
                  }
                  c = next_c
              }
-@@ -1212,6 +1240,7 @@ priv fn rn_collect_pinned_cell_art<Msg>(
-     vis_cols: u64,
-     step_cw: f32,
-     ch: f32,
-+    px: f32,
-     fg: vt.Rgb,
-     method: ui.tokens.WidthMethod,
-     unmerged_ri: [u64],
-@@ -1238,11 +1267,11 @@ priv fn rn_collect_pinned_cell_art<Msg>(
+@@ -234,6 +235,7 @@ priv fn rn_collect_pinned_cell_art<Msg>(
+     let vis_cols = geom.vis_cols
+     let step_cw = geom.step_cw
+     let ch = geom.ch
++    let px = geom.scale_factor
+     let method = geom.method
+     let unmerged_ri = state.snap_unmerged_ri.view_of()
+     let wide_pua = state.snap_wide_pua.view_of()
+@@ -256,11 +258,11 @@ priv fn rn_collect_pinned_cell_art<Msg>(
              cur_col += rn_cluster_width(run.text, at, next, row_idx, cur_col, method, wide_pua)
          } else if single_cp && is_cell_art(cp) {
              let ink = rn_effective_cell_ink(cur_col, 1, fg, block_cursor_col, cursor_text, sel_span, sel_fg_override, active)
@@ -155,15 +159,7 @@ index 14057a19f55b3212b67170e5fa1985b501ce3cc2..b00cfd86f2a3dc428fc219fefcda4990
                  }
                  pi += 1u64
              }
-@@ -1720,14 +1749,14 @@ priv fn rn_emit_row<Msg>(
-                 let r_end: u64 = if run.end_col > vis_cols { vis_cols } else { run.end_col }
-                 let (fg, _) = rn_resolve_run_colors(state.snap_palette, state.min_contrast, run.style, base_fg, base_bg)
-                 if run.pinned {
--                    rn_collect_pinned_cell_art(mut v, run, row_idx, vis_cols, step_cw, ch, fg, method, unmerged_ri, wide_pua, state.media, bidi, block_cursor_col, eff_cursor_text, sel_span, state.selection_fg_override, active, mut vec_prims)
-+                    rn_collect_pinned_cell_art(mut v, run, row_idx, vis_cols, step_cw, ch, scale_factor, fg, method, unmerged_ri, wide_pua, state.media, bidi, block_cursor_col, eff_cursor_text, sel_span, state.selection_fg_override, active, mut vec_prims)
-                 }
-                 let skip_deco: bool = run.pinned && state.media.virtual_runs.len() > 0u64 && rn_run_is_all_placeholder(state.media, row_idx, run.start_col, r_end)
-                 if !skip_deco {
+@@ -648,7 +650,7 @@ priv fn rn_emit_row<Msg>(
                      let u_style: UnderlineStyle = rn_underline_style(run.style.underline())
                      if u_style != UnderlineStyle.None {
                          let ul_color: vt.Rgb = rn_resolve_color(state.snap_palette, run.style.underline_color(), fg)
@@ -172,7 +168,7 @@ index 14057a19f55b3212b67170e5fa1985b501ce3cc2..b00cfd86f2a3dc428fc219fefcda4990
                      }
                      if run.style.has_attr(vt.ATTR_STRIKE) {
                          rn_paint_col_span(mut v, bidi, run.start_col, r_end, ch * 0.52, stroke_t, step_cw, srgb_to_ui(fg, 1.0))
-@@ -1740,7 +1769,7 @@ priv fn rn_emit_row<Msg>(
+@@ -661,7 +663,7 @@ priv fn rn_emit_row<Msg>(
              if state.hover is .Some(hl) {
                  if hl.row == row_idx && hl.end_col > hl.start_col && hl.start_col < vis_cols {
                      let h_end: u64 = if hl.end_col > vis_cols { vis_cols } else { hl.end_col }
