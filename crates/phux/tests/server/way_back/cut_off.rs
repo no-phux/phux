@@ -130,6 +130,42 @@ fn folders(at: &Path, all: &mut Vec<PathBuf>) {
     }
 }
 
+/// A chat outlives a server that is killed. The one that is started then did not
+/// begin it, and hands it on all the same.
+#[test]
+fn a_chat_goes_along_after_a_crash() -> Tested {
+    let Some(programs) = Programs::new() else {
+        return Ok(());
+    };
+    let here = programs.computer()?;
+    let mut server = here.starts(&["--session", "work"])?;
+    here.does(&["chat", "new", "talk", "--json"])?;
+    let mut all = Vec::new();
+    for (n, next) in [&programs.blood, &programs.blood, &programs.rust]
+        .into_iter()
+        .enumerate()
+    {
+        server.kill()?;
+        server.wait()?;
+        server = here.starts(&[])?;
+        for when in ["before", "after"] {
+            if when == "after" {
+                installs(&here, next)?;
+                crosses(&here, server.id(), next)?;
+            }
+            let line = format!("{when} {n}");
+            here.does(&["chat", "send", "talk", "-m", &line])?;
+            all.push(line);
+        }
+    }
+    let read = says(&here, &["chat", "read", "talk", "--json"])?;
+    let read: serde_json::Value = serde_json::from_str(&read)?;
+    let lines = read["lines"].as_array().ok_or("no lines")?;
+    let lines: Vec<_> = lines.iter().map(|line| line["said"].as_str()).collect();
+    assert_eq!(lines, all.iter().map(|it| Some(&**it)).collect::<Vec<_>>());
+    ends(&here, server)
+}
+
 /// Whatever becomes of the upgrade, all that runs goes on.
 #[test]
 fn without_room_to_write_everything_runs_on() -> Tested {
