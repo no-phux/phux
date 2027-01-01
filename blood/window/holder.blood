@@ -15,12 +15,17 @@ priv fn Told.read(home: str) -> Told needs { Io } fails { Gone } {
     Told { flavor: tile.word(v, "flavor") ?? "", options: tile.word(v, "options") ?? "{}", size, socket: tile.word(v, "socket") ?? "", alias: tile.word(v, "alias"), directory: tile.word(v, "directory"), ssh_keys: tile.word(v, "ssh_keys") }
 }
 
+/// Ends the group of this program once whoever holds all tiles is gone. This program hears that too, but not while it stands
+/// still.
+priv const ENDS_WITH_THEM: str = "read -r _ <\"$$1\"; kill -KILL 0"
+
 /// Holds the screen whose files are in `home`, until it is over.
 pub fn hold(home: str) needs { Io, std.tasks.Tasks } {
     // Whoever reads what is copied here may be gone.
     terminal.ignores(std.os.SIGPIPE)
     if !loads() { cannot("this macOS lacks what phux needs to show a screen. It has to be 14.4 or newer"); return }
-    let (woken, wakes) = terminal.pipe() ?? { return }
+    let guard = starts(["/bin/sh", "-c", ENDS_WITH_THEM, "sh", "$home/${tile.ALIVE}"], with([], []), .None, home, false) catch { no => { cannot(no.why); return } }
+    let (woken, wakes) = terminal.pipe() ?? { ends(move guard); return }
     let easel = Easel { jobs: std.sync.Channel.unbounded(), done: std.sync.Channel.unbounded(), wakes: wakes.borrow().raw_fd() }
     let eyes = Eyes { wishes: std.sync.Channel.unbounded(), sights: std.sync.Channel.unbounded(), wakes: wakes.borrow().raw_fd() }
     let hands = Hands { does: std.sync.Channel.unbounded() }
@@ -47,6 +52,7 @@ pub fn hold(home: str) needs { Io, std.tasks.Tasks } {
     hands.close()
     std.os.close_quiet(move woken)
     std.os.close_quiet(move wakes)
+    ends(move guard)
 }
 
 /// Its threads, and where they say that something is done.

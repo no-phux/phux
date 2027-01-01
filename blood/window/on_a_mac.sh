@@ -111,6 +111,13 @@ check "and the tile says so" has '"ended"' record "$at"
 "$phux" relaunch "$at" >/dev/null
 said $? "it is run again"
 check "and its picture comes" pictured
+one=$(helper)
+kill -STOP "$one"
+kill -9 "$(ps -o ppid= -p "$one" | tr -d " ")"
+said $? "who started the helper is killed while the helper stands still"
+gone() { ! kill -0 "$1" 2>/dev/null; }
+check "and the helper ends too" gone "$one"
+check "with its TextEdit" none edits
 
 screen=$("$phux" spawn --window screen)
 said $? "the screen is a tile ($screen)"

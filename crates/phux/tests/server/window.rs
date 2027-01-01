@@ -306,6 +306,33 @@ fn nothing_of_a_program_outlasts_its_tile() {
     here.form();
     stop(maker(&here.server).unwrap());
     nothing_is_left(&here.server);
+
+    // Also if another program of phux has the screen and stands still: that one
+    // can not hear that its maker is gone.
+    here.form();
+    let maker = maker(&here.server).unwrap();
+    let holders = holders(maker);
+    for holder in &holders {
+        kill(*holder, Signal::SIGSTOP).unwrap();
+    }
+    stop(maker);
+    nothing_is_left(&here.server);
+    for holder in holders {
+        until("who had the screen goes", || kill(holder, None).err());
+    }
+}
+
+/// The programs that have the screens for `maker`, if it does not itself.
+fn holders(maker: i32) -> Vec<Pid> {
+    let said = Command::new("ps")
+        .args(["-axo", "pid=,ppid=,args="])
+        .output();
+    let said = String::from_utf8_lossy(&said.unwrap().stdout).into_owned();
+    let maker = maker.to_string();
+    let holds =
+        |line: &&str| line.split_whitespace().nth(1) == Some(&*maker) && line.contains(" --holds ");
+    let all = said.lines().filter(holds);
+    all.map(|line| Pid::from_raw(pid(line))).collect()
 }
 
 /// The program that this server started to have them.
