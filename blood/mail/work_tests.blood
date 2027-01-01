@@ -75,8 +75,8 @@ test "a claim keeps others out of its path, and its number only grows" {
         defer dir.close_quiet()
         let (path, w) = a_store(dir)?
         let first = w.take_claim("@1", ["/repo/src/", "/other"], true, 60, "why")?
-        assert first.outcome == "granted" && [c.path.clone() for c in first.claims] == ["/repo/src", "/other"].to_vec() && first.claims[0].fence == 1
-        assert w.take_claim("@2", ["/repo"], false, 60, "")?.outcome == "conflict" && w.take_claim("@2", ["/repo/srcs"], true, 60, "")?.outcome == "granted"
+        assert first.outcome == .Granted && [c.path.clone() for c in first.claims] == ["/repo/src", "/other"].to_vec() && first.claims[0].fence == 1
+        assert w.take_claim("@2", ["/repo"], false, 60, "")?.outcome == .Conflict && w.take_claim("@2", ["/repo/srcs"], true, 60, "")?.outcome == .Granted
         assert (try w.renew_claim("@2", 1, 60)) == Result.Err(.NoClaim { fence: 1 }) && w.renew_claim("x@1", 1, 90)?.len() == 2
         assert w.claims(.Some("/repo"), .None)?.len() == 2 && w.claims(.None, .Some("@2"))?.len() == 1
         assert w.release_claim("@1", 1)? == 2 && w.release_claim("@1", 1)? == 0

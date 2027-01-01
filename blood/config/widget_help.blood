@@ -1,0 +1,46 @@
+/// What the widgets of the status bar show, and what their options do, for docs/reference/widgets.md.
+namespace config
+
+pub const WIDGET_HELP: [(str, str); 11] = [
+    ("button", "A clickable label that runs one argument-free TUI action (`new-tab`, `new-session`, `session-picker`, ...) through the ordinary action dispatcher. Every cell, padding included, is the click target; the button shows whole or not at all."),
+    ("cwd", r#"The focused pane's live working directory, fed by the server's `cwd_changed` agent events (kernel-queried PTY-child cwd). A `$HOME` prefix collapses to `~`; renders nothing until the cwd is known."#),
+    ("exec", "The first output line of a user-supplied command (read to at most 4 KiB, the rest drained), run by the client on an interval as a bounded child process (10s hard cap, `kill_on_drop`) — render never blocks on it; the bar shows the last completed run, and a failed or timed-out run keeps the last good output."),
+    ("exit", "The focused pane's last command exit code, fed by the OSC-133 `D`-mark (`command_finished.exit_code`), so it requires shell integration. Renders nothing until a command finishes with a reported code."),
+    ("help-hints", "Clickable, prefix-aware navigation (`<prefix>  s Sessions · Space Commands · S Settings · ? Help · [ Copy`), rendered with the configured prefix chord. Drops complete destinations from the right as the bar narrows, and disappears entirely rather than showing a fragment."),
+    ("session-name", "The current session's name, optionally truncated, templated via `format`, and prefixed."),
+    ("spacer", "Elastic blank space. Takes no width of its own and then absorbs an even share of whatever columns the row has left over, so the widgets on either side of it are pushed apart. Renders nothing on a row with no room to spare, which makes it the first thing to yield on a narrow terminal rather than something that has to be configured away. Style it (`style = { bg = ... }`) to paint the gap rather than leave it blank."),
+    ("switch", "A clickable chip that opens the agent-fleet switcher (the same overlay `prefix A` opens). Every cell of the chip, padding included, is a click target. Pair it with `max-cols` to surface it only on terminals too narrow for the sidebar and the full tab strip."),
+    ("text", "A literal string, rendered verbatim. The building block for separators, labels, and fixed decoration in a custom bar."),
+    ("time", "The wall clock, strftime-formatted, rendered in the local time zone and repainted every second."),
+    ("windows", "The tmux-style tab bar: one segment per window, the active one in the `active` style and the rest in `inactive`, joined by `separator`. A window whose focused pane runs an agent shows that agent's badge glyph before its name. A zoomed active window gets a ` Z` marker, and the status ladder marks the rest as the sidebar does: ` ●` for a window waiting on a human answer (unless its badge already says so), ` ×N` for a retained pane that failed and ` –` for one that exited cleanly (` *`, ` xN` and ` -` in the ASCII column). A tab whose pane nobody has seen carries its unseen mark after the name: ` ✓` finished, ` •` bell, a faint ` ·` output (` +`, ` !`, ` .`), dropped before any tab when the bar runs out of room. Every tab is a click target committing `select-tab` for its index (the shown tab's goes back to the last one) — in any slot, top or bottom bar. Overflow arrows select the nearest hidden window; long active labels keep these arrows when space permits."),
+]
+
+/// The widget, the option, and its type, default and effect.
+pub const OPTION_HELP: [(str, str, str); 21] = [
+    ("button", "action", "string, required — the action a click runs; any name from the action vocabulary that needs no arguments."),
+    ("button", "label", r#"string, default `"+"` — the button's text, rendered with one space of padding on each side."#),
+    ("button", "style", "style table, default bold — the button's style."),
+    ("cwd", "format", r#"string, default `"{cwd}"` — render template; every `{cwd}` occurrence is replaced with the (home-collapsed, truncated) directory."#),
+    ("cwd", "truncate", "integer `> 0`, optional — maximum displayed characters of the directory itself (format literals not counted); truncation keeps the path's trailing end."),
+    ("exec", "command", r#"string or non-empty string array, required — a string runs via `/bin/sh -c` (so `~` and `$VAR` expand); an array is an argv run directly."#),
+    ("exec", "interval", r#"duration string (`"500ms"`, `"30s"`, `"2m"`, `"1h"`) or positive integer seconds, default `"5s"` — run cadence, floored to 1s."#),
+    ("exec", "parse-ansi", "bool, default `true` — interpret SGR escape sequences in the output into per-cell styles; when `false` (and for every non-SGR escape either way) escapes are stripped."),
+    ("exit", "format", r#"string, default `"{code}"` — render template; every `{code}` occurrence is replaced with the decimal exit code."#),
+    ("session-name", "format", r#"string, default `"{name}"` — render template; every `{name}` occurrence is replaced with the (truncated) session name."#),
+    ("session-name", "prefix", "string, optional — literal text prepended verbatim to the formatted output."),
+    ("session-name", "max-len", "integer `> 0`, optional — truncate the session name itself to this many characters (prefix and format literals not counted); no ellipsis."),
+    ("switch", "label", r#"string, default `"agents"` — the chip's text. Rendered with one space of padding on each side."#),
+    ("switch", "chip", "style table, default bold reverse-video — the chip's style. Reverse video by default so the affordance reads as a button on any palette."),
+    ("text", "value", "string, REQUIRED — the literal text to render. May be empty, which renders nothing; there is no default, because a `text` widget with no `value` is always a mistake rather than a request for a blank."),
+    ("time", "format", r#"string, default `"%H:%M"` — strftime spec, validated at build time (an invalid directive fails `phux config check` and the bar build)."#),
+    ("windows", "active", "style table, default bold reverse-video — style of the active window's segment."),
+    ("windows", "inactive", "style table, default dim — style of inactive windows' segments."),
+    ("windows", "index", "style table, default none — ink layered over the segment's style for the `{index}` part only, so the selector can recede behind the name while keeping the tab's background."),
+    ("windows", "separator", r#"string, default `" "` — literal text between segments."#),
+    ("windows", "format", r#"string, default `"{index}:{name}"` — per-segment template; `{index}` (0-based position, the `select-tab` selector) and `{name}` (the editable label) are substituted."#),
+]
+
+pub fn option_help(kind: str, name: str) -> str {
+    for (of, option, text) in OPTION_HELP { if of == kind && option == name { return text.clone() } }
+    ""
+}
