@@ -1,0 +1,249 @@
+/// Bytes that are wrong, and bytes that are only new. Most of it is from `damage.rs` and `fuzz.rs` of the Rust side.
+namespace wire
+
+priv fn recorded() -> Vec<Sample> needs { std.sys.Fs } fails { Wrong } { samples()? }
+
+test "no cut and no changed byte of any message stops the program" {
+    for one in provide { std.sys.Host } { recorded()? } {
+        let whole = one.frame()
+        let step = (whole.len() + 149) / 150
+        let at: u64 = 0
+        while at < whole.len() {
+            let _ = refused(one.is_up, whole[0..at])?
+            // Cut, and with a length that is right about it.
+            let cut = whole[0..std.num.max(at, 5)].to_vec()
+            set_length(mut cut)
+            let _ = again(one.is_up, cut)?
+            for flip in [0x01u8, 0x80, 0xFF] {
+                let bad = whole.clone()
+                bad[at] = bad[at] ^ flip
+                let _ = again(one.is_up, bad)?
+            }
+            at += step
+        }
+    }
+}
+
+priv fn many(count: u64, byte: u8) -> Vec<u8> {
+    let all = std.bytes.Bytes.new()
+    all.resize(count, byte)
+    std.bytes.Bytes.into_vec(move all)
+}
+
+priv fn set_length(mut frame: Vec<u8>) {
+    let length = frame.len() - LENGTH_PREFIX_LEN
+    for i in 0..4u64 { frame[i] = ((length >> (24 - 8 * i)) & 0xFF).to_u8() }
+}
+
+test "a frame that is too long is refused by its length alone" {
+    assert frame_len([0, 0, 0], MAX_FRAME_LEN)? == .None
+    assert frame_len([0, 0, 0, 2, 0x61], MAX_FRAME_LEN)? == .None
+    assert frame_len([0, 0, 0, 1, 0x61, 9, 9], MAX_FRAME_LEN)? == .Some(5)
+    for (head, max) in [
+        ([0u8, 0, 0, 0], MAX_FRAME_LEN), ([1, 0, 0, 1], MAX_FRAME_LEN), ([255, 255, 255, 255], MAX_FRAME_LEN),
+        ([0, 0, 0x40, 1], MAX_PRE_HELLO_FRAME_LEN),
+    ] {
+        let found: Option<Option<u64>> = try frame_len(head, max)
+        assert found is .None
+    }
+    assert frame_len([0, 0, 0x40, 0], MAX_PRE_HELLO_FRAME_LEN)? == .None
+}
+
+test "an unknown message names the request to answer" {
+    let error = refused(true, build(0x7C, [(9, [1]), (1, [0, 0, 0, 7])]))?
+    assert error.request_id == .Some(7)
+    assert error.fault.is_unknown()
+    assert error.fault.text() == "this build does not know message 0x7c"
+    // One a server sends is unknown the other way round.
+    let done = build(0xD5, [(1, [0, 0, 0, 7])])
+    assert refused(true, done)?.fault.is_unknown()
+    assert again(false, done)? is .Ok(_)
+}
+
+test "the byte for the kind of a value is not looked at, as in Rust" {
+    for kind in [0u8, 1, 4, 5, 0xFF] {
+        let ping: Vec<u8> = [0, 0, 0, 12, 0x7F, 1, kind, 8, 0, 0, 0, 0, 0, 0, 0, 7]
+        let .Ok(_) = again(true, ping)? else { assert false; continue }
+    }
+}
+
+test "what to do about each kind of fault is said in one place" {
+    let unknown = refused(true, build(0x7C, [(9, [1])]))?
+    assert !unknown.ends_connection()
+    assert unknown.answer() == .Some(.NotKnown(.{ byte: 0x7C }))
+    let .Some(.Failed(failed)) = refused(true, build(0x7C, [(1, [0, 0, 0, 9])]))?.answer() else { fail Wrong { why: "no answer" } }
+    assert failed.request_id == .Some(9) && failed.code == .Unsupported
+    let short: Vec<u8> = [0, 0, 0, 4, 0x61, 2, 4, 8]
+    for broken in [short, build(0x61, [(2, [1])]), build(0x61, [])] {
+        let error = refused(true, broken)?
+        assert error.ends_connection()
+        assert error.answer() == .None
+    }
+}
+
+test "a damaged greeting names no request" {
+    let error = refused(true, build(0x01, [(1, std.bytes.of_str("rune")), (2, [2])]))?
+    assert error.request_id == .None
+}
+
+test "a field that is there twice, or not at all, is damage" {
+    for one in provide { std.sys.Host } { recorded()? } {
+        for i in 0..one.fields.len() {
+            let twice = one.fields.clone()
+            twice.push(one.fields[i].clone())
+            assert refused(one.is_up, build(one.byte, twice))?.fault is .Damaged { .. }
+            let without = one.fields.clone()
+            let _ = without.remove(i)?
+            match again(one.is_up, build(one.byte, without))? {
+                .Ok(_) => {},
+                .Err(u) => { assert u.fault is .Missing { .. } },
+            }
+        }
+        // One that a later build added is passed over.
+        let more = one.fields.clone()
+        more.push((31, [1, 2, 3]))
+        more.push((4_000_000, [1, 2, 3]))
+        let .Ok(back) = again(one.is_up, build(one.byte, more))? else { fail Wrong { why: one.name.clone() } }
+        assert back == one.frame()
+    }
+}
+
+/// The JSON of the recorded view of a session, with `more` at the end of it.
+priv fn view_with(more: str) -> str needs { std.sys.Fs } fails { Wrong } {
+    let view = sample("SESSION_VIEW")?
+    for (id, value) in view.fields {
+        if id == 4 { return "${std.text.from_utf8_lossy(value[0..value.len() - 1])},$more}" }
+    }
+    fail Wrong { why: "no view" }
+}
+
+priv fn view_fault(text: str) -> Fault fails { Wrong } {
+    match try taken<SessionView>(std.bytes.of_str(text), "it") { .Err(f) => move f, .Ok(_) => fail Wrong { why: "it was read" } }
+}
+
+priv fn nested(levels: u64) -> str { "\"later\":${"[".repeat(levels)}${"]".repeat(levels)}" }
+
+test "a record from a peer is bounded like a stored row" {
+    provide { std.sys.Host } {
+        let _ = taken<SessionView>(std.bytes.of_str(view_with(nested(MAX_NESTING - 1))?), "it")?
+        for deep in [MAX_NESTING, 500_000] { assert view_fault(view_with(nested(deep))?)? is .Damaged { .. } }
+        for twice in ["\"view\":1", "\"later\":{\"a\":[{\"b\":1,\"b\":2}]}", "\"later\":{\"b\":1,\"\\u0062\":2}"] {
+            let fault = view_fault(view_with(twice)?)?
+            assert fault.text().contains("repeats") && !fault.is_unknown()
+        }
+        // The same is refused before anyone asks for the view.
+        let message = sample("SESSION_VIEW")?
+        assert refused(false, message.with(4, std.bytes.of_str(view_with("\"view\":1")?)))?.request_id is .Some(_)
+    }
+}
+
+test "what is no JSON is refused" {
+    let ask = provide { std.sys.Host } { sample("ASK_ANSWER")? }
+    for text in [
+        "", " ", "{", "{}}", "{\"text\":\"a\"} x", "{'text':\"a\"}", "{\"text\":\"a\",}", "{\"text\":\"\\ud800\"}",
+        "{\"text\":\"\u{1}\"}", "{\"fields\":01}", "{\"fields\":1.}", "{\"fields\":NaN}", "{\"fields\":1e999}", "nul", "\u{feff}{\"text\":\"a\"}",
+    ] { assert refused(true, ask.with(8, std.bytes.of_str(text)))?.ends_connection() }
+    let not_utf8: Vec<Vec<u8>> = [[0xFF], [0xC0, 0x80], [0x22, 0xED, 0xA0, 0x80, 0x22]]
+    for bytes in not_utf8 { assert refused(true, ask.with(8, bytes))?.ends_connection() }
+}
+
+/// 1.x lets people make tabs this deep, so one must cross the wire.
+test "the deepest tab crosses the wire" {
+    let leaf: LayoutNodeStack = .Leaf(.{ blocks: [BlockKey { hi: 3, lo: 4 }], front: 0 })
+    let node = leaf.clone()
+    for _ in 1..64u64 {
+        node = .Split(.{ axis: .Row, share: Share { n: 5000 }, first: leaf.clone(), second: move node })
+    }
+    let out = std.bytes.Bytes.new()
+    node.write(mut out)
+    let doc = checked_doc(out, "a tab")?
+    let back: LayoutNodeStack = part(doc.root(), mut Reader {})?
+    assert back == node
+}
+
+test "an unknown state is refused as new, and a wrong one as damage" {
+    let view = provide { std.sys.Host } { view_with("\"later\":1")? }
+    let doc = checked_doc(std.bytes.of_str(view), "it")?
+    let path = "/blocks/0/block/run/state"
+    assert view_fault(changed(doc.root(), path, .Value("\"hovering\"")))?.is_unknown()
+    assert view_fault(changed(doc.root(), path, .Value("3")))? is .Damaged { .. }
+}
+
+test "a message over its limit leaves the buffer as it was" {
+    let out = std.bytes.Bytes.new()
+    out.push_str("before")
+    let huge = many(17 * 1024 * 1024, 0)
+    let up: client.ViewUp = .{ stream: StreamId { n: 1 }, bytes: move huge }
+    assert (try encode(up, mut out)) == .Err(.Long("VIEW_UP"))
+    let nameless: client.Apply = .{
+        request_id: 1, operation: OperationId { hi: 1, lo: 2 }, op: .SessionRename(.{ session: SessionKey { hi: 1, lo: 1 }, name: "a" }),
+        options: .Some([Opaque { format: "" }]),
+    }
+    assert (try encode(nameless, mut out)) is .Err(_)
+    assert (try encode(client.ViewUp { stream: StreamId { n: 0 }, bytes: [] }, mut out)) is .Err(_)
+    let words: Vec<str> = []
+    for _ in 0..MAX_LIST + 1 { words.push("x") }
+    let hello = client.Hello.new("a")
+    hello.features = .Some(move words)
+    assert (try encode(hello, mut out)) is .Err(.Long(_))
+    assert out.to_str()? == "before"
+}
+
+test "a compressed message is the same message" {
+    let view = provide { std.sys.Host } { sample("SESSION_VIEW")? }
+    let whole = view.frame()
+    let packed = std.bytes.Bytes.into_vec(compress(whole) ?? { fail Wrong { why: "a view is worth it" } })
+    assert packed.len() * 3 < whole.len()
+    assert again(false, packed)? == .Ok(whole)
+    assert refused(true, packed)?.fault.is_unknown()
+    assert compress(build(0x61, [(1, [0, 0, 0, 0, 0, 0, 0, 1])])) is .None
+    let inner = fields_of(packed[5..packed.len()], "it")?
+    let data = packed[5 + inner.from[3]..5 + inner.to[3]].to_vec()
+    let length = packed[5 + inner.from[2]..5 + inner.to[2]].to_vec()
+    // A size that is a lie. One past every frame is refused before memory is taken for it.
+    for (lie, is_long) in [([0u8, 0, 0, 0], true), ([0, 0, 0, 5], false), ([255, 255, 255, 255], true), ([1, 0, 0, 0], false)] {
+        let error = refused(false, build(FRAME_COMPRESSED, [(1, [DEFLATE]), (2, lie.to_vec()), (3, data.clone())]))?
+        assert (error.fault is .Long(_)) == is_long
+        assert error.request_id == .None && error.byte == .None
+    }
+    assert refused(false, build(FRAME_COMPRESSED, [(1, [9]), (2, length.clone()), (3, data.clone())]))?.fault.is_unknown()
+    assert refused(false, build(FRAME_COMPRESSED, [(1, [DEFLATE]), (2, length.clone())]))?.ends_connection()
+    assert refused(false, build(FRAME_COMPRESSED, [(1, [DEFLATE]), (2, length), (3, data[0..data.len() / 2].to_vec())]))?.ends_connection()
+    // One inside another.
+    let nested: Vec<u8> = []
+    for _ in 0..40u64 { nested.append_cloned(packed) }
+    let twice = std.bytes.Bytes.into_vec(compress(nested) ?? { fail Wrong { why: "it is worth it" } })
+    assert refused(false, twice)?.ends_connection()
+}
+
+/// If it ended the connection, no limit could ever grow: every older peer would drop the connection, come back and drop
+/// it again.
+test "a record over its limit never ends the connection" {
+    let (all, text) = provide { std.sys.Host } { (recorded()?, repo_text("docs/spec/wire-schema-2.json")?) }
+    let doc = std.json.Doc.parse(text)?
+    let limits = doc.root().get("record_limits") ?? { fail Wrong { why: "no limits" } }
+    let seen: Vec<str> = []
+    for one in all {
+        for (id, _) in one.fields {
+            let ty = one.type_of(id)
+            let .Some(row) = limits.get(ty) else { continue }
+            if seen.contains(ty) { continue }
+            seen.push(ty.clone())
+            let error = refused(one.is_up, one.with(id, many((row.as_u64() ?? 0) + 1, ' ')))?
+            std.test.assert_eq(ty, error.fault == .Long(ty.clone()), true)
+            assert !error.ends_connection()
+            let request: Option<u32> = if one.fields[0].0 == 1 { .Some(std.bytes.load_u32_be(one.fields[0].1, 0)) } else { .None }
+            assert error.request_id == request
+            match error.answer() {
+                .Some(.Failed(failed)) => { assert failed.request_id == request && failed.outcome == .Some(.Refused) && failed.code == .InvalidCommand },
+                other => { assert other is .None && request == .None },
+            }
+        }
+    }
+    assert seen.len() > 20
+}
+
+pub fn Sample.type_of(s: Sample, id: u64) -> str {
+    for (one, ty) in s.types { if one == id { return ty.clone() } }
+    ""
+}

@@ -1,0 +1,547 @@
+/// Made by `bun tools/main.ts blood-wire` from docs/spec/wire-schema-2.json. Do not change it by hand.
+namespace wire
+
+/// One block: what is stored, and what is true now.
+@derive(Eq)
+pub struct BlockView {
+    /// What is stored.
+    pub block: Block,
+    /// Why it can't be used now, if it can't.
+    pub down: Option<Down> = .None,
+    /// What its creator last said about it.
+    pub status: Option<Status> = .None,
+    /// Who sizes it. Absent when it has no size.
+    pub size: Option<SizeOwner> = .None,
+    /// Who alone may type into it.
+    pub lease: Option<InputLease> = .None,
+    /// Its open questions.
+    pub asks: Vec<Ask>,
+    /// What the person at this client has not seen yet. Absent: nothing.
+    pub unseen: Option<Unseen> = .None,
+    /// When it last finished what it was asked, whether or not anyone was
+    /// looking. Only the server sees every step, so only it can say. What a
+    /// creator says first after a server restart is not a finish.
+    pub finished: Option<Stamp> = .None,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for BlockView {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "BlockView")?
+        BlockView {
+            block: o.must("block", mut r)?,
+            down: o.may_kept("down", mut r)?,
+            status: o.may_kept("status", mut r)?,
+            size: o.may_kept("size", mut r)?,
+            lease: o.may_kept("lease", mut r)?,
+            asks: o.must("asks", mut r)?,
+            unseen: o.may_kept("unseen", mut r)?,
+            finished: o.may("finished", mut r)?,
+            extra: o.others(["block", "down", "status", "size", "lease", "asks", "unseen", "finished"]),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "block", x.block)
+        member(mut out, "down", x.down)
+        member(mut out, "status", x.status)
+        member(mut out, "size", x.size)
+        member(mut out, "lease", x.lease)
+        member(mut out, "asks", x.asks)
+        member(mut out, "unseen", x.unseen)
+        member(mut out, "finished", x.finished)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// One change. A row is given whole, as it now is.
+@derive(Eq)
+pub enum Change {
+    /// Events were dropped. Read again. The server says so even when nothing
+    /// else follows, because nobody could tell otherwise.
+    Missed,
+    /// Something this client did not say it knows. Take the number and do
+    /// nothing else: what the client can show is as it was.
+    Other,
+    /// A session was made or changed.
+    Session(Session),
+    /// A session is gone. How its last blocks went comes before this, in the same change.
+    SessionGone,
+    /// A line of the host's list of sessions was added or changed. Sent with
+    /// the host's own lists, beside what those who watch the session get.
+    Line(SessionLine),
+    /// A line of the host's list of sessions is gone.
+    LineGone(SessionOn),
+    /// A tab was made or changed.
+    Tab(Tab),
+    /// A tab is gone.
+    TabGone(ChangeTabGone),
+    /// A block was made or changed, or came into the session. This is only
+    /// what is stored. Everything else `BlockView` has of it, the
+    /// server sends next, each as if it had just changed; until then it has
+    /// none. So a `Self.Finished` can be of long ago: go by its time.
+    Block(Block),
+    /// A block left the session, or is gone.
+    BlockGone(ChangeBlockGone),
+    /// Something is closing and can still be undone.
+    Closing(PendingClose),
+    /// A close landed or was undone.
+    ClosingOver(ChangeClosingOver),
+    /// Another host must still be told of a close.
+    Owed(Owed),
+    /// It has been.
+    OwedSettled(ChangeOwedSettled),
+    /// A run must still end, though its block is gone.
+    Ending(PendingStop),
+    /// It has.
+    EndingOver(ChangeEndingOver),
+    /// What a block says about itself changed.
+    Status(ChangeStatus),
+    /// A block asks something, or changed a question.
+    Ask(ChangeAsk),
+    /// A question no longer waits.
+    AskOver(ChangeAskOver),
+    /// What the person at this client has not seen in a block changed. It
+    /// goes to that person's clients, and `Self.Other` with the same
+    /// number to everyone else's.
+    Unseen(ChangeUnseen),
+    /// A block finished what it was asked.
+    Finished(ChangeFinished),
+    /// Who sizes a block changed, or its size did.
+    Size(ChangeSize),
+    /// Who may type into a block changed.
+    Lease(ChangeLease),
+    /// A block went down or came back.
+    Down(ChangeDown),
+    /// A creator reported something of its own. The message carries the
+    /// body beside this.
+    Custom(ChangeCustom),
+    /// A linked host changed.
+    Host(HostLine),
+    /// A host is no longer linked.
+    HostGone(ChangeHostGone),
+    /// A client connected, or shows something else.
+    Client(ClientLine),
+    /// A client left.
+    ClientGone(ChangeClientGone),
+    /// A creator registered, went down or came back.
+    Creator(CreatorLine),
+    /// Someone asks this client to show a block.
+    Show(ChangeShow),
+    /// A value kept for a plugin changed.
+    Data(ChangeData),
+}
+
+impl Part for Change {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let t = tagged(n, "Change")?
+        match t.tag {
+            "missed" => { t.alone()?; .Missed },
+            "other" => { t.alone()?; .Other },
+            "session" => .Session(t.inside(mut r)?),
+            "session_gone" => { t.alone()?; .SessionGone },
+            "line" => .Line(t.inside_kept(mut r)?),
+            "line_gone" => .LineGone(t.inside(mut r)?),
+            "tab" => .Tab(t.inside(mut r)?),
+            "tab_gone" => .TabGone(t.inside(mut r)?),
+            "block" => .Block(t.inside(mut r)?),
+            "block_gone" => .BlockGone(t.inside(mut r)?),
+            "closing" => .Closing(t.inside(mut r)?),
+            "closing_over" => .ClosingOver(t.inside(mut r)?),
+            "owed" => .Owed(t.inside(mut r)?),
+            "owed_settled" => .OwedSettled(t.inside(mut r)?),
+            "ending" => .Ending(t.inside(mut r)?),
+            "ending_over" => .EndingOver(t.inside(mut r)?),
+            "status" => .Status(t.inside(mut r)?),
+            "ask" => .Ask(t.inside(mut r)?),
+            "ask_over" => .AskOver(t.inside(mut r)?),
+            "unseen" => .Unseen(t.inside(mut r)?),
+            "finished" => .Finished(t.inside(mut r)?),
+            "size" => .Size(t.inside(mut r)?),
+            "lease" => .Lease(t.inside(mut r)?),
+            "down" => .Down(t.inside(mut r)?),
+            "custom" => .Custom(t.inside(mut r)?),
+            "host" => .Host(t.inside_kept(mut r)?),
+            "host_gone" => .HostGone(t.inside(mut r)?),
+            "client" => .Client(t.inside_kept(mut r)?),
+            "client_gone" => .ClientGone(t.inside(mut r)?),
+            "creator" => .Creator(t.inside_kept(mut r)?),
+            "show" => .Show(t.inside(mut r)?),
+            "data" => .Data(t.inside(mut r)?),
+            _ => fail t.unknown(),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        match x {
+            .Missed => std.json.push_str(mut out, "missed"),
+            .Other => std.json.push_str(mut out, "other"),
+            .Session(v) => choice(mut out, "session", v),
+            .SessionGone => std.json.push_str(mut out, "session_gone"),
+            .Line(v) => choice(mut out, "line", v),
+            .LineGone(v) => choice(mut out, "line_gone", v),
+            .Tab(v) => choice(mut out, "tab", v),
+            .TabGone(v) => choice(mut out, "tab_gone", v),
+            .Block(v) => choice(mut out, "block", v),
+            .BlockGone(v) => choice(mut out, "block_gone", v),
+            .Closing(v) => choice(mut out, "closing", v),
+            .ClosingOver(v) => choice(mut out, "closing_over", v),
+            .Owed(v) => choice(mut out, "owed", v),
+            .OwedSettled(v) => choice(mut out, "owed_settled", v),
+            .Ending(v) => choice(mut out, "ending", v),
+            .EndingOver(v) => choice(mut out, "ending_over", v),
+            .Status(v) => choice(mut out, "status", v),
+            .Ask(v) => choice(mut out, "ask", v),
+            .AskOver(v) => choice(mut out, "ask_over", v),
+            .Unseen(v) => choice(mut out, "unseen", v),
+            .Finished(v) => choice(mut out, "finished", v),
+            .Size(v) => choice(mut out, "size", v),
+            .Lease(v) => choice(mut out, "lease", v),
+            .Down(v) => choice(mut out, "down", v),
+            .Custom(v) => choice(mut out, "custom", v),
+            .Host(v) => choice(mut out, "host", v),
+            .HostGone(v) => choice(mut out, "host_gone", v),
+            .Client(v) => choice(mut out, "client", v),
+            .ClientGone(v) => choice(mut out, "client_gone", v),
+            .Creator(v) => choice(mut out, "creator", v),
+            .Show(v) => choice(mut out, "show", v),
+            .Data(v) => choice(mut out, "data", v),
+        }
+    }
+}
+
+impl Choice for Change {
+    fn knows(tag: str) -> bool {
+        match tag {
+            "missed" | "other" | "session" | "session_gone" | "line" | "line_gone" | "tab" | "tab_gone" | "block" | "block_gone" | "closing" | "closing_over" | "owed" | "owed_settled" | "ending" | "ending_over" | "status" | "ask" | "ask_over" | "unseen" | "finished" | "size" | "lease" | "down" | "custom" | "host" | "host_gone" | "client" | "client_gone" | "creator" | "show" | "data" => true,
+            _ => false,
+        }
+    }
+}
+
+/// What is in `Change.TabGone`.
+@derive(Eq)
+pub struct ChangeTabGone {
+    /// The tab.
+    pub tab: TabKey,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for ChangeTabGone {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "ChangeTabGone")?
+        ChangeTabGone {
+            tab: o.must("tab", mut r)?,
+            extra: o.odd(["tab"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "tab", x.tab)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// What is in `Change.BlockGone`.
+@derive(Eq)
+pub struct ChangeBlockGone {
+    /// The block.
+    pub block: BlockKey,
+    /// What to add to `SessionView.left`, before the oldest
+    /// over its limit goes. Absent: only this client no longer sees it.
+    ///
+    /// Blocks that leave together come in the order they are added there.
+    ///
+    /// One with the same block and the same `at` as an entry there takes
+    /// its place instead. The server sends that when the creator says
+    /// "not shared" afterwards, and the name must go.
+    pub left: Option<Left> = .None,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for ChangeBlockGone {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "ChangeBlockGone")?
+        ChangeBlockGone {
+            block: o.must("block", mut r)?,
+            left: o.may_kept("left", mut r)?,
+            extra: o.odd(["block", "left"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "block", x.block)
+        member(mut out, "left", x.left)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// What is in `Change.ClosingOver`.
+@derive(Eq)
+pub struct ChangeClosingOver {
+    /// The close.
+    pub close: OperationId,
+    /// Whether it was undone.
+    pub undone: bool,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for ChangeClosingOver {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "ChangeClosingOver")?
+        ChangeClosingOver {
+            close: o.must("close", mut r)?,
+            undone: o.must("undone", mut r)?,
+            extra: o.odd(["close", "undone"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "close", x.close)
+        member(mut out, "undone", x.undone)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// What is in `Change.OwedSettled`.
+@derive(Eq)
+pub struct ChangeOwedSettled {
+    /// The host.
+    pub host: HostKey,
+    /// The block closed there.
+    pub block: BlockKey,
+    /// The close.
+    pub close: OperationId,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for ChangeOwedSettled {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "ChangeOwedSettled")?
+        ChangeOwedSettled {
+            host: o.must("host", mut r)?,
+            block: o.must("block", mut r)?,
+            close: o.must("close", mut r)?,
+            extra: o.odd(["host", "block", "close"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "host", x.host)
+        member(mut out, "block", x.block)
+        member(mut out, "close", x.close)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// What is in `Change.EndingOver`.
+@derive(Eq)
+pub struct ChangeEndingOver {
+    /// The block it ran.
+    pub block: BlockKey,
+    /// The run.
+    pub run: RunId,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for ChangeEndingOver {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "ChangeEndingOver")?
+        ChangeEndingOver {
+            block: o.must("block", mut r)?,
+            run: o.must("run", mut r)?,
+            extra: o.odd(["block", "run"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "block", x.block)
+        member(mut out, "run", x.run)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// What is in `Change.Status`.
+@derive(Eq)
+pub struct ChangeStatus {
+    /// The block.
+    pub block: BlockKey,
+    /// Its status now.
+    pub status: Status,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for ChangeStatus {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "ChangeStatus")?
+        ChangeStatus {
+            block: o.must("block", mut r)?,
+            status: o.must_kept("status", mut r)?,
+            extra: o.odd(["block", "status"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "block", x.block)
+        member(mut out, "status", x.status)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// What is in `Change.Ask`.
+@derive(Eq)
+pub struct ChangeAsk {
+    /// The block.
+    pub block: BlockKey,
+    /// The question.
+    pub ask: Ask,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for ChangeAsk {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "ChangeAsk")?
+        ChangeAsk {
+            block: o.must("block", mut r)?,
+            ask: o.must("ask", mut r)?,
+            extra: o.odd(["block", "ask"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "block", x.block)
+        member(mut out, "ask", x.ask)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// What is in `Change.AskOver`.
+@derive(Eq)
+pub struct ChangeAskOver {
+    /// The block.
+    pub block: BlockKey,
+    /// The question.
+    pub ask: AskId,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for ChangeAskOver {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "ChangeAskOver")?
+        ChangeAskOver {
+            block: o.must("block", mut r)?,
+            ask: o.must("ask", mut r)?,
+            extra: o.odd(["block", "ask"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "block", x.block)
+        member(mut out, "ask", x.ask)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// What is in `Change.Unseen`.
+@derive(Eq)
+pub struct ChangeUnseen {
+    /// The block.
+    pub block: BlockKey,
+    /// What it is now. Absent: nothing.
+    pub unseen: Option<Unseen> = .None,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for ChangeUnseen {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "ChangeUnseen")?
+        ChangeUnseen {
+            block: o.must("block", mut r)?,
+            unseen: o.may_kept("unseen", mut r)?,
+            extra: o.odd(["block", "unseen"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "block", x.block)
+        member(mut out, "unseen", x.unseen)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// What is in `Change.Finished`.
+@derive(Eq)
+pub struct ChangeFinished {
+    /// The block.
+    pub block: BlockKey,
+    /// When.
+    pub at: Stamp,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for ChangeFinished {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "ChangeFinished")?
+        ChangeFinished {
+            block: o.must("block", mut r)?,
+            at: o.must("at", mut r)?,
+            extra: o.odd(["block", "at"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "block", x.block)
+        member(mut out, "at", x.at)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// What is in `Change.Size`.
+@derive(Eq)
+pub struct ChangeSize {
+    /// The block.
+    pub block: BlockKey,
+    /// Who does now.
+    pub size: SizeOwner,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for ChangeSize {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "ChangeSize")?
+        ChangeSize {
+            block: o.must("block", mut r)?,
+            size: o.must_kept("size", mut r)?,
+            extra: o.odd(["block", "size"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "block", x.block)
+        member(mut out, "size", x.size)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}

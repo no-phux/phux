@@ -1,0 +1,311 @@
+/// Made by `bun tools/main.ts blood-wire` from docs/spec/wire-schema-2.json. Do not change it by hand.
+namespace wire
+
+/// `CALLER_DETACH`
+/// Takes an identity off this connection. The identity stays good.
+/// Answered by `DONE`.
+@derive(Eq)
+pub struct client.CallerDetach {
+    /// Echoed in the answer.
+    pub request_id: u32,
+    /// The caller.
+    pub caller: u32,
+    /// Who asked another host.
+    pub asked_by: Option<Attribution> = .None,
+}
+
+impl Message for client.CallerDetach {
+    fn name() -> str { "CALLER_DETACH" }
+    fn byte() -> u8 { 0x6d }
+    fn from_fields(f: Fields) -> Self fails { Fault } {
+        client.CallerDetach {
+            request_id: f.must(1, "request_id")?,
+            caller: f.must(3, "caller")?,
+            asked_by: f.may(15, "asked_by")?,
+        }
+    }
+    fn put_fields(m: Self, mut out: std.bytes.Bytes) fails { Fault } {
+        put_field(mut out, 1, m.request_id)?
+        put_field(mut out, 3, m.caller)?
+        put_if(mut out, 15, m.asked_by)?
+    }
+}
+
+/// `AGENT_REGISTER`
+/// Gives an agent a block and an identity, one per conversation.
+/// Answered by `AGENT_REGISTERED`.
+@derive(Eq)
+pub struct client.AgentRegister {
+    /// Echoed in the answer.
+    pub request_id: u32,
+    /// The agent program's own id for it.
+    pub conversation: ExternalId,
+    /// The agent program, such as `claude`.
+    pub agent: str,
+    /// What to call it.
+    pub name: Option<str> = .None,
+    /// The session it goes in. Absent: that of the block it runs in, else the host's intake.
+    pub session: Option<SessionKey> = .None,
+    /// The block it can be seen running in.
+    pub runs_in: Option<BlockRef> = .None,
+    /// The block it ends with.
+    pub bound_to: Option<BlockKey> = .None,
+    /// Who asked another host.
+    pub asked_by: Option<Attribution> = .None,
+}
+
+impl Message for client.AgentRegister {
+    fn name() -> str { "AGENT_REGISTER" }
+    fn byte() -> u8 { 0x6e }
+    fn from_fields(f: Fields) -> Self fails { Fault } {
+        client.AgentRegister {
+            request_id: f.must(1, "request_id")?,
+            conversation: f.must(4, "conversation")?,
+            agent: f.must(5, "agent")?,
+            name: f.may(6, "name")?,
+            session: f.may(7, "session")?,
+            runs_in: f.may(8, "runs_in")?,
+            bound_to: f.may(9, "bound_to")?,
+            asked_by: f.may(15, "asked_by")?,
+        }
+    }
+    fn put_fields(m: Self, mut out: std.bytes.Bytes) fails { Fault } {
+        put_field(mut out, 1, m.request_id)?
+        put_field(mut out, 4, m.conversation)?
+        put_field(mut out, 5, m.agent)?
+        put_if(mut out, 6, m.name)?
+        put_if(mut out, 7, m.session)?
+        put_if(mut out, 8, m.runs_in)?
+        put_if(mut out, 9, m.bound_to)?
+        put_if(mut out, 15, m.asked_by)?
+    }
+}
+
+/// `DATA_READ`
+/// Reads values kept for plugins.
+/// Answered by `DATA`.
+@derive(Eq)
+pub struct client.DataRead {
+    /// Echoed in each answer.
+    pub request_id: u32,
+    /// The attached caller.
+    pub caller: Option<u32> = .None,
+    /// What they belong to.
+    pub at: DataAt,
+    /// The key, or the start of several.
+    pub key: str,
+    /// Whether `key` is only the start.
+    pub prefix: Option<bool> = .None,
+    /// Who asked another host.
+    pub asked_by: Option<Attribution> = .None,
+}
+
+impl Message for client.DataRead {
+    fn name() -> str { "DATA_READ" }
+    fn byte() -> u8 { 0x6f }
+    fn from_fields(f: Fields) -> Self fails { Fault } {
+        client.DataRead {
+            request_id: f.must(1, "request_id")?,
+            caller: f.may(3, "caller")?,
+            at: f.must(4, "at")?,
+            key: f.must(5, "key")?,
+            prefix: f.may(6, "prefix")?,
+            asked_by: f.may(15, "asked_by")?,
+        }
+    }
+    fn put_fields(m: Self, mut out: std.bytes.Bytes) fails { Fault } {
+        put_field(mut out, 1, m.request_id)?
+        put_if(mut out, 3, m.caller)?
+        put_field(mut out, 4, m.at)?
+        put_field(mut out, 5, m.key)?
+        put_if(mut out, 6, m.prefix)?
+        put_if(mut out, 15, m.asked_by)?
+    }
+}
+
+/// `DATA_WRITE`
+/// Keeps a value for a plugin, or removes it. No key means anything to the server.
+/// Answered by `DONE`.
+@derive(Eq)
+pub struct client.DataWrite {
+    /// Echoed in the answer.
+    pub request_id: u32,
+    /// The attached caller.
+    pub caller: Option<u32> = .None,
+    /// What it belongs to.
+    pub at: DataAt,
+    /// The key.
+    pub key: str,
+    /// The value. Absent: remove it.
+    pub value: Option<Vec<u8>> = .None,
+    /// Only if this is its revision now; 0 is none.
+    pub expected: Option<u64> = .None,
+    /// Who asked another host.
+    pub asked_by: Option<Attribution> = .None,
+}
+
+impl Message for client.DataWrite {
+    fn name() -> str { "DATA_WRITE" }
+    fn byte() -> u8 { 0x70 }
+    fn from_fields(f: Fields) -> Self fails { Fault } {
+        client.DataWrite {
+            request_id: f.must(1, "request_id")?,
+            caller: f.may(3, "caller")?,
+            at: f.must(4, "at")?,
+            key: f.must(5, "key")?,
+            value: f.may(6, "value")?,
+            expected: f.may(7, "expected")?,
+            asked_by: f.may(15, "asked_by")?,
+        }
+    }
+    fn put_fields(m: Self, mut out: std.bytes.Bytes) fails { Fault } {
+        put_field(mut out, 1, m.request_id)?
+        put_if(mut out, 3, m.caller)?
+        put_field(mut out, 4, m.at)?
+        put_field(mut out, 5, m.key)?
+        put_if(mut out, 6, m.value)?
+        put_if(mut out, 7, m.expected)?
+        put_if(mut out, 15, m.asked_by)?
+    }
+}
+
+/// `SEEN`
+/// Says what a person looked at elsewhere, as in a notification.
+/// Answered by `DONE`.
+@derive(Eq)
+pub struct client.Seen {
+    /// Echoed in the answer.
+    pub request_id: u32,
+    /// The attached caller.
+    pub caller: Option<u32> = .None,
+    /// What, and how far. A later time than the server's counts as now.
+    pub looked: Looked,
+    /// Who asked another host.
+    pub asked_by: Option<Attribution> = .None,
+}
+
+impl Message for client.Seen {
+    fn name() -> str { "SEEN" }
+    fn byte() -> u8 { 0x71 }
+    fn from_fields(f: Fields) -> Self fails { Fault } {
+        client.Seen {
+            request_id: f.must(1, "request_id")?,
+            caller: f.may(3, "caller")?,
+            looked: f.must(4, "looked")?,
+            asked_by: f.may(15, "asked_by")?,
+        }
+    }
+    fn put_fields(m: Self, mut out: std.bytes.Bytes) fails { Fault } {
+        put_field(mut out, 1, m.request_id)?
+        put_if(mut out, 3, m.caller)?
+        put_field(mut out, 4, m.looked)?
+        put_if(mut out, 15, m.asked_by)?
+    }
+}
+
+/// `DETACH_CLIENTS`
+/// Makes other clients leave: those that show the session, or all.
+/// Answered by `DONE`.
+@derive(Eq)
+pub struct client.DetachClients {
+    /// Echoed in the answer.
+    pub request_id: u32,
+    /// The attached caller.
+    pub caller: Option<u32> = .None,
+    /// The session. Absent: all of the host.
+    pub session: Option<SessionKey> = .None,
+    /// Who asked another host.
+    pub asked_by: Option<Attribution> = .None,
+}
+
+impl Message for client.DetachClients {
+    fn name() -> str { "DETACH_CLIENTS" }
+    fn byte() -> u8 { 0x72 }
+    fn from_fields(f: Fields) -> Self fails { Fault } {
+        client.DetachClients {
+            request_id: f.must(1, "request_id")?,
+            caller: f.may(3, "caller")?,
+            session: f.may(4, "session")?,
+            asked_by: f.may(15, "asked_by")?,
+        }
+    }
+    fn put_fields(m: Self, mut out: std.bytes.Bytes) fails { Fault } {
+        put_field(mut out, 1, m.request_id)?
+        put_if(mut out, 3, m.caller)?
+        put_if(mut out, 4, m.session)?
+        put_if(mut out, 15, m.asked_by)?
+    }
+}
+
+/// `VIEW_SHOWN`
+/// Says that this client is done with a picture of a snapshot: it is on the screen, or can't be drawn. While nobody can see the view it says nothing, and soon gets nothing. The last picture of a run that ended comes all the same.
+@derive(Copy, Eq)
+pub struct client.ViewShown {
+    /// The view.
+    pub stream: StreamId,
+    /// This picture and those before it.
+    pub cut: u32,
+}
+
+impl Message for client.ViewShown {
+    fn name() -> str { "VIEW_SHOWN" }
+    fn byte() -> u8 { 0x73 }
+    fn from_fields(f: Fields) -> Self fails { Fault } {
+        client.ViewShown {
+            stream: f.must(2, "stream")?,
+            cut: f.must(4, "cut")?,
+        }
+    }
+    fn put_fields(m: Self, mut out: std.bytes.Bytes) fails { Fault } {
+        put_field(mut out, 2, m.stream)?
+        put_field(mut out, 4, m.cut)?
+    }
+}
+
+/// `TO`
+/// Asks for a computer that this server has linked. Only before `HELLO`: what follows `DONE` is for that computer, `HELLO` first.
+/// Answered by `DONE`.
+@derive(Eq)
+pub struct client.To {
+    /// Echoed in the answer.
+    pub request_id: u32,
+    /// Its name here, never an address.
+    pub computer: str,
+}
+
+impl Message for client.To {
+    fn name() -> str { "TO" }
+    fn byte() -> u8 { 0x74 }
+    fn from_fields(f: Fields) -> Self fails { Fault } {
+        client.To {
+            request_id: f.must(1, "request_id")?,
+            computer: f.must(4, "computer")?,
+        }
+    }
+    fn put_fields(m: Self, mut out: std.bytes.Bytes) fails { Fault } {
+        put_field(mut out, 1, m.request_id)?
+        put_field(mut out, 4, m.computer)?
+    }
+}
+
+/// `PING`
+/// Asks for a `PONG`. Allowed before `HELLO`. Same bytes as 1.x.
+/// Answered by `PONG`.
+@derive(Copy, Eq)
+pub struct client.Ping {
+    /// What the `PONG` repeats.
+    pub nonce: u64,
+}
+
+impl Message for client.Ping {
+    fn name() -> str { "PING" }
+    fn byte() -> u8 { 0x7f }
+    fn from_fields(f: Fields) -> Self fails { Fault } {
+        client.Ping {
+            nonce: f.must(1, "nonce")?,
+        }
+    }
+    fn put_fields(m: Self, mut out: std.bytes.Bytes) fails { Fault } {
+        put_field(mut out, 1, m.nonce)?
+    }
+}

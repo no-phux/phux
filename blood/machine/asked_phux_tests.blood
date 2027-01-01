@@ -1,0 +1,27 @@
+/// What `phux` finds out for its server.
+namespace machine
+
+test "the list is taken out of what the doctor says" {
+    assert list_in("{\"schema_version\":1,\"ok\":false,\"checks\":[],\"checklist\":{\"schema_version\":1,\"items\":[]}}")? == "{\"schema_version\":1,\"items\":[]}"
+    assert code_of(try list_in("{\"schema_version\":1,\"checks\":[]}")) == "doctor" && code_of(try list_in("not json")) == "doctor" && code_of(try list_in("{\"checklist\":[]}")) == "doctor"
+}
+
+test "the doctor is asked about this server, and may find that something is wrong" {
+    provide { std.sys.Host, std.os.Libc, OneList } {
+        let dir = std.r#test.TempDir.new()?
+        defer { dir.close_quiet() }
+        let program = "${dir.path()}/phux"
+        std.sys.Fs.write(program, std.bytes.of_str("#!/bin/sh\necho \"{\\\"checklist\\\":{\\\"args\\\":\\\"$$*\\\"}}\"\nexit 1\n"))?
+        says_ok("chmod", ["755", program.clone()])
+        let phux = Phux { program, socket: "/run/it.sock" }
+        assert phux.checklist(Around.here(""))? == "{\"args\":\"doctor --json --socket /run/it.sock\"}"
+        assert (try Phux { program: "${dir.path()}/none" }.checklist(Around.here(""))).is_err()
+    }
+}
+
+test "three services are named, each with a word that is known" {
+    let said = permissions("/bin/phux", "denied,granted,unknown", .Some("denied,denied,unknown"))
+    assert said == "{\"executable\":\"/bin/phux\",\"responsible_path\":null,\"permissions\":[{\"service\":\"full_disk_access\",\"status\":\"denied\",\"at_start\":\"denied\"},{\"service\":\"screen_recording\",\"status\":\"granted\",\"at_start\":\"denied\"},{\"service\":\"accessibility\",\"status\":\"unknown\",\"at_start\":\"unknown\"}]}"
+    assert permissions("", UNKNOWN, .None).contains("\"at_start\":null")
+    assert known_words("granted,bogus,denied") == Option.Some("granted,unknown,denied") && known_words("granted") is .None
+}

@@ -1,0 +1,71 @@
+/// The folders in a folder.
+namespace machine
+
+/// A folder with these folders in it, by the path that it really has.
+pub fn made(dir: std.r#test.TempDir, folders: [str]) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let at = std.sys.Fs.resolve(dir.path())?
+    for one in folders { std.sys.Fs.make_dir_all("$at/$one")? }
+    at
+}
+
+priv fn names(f: Folder) -> Vec<str> { [row.0.clone() for row in f.rows] }
+priv fn why(asked: str, home: str) -> Option<Why> needs { std.os.Libc } { if (try folder_at(asked, home)) is .Err(not) { .Some(not.why) } else { .None } }
+
+test "the folders come by their names, and nothing else does" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = std.r#test.TempDir.new()?
+        defer { dir.close_quiet() }
+        let at = made(dir, ["beta", "alpha", "Zeta", ".hidden"])?
+        std.sys.Fs.write("$at/file.txt", [1])?
+        std.sys.Fs.symlink("$at/beta", "$at/link")?
+        std.sys.Fs.symlink("$at/missing", "$at/dead")?
+        std.sys.Fs.symlink("$at/file.txt", "$at/to-file")?
+        let f = folder_at(at, "")?
+        assert f.rows == [(".hidden", false), ("Zeta", false), ("alpha", false), ("beta", false), ("link", true)]
+        assert !f.is_cut && f.path == at && f.parent == parent_of(at)
+    }
+}
+
+test "a folder with more than an answer holds says so" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = std.r#test.TempDir.new()?
+        defer { dir.close_quiet() }
+        let at = made(dir, ["e", "d", "c", "b", "a"])?
+        let few = folder_at(at, "", 3)?
+        assert names(few) == ["a", "b", "c"] && few.is_cut
+        let early = folder_at(at, "", 1024, 2)?
+        assert early.rows.len() == 2 && early.is_cut
+        assert !folder_at(at, "", 5, 5)?.is_cut
+    }
+}
+
+test "why there is no list is said" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = std.r#test.TempDir.new()?
+        defer { dir.close_quiet() }
+        let at = made(dir, [])?
+        std.sys.Fs.write("$at/file", [1])?
+        std.sys.Fs.create_dir_mode("$at/locked", 0o000)?
+        assert why("$at/nope", "") == Option.Some(Why.Missing) && why("$at/file", "") == Option.Some(Why.NoFolder)
+        if std.os.current_euid() != Option.Some(0) { assert why("$at/locked", "") == Option.Some(Why.Denied) }
+        assert why("~", "") == Option.Some(Why.Other) && why("src/lib", at) == Option.Some(Why.Other) && why("/${std.text.repeat("x", LONGEST_PATH)}", "") == Option.Some(Why.Other)
+    }
+}
+
+test "a path is from the root or from the home, and its dots are taken away" {
+    for (asked, whole) in [("", "/home/me"), ("~", "/home/me"), ("~/", "/home/me"), ("~/a/../b", "/home/me/b"), ("/a/./b/../c/", "/a/c"), ("/../..", "/"), ("//a//b", "/a/b")] {
+        assert resolved(asked, "/home/me")? == whole
+    }
+    assert (try resolved("~you", "/home/me")).is_err()
+    assert parent_of("/") is .None && parent_of("/a") == Option.Some("/") && parent_of("/a/b") == Option.Some("/a")
+}
+
+test "an answer has the form that clients of phux 1.x read" {
+    let said = said_folder(.Ok(Folder { path: "/a", parent: .Some("/"), rows: [("b", true)], is_cut: true }))
+    assert said.format == "host.reply/1"
+    assert said.bytes == [1, 4, 4, 0, 0, 0, 0, 2, 4, 2, 47, 97, 3, 4, 1, 47, 4, 4, 14, 0, 0, 0, 1, 0, 0, 0, 6, 0, 0, 0, 1, 98, 1, 5, 4, 1, 1]
+    assert said_folder(.Err(Not { path: "/a", why: .Denied, message: "no" })).bytes == [1, 4, 4, 0, 0, 0, 0, 2, 4, 2, 47, 97, 6, 4, 1, 1, 7, 4, 2, 110, 111]
+    let long = Fields.new()
+    long.field(2, [7; 300])
+    assert (move long).done().bytes[7..11] == [2, 4, 0xac, 2]
+}
