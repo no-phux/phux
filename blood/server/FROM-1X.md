@@ -198,7 +198,8 @@ neither program changes.
 As `came.rs`, `old.rs` and `migrate/` do it: a copy of `org/v1.sqlite3` in a private folder is read, never the file
 itself, and its server is asked nothing. `came-along.json` is written before the store, as today, in the same format.
 This has to work before the switch, as nobody is made to go through Rust 2.0. No way back is needed: 1.x keeps all it
-has. Killed in between, the next start begins the same again. All of it has 4 s, on a thread of its own: what takes longer is
+has. `preview.blood` says beforehand what would come and what stays, and reads the store the same way.
+Killed in between, the next start begins the same again. All of it has 4 s, on a thread of its own: what takes longer is
 left, the server starts, and a person hears why nothing came. The names of makers that changed (`renamed.rs`) are put
 right at each start, in one change, but for runs that go on. Tests: the stores of published 1.x versions in `crates/phux/tests/server/old-stores`, `server::came`, and a real 1.x server beside.
 
