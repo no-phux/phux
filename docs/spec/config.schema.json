@@ -183,6 +183,29 @@
         }
       ]
     },
+    "BrowserCfg": {
+      "additionalProperties": false,
+      "description": "`[browser]`: a certificate that browsers trust, beside the server's own one.\nRead once at start; what it names is read again when it changes.",
+      "properties": {
+        "certificate": {
+          "default": null,
+          "description": "`tailscale`, for the one that Tailscale gets for this machine's name,\nor the path of a PEM file with the chain. Unset, browsers get the\nserver's own, which they refuse.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "key": {
+          "default": null,
+          "description": "The path of the PEM private key, when `certificate` is a path.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
     "ChromeCfg": {
       "additionalProperties": false,
       "description": "`[chrome]`: responsive-chrome breakpoints (`docs/status-bar.md#breakpoints`).\n`0` disables a threshold; a very large value pins the opposite.",
@@ -409,6 +432,28 @@
           "description": "The session a bare `phux` or `phux attach` and a new desktop app window\nopen, created when missing. `--session` and links still win. Unset\nopens the session used last.",
           "type": [
             "string",
+            "null"
+          ]
+        },
+        "browser": {
+          "default": null,
+          "description": "The older place for the browser that shows web pages in panes on this\nmachine, and arguments for it. It counts while `command` under\n`[plugin-settings.\"com.phux.browser\"]` says nothing, and is the same.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "browser-append": {
+          "default": null,
+          "description": "The older place for the browser that shows web pages in panes on this\nmachine, and arguments for it. It counts while `command` under\n`[plugin-settings.\"com.phux.browser\"]` says nothing, and is the same.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
             "null"
           ]
         },
@@ -3175,6 +3220,18 @@
       },
       "description": "`[audit]`: the server's signed audit log (`docs/security.md#audit-log`)."
     },
+    "browser": {
+      "allOf": [
+        {
+          "$ref": "#/definitions/BrowserCfg"
+        }
+      ],
+      "default": {
+        "certificate": null,
+        "key": null
+      },
+      "description": "`[browser]`: the certificate that browsers get."
+    },
     "builtin-plugins": {
       "additionalProperties": {
         "type": "boolean"
@@ -3227,6 +3284,7 @@
         "approval-max-pending-total": 1024,
         "approval-ttl-secs": 120,
         "attach-session": null,
+        "browser": null,
         "browser-shim": null,
         "clipboard-read": "deny",
         "clipboard-write": "allow",
@@ -3393,7 +3451,7 @@
     },
     "mirrors": {
       "default": [],
-      "description": "Displays and windows the server keeps mirrored (`[[mirrors]]`).",
+      "description": "Displays and windows a 1.x server keeps mirrored (`[[mirrors]]`). In\n2.0 it is `phux spawn --window screen`.",
       "items": {
         "$ref": "#/definitions/MirrorConfigEntry"
       },
@@ -3401,7 +3459,7 @@
     },
     "mirrors-append": {
       "default": [],
-      "description": "Displays and windows the server keeps mirrored (`[[mirrors]]`).",
+      "description": "Displays and windows a 1.x server keeps mirrored (`[[mirrors]]`). In\n2.0 it is `phux spawn --window screen`.",
       "items": {
         "$ref": "#/definitions/MirrorConfigEntry"
       },
@@ -3436,6 +3494,15 @@
         "offline": false
       },
       "description": "`[organize]`: the judge behind `phux organize`."
+    },
+    "plugin-settings": {
+      "additionalProperties": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "default": {},
+      "description": "`[plugin-settings.\"<plugin id>\"]`: what each plugin wants to know from\nthe person. Only the plugin reads its table.",
+      "type": "object"
     },
     "plugins": {
       "default": [],

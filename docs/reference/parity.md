@@ -8,25 +8,14 @@ against `phux gen-reference-docs` output and fails on any drift, so
 hand edits do not survive. Regenerate with `just docs-gen`.
 -->
 
-Every tool the MCP adapter (`phux mcp`) serves, the `phux` verb it mirrors, and how it runs. `in-process` tools spawn no subprocess and return the document the CLI verb prints, built by the same `phux-client` function. A `CLI` tool runs the canonical `phux` binary with argv, never a shell, for the reason listed. The parity gate holds this table to the live tool catalog, the CLI grammar, and the kind table, so it cannot drift from the adapter.
+Every tool the MCP adapter (`phux mcp`) serves, the `phux` verb it mirrors, and how it runs. `in-process` tools spawn no subprocess and return the document the CLI verb prints, built by the same `phux-client` function. A `CLI` tool runs the canonical `phux` binary with argv, never a shell, for the reason listed. On a phux 2.0 server every tool that asks the server runs its verb that way. The parity gate holds this table to the live tool catalog and the CLI grammar, so it cannot drift from the adapter.
 
 | Tool | CLI verb | Runs | Read-only | Destructive |
 |---|---|---|---|---|
 | `phux_operation_status` | none (automation only) | in-process | yes | no |
-| `phux_terminal_operation` | `phux terminal operation` | in-process | yes | no |
-| `phux_terminal_create` | `phux terminal create` | in-process | no | no |
-| `phux_execution_result` | `phux resource execution` | in-process | yes | no |
-| `phux_api_describe` | `phux api list` | in-process | yes | no |
 | `phux_ls` | `phux ls` | in-process | yes | no |
 | `phux_upload` | `phux upload` | in-process | no | yes |
 | `phux_git` | `phux git` | in-process | no | yes |
-| `phux_share_ls` | `phux share ls` | in-process | yes | no |
-| `phux_share_read` | `phux share read` | in-process | yes | no |
-| `phux_share_write` | `phux share write` | in-process | no | yes |
-| `phux_share_edit` | `phux share edit` | in-process | no | yes |
-| `phux_share_grep` | `phux share grep` | in-process | yes | no |
-| `phux_share_changes` | `phux share changes` | in-process | yes | no |
-| `phux_share_rm` | `phux share rm` | in-process | no | yes |
 | `phux_snapshot` | `phux snapshot` | in-process | yes | no |
 | `phux_send_keys` | `phux send-keys` | in-process | no | yes |
 | `phux_paste` | `phux paste` | in-process | no | yes |
@@ -36,7 +25,6 @@ Every tool the MCP adapter (`phux mcp`) serves, the `phux` verb it mirrors, and 
 | `phux_kill` | `phux kill` | in-process | no | yes |
 | `phux_rm` | `phux rm` | in-process | no | yes |
 | `phux_relaunch` | `phux relaunch` | in-process | no | no |
-| `phux_organize` | `phux organize` | in-process | no | no |
 | `phux_detach` | `phux detach` | in-process | no | yes |
 | `phux_watch` | `phux watch` | in-process | yes | no |
 | `phux_ask` | `phux ask` | in-process | no | no |
@@ -49,7 +37,6 @@ Every tool the MCP adapter (`phux mcp`) serves, the `phux` verb it mirrors, and 
 | `phux_move_pane` | `phux mv` | in-process | no | no |
 | `phux_swap_pane` | `phux swap-pane` | in-process | no | no |
 | `phux_archive` | `phux archive` | CLI | no | no |
-| `phux_project_inspect` | `phux project inspect` | CLI | yes | no |
 | `phux_plugin_action` | `phux config run` | in-process | no | yes |
 | `phux_plugin_profile` | none (automation only) | in-process | yes | no |
 | `phux_agent_list` | `phux agent list` | in-process | yes | no |
@@ -68,6 +55,13 @@ Every tool the MCP adapter (`phux mcp`) serves, the `phux` verb it mirrors, and 
 | `phux_agent_emit` | `phux agent emit` | CLI | no | yes |
 | `phux_agent_log` | `phux agent log` | CLI | no | no |
 | `phux_mail_send` | `phux mail send` | in-process | no | no |
+| `phux_share_ls` | `phux share ls` | CLI | yes | no |
+| `phux_share_read` | `phux share read` | CLI | yes | no |
+| `phux_share_write` | `phux share write` | CLI | no | yes |
+| `phux_share_edit` | `phux share edit` | CLI | no | yes |
+| `phux_share_grep` | `phux share grep` | CLI | yes | no |
+| `phux_share_changes` | `phux share changes` | CLI | yes | no |
+| `phux_share_rm` | `phux share rm` | CLI | no | yes |
 | `phux_mail_read` | `phux mail read` | in-process | no | no |
 | `phux_mail_ack` | `phux mail ack` | in-process | no | no |
 | `phux_claim_take` | `phux claim take` | in-process | no | no |
@@ -77,12 +71,10 @@ Every tool the MCP adapter (`phux mcp`) serves, the `phux` verb it mirrors, and 
 | `phux_status` | `phux status` | CLI | yes | no |
 | `phux_doctor` | `phux doctor` | CLI | yes | no |
 | `phux_whoami` | `phux whoami` | in-process | yes | no |
-| `phux_perf` | `phux perf` | CLI | yes | no |
-| `phux_perf_trace` | `phux perf trace` | CLI | no | no |
 | `phux_resource_show` | `phux resource show` | in-process | yes | no |
 | `phux_resource_wait` | `phux resource wait` | in-process | yes | no |
 | `phux_resource_methods` | `phux resource methods` | in-process | yes | no |
-| `phux_documents` | none (automation only) | in-process | yes | no |
+| `phux_show` | `phux show` | in-process | no | no |
 | `phux_tree_snapshot` | `phux agent tree snapshot` | in-process | no | no |
 | `phux_tree_wait` | `phux agent tree follow` | in-process | no | no |
 | `phux_surface_snapshot` | `phux agent surface snapshot` | in-process | no | no |
@@ -105,7 +97,6 @@ These tools still run the `phux` binary as a subprocess, bounded in time and out
 - `phux_new`: `phux new` auto-starts a local server when none is listening, which runs the phux binary; `phux_client::session` has the create, but not that server lifecycle.
 - `phux_launch`: integration resolution (enabled plugins, manifests, argv templates, native-session restore) lives in the CLI command.
 - `phux_archive`: the archive capture, its agent-session bridge, and the import live in the CLI command.
-- `phux_project_inspect`: git worktree inspection runs `git` from the CLI command; phux-client has no git.
 - `phux_agent_wait`: the transition wait, its exit-124 timeout document, and the result document are assembled in the CLI command (`commands/agent/wait.rs`).
 - `phux_agent_send_keys`: key-spec validation, the occupant check, operation-id minting, and the error-code table live in the CLI command.
 - `phux_agent_prompt`: operation-id minting, the fused wait's result document, and the error-code table live in the CLI command.
@@ -115,16 +106,20 @@ These tools still run the `phux` binary as a subprocess, bounded in time and out
 - `phux_agent_session_close`: the Terminal-to-AgentSession resolution and the result documents are assembled in the CLI command (`commands/agent/resource_session.rs`).
 - `phux_agent_emit`: the Terminal-to-AgentSession resolution and the result documents are assembled in the CLI command (`commands/agent/resource_session.rs`).
 - `phux_agent_log`: the Terminal-to-AgentSession resolution and the result documents are assembled in the CLI command (`commands/agent/resource_session.rs`).
+- `phux_share_ls`: the server's share answers the verb, which prints the document.
+- `phux_share_read`: the server's share answers the verb, which prints the document.
+- `phux_share_write`: the server's share answers the verb, which prints the document.
+- `phux_share_edit`: the server's share answers the verb, which prints the document.
+- `phux_share_grep`: the server's share answers the verb, which prints the document.
+- `phux_share_changes`: the server's share answers the verb, which prints the document.
+- `phux_share_rm`: the server's share answers the verb, which prints the document.
 - `phux_status`: the status document (peer-credential pid, service state, log paths) is assembled by the CLI command.
 - `phux_doctor`: the health checks are the CLI's; a second copy could disagree with `phux doctor`.
-- `phux_perf`: the report document is the CLI command's.
-- `phux_perf_trace`: the capture window and the trace file are the CLI command's.
 
 ## Automation-only tools
 
 - `phux_operation_status`: observe an adapter-scoped mutation without blocking on approval.
 - `phux_plugin_profile`: lists the profiles configured plugin manifests declare; `phux plugin list` and `phux config plugins` list the manifests, not their profiles.
-- `phux_documents`: the document-kind subset of `phux ls --json`'s `resources`, with each one's name.
 
 ## CLI verbs without a tool
 
@@ -145,9 +140,6 @@ Agent-facing verbs that have no MCP tool yet:
 - `phux host upgrade`: operator host-registry transport upgrade, not an agent action.
 - `phux pair`: mints a pairing secret; credential handling stays outside the model-facing set.
 - `phux mcp`: launches this adapter itself.
-- `phux agent respond-question`: structured responses require a human principal.
-- `phux agent question-receipt`: operator recovery for the structured response workflow.
-- `phux terminal run`: shell-facing composition returns the child's exit status; MCP uses `phux_terminal_create` and `phux_execution_result`.
 - `phux on`: foreground shell subscription invokes an explicit local program; MCP does not run event handlers.
 - `phux deny`: `phux_approve` decides both ways: `decision: deny` is `phux deny`.
 - `phux resize`: not exposed over MCP yet; a known parity gap.
@@ -158,4 +150,6 @@ Agent-facing verbs that have no MCP tool yet:
 
 ## Annotation sources
 
-`Read-only` is the kind table's `mutating` rule: a tool is read-only only when no method it can send changes server state. `Destructive` comes from the kind table's `MethodSpec.dangerous` flag, or a method that needs `INPUT`.
+The hints describe the most a tool can do. Read-only tools change nothing. Destructive tools can end a process, disconnect clients, release a held action, change files, send input or execute a program.
+
+The adapter requires `confirm: true` where the CLI asks for `--yes`: `phux_kill`, `phux_app_close`, `phux_rm`, `phux_detach`, `phux_signal` (interrupt, terminate or kill) and `phux_approve` (approval only).

@@ -19,17 +19,15 @@ coordination, not a second store to bridge or restore.
 ## One home keeper
 
 One keeper process is the only writer to a work store; shared work has one
-authoritative home store, not independently writable replicas. Mission control
-is a client composition over that store, not another work authority (accepted
-keeper constraint from [historical ADR-0173][keeper-design]).
+authoritative home store, not independently writable replicas (accepted keeper
+constraint from [historical ADR-0173][keeper-design]).
 
 The shipping [keeper exchange](../crates/phux-work/src/wire.rs) is a private
 local-socket interface between equal builds, **not** a public cross-host
 coordinator protocol. Joined satellites use their hub's mail and claims via
 the [hub work-store route](./remote.md#mail-across-a-hub), not a multi-host
-task coordinator. The internal event-authority core ships as `phux-coordinator`
-(library only); the paired-only `phux-coordinator/1` endpoint and external
-fencing witness in [historical ADR-0097][coordinator-design] do not ship.
+task coordinator. The coordinator of [historical ADR-0097][coordinator-design]
+does not ship.
 Ordinary QUIC terminal attach is not a substitute.
 
 ## Sharded federation
@@ -42,7 +40,7 @@ networks.
 | --- | --- | --- |
 | Execution | Origin server and sandbox provider | Scoped request for one execution, its result, or explicit unknown outcome |
 | Communication | Home keeper for shared mail/claims | Addressed messages and receipts; claims are advisory |
-| Observation | Each reporting principal | [Signed counts](./remote-reference.md#signed-fleet-reports) over bounded children |
+| Observation | Each reporting principal | Future signed counts over bounded children |
 | Coordination | One writer per work shard | Future paired commands with operation IDs and fenced activation |
 | Presentation | Client | Visible resources, drill-down requests, explicit decisions |
 
@@ -55,17 +53,10 @@ During a partition, independent authorities continue local work; report
 missing branches as partial. Never turn silence into completion, free
 capacity, or permission to replace work. Retries keep the same operation
 identity and destination; after receipts expire, reconcile before reissuing.
-Moving a writer fences the old one; the internal coordinator's local witness
-cannot establish this across hosts. Conversation state stays with its
+Moving a writer fences the old one, and nothing here can do that across
+hosts. Conversation state stays with its
 provider; clients share observations, not layout, scheduler, or conversation
 format.
-
-The [signed assignment path](./fleet-assignments.md) is a single-origin launch
-workflow: an issuer selects a versioned profile, the origin supplies the
-recipe and selects a terminal or headless process, and a local reservation
-records a consumed attempt before dispatch. It owns neither task state nor a
-transferable lease; the reporting tree cannot issue work without operator
-trust in a signing key for that action.
 
 ## Runtime and harness responsibilities
 
@@ -97,8 +88,8 @@ Committed changes record an [`Actor`](../crates/phux-core/src/actor.rs),
 including `on_behalf_of` when a delegated principal exercises another
 principal's grant. Delegation only narrows. The current local agent grant
 carries Inventory, Observe, Input, and Bind on its own session (12 hours
-default, 24 max) in an [in-memory ledger](../crates/phux-server/src/delegation.rs),
-not the workload registry ([agent safety](./agent-reference.md#safety)).
+default, 24 max) in memory, not in the
+workload registry ([agent safety](./agent-reference.md#safety)).
 
 Minting or withdrawing a delegated credential requires Terminate on the owner
 socket; scoped grants cannot mint and there is no Mint capability. A scoped

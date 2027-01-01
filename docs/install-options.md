@@ -14,7 +14,7 @@ For a normal install, [one command is enough](./install.md).
 
 | OS | Architecture | Notes |
 | --- | --- | --- |
-| macOS 11+ | Apple silicon | no Intel build |
+| macOS 14.4+ | Apple silicon | no Intel build; phux 1.x, which **stable** still is, runs on macOS 11+ |
 | Linux | x86_64, arm64 | glibc 2.35+ (Debian 12, Ubuntu 22.04); no musl |
 | Windows | x64, arm64 | the Linux build in [WSL 2](#windows-wsl) |
 
@@ -33,8 +33,8 @@ Use `--dry-run` to see the source and destination.
   install tries the [signed package repository](#linux-package-repositories)
   as root or with sudo, and falls back to the archive if unavailable.
   `--no-repo` or a version pin selects the archive.
-- **Binaries:** `phux` and `phux-mcp` go in `~/.local/bin` by default, and
-  the installer adds that directory to `PATH` unless you pass
+- **Program:** `phux` goes in `~/.local/bin` by default, with `phux-mcp`, an
+  older name of `phux mcp`. The installer adds that directory to `PATH` unless you pass
   `--no-modify-path`. It checks the archive's SHA-256 and, if `minisign` is
   on `PATH`, the checksum's signature. `PHUX_REQUIRE_SIGNATURE=1` requires
   that signature for archive installs.
@@ -79,7 +79,7 @@ brew install no-phux/tap/phux
 
 ## Nix
 
-The flake builds `phux` and `phux-mcp`. To use prebuilt binaries,
+The flake builds `phux`. To use prebuilt binaries,
 trust the `phux.cachix.org` cache first:
 
 ```sh
@@ -90,6 +90,7 @@ nix profile install github:no-phux/phux
 
 In a flake, use `inputs.phux.packages.${system}.default`. Nix builds
 uncached revisions locally. Update with `nix profile upgrade phux`.
+This build has no terminal UI yet: it runs servers and commands, and can't attach.
 
 ## macOS permissions
 
@@ -113,9 +114,10 @@ foreground, macOS attributes access to your terminal instead.
 
 In the desktop app, **Manage Permissions** in the command palette does the same.
 
-`phux doctor` reports pending grants. `phux upgrade` keeps the old
-permissions. **Save your work first:** `phux server restart` applies the
-grants and [ends running jobs](./concepts.md#what-survives-what). Run it
+Screen Recording and Accessibility apply at once to programs that you start after
+you allowed them. For Full Disk Access, `phux doctor` reports a pending grant, and
+`phux upgrade` keeps the old permission. **Save your work first:** `phux server restart` applies the
+grant and [ends running jobs](./concepts.md#what-survives-what). Run it
 from outside phux.
 
 ## Windows (WSL)
@@ -159,19 +161,32 @@ Use Linux paths (`/mnt/c/...`). For a Windows MCP client, call WSL directly:
 
 ## Desktop app
 
-The [desktop app](../clients/rune/README.md) needs macOS 14 on Apple
-silicon, or Linux with glibc 2.39, Vulkan, and `libxkbcommon-x11`. It
-updates itself.
+The [desktop app](./blood-desktop.md), Phux Blood, needs macOS 14.4 on Apple
+silicon, or Linux with Vulkan and glibc 2.35. To type with an input method on
+X11, also install `libxcb-imdkit` (`libxcb-imdkit1` on Debian and Ubuntu);
+Wayland needs nothing more.
 
 ```sh
 curl -fsSL https://phux.sh/install | sh -s -- --app
 ```
 
-The installer adds the CLI only if missing. On macOS, the
-[desktop app](./clients.md#desktop) goes in `/Applications` if writable,
+The installer brings the CLI of the same release. On macOS, the app goes in `/Applications` if writable,
 otherwise `~/Applications`. On Linux it uses the data directory: an absolute
 `$XDG_DATA_HOME` or `~/.local/share`. Override the app directory with
 `--applications-dir` or `PHUX_DESKTOP_APPLICATIONS_DIR`.
+
+`phux update` then
+brings the newest of both, and `phux update --rollback` takes back what the
+last version of phux came with, also with `--applications-dir`. An app that came
+with another copy of phux, or that you moved, stays as it is, and `phux update`
+names it. With `--version`, `phux update` changes the CLI alone.
+
+Links that begin with `phux://` go on opening the app that had them. Use
+"Open phux Links with Phux Blood" in the app to change that. To remove the app
+from a Mac, delete `Phux Blood.app` and `.phux-blood-previous` beside it. On
+Linux delete `phux-blood`, `.phux-blood-previous` and
+`applications/sh.phux.blood.desktop` from the data directory. phux and its
+sessions stay.
 
 ## Containers
 
@@ -197,10 +212,10 @@ and the server advertises the features it supports.
 
 | What you use | What to check | How it updates |
 | --- | --- | --- |
-| CLI, server and `phux-mcp` | `phux version` | Package manager or `phux update` for archives |
-| Desktop | **Settings → About & Updates** | [App updates](../clients/rune/UPDATES.md) are independent of the CLI channel. |
+| CLI and server | `phux version` | Package manager or `phux update` for archives |
+| Desktop | **Settings → General** | With the CLI, by `phux update` or in the app |
 | iPhone | [TestFlight access](https://phux.sh/download/ios) | TestFlight |
-| Android | Play Store | Play Store. The mobile FFI zip on GitHub is a developer library. |
+| Android | Play Store | Play Store |
 | Phone browser | [Web client](https://phux.sh/phone) | Reload the page. |
 
 [Agent integrations](./agents.md) also have their own versions. A change on
@@ -226,10 +241,17 @@ For a direct archive install:
 ```sh
 phux update            # install from the saved channel and hand off the server
 phux channel next      # switch to a published green main build
-phux channel blood     # the same, on the Blood terminal engine
+phux channel blood     # the newest of phux, with its desktop app
 phux channel stable    # return to numbered releases
-phux update --rollback # restore the saved binaries and their recorded channel
+phux update --rollback # undo the last update: its binaries and channel
 ```
+
+Coming from phux 1.x, what runs in your 1.x server goes on in it, and
+[your sessions come along](./recovery.md#coming-from-phux-1x).
+A phux built from source has no terminal UI unless it is built with one:
+`just blood-tui attach`. On a Mac phux needs
+macOS 14.4 or newer; on an older one, the installer and `phux update` stop
+before they replace anything.
 
 For Homebrew, apt, dnf, Cargo or Nix, use that manager instead.
 `phux update --check` reports who owns the install. `phux upgrade` hands a
@@ -243,9 +265,9 @@ An older phux refuses a newer store with `org store schema version N is newer th
 
 1. `phux archive export -o sessions.json`
 2. `phux kill --server`
-3. Back up the state directory's `org/` and `work/` folders.
+3. Back up `work/` in the [state directory](./reference/files.md#state) and `phux.two/` beside it.
 
-Never move `org/` or `work/` aside to start empty: the server loses track of every pane. `work/` migrates on first open, breaking older binaries.
+Never move `phux.two/` or `work/` aside to start empty: the server loses track of every pane. `work/` migrates on first open, breaking older binaries.
 
 ## Version errors
 
@@ -286,9 +308,16 @@ Install the [platform packages](./development.md#platform-packages), then:
 
 ```sh
 git clone https://github.com/no-phux/phux && cd phux
+export PHUX_BLOOD_CLIENT="$PWD/target/blood/release/bphux"
+bun tools/main.ts blood-client ~/.cache/phux/blood "$PHUX_BLOOD_CLIENT"
+export PHUX_WEB_PAGE="$PWD/target/blood/web"
+bun tools/main.ts web-app build "$PHUX_WEB_PAGE"
 cargo install --locked --path crates/phux
-cargo install --locked --path crates/phux-mcp
 ```
+
+The terminal UI is a program that `phux` carries. Without
+`PHUX_BLOOD_CLIENT` it carries none: servers and commands work, but
+`phux attach` can't, and says so. `PHUX_WEB_PAGE` is the same for the page of `phux web`.
 
 `cargo install` normally uses the `default` [profile](./reference/files.md#profiles).
 Debug builds and binaries under `target/` default to `dev`. Check the

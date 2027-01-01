@@ -13,9 +13,9 @@ layers, with higher crates allowed as dev dependencies for integration tests.
 | Layer | Crates |
 | --- | --- |
 | Model and wire | `phux-core`, `phux-protocol` |
-| Shared libraries | `phux-agent-rules`, `phux-agent-session`, `phux-beneath`, `phux-config`, `phux-config-core`, `phux-coordinator`, `phux-crash`, `phux-creator-kit`, `phux-design`, `phux-dial`, `phux-frozen`, `phux-git`, `phux-perf`, `phux-plugin`, `phux-record`, `phux-resource`, `phux-terminal-api`, `phux-usage`, `phux-vt`, `phux-wire-fixtures`, `phux-work` |
-| Runtimes | `phux-client`, `phux-client-core`, `phux-client-runtime`, `phux-server`, `phux-server-testkit`, `phux-terminal` |
-| Adapters | `phux-agent-host`, `phux-client-ffi`, `phux-lua`, `phux-mcp`, `phux-producer`, `phux-tui` |
+| Shared libraries | `phux-agent-rules`, `phux-agent-session`, `phux-beneath`, `phux-chat`, `phux-config`, `phux-config-core`, `phux-creator-kit`, `phux-design`, `phux-dial`, `phux-frozen`, `phux-git`, `phux-perf`, `phux-plugin`, `phux-record`, `phux-resource`, `phux-screen`, `phux-share`, `phux-talk`, `phux-terminal-api`, `phux-tile`, `phux-usage`, `phux-vt`, `phux-wire-fixtures`, `phux-work` |
+| Runtimes | `phux-client`, `phux-client-core`, `phux-client-runtime`, `phux-old-server`, `phux-server`, `phux-terminal` |
+| Adapters | `phux-document`, `phux-lua`, `phux-mcp`, `phux-page`, `phux-window` |
 | Composition | `phux` |
 
 - `phux-core` owns domain records and pure state transitions (`apply()`).
@@ -24,26 +24,26 @@ layers, with higher crates allowed as dev dependencies for integration tests.
 - `phux-resource` defines kind-neutral stream and lifecycle interfaces.
   `phux-terminal-api` owns Terminal ports; `phux-agent-session` owns agent
   session records. `phux-terminal` owns PTYs and the libghostty actor.
-- `phux-client-core` applies frames and returns effects without I/O;
-  `phux-client-runtime` drives native connections and replicas;
+- `phux-client-core` keeps a client's sessions and pictures without I/O;
+  `phux-client-runtime` dials, signs in, pairs and forwards ports;
   `phux-client` exposes headless operations behind the CLI and MCP.
 - `phux-vt` wraps libghostty; `phux-record` handles asciicast and replay.
   `phux-config-core` finds and layers config; `phux-config` owns schema and
   defaults; `phux-design` supplies theme tokens; `phux-plugin` defines plugin
   action contracts.
 - `phux-dial` dials remote transports; `phux-beneath` owns filesystem path
-  primitives; `phux-git` wraps Git; `phux-work` is the SQLite work store;
-  `phux-coordinator` is the durable coordination event authority.
+  primitives; `phux-git` wraps Git; `phux-work` is the SQLite store
+  of mail and claims.
+- `phux-talk` speaks with agents through their own APIs, for the server alone;
+  the app gets a conversation in words that name no agent.
 - `phux-agent-rules` defines detection manifests; `phux-usage` collects plan
-  usage; `phux-perf` records timing; `phux-crash` restores the terminal on
-  fatal signals; `phux-frozen` and `phux-wire-fixtures` supply test data;
+  usage; `phux-perf` records timing; `phux-frozen` and `phux-wire-fixtures` supply test data;
   `phux-creator-kit` checks any creator against the contract in
-  `phux-resource`; `phux-server-testkit` is runtime test scaffolding.
+  `phux-resource`; `phux-old-server` is runtime test scaffolding.
 
-The desktop/mobile app in `clients/rune` (code name Rune), the browser client
-in `clients/phux-web`, and the Neovim companion in `plugins/nvim` have their
-own Cargo workspaces. The app uses the native client runtime; the browser and
-TUI drive the client kernel in their own loops. Host packages in
+The desktop/mobile app in `clients/rune` (code name Rune) and the Neovim
+companion in `plugins/nvim` have their own Cargo workspaces. The app uses the
+native client runtime. Host packages in
 `integrations/` call the CLI.
 
 ## Invariants
@@ -58,8 +58,8 @@ TUI drive the client kernel in their own loops. Host packages in
   state.
 - **Terminal output is bytes; input is events.** A client bootstraps a
   replica, then applies the ordered VT stream. The server encodes structured
-  key, mouse, focus, and paste events for the current terminal modes. The TUI
-  paints pane content from its replica and chrome with ratatui.
+  key, mouse, focus, and paste events for the current terminal modes. The
+  terminal UI paints both panes and chrome from cells of its own.
 - **Live terminals stay on their owning thread.** A current-thread Tokio
   runtime and `LocalSet` host the `!Send` libghostty terminal. Release the
   `ServerState` lock before awaiting. Other threads receive snapshots and

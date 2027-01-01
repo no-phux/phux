@@ -86,6 +86,57 @@ The legacy `[[restore.program]]` entry is only for OSC 7501 `resume=`.
 `phux service install` runs the server under launchd or systemd (with
 linger on Linux), so it starts at login and after a reboot.
 
+## Coming from phux 1.x
+
+The first time a 2.0 server starts, it reads the sessions of phux 1.x and
+begins with their names, tabs, splits and folders. It changes nothing of
+1.x, and does this once: what you close in 2.0 does not come back.
+
+```text
+1.x store ──read a copy──▶ 2.0 store (new)
+1.x server, if it runs: its programs stay in it
+```
+
+Shells start in their folders. Everything else waits for Enter, since it may
+still run in the old server: its tile says so for as long as it does. Panes on
+other computers, documents and pages stay behind.
+
+If nothing came, or you want them again, stop the 2.0 server and run
+`phux server restore --from-1x`. It puts the sessions of 1.x in the place of
+those in 2.0, and keeps the store it replaces beside the new one.
+
+What you make in 1.x after that is not in 2.0. While the old server runs, each
+`phux update` that installs something names such tabs, with a command that opens
+a shell in the same folder in 2.0 and changes nothing else there. A pane that you
+split off in a tab that came along is not named, nor is a tab with only a page or
+a document.
+
+`phux` says what came along, or why nothing did, and
+`came_along` in `phux status --json` keeps it. While the old server runs, look
+at it with `phux --socket OLD attach` and end it with
+`phux --socket OLD server stop`; `phux` prints both with its path. Only the
+server on the usual socket takes anything over.
+
+Both can run at once, and then the old one keeps the ports on which other
+devices reach it, also while it restarts. The 2.0 server takes a port once it
+was free for three minutes. Until then it listens two ports further on the same
+address: 8790 instead of 8788. The same devices are let in there and nobody
+else, and `phux status` names it. A firewall that lets the first port through has to
+let that one through too, or your phone sees phux 1.x alone. Relays and iroh
+lead to phux 1.x until it is gone.
+
+To go back to phux 1.x, run `phux update --channel stable --version v0.194.0`: your 1.x sessions are as you
+left them, and what you make in 2.0 stays in 2.0. Programs run on in the old
+server while it runs; after that you get new shells in the same folders.
+If your other devices are to reach 1.x after the old server has ended, run
+`phux server stop` before you go back. It ends what runs in 2.0. Else the 2.0
+server goes on and keeps the ports.
+`phux update` brings you to 2.0 again. `phux update --rollback` undoes only
+the last update, so after a second one it leads to another 2.0.
+
+Plugins of agents and the old Phux app may know only 1.x. `phux update` and
+`phux doctor` name each such one here, with the command that updates it.
+
 ## A pane marked lost
 
 Its program may still be running, but phux no longer controls it, and no command

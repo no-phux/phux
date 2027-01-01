@@ -72,8 +72,8 @@ Clients stay tolerant through `phux_protocol::wire::decode::newer_server_fallbac
 - Unknown tagged fields and record tails are skipped.
 - An unreadable reply (`COMMAND_RESULT`, `METADATA_VALUE`, `METADATA_KEYS`,
   `DIRECTORY_LISTING`, `PATH_RESULTS`) settles its request as error `0`,
-  `UNREADABLE_REPLY`. An unreadable `RESOURCE_SPAWNED` or `RESOURCE_MOVED`
-  settles as an `Unknown` result. Either is outcome unknown, never refused:
+  `UNREADABLE_REPLY`. An unreadable `RESOURCE_SPAWNED` settles as an
+  `Unknown` result. Either is outcome unknown, never refused:
   the request may have taken effect, so never resend input or prompts.
 - An unreadable `ATTACHED` or `ATTACH_READY` ends the connection with a
   protocol error. Any other frame with an unknown value is skipped with a
@@ -131,8 +131,7 @@ is opaque metadata, deleted with its session.
 - Servers decode JSON requests strictly; clients skip unknown JSON fields and
   fold unknown enum values to `unknown`.
 - Say in the PR what an older client sees and what an older server does.
-  Probes: server `newer_client*.rs` in
-  [`tests/protocol`](../crates/phux-server/tests/protocol) and codec
+  Probes: the codec's
   [wire contract](../crates/phux-protocol/tests/it/wire_contract)
   (`newer_server.rs`, `tail_extension.rs`).
 
@@ -169,7 +168,7 @@ Successful [foreground calls](./agents.md#mcp) return one object. V is
 | `phux_new` | 1 | `session`, `terminal_id`, `resource_id?` |
 | `phux_kill`, `phux_app_close` | 1 | `target`, `members?`, `killed: true`, `accepted: true`, `end_observed: false` |
 | `phux_detach` | 1 | `session` (null for all), `detached` (count) |
-| `phux_ask` | 1 | `event`, `id`, `question`, `suggestions`, `elapsed_seconds`, `terminal`, `resource_id?`, `surface?` |
+| `phux_ask` | 1 | `event`, `id`, `question`, `suggestions`, `elapsed_seconds`, `terminal`, `resource_id?`, `surface?`, `answer?` |
 | `phux_launch` | 1 | `integrations[]` for a list; else `integration`, `plugin`, `argv`, `terminal_id`, `resource_id?` |
 
 A close acknowledges the request; wait separately for exit.
@@ -203,25 +202,6 @@ Verification returns `schema_version: 1`, `dir`, `ok`, `records`, nullable
 log's beginning. Success has `failure: null`; a broken chain exits 1 with
 `ok: false` and the first failure's `file`, one-based `line`, nullable `seq`,
 and `reason`. I/O refusal writes stderr and exits 1.
-
-## Performance results
-
-`phux perf --json` returns `schema_version: 1`, `role`, `pid`,
-`captured_unix_ms`, `uptime_ms`, nullable `process`, `metrics[]`; optional
-`rss_bytes` (current), `stream_diagnostics`, `alloc`.
-
-| Object | Fields |
-| --- | --- |
-| `process` | `cpu_user_us`, `cpu_system_us`, `max_rss_bytes` (peak), `voluntary_ctx_switches`, `involuntary_ctx_switches` |
-| `alloc` | `allocs`, `alloc_bytes`, `frees`, `live_bytes`, `peak_bytes` |
-| `metrics[]` | `name`, `unit` (`micros`/`bytes`/`count`), `kind`, `value`; counters/gauges use unsigned ints; `histogram` has `count`, `sum`, `min`, `max`, `buckets[]` (`idx`, `count`) |
-
-`--watch` samples once before printing; each later line covers an interval
-(minimum 100 ms), with `uptime_ms` elapsed, counters/histograms for the
-interval, and gauges at latest values. `perf alloc` returns booleans `alloc`
-and `installed`. `perf trace` accepts durations >0 through 600 seconds and
-returns `path`, `events`, `dropped`, `duration_ms`, and after copying `out`.
-Both require `PERF_CONTROL`.
 
 ## Diagnostic results
 
@@ -266,7 +246,9 @@ platforms reject `--open` with exit 2.
 | `platform`, `protocol` | `platform.target`; `protocol.current` `major.minor`, `protocol.target` null unless feed matches target |
 | `artifact` | `archive`, `archive_url`, `checksum_url`, `signature_url`, `sha256` for `planned`/`installed`; else null |
 | `binaries`, `backup` | Binary names and nullable backup path |
-| `server_handoff` | For `installed`/`rolled-back`: `result` (`upgrading`, `no_server`, `skipped`, `refused`, `failed`) and `detail`; else null. Check on exit 0. |
+| `servers` | Each server of this installation, 1.x and 2.0 and of every profile: `socket`, `result` and `detail`. `current` runs the installed phux already; `behind` runs another one and was not asked (`--check`); `other_installation` runs the program in `detail`, null if nobody can tell, and is left alone; the rest as below. With `up-to-date`, one that is behind is upgraded |
+| `server_handoff` | `result` (`upgrading`, `no_server`, `skipped`, `refused`, `failed`) and `detail` of the first of them that was asked; else null. Check on exit 0. |
+| `desktop` | For an installed Phux Blood on the blood channel: `result` (`updated`, `current`, `failed`; `available` with `--check`, its short commit in `detail`) and `detail`; else null. Check on exit 0. |
 | `path_shadowed_by` | First `phux` on `PATH` if it resolves to a different file from the release install; else null |
 
 Only `direct-release` is mutable. Other sources allow `--check` but refuse
@@ -279,8 +261,10 @@ Other errors: exit 2 for `update_invalid_tag`/`update_unsupported_platform`;
 exit 1 for `update_fetch_failed`, `update_checksum_invalid`,
 `update_checksum_mismatch`, `update_signature_invalid`,
 `update_archive_rejected`, `update_install_failed`, `update_no_backup`,
-`internal_error`, `json_serialize`, or the downgrade refusal. On `next`
-and `blood`, packaging embeds up to 512 ancestor SHAs via `PHUX_BUILD_ANCESTORS`; a
+`internal_error`, `json_serialize`, or the downgrade refusal. A check gives up
+after 10 seconds when GitHub does not answer; the error's `message` then names
+the installed build and its channel. On `next`
+and `blood`, packaging writes the commit and up to 512 before it into the finished program; a
 known ancestor gives `update_available: false` on check and
 `update_downgrade_refused` (exit 1) on install; another SHA is an upgrade.
 `--version` pins stable tags and cannot combine with `--channel next` or `blood`.

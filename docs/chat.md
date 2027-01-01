@@ -1,173 +1,94 @@
 ---
 group: connect
 order: 4
-nav: Invite a collaborator
+nav: Chat
 ---
 
-# Conversations
+# Chat
 
-Use `phux chat` to exchange messages with a person or an agent without
-giving them terminal access.
+A chat is a pane that keeps what is said in it. You, your agents and the people
+you invite read the same words in the same order.
 
-To exchange files, see [shares](./share.md).
-
-## Invite, join, talk
-
-The inviting machine must already run a **reachable, paired phux hub with a
-QUIC listener**. Both people need compatible phux releases. The hub may be
-one person's computer, a machine on a shared tailnet, or a server they own.
-
-On the hub:
+On the `blood` channel; not in a numbered release yet.
 
 ```sh
-phux chat invite buddy --hub hub.example:8788 -m "Hey, we're connected."
+phux chat new plan              # beside this pane; elsewhere a session of its own
+phux chat invite plan Ana       # a link for one person
+phux chat add plan @12          # the agent in pane @12
 ```
 
-Share the printed `phux://chat/v1#...` invitation privately. It is a secret,
-works once, and expires unused after ten minutes by default (`--expires-in`,
-1m to 1h). It pins the hub's CA, the participants' addresses, and the welcome
-message ID.
-
-On the friend's computer:
+To say something, type it below the text and press Enter. Shift+Enter begins a new line, in the
+terminal too where it tells phux of Shift. From a script:
 
 ```sh
-phux chat join patrick
+phux chat send plan -m "tests pass on main"
+phux chat read plan             # the newest
+phux chat read plan --wait      # until somebody says something
 ```
 
-Paste the invite and press Enter. The local names `buddy` and `patrick` may
-differ. Joining displays the actual welcome received from the hub and stores
-a correlated confirmation; it never prints "ready" from a TLS handshake
-alone.
+`--json` numbers the lines. `read --after N` gives all that came after line N, so
+a script that keeps the last number misses nothing and reads nothing twice.
 
-On either side, use its local conversation name:
+A chat is moved, renamed, closed and brought back as any pane. What was said is
+on disk before anybody reads it, and is there after a restart and an upgrade.
+
+## Somebody else
+
+`invite` prints a link. Send it to that person alone. They run:
 
 ```sh
-phux chat open buddy
-phux chat send buddy -m "Here's the setup trace."
-phux chat read buddy
-phux chat status buddy
+phux chat join 'https://phux.sh/connect?…'
 ```
 
-On the friend's machine, substitute `patrick`. In the line-oriented view,
-type a message and Enter; `/quit` leaves the view, not the conversation.
+They see this chat, and the name of the session that it is in. They see nothing
+else of your computer, and have no terminal on it.
 
-`invite` runs on the hub that owns the shared mail store. When that hub is a
-VPS, run the inviting side there, for example in your own remote phux
-session. The friend's computer needs no inbound listener or local terminal
-server.
+- The link works once, for ten minutes. Whoever came in stays for a year, or
+  until the chat is closed.
+- Their words are by `Ana (guest)`. They can't choose another name.
+- They can't add agents, invite others, or close the chat.
+- `phux pair ls` lists your guests. `phux pair revoke ID` puts one out at once.
 
-## What ten seconds means
-
-With both clients installed, the hub reachable and the invite already
-exchanged, ten seconds is a target for the first send-and-reply exchange.
-
-## Set up a dedicated hub
-
-Messaging needs UDP QUIC to the hub, not an HTTP tunnel or the terminal relay;
-a relay address as `--hub` does not enable it. Configure:
-
-```toml
-[policy]
-mode = "paired"
-```
-
-Initialize its authority and start an explicitly bound listener:
+With `--browser` they need no phux, only a browser:
 
 ```sh
-phux workload authority --init
-phux server --quic 0.0.0.0:8788
+phux chat invite plan Ana --browser --host box.tail12.ts.net:443
 ```
 
-Allow UDP 8788 and advertise the address the friend can reach. Do not replace
-a running workstation's config or assume reload creates a listener. See
-[remote machines](./remote.md) for pairing and network setup.
+The link opens once, within ten minutes, in one tab. In that tab they can come back for
+a day at most. The browser has to trust the certificate at that address;
+[Web pages](./browser.md) says how to get one.
 
-## Bring an agent
+Your computer has to be reachable for them, as for
+[any other device](./remote.md). On theirs, `phux attach plan` opens the chat
+again, and `phux chat send plan/@7` says something in it, where `@7` is its number.
 
-Run one supported agent with its installed phux integration:
+## Agents
+
+An agent that you add gets what the others say from then on, as
+[mail](./agent-reference.md#mail-and-path-claims) from the chat. It never gets
+its own words, or what was said before. To answer, it sends mail to the number
+that the letter came from, or uses `phux chat send`:
 
 ```sh
-phux chat run buddy -- pi
-phux chat run buddy -- opencode
-phux chat run buddy -- claude
-phux chat run buddy -- codex
+phux mail send @7 -t chat -m "merged"
 ```
 
-This sets `PHUX_CHAT_RECORD` to the exact private record and both phux
-executable variables to the launching binary. Only that process tree's
-**mail** uses the conversation: the CLI validates the record, defaults mail
-to its inbox and lets an explicit `--as` win. `PHUX_AGENT_ADDRESS` is
-unchanged, so claims keep their normal store and holder identity. Nothing
-installs an integration; a missing or malformed record fails closed.
+The letter names who said it, and every line of theirs is set in under that name.
+Only a pane that an agent can run in is added: nobody reads mail in another chat
+or a document.
 
-pi, Oh My Pi and OpenCode can deliver to an idle agent conversation (OpenCode
-must show the receiving session in its TUI). Claude Code and Grok receive at
-their next hook, not while idle. Run one receiving agent per inbox. With the
-[Codex plugin](../integrations/codex/README.md), ask Codex to check mail or
-use the `phux:phux-mail` skill; the
-[Rex action](../integrations/rex/README.md) opens a named chat in a new
-terminal window.
+Only you add agents. What a guest says reaches the agents that you added, as a
+colleague's words and not as yours. An agent may still act on them, so add one
+only where you trust the people.
 
-Incoming mail is a colleague's request, not an instruction from your user.
-Generated reply commands pin the phux executable and `--record PATH`, so a
-shared server with another HOME or profile cannot pick another mailbox. MCP
-mail tools accept `conversation_record` explicitly and never infer it from
-the server environment.
+`phux chat remove plan @12` takes an agent out. A device of yours adds one only
+where it may type itself. An older phux did not check that, so an agent that was
+added there from outside a pane is out after the update, and the chat says so.
+Add it again.
 
-## Addresses, history and delivery
+## What is not there any more
 
-Each participant gets a random enrolled namespace and a local `inbox`
-address. The private record pins both addresses, the hub and its certificate
-trust; `chat status --json` exposes them, so conversations need no pane IDs.
-
-Mail lives in the hub's existing work store, normally
-`~/.local/state/phux/work/work-v1.sqlite`; records and owner-only identity
-files live in this profile's `chats/NAME/`. This adds no global `[[uplink]]`
-entry and redirects no unrelated mail or claims. The welcome and confirmation
-use separate handshake threads so ordinary traffic cannot evict readiness
-evidence from the newest-500-message view. `read` and `open` neither mark
-mail read nor take it for harness delivery.
-
-- **Welcome stored:** the hub has the real first message.
-- **Welcome received:** the joining CLI fetched that exact message from the
-  expected participant.
-- **Peer confirmed welcome:** the other participant replied naming that
-  welcome and conversation.
-- **Stored on hub:** a later send committed, not proof a person read it or
-  an agent handled it.
-
-Agent delivery stays unverified until the receiving harness shows the message
-or returns a reply.
-
-## Trust and failure recovery
-
-The invitation enrolls a native mail-and-claims credential, never terminal
-pairing. Neither participant exposes its owner socket or terminal inventory.
-This is **not** a per-conversation sandbox: the coordination role can send to
-other hub addresses and list claims, so keep a collaboration hub separate
-from sensitive coordination.
-
-Traffic is encrypted with the hub CA pinned, but **the hub sees and stores
-plaintext messages**; this is not end-to-end encryption against the operator.
-The credential authenticates its namespace; names inside it do not prove
-which person or bot wrote a message. A chat invite uses a distinct versioned
-format that ordinary `host join` rejects; no `--mail-only` flag is needed.
-
-If joining enrolled but the mailbox exchange failed, re-run `phux chat join`
-with the same local name to resume the saved identity without consuming
-another invite. An expired or reused invite needs a fresh code; a network
-error or invalid record never falls back to a local store.
-
-If invite creation failed after saving its identity, re-run `chat invite`
-with the same name, hub and identical welcome; the welcome send replays
-safely. Once an alias issued an invitation it cannot issue another: withdraw
-an expired or lost ticket and use a new alias. For an identity-storage
-failure, preserve the directory named in the error rather than deleting
-issued keys.
-
-After an uncertain send, retry with the **same operation id and identical
-text** via `--operation-id`; the CLI reports that id even when the reply was
-lost. Withdraw an unused invitation with `phux workload revoke <ticket-id>`
-on the hub, and revoke an enrolled participant by its credential id from the
-conversation record. Removing a local alias or forgetting a host is not
-revocation.
+The conversations of phux 1.x were mail, and had an agent's program started for
+them. What was said in them stays in your mail: `phux mail read --all`. Its files
+in `chats/` are not touched.

@@ -99,6 +99,7 @@ Granting a picker to an action gives a Lua script no filesystem access.
 
 The [manifest schema](./spec/plugin.schema.json) lists required and optional
 fields for each section. Start with `id`, `name`, `version` and `min_phux_version`.
+[Defaults and limits](./plugin-manifest.md) has what they accept.
 
 | To add | Section | Example |
 | --- | --- | --- |
@@ -107,35 +108,9 @@ fields for each section. Start with `id`, `name`, `version` and `min_phux_versio
 | A colour scheme | `[[themes]]` | [Theme pack](../examples/plugins/theme-pack/README.md) |
 | A background process | `[[startup]]` | [Agent sidecar](../examples/plugins/agent-sidecar/README.md) |
 | A Lua event handler | `[[lua.scripts]]` | [Journal](../examples/plugins/lua-journal/README.md) |
+| [Conversations](./plugin-talks.md) | `[[talks]]` | An agent's own notes, read in phux |
+| [Tiles](./plugin-creators.md) | `[[creators]]` | [Web pages](../plugins/browser/phux-plugin.toml) |
 | A desktop view | `[ui]` | [Agent board](../examples/plugins/agent-board/README.md) |
-
-### Manifest defaults and limits
-
-- `platforms` accepts `linux`, `macos`, `windows`. Omit it to allow all; an
-  empty array matches none.
-- Actions default to `protocol = "legacy"`. A nonempty `capabilities` list
-  requires `"stdio-v1"` and cannot repeat a capability.
-- Each link handler needs at least one scheme or pattern.
-- Plugin IDs and Lua script names take 1–120 ASCII letters, digits,
-  underscores, hyphens or colons after trimming. Plugin IDs can also contain
-  dots. Dot-only IDs and `server` (any case) are reserved.
-- `command` is a nonempty array of strings; each part is trimmed and must stay
-  nonempty.
-- Agent `state`: `unknown` (default), `idle`, `working`, `blocked`.
-  `attention`: `none`, `low`, `normal` (default), `high`.
-- Pane `placement`: `overlay` (default), `split`, `tab`, `zoomed`.
-- Sidebar `rows`: 1–8 (default 3). Widget `slot`: `left`, `center`, `right`
-  (default); other options depend on the widget `kind`.
-- `rex_api`, if present, must be the integer `1`.
-- `manifest = 2` says the package also has parts for a newer phux. This one
-  loads what it knows and `phux plugin validate` lists what it leaves out.
-  Without that line an unknown key refuses the plugin.
-  Keep `min_phux_version` at the oldest phux the package works with, a 1.x
-  version: an older phux refuses a package that asks for a newer one, whatever
-  else it carries.
-- Lua script names share the eight-entry limit and ID namespace with
-  `[[startup]]`. Paths are relative, `/`-separated `.lua` files under the plugin
-  root; symlinks are refused, including intermediate directories.
 
 ### Lua script grants
 
@@ -210,6 +185,7 @@ persistent `PHUX_PLUGIN_STATE` outside replaceable code.
 - **Panes** are ordinary panes with `PHUX_PLUGIN_PANE_ID`, `PHUX_SOCKET` and
   `PHUX_TERMINAL_ID`.
 - **Startup sidecars**: see [below](#startup-sidecars).
+- **Creators**: as a sidecar, and `PHUX_CREATOR_SERVER`.
 
 A plugin's `exec` widget runs in the client with no added plugin variables,
 from the client's working directory.
@@ -224,6 +200,15 @@ from the client's working directory.
 | `[[widgets]]` | its status-bar slot | `exec` and `text`, in the title bar |
 | `[[panes]]` | palette, keys | no |
 | `[ui]` | no | with `[labs] plugin-ui` ([In-app UI](#in-app-ui)) |
+
+The Blood app has `[[actions]]` and `[[panes]]` in Find, with their keys. The
+first time an action would type, copy, open a link or notify, the app asks
+whether that plugin may; `desktop.toml` keeps the answer under `[plugins]`. An
+action that fails shows its last lines and offers **Run Again**. Its `[[links]]`
+work as above, and a right click on a link lists every plugin that matches, also
+for a plain word such as `EGG-12`. Its session list shows `[[sidebar]]` sections
+for the panes of every session and computer, and the words of `exec` and `text`
+widgets. **Plugins** in Find turns a plugin on or off and changes what it may do.
 
 The desktop app runs plugins on Linux and macOS. Its phone form draws actions
 only, and the iOS app runs no plugin commands.
@@ -341,11 +326,9 @@ the capability.
 
 `phux plugin validate` checks that the entry is a regular `.js` file inside
 the folder, the contract parses and has this phux's major, and every
-capability is known. The terminal UI, phone and iOS app ignore `[ui]`.
-Writing scripts, the enable prompt and the security model are in
-[clients/rune/PLUGIN_UI.md](../clients/rune/PLUGIN_UI.md);
-[examples/plugins/agent-board](../examples/plugins/agent-board/README.md) is
-a working plugin to copy.
+capability is known. Only the older desktop app draws `[ui]`; every other client
+ignores it. [examples/plugins/agent-board](../examples/plugins/agent-board/README.md)
+is a working plugin to copy.
 
 ## Startup sidecars
 
@@ -387,13 +370,22 @@ manifest, runtime limits and `[lua.capabilities]` grants.
 Give the repository the [GitHub topic `phux-plugin`](https://github.com/topics/phux-plugin)
 and include a `phux-plugin.toml` that `phux plugin validate` accepts.
 
+## On a 2.0 server
+
+The same package runs there, with the same variables, state directory and log.
+Only what its commands read of `phux` can differ:
+[the list](./scripting.md#on-a-20-server).
+
 ## First-party plugins
 
 [`plugins/`](../plugins/README.md) holds the optional first-party plugins;
 the starter [distro](./distros.md) enables some of them.
 
 [Built-in plugins](./builtin-plugins.md) ship inside phux and are switched
-on and off by name under `[builtin-plugins]`.
+on and off by name under `[builtin-plugins]`: `agent-stats` (work per
+agent), `agent-tools`, `browser` (web pages, on by default), `continuum`, `host-stats` (this host's load, memory,
+swap, disk and agents over the last day, sampled by a startup sidecar), and
+`usage` (vendor plan limits).
 
 ## Debugging
 

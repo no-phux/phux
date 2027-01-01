@@ -20,44 +20,32 @@ Clients feed the same VT bytes to their own libghostty terminal to reproduce
 the screen; input returns as key/mouse/focus/paste events, encoded for the PTY
 by the server. Selection and text extraction belong to libghostty.
 
-The browser runs libghostty-vt compiled to WebAssembly:
-[phux-web](../clients/phux-web/README.md) loads `ghostty-vt.wasm` and paints
-its grid on a canvas.
-
-Native and browser engines build one source revision. `bun tools/main.ts
-ghostty-pin` checks that the Cargo lock's libghostty-rs rev resolves to the
-engine commit in `clients/phux-web/scripts/build-vt-wasm.sh` and
-`nix/package.nix`, verifies the browser checksum and prebuilt archives, and
-checks Zig compatibility. Build options are in
+Both engines follow one libghostty revision. `bun tools/main.ts ghostty-pin`
+checks that the Cargo lock's libghostty-rs rev resolves to the commit in
+`nix/package.nix`, verifies the prebuilt
+archives, and checks Zig compatibility. Build options are in
 [development](./development.md#libghostty-vt).
 
-## Snapshot compatibility
+## Snapshots
 
-Native attach ships libghostty snapshots. Codec id `5` is the libghostty-vt
-1.x `GHOSTSNP` v1 snapshot (including Kitty images); id `4` is the pre-1.0
-form, whose decoder cannot read 1.x image records. Current engines advertise
-only `5`; peers without a shared codec negotiate synthesized VT. The 1.x C ABI
-does not promise stable snapshot bytes.
+A client that attaches gets the screen, and as much history as it asks for, as
+VT text. Any engine reads that, whatever its version.
 
-- Capture is synchronous and scales with retained state. One snapshot retains
-  at most 64 MiB with separate limits on records, history units, rows, and
-  generations; exceeding one fails capture before READY (never silently drops
-  history). The cap bounds retained output, not process memory.
-- History is encoded eagerly and delivered on demand after READY. Pages share
-  one immutable allocation, so later pruning, clearing, or reset cannot change
-  captured bytes.
+An upgrade carries a terminal over whole, as a libghostty `GHOSTSNP` snapshot
+with the history and Kitty images. The new server shows the screen at once and
+takes the history in a part at a time. Its C ABI does not promise stable bytes,
+so the new engine reads the snapshots before the old server goes. If it can't,
+the terminals are carried as VT text.
 
 ## What phux adds
 
 - **Record framing and CRC32C preflight** in
   [`snapshot_framing.rs`](../crates/phux-protocol/src/snapshot_framing.rs),
-  shared by native and browser replicas; every record is checked before a
+  shared by every replica; every record is checked before a
   history unit reaches the engine, so a corrupt suffix cannot partially apply.
 - **PAGE lookahead.** For a PAGE without placements, phux supplies a local
   empty placement record so the stock decoder's extra header read does not
   poison at EOF. Nothing extra goes on the wire.
-- **Browser images.** Freestanding wasm disables Kitty graphics; the browser
-  adapter discards placements/pixels and reports zero-row progress.
 - **Local Clear** cancels pending parser input with CAN, writes CUP/ED, then
   replays saved continuation; over-limit pending input returns a retry error
   without touching the display.
@@ -74,11 +62,10 @@ for the command lines and arguments.
 ## What it does not do
 
 - Not the multiplexer: sessions, tabs, and processes belong to the server.
-- Not the wire: `phux-protocol` is pure Rust and compiles to wasm; libghostty
+- Not the wire: `phux-protocol` is pure Rust; libghostty
   glue lives in `phux-vt`.
 - A client replica never answers terminal queries; the server's terminal is
-  the only answerer and the replica drops replies ([engine
-  adapter](../crates/phux-client-core/src/engine/ghostty.rs)).
+  the only answerer and the replica drops replies.
 - Does not paint chrome or decide which agent occupies a pane.
 - A text-only client runs no replica: it uses `GET_SCREEN`
   ([architecture](./architecture.md#bytes-out-events-in)).

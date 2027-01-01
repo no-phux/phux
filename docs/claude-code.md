@@ -37,13 +37,13 @@ back and Claude is still going. The next time it asks you something, you'll see:
 
 ```text
 $ phux ls
-SESSION  STATUS
-api      needs you (1 agent waiting)
+SESSION  TABS  BLOCKS  NEEDS YOU
+api      1     1       1
 ```
 
 `phux attach api` takes you to the question.
 
-**Still says `1 running` while Claude is asking?** That Claude started without
+**No `NEEDS YOU` while Claude is asking?** That Claude started without
 the plugin. Check that `claude plugin list` shows `phux@phux` as enabled, then
 quit Claude and start it again.
 
@@ -68,6 +68,8 @@ quit Claude and start it again.
 - To let your phone show the conversation, the plugin passes it to the phux
   server on your computer. Start Claude with `PHUX_AGENT_TRANSCRIPT=0` to turn
   that off.
+- To see what you and Claude said in place of its terminal on phux 2.0, install the
+  [claude-talk plugin](../plugins/claude-talk/README.md). It is new, and it only reads.
 - To remove it: `claude plugin uninstall phux@phux`.
 
 ## Next

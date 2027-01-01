@@ -5,23 +5,32 @@ publish: false
 # Write a creator
 
 Show things from your own program as blocks in phux: conversations, jobs,
-boards. This page is all you need; you don't have to read phux's source.
+boards.
 
-> **Not in a release yet.** phux 2.0 gets a command that carries these lines
-> over your program's standard input and output. Until then, test against
-> `phux-creator-kit`, which speaks exactly what is written here.
+On phux 2.0, run your program with:
+
+```sh
+phux creator run -- ./your-program
+```
+
+Its standard input and output go to the server, its errors to you. If the
+server goes away, its input ends. When the server is back, it is started again
+and sends its proof, as [below](#come-back). When the server lets it go, or on
+Ctrl-C and TERM, both end. What it starts does not count as
+[you](./which-pane.md#what-only-you-may-do).
+
+Keep the proof. Without it your blocks don't come back, and another program
+of yours can take the name.
 
 You send and read **one JSON object a line**, in UTF-8. `type` names the
-message. Every example below is played against phux's own test host, so it is
-exact.
+message.
 
 [What to remember](#what-to-remember) · [Every message](#every-message) ·
 [Rules](#rules) · [Mistakes](#mistakes-we-have-seen)
 
 ## A whole conversation
 
-`acme.rooms` is a chat service with one room in it. The room was there before
-phux.
+`acme.rooms` is a chat service with one room, older than phux.
 
 ### Register
 
@@ -79,7 +88,16 @@ Say what you offer. Leave `proof` out the first time.
   `true`, phux may also ask you to start one ([below](#when-phux-starts-things)).
 - `controllable`: true only if something can be typed into it, or a method
   has `"drives": true`.
-- `converses`: true if it can be told things or asks questions.
+- A method whose argument is another block's key declares
+  `"names": {"arg": "block", "need": {"verbs": ["input"]}}`. phux checks that
+  right there. Take the block from the call's `names`, not from `args`.
+- `"on_session": true` asks for a method's `need` on the block's session.
+- `converses`: true if it can be told things or asks questions. What is
+  `controllable` or `needs_binding` may ask without it.
+- `ends_with`: `itself` if it lives elsewhere and goes on without phux.
+  `creator` if you run it: **a server that stops sends `block_stop`**. An
+  upgrade or a crash says nothing: keep the run, but end it if no server is
+  back within 30 seconds.
 
 **phux sends**
 
@@ -200,8 +218,7 @@ Bodies are base64. This one is `Shall we ship on Friday?`.
 ```
 
 **`source_seq` starts at 1** and goes up by one for each record. phux ignores a
-number it has, so send a record again when you are not sure it arrived. Never
-use a time for it.
+number it has, so send a record again if in doubt. Never use a time for it.
 
 Keep something back with `"withheld": true` and an empty body.
 
@@ -311,6 +328,8 @@ and give the first answer again. **Remember finished operations for 24 hours.**
 }
 ```
 
+phux withdraws it at its `until`, if you gave one.
+
 **phux sends**
 
 ```json
@@ -334,7 +353,8 @@ and give the first answer again. **Remember finished operations for 24 hours.**
 ```
 
 You decide whether it counts. The first one you take closes the question
-everywhere.
+everywhere. To ask under the same `id` again, raise `revision` above the last
+one, so an old answer never meets a new question.
 
 **You send**
 
@@ -524,8 +544,8 @@ goes on in your service, so:
 | `block_ended` | It ended. Always this for something phux asked you to start |
 | `block_lost` | You know nothing of it |
 
-Say no more about it. If you announce it again you get `closed_here`, unless
-you add who asked for it: `"again": {"party": …, "label": …}`, a person.
+If you announce it again you get `closed_here`, unless you add who asked for
+it: `"again": {"party": …, "label": …}`, a person.
 
 ### Going private
 
@@ -550,10 +570,11 @@ leaving it out of the list would keep its name in phux.
 
 A flavor with `"opens": true` gets `block_start`. Before you start anything,
 **write down `block` and `run`**: the same start may come twice, and must run
-once. Then answer `block_started` or `block_failed`.
+once. Answer `block_started` or `block_failed`. Its `why` stays on the tile
+until the next start.
 
-After a reconnect, send `run_resumed` for each such run you still have. Every
-one gets a `run_answered`:
+After a reconnect, send `run_resumed` for each such run you still have. Each
+gets a `run_answered`:
 
 | `answer` | Do |
 | --- | --- |
@@ -563,45 +584,30 @@ one gets a `run_answered`:
 | `"over"` | End whatever is left of it |
 
 If phux offers a run in `runs` that you know has ended, send `run_resumed` and
-then `block_ended` again. phux had not written the end down.
+then `block_ended` again.
+
+What ended may be started again: [Run it again](./creator-again.md).
 
 `access` in `block_start` is that run's own way into phux. Hand it to the
-program you start, and put it nowhere else.
+program, and put it nowhere else.
+
+Does it use ssh? Declare `"uses_ssh_keys": true` on its flavor. Then
+`ssh_keys` in `block_start` is a socket. Give it to the program as
+`SSH_AUTH_SOCK`, for the keys of whoever [lends theirs](./ssh.md#ssh-agent).
+It is missing where the config (`[forward] agent`) turns that off.
 
 ## What to remember
 
 | Keep | How long |
 | --- | --- |
-| `proof` | For good, in a file only its owner can read |
+| `proof` | For good |
 | `block` and `run` of everything phux asked you to start | Until phux knows that it ended |
 | Finished operations and what you answered | 24 hours |
 | Your open questions | Until they are answered |
 
 Write it down before you say it. Then you can be killed at any moment.
 
-## Many short-lived things
-
-phux keeps every `external` you ever used, so that something a person closed
-never comes back by itself. A creator can use **16,384** of them. That is about
-45 new ones a day for a year. After that a new one is refused, and everything
-you announced before still works:
-
-```text
-"answer": {"failed": {"why": "it has used 16384 ids of its own; …"}}
-```
-
-If you make many things that end quickly:
-
-- **Announce what a person would look for**, such as a conversation. Its steps,
-  tool runs and messages are records in its log.
-- **Use one `external` for one place that is used again**, such as `worker-3` or
-  `nightly-build`. When the job in it ends, send `block_ended`. Announce the
-  same `external` for the next job: it gets the same block and a new `run`. If
-  a person closed it, it stays closed until a person asks for it.
-- **Let phux start it** when a person or an agent in phux asks for it
-  (`"opens": true`). Such a block has no `external` and uses none up.
-
-Don't announce something again only to show that it is still there.
+You get 16,384 `external` ids: [use few](./creator-jobs.md).
 
 ## Credit
 
@@ -659,13 +665,14 @@ export class Lines {
 | `block_start` | `block_started` or `block_failed` |
 | `review_start` | `start_review`, without starting anything |
 | `block_read`, `block_call` | `block_result` |
-| `block_input` | `input_taken`, if it has an `operation` |
+| `block_input` | `input_taken`, if it has an `operation` ([keys](./creator-tiles.md)) |
 | `block_view` | `block_cut` |
 | `block_answer` | `answer_taken` |
 | `block_save` | `block_saved` |
 | `block_stop` | `block_ended`, once it has. It may come again after `run_answered` |
 | `block_closed` | One of [these](#someone-closes-it-in-phux) |
 | `block_resize`, `credit` | |
+| `block_watched` | Nothing. [Draw only what is watched](#rules) |
 | `refused` | Nothing. Log it: it says which of your messages was wrong, and why |
 
 By yourself you may also send `block_output`, `block_status`, `block_event`,
@@ -680,8 +687,23 @@ The exact JSON of each is in the
 - **A message you don't know:** answer `unsupported` with its type in `what`,
   and its `request` if it has one. Go on.
 - **A field you don't know:** ignore it.
+- **Nobody watches an output:** draw nothing for it, and go on with everything
+  else. Once `block_watched` says `true`, send what is true then. `block_read` is
+  always answered from what is true then.
+- **To open a web page for the person**, ask with the form `open_link` and the
+  address in `open_in`. Their client opens it on a yes.
+- **What `needs_binding` and is not `placeable`** is a part of the block it is
+  bound to: it counts as that one, a method that `drives` drives that one, and
+  `controllable` is false.
+- **Input `for_reader`** comes only if your flavor `knows_reader`. Does another
+  program read? Answer `{"no_reader":{"name":"claude"}}`.
+- **`bound_to` and `runs_in`** name a block of yours, or the one you run in.
+  `block_rebind` adds neither across sessions nor to a shared block. A call may
+  bind yours to what it `names` with `"ties": true`, until you answer it.
 - **Never send** `evidence`, `token`, `socket`, `credential` or `authority`
   anywhere, or `proof` outside `creator_register`. phux refuses the message.
+- **Events are for what happens now and then.** Beyond 400 `block_event` at once
+  and 400 a second, phux reads your line more slowly: answers wait too.
 - **One end per run**, and nothing about the run after it.
 - **An outcome** is `{"exited":{"code":0}}`, `{"signaled":{"signal":9}}` or
   `{"finished":{"ok":true}}`.
@@ -690,10 +712,8 @@ The exact JSON of each is in the
 
 - **Counting records from 0.** The first is 1.
 - **Reconnecting after `creator_replaced`.** Someone started a second copy with
-  your proof. If both come back by themselves, they throw each other out
-  forever.
-- **A new `external` on every reconnect.** Each is another block, and phux
-  keeps every id.
+  your proof. If both come back by themselves, neither ever stays.
+- **A new `external` on every reconnect.** Each is another block, kept forever.
 - **Trusting a name.** `"principal": "owner"` with other evidence than `issued`
   is somebody saying so.
 - **Asking again after a lost answer** under a new `operation`. Then it happens
@@ -701,8 +721,11 @@ The exact JSON of each is in the
 
 ## Test yours
 
+A line longer than the `line` in `limits` ends the connection.
+At most 32 programs are connected at once. Another one is refused at its first
+byte: when you can't write, read what phux said before you give up.
+
 `phux-creator-kit` runs 32 checks against any creator, also one that is a
-program of its own. It cuts the connection after every message, repeats what
-phux may repeat and tries what strangers may try. See
-[its own stand-ins](../crates/phux-creator-kit/src/stand_in/) for two small
-creators that pass.
+program of its own. It cuts the connection after every message and tries what
+strangers may try. Two small ones that pass are
+[its stand-ins](../crates/phux-creator-kit/src/stand_in/).

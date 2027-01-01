@@ -18,10 +18,7 @@ rules are checked by tests, named beside them.
   `tool_text_uses_the_tab_and_pane_vocabulary` (MCP tools),
   `registry_text_uses_the_tab_and_pane_vocabulary` (actions), and the
   `words` gate of `just docs-check` (start, connect, customize and automate
-  pages, plus the Rune README). Rune's copy also has
-  `rune_speaks_plainly_and_in_phux_words`
-  (`clients/rune/tests/policy/copy.rs`), which says **host**, not machine,
-  and excludes server jargon (receipt, epoch, incarnation). The `jargon`
+  pages, plus the phone client's README). The `jargon`
   gate keeps start and connect pages free of internal terms; author pages
   opt out with `audience: authors`.
 - Typed syntax keeps its spelling in a code span: `group:ID`, `select-tab`,

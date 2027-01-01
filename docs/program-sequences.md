@@ -44,6 +44,11 @@ without a title, outranks it, and lasts until `phux agent answer` answers it,
 the pane's agent record moves to `working`/`done`/`unknown` or clears, or the
 pane closes; prefer the title when possible.
 
+The answer to a title is typed only if a known agent set it,
+and that same process still has the terminal and reads keys. Any other program
+asks with [`phux ask --wait`](./building.md#read-and-answer-asks) and reads the
+answer itself.
+
 ## Shell integration (OSC 133)
 
 | Mark | phux does |
@@ -84,6 +89,12 @@ primary selection exists) is answered. The controlling client sends
 pane only, from a client allowed to type there, and audits `clipboard.read`
 without the text ([Security](./security.md)). Peers without `CLIPBOARD_READ`
 never answer.
+
+`phux clipboard` prints no sequence. It asks the client that has
+the pane in front, by its own request (`host.clipboard_copy` and
+`host.clipboard_paste`), which works for a block of any kind and tells the
+program what became of it. The same two settings decide. A question whose
+program has ended stays until it is answered, and the answer goes nowhere.
 
 ## Working folder (OSC 7)
 
@@ -132,10 +143,14 @@ window-focus changes.
 | `OSC 7501 ; ? ST` | [Feature detection](./program-protocol.md#feature-detection) |
 | `CSI c` | `CSI ? ... c` |
 | `CSI > q` | `libghostty`; do not detect phux by this. |
-| `OSC 10 ; ? ST`, `OSC 11 ; ? ST` | User's terminal colours as last seen |
+| `OSC 10 ; ? ST`, `OSC 11 ; ? ST` | Colours of the terminal or app that used the pane last |
+| `CSI ? 996 n` | `CSI ? 997 ; 1 n` on a dark background, `; 2 n` on a light one |
 | `CSI 14 t`, `CSI 16 t`, `CSI 18 t` | Pane size; cell size 8x16 when unknown |
 
-Not answered: `CSI 21 t`, ENQ, `CSI ? 996 n`. OSC 52 reads follow
+After `CSI ? 2031 h`, a pane gets `CSI ? 997 ; 1 n` or `; 2 n` when those
+colours change.
+
+Not answered: `CSI 21 t`, ENQ. OSC 52 reads follow
 [Clipboard](#clipboard-osc-52).
 
 ## The agent record
@@ -161,17 +176,22 @@ The first available source wins:
    MCP `phux_agent_set`.
 2. A live agent session fed by `phux agent emit`.
 3. [OSC 7501 program status](./program-protocol.md#how-phux-shows-program-status).
-4. Hook reports from `phux agent report-state`.
+4. Hook reports from `phux agent report-state`. `blocked` and `done` stand until the
+   next report, an answer or typing in the pane, the end of the program, or a
+   screen that a rule knows. A busy title or progress hides that screen. It ends
+   `done`; it ends `blocked` only once someone clicked or a program typed there,
+   or if there was none for three seconds. An idle progress ends neither.
 5. Foreground program and screen matched against agent rules.
 
 ### Commands a program can run
 
-Target your own pane, `@$PHUX_TERMINAL_ID`; no target means the focused pane,
-often someone else's.
+No target, or `.`, is your own pane; outside every pane it is the focused one.
+Up to 0.191 it was always the focused pane, so a key binding that relied on
+that now has to name the pane.
 
 ```sh
-phux agent set --name deploy --kind terraform --state working "@$PHUX_TERMINAL_ID"
-phux agent clear "@$PHUX_TERMINAL_ID"
+phux agent set --name deploy --kind terraform --state working
+phux agent clear
 ```
 
 - `set` replaces the whole record (last writer wins) but keeps `kind` when

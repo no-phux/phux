@@ -24,12 +24,12 @@ main commits ──► Release Please draft PR ──► ready + pr-ready-ci
 
 | Product | Tag | Workflow |
 | ------- | --- | -------- |
-| `phux` + `phux-mcp` (macOS arm64, Linux x86_64 and arm64), `phux Server.app`, SBOMs, `.deb`/`.rpm`, design-token CSS | `vX.Y.Z` | `release.yml` → `build-cli.yml`, `packages.yml` |
-| mobile FFI (xcframework, Android), [ends with 2.0](./embedding.md#the-swift-and-kotlin-library-is-ending) | attached to `vX.Y.Z` | `ffi-xcframework.yml`, `ffi-android.yml` |
+| `phux` (macOS arm64, Linux x86_64 and arm64), `phux Server.app`, SBOM, `.deb`/`.rpm`, design-token CSS | `vX.Y.Z` | `release.yml` → `build-cli.yml`, `packages.yml` |
 | `@phux/pi`, `@phux/opencode`, `@phux/omp` on npm; Claude and Grok plugins | `<component>-vX.Y.Z` | `agent-integration-release.yml` |
 | `phux-protocol` on crates.io | `vX.Y.Z` | `just publish-protocol`, by hand |
-| The desktop app (code name Rune) and its feed `rune.json` | `rune-vX.Y.Z` | `rune-client.yml` → `rune-build.yml` |
-| `next` and `blood` prereleases | moving `next` and `blood` tags | `next.yml` |
+| The desktop app (code name Rune) and its feed `rune.json` | `rune-vX.Y.Z` | built from `main` |
+| Phux Blood, the desktop app | `vX.Y.Z`, beside `phux` | `release.yml` → `desk-build.yml` |
+| `next` and `blood` prereleases | moving `next` and `blood` tags | `next.yml`, `blood.yml` |
 | channel manifests `stable.json`, `next.json`, `blood.json`, `lts.json` (each `.minisig`) | the `channels` release | `bun tools/main.ts release-manifest` |
 
 Linux CLI builds link glibc 2.35 (an `ubuntu:22.04` container). Only CLI
@@ -77,16 +77,16 @@ a successful upload to one does not establish availability on the other.
    moved under it, and after three hours of refused checks or a red `main`,
    with a failed run. `train-alert.yml` opens an issue for any failed run of
    a release workflow. `PHUX_AUTO_RELEASE=false` stops it.
-3. `release.yml` runs on `ci` and `rune-macos` completions on `main`, daily,
+3. `release.yml` runs on `ci`, `blood` and `rune-macos` completions on `main`, daily,
    and by dispatch. A draft ships only when its exact SHA has a green `main`
-   push `ci` and a full native receipt
+   push `ci` and `blood`, and a full native receipt
    ([native qualification](./ci.md#native-apple-qualification)). It builds
    from the tag with the harness on `main`, so an infrastructure fix applies
    to an older tag on the next run. A CLI release needs all three targets and
-   both CycloneDX SBOMs (`phux`, `phux-mcp`) or it stays a draft.
+   the CycloneDX SBOM or it stays a draft.
 4. It signs the checksums, publishes, rebuilds `stable.json`, runs
-   `packages.yml`, publishes integrations, dispatches the mobile FFI builds
-   and the website rebuild, nudges Homebrew, and reports the release to Linear.
+   `packages.yml`, publishes integrations, dispatches the website rebuild,
+   nudges Homebrew, and reports the release to Linear.
 
 ## Next
 
@@ -96,12 +96,19 @@ when its inputs changed since the commit `next.json` names.
 
 ## Blood
 
-`blood` is `next` for the `BLOOD` branch, phux on the
-[Blood](https://github.com/anomalyco/blood) terminal engine, until that branch
-merges. It is the same workflow run on `BLOOD`: its newest commit whose `blood`
-run is green, built by that branch's own scripts, recorded in `blood.json`.
-GitHub runs schedules from `main` only, so `next.yml` there starts both. By
-hand: `gh workflow run next.yml --ref BLOOD`.
+`blood` is every push to `main`, hours before `next`. The push starts
+`blood.yml`, which builds the archives beside the tests and publishes them to
+`blood.json` when phux's own tests are green. The desktop app follows when it
+changed. What else `ci.yml` tries goes on after that, and opens an issue when it
+fails. A run leaves out what the change cannot affect. `next` and `blood` are
+built without LTO; stable takes the time for it.
+
+`next.yml` starts all of `blood.yml` every four hours, with Blood's newest
+compiler. When everything passes with that one, a pull request moves the pin.
+By hand: `gh workflow run blood.yml --ref main`.
+
+Builds of the former `BLOOD` branch count as older than all of `main`'s
+(`isEarlier` in [`git.ts`](../tools/src/lib/git.ts)), so the channel goes on from them.
 
 ## LTS
 
@@ -163,45 +170,9 @@ key before newly signed packages install.
 
 ## The desktop app (Rune)
 
-Rune skips Release Please. Every two hours `rune-auto-release.yml` opens a
-draft patch bump when feat, fix or perf commits touched `clients/rune`, marks
-it ready once, and arms auto-merge through the same `pr-ready-ci` gate; then
-it tags the merged bump once `ci-green` passes
-(`cargo xtask release` in `clients/rune`). The bump also puts each of those
-changes on top of `clients/rune/news.json`, the notes behind the bell's
-What's new panel; edit a title there in the bump PR to polish it.
-A bump the gate still refuses three hours after it was cut is rebuilt on
-`main` by the next run of the train, which fails once to report it; edits made
-in that PR are lost. `RUNE_AUTO_RELEASE=false` stops it; merge your own bump
-to ship hand-written notes. Clients read only `X.Y.Z` and `X.Y.Z-alpha.N`
-versions.
-
-By hand:
-
-1. On a branch, set `version` in `clients/rune/Cargo.toml`, run
-   `cargo update --workspace` in `clients/rune`, and rewrite
-   `clients/rune/RELEASE_NOTES.md`, starting with
-   `**Phux app VERSION**` (the feed check requires it), and add the bell's
-   notes to the top of `clients/rune/news.json`. Merge it.
-2. Once `bun tools/main.ts ci-green <sha>` passes, push `rune-vVERSION`.
-3. `rune-client.yml` refuses a tag that clients cannot read, disagrees with
-   `Cargo.toml` or the notes, or fails `ci-green`; a refused tag costs its
-   number, unless `ci` or `rune-macos` was still running on the commit:
-   then rerun the job. Because `ci-green` already proved exact-SHA full Apple
-   qualification, `rune-client.yml` builds desktop hosts only (`ios: false`),
-   packages, signs, notarizes, and launches the final archive against a
-   same-source server (`cargo xtask qualify`). The feed moves last; rerunning
-   an older tag leaves it alone.
-
-**Floors.** Linux archives need glibc 2.39 (the `ubuntu-24.04` build host).
-macOS needs 14.0 (`LSMinimumSystemVersion`); qualification fails if the
-binary's Mach-O floor rises above it.
-
-### A bad Rune release
-
-Clients refuse older versions, so the way out is forward: put the last good
-feed back, say so on the bad release, and ship a higher version. The steps
-are in [the bad Rune release runbook](./runbooks/bad-rune-release.md).
+The older desktop app is built and tagged from `main` alone; its source, its
+release train and its packaging are not on this branch. For a bad build, follow [the bad Rune release
+runbook](./runbooks/bad-rune-release.md) from a checkout of `main`.
 
 ## Doing things by hand
 
@@ -211,7 +182,6 @@ gh workflow run release.yml -f tag=<tag>   # finish a stuck draft (no tag: all r
 just release-drift                         # list stuck drafts and releases
 gh workflow run next.yml
 gh workflow run agent-integration-release.yml -f tag=<tag> -f dry_run=true
-gh workflow run ffi-xcframework.yml -f tag=vX.Y.Z
 ```
 
 ## Versioning

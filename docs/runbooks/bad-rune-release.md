@@ -12,7 +12,7 @@ still ship.
 
 1. **Stop it spreading.** Put the last good feed back first, so clients that
    have not taken the bad version stop being offered it. Run from a checkout
-   with the release tags fetched (`git fetch --tags`):
+   of `main` with the release tags fetched (`git fetch --tags`):
 
    ```sh
    good=0.1.N

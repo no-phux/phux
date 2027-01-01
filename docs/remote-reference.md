@@ -29,8 +29,9 @@ Rerun it to repair the connection.
 - Add `--install` to install or update phux. A running server keeps its panes.
 - If SSH can't find phux, pass `--remote-phux /opt/homebrew/bin/phux` with
   the actual path. phux remembers it.
-- If the port is busy, choose another with `--quic-port`. To save a second
-  endpoint, `phux host add mini:9788` creates `mini-9788` alongside `mini`.
+- If another program there has the port, phux takes the next free one, up to
+  8797. Choose one yourself with `--quic-port`. To save a second endpoint,
+  `phux host add mini:9788` creates `mini-9788` alongside `mini`.
 
 [All host options](./reference/cli.md#phux-host-add)
 
@@ -82,13 +83,12 @@ phux download --remote mini /absolute/path/to/notes.md ./returned.md
 
 Under `paired`, only the default profile auto-listens on its detected private address (Tailscale or `PHUX_OVERLAY_ADDRS`): TCP 8787 (WSS), UDP 8788 (QUIC). Configuring one transport leaves the other automatic; `PHUX_NO_AUTO_LISTEN` limits listening to configured listeners. Lockout: [machine policy](./machine-policy.md).
 
-At pairing the client pins the server's certificate authority and checks it every connection; a token alone grants nothing. `phux host add` certificates last 90 days; `phux doctor` warns two weeks before expiry; `phux host renew mini` renews.
+At pairing the client pins the server's certificate authority and checks it every connection; a token alone grants nothing. `phux host add` certificates last 90 days; `phux doctor` warns two weeks before expiry; `phux host renew mini` renews, with [the rights it had](./security.md#scopes). Who came by a link asks for a new one.
 
-Three `paired` exceptions:
+Two `paired` exceptions:
 
 - [Organization-managed credentials](./security.md#managed-by-an-organization): registered certificate, no pairing token.
 - [Tailnet owner access](./config.md#tailnet-owner-devices): your own Tailscale devices connect over QUIC without either.
-- [Share links](#sharing-a-session-read-only): a browser watches one session over WSS with the link's token alone.
 
 Network connections (including relay hops) use the post-quantum key exchange X25519MLKEM768 and nothing else. A client, server or self-hosted relay without it cannot connect: update phux there, and open shared sessions in a current browser.
 
@@ -116,19 +116,150 @@ On the `next` channel; not in a numbered release yet.
 
 `phux pair --confirm` stops a copied link from pairing silently. When a device opens the link, `phux pair` shows a six-digit code made from the link's ticket and the device's own key, and asks whether the device shows the same one; an enrolling computer prints it during `phux host add`, and the phux phone app shows it on its pairing screen. Nothing pairs and the link's token does not work until you answer yes; no, or no answer within 45 seconds, refuses the device and spends the link. From another terminal, `phux pair confirm CODE` or `phux pair reject CODE` answers. The server must run a phux that knows `--confirm` (`phux upgrade` first): an older one refuses every enrollment ticket until the confirm ticket is cleaned out a day later.
 
-## Sharing a session read-only
-
-On the `next` channel; not in a numbered release yet.
-
-`phux share link` prints a link anyone can open in a browser to watch one session live, with nothing to install:
+### Inviting somebody to one block
 
 ```sh
-phux share link api --ttl 30m    # default 1h, at most 1d
-phux pair ls                     # the link is listed with your credentials
-phux pair revoke ID              # ends it now, open views included
+phux pair --only plan --may type --as Ana
 ```
 
-The viewer cannot type, paste, resize, take input, kill, open another session, forward a port, or read a file; the server refuses each, whatever the page sends. The link follows the session through a rename and dies at expiry or on revoke; the server keeps only its SHA-256 hash, in the owner-only token store. It needs a WebSocket listener (`[policy] mode = "paired"`), and the browser must trust that listener's certificate (`--host` names the address browsers dial). **The link is a secret**: anyone holding it can watch until it ends. [Security](./security.md#share-links) has the details.
+The link lets one person see the block `plan`, and with `--may type` also type
+into it. They get nothing else of this computer. Without `--may` they only look.
+
+- It works once, for ten minutes. Who paired with it stays for a year, or as
+  long as `--expires` says.
+- Others read them as `Ana (guest)`.
+- They don't answer questions that the block asks, and approve nothing.
+- They do read the name of the session that the block is in.
+- `phux pair ls` lists them, and `phux pair revoke t-ID` ends one at once. All
+  of a block end when it is closed for good.
+
+Somebody who has no phux gets a link for a browser:
+
+```sh
+phux pair --only plan --as Ana --browser --host box.tail12.ts.net:443
+```
+
+- It opens once, within ten minutes, in one tab. They can come back in that tab for a
+  day at most, or as long as `--expires` says.
+- With `--may type` whoever has the link runs commands as you, so phux asks you first
+  (`--yes` says it beforehand). In a phux pane it makes no such link. Into a chat they
+  only write, so there it does not ask.
+- On a computer that an organization manages they only look
+  ([Guests in a browser](./security.md#guests-in-a-browser)).
+
+A phux 2.0 from before guests, as after `phux update --rollback`, still lets in who
+has paired, and neither lists them in `phux pair ls` nor ends them with their
+block. `phux workload list` shows them there and `phux workload revoke` ends them.
+A link that nobody used yet does not work there.
+
+Whoever may type into a terminal has your shell, and whoever may type into a web
+page reaches [what this computer reaches](./authority.md#a-page-reaches-the-network).
+
+### Letting another computer start one command
+
+You choose the command and leave it in a block. The other computer gets a key
+that starts this block and shows how it went, and nothing else:
+
+```sh
+# here
+phux spawn --retain -c ~/src/api -- make nightly       # prints its id, such as @7
+phux pair --only @7 --may start --as nightly           # a link, good once
+
+# there
+phux host add box --code LINK
+phux relaunch box/@7
+phux resource wait box/@7
+phux snapshot box/@7
+```
+
+- `phux pair` shows with the link what it starts: the command, its folder and the
+  names of its variables, or the whole address of a page. `--json` has it in
+  `only.runs`: `whole` is for you alone, and everyone in the session may read
+  `note`, where `…` stands for what was left out. Read it before you hand the
+  link on. An address of more than 4096 bytes is too long for that and gets no
+  link.
+- The key can't bring a command, a folder or variables of its own, type, or see
+  another block. It lasts 30 days, or as long as `--expires` says.
+- While somebody has such a key, or a link for one, only you change what the
+  block runs, at a terminal outside of phux. Each run begins in the folder that
+  you chose, not where the last one ended.
+- The command can still read what it finds there. A script in a folder that
+  others write to is theirs to change.
+- A script that may ask twice says after which run: `phux relaunch --json
+  --after 3 box/@7` starts it only if run 3 was the last. `--json` prints the
+  `run` it started.
+- `phux pair revoke t-ID` ends the key at once.
+
+Between your own computers you need none of this: `phux host add` lets each do
+everything on the other.
+
+## Share links
+
+Let somebody watch in a browser, with nothing to install:
+
+```sh
+phux share link api --ttl 30m    # a session, a block or a share; default 1h, at most 1d
+phux pair ls                     # it is listed with your credentials
+phux pair revoke ID              # ends it now, open views too
+```
+
+They see that and nothing else, and can't type or change anything. When a session
+and a block have the same name, give the number of the block. Make a link on the
+computer that it leads to.
+
+The server has to listen for browsers (`[policy] mode = "paired"`), and to show them
+[a certificate that they trust](#a-certificate-that-browsers-trust). `phux share link`
+tries that as a browser would, and says so when the link does not open.
+
+**The link is a secret.** [Security](./security.md#share-links) says what it opens.
+
+### A certificate that browsers trust
+
+A browser opens only an address whose certificate it trusts, and the one that phux makes
+for itself is none. This holds for every link that opens in a browser: a share link, a
+guest's, an invitation to a chat. Give phux a second one, just for browsers:
+
+```toml
+[browser]
+certificate = "tailscale"
+```
+
+Then run `phux upgrade`, which keeps your panes. Tailscale gets the certificate and renews
+it, and phux keeps no copy on the disk. People on your tailnet can open links then.
+
+- **The names of your computer and tailnet become public, for good.** Every such
+  certificate is written into public logs. Nothing asks for one before you set this.
+- HTTPS has to be on for the tailnet, in [its DNS settings](https://login.tailscale.com/admin/dns).
+- On Linux, Tailscale gives it only to its operator: `sudo tailscale set --operator=$USER`.
+  That also lets your programs change Tailscale's settings.
+
+Any other certificate works too: from Let's Encrypt for a domain of yours, or from your
+company, for browsers that trust its authority. Whatever renews the files, phux takes the
+new ones within a minute. The key may not be readable by everybody.
+
+```toml
+[browser]
+certificate = "/home/ana/certs/box.pem"   # the whole chain
+key = "/home/ana/certs/box.key"
+```
+
+Name the address in the link then: `phux share link api --host box.example.com:8787`.
+`phux doctor` says what is wrong with a certificate that does not come.
+
+Paired devices notice nothing. phux shows this certificate only to a program that asks for
+its name and offers `http/1.1`, as browsers do, and asks that one for no certificate of its
+own. So it comes in only with a link. A proxy that identifies itself to phux with a
+certificate has to dial another name.
+
+**Something in front** does as well, such as a web server with a domain, or on a tailnet:
+
+```sh
+tailscale serve --bg --https=443 https+insecure://localhost:PORT   # the port of phux
+phux share link api --host COMPUTER.TAILNET.ts.net:443
+```
+
+It must not pass others on to a listener on `127.0.0.1`: phux takes whoever comes there
+for you, and asks for no link.
 
 ## Relays
 
@@ -206,83 +337,20 @@ once a minute. Everything on the satellite keeps running meanwhile.
 
 | Join | Grants |
 | --- | --- |
-| full | Hub controls satellite terminals; mail, claims and shares are shared. |
+| full | Hub controls satellite terminals; mail and claims are shared. |
 | `--mail-only` | Mail and claims only. No terminal access; the satellite is not registered on the hub. |
-| `--share-only` | Only `phux-share/1`: no hub `inbound://` entry, hub enrolls a share credential, satellite doesn't dial hub, neither side reaches a terminal. `--access ro`/`rw` (default `rw`) sets grant duration: one hour default, twelve max; `--no-expiry` keeps a named machine until revoked. |
 
-A full join writes `link = "full"` on the hub's satellite entry: implicit read-write on every `[[share.entries]]` folder, narrowed by `joined` (`rw`/`ro`/`none`) and `exclude`, but no owner rights (creating shares, changing config, minting grants). Mail-only satellites are unregistered; a missing/unreadable marker grants no share. A new `[[share.entries]]` folder is read-write for every full-joined machine; `enabled = false` or no entries exposes nothing.
-
-The hub must run `paired`; the satellite may stay `local`. Share keys and full joins dial `phux-share/1`; `Command::Share` is owner/local only. Remote share commands: [Shares](./share.md). A satellite credential opens no hub terminal; cut one off with `phux workload revoke` (hub) plus `phux host rm`. Share credentials are refused on terminal, satellite, and coordination channels.
+The hub must run `paired`; the satellite may stay `local`. A satellite credential opens no hub terminal; cut one off with `phux workload revoke` (hub) plus `phux host rm`.
 
 ### Mail across a hub
 
 On a joined satellite, `phux mail`, `phux claim`, and MCP mail/claim tools use the hub's store, sharing mail and claims ([mail and path claims](./agent-reference.md#mail-and-path-claims)). Address as at home: in box `min-api`, hub `@749` is `hub/@749`; on the hub, box `@3` is `min-api/@3`.
 
-Hub files satellite work under its name. A satellite writes any address, lists every claim, but cannot read, take, or acknowledge hub mail or renew/release claims. An unreachable hub fails the command; never fall back locally. `phux host add --role satellite` keeps its own mail. Claims compare paths as written, so another mount path doesn't conflict with the hub.
+Hub files satellite work under its name. A satellite writes any address, lists every claim, but cannot read, take, or acknowledge hub mail or renew/release claims. An unreachable hub fails the command; never fall back locally. A machine linked with `phux host add --role satellite` keeps its own mail: `mail send` to it, or to any machine that has not joined, exits 1 with `mail_not_joined` and sends nothing. Claims compare paths as written, so another mount path doesn't conflict with the hub.
 
 ### Minimal boxes
 
 [Minimal](https://minimal.dev) boxes join a hub as satellites through [`integrations/minimal`](../integrations/minimal/README.md), a script over `phux host ticket` and `phux host join`.
-
-## Signed fleet reports
-
-Use `phux fleet` to share counts without terminal login. Each leaf counts structured agent records in local terminals visible to its credential. No usable record is `unknown`; multiple conversations count once. `done` is reported state, not success proof. The collector never reads screens. On a hub, initial inventory queries linked machines but counts only local terminals; collect at each origin (five-second local timeout).
-
-### Set up a reporting policy
-
-Each reporting machine needs a private directory outside source control, readable only by the trusted reporting account. Keep signing keys from agents and untrusted processes, including same-user ones. Generate separate keys per reporter and parent:
-
-```sh
-phux fleet keygen --key node.key
-```
-
-Creates an owner-only file, printing the public key as JSON. Distribute public keys through authenticated admin channels. On the verifier, protect `policy.json` from sender edits. Replace the example pin with 64 hex chars from `public_key`:
-
-```json
-{
-  "max_age_seconds": 3600,
-  "children": [
-    {"source": "lab-a", "public_key": "REPLACE_WITH_VERIFIED_PUBLIC_KEY"}
-  ]
-}
-```
-
-Pick a fresh 128-bit challenge each collection (e.g. `openssl rand -hex 16`); distribute its 32-digit hex as `ROUND`. Check against your original value; never copy a round ID from reports.
-
-```sh
-# At the origin
-phux fleet report --source lab-a --key node.key --round "$ROUND" > lab-a.ndjson
-
-# receiving site, no server
-phux fleet verify --policy policy.json --round "$ROUND" < lab-a.ndjson
-```
-
-For larger fleets, concatenate signed lines from disjoint children. Each parent verifies direct children and signs one aggregate with its key; the next level pins that parent's key. With both labs in the campus policy:
-
-```sh
-cat lab-a.ndjson lab-b.ndjson |
-  phux fleet combine --source campus --key campus.key \
-    --policy campus.json --round "$ROUND" > campus.ndjson
-phux fleet verify --policy regions.json --round "$ROUND" < campus.ndjson
-```
-
-`verify` emits a local result, including missing/degraded direct children. Forward only `report`/`combine` output; preserve the final newline. Policy files max 1 MiB; input lines max 4096 bytes. Set deadlines and close stdin to finish.
-
-- **0:** all expected sources present, no reported degradation.
-- **1:** usable partial output: missing source, partial child coverage, or degraded origin read.
-- **2:** no usable total: empty or malformed input, conflicting pins, duplicate or unknown sources, bad signatures, overflow, expired data, or a future timestamp.
-
-### Trust and offline transfer
-
-Each Ed25519 signature covers version, source, round, observation time range, leaf count, partial flag and counts. A parent keeps oldest and newest times. Synchronize clocks; max age should include approved transfer delays. Checks are stateless, so record completed rounds externally if each may be consumed once.
-
-The parent attests to its subtree; a compromised parent can lie. Pin only signers trusted for their whole reported scope. Keep branches disjoint, or aliases/credentials for one inventory double count. Remove or replace a pin locally to revoke/rotate it. Use separate policies and keys per trust domain.
-
-Signatures give integrity, not confidentiality; counts, source names and timestamps may be sensitive. Transfer only over approved encrypted channels or controlled offline media, with inspection and retention rules. Verification needs no remote service. A report grants no authority to launch, approve, interrupt or attach; use separate scoped origin credentials. Avoid reverse joins across trust domains.
-
-## Signed work assignments
-
-[Issue, admit and recover signed work](./fleet-assignments.md) with a separate signing key and a launch policy controlled by the destination.
 
 ## Managing credentials
 
@@ -295,31 +363,8 @@ phux workload revoke sha256:...
 phux host renew mini
 ```
 
-Revoking refuses new connections and closes admitted live ones without restart, but keeps pane programs running. `phux host rm` only forgets a machine locally; it revokes nothing. [File locations](./reference/files.md) lists every credential file.
+Revoking refuses new connections and closes admitted live ones without restart, but keeps pane programs running. `phux host rm` only forgets a machine locally; it revokes nothing. If a renewal had broken off, it prints the command that ends the new key there. [File locations](./reference/files.md) lists every credential file.
 
 ## Troubleshooting
 
-`phux doctor` on the server checks listener, certificate, and advertised address reachability.
-
-- **`could not install phux`**: release builds cover Apple silicon macOS and glibc Linux (x86_64, arm64). Run the host's install script for output.
-- **`Host key verification failed`**: verify the fingerprint before [accepting a changed key](./ssh.md#when-the-host-key-changes).
-- **`no answer within 5s; is UDP filtered?`**: check `phux host ls` for an SSH route; verify server address, listener and UDP policy (default 8788). If blocked, use SSH or a relay.
-- **Token revoked or certificate authority changed**: rerun `phux host add NAME`.
-- **`incompatible protocol`**: releases too far apart; follow [Versions](./troubleshooting.md#versions) remotely.
-- **Older remote server, same protocol major**: `ssh HOST phux update`, then `ssh HOST phux upgrade`; panes survive.
-- **A paired phone can't close sessions, or organize panes**: it predates those permissions; on the server run `phux workload repair-paired sha256:ID` (from `phux workload list`), then reconnect.
-
-### Other VPNs and odd routes
-
-**A VPN other than Tailscale.** Set `PHUX_OVERLAY_ADDRS` to this machine's VPN address, replacing Tailscale discovery; an empty or invalid list disables it. Example: default profile with [`paired` mode and automatic listeners](#who-can-connect).
-
-With a `phux service install` unit, run `systemctl --user edit phux.service` and add `Environment=PHUX_OVERLAY_ADDRS=100.92.1.7` under `[Service]` (use your address both places). **Save your work: restarting ends running jobs.** From outside phux:
-
-```sh
-phux server restart
-PHUX_OVERLAY_ADDRS=100.92.1.7 phux pair
-```
-
-**A paired device keeps reconnecting.** `remote-replies` in `phux doctor` means this machine has no route back. Check `route -n get ADDR` (macOS) or `ip route get ADDR` (Linux) and fix it.
-
-**A phone will not pair.** It must share the link's network with one VPN or DNS profile active. On iOS, allow Local Network; otherwise use a [relay](#relays).
+[When remote access does not work](./remote-troubleshooting.md) has the usual errors, other VPNs and phones that will not pair.

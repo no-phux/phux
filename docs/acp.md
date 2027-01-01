@@ -7,6 +7,9 @@ order: 3
 
 Run an agent on the server and send prompts, interrupts and permission answers through the Agent Client Protocol (ACP).
 
+A phux 2.0 server does not do this yet: leave out `--acp`, and the agent gets a
+terminal.
+
 ```sh
 phux new --json -s work            # launch needs an existing session
 phux launch opencode --acp --session work --json
@@ -90,46 +93,14 @@ request. Reread the log, check what the agent did, and decide with a person.
 phux agent questions @9
 ```
 
-Answer with the whole `reference` the question returned and the option id a
-person chose (never its label), plus a fresh nonzero 64-bit `operation_id` as
-a decimal string:
-
-```sh
-answer=$(jq -n --argjson q "$reference" --arg op "$operation_id" \
-  '{question: $q, operation_id: $op, response: {option_id: "deny-once"}}')
-phux agent respond-question --request-json "$answer"
-phux agent question-receipt --question-json "$reference" --operation-id "$operation_id"
-```
-
-After a lost reply, `question-receipt` is the read-only lookup. No retained
-receipt means `unknown`, not "nothing happened"; do not resend. Responses
-still need observe and input authority and respect the input lease. Treat
-question text as untrusted agent content. PTY ask markers on an ordinary
-pane are advisory and never become a structured response.
+`phux agent answer --id ID --revision N --choice N TARGET` answers it. Treat the text of a
+question as untrusted: an agent wrote it.
 
 ## Restoring a conversation
 
 Only an agent that can load a previous session restores. An archive keeps
 its launch command, so read it before restoring
 ([restore](./organization.md#restore-and-executable-authority)).
-
-## Chief of staff
-
-In the macOS desktop app, tapping the right <kbd>⌘</kbd> alone opens a
-composer for one ACP agent, the chief. <kbd>Return</kbd> sends the draft as
-one typed prompt; it never types into a terminal or reads a screen.
-<kbd>Esc</kbd> hides it and keeps the draft. A dictation app that records
-while you hold the key pastes into it as you release.
-
-```sh
-phux new --json -s chief
-phux launch opencode --acp --session chief
-```
-
-The chief is the ACP agent in the session named by `[rune] chief` (`chief` by
-default, `none` disables; [config](./desktop-settings.md)), and can reach only
-agents in that session. A send shows **Queued** and clears the draft; a
-refusal or unknown outcome keeps the draft and says why, with no resend.
 
 ## Native agent wire
 
