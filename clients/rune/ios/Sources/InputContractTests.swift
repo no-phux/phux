@@ -71,8 +71,9 @@ enum InputContractTests {
         try hardwareRouting()
         try directionalSelection()
         try dismissal()
+        try resumption()
         return ["field-editing", "rejected-edit", "composition-revision", "raw-composition", "raw-return",
-                "raw-replacement", "raw-cursor", "hardware-routing", "directional-selection", "dismissal"]
+                "raw-replacement", "raw-cursor", "hardware-routing", "directional-selection", "dismissal", "resumption"]
     }
 
     private static func fieldEditing() throws {
@@ -270,6 +271,59 @@ enum InputContractTests {
         f.snapshot["token"] = UInt64(8)
         try f.synchronize()
         try require(f.input.context?.token == 8, "A new owner must be able to request input")
+    }
+
+    /// The app stops being active and is back, with a new token as the keyboard gives one.
+    private static func resumption() throws {
+        let caret = NSRange(location: 1, length: 0)
+        func isBare(_ input: PhoneInput) -> Bool { input.text == PhoneInput.rawDocument && input.selectedRange == caret }
+        func resume(_ f: Fixture) throws {
+            try require(f.input.context == nil, "An inactive app must forget whose document it is")
+            f.snapshot["token"] = UInt64(8)
+            try f.synchronize()
+            try require(f.input.context?.token == 8, "The app is back without an owner for its input")
+        }
+        func pane() throws -> Fixture { try Fixture(kind: "terminal", text: "", anchor: 0, focus: 0) }
+
+        let same = try pane()
+        let writes = same.input.documentWrites
+        same.input.suspend()
+        same.input.insertText("unsent")
+        try require(same.operations.isEmpty, "An inactive app sent something: \(same.sent)")
+        try resume(same)
+        try require(same.input.documentWrites == writes, "A resume where nothing changed gave UIKit a text or a selection")
+        try require(isBare(same.input), "A pane's caret must still be between the sentinels")
+        same.input.insertText("ls")
+        same.input.insertText("\n")
+        same.input.deleteBackward()
+        try require(same.sent == ["text ls", "key Enter", "key Backspace"], "Typing after a resume went wrong: \(same.sent)")
+
+        // UIKit itself changes the document meanwhile.
+        let changed = try pane()
+        changed.input.suspend()
+        changed.input.text = "dictated"
+        changed.input.textViewDidChange(changed.input)
+        try require(changed.operations.isEmpty, "An inactive app sent a change: \(changed.sent)")
+        try resume(changed)
+        try require(isBare(changed.input) && changed.operations.isEmpty, "A document that changed meanwhile was not put right")
+
+        let composing = try pane()
+        composing.input.setMarkedText("日本", selectedRange: NSRange(location: 2, length: 0))
+        composing.input.suspend()
+        try require(composing.input.markedTextRange == nil && isBare(composing.input), "An inactive app must end a composition")
+        try resume(composing)
+        composing.input.insertText("x")
+        try require(composing.sent.last == "text x" && !composing.sent.contains("text 日本"),
+                    "A composition that was ended came back: \(composing.sent)")
+
+        let field = try Fixture()
+        field.input.suspend()
+        try require(field.input.text.isEmpty, "An inactive app must not keep a field's text")
+        try resume(field)
+        try require(field.input.text == "abc", "A field's text must be back with its owner")
+        field.input.textViewDidEndEditing(field.input)
+        field.input.suspend()
+        try require(field.input.text.isEmpty, "The text of a field that was put away must go too")
     }
 }
 #endif
