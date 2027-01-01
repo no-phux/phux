@@ -265,11 +265,18 @@ export function packagesOf(paths: readonly string[], all = packages()): readonly
   return [...new Set(found)].toSorted();
 }
 
+/** Those of them that have tests: Blood calls it a failure when there is nothing to run. */
+export function testedOf(paths: readonly string[]): readonly string[] {
+  const files = git(["grep", "-lE", "--untracked", "^test ", "--", "blood"]).split("\n");
+  const tested = packagesOf(files);
+  return packagesOf(paths).filter((name) => tested.includes(name));
+}
+
 /** Runs Blood's own tests of the packages NAMES, or of those that differ from main. */
 export function test(names: readonly string[]): number {
   const unknown = names.find((name) => !packages().includes(name));
   if (unknown !== undefined) throw new UsageError(`there is no package blood/${unknown}`);
-  const chosen = names.length > 0 ? names : packagesOf(workingChanges(mainBase()));
+  const chosen = names.length > 0 ? names : testedOf(workingChanges(mainBase()));
   sources();
   const program = blood();
   const failed = chosen.filter((name) => {

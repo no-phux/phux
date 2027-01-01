@@ -2,7 +2,7 @@
 import { Failure } from "../lib/command.ts";
 import { inherit } from "../lib/process.ts";
 import { ROOT } from "../lib/repo.ts";
-import { packagesOf } from "../blood/ready.ts";
+import { testedOf } from "../blood/ready.ts";
 import { Classifier } from "./classify.ts";
 import { mainBase, workingChanges } from "./detect.ts";
 import { checkMerge } from "./merge-check.ts";
@@ -68,7 +68,7 @@ export function localCheck({ base, dryRun, preflightOnly }: CheckOptions): numbe
   });
   const lanes = LANES.filter((lane) => p.lanes.has(lane));
   report(from, p, lanes);
-  const blood = packagesOf(paths);
+  const blood = testedOf(paths);
   if (blood.length > 0) console.log(`and the tests of blood/{${blood.join(",")}}`);
   if (dryRun) return 0;
   const local = lanes.filter((lane) => !CI_ONLY.has(lane));

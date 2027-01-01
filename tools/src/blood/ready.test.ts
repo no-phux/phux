@@ -3,7 +3,17 @@ import { readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { git } from "../lib/git.ts";
 import { repoPath, ROOT } from "../lib/repo.ts";
-import { edge, forJudges, packages, packagesOf, page, rustHere, tests, treeNow } from "./ready.ts";
+import {
+  edge,
+  forJudges,
+  packages,
+  packagesOf,
+  testedOf,
+  page,
+  rustHere,
+  tests,
+  treeNow,
+} from "./ready.ts";
 import { nameOfPage, pageSources } from "./web-app.ts";
 
 test("what is not committed counts, and git's own index stays as it is", () => {
@@ -55,6 +65,7 @@ test("a file's package is the nearest", () => {
   expect(
     packagesOf(["blood/desktop/main.blood", "crates/phux/src/lib.rs", "blood/README.md"]),
   ).toEqual([]);
+  expect(testedOf(["blood/tui/main.blood", "blood/wire/a.blood"])).toEqual(["wire"]);
 });
 
 // What a branch left may be of anybody who can push one.
