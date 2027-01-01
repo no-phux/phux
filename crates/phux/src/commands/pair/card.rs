@@ -7,10 +7,10 @@ use std::process::ExitCode;
 
 use phux_server::workload::tickets::MintedTicket;
 
-use super::{
-    LINK_SECONDS, LinkOutput, SecretSurface, format_rfc3339, hides_bearer, legacy_connect_link,
-    print_camera_qr, secret_surface,
-};
+use super::door::LINK_SECONDS;
+use super::link::legacy_connect_link;
+use super::present::{LinkOutput, SecretSurface, format_rfc3339, hides_bearer, secret_surface};
+use super::qr::print_camera_qr;
 
 /// The first phux iOS and Android release that reads secrets from the fragment.
 const MIN_FRAGMENT_APP: &str = "0.4.83";
