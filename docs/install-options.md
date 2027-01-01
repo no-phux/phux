@@ -288,7 +288,7 @@ restarts, which ends what runs in it, so finish there first.
 
 ## Shell completion
 
-The apt, dnf and AUR packages install bash, zsh and fish completions
+The apt and dnf packages install bash, zsh and fish completions
 system-wide. For archives, the script checks `$SHELL` and tries to install
 completions for that shell only. If prompted, add the printed line to
 `.zshrc`. The script may separately update `PATH` there.
