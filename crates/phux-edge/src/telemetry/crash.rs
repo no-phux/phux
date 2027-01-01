@@ -69,8 +69,9 @@ fn append_panic_record_synchronously(
 
 #[cfg(test)]
 mod tests {
-    use super::super::tests::{mode, read, with_env};
+    use super::super::tests::{mode, read};
     use super::*;
+    use crate::test_support::with_env;
 
     /// The synchronous crash record lands without a guard, at 0o600, and
     /// only when `PHUX_LOG` names a sink.
