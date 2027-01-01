@@ -82,9 +82,13 @@ fn a_look_for_an_update_ends_when_github_never_answers() {
         assert!(stdout.is_empty(), "{args:?}: {stdout}");
         assert!(took < std::time::Duration::from_secs(20), "{args:?}: {took:?}");
         let version = concat!("installed is phux ", env!("CARGO_PKG_VERSION"));
-        for said in ["within 10 seconds", version, "on the stable channel"] {
+        for said in ["within 10 seconds", version] {
             assert!(stderr.contains(said), "{args:?}: {stderr}");
         }
+        // One from a release archive says the channel that it is for.
+        let channels = ["stable", "next", "blood"].map(|name| format!("on the {name} channel"));
+        let is_named = channels.iter().any(|said| stderr.contains(said));
+        assert!(is_named, "{args:?}: {stderr}");
         if args.contains(&"--json") {
             let doc: serde_json::Value =
                 serde_json::from_str(stderr.trim()).expect("one JSON line");

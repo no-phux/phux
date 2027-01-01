@@ -82,8 +82,12 @@ fn assert_helper_cleaned_up(signal: Option<rustix::process::Signal>, script: &st
             .code(),
         Some(1)
     );
+    // The Rust one runs the helper itself and reaps it. In Blood that is done by
+    // a program between them, which ends at the same time, so init reaps it.
+    let is_blood = std::env::var_os("PHUX_TEST_CLI").is_some();
+    let within = Duration::from_secs(if is_blood { 2 } else { 0 });
     assert!(
-        !common::process_exists(helper.0),
+        common::eventually(within, || !common::process_exists(helper.0)),
         "ensure orphaned temporary helper {}",
         helper.0
     );

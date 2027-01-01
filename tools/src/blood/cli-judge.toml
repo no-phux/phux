@@ -16,7 +16,7 @@ rust = ["mission"]
 # - `soak::nothing_rises` (SOAK_MINUTES): soak.yml runs it each night, also
 #   with this command line and the server in Blood.
 [fails]
-"mcp::discovery::schema_matches_the_catalog_golden" = "until the catalog is written by this phux: it says what the one in Rust answers"
+"mcp::discovery::schema_matches_the_catalog_golden" = "until the switch, when this phux writes the catalog. blood/cli/reference/catalog_tests.blood says what differs"
 "server::goes_on::pages::a_page_comes_back_with_the_next_server" = "here: needs a browser that may make its sandbox"
 "server::mcp::tiles::a_page_is_used_by_its_tools" = "here: needs a browser that may make its sandbox"
 "server::mission::a_kill_names_the_open_tasks" = "plugins: missions"
@@ -46,6 +46,7 @@ rust = ["mission"]
 "server::soak::nothing_rises" = "here: needs a variable that names what to run"
 "server::talks::claude::the_conversation_of_claude_code_is_the_one_in_front" = "here: needs Claude Code"
 "server::window::a_program_with_windows_is_a_tile_like_any_other" = "here: needs a browser that may make its sandbox"
+"server::window::a_screen_that_stands_still_ends_with_its_maker" = "here: needs a browser that may make its sandbox"
 "server::window::a_terminal_can_have_a_screen" = "here: needs a browser that may make its sandbox"
 "server::window::nothing_of_a_program_outlasts_its_tile" = "here: needs a browser that may make its sandbox"
 "server::window::the_command_line_opens_and_drives_one" = "here: needs a browser that may make its sandbox"
@@ -69,10 +70,12 @@ rust = ["mission"]
 "server::mission::no_old_task_comes_twice" = "missions"
 "server::mission::old_tasks_are_brought_once_and_kept" = "missions"
 "server::mission::the_only_one_is_meant" = "missions"
+"server::mission_auto::a_block_that_took_the_task_is_left_alone" = "missions"
 "server::mission_auto::a_board_that_starts_an_agent_is_found" = "missions"
 "server::mission_auto::a_brief_that_changed_since_it_was_read_is_said" = "missions"
 "server::mission_auto::a_guest_starts_nothing_by_it" = "missions"
 "server::mission_auto::a_start_takes_only_the_words_that_were_seen" = "missions"
+"server::mission_auto::an_agent_that_ends_says_how_and_stays_until_the_next" = "missions"
 "server::mission_auto::it_goes_on_after_an_upgrade_and_not_after_a_restart" = "missions"
 "server::mission_auto::its_agent_reads_what_the_owner_saw_or_nothing" = "missions"
 "server::mission_auto::one_of_two_boards_does_it" = "missions"

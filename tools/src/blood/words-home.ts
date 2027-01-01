@@ -26,6 +26,8 @@ export class Person {
   constructor(program: string) {
     for (const name of ["run", "bin"]) mkdirSync(this.at(name), { mode: 0o700 });
     copyFileSync(program, this.home.phux);
+    // A block has what /etc/environment says besides, where a runner of GitHub names a folder for everybody.
+    this.home.env["XDG_CONFIG_HOME"] = this.at(".config");
   }
 
   at(path: string): string {
