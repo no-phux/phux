@@ -1,0 +1,53 @@
+/// Which program a server in Rust ran before this one took its place. `phux update` keeps it, and the server itself does
+/// not say which it was.
+namespace phuxd
+
+/// Where it is kept, beside the new one.
+priv const UPDATED_FROM: str = ".phux-update-backup/phux"
+/// The server that a Mac has for it, in a folder for each release. `Current` is a link to the one that is installed.
+priv const APP: str = "phux Server.app/Contents/MacOS/phux"
+/// Each may take its time to say whether it can go on, and a Mac keeps old ones as long as something runs from them.
+priv const MOST_BEFORE: u64 = 3
+
+/// Called while this program is only tried, by the process `server`, which still is the one before. The system knows that
+/// one by its folder, whatever `Current` leads to by now. Once this takes its place nobody can tell any more.
+pub fn leaves_before(server: i32, socket: str) needs { std.sys.Fs, std.os.Libc, Bsd } {
+    let program = image_at(server) ?? { return }
+    if !program.ends_with("/$APP") { return }
+    let path = "$socket.before"
+    std.sys.Fs.remove(path) ?? {}
+    let file = made_for_us(path) ?? { return }
+    let _ = std.sys.Fs.write_at(file, 0, std.bytes.of_str(program)) ?? 0
+    std.os.close_quiet(move file)
+}
+
+/// What may have run before the program that is `installed` now, the likeliest first. This one was `started` by that name.
+pub fn kept_before(installed: str, started: str, socket: str) -> Vec<str> needs { std.sys.Fs, std.os.Libc } {
+    let said = (std.sys.Fs.read_text("$socket.before") ?? "").trim().clone()
+    std.sys.Fs.remove("$socket.before") ?? {}
+    let beside = "${place.folder(installed)}/$UPDATED_FROM"
+    if std.sys.Fs.exists(beside) ?? false { return [beside] }
+    let .Some((all, _)) = app_of(installed) else { return [] }
+    let now = std.sys.Fs.read_link("$all/Current") ?? { return [] }
+    // Who went back to this one has tried the others. They would send each other back for ever.
+    if app_of(started) is .Some((_, name)) { if name != "Current" && name != now { return [] } }
+    let (found, when): (Vec<str>, std.Map<str, i64>) = ([], std.Map.new())
+    for one in std.sys.Fs.list(all) ?? [] {
+        let program = "$all/${one.name}/$APP"
+        if one.name == "Current" || one.name == now || !(std.sys.Fs.exists(program) ?? false) { continue }
+        let installed_at = (std.sys.Fs.lstat("$all/${one.name}") ?? { continue }).modified.ns
+        when.insert(program.clone(), if store.is_same_file(said, program) { i64.MAX } else { installed_at })
+        found.push(program)
+    }
+    // The one that ran, and then the one that was installed last.
+    found.sort_by_key { one => -(when.get_cloned(one) ?? 0) }
+    found.truncate(MOST_BEFORE)
+    found
+}
+
+/// The folder with all releases, and the name of the one that a program is of.
+priv fn app_of(program: str) -> Option<(str, str)> {
+    if !program.ends_with("/$APP") { return .None }
+    let release = program[..program.len() - APP.len() - 1].clone()
+    .Some((place.folder(release), place.leaf(release)))
+}

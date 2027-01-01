@@ -1,0 +1,41 @@
+namespace phuxd
+
+priv fn at(all: str, name: str) -> str { "$all/$name/$APP" }
+
+test "a Mac has the program of before in the other releases" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let (all, socket) = ("${dir.path()}/Versions", "${dir.path()}/s")
+        assert kept_before(at(all, "Current"), "", socket).is_empty()
+        for (day, name) in [("01", "v0"), ("02", "v3"), ("03", "v1"), ("04", "v2")] {
+            std.sys.Fs.make_dir_all(place.folder(at(all, name)))?
+            std.sys.Fs.write(at(all, name), std.bytes.of_str(""))?
+            let _ = std.sys.Process.run(std.sys.argv_command(["/usr/bin/touch", "-t", "202601${day}0000", "$all/$name"]))?
+        }
+        // A download that never ended.
+        std.sys.Fs.make_dir_all("$all/v9")?
+        std.sys.Fs.symlink("v3", "$all/Current")?
+        for installed in ["Current", "v3"] { assert kept_before(at(all, installed), at(all, installed), socket) == [at(all, "v2"), at(all, "v1"), at(all, "v0")] }
+        // The one that ran comes first, and its name is used once.
+        std.sys.Fs.write("$socket.before", std.bytes.of_str(at(all, "v0")))?
+        assert kept_before(at(all, "Current"), at(all, "Current"), socket) == [at(all, "v0"), at(all, "v2"), at(all, "v1")]
+        assert kept_before(at(all, "Current"), at(all, "Current"), socket)[0] == at(all, "v2")
+        // What is installed just failed, also if it ran before.
+        std.sys.Fs.write("$socket.before", std.bytes.of_str(at(all, "v3")))?
+        assert kept_before(at(all, "Current"), at(all, "Current"), socket) == [at(all, "v2"), at(all, "v1"), at(all, "v0")]
+        assert kept_before(at(all, "Current"), at(all, "v2"), socket).is_empty()
+    }
+}
+
+test "elsewhere the program of before is beside the new one" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let bin = "${dir.path()}/bin"
+        assert kept_before("$bin/phux", "$bin/phux", "$bin/s").is_empty()
+        std.sys.Fs.make_dir_all("$bin/${place.folder(UPDATED_FROM)}")?
+        std.sys.Fs.write("$bin/$UPDATED_FROM", std.bytes.of_str(""))?
+        assert kept_before("$bin/phux", "$bin/phux", "$bin/s") == ["$bin/$UPDATED_FROM"]
+    }
+}

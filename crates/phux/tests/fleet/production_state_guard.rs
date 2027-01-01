@@ -7,20 +7,22 @@ use std::process::Output;
 use tempfile::TempDir;
 
 struct Sandbox {
+    /// Among no system's temporary files, so what is there counts as a person's.
     root: TempDir,
+    tmp: TempDir,
 }
 
 impl Sandbox {
     fn new() -> Self {
-        let root = TempDir::new().expect("sandbox");
-        std::fs::create_dir_all(root.path().join("tmp")).unwrap();
+        let root = TempDir::new_in("/var/tmp").expect("sandbox");
         std::fs::create_dir_all(root.path().join("home")).unwrap();
-        Self { root }
+        let tmp = TempDir::new_in("/tmp").expect("temp directory");
+        Self { root, tmp }
     }
 
     /// The child's temp directory: `HOME` is not inside it.
     fn tmp(&self) -> PathBuf {
-        self.root.path().join("tmp")
+        self.tmp.path().to_path_buf()
     }
 
     fn home(&self) -> PathBuf {
