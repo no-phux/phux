@@ -138,6 +138,7 @@ const ROUTES: Record<string, Surface[]> = {
   // The desktop app links the Blood engine. blood.yml runs everything else on it.
   ".config/blood-toolchain.json": ["rune"],
   "blood/engine/**": ["rune"],
+  "blood/{workspace.blood,package.lock}": ["rune"],
   "tools/src/dev/blood.ts": ["rune"],
   "blood/**": [],
   // The lint lane runs build-features-check against the real graph.

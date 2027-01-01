@@ -1,8 +1,8 @@
 /// History that is packed while nobody reads it.
 ///
-/// `ghostty_terminal_compress` packs it, a page at a time, when the host says so. Whatever reads
-/// packed rows opens their pages first, with `open_rows`. An opened page keeps its packed form
-/// beside it, so putting it back costs nothing. `take` does that, before anything can change.
+/// The host has it packed, a page at a time. Whatever reads packed rows opens their pages first, with
+/// `open_rows`. An opened page keeps its packed form beside it, so putting it back costs nothing.
+/// `close_rows` does that, and has to before anything changes.
 namespace engine
 
 /// A page of the primary screen that is open for reading, and its packed form.
@@ -77,31 +77,3 @@ priv fn close_all_but(mut term: Term, first: u64, last: u64) {
 
 /// Closes every page opened for reading.
 pub fn close_rows(mut term: Term) { close_all_but(mut term, 1, 0) }
-
-/// Opens the whole history for good, for what may read any of it.
-pub fn unpack(mut term: Term) {
-    if term.vt.primary.pages.cold_count > 0 { term.vt.decompress_all_scrollback() }
-}
-
-/// `GhosttyTerminalCompressionMode`: one page, or all there are.
-priv const MODE_STEP: i32 = 0
-priv const MODE_ALL: i32 = 1
-/// `GhosttyTerminalCompressionResult`
-priv const RESULT_PENDING: i32 = 1
-priv const RESULT_COMPLETE: i32 = 2
-
-@export("ghostty_terminal_compress")
-pub fn terminal_compress(t: Option<Addr>, mode: i32, out: Option<Addr>) -> i32 {
-    let (.Some(t), .Some(out)) = (t, out) else { return INVALID }
-    if mode != MODE_STEP && mode != MODE_ALL { return INVALID }
-    provide { std.Unsafe } {
-        let .Some(term) = take(t) else { return INVALID }
-        defer { give(t, move term) }
-        let done = term[0].vt.compress_cold_scrollback(if mode == MODE_STEP { 1 } else { UNLIMITED })
-        term[0].freed = term[0].freed || done.pages_compressed > 0
-        if done.has_more { return store<i32>(out, RESULT_PENDING) }
-        // The allocator keeps what packing freed until it is told.
-        if term[0].freed { term[0].freed = false; let _ = std.mem.trim_heap() }
-        store<i32>(out, RESULT_COMPLETE)
-    }
-}
