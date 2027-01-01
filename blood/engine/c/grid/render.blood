@@ -2,7 +2,7 @@
 ///
 /// Walking it costs no trip through the handle table, because a frame reads every cell. A row is
 /// copied again only when its identity, its generation or its selection changed.
-namespace engine
+namespace ghostty
 
 @repr(C) @derive(Copy)
 pub struct Frame {
@@ -21,9 +21,9 @@ pub struct Frame {
     pub style: i32,
     pub cursor_x: u16,
     pub cursor_y: u16,
-    pub background: CRgb,
-    pub foreground: CRgb,
-    pub cursor: CRgb,
+    pub background: engine.Rgb,
+    pub foreground: engine.Rgb,
+    pub cursor: engine.Rgb,
     pub top_id: u64,
     /// `rows` records, `cols * rows` cell words, styles, and trailing codepoints.
     pub lines: Slot,
@@ -67,13 +67,13 @@ pub fn render_state_new(allocator: Option<Addr>, out: Option<Addr>) -> i32 {
     provide { std.Unsafe, Heap } {
         let .Some(out) = out else { return INVALID }
         let palette = c_memory(768)
-        let colors = default_palette()
-        for i in 0..256 { let _ = store<CRgb>(palette.at(i * 3), colors[i]) }
-        let black = CRgb { r: 0, g: 0, b: 0 }
+        let colors = engine.default_palette()
+        for i in 0..256 { let _ = store<engine.Rgb>(palette.at(i * 3), colors[i]) }
+        let black = engine.Rgb { r: 0, g: 0, b: 0 }
         new_record<Frame>(out, Frame {
             cols: 0, rows: 0, view_rows: 0, dirty: 0, alternate: false, reverse: false, visible: true, blinking: false,
             wide_tail: false, has_cursor_color: false, in_view: false, style: 1, cursor_x: 0, cursor_y: 0,
-            background: black, foreground: CRgb { r: 255, g: 255, b: 255 }, cursor: black, top_id: 0,
+            background: black, foreground: engine.Rgb { r: 255, g: 255, b: 255 }, cursor: black, top_id: 0,
             lines: null(), cells: null(), styles: null(), extras: null(), palette: palette.slot(), above: 0, below: 0, want_above: 0, want_below: 0,
             images: null(), image_count: 0, image_changes: 0,
         })
@@ -127,9 +127,9 @@ pub fn render_state_update(state: Option<Addr>, t: Option<Addr>) -> i32 {
     }
 }
 
-priv fn update_frame(mut f: Frame, mut term: Term) needs { std.Unsafe, Heap } {
+priv fn update_frame(mut f: Frame, mut term: engine.Term) needs { std.Unsafe, Heap } {
     open_frame(f, mut term)
-    let s = active_screen(term.vt)
+    let s = engine.active_screen(term.vt)
     let top = s.viewport_abs_row(0)
     let above = std.num.min(f.want_above.to_u64(), top)
     let below = std.num.min(f.want_below.to_u64(), s.pages.total_rows - std.num.min(s.pages.total_rows, top + s.rows))
@@ -149,11 +149,11 @@ priv fn update_frame(mut f: Frame, mut term: Term) needs { std.Unsafe, Heap } {
 }
 
 /// The rows around the viewport may be packed.
-priv fn open_frame(f: Frame, mut term: Term) {
-    let s = active_screen(term.vt)
+priv fn open_frame(f: Frame, mut term: engine.Term) {
+    let s = engine.active_screen(term.vt)
     let top = s.viewport_abs_row(0)
     let from = top - std.num.min(top, f.want_above.to_u64() + 1)
-    open_rows(mut term, term.vt.is_alt_screen(), from, top + s.rows + f.want_below.to_u64())
+    engine.open_rows(mut term, term.vt.is_alt_screen(), from, top + s.rows + f.want_below.to_u64())
 }
 
 priv fn resize_frame(mut f: Frame, cols: u64, rows: u64) -> bool needs { std.Unsafe, Heap } {
@@ -168,27 +168,27 @@ priv fn resize_frame(mut f: Frame, cols: u64, rows: u64) -> bool needs { std.Uns
     true
 }
 
-priv fn update_colors(mut f: Frame, term: Term) -> bool needs { std.Unsafe } {
+priv fn update_colors(mut f: Frame, term: engine.Term) -> bool needs { std.Unsafe } {
     let changed = f.reverse != term.vt.modes.reverse_video
     f.reverse = term.vt.modes.reverse_video
-    if effective_bg(term) is .Some(bg) { if effective_fg(term) is .Some(fg) {
+    if engine.effective_bg(term) is .Some(bg) { if engine.effective_fg(term) is .Some(fg) {
         let (back, fore) = if f.reverse { (fg, bg) } else { (bg, fg) }
         changed = changed || back != f.background || fore != f.foreground
         f.background = back
         f.foreground = fore
     } }
-    let cursor = effective_cursor(term)
+    let cursor = engine.effective_cursor(term)
     f.has_cursor_color = cursor is .Some(_)
     if cursor is .Some(c) { f.cursor = c }
     for i in 0..256 {
-        let c = palette_entry(term, i)
-        if load<CRgb>(f.palette.at(i * 3)) != c { changed = true; let _ = store<CRgb>(f.palette.at(i * 3), c) }
+        let c = engine.palette_entry(term, i)
+        if load<engine.Rgb>(f.palette.at(i * 3)) != c { changed = true; let _ = store<engine.Rgb>(f.palette.at(i * 3), c) }
     }
     changed
 }
 
-priv fn update_cursor(mut f: Frame, term: Term, s: vt.Screen, top: u64) {
-    f.style = cursor_style(s.cursor.shape)
+priv fn update_cursor(mut f: Frame, term: engine.Term, s: vt.Screen, top: u64) {
+    f.style = engine.cursor_style(s.cursor.shape)
     f.visible = term.vt.modes.cursor_visible
     f.blinking = term.vt.modes.cursor_blink
     let row = s.live_abs_row(s.cursor.row)
@@ -196,11 +196,11 @@ priv fn update_cursor(mut f: Frame, term: Term, s: vt.Screen, top: u64) {
     if !f.in_view { return }
     f.cursor_x = s.cursor.col.to_u16()
     f.cursor_y = (row - top).to_u16()
-    f.wide_tail = s.cursor.col > 0 && raw_cell(s, row, s.cursor.col - 1).width_bits() == vt.WIDE_PRIMARY
+    f.wide_tail = s.cursor.col > 0 && engine.raw_cell(s, row, s.cursor.col - 1).width_bits() == vt.WIDE_PRIMARY
 }
 
 /// Copies row `row` to line `y` if it changed, and says whether it did.
-priv fn update_line(f: Frame, term: Term, s: vt.Screen, y: u64, row: u64, redraw: bool) -> bool needs { std.Unsafe, Heap } {
+priv fn update_line(f: Frame, term: engine.Term, s: vt.Screen, y: u64, row: u64, redraw: bool) -> bool needs { std.Unsafe, Heap } {
     let at = f.lines.at(y * LINE_BYTES)
     let old = load<Line>(at)
     let meta = s.row_meta(row)
@@ -214,15 +214,15 @@ priv fn update_line(f: Frame, term: Term, s: vt.Screen, y: u64, row: u64, redraw
     free_extras(f, y)
     let loc = s.pages.locate(row)
     let page = s.pages.pages[loc.page_id.to_u64()]
-    for x in 0..f.cols { copy_cell(f, cell_in(s, page, row, loc.cell_off + x), y * f.cols + x) }
-    let _ = store<Line>(at, Line { word: row_word(s, row), id: meta.id, gen: meta.gen, dirty: true, from, to })
+    for x in 0..f.cols { copy_cell(f, engine.cell_in(s, page, row, loc.cell_off + x), y * f.cols + x) }
+    let _ = store<Line>(at, Line { word: engine.row_word(s, row), id: meta.id, gen: meta.gen, dirty: true, from, to })
     true
 }
 
 /// Copies a cell to place `i` of the frame.
-priv fn copy_cell(f: Frame, info: CellInfo, i: u64) needs { std.Unsafe, Heap } {
+priv fn copy_cell(f: Frame, info: engine.CellInfo, i: u64) needs { std.Unsafe, Heap } {
     let _ = store<u64>(f.cells.at(i * 8), info.raw)
-    let _ = store<CStyle>(f.styles.at(i * STYLE_BYTES), c_style(info.style))
+    let _ = store<engine.CStyle>(f.styles.at(i * STYLE_BYTES), engine.c_style(info.style))
     if info.extra.len() == 0 { return }
     let points = c_memory(info.extra.len() * 4)
     for k in 0..info.extra.len() { let _ = store<u32>(points.at(k * 4), info.extra[k]) }
@@ -248,9 +248,9 @@ pub fn render_state_get(state: Option<Addr>, data: i32, out: Option<Addr>) -> i3
                 let .Some(walk) = load<Slot>(out).get() else { return INVALID }
                 store<RowWalk>(walk, RowWalk { frame: state.slot(), y: -1 })
             },
-            5 => store<CRgb>(out, f.background),
-            6 => store<CRgb>(out, f.foreground),
-            7 => if f.has_cursor_color { store<CRgb>(out, f.cursor) } else { INVALID },
+            5 => store<engine.Rgb>(out, f.background),
+            6 => store<engine.Rgb>(out, f.foreground),
+            7 => if f.has_cursor_color { store<engine.Rgb>(out, f.cursor) } else { INVALID },
             8 => store<bool>(out, f.has_cursor_color),
             9 => { for i in 0..768 { let _ = store<u8>(out.at(i), load<u8>(f.palette.at(i))) }; OK },
             10 => store<i32>(out, f.style),
@@ -284,9 +284,9 @@ pub fn render_state_get(state: Option<Addr>, data: i32, out: Option<Addr>) -> i3
 priv fn frame_colors(f: Frame, out: Addr) -> i32 needs { std.Unsafe } {
     let at = std.mem.size_of<u64>()
     if load<u64>(out) < at + 10 + 768 { return INVALID }
-    let _ = store<CRgb>(out.at(at), f.background)
-    let _ = store<CRgb>(out.at(at + 3), f.foreground)
-    let _ = store<CRgb>(out.at(at + 6), f.cursor)
+    let _ = store<engine.Rgb>(out.at(at), f.background)
+    let _ = store<engine.Rgb>(out.at(at + 3), f.foreground)
+    let _ = store<engine.Rgb>(out.at(at + 6), f.cursor)
     let _ = store<bool>(out.at(at + 9), f.has_cursor_color)
     for i in 0..768 { let _ = store<u8>(out.at(at + 10 + i), load<u8>(f.palette.at(i))) }
     OK

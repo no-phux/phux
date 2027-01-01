@@ -117,7 +117,7 @@ runs:
       if: inputs.lock == 'true'
       shell: bash
       run: |
-        for lock in blood/*/package.lock; do (cd "$(dirname "$lock")" && "$BLOOD" pkg lock); done
+        for lock in blood/package.lock blood/*/package.lock; do (cd "$(dirname "$lock")" && "$BLOOD" pkg lock); done
     # Building the engine does this too. Whoever compiles more of it needs them as well.
     - name: Fetch the packages
       if: steps.handed.outputs.engine == 'true' && steps.toolchain.outcome == 'success'

@@ -53,12 +53,13 @@ const DESK: Place = { cwd: join(WORK, "desktop"), root: WORK, from: "blood" };
 // records of the C interface are as large as libghostty's headers make them. And `shadowed_param`:
 // an entry point takes pointers that may be null, and goes on under the same names with those that are not.
 /** What nothing else of ours is compiled with. */
-const ALONE = ["blood/dev", "blood/engine", "blood/model", "plugins/claude-talk"].map(
-  (from): Place => {
-    const directory = join(ROOT, from);
-    return { cwd: directory, root: directory, from };
-  },
-);
+const ALONE = ["blood/dev", "blood/model", "plugins/claude-talk"].map((from): Place => {
+  const directory = join(ROOT, from);
+  return { cwd: directory, root: directory, from };
+});
+/** These are built where they are, in one workspace, and lie in it as they do in the repository. */
+const SERVER = join(ROOT, "blood");
+ALONE.push({ cwd: SERVER, root: SERVER, from: "blood", under: "blood/engine" });
 /** The client's program is not in the workspace. */
 const CLIENT = join(ROOT, "blood/client");
 ALONE.push({ cwd: CLIENT, root: CLIENT, from: "blood/client", only: "main.blood" });
