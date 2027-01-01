@@ -76,8 +76,8 @@ An old store is only read, or worked on as a copy, until the step called *for go
 - The worst is a crash of the process that has the terminals: nobody goes back, and all programs end. That is why c does
   all of it first, and another process once more in e. What neither covers: a crash in opening the store itself, in
   starting the edge or in reading a chat, which neither builds, or one that comes only the second time. Sessions, tabs and names stay then.
-- A **hang** in e to g leads back. A thread of its own waits 20 s for the next thing to be done, so much to take over is
-  no hang. The old program gets 30 s to say that it can have all again. For an hour the same program then refuses in c,
+- A **hang** in e to g leads back. A thread of its own waits 20 s for the next thing to be done, so much to do
+  is no hang. The old programs get 30 s together to say that one can have all. For an hour the same program then refuses in c,
   and says how to try it at once and the way with a stop.
 - **With no old program**, as after a package manager, `phuxd` does in e by itself what took the other process over 30 s.
   If that one crashed, it goes on beside the store, without the terminals that other processes crashed on.
