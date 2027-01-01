@@ -2,8 +2,10 @@
 /// name leads. Each question is a process, so a name that nobody answers for holds up nothing else.
 namespace phux.forward
 
-/// So many at once. All that want to know the same wait for one.
-pub const MOST_QUESTIONS: u64 = 32
+/// So many are asked at once, as each is a process, and the next wait for their turn. All that want to know the same wait
+/// for one.
+pub const AT_A_TIME: u64 = 8
+pub const MOST_IN_LINE: u64 = 256
 /// How soon they are looked at again: in the first second, and later.
 priv const SOON: u64 = 5 * phux.MS
 priv const LATER: u64 = 50 * phux.MS
@@ -11,7 +13,7 @@ priv const MOST_ANSWER: u64 = 64 * 1024
 
 priv linear struct Question { about: Vec<str>, child: std.sys.IoChild, out: std.bytes.Bytes, since: u64 }
 
-pub linear struct Questions { edge: Vec<str>, priv all: Vec<Question> }
+pub linear struct Questions { edge: Vec<str>, priv all: Vec<Question>, line: Vec<Vec<str>> }
 
 /// What to ask the edge, and the addresses to try or why there are none.
 pub struct Answer { pub about: Vec<str>, pub at: Result<Vec<std.sys.SocketAddr>, str> }
@@ -36,13 +38,19 @@ pub fn about_to(t: There, is_ruled: bool) -> Vec<str> {
 }
 
 /// `edge` is how the program is started, and empty where there is none.
-pub fn Questions.of(edge: Vec<str>) -> Questions { Questions { edge: edge.clone(), all: Vec.new_linear<Question>() } }
+pub fn Questions.of(edge: Vec<str>) -> Questions { Questions { edge: edge.clone(), all: Vec.new_linear<Question>(), line: [] } }
 
 /// Its answer comes from `look`.
 pub fn Questions.ask(mut q: Questions, about: Vec<str>) needs { std.sys.Process, std.sys.Clock } fails { Wrong } {
     for one in q.all { if one.about == about { return } }
+    if q.line.any({ one => one == about }) { return }
     if q.edge.is_empty() { fail Wrong { why: NO_EDGE } }
-    if q.all.len() >= MOST_QUESTIONS { fail Wrong { why: "too many wait to be looked up" } }
+    if q.all.len() < AT_A_TIME { return q.starts(about)? }
+    if q.line.len() >= MOST_IN_LINE { fail Wrong { why: "too many wait to be looked up" } }
+    q.line.push(about.clone())
+}
+
+priv fn Questions.starts(mut q: Questions, about: Vec<str>) needs { std.sys.Process, std.sys.Clock } fails { Wrong } {
     let how = std.sys.SpawnOptions { stdin: .Null, stdout: .Capture, stderr: .Null, own_group: true, reset_sigpipe: true }
     let child = std.sys.spawn_io(command(q.edge, about), how) catch { e => fail Wrong { why: "phux-edge does not start: ${phux.line.in_words(e)}" } }
     q.all.push_linear(Question { about: about.clone(), child: move child, out: std.bytes.Bytes.new(), since: std.sys.Clock.now() })
@@ -56,8 +64,8 @@ priv fn command(edge: Vec<str>, about: Vec<str>) -> std.sys.Command {
     std.sys.argv_command(argv)
 }
 
-/// Each that was answered since, or that took too long.
-pub fn Questions.look(mut q: Questions, now: u64) -> Vec<Answer> needs { std.sys.Process } {
+/// Each that was answered since, or that took too long. Those whose turn it is then begin.
+pub fn Questions.look(mut q: Questions, now: u64) -> Vec<Answer> needs { std.sys.Process, std.sys.Clock } {
     let out: Vec<Answer> = []
     let keep = Vec.new_linear<Question>()
     while (try q.all.pop_linear()) is .Ok(one) {
@@ -72,6 +80,9 @@ pub fn Questions.look(mut q: Questions, now: u64) -> Vec<Answer> needs { std.sys
         out.push(Answer { about, at })
     }
     keep.drain_with { move x => q.all.push_linear(move x) }
+    let next = std.num.min(AT_A_TIME - q.all.len(), q.line.len())
+    for about in q.line[..next].to_vec() { if (try q.starts(about)) is .Err(no) { out.push(Answer { about: about.clone(), at: .Err(no.why) }) } }
+    q.line = q.line[next..].to_vec()
     out
 }
 
@@ -94,6 +105,7 @@ pub fn Questions.until(q: Questions, now: u64) -> Option<u64> {
 
 /// Nobody waits for them any more.
 pub fn Questions.drops(mut q: Questions) needs { std.sys.Process } {
+    q.line = []
     while (try q.all.pop_linear()) is .Ok(one) { let Question { child, .. } = move one; child.abort() }
 }
 

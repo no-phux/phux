@@ -67,15 +67,28 @@ test "a name that nobody answers for holds up no other, and is given up" {
     }
 }
 
-test "only so many questions wait at once" {
+test "only so many are asked at a time, and the others wait their turn" {
     provide { std.sys.Host } {
         let dir = std.r#test.TempDir.new()?
         defer std.r#test.TempDir.close_quiet(move dir)
-        let q = Questions.of([stand_in(dir.path(), "exec sleep 60")?])
+        let q = Questions.of([stand_in(dir.path(), "until [ -e \"$${0%/*}/go\" ]; do sleep 0.02; done; echo '{\"at\":[]}'")?])
         defer q.close()
-        for i in 0..MOST_QUESTIONS { q.ask(about_from("10.0.0.$i")) catch { _ => assert false } }
-        assert (try q.ask(about_from("10.1.0.0"))).is_err() && q.all.len() == MOST_QUESTIONS
+        let most = AT_A_TIME + MOST_IN_LINE
+        for i in 0..most { q.ask(about_from("$i")) catch { _ => assert false } }
+        // The same again takes no place.
+        q.ask(about_from("${most - 1}")) catch { _ => assert false }
+        assert (try q.ask(about_from("one more"))).is_err() && q.all.len() == AT_A_TIME && q.line.len() == MOST_IN_LINE
+        q.line = q.line[..5].to_vec()
+        std.sys.Fs.write("${dir.path()}/go", std.bytes.of_str(""))?
+        let got: Vec<str> = []
+        let end = std.sys.Clock.now() + 20 * phux.SECOND
+        while got.len() < AT_A_TIME + 5 && std.sys.Clock.now() < end {
+            for one in answers(mut q, end) { assert one.at.is_ok(); got.push(one.about[2].clone()) }
+            assert q.all.len() <= AT_A_TIME
+        }
+        assert got.len() == AT_A_TIME + 5 && got.contains("${AT_A_TIME + 4}")
+        q.ask(about_from("last")) catch { _ => assert false }
         q.drops()
-        assert q.all.len() == 0
+        assert q.all.len() == 0 && q.line.is_empty()
     }
 }
