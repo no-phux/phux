@@ -2,11 +2,13 @@ namespace phuxd
 
 priv fn at(all: str, name: str) -> str { "$all/$name/$APP" }
 
+priv fn programs(installed: str, started: str, said: str) -> Vec<str> needs { std.sys.Fs, std.os.Libc } { kept_before(installed, started, said).programs }
+
 priv fn shell_runs(words: Vec<str>) needs { std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero } { let _ = std.sys.Process.run(std.sys.argv_command(words))? }
 
 /// v3 is installed now, and v2 is the newest of the others.
 priv fn app_in(dir: str) -> str needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero } {
-    let all = "$dir/Versions"
+    let all = "$dir/sh.phux/Server/Versions"
     for (day, name) in [("01", "v0"), ("02", "v3"), ("03", "v1"), ("04", "v2")] {
         std.sys.Fs.make_dir_all(place.folder(at(all, name)))?
         std.sys.Fs.write(at(all, name), std.bytes.of_str(""))?
@@ -15,7 +17,7 @@ priv fn app_in(dir: str) -> str needs { std.sys.Fs, std.sys.Process } fails { st
     // A download that never ended.
     std.sys.Fs.make_dir_all("$all/v9")?
     std.sys.Fs.symlink("v3", "$all/Current")?
-    shell_runs(["/bin/chmod", "-R", "go-w", all.clone()])?
+    shell_runs(["/bin/chmod", "-R", "go-w", "$dir/sh.phux"])?
     all
 }
 
@@ -23,17 +25,17 @@ test "a Mac has the program of before in the other releases" {
     provide { std.sys.Host, std.os.Libc } {
         let dir = std.r#test.TempDir.new()?
         defer std.r#test.TempDir.close_quiet(move dir)
-        assert kept_before(at("${dir.path()}/Versions", "Current"), "", "").is_empty()
+        assert programs(at("${dir.path()}/sh.phux/Server/Versions", "Current"), "", "").is_empty()
         let all = app_in(dir.path())?
         let now = at(all, "Current")
-        for installed in [now.clone(), at(all, "v3")] { assert kept_before(installed, installed, "") == [at(all, "v2"), at(all, "v1"), at(all, "v0")] }
-        assert kept_before(now, now, at(all, "v0")) == [at(all, "v0"), at(all, "v2"), at(all, "v1")]
+        for installed in [now.clone(), at(all, "v3")] { assert programs(installed, installed, "") == [at(all, "v2"), at(all, "v1"), at(all, "v0")] }
+        assert programs(now, now, at(all, "v0")) == [at(all, "v0"), at(all, "v2"), at(all, "v1")]
         // What is installed just failed, also if it ran before.
-        assert kept_before(now, now, at(all, "v3")) == [at(all, "v2"), at(all, "v1"), at(all, "v0")]
-        assert kept_before(now, at(all, "v2"), "").is_empty()
+        assert programs(now, now, at(all, "v3")) == [at(all, "v2"), at(all, "v1"), at(all, "v0")]
+        assert programs(now, at(all, "v2"), "").is_empty()
         // Somebody cleaned up.
         for name in ["v0", "v1", "v2"] { std.sys.Fs.remove_tree("$all/$name")? }
-        assert kept_before(now, now, at(all, "v0")).is_empty()
+        assert programs(now, now, at(all, "v0")).is_empty()
     }
 }
 
@@ -45,17 +47,23 @@ test "nobody goes back to a program that somebody else may have put there" {
         let now = at(all, "Current")
         // A program that lies elsewhere is not asked, whoever names it.
         std.sys.Fs.write("${dir.path()}/phux", std.bytes.of_str(""))?
-        assert !kept_before(now, now, "${dir.path()}/phux").contains("${dir.path()}/phux")
+        assert !programs(now, now, "${dir.path()}/phux").contains("${dir.path()}/phux")
         std.sys.Fs.make_dir_all("${dir.path()}/theirs")?
         std.sys.Fs.rename("$all/v0", "${dir.path()}/theirs/v0")?
         std.sys.Fs.symlink("${dir.path()}/theirs/v0", "$all/v0")?
         shell_runs(["/bin/chmod", "g+w", "$all/v1/phux Server.app"])?
         shell_runs(["/bin/chmod", "o+w", at(all, "v2")])?
-        for said in ["", at(all, "v0"), at(all, "v1"), at(all, "v2")] { assert kept_before(now, now, said).is_empty() }
+        for said in ["", at(all, "v0"), at(all, "v1"), at(all, "v2")] { assert programs(now, now, said).is_empty() }
         shell_runs(["/bin/chmod", "o-w", at(all, "v2")])?
-        assert kept_before(now, now, "") == [at(all, "v2")]
-        shell_runs(["/bin/chmod", "o+w", all.clone()])?
-        assert kept_before(now, now, "").is_empty()
+        assert programs(now, now, "") == [at(all, "v2")]
+        // Who reads the log can put it right, also in the folders above, which are phux's own.
+        for path in [all.clone(), place.folder(all), "${dir.path()}/sh.phux"] {
+            shell_runs(["/bin/chmod", "g+w", path.clone()])?
+            let none = kept_before(now, now, "")
+            assert none.programs.is_empty() && none.not.any { why => why == "others may write in $path: `chmod go-w ${terminal.quoted(path)}` puts that right" }
+            shell_runs(["/bin/chmod", "go-w", path.clone()])?
+        }
+        assert programs(now, now, "") == [at(all, "v2")]
     }
 }
 
@@ -85,11 +93,11 @@ test "elsewhere the program of before is beside the new one" {
         let dir = std.r#test.TempDir.new()?
         defer std.r#test.TempDir.close_quiet(move dir)
         let bin = "${dir.path()}/bin"
-        assert kept_before("$bin/phux", "$bin/phux", "").is_empty()
+        assert programs("$bin/phux", "$bin/phux", "").is_empty()
         std.sys.Fs.make_dir_all("$bin/${place.folder(UPDATED_FROM)}")?
         std.sys.Fs.write("$bin/$UPDATED_FROM", std.bytes.of_str(""))?
-        assert kept_before("$bin/phux", "$bin/phux", "") == ["$bin/$UPDATED_FROM"]
+        assert programs("$bin/phux", "$bin/phux", "") == ["$bin/$UPDATED_FROM"]
         shell_runs(["/bin/chmod", "o+w", "$bin/$UPDATED_FROM"])?
-        assert kept_before("$bin/phux", "$bin/phux", "").is_empty()
+        assert programs("$bin/phux", "$bin/phux", "").is_empty()
     }
 }
