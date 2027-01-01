@@ -39,6 +39,8 @@ const MACOS_BUDGET = [
   "install-smoke.yml install on macos-26 | pull_request, schedule 29 4 * * *, workflow_dispatch",
   "nix-package.yml build on macos-26 | pull_request, push branches main, schedule 0 */6 * * *, workflow_dispatch",
   // The second schedule builds only when GitHub dropped the first: still one build in four hours.
+  // Back to stable with the files of the build, before they are out. A few minutes.
+  "next.yml back aarch64-apple-darwin on macos-26 | schedule 17 */4 * * * 57 */4 * * *, workflow_dispatch",
   "next.yml cli → build-cli.yml mac on xcode-27 | schedule 17 */4 * * * 57 */4 * * *, workflow_dispatch",
   "next.yml cli → build-cli.yml mac-upgrade on xcode-27 | schedule 17 */4 * * * 57 */4 * * *, workflow_dispatch",
   // As in the push before, whose edge these take.
