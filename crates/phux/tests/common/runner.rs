@@ -114,8 +114,11 @@ fn fill(new: &Path, dir: &Path, phux: &Path, others: &Others) -> std::io::Result
         // It is no link to another folder: the server knows by its own that it is
         // a development build, and keeps its files where this `phux` looks.
         let beside = own.join("phux-test-server");
-        if std::fs::hard_link(server, &beside).is_err() {
-            std::fs::copy(server, &beside)?;
+        put(server, &beside)?;
+        // It looks for its edge in its own folder.
+        let edge = server.with_file_name("phux-edge");
+        if edge.exists() {
+            put(&edge.canonicalize()?, &own.join("phux-edge"))?;
         }
     }
     if let Some(cli) = &others.cli {
@@ -130,6 +133,11 @@ fn fill(new: &Path, dir: &Path, phux: &Path, others: &Others) -> std::io::Result
         script(&new.join("phux"), &chooser(&blood, &rust))?;
     }
     Ok(())
+}
+
+/// The same program at another place.
+fn put(program: &Path, at: &Path) -> std::io::Result<()> {
+    std::fs::hard_link(program, at).or_else(|_| std::fs::copy(program, at).map(drop))
 }
 
 /// `phux` of the two: the other command line, and the Rust one only for what
