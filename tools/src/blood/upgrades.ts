@@ -2,6 +2,8 @@
 // load. What runs in it goes on, and what is typed meanwhile arrives.
 import {
   copyFileSync,
+  cpSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -58,9 +60,15 @@ function place(home: Home, build: string, name: string): void {
   renameSync(`${home.phux}.next`, home.phux);
   if (process.platform !== "darwin") return;
   const versions = join(home.folder, "Library/Application Support/sh.phux/Server/Versions");
-  const app = join(versions, name, "phux Server.app/Contents/MacOS");
-  mkdirSync(app, { recursive: true });
-  copyFileSync(build, join(app, "phux"));
+  const app = join(versions, name, "phux Server.app");
+  // A release has the app beside it, with a signature of its own.
+  const signed = join(dirname(build), "phux Server.app");
+  if (existsSync(signed)) {
+    cpSync(signed, app, { recursive: true });
+  } else {
+    mkdirSync(join(app, "Contents/MacOS"), { recursive: true });
+    copyFileSync(build, join(app, "Contents/MacOS/phux"));
+  }
   symlinkSync(name, join(versions, "next"));
   renameSync(join(versions, "next"), join(versions, "Current"));
 }
