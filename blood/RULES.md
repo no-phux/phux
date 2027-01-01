@@ -76,7 +76,24 @@ One difference is left on purpose: while somebody has a right to start that one 
 | handover file whole or refused; what was checked runs; children | came_over_tests (what the published 2.0.2 to 2.0.4 left), handover_tests, upgrades_tests |
 | a build is tried first; the way back | tried_tests, takeover_tests; the judge: upgrade, takes_over |
 
+## Creators and their runs
+
+| Rules (Rust tests) | Blood |
+|---|---|
+| creators/again: a stop is said until the run is over; a run given back while it stops; a start that nobody confirmed; a start of an earlier run; a stop goes to who holds the run | comes_back_tests, proofs_lost_tests |
+| creators/again: a program that lost its proof; what the next one took over is given back; who answers for a proof that is not there any more | proofs_lost_tests. In Blood that is a store that lost them: nobody can cancel a proof, and a second program without one is turned away while the first is connected |
+| what was closed while a program was away, however much | piled_up_tests |
+| creators/late: a slow start is followed by its stop | makers_tests. One difference is meant: what was to stop before its creator heard of it never begins, and is down as not started |
+| creators/late: what became of input and answers after the end | verdicts_tests |
+| linked: a creator starts, is typed into and ends | terminal/run/run_tests; the judge |
+| linked: a creator announces and asks | announced_tests for programs; the ones in the server announce nothing. What is closed leaves no stop: sessions_tests |
+| linked: a thousand blocks at once, hundreds carried | linked_tests, with 400 |
+| linked: a noisy stream costs nobody else anything | linked_tests for who looks, terminal/run/run_tests and turns_tests for who types |
+| linked: a carried run goes on here or in the next server; one that is late keeps no other | terminal/run/carry_tests, unheld_tests; the judge: upgrade |
+| linked: an ended run is let go with its block | linked_tests |
+| linked: what needs no storing goes on while the store fails | stuck_tests. What creators say of their runs, and what the server changes itself, is tried again each second, in its order |
+
 ## Not looked at closely yet
 
-- Protocol: creators/again, late, linked; client/written (order and size of what is sent). Mostly returns_tests, unheld_tests, conn_tests.
+- Protocol: client/written (order and size of what is sent). Mostly conn_tests.
 - Drawing and counting: edge/present (seen in the future, a weaker thing hides no stronger one, silent blocks): now_tests has only part of it.
