@@ -387,7 +387,12 @@ pub(crate) fn run(run: bool, json: bool, socket: Option<PathBuf>) -> ExitCode {
                 return json_err::emit(false, &err, 1);
             }
             Err(NotKept::Unreachable(err)) => {
-                return json_err::report_no_server(false, &err, &socket, "host stats");
+                return crate::commands::no_server::report_no_server(
+                    false,
+                    &err,
+                    &socket,
+                    "host stats",
+                );
             }
         }
         std::thread::sleep(INTERVAL);
