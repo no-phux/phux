@@ -1,0 +1,53 @@
+/// Who sends and reads letters, or holds a claim: `label@N` or `@N` for a pane, or a plain name. `box/@3` is one on the
+/// computer `box` that joined this one, and `hub/@3` is one here, as `box` says it.
+namespace mail
+
+pub const HUB: str = "hub"
+pub const MOST_ADDRESS: u64 = 128
+
+@derive(Eq, Show)
+pub struct Address {
+    /// As it was written.
+    pub display: str,
+    /// What it is compared by: the pane without its label, or the name.
+    pub key: str,
+}
+
+priv fn misread(field: str, reason: str) -> Fault { .InvalidText { field: field.clone(), reason: reason.clone() } }
+
+priv fn is_plain(name: str) -> bool {
+    std.bytes.of_str(name).all({ b => b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' || b == '.' || b == '_' || b == '-' })
+}
+
+pub fn Address.parse(said: str) -> Address fails { Fault } {
+    let text = said.trim().clone()
+    if text.is_empty() || text.len() > MOST_ADDRESS { fail misread("address", "must be 1 to 128 bytes") }
+    let slash = text.find("/") ?? text.len()
+    let host: Option<str> = if slash < text.len() { .Some(text[..slash].clone()) } else { .None }
+    let local = if host is .Some(_) { text[slash + 1..].clone() } else { text.clone() }
+    if host is .Some(h) {
+        if h.is_empty() || !is_plain(h) { fail misread("address", "a host is a satellite name of letters, digits, `.`, `_` and `-`, as in `min-api/@3`") }
+    }
+    if local.contains("/") { fail misread("address", "an address names at most one host, as in `min-api/@3`") }
+    let key = local_key(local)?
+    if host is .Some(h) && h != HUB { key = "$h/$key" }
+    Address { display: text, key }
+}
+
+priv fn local_key(text: str) -> str fails { Fault } {
+    let pane = try text.rfind("@")
+    let label = if pane is .Ok(at) { text[..at].clone() } else { text.clone() }
+    if !is_plain(label) { fail misread("address", "a name may use letters, digits, `.`, `_` and `-`") }
+    let .Ok(at) = pane else {
+        if label.is_empty() { fail misread("address", "is empty") }
+        return label
+    }
+    let number = text[at + 1..].clone()
+    if number.is_empty() || !std.bytes.of_str(number).all({ b => b >= '0' && b <= '9' }) { fail misread("address", "the part after `@` must be a pane number") }
+    let from: u64 = 0
+    while from < number.len() && number.byte(from) == '0' { from += 1 }
+    "@${number[from..]}"
+}
+
+/// The computer that it is on, if that is not this one.
+pub fn Address.host(a: Address) -> Option<str> { .Some(a.key[..a.key.find("/") ?? { return .None }].clone()) }

@@ -1,0 +1,32 @@
+/// zellij, herdr and Rex: their keys go to the agent, which translates them, and a setting is only told.
+namespace phux.migrate
+
+pub fn Reader.zellij_line(mut r: Reader, line: str) -> Option<Decided> {
+    if line.is_empty() || line.starts_with("//") { return .None }
+    if r.depth == 0 && !line.starts_with("keybinds") {
+        if line.trim_matches("{} ").is_empty() { return .None }
+        if (try line.strip_prefix("theme ")) is .Ok(name) { return r.of.theme_line("zellij", unquoted(name)) }
+        return skip(.Setting, "a zellij setting; this migration moves key bindings only")
+    }
+    // A brace in a quoted key would end the block early.
+    let deep = r.depth + line.split("{").len() - 1
+    r.depth = deep - std.num.min(deep, line.split("}").len() - 1)
+    raw(if line.starts_with("unbind") { .Unbinding } else if line.starts_with("bind ") { .Binding } else { .Other })
+}
+
+pub fn Reader.herdr_line(mut r: Reader, line: str) -> Option<Decided> {
+    if line.is_empty() || line.starts_with("#") { return .None }
+    if line.starts_with("[") {
+        r.depth = if line.trim_matches("[]").starts_with("keys") { 1 } else { 0 }
+        return if r.depth == 1 { raw(.Other) } else { .None }
+    }
+    if r.depth == 1 { return raw(.Binding) }
+    if (try line.find("=")) is .Ok(at) { if line[..at].trim() == "theme" { return r.of.theme_line("herdr", unquoted(line[at + 1..])) } }
+    skip(.Setting, "a herdr setting; this migration moves key bindings only")
+}
+
+/// Every line, because a key may run a function that is in the lines after it. What `require` loads is not read.
+priv fn rex_line(line: str) -> Option<Decided> {
+    if line.is_empty() || line.starts_with("--") { return .None }
+    raw(if line.starts_with("rex.unbind(") { .Unbinding } else if line.starts_with("rex.bind(") { .Binding } else { .Other })
+}

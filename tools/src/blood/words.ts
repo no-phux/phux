@@ -120,7 +120,8 @@ async function words(p: Person): Promise<void> {
 async function agent(p: Person): Promise<void> {
   const socket = p.at("run/phux2.sock");
   const server = Bun.spawn([p.home.phux, "--socket", socket, "server", "--no-seed"], {
-    env: p.home.env,
+    // A block also gets what /etc/environment says, and GitHub's names a folder for the settings there.
+    env: { ...p.home.env, XDG_CONFIG_HOME: p.at(".config") },
     cwd: p.home.folder,
     stdio: ["ignore", "ignore", "ignore"],
   });

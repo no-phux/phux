@@ -142,6 +142,16 @@ pub fn Host.is_starting(h: Host, block: wire.BlockKey, run: wire.RunId) -> bool 
     found || h.begins_later(block, run)
 }
 
+priv fn Later.begins(l: Later, block: wire.BlockKey) -> bool { match l { .AgainIfOver(b, _) => b == block, .Again(b) => b == block, _ => false } }
+
+/// Whether it is about to be asked what this block would run, as the server begins it by itself.
+pub fn Host.is_to_be_read(h: Host, block: wire.BlockKey) -> bool {
+    let found = h.who.waits.any({ one => if one.1 is .Reviews { block: b, review, .. } { b == block && review.begins() } else { false } })
+    for n in 0..h.kept.later.len() { if h.kept.later.get(n).cloned() is .Some(one) { found = found || one.begins(block) } }
+    h.kept.after.for_each { _, one => if one is .Reviews { block: b, review } { found = found || (b == block && review.begins()) } }
+    found
+}
+
 /// Does this before all else that waits.
 pub fn Host.next(mut h: Host, move what: Later) { h.kept.later.push_front(move what) }
 
@@ -149,6 +159,21 @@ pub fn Host.next(mut h: Host, move what: Later) { h.kept.later.push_front(move w
 pub fn Host.later(mut h: Host, move what: Later) {
     h.kept.later.push_back(move what)
     h.go_on()
+}
+
+/// Whether what this creator was asked with that number is answered, and only waits for its turn.
+pub fn Host.has_answer(h: Host, number: u32, of: u64) -> bool {
+    for i in 0..h.kept.later.len() {
+        let .Some(.Said { maker, what, .. }) = h.kept.later.get(i) else { continue }
+        let answers: Option<u32> = match what {
+            .Reviewed(m) => .Some(m.request_id),
+            .MethodResult(m) => .Some(m.request_id),
+            .RequestFailed(m) => .Some(m.request_id),
+            _ => .None,
+        }
+        if maker == of && answers == Option.Some(number) { return true }
+    }
+    false
 }
 
 pub fn Host.go_on(mut h: Host) {

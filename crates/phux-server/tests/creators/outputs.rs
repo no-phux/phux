@@ -168,7 +168,7 @@ impl Around for Rest {
         false
     }
 
-    fn starts_with(&self, _: BlockKey, stored: Payload) -> Payload {
+    fn starts_with(&self, _: BlockKey, _: bool, stored: Payload) -> Payload {
         stored
     }
 

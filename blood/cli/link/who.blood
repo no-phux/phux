@@ -1,0 +1,171 @@
+/// In which pane this program runs, and who it speaks as. `PHUX_TERMINAL_ID` is only a claim: whatever a pane starts has it,
+/// also once it left the pane. The server knows better. This keeps phux from acting for the wrong pane by mistake. It is no
+/// wall, for whoever gets to the socket of a person can do what that person can.
+namespace phux.who
+
+pub const ADDRESS: str = "PHUX_AGENT_ADDRESS"
+/// The hook of an agent has five seconds for all that it does.
+priv const WITHIN: u64 = 2 * phux.SECOND
+/// Before a server is asked again that closed, as one does that the next one replaces.
+priv const AGAIN: u64 = 200 * phux.MS
+priv const NOT_HERE: str = "this process is not running in it: it left the pane, inherited the variable elsewhere, or is a hook told which pane its event is about"
+priv const HIDDEN: str = "it is in a sandbox or container that hides the pane's processes"
+
+@derive(Copy, Eq, Show)
+pub enum Sure {
+    /// It does not run there.
+    Not,
+    /// It may be known on another try.
+    Unknown,
+    /// It can't be known from here, however often one asks. Agents run their shells this way, so the pane is believed.
+    Never,
+}
+
+/// A pane that the environment names, and why phux does not agree.
+@derive(Eq, Show)
+pub struct Doubt { pub pane: str, pub sure: Sure, pub why: str }
+
+@derive(Eq, Show)
+pub enum Own {
+    /// The environment names no pane of this server.
+    Nowhere,
+    /// The pane, and the name of its session.
+    In { pane: str, session: str },
+    Doubted(Doubt),
+}
+
+pub fn Doubt.text(d: Doubt) -> str {
+    "PHUX_TERMINAL_ID names pane ${d.pane}, but ${if d.sure is .Not { "" } else { "phux could not check that this process runs there: " }}${d.why}"
+}
+
+/// The pane of the server here that this program runs in.
+pub fn own() -> Own needs { phux.Io } {
+    let claimed = std.sys.Env.var_non_empty("PHUX_TERMINAL_ID") ?? { return .Nowhere }
+    let of = std.sys.Env.var("PHUX_TERMINAL_SERVER") ?? std.sys.Env.var("PHUX_SOCKET") ?? ""
+    let here = place.socket()
+    if !of.is_empty() && !place.same(of, here) { return .Nowhere }
+    let id = std.num.parse_u32(claimed.strip_prefix("@") ?? claimed) ?? 0
+    if id == 0 { return .Doubted(Doubt { pane: claimed, sure: .Not, why: "that is not a pane id" }) }
+    let pane = "@${id}"
+    let until = std.sys.Clock.now() + WITHIN
+    loop {
+        match try found(here, pane, until) {
+            .Ok(own) => return own,
+            .Err(no) => {
+                let may_come = no.code == "server_disconnected" && (std.sys.Fs.exists(here) ?? false) && std.sys.Clock.now() + AGAIN < until
+                if !may_come { return .Doubted(Doubt { pane, sure: .Unknown, why: "its server did not say: ${no.message}" }) }
+                std.sys.Clock.sleep(std.time.nanos(AGAIN))
+            },
+        }
+    }
+}
+
+/// The server sees from the process that asks where it runs, also out of most sandboxes.
+priv fn found(socket: str, pane: str, until: u64) -> Own needs { phux.Io } fails { phux.Refusal } {
+    let l = phux.link.quick(socket, whole_ms(until.saturating_sub(std.sys.Clock.now())))?
+    let b = match try l.block(pane) {
+        .Ok(b) => b,
+        .Err(no) => if no.code == "no_such_target" { return doubted(pane, .Not, "its server has no such pane") } else { fail no },
+    }
+    let s = l.session(b.session)?
+    let .Some(v) = phux.link.view_of(s, b.block.block) else { return doubted(pane, .Not, "its server has no such pane") }
+    if l.row(s, v).state == "ended" { return doubted(pane, .Not, "the pane's program has ended") }
+    let inside = Own.In { pane: pane.clone(), session: s.session.name.clone() }
+    if l.own()? is .Some(f) { if f.at.text() == pane { return inside } }
+    // Nothing in tmux comes from the pane that shows it, so the server can't tell.
+    if phux.tmux.is_around() {
+        return match phux.tmux.shown_in(root_of(v), until) {
+            .Yes => inside,
+            .No => doubted(pane, .Not, NOT_HERE),
+            .Hidden => doubted(pane, .Never, HIDDEN),
+            .Unknown(why) => doubted(pane, .Unknown, why),
+        }
+    }
+    if l.asker() is .Unconfirmed { doubted(pane, .Never, HIDDEN) } else { doubted(pane, .Not, NOT_HERE) }
+}
+
+/// As a person reads it, and never nothing.
+priv fn whole_ms(ns: u64) -> u64 { (ns / phux.MS + 1) * phux.MS }
+
+/// The program of a pane, or 0.
+priv fn root_of(v: wire.BlockView) -> i32 {
+    let .Some(run) = v.block.run else { return 0 }
+    if run.proc is .Some(p) { p.pid } else { 0 }
+}
+
+priv fn doubted(pane: str, sure: Sure, why: str) -> Own { .Doubted(Doubt { pane: pane.clone(), sure, why: why.clone() }) }
+
+/// Who this program speaks as in mail, claims and decisions.
+@derive(Eq, Show)
+pub struct Caller { pub address: str, pub doubt: Option<Doubt> }
+
+/// What was said with `--as`, the address in the environment, or the pane, which is looked for only if nothing else
+/// decides. One that could not be checked is the address all the same. If this is surely not in it, the person is.
+pub fn meant(said: Option<str>) -> Caller needs { phux.Io } {
+    if said is .Some(address) { return Caller { address: address.clone(), doubt: .None } }
+    if std.sys.Env.var_non_empty(ADDRESS) is .Some(address) { return Caller { address, doubt: .None } }
+    of_pane(own(), person())
+}
+
+priv fn of_pane(own: Own, person: str) -> Caller {
+    match own {
+        .Nowhere => Caller { address: person.clone(), doubt: .None },
+        .In { pane, .. } => Caller { address: pane.clone(), doubt: .None },
+        .Doubted(d) => Caller { address: if d.sure is .Not { person.clone() } else { d.pane.clone() }, doubt: .Some(d.clone()) },
+    }
+}
+
+priv fn person() -> str needs { std.sys.Env } {
+    let user = std.sys.Env.var_non_empty("USER") ?? "cli"
+    if user.len() > mail.MOST_ADDRESS { "cli" } else { user }
+}
+
+/// What to say of one that goes on in doubt.
+pub fn Caller.note(c: Caller) -> Option<str> { if c.doubt is .Some(d) { .Some("${d.text()}; speaking as ${c.address}") } else { .None } }
+
+/// For what takes or changes something under the name of its caller: letters, a claim. The inbox of the person is not that
+/// of an agent which left its pane, and a claim in the name of the person tells others something wrong.
+pub fn Caller.checked(c: Caller) -> Caller fails { phux.Refusal } {
+    let .Some(d) = c.doubt else { return c.clone() }
+    let (code, exit, first): (str, u8, str) = match d.sure {
+        .Never => return c.clone(),
+        .Unknown => ("caller_unknown", 4, "retry, or say who you are"),
+        .Not => ("usage_error", 2, "say who you are"),
+    }
+    fail phux.refused(code, "${d.text()}; nothing was read or changed", "${first}: `--as ADDRESS` (MCP: `as`), or set ${ADDRESS}. A background job of the agent in that pane passes `--as \"@$$PHUX_TERMINAL_ID\"`", exit)
+}
+
+/// Its address, after a word about the doubt there is.
+pub fn Caller.speaks(c: Caller, mut out: phux.Out) -> str needs { std.sys.Stdio } {
+    if c.note() is .Some(note) { out.say_once(.Warn, "${note}. Pass --as or set ${ADDRESS} to say who you are") }
+    c.address.clone()
+}
+
+/// The caller of anything but a letter that is sent.
+pub fn checked(said: Option<str>) -> Caller needs { phux.Io } fails { phux.Refusal } { meant(said).checked()? }
+
+/// Whose letters the hook of an agent takes.
+@derive(Eq, Show)
+pub enum ForHook {
+    Is(Caller),
+    /// Surely not the agent of that pane. A hook says so when a session begins, for the agent gets no letters then.
+    Disproved(str),
+    /// The letters wait for the next hook.
+    Unsure(str),
+}
+
+pub fn of_hook(said: Option<str>) -> ForHook needs { phux.Io } { meant(said).for_hook() }
+
+priv fn Caller.for_hook(c: Caller) -> ForHook {
+    let .Some(d) = c.doubt else { return .Is(c.clone()) }
+    match d.sure { .Never => .Is(c.clone()), .Not => .Disproved(d.text()), .Unknown => .Unsure(d.text()) }
+}
+
+priv fn in_doubt(sure: Sure) -> Caller { of_pane(doubted("@5", sure, "why"), "ana") }
+
+test "one in doubt says things as its pane, and takes nothing" {
+    assert in_doubt(.Unknown).address == "@5" && in_doubt(.Never).address == "@5" && in_doubt(.Not).address == "ana"
+    assert in_doubt(.Never).checked()?.address == "@5" && of_pane(.Nowhere, "ana").checked()?.address == "ana"
+    assert (try in_doubt(.Unknown).checked()) is .Err(no) && no.code == "caller_unknown" && no.exit == 4
+    assert (try in_doubt(.Not).checked()) is .Err(no) && no.code == "usage_error" && no.exit == 2
+}

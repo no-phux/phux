@@ -67,8 +67,14 @@ fn this_test() -> String {
 }
 
 /// The program that a server started by the `phux` under test runs as, which an
-/// upgrade replaces. A command line in Blood starts another one than itself.
+/// upgrade replaces. Where another server is judged, a copy of it is that one too.
 pub fn serving(phux: &Path) -> PathBuf {
+    let other = std::env::var_os("PHUX_TEST_SERVER").map(PathBuf::from);
+    other.unwrap_or_else(|| rust_one(phux))
+}
+
+/// The Rust program, also where another command line is judged.
+pub fn rust_one(phux: &Path) -> PathBuf {
     let phux = judged(phux).unwrap_or_else(|| phux.to_path_buf());
     let other = phux.with_file_name("rust").join("phux");
     if other.exists() { other } else { phux }
@@ -222,8 +228,6 @@ fn fill(new: &Path, dir: &Path, phux: &Path, others: &Others) -> std::io::Result
         put(cli, &new.join("cli/phux"))?;
         if let Some(edge) = &others.edge {
             put(edge, &new.join("cli/phux-edge"))?;
-            // Where a test looks that runs it itself.
-            put(edge, &new.join("phux-edge"))?;
         }
         // It starts what it finds beside itself as the server.
         script(

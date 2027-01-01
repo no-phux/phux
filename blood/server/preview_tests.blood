@@ -16,7 +16,7 @@ test "a folder for copies is private, and one that a killed run left goes" {
         let second = PreviewFolder.in_temp(at) ?? { (move first).remove(); assert false; return }
         // The first one is in use, and what has another name is not ours.
         let now = names_there(at) ?? []
-        let mode = if (try std.sys.Fs.stat(first.path)) is .Ok(is) { is.mode % 0o1000 } else { 0 }
+        let mode = if (try std.sys.Fs.lstat(first.path)) is .Ok(is) { is.mode % 0o1000 } else { 0 }
         (move first).remove()
         (move second).remove()
         assert now.len() == 4 && !now.contains(UNUSED) && mode == 0o700 && names_there(at)? == ["another", "phux-preview-short"]

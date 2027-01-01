@@ -200,9 +200,9 @@ pub fn Host.answers_no_more(mut h: Host, maker: u64) {
     h.answers_are_lost()
 }
 
-/// Its time is over, but for one that is read.
+/// Its time is over, but for one that is read, or whose answer waits here until the store has a change.
 pub fn Host.call_is_due(mut h: Host, number: u32) {
-    if h.calls.read_now.contains(number) { h.timer(SLACK_MS * 1_000_000, .Call(number)) } else { h.call_is_lost(number) }
+    if h.calls.read_now.contains(number) || h.calls.all.any({ c => c.number == number && h.has_answer(number, c.maker) }) { h.timer(SLACK_MS * 1_000_000, .Call(number)) } else { h.call_is_lost(number) }
 }
 
 pub fn Host.call_is_lost(mut h: Host, number: u32, why: str = "it took too long") {

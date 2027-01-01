@@ -155,13 +155,19 @@ impl Around for Rest {
         None
     }
 
-    fn starts_with(&self, block: BlockKey, stored: Payload) -> Payload {
-        if !self.begins_as_made(block) {
+    fn starts_with(&self, block: BlockKey, has_run: bool, stored: Payload) -> Payload {
+        if self.begins_as_made(block) {
+            return Payload {
+                options: terminal::as_made(stored.options),
+                saved: None,
+            };
+        }
+        if !has_run {
             return stored;
         }
         Payload {
-            options: terminal::as_made(stored.options),
-            saved: None,
+            options: terminal::has_run(stored.options),
+            ..stored
         }
     }
 

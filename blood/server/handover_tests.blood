@@ -39,7 +39,7 @@ test "what is left for the next server is nobody else's, and is written into no 
         let path = std.path.join(dir.path(), "left")
         let fd = made_for_us(path)?
         defer std.os.close_quiet(move fd)
-        assert std.sys.Fs.stat(path)?.mode & 0o777 == 0o600
+        assert std.sys.Fs.lstat(path)?.mode & 0o777 == 0o600
         std.os.symlink(std.path.join(dir.path(), "nowhere"), std.path.join(dir.path(), "link"))?
         for taken in ["left", "link"] {
             let why = match try made_for_us(std.path.join(dir.path(), taken)) { .Ok(other) => { std.os.close_quiet(move other); 0i32 }, .Err(e) => e.code }

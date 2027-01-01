@@ -1,0 +1,43 @@
+/// What `phux workload` asks the edge, and how its answer is shown.
+namespace phux.workload
+
+pub fn run(c: Workload, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let words: Vec<str> = ["workload"]
+    words.append_cloned(c.words())
+    let said = phux.there.edge_says(words)?
+    if out.json { out.answer(phux.values.at(said, "document")); return 0 }
+    let prose = phux.pair.texts(said, "prose")
+    let .Some(pem) = phux.values.text(said, "payload") else {
+        for line in prose { out.line(line) }
+        return 0
+    }
+    // So that stdout is the certificate alone.
+    for line in prose { out.say(.Info, line) }
+    out.write(pem)
+    0
+}
+
+priv fn Workload.words(c: Workload) -> Vec<str> {
+    match c {
+        .AddKey(k) => k.words(),
+        .Authority(a) => if a.rotate { ["authority", "--rotate"] } else if a.init { ["authority", "--init"] } else { ["authority"] },
+        .Grant(g) => ["grant", "--", g.credential_id.clone(), g.scope.clone()],
+        .List(l) => if l.public_keys { ["list", "--public-keys"] } else { ["list"] },
+        .Renew(r) => ["renew", "--", r.credential_id.clone()],
+        .RepairPaired(r) => ["repair-paired", "--", r.credential_id.clone()],
+        .Revoke(r) => ["revoke", "--", r.credential_id.clone()],
+        .SyncManaged(s) => { let w: Vec<str> = ["sync-managed", "--org", s.org.clone()]; if s.file is .Some(f) { w.append_cloned(["--", f.clone()]) }; w },
+        .Ungrant(g) => ["ungrant", "--", g.credential_id.clone(), g.scope.clone()],
+    }
+}
+
+priv fn AddKey.words(k: AddKey) -> Vec<str> {
+    let w: Vec<str> = ["add-key", "--expires-in", "${k.expires_in.ns / phux.SECOND}"]
+    for s in k.scope { w.append_cloned(["--scope", s.clone()]) }
+    if k.file is .Some(path) { w.append_cloned(["--file", path.clone()]) }
+    if k.cert_out is .Some(path) { w.append_cloned(["--cert-out", path.clone()]) }
+    if k.cert_stdout { w.push("--cert-stdout") }
+    if k.replace is .Some(id) { w.append_cloned(["--replace", id.clone()]) }
+    if k.principal is .Some(p) { w.append_cloned(["--principal", match p { .Human => "human", .Automation => "automation" }]) }
+    w
+}

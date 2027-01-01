@@ -26,3 +26,16 @@ test "themes of Ghostty and OpenCode are read" {
     assert one.len() == 1
     for bad in ["x", "[]", "{}", "{\"theme\":{}}", "{\"dark\":{\"seeds\":{\"neutral\":\"#111\"}}}"] { assert (try from_opencode(bad)) is .Err(_) }
 }
+
+test "a theme that is a link is drawn, and measured as what it leads to" {
+    provide { std.sys.Host } {
+        let dir = std.test.TempDir.new()?
+        defer { dir.close_quiet() }
+        let (real, link) = ("${dir.path()}/kept", "${dir.path()}/colors.toml")
+        std.sys.write_text(real, "bg = \"#101418\"\nfg = \"#e0e0e0\"\ncolor1 = \"#c04040\"\ncolor2 = \"#40c040\"\ncolor3 = \"#c0c040\"\ncolor4 = \"#4040c0\"\npurple = \"#c040c0\"\ncolor6 = \"#40c0c0\"\n")?
+        std.sys.Fs.symlink(real, link)?
+        assert (try config.colors_at(link)).is_ok()
+        std.sys.write_text(real, "#".repeat(65537))?
+        match try config.colors_at(link) { .Ok(_) => assert(false), .Err(no) => assert(no.why.contains("larger than")) }
+    }
+}

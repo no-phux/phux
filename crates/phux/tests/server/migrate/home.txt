@@ -1,0 +1,144 @@
+=== .tmux.conf
+# mine
+set -g prefix C-Space
+unbind C-b
+bind C-Space send-prefix
+set -g mouse on
+set -g mouse
+set -g history-limit 50000
+set -g history-limit lots
+set -g base-index 1
+setw -g pane-base-index 0
+set -g renumber-windows on
+set -sg escape-time 10
+set -sg escape-time 0
+set -g status-position top
+set -g set-clipboard external
+set -g default-shell /bin/zsh
+set -g status-left "#[fg=green]#H"
+set -g @plugin 'tmux-plugins/tpm'
+set -g allow-rename off
+set -t work status-position bottom
+set -g prefix2 F99
+set -g
+setw -g mode-keys vi
+setw -g mode-keys emacs
+
+bind | split-window -h -c "#{pane_current_path}"
+bind - split-window -v
+bind '"' new-window
+unbind '"'
+unbind %
+unbind q
+unbind -n M-q
+unbind -T copy-mode-vi v
+unbind -T prefix c
+unbind -a
+unbind NoSuchKey
+unbind
+bind -r H resize-pane -L 5
+bind -r J resize-pane -D
+bind h select-pane -L
+bind M-n next-window
+bind -n M-1 select-window -t :1
+bind -n M-0 select-window -t :0
+bind -n C-Space new-window
+bind -n C-h select-pane -L
+bind -T copy-mode-vi v send -X begin-selection
+bind -T mine x kill-pane
+bind x confirm-before -p "kill #W? (y/n)" kill-window
+bind X kill-pane
+bind , command-prompt -I "#W" "rename-window %%"
+bind g run-shell "git pull"
+bind MouseDown1Pane select-pane
+bind r source-file ~/.tmux.conf \; display "it's read"
+bind R source-file ~/.tmux.conf \; display "#{pid}"
+bind é new-window
+bind
+bind y
+bind -N "a note" z resize-pane -Z
+bind w choose-tree -Zw
+source-file ~/.tmux/keys.conf
+source-file -q more.conf
+source-file -q
+run '~/.tmux/plugins/tpm/tpm'
+run-shell "echo hi"
+new-session -d
+bind Q \
+  kill-pane # and a comment
+bind m new-window # mine
+set -g mouse off#no
+set -g status-right "not closed
+=== .tmux/keys.conf
+bind - new-window
+bind v split-window -h
+source-file ~/.tmux.conf
+=== .config/zellij/config.kdl
+// mine
+theme "dracula"
+simplified_ui true
+{
+}
+keybinds clear-defaults=true {
+    normal {
+        // a comment
+        bind "Alt h" { MoveFocus "Left"; }
+        unbind "Ctrl g"
+    }
+    tmux {
+        bind "c" { NewTab; SwitchToMode "Normal"; }
+    }
+}
+pane_frames false
+=== .config/ghostty/config
+# mine
+theme = dark:TokyoNight Storm,light:Catppuccin Latte
+font-size = 14
+font-family
+config-file = ?keys
+keybind = clear
+keybind = cmd+q=quit
+keybind = shift+cmd+5=new_tab
+keybind = cmd+d=new_split:right
+keybind = "ctrl+shift+t=new_tab"
+keybind = global:ctrl+h=goto_split:right
+keybind = ctrl+==increase_font_size:1
+keybind = ctrl+shift+plus=toggle_split_zoom
+keybind = ctrl++=next_tab
+keybind = ctrl+a>c=new_tab
+keybind = ctrl+shift+c=copy_to_clipboard
+keybind = alt+digit_3=goto_tab:3
+keybind = alt+digit_0=goto_tab:0
+keybind = ctrl+alt+up=resize_split:up,10
+keybind = ctrl+alt+down=resize_split:down,x
+keybind = ctrl+f12=reload_config
+keybind = ctrl+f25=reload_config
+keybind = hyper+x=new_tab
+keybind = ctrl+shift+w=unbind
+keybind = nothing
+=== .config/ghostty/keys
+keybind = ctrl+h=goto_split:left
+keybind = alt+enter=toggle_command_palette
+keybind = alt+o=goto_split:previous
+keybind = alt+bracket_left=previous_tab
+=== .config/herdr/config.toml
+# mine
+[ui]
+theme = "nord"
+mouse = true
+
+[keys]
+prefix = "ctrl+b"
+new_tab = "prefix+c"
+
+[keys.extra]
+split = "ctrl+alt+n"
+[other]
+on = true
+=== .config/rex/init.lua
+-- mine
+rex.bind("ctrl+b>c", "client.tab.new")
+rex.bind("ctrl+x", function(ctx, ev)
+  return true
+end)
+rex.unbind("cmd+k")

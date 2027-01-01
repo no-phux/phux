@@ -231,8 +231,9 @@ pub trait Around {
     fn access(&mut self, block: BlockKey, run: RunId) -> Option<Access>;
 
     /// What this block is started with: `stored`, without what an earlier run
-    /// left when each begins as the block was made.
-    fn starts_with(&self, block: BlockKey, stored: Payload) -> Payload;
+    /// left when each begins as the block was made. `has_run`: this server had
+    /// it run before.
+    fn starts_with(&self, block: BlockKey, has_run: bool, stored: Payload) -> Payload;
 
     /// Whether each run of this block begins as the block was made, whatever
     /// the run before it left.
