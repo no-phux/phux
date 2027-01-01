@@ -185,7 +185,7 @@ export function countVerdict(
     `| red | ${red.length} |`,
     `| red, and only missions are missing | ${missions.length} |`,
     "",
-    `Of the green ones ${all.idle.length} run no phux at all.${before === undefined ? "" : ` ${before.size} were green before.`}`,
+    `Of the green ones ${all.idle.length} run no phux at all, and ${all.left.length} left a program behind.${before === undefined ? "" : ` ${before.size} were green before.`}`,
     ...(lacks.length > 0 ? ["", `**No count came from ${lacks.join(", ")}.**`] : []),
     ...names("Was green once and is red now", lost),
     ...names("Was green once and did not run", gone),
