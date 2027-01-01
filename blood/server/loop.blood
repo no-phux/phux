@@ -272,7 +272,8 @@ priv fn Loop.part_all(mut l: Loop, mut host: Host, now: u64) needs { Io } fails 
 }
 
 /// Writes what there is, drops who is gone, and tells the poll what each waits for.
-priv fn Loop.settle(mut l: Loop, mut host: Host, now: u64) needs { Io } fails { std.sys.IoError } {
+pub fn Loop.settle(mut l: Loop, mut host: Host, now: u64) needs { Io } fails { std.sys.IoError } {
+    if l.comes_up() { for i in 0..l.conns.len() { l.conns[i].waits_outside(now) } }
     let i: u64 = 0
     while i < l.conns.len() {
         let late = l.conns[i].is_late(now)
@@ -382,7 +383,7 @@ priv fn Loop.let_in(mut l: Loop, words: Words, now: u64) needs { Io } fails { st
     }
 }
 
-priv fn Loop.close(move l: Loop) needs { Io } {
+pub fn Loop.close(move l: Loop) needs { Io } {
     let Loop { poll, doors, conns, shells, outside, logs, upgrade, inhibitor, .. } = move l
     (move inhibitor).close()
     (move outside).close()

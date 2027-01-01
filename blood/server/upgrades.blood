@@ -113,7 +113,7 @@ pub fn Host.withholds(mut h: Host, client: u32, ask: wire.FromClient) -> bool {
 }
 
 /// This server goes on: what waited is done now.
-priv fn Host.hears_withheld(mut h: Host) {
+pub fn Host.hears_withheld(mut h: Host) {
     h.upgrading.withholds = false
     h.tries_what_is_left()
     h.upgrading.weighs = 0
