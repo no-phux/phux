@@ -306,9 +306,14 @@ fn nothing_of_a_program_outlasts_its_tile() {
     here.form();
     stop(maker(&here.server).unwrap());
     nothing_is_left(&here.server);
+}
 
-    // Also if another program of phux has the screen and stands still: that one
-    // can not hear that its maker is gone.
+/// Another program of phux may have the screen. While that stands still it can
+/// not hear that its maker is gone.
+#[test]
+#[ignore = "needs sway and a browser, named by CHROME"]
+fn a_screen_that_stands_still_ends_with_its_maker() {
+    let mut here = Here::new();
     here.form();
     let maker = maker(&here.server).unwrap();
     let holders = holders(maker);
