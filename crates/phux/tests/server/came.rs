@@ -4,6 +4,8 @@
 //! in an empty home, was linked to a second computer, and had what the test
 //! below finds. Its home is `@HOME@` there.
 
+mod tried;
+
 use std::collections::BTreeMap;
 use std::error::Error;
 use std::fs;
