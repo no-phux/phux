@@ -99,7 +99,7 @@ priv fn label_of(a: Named) -> str {
     upper_first(words)
 }
 
-priv struct HintRow { group: u64, rank: u64, label: str, keys: Vec<str> }
+priv struct HintRow { group: u64, rank: u64, label: str, keys: Vec<str>, action: str }
 
 priv fn rank_of(action: str) -> u64 {
     for i in 0..ORDER.len() { if ORDER[i] == action { return i } }
@@ -108,7 +108,7 @@ priv fn rank_of(action: str) -> u64 {
 
 priv fn add_hint(mut rows: Vec<HintRow>, action: str, key: str, label: str) {
     for row in mut rows { if row.label == label { row.keys.push(key.clone()); return } }
-    rows.push(HintRow { group: group_of(action), rank: rank_of(action), label: label.clone(), keys: [key.clone()] })
+    rows.push(HintRow { group: group_of(action), rank: rank_of(action), label: label.clone(), keys: [key.clone()], action: action.clone() })
 }
 
 /// What can follow the keys already pressed, or the prefix when none are.
@@ -120,6 +120,17 @@ pub fn Keymap.hints(k: Keymap) -> Vec<Hint> {
         let names = [c.name() for c in b.keys[first.len()..]]
         found.push((std.text.join(names, " "), b.act.clone()))
     }
+    [Hint { group: GROUPS[r.group].clone(), keys: std.text.join(r.keys, " "), label: r.label.clone() } for r in rows_of(found)]
+}
+
+/// The keys that reach one thing, and what that is.
+pub struct Titled { pub group: str, pub keys: Vec<str>, pub label: str, pub action: str }
+
+/// What a table of keys does, in the order of the which-key list.
+pub fn titled(table: Vec<(str, Named)>) -> Vec<Titled> { [Titled { group: GROUPS[r.group].clone(), keys: r.keys.clone(), label: r.label.clone(), action: r.action.clone() } for r in rows_of(table)] }
+
+priv fn rows_of(table: Vec<(str, Named)>) -> Vec<HintRow> {
+    let found = table.clone()
     found.sort_by { (a: (str, Named), b: (str, Named)) -> std.Ordering => a.0.cmp(b.0) }
     let rows: Vec<HintRow> = []
     let jumps: Vec<str> = []
@@ -145,7 +156,7 @@ pub fn Keymap.hints(k: Keymap) -> Vec<Hint> {
         let y = b.group * 1000 + b.rank
         if x == y { a.label.cmp(b.label) } else { x.cmp(y) }
     } }
-    [Hint { group: GROUPS[r.group].clone(), keys: std.text.join(r.keys, " "), label: r.label.clone() } for r in rows]
+    rows
 }
 
 /// The keys bound to exactly this action, as a menu shows them, empty for none.
