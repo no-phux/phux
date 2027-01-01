@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { git } from "../lib/git.ts";
 import { ROOT } from "../lib/repo.ts";
@@ -8,6 +9,8 @@ import {
   crates,
   forgotten,
   nameOf,
+  nearly,
+  roomIn,
   TARGETS,
   targetsOf,
   WORKFLOW,
@@ -54,6 +57,15 @@ test("a file that cargo saw and that does not count is named", () => {
   ].join(" ");
   expect(forgotten(`${ROOT}/target/release/phux-edge: ${list}\n`, own)).toEqual(["docs/words.txt"]);
   expect(() => check(join(ROOT, "no/phux-edge"))).toThrow("cargo has not said");
+});
+
+test("an edge that has no room in phux is refused, and a nearly full one is said", () => {
+  const room = roomIn(readFileSync(join(ROOT, "blood/inside/inside.c"), "utf8"));
+  expect(room).toBe(48 * 2 ** 20);
+  expect(() => roomIn("")).toThrow("how much room");
+  expect(nearly(room / 2, room)).toBeUndefined();
+  expect(nearly(room, room)).toContain(`room for ${room}`);
+  expect(() => nearly(room + 1, room)).toThrow(`${room + 1} bytes`);
 });
 
 test("each system that is asked for has a job, and a Mac only its own", () => {

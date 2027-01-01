@@ -20,6 +20,24 @@ test("a later name takes the whole place of an earlier one", () => {
   expect(said.endsWith("after")).toBe(true);
 });
 
+test("phux is named beside the edge in it, which keeps its own name", () => {
+  const edge = program();
+  name(edge, "next", sha("e"), []);
+  const place = Buffer.alloc(24);
+  place.writeBigUInt64LE(BigInt(edge.length), 8);
+  place.writeBigUInt64LE(BigInt(edge.length), 16);
+  const carried = Buffer.concat([Buffer.from("phux carries its own edge here:\n"), place, edge]);
+  for (const all of [
+    [carried, program()],
+    [program(), carried],
+  ]) {
+    const phux = Buffer.concat(all);
+    name(phux, "blood", sha("a"), []);
+    expect(phux.includes(edge)).toBe(true);
+    expect(phux.includes(`${MARK}blood\n${sha("a")}\n`)).toBe(true);
+  }
+});
+
 test("512 commits fit, and what is no name is refused", () => {
   name(program(), "blood", sha("a"), Array<string>(512).fill(sha("b")));
   expect(() => name(program(), "stable", sha("a"), [])).toThrow("stable");

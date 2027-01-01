@@ -107,6 +107,7 @@ jobs:
           bun tools/main.ts blood-store check
           (cd blood/cli && "$BLOOD" pkg fetch && "$BLOOD" build phux.main -o "$own/phux")
           strip -o "$RUNNER_TEMP/phux-edge" target/debug/phux-edge
+          bun tools/main.ts blood-edge fits "$RUNNER_TEMP/phux-edge"
           codesign --force --sign - "$RUNNER_TEMP/phux-edge"
           bun tools/main.ts blood-carried put edge "$own/phux" "$RUNNER_TEMP/phux-edge"
           codesign --force --sign - "$own/phux"
