@@ -21,6 +21,7 @@ use phux_protocol::Version;
 use super::attach;
 use super::bootstrap::protocol_version;
 use super::enroll::{authority, login, ssh_hostname, ssh_program};
+use super::quote::shell_quote;
 use super::rec::RecordSpec;
 use crate::exit_codes::{EXIT_FAILURE, ssh_exit};
 
@@ -359,17 +360,6 @@ fn remote_command(remote_phux: &str, udp_ports: Option<&str>) -> String {
     command
 }
 
-/// Quote `word` for a POSIX shell, leaving it bare when that is already
-/// safe. A leading `~` stays unquoted so `--remote-phux ~/bin/phux` still
-/// expands on the host.
-pub(crate) fn shell_quote(word: &str) -> String {
-    let safe = |c: char| c.is_ascii_alphanumeric() || "_-./:@%+=,~".contains(c);
-    if !word.is_empty() && word.chars().all(safe) {
-        return word.to_owned();
-    }
-    format!("'{}'", word.replace('\'', r"'\''"))
-}
-
 /// Find the listener document: the last stdout line that parses as one, so
 /// shell startup noise cannot hide it.
 fn parse_report(stdout: &str) -> Result<Report, String> {
@@ -439,7 +429,7 @@ fn check_protocol(ours: Version, theirs: Option<&str>, destination: &str) -> Res
 mod tests {
     use phux_protocol::Version;
 
-    use super::{check_protocol, parse_report, protocol_version, remote_command, shell_quote};
+    use super::{check_protocol, parse_report, protocol_version, remote_command};
 
     const DOC: &str = r#"{"schema_version":1,"transport":"quic","port":60123,"cert_fingerprint":"AB:CD","token":"00ff","protocol_version":"0.9.0"}"#;
 
@@ -499,13 +489,7 @@ mod tests {
     }
 
     #[test]
-    fn the_remote_command_quotes_for_the_far_shell() {
-        assert_eq!(shell_quote("phux"), "phux");
-        assert_eq!(shell_quote("~/bin/phux"), "~/bin/phux");
-        assert_eq!(shell_quote("/opt/my phux"), "'/opt/my phux'");
-        assert_eq!(shell_quote("it's"), r"'it'\''s'");
-        assert_eq!(shell_quote(""), "''");
-
+    fn the_remote_command_is_quoted_for_the_far_shell() {
         let command = remote_command("phux", Some("60000-61000"));
         assert!(
             command.starts_with("env PHUX_UNSEEDED=1 phux bootstrap --client-version "),

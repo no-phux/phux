@@ -219,7 +219,7 @@ fn enable_iroh(config: &Path) -> Result<(), String> {
                 config.display()
             ));
         }
-        None => crate::commands::service::write_paired_mode(config)?,
+        None => super::write_paired_mode(config)?,
         Some(phux_config::PolicyMode::Paired) => {}
     }
     phux_config::settings::write_edit(

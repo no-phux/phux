@@ -47,11 +47,11 @@ pub(crate) use identity::{
 pub(crate) use pair::{
     PairReport, probe, probe_deadline, probe_within, satellite_token_path, token_path, write_token,
 };
-pub(crate) use provision::provision_remote_phux;
+pub(crate) use provision::{channel_of_build, provision_remote_phux};
 pub(crate) use renewal::{
     NotPlaced, Waiting, files_of, forget_replaced, is_unfinished, sign_renewal, take_place,
 };
-pub(crate) use server::start_remote_server;
+pub(crate) use server::{PORT_TAKEN, start_remote_server};
 pub(crate) use ssh::{
     accept_new_host_keys, authority, destination_host, login, ssh_hostname, ssh_program,
     ssh_run_with_stdin, uri_destination,
