@@ -80,6 +80,7 @@ jobs:
           mkdir "$RUNNER_TEMP/programs"
           tar --zstd -xf "$RUNNER_TEMP/programs.tar.zst" -C "$RUNNER_TEMP/programs"
           tar --zstd -xf "$RUNNER_TEMP/phux-tests.tar.zst" -C "$RUNNER_TEMP/programs" --strip-components 2 target/debug/phux-edge
+          bun tools/main.ts blood-carried put edge "$RUNNER_TEMP/programs/phux" "$RUNNER_TEMP/programs/phux-edge"
       - env:
           JUDGE: ${{ matrix.judge }}
           LISTED: ${{ matrix.judge == 'server-judge' && '--listed' || '' }}
