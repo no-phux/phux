@@ -129,13 +129,24 @@ priv fn named_certs() -> Vec<str> needs { phux.Io } fails { phux.Refusal } {
     named
 }
 
-/// The ids that an entry or a renewal needs, whatever the file is called.
+/// The ids that an entry or a renewal needs, whatever the file is called. A file that is gone needs none. One that can't be
+/// read may be of any key, so then nobody knows.
 priv fn needed_ids(name: str) -> Vec<str> needs { phux.Io } fails { phux.Refusal } {
     let all: Vec<str> = []
-    for cert in named_certs()? { if phux.cert.credential_at(cert) is .Some(id) { all.push(id) } }
+    for cert in named_certs()? { if needed_id(cert)? is .Some(id) { all.push(id) } }
     if waiting_ids(name) is .Some((_, new)) { all.push(new) }
     all
 }
+
+priv fn needed_id(cert: str) -> Option<str> needs { phux.Io } fails { phux.Refusal } {
+    let pem = match try std.sys.Fs.read(cert) {
+        .Ok(bytes) => std.text.from_utf8_lossy(bytes),
+        .Err(e) => { if e.kind is .NotFound { return .None }; fail unread_cert(cert, phux.line.in_words(e)) },
+    }
+    .Some(phux.cert.credential(pem) ?? { fail unread_cert(cert, "it is no certificate") })
+}
+
+priv fn unread_cert(cert: str, why: str) -> phux.Refusal { registry_failure("the certificate ${cert}, which an entry names, can't be read: ${why}") }
 
 /// Whether the key before is still used by another entry. It goes when that is over.
 pub fn Begun.is_shared(b: Begun, name: str) -> bool needs { phux.Io } {
@@ -160,14 +171,20 @@ priv fn Begun.owes(b: Begun, name: str, to: str) -> Vec<Owed> needs { phux.Io } 
 /// Takes back what nothing uses, of this time and of those before.
 pub fn Adding.put_right(a: Adding, mut out: phux.Out) needs { phux.Io } {
     let n = noted(a.name)
-    // Without the settings nobody knows which one is used.
-    let needed = needed_ids(a.name) ?? { return }
+    if n.begun is .None && n.owed.is_empty() { return }
+    // Without the settings and the certificates nobody knows which one is used.
+    let needed = needed_ids(a.name) catch { no => { out.say(.Warn, "${a.name}: no key is taken back now: ${no.message}"); return } }
     if std.mem.take(mut n.begun) is .Some(b) {
         if b.ssh is .Some(to) { n.adds(b.owes(a.name, to)) } else { for cert in b.unnamed(a.name) { drops(a.name, cert, mut out) } }
         if (try a.writes(n)) is .Err(no) { out.say(.Warn, no.message); return }
     }
     let left: Vec<Owed> = []
-    for one in n.owed { if needed.contains(one.id) || !one.is_paid(a.name, mut out) { left.push(one.clone()) } }
+    // Each try takes as long as ssh waits for a computer that is gone.
+    let gone: Vec<str> = []
+    for one in n.owed {
+        if needed.contains(one.id) || gone.contains(one.ssh) { left.push(one.clone()); continue }
+        match one.pays(a.name, mut out) { .Paid => {}, .Refused => left.push(one.clone()), .Unreached => { left.push(one.clone()); gone.push(one.ssh.clone()) } }
+    }
     if left.len() == n.owed.len() { return }
     if (try a.writes(Note { owed: left })) is .Err(no) { out.say(.Warn, no.message) }
 }
@@ -176,19 +193,23 @@ pub fn Note.adds(mut n: Note, more: Vec<Owed>) { for one in more { if !n.owed.an
 
 priv fn Owed.line(o: Owed) -> str { "ssh ${phux.shell_word(o.ssh)} ${o.program} workload revoke ${o.id}" }
 
+@derive(Copy)
+priv enum Payment { Paid, Refused, Unreached }
+
 /// Takes it back there, and then its files go here. Who never had it lets nobody in.
-priv fn Owed.is_paid(o: Owed, name: str, mut out: phux.Out) -> bool needs { phux.Io } {
+priv fn Owed.pays(o: Owed, name: str, mut out: phux.Out) -> Payment needs { phux.Io } {
     out.say(.Info, "${name}: taking back a key that is not used (${o.id})")
-    let why = match try phux.there.run_there(o.ssh, "${o.program} workload revoke ${o.id} --json", "") {
-        .Ok(ran) => if ran.stderr.contains("no workload credential") { Option<str>.None } else { ran.why() },
-        .Err(no) => Option<str>.Some(no.message),
+    let (why, how) = match try phux.there.run_there(o.ssh, "${o.program} workload revoke ${o.id} --json", "") {
+        .Ok(ran) => {
+            let why = ran.why()
+            if why is .None || ran.stderr.contains("no workload credential") { forget_files(o.id); return .Paid }
+            // phux there never ends with that, so it is ssh itself.
+            (why ?? "", if ran.code == .Some(255) { Payment.Unreached } else { Payment.Refused })
+        },
+        .Err(no) => (no.message.clone(), Payment.Unreached),
     }
-    if why is .Some(said) {
-        out.say(.Warn, "${name}: the key ${o.id} is still let in there (${phux.plain(said)}); the next `phux host add` or `phux host renew` tries again, and `${o.line()}` ends it")
-        return false
-    }
-    forget_files(o.id)
-    true
+    out.say(.Warn, "${name}: the key ${o.id} is still let in there (${phux.plain(why)}); the next `phux host add` or `phux host renew` tries again, and `${o.line()}` ends it")
+    how
 }
 
 priv fn forget_files(id: str) needs { phux.Io } {
@@ -257,14 +278,16 @@ pub fn unfinished() -> Vec<(str, str)> needs { phux.Io } {
     let all: Vec<(str, str)> = []
     for file in std.sys.Fs.list(keys_dir()) ?? { return all } {
         let name = file.name.strip_suffix(".adding") ?? { continue }
-        let (n, needed) = (noted(name), needed_ids(name) ?? { continue })
+        let n = noted(name)
+        if n.begun is .None && n.owed.is_empty() || is_going_on(name) { continue }
+        let needed = needed_ids(name) catch { no => { all.push(("${name}: a key may still be let in there, and is not taken back: ${no.message}", "make that file readable, or remove the entry that names it")); continue } }
         let ids: Vec<str> = []
         if n.begun is .Some(b) {
             if b.ssh is .Some(to) { n.adds(b.owes(name, to)) } else { ids = [phux.cert.credential_at(cert) ?? cert.clone() for cert in b.unnamed(name)] }
         }
         let owed = [one.clone() for one in n.owed if !needed.contains(one.id)]
         for one in owed { ids.push(one.id.clone()) }
-        if ids.is_empty() || is_going_on(name) { continue }
+        if ids.is_empty() { continue }
         let fix = if !owed.is_empty() { "phux host add ${phux.shell_word(owed[0].ssh)} --name ${phux.shell_word(name)}" } else { "phux host add ${phux.shell_word(name)} --code LINK" }
         all.push(("${name}: to add it broke off, and a key that nothing here uses may be let in there (${std.text.join(ids, ", ")})", fix))
     }
