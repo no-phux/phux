@@ -277,6 +277,7 @@ priv fn State.finished(mut s: State, f: desk.base.Facts, what: str, ok: bool, sa
         // Doctor exits with 1 when it finds a problem.
         if !s.findings.is_empty() { return }
     }
+    if what == "install" && !ok { if went_back(said) is .Some(why) { installed(mut s, said); s.say(why); return } }
     if !ok { s.say(why_failed(err)) }
     match what {
         "added" | "changed" => {

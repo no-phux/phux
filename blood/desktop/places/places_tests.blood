@@ -147,6 +147,14 @@ test "manual checks clear old offers and a CLI update cannot offer itself twice"
     assert words(s, f, "update").contains("1.1") && titles(rows(s, f, "update")) == "Check Again, Update Channel"
 }
 
+test "an update that a server could not follow still brings the new app, and says what goes on" {
+    let s = State { doing: "Installing" }
+    let out = desk.base.Out {}
+    heard(mut s, with_box(.Here, ""), .Ran { what: "install", status: .Some(2), out: "{\"to\":\"1.1\",\"servers\":[{\"result\":\"went_back\",\"detail\":\"no room\"}],\"desktop\":{\"result\":\"updated\"}}", err: "" }, mut out)
+    assert s.failed && s.said.ends_with("Nothing was lost: no room") && s.doing.is_empty()
+    assert titles(rows(s, with_box(.Here, ""), "update")) == "Restart to Finish Updating, What Is New, Update Channel"
+}
+
 test "Stable updates the app as Blood does" {
     let s = State {}
     let f = with_box(.Here, "")
