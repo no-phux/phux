@@ -70,6 +70,8 @@ judges = [
   "server::audited_first::an_upgrade_loses_no_line_that_waits",
   "server::known::a_hook_hears_nothing_of_an_upgrade_but_what_changed",
   "server::upgrade::awake::it_keeps_the_computer_awake_as_before",
+  "server::withheld::a_command_does_not_start_at_home_when_its_folder_is_gone",
+  "server::withheld::a_tile_whose_folder_is_gone_waits_for_it_and_others_do_not",
   "server::withheld::a_shell_begins_at_home_when_its_folder_is_withheld_and_a_command_does_not",
   "server::building::a_question_is_told_and_answered_as_the_page_shows",
   "server::building::an_agent_that_waits_is_listed_as_the_page_shows",
