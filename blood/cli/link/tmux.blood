@@ -41,6 +41,7 @@ priv fn server_of(around: str) -> Option<i32> {
 
 priv fn asked(pane: str, until: u64) -> str needs { phux.Io } fails { phux.Why } {
     let c = std.sys.argv_command(["tmux", "display-message", "-p", "-t", pane.clone(), "#{pane_pid}", ";", "list-clients", "-t", pane.clone(), "-F", "#{client_pid}"])
+    c.stdout = .Capture
     c.timeout_ns = until.saturating_sub(std.sys.Clock.now()) + 1
     let done = std.sys.Process.run_status(c) catch { why => fail phux.Why { text: "tmux could not be asked who shows it: ${phux.line.in_words(why)}" } }
     let .Code { code: 0 } = done.status else { fail phux.Why { text: "tmux did not say who shows it: ${done.stderr.trim()}" } }

@@ -63,7 +63,7 @@ pub fn no_longer(flag: str, instead: str) -> Refusal { refused("unsupported_serv
 
 /// What is known of a change that was not answered: whether it was made, and what a script does next.
 @derive(std.Json)
-priv struct Recovery { scope: RecoveryScope, @std.Json(omit_empty) operation_id: Option<str> = .None, effect_certainty: str, next_action: str }
+priv struct Recovery { @std.Json(omit_empty) operation_id: Option<str> = .None, scope: RecoveryScope, effect_certainty: str, next_action: str }
 
 @derive(std.Json)
 priv struct RecoveryScope { kind: str }
@@ -80,7 +80,7 @@ pub fn Refusal.of_input(r: Refusal, certainty: str) -> Refusal {
 /// For a write to the work store. By `operation` it is asked for again, and is done once.
 pub fn Refusal.of_work(r: Refusal, operation: str, certainty: str) -> Refusal {
     let out = r.clone()
-    let what = Recovery { scope: RecoveryScope { kind: "work_store" }, operation_id: .Some(operation.clone()), effect_certainty: certainty.clone(), next_action: "reconcile" }
+    let what = Recovery { operation_id: .Some(operation.clone()), scope: RecoveryScope { kind: "work_store" }, effect_certainty: certainty.clone(), next_action: "reconcile" }
     out.recovery = .Some(std.json.decode<std.json.Value>(std.json.encode(what)) ?? .Null)
     out
 }

@@ -62,7 +62,7 @@ pub fn own() -> Own needs { phux.Io } {
 
 /// The server sees from the process that asks where it runs, also out of most sandboxes.
 priv fn found(socket: str, pane: str, until: u64) -> Own needs { phux.Io } fails { phux.Refusal } {
-    let l = phux.link.quick(socket, until.saturating_sub(std.sys.Clock.now()) + 1)?
+    let l = phux.link.quick(socket, whole_ms(until.saturating_sub(std.sys.Clock.now())))?
     let b = match try l.block(pane) {
         .Ok(b) => b,
         .Err(no) => if no.code == "no_such_target" { return doubted(pane, .Not, "its server has no such pane") } else { fail no },
@@ -83,6 +83,9 @@ priv fn found(socket: str, pane: str, until: u64) -> Own needs { phux.Io } fails
     }
     if l.asker() is .Unconfirmed { doubted(pane, .Never, HIDDEN) } else { doubted(pane, .Not, NOT_HERE) }
 }
+
+/// As a person reads it, and never nothing.
+priv fn whole_ms(ns: u64) -> u64 { (ns / phux.MS + 1) * phux.MS }
 
 /// The program of a pane, or 0.
 priv fn root_of(v: wire.BlockView) -> i32 {

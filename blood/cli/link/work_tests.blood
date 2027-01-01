@@ -4,7 +4,7 @@ test "a refusal of the store has the codes and the recovery that scripts know" {
     let lost = of_fault(.Keeper { message: "gone" })
     assert lost.refusal.exit == 1 && lost.refusal.document([]).starts_with("{\"schema\":\"phux.coord/v1\",\"schema_version\":1,\"error\":{\"code\":\"mission_store\",\"message\":\"work keeper: gone\"}")
     let sent = lost.of_send("ab", true).document([])
-    assert sent.contains("\"recovery\":{\"scope\":{\"kind\":\"work_store\"},\"operation_id\":\"ab\",\"effect_certainty\":\"unknown\",\"next_action\":\"reconcile\"}")
+    assert sent.contains("\"recovery\":{\"operation_id\":\"ab\",\"scope\":{\"kind\":\"work_store\"},\"effect_certainty\":\"unknown\",\"next_action\":\"reconcile\"}")
     assert lost.of_send("ab", false).remedy.starts_with("work-store operation id: ab; keep it for reconciliation\n")
     assert of_fault(.Busy).of_send("ab", true).document([]).contains("\"not_applied\"")
     assert of_fault(.OperationConflict { operation_id: "ab" }).of_send("ab", true).document([]).contains("\"unknown\"")

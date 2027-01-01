@@ -46,7 +46,7 @@ pub fn Runs.does(mut r: Runs, mut poll: std.sys.Poller, move what: Do, now: u64)
         .Last(n, bytes) => if r.at(n) is .Some(i) { r.all[i].tx.push_bytes(bytes.view_of()); r.all[i].is_last = true; r.all[i].write(mut poll) },
         .Kill(n, at) => if r.at(n) is .Some(i) { r.all[i].kills_at = std.num.min(r.all[i].kills_at, at) },
         // The loop does that.
-        .Lines(_, _) => {},
+        .Lines(_, _) | .Clock(_, _) => {},
         .Tidy(n, home) => {
             let i = r.at(n) ?? { return .Some(.Tidied(n)) }
             r.all[i].kill()
