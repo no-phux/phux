@@ -42,6 +42,10 @@ check() {
 }
 has() { word=$1; shift; "$@" 2>&1 | grep -q -- "$word"; }
 none() { ! "$@"; }
+# Where a program of this test fell, if it did.
+fell() {
+    for one in "$login"/Library/Logs/DiagnosticReports/phux*; do [ ! "$one" -nt "$plist" ] || { echo "--- $one"; grep -E '"(type|signal|symbol|imageName)"|termination' "$one" | head -n 60; }; done
+}
 answers() { "$phux" ls; }
 
 # As the service runs it: launchd starts the program in the app, so nothing else is responsible for it.
@@ -92,6 +96,8 @@ check "its tree has what is in the file" has "what is in this file" "$phux" agen
 "$phux" agent page type "$at" "typed from phux "
 said $? "it takes what is typed"
 check "and shows it" has "typed from phux" "$phux" agent tree snapshot "$at"
+helper_runs
+said $? "the helper goes on"
 "$phux" agent page key "$at" Meta+a
 "$phux" agent page key "$at" Meta+c
 check "what it copies comes back" has "typed from phux" "$phux" agent page copy "$at"
@@ -99,8 +105,12 @@ check "what it copies comes back" has "typed from phux" "$phux" agent page copy 
 edits() { pgrep -x TextEdit; }
 check "TextEdit runs" edits
 kill -9 "$one"
+said $? "the helper is killed"
 check "it ends with a helper that is killed" none edits
 check "and the tile says so" has '"ended"' record "$at"
+"$phux" relaunch "$at" >/dev/null
+said $? "it is run again"
+check "and its picture comes" pictured
 
 screen=$("$phux" spawn --window screen)
 said $? "the screen is a tile ($screen)"
@@ -109,4 +119,4 @@ check "its picture comes too" pictured
 launchctl bootout "$job"
 check "nothing of it outlasts the server" none helper_runs
 HOME=$login
-if [ "$failed" = 0 ]; then echo "all went well"; rm -rf "$here"; else echo "--- the log"; tail -n 60 "$here/log"; exit 1; fi
+if [ "$failed" = 0 ]; then echo "all went well"; rm -rf "$here"; else echo "--- the log"; tail -n 60 "$here/log"; fell; exit 1; fi

@@ -85,8 +85,9 @@ int64_t phux_window_takes_keys(const uint8_t *title, uint64_t len, int32_t pid, 
 /* Whether a dialog that hangs on a window of that program takes what is typed. */
 int32_t phux_window_is_asking(int32_t pid) {
     @autoreleasepool {
-        AXUIElementRef takes = element_in(asked((__bridge AXUIElementRef)program(pid), T("AXFocusedWindow")));
-        return takes != NULL && is_sheet(takes);
+        // Held here, or it is gone before it is asked what it is.
+        id takes = asked((__bridge AXUIElementRef)program(pid), T("AXFocusedWindow"));
+        return element_in(takes) != NULL && is_sheet(element_in(takes));
     }
 }
 
