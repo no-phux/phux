@@ -140,13 +140,14 @@ priv fn read_carried(c: Carried, move engine: Option<std.bytes.Bytes>, kept: Kep
     (head, notes, s, .Some(filling))
 }
 
-/// Whether this process could go on with it.
-pub fn can_take_up(c: Carried, engine: Option<std.bytes.Bytes>) fails { Refused } {
-    if c.format == LEFT { let _ = read_left(c, Kept {})?; return }
+/// What this process would go on with, if it can.
+pub fn can_take_up(c: Carried, engine: Option<std.bytes.Bytes>) -> Screen fails { Refused } {
+    if c.format == LEFT { return read_left(c, Kept {})? }
     let own = if engine is .Some(e) { Option.Some(owned(e.view_of())) } else { Option<std.bytes.Bytes>.None }
     let (_, _, screen, rest) = read_carried(c, move own, Kept {})?
     // To the last line, for what can't be read should be found now.
     if rest is .Some(filling) { screen.fill(mut filling) }
+    screen
 }
 
 priv fn notes_of(head: [u8]) -> Vec<(str, std.json.Value)> {
