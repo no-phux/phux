@@ -35,6 +35,7 @@ struct Enrolled {
 /// file `spoils` is there, the certificate that comes back is none. When a new
 /// key is to take its place, `cut` lets nothing through, `lost` loses the first
 /// answer and `deaf` every one, and with `stopped` phux is stopped meanwhile.
+/// With `refuses` no key is taken back.
 /// It takes as long as there is `held`. The program whose number is in `cli` is killed
 /// while a key is signed (`kills.add-key`) or taken back (`kills.revoke`), then
 /// with whoever asked.
@@ -62,7 +63,7 @@ fn ssh(near: &Computer, far: &Computer) -> Tested {
          [ -f deaf ] && {{ runs \"$@\" < asked > answer; exit 255; }}\n\
          [ -f lost ] && {{ rm lost; runs \"$@\" < asked > answer; exit 255; }}; fi\n\
          runs \"$@\" < asked > answer; code=$?; $spoil < answer; exit $code;;\n\
-         *'workload revoke'*) killed revoke && {{ kill -KILL $PPID; exit 255; }}; runs \"$@\";;\n\
+         *'workload revoke'*) [ -f refuses ] && {{ echo 'no way there' >&2; exit 255; }}; killed revoke && {{ kill -KILL $PPID; exit 255; }}; runs \"$@\";;\n\
          *) runs \"$@\";; esac\n"
     );
     let path = near.home.path().join("ssh");
