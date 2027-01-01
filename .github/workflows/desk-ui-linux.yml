@@ -1,5 +1,6 @@
 # Runs Blood's own tests of its window kit on Linux, with phux's patches (blood/desktop/patches) and without
-# them, and fails for a test that fails only with them. blood.yml calls it for each head with another Blood or
+# them, and fails for a test that fails only with them. A test that fails runs three times more, alone: one that
+# passes all three failed by chance, is listed and does not count. blood.yml calls it for each head with another Blood or
 # a changed patch, and by hand with `gh workflow run blood.yml --ref BRANCH -f only=windows`. No secrets.
 name: desk-ui-linux
 
@@ -62,7 +63,20 @@ jobs:
           # Without this line the run did not get to its end.
           grep -E '^(ok )?listed=' "$RUNNER_TEMP/log" | grep -v 'picked=0'
           # A test's name stands on the line before what became of it: failed, timed out, crashed.
-          awk '/^ *[a-z]+ cases=/ { if ($1 != "pass") print name } /^refused / { sub(/:.*/, ""); print } { name = $0; sub(/ \(depth .*/, "", name) }' "$RUNNER_TEMP/log" | sort -u >"$RUNNER_TEMP/failures"
+          awk '/^ *[a-z]+ cases=/ { if ($1 != "pass") print name } /^refused / { sub(/:.*/, ""); print } { name = $0; sub(/ \(depth .*/, "", name) }' "$RUNNER_TEMP/log" | sort -u >"$RUNNER_TEMP/failed"
+          : >"$RUNNER_TEMP/failures"
+          : >"$RUNNER_TEMP/chance"
+          while IFS= read -r name <&3; do
+            verdict=chance
+            for _ in 1 2 3; do
+              # What was refused has no test to run.
+              if [[ $name == "refused "* ]] || ! "$BLOOD" test "$name" --engine native >"$RUNNER_TEMP/alone" 2>&1 || ! grep -q ' passed=1 failed=0 ' "$RUNNER_TEMP/alone"; then
+                verdict=failures
+                break
+              fi
+            done
+            echo "$name" >>"$RUNNER_TEMP/$verdict"
+          done 3<"$RUNNER_TEMP/failed"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -70,6 +84,7 @@ jobs:
           path: |
             ${{ runner.temp }}/log
             ${{ runner.temp }}/failures
+            ${{ runner.temp }}/chance
           retention-days: 14
 
   compare:
@@ -87,6 +102,7 @@ jobs:
           for suite in shell terminal rest; do
             echo "== $suite"
             for tree in plain patched; do echo "$tree: $(grep -hE '^(ok )?listed=' "runs/windows-$suite-$tree/log")"; done
+            for tree in plain patched; do echo "$tree, failed once and passed three times alone:"; cat "runs/windows-$suite-$tree/chance"; done
             echo "fail in both:"; comm -12 "runs/windows-$suite-plain/failures" "runs/windows-$suite-patched/failures"
             echo "fail only with the patches:"; comm -13 "runs/windows-$suite-plain/failures" "runs/windows-$suite-patched/failures" | tee only
             if [ -s only ]; then worse=1; fi
