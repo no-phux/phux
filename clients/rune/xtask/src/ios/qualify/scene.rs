@@ -103,7 +103,10 @@ impl Lane {
 
     fn wait_for_step(&mut self, pid: u32, prefix: &str, step: &str) -> Result<()> {
         let documents = self.documents()?;
-        let deadline = self.host.clock.now() + if step == REPORT { 90.0 } else { 180.0 };
+        let limit = if step == REPORT { 90.0 } else { 180.0 };
+        // A round takes half a minute; one that fails gives up by itself within two.
+        let more = f64::from(self.reopens) * 60.0;
+        let deadline = self.host.clock.now() + limit + more;
         loop {
             if documents.join(REPORT).try_exists()? {
                 let data = read_private(&documents, REPORT)?;
