@@ -59,7 +59,7 @@ pub(super) use carry::{How, can_go_on};
 pub(super) use copies::Copies;
 use kept::Kept;
 use run::Run;
-pub(super) use start::as_made;
+pub(super) use start::{as_made, has_run};
 
 pub use phux_protocol::v2::terminal::{
     BELL, COLORS, COMMAND, COMMAND_FINISHED, COMMAND_STARTED, CREATOR, EVENT, EVENTS, FROZEN,
