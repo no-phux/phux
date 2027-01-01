@@ -55,7 +55,6 @@ just blood-tui-check                          # the terminal client, by every pr
   forgets the line of a value.
 - `cli/verb/` parses on its own and takes only single values from `cli`: people know the errors of the Rust parser by
   their words, and a command in `cli` keeps its options to itself, so no completion or tool can be made from it.
-- `cli/term/pattern.blood` is for `phux wait --regex`. Blood has no regular expressions.
 
 ## Measure it
 
