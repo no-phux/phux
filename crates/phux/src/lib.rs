@@ -16,7 +16,6 @@ extern crate usage as usage_rs;
 use std::ffi::OsStr;
 use std::process::ExitCode;
 
-pub(crate) use argv::json_output_requested;
 use commands::Command;
 use dispatch::dispatch;
 #[cfg(test)]
@@ -24,20 +23,20 @@ pub(crate) use help::help_topic;
 pub(crate) use help::render_help_page;
 use help::{SHORT_HELP, help_request, rewrite_help_verb, short_help_requested_in};
 use parse_error::{report_parse_error, workload_argv_carries_key_material};
+pub(crate) use phux_pairing::argv::json_output_requested;
+pub(crate) use phux_pairing::{argv, exit_codes, output};
 use refusals::{emit_usage_error, usage_refusal};
 
-// First, so `outln!` is in scope for every module below.
+// `outln!` and the others.
 #[macro_use]
-mod output;
+extern crate phux_pairing;
 
 mod actions;
-mod argv;
 mod argv_stdin;
 mod capabilities;
 mod commands;
 mod dispatch;
 mod environment;
-mod exit_codes;
 mod help;
 mod human;
 mod parse_error;
