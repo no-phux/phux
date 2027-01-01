@@ -16,7 +16,7 @@ type Tested<T = ()> = Result<T, Box<dyn Error>>;
 
 /// It, with a home of its own and nothing of this user's.
 fn program(home: &tempfile::TempDir) -> Command {
-    let mut program = Command::new(env!("CARGO_BIN_EXE_phux-edge"));
+    let mut program = Command::new(edge_bin());
     program
         .env_clear()
         .env("HOME", home.path())
@@ -137,4 +137,12 @@ fn by_itself_it_says_what_it_is_for() -> Tested {
     assert_eq!(output.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&output.stderr).contains("`--hub` is not known"));
     Ok(())
+}
+
+/// Read at run time, as the tests may run in another checkout.
+fn edge_bin() -> String {
+    ["CARGO_BIN_EXE_phux-edge", "NEXTEST_BIN_EXE_phux-edge"]
+        .into_iter()
+        .find_map(|key| std::env::var(key).ok())
+        .unwrap_or_default()
 }
