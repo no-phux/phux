@@ -18,4 +18,5 @@ test "what is told can't begin a line or move the cursor" {
     assert log_line(.Fault, "phux", "ä\n\u{1b}[2Jx", [], at, false) == "1970-01-01T00:00:00.000000Z ERROR phux: ä  [2Jx\n"
     for c in [0x7fu32, 0x80, 0x9b, 0x9f] { assert log_line(.Fault, "phux", "a${std.text.from_scalar(c)}2Jx", [], at, false) == "1970-01-01T00:00:00.000000Z ERROR phux: a 2Jx\n" }
     assert log_line(.Fault, "phux", "\u{a0}é", [], at, false).ends_with("phux: \u{a0}é\n")
+    assert log_line(.Fault, "phux", "a${std.text.from_scalar(0x9b)}2J${std.text.from_scalar(0x7f)}\u{a0}é", [], at, true).contains("\"message\":\"a\\u009b2J\\u007f\u{a0}é\"")
 }
