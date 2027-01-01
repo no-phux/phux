@@ -10,12 +10,6 @@ use crate::cli::{phux, shows, with};
 use crate::page::ends::children;
 use crate::server::until;
 
-/// Another file of the same program, as an update puts it there.
-fn puts_another(site: &Site) -> Tested {
-    std::fs::remove_file(site.installed.with_file_name("phux-test-server"))?;
-    Ok(site.update(false)?)
-}
-
 /// It has all that it had, in the store that it had.
 fn goes_on(site: &Site, at: &str, before: &[String]) {
     phux(&site.server, &["send-keys", at, "still here", "Enter"]).ok();
@@ -50,7 +44,8 @@ fn who_goes_back_to_itself_may_be_slow_too() -> Tested {
     site.update(false)?;
     site.upgrade();
     let before = blocks(&site);
-    puts_another(&site)?;
+    // Another file of the same program.
+    site.update(false)?;
     site.stops("tried there hangs")?;
     site.upgrade_in_vain();
     goes_on(&site, &at, &before);
@@ -66,7 +61,8 @@ fn one_that_hangs_gives_all_back_to_itself() -> Tested {
     site.update(false)?;
     site.upgrade();
     let before = blocks(&site);
-    puts_another(&site)?;
+    // Another file of the same program.
+    site.update(false)?;
     site.stops("opened hangs once")?;
     site.upgrade_in_vain();
     goes_on(&site, &at, &before);
