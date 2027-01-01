@@ -39,6 +39,7 @@ test "the variables come after the arguments, also empty ones, and end at an emp
     let all = b"\x03\0\0\0/bin/sh\0\0\0\0sh\0\0-c\0A=1\0B=2\0\0stack=no\0"
     std.test.assert_eq("variables", mac_vars(all), "A=1\0B=2\0")
     assert mac_args(all) == ["sh", "", "-c"]
+    assert has_vars(mac_vars(all)) && !has_vars(mac_vars(b"\x01\0\0\0/bin/sh\0\0sh\0")) && !has_vars(mac_vars(b"\x01\0\0\0/bin/sh\0\0sh\0stack=no\0\0"))
     for cut in 0..all.len() { let _ = mac_vars(all[..cut]); let _ = mac_args(all[..cut]) }
 }
 
@@ -46,14 +47,15 @@ test "a program knows where it is" {
     provide { std.sys.Host, Bsd } { assert(std.sys.Fs.exists(own_program())? && own_program().starts_with("/")) }
 }
 
+priv fn wait_for_end(pid: i32) needs { terminal.Tty, std.sys.Clock } { while !terminal.is_over(pid) { std.time.sleep(std.time.millis(1)) } }
+
 /// A program in a session of its own, when this process is the server and when another one is.
 priv fn peers(argv: Vec<str>) -> (Peer, Peer) needs { terminal.Tty, std.sys.Fs, std.sys.Process, std.sys.Clock, Bsd } fails { terminal.NotStarted } {
     let h = terminal.Helper.start(argv)?
     let said = std.bytes.Bytes.new()
     for _ in 0..5000 { if (said.read_from_fd_upto(h.words, 9) ?? 0) > 0 { break }; std.time.sleep(std.time.millis(1)) }
     let (ours, another) = (peer_of(.Some(h.pid), "/s", std.sys.Process.pid().to_i32()), peer_of(.Some(h.pid), "/s", 2147483646))
-    let pid = (move h).close()
-    while !terminal.is_over(pid) { std.time.sleep(std.time.millis(1)) }
+    wait_for_end((move h).close())
     (ours, another)
 }
 
@@ -168,6 +170,38 @@ test "a program that outlives its block is not the owner, and what the server ru
         let its = peer_of(.Some(hook.pid().to_i32()), "/s", me)
         hook.abort()
         assert !its.is_of_a_run && !peer_of(.Some(me), "/s", me).is_of_a_run && !other.is_of_a_run
+    }
+}
+
+priv fn of(session: i32, started: u64) -> Proc { Proc { up: 1, group: session, session, started } }
+
+test "a program has a place while the system, a server of its own or the first process of its session is there" {
+    // The first of them all, by its number and its session, and the first process of that session.
+    for (what, pid, first, leader, is_lost) in [
+        ("Terminal", 50i32, of(1, 5), Option.Some(of(1, 0)), false),
+        ("the terminal of an editor", 51i32, of(1, 5), Option.Some(of(1, 0)), false),
+        ("tmux", 52i32, of(52, 5), Option.Some(of(52, 5)), false),
+        ("ssh", 53i32, of(53, 0), Option.Some(of(53, 0)), false),
+        ("a job in the background of a shell in Terminal", 54i32, of(70, 5), Option.Some(of(70, 0)), false),
+        ("one whose terminal is gone", 55i32, of(70, 5), Option<Proc>.None, true),
+        ("and a later process has its number", 56i32, of(70, 5), Option.Some(of(1, 9)), true),
+        ("or begins a session with it", 57i32, of(70, 5), Option.Some(of(70, 9)), true),
+    ] { std.test.assert_eq(what, lost_its_parents(pid, first, leader), is_lost) }
+}
+
+test "a program of which nothing says where it was started has no place" {
+    provide { std.sys.Host, std.os.Libc, terminal.Sys, Bsd } {
+        let at = std.r#test.TempDir.with_prefix("phux-procs")?
+        defer at.close() ?? {}
+        let file = "${at.path()}/pid"
+        let h = terminal.Helper.start(["/usr/bin/env", "-u", "PHUX_TERMINAL_ID", "-u", "PHUX_CREATOR_SERVER", "/bin/sh", "-c", "sleep 5 </dev/null >/dev/null 2>&1 & echo $$! >$file"])?
+        wait_for_end((move h).close())
+        let pid = std.num.parse_i32(std.sys.Fs.read_text(file)?.trim())?
+        // Elsewhere another process can take the place of its parents.
+        let is_alone = parent_of(pid) == Option.Some(1i32)
+        assert is_alone || !(std.os.target() is .MacOs)
+        assert peer_of(.Some(pid), "/s", 2147483646, true).is_certain == !is_alone
+        assert peer_of(.Some(std.sys.Process.pid().to_i32()), "/s", std.sys.Process.pid().to_i32(), true).is_certain
     }
 }
 
