@@ -102,19 +102,24 @@ pub fn Evil.ends(mut k: Evil, one: OneTime, at: OneRun) {
     k.says(one, .Ended(creator.Ended { generation: one.generation, block: at.block, run: at.run, outcome: .Known(.Exited(wire.OutcomeExited { code: 0 })) }))
 }
 
-/// Its only block.
-pub fn Evil.has(k: Evil) -> OneRun {
-    let all = k.b.h.m.blocks_where { b => b.made_by.creator.text() == EVIL }
+/// The only block of this creator.
+pub fn Evil.has(k: Evil, of: str = EVIL) -> OneRun {
+    let all = k.b.h.m.blocks_where { b => b.made_by.creator.text() == of }
     let block = if all.is_empty() { wire.BlockKey { hi: 0, lo: 0 } } else { all[0] }
     OneRun { block, run: k.b.run_of(block) }
 }
 
 /// What it was told since the last time, in a word each.
-pub fn Evil.hears(mut k: Evil, one: OneTime) -> str {
+pub fn Evil.hears(mut k: Evil, one: OneTime) -> str { k.hears_all(one.id, false) }
+
+/// The same of any creator, and with `all` also what it is told of who looks.
+pub fn Evil.hears_all(mut k: Evil, id: u64, with_looks: bool = true) -> str {
     let all: Vec<str> = []
-    for what in k.b.h.take_told(one.id) {
+    for what in k.b.h.take_told(id) {
         match what {
-            .Credit(_) | .OutputWatched(_) => {},
+            .Credit(_) => {},
+            .OutputWatched(m) => if with_looks { all.push(if m.watched { "watched" } else { "not watched" }) },
+            .BlockResize(m) => all.push("${m.size.width} wide"),
             .Start(m) => all.push("start ${m.run.n}"),
             .Stop(m) => all.push(if m.within_ms == Option.Some(0) { "stop now" } else { "stop" }),
             .ClosedHere(_) => all.push("closed"),

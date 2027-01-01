@@ -151,9 +151,14 @@ pub fn Host.start_with(mut h: Host, key: wire.BlockKey, run: wire.RunId, move an
     if !is_made && h.asks_first(.Starts { block: key, run, stored: answer.clone() }) { return }
     let comes_back = h.who.comes_back.contains(key)
     h.who.comes_back.retain { one => one != key }
-    let .Some(block) = h.m.blocks.get_cloned(key) else { return }
+    let .Some(block) = h.m.blocks.get_cloned(key) else { return h.never_begins(key, run) }
     let .Some(now) = block.run else { return }
-    if now.id != run || now.state != .Starting { return }
+    if now.id != run { return }
+    // A program hears that it is to start the run and then that it is to stop it, since its last connection may have begun
+    // it. One of this server did not.
+    let is_to_stop = now.state == .Stopping
+    if is_to_stop && !h.has_door(block.made_by.creator, now.generation) { return h.not_started(key, run, "it was stopped before it began") }
+    if now.state != .Starting && !is_to_stop { return }
     let .Some(payload) = payload else { return h.not_started(key, run, "how to start it is not on record") }
     if comes_back && !is_made && h.everybody() is .None {
         h.not_started(key, run, "it can't be read whether a key starts it")
@@ -178,6 +183,15 @@ pub fn Host.start_with(mut h: Host, key: wire.BlockKey, run: wire.RunId, move an
 pub fn Host.began(mut h: Host, key: wire.BlockKey, run: wire.RunId, options: wire.Opaque) {
     let block = h.m.blocks.get_cloned(key) ?? { return }
     h.begun.insert(key, (run, started_so(wire.BlockRef { host: h.m.host, block: key }, block.alias, run, block.made_by, options)))
+}
+
+/// Its block was closed before its creator heard of the run.
+priv fn Host.never_begins(mut h: Host, block: wire.BlockKey, run: wire.RunId) {
+    let .Some(stop) = h.m.stops.get_cloned((block, run)) else { return }
+    let .Some(i) = h.maker_at(stop.creator, stop.run.generation) else { return }
+    if !h.makers[i].has_door { return h.not_started(block, run, "its block was closed") }
+    // It hears only that.
+    h.makers[i].told.retain { what => run_of(what) != Option.Some((block, run)) || !(what is .BlockResize(_) || what is .OutputWatched(_)) }
 }
 
 priv fn Host.not_started(mut h: Host, block: wire.BlockKey, run: wire.RunId, why: str) {
