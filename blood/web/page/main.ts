@@ -89,8 +89,12 @@ function start(aim: Aim, client: Client): void {
     soon();
   };
   const type = (bytes: string) => {
-    // Nobody sees what is typed at a page that is detached, so it must not run at the next connection.
-    if (over) return;
+    if (over) {
+      // Nobody sees what is typed at a page that is detached, so it must not run at the next connection. Once the
+      // person asked for that one it is meant for it, and a command must not lose its first letters.
+      if (link.dials) early += bytes;
+      return;
+    }
     client.type(bytes);
     // A key leaves at once and waits for no frame.
     round();
@@ -104,6 +108,8 @@ function start(aim: Aim, client: Client): void {
       if (greeted) client.again();
       greeted = true;
       over = false;
+      if (early !== "") client.type(early);
+      early = "";
       round();
     },
     ask() {
@@ -134,6 +140,7 @@ function start(aim: Aim, client: Client): void {
     refused() {
       waits = false;
       over = true;
+      early = "";
       const tell = (local?: PermissionState) =>
         say(whyNot(local, aim.ticket !== ""), "Try again", dial);
       mayReachLocal().then(tell, () => tell());
@@ -141,6 +148,8 @@ function start(aim: Aim, client: Client): void {
   };
   let link: Link;
   let greeted = false;
+  /** What was typed since the person asked to connect again. */
+  let early = "";
   /** What the page says is that it waits. */
   let waits = false;
   /** One that is over stays so until the new connection stands, and says so when there is none. */
