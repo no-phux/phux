@@ -31,6 +31,7 @@ mod enroll;
 use enroll::JOIN_PREFIX;
 pub use enroll::{JoinCode, Joined, join};
 
+use crate::hub::adopt::heard;
 use crate::hub::link::{BACKOFF_BASE, BACKOFF_CAP, Backoff};
 
 /// How long joining may wait for the hub's enrollment answer.
@@ -175,6 +176,8 @@ pub struct Uplinks {
     running: BTreeMap<String, (UplinkSpec, CancellationToken)>,
     /// What goes over them, until the hub has the last of it.
     streams: TaskTracker,
+    /// Each ends once the hub heard that this server hangs up.
+    supervisors: TaskTracker,
 }
 
 impl Uplinks {
@@ -195,6 +198,13 @@ impl Uplinks {
     #[must_use]
     pub fn streams(&self) -> TaskTracker {
         self.streams.clone()
+    }
+
+    /// Hang up on every hub. The tracker is empty once they all heard of it.
+    pub fn part(&mut self) -> TaskTracker {
+        self.apply(Vec::new());
+        self.supervisors.close();
+        self.supervisors.clone()
     }
 
     /// Re-read `[[uplink]]` and apply it. A source that fails to read or
@@ -239,7 +249,7 @@ impl Uplinks {
                 continue;
             }
             let cancel = parent.child_token();
-            tokio::task::spawn_local(supervise(
+            self.supervisors.spawn_local(supervise(
                 spec.clone(),
                 socket.clone(),
                 self.streams.clone(),
@@ -293,10 +303,11 @@ async fn supervise(
                 info!(satellite = %spec.name, hub = %spec.hub, at = %connection.remote_address(), attempt, "uplink to the hub established");
                 let up_at = tokio::time::Instant::now();
                 let lost = serve(&connection, &socket, &streams, &cancel).await;
-                drop(endpoint);
                 let Some(lost) = lost else {
+                    heard(&connection).await;
                     return;
                 };
+                drop(endpoint);
                 let up_for = up_at.elapsed();
                 let is_beside = port != spec.port;
                 port = match spec.port.checked_add(BESIDE_OLD) {
