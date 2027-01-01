@@ -1,0 +1,272 @@
+/// A server to ask, here or on another computer. What can only be read is asked again over a new connection when the
+/// old one broke; a change never is, because nobody knows whether it was made.
+namespace phux.link
+
+pub bundle Io = { phux.Io }
+
+pub struct Link {
+    priv line: phux.line.Line,
+    pub socket: str,
+    /// Where its blocks are, seen from who typed the command.
+    pub home: phux.address.Home,
+    /// The linked computer that `socket` leads to.
+    priv through: str,
+    priv asked: u32 = 0,
+    priv watched: Option<wire.SessionKey> = .None,
+    priv seen: Option<wire.SessionView> = .None,
+    /// Something happened in the watched session since it was read.
+    priv stale: bool = false,
+}
+
+/// The server on this computer. `starts` says whether the command starts one when none runs.
+pub fn here(mut out: phux.Out, starts: bool) -> Link needs { phux.Io } fails { phux.Refusal } { to(mut out, "", starts)? }
+
+/// The one that a TARGET means, and the target as that one reads it: `box/@7` is `@7` on `box`.
+pub fn of(mut out: phux.Out, target: str) -> (Link, str) needs { phux.Io } fails { phux.Refusal } {
+    let (computer, rest) = phux.words.computer(target)
+    (to(mut out, computer, false)?, rest)
+}
+
+/// The server that `--remote` names, or the one on this computer.
+pub fn at(mut out: phux.Out, remote: phux.Remote, starts: bool) -> Link needs { phux.Io } fails { phux.Refusal } {
+    let .Some(typed) = remote.remote else { return here(mut out, starts)? }
+    let there = phux.there.read(typed, "--remote")?
+    let socket = phux.there.dial(there)?
+    let wait = patience()?
+    let line = try { phux.line.over(socket, .None, "", wait)? } catch { why => fail refusal(why) }
+    Link { line, socket: "", home: .On(there.name()), through: "" }
+}
+
+priv fn to(mut out: phux.Out, computer: str, starts: bool) -> Link needs { phux.Io } fails { phux.Refusal } {
+    let socket = if out.socket.is_empty() { phux.place.socket() } else { out.socket.clone() }
+    let wait = patience()?
+    let line = if starts && computer.is_empty() { phux.start.started(mut out, socket, wait)? } else { phux.met.greeted(socket, computer, wait)? }
+    Link { line, socket, home: if computer.is_empty() { .Here } else { .On(computer.clone()) }, through: computer.clone() }
+}
+
+/// From `PHUX_TIMEOUT`: nanoseconds, 0 for without end.
+pub fn patience() -> u64 needs { std.sys.Env } fails { phux.Refusal } {
+    let raw = (std.sys.Env.var("PHUX_TIMEOUT") ?? "").trim().clone()
+    if raw.is_empty() { return 10 * phux.SECOND }
+    let digits = raw.clone()
+    while digits.ends_with("s") { digits = digits[..digits.len() - 1].clone() }
+    let n = std.num.parse_f64(digits) ?? -1.0
+    if !(n >= 0.0 && n < 1000000000.0) {
+        fail phux.misused("PHUX_TIMEOUT=${phux.quoted(raw)} is not a number of seconds", "set it to seconds, such as 10, or 0 to wait forever")
+    }
+    (n * phux.SECOND.to_f64()).to_u64()
+}
+
+pub fn Link.hello(l: Link) -> server.HelloOk { l.line.hello.clone() }
+pub fn Link.pid(l: Link) -> Option<i32> { l.line.pid }
+pub fn Link.has(l: Link, feature: str) -> bool { if l.line.hello.features is .Some(all) { all.contains(feature) } else { false } }
+
+/// The server's program without its name: `0.194.0`.
+pub fn Link.version(l: Link) -> str {
+    let words = l.line.hello.program.split(" ")
+    words[words.len() - 1].clone()
+}
+
+/// The address of a block of this server.
+pub fn Link.address(l: Link, alias: wire.Alias) -> phux.address.Address { phux.address.Address.of(alias, l.home) }
+
+/// ` on 'box'`, for a sentence.
+pub fn Link.there(l: Link) -> str { if l.home is .On(computer) { " on '${computer}'" } else { "" } }
+
+priv fn Link.number(mut l: Link) -> u32 { l.asked += 1; l.asked }
+
+/// The next message that is not only news of the watched session. A refusal of request `id` fails.
+priv fn Link.answer(mut l: Link, id: u32) -> wire.ToClient needs { phux.Io } fails { phux.line.Trouble } {
+    loop {
+        match l.line.soon()? {
+            .Failed(no) if no.request_id == .Some(id) => fail .Refused(no),
+            .EventSent(e) => l.heard(e),
+            m => return m,
+        }
+    }
+}
+
+priv fn Link.heard(mut l: Link, e: server.EventSent) { if e.session is .Some(_) && e.session == l.watched { l.stale = true } }
+
+priv fn Link.again(mut l: Link) needs { phux.Io } fails { phux.Refusal } {
+    l.line = phux.met.greeted(l.socket, l.through, l.line.patience)?
+    l.seen = .None
+    if l.watched is .Some(session) { try { l.subscribe(session)? } catch { why => fail refusal(why) } }
+}
+
+/// Reads, and once more if the connection broke.
+priv fn Link.twice<T>(mut l: Link, read: |mut Link| -> Result<T, phux.line.Trouble> from {}) -> T from {} needs { phux.Io } fails { phux.Refusal } {
+    match read(mut l) {
+        .Ok(t) => return t,
+        .Err(why) => if !why.is_lost() || l.socket.is_empty() { fail refusal(why) },
+    }
+    l.again()?
+    match read(mut l) { .Ok(t) => t, .Err(why) => fail refusal(why) }
+}
+
+pub fn Link.host(mut l: Link) -> wire.HostView needs { phux.Io } fails { phux.Refusal } { l.twice({ l => try l.read_host() })? }
+
+priv fn Link.read_host(mut l: Link) -> wire.HostView needs { phux.Io } fails { phux.line.Trouble } {
+    let id = l.number()
+    l.line.send(client.HostRead { request_id: id })?
+    let whole: Option<wire.HostView> = .None
+    loop {
+        let .HostViewed(part) = l.answer(id)? else { continue }
+        if part.request_id != id { continue }
+        let more = part.more == .Some(true)
+        let v = part.r#view
+        let next = if whole is .Some(had) {
+            let h = had.clone()
+            h.sessions.append_cloned(v.sessions)
+            h.hosts.append_cloned(v.hosts)
+            h.clients.append_cloned(v.clients)
+            h
+        } else { v }
+        if !more { return next }
+        whole = .Some(next)
+    }
+}
+
+/// The blocks that a target names, which may be none or several.
+pub fn Link.find(mut l: Link, said: phux.words.Target) -> Vec<wire.Match> needs { phux.Io } fails { phux.Refusal } {
+    let words = said.text()
+    l.twice({ l => try l.resolve(words) })?
+}
+
+priv fn Link.resolve(mut l: Link, words: str) -> Vec<wire.Match> needs { phux.Io } fails { phux.line.Trouble } {
+    let id = l.number()
+    l.line.send(client.Resolve { request_id: id, words: words.clone() })?
+    let found: Vec<wire.Match> = []
+    loop {
+        let .Resolved(part) = l.answer(id)? else { continue }
+        if part.request_id != id { continue }
+        found.append_cloned(part.matches.blocks)
+        if part.more != .Some(true) { return found }
+    }
+}
+
+/// A whole session as it is now.
+pub fn Link.session(mut l: Link, key: wire.SessionKey) -> wire.SessionView needs { phux.Io } fails { phux.Refusal } {
+    l.twice({ l => try l.read_session(key) })?
+}
+
+priv fn Link.read_session(mut l: Link, session: wire.SessionKey) -> wire.SessionView needs { phux.Io } fails { phux.line.Trouble } {
+    let id = l.number()
+    l.line.send(client.SessionRead { request_id: id, session })?
+    let whole: Option<wire.SessionView> = .None
+    loop {
+        let .SessionViewed(part) = l.answer(id)? else { continue }
+        if part.request_id != id { continue }
+        let v = try { part.r#view.read()? } catch { why => fail .Nonsense(why.text()) }
+        let next = if whole is .Some(had) {
+            let s = had.clone()
+            s.tabs.append_cloned(v.tabs)
+            s.blocks.append_cloned(v.blocks)
+            s.closes.append_cloned(v.closes)
+            s.left.append_cloned(v.left)
+            if s.last_shown is .None { s.last_shown = v.last_shown }
+            s
+        } else { v }
+        if part.more != .Some(true) { return next }
+        whole = .Some(next)
+    }
+}
+
+/// Follows a session: from now on `current` has it as it is at that moment.
+pub fn Link.watch(mut l: Link, session: wire.SessionKey) needs { phux.Io } fails { phux.Refusal } {
+    if l.watched == .Some(session) && l.seen is .Some(_) { return }
+    l.watched = .Some(session)
+    l.twice({ l => try l.subscribe(session) })?
+}
+
+priv fn Link.subscribe(mut l: Link, session: wire.SessionKey) needs { phux.Io } fails { phux.line.Trouble } {
+    let id = l.number()
+    let on = wire.SessionOn { host: l.line.hello.host, session }
+    l.line.send(client.Subscribe { request_id: id, to: wire.Subscription { host: false, every_session: false, sessions: [on], blocks: [] } })?
+    l.stale = false
+    l.seen = .Some(l.read_session(session)?)
+}
+
+/// The watched session. News of it that already came is taken in first.
+pub fn Link.current(mut l: Link) -> wire.SessionView needs { phux.Io } fails { phux.Refusal } {
+    let _ = l.news(.Some(0))?
+    let .Some(session) = l.watched else { fail phux.refused("transport", "no session is watched", "", 1) }
+    if l.stale || l.seen is .None {
+        l.stale = false
+        l.seen = .Some(l.session(session)?)
+    }
+    l.seen.clone() ?? { fail phux.refused("no_such_target", "it has just gone", "", 1) }
+}
+
+/// Waits until something happens in the watched session, but not past `until`. Says whether it did.
+pub fn Link.news(mut l: Link, until: Option<u64>) -> bool needs { phux.Io } fails { phux.Refusal } {
+    while !l.stale {
+        match try l.line.next(until) {
+            .Ok(.Some(.EventSent(e))) => l.heard(e),
+            .Ok(.Some(_)) => {},
+            .Ok(.None) => return false,
+            .Err(why) => {
+                if !why.is_lost() || l.socket.is_empty() { fail refusal(why) }
+                l.again()?
+                return true
+            },
+        }
+    }
+    true
+}
+
+/// What a block answers to a question that changes nothing.
+pub fn Link.read(mut l: Link, block: wire.BlockRef, method: str, args: wire.Opaque) -> wire.Opaque needs { phux.Io } fails { phux.Refusal } {
+    l.twice({ l => try l.ask_block(.Block(block), method, args) })?
+}
+
+/// The same of the server itself, in JSON. `.None` when it does not answer that to this client.
+pub fn Link.read_host_json(mut l: Link, method: str) -> Result<str, server.Failed> needs { phux.Io } fails { phux.Refusal } {
+    match try l.ask_block(.Host, method, wire.Opaque { format: "host.json/1", bytes: std.bytes.of_str("{}") }) {
+        .Ok(answer) => .Ok(std.text.from_utf8(answer.bytes) ?? { fail refusal(.Nonsense("it is not text")) }),
+        .Err(.Refused(no)) => .Err(no),
+        .Err(why) => fail refusal(why),
+    }
+}
+
+priv fn Link.ask_block(mut l: Link, move to: wire.Target, method: str, args: wire.Opaque) -> wire.Opaque needs { phux.Io } fails { phux.line.Trouble } {
+    let id = l.number()
+    l.line.send(client.BlockRead { request_id: id, to, method: method.clone(), args: args.clone() })?
+    loop { if l.answer(id)? is .BlockResult(r) && r.request_id == id { return r.result } }
+}
+
+/// A new name for a change, by which the server knows that it was asked before.
+pub fn operation() -> wire.OperationId needs { std.sys.Random } fails { phux.Refusal } {
+    let id = std.sys.Random.bytes(16) ?? { fail phux.refused("cli_error", "the system gives no random numbers", "", 1) }
+    wire.OperationId { hi: std.bytes.load_u64_be(id, 0), lo: std.bytes.load_u64_be(id, 8) }
+}
+
+/// Changes what is where. `options` has what creators need for the blocks that `op` makes.
+pub fn Link.change(mut l: Link, move op: wire.Op, move options: Vec<wire.Opaque>) -> wire.Applied needs { phux.Io } fails { phux.Refusal } {
+    let id = l.number()
+    let apply = client.Apply { request_id: id, operation: operation()?, op, options: if options.is_empty() { .None } else { .Some(options) } }
+    try {
+        l.line.send(apply)?
+        loop { if l.answer(id)? is .AppliedOk(done) && done.request_id == id { return done.applied } }
+    } catch { why => fail refusal(why) }
+}
+
+/// Lets a block do something.
+pub fn Link.call(mut l: Link, block: wire.BlockRef, method: str, args: wire.Opaque) -> wire.Opaque needs { phux.Io } fails { phux.Refusal } {
+    let id = l.number()
+    let operation = operation()?
+    try {
+        l.line.send(client.BlockCall { request_id: id, to: .Block(block), method: method.clone(), args: args.clone(), operation })?
+        loop { if l.answer(id)? is .BlockResult(r) && r.request_id == id { return r.result } }
+    } catch { why => fail refusal(why) }
+}
+
+/// Types into a block. `quiet` is for how many milliseconds its reader has to be idle first.
+pub fn Link.input(mut l: Link, block: wire.BlockRef, act: wire.Act, move input: wire.Opaque, quiet: Option<u32>) needs { phux.Io } fails { phux.Refusal } {
+    let id = l.number()
+    let operation = operation()?
+    try {
+        l.line.send(client.SendInput { request_id: id, operation, block, act, input, quiet_ms: quiet })?
+        loop { if l.answer(id)? is .Done(d) && d.request_id == id { return } }
+    } catch { why => fail refusal(why) }
+}

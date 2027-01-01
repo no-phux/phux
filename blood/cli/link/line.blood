@@ -1,0 +1,187 @@
+/// One connection to a server that speaks protocol 2: whole messages in and out, and nothing about what they mean.
+namespace phux.line
+
+/// Why there is no answer.
+pub enum Trouble {
+    /// Nothing was sent: there is no connection.
+    Unreached { kind: std.sys.IoKind, why: str },
+    Broke(str),
+    Nonsense(str),
+    /// The server ended it.
+    Over(str),
+    NotLetIn(str),
+    Old,
+    Newer,
+    Dismissed,
+    /// For so many nanoseconds.
+    Silent(u64),
+    Refused(server.Failed),
+}
+
+/// Nobody knows whether what was sent last arrived. Reading again is right, changing again is not.
+pub fn Trouble.is_lost(t: Trouble) -> bool { t is .Unreached { .. } || t is .Broke(_) || t is .Over(_) }
+
+pub fn Trouble.text(t: Trouble) -> str {
+    match t {
+        .Unreached { why, .. } => why.clone(),
+        .Broke(why) => "the connection to the server broke: ${why}",
+        .Nonsense(why) => "the server does not make sense: ${why}",
+        .Over(why) => if why.is_empty() { "the server ended the connection" } else { "the server ended the connection: ${why}" },
+        .NotLetIn(why) => why.clone(),
+        .Old => "phux there is of 1.x: run `phux update` there",
+        .Newer => "this phux is older than the server: run `phux update` here",
+        .Dismissed => "another client asked this one to leave",
+        .Silent(ns) => "the server did not answer within ${seconds(ns)} s",
+        .Refused(no) => no.message.clone(),
+    }
+}
+
+pub fn seconds(ns: u64) -> str { "${ns.to_f64() / phux.SECOND.to_f64()}" }
+
+pub bundle Io = { std.sys.Net, std.sys.Unix, std.sys.Clock, std.os.Libc }
+
+/// The socket is kept as a number, and lives as long as the process: a command is over in a moment.
+pub struct Line {
+    priv socket: i32,
+    priv came: std.bytes.Bytes,
+    /// Up to where of `came` was read.
+    priv read: u64 = 0,
+    pub hello: server.HelloOk,
+    pub pid: Option<i32> = .None,
+    /// How long the server may say nothing when something was asked; 0 for as long as it likes.
+    pub patience: u64 = 0,
+}
+
+/// Connects to a server on this computer, or through it to a linked one.
+pub fn to(socket: str, through: str, patience: u64) -> Line needs { Io } fails { Trouble } {
+    let fd = try { std.sys.Unix.connect(socket)? } catch { e => fail .Unreached { kind: e.kind, why: in_words(e) } }
+    let pid: Option<i32> = match try std.sys.Unix.peer(fd) { .Ok(p) => p.pid(), .Err(_) => .None }
+    over(std.os.into_raw(move fd), pid, through, patience)?
+}
+
+/// Greets on a connected socket, however it was made.
+pub fn over(socket: i32, pid: Option<i32>, through: str, patience: u64) -> Line needs { Io } fails { Trouble } {
+    let host = wire.HostKey { hi: 0, lo: 0 }
+    let nobody = server.HelloOk { major: 0, minor: 0, patch: 0, server: wire.InstanceId { hi: 0, lo: 0 }, max_chunk_bytes: 0, host, client: 0, program: "" }
+    let l = Line { socket, came: std.bytes.Bytes.new(), hello: nobody, pid, patience }
+    if !through.is_empty() {
+        l.send(client.To { request_id: 1, computer: through.clone() })?
+        match l.soon()? {
+            .Done(_) => {},
+            .Failed(no) => fail .Refused(no),
+            _ => fail .Nonsense("no way"),
+        }
+    }
+    l.send(client.Hello.new("phux"))?
+    let first = l.soon()?
+    match first {
+        .HelloOk(hello) => { l.hello = hello.clone() },
+        .Failed(no) if no.code is .VersionIncompatible => { if asks_for_more(no.message) { fail .Newer } else { fail .Old } },
+        .Failed(no) => fail .Refused(no.clone()),
+        _ => fail .Nonsense("no welcome"),
+    }
+    l
+}
+
+priv fn asks_for_more(message: str) -> bool {
+    let parts = message.split("server requires ")
+    if parts.len() < 2 { return false }
+    let major = parts[1].split(".")[0].clone()
+    (std.text.parse_u64(major) ?? 0) > wire.VERSION.major.to_u64()
+}
+
+/// As the system words it, which is what Rust's phux shows.
+pub fn in_words(e: std.sys.IoError) -> str {
+    match e.kind {
+        .NotFound => "No such file or directory (os error 2)",
+        .Denied => "Permission denied (os error 13)",
+        .Other { code } if code == REFUSED_LINUX || code == REFUSED_MAC => "Connection refused (os error ${code})",
+        other => other.message(),
+    }
+}
+
+priv const REFUSED_LINUX: i32 = 111
+priv const REFUSED_MAC: i32 = 61
+
+/// Nobody listens there.
+pub fn is_nobody(kind: std.sys.IoKind) -> bool {
+    match kind { .NotFound => true, .Other { code } => code == REFUSED_LINUX || code == REFUSED_MAC, _ => false }
+}
+
+pub fn Line.send<M: wire.Message>(mut l: Line, m: M) needs { Io } fails { Trouble } {
+    let out = std.bytes.Bytes.new()
+    match try wire.encode(m, mut out) { .Ok(_) => {}, .Err(why) => fail .Nonsense(why.text()) }
+    let fd = std.os.from_raw(l.socket)
+    let sent = try std.sys.Net.send(fd, out)
+    let _ = std.os.into_raw(move fd)
+    if sent is .Err(e) { fail .Broke(in_words(e)) }
+}
+
+/// The next message. `.None` when none has come whole until `until`, on the clock of `std.sys.Clock.now`.
+pub fn Line.next(mut l: Line, until: Option<u64>) -> Option<wire.ToClient> needs { Io } fails { Trouble } {
+    loop {
+        if l.whole()? is .Some(m) { return .Some(move m) }
+        let left: i32 = -1
+        if until is .Some(at) {
+            let now = std.sys.Clock.now()
+            if now >= at { return .None }
+            left = std.num.min((at - now + phux.MS - 1) / phux.MS, 1000000).to_i32()
+        }
+        let ready = std.os.term_poll(l.socket, std.os.POLLIN, left)
+        if ready == 0 { continue }
+        l.take()?
+    }
+}
+
+priv fn Line.take(mut l: Line) needs { Io } fails { Trouble } {
+    let fd = std.os.from_raw(l.socket)
+    let got = try std.sys.Net.recv_upto(fd, mut l.came, 65536)
+    let _ = std.os.into_raw(move fd)
+    match got {
+        .Ok(0) => fail .Over(""),
+        .Ok(_) => {},
+        .Err(e) if e.is_interrupted() => {},
+        .Err(e) => fail .Broke(in_words(e)),
+    }
+}
+
+/// The message at the front of what came.
+priv fn Line.whole(mut l: Line) -> Option<wire.ToClient> fails { Trouble } {
+    let all = l.came.view_of()
+    let rest = all[l.read..all.len()]
+    let long = try { wire.frame_len(rest, wire.MAX_FRAME_LEN)? } catch { why => fail .Nonsense(why.text()) }
+    let .Some(n) = long else { return .None }
+    let message = try { wire.FromServer.decode(rest[0..n])? } catch { why => fail .Nonsense(why.fault.text()) }
+    l.read += n
+    if l.read == l.came.len() { l.came.clear(); l.read = 0 }
+    match message {
+        .Client(.Detached(bye)) => fail farewell(bye),
+        .Client(m) => .Some(m),
+        .Creator(_) => fail .Nonsense("that is for creators"),
+    }
+}
+
+priv fn farewell(bye: server.Detached) -> Trouble {
+    let why = (bye.message ?? "").clone()
+    match wire.DetachReason.from_number(bye.reason ?? 255) {
+        .Requested => .Dismissed,
+        .AuthenticationFailed if bye.message is .Some(_) => .NotLetIn(why),
+        _ => .Over(why),
+    }
+}
+
+/// An answer that should come at once. A server that is only slow answers a `Ping` between.
+pub fn Line.soon(mut l: Line) -> wire.ToClient needs { Io } fails { Trouble } {
+    if l.patience == 0 {
+        loop { if l.next(.None)? is .Some(m) { return m } }
+    }
+    let had = l.came.len()
+    let asked = false
+    loop {
+        if l.next(.Some(std.sys.Clock.now() + l.patience / 2))? is .Some(m) { return m }
+        if l.came.len() != had { had = l.came.len(); asked = false; continue }
+        if asked || l.hello.major == 0 { fail .Silent(l.patience) }
+        l.send(client.Ping { nonce: 0 })?
+        asked = true
+    }
+}

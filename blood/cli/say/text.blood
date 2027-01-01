@@ -37,3 +37,17 @@ pub fn name_cell(name: str) -> str {
     if plain { return shown }
     "'${shown.replace("\\", "\\\\").replace("'", "\\'")}'"
 }
+
+/// A word as a shell reads it, in quotes only where it needs them.
+pub fn shell_word(word: str) -> str {
+    let safe = !word.is_empty() && word.skip_bytes(0, { b => b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' || b == '_' || b == '-' || b == '.' || b == '/' || b == ':' || b == '@' || b == '%' || b == '+' || b == '=' || b == ',' || b == '~' }) == word.len()
+    if safe { word.clone() } else { "'${word.replace("'", "'\\''")}'" }
+}
+
+/// A folder with `~` for the person's own.
+pub fn home_relative(dir: str) -> str needs { std.sys.Env } {
+    let (text, home) = (printable(dir), std.sys.Env.var("HOME") ?? "")
+    if home.is_empty() { return text }
+    if text == home { return "~" }
+    if text.starts_with("${home}/") { "~${text[home.len()..]}" } else { text }
+}
