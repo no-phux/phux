@@ -1,0 +1,87 @@
+/// How a page begins: its browser, what is asked of it, and its address.
+namespace page
+
+/// An address on this computer.
+priv const NEAR: str = "http://127.0.0.1:50000/"
+/// The world of phux's own script, which the page's scripts do not see.
+priv const WORLD: str = "phux"
+/// What the page calls when it gets another title: the browser says nothing then.
+priv const TITLE: str = "phuxTitle"
+priv const SAYS_TITLE: str = "(() => { if (self !== top) return; let was; const say = () => { if (document.title !== was) phuxTitle(was = document.title); }; const looks = new MutationObserver(() => { if (!document.head) return; looks.disconnect(); looks.observe(document.head, {childList: true, subtree: true, characterData: true}); say(); }); looks.observe(document, {childList: true, subtree: true}); })()"
+/// How long a browser has to come up.
+priv const STARTS_WITHIN: u64 = 20_000 * tile.MS
+
+/// What a page without an address shows, with the HTML of an earlier run.
+priv fn shown_in(start: tile.Start, options: Options) -> Option<Shown> {
+    let name = options.shown.clone()?
+    let html: Vec<u8> = if start.saved is .Some(s) { if s.format != FORMAT { s.bytes.clone() } else { [] } } else { [] }
+    .Some(Shown { name, html, has_network: options.network })
+}
+
+/// A page whose browser is starting.
+priv fn starting(start: tile.Start, now: u64) -> Page fails { tile.NotRun } {
+    let options = Options.read(start.options)?
+    let shown = shown_in(start, options)
+    let last: Option<str> = if start.saved is .Some(s) { url_in(s) } else { .None }
+    let url = if last is .Some(url) { url } else if shown is .Some(_) { HERE } else { address(options.url)? }
+    let browser = start.setting.clone()?
+    let is_alone = if shown is .Some(s) { !s.has_network } else { false }
+    let (title, note) = if shown is .Some(s) { (s.name.clone(), s.note()) } else { (outward(url), outward(url)) }
+    Page {
+        b: Browser.new(), goes_to: url, shown, by: now + STARTS_WITHIN,
+        jobs: [Job { what: .Begin }], says: [starts(browser, start.home, is_alone)],
+        size: start.size.clone() ?? tile.Size { width: 1280, height: 800, json: "{\"width\":1280,\"height\":800,\"unit\":\"pixels\"}" },
+        outlets: [tile.Outlet.of(PICTURE, JPEG), tile.Outlet.of(SHARP, PNG)],
+        status: wire.Status { title: tile.status_line(title), note: tile.status_line(note), activity: .Known(.Working) },
+    }
+}
+
+/// Finds the browser's page and says everything that is to be so before it goes anywhere. The page's own target.
+priv fn prepared(mut b: Browser, mut k: Talk, shown: Option<Shown>) -> str fails { Stop } {
+    let all = listed(b.ask(mut k, "Target.getTargets", "{}")?, "targetInfos")
+    let target = text(all.find({ t => text(t, "type") == "page" }) ?? .Null, "targetId")
+    if target.is_empty() { fail .Failed("the browser has no page") }
+    let session = text(b.ask(mut k, "Target.attachToTarget", o([("targetId", q(target)), ("flatten", "true")]))?, "sessionId")
+    if session.is_empty() { fail .Failed("its page cannot be reached") }
+    b.session = .Some(session)
+    hold(mut b, mut k, if shown is .Some(s) { !s.has_network } else { false })?
+    if shown is .Some(s) { s.begin(mut b, mut k)? }
+    for (method, params) in [
+        ("Page.enable", "{}"), ("Inspector.enable", "{}"), ("Runtime.enable", "{}"), ("Target.setDiscoverTargets", "{\"discover\":true}"),
+        // There is nowhere to put them.
+        ("Browser.setDownloadBehavior", "{\"behavior\":\"deny\"}"),
+        ("Runtime.addBinding", o([("name", q(TITLE)), ("executionContextName", q(WORLD))])),
+        ("Page.addScriptToEvaluateOnNewDocument", o([("source", q(SAYS_TITLE)), ("worldName", q(WORLD))])),
+    ] { let _ = b.ask(mut k, method, params)? }
+    target
+}
+
+/// Sees that nothing in this browser goes anywhere but to the web. Its profile says so, and another browser, or an
+/// argument for it, may not care.
+priv fn hold(mut b: Browser, mut k: Talk, is_alone: bool) fails { Stop } {
+    // It is typed into though no window has the keyboard. Chromium 161 crashes when a page goes somewhere before it has
+    // the focus.
+    let _ = b.ask(mut k, "Emulation.setFocusEmulationEnabled", "{\"enabled\":true}")?
+    if text(b.ask(mut k, "Page.navigate", o([("url", q(FORBIDDEN))]))?, "errorText") != HELD { fail .Failed("this browser does not keep pages to web addresses") }
+    if is_alone {
+        let went = text(b.ask(mut k, "Page.navigate", o([("url", q(NEAR))]))?, "errorText")
+        if !NO_WAY.any({ why => why == went }) { fail .Failed("this browser does not keep a page from the network") }
+    }
+    let why = text(b.ask(mut k, "Page.navigate", o([("url", q(EMPTY))]))?, "errorText")
+    if !why.is_empty() { fail .Failed(why) }
+}
+
+/// It is there, and goes to its address.
+pub fn Page.begun(mut t: Page, target: str, now: u64) {
+    t.marks.target = target.clone()
+    t.target = target.clone()
+    t.has_begun = true
+    t.says.push(.Started)
+    t.tells_status()
+    t.fits()
+    // One that has nothing to show yet would only load that in the way of what comes.
+    let is_empty = if t.shown is .Some(s) { s.html.is_empty() } else { false }
+    if !is_empty { t.b.say("Page.navigate", o([("url", q(t.goes_to))])) }
+    for said in std.mem.take(mut t.early) { if said is .Event(name, about) { t.happened(name, about, now) } }
+    for order in move std.mem.take(mut t.told) { t.carries(move order, now) }
+}

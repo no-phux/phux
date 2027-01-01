@@ -67,6 +67,7 @@ const MEMBERS = [
   "engine",
   "lua",
   "machine",
+  "page",
   "plugin",
   "server",
   "share",
@@ -95,7 +96,7 @@ const holds = ({ from, under = from }: Place, file: string) => file.startsWith(`
 /** Whether a path from the root of the repository is Blood code that is linted. */
 export function isOurs(file: string): boolean {
   if (
-    !/^(?:blood\/(?:agents|cli|client|config|desktop|dev|document|edge|engine|lua|machine|model|phone|plugin|server|share|shipped|state|store|terminal|tile|tui|voice|web|wire|words)|plugins\/claude-talk)\/.*\.blood$/.test(
+    !/^(?:blood\/(?:agents|cli|client|config|desktop|dev|document|edge|engine|lua|machine|model|page|phone|plugin|server|share|shipped|state|store|terminal|tile|tui|voice|web|wire|words)|plugins\/claude-talk)\/.*\.blood$/.test(
       file,
     )
   )

@@ -5,6 +5,8 @@ namespace tile
 @derive(Copy)
 pub struct Hands { priv typed: Option<u64> = .None }
 
+pub fn Hands.new() -> Hands { Hands {} }
+
 /// What is to be carried out now, if it is anything. Whoever sent it is told.
 pub fn Hands.takes(mut h: Hands, given: Input, now: u64, mut says: Vec<Say>) -> Option<terminal.Act> {
     let act: Option<terminal.Act> = try terminal.read_act(given.bytes)
@@ -28,6 +30,8 @@ pub struct Outlet {
     /// What the server has, which need not come to it again.
     priv given: Vec<u8> = [],
 }
+
+pub fn Outlet.of(output: str, format: str) -> Outlet { Outlet { output: output.clone(), format: format.clone() } }
 
 /// Learns from an order. Says whether a picture is needed though nothing changed in it, for who looks may have changed.
 pub fn Outlet.hears(mut o: Outlet, order: Order) -> bool {
