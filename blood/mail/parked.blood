@@ -1,0 +1,69 @@
+/// Those that wait for letters. Taking marks a letter, so two that wait for one reader never both get it. When the answer
+/// can't be written, the letter was not told, and it is there again.
+namespace mail
+
+/// It is answered now if there are letters, or it does not want to wait.
+pub fn Keeper.parks(mut k: Keeper, talk: Talk, request: Request) needs { Io } {
+    let (wait, receipt): (Wait, Option<str>) = match request {
+        .WaitMail { reader, timeout_ms, limit } => (Wait { reader: reader.clone(), timeout_ms, limit }, .None),
+        .WaitLeasedMail { wait, receipt } => (wait.clone(), .Some(receipt.clone())),
+        _ => { talk.close(); return },
+    }
+    let now = std.sys.Clock.now()
+    let one = Parked { id: k.next, talk, until: now.saturating_add(wait.timeout_ms.saturating_mul(NS_IN_MS)), again: if receipt is .Some(_) { now + AGAIN_NS } else { std.u64.MAX }, wait, receipt }
+    if k.has_letters(one) { return }
+    if one.wait.timeout_ms == 0 { k.answers(talk, .Mail([])); return }
+    if (try std.sys.Poll.register(mut k.poll, talk.fd, std.sys.Token { raw: one.id }, std.sys.Interest.of(.Readable))).is_err() { k.answers(talk, .Fault(no_poll())); return }
+    k.next += 1
+    k.parked.push(one)
+}
+
+/// Whether it was answered.
+pub fn Keeper.has_letters(k: Keeper, one: Parked) -> bool needs { Io } {
+    let .Ok(w) = k.work else { return false }
+    match try w.take(one.wait, one.receipt) {
+        .Err(why) => { k.answers(one.talk, .Fault(why)); true },
+        .Ok(found) => {
+            if found.is_empty() { return false }
+            let ids = [letter.id.clone() for letter in found]
+            let told = try one.talk.says(Reply.Mail(found).line(), std.sys.Clock.now() + TALK_NS)
+            if told.is_err() { w.takes_back(one, ids) ?? {} }
+            one.talk.close()
+            true
+        },
+    }
+}
+
+pub fn Work.takes_back(w: Work, one: Parked, ids: [str]) needs { store.Io } fails { Fault } {
+    let _ = if one.receipt is .Some(r) { w.settle(one.wait.reader, r, false)? } else { w.release(one.wait.reader, ids)? }
+}
+
+/// Those that came first get them first.
+pub fn Keeper.wakes(mut k: Keeper) needs { Io } {
+    k.answered([one.id for one in k.parked if k.has_letters(one)])
+}
+
+pub fn Keeper.looks_at_clock(mut k: Keeper) needs { Io } {
+    if k.parked.is_empty() { return }
+    let now = std.sys.Clock.now()
+    k.busy = now
+    let over: Vec<u64> = []
+    for i in 0..k.parked.len() {
+        if k.parked[i].until <= now { k.answers(k.parked[i].talk, .Mail([])); over.push(k.parked[i].id); continue }
+        if k.parked[i].again > now { continue }
+        k.parked[i].again = now + AGAIN_NS
+        if k.has_letters(k.parked[i]) { over.push(k.parked[i].id) }
+    }
+    k.answered(over)
+}
+
+/// It hung up. Nothing was taken for it.
+pub fn Keeper.forgets(mut k: Keeper, id: u64) needs { Io } {
+    for one in k.parked { if one.id == id { one.talk.close() } }
+    k.answered([id])
+}
+
+/// Their connections are closed, and with that no longer watched.
+pub fn Keeper.answered(mut k: Keeper, ids: [u64]) {
+    k.parked = [one.clone() for one in k.parked if !ids.any({ id => id == one.id })]
+}
