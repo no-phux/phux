@@ -80,44 +80,82 @@ jobs:
       group: ${{ github.ref == 'refs/heads/main' && format('server-mac-{0}', github.run_id) || 'mac-port' }}
       queue: max
     runs-on: macos-26
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - *checkout
       - uses: ./.github/actions/setup-bun
       - uses: ./.github/actions/blood-engine
         with:
           github-token: ${{ github.token }}
+      # Only on this branch: what is not understood yet.
+      - name: What this Mac says
+        run: |
+          sw_vers; id; echo "TMPDIR $TMPDIR"; csrutil status || true
+          ls -ldO "/Library/Managed Preferences" && ls -la "/Library/Managed Preferences" || true
+          echo "--- above this step"; ps -axo pid,ppid,pgid,sess,uid,tty,command | grep -i runner | grep -v grep | cut -c1-160 | head
+          cat >v.c <<'C'
+          #include <stdio.h>
+          #include <stdlib.h>
+          #include <string.h>
+          #include <sys/types.h>
+          #include <sys/sysctl.h>
+          #include <libproc.h>
+          int main(int n, char **a) { int pid = atoi(a[1]); int mib[3] = {CTL_KERN, KERN_PROCARGS2, pid}; static char b[1 << 20]; size_t s = sizeof b;
+            int r = sysctl(mib, 3, b, &s, 0, 0); printf("sysctl %d size %zu marked %d\n", r, s, r == 0 && memmem(b, s, "PHUX_X=1", 8) != 0);
+            struct proc_bsdinfo i; int k = proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &i, sizeof i); struct proc_bsdshortinfo q; int l = proc_pidinfo(pid, PROC_PIDT_SHORTBSDINFO, 0, &q, sizeof q);
+            printf("bsdinfo %d shortinfo %d ppid %u pgid %u\n", k, l, l > 0 ? q.pbsi_ppid : 0, l > 0 ? q.pbsi_pgid : 0); return 0; }
+          C
+          cc -o v v.c
+          echo 'int sleep(int); int main() { sleep(3); return 0; }' >w.c; cc -w -o w w.c
+          PHUX_X=1 /bin/sh -c 'sleep 3; :' & sleep 0.5; echo "/bin/sh"; ./v $!
+          PHUX_X=1 /bin/sleep 3 & sleep 0.5; echo "/bin/sleep"; ./v $!
+          PHUX_X=1 ./w & sleep 0.5; echo "a program of our own"; ./v $!
+          /usr/bin/env PHUX_X=1 /bin/zsh -c 'sleep 3; :' & sleep 0.5; echo "/bin/zsh"; ./v $!
+          ./v $$; ./v 1
+          echo "--- a program that stops itself, and the shell after it"
+          cat >job.sh <<'J'
+          env "$@"; while kill -0 %% 2>/dev/null; do fg >/dev/null 2>&1; done; echo "over"; jobs
+          J
+          perl -e 'alarm 12; exec @ARGV' script -q /dev/null /bin/sh -xmc "$(cat job.sh)" sh sh -c 'echo first; kill -STOP $$; echo second; exit 7' </dev/null || echo "ended with $?"
+          for fd in 0 1 2 3 4 5 6 7 8 9; do [ -e /dev/fd/$fd ] && printf '%s ' "$fd"; done; echo; /bin/sh -c 'echo $(ls /dev/fd)'
+      # Only on this branch: the edge for it is made here, and what cargo made is kept.
+      - name: Install Rust
+        run: rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)" --profile minimal
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: mac-try-edge
+      - name: Compile the edge
+        run: cargo build --locked -p phux-pairing --bin phux-edge
       - name: Build it
         run: |
-          mkdir "$RUNNER_TEMP/own"
+          own="$RUNNER_TEMP/own"
+          mkdir "$own"
           bun tools/main.ts blood-store check
-          cd blood/cli
-          "$BLOOD" pkg fetch
-          "$BLOOD" build phux.main -o "$RUNNER_TEMP/own/phux"
-      # As on a person's Mac: no folder for the login, a system that says who connects, and a real shell.
-      - name: A shell in a session, with the phux that is out
-        if: ${{ !cancelled() }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PHUX_PROFILE: mac-proof
-          SHELL: /bin/sh
-        run: |
-          cd "$RUNNER_TEMP"
-          gh release download channels -R "$GITHUB_REPOSITORY" -p blood.json
-          named() { jq -er ".products.phux.artifacts[\"aarch64-apple-darwin\"].$1" blood.json; }
-          archive="$(named name)"
-          gh release download blood -R "$GITHUB_REPOSITORY" -p "$archive"
-          echo "$(named sha256)  $archive" | shasum -a 256 -c -
-          tar -xzf "$archive" --strip-components 1
-          sh "$GITHUB_WORKSPACE/blood/server/session.sh" "$PWD/own/phux" "$PWD/phux"
+          (cd blood/cli && "$BLOOD" pkg fetch && "$BLOOD" build phux.main -o "$own/phux")
+          strip -x -o "$RUNNER_TEMP/phux-edge" target/debug/phux-edge
+          codesign --force --sign - "$RUNNER_TEMP/phux-edge"
+          bun tools/main.ts blood-carried put edge "$own/phux" "$RUNNER_TEMP/phux-edge"
+          codesign --force --sign - "$own/phux"
+      # No phux in Rust is on this Mac: with one, a step could go well through its server.
       - name: Alone, with no other phux to be found
         if: ${{ !cancelled() }}
         run: sh blood/server/alone.sh "$RUNNER_TEMP/own/phux"
+      # As on a person's Mac: no folder for the login, a system that says who connects, and a real shell.
+      - name: A shell in a session
+        if: ${{ !cancelled() }}
+        env:
+          PHUX_PROFILE: mac-proof
+          SHELL: /bin/sh
+        run: sh blood/server/session.sh "$RUNNER_TEMP/own/phux" "$RUNNER_TEMP/own/phux"
       - name: What only a Mac has
         if: ${{ !cancelled() }}
         env:
           PHUX_PROFILE: mac-only
-        run: sh blood/server/on_a_mac.sh "$RUNNER_TEMP/own/phux" "$RUNNER_TEMP/phux"
+        run: sh blood/server/on_a_mac.sh "$RUNNER_TEMP/own/phux" "$RUNNER_TEMP/own/phux"
+      # It writes what a profile says to this Mac, which is thrown away.
+      - name: Where an administrator forbids things
+        if: ${{ !cancelled() }}
+        run: bun tools/main.ts blood-policy "$RUNNER_TEMP/own/phux"
       # Each package by itself, so that one that hangs is seen by its name.
       - name: Test its packages
         if: ${{ !cancelled() }}
