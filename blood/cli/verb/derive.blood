@@ -76,10 +76,12 @@ pub struct Said {
     pub complete: str = "",
     /// The field is itself a group of options.
     pub with: bool = false,
+    /// In a list of commands: the one that runs when none below it is named.
+    pub itself: bool = false,
 }
 
 priv const TEXTS: [str; 14] = ["name", "also", "heading", "examples", "after", "tool", "flag", "value", "default", "bare", "conflicts", "needs", "group", "complete"]
-priv const MARKS: [str; 9] = ["raw", "hidden", "alone", "joined", "greedy", "dashed", "required", "shared", "with"]
+priv const MARKS: [str; 10] = ["itself", "raw", "hidden", "alone", "joined", "greedy", "dashed", "required", "shared", "with"]
 
 priv fn said(s: std.meta.Schema, mut b: std.meta.Builder, attrs: Vec<std.meta.AttrArg>) -> std.meta.Expr fails { std.meta.Refused } {
     let inits: Vec<std.meta.FieldInit> = []
