@@ -8,6 +8,8 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::Duration;
 
+use crate::server::SOON;
+
 /// How long a thread reads before it looks whether it is to end.
 const LOOKS: Duration = Duration::from_millis(5);
 
@@ -22,12 +24,38 @@ struct Now {
     which: u32,
     /// It takes that long for each piece to the computer.
     slow: Duration,
+    /// What becomes of the one before.
+    old: Old,
+    /// How many pieces to the computer could not pass.
+    held: u32,
+    /// How many of the two directions of the one before are over.
+    ended: u32,
     over: bool,
 }
 
+/// A network that another one took the place of.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Old {
+    Gone,
+    /// It is silent and keeps what it has.
+    Held,
+    /// What it kept arrives.
+    Late,
+}
+
 impl Now {
-    const fn is(self, which: u32) -> bool {
-        self.which == which && !self.over
+    fn is(self, which: u32) -> bool {
+        let is_old = self.old != Old::Gone && self.which == which + 1;
+        (self.which == which || is_old) && !self.over
+    }
+
+    /// Whether anything of that network passes, where the newest one does.
+    fn passes(self, which: u32, newest: bool) -> bool {
+        if self.which == which {
+            newest
+        } else {
+            self.old == Old::Late
+        }
     }
 }
 
@@ -45,6 +73,9 @@ impl Net {
                 down: true,
                 which: 0,
                 slow: Duration::ZERO,
+                old: Old::Gone,
+                held: 0,
+                ended: 0,
                 over: false,
             }),
             turned: Condvar::new(),
@@ -58,6 +89,29 @@ impl Net {
     fn turns(&self, how: impl FnOnce(&mut Now)) {
         how(&mut self.now.lock().unwrap());
         self.turned.notify_all();
+    }
+
+    /// Something of that network to the computer waits.
+    fn holds(&self) {
+        self.turns(|now| now.held += 1);
+    }
+
+    /// One direction of a connection is over.
+    fn ends(&self, which: u32) {
+        self.turns(|now| {
+            if now.which != which {
+                now.ended += 1;
+            }
+        });
+    }
+
+    fn sees(&self, what: &str, is: impl Fn(&Now) -> bool) {
+        let now = self.now.lock().unwrap();
+        let (_now, waited) = self
+            .turned
+            .wait_timeout_while(now, SOON, |now| !is(now))
+            .unwrap();
+        assert!(!waited.timed_out(), "never: {what}");
     }
 
     /// Wait that long, or until it is over.
@@ -103,6 +157,17 @@ impl Between {
         self.net.turns(|now| now.slow = slow);
     }
 
+    /// Everything passes again.
+    pub fn is_back(&self) {
+        self.net
+            .turns(|now| (now.up, now.down, now.held) = (true, true, 0));
+    }
+
+    /// Wait until something that the phone said can't pass.
+    pub fn holds(&self) {
+        self.net.sees("what the phone says", |now| now.held > 0);
+    }
+
     /// Another network, on which everything passes.
     pub fn changes(&self) {
         self.net.turns(|now| {
@@ -111,9 +176,26 @@ impl Between {
                 down: true,
                 which: now.which + 1,
                 slow: Duration::ZERO,
+                old: Old::Gone,
+                held: 0,
+                ended: 0,
                 over: false,
             };
         });
+    }
+
+    /// Another network, while the one before is silent and not over.
+    pub fn goes_beside(&self) {
+        self.changes();
+        self.net.turns(|now| now.old = Old::Held);
+    }
+
+    /// All that the silent one kept arrives, and the computer is done with it:
+    /// it hangs up there after it has heard the last.
+    pub fn lets_go(&self) {
+        self.net.turns(|now| now.old = Old::Late);
+        self.net
+            .sees("the end of the one before", |now| now.ended >= 2);
     }
 
     /// Datagrams.
@@ -124,12 +206,23 @@ impl Between {
         let passes = net.clone();
         thread::spawn(move || {
             let mut backs = HashMap::new();
+            // What can't pass is lost, unless it arrives late.
+            let mut held: Vec<(u32, Arc<UdpSocket>, Vec<u8>)> = Vec::new();
             let mut bytes = [0; 16384];
             while !passes.now().over {
-                let Ok((len, from)) = front.recv_from(&mut bytes) else {
+                let came = front.recv_from(&mut bytes);
+                let now = passes.now();
+                if now.old == Old::Late && now.ended == 0 {
+                    for (which, back, bytes) in std::mem::take(&mut held) {
+                        if now.is(which) {
+                            send(&back, &bytes);
+                        }
+                    }
+                    passes.turns(|now| now.ended = 2);
+                }
+                let Ok((len, from)) = came else {
                     continue;
                 };
-                let now = passes.now();
                 // One that was open before is not known on another network.
                 let (which, back) = backs.entry(from).or_insert_with(|| {
                     let back = Arc::new(UdpSocket::bind("127.0.0.1:0").unwrap());
@@ -139,8 +232,11 @@ impl Between {
                     thread::spawn(move || answers(&passes, now.which, &down, &front, from));
                     (now.which, back)
                 });
-                if now.is(*which) && now.up {
-                    drop(back.send(&bytes[..len]));
+                if now.is(*which) && now.passes(*which, now.up) {
+                    send(back, &bytes[..len]);
+                } else {
+                    held.push((*which, back.clone(), bytes[..len].to_vec()));
+                    passes.holds();
                 }
             }
         });
@@ -164,12 +260,14 @@ impl Between {
                 let (near2, far2) = (near.try_clone().unwrap(), far.try_clone().unwrap());
                 let (up, down) = (passes.clone(), passes.clone());
                 thread::spawn(move || {
-                    carry(near, far, &up, now.which, |now| now.up.then_some(now.slow));
+                    let passes = |now: &Now| (now.up, now.slow);
+                    carry(&near, &far, &up, now.which, passes, || up.holds());
+                    hangs_up(&far, &up, now.which);
                 });
                 thread::spawn(move || {
-                    carry(far2, near2, &down, now.which, |now| {
-                        now.down.then_some(Duration::ZERO)
-                    });
+                    let passes = |now: &Now| (now.down, Duration::ZERO);
+                    carry(&far2, &near2, &down, now.which, passes, || {});
+                    hangs_up(&near2, &down, now.which);
                 });
             }
         });
@@ -177,43 +275,59 @@ impl Between {
     }
 }
 
+fn send(to: &UdpSocket, bytes: &[u8]) {
+    drop(to.send(bytes));
+}
+
 fn answers(net: &Net, which: u32, from: &UdpSocket, front: &UdpSocket, to: SocketAddr) {
     let mut bytes = [0; 16384];
     while net.now().is(which) {
-        if let Ok(len) = from.recv(&mut bytes)
-            && net.now().down
-        {
+        let Ok(len) = from.recv(&mut bytes) else {
+            continue;
+        };
+        let now = net.now();
+        if now.passes(which, now.down) {
             drop(front.send_to(&bytes[..len], to));
         }
     }
 }
 
+/// The other side hears that it is over, unless its network is gone.
+fn hangs_up(to: &TcpStream, net: &Net, which: u32) {
+    if net.now().is(which) {
+        drop(to.shutdown(Shutdown::Write));
+        net.ends(which);
+    }
+    net.waits(|now| !now.is(which));
+    // Neither side hears that a network is gone.
+    net.waits(|now| now.over);
+}
+
 fn carry(
-    mut from: TcpStream,
-    mut to: TcpStream,
+    mut from: &TcpStream,
+    mut to: &TcpStream,
     net: &Net,
     which: u32,
-    passes: fn(&Now) -> Option<Duration>,
+    passes: fn(&Now) -> (bool, Duration),
+    holds: impl Fn(),
 ) {
     use io::ErrorKind::{TimedOut, WouldBlock};
     from.set_read_timeout(Some(LOOKS)).unwrap();
     let mut bytes = [0; 16384];
     while net.now().is(which) {
         let len = match from.read(&mut bytes) {
-            Ok(0) => {
-                drop(to.shutdown(Shutdown::Write));
-                return;
-            }
+            Ok(0) => return,
             Ok(len) => len,
             Err(why) if matches!(why.kind(), WouldBlock | TimedOut) => continue,
             Err(_) => return,
         };
-        let now = net.waits(|now| passes(now).is_some() || !now.is(which));
-        net.passes(passes(&now).unwrap_or_default());
+        if !net.now().passes(which, passes(&net.now()).0) {
+            holds();
+        }
+        let now = net.waits(|now| now.passes(which, passes(now).0) || !now.is(which));
+        net.passes(passes(&now).1);
         if now.is(which) && to.write_all(&bytes[..len]).is_err() {
             return;
         }
     }
-    // Neither side hears that it is over.
-    net.waits(|now| now.over);
 }
