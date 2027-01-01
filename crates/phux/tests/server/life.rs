@@ -408,7 +408,6 @@ fn what_was_asked_to_stop_does_not_begin_again_after_a_crash() {
     let mut open = || {
         let mut opening = command(&["/bin/sh", "-c", slow]);
         opening.block.on_end = OnEnd::Keep;
-        opening.block.facts.can_run_again = true;
         let block = made(&client.done(&Request::open_tab(session, None, &OpenTab::of(opening))));
         let view = client.open_view(block, Some((80, 24)));
         (block, number(&mut client, view, "pid-"))
