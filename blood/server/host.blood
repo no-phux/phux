@@ -283,10 +283,13 @@ pub fn Host.has_for(h: Host, client: u32) -> bool {
     !h.clients[i].out.is_empty() || h.clients[i].out.on_way > 0 && h.views.waits_for(client)
 }
 
-/// Whether it can not stay: it reads nothing, or somebody asked it to go and it heard of that.
+/// Whether too much waits for it, or something that can't be written.
+pub fn Host.is_lost(h: Host, client: u32) -> bool { if h.at(client) is .Some(i) { h.clients[i].out.is_lost } else { false } }
+
+/// Whether it can not stay: it is gone, or somebody asked it to go and it heard of that.
 pub fn Host.is_over(h: Host, client: u32) -> bool {
     let .Some(i) = h.at(client) else { return true }
-    h.clients[i].out.is_lost || h.clients[i].has_to_go && h.clients[i].out.is_empty()
+    h.clients[i].has_to_go && h.clients[i].out.is_empty()
 }
 
 /// Whether it may not be here any more, whatever it still says.
