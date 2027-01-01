@@ -58,6 +58,9 @@ impl Computer {
             .env("PHUX_SOCKET", self.socket())
             .env("PATH", "/usr/bin:/bin:/run/current-system/sw/bin")
             .env("SHELL", "/bin/sh")
+            // It listens where the test says and nowhere else: by itself it would take
+            // the ports of whoever runs this, at their own address.
+            .env("PHUX_NO_AUTO_LISTEN", "1")
             .current_dir(home)
             .stdin(Stdio::null())
             .args(args);
@@ -104,8 +107,6 @@ impl Computer {
             .env("PHUX_SOCKET", self.old())
             // Where this phux, a dev build, looks for what it left.
             .env("PHUX_PROFILE", "dev")
-            // Else it takes fixed ports, which are others'.
-            .env("PHUX_NO_AUTO_LISTEN", "1")
             .env("PHUX_NO_UPDATE_CHECK", "1")
             .current_dir(self.home.path())
             .stdin(Stdio::null())
@@ -512,6 +513,7 @@ fn its_service_starts_it_and_outlasts_an_update() -> Tested {
     let set = says("Environment=").filter_map(|set| set.trim_matches('"').split_once('='));
     service
         .env_clear()
+        .env("PHUX_NO_AUTO_LISTEN", "1")
         .env("HOME", here.home.path())
         // As systemd sets it.
         .env("XDG_RUNTIME_DIR", here.home.path().join("run"))

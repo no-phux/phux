@@ -94,6 +94,7 @@ impl Home {
             ("PHUX_PROFILE", PathBuf::from("dev")),
             ("PHUX_TAILSCALE", root.join("no-such-tailscale")),
             ("PHUX_SSH", root.join("fake-ssh")),
+            (common::NO_AUTO_LISTEN_ENV, PathBuf::from("1")),
         ]
         .into_iter()
         .chain(self.enrolled.iter().flat_map(paired::Enrolled::env))

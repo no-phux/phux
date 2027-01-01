@@ -42,6 +42,7 @@ fn scripting_doc_automation_drives_only_the_shell_it_creates() {
     let mut command = std::process::Command::new("sh");
     command
         .env_clear()
+        .env("PHUX_NO_AUTO_LISTEN", "1")
         .env(
             "PATH",
             format!(
