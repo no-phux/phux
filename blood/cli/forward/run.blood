@@ -46,11 +46,14 @@ priv enum Ending { Stopped, NothingLeft }
 
 pub fn Forwards.new(move here: Vec<Here>, move there: Vec<There>) -> Forwards { Forwards { here, there, waits: std.Map.new() } }
 
+/// This goes on for days, and somebody may have cleared the folder of the edge since the last question.
+priv fn Questions.finds_edge(mut q: Questions) needs { Runs } { q.edge = phux.there.edge([]) ?? [] }
+
 /// Until Ctrl-C, or until other clients ended all of it.
 pub fn Forwards.run(mut f: Forwards, mut l: phux.link.Link, mut out: phux.Out) -> u8 needs { Runs } fails { phux.Refusal } {
     let poll = std.sys.Poll.open() catch { e => fail phux.failed("cannot wait: ${phux.line.in_words(e)}") }
     defer std.sys.Poll.close(mut poll) ?? {}
-    let q = Questions.of(phux.there.edge([]) ?? [])
+    let q = Questions.of([])
     defer q.close()
     let is_first = true
     loop {
@@ -175,6 +178,7 @@ priv fn Forwards.turns(mut f: Forwards, mut l: phux.link.Link, mut q: Questions,
     f.takes_here(mut l, mut q, now, mut out)?
     for c in mut f.carried { if !c.asks.is_empty() && c.is_gone() { c.is_over = true } }
     q.keeps([c.asks.clone() for c in f.carried if !c.is_over])
+    if !q.line.is_empty() { q.finds_edge() }
     for one in q.look(now) { f.is_told(mut l, one, now, mut out)? }
     f.carries(mut l, mut poll, mut out)?
     l.hands_over()?
@@ -219,6 +223,7 @@ priv fn Forwards.opens(mut f: Forwards, mut l: phux.link.Link, n: u64, port: u64
 priv fn Forwards.asks(mut f: Forwards, mut q: Questions, about: Vec<str>, mut out: phux.Out) needs { Runs } {
     let i = f.carried.len() - 1
     f.carried[i].asks = about.clone()
+    q.finds_edge()
     if (try q.ask(about)) is .Err(no) { f.breaks(i, no.why, mut out) }
 }
 

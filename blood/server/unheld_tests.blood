@@ -118,6 +118,23 @@ test "of what goes on after an upgrade nobody hears that it is down" {
     }
 }
 
+test "after an upgrade a terminal whose program is not on record stands between nobody and the owner" {
+    provide { std.sys.Host, std.os.Libc, Bsd } {
+        let (h, at) = host_with_block()?
+        let row = h.m.blocks.get_cloned(at.block).get()?
+        let run = wire.Run { server: wire.InstanceId { hi: 8, lo: 8 }, generation: wire.CreatorGeneration { n: 0 }, proc: .None, ..row.run.clone().get()? }
+        h.m.blocks.insert(at.block, wire.Block { detached: .Some(wire.Detached { why: .Known(.Hidden), since: wire.Stamp { n: 1 } }), run: .Some(run.clone()), ..row })
+        h.m.next_alias = wire.Alias { n: 2 }
+        assert h.may_be_led_by([72]) == ["@1"]
+        h.after_restart([(at.block, run.id)])
+        // From the first moment, and once the store has that it goes on.
+        assert h.may_be_led_by([72]).is_empty()
+        while h.kept.pending is .Some(pending) { h.stored(pending.number, .Done) }
+        h.came_along = []
+        assert h.may_be_led_by([72]).is_empty() && h.m.blocks.get_cloned(at.block).get()?.run.get()?.server == h.server
+    }
+}
+
 test "what somebody had asked to stop does not begin again with the next server" {
     provide { std.sys.Host, std.os.Libc, terminal.Sys, Bsd } {
         for (is_stopped, is_there_yet) in [(false, false), (true, false), (false, true), (true, true)] {

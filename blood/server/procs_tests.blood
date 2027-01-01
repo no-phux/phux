@@ -9,7 +9,8 @@ test "the system says who a process is, and where it came from" {
         assert is.pid == me && is.boot_id != [0; 16] && Option.Some(is) == identity_of(me)
         // All the way up to the first one.
         let peer = peer_of(.Some(me), "/no/socket", 0)
-        assert peer.leaders.any({ one => Option.Some(one.clone()) == identity_of(p.session) })
+        // A Mac does not say when the program of another user began, and nobody is taken for a stranger for that.
+        if std.os.target() is .MacOs { assert peer.is_certain } else { assert peer.leaders.any({ one => Option.Some(one.clone()) == identity_of(p.session) }) }
         assert identity_of(2147483646) is .None
     }
 }
@@ -87,6 +88,59 @@ test "who comes before the records say that its block runs is known to come" {
         b.store_says(true)
     }
     assert b.h.led_by([one.clone()]) == Option.Some(b.here(block)) && !b.h.is_about_to_know([one])
+}
+
+test "a program below one of another user is the owner's, unless that may be the program of a block" {
+    let b = new_bench()?
+    let block = b.opens(b.session("work")?)?
+    let one = wire.ProcIdentity { pid: 70, pgid: 70, start_raw: 5, boot_id: [9; 16] }
+    b.h.heard(1, .Started(creator.Started { generation: wire.CreatorGeneration { n: 1 }, block, run: b.run_of(block), proc: .Some(one.clone()) }))
+    b.settle()
+    for (other, is_owner) in [(71i32, true), (70i32, false)] {
+        let it = b.joins("it", Peer { unread: [72, other] })
+        let .Some(i) = b.h.at(it) else { assert false; return }
+        assert b.h.clients[i].caller.block is .None && b.h.clients[i].is_the_owner() == is_owner
+    }
+    let inside = b.joins("inside", Peer { leaders: [one], unread: [71] })
+    let .Some(i) = b.h.at(inside) else { assert false; return }
+    assert b.h.clients[i].caller.evidence == .SameSession
+}
+
+/// Whether one below programs of another user with these numbers is the owner.
+priv fn Bench.lets_in_below(mut b: Bench, unread: Vec<i32>) -> bool {
+    let it = b.joins("it", Peer { unread: unread.clone() })
+    if b.h.at(it) is .Some(i) { b.h.clients[i].is_the_owner() } else { false }
+}
+
+test "a terminal of an earlier server whose program nobody knows can be above a program of another user" {
+    let b = new_bench()?
+    let block = b.block(b.session("work")?)?
+    // Of its own it knows which they are.
+    assert b.lets_in_below([72])
+    b.h.server = wire.InstanceId { hi: 6, lo: 6 }
+    assert !b.lets_in_below([72]) && b.lets_in_below([])
+    // Nor is one that it took over from before an upgrade, also until that is on record.
+    b.h.came_along = [(block, b.run_of(block))]
+    assert b.lets_in_below([72])
+    b.h.came_along = []
+    // They are told which it is, and can close it themselves.
+    let person = b.joins("person", Peer { unread: [72] })
+    let .Some(i) = b.h.at(person) else { assert false; return }
+    let at = "@${(b.h.m.blocks.get_cloned(block).get()?).alias.n}"
+    assert (b.h.clients[i].doubt() ?? "").contains("inside of $at: close what you don't need with `phux kill $at`")
+    b.changes(person, closes(.Block(block)))
+    assert b.reason(person)? == "" && !b.h.m.blocks.contains(block) && b.lets_in_below([72])
+}
+
+test "only a Mac lets a program be looked past that can not be told from a later one" {
+    let there = Option.Some(Proc { up: 40, group: 72, session: 72, started: 0 })
+    for (is_mac, server, goes_on, unread, is_of_a_run) in [(true, 9i32, true, 1u64, false), (true, 40i32, true, 1u64, true), (false, 9i32, false, 0u64, false)] {
+        let p = Peer {}
+        assert p.is_below(72, .None, there, server, is_mac) == goes_on
+        assert p.unread.len() == unread && p.is_of_a_run == is_of_a_run && p.leaders.is_empty()
+    }
+    let p = Peer {}
+    assert p.is_below(72, .None, .None, 9, false) && p.is_below(1, .None, there, 9, true) && p.unread.is_empty()
 }
 
 test "a program that outlives its block is not the owner, and what the server runs itself is not taken for one" {
