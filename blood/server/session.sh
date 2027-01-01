@@ -55,8 +55,14 @@ echo 'A note' >"$HOME/note.md"
 "$phux" show "$HOME/note.md" >/dev/null
 shows() { ps -eo pid=,args= | awk -v program="$(dirname "$server_program")/phux" '$2 == program && $3 == "creator" && $4 == "document" { print $1 }'; }
 shows=$(shows)
+# Whoever waits for it may ask the next program for another.
+had=$(cat "$HOME/gh")
 "$phux" upgrade
-if kill -0 "$(cat "$HOME/gh")" 2>/dev/null; then echo "gh runs on after the upgrade"; exit 1; fi
+if kill -0 "$had" 2>/dev/null; then
+    echo "gh runs on after the upgrade"
+    ps -eo pid,ppid,pgid,stat,args | grep "$had"
+    exit 1
+fi
 if [ -z "$shows" ] || [ "$(shows)" != "$shows" ]; then echo "the document had $shows and has $(shows)"; exit 1; fi
 echo "ok: the document goes along"
 runs_gh
