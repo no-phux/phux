@@ -23,6 +23,7 @@ pub mod owner_dir;
 pub mod pipe;
 pub mod place;
 pub mod policy;
+pub mod process;
 pub mod push;
 pub mod runtime;
 pub mod secure_file;
