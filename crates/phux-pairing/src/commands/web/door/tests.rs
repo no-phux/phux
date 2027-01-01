@@ -98,7 +98,7 @@ async fn trial_of(asker: &wire::Attribution) -> Tested<Trial> {
     let server = tokio::net::UnixListener::bind(&socket)?;
     let listener = TcpListener::bind("127.0.0.1:0").await?;
     let host = listener.local_addr()?.to_string();
-    let page = Page::Named(directory.path().to_owned());
+    let page = Page::named(directory.path().to_owned())?;
     let door = Door::new(
         socket,
         Asker::new(Some(asker)),
