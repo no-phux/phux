@@ -187,8 +187,8 @@ A token for an address comes in `PHUX_EDGE_TOKEN`, and a link from `phux pair` i
 which every program here can read. Both are out of the environment before ssh or anything else is started. A word that is
 not known ends it with 2, and nothing was done.
 
-**`phux-edge pair`** is for all that gives somebody a way in or takes one back, one line after the other:
-[pair.md](pair.md).
+**`phux-edge pair`** gives somebody a way in or takes one back: [pair.md](pair.md).
+Mail: [mail.md](mail.md).
 
 ## The log
 

@@ -153,6 +153,50 @@ fn a_computer_without_a_key_has_none_to_take_back() -> Tested {
 
 /// One line after the other, until nobody asks.
 #[test]
+fn mail_for_a_hub_needs_one() -> Tested {
+    let home = Home::new()?;
+    let to_hub = ["mail-to-hub", "--within", "1000"];
+    let asked = home.edge(&to_hub).output()?;
+    assert_eq!(answer(&asked)?, json!({"hub": null}));
+    let listed = home.edge(&["joined"]).output()?;
+    assert_eq!(answer(&listed)?, json!({"joined": []}));
+    for words in [
+        &["mail-to-hub"][..],
+        &["mail-to-hub", "--within", "99999999"],
+    ] {
+        assert_eq!(home.edge(words).output()?.status.code(), Some(2));
+    }
+
+    let uplink = |at: &str| {
+        format!(
+            "[[uplink]]\nname = \"box\"\nhub = \"{at}\"\nca-fingerprint = \"sha256:{}\"\n\
+             client-cert = \"/none/cert\"\nclient-key = \"/none/key\"\n",
+            "00".repeat(32)
+        )
+    };
+    let config = home.0.path().join("config/phux/config.toml");
+    std::fs::write(&config, uplink("127.0.0.1:1"))?;
+    // Nobody who asks is there any more.
+    assert_eq!(home.edge(&to_hub).output()?.status.code(), Some(2));
+    let mut child = home
+        .edge(&to_hub)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()?;
+    let mut caller = child.stdin.take().ok_or("no input")?;
+    caller.write_all(b"{}\n")?;
+    let away = child.wait_with_output()?;
+    let why = answer(&away)?["error"]["message"].to_string();
+    assert!(why.contains("could not reach the hub 127.0.0.1:1"), "{why}");
+    drop(caller);
+
+    std::fs::write(&config, uplink("127.0.0.1:1") + &uplink("127.0.0.1:2"))?;
+    let two = home.edge(&to_hub).output()?;
+    assert_eq!(answer(&two)?["error"]["code"], "invalid_config");
+    Ok(())
+}
+
+#[test]
 fn pairing_answers_on_its_socket_alone() -> Tested {
     let home = Home::new()?;
     let (near, its_end) = UnixStream::pair()?;
