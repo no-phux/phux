@@ -35,6 +35,13 @@ pub fn status(key: Key, generation: wire.CreatorGeneration, s: wire.Status) -> s
     (move l).done()
 }
 
+/// It ends with `block`.
+pub fn goes_with(key: Key, generation: wire.CreatorGeneration, block: wire.BlockKey) -> std.bytes.Bytes {
+    let l = about("block_rebind", key, generation)
+    l.field("bound_to", block)
+    (move l).done()
+}
+
 pub fn keeps(key: Key, generation: wire.CreatorGeneration, saved: wire.Opaque) -> std.bytes.Bytes {
     let l = about("block_keep", key, generation)
     l.opaque("saved", saved)

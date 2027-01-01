@@ -35,8 +35,8 @@ pub fn small_screen(cols: u16, rows: u16) -> Screen { Screen.new(Size { cols, ro
 test "a picture is what the server in Rust draws" {
     provide { std.sys.Host } {
         let count: u64 = 0
-        // From wherever the tests run.
-        let made = if (try std.sys.Fs.list("made")) is .Ok(_) { "made" } else { "../terminal/made" }
+        // The tests run from any package, and wire has a `made` of its own.
+        let made = "../terminal/made"
         for file in std.sys.Fs.list(made)? {
             let lines = std.sys.Fs.read_text("$made/${file.name}")?.split("\n")
             let at: u64 = 0

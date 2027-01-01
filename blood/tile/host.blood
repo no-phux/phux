@@ -22,6 +22,7 @@ pub enum Do {
     /// The same, and it reads no more after that.
     Last(u64, std.bytes.Bytes),
     Lines(u64, Lines),
+    Clock(u64, Vec<std.time.Timestamp>),
     /// All that its program started ends at this time.
     Kill(u64, u64),
     /// It is over: whatever is left of it goes, and `tidied` says that.
@@ -129,6 +130,9 @@ priv fn Host.starts<T: Tile + std.Storable>(mut h: Host<T>, key: Key, move start
     h.tiles.push(Held { n: h.numbers, key, home, tile: Tile.begin<T>(start, now) })
 }
 
+/// What time it is, for who asked.
+pub fn Host.tells_time<T: Tile + std.Storable>(mut h: Host<T>, n: u64, move clock: Clock, now: u64) { if h.at(n) is .Some(i) { h.tiles[i].tile.does(.Clock(move clock), now) } }
+
 /// What came of its file.
 pub fn Host.lines_did<T: Tile + std.Storable>(mut h: Host<T>, n: u64, move what: LinesDid, now: u64) { if h.at(n) is .Some(i) { h.tiles[i].tile.does(.Lines(move what), now) } }
 
@@ -174,6 +178,8 @@ priv fn Host.passes<T: Tile + std.Storable>(mut h: Host<T>, i: u64, move say: Sa
         .Write(bytes) => h.to_do.push(.Write(n, move bytes)),
         .Kill(at) => h.to_do.push(.Kill(n, at)),
         .Lines(what) => h.to_do.push(.Lines(n, move what)),
+        .Clock(times) => h.to_do.push(.Clock(n, times)),
+        .Note(why) => h.notes.push(why),
         .Errand { argv, input } => h.sends(n, h.tiles[i].home.clone(), argv, input, now),
         .Over(outcome) => h.is_over(i, .Over(outcome)),
         .CanNot { stage, why } => h.is_over(i, .CanNot { stage, why }),
@@ -189,6 +195,7 @@ priv fn Host.says<T: Tile + std.Storable>(mut h: Host<T>, i: u64, key: Key, move
         .Status(s) => h.lines.push_back(status(key, h.generation, s)),
         .Taken { operation, no } => h.lines.push_back(taken(key, h.generation, operation, no)),
         .Answer(number, answer) => h.answers(number, answer),
+        .With(block) => h.lines.push_back(goes_with(key, h.generation, block)),
         .Event { name, body } => h.lines.push_back(event(key, h.generation, name, body)),
         .Picture(p) => {
             h.tiles[i].pictures.retain { old => old.output != p.output }

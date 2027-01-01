@@ -48,6 +48,8 @@ pub enum Later {
     CameUp { maker: u64, proof: wire.Secret, was_proven: bool, generation: wire.CreatorGeneration },
     /// What a client asked for while a program had to come.
     Asks(u32, wire.FromClient),
+    /// The same, while the program of a block had to come back.
+    Hands(u32),
     /// A run that its program did not take back.
     NotTakenBack { block: wire.BlockKey, run: wire.RunId, generation: wire.CreatorGeneration },
     /// To run it again, as it ran when an earlier server ended.
@@ -157,6 +159,7 @@ pub fn Host.go_on(mut h: Host) {
             .Registers { maker, declared, proof } => h.looks_up(maker, declared, proof),
             .CameUp { maker, proof, was_proven, generation } => h.came_up(maker, proof, was_proven, generation),
             .Asks(client, ask) => h.ask(client, ask),
+            .Hands(number) => h.hands(number),
             .NotTakenBack { block, run, generation } => h.not_taken_back(block, run, generation),
             .Decides(said, what) => h.knowing(said, what),
             .Again(block) => h.review_for_itself(block),
@@ -228,6 +231,7 @@ pub fn Host.stored(mut h: Host, number: u64, move answer: store.Answer) {
     if h.kept.pending is .Some(one) { if one.number == number {
         let pending = std.mem.take(mut h.kept.pending) ?? { return }
         if answer is .Failed(why) { h.was_not_kept(pending, why) } else { h.kept.journal += 1; h.landed(pending); h.yes_landed(pending.done.operation, .None) }
+        h.looks_who_waits()
         h.go_on()
         return
     } }

@@ -9,6 +9,20 @@ priv const STABLE_NS: u64 = 60 * SECOND
 priv const FAILURES_COUNT_NS: u64 = 600 * SECOND
 priv const MOST_FAILURES: u64 = 5
 
+/// How often a program failed lately, and so how long the next one waits.
+pub struct Failures { step: u64 = 0, all: Vec<u64> = [] }
+
+/// It failed after so long. Says when it is tried again, if it is.
+pub fn Failures.failed(mut f: Failures, ran_ns: u64, now: u64) -> Option<u64> {
+    f.all.push(now)
+    f.all.retain { at => now - at <= FAILURES_COUNT_NS }
+    if f.all.len() > MOST_FAILURES { return .None }
+    if ran_ns >= STABLE_NS { f.step = 0 }
+    let until = now + RESTS[f.step] * SECOND
+    f.step = std.num.min(f.step + 1, RESTS.len() - 1)
+    .Some(until)
+}
+
 pub struct Slot {
     pub what: Lasting,
     /// Its number while it runs.
@@ -17,8 +31,7 @@ pub struct Slot {
     pub ends: bool = false,
     gave_up: bool = false,
     began_once: bool = false,
-    step: u64 = 0,
-    failures: Vec<u64> = [],
+    failures: Failures = Failures {},
     /// How long its log was at the last look.
     logged: u64 = 0,
     why: str = "",
@@ -26,13 +39,9 @@ pub struct Slot {
 
 /// It failed after so long. Says whether it is tried again, and then until when it rests.
 pub fn Slot.failed(mut s: Slot, ran_ns: u64, now: u64) -> bool {
-    s.failures.push(now)
-    s.failures.retain { at => now - at <= FAILURES_COUNT_NS }
-    if s.failures.len() > MOST_FAILURES { s.gave_up = true; return false }
-    if ran_ns >= STABLE_NS { s.step = 0 }
-    s.rests_until = .Some(now + RESTS[s.step] * SECOND)
-    s.step = std.num.min(s.step + 1, RESTS.len() - 1)
-    true
+    s.rests_until = s.failures.failed(ran_ns, now)
+    s.gave_up = s.rests_until is .None
+    !s.gave_up
 }
 
 pub fn Keeper.is_ending(k: Keeper) -> bool { k.slots.any { s => s.ends && s.run is .Some(_) } }

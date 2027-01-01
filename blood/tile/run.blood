@@ -120,8 +120,14 @@ priv fn Loop.carries<T: Tile + std.Storable>(mut l: Loop, mut h: Host<T>, now: u
 
 priv fn Loop.does<T: Tile + std.Storable>(mut l: Loop, mut h: Host<T>, move what: Do, now: u64) needs { Io } {
     if what is .Lines(n, lines) { let did = l.files.does(n, lines); h.lines_did(n, move did, now); return }
+    if what is .Clock(n, times) { h.tells_time(n, clock(times), now); return }
     if what is .Tidy(n, _) { l.files.close(n) }
     if l.runs.does(mut l.poll, move what, now) is .Some(news) { told(mut h, move news, now) }
+}
+
+priv fn clock(times: Vec<std.time.Timestamp>) -> Clock needs { std.sys.Clock } {
+    let now = std.sys.Clock.wall()
+    Clock { now, zone: std.sys.Clock.zone_offset(now) ?? 0, zones: [std.sys.Clock.zone_offset(t) ?? 0 for t in times] }
 }
 
 /// Whether everything said has gone out, so that there is room for a picture.

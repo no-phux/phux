@@ -36,7 +36,11 @@ pub enum Due {
     Prune,
     /// The programs that a request waits for.
     Comes(u32),
+    /// The program of a block that somebody asked something of.
+    Returns(u32),
     ComeBack,
+    /// Phux's own programs that ended again and again.
+    OwnAgain,
     /// The store has to have a copy of each day.
     Copy,
     /// Programs were asked to stop what ends with this server.
@@ -100,7 +104,9 @@ pub fn Host.step(mut h: Host) {
             .Prune => h.prunes(),
             .Copy => h.copies(),
             .Comes(number) => h.did_not_come(number),
+            .Returns(number) => h.did_not_return(number),
             .ComeBack => h.programs_come_back(),
+            .OwnAgain => h.own_go_on(),
             .Leaves => h.leaves_over(),
             .Logged => h.knows_unlogged(),
         }

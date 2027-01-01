@@ -38,12 +38,16 @@ pub struct Client {
     pub is_cut: bool = false,
     /// Set if it comes from another computer.
     pub guest: Option<Guest> = .None,
+    /// How much it typed, for when it comes back on another connection.
+    pub typing: Typing,
 }
 
 /// Who connects, as far as the system says it.
 pub struct Peer {
     /// The first processes of the sessions that it runs in, the nearest first.
     pub leaders: Vec<wire.ProcIdentity> = [],
+    /// Itself and the processes that it was started by, the nearest first.
+    pub above: Vec<wire.ProcIdentity> = [],
     /// Whether all of its ancestors could be seen.
     pub is_certain: bool = true,
     pub has_left: bool = false,
@@ -100,6 +104,8 @@ pub struct Host {
     /// The proofs that each program was given and can still show.
     pub proofs: std.BTreeMap<wire.CreatorName, Vec<[u8; 32]>>,
     pub starts: Starts = Starts {},
+    /// What was asked of programs that are on their way back.
+    pub returns_wait: Returns = Returns {},
     /// What each creator declared that was ever here.
     pub declared: std.BTreeMap<wire.CreatorName, wire.Declaration>,
     /// Runs that end with this server, and whose programs were asked to stop.
@@ -109,6 +115,8 @@ pub struct Host {
     pub sizes: Sizes,
     pub leases: Leases,
     pub sent: Sent,
+    /// What was typed on connections that are over.
+    pub gone: GoneTyping = GoneTyping {},
     pub calls: Calls,
     pub answers: agents.Answers,
     pub approvals: Approvals = Approvals {},
@@ -225,10 +233,13 @@ pub fn Host.join(mut h: Host, hello: client.Hello, peer: Peer) -> u32 {
         rights.hold_to(words)
         is_person = false
     }
+    let by = caller.actor.principal.clone()
+    let typing = h.begins_typing(by)
+    let (typed_stream, typed_resumed) = (typing.named(), if hello.typed_resume is .Some(before) { h.types_on(before, by) } else { Option<u64>.None })
     let chunk = std.num.clamp(hello.max_chunk_bytes ?? MAX_CHUNK, MIN_CHUNK, MAX_CHUNK)
     let client = Client {
         id, name: hello.client_name.clone(), platform: hello.platform.clone(), features: if (hello.features ?? []).contains(OPEN_LINK) { [OPEN_LINK] } else { [] }, has_left: peer.has_left || block is .None && peer.is_of_a_run,
-        viewer: edge.Viewer { rights: rights.clone(), is_person }, guest: peer.guest.clone(), chunk: chunk.to_u64(), out: Out.new(), caller: caller.clone(),
+        viewer: edge.Viewer { rights: rights.clone(), is_person }, guest: peer.guest.clone(), chunk: chunk.to_u64(), out: Out.new(), caller: caller.clone(), typing: move typing,
     }
     // Who can't say yes to a link does not count as someone to ask.
     if !client.is_the_owner() || !client.viewer.rights.has(.Input, .Host) { client.features = [] }
@@ -237,6 +248,7 @@ pub fn Host.join(mut h: Host, hello: client.Hello, peer: Peer) -> u32 {
         major: wire.VERSION.major, minor: wire.VERSION.minor, patch: wire.VERSION.patch,
         server: h.server, host: h.m.host, client: id, max_chunk_bytes: chunk,
         you: .Some(caller.attribution()), program: "phux ${h.label}", may: .Some(move may), held: .Some(move held), within: hello.within.clone(),
+        typed_stream: .Some(typed_stream), typed_resumed,
         // Input goes in only for the reader and the run that it names.
         features: .Some(["for_reader", "for_run", OPEN_LINK]),
     })
@@ -281,7 +293,9 @@ pub fn Host.leave(mut h: Host, client: u32) {
     for at in h.views.of_client(client) { h.end_view(at, .Asked, .None) }
     h.end_leases_of(client)
     h.withdraw_approvals_of(client)
-    let _ = h.clients.remove(i) ?? { return }
+    h.returns_wait.forget(client)
+    let gone = h.clients.remove(i) ?? { return }
+    h.gone.keep(gone.typing)
     let _ = h.clipboards.offers.remove(client)
     let news = h.live.client_gone(client)
     h.announce(news)
@@ -355,11 +369,12 @@ pub fn Host.announce(mut h: Host, news: edge.News) {
 priv const RETURNS_WITHIN_NS: u64 = 10_000_000_000
 
 /// Whether everybody was told what became of what they asked for.
-pub fn Host.owes_nothing(h: Host) -> bool { h.calls.owes_nothing() && h.sent.is_told() && !h.answers.is_waited_for() }
+pub fn Host.owes_nothing(h: Host) -> bool { h.calls.owes_nothing() && h.sent.is_told() && h.returns_wait.is_empty() && !h.answers.is_waited_for() }
 
 /// The server ends.
 pub fn Host.parts(mut h: Host) {
     h.refuse_held()
+    h.nobody_returns()
     let returns = if h.returns is .Some(at) { h.now < at + RETURNS_WITHIN_NS } else { false }
     for i in 0..h.clients.len() {
         if returns { h.clients[i].go(.Restarting, "the server is starting again") } else { h.clients[i].go(.ServerShutdown, "the server is shutting down") }
