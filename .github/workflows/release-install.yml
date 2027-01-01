@@ -10,13 +10,23 @@ on:
         required: false
         type: boolean
         default: false
+      from-run:
+        description: A run of release-rehearsal whose builds are updated too, for a release that is not out.
+        required: false
+        type: string
+        default: ""
 
 permissions:
+  actions: read
   contents: read
 
 jobs:
   install:
     name: ${{ matrix.target }}
+    # Side branches share two of the five Macs, so that main never waits for a queue of theirs.
+    concurrency:
+      group: ${{ (github.ref == 'refs/heads/main' || matrix.os != 'macos-26') && format('release-install-{0}-{1}', github.run_id, matrix.os) || 'mac-side-2' }}
+      queue: max
     strategy:
       fail-fast: false
       matrix:
@@ -47,7 +57,7 @@ jobs:
       - run: bash packaging/blood-desktop/stable-install.sh dist
         env:
           UNSIGNED: ${{ inputs.unsigned }}
-      # The channel's list says what is out. phux 1.x leaves its server to run on, so an update from there shows nothing.
+      # The channel's list says what is out.
       - name: Get the release that is out
         env:
           GH_TOKEN: ${{ github.token }}
@@ -58,11 +68,22 @@ jobs:
           download() { "$GITHUB_WORKSPACE/.github/again.sh" gh release download --clobber -R "$GITHUB_REPOSITORY" "$@"; }
           download channels --pattern stable.json
           version="$(jq -er .products.phux.version stable.json)"
-          if [[ "$version" == [01].* ]]; then echo "::notice::phux $version is out: no update of a 2.0 server is shown"; exit 0; fi
           download "v$version" --pattern "phux-*v$version-$TARGET.tar.gz*"
-          echo "FROM=$PWD" >>"$GITHUB_ENV"
       - name: Update from it while a server runs
-        if: env.FROM != ''
-        run: bash packaging/blood-desktop/stable-update.sh dist "$FROM"
+        run: bash packaging/blood-desktop/stable-update.sh dist "$RUNNER_TEMP/from"
+        env:
+          UNSIGNED: ${{ inputs.unsigned }}
+      - name: Get the builds of an earlier run
+        if: inputs.from-run != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: "*-${{ matrix.target }}"
+          path: earlier
+          merge-multiple: true
+          run-id: ${{ inputs.from-run }}
+          github-token: ${{ github.token }}
+      - name: Update from them while a server runs
+        if: inputs.from-run != ''
+        run: bash packaging/blood-desktop/stable-update.sh dist earlier
         env:
           UNSIGNED: ${{ inputs.unsigned }}

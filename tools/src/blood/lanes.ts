@@ -114,8 +114,16 @@ const RUNE = ".github/workflows/blood-rune.yml";
 /** The jobs of phux's own tests. */
 const POOL = ".github/workflows/blood-pool.yml";
 
-/** `paths` is undefined when everything has to run. `released` has the release archives built too. */
-export function lanes(paths: readonly string[] | undefined, released: boolean): Lanes {
+/**
+ * `paths` is undefined when everything has to run. `released` has the release archives built too. `beside` leaves out
+ * what ci.yml tries of the same push: native setup and the counts of each, the agent integrations and the phone client
+ * when it sees a need. What is red there holds a release back and opens an issue too.
+ */
+export function lanes(
+  paths: readonly string[] | undefined,
+  released: boolean,
+  beside = false,
+): Lanes {
   const all = paths === undefined || paths.some((path) => matchesAny(path, ENGINE));
   const { needed, unitMode, unitTargets, e2eNeeded } = new Classifier().classify(paths ?? []);
   const isPool = all || paths.includes(POOL);
@@ -139,11 +147,12 @@ export function lanes(paths: readonly string[] | undefined, released: boolean): 
       .some((one) => one.startsWith("phux:") && judged.has(one.split(":")[1] ?? ""));
   const desktop = all || paths?.some((path) => matchesAny(path, DESKTOP)) === true;
   const windows = paths?.some((path) => matchesAny(path, WINDOWS)) !== false;
-  const rune = all || paths.includes(RUNE) || needed.has("rune");
+  // A new engine is none for ci.yml.
+  const rune = all || paths.includes(RUNE) || (!beside && needed.has("rune"));
   const isWhole = paths === undefined || paths.includes(REST);
   const rest = Object.entries({
-    integrations: isWhole || needed.has("integrations"),
-    native: isWhole || paths.some((path) => matchesAny(path, NATIVE)),
+    integrations: isWhole || (!beside && needed.has("integrations")),
+    native: !beside && (isWhole || paths.some((path) => matchesAny(path, NATIVE))),
     "server-mac": isWhole || paths.some((path) => matchesAny(path, SERVER)),
   })
     .flatMap(([part, isNeeded]) => (isNeeded ? [part] : []))
@@ -162,7 +171,7 @@ export function lanes(paths: readonly string[] | undefined, released: boolean): 
     windows,
     rune,
     rest,
-    counts: paths === undefined,
+    counts: !beside && paths === undefined,
     e2e: isPool || (pool && e2eNeeded),
     engine: pool || client || judge || desktop || windows || rune || rest !== "" || released,
     ...archive,
@@ -268,6 +277,8 @@ export interface Options {
   /** phux's tests on x86_64 and no more, tried once for a commit though its push did not need them. */
   readonly x86: boolean;
   readonly released: boolean;
+  /** ci.yml runs for the same push. */
+  readonly beside: boolean;
   /** Only these, changed or not: pool, client, judge, desktop, windows, rune, rest or a part of it. See CHANGED. */
   readonly names: readonly string[];
 }
@@ -284,11 +295,11 @@ function choose(chosen: Lanes, released: boolean): number {
 
 /** For blood.yml's `plan`: BRANCH is what it runs on. */
 export function main(branch: string, options: Options): number {
-  const { everything, x86, released, names } = options;
+  const { everything, x86, released, beside, names } = options;
   const isChosen = names.length > 0;
   const isAll = everything || x86 || (isChosen && !names.includes(CHANGED));
   const history = isAll ? { paths: undefined, lists: [], base: undefined } : since(branch);
-  const needed = lanes(history.paths, released);
+  const needed = lanes(history.paths, released, beside);
   if (isChosen) return choose(only(needed, names), released);
   // A run on the same files need not be repeated, nor the green jobs of a failed run on the changes before.
   const candidate = branch !== "main";

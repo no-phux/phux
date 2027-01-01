@@ -222,8 +222,12 @@ impl Lane {
         // A fresh install has no process to terminate first; cold launch on a
         // loaded runner has outlasted 60s.
         let mut launch = vec!["launch", &udid, &bundle, "--qualification-session", SESSION];
+        let reopens = self.reopens.to_string();
         if resumed {
             launch.push("--qualification-resume");
+            if self.reopens > 0 {
+                launch.extend(["--qualification-reopens", &reopens]);
+            }
         }
         if !self.line_two {
             launch.push("--qualification-older");

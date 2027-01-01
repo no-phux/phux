@@ -233,8 +233,11 @@ fn a_preview_that_is_ended_leaves_no_copy() {
     assert!(left.exists());
     let (goes_on, folder) = stuck.copying(Some(&left));
     assert!(!left.exists());
-    fs::remove_file(stuck.pipe()).expect("unstick");
-    let refused = Out::of(&mut stuck.cmd());
+    // It may not have opened its pipe yet, and would end when that is gone. So
+    // the next has a store of its own.
+    let other = Stuck::new();
+    fs::remove_file(other.pipe()).expect("unstick");
+    let refused = Out::of(other.cmd().env("TMPDIR", stuck.temp()));
     assert_eq!(refused.code, 1);
     assert_eq!(refused.json_error()["error"]["code"], "store_damaged");
     assert!(folder.exists());

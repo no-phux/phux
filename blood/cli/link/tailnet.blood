@@ -72,9 +72,9 @@ pub struct Tailnet {
 /// Where the installers put it when it is in no folder of `PATH`.
 priv const PLACES: [str; 5] = ["/opt/homebrew/bin/tailscale", "/usr/local/bin/tailscale", "/Applications/Tailscale.app/Contents/MacOS/Tailscale", "/usr/bin/tailscale", "/snap/bin/tailscale"]
 
-/// None where whoever manages this computer may have turned it off: nobody here reads what they say.
+/// None where whoever manages this computer turned it off.
 priv fn program() -> Option<str> needs { phux.Io } {
-    if place.machine_policy() is .Some(_) { return .None }
+    if phux.policy.ruled("overlay").no is .Some(_) { return .None }
     if std.sys.Env.var("PHUX_TAILSCALE") is .Some(own) { return .Some(own) }
     let all = ["${dir}/tailscale" for dir in (std.sys.Env.var("PATH") ?? "").split(":") if !dir.is_empty()]
     for path in PLACES { all.push(path.clone()) }
@@ -145,9 +145,7 @@ priv fn texts_in(of: std.json.Value, key: str) -> Vec<str> {
 /// Starts the app on a Mac, connects a client that was told to stop, or begins a sign-in and returns with its link. That one
 /// goes on by itself until the browser is done.
 pub fn sign_in() -> Tailnet needs { phux.Io } fails { phux.Refusal } {
-    if place.machine_policy() is .Some(policy) {
-        fail no("this phux does not read ${policy} yet, which may turn the tailnet off", "only an administrator of this machine can change its policy, so ask whoever manages it; `phux policy` shows it")
-    }
+    if phux.policy.ruled("overlay").no is .Some(why) { fail no(why, phux.doctor.ASK_THEM) }
     let .Some(cli) = program() else { fail missing() }
     let now = asked(cli)
     if now.state is .NotRunning && opened_app() { now = until(cli, .NotRunning) }

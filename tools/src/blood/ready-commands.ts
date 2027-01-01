@@ -20,11 +20,12 @@ export const ready: Record<string, Command> = {
   "blood-edge": {
     summary:
       "Find the phux-edge that a build of phux carries, or say which are to be compiled (CI).",
-    usage: "plan all|linux|macos | take TARGET FILE | check PROGRAM",
-    help: "An edge is the same as long as nothing changed of what goes into it: its crates, the lock file, the compiler and what builds it. It comes from this run, or from a green package run whose commit is on origin/main. plan says in output `missing` which systems have none, each with the name that its artifact has to get. take fails when there is none. check reads what cargo wrote beside a compiled one, and fails if it was made of a file that does not count.",
-    run([action, what, file]) {
-      if (action === "plan") return plan(required(what, "HOSTS"));
-      if (action === "take") return take(required(what, "TARGET"), required(file, "FILE"));
+    usage: "plan all|linux|macos CHANNEL | take TARGET FILE CHANNEL | check PROGRAM",
+    help: "An edge is the same as long as nothing changed of what goes into it: its crates, the lock file, the compiler and what builds it. It comes from this run, or from a green package run whose commit is on origin/main; for the CHANNEL stable only from this run. plan says in output `missing` which systems have none, each with the name that its artifact has to get. take fails when there is none. check reads what cargo wrote beside a compiled one, and fails if it was made of a file that does not count.",
+    run([action, what, file, channel]) {
+      if (action === "plan") return plan(required(what, "HOSTS"), required(file, "CHANNEL"));
+      if (action === "take")
+        return take(required(what, "TARGET"), required(file, "FILE"), required(channel, "CHANNEL"));
       if (action === "check") return check(required(what, "PROGRAM"));
       throw new UsageError("plan, take or check");
     },
@@ -33,7 +34,7 @@ export const ready: Record<string, Command> = {
     summary: "Build phux in Blood for a developer, and take what it carries ready-made.",
     usage:
       "phux FILE [--release] [--without-page] | test [PACKAGE...] | edge | page | tests | page-name",
-    help: "phux builds blood/cli to FILE and puts phux-edge and the page of `phux web` into it. test runs Blood's own tests of the packages that differ from main, or of those named. edge and page print where theirs is: in ~/.cache/phux/ready, under a name made of its sources as they are now, committed or not. What is not there comes from a run on a branch of this repository, and is built when there is none or GitHub can't be asked. tests prints the archive of phux's tests of the committed Rust, or nothing while that is being changed. The last four of each stay. Never for CI or for what is published. page-name writes in CI what a run has to call the page that it built.",
+    help: "phux builds blood/cli to FILE and puts phux-edge and the page of `phux web` into it. test runs Blood's own tests of the packages that differ from main, or of those named. edge and page print where theirs is: in ~/.cache/phux/ready, under a name made of its sources as they are now, committed or not. What is not there comes from a run on a commit of main or before this one, and is built when there is none or GitHub can't be asked. tests prints the archive of phux's tests of the committed Rust, or nothing while that is being changed. The last four of each stay. Never for CI or for what is published. page-name writes in CI what a run has to call the page that it built.",
     async run(args) {
       const { values, positionals } = parseArgs({
         args,

@@ -68,6 +68,18 @@ test "what is asked of a block whose program comes back is done then, in its ord
     }
 }
 
+test "one whose program does not have it any more waits until it runs again" {
+    provide { std.sys.Host } {
+        let (b, block, owner) = on_its_way()?
+        b.signals(owner, block, "1")
+        // What it would run is read first.
+        assert b.h.runs_again(block, false)?
+        b.reads(owner, block, "2")
+        b.settle()
+        assert b.was_asked().is_empty() && b.reason(owner)? == ""
+    }
+}
+
 test "what the program that died had is not asked again" {
     provide { std.sys.Host } {
         let (b, block, owner) = on_its_way()?
@@ -144,6 +156,57 @@ test "everybody hears at once when nobody comes any more" {
             }
             b.settle()
             assert b.reason(one)? != "" && b.reason(two)? != "" && b.h.returns_wait.is_empty()
+        }
+    }
+}
+
+test "what was about to run again when the server was upgraded runs with the next one" {
+    provide { std.sys.Host } {
+        // Its program rests, or is there and does not have it any more.
+        for is_there in [false, true] {
+            let (b, block, _) = on_its_way()?
+            if is_there {
+                // It goes before it has said what it would run.
+                assert b.h.runs_again(block, false)?
+                b.h.program_went(7, "it ended")
+                b.h.begins_with_next(block)
+            }
+            let left = std.json.Value.parse(b.h.memory([]))?
+            let (next, _) = with_document()?
+            next.m = b.h.m.clone()
+            next.was = left
+            next.begins_what_ended()
+            assert next.begins_next().len() == 1
+            assert next.runs_again(block, false)?
+        }
+    }
+}
+
+test "a program that dies at every start keeps nobody waiting and is given up, after an upgrade too" {
+    provide { std.sys.Host } {
+        let name = wire.CreatorName.new("sh.phux.document")?
+        let (h, block) = with_document()?
+        // The first server is upgraded while it still tries.
+        for minutes in [1u64, 20, 20] {
+            h.begins_what_ended()
+            h.programs_come_back()
+            let b = Bench { h }
+            let owner = b.owner()
+            let (starts, last) = (0u64, 0u64)
+            for turn in 0..minutes * 6 {
+                b.signals(owner, block, "1")
+                for _ in 0..10u64 {
+                    for told in told_now(mut b.h) { if told == "start sh.phux.document" { starts += 1; last = turn; b.h.program_ended(name, .None) } }
+                    b.passes(1_000)
+                }
+                assert b.reason(owner)? != "" && b.h.returns_wait.is_empty()
+            }
+            assert starts > 1 && starts <= 6 && (minutes == 1 || last < 12)
+            let left = std.json.Value.parse(b.h.memory([]))?
+            let (next, _) = with_document()?
+            next.m = b.h.m.clone()
+            next.was = left
+            h = move next
         }
     }
 }

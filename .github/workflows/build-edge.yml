@@ -16,6 +16,10 @@ on:
         description: "all, linux or macos."
         required: true
         type: string
+      channel:
+        description: "For stable each edge is compiled here, and all of it."
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -37,7 +41,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           HOSTS: ${{ inputs.hosts }}
-        run: bun tools/main.ts blood-edge plan "$HOSTS"
+          CHANNEL: ${{ inputs.channel }}
+        run: bun tools/main.ts blood-edge plan "$HOSTS" "$CHANNEL"
 
   x86_64:
     name: compile the edge for x86_64-unknown-linux-gnu
@@ -74,10 +79,12 @@ jobs:
           test -n "$channel"
           rustup toolchain install "$channel" --profile minimal
       # What others wrote changes seldom, and is most of the time: it is kept compiled. Our crates never are.
+      # A numbered release compiles everything.
       - &kept
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          shared-key: edge-${{ env.TARGET }}
+          shared-key: ${{ inputs.channel == 'stable' && 'release' || 'commit' }}-edge-${{ env.TARGET }}
+          cache-targets: ${{ inputs.channel != 'stable' }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - &compile
         name: Compile

@@ -1,6 +1,6 @@
 // What phux in Blood carries and nobody who changes its Blood wants to wait for: the edge, which is Rust, and the page
-// of `phux web`. Each has a name made of its sources. It is here from an earlier build, or a run on one of our branches
-// left it, or it is made now. Only a developer's phux is made of these: in CI nothing here answers, and what is
+// of `phux web`. Each has a name made of its sources. It is here from an earlier build, or a run of a commit
+// on main or before this one left it, or it is made now. Only a developer's phux is made of these: in CI nothing here answers, and what is
 // published takes its edge by edge-build.ts.
 import {
   chmodSync,
@@ -25,7 +25,7 @@ import { put } from "./carried.ts";
 import { cacheDirectory } from "./desk.ts";
 import { BUILDS, check, crates, nameOf, TARGETS } from "./edge-build.ts";
 import { keep, look } from "./kept.ts";
-import { APART_OF_TESTS, compilerFrom, fetched, find, keyOf } from "./same-rust.ts";
+import { APART_OF_TESTS, fetched, find, isOfHistory, keyOf } from "./same-rust.ts";
 import { sources } from "./sources.ts";
 import { belong, replace } from "../release/build-name.ts";
 import { mainBase, workingChanges } from "../routing/detect.ts";
@@ -89,12 +89,12 @@ function target(): string {
 }
 
 /**
- * The FILE of the artifact NAME, if a run on a branch of this repository left one: never that of a fork's pull request.
- * Its bytes have the digest that GitHub recorded.
+ * The FILE of the artifact NAME, if a run on a commit of main or before this one left it: never one of another branch
+ * or a fork. Its bytes have the digest that GitHub recorded.
  */
-function left(name: string, file: string, into: string, github: Api = api): boolean {
+export function left(name: string, file: string, into: string, github: Api = api): boolean {
   try {
-    const found = find(name, github, () => undefined, compilerFrom("", true));
+    const found = find(name, github, () => undefined, isOfHistory);
     if (found === undefined) return false;
     fetched(found.zip, found.digest, file, into);
     status("ok", `took ${name} from run ${found.run}`);

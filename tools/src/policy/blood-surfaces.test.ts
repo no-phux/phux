@@ -32,6 +32,7 @@ test("the Linux and iOS jobs have the engine before they compile the app", () =>
   for (const [name, body] of [
     ["rune-host", steps(action("rune-host"))],
     ["ios-native", steps(job(build, "ios-native"))],
+    ["ios-device", steps(job(build, "ios-device"))],
   ] as const) {
     const engine = body.findIndex((step) => uses(step) === ENGINE);
     // The Linux dependency step compiles only the xtask, which has no engine.
@@ -302,8 +303,9 @@ test("phux gets its edge and its page, then its name, and Apple's signature afte
     };
     const order = [
       at("blood-edge take"),
+      at('build-name "$RUNNER_TEMP/phux-edge"'),
       at("blood-carried put page"),
-      at("build-name"),
+      at("build-name target/release/phux"),
       at("build-release target"),
     ];
     if (name === "mac") {
@@ -338,11 +340,11 @@ test("a published phux never runs in a job that has Apple's keys", () => {
   const build = workflow("build-cli.yml");
   const upgrades = Object.entries(jobs(build)).flatMap(([name, lane]) =>
     steps(lane)
-      .filter((step) => run(step).includes("blood-upgrades"))
+      .filter((step) => run(step).includes("upgrade-published.sh"))
       .map((step) => [name, step["if"]]),
   );
   const condition =
-    "inputs.channel != 'next' && env.TARGET != 'aarch64-unknown-linux-gnu' && " +
+    "env.TARGET != 'aarch64-unknown-linux-gnu' && " +
     "(!inputs.sign || runner.os != 'macOS' || env.KEYLESS) && hashFiles('tools/src/blood/upgrades.ts') != ''";
   expect(upgrades).toEqual(["build", "mac", "mac-upgrade"].map((name) => [name, condition]));
   // Neither the file, a step nor another job says that it has no keys.
@@ -352,7 +354,7 @@ test("a published phux never runs in a job that has Apple's keys", () => {
   expect(JSON.stringify(upgrade)).not.toContain("secrets");
   // What people get waits for it, by the whole call.
   expect(needsOf(upgrade)).toEqual(["mac"]);
-  expect(upgrade["if"]).toBe("inputs.channel != 'next' && inputs.sign && !inputs.built");
+  expect(upgrade["if"]).toBe("inputs.sign && !inputs.built");
   expect(upgrade["continue-on-error"]).toBeUndefined();
 });
 
@@ -366,6 +368,20 @@ test("only main signs and publishes", () => {
       expect(value).toBe(`\${{ github.ref == 'refs/heads/main' && secrets.${name} || '' }}`);
     }
     expect(table(job(blood, id)["with"])["sign"]).toBe("${{ github.ref == 'refs/heads/main' }}");
+  }
+  // Everything in next.yml waits for its clock, which a branch does not get past.
+  const next = workflow("next.yml");
+  expect(str(job(next, "clock")["if"])).toBe("github.ref == 'refs/heads/main'");
+  for (const id of ["blood", "plan"]) {
+    expect(needsOf(job(next, id))).toEqual(["clock"]);
+    expect(job(next, id)["if"]).toContain("needs.clock.outputs.go == 'true'");
+  }
+  for (const id of ["cli", "publish", "desk", "desk-proof", "publish-desk"]) {
+    expect(needsOf(job(next, id))).toContain("plan");
+  }
+  // The switch may go off while the app is built.
+  for (const file of [blood, next]) {
+    expect(job(file, "publish-desk")["if"]).toContain("vars.BLOOD_DESKTOP == 'on'");
   }
   // Nothing for Linux is signed by Apple, and what tries the app has no secrets.
   expect(job(blood, "cli")["secrets"]).toBeUndefined();

@@ -60,6 +60,10 @@ jobs:
       - name: The app's tests
         if: "!cancelled() && inputs.part == 'tests'"
         run: bun tools/main.ts desk test . --all-reaching
+      # They stand on what the client's own tests make a server say.
+      - name: The phone's tests
+        if: "!cancelled() && inputs.part == 'tests'"
+        run: bun tools/main.ts desk test ../phone ../client/state/scene_tests.blood
       - name: The voice's tests
         if: "!cancelled() && inputs.part == 'tests'"
         run: bun tools/main.ts voice test .

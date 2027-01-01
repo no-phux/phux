@@ -909,7 +909,7 @@ lock_applications_linux() {
 }
 # --- the Phux Blood app -------------------------------------------------------
 
-# The desktop app. A numbered release has it beside the CLI. On the blood channel
+# The desktop app. A numbered release has it beside the CLI. On next and blood
 # the manifest names its commit, which is often another one than the CLI's: it is
 # published after the CLI, and only when it changed. The 1.x app stays as it is and
 # keeps opening phux:// links until the person says otherwise in Phux Blood.
@@ -1110,10 +1110,7 @@ while [ "$#" -gt 0 ]; do
   case "$1" in --app | --desktop | --rune | --dry-run | --verbose | --no-modify-path | --no-repo | --service | --no-service) shift ;; *) shift 2 ;; esac
 done
 
-if [ "$app_wanted" -eq 1 ]; then
-  [ "$channel" != next ] && [ -z "$pin" ] \
-    || die "--channel $channel and pins do not combine with --app"
-fi
+[ "$app_wanted" -eq 0 ] || [ -z "$pin" ] || die "pins do not combine with --app"
 case "$channel" in
   latest) channel=stable ;;
   stable | next | blood | lts) ;;
