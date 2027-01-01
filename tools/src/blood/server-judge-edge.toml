@@ -184,6 +184,7 @@ judges = [
   "server::waited_for::a_program_that_ends_after_it",
   "server::waited_for::the_way_to_a_linked_computer",
   "server::way_back::a_server_at_another_name_has_the_same_way_back",
+  "server::way_back::asked_before::a_question_from_before_the_upgrade_is_not_lost_without_a_word",
   "server::way_back::cut_off::a_chat_goes_along_after_a_crash",
   "server::way_back::cut_off::killed_anywhere_it_keeps_what_was_written_down",
   "server::way_back::cut_off::one_that_never_answers_is_not_waited_for",
