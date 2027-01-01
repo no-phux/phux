@@ -35,5 +35,10 @@ pub fn log_line(level: Told, from: str, text: str, more: [Said], at: std.time.Ti
     "$time ${" ".repeat(5 - word.len())}$word $from: ${on_one_line("$text$fields")}\n"
 }
 
-/// What a program elsewhere said may hold anything. It begins no line, and does nothing to the terminal that shows the log.
-priv fn on_one_line(text: str) -> str { std.text.from_utf8_lossy([if b < ' ' || b == 127 { ' ' } else { b } for b in std.bytes.of_str(text)]) }
+/// What a program elsewhere said may hold anything. It begins no line, and does nothing to the terminal that shows the log:
+/// some take U+009B as the start of a sequence, as they do ESC.
+priv fn on_one_line(text: str) -> str {
+    let out = ""
+    for c in text.chars() { out.push_scalar(if c < ' ' || c >= 0x7f && c < 0xa0 { ' ' } else { c }) }
+    out
+}
