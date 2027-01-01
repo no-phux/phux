@@ -37,7 +37,7 @@ pub struct Show {
     @phux.Verb(flag: "--target", value: "TARGET", complete: "targets", tool: "target")
     pub target: Option<str>,
     /// Open it as a new tab in this session.
-    @phux.Verb(flag: "--session", value: "NAME", conflicts: "--target", tool: "session", schema: r#"{"type":null,"minLength":null,"maxLength":null,"description":null}"#)
+    @phux.Verb(flag: "--session", names: true, value: "NAME", conflicts: "--target", tool: "session", schema: r#"{"type":null,"minLength":null,"maxLength":null,"description":null}"#)
     pub session: Option<str>,
     /// `vertical` places it at the side, `horizontal` below.
     @phux.Verb(flag: "--split", value: "SPLIT", default: "vertical", tool: "split", schema: r#"{"type":null,"enum":null,"description":null}"#)

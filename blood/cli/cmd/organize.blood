@@ -15,6 +15,7 @@ namespace phux.organize
     examples: "phux organize --dry-run\nphux organize work\nphux organize --undo")
 pub struct Organize {
     /// Move only the tabs of this session.
+    @phux.Verb(names: true)
     pub session: Option<str>,
     /// Print what would move, and why, and change nothing.
     @phux.Verb(flag: "-n, --dry-run")

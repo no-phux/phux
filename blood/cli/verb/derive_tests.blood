@@ -92,9 +92,14 @@ priv fn stop_of(words: [str]) -> str {
             .Both(a, b) => "both ${a.shown()} ${b.shown()}",
             .NoSubcommand => "subcommand",
             .NoChoice { typed, .. } => "choice ${typed}",
+            .NotAsked { take, typed } => "no value ${take.shown()} ${typed}",
             .Bad { typed, why, .. } => "bad ${typed} ${why}",
         },
     }
+}
+
+test "an option without a value refuses one, for its `no` would count as yes" {
+    assert stop_of(["ls", "--all=no"]) == "no value --all no" && stop_of(["ls", "--all="]) == "no value --all "
 }
 
 priv fn made(words: [str]) -> All {

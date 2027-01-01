@@ -15,7 +15,7 @@ namespace phux.ls
     after: "See also: `phux status` reports on the server itself.")
 pub struct Ls {
     /// List this session's panes.
-    @phux.Verb(conflicts: "--all")
+    @phux.Verb(names: true, conflicts: "--all")
     pub session: Option<str>,
     /// Show keys, lifetimes, tabs, and runs; never collapse.
     @phux.Verb(flag: "-l, --detail")

@@ -30,7 +30,18 @@ pub struct Send {
 }
 
 @derive(cli.Value, Copy, Eq, Show)
-pub enum Signal { Interrupt, Freeze, Resume, Terminate, Kill }
+pub enum Signal {
+    @cli.Value(alias: "int sigint", case_insensitive: true)
+    Interrupt,
+    @cli.Value(alias: "stop sigstop", case_insensitive: true)
+    Freeze,
+    @cli.Value(alias: "cont sigcont", case_insensitive: true)
+    Resume,
+    @cli.Value(alias: "term sigterm", case_insensitive: true)
+    Terminate,
+    @cli.Value(alias: "sigkill", case_insensitive: true)
+    Kill,
+}
 
 @derive(std.Json, std.JsonSchema)
 pub struct Delivered {

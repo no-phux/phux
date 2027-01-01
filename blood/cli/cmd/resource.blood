@@ -16,7 +16,7 @@ pub enum Resource { List(List), Execution(Execution), Show(Show), Wait(Wait), Me
 @phux.Verb(name: "list")
 pub struct List {
     /// Full destination session key.
-    @phux.Verb(flag: "--session", value: "KEY", required: true)
+    @phux.Verb(flag: "--session", names: true, value: "KEY", required: true)
     pub session: str,
 }
 

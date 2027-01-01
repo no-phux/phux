@@ -33,6 +33,9 @@ pub fn Take.is_option(t: Take) -> bool { !t.said.flag.is_empty() }
 
 pub fn Take.has_value(t: Take) -> bool { !(t.kind is .Flag) }
 
+/// It names something that is there already: a block, a session, a computer.
+pub fn Take.is_name(t: Take) -> bool { t.said.names || !t.said.complete.is_empty() && t.said.complete != "files" }
+
 /// It may be given without a value.
 pub fn Take.may_be_bare(t: Take) -> bool { !t.said.bare.is_empty() }
 

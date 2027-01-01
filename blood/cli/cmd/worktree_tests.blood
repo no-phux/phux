@@ -17,4 +17,6 @@ test "what a removal would lose is counted" {
     assert lost("") is .None
     assert lost("?? a\n?? b\n") == .Some("2 untracked file(s)")
     assert lost(" M a\n?? b\n") == .Some("1 modified and 1 untracked file(s)")
+    assert lost("!! .env\n!! target/\n") == .Some("2 file(s) or folder(s) that git ignores")
+    assert lost(" M a\n!! .env\n") == .Some("1 modified file(s), and 1 file(s) or folder(s) that git ignores")
 }

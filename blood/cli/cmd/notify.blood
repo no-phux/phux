@@ -29,7 +29,14 @@ pub struct Notify {
 }
 
 @derive(cli.Value, Copy, Eq, Show)
-pub enum Level { Info, Warn, Error }
+pub enum Level {
+    @cli.Value(case_insensitive: true)
+    Info,
+    @cli.Value(alias: "warning", case_insensitive: true)
+    Warn,
+    @cli.Value(case_insensitive: true)
+    Error,
+}
 
 @derive(std.Json, std.JsonSchema)
 pub struct Noted { pub schema_version: u32 = 1, pub terminal: str, pub note: Note }

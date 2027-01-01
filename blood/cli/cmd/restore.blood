@@ -12,6 +12,7 @@ namespace phux.restore
     after: "See also: `phux relaunch` starts one stopped pane.")
 pub struct Restore {
     /// Only this session's panes.
+    @phux.Verb(names: true)
     pub session: Option<str>,
     /// Print one line per pane, not a summary.
     @phux.Verb(flag: "-v, --verbose")

@@ -18,9 +18,10 @@ pub enum Slot { Add(Add), Out(Leave), Next(Next), Prev(Prev) }
 @phux.Verb(name: "add")
 pub struct Add {
     /// The pane to stack.
+    @phux.Verb(names: true)
     pub pane: str,
     /// Any pane of the slot it joins.
-    @phux.Verb(flag: "--to", value: "PANE")
+    @phux.Verb(flag: "--to", names: true, value: "PANE")
     pub to: str,
     @phux.Verb(with: true)
     pub json: phux.Json<phux.layout.Placed>,
@@ -31,6 +32,7 @@ pub struct Add {
 @phux.Verb(name: "out")
 pub struct Leave {
     /// The pane to take out.
+    @phux.Verb(names: true)
     pub pane: str,
     /// Split axis: `horizontal` stacks the panes, `vertical` places them side by side.
     @phux.Verb(flag: "--split", default: "vertical")
@@ -47,7 +49,7 @@ pub struct Leave {
 @phux.Verb(name: "next")
 pub struct Next {
     /// Any pane of the slot; `.` for the focused pane.
-    @phux.Verb(default: ".")
+    @phux.Verb(names: true, default: ".")
     pub pane: str,
     @phux.Verb(with: true)
     pub json: phux.Json<phux.layout.Placed>,
@@ -58,7 +60,7 @@ pub struct Next {
 @phux.Verb(name: "prev")
 pub struct Prev {
     /// Any pane of the slot; `.` for the focused pane.
-    @phux.Verb(default: ".")
+    @phux.Verb(names: true, default: ".")
     pub pane: str,
     @phux.Verb(with: true)
     pub json: phux.Json<phux.layout.Placed>,

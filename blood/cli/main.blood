@@ -61,6 +61,7 @@ priv fn started(w: phux.old.Words, mut out: Out) -> u8 needs { Io, phux.old.Stdi
     if line.stop is .Some(why) {
         // 1.x may know words that are none here, for its own server.
         if !(why is .Help { .. } | .Version) && of_old(w, root, .None, mut out) is .Some(code) { return code }
+        if why is .UnknownWord(word) && phux.later.named(root, line, word) is .Some(name) { return out.refuse(not_here("`phux ${name}`")) }
         return stopped(root, line, why, words, mut out)
     }
     match try run(root, line, words, w, mut out) { .Ok(code) => code, .Err(no) => out.refuse(no) }

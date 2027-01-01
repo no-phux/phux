@@ -90,6 +90,8 @@ pub struct Said {
     pub shared: bool = false,
     /// What a shell offers for it: `targets`, `hosts`, `files`.
     pub complete: str = "",
+    /// It names something that is there, which a shell can't offer: an empty word is refused, as for one that it can.
+    pub names: bool = false,
     /// The field is itself a group of options.
     pub with: bool = false,
     /// In a list of commands: the one that runs when none below it is named.
@@ -97,7 +99,7 @@ pub struct Said {
 }
 
 priv const TEXTS: [str; 18] = ["adds", "name", "also", "heading", "examples", "after", "tool", "tool_name", "says", "schema", "flag", "value", "default", "bare", "conflicts", "needs", "group", "complete"]
-priv const MARKS: [str; 13] = ["exact", "any_exit", "itself", "signed", "raw", "hidden", "alone", "joined", "greedy", "dashed", "required", "shared", "with"]
+priv const MARKS: [str; 14] = ["names", "exact", "any_exit", "itself", "signed", "raw", "hidden", "alone", "joined", "greedy", "dashed", "required", "shared", "with"]
 
 priv fn said(s: std.meta.Schema, mut b: std.meta.Builder, attrs: Vec<std.meta.AttrArg>) -> std.meta.Expr fails { std.meta.Refused } {
     let inits: Vec<std.meta.FieldInit> = []

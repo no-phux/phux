@@ -62,6 +62,7 @@ pub struct New {
 @phux.Verb(name: "open")
 pub struct Open {
     /// Worktree path, branch, or derived session name.
+    @phux.Verb(names: true)
     pub target: str,
     /// Path inside the repository the worktree belongs to.
     @phux.Verb(flag: "--repo", value: "PATH", default: ".")
@@ -83,6 +84,7 @@ pub struct Open {
 @phux.Verb(name: "remove", also: "rm")
 pub struct Remove {
     /// Worktree path, branch, or derived session name.
+    @phux.Verb(names: true)
     pub target: str,
     /// End the session made there, whatever its name and whoever made it.
     @phux.Verb(flag: "--end-session")

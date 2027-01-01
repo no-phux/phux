@@ -3,6 +3,10 @@ namespace phux.worktree
 
 priv fn new(c: New, mut out: phux.Out) needs { phux.Io } fails { phux.Refusal } {
     if c.attach { no_showing(out)? }
+    // Git would take it as an option of its own.
+    for (what, word) in [("the branch", c.branch.clone()), ("--from", c.from.clone() ?? ""), ("--path", c.path.clone() ?? "")] {
+        if word.starts_with("-") { fail phux.misused("${what} can not begin with `-`: ${phux.quoted(word)}", "write a path as `./NAME`, and a branch or a commit without the `-`") }
+    }
     let top = phux.repo.top(c.repo) catch { e => fail no(e.why, POINT_AT_ONE) }
     // In a folder inside the checkout it would be gone with it.
     let to = c.path.clone() ?? beside(top, c.branch)

@@ -88,6 +88,9 @@ pub struct Wish {
     pub quiet: bool = false,
 }
 
+/// Whether anything may be different afterwards, also what an update before left half done.
+pub fn Wish.changes(w: Wish) -> bool { !w.check && !w.dry_run }
+
 /// A release that `--version` names does not need the manifest: it is the way out when that is gone or wrong.
 pub fn planned(w: Wish, here: Here) -> Plan needs { Outside, std.sys.Fs, std.sys.Clock } fails { phux.Refusal } {
     let computer = host_target()?

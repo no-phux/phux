@@ -8,7 +8,7 @@ namespace phux.project
 /// recipe when it is not running. A recipe runs only after its exact bytes are approved on this machine (`trust`); a
 /// live session's recipe is never rerun. `[[projects]]` entries in config.toml name checkouts.
 @derive(phux.Family)
-@phux.Family(name: "project", heading: "Sessions", order: 18, examples: "phux project open\nphux project open api\nphux project trust\nphux project list")
+@phux.Family(name: "project", also: "p", heading: "Sessions", order: 18, examples: "phux project open\nphux project open api\nphux project trust\nphux project list")
 pub enum Project { Init(Init), Link(Link), List(List), Open(Open), Status(Status), Trust(Trust), Unlink(Unlink), Untrust(Untrust) }
 
 /// Attach to a project's session, building it from its recipe if absent

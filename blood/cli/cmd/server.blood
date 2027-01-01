@@ -35,7 +35,7 @@ pub struct Serve {
     pub log_level: Option<LogLevel>,
     /// Name of the pre-seeded session. Matches what `phux attach <name>` will request. A 2.0 server seeds none when it
     /// has sessions from before.
-    @phux.Verb(flag: "--session", default: "default")
+    @phux.Verb(flag: "--session", names: true, default: "default")
     pub session: str,
     /// Start with no pre-seeded session.
     @phux.Verb(flag: "--no-seed", hidden: true, conflicts: "--seed-command")

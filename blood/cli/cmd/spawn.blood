@@ -13,13 +13,13 @@ namespace phux.spawn
     examples: "phux spawn -- htop\nphux spawn --session work -- htop\nphux spawn --target @7 --split vertical -- npm run dev\nphux spawn --json -c /tmp")
 pub struct Spawn {
     /// Route the spawn to a machine linked to this hub (a name from `phux host ls --role satellite`).
-    @phux.Verb(flag: "--satellite", value: "NAME", tool: "satellite")
+    @phux.Verb(flag: "--satellite", names: true, value: "NAME", tool: "satellite")
     pub satellite: Option<str>,
     /// Existing local pane beside which to place the new pane.
     @phux.Verb(flag: "--target", value: "TARGET", complete: "targets", conflicts: "--satellite", tool: "target")
     pub target: Option<str>,
     /// Open a new tab in this existing local session.
-    @phux.Verb(flag: "--session", value: "NAME", conflicts: "--target, --satellite")
+    @phux.Verb(flag: "--session", names: true, value: "NAME", conflicts: "--target, --satellite")
     pub session: Option<str>,
     /// Placement axis: `horizontal` stacks the panes, `vertical` places them side-by-side (requires `--target`).
     @phux.Verb(flag: "--split", default: "horizontal", needs: "--target", tool: "split", schema: r#"{"enum":["horizontal","vertical"]}"#,
@@ -44,7 +44,7 @@ pub struct Spawn {
     pub idempotency_key: Option<str>,
     /// The pane the new one is a child of, folded under it in lists; `none` for no parent. Default: the pane this runs
     /// in.
-    @phux.Verb(flag: "--parent", value: "PANE", conflicts: "--satellite")
+    @phux.Verb(flag: "--parent", names: true, value: "PANE", conflicts: "--satellite")
     pub parent: Option<str>,
     /// Open a desktop app as a tile; its arguments follow `--`. On Linux it has a screen of its own, on a Mac it is also
     /// on yours.
@@ -91,7 +91,7 @@ pub struct AppOpen {
     @phux.Verb(flag: "--headless", tool: "headless")
     pub headless: bool,
     /// Run it on this satellite (a name from `phux host ls --role satellite`).
-    @phux.Verb(flag: "--satellite", tool: "satellite")
+    @phux.Verb(flag: "--satellite", names: true, tool: "satellite")
     pub satellite: Option<str>,
     /// The tile that it opens beside.
     @phux.Verb(flag: "--target", tool: "target")
@@ -112,6 +112,14 @@ impl cli.Value for Keep {
         let ns = if phux.is_digits(text) && text.len() > 10 { std.u64.MAX } else { phux.duration(text, phux.SECOND)? }
         if ns / phux.SECOND > 4294967295 { fail phux.unfit(text, "must be at most 4294967295s") }
         Keep { ns }
+    }
+}
+
+/// Opens the app `name` beside `target`, as if nothing else had been said.
+pub fn app(name: str, target: str) -> Spawn {
+    Spawn {
+        satellite: .None, target: .Some(target.clone()), session: .None, split: .Horizontal, ratio: phux.layout.Ratio { n: 0.5 }, cwd: .None, retain: .None,
+        idempotency_key: .None, parent: .None, app: .Some(name.clone()), window: .None, browser: .None, headless: false, display: false, json: phux.Json<phux.link.Opened> { on: false }, command: [],
     }
 }
 

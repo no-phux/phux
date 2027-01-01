@@ -11,7 +11,7 @@ namespace phux.mv
     examples: "phux mv @7 review\nphux mv --split vertical @7 @9")
 pub struct Mv {
     /// Pane to move.
-    @phux.Verb(tool: "source")
+    @phux.Verb(names: true, tool: "source")
     pub source: str,
     /// Destination session, or the pane to place SOURCE beside.
     @phux.Verb(tool: "target")

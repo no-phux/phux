@@ -20,7 +20,14 @@ pub struct NotifyMode {
 }
 
 @derive(cli.Value, Copy, Eq, Show)
-pub enum Mode { On, UnreadOnly, Off }
+pub enum Mode {
+    @cli.Value(case_insensitive: true)
+    On,
+    @cli.Value(case_insensitive: true)
+    UnreadOnly,
+    @cli.Value(case_insensitive: true)
+    Off,
+}
 
 @derive(std.Json, std.JsonSchema)
 pub struct Set { pub schema_version: u32 = 1, pub terminals: Vec<str>, pub mode: str }

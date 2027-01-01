@@ -80,6 +80,29 @@ test "the app goes to the one that the channel names, and back without a network
     }
 }
 
+test "a dry run says that a newer app is ready, and changes nothing" {
+    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = dir.path()
+        let here = start(root, "v0.0.1")?
+        let app = here.desktop ?? ""
+        dated(app, 1)?
+        // First with a newer phux too, then with a current one.
+        let _ = publish_tag(root, "v9.9.9")?
+        let _ = publish_app(root, .Stable, "v9.9.9", RELEASE_SEED)?
+        for current in [false, true] {
+            if current { name_release(root, .Stable, phux.VERSION, "${APP_SHA}", NO_DIGEST)?; name_app(root, .Stable)? }
+            let all = "cd '${root}' && find bin apps -type f -printf '%p %T@ %i %s\\n' | sort"
+            let before = sh(all)?
+            let o = went(root, Wish { dry_run: true, channel: .Some(.Stable), no_restart: true }, here)?
+            assert o.action == (if current { Action.UpToDate } else { .Planned })
+            assert o.desktop == .Some(.Available("9.9.9")) && o.lines().contains("desktop:  a newer Phux Blood is ready (9.9.9)")
+            assert sh(all)? == before && !before.is_empty() && !noted(root, "log").any({ l => l.contains("phux-desktop") })
+        }
+    }
+}
+
 test "the app that is kept is the one from before the program" {
     provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys } {
         let dir = std.r#test.TempDir.new()?

@@ -9,17 +9,16 @@ pub fn execute(w: Wish, here: Here) -> Outcome needs { Outside, phux.Io } fails 
     let out = of_program(w, here)?
     // Also when the program is the newest: the app comes some minutes after it.
     out.desktop = match out.action {
-        .Planned => .None,
-        .Checked => look_at_app(here, out.plan),
         .RolledBack => app_back(here, out.plan),
-        .UpToDate | .Installed => follow_app(here, out.plan),
+        _ if !w.changes() => look_at_app(here, out.plan),
+        _ => follow_app(here, out.plan),
     }
     out
 }
 
 priv fn of_program(w: Wish, here: Here) -> Outcome needs { Outside, phux.Io } fails { phux.Refusal } {
     let bin = here.install.bin()
-    let changes = !w.check && !w.dry_run && here.install.is_ours()
+    let changes = w.changes() && here.install.is_ours()
     if changes { recover_before(bin)? }
     if w.rollback { return went_back(w, here)? }
     let p = planned(w, here)?

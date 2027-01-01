@@ -24,7 +24,7 @@ pub struct Launch {
     @phux.Verb(flag: "--acp")
     pub acp: bool,
     /// Existing session that owns a native agent and its guardian.
-    @phux.Verb(flag: "--session", value: "SESSION")
+    @phux.Verb(flag: "--session", names: true, value: "SESSION")
     pub session: Option<str>,
     @phux.Verb(with: true)
     pub json: phux.Json<Launched>,
