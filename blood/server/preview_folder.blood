@@ -15,9 +15,17 @@ pub bundle PreviewFolders = { std.sys.Fs, std.sys.Random, std.sys.Clock, std.os.
 pub fn PreviewFolder.in_temp(temp: str) -> PreviewFolder needs { PreviewFolders } fails { Refused } {
     loop {
         let path = "$temp/$PREVIEWS${random_part()?}"
-        std.os.mkdir_bytes(std.bytes.of_str(path), 0o700) catch { why => fail refused("making a private folder in $temp: $why") }
+        std.os.mkdir_bytes(std.bytes.of_str(path), 0o700) catch { why => fail refused("making a private folder in $temp: ${why.message()}") }
         // Another run may take it for a leftover until it is locked.
-        if locked_leftover(path) is .Some(lock) { sweep(temp); return PreviewFolder { path, lock: move lock } }
+        let mine: Result<Option<std.os.Fd>, std.os.Errno> = try locked_leftover(path)
+        match move mine {
+            .Ok(.Some(lock)) => { sweep(temp); return PreviewFolder { path, lock: move lock } },
+            .Ok(.None) => {},
+            .Err(why) => {
+                std.os.rmdir_bytes(std.bytes.of_str(path)) ?? {}
+                fail refused("locking a private folder in $temp: ${why.message()}")
+            },
+        }
     }
 }
 
@@ -32,12 +40,18 @@ pub fn is_preview_folder(name: str) -> bool {
     rest.len() == RANDOM_PART && std.bytes.of_str(rest).all({ b => std.text.is_ascii_alnum(b) })
 }
 
-/// The folder at `path`, locked. `.None`: a run uses it, or it is gone.
-priv fn locked_leftover(path: str) -> Option<std.os.Fd> needs { std.os.Libc } {
-    let fd = std.os.open_bytes(std.bytes.of_str(path), std.os.O_RDONLY | std.os.O_CLOEXEC, 0) ?? { return .None }
-    let has = try std.os.flock(fd, .ExclusiveNonBlocking)
+/// The folder at `path`, locked. `.None`: a run uses it, or it is gone. Anything else fails, for it would fail again.
+priv fn locked_leftover(path: str) -> Option<std.os.Fd> needs { std.os.Libc } fails { std.os.Errno } {
+    let fd = std.os.open_bytes(std.bytes.of_str(path), std.os.O_RDONLY | std.os.O_CLOEXEC, 0) catch { why => {
+        if why.code == std.os.ENOENT { return .None }
+        fail why
+    } }
+    let has: Result<(), std.os.Errno> = try std.os.flock(fd, .ExclusiveNonBlocking)
     // Whoever had it before may have removed it.
-    if has is .Ok(_) && is_still_at(fd, path) { .Some(move fd) } else { std.os.close_quiet(move fd); .None }
+    if has is .Ok(_) && is_still_at(fd, path) { return .Some(move fd) }
+    std.os.close_quiet(move fd)
+    if has is .Err(why) { if why.code != std.os.EAGAIN { fail why } }
+    .None
 }
 
 priv fn is_still_at(fd: std.os.Fd, path: str) -> bool needs { std.os.Libc } {
@@ -52,7 +66,8 @@ priv fn sweep(temp: str) needs { std.sys.Fs, std.os.Libc } {
         if !is_preview_folder(one.name) { continue }
         let is = std.os.lstat(path) ?? { continue }
         if !(std.sys.stat_meta(is).kind is .Dir) || std.os.current_euid() != .Some(std.sys.stat_uid(is)) { continue }
-        let .Some(lock) = locked_leftover(path) else { continue }
+        let free: Option<std.os.Fd> = locked_leftover(path) ?? { continue }
+        let .Some(lock) = move free else { continue }
         std.sys.Fs.remove_tree(path) ?? {}
         std.os.close_quiet(move lock)
     }

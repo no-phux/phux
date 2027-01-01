@@ -23,6 +23,21 @@ test "a folder for copies is private, and one that a killed run left goes" {
     }
 }
 
+test "only a folder that is gone or in use is none to lock" {
+    provide { std.sys.Host, std.os.Libc } {
+        let temp = std.r#test.TempDir.with_prefix("phux-looks")?
+        defer std.r#test.TempDir.close_quiet(move temp)
+        let at = std.r#test.TempDir.path(temp)
+        std.sys.write_text("$at/file", "x")?
+        // Nothing can be opened there, however often it is tried.
+        for (path, can_be) in [("$at/gone", true), ("$at/file/in", false)] {
+            let free: Option<std.os.Fd> = locked_leftover(path) ?? { assert !can_be; continue }
+            if move free is .Some(lock) { std.os.close_quiet(move lock); assert false }
+            assert can_be
+        }
+    }
+}
+
 /// The records of a 1.x server, compared with what comes of them.
 priv fn told_of(sessions: Vec<str>, resources: Vec<str>, arrangements: Vec<str>) -> OldReport needs { std.sys.Fs, Bsd } fails { Refused } {
     let old = store.OldStore { host: wire.HostKey { hi: 9, lo: 9 }, intake: session_of(0), sessions: [old_session(0, "intake")], resources: resources.clone(), arrangements: arrangements.clone() }

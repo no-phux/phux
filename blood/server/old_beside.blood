@@ -21,15 +21,16 @@ pub struct OnlyThere { pub newer: Vec<Newer> = [], pub has: Vec<str> = [] }
 /// Nothing is said when it can't be read.
 priv fn says_of_old(given: [str]) -> u8 needs { Io } {
     if given.is_empty() { return 2 }
-    let said = if given.len() > 1 && given[1] == NEWER { std.json.encode(only_there(given[0]) ?? { return 1 }) } else { std.json.encode(kept_there() ?? { return 1 }) }
+    let said = if given.len() > 1 && given[1] == NEWER { std.json.encode(only_there(given[0]) ?? { return 1 }) } else { std.json.encode(kept_there(given[0]) ?? { return 1 }) }
     std.sys.Stdio.write_out("$said\n") ?? { return 1 }
     0
 }
 
 priv fn old_store_path() -> str needs { std.sys.Env, std.sys.Process, std.sys.Fs } { "${place.state_dir()}/org/v1.sqlite3" }
 
-priv fn kept_there() -> OldKept needs { Io } fails { Refused } {
-    let read = store.read_old_store(old_store_path(), std.sys.temp_dir()) catch { why => fail refused(why.why) }
+/// In the store of the 1.x server beside the one on `socket`.
+priv fn kept_there(socket: str) -> OldKept needs { Io } fails { Refused } {
+    let read = store.read_old_store(place.old_store("${place.folder(socket)}/${place.LINE_ONE}"), std.sys.temp_dir()) catch { why => fail refused(why.why) }
     kept_in(read_resources((read ?? { fail refused("phux 1.x has no store here") }).resources)?)
 }
 

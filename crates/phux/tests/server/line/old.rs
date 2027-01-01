@@ -323,3 +323,30 @@ fn a_1x_server_of_another_name_is_handed_over_to() -> Tested {
     assert!(!here.old().exists());
     Ok(())
 }
+
+/// Each has a store of its own, and what is said of one is not of another.
+#[test]
+fn a_1x_server_beside_one_with_a_socket_of_its_own_is_counted_by_its_store() -> Tested {
+    let here = Computer::new()?;
+    let (own, old) = (here.own(), here.old());
+    let beside = own.with_file_name("phux.sock");
+    let own = own.to_str().ok_or("no text")?;
+    let old = old.to_str().ok_or("no text")?;
+    let beside = beside.to_str().ok_or("no text")?;
+    here.starts_1x()?;
+    for name in ["one", "two"] {
+        here.does(&["--socket", old, "new", "--json", "-s", name])?;
+    }
+    let starts = ["--socket", beside, "server", "--ensure", "--no-seed"];
+    let started = here.in_1x(&starts).output()?;
+    assert!(started.status.success(), "{started:?}");
+    here.does(&["--socket", beside, "new", "--json", "-s", "three"])?;
+
+    here.does(&["--socket", own, "server", "--ensure"])?;
+    let listed = here.phux(&["--socket", own, "status", "--json"])?.json();
+    assert_eq!(listed["old_server"]["socket"], beside);
+    assert_eq!(listed["old_server"]["panes"], 1, "{listed}");
+    assert_eq!(listed["old_server"]["sessions"], 1, "{listed}");
+    here.does(&["--socket", beside, "server", "stop", "--yes"])?;
+    Ok(())
+}
