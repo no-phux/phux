@@ -34,8 +34,7 @@ pub fn Shells.carry(mut s: Shells, now: u64) -> (Vec<GoesOn>, Vec<(wire.BlockKey
 }
 
 priv fn Shells.notes_down(mut s: Shells, one: Shell) {
-    let detail = Detail { commands: if one.over > 0 { .Some(one.commands()) } else { .None } }
-    for (name, text) in [(COMMANDS, std.json.encode(detail)), (PLACE, std.json.encode(WasAt { directory: one.folder.clone() }))] {
+    for (name, text) in [(COMMANDS, std.json.encode(one.detail())), (PLACE, std.json.encode(WasAt { directory: one.folder.clone() }))] {
         s.ts.set_note(one.n, name, std.json.Value.parse(text) ?? { continue })
     }
 }
@@ -43,9 +42,13 @@ priv fn Shells.notes_down(mut s: Shells, one: Shell) {
 /// One that another process had is this one's now.
 pub fn Shells.goes_on(mut s: Shells, n: u64, block: wire.BlockKey, run: wire.RunId, generation: wire.CreatorGeneration) {
     let .Some(about) = s.ts.about(n) else { return }
-    let one = Shell { n, block, run, generation, size: about.size, folder: .None, is_over: s.ts.note(n, PLACE) is .None }
+    let one = Shell { n, block, run, generation, size: about.size, folder: .None, branch_is: .Wanted, is_over: s.ts.note(n, PLACE) is .None }
     if s.ts.note(n, PLACE) is .Some(was) { one.folder = (std.json.decode<WasAt>(was.encode()) ?? WasAt {}).directory }
-    if s.ts.note(n, COMMANDS) is .Some(was) { if (std.json.decode<Detail>(was.encode()) ?? Detail {}).commands is .Some(c) { one.over = c.over; one.last = c.last.exit_code } }
+    if s.ts.note(n, COMMANDS) is .Some(was) {
+        let detail = std.json.decode<Detail>(was.encode()) ?? Detail {}
+        if detail.commands is .Some(c) { one.over = c.over; one.last = c.last.exit_code }
+        if detail.occupant is .Some(o) { one.branch = .Some(o.branch) }
+    }
     s.all.push(one)
     if !s.all[s.all.len() - 1].is_over { s.status(s.all.len() - 1) }
 }

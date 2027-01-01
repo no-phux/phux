@@ -18,6 +18,10 @@ pub enum Look {
     Allowed(Phux),
     /// A piece of a file from somebody.
     Put(str, Put),
+    /// What this process, or one beneath it, listens on.
+    Ports(i32),
+    /// Which branch the folder is on.
+    Branch(str),
 }
 
 /// Why one is answered that was not found out.
@@ -39,6 +43,8 @@ pub fn Look.rules(l: Look) -> Rules {
         .Permissions(_, _, _) => Rules { kind: 5, at_once: 1, within_ms: 3_000 },
         .Allowed(_) => Rules { kind: 6, at_once: 1, within_ms: 3_000 },
         .Put(_, _) => Rules { kind: PUT, at_once: 16, within_ms: 99_000 },
+        .Ports(_) => Rules { kind: 8, at_once: 4, within_ms: 9_000 },
+        .Branch(_) => Rules { kind: 9, at_once: 4, within_ms: 0 },
     }
 }
 
@@ -48,7 +54,7 @@ priv const PUT: u8 = 7
 pub fn Look.is_in_turn(l: Look) -> bool { l.rules().kind == PUT }
 
 /// What looking takes.
-pub bundle Sight = { std.os.Libc, std.sys.Clock, std.sys.Fs, std.sys.Process }
+pub bundle Sight = { std.os.Libc, std.sys.Clock, std.sys.Fs, std.sys.Process, Libproc }
 
 /// Finds it out. What could not be said at all is an error, and everything else an answer.
 pub fn Look.find(l: Look, around: Around, known: Known) -> Result<Said, str> needs { Sight } {
@@ -61,6 +67,8 @@ pub fn Look.find(l: Look, around: Around, known: Known) -> Result<Said, str> nee
         .Permissions(phux, program, at_start) => .Ok(in_json(permissions(program, phux.allowed(around), at_start))),
         .Allowed(phux) => .Ok(in_json(phux.allowed(around))),
         .Put(whose, piece) => .Ok(said_landed(try { around.uploads()?.take(whose, piece)? })),
+        .Ports(pid) => if ports_of(pid) is .Some(all) { .Ok(said_ports(all)) } else { .Err(NO_PORTS) },
+        .Branch(folder) => .Ok(said_branch(branch_of(folder))),
     }
 }
 
@@ -72,8 +80,15 @@ pub fn Look.unfound(l: Look, why: Unfound) -> Result<Said, str> {
         .Stamp(_, _) => .Ok(said_answer(.Refused(trouble("timeout", "the folder does not answer")))),
         .Checklist(_) => .Err(if why == .Busy { "this host is checked already; retry" } else { "checking this host took too long" }),
         .Put(_, _) => if why == .Busy { .Ok(said_landed(.Err(trouble(FULL, "file upload worker budget exhausted; retry this chunk")))) } else { .Err("writing it took too long") },
+        .Ports(_) => .Err(if why == .Busy { "too many look for ports now; retry" } else { NO_PORTS }),
+        .Branch(_) => .Ok(said_branch(.None)),
         .Permissions(_, _, _) | .Allowed(_) => .Err(if why == .Busy { "an earlier privacy check is still running; retry later" } else { "the privacy check did not answer in time" }),
     }
 }
 
 pub fn said_stamp(stamp: str) -> Said { in_json(Answer.Stamp(stamp.clone()).json()) }
+
+priv const NO_PORTS: str = "the system does not say what its programs listen on"
+
+priv const ON_BRANCH: str = "branch"
+priv fn said_branch(name: Option<str>) -> Said { Said { format: ON_BRANCH, bytes: std.bytes.of_str(name ?? "").clone() } }

@@ -28,7 +28,7 @@ priv fn flavor(name: str, title: str) -> wire.Flavor fails { wire.Fault } {
         name: wire.FlavorName.new(name)?, title: title.clone(), options_format: terminal.OPTIONS,
         outputs: [wire.OutputSpec { name: SCREEN, delivery: .Known(.Stream), formats: [terminal.OUTPUT], watch: needs(.Observe) }],
         input: ["terminal.bytes/1", "terminal.event/1", "terminal.events/1", "terminal.colors/1"],
-        methods: [method("signal", .Write, .Signal, 10_000), method("end", .Dangerous, .Signal, 10_000), method("GET_SCREEN", .Read, .Observe, 10_000), method("text", .Read, .Observe, 1_000)],
+        methods: [method("signal", .Write, .Signal, 10_000), method("end", .Dangerous, .Signal, 10_000), method("GET_SCREEN", .Read, .Observe, 10_000), method("text", .Read, .Observe, 1_000), method(PORTS, .Read, .Observe, 10_000)],
         events: [wire.EventSpec { name: name.clone(), need: needs(.Observe) } for name in [BELL, NOTIFY, COMMAND_STARTED, COMMAND_FINISHED]],
         size: .Known(.Cells), uses_ssh_keys: true, knows_reader: true,
         facts: wire.Facts { placeable: true, needs_binding: false, can_be_bound_to: true, can_run_again: true, controllable: true, ends_with: .Server, holds_server: true },
@@ -61,6 +61,9 @@ priv struct Shell {
     size: terminal.Size,
     is_watched: bool = false,
     folder: Option<str>,
+    /// Of the checkout that it is in.
+    branch: Option<str> = .None,
+    branch_is: Reading = .Known,
     /// How many commands of its shell are over, and how the last ended.
     over: u64 = 0,
     last: Option<i32> = .None,
@@ -80,6 +83,7 @@ pub linear struct Shells {
     priv numbered: u64,
     priv settings: terminal.Settings,
     priv says: Vec<wire.FromCreator>,
+    priv finds: Finds = Finds {},
 }
 
 pub fn Shells.new(base: u64, move settings: terminal.Settings) -> Shells {
@@ -98,7 +102,7 @@ pub fn Shells.at(s: Shells, block: wire.BlockKey, run: wire.RunId) -> Option<u64
 /// What ended takes no room once its block is gone or runs something else.
 pub fn Shells.keep_only(mut s: Shells, is_there: (wire.BlockKey, wire.RunId) -> bool) {
     let gone = s.all.filter { one => one.is_over && !is_there(one.block, one.run) }
-    for one in gone { s.ts.forget(one.n) }
+    for one in gone { s.forgets_reads(one.n); s.ts.forget(one.n) }
     s.all.retain { one => !(one.is_over && !is_there(one.block, one.run)) }
 }
 
@@ -155,7 +159,7 @@ pub fn Shells.start(mut s: Shells, m: creator.Start, alias: Option<u64>, now: u6
         terminal.Refused { why } => { s.says.push(.StartFailed(creator.StartFailed { message: why, ..no })); return },
         terminal.NotStarted { stage, errno } => { s.says.push(.StartFailed(creator.StartFailed { stage, errno: .Some(errno), message: "its program can not be started", ..no })); return },
     }
-    s.all.push(Shell { n: made, block: m.block, run: m.run, generation: m.generation, size, folder })
+    s.all.push(Shell { n: made, block: m.block, run: m.run, generation: m.generation, size, folder, branch_is: .Wanted })
 }
 
 pub fn Shells.resize(mut s: Shells, i: u64, size: wire.Size) needs { Shelled } {
@@ -251,6 +255,7 @@ pub fn Shells.hear_one(mut s: Shells, i: u64, what: terminal.What) needs { Shell
         .Ran { code } => {
             s.all[i].over += 1
             s.all[i].last = code
+            s.all[i].branch_is = s.all[i].branch_is.again()
             s.event(i, COMMAND_FINISHED, COMMAND_BODY, std.json.encode(s.all[i].commands()))
             s.status(i)
         },
@@ -269,8 +274,15 @@ priv struct Notify { title: Option<str> = .None, body: str }
 priv struct LastEnded { exit_code: Option<i32> = .None }
 @derive(std.Json, Copy)
 priv struct Commands { over: u64, last: LastEnded }
-@derive(std.Json, Copy)
-priv struct Detail { commands: Option<Commands> = .None }
+/// Who is in front, which this server does not find out yet, and the branch of the folder it is in.
+@derive(std.Json)
+priv struct Occupant { foreground: str = "", branch: str }
+@derive(std.Json)
+priv struct Detail { commands: Option<Commands> = .None, occupant: Option<Occupant> = .None }
+
+pub fn Shell.detail(s: Shell) -> Detail {
+    Detail { commands: if s.over > 0 { .Some(s.commands()) } else { .None }, occupant: if s.branch is .Some(branch) { .Some(Occupant { branch: branch.clone() }) } else { .None } }
+}
 
 pub fn Shell.commands(s: Shell) -> Commands { Commands { over: s.over, last: LastEnded { exit_code: s.last } } }
 
@@ -290,11 +302,14 @@ pub fn folder_of(said: [u8]) -> Option<str> {
 
 pub fn Shells.status(mut s: Shells, i: u64) {
     let .Some(about) = s.ts.about(s.all[i].n) else { return }
-    if folder_of(about.folder.view_of()) is .Some(now) { s.all[i].folder = .Some(now) }
+    if folder_of(about.folder.view_of()) is .Some(now) {
+        if s.all[i].folder != Option.Some(now.clone()) { s.all[i].branch_is = s.all[i].branch_is.again() }
+        s.all[i].folder = .Some(now)
+    }
     let one = s.all[i].clone()
     let title: Option<str> = if about.title.is_empty() { .None } else { .Some(about.title.clone()) }
     let detail: Option<wire.Raw> = .None
-    if one.over > 0 { detail = try wire.Raw.from_json(std.json.encode(Detail { commands: .Some(one.commands()) })) }
+    if one.over > 0 || one.branch is .Some(_) { detail = try wire.Raw.from_json(std.json.encode(one.detail())) }
     let status = wire.Status { title, directory: one.folder.clone(), detail }
     s.says.push(.StatusChanged(creator.StatusChanged { generation: one.generation, block: one.block, run: one.run, status }))
 }

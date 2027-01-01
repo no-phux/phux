@@ -36,7 +36,7 @@ priv const DOOR_AGAIN_NS: u64 = 100000000
 /// The door stays shut until somebody opens it.
 pub const NEVER: u64 = 0xffff_ffff_ffff_ffff
 
-bundle Io = { std.os.Libc, std.sys.Poll, std.sys.Signals, std.sys.Clock, std.sys.Stdio, std.sys.Fs, std.sys.Process, std.sys.ProcSys, std.sys.Env, terminal.Runs, store.Io, std.tasks.Tasks, Bsd }
+bundle Io = { std.os.Libc, std.sys.Poll, std.sys.Signals, std.sys.Clock, std.sys.Stdio, std.sys.Fs, std.sys.Process, std.sys.ProcSys, std.sys.Env, terminal.Runs, machine.Libproc, store.Io, std.tasks.Tasks, Bsd }
 
 priv linear struct Loop {
     poll: std.sys.Poller,
@@ -126,7 +126,8 @@ priv fn Loop.rounds(mut l: Loop, mut host: Host, worker: store.Worker, files: Fi
         l.carry(mut host, worker, now)?
         for why in std.mem.take(mut host.notes) { std.sys.Stdio.eprintln("phux: warning: server: $why") }
         for one in std.mem.take(mut host.reads) { files.give(.Read(one.0, one.1.clone())) }
-        for one in std.mem.take(mut host.lookups.asked) { files.look(one.0, one.1.clone()) }
+        for one in std.mem.take(mut host.lookups.asked) { files.look(.Host(one.0), one.1.clone()) }
+        for one in l.shells.looks() { files.look(one.0, one.1.clone()) }
         for does in std.mem.take(mut host.starts.asked) { files.give(.Start { phux: host.phux.clone(), does: does.clone(), socket: l.socket.clone() }) }
         l.edges(mut host, now)
         l.outside.carries(host, mut l.conns, now)
@@ -146,7 +147,7 @@ priv fn Loop.rounds(mut l: Loop, mut host: Host, worker: store.Worker, files: Fi
         host.now = now
         host.at = wall()
         while files.take() is .Some(one) {
-            match one { .Piece(number, said) => host.answered(number, said), .Found(number, said) => host.found(number, said), .Tried(said) => l.was_tried(mut host, said, now) }
+            match one { .Piece(number, said) => host.answered(number, said), .Found(whom, said) => if whom is .Host(number) { host.found(number, said) } else { l.shells.found(whom, said) }, .Tried(said) => l.was_tried(mut host, said, now) }
         }
         while worker.take() is .Some(answer) { if answer.0 > 0 { host.stored(answer.0, answer.1) } else { host.copied(answer.1) } }
         for e in ready { l.take(e, mut host, signals, now)? }
