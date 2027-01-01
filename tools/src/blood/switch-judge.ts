@@ -1,0 +1,198 @@
+// What would happen today if phux in Blood took the place of the Rust one: phux's own end-to-end tests with it as all of
+// phux, and the count of them, which may only rise.
+import { existsSync, writeFileSync } from "node:fs";
+import { Failure } from "../lib/command.ts";
+import { judgeAnswers } from "./answers.ts";
+import {
+  edge,
+  EVERY,
+  excused,
+  forget,
+  hasBrowser,
+  lacking,
+  OURS,
+  partition,
+  readCliList,
+  type Shard,
+} from "./judge.ts";
+import { byWhat, missing, noted, reasons, withoutPhux, worth, type Help } from "./rust-help.ts";
+import { filterset, runTests } from "./suites.ts";
+
+/** What one part of a run came to, or all of it. Tests are `binary::module::test`. */
+export interface Count {
+  /** As `2/3`. */
+  readonly parts: readonly string[];
+  /** Each test that passed, with what it has of Rust on purpose. */
+  readonly green: Readonly<Record<string, readonly string[]>>;
+  /** Of these, the ones that run no phux. */
+  readonly idle: readonly string[];
+  /** Of these, the ones after which a program was still there. */
+  readonly left: readonly string[];
+  /** Each of the others, with why. */
+  readonly red: Readonly<Record<string, readonly string[]>>;
+  /** What passed in this run or in one of an earlier commit. */
+  readonly ever: readonly string[];
+}
+
+function plain(tests: readonly string[], what: Help): Record<string, readonly string[]> {
+  return Object.fromEntries(
+    tests.toSorted().map((test) => [test, [...(what.get(test) ?? [])].toSorted()]),
+  );
+}
+
+export interface How {
+  readonly shard?: Shard | undefined;
+  /** Where to write the count. Then a red test is no error here: `switch-count` says whether it is one. */
+  readonly count?: string | undefined;
+}
+
+/**
+ * Run the tests that `filter` selects with `phux` as all of phux: command line and server, and no Rust one where a
+ * test or the server could reach it. The red ones run once more with Rust's help, which says what they asked it for.
+ */
+export async function judgeSwitch(phux: string, filter: string, { shard, count }: How = {}) {
+  const beside = edge();
+  for (const one of [phux, beside]) if (!existsSync(one)) throw new Failure(`there is no ${one}`);
+  const { rust, fails } = readCliList();
+  const here = excused(fails, hasBrowser(process.env), lacking(process.env));
+  const own = { PHUX_TEST_CLI: phux, PHUX_TEST_SERVER: phux, PHUX_TEST_EDGE: beside };
+  const left = new Set<string>();
+  const run = (choose: readonly string[], add: Record<string, string>, stayed?: Set<string>) =>
+    noted((asked) =>
+      runTests(
+        ["--tests"],
+        ["--profile", "judge", ...choose],
+        { ...own, PHUX_TEST_ASKED: asked, ...add },
+        stayed,
+      ),
+    );
+  forget();
+  try {
+    const alone = { PHUX_TEST_NO_RUST: "1", PATH: withoutPhux(process.env["PATH"] ?? "") };
+    const [all, has] = await run([...partition(shard), "-E", `${OURS} & (${filter})`], alone, left);
+    const green = [...all].flatMap(([test, ok]) => (ok ? [test] : []));
+    const red = [...all].flatMap(([test, ok]) => (ok ? [] : [test])).toSorted();
+    const stayed = green.filter((test) => left.has(test)).toSorted();
+    console.log(["", ...worth(all, has, ""), ...leftBehind(stayed)].join("\n"));
+    let why: Help = new Map();
+    if (red.length > 0) {
+      const again = await run(["-E", `${OURS} & (${filterset(red)})`], {
+        PHUX_TEST_CLI_LACKS: rust.join(","),
+      });
+      const mended = red.filter((test) => again[0].get(test) === true).length;
+      console.log(
+        `\n${red.length} of ${all.size} red, and ${mended} of these pass with Rust's help`,
+      );
+      why = reasons(red, again[1], fails, again[0]);
+      console.log(missing(red, why).join("\n"));
+    }
+    if (count !== undefined) {
+      const said: Count = {
+        parts: [shard === undefined ? "1/1" : `${shard.at}/${shard.of}`],
+        green: plain(green, has),
+        idle: green.filter((test) => !has.has(test)).toSorted(),
+        left: stayed,
+        red: plain(red, why),
+        ever: green.toSorted(),
+      };
+      writeFileSync(count, JSON.stringify(said));
+    }
+    const isFine = (test: string): boolean => here.get(test)?.startsWith("here:") === true;
+    const code = count !== undefined || red.every(isFine) ? 0 : 1;
+    if (filter !== EVERY || (shard?.at ?? 1) !== 1) return code;
+    console.log("\nwhat the tools of `phux mcp` answer, against their schemas:");
+    return Math.max(code, await judgeAnswers(phux, phux));
+  } finally {
+    forget();
+  }
+}
+
+function leftBehind(tests: readonly string[]): readonly string[] {
+  if (tests.length === 0) return [];
+  return [
+    `\n${tests.length} green, and left a program behind:`,
+    ...tests.map((test) => `  ${test}`),
+  ];
+}
+
+/** What only these still ask for may be red when phux changes over: nothing of them is in phux itself. */
+const MISSIONS = "asks for mission";
+
+/** The parts of one run together, with what was green before. */
+export function added(parts: readonly Count[], before: Iterable<string>): Count {
+  const green = Object.assign({}, ...parts.map((part) => part.green)) as Count["green"];
+  const red = Object.assign({}, ...parts.map((part) => part.red)) as Count["red"];
+  const ever = new Set([
+    ...Object.keys(green),
+    ...[...before].filter((test) => Object.hasOwn(red, test)),
+  ]);
+  return {
+    parts: parts.flatMap((part) => part.parts).toSorted(),
+    green,
+    idle: parts.flatMap((part) => part.idle),
+    left: parts.flatMap((part) => part.left).toSorted(),
+    red,
+    ever: [...ever].toSorted(),
+  };
+}
+
+/** The parts of the run that gave no count. */
+export function absent({ parts }: Count): readonly string[] {
+  const of = Number(parts[0]?.split("/")[1] ?? 1);
+  return Array.from({ length: of }, (_, n) => `${n + 1}/${of}`).filter((p) => !parts.includes(p));
+}
+
+/**
+ * What to say, in Markdown, and the exit status: nothing that was green once may be red. Without `before` it is for
+ * good, and nothing but missions may be.
+ */
+export function countVerdict(
+  all: Count,
+  before: ReadonlySet<string> | undefined,
+): { readonly lines: readonly string[]; readonly code: number } {
+  const [green, red] = [Object.keys(all.green), Object.keys(all.red)];
+  const has: Help = new Map(Object.entries(all.green).map(([test, what]) => [test, new Set(what)]));
+  const why: Help = new Map(Object.entries(all.red).map(([test, what]) => [test, new Set(what)]));
+  const helped = green.filter((test) => (has.get(test)?.size ?? 0) > 0);
+  const missions = red.filter((test) => [...(why.get(test) ?? [])].every((w) => w === MISSIONS));
+  const lost = [...(before ?? [])].filter((test) => Object.hasOwn(all.red, test));
+  const gone = [...(before ?? [])].filter(
+    (t) => !Object.hasOwn(all.green, t) && !Object.hasOwn(all.red, t),
+  );
+  const lacks = absent(all);
+  const names = (title: string, tests: readonly string[]): readonly string[] =>
+    tests.length === 0
+      ? []
+      : ["", `**${title}: ${tests.length}**`, "", ...tests.map((test) => `- \`${test}\``)];
+  const groups = (title: string, tests: readonly string[], what: Help): readonly string[] =>
+    tests.length === 0
+      ? []
+      : [
+          "",
+          `<details><summary>${title}</summary>`,
+          ...byWhat(tests, what).flatMap(([name, some]) => names(name, some)),
+          "",
+          "</details>",
+        ];
+  const lines = [
+    "### phux in Blood as all of phux",
+    "",
+    "| | tests |",
+    "| --- | ---: |",
+    `| green, Blood alone | **${green.length - helped.length}** |`,
+    `| green, with Rust or an old phux in the test on purpose | ${helped.length} |`,
+    `| green together | ${green.length} of ${green.length + red.length} |`,
+    `| red | ${red.length} |`,
+    `| red, and only missions are missing | ${missions.length} |`,
+    "",
+    `Of the green ones ${all.idle.length} run no phux at all, and ${all.left.length} left a program behind.${before === undefined ? "" : ` ${before.size} were green before.`}`,
+    ...(lacks.length > 0 ? ["", `**No count came from ${lacks.join(", ")}.**`] : []),
+    ...names("Was green once and is red now", lost),
+    ...names("Was green once and did not run", gone),
+    ...names("Green, and left a program behind", all.left),
+    ...groups("What the green ones have of Rust", helped, has),
+    ...groups("What the red ones ask for", red, why),
+  ];
+  const wrong = before === undefined ? red.length - missions.length : lost.length;
+  return { lines, code: wrong > 0 || lacks.length > 0 ? 1 : 0 };
+}

@@ -12,10 +12,11 @@ use crate::line::Computer;
 
 const DEADLINE: Duration = Duration::from_secs(20);
 
-/// The binary, unpacked and not installed.
+/// The binary, unpacked and not installed. Below `target` one in Blood is a
+/// development build, as the one that it is a copy of.
 fn unpacked(into: &Path) -> PathBuf {
-    let phux = into.join("phux-v2.0.0/phux");
-    fs::create_dir(phux.parent().expect("a folder")).expect("mkdir");
+    let phux = into.join("target/phux-v2.0.0/phux");
+    fs::create_dir_all(phux.parent().expect("a folder")).expect("mkdir");
     fs::copy(crate::runner::phux_bin(), &phux).expect("unpack");
     phux
 }

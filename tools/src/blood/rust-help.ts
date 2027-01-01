@@ -44,36 +44,37 @@ export function worth(
   const helped = green.filter((test) => (help.get(test)?.size ?? 0) > 0);
   const none = green.filter((test) => !help.has(test)).length;
   return [
-    `${green.length} green, ${helped.length} of these with Rust's help${rust}; ${none} run no phux at all`,
+    `${green.length} green: ${green.length - helped.length} without Rust's help, ${helped.length} with it${rust}; ${none} run no phux at all`,
     ...byWhat(helped, help).map(([what, tests]) => `  ${what}: ${tests.length}`),
   ];
 }
 
-/** The red tests of a run without Rust: by the command that Rust would have done, and the others by their cause. */
-export function missing(
+/** Why each test of a run without Rust is red: the commands that Rust would have done, or else its cause. */
+export function reasons(
   red: readonly string[],
   help: Help,
   causes: ReadonlyMap<string, string>,
   again: ReadonlyMap<string, boolean>,
-): readonly string[] {
+): Help {
   const cause = (test: string): string =>
     causes.get(test) ??
     (again.get(test) === true
       ? "passes beside Rust and asks it for nothing, so by chance or only without it"
       : "no cause is known");
-  const asks = (test: string): boolean => (help.get(test)?.size ?? 0) > 0;
-  const others = new Map(
-    red.filter((test) => !asks(test)).map((test) => [test, new Set([cause(test)])]),
+  return new Map(
+    red.map((test) => {
+      const asks = [...(help.get(test) ?? [])].map((what) => `asks for ${what}`);
+      return [test, new Set(asks.length > 0 ? asks : [cause(test)])];
+    }),
   );
-  const list = (title: string, from: Help): readonly string[] =>
-    byWhat(red, from).flatMap(([what, tests]) => [
-      `\n${title}${what}: ${tests.length}`,
-      ...tests.toSorted().map((test) => `  ${test}`),
-    ]);
-  return [
-    ...list("asks for ", new Map([...help].filter(([test]) => asks(test)))),
-    ...list("", others),
-  ];
+}
+
+/** The red tests by why they are. */
+export function missing(red: readonly string[], why: Help): readonly string[] {
+  return byWhat(red, why).flatMap(([what, tests]) => [
+    `\n${what}: ${tests.length}`,
+    ...tests.toSorted().map((test) => `  ${test}`),
+  ]);
 }
 
 /** `path` without the folders that have a phux. */

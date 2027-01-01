@@ -13,7 +13,7 @@ import {
   shareOf,
   verdict,
 } from "./judge.ts";
-import { lacksItself, missing, readHelp, withoutPhux, worth } from "./rust-help.ts";
+import { lacksItself, missing, readHelp, reasons, withoutPhux, worth } from "./rust-help.ts";
 
 test("a listed test that fails or did not run is an error", () => {
   const all = new Map([
@@ -132,7 +132,7 @@ test("says which green tests had the Rust phux do something, and what", () => {
   const notes =
     "phux\ta::x\nmail\ta::x\nmail\ta::x\nweb\ta::y\nmail\ta::y\nphux\ta::own\nweb\ta::red\n";
   expect(worth(all, readHelp(notes), " beside the server")).toEqual([
-    "4 green, 2 of these with Rust's help beside the server; 1 run no phux at all",
+    "4 green: 2 without Rust's help, 2 with it beside the server; 1 run no phux at all",
     "  mail: 2",
     "  web: 1",
   ]);
@@ -141,7 +141,8 @@ test("says which green tests had the Rust phux do something, and what", () => {
 test("the red ones without Rust are named by the command that they ask for, and the others by their cause", () => {
   const help = readHelp("phux\ta::x\nmail\ta::x\nphux\ta::y\n");
   const causes = new Map([["a::y", "old store"]]);
-  expect(missing(["a::x", "a::y", "a::z"], help, causes, new Map())).toEqual([
+  const red = ["a::x", "a::y", "a::z"];
+  expect(missing(red, reasons(red, help, causes, new Map()))).toEqual([
     "\nasks for mail: 1",
     "  a::x",
     "\nno cause is known: 1",
