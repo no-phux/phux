@@ -8,6 +8,8 @@ use super::{
     systemd_unit, uid, unit_is_running, unit_supervises,
 };
 
+pub(crate) mod failed;
+
 /// Whether the init system keeps the server on `socket_path` running across
 /// logout and reboot, for `phux doctor`'s checklist. Read-only.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
