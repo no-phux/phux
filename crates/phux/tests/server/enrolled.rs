@@ -48,7 +48,8 @@ fn ssh(near: &Computer, far: &Computer) -> Tested {
          echo \"$*\" >> calls\n\
          runs() {{ env -i{env} PATH='{programs}:/usr/bin:/bin' /bin/sh -c \"$*\"; }}\nspoil=cat\n\
          [ -f spoils ] && spoil='sed s/BEGIN.CERTIFICATE/BEGIN_PRIVATE_KEY/'\n\
-         case \"$*\" in *'workload add-key'*) tee -a sent | runs \"$@\" | $spoil;;\n\
+         case \"$*\" in *'workload add-key'*) tee -a sent | runs \"$@\" > answer; code=$?\n\
+         $spoil < answer; exit $code;;\n\
          *'workload renew'*) cat > asked; cat asked >> sent\n\
          if ! grep -q 'CERTIFICATE REQUEST' asked; then [ -f cut ] && exit 255\n\
          [ -f held ] && {{ touch holds; while [ -f held ]; do sleep 0.1; done; }}\n\
