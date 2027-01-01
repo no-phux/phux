@@ -61,7 +61,7 @@ const ALONE = ["blood/dev", "blood/model", "plugins/claude-talk"].map(
 );
 /** These are built where they are, in one workspace, and lie in it as they do in the repository. */
 const SERVER = join(ROOT, "blood");
-for (const under of ["blood/engine", "blood/terminal"])
+for (const under of ["blood/engine", "blood/server", "blood/terminal", "blood/wire"])
   ALONE.push({ cwd: SERVER, root: SERVER, from: "blood", under });
 /** The client's program is not in the workspace. */
 const CLIENT = join(ROOT, "blood/client");
@@ -81,7 +81,7 @@ const holds = ({ from, under = from, only }: Place, file: string) =>
 /** Whether a path from the root of the repository is Blood code that is linted. */
 export function isOurs(file: string): boolean {
   if (
-    !/^(?:blood\/(?:client|desktop|dev|engine|model|phone|terminal|voice|web)|plugins\/claude-talk)\/.*\.blood$/.test(
+    !/^(?:blood\/(?:client|desktop|dev|engine|model|phone|terminal|voice|web|wire)|plugins\/claude-talk)\/.*\.blood$/.test(
       file,
     )
   )

@@ -1,0 +1,640 @@
+/// Made by `bun tools/main.ts blood-wire` from docs/spec/wire-schema-2.json. Do not change it by hand.
+namespace wire
+
+/// What is in `Op.SessionRename`.
+@derive(Eq)
+pub struct OpSessionRename {
+    /// The session.
+    pub session: SessionKey,
+    /// Its new name.
+    pub name: str,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for OpSessionRename {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "OpSessionRename")?
+        OpSessionRename {
+            session: o.must("session", mut r)?,
+            name: o.must("name", mut r)?,
+            extra: o.odd(["session", "name"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "session", x.session)
+        member(mut out, "name", x.name)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// What is in `Op.SessionSetLifetime`.
+@derive(Eq)
+pub struct OpSessionSetLifetime {
+    /// The session.
+    pub session: SessionKey,
+    /// The new lifetime.
+    pub lifetime: SessionLifetime,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for OpSessionSetLifetime {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "OpSessionSetLifetime")?
+        OpSessionSetLifetime {
+            session: o.must("session", mut r)?,
+            lifetime: o.must("lifetime", mut r)?,
+            extra: o.odd(["session", "lifetime"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "session", x.session)
+        member(mut out, "lifetime", x.lifetime)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// What is in `Op.SessionSetProject`.
+@derive(Eq)
+pub struct OpSessionSetProject {
+    /// The session.
+    pub session: SessionKey,
+    /// The project.
+    pub project: Option<str> = .None,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for OpSessionSetProject {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "OpSessionSetProject")?
+        OpSessionSetProject {
+            session: o.must("session", mut r)?,
+            project: o.may("project", mut r)?,
+            extra: o.odd(["session", "project"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "session", x.session)
+        member(mut out, "project", x.project)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// What is in `Op.SessionMove`.
+@derive(Eq)
+pub struct OpSessionMove {
+    /// The session.
+    pub session: SessionKey,
+    /// The one it goes in front of; last if left out.
+    pub before: Option<SessionKey> = .None,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for OpSessionMove {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "OpSessionMove")?
+        OpSessionMove {
+            session: o.must("session", mut r)?,
+            before: o.may("before", mut r)?,
+            extra: o.odd(["session", "before"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "session", x.session)
+        member(mut out, "before", x.before)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// What is in `Op.SessionAccept`.
+@derive(Eq)
+pub struct OpSessionAccept {
+    /// The session.
+    pub session: SessionKey,
+    /// The revision the caller saw.
+    pub expected: Revision,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for OpSessionAccept {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "OpSessionAccept")?
+        OpSessionAccept {
+            session: o.must("session", mut r)?,
+            expected: o.must("expected", mut r)?,
+            extra: o.odd(["session", "expected"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "session", x.session)
+        member(mut out, "expected", x.expected)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// What is in `Op.TabOpen`.
+@derive(Eq)
+pub struct OpTabOpen {
+    /// The session.
+    pub session: SessionKey,
+    /// Where in its order; the end if left out.
+    pub index: Option<u16> = .None,
+    /// The tab.
+    pub tab: NewTab,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for OpTabOpen {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "OpTabOpen")?
+        OpTabOpen {
+            session: o.must("session", mut r)?,
+            index: o.may("index", mut r)?,
+            tab: o.must("tab", mut r)?,
+            extra: o.odd(["session", "index", "tab"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "session", x.session)
+        member(mut out, "index", x.index)
+        member(mut out, "tab", x.tab)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// What is in `Op.TabRename`.
+@derive(Eq)
+pub struct OpTabRename {
+    /// The tab.
+    pub tab: TabKey,
+    /// Its new name.
+    pub name: Option<str> = .None,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for OpTabRename {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "OpTabRename")?
+        OpTabRename {
+            tab: o.must("tab", mut r)?,
+            name: o.may("name", mut r)?,
+            extra: o.odd(["tab", "name"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "tab", x.tab)
+        member(mut out, "name", x.name)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// What is in `Op.TabLock`.
+@derive(Eq)
+pub struct OpTabLock {
+    /// The tab.
+    pub tab: TabKey,
+    /// Whether it is locked.
+    pub locked: bool,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for OpTabLock {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "OpTabLock")?
+        OpTabLock {
+            tab: o.must("tab", mut r)?,
+            locked: o.must("locked", mut r)?,
+            extra: o.odd(["tab", "locked"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "tab", x.tab)
+        member(mut out, "locked", x.locked)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// What is in `Op.TabMove`.
+@derive(Eq)
+pub struct OpTabMove {
+    /// The tab.
+    pub tab: TabKey,
+    /// The session.
+    pub to: SessionKey,
+    /// Where in its order.
+    pub index: u16,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for OpTabMove {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "OpTabMove")?
+        OpTabMove {
+            tab: o.must("tab", mut r)?,
+            to: o.must("to", mut r)?,
+            index: o.must("index", mut r)?,
+            extra: o.odd(["tab", "to", "index"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "tab", x.tab)
+        member(mut out, "to", x.to)
+        member(mut out, "index", x.index)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// What is in `Op.Open`.
+@derive(Eq)
+pub struct OpOpen {
+    /// The block.
+    pub block: NewBlock,
+    /// Where it goes.
+    pub at: PlaceAt,
+    /// The host it runs on; this one if left out.
+    pub on: Option<HostKey> = .None,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for OpOpen {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "OpOpen")?
+        OpOpen {
+            block: o.must("block", mut r)?,
+            at: o.must("at", mut r)?,
+            on: o.may("on", mut r)?,
+            extra: o.odd(["block", "at", "on"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "block", x.block)
+        member(mut out, "at", x.at)
+        member(mut out, "on", x.on)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// What is in `Op.Place`.
+@derive(Eq)
+pub struct OpPlace {
+    /// The block.
+    pub block: BlockKey,
+    /// Where it goes.
+    pub at: PlaceAt,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for OpPlace {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "OpPlace")?
+        OpPlace {
+            block: o.must("block", mut r)?,
+            at: o.must("at", mut r)?,
+            extra: o.odd(["block", "at"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "block", x.block)
+        member(mut out, "at", x.at)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// What is in `Op.Swap`.
+@derive(Eq)
+pub struct OpSwap {
+    /// One block.
+    pub a: BlockKey,
+    /// The other.
+    pub b: BlockKey,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for OpSwap {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "OpSwap")?
+        OpSwap {
+            a: o.must("a", mut r)?,
+            b: o.must("b", mut r)?,
+            extra: o.odd(["a", "b"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "a", x.a)
+        member(mut out, "b", x.b)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// What is in `Op.SetDivider`.
+@derive(Eq)
+pub struct OpSetDivider {
+    /// Two blocks on opposite sides of it, in either order.
+    pub between: (BlockKey, BlockKey),
+    /// The left or upper side's part.
+    pub share: Share,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for OpSetDivider {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "OpSetDivider")?
+        OpSetDivider {
+            between: o.must("between", mut r)?,
+            share: o.must("share", mut r)?,
+            extra: o.odd(["between", "share"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "between", x.between)
+        member(mut out, "share", x.share)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// What is in `Op.SetFront`.
+@derive(Eq)
+pub struct OpSetFront {
+    /// The block.
+    pub block: BlockKey,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for OpSetFront {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "OpSetFront")?
+        OpSetFront {
+            block: o.must("block", mut r)?,
+            extra: o.odd(["block"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "block", x.block)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// What is in `Op.BlockRename`.
+@derive(Eq)
+pub struct OpBlockRename {
+    /// The block.
+    pub block: BlockKey,
+    /// Its new name.
+    pub name: Option<str> = .None,
+    /// Name it apart from all others.
+    pub apart: Option<Apart> = .None,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for OpBlockRename {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "OpBlockRename")?
+        OpBlockRename {
+            block: o.must("block", mut r)?,
+            name: o.may("name", mut r)?,
+            apart: o.may("apart", mut r)?,
+            extra: o.odd(["block", "name", "apart"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "block", x.block)
+        member(mut out, "name", x.name)
+        member_if(mut out, "apart", x.apart)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// What is in `Op.BlockTag`.
+@derive(Eq)
+pub struct OpBlockTag {
+    /// The block.
+    pub block: BlockKey,
+    /// Tags to add. One already there stays.
+    pub add: Vec<TagName> = [],
+    /// Tags to take off. One that is not there is no change.
+    pub remove: Vec<TagName> = [],
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for OpBlockTag {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "OpBlockTag")?
+        OpBlockTag {
+            block: o.must("block", mut r)?,
+            add: sorted(o.or("add", [], mut r)?),
+            remove: sorted(o.or("remove", [], mut r)?),
+            extra: o.odd(["block", "add", "remove"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "block", x.block)
+        if !x.add.is_empty() { member(mut out, "add", x.add) }
+        if !x.remove.is_empty() { member(mut out, "remove", x.remove) }
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// What is in `Op.BlockNotices`.
+@derive(Eq)
+pub struct OpBlockNotices {
+    /// The block.
+    pub block: BlockKey,
+    /// What is heard now.
+    pub notices: Notices,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for OpBlockNotices {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "OpBlockNotices")?
+        OpBlockNotices {
+            block: o.must("block", mut r)?,
+            notices: o.must("notices", mut r)?,
+            extra: o.odd(["block", "notices"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "block", x.block)
+        member(mut out, "notices", x.notices)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// What is in `Op.SetReach`.
+@derive(Eq)
+pub struct OpSetReach {
+    /// The block.
+    pub block: BlockKey,
+    /// The new reach.
+    pub reach: Reach,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for OpSetReach {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "OpSetReach")?
+        OpSetReach {
+            block: o.must("block", mut r)?,
+            reach: o.must("reach", mut r)?,
+            extra: o.odd(["block", "reach"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "block", x.block)
+        member(mut out, "reach", x.reach)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// What is in `Op.SetActsFor`.
+@derive(Eq)
+pub struct OpSetActsFor {
+    /// The block.
+    pub block: BlockKey,
+    /// Whose work it does now.
+    pub acts_for: Role,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for OpSetActsFor {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "OpSetActsFor")?
+        OpSetActsFor {
+            block: o.must("block", mut r)?,
+            acts_for: o.must("acts_for", mut r)?,
+            extra: o.odd(["block", "acts_for"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "block", x.block)
+        member(mut out, "acts_for", x.acts_for)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// What is in `Op.Rebind`.
+@derive(Eq)
+pub struct OpRebind {
+    /// The block.
+    pub block: BlockKey,
+    /// The block it now lives and dies with.
+    pub bound_to: Option<BlockKey> = .None,
+    /// The block it can now be seen running in.
+    pub runs_in: Option<BlockRef> = .None,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for OpRebind {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "OpRebind")?
+        OpRebind {
+            block: o.must("block", mut r)?,
+            bound_to: o.may("bound_to", mut r)?,
+            runs_in: o.may("runs_in", mut r)?,
+            extra: o.odd(["block", "bound_to", "runs_in"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "block", x.block)
+        member(mut out, "bound_to", x.bound_to)
+        member(mut out, "runs_in", x.runs_in)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// What is in `Op.Close`.
+@derive(Eq)
+pub struct OpClose {
+    /// What.
+    pub target: CloseTarget,
+    /// How long it can be undone. Zero closes at once.
+    pub undo_for_ms: u32,
+    /// Refuse unless nothing is running in it.
+    pub only_if_empty: bool,
+    /// Kill at once when it lands, instead of asking first and killing
+    /// after a grace period.
+    pub force: bool,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for OpClose {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "OpClose")?
+        OpClose {
+            target: o.must("target", mut r)?,
+            undo_for_ms: o.must("undo_for_ms", mut r)?,
+            only_if_empty: o.must("only_if_empty", mut r)?,
+            force: o.must("force", mut r)?,
+            extra: o.odd(["target", "undo_for_ms", "only_if_empty", "force"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "target", x.target)
+        member(mut out, "undo_for_ms", x.undo_for_ms)
+        member(mut out, "only_if_empty", x.only_if_empty)
+        member(mut out, "force", x.force)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}

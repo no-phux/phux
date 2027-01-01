@@ -1,0 +1,215 @@
+/// The main loop: one thread that owns the host and every connection. Each round a connection is read
+/// once, heard for a few messages and written once, so none of them can hold up another.
+namespace phuxd
+
+/// Whose a descriptor in the poll is, or what woke it.
+@derive(Copy, Eq, Show)
+pub enum Whose {
+    Door,
+    Signal,
+    /// A task has finished something that would have held up the loop, such as a write of the store.
+    Work,
+    /// The connection with this number.
+    Conn(u64),
+    /// A descriptor that the creators watch, such as a terminal, by the number that they gave it.
+    Maker(u64),
+}
+
+priv const KIND_BITS: u64 = 56
+
+pub fn Whose.token(w: Whose) -> std.sys.Token {
+    let (kind, n): (u64, u64) = match w { .Door => (0, 0), .Signal => (1, 0), .Work => (2, 0), .Conn(n) => (3, n), .Maker(n) => (4, n) }
+    std.sys.Token { raw: (kind << KIND_BITS) | n }
+}
+
+pub fn Whose.of(t: std.sys.Token) -> Whose {
+    let n = t.raw & ((1 << KIND_BITS) - 1)
+    match t.raw >> KIND_BITS { 0 => .Door, 1 => .Signal, 2 => .Work, 3 => .Conn(n), _ => .Maker(n) }
+}
+
+/// More than any person has. The rest hear why not.
+priv const MOST_CONNS: u64 = 512
+/// Out of descriptors, most likely. It passes.
+priv const DOOR_AGAIN_NS: u64 = 100000000
+
+bundle Io = { std.os.Libc, std.sys.Poll, std.sys.Signals, std.sys.Clock, std.sys.Stdio, std.sys.Fs }
+
+priv linear struct Loop {
+    poll: std.sys.Poller,
+    /// A task gets a share of it, and wakes the loop when its work is done.
+    waker: std.sys.Waker,
+    door: std.os.Fd,
+    conns: Vec<Conn>,
+    next: u64,
+    /// The door is not watched until then: letting somebody in failed.
+    shut_until: Option<u64>,
+    /// Since when nobody is connected.
+    alone_since: Option<u64>,
+    /// Set while the server ends: nobody else comes in, and everybody hears why.
+    ends: Option<u64>,
+}
+
+priv fn interest(w: Wants) -> std.sys.Interest {
+    match w {
+        .Read => std.sys.Interest.of(.Readable),
+        .Write => std.sys.Interest.of(.Writable),
+        .Both => std.sys.Interest.of(.Readable).with(.Writable),
+    }
+}
+
+/// Serves who comes to `door` until a signal ends it, or nobody was there for `alone_ns`.
+pub fn serve(mut host: Host, move door: std.os.Fd, signals: std.sys.SignalWatcher, alone_ns: Option<u64>) needs { Io } fails { std.sys.IoError } {
+    let poll = match try std.sys.Poll.open() {
+        .Ok(p) => p,
+        .Err(why) => { std.os.close_quiet(move door); fail why },
+    }
+    let waker = match try std.sys.Poller.waker(mut poll, Whose.Work.token()) {
+        .Ok(w) => w,
+        .Err(why) => { std.sys.Poll.close(mut poll) ?? {}; std.os.close_quiet(move door); fail why },
+    }
+    let l = Loop { poll, waker, door, conns: [], next: 1, shut_until: .None, alone_since: .Some(std.sys.Clock.now()), ends: .None }
+    let end = try l.rounds(mut host, signals, alone_ns)
+    l.close()
+    move end?
+}
+
+priv fn Loop.rounds(mut l: Loop, mut host: Host, signals: std.sys.SignalWatcher, alone_ns: Option<u64>) needs { Io } fails { std.sys.IoError } {
+    let read = std.sys.Interest.of(.Readable)
+    std.sys.Poll.register_fd(mut l.poll, l.door.borrow(), Whose.Door.token(), read)?
+    if std.sys.Signals.poll_fd(signals) is .Some(fd) { std.sys.Poll.register_fd(mut l.poll, fd, Whose.Signal.token(), read)? }
+    let ready: Vec<std.sys.PollEvent> = []
+    loop {
+        let now = std.sys.Clock.now()
+        l.settle(mut host, now)?
+        let end = l.end_at(alone_ns)
+        if end is .Some(t) { if now >= t { return } }
+        if l.ends is .Some(_) { if l.conns.is_empty() { return } }
+        let _ = std.sys.Poll.wait(mut l.poll, mut ready, l.wait(now, end))?
+        now = std.sys.Clock.now()
+        for e in ready { l.take(e, mut host, signals, now)? }
+        for i in 0..l.conns.len() { l.conns[i].hear(mut host, now) }
+    }
+}
+
+/// When the server ends if nobody does anything.
+priv fn Loop.end_at(l: Loop, alone_ns: Option<u64>) -> Option<u64> {
+    if l.ends is .Some(_) { return l.ends }
+    let .Some(since) = l.alone_since else { return .None }
+    let .Some(most) = alone_ns else { return .None }
+    .Some(since + most)
+}
+
+priv fn Loop.take(mut l: Loop, e: std.sys.PollEvent, mut host: Host, signals: std.sys.SignalWatcher, now: u64) needs { Io } fails { std.sys.IoError } {
+    match Whose.of(e.token) {
+        .Signal => if told_to_end(signals)? && l.ends is .None { l.part_all(mut host, now)? },
+        .Door => if l.ends is .None { l.let_in(now)? },
+        .Conn(id) => if (l.conns.find_index { c => c.id == id }) is .Some(i) {
+            if e.readable || e.hangup || e.error { l.conns[i].read(now) }
+        },
+        // Nothing is given to a task yet, and no creator watches anything.
+        .Work | .Maker(_) => {},
+    }
+}
+
+/// A hangup asks for the config to be read again, and there is none yet.
+priv fn told_to_end(signals: std.sys.SignalWatcher) -> bool needs { Io } fails { std.sys.IoError } {
+    let end = false
+    while std.sys.Signals.try_recv(signals)? is .Some(s) { end = end || !(s is .Hup) }
+    end
+}
+
+/// Nobody else comes in, and everybody hears why it ends.
+priv fn Loop.part_all(mut l: Loop, mut host: Host, now: u64) needs { Io } fails { std.sys.IoError } {
+    l.ends = .Some(now + LAST_NS)
+    if l.shut_until is .None { std.sys.Poll.deregister_fd(mut l.poll, l.door.borrow())? }
+    l.shut_until = .None
+    host.parts()
+    l.say_all(mut host)
+    for i in 0..l.conns.len() { l.conns[i].leaves(now) }
+}
+
+/// Writes what there is, drops who is gone, and tells the poll what each waits for.
+priv fn Loop.settle(mut l: Loop, mut host: Host, now: u64) needs { Io } fails { std.sys.IoError } {
+    let i: u64 = 0
+    while i < l.conns.len() {
+        let late = if l.conns[i].until() is .Some(t) { now >= t } else { false }
+        if l.conns[i].gone || late || l.conns[i].stage is .Leaves { .. } {
+            if l.conns[i].client is .Some(id) { host.leave(id) }
+            l.conns[i].client = .None
+        }
+        if l.conns[i].gone || late {
+            let c = l.conns.remove(i) ?? { continue }
+            std.sys.Poll.deregister_fd(mut l.poll, c.fd.borrow()) ?? {}
+            c.close()
+            continue
+        }
+        i += 1
+    }
+    l.say_all(mut host)
+    for n in 0..l.conns.len() {
+        l.conns[n].write()
+        let wants = l.conns[n].wants()
+        if wants != l.conns[n].asks {
+            l.conns[n].asks = wants
+            std.sys.Poll.modify_fd(mut l.poll, l.conns[n].fd.borrow(), Whose.Conn(l.conns[n].id).token(), interest(wants))?
+        }
+    }
+    if l.shut_until is .Some(t) { if now >= t {
+        std.sys.Poll.register_fd(mut l.poll, l.door.borrow(), Whose.Door.token(), std.sys.Interest.of(.Readable))?
+        l.shut_until = .None
+    } }
+    let there = host.clients.len() > 0
+    if there { l.alone_since = .None } else if l.alone_since is .None { l.alone_since = .Some(now) }
+}
+
+/// Hands each connection what the host has for its client.
+priv fn Loop.say_all(mut l: Loop, mut host: Host) {
+    for i in 0..l.conns.len() { if l.conns[i].client is .Some(id) { if !host.take_out(id, mut l.conns[i].tx) { l.conns[i].gone = true } } }
+}
+
+/// How long nothing has to be done if nothing happens.
+priv fn Loop.wait(l: Loop, now: u64, other: Option<u64>) -> Option<u64> {
+    let at = other
+    if l.shut_until is .Some(t) { at = .Some(std.num.min(at ?? t, t)) }
+    for c in l.conns {
+        if c.gone || c.has_more() { return .Some(0) }
+        if c.until() is .Some(t) { at = .Some(std.num.min(at ?? t, t)) }
+    }
+    if at is .Some(t) { .Some(if t > now { t - now } else { 0 }) } else { .None }
+}
+
+/// Lets in who is at the door, if it is this user. The kernel says who it is.
+priv fn Loop.let_in(mut l: Loop, now: u64) needs { Io } fails { std.sys.IoError } {
+    for _ in 0..AT_ONCE {
+        match try std.os.accept_nonblocking(l.door) {
+            .Ok(fd) => {
+                let peer = try std.os.unix_peer(fd)
+                let pid: Option<i32> = .None
+                let ours = false
+                if peer is .Ok(p) { ours = std.os.current_euid() == Option.Some(p.uid()); pid = p.pid() }
+                if !ours { std.os.close_quiet(move fd); continue }
+                let c = Conn.new(l.next, move fd, pid, now)
+                l.next += 1
+                if l.conns.len() >= MOST_CONNS { part(mut c.tx, .Some("too many connections")); c.leaves(now) }
+                if (try std.sys.Poll.register_fd(mut l.poll, c.fd.borrow(), Whose.Conn(c.id).token(), interest(.Read))).is_err() { c.gone = true }
+                l.conns.push(move c)
+            },
+            .Err(e) => {
+                if e.code != std.os.EAGAIN && e.code != std.os.ECONNABORTED {
+                    // Who waits there would wake the loop without end.
+                    std.sys.Poll.deregister_fd(mut l.poll, l.door.borrow())?
+                    l.shut_until = .Some(now + DOOR_AGAIN_NS)
+                }
+                return
+            },
+        }
+    }
+}
+
+priv fn Loop.close(move l: Loop) needs { Io } {
+    let Loop { poll, waker, door, conns, next: _, shut_until: _, alone_since: _, ends: _ } = move l
+    for c in move conns { c.close() }
+    waker.release()
+    std.sys.Poll.close(mut poll) ?? {}
+    std.os.close_quiet(move door)
+}

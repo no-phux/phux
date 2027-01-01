@@ -183,7 +183,9 @@ impl<T: JsonSchema> JsonSchema for Kept<T> {
     }
 
     fn json_schema(generator: &mut SchemaGenerator) -> Schema {
-        generator.subschema_for::<T>()
+        let mut known = generator.subschema_for::<T>();
+        known.insert("x-kept".to_owned(), Value::Bool(true));
+        known
     }
 }
 

@@ -196,10 +196,56 @@
     "Protocol 2.0, unfinished: no released phux speaks it. docs/spec/wire-schema.json is the protocol in use.",
     "Generated from crates/phux-protocol/src/v2 by `PHUX_UPDATE_WIRE_SCHEMA=1 cargo test -p phux-wire-fixtures --test v2 schema`. A test fails when the two differ.",
     "A frame is `length: u32 || type byte || fields`. A field is `id: varint || 4 || length: varint || value`, in any order. A field a reader does not know is skipped. All numbers are big-endian.",
-    "`types` says how each value is written, `choices` lists the one-byte ones, and `records` holds the JSON Schema of the rest. A record keeps fields and choices its reader does not know; a request (Op, Subscription, DataAt, Target, Looked) that holds one is refused, unless it is in a part that is stored as it is: a split, or whom a block acts for. `record_limits` is the most bytes each may have as text.",
+    "`types` says how each value is written, `choices` lists the one-byte ones, and `records` holds the JSON Schema of the rest. A record keeps fields and choices its reader does not know; a request (one of `requests`) that holds one is refused, unless it is in a part that is stored as it is: a split, or whom a block acts for. `record_limits` is the most bytes each may have as text.",
+    "`rust` is what the Rust code calls a message, or holds a field in. `x-order` is how the fields of a record are written, and `x-left-out` names those that are not written while they are absent or have their default. What is `x-open` may be a choice nobody knows, and what is `x-kept` keeps fields nobody knows.",
     "The first five fields of HELLO, all of PING, PONG, DETACH and DETACHED, and the first three of ERROR are what 1.x sends.",
     "`formats` are bytes that this protocol only carries: the ones a client of a terminal reads and writes. A creator may have others."
   ],
+  "detach_reasons": {
+    "AuthenticationFailed": 5,
+    "AuthorizationExpired": 7,
+    "AuthorizationRevoked": 6,
+    "InternalError": 255,
+    "ProtocolError": 4,
+    "Replaced": 3,
+    "Requested": 0,
+    "Restarting": 8,
+    "ServerShutdown": 1,
+    "SessionKilled": 2
+  },
+  "error_codes": {
+    "AlreadyAttached": 101,
+    "CanonicalLimitExceeded": 206,
+    "ClientNotFound": 105,
+    "CodecUnavailable": 6,
+    "FrameTooLarge": 4,
+    "IncarnationChanged": 213,
+    "InputDeliveryUnknown": 205,
+    "InputLeaseHeld": 204,
+    "InputNotWritten": 207,
+    "InternalError": 65535,
+    "InvalidCommand": 200,
+    "MalformedMessage": 3,
+    "NotAttached": 100,
+    "NotFound": 214,
+    "NotProducer": 209,
+    "Overflow": 211,
+    "PermissionDenied": 201,
+    "PreconditionFailed": 212,
+    "RecordInvalid": 210,
+    "ResourceExhausted": 202,
+    "SatelliteUnreachable": 107,
+    "SessionNotFound": 102,
+    "TerminalNotFound": 104,
+    "Unavailable": 215,
+    "UnknownMessageType": 2,
+    "UnsafePaste": 203,
+    "Unsupported": 7,
+    "UnsupportedSatelliteRoute": 106,
+    "VersionIncompatible": 1,
+    "WindowNotFound": 103,
+    "WrongResourceKind": 208
+  },
   "formats": {
     "terminal.colors/1": {
       "doc": [
@@ -468,6 +514,7 @@
           "id": 1,
           "name": "client_name",
           "required": true,
+          "rust": "String",
           "type": "text"
         },
         {
@@ -475,6 +522,7 @@
           "id": 2,
           "name": "major",
           "required": true,
+          "rust": "u16",
           "type": "u16"
         },
         {
@@ -482,6 +530,7 @@
           "id": 3,
           "name": "minor",
           "required": true,
+          "rust": "u16",
           "type": "u16"
         },
         {
@@ -489,6 +538,7 @@
           "id": 4,
           "name": "patch",
           "required": true,
+          "rust": "u16",
           "type": "u16"
         },
         {
@@ -496,6 +546,7 @@
           "id": 5,
           "name": "legacy",
           "required": true,
+          "rust": "Data",
           "type": "data"
         },
         {
@@ -503,6 +554,7 @@
           "id": 6,
           "name": "compression",
           "required": false,
+          "rust": "Option<CompressionSet>",
           "type": "u8"
         },
         {
@@ -510,6 +562,7 @@
           "id": 9,
           "name": "ssh_origin",
           "required": false,
+          "rust": "Option<Data>",
           "type": "data"
         },
         {
@@ -517,6 +570,7 @@
           "id": 10,
           "name": "quic_streams",
           "required": false,
+          "rust": "Option<bool>",
           "type": "flag"
         },
         {
@@ -524,6 +578,7 @@
           "id": 12,
           "name": "platform",
           "required": false,
+          "rust": "Option<String>",
           "type": "text"
         },
         {
@@ -531,6 +586,7 @@
           "id": 16,
           "name": "typed_resume",
           "required": false,
+          "rust": "Option<TypedToken>",
           "type": "key"
         },
         {
@@ -538,6 +594,7 @@
           "id": 17,
           "name": "shared",
           "required": false,
+          "rust": "Option<bool>",
           "type": "flag"
         },
         {
@@ -545,6 +602,7 @@
           "id": 18,
           "name": "features",
           "required": false,
+          "rust": "Option<Vec<String>>",
           "type": "list"
         },
         {
@@ -552,6 +610,7 @@
           "id": 19,
           "name": "max_chunk_bytes",
           "required": false,
+          "rust": "Option<u32>",
           "type": "u32"
         },
         {
@@ -559,6 +618,7 @@
           "id": 20,
           "name": "only_looks",
           "required": false,
+          "rust": "Option<bool>",
           "type": "flag"
         },
         {
@@ -566,11 +626,13 @@
           "id": 21,
           "name": "within",
           "required": false,
+          "rust": "Option<Vec<String>>",
           "type": "list"
         }
       ],
       "from": "client",
       "name": "HELLO",
+      "rust": "Hello",
       "type_byte": "0x01"
     },
     {
@@ -579,6 +641,7 @@
       "fields": [],
       "from": "client",
       "name": "DETACH",
+      "rust": "Detach",
       "type_byte": "0x03"
     },
     {
@@ -589,6 +652,7 @@
           "id": 4,
           "name": "generation",
           "required": true,
+          "rust": "CreatorGeneration",
           "type": "u64"
         },
         {
@@ -596,6 +660,7 @@
           "id": 5,
           "name": "block",
           "required": true,
+          "rust": "BlockKey",
           "type": "key"
         },
         {
@@ -603,6 +668,7 @@
           "id": 6,
           "name": "run",
           "required": true,
+          "rust": "RunId",
           "type": "u64"
         },
         {
@@ -610,6 +676,7 @@
           "id": 7,
           "name": "name",
           "required": true,
+          "rust": "String",
           "type": "text"
         },
         {
@@ -617,11 +684,13 @@
           "id": 8,
           "name": "body",
           "required": false,
+          "rust": "Option<Opaque>",
           "type": "opaque"
         }
       ],
       "from": "creator",
       "name": "BLOCK_EVENT",
+      "rust": "Reported",
       "type_byte": "0x32"
     },
     {
@@ -632,6 +701,7 @@
           "id": 4,
           "name": "generation",
           "required": true,
+          "rust": "CreatorGeneration",
           "type": "u64"
         },
         {
@@ -639,6 +709,7 @@
           "id": 5,
           "name": "block",
           "required": true,
+          "rust": "BlockKey",
           "type": "key"
         },
         {
@@ -646,6 +717,7 @@
           "id": 6,
           "name": "run",
           "required": true,
+          "rust": "RunId",
           "type": "u64"
         },
         {
@@ -653,11 +725,13 @@
           "id": 7,
           "name": "ask",
           "required": true,
+          "rust": "Box<Ask>",
           "type": "Ask"
         }
       ],
       "from": "creator",
       "name": "BLOCK_ASK",
+      "rust": "Asked",
       "type_byte": "0x33"
     },
     {
@@ -668,6 +742,7 @@
           "id": 4,
           "name": "generation",
           "required": true,
+          "rust": "CreatorGeneration",
           "type": "u64"
         },
         {
@@ -675,6 +750,7 @@
           "id": 5,
           "name": "block",
           "required": true,
+          "rust": "BlockKey",
           "type": "key"
         },
         {
@@ -682,6 +758,7 @@
           "id": 6,
           "name": "run",
           "required": true,
+          "rust": "RunId",
           "type": "u64"
         },
         {
@@ -689,11 +766,13 @@
           "id": 7,
           "name": "ask",
           "required": true,
+          "rust": "AskId",
           "type": "text"
         }
       ],
       "from": "creator",
       "name": "BLOCK_UNASK",
+      "rust": "Unasked",
       "type_byte": "0x34"
     },
     {
@@ -704,6 +783,7 @@
           "id": 4,
           "name": "generation",
           "required": true,
+          "rust": "CreatorGeneration",
           "type": "u64"
         },
         {
@@ -711,6 +791,7 @@
           "id": 5,
           "name": "block",
           "required": true,
+          "rust": "BlockKey",
           "type": "key"
         },
         {
@@ -718,6 +799,7 @@
           "id": 6,
           "name": "run",
           "required": true,
+          "rust": "RunId",
           "type": "u64"
         },
         {
@@ -725,6 +807,7 @@
           "id": 7,
           "name": "ask",
           "required": true,
+          "rust": "AskId",
           "type": "text"
         },
         {
@@ -732,6 +815,7 @@
           "id": 8,
           "name": "operation",
           "required": true,
+          "rust": "OperationId",
           "type": "key"
         },
         {
@@ -739,6 +823,7 @@
           "id": 9,
           "name": "verdict",
           "required": true,
+          "rust": "Verdict",
           "type": "Verdict"
         },
         {
@@ -746,11 +831,13 @@
           "id": 10,
           "name": "why",
           "required": false,
+          "rust": "Option<String>",
           "type": "text"
         }
       ],
       "from": "creator",
       "name": "ANSWER_TAKEN",
+      "rust": "AnswerTaken",
       "type_byte": "0x35"
     },
     {
@@ -761,6 +848,7 @@
           "id": 1,
           "name": "request_id",
           "required": true,
+          "rust": "u32",
           "type": "u32"
         },
         {
@@ -768,6 +856,7 @@
           "id": 4,
           "name": "generation",
           "required": true,
+          "rust": "CreatorGeneration",
           "type": "u64"
         },
         {
@@ -775,11 +864,13 @@
           "id": 7,
           "name": "state",
           "required": false,
+          "rust": "Option<Opaque>",
           "type": "opaque"
         }
       ],
       "from": "creator",
       "name": "BLOCK_SAVED",
+      "rust": "Saved",
       "type_byte": "0x36"
     },
     {
@@ -790,6 +881,7 @@
           "id": 4,
           "name": "generation",
           "required": true,
+          "rust": "CreatorGeneration",
           "type": "u64"
         },
         {
@@ -797,6 +889,7 @@
           "id": 5,
           "name": "block",
           "required": true,
+          "rust": "BlockKey",
           "type": "key"
         },
         {
@@ -804,6 +897,7 @@
           "id": 6,
           "name": "run",
           "required": true,
+          "rust": "RunId",
           "type": "u64"
         },
         {
@@ -811,11 +905,13 @@
           "id": 7,
           "name": "outcome",
           "required": true,
+          "rust": "Box<Open<Outcome>>",
           "type": "Outcome"
         }
       ],
       "from": "creator",
       "name": "BLOCK_ENDED",
+      "rust": "Ended",
       "type_byte": "0x37"
     },
     {
@@ -826,6 +922,7 @@
           "id": 1,
           "name": "request_id",
           "required": true,
+          "rust": "u32",
           "type": "u32"
         },
         {
@@ -833,6 +930,7 @@
           "id": 4,
           "name": "generation",
           "required": true,
+          "rust": "CreatorGeneration",
           "type": "u64"
         },
         {
@@ -840,6 +938,7 @@
           "id": 7,
           "name": "options",
           "required": true,
+          "rust": "Opaque",
           "type": "opaque"
         },
         {
@@ -847,6 +946,7 @@
           "id": 8,
           "name": "summary",
           "required": true,
+          "rust": "Box<StartSummary>",
           "type": "StartSummary"
         },
         {
@@ -854,11 +954,13 @@
           "id": 9,
           "name": "needs_owner",
           "required": true,
+          "rust": "bool",
           "type": "flag"
         }
       ],
       "from": "creator",
       "name": "START_REVIEW",
+      "rust": "Reviewed",
       "type_byte": "0x38"
     },
     {
@@ -869,6 +971,7 @@
           "id": 4,
           "name": "generation",
           "required": true,
+          "rust": "CreatorGeneration",
           "type": "u64"
         },
         {
@@ -876,6 +979,7 @@
           "id": 5,
           "name": "block",
           "required": true,
+          "rust": "BlockKey",
           "type": "key"
         },
         {
@@ -883,6 +987,7 @@
           "id": 6,
           "name": "run",
           "required": true,
+          "rust": "RunId",
           "type": "u64"
         },
         {
@@ -890,6 +995,7 @@
           "id": 7,
           "name": "bound_to",
           "required": false,
+          "rust": "Option<BlockKey>",
           "type": "key"
         },
         {
@@ -897,11 +1003,13 @@
           "id": 8,
           "name": "runs_in",
           "required": false,
+          "rust": "Option<BlockRef>",
           "type": "block"
         }
       ],
       "from": "creator",
       "name": "BLOCK_REBIND",
+      "rust": "Rebind",
       "type_byte": "0x39"
     },
     {
@@ -912,6 +1020,7 @@
           "id": 1,
           "name": "request_id",
           "required": true,
+          "rust": "u32",
           "type": "u32"
         },
         {
@@ -919,6 +1028,7 @@
           "id": 4,
           "name": "generation",
           "required": true,
+          "rust": "CreatorGeneration",
           "type": "u64"
         },
         {
@@ -926,6 +1036,7 @@
           "id": 7,
           "name": "failure",
           "required": true,
+          "rust": "Failure",
           "type": "Failure"
         },
         {
@@ -933,11 +1044,13 @@
           "id": 8,
           "name": "why",
           "required": true,
+          "rust": "String",
           "type": "text"
         }
       ],
       "from": "creator",
       "name": "REQUEST_FAILED",
+      "rust": "RequestFailed",
       "type_byte": "0x3a"
     },
     {
@@ -948,6 +1061,7 @@
           "id": 1,
           "name": "request_id",
           "required": false,
+          "rust": "Option<u32>",
           "type": "u32"
         },
         {
@@ -955,11 +1069,13 @@
           "id": 7,
           "name": "what",
           "required": true,
+          "rust": "String",
           "type": "text"
         }
       ],
       "from": "creator",
       "name": "UNSUPPORTED",
+      "rust": "NotKnown",
       "type_byte": "0x3b"
     },
     {
@@ -970,6 +1086,7 @@
           "id": 4,
           "name": "generation",
           "required": true,
+          "rust": "CreatorGeneration",
           "type": "u64"
         },
         {
@@ -977,6 +1094,7 @@
           "id": 5,
           "name": "block",
           "required": true,
+          "rust": "BlockKey",
           "type": "key"
         },
         {
@@ -984,11 +1102,13 @@
           "id": 6,
           "name": "run",
           "required": true,
+          "rust": "RunId",
           "type": "u64"
         }
       ],
       "from": "creator",
       "name": "BLOCK_LOST",
+      "rust": "Lost",
       "type_byte": "0x3c"
     },
     {
@@ -999,6 +1119,7 @@
           "id": 4,
           "name": "generation",
           "required": true,
+          "rust": "CreatorGeneration",
           "type": "u64"
         },
         {
@@ -1006,6 +1127,7 @@
           "id": 5,
           "name": "block",
           "required": true,
+          "rust": "BlockKey",
           "type": "key"
         },
         {
@@ -1013,6 +1135,7 @@
           "id": 6,
           "name": "run",
           "required": true,
+          "rust": "RunId",
           "type": "u64"
         },
         {
@@ -1020,11 +1143,13 @@
           "id": 7,
           "name": "state",
           "required": true,
+          "rust": "Opaque",
           "type": "opaque"
         }
       ],
       "from": "creator",
       "name": "BLOCK_KEEP",
+      "rust": "Keep",
       "type_byte": "0x3d"
     },
     {
@@ -1035,6 +1160,7 @@
           "id": 4,
           "name": "generation",
           "required": true,
+          "rust": "CreatorGeneration",
           "type": "u64"
         },
         {
@@ -1042,6 +1168,7 @@
           "id": 7,
           "name": "external",
           "required": true,
+          "rust": "ExternalId",
           "type": "text"
         },
         {
@@ -1049,11 +1176,13 @@
           "id": 8,
           "name": "why",
           "required": true,
+          "rust": "Box<Open<Withdrawn>>",
           "type": "Withdrawn"
         }
       ],
       "from": "creator",
       "name": "BLOCK_WITHDRAW_EXTERNAL",
+      "rust": "WithdrawExternal",
       "type_byte": "0x3e"
     },
     {
@@ -1065,6 +1194,7 @@
           "id": 1,
           "name": "request_id",
           "required": true,
+          "rust": "u32",
           "type": "u32"
         },
         {
@@ -1072,6 +1202,7 @@
           "id": 7,
           "name": "declaration",
           "required": true,
+          "rust": "Written<Declaration>",
           "type": "Declaration"
         },
         {
@@ -1079,11 +1210,13 @@
           "id": 8,
           "name": "proof",
           "required": false,
+          "rust": "Option<Secret>",
           "type": "secret"
         }
       ],
       "from": "creator",
       "name": "CREATOR_REGISTER",
+      "rust": "Register",
       "type_byte": "0x42"
     },
     {
@@ -1095,6 +1228,7 @@
           "id": 4,
           "name": "generation",
           "required": true,
+          "rust": "CreatorGeneration",
           "type": "u64"
         },
         {
@@ -1102,6 +1236,7 @@
           "id": 5,
           "name": "block",
           "required": true,
+          "rust": "BlockKey",
           "type": "key"
         },
         {
@@ -1109,6 +1244,7 @@
           "id": 6,
           "name": "run",
           "required": true,
+          "rust": "RunId",
           "type": "u64"
         },
         {
@@ -1116,11 +1252,13 @@
           "id": 7,
           "name": "proc",
           "required": false,
+          "rust": "Option<Box<Kept<ProcIdentity>>>",
           "type": "ProcIdentity"
         }
       ],
       "from": "creator",
       "name": "RUN_RESUMED",
+      "rust": "RunResumed",
       "type_byte": "0x43"
     },
     {
@@ -1131,11 +1269,13 @@
           "id": 4,
           "name": "generation",
           "required": true,
+          "rust": "CreatorGeneration",
           "type": "u64"
         }
       ],
       "from": "creator",
       "name": "LIST_DONE",
+      "rust": "ListDone",
       "type_byte": "0x44"
     },
     {
@@ -1146,6 +1286,7 @@
           "id": 4,
           "name": "generation",
           "required": true,
+          "rust": "CreatorGeneration",
           "type": "u64"
         },
         {
@@ -1153,6 +1294,7 @@
           "id": 5,
           "name": "block",
           "required": true,
+          "rust": "BlockKey",
           "type": "key"
         },
         {
@@ -1160,6 +1302,7 @@
           "id": 6,
           "name": "run",
           "required": true,
+          "rust": "RunId",
           "type": "u64"
         },
         {
@@ -1167,11 +1310,13 @@
           "id": 7,
           "name": "proc",
           "required": false,
+          "rust": "Option<Box<Kept<ProcIdentity>>>",
           "type": "ProcIdentity"
         }
       ],
       "from": "creator",
       "name": "BLOCK_STARTED",
+      "rust": "Started",
       "type_byte": "0x45"
     },
     {
@@ -1182,6 +1327,7 @@
           "id": 4,
           "name": "generation",
           "required": true,
+          "rust": "CreatorGeneration",
           "type": "u64"
         },
         {
@@ -1189,6 +1335,7 @@
           "id": 5,
           "name": "block",
           "required": true,
+          "rust": "BlockKey",
           "type": "key"
         },
         {
@@ -1196,6 +1343,7 @@
           "id": 6,
           "name": "run",
           "required": true,
+          "rust": "RunId",
           "type": "u64"
         },
         {
@@ -1203,6 +1351,7 @@
           "id": 7,
           "name": "stage",
           "required": true,
+          "rust": "String",
           "type": "text"
         },
         {
@@ -1210,6 +1359,7 @@
           "id": 8,
           "name": "errno",
           "required": false,
+          "rust": "Option<i32>",
           "type": "i32"
         },
         {
@@ -1217,11 +1367,13 @@
           "id": 9,
           "name": "message",
           "required": true,
+          "rust": "String",
           "type": "text"
         }
       ],
       "from": "creator",
       "name": "BLOCK_FAILED",
+      "rust": "StartFailed",
       "type_byte": "0x46"
     },
     {
@@ -1233,6 +1385,7 @@
           "id": 1,
           "name": "request_id",
           "required": true,
+          "rust": "u32",
           "type": "u32"
         },
         {
@@ -1240,6 +1393,7 @@
           "id": 4,
           "name": "generation",
           "required": true,
+          "rust": "CreatorGeneration",
           "type": "u64"
         },
         {
@@ -1247,11 +1401,13 @@
           "id": 7,
           "name": "what",
           "required": true,
+          "rust": "Box<Announce>",
           "type": "Announce"
         }
       ],
       "from": "creator",
       "name": "BLOCK_ANNOUNCE",
+      "rust": "AnnounceBlock",
       "type_byte": "0x47"
     },
     {
@@ -1262,6 +1418,7 @@
           "id": 4,
           "name": "generation",
           "required": true,
+          "rust": "CreatorGeneration",
           "type": "u64"
         },
         {
@@ -1269,6 +1426,7 @@
           "id": 5,
           "name": "block",
           "required": true,
+          "rust": "BlockKey",
           "type": "key"
         },
         {
@@ -1276,6 +1434,7 @@
           "id": 6,
           "name": "run",
           "required": true,
+          "rust": "RunId",
           "type": "u64"
         },
         {
@@ -1283,11 +1442,13 @@
           "id": 7,
           "name": "why",
           "required": true,
+          "rust": "Box<Open<Withdrawn>>",
           "type": "Withdrawn"
         }
       ],
       "from": "creator",
       "name": "BLOCK_WITHDRAW",
+      "rust": "Withdraw",
       "type_byte": "0x48"
     },
     {
@@ -1298,6 +1459,7 @@
           "id": 4,
           "name": "generation",
           "required": true,
+          "rust": "CreatorGeneration",
           "type": "u64"
         },
         {
@@ -1305,6 +1467,7 @@
           "id": 5,
           "name": "block",
           "required": true,
+          "rust": "BlockKey",
           "type": "key"
         },
         {
@@ -1312,6 +1475,7 @@
           "id": 6,
           "name": "run",
           "required": true,
+          "rust": "RunId",
           "type": "u64"
         },
         {
@@ -1319,6 +1483,7 @@
           "id": 7,
           "name": "operation",
           "required": true,
+          "rust": "OperationId",
           "type": "key"
         },
         {
@@ -1326,6 +1491,7 @@
           "id": 8,
           "name": "verdict",
           "required": true,
+          "rust": "InputVerdict",
           "type": "InputVerdict"
         },
         {
@@ -1333,11 +1499,13 @@
           "id": 9,
           "name": "why",
           "required": false,
+          "rust": "Option<String>",
           "type": "text"
         }
       ],
       "from": "creator",
       "name": "INPUT_TAKEN",
+      "rust": "InputTaken",
       "type_byte": "0x49"
     },
     {
@@ -1348,6 +1516,7 @@
           "id": 1,
           "name": "request_id",
           "required": true,
+          "rust": "u32",
           "type": "u32"
         },
         {
@@ -1355,6 +1524,7 @@
           "id": 4,
           "name": "generation",
           "required": true,
+          "rust": "CreatorGeneration",
           "type": "u64"
         },
         {
@@ -1362,11 +1532,13 @@
           "id": 7,
           "name": "result",
           "required": true,
+          "rust": "Opaque",
           "type": "opaque"
         }
       ],
       "from": "creator",
       "name": "BLOCK_RESULT",
+      "rust": "MethodResult",
       "type_byte": "0x4a"
     },
     {
@@ -1377,6 +1549,7 @@
           "id": 1,
           "name": "request_id",
           "required": false,
+          "rust": "Option<u32>",
           "type": "u32"
         },
         {
@@ -1384,6 +1557,7 @@
           "id": 4,
           "name": "generation",
           "required": true,
+          "rust": "CreatorGeneration",
           "type": "u64"
         },
         {
@@ -1391,6 +1565,7 @@
           "id": 5,
           "name": "block",
           "required": true,
+          "rust": "BlockKey",
           "type": "key"
         },
         {
@@ -1398,6 +1573,7 @@
           "id": 6,
           "name": "run",
           "required": true,
+          "rust": "RunId",
           "type": "u64"
         },
         {
@@ -1405,6 +1581,7 @@
           "id": 7,
           "name": "output",
           "required": true,
+          "rust": "Text",
           "type": "text"
         },
         {
@@ -1412,6 +1589,7 @@
           "id": 8,
           "name": "format",
           "required": true,
+          "rust": "Text",
           "type": "text"
         },
         {
@@ -1419,6 +1597,7 @@
           "id": 9,
           "name": "after",
           "required": true,
+          "rust": "u64",
           "type": "u64"
         },
         {
@@ -1426,6 +1605,7 @@
           "id": 10,
           "name": "size",
           "required": false,
+          "rust": "Option<Size>",
           "type": "size"
         },
         {
@@ -1433,6 +1613,7 @@
           "id": 11,
           "name": "why",
           "required": false,
+          "rust": "Option<CutWhy>",
           "type": "CutWhy"
         },
         {
@@ -1440,6 +1621,7 @@
           "id": 12,
           "name": "bytes",
           "required": true,
+          "rust": "Data",
           "type": "data"
         },
         {
@@ -1447,6 +1629,7 @@
           "id": 13,
           "name": "more",
           "required": false,
+          "rust": "Option<bool>",
           "type": "flag"
         },
         {
@@ -1454,11 +1637,13 @@
           "id": 14,
           "name": "leaves_out",
           "required": false,
+          "rust": "Option<bool>",
           "type": "flag"
         }
       ],
       "from": "creator",
       "name": "BLOCK_CUT",
+      "rust": "Cut",
       "type_byte": "0x4b"
     },
     {
@@ -1469,6 +1654,7 @@
           "id": 4,
           "name": "generation",
           "required": true,
+          "rust": "CreatorGeneration",
           "type": "u64"
         },
         {
@@ -1476,6 +1662,7 @@
           "id": 5,
           "name": "block",
           "required": true,
+          "rust": "BlockKey",
           "type": "key"
         },
         {
@@ -1483,6 +1670,7 @@
           "id": 6,
           "name": "run",
           "required": true,
+          "rust": "RunId",
           "type": "u64"
         },
         {
@@ -1490,6 +1678,7 @@
           "id": 7,
           "name": "output",
           "required": true,
+          "rust": "Text",
           "type": "text"
         },
         {
@@ -1497,6 +1686,7 @@
           "id": 8,
           "name": "seq",
           "required": true,
+          "rust": "u64",
           "type": "u64"
         },
         {
@@ -1504,11 +1694,13 @@
           "id": 9,
           "name": "bytes",
           "required": true,
+          "rust": "Data",
           "type": "data"
         }
       ],
       "from": "creator",
       "name": "BLOCK_OUTPUT",
+      "rust": "StreamOutput",
       "type_byte": "0x4c"
     },
     {
@@ -1519,6 +1711,7 @@
           "id": 4,
           "name": "generation",
           "required": true,
+          "rust": "CreatorGeneration",
           "type": "u64"
         },
         {
@@ -1526,6 +1719,7 @@
           "id": 5,
           "name": "block",
           "required": true,
+          "rust": "BlockKey",
           "type": "key"
         },
         {
@@ -1533,6 +1727,7 @@
           "id": 6,
           "name": "run",
           "required": true,
+          "rust": "RunId",
           "type": "u64"
         },
         {
@@ -1540,6 +1735,7 @@
           "id": 7,
           "name": "output",
           "required": true,
+          "rust": "Text",
           "type": "text"
         },
         {
@@ -1547,6 +1743,7 @@
           "id": 8,
           "name": "source_seq",
           "required": false,
+          "rust": "Option<u64>",
           "type": "u64"
         },
         {
@@ -1554,6 +1751,7 @@
           "id": 9,
           "name": "at",
           "required": false,
+          "rust": "Option<Stamp>",
           "type": "u64"
         },
         {
@@ -1561,6 +1759,7 @@
           "id": 10,
           "name": "kind",
           "required": true,
+          "rust": "Text",
           "type": "text"
         },
         {
@@ -1568,6 +1767,7 @@
           "id": 11,
           "name": "withheld",
           "required": false,
+          "rust": "Option<bool>",
           "type": "flag"
         },
         {
@@ -1575,6 +1775,7 @@
           "id": 12,
           "name": "by",
           "required": false,
+          "rust": "Option<Box<Kept<Claim>>>",
           "type": "CreatorClaim"
         },
         {
@@ -1582,11 +1783,13 @@
           "id": 13,
           "name": "body",
           "required": true,
+          "rust": "Data",
           "type": "data"
         }
       ],
       "from": "creator",
       "name": "BLOCK_LOG",
+      "rust": "LogOutput",
       "type_byte": "0x4d"
     },
     {
@@ -1597,6 +1800,7 @@
           "id": 4,
           "name": "generation",
           "required": true,
+          "rust": "CreatorGeneration",
           "type": "u64"
         },
         {
@@ -1604,6 +1808,7 @@
           "id": 5,
           "name": "block",
           "required": true,
+          "rust": "BlockKey",
           "type": "key"
         },
         {
@@ -1611,6 +1816,7 @@
           "id": 6,
           "name": "run",
           "required": true,
+          "rust": "RunId",
           "type": "u64"
         },
         {
@@ -1618,6 +1824,7 @@
           "id": 7,
           "name": "output",
           "required": true,
+          "rust": "Text",
           "type": "text"
         },
         {
@@ -1625,6 +1832,7 @@
           "id": 9,
           "name": "format",
           "required": true,
+          "rust": "Text",
           "type": "text"
         },
         {
@@ -1632,6 +1840,7 @@
           "id": 10,
           "name": "size",
           "required": false,
+          "rust": "Option<Size>",
           "type": "size"
         },
         {
@@ -1639,11 +1848,13 @@
           "id": 11,
           "name": "body",
           "required": true,
+          "rust": "Data",
           "type": "data"
         }
       ],
       "from": "creator",
       "name": "BLOCK_SNAPSHOT",
+      "rust": "SnapshotOutput",
       "type_byte": "0x4e"
     },
     {
@@ -1654,6 +1865,7 @@
           "id": 4,
           "name": "generation",
           "required": true,
+          "rust": "CreatorGeneration",
           "type": "u64"
         },
         {
@@ -1661,6 +1873,7 @@
           "id": 5,
           "name": "block",
           "required": true,
+          "rust": "BlockKey",
           "type": "key"
         },
         {
@@ -1668,6 +1881,7 @@
           "id": 6,
           "name": "run",
           "required": true,
+          "rust": "RunId",
           "type": "u64"
         },
         {
@@ -1675,11 +1889,13 @@
           "id": 7,
           "name": "status",
           "required": true,
+          "rust": "Box<Kept<Status>>",
           "type": "Status"
         }
       ],
       "from": "creator",
       "name": "BLOCK_STATUS",
+      "rust": "StatusChanged",
       "type_byte": "0x4f"
     },
     {
@@ -1691,6 +1907,7 @@
           "id": 1,
           "name": "request_id",
           "required": true,
+          "rust": "u32",
           "type": "u32"
         },
         {
@@ -1698,6 +1915,7 @@
           "id": 3,
           "name": "caller",
           "required": false,
+          "rust": "Caller",
           "type": "u32"
         },
         {
@@ -1705,6 +1923,7 @@
           "id": 4,
           "name": "operation",
           "required": true,
+          "rust": "OperationId",
           "type": "key"
         },
         {
@@ -1712,6 +1931,7 @@
           "id": 5,
           "name": "op",
           "required": true,
+          "rust": "Box<Op>",
           "type": "Op"
         },
         {
@@ -1719,6 +1939,7 @@
           "id": 6,
           "name": "options",
           "required": false,
+          "rust": "Option<Vec<Opaque>>",
           "type": "opaques"
         },
         {
@@ -1726,11 +1947,13 @@
           "id": 15,
           "name": "asked_by",
           "required": false,
+          "rust": "AskedBy",
           "type": "Attribution"
         }
       ],
       "from": "client",
       "name": "APPLY",
+      "rust": "Apply",
       "type_byte": "0x57"
     },
     {
@@ -1742,6 +1965,7 @@
           "id": 1,
           "name": "request_id",
           "required": true,
+          "rust": "u32",
           "type": "u32"
         },
         {
@@ -1749,6 +1973,7 @@
           "id": 3,
           "name": "caller",
           "required": false,
+          "rust": "Caller",
           "type": "u32"
         },
         {
@@ -1756,6 +1981,7 @@
           "id": 4,
           "name": "operation",
           "required": true,
+          "rust": "OperationId",
           "type": "key"
         },
         {
@@ -1763,11 +1989,13 @@
           "id": 15,
           "name": "asked_by",
           "required": false,
+          "rust": "AskedBy",
           "type": "Attribution"
         }
       ],
       "from": "client",
       "name": "RECEIPT_READ",
+      "rust": "ReceiptRead",
       "type_byte": "0x58"
     },
     {
@@ -1779,6 +2007,7 @@
           "id": 1,
           "name": "request_id",
           "required": true,
+          "rust": "u32",
           "type": "u32"
         },
         {
@@ -1786,6 +2015,7 @@
           "id": 3,
           "name": "caller",
           "required": false,
+          "rust": "Caller",
           "type": "u32"
         },
         {
@@ -1793,11 +2023,13 @@
           "id": 15,
           "name": "asked_by",
           "required": false,
+          "rust": "AskedBy",
           "type": "Attribution"
         }
       ],
       "from": "client",
       "name": "HOST_READ",
+      "rust": "HostRead",
       "type_byte": "0x59"
     },
     {
@@ -1809,6 +2041,7 @@
           "id": 1,
           "name": "request_id",
           "required": true,
+          "rust": "u32",
           "type": "u32"
         },
         {
@@ -1816,6 +2049,7 @@
           "id": 3,
           "name": "caller",
           "required": false,
+          "rust": "Caller",
           "type": "u32"
         },
         {
@@ -1823,6 +2057,7 @@
           "id": 4,
           "name": "session",
           "required": true,
+          "rust": "SessionKey",
           "type": "key"
         },
         {
@@ -1830,6 +2065,7 @@
           "id": 5,
           "name": "host",
           "required": false,
+          "rust": "Option<HostKey>",
           "type": "key"
         },
         {
@@ -1837,6 +2073,7 @@
           "id": 6,
           "name": "name",
           "required": false,
+          "rust": "Option<String>",
           "type": "text"
         },
         {
@@ -1844,11 +2081,13 @@
           "id": 15,
           "name": "asked_by",
           "required": false,
+          "rust": "AskedBy",
           "type": "Attribution"
         }
       ],
       "from": "client",
       "name": "SESSION_READ",
+      "rust": "SessionRead",
       "type_byte": "0x5a"
     },
     {
@@ -1860,6 +2099,7 @@
           "id": 1,
           "name": "request_id",
           "required": true,
+          "rust": "u32",
           "type": "u32"
         },
         {
@@ -1867,6 +2107,7 @@
           "id": 3,
           "name": "caller",
           "required": false,
+          "rust": "Caller",
           "type": "u32"
         },
         {
@@ -1874,6 +2115,7 @@
           "id": 4,
           "name": "words",
           "required": true,
+          "rust": "String",
           "type": "text"
         },
         {
@@ -1881,6 +2123,7 @@
           "id": 5,
           "name": "of",
           "required": false,
+          "rust": "Option<BlockRef>",
           "type": "block"
         },
         {
@@ -1888,11 +2131,13 @@
           "id": 15,
           "name": "asked_by",
           "required": false,
+          "rust": "AskedBy",
           "type": "Attribution"
         }
       ],
       "from": "client",
       "name": "RESOLVE",
+      "rust": "Resolve",
       "type_byte": "0x5b"
     },
     {
@@ -1904,6 +2149,7 @@
           "id": 1,
           "name": "request_id",
           "required": true,
+          "rust": "u32",
           "type": "u32"
         },
         {
@@ -1911,6 +2157,7 @@
           "id": 3,
           "name": "caller",
           "required": false,
+          "rust": "Caller",
           "type": "u32"
         },
         {
@@ -1918,6 +2165,7 @@
           "id": 4,
           "name": "name",
           "required": false,
+          "rust": "Option<String>",
           "type": "text"
         },
         {
@@ -1925,6 +2173,7 @@
           "id": 5,
           "name": "creator",
           "required": false,
+          "rust": "Option<CreatorName>",
           "type": "text"
         },
         {
@@ -1932,6 +2181,7 @@
           "id": 6,
           "name": "host",
           "required": false,
+          "rust": "Option<HostKey>",
           "type": "key"
         },
         {
@@ -1939,11 +2189,13 @@
           "id": 15,
           "name": "asked_by",
           "required": false,
+          "rust": "AskedBy",
           "type": "Attribution"
         }
       ],
       "from": "client",
       "name": "FLAVORS_READ",
+      "rust": "FlavorsRead",
       "type_byte": "0x5c"
     },
     {
@@ -1955,6 +2207,7 @@
           "id": 1,
           "name": "request_id",
           "required": true,
+          "rust": "u32",
           "type": "u32"
         },
         {
@@ -1962,6 +2215,7 @@
           "id": 3,
           "name": "caller",
           "required": false,
+          "rust": "Caller",
           "type": "u32"
         },
         {
@@ -1969,11 +2223,13 @@
           "id": 15,
           "name": "asked_by",
           "required": false,
+          "rust": "AskedBy",
           "type": "Attribution"
         }
       ],
       "from": "client",
       "name": "CREATORS_READ",
+      "rust": "CreatorsRead",
       "type_byte": "0x5d"
     },
     {
@@ -1985,6 +2241,7 @@
           "id": 1,
           "name": "request_id",
           "required": true,
+          "rust": "u32",
           "type": "u32"
         },
         {
@@ -1992,6 +2249,7 @@
           "id": 3,
           "name": "caller",
           "required": false,
+          "rust": "Caller",
           "type": "u32"
         },
         {
@@ -1999,6 +2257,7 @@
           "id": 4,
           "name": "to",
           "required": true,
+          "rust": "Box<Subscription>",
           "type": "Subscription"
         },
         {
@@ -2006,11 +2265,13 @@
           "id": 15,
           "name": "asked_by",
           "required": false,
+          "rust": "AskedBy",
           "type": "Attribution"
         }
       ],
       "from": "client",
       "name": "SUBSCRIBE",
+      "rust": "Subscribe",
       "type_byte": "0x5e"
     },
     {
@@ -2022,6 +2283,7 @@
           "id": 1,
           "name": "request_id",
           "required": true,
+          "rust": "u32",
           "type": "u32"
         },
         {
@@ -2029,6 +2291,7 @@
           "id": 3,
           "name": "caller",
           "required": false,
+          "rust": "Caller",
           "type": "u32"
         },
         {
@@ -2036,6 +2299,7 @@
           "id": 4,
           "name": "block",
           "required": true,
+          "rust": "BlockRef",
           "type": "block"
         },
         {
@@ -2043,6 +2307,7 @@
           "id": 5,
           "name": "output",
           "required": true,
+          "rust": "String",
           "type": "text"
         },
         {
@@ -2050,6 +2315,7 @@
           "id": 6,
           "name": "formats",
           "required": true,
+          "rust": "Vec<String>",
           "type": "list"
         },
         {
@@ -2057,6 +2323,7 @@
           "id": 7,
           "name": "size",
           "required": false,
+          "rust": "Option<Size>",
           "type": "size"
         },
         {
@@ -2064,6 +2331,7 @@
           "id": 11,
           "name": "after_log",
           "required": false,
+          "rust": "Option<LogId>",
           "type": "key"
         },
         {
@@ -2071,6 +2339,7 @@
           "id": 8,
           "name": "after_run",
           "required": false,
+          "rust": "Option<RunId>",
           "type": "u64"
         },
         {
@@ -2078,6 +2347,7 @@
           "id": 9,
           "name": "after",
           "required": false,
+          "rust": "Option<u64>",
           "type": "u64"
         },
         {
@@ -2085,6 +2355,7 @@
           "id": 10,
           "name": "only_looks",
           "required": false,
+          "rust": "Option<bool>",
           "type": "flag"
         },
         {
@@ -2092,6 +2363,7 @@
           "id": 12,
           "name": "up",
           "required": false,
+          "rust": "Option<Data>",
           "type": "data"
         },
         {
@@ -2099,6 +2371,7 @@
           "id": 13,
           "name": "answers",
           "required": false,
+          "rust": "Option<bool>",
           "type": "flag"
         },
         {
@@ -2106,6 +2379,7 @@
           "id": 14,
           "name": "scale",
           "required": false,
+          "rust": "Scale",
           "type": "u16"
         },
         {
@@ -2113,6 +2387,7 @@
           "id": 15,
           "name": "asked_by",
           "required": false,
+          "rust": "AskedBy",
           "type": "Attribution"
         },
         {
@@ -2120,11 +2395,13 @@
           "id": 16,
           "name": "gives_way",
           "required": false,
+          "rust": "Option<bool>",
           "type": "flag"
         }
       ],
       "from": "client",
       "name": "VIEW_OPEN",
+      "rust": "ViewOpen",
       "type_byte": "0x5f"
     },
     {
@@ -2136,11 +2413,13 @@
           "id": 2,
           "name": "stream",
           "required": true,
+          "rust": "StreamId",
           "type": "stream"
         }
       ],
       "from": "client",
       "name": "VIEW_CLOSE",
+      "rust": "ViewClose",
       "type_byte": "0x60"
     },
     {
@@ -2151,6 +2430,7 @@
           "id": 2,
           "name": "stream",
           "required": true,
+          "rust": "StreamId",
           "type": "stream"
         },
         {
@@ -2158,6 +2438,7 @@
           "id": 4,
           "name": "seq",
           "required": true,
+          "rust": "u64",
           "type": "u64"
         },
         {
@@ -2165,6 +2446,7 @@
           "id": 5,
           "name": "act",
           "required": true,
+          "rust": "Act",
           "type": "Act"
         },
         {
@@ -2172,6 +2454,7 @@
           "id": 6,
           "name": "format",
           "required": true,
+          "rust": "u16",
           "type": "u16"
         },
         {
@@ -2179,11 +2462,13 @@
           "id": 7,
           "name": "bytes",
           "required": true,
+          "rust": "Data",
           "type": "data"
         }
       ],
       "from": "client",
       "name": "INPUT",
+      "rust": "Input",
       "type_byte": "0x61"
     },
     {
@@ -2194,6 +2479,7 @@
           "id": 2,
           "name": "stream",
           "required": true,
+          "rust": "StreamId",
           "type": "stream"
         },
         {
@@ -2201,6 +2487,7 @@
           "id": 4,
           "name": "size",
           "required": true,
+          "rust": "Size",
           "type": "size"
         },
         {
@@ -2208,11 +2495,13 @@
           "id": 5,
           "name": "scale",
           "required": false,
+          "rust": "Scale",
           "type": "u16"
         }
       ],
       "from": "client",
       "name": "RESIZE",
+      "rust": "Resize",
       "type_byte": "0x62"
     },
     {
@@ -2223,6 +2512,7 @@
           "id": 2,
           "name": "stream",
           "required": true,
+          "rust": "StreamId",
           "type": "stream"
         },
         {
@@ -2230,11 +2520,13 @@
           "id": 4,
           "name": "bytes",
           "required": true,
+          "rust": "Data",
           "type": "data"
         }
       ],
       "from": "client",
       "name": "VIEW_UP",
+      "rust": "ViewUp",
       "type_byte": "0x63"
     },
     {
@@ -2246,6 +2538,7 @@
           "id": 1,
           "name": "request_id",
           "required": true,
+          "rust": "u32",
           "type": "u32"
         },
         {
@@ -2253,6 +2546,7 @@
           "id": 3,
           "name": "caller",
           "required": false,
+          "rust": "Caller",
           "type": "u32"
         },
         {
@@ -2260,6 +2554,7 @@
           "id": 4,
           "name": "operation",
           "required": true,
+          "rust": "OperationId",
           "type": "key"
         },
         {
@@ -2267,6 +2562,7 @@
           "id": 5,
           "name": "block",
           "required": true,
+          "rust": "BlockRef",
           "type": "block"
         },
         {
@@ -2274,6 +2570,7 @@
           "id": 6,
           "name": "act",
           "required": true,
+          "rust": "Act",
           "type": "Act"
         },
         {
@@ -2281,6 +2578,7 @@
           "id": 7,
           "name": "input",
           "required": true,
+          "rust": "Opaque",
           "type": "opaque"
         },
         {
@@ -2288,6 +2586,7 @@
           "id": 8,
           "name": "quiet_ms",
           "required": false,
+          "rust": "Option<u32>",
           "type": "u32"
         },
         {
@@ -2295,6 +2594,7 @@
           "id": 9,
           "name": "for_reader",
           "required": false,
+          "rust": "Option<String>",
           "type": "text"
         },
         {
@@ -2302,6 +2602,7 @@
           "id": 10,
           "name": "run",
           "required": false,
+          "rust": "Option<RunId>",
           "type": "u64"
         },
         {
@@ -2309,11 +2610,13 @@
           "id": 15,
           "name": "asked_by",
           "required": false,
+          "rust": "AskedBy",
           "type": "Attribution"
         }
       ],
       "from": "client",
       "name": "SEND_INPUT",
+      "rust": "SendInput",
       "type_byte": "0x64"
     },
     {
@@ -2325,6 +2628,7 @@
           "id": 1,
           "name": "request_id",
           "required": true,
+          "rust": "u32",
           "type": "u32"
         },
         {
@@ -2332,6 +2636,7 @@
           "id": 3,
           "name": "caller",
           "required": false,
+          "rust": "Caller",
           "type": "u32"
         },
         {
@@ -2339,6 +2644,7 @@
           "id": 4,
           "name": "block",
           "required": true,
+          "rust": "BlockRef",
           "type": "block"
         },
         {
@@ -2346,6 +2652,7 @@
           "id": 5,
           "name": "claim",
           "required": true,
+          "rust": "Hold",
           "type": "Hold"
         },
         {
@@ -2353,11 +2660,13 @@
           "id": 15,
           "name": "asked_by",
           "required": false,
+          "rust": "AskedBy",
           "type": "Attribution"
         }
       ],
       "from": "client",
       "name": "SIZE_CLAIM",
+      "rust": "SizeClaim",
       "type_byte": "0x65"
     },
     {
@@ -2369,6 +2678,7 @@
           "id": 1,
           "name": "request_id",
           "required": true,
+          "rust": "u32",
           "type": "u32"
         },
         {
@@ -2376,6 +2686,7 @@
           "id": 3,
           "name": "caller",
           "required": false,
+          "rust": "Caller",
           "type": "u32"
         },
         {
@@ -2383,6 +2694,7 @@
           "id": 4,
           "name": "block",
           "required": true,
+          "rust": "BlockRef",
           "type": "block"
         },
         {
@@ -2390,6 +2702,7 @@
           "id": 5,
           "name": "claim",
           "required": true,
+          "rust": "Hold",
           "type": "Hold"
         },
         {
@@ -2397,6 +2710,7 @@
           "id": 6,
           "name": "for_ms",
           "required": false,
+          "rust": "Option<u32>",
           "type": "u32"
         },
         {
@@ -2404,11 +2718,13 @@
           "id": 15,
           "name": "asked_by",
           "required": false,
+          "rust": "AskedBy",
           "type": "Attribution"
         }
       ],
       "from": "client",
       "name": "LEASE_CLAIM",
+      "rust": "LeaseClaim",
       "type_byte": "0x66"
     },
     {
@@ -2419,6 +2735,7 @@
           "id": 4,
           "name": "session",
           "required": false,
+          "rust": "Option<SessionKey>",
           "type": "key"
         },
         {
@@ -2426,6 +2743,7 @@
           "id": 5,
           "name": "tab",
           "required": false,
+          "rust": "Option<TabKey>",
           "type": "key"
         },
         {
@@ -2433,6 +2751,7 @@
           "id": 6,
           "name": "block",
           "required": false,
+          "rust": "Option<BlockKey>",
           "type": "key"
         },
         {
@@ -2440,6 +2759,7 @@
           "id": 7,
           "name": "zoomed",
           "required": false,
+          "rust": "Option<bool>",
           "type": "flag"
         },
         {
@@ -2447,11 +2767,13 @@
           "id": 8,
           "name": "visible",
           "required": false,
+          "rust": "Option<Vec<BlockKey>>",
           "type": "keys"
         }
       ],
       "from": "client",
       "name": "SHOWING",
+      "rust": "Showing",
       "type_byte": "0x67"
     },
     {
@@ -2463,6 +2785,7 @@
           "id": 1,
           "name": "request_id",
           "required": true,
+          "rust": "u32",
           "type": "u32"
         },
         {
@@ -2470,6 +2793,7 @@
           "id": 3,
           "name": "caller",
           "required": false,
+          "rust": "Caller",
           "type": "u32"
         },
         {
@@ -2477,6 +2801,7 @@
           "id": 4,
           "name": "client",
           "required": true,
+          "rust": "u32",
           "type": "u32"
         },
         {
@@ -2484,6 +2809,7 @@
           "id": 5,
           "name": "block",
           "required": true,
+          "rust": "BlockRef",
           "type": "block"
         },
         {
@@ -2491,11 +2817,13 @@
           "id": 15,
           "name": "asked_by",
           "required": false,
+          "rust": "AskedBy",
           "type": "Attribution"
         }
       ],
       "from": "client",
       "name": "SHOW",
+      "rust": "Show",
       "type_byte": "0x68"
     },
     {
@@ -2507,6 +2835,7 @@
           "id": 1,
           "name": "request_id",
           "required": true,
+          "rust": "u32",
           "type": "u32"
         },
         {
@@ -2514,6 +2843,7 @@
           "id": 3,
           "name": "caller",
           "required": false,
+          "rust": "Caller",
           "type": "u32"
         },
         {
@@ -2521,6 +2851,7 @@
           "id": 4,
           "name": "to",
           "required": true,
+          "rust": "Box<Target>",
           "type": "Target"
         },
         {
@@ -2528,6 +2859,7 @@
           "id": 5,
           "name": "method",
           "required": true,
+          "rust": "String",
           "type": "text"
         },
         {
@@ -2535,6 +2867,7 @@
           "id": 6,
           "name": "args",
           "required": true,
+          "rust": "Opaque",
           "type": "opaque"
         },
         {
@@ -2542,11 +2875,13 @@
           "id": 15,
           "name": "asked_by",
           "required": false,
+          "rust": "AskedBy",
           "type": "Attribution"
         }
       ],
       "from": "client",
       "name": "BLOCK_READ",
+      "rust": "BlockRead",
       "type_byte": "0x69"
     },
     {
@@ -2558,6 +2893,7 @@
           "id": 1,
           "name": "request_id",
           "required": true,
+          "rust": "u32",
           "type": "u32"
         },
         {
@@ -2565,6 +2901,7 @@
           "id": 3,
           "name": "caller",
           "required": false,
+          "rust": "Caller",
           "type": "u32"
         },
         {
@@ -2572,6 +2909,7 @@
           "id": 4,
           "name": "to",
           "required": true,
+          "rust": "Box<Target>",
           "type": "Target"
         },
         {
@@ -2579,6 +2917,7 @@
           "id": 5,
           "name": "method",
           "required": true,
+          "rust": "String",
           "type": "text"
         },
         {
@@ -2586,6 +2925,7 @@
           "id": 6,
           "name": "args",
           "required": true,
+          "rust": "Opaque",
           "type": "opaque"
         },
         {
@@ -2593,6 +2933,7 @@
           "id": 8,
           "name": "operation",
           "required": true,
+          "rust": "OperationId",
           "type": "key"
         },
         {
@@ -2600,6 +2941,7 @@
           "id": 9,
           "name": "confirm",
           "required": false,
+          "rust": "Option<bool>",
           "type": "flag"
         },
         {
@@ -2607,6 +2949,7 @@
           "id": 10,
           "name": "within_ms",
           "required": false,
+          "rust": "Option<u32>",
           "type": "u32"
         },
         {
@@ -2614,11 +2957,13 @@
           "id": 15,
           "name": "asked_by",
           "required": false,
+          "rust": "AskedBy",
           "type": "Attribution"
         }
       ],
       "from": "client",
       "name": "BLOCK_CALL",
+      "rust": "BlockCall",
       "type_byte": "0x6a"
     },
     {
@@ -2630,6 +2975,7 @@
           "id": 1,
           "name": "request_id",
           "required": true,
+          "rust": "u32",
           "type": "u32"
         },
         {
@@ -2637,6 +2983,7 @@
           "id": 3,
           "name": "caller",
           "required": false,
+          "rust": "Caller",
           "type": "u32"
         },
         {
@@ -2644,6 +2991,7 @@
           "id": 4,
           "name": "block",
           "required": true,
+          "rust": "BlockRef",
           "type": "block"
         },
         {
@@ -2651,6 +2999,7 @@
           "id": 5,
           "name": "ask",
           "required": true,
+          "rust": "AskId",
           "type": "text"
         },
         {
@@ -2658,6 +3007,7 @@
           "id": 6,
           "name": "revision",
           "required": true,
+          "rust": "u64",
           "type": "u64"
         },
         {
@@ -2665,6 +3015,7 @@
           "id": 7,
           "name": "operation",
           "required": true,
+          "rust": "OperationId",
           "type": "key"
         },
         {
@@ -2672,6 +3023,7 @@
           "id": 8,
           "name": "reply",
           "required": true,
+          "rust": "Box<Private<Open<Reply>>>",
           "type": "Reply"
         },
         {
@@ -2679,11 +3031,13 @@
           "id": 15,
           "name": "asked_by",
           "required": false,
+          "rust": "AskedBy",
           "type": "Attribution"
         }
       ],
       "from": "client",
       "name": "ASK_ANSWER",
+      "rust": "AskAnswer",
       "type_byte": "0x6b"
     },
     {
@@ -2695,6 +3049,7 @@
           "id": 1,
           "name": "request_id",
           "required": true,
+          "rust": "u32",
           "type": "u32"
         },
         {
@@ -2702,6 +3057,7 @@
           "id": 4,
           "name": "token",
           "required": true,
+          "rust": "Secret",
           "type": "secret"
         },
         {
@@ -2709,11 +3065,13 @@
           "id": 15,
           "name": "asked_by",
           "required": false,
+          "rust": "AskedBy",
           "type": "Attribution"
         }
       ],
       "from": "client",
       "name": "CALLER_ATTACH",
+      "rust": "CallerAttach",
       "type_byte": "0x6c"
     },
     {
@@ -2725,6 +3083,7 @@
           "id": 1,
           "name": "request_id",
           "required": true,
+          "rust": "u32",
           "type": "u32"
         },
         {
@@ -2732,6 +3091,7 @@
           "id": 3,
           "name": "caller",
           "required": true,
+          "rust": "u32",
           "type": "u32"
         },
         {
@@ -2739,11 +3099,13 @@
           "id": 15,
           "name": "asked_by",
           "required": false,
+          "rust": "AskedBy",
           "type": "Attribution"
         }
       ],
       "from": "client",
       "name": "CALLER_DETACH",
+      "rust": "CallerDetach",
       "type_byte": "0x6d"
     },
     {
@@ -2755,6 +3117,7 @@
           "id": 1,
           "name": "request_id",
           "required": true,
+          "rust": "u32",
           "type": "u32"
         },
         {
@@ -2762,6 +3125,7 @@
           "id": 4,
           "name": "conversation",
           "required": true,
+          "rust": "ExternalId",
           "type": "text"
         },
         {
@@ -2769,6 +3133,7 @@
           "id": 5,
           "name": "agent",
           "required": true,
+          "rust": "String",
           "type": "text"
         },
         {
@@ -2776,6 +3141,7 @@
           "id": 6,
           "name": "name",
           "required": false,
+          "rust": "Option<String>",
           "type": "text"
         },
         {
@@ -2783,6 +3149,7 @@
           "id": 7,
           "name": "session",
           "required": false,
+          "rust": "Option<SessionKey>",
           "type": "key"
         },
         {
@@ -2790,6 +3157,7 @@
           "id": 8,
           "name": "runs_in",
           "required": false,
+          "rust": "Option<BlockRef>",
           "type": "block"
         },
         {
@@ -2797,6 +3165,7 @@
           "id": 9,
           "name": "bound_to",
           "required": false,
+          "rust": "Option<BlockKey>",
           "type": "key"
         },
         {
@@ -2804,11 +3173,13 @@
           "id": 15,
           "name": "asked_by",
           "required": false,
+          "rust": "AskedBy",
           "type": "Attribution"
         }
       ],
       "from": "client",
       "name": "AGENT_REGISTER",
+      "rust": "AgentRegister",
       "type_byte": "0x6e"
     },
     {
@@ -2820,6 +3191,7 @@
           "id": 1,
           "name": "request_id",
           "required": true,
+          "rust": "u32",
           "type": "u32"
         },
         {
@@ -2827,6 +3199,7 @@
           "id": 3,
           "name": "caller",
           "required": false,
+          "rust": "Caller",
           "type": "u32"
         },
         {
@@ -2834,6 +3207,7 @@
           "id": 4,
           "name": "at",
           "required": true,
+          "rust": "Box<DataAt>",
           "type": "DataAt"
         },
         {
@@ -2841,6 +3215,7 @@
           "id": 5,
           "name": "key",
           "required": true,
+          "rust": "String",
           "type": "text"
         },
         {
@@ -2848,6 +3223,7 @@
           "id": 6,
           "name": "prefix",
           "required": false,
+          "rust": "Option<bool>",
           "type": "flag"
         },
         {
@@ -2855,11 +3231,13 @@
           "id": 15,
           "name": "asked_by",
           "required": false,
+          "rust": "AskedBy",
           "type": "Attribution"
         }
       ],
       "from": "client",
       "name": "DATA_READ",
+      "rust": "DataRead",
       "type_byte": "0x6f"
     },
     {
@@ -2871,6 +3249,7 @@
           "id": 1,
           "name": "request_id",
           "required": true,
+          "rust": "u32",
           "type": "u32"
         },
         {
@@ -2878,6 +3257,7 @@
           "id": 3,
           "name": "caller",
           "required": false,
+          "rust": "Caller",
           "type": "u32"
         },
         {
@@ -2885,6 +3265,7 @@
           "id": 4,
           "name": "at",
           "required": true,
+          "rust": "Box<DataAt>",
           "type": "DataAt"
         },
         {
@@ -2892,6 +3273,7 @@
           "id": 5,
           "name": "key",
           "required": true,
+          "rust": "String",
           "type": "text"
         },
         {
@@ -2899,6 +3281,7 @@
           "id": 6,
           "name": "value",
           "required": false,
+          "rust": "Option<Data>",
           "type": "data"
         },
         {
@@ -2906,6 +3289,7 @@
           "id": 7,
           "name": "expected",
           "required": false,
+          "rust": "Option<u64>",
           "type": "u64"
         },
         {
@@ -2913,11 +3297,13 @@
           "id": 15,
           "name": "asked_by",
           "required": false,
+          "rust": "AskedBy",
           "type": "Attribution"
         }
       ],
       "from": "client",
       "name": "DATA_WRITE",
+      "rust": "DataWrite",
       "type_byte": "0x70"
     },
     {
@@ -2929,6 +3315,7 @@
           "id": 1,
           "name": "request_id",
           "required": true,
+          "rust": "u32",
           "type": "u32"
         },
         {
@@ -2936,6 +3323,7 @@
           "id": 3,
           "name": "caller",
           "required": false,
+          "rust": "Caller",
           "type": "u32"
         },
         {
@@ -2943,6 +3331,7 @@
           "id": 4,
           "name": "looked",
           "required": true,
+          "rust": "Box<Looked>",
           "type": "Looked"
         },
         {
@@ -2950,11 +3339,13 @@
           "id": 15,
           "name": "asked_by",
           "required": false,
+          "rust": "AskedBy",
           "type": "Attribution"
         }
       ],
       "from": "client",
       "name": "SEEN",
+      "rust": "Seen",
       "type_byte": "0x71"
     },
     {
@@ -2966,6 +3357,7 @@
           "id": 1,
           "name": "request_id",
           "required": true,
+          "rust": "u32",
           "type": "u32"
         },
         {
@@ -2973,6 +3365,7 @@
           "id": 3,
           "name": "caller",
           "required": false,
+          "rust": "Caller",
           "type": "u32"
         },
         {
@@ -2980,6 +3373,7 @@
           "id": 4,
           "name": "session",
           "required": false,
+          "rust": "Option<SessionKey>",
           "type": "key"
         },
         {
@@ -2987,11 +3381,13 @@
           "id": 15,
           "name": "asked_by",
           "required": false,
+          "rust": "AskedBy",
           "type": "Attribution"
         }
       ],
       "from": "client",
       "name": "DETACH_CLIENTS",
+      "rust": "DetachClients",
       "type_byte": "0x72"
     },
     {
@@ -3002,6 +3398,7 @@
           "id": 2,
           "name": "stream",
           "required": true,
+          "rust": "StreamId",
           "type": "stream"
         },
         {
@@ -3009,11 +3406,13 @@
           "id": 4,
           "name": "cut",
           "required": true,
+          "rust": "u32",
           "type": "u32"
         }
       ],
       "from": "client",
       "name": "VIEW_SHOWN",
+      "rust": "ViewShown",
       "type_byte": "0x73"
     },
     {
@@ -3025,6 +3424,7 @@
           "id": 1,
           "name": "request_id",
           "required": true,
+          "rust": "u32",
           "type": "u32"
         },
         {
@@ -3032,11 +3432,13 @@
           "id": 4,
           "name": "computer",
           "required": true,
+          "rust": "String",
           "type": "text"
         }
       ],
       "from": "client",
       "name": "TO",
+      "rust": "To",
       "type_byte": "0x74"
     },
     {
@@ -3048,11 +3450,13 @@
           "id": 1,
           "name": "nonce",
           "required": true,
+          "rust": "u64",
           "type": "u64"
         }
       ],
       "from": "client",
       "name": "PING",
+      "rust": "Ping",
       "type_byte": "0x7f"
     },
     {
@@ -3063,6 +3467,7 @@
           "id": 1,
           "name": "major",
           "required": true,
+          "rust": "u16",
           "type": "u16"
         },
         {
@@ -3070,6 +3475,7 @@
           "id": 2,
           "name": "minor",
           "required": true,
+          "rust": "u16",
           "type": "u16"
         },
         {
@@ -3077,6 +3483,7 @@
           "id": 3,
           "name": "patch",
           "required": true,
+          "rust": "u16",
           "type": "u16"
         },
         {
@@ -3084,6 +3491,7 @@
           "id": 5,
           "name": "server",
           "required": true,
+          "rust": "InstanceId",
           "type": "key"
         },
         {
@@ -3091,6 +3499,7 @@
           "id": 7,
           "name": "max_chunk_bytes",
           "required": true,
+          "rust": "u32",
           "type": "u32"
         },
         {
@@ -3098,6 +3507,7 @@
           "id": 9,
           "name": "compression",
           "required": false,
+          "rust": "Option<CompressionSet>",
           "type": "u8"
         },
         {
@@ -3105,6 +3515,7 @@
           "id": 10,
           "name": "typed_stream",
           "required": false,
+          "rust": "Option<TypedToken>",
           "type": "key"
         },
         {
@@ -3112,6 +3523,7 @@
           "id": 11,
           "name": "typed_resumed",
           "required": false,
+          "rust": "Option<u64>",
           "type": "u64"
         },
         {
@@ -3119,6 +3531,7 @@
           "id": 12,
           "name": "host",
           "required": true,
+          "rust": "HostKey",
           "type": "key"
         },
         {
@@ -3126,6 +3539,7 @@
           "id": 13,
           "name": "client",
           "required": true,
+          "rust": "u32",
           "type": "u32"
         },
         {
@@ -3133,6 +3547,7 @@
           "id": 14,
           "name": "you",
           "required": false,
+          "rust": "Option<Box<Kept<Attribution>>>",
           "type": "Attribution"
         },
         {
@@ -3140,6 +3555,7 @@
           "id": 15,
           "name": "features",
           "required": false,
+          "rust": "Option<Vec<String>>",
           "type": "list"
         },
         {
@@ -3147,6 +3563,7 @@
           "id": 16,
           "name": "program",
           "required": true,
+          "rust": "String",
           "type": "text"
         },
         {
@@ -3154,6 +3571,7 @@
           "id": 17,
           "name": "within",
           "required": false,
+          "rust": "Option<Vec<String>>",
           "type": "list"
         },
         {
@@ -3161,6 +3579,7 @@
           "id": 18,
           "name": "may",
           "required": false,
+          "rust": "Option<Vec<String>>",
           "type": "list"
         },
         {
@@ -3168,11 +3587,13 @@
           "id": 19,
           "name": "held",
           "required": false,
+          "rust": "Option<Vec<String>>",
           "type": "list"
         }
       ],
       "from": "server, to a client",
       "name": "HELLO_OK",
+      "rust": "HelloOk",
       "type_byte": "0x80"
     },
     {
@@ -3183,6 +3604,7 @@
           "id": 1,
           "name": "reason",
           "required": false,
+          "rust": "Option<u8>",
           "type": "u8"
         },
         {
@@ -3190,11 +3612,13 @@
           "id": 2,
           "name": "message",
           "required": false,
+          "rust": "Option<String>",
           "type": "text"
         }
       ],
       "from": "server, to a client",
       "name": "DETACHED",
+      "rust": "Detached",
       "type_byte": "0x82"
     },
     {
@@ -3205,6 +3629,7 @@
           "id": 1,
           "name": "request_id",
           "required": true,
+          "rust": "u32",
           "type": "u32"
         },
         {
@@ -3212,6 +3637,7 @@
           "id": 4,
           "name": "generation",
           "required": true,
+          "rust": "CreatorGeneration",
           "type": "u64"
         },
         {
@@ -3219,6 +3645,7 @@
           "id": 7,
           "name": "standing",
           "required": true,
+          "rust": "Box<Standing>",
           "type": "Standing"
         },
         {
@@ -3226,11 +3653,13 @@
           "id": 8,
           "name": "proof",
           "required": true,
+          "rust": "Secret",
           "type": "secret"
         }
       ],
       "from": "server, to a creator",
       "name": "CREATOR_READY",
+      "rust": "Ready",
       "type_byte": "0xb4"
     },
     {
@@ -3242,6 +3671,7 @@
           "id": 4,
           "name": "generation",
           "required": true,
+          "rust": "CreatorGeneration",
           "type": "u64"
         },
         {
@@ -3249,6 +3679,7 @@
           "id": 5,
           "name": "block",
           "required": true,
+          "rust": "BlockKey",
           "type": "key"
         },
         {
@@ -3256,6 +3687,7 @@
           "id": 6,
           "name": "run",
           "required": true,
+          "rust": "RunId",
           "type": "u64"
         },
         {
@@ -3263,6 +3695,7 @@
           "id": 7,
           "name": "flavor",
           "required": true,
+          "rust": "FlavorName",
           "type": "text"
         },
         {
@@ -3270,6 +3703,7 @@
           "id": 8,
           "name": "options",
           "required": true,
+          "rust": "Opaque",
           "type": "opaque"
         },
         {
@@ -3277,6 +3711,7 @@
           "id": 9,
           "name": "saved",
           "required": false,
+          "rust": "Option<Box<Opaque>>",
           "type": "opaque"
         },
         {
@@ -3284,6 +3719,7 @@
           "id": 10,
           "name": "size",
           "required": false,
+          "rust": "Option<Size>",
           "type": "size"
         },
         {
@@ -3291,6 +3727,7 @@
           "id": 11,
           "name": "directory",
           "required": false,
+          "rust": "Option<String>",
           "type": "text"
         },
         {
@@ -3298,6 +3735,7 @@
           "id": 12,
           "name": "colors",
           "required": false,
+          "rust": "Option<Box<Opaque>>",
           "type": "opaque"
         },
         {
@@ -3305,6 +3743,7 @@
           "id": 13,
           "name": "contributed",
           "required": false,
+          "rust": "Option<Box<Kept<Contributed>>>",
           "type": "Contributed"
         },
         {
@@ -3312,6 +3751,7 @@
           "id": 14,
           "name": "socket",
           "required": false,
+          "rust": "Option<Data>",
           "type": "data"
         },
         {
@@ -3319,6 +3759,7 @@
           "id": 16,
           "name": "token",
           "required": false,
+          "rust": "Option<Secret>",
           "type": "secret"
         },
         {
@@ -3326,11 +3767,13 @@
           "id": 17,
           "name": "scale",
           "required": false,
+          "rust": "Scale",
           "type": "u16"
         }
       ],
       "from": "server, to a creator",
       "name": "BLOCK_START",
+      "rust": "Start",
       "type_byte": "0xb5"
     },
     {
@@ -3341,6 +3784,7 @@
           "id": 1,
           "name": "request_id",
           "required": true,
+          "rust": "u32",
           "type": "u32"
         },
         {
@@ -3348,6 +3792,7 @@
           "id": 4,
           "name": "generation",
           "required": true,
+          "rust": "CreatorGeneration",
           "type": "u64"
         },
         {
@@ -3355,11 +3800,13 @@
           "id": 7,
           "name": "answer",
           "required": true,
+          "rust": "Box<Open<Announced>>",
           "type": "Announced"
         }
       ],
       "from": "server, to a creator",
       "name": "BLOCK_ANNOUNCED",
+      "rust": "Announcement",
       "type_byte": "0xb6"
     },
     {
@@ -3370,6 +3817,7 @@
           "id": 4,
           "name": "generation",
           "required": true,
+          "rust": "CreatorGeneration",
           "type": "u64"
         },
         {
@@ -3377,6 +3825,7 @@
           "id": 5,
           "name": "block",
           "required": true,
+          "rust": "BlockKey",
           "type": "key"
         },
         {
@@ -3384,6 +3833,7 @@
           "id": 6,
           "name": "run",
           "required": true,
+          "rust": "RunId",
           "type": "u64"
         },
         {
@@ -3391,6 +3841,7 @@
           "id": 8,
           "name": "act",
           "required": true,
+          "rust": "Act",
           "type": "Act"
         },
         {
@@ -3398,6 +3849,7 @@
           "id": 9,
           "name": "format",
           "required": true,
+          "rust": "Text",
           "type": "text"
         },
         {
@@ -3405,6 +3857,7 @@
           "id": 10,
           "name": "bytes",
           "required": true,
+          "rust": "Data",
           "type": "data"
         },
         {
@@ -3412,6 +3865,7 @@
           "id": 11,
           "name": "operation",
           "required": false,
+          "rust": "Option<OperationId>",
           "type": "key"
         },
         {
@@ -3419,6 +3873,7 @@
           "id": 12,
           "name": "quiet_ms",
           "required": false,
+          "rust": "Option<u32>",
           "type": "u32"
         },
         {
@@ -3426,11 +3881,13 @@
           "id": 13,
           "name": "for_reader",
           "required": false,
+          "rust": "Option<String>",
           "type": "text"
         }
       ],
       "from": "server, to a creator",
       "name": "BLOCK_INPUT",
+      "rust": "BlockInput",
       "type_byte": "0xb7"
     },
     {
@@ -3441,6 +3898,7 @@
           "id": 4,
           "name": "generation",
           "required": true,
+          "rust": "CreatorGeneration",
           "type": "u64"
         },
         {
@@ -3448,6 +3906,7 @@
           "id": 5,
           "name": "block",
           "required": true,
+          "rust": "BlockKey",
           "type": "key"
         },
         {
@@ -3455,6 +3914,7 @@
           "id": 6,
           "name": "run",
           "required": true,
+          "rust": "RunId",
           "type": "u64"
         },
         {
@@ -3462,6 +3922,7 @@
           "id": 7,
           "name": "size",
           "required": true,
+          "rust": "Size",
           "type": "size"
         },
         {
@@ -3469,11 +3930,13 @@
           "id": 8,
           "name": "scale",
           "required": false,
+          "rust": "Scale",
           "type": "u16"
         }
       ],
       "from": "server, to a creator",
       "name": "BLOCK_RESIZE",
+      "rust": "BlockResize",
       "type_byte": "0xb8"
     },
     {
@@ -3485,6 +3948,7 @@
           "id": 1,
           "name": "request_id",
           "required": true,
+          "rust": "u32",
           "type": "u32"
         },
         {
@@ -3492,6 +3956,7 @@
           "id": 4,
           "name": "generation",
           "required": true,
+          "rust": "CreatorGeneration",
           "type": "u64"
         },
         {
@@ -3499,6 +3964,7 @@
           "id": 5,
           "name": "block",
           "required": false,
+          "rust": "Option<BlockKey>",
           "type": "key"
         },
         {
@@ -3506,6 +3972,7 @@
           "id": 6,
           "name": "run",
           "required": false,
+          "rust": "Option<RunId>",
           "type": "u64"
         },
         {
@@ -3513,6 +3980,7 @@
           "id": 7,
           "name": "method",
           "required": true,
+          "rust": "String",
           "type": "text"
         },
         {
@@ -3520,6 +3988,7 @@
           "id": 8,
           "name": "args",
           "required": true,
+          "rust": "Opaque",
           "type": "opaque"
         },
         {
@@ -3527,6 +3996,7 @@
           "id": 9,
           "name": "by",
           "required": true,
+          "rust": "Box<Kept<Attribution>>",
           "type": "Attribution"
         },
         {
@@ -3534,11 +4004,13 @@
           "id": 10,
           "name": "within_ms",
           "required": false,
+          "rust": "Option<u32>",
           "type": "u32"
         }
       ],
       "from": "server, to a creator",
       "name": "BLOCK_READ",
+      "rust": "MethodRead",
       "type_byte": "0xb9"
     },
     {
@@ -3550,6 +4022,7 @@
           "id": 1,
           "name": "request_id",
           "required": true,
+          "rust": "u32",
           "type": "u32"
         },
         {
@@ -3557,6 +4030,7 @@
           "id": 4,
           "name": "generation",
           "required": true,
+          "rust": "CreatorGeneration",
           "type": "u64"
         },
         {
@@ -3564,6 +4038,7 @@
           "id": 5,
           "name": "block",
           "required": false,
+          "rust": "Option<BlockKey>",
           "type": "key"
         },
         {
@@ -3571,6 +4046,7 @@
           "id": 6,
           "name": "run",
           "required": false,
+          "rust": "Option<RunId>",
           "type": "u64"
         },
         {
@@ -3578,6 +4054,7 @@
           "id": 7,
           "name": "method",
           "required": true,
+          "rust": "String",
           "type": "text"
         },
         {
@@ -3585,6 +4062,7 @@
           "id": 8,
           "name": "args",
           "required": true,
+          "rust": "Opaque",
           "type": "opaque"
         },
         {
@@ -3592,6 +4070,7 @@
           "id": 9,
           "name": "by",
           "required": true,
+          "rust": "Box<Kept<Attribution>>",
           "type": "Attribution"
         },
         {
@@ -3599,6 +4078,7 @@
           "id": 10,
           "name": "within_ms",
           "required": false,
+          "rust": "Option<u32>",
           "type": "u32"
         },
         {
@@ -3606,11 +4086,13 @@
           "id": 11,
           "name": "operation",
           "required": true,
+          "rust": "OperationId",
           "type": "key"
         }
       ],
       "from": "server, to a creator",
       "name": "BLOCK_CALL",
+      "rust": "MethodCall",
       "type_byte": "0xba"
     },
     {
@@ -3622,6 +4104,7 @@
           "id": 1,
           "name": "request_id",
           "required": true,
+          "rust": "u32",
           "type": "u32"
         },
         {
@@ -3629,6 +4112,7 @@
           "id": 4,
           "name": "generation",
           "required": true,
+          "rust": "CreatorGeneration",
           "type": "u64"
         },
         {
@@ -3636,6 +4120,7 @@
           "id": 5,
           "name": "block",
           "required": true,
+          "rust": "BlockKey",
           "type": "key"
         },
         {
@@ -3643,6 +4128,7 @@
           "id": 6,
           "name": "run",
           "required": true,
+          "rust": "RunId",
           "type": "u64"
         },
         {
@@ -3650,6 +4136,7 @@
           "id": 7,
           "name": "output",
           "required": true,
+          "rust": "String",
           "type": "text"
         },
         {
@@ -3657,6 +4144,7 @@
           "id": 8,
           "name": "formats",
           "required": true,
+          "rust": "Vec<String>",
           "type": "list"
         },
         {
@@ -3664,11 +4152,13 @@
           "id": 9,
           "name": "size",
           "required": false,
+          "rust": "Option<Size>",
           "type": "size"
         }
       ],
       "from": "server, to a creator",
       "name": "BLOCK_VIEW",
+      "rust": "View",
       "type_byte": "0xbb"
     },
     {
@@ -3679,6 +4169,7 @@
           "id": 4,
           "name": "generation",
           "required": true,
+          "rust": "CreatorGeneration",
           "type": "u64"
         },
         {
@@ -3686,11 +4177,13 @@
           "id": 7,
           "name": "bytes",
           "required": true,
+          "rust": "u64",
           "type": "u64"
         }
       ],
       "from": "server, to a creator",
       "name": "CREDIT",
+      "rust": "Credit",
       "type_byte": "0xbc"
     },
     {
@@ -3702,6 +4195,7 @@
           "id": 4,
           "name": "generation",
           "required": true,
+          "rust": "CreatorGeneration",
           "type": "u64"
         },
         {
@@ -3709,6 +4203,7 @@
           "id": 5,
           "name": "block",
           "required": true,
+          "rust": "BlockKey",
           "type": "key"
         },
         {
@@ -3716,6 +4211,7 @@
           "id": 6,
           "name": "run",
           "required": true,
+          "rust": "RunId",
           "type": "u64"
         },
         {
@@ -3723,6 +4219,7 @@
           "id": 7,
           "name": "ask",
           "required": true,
+          "rust": "AskId",
           "type": "text"
         },
         {
@@ -3730,6 +4227,7 @@
           "id": 8,
           "name": "revision",
           "required": true,
+          "rust": "u64",
           "type": "u64"
         },
         {
@@ -3737,6 +4235,7 @@
           "id": 9,
           "name": "operation",
           "required": true,
+          "rust": "OperationId",
           "type": "key"
         },
         {
@@ -3744,6 +4243,7 @@
           "id": 10,
           "name": "by",
           "required": true,
+          "rust": "Box<Kept<Attribution>>",
           "type": "Attribution"
         },
         {
@@ -3751,11 +4251,13 @@
           "id": 11,
           "name": "reply",
           "required": true,
+          "rust": "Box<Private<Open<Reply>>>",
           "type": "Reply"
         }
       ],
       "from": "server, to a creator",
       "name": "BLOCK_ANSWER",
+      "rust": "AnswerGiven",
       "type_byte": "0xbd"
     },
     {
@@ -3767,6 +4269,7 @@
           "id": 1,
           "name": "request_id",
           "required": true,
+          "rust": "u32",
           "type": "u32"
         },
         {
@@ -3774,6 +4277,7 @@
           "id": 4,
           "name": "generation",
           "required": true,
+          "rust": "CreatorGeneration",
           "type": "u64"
         },
         {
@@ -3781,6 +4285,7 @@
           "id": 5,
           "name": "block",
           "required": true,
+          "rust": "BlockKey",
           "type": "key"
         },
         {
@@ -3788,11 +4293,13 @@
           "id": 6,
           "name": "run",
           "required": true,
+          "rust": "RunId",
           "type": "u64"
         }
       ],
       "from": "server, to a creator",
       "name": "BLOCK_SAVE",
+      "rust": "Save",
       "type_byte": "0xbe"
     },
     {
@@ -3804,6 +4311,7 @@
           "id": 4,
           "name": "generation",
           "required": true,
+          "rust": "CreatorGeneration",
           "type": "u64"
         },
         {
@@ -3811,6 +4319,7 @@
           "id": 5,
           "name": "block",
           "required": true,
+          "rust": "BlockKey",
           "type": "key"
         },
         {
@@ -3818,6 +4327,7 @@
           "id": 6,
           "name": "run",
           "required": true,
+          "rust": "RunId",
           "type": "u64"
         },
         {
@@ -3825,11 +4335,13 @@
           "id": 7,
           "name": "within_ms",
           "required": false,
+          "rust": "Option<u32>",
           "type": "u32"
         }
       ],
       "from": "server, to a creator",
       "name": "BLOCK_STOP",
+      "rust": "Stop",
       "type_byte": "0xbf"
     },
     {
@@ -3840,6 +4352,7 @@
           "id": 1,
           "name": "request_id",
           "required": false,
+          "rust": "Option<u32>",
           "type": "u32"
         },
         {
@@ -3847,6 +4360,7 @@
           "id": 2,
           "name": "code",
           "required": true,
+          "rust": "ErrorCode",
           "type": "ErrorCode"
         },
         {
@@ -3854,6 +4368,7 @@
           "id": 3,
           "name": "message",
           "required": true,
+          "rust": "String",
           "type": "text"
         },
         {
@@ -3861,6 +4376,7 @@
           "id": 4,
           "name": "refusal",
           "required": false,
+          "rust": "Option<Box<Refusal>>",
           "type": "Refusal"
         },
         {
@@ -3868,6 +4384,7 @@
           "id": 5,
           "name": "outcome",
           "required": false,
+          "rust": "Option<Failure>",
           "type": "Failure"
         },
         {
@@ -3875,11 +4392,13 @@
           "id": 6,
           "name": "operation",
           "required": false,
+          "rust": "Option<OperationId>",
           "type": "key"
         }
       ],
       "from": "server, to a client",
       "name": "ERROR",
+      "rust": "Failed",
       "type_byte": "0xc1"
     },
     {
@@ -3891,6 +4410,7 @@
           "id": 1,
           "name": "request_id",
           "required": true,
+          "rust": "u32",
           "type": "u32"
         },
         {
@@ -3898,6 +4418,7 @@
           "id": 4,
           "name": "generation",
           "required": true,
+          "rust": "CreatorGeneration",
           "type": "u64"
         },
         {
@@ -3905,6 +4426,7 @@
           "id": 7,
           "name": "flavor",
           "required": true,
+          "rust": "FlavorName",
           "type": "text"
         },
         {
@@ -3912,6 +4434,7 @@
           "id": 8,
           "name": "options",
           "required": true,
+          "rust": "Opaque",
           "type": "opaque"
         },
         {
@@ -3919,11 +4442,13 @@
           "id": 9,
           "name": "saved",
           "required": false,
+          "rust": "Option<Box<Opaque>>",
           "type": "opaque"
         }
       ],
       "from": "server, to a creator",
       "name": "REVIEW_START",
+      "rust": "Review",
       "type_byte": "0xc3"
     },
     {
@@ -3935,6 +4460,7 @@
           "id": 4,
           "name": "generation",
           "required": true,
+          "rust": "CreatorGeneration",
           "type": "u64"
         },
         {
@@ -3942,6 +4468,7 @@
           "id": 5,
           "name": "block",
           "required": true,
+          "rust": "BlockKey",
           "type": "key"
         },
         {
@@ -3949,6 +4476,7 @@
           "id": 6,
           "name": "run",
           "required": true,
+          "rust": "RunId",
           "type": "u64"
         },
         {
@@ -3956,6 +4484,7 @@
           "id": 7,
           "name": "why",
           "required": true,
+          "rust": "Box<Open<GoneWhy>>",
           "type": "GoneWhy"
         },
         {
@@ -3963,11 +4492,13 @@
           "id": 8,
           "name": "within_ms",
           "required": false,
+          "rust": "Option<u32>",
           "type": "u32"
         }
       ],
       "from": "server, to a creator",
       "name": "BLOCK_CLOSED",
+      "rust": "ClosedHere",
       "type_byte": "0xc4"
     },
     {
@@ -3978,6 +4509,7 @@
           "id": 1,
           "name": "request_id",
           "required": false,
+          "rust": "Option<u32>",
           "type": "u32"
         },
         {
@@ -3985,6 +4517,7 @@
           "id": 5,
           "name": "block",
           "required": false,
+          "rust": "Option<BlockKey>",
           "type": "key"
         },
         {
@@ -3992,6 +4525,7 @@
           "id": 6,
           "name": "run",
           "required": false,
+          "rust": "Option<RunId>",
           "type": "u64"
         },
         {
@@ -3999,6 +4533,7 @@
           "id": 7,
           "name": "what",
           "required": true,
+          "rust": "String",
           "type": "text"
         },
         {
@@ -4006,6 +4541,7 @@
           "id": 8,
           "name": "why",
           "required": true,
+          "rust": "String",
           "type": "text"
         },
         {
@@ -4013,11 +4549,13 @@
           "id": 9,
           "name": "external",
           "required": false,
+          "rust": "Option<ExternalId>",
           "type": "text"
         }
       ],
       "from": "server, to a creator",
       "name": "REFUSED",
+      "rust": "NotTaken",
       "type_byte": "0xc5"
     },
     {
@@ -4025,6 +4563,7 @@
       "fields": [],
       "from": "server, to a creator",
       "name": "CREATOR_REPLACED",
+      "rust": "Replaced",
       "type_byte": "0xc6"
     },
     {
@@ -4035,6 +4574,7 @@
           "id": 4,
           "name": "generation",
           "required": true,
+          "rust": "CreatorGeneration",
           "type": "u64"
         },
         {
@@ -4042,6 +4582,7 @@
           "id": 5,
           "name": "block",
           "required": true,
+          "rust": "BlockKey",
           "type": "key"
         },
         {
@@ -4049,6 +4590,7 @@
           "id": 6,
           "name": "run",
           "required": true,
+          "rust": "RunId",
           "type": "u64"
         },
         {
@@ -4056,11 +4598,13 @@
           "id": 7,
           "name": "answer",
           "required": true,
+          "rust": "Box<Open<RunAnswer>>",
           "type": "RunAnswer"
         }
       ],
       "from": "server, to a creator",
       "name": "RUN_ANSWERED",
+      "rust": "RunAnswered",
       "type_byte": "0xc7"
     },
     {
@@ -4071,6 +4615,7 @@
           "id": 4,
           "name": "generation",
           "required": true,
+          "rust": "CreatorGeneration",
           "type": "u64"
         },
         {
@@ -4078,6 +4623,7 @@
           "id": 5,
           "name": "block",
           "required": true,
+          "rust": "BlockKey",
           "type": "key"
         },
         {
@@ -4085,6 +4631,7 @@
           "id": 6,
           "name": "run",
           "required": true,
+          "rust": "RunId",
           "type": "u64"
         },
         {
@@ -4092,11 +4639,13 @@
           "id": 7,
           "name": "external",
           "required": false,
+          "rust": "Option<ExternalId>",
           "type": "text"
         }
       ],
       "from": "server, to a creator",
       "name": "BLOCK_RELEASED",
+      "rust": "Released",
       "type_byte": "0xc8"
     },
     {
@@ -4107,6 +4656,7 @@
           "id": 4,
           "name": "generation",
           "required": true,
+          "rust": "CreatorGeneration",
           "type": "u64"
         },
         {
@@ -4114,6 +4664,7 @@
           "id": 5,
           "name": "block",
           "required": true,
+          "rust": "BlockKey",
           "type": "key"
         },
         {
@@ -4121,6 +4672,7 @@
           "id": 6,
           "name": "run",
           "required": true,
+          "rust": "RunId",
           "type": "u64"
         },
         {
@@ -4128,6 +4680,7 @@
           "id": 7,
           "name": "output",
           "required": true,
+          "rust": "String",
           "type": "text"
         },
         {
@@ -4135,11 +4688,13 @@
           "id": 8,
           "name": "watched",
           "required": true,
+          "rust": "bool",
           "type": "flag"
         }
       ],
       "from": "server, to a creator",
       "name": "BLOCK_WATCHED",
+      "rust": "OutputWatched",
       "type_byte": "0xc9"
     },
     {
@@ -4150,6 +4705,7 @@
           "id": 1,
           "name": "request_id",
           "required": true,
+          "rust": "u32",
           "type": "u32"
         },
         {
@@ -4157,11 +4713,13 @@
           "id": 4,
           "name": "operation",
           "required": false,
+          "rust": "Option<OperationId>",
           "type": "key"
         }
       ],
       "from": "server, to a client",
       "name": "DONE",
+      "rust": "Done",
       "type_byte": "0xd5"
     },
     {
@@ -4172,6 +4730,7 @@
           "id": 1,
           "name": "request_id",
           "required": true,
+          "rust": "u32",
           "type": "u32"
         },
         {
@@ -4179,11 +4738,13 @@
           "id": 4,
           "name": "applied",
           "required": true,
+          "rust": "Box<Applied>",
           "type": "Applied"
         }
       ],
       "from": "server, to a client",
       "name": "APPLIED",
+      "rust": "AppliedOk",
       "type_byte": "0xd6"
     },
     {
@@ -4194,6 +4755,7 @@
           "id": 1,
           "name": "request_id",
           "required": true,
+          "rust": "u32",
           "type": "u32"
         },
         {
@@ -4201,6 +4763,7 @@
           "id": 4,
           "name": "view",
           "required": true,
+          "rust": "Box<HostView>",
           "type": "HostView"
         },
         {
@@ -4208,11 +4771,13 @@
           "id": 5,
           "name": "more",
           "required": false,
+          "rust": "Option<bool>",
           "type": "flag"
         }
       ],
       "from": "server, to a client",
       "name": "HOST_VIEW",
+      "rust": "HostViewed",
       "type_byte": "0xd7"
     },
     {
@@ -4223,6 +4788,7 @@
           "id": 1,
           "name": "request_id",
           "required": true,
+          "rust": "u32",
           "type": "u32"
         },
         {
@@ -4230,6 +4796,7 @@
           "id": 4,
           "name": "view",
           "required": true,
+          "rust": "Written<SessionView>",
           "type": "SessionView"
         },
         {
@@ -4237,11 +4804,13 @@
           "id": 5,
           "name": "more",
           "required": false,
+          "rust": "Option<bool>",
           "type": "flag"
         }
       ],
       "from": "server, to a client",
       "name": "SESSION_VIEW",
+      "rust": "SessionViewed",
       "type_byte": "0xd8"
     },
     {
@@ -4252,6 +4821,7 @@
           "id": 1,
           "name": "request_id",
           "required": true,
+          "rust": "u32",
           "type": "u32"
         },
         {
@@ -4259,6 +4829,7 @@
           "id": 4,
           "name": "matches",
           "required": true,
+          "rust": "Box<Matches>",
           "type": "Matches"
         },
         {
@@ -4266,11 +4837,13 @@
           "id": 5,
           "name": "more",
           "required": false,
+          "rust": "Option<bool>",
           "type": "flag"
         }
       ],
       "from": "server, to a client",
       "name": "RESOLVED",
+      "rust": "Resolved",
       "type_byte": "0xd9"
     },
     {
@@ -4281,6 +4854,7 @@
           "id": 1,
           "name": "request_id",
           "required": true,
+          "rust": "u32",
           "type": "u32"
         },
         {
@@ -4288,6 +4862,7 @@
           "id": 4,
           "name": "matches",
           "required": true,
+          "rust": "Box<FlavorList>",
           "type": "FlavorList"
         },
         {
@@ -4295,6 +4870,7 @@
           "id": 5,
           "name": "options",
           "required": true,
+          "rust": "Vec<Opaque>",
           "type": "opaques"
         },
         {
@@ -4302,11 +4878,13 @@
           "id": 6,
           "name": "more",
           "required": false,
+          "rust": "Option<bool>",
           "type": "flag"
         }
       ],
       "from": "server, to a client",
       "name": "FLAVORS",
+      "rust": "Flavors",
       "type_byte": "0xda"
     },
     {
@@ -4317,6 +4895,7 @@
           "id": 1,
           "name": "request_id",
           "required": true,
+          "rust": "u32",
           "type": "u32"
         },
         {
@@ -4324,6 +4903,7 @@
           "id": 4,
           "name": "list",
           "required": true,
+          "rust": "Box<CreatorList>",
           "type": "CreatorList"
         },
         {
@@ -4331,11 +4911,13 @@
           "id": 5,
           "name": "more",
           "required": false,
+          "rust": "Option<bool>",
           "type": "flag"
         }
       ],
       "from": "server, to a client",
       "name": "CREATORS",
+      "rust": "Creators",
       "type_byte": "0xdb"
     },
     {
@@ -4346,6 +4928,7 @@
           "id": 4,
           "name": "host",
           "required": true,
+          "rust": "HostKey",
           "type": "key"
         },
         {
@@ -4353,6 +4936,7 @@
           "id": 5,
           "name": "session",
           "required": false,
+          "rust": "Option<SessionKey>",
           "type": "key"
         },
         {
@@ -4360,6 +4944,7 @@
           "id": 6,
           "name": "view",
           "required": false,
+          "rust": "Option<u64>",
           "type": "u64"
         },
         {
@@ -4367,6 +4952,7 @@
           "id": 7,
           "name": "live",
           "required": false,
+          "rust": "Option<u64>",
           "type": "u64"
         },
         {
@@ -4374,6 +4960,7 @@
           "id": 8,
           "name": "event",
           "required": true,
+          "rust": "Box<Event>",
           "type": "Event"
         },
         {
@@ -4381,6 +4968,7 @@
           "id": 9,
           "name": "body",
           "required": false,
+          "rust": "Option<Opaque>",
           "type": "opaque"
         },
         {
@@ -4388,6 +4976,7 @@
           "id": 10,
           "name": "more",
           "required": false,
+          "rust": "Option<bool>",
           "type": "flag"
         },
         {
@@ -4395,11 +4984,13 @@
           "id": 11,
           "name": "operation",
           "required": false,
+          "rust": "Option<OperationId>",
           "type": "key"
         }
       ],
       "from": "server, to a client",
       "name": "EVENT",
+      "rust": "EventSent",
       "type_byte": "0xdc"
     },
     {
@@ -4410,6 +5001,7 @@
           "id": 1,
           "name": "request_id",
           "required": true,
+          "rust": "u32",
           "type": "u32"
         },
         {
@@ -4417,6 +5009,7 @@
           "id": 2,
           "name": "stream",
           "required": true,
+          "rust": "StreamId",
           "type": "stream"
         },
         {
@@ -4424,6 +5017,7 @@
           "id": 4,
           "name": "delivery",
           "required": true,
+          "rust": "DeliveryKind",
           "type": "DeliveryKind"
         },
         {
@@ -4431,6 +5025,7 @@
           "id": 5,
           "name": "format",
           "required": true,
+          "rust": "String",
           "type": "text"
         },
         {
@@ -4438,6 +5033,7 @@
           "id": 6,
           "name": "run",
           "required": true,
+          "rust": "RunId",
           "type": "u64"
         },
         {
@@ -4445,6 +5041,7 @@
           "id": 7,
           "name": "input",
           "required": true,
+          "rust": "Vec<String>",
           "type": "list"
         },
         {
@@ -4452,11 +5049,13 @@
           "id": 8,
           "name": "log",
           "required": false,
+          "rust": "Option<LogId>",
           "type": "key"
         }
       ],
       "from": "server, to a client",
       "name": "VIEW_OPENED",
+      "rust": "ViewOpened",
       "type_byte": "0xdd"
     },
     {
@@ -4467,6 +5066,7 @@
           "id": 2,
           "name": "stream",
           "required": true,
+          "rust": "StreamId",
           "type": "stream"
         },
         {
@@ -4474,6 +5074,7 @@
           "id": 4,
           "name": "cut",
           "required": true,
+          "rust": "u32",
           "type": "u32"
         },
         {
@@ -4481,6 +5082,7 @@
           "id": 5,
           "name": "after",
           "required": true,
+          "rust": "u64",
           "type": "u64"
         },
         {
@@ -4488,6 +5090,7 @@
           "id": 6,
           "name": "size",
           "required": false,
+          "rust": "Option<Size>",
           "type": "size"
         },
         {
@@ -4495,6 +5098,7 @@
           "id": 7,
           "name": "format",
           "required": true,
+          "rust": "Text",
           "type": "text"
         },
         {
@@ -4502,11 +5106,13 @@
           "id": 8,
           "name": "leaves_out",
           "required": false,
+          "rust": "Option<bool>",
           "type": "flag"
         }
       ],
       "from": "server, to a client",
       "name": "CUT_BEGIN",
+      "rust": "CutBegin",
       "type_byte": "0xde"
     },
     {
@@ -4517,6 +5123,7 @@
           "id": 2,
           "name": "stream",
           "required": true,
+          "rust": "StreamId",
           "type": "stream"
         },
         {
@@ -4524,6 +5131,7 @@
           "id": 4,
           "name": "cut",
           "required": true,
+          "rust": "u32",
           "type": "u32"
         },
         {
@@ -4531,6 +5139,7 @@
           "id": 5,
           "name": "index",
           "required": true,
+          "rust": "u32",
           "type": "u32"
         },
         {
@@ -4538,11 +5147,13 @@
           "id": 6,
           "name": "bytes",
           "required": true,
+          "rust": "Data",
           "type": "data"
         }
       ],
       "from": "server, to a client",
       "name": "CUT_CHUNK",
+      "rust": "CutChunk",
       "type_byte": "0xdf"
     },
     {
@@ -4553,6 +5164,7 @@
           "id": 2,
           "name": "stream",
           "required": true,
+          "rust": "StreamId",
           "type": "stream"
         },
         {
@@ -4560,11 +5172,13 @@
           "id": 4,
           "name": "cut",
           "required": true,
+          "rust": "u32",
           "type": "u32"
         }
       ],
       "from": "server, to a client",
       "name": "CUT_READY",
+      "rust": "CutReady",
       "type_byte": "0xe0"
     },
     {
@@ -4575,6 +5189,7 @@
           "id": 2,
           "name": "stream",
           "required": true,
+          "rust": "StreamId",
           "type": "stream"
         },
         {
@@ -4582,6 +5197,7 @@
           "id": 4,
           "name": "cut",
           "required": true,
+          "rust": "u32",
           "type": "u32"
         },
         {
@@ -4589,6 +5205,7 @@
           "id": 5,
           "name": "seq",
           "required": true,
+          "rust": "u64",
           "type": "u64"
         },
         {
@@ -4596,11 +5213,13 @@
           "id": 6,
           "name": "bytes",
           "required": true,
+          "rust": "Data",
           "type": "data"
         }
       ],
       "from": "server, to a client",
       "name": "OUTPUT",
+      "rust": "Output",
       "type_byte": "0xe1"
     },
     {
@@ -4611,6 +5230,7 @@
           "id": 2,
           "name": "stream",
           "required": true,
+          "rust": "StreamId",
           "type": "stream"
         },
         {
@@ -4618,6 +5238,7 @@
           "id": 4,
           "name": "run",
           "required": true,
+          "rust": "RunId",
           "type": "u64"
         },
         {
@@ -4625,6 +5246,7 @@
           "id": 5,
           "name": "seq",
           "required": true,
+          "rust": "u64",
           "type": "u64"
         },
         {
@@ -4632,6 +5254,7 @@
           "id": 6,
           "name": "at",
           "required": true,
+          "rust": "Stamp",
           "type": "u64"
         },
         {
@@ -4639,6 +5262,7 @@
           "id": 7,
           "name": "kind",
           "required": true,
+          "rust": "Text",
           "type": "text"
         },
         {
@@ -4646,6 +5270,7 @@
           "id": 8,
           "name": "withheld",
           "required": false,
+          "rust": "Option<bool>",
           "type": "flag"
         },
         {
@@ -4653,6 +5278,7 @@
           "id": 9,
           "name": "source_seq",
           "required": false,
+          "rust": "Option<u64>",
           "type": "u64"
         },
         {
@@ -4660,6 +5286,7 @@
           "id": 10,
           "name": "by",
           "required": false,
+          "rust": "Option<Box<Kept<Attribution>>>",
           "type": "Attribution"
         },
         {
@@ -4667,11 +5294,13 @@
           "id": 11,
           "name": "body",
           "required": true,
+          "rust": "Data",
           "type": "data"
         }
       ],
       "from": "server, to a client",
       "name": "LOG_RECORD",
+      "rust": "LogRecord",
       "type_byte": "0xe2"
     },
     {
@@ -4682,6 +5311,7 @@
           "id": 2,
           "name": "stream",
           "required": true,
+          "rust": "StreamId",
           "type": "stream"
         },
         {
@@ -4689,6 +5319,7 @@
           "id": 4,
           "name": "run",
           "required": true,
+          "rust": "RunId",
           "type": "u64"
         },
         {
@@ -4696,6 +5327,7 @@
           "id": 5,
           "name": "from",
           "required": true,
+          "rust": "u64",
           "type": "u64"
         },
         {
@@ -4703,11 +5335,13 @@
           "id": 6,
           "name": "to",
           "required": true,
+          "rust": "u64",
           "type": "u64"
         }
       ],
       "from": "server, to a client",
       "name": "LOG_GAP",
+      "rust": "LogGap",
       "type_byte": "0xe3"
     },
     {
@@ -4718,6 +5352,7 @@
           "id": 2,
           "name": "stream",
           "required": true,
+          "rust": "StreamId",
           "type": "stream"
         },
         {
@@ -4725,11 +5360,13 @@
           "id": 4,
           "name": "bytes",
           "required": true,
+          "rust": "Data",
           "type": "data"
         }
       ],
       "from": "server, to a client",
       "name": "VIEW_DOWN",
+      "rust": "ViewDown",
       "type_byte": "0xe5"
     },
     {
@@ -4740,6 +5377,7 @@
           "id": 2,
           "name": "stream",
           "required": true,
+          "rust": "StreamId",
           "type": "stream"
         },
         {
@@ -4747,6 +5385,7 @@
           "id": 4,
           "name": "why",
           "required": true,
+          "rust": "EndWhy",
           "type": "EndWhy"
         },
         {
@@ -4754,6 +5393,7 @@
           "id": 5,
           "name": "last",
           "required": false,
+          "rust": "Option<u64>",
           "type": "u64"
         },
         {
@@ -4761,11 +5401,13 @@
           "id": 6,
           "name": "message",
           "required": false,
+          "rust": "Option<String>",
           "type": "text"
         }
       ],
       "from": "server, to a client",
       "name": "VIEW_END",
+      "rust": "ViewEnd",
       "type_byte": "0xe6"
     },
     {
@@ -4776,6 +5418,7 @@
           "id": 1,
           "name": "request_id",
           "required": true,
+          "rust": "u32",
           "type": "u32"
         },
         {
@@ -4783,6 +5426,7 @@
           "id": 4,
           "name": "result",
           "required": true,
+          "rust": "Opaque",
           "type": "opaque"
         },
         {
@@ -4790,11 +5434,13 @@
           "id": 5,
           "name": "operation",
           "required": false,
+          "rust": "Option<OperationId>",
           "type": "key"
         }
       ],
       "from": "server, to a client",
       "name": "BLOCK_RESULT",
+      "rust": "BlockResult",
       "type_byte": "0xe7"
     },
     {
@@ -4805,6 +5451,7 @@
           "id": 1,
           "name": "request_id",
           "required": true,
+          "rust": "u32",
           "type": "u32"
         },
         {
@@ -4812,6 +5459,7 @@
           "id": 4,
           "name": "verdict",
           "required": true,
+          "rust": "Verdict",
           "type": "Verdict"
         },
         {
@@ -4819,6 +5467,7 @@
           "id": 5,
           "name": "why",
           "required": false,
+          "rust": "Option<String>",
           "type": "text"
         },
         {
@@ -4826,11 +5475,13 @@
           "id": 6,
           "name": "operation",
           "required": false,
+          "rust": "Option<OperationId>",
           "type": "key"
         }
       ],
       "from": "server, to a client",
       "name": "ANSWERED",
+      "rust": "Answered",
       "type_byte": "0xe8"
     },
     {
@@ -4841,6 +5492,7 @@
           "id": 1,
           "name": "request_id",
           "required": true,
+          "rust": "u32",
           "type": "u32"
         },
         {
@@ -4848,6 +5500,7 @@
           "id": 3,
           "name": "caller",
           "required": true,
+          "rust": "u32",
           "type": "u32"
         },
         {
@@ -4855,11 +5508,13 @@
           "id": 4,
           "name": "you",
           "required": true,
+          "rust": "Box<Kept<Attribution>>",
           "type": "Attribution"
         }
       ],
       "from": "server, to a client",
       "name": "CALLER_ATTACHED",
+      "rust": "CallerAttached",
       "type_byte": "0xe9"
     },
     {
@@ -4870,6 +5525,7 @@
           "id": 1,
           "name": "request_id",
           "required": true,
+          "rust": "u32",
           "type": "u32"
         },
         {
@@ -4877,6 +5533,7 @@
           "id": 3,
           "name": "caller",
           "required": true,
+          "rust": "u32",
           "type": "u32"
         },
         {
@@ -4884,6 +5541,7 @@
           "id": 4,
           "name": "block",
           "required": true,
+          "rust": "BlockRef",
           "type": "block"
         },
         {
@@ -4891,11 +5549,13 @@
           "id": 5,
           "name": "token",
           "required": true,
+          "rust": "Secret",
           "type": "secret"
         }
       ],
       "from": "server, to a client",
       "name": "AGENT_REGISTERED",
+      "rust": "AgentRegistered",
       "type_byte": "0xea"
     },
     {
@@ -4906,6 +5566,7 @@
           "id": 1,
           "name": "request_id",
           "required": true,
+          "rust": "u32",
           "type": "u32"
         },
         {
@@ -4913,6 +5574,7 @@
           "id": 4,
           "name": "key",
           "required": false,
+          "rust": "Option<String>",
           "type": "text"
         },
         {
@@ -4920,6 +5582,7 @@
           "id": 5,
           "name": "value",
           "required": false,
+          "rust": "Option<Data>",
           "type": "data"
         },
         {
@@ -4927,6 +5590,7 @@
           "id": 6,
           "name": "revision",
           "required": false,
+          "rust": "Option<u64>",
           "type": "u64"
         },
         {
@@ -4934,11 +5598,13 @@
           "id": 7,
           "name": "more",
           "required": false,
+          "rust": "Option<bool>",
           "type": "flag"
         }
       ],
       "from": "server, to a client",
       "name": "DATA",
+      "rust": "DataValue",
       "type_byte": "0xeb"
     },
     {
@@ -4949,11 +5615,13 @@
           "id": 4,
           "name": "byte",
           "required": true,
+          "rust": "u8",
           "type": "u8"
         }
       ],
       "from": "server, to a client",
       "name": "UNSUPPORTED",
+      "rust": "NotKnown",
       "type_byte": "0xec"
     },
     {
@@ -4964,6 +5632,7 @@
           "id": 2,
           "name": "stream",
           "required": true,
+          "rust": "StreamId",
           "type": "stream"
         },
         {
@@ -4971,6 +5640,7 @@
           "id": 4,
           "name": "input",
           "required": false,
+          "rust": "Option<u64>",
           "type": "u64"
         },
         {
@@ -4978,6 +5648,7 @@
           "id": 5,
           "name": "refusal",
           "required": true,
+          "rust": "Box<Refusal>",
           "type": "Refusal"
         },
         {
@@ -4985,11 +5656,13 @@
           "id": 6,
           "name": "message",
           "required": true,
+          "rust": "String",
           "type": "text"
         }
       ],
       "from": "server, to a client",
       "name": "VIEW_REFUSED",
+      "rust": "ViewRefused",
       "type_byte": "0xed"
     },
     {
@@ -5000,11 +5673,13 @@
           "id": 1,
           "name": "nonce",
           "required": true,
+          "rust": "u64",
           "type": "u64"
         }
       ],
       "from": "server, to a client",
       "name": "PONG",
+      "rust": "Pong",
       "type_byte": "0xff"
     }
   ],
@@ -5037,6 +5712,8 @@
     "Status": 16384,
     "Subscription": 262144,
     "Target": 4096,
+    "Tell": 524288,
+    "TellResult": 16384,
     "Withdrawn": 16384
   },
   "records": {
@@ -5083,7 +5760,8 @@
           "description": "One party.",
           "properties": {
             "one": {
-              "$ref": "#/$defs/Attribution"
+              "$ref": "#/$defs/Attribution",
+              "x-kept": true
             }
           },
           "required": [
@@ -5127,7 +5805,8 @@
         "again": {
           "anyOf": [
             {
-              "$ref": "#/$defs/CreatorClaim"
+              "$ref": "#/$defs/CreatorClaim",
+              "x-kept": true
             },
             {
               "type": "null"
@@ -5206,7 +5885,8 @@
         "started_by": {
           "anyOf": [
             {
-              "$ref": "#/$defs/CreatorClaim"
+              "$ref": "#/$defs/CreatorClaim",
+              "x-kept": true
             },
             {
               "type": "null"
@@ -5217,7 +5897,8 @@
         "status": {
           "anyOf": [
             {
-              "$ref": "#/$defs/Status"
+              "$ref": "#/$defs/Status",
+              "x-kept": true
             },
             {
               "type": "null"
@@ -5230,7 +5911,21 @@
         "external",
         "flavor"
       ],
-      "type": "object"
+      "type": "object",
+      "x-order": [
+        "external",
+        "flavor",
+        "name",
+        "session",
+        "bound_to",
+        "runs_in",
+        "started_by",
+        "acts_for",
+        "reach",
+        "status",
+        "clear",
+        "again"
+      ]
     },
     "Announced": {
       "description": "What an announcement came to.",
@@ -5254,7 +5949,11 @@
                 "block",
                 "run"
               ],
-              "type": "object"
+              "type": "object",
+              "x-order": [
+                "block",
+                "run"
+              ]
             }
           },
           "required": [
@@ -5291,7 +5990,12 @@
                 "block",
                 "run"
               ],
-              "type": "object"
+              "type": "object",
+              "x-order": [
+                "block",
+                "run",
+                "logs"
+              ]
             }
           },
           "required": [
@@ -5318,7 +6022,11 @@
                 "block",
                 "closed"
               ],
-              "type": "object"
+              "type": "object",
+              "x-order": [
+                "block",
+                "closed"
+              ]
             }
           },
           "required": [
@@ -5345,7 +6053,11 @@
                 "block",
                 "generation"
               ],
-              "type": "object"
+              "type": "object",
+              "x-order": [
+                "block",
+                "generation"
+              ]
             }
           },
           "required": [
@@ -5381,7 +6093,10 @@
           ]
         }
       },
-      "type": "object"
+      "type": "object",
+      "x-left-out": [
+        "had"
+      ]
     },
     "Applied": {
       "additionalProperties": true,
@@ -5394,14 +6109,16 @@
         "blocks": {
           "description": "The blocks it made or found, in the order it named them.",
           "items": {
-            "$ref": "#/$defs/Made"
+            "$ref": "#/$defs/Made",
+            "x-kept": true
           },
           "type": "array"
         },
         "closing": {
           "anyOf": [
             {
-              "$ref": "#/$defs/Closing"
+              "$ref": "#/$defs/Closing",
+              "x-kept": true
             },
             {
               "type": "null"
@@ -5441,7 +6158,8 @@
         "views": {
           "description": "The `view` of every session it changed, after it.",
           "items": {
-            "$ref": "#/$defs/ViewAt"
+            "$ref": "#/$defs/ViewAt",
+            "x-kept": true
           },
           "type": "array"
         }
@@ -5453,7 +6171,20 @@
         "tabs",
         "views"
       ],
-      "type": "object"
+      "type": "object",
+      "x-left-out": [
+        "is_close"
+      ],
+      "x-order": [
+        "operation",
+        "again",
+        "blocks",
+        "tabs",
+        "session",
+        "views",
+        "closing",
+        "is_close"
+      ]
     },
     "Ask": {
       "additionalProperties": true,
@@ -5538,7 +6269,19 @@
         "answerable",
         "exact"
       ],
-      "type": "object"
+      "type": "object",
+      "x-order": [
+        "id",
+        "revision",
+        "title",
+        "body",
+        "form",
+        "open_in",
+        "answerable",
+        "answer_by",
+        "until",
+        "exact"
+      ]
     },
     "AskForm": {
       "description": "How a question is answered.",
@@ -5565,7 +6308,8 @@
                 "options": {
                   "description": "The choices.",
                   "items": {
-                    "$ref": "#/$defs/AskOption"
+                    "$ref": "#/$defs/AskOption",
+                    "x-kept": true
                   },
                   "type": "array"
                 }
@@ -5575,7 +6319,12 @@
                 "many",
                 "custom"
               ],
-              "type": "object"
+              "type": "object",
+              "x-order": [
+                "options",
+                "many",
+                "custom"
+              ]
             }
           },
           "required": [
@@ -5614,7 +6363,8 @@
                 "items": {
                   "description": "The questions.",
                   "items": {
-                    "$ref": "#/$defs/AskItem"
+                    "$ref": "#/$defs/AskItem",
+                    "x-kept": true
                   },
                   "type": "array"
                 }
@@ -5689,7 +6439,12 @@
         "title",
         "form"
       ],
-      "type": "object"
+      "type": "object",
+      "x-order": [
+        "id",
+        "title",
+        "form"
+      ]
     },
     "AskOption": {
       "description": "One choice.",
@@ -5714,7 +6469,12 @@
         "id",
         "label"
       ],
-      "type": "object"
+      "type": "object",
+      "x-order": [
+        "id",
+        "label",
+        "note"
+      ]
     },
     "Attribution": {
       "description": "A party, how sure phux is of it, and the name it had then.",
@@ -5749,7 +6509,12 @@
         "party",
         "evidence"
       ],
-      "type": "object"
+      "type": "object",
+      "x-order": [
+        "party",
+        "evidence",
+        "label"
+      ]
     },
     "Attrs": {
       "description": "What describes a session. None of it organizes or authorizes.",
@@ -5805,7 +6570,19 @@
           "description": "The repository it was made in."
         }
       },
-      "type": "object"
+      "type": "object",
+      "x-left-out": [
+        "mission_task",
+        "project_link"
+      ],
+      "x-order": [
+        "project",
+        "directory",
+        "host_label",
+        "repository",
+        "mission_task",
+        "project_link"
+      ]
     },
     "Axis": {
       "description": "How a split arranges its two sides. 1.x used \"horizontal\" and \"vertical\"\nwith opposite meanings in different places, so neither word appears here.",
@@ -5861,7 +6638,8 @@
             "name": false,
             "reach": false
           },
-          "description": "What someone other than its creator decided. The creator announcing it\nagain does not change that."
+          "description": "What someone other than its creator decided. The creator announcing it\nagain does not change that.",
+          "x-kept": true
         },
         "created": {
           "$ref": "#/$defs/Stamp",
@@ -5870,7 +6648,8 @@
         "detached": {
           "anyOf": [
             {
-              "$ref": "#/$defs/Detached"
+              "$ref": "#/$defs/Detached",
+              "x-kept": true
             },
             {
               "type": "null"
@@ -5891,7 +6670,8 @@
         },
         "facts": {
           "$ref": "#/$defs/Facts",
-          "description": "What its creator declared."
+          "description": "What its creator declared.",
+          "x-kept": true
         },
         "home": {
           "$ref": "#/$defs/Home",
@@ -5903,7 +6683,8 @@
         },
         "made_by": {
           "$ref": "#/$defs/FlavorRef",
-          "description": "The creator and preset that made it."
+          "description": "The creator and preset that made it.",
+          "x-kept": true
         },
         "name": {
           "description": "Its name, if someone gave it one.",
@@ -5927,6 +6708,7 @@
               "$ref": "#/$defs/Notices"
             }
           ],
+          "default": "on",
           "description": "What a person hears of it, whoever made it. Left out while nobody\nchanged it.",
           "x-open": true
         },
@@ -5945,7 +6727,8 @@
         "run": {
           "anyOf": [
             {
-              "$ref": "#/$defs/Run"
+              "$ref": "#/$defs/Run",
+              "x-kept": true
             },
             {
               "type": "null"
@@ -5970,7 +6753,8 @@
         },
         "started_by": {
           "$ref": "#/$defs/Attribution",
-          "description": "Who opened it. Never changes."
+          "description": "Who opened it. Never changes.",
+          "x-kept": true
         },
         "tags": {
           "description": "Tags people and programs find it by. Empty is left out. At most\n[`MAX_TAGS`].",
@@ -5995,7 +6779,36 @@
         "on_end",
         "revision"
       ],
-      "type": "object"
+      "type": "object",
+      "x-left-out": [
+        "tags",
+        "notices"
+      ],
+      "x-order": [
+        "key",
+        "alias",
+        "session",
+        "home",
+        "borrowed",
+        "facts",
+        "made_by",
+        "name",
+        "tags",
+        "notices",
+        "detached",
+        "bound_to",
+        "runs_in",
+        "started_by",
+        "chosen",
+        "acts_for",
+        "reach",
+        "created",
+        "on_end",
+        "run",
+        "external",
+        "needs",
+        "revision"
+      ]
     },
     "BlockArg": {
       "description": "An argument that is the key of a block. The arguments are a JSON object.",
@@ -6006,7 +6819,8 @@
         },
         "need": {
           "$ref": "#/$defs/Need",
-          "description": "What a caller needs on that block."
+          "description": "What a caller needs on that block.",
+          "x-kept": true
         },
         "ties": {
           "description": "Whether the creator may bind its own block to that one meanwhile.",
@@ -6017,7 +6831,15 @@
         "arg",
         "need"
       ],
-      "type": "object"
+      "type": "object",
+      "x-left-out": [
+        "ties"
+      ],
+      "x-order": [
+        "arg",
+        "need",
+        "ties"
+      ]
     },
     "BlockKey": {
       "description": "Names a block forever, on every host that knows it.",
@@ -6041,7 +6863,11 @@
         "host",
         "block"
       ],
-      "type": "object"
+      "type": "object",
+      "x-order": [
+        "host",
+        "block"
+      ]
     },
     "BlockView": {
       "additionalProperties": true,
@@ -6061,7 +6887,8 @@
         "down": {
           "anyOf": [
             {
-              "$ref": "#/$defs/Down"
+              "$ref": "#/$defs/Down",
+              "x-kept": true
             },
             {
               "type": "null"
@@ -6083,7 +6910,8 @@
         "lease": {
           "anyOf": [
             {
-              "$ref": "#/$defs/InputLease"
+              "$ref": "#/$defs/InputLease",
+              "x-kept": true
             },
             {
               "type": "null"
@@ -6094,7 +6922,8 @@
         "size": {
           "anyOf": [
             {
-              "$ref": "#/$defs/SizeOwner"
+              "$ref": "#/$defs/SizeOwner",
+              "x-kept": true
             },
             {
               "type": "null"
@@ -6105,7 +6934,8 @@
         "status": {
           "anyOf": [
             {
-              "$ref": "#/$defs/Status"
+              "$ref": "#/$defs/Status",
+              "x-kept": true
             },
             {
               "type": "null"
@@ -6116,7 +6946,8 @@
         "unseen": {
           "anyOf": [
             {
-              "$ref": "#/$defs/Unseen"
+              "$ref": "#/$defs/Unseen",
+              "x-kept": true
             },
             {
               "type": "null"
@@ -6129,7 +6960,17 @@
         "block",
         "asks"
       ],
-      "type": "object"
+      "type": "object",
+      "x-order": [
+        "block",
+        "down",
+        "status",
+        "size",
+        "lease",
+        "asks",
+        "unseen",
+        "finished"
+      ]
     },
     "Change": {
       "description": "One change. A row is given whole, as it now is.",
@@ -6167,7 +7008,8 @@
           "description": "A line of the host's list of sessions was added or changed. Sent with\nthe host's own lists, beside what those who watch the session get.",
           "properties": {
             "line": {
-              "$ref": "#/$defs/SessionLine"
+              "$ref": "#/$defs/SessionLine",
+              "x-kept": true
             }
           },
           "required": [
@@ -6249,7 +7091,8 @@
                 "left": {
                   "anyOf": [
                     {
-                      "$ref": "#/$defs/Left"
+                      "$ref": "#/$defs/Left",
+                      "x-kept": true
                     },
                     {
                       "type": "null"
@@ -6261,7 +7104,11 @@
               "required": [
                 "block"
               ],
-              "type": "object"
+              "type": "object",
+              "x-order": [
+                "block",
+                "left"
+              ]
             }
           },
           "required": [
@@ -6301,7 +7148,11 @@
                 "close",
                 "undone"
               ],
-              "type": "object"
+              "type": "object",
+              "x-order": [
+                "close",
+                "undone"
+              ]
             }
           },
           "required": [
@@ -6346,7 +7197,12 @@
                 "block",
                 "close"
               ],
-              "type": "object"
+              "type": "object",
+              "x-order": [
+                "host",
+                "block",
+                "close"
+              ]
             }
           },
           "required": [
@@ -6386,7 +7242,11 @@
                 "block",
                 "run"
               ],
-              "type": "object"
+              "type": "object",
+              "x-order": [
+                "block",
+                "run"
+              ]
             }
           },
           "required": [
@@ -6406,14 +7266,19 @@
                 },
                 "status": {
                   "$ref": "#/$defs/Status",
-                  "description": "Its status now."
+                  "description": "Its status now.",
+                  "x-kept": true
                 }
               },
               "required": [
                 "block",
                 "status"
               ],
-              "type": "object"
+              "type": "object",
+              "x-order": [
+                "block",
+                "status"
+              ]
             }
           },
           "required": [
@@ -6440,7 +7305,11 @@
                 "block",
                 "ask"
               ],
-              "type": "object"
+              "type": "object",
+              "x-order": [
+                "block",
+                "ask"
+              ]
             }
           },
           "required": [
@@ -6467,7 +7336,11 @@
                 "block",
                 "ask"
               ],
-              "type": "object"
+              "type": "object",
+              "x-order": [
+                "block",
+                "ask"
+              ]
             }
           },
           "required": [
@@ -6488,7 +7361,8 @@
                 "unseen": {
                   "anyOf": [
                     {
-                      "$ref": "#/$defs/Unseen"
+                      "$ref": "#/$defs/Unseen",
+                      "x-kept": true
                     },
                     {
                       "type": "null"
@@ -6500,7 +7374,11 @@
               "required": [
                 "block"
               ],
-              "type": "object"
+              "type": "object",
+              "x-order": [
+                "block",
+                "unseen"
+              ]
             }
           },
           "required": [
@@ -6527,7 +7405,11 @@
                 "block",
                 "at"
               ],
-              "type": "object"
+              "type": "object",
+              "x-order": [
+                "block",
+                "at"
+              ]
             }
           },
           "required": [
@@ -6547,14 +7429,19 @@
                 },
                 "size": {
                   "$ref": "#/$defs/SizeOwner",
-                  "description": "Who does now."
+                  "description": "Who does now.",
+                  "x-kept": true
                 }
               },
               "required": [
                 "block",
                 "size"
               ],
-              "type": "object"
+              "type": "object",
+              "x-order": [
+                "block",
+                "size"
+              ]
             }
           },
           "required": [
@@ -6575,7 +7462,8 @@
                 "lease": {
                   "anyOf": [
                     {
-                      "$ref": "#/$defs/InputLease"
+                      "$ref": "#/$defs/InputLease",
+                      "x-kept": true
                     },
                     {
                       "type": "null"
@@ -6587,7 +7475,11 @@
               "required": [
                 "block"
               ],
-              "type": "object"
+              "type": "object",
+              "x-order": [
+                "block",
+                "lease"
+              ]
             }
           },
           "required": [
@@ -6608,7 +7500,8 @@
                 "down": {
                   "anyOf": [
                     {
-                      "$ref": "#/$defs/Down"
+                      "$ref": "#/$defs/Down",
+                      "x-kept": true
                     },
                     {
                       "type": "null"
@@ -6620,7 +7513,11 @@
               "required": [
                 "block"
               ],
-              "type": "object"
+              "type": "object",
+              "x-order": [
+                "block",
+                "down"
+              ]
             }
           },
           "required": [
@@ -6647,7 +7544,11 @@
                 "block",
                 "name"
               ],
-              "type": "object"
+              "type": "object",
+              "x-order": [
+                "block",
+                "name"
+              ]
             }
           },
           "required": [
@@ -6660,7 +7561,8 @@
           "description": "A linked host changed.",
           "properties": {
             "host": {
-              "$ref": "#/$defs/HostLine"
+              "$ref": "#/$defs/HostLine",
+              "x-kept": true
             }
           },
           "required": [
@@ -6695,7 +7597,8 @@
           "description": "A client connected, or shows something else.",
           "properties": {
             "client": {
-              "$ref": "#/$defs/ClientLine"
+              "$ref": "#/$defs/ClientLine",
+              "x-kept": true
             }
           },
           "required": [
@@ -6732,7 +7635,8 @@
           "description": "A creator registered, went down or came back.",
           "properties": {
             "creator": {
-              "$ref": "#/$defs/CreatorLine"
+              "$ref": "#/$defs/CreatorLine",
+              "x-kept": true
             }
           },
           "required": [
@@ -6752,14 +7656,19 @@
                 },
                 "by": {
                   "$ref": "#/$defs/Attribution",
-                  "description": "Who asks."
+                  "description": "Who asks.",
+                  "x-kept": true
                 }
               },
               "required": [
                 "block",
                 "by"
               ],
-              "type": "object"
+              "type": "object",
+              "x-order": [
+                "block",
+                "by"
+              ]
             }
           },
           "required": [
@@ -6795,7 +7704,12 @@
                 "at",
                 "key"
               ],
-              "type": "object"
+              "type": "object",
+              "x-order": [
+                "at",
+                "key",
+                "revision"
+              ]
             }
           },
           "required": [
@@ -6819,7 +7733,11 @@
           "type": "boolean"
         }
       },
-      "type": "object"
+      "type": "object",
+      "x-order": [
+        "name",
+        "reach"
+      ]
     },
     "Claim": {
       "description": "A party as a request names it. It carries no evidence, because no sender\ncan give any: what is stored says what phux knows.",
@@ -6840,7 +7758,11 @@
       "required": [
         "party"
       ],
-      "type": "object"
+      "type": "object",
+      "x-order": [
+        "party",
+        "label"
+      ]
     },
     "Clear": {
       "description": "Something about an announced block that can be taken back.",
@@ -6883,7 +7805,8 @@
         },
         "client": {
           "$ref": "#/$defs/ClientRef",
-          "description": "The client."
+          "description": "The client.",
+          "x-kept": true
         },
         "features": {
           "description": "What the person at it can do there, of the words in its `HELLO`'s\n`features` that this server knows: [`OPEN_LINK`](super::OPEN_LINK).",
@@ -6932,7 +7855,19 @@
       "required": [
         "client"
       ],
-      "type": "object"
+      "type": "object",
+      "x-left-out": [
+        "features"
+      ],
+      "x-order": [
+        "client",
+        "platform",
+        "session",
+        "tab",
+        "block",
+        "zoomed",
+        "features"
+      ]
     },
     "ClientRef": {
       "description": "A connected client. The number is good while it is connected, or comes\nback as the same one (`HELLO_OK.client`).",
@@ -6952,7 +7887,11 @@
         "id",
         "name"
       ],
-      "type": "object"
+      "type": "object",
+      "x-order": [
+        "id",
+        "name"
+      ]
     },
     "CloseTarget": {
       "description": "What a close names.",
@@ -7014,7 +7953,11 @@
         "close",
         "until"
       ],
-      "type": "object"
+      "type": "object",
+      "x-order": [
+        "close",
+        "until"
+      ]
     },
     "Contributed": {
       "description": "A plugin's preset that stands on one of the creator's own.",
@@ -7032,7 +7975,11 @@
         "flavor",
         "from"
       ],
-      "type": "object"
+      "type": "object",
+      "x-order": [
+        "flavor",
+        "from"
+      ]
     },
     "ControlClass": {
       "description": "What input to a block reaches.",
@@ -7077,7 +8024,11 @@
       "required": [
         "party"
       ],
-      "type": "object"
+      "type": "object",
+      "x-order": [
+        "party",
+        "label"
+      ]
     },
     "CreatorGeneration": {
       "description": "Rises each time a creator registers.",
@@ -7108,7 +8059,8 @@
         "down": {
           "anyOf": [
             {
-              "$ref": "#/$defs/Down"
+              "$ref": "#/$defs/Down",
+              "x-kept": true
             },
             {
               "type": "null"
@@ -7123,7 +8075,8 @@
         "opens": {
           "description": "The addresses and formats that its flavors open. Of several creators that\noffer the same, only the one that counts here has it. A server that does\nnot know who opens what has this on no line.",
           "items": {
-            "$ref": "#/$defs/Opens"
+            "$ref": "#/$defs/Opens",
+            "x-kept": true
           },
           "type": "array"
         }
@@ -7132,7 +8085,17 @@
         "name",
         "blocks"
       ],
-      "type": "object"
+      "type": "object",
+      "x-left-out": [
+        "opens"
+      ],
+      "x-order": [
+        "name",
+        "declared",
+        "down",
+        "blocks",
+        "opens"
+      ]
     },
     "CreatorList": {
       "additionalProperties": true,
@@ -7141,7 +8104,8 @@
         "creators": {
           "description": "They, by name.",
           "items": {
-            "$ref": "#/$defs/CreatorLine"
+            "$ref": "#/$defs/CreatorLine",
+            "x-kept": true
           },
           "type": "array"
         }
@@ -7168,7 +8132,8 @@
           "description": "One party's.",
           "properties": {
             "one": {
-              "$ref": "#/$defs/CreatorClaim"
+              "$ref": "#/$defs/CreatorClaim",
+              "x-kept": true
             }
           },
           "required": [
@@ -7247,7 +8212,8 @@
           "default": [],
           "description": "What it can make.",
           "items": {
-            "$ref": "#/$defs/Flavor"
+            "$ref": "#/$defs/Flavor",
+            "x-kept": true
           },
           "type": "array"
         },
@@ -7255,7 +8221,8 @@
           "default": [],
           "description": "What can be asked of the creator itself. What can be asked of a block\nis on its flavor.",
           "items": {
-            "$ref": "#/$defs/MethodSpec"
+            "$ref": "#/$defs/MethodSpec",
+            "x-kept": true
           },
           "type": "array"
         },
@@ -7287,7 +8254,16 @@
         "version",
         "contract"
       ],
-      "type": "object"
+      "type": "object",
+      "x-order": [
+        "name",
+        "version",
+        "contract",
+        "requires",
+        "takes_flavors",
+        "flavors",
+        "methods"
+      ]
     },
     "Delivery": {
       "description": "How an output reaches its viewers.",
@@ -7330,7 +8306,11 @@
         "why",
         "since"
       ],
-      "type": "object"
+      "type": "object",
+      "x-order": [
+        "why",
+        "since"
+      ]
     },
     "Down": {
       "description": "Why a block or its creator can't be used.",
@@ -7366,7 +8346,12 @@
       "required": [
         "why"
       ],
-      "type": "object"
+      "type": "object",
+      "x-order": [
+        "why",
+        "note",
+        "again"
+      ]
     },
     "DownWhy": {
       "description": "Why something is down.",
@@ -7461,7 +8446,8 @@
         },
         "need": {
           "$ref": "#/$defs/Need",
-          "description": "What a listener needs."
+          "description": "What a listener needs.",
+          "x-kept": true
         },
         "schema": {
           "description": "JSON Schema text for its body.",
@@ -7475,7 +8461,12 @@
         "name",
         "need"
       ],
-      "type": "object"
+      "type": "object",
+      "x-order": [
+        "name",
+        "need",
+        "schema"
+      ]
     },
     "Evidence": {
       "description": "How phux knows who a party is.",
@@ -7596,7 +8587,17 @@
         "ends_with",
         "holds_server"
       ],
-      "type": "object"
+      "type": "object",
+      "x-order": [
+        "placeable",
+        "needs_binding",
+        "can_be_bound_to",
+        "can_run_again",
+        "controllable",
+        "ends_with",
+        "holds_server",
+        "converses"
+      ]
     },
     "Flavor": {
       "description": "One thing a creator can make.",
@@ -7605,13 +8606,15 @@
           "default": [],
           "description": "What a block of this flavor reports.",
           "items": {
-            "$ref": "#/$defs/EventSpec"
+            "$ref": "#/$defs/EventSpec",
+            "x-kept": true
           },
           "type": "array"
         },
         "facts": {
           "$ref": "#/$defs/Facts",
-          "description": "What phux must know about its blocks."
+          "description": "What phux must know about its blocks.",
+          "x-kept": true
         },
         "input": {
           "default": [],
@@ -7629,7 +8632,8 @@
               "input"
             ]
           },
-          "description": "What typing into it needs, and holding its keyboard. [`Verb::Input`]\nis always part of it."
+          "description": "What typing into it needs, and holding its keyboard. [`Verb::Input`]\nis always part of it.",
+          "x-kept": true
         },
         "knows_reader": {
           "default": false,
@@ -7640,7 +8644,8 @@
           "default": [],
           "description": "What can be asked of a block of this flavor. The same name may need\nmore on another flavor.",
           "items": {
-            "$ref": "#/$defs/MethodSpec"
+            "$ref": "#/$defs/MethodSpec",
+            "x-kept": true
           },
           "type": "array"
         },
@@ -7656,7 +8661,8 @@
               "create"
             ]
           },
-          "description": "What asking for a new one needs. [`Verb::Create`] is always part of\nit."
+          "description": "What asking for a new one needs. [`Verb::Create`] is always part of\nit.",
+          "x-kept": true
         },
         "opens": {
           "default": true,
@@ -7686,7 +8692,8 @@
           "default": [],
           "description": "What can be watched.",
           "items": {
-            "$ref": "#/$defs/OutputSpec"
+            "$ref": "#/$defs/OutputSpec",
+            "x-kept": true
           },
           "type": "array"
         },
@@ -7716,7 +8723,25 @@
         "options_format",
         "facts"
       ],
-      "type": "object"
+      "type": "object",
+      "x-order": [
+        "name",
+        "other_names",
+        "title",
+        "opens",
+        "open_need",
+        "options_schema",
+        "options_format",
+        "outputs",
+        "input",
+        "input_need",
+        "methods",
+        "events",
+        "size",
+        "uses_ssh_keys",
+        "knows_reader",
+        "facts"
+      ]
     },
     "FlavorLine": {
       "description": "One flavor, exactly enough to make a block with.",
@@ -7727,11 +8752,13 @@
         },
         "facts": {
           "$ref": "#/$defs/Facts",
-          "description": "What phux must know about its blocks."
+          "description": "What phux must know about its blocks.",
+          "x-kept": true
         },
         "made_by": {
           "$ref": "#/$defs/FlavorRef",
-          "description": "Its exact name."
+          "description": "Its exact name.",
+          "x-kept": true
         },
         "other_names": {
           "description": "Other names people may use for it.",
@@ -7752,7 +8779,14 @@
         "facts",
         "default"
       ],
-      "type": "object"
+      "type": "object",
+      "x-order": [
+        "made_by",
+        "other_names",
+        "title",
+        "facts",
+        "default"
+      ]
     },
     "FlavorList": {
       "additionalProperties": true,
@@ -7761,7 +8795,8 @@
         "flavors": {
           "description": "Every match.",
           "items": {
-            "$ref": "#/$defs/FlavorLine"
+            "$ref": "#/$defs/FlavorLine",
+            "x-kept": true
           },
           "type": "array"
         }
@@ -7814,7 +8849,13 @@
         "creator",
         "flavor"
       ],
-      "type": "object"
+      "type": "object",
+      "x-order": [
+        "creator",
+        "flavor",
+        "from",
+        "base"
+      ]
     },
     "GoneWhy": {
       "description": "Why a block that still has a run is gone.",
@@ -7891,7 +8932,11 @@
                 "host_name",
                 "old_id"
               ],
-              "type": "object"
+              "type": "object",
+              "x-order": [
+                "host_name",
+                "old_id"
+              ]
             }
           },
           "required": [
@@ -7939,7 +8984,13 @@
         "name",
         "link"
       ],
-      "type": "object"
+      "type": "object",
+      "x-order": [
+        "host",
+        "name",
+        "link",
+        "note"
+      ]
     },
     "HostView": {
       "additionalProperties": true,
@@ -7948,7 +8999,8 @@
         "clients": {
           "description": "Every connected client.",
           "items": {
-            "$ref": "#/$defs/ClientLine"
+            "$ref": "#/$defs/ClientLine",
+            "x-kept": true
           },
           "type": "array"
         },
@@ -7959,7 +9011,8 @@
         "hosts": {
           "description": "Every linked host.",
           "items": {
-            "$ref": "#/$defs/HostLine"
+            "$ref": "#/$defs/HostLine",
+            "x-kept": true
           },
           "type": "array"
         },
@@ -7998,7 +9051,8 @@
         "sessions": {
           "description": "Every session, those of linked hosts included.",
           "items": {
-            "$ref": "#/$defs/SessionLine"
+            "$ref": "#/$defs/SessionLine",
+            "x-kept": true
           },
           "type": "array"
         },
@@ -8022,18 +9076,36 @@
         "owed",
         "stops"
       ],
-      "type": "object"
+      "type": "object",
+      "x-left-out": [
+        "opens"
+      ],
+      "x-order": [
+        "host",
+        "server",
+        "name",
+        "intake",
+        "opens",
+        "live",
+        "sessions",
+        "hosts",
+        "clients",
+        "owed",
+        "stops"
+      ]
     },
     "InputLease": {
       "description": "The only client that may type into a block now.",
       "properties": {
         "by": {
           "$ref": "#/$defs/Attribution",
-          "description": "Who it types for."
+          "description": "Who it types for.",
+          "x-kept": true
         },
         "holder": {
           "$ref": "#/$defs/ClientRef",
-          "description": "That client."
+          "description": "That client.",
+          "x-kept": true
         },
         "until": {
           "anyOf": [
@@ -8051,7 +9123,12 @@
         "holder",
         "by"
       ],
-      "type": "object"
+      "type": "object",
+      "x-order": [
+        "holder",
+        "by",
+        "until"
+      ]
     },
     "InstanceId": {
       "description": "One server process.",
@@ -8137,7 +9214,8 @@
         },
         "made_by": {
           "$ref": "#/$defs/FlavorRef",
-          "description": "The creator and preset that made it."
+          "description": "The creator and preset that made it.",
+          "x-kept": true
         },
         "name": {
           "description": "The name it had. Absent also when its creator no longer shares it,\nsaid before or after it left: nothing may tell what that was called.",
@@ -8163,7 +9241,15 @@
         "at",
         "why"
       ],
-      "type": "object"
+      "type": "object",
+      "x-order": [
+        "block",
+        "name",
+        "made_by",
+        "converses",
+        "at",
+        "why"
+      ]
     },
     "LeftWhy": {
       "description": "Why a block left a session.",
@@ -8291,7 +9377,15 @@
         "blocks",
         "credit"
       ],
-      "type": "object"
+      "type": "object",
+      "x-order": [
+        "record",
+        "snapshot",
+        "event",
+        "asks",
+        "blocks",
+        "credit"
+      ]
     },
     "Link": {
       "description": "How a link to another host is.",
@@ -8352,7 +9446,11 @@
         "block",
         "up_to"
       ],
-      "type": "object"
+      "type": "object",
+      "x-order": [
+        "block",
+        "up_to"
+      ]
     },
     "Made": {
       "description": "One block a request made.",
@@ -8381,7 +9479,12 @@
         "block",
         "alias"
       ],
-      "type": "object"
+      "type": "object",
+      "x-order": [
+        "block",
+        "alias",
+        "run"
+      ]
     },
     "Match": {
       "description": "One block in a list of matches.",
@@ -8396,7 +9499,8 @@
         },
         "made_by": {
           "$ref": "#/$defs/FlavorRef",
-          "description": "The creator and preset that made it."
+          "description": "The creator and preset that made it.",
+          "x-kept": true
         },
         "name": {
           "description": "Its name.",
@@ -8416,7 +9520,14 @@
         "session",
         "made_by"
       ],
-      "type": "object"
+      "type": "object",
+      "x-order": [
+        "block",
+        "alias",
+        "name",
+        "session",
+        "made_by"
+      ]
     },
     "Matches": {
       "additionalProperties": true,
@@ -8425,7 +9536,8 @@
         "blocks": {
           "description": "Every block they could mean. More than one, and nothing is guessed.",
           "items": {
-            "$ref": "#/$defs/Match"
+            "$ref": "#/$defs/Match",
+            "x-kept": true
           },
           "type": "array"
         }
@@ -8477,7 +9589,8 @@
         },
         "need": {
           "$ref": "#/$defs/Need",
-          "description": "What a caller needs."
+          "description": "What a caller needs.",
+          "x-kept": true
         },
         "on_session": {
           "description": "Whether a caller needs that on the session the block is in, instead of\non the block.",
@@ -8512,7 +9625,23 @@
         "need",
         "timeout_ms"
       ],
-      "type": "object"
+      "type": "object",
+      "x-left-out": [
+        "names",
+        "on_session"
+      ],
+      "x-order": [
+        "name",
+        "effect",
+        "need",
+        "drives",
+        "names",
+        "on_session",
+        "args_schema",
+        "result_schema",
+        "repeat",
+        "timeout_ms"
+      ]
     },
     "Need": {
       "description": "The permission a caller needs. Configuration may raise it, never lower\nit.",
@@ -8549,7 +9678,11 @@
       "required": [
         "verbs"
       ],
-      "type": "object"
+      "type": "object",
+      "x-order": [
+        "verbs",
+        "class"
+      ]
     },
     "NewBlock": {
       "description": "A block to make, as its opener describes it. What only the server can\nsay about it, such as who opened it, has no field.",
@@ -8650,7 +9783,21 @@
         "borrow",
         "start"
       ],
-      "type": "object"
+      "type": "object",
+      "x-order": [
+        "key",
+        "made_by",
+        "name",
+        "options_digest",
+        "on_end",
+        "bound_to",
+        "runs_in",
+        "acts_for",
+        "reach",
+        "external",
+        "borrow",
+        "start"
+      ]
     },
     "NewStack": {
       "description": "A stack to make. Refused when it is empty or its front is past its last\nblock, as a [`super::Stack`] is.",
@@ -8674,7 +9821,11 @@
         "blocks",
         "front"
       ],
-      "type": "object"
+      "type": "object",
+      "x-order": [
+        "blocks",
+        "front"
+      ]
     },
     "NewTab": {
       "description": "A tab to make, with everything in it.\n\nA block can be bound only to one that already has a key, so a bound pair\ntakes two requests: the parent, then the block bound to it.",
@@ -8699,7 +9850,12 @@
         "locked",
         "layout"
       ],
-      "type": "object"
+      "type": "object",
+      "x-order": [
+        "name",
+        "locked",
+        "layout"
+      ]
     },
     "Notices": {
       "description": "What a person hears of a block. What it does and asks is not changed by\nthat, and an approval that waits for the person is always told.",
@@ -8746,7 +9902,8 @@
         "contributed": {
           "anyOf": [
             {
-              "$ref": "#/$defs/Contributed"
+              "$ref": "#/$defs/Contributed",
+              "x-kept": true
             },
             {
               "type": "null"
@@ -8784,7 +9941,15 @@
         "flavor",
         "state"
       ],
-      "type": "object"
+      "type": "object",
+      "x-order": [
+        "block",
+        "run",
+        "flavor",
+        "contributed",
+        "external",
+        "state"
+      ]
     },
     "Op": {
       "description": "One request.",
@@ -8821,7 +9986,13 @@
                 "attrs",
                 "tabs"
               ],
-              "type": "object"
+              "type": "object",
+              "x-order": [
+                "name",
+                "lifetime",
+                "attrs",
+                "tabs"
+              ]
             }
           },
           "required": [
@@ -8861,7 +10032,13 @@
                 "attrs",
                 "tabs"
               ],
-              "type": "object"
+              "type": "object",
+              "x-order": [
+                "name",
+                "lifetime",
+                "attrs",
+                "tabs"
+              ]
             }
           },
           "required": [
@@ -8888,7 +10065,11 @@
                 "session",
                 "name"
               ],
-              "type": "object"
+              "type": "object",
+              "x-order": [
+                "session",
+                "name"
+              ]
             }
           },
           "required": [
@@ -8915,7 +10096,11 @@
                 "session",
                 "lifetime"
               ],
-              "type": "object"
+              "type": "object",
+              "x-order": [
+                "session",
+                "lifetime"
+              ]
             }
           },
           "required": [
@@ -8944,7 +10129,11 @@
               "required": [
                 "session"
               ],
-              "type": "object"
+              "type": "object",
+              "x-order": [
+                "session",
+                "project"
+              ]
             }
           },
           "required": [
@@ -8977,7 +10166,11 @@
               "required": [
                 "session"
               ],
-              "type": "object"
+              "type": "object",
+              "x-order": [
+                "session",
+                "before"
+              ]
             }
           },
           "required": [
@@ -9004,7 +10197,11 @@
                 "session",
                 "expected"
               ],
-              "type": "object"
+              "type": "object",
+              "x-order": [
+                "session",
+                "expected"
+              ]
             }
           },
           "required": [
@@ -9041,7 +10238,12 @@
                 "session",
                 "tab"
               ],
-              "type": "object"
+              "type": "object",
+              "x-order": [
+                "session",
+                "index",
+                "tab"
+              ]
             }
           },
           "required": [
@@ -9070,7 +10272,11 @@
               "required": [
                 "tab"
               ],
-              "type": "object"
+              "type": "object",
+              "x-order": [
+                "tab",
+                "name"
+              ]
             }
           },
           "required": [
@@ -9097,7 +10303,11 @@
                 "tab",
                 "locked"
               ],
-              "type": "object"
+              "type": "object",
+              "x-order": [
+                "tab",
+                "locked"
+              ]
             }
           },
           "required": [
@@ -9132,7 +10342,12 @@
                 "to",
                 "index"
               ],
-              "type": "object"
+              "type": "object",
+              "x-order": [
+                "tab",
+                "to",
+                "index"
+              ]
             }
           },
           "required": [
@@ -9170,7 +10385,12 @@
                 "block",
                 "at"
               ],
-              "type": "object"
+              "type": "object",
+              "x-order": [
+                "block",
+                "at",
+                "on"
+              ]
             }
           },
           "required": [
@@ -9197,7 +10417,11 @@
                 "block",
                 "at"
               ],
-              "type": "object"
+              "type": "object",
+              "x-order": [
+                "block",
+                "at"
+              ]
             }
           },
           "required": [
@@ -9224,7 +10448,11 @@
                 "a",
                 "b"
               ],
-              "type": "object"
+              "type": "object",
+              "x-order": [
+                "a",
+                "b"
+              ]
             }
           },
           "required": [
@@ -9261,7 +10489,11 @@
                 "between",
                 "share"
               ],
-              "type": "object"
+              "type": "object",
+              "x-order": [
+                "between",
+                "share"
+              ]
             }
           },
           "required": [
@@ -9323,7 +10555,15 @@
               "required": [
                 "block"
               ],
-              "type": "object"
+              "type": "object",
+              "x-left-out": [
+                "apart"
+              ],
+              "x-order": [
+                "block",
+                "name",
+                "apart"
+              ]
             }
           },
           "required": [
@@ -9361,7 +10601,16 @@
               "required": [
                 "block"
               ],
-              "type": "object"
+              "type": "object",
+              "x-left-out": [
+                "add",
+                "remove"
+              ],
+              "x-order": [
+                "block",
+                "add",
+                "remove"
+              ]
             }
           },
           "required": [
@@ -9388,7 +10637,11 @@
                 "block",
                 "notices"
               ],
-              "type": "object"
+              "type": "object",
+              "x-order": [
+                "block",
+                "notices"
+              ]
             }
           },
           "required": [
@@ -9415,7 +10668,11 @@
                 "block",
                 "reach"
               ],
-              "type": "object"
+              "type": "object",
+              "x-order": [
+                "block",
+                "reach"
+              ]
             }
           },
           "required": [
@@ -9442,7 +10699,11 @@
                 "block",
                 "acts_for"
               ],
-              "type": "object"
+              "type": "object",
+              "x-order": [
+                "block",
+                "acts_for"
+              ]
             }
           },
           "required": [
@@ -9486,7 +10747,12 @@
               "required": [
                 "block"
               ],
-              "type": "object"
+              "type": "object",
+              "x-order": [
+                "block",
+                "bound_to",
+                "runs_in"
+              ]
             }
           },
           "required": [
@@ -9525,7 +10791,13 @@
                 "only_if_empty",
                 "force"
               ],
-              "type": "object"
+              "type": "object",
+              "x-order": [
+                "target",
+                "undo_for_ms",
+                "only_if_empty",
+                "force"
+              ]
             }
           },
           "required": [
@@ -9583,7 +10855,12 @@
                 "run",
                 "force"
               ],
-              "type": "object"
+              "type": "object",
+              "x-order": [
+                "block",
+                "run",
+                "force"
+              ]
             }
           },
           "required": [
@@ -9619,7 +10896,12 @@
                 "block",
                 "expected"
               ],
-              "type": "object"
+              "type": "object",
+              "x-order": [
+                "block",
+                "expected",
+                "options_digest"
+              ]
             }
           },
           "required": [
@@ -9676,7 +10958,16 @@
       "required": [
         "flavor"
       ],
-      "type": "object"
+      "type": "object",
+      "x-left-out": [
+        "schemes",
+        "formats"
+      ],
+      "x-order": [
+        "flavor",
+        "schemes",
+        "formats"
+      ]
     },
     "OperationId": {
       "description": "Chosen by the caller to name one request, so that asking again does\nnot do it twice.",
@@ -9776,7 +11067,11 @@
               "required": [
                 "stage"
               ],
-              "type": "object"
+              "type": "object",
+              "x-order": [
+                "stage",
+                "errno"
+              ]
             }
           },
           "required": [
@@ -9816,7 +11111,8 @@
         },
         "watch": {
           "$ref": "#/$defs/Need",
-          "description": "What a viewer needs."
+          "description": "What a viewer needs.",
+          "x-kept": true
         }
       },
       "required": [
@@ -9825,7 +11121,13 @@
         "formats",
         "watch"
       ],
-      "type": "object"
+      "type": "object",
+      "x-order": [
+        "name",
+        "delivery",
+        "formats",
+        "watch"
+      ]
     },
     "OutsideKind": {
       "description": "What a [`Party::Outside`] party is.",
@@ -9879,7 +11181,14 @@
         "close",
         "since"
       ],
-      "type": "object"
+      "type": "object",
+      "x-order": [
+        "host",
+        "block",
+        "close",
+        "since",
+        "force"
+      ]
     },
     "Party": {
       "description": "Someone who can open a block or be worked for.\n\nEvery list in here may grow, the ones inside a choice too: an older build\nkeeps what it does not know and refuses only a damaged known value.",
@@ -9944,7 +11253,12 @@
                 "id",
                 "kind"
               ],
-              "type": "object"
+              "type": "object",
+              "x-order": [
+                "creator",
+                "id",
+                "kind"
+              ]
             }
           },
           "required": [
@@ -9969,7 +11283,8 @@
         },
         "by": {
           "$ref": "#/$defs/Attribution",
-          "description": "Who asked."
+          "description": "Who asked.",
+          "x-kept": true
         },
         "close": {
           "$ref": "#/$defs/OperationId",
@@ -9996,7 +11311,15 @@
         "until",
         "force"
       ],
-      "type": "object"
+      "type": "object",
+      "x-order": [
+        "close",
+        "by",
+        "target",
+        "asked",
+        "until",
+        "force"
+      ]
     },
     "PendingStop": {
       "additionalProperties": true,
@@ -10037,7 +11360,8 @@
         },
         "run": {
           "$ref": "#/$defs/Run",
-          "description": "The run as it was when its block went, process and registration\nincluded."
+          "description": "The run as it was when its block went, process and registration\nincluded.",
+          "x-kept": true
         },
         "since": {
           "$ref": "#/$defs/Stamp",
@@ -10052,7 +11376,17 @@
         "close",
         "since"
       ],
-      "type": "object"
+      "type": "object",
+      "x-order": [
+        "block",
+        "creator",
+        "run",
+        "ends_with",
+        "bound_to",
+        "close",
+        "since",
+        "force"
+      ]
     },
     "PlaceAt": {
       "description": "Where to put a block. A share left out is [`Share::HALF`].",
@@ -10088,7 +11422,12 @@
               "required": [
                 "session"
               ],
-              "type": "object"
+              "type": "object",
+              "x-order": [
+                "session",
+                "index",
+                "name"
+              ]
             }
           },
           "required": [
@@ -10126,7 +11465,12 @@
                 "block",
                 "side"
               ],
-              "type": "object"
+              "type": "object",
+              "x-order": [
+                "block",
+                "side",
+                "share"
+              ]
             }
           },
           "required": [
@@ -10186,7 +11530,12 @@
                 "tab",
                 "side"
               ],
-              "type": "object"
+              "type": "object",
+              "x-order": [
+                "tab",
+                "side",
+                "share"
+              ]
             }
           },
           "required": [
@@ -10235,7 +11584,11 @@
                 "session",
                 "why"
               ],
-              "type": "object"
+              "type": "object",
+              "x-order": [
+                "session",
+                "why"
+              ]
             }
           },
           "required": [
@@ -10315,7 +11668,13 @@
         "start_raw",
         "boot_id"
       ],
-      "type": "object"
+      "type": "object",
+      "x-order": [
+        "pid",
+        "pgid",
+        "start_raw",
+        "boot_id"
+      ]
     },
     "Progress": {
       "description": "How far along something is.",
@@ -10339,7 +11698,11 @@
       "required": [
         "done"
       ],
-      "type": "object"
+      "type": "object",
+      "x-order": [
+        "done",
+        "total"
+      ]
     },
     "Reach": {
       "description": "Who may see that a block exists.",
@@ -10379,7 +11742,8 @@
         "held_by": {
           "anyOf": [
             {
-              "$ref": "#/$defs/ClientRef"
+              "$ref": "#/$defs/ClientRef",
+              "x-kept": true
             },
             {
               "type": "null"
@@ -10412,7 +11776,15 @@
         "blocks",
         "tabs"
       ],
-      "type": "object"
+      "type": "object",
+      "x-order": [
+        "reason",
+        "why",
+        "blocks",
+        "tabs",
+        "held_by",
+        "again_in_ms"
+      ]
     },
     "Repeat": {
       "description": "Whether a method may be asked again when its answer was lost.",
@@ -10470,7 +11842,11 @@
               "required": [
                 "chosen"
               ],
-              "type": "object"
+              "type": "object",
+              "x-order": [
+                "chosen",
+                "custom"
+              ]
             }
           },
           "required": [
@@ -10567,7 +11943,15 @@
         "name",
         "checkout"
       ],
-      "type": "object"
+      "type": "object",
+      "x-order": [
+        "id",
+        "name",
+        "checkout",
+        "branch",
+        "linked_worktree",
+        "host"
+      ]
     },
     "Revision": {
       "description": "Rises with every committed change to a record.",
@@ -10644,7 +12028,8 @@
         "proc": {
           "anyOf": [
             {
-              "$ref": "#/$defs/ProcIdentity"
+              "$ref": "#/$defs/ProcIdentity",
+              "x-kept": true
             },
             {
               "type": "null"
@@ -10696,7 +12081,22 @@
         "state",
         "started"
       ],
-      "type": "object"
+      "type": "object",
+      "x-left-out": [
+        "why"
+      ],
+      "x-order": [
+        "id",
+        "server",
+        "generation",
+        "state",
+        "started",
+        "ended",
+        "outcome",
+        "proc",
+        "stop",
+        "why"
+      ]
     },
     "RunAnswer": {
       "description": "What became of a run a creator wants to take back.",
@@ -10807,7 +12207,8 @@
       "properties": {
         "attrs": {
           "$ref": "#/$defs/Attrs",
-          "description": "Descriptive attributes. No request replaces the repository in them;\ncode that does must also drop `repository` from their `extra`, or\nwhat a newer build said about the old one stays."
+          "description": "Descriptive attributes. No request replaces the repository in them;\ncode that does must also drop `repository` from their `extra`, or\nwhat a newer build said about the old one stays.",
+          "x-kept": true
         },
         "awaiting": {
           "default": false,
@@ -10876,7 +12277,23 @@
         "created",
         "revision"
       ],
-      "type": "object"
+      "type": "object",
+      "x-left-out": [
+        "place"
+      ],
+      "x-order": [
+        "key",
+        "name",
+        "lifetime",
+        "awaiting",
+        "place",
+        "tabs",
+        "view",
+        "attrs",
+        "created",
+        "needs",
+        "revision"
+      ]
     },
     "SessionKey": {
       "description": "Names a session forever.",
@@ -10946,7 +12363,18 @@
         "blocks",
         "needs_you"
       ],
-      "type": "object"
+      "type": "object",
+      "x-left-out": [
+        "shown_at"
+      ],
+      "x-order": [
+        "host",
+        "session",
+        "blocks",
+        "needs_you",
+        "unseen",
+        "shown_at"
+      ]
     },
     "SessionOn": {
       "additionalProperties": false,
@@ -10965,7 +12393,11 @@
         "host",
         "session"
       ],
-      "type": "object"
+      "type": "object",
+      "x-order": [
+        "host",
+        "session"
+      ]
     },
     "SessionView": {
       "additionalProperties": true,
@@ -11004,7 +12436,8 @@
           "default": [],
           "description": "The last [`MAX_LEFT`] blocks that left it, the oldest first. Not\nstored: another server process starts with none.",
           "items": {
-            "$ref": "#/$defs/Left"
+            "$ref": "#/$defs/Left",
+            "x-kept": true
           },
           "type": "array"
         },
@@ -11046,7 +12479,22 @@
         "blocks",
         "closes"
       ],
-      "type": "object"
+      "type": "object",
+      "x-left-out": [
+        "last_shown"
+      ],
+      "x-order": [
+        "host",
+        "server",
+        "view",
+        "live",
+        "session",
+        "tabs",
+        "blocks",
+        "closes",
+        "left",
+        "last_shown"
+      ]
     },
     "Share": {
       "description": "The first (left or upper) side's part of a split, out of\n[`Share::WHOLE`]: 1 to 9,999. An integer, so it has no NaN and compares\nexactly.",
@@ -11078,7 +12526,14 @@
       "required": [
         "tab"
       ],
-      "type": "object"
+      "type": "object",
+      "x-left-out": [
+        "block"
+      ],
+      "x-order": [
+        "tab",
+        "block"
+      ]
     },
     "Side": {
       "description": "A side of a block or a tab.",
@@ -11158,7 +12613,13 @@
         "height",
         "unit"
       ],
-      "type": "object"
+      "type": "object",
+      "x-order": [
+        "width",
+        "height",
+        "unit",
+        "cell"
+      ]
     },
     "SizeOwner": {
       "description": "Who decides how large a block is drawn. One client does, and the others\nthat show it wait in line.",
@@ -11166,7 +12627,8 @@
         "owner": {
           "anyOf": [
             {
-              "$ref": "#/$defs/ClientRef"
+              "$ref": "#/$defs/ClientRef",
+              "x-kept": true
             },
             {
               "type": "null"
@@ -11180,12 +12642,14 @@
         },
         "size": {
           "$ref": "#/$defs/Size",
-          "description": "The size now. Kept when nobody is left."
+          "description": "The size now. Kept when nobody is left.",
+          "x-kept": true
         },
         "waiting": {
           "description": "Who is next, in order.",
           "items": {
-            "$ref": "#/$defs/ClientRef"
+            "$ref": "#/$defs/ClientRef",
+            "x-kept": true
           },
           "type": "array"
         }
@@ -11195,7 +12659,13 @@
         "pinned",
         "waiting"
       ],
-      "type": "object"
+      "type": "object",
+      "x-order": [
+        "size",
+        "owner",
+        "pinned",
+        "waiting"
+      ]
     },
     "SizeUnit": {
       "description": "What a size counts.",
@@ -11244,7 +12714,13 @@
         "first",
         "second"
       ],
-      "type": "object"
+      "type": "object",
+      "x-order": [
+        "axis",
+        "share",
+        "first",
+        "second"
+      ]
     },
     "Split_Stack": {
       "additionalProperties": true,
@@ -11273,7 +12749,13 @@
         "first",
         "second"
       ],
-      "type": "object"
+      "type": "object",
+      "x-order": [
+        "axis",
+        "share",
+        "first",
+        "second"
+      ]
     },
     "Stack": {
       "additionalProperties": true,
@@ -11298,7 +12780,11 @@
         "blocks",
         "front"
       ],
-      "type": "object"
+      "type": "object",
+      "x-order": [
+        "blocks",
+        "front"
+      ]
     },
     "Stamp": {
       "description": "Milliseconds since the Unix epoch.",
@@ -11316,12 +12802,14 @@
         },
         "limits": {
           "$ref": "#/$defs/Limits",
-          "description": "What it may send."
+          "description": "What it may send.",
+          "x-kept": true
         },
         "runs": {
           "description": "Every run it may take back: those of all the registrations it goes on\nfrom, or for one that goes on from none, those nobody holds.",
           "items": {
-            "$ref": "#/$defs/OnRecord"
+            "$ref": "#/$defs/OnRecord",
+            "x-kept": true
           },
           "type": "array"
         },
@@ -11336,7 +12824,13 @@
         "limits",
         "runs"
       ],
-      "type": "object"
+      "type": "object",
+      "x-order": [
+        "host",
+        "server",
+        "limits",
+        "runs"
+      ]
     },
     "StartNow": {
       "description": "Whether a new block starts.",
@@ -11402,7 +12896,18 @@
       "required": [
         "argv"
       ],
-      "type": "object"
+      "type": "object",
+      "x-left-out": [
+        "note",
+        "whole"
+      ],
+      "x-order": [
+        "argv",
+        "directory",
+        "env_names",
+        "note",
+        "whole"
+      ]
     },
     "Status": {
       "description": "The small common set every list can show.",
@@ -11437,7 +12942,8 @@
         "progress": {
           "anyOf": [
             {
-              "$ref": "#/$defs/Progress"
+              "$ref": "#/$defs/Progress",
+              "x-kept": true
             },
             {
               "type": "null"
@@ -11453,7 +12959,18 @@
           ]
         }
       },
-      "type": "object"
+      "type": "object",
+      "x-left-out": [
+        "detail"
+      ],
+      "x-order": [
+        "title",
+        "activity",
+        "directory",
+        "progress",
+        "note",
+        "detail"
+      ]
     },
     "StopBy": {
       "description": "How a run is asked to stop.",
@@ -11503,7 +13020,13 @@
         "sessions",
         "blocks"
       ],
-      "type": "object"
+      "type": "object",
+      "x-order": [
+        "host",
+        "every_session",
+        "sessions",
+        "blocks"
+      ]
     },
     "Tab": {
       "additionalProperties": true,
@@ -11553,7 +13076,16 @@
         "layout",
         "revision"
       ],
-      "type": "object"
+      "type": "object",
+      "x-order": [
+        "key",
+        "session",
+        "name",
+        "locked",
+        "layout",
+        "needs",
+        "revision"
+      ]
     },
     "TabKey": {
       "description": "Names a tab forever.",
@@ -11622,7 +13154,11 @@
       "required": [
         "text"
       ],
-      "type": "object"
+      "type": "object",
+      "x-order": [
+        "text",
+        "when_busy"
+      ]
     },
     "TellResult": {
       "description": "What became of a message.\n\nQueued is not delivered, and delivered is not understood. One that was refused, or that nobody can say about, is a\nfailed call like any other, and is never sent again by another way.",
@@ -11665,7 +13201,11 @@
         "what",
         "since"
       ],
-      "type": "object"
+      "type": "object",
+      "x-order": [
+        "what",
+        "since"
+      ]
     },
     "UnseenWhat": {
       "description": "What a person has not seen yet, weakest first. A weaker one never takes\nthe place of a stronger one.",
@@ -11750,7 +13290,11 @@
         "session",
         "view"
       ],
-      "type": "object"
+      "type": "object",
+      "x-order": [
+        "session",
+        "view"
+      ]
     },
     "WebLink": {
       "description": "An `http` or `https` address of at most 2048 plain bytes. A client opens\nit when a person asks, so no other kind of address fits in one.",
@@ -11907,6 +13451,13 @@
       ]
     }
   },
+  "requests": [
+    "Op",
+    "Subscription",
+    "DataAt",
+    "Target",
+    "Looked"
+  ],
   "types": {
     "ErrorCode": "2 bytes: the codes of 1.x, kept",
     "block": "32 bytes: the host's key, then the block's key",
