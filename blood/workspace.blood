@@ -1,0 +1,2 @@
+/// The packages that are compiled together. The others here have workspaces of their own, or none.
+Workspace { members: ["store", "wire"] }

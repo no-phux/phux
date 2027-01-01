@@ -35,6 +35,7 @@ import { sizeCheck } from "./size.ts";
 import { packedCheck } from "./packed.ts";
 import { allCheck, upgradesCheck } from "./upgrades.ts";
 import { check } from "./run.ts";
+import { store } from "./store.ts";
 import { wire } from "./wire.ts";
 
 export const commands: Record<string, Command> = {
@@ -73,7 +74,7 @@ export const commands: Record<string, Command> = {
     summary: "Lint phux's own Blood; any finding fails, advice too",
     usage: "[--written] [FILE...]",
     help:
-      "Without FILE all of blood/{client,desktop,dev,engine,model,wire}. Findings from before this gate\n" +
+      "Without FILE all of blood/{client,desktop,dev,engine,model,store,wire}. Findings from before this gate\n" +
       "stand in blood/lint-known.json, which it lowers and never raises. --written is for the hook of an\n" +
       "agent: one FILE, or the hook's JSON on stdin. It is silent unless there are findings, exit 2.",
     async run(args) {
@@ -90,6 +91,12 @@ export const commands: Record<string, Command> = {
       const options = { check: { type: "boolean", default: false } } as const;
       return wire(parseArgs({ args, options }).values.check);
     },
+  },
+  "blood-store": {
+    summary: "Build and test the server's store in Blood (blood/store)",
+    usage: "build store.main -o FILE | check | test . | prove",
+    help: "First it fetches SQLite as .config/sqlite.json pins it. `prove` holds the store against the Rust one: each opens what the other wrote, whole, damaged, and after a kill. Everything else goes to the compiler, whose paths are relative to blood/store.",
+    run: (args) => store(args),
   },
   "desk-patches": {
     summary: "Check that phux's patches (blood/desktop/patches) fit Blood",

@@ -1,0 +1,333 @@
+/// Making the file, opening it, and keeping it whole beside its write-ahead file.
+namespace store
+
+/// How long a write waits for a reader from outside.
+priv const BUSY_MS: u32 = 5000
+
+/// The name in `meta` of what the store's own file says about the write-ahead file.
+priv const LOG: str = "log"
+/// There is one, and it holds more than this file.
+priv const LOG_FOLLOWS: str = "follows"
+/// Whoever reads this has read the write-ahead file too, or it was folded in.
+priv const LOG_READ: str = "read"
+
+/// What is at a path, told from its first bytes. SQLite never opens a file that is not ours: that alone can change one.
+@derive(Copy, Eq)
+priv enum Found { Nothing, Ours, Other }
+
+priv fn find(path: str) -> Found needs { std.os.Libc } fails { Error } {
+    let header = read_start(path, 100)? ?? []
+    if header.is_empty() { return .Nothing }
+    // https://www.sqlite.org/fileformat2.html#database_header
+    let is_ours = header.len() >= 72 && header[0..16] == std.bytes.of_str("SQLite format 3\0") && std.bytes.load_u32_be(header, 68) == APPLICATION
+    if is_ours { .Ours } else { .Other }
+}
+
+/// The 1.x store that this one would stand beside. One that can't be looked at is there.
+priv fn old_store_beside(path: str) -> Option<str> needs { std.os.Libc } {
+    if !path.ends_with("v2.sqlite3") { return .None }
+    let old = "${path[0..path.len() - 10]}v1.sqlite3"
+    if is_there(old) { .Some(old) } else { .None }
+}
+
+/// Refuses where this store may never be, before anything is written there. The server itself knows where a 1.x phux keeps
+/// its state, and refuses that before it comes here.
+priv fn check_place(path: str) needs { std.os.Libc } fails { Error } {
+    if path.ends_with("v1.sqlite3") { fail .NotOurs(path.clone()) }
+    // A link can lead anywhere, also to a file that is yet to be made, and gives one store two locks.
+    for end in ["", "-wal", "-shm", "-journal", ".lock"] {
+        let file = "$path$end"
+        if (look(file) ?? .None) is .Some(there) { if there.kind == .Symlink { fail .Link(file) } }
+    }
+}
+
+priv fn configure(c: Conn) needs { Sqlite } fails { Error } {
+    c.script("PRAGMA synchronous = FULL")?
+    // A Mac's drive answers before it has written. Elsewhere these two do nothing.
+    c.script("PRAGMA fullfsync = ON")?
+    c.script("PRAGMA checkpoint_fullfsync = ON")?
+    // What is deleted is gone from the file too: it may have been private.
+    c.script("PRAGMA secure_delete = ON")?
+    // The store does that itself.
+    let _ = c.rows("PRAGMA wal_autocheckpoint = 0", [])?
+    c.wait(BUSY_MS)
+}
+
+/// Opens a file that is ours, still changing nothing in it. SQLite may empty one whose making was cut short, and nothing
+/// here may write to that: it would no longer say that it is ours.
+priv fn connect(path: str) -> Conn needs { Sqlite } fails { Error } {
+    let c = Conn.open(path, .ReadWrite)?
+    let ready = try { c.keep_as_it_is(true)?; configure(c)? }
+    if ready is .Err(why) { c.close(); fail why }
+    c
+}
+
+/// Makes the file ours. The identity goes in before anything else and past the write-ahead file, so a crash leaves either
+/// nothing or a file that `find` knows.
+priv fn make_file(path: str) -> Conn needs { Sqlite, std.os.Libc } fails { Error } {
+    // Private from its first byte: it will hold launch environments.
+    std.os.close_quiet(open_private(path, 0)?)
+    let c = Conn.open(path, .ReadWrite)?
+    let ready = try {
+        c.script("PRAGMA synchronous = FULL")?
+        c.script("PRAGMA fullfsync = ON")?
+        c.script("PRAGMA application_id = $APPLICATION")?
+        c.script("PRAGMA user_version = $USER_VERSION")?
+        // The file remembers this one.
+        c.script("PRAGMA journal_mode = WAL")?
+        configure(c)?
+    }
+    if ready is .Err(why) { c.close(); fail why }
+    c
+}
+
+priv fn is_write_ahead(c: Conn) -> bool needs { Sqlite } fails { Error } { c.ask("PRAGMA journal_mode", [])? == .Text("wal") }
+
+/// Writes ahead from now on. A backup is one plain file, so a restored store starts without: there, one reader from
+/// outside stops every commit. A reader that is there already puts this off until the next start. Whether this turned it
+/// on.
+priv fn write_ahead(c: Conn) -> bool needs { Sqlite } fails { Error } {
+    if is_write_ahead(c)? { return false }
+    let now = c.ask("PRAGMA journal_mode = WAL", []) catch { why => { if why is .Sqlite(f) { if f.kind() == SQLITE_BUSY { return false } }; fail why } }
+    now == .Text("wal")
+}
+
+/// What is at a store's path.
+@derive(Copy)
+priv enum There {
+    Nothing,
+    /// A store whose making was cut short: no part of it holds a record.
+    Unfinished,
+    Store(Conn),
+}
+
+/// Looks, and changes nothing.
+priv fn look_at(path: str, log: Log) -> There needs { Sqlite, std.os.Libc } fails { Error } {
+    let has_commits = log == .Damaged || log is .Whole { commits: true }
+    match find(path)? {
+        .Other => fail .NotOurs(path.clone()),
+        .Nothing => { if has_commits { fail damaged("its main file is empty, and its write-ahead file is not") }; return .Nothing },
+        .Ours => {},
+    }
+    let c = connect(path)?
+    let state = try is_finished(c, has_commits)
+    if state is .Ok(finished) { if finished { return .Store(c) } }
+    c.close()
+    let _ = state?
+    .Unfinished
+}
+
+/// Whether the tables are there. They and the first rows are one commit, so it has all of them or none.
+priv fn is_finished(c: Conn, has_commits: bool) -> bool needs { Sqlite } fails { Error } {
+    if c.count("SELECT COUNT(*) FROM sqlite_schema WHERE name = 'meta'", [])? > 0 { return true }
+    if has_commits || c.count("SELECT COUNT(*) FROM sqlite_schema", [])? > 0 || c.count("PRAGMA page_count", [])? > 1 {
+        fail damaged("its tables are gone")
+    }
+    false
+}
+
+/// SQLite makes an empty write-ahead file as soon as it looks at a store that has none. Unless the store is then used, that
+/// has to go again: it would hide that the real one is gone.
+priv fn clear_traces(path: str, log: Log) needs { std.os.Libc } {
+    if log != .Gone || !is_there("$path-wal") || size_of("$path-wal") > 0 { return }
+    remove("$path-wal") ?? {}
+    remove("$path-shm") ?? {}
+}
+
+/// Where a store that does not know what was given out goes on: past the highest number that anyone knows of, and then
+/// further by as many as may have been given out unseen.
+@derive(Copy)
+priv struct Behind {
+    /// The next number of the newest store there is.
+    next_alias: u32 = 0,
+    /// The highest generation in it.
+    generation: u64 = 0,
+    skip_aliases: u32 = 1000,
+    skip_generations: u64 = PAST_ANY,
+}
+
+priv fn make_store(path: str, seed: Seed, now: wire.Stamp) -> Store needs { Io } fails { Error } {
+    check_place(path)?
+    if find(path)? == .Other { fail .NotOurs(path.clone()) }
+    if seed.migrated_from is .None { if old_store_beside(path) is .Some(old) { fail .OnlyOld(old.clone()) } }
+    let broken = seed.rows.check()
+    if !broken.is_empty() { fail .Seed(std.text.join(broken.map { one => one.text() }, "; ")) }
+    let lock = Lock.take(path)?
+    let made = try make_locked(path, seed, now)
+    let (db, version, receipts) = match made { .Ok(all) => all, .Err(why) => { lock.release(); fail why } }
+    let store = Store { db, path: path.clone(), lock, receipts, fold_at: FOLD_BYTES, data_version: version }
+    // Until then all of it is in the write-ahead file alone, and losing that would leave a file that looks like one never
+    // finished.
+    let folded = try store.fold()
+    if folded is .Ok(done) { if done { return store } }
+    store.close()
+    let _ = folded?
+    fail .InUse(path.clone())
+}
+
+priv fn make_locked(path: str, seed: Seed, now: wire.Stamp) -> (Db, i64, u64) needs { Io } fails { Error } {
+    let log = read_log(path)?
+    let there = try look_at(path, log)
+    if there is .Ok(.Store(c)) {
+        c.close()
+        clear_traces(path, log)
+        fail .Exists(path.clone())
+    }
+    if there is .Err(why) { clear_traces(path, log); fail why }
+    let c = make_file(path)?
+    let db = Db { conn: c, shape: Shape.new(), now }
+    let made = try {
+        let version = data_version(c)?
+        begin(c, version, path)?
+        let filled = try fill(db, seed)
+        end(c, filled.is_ok())?
+        (version, filled?)
+    }
+    match made { .Ok(done) => (db, done.0, done.1), .Err(why) => { c.close(); fail why } }
+}
+
+/// Everything in `seed`. How many receipts that is.
+priv fn fill(db: Db, seed: Seed) -> u64 needs { Sqlite } fails { Error } {
+    for sql in tables_sql() { db.conn.script(sql)? }
+    db.conn.script(DATA_SQL)?
+    let rows = seed.rows
+    db.put_own("format", four(FORMAT))?
+    db.put_own("min_reader", four(MIN_READER))?
+    db.put_own("host", key_bytes(rows.host.hi, rows.host.lo))?
+    db.put_own("intake", key_bytes(rows.intake.hi, rows.intake.lo))?
+    db.put_own("journal_seq", eight(seed.journal_seq))?
+    db.put_next_alias(rows.next_alias)?
+    if seed.migrated_from is .Some(from) { db.put_own("migrated_from", std.bytes.of_str(from))? }
+    for row in rows.sessions { db.put_row(row)? }
+    for row in rows.tabs { db.put_row(row)? }
+    for row in rows.blocks { db.put_row(row)? }
+    for row in rows.closes { db.put_row(row)? }
+    for row in rows.owed { db.put_row(row)? }
+    for row in rows.stops { db.put_row(row)? }
+    for row in rows.externals { db.put_row(row)? }
+    db.first_creators(rows)?
+    for one in seed.payloads { db.put_payload(one.0, one.1)? }
+    for receipt in rows.receipts { let _ = db.put_receipt(receipt)? }
+    for one in seed.claimed { db.claim(one.operation, one.at)? }
+    unsigned(db.conn.count("SELECT COUNT(*) FROM receipts", [])?)
+}
+
+/// Opens it. With `behind` it is a backup, and does not know what was given out since, as after a lost write-ahead file.
+/// The lock is taken, unless it is `held`.
+priv fn open_store(path: str, now: wire.Stamp, behind: Option<Behind>, move held: Option<Lock>) -> Opened needs { Io } fails { Error } {
+    let lock = match held {
+        .Some(lock) => lock,
+        .None => {
+            // Without a lock file where there is no store of ours.
+            if !is_ours(path)? {
+                let _ = look_at(path, read_log(path)?)?
+                fail none_here(path, .Missing(path.clone()))
+            }
+            Lock.take(path)?
+        },
+    }
+    let loaded = match try { let _ = is_ours(path)?; open_locked(path, now, behind)? } { .Ok(all) => all, .Err(why) => { lock.release(); fail why } }
+    let store = Store { db: loaded.db, path: path.clone(), lock, receipts: loaded.receipts, fold_at: FOLD_BYTES, data_version: loaded.version }
+    // From here on, losing the write-ahead file is noticed.
+    let last = try { let _ = store.fold()?; store.db.quarantine(true)? }
+    let unseen = match last { .Ok(all) => all, .Err(why) => { store.close(); fail why } }
+    Opened {
+        store, rows: loaded.rows, claimed: loaded.claimed, mended: loaded.mended, unseen, backups: backups(path), journal_seq: loaded.journal_seq,
+    }
+}
+
+priv fn is_ours(path: str) -> bool needs { std.os.Libc } fails { Error } {
+    check_place(path)?
+    find(path)? == .Ours
+}
+
+priv fn none_here(path: str, why: Error) -> Error needs { std.os.Libc } { if old_store_beside(path) is .Some(old) { .OnlyOld(old) } else { why.clone() } }
+
+/// What was read, and the connection that it was read through.
+priv struct Loaded { db: Db, version: i64, receipts: u64, rows: Rows, claimed: Vec<Claimed>, mended: bool, journal_seq: u64 }
+
+priv fn open_locked(path: str, now: wire.Stamp, behind: Option<Behind>) -> Loaded needs { Io } fails { Error } {
+    let log = read_log(path)?
+    let loaded = try {
+        match look_at(path, log)? {
+            .Nothing => fail none_here(path, .Missing(path.clone())),
+            .Unfinished => fail none_here(path, .Unfinished(path.clone())),
+            .Store(c) => load_from(c, path, log, now, behind)?,
+        }
+    }
+    let all = match loaded { .Ok(all) => all, .Err(why) => { clear_traces(path, log); fail why } }
+    let turned_on = try write_ahead(all.db.conn)
+    if turned_on is .Ok(on) { if !on { return all } }
+    all.db.conn.close()
+    let _ = turned_on?
+    // Turning it on looks like somebody else's commit, and would hide a real one. So all of it is read again.
+    let again = open_locked(path, now, .None)?
+    again.mended = again.mended || all.mended
+    again
+}
+
+/// Closes the connection when this fails.
+priv fn load_from(c: Conn, path: str, log: Log, now: wire.Stamp, behind: Option<Behind>) -> Loaded needs { Io } fails { Error } {
+    let loaded = try {
+        // Nothing is written before it is known that this build may.
+        let first = Db { conn: c, shape: Shape.read(c, [t_meta()])?, now }
+        first.meta()?.check_reader()?
+        c.script(DATA_SQL)?
+        let db = Db { conn: c, shape: Shape.read(c, all_tables())?, now }
+        let version = data_version(c)?
+        begin(c, version, path)?
+        let read = try load(db, version, path, log, behind)
+        end(c, read.is_ok())?
+        let all = read?
+        c.keep_as_it_is(false)?
+        all
+    }
+    match loaded { .Ok(all) => all, .Err(why) => { c.close(); fail why } }
+}
+
+/// Reads everything and puts right what is damaged, in one transaction. Nothing written means nothing to wait for.
+priv fn load(move db: Db, version: i64, path: str, log: Log, behind: Option<Behind>) -> Loaded needs { Io } fails { Error } {
+    let before = db.last_shelved()?
+    if db.check_pages()? is .Some(why) { db.shelve("index", .Null, "{}", "an index was damaged, and is built anew: $why")? }
+    let meta = db.meta()?
+    let is_lost = is_log_lost(log, meta)
+    if is_lost { shelve_log(db, path, log)? }
+    let aside = Aside {}
+    let (rows, claimed) = db.everything(meta, mut aside)?
+    let lags: Option<Behind> = if behind.is_none() && is_lost { .Some(Behind {}) } else { behind }
+    let doubts = Doubts { creators: std.BTreeSet.new(), all: .None }
+    if lags is .Some(b) {
+        // Numbers may have been given out that nobody here knows of.
+        rows.next_alias = wire.Alias { n: std.num.max(rows.next_alias.n, b.next_alias).saturating_add(b.skip_aliases) }
+        db.put_next_alias(rows.next_alias)?
+        doubts.all = .Some((b.generation, b.skip_generations))
+    }
+    doubts.note(aside)
+    let rows = mended(db, move rows, move aside)?
+    db.raise(rows, move doubts)?
+    let was_mended = db.last_shelved()? > before
+    let receipts = unsigned(db.conn.count("SELECT COUNT(*) FROM receipts", [])?)
+    Loaded { db: move db, version, receipts, rows, claimed, mended: was_mended, journal_seq: meta.number64("journal_seq")? }
+}
+
+/// Whether a store's write-ahead file does not hold what it did. One that says nothing of itself was never there, or is
+/// empty.
+priv fn is_log_lost(log: Log, meta: Meta) -> bool {
+    log == .Damaged || (!(log is .Whole { commits: true }) && meta.says(LOG, LOG_FOLLOWS))
+}
+
+/// Keeps a write-ahead file that SQLite will not read to its end, before it is written over.
+priv fn shelve_log(db: Db, path: str, log: Log) needs { Sqlite, std.os.Libc } fails { Error } {
+    if log is .Whole { .. } {
+        // Emptied, or a crash came between folding it in and saying so: the two look the same.
+        return db.shelve("log", .Null, "{}", "the write-ahead file is empty and should not be; what was done last may be missing")?
+    }
+    let why = "the write-ahead file was lost or damaged; what was done last may be missing"
+    if log == .Gone { return db.shelve("log", .Null, "{}", why)? }
+    // A backup like any other: it holds whatever was in the store.
+    let dir = copies_dir(path)
+    make_private_dir(dir)?
+    let to = "$dir/damaged-${db.now.n}.wal"
+    let _ = copy_new("$path-wal", to)?
+    db.shelve("log", .Text(to), "{}", why)?
+}

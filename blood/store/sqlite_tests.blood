@@ -1,0 +1,19 @@
+namespace store
+
+test "values come back as they went in" {
+    provide { std.sys.Host, std.os.Libc, Sqlite } {
+        let dir = std.r#test.TempDir.with_prefix("store")?
+        defer dir.close_quiet()
+        let path = dir.join("a.sqlite3")?
+        std.sys.write_text(path, "")?
+        let c = Conn.open(path, .ReadWrite)?
+        c.script("CREATE TABLE t (a, b, c, d, e, f, g)")?
+        let row: Vec<Value> = [.Null, .Integer(-7), .Real(1.5), .Text("h\u{e9}"), .Blob([0, 1, 255]), .Text(""), .Blob([])]
+        assert c.run("INSERT INTO t VALUES (?, ?, ?, ?, ?, ?, ?)", row)? == 1
+        let back = c.rows("SELECT * FROM t", [])?
+        assert back.len() == 1 && back[0] == row
+        assert c.count("SELECT COUNT(*) FROM t WHERE f = '' AND g = x'' AND typeof(g) = 'blob'", [])? == 1
+        assert (try c.run("INSERT INTO nothing VALUES (1)", [])) is .Err(_)
+        c.close()
+    }
+}
