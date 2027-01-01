@@ -65,7 +65,7 @@ priv struct UpgradeAnswer { began: bool, ends: Vec<WouldEnd> = [] }
 
 /// `host.upgrade`.
 pub fn Host.upgrade(mut h: Host, i: u64, ask: Use) fails { edge.No } {
-    let args = std.json.decode_bytes<UpgradeArgs>(ask.args.bytes) ?? { fail misasked("its arguments can't be read") }
+    let args = asked_in<UpgradeArgs>(ask)?
     if h.upgrading.asked is .Some(_) || h.is_upgraded { fail misasked("another upgrade is on its way") }
     let may_end = [key for text in args.may_end if (try wire.BlockKey.from_text(text)) is .Ok(key)]
     h.is_upgraded = true

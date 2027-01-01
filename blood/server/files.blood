@@ -1,5 +1,5 @@
-/// What can take long and the loop does not wait for, on a thread of its own: reading files for clients, and starting
-/// programs.
+/// What can take long and the loop does not wait for, on threads of their own: reading files for clients, starting
+/// programs, and looking at the computer.
 namespace phuxd
 
 /// The most of a file in one answer.
@@ -19,16 +19,19 @@ pub enum Chore {
 }
 
 /// What became of one.
-pub enum Fetched { Piece(u32, Result<wire.Opaque, edge.No>), Tried(Result<(), str>) }
+pub enum Fetched { Piece(u32, Result<wire.Opaque, edge.No>), Tried(Result<(), str>), Found(u32, Result<machine.Said, str>) }
 
 pub struct Files {
     priv asked: std.sync.Channel<Chore>,
+    priv looks: std.sync.Channel<(u32, machine.Look)>,
+    /// What was found in a folder serves the next search too.
+    priv known: machine.Known,
     priv read: std.sync.Channel<Fetched>,
     priv waker: std.sys.Waker,
 }
 
 pub fn Files.new(waker: std.sys.Waker) -> Files needs { std.os.Libc } {
-    Files { asked: std.sync.Channel.unbounded(), read: std.sync.Channel.unbounded(), waker: waker.share() }
+    Files { asked: std.sync.Channel.unbounded(), looks: std.sync.Channel.unbounded(), known: machine.Known.new(), read: std.sync.Channel.unbounded(), waker: waker.share() }
 }
 
 pub fn Files.give(f: Files, move chore: Chore) { let _ = f.asked.send(move chore) }
@@ -47,11 +50,27 @@ pub fn Files.keep(f: Files) needs { std.sys.Fs, std.os.Libc, std.sys.Process } {
     }
 }
 
-pub fn Files.finish(f: Files) { f.asked.close() }
+/// So many threads look. More than one kind may ask for, so that a folder that hangs holds up no other kind.
+pub const LOOKERS: u64 = 12
+
+pub fn Files.look(f: Files, number: u32, move look: machine.Look) { let _ = f.looks.send((number, move look)) }
+
+/// One of these threads.
+pub fn Files.looks(f: Files, home: str) needs { machine.Sight } {
+    loop {
+        let (number, look) = f.looks.recv() ?? { return }
+        let _ = f.read.send(.Found(number, look.find(home, f.known)))
+        f.waker.wake()
+    }
+}
+
+pub fn Files.finish(f: Files) { f.asked.close(); f.looks.close() }
 
 pub fn Files.release(move f: Files) needs { std.os.Libc } {
-    let Files { asked, read, waker } = move f
+    let Files { asked, looks, known, read, waker } = move f
     asked.release()
+    looks.release()
+    known.release()
     read.release()
     waker.release()
 }

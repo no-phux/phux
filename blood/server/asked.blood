@@ -1,7 +1,7 @@
 /// What the host itself can be asked: the methods that `BLOCK_READ` and `BLOCK_CALL` have for no block.
 namespace phuxd
 
-/// How they are asked and answer: JSON.
+/// How most of them are asked and answer: JSON.
 priv const JSON: str = "host.json/1"
 priv const WITHIN_MS: u32 = 100_000
 
@@ -25,6 +25,8 @@ priv fn host_methods() -> Vec<wire.MethodSpec> {
         wire.MethodSpec { repeat: .Known(.Once), ..spec_of("host.upgrade", .Write, all_verbs()) },
         spec_of("host.returns", .Write, all_verbs()),
         spec_of("host.file", .Read, needs(.Input)),
+        spec_of("host.folder", .Read, needs(.Input)),
+        spec_of("host.paths", .Read, needs(.Input)),
     ]
 }
 
@@ -32,7 +34,6 @@ priv fn host_methods() -> Vec<wire.MethodSpec> {
 priv struct ReviewAsked { block: str }
 
 pub fn Host.host_method(mut h: Host, i: u64, ask: Use) fails { edge.No } {
-    if ask.args.format != JSON { fail misasked("${ask.method} is asked in $JSON") }
     match ask.method {
         // It never keeps the computer awake.
         "host.awake" => h.say_json(i, ask, "null"),
@@ -44,13 +45,18 @@ pub fn Host.host_method(mut h: Host, i: u64, ask: Use) fails { edge.No } {
         "host.upgrade" => h.upgrade(i, ask)?,
         "host.returns" => { h.returns = .Some(h.now); h.say_json(i, ask, "null") },
         "host.review" => {
-            let asked = std.json.decode_bytes<ReviewAsked>(ask.args.bytes) ?? { fail misasked("its arguments can't be read") }
+            let asked = asked_in<ReviewAsked>(ask)?
             h.read_start(i, ask.request_id, wire.BlockKey.from_text(asked.block) ?? { fail misasked("that is no block") })?
         },
         "host.file" => {
-            let asked = std.json.decode_bytes<FileAsked>(ask.args.bytes) ?? { fail misasked("its arguments can't be read") }
+            let asked = asked_in<FileAsked>(ask)?
             let number = h.waits_for(i, ask, h.method_of(ask.to, ask.method)?)
             h.reads.push((number, Piece { path: asked.path, offset: asked.offset, max: asked.max_bytes }))
+        },
+        "host.folder" => h.looks_for(i, ask, .Folder(asked_in<FolderAsked>(ask)?.path))?,
+        "host.paths" => {
+            let asked = asked_in<PathsAsked>(ask)?
+            h.looks_for(i, ask, .Paths(asked.root, asked.query, asked.recursive))?
         },
         _ => fail not_yet(ask.method),
     }
@@ -58,6 +64,10 @@ pub fn Host.host_method(mut h: Host, i: u64, ask: Use) fails { edge.No } {
 
 @derive(std.Json)
 priv struct FileAsked { path: str, offset: u64, max_bytes: u32 }
+@derive(std.Json)
+priv struct FolderAsked { path: str }
+@derive(std.Json)
+priv struct PathsAsked { root: str, query: str, recursive: bool }
 
 pub fn Host.listeners_text(h: Host) -> str { "{\"schema_version\":1,\"listeners\":${h.edge.listeners}}" }
 

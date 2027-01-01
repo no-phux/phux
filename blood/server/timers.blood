@@ -12,6 +12,8 @@ pub enum Due {
     Sent(wire.OperationId),
     /// A creator did not answer.
     Call(u32),
+    /// What this computer was asked for was not found in time.
+    Look(u32),
     /// Receipts that are past their time go. The store drops its own.
     Prune,
     /// The programs that a request waits for.
@@ -61,6 +63,7 @@ pub fn Host.step(mut h: Host) {
             .Lease { block, number } => h.lease_is_over(block, number),
             .Sent(operation) => h.input_became(operation, .None, .Unknown, .None),
             .Call(number) => h.call_is_lost(number),
+            .Look(number) => h.looks_too_long(number),
             .Prune => h.prunes(),
             .Comes(number) => h.did_not_come(number),
             .ComeBack => h.programs_come_back(),

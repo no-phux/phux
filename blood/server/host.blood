@@ -106,6 +106,7 @@ pub struct Host {
     pub is_upgraded: bool = false,
     /// What is read of files, and for which call. The loop takes it out after each step.
     pub reads: Vec<(u32, Piece)> = [],
+    pub lookups: Lookups = Lookups {},
     /// For the log, which the loop writes.
     pub notes: Vec<str> = [],
     /// When somebody said that it is ended now and started again right after.

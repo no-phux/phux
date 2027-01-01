@@ -1,0 +1,157 @@
+/// Files and folders in a folder, or anywhere beneath it, for who types a path.
+namespace machine
+
+priv const DEEPEST: u64 = 12
+priv const MOST_SEEN: u64 = 16 * 1024
+priv const MOST_NAMES: u64 = 4 * 1024 * 1024
+priv const MOST_ROOTS: u64 = 4
+priv const MOST_ROWS: u64 = 100
+priv const WALK_NS: u64 = 250_000_000
+/// A new file is found after so long at the latest.
+priv const KEPT_NS: u64 = 10_000_000_000
+priv const LONGEST_QUERY: u64 = 256
+
+@derive(Eq)
+pub struct Path { pub at: str, pub kind: Kind }
+
+@derive(Eq)
+pub struct Paths { pub root: str, pub rows: Vec<Path>, pub is_cut: bool }
+
+/// What was beneath a folder.
+pub struct Seen { at_ns: u64, folder: (u64, u64, i64), rows: Vec<Path>, is_cut: bool }
+
+/// The folders that somebody searches in, so that each letter of a search does not walk them anew.
+/// The oldest is the first.
+priv struct Index { all: Vec<(str, Seen)> = [] }
+
+/// The same for every thread that looks.
+pub struct Known { priv index: std.sync.Mutex<Index> }
+
+pub fn Known.new() -> Known { Known { index: std.sync.Mutex.new(Index {}) } }
+
+pub fn Known.release(move k: Known) {
+    let Known { index } = move k
+    let _ = std.sync.Mutex.into_inner<Index>(move index)
+}
+
+priv fn Index.recent(i: Index, root: str, folder: (u64, u64, i64), now: u64) -> Option<Seen> {
+    let seen = i.all.find({ one => one.0 == root })?.1.clone()
+    if now.saturating_sub(seen.at_ns) > KEPT_NS || seen.folder != folder { return .None }
+    .Some(seen)
+}
+
+priv fn Index.keep(mut i: Index, root: str, move seen: Seen) {
+    i.all.retain { one => one.0 != root }
+    if i.all.len() >= MOST_ROOTS { let _ = i.all.remove(0) ?? { return } }
+    i.all.push((root.clone(), seen))
+}
+
+/// Finds what has `query` in its name in the folder `asked`, or with `deep` what matches it loosely anywhere beneath.
+pub fn paths_at(asked: str, query: str, deep: bool, home: str, known: Known) -> Paths needs { std.os.Libc, std.sys.Clock } fails { Not } {
+    if asked.len() > LONGEST_PATH || query.len() > LONGEST_QUERY || asked.contains("\0") || query.contains("\0") { fail other(short(asked), "invalid path query length or NUL byte") }
+    if deep && query.is_empty() { fail other(asked, "recursive search requires a query") }
+    let root = resolved(asked, home) catch { not => fail other(asked, not.message) }
+    if root.len() > LONGEST_PATH { fail other(asked, "resolved root exceeds $LONGEST_PATH bytes") }
+    // It is opened also for what is known already: who may not read the folder any more is told nothing of it.
+    let dir = std.os.DirFd.open_dir(root) catch { e => fail not_of(root, e) }
+    defer std.os.DirFd.close_quiet(move dir)
+    let st = std.sys.stat_meta(dir.fstatat(".", 0) catch { e => fail not_of(root, e) })
+    let (folder, now) = ((st.dev, st.inode, st.modified.ns), std.sys.Clock.now())
+    let before: Option<Seen> = if deep { known.index.with { i => i.recent(root, folder, now) } } else { .None }
+    let seen = before ?? {
+        let fresh = walked(dir, root, folder, deep) catch { e => fail not_of(root, e) }
+        if deep { let kept = fresh.clone(); known.index.with { i => i.keep(root, move kept) } }
+        fresh
+    }
+    let (rows, is_cut) = ranked(seen, root, query, deep)
+    Paths { root, rows, is_cut }
+}
+
+/// Goes through a folder, and with `deep` through those in it, the shallow ones first. It goes through no link.
+priv fn walked(dir: std.os.DirFd, root: str, folder: (u64, u64, i64), deep: bool) -> Seen needs { std.os.Libc, std.sys.Clock } fails { std.os.Errno } {
+    let w = Walk { seen: Seen { at_ns: std.sys.Clock.now(), folder, rows: [], is_cut: false }, chunk: std.bytes.Bytes.new() }
+    w.look_in(dir, root, 0, deep)?
+    while w.next < w.folders.len() && !w.is_over() {
+        let (path, depth) = w.folders[w.next].clone()
+        w.next += 1
+        let inner = std.os.DirFd.open_dir_nofollow(path) ?? { w.seen.is_cut = true; continue }
+        if (try w.look_in(inner, path, depth, true)).is_err() { w.seen.is_cut = true }
+        std.os.DirFd.close_quiet(move inner)
+    }
+    if w.next < w.folders.len() { w.seen.is_cut = true }
+    w.seen
+}
+
+priv struct Walk {
+    seen: Seen,
+    /// Those to go through, and how deep each is.
+    folders: Vec<(str, u64)> = [],
+    next: u64 = 0,
+    entries: u64 = 0,
+    bytes: u64 = 0,
+    chunk: std.bytes.Bytes,
+}
+
+priv fn Walk.is_over(w: Walk) -> bool needs { std.sys.Clock } { w.entries >= MOST_SEEN || w.bytes >= MOST_NAMES || std.sys.Clock.now() - w.seen.at_ns >= WALK_NS }
+
+priv fn Walk.look_in(mut w: Walk, dir: std.os.DirFd, path: str, depth: u64, deep: bool) needs { std.os.Libc, std.sys.Clock } fails { std.os.Errno } {
+    let cursor = std.os.DirCursor.new()
+    while cursor.next(dir, mut w.chunk, CHUNK)? is .Some(one) {
+        if w.is_over() { w.seen.is_cut = true; return }
+        w.entries += 1
+        let name = name_in(w.chunk, one) ?? { continue }
+        let at = if path == "/" { "/$name" } else { "$path/$name" }
+        if at.len() > LONGEST_PATH || w.bytes + at.len() > MOST_NAMES { w.seen.is_cut = true; continue }
+        let kind = kind_of(one, dir, name)
+        if deep && kind == .Folder(false) { if depth < DEEPEST { w.folders.push((at.clone(), depth + 1)) } else { w.seen.is_cut = true } }
+        w.bytes += at.len()
+        w.seen.rows.push(Path { at, kind })
+    }
+}
+
+/// The best first, and whether there are more.
+priv fn ranked(seen: Seen, root: str, query: str, deep: bool) -> (Vec<Path>, bool) {
+    let (start, wanted): (u64, Vec<std.text.Char>) = (if root == "/" { 1 } else { root.len() + 1 }, letters(std.text.lower(query)))
+    let found: Vec<(i64, str, u64)> = []
+    for i in 0..seen.rows.len() {
+        let name = seen.rows[i].at[start..]
+        let score = if deep { fuzzy(wanted, name) ?? { continue } } else if name.contains(query) { 0 } else { continue }
+        found.push((-score, seen.rows[i].at.clone(), i))
+    }
+    found.sort()
+    let is_cut = seen.is_cut || found.len() > MOST_ROWS
+    found.truncate(MOST_ROWS)
+    ([seen.rows[one.2].clone() for one in found], is_cut)
+}
+
+priv fn letters(s: str) -> Vec<std.text.Char> { [c for c in s.chars()] }
+
+/// How well the letters come one after the other in `name`: better side by side, and where a part of the path begins.
+priv fn fuzzy(wanted: [std.text.Char], name: str) -> Option<i64> {
+    let (next, score, was_match, is_start): (u64, i64, bool, bool) = (0, 0, false, true)
+    for c in letters(std.text.lower(name)) {
+        let is_match = next < wanted.len() && wanted[next] == c
+        if is_match {
+            score += if was_match { 5 } else { 1 }
+            if is_start { score += 3 }
+            next += 1
+        }
+        was_match = is_match
+        is_start = c == '/'
+    }
+    if next == wanted.len() { .Some(score) } else { .None }
+}
+
+pub fn said_paths(found: Result<Paths, Not>) -> Said {
+    let out = Fields.new()
+    match found {
+        .Ok(f) => {
+            out.text(2, f.root)
+            if parent_of(f.root) is .Some(up) { out.text(3, up) }
+            out.rows(4, [(one.at.clone(), match one.kind { .File => 0u8, .Folder(false) => 1, _ => 2 }) for one in f.rows])
+            out.field(5, [if f.is_cut { 2 } else { 0 }])
+        },
+        .Err(not) => out.refuses(not),
+    }
+    (move out).done()
+}

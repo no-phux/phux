@@ -87,10 +87,12 @@ pub fn serve(mut host: Host, move kept: store.Store, move settings: terminal.Set
     let l = Loop { poll, door, conns: [], next: 1, shut_until: .None, alone_since: .Some(std.sys.Clock.now()), ends: .None, shells, outside: Outside.new(edge), upgrade: .None, lock, socket }
     host.after_restart(l.shells.take_up(move runs, mut host))
     let end: Result<(), std.sys.IoError> = .Ok(())
+    let home = host.home.clone()
     scope {
         let keeps = fork { worker.keep() }
         let copies = fork { worker.make_copies() }
         let reads = fork { files.keep() }
+        let lookers = [fork { files.looks(home) } for _ in 0..LOOKERS]
         worker.give(0, .CopyEachDay, host.at)
         end = try l.rounds(mut host, worker, files, signals, alone_ns)
         worker.finish()
@@ -98,6 +100,7 @@ pub fn serve(mut host: Host, move kept: store.Store, move settings: terminal.Set
         keeps.join()
         copies.join()
         reads.join()
+        for one in move lookers { one.join() }
     }
     l.close()
     worker.release()
@@ -120,6 +123,7 @@ priv fn Loop.rounds(mut l: Loop, mut host: Host, worker: store.Worker, files: Fi
         l.carry(mut host, worker, now)?
         for why in std.mem.take(mut host.notes) { std.sys.Stdio.eprintln("phux: warning: server: $why") }
         for one in std.mem.take(mut host.reads) { files.give(.Read(one.0, one.1.clone())) }
+        for one in std.mem.take(mut host.lookups.asked) { files.look(one.0, one.1.clone()) }
         for does in std.mem.take(mut host.starts.asked) { files.give(.Start { phux: host.phux.clone(), does: does.clone(), socket: l.socket.clone() }) }
         l.edges(mut host, now)
         l.outside.carries(host, mut l.conns, now)
@@ -139,7 +143,7 @@ priv fn Loop.rounds(mut l: Loop, mut host: Host, worker: store.Worker, files: Fi
         host.now = now
         host.at = wall()
         while files.take() is .Some(one) {
-            match one { .Piece(number, said) => host.answered(number, said), .Tried(said) => l.was_tried(mut host, said, now) }
+            match one { .Piece(number, said) => host.answered(number, said), .Found(number, said) => host.found(number, said), .Tried(said) => l.was_tried(mut host, said, now) }
         }
         while worker.take() is .Some(answer) { if answer.0 > 0 { host.stored(answer.0, answer.1) } }
         for e in ready { l.take(e, mut host, signals, now)? }
