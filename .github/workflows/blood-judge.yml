@@ -88,7 +88,8 @@ jobs:
           PHUX_TEST_ARCHIVE: ${{ runner.temp }}/phux-tests.tar.zst
         run: |
           programs="$RUNNER_TEMP/programs"
+          export BPHUX="$programs/bphux"
           if [ "$JUDGE" = server-judge ]; then export PHUX_TEST_SERVER="$programs/phux"
-          else export PHUX_TEST_CLI="$programs/phux" PHUX_TEST_EDGE="$programs/phux-edge" BPHUX="$programs/bphux"; fi
+          else export PHUX_TEST_CLI="$programs/phux" PHUX_TEST_EDGE="$programs/phux-edge"; fi
           # shellcheck disable=SC2016
           nix develop .#browser -c bash -c 'CHROME="$(command -v chromium)" just "$@"' judge "$JUDGE" ${LISTED:+"$LISTED"} --shard "$SHARD"
