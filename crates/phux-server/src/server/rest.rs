@@ -60,12 +60,6 @@ impl Rest {
         Starter::of(self.records.as_deref()?, block)
     }
 
-    /// Whether each run of this block begins as the block was made, whatever
-    /// the run before it left.
-    pub(super) fn begins_as_made(&self, block: BlockKey) -> bool {
-        self.starter_of(block).is_some()
-    }
-
     /// What an output shows now.
     pub(super) fn newest(
         &self,
@@ -169,6 +163,10 @@ impl Around for Rest {
             options: terminal::as_made(stored.options),
             saved: None,
         }
+    }
+
+    fn begins_as_made(&self, block: BlockKey) -> bool {
+        self.starter_of(block).is_some()
     }
 
     /// Never: this server has seen no process that a program of its own names.
