@@ -30,6 +30,8 @@ pub(super) const FIELD_REQUEST: u32 = 1;
 pub struct MessageSpec {
     /// Its name, such as `VIEW_OPEN`.
     pub name: &'static str,
+    /// What the code calls it, such as `ViewOpen`.
+    pub rust: &'static str,
     /// Its type byte. The high bit is set exactly when the server sends it.
     pub byte: u8,
     /// The message that answers it, or empty. Any request may get `ERROR`
@@ -50,6 +52,8 @@ pub struct FieldSpec {
     pub name: &'static str,
     /// How its value is written ([`super::TYPES`]), or its record's name.
     pub ty: &'static str,
+    /// What the code holds it in, such as `Option<SessionKey>`.
+    pub rust: &'static str,
     /// Whether a message without it is refused.
     pub required: bool,
     /// What it means.
@@ -218,6 +222,7 @@ macro_rules! messages {
                 pub const SPEC: $crate::v2::message::MessageSpec =
                     $crate::v2::message::MessageSpec {
                         name: $wire,
+                        rust: stringify!($name),
                         byte: $byte,
                         answer: concat!($($answer)?),
                         doc: concat!($($doc),*),
@@ -227,6 +232,7 @@ macro_rules! messages {
                                 name: stringify!($field),
                                 ty: <<$ty as $crate::v2::message::Slot>::Value
                                     as $crate::v2::value::Value>::TYPE,
+                                rust: stringify!($ty),
                                 required: <$ty as $crate::v2::message::Slot>::REQUIRED,
                                 doc: concat!($($field_doc),*),
                             },
