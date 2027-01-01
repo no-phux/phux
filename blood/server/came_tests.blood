@@ -24,15 +24,15 @@ priv fn Bench.reviews(mut b: Bench, needs_owner: bool, late: bool = false) -> Ve
     for told in std.mem.take(mut b.h.makers[0].told) {
         let .Review(r) = told else { continue }
         all.push(r.request_id)
-        if late { b.h.calls.late.push(r.request_id) }
+        if late { b.h.calls.late.push((r.request_id, false)) }
         b.h.reviewed(creator.Reviewed { request_id: r.request_id, generation: r.generation, options: r.options.clone(), summary: wire.StartSummary { argv: ["/bin/vi"] }, needs_owner })
     }
     b.settle()
     all
 }
 
-/// One whose program ended with the server, and what its creator was asked. It answers that a person has to begin it.
-priv fn left_block(late: bool) -> (Bench, wire.BlockKey, u32) fails { wire.Fault, state.Refusal } {
+/// One whose program ended with the server. Its creator is asked.
+priv fn ended_block() -> (Bench, wire.BlockKey) fails { wire.Fault, state.Refusal } {
     let b = new_bench()?
     let block = b.block(b.ours)?
     b.h.change(b.h.makers[0].caller(), .RunEnded { block, run: b.run_of(block), outcome: .Unobserved, why: .None }, Beside {})?
@@ -41,6 +41,12 @@ priv fn left_block(late: bool) -> (Bench, wire.BlockKey, u32) fails { wire.Fault
     b.h.starts_again = true
     b.h.begins_what_ended()
     b.settle()
+    (b, block)
+}
+
+/// The same, and what its creator was asked. It answers that a person has to begin it.
+priv fn left_block(late: bool) -> (Bench, wire.BlockKey, u32) fails { wire.Fault, state.Refusal } {
+    let (b, block) = ended_block()?
     let asked = b.reviews(true, late)
     (b, block, asked[0])
 }
@@ -55,6 +61,18 @@ test "what was read too late begins after all, and once" {
     assert b.reviews(false).len() == 1 && b.is_running(block)
     b.reads_late(asked)
     assert b.reviews(false).is_empty()
+}
+
+test "what was read before its creator has answered begins as well, and who never answers is forgotten" {
+    let (b, block) = ended_block()?
+    let .Review(asked) = b.h.makers[0].told[0].clone() else { assert false; return }
+    b.h.calls.late = [(asked.request_id, false), (9999, false)]
+    b.h.forgets_late()
+    b.reads_late(asked.request_id)
+    let waits = b.h.calls.late == [(asked.request_id, true)] && b.h.makers[0].told.len() == 1
+    let first = b.reviews(true)
+    assert waits && first == [asked.request_id] && !b.is_running(block)
+    assert b.reviews(false).len() == 1 && b.is_running(block) && b.h.calls.late.is_empty()
 }
 
 test "what is late again is left to a person" {

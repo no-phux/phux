@@ -242,6 +242,41 @@ fn a_preview_that_is_ended_leaves_no_copy() {
     assert!(is_empty(&stuck.temp()));
 }
 
+/// One that can't be opened or locked stays so, whatever its name is.
+#[test]
+fn a_folder_that_can_not_be_locked_ends_the_preview() {
+    if nix::unistd::geteuid().is_root() {
+        return;
+    }
+    let stuck = Stuck::new();
+    fs::remove_file(stuck.pipe()).expect("unstick");
+    let asked = stuck.cmd();
+    let mut cmd = Command::new("sh");
+    for (name, value) in asked.get_envs() {
+        match value {
+            Some(value) => cmd.env(name, value),
+            None => cmd.env_remove(name),
+        };
+    }
+    let mut child = cmd
+        .args(["-c", "umask 0777; exec \"$@\"", "sh"])
+        .arg(asked.get_program())
+        .args(asked.get_args())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("run phux");
+    let ended = common::until(DEADLINE, || child.try_wait().ok()?);
+    if ended.is_none() {
+        child.kill().expect("end it");
+    }
+    let refused = Out::from(child.wait_with_output().expect("wait"));
+    assert!(ended.is_some(), "it goes on for ever");
+    assert_eq!((refused.code, &refused.stdout[..]), (1, ""));
+    let left = fs::read_dir(stuck.temp()).expect("list").count();
+    assert!(left <= 1, "{left}");
+}
+
 #[test]
 fn what_can_be_said_without_a_server_is_said_without_asking_one() {
     let stuck = Stuck::new();

@@ -1,0 +1,25 @@
+/// `phux resume-then-shell COUNT SHELL... PROGRAM...`: a server in Rust starts this in a terminal where a program is tried
+/// again, and it may find this phux in the place of its own after an update. The program runs, and then its shell does, of
+/// whose command the first COUNT words are.
+namespace phux.again
+
+pub const THEN_SHELL: str = "resume-then-shell"
+
+/// The command of the shell, and that of the program.
+priv fn parts(words: Vec<str>) -> Option<(Vec<str>, Vec<str>)> {
+    let n = std.text.parse_u64(words.get(1) ?? "") ?? { return .None }
+    if n == 0 || n > words.len() - 2 { return .None }
+    .Some((words.slice(2, 2 + n), words.slice(2 + n, words.len())))
+}
+
+/// It only comes back when nothing was started.
+pub fn then_shell(words: Vec<str>) -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.ProcSys } {
+    let .Some((shell, program)) = parts(words) else {
+        std.sys.Stdio.eprintln("phux: error: usage: phux ${THEN_SHELL} COUNT SHELL... PROGRAM...")
+        return 2
+    }
+    let argv = terminal.then_shell(shell, program)
+    let gone = try std.sys.exec_replace(argv[0], argv, std.sys.Env.snapshot())
+    if gone is .Err(why) { std.sys.Stdio.eprintln("phux: error: could not run ${argv[0]}: ${why}") }
+    126
+}

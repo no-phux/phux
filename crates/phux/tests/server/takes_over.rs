@@ -38,9 +38,7 @@ struct Site {
 fn install(home: &Path) -> Result<PathBuf, Box<dyn Error>> {
     let installed = home.join("target/phux");
     std::fs::create_dir(home.join("target"))?;
-    let built = ["CARGO", "NEXTEST"].map(|by| format!("{by}_BIN_EXE_phux"));
-    let built = built.iter().find_map(std::env::var_os).ok_or("no phux")?;
-    std::fs::copy(built, &installed)?;
+    std::fs::copy(crate::runner::rust_phux(), &installed)?;
     Ok(installed)
 }
 

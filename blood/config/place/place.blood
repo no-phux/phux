@@ -153,6 +153,12 @@ pub fn store(socket: str) -> str needs { std.sys.Env, std.sys.Process, std.sys.F
     if at == real(own_socket()) { "${two}/main" } else { "${two}/sockets/${escaped(at)}" }
 }
 
+/// Where a 1.x server on this socket keeps its store.
+pub fn old_store(socket: str) -> str needs { std.sys.Env, std.sys.Process, std.sys.Fs } {
+    let org = "${state_dir()}/org"
+    if same(socket, "${runtime_dir()}/${LINE_ONE}") { "${org}/v1.sqlite3" } else { "${org}/sockets/${escaped(socket)}.v1.sqlite3" }
+}
+
 /// A path as the name of one folder: two never have the same.
 priv fn escaped(path: str) -> str {
     let out = ""

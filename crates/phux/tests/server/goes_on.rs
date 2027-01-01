@@ -471,7 +471,7 @@ fn a_command_runs_again_only_when_a_person_says_so() -> Tested {
 
 /// It says how, and in which folder, in a signed report, as `phux` tells it to
 /// in its environment.
-const EDITOR: &str = r#"#!/bin/sh
+pub const EDITOR: &str = r#"#!/bin/sh
 echo "ed $1" >> "$HOME/ran"
 [ "$1" = done ] && exit 0
 mkdir "$HOME/there"

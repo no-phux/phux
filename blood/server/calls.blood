@@ -37,8 +37,8 @@ pub struct Calls {
     priv last: u32 = 0,
     /// Reviews whose creator reads how they go on. It gives up by itself.
     pub read_now: Vec<u32> = [],
-    /// Reviews whose creator gave up reading.
-    pub late: Vec<u32> = [],
+    /// Reviews whose creator gave up reading, and whether that was read meanwhile.
+    pub late: Vec<(u32, bool)> = [],
     /// What the server itself would have begun, had it been read in time: the number, the block and how that was.
     priv left: Vec<(u32, wire.BlockKey, wire.Revision)> = [],
 }
