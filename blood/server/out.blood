@@ -26,6 +26,17 @@ pub enum About {
     View(wire.StreamId, wire.BlockKey),
 }
 
+/// These come often, and most from what puts out a lot. So they hold up no letter in another view.
+pub fn subject(change: wire.Open<wire.Change>) -> About {
+    match change {
+        .Known(.Status(c)) => .Block(c.block),
+        .Known(.Unseen(c)) => .Block(c.block),
+        .Known(.Finished(c)) => .Block(c.block),
+        .Known(.Custom(c)) => .Block(c.block),
+        _ => .Any,
+    }
+}
+
 priv struct Queued {
     frame: Vec<u8>,
     /// So many were said before it.
