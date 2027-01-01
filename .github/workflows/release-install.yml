@@ -4,6 +4,12 @@ name: release-install
 
 on:
   workflow_call:
+    inputs:
+      unsigned:
+        description: The Mac app has no signature of Apple. Only for a try.
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -39,3 +45,5 @@ jobs:
           sudo apt-get install -y --no-install-recommends minisign xdg-utils desktop-file-utils libwayland-client0 \
             libxkbcommon0 libxcb1 libxcb-randr0 libharfbuzz0b libfontconfig1 libfreetype6
       - run: bash packaging/blood-desktop/stable-install.sh dist
+        env:
+          UNSIGNED: ${{ inputs.unsigned }}
