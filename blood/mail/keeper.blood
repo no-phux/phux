@@ -4,6 +4,8 @@
 namespace mail
 
 pub bundle Io = { store.Io, std.sys.Fs, std.sys.Poll, std.sys.Process }
+/// What asking one takes.
+pub bundle Asks = { std.os.Libc, std.sys.Fs, std.sys.Clock, std.sys.Random, std.sys.Process }
 
 priv const SECOND: u64 = 1_000_000_000
 /// How long somebody may take to ask, or to read its answer.

@@ -54,7 +54,7 @@ priv linear struct Search {
     leaving: Option<Door>,
 }
 
-pub fn Client.asks(c: Client, request: Request, patience: Patience) -> Reply needs { Io } fails { Fault } {
+pub fn Client.asks(c: Client, request: Request, patience: Patience) -> Reply needs { Asks } fails { Fault } {
     let began = std.sys.Clock.now()
     let s = Search { started: Vec.new_linear<std.sys.IoChild>(), count: 0, since: began, pause: PAUSE_NS, other: .None, leaving: .None }
     let wants = request.clone()
@@ -69,7 +69,7 @@ pub fn Client.asks(c: Client, request: Request, patience: Patience) -> Reply nee
 }
 
 /// One try. None when it is to be tried again.
-pub fn Client.tries(c: Client, mut s: Search, mut wants: Request, patience: Patience) -> Option<Reply> needs { Io } fails { Fault } {
+pub fn Client.tries(c: Client, mut s: Search, mut wants: Request, patience: Patience) -> Option<Reply> needs { Asks } fails { Fault } {
     let before = door_at(c.at.socket)
     let fd = match move (try std.os.unix_connect(c.at.socket)) {
         .Ok(fd) => move fd,
@@ -111,7 +111,7 @@ pub fn Request.after(r: Request, ms: u64) -> Request {
 }
 
 /// Only one that this call started counts as being on its way.
-pub fn Client.starts_one(c: Client, mut s: Search) needs { Io } fails { Fault } {
+pub fn Client.starts_one(c: Client, mut s: Search) needs { Asks } fails { Fault } {
     let .Some(how) = c.starts else { fail lost("no keeper at ${c.at.socket}") }
     let n = s.started.len()
     if n > 0 && s.count > 0 && (s.started[n - 1].try_wait() ?? .None) is .None { return }
@@ -125,7 +125,7 @@ pub fn Client.starts_one(c: Client, mut s: Search) needs { Io } fails { Fault } 
 }
 
 /// A random part of the pause, or two builds that wait equally long would stay in step and send each other away.
-pub fn Search.rests(mut s: Search, began: u64, patience: Patience) needs { Io } fails { Fault } {
+pub fn Search.rests(mut s: Search, began: u64, patience: Patience) needs { Asks } fails { Fault } {
     let now = std.sys.Clock.now()
     let left = if s.other is .None { BEGINS_NS.saturating_sub(now - s.since) } else { std.num.min(TURNS_NS.saturating_sub(now - s.since), patience.reply.saturating_sub(now - began)) }
     if left == 0 { fail if s.other is .Some(keeper) { .Stale { keeper: keeper.clone() } } else { .Busy } }
@@ -148,7 +148,7 @@ pub fn Search.ends(move s: Search) needs { std.sys.Process } {
 
 /// A keeper of long ago reads the request before the build and says only that it can't. The probe, which it can read, tells
 /// whether it is of another build. Only if it says so, the request is made again.
-pub fn Client.exchanges(c: Client, move fd: std.os.Fd, line: str, patience: Patience) -> Result<Reply, NoReply> needs { Io } {
+pub fn Client.exchanges(c: Client, move fd: std.os.Fd, line: str, patience: Patience) -> Result<Reply, NoReply> needs { Asks } {
     let first = says_and_hears(move fd, line, patience)
     if !(first is .Ok(.Fault(.BadRequest { keeper: .None, .. }))) { return sorted(first) }
     let again = std.os.unix_connect(c.at.socket) catch { why => return .Err(.Other(lost("legacy compatibility probe: ${why.message()}"))) }
@@ -165,7 +165,7 @@ priv fn sorted(said: Result<Reply, NoReply>) -> Result<Reply, NoReply> {
     }
 }
 
-priv fn says_and_hears(move fd: std.os.Fd, line: str, patience: Patience) -> Result<Reply, NoReply> needs { Io } {
+priv fn says_and_hears(move fd: std.os.Fd, line: str, patience: Patience) -> Result<Reply, NoReply> needs { Asks } {
     if (try std.os.set_nonblocking(fd)) is .Err(why) { std.os.close_quiet(move fd); return .Err(.Other(lost("exchange failed: ${why.message()}"))) }
     let talk = Talk.of(move fd)
     defer talk.close()
@@ -183,7 +183,7 @@ priv fn says_and_hears(move fd: std.os.Fd, line: str, patience: Patience) -> Res
 
 /// Until there is an answer, or `lifeline` closes: then nobody is there to read letters, and the keeper must not hand any
 /// out. An answer that is there already wins, and the caller decides what becomes of it.
-pub fn Talk.is_wanted(t: Talk, lifeline: i32, until: u64) needs { Io } fails { Fault } {
+pub fn Talk.is_wanted(t: Talk, lifeline: i32, until: u64) needs { Asks } fails { Fault } {
     loop {
         let left = left_ms(until) catch { _ => fail lost(Silence.Late.text()) }
         let both = std.os.poll_batch(t.fd, std.os.POLLIN)
