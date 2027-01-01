@@ -112,3 +112,21 @@ test "nobody moves a block to where somebody gets more than they have" {
     b.changes(owner, op)
     assert b.heard(owner)?.done == 1
 }
+
+test "who only looks asks nothing for a block, tells nothing of its agent and decides nothing" {
+    provide { std.sys.Host } {
+        let (h, at) = host_with_block()?
+        let (looks, owner) = (greets(mut h, "", .None, .Some(true)), greets(mut h, ""))
+        let args = wire.Opaque { format: JSON, bytes: std.bytes.of_str("{}") }
+        let calls: Vec<(wire.Target, str)> = [(.Host, "host.approve"), (.Host, "host.approvals")]
+        for one in asking_methods() { calls.push((.Block(at), one.name.clone())) }
+        for (to, method) in calls {
+            let reads = method == "host.approvals" || method == agents.ANSWER
+            let call: wire.FromClient = if reads { .BlockRead(client.BlockRead { request_id: 1, to: to.clone(), method: method.clone(), args: args.clone() }) } else {
+                .BlockCall(client.BlockCall { request_id: 1, to: to.clone(), method: method.clone(), args: args.clone(), operation: wire.OperationId { hi: 3, lo: 6 } })
+            }
+            std.test.assert_eq(method, reason_for(mut h, looks, call), "not_allowed")
+            assert reason_for(mut h, owner, call) != "not_allowed"
+        }
+    }
+}
