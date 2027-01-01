@@ -126,7 +126,7 @@ export async function screensCheck(
     // It is started again by itself, and runs again what it had.
     await runs(at);
     await until(
-      async () => (await all()).some(({ args }) => /\/app$/.test(args)),
+      async () => (await all()).some(({ args }) => args.endsWith("/app")),
       () => "its program to run again",
     );
     say("ok  screens: it comes back by itself, and what it had runs again");
