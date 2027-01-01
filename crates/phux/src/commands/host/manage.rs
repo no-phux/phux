@@ -173,7 +173,7 @@ pub(super) fn run_attach(name: &str) -> ExitCode {
         Err(err) => return json_err::emit(false, &registry_failure(err), 1),
     };
     if let Some(entry) = entries.into_iter().find(|entry| entry.name == name) {
-        return super::super::remote_target::run_registered(name, &entry, None);
+        return super::super::around::around().attaches(name, &entry);
     }
     let satellites = match satellite_registry::load_registry() {
         Ok(entries) => entries,

@@ -61,6 +61,7 @@ use renew::{run_renew, run_upgrade};
 
 pub(crate) mod inbound;
 pub(crate) use fixes::fix_from_here;
+pub(crate) use hub::{HubReload, LocalHub};
 
 /// Which machine registry a `phux host` operation applies to: the flag names
 /// the trust direction, the verb stays one.
