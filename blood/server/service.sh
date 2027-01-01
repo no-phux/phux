@@ -87,6 +87,7 @@ touch "$hides"
         eval "value=\$$name"
         echo "export $name='$value'"
     done
+    echo 'ps -o ppid= -p "$PPID" >"$1.up"'
     echo "'$phux' relaunch $block >\"\$1.part\" 2>&1; mv \"\$1.part\" \"\$1\""
 } >"$here/ask.sh"
 person="approve it at a terminal"
@@ -118,9 +119,14 @@ ssh -F none -i "$here/key" -o IdentitiesOnly=yes -o IdentityAgent=none -o BatchM
     -p "$port" "$(id -un)@127.0.0.1" "sh $here/ask.sh $here/ssh" 2>"$here/ssh.log" || cat "$here/ssh.log"
 is "hidden: who comes over ssh is the person" "$person" "$here/ssh"
 "$phux" new -s two --json >/dev/null
-"$phux" send-keys two "( trap '' HUP; sleep 3; sh $here/ask.sh $here/outlived ) >/dev/null 2>&1 </dev/null &" Enter >/dev/null
+"$phux" send-keys two "( trap '' HUP; sleep 3; sh $here/ask.sh $here/outlived; : ) >/dev/null 2>&1 </dev/null &" Enter >/dev/null
 sleep 1
 "$phux" send-keys two exit Enter >/dev/null
-is "hidden: a program that outlived its pane is not" "and not a program that was started in a block" "$here/outlived"
+for _ in $(seq 100); do [ -s "$here/outlived" ] && break; sleep 0.1; done
+if [ "$(tr -d ' ' <"$here/outlived.up")" = 1 ]; then
+    is "hidden: a program that outlived its pane is not" "and not a program that was started in a block" "$here/outlived"
+else
+    echo "not asked: a program that outlived its pane, as it is below $(cat "$here/outlived.up") here"
+fi
 [ "$failed" = 0 ] || { echo "--- log"; tail -20 "$here/log"; cat "$here/show"; }
 exit "$failed"
