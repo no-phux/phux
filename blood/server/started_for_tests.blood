@@ -60,6 +60,26 @@ test "something new is shown to the owner once its creator is there" {
     assert b.h.m.blocks.len() == 1 && b.reason(guest)? == ""
 }
 
+test "before a yes its creator hears nothing of what the request brought, and after a no never" {
+    for yes in [true, false] {
+        let b = new_bench()?
+        let (owner, guest) = (b.owner(), b.guest([everywhere([.Inventory, .Observe], [.Create])]))
+        b.maker_leaves()
+        let options = json_of("{\"argv\":[\"a secret\"]}")
+        let new = wire.NewBlock { made_by: shell_flavor()?, options_digest: wire.Digest { bytes: std.crypto.sha256(options.bytes) }, on_end: .Keep, reach: .Granted, start: .Yes, borrow: false }
+        let (operation, request_id) = b.next()
+        let op: wire.Op = .TabOpen(wire.OpTabOpen { session: b.ours, tab: wire.NewTab { locked: false, layout: .Leaf(wire.NewStack { blocks: [new], front: 0 }) } })
+        b.asks(guest, .Apply(client.Apply { request_id, operation, op, options: .Some([options]) }))
+        b.maker_comes()
+        assert b.waiting().len() == 1 && b.h.makers[0].told.is_empty() && b.h.m.blocks.len() == 0
+        b.decide(owner, b.waiting()[0].id, yes)
+        b.settle()
+        let starts = b.h.makers[0].told.count({ t => t is .Start(_) })
+        assert starts == (if yes { 1u64 } else { 0 }) && b.h.makers[0].told.len() == starts && b.waiting().is_empty()
+        if !yes { assert b.h.m.blocks.len() == 0 && b.reason(guest)? == "denied" }
+    }
+}
+
 test "no program is started for what a key keeps from others, or for who has no right" {
     let b = new_bench()?
     b.h.has_edge = true

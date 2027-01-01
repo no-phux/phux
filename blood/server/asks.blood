@@ -202,9 +202,13 @@ pub fn Host.apply(mut h: Host, i: u64, ask: client.Apply) fails { edge.No } {
     let now: Then = .Client { client, request_id: ask.request_id }
     h.change_as(ask.operation, caller, viewer.rights, .Op(asked.op.clone()), Beside { options: asked.options.clone() }, now) catch { why => {
         let ready = client.Apply { op: asked.op.clone(), ..ask.clone() }
-        // All else about it is right, so the programs that it needs are started for it.
+        // All else about it is right, so the programs that it needs are started for it, and the owner is asked once they
+        // are there, as only they know what it takes. That early it is right because
+        // - only a program is started that the owner installed, and never one that the request names by a path;
+        // - the change would go through with the owner's yes;
+        // - there is one of each name, and no more than MOST_CALLS requests of a client wait;
+        // - it gets nothing of what the request brought. To say what would run again it gets the options on record.
         if why is .CreatorAway(_) { if h.waits_for_programs(i, ready.op, .Apply(ready.clone()))? { return } }
-        // The owner is asked once they are there, as only they know what it takes.
         if why is .NeedsApproval { if h.waits_if_right(i, viewer.rights.approved(), ready)? { return } }
         fail edge.No.refused(why, h.m, viewer, h.at)
     } }
