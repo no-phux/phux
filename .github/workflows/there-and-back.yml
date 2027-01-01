@@ -37,9 +37,6 @@ jobs:
   mac:
     runs-on: macos-26
     timeout-minutes: 20
-    concurrency:
-      group: mac-side-2
-      queue: max
     env:
       TARGET: aarch64-apple-darwin
       GH_TOKEN: ${{ github.token }}
