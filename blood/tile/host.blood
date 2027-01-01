@@ -195,6 +195,7 @@ priv fn Host.says<T: Tile + std.Storable>(mut h: Host<T>, i: u64, key: Key, move
         .Status(s) => h.lines.push_back(status(key, h.generation, s)),
         .Taken { operation, no } => h.lines.push_back(taken(key, h.generation, operation, no)),
         .Answer(number, answer) => h.answers(number, answer),
+        .With(block) => h.lines.push_back(goes_with(key, h.generation, block)),
         .Event { name, body } => h.lines.push_back(event(key, h.generation, name, body)),
         .Picture(p) => {
             h.tiles[i].pictures.retain { old => old.output != p.output }

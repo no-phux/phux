@@ -1,0 +1,15 @@
+namespace window
+
+test "what is put comes out again, and no half of it" {
+    let out = std.bytes.Bytes.new()
+    put_of(mut out, ANSWER, 0x1_0000_0002, std.bytes.of_str("{}"))
+    put(mut out, SEEN, [])
+    let rx = std.bytes.Bytes.new()
+    rx.push_bytes(out.view_of()[..7])
+    assert taken(mut rx) is .None
+    rx.push_bytes(out.view_of()[7..])
+    let .Some((what, body)) = taken(mut rx) else { assert false; return }
+    assert what == ANSWER && number_of(body) == .Some(0x1_0000_0002) && body.len() == 10
+    let .Some((what, body)) = taken(mut rx) else { assert false; return }
+    assert what == SEEN && body.is_empty() && number_of(body) is .None && rx.is_empty()
+}

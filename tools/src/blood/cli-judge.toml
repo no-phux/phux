@@ -8,7 +8,6 @@ rust = [
   "chat invite",
   "chat join",
   "claim",
-  "creator window",
   "host add",
   "host join",
   "host minimal",
