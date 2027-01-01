@@ -65,6 +65,16 @@ test("phone transports do not pull in the desktop renderer", () => {
   }
 });
 
+test("the server in Blood says the version of the workspace, and a release moves both", () => {
+  const SERVER = "blood/server/host.blood";
+  const workspace = /^\[workspace\.package\]\nversion = "([^"]+)"/m.exec(read("Cargo.toml"))?.[1];
+  const said = /^pub const VERSION: str = "([^"]+)" \/\/ x-release-please-version$/m;
+  expect(workspace).toBeDefined();
+  expect(said.exec(read(SERVER))?.[1]).toBe(workspace);
+  const root = table(table(JSON.parse(read("release-please-config.json"))["packages"])["."]);
+  expect(root["extra-files"]).toContainEqual({ type: "generic", path: SERVER });
+});
+
 test("the Android kit's web module is built with the clang of the one that ships", () => {
   const clang = (body: Table[]): string[] =>
     body.flatMap((step) => run(step).match(/^.*\b(?:clang-\d+ lld-\d+|BLOOD_CC=).*$/gm) ?? []);

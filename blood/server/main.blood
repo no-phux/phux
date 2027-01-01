@@ -60,7 +60,7 @@ priv fn in_place(address: Address, signals: std.sys.SignalWatcher, asked: Asked)
     let lock: Option<i32> = if before is .Some(b) { either(b.lock, said_lock()) } else { .None }
     let seed = std.enc.hex_str(std.sys.Random.bytes(32) ?? { fail Refused { why: "the system has no chance to give" } })
     let (said, trouble) = settings_of(before is .Some(_))?
-    let edge = edge_beside(own_program(), asked.outside)?
+    let edge = edge_beside(own_program(), address.path, asked)?
     let (kept, host) = open(address.path, lock)?
     let ready = try {
         host.register_own(mut kept, TERMINALS, declaration() catch { _ => fail odd_name() })?
@@ -103,15 +103,13 @@ priv fn settings_of(goes_on: bool) -> (config.Loaded, Option<str>) needs { std.s
 }
 
 /// The edge that came with this program, and what it is asked for. Without one this server is for this computer alone.
-priv fn edge_beside(program: str, asked: Vec<str>) -> Vec<str> needs { std.sys.Fs } fails { Refused } {
+priv fn edge_beside(program: str, socket: str, asked: Asked) -> Vec<str> needs { std.sys.Fs } fails { Refused } {
     let at = "${program[..program.rfind("/") ?? 0]}/phux-edge"
     if (try std.sys.Fs.stat(at)).is_err() {
-        if asked.is_empty() { return [] }
-        fail Refused { why: "nobody can connect from outside (${asked[0]}): there is no $at" }
+        if asked.outside.is_empty() { return [] }
+        fail Refused { why: "nobody can connect from outside (${asked.outside[0]}): there is no $at" }
     }
-    let out: Vec<str> = [at]
-    out.append_move(asked.clone())
-    out
+    asked.edge_args(at, socket)
 }
 
 /// Without what only an upgrade says.

@@ -1,0 +1,48 @@
+/// The lines that the edge's own tests read too, and what this server makes of them.
+namespace phuxd
+
+@derive(std.Json)
+priv struct Example { to: str, then: str, why: str, line: str }
+
+/// From wherever in the repo the tests run. The file is crates/phux-edge/words.jsonl; until that crate is on this branch
+/// there is a copy of it here, which goes with the merge.
+priv fn examples() -> Vec<Example> needs { std.sys.Fs } fails { Misread } {
+    for up in ["", "../", "../../", "../../../"] {
+        let text = std.sys.Fs.read_text("${up}crates/phux-edge/words.jsonl") ?? std.sys.Fs.read_text("${up}blood/server/edge_words.jsonl") ?? { continue }
+        let all: Vec<Example> = []
+        for line in text.split("\n") { if !line.is_empty() { all.push(std.json.decode<Example>(line) ?? { fail Misread { why: "the example is no JSON: $line" } }) } }
+        return all
+    }
+    fail Misread { why: "there are no examples above here" }
+}
+
+/// What becomes of a line: it is taken, one person is refused, or the edge ends.
+priv fn then(line: str) -> str {
+    match try EdgeWord.of(std.bytes.of_str(line)) {
+        .Err(_) => "ends",
+        .Ok(.Comes { who, .. }) => if who is .Ok(_) { "taken" } else { "refused" },
+        .Ok(_) => "taken",
+    }
+}
+
+test "each line of the edge is read as the edge means it" {
+    provide { std.sys.Host } {
+        let all = [one.clone() for one in examples()? if one.to == "server"]
+        assert all.len() > 50
+        for one in all { std.test.assert_eq(one.line, then(one.line), one.then) }
+    }
+}
+
+test "the edge reads each line that this server says" {
+    provide { std.sys.Host } {
+        let all = [one.clone() for one in examples()? if one.to == "edge" && one.then == "taken"]
+        let key = wire.BlockKey.from_text("aebagbafaydqqcikbmga2dqpca")?
+        let to = client.To { request_id: 1, computer: "box" }
+        let said: Vec<str> = [ToEdge.Server.line().replace(VERSION, "BUILD"), ToEdge.Hold(true).line(), ToEdge.Hold(false).line(), ToEdge.Watch(true).line(), ToEdge.Watch(false).line(), ToEdge.Ends("restarting").line(), ToEdge.Ends("stopping").line(), ToEdge.Listeners(3).line(), ToEdge.LinksEnd(key).line()]
+        let carried: Vec<(Option<Vec<str>>, str)> = [(.Some(["observe@global"]), "\0\0\0"), (.None, ""), (.Some([]), "\0\0\0")]
+        for (within, had) in carried { said.push(carry_words(9, 4, to, within, std.bytes.of_str(had)) ?? "") }
+        for line in said { assert all.any({ one => one.line == line }) }
+        // And no kind of them is left out here.
+        assert said.len() == all.len()
+    }
+}

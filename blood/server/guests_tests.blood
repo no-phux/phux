@@ -6,7 +6,7 @@ priv const KEY: str = "aeaqcaibaeaqcaibaeaqcaibae"
 priv fn who(name: str = "", value: str = "") -> str {
     let usual: Vec<(str, str)> = [
         ("id", "\"sha256:ab\""), ("kind", "\"human\""), ("for", "null"), ("label", "\"phone\""), ("may", "[\"observe,input@global\"]"),
-        ("looks", "false"), ("until", "1767225600"), ("shows", "null"), ("transport", "\"quic\""), ("from", "\"100.64.0.7:50123\""),
+        ("looks", "false"), ("until", "1767225600"), ("shows", "null"), ("transport", "\"quic\""), ("from", "\"100.64.0.7\""),
     ]
     let all: Vec<str> = []
     for one in usual { if one.0 != name { all.push("\"${one.0}\":${one.1}") } else if value != "" { all.push("\"$name\":$value") } }
@@ -24,8 +24,8 @@ test "every field of who comes has to be there, and to be what it is" {
     for name in FIELDS { assert read(who(name)) is .None }
     for name in FIELDS { for value in ["7.5", "{}", "[7]", "\"\"", "-1"] { assert read(who(name, value)) is .None } }
     // Null only means something where the contract says so.
-    for name in FIELDS { assert read(who(name, "null")) is .Some(_) == (name == "for" || name == "label" || name == "until" || name == "shows") }
-    for (name, value) in [("id", "\"owner\""), ("id", "\"system\""), ("kind", "\"Human\""), ("looks", "0"), ("looks", "\"false\""), ("until", "\"never\""), ("until", "99999999999999999999"), ("may", "\"*@global\""), ("may", "[\"observe@global\",\"fly@global\"]"), ("may", "[null]")] { assert read(who(name, value)) is .None }
+    for name in FIELDS { assert read(who(name, "null")) is .Some(_) == (name == "for" || name == "label" || name == "until" || name == "shows" || name == "from") }
+    for (name, value) in [("id", "\"owner\""), ("id", "\"system\""), ("kind", "\"Human\""), ("looks", "0"), ("looks", "\"false\""), ("until", "\"never\""), ("until", "99999999999999999999"), ("may", "\"*@global\""), ("may", "[\"observe@global\",\"fly@global\"]"), ("may", "[null]"), ("transport", "\"pigeon\""), ("from", "\"100.64.0.7:50123\""), ("from", "\"[::1]:5\""), ("from", "\"1.2.3.256\""), ("from", "\"box\"")] { assert read(who(name, value)) is .None }
     for name in ["id", "for", "label", "transport", "from"] { assert read(who(name, "\"${std.text.repeat("x", 1025)}\"")) is .None }
     // One more than is known, or one twice, also with the same in it.
     let text = who()
@@ -34,8 +34,8 @@ test "every field of who comes has to be there, and to be what it is" {
 }
 
 test "what a browser link shows is read whole" {
-    for good in ["{\"session\":\"$KEY\",\"made\":5}", "{\"made\":5,\"block\":\"$KEY\"}"] { assert read(who("shows", good)) is .Some(_) }
-    for bad in ["{\"session\":\"$KEY\"}", "{\"session\":\"$KEY\",\"made\":null}", "{\"made\":5}", "{\"session\":\"$KEY\",\"block\":\"$KEY\",\"made\":5}", "{\"session\":\"x\",\"made\":5}", "{\"session\":\"$KEY\",\"made\":5,\"more\":1}", "true"] { assert read(who("shows", bad)) is .None }
+    for good in ["{\"only\":\"session:$KEY\",\"made\":5}", "{\"made\":5,\"only\":\"resource:$KEY\"}"] { assert read(who("shows", good)) is .Some(_) }
+    for bad in ["{\"only\":\"session:$KEY\"}", "{\"only\":\"session:$KEY\",\"made\":null}", "{\"made\":5}", "{\"only\":\"session:x\",\"made\":5}", "{\"only\":\"$KEY\",\"made\":5}", "{\"only\":\"global\",\"made\":5}", "{\"only\":\"host:box\",\"made\":5}", "{\"session\":\"$KEY\",\"made\":5}", "{\"only\":\"session:$KEY\",\"made\":5,\"more\":1}", "true"] { assert read(who("shows", bad)) is .None }
 }
 
 priv fn greets(mut h: Host, text: str, within: Option<Vec<str>> = .None, only_looks: Option<bool> = .None) -> u64 {
@@ -95,17 +95,21 @@ test "a guest goes when its time is over, and nothing that it says then counts" 
     }
 }
 
-/// What a link of `made` seconds to this session gives.
-priv fn link(key: str, made: u64) -> Guest fails { Misread } { read(who("shows", "{\"session\":\"$key\",\"made\":$made}")) ?? { fail Misread { why: "the test" } } }
+/// What a link that was made at `made` milliseconds to this session gives.
+priv fn link(key: str, made: u64) -> Guest fails { Misread } { read(who("shows", "{\"only\":\"session:$key\",\"made\":$made}")) ?? { fail Misread { why: "the test" } } }
 
 test "what a link shows has to be there, and older than it" {
     provide { std.sys.Host } {
         let h = bare_host()?
-        // The first session was made at 1 ms.
         let key = h.m.intake.text()
-        assert h.has_what_it_shows(link(key, 5)?) && !h.has_what_it_shows(link(key, 0)?) && !h.has_what_it_shows(link(KEY, 5)?)
+        // To the millisecond: one that came right after the link has nothing to do with it.
+        let was: u64 = 1767139200001
+        let row = h.m.sessions.get_cloned(h.m.intake) ?? { fail Misread { why: "the test" } }
+        h.m.sessions.insert(h.m.intake, wire.Session { created: wire.Stamp { n: was }, ..row })
+        assert h.has_what_it_shows(link(key, was)?) && !h.has_what_it_shows(link(key, was - 1)?)
+        assert h.has_what_it_shows(link(key, was + 5)?) && !h.has_what_it_shows(link(KEY, 5)?)
         // It shows that and nothing else, whatever its record says.
-        let r = link(key, 5)?.rights(h.m)
+        let r = link(key, was)?.rights(h.m)
         assert r.may(.Observe, .Session(h.m.intake)) == .Yes && r.may(.Observe, .Host) == .No && r.may(.Input, .Session(h.m.intake)) == .No
     }
 }

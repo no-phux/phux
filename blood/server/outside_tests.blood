@@ -53,6 +53,9 @@ priv fn close_all(move conns: Vec<Conn>) needs { std.os.Libc } { for c in move c
 
 priv fn comes(number: u64, fd: u64, move whose: str) -> str { "{\"comes\":$number,\"fd\":$fd,\"who\":$whose}" }
 
+/// One of those that are paired. The number makes its id.
+priv fn paired(digit: str, may: str) -> str { "{\"id\":\"sha256:${std.text.repeat(digit, 64)}\",\"kind\":\"human\",\"for\":null,\"may\":[\"$may\"]}" }
+
 /// What one connection with such lines comes to: whether the edge may stay, and how many were let in.
 priv fn comes_to(hands: Vec<u64>, lines: Vec<str>) -> (bool, u64) needs { terminal.Tty, std.sys.Random } fails { std.os.Errno } {
     let h = bare_host()?
@@ -75,9 +78,11 @@ test "who comes is let in with the descriptor of its number, and nobody else" {
             ([], [comes(7, 1, who())]), ([2], [comes(7, 1, who())]), ([1], [comes(7, 2, who())]), ([2], [comes(7, 2, who())]),
             // One that no line was about.
             ([1, 2], [comes(7, 2, who())]),
-            ([0], [comes(7, 0, who())]), ([1], ["{\"comes\":7,\"fd\":1}"]), ([1], ["{\"fd\":1,\"who\":${who()}}"]),
+            ([0], [comes(7, 0, who())]), ([1], ["{\"fd\":1,\"who\":${who()}}"]),
         ]
         for (hands, lines) in bad { let (may_stay, n) = comes_to(hands.clone(), lines.clone())?; assert !may_stay && n == 0 }
+        assert comes_to([1, 2], ["{\"comes\":7,\"fd\":1}", comes(8, 2, who())])? == (true, 1)
+        assert comes_to([1, 2], ["{\"edge\":\"x\",\"comes\":7,\"fd\":1}", comes(8, 2, who())])? == (true, 1)
         assert comes_to([1, 2], [comes(7, 1, who()), comes(7, 2, who())])? == (false, 1)
     }
 }
@@ -119,7 +124,7 @@ test "one that is gone says nothing more, whatever it sent already" {
         defer { std.os.close_quiet(move one); std.os.close_quiet(move two) }
         p.says(comes(7, 1, who()))
         p.says(comes(9, 2, who()))
-        p.says("{\"paired\":[${who()},${who("may", "[]")}]}")
+        p.says("{\"paired\":[${paired("7", "observe@global")},${paired("8", "input@global")}]}")
         assert p.heard(mut h, mut conns) is .Ok(_) && conns.len() == 2
         assert (h.paired.clone() ?? []).len() == 2
         for i in 0..2 { conns[i].rx.push_bytes(hello("phone", 2)?.view_of()); conns[i].hear(mut h, 1) }
@@ -128,8 +133,7 @@ test "one that is gone says nothing more, whatever it sent already" {
         conns[0].rx.push_bytes(ping(3)?.view_of())
         conns[1].rx.push_bytes(ping(4)?.view_of())
         p.says("{\"gone\":7,\"why\":\"revoked\"}")
-        // One that can't be read could be anybody.
-        p.says("{\"paired\":[${who()},${who("may")}]}")
+        p.says("{\"paired\":null}")
         assert p.heard(mut h, mut conns) is .Ok(_) && h.paired is .None
         for i in 0..2 { conns[i].hear(mut h, 1); conns[i].take_from(mut h, 1) }
         assert h.is_cut(id) && conns[0].stage is .Leaves { .. } && conns[1].stage is .In
@@ -178,6 +182,20 @@ test "who goes to another computer is handed over whole, with what it sent and n
             std.os.close_quiet(move fd)
             assert number == 1
         }
+        // Who was taken back in the meantime goes nowhere.
+        let p = pairs()?
+        defer { p.close() }
+        let gone: Vec<Conn> = [to_box(mut h, guest("[\"*@global\"]"), "")?]
+        defer { close_all(move gone) }
+        gone[0].outside = .Some(7)
+        p.says("{\"gone\":7,\"why\":\"revoked\"}")
+        assert p.heard(mut h, mut gone) is .Ok(_) && gone[0].gone
+        p.o.carries(h, mut gone, 1)
+        gone.push(to_box(mut h, guest("[\"*@global\"]"), "")?)
+        h.at = wire.Stamp { n: 1767225600_000 }
+        p.o.carries(h, mut gone, 1)
+        std.test.assert_eq("nothing is handed over", p.told(), "{\"server\":\"$VERSION\"}\n")
+        assert gone[1].stage is .Leaves { .. } && !gone[1].gone
         // Without an edge nobody gets there, and hears so.
         let conns: Vec<Conn> = [to_box(mut h, Peer {}, "")?]
         defer { close_all(move conns) }
@@ -185,5 +203,63 @@ test "who goes to another computer is handed over whole, with what it sent and n
         none.carries(h, mut conns, 1)
         (move none).close()
         assert first(mut conns[0].tx)? is .Failed(_)
+    }
+}
+
+test "what somebody who left still holds ends with their record" {
+    provide { std.sys.Host, std.os.Libc, terminal.Sys } {
+        for (now, holds) in [("{\"paired\":null}", true), ("{\"paired\":[${paired("7", "input@global")}]}", true), ("{\"paired\":[${paired("7", "observe@global")}]}", false), ("{\"paired\":[${paired("8", "*@global")}]}", false), ("{\"paired\":[]}", false)] {
+            let (h, at) = host_with_block()?
+            let block = at.block
+            let p = pairs()?
+            defer { p.close() }
+            let conns: Vec<Conn> = []
+            defer { close_all(move conns) }
+            assert p.heard(mut h, mut conns) is .Ok(_)
+            let text = who("id", "\"sha256:${std.text.repeat("7", 64)}\"")
+            let i = greets(mut h, text)
+            h.take_lease(block, i, .Some(3_600_000))
+            h.leave(h.clients[i].id)
+            assert p.heard(mut h, mut conns) is .Ok(_)
+            std.test.assert_eq("it is asked to watch", p.told(), "{\"server\":\"$VERSION\"}\n{\"watch\":true}\n")
+            p.says(now)
+            assert p.heard(mut h, mut conns) is .Ok(_)
+            std.test.assert_eq("and no longer", p.told(), if holds { "" } else { "{\"watch\":false}\n" })
+            assert (h.leases.all.get_view(block) is .Some(_)) == holds
+        }
+    }
+}
+
+test "who was renewed stays longer, and who asks where it is reached hears it from the edge" {
+    provide { std.sys.Host, std.os.Libc, terminal.Sys } {
+        let h = bare_host()?
+        let p = pairs()?
+        defer { p.close() }
+        let conns: Vec<Conn> = []
+        defer { close_all(move conns) }
+        let one = p.gives(1)?
+        defer { std.os.close_quiet(move one) }
+        p.says(comes(7, 1, std.text.replace(who("may", "[\"*@global\"]"), "1767225600", "1767225601")))
+        assert p.heard(mut h, mut conns) is .Ok(_)
+        conns[0].rx.push_bytes(hello("phone", 2)?.view_of())
+        conns[0].hear(mut h, 1)
+        p.says("{\"stays\":7,\"until\":1767225700}")
+        assert p.heard(mut h, mut conns) is .Ok(_)
+        h.at = wire.Stamp { n: 1767225699_000 }
+        h.step()
+        let id = conns[0].client ?? 0
+        assert !h.is_cut(id)
+        h.clients[0].out = Out.new()
+        h.ask(id, .BlockRead(client.BlockRead { request_id: 9, to: .Host, method: "host.listeners", args: json_of("null") }))
+        assert h.clients[0].out.is_empty() && p.heard(mut h, mut conns) is .Ok(_)
+        std.test.assert_eq("it is asked", p.told(), "{\"server\":\"$VERSION\"}\n{\"listeners\":null,\"ask\":1}\n")
+        // Another's number answers nobody.
+        p.says("{\"listeners\":[1],\"ask\":2}")
+        assert p.heard(mut h, mut conns) is .Ok(_) && h.clients[0].out.is_empty()
+        p.says("{\"listeners\":[2],\"ask\":1}")
+        assert p.heard(mut h, mut conns) is .Ok(_)
+        let out = std.bytes.Bytes.new()
+        h.take_out(id, mut out, 0)
+        assert first(mut out)? == .BlockResult(server.BlockResult { request_id: 9, result: json_of("{\"schema_version\":1,\"listeners\":[2]}"), operation: .None })
     }
 }
