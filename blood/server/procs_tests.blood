@@ -104,6 +104,9 @@ test "a program that outlives its block is not the owner, and what the server ru
         assert b.h.clients[i].caller.evidence == .SameSession && !b.h.clients[i].has_left
         assert b.h.clients[o].caller.block is .None && b.h.clients[o].caller.evidence == .Unconfirmed
         assert b.h.clients[o].has_left && !b.h.clients[o].is_the_owner() && !b.h.is_placed(peer)
+        // A creator's program is in no block for certain, and is not the owner either.
+        let (maker, _) = peers(["/usr/bin/env", "PHUX_CREATOR_SERVER=/s", "/bin/sh", "-c", "echo >&0; read line"])?
+        assert maker.has_left && !maker.is_of_a_run && b.h.is_placed(maker)
         // As a hook is started.
         let hook = std.sys.spawn_io(std.sys.argv_command(["/bin/sleep", "60"]), std.sys.SpawnOptions { stdin: .Null, stdout: .Capture, stderr: .Capture, own_group: true, reset_sigpipe: true })?
         let its = peer_of(.Some(hook.pid().to_i32()), "/s", me)
