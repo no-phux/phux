@@ -11,7 +11,7 @@ use std::time::Duration;
 use bytes::BytesMut;
 use phux_protocol::wire::frame::{MAX_FRAME_LEN, MAX_PRE_HELLO_FRAME_LEN};
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
-use rustix::net::{AddressFamily, SocketFlags, SocketType, sockopt};
+use rustix::net::sockopt;
 use tokio::net::UnixStream;
 use tokio::net::unix::OwnedReadHalf;
 use tokio::sync::oneshot;
@@ -34,17 +34,12 @@ const LOOKS: Duration = Duration::from_millis(500);
 ///
 /// No descriptor is free.
 pub(super) fn pair() -> io::Result<(UnixStream, OwnedFd)> {
-    let (ours, theirs) = rustix::net::socketpair(
-        AddressFamily::UNIX,
-        SocketType::STREAM,
-        SocketFlags::CLOEXEC | SocketFlags::NONBLOCK,
-        None,
-    )?;
+    let (ours, theirs) = std::os::unix::net::UnixStream::pair()?;
     for end in [&ours, &theirs] {
+        end.set_nonblocking(true)?;
         sockopt::set_socket_send_buffer_size(end, HOLDS)?;
     }
-    let ours = std::os::unix::net::UnixStream::from(ours);
-    Ok((UnixStream::from_std(ours)?, theirs))
+    Ok((UnixStream::from_std(ours)?, theirs.into()))
 }
 
 /// Whole messages off a local connection.
