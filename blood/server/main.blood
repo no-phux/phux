@@ -119,10 +119,8 @@ priv fn in_place(address: Address, signals: std.sys.SignalWatcher, asked: Asked,
     let reaches: Vec<(str, str)> = []
     let doors = address.opens_aloud(move door, mut reaches, mut notes)
     host.has_edge = !edge.is_empty()
-    if edge.is_empty() {
-        host.key_files = files_of_keys(std.sys.Env.var_non_empty("PHUX_WORKLOAD_KEYS"), place.state_dir())
-        host.may_have_keys = is_there_a_key(host.key_files)
-    }
+    host.key_files = files_of_keys(std.sys.Env.var_non_empty("PHUX_WORKLOAD_KEYS"), place.state_dir())
+    host.may_have_keys = is_there_a_key(host.key_files)
     host.socket = address.path.clone()
     host.program = program
     host.phux = phux_beside(host.program)

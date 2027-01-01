@@ -137,6 +137,7 @@ pub fn Edge.hear(mut e: Edge, mut host: Host, mut conns: Vec<Conn>, mut next: u6
             if !(word is .Edge(build) && build == VERSION) { fail Misread { why: "it is not of this build" } }
             e.greeted = true
             host.edge.is_there = true
+            host.tries_what_is_left()
             continue
         }
         match word {

@@ -28,6 +28,9 @@ pub fn Host.keys_to(h: Host, block: wire.BlockKey) -> Option<Vec<str>> {
 /// nobody can say whether a key starts it.
 pub fn Host.begins_as_made(h: Host, block: wire.BlockKey) -> bool { if h.keys_to(block) is .Some(keys) { !keys.is_empty() } else { true } }
 
+/// Whether nothing is in it that an earlier run left.
+pub fn is_as_made(p: store.Payload) -> bool { p.saved is .None && as_made(p.options) == p.options }
+
 /// What its next run begins with.
 pub fn Host.starts_with(h: Host, block: wire.BlockKey, stored: store.Payload) -> store.Payload {
     if !h.begins_as_made(block) { return stored.clone() }

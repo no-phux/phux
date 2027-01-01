@@ -17,6 +17,9 @@ pub struct Review {
     as_made: bool = false,
 }
 
+/// Whether the server itself asks, after it ended and started.
+pub fn Review.is_of_server(r: Review) -> bool { r.client is .None }
+
 priv fn read_again() -> edge.No {
     edge.No.new(.PreconditionFailed, "not_reviewed", "what it would run was not read, or may have changed since: read it again")
 }
@@ -67,12 +70,15 @@ pub fn Host.review_for_itself(mut h: Host, block: wire.BlockKey) {
 pub fn Host.review(mut h: Host, review: Review) { h.give_then(.Payload(review.block), .Reviews { block: review.block, review: review.clone() }) }
 
 pub fn Host.review_with(mut h: Host, key: wire.BlockKey, review: Review, answer: store.Answer) {
-    if h.asks_first(.Reviews { block: key, review: review.clone(), stored: answer.clone() }) { return }
-    let .Some(row) = h.m.blocks.get_cloned(key) else { return h.not_reviewed(review, unread("it has just gone")) }
     let payload: Option<store.Payload> = if answer is .Payload(p) { p.clone() } else { .None }
+    // With nothing left of a run before, it is the same either way.
+    let is_made = if payload is .Some(p) { is_as_made(p) } else { true }
+    if !(is_made && review.is_of_server()) && h.asks_first(.Reviews { block: key, review: review.clone(), stored: answer.clone() }) { return }
+    let .Some(row) = h.m.blocks.get_cloned(key) else { return h.not_reviewed(review, unread("it has just gone")) }
     let .Some(payload) = payload else { return h.not_reviewed(review, unread("how to start it is not on record")) }
     let i = h.maker_named(row.made_by.creator) ?? { return h.not_reviewed(review, unread("its creator is away")) }
     let generation = h.makers[i].generation ?? { return h.not_reviewed(review, unread("its creator is away")) }
+    if review.is_of_server() && !is_made && h.everybody() is .None { if row.run is .Some(run) { return h.leaves_it(key, run.id) } }
     let (as_made, with) = (h.begins_as_made(key), h.starts_with(key, payload))
     let number = h.waits(.Review(Review { as_made, ..review.clone() }), REVIEWS_MS)
     h.asks_of(number, h.makers[i].id)
@@ -91,7 +97,9 @@ pub fn Host.not_reviewed(mut h: Host, review: Review, no: edge.No) {
 /// Its creator says what would run.
 pub fn Host.reviewed(mut h: Host, said: creator.Reviewed) {
     let .Some(at) = (h.calls.all.find_index { c => c.number == said.request_id && c.what is .Review(_) }) else { return }
-    if h.asks_first(.Reviewed(said.clone())) { return }
+    // What the server itself begins is asked about once more when it starts.
+    let of_server = if h.calls.all[at].what is .Review(one) { one.is_of_server() } else { false }
+    if !of_server && h.asks_first(.Reviewed(said.clone())) { return }
     let call = h.calls.all.remove(at) ?? { return }
     let .Review(review) = call.what else { return }
     if review.read is .Some(request) { return h.say_read(review, request, said) }
@@ -113,14 +121,14 @@ priv fn Host.holds_start(mut h: Host, review: Review, said: creator.Reviewed, no
 
 pub fn Host.start_reviewed(mut h: Host, review: Review, said: creator.Reviewed) fails { edge.No } {
     let .Some(row) = h.m.blocks.get_cloned(review.block) else { fail not_found("that block") }
-    if row.revision != review.revision || (!review.as_made && h.begins_as_made(row.key)) { fail read_again() }
+    if row.revision != review.revision || (!review.is_of_server() && !review.as_made && h.begins_as_made(row.key)) { fail read_again() }
     let digest = wire.Digest { bytes: std.crypto.sha256(said.options.bytes) }
     if review.op.options_digest is .Some(wanted) { if wanted != digest { fail read_again() } }
     // Who brought no options asked for what is there: that its creator says it in other words makes it no other block.
     let op: wire.Op = .RunAgain(review.op.clone())
     let beside = Beside { options: [said.options.clone()], runs: .Some(digest) }
     let .Some(client) = review.client else {
-        if said.needs_owner { h.name_stopped(row.key, said.summary) } else { h.change_or_note(state.Caller.server(), .Op(op), beside) }
+        if said.needs_owner { h.name_stopped(row.key, said.summary) } else { h.begins_again(row.key, move op, move beside) }
         return
     }
     let .Some(ask) = review.ask else { return }
@@ -132,6 +140,15 @@ pub fn Host.start_reviewed(mut h: Host, review: Review, said: creator.Reviewed) 
     let then: Then = .Client { client, request_id: ask.request_id }
     h.change_as(ask.operation, caller, viewer.rights, .Op(op), beside, then) catch { why => fail edge.No.refused(why, h.m, viewer, h.at) }
     h.clients[i].calls -= 1
+}
+
+/// The server itself has it run again.
+priv fn Host.begins_again(mut h: Host, block: wire.BlockKey, move op: wire.Op, move beside: Beside) {
+    h.who.comes_back.push(block)
+    h.change(state.Caller.server(), .Op(move op), move beside) catch { why => {
+        h.who.comes_back.retain { one => one != block }
+        h.notes.push("a change was refused: ${why.text()}")
+    } }
 }
 
 /// The program itself said this while it ran, and nobody else does now.

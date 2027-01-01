@@ -131,7 +131,7 @@ pub fn Host.edge_answers(mut h: Host, number: u64, said: EdgeAnswer) fails { Mis
 
 /// There is no edge, or it went before it answered.
 pub fn Host.edge_is_silent(mut h: Host, number: u32, ask: EdgeAsk) {
-    if ask is .Everybody { return h.everybody_is(number, WhoIsPaired {}) }
+    if ask is .Everybody { if h.asks_again(number) { return }; return h.everybody_is(number, WhoIsPaired {}) }
     h.answered(number, match ask {
         .Listeners => .Ok(json_of(h.listeners_text())),
         .Everybody => return,

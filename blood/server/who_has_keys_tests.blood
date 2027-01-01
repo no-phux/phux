@@ -49,16 +49,148 @@ test "an edge that does not answer, or is gone, is as one that can't say it" {
     }
 }
 
-test "a run begins once it is known whether a key starts its block" {
-    let b = new_bench()?
+/// What a run left: another folder, and its text.
+priv fn with_rest() -> store.Payload {
+    store.Payload { options: launch_options(terminal.Launch { argv: ["make"], last_cwd: .Some("/usr") }), saved: .Some(json_of("1")) }
+}
+
+/// The store answers, and has that for each block.
+priv fn Bench.stores(mut b: Bench, left: store.Payload) {
+    for _ in 0..4 { for one in b.h.take_jobs() { b.h.stored(one.number, if one.job is .Payload(_) { .Payload(.Some(left.clone())) } else { .Done }) } }
+}
+
+priv fn Bench.waits_for(mut b: Bench, ns: u64) { for _ in 0..ns / 1_000_000_000 { b.h.now += 1_000_000_000; b.h.step() } }
+
+/// What its creator was told of a run that begins, and of one that is to be looked at.
+priv fn Bench.told(b: Bench) -> (Option<creator.Start>, Option<creator.Review>) {
+    let (start, review): (Option<creator.Start>, Option<creator.Review>) = (.None, .None)
+    for t in b.h.makers[0].told { match t { .Start(one) => start = .Some(one.clone()), .Review(one) => review = .Some(one.clone()), _ => {} } }
+    (start, review)
+}
+
+/// A terminal whose program ran when the server before this one ended. Its edge only starts.
+priv fn Bench.comes_back(mut b: Bench) -> wire.BlockKey fails { wire.Fault, state.Refusal } {
     b.says_paired(.Some([]))
+    let block = b.ended()?
+    b.h.makers[0].told = []
+    b.h.review_for_itself(block)
+    b.stores(with_rest())
+    block
+}
+
+test "the first run of a block waits for no edge" {
+    let b = new_bench()?
+    b.says_paired(.Some([key_to(b.block(b.ours)?)?]))
     b.h.makers[0].told = []
     b.h.change(state.Caller { actor: store.Actor { principal: .Owner }, evidence: .Issued }, .Op(.TabOpen(wire.OpTabOpen { session: b.ours, tab: wire.NewTab { locked: false, layout: .Leaf(wire.NewStack { blocks: [new_shell()?], front: 0 }) } })), Beside {})?
-    for _ in 0..3 { for one in b.h.take_jobs() { b.h.stored(one.number, if one.job is .Payload(_) { .Payload(.Some(store.Payload { options: json_of("{}") })) } else { .Done }) } }
-    let asked = b.questions()
-    assert asked.len() == 1 && !b.h.makers[0].told.any({ t => t is .Start(_) }) && !b.h.has_work() && !b.h.is_done()
-    b.h.everybody_is(asked[0], WhoIsPaired {})
-    assert b.h.makers[0].told.any({ t => t is .Start(_) }) && b.h.is_done()
+    b.stores(store.Payload { options: launch_options(terminal.Launch { argv: ["make"] }) })
+    assert b.questions().is_empty() && b.told().0 is .Some(_) && b.h.is_done()
+}
+
+test "what comes back waits for an edge that is late, and has its folder and its text again" {
+    let b = new_bench()?
+    let block = b.comes_back()?
+    // It is there after 8 s only, then it ends, and the next one answers.
+    b.waits_for(8_000_000_000)
+    let first = b.questions()
+    assert first.len() == 1 && b.told().1 is .None && !b.h.is_done()
+    b.h.edge_is_silent(first[0], .Everybody)
+    b.waits_for(20_000_000_000)
+    let second = b.questions()
+    assert second == first && b.told().1 is .None
+    b.h.everybody_is(second[0], WhoIsPaired { all: .Some(Everybody {}) })
+    let (_, .Some(asked)) = b.told() else { assert false; return }
+    assert asked.saved is .Some(_) && asked.options == with_rest().options
+    b.h.reviewed(creator.Reviewed { request_id: asked.request_id, generation: asked.generation, options: asked.options.clone(), summary: wire.StartSummary { argv: ["make"] }, needs_owner: false })
+    b.stores(with_rest())
+    // It is asked once more, and that one waits as long.
+    b.waits_for(8_000_000_000)
+    let last = b.questions()
+    assert last.len() == 1 && b.told().0 is .None
+    b.h.everybody_is(last[0], WhoIsPaired { all: .Some(Everybody {}) })
+    let (.Some(start), _) = b.told() else { assert false; return }
+    assert start.block == block && start.saved is .Some(_) && start.options == with_rest().options && b.h.is_done()
+}
+
+test "what comes back stays as it is while nobody can say who is paired, and runs once somebody can" {
+    for at_start in [false, true] {
+        let b = new_bench()?
+        let block = b.comes_back()?
+        if at_start {
+            b.h.everybody_is(b.questions()[0], WhoIsPaired { all: .Some(Everybody {}) })
+            let (_, .Some(asked)) = b.told() else { assert false; return }
+            b.h.reviewed(creator.Reviewed { request_id: asked.request_id, generation: asked.generation, options: asked.options.clone(), summary: wire.StartSummary { argv: ["make"] }, needs_owner: false })
+            b.stores(with_rest())
+        }
+        b.h.makers[0].told = []
+        b.h.notes = []
+        b.waits_for(70_000_000_000)
+        b.stores(with_rest())
+        let (start, review) = b.told()
+        assert start is .None && review is .None && !b.is_running(block) && b.h.is_done() && b.h.notes.any({ n => n.contains("What it had is kept") })
+        b.h.edge.asks = []
+        b.h.tries_what_is_left()
+        b.stores(with_rest())
+        b.h.everybody_is(b.questions()[0], WhoIsPaired { all: .Some(Everybody {}) })
+        assert b.told().1 is .Some(_)
+    }
+}
+
+test "an edge that is there and says nothing is not waited for without end" {
+    let b = new_bench()?
+    let _ = b.comes_back()?
+    assert b.questions().len() == 1
+    b.waits_for(10_000_000_000)
+    assert b.h.is_done() && b.told().1 is .None
+}
+
+test "with no key and no link on the disk what comes back begins at once" {
+    let b = new_bench()?
+    b.says_paired(.Some([]))
+    let block = b.ended()?
+    b.h.may_have_keys = false
+    b.h.makers[0].told = []
+    b.h.review_for_itself(block)
+    b.stores(with_rest())
+    assert b.questions().is_empty()
+    let (_, .Some(asked)) = b.told() else { assert false; return }
+    assert asked.saved is .Some(_)
+}
+
+test "what comes behind a request that waits has its turn after it, also in the same read" {
+    provide { std.sys.Host, std.os.Libc } {
+        let b = new_bench()?
+        b.says_paired(.Some([]))
+        let (block, guest) = (b.ended()?, b.guest([everywhere(state.all_verbs())]))
+        b.h.makers[0].told = []
+        let said = std.bytes.Bytes.new()
+        let options = json_of("{\"mine\":1}")
+        let (operation, request_id) = b.next()
+        let op: wire.Op = .RunAgain(wire.OpRunAgain { block, expected: (b.h.m.blocks.get_cloned(block) ?? { assert false; return }).revision, options_digest: .Some(wire.Digest { bytes: std.crypto.sha256(options.bytes) }) })
+        wire.encode(client.Apply { request_id, operation, op, options: .Some([options]) }, mut said)?
+        let input = std.bytes.Bytes.new()
+        wire.encode(client.Input { stream: wire.StreamId { n: 1 }, seq: 1, act: .Typed, format: 0, bytes: [13] }, mut input)?
+        said.push_bytes(input.view_of())
+        let (ours, theirs) = std.os.unix_pair_nonblocking()?
+        let c = Conn.new(1, move ours, Peer {}, 1)
+        c.stage = .In
+        c.client = .Some(guest)
+        c.rx.push_bytes(said.view_of())
+        c.hear(mut b.h, 1)
+        let (waits, left) = (b.questions(), c.rx.len())
+        c.ended = true
+        c.hear(mut b.h, 1)
+        // Nor is it done when the client is let go.
+        c.last_words(mut b.h)
+        let (still, is_there) = (c.rx.len(), !(c.stage is .Leaves { .. }))
+        b.h.everybody_is(waits[0], WhoIsPaired { all: .Some(Everybody {}) })
+        b.settle()
+        c.hear(mut b.h, 1)
+        let after = c.rx.len()
+        c.close()
+        std.os.close_quiet(move theirs)
+        assert waits.len() == 1 && left == input.len() && still == left && is_there && after == 0
+    }
 }
 
 test "the whole answer is there for what asked, and only for that" {
