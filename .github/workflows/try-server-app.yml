@@ -1,0 +1,51 @@
+name: try-server-app
+on:
+  push:
+    branches: [try/server-app-204]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  mac:
+    concurrency:
+      group: mac-side-2
+      queue: max
+    runs-on: macos-26
+    timeout-minutes: 8
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          mkdir got old new
+          gh run download 53185986799 -n cli-aarch64-apple-darwin -D got
+          gh release download v2.0.3 -p phux-server-v2.0.3-aarch64-apple-darwin.tar.gz -D got
+          (cd got && shasum -a 256 -c ./*.sha256)
+          tar xzf got/phux-server-v2.0.3-*.tar.gz -C old
+          tar xzf got/phux-server-v2.0.4-*.tar.gz -C new
+          old=$(echo old/*/"phux Server.app"); new=$(echo new/*/"phux Server.app")
+          for app in "$old" "$new"; do
+            codesign --verify --deep --strict --verbose=2 "$app"
+            codesign -dv --verbose=2 "$app" 2>&1 | grep -E 'Identifier|Authority|flags|Team'
+            codesign -d -r- "$app" 2>/dev/null | tee "$(dirname "$app")/says"
+            xcrun stapler validate "$app"
+            xattr -w com.apple.quarantine '0081;00000000;Safari;' "$app"
+            spctl --assess --type execute --verbose=2 "$app"
+          done
+          cmp old/*/says new/*/says
+          [ "$("$new/Contents/MacOS/phux" --version)" = "phux 2.0.4" ]
+          export HOME="$RUNNER_TEMP/h" SHELL=/bin/sh
+          mkdir -p "$HOME"
+          export PHUX_SOCKET="$HOME/s"
+          "$old/Contents/MacOS/phux" new --json -s work -- /bin/sh
+          "$old/Contents/MacOS/phux" send-keys work 'x=kept; echo $((40+2))' Enter
+          "$new/Contents/MacOS/phux" upgrade
+          "$new/Contents/MacOS/phux" send-keys work 'echo $x-$((40+3))' Enter
+          for _ in $(seq 20); do "$new/Contents/MacOS/phux" snapshot work >shown; grep -q kept-43 shown && break; sleep 1; done
+          cat shown; grep -q kept-43 shown
+          "$new/Contents/MacOS/phux" status || true
+          ps -axo pid,command | grep '[p]hux Server.app'
+      - if: always()
+        run: HOME="$RUNNER_TEMP/h" PHUX_SOCKET="$RUNNER_TEMP/h/s" "$RUNNER_TEMP"/new/*/"phux Server.app"/Contents/MacOS/phux kill --all || true
