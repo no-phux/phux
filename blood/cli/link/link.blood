@@ -342,13 +342,16 @@ pub fn Link.send_input(mut l: Link, operation: wire.OperationId, block: wire.Blo
 
 /// What the creator of a block says of its kind. `.None` when it says nothing.
 pub fn Link.declared(mut l: Link, of: Found) -> Option<wire.Flavor> needs { phux.Io } fails { phux.Refusal } {
-    for c in l.twice({ l => try l.read_creators() })? {
+    for c in l.creators()? {
         if c.name != of.made_by.creator { continue }
         let .Some(d) = c.declared else { return .None }
         for f in d.flavors { if f.name == of.made_by.flavor || f.other_names.contains(of.made_by.flavor) { return .Some(f.clone()) } }
     }
     .None
 }
+
+/// Who makes blocks on this server, and what each can make and open.
+pub fn Link.creators(mut l: Link) -> Vec<wire.CreatorLine> needs { phux.Io } fails { phux.Refusal } { l.twice({ l => try l.read_creators() })? }
 
 priv fn Link.read_creators(mut l: Link) -> Vec<wire.CreatorLine> needs { phux.Io } fails { phux.line.Trouble } {
     let id = l.number()

@@ -15,6 +15,7 @@ pub enum Panes {
     Lock(phux.lock.Lock),
     Unlock(phux.lock.Unlock),
     Reopen(phux.reopen.Reopen),
+    Spawn(phux.spawn.Spawn),
 }
 
 pub fn Panes.run(c: Panes, mut out: Out) -> u8 needs { Io } fails { Refusal } {
@@ -31,5 +32,6 @@ pub fn Panes.run(c: Panes, mut out: Out) -> u8 needs { Io } fails { Refusal } {
         .Lock(one) => phux.lock.lock(one, mut out)?,
         .Unlock(one) => phux.lock.unlock(one, mut out)?,
         .Reopen(one) => phux.reopen.run(one, mut out)?,
+        .Spawn(one) => phux.spawn.run(one, mut out)?,
     }
 }
