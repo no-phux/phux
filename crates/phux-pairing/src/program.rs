@@ -58,7 +58,7 @@ fn logs(words: &Words) -> impl Sized + use<> {
     ) {
         return None;
     }
-    phux_edge::telemetry::init()
+    phux_edge::telemetry::init_at_once()
         .inspect_err(|why| warn!("phux-edge has no log: {why}"))
         .ok()
 }
