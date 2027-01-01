@@ -83,11 +83,18 @@ jobs:
     timeout-minutes: 15
     steps:
       - *checkout
+      # As notes, which can be read before the job is over.
       - name: Sockets that are handed over
         run: |
           cc -O2 -Wall -o "$RUNNER_TEMP/hands" .github/probe/hands.c
-          for busy in 0 1 4; do for how in at-once when-there; do "$RUNNER_TEMP/hands" 20000 $how $busy; done; done
+          for busy in 0 1 4; do for how in at-once when-there; do "$RUNNER_TEMP/hands" 20000 $how $busy; done; done >"$RUNNER_TEMP/said" 2>&1
+          cat "$RUNNER_TEMP/said"
+          echo "::notice title=hands::$(perl -pe 's/\n/%0A/' "$RUNNER_TEMP/said")"
       - name: A child that stops itself
         if: ${{ !cancelled() }}
-        timeout-minutes: 6
-        run: bash .github/probe/stops.sh
+        timeout-minutes: 3
+        run: |
+          bash .github/probe/stops.sh >"$RUNNER_TEMP/said" 2>&1 || true
+          cat "$RUNNER_TEMP/said"
+          echo "::notice title=stops::$(perl -pe 's/\n/%0A/' "$RUNNER_TEMP/said" | head -c 3900)"
+          sleep 9

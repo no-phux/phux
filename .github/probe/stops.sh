@@ -1,16 +1,15 @@
-# What is told of a child that stops itself, without phux.
-short() { perl -e 'alarm shift; exec @ARGV' 4 "$@"; echo "  (ended with $?)"; }
+# What a shell is told of a job that stops itself, without phux. Each child ends after a while.
+short() { perl -e 'alarm shift; exec @ARGV' 4 "$@"; echo "  ended with $?"; }
+kid='(sleep 8; kill -9 $$) >/dev/null 2>&1 & kill -SIG $$; exit 7'
 for how in STOP TSTP; do
-    echo "perl waits for a child that gets $how:"
-    short perl -e 'use POSIX; my $c = fork; if (!$c) { setpgrp; kill shift, $$; exit 7 } my $r = waitpid($c, 2); printf "  wait says %s, %x\n", $r == $c ? "it" : $r, ${^CHILD_STATUS_NATIVE}; kill "KILL", $c' "$how"
-    echo "perl waits for a shell that sends itself $how:"
-    short perl -e 'use POSIX; my $c = fork; if (!$c) { setpgrp; exec "/bin/sh", "-c", "kill -" . shift . " \$\$; exit 7" } my $r = waitpid($c, 2); printf "  wait says %s, %x\n", $r == $c ? "it" : $r, ${^CHILD_STATUS_NATIVE}; kill "KILL", $c' "$how"
-done
-for shell in /bin/bash /bin/sh /bin/dash /bin/zsh /bin/ksh; do
-    [ -x "$shell" ] || continue
-    for job in 'set -m; sh -c "kill -STOP \$\$; exit 7"; echo "  it said $?"; kill -9 %1' 'set -m; sh -c "kill -TSTP \$\$; exit 7"; echo "  it said $?"; kill -9 %1' 'set -m; sh -c "sleep 1; kill -STOP \$\$; exit 7"; echo "  it said $?"; kill -9 %1' 'set -m; sh -c "kill -STOP \$\$; exit 7" & wait $!; echo "  it said $?"; kill -9 %1'; do
-        echo "$shell -c '$job'"
-        short "$shell" -c "$job" </dev/null 2>&1
-        short script -q /dev/null "$shell" -c "$job" </dev/null 2>&1
+    this=$(printf '%s' "$kid" | sed "s/SIG/$how/")
+    echo "perl, $how:"
+    short perl -e 'use POSIX; my $c = fork; if (!$c) { setpgrp; exec "/bin/sh", "-c", shift } my $r = waitpid($c, 2); printf "  %s, %x\n", $r == $c ? "told" : $r, ${^CHILD_STATUS_NATIVE}' "$this"
+    for shell in /bin/bash /bin/dash /bin/zsh /bin/ksh; do
+        [ -x "$shell" ] || continue
+        echo "$shell, $how:"
+        KID=$this short "$shell" -c 'set -m; sh -c "$KID"; echo "  it said $?"' </dev/null 2>&1
+        echo "$shell, $how, at a terminal:"
+        KID=$this short script -q /dev/null "$shell" -c 'set -m; sh -c "$KID"; echo "  it said $?"' </dev/null 2>&1 | tr -d '\r\004\010'
     done
 done
