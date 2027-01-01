@@ -65,6 +65,13 @@ priv fn scaled(n: f64, size: u64) -> Option<u64> {
     if ns >= 18000000000000000000.0 { .None } else { .Some(ns.round().to_u64()) }
 }
 
+/// The same between two lengths.
+pub fn duration_within(typed: str, bare: u64, least: u64, most: u64) -> u64 fails { cli.ValueError } {
+    let ns = duration(typed, bare)?
+    if ns >= least && ns <= most { return ns }
+    fail unfit(typed, if least == 0 { "must be at most ${long(most / MS)}" } else { "must be between ${long(least / MS)} and ${long(most / MS)}" })
+}
+
 /// Milliseconds in the largest unit that leaves no rest.
 pub fn long(ms: u64) -> str {
     if ms == 0 { return "0s" }

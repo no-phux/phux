@@ -32,7 +32,6 @@ rust = [
   "relay",
   "resume-then-shell",
   "server restore",
-  "share",
   "stdio-bridge",
   "target-pipe",
   "terminfo host",
@@ -73,7 +72,6 @@ rust = [
 "lifecycle_e2e::workload_e2e::a_connect_code_with_a_ticket_enrolls_once_and_reaches_a_paired_server" = "edge: sign-in, start and ways by address"
 "mcp::coord::mail_and_claims_reach_the_store_without_the_cli" = "plugins: mail, claims and missions"
 "mcp::coord::mail_unknown_reply_keeps_durable_identity_across_cached_failure_and_adapter_restart" = "plugins: mail, claims and missions"
-"mcp::discovery::a_share_key_leaves_the_tools_for_shares" = "shares"
 "mcp::discovery::schema_matches_the_catalog_golden" = "plugins: mail, claims and missions"
 "mcp::parity::every_tool_names_its_verb_or_is_automation_only" = "plugins: mail, claims and missions"
 "server::box_there::attach_goes_over_ssh_when_told_so" = "edge: sign-in, start and ways by address"
@@ -115,7 +113,6 @@ rust = [
 "server::page::show::an_svg_is_a_picture_and_no_program" = "here: needs a browser that may make its sandbox"
 "server::page::show::html_is_a_page_without_network" = "here: needs a browser that may make its sandbox"
 "server::page::the_command_line_has_pages_by_the_same_words" = "here: needs a browser that may make its sandbox"
-"server::share::agents_work_in_a_share" = "shares"
 "server::soak::nothing_rises" = "here: needs a variable that names what to run"
 "server::talks::claude::the_conversation_of_claude_code_is_the_one_in_front" = "here: needs a variable that names what to run"
 "server::window::a_program_with_windows_is_a_tile_like_any_other" = "here: needs a browser that may make its sandbox"

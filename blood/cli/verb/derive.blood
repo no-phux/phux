@@ -97,10 +97,12 @@ pub struct Said {
     pub with: bool = false,
     /// In a list of commands: the one that runs when none below it is named.
     pub itself: bool = false,
+    /// Of a list of commands: each of them takes `--json`, and it may stand before them.
+    pub json: bool = false,
 }
 
 priv const TEXTS: [str; 18] = ["adds", "name", "also", "heading", "examples", "after", "tool", "tool_name", "says", "schema", "flag", "value", "default", "bare", "conflicts", "needs", "group", "complete"]
-priv const MARKS: [str; 14] = ["names", "exact", "any_exit", "itself", "signed", "raw", "hidden", "alone", "joined", "greedy", "dashed", "required", "shared", "with"]
+priv const MARKS: [str; 15] = ["json", "names", "exact", "any_exit", "itself", "signed", "raw", "hidden", "alone", "joined", "greedy", "dashed", "required", "shared", "with"]
 
 priv fn said(s: std.meta.Schema, mut b: std.meta.Builder, attrs: Vec<std.meta.AttrArg>) -> std.meta.Expr fails { std.meta.Refused } {
     let inits: Vec<std.meta.FieldInit> = []

@@ -271,7 +271,12 @@ pub fn Link.call(mut l: Link, block: wire.BlockRef, method: str, args: wire.Opaq
 /// The same. A server that is replaced just then is asked again, and it is done only once.
 pub fn Link.call_once(mut l: Link, block: wire.BlockRef, method: str, args: wire.Opaque) -> wire.Opaque needs { phux.Io } fails { phux.Refusal } {
     let id = operation()?
-    l.twice({ l => try l.calls(id, .Block(block), method, args, false) })?
+    l.call_as(id, block, method, args)?
+}
+
+/// The same under a name of the caller's: a second one answers what the first did.
+pub fn Link.call_as(mut l: Link, operation: wire.OperationId, block: wire.BlockRef, method: str, args: wire.Opaque) -> wire.Opaque needs { phux.Io } fails { phux.Refusal } {
+    l.twice({ l => try l.calls(operation, .Block(block), method, args, false) })?
 }
 
 /// Lets the server itself do something. It is asked in JSON.

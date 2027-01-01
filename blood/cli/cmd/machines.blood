@@ -1,0 +1,13 @@
+/// The commands under `Machines`.
+namespace phux
+
+@derive(Family)
+pub enum Machines {
+    @Family(with: true) Share(phux.shares.Share),
+}
+
+pub fn Machines.run(c: Machines, mut out: Out) -> u8 needs { Io } fails { Refusal } {
+    match c {
+        .Share(one) => phux.shares.run(one, mut out)?,
+    }
+}

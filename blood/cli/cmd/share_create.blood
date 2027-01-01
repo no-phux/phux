@@ -1,0 +1,59 @@
+/// `phux share create`.
+namespace phux.shares
+
+priv const CREATOR: str = "phux.share"
+/// Where shares are: with whoever sees another session, one in it would be shared too.
+priv const SESSION: str = "shares"
+
+pub fn create(c: Create, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let l = phux.link.here(mut out, false)?
+    let (options, called) = to_share(c.path, c.leave_out)?
+    let name = (c.name ?? called).clone()
+    if !l.called(name)?.is_empty() {
+        fail phux.refused("usage_error", "there is something called ${name} already", "give it another name with `--name`", 2)
+    }
+    let o = phux.link.in_json(phux.link.Kind { creator: CREATOR, flavor: "folder" }, options)?
+    o.block.name = .Some(name)
+    // One whose folder is away says so, and can be started again.
+    o.block.on_end = .Keep
+    let made = if c.here { l.put(o, .None, try beside_this(mut l))? } else { in_shares(mut l, o)? }
+    if out.json { out.answer(made); return 0 }
+    let at = made.at()
+    out.created(at, if made.session is .Some(s) { "made ${at} in ${s}" } else { "made ${at}, which has ended" })
+    0
+}
+
+priv fn beside_this(mut l: phux.link.Link) -> wire.PlaceAt needs { phux.Io } fails { phux.Refusal } {
+    phux.layout.beside(l.block(".")?.block.block, .Vertical, phux.layout.Ratio { n: 0.5 })?
+}
+
+priv fn no_share(why: str) -> phux.Refusal { phux.refused("usage_error", why, "`phux share create --help` says what can be shared", 2) }
+
+/// What to share, and what it is called. A folder that is missing is made.
+pub fn to_share(path: str, leave_out: Vec<str>) -> (share.Options, str) needs { phux.Io } fails { phux.Refusal } {
+    let (whole, is_folder) = try {
+        if !std.sys.Fs.exists(path)? { std.sys.Fs.make_dir_all(path)? }
+        let real = std.sys.Fs.resolve(path)?
+        (real, std.sys.Fs.stat(real)?.kind is .Dir)
+    } catch { e => fail no_share("${path}: ${phux.line.in_words(e)}") }
+    let at = whole.rfind("/") ?? 0
+    let called = whole[at + 1..].clone()
+    if called.is_empty() { fail no_share("this folder can't be shared") }
+    let folder = if is_folder { whole.clone() } else if at == 0 { "/" } else { whole[..at].clone() }
+    let names: Vec<str> = [n.clone() for n in share.LEFT_OUT]
+    names.append_cloned(leave_out)
+    (share.Options { folder, only: if is_folder { .None } else { .Some(called.clone()) }, leave_out: if leave_out.is_empty() { .None } else { .Some(names) } }, called)
+}
+
+/// Opens it in the session of shares, which is made for the first one.
+priv fn in_shares(mut l: phux.link.Link, o: phux.link.Opening) -> phux.link.Opened needs { phux.Io } fails { phux.Refusal } {
+    if l.session_called(SESSION)? is .None {
+        let op = wire.Op.SessionCreate(wire.OpSessionCreate { name: SESSION, lifetime: .Persistent, attrs: wire.Attrs {}, tabs: [phux.link.tab_of(o)] })
+        match try l.change(op, [o.options.clone()]) {
+            .Ok(applied) => return l.opened(applied)?,
+            // Another one was made just then.
+            .Err(no) => if no.cause != "name_taken" { fail no },
+        }
+    }
+    l.put(o, .None, .Ok(.NewTab(wire.PlaceAtNewTab { session: l.known_session(SESSION)?.session.key })))?
+}
