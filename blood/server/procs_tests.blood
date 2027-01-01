@@ -9,7 +9,7 @@ test "the system says who a process is, and where it came from" {
         assert is.pid == me && is.boot_id != [0; 16] && Option.Some(is) == identity_of(me)
         // All the way up to the first one.
         let peer = peer_of(.Some(me), "/no/socket")
-        assert peer.leaders.any({ one => one.0 == p.session && one.1 > 0 })
+        assert peer.leaders.any({ one => Option.Some(one.clone()) == identity_of(p.session) })
         assert identity_of(2147483646) is .None
     }
 }

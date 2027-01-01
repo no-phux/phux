@@ -142,8 +142,8 @@ pub fn peer_of(pid: Option<i32>, socket: str) -> Peer needs { std.sys.Fs, std.sy
         all.push(at)
         if !sessions.contains(one.session) {
             sessions.push(one.session)
-            // Without its start nobody could say that it is not a later process with that number.
-            if proc_of(one.session) is .Some(first) { if first.started == 0 { break }; p.leaders.push((one.session, first.started)) }
+            // One that is there and can not be told from a later process with its number leaves it open who this is.
+            if identity_of(one.session) is .Some(leader) { p.leaders.push(leader) } else if proc_of(one.session) is .Some(_) { break }
         }
         at = one.up
     }
