@@ -25,7 +25,7 @@ pub(crate) use code::pair_from_code;
 
 use std::process::ExitCode;
 
-use super::confirm::{NOT_CONFIRMED, confirmed};
+use super::consent::{NOT_CONFIRMED, confirmed};
 use super::enroll;
 use super::host;
 use super::json_err::CliError;
