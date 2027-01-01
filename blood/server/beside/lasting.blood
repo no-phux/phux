@@ -108,7 +108,8 @@ priv fn Keeper.slot_failed(mut k: Keeper, i: u64, why: str, ran_ns: u64, now: u6
 pub fn Keeper.rotate(mut k: Keeper, now: u64) needs { Keeps } {
     let was_long = false
     for s in k.slots { if s.run is .Some(_) { was_long = rotate(s.what.log(k.a.store)) || was_long } }
-    k.rotates_at = now + if was_long { ROTATES_SOON_NS } else { ROTATES_NS }
+    k.rotates_every = if was_long { std.num.max(k.rotates_every / 8, ROTATES_SOON_NS) } else { std.num.min(k.rotates_every * 2, ROTATES_NS) }
+    k.rotates_at = now + k.rotates_every
 }
 
 // ---- How they are ----
