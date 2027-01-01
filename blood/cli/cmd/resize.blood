@@ -43,7 +43,7 @@ priv fn cells(whole: str, said: str, axis: str) -> u32 fails { cli.ValueError } 
     n.to_u32()
 }
 
-@derive(std.Json, std.JsonSchema)
+@derive(std.Json, std.JsonSchema, Copy)
 pub struct Resized {
     pub schema_version: u32 = 1,
     /// Its number here. Nothing for a block of another computer.

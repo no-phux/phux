@@ -6,7 +6,7 @@ namespace phux.skill
 @derive(cli.Value, Copy, Eq, Show)
 pub enum Agent { Claude, Codex, Opencode, Pi }
 
-const ALL: [Agent; 4] = [.Claude, .Codex, .Opencode, .Pi]
+priv const ALL: [Agent; 4] = [.Claude, .Codex, .Opencode, .Pi]
 
 pub fn Agent.name(a: Agent) -> str { match a { .Claude => "claude", .Codex => "codex", .Opencode => "opencode", .Pi => "pi" } }
 
@@ -22,7 +22,7 @@ priv fn Agent.is_here(a: Agent, p: Places) -> bool needs { phux.Io } {
 }
 
 /// A new text needs a new number, so that an older stub counts as stale.
-const STUB: str = """
+priv const STUB: str = """
     ---
     name: phux
     description: Drive phux, the terminal multiplexer built for agents. Use for any task about terminals, sessions, panes, sending keys to or reading a terminal screen, running a command in another pane, or starting, watching and supervising coding agents.
@@ -178,7 +178,7 @@ priv fn stub(folder: str, t: Task) -> State needs { phux.Io } fails { phux.Refus
     if next is .Removed {
         worked((try std.sys.Fs.remove(file)), "remove ${file}")?
         // What else is in it is not of phux.
-        if (std.sys.Fs.list(dir) ?? []).is_empty() { let _ = try std.sys.Fs.remove_tree(dir) }
+        if (std.sys.Fs.list(dir) ?? []).is_empty() { std.sys.Fs.remove_tree(dir) ?? {} }
         return next
     }
     let found: Option<std.sys.Stat> = try std.sys.Fs.lstat(dir)

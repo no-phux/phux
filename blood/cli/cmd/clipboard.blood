@@ -7,18 +7,18 @@ namespace phux.clipboard
 /// typed here. Run inside a phux pane. That client treats a copy as the pane's OSC 52 write and a paste as its OSC 52
 /// read: `defaults.clipboard-write` and `defaults.clipboard-read` apply, with the same prompt. A paste exits 1 when no
 /// attached client can answer, the read is denied or declined, or nobody answers for 60 seconds.
-@derive(phux.Family)
+@derive(phux.Family, Copy)
 @phux.Family(name: "clipboard", heading: "Tabs and panes", order: 51,
     examples: "echo hi | phux clipboard copy\nphux clipboard paste > notes.txt")
 pub enum Clipboard { Copy(Copy), Paste(Paste) }
 
 /// Put standard input (UTF-8, at most 1 MiB) on the clipboard
-@derive(phux.Verb)
+@derive(phux.Verb, Copy)
 @phux.Verb(name: "copy")
 pub struct Copy {}
 
 /// Print the clipboard
-@derive(phux.Verb)
+@derive(phux.Verb, Copy)
 @phux.Verb(name: "paste")
 pub struct Paste {}
 

@@ -71,7 +71,6 @@ priv fn run(root: Node, move line: Line, words: Vec<str>, mut out: Out) -> u8 ne
 /// What fits by itself and not with the rest.
 priv fn may(asked: Root, root: Node, line: Line) fails { Refusal } {
     let usage = "run `phux --help` for usage"
-    let here = root.at(line.path)
     if asked.color is .Some(when) && when != "auto" && when != "always" && when != "never" {
         fail misused("--color takes auto, always, or never, not ${quoted(when)}", "pass `--color auto`, `--color always`, or `--color never`")
     }

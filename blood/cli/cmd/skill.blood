@@ -11,7 +11,7 @@ namespace phux.skill
 ///
 /// `phux skill setup` installs a small `phux` skill in each installed agent's skill directory that points the agent here,
 /// plus Claude Code and Codex session hooks; `status` reports them and `remove` takes them out.
-@derive(phux.Verb)
+@derive(phux.Verb, Copy)
 @phux.Verb(name: "skill", heading: "Scripting", order: 142, alone: true,
     examples: "phux skill\nphux skill agent\nphux skill quick | pbcopy\nphux skill setup --dry-run")
 pub struct Print {
@@ -90,7 +90,7 @@ pub struct Remove {
 }
 
 /// The hook that `setup` installs.
-@derive(phux.Verb)
+@derive(phux.Verb, Copy)
 @phux.Verb(name: "session-start", hidden: true)
 pub struct SessionStart {}
 
@@ -116,15 +116,15 @@ pub fn text(scope: phux.Scope) -> str {
     out
 }
 
-const MARK_OPENS: str = "<!-- phux-skill-region: "
+priv const MARK_OPENS: str = "<!-- phux-skill-region: "
 
 priv fn mark(line: str) -> Option<str> {
     let said = line.trim()
     if said.starts_with(MARK_OPENS) && said.ends_with(" -->") { .Some(said[MARK_OPENS.len()..said.len() - 4].clone()) } else { .None }
 }
 
-const NAMES: str = "PHUX_TERMINAL_ID names pane"
-const ELSEWHERE: str = "this process is not running in it: it left the pane, inherited the variable elsewhere, or is a hook told which pane its event is about"
+priv const NAMES: str = "PHUX_TERMINAL_ID names pane"
+priv const ELSEWHERE: str = "this process is not running in it: it left the pane, inherited the variable elsewhere, or is a hook told which pane its event is about"
 
 /// One line for an agent that begins: whether it is in a pane, and in which.
 priv fn greeting(mut out: phux.Out) -> str needs { phux.Io } {

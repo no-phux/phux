@@ -55,7 +55,7 @@ priv struct Run {
 priv enum Tags { Add(Add), Ls(Ls) }
 
 /// Be there
-@derive(phux.Verb)
+@derive(phux.Verb, Copy)
 @phux.Verb(name: "serve")
 priv struct Serve {
     /// At once.

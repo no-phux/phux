@@ -4,7 +4,7 @@ namespace phux.man
 /// Print the phux(1) manual page
 ///
 /// Writes the manual page as roff on stdout, rendered from this build's help text.
-@derive(phux.Verb)
+@derive(phux.Verb, Copy)
 @phux.Verb(name: "man", heading: "Scripting", order: 149, alone: true,
     examples: "phux man | man -l -\nphux man > ~/.local/share/man/man1/phux.1")
 pub struct Man {}

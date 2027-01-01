@@ -47,7 +47,7 @@ priv fn follow(c: On, mut l: phux.link.Link, of: phux.link.Found) -> u8 needs { 
     }
 }
 
-const WITHIN: u64 = 30 * phux.SECOND
+priv const WITHIN: u64 = 30 * phux.SECOND
 
 /// Runs the command with `line` on its stdin. In a group of its own it does not hear a Ctrl-C that is for phux, and with
 /// it ends what it started, when its time is over.
@@ -63,7 +63,7 @@ priv fn handled(words: Vec<str>, line: str) needs { phux.Io } fails { phux.Refus
     let how = std.sys.SpawnOptions { stdin: .Pipe, stdout: .Inherit, stderr: .Inherit, own_group: true, reset_sigpipe: true }
     let child = try { std.sys.spawn_io(cmd, how)? } catch { e => fail failed("could not run handler: ${phux.line.in_words(e)}") }
     // One that does not read its input is as good.
-    let _ = try child.write_all(std.bytes.of_str("${line}\n"))
+    child.write_all(std.bytes.of_str("${line}\n")) ?? {}
     child.close_stdin()
     let now = std.sys.Clock.now()
     let ended: Option<std.sys.Exit> = child.wait_within(if now < until { until - now } else { 0 }) ?? .None

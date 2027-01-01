@@ -3,8 +3,8 @@
 namespace phux.skill
 
 /// Every hook that has it in its command is ours.
-const MARK: str = "phux skill session-start"
-const CLAUDE: str = r#"{"type":"command","command":"/bin/sh -c 'phux skill session-start 2>/dev/null || true'","timeout":5}"#
+priv const MARK: str = "phux skill session-start"
+priv const CLAUDE: str = r#"{"type":"command","command":"/bin/sh -c 'phux skill session-start 2>/dev/null || true'","timeout":5}"#
 
 priv fn entry(a: Agent) -> std.json.Value {
     let one = phux.values.of(CLAUDE)

@@ -2,7 +2,7 @@
 namespace phux.runtime_info
 
 /// Inspect this binary's protocol and capabilities
-@derive(phux.Verb)
+@derive(phux.Verb, Copy)
 @phux.Verb(name: "runtime-info", heading: "Scripting", order: 147, alone: true,
     examples: "phux runtime-info\nphux runtime-info --json")
 pub struct RuntimeInfo {

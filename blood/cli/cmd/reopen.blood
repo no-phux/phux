@@ -6,7 +6,7 @@ namespace phux.reopen
 /// A close from an app that offers Undo Close keeps the program running, with its scrollback, for that app's time
 /// limit. Until then this puts it back where it stood and prints a pane it brought back. Exits 1 when nothing is left
 /// to reopen.
-@derive(phux.Verb)
+@derive(phux.Verb, Copy)
 @phux.Verb(name: "reopen", heading: "Tabs and panes", order: 52, examples: "phux reopen")
 pub struct Reopen {
     @phux.Verb(with: true)
@@ -21,7 +21,7 @@ pub fn run(c: Reopen, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Re
     let l = phux.link.here(mut out, false)?
     let last = last_close(mut l)?
     // Without one the server says that there is nothing to undo.
-    let close: Option<wire.OperationId> = if last is .Some((_, c)) { .Some(c.close) } else { .None }
+    let close: Option<wire.OperationId> = if last is .Some((_, was)) { .Some(was.close) } else { .None }
     match try l.change(.UndoClose(wire.OpUndoClose { close }), []) {
         .Ok(_) => {},
         .Err(no) => {
@@ -31,8 +31,8 @@ pub fn run(c: Reopen, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Re
         },
     }
     let at: Option<str> = .None
-    if last is .Some((view, c)) {
-        let ends = phux.link.Held { thing: phux.link.closed(c.target), view }.ends()
+    if last is .Some((view, was)) {
+        let ends = phux.link.Held { thing: phux.link.closed(was.target), view }.ends()
         if ends.len() > 0 { at = .Some(l.address(ends[0].block.alias).text()) }
     }
     if out.json { out.answer(Reopened { terminal_id: at }) } else { out.line(at ?? "reopened") }
