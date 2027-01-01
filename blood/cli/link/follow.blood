@@ -31,16 +31,22 @@ priv const LOOK_AGAIN: u64 = 100 * phux.MS
 
 /// What happened next. `.None` when that is nothing until `until`, or when somebody pressed Ctrl-C.
 pub fn Follow.next(mut f: Follow, mut l: Link, until: Option<u64>) -> Option<Vec<News>> needs { phux.Io } fails { phux.line.Trouble } {
-    if !f.listens { return .Some(f.listen(mut l)?) }
     loop {
-        let m = match try l.line.next(until) {
-            .Ok(m) => m ?? { return .None },
+        match try f.step(mut l, until) {
+            .Ok(news) => return news,
             .Err(why) => {
                 if !why.is_lost() || !l.is_back() { fail why }
                 f.listens = false
-                return .Some([])
             },
         }
+    }
+}
+
+/// The same with a server that stays.
+priv fn Follow.step(mut f: Follow, mut l: Link, until: Option<u64>) -> Option<Vec<News>> needs { phux.Io } fails { phux.line.Trouble } {
+    if !f.listens { return .Some(f.listen(mut l)?) }
+    loop {
+        let m = l.line.next(until)? ?? { return .None }
         let .EventSent(e) = m else { continue }
         let is_known = e.event.change is .Known(change) && !(change is .Missed)
         if !is_known { f.listens = false; return .Some([]) }
