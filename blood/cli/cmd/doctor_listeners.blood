@@ -24,8 +24,14 @@ priv fn stand_ins(all: Vec<Slot>) -> Vec<str> {
     out
 }
 
-/// Which edge is in this program. A build without one takes what lies beside it.
-priv fn edge() -> Option<Check> needs { inside.Program } { .Some(pass("edge", "phux-edge ${inside.edge_hash()?} is in this phux")) }
+/// Which edge is in this program. Every release has one, and a build without one takes what lies beside it.
+priv fn edge() -> Check needs { inside.Writes, std.sys.Env } {
+    if inside.edge_hash() is .Some(hash) { return pass("edge", "phux-edge ${hash} is in this phux") }
+    match try phux.place.edge() {
+        .Ok(beside) => pass("edge", "no edge is in this phux; it takes ${beside}"),
+        .Err(_) => warn("edge", "no edge is in this phux, and no phux-edge is beside it: nobody can connect from outside, and this computer reaches no other", "a release of phux has one"),
+    }
+}
 
 priv fn listeners(socket: str, h: Heard) -> Check needs { phux.Io } {
     if h.absent { return warn("remote-listeners", "no server to ask about remote listeners", START) }

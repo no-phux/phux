@@ -1,5 +1,5 @@
 /// `phux-edge` out of this program. It is a program of its own, and none can be started from inside another, so it lies in a
-/// folder of this user. Before each start its bytes are compared with those in here.
+/// folder of this user. Before a server starts it, its bytes are compared with those in here.
 namespace inside
 
 pub shareable extern service inside.Place {
@@ -120,11 +120,25 @@ priv const DAY_NS: i64 = 86_400_000_000_000
 
 /// The edge for a command. Who has just written it takes those of other builds away, if they are a day old: one that
 /// runs does not need its file.
-pub fn edge() -> str needs { Writes, std.sys.Env } fails { No } {
-    let (all, hash) = (folder(), edge_hash() ?? { fail No { why: "this program has no phux-edge in it" } })
+pub fn edge() -> str needs { Writes, std.sys.Env } fails { No } { edge_in(folder())? }
+
+pub fn edge_in(all: str) -> str needs { Writes } fails { No } {
+    let hash = edge_hash() ?? { fail No { why: "this program has no phux-edge in it" } }
     let path = "$all/$hash/$EDGE"
-    if edge_at(path)? { clears(all, hash) }
+    // To compare all of it takes longer than the command.
+    let note = "$all/$hash/seen"
+    let now = seen(path)
+    if now is .Some(one) && (std.sys.Fs.read_text(note) ?? "") == one { return path }
+    if edge_at(path)? { clears(all, hash); now = seen(path) }
+    // It was looked at before it was compared, so a change meanwhile shows the next time.
+    if now is .Some(one) { std.sys.Fs.write(note, std.bytes.of_str(one)) ?? {} }
     path
+}
+
+/// What tells of a change to the file. Nobody can set the last of it.
+priv fn seen(path: str) -> Option<str> needs { std.sys.Fs } {
+    let at = std.sys.Fs.stat(path) ?? { return .None }
+    if at.kind is .File { .Some("${at.dev} ${at.inode} ${at.len} ${at.mode} ${at.changed.ns}") } else { .None }
 }
 
 pub fn clears(all: str, own: str) needs { std.sys.Fs, std.sys.Clock } {
