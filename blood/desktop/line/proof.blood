@@ -2,7 +2,7 @@
 /// stopped. The connection may have died meanwhile, and nothing says so before something is sent.
 namespace desk.line
 
-/// So long the server may say nothing at all before there is another connection. What is typed waits.
+/// So long the server may say nothing at all before it is given up, if no way beside it opens sooner. What is typed waits.
 pub const PROOF_NS: u64 = 2000000000
 /// The first number of these pings. `Typing` counts its own from 1.
 priv const FIRST: u64 = 9223372036854775808
@@ -43,7 +43,11 @@ pub fn Server.ask_there(mut s: Server, mut core: bphux.state.Core) {
 pub fn Server.heard_answer(mut s: Server, nonce: u64, mut core: bphux.state.Core) {
     s.answers = true
     // The answer to an earlier one may have come before the app was stopped, and says nothing of now.
-    if s.proof is .Asked { .. } && nonce == FIRST + s.pings { s.proof = .Sure; core.touched = true }
+    let .Asked { since } = s.proof else { return }
+    if nonce != FIRST + s.pings { return }
+    s.proof = .Sure
+    core.touched = true
+    if core.now_ns < since + BESIDE_NS { s.beside_ns = BESIDE_NS }
 }
 
 /// When it is taken for lost. One that sends other things meanwhile is there, and only slow.
@@ -58,6 +62,5 @@ pub fn Server.proof_ends(s: Server) -> Option<u64> {
 /// Another connection at once when the answer did not come.
 pub fn Server.give_up_unsure(mut s: Server, mut core: bphux.state.Core) -> bool needs { std.os.Libc } {
     if s.more || !(s.proof is .Asked { .. }) || core.now_ns < (s.proof_ends() ?? core.now_ns + 1) { return false }
-    s.wished = true
-    s.lose(mut core, s.gone())
+    s.give_up(mut core)
 }

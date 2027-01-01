@@ -21,7 +21,6 @@ extension HandSurface {
         try await until("the line typed before the cut") { try await self.wordAboveCaret() } is: { $0 == before }
         keyboard.qualify("")
         try probe.checkpoint("reopen: before the cut")
-        guard tookWay >= 0 else { throw NativeFailure.message("No connection to cut: the phone took none.") }
         // The typed line settles first: keys still in flight when the link drops are the app's own warning.
         try await Task.sleep(for: .milliseconds(500))
 
@@ -57,7 +56,9 @@ extension HandSurface {
             onTurnEnd = nil
             relaysNew = false
         }
-        guard shutdown(tookWay, SHUT_RD) == 0 else {
+        // Not the one taken last, which may have been tried beside it and closed.
+        guard let socket = stands("socket").first, socket >= 0 else { throw NativeFailure.message("No connection to cut.") }
+        guard shutdown(Int32(socket), SHUT_RD) == 0 else {
             throw NativeFailure.message("The connection could not be cut: errno \(errno).")
         }
         try probe.checkpoint("reopen: cut")

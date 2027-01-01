@@ -22,6 +22,17 @@ extension HandSurface {
         probe.note("return: both cases passed, counter \(count)")
     }
 
+    /// How many connections have greeted the server. One that the app tries beside another, and closes unused, is none.
+    private func greetings() -> Int { stands("dials").reduce(0, +) }
+
+    /// The number after that word of each connection, as Blood says how they stand.
+    func stands(_ name: String) -> [Int] {
+        var bytes = [UInt8](repeating: 0, count: 512)
+        let count = Int(phux_native_stands(handle, &bytes, bytes.count))
+        let words = String(decoding: bytes.prefix(count), as: UTF8.self).split { $0 == " " || $0 == "," }
+        return zip(words, words.dropFirst()).compactMap { $0 == name ? Int($1) : nil }
+    }
+
     /// One case: optionally silence the current connection, resign and become active as the app does, type one whole
     /// line once the keyboard has its document back, and expect it once in the pane. The silence is released right after
     /// that line is read, and a second line then shows the count did not move. A silent case gives one more connection;
@@ -29,7 +40,7 @@ extension HandSurface {
     private func returnCase(_ probe: QualificationProbe, silenced: Bool, prior: String, digit: String) async throws -> String {
         let word = "RETURN" + UUID().uuidString.prefix(8)
         let expected = word + prior + digit
-        let taken = tookCount
+        let taken = greetings()
         if silenced, !QualificationRelay.silenceLatest() {
             throw NativeFailure.message("No relayed connection to hold silent: the reopening step must come before this one")
         }
@@ -48,12 +59,12 @@ extension HandSurface {
         // A line is read with a finger. The app dials from here on, and its pane stays meanwhile.
         if silenced {
             var at: [Float] = [0, 0, 0, 0]
-            try await wait("the pane while the app dials again") { self.tookCount > taken && phux_native_caret(self.handle, &at, at.count) }
+            try await wait("the pane while the app dials again") { self.greetings() > taken && phux_native_caret(self.handle, &at, at.count) }
         }
         let line = try await until("the line typed after the return, once") { try await self.wordAboveCaret() } is: { $0 == expected }
         if silenced { QualificationRelay.unsilenceLatest() }
-        let connections = tookCount - taken
-        probe.note("return: silenced \(silenced), typed \(typedMs) ms after becoming active, line \(screenLine(line)), connections \(taken) before, \(tookCount) now")
+        let connections = greetings() - taken
+        probe.note("return: silenced \(silenced), typed \(typedMs) ms after becoming active, line \(screenLine(line)), connections \(taken) before, \(taken + connections) now")
         guard keyboard.isUp else { throw NativeFailure.message("The keyboard went away after the return.") }
         let wanted = silenced ? 1 : 0
         guard connections == wanted else {
@@ -64,8 +75,8 @@ extension HandSurface {
         let second = "SECOND" + UUID().uuidString.prefix(8)
         keyboard.qualify("echo \(second)$a")
         let after = try await until("the second line after the return") { try await self.wordAboveCaret() } is: { $0 == second + prior + digit }
-        guard tookCount - taken == connections else {
-            throw NativeFailure.message("A connection came after the return's line: \(tookCount - taken) new, wanted \(connections); the read was \(screenLine(after))")
+        guard greetings() - taken == connections else {
+            throw NativeFailure.message("A connection came after the return's line: \(greetings() - taken) new, wanted \(connections); the read was \(screenLine(after))")
         }
         keyboard.qualify("")
         return prior + digit
