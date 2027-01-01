@@ -82,9 +82,8 @@ test "before a yes its creator hears nothing of what the request brought, and af
 
 test "no program is started for what a key keeps from others, or for who has no right" {
     let b = new_bench()?
-    b.h.has_edge = true
     let block = b.ended()?
-    b.h.paired = .Some([key_to(block)?])
+    b.says_paired(.Some([key_to(block)?]))
     let agent = b.owner()
     b.sits_in(agent, block)
     let (held, looks) = (b.guest([everywhere([.Inventory, .Observe], [.Create])]), b.guest([on_block(block, [.Observe, .Inventory])]))

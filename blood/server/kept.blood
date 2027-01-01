@@ -50,6 +50,8 @@ pub enum Later {
     NotTakenBack { block: wire.BlockKey, run: wire.RunId, generation: wire.CreatorGeneration },
     /// To run it again, as it ran when an earlier server ended.
     Again(wire.BlockKey),
+    /// The edge said who is paired, or could not.
+    Decides(Option<Everybody>, Decides),
     /// The same for a run that its program, which was started for it, may have taken back.
     AgainIfOver(wire.BlockKey, wire.RunId),
 }
@@ -129,7 +131,7 @@ pub fn Host.give_then(mut h: Host, move job: store.Job, move after: After) { let
 pub fn Host.is_starting(h: Host, block: wire.BlockKey, run: wire.RunId) -> bool {
     let found = false
     h.kept.after.for_each { _, one => if one is .Starts { block: b, run: r } { found = found || (b == block && r == run) } }
-    found
+    found || h.begins_later(block, run)
 }
 
 /// Does this before all else that waits.
@@ -150,6 +152,7 @@ pub fn Host.go_on(mut h: Host) {
             .CameUp { maker, proof, was_proven, generation } => h.came_up(maker, proof, was_proven, generation),
             .Asks(client, ask) => h.ask(client, ask),
             .NotTakenBack { block, run, generation } => h.not_taken_back(block, run, generation),
+            .Decides(all, what) => h.knowing(all, what),
             .Again(block) => h.review_for_itself(block),
             .AgainIfOver(block, run) => if h.run_is_over(block, run) { h.review_for_itself(block) },
         }

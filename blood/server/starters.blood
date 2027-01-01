@@ -10,12 +10,20 @@ pub fn Client.is_the_owner(c: Client) -> bool { c.viewer.rights.is_owners && c.v
 priv fn Client.is_outside(c: Client) -> bool { c.caller.block is .None && c.doubt() is .None }
 
 /// Whether the owner said yes before, to whoever has this key. While nobody can say who is paired, no key counts.
-pub fn Host.has_the_key(h: Host, c: Client, block: wire.BlockKey) -> bool { h.paired is .Some(_) && c.viewer.rights.is_key_to(block) && c.is_outside() }
+pub fn Host.has_the_key(h: Host, c: Client, block: wire.BlockKey) -> bool { h.everybody() is .Some(_) && c.viewer.rights.is_key_to(block) && c.is_outside() }
 
-/// Whether each run of this block begins as the block was made, whatever the run before it left.
-pub fn Host.begins_as_made(h: Host, block: wire.BlockKey) -> bool {
-    if h.who_else() is .Some(all) { all.any { one => one.is_key_to(block) } } else { false }
+/// The keys that start this block, as `phux pair ls` calls them. None while that can't be read.
+priv fn Host.keys_to(h: Host, block: wire.BlockKey) -> Option<Vec<str>> {
+    let all = h.everybody()?
+    let keys: Vec<str> = [one.id.clone() for one in all.paired if one.rights(h.m).is_key_to(block)]
+    for one in all.starts { if one.1 == block { keys.push(one.0.clone()) } }
+    for one in h.clients { if one.viewer.rights.is_key_to(block) { keys.push(if one.guest is .Some(g) { g.id.clone() } else { "one" }) } }
+    .Some(keys)
 }
+
+/// Whether each run of this block begins as the block was made, whatever the run before it left. So it does too while
+/// nobody can say whether a key starts it.
+pub fn Host.begins_as_made(h: Host, block: wire.BlockKey) -> bool { if h.keys_to(block) is .Some(keys) { !keys.is_empty() } else { true } }
 
 /// What its next run begins with.
 pub fn Host.starts_with(h: Host, block: wire.BlockKey, stored: store.Payload) -> store.Payload {
@@ -40,17 +48,7 @@ pub fn Host.may_bring(h: Host, i: u64, op: wire.Op, options: Vec<wire.Opaque>) f
     // Who may not start it at all is told that, and of no key.
     if !h.clients[i].viewer.sees_row(row) || h.clients[i].viewer.rights.may(.Create, state.On.block(row)) == .No { return }
     let at = "@${row.alias.n}"
-    if h.paired is .None {
-        // Without an edge nobody comes with a key now, but one that is on disk comes to the next server.
-        if !h.has_edge && !h.may_have_keys { return }
-        fail edge.No.new(.PermissionDenied, "a_key_starts_it", "it can't be read whether a key starts $at, so only the owner in person changes what it runs now")
-    }
-    if !h.begins_as_made(row.key) { return }
-    fail edge.No.new(.PermissionDenied, "a_key_starts_it", "a key starts $at, so only the owner in person changes what it runs. It is ${h.name_of_key(row.key)} in `phux pair ls`")
-}
-
-priv fn Host.name_of_key(h: Host, block: wire.BlockKey) -> str {
-    for one in h.paired.clone() ?? [] { if one.rights(h.m).is_key_to(block) { return one.id.clone() } }
-    for one in h.clients { if one.viewer.rights.is_key_to(block) { if one.guest is .Some(g) { return g.id.clone() } } }
-    "one"
+    let .Some(keys) = h.keys_to(row.key) else { fail edge.No.new(.PermissionDenied, "a_key_starts_it", "it can't be read whether a key starts $at, so only the owner in person changes what it runs now") }
+    if keys.is_empty() { return }
+    fail edge.No.new(.PermissionDenied, "a_key_starts_it", "a key starts $at, so only the owner in person changes what it runs. It is ${keys[0]} in `phux pair ls`")
 }

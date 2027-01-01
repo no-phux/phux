@@ -23,11 +23,15 @@ priv fn new_bench(seed: str = "seed") -> Bench fails { wire.Fault, state.Refusal
     b
 }
 
+/// There is an edge now, and that is what it says of who is paired.
+pub fn Bench.says_paired(mut b: Bench, all: Option<Vec<Guest>>) { b.h.has_edge = true; b.h.paired = all.clone() }
+
 /// The store has what it was given, or could not take it.
 pub fn Bench.store_says(mut b: Bench, is_kept: bool) { for one in b.h.take_jobs() { b.h.stored(one.number, if is_kept { .Done } else { .Failed(.Full("no room")) }) } }
 
 pub fn Bench.settle(mut b: Bench) {
     while true {
+        for (number, what) in std.mem.take(mut b.h.edge.asks) { if what is .Everybody { b.h.everybody_is(number, if b.h.paired is .Some(all) { .Some(Everybody { paired: all.clone() }) } else { .None }) } }
         let jobs = b.h.take_jobs()
         if jobs.is_empty() { return }
         for one in jobs {
@@ -48,12 +52,14 @@ pub fn Bench.session(mut b: Bench, name: str) -> wire.SessionKey fails { state.R
     b.h.m.session_named(name) ?? OURS
 }
 
+priv fn new_shell() -> wire.NewBlock fails { wire.Fault } {
+    wire.NewBlock { made_by: shell_flavor()?, options_digest: wire.Digest { bytes: std.crypto.sha256(std.bytes.of_str("{}")) }, on_end: .Keep, reach: .Granted, start: .Yes, borrow: false }
+}
+
 /// A terminal in that session, whose program is still to begin.
 pub fn Bench.opens(mut b: Bench, session: wire.SessionKey, bound_to: Option<wire.BlockKey> = .None) -> wire.BlockKey fails { wire.Fault, state.Refusal } {
     let was = b.h.m.blocks.keys_cloned()
-    let new = wire.NewBlock {
-        made_by: shell_flavor()?, options_digest: wire.Digest { bytes: std.crypto.sha256(std.bytes.of_str("{}")) }, on_end: .Keep, reach: .Granted, start: .Yes, borrow: false, bound_to,
-    }
+    let new = wire.NewBlock { bound_to, ..new_shell()? }
     b.does(.TabOpen(wire.OpTabOpen { session, tab: wire.NewTab { locked: false, layout: .Leaf(wire.NewStack { blocks: [new], front: 0 }) } }))?
     b.h.m.blocks.keys_cloned().find({ key => !was.contains(key) }) ?? wire.BlockKey { hi: 0, lo: 0 }
 }

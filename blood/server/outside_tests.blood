@@ -330,7 +330,11 @@ test "the edge answers what it was asked, or why it can not" {
             assert p.heard(mut h, mut conns) is .Ok(_)
             let id = h.join(client.Hello.new("here"), Peer {})
             h.clients[0].out = Out.new()
-            if method == "host.reload" { calls(mut h, id, 1, method, "{}") } else { h.ask(id, .BlockRead(client.BlockRead { request_id: 9, to: .Host, method: method.clone(), args: json_of("{}") })) }
+            if method == "host.reload" {
+                calls(mut h, id, 1, method, "{}")
+                let _ = h.rereads_now()
+                h.took_rules(.Ok(h.rules.now.clone()))
+            } else { h.ask(id, .BlockRead(client.BlockRead { request_id: 9, to: .Host, method: method.clone(), args: json_of("{}") })) }
             assert h.clients[0].out.is_empty() && p.heard(mut h, mut conns) is .Ok(_)
             p.says(line)
             assert p.heard(mut h, mut conns) is .Ok(_)

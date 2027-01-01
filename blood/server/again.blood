@@ -67,6 +67,7 @@ pub fn Host.review_for_itself(mut h: Host, block: wire.BlockKey) {
 pub fn Host.review(mut h: Host, review: Review) { h.give_then(.Payload(review.block), .Reviews { block: review.block, review: review.clone() }) }
 
 pub fn Host.review_with(mut h: Host, key: wire.BlockKey, review: Review, answer: store.Answer) {
+    if h.asks_first(.Reviews { block: key, review: review.clone(), stored: answer.clone() }) { return }
     let .Some(row) = h.m.blocks.get_cloned(key) else { return h.not_reviewed(review, unread("it has just gone")) }
     let payload: Option<store.Payload> = if answer is .Payload(p) { p.clone() } else { .None }
     let .Some(payload) = payload else { return h.not_reviewed(review, unread("how to start it is not on record")) }
@@ -90,6 +91,7 @@ pub fn Host.not_reviewed(mut h: Host, review: Review, no: edge.No) {
 /// Its creator says what would run.
 pub fn Host.reviewed(mut h: Host, said: creator.Reviewed) {
     let .Some(at) = (h.calls.all.find_index { c => c.number == said.request_id && c.what is .Review(_) }) else { return }
+    if h.asks_first(.Reviewed(said.clone())) { return }
     let call = h.calls.all.remove(at) ?? { return }
     let .Review(review) = call.what else { return }
     if review.read is .Some(request) { return h.say_read(review, request, said) }

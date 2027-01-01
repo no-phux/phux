@@ -140,13 +140,13 @@ pub fn Loop.upgrades(mut l: Loop, mut host: Host, files: Files, now: u64) needs 
     let up = std.mem.take(mut l.upgrade) ?? { return }
     if l.ends is .Some(_) { return l.goes_on(mut host, move up, .Some(failed_as(.Refused, "the server is ending")), now) }
     match up.step {
-        .Calms => if !host.has_work() {
+        .Calms => if host.is_done() {
             l.shells.leaves(now)
             // With nothing typed that waits, nothing else would wake the loop.
             if l.shells.can_all_go() { return l.carries(mut host, move up, files, now) }
             up.step = .Leaves { until: now + CARRIES_NS }
         },
-        .Leaves { until } => if !host.has_work() && (now >= until || l.shells.can_all_go()) { return l.carries(mut host, move up, files, now) },
+        .Leaves { until } => if host.is_done() && (now >= until || l.shells.can_all_go()) { return l.carries(mut host, move up, files, now) },
         .Answers { until } => if now >= until || host.owes_nothing() {
             host.returns = .Some(now)
             host.parts()
@@ -155,8 +155,8 @@ pub fn Loop.upgrades(mut l: Loop, mut host: Host, files: Files, now: u64) needs 
             host.starts.tells.push(.Pause)
             up.step = .Parts { until: now + PARTS_NS }
         },
-        .Parts { until } => if (now >= until || l.is_left()) && !host.has_work() { l.outside.ends_now("restarting", now); up.step = .Edge },
-        .Edge => if l.outside.is_gone() && l.rests && !host.has_work() { return l.becomes(mut host, move up, now) },
+        .Parts { until } => if (now >= until || l.is_left()) && host.is_done() { l.outside.ends_now("restarting", now); up.step = .Edge },
+        .Edge => if l.outside.is_gone() && l.rests && host.is_done() { return l.becomes(mut host, move up, now) },
         .Looks | .Tries => {},
     }
     l.holds(move up)

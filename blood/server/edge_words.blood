@@ -29,6 +29,8 @@ pub enum EdgeAsk {
     Computers,
     /// To read the config again.
     Config,
+    /// Who is paired, here or not.
+    Everybody,
     /// A way in for one attach.
     Door { ports: Option<(u16, u16)>, linger_secs: u32 },
 }
@@ -39,6 +41,7 @@ pub enum EdgeAnswer {
     Listeners(str),
     Computers { all: str, why: Option<str> },
     Config { why: Option<str> },
+    Everybody(Result<Everybody, str>),
     Door(Result<str, str>),
 }
 
@@ -70,6 +73,7 @@ priv fn EdgeAsk.line(a: EdgeAsk, number: u64) -> str {
         .Listeners => "\"listeners\":null",
         .Computers => "\"computers\":null",
         .Config => "\"config\":null",
+        .Everybody => "\"paired\":null",
         .Door { ports, linger_secs } => {
             let range = if ports is .Some(p) { "[${p.0},${p.1}]" } else { "null" }
             "\"door\":{\"port_range\":$range,\"linger_secs\":$linger_secs}"
@@ -80,7 +84,7 @@ priv fn EdgeAsk.line(a: EdgeAsk, number: u64) -> str {
 
 /// Whether that answers this.
 pub fn EdgeAsk.is_met_by(a: EdgeAsk, w: EdgeAnswer) -> bool {
-    match a { .Listeners => w is .Listeners(_), .Computers => w is .Computers { .. }, .Config => w is .Config { .. }, .Door { .. } => w is .Door(_) }
+    match a { .Listeners => w is .Listeners(_), .Computers => w is .Computers { .. }, .Config => w is .Config { .. }, .Everybody => w is .Everybody(_), .Door { .. } => w is .Door(_) }
 }
 
 /// What others ask of the edge, as JSON, and what it has to hear.
@@ -147,8 +151,24 @@ priv fn door_in(v: std.json.Value) -> Result<str, str> fails { Misread } {
     .Ok(door.encode())
 }
 
+/// Who is paired, and the links that start a block. Both are there, or why none can be read.
+priv fn everybody_in(v: std.json.Value) -> Result<Everybody, str> fails { Misread } {
+    exactly_these(v, ["paired", "starts", "why", "ask"], "'paired'")?
+    let (paired, why, starts) = (paired_in(v)?, why_in(v)?, v.get_view("starts") ?? std.json.Value.Null)
+    if why is .Some(no) { if paired is .Some(_) || !starts.is_null() { fail Misread { why: "'paired' does not fit its 'why'" } }; return .Err(no) }
+    let .Some(paired) = paired else { fail Misread { why: "nobody is said to be paired, and no word why" } }
+    let .List { items } = starts else { fail Misread { why: "'starts' is no list" } }
+    let all = Everybody { paired }
+    for i in 0..items.len() {
+        exactly_these(items[i], ["id", "block"], "'starts'")?
+        all.starts.push((text_in(items[i], "id")?, wire.BlockKey.from_text(text_in(items[i], "block")?) catch { _ => fail Misread { why: "'block' is no key" } }))
+    }
+    .Ok(all)
+}
+
 /// The names of all that an answer says, and what it is.
 priv fn answer_in(v: std.json.Value, what: str) -> EdgeAnswer fails { Misread } {
+    if what == "paired" { return .Everybody(everybody_in(v)?) }
     if what == "listeners" { exactly_these(v, ["listeners", "ask"], "'listeners'")?; return .Listeners(list_in(v, "listeners")?) }
     exactly_these(v, [what.clone(), "why", "ask"], "'$what'")?
     match what {
@@ -170,7 +190,8 @@ pub fn EdgeWord.of(line: [u8]) -> EdgeWord fails { Misread } {
     for one in ["comes", "edge", "stays", "gone", "paired", "reached", "listeners", "computers", "config", "door", "audit"] { if v.get_view(one) is .Some(_) { what = one.clone(); break } }
     if what == "comes" { return comes_in(v)? }
     if what == "listeners" && v.get_view("ask") is .None { exactly_these(v, ["listeners"], "'listeners'")?; return .Listeners(list_in(v, "listeners")?) }
-    if what == "listeners" || what == "computers" || what == "config" || what == "door" { return .Answers { ask: count_from_1(v, "ask")?, what: answer_in(v, what)? } }
+    let is_answer = what == "paired" && v.get_view("ask") is .Some(_)
+    if is_answer || what == "listeners" || what == "computers" || what == "config" || what == "door" { return .Answers { ask: count_from_1(v, "ask")?, what: answer_in(v, what)? } }
     let names: [str] = match what { "stays" => ["stays", "until"], "gone" => ["gone", "why"], "reached" => ["reached", "host"], "edge" | "paired" | "audit" => [what.clone()], _ => fail Misread { why: "a line says nothing that is known" } }
     exactly_these(v, names, "'$what'")?
     match what {

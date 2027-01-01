@@ -73,7 +73,9 @@ pub struct Host {
     pub clients: Vec<Client> = [],
     /// Numbers are never given again.
     priv last: u32 = 0,
-    /// Everybody who is paired, here or not. None while that can't be read.
+    pub who: Who = Who {},
+    /// Everybody who is paired, here or not, as the edge said when that changed last: only for what somebody who left
+    /// still has here. None while that can't be read.
     pub paired: Option<Vec<Guest>> = .None,
     /// Whether anybody can come from another computer at all.
     pub has_edge: bool = false,

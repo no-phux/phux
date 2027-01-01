@@ -70,7 +70,7 @@ pub fn Conn.hear_lines(mut c: Conn, mut host: Host, now_ns: u64) {
 /// Whether a line of it is there to be heard now.
 pub fn Conn.has_line(c: Conn, now_ns: u64) -> bool {
     let .Some(d) = c.door else { return false }
-    !c.is_early && !(c.stage is .Leaves { .. }) && !d.holds && d.paid_until <= now_ns && c.has_unheard()
+    !c.has_to_wait && !(c.stage is .Leaves { .. }) && !d.holds && d.paid_until <= now_ns && c.has_unheard()
 }
 
 /// Whether there is a line that it has to wait with.

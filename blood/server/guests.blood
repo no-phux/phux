@@ -173,8 +173,8 @@ pub fn Host.may_not_stay(h: Host, g: Guest) -> Option<wire.DetachReason> {
 
 /// What everybody may do who is not the owner, here or paired. None while that can't be read.
 pub fn Host.who_else(h: Host) -> Option<Vec<state.Rights>> {
-    let .Some(paired) = h.paired else { return .None }
-    let all: Vec<state.Rights> = [one.rights(h.m) for one in paired]
+    let .Some(everybody) = h.everybody() else { return .None }
+    let all: Vec<state.Rights> = [one.rights(h.m) for one in everybody.paired]
     for one in h.clients { if !one.viewer.sees_all() { all.push(one.viewer.rights.clone()) } }
     .Some(all)
 }

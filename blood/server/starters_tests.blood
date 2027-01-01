@@ -42,7 +42,7 @@ pub fn Bench.brings(mut b: Bench, client: u32, block: wire.BlockKey) {
     b.asks(client, .Apply(client.Apply { request_id, operation, op, options: .Some([options]) }))
 }
 
-priv fn key_to(block: wire.BlockKey) -> Guest fails { Misread } {
+pub fn key_to(block: wire.BlockKey) -> Guest fails { Misread } {
     let words = "{\"id\":\"sha256:one\",\"kind\":\"agent\",\"for\":null,\"may\":[\"create,observe@resource:${block.text()}\"]}"
     Guest.paired(std.json.Value.parse(words) ?? { fail Misread { why: "no JSON" } })?
 }
@@ -51,7 +51,7 @@ priv fn launch_options(l: terminal.Launch) -> wire.Opaque { wire.Opaque { format
 
 test "a key starts what the owner left there, and nothing wider does" {
     let b = new_bench()?
-    b.h.paired = .Some([])
+    b.says_paired(.Some([]))
     let block = b.ended()?
     for (clause, says) in [
         (everywhere(state.all_verbs()), "needs_owner"),
@@ -77,11 +77,11 @@ test "a key starts what the owner left there, and nothing wider does" {
     }
     let key = b.guest([own])
     // While nobody can say who is paired, no key counts.
-    b.h.paired = .None
+    b.says_paired(.None)
     let unread = b.again(key, block)
     b.is_personal(unread)
     assert b.reason(key)? == "needs_owner" && !b.is_running(block)
-    b.h.paired = .Some([])
+    b.says_paired(.Some([]))
     let asked = b.again(key, block)
     b.is_personal(asked)
     assert b.reason(key)? == "" && b.is_running(block)
@@ -89,9 +89,8 @@ test "a key starts what the owner left there, and nothing wider does" {
 
 test "only the owner in person puts something else where a key starts" {
     let b = new_bench()?
-    b.h.has_edge = true
     let block = b.ended()?
-    b.h.paired = .Some([key_to(block)?])
+    b.says_paired(.Some([key_to(block)?]))
     let (all, looks) = (b.guest([everywhere(state.all_verbs())]), b.guest([on_block(block, [.Observe, .Inventory])]))
     b.brings(all, block)
     let no = b.heard(all)?.fails
@@ -107,19 +106,19 @@ test "only the owner in person puts something else where a key starts" {
     b.brings(agent, block)
     assert b.reason(agent)? == "a_key_starts_it" && !b.is_running(block)
     // Nor when nobody can say who has one.
-    b.h.paired = .None
+    b.says_paired(.None)
     b.brings(all, block)
     assert b.reason(all)? == "a_key_starts_it"
     // Not even with a yes that was asked for.
     let held = b.guest([everywhere([.Inventory, .Observe], [.Create])])
-    b.h.paired = .Some([key_to(block)?])
+    b.says_paired(.Some([key_to(block)?]))
     b.brings(held, block)
     assert b.reason(held)? == "a_key_starts_it" && b.waiting().is_empty()
     let owner = b.owner()
     b.brings(owner, block)
     assert b.reason(owner)? == "" && b.is_running(block)
     b.ends(block)?
-    b.h.paired = .Some([])
+    b.says_paired(.Some([]))
     b.brings(all, block)
     assert b.reason(all)? == "" && b.is_running(block)
 }
@@ -138,11 +137,14 @@ test "with a key each run begins as the block was made" {
     let left = store.Payload { options: launch_options(terminal.Launch { last_cwd: .Some("/usr"), ..launch.clone() }), saved: .Some(json_of("1")) }
     let b = new_bench()?
     let block = b.ended()?
-    b.h.paired = .Some([])
+    b.h.who.now = .Some(.Some(Everybody {}))
     assert b.h.starts_with(block, left).saved is .Some(_)
-    b.h.paired = .Some([key_to(block)?])
-    let made = b.h.starts_with(block, left)
-    assert made.options == launch_options(launch) && made.saved is .None
+    // So it is for a key, a link that was not used yet, and while nobody can say whether there is one.
+    for all in [Option.Some(Everybody { paired: [key_to(block)?] }), .Some(Everybody { starts: [("tkt-1", block)] }), .None] {
+        b.h.who.now = .Some(all.clone())
+        let made = b.h.starts_with(block, left)
+        assert made.options == launch_options(launch) && made.saved is .None
+    }
     // What is something else's stays to the byte.
     let other = wire.Opaque { format: "page/1", bytes: left.options.bytes.clone() }
     assert as_made(other) == other && as_made(launch_options(launch)) == launch_options(launch)
@@ -150,11 +152,11 @@ test "with a key each run begins as the block was made" {
 
 test "a key that came while its creator still said what would run has that read again" {
     let b = new_bench()?
-    b.h.paired = .Some([])
+    b.says_paired(.Some([]))
     let block = b.ended()?
     let owner = b.owner()
     let asked = b.again(owner, block)
-    b.h.paired = .Some([key_to(block)?])
+    b.says_paired(.Some([key_to(block)?]))
     b.is_personal(asked)
     assert b.reason(owner)? == "not_reviewed" && !b.is_running(block)
 }
@@ -163,8 +165,7 @@ test "a key that came while its creator still said what would run has that read 
 pub fn Bench.next_server(b: Bench, paired: Vec<Guest>) -> Bench fails { wire.Fault, state.Refusal } {
     let next = new_bench("another")?
     next.h.m = b.h.m.clone()
-    next.h.has_edge = true
-    next.h.paired = .Some(paired.clone())
+    next.says_paired(.Some(paired.clone()))
     next.ours = b.ours
     next
 }

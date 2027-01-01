@@ -143,6 +143,7 @@ pub fn Host.need_to_open(h: Host, made_by: wire.FlavorRef) -> Option<wire.Need> 
 
 /// A run begins: its creator gets the options that came with the block.
 pub fn Host.start_with(mut h: Host, key: wire.BlockKey, run: wire.RunId, move answer: store.Answer) {
+    if h.asks_first(.Starts { block: key, run, stored: answer.clone() }) { return }
     let .Some(block) = h.m.blocks.get_cloned(key) else { return }
     let .Some(now) = block.run else { return }
     if now.id != run || now.state != .Starting { return }
