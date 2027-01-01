@@ -1,0 +1,155 @@
+/// The programs of plugins that run as long as the server does. One that fails is started again, later each time, and
+/// is given up when that helps nothing. One that ends well is left alone.
+namespace phuxd
+
+priv const SECOND: u64 = 1_000_000_000
+priv const RESTS: [u64; 6] = [1, 2, 4, 8, 16, 30]
+/// One that ran so long is as good as new.
+priv const STABLE_NS: u64 = 60 * SECOND
+priv const FAILURES_COUNT_NS: u64 = 600 * SECOND
+priv const MOST_FAILURES: u64 = 5
+
+/// How often a program failed lately, and so how long the next one waits.
+pub struct Failures { step: u64 = 0, all: Vec<u64> = [] }
+
+/// It failed after so long. Says when it is tried again, if it is.
+pub fn Failures.failed(mut f: Failures, ran_ns: u64, now: u64) -> Option<u64> {
+    f.all.push(now)
+    f.all.retain { at => now - at <= FAILURES_COUNT_NS }
+    if f.all.len() > MOST_FAILURES { return .None }
+    if ran_ns >= STABLE_NS { f.step = 0 }
+    let until = now + RESTS[f.step] * SECOND
+    f.step = std.num.min(f.step + 1, RESTS.len() - 1)
+    .Some(until)
+}
+
+pub struct Slot {
+    pub what: Lasting,
+    /// Its number while it runs.
+    pub run: Option<u64> = .None,
+    pub rests_until: Option<u64> = .None,
+    pub ends: bool = false,
+    gave_up: bool = false,
+    began_once: bool = false,
+    failures: Failures = Failures {},
+    /// How long its log was at the last look.
+    logged: u64 = 0,
+    why: str = "",
+}
+
+/// It failed after so long. Says whether it is tried again, and then until when it rests.
+pub fn Slot.failed(mut s: Slot, ran_ns: u64, now: u64) -> bool {
+    s.rests_until = s.failures.failed(ran_ns, now)
+    s.gave_up = s.rests_until is .None
+    !s.gave_up
+}
+
+pub fn Keeper.is_ending(k: Keeper) -> bool { k.slots.any { s => s.ends && s.run is .Some(_) } }
+
+pub fn Keeper.write_down(k: Keeper, what: Lasting, note: str) needs { Keeps } {
+    let run = plugin.RunRecord { at_unix_ms: plugin.now_ms().to_u64(), kind: "startup", plugin_id: .Some(what.owner.id.clone()), name: what.id.clone(), command: what.argv.clone(), note: .Some(note.clone()) }
+    plugin.note_run(k.a.profile, run) ?? {}
+}
+
+pub fn Keeper.start_lasting(mut k: Keeper, now: u64) needs { Keeps } {
+    for what in k.plan.lasting.clone() {
+        // The one before it has to be gone.
+        if !k.slots.any({ s => s.what.is_called_like(what) }) { k.slots.push(Slot { what: what.clone(), rests_until: .Some(now) }) }
+    }
+    for i in 0..k.slots.len() { if k.slots[i].rests_until is .Some(at) { if now >= at && !k.slots[i].ends { k.start_slot(i, now) } } }
+}
+
+priv fn Keeper.start_slot(mut k: Keeper, i: u64, now: u64) needs { Keeps } {
+    let what = k.slots[i].what.clone()
+    k.slots[i].rests_until = .None
+    k.reports_at = now
+    match try k.begin(what) {
+        .Ok(n) => {
+            k.slots[i].run = .Some(n)
+            k.slots[i].why = "child spawned; no application readiness claim"
+            k.write_down(what, if std.mem.replace(mut k.slots[i].began_once, true) { "restarting" } else { "started" })
+        },
+        .Err(no) => k.slot_failed(i, no.why, 0, now),
+    }
+}
+
+/// Its number is written down before it begins, so that the next server finds it whatever happens to this one.
+priv fn Keeper.begin(mut k: Keeper, what: Lasting) -> u64 needs { Keeps } fails { Refused } {
+    let own = "${k.a.profile}/plugin-startup/${what.owner.id}/${what.id}"
+    for dir in [own.clone(), what.dir(k.a.store)] { plugin.private_folder(dir) catch { no => fail refused(no.text()) } }
+    let errand = k.errand(.Some(what.owner.clone()), what.argv, [("PHUX_PLUGIN_STATE", own)])?
+    errand.is_private = true
+    let log = open_log(what.log(k.a.store)) catch { e => fail refused("its log can't be opened: ${config.io_reason(e)}") }
+    let begun = try k.runs.start(errand, .To(log.borrow()), true)
+    std.os.close_quiet(move log)
+    let (n, pid) = match begun { .Ok(both) => both, .Err(no) => fail refused(reason_not(no)) }
+    write_pid_file(what.pid_file(k.a.store), pid)
+    k.runs.goes(n)
+    n
+}
+
+pub fn Keeper.end_slot(mut k: Keeper, i: u64, within: u64, now: u64) needs { Keeps } {
+    if k.slots[i].ends { return }
+    k.slots[i].ends = true
+    if k.slots[i].run is .Some(n) { k.runs.stop(n, within, now) }
+    if k.slots[i].run is .Some(_) || k.slots[i].rests_until is .Some(_) { k.write_down(k.slots[i].what, "stopped") }
+    k.slots[i].rests_until = .None
+}
+
+pub fn Keeper.slot_over(mut k: Keeper, i: u64, one: Over) needs { Keeps } {
+    let now = std.sys.Clock.now()
+    k.slots[i].run = .None
+    k.reports_at = now
+    let _ = std.sys.Fs.remove(k.slots[i].what.pid_file(k.a.store)) ?? {}
+    if k.slots[i].ends { return }
+    match one.how {
+        .Ok(.Exited(0)) => { k.slots[i].why = "child exited with status 0"; k.write_down(k.slots[i].what, "exited 0 (not restarting)") },
+        .Ok(.Exited(code)) => k.slot_failed(i, "child exited with status $code", one.took_ns, now),
+        .Ok(.Signaled(signal)) => k.slot_failed(i, "child was ended by signal $signal", one.took_ns, now),
+        .Ok(.Unobserved) => k.slot_failed(i, "child ended, and nobody knows how", one.took_ns, now),
+        .Err(no) => k.slot_failed(i, reason_not(no), 0, now),
+    }
+}
+
+priv fn Keeper.slot_failed(mut k: Keeper, i: u64, why: str, ran_ns: u64, now: u64) needs { Keeps } {
+    k.slots[i].why = why.clone()
+    if !k.slots[i].failed(ran_ns, now) { k.write_down(k.slots[i].what, "gave up") }
+}
+
+pub fn Keeper.rotate(mut k: Keeper, now: u64) needs { Keeps } {
+    let next: Option<u64> = .None
+    for s in mut k.slots {
+        if s.run is .None { continue }
+        let size = rotate(s.what.log(k.a.store))
+        let look = next_look(k.rotates_every, s.logged, size)
+        next = .Some(std.num.min(next ?? look, look))
+        s.logged = size
+    }
+    k.rotates_every = next ?? k.rotates_every
+    k.rotates_at = now + k.rotates_every
+}
+
+// ---- How they are ----
+
+priv fn Slot.entry(s: Slot, pid: Option<i32>, now: u64) -> Entry {
+    let status = if s.gave_up { "gave_up" } else if s.rests_until is .Some(_) { "backoff" } else if s.run is .Some(_) { "running" } else { "stopped" }
+    Entry { owner: s.what.owner.clone(), id: s.what.id.clone(), status, pid, retry_ms: if s.rests_until is .Some(at) { .Some(if at > now { (at - now) / 1_000_000 } else { 0 }) } else { .None }, why: s.why.clone() }
+}
+
+priv fn stopped(l: Lasting, status: str, why: str) -> Entry { Entry { owner: l.owner.clone(), id: l.id.clone(), status: status.clone(), why: why.clone() } }
+
+pub fn Keeper.write_report(mut k: Keeper, now: u64) needs { Keeps } {
+    k.reports_at = now + REPORTS_NS
+    let goes = k.mode is .Goes
+    let out: Vec<Entry> = []
+    if goes { for s in k.slots { out.push(s.entry(if s.run is .Some(n) { k.runs.pid(n) } else { .None }, now)) } }
+    else { for l in k.plan.lasting { out.push(stopped(l, "stopped", "server stopped or paused")) } }
+    for l in k.plan.skipped { out.push(stopped(l, "cap_skipped", "global sidecar cap")) }
+    for h in k.plan.hooks {
+        let owner = h.owner.clone() ?? { continue }
+        out.push(Entry { owner, id: h.id.clone(), kind: "event", status: if goes { "active" } else { "stopped" }, why: if goes { "installed in live hook dispatcher; execution is event-driven" } else { "hook owner paused or stopped" } })
+    }
+    for l in k.retired { out.push(stopped(l, "stopped", "removed or disabled by reconciled generation")) }
+    let reload = if !goes { "stopped" } else if k.settles is .Some(_) { "pending" } else if k.report.rejected is .Some(_) { "rejected" } else if k.report.reconciled < k.report.requested { "pending" } else { "reconciled" }
+    k.report.write(reload, out) catch { e => k.note("plugins: the report can't be written: ${config.io_reason(e)}") }
+}

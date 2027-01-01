@@ -1,0 +1,127 @@
+/// Programs that no creator holds, as an earlier server started them and ended without them. One whose block was closed
+/// is made to stop here, and for one that takes its time this waits.
+namespace phuxd
+
+/// So long a program that lost its terminal gets to be gone.
+priv const GOING_NS: u64 = 500_000_000
+/// So long one gets that is asked to stop, as a creator gives it.
+priv const STOPS_WITHIN_NS: u64 = 1_000_000_000
+priv const LOOK_AGAIN_NS: u64 = 20_000_000
+priv const LOOK_LATER_NS: u64 = 200_000_000
+
+@derive(Copy, Eq)
+priv enum Doing {
+    /// It tidies up first, and its block starts again once it has.
+    Ends,
+    /// It is to be asked to stop, or made to.
+    Stops { force: bool },
+    Stopping { force: bool, until: u64 },
+}
+
+pub struct Unheld { block: wire.BlockKey, run: wire.RunId, proc: wire.ProcIdentity, does: Doing, looks: u64 = 0 }
+
+/// Whether nobody said yet that this run is over. Its block may be gone.
+priv fn Host.is_going(h: Host, block: wire.BlockKey, run: wire.RunId) -> bool {
+    if h.m.stops.contains((block, run)) { return true }
+    let .Some(row) = h.m.blocks.get_view(block) else { return false }
+    if row.run is .Some(now) { now.id == run && state.may_run(now.state) } else { false }
+}
+
+/// A program is to stop that nobody else ends.
+pub fn Host.stops_unheld(mut h: Host, block: wire.BlockKey, run: wire.RunId, proc: wire.ProcIdentity, force: bool) {
+    if (h.unheld.find_index { one => one.block == block && one.run == run }) is .Some(i) {
+        let is_enough = match h.unheld[i].does { .Ends => false, .Stops { force: has } | .Stopping { force: has, .. } => has || !force }
+        if is_enough { return }
+        h.unheld[i].does = .Stops { force }
+        h.unheld[i].looks = 0
+        return
+    }
+    h.unheld.push(Unheld { block, run, proc: proc.clone(), does: .Stops { force } })
+}
+
+pub fn Host.unheld_until(h: Host) -> Option<u64> {
+    let next: Option<u64> = .None
+    for one in h.unheld { next = .Some(std.num.min(next ?? one.looks, one.looks)) }
+    next
+}
+
+/// Goes on with each of them for which it is time.
+pub fn Host.looks_after_unheld(mut h: Host) needs { std.sys.Fs, Bsd, terminal.Tty } {
+    for one in std.mem.take(mut h.unheld) {
+        if one.looks > h.now { h.unheld.push(one.clone()) } else if h.goes_on_ending(one) is .Some(next) { h.unheld.push(next.clone()) }
+    }
+}
+
+priv fn Host.goes_on_ending(mut h: Host, one: Unheld) -> Option<Unheld> needs { std.sys.Fs, Bsd, terminal.Tty } {
+    let is_going = h.is_going(one.block, one.run)
+    if !is_there(one.proc) {
+        // A creator that held it all the same says how it ended itself.
+        if is_going { h.later(.Own(.RunEnded { block: one.block, run: one.run, outcome: .Unobserved, why: .None })) }
+        if is_going && one.does == .Ends { h.goes_on_after(one.block, one.run) }
+        return .None
+    }
+    match one.does {
+        .Ends => if is_going { .Some(Unheld { looks: h.now + LOOK_LATER_NS, ..one.clone() }) } else { .None },
+        .Stops { force } => {
+            h.ends(one.proc, force)
+            .Some(Unheld { does: .Stopping { force, until: h.now + STOPS_WITHIN_NS }, looks: h.now + LOOK_AGAIN_NS, ..one.clone() })
+        },
+        .Stopping { force, until } => {
+            if h.now < until { return .Some(Unheld { looks: h.now + LOOK_AGAIN_NS, ..one.clone() }) }
+            if force { h.notes.push("the program ${one.proc.pid} does not stop"); return .None }
+            .Some(Unheld { does: .Stops { force: true }, looks: h.now, ..one.clone() })
+        },
+    }
+}
+
+/// Asks a program and what it started to end, or ends them. Only for one that is certainly there.
+priv fn Host.ends(mut h: Host, proc: wire.ProcIdentity, force: bool) needs { terminal.Tty } {
+    let sent = try terminal.signal_group(proc.pgid, if force { std.sys.SIGKILL } else { std.os.SIGHUP })
+    if sent is .Err(why) { h.notes.push("the program ${proc.pid} can't be stopped: ${why.message()}") }
+    // A frozen one would not see it.
+    if !force { terminal.signal_group(proc.pgid, std.os.SIGCONT) ?? {} }
+}
+
+/// Settles what ran when an earlier server ended, except for what goes on in this one. They lost their terminals
+/// together, so there is one wait for all.
+pub fn Host.settle_runs(mut h: Host, goes_on: [(wire.BlockKey, wire.RunId)]) needs { std.sys.Fs, std.sys.Clock, Bsd } {
+    let until = std.sys.Clock.now() + GOING_NS
+    for (block, run, fate) in h.m.after_restart(h.server) {
+        if goes_on.any({ one => one.0 == block && one.1 == run }) { h.resumes_own(block, run); continue }
+        match fate {
+            .Stays => {},
+            .Lost => h.later(.Own(.RunLost { block, run })),
+            .Ended => h.ended_before(block, run),
+            .Ask(proc) => {
+                while is_there(proc) && std.sys.Clock.now() < until { std.time.sleep(std.time.millis(20)) }
+                if !is_there(proc) { h.ended_before(block, run); continue }
+                // Its block is closed, so it was to stop.
+                if !h.m.blocks.contains(block) { h.stops_unheld(block, run, proc, true); continue }
+                h.later(.Own(.RunLost { block, run }))
+                h.unheld.push(Unheld { block, run, proc: proc.clone(), does: .Ends })
+            },
+        }
+    }
+}
+
+/// This server's own creator has it again.
+priv fn Host.resumes_own(mut h: Host, block: wire.BlockKey, run: wire.RunId) {
+    let (creator, had) = if h.m.stops.get_cloned((block, run)) is .Some(stop) { (stop.creator, stop.run) } else {
+        let row = h.m.blocks.get_cloned(block) ?? { return }
+        (row.made_by.creator, row.run ?? { return })
+    }
+    let generation = h.makers[h.maker_named(creator) ?? { return }].generation ?? { return }
+    h.later(.Own(.RunResumed { block, run, generation, proc: had.proc }))
+}
+
+priv fn Host.ended_before(mut h: Host, block: wire.BlockKey, run: wire.RunId) {
+    h.later(.Own(.RunEnded { block, run, outcome: .Unobserved, why: .None }))
+    h.goes_on_after(block, run)
+}
+
+/// It ended with its server, so it begins again, but for what somebody had asked to stop.
+priv fn Host.goes_on_after(mut h: Host, block: wire.BlockKey, run: wire.RunId) {
+    let .Some(row) = h.m.blocks.get_cloned(block) else { return }
+    let had = row.run ?? { return }
+    if h.starts_again && had.id == run && had.stop is .None { h.again_by(row.made_by.creator, block, run) }
+}

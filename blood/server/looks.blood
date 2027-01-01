@@ -1,0 +1,60 @@
+/// What clients ask about this computer and the loop does not wait for: who waits for what, and until when.
+namespace phuxd
+
+pub struct Lookups {
+    /// To be looked at. The loop takes it out after each step.
+    pub asked: Vec<(u32, machine.Look)> = [],
+    /// What is looked at, by the number of its call. It stays until it is found, also if nobody waits for it any more.
+    priv runs: Vec<(u32, machine.Look)> = [],
+    /// Who waits for something to be written.
+    priv waits: Vec<Awaited> = [],
+}
+
+/// What a method of the host was asked, in JSON.
+pub fn asked_in<T: std.Json>(ask: Use) -> T fails { edge.No } {
+    if ask.args.format != JSON { fail misasked("${ask.method} is asked in $JSON") }
+    std.json.decode_bytes<T>(ask.args.bytes) ?? { fail misasked("its arguments can't be read") }
+}
+
+priv fn of_found(said: Result<machine.Said, machine.Unsaid>) -> Result<wire.Opaque, edge.No> {
+    match said {
+        .Ok(one) => .Ok(wire.Opaque { format: one.format.clone(), bytes: one.bytes.clone() }),
+        .Err(no) => .Err(failed_as(.Failed, no.why)),
+    }
+}
+
+pub fn Host.looks_for(mut h: Host, i: u64, ask: Use, move look: machine.Look) fails { edge.No } {
+    let number = h.waits_for(i, ask, h.method_of(ask.to, ask.method)?)
+    if !h.has_room(look) { h.answered(number, of_found(try look.unfound(.Busy))); return }
+    let within_ms = look.rules().within_ms
+    h.lookups.runs.push((number, look.clone()))
+    h.lookups.asked.push((number, look))
+    h.timer(within_ms * 1_000_000, .Look(number))
+}
+
+pub fn Host.has_room(h: Host, look: machine.Look) -> bool {
+    let rules = look.rules()
+    [one.0 for one in h.lookups.runs if one.1.rules().kind == rules.kind].len() < rules.at_once
+}
+
+pub fn Host.found(mut h: Host, number: u32, said: Result<machine.Said, machine.Unsaid>) {
+    h.lookups.runs.retain { one => one.0 != number }
+    if number == OWN { if said is .Ok(one) { h.allowed = machine.known_words(std.text.from_utf8_lossy(one.bytes)) }; return }
+    if h.stamped(number, said) { return }
+    h.answered(number, of_found(said))
+}
+
+pub fn Host.own_phux(h: Host) -> machine.Phux { machine.Phux { program: h.phux.clone(), socket: h.socket.clone() } }
+
+/// What is found out for the server itself and no call waits for.
+priv const OWN: u32 = 0
+
+/// What macOS allows is asked once when the server begins, unless the one before it did.
+pub fn Host.begins(mut h: Host) {
+    if h.allowed is .None && std.os.target() is .MacOs { h.lookups.asked.push((OWN, .Allowed(h.own_phux()))) }
+}
+
+pub fn Host.looks_too_long(mut h: Host, number: u32) {
+    let one = h.lookups.runs.find({ one => one.0 == number }) ?? { return }
+    h.answered(number, of_found(try one.1.unfound(.Late)))
+}

@@ -1,0 +1,81 @@
+/// How this process becomes another program, or the same one again.
+namespace phuxd
+
+/// The name that this program was started by, if it says where that is.
+pub fn started_as() -> str needs { std.sys.Process } {
+    let c = std.sys.command("/bin/sh")
+    c.args = ["-c", "if test -r /proc/$$1/cmdline; then tr '\\0' '\\n' </proc/$$1/cmdline | head -n 1; else ps -p $$1 -o comm=; fi", "sh", "${std.sys.Process.pid()}"]
+    c.stdout = .Capture
+    let out = std.sys.Process.run(c) ?? { return "" }
+    std.text.trim(out.stdout)
+}
+
+/// Where the program is that is installed now. A name that was typed without a folder says nothing.
+pub fn installed(named: str) -> str needs { std.sys.Fs, Bsd } { if named.starts_with("/") { named.clone() } else { own_program() } }
+
+/// The program that is installed now, open. `.None` for a script: what runs it opens it by name, when this is closed.
+priv fn image_of(program: str) -> Option<std.os.Fd> needs { std.os.Libc, std.sys.Fs } {
+    if std.os.target() is .MacOs { return .None }
+    let fd = std.os.from_raw(std.os.Libc.open(program, std.os.O_RDONLY | std.os.O_CLOEXEC, 0) ?? { return .None })
+    let begins = std.bytes.Bytes.new()
+    let _ = std.sys.Fs.read_at(fd, 0, 2, mut begins) ?? 0
+    if std.text.from_utf8_lossy(begins.view_of()) == "#!" { std.os.close_quiet(move fd); return .None }
+    .Some(move fd)
+}
+
+priv fn program_path(fd: std.os.Fd) -> str needs { std.sys.Process } { "/proc/${std.sys.Process.pid()}/fd/${fd.borrow().raw_fd()}" }
+
+/// By this name any process of this user finds the open file.
+pub fn Upgrade.image_path(up: Upgrade) -> str needs { std.sys.Process } { if up.image is .Some(fd) { program_path(fd) } else { "" } }
+
+/// Linux names a process after the file that it was started from, which may have been a number.
+pub fn takes_name(program: str) needs { std.os.Libc, std.sys.Fs } {
+    if std.os.target() is .MacOs { return }
+    let own = std.os.from_raw(std.os.Libc.open("/proc/self/comm", std.os.O_WRONLY | std.os.O_CLOEXEC, 0) ?? { return })
+    // It is no file that can be written at a place.
+    std.sys.Fs.write_all(own, std.bytes.of_str(place.leaf(program))) ?? {}
+    std.os.close_quiet(move own)
+}
+
+/// Becomes the program, which has these open too. It only comes back when it failed.
+priv fn exec_with(passed: [i32], program: str, args: Vec<str>, env: std.sys.EnvMap) -> str needs { std.os.Libc, std.sys.ProcSys, Bsd } {
+    for one in passed { let _ = std.os.Libc.fcntl(one, std.os.F_SETFD, 0) catch { why => return why.message() } }
+    // What this thread does not hear, the program would never hear, and nobody could end it in order.
+    hears_signals(true)
+    let failed = try std.sys.exec_replace(program, args, env)
+    hears_signals(false)
+    if failed is .Err(why) { why.message() } else { "it did not start" }
+}
+
+/// TERM, INT and HUP, one bit each.
+priv const ENDING: u64 = 1 << 14 | 1 << 1 | 1
+/// As long as a set of signals is on any system.
+priv const SET_BYTES: u64 = 128
+
+/// Whether this thread hears what ends a server, or leaves it to who watches for it.
+priv fn hears_signals(hears: bool) needs { Bsd } {
+    let set = std.bytes.Bytes.new()
+    set.push_u64_le(ENDING)
+    while set.len() < SET_BYTES { set.push_byte(0) }
+    let block = if std.os.target() is .MacOs { 1 } else { 0 }
+    let _ = Bsd.sigprocmask(if hears { block + 1 } else { block }, set.view_of(), 0)
+}
+
+/// A new file that is only this user's from the start. It fails where anything has the name already, also a link.
+pub fn made_for_us(path: str) -> std.os.Fd needs { std.os.Libc } fails { std.os.Errno } {
+    std.os.from_raw(std.os.Libc.open(path, std.os.O_RDWR | std.os.O_CREAT | std.os.O_EXCL | std.os.O_CLOEXEC, 0o600)?)
+}
+
+/// The same arguments as this process had, but for what is different now.
+pub fn again_args(was: [str], socket: str, file: i32) -> Vec<str> {
+    let out: Vec<str> = []
+    let skips = false
+    for one in was {
+        if skips { skips = false; continue }
+        if one == "--resume" { skips = true; continue }
+        out.push(one.clone())
+    }
+    if !was.any({ one => one == "--socket" || one.starts_with("--socket=") }) { out.append_move(["--socket", socket.clone()]) }
+    out.append_move(["--resume", "$file"])
+    out
+}

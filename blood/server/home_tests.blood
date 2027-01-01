@@ -1,0 +1,14 @@
+namespace phuxd
+
+test "a store begins beside the edge that was asked before it, and beside nothing else" {
+    provide { std.sys.Host, std.os.Libc } {
+        let root = std.r#test.TempDir.with_prefix("phux-home")?
+        defer { root.close_quiet() }
+        let dir = "${root.path()}/main"
+        std.sys.Fs.make_dir_all("$dir/$BUILDS/1-2-3")?
+        set_mode(dir, 0o700)?
+        assert prepare(dir)?.ends_with("/main/$STORE")
+        std.sys.Fs.write("$dir/note", [])?
+        assert (try prepare(dir)) is .Err(_)
+    }
+}

@@ -1,0 +1,116 @@
+/// Keeps the computer from falling asleep while something works, if the person wants that. A program of the system does
+/// it, and it ends by itself when this server does.
+namespace phuxd
+
+/// How often it is decided again. What works for a moment, or rests for one, starts and ends nothing.
+priv const DECIDES_NS: u64 = 15_000_000_000
+
+priv fn mode_of(name: str) -> Option<config.KeepAwake> {
+    match name { "off" => .Some(.Off), "while-agents-work" => .Some(.WhileAgentsWork), "always" => .Some(.Always), _ => .None }
+}
+
+priv fn name_of(mode: config.KeepAwake) -> str { match mode { .Off => "off", .WhileAgentsWork => "while-agents-work", .Always => "always" } }
+
+/// What came of it: it is kept awake, it should be but can not, or nothing works.
+@derive(Eq, Copy)
+pub enum StaysAwake { On, Unavailable, Idle }
+
+pub struct Awake {
+    /// What a client said instead of what the settings say, until the server starts again.
+    priv asked: Option<config.KeepAwake> = .None,
+    /// How many blocks worked when it was decided, and whether the computer shall stay awake. The loop takes that out.
+    priv working: u64 = 0,
+    pub wants: Option<bool> = .None,
+    /// What came of it, as clients hear it.
+    priv said: str = "null",
+    priv is_ticking: bool = false,
+}
+
+@derive(std.Json)
+priv struct ToKeepAwake { mode: str }
+
+pub fn Host.keep_awake(mut h: Host, i: u64, ask: Use) fails { edge.No } {
+    h.awake.asked = .Some(mode_of(asked_in<ToKeepAwake>(ask)?.mode) ?? { fail misasked("off, while-agents-work or always") })
+    h.decides_awake()
+    h.say_json(i, ask, "null")
+}
+
+pub fn Host.how_awake(mut h: Host, i: u64, ask: Use) { h.say_json(i, ask, h.awake.said) }
+
+priv fn Host.awake_mode(h: Host) -> config.KeepAwake { h.awake.asked ?? h.rules.now.defaults.keep_awake }
+
+/// What a client said, for the next server.
+pub fn Awake.for_next(a: Awake) -> str { if a.asked is .Some(mode) { "\"${name_of(mode)}\"" } else { "null" } }
+
+/// A client said so to the server before.
+pub fn Host.awake_as(mut h: Host, name: str) { h.awake.asked = mode_of(name); h.decides_awake() }
+
+/// Decides now, and after a while again as long as it is wanted at all.
+pub fn Host.decides_awake(mut h: Host) {
+    let mode = h.awake_mode()
+    h.awake.working = h.live.working(h.m)
+    h.awake.wants = .Some(mode == .Always || mode == .WhileAgentsWork && h.awake.working > 0)
+    if mode == .Off { h.awake.said = "null"; return }
+    if !std.mem.replace(mut h.awake.is_ticking, true) { h.timer(DECIDES_NS, .Awake) }
+}
+
+pub fn Host.awake_again(mut h: Host) { h.awake.is_ticking = false; if h.awake_mode() != .Off { h.decides_awake() } }
+
+/// What came of what was decided.
+pub fn Host.stays_awake(mut h: Host, came: StaysAwake) {
+    let mode = h.awake_mode()
+    if mode == .Off { return }
+    let state = match came { .On => "on", .Unavailable => "unavailable", .Idle => "idle" }
+    h.awake.said = "{\"state\":\"$state\",\"working\":${h.awake.working},\"mode\":\"${name_of(mode)}\"}"
+}
+
+// ---- The program ----
+
+pub linear struct Inhibitor {
+    priv run: Option<std.sys.IoChild> = .None,
+    /// It did not start, or ended by itself. It is not tried again.
+    priv has_failed: bool = false,
+}
+
+/// The one of this system, which ends when the process with this number does.
+pub fn inhibitor_for(pid: u32) -> std.sys.Command {
+    if std.os.target() is .MacOs { return std.sys.Command { args: ["-i", "-w", "$pid"], ..std.sys.command("caffeinate") } }
+    std.sys.Command { args: ["--what=idle", "--who=phux", "--why=an agent is working", "tail", "--pid=$pid", "-f", "/dev/null"], ..std.sys.command("systemd-inhibit") }
+}
+
+/// Has it run, or not. Says whether it does, and why it can't.
+pub fn Inhibitor.holds(mut x: Inhibitor, wanted: bool, c: std.sys.Command) -> (bool, Option<str>) needs { std.sys.Process } {
+    if !wanted { x.lets_go(); return (false, .None) }
+    let why: Option<str> = .None
+    if x.has_ended() { x.lets_go(); x.has_failed = true; why = .Some("${c.program} ended by itself, so the computer can fall asleep") }
+    if x.run is .None && !x.has_failed {
+        // In a group of its own, as it starts a program itself.
+        match try std.sys.spawn_io(c, std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, own_group: true, detached: false, reset_sigpipe: true }) {
+            .Ok(child) => x.puts(move child),
+            .Err(no) => { x.has_failed = true; why = .Some("${c.program} can't be run (${no.kind}), so the computer can fall asleep") },
+        }
+    }
+    (x.run is .Some(_), why)
+}
+
+priv fn Inhibitor.puts(mut x: Inhibitor, move child: std.sys.IoChild) needs { std.sys.Process } {
+    if move std.mem.replace(mut x.run, .Some(move child)) is .Some(old) { std.sys.IoChild.abort(move old) }
+}
+
+priv fn Inhibitor.has_ended(mut x: Inhibitor) -> bool needs { std.sys.Process } {
+    let child = move std.mem.take(mut x.run) ?? { return false }
+    let is_over = !((try child.try_wait()) is .Ok(.None))
+    x.puts(move child)
+    is_over
+}
+
+pub fn Inhibitor.lets_go(mut x: Inhibitor) needs { std.sys.Process } { if move std.mem.take(mut x.run) is .Some(child) { std.sys.IoChild.abort(move child) } }
+
+pub fn Inhibitor.close(move x: Inhibitor) needs { std.sys.Process } { x.lets_go(); let Inhibitor { run, .. } = move x; if move run is .Some(child) { std.sys.IoChild.abort(move child) } }
+
+pub fn Inhibitor.follows(mut x: Inhibitor, mut h: Host) needs { std.sys.Process } {
+    let wanted = std.mem.take(mut h.awake.wants) ?? { return }
+    let (is, why) = x.holds(wanted, inhibitor_for(std.sys.Process.pid()))
+    if why is .Some(text) { h.notes.push(text) }
+    h.stays_awake(if is { .On } else if wanted { .Unavailable } else { .Idle })
+}
