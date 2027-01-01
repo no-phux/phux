@@ -1,0 +1,24 @@
+namespace store
+
+priv const F_GETFD: i32 = 1
+
+test "a file system without an end has room, and no sum runs over" {
+    // As a mounted cloud folder says it: more blocks than there are bytes to count.
+    let said: [u8; 256] = [0xFF; 256]
+    assert free_in(said) is .Some(left) && left > 1_000_000
+}
+
+test "a lock that was left open over an exec is this server's alone again" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = std.test.TempDir.new()?
+        defer { dir.close_quiet() }
+        let path = std.path.join(dir.path(), "s")
+        let Lock { fd } = Lock.take(path)?
+        let raw = fd.borrow().raw_fd()
+        let left = try std.os.Libc.fcntl(raw, std.os.F_SETFD, 0)
+        let lock = Lock.go_on(path, move fd)?
+        let flags = try std.os.Libc.fcntl(raw, F_GETFD, 0)
+        lock.release()
+        assert left.is_ok() && (move flags?) & std.os.FD_CLOEXEC != 0
+    }
+}

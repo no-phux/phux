@@ -1,0 +1,50 @@
+/// What the columns of a row say, and how it is written there.
+namespace store
+
+/// Added to a counter that was lost, so that what is counted next can't repeat a number that someone may still hold.
+priv const PAST_ANY: u64 = 4294967296
+
+priv const MOST: u64 = 9223372036854775807
+
+/// SQLite's numbers have a sign.
+priv fn signed(n: u64) -> i64 { std.num.min(n, MOST).to_i64() }
+priv fn unsigned(n: i64) -> u64 { if n < 0 { 0 } else { n.to_u64() } }
+priv fn integer(n: u64) -> Value { .Integer(signed(n)) }
+priv fn stamp(n: i64) -> wire.Stamp { wire.Stamp { n: unsigned(n) } }
+priv fn words(text: str) -> Value { .Text(text.clone()) }
+
+priv fn key_bytes(hi: u64, lo: u64) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    out.push_u64_be(hi)
+    out.push_u64_be(lo)
+    std.bytes.Bytes.into_vec(move out)
+}
+
+priv fn key(hi: u64, lo: u64) -> Value { .Blob(key_bytes(hi, lo)) }
+priv fn of_session(k: wire.SessionKey) -> Value { key(k.hi, k.lo) }
+priv fn of_tab(k: wire.TabKey) -> Value { key(k.hi, k.lo) }
+priv fn of_block(k: wire.BlockKey) -> Value { key(k.hi, k.lo) }
+priv fn of_host(k: wire.HostKey) -> Value { key(k.hi, k.lo) }
+priv fn of_operation(k: wire.OperationId) -> Value { key(k.hi, k.lo) }
+
+/// The two halves of a key.
+priv fn halves(value: Value) -> Option<(u64, u64)> {
+    if value is .Blob(bytes) { if bytes.len() == 16 { return .Some((std.bytes.load_u64_be(bytes, 0), std.bytes.load_u64_be(bytes, 8))) } }
+    .None
+}
+
+priv fn session_key(value: Value) -> Option<wire.SessionKey> { let (hi, lo) = halves(value)?; .Some(wire.SessionKey { hi, lo }) }
+priv fn block_key(value: Value) -> Option<wire.BlockKey> { let (hi, lo) = halves(value)?; .Some(wire.BlockKey { hi, lo }) }
+priv fn host_key(value: Value) -> Option<wire.HostKey> { let (hi, lo) = halves(value)?; .Some(wire.HostKey { hi, lo }) }
+priv fn operation_id(value: Value) -> Option<wire.OperationId> { let (hi, lo) = halves(value)?; .Some(wire.OperationId { hi, lo }) }
+
+priv fn text(value: Value) -> Option<str> { if value is .Text(said) { .Some(said.clone()) } else { .None } }
+priv fn number(value: Value) -> Option<i64> { if value is .Integer(n) { .Some(n) } else { .None } }
+
+/// A count or a generation: to go on with a wrong one could give one out again.
+priv fn sure_number(value: Value, what: str) -> u64 fails { Error } { unsigned(number(value) ?? { fail damaged("$what is no number") }) }
+priv fn sure_text(value: Value, what: str) -> str fails { Error } { text(value) ?? { fail damaged("$what is no text") } }
+
+priv fn creator_name(value: Value) -> Option<wire.CreatorName> { let said = text(value)?; try wire.CreatorName.new(said) }
+priv fn flavor_name(value: Value) -> Option<wire.FlavorName> { let said = text(value)?; try wire.FlavorName.new(said) }
+priv fn external_id(value: Value) -> Option<wire.ExternalId> { let said = text(value)?; try wire.ExternalId.new(said) }

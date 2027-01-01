@@ -1,0 +1,173 @@
+/// The store on threads of its own, for a server that is one loop and never waits for a disk.
+///
+/// The loop opens the store and reads from it what it needs to start. Then it hands the store over, gives every job a
+/// number, and hears of each when it is done, in the order that it gave them. What an answer to a client promises is on
+/// the disk only then, so the loop keeps the answer until that.
+///
+/// After a commit failed, those given after it fail as well (`OutOfOrder`), since they were thought out on top of it. The
+/// loop then goes back to the last that was kept.
+namespace store
+
+/// One thing for the store to do.
+pub enum Job {
+    /// -> `Done`.
+    Commit(Transition),
+    /// -> `Registered`.
+    Register(Registration),
+    /// -> `Registrations`.
+    Registrations(wire.CreatorName),
+    /// -> `Done`.
+    CancelProofs(wire.CreatorName),
+    /// -> `Payload`.
+    Payload(wire.BlockKey),
+    /// -> `Runs`.
+    PastRuns(wire.BlockKey),
+    /// -> `Value`.
+    Get { at: At, key: str },
+    /// -> `Values`.
+    Prefix { at: At, prefix: str },
+    /// -> `Revision`.
+    Put { at: At, key: str, value: Option<Vec<u8>>, expected: Option<u64> },
+    /// -> `Done`.
+    Show { person: wire.PrincipalId, session: wire.SessionKey, place: Option<Place> },
+    /// -> `Place`.
+    Place { person: wire.PrincipalId, session: wire.SessionKey },
+    /// -> `Done`.
+    PutPlace { person: wire.PrincipalId, session: wire.SessionKey, place: Place },
+    /// -> `Done`.
+    PutAbsent { device: str, left: Option<Vec<u8>> },
+    /// -> `Done`.
+    Seen(i64),
+    /// -> `Done`. Whether the commits from now on wait for the disk.
+    WaitForDisk(bool),
+    /// -> `Copied`. This and the next one go on beside the others.
+    CopyEachDay,
+    /// -> `Copied`.
+    Snapshot(str),
+}
+
+pub enum Answer {
+    Done,
+    Registered(wire.CreatorGeneration),
+    Registrations(Vec<(wire.CreatorGeneration, [u8; 32])>),
+    Payload(Option<Payload>),
+    Runs(Vec<wire.Run>),
+    Value(Option<Kept>),
+    Values(Vec<(str, Kept)>),
+    Revision(u64),
+    Place(Option<Place>),
+    /// Where the copy is. None when there was one of today.
+    Copied(Option<str>),
+    /// Nothing was done.
+    Failed(Error),
+}
+
+priv struct Given { number: u64, job: Job, now: wire.Stamp }
+
+/// The way to the store's threads and back.
+pub struct Worker {
+    priv jobs: std.sync.Channel<Given>,
+    priv copies: std.sync.Channel<Given>,
+    priv done: std.sync.Channel<(u64, Answer)>,
+    /// Nothing comes through it. It is closed when the server ends, and no copy is waited for any more.
+    priv ends: std.sync.Channel<bool>,
+    /// The store on its way to its thread.
+    priv store: std.sync.Channel<Store>,
+    priv path: str,
+    priv waker: std.sys.Waker,
+    /// So much longer each job takes, for tests of what goes on meanwhile.
+    priv waits_ns: u64,
+}
+
+/// `waker` is woken for each answer.
+pub fn Worker.new(move store: Store, waker: std.sys.Waker, waits_ns: u64 = 0) -> Worker needs { Sqlite, std.os.Libc } {
+    let path = store.path()
+    let hand: std.sync.Channel<Store> = std.sync.Channel.new(1)
+    // There is room for one.
+    match hand.send(move store) { .Ok(_) => {}, .Err(back) => close_back(move back) }
+    Worker { jobs: std.sync.Channel.unbounded(), copies: std.sync.Channel.unbounded(), done: std.sync.Channel.unbounded(), ends: std.sync.Channel.unbounded(), store: hand, path, waker: waker.share(), waits_ns }
+}
+
+priv fn close_back(move back: std.sync.SendError<Store>) needs { Sqlite, std.os.Libc } {
+    match move back { .Full { item } | .Closed { item } => item.close() }
+}
+
+/// Gives the store one more thing to do, and does not wait. `number` comes back with the answer.
+pub fn Worker.give(w: Worker, number: u64, move job: Job, now: wire.Stamp) {
+    let is_copy = job is .CopyEachDay || job is .Snapshot(_)
+    let given = Given { number, job, now }
+    let _ = if is_copy { w.copies.send(move given) } else { w.jobs.send(move given) }
+}
+
+/// The next answer, if there is one.
+pub fn Worker.take(w: Worker) -> Option<(u64, Answer)> { if w.done.try_recv() is .Ok(one) { .Some(one) } else { .None } }
+
+/// The store's thread: does every job, and closes the store when no more will come. Fork it.
+pub fn Worker.keep(w: Worker) needs { Io } {
+    let store = w.store.recv() ?? { return }
+    loop {
+        let given = w.jobs.recv() ?? { break }
+        if w.waits_ns > 0 { std.sys.Clock.sleep(std.time.nanos(w.waits_ns)) }
+        let answer = store.carry_out(given) catch { why => .Failed(why.at(w.path)) }
+        w.say(given.number, answer)
+    }
+    store.close()
+}
+
+/// The thread for copies, which take long and have a connection of their own. Fork it.
+pub fn Worker.make_copies(w: Worker) needs { Io } {
+    loop {
+        let given = w.copies.recv() ?? { return }
+        let copied = if given.job is .Snapshot(label) { try one_copy(w, label) } else { try each_day(w.path, { ns => w.passes(ns) }) }
+        w.say(given.number, match copied { .Ok(at) => .Copied(at), .Err(why) => .Failed(why) })
+    }
+}
+
+priv fn one_copy(w: Worker, label: str) -> Option<str> needs { Io } fails { Error } { .Some(copy_while(w.path, label, { ns => w.passes(ns) })?) }
+
+/// Waits this long, or until the server ends. Then false.
+pub fn Worker.passes(w: Worker, ns: u64) -> bool { !(w.ends.recv_timeout(ns) is .Err(.Closed)) }
+
+priv fn Worker.say(w: Worker, number: u64, move answer: Answer) {
+    let _ = w.done.send((number, move answer))
+    w.waker.wake()
+}
+
+/// No more jobs. What was given is still done, but for a copy that would have to be tried again; join both threads, take the last answers, and then `release`.
+pub fn Worker.finish(w: Worker) {
+    w.jobs.close()
+    w.copies.close()
+    w.ends.close()
+}
+
+pub fn Worker.release(move w: Worker) needs { Sqlite, std.os.Libc } {
+    let Worker { jobs, copies, done, ends, store, waker, path: _, waits_ns: _ } = move w
+    jobs.release()
+    copies.release()
+    done.release()
+    ends.release()
+    std.sync.Channel.close_drain(move store, { move one => one.close() })
+    waker.release()
+}
+
+priv fn Store.carry_out(mut s: Store, given: Given) -> Answer needs { Io } fails { Error } {
+    let now = given.now
+    match given.job {
+        .Commit(change) => { s.commit(change)?; .Done },
+        .Register(asked) => .Registered(s.register(asked, now)?),
+        .Registrations(creator) => .Registrations(s.registrations(creator)?),
+        .CancelProofs(creator) => { s.cancel_proofs(creator, now)?; .Done },
+        .Payload(block) => .Payload(s.payload(block)?),
+        .PastRuns(block) => .Runs(s.past_runs(block)?),
+        .Get { at, key } => .Value(s.data_get(at, key)?),
+        .Prefix { at, prefix } => .Values(s.data_prefix(at, prefix)?),
+        .Put { at, key, value, expected } => .Revision(s.data_put(at, key, value, expected, now)?),
+        .Show { person, session, place } => { s.show(person, session, place, now)?; .Done },
+        .Place { person, session } => .Place(s.place(person, session)?),
+        .PutPlace { person, session, place } => { s.put_place(person, session, place, now)?; .Done },
+        .PutAbsent { device, left } => { s.put_absent(device, left, now)?; .Done },
+        .Seen(last) => { s.seen(last, now)?; .Done },
+        .WaitForDisk(waits) => { s.wait_for_disk(waits)?; .Done },
+        .CopyEachDay | .Snapshot(_) => .Done,
+    }
+}

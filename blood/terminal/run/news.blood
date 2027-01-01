@@ -1,0 +1,109 @@
+/// What happens in terminals, for the server to pass on, and how often at most.
+namespace terminal
+
+@derive(Eq, Show)
+pub enum What {
+    /// The program is there, or why not.
+    Started,
+    NotStarted { stage: str, errno: i32, why: str },
+    /// The program wrote this.
+    Output(Vec<u8>),
+    /// Output alone does not lead to what it looks like now: whoever looks needs a new picture. It has another size.
+    Redrawn,
+    /// Its title, folder, progress or its word for itself is another one.
+    Changed,
+    Bell,
+    Note { title: str, body: str },
+    Runs { line: Option<str> },
+    Ran { code: Option<i32> },
+    /// The icon that it wants. An empty one takes it back.
+    Icon { icon: str },
+    /// It says how to start it again, in two ways.
+    Resumes { body: str },
+    Token(Option<Token>),
+    /// What became of the input with this ticket.
+    Typed { ticket: u64, verdict: Verdict },
+    /// It can be carried to the next server now, or not, and then it goes on here.
+    CanGo,
+    Stays { why: str },
+    /// It is over, and whether somebody asked for that here. What it left can still be looked at.
+    Ended { how: Outcome, asked: bool },
+}
+
+/// In which terminal.
+@derive(Eq, Show)
+pub struct News { pub n: u64, pub what: What }
+
+/// How often a program is heard at most, for the bell and for notes. The last of what comes in between is told
+/// after that.
+priv const EVERY: u64 = 1_000_000_000
+/// The same for commands. Each that a person types is told, so they wait in line.
+priv const EVERY_COMMAND: u64 = 20_000_000
+/// How many of a script's wait. The oldest go first.
+priv const COMMANDS_WAIT: u64 = 64
+
+/// What one program says, and what of it is not told yet.
+pub struct Says {
+    rings: bool = false,
+    rang: Option<u64> = .None,
+    note: Option<What> = .None,
+    noted: Option<u64> = .None,
+    commands: std.VecDeque<What>,
+    commanded: Option<u64> = .None,
+}
+
+pub fn Says.new() -> Says { Says { commands: std.VecDeque.new() } }
+
+/// Whether anything but a bell, a note or a command changed.
+pub fn Says.hear(mut s: Says, move said: Vec<Said>) -> bool {
+    let is_other = false
+    for one in move said {
+        match one {
+            .Bell => { s.rings = true },
+            // A bell with words.
+            .Note { title, body } => { s.rings = true; s.note = .Some(.Note { title, body }) },
+            .Runs { line } => s.command(.Runs { line }),
+            .Ran { code } => s.command(.Ran { code }),
+            .Icon { icon } => s.command(.Icon { icon }),
+            .Resumes { body } => s.command(.Resumes { body }),
+            .Token(token) => s.command(.Token(token)),
+            _ => { is_other = true },
+        }
+    }
+    is_other
+}
+
+priv fn Says.command(mut s: Says, move what: What) {
+    if s.commands.len() == COMMANDS_WAIT { let _ = s.commands.pop_front() }
+    s.commands.push_back(what)
+}
+
+priv fn due(last: Option<u64>, every: u64) -> u64 { match last { .Some(at) => at + every, .None => 0 } }
+
+/// When the next thing is to be told.
+pub fn Says.until(s: Says) -> Option<u64> {
+    let at: Option<u64> = .None
+    if s.rings { at = sooner(at, due(s.rang, EVERY)) }
+    if s.note is .Some(_) { at = sooner(at, due(s.noted, EVERY)) }
+    if !s.commands.is_empty() { at = sooner(at, due(s.commanded, EVERY_COMMAND)) }
+    at
+}
+
+pub fn sooner(a: Option<u64>, b: u64) -> Option<u64> { .Some(std.num.min(a ?? b, b)) }
+
+/// Tells what is due, or with `all` everything, as the program is gone.
+pub fn Says.tell(mut s: Says, n: u64, now: u64, all: bool, mut news: Vec<News>) {
+    if s.rings && (all || now >= due(s.rang, EVERY)) {
+        s.rings = false
+        s.rang = .Some(now)
+        news.push(News { n, what: .Bell })
+    }
+    if s.note is .Some(_) && (all || now >= due(s.noted, EVERY)) {
+        s.noted = .Some(now)
+        if std.mem.take(mut s.note) is .Some(what) { news.push(News { n, what }) }
+    }
+    while !s.commands.is_empty() && (all || now >= due(s.commanded, EVERY_COMMAND)) {
+        s.commanded = .Some(now)
+        if s.commands.pop_front() is .Some(what) { news.push(News { n, what }) }
+    }
+}

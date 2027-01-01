@@ -27,7 +27,9 @@ const PIN = ".config/blood-toolchain.json";
 const PATIENCE = { seconds: 30, limit: 1800 };
 const ENGINE = "blood/engine";
 /** Those that take packages of Blood from the same commit as the compiler. */
-const PACKAGES = ["engine", "engine/c", "client"].map((name) => `blood/${name}/package.blood`);
+const PACKAGES = ["engine", "engine/c", "terminal", "client"].map(
+  (name) => `blood/${name}/package.blood`,
+);
 /** In a built engine: it is all there when this is. */
 const ENGINE_LIBRARY = "lib/libghostty-vt.a";
 const HOSTS: Record<string, string> = {

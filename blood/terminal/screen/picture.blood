@@ -1,0 +1,143 @@
+/// A terminal as the sequences that draw it again, for who begins to look at it.
+namespace terminal
+
+/// The most that one picture has.
+pub const PICTURE_BYTES: u64 = 8 * 1024 * 1024
+/// A picture has a multiple of this many lines of history, so that few are tried until one fits.
+priv const HISTORY_STEP: u64 = 1000
+priv const MOST_STEPS: u64 = 128
+/// What everybody gets who does not ask for more.
+pub const USUAL_HISTORY: u64 = 5000
+/// How often the most that fits is looked for once something does.
+priv const CLOSER: u64 = 3
+
+/// The sequences, and whether there are older lines than those in it.
+pub struct Picture { pub bytes: std.bytes.Bytes, pub leaves_out: bool }
+
+/// A picture that is too large.
+@derive(Copy, Eq, Show)
+pub enum Large { Large }
+
+/// How a row ends.
+@derive(Copy, Eq)
+priv enum RowEnd {
+    /// It goes on in the next one.
+    Wraps,
+    /// It does so a column early, as a wide glyph did not fit there.
+    Early,
+    Stops,
+}
+
+/// What it looks like now with so many lines of history, 0 for all, or with as many as fit. Images go only when
+/// no history is left to leave out.
+pub fn Screen.picture(mut s: Screen, lines: u64, most: u64 = PICTURE_BYTES) -> Option<Picture> {
+    let lines = if lines == 0 { MOST_STEPS * HISTORY_STEP } else { std.num.clamp(lines, USUAL_HISTORY, MOST_STEPS * HISTORY_STEP) }
+    let steps = (lines + HISTORY_STEP - 1) / HISTORY_STEP
+    let whole = s.fitting(steps, true, most)
+    if whole is .Some(_) { whole } else { s.fitting(steps, false, most) }
+}
+
+/// With as many steps of history as fit, at most `steps`.
+priv fn Screen.fitting(mut s: Screen, steps: u64, images: bool, most: u64) -> Option<Picture> {
+    let (fits, not) = (steps, steps + 1)
+    let bare: Option<Picture> = .None
+    let best: Option<Picture> = .None
+    while fits > 0 {
+        best = s.drawn(fits * HISTORY_STEP, images, most)
+        if best is .Some(_) { break }
+        if bare is .None {
+            // Less history is no help where the screen alone does not fit.
+            bare = s.drawn(0, images, most)
+            if bare is .None { return .None }
+        }
+        not = fits
+        fits /= 2
+    }
+    if fits == 0 { return bare }
+    for _ in 0..CLOSER {
+        let middle = (fits + not) / 2
+        // History that is not there makes no picture larger.
+        if middle == fits || fits * HISTORY_STEP >= s.past() { break }
+        match s.drawn(middle * HISTORY_STEP, images, most) {
+            .Some(more) => { best = .Some(more); fits = middle },
+            .None => { not = middle },
+        }
+    }
+    best
+}
+
+/// With at most so many lines of history, if that fits.
+pub fn Screen.drawn(mut s: Screen, lines: u64, images: bool, most: u64) -> Option<Picture> {
+    defer engine.close_rows(mut s.term)
+    let out = std.bytes.Bytes.new()
+    s.put_history(mut out, lines, most) ?? { return .None }
+    s.put_screen(mut out, images, most) ?? { return .None }
+    out.push_bytes(s.open_bytes().view_of())
+    if out.len() > most { .None } else { .Some(Picture { bytes: move out, leaves_out: s.past() > lines }) }
+}
+
+/// The rows above the screen, and what scrolls them up there.
+priv fn Screen.put_history(mut s: Screen, mut out: std.bytes.Bytes, lines: u64, most: u64) fails { Large } {
+    let past = s.past()
+    let count = std.num.min(lines, past)
+    if count == 0 { return }
+    // Whoever looks may start with either, and would give an emoji other cells.
+    s.put_mode(mut out, CLUSTERS)
+    let end = s.put_rows(mut out, past - count, past, most)?
+    out.push_str("\x1b[0m")
+    // A glyph past the edge says that the last row goes on. The screen is drawn over it.
+    out.push_str(match end { .Stops => "", .Wraps => " ", .Early => "\u{3000}" })
+    let rows = s.size.rows.to_u64()
+    let up = std.num.min(count, if end is .Stops { rows } else { rows - 1 })
+    if up > 0 { out.push_str("\x1b[${up}S") }
+}
+
+/// The rows from `from` up to `to`, which draw themselves when they come to a blank cell, and how the last one
+/// ends. Cells that nothing was written to are stepped over: as spaces they would be text, and a narrower
+/// terminal would wrap them.
+priv fn Screen.put_rows(mut s: Screen, mut out: std.bytes.Bytes, from: u64, to: u64, most: u64) -> RowEnd fails { Large } {
+    let alternate = s.term.vt.is_alt_screen()
+    let edge = s.size.cols.to_u64() - 1
+    engine.open_rows(mut s.term, alternate, to - 1, to - 1)
+    let end = row_end(engine.screen_of(s.term.vt, alternate), to - 1, edge)
+    // With the column that stayed free, the glyph after it would be drawn too.
+    let last = if end is .Early && edge > 0 { edge - 1 } else { edge }
+    let pen = engine.new_pen(engine.EMIT_VT)
+    let span = engine.Span { from: vt.AbsPoint.new(from, 0), to: vt.AbsPoint.new(to - 1, last), rectangle: false }
+    engine.put_contents(mut pen, mut s.term, alternate, span, engine.Look { emit: engine.EMIT_VT, unwrap: true, trim: false })
+    if out.len() + pen.out.len() > most { fail Large.Large }
+    out.push_bytes(pen.out.view_of())
+    end
+}
+
+priv fn row_end(s: vt.Screen, row: u64, edge: u64) -> RowEnd {
+    if !s.row_meta(row).is_wrapped() { return .Stops }
+    if engine.raw_cell(s, row, edge).width_bits() == vt.WIDE_HEAD { .Early } else { .Wraps }
+}
+
+priv fn Screen.put_screen(mut s: Screen, mut out: std.bytes.Bytes, images: bool, most: u64) fails { Large } {
+    out.push_str("\x1b[!p\x1b[2J\x1b[H")
+    // Any of them switched off leaves the alternate screen, so those go first.
+    for on in [false, true] {
+        for mode in [47u16, 1047, 1049] { if (engine.get_mode(s.term, mode) ?? false) == on { s.put_mode(mut out, mode) } }
+    }
+    s.put_mode(mut out, CLUSTERS)
+    let past = s.past()
+    let _ = s.put_rows(mut out, past, past + s.size.rows.to_u64(), most)?
+    if images { s.put_images(mut out, most)? }
+    s.put_end(mut out)
+}
+
+priv fn Screen.put_mode(s: Screen, mut out: std.bytes.Bytes, mode: u16) {
+    out.push_str("\x1b[?${mode}${if engine.get_mode(s.term, mode) ?? false { "h" } else { "l" }}")
+}
+
+/// The cursor, and the modes that change what whoever looks sends.
+priv fn Screen.put_end(s: Screen, mut out: std.bytes.Bytes) {
+    let cursor = engine.active_screen(s.term.vt).cursor
+    out.push_str("\x1b[0m\x1b[${cursor.row + 1};${cursor.col + 1}H")
+    out.push_str(if s.term.vt.modes.cursor_visible { "\x1b[?25h" } else { "\x1b[?25l" })
+    let style: u32 = match cursor.shape { .Block => 1, .Underline => 3, .Bar => 5 }
+    out.push_str("\x1b[${if s.term.vt.modes.cursor_blink { style } else { style + 1 }} q")
+    for mode in [2004u16, 1004, 9, 1000, 1002, 1003, 1005, 1006, 1015, 1016, 1007] { s.put_mode(mut out, mode) }
+}

@@ -1,0 +1,137 @@
+/// What a server asks an open store, and the smaller things that it writes there.
+namespace store
+
+/// What a block's creator stored for it. Only for that creator. Fails when it is not what was stored.
+pub fn Store.payload(s: Store, block: wire.BlockKey) -> Option<Payload> needs { Sqlite } fails { Error } { s.db.payload(block)? }
+
+/// A block's earlier runs of the last 30 days, first to last. The one it has now is in its record. A run that can't be
+/// read is left out and stays stored.
+pub fn Store.past_runs(s: Store, block: wire.BlockKey) -> Vec<wire.Run> needs { Sqlite } fails { Error } {
+    let runs: Vec<wire.Run> = []
+    for row in s.db.conn.rows("SELECT record FROM runs WHERE block = ?1 ORDER BY run", [of_block(block)])? {
+        if (try read_row<wire.Run>(text(row[0]) ?? "")) is .Ok(run) { runs.push(run.clone()) }
+    }
+    runs
+}
+
+/// Whether a block with this key was here and is gone. Forgotten after 30 days.
+pub fn Store.is_gone(s: Store, block: wire.BlockKey) -> bool needs { Sqlite } fails { Error } { s.db.has(t_tombstones(), [of_block(block)])? }
+
+/// Everything ever set aside, oldest first.
+pub fn Store.set_aside(s: Store) -> Vec<SetAside> needs { Sqlite } fails { Error } { s.db.quarantine(false)? }
+
+/// The person was told of everything set aside up to the one numbered `last`, so later starts do not say it again.
+pub fn Store.seen(mut s: Store, last: i64, now: wire.Stamp) needs { Sqlite } fails { Error } {
+    s.begin(now)?
+    let done = try s.db.mark_seen(last)
+    s.end(done.is_ok())?
+    done?
+}
+
+/// Gives a creator its next generation. It is on the disk when this returns, so tell the creator only then: a crash can
+/// waste a number and never repeat one.
+pub fn Store.register(mut s: Store, asked: Registration, now: wire.Stamp) -> wire.CreatorGeneration needs { Sqlite } fails { Error } {
+    s.begin(now)?
+    let done = try s.db.register(asked)
+    s.end(done.is_ok())?
+    done?
+}
+
+/// Every registration of a creator that is still kept, and the hash of its proof. Those with one hash follow from one
+/// another. Works across a restart.
+pub fn Store.registrations(s: Store, creator: wire.CreatorName) -> Vec<(wire.CreatorGeneration, [u8; 32])> needs { Sqlite } fails { Error } {
+    let all: Vec<(wire.CreatorGeneration, [u8; 32])> = []
+    for row in s.db.conn.rows("SELECT generation, proof_hash FROM registrations WHERE creator = ?1 ORDER BY generation", [words(creator.text())])? {
+        all.push((wire.CreatorGeneration { n: sure_number(row[0], "a generation")? }, hash_of(row[1])?))
+    }
+    all
+}
+
+priv fn hash_of(value: Value) -> [u8; 32] fails { Error } {
+    let bytes = as_bytes(value)
+    if bytes.len() != 32 { fail damaged("a proof's hash is not 32 bytes") }
+    let all: [u8; 32] = [0; 32]
+    for i in 0..32u64 { all[i] = bytes[i] }
+    all
+}
+
+/// The lines of every run on record: the one that it began in, and the one that had it last.
+pub fn Store.homes(s: Store) -> Vec<Lines> needs { Sqlite } fails { Error } {
+    let all: Vec<Lines> = []
+    for row in s.db.conn.rows("SELECT block, run, began, last FROM homes", [])? {
+        let block = block_key(row[0]) ?? { fail damaged("a run's block is no key") }
+        all.push(Lines { block, run: wire.RunId { n: sure_number(row[1], "a run")? }, began: hash_of(row[2])?, last: hash_of(row[3])? })
+    }
+    all
+}
+
+/// How many bytes each block has saved.
+pub fn Store.saved_bytes(s: Store) -> Vec<(wire.BlockKey, u64)> needs { Sqlite } fails { Error } {
+    let all: Vec<(wire.BlockKey, u64)> = []
+    for row in s.db.conn.rows("SELECT block, LENGTH(saved) FROM payloads WHERE saved IS NOT NULL", [])? {
+        if block_key(row[0]) is .Some(block) { all.push((block, unsigned(number(row[1]) ?? 0))) }
+    }
+    all
+}
+
+/// Forgets every proof that a creator was ever given: whoever shows one from now on is refused, and can only start anew.
+/// Its blocks, runs and counter stay.
+pub fn Store.cancel_proofs(mut s: Store, creator: wire.CreatorName, now: wire.Stamp) needs { Sqlite, std.os.Libc } fails { Error } {
+    s.begin(now)?
+    let done = try s.db.conn.run("DELETE FROM registrations WHERE creator = ?1", [words(creator.text())])
+    s.end(done.is_ok())?
+    let _ = done?
+    // What is gone must not be read from the write-ahead file either.
+    s.fold_soon()
+}
+
+/// What is known about a creator, if anything of it was ever here.
+pub fn Store.creator(s: Store, name: wire.CreatorName) -> Option<Creator> needs { Sqlite } fails { Error } { s.db.creator(name.text())? }
+
+/// Every creator that was ever here, by name. One that never registered has no declaration.
+pub fn Store.creators(s: Store) -> Vec<(wire.CreatorName, Creator)> needs { Sqlite } fails { Error } { s.db.creators()? }
+
+/// The value at `key`. One of the server's own is not there for whoever asks this way.
+pub fn Store.data_get(s: Store, at: At, key: str) -> Option<Kept> needs { Sqlite } fails { Error } {
+    if key.starts_with(RESERVED) { .None } else { s.db.data_one(at, key)? }
+}
+
+/// Every value whose key starts with `prefix`, in the order of the keys, without the server's own.
+pub fn Store.data_prefix(s: Store, at: At, prefix: str) -> Vec<(str, Kept)> needs { Sqlite } fails { Error } {
+    let found = s.db.data_prefix(at, prefix)?
+    found.retain { one => !one.0.starts_with(RESERVED) }
+    found
+}
+
+/// Writes `value`, or removes the key when there is none. `expected` of 0 is a key that is not there; without one, nothing
+/// is checked. Its new revision, or 0 when it is gone.
+pub fn Store.data_put(mut s: Store, at: At, key: str, value: Option<Vec<u8>>, expected: Option<u64>, now: wire.Stamp) -> u64 needs { Sqlite } fails { Error } {
+    check_data(key, value)?
+    s.begin(now)?
+    let done = try s.db.data_put(at, key, value, expected)
+    s.end(done.is_ok())?
+    done?
+}
+
+/// What each device left for the time that it is away. Most devices: more is a client that went wrong.
+priv const MOST_AWAY: u64 = 32
+priv const AWAY: str = "phux.away/"
+
+/// What each device left, by its name.
+pub fn Store.absent(s: Store) -> Vec<(str, Vec<u8>)> needs { Sqlite } fails { Error } {
+    s.db.data_prefix(.Host, AWAY)?.map { one => (one.0[AWAY.len()..one.0.len()].clone(), one.1.value.clone()) }
+}
+
+/// Keeps that for `device`, or nothing any more. The caller bounds both.
+pub fn Store.put_absent(mut s: Store, device: str, left: Option<Vec<u8>>, now: wire.Stamp) needs { Sqlite } fails { Error } {
+    let key = "$AWAY$device"
+    let had: Option<Vec<u8>> = if s.db.data_one(.Host, key)? is .Some(kept) { .Some(kept.value.clone()) } else { .None }
+    if had == left { return }
+    if had.is_none() && s.absent()?.len() >= MOST_AWAY { fail .Refused(.Bound("32 devices left something already")) }
+    s.begin(now)?
+    let done = try {
+        if left is .Some(bytes) { s.db.data_write(.Host, key, bytes, s.db.next_data_revision()?)? } else { s.db.data_drop(.Host, key)? }
+    }
+    s.end(done.is_ok())?
+    done?
+}
