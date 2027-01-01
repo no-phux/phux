@@ -1,0 +1,121 @@
+/// The commands that run for calls. Each is a process of its own, so that no call can end another or print between them.
+namespace phux.mcp
+
+/// How soon a job is looked at again: in its first second, and later.
+priv const SOON: u64 = 5 * phux.MS
+priv const LATER: u64 = 50 * phux.MS
+/// A screen with the style of every cell takes some of it.
+priv const MOST: u64 = 16 * 1024 * 1024
+priv const MOST_ERRORS: u64 = 64 * 1024
+
+priv linear struct Job {
+    child: std.sys.IoChild,
+    /// What the starter knows it by.
+    tag: u64,
+    out: std.bytes.Bytes,
+    err: std.bytes.Bytes,
+    /// What it still has to read.
+    unsent: std.bytes.Bytes,
+    started: u64,
+}
+
+pub linear struct Jobs { priv all: Vec<Job> }
+
+/// How a job ended. `wrong` is set when it was not its own doing.
+pub struct Done { pub tag: u64, pub how: std.sys.Exit = .Unknown, pub out: str = "", pub err: str = "", pub wrong: str = "" }
+
+pub fn Jobs.none() -> Jobs { Jobs { all: Vec.new_linear<Job>() } }
+
+/// This program, or the one that an update put in its place.
+priv fn program() -> str needs { phux.Io } {
+    let own = std.sys.Process.self_path() ?? ""
+    if std.sys.Fs.exists(own) ?? false { return own }
+    let beside = "${place.folder(own)}/phux"
+    if std.sys.Fs.exists(beside) ?? false { beside } else { "phux" }
+}
+
+/// Runs `phux` with `words`. They go to its standard input, because everybody can read the arguments of a process.
+pub fn Jobs.start(mut j: Jobs, tag: u64, words: Vec<str>) needs { phux.Io } fails { phux.Refusal } {
+    let line = "${std.json.encode(words)}\n"
+    if line.len() > phux.MOST_WORDS { fail phux.refused("", "the arguments are over ${phux.MOST_WORDS} bytes", "", 1) }
+    let cmd = std.sys.argv_command([program(), phux.ON_STDIN])
+    // From packaging/phux-mcp. A server that is started here would hand it to every agent in it.
+    if std.sys.Env.var("PHUX_MCP_PID") is .Some(_) { cmd.env = .Some(["${k}=${v}" for (k, v) in std.sys.Env.vars() if k != "PHUX_MCP_PID"]) }
+    let how = std.sys.SpawnOptions { stdin: .Pipe, stdout: .Capture, stderr: .Capture, own_group: true, reset_sigpipe: true }
+    let child = try { std.sys.spawn_io(cmd, how)? } catch { e => fail phux.refused("", "could not execute phux CLI: ${phux.line.in_words(e)}", "", 1) }
+    let unsent = std.bytes.Bytes.new()
+    unsent.push_str(line)
+    let job = Job { child: move child, tag, out: std.bytes.Bytes.new(), err: std.bytes.Bytes.new(), unsent, started: std.sys.Clock.now() }
+    job.tell()
+    j.all.push_linear(move job)
+}
+
+/// For how long nothing has to be looked at. `.None` when nothing runs.
+pub fn Jobs.rest(j: Jobs) -> Option<u64> needs { std.sys.Clock } {
+    let out: Option<u64> = .None
+    let now = std.sys.Clock.now()
+    for x in j.all { let next = if now < x.started + phux.SECOND { SOON } else { LATER }; out = .Some(std.num.min(out ?? next, next)) }
+    out
+}
+
+/// Reads what the jobs wrote, and takes out those that ended.
+pub fn Jobs.look(mut j: Jobs) -> Vec<Done> needs { std.sys.Process } {
+    let out: Vec<Done> = []
+    let keep = Vec.new_linear<Job>()
+    while (try j.all.pop_linear()) is .Ok(job) {
+        job.tell()
+        let (said, err) = (job.hear(false), job.hear(true))
+        if said is .Open && !(err is .Broken) || err is .Open && !(said is .Broken) { keep.push_linear(move job); continue }
+        let Job { child, tag, out: printed, err: complained, .. } = move job
+        if said is .Broken || err is .Broken {
+            child.abort()
+            out.push(Done { tag, wrong: if said is .Broken { "phux CLI stdout exceeded ${MOST} bytes" } else { "phux CLI stderr exceeded ${MOST_ERRORS} bytes" } })
+            continue
+        }
+        // Its output is over, so it has ended or is about to.
+        let how: std.sys.Exit = child.close_exit() ?? .Unknown
+        out.push(Done { tag, how, out: std.text.from_utf8_lossy(printed), err: std.text.from_utf8_lossy(complained) })
+    }
+    keep.drain_with { move x => j.all.push_linear(move x) }
+    out
+}
+
+/// Writes as much as it takes now. One that has closed its input is told no more.
+priv fn Job.tell(mut x: Job) needs { std.sys.Process } {
+    if x.unsent.len() == 0 { return }
+    while x.unsent.len() > 0 {
+        match try x.child.write_some(x.unsent) {
+            .Ok(n) => x.unsent.consume(n),
+            .Err(e) => { if e.kind is .WouldBlock { return }; x.unsent.clear() },
+        }
+    }
+    x.child.close_stdin()
+}
+
+@derive(Copy)
+priv enum Pipe { Open, Ended, Broken }
+
+priv fn Job.hear(mut x: Job, errors: bool) -> Pipe {
+    loop {
+        let got = if errors { try x.child.read_stderr_within(mut x.err, 0) } else { try x.child.read_stdout_within(mut x.out, 0) }
+        match got {
+            .Ok(0) => return .Ended,
+            .Ok(_) => if (if errors { x.err.len() > MOST_ERRORS } else { x.out.len() > MOST }) { return .Broken },
+            .Err(e) => return if e.kind is .TimedOut { .Open } else { .Ended },
+        }
+    }
+}
+
+/// Ends the job with that tag, if it still runs.
+pub fn Jobs.stop(mut j: Jobs, tag: u64) needs { std.sys.Process } {
+    let keep = Vec.new_linear<Job>()
+    while (try j.all.pop_linear()) is .Ok(x) {
+        if x.tag == tag { let Job { child, .. } = move x; child.abort() } else { keep.push_linear(move x) }
+    }
+    keep.drain_with { move x => j.all.push_linear(move x) }
+}
+
+pub fn Jobs.close(move j: Jobs) needs { std.sys.Process } {
+    let Jobs { all } = move j
+    all.drain_with { move x => { let Job { child, .. } = move x; child.abort() } }
+}

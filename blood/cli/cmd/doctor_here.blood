@@ -1,0 +1,204 @@
+/// The checks of what is on this computer.
+namespace phux.doctor
+
+/// Also when nobody can look there, so that no check says well of what it did not see.
+pub fn may_be(path: str) -> bool needs { std.sys.Fs } {
+    match try std.sys.Fs.lstat(path) { .Ok(_) => true, .Err(e) => !(e.kind is .NotFound) }
+}
+
+pub fn there(path: str) -> bool needs { std.sys.Fs } { std.sys.Fs.exists(path) ?? false }
+
+priv fn settings_check() -> Check needs { phux.Io } {
+    let path = config.config_path()
+    if !may_be(path) { return pass("config", "no config at ${path} (shipped defaults apply)") }
+    let text = match try phux.cfg.own_text(path) {
+        .Ok(text) => text,
+        .Err(e) => return bad("config", e.text().replace("could not read", "cannot read"), "fix the file's permissions, or point XDG_CONFIG_HOME elsewhere"),
+    }
+    let found = match try config.check(text, path, phux.cfg.themes()) { .Ok(r) => r, .Err(e) => return bad("config", e.text(), "run `phux config check` for the parse position") }
+    let n = found.findings.len()
+    if n == 0 { return pass("config", "${path} is valid") }
+    let hint = "run `phux config check` for the full list with key paths"
+    if found.is_ok() { warn("config", "${n} warning${if n == 1 { "" } else { "s" }} in ${path}", hint) } else { bad("config", "${n} problem${if n == 1 { "" } else { "s" }} in ${path}", hint) }
+}
+
+/// Whether every plugin that the settings name loads, and is still the one that was installed.
+priv fn plugins() -> Check needs { phux.Io } {
+    let s = match try phux.plugins.seen_alone() { .Ok(s) => s, .Err(e) => return bad("plugins", e.text(), "run `phux config check`") }
+    if !s.health.errors.is_empty() {
+        return bad("plugins", std.text.join(s.health.errors, "; "), "`phux plugin list` names each one; `phux plugin update` installs a package anew")
+    }
+    let unknown: Vec<str> = match s.packages { .Ok(p) => p.notes.clone(), .Err(e) => [e.text()] }
+    if !unknown.is_empty() { return warn("plugins", std.text.join(unknown, "; "), "run `phux doctor` again when no `phux plugin` command runs") }
+    pass("plugins", "${s.rows.len()} plugin${if s.rows.len() == 1 { "" } else { "s" }}")
+}
+
+pub fn environment(names: Vec<str>) -> Check {
+    let all = unknown(names)
+    if all.is_empty() { return pass("environment", "every PHUX_* variable set is one phux knows") }
+    let (verb, them) = if all.len() == 1 { ("is not a variable", "it") } else { ("are not variables", "them") }
+    warn("environment", "${std.text.join(all, ", ")} ${verb} phux reads; unset ${them} (`phux help environment` lists the settings)",
+        "a misspelled setting is ignored, so the default is in effect; docs/reference/environment.md lists every name")
+}
+
+/// Every profile has its own sessions, and a program that was just built has a profile of its own: "my sessions are gone".
+priv fn instance() -> Check needs { std.sys.Env, std.sys.Process, std.sys.Fs } {
+    let (profile, state) = (place.profile(), place.state_dir())
+    if profile == "default" { return pass("instance", "profile ${profile}; state ${state}") }
+    let why = if std.sys.Env.var("PHUX_PROFILE") is .Some(_) { "PHUX_PROFILE is set" } else { "a development build, not an installed release" }
+    warn("instance", "profile ${profile} (${why}); state ${state}",
+        "this instance is isolated from your installed phux — its sessions and logs are separate. Unset PHUX_PROFILE, or run the installed binary, to reach the default instance")
+}
+
+/// Several computers may have one home. Then the stores are on a network, where SQLite does not work for two of them.
+priv fn state() -> Check needs { std.sys.Env, std.sys.Process, std.sys.Fs } {
+    let dir = place.state_dir()
+    if place.foreign_state() is .Some(note) { return warn("state", note, "each machine sharing this home keeps its own sessions; nothing was moved") }
+    let at = dir.clone()
+    while !there(at) && at.len() > 1 && at.contains("/") { at = place.folder(at) }
+    if on_network(std.sys.Fs.resolve(at) ?? at.clone(), mounts()) is .Some(kind) {
+        return warn("state", "${dir} is on a network filesystem (${kind})", "SQLite stores there are safe only while one machine uses them; point XDG_STATE_HOME at a local disk")
+    }
+    pass("state", dir)
+}
+
+/// Every mounted place and what kind of filesystem it is.
+priv fn mounts() -> Vec<(str, str)> needs { std.sys.Process, std.sys.Fs } {
+    if std.os.target() is .Linux { return of_linux(std.sys.Fs.read_text("/proc/self/mountinfo") ?? "") }
+    let ask = std.sys.argv_command(["/sbin/mount"])
+    ask.stdout = .Capture
+    match try std.sys.run_bytes(ask, 1024 * 1024) { .Ok(said) => of_mac(std.text.from_utf8_lossy(said.stdout)), .Err(_) => [] }
+}
+
+/// `36 35 98:0 /root /place rw,noatime master:1 - ext4 /dev/root rw`
+pub fn of_linux(text: str) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    for line in text.split("\n") {
+        let words = line.split(" ")
+        let .Some(dash) = words.find_index { w => w == "-" } else { continue }
+        if words.len() > 5 && dash + 1 < words.len() { out.push((words[4].replace("\\040", " "), words[dash + 1].clone())) }
+    }
+    out
+}
+
+/// `//me@nas/home on /Volumes/home (smbfs, nodev, nosuid)`
+pub fn of_mac(text: str) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    for line in text.split("\n") {
+        let on = line.find(" on ") ?? { continue }
+        let paren = line.rfind(" (") ?? { continue }
+        if on + 4 > paren { continue }
+        let kind = line[paren + 2..].clone().split(",")
+        out.push((line[on + 4..paren].clone(), std.text.trim_bytes(kind[0], { b => b == ')' }).clone()))
+    }
+    out
+}
+
+/// What a person calls the network filesystem that `path` is on, if it is on one. The last one mounted at a place counts.
+pub fn on_network(path: str, all: Vec<(str, str)>) -> Option<str> {
+    let (most, kind): (u64, str) = (0, "")
+    for m in all {
+        let is_in = m.0 == "/" || path == m.0 || path.starts_with("${m.0}/")
+        if is_in && m.0.len() >= most { most = m.0.len(); kind = m.1.clone() }
+    }
+    match kind {
+        "nfs" | "nfs4" => .Some("nfs"),
+        "cifs" | "smb3" | "smbfs" => .Some(if kind == "smbfs" { "smbfs" } else { "smb" }),
+        "ceph" | "lustre" | "gpfs" | "afs" | "afpfs" | "webdav" => .Some(kind),
+        _ => .None,
+    }
+}
+
+pub fn socket_path(socket: str) -> Check {
+    match phux.place.too_long(socket) {
+        .None => pass("socket-path", socket),
+        .Some(why) => bad("socket-path", why, "set PHUX_SOCKET (or --socket) to a shorter path, e.g. under /tmp"),
+    }
+}
+
+/// Where a crash would have been logged, and whether it could have been.
+priv fn logs() -> Check needs { std.sys.Env, std.sys.Process, std.sys.Fs } {
+    let (dir, log) = (place.state_dir(), place.log())
+    let n = match try phux.logs.client_logs(dir) { .Ok(all) => all.len(), .Err(_) => 0 }
+    let detail = "server log ${log}${if there(log) { "" } else { " (not created yet)" }}; ${count(n, "client log", "client logs")}; state dir ${dir}"
+    let is_shut = match try place.at_end(dir) { .Ok(s) => s.mode & 0o222 == 0, .Err(_) => false }
+    if !is_shut { return pass("logs", detail) }
+    warn("logs", "${detail} — state dir is not writable", "the next crash would leave no log; restore write access with `chmod u+w ${dir}`")
+}
+
+priv fn in_state(variable: str, name: str) -> str needs { std.sys.Env, std.sys.Process, std.sys.Fs } {
+    std.sys.Env.var(variable) ?? "${place.state_dir()}/${name}"
+}
+
+priv fn is_operators() -> bool needs { std.sys.Env } { std.sys.Env.var("PHUX_WS_TLS_CERT") is .Some(_) || std.sys.Env.var("PHUX_WS_TLS_KEY") is .Some(_) }
+
+priv fn certificate() -> Check needs { std.sys.Env, std.sys.Process, std.sys.Fs } {
+    let (path, whose) = (in_state("PHUX_WS_TLS_CERT", "remote-cert.pem"), if is_operators() { "operator-supplied" } else { "auto-provisioned" })
+    if may_be(path) { return unseen("remote-cert", "whether the ${whose} certificate at ${path} names this computer's addresses") }
+    warn("remote-cert", "no ${whose} certificate at ${path}",
+        "a running server issues it on its first remote bind (`phux server --ensure`, or restart the service); then run `phux pair` to mint a device token")
+}
+
+priv fn tokens() -> Check needs { std.sys.Env, std.sys.Process, std.sys.Fs } {
+    let path = in_state("PHUX_WS_TOKENS", "remote-tokens")
+    if may_be(path) { unseen("token-store", "whether the credential store at ${path} loads") } else { pass("token-store", "credential store at ${path} loads") }
+}
+
+priv fn authority() -> Check needs { std.sys.Env, std.sys.Process, std.sys.Fs } {
+    let path = ca()
+    if may_be(path) { return unseen("workload-authority", "the workload CA at ${path} and its registry") }
+    pass("workload-authority", "no workload CA; mTLS workload authority is not initialized")
+}
+
+priv fn ca() -> str needs { std.sys.Env, std.sys.Process, std.sys.Fs } { in_state("PHUX_WORKLOAD_CA", "workload-ca.pem") }
+
+/// Whether phones, which trust the CA of this computer, can trust the certificate of its server.
+priv fn chain() -> Option<Check> needs { std.sys.Env, std.sys.Process, std.sys.Fs } {
+    let path = "${place.state_dir()}/remote-cert.pem"
+    if is_operators() || !may_be(path) || !may_be(ca()) { return .None }
+    .Some(unseen("remote-cert-chain", "whether the server certificate at ${path} chains to the workload CA"))
+}
+
+priv fn identities(k: Result<config.Loaded, config.Trouble>) -> Check needs { phux.Io } {
+    let .Ok(l) = k else {
+        let why = if k is .Err(e) { e.text() } else { "" }
+        return warn("client-certs", "could not read the remote registry (${why})", "fix the config (`phux config check`), then rerun `phux doctor`")
+    }
+    let here = identities_of(l.config.remote)
+    let left = phux.host.unfinished()
+    if left.is_empty() { return here }
+    let (wrong, fixes): (Vec<str>, Vec<str>) = ([why.clone() for (why, _) in left], ["run `${std.text.join([fix.clone() for (_, fix) in left], "`, `")}`, which takes it back"])
+    if here.status == "warn" { wrong.push(here.detail.clone()); if here.hint is .Some(hint) { fixes.push(hint.clone()) } }
+    warn("client-certs", std.text.join(wrong, "; "), std.text.join(fixes, "; "))
+}
+
+/// Until when each is good, or what is to be done. Only the certificates are read.
+priv fn identities_of(all: Vec<config.RemoteConfigEntry>) -> Check needs { phux.Io } {
+    let (wrong, fixes): (Vec<str>, Vec<str>) = ([], [])
+    let count: u64 = 0
+    let first: Option<i64> = .None
+    for e in all {
+        if e.client_cert is .None && e.client_key is .None { continue }
+        let pair: Option<str> = if e.client_key is .Some(_) { e.client_cert.clone() } else { .None }
+        let .Some(path) = pair else {
+            wrong.push("${e.name}: names only one of client-cert and client-key")
+            fixes.push("phux host add ${phux.there.by_ssh(e)}")
+            continue
+        }
+        count += 1
+        if phux.cert.due_at(path) is .Some(why) { wrong.push("${e.name}: ${why}"); fixes.push(phux.there.anew(e)); continue }
+        if phux.cert.span_at(path) is .Some(s) { first = .Some(std.num.min(first ?? s.ends(), s.ends())) }
+    }
+    if !wrong.is_empty() {
+        return warn("client-certs", "workload client certificate: ${std.text.join(wrong, "; ")}", "run `${std.text.join(fixes, "`, `")}`; a paired server refuses an expired certificate")
+    }
+    let .Some(end) = first else { return pass("client-certs", "no remote presents an enrolled workload client certificate") }
+    pass("client-certs", "${if count == 1 { "1 remote presents" } else { "${count} remotes present" }} a workload client certificate; the first expires ${phux.cert.date(end)}")
+}
+
+/// It speaks only when a certificate for browsers is asked for, or may be.
+priv fn browser(k: Result<config.Loaded, config.Trouble>) -> Option<Check> {
+    let .Ok(l) = k else { return .None }
+    if l.config.browser.certificate is .None { return .None }
+    .Some(unseen("browser-cert", "whether browsers get a certificate"))
+}

@@ -1,0 +1,128 @@
+/// What only reads: the server, who is connected, and its sessions.
+namespace phux.calls
+
+/// A read may be asked again, so a connection that broke since the last call is made once more.
+pub fn Calls.host(mut c: Calls) -> wire.HostView needs { Io } fails { Wrong } {
+    let had = !c.links.is_empty()
+    match try c.read_host() {
+        .Ok(host) => host,
+        .Err(why) => if had && c.links.is_empty() { c.read_host()? } else { fail why },
+    }
+}
+
+priv fn Calls.read_host(mut c: Calls) -> wire.HostView needs { Io } fails { Wrong } {
+    c.connect()?
+    let host = try c.links[0].host()
+    c.settle(move host)?
+}
+
+/// Reads the session that a call names by `session_id`, else the one that has the block `block_id`.
+pub fn Calls.watch(mut c: Calls, args: std.json.Value) -> wire.SessionKey needs { Io } fails { Wrong } {
+    let (session, block) = (optional(args, "session_id")?, optional(args, "block_id")?)
+    if session is .Some(query) {
+        let host = c.host()?
+        return c.watch_key(host, find(host, query)?.key)?
+    }
+    c.watch_block(block ?? { fail bad("session_id is required") })?
+}
+
+pub fn Calls.watch_block(mut c: Calls, id: str) -> wire.SessionKey needs { Io } fails { Wrong } {
+    let alias = parse_block(id)?
+    let host = c.host()?
+    let found = try c.links[0].reads({ l => try l.resolve("@${alias.n}") })
+    let all = c.settle(move found)?
+    if all.is_empty() { fail missing("`@${alias.n}` names no block") }
+    c.watch_key(host, all[0].session)?
+}
+
+pub fn Calls.watch_key(mut c: Calls, host: wire.HostView, key: wire.SessionKey) -> wire.SessionKey needs { Io } fails { Wrong } {
+    c.read_again(key)?
+    c.shown = if phux.link.last_shown(host, .Some(key)) is .Some(b) { .Some(b.block) } else { .None }
+    key
+}
+
+pub fn Calls.read_again(mut c: Calls, key: wire.SessionKey) needs { Io } fails { Wrong } {
+    c.connect()?
+    let view = try c.links[0].session(key)
+    c.seen = .Some(c.settle(move view)?)
+}
+
+/// The session that was read last.
+pub fn Calls.whole(c: Calls) -> Whole fails { Wrong } {
+    Whole { view: c.seen.clone() ?? { fail Wrong { code: "session_not_found", message: "the session has just gone" } }, shown: c.shown }
+}
+
+/// A block of it.
+pub fn Calls.block(c: Calls, id: str) -> wire.BlockView fails { Wrong } {
+    let alias = parse_block(id)?
+    for b in c.whole()?.view.blocks { if b.block.alias == alias { return b.clone() } }
+    fail missing("no block ${block_id(alias)}")
+}
+
+/// A window of it. The tab may have gone, or never have been in this session.
+pub fn Calls.tab(c: Calls, id: str) -> wire.Tab fails { Wrong } {
+    let w = c.whole()?
+    if parse_window(id) is .Some((session, tab)) && session == w.view.session.key { if w.tab(tab) is .Some(t) { return t } }
+    fail missing("no window ${id}")
+}
+
+/// The block with the keyboard in a window, or in the one that was shown last.
+pub fn Calls.focused(c: Calls, window: Option<str>) -> wire.BlockKey fails { Wrong } {
+    let w = c.whole()?
+    let t = if window is .Some(id) { c.tab(id)? } else { w.shown_tab() ?? { fail missing("the session has no windows") } }
+    w.focused(t)
+}
+
+/// The sessions of that computer itself.
+pub fn sessions(host: wire.HostView) -> Vec<wire.Session> { [line.session.clone() for line in host.sessions if line.host == host.host] }
+
+/// By its id, else by its name.
+pub fn find(host: wire.HostView, query: str) -> wire.Session fails { Wrong } {
+    let (all, said) = (sessions(host), bare(query))
+    for s in all { if s.key.text() == said { return s.clone() } }
+    for s in all { if s.name == said { return s.clone() } }
+    fail Wrong { code: "session_not_found", message: "no session ${config.escaped(query)}" }
+}
+
+pub fn Calls.status(mut c: Calls) -> std.json.Value needs { Io } fails { Wrong } {
+    let host = c.host()?
+    let all: Vec<(str, std.json.Value)> = []
+    if c.links[0].pid() is .Some(pid) { all.push(("pid", std.json.Value.from_i64(pid.to_i64()))) }
+    all.push(("instance_id", lua.text(host.server.text())))
+    all.push(("session_count", std.json.Value.from_u64(sessions(host).len())))
+    all.push(("listeners", lua.list([lua.object([
+        ("endpoint", lua.text("unix://${c.socket}")), ("addresses", lua.list([lua.text(c.socket)])), ("transport", lua.text("unix")),
+        ("admission", lua.text("peer_credentials")), ("primary", .Bool { value: true }),
+    ])])))
+    lua.object(all)
+}
+
+/// Everybody who is connected, or who shows one session.
+pub fn Calls.clients(mut c: Calls, args: std.json.Value) -> std.json.Value needs { Io } fails { Wrong } {
+    let host = c.host()?
+    let only: Option<wire.SessionKey> = if optional(args, "session_id")? is .Some(query) { .Some(find(host, query)?.key) } else { .None }
+    let all: Vec<std.json.Value> = []
+    for one in host.clients {
+        if only is .Some(_) && one.session != only { continue }
+        let line: Vec<(str, std.json.Value)> = [("client_id", lua.text(client_id(one.client.id))), ("info", lua.object([("name", lua.text(one.client.name))])), ("connection_state", lua.text("connected"))]
+        if one.session is .Some(s) { line.push(("session_id", lua.text(session_id(s)))) }
+        all.push(lua.object(line))
+    }
+    lua.object([("clients", lua.list(all))])
+}
+
+pub fn Calls.list(mut c: Calls) -> std.json.Value needs { Io } fails { Wrong } {
+    lua.object([("sessions", lua.list([lua.object([("session_id", lua.text(session_id(s.key))), ("label", lua.text(s.name))]) for s in sessions(c.host()?)]))])
+}
+
+/// Whoever shows a session attaches to it. A script has nothing to show, so it gets the view.
+pub fn Calls.attach(mut c: Calls, args: std.json.Value) -> std.json.Value needs { Io } fails { Wrong } {
+    let _ = c.watch(args)?
+    lua.object([("client_id", lua.text(client_id(c.links[0].hello().client))), ("view", c.whole()?.json())])
+}
+
+pub fn Calls.describe(mut c: Calls, args: std.json.Value) -> std.json.Value needs { Io } fails { Wrong } {
+    let _ = c.watch(args)?
+    let b = c.block(required(args, "block_id")?)?
+    lua.object([("block", c.whole()?.listed(b))])
+}

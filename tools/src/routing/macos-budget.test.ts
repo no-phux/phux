@@ -19,6 +19,8 @@ const MACOS_BUDGET = [
   "blood.yml cli-mac → build-cli.yml mac on xcode-27 | push branches main, workflow_dispatch",
   // After the one above, when it has given its Mac back.
   "blood.yml cli-mac → build-cli.yml mac-upgrade on xcode-27 | push branches main, workflow_dispatch",
+  // Only when something of the edge has changed since the last one on main.
+  "blood.yml cli-mac → build-edge.yml mac on xcode-27 | push branches main, workflow_dispatch",
   // Only when something in the desktop app has changed since the last one.
   "blood.yml desk → desk-build.yml mac on macos-26 | push branches main, workflow_dispatch",
   // Its two halves, when both builds have given their Macs back.
@@ -27,6 +29,8 @@ const MACOS_BUDGET = [
   // Instead of the two above, for a change of the app alone.
   "blood.yml desk-quick → desk-proof.yml mac on macos-26 | push branches main, workflow_dispatch",
   "blood.yml desk-quick → desk-proof.yml mac on macos-26 | push branches main, workflow_dispatch",
+  // A few minutes, and only when the server in Blood has changed.
+  "blood.yml rest → blood-rest.yml server-mac on macos-26 | push branches main, workflow_dispatch",
   // Only when Blood's newest commit has passed and is another than the pinned one.
   "blood.yml tip → blood-tip.yml compilers on xcode-27 | push branches main, workflow_dispatch",
   "claude-talk-release.yml build macos-arm64 on macos-26 | push tags claude-talk-v*",
@@ -36,8 +40,12 @@ const MACOS_BUDGET = [
   "nix-package.yml build on macos-26 | pull_request, push branches main, schedule 0 */6 * * *, workflow_dispatch",
   // The second schedule builds only when GitHub dropped the first: still one build in four hours.
   "next.yml cli → build-cli.yml mac on xcode-27 | schedule 17 */4 * * * 57 */4 * * *, workflow_dispatch",
-  // Skipped but for the blood channel, in both callers.
+  // Skipped for next.
   "next.yml cli → build-cli.yml mac-upgrade on xcode-27 | schedule 17 */4 * * * 57 */4 * * *, workflow_dispatch",
+  // As in the push before, whose edge these take.
+  "next.yml cli → build-edge.yml mac on xcode-27 | schedule 17 */4 * * * 57 */4 * * *, workflow_dispatch",
+  "release.yml cli-build → build-edge.yml mac on xcode-27 | schedule 5 15 * * *, workflow_dispatch, workflow_run ci blood rune-macos",
+  "release-rehearsal.yml cli-build → build-edge.yml mac on xcode-27 | push branches main, workflow_dispatch",
   // By hand, one at a time.
   "phone-proof.yml app on macos-26 | workflow_dispatch",
   "phone-proof.yml library on macos-26 | workflow_dispatch",
@@ -52,6 +60,8 @@ const MACOS_BUDGET = [
   "release-rehearsal.yml install → release-install.yml install aarch64-apple-darwin on macos-26 | push branches main, workflow_dispatch",
   "rune-macos.yml build → rune-build.yml ios-native (ios-native-simulator) on macos-26 | push branches main, workflow_dispatch",
   "rune-macos.yml build → rune-build.yml ios-qualify on macos-26 | push branches main, workflow_dispatch",
+  // By hand, before phux in Blood takes the place of the Rust one.
+  "soak.yml switch → switch.yml mac (aarch64-apple-darwin) on macos-26 | schedule 17 6 * * *, workflow_dispatch",
 ];
 
 test("macOS jobs stay on the budget", () => {
@@ -137,8 +147,8 @@ test("the budget counts shards on fixed and matrix-selected Apple runners", () =
 test("each caller shard schedules the reusable workflow's Apple legs", () => {
   const strategy = { matrix: { shard: [1, 2, 3], exclude: [{ shard: 2 }] } };
   const legs = calledApple("build-cli.yml", { strategy });
-  // The build and the upgrade after it, for each of the caller's two shards.
-  expect(legs.map((leg) => leg.runsOn)).toEqual(["xcode-27", "xcode-27", "xcode-27", "xcode-27"]);
+  // The build, its edge and the upgrade after it, for each of the caller's two shards.
+  expect(legs.map((leg) => leg.runsOn)).toEqual(Array.from({ length: 6 }, () => "xcode-27"));
   expect(calledApple("rune-build.yml", { strategy, with: { hosts: "linux" } })).toEqual([]);
 });
 

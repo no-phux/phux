@@ -1,0 +1,66 @@
+/// The lines that the edge's own tests read too, and what this server makes of them.
+namespace phuxd
+
+@derive(std.Json)
+priv struct Example { to: str, then: str, why: str, line: str }
+
+/// From wherever in the repo the tests run. `to` is the side that reads them.
+priv fn examples(file: str) -> Vec<Example> needs { std.sys.Fs } fails { Misread } {
+    for up in ["", "../", "../../", "../../../"] {
+        let text = std.sys.Fs.read_text("${up}crates/phux-edge/words/$file.jsonl") ?? { continue }
+        let all: Vec<Example> = []
+        for line in text.split("\n") { if !line.is_empty() { all.push(std.json.decode<Example>(line) ?? { fail Misread { why: "the example is no JSON: $line" } }) } }
+        return all
+    }
+    fail Misread { why: "there are no examples above here" }
+}
+
+/// What becomes of a line: it is taken, one person is refused, or the edge ends.
+priv fn then(line: str) -> str {
+    match try EdgeWord.of(std.bytes.of_str(line)) {
+        .Err(_) => "ends",
+        .Ok(.Comes { who, .. }) => if who is .Ok(_) { "taken" } else { "refused" },
+        .Ok(_) => "taken",
+    }
+}
+
+test "each line of the edge is read as the edge means it" {
+    provide { std.sys.Host } {
+        let all = [one.clone() for one in examples("to-server")?]
+        assert all.len() > 50
+        for one in all { std.test.assert_eq(one.line, then(one.line), one.then) }
+    }
+}
+
+test "the edge reads each line that this server says" {
+    provide { std.sys.Host } {
+        let all = [one.clone() for one in examples("to-edge")? if one.then == "taken"]
+        let key = wire.BlockKey.from_text("aebagbafaydqqcikbmga2dqpca")?
+        let host = wire.HostKey.from_text("aebagbafaydqqcikbmga2dqpca")?
+        let grant = "{\"gateway\":\"https://push.example/v1/push\",\"grant\":\"0123456789abcdef\",\"host\":\"mini\"}"
+        let to = client.To { request_id: 1, computer: "box" }
+        let said: Vec<str> = [ToEdge.Server.line().replace(VERSION, "BUILD"), ToEdge.Hold(true).line(), ToEdge.Hold(false).line(), ToEdge.Watch(true).line(), ToEdge.Watch(false).line(), ToEdge.Ends("restarting").line(), ToEdge.Ends("stopping").line(), ToEdge.Asks(3, .Listeners).line(), ToEdge.Asks(3, .Computers).line(), ToEdge.Asks(4, .Config).line(), ToEdge.Asks(6, .Everybody).line(), ToEdge.Asks(5, .Door { ports: .Some((50000, 50001)), linger_secs: 600 }).line(), ToEdge.Asks(5, .Door { ports: .None, linger_secs: 0 }).line(), ToEdge.Asks(9, .Grant(grant.clone())).line(), ToEdge.Asks(9, .Grant("1")).line(), ToEdge.Push { to: grant, counts: Counts { waiting: 2, working: 1 } }.line(), ToEdge.LinksEnd(key).line(), ToEdge.Blocks { host, there: .Some([key]) }.line(), ToEdge.Blocks { host, there: .Some([]) }.line(), ToEdge.Blocks { host, there: .None }.line()]
+        let carried: Vec<(Option<u64>, Option<Vec<str>>, str)> = [(.Some(7), .Some(["observe@global"]), "\0\0\0"), (.None, .None, ""), (.Some(7), .Some([]), "\0\0\0")]
+        for (guest, within, had) in carried { said.push(carry_words(9, 4, guest, to, within, std.bytes.of_str(had)) ?? "") }
+        for line in said { assert all.any({ one => one.line == line }) }
+        // And no kind of them is left out here.
+        assert said.len() == all.len()
+    }
+}
+
+priv fn keys(n: u64) -> Vec<wire.BlockKey> { [wire.BlockKey { hi: 7, lo } for lo in 0..n] }
+
+priv fn said(n: u64) -> u64 { ToEdge.Blocks { host: wire.HostKey { hi: 1, lo: 2 }, there: .Some(keys(n)) }.line().len() }
+
+test "the edge hears of every block or of none, as its longest line allows" {
+    let host = wire.HostKey { hi: 1, lo: 2 }
+    let each = said(2) - said(1)
+    // Its end is a byte of the line too.
+    let most = 1 + (LONGEST_WORDS - 1 - said(1)) / each
+    assert said(most) + 1 <= LONGEST_WORDS && said(most + 1) + 1 > LONGEST_WORDS
+    assert blocks_words(host, keys(5000)) is .Blocks { there: .Some(_), .. }
+    assert blocks_words(host, keys(most)) is .Blocks { there: .Some(_), .. }
+    let more = blocks_words(host, keys(most + 1))
+    assert more is .Blocks { there: .None, .. }
+    assert more.line().contains("\"there\":null")
+}

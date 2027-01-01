@@ -1,0 +1,84 @@
+/// Which recipes were approved on this computer. The same bytes in another repository are not approved, because a
+/// recipe may run programs of its repository. What can not be read approves nothing.
+namespace phux.project
+
+priv const STORE: str = "trusted-projects.toml"
+priv const LOCK: str = "trusted-projects.lock"
+priv const SCHEMA: u32 = 1
+priv const MOST_STORE_BYTES: u64 = 4194304
+
+/// `identity` is the git folder of the repository, and `recipe` the path in the checkout.
+@derive(config.Setting)
+pub struct Approval { pub identity: str, pub recipe: str, pub sha256: str }
+
+@derive(config.Setting)
+priv struct Store { schema: u32, recipes: Vec<Approval> = [] }
+
+priv fn Approval.is_for(a: Approval, b: Approval) -> bool { a.identity == b.identity && a.recipe == b.recipe }
+
+pub fn is_approved(a: Approval) -> bool needs { phux.Io } fails { phux.repo.Unfit } {
+    store(std.path.join(place.state_dir(), STORE))?.recipes.any({ had => had.is_for(a) && had.sha256 == a.sha256 })
+}
+
+/// Whether any bytes of it were.
+pub fn is_known(a: Approval) -> bool needs { phux.Io } fails { phux.repo.Unfit } {
+    store(std.path.join(place.state_dir(), STORE))?.recipes.any({ had => had.is_for(a) })
+}
+
+/// These bytes, and no longer those that were approved before.
+pub fn approve(a: Approval) needs { phux.Io } fails { phux.repo.Unfit } { let _ = changed(a, true)? }
+
+/// Whether there was an approval.
+pub fn withdraw(a: Approval) -> bool needs { phux.Io } fails { phux.repo.Unfit } { changed(a, false)? }
+
+priv fn changed(a: Approval, is_approved: bool) -> bool needs { phux.Io } fails { phux.repo.Unfit } {
+    let dir = place.state_dir()
+    let (path, lock) = (std.path.join(dir, STORE), std.path.join(dir, LOCK))
+    if place.guard.forbidden(path) is .Some(why) { fail no(why) }
+    std.sys.Fs.make_dir_all(dir) catch { e => fail no("could not create ${dir}: ${config.io_reason(e)}") }
+    let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(lock), .ReadWriteCreateNoFollow, 0o600) catch { e => fail no("could not open ${lock}: ${config.io_reason(e)}") }
+    defer std.sys.Fs.close_quiet(move fd)
+    std.sys.Fs.lock(fd, .Exclusive) catch { e => fail no("could not lock ${lock}: ${config.io_reason(e)}") }
+    let s = store(path)?
+    let rest: Vec<Approval> = [had.clone() for had in s.recipes if !had.is_for(a)]
+    if !is_approved && rest.len() == s.recipes.len() { return false }
+    if is_approved { rest.push(a.clone()) }
+    plugin.write_whole(path, in_toml(rest)) catch { e => fail no(e.text()) }
+    true
+}
+
+pub fn in_toml(all: Vec<Approval>) -> str {
+    let recipes: Vec<toml.Value> = [.Table([pair("identity", a.identity), pair("recipe", a.recipe), pair("sha256", a.sha256)]) for a in all]
+    config.toml_page(.Table([toml.Entry { key: "schema", value: .Int(SCHEMA.to_i64()) }, toml.Entry { key: "recipes", value: .Array(recipes) }]))
+}
+
+priv fn pair(key: str, value: str) -> toml.Entry { toml.Entry { key: key.clone(), value: .Str(value.clone()) } }
+
+priv fn store(path: str) -> Store needs { phux.Io } fails { phux.repo.Unfit } {
+    // No link is followed: it could lead to a list that somebody else writes.
+    let is = match try std.sys.Fs.lstat(path) { .Ok(s) => s, .Err(e) => if e.kind is .NotFound { return Store { schema: SCHEMA } } else { fail no("could not read trust store ${path}: ${config.io_reason(e)}") } }
+    if is.kind is .Symlink { fail no("could not read trust store ${path}: it is a symbolic link") }
+    if !(is.kind is .File) || is.len > MOST_STORE_BYTES { fail no("trust store ${path} is not a regular file under ${MOST_STORE_BYTES} bytes") }
+    let text = std.sys.Fs.read_text(path) catch { _ => fail no("could not read trust store ${path}") }
+    store_in(text) catch { e => fail no("trust store ${path} ${e.why}") }
+}
+
+pub fn store_in(text: str) -> Store fails { phux.repo.Unfit } {
+    let value = strictly(text, config.Setting.shape<Store>()) catch { e => fail no("is malformed: ${e.why}") }
+    let s = config.Setting.read<Store>(value)
+    if s.schema != SCHEMA { fail no("has schema ${s.schema}; this phux reads ${SCHEMA}") }
+    s
+}
+
+/// A table in which nothing stands that is not known, or why not.
+pub fn strictly(text: str, shape: config.Shape) -> toml.Value fails { phux.repo.Unfit } {
+    let value = config.parse(text, "") catch { e => fail no("line ${e.line}, column ${e.col}: ${e.message}") }
+    fits(value, shape)?
+    value
+}
+
+pub fn fits(value: toml.Value, shape: config.Shape) fails { phux.repo.Unfit } {
+    let .Some(wrong) = config.first_misfit(value, shape, []) else { return }
+    let key = config.path_text(wrong.path)
+    fail no(if key.is_empty() { wrong.message.clone() } else { "${key}: ${wrong.message}" })
+}

@@ -1,0 +1,168 @@
+/// `phux migrate`: phux reads the settings of other programs and decides every line, and the person's own agent writes,
+/// checks and reloads, in a pane beside them. Nothing here changes the settings of phux.
+namespace phux.migrate
+
+/// Have your coding agent bring your terminal keys into phux
+///
+/// Reads your tmux, zellij, Ghostty, herdr and Rex configs, translates every key binding it can into phux config lines,
+/// and starts your agent (claude, codex or opencode) with a prompt to write, check and reload them and report what
+/// migrated. Inside a phux pane the agent opens in a split; elsewhere in a new session named `migrate`. `--print`
+/// prints the prompt instead.
+@derive(phux.Verb)
+@phux.Verb(name: "migrate", heading: "Maintain", order: 123, examples: "phux migrate\nphux migrate --print\nphux migrate --agent codex --source tmux")
+pub struct Migrate {
+    /// The agent to start. Default: the one installed, or ask when there are several.
+    @phux.Verb(flag: "--agent", value: "AGENT")
+    pub agent: Option<Agent>,
+    /// Print the prompt and exit; start nothing.
+    @phux.Verb(flag: "--print")
+    pub print: bool,
+    /// Read only this source (repeatable). Default: every source found.
+    @phux.Verb(flag: "--source", value: "SOURCE")
+    pub source: Vec<Program>,
+    /// The phux prefix to use, such as tmux's `C-b`. Default: ask when tmux's prefix differs from phux's; without a terminal,
+    /// keep phux's.
+    @phux.Verb(flag: "--prefix", value: "CHORD")
+    pub prefix: Option<str>,
+    /// Mirror tmux as closely as phux allows: write its unbinds, and take its prefix unless `--prefix` says otherwise.
+    /// Default: ask.
+    @phux.Verb(flag: "--advanced")
+    pub advanced: bool,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Migration>,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Migration {
+    pub schema_version: u32 = 1,
+    pub sources: Vec<SourceRow>,
+    /// The one that was started, or would be.
+    pub agent: Option<str>,
+    pub config_path: str,
+    pub theme: Option<str>,
+    pub launched: Option<Launched>,
+    pub prompt_bytes: u64,
+    pub prefix: PrefixRow,
+    pub mode: str,
+    /// With `--print`.
+    @std.Json(omit_empty: true)
+    pub prompt: Option<str> = .None,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct SourceRow { pub name: str, pub files: Vec<str>, pub found: Counted }
+
+@derive(Copy, std.Json, std.JsonSchema)
+pub struct Counted { pub bindings: u64, pub unbindings: u64, pub settings: u64 }
+
+@derive(std.Json, std.JsonSchema)
+pub struct PrefixRow { pub chosen: str, pub tmux: Option<str>, pub phux: str }
+
+/// Where the agent runs. In a new session when it was not opened beside anything.
+@derive(std.Json, std.JsonSchema)
+pub struct Launched {
+    @std.Json(omit_empty: true)
+    pub session: Option<str> = .None,
+    pub pane: str,
+}
+
+pub fn run(c: Migrate, mut out: phux.Out) -> u8 needs { phux.Shows } fails { phux.Refusal } {
+    let path = config.config_path()
+    let home = std.sys.Env.var_non_empty("HOME") ?? ""
+    let config_home = std.sys.Env.var_non_empty("XDG_CONFIG_HOME") ?? std.path.join(home, ".config")
+    if c.prefix is .Some(chord) { config.parse_chord(chord) catch { e => fail phux.refused("usage_error", "--prefix ${chord}: ${e.why}", "spell it as a phux key, such as C-b", 2) } }
+    let shipped = config.load_text("", path, config.Limits {}) catch { e => fail phux.failed(e.text()) }
+    let s = Setting { home, shipped, theme: theme_of(path), choice: Choice { prefix: c.prefix.clone(), advanced: c.advanced } }
+    let sources = found(s, config_home, c.source)
+    if s.settles(sources, mut out, !c.print && !out.json) { sources = found(s, config_home, c.source) }
+
+    let here = installed()
+    let row = s.row(sources, path)
+    if sources.is_empty() {
+        if out.json { out.answer(row) } else if c.print { out.say(.Info, NOTHING) } else { out.line(NOTHING) }
+        return 0
+    }
+    let now = std.sys.Clock.wall()
+    let day = std.time.utc(std.time.Timestamp { ns: now.ns + (std.sys.Clock.zone_offset(now) ?? 0) * 1_000_000_000 })
+    let around = Around { phux: phux.shell_quoted(std.sys.Process.self_path() ?? "phux"), config: path.clone(), date: std.time.format_civil(day, "%Y-%m-%d") }
+    let text = prompt(s, sources, around)
+    row.prompt_bytes = text.len()
+    if c.print {
+        if !out.json { out.write(text); return 0 }
+        row.agent = if c.agent is .Some(a) { .Some(a.id()) } else if here.len() == 1 { .Some(here[0].0.id()) } else { .None }
+        row.prompt = .Some(text)
+        out.answer(row)
+        return 0
+    }
+    let (agent, program) = chosen(c.agent, here, mut out)?
+    let dir = place.folder(path)
+    std.sys.Fs.make_dir_all(dir) catch { e => fail phux.refused("io", "cannot create ${dir}: ${phux.line.in_words(e)}", "check the permissions of your config directory", 1) }
+    match launch([program, if agent is .Opencode { "--prompt" } else { "--" }, text], dir, mut out)? {
+        .Left(code) => code,
+        .Opened(launched) => {
+            row.agent = .Some(agent.id())
+            row.launched = .Some(launched)
+            if out.json { out.answer(row) }
+            0
+        },
+    }
+}
+
+priv const NOTHING: str = "Nothing to migrate: no tmux, zellij, Ghostty, herdr or Rex config found."
+
+/// The theme that the settings of phux choose. Settings that can't be read choose none.
+priv fn theme_of(path: str) -> Option<str> needs { phux.Io } {
+    let .Ok(l) = try phux.cfg.loaded() else { return .None }
+    let said = l.config.theme.rest
+    if said.get("file") is .Some(file) { .Some(file.clone()) } else if said.get("name") is .Some(name) { .Some(name.clone()) } else { .None }
+}
+
+priv fn Setting.row(s: Setting, sources: Vec<Source>, path: str) -> Migration {
+    let rows: Vec<SourceRow> = []
+    for one in sources {
+        let (bindings, unbindings, settings) = one.found()
+        rows.push(SourceRow { name: one.program.id(), files: one.files.clone(), found: Counted { bindings, unbindings, settings } })
+    }
+    Migration {
+        sources: rows, agent: .None, config_path: path.clone(), theme: s.theme.clone(), launched: .None, prompt_bytes: 0,
+        prefix: PrefixRow { chosen: s.prefix(), tmux: of_tmux(sources), phux: s.shipped.config.keybindings.prefix.clone() },
+        mode: if s.choice.advanced { "advanced" } else { "beginner" },
+    }
+}
+
+priv fn of_tmux(sources: Vec<Source>) -> Option<str> {
+    for one in sources { if one.program is .Tmux { return one.prefix.clone() } }
+    .None
+}
+
+/// Settles what the words left open, which is all about tmux. Whether that changed anything.
+priv fn Setting.settles(mut s: Setting, sources: Vec<Source>, mut out: phux.Out, may_ask: bool) -> bool needs { phux.Io } {
+    let .Some(theirs) = of_tmux(sources) else { return false }
+    let before = s.choice.clone()
+    if may_ask && out.asks { s.asks_for(theirs) } else if s.choice.advanced && s.choice.prefix is .None { s.choice.prefix = .Some(theirs) }
+    s.choice.prefix != before.prefix || s.choice.advanced != before.advanced
+}
+
+priv fn Setting.asks_for(mut s: Setting, theirs: str) needs { phux.Io } {
+    if !s.choice.advanced {
+        let ways: Vec<str> = ["beginner: keep phux's defaults where they already do what you wanted", "advanced: mirror tmux as closely as phux allows"]
+        s.choice.advanced = picked("How closely should phux follow your tmux setup?", ways, 0) == 1
+    }
+    let own = s.shipped.config.keybindings.prefix.clone()
+    if s.choice.prefix is .Some(_) || same_key(theirs, own) { return }
+    let question = "tmux's prefix is ${theirs}; phux's is ${own}. Which prefix should phux use?"
+    if picked(question, ["keep phux's ${own}", "use tmux's ${theirs}"], if s.choice.advanced { 1 } else { 0 }) == 1 { s.choice.prefix = .Some(theirs.clone()) }
+}
+
+/// One of `choices`, by its number. Anything else takes `usual`.
+priv fn picked(question: str, choices: Vec<str>, usual: u64) -> u64 needs { phux.Io } {
+    let said = std.num.parse_u64(offered(question, choices, usual)) ?? 0
+    if said >= 1 && said <= choices.len() { said - 1 } else { usual }
+}
+
+priv fn offered(question: str, choices: Vec<str>, usual: u64) -> str needs { phux.Io } {
+    let text = "${question}\n"
+    for i in 0..choices.len() { text.push("  ${i + 1}) ${choices[i]}\n") }
+    std.sys.Stdio.write_err_bytes("${text}Choose [${usual + 1}]: ") ?? {}
+    phux.answer().trim().clone()
+}

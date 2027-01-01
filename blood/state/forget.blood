@@ -1,0 +1,127 @@
+/// What must not be known any more: the name of what is private now, and ids that nothing needs.
+namespace state
+
+/// How long after its block left a creator's id may be forgotten: 90 days.
+priv const FORGET_IDS_AFTER_MS: u64 = 90 * 24 * 60 * 60 * 1000
+
+pub fn Work.forget_ids(mut w: Work, at_most: u32) {
+    let old: Vec<(u64, ExternalName)> = []
+    for key in w.m.externals.keys_cloned() {
+        let .Some(id) = w.m.externals.get_cloned(key) else { continue }
+        let .Some(left) = id.left else { continue }
+        if left.n.saturating_add(FORGET_IDS_AFTER_MS) > w.given.now.n { continue }
+        if id.closed is .Some(_) || id.unshared || id.given || id.reach == Option.Some(wire.Reach.OwnerOnly) { continue }
+        if w.m.blocks.contains(id.block) || !w.m.stops_of(id.block).is_empty() || w.m.is_in_a_receipt(id.block) { continue }
+        old.push((left.n, key.clone()))
+    }
+    old.sort()
+    for i in 0..std.num.min(old.len(), at_most.to_u64()) { w.drop_external(old[i].1) }
+}
+
+pub fn Model.is_in_a_receipt(m: Model, block: wire.BlockKey) -> bool {
+    let found = false
+    m.receipts.for_each { _k, one => if !found && names_block(one, block) { found = true } }
+    found
+}
+
+priv fn role_names(role: Option<wire.Role>, key: wire.BlockKey) -> bool {
+    if role is .Some(.One(who)) { if who.party is .Block(block) { return block.block == key } }
+    false
+}
+
+/// Whether a receipt may say what a block is called.
+priv fn names_block(receipt: store.Receipt, key: wire.BlockKey) -> bool {
+    for made in receipt.reply.blocks { if made.block == key { return true } }
+    if receipt.op is .BlockRename(op) { if op.block == key { return true } }
+    if receipt.op is .SetActsFor(op) { if role_names(.Some(op.acts_for.clone()), key) { return true } }
+    for new in new_blocks(receipt.op) { if role_names(new.acts_for, key) { return true } }
+    if receipt.undo is .Some(undo) { for change in undo.changes { if change is .Block(b) { if b.key == key && b.name is .Some(_) { return true } } } }
+    false
+}
+
+priv fn without_label(move role: wire.Role, key: wire.BlockKey) -> wire.Role {
+    if role is .One(who) { if role_names(.Some(role.clone()), key) { return .One(wire.Claim { label: .None, ..who.clone() }) } }
+    role
+}
+
+/// A block that a receipt asked for, without the name that `key` had.
+priv fn nameless(new: wire.NewBlock, made: Option<wire.BlockKey>, key: wire.BlockKey) -> wire.NewBlock {
+    let new = new.clone()
+    if made == Option.Some(key) { new.name = .None }
+    if new.acts_for is .Some(role) { new.acts_for = .Some(without_label(role.clone(), key)) }
+    new
+}
+
+priv fn nameless_in(node: wire.LayoutNodeNewStack, made: Vec<store.NewBlock>, mut at: u64, key: wire.BlockKey) -> wire.LayoutNodeNewStack {
+    match node {
+        .Leaf(stack) => {
+            let blocks: Vec<wire.NewBlock> = []
+            for new in stack.blocks {
+                blocks.push(nameless(new, if at < made.len() { .Some(made[at].block) } else { .None }, key))
+                at += 1
+            }
+            .Leaf(wire.NewStack { blocks, ..stack.clone() })
+        },
+        .Split(s) => {
+            let first = nameless_in(s.first, made, mut at, key)
+            let second = nameless_in(s.second, made, mut at, key)
+            .Split(wire.SplitNewStack { first, second, ..s.clone() })
+        },
+    }
+}
+
+priv fn nameless_tabs(tabs: Vec<wire.NewTab>, made: Vec<store.NewBlock>, key: wire.BlockKey) -> Vec<wire.NewTab> {
+    let at: u64 = 0
+    let out: Vec<wire.NewTab> = []
+    for tab in tabs { out.push(wire.NewTab { layout: nameless_in(tab.layout, made, mut at, key), ..tab.clone() }) }
+    out
+}
+
+priv fn forgetful(receipt: store.Receipt, key: wire.BlockKey) -> store.Receipt {
+    let out = receipt.clone()
+    let made = receipt.reply.blocks.clone()
+    out.op = match receipt.op {
+        .Open(op) => .Open(wire.OpOpen { block: nameless(op.block, if made.is_empty() { .None } else { .Some(made[0].block) }, key), ..op.clone() }),
+        .SetActsFor(op) => .SetActsFor(wire.OpSetActsFor { acts_for: without_label(op.acts_for.clone(), key), ..op.clone() }),
+        .TabOpen(op) => { let all = nameless_tabs([op.tab.clone()], made, key); .TabOpen(wire.OpTabOpen { tab: all[0].clone(), ..op.clone() }) },
+        .SessionCreate(op) => .SessionCreate(wire.OpSessionCreate { tabs: nameless_tabs(op.tabs, made, key), ..op.clone() }),
+        .SessionEnsure(op) => .SessionEnsure(wire.OpSessionEnsure { tabs: nameless_tabs(op.tabs, made, key), ..op.clone() }),
+        .BlockRename(op) => if op.block != key { .BlockRename(op.clone()) } else {
+            let apart: Option<wire.Apart> = if op.apart is .Some(a) { .Some(wire.Apart { had: .None, ..a.clone() }) } else { .None }
+            .BlockRename(wire.OpBlockRename { name: .None, apart, ..op.clone() })
+        },
+        _ => receipt.op.clone(),
+    }
+    if receipt.undo is .Some(undo) {
+        let changes: Vec<store.Change> = []
+        for change in undo.changes {
+            if change is .Block(b) { if b.key == key { changes.push(.Block(store.BlockChange { name: .None, ..b.clone() })); continue } }
+            changes.push(change.clone())
+        }
+        out.undo = .Some(store.Undo { changes })
+    }
+    out
+}
+
+/// Takes a block's name out of everything that still says it.
+pub fn Work.forget_name(mut w: Work, key: wire.BlockKey) {
+    for id in w.m.receipts.keys_cloned() {
+        let .Some(receipt) = w.m.receipts.get_cloned(id) else { continue }
+        if !names_block(receipt, key) { continue }
+        let changed = forgetful(receipt, key)
+        if changed != receipt { w.beside.push(.PutReceipt(changed)) }
+    }
+    for id in w.m.blocks.keys_cloned() {
+        let .Some(block) = w.m.blocks.get_cloned(id) else { continue }
+        let changed = block.clone()
+        if is_party(block.started_by, key) { changed.started_by.label = .None }
+        if block.acts_for is .Known(.One(who)) { if is_party(who, key) { changed.acts_for = .Known(.One(wire.Attribution { label: .None, ..who.clone() })) } }
+        if changed != block { w.put_block(changed) }
+    }
+    for id in w.m.closes.keys_cloned() {
+        let .Some(close) = w.m.closes.get_cloned(id) else { continue }
+        if is_party(close.by, key) { let close = close.clone(); close.by.label = .None; w.put_close(close) }
+    }
+}
+
+priv fn is_party(who: wire.Attribution, key: wire.BlockKey) -> bool { if who.party is .Known(.Block(block)) { block.block == key } else { false } }

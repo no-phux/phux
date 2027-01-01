@@ -1,0 +1,85 @@
+/// What terminals want to know of the computer.
+namespace phuxd
+
+priv const EARLY: agents.Now = agents.Now { at: wire.Stamp { n: 0 }, ns: 0 }
+
+priv fn shell(n: u64, folder: str) -> Shell {
+    Shell { n, block: wire.BlockKey { hi: 1, lo: n }, run: wire.RunId { n }, generation: wire.CreatorGeneration { n: 1 }, size: terminal.UNSEEN, folder: .Some(folder.clone()), branch_is: .Wanted, leaves: Leaves.of(Saved {}, ""), seat: agents.Seat.new(agents.Pace {}, EARLY) }
+}
+
+priv fn on_branch(name: str) -> Result<machine.Said, machine.Unsaid> { .Ok(machine.Said { format: "branch", bytes: std.bytes.of_str(name).clone() }) }
+
+pub fn with_shells(does: (mut Shells) -> ()) needs { Shelled, std.sys.Env, std.sys.Poll } fails { std.sys.IoError } {
+    let poll = std.sys.Poll.open()?
+    let (env, notes): (std.sys.EnvMap, Vec<str>) = (std.sys.Env.snapshot(), [])
+    let s = Shells.new(0, terminal.Settings { env: env.clone(), shell: "/bin/sh" }, EARLY, book_from(env, mut notes))
+    does(mut s)
+    (move s).close(mut poll)
+    std.sys.Poll.close(mut poll)?
+}
+
+priv fn folders(all: Vec<(For, machine.Look)>) -> Vec<str> { [if one.1 is .Branch(folder) { folder.clone() } else { "?" } for one in all] }
+
+test "a few branches are read at once, and one that changed meanwhile again" {
+    provide { std.sys.Host, std.os.Libc, terminal.Sys, Bsd } {
+        with_shells({ s =>
+            for n in 1..7 { s.all.push(shell(n, "/$n")) }
+            assert folders(s.looks()) == ["/1", "/2", "/3", "/4"] && s.looks().is_empty()
+            s.all[0].branch_is = s.all[0].branch_is.again()
+            s.all[0].folder = .Some("/other")
+            s.found(.Branch(1), on_branch("old"))
+            assert folders(s.looks()) == ["/other"]
+            s.found(.Branch(1), on_branch("new"))
+            s.found(.Branch(2), on_branch(""))
+            assert s.all[0].seat.branch() == Option.Some("new") && s.all[1].seat.branch() is .None
+            // Who has the terminal now says nothing of it, and the next process is told.
+            s.all[0].seat.is_there(agents.Occupant { foreground: "vim" })
+            assert s.all[0].seat.branch() == Option.Some("new")
+            assert s.all[0].seat.written().any({ one => one.0 == "detail" && one.1.contains("\"branch\":\"new\"") })
+            // One that is gone and hangs on its disk keeps its place.
+            s.all[2].is_over = true
+            s.keep_only({ _, _ => false })
+            assert s.all.len() == 5 && folders(s.looks()) == ["/5", "/6"] && s.looks().is_empty()
+            s.all[0].branch_is = .Wanted
+            assert s.looks().is_empty()
+            s.found(.Branch(3), on_branch("late"))
+            assert s.looks().len() == 1
+        })?
+    }
+}
+
+test "who asks for ports is told once they are found, and by no second answer" {
+    provide { std.sys.Host, std.os.Libc, terminal.Sys, Bsd } {
+        with_shells({ s =>
+            s.all.push(shell(1, "/"))
+            s.all[0].branch_is = .Known
+            let (generation, block, run, call) = (s.all[0].generation, s.all[0].block, s.all[0].run, agents.Call { method: PORTS, args: json_of("{}") })
+            for request in 1..6 { s.answer(request.to_u32(), generation, .Some(block), .Some(run), call, 0) }
+            let said = s.take_says()
+            assert s.looks().len() == 4 && said.len() == 1
+            s.found(.Method(2), .Ok(machine.said_ports([])))
+            s.found(.Method(2), .Ok(machine.said_ports([])))
+            s.found(.Method(3), .Err(machine.unsaid("no")))
+            let said = s.take_says()
+            assert said.len() == 2
+            let .MethodResult(one) = said[0] else { assert false; return }
+            assert one.request_id == 2 && one.result.format == machine.PORTS
+            s.answer(7, generation, .Some(block), .Some(run), call, 0)
+            assert s.take_says().is_empty() && s.looks().len() == 1
+        })?
+    }
+}
+
+test "a size gives who looks one picture, as each may ask for the next size" {
+    provide { std.sys.Host, std.os.Libc, terminal.Sys, Bsd } {
+        with_shells({ s =>
+            let n = s.ts.start(terminal.Command { argv: ["/bin/cat"], env: std.sys.EnvMap.empty(), folders: ["/"] }, terminal.UNSEEN, 0) ?? { assert false; return }
+            s.all.push(shell(n, "/"))
+            s.all[0].is_watched = true
+            s.resize(0, wire.Size { width: 91, height: 17, unit: .Known(.Cells) })
+            s.resize(0, wire.Size { width: 91, height: 17, unit: .Known(.Cells) })
+            let sizes = [c.size.clone() for one in s.take_says() if one is .Cut(c)]
+            assert sizes == [.Some(wire.Size { width: 91, height: 17, unit: .Known(.Cells) })]
+        })?
+    }
+}

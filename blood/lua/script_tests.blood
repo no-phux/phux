@@ -1,0 +1,86 @@
+namespace lua
+
+test "programs run without a shell" {
+    provide { std.sys.Host, std.os.Libc, Library } {
+        let e = file_says(r#"
+local r = rex.exec({ "sh", "-c", "printf out; printf err >&2; exit 3" }, { stdin = "x" })
+assert(r.code == 3 and r.stdout == "out" and r.stderr == "err" and r.ok == false, r.stdout)
+local t = rex.exec({ "sleep", "5" }, { timeout = 0.1 })
+assert(t.timed_out and not t.ok and t.signal == "SIGTERM", tostring(t.signal))
+local e = rex.exec({ "env" }, { env = { REX_TEST = "1" }, clear_env = true })
+assert(e.stdout:find("REX_TEST=1"), e.stdout)
+local none, err = rex.exec({ "/nonexistent/program" })
+assert(none == nil and err)
+local h = rex.exec.start({ "cat" }, { stdin = true })
+assert(h:write("h\255\0i") and h:running())
+h:close_stdin()
+local hr = h:wait(5)
+assert(hr.stdout == "h\255\0i", hr.stdout)
+"#)?
+        assert e.error() == ""
+        assert len_of(e, "notes") == 0
+    }
+}
+
+test "a program neither blocks on what it reads nor holds up the script when it leaves others behind" {
+    provide { std.sys.Host, std.os.Libc, Library } {
+        let started = std.sys.Clock.now()
+        assert file_says(r#"
+local big = string.rep("x", 400000)
+local r = rex.exec({ "cat" }, { stdin = big, timeout = 10 })
+assert(#r.stdout == #big and r.ok, #r.stdout)
+local g = rex.exec({ "sh", "-c", "printf hi; sleep 5 &" }, { timeout = 10 })
+assert(g.ok and g.stdout == "hi", g.stdout)
+"#)?.error() == ""
+        assert std.sys.Clock.now() < started + 4 * SECOND
+    }
+}
+
+test "scripts return something and stop" {
+    provide { std.sys.Host, std.os.Libc, Library } {
+        assert script_says("return { n = 1, s = rex.session_id }", Options {})?.result() == json(r#"{"n":1,"s":"session:work"}"#)
+        assert code_of(script_says("rex.stop(4) error('not reached')", Options {})?) == 4
+        let e = script_says("error('boom', 0)", Options {})?
+        assert code_of(e) == 1 && e.error() == "boom"
+    }
+}
+
+test "a time that is none can be caught" {
+    provide { std.sys.Host, std.os.Libc, Library } {
+        let e = script_says(r#"
+assert(not pcall(rex.sleep, math.huge))
+assert(not pcall(rex.after, 1e100, print))
+assert(not pcall(rex.every, 1e-30, print))
+local result, message = rex.exec({'true'}, {timeout = math.huge})
+assert(result == nil and message:find('invalid duration'))
+return 'caught'
+"#, Options {})?
+        assert e.error() == ""
+        assert e.result() == text("caught")
+    }
+}
+
+test "a handler that fails is named, and the next one runs" {
+    provide { std.sys.Host, std.os.Libc, Library } {
+        let e = script_says(r#"
+rex.after(0, function() error('tick', 0) end)
+rex.on('block_closed', function() error('closed', 0) end)
+rex.on('block_closed', function(ctx) rex.stop(ctx.block_id == 'block:7' and 7 or 1) end)
+rex.after(1, function() rex.stop(2) end)
+"#, Options {})?
+        assert code_of(e) == 7
+        assert e.fake.logs == ["error timer: tick", "error block_closed: closed"]
+    }
+}
+
+test "timers run until they are stopped, and what a script asks of the client is done at once" {
+    provide { std.sys.Host, std.os.Libc, Library } {
+        assert code_of(script_says(r#"
+local n = 0
+local t = rex.every(0.01, function() n = n + 1 if n == 3 then rex.stop(n) end end)
+rex.after(0, function() assert(t:active()) end)
+"#, Options {})?) == 3
+        let e = script_says("rex.client.queue('pane.zoom', { x = 1 })", Options {})?
+        assert code_of(e) == 0 && e.fake.performed.len() == 1 && e.fake.performed[0].1 == json(r#"{"x":1}"#)
+    }
+}

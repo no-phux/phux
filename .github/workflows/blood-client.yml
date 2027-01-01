@@ -21,7 +21,10 @@ jobs:
         with:
           github-token: ${{ github.token }}
       - run: |
-          for part in engine client model wire server dev; do
+          # First: it fetches SQLite and Lua, which the server and the command line are built with.
+          bun tools/main.ts blood-store test .
+          # In any package of the workspace this tests all of it, so once is enough. The other two stand alone.
+          for part in server model dev; do
             (cd "blood/$part" && "$BLOOD" pkg fetch && "$BLOOD" test)
           done
           cd blood/dev && "$BLOOD" build --dev pdev.main -o "$RUNNER_TEMP/pdev"

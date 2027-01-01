@@ -1,0 +1,153 @@
+/// The parts of a `phux-plugin.toml` that the server and the clients draw or keep running.
+namespace plugin
+
+/// Something in the status bar, after what the person put there.
+@derive(config.Setting)
+pub struct Widget {
+    pub id: str,
+    pub slot: Slot = .Right,
+    pub kind: str,
+    /// What this kind takes, as a widget of `[status]` has it.
+    @config.Setting(rest: true)
+    pub options: config.Named<toml.Value> = config.Named { all: [] },
+}
+
+@derive(Copy, std.Eq, config.Setting)
+pub enum Slot { Left, Center, Right }
+
+/// A section of the sidebar with a row for each pane that has every `{token}` of `format`.
+@derive(config.Setting)
+pub struct Sidebar {
+    pub id: str,
+    pub title: str,
+    pub format: str,
+    pub rows: Option<u8> = .None,
+}
+
+pub const SIDEBAR_TOKENS: [str; 7] = ["agent", "cwd", "exit", "index", "state", "title", "window"]
+pub const MOST_SIDEBAR_ROWS: u8 = 8
+
+@derive(config.Setting)
+pub struct Theme {
+    pub name: str,
+    /// The folder of its `colors.toml`. Once the plugin is read, the whole path.
+    pub path: str,
+}
+
+/// A program that the server keeps alive for the plugin: no hook, and no pane.
+@derive(config.Setting)
+pub struct Startup {
+    pub id: str,
+    pub platforms: Option<Vec<Platform>> = .None,
+    pub command: Vec<str>,
+}
+
+/// At most so many programs in one plugin. The server starts as many of all plugins together.
+pub const MOST_STARTUP: u64 = 8
+
+/// A program that makes tiles, and what it opens.
+@derive(config.Setting)
+pub struct Creator {
+    /// The name that it registers under at the server, such as `com.example.board`. `phux.` is for what is part of
+    /// the server.
+    pub name: str,
+    pub platforms: Option<Vec<Platform>> = .None,
+    /// `phux` as the first word is the server's own program.
+    pub command: Vec<str>,
+    /// The addresses and formats that its flavors open. The first plugin that offers one gets it.
+    pub opens: Vec<Opens> = [],
+}
+
+@derive(config.Setting)
+pub struct Opens {
+    /// Which of the creator's flavors.
+    pub flavor: str,
+    /// The schemes of the addresses that it goes to, such as `https`.
+    pub schemes: Vec<str> = [],
+    /// The formats that it shows, such as `text/markdown`. An HTML page that is to have no network is
+    /// `text/html;network=none`.
+    pub formats: Vec<str> = [],
+}
+
+/// A program that reads what an agent and a person said.
+@derive(config.Setting)
+pub struct Talk {
+    /// The agent, by the name that its sessions have in phux, as `claude`.
+    pub provider: str,
+    pub platforms: Option<Vec<Platform>> = .None,
+    /// It speaks the Agent Client Protocol, version 1, on its input and output. `phux` as the first word is the
+    /// server's own program.
+    pub command: Vec<str>,
+    /// That it only reads what was said, and starts or goes on with nothing. It has to be true: the agent's terminal
+    /// has the same session open.
+    @config.Setting(key: "only_reads")
+    pub only_reads: bool,
+    /// What else it does for a person who uses phux in place of the terminal: `tell`, `stop` and `answer`.
+    pub can: Vec<str> = [],
+    /// Names of variables that it gets as the agent has them, such as the one that says where the agent keeps its
+    /// files.
+    pub env: Vec<str> = [],
+}
+
+/// Scripts that the desktop app runs with no file, network or process access, and only what is listed here.
+@derive(config.Setting)
+pub struct Ui {
+    /// The entry module: a `.js` file under the plugin root.
+    pub entry: str,
+    /// The contract version the scripts target (`MAJOR.MINOR`, such as `"0.1"`).
+    pub contract: str,
+    /// What the scripts may use: `panes.read`, `panes.focus`, `actions.run`, `storage`.
+    pub capabilities: Vec<str> = [],
+}
+
+/// The form of `[ui]` that this phux has. One with a newer second number loads, and what it adds is not there.
+pub const UI_CONTRACT: str = "0.2"
+pub const UI_CAPABILITIES: [str; 4] = ["panes.read", "panes.focus", "actions.run", "storage"]
+
+@derive(config.Setting)
+pub struct Lua {
+    pub scripts: Vec<LuaScript> = [],
+    /// What the plugin's Lua may reach. Nothing by default.
+    pub capabilities: LuaCapabilities = LuaCapabilities {},
+}
+
+@derive(config.Setting)
+pub struct LuaScript {
+    /// Names the script in `phux plugin inspect` and its log.
+    pub name: str,
+    /// The `.lua` file, relative to the plugin root.
+    pub path: str,
+    pub platforms: Option<Vec<Platform>> = .None,
+}
+
+@derive(config.Setting)
+pub struct LuaCapabilities {
+    /// Programs `rex.exec` and new panes may start, by the name or path given as the first argument; `true` for any.
+    pub exec: Grant = .Every(false),
+    /// Files and folders the Lua may read; `true` for any. `~/` is the home folder; a relative path is under the
+    /// plugin.
+    pub read: Grant = .Every(false),
+    /// Files and folders the Lua may write, create, remove, or rename; `true` for any.
+    pub write: Grant = .Every(false),
+    /// Other servers, and URLs.
+    pub network: bool = false,
+}
+
+/// `true` for every one, `false` or a list for only those.
+pub enum Grant { Every(bool), Only(Vec<str>) }
+
+impl config.Setting for Grant {
+    fn shape() -> config.Shape {
+        .Either {
+            name: "PluginLuaGrant", doc: "`true` for every one, `false` or a list for only those.",
+            of: [config.One { shape: .Switch, doc: "`true`: every one; `false`: none." }, config.One { shape: .Many { of: [.Text] }, doc: "Only these." }],
+        }
+    }
+    fn start() -> Grant { .Every(false) }
+    fn read(value: toml.Value) -> Grant {
+        if value is .Bool(on) { .Every(on) } else { .Only(config.Setting.read<Vec<str>>(value)) }
+    }
+    fn write(value: Grant) -> std.json.Value {
+        match value { .Every(on) => config.Setting.write(on), .Only(names) => config.Setting.write(names) }
+    }
+}

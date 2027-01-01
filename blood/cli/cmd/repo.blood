@@ -1,0 +1,130 @@
+/// Git's worktrees, and the sessions that were made in them.
+namespace phux.repo
+
+/// What `git` did not do, in its own words.
+pub struct Unfit { pub why: str }
+
+priv const SAYS: plugin.Room = plugin.Room { out: 67108864, err: 67108864, may_ask: true }
+
+pub fn git(dir: str, words: Vec<str>) -> str needs { phux.Io } fails { Unfit } {
+    let all: Vec<str> = ["git", "-C", dir.clone()]
+    all.append_cloned(words)
+    let ran = plugin.run_to_end(std.sys.argv_command(all), 0, SAYS) catch { e => fail Unfit { why: "could not run git: ${phux.line.in_words(e)}" } }
+    if ran.how is .Ended(.Some(0)) { return ran.out.clone() }
+    let said = ran.err.trim().clone()
+    if said.starts_with("fatal: ") { said = said[7..].clone() }
+    fail Unfit { why: if said.is_empty() { "`git ${std.text.join(words, " ")}` failed" } else { said } }
+}
+
+/// The top folder of the checkout that `dir` is in.
+pub fn top(dir: str) -> str needs { phux.Io } fails { Unfit } {
+    let said = git(dir, ["rev-parse", "--show-toplevel"])?.trim().clone()
+    std.sys.Fs.resolve(said) catch { e => fail Unfit { why: "could not canonicalize git worktree ${said}: ${phux.line.in_words(e)}" } }
+}
+
+pub struct Worktree {
+    pub path: str,
+    pub head: Option<str> = .None,
+    pub branch: Option<str> = .None,
+    pub detached: bool = false,
+    /// Whoever asks is in it.
+    pub current: bool = false,
+    /// The checkout that the others were made from.
+    pub is_main: bool = false,
+    pub locked: bool = false,
+}
+
+/// All of the repository whose checkout `top` is.
+pub fn worktrees(top: str) -> Vec<Worktree> needs { phux.Io } fails { Unfit } {
+    let all = listed(git(top, ["worktree", "list", "--porcelain", "-z"])?)
+    if all.is_empty() { fail Unfit { why: "git worktree list returned no worktrees" } }
+    for w in mut all { w.current = (std.sys.Fs.resolve(w.path) ?? w.path.clone()) == top }
+    all
+}
+
+pub fn listed(text: str) -> Vec<Worktree> {
+    let all: Vec<Worktree> = []
+    for field in text.split("\0") {
+        if field.starts_with("worktree ") { all.push(Worktree { path: field[9..].clone(), is_main: all.is_empty() }); continue }
+        if all.is_empty() { continue }
+        let at = all.len() - 1
+        if field.starts_with("HEAD ") { all[at].head = .Some(field[5..].clone()) }
+        if field.starts_with("branch ") { all[at].branch = .Some(field[7..].strip_prefix("refs/heads/") ?? field[7..].clone()) }
+        if field == "detached" { all[at].detached = true }
+        if field == "locked" || field.starts_with("locked ") { all[at].locked = true }
+    }
+    all
+}
+
+/// The name of the session of a checkout. `:`, and `@` or `#` at the start, would make it something else for a command.
+pub fn session_name(path: str) -> str {
+    let out = ""
+    for c in place.leaf(path).chars() {
+        let word = std.text.from_scalar(if is_plain(c) { c } else { '-' })
+        if word != "-" || !out.ends_with("-") { out.push(word) }
+    }
+    let (from, to) = (0u64, out.len())
+    while from < to && is_edge(out.byte(from)) { from += 1 }
+    while to > from && is_edge(out.byte(to - 1)) { to -= 1 }
+    if from == to { "worktree" } else { out[from..to].clone() }
+}
+
+priv fn is_plain(c: u32) -> bool { c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '.' || c == '_' }
+priv fn is_edge(b: u8) -> bool { b == '-' || b == '.' }
+
+/// Whether two paths name one place, through any link.
+pub fn same_place(a: str, b: str) -> bool needs { std.sys.Fs } {
+    if a == b { return true }
+    let (x, y): (Option<str>, Option<str>) = (try std.sys.Fs.resolve(a), try std.sys.Fs.resolve(b))
+    x is .Some(_) && x == y
+}
+
+/// The sessions of this computer. `.None` when no server says.
+pub fn sessions(mut out: phux.Out) -> Option<Vec<wire.Session>> needs { phux.Io } {
+    match try phux.link.here(mut out, false) { .Ok(l) => sessions_of(mut l), .Err(_) => .None }
+}
+
+pub fn sessions_of(mut l: phux.link.Link) -> Option<Vec<wire.Session>> needs { phux.Io } {
+    let host = match try l.host() { .Ok(h) => h, .Err(_) => return .None }
+    .Some([s.session.clone() for s in host.sessions if s.host == host.host])
+}
+
+/// Where a session says that it was made.
+pub fn made_at(s: wire.Session) -> Option<str> {
+    if s.attrs.repository is .Some(r) { .Some(r.checkout.clone()) } else { s.attrs.directory.clone() }
+}
+
+/// What the sessions say about one worktree. A name is shared too easily to act on, so it is not what binds them.
+pub struct Binding {
+    pub here: Vec<wire.Session>,
+    /// It has the name that the worktree would give its own, and was made elsewhere or does not say where.
+    pub namesake: Option<wire.Session> = .None,
+}
+
+pub fn binding(all: Vec<wire.Session>, path: str) -> Binding needs { std.sys.Fs } {
+    let b = Binding { here: [] }
+    for s in all { if made_at(s) is .Some(at) && same_place(at, path) { b.here.push(s.clone()) } }
+    let name = session_name(path)
+    for s in all { if s.name == name && !b.here.any({ h => h.key == s.key }) { b.namesake = .Some(s.clone()) } }
+    b
+}
+
+/// The one to open: that with the worktree's own name, else the first.
+pub fn Binding.session(b: Binding, name: str) -> Option<str> {
+    for s in b.here { if s.name == name { return .Some(name.clone()) } }
+    if b.here.is_empty() { .None } else { .Some(b.here[0].name.clone()) }
+}
+
+/// Whether it may have been made in the worktree though it does not say so: it says nothing, or names a checkout of the
+/// same repository that is gone.
+pub fn may_be_from(s: wire.Session, path: str) -> bool needs { std.sys.Fs, std.sys.Env, std.os.Libc } {
+    let .Some(at) = made_at(s) else { return true }
+    if std.sys.Fs.exists(at) ?? false { return false }
+    let .Some(r) = s.attrs.repository else { return false }
+    if phux.checkout.find(path, place.host()) is .Some(here) { here.id == r.id } else { false }
+}
+
+pub fn made_in(s: wire.Session) -> str { if made_at(s) is .Some(at) { "belongs to ${at}" } else { "recorded no checkout" } }
+
+/// Filled up to `least` characters.
+pub fn wide(text: str, least: u64) -> str { "${text}${" ".repeat(least - std.num.min(least, std.text.char_count(text)))}" }

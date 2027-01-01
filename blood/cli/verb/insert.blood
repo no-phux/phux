@@ -1,0 +1,123 @@
+/// The answer as each shell's script reads it. Scripts that people installed long ago ask the same way, so neither the
+/// question nor the answer may change.
+namespace phux.offer
+
+@derive(Eq, Copy, Show)
+pub enum Shell { Bash, Elvish, Zsh, Fish, Nu, PowerShell }
+
+/// `phux __complete_word__ --shell zsh --line "phux ki"`.
+pub struct Question { pub shell: Shell, pub typed: Typed, priv line: str, priv word: Option<str>, priv breaks: str }
+
+priv const KNOWN: [str; 6] = ["--shell", "--line", "--cursor", "--candidates", "--bash-word", "--bash-wordbreaks"]
+
+pub fn question(words: Vec<str>) -> Question {
+    let (shell, line, word, breaks, given): (Shell, str, Option<str>, str, Option<Vec<str>>) = (.Bash, "", .None, "", .None)
+    let i: u64 = 0
+    while i < words.len() {
+        let eq = words[i].find("=") ?? words[i].len()
+        let name = words[i][..eq].clone()
+        if name == "--words" && eq == words[i].len() { given = .Some(words.slice(i + 1, words.len())); break }
+        i += 1
+        if !KNOWN.any({ k => k == name }) { continue }
+        let value = ""
+        if eq < words[i - 1].len() { value = words[i - 1][eq + 1..].clone() } else if i < words.len() { value = words[i].clone(); i += 1 }
+        match name {
+            "--shell" => { shell = shell_of(value) ?? shell },
+            "--line" => { line = value },
+            "--bash-word" => { word = .Some(value) },
+            "--bash-wordbreaks" => { breaks = value },
+            _ => {},
+        }
+    }
+    let typed = if given is .Some(all) && !all.is_empty() { Typed { words: [w.clone() for w in all[..all.len() - 1]], last: all[all.len() - 1].clone() } } else { cut(line, shell is .PowerShell) }
+    Question { shell, typed, line, word, breaks }
+}
+
+priv fn shell_of(name: str) -> Option<Shell> {
+    match name {
+        "bash" => .Some(.Bash),
+        "elvish" => .Some(.Elvish),
+        "zsh" => .Some(.Zsh),
+        "fish" => .Some(.Fish),
+        "nu" | "nushell" => .Some(.Nu),
+        "powershell" | "pwsh" => .Some(.PowerShell),
+        _ => .None,
+    }
+}
+
+pub fn Question.told(q: Question, a: Answer) -> str {
+    let out = ""
+    let quote: Option<(u64, Quote)> = if q.shell is .Bash && (a.files is .None || a.files is .Commands) { open_quote(q.line) } else { .None }
+    let raw = !(a.files is .None) && !(a.files is .Commands)
+    let has_about = a.candidates.any({ c => !c.about.is_empty() })
+    for c in a.candidates {
+        let about = one_line(c.about)
+        out.push(match q.shell {
+            .Bash => if raw { c.value.clone() } else { q.in_bash(quote, c.value) },
+            .Zsh => "${one_line(c.value)}\t${about}\t${in_zsh(c.value)}",
+            .Fish | .Nu => if has_about { "${c.value}\t${about}" } else { c.value.clone() },
+            .Elvish => "${c.value}\t${about}\t${one_line(c.value)}",
+            .PowerShell => "${c.value}\t${about}\t${one_line(c.value)}\t${match c.kind { .Value => "value", .Command => "command", .Flag => "flag" }}",
+        })
+        out.push("\n")
+    }
+    out.push(match a.files { .None => "", .Any => "\u{1}files\n", .Folders => "\u{1}dirs\n", .Programs => "\u{1}executables\n", .Commands => "\u{1}commands\n" })
+    if quote is .Some(_) { out.push("\u{1}quoted\n") } else if q.shell is .Bash { if q.kept() is .Some(before) { out.push("\u{1}prefix\t${if raw { before } else { bare(before) }}\n") } }
+    out
+}
+
+/// What readline leaves in place, because it breaks the word there.
+priv fn Question.kept(q: Question) -> Option<str> {
+    let .Some(word) = q.word else { return .None }
+    let marked = cut(mark_quoted(q.line), false).last
+    let at = marked.len()
+    while at > 0 {
+        at -= 1
+        let c = marked.byte(at)
+        if c != ':' && c != '=' && c != '@' || !q.breaks.contains(marked[at..at + 1]) { continue }
+        let rest = unmark(marked[at + 1..])
+        if rest.is_empty() && word == marked[at..at + 1] || !rest.is_empty() && word.starts_with(rest) { return .Some(unmark(marked[..at + 1])) }
+    }
+    .None
+}
+
+priv fn Question.in_bash(q: Question, quote: Option<(u64, Quote)>, value: str) -> str {
+    let .Some((at, kind)) = quote else { return bare(value) }
+    let before = cut(q.line[..at], false).last
+    let rest = if value.starts_with(before) { value[before.len()..].clone() } else { value.clone() }
+    let out = ""
+    for c in rest.chars() {
+        match kind {
+            .Single => if c == '\'' { out.push("'\\''") } else { out.push_scalar(c) },
+            .Double => if c == '!' { out.push("\"\\!\"") } else { if c == '"' || c == '\\' || c == '$' || c == '`' { out.push("\\") }; out.push_scalar(c) },
+            .Dollar => { if c == '\\' || c == '\'' { out.push("\\") }; out.push_scalar(c) },
+        }
+    }
+    let close = if kind is .Double { "\"" } else { "'" }
+    if out.ends_with(close) { out.push(close) }
+    out
+}
+
+/// With a backslash before what bash reads as more than itself.
+priv fn bare(value: str) -> str {
+    let out = ""
+    for c in value.chars() { if c < 128 && " \t\\'\"$$`!&;|<>()[]{}*?#~".contains(std.text.from_scalar(c)) { out.push("\\") }; out.push_scalar(c) }
+    out
+}
+
+priv fn in_zsh(value: str) -> str {
+    let is_plain = !value.is_empty()
+    for c in value.chars() { if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c < 128 && "_-./:@+=%,".contains(std.text.from_scalar(c))) { is_plain = false } }
+    if is_plain { value.clone() } else { "'${value.replace("'", "'\\''")}'" }
+}
+
+priv fn one_line(text: str) -> str {
+    let out = ""
+    let spaced = false
+    for c in text.chars() {
+        if c != 10 && c != 13 && c != 9 { out.push_scalar(c); spaced = false; continue }
+        if !spaced && !out.is_empty() { out.push(" "); spaced = true }
+    }
+    while out.ends_with(" ") { out = out[..out.len() - 1].clone() }
+    out
+}

@@ -1,0 +1,68 @@
+/// The name of a session for which nobody gave one: `[defaults] session-name-template`.
+namespace config
+
+/// The name when a template gives none.
+priv const NO_NAME: str = "default"
+priv const MOST_BYTES: u64 = 256
+priv const RANDOM: str = "$${random-name}"
+/// How often another name is tried before a number goes behind one.
+priv const TRIES: u64 = 8
+
+priv const ADJECTIVES: [str; 92] = [
+    "amber", "ancient", "autumn", "bold", "brave", "breezy", "bright", "brisk", "calm", "candid", "clever", "cosmic", "crisp", "curious", "dappled",
+    "dawning", "deep", "drifting", "eager", "early", "easy", "electric", "emerald", "evening", "fleet", "floating", "fluent", "gentle", "gilded",
+    "glad", "gleaming", "golden", "grand", "hidden", "hollow", "humble", "hushed", "icy", "jolly", "keen", "kind", "lively", "lucid", "lunar",
+    "mellow", "merry", "misty", "modest", "morning", "mossy", "nimble", "noble", "patient", "placid", "polished", "proud", "quick", "quiet", "rapid",
+    "restless", "rolling", "rustic", "rustling", "sandy", "silent", "silver", "sleepy", "snowy", "solar", "spry", "steady", "still", "stormy",
+    "sturdy", "sunny", "swift", "tender", "tidal", "tranquil", "twilight", "velvet", "vivid", "wandering", "warm", "wild", "windy", "winter", "wise",
+    "woven", "young", "zesty", "azure",
+]
+
+priv const NOUNS: [str; 90] = [
+    "acorn", "alder", "anchor", "arbor", "badger", "bamboo", "basin", "beacon", "birch", "bluff", "boulder", "brook", "canyon", "cedar", "cinder",
+    "comet", "coral", "cove", "crane", "creek", "delta", "dune", "eagle", "ember", "falcon", "fern", "field", "fjord", "forest", "fox", "garden",
+    "glacier", "glade", "grove", "harbor", "hawk", "heron", "hill", "island", "juniper", "kestrel", "lagoon", "lake", "lantern", "larch", "lark",
+    "ledge", "lichen", "lotus", "maple", "marsh", "meadow", "mesa", "moss", "moth", "nebula", "oak", "orchard", "otter", "owl", "pebble", "pine",
+    "planet", "plover", "pond", "prairie", "quail", "rain", "raven", "reef", "ridge", "river", "sparrow", "spruce", "star", "stone", "stream",
+    "summit", "thicket", "thistle", "tide", "trail", "tundra", "valley", "wren", "yarrow", "zephyr", "orbit", "canopy", "pier",
+]
+
+/// A name for a session that begins in `cwd`, which none of `taken` has. `chance` is any number.
+pub fn session_name(template: str, cwd: str, taken: Vec<str>, chance: u64) -> str {
+    let first = rendered(template, cwd, chance)
+    if !taken.contains(first) { return first }
+    if template.contains(RANDOM) {
+        for i in 1..TRIES { let name = rendered(template, cwd, chance % 1000000 + i * 7919); if !taken.contains(name) { return name } }
+    }
+    let n: u64 = 2
+    loop {
+        let name = "${cut(first, MOST_BYTES - "-${n}".len())}-${n}"
+        if !taken.contains(name) { return name }
+        n += 1
+    }
+}
+
+priv fn rendered(template: str, cwd: str, chance: u64) -> str {
+    let random = "${ADJECTIVES[chance % ADJECTIVES.len]}-${NOUNS[chance / ADJECTIVES.len % NOUNS.len]}"
+    let base = (std.path.file_name(cwd) ?? "").replace(":", "_")
+    // The random one first, for a folder may be called like it.
+    let name = sayable(template.replace(RANDOM, random).replace("$${cwd-basename}", base))
+    if name.trim().is_empty() { NO_NAME } else { name }
+}
+
+/// As it can be typed as a target: a `:` and what leads a key have a meaning there.
+pub fn sayable(name: str) -> str {
+    if name.trim().is_empty() { return name.clone() }
+    let out = ""
+    for c in name.chars() { let n: u32 = c; if c == ':' || n < 0x20 || n >= 0x7f && n < 0xa0 { out.push("_") } else { out.push_scalar(c) } }
+    out = out.replace("/@", "/_")
+    if out == "." || out == "=" || ["@", "#", "%", "^"].any({ c => out.starts_with(c) }) { out = "_${out[1..]}" }
+    cut(out, MOST_BYTES)
+}
+
+/// As much of `text` as fits, without a broken letter.
+priv fn cut(text: str, most: u64) -> str {
+    let end = std.num.min(text.len(), most)
+    while !text.is_char_boundary(end) { end -= 1 }
+    text[..end].clone()
+}

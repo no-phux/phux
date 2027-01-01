@@ -1,0 +1,107 @@
+/// What became of the files of a share: by phux, and by any other program. What others do is found by looking again, so
+/// of two changes in between only the last one is seen.
+namespace share
+
+/// The most that are kept, and the most of them in one answer.
+priv const MOST_KEPT: u64 = 1000
+priv const MOST_AT_ONCE: u64 = 200
+
+/// By which another file is told from the same one, without reading it.
+@derive(Copy, Eq)
+priv struct Stamp { pub size: u64, pub changed: i64, pub inode: u64 }
+
+/// What goes on in the next server.
+@derive(std.Json)
+pub struct Told {
+    pub kept: Vec<Change> = [],
+    /// The number of the last one, and of the last one that is not kept any more.
+    pub last: u64,
+    pub dropped: u64,
+}
+
+/// What there was, and what became of it.
+pub struct Feed {
+    pub files: std.BTreeMap<str, Stamp>,
+    /// Those of a share with too many are not all followed.
+    pub is_whole: bool,
+    pub told: Told,
+}
+
+/// A change that a call made.
+pub struct Mine { pub paths: (str, str), pub version: Option<Version>, pub by: str }
+
+priv fn Mine.is_about(m: Mine, path: str) -> bool { m.paths.0 == path || m.paths.1 == path }
+
+priv struct Looked { pub files: std.BTreeMap<str, Stamp> = std.BTreeMap.new(), pub is_whole: bool = true }
+
+priv fn Looked.add(mut l: Looked, f: Folder, dir: std.os.DirFd, at: str, deep: u64) needs { Disk } {
+    let (names, more) = names_in(dir) ?? { l.is_whole = false; return }
+    if more { l.is_whole = false }
+    for one in names {
+        let path = join(at, one.name)
+        if one.about.kind == .Symlink || f.leaves_out(one.name) || !f.only.is_empty() && f.only != path { continue }
+        if one.about.kind == .File {
+            if l.files.len() >= MOST_LOOKED_AT { l.is_whole = false; return }
+            l.files.insert(path, Stamp { size: one.about.len, changed: one.about.modified.ns, inode: one.about.inode })
+        }
+        if one.about.kind != .Dir { continue }
+        let path = join(at, one.name)
+        if deep >= DEEPEST { l.is_whole = false; continue }
+        let child = dir.open_dir_at_nofollow(one.name) ?? { l.is_whole = false; continue }
+        l.add(f, child, path, deep + 1)
+        std.os.DirFd.close_quiet(move child)
+    }
+}
+
+pub fn look(f: Folder, root: std.os.DirFd) -> Looked needs { Disk } { let l = Looked {}; l.add(f, root, "", 0); l }
+
+/// Numbers begin with the time, so those of the next server are higher.
+pub fn Feed.new(f: Folder, root: std.os.DirFd, told: Option<Told>, now: u64) -> Feed needs { Disk } {
+    let there = look(f, root)
+    let kept = if told is .Some(had) { had.clone() } else { Told { last: now, dropped: now } }
+    Feed { files: there.files, is_whole: there.is_whole, told: kept }
+}
+
+pub fn Feed.bytes(f: Feed) -> u64 { let all: u64 = 0; for one in f.files.entries_cloned() { all += one.1.size }; all }
+
+/// Looks again, and says what is not as it was. What `mine` names was changed by a call. Whether there is anything.
+pub fn Feed.look(mut f: Feed, folder: Folder, root: std.os.DirFd, mine: Option<Mine>, now: u64) -> bool needs { Disk } {
+    let there = look(folder, root)
+    let (last, both) = (f.told.last, f.is_whole && there.is_whole)
+    let was = std.mem.replace(mut f.files, there.files)
+    f.is_whole = there.is_whole
+    let news: Vec<(str, str)> = []
+    for path in was.keys_cloned() { if f.files.get_cloned(path) is .None { news.push((path.clone(), "removed")) } }
+    for (path, stamp) in f.files.entries_cloned() {
+        match was.get_cloned(path) { .None => news.push((path.clone(), "created")), .Some(old) => if old != stamp { news.push((path.clone(), "written")) } }
+    }
+    for (path, what) in news {
+        let by: Option<Mine> = if mine is .Some(m) { if m.is_about(path) { .Some(m.clone()) } else { .None } } else { .None }
+        // With some of the files alone, one that is new to us may not be new.
+        if both || by is .Some(_) { f.tell(path, what, by, now) }
+    }
+    f.told.last != last
+}
+
+pub fn Feed.tell(mut f: Feed, path: str, what: str, mine: Option<Mine>, now: u64) {
+    f.told.last += 1
+    let change = Change { number: f.told.last, path: path.clone(), what: what.clone(), now: .None, by: .None, at: now }
+    if mine is .Some(m) { change.by = .Some(m.by.clone()); if what != "removed" { change.now = m.version.clone() } }
+    f.told.kept.push(change)
+    if f.told.kept.len() > MOST_KEPT {
+        let more = f.told.kept.len() - MOST_KEPT
+        f.told.dropped = f.told.kept[more - 1].number
+        f.told.kept = f.told.kept[more..].to_vec()
+    }
+}
+
+/// Those after `after`. Only the owner reads who did them.
+pub fn Feed.since(f: Feed, after: u64, is_owner: bool) -> News {
+    // From another store, or from a clock that ran ahead.
+    let is_ahead = after > f.told.last
+    let from = if is_ahead { 0 } else { after }
+    let changes: Vec<Change> = []
+    for one in f.told.kept { if one.number > from && changes.len() < MOST_AT_ONCE { changes.push(Change { by: if is_owner { one.by.clone() } else { .None }, ..one.clone() }) } }
+    let next = if changes.len() > 0 { changes[changes.len() - 1].number } else { f.told.last }
+    News { changes, next, missed: is_ahead || (from != 0 && from < f.told.dropped) }
+}

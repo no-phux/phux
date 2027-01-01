@@ -1,0 +1,199 @@
+/// What somebody may see and do. It is a value, asked anew for each record.
+namespace state
+
+/// What is asked about.
+@derive(Copy, Eq)
+pub enum On {
+    /// The machine, or what is not there yet.
+    Host,
+    Session(wire.SessionKey),
+    /// With `is_new` it is to be there: a right on the block that has its key now is none on this one.
+    Block { key: wire.BlockKey, session: wire.SessionKey, is_here: bool, reach: wire.Reach, is_new: bool },
+}
+
+pub fn On.block(b: wire.Block, is_new: bool = false) -> On { .Block { key: b.key, session: b.session, is_here: b.home == .Here, reach: b.reach, is_new } }
+
+/// What a grant is about.
+@derive(Copy, Eq)
+pub enum Scope {
+    Everything,
+    /// What runs on this host itself.
+    HostLocal,
+    Session(wire.SessionKey),
+    Block(wire.BlockKey),
+    /// Content that reaches past its block, such as a whole display. No other grant gives it.
+    Class(wire.ControlClass),
+    /// Something that is not here.
+    Elsewhere,
+}
+
+/// Some verbs in one place. `held` are those that the owner approves each time.
+@derive(Eq)
+pub struct Clause { pub on: Scope, pub verbs: Vec<wire.Verb>, pub held: Vec<wire.Verb> = [] }
+
+@derive(Eq)
+pub struct Rights {
+    /// What was granted. None: everything.
+    pub clauses: Option<Vec<Clause>> = .None,
+    /// What each server that passes it on lets through of that.
+    pub within: Vec<Vec<Clause>> = [],
+    /// It says itself that it only looks, whatever it may do.
+    pub only_looks: bool = false,
+    /// The owner has it in their hands. Nothing is hidden from them.
+    pub is_owners: bool = false,
+    /// It is a person who looks, and not a program.
+    pub is_person: bool = false,
+    /// The sessions of the blocks that were granted by themselves.
+    pub through: std.BTreeSet<wire.SessionKey> = std.BTreeSet.new(),
+}
+
+pub fn Rights.owner() -> Rights { Rights { is_owners: true, is_person: true } }
+
+priv fn covers(scope: Scope, on: On) -> bool {
+    match (scope, on) {
+        (.Everything, _) => true,
+        (.HostLocal, .Block { is_here, .. }) => is_here,
+        (.HostLocal, _) => true,
+        (.Session(key), .Session(other)) => key == other,
+        (.Session(key), .Block { session, .. }) => key == session,
+        (.Block(key), .Block { key: other, is_new, .. }) => key == other && !is_new,
+        _ => false,
+    }
+}
+
+/// Whether somebody may do something.
+@derive(Copy, Eq, Show)
+pub enum May {
+    Yes,
+    /// Once the owner said yes to it.
+    Held,
+    No,
+}
+
+/// What these clauses give there, and with a class to content of that class.
+priv fn given_by(clauses: Option<Vec<Clause>>, verb: wire.Verb, on: On, class: Option<wire.ControlClass>) -> May {
+    let .Some(all) = clauses else { return .Yes }
+    let may: May = .No
+    for one in all {
+        let applies = match (class, one.on) {
+            (.None, _) | (.Some(_), .Block(_)) => covers(one.on, on),
+            (.Some(asked), .Class(named)) => asked == named,
+            _ => false,
+        }
+        if !applies || !one.verbs.contains(verb) { continue }
+        if !one.held.contains(verb) { return .Yes }
+        may = .Held
+    }
+    may
+}
+
+/// The same as `may`, if it did not say that it only looks.
+priv fn Rights.granted(r: Rights, verb: wire.Verb, on: On, class: Option<wire.ControlClass>) -> May {
+    if on is .Block { reach, .. } { if reach != .Granted && !r.is_owners { return .No } }
+    let may = given_by(r.clauses, verb, on, class)
+    for one in r.within {
+        let through = given_by(.Some(one.clone()), verb, on, class)
+        if through == .No { return .No }
+        if through == .Held && may == .Yes { may = .Held }
+    }
+    may
+}
+
+pub fn Rights.may(r: Rights, verb: wire.Verb, on: On, class: Option<wire.ControlClass> = .None) -> May {
+    if r.only_looks && verb != .Inventory && verb != .Observe { .No } else { r.granted(verb, on, class) }
+}
+
+pub fn Rights.has(r: Rights, verb: wire.Verb, on: On) -> bool { r.may(verb, on) == .Yes }
+
+/// What it may do with the block as it is now and could not as it was, or only once the owner said yes. That a
+/// connection only looks says nothing of the next one.
+pub fn Rights.gains(r: Rights, was: wire.Block, now: wire.Block) -> Option<wire.Verb> {
+    for verb in all_verbs() {
+        let (before, after) = (r.granted(verb, On.block(was), .None), r.granted(verb, On.block(now), .None))
+        if after != .No && after != before && before != .Yes { return .Some(verb) }
+    }
+    .None
+}
+
+/// The same once the owner said yes to one request.
+pub fn Rights.approved(r: Rights) -> Rights {
+    let free = r.clone()
+    if free.clauses is .Some(all) { free.clauses = .Some(unheld(all)) }
+    free.within = [unheld(all) for all in free.within]
+    free
+}
+
+priv fn unheld(all: Vec<Clause>) -> Vec<Clause> { [Clause { held: [], ..one.clone() } for one in all] }
+
+/// Whether anything that it may do takes the owner's yes.
+pub fn Rights.holds(r: Rights) -> bool {
+    let has_held = r.within.any { all => all.any({ one => !one.held.is_empty() }) }
+    if r.clauses is .Some(all) { has_held = has_held || all.any({ one => !one.held.is_empty() }) }
+    has_held
+}
+
+/// Whether its yes counts for what others ask. Who only looks, or asks within somebody else's rights, says yes to
+/// nothing.
+pub fn Rights.approves(r: Rights) -> bool { r.is_owners && !r.only_looks && r.within.is_empty() }
+
+/// Whether somebody got this to start that very block: `create` on it, and not on where it is.
+pub fn Rights.is_key_to(r: Rights, block: wire.BlockKey) -> bool {
+    if r.clauses is .Some(all) { all.any { one => one.on == .Block(block) && one.verbs.contains(.Create) } } else { false }
+}
+
+/// Who was given one block may type into it, and not answer what is asked there: that is for who has more.
+pub fn Rights.to_answer(r: Rights) -> Rights {
+    let less = r.clone()
+    if less.clauses is .Some(all) { less.clauses = .Some(beyond_blocks(all)) }
+    less.within = [beyond_blocks(all) for all in less.within]
+    less
+}
+
+priv fn beyond_blocks(all: Vec<Clause>) -> Vec<Clause> { all.filter { one => if one.on is .Block(_) { false } else { true } } }
+
+/// Holds it to what a server that passes it on says of it. Then it is not the owner who asks.
+pub fn Rights.hold_to(mut r: Rights, words: Vec<str>) { r.within.push(clauses_within(words)); r.is_owners = false; r.is_person = false }
+
+/// Whether this is a device that its owner paired for themselves.
+pub fn is_whole(clauses: Vec<Clause>) -> bool {
+    clauses.any({ one => one.on == .Everything && one.held.is_empty() && all_verbs().all({ verb => one.verbs.contains(verb) }) })
+}
+
+/// What it may do in one place at least, and what only the owner's yes gives, in words.
+pub fn Rights.somewhere(r: Rights, m: Model) -> (Vec<str>, Vec<str>) {
+    let places: Vec<On> = [.Host]
+    for key in m.sessions.keys_cloned() { places.push(.Session(key)) }
+    m.blocks.for_each { _, block => places.push(On.block(block)) }
+    let (may, held): (Vec<str>, Vec<str>) = ([], [])
+    for verb in all_verbs() {
+        let all: Vec<May> = [r.may(verb, on) for on in places]
+        for class in [wire.ControlClass.Page, .Window, .Display] { all.push(r.may(verb, .Host, .Some(class))) }
+        if all.contains(.Yes) { may.push(verb_name(verb)) } else if all.contains(.Held) { held.push(verb_name(verb)) }
+    }
+    (may, held)
+}
+
+pub fn Rights.sees_session(r: Rights, key: wire.SessionKey) -> bool {
+    r.is_owners || r.has(.Inventory, .Session(key)) || r.has(.Observe, .Session(key)) || r.through.contains(key)
+}
+
+/// A block's row has what its program says, so it takes what watching it does.
+pub fn Rights.sees(r: Rights, block: wire.Block) -> bool { r.is_owners || (r.sees_session(block.session) && r.has(.Observe, On.block(block))) }
+
+/// The records changed: where are the blocks that were granted by themselves now? Whether it sees other sessions than
+/// before.
+pub fn Rights.follow(mut r: Rights, m: Model) -> bool {
+    let .Some(clauses) = r.clauses else { return false }
+    let through = std.BTreeSet.new<wire.SessionKey>()
+    for one in clauses {
+        if one.on is .Block(key) {
+            if m.blocks.get_view(key) is .Some(block) { if r.has(.Observe, On.block(block)) { through.insert(block.session) } }
+        }
+    }
+    let others = through != r.through
+    r.through = move through
+    others
+}
+
+/// The verb of the protocol that a change takes.
+pub fn Verb.wire(v: Verb) -> wire.Verb { match v { .Observe => .Observe, .Organize => .Organize, .Create => .Create, .Terminate => .Terminate } }

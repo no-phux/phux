@@ -54,11 +54,14 @@ priv fn is_control(c: u32) -> bool { c < 0x20 || (c >= 0x7F && c < 0xA0) }
 
 priv fn check_tag_name(text: str) -> Option<str> {
     if check_length(text, 1, 256) is .Some(why) { return .Some(why) }
+    let is_blank = true
     for c in text.chars() {
         let code: u32 = c
         if is_control(code) { return .Some("it has no control character") }
+        // Unicode has more spaces than a keyboard.
+        if !std.text.is_whitespace(c) { is_blank = false }
     }
-    if std.text.trim(text).is_empty() { .Some("it is not blank") } else { .None }
+    if is_blank { .Some("it is not blank") } else { .None }
 }
 
 /// A client opens it when a person asks, so no other kind of address fits in one.

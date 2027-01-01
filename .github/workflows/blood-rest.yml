@@ -70,3 +70,53 @@ jobs:
       - run: |
           export PHUX_BLOOD_TUI="$GHOSTTY_DIR/bin/bphux"
           bash plugins/nvim/tests/check.sh target/debug/phux
+
+  # The server in Blood asks each system in its own way for terminals, sockets, locks and what is on the disk.
+  server-mac:
+    name: server in Blood on a Mac
+    if: contains(inputs.parts, 'server-mac')
+    # Side branches have two of the five Macs, and wait for each other.
+    concurrency:
+      group: ${{ github.ref == 'refs/heads/main' && format('server-mac-{0}', github.run_id) || 'mac-side-2' }}
+      queue: max
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - *checkout
+      - uses: ./.github/actions/setup-bun
+      - uses: ./.github/actions/blood-engine
+        with:
+          github-token: ${{ github.token }}
+      # All of the workspace at once. Some tests read files beside the terminal's package.
+      - name: Test its packages
+        run: |
+          bun tools/main.ts blood-store check
+          cd blood/terminal
+          "$BLOOD" pkg fetch
+          "$BLOOD" test
+      # As on a person's Mac: no folder for the login, a system that says who connects, and a real shell.
+      - name: A shell in a session, with the phux that is out
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PHUX_PROFILE: mac-proof
+          SHELL: /bin/sh
+        run: |
+          mkdir "$RUNNER_TEMP/own"
+          (cd blood/cli && "$BLOOD" build phux.main -o "$RUNNER_TEMP/own/phux")
+          cd "$RUNNER_TEMP"
+          gh release download channels -R "$GITHUB_REPOSITORY" -p blood.json
+          named() { jq -er ".products.phux.artifacts[\"aarch64-apple-darwin\"].$1" blood.json; }
+          archive="$(named name)"
+          gh release download blood -R "$GITHUB_REPOSITORY" -p "$archive"
+          echo "$(named sha256)  $archive" | shasum -a 256 -c -
+          tar -xzf "$archive" --strip-components 1
+          sh "$GITHUB_WORKSPACE/blood/server/session.sh" "$PWD/own/phux" "$PWD/phux"
+      - name: Alone, with no other phux to be found
+        if: ${{ !cancelled() }}
+        run: sh blood/server/alone.sh "$RUNNER_TEMP/own/phux"
+      - name: What only a Mac has
+        if: ${{ !cancelled() }}
+        env:
+          PHUX_PROFILE: mac-only
+        run: sh blood/server/on_a_mac.sh "$RUNNER_TEMP/own/phux" "$RUNNER_TEMP/phux"

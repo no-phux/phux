@@ -1,0 +1,97 @@
+namespace lua
+
+priv const COUNTED: Options = Options { most: Most { instructions: 1_000_000 } }
+priv const SMALL: Options = Options { most: Most { memory: 8 * 1024 * 1024 } }
+
+test "a loop without an end is stopped, however it catches errors" {
+    provide { std.sys.Host, std.os.Libc, Library } {
+        for code in [
+            "while true do end",
+            "local function f() return f() end f()",
+            "while true do pcall(function() while true do end end) end",
+            "while true do xpcall(function() while true do end end, function(e) return e end) end",
+            "while true do coroutine.resume(coroutine.create(function() while true do end end)) end",
+            "coroutine.wrap(function() while true do end end)()",
+            "while true do pcall(pcall, function() while true do end end) end",
+        ] {
+            let e = limited_file(code, COUNTED, 30.0)?
+            assert e.error().starts_with("budget exceeded: instructions:")
+            assert e.error().contains("1000000 Lua instructions")
+        }
+    }
+}
+
+test "each piece of work has the whole limit" {
+    provide { std.sys.Host, std.os.Libc, Library } {
+        let rt = move Runtime.open(COUNTED)?
+        defer (move rt).close()
+        let _ = file_runs(mut rt, r#"
+rex.action{ name = "count", title = "Count", run = function()
+  local n = 0
+  for i = 1, 100000 do n = n + i end
+  return n
+end }
+rex.action{ name = "spin", title = "Spin", run = function() while true do end end }
+"#)
+        for _ in 0..20 { rt.run_action("count", object([]), here()); assert pump(mut rt).result() == json("5000050000") }
+        rt.run_action("spin", object([]), here())
+        assert pump(mut rt).error().starts_with("budget exceeded")
+        rt.run_action("count", object([]), here())
+        assert pump(mut rt).error() == ""
+    }
+}
+
+test "Lua can't take the counting away" {
+    provide { std.sys.Host, std.os.Libc, Library } { assert limited_file("debug.sethook() while true do end", COUNTED, 30.0)?.error().contains("debug.sethook") }
+}
+
+test "what takes all memory is stopped" {
+    provide { std.sys.Host, std.os.Libc, Library } {
+        for code in [
+            "local s = string.rep('x', 64 * 1024 * 1024)",
+            "local t = {} while true do t[#t + 1] = string.rep('x', 1024) .. #t end",
+            "local s = 'x' while true do s = s .. s end",
+            "local t = {} for i = 1, 1e9 do t[i] = i end",
+        ] {
+            let e = limited_file(code, SMALL, 30.0)?
+            assert e.error().starts_with("budget exceeded: memory:")
+        }
+    }
+}
+
+test "a script says which limit ended it" {
+    provide { std.sys.Host, std.os.Libc, Library } {
+        let e = script_says("while true do end", COUNTED)?
+        assert code_of(e) == 1 && e.error().starts_with("budget exceeded: instructions:")
+    }
+}
+
+test "without a limit nothing is counted or taken away" {
+    provide { std.sys.Host, std.os.Libc, Library } {
+        assert limited_file(r#"
+assert(debug.gethook() == nil)
+debug.sethook(function() end, '', 1000)
+debug.sethook()
+local n = 0
+for i = 1, 3000000 do n = n + 1 end
+local big = string.rep('x', 32 * 1024 * 1024)
+"#, Options {}, 0.0)?.error() == ""
+    }
+}
+
+test "loading has an end that nothing catches, also while a program runs" {
+    provide { std.sys.Host, std.os.Libc, Library } {
+        let started = std.sys.Clock.now()
+        assert limited_file("while true do pcall(function() while true do end end) end", Options {}, 0.2)?.error().contains("longer than")
+        let e = limited_file(r#"r = rex.exec({ "sleep", "10" }); rex.bind("ctrl+x", "pane.zoom")"#, Options {}, 0.3)?
+        assert len_of(e, "bindings") == 1
+        assert std.sys.Clock.now() < started + 5 * SECOND
+    }
+}
+
+test "a pattern that never ends stops the script from outside" {
+    provide { std.sys.Host, std.os.Libc, Library } {
+        let e = script_says("return string.find(string.rep('a', 60), string.rep('a?', 60) .. string.rep('.-', 20) .. 'b')", Options { most: Most { processor: 0.3 } })?
+        assert e.error().starts_with("budget exceeded: processor:")
+    }
+}

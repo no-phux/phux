@@ -1,0 +1,27 @@
+/// A `rex` command for the plugins that run one. Rex's run the command line of Rex, such as `rex focus` and
+/// `rex block capture`, and find it at `$REX_BIN_DIR/rex`. This one does the same on phux.
+namespace phux.rex
+
+/// The folder with it, which is made when it is not there. `.None` when that can't be: then they find what is installed.
+pub fn rex_bin() -> Option<str> needs { phux.Io, lua.Library } {
+    let dir: Option<str> = try { rex_in(std.path.join(place.state_dir(), "rex-bin"), phux.place.program()?)? }
+    dir
+}
+
+pub fn rex_in(dir: str, program: str) -> str needs { std.sys.Fs, std.sys.Process, std.os.Libc, lua.Library } fails { std.sys.IoError } {
+    let (path, text) = (std.path.join(dir, "rex"), command_for(program))
+    if phux.files.read(path) == .Some(text.clone()) { return dir.clone() }
+    std.sys.Fs.make_dir_all(dir)?
+    // Written beside it, so nobody runs half of one.
+    let next = std.path.join(dir, ".rex.${std.sys.Process.pid()}")
+    std.sys.Fs.write(next, std.bytes.of_str(text))?
+    phux.files.with_mode(next, 0o755) catch { why => fail std.sys.IoError { kind: .NotPermitted, path: why.text } }
+    std.sys.Fs.rename(next, path)?
+    dir.clone()
+}
+
+pub fn command_for(program: str) -> str needs { lua.Library } {
+    let text = lua.command()
+    let at = text.find(lua.COMMAND_RUNS) ?? { return text }
+    "${text[..at]}PHUX=${phux.shell_quoted(program)}${text[at + lua.COMMAND_RUNS.len()..]}"
+}

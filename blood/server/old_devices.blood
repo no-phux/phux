@@ -1,0 +1,25 @@
+/// Devices that were paired when a pairing gave less than it does now.
+namespace phuxd
+
+/// What it gave.
+priv const GAVE_ONCE: str = "inventory,observe,create,bind,input,signal@global"
+/// What such a device may have been given since.
+priv const GIVEN_SINCE: [str; 2] = ["observe@display", "observe@window"]
+
+priv fn gives(clause: state.Clause, text: str) -> bool {
+    let same = state.Clause.of(text) ?? { return false }
+    clause.on == same.on && clause.held.is_empty() && clause.verbs.len() == same.verbs.len() && clause.verbs.all({ verb => same.verbs.contains(verb) })
+}
+
+/// Whether it has what a pairing gave once, and nothing that it does not explain.
+pub fn is_an_old_device(rights: state.Rights) -> bool {
+    let clauses = rights.clauses ?? { return false }
+    rights.within.is_empty() && clauses.any({ one => gives(one, GAVE_ONCE) }) && clauses.all({ one => gives(one, GAVE_ONCE) || GIVEN_SINCE.any({ text => gives(one, text) }) })
+}
+
+/// What the person with such a device has to do before it may answer.
+pub fn Client.is_an_old_phone(c: Client) -> Option<str> {
+    let .Credential(id) = c.caller.actor.principal else { return .None }
+    if !c.viewer.is_person || !is_an_old_device(c.viewer.rights) { return .None }
+    .Some("this device was paired before it could answer: run `phux workload repair-paired $id` on that computer, then connect again")
+}

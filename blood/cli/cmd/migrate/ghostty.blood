@@ -1,0 +1,143 @@
+/// Ghostty: a `keybind` whose action is clear is one of the global keys, and the agent gets the rest. Cmd is never bound.
+namespace phux.migrate
+
+/// What macOS keeps for itself, with the modifiers in the order of `MODIFIERS`.
+priv const MACOS_KEYS: [str; 9] = ["cmd+q", "cmd+h", "cmd+m", "cmd+tab", "cmd+space", "cmd+shift+3", "cmd+shift+4", "cmd+shift+5", "cmd+ctrl+q"]
+
+pub fn Setting.ghostty_line(s: Setting, file: str, line: str) -> Option<Decided> {
+    if line.is_empty() || line.starts_with("#") { return .None }
+    let at = line.find("=") ?? { return skip(.Setting, "not a Ghostty `key = value` line") }
+    let (name, value) = (line[..at].trim(), unquoted(line[at + 1..]))
+    match name {
+        "keybind" => s.ghostty_keybind(value),
+        "config-file" => {
+            let more = s.at(value.strip_prefix("?") ?? value, file)
+            .Some(Decided { class: .Other, verdict: .Skip("loads ${s.tilde(more)}; its lines follow"), include: .Some(more) })
+        },
+        "theme" => s.theme_line("Ghostty", value),
+        _ => covered(.Setting, "the Ghostty setting ${name} keeps working while phux runs inside Ghostty"),
+    }
+}
+
+/// Without the quotes around it.
+priv fn unquoted(text: str) -> str { text.trim().trim_matches("\"").clone() }
+
+priv fn Setting.ghostty_keybind(s: Setting, value: str) -> Option<Decided> {
+    if value == "clear" { return covered(.Unbinding, "clears Ghostty's own defaults, which keeps working in Ghostty; phux keeps its own") }
+    let at = ends_trigger(value) ?? { return raw(.Binding) }
+    let (trigger, action) = (value[..at].clone(), value[at + 1..].clone())
+    for flag in ["global:", "all:", "unconsumed:", "performable:"] { for _ in 0..4 { trigger = (trigger.strip_prefix(flag) ?? trigger).clone() } }
+    if action == "unbind" { return covered(.Unbinding, "removes a Ghostty default, which keeps working in Ghostty; phux has nothing to remove") }
+    match ghostty_chord(trigger) {
+        .Agents => raw(.Binding),
+        .Never(why) => skip(.Binding, why),
+        .Key(key) => {
+            let value = ghostty_action(action) ?? { return raw(.Binding) }
+            .Some(Decided { class: .Binding, verdict: s.against(.Global, key, value) })
+        },
+    }
+}
+
+/// The first `=` that is not the key itself, as in `ctrl+==x`.
+priv fn ends_trigger(text: str) -> Option<u64> {
+    for i in 1..text.len() { if text.byte(i) == '=' && text.byte(i - 1) != '+' { return .Some(i) } }
+    .None
+}
+
+priv enum Trigger {
+    Key(str),
+    /// A sequence, or a name that is not known here.
+    Agents,
+    Never(str),
+}
+
+/// The modifiers in the order of their names, and what phux writes for each.
+priv const MODIFIERS: [(str, str); 4] = [("alt", "M-"), ("cmd", ""), ("ctrl", "C-"), ("shift", "S-")]
+
+priv fn modifier(word: str) -> Option<str> {
+    match word {
+        "ctrl" | "control" => .Some("ctrl"),
+        "alt" | "opt" | "option" => .Some("alt"),
+        "shift" => .Some("shift"),
+        "super" | "cmd" | "command" => .Some("cmd"),
+        _ => .None,
+    }
+}
+
+priv fn ghostty_chord(trigger: str) -> Trigger {
+    if trigger.contains(">") { return .Agents }
+    // `ctrl++` is the plus key.
+    let ends = if trigger.ends_with("++") { trigger.len() - 2 } else { trigger.rfind("+") ?? 0 }
+    let mods = trigger[..ends].clone()
+    let named = (if ends == 0 && !trigger.starts_with("+") { trigger } else { trigger[ends + 1..] }).clone()
+    let held: Vec<str> = []
+    for word in mods.split("+") {
+        if word.is_empty() { continue }
+        held.push(modifier(word) ?? { return .Agents })
+    }
+    let key = ghostty_key(named) ?? { return .Agents }
+    if held.contains("cmd") {
+        let spelled = [name.clone() for (name, _) in MODIFIERS if held.contains(name)]
+        spelled.push(std.text.ascii_lower_str(key))
+        let whole = std.text.join(spelled, "+")
+        if MACOS_KEYS.any({ k => k == whole }) { return .Never("macOS uses this key itself") }
+        return .Never("phux key bindings have no Cmd key. It keeps working in Ghostty, but on Ghostty's own tabs and splits, not phux's")
+    }
+    let out = ""
+    for name in ["ctrl", "alt", "shift"] { if held.contains(name) { for (one, sign) in MODIFIERS { if one == name { out.push(sign) } } } }
+    out.push(key)
+    .Key(phux.cfg.tmux.chord(out) ?? { return .Never("phux cannot spell the key ${trigger}") })
+}
+
+priv const NAMED: [(str, str); 49] = [
+    ("enter", "Enter"), ("return", "Enter"), ("escape", "Esc"), ("tab", "Tab"), ("space", "Space"), ("backspace", "Backspace"),
+    ("delete", "Delete"), ("insert", "Insert"), ("home", "Home"), ("end", "End"), ("page_up", "PageUp"), ("page_down", "PageDown"),
+    ("arrow_up", "Up"), ("up", "Up"), ("arrow_down", "Down"), ("down", "Down"), ("arrow_left", "Left"), ("left", "Left"),
+    ("arrow_right", "Right"), ("right", "Right"), ("minus", "-"), ("equal", "="), ("plus", "+"), ("comma", ","), ("period", "."),
+    ("slash", "/"), ("backslash", "\\"), ("semicolon", ";"), ("apostrophe", "'"), ("quote", "'"), ("grave_accent", "`"), ("backquote", "`"),
+    ("bracket_left", "["), ("bracket_right", "]"), ("zero", "0"), ("one", "1"), ("two", "2"), ("three", "3"), ("four", "4"),
+    ("five", "5"), ("six", "6"), ("seven", "7"), ("eight", "8"), ("nine", "9"), ("digit_0", "0"), ("digit_1", "1"), ("digit_2", "2"),
+    ("digit_3", "3"), ("digit_4", "4"),
+]
+
+priv fn ghostty_key(key: str) -> Option<str> {
+    for (name, ours) in NAMED { if name == key { return .Some(ours.clone()) } }
+    for n in 5..10 { if key == "digit_${n}" { return .Some("${n}") } }
+    for n in 1..25 { if key == "f${n}" { return .Some("F${n}") } }
+    if key.len() != 1 || key.byte(0) <= ' ' || key.byte(0) >= 0x7f { return .None }
+    .Some(std.text.ascii_lower_str(key))
+}
+
+/// Only what means one thing.
+priv const SAME: [(str, str); 10] = [
+    ("goto_split:previous", "previous-pane"), ("goto_split:next", "next-pane"), ("toggle_split_zoom", "toggle-zoom"), ("new_tab", "new-tab"),
+    ("next_tab", "next-tab"), ("previous_tab", "previous-tab"), ("reload_config", "reload-config"), ("toggle_command_palette", "command-palette"),
+    ("new_split:right", "vertical"), ("new_split:down", "horizontal"),
+]
+
+priv fn ghostty_action(action: str) -> Option<toml.Value> {
+    for (theirs, ours) in SAME {
+        if theirs != (action.strip_suffix(":") ?? action) { continue }
+        return .Some(if theirs.starts_with("new_split") { phux.cfg.tmux.action("split-pane", [word("direction", ours)]) } else { .Str(ours.clone()) })
+    }
+    let at = action.find(":") ?? { return .None }
+    let (name, more) = (action[..at].clone(), action[at + 1..].clone())
+    match name {
+        "goto_split" => .Some(phux.cfg.tmux.action("focus-direction", [word("direction", toward(more)?)])),
+        "goto_tab" => .Some(phux.cfg.tmux.action("select-tab", [toml.Entry { key: "index", value: .Int(counted(more)? - 1) }])),
+        "resize_split" => {
+            let comma = more.find(",") ?? { return .None }
+            let amount = toml.Entry { key: "amount", value: .Int(counted(more[comma + 1..].trim())?) }
+            .Some(phux.cfg.tmux.action("resize-pane", [word("direction", toward(more[..comma].clone())?), amount]))
+        },
+        _ => .None,
+    }
+}
+
+priv fn word(key: str, value: str) -> toml.Entry { toml.Entry { key: key.clone(), value: .Str(value.clone()) } }
+
+priv fn counted(text: str) -> Option<i64> { let n = std.num.parse_i64(text) ?? { return .None }; if n > 0 { .Some(n) } else { .None } }
+
+priv fn toward(way: str) -> Option<str> {
+    match way { "left" | "right" | "up" | "down" => .Some(way.clone()), "top" => .Some("up"), "bottom" => .Some("down"), _ => .None }
+}

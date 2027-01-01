@@ -1,0 +1,26 @@
+namespace phux.rec
+
+priv const LONGEST: u64 = 256
+
+/// Post an asciicast marker to every recording in progress
+@derive(phux.Verb)
+@phux.Verb(name: "mark")
+pub struct Mark {
+    /// Label stored on the marker. At most 256 characters; empty is allowed.
+    pub label: str,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Marked>,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Marked { pub schema_version: u32 = 1, pub label: str, pub recordings: u64 }
+
+pub fn mark(c: Mark, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    if c.label.char_count() > LONGEST { fail phux.refused("io", "marker label is longer than ${LONGEST} characters", "shorten the label; an empty label is a legal marker", 2) }
+    if c.label.contains("\n") || c.label.contains("\r") { fail phux.refused("io", "a marker label cannot contain a newline", "pass a single-line label", 2) }
+    let n = try { phux.cast.mark(c.label)? } catch { why => fail phux.refused("io", "could not post a marker: ${phux.line.in_words(why)}", "check that the mark directory is writable (`PHUX_REC_MARK_DIR` or $$XDG_RUNTIME_DIR/phux-rec-marks)", 1) }
+    if n == 0 { fail phux.refused("io", "no live recording to mark", "start a recording with `phux rec` or `phux --rec`, then run `phux rec mark` again", 1) }
+    if out.json { out.line(std.json.encode(Marked { label: c.label.clone(), recordings: n })); return 0 }
+    out.line("phux: marked ${n} ${if n == 1 { "recording" } else { "recordings" }}${if c.label.is_empty() { "" } else { " (${c.label})" }}")
+    0
+}

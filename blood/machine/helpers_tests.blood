@@ -1,0 +1,32 @@
+/// Programs that say much, and when.
+namespace machine
+
+priv fn shell(text: str) -> std.sys.Command { std.sys.Command { args: ["-c", text.clone()], timeout_ns: 20_000_000_000, ..std.sys.command("/bin/sh") } }
+
+test "a program that says much is heard to its end, wherever it says it" {
+    provide { std.sys.Host, OneList } {
+        let began = std.sys.Clock.now()
+        // A pipe holds 64 KiB, and it waits until somebody reads the rest.
+        let wrong = run_helper(shell("head -c 1000000 /dev/zero | tr '\\0' e >&2; echo done"), 100)?
+        assert wrong.ok && wrong.out == b"done\n" && wrong.err.len() == 1_000_000
+        // It answers while it still reads.
+        let says = std.text.repeat("a line that comes back\n", 50_000)
+        let back = run_helper(shell("cat; echo over >&2"), 8_000_000, says)?
+        assert back.ok && back.out == std.bytes.of_str(says) && back.err == "over\n"
+        let long = run_helper(shell("cat"), 1_000, says)?
+        assert !long.ok && long.is_cut && long.out.len() == 1_000
+        assert std.sys.Clock.now() - began < 15_000_000_000 && Helpers.all().is_empty()
+    }
+}
+
+test "a program that takes too long is ended, and none runs where none may" {
+    provide { std.sys.Host, OneList } {
+        let slow = shell("sleep 30")
+        slow.timeout_ns = 200_000_000
+        assert (try run_helper(slow, 10)) is .Err(e) && e.kind is .TimedOut
+        Helpers.allows(false)
+        assert (try run_helper(shell("echo a"), 10)).is_err() && Helpers.all().is_empty()
+        Helpers.allows(true)
+        assert run_helper(shell("echo a"), 10)?.ok
+    }
+}

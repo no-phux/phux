@@ -1,0 +1,20 @@
+/// Which letters somebody would read. One for a computer that never joined this one would lie here for ever.
+namespace mail
+
+/// The names of the computers that joined this one and still may use its store. It is asked for each letter that goes to
+/// another computer.
+pub service Joined { fn names() -> Vec<str> fails { Fault } }
+
+priv fn check_reach(to: [str]) needs { Joined } fails { Fault } {
+    if !to.any({ one => one.contains("/") }) { return }
+    let names = Joined.names()?
+    for one in to {
+        let text = one.trim().clone()
+        let slash = text.find("/") ?? { continue }
+        let host = text[..slash].clone()
+        if if host == HUB { !names.is_empty() } else { names.contains(host) } { continue }
+        // What is no address at all is refused as that.
+        let _ = Address.parse(text)?
+        fail .NotJoined { address: text }
+    }
+}

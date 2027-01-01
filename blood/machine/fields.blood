@@ -1,0 +1,46 @@
+/// Answers in the form of phux 1.x's messages: fields with a number each, without the header of a frame.
+namespace machine
+
+/// What is asked and answered, and the name of its form.
+@derive(Eq)
+pub struct Said { pub format: str, pub bytes: Vec<u8> }
+
+priv const BYTES: u8 = 4
+
+pub struct Fields { priv out: std.bytes.Bytes }
+
+/// Every answer begins with the number of its question, which protocol 2 says elsewhere.
+pub fn Fields.new() -> Fields {
+    let f = Fields { out: std.bytes.Bytes.new() }
+    f.field(1, [0, 0, 0, 0])
+    f
+}
+
+pub fn Fields.field(mut f: Fields, id: u8, value: [u8]) {
+    f.out.push_byte(id)
+    f.out.push_byte(BYTES)
+    let left = value.len()
+    while left >= 0x80 { f.out.push_byte((left & 0x7f).to_u8() | 0x80); left = left >> 7 }
+    f.out.push_byte(left.to_u8())
+    f.out.push_bytes(value)
+}
+
+pub fn Fields.text(mut f: Fields, id: u8, value: str) { f.field(id, std.bytes.of_str(value)) }
+
+/// Each row is a text and a byte about it.
+pub fn Fields.rows(mut f: Fields, id: u8, rows: [(str, u8)]) {
+    let out = std.bytes.Bytes.new()
+    out.push_u32_be(rows.len().to_u32())
+    for (text, about) in rows {
+        out.push_u32_be((text.len() + 5).to_u32())
+        out.push_u32_be(text.len().to_u32())
+        out.push_bytes(std.bytes.of_str(text))
+        out.push_byte(about)
+    }
+    f.field(id, out.view_of())
+}
+
+pub fn Fields.done(move f: Fields) -> Said {
+    let Fields { out } = move f
+    Said { format: "host.reply/1", bytes: std.bytes.Bytes.into_vec(move out) }
+}

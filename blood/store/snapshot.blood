@@ -1,0 +1,109 @@
+/// Checked copies of a store that is in use.
+///
+/// A copy is read through a connection of its own, which writes nothing and folds nothing in. Copying the file would not
+/// do: what was done last may be in the write-ahead file alone. It holds whatever the store holds, secrets included, and
+/// nothing here ever writes over a finished one.
+namespace store
+
+/// Copies tried before a store that keeps changing is given up. A burst of commits is waited out: after each copy four
+/// times as long, two seconds in all.
+priv const ATTEMPTS: u64 = 5
+priv const PAUSE_NS: u64 = 25_000_000
+/// Free space asked for beyond the store's own size.
+priv const HEADROOM: u64 = 1048576
+
+/// Copies the store at `path` into a new, checked, private file of its own, which holds every commit made before the call.
+/// `label` begins its name: letters, digits, `-` and `_`. Where the copy is.
+pub fn snapshot(path: str, label: str) -> str needs { Io } fails { Error } { copy_while(path, label, { ns => std.sys.Clock.sleep(std.time.nanos(ns)); true })? }
+
+/// `waits` passes this long, and says whether the copy is still wanted.
+priv fn copy_while(path: str, label: str, waits: u64 -> bool) -> str needs { Io } fails { Error } {
+    if label.is_empty() || !std.bytes.of_str(label).all({ b => is_word(b) }) { fail .Copy("a label can't be \"$label\"") }
+    let c = Conn.open(path, .ReadOnly)?
+    c.wait(BUSY_MS)
+    let made = try copy_of(c, copies_dir(path), label, waits)
+    c.close()
+    made?
+}
+
+priv fn is_word(b: u8) -> bool { is_hex(b) || (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || b == '-' || b == '_' }
+priv fn is_hex(b: u8) -> bool { (b >= '0' && b <= '9') || (b >= 'a' && b <= 'f') || (b >= 'A' && b <= 'F') }
+
+priv fn copy_of(c: Conn, dir: str, label: str, waits: u64 -> bool) -> str needs { Io } fails { Error } {
+    make_private_dir(dir)?
+    let pause = PAUSE_NS
+    for i in 0..ATTEMPTS {
+        if i > 0 { if !waits(pause) { fail .Copy("the server ended meanwhile") }; pause *= 4 }
+        let partial = "$dir/.${random_name()?}.partial"
+        let made = try copy_once(c, partial, dir, label)
+        if made is .Ok(.Some(at)) { return at.clone() }
+        remove(partial) ?? {}
+        remove("$partial-journal") ?? {}
+        let _ = made?
+    }
+    fail .Copy("the store kept changing while it was copied")
+}
+
+/// `.None`: another connection wrote meanwhile.
+priv fn copy_once(c: Conn, partial: str, dir: str, label: str) -> Option<str> needs { Io } fails { Error } {
+    let version = data_version(c)?
+    let expected = contents(c)?
+    let needed = unsigned(c.count("PRAGMA page_count", [])? * c.count("PRAGMA page_size", [])?) + HEADROOM
+    if space_left(partial) is .Some(left) { if left < needed { fail .Copy("it needs $needed bytes free in $dir, and there are $left") } }
+    // SQLite fills an empty file as it is, so nobody else can read it at any time.
+    std.os.close_quiet(open_private(partial, std.os.O_EXCL)?)
+    let _ = c.run("VACUUM INTO ?1", [.Text(partial.clone())])?
+    // Unchanged means that nothing was written since before the count, so the copy must match it.
+    if data_version(c)? != version { return .None }
+    sync_file(partial)?
+    check_copy(partial, expected)?
+    let now = std.time.utc(std.time.Timestamp { ns: std.time.wall_ns() })
+    // The random part keeps it from taking the place of an older one.
+    let to = "$dir/$label-${std.time.format_civil(now, "%Y%m%dT%H%M%SZ")}-${random_name()?}.sqlite3"
+    rename(partial, to)?
+    sync_dir(dir)?
+    .Some(to)
+}
+
+priv fn random_name() -> str needs { std.sys.Random } fails { Error } {
+    let bytes = std.sys.Random.bytes(16) ?? { fail .Copy("the system gives no random bytes") }
+    std.enc.hex_str(bytes)
+}
+
+/// What a copy has in common with its store: the version, and the rows of each table, all at one moment.
+priv fn contents(c: Conn) -> Vec<(str, i64)> needs { Sqlite } fails { Error } {
+    c.script("BEGIN")?
+    let read = try {
+        let all: Vec<(str, i64)> = [("", c.count("PRAGMA user_version", [])?)]
+        for row in c.rows("SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name", [])? {
+            let name = text(row[0]) ?? ""
+            all.push((name.clone(), c.count("SELECT COUNT(*) FROM \"${name.replace("\"", "\"\"")}\"", [])?))
+        }
+        all
+    }
+    c.script("COMMIT")?
+    read?
+}
+
+priv fn check_copy(at: str, expected: Vec<(str, i64)>) needs { Sqlite } fails { Error } {
+    let c = Conn.open(at, .ReadOnly)?
+    let found = try { (c.ask("PRAGMA integrity_check", [])?, contents(c)?) }
+    c.close()
+    let (verdict, found) = found?
+    if verdict != .Text("ok") { fail .Copy("the copy is damaged: ${text(verdict) ?? ""}") }
+    if found != expected { fail .Copy("the copy does not hold what the store holds") }
+}
+
+/// The same for the copies of the store at `path`.
+pub fn clear_unfinished(path: str) needs { std.os.Libc } { clear_partials(copies_dir(path)) }
+
+/// Takes away what a server that was killed left half made. Only for whoever holds the store's lock.
+priv fn clear_partials(dir: str) needs { std.os.Libc } {
+    for name in names_in(dir) ?? [] { if is_partial(name) { remove("$dir/$name") ?? {} } }
+}
+
+priv fn is_partial(name: str) -> bool {
+    let parts = name.split(".")
+    parts.len() == 3 && parts[0].is_empty() && (parts[2] == "partial" || parts[2] == "partial-journal") && parts[1].len() == 32
+        && std.bytes.of_str(parts[1]).all({ b => is_hex(b) })
+}

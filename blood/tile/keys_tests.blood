@@ -1,0 +1,17 @@
+namespace tile
+
+test "a key has the name that web pages have for it" {
+    assert code(20) == "KeyA" && code(58) == "Enter" && code(121) == "F1" && code(175) == "Paste" && code(-1) == "Unidentified"
+    assert typed(20) == .Some("a") && typed(7) == .Some("1") && typed(81) == .Some("1") && typed(50) == .Some("/") && typed(58) == .None
+}
+
+test "a script names keys" {
+    let tab = named("Control+Shift+Tab")?
+    assert tab.len() == 2 && tab[0].key == 64 && tab[0].mods == SHIFT | CTRL && tab[0].text.is_empty()
+    let plus = named("Ctrl++")?
+    assert plus[0].mods == CTRL && std.text.from_utf8_lossy(plus[0].text.view_of()) == "+" && plus[0].key == 0
+    let big = named("A")?
+    assert big[0].key == 20 && std.text.from_utf8_lossy(big[0].text.view_of()) == "A"
+    assert named("é")?[0].key == 0
+    for no in ["Nope", "Hyper+a", ""] { assert (try named(no)).is_err() }
+}

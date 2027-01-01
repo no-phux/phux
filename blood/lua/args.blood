@@ -1,0 +1,118 @@
+/// The arguments of an action. `args = { file = "string", ratio = "number?" }` names their types, and a table with a
+/// `type` is a JSON Schema already. Both are a schema here, and what is checked of it is what actions use.
+namespace lua
+
+priv const TYPES: [str; 7] = ["string", "number", "integer", "boolean", "object", "array", "any"]
+
+/// The members of an object, in their order.
+pub fn members(v: std.json.Value) -> Vec<(str, std.json.Value)> {
+    let out: Vec<(str, std.json.Value)> = []
+    if v is .Object { keys, values } { for i in 0..keys.len() { out.push((keys[i].clone(), values[i].clone())) } }
+    out
+}
+
+/// The items of a list. Lua writes one with nothing in it as an object.
+pub fn items_in(v: std.json.Value, name: str) -> Vec<std.json.Value> {
+    let out: Vec<std.json.Value> = []
+    if v.get_view(name).cloned() is .Some(.List { items }) { for i in 0..items.len() { out.push(items[i].clone()) } }
+    out
+}
+
+/// A member that is text.
+pub fn text_in(v: std.json.Value, name: str) -> Option<str> { v.get_view(name)?.as_str() }
+
+/// An object with one more member, or another value for one.
+pub fn with(v: std.json.Value, name: str, value: std.json.Value) -> std.json.Value {
+    let all = [(key.clone(), had.clone()) for (key, had) in members(v) if key != name]
+    all.push((name.clone(), value.clone()))
+    object(all)
+}
+
+pub fn text(s: str) -> std.json.Value { .Str { value: s.clone() } }
+pub fn number(n: f64) -> std.json.Value { std.json.Value.from_f64(n) }
+
+pub fn object(all: Vec<(str, std.json.Value)>) -> std.json.Value {
+    let out = std.json.object()
+    for (key, value) in all { out.push(key, value) }
+    (move out).finish()
+}
+
+pub fn list(all: Vec<std.json.Value>) -> std.json.Value {
+    let items: buf<std.json.Value> = std.buf.new()
+    for one in all { std.buf.push(mut items, one.clone()) }
+    .List { items }
+}
+/// Nothing stands for what is not there.
+pub fn or_null(s: Option<str>) -> std.json.Value { if s is .Some(s) { text(s) } else { .Null } }
+
+pub fn schema_of(declared: std.json.Value) -> std.json.Value fails { Trouble } {
+    if declared.is_array() || !declared.is_object() { fail Trouble { why: "args must be a table of argument types or a JSON Schema" } }
+    if declared.get_view("type") is .Some(_) { return declared.clone() }
+    let (kinds, needed): (Vec<(str, std.json.Value)>, Vec<std.json.Value>) = ([], [])
+    for (name, said) in members(declared) {
+        let kind = said.as_str() ?? { fail Trouble { why: "argument ${config.escaped(name)} must name a type" } }
+        let is_needed = !kind.ends_with("?")
+        if !is_needed { kind = kind[..kind.len() - 1].clone() }
+        if !TYPES.any({ t => t == kind }) {
+            fail Trouble { why: "argument ${config.escaped(name)} has unknown type ${config.escaped(kind)}; use one of ${std.text.join([t.clone() for t in TYPES], ", ")}" }
+        }
+        kinds.push((name.clone(), if kind == "any" { object([]) } else { object([("type", text(kind))]) }))
+        if is_needed { needed.push(text(name)) }
+    }
+    object([("additionalProperties", .Bool { value: false }), ("properties", object(kinds)), ("required", list(needed)), ("type", text("object"))])
+}
+
+priv fn needed_by(schema: std.json.Value) -> Vec<str> { [name for one in items_in(schema, "required") if one.as_str() is .Some(name)] }
+
+/// `file, ratio?`
+pub fn describe(schema: std.json.Value) -> str {
+    let needed = needed_by(schema)
+    let names = [if needed.contains(name) { name.clone() } else { "$name?" } for (name, _) in members(part(schema, "properties"))]
+    names.sort()
+    std.text.join(names, ", ")
+}
+
+pub fn check_args(schema: std.json.Value, args: std.json.Value) fails { Trouble } {
+    for name in needed_by(schema) {
+        if args.get_view(name) is .None { fail Trouble { why: "missing argument ${config.escaped(name)}; the action takes ${describe(schema)}" } }
+    }
+    let (known, is_closed) = (part(schema, "properties"), if schema.get_view("additionalProperties") is .Some(.Bool { value }) { !value } else { false })
+    for (name, value) in members(args) {
+        if known.get_view(name) is .Some(property) { check_arg(name, property, value)? } else if is_closed {
+            fail Trouble { why: "no argument named ${config.escaped(name)}; the action takes ${describe(schema)}" }
+        }
+    }
+}
+
+priv fn check_arg(name: str, property: std.json.Value, value: std.json.Value) fails { Trouble } {
+    let what = "argument ${config.escaped(name)}"
+    if text_in(property, "type") is .Some(kind) { if !has_type(kind, value) { fail Trouble { why: "$what must have type $kind" } } }
+    let allowed = items_in(property, "enum")
+    if !allowed.is_empty() { if !allowed.any({ one => one == value }) {
+        fail Trouble { why: "$what must be one of ${std.text.join([one.encode() for one in allowed], ", ")}" }
+    } }
+    if property.get_view("minimum") is .Some(said) { if said.as_f64() is .Some(least) { if value.as_f64() is .Some(n) { if n < least {
+        fail Trouble { why: "$what must be at least ${said.encode()}" }
+    } } } }
+}
+
+/// A table with nothing in it is a list and an object.
+priv fn has_type(kind: str, value: std.json.Value) -> bool {
+    match kind {
+        "string" => value.is_str(),
+        "number" => value.is_number(),
+        "integer" => if value.as_f64() is .Some(n) { n == n.floor() } else { false },
+        "boolean" => value.is_bool(),
+        "object" => value.is_object() || (value.is_array() && value.len() == 0),
+        "array" => value.is_array() || (value.is_object() && value.len() == 0),
+        _ => true,
+    }
+}
+
+/// `KEY=VALUE` of the command line, as the schema wants it. Without one only numbers, true and false are not text.
+pub fn typed_value(schema: Option<std.json.Value>, key: str, said: str) -> std.json.Value {
+    let kind: Option<str> = if schema is .Some(s) { if part(s, "properties").get_view(key) is .Some(p) { text_in(p, "type") } else { .None } } else { .None }
+    if kind == Option.Some("string") { return text(said) }
+    let value = std.json.Value.parse(said) ?? { return text(said) }
+    if kind is .Some(_) || value.is_number() || value.is_bool() { value } else { text(said) }
+}

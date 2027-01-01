@@ -1,0 +1,151 @@
+/// What a person reads of a new credential: the link and how to use it, what there is to know, then the QR and where the
+/// bearer went.
+namespace phux.pair
+
+/// The first app that reads secrets after the `#`.
+priv const APP: str = "0.4.83"
+/// How wide the left column is.
+priv const LABEL: u64 = 11
+priv const SPACE: std.text.Char = std.text.Char(32)
+
+pub struct Fact { pub label: str, pub value: str }
+
+pub struct Card {
+    pub made: Minted,
+    pub link: Option<str>,
+    /// What the device calls this computer.
+    pub name: str,
+    pub leaf: Option<str>,
+    /// What the device trusts and dials.
+    pub facts: Vec<Fact>,
+}
+
+/// Scripts read the line that says where the token is.
+pub fn Job.show(j: Job, mut e: Edge, card: Card, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    if j.c.qr || j.c.secret_file is .Some(_) { if !j.show_hidden(card, mut out)? { return 1 } } else { j.show_text(card, mut out) }
+    out.line("Token written to ${j.c.store.path()}")
+    if j.c.confirm && card.made.ticket is .Some(t) { return wait_and_ask(mut e, t, mut out)? }
+    0
+}
+
+priv fn Job.show_text(j: Job, card: Card, mut out: phux.Out) needs { phux.Io } {
+    if card.link is .Some(link) {
+        out.line("Connect link (a secret: it carries the pairing token):")
+        out.line("  ${link}\n")
+        fact("Phone", "open the link on the phone${if j.shows_qr { ", or scan the QR below" } else { "" }} (phux app ${APP} or newer)", mut out)
+        let name = if is_plain_name(card.name) { card.name.clone() } else { "NAME" }
+        fact("Computer", "phux host add ${name} --code '${link}' && phux attach ${name}", mut out)
+        out.line("")
+    } else {
+        out.line("Pairing token (a secret — give it to the device once):\n  ${card.made.token}\n")
+    }
+    j.show_facts(card, mut out)
+    if card.made.first_use_by is .Some(_) && j.guest is .None { out.line("`--reusable` or `--expires DURATION` mints a link any device can use.") }
+    if card.link is .Some(_) { out.line("An app build without Universal Links opens it with phux://connect in place of https://phux.sh/connect.") }
+    if card.link is .Some(_) || card.made.first_use_by is .Some(_) && j.guest is .None { out.line("") }
+    // The text above still works without it.
+    if card.link is .Some(link) && j.shows_qr { let _ = show_qr(link, mut out) }
+}
+
+/// One that `phux host add` takes as it is.
+priv fn is_plain_name(name: str) -> bool {
+    !name.is_empty() && name.skip_bytes(0, { b => b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' || b == '-' || b == '_' || b == '.' }) == name.len() && !["-", "_", "."].any({ c => name.starts_with(c) })
+}
+
+pub fn fact(label: str, value: str, mut out: phux.Out) needs { std.sys.Stdio } {
+    let line = "  "
+    std.text.push_pad_end(mut line, label, LABEL, SPACE)
+    out.line("${line}${value}")
+}
+
+priv fn Job.show_facts(j: Job, card: Card, mut out: phux.Out) needs { phux.Io } {
+    let id = card.made.id.clone()
+    if j.guest is .Some(whom) {
+        fact("Opens", whom.opens(), mut out)
+        if card.made.starts is .Some(read) {
+            let lines = read.lines()
+            for i in 0..lines.len() { fact(if i == 0 { "Runs" } else { "" }, lines[i], mut out) }
+        }
+        // A guest is one thing in `pair ls`: the ticket, and all that came of it.
+        if card.made.ticket is .Some(t) { id = t.id.clone() }
+    }
+    fact("Expires", j.ends(card.made), mut out)
+    fact("Revoke", "phux pair revoke ${id} (a paired device works until then)", mut out)
+    if card.made.ticket is .Some(t) { fact("Ticket", j.of_ticket(card, t), mut out) }
+    for f in card.facts { fact(f.label, f.value, mut out) }
+    out.line("")
+}
+
+priv fn Job.ends(j: Job, made: Minted) -> str {
+    if made.first_use_by is .Some(at) { return "${at} (${LINK_SECONDS / 60} minutes) unless a device pairs first; SINGLE USE" }
+    let .Some(at) = made.expires_at.clone() else { return "NEVER: any device holding it can connect until it is revoked" }
+    if j.c.expires is .Some(t) { "${at} (${phux.long(t.ns / phux.MS)} from mint)" } else { at }
+}
+
+priv fn Job.of_ticket(j: Job, card: Card, t: Ticket) -> str {
+    let at = match (j.c.qr, j.c.secret_file is .Some(_)) {
+        (true, true) => "in the QR and the secret file",
+        (true, false) => "in the QR",
+        (false, true) => "in the secret file",
+        (false, false) => if card.link is .Some(_) { "in the link" } else { "not printed: no connect link carries it" },
+    }
+    let text = "${t.id} ${at}; the device enrolls its own key with it"
+    if card.made.first_use_by is .Some(_) { text } else { "${text} until ${day_of(t.expires_at)}" }
+}
+
+pub fn day_of(seconds: i64) -> str { std.time.format_rfc3339(std.time.Timestamp { ns: seconds * phux.SECOND.to_i64() }) }
+
+/// For a camera or a file. The bearer never gets to the screen as text. False when it got nowhere.
+priv fn Job.show_hidden(j: Job, card: Card, mut out: phux.Out) -> bool needs { phux.Io } fails { phux.Refusal } {
+    let rule = "=".repeat(64)
+    out.line("${rule}\nPAIRING — the bearer is not printed on this screen.")
+    if card.made.expires_at is .None && card.made.first_use_by is .None { out.line("Do not film a credential that does not expire.") }
+    out.line("${rule}\n")
+    j.show_facts(card, mut out)
+    let no: Option<phux.Refusal> = .None
+    if j.c.secret_file is .Some(path) {
+        match try write_new(path, in_file(card)) {
+            .Ok(_) => out.line("Secret written to ${path} (mode 0600). The bearer is not shown here.\n"),
+            .Err(why) => {
+                no = .Some(phux.refused("cli_error", "pair: credential ${card.made.id} was minted but the secret file could not be written: ${why.text}",
+                    "pair: the bearer was not printed. Delete ${path} if it exists, revoke with `phux pair revoke ${card.made.id}`, and retry.", 1))
+            },
+        }
+    }
+    let was_shown = !j.c.qr || show_to_camera(card.link, mut out)
+    if no is .Some(no) { fail no }
+    was_shown
+}
+
+priv fn show_to_camera(link: Option<str>, mut out: phux.Out) -> bool needs { phux.Io } {
+    let .Some(link) = link else { out.say(.Warn, "pair: no connect link to render; nothing scannable was printed"); return false }
+    if !show_qr(link, mut out) { return false }
+    out.line("Scan with phux app ${APP} or newer; an older one says \"not a phux link\" until it is updated.\n")
+    true
+}
+
+/// What the file of `--secret-file` has.
+pub fn in_file(card: Card) -> str {
+    let m = card.made
+    let out = "# phux pairing secret. Mode 0600. Delete after the device has paired.\ncredential_id=${m.id}\nexpires_at=${m.expires_at ?? "never"}\ntoken=${m.token}\n"
+    if m.first_use_by is .Some(at) { out.push("link_expires_at=${at}\n") }
+    if card.link is .Some(link) { out.push("connect_link=${link}\nlegacy_connect_link=${old_link(link)}\n") }
+    if card.leaf is .Some(leaf) { out.push("cert_fingerprint=${leaf}\n") }
+    out
+}
+
+/// Refuses before anything is made.
+priv fn is_new(path: str) needs { phux.Io } fails { phux.Refusal } {
+    if path.is_empty() || path.ends_with("/") { fail refuse("--secret-file needs a file path") }
+    if std.sys.Fs.exists(path) ?? false { fail refuse("${path} already exists; refuse to overwrite a pairing secret") }
+    let end = path.rfind("/") ?? { return }
+    let folder = path[..end].clone()
+    if !folder.is_empty() && !((try place.at_end(folder)) is .Ok(s) && s.kind is .Dir) { fail refuse("--secret-file parent ${folder} is not a directory") }
+}
+
+priv fn write_new(path: str, text: str) needs { phux.Io } fails { phux.Why } {
+    let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), .CreateNew, 0o600) catch { e => fail phux.Why { text: "could not create ${path}: ${phux.line.in_words(e)}" } }
+    let wrote = try { std.sys.Fs.write_all(fd, std.bytes.of_str(text))?; std.sys.Fs.sync(fd, .Stable)?; Option<str>.None } catch { e => .Some(phux.line.in_words(e)) }
+    std.sys.Fs.close_quiet(move fd)
+    if wrote is .Some(why) { fail phux.Why { text: "could not write ${path}: ${why}" } }
+}

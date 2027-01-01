@@ -1,0 +1,50 @@
+/// Where a program began that somebody wants to read alone. What is above that may be a secret, so where it is not known
+/// for sure nothing is said of it.
+namespace terminal
+
+/// A row, counted from the first that there ever was. A program that moves older rows down below it shows them itself.
+@derive(Copy)
+priv struct Began { row: u64, is_alternate: bool }
+
+/// What of a screen is not older: at most so many rows above it (none: all that there are), and the screen without so
+/// many rows at its top.
+@derive(Copy, Eq, Show)
+pub struct Since { pub above: Option<u64>, pub hides: u64 }
+
+/// A program begins in the row of the cursor.
+pub fn Screen.begins_here(mut s: Screen) {
+    let (past, is_alternate) = (s.past(), s.term.vt.is_alt_screen())
+    let all = engine.active_screen(s.term.vt)
+    s.began = .Some(Began { row: all.evicted_rows + past + all.cursor.row, is_alternate })
+}
+
+/// A reset takes everything away, so all that comes is newer.
+pub fn Screen.begins_anew(mut s: Screen) { if s.began is .Some(_) { s.began = .Some(Began { row: 0, is_alternate: false }) } }
+
+/// None if nobody began here, or it can't be told any more where.
+pub fn Screen.since(s: Screen) -> Option<Since> {
+    let began = s.began?
+    if began.is_alternate != s.term.vt.is_alt_screen() {
+        // It drew all of the other screen, which has nothing above it. What it drew there is gone with that screen.
+        return if began.is_alternate { .None } else { .Some(Since { above: .Some(0), hides: 0 }) }
+    }
+    let (gone, past) = (engine.active_screen(s.term.vt).evicted_rows, s.past())
+    if began.row < gone { return .Some(Since { above: .None, hides: 0 }) }
+    let at = began.row - gone
+    .Some(if at < past { Since { above: .Some(past - at), hides: 0 } } else { Since { above: .Some(0), hides: std.num.min(at - past, s.size.rows.to_u64()) } })
+}
+
+/// Another width gives each row another number. The engine takes along what is selected, which nothing is here, so the
+/// place goes along as that.
+pub fn Screen.resizes_with(mut s: Screen, report: engine.SizeReport) {
+    let at: Option<u64> = .None
+    if s.began is .Some(b) { if !b.is_alternate && b.row >= s.term.vt.primary.evicted_rows { at = .Some(b.row - s.term.vt.primary.evicted_rows) } }
+    if at is .Some(row) {
+        let there = vt.AbsPoint.new(row, 0)
+        s.term.vt.primary.selection = .Some(vt.Selection { anchor: there, focus: there, kind: .Char })
+    }
+    let _ = engine.resize(mut s.term, report)
+    if at is .None { return }
+    let now = std.mem.take(mut s.term.vt.primary.selection)
+    s.began = if now is .Some(there) { .Some(Began { row: s.term.vt.primary.evicted_rows + there.anchor.abs_row, is_alternate: false }) } else { .None }
+}

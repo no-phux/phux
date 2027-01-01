@@ -31,25 +31,38 @@ export function filterset(tests: readonly string[]): string {
     .join(" + ");
 }
 
-/** Each test's outcome in nextest's output: true for a pass, by `binary::module::test`. */
+/**
+ * Each test's outcome in nextest's output: true for a pass, by `binary::module::test`. One that leaves a program
+ * behind is a LEAK when it passed, and a FAIL + LEAK when not.
+ */
 export function outcomes(text: string): Map<string, boolean> {
   const found = new Map<string, boolean>();
   const line =
-    /^\s*(PASS|FAIL|SIGN?[A-Z]*|TIMEOUT|ABORT)\s+\[[^\]]*\]\s+(?:\([^)]*\)\s+)?phux::(\S+)\s+(\S+)/gm;
+    /^\s*(PASS|LEAK|FAIL|LEAK-FAIL|SIG[A-Z]+|TIMEOUT|ABORT)(?: \+ LEAK)?\s+\[[^\]]*\]\s+(?:\([^)]*\)\s+)?phux::(\S+)\s+(\S+)/gm;
   for (const [, outcome, binary, test] of text.matchAll(line)) {
-    found.set(`${binary ?? ""}::${test ?? ""}`, outcome === "PASS");
+    found.set(`${binary ?? ""}::${test ?? ""}`, outcome === "PASS" || outcome === "LEAK");
   }
   return found;
+}
+
+/** The tests in nextest's output after which a program was still there. */
+export function leftBehind(text: string): readonly string[] {
+  const line = /^\s*(?:LEAK|[A-Z-]+ \+ LEAK)\s+\[[^\]]*\]\s+(?:\([^)]*\)\s+)?phux::(\S+)\s+(\S+)/gm;
+  return [...text.matchAll(line)].map(([, binary = "", test = ""]) => `${binary}::${test}`);
 }
 
 /** The programs that have the judging tests. */
 export const BINARIES = ["automation_e2e", "lifecycle_e2e", "server", "terminal_e2e"];
 
-/** Run the tests of crates/phux that `choose` selects. Gives each outcome, and prints what failed. */
+/**
+ * Run the tests of crates/phux that `choose` selects. Gives each outcome, and prints what failed. `left` gets those
+ * that left a program behind.
+ */
 export async function runTests(
   build: readonly string[],
   choose: readonly string[],
   add: Record<string, string>,
+  left?: Set<string>,
 ): Promise<Map<string, boolean>> {
   const archive = process.env["PHUX_TEST_ARCHIVE"];
   const from =
@@ -64,17 +77,26 @@ export async function runTests(
   env["PHUX_AUTO_SPAWN_EXIT_AFTER_IDLE"] = "600";
   Object.assign(env, add);
   let ran;
+  // phux takes no socket in a folder that others may write to, and no such test would reach it.
+  const mask = process.umask(0o022);
   try {
     ran = Bun.spawn(argv, { cwd: ROOT, env, stdin: "ignore", stdout: "inherit", stderr: "pipe" });
   } catch (error) {
     throw new Failure(`could not run cargo: ${describe(error)}`);
+  } finally {
+    process.umask(mask);
   }
   const text = await ran.stderr.text();
   await ran.exited;
   const found = outcomes(text);
+  for (const test of leftBehind(text)) left?.add(test);
   if (found.size === 0) throw new Failure(`no test ran:\n${text.slice(-4000)}`);
+  const count = Number(/^\s*Summary \[[^\]]*\]\s+(\d+)/m.exec(text)?.[1] ?? 0);
   // Failing output, for whoever has to find out why. The program exits soon, and would cut it off.
   await new Promise((written) => process.stderr.write(text, written));
+  // A second try has lines of its own. The judges have none.
+  if (found.size !== count && !/^\s*TRY \d/m.test(text))
+    throw new Failure(`${count} tests ran, and ${found.size} outcomes were read`);
   return found;
 }
 

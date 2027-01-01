@@ -1,0 +1,146 @@
+/// What the plugins of the config offer on this computer, and why one offers less than it says.
+namespace plugin
+
+@derive(Copy, Eq)
+pub enum Standing { Ready, Disabled, Invalid, Unsupported, Conflict }
+
+pub fn Standing.word(s: Standing) -> str {
+    match s { .Ready => "ready", .Disabled => "disabled", .Invalid => "invalid", .Unsupported => "unsupported", .Conflict => "conflict" }
+}
+
+/// A part of a plugin. Two of different kinds may have the same name.
+@derive(Eq)
+pub struct Part { pub kind: str, pub plugin: str, pub name: str }
+
+/// One plugin of the config, also one that can not be used.
+pub struct Row {
+    pub at: str,
+    pub id: Option<str> = .None,
+    pub enabled: bool,
+    pub standing: Standing = .Invalid,
+    pub why: Vec<str> = [],
+    /// The widgets and themes that can not be drawn.
+    pub invalid: Vec<str> = [],
+    /// What is not for this computer.
+    pub unavailable: Vec<Part> = [],
+    /// Without the two kinds above. Only for one that is ready.
+    pub manifest: Option<Manifest> = .None,
+}
+
+/// One row for each plugin, in the order of the config.
+pub fn catalog(all: Vec<Configured>) -> Vec<Row> needs { std.sys.Fs } {
+    let rows = [row_of(p) for p in all]
+    for i in 0..rows.len() {
+        if !rows[i].enabled || rows[i].id is .None { continue }
+        let same: u64 = 0
+        for r in rows { if r.enabled && r.id == rows[i].id { same += 1 } }
+        if same < 2 { continue }
+        rows[i].standing = .Conflict
+        rows[i].manifest = .None
+        rows[i].why.push("duplicate enabled plugin identity ${config.escaped(rows[i].id ?? "")}; all claimants refused")
+    }
+    say_shortcuts(mut rows)
+    rows
+}
+
+priv fn row_of(p: Configured) -> Row needs { std.sys.Fs } {
+    let m = match p.manifest {
+        .Ok(found) => found.clone(),
+        .Err(e) => return Row { at: p.at.clone(), enabled: p.enabled, why: [e.text()] },
+    }
+    let row = Row { at: p.at.clone(), id: .Some(m.id.clone()), enabled: p.enabled }
+    m.keep_ours(mut row)
+    m.keep_drawn(mut row)
+    if !p.enabled { row.standing = .Disabled; return row }
+    if !allowed_here(m.platforms) { row.why.push("manifest excludes current platform"); row.standing = .Unsupported; return row }
+    row.standing = .Ready
+    row.manifest = .Some(m)
+    row
+}
+
+/// Takes out what is for other computers, and the profiles that need it.
+priv fn Manifest.keep_ours(mut m: Manifest, mut row: Row) {
+    let plugin = m.id.clone()
+    let gone: Vec<Part> = []
+    for a in m.actions { if !allowed_here(a.platforms) { gone.push(Part { kind: "action", plugin: plugin.clone(), name: a.id.clone() }) } }
+    for p in m.panes { if !allowed_here(p.platforms) { gone.push(Part { kind: "pane", plugin: plugin.clone(), name: p.id.clone() }) } }
+    for l in m.links { if !allowed_here(l.platforms) { gone.push(Part { kind: "link", plugin: plugin.clone(), name: l.id.clone() }) } }
+    for g in gone { row.why.push("${capital(g.kind)} ${config.escaped(g.name)} excludes current platform") }
+    row.unavailable = gone
+    m.actions = [a.clone() for a in m.actions if allowed_here(a.platforms)]
+    m.panes = [p.clone() for p in m.panes if allowed_here(p.platforms)]
+    m.links = [l.clone() for l in m.links if allowed_here(l.platforms)]
+    m.events = [e.clone() for e in m.events if allowed_here(e.platforms)]
+    let kept: Vec<Profile> = []
+    for p in m.profiles {
+        let missing = m.missing_for(p)
+        if missing.is_empty() { kept.push(p.clone()); continue }
+        row.unavailable.push(Part { kind: "profile", plugin: plugin.clone(), name: p.id.clone() })
+        row.why.push("profile ${config.escaped(p.id)} unavailable: excluded dependencies ${std.text.join(missing, ", ")}")
+    }
+    m.profiles = kept
+}
+
+priv fn Manifest.missing_for(m: Manifest, p: Profile) -> Vec<str> {
+    let out: Vec<str> = []
+    for id in p.actions { if !m.actions.any({ a => a.id == id }) { out.push("action ${config.escaped(id)}") } }
+    for id in p.events { if !m.events.any({ e => e.id == id }) { out.push("event ${config.escaped(id)}") } }
+    for role in p.panes { if !m.panes.any({ one => one.id == role.pane }) { out.push("pane ${config.escaped(role.pane)}") } }
+    out
+}
+
+/// Takes out the widgets and themes that can not be drawn.
+priv fn Manifest.keep_drawn(mut m: Manifest, mut row: Row) needs { std.sys.Fs } {
+    let widgets: Vec<Widget> = []
+    for w in m.widgets {
+        let wrong: Option<str> = if is_in(w.kind, config.WIDGETS) {
+            config.widget_fault(config.Widget { kind: w.kind.clone(), options: .Some([toml.Entry { key: key.clone(), value: value.clone() } for (key, value) in w.options.all]) })
+        } else { .Some("unknown widget kind: ${w.kind}") }
+        let .Some(why) = wrong else { widgets.push(w.clone()); continue }
+        row.invalid.push("widget ${w.id}")
+        row.why.push("invalid widget ${config.escaped(w.id)}: ${why}")
+    }
+    m.widgets = widgets
+    let themes: Vec<Theme> = []
+    for t in m.themes {
+        match try config.colors_at(std.path.join(t.path, "colors.toml")) {
+            .Ok(_) => themes.push(t.clone()),
+            .Err(e) => { row.invalid.push("theme ${t.name}"); row.why.push("invalid theme ${config.escaped(t.name)}: ${e.why}") },
+        }
+    }
+    m.themes = themes
+}
+
+/// The first plugin that asks for a shortcut gets it, and each later one says so.
+priv fn say_shortcuts(mut rows: Vec<Row>) {
+    let first: Map<str, (str, str)> = Map.new()
+    let said: Vec<(str, str)> = []
+    for r in rows {
+        let .Some(m) = r.manifest else { continue }
+        for a in m.actions {
+            let .Some(keys) = a.shortcut else { continue }
+            if first.contains(keys) {
+                let (plugin, name) = (first.get(keys) ?? ("", "")).clone()
+                said.push((m.id.clone(), "shortcut ${config.escaped(keys)} conflicts with ${config.escaped(plugin)}/${config.escaped(name)}; adapters keep first declaration, user bindings win"))
+            } else { first.insert(keys.clone(), (m.id.clone(), a.id.clone())) }
+        }
+    }
+    for (id, why) in said { for i in 0..rows.len() { if rows[i].id == .Some(id.clone()) { rows[i].why.push(why.clone()) } } }
+}
+
+pub fn capital(word: str) -> str { if word.is_empty() { "" } else { "${std.text.ascii_upper_str(word[..1].clone())}${word[1..].clone()}" } }
+
+/// Each part that can be used, with what the manifest says of it.
+pub fn Manifest.parts(m: Manifest) -> Vec<(Part, std.json.Value)> {
+    let out: Vec<(Part, std.json.Value)> = []
+    let id = m.id.clone()
+    for a in m.actions { out.push((Part { kind: "action", plugin: id.clone(), name: a.id.clone() }, config.Setting.write(a))) }
+    for p in m.panes { out.push((Part { kind: "pane", plugin: id.clone(), name: p.id.clone() }, config.Setting.write(p))) }
+    for l in m.links { out.push((Part { kind: "link", plugin: id.clone(), name: l.id.clone() }, config.Setting.write(l))) }
+    for p in m.profiles { out.push((Part { kind: "profile", plugin: id.clone(), name: p.id.clone() }, config.Setting.write(p))) }
+    for s in m.sidebar { out.push((Part { kind: "sidebar", plugin: id.clone(), name: s.id.clone() }, config.Setting.write(s))) }
+    for w in m.widgets { out.push((Part { kind: "widget", plugin: id.clone(), name: w.id.clone() }, w.json())) }
+    for t in m.themes { out.push((Part { kind: "theme", plugin: id.clone(), name: t.name.clone() }, config.Setting.write(t))) }
+    for a in m.agents { out.push((Part { kind: "agent", plugin: id.clone(), name: a.id.clone() }, config.Setting.write(a))) }
+    out
+}

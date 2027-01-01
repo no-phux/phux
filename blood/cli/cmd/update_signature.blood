@@ -1,0 +1,94 @@
+/// What a release key vouches for. CI signs the digest of every file with minisign, and the keys are in this program, so
+/// whoever can change the files of a release still can't make a digest that is taken here.
+///
+/// Only the form of a `.minisig` file is read here. Ed25519 and BLAKE2b are Blood's own.
+namespace phux.update
+
+/// The key that CI signs with now, then the next one, which waits elsewhere. `scripts/install.sh` has the same list.
+pub const RELEASE_KEYS: [str; 2] = [
+    // 9F105950F46456C9
+    "RWTJVmT0UFkQn2Zw1mG2cIcm5O/9kLuffefLpHw3vwhWAxgn/gcsoxiX",
+    // B9E437599627DC6A
+    "RWRq3CeWWTfkuYUoONcL0LsC/L3BYav/SIeHRPDMauxHAZnrUd+UoYU1",
+]
+
+pub fn release_keys() -> Vec<str> { [k.clone() for k in RELEASE_KEYS] }
+
+/// Nothing vouches for it, and why.
+@derive(Show)
+pub struct Distrust { pub why: str }
+
+priv struct Signature {
+    /// Of a digest of the message. minisign has an older way, of the message itself, which CI never uses.
+    hashed: bool,
+    key: Vec<u8>,
+    bytes: Vec<u8>,
+    comment: str,
+    /// Over the signature and the comment.
+    over_all: Vec<u8>,
+}
+
+priv const COMMENT: str = "trusted comment: "
+
+priv fn garbled(why: str) -> Distrust { Distrust { why: "its signature is malformed (${why})" } }
+
+priv fn base64_of(text: str, len: u64) -> Vec<u8> fails { Distrust } {
+    let bad = "Invalid encoding in minisign data"
+    let bytes = std.enc.base64_decode_vec(std.bytes.of_str(text), .Standard) ?? { fail garbled(bad) }
+    if bytes.len() != len { fail garbled(bad) }
+    bytes
+}
+
+priv fn signature(file: [u8]) -> Signature fails { Distrust } {
+    let text = std.text.from_utf8(file.to_vec()) ?? { fail Distrust { why: "its signature is not text" } }
+    let lines = std.text.lines(text)
+    if lines.len() < 4 || !lines[2].starts_with(COMMENT) { fail garbled("Invalid encoding in minisign data") }
+    let first = base64_of(lines[1], 74)?
+    let over_all = base64_of(lines[3], 64)?
+    if first[0] != 'E' || first[1] != 'D' && first[1] != 'd' {
+        fail garbled("This signature algorithm is not supported by this implementation")
+    }
+    Signature { hashed: first[1] == 'D', key: first.slice(2, 10), bytes: first.slice(10, 74), comment: lines[2][COMMENT.len()..].clone(), over_all }
+}
+
+/// Whether one of `keys` made the signature in `file` over exactly `message`.
+pub fn vouched(message: [u8], file: [u8], keys: Vec<str>) fails { Distrust } {
+    let by = signature(file)?
+    let known = false
+    for text in keys {
+        let key = std.enc.base64_decode_vec(std.bytes.of_str(text), .Standard) ?? []
+        if key.len() != 42 || key[0] != 'E' || key[1] != 'd' { fail Distrust { why: "an embedded release key is malformed" } }
+        if key.slice(2, 10) != by.key { continue }
+        known = true
+        if fits(message, by, key.slice(10, 42)) { return }
+    }
+    fail Distrust { why: if known { "its signature does not verify" } else { "it is signed by a key this build does not trust; a build this old may need reinstalling with the installer" } }
+}
+
+priv fn fits(message: [u8], by: Signature, key: Vec<u8>) -> bool {
+    if !by.hashed { return false }
+    let own: [u8; 32] = [0; 32]
+    for i in 0..32 { own[i] = key[i] }
+    let digest = std.crypto.blake2b_512(message)
+    let all = by.bytes.clone()
+    all.append_cloned(std.bytes.of_str(by.comment))
+    std.crypto.ed25519_verify_bytes(own, digest, by.bytes.view_of()) is .Valid
+        && std.crypto.ed25519_verify_bytes(own, all.view_of(), by.over_all.view_of()) is .Valid
+}
+
+/// The digest of `name` in `sidecar`, once one of `keys` has signed that. What is signed has the name too, so the digest of
+/// another release vouches for nothing here.
+pub fn signed_digest(sidecar: [u8], minisig: [u8], name: str, keys: Vec<str>) -> str fails { phux.Refusal } {
+    try { digest_in(sidecar, minisig, name, keys)? } catch { Distrust { why } => fail refusal(.Unsigned, "the checksum for ${name} is not trusted: ${why}") }
+}
+
+priv fn digest_in(sidecar: [u8], minisig: [u8], name: str, keys: Vec<str>) -> str fails { Distrust } {
+    vouched(sidecar, minisig, keys)?
+    let text = std.text.from_utf8(sidecar.to_vec()) ?? { fail Distrust { why: "the signed checksum is not text" } }
+    let words = std.text.split_whitespace(text)
+    let named = if words.len() > 1 { words[1].strip_prefix("*") ?? words[1].clone() } else { "" }
+    if named != name { fail Distrust { why: "the signed checksum does not name it" } }
+    let digest = std.text.ascii_lower_str(words[0])
+    if !is_lower_hex(digest, 64) { fail Distrust { why: "the signed checksum is not a 64-character hex digest" } }
+    digest
+}

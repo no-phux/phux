@@ -1,0 +1,176 @@
+/// Undoing a request: each field that it changed goes back to what it was, if it still is as the request left it.
+namespace state
+
+priv fn can_undo(op: wire.Op) -> bool {
+    match op {
+        .SessionRename(_) | .SessionSetLifetime(_) | .SessionSetProject(_) | .SessionMove(_) | .SessionAccept(_) | .TabRename(_) | .TabLock(_)
+        | .TabMove(_) | .Place(_) | .Swap(_) | .SetDivider(_) | .SetFront(_) | .BlockRename(_) | .BlockTag(_) | .BlockNotices(_) | .SetReach(_)
+        | .Undo(_) => true,
+        _ => false,
+    }
+}
+
+priv fn pair<T: std.Eq>(move before: T, move after: T) -> Option<store.Pair<T>> { if before == after { .None } else { .Some(store.Pair { before, after }) } }
+
+priv fn session_between(was: wire.Session, is_now: wire.Session) -> Option<store.Change> {
+    let c = store.SessionChange {
+        key: was.key, name: pair(was.name.clone(), is_now.name.clone()), lifetime: pair(was.lifetime, is_now.lifetime), awaiting: pair(was.awaiting, is_now.awaiting),
+        place: pair(was.place, is_now.place), project: pair(was.attrs.project_link.clone(), is_now.attrs.project_link.clone()), tabs: pair(was.tabs.clone(), is_now.tabs.clone()),
+    }
+    if c == (store.SessionChange { key: was.key }) { .None } else { .Some(.Session(c)) }
+}
+
+priv fn tab_between(was: wire.Tab, is_now: wire.Tab) -> Option<store.Change> {
+    let c = store.TabChange {
+        key: was.key, session: pair(was.session, is_now.session), name: pair(was.name.clone(), is_now.name.clone()), locked: pair(was.locked, is_now.locked),
+        layout: pair(was.layout.clone(), is_now.layout.clone()),
+    }
+    if c == (store.TabChange { key: was.key }) { .None } else { .Some(.Tab(c)) }
+}
+
+priv fn block_between(was: wire.Block, is_now: wire.Block) -> Option<store.Change> {
+    let c = store.BlockChange {
+        key: was.key, place: pair((was.session, was.detached.clone()), (is_now.session, is_now.detached.clone())), name: pair(was.name.clone(), is_now.name.clone()),
+        tags: pair(was.tags.clone(), is_now.tags.clone()), notices: pair(was.notices.clone(), is_now.notices.clone()), reach: pair(was.reach, is_now.reach),
+        chosen: pair(was.chosen.clone(), is_now.chosen.clone()),
+    }
+    if c == (store.BlockChange { key: was.key }) { .None } else { .Some(.Block(c)) }
+}
+
+/// How to undo what this request did, if it is one that can be undone.
+pub fn Work.how_to_undo(w: Work, op: wire.Op) -> Option<store.Undo> {
+    if !can_undo(op) { return .None }
+    let all: Vec<store.Change> = []
+    for (was, is_now) in changes(w.was.sessions, w.m.sessions) {
+        match (was, is_now) {
+            (.Some(a), .Some(b)) => if session_between(a, b) is .Some(c) { all.push(c.clone()) },
+            (.Some(a), .None) => all.push(.SessionEnded(a.clone())),
+            _ => {},
+        }
+    }
+    for (was, is_now) in changes(w.was.tabs, w.m.tabs) {
+        match (was, is_now) {
+            (.Some(a), .Some(b)) => if tab_between(a, b) is .Some(c) { all.push(c.clone()) },
+            (.Some(a), .None) => all.push(.TabGone(a.clone())),
+            (.None, .Some(b)) => all.push(.TabMade(b.clone())),
+            _ => {},
+        }
+    }
+    for (was, is_now) in changes(w.was.blocks, w.m.blocks) {
+        match (was, is_now) {
+            (.Some(a), .Some(b)) => if block_between(a, b) is .Some(c) { all.push(c.clone()) },
+            // What can be undone takes no block away.
+            _ => return .None,
+        }
+    }
+    .Some(store.Undo { changes: all })
+}
+
+/// Whether a field is as the request left it.
+priv fn stands<T: std.Eq>(field: Option<store.Pair<T>>, now: T) -> bool { if field is .Some(p) { p.after == now } else { true } }
+
+pub fn Work.undo(mut w: Work, original: wire.OperationId) fails { Refusal } {
+    let receipt = w.m.receipts.get_cloned(original) ?? { fail .NothingToUndo }
+    let .Some(undo) = receipt.undo else { fail .NothingToUndo }
+    for change in undo.changes {
+        match change {
+            .SessionEnded(was) => {
+                w.may(.Organize, .Session(was.key))?
+                if w.m.sessions.contains(was.key) { fail .ChangedSince(.Session(was.key)) }
+                w.put_session(wire.Session { revision: next_of(was.revision), ..was.clone() })
+            },
+            .Session(c) => w.undo_session(c)?,
+            .TabMade(made) => w.undo_make(made)?,
+            .TabGone(was) => {
+                w.may(.Organize, .Tab(was.key))?
+                let _ = w.session(was.session)?
+                w.not_closing(.Session(was.session))?
+                w.put_tab(wire.Tab { revision: next_of(was.revision), ..was.clone() })
+            },
+            .Tab(c) => w.undo_tab(c)?,
+            .Block(c) => w.undo_block(c)?,
+        }
+    }
+}
+
+priv fn next_of(revision: wire.Revision) -> wire.Revision { wire.Revision { n: revision.n + 1 } }
+
+pub fn Work.undo_session(mut w: Work, c: store.SessionChange) fails { Refusal } {
+    w.may_edit(.Session(c.key))?
+    if c.place is .Some(_) { w.may(.Organize, .Host)? }
+    w.not_closing(.Session(c.key))?
+    let row = w.session(c.key)?
+    if c.tabs is .Some(tabs) {
+        if !same_order(tabs.after, row.tabs) { fail .ChangedSince(.Session(c.key)) }
+        row.tabs = reorder(tabs.before, tabs.after, row.tabs)
+    }
+    let as_left = stands(c.name, row.name) && stands(c.lifetime, row.lifetime) && stands(c.awaiting, row.awaiting) && stands(c.place, row.place)
+    if !as_left || !stands(c.project, row.attrs.project_link) { fail .ChangedSince(.Session(c.key)) }
+    if c.name is .Some(p) { row.name = p.before.clone() }
+    if c.lifetime is .Some(p) { row.lifetime = p.before }
+    if c.awaiting is .Some(p) { row.awaiting = p.before }
+    if c.place is .Some(p) { row.place = p.before }
+    if c.project is .Some(p) { row.attrs.project_link = p.before.clone() }
+    w.put_session(row)
+}
+
+pub fn Work.undo_make(mut w: Work, made: wire.Tab) fails { Refusal } {
+    w.may_edit(.Tab(made.key))?
+    w.not_closing(.Tab(made.key))?
+    let row = w.m.tabs.get_cloned(made.key) ?? { fail .ChangedSince(.Tab(made.key)) }
+    if (wire.Tab { revision: made.revision, ..row.clone() }) != made { fail .ChangedSince(.Tab(made.key)) }
+    w.drop_tab_row(made.key)
+}
+
+pub fn Work.undo_tab(mut w: Work, c: store.TabChange) fails { Refusal } {
+    w.may_edit(.Tab(c.key))?
+    w.not_closing(.Tab(c.key))?
+    let row = w.tab(c.key)?
+    let as_left = stands(c.session, row.session) && stands(c.name, row.name) && stands(c.locked, row.locked) && stands(c.layout, row.layout)
+    if !as_left { fail .ChangedSince(.Tab(c.key)) }
+    if c.session is .Some(p) { row.session = p.before }
+    if c.name is .Some(p) { row.name = p.before.clone() }
+    if c.locked is .Some(p) { row.locked = p.before }
+    if c.layout is .Some(p) { row.layout = p.before.clone() }
+    w.put_tab(row)
+}
+
+pub fn Work.undo_block(mut w: Work, c: store.BlockChange) fails { Refusal } {
+    w.may_edit(.Block(c.key))?
+    let row = w.block(c.key)?
+    let as_left = stands(c.place, (row.session, row.detached.clone())) && stands(c.name, row.name) && stands(c.tags, row.tags) && stands(c.notices, row.notices)
+    if !as_left || !stands(c.reach, row.reach) || !stands(c.chosen, row.chosen) { fail .ChangedSince(.Block(c.key)) }
+    if c.place is .Some(p) {
+        let session = p.before.0
+        if !w.m.sessions.contains(session) { fail .ChangedSince(.Session(session)) }
+        w.may(.Organize, .Session(session))?
+        w.not_closing(.Session(session))?
+    }
+    if c.notices is .Some(_) { w.may(.Organize, .Session(row.session))? }
+    if c.place is .Some(p) { row.session = p.before.0; row.detached = p.before.1.clone() }
+    if c.name is .Some(p) { row.name = p.before.clone() }
+    if c.tags is .Some(p) { row.tags = p.before.clone() }
+    if c.notices is .Some(p) { row.notices = p.before.clone() }
+    if c.reach is .Some(p) { row.reach = p.before }
+    if c.chosen is .Some(p) { row.chosen = p.before.clone() }
+    w.put_block(row)
+}
+
+/// Whether what is in both lists stands in the same order.
+priv fn same_order(a: Vec<wire.TabKey>, b: Vec<wire.TabKey>) -> bool { (a.filter { tab => b.contains(tab) }) == (b.filter { tab => a.contains(tab) }) }
+
+/// The order that there was, without what is gone since, and with what came since behind what it follows now.
+priv fn reorder(before: Vec<wire.TabKey>, after: Vec<wire.TabKey>, now: Vec<wire.TabKey>) -> Vec<wire.TabKey> {
+    let order = before.filter { tab => now.contains(tab) || !after.contains(tab) }
+    for i in 0..now.len() {
+        let tab = now[i]
+        if after.contains(tab) || order.contains(tab) { continue }
+        let at: u64 = 0
+        for back in 0..i { if order.find_index({ one => one == now[i - 1 - back] }) is .Some(found) { at = found + 1; break } }
+        let next: Vec<wire.TabKey> = []
+        for j in 0..order.len() { if j == at { next.push(tab) }; next.push(order[j]) }
+        if at == order.len() { next.push(tab) }
+        order = next
+    }
+    order
+}

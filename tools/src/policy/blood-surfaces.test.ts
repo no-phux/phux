@@ -14,6 +14,7 @@ const JUDGES = [
   "tests-x86",
   "client",
   "terminal",
+  "judge",
   "app-tests",
   "desktop",
   "windows",
@@ -21,7 +22,7 @@ const JUDGES = [
   "rest",
 ];
 /** Those that go on after phux and its app are out. What is red there opens the issue. */
-const AFTER = ["rune", "rest", "desktop"];
+const AFTER = ["rune", "rest", "desktop", "judge"];
 const needsOf = (lane: Table): string[] =>
   typeof lane["needs"] === "string" ? [lane["needs"]] : strings(lane["needs"]);
 const read = (path: string): string => readFileSync(repoPath(path), "utf8");
@@ -63,6 +64,17 @@ test("phone transports do not pull in the desktop renderer", () => {
     expect(manifest).toContain("phux-client-runtime =");
     expect(manifest).not.toMatch(/^(phux-rune|rune|wgpu|libghostty-vt-sys)\s*=/m);
   }
+});
+
+test("the server in Blood says the version of the workspace, and a release moves both", () => {
+  const SERVER = "blood/server/host.blood";
+  const workspace = /^\[workspace\.package\]\nversion = "([^"]+)"/m.exec(read("Cargo.toml"))?.[1];
+  const said = /^pub const VERSION: str = "([^"]+)" \/\/ x-release-please-version$/m;
+  expect(workspace).toBeDefined();
+  expect(said.exec(read(SERVER))?.[1]).toBe(workspace);
+  const config = table(JSON.parse(read("release-please-config.json")));
+  const root = table(table(config["packages"])["."]);
+  expect(root["extra-files"]).toContainEqual({ type: "generic", path: SERVER });
 });
 
 test("the Android kit's web module is built with the clang of the one that ships", () => {
@@ -129,7 +141,7 @@ test("the blood channel is built beside the tests and published after those that
   expect([...judges, "cli", "cli-mac"].filter((id) => !waits.includes(id))).toEqual([]);
   // The issue names those that come later.
   const about = str(table(job(blood, "report")["with"])["about"]) ?? "";
-  for (const name of ["rune", "rest", "scripts"]) expect(about).toContain(name);
+  for (const name of ["rune", "rest", "judge", "scripts"]) expect(about).toContain(name);
   // A job that the change did not need is skipped, one that failed or was stopped holds it back.
   expect(publish["if"]).toBe(
     "${{ !failure() && !cancelled() && !contains(needs.*.result, 'cancelled') && github.ref == 'refs/heads/main' && (needs.cli.result == 'success' || needs.plan.outputs.built != '') && needs.cli-mac.result == 'success' }}",
@@ -279,33 +291,46 @@ test("a job that was cancelled or ran out of time holds back whoever publishes",
   }
 });
 
-test("a phux with the same Rust is taken in the place of compiling, and all else is done to it again", () => {
+test("phux gets its edge and its page, then its name, and Apple's signature after all that changes it", () => {
   const build = workflow("build-cli.yml");
   for (const name of ["build", "mac"]) {
     const all = steps(job(build, name));
-    const at = (what: string): number => {
-      const found = all.flatMap((step, n) => (run(step).includes(what) ? [n] : []));
-      expect([name, what, found.length > 0]).toEqual([name, what, true]);
-      return found[0] ?? -1;
+    const at = (what: string, from = 0): number => {
+      const found = all.findIndex((step, n) => n >= from && run(step).includes(what));
+      expect([name, what, found >= 0]).toEqual([name, what, true]);
+      return found;
     };
-    const taking = at("blood-same-rust take");
-    expect(all[taking]?.["if"]).toBe(
-      "inputs.channel == 'blood' && !inputs.built && hashFiles('tools/src/blood/same-rust.ts') != ''",
-    );
-    const compiling = at("build-release-binaries.sh");
-    expect(all[compiling]?.["if"]).toBe("${{ !inputs.built && !env.SAME_RUST }}");
-    // It is kept as it was compiled: before Apple's signature, and only when it was compiled here.
-    const kept = all[at("blood-same-rust keep")];
-    expect(kept?.["if"]).toBe("steps.same.outcome == 'success' && steps.same.outputs.run == ''");
-    const after = ["check-binary-portability.sh", "pack-release.sh", "blood-packed"];
-    if (name === "mac") after.unshift("blood-carried take", "sign-macos-desktop.sh --binaries");
-    const order = [taking, compiling, at("blood-same-rust keep"), ...after.map(at)];
-    expect(order).toEqual(order.toSorted((a, b) => a - b));
-    // Nothing that comes after asks where phux is from.
-    for (const step of all.slice(at(after[0] ?? ""))) {
-      expect(JSON.stringify(step)).not.toMatch(/SAME_RUST|steps\.same/);
+    const order = [
+      at("blood-edge take"),
+      at("blood-carried put page"),
+      at("build-name"),
+      at("build-release target"),
+    ];
+    if (name === "mac") {
+      const last = order.at(-1) ?? 0;
+      const taken = at("blood-carried take edge", last);
+      const signed = at('--binaries "$RUNNER_TEMP/phux-edge"', taken);
+      const back = at("blood-carried put edge", signed);
+      const phux = at("--binaries target/release/phux", back);
+      order.push(taken, signed, back, phux, at("cmp ", phux));
+      // Nothing after the signature writes to it.
+      for (const step of all.slice(phux + 1))
+        expect(run(step)).not.toMatch(/blood-carried put|build-name|build-release target|--sign -/);
     }
+    // No archive is packed of a phux without an edge, or of one that asks for a newer system.
+    order.push(at("check-binary-portability.sh"), at("pack-release.sh"), at("blood-packed"));
+    const packing = order.slice(-3);
+    expect(packing).toEqual(packing.toSorted((a, b) => a - b));
+    const making = order.slice(0, -3);
+    expect(making).toEqual(making.toSorted((a, b) => a - b));
+    for (const what of ["edge", "page"])
+      expect(run(all[packing[0] ?? -1] ?? {})).toContain(`blood-carried take ${what}`);
   }
+});
+
+test("no secret comes to where the edge is compiled", () => {
+  expect(read(".github/workflows/build-edge.yml")).not.toMatch(/secrets[.:]/);
+  expect(job(workflow("build-cli.yml"), "edge")["secrets"]).toBeUndefined();
 });
 
 // One that this run compiled or took does: the packer asks it, and an attach is tried with it.
@@ -317,7 +342,7 @@ test("a published phux never runs in a job that has Apple's keys", () => {
       .map((step) => [name, step["if"]]),
   );
   const condition =
-    "inputs.channel == 'blood' && env.TARGET != 'aarch64-unknown-linux-gnu' && " +
+    "inputs.channel != 'next' && env.TARGET != 'aarch64-unknown-linux-gnu' && " +
     "(!inputs.sign || runner.os != 'macOS' || env.KEYLESS) && hashFiles('tools/src/blood/upgrades.ts') != ''";
   expect(upgrades).toEqual(["build", "mac", "mac-upgrade"].map((name) => [name, condition]));
   // Neither the file, a step nor another job says that it has no keys.
@@ -327,7 +352,7 @@ test("a published phux never runs in a job that has Apple's keys", () => {
   expect(JSON.stringify(upgrade)).not.toContain("secrets");
   // What people get waits for it, by the whole call.
   expect(needsOf(upgrade)).toEqual(["mac"]);
-  expect(upgrade["if"]).toBe("inputs.channel == 'blood' && inputs.sign && !inputs.built");
+  expect(upgrade["if"]).toBe("inputs.channel != 'next' && inputs.sign && !inputs.built");
   expect(upgrade["continue-on-error"]).toBeUndefined();
 });
 

@@ -1,0 +1,42 @@
+namespace phux.calls
+
+priv fn code<T>(move done: Result<T, Wrong>) -> str { match move done { .Ok(_) => "", .Err(no) => no.code } }
+
+test "an id is read as it was written" {
+    for id in ["block:7", "@7", "7"] { assert parse_block(id)?.n == 7 }
+    for id in ["block:", "block:x", "@", "block:box/@3", "block:4294967296"] { assert code(try parse_block(id)) == "bad_request" }
+    let (session, tab) = (wire.SessionKey { hi: 1, lo: 2 }, wire.TabKey { hi: 171, lo: 3 })
+    assert parse_window(window_id(session, tab)) == .Some((session, tab))
+    for id in ["window:x/y", "block:7", "window:"] { assert parse_window(id) is .None }
+}
+
+test "a side and a share that are nonsense are a bad request" {
+    assert share(lua.object([("ratio", lua.number(0.25))]))?.n == 2500
+    for ratio in [lua.number(0.0), lua.number(1.0), lua.text("half")] { assert code(try share(lua.object([("ratio", ratio.clone())]))) == "bad_request" }
+    assert code(try axis(lua.object([("direction", lua.text("up"))]))) == "bad_request"
+}
+
+test "a value that anybody may have changed names no key" {
+    assert lua.text_in(any_data(), "name") == .Some(DATA_CHANGED)
+    assert lua.members(lua.part(any_data(), "fields")).is_empty()
+}
+
+test "who follows is told when no server runs" {
+    provide { std.sys.Host, std.os.Libc, std.os.UnameSys, std.sys.FsSys, inside.Place, inside.Own } {
+        assert code(try linked("/nowhere/phux2.sock")) == "no_server"
+        assert code(try follow("/nowhere/phux2.sock", .None, .None)) == "no_server"
+    }
+}
+
+test "a session that closes while it is read is gone, and nothing else fails" {
+    let (one, two) = (wire.SessionKey { hi: 1, lo: 1 }, wire.SessionKey { hi: 1, lo: 2 })
+    let f = Follow { socket: "", only: .None, own: .None }
+    f.known.sessions = [KnownSession { key: one, name: "one", tabs: [], at: 0 }, KnownSession { key: two, name: "two", tabs: [], at: 0 }]
+    f.reads = Reading { host: 1, all_listed: true, listed: [one, two], sessions: [(one, 2, .None), (two, 3, .None)] }
+    let out: Vec<std.json.Value> = []
+    let no = server.Failed { request_id: .Some(2), code: .NotFound, message: "" }
+    assert !f.has_closed(server.Failed { code: .PermissionDenied, ..no.clone() }, mut out) && !f.has_closed(server.Failed { request_id: .Some(1), ..no.clone() }, mut out)
+    assert out.is_empty() && f.has_closed(no, mut out)
+    assert out.len() == 1 && lua.text_in(out[0], "name") == .Some("session_destroyed") && lua.text_in(out[0], "session_id") == .Some(session_id(one))
+    assert f.reads.listed == [two] && f.reads.sessions.len() == 1
+}

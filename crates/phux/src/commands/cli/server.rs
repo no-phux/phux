@@ -130,7 +130,7 @@ pub(crate) struct ServerArgs {
 
     /// Start the pre-seeded session's first pane in this directory: the
     /// auto-spawn path passes the launching client's cwd, so bare `phux`
-    /// opens where it ran. `defaults.fixed-start-dir` still wins.
+    /// opens where it ran.
     #[usage(long, hide, conflicts("--ensure"))]
     pub(crate) seed_cwd: Option<std::path::PathBuf>,
 

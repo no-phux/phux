@@ -1,0 +1,52 @@
+namespace phux.pair
+
+priv fn read_host(text: str) -> Option<str> {
+    let d: Option<Dialed> = try Dialed.read([text.clone()])
+    if d is .Some(one) { .Some(one.url.clone()) } else { .None }
+}
+
+test "a host is taken as a person says it" {
+    assert read_host("studio.ts.net:8787") == .Some("wss://studio.ts.net:8787")
+    assert read_host("ws://[fd7a::1]:1/x?y") == .Some("ws://[fd7a::1]:1/x?y")
+    for no in ["http://studio", "", "a b", "studio:port", "wss://"] { assert read_host(no) is .None }
+    assert name_in("wss://me@[fd7a::1]:8787/") == .Some("fd7a::1")
+}
+
+test "how long is bounded for each" {
+    let day = 86400 * phux.SECOND
+    let most: Option<Expiry> = try Expiry.read(["30d"])
+    assert most == .Some(Expiry { ns: 30 * day })
+    let more: Option<Expiry> = try Expiry.read(["31d"])
+    assert more is .None
+    let none: Option<Idle> = try Idle.read(["0"])
+    assert none is .None
+    let over: Option<Overlap> = try Overlap.read(["86401"])
+    assert over is .None
+}
+
+test "the secrets of a link stand where a browser keeps them" {
+    let pins = Pins { leaf: .Some("AA:BB"), authority: .Some("sha256:cc"), ticket: .Some("dd") }
+    let made = link("url=wss://h:1", "Ann's Mac", pins, "ee")
+    assert made == "https://phux.sh/connect?url=wss://h:1&name=Ann%27s%20Mac&fp=AA:BB&ca=sha256:cc#enroll=dd&token=ee"
+    assert old_link(made).starts_with("phux://connect?url=wss://h:1&name=")
+    assert link("q", "é", Pins {}, "t") == "https://phux.sh/connect?q&name=%C3%A9#token=t"
+}
+
+test "a route is a label" {
+    for ok in ["home", "a-1"] { assert misfit(ok) is .None }
+    for no in ["", "Home", "a/b", "-a", "a-"] { assert misfit(no) is .Some(_) }
+}
+
+test "who waits for a device hears that the edge is gone" {
+    provide { std.sys.Host, std.os.Libc, std.os.UnameSys, std.sys.FsSys, inside.Place, inside.Own } {
+        let (near, far) = std.sys.Unix.pair()?
+        let e = Edge { fd: std.os.into_raw(move near), tokens: "" }
+        let said = try std.sys.Net.send(far, std.bytes.of_str("{\"claims\": []}\n"))
+        let none = try claim_of(mut e, Ticket { id: "t-1", secret: "", expires_at: 0 })
+        std.sys.close_quiet(move far)
+        let gone = try claim_of(mut e, Ticket { id: "t-1", secret: "", expires_at: 0 })
+        e.close()
+        assert said is .Ok(_) && none is .Ok(.None)
+        match gone { .Err(no) => assert no.message.contains("phux-edge ended before it answered"), .Ok(_) => assert false }
+    }
+}

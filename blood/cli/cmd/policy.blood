@@ -1,0 +1,55 @@
+/// `phux policy`: what the administrator of this computer turned off. `phux-edge policy` reads it.
+namespace phux.policy
+
+/// Show what this machine's administrator turned off
+///
+/// Reads the machine policy at `/etc/phux/policy.toml`, which only root can write and no user config overrides, and prints
+/// each feature it covers as allowed or locked, with the key that locked it and who manages the machine. Exits 1 when the
+/// file cannot be trusted (not owned by root, or writable by other users), which locks every feature, and prints the
+/// command that fixes it. Needs no server.
+@derive(phux.Verb)
+@phux.Verb(name: "policy", heading: "Machines", order: 96, alone: true,
+    examples: "phux policy\nphux policy --json\nphux policy show --explain --transport ws --host build.corp.example")
+pub struct Policy {
+    /// Show the effective policy (default).
+    @phux.Verb(value: "show")
+    pub action: Option<str>,
+    /// Explain each source and decisions for this destination without connecting.
+    @phux.Verb(flag: "--explain")
+    pub explain: bool,
+    /// Limit the decision to one transport or share.
+    @phux.Verb(flag: "--transport", value: "NAME")
+    pub transport: Option<str>,
+    /// Evaluate incoming traffic instead of a dial.
+    @phux.Verb(flag: "--listen")
+    pub listen: bool,
+    /// Original destination before DNS resolution.
+    @phux.Verb(flag: "--host", value: "NAME")
+    pub host: Option<str>,
+    /// Peer address for CIDR and relay checks.
+    @phux.Verb(flag: "--peer", value: "IP:PORT")
+    pub peer: Option<phux.HostPort>,
+    @phux.Verb(with: true)
+    pub json: phux.Json<std.json.Value>,
+}
+
+/// What `--transport` may name, as the policy does.
+priv const TRANSPORTS: [str; 11] = ["unix", "ws", "quic", "iroh", "overlay", "ssh", "relay", "forward", "push", "probe", "share"]
+
+priv fn is_known(name: str) -> bool { for one in TRANSPORTS { if one == name { return true } }; false }
+
+pub fn run(c: Policy, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    if c.action is .Some(word) && word != "show" || c.transport is .Some(name) && !is_known(name) { fail phux.refused("cli_error", "expected policy show and a known transport or share", if out.json { "fix what the message names and retry; `phux doctor` checks the install" } else { "" }, 2) }
+    let words: Vec<str> = ["policy"]
+    if c.explain { words.push("--explain") }
+    if c.listen { words.push("--listen") }
+    if c.transport is .Some(name) { words.append_cloned(["--transport", name.clone()]) }
+    if c.host is .Some(name) { words.append_cloned(["--host", name.clone()]) }
+    if c.peer is .Some(a) { words.append_cloned(["--peer", a.text.clone()]) }
+    let said = phux.there.edge_says(words)?
+    for text in phux.pair.texts(said, "warnings") { out.say(.Warn, text) }
+    if out.json { out.answer(phux.values.at(said, "document")) } else {
+        for key in ["lines", "explained"] { for line in phux.pair.texts(said, key) { out.line(line) } }
+    }
+    if phux.pair.is_on(said, "is_trusted") { 0 } else { 1 }
+}
