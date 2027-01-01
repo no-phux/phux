@@ -1,0 +1,197 @@
+/// Asking the keeper of a store. When there is none, one is started, and when one of another build answers, it leaves and
+/// this build's takes its place.
+namespace mail
+
+/// How long a call waits for a keeper to begin answering.
+priv const BEGINS_NS: u64 = 2 * SECOND
+/// How long it goes on after a keeper turned it away. That one has done nothing, so asking again is safe, and two builds in
+/// use at once take turns.
+priv const TURNS_NS: u64 = 10 * SECOND
+pub const REPLY_NS: u64 = 10 * SECOND
+priv const PAUSE_NS: u64 = 5_000_000
+priv const LONGEST_PAUSE_NS: u64 = 100_000_000
+/// More than one, for a keeper may come while the one before still has the store.
+priv const MOST_STARTED: u64 = 3
+/// What every keeper there ever was can read. One of another build leaves when it hears it.
+priv const PROBE: str = "\"request\":{\"op\":\"list\",\"repo\":null,\"archived\":false}}\n"
+
+/// How a keeper is started, and where its errors go.
+pub struct Starts { pub words: Vec<str>, pub log: str }
+
+pub struct Client {
+    pub at: Endpoint,
+    pub build: str,
+    pub starts: Option<Starts>,
+}
+
+/// How long a reply may take, and the open file whose end says that nobody wants it any more.
+@derive(Copy)
+pub struct Patience { pub reply: u64 = REPLY_NS, pub lifeline: Option<i32> = .None }
+
+/// Why there was no reply: the keeper is of another build and did nothing, it closed and may have done it, or the rest.
+@derive(Eq, Show)
+priv enum NoReply { Stale(str), Unanswered(Fault), Other(Fault) }
+
+/// The next keeper makes a new file at the same path, and the number of one that is gone is used again.
+@derive(Copy, Eq)
+priv struct Door { file: (u64, u64), made: i64 }
+
+priv fn door_at(path: str) -> Option<Door> needs { std.os.Libc } {
+    let is = std.os.lstat(path) ?? { return .None }
+    .Some(Door { file: file_number(is), made: std.sys.stat_meta(is).changed.ns })
+}
+
+/// The search of one call for its keeper.
+priv linear struct Search {
+    /// Those that it started, the last one at the end.
+    started: Vec<std.sys.IoChild>,
+    /// How many since a keeper last turned it away, and when that was.
+    count: u64,
+    since: u64,
+    pause: u64,
+    other: Option<str>,
+    /// The door of the one that leaves. Older ones answer with it still open, and then read nothing more.
+    leaving: Option<Door>,
+}
+
+pub fn Client.asks(c: Client, request: Request, patience: Patience) -> Reply needs { Asks } fails { Fault } {
+    let began = std.sys.Clock.now()
+    let s = Search { started: Vec.new_linear<std.sys.IoChild>(), count: 0, since: began, pause: PAUSE_NS, other: .None, leaving: .None }
+    let wants = request.clone()
+    let done = try {
+        loop {
+            if c.tries(mut s, mut wants, patience)? is .Some(reply) { break reply }
+            s.rests(began, patience)?
+        }
+    }
+    s.ends()
+    done?
+}
+
+/// One try. None when it is to be tried again.
+pub fn Client.tries(c: Client, mut s: Search, mut wants: Request, patience: Patience) -> Option<Reply> needs { Asks } fails { Fault } {
+    let before = door_at(c.at.socket)
+    let fd = match move (try std.os.unix_connect(c.at.socket)) {
+        .Ok(fd) => move fd,
+        .Err(why) => {
+            if why.code != std.os.ENOENT && why.code != std.os.ECONNREFUSED { fail lost("connect ${c.at.socket}: ${why.message()}") }
+            // One has just left. Who can start none waits for whoever does.
+            if c.starts is .None && s.other is .Some(_) { return .None }
+            c.starts_one(mut s)?
+            return .None
+        },
+    }
+    let is_certain = before is .Some(_) && before == door_at(c.at.socket)
+    // The one that leaves, or the next? Their silence means different things, so neither is asked.
+    if !is_certain && s.other is .Some(_) { std.os.close_quiet(move fd); return .None }
+    let asked = std.sys.Clock.now()
+    match c.exchanges(move fd, wants.line(c.build), patience) {
+        .Ok(reply) => return .Some(reply),
+        .Err(.Stale(build)) => {
+            // A wait may have been parked for long and has only the rest of its time.
+            wants = wants.after((std.sys.Clock.now() - asked) / NS_IN_MS)
+            s.since = std.sys.Clock.now()
+            s.count = 0
+            s.other = .Some(build)
+            s.leaving = if is_certain { before } else { .None }
+        },
+        .Err(.Unanswered(why)) => if !is_certain || s.leaving != before { fail why },
+        .Err(.Other(why)) => fail why,
+    }
+    .None
+}
+
+/// The same, when `ms` of its time are over.
+pub fn Request.after(r: Request, ms: u64) -> Request {
+    match r {
+        .WaitMail { reader, timeout_ms, limit } => .WaitMail { reader: reader.clone(), timeout_ms: timeout_ms.saturating_sub(ms), limit },
+        .WaitLeasedMail { wait, receipt } => .WaitLeasedMail { wait: Wait { timeout_ms: wait.timeout_ms.saturating_sub(ms), ..wait.clone() }, receipt: receipt.clone() },
+        _ => r.clone(),
+    }
+}
+
+/// Only one that this call started counts as being on its way.
+pub fn Client.starts_one(c: Client, mut s: Search) needs { Asks } fails { Fault } {
+    let .Some(how) = c.starts else { fail lost("no keeper at ${c.at.socket}") }
+    let n = s.started.len()
+    if n > 0 && s.count > 0 && (s.started[n - 1].try_wait() ?? .None) is .None { return }
+    if s.count >= MOST_STARTED { return }
+    folder(above(how.log))
+    made_private(how.log)?
+    let options = std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .File { path: how.log.clone(), append: true }, own_group: true, reset_sigpipe: true, detached: false }
+    let child = std.sys.spawn_io(std.sys.argv_command(how.words), options) catch { _ => fail lost("could not start ${how.words[0]}") }
+    s.started.push_linear(move child)
+    s.count += 1
+}
+
+/// A random part of the pause, or two builds that wait equally long would stay in step and send each other away.
+pub fn Search.rests(mut s: Search, began: u64, patience: Patience) needs { Asks } fails { Fault } {
+    let now = std.sys.Clock.now()
+    let left = if s.other is .None { BEGINS_NS.saturating_sub(now - s.since) } else { std.num.min(TURNS_NS.saturating_sub(now - s.since), patience.reply.saturating_sub(now - began)) }
+    if left == 0 { fail if s.other is .Some(keeper) { .Stale { keeper: keeper.clone() } } else { .Busy } }
+    let part = s.pause
+    if (try std.sys.Random.bytes(1)) is .Ok(b) { part = s.pause / 256 * b[0].to_u64() }
+    std.sys.Clock.sleep(std.time.nanos(std.num.min(part, left)))
+    s.pause = std.num.min(s.pause * 2, LONGEST_PAUSE_NS)
+}
+
+/// The keepers go on by themselves.
+pub fn Search.ends(move s: Search) needs { std.sys.Process } {
+    let Search { started, .. } = move s
+    started.drain_with { move child =>
+        match move (move child).detach() {
+            .Ok(_) => {},
+            .Err(no) => { let std.sys.IoDetachError { child: still, error: _ } = move no; std.sys.IoChild.abort(move still) },
+        }
+    }
+}
+
+/// A keeper of long ago reads the request before the build and says only that it can't. The probe, which it can read, tells
+/// whether it is of another build. Only if it says so, the request is made again.
+pub fn Client.exchanges(c: Client, move fd: std.os.Fd, line: str, patience: Patience) -> Result<Reply, NoReply> needs { Asks } {
+    let first = says_and_hears(move fd, line, patience)
+    if !(first is .Ok(.Fault(.BadRequest { keeper: .None, .. }))) { return sorted(first) }
+    let again = std.os.unix_connect(c.at.socket) catch { why => return .Err(.Other(lost("legacy compatibility probe: ${why.message()}"))) }
+    let second = says_and_hears(move again, "{\"build\":${std.json.encode(c.build)},$PROBE", Patience {})
+    if second is .Ok(.Fault(.Stale { .. })) | .Err(_) { return sorted(second) }
+    sorted(first)
+}
+
+priv fn sorted(said: Result<Reply, NoReply>) -> Result<Reply, NoReply> {
+    match said {
+        .Ok(.Fault(.Stale { keeper })) => .Err(.Stale(keeper.clone())),
+        .Ok(.Fault(why)) => .Err(.Other(why.clone())),
+        other => other.clone(),
+    }
+}
+
+priv fn says_and_hears(move fd: std.os.Fd, line: str, patience: Patience) -> Result<Reply, NoReply> needs { Asks } {
+    if (try std.os.set_nonblocking(fd)) is .Err(why) { std.os.close_quiet(move fd); return .Err(.Other(lost("exchange failed: ${why.message()}"))) }
+    let talk = Talk.of(move fd)
+    defer talk.close()
+    let sent = try talk.says(line, std.sys.Clock.now() + REPLY_NS)
+    // One that leaves may have answered before it read anything.
+    if sent is .Err(why) && why != Silence.Closed { return .Err(.Other(lost(why.text()))) }
+    let until = std.sys.Clock.now().saturating_add(patience.reply)
+    if patience.lifeline is .Some(own) { if (try talk.is_wanted(own, until)) is .Err(why) { return .Err(.Other(why)) } }
+    match try talk.line(until) {
+        .Ok(line) => match try Reply.of(line) { .Ok(reply) => .Ok(reply), .Err(why) => .Err(.Other(why)) },
+        .Err(.Closed) => .Err(.Unanswered(lost(Silence.Closed.text()))),
+        .Err(why) => .Err(.Other(lost(why.text()))),
+    }
+}
+
+/// Until there is an answer, or `lifeline` closes: then nobody is there to read letters, and the keeper must not hand any
+/// out. An answer that is there already wins, and the caller decides what becomes of it.
+pub fn Talk.is_wanted(t: Talk, lifeline: i32, until: u64) needs { Asks } fails { Fault } {
+    loop {
+        let left = left_ms(until) catch { _ => fail lost(Silence.Late.text()) }
+        let both = std.os.poll_batch(t.fd, std.os.POLLIN)
+        both.items[1] = std.os.PollFd { fd: lifeline, events: std.os.POLLIN, revents: 0 }
+        match try std.os.Libc.poll(mut both, std.ffi.CNfds.from_u64(2), left) {
+            .Ok(0) => {},
+            .Ok(_) => { if both.items[0].revents != 0 { return }; fail lost("the waiting caller exited; nothing was taken") },
+            .Err(why) => if why.code != std.os.EINTR { fail lost("wait: ${why.message()}") },
+        }
+    }
+}

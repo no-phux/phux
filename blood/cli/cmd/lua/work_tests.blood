@@ -9,9 +9,9 @@ test "the command `rex` runs this phux, and is written again only when it change
         let path = std.path.join(bin, "rex")
         let text = std.sys.Fs.read_text(path)?
         assert text.contains("PHUX='/opt/it'\\''s/phux'\n") && !text.contains(lua.COMMAND_RUNS)
-        let first = std.sys.Fs.stat(path)?
+        let first = std.sys.Fs.lstat(path)?
         assert first.mode & 0o777 == 0o755
-        assert rex_in(bin, "/opt/it's/phux")? == bin && std.sys.Fs.stat(path)?.modified == first.modified
+        assert rex_in(bin, "/opt/it's/phux")? == bin && std.sys.Fs.lstat(path)?.modified == first.modified
         assert std.sys.Fs.list(bin)?.len() == 1
     }
 }

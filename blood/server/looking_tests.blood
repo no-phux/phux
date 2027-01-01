@@ -1,0 +1,17 @@
+/// What a person adds to the agents that are known.
+namespace phuxd
+
+test "agent rules may be links into a collection, and a folder is none" {
+    provide { std.sys.Host } {
+        let dir = std.test.TempDir.new()?
+        defer { dir.close_quiet() }
+        let (real, rules) = ("${dir.path()}/kept", "${dir.path()}/rules")
+        std.sys.Fs.make_dir_all("$rules/folder.toml")?
+        std.sys.write_text(real, "kind = \"mine\"\nbinaries = [\"my-agent\"]\n")?
+        std.sys.Fs.symlink(real, "$rules/mine.toml")?
+        let notes: Vec<str> = []
+        let book = book_from(std.sys.EnvMap.empty().set("PHUX_AGENT_RULES_DIR", rules)?, mut notes)
+        assert book.kind_of("my-agent") == Option.Some("mine")
+        assert notes.len() == 1 && notes[0].contains("folder.toml")
+    }
+}

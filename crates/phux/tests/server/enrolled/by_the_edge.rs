@@ -7,7 +7,7 @@ use serde_json::json;
 
 use super::*;
 
-/// `phux-edge`, in the place of `of`.
+/// `phux-edge`, on the computer `of`.
 fn edge(of: &Computer, args: &[&str]) -> Tested<Command> {
     let edge = crate::runner::edge_bin();
     if !edge.exists() {

@@ -3,8 +3,6 @@ namespace phuxd
 
 pub shareable extern service phuxd.Session { fn setsid() -> i32 = "setsid" }
 
-priv fn say_line(level: str, text: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln("phux: ${level}: ${text}") }
-
 /// The server with these arguments, and the `label` of this build. `phux` has it in itself, and runs it for `phux server`.
 pub fn command(given: Vec<str>, label: str) -> u8 needs { Io, std.sys.Random, phuxd.Session, phuxd.Limits } {
     if given.contains("--version") { return says_version(label) }
@@ -15,19 +13,21 @@ pub fn command(given: Vec<str>, label: str) -> u8 needs { Io, std.sys.Random, ph
         .Err(no) => { say_line("error", no.why); return 2 },
     }
     asked.label = label.clone()
+    // After an upgrade nobody waits for who reads it.
+    if asked.resume is .None { opens_log() }
     // A service that 1.x installed still says it, and has to start.
     if asked.autosave && std.sys.Env.var("PHUX_SERVICE_MANAGED").is_none() {
         say_line("error", "phux 2.0 has no `--autosave`: it keeps its sessions itself")
-        std.sys.Stdio.eprintln("  hint: start it without `--autosave`")
+        says("  hint: start it without `--autosave`")
         return 2
     }
     // Before anything is opened.
-    asked.policy = match try read_policy(who_judges()) {
+    asked.policy = match try read_policy(named_in(asked)) {
         .Ok(says) => { for one in says.warnings { say_line("warning", one) }; says },
         // After an upgrade its programs would be lost with it.
         .Err(no) => {
             say_line(if asked.resume is .Some(_) { "warning" } else { "error" }, "server: ${no.why}")
-            if asked.resume is .None { std.sys.Stdio.eprintln("  hint: ${REMEDY}"); return 1 }
+            if asked.resume is .None { says("  hint: ${REMEDY}"); return 1 }
             untrusted(no.why)
         },
     }
@@ -45,7 +45,7 @@ priv const CALMS_NS: u64 = 1_000_000_000
 priv fn beside(asked: Asked) -> u8 needs { Io, std.sys.Random } {
     // Before there is another thread: one that does not know of it would let a signal end the process.
     let signals = std.sys.Signals.open([.Term, .Int, .Hup]) ?? { says_why("can not listen for signals", ""); return 1 }
-    let (files, around, code) = (Files.new(who_judges()), machine.Around.here(home_of()), 0u8)
+    let (files, around, code) = (Files.new(who_judges(named_in(asked))), machine.Around.here(home_of()), 0u8)
     scope {
         let reads = [fork { provide { std.sys.Env.Snapshot } { files.reads_files() } } for _ in 0..READERS]
         let (tries, rules) = (fork { provide { std.sys.Env.Snapshot } { files.tries_servers() } }, fork { provide { std.sys.Env.Snapshot } { files.reads_rules() } })
@@ -73,16 +73,16 @@ priv fn beside(asked: Asked) -> u8 needs { Io, std.sys.Random } {
 /// So the store begins when it says that.
 priv const DAMAGED: str = "the 2.0 store is damaged"
 
-priv fn says_why(why: str, socket: str) needs { std.sys.Stdio } {
+priv fn says_why(why: str, socket: str) needs { std.sys.Env, std.sys.Stdio, std.os.Libc } {
     if why.starts_with(DAMAGED) {
         say_line("error", "server failed: $why")
         let command = restore_command(socket)
         let back = if why.contains("there is no backup") { "" } else { "`$command` puts that back; " }
-        return std.sys.Stdio.eprintln("  hint: $back`$command --empty` begins with no sessions; the damaged files are kept")
+        return says("  hint: $back`$command --empty` begins with no sessions; the damaged files are kept")
     }
     if !why.starts_with(BROKEN) { return say_line("error", "server failed: $why") }
     say_line("error", "server: $why")
-    std.sys.Stdio.eprintln("  hint: run `phux config check`")
+    says("  hint: run `phux config check`")
 }
 
 /// Another server asks so whether this program can take its place, and gives it what it would leave.
@@ -92,7 +92,7 @@ priv fn says_version(label: str) -> u8 needs { Io } {
     if std.sys.Env.var("PHUX_PROBE_UPGRADE_BLOB").is_none() { return 0 }
     let left = std.sys.Fs.read("/dev/stdin") ?? { return 1 }
     if (try tries(left)) is .Err(no) { say_line("error", no.why); return 1 }
-    for one in [CAN_GO_ON, "upgrade-engines-readable", "upgrade-any-socket-name", "upgrade-store-lock-taken-over"] { std.sys.Stdio.write_out("${one}\n") ?? { return 1 } }
+    for one in [CAN_GO_ON, "upgrade-engines-readable", ANY_NAME, "upgrade-store-lock-taken-over"] { std.sys.Stdio.write_out("${one}\n") ?? { return 1 } }
     0
 }
 
@@ -194,7 +194,7 @@ priv fn in_place(move begun: Begun, signals: std.sys.SignalWatcher, asked: Asked
 /// It is started whenever it is there, also when nothing was asked for: only it reads the settings, the environment and
 /// the records, where a listener, a linked computer, an [[uplink]], a key or a guest can be.
 priv fn edge_words(at: str, socket: str, asked: Asked, phux: str) -> Vec<str> needs { inside.Program, std.sys.Env, std.sys.Process, std.sys.Fs } fails { Refused } {
-    if inside.edge_hash() is .None && (try std.sys.Fs.stat(at)).is_err() {
+    if inside.edge_hash() is .None && (try place.at_end(at)).is_err() {
         if asked.outside.is_empty() { return [] }
         fail Refused { why: "nobody can connect from outside (${asked.outside[0]}): there is no $at" }
     }
@@ -207,7 +207,7 @@ priv fn edge_words(at: str, socket: str, asked: Asked, phux: str) -> Vec<str> ne
 
 /// Who signs and writes the log of what happens, and where: beside the store. It is the same program as the edge.
 priv fn log_writer(at: str, folder: str) -> Vec<str> needs { inside.Program, std.sys.Fs } {
-    if inside.edge_hash() is .None && (try std.sys.Fs.stat(at)).is_err() { return [] }
+    if inside.edge_hash() is .None && (try place.at_end(at)).is_err() { return [] }
     [at.clone(), "--log", "$folder/audit"]
 }
 

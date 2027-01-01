@@ -55,8 +55,13 @@ priv fn Folders.asks(mut f: Folders, whom: u32, at: wire.BlockKey, method: str, 
     if told.results.len() > 0 { told.results[0].clone() } else if told.fails.len() > 0 { told.fails[0].message.clone() } else { "waits" }
 }
 
+/// A folder that may be shared. On a Mac the temporary ones belong to the system.
+priv fn free_dir(name: str) -> std.r#test.TempDir needs { OnDisk } fails { std.sys.IoError } {
+    std.r#test.TempDir.new_in(if std.os.target() is .MacOs { std.sys.Env.var("HOME") ?? "" } else { std.sys.temp_dir() }, name)?
+}
+
 priv fn a_home() -> std.r#test.TempDir needs { OnDisk } fails { std.sys.IoError } {
-    let at = std.r#test.TempDir.with_prefix("phux-shares")?
+    let at = free_dir("phux-shares")?
     let path = at.path().clone()
     std.sys.Fs.create_dir("$path/notes") ?? {}
     at

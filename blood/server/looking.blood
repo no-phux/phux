@@ -33,7 +33,7 @@ priv fn rules_dir(env: std.sys.EnvMap) -> Option<str> {
 }
 
 priv fn rules_at(path: str) -> agents.Manifest needs { std.sys.Fs } fails { agents.Bad } {
-    let about = std.sys.Fs.stat(path) ?? { fail agents.Bad { why: "it can't be read" } }
+    let about = place.at_end(path) ?? { fail agents.Bad { why: "it can't be read" } }
     if about.kind is .File && about.len <= LARGEST_RULES { } else { fail agents.Bad { why: "it is no file, or too large" } }
     agents.Manifest.read(std.sys.Fs.read_text(path) ?? { fail agents.Bad { why: "it can't be read" } })?
 }

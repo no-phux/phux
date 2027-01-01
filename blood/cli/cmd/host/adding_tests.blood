@@ -1,0 +1,22 @@
+namespace phux.host
+
+test "the last whole note counts" {
+    let one = Note { owed: [Owed { id: "a", ssh: "me@there", program: "phux" }] }
+    let two = Note { begun: .Some(Begun { ssh: .Some("me@there") }), owed: one.owed.clone() }
+    assert last_note("").owed.is_empty()
+    assert last_note("\n${std.json.encode(one)}\n").owed[0].id == "a"
+    let both = "\n${std.json.encode(one)}\n\n${std.json.encode(two)}\n"
+    assert last_note(both).begun is .Some(_)
+    // Cut off in the middle, and written on after that.
+    let cut = "${both}\n{\"begun\":{\"ssh\":\"el"
+    assert last_note(cut).begun is .Some(_)
+    assert last_note("${cut}\n${std.json.encode(one)}\n").begun is .None
+}
+
+test "a key is owed once to each computer" {
+    let n = Note {}
+    let key = Owed { id: "a", ssh: "me@there", program: "phux" }
+    n.adds([key.clone(), key.clone()])
+    n.adds([key.clone(), Owed { id: "a", ssh: "elsewhere", program: "phux" }])
+    assert n.owed.len() == 2
+}

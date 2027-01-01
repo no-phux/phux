@@ -15,7 +15,7 @@ pub fn seed_app(dir: str, marker: str, build: str) -> str needs { std.sys.Fs } f
 pub fn marker_of(app: str) -> str needs { std.sys.Fs } { text_of("${app}/${layout().program}").trim_end().clone() }
 
 priv fn dated(app: str, seconds: u64) needs { std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero } {
-    let _ = sh("touch -d @${seconds} '${app}/${layout().build}'")?
+    let _ = sh("perl -e 'utime ${seconds}, ${seconds}, @ARGV' '${app}/${layout().build}'")?
 }
 
 priv fn name_app(root: str, c: Channel) needs { std.sys.Fs } fails { std.sys.IoError } {
@@ -95,7 +95,8 @@ test "a dry run says that a newer app is ready, and changes nothing" {
             if current { name_release(root, .Stable, phux.VERSION, "${APP_SHA}", NO_DIGEST)?; name_app(root, .Stable)? }
             // A download needs a folder in `bin` for a while, which shows in the time of `bin`.
             let folders = if current { "" } else { "-type f" }
-            let all = "cd '${root}' && find bin apps ${folders} -printf '%p %T@ %i %s\\n' | sort && find bin apps -type f -exec cksum {} + | sort"
+            let stat = if std.os.target() is .MacOs { "stat -f '%N %Fm %i %z'" } else { "stat -c '%n %.Y %i %s'" }
+            let all = "cd '${root}' && find bin apps ${folders} -exec ${stat} {} + | sort && find bin apps -type f -exec cksum {} + | sort"
             let before = sh(all)?
             let o = went(root, Wish { dry_run: true, channel: .Some(.Stable), no_restart: true }, here)?
             assert o.action == (if current { Action.UpToDate } else { .Planned })

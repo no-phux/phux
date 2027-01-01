@@ -13,8 +13,8 @@ pub struct Piece { path: str, offset: u64, max: u32 }
 pub enum Chore {
     /// For the call with this number.
     Read(u32, Piece),
-    /// Whether this program can be run, and go on with what is in that file, if one is named.
-    Try { program: str, left: str, at: str },
+    /// Whether this program can be run, and take this place.
+    Try(Next),
     /// Reads the settings of this file again.
     Reread(str),
     /// How the agents of the reviews with these numbers go on.
@@ -58,7 +58,7 @@ pub struct Files {
     priv ports: std.sync.Channel<PortWork>,
     priv dialing: std.sync.Atomic<u64>,
     /// The program that knows what whoever manages this computer allows.
-    priv phux: str,
+    priv edge: Vec<str>,
     /// What was found in a folder serves the next search too.
     priv known: machine.Known,
     priv read: std.sync.Channel<Fetched>,
@@ -75,9 +75,9 @@ pub struct Files {
     priv rests: std.sync.Atomic<bool>,
 }
 
-pub fn Files.new(phux: str = "") -> Files {
+pub fn Files.new(edge: Vec<str> = []) -> Files {
     Files {
-        reads: std.sync.Channel.unbounded(), tries: std.sync.Channel.unbounded(), rules: std.sync.Channel.unbounded(), looks: std.sync.Channel.unbounded(), turns: std.sync.Channel.unbounded(), lines: std.sync.Mutex.new([]), due: std.sync.Channel.unbounded(), shares: std.sync.Channel.unbounded(), ports: std.sync.Channel.unbounded(), dialing: std.sync.Atomic.new(0), phux: phux.clone(), known: machine.Known.new(), read: std.sync.Channel.unbounded(),
+        reads: std.sync.Channel.unbounded(), tries: std.sync.Channel.unbounded(), rules: std.sync.Channel.unbounded(), looks: std.sync.Channel.unbounded(), turns: std.sync.Channel.unbounded(), lines: std.sync.Mutex.new([]), due: std.sync.Channel.unbounded(), shares: std.sync.Channel.unbounded(), ports: std.sync.Channel.unbounded(), dialing: std.sync.Atomic.new(0), edge: edge.clone(), known: machine.Known.new(), read: std.sync.Channel.unbounded(),
         wakes: std.sync.Mutex.new([]), writing: std.sync.Atomic.new(0), busy: std.sync.Atomic.new(0), rests: std.sync.Atomic.new(false), rules_since: std.sync.Atomic.new(0), doing: std.sync.Mutex.new([]),
     }
 }
@@ -97,7 +97,7 @@ pub fn Files.did(f: Files, of: std.sync.Atomic<u64>) {
 pub fn Files.give(f: Files, move chore: Chore) needs { std.sys.Clock } {
     let _ = f.busy.fetch_add(1, .AcqRel)
     if chore.is_of_rules() { let _ = f.rules_since.compare_exchange(0, std.sys.Clock.now(), .AcqRel, .Acquire) }
-    let sent = match chore { .Read(_, _) | .Old(_) => f.reads.send(move chore), .Try { .. } => f.tries.send(move chore), .Reread(_) | .Talks(_) => f.rules.send(move chore) }
+    let sent = match chore { .Read(_, _) | .Old(_) => f.reads.send(move chore), .Try(_) => f.tries.send(move chore), .Reread(_) | .Talks(_) => f.rules.send(move chore) }
     if sent.is_err() { f.did(f.busy) }
 }
 
@@ -127,7 +127,7 @@ priv fn Files.does(f: Files, from: std.sync.Channel<Chore>) needs { Chores, std.
         if is_of_rules { f.rules_move() }
         match chore {
             .Read(number, piece) => { let _ = f.read.send(.Piece(number, if rests { .Err(failed_as(.Failed, NOT_NOW)) } else { f.at(piece.path, READ_NS, { => try piece_of(piece) }) })) },
-            .Try { program, left, at } => { let _ = f.read.send(.Tried(if rests { .Err(NOT_NOW) } else { match try tried(program, left, at) { .Ok(_) => .Ok(()), .Err(no) => .Err(no.why) } })) },
+            .Try(next) => { let _ = f.read.send(.Tried(if rests { .Err(NOT_NOW) } else { match try tried(next) { .Ok(_) => .Ok(()), .Err(no) => .Err(no.why) } })) },
             .Old(at) => { let _ = f.read.send(.Old(try read_arrived(at))) },
             .Talks(all) => f.reads_talks(all),
             .Reread(path) => { let _ = f.read.send(.Settings(f.at(path, READ_NS, { => try read_rules(path) }))) },
@@ -285,7 +285,7 @@ pub fn end_helpers() needs { Ending } {
 }
 
 pub fn Files.release(move f: Files) needs { std.os.Libc } {
-    let Files { reads, tries, rules, looks, turns, lines, due, shares, ports, dialing: _, phux: _, known, read, wakes, writing: _, busy: _, rests: _, rules_since: _, doing } = move f
+    let Files { reads, tries, rules, looks, turns, lines, due, shares, ports, dialing: _, edge: _, known, read, wakes, writing: _, busy: _, rests: _, rules_since: _, doing } = move f
     let _ = std.sync.Mutex.into_inner(move doing)
     reads.release()
     tries.release()
@@ -337,40 +337,6 @@ priv fn digest_of(fd: std.os.Fd) -> [u8; 32] needs { std.sys.Fs } fails { edge.N
         hash.update(block.view_of())
         at += n
     }
-}
-
-/// It has `--version`, and says there whether it can go on with what it reads.
-priv const TRY: str = "\"$$1\" --version </dev/null >/dev/null || exit $$?; PHUX_PROBE_BUILD_KIND=1 exec \"$$1\" --version </dev/null"
-priv const TRY_WITH: str = "PHUX_PROBE_UPGRADE_BLOB=1 exec \"$$1\" --version <\"$$2\""
-pub const CAN_GO_ON: str = "upgrade-blob-readable"
-/// So long a program has to answer.
-pub const TRIES_NS: u64 = 30_000_000_000
-priv const MOST_TRIED: u64 = 64 * 1024
-
-/// What only looks like a no: the file is still being written, or it is new at its place and a Mac ended it at its first
-/// start, before it said anything.
-priv fn is_too_early(out: machine.Ran) -> bool {
-    std.text.ascii_lower_str(out.err).contains("text file busy") || std.os.target() is .MacOs && out.code is .None && !out.is_cut && out.out.is_empty() && out.err.is_empty()
-}
-
-/// It is asked again for so long at most, if it was too early.
-priv const EARLY_NS: u64 = 1_000_000_000
-
-/// Whether `program` could take over. It is started from `at`, if that is another name for the same file.
-pub fn tried(program: str, left: str, at: str = "") needs { std.sys.Process, std.sys.Clock, machine.Helpers } fails { Refused } {
-    let c = std.sys.command("/bin/sh")
-    c.args = ["-c", if left.is_empty() { TRY.clone() } else { TRY_WITH.clone() }, "sh", if at.is_empty() { program.clone() } else { at.clone() }, left.clone()]
-    c.timeout_ns = TRIES_NS
-    let (since, rest) = (std.sys.Clock.now(), 1_000_000u64)
-    let out = machine.run_helper(c, MOST_TRIED) catch { why => fail Refused { why: "$program can't be run: ${why}" } }
-    while is_too_early(out) && std.sys.Clock.now() - since < EARLY_NS {
-        std.sys.Clock.sleep(std.time.nanos(rest))
-        rest *= 2
-        out = machine.run_helper(c, MOST_TRIED) catch { why => fail Refused { why: "$program can't be run: ${why}" } }
-    }
-    if !out.ok { fail Refused { why: "$program can't take over: ${std.text.trim(out.err)}" } }
-    if !left.is_empty() && !std.text.from_utf8_lossy(out.out).contains(CAN_GO_ON) { fail Refused { why: "$program does not say that it can take over" } }
-    if left.is_empty() { if place.build_kind().refuses(place.BuildKind.of(std.text.from_utf8_lossy(out.out))) is .Some(why) { fail Refused { why: "$why: $program. To switch deliberately, stop this server and start the other build" } } }
 }
 
 /// The `phux` in the folder of this program.

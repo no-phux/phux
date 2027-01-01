@@ -2,11 +2,26 @@ import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { required, UsageError, type Command } from "../lib/command.ts";
 import { EVERY, judge, judgeCli, judgeSwitch, parseShard, type Shard } from "./judge.ts";
+import { policyCheck } from "./policy.ts";
 
 const shardOf = (text: string | undefined): Shard | undefined =>
   text === undefined ? undefined : parseShard(text);
 
 export const judges: Record<string, Command> = {
+  "blood-policy": {
+    summary: "Run phux where an administrator forbids things, with a real policy",
+    usage: "[--without] PHUX",
+    help: "It writes that file with sudo, so it refuses to run but on a runner of GitHub. --without writes none, and only looks whether all goes well where there is none.",
+    async run(args) {
+      const without = args[0] === "--without";
+      const [phux, ...rest] = without ? args.slice(1) : args;
+      if (rest.length > 0) throw new UsageError(`unexpected ${rest.join(" ")}`);
+      await policyCheck(required(phux, "PHUX"), without, (line) => {
+        console.log(line);
+      });
+      return 0;
+    },
+  },
   "server-judge": {
     summary: "Run phux's end-to-end tests against another server program",
     usage: "--server PROGRAM [--late] [--listed [--shard M/N] | FILTER]",

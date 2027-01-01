@@ -140,7 +140,7 @@ priv fn is_new(path: str) needs { phux.Io } fails { phux.Refusal } {
     if std.sys.Fs.exists(path) ?? false { fail refuse("${path} already exists; refuse to overwrite a pairing secret") }
     let end = path.rfind("/") ?? { return }
     let folder = path[..end].clone()
-    if !folder.is_empty() && !((try std.sys.Fs.stat(folder)) is .Ok(s) && s.kind is .Dir) { fail refuse("--secret-file parent ${folder} is not a directory") }
+    if !folder.is_empty() && !((try place.at_end(folder)) is .Ok(s) && s.kind is .Dir) { fail refuse("--secret-file parent ${folder} is not a directory") }
 }
 
 priv fn write_new(path: str, text: str) needs { phux.Io } fails { phux.Why } {
