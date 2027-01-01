@@ -216,7 +216,7 @@ priv fn steps(fd: i32, asked: Asked, told: std.sync.Channel<News>) -> (Begun, Op
         if (try rehearsed(named, fd, trial.path, can_leave)) is .Err(no) {
             if can_leave || !no.cut { fail no }
             // Nobody else could go on, and being slow is no reason to give up the store.
-            say_line("warning", "server: ${no.why}. No program of before is here, so this one goes on by itself")
+            tells(.Warning, "${no.why}. No program of before is here, so this one goes on by itself")
             for one in before.runs { let _ = told.send(.Went); one.builds()? }
             let _ = told.send(.Went)
             starts_with(trial.path, path, asked.own, before.runs, before.memory)?
@@ -263,7 +263,7 @@ priv fn opens(path: str, lock: Option<i32>, named: str, policy: Policy, own: Vec
 /// Starts the edge, and waits until it says that it is there.
 priv fn greeted_edge(words: Vec<str>, named: str, told: std.sync.Channel<News>) -> Option<terminal.Helper> needs { Io } fails { Refused } {
     if words.is_empty() { return .None }
-    let helper = terminal.Helper.start(place.in_profile(words)) catch { why => fail refused("the edge can't be started (${why.errno})") }
+    let helper = terminal.Helper.start(with_level(place.in_profile(words))) catch { why => fail refused("the edge can't be started (${why.errno})") }
     let _ = told.send(.Edge(helper.pid))
     let said = try {
         stops_at("edge", named)?
@@ -292,7 +292,7 @@ priv fn program_before(named: str, fd: i32, lock: bool) -> Option<Back> needs { 
     let installed = std.sys.Env.var_non_empty("PHUX_UPGRADE_SOURCE_EXE") ?? installed(started_as())
     let program = "${installed[..installed.rfind("/") ?? 0]}/$UPDATED_FROM"
     if !(std.sys.Fs.exists(program) ?? false) { return .None }
-    if (try asks_with(named, fd, Next { program: program.clone(), socket: named.clone(), lock })) is .Err(no) { say_line("warning", "server: there is no way back from here: ${no.why}"); return .None }
+    if (try asks_with(named, fd, Next { program: program.clone(), socket: named.clone(), lock })) is .Err(no) { tells(.Warning, "there is no way back from here: ${no.why}"); return .None }
     .Some(Back { program: program.clone(), name: program })
 }
 
@@ -332,22 +332,22 @@ priv fn Way.leaves(from: Way, why: str) needs { Ways } {
     let w = from.clone()
     // With a number that is none, the program could not be started at all. It says itself what it can't do without.
     w.open.retain { n => is_open(n) }
-    say_line("error", "server: this program can't take over: $why")
+    complains("server: this program can't take over: $why", "")
     if w.edge is .Some(pid) { ends_edge(pid) }
     if w.back is .Some(back) {
         let Back { program, name, .. } = back
-        say_line("info", "server: ${if back.fd is .Some(_) { "the phux of before" } else { program }} goes on with everything")
+        tells(.Info, "${if back.fd is .Some(_) { "the phux of before" } else { program }} goes on with everything")
         let words: Vec<str> = [name.clone()]
         words.append_move(w.args.clone())
-        say_line("error", "server: it can't be started: ${exec_with(w.open, program, words, w.env)}")
+        complains("server: it can't be started: ${exec_with(w.open, program, words, w.env)}", "")
     }
     let next = w.next() ?? { return }
-    say_line("warning", "server: no program of before is here, so this one goes on with what it can")
+    tells(.Warning, "no program of before is here, so this one goes on with what it can")
     let words: Vec<str> = [w.own.clone()]
     // What was tried before stands at the end.
     words.append_move(w.args[..w.args.len() - if w.tried.is_empty() { 0 } else { 2 }].to_vec())
     words.append_move([ANYHOW, next])
-    say_line("error", "server: it can't be started: ${exec_with(w.open, w.own, words, w.env)}")
+    complains("server: it can't be started: ${exec_with(w.open, w.own, words, w.env)}", "")
 }
 
 /// The next one has to find its ports free.

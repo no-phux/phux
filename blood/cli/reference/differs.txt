@@ -16,6 +16,8 @@
 # hooks.md
 # exit-codes.md
 # environment.md
+- | `RUST_LOG` | tracing level filter, e.g. `phux=debug`. |
++ | `RUST_LOG` | How much is logged: `off`, `error`, `warn`, `info`, `debug` or `trace`. `phux-edge`, the part that speaks to the network, takes a filter by module too: `info,phux_edge::auth=debug`. |
 # kinds.md
 - | `phux.mission` | `board` | `CREATE+INPUT+ORGANIZE` | `start`, `auto`, `auto_add` |
 - | `phux.mission` | `board` | `INPUT+ORGANIZE` | `take`, `done`, `reopen`, `brief`, `auto_off` |

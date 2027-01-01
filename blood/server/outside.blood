@@ -261,7 +261,7 @@ priv fn Loop.starts_edge(mut l: Loop, mut host: Host, now: u64) needs { Io } {
         return
     }
     host.no_edge = ""
-    match try terminal.Helper.start(place.in_profile(l.outside.argv)) {
+    match try terminal.Helper.start(with_level(place.in_profile(l.outside.argv))) {
         .Ok(helper) => l.outside.has(Edge.of(move helper, mut host, now)),
         .Err(why) => { host.notes.push("the edge can't be started: ${std.os.Errno { code: why.errno }.message()}"); l.outside.again_at = now + MOST_PAUSE_NS },
     }
