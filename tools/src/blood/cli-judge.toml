@@ -16,7 +16,6 @@ rust = ["mission auto", "mission board"]
 # - `soak::nothing_rises` (SOAK_MINUTES): soak.yml runs it each night, also
 #   with this command line and the server in Blood.
 [fails]
-"mcp::discovery::schema_matches_the_catalog_golden" = "until the switch, when this phux writes the catalog. blood/cli/reference/catalog_tests.blood says what differs"
 "server::goes_on::pages::a_page_comes_back_with_the_next_server" = "here: needs a browser that may make its sandbox"
 "server::mcp::tiles::a_page_is_used_by_its_tools" = "here: needs a browser that may make its sandbox"
 "server::mission_auto::a_board_that_starts_an_agent_is_found" = "the board of missions: the one in Rust does not hear of a task that the plugin adds"
