@@ -65,8 +65,8 @@ pub fn Capabilities.may_run(c: Capabilities, program: str) fails { Denied } {
     } }
 }
 
-pub fn Capabilities.may_read(c: Capabilities, path: str) needs { std.sys.Fs, std.sys.Env } fails { Denied } { may_reach(c.read, path, "read")? }
-pub fn Capabilities.may_write(c: Capabilities, path: str) needs { std.sys.Fs, std.sys.Env } fails { Denied } { may_reach(c.write, path, "write")? }
+pub fn Capabilities.may_read(c: Capabilities, path: str) needs { std.sys.Fs } fails { Denied } { may_reach(c.read, path, "read")? }
+pub fn Capabilities.may_write(c: Capabilities, path: str) needs { std.sys.Fs } fails { Denied } { may_reach(c.write, path, "write")? }
 
 pub fn Capabilities.may_connect(c: Capabilities, what: str) fails { Denied } {
     if !c.network { fail Denied { what: "network", why: "$what needs network = true" } }
@@ -119,7 +119,7 @@ priv fn Capabilities.may_launch(c: Capabilities, name: str, options: std.json.Va
 
 priv fn reaches_anything(what: str) -> Denied { Denied { what: "exec", why: "$what may do whatever its creator can, so it needs every capability" } }
 
-priv fn may_reach(grant: Grant, path: str, how: str) needs { std.sys.Fs, std.sys.Env } fails { Denied } {
+priv fn may_reach(grant: Grant, path: str, how: str) needs { std.sys.Fs } fails { Denied } {
     // C reads a path up to a NUL, so what it opens would be another file than the one that is looked at here.
     if std.bytes.of_str(path).contains(0) { fail Denied { what: "fs.$how", why: "a path can't hold a NUL byte" } }
     let .Only(all) = grant else { return }

@@ -170,3 +170,27 @@ test "who has read all it was sent is asked for more as long as there is more" {
         assert rounds > 1 && h.clients[h.at(id) ?? 9].out.is_empty()
     }
 }
+
+test "who leaves or is cut with something left for it keeps nobody busy" {
+    provide { std.sys.Host, std.os.Libc } {
+        for how in 0..3 {
+            let host = bare_host()?
+            let sent = hello("one", 2)?
+            let conns = Vec.new_linear<Conn>()
+            defer { (move conns).drain_with { move c => (move c).close() } }
+            conns.push(heard(mut host, sent.view_of())?)
+            let id = conns[0].client ?? 9
+            conns[0].tx.clear()
+            for n in 0..40u32 { host.say(id, server.Output { stream: wire.StreamId { n: 1 }, cut: 1, seq: n.to_u64(), bytes: std.Vec.filled(10_000, 0u8) }) }
+            assert host.has_for(id) && conns_until(conns, host, NOW) == .Some(NOW)
+            if how == 0 { conns[0].leaves(NOW) }
+            if how == 1 { host.clients[host.at(id) ?? 9].is_cut = true }
+            if how == 2 { host.clients[host.at(id) ?? 9].out.is_lost = true }
+            conns[0].take_from(mut host, NOW)
+            // The socket took what there was, and the other end reads no more.
+            conns[0].tx.clear()
+            assert host.has_for(id) && conns[0].waits() == 0
+            assert conns_until(conns, host, NOW) is .Some(t) && t > NOW
+        }
+    }
+}
