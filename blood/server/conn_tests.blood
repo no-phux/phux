@@ -123,3 +123,32 @@ test "a message that is cut off or too long ends the connection" {
         }
     }
 }
+
+/// Both ends of a connection that came in by `door`, ours first.
+priv fn through(path: str, door: std.os.Fd) -> (std.os.Fd, std.os.Fd) needs { std.os.Libc } fails { std.os.Errno } {
+    let theirs = std.os.unix_connect(path)?
+    match try std.os.accept_nonblocking(door) {
+        .Ok(ours) => (move ours, move theirs),
+        .Err(e) => { std.os.close_quiet(move theirs); fail e },
+    }
+}
+
+test "who hangs up during a long answer ends its connection, and not the server" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = std.test.TempDir.new()?
+        defer { dir.close_quiet() }
+        let path = std.path.join(dir.path(), "phux2.sock")
+        let door = std.os.unix_listen(path, 1)?
+        defer { std.os.close_quiet(move door) }
+        // Taken as the loop takes one: on a Mac it is this that keeps the signal away.
+        let (ours, theirs) = through(path, door)?
+        let c = Conn.new(1, move ours, .None, NOW)
+        defer { c.close() }
+        c.tx.resize(MOST_WAITS / 2, 0)
+        for _ in 0..4u64 { c.write() }
+        assert !c.gone && c.waits() > 0
+        std.os.close_quiet(move theirs)
+        c.write()
+        assert c.gone
+    }
+}
