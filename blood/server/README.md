@@ -42,6 +42,10 @@ A new kind of block is a creator. No file but its own asks what kind a block is.
 `just server-judge` runs phux's own end-to-end tests with the Rust command line and this server. Those in
 `tools/src/blood/server-judge*.toml` have to pass. Those in `server-judge-edge.toml` need `phux-edge` beside the server, or in it.
 
+A run of a judge needs `PHUX_TEST_BLOOD_TUI` (the terminal client, `target/blood/bphux` from `just blood-tui-build`; without
+it 26 tests that attach fail) and `CHROME` (a Chromium), and has to have `PHUX_PROFILE`, `PHUX_SOCKET` and
+`PHUX_TERMINAL_ID` unset.
+
 ## phux-edge and the policy
 
 `phux-edge` has the network and stays a program of its own. A release has it inside ([`blood/inside`](../inside)):
