@@ -61,3 +61,79 @@ test "the workspace strip reads folded panes without giving up focus or changing
     assert s.app.windows[0].facts.focus == focus && s.app.windows[0].facts.frames[0].tiles == tiles
     assert space_row(-1, 3) == 2 && space_row(3, 3) == 0
 }
+
+test "continuous horizontal paging keeps 1:1 alignment across focus handoff and pre-warms neighbors" {
+    let s = held(393.0, 852.0)?
+    s.app.windows[0].to_front()
+    s.did = true
+    let _ = s.turn(2)?
+    let from = s.app.windows[0].facts.focus.clone() ?? { assert false; return }
+    // Immediate neighbor is pre-warmed before a finger even touches the screen.
+    let warm = slide_neighbors(s.app.windows[0].facts, from)
+    assert !warm.is_empty() && !warm.contains(from)
+    let msg = s.app.windows[0].swipe(200.0, 320.0, -20.0) ?? { assert false; return }
+    s.app.windows[0].begin_slide(msg, -20.0)
+    assert s.app.windows[0].track_slide(-120.0)
+    let .Some(mid) = s.app.windows[0].slide.clone() else { assert false; return }
+    assert std.f32.abs(from_dx(mid) - (-120.0)) < 0.01
+    assert std.f32.abs(to_dx(mid) - (slide_stride(mid) - 120.0)) < 0.01
+    let (live_before, dim_before) = live_slide(s.app.windows[0])
+    assert std.f32.abs(live_before - (-120.0)) < 0.01 && dim_before > 0.0
+    // Commit and flip focus mid-settle: the live pane switches smoothly to `to` at the exact same X coordinate.
+    s.app.windows[0].release_slide(true)
+    s.app.windows[0].advance_slide(1)
+    s.app.windows[0].advance_slide(85_000_001)
+    let .Some(half) = s.app.windows[0].slide.clone() else { assert false; return }
+    let expected_to = to_dx(half)
+    assert expected_to > 0.0 && expected_to < slide_stride(half)
+    s.app.windows[0].facts.focus = .Some(half.to.pane.clone())
+    let (live_after, dim_after) = live_slide(s.app.windows[0])
+    assert std.f32.abs(live_after - expected_to) < 0.01 && dim_after == 0.0
+}
+
+test "the compact bottom dock lists folded panes, switches on tap without raising the keyboard, and hides while typing" {
+    let s = held(393.0, 852.0)?
+    s.app.windows[0].to_front()
+    s.did = true
+    let _ = s.turn(2)?
+    let items = dock_items(s.app.windows[0])
+    assert items.len() == 2 && items[0].active && !items[1].active
+    assert s.has("Switch to")
+    // Hit region is centered over the pill, never across the whole bottom edge.
+    let dock_y = 852.0 - 34.0 - DOCK_LIFT - DOCK_H / 2.0
+    assert s.app.windows[0].in_hand_dock(393.0 / 2.0, dock_y)
+    assert !s.app.windows[0].in_hand_dock(12.0, dock_y)
+    assert !s.app.windows[0].in_hand_dock(393.0 / 2.0, 300.0)
+    // Tapping the second pane icon starts a smooth glide and focuses it.
+    let target = items[1].pane.clone()
+    s.app.told(0, .HandPick { pane: target.clone(), tab: items[1].tab })
+    assert s.app.windows[0].settling_slide()
+    s.did = true
+    let _ = s.turn(2)?
+    assert s.app.windows[0].facts.focus == .Some(target)
+    // With the keyboard up at rest, the dock stays out of the way; while sliding it emerges cleanly.
+    s.app.windows[0].slide = .None
+    s.app.hand = .Some(desk.base.Hand { safe: ui.Insets { bottom: 336.0, ..BARS }, keys: true })
+    s.did = true
+    let _ = s.turn(2)?
+    assert dock_items(s.app.windows[0]).is_empty()
+    let msg = s.app.windows[0].swipe(200.0, 200.0, -24.0) ?? { assert false; return }
+    s.app.windows[0].begin_slide(msg, -24.0)
+    assert dock_items(s.app.windows[0]).len() == 2
+}
+
+test "splitting a pane on a compact phone starts a smooth slide-in from the previous pane" {
+    let s = held(393.0, 852.0)?
+    s.app.windows[0].to_front()
+    s.did = true
+    let _ = s.turn(2)?
+    let prev = s.app.windows[0].facts.focus.clone()
+    let prev_at = s.app.windows[0].facts.frames[0].tiles[0].at
+    let folded = s.app.windows[0].facts.frames[0].folded.clone()
+    let next = folded[1].clone()
+    let before = [folded[0].clone()]
+    s.app.windows[0].facts.focus = .Some(next.clone())
+    s.app.windows[0].note_split_slide(prev, before, .Some(prev_at))
+    assert s.app.windows[0].settling_slide()
+    assert s.app.windows[0].slide is .Some(x) && x.to.pane == next && x.committed
+}

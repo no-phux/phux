@@ -12,6 +12,9 @@ credentials stay in the Keychain.
 workspace with the desktop app's Blood components. `HandSurface` presents
 one Metal layer. UIKit handles safe areas, gestures, accessibility, pairing
 and the system keyboard. `PhoneInput` keeps marked text local until commit.
+The Korean keyboard marks none and writes a syllable anew for each letter, so `TypedHangul`
+sends what changed as Backspaces and text. With Command or Control, a key of a hardware keyboard
+without Latin letters goes by its place (`KeyPlace`).
 The Rust bridge handles identity, enrollment and authenticated transport.
 
 The package, bundle and Keychain identifiers keep their original names so

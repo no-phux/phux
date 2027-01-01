@@ -9,6 +9,8 @@ use std::ffi::OsStr;
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
 
+use crate::commands::quote::shell_quote;
+
 /// The default Nix store prefix, overridable through `NIX_STORE`.
 const DEFAULT_NIX_STORE: &str = "/nix/store";
 
@@ -115,14 +117,11 @@ impl Install {
                 Some("sudo apt update && sudo apt install --only-upgrade phux".to_owned())
             }
             InstallSource::Dnf => Some("sudo dnf upgrade phux".to_owned()),
-            InstallSource::Cargo => Some(
-                "from a phux checkout, with its terminal UI and its page for a browser:\n  \
-                 export PHUX_BLOOD_CLIENT=\"$PWD/target/blood/release/bphux\" PHUX_WEB_PAGE=\"$PWD/target/blood/web\"\n  \
-                 nix develop -c bun tools/main.ts blood-client ~/.cache/phux/blood \"$PHUX_BLOOD_CLIENT\"\n  \
-                 nix develop -c bun tools/main.ts web-app build \"$PHUX_WEB_PAGE\"\n  \
-                 nix develop -c cargo install --locked --path crates/phux"
-                    .to_owned(),
-            ),
+            InstallSource::Cargo => Some(format!(
+                "the published phux takes this one's place, and what runs goes on:\n  \
+                 curl -fsSL https://phux.sh/install | sh -s -- --install-dir {}",
+                shell_quote(&self.bin_dir()?.to_string_lossy())
+            )),
             InstallSource::Mise => Some(
                 if mise_tool_id(&self.executable) == Some("github-no-phux-phux") {
                     "mise upgrade github:no-phux/phux".to_owned()

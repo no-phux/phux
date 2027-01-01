@@ -4,6 +4,7 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+pub(crate) use crate::commands::native::relay_hop;
 use phux_config::socket::default_socket_path;
 
 use crate::commands::attach::asks;
@@ -30,40 +31,6 @@ pub(crate) const fn dial_auth_without_transport(
     }
 }
 
-/// The relay hop a one-off `--quic` dial names: `--tls-server-name`
-/// is the route and `--ca-fingerprint` the server behind it. `None` for a
-/// direct dial or a WebSocket one, whose server name is only SNI.
-///
-/// # Errors
-///
-/// `--ca-fingerprint` without a relay route, or not a `sha256:` CA pin.
-pub(crate) fn relay_hop(
-    quic: Option<&str>,
-    tls_server_name: Option<&str>,
-    ca_fingerprint: Option<String>,
-) -> Result<Option<commands::attach::native::RelayHop>, String> {
-    let ca = ca_fingerprint
-        .map(|pin| {
-            phux_config::known_authorities::canonical_authority(&pin).ok_or_else(|| {
-                format!(
-                    "--ca-fingerprint {pin} is not a CA pin: expected sha256: and 64 hex digits",
-                    pin = crate::output::quoted(&pin)
-                )
-            })
-        })
-        .transpose()?;
-    match (quic, tls_server_name) {
-        (Some(_), Some(route)) => Ok(Some(commands::attach::native::RelayHop {
-            route: route.to_owned(),
-            ca,
-        })),
-        _ if ca.is_some() => {
-            Err("--ca-fingerprint names the server behind a relay route: it needs --quic and --tls-server-name".to_owned())
-        }
-        _ => Ok(None),
-    }
-}
-
 /// Resolve a `--remote` target and attach to it.
 fn attach_remote_target(
     target: &str,
@@ -72,7 +39,8 @@ fn attach_remote_target(
     no_enroll: bool,
     rec: Option<&commands::rec::RecordSpec>,
 ) -> ExitCode {
-    use commands::remote_target::{Bootstrap, RemoteAttach, parse_target};
+    use commands::remote_attach::RemoteAttach;
+    use commands::remote_target::{Bootstrap, parse_target};
 
     if commands::attach::far::linked(target).is_some() {
         return commands::verbs::attach_there(target, session, None, rec);
@@ -84,7 +52,7 @@ fn attach_remote_target(
             return ExitCode::from(2);
         }
     };
-    commands::remote_target::run(&RemoteAttach {
+    commands::remote_attach::run(&RemoteAttach {
         target,
         session,
         code,
@@ -197,11 +165,13 @@ pub(crate) fn run(args: commands::AttachArgs, socket: Option<PathBuf>) -> ExitCo
     declare_size_lock(lock_size);
     if let Some(destination) = ssh {
         return commands::ssh_bootstrap::run(commands::ssh_bootstrap::SshAttach {
-            destination,
+            meeting: commands::meeting::Meeting {
+                destination,
+                remote_phux,
+                udp_ports,
+                identity: None,
+            },
             session,
-            remote_phux,
-            udp_ports,
-            identity: None,
             rec: rec_spec,
         });
     }

@@ -39,11 +39,15 @@ pub fn App.arrange(mut a: App, w: u64) -> bool {
         frames.push(move frame)
     }
     end_level(frames, mut dividers)
+    let prev_focus = a.windows[w].facts.focus.clone()
+    let prev_folded: Vec<desk.base.PaneRef> = if a.windows[w].facts.frames.is_empty() { [] } else { a.windows[w].facts.frames[0].folded.clone() }
+    let prev_at: Option<ui.Rect> = if prev_focus is .Some(pf) { a.windows[w].facts.tile(pf).map({ move t => t.at }) } else { .None }
     if focus is .Some(f) && a.past(f) is .Some(p) { a.windows[w].visited(p) }
     if !changed && looks_other(a.windows[w].facts.frames, frames) { changed = true }
     a.windows[w].facts.recent = a.recents(w)
     a.windows[w].facts.focus = move focus
     a.windows[w].facts.frames = move frames
+    a.windows[w].note_split_slide(prev_focus, prev_folded, prev_at)
     a.windows[w].facts.dividers = move dividers
     a.windows[w].facts.list = p.list
     a.windows[w].place_cards(p.list)

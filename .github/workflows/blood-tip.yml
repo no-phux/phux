@@ -101,10 +101,9 @@ jobs:
         working-directory: blood/client
         run: |
           "$BLOOD" pkg fetch
-          "$BLOOD" build bphux.main --release -o "$RUNNER_TEMP/bphux"
           "$BLOOD" test
-          cd ../engine
-          "$BLOOD" test
+          cd ../tui
+          "$BLOOD" build tui.main --release -o "$RUNNER_TEMP/bphux"
           cd ../model
           "$BLOOD" pkg fetch
           "$BLOOD" test
@@ -218,6 +217,7 @@ jobs:
     needs: [tip, compilers]
     if: ${{ !cancelled() && needs.tip.outputs.waiting != 'true' }}
     permissions:
+      actions: read
       issues: write
     uses: ./.github/workflows/blood-report.yml
     with:
@@ -257,6 +257,7 @@ jobs:
     needs: tip
     if: ${{ !cancelled() && needs.tip.outputs.asked == 'true' }}
     permissions:
+      actions: read
       issues: write
     uses: ./.github/workflows/blood-report.yml
     with:

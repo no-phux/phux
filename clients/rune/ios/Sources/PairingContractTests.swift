@@ -167,7 +167,10 @@ enum PairingContractTests {
         let cases: [(String, PairingFailure, String)] = [
             ("studio did not answer (SECRET-CREDENTIAL); check that it is up", .unreachable, "enroll_unreachable"),
             ("studio: could not resolve SECRET-CREDENTIAL: no such host", .unreachable, "enroll_unreachable"),
+            ("studio did not answer (SECRET-CREDENTIAL); the pairing code may already be used", .unanswered, "enroll_unanswered"),
+            ("studio stopped answering; the pairing code may already be used Keychain SECRET-CREDENTIAL", .unanswered, "enroll_unanswered"),
             ("studio refused the pairing token (enrollment refused: SECRET-CREDENTIAL)", .codeRejected, "enroll_code_rejected"),
+            ("studio refused the pairing token (unauthorized) Keychain SECRET-CREDENTIAL", .codeRejected, "enroll_code_rejected"),
             ("Could not create the device enrollment key. SECRET-CREDENTIAL", .deviceKey, "enroll_device_key"),
             ("SECRET-CREDENTIAL", .other, "unknown")]
         var titles = Set<String>()
@@ -187,7 +190,7 @@ enum PairingContractTests {
             if case .review = flow.stage { try require(expected.keepsCode, "only an unspent code is offered again") }
             else { try require(!expected.keepsCode, "an unspent code stays ready to retry") }
         }
-        try require(titles.count == 4, "each class of failure reads differently")
+        try require(titles.count == 5, "each class of failure reads differently")
     }
 
     private static func cancelledLateCompletion() async throws {

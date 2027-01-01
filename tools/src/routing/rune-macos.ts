@@ -5,14 +5,38 @@
 import { ROOT_TRAIN } from "../cargo/release-orchestration.ts";
 import type { Classification } from "./classify.ts";
 import { classifyDetection, NO_LANES, type Detection } from "./detect.ts";
+import { matchesAny } from "./routes.ts";
 
 const CI_WORKFLOW = ".github/workflows/ci.yml";
+
+/**
+ * The iPhone app is drawn by the desktop's own app and the client in it (tools/src/blood/phone.ts). The Linux lane
+ * builds none of this.
+ */
+const BLOOD_VIEW = [
+  "blood/{client,desktop,phone}/**",
+  "tools/src/blood/{phone,phone-link,desk,desk-patches,desk-store,lock}.ts",
+  "tools/src/dev/{blood-notice,blood-stores,shell}.ts",
+  "tools/src/lib/download.ts",
+  "packaging/blood-desktop/PhuxMarks.ttf",
+];
+
+/** Whether the iPhone app is built from `path`, besides what the Linux lane builds too. */
+export function isInBloodView(path: string): boolean {
+  return matchesAny(path, BLOOD_VIEW) && !path.endsWith(".md");
+}
 
 /**
  * An Apple run does not execute ci.yml, so a change of that file alone needs
  * none. A genuinely empty diff still fails closed in classifyDetection.
  */
 export function classifyRuneMacos(detection: Detection): Classification {
+  const c = classifyWithoutView(detection);
+  const isViewChanged = detection.kind === "paths" && detection.paths.some(isInBloodView);
+  return isViewChanged ? { ...c, needed: new Set([...c.needed, "rune"]) } : c;
+}
+
+function classifyWithoutView(detection: Detection): Classification {
   if (detection.kind !== "paths" || !detection.paths.includes(CI_WORKFLOW)) {
     return classifyDetection(detection, "qualify-rune");
   }

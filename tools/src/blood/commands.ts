@@ -137,24 +137,27 @@ export const commands: Record<string, Command> = {
   },
   "blood-lanes": {
     summary: "Choose blood.yml's jobs by what changed since its last green commit (CI).",
-    usage: "BRANCH [--everything] [--x86] [--released] [--beside] [--only NAMES]",
-    help: "--beside leaves out what ci.yml tries of the same push. --x86: only phux's tests on x86_64, unless they have passed on these files. --released says that this run builds the release archives, which need the engine. NAMES are of pool, client, desktop, rune and rest, with spaces.",
+    usage: "BRANCH EVENT [--x86] [--released] [--only NAMES]",
+    help: "A push to main leaves out what ci.yml tries beside it, and a run of main by hand leaves out nothing. --x86: only phux's tests on x86_64, unless they have passed on these files. --released says that this run builds the release archives, which need the engine. NAMES are of pool, client, desktop, rune and rest, with spaces.",
     run(args) {
       const { values, positionals } = parseArgs({
         args,
         allowPositionals: true,
         options: {
-          everything: { type: "boolean", default: false },
           x86: { type: "boolean", default: false },
           released: { type: "boolean", default: false },
-          beside: { type: "boolean", default: false },
           only: { type: "string", default: "" },
         },
       });
       const names = values.only.split(/[\s,]+/).filter((name) => name !== "");
-      const { everything, x86, released, beside } = values;
-      const options = { everything, x86, released, beside, names };
-      return chooseLanes(required(positionals[0], "BRANCH"), options);
+      const { x86, released } = values;
+      const [branch, event] = [
+        required(positionals[0], "BRANCH"),
+        required(positionals[1], "EVENT"),
+      ];
+      const everything = branch === "main" && event === "workflow_dispatch";
+      const beside = branch === "main" && event === "push";
+      return chooseLanes(branch, event, { everything, x86, released, beside, names });
     },
   },
   "blood-proof": {
@@ -220,11 +223,12 @@ export const commands: Record<string, Command> = {
     },
   },
   "blood-carried": {
-    summary: "Take the terminal client or the page of phux web out of a built phux, or put one in",
-    usage: "take|put client|page PHUX FILE",
+    summary:
+      "Take the terminal client, the edge or the page of phux web out of a built phux, or put one in",
+    usage: "take|put client|edge|page PHUX FILE",
     run([verb, what = "", phux, file]) {
       if (verb !== "take" && verb !== "put") throw new UsageError(`unknown verb ${verb ?? ""}`);
-      if (!isCarried(what)) throw new UsageError("client or page");
+      if (!isCarried(what)) throw new UsageError("client, edge or page");
       return (verb === "take" ? take : put)(what, required(phux, "PHUX"), required(file, "FILE"));
     },
   },

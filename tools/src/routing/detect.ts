@@ -56,11 +56,24 @@ export function diffPaths(base: string, head: string, cwd = ROOT): string[] {
   return paths;
 }
 
-export function detect(eventName: string, eventPath: string | undefined, cwd = ROOT): Detection {
+/** Where a push is planned from, given the commit before it. */
+export type Since = (before: string) => string | undefined;
+
+export function detect(
+  eventName: string,
+  eventPath: string | undefined,
+  cwd = ROOT,
+  since: Since = (before) => before,
+): Detection {
   let base: string, head: string, paths: string[];
   try {
     if (eventPath === undefined) throw new Failure("GITHUB_EVENT_PATH is unset");
     [base, head] = eventRange(eventName, JSON.parse(readFileSync(eventPath, "utf8")), cwd);
+    if (eventName === "push") {
+      const green = since(base);
+      if (green === undefined) throw new Failure("no green commit before this one");
+      base = green;
+    }
     paths = diffPaths(base, head, cwd);
   } catch (error) {
     return { kind: "full", reason: describe(error) };

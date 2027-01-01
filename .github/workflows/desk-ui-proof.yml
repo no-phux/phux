@@ -26,7 +26,7 @@ jobs:
     if: github.repository == 'no-phux/phux'
     # Side branches share two of the five Macs, so that main never waits for a queue of theirs.
     concurrency:
-      group: ${{ github.ref == 'refs/heads/main' && format('desk-ui-proof-{0}', github.run_id) || 'mac-side-1' }}
+      group: ${{ github.ref == 'refs/heads/main' && format('desk-ui-proof-{0}', github.run_id) || (github.sha < '8' && 'mac-side-2' || 'mac-side-1') }}
       queue: max
     runs-on: macos-26
     timeout-minutes: 60
@@ -59,6 +59,8 @@ jobs:
           "$RUNNER_TEMP/signs_mac_tests"
           xcrun clang -std=c23 -fobjc-arc -Wall -Wextra -Werror -I.. app_mac.m outside_mac.m outside_mac_tests.m -framework AppKit -framework ServiceManagement -o "$RUNNER_TEMP/outside_mac_tests"
           "$RUNNER_TEMP/outside_mac_tests"
+          xcrun clang -std=c23 -fobjc-arc -Wall -Wextra -Werror -I.. app_mac.m drop_mac.m drop_mac_tests.m -framework AppKit -o "$RUNNER_TEMP/drop_mac_tests"
+          "$RUNNER_TEMP/drop_mac_tests"
       - name: Build the app, and get phux
         id: apps
         if: ${{ !cancelled() }}
@@ -106,6 +108,7 @@ jobs:
     needs: mac
     if: ${{ !cancelled() && github.ref_name == 'main' && inputs.only == '' }}
     permissions:
+      actions: read
       issues: write
     uses: ./.github/workflows/blood-report.yml
     with:

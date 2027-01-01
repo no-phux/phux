@@ -22,6 +22,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 import org.json.JSONObject;
+import java.io.File;
 import java.io.IOException;
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
@@ -40,6 +41,7 @@ public final class PhoneActivity extends Activity {
     private static final String LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK";
     private static final ExecutorService worker = Executors.newSingleThreadExecutor();
     private Computers computers;
+    private UsedLinks used;
     private Session session;
     private WebView page;
     private Workspace workspace;
@@ -54,7 +56,10 @@ public final class PhoneActivity extends Activity {
         super.onCreate(state);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         computers = new Computers(this);
-        accept(getIntent());
+        used = new UsedLinks(new File(getNoBackupFilesDir(), "used-links"));
+        Intent intent = getIntent();
+        String link = intent.getDataString();
+        accept(link != null && used.has(link) ? new Intent() : intent);
     }
 
     @Override protected void onNewIntent(Intent intent) {
@@ -260,7 +265,7 @@ public final class PhoneActivity extends Activity {
                 deliver(turn, () -> {
                     review = new AlertDialog.Builder(this).setTitle("Pair with this computer?")
                             .setMessage(peer + "\n\nContinue only if you requested this pairing.")
-                            .setPositiveButton("Pair", (d, i) -> reach(endpoint, () -> enroll(request, code)))
+                            .setPositiveButton("Pair", (d, i) -> reach(endpoint, () -> enroll(link, request, code)))
                             .setNegativeButton("Cancel", (d, i) -> home(""))
                             .setOnCancelListener(d -> home("")).show();
                 });
@@ -270,7 +275,7 @@ public final class PhoneActivity extends Activity {
         });
     }
 
-    private void enroll(byte[] request, String code) {
+    private void enroll(String link, byte[] request, String code) {
         screen("Confirm on your computer", "Check that the code matches before approving.");
         text(code, 32);
         enrolling = true;
@@ -278,7 +283,7 @@ public final class PhoneActivity extends Activity {
         worker.execute(() -> {
             byte[] issued = pair(request, true);
             deliver(turn, () -> {
-                if (issued != null) save(issued);
+                if (issued != null) save(link, issued);
                 else {
                     enrolling = false;
                     home("Pairing failed. Check your network and request a new link.");
@@ -287,13 +292,15 @@ public final class PhoneActivity extends Activity {
         });
     }
 
-    private void save(byte[] issued) {
+    private void save(String link, byte[] issued) {
         screen("Saving computer…", "");
         int turn = generation;
         worker.execute(() -> {
             try {
                 JSONObject entry = new JSONObject(new String(issued, UTF_8));
                 boolean clean = computers.save(entry);
+                try { used.add(link); }
+                catch (IOException ignored) { } // The computer is saved. At worst the link is offered again.
                 deliver(turn, () -> {
                     enrolling = false;
                     if (clean) open(entry);
@@ -302,7 +309,7 @@ public final class PhoneActivity extends Activity {
             } catch (Exception error) {
                 deliver(turn, () -> {
                     screen("Couldn’t save this pairing", "Unlock your phone and try again.");
-                    button("Try saving again", () -> save(issued));
+                    button("Try saving again", () -> save(link, issued));
                     button("Cancel", () -> { enrolling = false; home(""); });
                 });
             }
@@ -320,7 +327,7 @@ public final class PhoneActivity extends Activity {
         page = ShareActivity.local(this, session);
         // LocalPage returns a local 404 for every other request. The paired
         // page's CSP also forbids remote connections, including WebSockets.
-        setContentView(page);
+        setContentView(ShareActivity.framed(this, page));
         page.loadUrl(Session.PAIRED + "paired.html");
     }
 

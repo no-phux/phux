@@ -123,6 +123,7 @@ pub fn Window.clear_dock(mut w: Window, name: str) {
 }
 
 pub fn Window.update(mut w: Window, move msg: Msg, mut out: desk.base.Out) {
+    if msg is .HandPick { pane, tab } { w.pick_in_dock(pane, tab, mut out); return }
     if msg is .Pane(.Title { on, drag }) {
         if drag.kind is .End && !w.same_destination(drag.dx) {
             w.release_slide(false)

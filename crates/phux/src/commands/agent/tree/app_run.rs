@@ -24,7 +24,7 @@ pub(crate) enum AppAction {
         #[usage(long)]
         dry_run: bool,
         /// The pane it opens beside; this process's own pane when absent.
-        #[usage(long, value_name = "PANE")]
+        #[usage(long, value_name = "PANE", complete = crate::commands::completers::targets)]
         pane: Option<String>,
         /// Arguments for the application; they follow `--`.
         #[usage(trailing_var_arg)]

@@ -164,6 +164,7 @@ fn shared_sessions(out: &Path, ndk: &Path) -> Result<()> {
         "PhoneActivity.java",
         "Session.java",
         "Computers.java",
+        "UsedLinks.java",
     ] {
         fs::copy(android.join(name), host.join(name))?;
     }
@@ -428,10 +429,12 @@ mod tests {
         assert!(!kit.path().join("jniLibs/arm64-v8a").exists());
         for name in [
             "java/dev/phux/phone/Workspace.java",
+            "java/dev/phux/phone/ChordKey.java",
             "java/org/bloodlang/ui/BloodView.java",
             "java/dev/phux/phone/ShareActivity.java",
             "java/dev/phux/phone/PhoneActivity.java",
             "java/dev/phux/phone/Computers.java",
+            "java/dev/phux/phone/UsedLinks.java",
             "java/dev/phux/phone/Session.java",
             "assets/phone/paired.html",
             "assets/phone/paired.js",

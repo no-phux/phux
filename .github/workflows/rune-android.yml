@@ -89,7 +89,7 @@ jobs:
           test -s "$RUNNER_TEMP/android-kit/jniLibs/arm64-v8a/libphux_rune_android.so"
           test -s "$RUNNER_TEMP/android-kit/jniLibs/arm64-v8a/libphux_workspace.so"
           test -s "$RUNNER_TEMP/android-kit/java/org/bloodlang/ui/BloodView.java"
-          ANDROID_JSON_JAR="$RUNNER_TEMP/android-json.jar" bash android/tests/computers.sh
+          ANDROID_JSON_JAR="$RUNNER_TEMP/android-json.jar" bash android/tests/computers.sh "$RUNNER_TEMP/android-kit"
           test -s "$RUNNER_TEMP/android-kit/java/dev/phux/phone/PhoneActivity.java"
           test -s "$RUNNER_TEMP/android-kit/assets/phone/paired.js"
       - if: github.ref == 'refs/heads/main' && steps.android-json.outputs.cache-hit != 'true'

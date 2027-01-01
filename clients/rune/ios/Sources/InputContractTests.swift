@@ -9,12 +9,12 @@ enum InputContractTests {
         let description: String
     }
 
-    private static func require(_ value: @autoclosure () -> Bool, _ message: String) throws {
+    static func require(_ value: @autoclosure () -> Bool, _ message: String) throws {
         if !value() { throw Failure(description: message) }
     }
 
     @MainActor
-    private final class Fixture {
+    final class Fixture {
         let input = PhoneInput()
         var snapshot: [String: Any]
         var operations: [[String: Any]] = []
@@ -66,14 +66,30 @@ enum InputContractTests {
         try compositionRevision()
         try rawComposition()
         try rawReturn()
+        try hangul()
         try rawReplacement()
         try rawCursor()
         try hardwareRouting()
+        try shiftedSymbols()
+        try heldKey()
         try directionalSelection()
         try dismissal()
         try resumption()
-        return ["field-editing", "rejected-edit", "composition-revision", "raw-composition", "raw-return",
-                "raw-replacement", "raw-cursor", "hardware-routing", "directional-selection", "dismissal", "resumption"]
+        try framesInOrder()
+        return ["field-editing", "rejected-edit", "composition-revision", "raw-composition", "raw-return", "hangul",
+                "raw-replacement", "raw-cursor", "hardware-routing", "shifted-symbols", "held-key", "directional-selection",
+                "dismissal", "resumption", "frames-in-order"]
+    }
+
+    private static func framesInOrder() throws {
+        let order = HandFrameOrder()
+        try require(!order.isLate(layingOut: false), "A picture outside a layout is drawn once")
+        try require(!order.isLate(layingOut: true), "The first picture of a layout is drawn once")
+        try require(order.isLate(layingOut: false), "The next one in its transaction must be drawn again")
+        try require(order.isLate(layingOut: true), "So must a second layout's")
+        // One pass of the run loop commits it.
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+        try require(!order.isLate(layingOut: false), "After the commit a picture is drawn once")
     }
 
     private static func fieldEditing() throws {
@@ -212,33 +228,6 @@ enum InputContractTests {
         try require(f.input.text == PhoneInput.rawDocument, "The trackpad must not edit the raw buffer")
         f.input.insertText("x")
         try require(f.operations.last?["text"] as? String == "x" && keys().count == 5, "Typing after a move must send only its text")
-    }
-
-    private static func hardwareRouting() throws {
-        let f = try Fixture(kind: "terminal", text: "", anchor: 0, focus: 0)
-        try require(!f.input.handleKey("e", flags: .alternate), "Option-only text must stay with UIKit")
-        try require(f.input.handleKey("c", flags: .command), "Command-C must use explicit copy")
-        try require(f.operations.last?["op"] as? String == "copy", "Command-C routed to desktop clipboard")
-        try require(f.input.handleKey("a", flags: .command), "Command-A must use explicit select-all")
-        try require(f.operations.last?["op"] as? String == "select_all", "Command-A routed to desktop handler")
-        try require(!f.input.handleKey("\r", flags: []), "A bare terminal Return must keep its place among typed text")
-        f.input.insertText("\n")
-        try require(f.operations.last?["name"] as? String == "Enter", "UIKit's Return must still send Enter")
-        try require(!f.input.handleKey(UIKeyCommand.inputDelete, flags: []), "A bare terminal Backspace must keep its place too")
-        try require(f.input.handleKey(UIKeyCommand.inputDelete, flags: .alternate), "A chorded Backspace is its own key")
-        try require(f.operations.last?["name"] as? String == "Backspace", "Option-Backspace went under another name")
-        try require(f.input.handleKey("\r", flags: .shift), "A chorded Return is its own key")
-        try require(f.input.handleKey(UIKeyCommand.inputUpArrow, flags: []), "Arrows have no text to order with")
-        try require(!f.input.handleKey("", flags: .control), "Control going down is not a key yet")
-        try require(!f.input.handleKey("", flags: .command), "Command going down is not a key yet")
-        try require(!f.input.handleKey("UIKeyInputF13", flags: .control), "A key Rust has no name for must not be sent")
-        for (key, name) in [UIKeyCommand.inputHome: "Home", UIKeyCommand.inputEnd: "End",
-                            UIKeyCommand.inputPageUp: "PageUp", UIKeyCommand.inputPageDown: "PageDown",
-                            "\u{7F}": "Delete", UIKeyCommand.f1: "F1", UIKeyCommand.f12: "F12"] {
-            try require(f.input.handleKey(key, flags: []), "\(name) must reach the terminal")
-            try require(f.operations.last?["name"] as? String == name, "\(name) went under another name")
-        }
-        try require(f.input.handleKey("c", flags: .control), "Control-C must reach the terminal")
     }
 
     private static func directionalSelection() throws {

@@ -37,6 +37,20 @@ test "a longer text keeps the hits that have it, and a search ends with the find
     assert a.windows[0].facts.search is .None
 }
 
+priv fn row(line: desk.base.LineId, n: u32) -> desk.base.PaneRow { desk.base.PaneRow { pane: desk.base.PaneRef { line, pane: bphux.state.PaneId.local(n) }, name: "p${n}" } }
+
+test "a pane that no tab shows is looked through too, after all the others" {
+    let a = app_with("")
+    let line = a.lines[0].id
+    let work = desk.base.Session { name: "work", line, tabs: [desk.base.Tab { index: 0, name: "code", panes: [row(line, 1)] }], hidden: [row(line, 5)] }
+    let web = desk.base.Session { name: "web", line, tabs: [desk.base.Tab { index: 0, name: "logs", panes: [row(line, 2)] }] }
+    a.windows[0].facts.computers = [desk.base.Computer { name: "", up: true, sessions: [work, web] }]
+    a.search(0, "x")
+    let .Some(s) = a.seeking else { assert false; return }
+    assert [x.name.clone() for x in s.all] == ["p1", "p2", "p5"]
+    assert s.all[2].place.session == "work"
+}
+
 /// Return on a hit of the finder, whose place names the connection that looked for it.
 priv fn reads(mut a: App, session: str) {
     a.windows[0].facts.over = [desk.base.Over { area: "finder", what: "all" }]

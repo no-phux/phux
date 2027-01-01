@@ -104,14 +104,41 @@ test "arrows skip headings and clearing the query restores the previous destinat
 test "fuzzy results mix commands and places until a prefix narrows them" {
     let f = some_facts()
     f.computers[0].sessions[0].tabs[0].panes[1].name = "srt"
-    let all = rows(State { query: "srt" }, f, open_all())
-    assert names(all) == "srt Split Right"
+    assert names(rows(State { query: "sr" }, f, open_all())) == "srt Split Right"
+    // The letters stand scattered in the command, so it is only there when nothing says it better.
+    assert names(rows(State { query: "srt" }, f, open_all())) == "srt"
     assert names(rows(State { query: "> srt" }, f, open_all())) == "Split Right"
     assert names(rows(State { query: "@srt" }, f, open_all())) == "srt"
     let s = State {}
     let out = desk.base.Out {}
     update(mut s, f, .Typed { text: ">quit" }, mut out)
     assert out.asks[0] is .Search { text } && text.is_empty()
+}
+
+test "every command shows the key it was given in the finder, the page of keys and the menu, and none when it has none" {
+    let f = some_facts()
+    f.commands = desk.app.all_commands()
+    let given = desk.base.Chord { key: .F { n: 9 } }
+    let menu = desk.base.Over { area: "finder", what: "menu" }
+    for c in f.commands {
+        for has in [true, false] {
+            f.keys = if has { [(given, c.name.clone())] } else { [] }
+            let page = rows(State {}, f, desk.base.Over { area: "finder", what: "keys" })
+            assert page.len() == if has { 1 } else { 0 }
+            for all in [page, rows(State { query: ">" }, f, open_all()), rows(State { query: ">${c.title}" }, f, open_all()), rows(State {}, f, menu)] {
+                for r in all { std.test.assert_eq(c.name, r.keys, if has && r.go is .Run { name } && name == c.name { "F9" } else { "" }) }
+            }
+        }
+    }
+}
+
+test "host finds Computers, and no command that only has its letters somewhere" {
+    let f = some_facts()
+    f.commands = desk.app.all_commands()
+    let all = rows(State { query: "> host" }, f, open_all())
+    assert all[0].title == "Computers"
+    assert !all.any({ r => r.title == "Show or Hide the List" || r.title.starts_with("Type in Every Pane") })
+    assert rows(State { query: "> font" }, f, open_all())[0].title == "Choose Font"
 }
 
 test "close session finds the command that asks for confirmation" {

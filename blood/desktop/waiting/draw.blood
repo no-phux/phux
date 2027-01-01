@@ -21,7 +21,8 @@ priv fn most(f: desk.base.Facts) -> f32 { f.low() - 2.0 * desk.base.AROUND - if 
 /// that the field could scroll out of view there. One that is out of view loses the keyboard, and what is typed.
 pub fn field_below(f: desk.base.Facts, c: Card) -> bool { f.hand is .Some(_) && takes_words(c) }
 
-priv fn takes_words(c: Card) -> bool { c.about is .Question && c.note.is_empty() }
+/// Whether it has a field. An answer to a question that only its program takes would be refused.
+priv fn takes_words(c: Card) -> bool { c.about is .Question && c.note.is_empty() && !(c.at is .Program) }
 
 /// What that field takes, with the line that says whose it is.
 priv fn foot_high(s: State, f: desk.base.Facts, all: [Card]) -> f32 {
@@ -102,7 +103,7 @@ priv fn how(s: State, f: desk.base.Facts, all: [Card], mut v: ui.View<Msg>) {
 }
 
 priv fn answering(s: State, all: [Card]) -> bool {
-    all.any({ c => c.id == chosen(s) && c.about is .Question })
+    all.any({ c => c.id == chosen(s) && takes_words(c) })
 }
 
 /// The list is a surface already. Only which of several the keys are for needs a line round it.
@@ -113,7 +114,7 @@ priv fn card(s: State, f: desk.base.Facts, c: Card, i: u64, here: bool, several:
         let told = desk.talk.told(f, c.more, wide_in(f))
         question(s, f, c, told, mut v)
         if takes_words(c) && !(here && field_below(f, c)) { field(s, f, c, told, here, mut v) }
-        if c.about is .Question { aside(s, f, c, mut v) }
+        if c.about is .Question | .Blocked { aside(s, f, c, mut v) }
         if c.about is .Approval { decisions(s, f, c, here, mut v) }
         if c.about is .Moved { plain(f, "OK", mut v, .Dismiss { id: c.id.clone() }) }
     }

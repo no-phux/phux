@@ -22,11 +22,12 @@ test "menus are encoded one entry a line" {
         with_control: true, enabled: false, checked: true
     }
     let plain = MenuCommand { title: "Copy Mode", command: "pane.copy", with_command: false }
+    let quit = MenuCommand { title: "Quit", command: "cmdQuit:", key: "e" }
     let menus: Vec<Menu> = [
-        Menu { title: "", items: [.About { build: "1.2.3+blood.0123456" }, .Separator, .Services] },
+        Menu { title: "", items: [.About { build: "1.2.3+blood.0123456" }, .Separator, .Services, .System(quit)] },
         Menu { title: "Shell", items: [.Command(close), .Command(zoom), .Command(plain)] },
     ]
-    assert app_shown(menus)? == "0|menu|\n1|about|1.2.3+blood.0123456\n1|separator\n1|services\n0|menu|Shell\n1|command|Close Tab|tab.close|w|cr\n1|command|Zoom|pane.zoom|enter|csotdx\n1|command|Copy Mode|pane.copy||\n"
+    assert app_shown(menus)? == "0|menu|\n1|about|1.2.3+blood.0123456\n1|separator\n1|services\n1|system|Quit|cmdQuit:|e|c\n0|menu|Shell\n1|command|Close Tab|tab.close|w|cr\n1|command|Zoom|pane.zoom|enter|csotdx\n1|command|Copy Mode|pane.copy||\n"
 }
 
 test "a menu text with a control character and an unnamed item are refused" {
@@ -45,6 +46,7 @@ test "app events are read back, and broken ones refused" {
     assert decode_app_event(app_texts("s", ["new-tab", "/tmp"]).view_of())? == AppEvent.Service { name: "new-tab", items: ["/tmp"] }
     assert decode_app_event(app_texts("p", ["7", "10", "20", "/tmp/a b", "https://a.b/"]).view_of())? == AppEvent.Dropped { window: 7, x: 10, y: 20, what: .Items(["/tmp/a b", "https://a.b/"]) }
     assert decode_app_event(app_texts("t", ["7", "-3", "20", "words"]).view_of())? == AppEvent.Dropped { window: 7, x: 0, y: 20, what: .Text("words") }
+    assert decode_app_event(app_texts("w", ["7", "10", "20", "drop-1"]).view_of())? == AppEvent.Dropped { window: 7, x: 10, y: 20, what: .Promised { request: "drop-1" } }
     for kind in ["", "m", "x", "p"] {
         assert (try decode_app_event(app_texts(kind, []).view_of())) is .Err(.Failed { .. })
     }
