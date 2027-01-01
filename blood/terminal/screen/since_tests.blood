@@ -1,0 +1,66 @@
+/// What is told of a program alone.
+namespace terminal
+
+priv fn Screen.says_more(mut s: Screen, text: str) { s.write(std.bytes.of_str(text).view_of()) }
+
+/// All that is told since it began, as lines.
+priv fn Screen.newer(mut s: Screen) -> Option<str> {
+    let since = s.since()?
+    let all = s.state(since.above ?? 1000, false)
+    let lines = all.above.lines.clone()
+    lines.append_cloned(all.screen.lines[since.hides..].to_vec())
+    .Some(std.text.trim(std.text.join(lines, "|")))
+}
+
+priv fn begun(cols: u16, rows: u16, before: str) -> Screen {
+    let s = small_screen(cols, rows)
+    s.says_more(before)
+    s.begins_here()
+    s
+}
+
+test "what was there before is not told, on the screen and above it" {
+    let s = small_screen(20, 3)
+    assert s.since() is .None
+    s = begun(20, 3, "secret\r\n")
+    assert s.since() == Option.Some(Since { above: .Some(0), hides: 1 }) && s.newer() == Option.Some("|")
+    s.says_more("a\r\nb")
+    assert s.newer() == Option.Some("a|b")
+    s.says_more("\r\nc\r\nd\r\ne")
+    assert s.newer() == Option.Some("a|b|c|d|e")
+}
+
+test "its place goes along with another size, also below another screen" {
+    for is_hidden in [false, true] {
+        let s = begun(20, 4, "secret secret secret secret\r\nmore secret words\r\n")
+        s.says_more("first of its own\r\nsecond")
+        for (cols, rows) in [(7u16, 4u16), (40, 9), (5, 2), (20, 4)] {
+            if is_hidden { s.says_more("\x1b[?1049h") }
+            s.resize(Size { cols, rows, ..s.size })
+            if is_hidden {
+                assert s.since() == Option.Some(Since { above: .Some(0), hides: 0 })
+                s.says_more("\x1b[?1049l")
+            }
+            let told = (s.newer() ?? "nothing").replace("|", "").replace(" ", "")
+            std.test.assert_eq("$cols x $rows", told, "firstofitsownsecond")
+        }
+    }
+}
+
+test "all is newer once the older rows are gone" {
+    let s = begun(10, 2, "secret\r\n")
+    s.says_more("\x1bcnew")
+    assert s.newer() == Option.Some("new|")
+    s = begun(10, 2, "secret\r\n")
+    for _ in 0..4 { s.says_more("x\r\n") }
+    s.says_more("\x1b[3Jy")
+    assert s.newer() == Option.Some("x|y")
+}
+
+test "what it drew on the other screen is not told once that is gone" {
+    let s = begun(10, 2, "\x1b[?1049hold\r\n")
+    s.says_more("new")
+    assert s.newer() == Option.Some("new")
+    s.says_more("\x1b[?1049l")
+    assert s.since() is .None
+}

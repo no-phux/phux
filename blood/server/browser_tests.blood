@@ -59,3 +59,26 @@ test "what it types is what a terminal reads" {
     let .Key(key) = terminal.read_act(PASTE_KEY)? else { assert false; return }
     assert key.mods == 2 && key.unshifted == 118 && key.text.is_empty()
 }
+
+test "who asks before the records say that its block runs waits, and is not taken for the owner" {
+    provide { std.sys.Host, std.os.Libc, Bsd } {
+        let b = new_bench()?
+        let block = b.opens(b.ours)?
+        let one = wire.ProcIdentity { pid: 70, pgid: 70, start_raw: 5, boot_id: [9; 16] }
+        b.h.heard(1, .Started(creator.Started { generation: wire.CreatorGeneration { n: 1 }, block, run: b.run_of(block), proc: .Some(one.clone()) }))
+        let (ours, theirs) = std.os.unix_pair_nonblocking()?
+        let c = Conn.new(1, move ours, Peer { leaders: [one.clone()] }, 1)
+        c.words = .Browser
+        c.rx.push_str(asking("nothing", "{}"))
+        let had = c.rx.len()
+        // It is that change which is on its way to the disk, and then another one behind which it is known.
+        c.hear_ask(mut b.h, 1)
+        let (waits, left) = (b.h.is_about_to_know([one.clone()]), c.rx.len())
+        b.store_says(true)
+        c.hear_ask(mut b.h, 1)
+        let (knows, after) = (b.h.led_by([one]) == Option.Some(b.here(block)), c.rx.len())
+        c.close()
+        std.os.close_quiet(move theirs)
+        assert waits && left == had && knows && after == 0
+    }
+}

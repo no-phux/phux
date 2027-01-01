@@ -1,0 +1,78 @@
+/// `phux-edge pair`: who has the keys, the certificate and the credential store.
+///
+/// A question is a line of JSON on a socket pair, and so is its answer. Keys and links are in them, so nothing of them is
+/// an argument, in the environment or in a log.
+namespace phux.pair
+
+pub struct Edge {
+    priv fd: i32,
+    priv rest: Vec<u8> = [],
+    /// The credential store, as the person names it.
+    pub tokens: str,
+}
+
+pub fn edge(tokens: str) -> Edge needs { phux.Io } fails { phux.Refusal } {
+    let argv = phux.there.edge_to(["pair"])?
+    let fd = phux.spawned.with_socket(std.sys.argv_command(argv)) catch { e => fail phux.failed("phux-edge does not start: ${phux.line.in_words(e)}") }
+    Edge { fd, tokens: tokens.clone() }
+}
+
+/// It ends with this.
+pub fn Edge.close(e: Edge) needs { phux.Io } { std.sys.close_quiet(std.os.from_raw(e.fd)) }
+
+/// What it says to `word`, or why not.
+pub fn Edge.ask(mut e: Edge, word: str, about: std.json.Value) -> std.json.Value needs { phux.Io } fails { phux.Refusal } {
+    let fd = std.os.from_raw(e.fd)
+    let sent = try std.sys.Net.send(fd, std.bytes.of_str("${std.json.encode(phux.values.record([(word.clone(), about.clone())]))}\n"))
+    let _ = std.os.into_raw(move fd)
+    if sent is .Err(_) { fail gone() }
+    let said = std.json.Value.parse(e.line()?) ?? { fail gone() }
+    let no = said.get("error") ?? { return said }
+    fail refusal(no)
+}
+
+/// What is in `error` of an answer.
+pub fn refusal(no: std.json.Value, exit: u8 = 1) -> phux.Refusal {
+    phux.refused(phux.values.text(no, "code") ?? "cli_error", phux.values.text(no, "message") ?? "", phux.values.text(no, "hint") ?? "", exit)
+}
+
+/// The same about the credential store.
+pub fn Edge.ask_store(mut e: Edge, word: str, more: [(str, std.json.Value)]) -> std.json.Value needs { phux.Io } fails { phux.Refusal } {
+    let about = phux.values.record(more)
+    let here = if e.tokens.starts_with("/") { e.tokens.clone() } else { std.path.join(std.sys.Fs.resolve(".") ?? "", e.tokens) }
+    e.ask(word, phux.values.with(about, "tokens", phux.values.word(here)))?
+}
+
+priv fn gone() -> phux.Refusal { phux.refused("cli_error", "phux-edge ended before it answered", "`phux doctor` checks the install") }
+
+priv fn Edge.line(mut e: Edge) -> str needs { phux.Io } fails { phux.Refusal } {
+    loop {
+        if e.rest.find_index({ b => b == 10 }) is .Some(end) {
+            let line = std.text.from_utf8_lossy(e.rest[..end])
+            e.rest = e.rest[end + 1..].to_vec()
+            return line
+        }
+        let some: [u8; 4096] = [0; 4096]
+        let n = std.os.Libc.read(e.fd, mut some) ?? 0
+        if n <= 0 { fail gone() }
+        e.rest.append_cloned(some[..n.to_u64()].to_vec())
+    }
+}
+
+/// A number, a text or nothing in a question.
+pub fn number(n: Option<u64>) -> std.json.Value { if n is .Some(n) { phux.values.of("${n}") } else { .Null } }
+pub fn maybe(text: Option<str>) -> std.json.Value { if text is .Some(t) { phux.values.word(t) } else { .Null } }
+
+pub fn whole(v: std.json.Value, key: str) -> u64 { (phux.values.at(v, key).as_i64() ?? 0).to_u64() }
+pub fn is_on(v: std.json.Value, key: str) -> bool { phux.values.at(v, key).as_bool() ?? false }
+pub fn texts(v: std.json.Value, key: str) -> Vec<str> { [t.as_str() ?? "" for t in phux.values.items_of(phux.values.at(v, key))] }
+
+/// In front of what a command says.
+pub fn of_pair(no: phux.Refusal, command: str = "pair") -> phux.Refusal {
+    let r = phux.failed("${command}: ${no.message}")
+    if !no.remedy.is_empty() { r.remedy = no.remedy.clone(); r.is_plain = false }
+    r
+}
+
+/// Nothing was made. Others know the words.
+pub fn refuse(why: str) -> phux.Refusal { phux.refused("cli_error", "pair: ${why}", "`phux doctor` shows what can reach this computer", 1) }

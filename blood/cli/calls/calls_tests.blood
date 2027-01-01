@@ -22,8 +22,21 @@ test "a value that anybody may have changed names no key" {
 }
 
 test "who follows is told when no server runs" {
-    provide { std.sys.Host, std.os.Libc, std.os.UnameSys, std.sys.FsSys } {
+    provide { std.sys.Host, std.os.Libc, std.os.UnameSys, std.sys.FsSys, inside.Place, inside.Own } {
         assert code(try linked("/nowhere/phux2.sock")) == "no_server"
         assert code(try follow("/nowhere/phux2.sock", .None, .None)) == "no_server"
     }
+}
+
+test "a session that closes while it is read is gone, and nothing else fails" {
+    let (one, two) = (wire.SessionKey { hi: 1, lo: 1 }, wire.SessionKey { hi: 1, lo: 2 })
+    let f = Follow { socket: "", only: .None, own: .None }
+    f.known.sessions = [KnownSession { key: one, name: "one", tabs: [], at: 0 }, KnownSession { key: two, name: "two", tabs: [], at: 0 }]
+    f.reads = Reading { host: 1, all_listed: true, listed: [one, two], sessions: [(one, 2, .None), (two, 3, .None)] }
+    let out: Vec<std.json.Value> = []
+    let no = server.Failed { request_id: .Some(2), code: .NotFound, message: "" }
+    assert !f.has_closed(server.Failed { code: .PermissionDenied, ..no.clone() }, mut out) && !f.has_closed(server.Failed { request_id: .Some(1), ..no.clone() }, mut out)
+    assert out.is_empty() && f.has_closed(no, mut out)
+    assert out.len() == 1 && lua.text_in(out[0], "name") == .Some("session_destroyed") && lua.text_in(out[0], "session_id") == .Some(session_id(one))
+    assert f.reads.listed == [two] && f.reads.sessions.len() == 1
 }

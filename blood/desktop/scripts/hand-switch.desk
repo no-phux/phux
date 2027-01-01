@@ -26,7 +26,7 @@ wait All Sessions
 drag 82 380 310 380
 wait zebra
 sleep 400
-click 195 380
+click zebra
 wait $
 gone second49
 type echo striped$((3*7))

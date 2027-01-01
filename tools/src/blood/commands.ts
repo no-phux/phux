@@ -156,7 +156,7 @@ export const commands: Record<string, Command> = {
   "blood-lanes": {
     summary: "Choose blood.yml's jobs by what changed since its last green commit (CI).",
     usage: "BRANCH [--everything] [--x86] [--released] [--only NAMES]",
-    help: "--x86: only phux's tests on x86_64, unless they have passed on these files. --released says that this run builds the release archives, which need the engine. NAMES are of pool, client, desktop, rune and rest, with spaces.",
+    help: "--x86: only phux's tests on x86_64, unless they have passed on these files. --released says that this run builds the release archives, which need the engine. NAMES are of pool, client, judge, desktop, rune and rest, with spaces.",
     run(args) {
       const { values, positionals } = parseArgs({
         args,
@@ -236,11 +236,12 @@ export const commands: Record<string, Command> = {
     },
   },
   "blood-carried": {
-    summary: "Take the terminal client or the page of phux web out of a built phux, or put one in",
-    usage: "take|put client|page PHUX FILE",
+    summary:
+      "Take the terminal client, the page of phux web or the edge out of a built phux, or put one in",
+    usage: "take|put client|page|edge PHUX FILE",
     run([verb, what = "", phux, file]) {
       if (verb !== "take" && verb !== "put") throw new UsageError(`unknown verb ${verb ?? ""}`);
-      if (!isCarried(what)) throw new UsageError("client or page");
+      if (!isCarried(what)) throw new UsageError("client, page or edge");
       return (verb === "take" ? take : put)(what, required(phux, "PHUX"), required(file, "FILE"));
     },
   },

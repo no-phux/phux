@@ -62,6 +62,9 @@ pub struct Said {
     pub suggestions: Option<Vec<str>> = .None,
     @std.Json(omit_empty: true)
     pub answer: Option<str> = .None,
+    /// Always null with `event`.
+    @std.Json(omit_empty: true)
+    pub elapsed_seconds: Option<u64> = .None,
 }
 
 priv const LEAVE: str = "leave it out; the words of the question can say it"

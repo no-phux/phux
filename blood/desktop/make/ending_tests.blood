@@ -34,7 +34,8 @@ test "closing an inactive session targets its host and cannot close a replacemen
     assert ended.asks[1] is .Input { line: at, act: .KillSessionId { id: 4 } } && at == line
     f.computers[1].sessions[0].key = .Some("two")
     assert say(mut s, f, .Answer { ends: .Some(true) }).asks.len() == 1
-    assert run(mut s, mut f, "end-session session=missing").asks.is_empty()
+    let missing = run(mut s, mut f, "end-session session=missing")
+    assert missing.asks.len() == 1 && missing.asks[0] is .Say { text, .. } && text == "Close Session was not done: its session is not there."
 }
 
 test "there is no session to end where none is shown" {

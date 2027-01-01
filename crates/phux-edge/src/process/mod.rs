@@ -8,6 +8,7 @@ mod guest;
 pub mod hands;
 mod hear;
 mod left;
+mod listens;
 mod log;
 pub mod log_words;
 mod out;
@@ -22,7 +23,7 @@ pub use edge::{Around, Edge, Ended, serve};
 pub use hear::Deaf;
 pub use log::keep;
 pub use seen::Seen;
-pub use start::main;
+pub use start::{handed, hide, main, near, out_of_environment};
 
 #[cfg(test)]
 mod tests;

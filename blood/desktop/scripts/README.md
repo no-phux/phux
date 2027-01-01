@@ -9,7 +9,7 @@ A script has one step a line. `#` starts a comment.
 | `focus`, `blur` | The window gets or loses the focus. Begin with `focus`. |
 | `type TEXT`, `key CHORD...` | `key ctrl-shift-d enter` |
 | `compose TEXT` | What an input method has put together so far, in the pane with the keyboard. `compose` alone ends it. |
-| `click X Y`, `right`, `middle`, `back`, `forward` | Or a name instead of a place: `click New Pane`. |
+| `click X Y`, `right`, `middle`, `back`, `forward` | Or a name instead of a place: `click New Pane`. It waits for the name as `wait` does. |
 | `move X Y`, `drag X1 Y1 X2 Y2`, `scroll X Y DY` | In points. |
 | `click cell ROW COLUMN` | Any place `X Y` in these steps may be a place in the pane that has the keyboard, counted from 1: `drag cell 3 5 cell 4 10`. Fonts differ, so use this inside a pane. |
 | `hold X1 Y1 X2 Y2`, `drop X Y` | A drag that stops with the button down, and its end. |

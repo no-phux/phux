@@ -7,6 +7,7 @@ use std::net::SocketAddr;
 use std::os::fd::{AsFd, OwnedFd};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::Arc;
 
 use phux_client_runtime::dial::NoServer;
 use phux_config::machine_policy::MachinePolicy;
@@ -18,6 +19,7 @@ use tokio::signal::unix::{SignalKind, signal};
 use super::{Around, Ended, Seen, keep, serve};
 use crate::hub::SatelliteSource;
 use crate::pipe::{Found, carry, is_old, sign_in};
+use crate::policy::PolicyEngine;
 use crate::runtime::ServerEnv;
 use crate::runtime::listeners::listening::Listening;
 use crate::runtime::listeners::{IsBehind, one_is_beside};
@@ -83,7 +85,8 @@ fn address(name: &str, value: OsString) -> Result<SocketAddr, String> {
 /// Be the edge of the server that started this process, with what it was given
 /// behind the program's name.
 ///
-/// With `--log DIR` it keeps the audit log there instead. With `pipe HOST` it is
+/// With `--check` in front of that it only says why it could not be. With
+/// `--log DIR` it keeps the audit log there instead. With `pipe HOST` it is
 /// the way of one program to another computer, and `sign-in HOST` only opens that.
 /// `is-old HOST` says by its exit code whether a 1.x server answers there.
 pub fn main(words: impl IntoIterator<Item = OsString>) -> ExitCode {
@@ -97,6 +100,7 @@ pub fn main(words: impl IntoIterator<Item = OsString>) -> ExitCode {
     hide();
     match work {
         Work::Edge(asked, sockets) => is_the_edge(asked, sockets),
+        Work::Check(asked) => does(async { listening(&asked).map(drop) }),
         Work::Log(dir, words) => keeps_the_log(&dir, words),
         Work::Pipe(host, no_server, near) => {
             does(async { carry(&host, near.into(), no_server).await })
@@ -127,6 +131,7 @@ fn says_if_old(host: &str) -> ExitCode {
 /// What this process is for.
 enum Work {
     Edge(Asked, (OwnedFd, OwnedFd)),
+    Check(Asked),
     Log(PathBuf, OwnedFd),
     Pipe(String, NoServer, OwnedFd),
     SignIn(String),
@@ -137,6 +142,9 @@ impl Work {
     fn of(words: impl IntoIterator<Item = OsString>) -> Result<Self, String> {
         let mut words = words.into_iter().peekable();
         let mut is = |word: &str| words.next_if(|next| next == word).is_some();
+        if is("--check") {
+            return Ok(Self::Check(Asked::of(words)?));
+        }
         if is("--log") {
             let dir = one("`--log` needs a folder", words)?;
             return Ok(Self::Log(dir.into(), sockets(words_alone)?));
@@ -177,7 +185,12 @@ fn one(need: &str, mut words: impl Iterator<Item = OsString>) -> Result<OsString
 fn does<E: Display>(what: impl Future<Output = Result<(), E>>) -> ExitCode {
     let done = runtime()
         .map_err(|why| why.to_string())
-        .and_then(|runtime| runtime.block_on(what).map_err(|why| why.to_string()));
+        .and_then(|runtime| {
+            let done = runtime.block_on(what).map_err(|why| why.to_string());
+            // A name that is still looked up would hold it here.
+            runtime.shutdown_background();
+            done
+        });
     match done {
         Ok(()) => ExitCode::SUCCESS,
         Err(why) => {
@@ -247,6 +260,59 @@ fn runtime() -> io::Result<tokio::runtime::Runtime> {
         .build()
 }
 
+/// The socket that whoever started this left as its standard input, which nothing
+/// that this process starts has.
+///
+/// # Errors
+///
+/// It is none, in words for a person.
+pub fn near() -> Result<std::os::unix::net::UnixStream, String> {
+    sockets(words_alone).map(Into::into)
+}
+
+/// What the environment has as `name`. It isn't there any more for what this
+/// process starts, as ssh and what ssh is told to run.
+///
+/// Only for the beginning of a program, before it has a second thread.
+#[expect(unsafe_code, reason = "no other thread reads the environment yet")]
+#[must_use]
+pub fn out_of_environment(name: &str) -> Option<String> {
+    let value = std::env::var(name).ok();
+    // SAFETY: this process has one thread.
+    unsafe { std::env::remove_var(name) };
+    value.filter(|value| !value.is_empty())
+}
+
+/// The secret that whoever started this left on descriptor 3, which nothing that
+/// this process starts has.
+///
+/// Only for the beginning of a program, before it opens anything itself.
+///
+/// # Errors
+///
+/// There is none, or more than anybody means, in words for a person.
+#[expect(unsafe_code, reason = "a descriptor by its number")]
+pub fn handed() -> Result<String, String> {
+    use std::io::Read as _;
+    use std::os::fd::{BorrowedFd, FromRawFd as _};
+    // SAFETY: it is only asked about, and this process has not opened one yet.
+    let there = unsafe { BorrowedFd::borrow_raw(HANDED) };
+    rustix::io::fcntl_getfd(there).map_err(|_| "there is nothing on descriptor 3".to_owned())?;
+    // SAFETY: it is open, and nothing else here has it.
+    let from = unsafe { std::fs::File::from_raw_fd(HANDED) };
+    let mut secret = String::new();
+    from.take(MOST_HANDED + 1)
+        .read_to_string(&mut secret)
+        .map_err(|why| format!("descriptor 3 can't be read: {why}"))?;
+    if secret.len() as u64 > MOST_HANDED {
+        return Err("what is on descriptor 3 is too long".to_owned());
+    }
+    Ok(secret.trim().to_owned())
+}
+
+const HANDED: std::os::fd::RawFd = 3;
+const MOST_HANDED: u64 = 64 * 1024;
+
 /// To whoever started this, as there is no log.
 fn complain(why: &str) {
     drop(writeln!(io::stderr(), "{why}"));
@@ -289,7 +355,7 @@ fn taken(fd: impl AsFd) -> io::Result<OwnedFd> {
 
 /// Other programs of this user can't look into this one from now on, and it
 /// leaves no memory behind when it falls.
-fn hide() {
+pub fn hide() {
     #[cfg(target_os = "linux")]
     {
         use rustix::process::{DumpableBehavior, set_dumpable_behavior};
@@ -298,18 +364,25 @@ fn hide() {
     }
 }
 
-fn run(asked: Asked, (words, hands): (OwnedFd, OwnedFd)) -> Result<Ended, String> {
+/// Who is let in, and where, as the settings, the environment and the records
+/// say. A server that could let in nobody, or somebody it must not, is not
+/// started, so this is asked before there is one.
+fn listening(asked: &Asked) -> Result<(Arc<dyn PolicyEngine>, Listening), String> {
     let policy = MachinePolicy::read();
     let mut theirs = phux_config::loader::load().map_err(|why| why.to_string())?;
     let listen = crate::asked::listens(
         &policy,
         &mut theirs,
         [asked.listen, asked.quic],
-        asked.connect,
+        asked.connect.clone(),
         asked.resumes,
     )?;
+    Listening::of(listen, asked.resumes).map_err(|why| why.to_string())
+}
+
+fn run(asked: Asked, (words, hands): (OwnedFd, OwnedFd)) -> Result<Ended, String> {
     let seen = Seen::begins();
-    let listening = Listening::of(listen, asked.resumes).map_err(|why| why.to_string())?;
+    let listening = listening(&asked)?;
     let runtime = runtime().map_err(|why| why.to_string())?;
     let socket = asked.socket;
     let around = around(&socket, asked.phux)?;

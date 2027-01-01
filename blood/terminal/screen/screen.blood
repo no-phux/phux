@@ -27,6 +27,8 @@ pub struct Screen {
     pub progress: str = "",
     /// Where the shell began to read a command.
     typed_from: Option<u64> = .None,
+    /// Where a program began that somebody wants to read alone.
+    began: Option<Began> = .None,
 }
 
 priv fn Size.report(s: Size) -> engine.SizeReport {
@@ -52,7 +54,7 @@ pub fn Screen.of(move term: engine.Term, size: Size, kept: Kept) -> Screen {
 /// Whether anything on it may look different now.
 pub fn Screen.resize(mut s: Screen, size: Size) -> bool {
     if size == s.size { return false }
-    let _ = engine.resize(mut s.term, size.report())
+    s.resizes_with(size.report())
     s.size = size
     s.mouse = new_mouse(size)
     s.deliver()
@@ -136,7 +138,7 @@ priv fn Screen.perform(mut s: Screen, data: [u8], move step: engine.Step) {
         .Title => if s.term.title_report { s.answers.push_str("\x1b]l${s.term.vt.title()}\x1b\\") },
         .Scheme => if s.is_light() is .Some(light) { s.answers.push_str(scheme(light)) },
         .Reply(text) => s.answers.push_str(text),
-        .Reset => { s.statuses = []; s.progress = "4;0;"; s.said.push(.Progress { state: 0, percent: .None }); s.said.push(.Reset) },
+        .Reset => { s.begins_anew(); s.statuses = []; s.progress = "4;0;"; s.said.push(.Progress { state: 0, percent: .None }); s.said.push(.Reset) },
         _ => {},
     }
 }
@@ -158,6 +160,8 @@ pub fn Screen.set_colors(mut s: Screen, fg: engine.Rgb, bg: engine.Rgb) {
     let before = s.is_light()
     s.term.fg = .Some(fg)
     s.term.bg = .Some(bg)
+    s.term.vt.palette.base_fg = engine.to_rgb(fg)
+    s.term.vt.palette.base_bg = engine.to_rgb(bg)
     let now = s.is_light()
     if now == before || !s.term.vt.modes.color_scheme_reports { return }
     if now is .Some(light) { s.answers.push_str(scheme(light)) }

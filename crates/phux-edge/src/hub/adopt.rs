@@ -44,7 +44,7 @@ struct Slot {
     /// Admitted, not yet taken by the supervisor.
     waiting: Option<Adopted>,
     /// The connection the supervisor runs its session over.
-    handed: Option<quinn::Connection>,
+    handed: Option<Adopted>,
     notify: Arc<Notify>,
 }
 
@@ -78,6 +78,16 @@ impl SatelliteAdopter {
         self.work_store.clone()
     }
 
+    /// What the connections here go over.
+    pub(crate) fn endpoints(&self) -> Vec<quinn::Endpoint> {
+        let mut all = Vec::new();
+        for slot in self.lock().values() {
+            let adopted = [&slot.waiting, &slot.handed].into_iter().flatten();
+            all.extend(adopted.map(|adopted| adopted.endpoint.clone()));
+        }
+        all
+    }
+
     /// Accept exactly `hosts` from now on. One that was accepted already keeps
     /// its connection.
     pub fn accept_only(&self, hosts: &[SatelliteHost]) {
@@ -109,7 +119,7 @@ impl SatelliteAdopter {
         let replaced = self.with_slot(host, |slot| {
             let older = (
                 slot.waiting.take().map(|older| older.connection),
-                slot.handed.take(),
+                slot.handed.take().map(|older| older.connection),
             );
             slot.waiting = arrival.take();
             (older, Arc::clone(&slot.notify))
@@ -134,11 +144,11 @@ impl SatelliteAdopter {
             let (ended, waiting, notify) = self.with_slot(host, |slot| {
                 let ended = slot.handed.take();
                 let waiting = slot.waiting.take();
-                slot.handed = waiting.as_ref().map(|arrival| arrival.connection.clone());
+                slot.handed.clone_from(&waiting);
                 (ended, waiting, Arc::clone(&slot.notify))
             })?;
             if let Some(ended) = ended {
-                ended.close(0_u32.into(), b"link ended");
+                ended.connection.close(0_u32.into(), b"link ended");
             }
             match waiting {
                 Some(arrival) if arrival.connection.close_reason().is_none() => {
@@ -162,7 +172,7 @@ fn close_slot(slot: Slot, why: &'static [u8]) {
         waiting.connection.close(0_u32.into(), why);
     }
     if let Some(handed) = slot.handed {
-        handed.close(0_u32.into(), why);
+        handed.connection.close(0_u32.into(), why);
     }
     // Wake a waiting supervisor so it sees the slot gone.
     slot.notify.notify_one();

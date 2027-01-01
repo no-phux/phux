@@ -124,7 +124,9 @@ priv fn Host.clipboard_replied(mut h: Host, i: u64, ask: Use, said: ClipboardRep
     let client = h.clients[i].id
     let .Some(n) = (h.clipboards.asked.find_index { one => one.id == said.id && one.client == client }) else { fail misasked("nobody waits for that any more") }
     let one = h.clipboards.asked.remove(n) ?? { return }
-    h.answered(one.call, reply_for(one.copy is .Some(_), said))
+    let answer = reply_for(one.copy is .Some(_), said)
+    if answer is .Ok(_) { if said.text is .Some(text) { h.logs_clipboard(client, one.block, text.len(), h.doer(one.by)) } }
+    h.answered(one.call, answer)
     h.say_json(i, ask, "null")
 }
 

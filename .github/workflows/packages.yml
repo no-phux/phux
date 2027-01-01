@@ -77,7 +77,7 @@ jobs:
         run: |
           set -euo pipefail
           tag="$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)"
-          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/dist" \
+          "$GITHUB_WORKSPACE/.github/again.sh" gh release download --clobber "$tag" --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/dist" \
             --pattern "phux-$tag-*-unknown-linux-gnu.tar.gz.sha256"
           bash packaging/aur-pkgbuild.sh "$tag" "$RUNNER_TEMP/dist" "$RUNNER_TEMP/aur"
           echo "TAG=$tag" >> "$GITHUB_ENV"

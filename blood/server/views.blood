@@ -139,11 +139,10 @@ priv enum Step { Nothing, Cut(Picture), Say, Draw }
 pub fn Host.chunk(mut h: Host, at: At, output: str, seq: u64, body: [u8]) {
     let .Some(i) = h.at(at.client) else { return }
     let (behind, chunk) = (h.clients[i].out.is_behind(at.stream), h.clients[i].chunk)
-    let (step, cuts, block): (Step, u32, Option<wire.BlockKey>) = (.Nothing, 0, .None)
+    let (step, cuts): (Step, u32) = (.Nothing, 0)
     h.views.put(at, { v =>
         if v.output != output { return }
         cuts = v.cuts
-        block = .Some(v.block)
         match v.goes {
             .Behind | .Shows(_) => {},
             .Waits(held) => {
@@ -161,7 +160,7 @@ pub fn Host.chunk(mut h: Host, at: At, output: str, seq: u64, body: [u8]) {
     match step {
         .Nothing => {},
         .Cut(p) => h.cut(at, p, true),
-        .Say => h.clients[i].out.say(server.Output { stream: at.stream, cut: cuts, seq, bytes: body.to_vec() }, About { view: .Some(at.stream), block }, false),
+        .Say => h.clients[i].out.say(server.Output { stream: at.stream, cut: cuts, seq, bytes: body.to_vec() }, .Some(at.stream), false),
         .Draw => { h.draw(at); h.chunk(at, output, seq, body) },
     }
 }
@@ -206,7 +205,7 @@ pub fn Host.cut(mut h: Host, at: At, p: Picture, own: bool) {
     let is_small = p.body.len() <= chunk
     let waits = if is_small { h.clients[i].out.is_behind(at.stream) } else { h.clients[i].out.is_full() }
     if waits || v.goes is .Behind { return h.views.put(at, { one => one.missed = true; one.goes = .Behind }) }
-    let about = About { view: .Some(at.stream), block: .Some(v.block) }
+    let of: Option<wire.StreamId> = .Some(at.stream)
     let chunks: Vec<(u64, Vec<u8>)> = []
     if v.goes is .Waits(held) {
         if held.lost > p.after { return h.draw(at) }
@@ -215,13 +214,13 @@ pub fn Host.cut(mut h: Host, at: At, p: Picture, own: bool) {
         for one in held.chunks {
             if one.0 > p.after { chunks.push((one.0, one.1.clone())); continue }
             if one.0 != next || one.1.len() > chunk { continue }
-            h.clients[i].out.say(server.Output { stream: at.stream, cut: v.cuts, seq: one.0, bytes: one.1.clone() }, about, false)
+            h.clients[i].out.say(server.Output { stream: at.stream, cut: v.cuts, seq: one.0, bytes: one.1.clone() }, of, false)
             next += 1
         }
     }
     let cut = v.cuts + 1
     h.views.put(at, { one => one.cuts = cut; one.goes = .Follows(p.after); one.size = p.size.clone(); one.lacks = p.leaves_out; if own { one.up = .None } })
-    h.clients[i].send_picture(at, v.block, cut, p, !is_small)
+    h.clients[i].send_picture(at, cut, p, !is_small)
     h.views.took_turn(at)
     for one in chunks { h.chunk(at, v.output, one.0, one.1) }
     let is_owed = if h.views.all.get_cloned(at) is .Some(now) { now.up is .Some(_) && now.goes is .Follows(_) } else { false }
@@ -244,18 +243,18 @@ pub fn Host.view_up(mut h: Host, at: At, up: [u8]) {
     if goes is .Some(now) { if !(now is .Behind) { h.draw(at) } }
 }
 
-pub fn Client.send_picture(mut c: Client, at: At, block: wire.BlockKey, cut: u32, p: Picture, is_picture: bool) {
-    let about = About { view: .Some(at.stream), block: .Some(block) }
+pub fn Client.send_picture(mut c: Client, at: At, cut: u32, p: Picture, is_picture: bool) {
+    let of: Option<wire.StreamId> = .Some(at.stream)
     let leaves_out: Option<bool> = if p.leaves_out { .Some(true) } else { .None }
-    c.out.say(server.CutBegin { stream: at.stream, cut, after: p.after, size: p.size.clone(), format: p.format.clone(), leaves_out }, about, false)
+    c.out.say(server.CutBegin { stream: at.stream, cut, after: p.after, size: p.size.clone(), format: p.format.clone(), leaves_out }, of, false)
     let (from, index): (u64, u32) = (0, 0)
     while from < p.body.len() {
         let to = std.num.min(from + c.chunk, p.body.len())
-        c.out.say(server.CutChunk { stream: at.stream, cut, index, bytes: p.body[from..to].to_vec() }, about, is_picture)
+        c.out.say(server.CutChunk { stream: at.stream, cut, index, bytes: p.body[from..to].to_vec() }, of, is_picture)
         from = to
         index += 1
     }
-    c.out.say(server.CutReady { stream: at.stream, cut }, about, false)
+    c.out.say(server.CutReady { stream: at.stream, cut }, of, false)
 }
 
 /// Has the creator draw it anew. What is put out meanwhile is kept.
@@ -343,7 +342,7 @@ pub fn Host.end_view(mut h: Host, at: At, why: wire.EndWhy, message: Option<str>
     h.watches(v, false)
     let last: Option<u64> = match v.goes { .Follows(n) | .Shows(n) => .Some(n), _ => .None }
     if h.at(at.client) is .Some(i) {
-        h.clients[i].out.say(server.ViewEnd { stream: at.stream, why, last, message: message.clone() }, About { view: .Some(at.stream), block: .Some(v.block) }, false)
+        h.clients[i].out.say(server.ViewEnd { stream: at.stream, why, last, message: message.clone() }, .Some(at.stream), false)
     }
     h.unsized_by(v.block, at)
 }
@@ -398,7 +397,7 @@ pub fn Host.renew(mut h: Host, at: At) {
             one.goes = .Shows(newest.version)
             if one.pace is .Some(p) { let p = p.clone(); p.sent(cut, now); one.pace = .Some(p) }
         })
-        h.clients[i].send_picture(at, v.block, cut, Picture { format: newest.format.clone(), after: newest.version, size: newest.size.clone(), leaves_out: false, body: newest.body.clone() }, true)
+        h.clients[i].send_picture(at, cut, Picture { format: newest.format.clone(), after: newest.version, size: newest.size.clone(), leaves_out: false, body: newest.body.clone() }, true)
         h.views.took_turn(at)
     } }
     if v.ending is .Some(why) { h.end_view(at, why, .None) }

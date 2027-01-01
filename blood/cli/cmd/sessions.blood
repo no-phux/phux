@@ -7,6 +7,7 @@ pub enum Sessions {
     New(phux.new.New),
     Ls(phux.ls.Ls),
     Kill(phux.kill.Kill),
+    Detach(phux.detach.Detach),
     Rename(phux.rename.Rename),
     Rm(phux.rm.Rm),
     Restore(phux.restore.Restore),
@@ -16,6 +17,7 @@ pub enum Sessions {
     @Family(with: true) Worktree(phux.worktree.Worktree),
     @Family(with: true) Archive(phux.archive.cmd.Archive),
     @Family(with: true) Host(phux.host.Host),
+    @Family(with: true) Pair(phux.pair.Pair),
 }
 
 pub fn Sessions.run(c: Sessions, mut out: Out) -> u8 needs { Shows } fails { Refusal } {
@@ -24,6 +26,7 @@ pub fn Sessions.run(c: Sessions, mut out: Out) -> u8 needs { Shows } fails { Ref
         .New(one) => phux.new.run(one, mut out)?,
         .Ls(one) => phux.ls.run(one, mut out)?,
         .Kill(one) => phux.kill.run(one, mut out)?,
+        .Detach(one) => phux.detach.run(one, mut out)?,
         .Rename(one) => phux.rename.run(one, mut out)?,
         .Rm(one) => phux.rm.run(one, mut out)?,
         .Restore(one) => phux.restore.run(one, mut out)?,
@@ -33,5 +36,6 @@ pub fn Sessions.run(c: Sessions, mut out: Out) -> u8 needs { Shows } fails { Ref
         .Worktree(one) => phux.worktree.run(one, mut out)?,
         .Archive(one) => phux.archive.cmd.run(one, mut out)?,
         .Host(one) => phux.host.run(one, mut out)?,
+        .Pair(one) => phux.pair.run(one, mut out)?,
     }
 }

@@ -12,6 +12,8 @@ pub struct Heard {
     pub blocks: u64 = 0,
     /// Nothing when it does not say where it listens, and `deaf` is why.
     pub listeners: Option<Vec<Slot>> = .None,
+    /// Why the server has no edge.
+    pub unavailable: str = "",
     pub deaf: str = "",
     /// How often it could not write its audit log.
     pub unwritten: Option<u64> = .None,
@@ -34,7 +36,7 @@ pub struct Slot {
 }
 
 @derive(std.Json)
-priv struct Slots { listeners: Vec<Slot> = [] }
+priv struct Slots { listeners: Vec<Slot> = [], unavailable: str = "" }
 
 @derive(std.Json, Copy)
 priv struct Unwritten { failures: u64 = 0 }
@@ -55,13 +57,15 @@ priv fn asked(mut out: phux.Out) -> Heard needs { phux.Io } fails { phux.Refusal
     let h = Heard { version: l.version(), pid: l.pid(), sessions: made.len(), blocks }
     match l.read_host_json("host.listeners")? {
         .Ok(text) => match try std.json.decode<Option<Slots>>(text) {
-            .Ok(.Some(all)) => { h.listeners = .Some(all.listeners) },
+            .Ok(.Some(all)) => { h.unavailable = all.unavailable.clone(); h.listeners = .Some(all.listeners) },
             .Ok(.None) => {},
             .Err(_) => { h.deaf = "the server does not make sense: its listeners can't be read" },
         },
         .Err(no) => { h.deaf = no.message.clone() },
     }
     if l.read_host_json("host.audit")? is .Ok(text) { h.unwritten = .Some((std.json.decode<Unwritten>(text) ?? Unwritten {}).failures) }
+    // It answers once the plugins that phux brings along are in place, which another check looks at.
+    let _ = l.creators()?
     if std.os.target() is .MacOs { h.permissions = l.read_host_json("host.permissions")? }
     h
 }

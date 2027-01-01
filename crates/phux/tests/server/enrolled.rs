@@ -16,6 +16,7 @@ use crate::paired;
 use crate::phone::doors;
 use crate::server::{built, until};
 
+mod by_the_edge;
 mod renewed;
 
 type Tested<T = ()> = Result<T, Box<dyn Error>>;
@@ -48,9 +49,7 @@ fn ssh(near: &Computer, far: &Computer) -> Tested {
          echo \"$*\" >> calls\n\
          runs() {{ env -i{env} PATH='{programs}:/usr/bin:/bin' /bin/sh -c \"$*\"; }}\nspoil=cat\n\
          [ -f spoils ] && spoil='sed s/BEGIN.CERTIFICATE/BEGIN_PRIVATE_KEY/'\n\
-         case \"$*\" in *'workload add-key'*) cat > asked; cat asked >> sent\n\
-         runs \"$@\" < asked > answer; code=$?\n\
-         $spoil < answer; exit $code;;\n\
+         case \"$*\" in *'workload add-key'*) cat > key; cat key >> sent; runs \"$@\" < key > answer; code=$?; $spoil < answer; exit $code;;\n\
          *'workload renew'*) cat > asked; cat asked >> sent\n\
          if ! grep -q 'CERTIFICATE REQUEST' asked; then [ -f cut ] && exit 255\n\
          [ -f held ] && {{ touch holds; while [ -f held ]; do sleep 0.1; done; }}\n\
@@ -72,7 +71,8 @@ impl Enrolled {
         paired::write_paired_policy(&far.home.path().join(".config/phux/config.toml"));
         ssh(&near, &far)?;
         let port = doors().ok_or("no free ports")?.0.port();
-        // On every address, as a computer that is really elsewhere.
+        // On every address, as a computer that is really elsewhere: one that listens
+        // only for itself is reached over ssh and no other way.
         let server = far.starts(&["--session", "work", "--quic", &format!("0.0.0.0:{port}")])?;
         until("its port", || {
             let status = far.phux(&["status", "--json"]).ok()?.json();
@@ -124,7 +124,8 @@ impl Enrolled {
     fn entry(&self) -> Tested<toml::Value> {
         let config = self.near.home.path().join(".config/phux/config.toml");
         let config: toml::Value = toml::from_str(&fs::read_to_string(config)?)?;
-        let mut all = config["remote"].as_array().ok_or("no list")?.iter();
+        let all = config.get("remote").and_then(toml::Value::as_array);
+        let mut all = all.ok_or("no list")?.iter();
         let one = all.find(|entry| entry["name"].as_str() == Some("box"));
         Ok(one.ok_or("no entry")?.clone())
     }

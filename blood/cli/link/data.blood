@@ -2,7 +2,7 @@
 namespace phux.link
 
 pub fn Link.data_read(mut l: Link, at: wire.DataAt, key: str) -> Option<Vec<u8>> needs { phux.Io } fails { phux.Refusal } {
-    l.twice({ l => try l.value_of(at, key) })?
+    l.reads({ l => try l.value_of(at, key) })?
 }
 
 priv fn Link.value_of(mut l: Link, at: wire.DataAt, key: str) -> Option<Vec<u8>> needs { phux.Io } fails { phux.line.Trouble } {
@@ -37,7 +37,7 @@ pub struct Row { pub key: str, pub value: Vec<u8>, pub revision: u64 }
 
 /// The value called `key`, or with `is_start` all whose names begin so.
 pub fn Link.data_rows(mut l: Link, at: wire.DataAt, key: str, is_start: bool) -> Vec<Row> needs { phux.Io } fails { phux.Refusal } {
-    l.twice({ l => try l.rows_of(at, key, is_start) })?
+    l.reads({ l => try l.rows_of(at, key, is_start) })?
 }
 
 priv fn Link.rows_of(mut l: Link, at: wire.DataAt, key: str, is_start: bool) -> Vec<Row> needs { phux.Io } fails { phux.line.Trouble } {

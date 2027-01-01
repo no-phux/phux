@@ -41,6 +41,17 @@ priv fn heard(mut host: Host, sent: [u8]) -> Conn needs { std.os.Libc } fails { 
     c
 }
 
+test "who connects hears which build this is" {
+    provide { std.sys.Host, std.os.Libc } {
+        let host = bare_host()?
+        host.label = "$VERSION+blood.0123456"
+        let c = heard(mut host, hello("one", 2)?.view_of())?
+        defer { c.close() }
+        let .HelloOk(said) = first(mut c.tx)? else { assert false; return }
+        assert said.program == "phux $VERSION+blood.0123456"
+    }
+}
+
 test "a client comes in, asks, and hears of another" {
     provide { std.sys.Host, std.os.Libc } {
         let host = bare_host()?
@@ -187,6 +198,9 @@ test "who leaves or is cut with something left for it keeps nobody busy" {
             if how == 1 { host.clients[host.at(id) ?? 9].is_cut = true }
             if how == 2 { host.clients[host.at(id) ?? 9].out.is_lost = true }
             conns[0].take_from(mut host, NOW)
+            // Who reads nothing has no time to read the last.
+            assert conns[0].gone == (how == 2)
+            if conns[0].gone { continue }
             // The socket took what there was, and the other end reads no more.
             conns[0].tx.clear()
             assert host.has_for(id) && conns[0].waits() == 0

@@ -48,6 +48,9 @@ pub(crate) enum MailAction {
         /// Durable retry identity: nonzero 32-hex. Reuse only with identical sender, recipients, thread and body in the same work store.
         #[usage(long, value_name = "KEY")]
         operation_id: Option<String>,
+        /// Only store it, and say it in no chat among the recipients.
+        #[usage(long)]
+        letter_only: bool,
         #[usage(flatten)]
         me: AsOpt,
         #[usage(flatten)]
@@ -239,15 +242,19 @@ pub(crate) fn mail(args: crate::commands::MailArgs) -> ExitCode {
             message,
             thread,
             operation_id,
+            letter_only,
             json,
             ..
         } => send(
-            to,
-            message,
-            thread,
+            mail::Letter {
+                to,
+                message,
+                thread,
+                operation: operation_id.as_deref(),
+                is_only_stored: *letter_only,
+            },
             &address,
             json.json,
-            operation_id.as_deref(),
         ),
         MailAction::Read {
             thread,

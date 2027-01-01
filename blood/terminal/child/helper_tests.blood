@@ -54,3 +54,43 @@ priv fn first_line(from: std.os.Fd) -> str needs { std.os.Libc, std.sys.Clock } 
 }
 
 priv fn ends(pid: i32) needs { Tty, std.sys.Clock } { for _ in 0..5000 { if is_over(pid) { return }; std.time.sleep(std.time.millis(2)) } }
+
+test "a helper that is ended in its first moment leaves nobody who holds what the server has open" {
+    provide { std.sys.Host, std.os.Libc, Sys } {
+        let (ours, theirs) = std.os.unix_pair()?
+        defer std.os.close_quiet(move ours)
+        let left = short_lives()
+        std.os.close_quiet(move theirs)
+        let _ = left?
+        set_waits(ours, false)
+        let got = std.bytes.Bytes.new()
+        // Nobody else has the other end, so this is the end and not `EAGAIN`.
+        let said = try got.read_from_fd_upto(ours, 1)
+        assert said is .Ok(0)
+    }
+}
+
+/// Each lives a little longer, so that every step of its start is met.
+priv fn short_lives() -> Result<(), NotStarted> needs { Tty, std.sys.Clock } {
+    for i in 0..400u64 {
+        let h = match move (try Helper.start(["/bin/sleep", "100"])) { .Ok(h) => h, .Err(no) => return .Err(no) }
+        let until = std.sys.Clock.now() + i * 2_000
+        while std.sys.Clock.now() < until {}
+        kill_helper(h.pid)
+        ends((move h).close())
+    }
+    .Ok(())
+}
+
+test "it is the same where the system makes no thread, or can't close them all at once" {
+    provide { std.sys.Host, std.os.Libc, Sys } {
+        defer Sys.goes_without(0)
+        for what in [1i32, 2] {
+            Sys.goes_without(what)
+            let h = Helper.start(["/bin/sh", "-c", "echo $(ls /dev/fd) >&0; read line; exit 3"])?
+            let said = first_line(h.words)
+            std.test.assert_eq("open", said, "0 1 2 3\n")
+            ends((move h).close())
+        }
+    }
+}

@@ -19,6 +19,7 @@
 #include <termios.h>
 #include <unistd.h>
 #ifdef __linux__
+#include <linux/futex.h>
 #include <sched.h>
 #include <sys/prctl.h>
 #include <sys/resource.h>
@@ -74,7 +75,7 @@ static char **strings(const uint8_t *list, uint64_t len) {
 }
 
 // From here to the exec only what a signal handler may do.
-struct plan { char **argv, **env, **folders; const char *path; char *file; int strict, slave, said, out, err, go, private; };
+struct plan { char **argv, **env, **folders; const char *path; char *file; int strict, slave, said, in, out, err, go, private; };
 
 static _Noreturn void failed(int said, int32_t stage) {
     int32_t what[2] = {stage, errno};
@@ -113,16 +114,32 @@ static void close_each(int from) {
     getrlimit(RLIMIT_NOFILE, &most);
     for (int fd = from, end = most.rlim_max < 1 << 20 ? (int)most.rlim_max : 1 << 20; fd < end; fd++) close(fd);
 }
-static int holds(void *none) { while (none == NULL) pause(); return 0; }
+static int may_go, is_there, goes_without;
+// For a test: 1 is a system that makes no thread, 2 one without `close_range` as well.
+void phux_goes_without(int what) { goes_without = what; }
+static int holds(void *none) {
+    (void)none;
+    while (__atomic_load_n(&may_go, __ATOMIC_ACQUIRE) == 0) syscall(SYS_futex, &may_go, FUTEX_WAIT, 0, NULL, NULL, 0);
+    return 0;
+}
 // Linux gives a child a table as large as that of the server, hundreds of kilobytes with a thousand terminals. Only
-// a table that two share is made anew, so somebody shares it for a moment.
+// a table that two share is made anew, so somebody shares it for a moment. That is a thread and no process: whoever
+// ends the child at any moment ends it too, and nobody is left who holds the locks of the server. It has no pthread,
+// as nothing but plain calls is allowed between fork and exec. Without it the whole table is copied: so it always
+// is with musl, whose `clone` makes no threads.
 static void drop_descriptors(int from) {
     static char stack[8192] __attribute__((aligned(16)));
-    int other = clone(holds, stack + sizeof stack, CLONE_FILES | CLONE_VM | SIGCHLD, NULL);
-    if (syscall(SYS_close_range, from, ~0U, 2 /* CLOSE_RANGE_UNSHARE */) != 0) close_each(from);
-    if (other > 0) { kill(other, SIGKILL); while (waitpid(other, NULL, 0) < 0 && errno == EINTR) {} }
+    int flags = CLONE_FILES | CLONE_VM | CLONE_SIGHAND | CLONE_THREAD | CLONE_PARENT_SETTID | CLONE_CHILD_CLEARTID;
+    int other = goes_without > 0 ? -1 : clone(holds, stack + sizeof stack, flags, NULL, &is_there, NULL, &is_there);
+    if (goes_without > 1 || syscall(SYS_close_range, from, ~0U, 2 /* CLOSE_RANGE_UNSHARE */) != 0) close_each(from);
+    if (other < 0) return;
+    __atomic_store_n(&may_go, 1, __ATOMIC_RELEASE);
+    syscall(SYS_futex, &may_go, FUTEX_WAKE, 1, NULL, NULL, 0);
+    // Both have one errno. The system empties this when the thread has run its last.
+    for (int n; (n = __atomic_load_n(&is_there, __ATOMIC_ACQUIRE)) != 0;) syscall(SYS_futex, &is_there, FUTEX_WAIT, n, NULL, NULL, 0);
 }
 #else
+void phux_goes_without(int what) { (void)what; }
 static void drop_descriptors(int from) { for (int fd = from, end = getdtablesize(); fd < end && fd < 65536; fd++) close(fd); }
 #endif
 
@@ -212,7 +229,7 @@ int phux_start(const uint8_t *argv, uint64_t argv_len, const uint8_t *env, uint6
 static _Noreturn void beside(struct plan *p) {
     setpgid(0, 0);
     int none = open("/dev/null", O_RDWR);
-    int from[5] = {none, p->out < 0 ? none : p->out, p->err < 0 ? none : p->err, p->said, p->go};
+    int from[5] = {p->in < 0 ? none : p->in, p->out < 0 ? none : p->out, p->err < 0 ? none : p->err, p->said, p->go};
     for (int i = 0; i < 5; i++) if ((from[i] = fcntl(from[i], F_DUPFD, 5)) < 0) failed(p->said, 3);
     for (int i = 0; i < 5; i++) if (dup2(from[i], i) < 0) failed(from[3], 3);
     if (keep_to_us(3) < 0 || keep_to_us(4) < 0 || fcntl(4, F_SETFL, 0) < 0) failed(3, 3);
@@ -231,16 +248,16 @@ static _Noreturn void beside(struct plan *p) {
     failed(3, 2);
 }
 
-// Starts a program without a terminal, the leader of a group of its own. It writes to `out` and `err`, or nowhere
-// where they are -1. It begins once there is a byte in `go`, and never when that is closed without one. A `bound` one
+// Starts a program without a terminal, the leader of a group of its own. It reads from `in` and writes to `out` and
+// `err`: where they are -1 it reads nothing and writes nowhere. It begins once there is a byte in `go`, and never when that is closed without one. A `bound` one
 // is asked to end when the thread that started it is gone (Linux). Nobody else can read the files that a `private` one
 // makes. `said` is as above.
 int phux_beside(const uint8_t *argv, uint64_t argv_len, const uint8_t *env, uint64_t env_len, const uint8_t *folder,
-                uint64_t folder_len, int32_t out, int32_t err, int32_t bound, int32_t private, int32_t *pid, int32_t *go, int32_t *said) {
+                uint64_t folder_len, int32_t in, int32_t out, int32_t err, int32_t bound, int32_t private, int32_t *pid, int32_t *go, int32_t *said) {
     int goes[2], says[2];
     if (open_pipe(goes) < 0) return -1;
     if (open_pipe(says) < 0) { close_both(goes[0], goes[1]); return -1; }
-    struct plan p = {.strict = bound, .private = private, .said = says[1], .out = out, .err = err, .go = goes[0]};
+    struct plan p = {.strict = bound, .private = private, .said = says[1], .in = in, .out = out, .err = err, .go = goes[0]};
     *pid = begin(&p, (struct texts){argv, argv_len, env, env_len, folder, folder_len}, beside);
     if (*pid > 0) setpgid(*pid, *pid);
     close_both(goes[0], says[1]);
@@ -281,6 +298,12 @@ int phux_ended(int32_t pid) {
     if (r == 0) errno = EAGAIN;
     if (r <= 0) return -1;
     return WIFEXITED(st) ? WEXITSTATUS(st) : 256 + WTERMSIG(st);
+}
+
+// Whether this process was started to let that signal pass, as `nohup` does.
+int phux_ignores(int signal) {
+    struct sigaction now;
+    return sigaction(signal, NULL, &now) == 0 && now.sa_handler == SIG_IGN;
 }
 
 // How the program reads: 1 whole lines, 2 a return ends a line too, 4 what is typed is not shown.
@@ -344,9 +367,9 @@ static ssize_t pass(int sock, int *fd, int out) {
 int phux_send_fd(int sock, int fd) { return pass(sock, &fd, 1) == 1 ? 0 : -1; }
 int phux_recv_fd(int sock) { int fd = -1; return pass(sock, &fd, 0) < 0 ? -1 : fd; }
 
-// Where a helper's own ends of the two sockets go: 0 and 1. Nothing else of the server is open in it but 2.
+// Where a helper's own ends of the two sockets go: 0 and 1. With no second one nobody hears what it prints. Nothing else of the server is open in it but 2.
 static _Noreturn void helper(char **argv, int words, int hands) {
-    words = fcntl(words, F_DUPFD, 3), hands = fcntl(hands, F_DUPFD, 3);
+    words = fcntl(words, F_DUPFD, 3), hands = hands < 0 ? open("/dev/null", O_WRONLY | O_CLOEXEC) : fcntl(hands, F_DUPFD, 3);
     if (words < 0 || hands < 0 || dup2(words, 0) < 0 || dup2(hands, 1) < 0) _exit(127);
     drop_descriptors(3);
     as_at_first();
@@ -356,7 +379,7 @@ static _Noreturn void helper(char **argv, int words, int hands) {
     _exit(127);
 }
 
-// Starts a program that talks with the server over two sockets. `argv` has a 0 after each string.
+// Starts a program that talks with the server over two sockets, or one if `hands` is below 0. `argv` has a 0 after each string.
 int phux_start_helper(const uint8_t *argv, uint64_t len, int32_t words, int32_t hands) {
     char **all = strings(argv, len);
     if (all == NULL || all[0] == NULL) { free(all); errno = EINVAL; return -1; }

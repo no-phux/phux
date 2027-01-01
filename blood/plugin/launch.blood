@@ -54,7 +54,10 @@ pub fn NoLaunch.text(n: NoLaunch) -> str {
 
 /// Every template of the plugins that are on, in the order of the config and then by file name, and behind them those
 /// of phux that nobody has replaced. `all` are the plugins as the config names them.
-pub fn integrations(all: Vec<Configured>) -> Vec<Found> needs { std.sys.Fs, std.sys.Env } fails { NoLaunch } {
+pub fn integrations(all: Vec<Configured>) -> Vec<Found> needs { std.sys.Fs, std.sys.Env } fails { NoLaunch } { integrations_by(all, { => })? }
+
+/// The same. `read` is called behind each file.
+pub fn integrations_by(all: Vec<Configured>, read: || -> ()) -> Vec<Found> needs { std.sys.Fs, std.sys.Env } fails { NoLaunch } {
     let out: Vec<Found> = []
     let seen: Vec<(str, str)> = []
     for p in all {
@@ -62,7 +65,7 @@ pub fn integrations(all: Vec<Configured>) -> Vec<Found> needs { std.sys.Fs, std.
         let m = match p.manifest { .Ok(m) => m.clone(), .Err(why) => fail .Other("could not load ${p.at}: ${why.text()}") }
         for (id, root) in seen { if id == m.id { fail .Other("enabled plugin id ${config.escaped(m.id)} is ambiguous between ${root} and ${m.root}") } }
         seen.push((m.id.clone(), m.root.clone()))
-        for path in templates(m.root)? { out.push(Found { plugin: m.id.clone(), root: m.root.clone(), says: try read_integration(path), path: path.clone() }) }
+        for path in templates(m.root)? { out.push(Found { plugin: m.id.clone(), root: m.root.clone(), says: try read_integration(path), path: path.clone() }); read() }
     }
     for text in BUILTINS {
         let i = integration_in(text, "") catch { config.Trouble { .. } => continue }
@@ -74,10 +77,13 @@ pub fn integrations(all: Vec<Configured>) -> Vec<Found> needs { std.sys.Fs, std.
     out
 }
 
+priv const MOST_TEMPLATES: u64 = 512
+
 priv fn templates(root: str) -> Vec<str> needs { std.sys.Fs } fails { NoLaunch } {
     let dir = std.path.join(root, "integrations")
     let names = try { std.sys.Fs.list(dir)? } catch { e => { if e.kind is .NotFound { return [] }; fail .Other("could not read integration directory ${dir}: ${config.io_reason(e)}") } }
     let out: Vec<str> = [std.path.join(dir, e.name) for e in names if e.name.ends_with(".toml") && e.name.len() > 5]
+    if out.len() > MOST_TEMPLATES { fail .Other("there are more than ${MOST_TEMPLATES} integrations in ${dir}") }
     out.sort()
     out
 }

@@ -23,6 +23,21 @@ impl cli.Value for Millis {
     fn read(move texts: Vec<str>) -> Millis fails { cli.ValueError } { Millis { ns: duration(texts[texts.len() - 1], MS)? } }
 }
 
+/// A bare number is seconds, and it is from one of them to an hour.
+@derive(Copy, Eq, Show)
+pub struct ToAnHour { pub ns: u64 }
+
+impl cli.Value for ToAnHour {
+    fn kind() -> cli.Kind { .One }
+    fn choices() -> Vec<str> { [] }
+    fn read(move texts: Vec<str>) -> ToAnHour fails { cli.ValueError } {
+        let said = texts[texts.len() - 1].clone()
+        let ns = duration(said, SECOND)?
+        if ns < SECOND || ns > 3600 * SECOND { fail unfit(said, "must be between 1s and 1h") }
+        ToAnHour { ns }
+    }
+}
+
 /// Whole seconds, a part of one counted as one.
 pub fn Seconds.up(s: Seconds) -> u64 { s.ns / SECOND + if s.ns % SECOND == 0 { 0 } else { 1 } }
 
@@ -63,6 +78,13 @@ priv fn number(text: str) -> Option<f64> {
 priv fn scaled(n: f64, size: u64) -> Option<u64> {
     let ns = n * size.to_f64()
     if ns >= 18000000000000000000.0 { .None } else { .Some(ns.round().to_u64()) }
+}
+
+/// The same between two lengths.
+pub fn duration_within(typed: str, bare: u64, least: u64, most: u64) -> u64 fails { cli.ValueError } {
+    let ns = duration(typed, bare)?
+    if ns >= least && ns <= most { return ns }
+    fail unfit(typed, if least == 0 { "must be at most ${long(most / MS)}" } else { "must be between ${long(least / MS)} and ${long(most / MS)}" })
 }
 
 /// Milliseconds in the largest unit that leaves no rest.

@@ -41,7 +41,7 @@ priv fn ends_soon(pid: i32) -> bool needs { std.sys.Fs, std.sys.Clock, Bsd } {
 }
 
 test "the end is not held up by what hangs, ends what runs, and does nothing of what waits" {
-    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.tasks.PoolTasks, machine.Libproc, machine.OneList, Bsd, terminal.Sys } {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.tasks.PoolTasks, machine.Libproc, machine.OneList, Bsd, terminal.Sys, store.Sqlite, store.Disk } {
         let dir = short_dir()?
         defer { dir.close_quiet() }
         let around = slow_git(dir.path())?
@@ -88,7 +88,7 @@ priv fn Files.hears(f: Files) -> Option<Fetched> needs { std.sys.Clock } {
 }
 
 test "what hangs holds up nothing of another kind" {
-    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.tasks.PoolTasks, machine.Libproc, machine.OneList, Bsd, terminal.Sys } {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.tasks.PoolTasks, machine.Libproc, machine.OneList, Bsd, terminal.Sys, store.Sqlite, store.Disk } {
         let dir = short_dir()?
         defer { dir.close_quiet() }
         let at = dir.path().clone()
@@ -99,12 +99,12 @@ test "what hangs holds up nothing of another kind" {
         scope {
             // Nobody reads files, as when each thread for that hangs.
             files.give(.Read(1, Piece { path: "/etc/hosts", offset: 0, max: 10 }))
-            let trying = fork { files.tries_servers() }
-            files.give(.Try { program: "/bin/true", left: "" })
+            let trying = fork { provide { std.sys.Env.Snapshot } { files.tries_servers() } }
+            files.give(.Try { program: "/bin/true", left: "", at: "" })
             tries = files.hears() is .Some(.Tried(.Ok(_)))
-            files.give(.Try { program: "$at/hangs", left: "" })
+            files.give(.Try { program: "$at/hangs", left: "", at: "" })
             let hangs = said_pid("$at/tries")
-            let reading = fork { files.reads_files() }
+            let reading = fork { provide { std.sys.Env.Snapshot } { files.reads_files() } }
             reads = files.hears() is .Some(.Piece(1, .Ok(_)))
             files.finish()
             ends = files.calms(5_000_000_000) && hangs > 1 && ends_soon(hangs)
@@ -117,7 +117,7 @@ test "what hangs holds up nothing of another kind" {
 }
 
 test "before another program takes its place nothing of what waits begins, and after that failed it does" {
-    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.tasks.PoolTasks, machine.Libproc, machine.OneList, Bsd, terminal.Sys } {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.tasks.PoolTasks, machine.Libproc, machine.OneList, Bsd, terminal.Sys, store.Sqlite, store.Disk } {
         let dir = short_dir()?
         defer { dir.close_quiet() }
         let around = slow_git(dir.path())?
@@ -150,5 +150,29 @@ test "it is known where a thread hangs, and only once nobody waits for that any 
         assert said == (Option.None, Option.Some("/gone"), Option.Some("/gone"))
         assert files.hangs_at(now + 90_000_000_000, true) is .None
         files.release()
+    }
+}
+
+/// A program that writes a line to `seen` each time.
+priv fn writes_program(at: str, seen: str, script: str) needs { std.sys.Fs, std.os.Libc } fails { std.sys.IoError } {
+    std.sys.Fs.write(at, std.bytes.of_str("#!/bin/sh\necho x >>'$seen'\n$script\n"))?
+    set_mode(at, 0o755) ?? {}
+}
+
+test "a program that is new at its place is asked again, and a no is one" {
+    provide { std.sys.Host, std.os.Libc, machine.OneList } {
+        let at = std.r#test.TempDir.with_prefix("phux-tried")?
+        defer at.close() ?? {}
+        let (program, seen) = ("${at.path()}/phuxd", "${at.path()}/seen")
+        let first = if std.os.target() is .MacOs { "kill -9 $$$$" } else { "echo 'phuxd: Text file busy' >&2; exit 126" }
+        writes_program(program, seen, "[ $$(wc -l <'$seen') -lt 3 ] || exit 0\n$first")?
+        let works = try tried(program, "")
+        std.sys.Fs.write(seen, [])?
+        writes_program(program, seen, "echo 'not this store' >&2; exit 1")?
+        let no = try tried(program, "")
+        let times = (std.sys.Fs.read_text(seen)?).split("\n").len() - 1
+        assert works is .Ok(_)
+        assert no is .Err(said) && said.why.contains("not this store")
+        assert times == 1
     }
 }

@@ -7,9 +7,10 @@ namespace phux.there
 @derive(Eq, Show)
 pub struct Place { pub user: str, pub host: str, pub port: Option<u16> }
 
-/// Greets the server of `computer`. `starts` says whether one is started there when none runs.
-pub fn greeted(computer: str, starts: bool, wait: u64) -> phux.line.Line needs { phux.Io } fails { phux.Refusal } {
-    try { tried(computer, starts, wait)? } catch { why => fail judged(computer, why) }
+/// Greets the server of `computer`, where others see that `name` is connected. `starts` says whether one is started there
+/// when none runs.
+pub fn greeted(computer: str, starts: bool, wait: u64, name: str = "phux") -> phux.line.Line needs { phux.Io } fails { phux.Refusal } {
+    try { tried(computer, starts, wait, name)? } catch { why => fail judged(computer, why) }
 }
 
 /// The same for who wants to be there: a server is started if none runs, which the second value says.
@@ -24,16 +25,26 @@ pub fn entered(computer: str, wait: u64) -> (phux.line.Line, bool) needs { phux.
 priv const STARTS_WITHIN: u64 = 20 * phux.SECOND
 
 /// The edge has its own limits for the way, and a person may still have to sign in.
-priv fn tried(computer: str, starts: bool, wait: u64) -> phux.line.Line needs { phux.Io } fails { phux.line.Trouble } {
-    by_way(computer, opened(computer, starts)?, wait)?
+priv fn tried(computer: str, starts: bool, wait: u64, name: str) -> phux.line.Line needs { phux.Io } fails { phux.line.Trouble } {
+    by_way(computer, opened(computer, starts)?, wait, name)?
 }
 
 /// Greets the server of `computer` at the end of a way that is being opened.
-pub fn by_way(computer: str, way: i32, wait: u64) -> phux.line.Line needs { phux.Io } fails { phux.line.Trouble } {
-    let l = phux.line.way(way, wait)?
+pub fn by_way(computer: str, way: i32, wait: u64, name: str = "phux") -> phux.line.Line needs { phux.Io } fails { phux.line.Trouble } {
+    let l = match try phux.line.way(way, wait, name) { .Ok(l) => l, .Err(why) => { std.sys.close_quiet(std.os.from_raw(way)); fail why } }
     // 1.x may hang up before its refusal is out.
-    if (try l.enter()) is .Err(why) { fail if why.is_lost() && is_old(computer) { .Old } else { why } }
+    if (try l.enter()) is .Err(why) { l.close(); fail if why.is_lost() && is_old(computer) { .Old } else { why } }
     l
+}
+
+/// The server of `next`, a computer that `computer` has linked.
+pub fn beyond(computer: str, next: str, wait: u64) -> phux.line.Line needs { phux.Io } fails { phux.Refusal } {
+    try {
+        let l = phux.line.way(opened(computer, false)?, wait)?
+        l.on_to(next)?
+        l.enter()?
+        l
+    } catch { why => fail if why is .Away(_) { judged(computer, why) } else { phux.link.refusal(why) } }
 }
 
 /// Starts the way to `computer`. It ends when this end of it is closed, so also with this program.
@@ -43,8 +54,7 @@ pub fn opened(computer: str, starts: bool) -> i32 needs { phux.Io } fails { phux
 
 /// Whether a 1.x server runs there, over a way on which it can't say so itself.
 priv fn is_old(computer: str) -> bool needs { phux.Io } {
-    let edge = phux.place.edge() ?? { return false }
-    let c = std.sys.argv_command([edge, "is-old", computer.clone()])
+    let c = std.sys.argv_command(edge(["is-old", computer.clone()]) ?? { return false })
     c.stderr = .Null
     let done = std.sys.Process.run_status(c) ?? { return false }
     done.status is .Code { code: 0 }
@@ -68,7 +78,7 @@ priv fn away(computer: str, said: str) -> phux.Refusal needs { phux.Io } {
     let why = plain(said[at..].trim())
     let r = lost(computer, why, "`phux attach ${computer}` starts it")
     // ssh asks nobody on this way.
-    if r.code == "transport" && said[..at] == SIGN_IN { r.remedy = "${SIGNS_IN}`phux attach ${phux.shell_word(computer)}`" }
+    if r.code == "transport" && said[..at] == SIGN_IN && !is_other_key(why) { r.remedy = "${SIGNS_IN}`phux attach ${phux.shell_word(computer)}`" }
     if r.code == "transport" && said[..at] == "refused" && is_unresolved(computer, why) { r.code = "remote_unresolved" }
     r
 }
@@ -77,6 +87,8 @@ priv fn away(computer: str, said: str) -> phux.Refusal needs { phux.Io } {
 pub const SIGN_IN: str = "sign-in"
 priv const SIGNS_IN: str = "sign in with "
 pub fn is_sign_in(no: phux.Refusal) -> bool { no.remedy.starts_with(SIGNS_IN) }
+/// Somebody else may answer there, as the edge words it. Signing in would not help, and nothing more is tried.
+priv fn is_other_key(why: str) -> bool { ["a different host key than", "host key has been revoked"].any({ said => why.contains(said) }) }
 
 /// The server here is the way to `computer`, and does not get there.
 pub fn cut_off(computer: str, why: str) -> phux.Refusal needs { phux.Io } {
@@ -106,6 +118,9 @@ priv const NONE_RUNS: str = "no phux server runs on "
 priv const REFUSED_KEY: [str; 3] = ["HTTP error: 401", "pairing token refused", "refused the pairing token"]
 /// crates/phux/src/exit_codes.rs, and the edge's own word for it.
 priv const UNANSWERED: [str; 5] = ["timed out", "No route to host", "Network is unreachable", "Host is down", "no answer within"]
+
+/// 4 when nobody answers there, as for every way to another computer.
+pub fn exit_for(why: str) -> u8 { if UNANSWERED.any({ words => why.contains(words) }) { 4 } else { 1 } }
 
 /// Only what is said, without who passed it on.
 priv fn plain(why: str) -> str {

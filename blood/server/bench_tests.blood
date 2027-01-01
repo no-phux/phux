@@ -6,7 +6,7 @@ priv const OURS: wire.SessionKey = wire.SessionKey { hi: 2, lo: 1 }
 pub struct Bench { pub h: Host, pub ours: wire.SessionKey = OURS, pub theirs: wire.SessionKey = OURS, pub asked: u64 = 0 }
 
 /// What a client was told.
-pub struct Told { pub done: u64 = 0, pub fails: Vec<server.Failed> = [], pub results: Vec<str> = [], pub answered: Vec<server.Answered> = [] }
+pub struct Told { pub done: u64 = 0, pub fails: Vec<server.Failed> = [], pub results: Vec<str> = [], pub answered: Vec<server.Answered> = [], pub openers: Vec<Vec<str>> = [] }
 
 priv fn shell_flavor() -> wire.FlavorRef fails { wire.Fault } { wire.FlavorRef { creator: wire.CreatorName.new("phux.terminal")?, flavor: wire.FlavorName.new("shell")? } }
 
@@ -24,7 +24,7 @@ priv fn new_bench(seed: str = "seed") -> Bench fails { wire.Fault, state.Refusal
 }
 
 /// There is an edge now, and that is what it says of who is paired.
-pub fn Bench.says_paired(mut b: Bench, all: Option<Vec<Guest>>) { b.h.has_edge = true; b.h.paired = all.clone() }
+pub fn Bench.says_paired(mut b: Bench, all: Option<Vec<Guest>>) { b.h.has_edge = true; b.h.may_have_keys = true; b.h.paired = all.clone() }
 
 /// The store has what it was given, or could not take it.
 pub fn Bench.store_says(mut b: Bench, is_kept: bool) { for one in b.h.take_jobs() { b.h.stored(one.number, if is_kept { .Done } else { .Failed(.Full("no room")) }) } }
@@ -148,6 +148,7 @@ pub fn Bench.heard(mut b: Bench, client: u32) -> Told fails { wire.Fault } {
             .Some(.AppliedOk(_)) | .Some(.Done(_)) => heard.done += 1,
             .Some(.BlockResult(r)) => heard.results.push(std.text.from_utf8_lossy(r.result.bytes)),
             .Some(.Answered(a)) => heard.answered.push(a),
+            .Some(.Creators(c)) => heard.openers.push([one.name.text() for one in c.list.creators if !one.opens.is_empty()]),
             _ => {},
         }
     }

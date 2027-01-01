@@ -9,16 +9,15 @@ Tried on 2027-01-01 with the server of this branch in Rust (`0.194.0`, a develop
   too, and `install.sh` refuse an archive with any file but `phux`, `phux-mcp` and the licenses (`RELEASE_BINARIES`,
   `allowed_members`). Decided: **`phux` is one program in Blood, with the command line and `phuxd` in it, and carries
   `phux-edge`** as it carries the terminal client today: in a place in the file, signed by Apple on its own, put in after
-  the build. Who builds that is not written here. This page counts on it, and on this:
-  - The edge is unpacked at the start of `phuxd`, not when it is needed, into a folder of the owner under *state* (not
-    *cache*), named by its hash, and compared with the carried bytes before each start of it. So `phuxd` starts the edge of
-    its own build also after `phux update` replaced the file. Nobody sweeps that folder while it runs.
-  - Tried on 2027-01-01, release builds for Linux, x86-64: command line 11.0 MB, `phuxd` 9.5 MB, both in one program
-    16.6 MB, `phux-edge` 24.1 MB, so about **41 MB** in all (17 MB with gzip). `--version`, `--help` and `ls` without a
-    server take the same time in all of them, with 75 MB of anything behind the program too: 3.1 to 3.7 ms.
+  the build ([`blood/inside`](../inside)). This page counts on it, and on this:
+  - The edge is unpacked at the start of `phuxd`, not when it is needed, into the folder for this build beside the store
+    (`builds.blood`), and compared with the carried bytes before each start of it. So `phuxd` starts the edge of its own
+    build also after `phux update` replaced the file. Only a server that has really taken over clears those of others.
+  - Linux, x86-64, on 2027-01-01: 72 MB, of which 48 are the place for the edge (33.8 MB), and 25 MB with gzip. `--version`
+    takes 4 to 5 ms, with the edge in it or not.
 - The server in Rust tries a **copy of `phux` alone in a folder of its own**, and then becomes the installed `phux`. A
   `phuxd` beside the installed one is not beside the copy, and could be another one by the time it is needed.
-- It asks that copy four things, and the command line in Blood answers only the first two today: `--version`; `config
+- It asks that copy four things, and the command line in Blood answers all of them: `--version`; `config
   check`; `PHUX_PROBE_BUILD_KIND=1 phux --version` (`release`, or a release refuses); `PHUX_PROBE_UPGRADE_BLOB=1 phux
   --version` with the file on its input (the four words of `says_version`). To the last one, a program that ends well
   and says none of them counts as a yes. One that crashes, ends with an error or takes 30 s is a no (`preflight_blob`,
@@ -30,7 +29,7 @@ Tried on 2027-01-01 with the server of this branch in Rust (`0.194.0`, a develop
 | --- | --- | --- | --- | --- | --- |
 | 1.x → Rust 2.0, first start (`came.rs`) | sessions, tabs, splits, names, folders; pairings, which both read in the same files | programs (they stay in the old server), tags, scrollback, panes elsewhere, documents, missions | `phux`, `status`: what came or why nothing did; a tile says that its program still runs there | works | `server::came`, `migrate/tests`, `line::old`, `tools/src/blood/upgrades.ts` |
 | 1.x beside 2.0 | both run. 2.0 listens two ports further on until 1.x is gone for three minutes; `phux --socket OLD` runs the old program (`own_program.rs`) | | `phux update` names what only 1.x has | works | `line::old`, `came`, `listeners/tests/beside.rs` |
-| 1.x → `phuxd`, without Rust 2.0 | the same as the first line | the same | the same | **nothing comes**: `phuxd` begins empty | nothing |
+| 1.x → `phuxd`, without Rust 2.0 | the same as the first line | the same | the same | **works**: the store that it makes is the one that Rust 2.0 makes, row by row, but for the note that it is `phuxd`'s | `server::came`, `old_rows_tests`, `old_tests` of `blood/store`; both published stores compared with Rust's by hand |
 | Rust 2.0 → `phuxd`, running | terminals with programs, screen and history, sizes, leases, what was typed; the store: sessions, tabs, splits, names, tags, grants, receipts. With port/agents and port/plugins also sessions of agents, answers, programs beside the server. Pairings and links are files that the edge reads | what a client was just copying or forwarding | `phux upgrade`, and its windows come back by themselves | **works once the four answers are there** (a counting program and its history went along), but see below | `server::takes_over` |
 | Rust 2.0 → `phuxd`, cold (reboot, service, crash) | the store; shells and what may begin again | programs | as after any restart | **works**: tried on a copy first, and a copy of before stays | `made_tests` and `trial_tests` of `blood/store`; five times there and back by hand |
 | `phuxd` → `phuxd`, running | as Rust 2.0 → `phuxd` | the same | the same. If the new one can't go on, the one that ran before does | **works** | `one_goes_back_to_the_one_that_ran_before` |
@@ -178,24 +177,35 @@ neither program changes.
   names stay, and the programs end.
 - **From `phuxd` to a newer one**, the program to go back to is the `phuxd` that ran before, never Rust: only that one
   knows all that it left. It takes itself along. On Linux its own file stays open until the next one has taken over, so
-  there is a way back also when nobody kept a copy. macOS can't start an open file: there the file has to be at its
-  place still, as a release before is in `Versions`. If it is not, the log and the answer of `host.upgrade`
-  (`no_way_back`) say so before anything happens. One that came back does not go back to itself: if it can't go on
+  there is a way back also when nobody kept a copy. macOS can't start an open file: there the program is kept too, as the
+  edge is. Only if that failed the log and the answer of `host.upgrade` (`no_way_back`) say so before anything happens.
+  One that came back does not go back to itself: if it can't go on
   either, it goes on beside the store.
+- **Its edge** has to be of the same build, and by then the next one lies in its place. So each `phuxd` keeps the edge
+  that it starts in `builds/` beside its store, in a folder of its own build (`builds.blood`): a link where the disk
+  has links, or else a copy. It starts the edge from there also when that ends after `phux update`. The folders of other
+  builds go once a server has really taken over (`who_goes_back_has_its_own_edge`).
+- From phuxd to phuxd. A program that can't read the terminals as they are is asked once more, with a picture of each
+  (`a_program_with_another_engine_gets_pictures`). A release only becomes another release, and no server but one in
+  development becomes a development build. Packaging says it in the finished program: `bun tools/main.ts build-release
+  PHUX`. **Without that no release goes to phuxd**, as the Rust server asks the same. On Linux the file that was tried is
+  the one that starts, also if another was put in its place. macOS starts no open file, so there it is only compared.
 - **Cold**: Rust opens the store that `phuxd` wrote. Tested by writing with one and reading with the other, every kind of
   record. If a later `phuxd` ever writes what Rust can't read, it raises `min_reader`, and Rust refuses and changes nothing.
 - If both fail: `phux server restore --from …before-phuxd-…` brings back the state of before. It says that what was
   done since is lost, and keeps the newer store beside it.
 
-### 4. 1.x → `phuxd`
+### 4. 1.x → `phuxd` (written: `came.blood`, `old_rows.blood`, `old_records.blood`, `blood/store/old.blood`)
 
 As `came.rs`, `old.rs` and `migrate/` do it: a copy of `org/v1.sqlite3` in a private folder is read, never the file
 itself, and its server is asked nothing. `came-along.json` is written before the store, as today, in the same format.
 This has to work before the switch, as nobody is made to go through Rust 2.0. No way back is needed: 1.x keeps all it
-has. Killed in between, the next start begins the same again. The names of makers that changed (`renamed.rs`) are put
+has. Killed in between, the next start begins the same again. All of it has 4 s, on a thread of its own: what takes longer is
+left, the server starts, and a person hears why nothing came. The names of makers that changed (`renamed.rs`) are put
 right at each start, in one change, but for runs that go on. Tests: the stores of published 1.x versions in `crates/phux/tests/server/old-stores`, `server::came`, and a real 1.x server beside.
 
-### 5. Copies and restore
+### 5. Copies and restore (written: `restore.blood`, `blood/store/bring.blood`)
 
-`phuxd` copies its store each day, as Rust does. Missing is `phux server restore` with `--from`, `--empty` and
-`--from-1x` in the command line, as in Rust.
+`phuxd` copies its store each day, as Rust does. `phux server restore` has `--from`, `--empty` and `--from-1x` as in Rust.
+The command line asks the person, and `phuxd restore` does it, as that is the program that knows the store: with `--asks`
+it only says what it would do. Once both are one program, that needs no process of its own.

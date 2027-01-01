@@ -45,7 +45,7 @@ messages! {
             quic_streams: Option<bool> = 10,
             /// The device it runs on.
             platform: Option<String> = 12,
-            /// The dropped connection whose typing it continues, as in 1.x.
+            /// `typed_stream` of the connection that this one replaces.
             typed_resume: Option<TypedToken> = 16,
             /// Whether it speaks for the callers that its requests name.
             shared: Option<bool> = 17,

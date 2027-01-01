@@ -109,7 +109,9 @@ pub(super) struct Inner {
     /// Whether they are watched although nobody is here.
     pub(super) watches: Cell<bool>,
     tells: mpsc::Sender<Tell>,
-    reached_at: RefCell<ListenerReport>,
+    pub(super) reached_at: RefCell<ListenerReport>,
+    /// It is known of one more listener what became of it.
+    pub(super) recorded: Notify,
     /// Whether the door is open.
     is_open: watch::Sender<bool>,
     pub(super) ways: Rc<Ways>,
@@ -191,6 +193,7 @@ pub async fn serve(
             watches: Cell::new(false),
             tells,
             reached_at: RefCell::default(),
+            recorded: Notify::new(),
             is_open: watch::Sender::new(true),
             links: Links::start(&ways, around.uplinks, &around.socket),
             ways,
@@ -227,7 +230,7 @@ pub async fn serve(
             _ = &mut tell => {}
             _ = tokio::time::timeout(LAST_WITHIN, empties) => {}
         }
-        edge.0.links.part();
+        edge.0.links.part().await;
     }
     ended
 }
@@ -298,11 +301,7 @@ impl Edge {
             };
             match word {
                 ToEdge::Hold { hold } => drop(self.0.is_open.send(!hold)),
-                ToEdge::Listeners { ask, .. } => {
-                    let listeners = self.0.reached_at.borrow().read().listeners;
-                    let ask = Some(ask);
-                    self.say(&ToServer::Listeners { ask, listeners }).await;
-                }
+                ToEdge::Listeners { ask, .. } => self.says_listeners(ask),
                 ToEdge::LinksEnd { links_end } => self.ends_with(links_end),
                 ToEdge::Blocks { blocks } => self.ends_who_is_left(&blocks),
                 ToEdge::Paired { ask, .. } => self.says_paired(ask),
@@ -458,14 +457,7 @@ impl Home for Edge {
     }
 
     fn record(&self, slot: RemoteListenerSlot) {
-        let mut reached_at = self.0.reached_at.borrow_mut();
-        reached_at.record(slot);
-        let listeners = reached_at.read().listeners;
-        let edge = self.clone();
-        tokio::task::spawn_local(async move {
-            let ask = None;
-            edge.say(&ToServer::Listeners { ask, listeners }).await;
-        });
+        self.has_listener(slot);
     }
 
     fn adopt(&self, listener: QuicListener) -> QuicListener {

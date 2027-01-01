@@ -1,5 +1,6 @@
 //! Finds a computer, and finds it again whenever it is lost.
 
+use std::cell::Cell;
 use std::ops::ControlFlow;
 use std::sync::Arc;
 use std::time::Duration;
@@ -7,6 +8,8 @@ use std::time::Duration;
 use phux_client_runtime::connection::{AttemptTrace, phase};
 use phux_client_runtime::{Target, Transport};
 use phux_protocol::Version;
+use phux_protocol::v2::TypedToken;
+use phux_protocol::v2::client::Hello;
 use tokio::time::{Instant, sleep, sleep_until, timeout};
 
 use super::inner::Inner;
@@ -32,6 +35,8 @@ pub(super) struct Keep {
     pub(super) target: Target,
     pub(super) name: String,
     pub(super) tries: Tries,
+    /// The connection before, whose place the next one takes.
+    pub(super) before: Cell<Option<TypedToken>>,
 }
 
 enum Found {
@@ -149,8 +154,17 @@ impl Keep {
         }
     }
 
+    /// One that is silent is not over, and may bring later what was typed again
+    /// by then. So the server is told which one it was.
+    fn hello(&self) -> Hello {
+        Hello {
+            typed_resume: self.before.get(),
+            ..Hello::new(&self.name)
+        }
+    }
+
     async fn find(&self) -> Found {
-        match Line::dial(&self.target, &self.name, self.tries.within).await {
+        match Line::dial(&self.target, self.hello(), self.tries.within).await {
             Ok(line) => Found::New(Box::new(line), false),
             Err(LinkError::Old) => self.find_beside().await,
             Err(why) => Found::Not(why),
@@ -163,7 +177,7 @@ impl Keep {
             return Found::Not(LinkError::Old);
         };
         phase("beside_old");
-        let mut dial = std::pin::pin!(Line::dial(&target, &self.name, self.tries.within));
+        let mut dial = std::pin::pin!(Line::dial(&target, self.hello(), self.tries.within));
         let line = if let Ok(line) = timeout(BESIDE, &mut dial).await {
             line
         } else {
@@ -181,6 +195,7 @@ impl Keep {
 
     async fn serve(&self, line: Line, old_too: bool, owed: &mut Owed) -> Ended {
         let hello = &line.hello;
+        self.before.set(hello.typed_stream);
         let welcome = Welcome {
             host: hello.host,
             client: hello.client,
@@ -196,6 +211,7 @@ impl Keep {
                 .next()
                 .unwrap_or_default()
                 .to_owned(),
+            typed: hello.typed_resumed,
             old_too,
         };
         match Serve::new(&self.inner, self.tries, line, owed) {

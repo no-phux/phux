@@ -67,8 +67,21 @@ priv struct Serve {
 @phux.Family(name: "serve")
 priv enum Serves { @phux.Family(itself: true) Serve(Serve), Add(Add) }
 
+/// Lend
+@derive(phux.Verb)
+@phux.Verb(name: "lend", unmixed: true)
+priv struct Lend {
+    /// To whom.
+    @phux.Verb(flag: "--to", value: "NAME")
+    pub to: Option<str>,
+}
+
 @derive(phux.Family)
-priv enum All { Ls(Ls), @phux.Family(with: true) Tags(Tags), @phux.Family(with: true) Serves(Serves), Run(Run) }
+@phux.Family(name: "lend")
+priv enum Lends { @phux.Family(itself: true) Lend(Lend), Add(Add) }
+
+@derive(phux.Family)
+priv enum All { Ls(Ls), @phux.Family(with: true) Tags(Tags), @phux.Family(with: true) Serves(Serves), Run(Run), @phux.Family(with: true) Lends(Lends) }
 
 priv fn root() -> phux.Node {
     let spec = phux.Spec { said: phux.Said { name: "phux" } }
@@ -91,6 +104,7 @@ priv fn stop_of(words: [str]) -> str {
             .Missing(t) => "missing ${t.shown()}",
             .Both(a, b) => "both ${a.shown()} ${b.shown()}",
             .NoSubcommand => "subcommand",
+            .Mixed(name) => "mixed ${name}",
             .NoChoice { typed, .. } => "choice ${typed}",
             .NotAsked { take, typed } => "no value ${take.shown()} ${typed}",
             .Bad { typed, why, .. } => "bad ${typed} ${why}",
@@ -140,6 +154,12 @@ test "a command with others below it may run alone" {
     let .Serves(.Add(a)) = made(["serve", "add", "@7", "x"]) else { assert false; return }
     assert a.target == "@7"
     assert root().usage([2]) == "phux serve [--now] [SUBCOMMAND]"
+}
+
+test "the options of a command may stop those below it" {
+    assert stop_of(["lend", "--to", "Ann", "add", "@7"]) == "mixed add"
+    assert stop_of(["lend", "add", "@7", "x"]) == ""
+    assert stop_of(["serve", "--now", "add", "@7", "x"]) == ""
 }
 
 test "a shared option stands anywhere, and goes to who declared it" {

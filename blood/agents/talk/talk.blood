@@ -1,0 +1,123 @@
+/// One conversation with a program, without the program itself: what it writes goes in, and what it is to be told and
+/// what its viewers hear come out. Nothing that it writes is trusted. All times are of one clock, in nanoseconds.
+namespace agents
+
+/// So long it may say nothing while phux waits for what there is, and so long it may take for all of that.
+priv const ANSWERS_NS: u64 = 10_000_000_000
+priv const LOADED_NS: u64 = 60_000_000_000
+/// It loads no more often. All who look get all of it each time.
+priv const LOADS_EVERY_NS: u64 = 1_000_000_000
+/// What changes within this time is told at once.
+priv const JOINED_NS: u64 = 40_000_000
+/// Most news that wait. What changes meanwhile goes into the next one.
+priv const MOST_NEWS: u64 = 8
+
+pub const TALK_CANT_START: str = "the program that reads this conversation can't be started"
+pub const TALK_TOO_SLOW: str = "the program that reads this conversation does not answer"
+pub const TALK_ENDED: str = "the program that reads this conversation ended; open it again to retry"
+pub const TALK_TOO_LONG: str = "the program that reads this conversation says too much at once"
+pub const TALK_TURNED_OFF: str = "the plugin that reads this conversation was turned off"
+
+/// What a person wants of the agent. `number` is at least `FIRST_WISH`, and the answer has it too.
+pub enum TalkWish {
+    Tell { number: u64, operation: str, text: str },
+    Stop { number: u64 },
+    /// `reply` is JSON.
+    Answer { number: u64, id: str, reply: str },
+}
+
+pub const FIRST_WISH: u64 = 2
+
+pub enum TalkNews {
+    /// All there is, in place of what was there.
+    Cut(TalkCut),
+    /// What changed since, in this order. It fits into one chunk.
+    Changes(Vec<TalkChange>),
+    /// What became of a wish: the result, or what the program says against it.
+    Done(u64, Result<std.json.Value, str>),
+    /// All that the agent asks now.
+    Asks(std.json.Value),
+}
+
+pub struct Talk {
+    priv speaks: TalkSpeaks,
+    /// To be given to the program, in this order.
+    pub lines: Vec<str>,
+    pub news: Vec<TalkNews> = [],
+    /// Cuts and changes that nobody took yet.
+    priv waits: u64 = 0,
+    /// Those who look have a picture that changes can be told of.
+    priv is_told: bool = false,
+    priv asked_at: u64,
+    priv heard_at: u64,
+    priv tells_at: u64,
+    priv loads_at: Option<u64> = .None,
+    /// The first time it loads at once.
+    priv may_load_at: u64,
+    priv over: bool = false,
+}
+
+pub fn Talk.new(about: SessionAbout, cwd: str, version: str, now: u64) -> Talk {
+    Talk { speaks: TalkSpeaks.new(about, cwd), lines: [acp_begins(version)], asked_at: now, heard_at: now, tells_at: now, may_load_at: now }
+}
+
+pub fn Talk.wants(mut t: Talk, wish: TalkWish) {
+    t.lines.push(match wish {
+        .Tell { number, operation, text } => t.speaks.tell(number, operation, text),
+        .Stop { number } => t.speaks.stop(number),
+        .Answer { number, id, reply } => t.speaks.answer(number, id, reply),
+    })
+}
+
+/// A line of the program.
+pub fn Talk.hears(mut t: Talk, line: [u8], now: u64) fails { TalkOver } {
+    t.heard_at = now
+    match t.speaks.hears(line)? {
+        .Nothing => {},
+        .Answer(line) => t.lines.push(line.clone()),
+        .Load => t.loads_at = .Some(t.may_load_at),
+        .Done(number, how) => t.news.push(.Done(number, how.clone())),
+        .Asks(all) => t.news.push(.Asks(all.clone())),
+    }
+}
+
+/// Somebody took a cut or changes.
+pub fn Talk.taken(mut t: Talk) { t.waits = t.waits.saturating_sub(1) }
+
+priv fn Talk.has_news(t: Talk) -> bool { !t.is_told || t.speaks.picture.has_news() }
+
+priv fn Talk.tells(mut t: Talk) {
+    t.news.push(if t.is_told { .Changes(t.speaks.picture.changes()) } else { .Cut(t.speaks.picture.cut()) })
+    t.is_told = true
+}
+
+/// Does what is due.
+pub fn Talk.step(mut t: Talk, now: u64) fails { TalkOver } {
+    if t.loads_at is .Some(at) { if now >= at {
+        t.loads_at = .None
+        t.asked_at = now
+        t.heard_at = now
+        t.may_load_at = now + LOADS_EVERY_NS
+        t.is_told = false
+        t.lines.push(t.speaks.loads())
+    } }
+    if !t.speaks.is_loaded() { if now >= t.answers_by() { fail TalkOver { why: TALK_TOO_SLOW } }; return }
+    if t.has_news() && now >= t.tells_at && t.waits < MOST_NEWS { t.tells(); t.waits += 1; t.tells_at = now + JOINED_NS }
+}
+
+priv fn Talk.answers_by(t: Talk) -> u64 { std.num.min(t.heard_at + ANSWERS_NS, t.asked_at + LOADED_NS) }
+
+/// When something is due next, if nothing comes before that.
+pub fn Talk.until(t: Talk) -> Option<u64> {
+    let at: Option<u64> = if !t.speaks.is_loaded() { .Some(t.answers_by()) } else if t.has_news() && t.waits < MOST_NEWS { .Some(t.tells_at) } else { .None }
+    if t.loads_at is .Some(load) { .Some(std.num.min(load, at ?? load)) } else { at }
+}
+
+/// It is over, and those who look hear why, with all that was not told yet. `says` is for them alone, and in no log.
+pub fn Talk.ends(mut t: Talk, over: TalkOver) {
+    if t.over { return }
+    t.over = true
+    t.speaks.picture.state.phase = .Refused
+    t.speaks.picture.state.why = .Some(over.says.clone() ?? over.why.clone())
+    while t.has_news() { t.tells() }
+}

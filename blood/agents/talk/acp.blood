@@ -256,6 +256,10 @@ priv fn entry_name(role: TalkRole, id: str) -> Option<str> {
     if id.len() < MOST_NAME { .Some("$of$id") } else { .None }
 }
 
+/// The entry that became of what a person said, by the name that it has in a cut. The program gives the name of the
+/// message, as in `messageId`.
+pub fn told_entry(result: std.json.Value) -> Option<str> { entry_name(.User, text_at(result, "entry")?) }
+
 /// No to whatever it asks for.
 priv fn no_to(method: str, id: std.json.Value) -> str {
     let said = if method == "session/request_permission" { "\"result\":{\"outcome\":{\"outcome\":\"cancelled\"}}" } else { "\"error\":{\"code\":-32601,\"message\":\"Method not found\"}" }

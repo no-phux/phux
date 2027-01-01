@@ -57,7 +57,8 @@ pub fn Shells.look(mut s: Shells) needs { Shelled } {
 
 /// When the next look is due.
 pub fn Shells.looks_next(s: Shells) -> Option<u64> {
-    let next: Option<u64> = .None
+    let next = s.lines_until()
+    if s.talks.until() is .Some(at) { next = .Some(std.num.min(next ?? at, at)) }
     for one in s.all {
         if one.is_over { continue }
         let at = std.num.min(one.looks_at, one.leaves.until() ?? one.looks_at)
@@ -84,7 +85,10 @@ priv fn Shells.look_at(mut s: Shells, i: u64) needs { Shelled } {
         } }
     }
     let news = s.all[i].seat.finder.look(s.book, read, shows, now)
+    let had = s.all[i].seat.agent()
     s.all[i].seat.hears(s.book, news)
+    let now_there = s.all[i].seat.agent()
+    if now_there is .Some(_) && now_there != had { s.ts.begins_here(n) }
     s.all[i].looks_at = now + s.all[i].seat.finder.every()
     s.tells(i)
 }

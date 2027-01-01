@@ -24,6 +24,8 @@ pub linear struct Terminals {
     priv base: u64,
     priv next: u64,
     pub kept: Kept,
+    /// The colours that anyone said last of text and of what is behind it. A program that only starts gets these.
+    priv colors: Option<(engine.Rgb, engine.Rgb)> = .None,
     priv news: Vec<News>,
 }
 
@@ -43,6 +45,7 @@ priv fn Terminals.add(mut ts: Terminals, move t: Terminal) -> u64 {
 /// Starts a program. Whether it is there is told later.
 pub fn Terminals.start(mut ts: Terminals, c: Command, size: Size, now: u64) -> u64 needs { Runs } fails { NotStarted } {
     let t = Terminal.start(ts.next, c, size, ts.kept, now)?
+    if ts.colors is .Some(colors) { t.screen.set_colors(colors.0, colors.1) }
     ts.add(move t)
 }
 
@@ -129,10 +132,12 @@ pub fn Terminals.take_news(mut ts: Terminals) -> Vec<News> { std.mem.take(mut ts
 /// How many programs run, or are about to.
 pub fn Terminals.running(ts: Terminals) -> u64 { ts.all.len() }
 
+priv const COLORS: str = "terminal.colors/1"
 priv const GONE: str = "its program is gone"
 
 /// What becomes of it is told to who has a ticket.
 pub fn Terminals.input(mut ts: Terminals, n: u64, move i: Input, now: u64) needs { Runs } {
+    if i.format == COLORS { if read_colors(i.body.view_of()) is .Some(colors) { ts.colors = .Some(colors) } }
     match ts.find(n) {
         .Some(at) => ts.all[at].t.input(move i, now, mut ts.news),
         .None => if i.ticket is .Some(ticket) { ts.news.push(News { n, what: .Typed { ticket, verdict: .NotTaken } }) },
@@ -192,6 +197,15 @@ pub fn Terminals.text_block(mut ts: Terminals, n: u64, up: u64, then: u64) -> Op
     .Some(ts.left[at].screen.text_block(up, then))
 }
 
+/// A program begins there that somebody may want to read alone (`since`).
+pub fn Terminals.begins_here(mut ts: Terminals, n: u64) { if ts.find(n) is .Some(i) { ts.all[i].t.fill(); ts.all[i].t.screen.begins_here() } }
+
+pub fn Terminals.since(mut ts: Terminals, n: u64) -> Option<Since> {
+    if ts.find(n) is .Some(i) { ts.all[i].t.fill(); return ts.all[i].t.screen.since() }
+    let at = (ts.left.find_index { one => one.n == n })?
+    ts.left[at].screen.since()
+}
+
 /// The same row by row, with how the cells look if that is asked for.
 pub fn Terminals.state(mut ts: Terminals, n: u64, lines: u64, cells: bool) -> Option<State> {
     if ts.find(n) is .Some(i) { ts.all[i].t.fill(); return .Some(ts.all[i].t.screen.state(lines, cells)) }
@@ -205,6 +219,21 @@ pub fn Terminals.rendered(mut ts: Terminals, n: u64, how: Drawing, lines: u64, m
     let at = (ts.left.find_index { one => one.n == n })?
     .Some(ts.left[at].screen.rendered(how, lines, most))
 }
+
+/// The same of its usual screen, for whom it is to be kept. None while another one is shown.
+pub fn Terminals.begins_copy(mut ts: Terminals, n: u64, lines: u64, most: u64) -> Option<Copying> {
+    if ts.find(n) is .Some(i) { ts.all[i].t.fill(); return ts.all[i].t.screen.begins_copy(lines, most) }
+    let at = (ts.left.find_index { one => one.n == n })?
+    ts.left[at].screen.begins_copy(lines, most)
+}
+
+pub fn Terminals.copies(mut ts: Terminals, n: u64, mut c: Copying, rows: u64) -> Copied {
+    if ts.find(n) is .Some(i) { return ts.all[i].t.screen.copies(mut c, rows) }
+    if (ts.left.find_index { one => one.n == n }) is .Some(at) { ts.left[at].screen.copies(mut c, rows) } else { .Moved }
+}
+
+/// What one shows before its program says anything.
+pub fn Terminals.seed(mut ts: Terminals, n: u64, text: str) { if ts.find(n) is .Some(i) { ts.all[i].t.screen.write(std.bytes.of_str(text)); ts.all[i].t.screen.forget_said() } }
 
 /// What a list of terminals shows of one.
 pub struct About {
@@ -250,6 +279,9 @@ pub fn Terminals.reads(ts: Terminals, n: u64) -> Option<Reads> needs { Tty } {
 /// Nobody can type in any of them any more, and each says when it can go, or that it stays.
 pub fn Terminals.leave(mut ts: Terminals, now: u64) { for i in 0..ts.all.len() { ts.all[i].t.leaves(now) } }
 
+/// The server ends. What the system ended just before that is not told any more, as it ended with the server.
+pub fn Terminals.server_ends(mut ts: Terminals) { for i in 0..ts.all.len() { ts.all[i].t.server_ends = true } }
+
 /// None can go after all. They go on here.
 pub fn Terminals.stay(mut ts: Terminals) needs { Tty } {
     for i in 0..ts.all.len() { ts.all[i].t.stays(); ts.all[i].t.child.stays_open(false) ?? {} }
@@ -257,9 +289,9 @@ pub fn Terminals.stay(mut ts: Terminals) needs { Tty } {
 
 /// What the next process needs of it, and the descriptor that goes with that while its program runs. It is open
 /// for a program that this process becomes.
-pub fn Terminals.carry(mut ts: Terminals, n: u64, now: u64) -> (Carried, Option<i32>) needs { Runs } fails { Refused } {
+pub fn Terminals.carry(mut ts: Terminals, n: u64, now: u64, drawn: bool = false) -> (Carried, Option<i32>) needs { Runs } fails { Refused } {
     if ts.find(n) is .Some(i) {
-        let c = ts.all[i].t.carry(now, mut ts.news)?
+        let c = ts.all[i].t.carry(now, mut ts.news, drawn)?
         ts.all[i].t.child.stays_open(true) ?? { fail Refused { why: "its terminal can't be passed on" } }
         return (c, .Some(ts.all[i].t.child.fd.borrow().raw_fd()))
     }

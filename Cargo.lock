@@ -3265,7 +3265,7 @@ dependencies = [
 
 [[package]]
 name = "phux"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "anstyle",
  "base64 0.23.1",
@@ -3296,6 +3296,7 @@ dependencies = [
  "phux-mcp",
  "phux-old-server",
  "phux-page",
+ "phux-pairing",
  "phux-perf",
  "phux-plugin",
  "phux-protocol",
@@ -3310,7 +3311,6 @@ dependencies = [
  "phux-work",
  "portable-pty",
  "proptest",
- "qrcode",
  "rcgen",
  "ring",
  "rusqlite",
@@ -3330,12 +3330,11 @@ dependencies = [
  "unicode-width",
  "usage-rs",
  "uuid",
- "webpki-roots",
 ]
 
 [[package]]
 name = "phux-agent-rules"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "regex",
  "serde",
@@ -3346,7 +3345,7 @@ dependencies = [
 
 [[package]]
 name = "phux-agent-session"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "bytes",
  "phux-protocol",
@@ -3357,7 +3356,7 @@ dependencies = [
 
 [[package]]
 name = "phux-beneath"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "libc",
  "phux-protocol",
@@ -3366,7 +3365,7 @@ dependencies = [
 
 [[package]]
 name = "phux-chat"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "jiff",
  "phux-core",
@@ -3382,7 +3381,7 @@ dependencies = [
 
 [[package]]
 name = "phux-client"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "bytes",
  "libghostty-vt",
@@ -3416,7 +3415,7 @@ dependencies = [
 
 [[package]]
 name = "phux-client-core"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "libghostty-vt",
  "phux-core",
@@ -3431,7 +3430,7 @@ dependencies = [
 
 [[package]]
 name = "phux-client-runtime"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "base64 0.23.1",
  "bytes",
@@ -3464,7 +3463,7 @@ dependencies = [
 
 [[package]]
 name = "phux-config"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "insta",
  "ipnet",
@@ -3487,7 +3486,7 @@ dependencies = [
 
 [[package]]
 name = "phux-config-core"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "nix 0.31.3",
  "schemars",
@@ -3501,7 +3500,7 @@ dependencies = [
 
 [[package]]
 name = "phux-core"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "bytes",
  "phux-frozen",
@@ -3515,7 +3514,7 @@ dependencies = [
 
 [[package]]
 name = "phux-creator-kit"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "base64 0.23.1",
  "bytes",
@@ -3532,7 +3531,7 @@ dependencies = [
 
 [[package]]
 name = "phux-design"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "serde_json",
  "sha2 0.11.1",
@@ -3540,7 +3539,7 @@ dependencies = [
 
 [[package]]
 name = "phux-dial"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "futures-util",
  "hex",
@@ -3565,7 +3564,7 @@ dependencies = [
 
 [[package]]
 name = "phux-document"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "phux-core",
  "phux-protocol",
@@ -3577,7 +3576,7 @@ dependencies = [
 
 [[package]]
 name = "phux-edge"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "aws-lc-rs",
  "base64 0.23.1",
@@ -3624,7 +3623,7 @@ dependencies = [
 
 [[package]]
 name = "phux-frozen"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "rusqlite",
  "serde",
@@ -3634,7 +3633,7 @@ dependencies = [
 
 [[package]]
 name = "phux-git"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "libc",
  "memchr",
@@ -3647,7 +3646,7 @@ dependencies = [
 
 [[package]]
 name = "phux-lua"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "base64 0.23.1",
  "mlua",
@@ -3667,7 +3666,7 @@ dependencies = [
 
 [[package]]
 name = "phux-mcp"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "base64 0.23.1",
  "jsonschema",
@@ -3686,7 +3685,7 @@ dependencies = [
 
 [[package]]
 name = "phux-old-server"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "bytes",
  "phux-protocol",
@@ -3699,7 +3698,7 @@ dependencies = [
 
 [[package]]
 name = "phux-page"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "base64 0.23.1",
  "bytes",
@@ -3715,8 +3714,38 @@ dependencies = [
 ]
 
 [[package]]
+name = "phux-pairing"
+version = "2.0.1"
+dependencies = [
+ "anstyle",
+ "hex",
+ "jiff",
+ "phux-client",
+ "phux-client-runtime",
+ "phux-config",
+ "phux-core",
+ "phux-dial",
+ "phux-edge",
+ "phux-protocol",
+ "phux-work",
+ "qrcode",
+ "rcgen",
+ "rustix",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-rustls",
+ "toml",
+ "toml_edit",
+ "tracing",
+ "usage-rs",
+ "webpki-roots",
+]
+
+[[package]]
 name = "phux-perf"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "libc",
  "nix 0.31.3",
@@ -3727,7 +3756,7 @@ dependencies = [
 
 [[package]]
 name = "phux-plugin"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "nix 0.31.3",
  "phux-config",
@@ -3742,7 +3771,7 @@ dependencies = [
 
 [[package]]
 name = "phux-protocol"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "bitflags 2.13.2",
  "bytes",
@@ -3760,7 +3789,7 @@ dependencies = [
 
 [[package]]
 name = "phux-record"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "gif",
  "libghostty-vt",
@@ -3773,7 +3802,7 @@ dependencies = [
 
 [[package]]
 name = "phux-resource"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "base64 0.23.1",
  "bytes",
@@ -3793,7 +3822,7 @@ dependencies = [
 
 [[package]]
 name = "phux-screen"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "block2",
  "dispatch2",
@@ -3810,7 +3839,7 @@ dependencies = [
 
 [[package]]
 name = "phux-server"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "aws-lc-rs",
  "base64 0.23.1",
@@ -3868,7 +3897,7 @@ dependencies = [
 
 [[package]]
 name = "phux-share"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "bytes",
  "hex",
@@ -3888,7 +3917,7 @@ dependencies = [
 
 [[package]]
 name = "phux-talk"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "base64 0.23.1",
  "bytes",
@@ -3911,7 +3940,7 @@ dependencies = [
 
 [[package]]
 name = "phux-terminal"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -3945,7 +3974,7 @@ dependencies = [
 
 [[package]]
 name = "phux-terminal-api"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "bytes",
  "getrandom 0.4.3",
@@ -3966,7 +3995,7 @@ dependencies = [
 
 [[package]]
 name = "phux-tile"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "bytes",
  "phux-core",
@@ -3982,7 +4011,7 @@ dependencies = [
 
 [[package]]
 name = "phux-usage"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "base64 0.23.1",
  "hex",
@@ -3995,7 +4024,7 @@ dependencies = [
 
 [[package]]
 name = "phux-vt"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "bytes",
  "flate2",
@@ -4008,7 +4037,7 @@ dependencies = [
 
 [[package]]
 name = "phux-window"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "accessibility",
  "accessibility-sys",
@@ -4037,7 +4066,7 @@ dependencies = [
 
 [[package]]
 name = "phux-wire-fixtures"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "bytes",
  "phux-core",
@@ -4050,7 +4079,7 @@ dependencies = [
 
 [[package]]
 name = "phux-work"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "getrandom 0.4.3",
  "jiff",

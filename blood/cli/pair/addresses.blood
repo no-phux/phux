@@ -1,0 +1,75 @@
+/// Where a device reaches this server, and under which names.
+namespace phux.pair
+
+/// What Tailscale calls this computer, and the addresses that the name stands for.
+pub struct Called { pub name: str, pub addresses: Vec<str> }
+
+pub struct Addresses {
+    /// Those of private networks.
+    pub overlay: Vec<str>,
+    pub live: Live,
+    /// The WebSocket that the link names, and where QUIC is. None for one that no device gets to.
+    pub url: Option<str>,
+    pub quic: Option<str>,
+    /// The name, when one of both has it.
+    pub called: Option<str>,
+}
+
+/// `host` is what the person says of how devices get here, so then no name is looked for.
+pub fn addresses(mut e: Edge, host: Option<Dialed>, live: Live) -> Addresses needs { phux.Io } fails { phux.Refusal } {
+    let said = e.ask("addresses", phux.values.record([("names", phux.values.flag(host is .None))]))?
+    let overlay = texts(said, "overlay")
+    let magic = phux.values.at(said, "magic_dns")
+    let called: Option<Called> = if phux.values.text(magic, "name") is .Some(name) { .Some(Called { name, addresses: texts(magic, "addresses") }) } else { .None }
+    let url: Option<str> = if host is .Some(h) { .Some(h.url.clone()) } else { endpoint("wss", overlay, called, live.wss) }
+    let quic = endpoint("quic", overlay, called, live.quic)
+    let used: Option<str> = .None
+    if called is .Some(c) {
+        for at in [url.clone(), quic.clone()] { if at is .Some(at) && at.contains("://${c.name}:") { used = .Some(c.name.clone()) } }
+    }
+    Addresses { overlay, live: live.clone(), url, quic, called: used }
+}
+
+/// What a device dials for a listener that is open at `bound`. All addresses are the first private one, and one of this
+/// computer alone is none. A name goes before the address that it stands for, which may change.
+pub fn endpoint(scheme: str, overlay: Vec<str>, called: Option<Called>, bound: Option<str>) -> Option<str> {
+    let (ip, port) = parted(bound?)?
+    if is_own(ip) { return .None }
+    let at = ip.clone()
+    if is_any(ip) { at = overlay[overlay.find_index({ a => a.contains(":") == ip.contains(":") })?].clone() }
+    if called is .Some(c) && c.addresses.contains(at) { return .Some("${scheme}://${c.name}:${port}") }
+    .Some("${scheme}://${if at.contains(":") { "[${at}]" } else { at }}:${port}")
+}
+
+/// The address and the port of a listener, as they are written in one way only.
+pub fn parted(bound: str) -> Option<(str, str)> {
+    let .Ok(a) = try std.sys.SocketAddr.parse(bound) else { return .None }
+    let text = a.text()
+    let end = text.rfind(":") ?? { return .None }
+    .Some((text[..end].trim_bytes({ b => b == '[' || b == ']' }).clone(), text[end + 1..].clone()))
+}
+
+pub fn is_any(ip: str) -> bool { ip == "0.0.0.0" || ip == "::" }
+pub fn is_own(ip: str) -> bool { ip.starts_with("127.") || ip == "::1" }
+
+/// The names that a certificate made for this has to have: the two of the link, and each private address.
+pub fn Addresses.names(a: Addresses) -> Vec<str> {
+    let out: Vec<str> = []
+    if a.url is .Some(url) && name_in(url) is .Some(name) { out.push(name) }
+    if a.quic is .Some(quic) && name_in("wss://${quic["quic://".len()..]}") is .Some(name) && !out.contains(name) { out.push(name) }
+    for ip in a.overlay { if !out.contains(ip) { out.push(ip.clone()) } }
+    out
+}
+
+/// Those that one which is there is asked for. The name from Tailscale only stands for an address, and no phux looks at it.
+pub fn Addresses.checked(a: Addresses) -> Vec<str> { [n.clone() for n in a.names() if a.called != .Some(n.clone())] }
+
+/// Why there can be no link, or none for a camera.
+pub fn Addresses.refusal(a: Addresses, host: Option<Dialed>, qr: bool) -> Option<str> {
+    if host is .Some(_) && a.live.wss is .None {
+        return .Some("--host names the WebSocket endpoint the connect link carries, but the server has no wss listener bound, so the link could not connect; none was minted.\n  restart the server with `--listen HOST:PORT` (`PHUX_WS_ADDR`), or drop --host and --qr to mint a credential for its other listeners")
+    }
+    if !qr || a.url is .Some(_) { return .None }
+    let state = if a.live.wss is .Some(at) { "bound to ${at}, which a device cannot dial" } else { "not bound" }
+    .Some("--qr needs a connect link, and the server's wss listener is ${state}; none was minted.\n  pass --host HOST:PORT naming how the device reaches the server, or bind a reachable wss listener (`--listen`, or an overlay address)")
+}

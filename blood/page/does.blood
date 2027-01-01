@@ -1,0 +1,151 @@
+/// What a page is told, and what its browser tells of it.
+namespace page
+
+pub fn Page.carries(mut t: Page, move order: tile.Order, now: u64) {
+    let films = false
+    for i in 0..t.outlets.len() { if t.outlets[i].hears(order) { films = true } }
+    if films { t.film() }
+    if order is .Watched(_, _) { t.leaves_at = if t.outlets.any({ one => one.is_watched }) { tile.NEVER } else { now + LEAVES_AFTER } }
+    match move order {
+        .Input(given) => if t.hands.takes(given, now, mut t.says) is .Some(act) { t.carry_out(move act, now) },
+        .Size(size) => if size != t.size { t.size = size; t.shrunk = 1; t.fits(); t.film() },
+        .Call(number, call) => t.asked(number, move call, now),
+        .Again => t.tells_status(),
+        .Stop(.Some(within_ms)) => { t.is_asked = true; t.ends_within(within_ms.to_u64() * tile.MS) },
+        .Stop(.None) => { t.is_asked = true; t.says.push(.Kill(now)) },
+        _ => {},
+    }
+}
+
+/// Lays the page out for the size it is shown in.
+pub fn Page.fits(mut t: Page) {
+    let dense = dense(t.size)
+    // Without `scale` the film has only one pixel for each point, whatever the page is told. A `viewport` has them all,
+    // and stays at the top of the page when that is scrolled. The browser takes places in pixels then.
+    t.b.say("Emulation.setDeviceMetricsOverride", o([("width", points(t.size.width, dense)), ("height", points(t.size.height, dense)), ("deviceScaleFactor", "$dense"), ("mobile", "false"), ("scale", "$dense")]))
+    t.b.say("Emulation.setVisibleSize", o([("width", "${t.size.width}"), ("height", "${t.size.height}")]))
+}
+
+priv fn points(pixels: u32, dense: f64) -> str { "${std.f64.max(std.f64.round(pixels.to_f64() / dense), 1.0).to_u32_sat()}" }
+
+pub fn Page.happened(mut t: Page, name: str, about: std.json.Value, now: u64) {
+    // The page and not a frame in it. The two have the same name.
+    let is_whole = text(about, "frameId") == t.target
+    match name {
+        "Page.screencastFrame" => t.filmed(about),
+        "Fetch.requestPaused" => {
+            let is_page = text(about, "resourceType") == "Document" && is_whole
+            if std.mem.take(mut t.shown) is .Some(s) { s.answer(mut t.b, about, is_page); t.shown = .Some(s); t.tells_asked() }
+        },
+        "Network.webSocketCreated" => if std.mem.take(mut t.shown) is .Some(s) { s.wants(text(about, "url")); t.shown = .Some(s); t.tells_asked() },
+        "Target.targetCreated" | "Target.targetInfoChanged" => t.target_is(under(about, "targetInfo")),
+        "Target.targetDestroyed" => if text(about, "targetId") == t.target { t.ends_within(ENDS_WITHIN) },
+        "Runtime.bindingCalled" => if text(about, "name") == TITLE { t.is_called(text(about, "payload")); t.tells_status() },
+        // What a page logs would stay in its memory.
+        "Runtime.consoleAPICalled" => t.b.say("Runtime.releaseObjectGroup", "{\"objectGroup\":\"console\"}"),
+        // It can be started again, at the same address.
+        "Inspector.targetCrashed" => { t.is_broken = true; t.ends_within(ENDS_WITHIN) },
+        "Page.frameStartedLoading" => if is_whole { t.rows = .None; t.busy(true) },
+        "Page.frameStoppedLoading" => if is_whole { t.busy(false) },
+        // Nobody sees what it asks, and until it has an answer the page does nothing.
+        "Page.javascriptDialogOpening" => {
+            let kind = text(about, "type")
+            t.b.say("Page.handleJavaScriptDialog", "{\"accept\":${kind == "alert" || kind == "beforeunload"}}")
+        },
+        _ => {},
+    }
+}
+
+/// What a window of the browser is called and where it is.
+pub fn Page.target_is(mut t: Page, info: std.json.Value) {
+    let url = text(info, "url")
+    if text(info, "targetId") != t.target {
+        // It opened another window, and there is only this one.
+        if text(info, "openerId") != t.target || text(info, "type") != "page" || url.is_empty() || url == EMPTY { return }
+        if is_web(url) { t.b.say("Page.navigate", o([("url", q(url))])) }
+        t.b.say("Target.closeTarget", o([("targetId", under(info, "targetId").encode())]))
+        return
+    }
+    // The empty page that the browser begins with.
+    if t.url.is_empty() && url == EMPTY { return }
+    if t.url != url {
+        // It never goes back to that page.
+        if t.url.is_empty() { t.b.say("Page.resetNavigationHistory", "{}") }
+        t.url = url.clone()
+    }
+    if is_web(url) && !is_here(url) && t.saved != url {
+        t.saved = url.clone()
+        t.says.push(.Keep(wire.Opaque { format: FORMAT, bytes: std.bytes.of_str(o([("url", q(url))])) }))
+    }
+    t.status.note = tile.status_line(if t.shown is .Some(s) { if is_here(url) { s.note() } else { outward(url) } } else { outward(url) })
+    t.is_called(text(info, "title"))
+    t.tells_status()
+}
+
+/// One without a title is called by its address.
+pub fn Page.is_called(mut t: Page, title: str) {
+    let plain = if t.shown is .Some(s) { if is_here(t.url) { s.name.clone() } else { outward(t.url) } } else { outward(t.url) }
+    t.status.title = tile.status_line(if !title.is_empty() && !is_address(title, t.url) { title } else { plain })
+}
+
+pub fn Page.busy(mut t: Page, is_busy: bool) {
+    let activity: wire.Open<wire.Activity> = .Known(if is_busy { .Working } else { .Idle })
+    if t.status.activity == activity { return }
+    t.status.activity = activity
+    t.tells_status()
+}
+
+/// Says what a page without network asked for, if that is new.
+pub fn Page.tells_asked(mut t: Page) {
+    let note = tile.status_line(if t.shown is .Some(s) { s.note() } else { "" })
+    if is_here(t.url) && t.status.note != note { t.status.note = note; t.tells_status() }
+}
+
+pub fn Page.tells_status(mut t: Page) { t.says.push(.Status(t.status.clone())) }
+
+/// Carries out what a person did.
+pub fn Page.carry_out(mut t: Page, move act: terminal.Act, now: u64) {
+    match move act {
+        .Key(e) => { let (method, params) = key(e, on_mac()); t.b.say(method, params) },
+        .Pointer(e) => for (method, params) in t.pointer.did(e, dense(t.size), now) { t.b.say(method, params) },
+        .Paste { bytes, .. } => t.b.say("Input.insertText", o([("text", q(std.text.from_utf8_lossy(bytes.view_of())))])),
+        // It always thinks it has the keyboard.
+        .Focus(_) => {},
+    }
+}
+
+pub fn Page.asked(mut t: Page, number: u64, move call: tile.Call, now: u64) {
+    if call.method == WRITE { t.says.push(.Answer(number, t.written(call.args))); return }
+    let is_alone = if t.shown is .Some(s) { !s.has_network } else { false }
+    if is_alone && call.method == NAVIGATE { t.says.push(.Answer(number, tile.refused("this page is shown without network"))); return }
+    if call.method == FIND {
+        t.leaves_at = tile.NEVER
+        match try Asked.read(call) { .Ok(asked) => t.jobs.push(Job { what: .Find(number, asked) }), .Err(why) => t.says.push(.Answer(number, tile.refused(why.said()))) }
+        return
+    }
+    if call.method == TEXT { t.reads(number, call, now); return }
+    t.jobs.push(Job { what: .Call(number, move call) })
+}
+
+pub fn Page.reads(mut t: Page, number: u64, call: tile.Call, now: u64) {
+    let (up, then) = { let v = tile.fields(call.args, ["up", "then"])?; (tile.count_of(v, "up")?, tile.count_of(v, "then")?) } catch { no => { t.says.push(.Answer(number, tile.refused(no.why))); return } }
+    if t.rows is .Some((_, rows)) {
+        // Whoever reads on wants the text that they began with.
+        if then != 0 { t.says.push(.Answer(number, .Ok(rows.part(up)))); return }
+    }
+    t.jobs.push(Job { what: .Read { asked_at: now, answers: .Some((number, up)), by: if t.rows is .Some(_) { now + READS_WITHIN } else { tile.NEVER } } })
+}
+
+/// Shows other HTML. One that has an address is not to show another's.
+pub fn Page.written(mut t: Page, given: wire.Opaque) -> Result<wire.Opaque, tile.No> {
+    let .Some(s) = t.shown.clone() else { return tile.refused("this page has an address: `navigate` takes it to another") }
+    let html = tile.content(given, [HTML, HTML_ALONE]) catch { no => return tile.refused(no.why) }
+    if s.has_network && html.format == HTML_ALONE { return tile.refused("this page has the network, and that is to have none") }
+    html.format = HTML
+    t.says.push(.Keep(tile.kept(html)))
+    t.saved = ""
+    t.shown = .Some(Shown { html: html.bytes, asked: [], ..s })
+    // What still loads may lose a reload, and this one stays where it was scrolled to.
+    if is_here(t.url) && t.status.activity is .Known(.Idle) { t.b.say("Page.reload", "{}") } else { t.b.say("Page.navigate", o([("url", q(HERE))])) }
+    .Ok(tile.answer("{}"))
+}

@@ -15,7 +15,7 @@ use crate::client::Client;
 use crate::crossing::{Crossing, asks, counts, listens, nothing_is_lost};
 use crate::life::{command, made, session, state};
 use crate::person::configure;
-use crate::server::{Server, runs, serving, until};
+use crate::server::{Server, built, runs, serving, until};
 
 type Tested = Result<(), Box<dyn Error>>;
 
@@ -320,7 +320,7 @@ fn a_program_that_can_not_run_replaces_nothing() -> Tested {
     let bad = [
         "exit 3",
         // It says of itself what it should, and can't go on from anything.
-        "[ -z \"$PHUX_PROBE_BUILD_KIND\" ] || echo dev; [ -z \"$PHUX_PROBE_UPGRADE_BLOB\" ]",
+        "[ -z \"$PHUX_PROBE_BUILD_KIND\" ] || echo local; [ -z \"$PHUX_PROBE_UPGRADE_BLOB\" ]",
     ];
     for (bad, word) in bad.into_iter().zip(["first", "second"]) {
         install(&installed, |at| {
@@ -346,7 +346,7 @@ fn a_program_with_another_engine_gets_pictures() -> Tested {
     shows(&server, &at, "drawn");
     let got = server.home.path().join("got");
     let reads_none = format!(
-        "[ -z \"$PHUX_PROBE_BUILD_KIND\" ] || echo dev; [ -n \"$PHUX_PROBE_UPGRADE_BLOB\" ] || exit 0; \
+        "[ -z \"$PHUX_PROBE_BUILD_KIND\" ] || echo local; [ -n \"$PHUX_PROBE_UPGRADE_BLOB\" ] || exit 0; \
          cat >> '{}'; exit 1",
         got.display(),
     );
@@ -364,6 +364,31 @@ fn a_program_with_another_engine_gets_pictures() -> Tested {
     assert!(picture.contains("drawn") && picture.contains("\"copy\":null"));
     phux(&server, &["send-keys", &at, "still here", "Enter"]);
     shows(&server, &at, "still here\nstill here");
+    Ok(())
+}
+
+/// A new program that can not take over becomes the one before, which an update
+/// keeps in a folder of its own. Nobody is told then that the new one serves.
+#[test]
+fn a_server_that_went_on_with_the_old_program_says_so() -> Tested {
+    let home = tempfile::tempdir()?;
+    let kept = home.path().join(".phux-update-backup");
+    std::fs::create_dir(&kept)?;
+    let kept = kept.join("phux");
+    install(&kept, |at| std::fs::copy(built("phux"), at).map(|_| ()))?;
+    let server = Server::run_by(home, &kept);
+    let at = with(&server, "work", &["cat"]);
+    let said = phux(&server, &["upgrade"]);
+    assert_eq!(said.code, Some(2), "{said:?}");
+    assert!(said.err.contains("went on with the old one"), "{said:?}");
+    assert!(said.err.contains("nothing was lost"), "{said:?}");
+    let said = phux(&server, &["upgrade", "--json"]);
+    assert_eq!(said.code, Some(2), "{said:?}");
+    let told: serde_json::Value = serde_json::from_str(&said.out)?;
+    assert_eq!(told["result"], "went_back", "{told}");
+    assert!(told["detail"].is_string() && told["version"].is_string());
+    phux(&server, &["send-keys", &at, "still here", "Enter"]).ok();
+    shows(&server, &at, "still here");
     Ok(())
 }
 

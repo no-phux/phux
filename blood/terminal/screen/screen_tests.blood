@@ -47,6 +47,13 @@ test "a program hears of other colours if it wants to" {
     assert(std.text.from_utf8_lossy(s.answers.view_of()).ends_with("\x1b[?997;2n\x1b[?997;1n"))
 }
 
+test "a program hears which colours are there when it asks" {
+    let s = small_screen(80, 24)
+    s.set_colors(engine.Rgb { r: 0, g: 0, b: 0 }, engine.Rgb { r: 0xEE, g: 0xEE, b: 0xEE })
+    s.write(b"\x1b]11;?\x1b\\")
+    std.test.assert_eq("", std.text.from_utf8_lossy(s.answers.view_of()), "\x1b]11;rgb:eeee/eeee/eeee\x1b\\")
+}
+
 test "the word of a program for itself goes on with the next engine" {
     let s = small_screen(80, 24)
     s.write(b"\x1b]7501;state=working:id=a:app=x\x07\x1b]7501;state=blocked:id=a/b\x07\x1b]7501;state=done:id=c\x07\x1b]7501;state=idle:id=a\x07")

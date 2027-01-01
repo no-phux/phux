@@ -1,0 +1,182 @@
+/// The files of what terminals showed: what is written, what goes, and what somebody else may put there.
+namespace phuxd
+
+priv fn kept_by(n: u32, excluded: [str]) -> Rules { Rules { now: config.Config { restore: config.RestoreConfig { scrollback: n, scrollback_exclude: excluded.to_vec(), ..config.RestoreConfig {} }, ..config.Config {} } } }
+
+priv const ONE: wire.BlockKey = wire.BlockKey { hi: 1, lo: 2 }
+
+test "an open folder is closed, what is no file of a block goes, and with none wanted everything" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = std.test.TempDir.new()?
+        defer { dir.close_quiet() }
+        let b = new_bench()?
+        let one = b.block(b.session("work")?)?
+        let (at, notes): (str, Vec<str>) = ("${dir.path()}/scrollback", [])
+        assert Lines.open(kept_by(0, []), dir.path(), b.h.m, { _ => .None }, mut notes) is .None && !(std.sys.Fs.exists(at) ?? true)
+        std.sys.Fs.create_dir_mode(at, 0o755)?
+        std.sys.Fs.write("$at/${one.text()}", b"was here\n")?
+        std.sys.Fs.write("$at/half.tmp", b"secret")?
+        let .Some(l) = Lines.open(kept_by(5, []), dir.path(), b.h.m, { _ => .None }, mut notes) else { assert false; return }
+        assert l.known == [one] && std.sys.Fs.list(at)?.len() == 1 && std.sys.Fs.lstat(at)?.mode & 0o777 == 0o700
+        assert l.seed(one, 2).starts_with("was here\x1b[0m\r\n\x1b[2m-- before the restart, 20")
+        // Nobody knows what the person wants: it stays.
+        assert Lines.open(Rules { is_unknown: true, ..kept_by(0, []) }, dir.path(), b.h.m, { _ => .None }, mut notes) is .None && (std.sys.Fs.exists(at) ?? false)
+        assert Lines.open(kept_by(0, []), dir.path(), b.h.m, { _ => .None }, mut notes) is .None && !(std.sys.Fs.exists(at) ?? true) && notes.is_empty()
+    }
+}
+
+test "a file is the owner's alone, and a link in its place is not read" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = std.test.TempDir.new()?
+        defer { dir.close_quiet() }
+        let b = new_bench()?
+        let one = b.block(b.session("work")?)?
+        let notes: Vec<str> = []
+        let .Some(l) = Lines.open(kept_by(5, []), dir.path(), b.h.m, { _ => .None }, mut notes) else { assert false; return }
+        l.known.push(one)
+        let text = std.bytes.Bytes.new()
+        text.push_str("one\x1b]0;x\x07\r\ntwo\r\n")
+        let file = l.file(one, .Some(move text))
+        let path = file.path.clone()
+        (move file).write()?
+        assert std.sys.Fs.read_text(path)? == "one\ntwo" && std.sys.Fs.lstat(path)?.mode & 0o777 == 0o600
+        std.sys.Fs.rename(path, "${dir.path()}/other")?
+        std.os.symlink("${dir.path()}/other", path)?
+        assert l.seed(one, 2) == ""
+        l.file(one, .None).write()?
+        assert !(std.sys.Fs.exists(path) ?? true)
+    }
+}
+
+test "output is kept once it is quiet, and a flood every ten seconds" {
+    let o = Owed {}
+    assert o.until() is .None
+    o.at_once()
+    assert o.until() is .None
+    o.touch(5)
+    assert o.until() == Option.Some(5 + QUIET_NS)
+    o.touch(9 * QUIET_NS)
+    assert o.until() == Option.Some(5 + FLOODS_NS)
+    o.at_once()
+    assert o.until() is .Some(t) && t <= FLOODS_NS
+}
+
+priv fn runs(program: str) -> wire.Opaque { wire.Opaque { format: terminal.OPTIONS, bytes: std.bytes.of_str(terminal.options_of(terminal.Launch { argv: ["/bin/$program"] })) } }
+
+test "a session, a block and a program that the person named are never kept" {
+    let b = new_bench()?
+    let (work, secrets) = (b.session("work")?, b.session("secrets")?)
+    let (open, hidden) = (b.block(work)?, b.block(secrets)?)
+    let l = Lines { dir: "/", most: 5, excluded: ["secrets", "cat", "named"].to_vec(), known: [] }
+    // Nobody knows what it runs: nothing new is kept, and what was stays.
+    assert !l.is_open(open) && !l.is_barred(b.h.m, open) && l.is_barred(b.h.m, hidden) && l.is_barred(b.h.m, ONE)
+    l.runs(open, runs("sh"))
+    assert l.is_open(open) && !l.is_barred(b.h.m, open)
+    l.runs(open, runs("cat"))
+    assert !l.is_open(open) && l.is_barred(b.h.m, open)
+    l.runs(open, runs("sh"))
+    let .Some(row) = b.h.m.blocks.get_cloned(open) else { assert false; return }
+    row.name = .Some("named")
+    let _ = b.h.m.blocks.insert(open, row)
+    assert l.is_barred(b.h.m, open)
+    l.excluded = []
+    assert l.is_open(open) && !l.is_barred(b.h.m, open) && l.is_barred(b.h.m, ONE)
+}
+
+test "what was kept of a program goes before anything shows it, once the person excludes it" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = std.test.TempDir.new()?
+        defer { dir.close_quiet() }
+        let b = new_bench()?
+        let work = b.session("work")?
+        let (cat, sh, unread) = (b.block(work)?, b.block(work)?, b.block(work)?)
+        let (at, notes): (str, Vec<str>) = ("${dir.path()}/scrollback", [])
+        std.sys.Fs.create_dir_mode(at, 0o700)?
+        for key in [cat, sh, unread] { std.sys.Fs.write("$at/${key.text()}", b"was here\n")? }
+                let .Some(l) = Lines.open(kept_by(5, ["cat"]), dir.path(), b.h.m, { key => if key == cat { .Some(runs("cat")) } else if key == sh { .Some(runs("sh")) } else { .None } }, mut notes) else { assert false; return }
+        assert l.seed(cat, 2) == "" && l.seed(sh, 2).starts_with("was here") && l.seed(unread, 2) == "" && notes.is_empty()
+        assert !(std.sys.Fs.exists("$at/${cat.text()}") ?? true) && (std.sys.Fs.exists("$at/${unread.text()}") ?? false)
+    }
+}
+
+test "while the disk stands still one text waits for each terminal, and a deletion takes its place" {
+    provide { std.sys.Host, std.os.Libc, std.tasks.PoolTasks, machine.OneList } {
+        let dir = std.test.TempDir.new()?
+        defer { dir.close_quiet() }
+        let b = new_bench()?
+        let work = b.session("work")?
+        let (one, two) = (b.block(work)?, b.block(work)?)
+        let notes: Vec<str> = []
+        let .Some(l) = Lines.open(kept_by(5, []), dir.path(), b.h.m, { _ => .None }, mut notes) else { assert false; return }
+        let files = Files.new()
+        for n in 0..100 {
+            for key in [one, two] { files.keep_lines([l.file(key, .Some(std.bytes.Bytes.from_vec(std.bytes.of_str("round $n"))))]) }
+        }
+        assert files.lines.with({ waits => waits.len() }) == 2 && files.writing.load(.Acquire) == 2
+        files.keep_lines([l.file(two, .None)])
+        files.finish()
+        files.writes_lines()
+        assert files.writing.load(.Acquire) == 0
+        assert (std.sys.Fs.read_text(l.file(one, .None).path) ?? "") == "round 99" && !(std.sys.Fs.exists(l.file(two, .None).path) ?? true)
+        files.release()
+    }
+}
+
+test "a file that can't be written is told of once, until it can be" {
+    provide { std.sys.Host, std.os.Libc, std.tasks.PoolTasks, machine.OneList } {
+        let dir = std.test.TempDir.new()?
+        defer { dir.close_quiet() }
+        let files = Files.new()
+        let (block, path) = ("${dir.path()}/in", "${dir.path()}/in/one")
+        scope {
+            let writes = fork { files.writes_lines() }
+            for is_there in [false, false, true, false, false] {
+                if is_there { std.sys.Fs.create_dir_mode(block, 0o700) ?? {} } else { std.os.remove_all(block) ?? {} }
+                files.keep_lines([LinesFile { path: path.clone(), most: 5, text: .Some(std.bytes.Bytes.from_vec(b"text".to_vec())) }])
+                assert files.wrote(5_000_000_000)
+            }
+            files.finish()
+            writes.join()
+        }
+        let told: u64 = 0
+        while files.take() is .Some(one) { if one is .Note(_) { told += 1 } }
+        assert told == 2
+        files.release()
+    }
+}
+
+priv fn shown(mut s: Shells, n: u64) -> str {
+    let .Some(all) = s.ts.state(n, 100, false) else { return "" }
+    std.text.join(all.above.lines, "|")
+}
+
+test "a run shows what was before the restart, and nothing of it if it begins as it was made" {
+    provide { std.sys.Host, std.os.Libc, terminal.Sys, Bsd } {
+        let dir = std.test.TempDir.new()?
+        defer { dir.close_quiet() }
+        let b = new_bench()?
+        let (one, notes): (wire.BlockKey, Vec<str>) = (b.block(b.session("work")?)?, [])
+        let path = "${dir.path()}/scrollback/${one.text()}"
+        std.sys.Fs.create_dir_mode("${dir.path()}/scrollback", 0o700)?
+        std.sys.Fs.write(path, b"was here")?
+        with_shells({ s =>
+            s.lines = Lines.open(kept_by(50, []), dir.path(), b.h.m, { _ => .None }, mut notes)
+            for as_made in [false, true] {
+                s.start(creator.Start { generation: wire.CreatorGeneration { n: 1 }, block: one, run: wire.RunId { n: 1 }, flavor: wire.FlavorName.new("terminal") ?? { return }, options: runs("cat") }, .None, 0, as_made)
+                assert s.all.len() > 0 && shown(mut s, s.all[s.all.len() - 1].n).contains("was here") == !as_made
+            }
+            // It is kept once it is quiet, and then no more until something comes.
+            s.all.truncate(1)
+            s.clock.ns = 3 * QUIET_NS
+            assert s.keeps_lines(b.h.m, 0).len() == 1 && s.all[0].owed.since is .None && s.keeps_lines(b.h.m, 0).is_empty()
+            // What is not to be kept any more goes, though no output comes.
+            assert s.lines_until() is .None
+            let _ = b.h.m.blocks.remove(one)
+            assert s.keeps_lines(b.h.m, 1).is_empty() && s.lines_until() == Option.Some(3 * QUIET_NS + SWEEP_NS)
+            s.clock.ns += SWEEP_NS
+            let goes = s.keeps_lines(b.h.m, 1)
+            assert goes.len() == 1 && goes[0].text is .None && s.lines_until() is .None
+            assert s.keeps_lines(b.h.m, 1).is_empty()
+        })?
+    }
+}

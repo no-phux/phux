@@ -56,6 +56,7 @@ const ROUTES: Record<string, Surface[]> = {
   ".github/{actionlint.yaml,dependabot.yml}": [],
   // Commit-message policy is enforced by commitlint, not product builds.
   "commitlint.config.mjs": [],
+  ".github/again.sh": [],
   ".github/cockpit-history-tip": [],
   // Issue forms are GitHub metadata, not a product input.
   ".github/ISSUE_TEMPLATE/**": [],

@@ -8,6 +8,7 @@ mod records;
 mod serve;
 mod stand_in;
 
+use std::cell::Cell;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -62,6 +63,10 @@ pub struct Welcome {
     pub protocol: Version,
     /// The program's version, to show.
     pub version: String,
+    /// How many [`ask::Input`]s that are typing came on the connection before.
+    /// Nothing more of them is taken, so what is left of them is lost.
+    /// `None`: there was none, or the server can't tell.
+    pub typed: Option<u64>,
     /// Whether a 1.x server also runs there, with what was started in it. The
     /// client of 1.x reaches it as it always did.
     pub old_too: bool,
@@ -217,6 +222,7 @@ impl Computer {
             target,
             name: name.to_owned(),
             tries,
+            before: Cell::default(),
         };
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()

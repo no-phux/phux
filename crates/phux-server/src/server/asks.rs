@@ -26,7 +26,7 @@ use super::rights::{NEEDS_APPROVAL, On};
 use super::same;
 use super::shown::Drawn;
 use super::sizes::fits;
-use super::views::{Had, Pace, State, UP_BYTES, View};
+use super::views::{Had, MOST_VIEWS, Pace, State, UP_BYTES, View};
 use crate::edge::{Moment, No};
 use crate::state::now_stamp;
 
@@ -325,6 +325,10 @@ impl Server {
             return Ok(());
         };
         let block = self.seen_block(one, ask.block)?;
+        if !self.views.has_room(client) {
+            let why = format!("this client has {MOST_VIEWS} views already");
+            return Err(No::new(ErrorCode::ResourceExhausted, "busy", why));
+        }
         let key = block.key;
         let run = block.run.as_ref().map(|run| (run.id, run.state));
         let away = || self.nothing_of(key);
