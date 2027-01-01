@@ -1,0 +1,138 @@
+/// What a later build might add, at every place in every record. The Rust side recorded what becomes of it there:
+/// kept, or refused in so many words, and never lost in silence.
+namespace wire
+
+priv const LATER: str = "{\"deep\":[1,{\"thing\":null,\"part\":0.1}]}"
+
+/// Something that is put in a record.
+priv enum Addition { Field, Value(str) }
+
+/// The JSON of `n` with `change` at `path`, such as `/home/0`.
+priv fn changed(n: std.json.DocNode, path: str, change: Addition) -> str {
+    let raw = raw_of(n).text
+    if path.is_empty() {
+        return match change {
+            .Value(text) => text.clone(),
+            .Field => "${raw[0..raw.len() - 1]}${if n.len() == 0 { "" } else { "," }}\"a_later_field\":$LATER}",
+        }
+    }
+    let rest = path[1..path.len()]
+    let end = rest.find("/") ?? rest.len()
+    let (step, below) = (rest[0..end].clone(), rest[end..rest.len()].clone())
+    let parts: Vec<str> = []
+    if n.is_array() {
+        let items = n.elems()
+        while items.next(n) is .Some(item) {
+            let is_it = "${parts.len()}" == step
+            parts.push(if is_it { changed(item, below, change) } else { raw_of(item).text() })
+        }
+        return "[${std.text.join(parts, ",")}]"
+    }
+    let fields = n.fields()
+    while fields.next(n) is .Some(f) {
+        let value = if f.key_eq(step) { changed(f.value, below, change) } else { raw_of(f.value).text() }
+        parts.push("${std.json.encode(f.key_str())}:$value")
+    }
+    "{${std.text.join(parts, ",")}}"
+}
+
+/// Whether `now` says all that `was` says. `is_all` allows nothing more.
+priv fn says(now: std.json.DocNode, was: std.json.DocNode, is_all: bool) -> bool {
+    if was.is_object() {
+        if !now.is_object() || (is_all && now.len() != was.len()) { return false }
+        let fields = was.fields()
+        while fields.next(was) is .Some(f) {
+            let .Some(value) = now.get(f.key_str()) else { return false }
+            if !says(value, f.value, is_all) { return false }
+        }
+        return true
+    }
+    if was.is_array() {
+        if !now.is_array() || now.len() != was.len() { return false }
+        for i in 0..was.len() {
+            let (.Some(one), .Some(other)) = (now.at(i), was.at(i)) else { return false }
+            if !says(one, other, is_all) { return false }
+        }
+        return true
+    }
+    if was.as_str() is .Some(text) { return now.as_str() == .Some(text) }
+    raw_of(now) == raw_of(was)
+}
+
+priv fn covers(now: [u8], was: [u8]) -> bool fails { Fault } {
+    let (new, old) = (checked_doc(now, "the new")?, checked_doc(was, "the old")?)
+    says(new.root(), old.root(), false)
+}
+
+/// What is written of the record `text` after the field `id` of `holder` had it. Some are passed on unread, and some
+/// are in no message: these are read alone.
+priv fn rewritten(name: str, holder: Sample, id: u64, text: str) -> Result<str, Fault> fails { Wrong } {
+    let bytes = std.bytes.of_str(text)
+    match name {
+        "SessionView" => return try through<SessionView>(bytes),
+        "Declaration" => return try through<Declaration>(bytes),
+        "Tell" => return try through<Tell>(bytes),
+        "TellResult" => return try through<TellResult>(bytes),
+        _ => {},
+    }
+    let back = match again(holder.is_up, holder.with(id, bytes))? {
+        .Ok(back) => move back,
+        .Err(u) => return .Err(u.fault.clone()),
+    }
+    let fields = fields_of(back[5..back.len()], name) ?? { fail Wrong { why: "it is written and is no message" } }
+    .Ok(std.text.from_utf8_lossy(back[5 + fields.from[id]..5 + fields.to[id]]))
+}
+
+priv fn through<T: Record + Part>(bytes: [u8]) -> str fails { Fault } { std.text.from_utf8_lossy(to_json(from_json<T>(bytes)?)?) }
+
+/// The first message with a record called `name`, and the id of its field. Id 0 when there is none.
+priv fn holder(all: Vec<Sample>, name: str) -> (Sample, u64) {
+    for one in all {
+        for (id, ty) in one.types { if ty == name && one.fields.any({ f => f.0 == id }) { return (one.clone(), id) } }
+    }
+    (all[0].clone(), 0)
+}
+
+/// `k` when the record is kept whole, `r` when it is refused as new, `d` as damage, `l` when something is lost.
+priv fn outcome(name: str, holder: Sample, id: u64, text: str) -> str fails { Wrong } {
+    match rewritten(name, holder, id, text)? {
+        .Ok(back) => {
+            let now = checked_doc(std.bytes.of_str(back), "it") ?? { return "d" }
+            let was = checked_doc(std.bytes.of_str(text), "it") ?? { return "d" }
+            if says(now.root(), was.root(), true) { "k" } else { "l" }
+        },
+        .Err(fault) => if fault.is_unknown() { "r" } else { "d" },
+    }
+}
+
+test "every record is written as the Rust writes it, and what a later build adds ends as it does there" {
+    let (all, text) = provide { std.sys.Host } { (samples()?, repo_text("$TESTS/records.txt")?) }
+    let wrong = ""
+    let (name, record) = ("", "")
+    let it = (all[0].clone(), 0u64)
+    let (records, places): (u64, u64) = (0, 0)
+    for line in text.split("\n") {
+        if line.is_empty() { continue }
+        if !line.starts_with("  ") { name = line.clone(); it = holder(all, name); continue }
+        if !line.starts_with("    ") {
+            record = line[2..line.len()].clone()
+            records += 1
+            match rewritten(name, it.0, it.1, record)? {
+                .Ok(back) => if back != record { wrong.push("$name is now $back\n") },
+                .Err(fault) => wrong.push("$name: ${fault.text()}\n$record\n"),
+            }
+            continue
+        }
+        places += 1
+        let rest = line[4..line.len()]
+        let at = rest.find(" ") ?? { fail Wrong { why: "a place is `outcomes path`" } }
+        let (want, path) = (rest[0..at].clone(), rest[at + 1..rest.len()].clone())
+        let doc = checked_doc(std.bytes.of_str(record), name)?
+        let changes: Vec<Addition> = if want.len() == 1 { [.Field] } else { [.Value("\"a_later_choice\""), .Value("{\"a_later_choice\":$LATER}")] }
+        let got = ""
+        for change in changes { got.push(outcome(name, it.0, it.1, changed(doc.root(), path, change))?) }
+        if got != want { wrong.push("$name at $path: $got, not $want\n") }
+    }
+    assert records > 100 && places > 1000
+    std.test.assert_eq(wrong, wrong.is_empty(), true)
+}

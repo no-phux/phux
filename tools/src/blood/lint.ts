@@ -57,8 +57,8 @@ const ALONE = ["blood/dev", "blood/model", "plugins/claude-talk"].map((from): Pl
 });
 /** These are built where they are, in one workspace, and lie in it as they do in the repository. */
 const SERVER = join(ROOT, "blood");
-for (const under of ["blood/engine", "blood/tui"])
-  ALONE.push({ cwd: SERVER, root: SERVER, from: "blood", under });
+const MEMBERS = ["engine", "machine", "tui", "wire", "words"].map((name) => `blood/${name}`);
+for (const under of MEMBERS) ALONE.push({ cwd: SERVER, root: SERVER, from: "blood", under });
 /** It is compiled with the speech engine of Hex, in a workspace of its own. */
 const VOICE: Place = {
   cwd: join(VOICE_WORK, "voice"),
@@ -73,7 +73,7 @@ const holds = ({ from, under = from }: Place, file: string) => file.startsWith(`
 /** Whether a path from the root of the repository is Blood code that is linted. */
 export function isOurs(file: string): boolean {
   if (
-    !/^(?:blood\/(?:client|desktop|dev|engine|model|phone|tui|voice|web)|plugins\/claude-talk)\/.*\.blood$/.test(
+    !/^(?:blood\/(?:client|desktop|dev|engine|machine|model|phone|tui|voice|web|wire|words)|plugins\/claude-talk)\/.*\.blood$/.test(
       file,
     )
   )

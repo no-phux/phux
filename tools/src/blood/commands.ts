@@ -35,6 +35,7 @@ import { sizeCheck } from "./size.ts";
 import { packedCheck } from "./packed.ts";
 import { allCheck, upgradesCheck } from "./upgrades.ts";
 import { check } from "./run.ts";
+import { wire } from "./wire.ts";
 
 export const commands: Record<string, Command> = {
   desk: {
@@ -79,6 +80,15 @@ export const commands: Record<string, Command> = {
       if (args[0] === "--written") return lintWritten(args[1] ?? hookFile(await Bun.stdin.text()));
       if (args[0] === "--warm") return warmFor(required(args[1], "FILE"));
       return args.length > 0 ? lintGiven(args) : lint();
+    },
+  },
+  "blood-wire": {
+    summary: "Write protocol 2 in Blood (blood/wire/made) from docs/spec/wire-schema-2.json",
+    usage: "[--check]",
+    help: "--check writes nothing, and fails when the files are not what the schema gives.",
+    run(args) {
+      const options = { check: { type: "boolean", default: false } } as const;
+      return wire(parseArgs({ args, options }).values.check);
     },
   },
   "desk-patches": {

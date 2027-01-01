@@ -1,0 +1,249 @@
+/// Checkouts, with the real Git.
+namespace machine
+
+priv bundle Real = { std.sys.Env, std.sys.Fs, std.sys.Process, std.os.Libc, Helpers }
+
+/// A new checkout in a folder that is only for this test.
+priv fn repo(dir: std.r#test.TempDir) -> Checkout needs { Real } fails { Trouble, std.sys.IoError } {
+    let at = std.sys.Fs.resolve(dir.path())?
+    for args in ["init -q -b main", "config user.email test@example.com", "config user.name Test", "config commit.gpgsign false", "config core.hooksPath /dev/null"] { let _ = says(at, words(args))? }
+    Checkout { root: at, around: Around.here("") }
+}
+
+priv fn says_ok(program: str, args: [str]) needs { std.sys.Process } { let c = std.sys.command(program); c.args = args.to_vec(); assert (std.sys.run_bytes(c, 10) ?? { return }).status is .Code { code: 0 } }
+priv fn words(text: str) -> Vec<str> { [one.clone() for one in text.split(" ")] }
+priv fn two(a: str, b: str) -> Vec<str> { [a.clone(), b.clone()] }
+priv fn says(at: str, args: [str]) -> str needs { Real } fails { Trouble } { lossy(Checkout { root: at.clone(), around: Around.here("") }.says(args, MOST_TEXT)?.out) }
+
+priv fn puts(c: Checkout, path: str, text: str) needs { Real } fails { std.sys.IoError } {
+    let at = "${c.root}/$path"
+    std.sys.Fs.make_dir_all(parent_of(at) ?? "/")?
+    std.sys.Fs.write(at, std.bytes.of_str(text))?
+}
+
+priv fn commits(c: Checkout, message: str) needs { Real } fails { Trouble } {
+    let _ = says(c.root, ["add", "-A"])?
+    let _ = says(c.root, ["commit", "-q", "-m", message.clone()])?
+}
+
+priv fn code_of<T>(r: Result<T, Trouble>) -> str { if r is .Err(why) { why.code.clone() } else { "" } }
+priv fn lines_at(s: Status, area: str, path: str) -> (str, Option<u32>, Option<u32>, bool) { let one = s.entries.find({ e => e.area == area && e.path == path }) ?? { return ("", .None, .None, false) }; (one.code.clone(), one.added, one.deleted, one.binary) }
+
+test "a checkout is found from a folder in it, and nowhere else" {
+    provide { std.sys.Host, std.os.Libc, OneList } {
+        let dir = std.r#test.TempDir.new()?
+        defer { dir.close_quiet() }
+        let c = repo(dir)?
+        puts(c, "src/lib.rs", "x\n")?
+        assert Checkout.at("${c.root}/src", c.around)? == c
+        assert code_of(try Checkout.at("${c.root}/missing", c.around)) == "not_found" && code_of(try Checkout.at("${c.root}/.git", c.around)) == "not_a_repository"
+    }
+}
+
+test "the lines of each change are counted, also of new files" {
+    provide { std.sys.Host, std.os.Libc, OneList } {
+        let dir = std.r#test.TempDir.new()?
+        defer { dir.close_quiet() }
+        let c = repo(dir)?
+        puts(c, "a.txt", "1\n2\n3\n")?
+        let _ = says(c.root, ["add", "a.txt"])?
+        let first = c.status()?
+        assert first.head is .None && lines_at(first, "staged", "a.txt") == ("A", .Some(3), .Some(0), false)
+        puts(c, "gone.txt", "bye\n")?
+        commits(c, "base")?
+        puts(c, "a.txt", "1\nTWO\n3\n4\n")?
+        let _ = says(c.root, ["add", "a.txt"])?
+        puts(c, "a.txt", "1\nTWO\n3\n4\n5\n")?
+        std.sys.Fs.remove("${c.root}/gone.txt")?
+        puts(c, "new dir/note.md", "a\nb")?
+        std.sys.Fs.write("${c.root}/blob.bin", [0, 1, 2])?
+        let s = c.status()?
+        assert s.branch == Option.Some("main") && (s.head ?? "").len() == 40 && !s.truncated && s.total == Option.Some(5) && s.root == c.root
+        assert lines_at(s, "staged", "a.txt") == ("M", .Some(2), .Some(1), false) && lines_at(s, "unstaged", "a.txt") == ("M", .Some(1), .Some(0), false)
+        assert lines_at(s, "unstaged", "gone.txt") == ("D", .Some(0), .Some(1), false)
+        assert lines_at(s, "untracked", "new dir/note.md") == ("?", .Some(2), .Some(0), false) && lines_at(s, "untracked", "blob.bin") == ("?", .None, .None, true)
+    }
+}
+
+test "a patch has one file in one area, and a renamed one only what changed in it" {
+    provide { std.sys.Host, std.os.Libc, OneList } {
+        let dir = std.r#test.TempDir.new()?
+        defer { dir.close_quiet() }
+        let c = repo(dir)?
+        let lines = "a\nb\nc\nd\ne\nf\ng\nh\nline 7\nj\nk\nl\n"
+        for (path, text) in [("a.txt", "1\n"), ("b.txt", "b\n"), ("old.txt", lines.clone())] { puts(c, path, text)? }
+        commits(c, "base")?
+        puts(c, "a.txt", "1\nstaged\n")?
+        let _ = says(c.root, ["mv", "old.txt", "new.txt"])?
+        puts(c, "new.txt", std.text.replace(lines, "line 7\n", "seven\n"))?
+        let _ = says(c.root, ["add", "-A"])?
+        puts(c, "a.txt", "1\nstaged\nworking\n")?
+        puts(c, "b.txt", "B\n")?
+        let staged = c.diff("a.txt", "staged")?.text
+        assert staged.contains("+staged") && !staged.contains("+working") && !staged.contains("b.txt")
+        let now = c.diff("a.txt", "unstaged")?.text
+        assert now.contains("+working") && !now.contains("+staged")
+        let renamed = c.diff("new.txt", "staged")?.text
+        assert renamed.contains("rename from old.txt") && renamed.contains("-line 7") && renamed.contains("+seven") && !renamed.contains("+a\n")
+        assert code_of(try c.diff("nope.txt", "untracked")) == "not_found" && code_of(try c.diff("a.txt", "all")) == "invalid_request"
+    }
+}
+
+test "the patch of a new file is the one that Git makes" {
+    provide { std.sys.Host, std.os.Libc, OneList } {
+        let dir = std.r#test.TempDir.new()?
+        defer { dir.close_quiet() }
+        let c = repo(dir)?
+        for (path, text) in [("my file.txt", "one\ntwo"), ("q\"t\tb", "x\n"), ("empty", ""), ("bin/run.sh", "#!/bin/sh\n")] { puts(c, path, text)? }
+        says_ok("chmod", ["755", "${c.root}/bin/run.sh"])
+        std.sys.Fs.write("${c.root}/blob", [7, 0, 1])?
+        std.sys.Fs.symlink("elsewhere", "${c.root}/link")?
+        for path in ["my file.txt", "q\"t\tb", "empty", "bin/run.sh", "blob", "link"] {
+            let args: Vec<str> = ["diff", "--no-index"]
+            args.append_move(DIFF.to_vec())
+            args.append_move(["--", "/dev/null", path.clone()])
+            let git = [line.clone() for line in lossy(c.git(args, MOST_TEXT)?.out).split("\n") if !line.starts_with("index ")]
+            let d = c.diff(path, "untracked")?
+            assert d.text == std.text.join(git, "\n") && d.binary == (path == "blob")
+        }
+    }
+}
+
+test "git gets no variable that says where else to look, and no program of the checkout" {
+    provide { std.sys.Host, std.os.Libc, OneList } {
+        let dir = std.r#test.TempDir.new()?
+        defer { dir.close_quiet() }
+        let c = repo(dir)?
+        c.around.env.push("GIT_DIR=/nowhere")
+        assert c.status()?.branch == Option.Some("main")
+        puts(c, "git", "#!/bin/sh\n")?
+        c.around.env = ["PATH=.::bin"]
+        assert code_of(try c.status()) == "git_unavailable"
+    }
+}
+
+test "no path leads out of a checkout or into what is Git's" {
+    for path in ["", "/etc/passwd", "../x", "a/../../x", "./a", ".git/config", "a/.GIT /x", "GIT~1", ".g\u{200d}it/x", "a\0b"] { assert code_of(try within(path)) == "invalid_path" }
+    for (path, plain) in [("src//main.rs", "src/main.rs"), ("src/./a/", "src/a"), (".gitignore", ".gitignore"), ("a", "a")] { assert within(path)? == plain }
+    provide { std.sys.Host, std.os.Libc, OneList } {
+        let dir = std.r#test.TempDir.new()?
+        defer { dir.close_quiet() }
+        let away = std.r#test.TempDir.new()?
+        defer { away.close_quiet() }
+        let c = repo(dir)?
+        std.sys.Fs.write("${away.path()}/secret", [115])?
+        std.sys.Fs.symlink(away.path(), "${c.root}/link")?
+        std.sys.Fs.symlink("${away.path()}/secret", "${c.root}/file-link")?
+        assert code_of(try c.read("link/secret", 0)) == "invalid_path" && code_of(try c.read("file-link", 0)) == "invalid_path"
+        assert code_of(try c.diff("link/secret", "untracked")) == "invalid_path" && code_of(try c.tree("link")) == "invalid_path"
+        assert !c.diff("file-link", "untracked")?.text.contains("+s\n")
+    }
+}
+
+test "the commits come page by page, and one is shown in full" {
+    provide { std.sys.Host, std.os.Libc, OneList } {
+        let dir = std.r#test.TempDir.new()?
+        defer { dir.close_quiet() }
+        let c = repo(dir)?
+        assert c.log(0, 10, .None)? == Log {}
+        for n in 0..5 { puts(c, if n % 2 == 0 { "even.txt" } else { "odd.txt" }, "$n\n")?; commits(c, "commit $n\n\nWhy.")? }
+        let _ = says(c.root, ["tag", "v1"])?
+        let page = c.log(0, 2, .None)?
+        let head = page.commits[0].clone()
+        assert page.has_more && [one.subject.clone() for one in page.commits] == two("commit 4", "commit 3")
+        assert head.sha.len() == 40 && head.sha.starts_with(head.short_sha) && head.author_name == "Test" && head.time > 0
+        assert head.refs.contains("HEAD -> main") && head.refs.contains("tag: v1")
+        assert !c.log(4, 2, .None)?.has_more && [one.subject.clone() for one in c.log(0, 100, .Some("odd.txt"))?.commits] == two("commit 3", "commit 1")
+        let d = c.show(head.short_sha)?
+        assert d.commit == head && d.message == "commit 4\n\nWhy." && d.diff.contains("-2\n+4") && d.files == [Counted { path: "even.txt", added: .Some(1), deleted: .Some(1) }] && !d.truncated
+        assert code_of(try c.show("deadbeef")) == "not_found" && code_of(try c.show("--all")) == "invalid_request" && code_of(try c.show("HEAD")) == "invalid_request"
+    }
+}
+
+test "the branches of this computer come first, with how far they are" {
+    provide { std.sys.Host, std.os.Libc, OneList } {
+        let dir = std.r#test.TempDir.new()?
+        defer { dir.close_quiet() }
+        let c = repo(dir)?
+        puts(c, "a.txt", "a\n")?
+        commits(c, "base")?
+        let base = says(c.root, ["rev-parse", "HEAD"])?.trim().clone()
+        for args in ["branch feature", "update-ref refs/remotes/origin/main $base", "symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main", "config remote.origin.url /dev/null", "config remote.origin.fetch +refs/heads/*:refs/remotes/origin/*", "branch -q --set-upstream-to=origin/main main"] { let _ = says(c.root, words(args))? }
+        puts(c, "a.txt", "b\n")?
+        commits(c, "more")?
+        let all = c.branches()?
+        assert all.current == Option.Some("main") && all.total == Option.Some(3)
+        assert !all.branches[0].remote && !all.branches[1].remote && all.branches[2].name == "origin/main" && all.branches[2].remote && !all.branches[2].current
+        let main = all.branches.find({ one => one.name == "main" }) ?? Branch { name: "" }
+        assert main.current && main.upstream == Option.Some("origin/main") && main.ahead == Option.Some(1) && main.behind == Option.Some(0)
+    }
+}
+
+test "a folder is listed with what Git leaves out marked, and a file is read" {
+    provide { std.sys.Host, std.os.Libc, OneList } {
+        let dir = std.r#test.TempDir.new()?
+        defer { dir.close_quiet() }
+        let c = repo(dir)?
+        for (path, text) in [(".gitignore", "target/\n*.log\n"), ("src/main.rs", "fn main\n"), ("src/x.log", "l"), ("target/a", "a"), ("b.txt", "é\n")] { puts(c, path, text)? }
+        std.sys.Fs.symlink("b.txt", "${c.root}/link")?
+        let top = c.tree("")?
+        assert [(one.name.clone(), one.kind.clone(), one.ignored) for one in top.entries] == [("src", "directory", false), ("target", "directory", true), (".gitignore", "file", false), ("b.txt", "file", false), ("link", "symlink", false)]
+        assert top.total == Option.Some(5) && top.entries[3].size == Option.Some(3)
+        assert [(one.name.clone(), one.ignored) for one in c.tree("src/")?.entries] == [("main.rs", false), ("x.log", true)]
+        assert c.read("b.txt", 0)?.text == "é\n" && c.read("b.txt", 1)? == Text { path: "b.txt", size: 3, binary: false, truncated: true, text: "" }
+        std.sys.Fs.write("${c.root}/bad", [255, 254, 65])?
+        assert c.read("bad", 0)?.binary && code_of(try c.read("src", 0)) == "not_found"
+    }
+}
+
+test "a stamp changes with each write, and only then" {
+    provide { std.sys.Host, std.os.Libc, OneList } {
+        let dir = std.r#test.TempDir.new()?
+        defer { dir.close_quiet() }
+        let c = repo(dir)?
+        puts(c, "a.txt", "1\n")?
+        let (all, one) = (stamp_of(c.root, .None, c.around), stamp_of(c.root, .Some("a.txt"), c.around))
+        assert stamp_of(c.root, .None, c.around) == all && stamp_of(c.root, .Some("a.txt"), c.around) == one
+        puts(c, "a.txt", "1\n2\n")?
+        assert stamp_of(c.root, .None, c.around) != all && stamp_of(c.root, .Some("a.txt"), c.around) != one
+        assert stamp_of("${c.root}/nowhere", .None, c.around) != all
+    }
+}
+
+test "an answer that is too long is cut to what fits, and says so" {
+    let line = "${std.text.repeat("\u{1}", 1023)}\n"
+    let said = said_answer(.Diff(Diff { path: "a", area: "unstaged", text: std.text.repeat(line, 1024), truncated: false, binary: false }))
+    assert said.bytes.len() <= LONGEST_ANSWER
+    let text = lossy(said.bytes)
+    assert text.starts_with("{\"kind\":\"diff\",\"path\":\"a\"") && text.contains("\"truncated\":true") && text.contains("\\n\",\"truncated\"")
+    assert Answer.Refused(trouble("busy", "no")).json() == "{\"kind\":\"refused\",\"code\":\"busy\",\"message\":\"no\"}"
+}
+
+test "each question has what it needs" {
+    let whole: fn(str) -> bool = { text => (std.json.decode<Wanted>(text) ?? Wanted { op: "" }).is_whole() }
+    assert whole("{\"op\":\"status\"}") && whole("{\"op\":\"diff\",\"path\":\"a\",\"area\":\"staged\"}") && whole("{\"op\":\"wait\"}")
+    assert !whole("{\"op\":\"diff\",\"path\":\"a\"}") && !whole("{\"op\":\"push\"}") && !whole("{\"op\":\"show\"}")
+}
+
+test "what is asked is answered by its kind" {
+    provide { std.sys.Host, std.os.Libc, OneList } {
+        let dir = std.r#test.TempDir.new()?
+        defer { dir.close_quiet() }
+        let c = repo(dir)?
+        puts(c, "a.txt", "a\n")?
+        for (text, kind) in [("{\"op\":\"status\"}", "status"), ("{\"op\":\"diff\",\"path\":\"a.txt\",\"area\":\"untracked\"}", "diff"), ("{\"op\":\"log\",\"skip\":0,\"limit\":5}", "log"), ("{\"op\":\"branches\"}", "branches"), ("{\"op\":\"tree\",\"dir\":\"\"}", "tree"), ("{\"op\":\"read\",\"path\":\"a.txt\",\"max_bytes\":0}", "file"), ("{\"op\":\"show\",\"sha\":\"abcdef\"}", "refused")] {
+            assert answer_of(c.root, std.json.decode<Wanted>(text)?, c.around).json().starts_with("{\"kind\":\"$kind\",")
+        }
+    }
+}
+
+test "what gh says is folded into one list of checks" {
+    let pr = request_of("{\"number\":1678,\"title\":\"docs: compare\",\"state\":\"OPEN\",\"headRefName\":\"docs/compare\",\"baseRefName\":\"main\",\"isDraft\":false,\"reviewDecision\":\"\",\"statusCheckRollup\":[{\"__typename\":\"CheckRun\",\"name\":\"checks\",\"workflowName\":\"ci\",\"status\":\"COMPLETED\",\"conclusion\":\"SUCCESS\",\"detailsUrl\":\"https://x/1\"},{\"name\":\"build\",\"status\":\"IN_PROGRESS\",\"conclusion\":\"\",\"detailsUrl\":\"\"},{\"name\":\"lint\",\"status\":\"COMPLETED\",\"conclusion\":\"TIMED_OUT\"},{\"context\":\"mini\",\"state\":\"PENDING\",\"targetUrl\":\"https://x/2\"},{\"context\":\"deploy\",\"state\":\"ERROR\"}]}")?
+    assert pr.number == 1678 && pr.state == "open" && pr.head_ref == "docs/compare" && pr.review_decision is .None
+    assert [(one.name.clone(), one.state.clone()) for one in pr.checks] == [("checks", "success"), ("build", "pending"), ("lint", "failure"), ("mini", "pending"), ("deploy", "failure")]
+    assert pr.checks[0].workflow == Option.Some("ci") && pr.checks[1].url is .None && pr.checks[3].url == Option.Some("https://x/2")
+    assert why_none("no pull requests found for branch \"x\"", "").code == "no_pull_request"
+    assert why_none("To get started with GitHub CLI, please run:  gh auth login\n", "").code == "gh_unauthenticated"
+    assert why_none("boom\n", "not json") == trouble("gh_failed", "boom")
+    assert why_none("", "{\"data\":null,\"errors\":[{\"message\":\"one\"},{\"message\":\"two\"}]}").message == "one\ntwo"
+}
