@@ -83,9 +83,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-26]
-        exclude:
-          - { os: "${{ needs.plan.result != 'skipped' && needs.plan.outputs.nix != 'true' && 'macos-26' || 'none' }}" }
+        os: [macos-26]
     # Side branches share two of the five Macs, so that main never waits for a queue of theirs.
     concurrency:
       group: ${{ (github.ref == 'refs/heads/main' || matrix.os != 'macos-26') && format('nix-build-{0}-{1}', github.run_id, matrix.os) || 'mac-side-2' }}
@@ -103,4 +101,4 @@ jobs:
           authToken: ${{ github.event_name != 'pull_request' && secrets.CACHIX_AUTH_TOKEN || '' }}
           skipPush: ${{ github.event_name == 'pull_request' }}
           pushFilter: '(-source$|nixpkgs\.tar\.gz$)'
-      - run: nix build -L .#phux
+      - run: nix build -L --option sandbox true .#phux-blood.module

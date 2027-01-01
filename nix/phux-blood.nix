@@ -106,6 +106,12 @@ let
       buildPhase = ''
         runHook preBuild
         mkdir "$out"
+        ls -lL "$BLOOD_CC" || true; ls -l "$(dirname "$BLOOD_CC")" || true
+        "$BLOOD_CC" --version || true
+        "$BLOOD_CC" -dumpmachine || true
+        head -c 64 "$BLOOD_CC" | od -An -tx1 || true
+        env | grep -iE 'clang|blood|sdk|target|path' || true
+        BLOOD_VERIFY=1 ${compiler}/blood build web --target wasm32-unknown-unknown --emit cdylib --release --opt z -o "$TMPDIR/v.wasm" </dev/null || true
         ${compiler}/blood build web --target wasm32-unknown-unknown --emit cdylib --release --opt z \
           -o "$out/phux.wasm" </dev/null
         runHook postBuild
