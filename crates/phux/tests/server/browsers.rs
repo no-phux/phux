@@ -16,14 +16,15 @@ use phux_protocol::wire::frame::ErrorCode;
 use phux_protocol::wire::framing::split_frame;
 use phux_resource::creator::{TELL, TELL_FORMAT, Tell, WhenBusy};
 use serde_json::Value;
-use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _};
 use tokio::net::TcpStream;
+use tokio::runtime::Runtime;
 use tokio_rustls::TlsConnector;
 use tokio_rustls::rustls::pki_types::ServerName;
-use tokio_tungstenite::client_async;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest as _;
-use tokio_tungstenite::tungstenite::http::header::SEC_WEBSOCKET_PROTOCOL;
+use tokio_tungstenite::tungstenite::http::header::{ORIGIN, SEC_WEBSOCKET_PROTOCOL};
+use tokio_tungstenite::{WebSocketStream, client_async};
 
 use crate::client::{Client, rand_bytes, same};
 use crate::guests::{Host, Tested};
@@ -75,6 +76,33 @@ pub fn dials(at: &str, protocols: &str) -> Tested<Client> {
             .await?;
         Ok::<_, Box<dyn Error>>(client_async(request, tls).await?.0)
     })?;
+    carried(runtime, ws)
+}
+
+/// Come as the page of `phux web` does, to its door at `host`.
+pub fn opens(host: &str, token: &str) -> Tested<Client> {
+    let mut request = format!("ws://{host}/ws").into_client_request()?;
+    let headers = request.headers_mut();
+    headers.insert(
+        SEC_WEBSOCKET_PROTOCOL,
+        format!("phux.v1, phux.bearer.{token}").parse()?,
+    );
+    headers.insert(ORIGIN, format!("http://{host}").parse()?);
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    let ws = runtime.block_on(async {
+        let tcp = TcpStream::connect(host).await?;
+        Ok::<_, Box<dyn Error>>(client_async(request, tcp).await?.0)
+    })?;
+    carried(runtime, ws)
+}
+
+/// What `ws` carries, for a client.
+fn carried<S>(runtime: Runtime, ws: WebSocketStream<S>) -> Tested<Client>
+where
+    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+{
     let (ours, theirs) = UnixStream::pair()?;
     theirs.set_nonblocking(true)?;
     std::thread::spawn(move || {

@@ -88,6 +88,11 @@ fn the_browser_of_a_pane_is_that_of_the_person() -> Result<(), Box<dyn std::erro
     let mut other = Client::greets(&here.socket(), hello);
     other.host_view();
     for (n, agrees) in [true, false].into_iter().enumerate() {
+        // What is typed before the shell reads has no line of its own.
+        until("the shell reads", || {
+            let shown = here.phux(&["snapshot", &at]).ok()?.out;
+            shown.trim_end().ends_with('$').then_some(())
+        });
         let typed = format!("\"$BROWSER\" https://acme.example/{n}; echo over-{n}");
         here.does(&["send-keys", &at, &typed, "Enter"])?;
         let asked = client.confirms(key, agrees);
