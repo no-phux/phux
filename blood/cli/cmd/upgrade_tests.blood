@@ -35,7 +35,7 @@ priv fn played(answers: Vec<str>) -> (str, u64, Vec<str>, u64) needs { phux.Io, 
     let root = dir.path()
     for i in 0..answers.len() { std.sys.Fs.write_atomic("${root}/${i}", std.bytes.of_str(answers[i]))? }
     let end = provide { Script(root) } { try asked() }
-    let text: str = match end { .Ok(.Upgrading) => "yes", .Ok(.Refused(why)) => why.clone(), .Ok(.Unexpected(what)) => what.clone(), .Err(_) => "gone" }
+    let text: str = match end { .Ok(.Upgrading) => "yes", .Ok(.WentBack(told)) => told.clone(), .Ok(.Refused(why)) => why.clone(), .Ok(.Unexpected(what)) => what.clone(), .Err(_) => "gone" }
     (text, entries(root, "sent").len(), entries(root, "paused"), entries(root, "said").len())
 }
 
@@ -79,10 +79,10 @@ test "a server is of an installation by its folder, the one from before and its 
 }
 
 test "the words of a server that was asked are those that scripts know" {
-    let all = [(Went.Upgrading, "upgrading"), (.NoServer, "no_server"), (.Skipped, "skipped"), (.Refused("why"), "refused"), (.Failed("why"), "failed"), (.Current, "current"), (.Behind("why"), "behind"), (.Elsewhere(.Some("why")), "other_installation")]
+    let all = [(Went.Upgrading, "upgrading"), (.NoServer, "no_server"), (.Skipped, "skipped"), (.WentBack("why"), "went_back"), (.Refused("why"), "refused"), (.Failed("why"), "failed"), (.Current, "current"), (.Behind("why"), "behind"), (.Elsewhere(.Some("why")), "other_installation")]
     for (one, name) in all {
         assert one.name() == name
-        let has_more = one is .Refused(_) | .Failed(_) | .Behind(_) | .Elsewhere(_)
+        let has_more = one is .Refused(_) | .WentBack(_) | .Failed(_) | .Behind(_) | .Elsewhere(_)
         assert (one.detail() is .Some(_)) == has_more
     }
 }
@@ -106,7 +106,43 @@ test "a server that stopped during the upgrade is not one that never ran" {
         let socket = "${dir.path()}/s"
         let listens = std.os.unix_listen(socket, 4)?
         std.os.close_quiet(move listens)
-        let why: str = match try followed(socket, wire.InstanceId { hi: 1, lo: 1 }) { .Ok(.Unexpected(said)) => said.clone(), _ => "" }
+        let why: str = match try followed(socket, wire.InstanceId { hi: 1, lo: 1 }, log_now("${dir.path()}/log")) { .Ok(.Unexpected(said)) => said.clone(), _ => "" }
         assert why == "upgrade: the server stopped during the upgrade; its `server.log` says why"
     }
+}
+
+test "the program that was put aside is known" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = phux.update.real(dir.path())
+        for v in ["v1", "v2"] { std.sys.Fs.make_dir_all("${root}/Versions/${v}")? }
+        std.sys.Fs.symlink("v2", "${root}/Versions/Current")?
+        for (program, is) in [("bin/.phux-update-backup/phux", true), ("bin/phux", false), ("Versions/v1/phux Server.app/Contents/MacOS/phux", true), ("Versions/v2/phux Server.app/Contents/MacOS/phux", false)] {
+            assert is_put_aside("${root}/${program}", .Some(root.clone())) == is
+        }
+    }
+}
+
+priv fn said_of(why: str) -> str { "phux: error: server: ${CAN_NOT}${why}\n" }
+
+test "the reason is the last one since it was asked" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let path = "${dir.path()}/server.log"
+        phux.update.put_file(path, said_of("long ago"), 0o600)?
+        let log = log_now(path)
+        assert log.why() is .None && log_now("${dir.path()}/none").why() is .None
+        phux.update.put_file(path, "${said_of("long ago")}${said_of("no edge")}more\n", 0o600)?
+        assert log.why() == .Some("no edge")
+        phux.update.put_file(path, "", 0o600)?
+        assert log.why() is .None && told(log.why()).ends_with("went on with the old one: its log says why")
+    }
+}
+
+test "a server says itself why it was not replaced" {
+    assert told_in("\"/mnt/gone does not answer\"") is .Why(.Some(why)) && why == "/mnt/gone does not answer"
+    assert told_in("null") is .Why(.None)
+    assert told_in("") is .Nothing
 }

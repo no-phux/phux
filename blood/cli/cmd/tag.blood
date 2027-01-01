@@ -67,7 +67,7 @@ pub fn run(c: Tag, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refus
         .Add(one) => Ask { action: "add", target: one.target.clone(), add: names(one.tags)?, remove: [] },
         .Rm(one) => Ask { action: "rm", target: one.target.clone(), add: [], remove: names(one.tags)? },
     }
-    let (l, target) = phux.link.of(mut out, ask.target)?
+    let (l, target) = if ask.action == "ls" { phux.link.of_read(mut out, ask.target)? } else { phux.link.of(mut out, ask.target)? }
     let found = l.meant(target)?
     if !ask.add.is_empty() || !ask.remove.is_empty() {
         for one in found { let _ = l.change(.BlockTag(wire.OpBlockTag { block: one.block.block, add: ask.add.clone(), remove: ask.remove.clone() }), [])? }
@@ -75,7 +75,7 @@ pub fn run(c: Tag, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refus
     let rows = read_back(mut l, found)?
     if out.json { out.answer(Tagged { action: ask.action, terminals: rows }); return 0 }
     let t = phux.Table.of(["PANE", "TAGS"])
-    for r in rows { t.row([r.terminal.clone(), std.text.join(r.tags, " ")]) }
+    for i in 0..rows.len() { t.row([found[i].at.text(), std.text.join(rows[i].tags, " ")]) }
     out.table(t)
     0
 }
@@ -87,7 +87,7 @@ priv fn read_back(mut l: phux.link.Link, found: Vec<phux.link.Found>) -> Vec<Row
         if !sessions.any({ s => s.session.key == one.session }) { sessions.push(l.session(one.session)?) }
         let tags: Vec<str> = []
         for s in sessions { for b in s.blocks { if b.block.key == one.block.block { tags = [t.text() for t in b.block.tags] } } }
-        rows.push(Row { terminal: one.at.text(), tags })
+        rows.push(Row { terminal: one.at.there(), tags })
     }
     rows
 }

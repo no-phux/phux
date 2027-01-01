@@ -24,11 +24,11 @@ pub fn run(c: SwapPane, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.
     let (l, a, b) = phux.link.of_both(mut out, c.first, c.second)?
     let first = l.block(a)?
     let second = l.block(b)?
-    let said = phux.layout.placed("swap-pane", first)
+    let said = phux.layout.placed("swap-pane")
     said.first_terminal_id = phux.layout.number(first)
     said.first_block = phux.layout.key(first)
     said.second_terminal_id = phux.layout.number(second)
     said.second_block = phux.layout.key(second)
     let op = wire.Op.Swap(wire.OpSwap { a: first.block.block, b: second.block.block })
-    phux.layout.done(mut l, op, second, said, "swapped ${first.at.text()} and ${second.at.text()}", mut out)?
+    phux.layout.done(mut l, op, second, said, "swapped ${first.at.there()} and ${second.at.there()}", mut out)?
 }

@@ -154,8 +154,10 @@ fn signatures_are_in_the_audit_log() {
     let said = phux(&server, &["audit", "tail", "--json"]);
     assert_eq!(said.code, Some(0), "{said:?}");
     let records = said.out.lines().map(serde_json::from_str);
-    // The answer to a request is a call too, and in there as such.
-    let is_of_keys = |it: &serde_json::Value| it["kind"] != "command";
+    // The answer to a request is a call too, and in there as such. When a minute
+    // ends meanwhile, what was only read in it is summed up.
+    let others = ["command", "command.summary"];
+    let is_of_keys = |it: &serde_json::Value| !others.iter().any(|other| it["kind"] == *other);
     let records = records.map(Result::unwrap).filter(is_of_keys);
     let records: Vec<serde_json::Value> = records.collect();
     let told: Vec<_> = records

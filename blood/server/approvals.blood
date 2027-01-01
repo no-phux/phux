@@ -84,6 +84,8 @@ priv fn Host.has_place(h: Host, client: u32, ask: wire.FromClient, head: Head) f
 
 /// Keeps what a client asked until the owner decided. It hears nothing before that.
 pub fn Host.hold(mut h: Host, i: u64, ask: wire.FromClient, runs: Option<Reading>) fails { edge.No } {
+    // Nobody knows how long it may wait, nor whether the owner wants to be asked.
+    if h.rules.why_not() is .Some(why) { fail denied("needs_approval", why) }
     let (client, head) = (h.clients[i].id, head_of(ask))
     h.has_place(client, ask, head)?
     let would = h.would_as_approved(i, ask, runs)?

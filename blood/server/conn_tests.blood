@@ -96,7 +96,7 @@ test "another major version hears what to do, and who says no hello hears nothin
     }
 }
 
-test "a flood is heard in turns, and not while its answers wait" {
+test "a flood is heard in turns, also from one that does not read its answers" {
     provide { std.sys.Host, std.os.Libc } {
         let host = bare_host()?
         let sent = hello("one", 2)?
@@ -108,8 +108,8 @@ test "a flood is heard in turns, and not while its answers wait" {
         c.hear(mut host, NOW)
         assert c.tx.len() > few
         c.tx.resize(BEHIND + 1, 0)
-        assert !c.has_more()
-        assert c.wants() == .Write
+        // It may be stuck with what it sends, and then reads nothing before that is taken.
+        assert c.has_more() && c.wants() == .Both
     }
 }
 

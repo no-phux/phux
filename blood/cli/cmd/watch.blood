@@ -83,7 +83,7 @@ pub struct Watching {
 
 /// Finds what TARGET is, or with `all` follows everything.
 pub fn begin(target: Option<str>, all: bool, until: Vec<str>, timeout: Option<phux.Seconds>, mut out: phux.Out) -> Watching needs { phux.Io } fails { phux.Refusal } {
-    let (l, rest) = if target is .Some(typed) { phux.link.of(mut out, typed)? } else { (phux.link.here(mut out, false)?, "") }
+    let (l, rest) = if target is .Some(typed) { phux.link.of_read(mut out, typed)? } else { (phux.link.here(mut out, false)?, "") }
     let of: Option<phux.link.Found> = if all { .None } else { .Some(l.block_to_read(if target is .Some(_) { .Some(rest) } else { .None }, mut out)?) }
     check(mut l, until, of)?
     let end: Option<u64> = if timeout is .Some(t) { .Some(std.sys.Clock.now() + std.num.max(t.up() * phux.SECOND, FIRST)) } else { .None }

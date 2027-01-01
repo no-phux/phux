@@ -5,12 +5,12 @@ namespace phux.later
 /// - `pair` alone, `pair rotate` and `pair confirm` ask for `allow-pairing` before anything else, and `relay` for
 ///   `allow-relay`. Exit 2, code `permission_denied`, the words of `MachinePolicy::refusal` in crates/phux-config, with
 ///   its `REMEDY`. A policy that can't be trusted, or that needs a newer phux, locks all of it.
-/// - `forward`, `--remote` and every other way out ask `MachinePolicy::transport`.
+/// - `forward` and every other way out ask `MachinePolicy::transport`. `phux-edge` does so for `--remote` and `box/@1`.
 ///
 /// The same as `rust` in tools/src/blood/cli-judge.toml, without those that only phux itself runs.
-pub const NAMES: [str; 25] = [
-    "agent stats", "agent usage", "attach", "bootstrap", "claim", "cp", "detach", "download", "forward", "host", "lua do",
-    "lua script", "lua serve", "mail", "migrate", "mission", "omarchy", "pair", "policy", "preview-upgrade", "relay", "share", "upload", "web",
+pub const NAMES: [str; 22] = [
+    "agent stats", "agent usage", "attach", "bootstrap", "claim", "cp", "detach", "download", "forward", "host",
+    "mail", "migrate", "mission", "omarchy", "pair", "policy", "preview-upgrade", "relay", "share", "upload", "web",
     "workload",
 ]
 

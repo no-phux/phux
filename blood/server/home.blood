@@ -28,11 +28,16 @@ pub fn new_rows(at: wire.Stamp) -> store.Rows needs { std.sys.Random } fails { s
     state.Model.new(wire.HostKey { hi: random()?, lo: random()? }, wire.SessionKey { hi: random()?, lo: random()? }, at).rows()
 }
 
-/// The store of this socket's server and the host in it.
-pub fn open(socket: str, held: Option<i32>) -> (store.Store, Host) needs { store.Io, std.sys.Fs, std.os.Libc, std.sys.Env, std.sys.Process, std.sys.Random, std.sys.Clock } fails { Refused } {
+/// The store of this socket's server.
+pub fn store_at(socket: str) -> str needs { std.sys.Fs, std.os.Libc, std.sys.Env, std.sys.Process } fails { Refused } { prepare(place.store(socket))? }
+
+/// The store at `path` and the host in it. `held` is its lock, if that is open already. If it is a copy, `of` is the store
+/// that an error is about.
+pub fn open_at(path: str, held: Option<i32>, of: str = "") -> (store.Store, Host) needs { store.Io, std.os.Libc, std.sys.Env, std.sys.Random, std.sys.Clock } fails { Refused } {
     let at = wall()
-    let path = prepare(place.store(socket))?
-    let (kept, read) = open_or_make(path, held, at)?
+    let (kept, read) = open_or_make(path, held, at, of)?
+    let named = try names_of_today(mut kept, mut read, held is .Some(_), at)
+    if named is .Err(why) { kept.close(); fail refused(why.text()) }
     let host = try {
         let server = wire.InstanceId { hi: random()?, lo: random()? }
         let seed: [u8; 32] = [0; 32]
@@ -51,12 +56,12 @@ pub fn open(socket: str, held: Option<i32>) -> (store.Store, Host) needs { store
     }
 }
 
-priv fn open_or_make(path: str, held: Option<i32>, at: wire.Stamp) -> (store.Store, store.Read) needs { store.Io, std.sys.Random } fails { Refused } {
+priv fn open_or_make(path: str, held: Option<i32>, at: wire.Stamp, of: str) -> (store.Store, store.Read) needs { store.Io, std.sys.Random } fails { Refused } {
     let found = match held { .Some(fd) => try store.Store.go_on(path, std.os.from_raw(fd), at), .None => try store.Store.open(path, at) }
     match move found {
         .Ok(opened) => return (move opened).apart(),
         .Err(.Missing(_)) | .Err(.Unfinished(_)) => {},
-        .Err(why) => fail refused(why.text()),
+        .Err(why) => fail refused(if of.is_empty() { why } else { why.at(of) }.text()),
     }
     let rows = new_rows(at) ?? { fail refused("the system gives no random bytes") }
     let made = store.Store.create(path, store.Seed { rows }, at) catch { why => fail refused(why.text()) }
@@ -80,6 +85,18 @@ pub fn Host.remember(mut h: Host, kept: store.Store) needs { store.Sqlite } {
     }
 }
 
+/// Registers this server, and notes that the store is its own now.
+pub fn Host.registers(mut h: Host, mut kept: store.Store, policy: Policy = Policy {}) needs { store.Sqlite } fails { Refused } {
+    let odd = refused("what it can make has a name that none can have")
+    h.register_own(mut kept, TERMINALS, declaration() catch { _ => fail odd })?
+    h.register_own(mut kept, LOGS, sessions_declared() catch { _ => fail odd })?
+    // Without it there is nothing that could be shared, whatever the settings say when they are read again.
+    if policy.no_share is .None { h.register_own(mut kept, FOLDERS, shares_declared() catch { _ => fail odd })? }
+    h.no_forward = policy.no_forward.clone()
+    let name = own_name()?
+    kept.is_ours_now(name, h.at) catch { why => fail refused(why.text()) }
+}
+
 /// Registers what makes blocks in this process. The secret is only for who comes back from elsewhere.
 pub fn Host.register_own(mut h: Host, mut kept: store.Store, id: u64, made: wire.Declaration) needs { store.Sqlite } fails { Refused } {
     let line = h.fresh()
@@ -92,6 +109,8 @@ pub fn Host.register_own(mut h: Host, mut kept: store.Store, id: u64, made: wire
 /// What ran when an earlier server ended can't be reached by this one, except for what goes on here.
 pub fn Host.after_restart(mut h: Host, goes_on: [(wire.BlockKey, wire.RunId)]) needs { std.sys.Fs, std.sys.Clock, Bsd } {
     h.begins_copies()
+    h.timer(OPENS_NS, .Opens)
+    h.who.starts = true
     h.kept.young = state.Young.of(h.m, h.at)
     h.prunes()
     h.came_along = goes_on.to_vec()

@@ -2,9 +2,9 @@
 namespace phuxd
 
 /// Both sides of the two sockets: what this server has of an edge, and what the edge would have.
-priv linear struct Pairs { o: Outside, words: std.os.Fd, hands: std.os.Fd }
+pub linear struct Pairs { o: Outside, words: std.os.Fd, hands: std.os.Fd }
 
-priv fn pairs(mut h: Host) -> Pairs needs { terminal.Tty } fails { std.os.Errno } {
+pub fn pairs(mut h: Host) -> Pairs needs { terminal.Tty } fails { std.os.Errno } {
     let (words, its_words) = std.os.unix_pair_nonblocking()?
     let (hands, its_hands) = std.os.unix_pair_nonblocking() catch { e => { std.os.close_quiet(move words); std.os.close_quiet(move its_words); fail e } }
     // No process has the number 0, so none is ended for it.
@@ -35,7 +35,7 @@ priv fn Pairs.heard(mut p: Pairs, mut h: Host, mut conns: Vec<Conn>) -> Result<(
 }
 
 /// What this server said to it.
-priv fn Pairs.told(mut p: Pairs) -> str needs { terminal.Tty } {
+pub fn Pairs.told(mut p: Pairs) -> str needs { terminal.Tty } {
     if move std.mem.take(mut p.o.edge) is .Some(e) { e.write(); p.o.has(move e) }
     let all = std.bytes.Bytes.new()
     let _ = all.read_from_fd_upto(p.words, 65536) ?? 0
@@ -43,9 +43,9 @@ priv fn Pairs.told(mut p: Pairs) -> str needs { terminal.Tty } {
 }
 
 /// What every edge hears first: the build, and which blocks there are.
-priv fn greeting(h: Host) -> str { "{\"server\":\"$VERSION\"}\n${ToEdge.Blocks { host: h.m.host, there: .Some(h.m.blocks.keys_cloned()) }.line()}\n" }
+pub fn greeting(h: Host) -> str { "{\"server\":\"$VERSION\"}\n${ToEdge.Blocks { host: h.m.host, there: .Some(h.m.blocks.keys_cloned()) }.line()}\n" }
 
-priv fn Pairs.close(move p: Pairs) needs { terminal.Tty } {
+pub fn Pairs.close(move p: Pairs) needs { terminal.Tty } {
     let Pairs { o, words, hands } = move p
     (move o).close()
     std.os.close_quiet(move words)

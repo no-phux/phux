@@ -122,16 +122,23 @@ export function cliVerdict(
   return { lines, code: broken.length > 0 ? 1 : 0 };
 }
 
+/** What `cli` reaches other computers with, as cargo builds it. */
+function edge(): string {
+  const target = process.env["CARGO_TARGET_DIR"] ?? join(ROOT, "target");
+  return process.env["PHUX_TEST_EDGE"] ?? join(target, "debug/phux-edge");
+}
+
 /** Run the tests that `filter` selects with `cli` wherever they run `phux`, and the Rust server. */
 export async function judgeCli(cli: string, filter: string): Promise<number> {
-  if (!existsSync(cli)) throw new Failure(`there is no ${cli}`);
+  const beside = edge();
+  for (const one of [cli, beside]) if (!existsSync(one)) throw new Failure(`there is no ${one}`);
   const { rust, fails } = readCliList();
   forget();
   try {
     const all = await runTests(
       ["--tests"],
       ["--profile", "judge", "-E", `kind(test) & (${filter})`],
-      { PHUX_TEST_CLI: cli, PHUX_TEST_CLI_LACKS: rust.join(",") },
+      { PHUX_TEST_CLI: cli, PHUX_TEST_EDGE: beside, PHUX_TEST_CLI_LACKS: rust.join(",") },
     );
     const { lines, code } = cliVerdict(fails, all);
     console.log(lines.join("\n"));

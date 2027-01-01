@@ -64,7 +64,7 @@ pub fn Link.stops_on(mut l: Link, signals: std.sys.SignalWatcher) needs { std.sy
 priv fn Link.is_back(mut l: Link) -> bool needs { phux.Io } {
     let until = std.sys.Clock.now() + BACK_WITHIN
     while std.sys.Clock.now() < until {
-        if (try phux.met.greeted(l.socket, l.through, l.line.patience)) is .Ok(line) {
+        if (try l.dialed()) is .Ok(line) {
             let stop = l.line.stop
             l.line = line
             l.line.stop = stop

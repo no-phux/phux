@@ -103,6 +103,8 @@ pub fn EdgeAsk.is_met_by(a: EdgeAsk, w: EdgeAnswer) -> bool {
 /// What others ask of the edge, as JSON, and what it has to hear.
 pub struct EdgeSeen {
     pub is_there: bool = false,
+    /// It is started, and has not said a word yet. What it is asked now it is told as soon as it has.
+    pub comes: bool = false,
     pub listeners: str = "[]",
     /// Blocks that are gone, and the links to them with them.
     pub gone: Vec<wire.BlockKey> = [],
@@ -112,6 +114,9 @@ pub struct EdgeSeen {
     /// Where counts go, and which.
     pub posts: Vec<(str, Counts)> = [],
 }
+
+/// Whether it is there to be asked, or about to be.
+pub fn EdgeSeen.can_be_asked(e: EdgeSeen) -> bool { e.is_there || e.comes }
 
 priv fn count_from_1(v: std.json.Value, name: str) -> u64 fails { Misread } {
     let n = count_in(v, name)?

@@ -48,7 +48,7 @@ pub fn Host.leaves_word(mut h: Host, i: u64, ask: Use) fails { edge.No } {
     let one = Leaving { number, device, by: h.clients[i].caller.actor.principal.clone(), client: h.clients[i].id, to: to.clone() }
     let .Some(grant) = to else { return h.keeps_word(one) }
     h.phones.asks.push(one)
-    if h.edge.is_there { h.edge.asks.push((number, .Grant(grant))) } else { h.grant_is(number, .Some("nothing can be posted from this computer now; the log of its server says why")) }
+    if h.edge.can_be_asked() { h.edge.asks.push((number, .Grant(grant))) } else { h.grant_is(number, .Some("nothing can be posted from this computer now; the log of its server says why")) }
 }
 
 /// The edge said whether something can be posted there, and why not. The device can be away by now.

@@ -49,6 +49,26 @@ test "an edge that does not answer, or is gone, is as one that can't say it" {
     }
 }
 
+test "an edge that missed one answer is not waited for again until it says something" {
+    let b = new_bench()?
+    b.says_paired(.Some([]))
+    let block = b.block(b.ours)?
+    b.h.who.starts = true
+    for is_second in [false, true] {
+        b.h.review_for_itself(block)
+        for one in b.h.take_jobs() { b.h.stored(one.number, .Payload(.Some(store.Payload { options: json_of("{}") }))) }
+        if is_second { assert !b.h.asks_who(); continue }
+        assert b.questions().len() == 1 && b.h.asks_who()
+        b.h.now += WHO_NS
+        b.h.step()
+        assert !b.h.asks_who()
+    }
+    b.h.edge_answers(7, .Listeners("[]"))?
+    b.h.review_for_itself(block)
+    for one in b.h.take_jobs() { b.h.stored(one.number, .Payload(.Some(store.Payload { options: json_of("{}") }))) }
+    assert b.h.asks_who()
+}
+
 test "a run begins once it is known whether a key starts its block" {
     let b = new_bench()?
     b.says_paired(.Some([]))
@@ -61,6 +81,27 @@ test "a run begins once it is known whether a key starts its block" {
     assert b.h.makers[0].told.any({ t => t is .Start(_) }) && b.h.is_done()
 }
 
+test "nobody is let in before it is known what runs again, unless no edge can say who is paired" {
+    let b = new_bench()?
+    b.says_paired(.Some([]))
+    let block = b.block(b.ours)?
+    b.h.edge.comes = true
+    assert b.h.is_back()
+    b.h.review_for_itself(block)
+    assert !b.h.is_back()
+    for one in b.h.take_jobs() { b.h.stored(one.number, .Payload(.Some(store.Payload { options: json_of("{}") }))) }
+    assert !b.h.has_work() && !b.h.is_back()
+    b.h.edge.comes = false
+    assert b.h.is_back()
+    b.h.edge.comes = true
+    b.h.who.opens = true
+    assert b.h.is_back()
+    b.h.who.opens = false
+    b.h.everybody_is(b.questions()[0], WhoIsPaired { all: .Some(Everybody {}) })
+    // Its creator is asked now.
+    assert !b.h.asks_who() && !b.h.has_work() && !b.h.is_back()
+}
+
 test "the whole answer is there for what asked, and only for that" {
     let b = new_bench()?
     b.says_paired(.Some([]))
@@ -70,4 +111,19 @@ test "the whole answer is there for what asked, and only for that" {
     assert b.h.who_is_paired().tailnet_owner is .None && b.h.who_is_paired().all is .None
     b.h.who.now = .Some(WhoIsPaired { tailnet_owner: .Some(tailnet_owner) })
     assert b.h.who_is_paired().tailnet_owner == Option.Some(true) && b.h.everybody() is .None
+}
+
+test "who asks before the edge has said a word waits for it" {
+    provide { std.sys.Host, std.os.Libc, terminal.Sys } {
+        let h = bare_host()?
+        h.edge.comes = true
+        let id = h.join(client.Hello.new("here"), Peer {})
+        h.clients[0].out = Out.new()
+        h.ask(id, .BlockRead(client.BlockRead { request_id: 9, to: .Host, method: "host.listeners", args: json_of("null") }))
+        assert h.clients[0].out.is_empty() && h.edge.asks.len() == 1
+        // One that ended without a word answers nothing more.
+        h.edge = EdgeSeen {}
+        h.ask(id, .BlockRead(client.BlockRead { request_id: 10, to: .Host, method: "host.listeners", args: json_of("null") }))
+        assert said_to(mut h, id)? == .BlockResult(server.BlockResult { request_id: 10, result: json_of("{\"schema_version\":1,\"listeners\":[]}"), operation: .None })
+    }
 }

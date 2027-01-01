@@ -357,7 +357,7 @@ pub fn Shares.carry(s: Shares) -> (Vec<GoesOn>, Vec<(wire.BlockKey, str)>) {
     (goes, stays)
 }
 
-priv fn share_carried(c: terminal.Carried) -> CarriedShare fails { terminal.Refused } {
+pub fn share_carried(c: terminal.Carried) -> CarriedShare fails { terminal.Refused } {
     if c.format != CARRIED_SHARE { fail no_because("${c.format} is not $CARRIED_SHARE") }
     std.json.decode<CarriedShare>(std.text.from_utf8_lossy(c.bytes.view_of())) ?? { fail no_because("what the server before left of a share can't be read") }
 }

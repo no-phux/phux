@@ -71,17 +71,17 @@ pub enum Format { Text, Html, Vt }
 
 pub fn run(c: Snapshot, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
     if c.rendered { return c.session_drawn(mut out)? }
-    let (l, target) = if c.session is .Some(typed) { phux.link.of(mut out, typed)? } else { (phux.link.here(mut out, false)?, "") }
+    let (l, target) = if c.session is .Some(typed) { phux.link.of_read(mut out, typed)? } else { (phux.link.here(mut out, false)?, "") }
     let of = l.block_to_read(if target.is_empty() { .None } else { .Some(target) }, mut out)?
     if phux.screen.without_one(mut l, of)? is .Some(flavor) {
         if c.of_a_screen() is .Some(flag) {
-            fail phux.misused("`${flag}` applies to a terminal only, and ${of.at.text()} is a ${flavor.name.text()}", "drop `${flag}`, or name a terminal")
+            fail phux.misused("`${flag}` applies to a terminal only, and ${of.at.there()} is a ${flavor.name.text()}", "drop `${flag}`, or name a terminal")
         }
         phux.document.read(mut l, of, flavor)?.print(c.out, mut out)?
         return 0
     }
     if c.out is .Some(_) {
-        fail phux.misused("`--out` writes a document's content to a file, and ${of.at.text()} is a terminal", "drop `--out`; a terminal's screen prints on stdout")
+        fail phux.misused("`--out` writes a document's content to a file, and ${of.at.there()} is a terminal", "drop `--out`; a terminal's screen prints on stdout")
     }
     let s = match try phux.screen.read(mut l, of, c.ask()) {
         .Ok(s) => s,
@@ -131,7 +131,7 @@ priv fn rendered(s: phux.screen.Screen, mut out: phux.Out) -> u8 needs { phux.Io
 
 /// The session in one picture, in cells.
 priv fn Snapshot.session_drawn(c: Snapshot, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
-    let (l, target) = phux.link.of(mut out, c.session ?? "")?
+    let (l, target) = phux.link.of_read(mut out, c.session ?? "")?
     let (session, at) = l.session_or_shown(target)?
     let film = phux.film.open(l, session, at, c.cols, c.rows)?
     if film.next_frame(.None)? is .Over { fail phux.refused("no_such_target", "the session has nothing to show", "", 1) }

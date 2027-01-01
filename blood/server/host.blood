@@ -64,7 +64,11 @@ pub struct Host {
     pub now: u64,
     /// Where it is found.
     pub socket: str = "",
+    /// The store that it has instead of its own, which it could not use (`steps_anyhow`).
+    pub beside: Option<str> = .None,
     /// Where this program is installed.
+    /// The file of the program that runs here, as it was when this began.
+    pub began_as: Option<std.sys.Stat> = .None,
     pub program: str = "",
     /// The program that phux is for everything else.
     pub phux: str = "phux",
@@ -222,7 +226,7 @@ pub fn Host.join(mut h: Host, hello: client.Hello, peer: Peer) -> u32 {
 }
 
 /// Whether both are one process.
-pub fn is_same(one: wire.ProcIdentity, other: wire.ProcIdentity) -> bool {
+priv fn is_same(one: wire.ProcIdentity, other: wire.ProcIdentity) -> bool {
     one.pid == other.pid && one.pgid == other.pgid && one.start_raw == other.start_raw && one.boot_id == other.boot_id
 }
 
@@ -291,7 +295,10 @@ pub fn Host.say<M: wire.Message>(mut h: Host, client: u32, message: M) { if h.at
 pub fn Host.done(mut h: Host, client: u32, request_id: u32) { h.say(client, server.Done { request_id }) }
 
 pub fn Host.fails(mut h: Host, client: u32, request_id: u32, operation: Option<wire.OperationId>, no: edge.No) {
-    h.say(client, no.failed(.Some(request_id), operation))
+    let said = no.clone()
+    // The owner can't be asked then, and hears why from whoever wanted it.
+    if no.refusal.reason == "needs_approval" { if h.rules.why_not() is .Some(why) { said.message = why.clone() } }
+    h.say(client, said.failed(.Some(request_id), operation))
 }
 
 /// Nobody is told who did not ask for it.

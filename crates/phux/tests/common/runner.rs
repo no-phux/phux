@@ -47,6 +47,8 @@ struct Others {
     server: Option<PathBuf>,
     /// `$PHUX_TEST_CLI` names another command line.
     cli: Option<PathBuf>,
+    /// `$PHUX_TEST_EDGE` names the program by which it reaches other computers.
+    edge: Option<PathBuf>,
 }
 
 /// The `phux` to run in place of `phux` when another program is judged
@@ -61,6 +63,7 @@ pub fn judged(phux: &Path) -> Option<PathBuf> {
         let others = Others {
             server: named("PHUX_TEST_SERVER"),
             cli: named("PHUX_TEST_CLI"),
+            edge: named("PHUX_TEST_EDGE"),
         };
         if others.server.is_none() && others.cli.is_none() {
             return None;
@@ -75,10 +78,9 @@ fn side_by_side(phux: &Path, others: &Others) -> std::io::Result<PathBuf> {
     let parent = phux.with_file_name("judged");
     std::fs::create_dir_all(&parent)?;
     let mut set = std::hash::DefaultHasher::new();
-    for file in [Some(phux), others.server.as_deref(), others.cli.as_deref()]
-        .into_iter()
-        .flatten()
-    {
+    let others_of = [&others.server, &others.cli, &others.edge];
+    let others_of = others_of.into_iter().filter_map(Option::as_deref);
+    for file in std::iter::once(phux).chain(others_of) {
         let is = file.metadata()?;
         (file, is.len(), is.modified()?).hash(&mut set);
     }
@@ -125,6 +127,9 @@ fn fill(new: &Path, dir: &Path, phux: &Path, others: &Others) -> std::io::Result
         let (rust, blood) = (dir.join("rust/phux"), dir.join("cli/phux"));
         std::fs::create_dir(new.join("cli"))?;
         std::fs::copy(cli, new.join("cli/phux"))?;
+        if let Some(edge) = &others.edge {
+            std::fs::copy(edge, new.join("cli/phux-edge"))?;
+        }
         // It starts what it finds beside itself as the server.
         script(
             &new.join("cli/phuxd"),
@@ -151,7 +156,8 @@ for a in "$@"; do
   if [ "$skip" ]; then skip=; continue; fi
   case "$a" in
     --) break ;;
-    --remote|--remote=*) dials=--remote ;;
+    --remote=*) dials=--remote ;;
+    --remote) dials=--remote skip=1 ;;
     --socket|--color|--rec) skip=1 ;;
     -h|--help|-V|--version|--skill*|--capabilities) word=${{word:--}} ;;
     -*) ;;

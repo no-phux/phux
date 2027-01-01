@@ -67,12 +67,12 @@ priv fn wait(c: Wait, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Re
     let until = words_of(c.until)
     let deadline = deadline_of(c.timeout)
     if c.any { return wait_any(until, deadline, mut out)? }
-    let (l, rest) = phux.link.of(mut out, c.target ?? "")?
+    let (l, rest) = phux.link.of_read(mut out, c.target ?? "")?
     let of = looked_at(mut l, if c.target is .Some(_) { .Some(rest) } else { .None }, mut out)?
     l.watch(of.session)?
     let at = of.at.text()
     let before = agent_in(mut l, of.block.block, said_of(mut l, of.block.block)?)? ?? {
-        fail phux.refused("no_agent_record", "${at} declares no phux.agent/v1 record, so it has no agent lifecycle to wait on",
+        fail phux.refused("no_agent_record", "${of.at.there()} declares no phux.agent/v1 record, so it has no agent lifecycle to wait on",
             "declare one with `phux agent set <TARGET> --name ...`, or run `phux agent install-claude` so the agent publishes its own; `phux wait` waits on screen content instead", 2)
     }
     let got = turned(mut l, before, until, deadline)?

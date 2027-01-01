@@ -37,19 +37,21 @@ pub struct Relaunched {
     pub run: Option<u64>,
 }
 
-pub fn run(c: Relaunch, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
-    if c.approve_raw && !out.asks {
+pub fn run(asked: Relaunch, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    if asked.approve_raw && !out.asks {
         fail unread("running a command again needs a typed yes", "nothing was started; run it from an interactive terminal (there is no --yes)")
     }
-    let (l, target) = phux.link.of(mut out, c.target)?
-    let found = l.block(target)?
+    let (l, target) = phux.link.of(mut out, asked.target)?
+    let c = asked.clone()
+    c.target = target
+    let found = l.block(c.target)?
     let view = l.session(found.session)?
     let b = phux.link.view_of(view, found.block.block) ?? { fail phux.refused("no_such_target", "it has just gone", "", 1) }
     let last = last_run(b)
     if c.after is .Some(after) && last != .Some(after) { fail ran_since(c.target, after, last) }
     let digest = agreed(mut l, c, b, mut out)?
     l.done(.RunAgain(wire.OpRunAgain { block: b.block.key, expected: b.block.revision, options_digest: digest }), view)?
-    let at = found.at.text()
+    let at = found.at.there()
     if !out.json { out.line("relaunched ${c.target} as ${at}"); return 0 }
     // It was started all the same if this read fails.
     let now: Option<wire.BlockView> = match try l.session(found.session) { .Ok(s) => phux.link.view_of(s, b.block.key), .Err(_) => .None }
