@@ -30,7 +30,8 @@ fn a_keeper_without_file_numbers_is_quiet_and_comes_back() {
             "it never was there"
         );
     }
-    let callers: Vec<_> = (0..CALLERS).map_while(|_| turns.calls()).collect();
+    let build = turns.build(1);
+    let callers: Vec<_> = (0..CALLERS).map_while(|_| turns.calls(&build)).collect();
     assert!(callers.len() > 20, "only {} were let in", callers.len());
     let lives = keeper.outlives(Duration::from_secs(2));
     // The Rust program leaves then.
@@ -44,10 +45,17 @@ fn a_keeper_without_file_numbers_is_quiet_and_comes_back() {
 }
 
 impl Turns {
+    /// A keeper of another build leaves. `phux --version` has the number second.
+    fn build(&self, program: usize) -> String {
+        let said = self.command(program, "nobody").arg("--version").output();
+        let said = String::from_utf8(said.unwrap().stdout).unwrap();
+        let version = said.split_whitespace().nth(1).unwrap();
+        format!("{version}/keeper-9")
+    }
+
     /// Somebody who says nothing to the end, and waits for a letter.
-    fn calls(&self) -> Option<UnixStream> {
+    fn calls(&self, build: &str) -> Option<UnixStream> {
         let mut caller = self.caller()?;
-        let build = concat!(env!("CARGO_PKG_VERSION"), "/keeper-9");
         let wait = r#"{"op":"wait_mail","reader":"ana","timeout_ms":60000,"limit":0}"#;
         let line = format!("{{\"build\":\"{build}\",\"request\":{wait}}}");
         writeln!(caller, "{line}").ok()?;
