@@ -1,8 +1,12 @@
 //! What every command says about a pane of another computer.
 
+use std::time::{Duration, Instant};
+
 use serde_json::Value;
 
 use crate::box_there::Any;
+use crate::cli::{Said, starts};
+use crate::server::until;
 
 /// The pane `number` there, where `said` has only the number: that is another
 /// pane here, or none.
@@ -145,4 +149,32 @@ fn the_ports_of_a_pane_there_are_looked_for_on_that_pane() {
     far.does(&["new", "--json", "-s", "work", "--", "/bin/cat"]);
     let said = near.says(&["forward", "box/@1"]);
     assert!(said.err.contains("box/@1 listens on no"), "{said:?}");
+}
+
+/// It says that the computer is away in one line, and not in one for each try to reach it.
+#[test]
+fn a_wait_for_a_computer_that_is_away_is_not_told_again_and_again() -> std::io::Result<()> {
+    let (near, mut far) = (Any::start(2), Any::start(2));
+    near.links(&far);
+    far.does(&["new", "--json", "-s", "work", "--", "/bin/sh"]);
+    let started = far.home().join("started");
+    let command = format!("touch '{}'; sleep 60", started.display());
+    let mut run = near.command(&["run", "--timeout", "50", "box/@1", &command]);
+    let mut run = starts(&mut run)?;
+    until("the command runs", || started.exists().then_some(()));
+    if let Any::Two(server) = &mut far {
+        assert!(server.end().success());
+        // Long enough for some tries to reach it.
+        let away = Instant::now();
+        until("some tries", || {
+            (away.elapsed() > Duration::from_secs(3)).then_some(())
+        });
+        server.again();
+    }
+    until("it ends", || run.try_wait().ok()?);
+    let said = Said::of(run.wait_with_output()?);
+    assert!(said.err.contains("its exit code is not known"), "{said:?}");
+    let lines = said.err.matches("lost the server connection").count();
+    assert!(lines <= 1, "{said:?}");
+    Ok(())
 }
