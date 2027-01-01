@@ -200,9 +200,10 @@ pub fn Host.begins_what_ended(mut h: Host) {
     for key in h.m.blocks_where(ended_with_a_server) {
         let row = h.m.blocks.get_cloned(key) ?? { continue }
         let name = row.made_by.creator
-        if h.has_come(name) { h.later(.Again(key)); continue }
+        let run = (row.run ?? { continue }).id
+        if h.has_come(name) { h.later(.AgainIfOver(key, run)); continue }
         // A program that is somebody's own is there when they start it, however late.
-        h.starts.runs.push((key, (row.run ?? { continue }).id))
+        h.starts.runs.push((key, run))
         h.starts_program(name)
     }
 }

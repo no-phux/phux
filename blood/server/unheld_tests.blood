@@ -118,3 +118,29 @@ test "of what goes on after an upgrade nobody hears that it is down" {
         }
     }
 }
+
+test "what somebody had asked to stop does not begin again with the next server" {
+    provide { std.sys.Host, std.os.Libc, terminal.Sys, Bsd } {
+        for (is_stopped, is_there_yet) in [(false, false), (true, false), (false, true), (true, true)] {
+            let a = alone("")?
+            defer { a.close() }
+            let (h, block) = left_with(a.proc)?
+            let row = h.m.blocks.get_cloned(block).get()?
+            let run = row.run.clone().get()?
+            if is_stopped { run.stop = .Some(.Known(.Asking)) }
+            if !is_there_yet { run.proc = .None }
+            h.m.blocks.insert(block, wire.Block { run: .Some(run), ..row })
+            h.settle_runs([])
+            if is_there_yet { h.passes(50); terminal.signal_group(a.proc.pgid, std.sys.SIGKILL) ?? {} }
+            let is_read = false
+            for _ in 0..100u64 {
+                h.now += 50_000_000
+                h.looks_after_unheld()
+                while h.kept.pending is .Some(pending) { h.stored(pending.number, .Done) }
+                for job in h.take_jobs() { if job.job is .Payload(_) { is_read = true } }
+                std.time.sleep(std.time.millis(1))
+            }
+            assert is_read == !is_stopped
+        }
+    }
+}
