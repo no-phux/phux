@@ -230,7 +230,10 @@ jobs:
         run: |
           set -euo pipefail
           mkdir "$RUNNER_TEMP/people"
-          HOME="$RUNNER_TEMP/people" sh scripts/install.sh --channel "$CHANNEL" --no-service --no-repo --no-modify-path --install-dir "$RUNNER_TEMP/people/bin"
+          # By its commit, as the installer takes next for blood.
+          was=""
+          if [ "$CHANNEL" = blood ]; then was="$(curl -fsSL --retry 5 "https://github.com/$GITHUB_REPOSITORY/releases/download/channels/blood.json" | jq -er .products.phux.sha)"; fi
+          HOME="$RUNNER_TEMP/people" sh scripts/install.sh --channel "$CHANNEL" ${was:+--revision "$was"} --no-service --no-repo --no-modify-path --install-dir "$RUNNER_TEMP/people/bin"
           export PHUX="$RUNNER_TEMP/people/bin/phux" DESK="$RUNNER_TEMP/app/phux-blood/phux-blood"
           "$PHUX" --version
           if ! "$PHUX" preview-upgrade --help >/dev/null 2>&1; then echo "::notice::people have phux 1.x on $CHANNEL, which has no app"; exit 0; fi
