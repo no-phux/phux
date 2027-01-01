@@ -75,10 +75,12 @@ pub fn new_rows(at: wire.Stamp) -> store.Rows needs { std.sys.Random } fails { s
     state.Model.new(wire.HostKey { hi: random()?, lo: random()? }, wire.SessionKey { hi: random()?, lo: random()? }, at).rows()
 }
 
-/// The store of this socket's server and the host in it.
-pub fn open(socket: str, held: Option<i32>) -> (store.Store, Host) needs { store.Io, std.sys.Fs, std.os.Libc, std.sys.Env, std.sys.Random, std.sys.Clock } fails { Refused } {
+/// The store of this socket's server.
+pub fn store_at(socket: str) -> str needs { std.sys.Fs, std.os.Libc, std.sys.Env } fails { Refused } { prepare(folder_for(socket))? }
+
+/// The store at `path` and the host in it. `held` is its lock, if that is open already.
+pub fn open_at(path: str, held: Option<i32>) -> (store.Store, Host) needs { store.Io, std.os.Libc, std.sys.Env, std.sys.Random, std.sys.Clock } fails { Refused } {
     let at = wall()
-    let path = prepare(folder_for(socket))?
     let (kept, read) = open_or_make(path, held, at)?
     let named = try names_of_today(mut kept, mut read, held is .Some(_), at)
     if named is .Err(why) { kept.close(); fail refused(why.text()) }
@@ -126,6 +128,13 @@ pub fn Host.remember(mut h: Host, kept: store.Store) needs { store.Sqlite } {
         h.places.shown.insert(one.0, one.1)
         if (kept.place(.Owner, one.0) ?? .None) is .Some(place) { h.places.places.insert(one.0, place) }
     }
+}
+
+/// Registers this server, and notes that the store is its own now.
+pub fn Host.registers(mut h: Host, mut kept: store.Store) needs { store.Sqlite } fails { Refused } {
+    h.register_own(mut kept, declaration() catch { _ => fail refused("what it can make has a name that none can have") })?
+    let name = own_name()?
+    kept.is_ours_now(name, h.at) catch { why => fail refused(why.text()) }
 }
 
 /// Registers what makes blocks in this process. The secret is only for who comes back from elsewhere.

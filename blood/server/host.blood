@@ -64,6 +64,8 @@ pub struct Host {
     pub now: u64,
     /// Where it is found.
     pub socket: str = "",
+    /// The store that it has instead of its own, which it could not use (`goes_on_anyhow`).
+    pub beside: Option<str> = .None,
     /// Where this program is installed.
     pub program: str = "",
     /// The program that phux is for everything else.

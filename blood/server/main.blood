@@ -33,35 +33,60 @@ priv fn says_version() -> u8 needs { Io } {
     std.sys.Stdio.write_out("phux ${VERSION}\n") ?? { return 1 }
     if std.sys.Env.var("PHUX_PROBE_UPGRADE_BLOB").is_none() { return 0 }
     let left = std.sys.Fs.read("/dev/stdin") ?? { return 1 }
-    if (try can_go_on(left)) is .Err(no) { say_line("error", no.why); return 1 }
+    if (try tries(left)) is .Err(no) { say_line("error", no.why); return 1 }
     for one in [CAN_GO_ON, "upgrade-engines-readable", "upgrade-any-socket-name", "upgrade-store-lock-taken-over"] { std.sys.Stdio.write_out("${one}\n") ?? { return 1 } }
     0
 }
 
+/// The socket that it is asked to have.
+pub fn named_in(asked: Asked) -> str needs { std.sys.Env, std.os.Libc } { if asked.socket.is_empty() { usual_socket() } else { asked.socket.clone() } }
+
 priv fn run(asked: Asked) needs { Io, std.sys.Random } fails { Refused } {
-    let named = if asked.socket.is_empty() { usual_socket() } else { asked.socket.clone() }
-    let signals = std.sys.Signals.open([.Term, .Int, .Hup]) ?? { fail Refused { why: "can not listen for signals" } }
+    // Before anything of this process changes that a program of before would have to live with.
+    let begun = begins(asked)?
+    let signals = std.sys.Signals.open([.Term, .Int, .Hup]) ?? { begun.close(); fail Refused { why: "can not listen for signals" } }
     say_line("info", "server: phux 2.0 (Ctrl-C to stop)")
-    let end = try at(named, signals, asked)
+    let end = try in_place(move begun, signals, asked)
     std.sys.Signals.close(move signals) ?? {}
     move end?
     say_line("info", "server: shutting down cleanly")
 }
 
-priv fn at(named: str, signals: std.sys.SignalWatcher, asked: Asked) needs { Io, std.sys.Random } fails { Refused } {
-    let address = Address.claim(named)?
-    let end = try in_place(address, signals, asked)
-    address.leave()
-    move end?
+/// What a server has before it lets anybody in.
+pub linear struct Begun {
+    pub address: Address,
+    pub door: std.os.Fd,
+    pub kept: store.Store,
+    pub host: Host,
+    /// The program of the edge and its arguments, and the one that runs if it was started already.
+    pub edge: Vec<str>,
+    pub runs_edge: Option<terminal.Helper> = .None,
+    pub before: Option<Before> = .None,
 }
 
-priv fn in_place(address: Address, signals: std.sys.SignalWatcher, asked: Asked) needs { Io, std.sys.Random } fails { Refused } {
-    let before: Option<Before> = if asked.resume is .Some(fd) { .Some(inherited(fd)?) } else { .None }
-    let lock: Option<i32> = if before is .Some(b) { either(b.lock, said_lock()) } else { .None }
+pub fn Begun.close(move b: Begun) needs { Io } {
+    let Begun { address, door, kept, runs_edge, .. } = move b
+    if move runs_edge is .Some(helper) { terminal.kill_helper((move helper).close()) }
+    std.os.close_quiet(move door)
+    kept.close()
+    address.leave()
+}
+
+priv fn begins(asked: Asked) -> Begun needs { Io, std.sys.Random } fails { Refused } {
+    if asked.resume is .Some(fd) { return if asked.anyhow.is_empty() { goes_on(fd, asked)? } else { goes_on_anyhow(fd, asked)? } }
+    let address = Address.claim(named_in(asked))?
+    match try begins_cold(address, asked) { .Ok((edge, kept, host, door)) => Begun { address, door, kept, host, edge }, .Err(no) => { address.leave(); fail no } }
+}
+
+priv fn begins_cold(address: Address, asked: Asked) -> (Vec<str>, store.Store, Host, std.os.Fd) needs { Io, std.sys.Random } fails { Refused } {
     let edge = edge_beside(own_program(), address.path, asked)?
-    let (kept, host) = open(address.path, lock)?
-    let ready = try { host.register_own(mut kept, declaration() catch { _ => fail Refused { why: "what it can make has a name that none can have" } })?; if before is .Some(b) { std.os.from_raw(b.listener) } else { address.listen()? } }
-    let door = match move ready { .Ok(door) => door, .Err(no) => { kept.close(); fail no } }
+    let (kept, host) = open(address.path)?
+    let ready = try { host.registers(mut kept)?; address.listen()? }
+    match move ready { .Ok(door) => (edge, kept, host, door), .Err(no) => { kept.close(); fail no } }
+}
+
+priv fn in_place(move begun: Begun, signals: std.sys.SignalWatcher, asked: Asked) needs { Io, std.sys.Random } fails { Refused } {
+    let Begun { address, door, kept, host, edge, runs_edge, before } = move begun
     let shell = std.sys.Env.var_non_empty("SHELL") ?? "/bin/sh"
     host.socket = address.path.clone()
     host.program = installed(started_as())
@@ -74,7 +99,9 @@ priv fn in_place(address: Address, signals: std.sys.SignalWatcher, asked: Asked)
         runs = move left
         host.was = memory
     }
-    serve(mut host, move kept, move settings, move door, signals, asked.alone_ns, move runs, edge) ?? { fail Refused { why: "the system can not wait for connections" } }
+    let end = try serve(mut host, move kept, move settings, move door, signals, asked.alone_ns, move runs, edge, move runs_edge)
+    address.leave()
+    if end is .Err(_) { fail Refused { why: "the system can not wait for connections" } }
 }
 
 /// The edge that came with this program, and what it is asked for. Without one this server is for this computer alone.

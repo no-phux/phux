@@ -70,22 +70,24 @@ priv fn interest(w: Wants) -> std.sys.Interest {
 
 /// Serves who comes to `door` until a signal ends it, or nobody was there for `alone_ns`. The store has threads of its
 /// own, as it waits for the disk.
-pub fn serve(mut host: Host, move kept: store.Store, move settings: terminal.Settings, move door: std.os.Fd, signals: std.sys.SignalWatcher, alone_ns: Option<u64>, move runs: Vec<GoesOn>, edge: Vec<str>) needs { Io } fails { std.sys.IoError } {
+pub fn serve(mut host: Host, move kept: store.Store, move settings: terminal.Settings, move door: std.os.Fd, signals: std.sys.SignalWatcher, alone_ns: Option<u64>, move runs: Vec<GoesOn>, edge: Vec<str>, move runs_edge: Option<terminal.Helper>) needs { Io } fails { std.sys.IoError } {
     let lock = kept.lock()
+    let outside = Outside.new(edge)
+    host.now = std.sys.Clock.now()
+    if move runs_edge is .Some(helper) { outside.has(Edge.of(move helper, mut host, host.now)) }
     let poll = match try std.sys.Poll.open() {
         .Ok(p) => p,
-        .Err(why) => { kept.close(); std.os.close_quiet(move door); fail why },
+        .Err(why) => { kept.close(); outside.close(); std.os.close_quiet(move door); fail why },
     }
     let waker = match try std.sys.Poller.waker(mut poll, Whose.Work.token()) {
         .Ok(w) => w,
-        .Err(why) => { kept.close(); std.sys.Poll.close(mut poll) ?? {}; std.os.close_quiet(move door); fail why },
+        .Err(why) => { kept.close(); outside.close(); std.sys.Poll.close(mut poll) ?? {}; std.os.close_quiet(move door); fail why },
     }
     let worker = store.Worker.new(move kept, waker)
     let files = Files.new(waker)
     let socket = settings.socket.clone()
     let shells = Shells.new(Whose.Maker(0).token().raw, move settings)
-    let l = Loop { poll, door, conns: [], next: 1, shut_until: .None, alone_since: .Some(std.sys.Clock.now()), ends: .None, shells, outside: Outside.new(edge), upgrade: .None, lock, socket }
-    host.now = std.sys.Clock.now()
+    let l = Loop { poll, door, conns: [], next: 1, shut_until: .None, alone_since: .Some(std.sys.Clock.now()), ends: .None, shells, outside, upgrade: .None, lock, socket }
     host.after_restart(l.shells.take_up(move runs, mut host))
     let end: Result<(), std.sys.IoError> = .Ok(())
     scope {

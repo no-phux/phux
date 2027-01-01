@@ -95,12 +95,16 @@ priv fn run_named(line: std.json.Value) -> (wire.BlockKey, wire.RunId) fails { R
     (key, wire.part_from<wire.RunId>(run.encode()) ?? { fail damaged_file("a run has no number") })
 }
 
-/// Whether this program can go on with all that is in there.
-pub fn can_go_on(all: [u8]) fails { Refused } {
+/// What is in there, if this program can go on with all of it.
+pub fn can_go_on(all: [u8]) -> Before fails { Refused } {
     let before = read_before(all)?
-    for one in move before.runs {
-        terminal.can_take_up(one.carried, one.engine) catch { why => fail damaged_file(why.why) }
-    }
+    builds(before)?
+    before
+}
+
+/// Builds every screen once.
+pub fn builds(before: Before) fails { Refused } {
+    for one in before.runs { terminal.can_take_up(one.carried, one.engine) catch { why => fail damaged_file(why.why) } }
 }
 
 // ---- What is in no record ----

@@ -101,9 +101,26 @@ priv fn bytes_over(dir: str, path: str) -> u64 {
     std.num.max(path.len(), dir.len() + "/.bs01234567/s".len()).saturating_sub(std.os.UNIX_PATH_MAX)
 }
 
+/// The whole path of a socket that is named from this folder.
+pub fn absolute(named: str) -> str needs { std.sys.Fs } { if named.starts_with("/") { named.clone() } else { std.path.join(std.sys.Fs.resolve(".") ?? "", named) } }
+
+/// For who has the socket already, whoever holds the lock. None of this can fail: programs would end.
+pub fn Address.anyhow(named: str) -> Option<Address> needs { std.sys.Fs, std.sys.Clock } {
+    let path = absolute(named)
+    if move (try lock(path)) is .Ok(fd) { return .Some(Address { path, lock: move fd }) }
+    let held = std.sys.Fs.open("/dev/null", .Read) ?? { return .None }
+    .Some(Address { path, lock: move held })
+}
+
+/// Another process has the socket, or will have it.
+pub fn Address.lets_go(move a: Address) needs { std.sys.Fs } {
+    let Address { path: _, lock } = move a
+    std.sys.Fs.close_quiet(move lock)
+}
+
 /// Takes `named` for this server, unless another has it.
 pub fn Address.claim(named: str) -> Address needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.os.Libc } fails { Refused } {
-    let path = if named.starts_with("/") { named.clone() } else { std.path.join(std.sys.Fs.resolve(".") ?? "", named) }
+    let path = absolute(named)
     let cut = path.rfind("/") ?? 0
     let dir = if cut == 0 { "/" } else { path[..cut].clone() }
     if path[cut + 1..] == OLD_SOCKET { fail refused("a socket called `${OLD_SOCKET}` is one of phux 1.x, and so ${path} is") }

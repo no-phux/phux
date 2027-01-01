@@ -67,6 +67,7 @@ priv struct UpgradeAnswer { began: bool, ends: Vec<WouldEnd> = [] }
 pub fn Host.upgrade(mut h: Host, i: u64, ask: Use) fails { edge.No } {
     let args = std.json.decode_bytes<UpgradeArgs>(ask.args.bytes) ?? { fail misasked("its arguments can't be read") }
     if h.upgrading.asked is .Some(_) || h.is_upgraded { fail misasked("another upgrade is on its way") }
+    if h.beside is .Some(path) { fail misasked("this server has its records in $path, as it could not use its own, and no other goes on with that. Stop it and start one, and that has its own again") }
     let may_end = [key for text in args.may_end if (try wire.BlockKey.from_text(text)) is .Ok(key)]
     h.is_upgraded = true
     h.upgrading.asked = .Some(UpgradeAsked { call: h.waits_for(i, ask, h.method_of(ask.to, ask.method)?), may_end })
@@ -247,16 +248,16 @@ priv fn Loop.exec(l: Loop, up: Upgrade, memory: str) -> str needs { Io } {
     let passed = [fd, l.door.borrow().raw_fd(), l.lock]
     let args: Vec<str> = [up.program.clone()]
     args.append_move(again_args(std.os.args(), l.socket, fd))
-    let failed = exec_with(passed, up.program, args)
+    let failed = exec_with(passed, up.program, args, std.sys.Env.snapshot())
     // Whatever failed, no program that is started later has them.
     for one in passed { let _ = std.os.Libc.fcntl(one, std.os.F_SETFD, std.os.FD_CLOEXEC) ?? 0 }
     failed
 }
 
 /// Becomes the program, which has these open too. It only comes back when it failed.
-priv fn exec_with(passed: [i32], program: str, args: Vec<str>) -> str needs { Io } {
+priv fn exec_with(passed: [i32], program: str, args: Vec<str>, env: std.sys.EnvMap) -> str needs { std.os.Libc, std.sys.ProcSys } {
     for one in passed { let _ = std.os.Libc.fcntl(one, std.os.F_SETFD, 0) catch { why => return why.message() } }
-    let failed = try std.sys.exec_replace(program, args, std.sys.Env.snapshot())
+    let failed = try std.sys.exec_replace(program, args, env)
     if failed is .Err(why) { why.message() } else { "it did not start" }
 }
 
@@ -281,17 +282,16 @@ pub fn again_args(was: [str], socket: str, file: i32) -> Vec<str> {
 
 // ---- The start of the next one ----
 
-/// What the server before left, which this process was until now.
-pub fn inherited(fd: i32) -> Before needs { std.os.Libc, std.sys.Fs } fails { Refused } {
+/// What the server before left, which this process was until now. The file stays open, and is as it was.
+pub fn left_in(fd: i32) -> Vec<u8> needs { std.os.Libc } fails { Refused } {
     if fd <= 2 { fail refused("--resume takes the number of an open file") }
-    let file = std.os.from_raw(fd)
-    defer std.os.close_quiet(move file)
-    let all = std.bytes.Bytes.new()
+    let all: Vec<u8> = []
+    let piece = Vec.zeroed_u8(1 << 20)
     loop {
-        let n = std.sys.Fs.read_at(file, all.len(), 1 << 20, mut all) ?? { fail refused("what the server before left can't be read") }
-        if n == 0 { break }
+        let n = std.os.Libc.pread(fd, mut piece, all.len().to_i64()) ?? { fail refused("what the server before left can't be read") }
+        if n <= 0 { return all }
+        all.push_bytes(piece[..n.to_u64()])
     }
-    read_before(all.view_of())?
 }
 
 /// The runs that go on have a creator again. Gives those that do.
