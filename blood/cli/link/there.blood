@@ -118,6 +118,9 @@ priv const REFUSED_KEY: [str; 3] = ["HTTP error: 401", "pairing token refused", 
 /// crates/phux/src/exit_codes.rs, and the edge's own word for it.
 priv const UNANSWERED: [str; 5] = ["timed out", "No route to host", "Network is unreachable", "Host is down", "no answer within"]
 
+/// 4 when nobody answers there, as for every way to another computer.
+pub fn exit_for(why: str) -> u8 { if UNANSWERED.any({ words => why.contains(words) }) { 4 } else { 1 } }
+
 /// Only what is said, without who passed it on.
 priv fn plain(why: str) -> str {
     let words = why.strip_prefix("attach loop ") ?? why

@@ -139,7 +139,7 @@ pub fn There.present(t: There, what: phux.tui.What, mut out: phux.Out) -> u8 nee
 
 priv fn There.by_ssh(t: There, what: phux.tui.What, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
     let .Some(e) = t.entry else { fail phux.failed("nobody can sign in to ${t.far.name} from here") }
-    let to = (e.ssh ?? (e.endpoint.strip_prefix("ssh://") ?? e.name)).clone()
+    let to = phux.there.ssh_name(e)
     out.say(.Info, "ssh keeps no login here, so this shows the client of ${t.far.name}${if what.rec is .Some(_) { ", and nothing is recorded" } else { "" }}")
     its_client(to, e.remote_phux ?? "phux", t.session, what)?
 }

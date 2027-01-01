@@ -98,7 +98,7 @@ pub fn unanswered(name: str, at: str) -> Option<str> needs { phux.Io } fails { p
 
 priv fn probed(said: str) -> Option<Probed> { try std.json.decode<Probed>(said) }
 
-priv fn edge() -> str needs { phux.Io } fails { phux.Refusal } { phux.place.edge() ?? { fail phux.refused("cli_error", NO_EDGE, "install phux again") } }
+pub fn edge() -> str needs { phux.Io } fails { phux.Refusal } { phux.place.edge() ?? { fail phux.refused("cli_error", NO_EDGE, "install phux again") } }
 
 /// What a program says last, which talks to the person on the other outputs.
 priv fn last_line(cmd: std.sys.Command) -> (str, u8) needs { phux.Io } fails { phux.Refusal } {

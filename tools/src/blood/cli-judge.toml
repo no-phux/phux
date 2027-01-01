@@ -36,7 +36,6 @@ rust = [
   "share",
   "stdio-bridge",
   "target-pipe",
-  "terminfo host",
   "web",
   "workload",
 ]

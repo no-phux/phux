@@ -45,7 +45,6 @@ The struct is the only declaration. Its comment is the help, each field is an op
 - QUIC, TLS and iroh: `phux.there` is the one place that goes to another computer, and lets `phux-edge pipe` do it, found
   beside `phux` by `phux.place.edge()`. `phux.far` says which computer a target is on: `link.of` is for a change, `link.of_read`
   for what only shows, and `link.of_here` for what works on this computer alone.
-- `phux terminfo host`, which goes over ssh and waits for the same.
 - The rules of an administrator (`phux policy`). `place.machine_policy()` says that there are some; what they may forbid is
   refused until they can be read. `verb/later.blood` says which commands to come have to ask.
 - `phux update`: a channel's new name (`channel_was`, and `next` in the file of one that says `blood`). When it comes, a dry
