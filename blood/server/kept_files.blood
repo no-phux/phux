@@ -152,6 +152,8 @@ pub fn LinesFile.write(move f: LinesFile) needs { std.sys.Fs } fails { Refused }
 /// The files that change now. With `all` the server ends, and what it shows is the last of it.
 pub fn Shells.keeps_lines(mut s: Shells, m: state.Model, all: bool = false) -> Vec<LinesFile> {
     let out: Vec<LinesFile> = []
+    // Something happened, and may have been that one is not to be kept any more.
+    if std.mem.take(mut s.lines) is .Some(l) { l.is_due = true; s.lines = .Some(l) }
     if !all && (s.lines_until() ?? { return out }) > s.clock.ns { return out }
     let .Some(l) = std.mem.take(mut s.lines) else { return out }
     if all { s.reads_all(mut l, m, mut out) } else if s.reads_on(mut l, m) is .Some(file) { out.push(move file) }

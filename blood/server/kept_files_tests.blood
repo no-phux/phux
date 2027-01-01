@@ -169,6 +169,11 @@ test "a run shows what was before the restart, and nothing of it if it begins as
             s.all.truncate(1)
             s.clock.ns = 3 * QUIET_NS
             assert s.keeps_lines(b.h.m).len() == 1 && s.all[0].owed.since is .None && s.keeps_lines(b.h.m).is_empty()
+            // What is not to be kept any more goes, though no output comes.
+            let _ = b.h.m.blocks.remove(one)
+            assert s.keeps_lines(b.h.m).is_empty() && s.lines_until() == Option.Some(3 * QUIET_NS + SWEEP_NS)
+            s.clock.ns += SWEEP_NS
+            assert s.keeps_lines(b.h.m).len() == 1 && s.lines_until() is .None
         })?
     }
 }

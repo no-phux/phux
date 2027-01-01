@@ -228,6 +228,8 @@ pub fn Host.join(mut h: Host, hello: client.Hello, peer: Peer) -> u32 {
         id, name: hello.client_name.clone(), platform: hello.platform.clone(), features: if (hello.features ?? []).contains(OPEN_LINK) { [OPEN_LINK] } else { [] }, has_left: peer.has_left || block is .None && peer.is_of_a_run,
         viewer: edge.Viewer { rights: rights.clone(), is_person }, guest: peer.guest.clone(), chunk: chunk.to_u64(), out: Out.new(), caller: caller.clone(),
     }
+    // Who can't say yes to a link does not count as someone to ask.
+    if !client.is_the_owner() || !client.viewer.rights.has(.Input, .Host) { client.features = [] }
     let (may, held) = rights.somewhere(h.m)
     client.out.say(server.HelloOk {
         major: wire.VERSION.major, minor: wire.VERSION.minor, patch: wire.VERSION.patch,
@@ -332,14 +334,7 @@ pub fn Client.tell(mut c: Client, events: Vec<server.EventSent>) {
             .Some(session) => c.wants.every_session || c.wants.sessions.contains(wire.SessionOn { host: event.host, session }),
         }
         if !wanted { continue }
-        let block: Option<wire.BlockKey> = match event.event.change {
-            .Known(.Status(c)) => .Some(c.block),
-            .Known(.Unseen(c)) => .Some(c.block),
-            .Known(.Finished(c)) => .Some(c.block),
-            .Known(.Custom(c)) => .Some(c.block),
-            _ => .None,
-        }
-        c.out.say(event, About { block }, false)
+        c.out.say(event)
     }
 }
 
