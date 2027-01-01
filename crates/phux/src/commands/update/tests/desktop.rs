@@ -33,12 +33,12 @@ pub(super) fn seed_app(place: &Path, marker: &str, build: &str) -> std::io::Resu
 }
 
 /// The commit of the published app: not the CLI's.
-const APP_SHA: &str = "dddddddddddddddddddddddddddddddddddddddd";
+pub(super) const APP_SHA: &str = "dddddddddddddddddddddddddddddddddddddddd";
 const APP_VERSION: &str = "9.9.9";
 
 /// Name the app of `APP_SHA` in `channel`'s manifest, and serve one there that says it is `build`,
 /// signed with `seed`.
-fn publish_app(
+pub(super) fn publish_app(
     fake: &mut FakeReleases,
     workdir: &Path,
     channel: Channel,
@@ -117,7 +117,7 @@ fn to_next() -> UpdateOpts {
 }
 
 /// Say that the app was built that many seconds after 1970.
-fn built_at(app: &Path, seconds: u64) -> std::io::Result<()> {
+pub(super) fn built_at(app: &Path, seconds: u64) -> std::io::Result<()> {
     let at = std::time::UNIX_EPOCH + std::time::Duration::from_secs(seconds);
     fs::File::options()
         .append(true)

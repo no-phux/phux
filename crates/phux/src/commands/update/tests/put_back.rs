@@ -4,7 +4,7 @@ use super::*;
 use crate::commands::update::desktop::{find, put_back};
 
 /// What such an update leaves in `place`: no app, and `marker`'s aside.
-fn cut_off(place: &Path, staging: &str, marker: &str) -> std::io::Result<PathBuf> {
+pub(super) fn cut_off(place: &Path, staging: &str, marker: &str) -> std::io::Result<PathBuf> {
     let bundle = place.join(staging).join("kept");
     fs::create_dir_all(&bundle)?;
     fs::write(bundle.join("phux"), "blood.cli")?;
