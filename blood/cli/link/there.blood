@@ -166,7 +166,9 @@ priv fn new_key(computer: str) -> phux.Refusal needs { phux.Io } {
         .None => repairs(.None),
         .Some(e) => how_anew(e),
     }
-    phux.refused("transport", "${away_words(computer)}it doesn't take this computer's key, which was taken back, has run out or was never right", remedy, 1)
+    let r = phux.refused("transport", "${away_words(computer)}it doesn't take this computer's key, which was taken back, has run out or was never right", remedy, 1)
+    r.is_final = true
+    r
 }
 
 /// How a person gets another key there. Who came with a link has no ssh to do it over.

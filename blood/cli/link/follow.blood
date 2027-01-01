@@ -59,17 +59,20 @@ pub fn Link.stops_on(mut l: Link, signals: std.sys.SignalWatcher) needs { std.sy
 /// Reaches the server that takes the place of the one that has just gone.
 pub fn Link.is_back(mut l: Link) -> bool needs { phux.Io } {
     let (end, patience) = (l.line.until, l.line.patience)
-    let until = std.sys.Clock.now() + BACK_WITHIN
+    let (until, pause) = l.patient(.None)
     if end > 0 { until = std.num.min(until, end) }
     while std.sys.Clock.now() < until {
         if end > 0 { l.line.patience = patience; let _ = l.hurry(.Some(until)) }
-        if (try l.dialed()) is .Ok(line) {
-            l.goes_on(line)
-            l.line.until = end
-            l.line.patience = patience
-            return true
+        match move (try l.dialed()) {
+            .Ok(line) => {
+                l.goes_on(line)
+                l.line.until = end
+                l.line.patience = patience
+                return true
+            },
+            .Err(no) => if !is_away(no) { return false },
         }
-        std.sys.Clock.sleep(std.time.nanos(LOOK_AGAIN))
+        if !l.pauses(pause) { return false }
     }
     false
 }
