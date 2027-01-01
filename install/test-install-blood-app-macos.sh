@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/install.sh --app --channel blood on macOS: Phux Blood.app goes beside Phux.app, whose files do
+# scripts/install.sh --app --channel next on macOS: Phux Blood.app goes beside Phux.app, whose files do
 # not change, and a bundle that is not sealed, not Phux Blood or not notarized is refused. The bundles are sealed ad hoc
 # and the network is a fake curl. Elsewhere it says it was skipped.
 set -euo pipefail
@@ -38,7 +38,7 @@ sed "s|^  lsregister=/.*|  lsregister=/usr/bin/true|" "$TMP/host-free.sh" > "$TM
 fail() { echo "FAIL: $*" >&2; exit 1; }
 installer() {
   PATH="$TMP/bin:/usr/bin:/bin:/usr/sbin" "$SH" "$TMP/install.sh" --os darwin --arch arm64 --install-dir "$TMP/cli" \
-    --no-modify-path --applications-dir "$APPS" --app --channel blood
+    --no-modify-path --applications-dir "$APPS" --app --channel next
 }
 refused() {
   if installer >"$TMP/out" 2>"$TMP/err"; then fail "accepted: $1"; fi
@@ -46,15 +46,15 @@ refused() {
 }
 sha() { shasum -a 256 "$1" | cut -d' ' -f1; }
 
-commit="$(jq -r .products.phux.sha "$ROOT/packaging/release-manifest/blood.json")"
-app_commit="$(jq -r '.products["phux-blood"].sha' "$ROOT/packaging/release-manifest/blood.json")"
+commit="$(jq -r .products.phux.sha "$ROOT/packaging/release-manifest/next.json")"
+app_commit="$(jq -r '.products["phux-blood"].sha' "$ROOT/packaging/release-manifest/next.json")"
 printf '#!/bin/sh\n# blood\n' > "$TMP/build/phux"
 chmod 755 "$TMP/build/"*
-bash "$ROOT/packaging/pack-release.sh" --id "blood.$commit" --target "$TARGET" --bin-dir "$TMP/build" \
+bash "$ROOT/packaging/pack-release.sh" --id "next.$commit" --target "$TARGET" --bin-dir "$TMP/build" \
   --out-dir "$SERVED" >/dev/null 2>&1
-jq --indent 2 --arg digest "$(sha "$SERVED/phux-blood.$commit-$TARGET.tar.gz")" \
+jq --indent 2 --arg digest "$(sha "$SERVED/phux-next.$commit-$TARGET.tar.gz")" \
   ".products.phux.artifacts[\"$TARGET\"].sha256 = \$digest" \
-  "$ROOT/packaging/release-manifest/blood.json" > "$SERVED/blood.json"
+  "$ROOT/packaging/release-manifest/next.json" > "$SERVED/next.json"
 
 app="$TMP/pack/Phux Blood.app"
 # MARKER [IDENTIFIER]: a sealed bundle.
@@ -64,11 +64,11 @@ seal() {
   cp /usr/bin/true "$app/Contents/MacOS/phux-blood"
   sed "s/@VERSION@/1.2.3/; s/@BUILD@/1.2.3/; s/sh.phux.blood/${2:-sh.phux.blood}/" \
     "$ROOT/packaging/blood-desktop/Info.plist" > "$app/Contents/Info.plist"
-  echo "blood.$app_commit" > "$app/Contents/Resources/phux-build"
+  echo "next.$app_commit" > "$app/Contents/Resources/phux-build"
   echo "$1" > "$app/Contents/Resources/marker"
   codesign --force --sign - "$app" 2>/dev/null || fail "could not seal $app"
 }
-serve() { bash "$ROOT/packaging/blood-desktop/bundle.sh" pack "$app" "blood.$app_commit" "$TARGET" "$SERVED" >/dev/null; }
+serve() { bash "$ROOT/packaging/blood-desktop/bundle.sh" pack "$app" "next.$app_commit" "$TARGET" "$SERVED" >/dev/null; }
 
 seal first
 serve
