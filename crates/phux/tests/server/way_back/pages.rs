@@ -27,7 +27,18 @@ fn a_page_is_there_again_by_itself() -> Tested {
     let open = OpenTab::of(opening(&format!("{}one", site())));
     let page = made(&client.done(&Request::open_tab(work, None, &open)));
     says(&mut client, page, "empty");
-    for next in [&programs.blood, &programs.rust] {
+    // The second time a server hands it on that did not begin it.
+    for (next, crashes) in [
+        (&programs.blood, false),
+        (&programs.rust, false),
+        (&programs.blood, true),
+        (&programs.rust, true),
+    ] {
+        if crashes {
+            server.kill()?;
+            server.wait()?;
+            server = here.starts(&[])?;
+        }
         crosses(&here, server.id(), next)?;
         client = Client::new(&here.socket());
         client.watch(work);
