@@ -47,13 +47,16 @@ priv fn beside(asked: Asked) -> u8 needs { Io, std.sys.Random } {
     let signals = std.sys.Signals.open([.Term, .Int, .Hup]) ?? { say_line("error", "server failed: can not listen for signals"); return 1 }
     let (files, around, code) = (Files.new(), machine.Around.here(home_of()), 0u8)
     scope {
-        let reads = fork { files.keep() }
+        let reads = [fork { files.reads_files() } for _ in 0..READERS]
+        let (tries, starts) = (fork { files.tries_servers() }, fork { files.starts_programs() })
         let lookers = [fork { files.looks(around) } for _ in 0..LOOKERS]
         let turns = fork { files.in_turn(around) }
         if (try run(asked, signals, files)) is .Err(no) { say_line("error", "server failed: ${no.why}"); code = 1 }
         files.finish()
         if !files.calms(CALMS_NS) { std.sys.Process.exit(code) }
-        reads.join()
+        for one in move reads { one.join() }
+        tries.join()
+        starts.join()
         for one in move lookers { one.join() }
         turns.join()
     }
