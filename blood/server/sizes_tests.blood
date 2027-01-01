@@ -1,0 +1,27 @@
+/// How large blocks are, and what their creators hear of it.
+namespace phuxd
+
+priv fn in_cells(width: u32, height: u32) -> wire.Size { wire.Size { width, height, unit: .Known(.Cells) } }
+
+/// The sizes that the first creator was told since this was asked last.
+priv fn Host.told_sizes(mut h: Host) -> Vec<str> {
+    let out: Vec<str> = []
+    for one in std.mem.take(mut h.makers[0].told) { if one is .BlockResize(r) { out.push("${r.size.width}x${r.size.height}") } }
+    out
+}
+
+test "a creator that kept another size during an upgrade hears the right one" {
+    provide { std.sys.Host } {
+        let (h, at) = host_with_block()?
+        let looks = At { client: h.join(client.Hello.new("one"), Peer {}), stream: wire.StreamId { n: 1 } }
+        h.sized(at.block, looks, in_cells(100, 30))
+        // Too small to read in, so this is not what it goes back to.
+        h.sized(at.block, looks, in_cells(5, 1))
+        assert h.told_sizes() == ["100x30", "5x1"]
+        let (next, _) = host_with_block()?
+        next.knows_again(std.json.decode<std.json.Value>(h.memory([]))?)
+        assert next.sizes.wanted(at.block) == Option.Some(in_cells(100, 30))
+        next.sized(at.block, looks, in_cells(100, 30))
+        assert next.told_sizes() == ["100x30"]
+    }
+}

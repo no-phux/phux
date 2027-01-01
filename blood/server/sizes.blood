@@ -29,7 +29,8 @@ pub fn Sizes.each_kept(s: Sizes, hears: (wire.BlockKey, wire.Size) -> ()) {
     s.all.for_each { block, line => if line.keeps is .Some(size) { hears(block, size) } }
 }
 
-pub fn Sizes.goes_back(mut s: Sizes, block: wire.BlockKey, size: wire.Size) { s.edit(block) { line => { line.keeps = .Some(size.clone()); line.now = .Some(size.clone()) } } }
+/// Its creator hears it when somebody looks at the block again. It may have another size by now.
+pub fn Sizes.goes_back(mut s: Sizes, block: wire.BlockKey, size: wire.Size) { s.edit(block) { line => line.keeps = .Some(size.clone()) } }
 
 /// What a run of it begins with.
 pub fn Sizes.wanted(s: Sizes, block: wire.BlockKey) -> Option<wire.Size> { if s.all.get_view(block) is .Some(l) { either(l.now, l.keeps) } else { .None } }
