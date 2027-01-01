@@ -136,3 +136,29 @@ fn a_broken_config_is_named_without_what_it_holds() {
         assert!(!kept.contains("the-secret"), "{kept}");
     }
 }
+
+/// However short a server lives, and whatever it logs itself.
+#[test]
+fn a_log_that_grew_too_long_is_put_away() {
+    let mut fixture = Fixture::new();
+    let state = fixture.dir.path().join("phux-ensure");
+    std::fs::create_dir_all(&state).expect("its folder");
+    let log = state.join("server.log");
+    std::fs::File::create(&log)
+        .and_then(|file| file.set_len(8 * 1024 * 1024 + 1))
+        .expect("a long log");
+    let mut command = fixture.command();
+    command
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .arg("server");
+    let server = command.spawn().expect("a server");
+    let _server = common::ServerProcess::from_child(server, fixture.socket.clone());
+    fixture.server.capture_pid();
+    let old = state.join("server.log.1");
+    let is_short = || {
+        let len = |path| std::fs::metadata(path).map_or(0, |is| is.len());
+        len(&old) > 8 * 1024 * 1024 && len(&log) == 0
+    };
+    assert!(common::eventually(Duration::from_secs(15), is_short));
+}

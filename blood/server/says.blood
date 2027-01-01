@@ -38,9 +38,12 @@ pub fn opens_log() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.os.Libc, 
     let path = named_log() ?? { return }
     for i in 1..path.len() { if path.byte(i) == '/' { std.sys.Fs.create_dir_mode(path[..i].clone(), 0o700) ?? {} } }
     let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), .Append, 0o600) catch { no => return tells(.Warning, "PHUX_LOG can't be written: $path: ${config.io_reason(no)}") }
-    std.sys.set_file_mode(fd, 0o600) ?? {}
+    // A device has the mode that all of this computer need.
+    if is_a_file(fd) { std.sys.set_file_mode(fd, 0o600) ?? {} }
     std.sys.Fs.close_quiet(move fd)
 }
+
+pub fn is_a_file(fd: std.os.Fd) -> bool needs { std.os.Libc } { std.sys.stat_meta(fd.fstat() ?? { return false }).kind is .File }
 
 pub fn tells(level: words.Told, text: str) needs { std.sys.Env, std.sys.Stdio, std.os.Libc, std.sys.Clock } { tells_more(level, FROM, text, []) }
 
