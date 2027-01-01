@@ -116,3 +116,30 @@ test "where nothing can be found the command is not there, and a bar that came t
     s.passes()?
     assert s.app.windows[0].facts.finds_in() is .None && s.app.windows[0].areas.pane.find is .None
 }
+
+/// The server refuses the picture of the toy in the first pane, before anything of it was seen.
+priv fn refused(does: str) -> Fake fails { std.Malformed } {
+    let s = with_toy(does)?
+    let id = first_tile(s).pane.pane
+    s.app.lines[0].core.contents.retain { m => m.id != id }
+    let i = s.app.lines[0].core.pane_at(id) ?? { assert false; return s }
+    s.app.lines[0].core.client.panes[i].is_content = false
+    s.app.lines[0].core.client.panes[i].replica = bphux.Replica.new(80, 24)
+    s.app.lines[0].core.view_over(BLOCKS[0], "you may not look at picture here: that takes observe@page", .Cut)
+    s.passes()?
+    s
+}
+
+test "in a tile that may not be seen nothing is looked for, and Find says so instead of waiting" {
+    let s = refused("find")?
+    let f: view desk.base.Facts = s.app.windows[0].facts
+    assert !desk.base.why_not_on(f, .Some(first_tile(s).pane), .Searched).is_empty()
+    s.app.command("find-in-pane")
+    s.passes()?
+    assert s.app.windows[0].facts.finds_in() is .None && s.app.lines[0].note().contains("nothing can be found there")
+    // One that was open before goes.
+    s.app.open_over(0, desk.base.Over { area: "pane", what: "find", on: .Some(first_tile(s).pane) })
+    s.app.windows[0].areas.pane.find = .Some(desk.pane.Find { on: first_tile(s).pane })
+    s.passes()?
+    assert s.app.windows[0].facts.finds_in() is .None
+}
