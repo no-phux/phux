@@ -316,7 +316,7 @@ fn a_line_that_the_disk_has_no_room_for_leaves_nothing() -> std::io::Result<()> 
     Ok(())
 }
 
-/// phux up to 2.0.3 made its audit key with ring. The log of such a server goes on with the same key.
+/// phux up to 2.0.4 made its audit key with ring. The log of such a server goes on with the same key.
 #[test]
 fn a_key_that_ring_wrote_is_still_the_servers_key() -> std::io::Result<()> {
     const PKCS8: &str = "3051020101300506032b657004220420ab6cb65081988991153be7194b4a63154acf36f0993f6beccecf1d7ac67c097281210085db9b950faca4a9a9ac1e525d3b242e1cc89b0fb1c897201b4da8871c7009d2";
