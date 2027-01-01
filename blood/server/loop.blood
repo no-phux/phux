@@ -283,7 +283,8 @@ priv fn Loop.part_all(mut l: Loop, mut host: Host, now: u64) needs { Io } fails 
 }
 
 /// Writes what there is, drops who is gone, and tells the poll what each waits for.
-priv fn Loop.settle(mut l: Loop, mut host: Host, now: u64) needs { Io } fails { std.sys.IoError } {
+pub fn Loop.settle(mut l: Loop, mut host: Host, now: u64) needs { Io } fails { std.sys.IoError } {
+    if l.comes_up() { for i in 0..l.conns.len() { l.conns[i].waits_outside(now) } }
     let i: u64 = 0
     while i < l.conns.len() {
         let late = l.conns[i].is_late(now)
@@ -301,7 +302,8 @@ priv fn Loop.settle(mut l: Loop, mut host: Host, now: u64) needs { Io } fails { 
     }
     l.say_all(mut host, now)
     l.edge_settles()?
-    for n in 0..l.conns.len() {
+    // Who came from outside before the doors are open waits for that, and is not read.
+    for n in 0..(if l.comes_up() { 0 } else { l.conns.len() }) {
         if !l.conns[n].is_watched {
             l.conns[n].is_watched = true
             if (try std.sys.Poll.register_fd(mut l.poll, l.conns[n].fd.borrow(), Whose.Conn(l.conns[n].id).token(), interest(.Read))).is_err() { l.conns[n].gone = true; continue }
@@ -313,7 +315,7 @@ priv fn Loop.settle(mut l: Loop, mut host: Host, now: u64) needs { Io } fails { 
             std.sys.Poll.modify_fd(mut l.poll, l.conns[n].fd.borrow(), Whose.Conn(l.conns[n].id).token(), interest(wants))?
         }
     }
-    if l.shut_until == Option.Some(NEVER) && l.upgrade is .None && host.is_back() {
+    if l.comes_up() && host.is_back() {
         host.knows_again(std.mem.replace(mut host.was, .Null))
         host.begins()
         l.shut_until = .Some(now)
@@ -325,6 +327,9 @@ priv fn Loop.settle(mut l: Loop, mut host: Host, now: u64) needs { Io } fails { 
     let there = host.clients.len() > 0
     if there { l.alone_since = .None } else if l.alone_since is .None { l.alone_since = .Some(now) }
 }
+
+/// Whether what ran before is still to go on here.
+pub fn Loop.comes_up(l: Loop) -> bool { l.shut_until == Option.Some(NEVER) && l.upgrade is .None && l.ends is .None }
 
 /// Hands each connection what the host has for its client.
 pub fn Loop.say_all(mut l: Loop, mut host: Host, now: u64) { for i in 0..l.conns.len() { l.conns[i].take_from(mut host, now) } }
@@ -341,19 +346,6 @@ priv fn Loop.wait(l: Loop, host: Host, now: u64, other: Option<u64>) -> Option<u
     if l.shut_until is .Some(t) { at = .Some(std.num.min(at ?? t, t)) }
     if conns_until(l.conns, host, now) is .Some(t) { at = .Some(std.num.min(at ?? t, t)) }
     if at is .Some(t) { .Some(if t > now { t - now } else { 0 }) } else { .None }
-}
-
-/// Until when the connections need nothing. `now` when one goes on at once.
-pub fn conns_until(conns: Vec<Conn>, host: Host, now: u64) -> Option<u64> {
-    let at: Option<u64> = .None
-    for c in conns {
-        if c.gone || (if c.door is .Some(_) { c.has_line(now) } else { c.has_more() }) { return .Some(now) }
-        // The socket took all of it at once, and says nothing when it is ready for the rest.
-        if c.words is .Phux && c.waits() == 0 && !(c.stage is .Leaves { .. }) { if c.client is .Some(id) { if host.has_for(id) { return .Some(now) } } }
-        if c.rests_until() is .Some(t) { if t > now { at = .Some(std.num.min(at ?? t, t)) } }
-        if c.until() is .Some(t) { at = .Some(std.num.min(at ?? t, t)) }
-    }
-    at
 }
 
 priv fn Loop.opens_doors(mut l: Loop) needs { Io } fails { std.sys.IoError } {
@@ -400,7 +392,7 @@ priv fn Loop.let_in(mut l: Loop, words: Words, now: u64) needs { Io } fails { st
     }
 }
 
-priv fn Loop.close(move l: Loop) needs { Io } {
+pub fn Loop.close(move l: Loop) needs { Io } {
     let Loop { poll, doors, conns, shells, outside, upgrade, inhibitor, .. } = move l
     (move inhibitor).close()
     (move outside).close()

@@ -82,8 +82,7 @@ pub fn Conn.has_ended(c: Conn) -> bool { c.ended }
 
 pub fn Conn.wants(c: Conn) -> Wants {
     if c.has_to_wait || c.has_unheard() || c.is_heaped() || c.words is .Browser && c.ended && c.waits() == 0 { return .Rests }
-    if c.door is .Some(_) && c.waits() > BEHIND && !c.ended { return .Both }
-    if c.ended || c.waits() > BEHIND { .Write } else if c.waits() == 0 { .Read } else { .Both }
+    if c.ended { .Write } else if c.waits() == 0 { .Read } else { .Both }
 }
 
 /// Nothing more is taken from it, and it is over once `tx` is written and it hung up.
@@ -100,15 +99,19 @@ pub fn Conn.is_late(mut c: Conn, now_ns: u64) -> bool {
     false
 }
 
+/// It waits until the doors open, and its time to say hello begins then.
+pub fn Conn.waits_outside(mut c: Conn, now_ns: u64) { if c.stage is .Greets { .. } { c.stage = .Greets { until_ns: now_ns + HELLO_NS } } }
+
 /// When it is given up if nothing happens until then.
 pub fn Conn.until(c: Conn) -> Option<u64> {
     match c.stage { .Greets { until_ns } | .Leaves { until_ns } => .Some(until_ns), .In => .None }
 }
 
-/// Takes in what came, unless it has to read its answers first.
+/// Takes in what came, also from one that does not read its answers: it may be stuck with what it sends, and read after
+/// that. One that never reads is given up by `Out`.
 pub fn Conn.read(mut c: Conn, now_ns: u64) needs { std.os.Libc } {
     // What it sent already is heard first, so never more than one long message waits here.
-    if c.ended || c.waits() > BEHIND && c.door is .None || c.is_full() { return }
+    if c.ended || c.is_full() { return }
     match try c.rx.read_from_fd_upto(c.fd, READ) {
         .Ok(n) => c.ended = n == 0,
         .Err(e) => c.gone = e.code != std.os.EAGAIN && e.code != std.os.EINTR,
@@ -122,7 +125,7 @@ priv fn Conn.longest(c: Conn) -> u64 { if c.stage is .In { wire.MAX_FRAME_LEN } 
 
 /// Whether it can be heard now, without anything else from the other side.
 pub fn Conn.has_more(c: Conn) -> bool {
-    if !(c.words is .Phux) || c.has_to_wait || c.held is .Some(_) || c.goes_to is .Some(_) || c.stage is .Leaves { .. } || c.waits() > BEHIND { return false }
+    if !(c.words is .Phux) || c.has_to_wait || c.held is .Some(_) || c.goes_to is .Some(_) || c.stage is .Leaves { .. } { return false }
     (wire.frame_len(c.rx.view_of(), c.longest()) ?? { return true }) is .Some(_)
 }
 
@@ -258,4 +261,17 @@ pub fn Conn.write(mut c: Conn) needs { std.os.Libc } {
         std.os.shutdown_write(c.fd) ?? { c.gone = true }
     }
     c.gone = c.gone || c.shut && c.ended
+}
+
+/// Until when the connections need nothing. `now` when one goes on at once.
+pub fn conns_until(conns: Vec<Conn>, host: Host, now: u64) -> Option<u64> {
+    let at: Option<u64> = .None
+    for c in conns {
+        if c.gone || (if c.door is .Some(_) { c.has_line(now) } else { c.has_more() }) { return .Some(now) }
+        // The socket took all of it at once, and says nothing when it is ready for the rest.
+        if c.words is .Phux && c.waits() == 0 && !(c.stage is .Leaves { .. }) { if c.client is .Some(id) { if host.has_for(id) { return .Some(now) } } }
+        if c.rests_until() is .Some(t) { if t > now { at = .Some(std.num.min(at ?? t, t)) } }
+        if c.until() is .Some(t) { at = .Some(std.num.min(at ?? t, t)) }
+    }
+    at
 }
