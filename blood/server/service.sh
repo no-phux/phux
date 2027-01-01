@@ -93,8 +93,8 @@ touch "$hides"
 person="approve it at a terminal"
 "$phux" relaunch "$block" >"$here/hidden" 2>&1
 is "hidden: a terminal beside it is the person" "$person" "$here/hidden"
-printf '#!/bin/sh\nsh "%s" "%s"\ntmux -L "%s" -f /dev/null new-session -d "sh %s %s"\n' \
-    "$here/ask.sh" "$here/terminal" "$label" "$here/ask.sh" "$here/tmux" >"$here/it.command"
+printf '#!/bin/sh\nsh "%s" "%s"\n"%s" -L "%s" -f /dev/null new-session -d "sh %s %s"\n' \
+    "$here/ask.sh" "$here/terminal" "$(command -v tmux)" "$label" "$here/ask.sh" "$here/tmux" >"$here/it.command"
 chmod +x "$here/it.command"
 if [ "$(uname)" = Darwin ]; then open -a Terminal "$here/it.command"; else script -qefc "$here/it.command" /dev/null >/dev/null; fi
 is "hidden: a login shell of Terminal is the person" "$person" "$here/terminal"
