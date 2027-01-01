@@ -47,7 +47,7 @@ pub struct IconConfigEntry {
 
 /// `[theme]`: free-form `slot -> color` map; the renderer interprets it.
 @derive(Setting)
-pub struct ThemeCfg {
+pub struct ThemeConfig {
     @config.Setting(rest: true)
     pub rest: Named<str> = Named { all: [] },
 }
@@ -55,7 +55,7 @@ pub struct ThemeCfg {
 /// `[experimental]`: superseded by `[labs]` ([`crate::labs`]). Its one key
 /// is still honored when `[labs]` leaves the same lab unset.
 @derive(Copy, Setting)
-pub struct ExperimentalCfg {
+pub struct ExperimentalConfig {
     /// Deprecated: use `[labs] predictive-echo`, which wins when both are set.
     @config.Setting(unset: "deprecated: read only when `labs.predictive-echo` is unset")
     pub predictive_echo: Option<bool> = .None,
@@ -63,7 +63,7 @@ pub struct ExperimentalCfg {
 
 /// `[developer]`: settings for people working on phux or on top of it.
 @derive(Copy, Setting)
-pub struct DeveloperCfg {
+pub struct DeveloperConfig {
     /// Developer mode: observability for working on phux, such as the desktop
     /// app's performance overlay. Labs never depend on it.
     @config.Setting(summary: "Developer mode: observability for working on phux", detail: "The desktop app draws its performance overlay (panes built, rows reused, text shaped, prepare time) over the terminal area. Labs never depend on it: every client lists them.", applies: "LiveReload")
@@ -72,7 +72,7 @@ pub struct DeveloperCfg {
 
 /// `[labs]`: lab id to on or off. An absent id is the lab's default.
 @derive(Setting)
-pub struct LabsCfg {
+pub struct LabsConfig {
     @config.Setting(rest: true)
     pub rest: Named<bool> = Named { all: [] },
 }
@@ -80,7 +80,7 @@ pub struct LabsCfg {
 /// `[policy]`: the server's authorization posture
 /// (`docs/remote.md#who-can-connect`). Read once at start.
 @derive(Copy, Setting)
-pub struct PolicyCfg {
+pub struct PolicyConfig {
     /// Unset is `local`, and a configured remote entry point or workload
     /// authority location then refuses to start.
     @config.Setting(unset: "`local`, and a configured remote listener, relay connector, or workload authority location refuses to start the server. `local` admits the owner socket only; `paired` requires an enrolled workload certificate on every TLS connection")
@@ -103,7 +103,7 @@ pub enum PolicyMode {
 /// `[browser]`: a certificate that browsers trust, beside the server's own one.
 /// Read once at start; what it names is read again when it changes.
 @derive(Setting)
-pub struct BrowserCfg {
+pub struct BrowserConfig {
     /// `tailscale`, for the one that Tailscale gets for this machine's name,
     /// or the path of a PEM file with the chain. Unset, browsers get the
     /// server's own, which they refuse.
@@ -115,7 +115,7 @@ pub struct BrowserCfg {
 /// `[audit]`: how the server writes its signed audit log
 /// (`docs/security.md#audit-log`).
 @derive(Copy, Setting)
-pub struct AuditCfg {
+pub struct AuditConfig {
     /// How local owner reads and connections are recorded: `summary` (default)
     /// folds them into one `command.summary` record per minute; `full` writes
     /// every read and connection individually.
@@ -135,7 +135,7 @@ pub enum AuditReads {
 /// `[iroh]`: direct device-to-device connections
 /// (`docs/remote.md#direct-device-connections`).
 @derive(Setting)
-pub struct IrohCfg {
+pub struct IrohConfig {
     /// Accept paired devices over iroh: they dial this server's endpoint id,
     /// directly when the network allows and through n0's public relays
     /// otherwise. Needs `[policy] mode = "paired"`. `phux pair --iroh` sets
@@ -151,7 +151,7 @@ pub struct IrohCfg {
 /// `[update]` table: the terminal UI's background release check
 /// (`docs/privacy.md`). `phux update` still checks when run.
 @derive(Copy, Setting)
-pub struct UpdateCfg {
+pub struct UpdateConfig {
     /// Look for a newer release in the background when a client attaches
     /// and say so in a toast. `false` sends nothing.
     @config.Setting(summary: "Look for a newer phux in the background", detail: "The terminal UI every six hours, and the desktop app once a day, ask GitHub for the latest release on your channel and tell you of a newer one. false sends nothing; `phux update` still checks when you run it.", applies: "NextAttach")
@@ -160,7 +160,7 @@ pub struct UpdateCfg {
 
 /// `[restore]` table: bringing panes back after a reboot or a crash.
 @derive(Setting)
-pub struct RestoreCfg {
+pub struct RestoreConfig {
     /// Run `phux restore` when the server starts: relaunch every pane a
     /// server stop ended, in every session, and resume agents whose
     /// integration supports it. Nothing is typed into a relaunched program.
@@ -215,7 +215,7 @@ pub struct RestoreTrust {
 /// `[forward]` table: TCP port and ssh-agent forwarding
 /// (`docs/ssh.md#forwarding-a-port`).
 @derive(Setting)
-pub struct ForwardCfg {
+pub struct ForwardConfig {
     /// Serve `phux forward`. Off, the server does not advertise
     /// `FORWARD_TCP` and refuses the commands.
     pub tcp: bool = true,
@@ -241,7 +241,7 @@ pub struct ForwardCfg {
 /// `[lua]`: the Lua file that binds keys and defines actions, as Rex's
 /// `init.lua` does.
 @derive(Setting)
-pub struct LuaCfg {
+pub struct LuaConfig {
     /// The file to load, such as `~/.config/rex/init.lua`. Absent, clients
     /// load `init.lua` beside `config.toml` when it exists.
     pub init: Option<str> = .None,

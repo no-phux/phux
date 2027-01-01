@@ -66,8 +66,9 @@ priv fn made_from(file: str) -> Vec<config.Made> needs { phux.Io } fails { confi
         std.sys.IoError { kind, path } => fail plugin.trouble("could not read ${file}: ${config.io_reason(std.sys.IoError { kind, path })}"),
         std.Malformed { .. } => fail plugin.trouble("could not read ${file}: stream did not contain valid UTF-8"),
     }
-    if file.ends_with(".json") { return match config.from_opencode(text) { .Ok(all) => all, .Err(why) => fail plugin.trouble("${file}: ${why}") } }
-    match config.from_ghostty(text) { .Ok(made) => [config.Made { suffix: "", text: made }], .Err(why) => fail plugin.trouble("${file}: ${why}") }
+    if file.ends_with(".json") { return config.from_opencode(text) catch { no => fail plugin.trouble("${file}: ${no.why}") } }
+    let made = config.from_ghostty(text) catch { no => fail plugin.trouble("${file}: ${no.why}") }
+    [config.Made { suffix: "", text: made }]
 }
 
 /// Puts a theme together beside the others, and then in the place of one with its name.

@@ -11,9 +11,9 @@ priv fn stands_in(table: str, value: toml.Value) -> bool { table == "ParamAction
 /// What is wrong with the key `key` of a table, when its shape is right.
 priv fn own_rule(table: str, key: str, value: toml.Value, path: Vec<Step>) -> Option<Misfit> {
     let why: Option<str> = match "${table}.${key}" {
-        "RestoreCfg.scrollback" => if value is .Int(n) && n > MOST_SCROLLBACK { .Some("restore.scrollback must be at most ${MOST_SCROLLBACK}") } else { .None },
-        "RestoreCfg.program" => program_fault(Setting.read<Vec<RestoreProgram>>(value)),
-        "RestoreCfg.trust" => trust_fault(Setting.read<Vec<RestoreTrust>>(value)),
+        "RestoreConfig.scrollback" => if value is .Int(n) && n > MOST_SCROLLBACK { .Some("restore.scrollback must be at most ${MOST_SCROLLBACK}") } else { .None },
+        "RestoreConfig.program" => program_fault(Setting.read<Vec<RestoreProgram>>(value)),
+        "RestoreConfig.trust" => trust_fault(Setting.read<Vec<RestoreTrust>>(value)),
         "IconConfigEntry.icon" => icon_fault(config.internal.said(value)),
         _ => .None,
     }
@@ -90,7 +90,7 @@ priv fn is_program(command: str) -> bool {
 }
 
 /// Why the two keys of `[browser]` do not fit together.
-pub fn BrowserCfg.certificate_fault(b: BrowserCfg) -> Option<str> needs { std.sys.Env } {
+pub fn BrowserConfig.certificate_fault(b: BrowserConfig) -> Option<str> needs { std.sys.Env } {
     let key = b.key.clone()
     let .Some(certificate) = b.certificate.clone() else { return if key is .Some(_) { .Some("`key` needs a `certificate` beside it") } else { .None } }
     if certificate == "tailscale" { return if key is .Some(_) { .Some("Tailscale keeps the key of its certificate: leave out `key`") } else { .None } }

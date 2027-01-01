@@ -4,8 +4,12 @@ namespace config
 /// One theme of such a file: what it adds to the name, and its `colors.toml`.
 pub struct Made { pub suffix: str, pub text: str }
 
+/// Why a file is no theme of that program.
+@derive(Eq, Show)
+pub struct NotTheirs { pub why: str }
+
 /// A theme of Ghostty.
-pub fn from_ghostty(text: str) -> Result<str, str> {
+pub fn from_ghostty(text: str) -> str fails { NotTheirs } {
     let out = ""
     for line in text.split("\n") {
         let cut = line.find("=") ?? { continue }
@@ -26,7 +30,8 @@ pub fn from_ghostty(text: str) -> Result<str, str> {
         while value.starts_with("#") { value = value[1..].clone() }
         if is_hex("#${value}", 7) { out.push("${name} = \"#${value}\"\n") }
     }
-    if out.contains("background = ") && out.contains("color1 = ") { .Ok(out) } else { .Err("not a Ghostty theme: it needs a `background` and `palette` lines") }
+    if !out.contains("background = ") || !out.contains("color1 = ") { fail NotTheirs { why: "not a Ghostty theme: it needs a `background` and `palette` lines" } }
+    out
 }
 
 /// The names of OpenCode's theme for the terminal.
@@ -48,9 +53,9 @@ priv const ALL_OF: [str; 8] = ["background", "foreground", "red", "green", "yell
 priv const MOST_HOPS: u64 = 8
 
 /// A theme of OpenCode, of its terminal program or of its desktop one. One that has both modes is two themes.
-pub fn from_opencode(text: str) -> Result<Vec<Made>, str> {
-    let doc = match try std.json.Value.parse(text) { .Ok(v) => v, .Err(_) => return .Err("not JSON") }
-    if !(doc is .Object { .. }) { return .Err("not an OpenCode theme: not a table") }
+pub fn from_opencode(text: str) -> Vec<Made> fails { NotTheirs } {
+    let doc = std.json.Value.parse(text) ?? { fail NotTheirs { why: "not JSON" } }
+    if !(doc is .Object { .. }) { fail NotTheirs { why: "not an OpenCode theme: not a table" } }
     let out: Vec<Made> = []
     let seen: Vec<(str, Rgb)> = []
     for mode in ["dark", "light"] {
@@ -61,7 +66,8 @@ pub fn from_opencode(text: str) -> Result<Vec<Made>, str> {
         out.push(Made { suffix: if out.is_empty() { "" } else { "-light" }, text: "mode = \"${mode}\"\n${lines}" })
         seen = colors
     }
-    if out.is_empty() { .Err("not an OpenCode theme: it needs a `theme` table with `background` and `text`, or a `dark` or `light` palette") } else { .Ok(out) }
+    if out.is_empty() { fail NotTheirs { why: "not an OpenCode theme: it needs a `theme` table with `background` and `text`, or a `dark` or `light` palette" } }
+    out
 }
 
 priv fn slots_of(doc: std.json.Value, theme: std.json.Value, mode: str) -> Vec<(str, Rgb)> {
