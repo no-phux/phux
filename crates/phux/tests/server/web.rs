@@ -146,7 +146,8 @@ fn a_page_that_a_pane_opened_speaks_as_that_pane() -> Tested {
     });
     let mut owner = Client::new(&server.socket());
     let sessions = owner.host_view().sessions;
-    owner.watch(same::<SessionKey>(&sessions[0].session.key));
+    let work = sessions.iter().find(|one| one.session.name == "work");
+    owner.watch(same::<SessionKey>(&work.ok_or("no work")?.session.key));
     let blocks = owner.session_view().blocks;
     let mut tab = opens(&address.0, &address.1)?;
     tab.send(Hello::new("a page"));
