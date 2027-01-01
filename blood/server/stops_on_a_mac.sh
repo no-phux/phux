@@ -9,6 +9,8 @@ for err in tty file; do
     it=$!
     sleep 5
     ps -axo pid,ppid,pgid,tpgid,stat,tty,command | grep "[s]econd" | cut -c1-150
+    shell=$(ps -axo pid,command | awk '$2 == "/bin/sh" && /set -m/ && !/awk/ { print $1; exit }')
+    [ -z "$shell" ] || sudo sample "$shell" 1 -file /dev/stdout 2>&1 | sed -n '/Call graph/,/Total number/p' | head -40
     wait "$it"
     echo "it ended with $?"
     [ "$err" = tty ] || cat /tmp/stops.err
