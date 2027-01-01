@@ -98,9 +98,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PACKAGE: ${{ inputs.package }}
         run: |
-          # A candidate builds what a landing would.
-          if [ "$GITHUB_REF_NAME" = main ] || [ "$PACKAGE" = true ]; then bun tools/main.ts next-plan blood "$GITHUB_SHA"
-          else echo phux=false >> "$GITHUB_OUTPUT"; fi
+          # A candidate is built whatever main has published since; only main publishes.
+          if [ "$GITHUB_REF_NAME" = main ]; then bun tools/main.ts next-plan blood "$GITHUB_SHA"
+          else echo "phux=${PACKAGE:-false}" >> "$GITHUB_OUTPUT"; fi
       - id: desk
         if: steps.push.outputs.busy != 'true' && vars.BLOOD_DESKTOP == 'on' && (github.ref == 'refs/heads/main' || inputs.package)
         env:
