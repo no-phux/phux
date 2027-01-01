@@ -20,12 +20,21 @@ pub fn bound_as(name: str, args: str) -> Named {
 /// What only `Input.run` can do, and the links, for which the whole history is read.
 priv const OWN: [str; 7] = ["navigate-back", "navigate-forward", "next-attention", "next-unseen", "return-from-attention", "set-pane", "url-picker"]
 
+/// It has a title for who bound it to a key, and no row: a path has to be chosen first.
+priv const PICKED: str = "insert-path"
+
+/// The group of the palette that an action is in, if the palette has it.
+pub fn group_in_palette(action: str) -> Option<str> {
+    for t in TITLES { if t.1 == action && action != PICKED { return .Some(GROUPS[t.0].clone()) } }
+    .None
+}
+
 /// Every action this client can do, with its keys. The palette offers nothing it cannot.
 priv fn palette(c: bphux.state.Client, focus: Option<bphux.state.PaneId>, map: Keymap, last: Option<str>) -> bphux.state.Action {
     let rows: Vec<bphux.state.Choice> = []
     for t in TITLES {
         if t.1 == "copy-mode" { rows.push(bphux.state.Choice { label: t.3.clone(), detail: map.keys_for(t.1, t.2), action: copy_start(c, focus) ?? continue }); continue }
-        if t.1 == "insert-path" || t.1 == "rec-mark" && !c.recorded { continue }
+        if t.1 == PICKED || t.1 == "rec-mark" && !c.recorded { continue }
         // The one program that can be ended while the box is up is the box's.
         if t.1 == "kill-pane" && c.popup is .Some(_) { rows.push(bphux.state.Choice { label: t.3.clone(), detail: map.keys_for(t.1, t.2), action: .ClosePopup }); continue }
         if OWN.any({ n => n == t.1 }) { rows.push(bphux.state.Choice { label: t.3.clone(), detail: map.keys_for(t.1, t.2), action: .Bound { name: t.1.clone(), args: t.2.clone() } }); continue }

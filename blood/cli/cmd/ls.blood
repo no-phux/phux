@@ -54,6 +54,10 @@ pub struct ComputerRow {
     pub sessions: Vec<SessionRow>,
 }
 
+@derive(std.Json, std.JsonSchema, Copy, Eq)
+@std.Json(rename_all: "snake_case")
+pub enum Lifetime { Persistent, Ephemeral }
+
 @derive(std.Json, std.JsonSchema)
 pub struct SessionRow {
     pub name: str,
@@ -61,7 +65,7 @@ pub struct SessionRow {
     pub windows: u64,
     pub members: u32,
     pub empty: bool,
-    pub lifetime: str,
+    pub lifetime: Lifetime,
     pub project_link: Option<str>,
     pub attached: bool,
     pub attached_clients: u64,
@@ -122,7 +126,7 @@ priv fn row(s: wire.SessionLine, host: wire.HostView) -> SessionRow {
     for c in host.clients { if c.session == .Some(s.session.key) { clients += 1 } }
     SessionRow {
         name: s.session.name.clone(), key: s.session.key.text(), windows: s.session.tabs.len(), members: s.blocks, empty: s.blocks == 0,
-        lifetime: match s.session.lifetime { .Persistent => "persistent", .Ephemeral => "ephemeral" },
+        lifetime: match s.session.lifetime { .Persistent => .Persistent, .Ephemeral => .Ephemeral },
         project_link: s.session.attrs.project_link.clone(), attached: clients > 0, attached_clients: clients, needs_you: s.needs_you, unseen: s.unseen,
     }
 }
@@ -211,7 +215,7 @@ priv fn some(n: u64) -> str { if n == 0 { "" } else { "${n}" } }
 
 priv fn cells(s: SessionRow, name: str, detail: bool, keys: Vec<str>) -> Vec<str> {
     let c: Vec<str> = [name.clone(), "${s.windows}", "${s.members}", some(s.attached_clients), some(s.needs_you.to_u64())]
-    if detail { c.append_cloned([phux.link.short_key(s.key, keys), s.lifetime.clone()]) }
+    if detail { c.append_cloned([phux.link.short_key(s.key, keys), match s.lifetime { .Persistent => "persistent", .Ephemeral => "ephemeral" }]) }
     c
 }
 

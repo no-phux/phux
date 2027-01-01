@@ -67,10 +67,13 @@ fn this_test() -> String {
 }
 
 /// The program that a server started by the `phux` under test runs as, which an
-/// upgrade replaces. Where another server is judged, a copy of it is that one too.
+/// upgrade replaces. Where another server is judged, it is that one.
 pub fn serving(phux: &Path) -> PathBuf {
-    let other = std::env::var_os("PHUX_TEST_SERVER").map(PathBuf::from);
-    other.unwrap_or_else(|| rust_one(phux))
+    let rust = rust_one(phux);
+    // Not the one that the variable names: only below `target` is it a
+    // development build, as it is for the rest of the test.
+    let other = rust.with_file_name("serves").join(STAND_IN);
+    if other.exists() { other } else { rust }
 }
 
 /// The Rust program, also where another command line is judged.
