@@ -1,0 +1,180 @@
+/// One chat. Whoever may see the block reads it, and whoever may type into it writes, so a guest who has nothing but this
+/// block has nothing but this chat. What is said is in a file before anybody hears that it was said. Agents that were
+/// added get it as mail.
+namespace chat
+
+/// Most agents in one chat, as many as one letter goes to.
+priv const MOST_MEMBERS: u64 = 32
+/// Most bytes that are said at once.
+priv const MOST_TELL: u64 = 64 * 1024
+/// What was said this long ago goes to the agents again after a restart. They get it only once.
+priv const POSTS_AGAIN_NS: i64 = 60 * 60 * 1_000_000_000
+/// How often a letter is tried, and how long it waits in between.
+priv const TRIES: u32 = 5
+priv const TRIES_EVERY: u64 = 3000 * tile.MS
+
+/// Something that is to be added, by a call or by the chat itself.
+pub enum Asked { Call(u64, tile.Call), TakesOut(Member) }
+
+/// What it waits for. One thing at a time, so what is said has one order.
+pub enum Doing { Nothing, Over, Begins, Opens(i64), Dates, Times(Asked), Adds { number: Option<u64>, kept: Kept, length: u64, zone: i64 }, Reads(u64), Searches(u64, Wanted) }
+
+pub struct Chat {
+    pub key: tile.Key = tile.Key { block: wire.BlockKey {}, run: wire.RunId { n: 0 } },
+    /// What people call it: `@7`.
+    pub at: str = "",
+    pub home: Home = Home {},
+    /// The chat that it goes on with.
+    pub before: Option<str> = .None,
+    pub log: Log,
+    pub doing: Doing = .Begins,
+    pub waits: Vec<Asked> = [],
+    pub posts: Vec<ToPost> = [],
+    /// How often the first of them was tried, and when it is tried again.
+    pub tried: u32 = 0,
+    pub tries_at: u64 = tile.NEVER,
+    /// The server has not taken the last page yet, or does not have what is here.
+    pub is_busy: bool = false,
+    pub is_new: bool = false,
+    pub says: Vec<tile.Say> = [],
+}
+
+/// Where the files of chats are, what the owner is called, and the phux that sends letters.
+pub struct Home { pub files: str = "", pub owner: str = "", pub phux: str = "" }
+
+@derive(std.Json)
+priv struct KeptIn { log: str }
+
+priv fn home_of(said: Result<Vec<str>, tile.NotRun>) -> Home fails { tile.NotRun } {
+    let all = said.clone()?
+    if all.len() != 3 { fail tile.NotRun { why: "it is not said where chats are kept" } }
+    Home { files: all[0].clone(), owner: tile.plain(all[1]), phux: all[2].clone() }
+}
+
+impl tile.Tile for Chat {
+    fn folder() -> str { "chats" }
+    fn declaration() -> str { std.text.join(DECLARATION.split("\n"), "") }
+    fn review(saved: wire.Opaque, kept: Option<wire.Opaque>) -> (wire.Opaque, wire.StartSummary) { (saved.clone(), wire.StartSummary { argv: [] }) }
+
+    fn begin(start: tile.Start, now: u64) -> Self {
+        let key = start.key
+        let c = Chat { key, at: if start.alias is .Some(n) { "@${n.n}" } else { key.block.text() }, log: Log.new() }
+        if c.takes(start) is .Some(why) { c.doing = .Over; c.says.push(.CanNot { stage: "options", why }) } else { c.says.push(.Clock([])) }
+        c
+    }
+
+    fn does(mut t: Self, move order: tile.Order, now: u64) {
+        match move order {
+            .Call(number, call) => t.waits.push(.Call(number, call)),
+            .Clock(clock) => t.hears_time(move clock),
+            .Lines(what) => t.hears_file(move what),
+            .Did(why) => t.sent(why, now),
+            .Taken(_) => t.is_busy = false,
+            .Again => { t.is_busy = false; t.is_new = true },
+            .Input(given) => if given.operation is .Some(operation) { t.says.push(.Taken { operation, no: .Some(.NotTaken) }) },
+            // A server that begins again has it run again.
+            .Stop(_) => { t.says.push(.Over(.Unobserved)); return },
+            _ => {},
+        }
+        t.goes_on()
+        t.show()
+    }
+
+    fn hears(mut t: Self, bytes: [u8], now: u64) {}
+    fn due(t: Self) -> u64 { t.tries_at }
+    fn wakes(mut t: Self, now: u64) { t.tries_at = tile.NEVER; t.posts_first() }
+    fn take_says(mut t: Self) -> Vec<tile.Say> { std.mem.take(mut t.says) }
+}
+
+/// What it begins with. Says what is wrong with it.
+priv fn Chat.takes(mut c: Chat, start: tile.Start) -> Option<str> {
+    if start.options.format != OPTIONS { return .Some("this takes $OPTIONS") }
+    if (try tile.fields(start.options, [])) is .Err(no) { return .Some(no.why) }
+    c.home = home_of(start.setting) catch { no => return .Some(no.why) }
+    let .Some(saved) = start.saved else { return .None }
+    if saved.format != KEPT { return .Some("this takes $KEPT") }
+    let log = { (std.json.decode<KeptIn>(std.text.from_utf8_lossy(saved.bytes))?).log } catch { why => return .Some("it does not say which chat it goes on with: $why") }
+    if (try wire.BlockKey.from_text(log)).is_err() { return .Some("it does not say which chat it goes on with") }
+    if log != c.key.block.text() { c.before = .Some(log) }
+    .None
+}
+
+priv fn Chat.file(c: Chat, block: str) -> str { "${c.home.files}/$block.jsonl" }
+
+// ---- Its file ----
+
+priv fn Chat.hears_time(mut c: Chat, move clock: tile.Clock) {
+    match move std.mem.replace(mut c.doing, .Nothing) {
+        .Begins => {
+            c.doing = .Opens(clock.now.ns)
+            let before: Option<str> = if c.before is .Some(old) { .Some(c.file(old)) } else { .None }
+            c.says.push(.Lines(.Open { path: c.file(c.key.block.text()), before }))
+        },
+        .Dates => { for i in 0..std.num.min(c.log.newest.len(), clock.zones.len()) { c.log.newest[i].zone = clock.zones[i] }; c.is_new = true },
+        .Times(asked) => c.adds(asked, clock),
+        other => c.doing = move other,
+    }
+}
+
+priv fn Chat.hears_file(mut c: Chat, move what: tile.LinesDid) {
+    match (move what, move std.mem.replace(mut c.doing, .Nothing)) {
+        (.Opened(.Ok(bytes)), .Opens(now)) => c.opened(bytes, now),
+        (.Opened(.Err(why)), .Opens(_)) => c.can_not(why),
+        (.Part(part), .Reads(number)) => {
+            let lines = { lines_in(whole(part)?)? } catch { no => return c.says.push(.Answer(number, tile.failed(no.why))) }
+            c.says.push(.Answer(number, .Ok(c.page_of(lines))))
+        },
+        (.Part(part), .Searches(number, rows)) => {
+            let found = { rows.rows(whole(part)?)? } catch { no => return c.says.push(.Answer(number, tile.failed(no.why))) }
+            c.says.push(.Answer(number, .Ok(found)))
+        },
+        (.Added(why), .Adds { number, kept, length, zone }) => c.added(number, kept, length, zone, why),
+        (_, other) => c.doing = move other,
+    }
+}
+
+priv fn whole(part: Result<Vec<u8>, str>) -> Vec<u8> fails { tile.NotRun } { match part { .Ok(bytes) => bytes.clone(), .Err(why) => fail tile.NotRun { why: why.clone() } } }
+
+/// Who sees the chat is not told where its file is.
+priv fn Chat.can_not(mut c: Chat, why: str) {
+    c.says.push(.Note("the chat ${c.at}: ${c.file(c.key.block.text())}: $why"))
+    c.doing = .Over
+    c.says.push(.CanNot { stage: "its file can't be read", why: why.clone() })
+}
+
+/// What is in a copy was posted by the chat that it is of. So only its own goes to the agents again.
+priv fn Chat.opened(mut c: Chat, bytes: Vec<u8>, now: i64) {
+    let (log, posts) = Log.read(bytes) catch { no => return c.can_not(no.why) }
+    c.log = log
+    c.says.push(.Started)
+    c.says.push(.Keep(said(KEPT, std.json.encode(KeptIn { log: c.key.block.text() }))))
+    for member in move std.mem.take(mut c.log.unknown) { c.waits.push(.TakesOut(move member)) }
+    if c.before is .None { for post in move posts { if now - nanos(post.line.at) < POSTS_AGAIN_NS { c.posts.push(move post) } } }
+    c.posts_first()
+    c.doing = .Dates
+    c.says.push(.Clock([std.time.Timestamp { ns: nanos(one.line.at) } for one in c.log.newest]))
+}
+
+/// Gives the server the newest, once it has the one before.
+priv fn Chat.show(mut c: Chat) {
+    if !c.is_new || c.is_busy { return }
+    c.is_new = false
+    c.is_busy = true
+    c.says.push(.Picture(tile.Picture { output: SHOWN, format: "text/markdown", body: std.bytes.of_str(page(c.log, c.at)) }))
+}
+
+// ---- Letters ----
+
+/// One after the other, so they come in the order in which things were said.
+pub fn Chat.posts_first(mut c: Chat) { if !c.posts.is_empty() { c.says.push(sends(c.home.phux, c.at, c.posts[0])) } }
+
+priv fn Chat.sent(mut c: Chat, why: Option<str>, now: u64) {
+    c.tried += 1
+    if why is .Some(why) { if !is_there(why) {
+        if c.tried < TRIES { c.tries_at = now + TRIES_EVERY; return }
+        c.says.push(.Note("what was said in ${c.at} did not reach the agents in it: $why"))
+    } }
+    c.tried = 0
+    let _ = c.posts.remove(0) ?? { return }
+    c.posts_first()
+}
