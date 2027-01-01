@@ -168,11 +168,11 @@ mod tests {
         let begun = tokio::time::Instant::now();
         let silent = or_beside(pending(), Some(ready(Some(2))), gone).await;
         assert_eq!((silent, begun.elapsed()), (Ok(2), ALONE));
-        let late = async {
-            tokio::time::sleep(ALONE * 2).await;
-            Ok(1)
-        };
-        assert_eq!(or_beside(late, Some(ready(None)), gone).await, Ok(1));
+        // The first still counts after the other brought nothing.
+        let (ended, other_ended) = tokio::sync::oneshot::channel();
+        let late = async { other_ended.await.map_or(Err("no"), |()| Ok(1)) };
+        let nothing = async { ended.send(()).err().map(|()| 2) };
+        assert_eq!(or_beside(late, Some(nothing), gone).await, Ok(1));
     }
 
     #[test]
