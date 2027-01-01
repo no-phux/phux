@@ -302,7 +302,7 @@ test("ci runs the phone client's Linux checks, and rune-macos owns the Apple leg
 
 test("post-merge workflows follow ci on main pushes only", () => {
   const trigger = table(table(workflow("release.yml")["on"])["workflow_run"]);
-  expect(trigger["workflows"]).toEqual(["ci", "blood", "rune-macos"]);
+  expect(trigger["workflows"]).toEqual(["ci", "blood", "rune-macos", "release-build"]);
   expect(trigger["branches"]).toEqual(["main"]);
   expect(workflowText("release.yml")).toContain("github.event.workflow_run.event == 'push'");
 });
