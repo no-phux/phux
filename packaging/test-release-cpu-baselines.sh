@@ -19,9 +19,10 @@ mkdir -p target/release
 printf '%s\n%s\n%s\nlto %s\n' "$RUSTFLAGS" "$GHOSTTY_DIR" "$*" "${CARGO_PROFILE_RELEASE_LTO:-whole}"
 EOF
 printf '#!/bin/sh\necho "strip $CARGO_PROFILE_RELEASE_STRIP $*"\n' > "$tmp/bin/strip"
+printf '#!/bin/sh\necho "objcopy $CARGO_PROFILE_RELEASE_DEBUG $*"\n' > "$tmp/bin/objcopy"
 # Says what the build is called with.
 printf '#!/bin/sh\nshift; echo "bun $*"\n' > "$tmp/bin/bun"
-chmod +x "$tmp/bin/cargo" "$tmp/bin/strip" "$tmp/bin/bun"
+chmod +x "$tmp/bin/cargo" "$tmp/bin/strip" "$tmp/bin/objcopy" "$tmp/bin/bun"
 # As the blood channel builds, with a terminal client that needs nothing.
 GIT_DIR="$(git rev-parse --absolute-git-dir)"
 export GIT_DIR PHUX_BUILD_CHANNEL=blood PHUX_BUILD_SHA=HEAD
@@ -48,12 +49,19 @@ check_target x86_64-unknown-linux-gnu '-C target-cpu=x86-64 -C link-arg=-fuse-ld
 check_target aarch64-unknown-linux-gnu '-C target-cpu=generic -C link-arg=-fuse-ld=mold' generic
 # The names of functions stay in a Linux program.
 grep -Fxq 'strip none --strip-debug target/release/phux' <<<"$output"
+if grep -q '^objcopy ' <<<"$output"; then
+  phux_error 'the lines of phux are kept, which nobody asked for'
+  exit 1
+fi
 # The edge is built for the same processors, without an engine, and stripped as phux is. It is always optimized whole.
 touch "$tmp/work/target/release/phux-edge"
+# Its lines are taken out before they are stripped.
+lines_kept='objcopy line-tables-only --only-keep-debug --compress-debug-sections target/release/phux-edge target/release/phux-edge.debug
+strip none --strip-debug target/release/phux-edge'
 edge="$(GHOSTTY_DIR='' build x86_64-unknown-linux-gnu phux-edge)"
 if ! grep -Fxq -- '-C target-cpu=x86-64 -C link-arg=-fuse-ld=mold' <<<"$edge" ||
   ! grep -Fxq 'build --locked --release --bin phux-edge --package phux-pairing' <<<"$edge" ||
-  ! grep -Fxq 'strip none --strip-debug target/release/phux-edge' <<<"$edge" ||
+  [[ $(grep -E '^(objcopy|strip) ' <<<"$edge") != "$lines_kept" ]] ||
   ! grep -Fxq 'lto whole' <<<"$edge" || ! grep -Fxq 'lto off' <<<"$output" || grep -q '^bun ' <<<"$edge" || build x86_64-unknown-linux-gnu phux-other >/dev/null 2>&1; then
   phux_error 'the edge is not built as phux is'
   exit 1

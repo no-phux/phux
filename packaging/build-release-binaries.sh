@@ -45,14 +45,21 @@ export PHUX_RELEASE_ARTIFACT=1
 [[ $target != *-linux-gnu ]] || export CARGO_PROFILE_RELEASE_STRIP=none
 compile() {
   cargo build --locked --release --bin "$1" "${@:2}"
-  [[ $target != *-linux-gnu ]] || strip --strip-debug "target/release/$1"
+  [[ $target == *-linux-gnu ]] || return 0
+  [[ -z ${lines:-} ]] || objcopy --only-keep-debug --compress-debug-sections "target/release/$1" "$lines"
+  strip --strip-debug "target/release/$1"
 }
 case "$program" in
   phux) ;;
   phux-edge)
     phux_info "release CPU baseline: target=$target rust=$rust_cpu program=phux-edge"
+    # Lines for whoever reads a crash report, in a file beside it: nobody gets them with phux.
+    lines=target/release/phux-edge.debug
+    export CARGO_PROFILE_RELEASE_DEBUG=line-tables-only
+    [[ $target != *-apple-darwin ]] || export CARGO_PROFILE_RELEASE_SPLIT_DEBUGINFO=packed
     # No default member of the workspace.
     compile phux-edge --package phux-pairing
+    [[ $target != *-apple-darwin ]] || tar -cf "$lines" -C target/release phux-edge.dSYM
     bash "$(dirname "${BASH_SOURCE[0]}")/check-binary-portability.sh" target/release/phux-edge
     exit
     ;;
