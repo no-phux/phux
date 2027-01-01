@@ -187,7 +187,7 @@ pub fn Terminals.forget(mut ts: Terminals, n: u64) { ts.left.retain { one => one
 
 /// What it shows, or showed last, for who comes to look: the screen and so many lines above it. None when there is
 /// no such terminal, or too much of it.
-pub fn Terminals.picture(mut ts: Terminals, n: u64, lines: u64) -> Option<std.bytes.Bytes> {
+pub fn Terminals.picture(mut ts: Terminals, n: u64, lines: u64) -> Option<Picture> {
     if ts.find(n) is .Some(i) { return ts.all[i].t.picture(lines) }
     let at = (ts.left.find_index { one => one.n == n })?
     ts.left[at].screen.picture(lines)

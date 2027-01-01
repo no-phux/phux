@@ -22,7 +22,7 @@ import { WEEKLY } from "./probes-weekly.ts";
 import { Client, Missed, Server, until } from "./rig.ts";
 import { runSuites } from "./suites.ts";
 
-const PROBES: Record<string, Probe> = {
+export const PROBES: Record<string, Probe> = {
   ...TERMINAL,
   ...PANES,
   ...GO,
@@ -41,7 +41,7 @@ const PROBES: Record<string, Probe> = {
 };
 
 /** Why each probe failed, or null for one that passed. */
-type Results = Record<string, string | null>;
+export type Results = Record<string, string | null>;
 
 interface Subject {
   readonly phux: string;
@@ -100,7 +100,7 @@ async function handsOver(phux: string, folder: string): Promise<void> {
   }
 }
 
-async function runProbes(
+export async function runProbes(
   subject: Subject,
   names: readonly string[],
   jobs: number,

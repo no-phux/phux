@@ -51,7 +51,7 @@ test "a terminal goes on in another process in the middle of a sequence" {
         to.type(m, "\r", 1)
         to.sees("1mred\r\n24 80\r\n")?
         std.test.assert_eq("the text", (to.ts.text(m, 9) ?? "").trim(), "old\nred\n24 80")
-        assert(std.text.from_utf8_lossy((to.ts.picture(m, 9) ?? std.bytes.Bytes.new()).view_of()).contains("\x1b[1m\x1b[38;5;1mred"))
+        assert(std.text.from_utf8_lossy((to.ts.picture(m, 9) ?? { fail std.NotFound {} }).bytes.view_of()).contains("\x1b[1m\x1b[38;5;1mred"))
         let about = to.ts.about(m) ?? { fail std.NotFound {} }
         assert(about.title == "mine" && about.statuses.len() == 1)
         to.type(m, "\r", 2)

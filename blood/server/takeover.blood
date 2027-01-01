@@ -70,6 +70,7 @@ pub fn tries(left: [u8], own: Vec<Offer>) needs { Io, std.sys.Random } fails { R
     hung_here(absolute(named_in(asked)))?
     if inside.edge_hash() is .Some(_) { could_keep_edge(absolute(named_in(asked)))? } else { has_edge(asked)? }
     let path = store_at(absolute(named_in(asked)))?
+    has_room(path)?
     let trial = store.try_in_use(path) catch { why => fail refused(why.text()) }
     let done = try starts_with(trial.path, path, own, before.runs, before.memory)
     trial.done()
