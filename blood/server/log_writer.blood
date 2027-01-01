@@ -161,6 +161,11 @@ priv fn Loop.starts_writer(mut l: Loop, mut host: Host, now: u64) needs { Io } {
 
 /// Hears the writer, tells it what there is, and starts or ends it.
 pub fn Loop.writes_log(mut l: Loop, mut host: Host, now: u64) needs { Io } {
+    l.turns_writer(mut host, now)
+    if !host.log_asks.is_empty() && !host.log.is_unsure() { host.knows_unlogged() }
+}
+
+priv fn Loop.turns_writer(mut l: Loop, mut host: Host, now: u64) needs { Io } {
     l.logs.sees_it_end(now)
     l.starts_writer(mut host, now)
     let w = std.mem.take(mut l.logs.writer) ?? { return }

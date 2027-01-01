@@ -159,13 +159,36 @@ priv fn chain() -> Option<Check> needs { std.sys.Env, std.sys.Process, std.sys.F
     .Some(unseen("remote-cert-chain", "whether the server certificate at ${path} chains to the workload CA"))
 }
 
-priv fn identities(k: Result<config.Loaded, config.Trouble>) -> Check {
+priv fn identities(k: Result<config.Loaded, config.Trouble>) -> Check needs { phux.Io } {
     let .Ok(l) = k else {
         let why = if k is .Err(e) { e.text() } else { "" }
         return warn("client-certs", "could not read the remote registry (${why})", "fix the config (`phux config check`), then rerun `phux doctor`")
     }
-    if !l.config.remote.any({ r => r.client_cert is .Some(_) || r.client_key is .Some(_) }) { return pass("client-certs", "no remote presents an enrolled workload client certificate") }
-    unseen("client-certs", "until when the client certificates of the remotes are good")
+    identities_of(l.config.remote)
+}
+
+/// Until when each is good, or what is to be done. Only the certificates are read.
+priv fn identities_of(all: Vec<config.RemoteConfigEntry>) -> Check needs { phux.Io } {
+    let (wrong, fixes): (Vec<str>, Vec<str>) = ([], [])
+    let count: u64 = 0
+    let first: Option<i64> = .None
+    for e in all {
+        if e.client_cert is .None && e.client_key is .None { continue }
+        let pair: Option<str> = if e.client_key is .Some(_) { e.client_cert.clone() } else { .None }
+        let .Some(path) = pair else {
+            wrong.push("${e.name}: names only one of client-cert and client-key")
+            fixes.push("phux host add ${phux.there.by_ssh(e)}")
+            continue
+        }
+        count += 1
+        if phux.cert.due_at(path) is .Some(why) { wrong.push("${e.name}: ${why}"); fixes.push(phux.there.anew(e)); continue }
+        if phux.cert.span_at(path) is .Some(s) { first = .Some(std.num.min(first ?? s.ends(), s.ends())) }
+    }
+    if !wrong.is_empty() {
+        return warn("client-certs", "workload client certificate: ${std.text.join(wrong, "; ")}", "run `${std.text.join(fixes, "`, `")}`; a paired server refuses an expired certificate")
+    }
+    let .Some(end) = first else { return pass("client-certs", "no remote presents an enrolled workload client certificate") }
+    pass("client-certs", "${if count == 1 { "1 remote presents" } else { "${count} remotes present" }} a workload client certificate; the first expires ${phux.cert.date(end)}")
 }
 
 /// It speaks only when a certificate for browsers is asked for, or may be.

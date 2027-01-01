@@ -169,11 +169,7 @@ pub fn pin_here() -> Option<str> needs { phux.Io } {
 
 /// The first certificate in `pem`, as `AB:CD:…`.
 priv fn pin_of(pem: str) -> Option<str> {
-    let (head, foot) = ("-----BEGIN CERTIFICATE-----", "-----END CERTIFICATE-----")
-    let from = (pem.find(head) ?? { return .None }) + head.len()
-    let to = from + (pem[from..].find(foot) ?? { return .None })
-    let body = std.text.join([line.trim().clone() for line in std.text.lines(pem[from..to])], "")
-    let der = std.enc.base64_decode_vec(std.bytes.of_str(body), .Standard) ?? { return .None }
+    let der = phux.cert.first(pem)?
     let hex = std.text.upper(std.enc.hex_str(std.crypto.sha256(der)))
     .Some(std.text.join([hex[i * 2..i * 2 + 2].clone() for i in 0..hex.len() / 2], ":"))
 }

@@ -163,6 +163,19 @@ priv fn Reader.give(mut r: Reader, root: Node, t: Take, value: Option<str>) {
     }
 }
 
+/// An option that stood before the last command of the path, and that this one has as well, was meant for it. What
+/// stands before the first command is for `phux` alone.
+priv fn Reader.hands_down(mut r: Reader) {
+    let to = r.line.given.len() - 1
+    if to < 2 { return }
+    for i in 0..r.line.given[to].slots.len() {
+        let name = r.line.given[to].slots[i].take.name.clone()
+        let .Some(n) = r.line.given[to - 1].slots.find_index { s => s.take.name == name && s.take.is_option() && s.times > 0 } else { continue }
+        r.line.given[to].slots[i].times = std.mem.take(mut r.line.given[to - 1].slots[n].times)
+        r.line.given[to].slots[i].words = std.mem.take(mut r.line.given[to - 1].slots[n].words)
+    }
+}
+
 priv fn Reader.word(mut r: Reader, root: Node, word: str) fails { Misuse } {
     let here = root.at(r.line.path)
     if !r.any && !r.plain {
@@ -171,6 +184,7 @@ priv fn Reader.word(mut r: Reader, root: Node, word: str) fails { Misuse } {
             r.line.path.push(i)
             if mixes { fail .Mixed(root.at(r.line.path).name()) }
             r.line.given.push(Given.of(root.at(r.line.path).spec))
+            r.hands_down()
             r.filled = 0
             return
         }

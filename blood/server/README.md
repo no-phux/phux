@@ -53,6 +53,7 @@ A new kind of block is a creator. No file but its own asks what kind a block is.
 `just server-judge --late` runs the listed ones with a disk that takes 300 ms more for each change: what counts on a quick
 one fails there. Run it before a part of the server lands.
 Those in `server-judge-browser.toml` count only where `CHROME` names a browser, which it has to in CI; that file says how to run them.
+CI judges this and the command line (`just cli-judge`) with each change: `.github/workflows/blood-judge.yml`.
 
 ## When this and the command line are one program
 

@@ -62,6 +62,8 @@ priv fn asked(mut out: phux.Out) -> Heard needs { phux.Io } fails { phux.Refusal
         .Err(no) => { h.deaf = no.message.clone() },
     }
     if l.read_host_json("host.audit")? is .Ok(text) { h.unwritten = .Some((std.json.decode<Unwritten>(text) ?? Unwritten {}).failures) }
+    // It answers once the plugins that phux brings along are in place, which another check looks at.
+    let _ = l.creators()?
     if std.os.target() is .MacOs { h.permissions = l.read_host_json("host.permissions")? }
     h
 }
