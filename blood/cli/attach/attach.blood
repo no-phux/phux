@@ -168,7 +168,11 @@ pub fn phux.link.Link.place_in(mut l: phux.link.Link, typed: Option<str>) -> (Op
     let start: Option<phux.tui.Start> = match held.thing {
         .Session(_) => .None,
         .Tab(key) => if (s.tabs.find_index { t => t.key == key }) is .Some(i) { .Some(.Tab(i)) } else { .None },
-        .Block(key) => if (s.blocks.find { b => b.block.key == key }) is .Some(b) { .Some(.Block(b.block.alias.n)) } else { .None },
+        .Block(key) => if (s.blocks.find { b => b.block.key == key }) is .Some(b) {
+            // The client knows such a tile by its number there, which here is another pane's or none's.
+            if b.block.borrowed { fail phux.refused("usage_error", "${name} runs on another computer, and an attach can't begin there", "`phux attach ${s.session.name}` shows it", 2) }
+            .Some(.Block(b.block.alias.n))
+        } else { .None },
     }
     (.Some(s.session.name.clone()), start)
 }
