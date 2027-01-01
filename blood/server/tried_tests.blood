@@ -75,3 +75,31 @@ test "who reads why an upgrade went back hears that the other one was killed" {
         }
     }
 }
+
+test "all that may be a way back have one time together" {
+    provide { std.sys.Host, std.os.Libc, machine.OneList } {
+        let at = std.r#test.TempDir.with_prefix("phux-together")?
+        defer at.close() ?? {}
+        let (seen, dir) = ("${at.path()}/seen", at.path().clone())
+        let programs: Vec<str> = ["$dir/one", "$dir/two", "$dir/three"]
+        let next = Next { program: "", socket: "$dir/phux2.sock" }
+        let fd = std.os.Libc.open("/dev/null", std.os.O_RDONLY | std.os.O_CLOEXEC, 0)?
+        for program in programs { writes_program(program, seen, "exec sleep 60")? }
+        let told = std.sync.Channel.unbounded<News>()
+        let since = std.sys.Clock.now()
+        let none = first_that_can(programs, next, fd, told, 600_000_000)
+        let took = std.sys.Clock.now() - since
+        told.release()
+        let asked = (std.sys.Fs.read_text(seen)?).split("\n").len() - 1
+        // A no costs nothing, and the next one is asked.
+        writes_program(programs[0], seen, "exit 3")?
+        writes_program(programs[1], seen, "echo $CAN_GO_ON")?
+        let again = std.sync.Channel.unbounded<News>()
+        let second = first_that_can(programs, next, fd, again)
+        again.release()
+        std.os.close_quiet(std.os.from_raw(fd))
+        assert none is .None && asked == 1
+        assert took >= 600_000_000 && took < 1_200_000_000
+        assert second is .Some(back) && back.program == programs[1]
+    }
+}
