@@ -159,7 +159,7 @@ pub fn Loop.upgrades(mut l: Loop, mut host: Host, files: Files, now: u64) needs 
         if shared_folder(l.socket) is .Some(why) { return l.goes_on(mut host, move up, .Some(failed_as(.Refused, why)), now) }
         // Nobody is disconnected for what can't be.
         if files.hangs_at(now) is .Some(place) { return l.goes_on(mut host, move up, .Some(failed_as(.Refused, hangs(place))), now) }
-        files.give(.Try { program, left: "", at: up.image_path() })
+        files.give(.Try(Trial { program, at: up.image_path() }))
         l.holds(move up)
     } }
     let up = std.mem.take(mut l.upgrade) ?? { return }
@@ -283,7 +283,7 @@ priv fn Loop.carries(mut l: Loop, mut host: Host, move up: Upgrade, files: Files
     up.written = blob.len()
     up.step = .Tries
     up.tried_at = now
-    files.give(.Try { program: up.program.clone(), left: path, at: up.image_path() })
+    files.give(.Try(Trial { program: up.program.clone(), left: path, at: up.image_path(), serves: l.socket.clone() }))
     l.holds(move up)
 }
 
