@@ -1,0 +1,128 @@
+/// The unit of the system that keeps a server running, and what it says: launchd has it on a Mac, systemd on Linux.
+/// `phux service` writes it, and a server that begins again reads it.
+namespace place.unit
+
+@derive(Copy, Eq, Show)
+pub enum Manager { Launchd, Systemd }
+
+/// Nothing on a system that phux writes no unit for.
+pub fn manager() -> Option<Manager> { match std.os.target() { .MacOs => .Some(.Launchd), .Linux => .Some(.Systemd), _ => .None } }
+
+pub fn Manager.name(m: Manager) -> str { match m { .Launchd => "launchd", .Systemd => "systemd" } }
+
+/// The profile, unless it is the usual one. Every other has a unit of its own, so that none replaces that one.
+pub fn profile() -> Option<str> needs { std.sys.Env, std.sys.Process } {
+    let p = place.profile()
+    if p == "default" { .None } else { .Some(p) }
+}
+
+/// What launchd calls the job.
+pub fn label(profile: Option<str>) -> str { if profile is .Some(p) { "com.phux.server.${p}" } else { "com.phux.server" } }
+
+pub fn name(profile: Option<str>) -> str { if profile is .Some(p) { "phux-${p}.service" } else { "phux.service" } }
+
+pub fn systemd_unit() -> str needs { std.sys.Env, std.sys.Process } { name(profile()) }
+
+pub fn uid() -> u32 { std.os.current_euid() ?? 0 }
+
+pub fn launchd_target() -> str needs { std.sys.Env, std.sys.Process } { "gui/${uid()}/${label(profile())}" }
+
+/// Why nobody knows where the unit is.
+@derive(Eq, Show)
+pub struct NoPlace { pub why: str }
+
+/// Where the unit of this profile is.
+pub fn path(m: Manager) -> str needs { std.sys.Env, std.sys.Process } fails { NoPlace } {
+    let home = std.sys.Env.var_non_empty("HOME")
+    let none = NoPlace { why: "HOME is not set; cannot determine the per-user unit directory" }
+    if m is .Launchd {
+        let .Some(h) = home else { fail none }
+        return "${h}/Library/LaunchAgents/${label(profile())}.plist"
+    }
+    let base = std.sys.Env.var_non_empty("XDG_CONFIG_HOME") ?? if home is .Some(h) { "${h}/.config" } else { fail none }
+    "${base}/systemd/user/${systemd_unit()}"
+}
+
+/// What stands in the unit of this profile.
+pub fn text(m: Manager) -> Option<str> needs { std.sys.Env, std.sys.Process, std.sys.Fs } {
+    let path = path(m) ?? { return .None }
+    .Some(std.sys.Fs.read_text(path) ?? { return .None })
+}
+
+/// Says that a unit waits. Beside the unit nothing tells one that waits from one that somebody stopped.
+pub fn marker() -> str needs { std.sys.Env, std.sys.Process, std.sys.Fs } { "${place.state_dir()}/service-adopt-pending" }
+
+pub fn is_marked() -> bool needs { std.sys.Env, std.sys.Process, std.sys.Fs } { std.sys.Fs.exists(marker()) ?? false }
+
+/// Where the server of a unit listens. Nobody gives it the `PHUX_SOCKET` of this program.
+pub fn socket_of(m: Manager, body: str) -> str needs { std.sys.Env, std.sys.Process, std.sys.Fs } { value(m, body, "PHUX_SOCKET") ?? place.own_socket() }
+
+pub fn serves(m: Manager, body: str, socket: str) -> bool needs { std.sys.Env, std.sys.Process, std.sys.Fs } { place.same(socket_of(m, body), socket) }
+
+/// The unit that this process is the server of at `socket`: it runs as this one, or waits for it to end.
+pub fn of_this(socket: str) -> Option<(Manager, str)> needs { std.sys.Env, std.sys.Process, std.sys.Fs } {
+    let m = manager()?
+    let body = text(m)?
+    if !serves(m, body, socket) { return .None }
+    let pid = main_pid(m)
+    if pid == std.sys.Process.pid().to_u64() || pid == 0 && is_marked() { .Some((m, body)) } else { .None }
+}
+
+/// As what the system runs the unit, or 0.
+priv fn main_pid(m: Manager) -> u64 needs { std.sys.Env, std.sys.Process } {
+    let c = std.sys.command(match m { .Launchd => "launchctl", .Systemd => "systemctl" })
+    c.args = match m { .Launchd => ["print", launchd_target()], .Systemd => ["--user", "show", "--property=MainPID", "--value", systemd_unit()] }
+    c.stdout = .Capture
+    c.stderr = .Null
+    c.timeout_ns = ASKS_NS
+    let said = (std.sys.Process.run_status(c) ?? { return 0 }).stdout
+    for line in said.split("\n") {
+        let pid = if m is .Systemd { line.trim() } else { line.trim().strip_prefix("pid = ") ?? { continue } }
+        return std.num.parse_u64(pid) ?? 0
+    }
+    0
+}
+
+/// So long the system has to say it. A server waits for that.
+priv const ASKS_NS: u64 = 3_000_000_000
+
+/// The value of a variable in a unit.
+pub fn value(m: Manager, body: str, key: str) -> Option<str> {
+    let lines: Vec<str> = [l.trim() for l in body.split("\n")]
+    for i in 0..lines.len() {
+        if m is .Systemd {
+            let .Ok(rest) = try lines[i].strip_prefix("Environment=\"${key}=") else { continue }
+            if rest.ends_with("\"") { return .Some(no_quotes(rest[..rest.len() - 1])) }
+            continue
+        }
+        if lines[i] != "<key>${key}</key>" { continue }
+        if i + 1 >= lines.len() { return .None }
+        return string_of(lines[i + 1])
+    }
+    .None
+}
+
+/// What stands in a `<string>` on one line.
+pub fn string_of(line: str) -> Option<str> {
+    let t = line.trim()
+    if !t.starts_with("<string>") || !t.ends_with("</string>") || t.len() < 17 { return .None }
+    let inner = t[8..t.len() - 9].clone()
+    .Some(no_xml(inner))
+}
+
+/// The other way round than it was written.
+pub fn no_xml(text: str) -> str { text.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&") }
+
+pub fn no_quotes(text: str) -> str {
+    let out = ""
+    let i: u64 = 0
+    while i < text.len() {
+        let c = text.byte(i)
+        let next = if i + 1 < text.len() { text.byte(i + 1) } else { 0 }
+        if c == '\\' && (next == '\\' || next == '"') || c == '%' && next == '%' || c == '$' && next == '$' { i += 1 }
+        let to = text.next_grapheme(i)
+        // One byte at a time where it is ASCII: a grapheme may hold two of these.
+        if text.byte(i) < 128 { out.push(text[i..i + 1]); i += 1 } else { out.push(text[i..to]); i = to }
+    }
+    out
+}
