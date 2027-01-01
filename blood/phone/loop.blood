@@ -48,6 +48,9 @@ priv fn Held.give(mut h: Held, move e: desk.app.Event) {
 }
 
 pub fn Held.route(mut h: Held, ev: ui.engine.HostEvent) {
+    if ev.kind == ui.engine.EV_SCROLL {
+        for w in mut h.app.windows { w.areas.pane.swipe.phase(ev.mods) }
+    }
     ui.ios.route_with(mut h.surface.window, mut h.app, ev,
         |a: desk.app.App, mut v: ui.View<desk.app.Event>| draw_all(a, mut v),
         |mut a: desk.app.App, move e: desk.app.Event, move c: ui.Cmds<desk.app.Event>| update(mut a, move e, move c))

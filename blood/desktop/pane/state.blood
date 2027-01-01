@@ -6,6 +6,7 @@ pub struct State {
     pub held: Option<Held> = .None,
     /// Less than a row of the wheel, kept for the next turn of it.
     pub wheel: f32 = 0.0,
+    pub swipe: TerminalScroll = TerminalScroll {},
     /// The cell where a program last saw the pointer.
     pub told: Option<(desk.base.PaneRef, u64, u64)> = .None,
     /// Where the clipboard goes when it has been read.

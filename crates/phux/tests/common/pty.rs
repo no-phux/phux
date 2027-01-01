@@ -80,6 +80,7 @@ pub struct PtyAttach {
     child: Box<dyn portable_pty::Child + Send + Sync>,
     writer: Box<dyn std::io::Write + Send>,
     transcript: Arc<Mutex<Vec<u8>>>,
+    size: Mutex<(u16, u16)>,
     /// Hung up once nobody holds the terminal any more and `transcript` has all of it.
     reads: Receiver<()>,
     pub config: tempfile::TempDir,
@@ -169,6 +170,7 @@ impl PtyAttach {
             child,
             writer,
             transcript,
+            size: Mutex::new((cols, rows)),
             reads,
             config,
             master: pair.master,
@@ -194,6 +196,7 @@ impl PtyAttach {
                 pixel_height: 0,
             })
             .expect("resize client PTY");
+        *self.size.lock().expect("size lock") = (cols, rows);
     }
 
     pub fn pid(&self) -> u32 {
@@ -254,6 +257,18 @@ impl PtyAttach {
         strip_terminal_controls(&self.transcript.lock().expect("transcript lock"))
     }
 
+    /// What its terminal shows now.
+    pub fn screen(&self) -> String {
+        let size = *self.size.lock().expect("size lock");
+        screen_of(&self.transcript(), size)
+    }
+
+    /// Whether its terminal shows `phrase`, or was given it in one piece. A
+    /// client writes only the cells that change, so a word may come in several.
+    pub fn has_shown(&self, phrase: &str) -> bool {
+        self.painted().contains(phrase) || self.screen().contains(phrase)
+    }
+
     /// Wait for the client to exit and return its status; panic with the
     /// transcript once `within` passes.
     pub fn wait_exit(&mut self, within: Duration) -> portable_pty::ExitStatus {
@@ -265,21 +280,31 @@ impl PtyAttach {
         })
     }
 
-    /// Wait until every phrase has been painted; panic with the transcript.
+    /// Wait until every phrase has been shown; panic with the transcript.
     pub fn await_painted(&self, phrases: &[&str], within: Duration) {
         let deadline = Instant::now() + within;
         loop {
-            let painted = self.painted();
-            if phrases.iter().all(|phrase| painted.contains(phrase)) {
+            if phrases.iter().all(|phrase| self.has_shown(phrase)) {
                 return;
             }
             assert!(
                 Instant::now() < deadline,
-                "never painted {phrases:?}; painted text was:\n{painted}"
+                "never painted {phrases:?}; painted text was:\n{}\nand the screen is:\n{}",
+                self.painted(),
+                self.screen()
             );
             std::thread::sleep(POLL);
         }
     }
+}
+
+/// What a terminal of `cols x rows` shows after `bytes`.
+pub fn screen_of(bytes: &[u8], (cols, rows): (u16, u16)) -> String {
+    let mut terminal = libghostty_vt::Terminal::new(cols, rows).expect("a terminal");
+    terminal.vt_write(bytes);
+    let mut text = libghostty_vt::fmt::Formatter::new(&terminal).expect("a formatter");
+    let text = text.format_alloc(None).expect("its text");
+    String::from_utf8_lossy(&text).into_owned()
 }
 
 /// Clear `cmd`'s environment down to the inherited `PATH` and `TMPDIR`, so

@@ -225,7 +225,8 @@ priv fn terminal_state(mut tile: desk.base.Tile, p: view bphux.state.Pane) {
     tile.mouse = !(modes.mouse_tracking is .None)
     tile.whole = modes.bracketed_paste
     tile.moves = modes.mouse_tracking is .Any
-    tile.arrows = !tile.mouse && modes.alt_scroll && p.replica.screen.is_alt_screen()
+    tile.alternate = p.replica.screen.is_alt_screen()
+    tile.arrows = !tile.mouse && modes.alt_scroll && tile.alternate
     // Without it a key stays down in an app that is shown, so one tap of an arrow walks on in a game.
     tile.releases = p.is_content || !p.replica.screen.kitty_flags().is_empty()
 }

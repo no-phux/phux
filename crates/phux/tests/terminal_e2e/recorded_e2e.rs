@@ -58,9 +58,7 @@ impl Recorded {
         self.dir.path().join("a.cast")
     }
 
-    /// Have the shell print `word`, which is not typed in one piece. A client
-    /// writes only the cells that change, so no two words may share a letter
-    /// in one place.
+    /// Have the shell print `word`, which is not typed in one piece.
     fn types(&mut self, word: &str) {
         let line = format!("echo {}''{}\r", &word[..1], &word[1..]);
         self.client.send(line.as_bytes());
@@ -103,6 +101,19 @@ pub(crate) fn output(cast: &Path) -> String {
 }
 
 #[test]
+fn a_word_that_comes_in_two_pieces_is_one_on_the_screen() {
+    let pieces = b"\x1b[3;3HMPY\x1b[4;1H$\x1b[3;1HJU\x1b[4;2H";
+    assert!(!common::strip_terminal_controls(pieces).contains("JUMPY"));
+    assert!(common::screen_of(pieces, SIZE).contains("JUMPY"));
+}
+
+/// What the client had on the screen when it left.
+fn drawn(kept: &str, size: (u16, u16)) -> String {
+    let drawn = kept.rsplit_once(LEAVE).map_or(kept, |(drawn, _)| drawn);
+    common::screen_of(drawn.as_bytes(), size)
+}
+
+#[test]
 #[ignore = "spawns a real server and attached PTY client; run in the e2e lane"]
 fn a_recording_is_what_the_terminal_showed() {
     let mut attach = Recorded::start("rec-whole", None);
@@ -111,7 +122,9 @@ fn a_recording_is_what_the_terminal_showed() {
     attach.types("BRICK");
     attach.detach();
     let kept = output(&attach.cast());
-    assert!(kept.contains("BRICK") && kept.contains(LEAVE), "{kept:?}");
+    assert!(kept.contains(LEAVE), "{kept:?}");
+    let screen = drawn(&kept, (90, 25));
+    assert!(screen.contains("BRICK"), "{screen}");
     // The last of it may still be on its way through the terminal.
     common::await_value(
         "the terminal to have shown what was kept",
@@ -199,7 +212,8 @@ fn a_client_that_crashes_gives_the_terminal_back_and_keeps_its_recording() {
             );
         }
         let kept = output(&attach.cast());
-        assert!(kept.contains("before"), "{kept:?}");
+        let screen = drawn(&kept, SIZE);
+        assert!(screen.contains("before"), "{screen}");
         // What a crashing client writes on its way out goes through the pipe.
         if signal == libc::SIGSEGV {
             assert!(kept.contains(LEAVE), "{kept:?}");
