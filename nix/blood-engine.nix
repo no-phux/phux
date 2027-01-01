@@ -107,6 +107,14 @@ stdenv.mkDerivation (
       sh ${../packaging/check-engine-baseline.sh} "$out"
       runHook postBuild
     '';
-    passthru = { inherit compiler; };
+    # For nix/phux-blood.nix.
+    passthru = {
+      inherit
+        compiler
+        source
+        common
+        oldest
+        ;
+    };
   }
 )
