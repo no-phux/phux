@@ -35,7 +35,7 @@ pub fn word_in(no: std.json.Value, name: str) -> Option<str> {
 /// The seat that another process had: `note` has what it wrote under a name. What its title asks was told there
 /// already, and what a hook said stands until the screen says something else.
 pub fn Seat.goes_on(note: str -> Option<std.json.Value>, title: str, pace: Pace, now: Now) -> Seat {
-    let s = Seat { question: question_from(note("question") ?? std.json.Value.Null, now.at), title: title.clone(), ..Seat.new(pace, now) }
+    let s = Seat { question: question_from(note("question") ?? std.json.Value.Null, now), title: title.clone(), ..Seat.new(pace, now) }
     if note("detail") is .Some(text) { s.d = std.json.decode<Detail>(text.encode()) ?? Detail {} }
     if s.d.occupant is .Some(o) { s.has_command = o.command is .Some(_) && o.exit is .None }
     // What it was found to do is in its status, which whoever has the terminal writes.

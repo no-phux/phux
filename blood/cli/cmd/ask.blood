@@ -73,7 +73,7 @@ pub struct Said {
 
 priv const LEAVE: str = "leave it out; the words of the question can say it"
 
-pub fn run(c: Ask, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+pub fn run(c: Ask, mut out: phux.Out) -> u8 needs { phux.Io, terminal.Sys } fails { phux.Refusal } {
     if c.elapsed_seconds is .Some(_) { fail phux.no_longer("--elapsed-seconds", LEAVE) }
     if c.surface is .Some(_) { fail phux.no_longer("--surface", LEAVE) }
     if c.question is .None && c.result is .None { fail phux.refused("usage_error", "ask needs a question", "", 2) }
@@ -82,8 +82,28 @@ pub fn run(c: Ask, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refus
     let (l, target) = phux.link.of(mut out, c.target)?
     let of = l.block(target)?
     if c.wait || c.result is .Some(_) { keeps_answers(mut l, of)? }
-    // Before it is asked, so that its end is not missed.
-    if c.wait { l.watch(of.session)? }
+    if !c.wait { return asks(c, mut out, mut l, of)? }
+    // Before it is asked, so that its end is not missed, and no signal leaves it behind.
+    l.watch(of.session)?
+    let stopped = phux.link.held()?
+    let code = try waits(c, mut out, mut l, of, until, stopped)
+    std.sys.Signals.close(move stopped) ?? {}
+    code?
+}
+
+/// Asks, or reads an answer that is there.
+priv fn asks(c: Ask, mut out: phux.Out, mut l: phux.link.Link, of: phux.link.Found) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let (ask, said) = begun(c, mut l, of)?
+    if c.question is .None { return ends(mut out, said, l.became_of(of, ask)?)? }
+    if out.json { out.line(document(said)); return 0 }
+    out.line("reported ask ${ask.id} to ${of.at.there()}")
+    // A server that keeps no answers gave it no number.
+    if ask.revision is .Some(_) && !c.for_program { out.say(.Info, "${command(ask, of)} reads the answer") }
+    0
+}
+
+/// The question that this is about, which may be a new one.
+priv fn begun(c: Ask, mut l: phux.link.Link, of: phux.link.Found) -> (phux.link.AskRef, Said) needs { phux.Io } fails { phux.Refusal } {
     let said = Said { terminal: of.at.there(), id: "" }
     let ask = match c.question {
         .Some(question) => asked(mut l, of, c, question)?,
@@ -91,29 +111,23 @@ pub fn run(c: Ask, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refus
     }
     said.id = ask.id.clone()
     if c.question is .Some(question) { said.event = .Some(.Asked); said.question = .Some(question.clone()); said.suggestions = .Some(c.suggestions.clone()) }
-    if !c.wait && c.question is .Some(_) {
-        if out.json { out.line(document(said)); return 0 }
-        out.line("reported ask ${ask.id} to ${of.at.there()}")
-        // A server that keeps no answers gave it no number.
-        if ask.revision is .Some(_) && !c.for_program { out.say(.Info, "${command(ask, of)} reads the answer") }
-        return 0
+    (ask, said)
+}
+
+priv fn waits(c: Ask, mut out: phux.Out, mut l: phux.link.Link, of: phux.link.Found, until: u64, stopped: std.sys.SignalWatcher) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let (ask, said) = begun(c, mut l, of)?
+    let state = match l.answer_to(of, ask, until, stopped)? {
+        .Some(state) => state,
+        .None => if std.sys.Clock.now() < until { l.unask(of, ask)? } else { l.stops_waiting(of, ask) ?? { fail phux.refused("timed_out", "nobody has answered it yet, and it stays open", "`${command(ask, of)}` reads the answer", 124) } },
     }
-    let state = if !c.wait { l.became_of(of, ask)? } else {
-        match l.answer_to(of, ask, until)? {
-            .Some(state) => state,
-            .None => {
-                if std.sys.Clock.now() >= until { fail phux.refused("timed_out", "nobody has answered it yet, and it stays open", "`${command(ask, of)}` reads the answer", 124) }
-                // Whoever waited was interrupted.
-                l.unask(of, ask)?
-            },
-        }
-    }
-    if state.state == "answered" {
-        said.answer = .Some((state.answer ?? "").clone())
-        out.line(if out.json { document(said) } else { state.answer ?? "" })
-        return 0
-    }
-    fail phux.refused("not_answered", if state.state == "open" { "nobody has answered it yet" } else { "it was taken back, and nobody has answered it" }, "", 1)
+    ends(mut out, said, state)?
+}
+
+priv fn ends(mut out: phux.Out, said: Said, state: phux.link.AskState) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    if state.state != "answered" { fail phux.refused("not_answered", if state.state == "open" { "nobody has answered it yet" } else { "it was taken back, and nobody has answered it" }, "", 1) }
+    let answer = (state.answer ?? "").clone()
+    out.line(if out.json { document(Said { answer: .Some(answer), ..said.clone() }) } else { answer })
+    0
 }
 
 /// What prints its answer.
