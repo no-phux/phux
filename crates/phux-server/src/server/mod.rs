@@ -119,6 +119,7 @@ mod start;
 mod starters;
 mod tell;
 mod terminal;
+mod typed_on;
 mod typing;
 mod views;
 mod watch;
