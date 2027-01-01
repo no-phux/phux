@@ -25,3 +25,10 @@ test "a window is found by its program and its title" {
     assert window_of(all, "safari", "")?.id == 2 && window_of(all, "Safari", "docs")?.id == 3 && all[1].x == 1.5 && all[1].y == -2.0
     assert (try window_of(all, "Safari", "Inbox")) is .Err(_) && (try window_of(all, "Saf", "")) is .Err(_)
 }
+
+test "what starts a program says its number or why there is none" {
+    assert pid_in("4711")? == 4711
+    assert (try pid_in("1")) is .Err(_) && (try pid_in("99999999999")) is .Err(_)
+    let .Err(no) = try pid_in("this Mac has no program that is called Nope") else { assert false; return }
+    std.test.assert_eq("why", no.why, "this Mac has no program that is called Nope")
+}
