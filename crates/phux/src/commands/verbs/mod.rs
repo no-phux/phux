@@ -87,7 +87,7 @@ pub(crate) use agents::agents_there;
 pub(crate) use attach::no_session;
 pub(crate) use chat::{chat_to_share, said_there};
 pub(crate) use doctor::doctor;
-pub(crate) use guests::{Invited, guests_block, what_starts};
+pub(crate) use guests::{guests_block, what_starts};
 use met::{connect_within, judged};
 pub(crate) use migrate::migrate;
 pub(crate) use named::{names, session_of};

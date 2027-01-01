@@ -73,7 +73,8 @@ fn attach_remote_target(
     no_enroll: bool,
     rec: Option<&commands::rec::RecordSpec>,
 ) -> ExitCode {
-    use commands::remote_target::{Bootstrap, RemoteAttach, parse_target};
+    use commands::remote_attach::RemoteAttach;
+    use commands::remote_target::{Bootstrap, parse_target};
 
     if commands::attach::far::linked(target).is_some() {
         return commands::verbs::attach_there(target, session, None, rec);
@@ -85,7 +86,7 @@ fn attach_remote_target(
             return ExitCode::from(2);
         }
     };
-    commands::remote_target::run(&RemoteAttach {
+    commands::remote_attach::run(&RemoteAttach {
         target,
         session,
         code,
