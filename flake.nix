@@ -425,6 +425,13 @@
             crane = crane.mkLib pkgs;
           };
           default = phux;
+        }
+        # Blood publishes no compiler that runs on an Intel Mac.
+        // pkgs.lib.optionalAttrs (system != "x86_64-darwin") {
+          phux-blood = pkgs.callPackage ./nix/phux-blood.nix {
+            inherit phux;
+            bun = bunPinned;
+          };
         };
 
         formatter = pkgs.nixfmt-rfc-style;
