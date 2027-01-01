@@ -56,8 +56,11 @@ pub fn kept_before(installed: str, started: str, said: str) -> Vec<str> needs { 
     found
 }
 
-/// Who may write there, apart from its owner.
+/// Who may not write there. The program beside the new one may lie where a group installs programs, such as Homebrew's
+/// folder on a Mac, or any folder of a person on many a Linux. Who is in that group can change the installed program as
+/// well, so they gain nothing here.
 priv const WORLD: u16 = 0o002
+/// The app of the server is in its person's own `Library`, never in `/Applications`, so there no group is let in.
 priv const OTHERS: u16 = 0o022
 
 /// The program, and each folder from there up to `all`. No link leads to another place.
