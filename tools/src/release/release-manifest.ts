@@ -44,7 +44,7 @@ import {
 } from "./manifest.ts";
 import { assetDigests, hasDesktop, recordedDigest, verifiedAsset } from "./release-assets.ts";
 import { compareVersions, parseTag, type Version } from "./publish-plan.ts";
-import { again, assetNamed, assetsOn, replaceAssets } from "./replace-assets.ts";
+import { assetNamed, assetsOn, replaceAssets } from "./replace-assets.ts";
 import { CLI_FAMILIES, DESKTOP_FAMILIES, staleAssets } from "./stale-assets.ts";
 
 const REPO = "no-phux/phux";
@@ -327,7 +327,8 @@ export const publishedSha = (channel: CommitChannel, product = "phux"): string =
 function uploadBuilt(channel: CommitChannel, dist: string, built: Record<string, string>): Table[] {
   const paths = Object.keys(built).map((name) => join(dist, name));
   const files = paths.flatMap((path) => [path, `${path}.sha256`, `${path}.sha256.minisig`]);
-  again(Bun.sleepSync, () => ghRelease("upload", channel, ...files, "--clobber"));
+  // A commit may be published twice, and its files are then out already.
+  replaceAssets(assetsOn(REPO, channel), files);
   const uploaded = assetsOf(release(channel));
   if (Object.entries(built).some(([name, digest]) => recordedDigest(uploaded, name) !== digest)) {
     throw new Failure("the uploaded bytes do not match the build");

@@ -246,7 +246,7 @@ jobs:
         run: |
           set -euo pipefail
           shopt -s nullglob
-          gh release upload "$TAG" dist/phux-*.tar.gz dist/phux-*.tar.gz.sha256 dist/phux-*.tar.gz.sha256.minisig dist/phux-*.dmg* \
+          "$GITHUB_WORKSPACE/.github/again.sh" gh release upload "$TAG" dist/phux-*.tar.gz dist/phux-*.tar.gz.sha256 dist/phux-*.tar.gz.sha256.minisig dist/phux-*.dmg* \
             dist/phux*.deb dist/phux*.rpm dist/phux*.deb.sha256* dist/phux*.rpm.sha256* \
             dist/*.cdx.json dist/phux-tokens.css* --clobber
           gh release edit "$TAG" --draft=false --latest
