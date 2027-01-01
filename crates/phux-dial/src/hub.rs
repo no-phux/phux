@@ -4,8 +4,9 @@
 //! [`BESIDE_OLD`] ports further on, and a computer that joins then writes that
 //! port down. It closes once 1.x has stopped, and the hub is on its own port.
 //!
-//! The other way round is [`or_beside`]: after 1.x has stopped, nobody is on the
-//! port that devices know until the 2.0 server takes it.
+//! The other way round, after 1.x has stopped, nobody is on the port that devices
+//! know until the 2.0 server takes it. So [`connect`] looks at both sides, and
+//! [`or_beside`] is for who knows which one.
 
 use std::time::Duration;
 
@@ -19,8 +20,8 @@ pub const BESIDE_OLD: u16 = 2;
 /// other one is its, so it is only for when nobody answers here.
 const ALONE: Duration = Duration::from_secs(2);
 
-/// [`quic::connect_with_alpn`], or the same [`BESIDE_OLD`] ports below when
-/// nobody answers there. The certificate must match the same pin.
+/// [`quic::connect_with_alpn`], or the same [`BESIDE_OLD`] ports below or above
+/// when nobody answers there. The certificate must match the same pin.
 ///
 /// # Errors
 ///
@@ -30,11 +31,18 @@ pub async fn connect(
     alpn: &[u8],
 ) -> Result<(quinn::Endpoint, quinn::Connection), DialError> {
     let written = quic::connect_with_alpn(dial, alpn);
-    let stays = below(dial).map(|stays| async move {
-        let found = quic::connect_with_alpn(&stays, alpn).await;
-        found.ok()
+    let sides: Vec<_> = [u16::checked_sub, u16::checked_add]
+        .into_iter()
+        .filter_map(|to| beside(dial, to))
+        .collect();
+    let dials = sides
+        .iter()
+        .map(|side| Box::pin(quic::connect_with_alpn(side, alpn)));
+    let other = (!sides.is_empty()).then_some(async move {
+        let found = futures_util::future::select_ok(dials).await;
+        found.ok().map(|(found, _)| found)
     });
-    or_beside(written, stays, |_| false).await
+    or_beside(written, other, |_| false).await
 }
 
 /// What `first` brings, or `other` when nobody answers there.
@@ -65,14 +73,14 @@ pub async fn or_beside<T, E>(
     }
 }
 
-/// The dial for the port that this one stands in for, if it does.
-fn below(dial: &QuicDial) -> Option<QuicDial> {
-    let mut stays = dial.clone();
-    for addr in std::iter::once(&mut stays.addr).chain(&mut stays.alternates) {
-        let port = addr.port().checked_sub(BESIDE_OLD);
+/// The dial for the ports that are [`BESIDE_OLD`] further in that direction.
+fn beside(dial: &QuicDial, to: fn(u16, u16) -> Option<u16>) -> Option<QuicDial> {
+    let mut beside = dial.clone();
+    for addr in std::iter::once(&mut beside.addr).chain(&mut beside.alternates) {
+        let port = to(addr.port(), BESIDE_OLD);
         addr.set_port(port.filter(|port| *port != 0)?);
     }
-    Some(stays)
+    Some(beside)
 }
 
 #[cfg(test)]
@@ -130,6 +138,24 @@ mod tests {
         Ok(())
     }
 
+    /// The hub was joined while 1.x had its port, and is beside it still.
+    #[tokio::test]
+    async fn a_hub_is_found_beside_the_port_that_1x_left() -> Tested {
+        let dir = tempfile::tempdir()?;
+        let (free, written) = hub(dir.path())?;
+        let left = free.local_addr()?;
+        drop(free);
+        let stands_in = written.local_addr()?;
+        drop(written);
+        let tls = crate::testing::server_tls(dir.path(), Some(SATELLITE_ALPN));
+        let tls = quinn::crypto::rustls::QuicServerConfig::try_from(tls)?;
+        let config = quinn::ServerConfig::with_crypto(std::sync::Arc::new(tls));
+        tokio::spawn(answers(quinn::Endpoint::server(config, stands_in)?));
+        let (_endpoint, found) = connect(&at(left), SATELLITE_ALPN).await?;
+        assert_eq!(found.remote_address(), stands_in);
+        Ok(())
+    }
+
     /// While both servers run the port below is that of 1.x.
     #[tokio::test]
     async fn the_port_that_was_written_down_comes_first() -> Tested {
@@ -177,8 +203,8 @@ mod tests {
 
     #[test]
     fn no_port_is_below_the_first_ones() -> Tested {
-        assert!(below(&at("127.0.0.1:2".parse()?)).is_none());
-        let stays = below(&at("127.0.0.1:8790".parse()?)).ok_or("none")?;
+        assert!(beside(&at("127.0.0.1:2".parse()?), u16::checked_sub).is_none());
+        let stays = beside(&at("127.0.0.1:8790".parse()?), u16::checked_sub).ok_or("none")?;
         assert_eq!(stays.addr.port(), 8788);
         Ok(())
     }
