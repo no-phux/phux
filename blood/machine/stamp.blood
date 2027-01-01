@@ -28,9 +28,10 @@ priv fn std.hash.Xxh64.takes_checkout(mut h: std.hash.Xxh64, folder: str, around
 }
 
 priv fn std.hash.Xxh64.takes_file(mut h: std.hash.Xxh64, path: str, follows: bool) needs { std.os.Libc } {
-    let st = stat_of(std.bytes.of_str(path), follows) catch { _ => { h.takes("none"); return } }
-    let m = std.sys.stat_meta(st)
-    h.takes("${m.inode} ${m.len} ${m.modified.ns}")
+    match try stat_of(std.bytes.of_str(path), follows) {
+        .Ok(st) => { let m = std.sys.stat_meta(st); h.takes("${m.inode} ${m.len} ${m.modified.ns}") },
+        .Err(_) => h.takes("none"),
+    }
 }
 
 priv fn stat_of(path: [u8], follows: bool) -> std.sys.CStat needs { std.os.Libc } fails { std.os.Errno } {

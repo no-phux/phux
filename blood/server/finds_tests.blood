@@ -7,7 +7,7 @@ priv fn shell(n: u64, folder: str) -> Shell {
     Shell { n, block: wire.BlockKey { hi: 1, lo: n }, run: wire.RunId { n }, generation: wire.CreatorGeneration { n: 1 }, size: terminal.UNSEEN, folder: .Some(folder.clone()), branch_is: .Wanted, leaves: Leaves.of(Saved {}, ""), seat: agents.Seat.new(agents.Pace {}, EARLY) }
 }
 
-priv fn on_branch(name: str) -> Result<machine.Said, str> { .Ok(machine.Said { format: "branch", bytes: std.bytes.of_str(name).clone() }) }
+priv fn on_branch(name: str) -> Result<machine.Said, machine.Unsaid> { .Ok(machine.Said { format: "branch", bytes: std.bytes.of_str(name).clone() }) }
 
 priv fn with_shells(does: (mut Shells) -> ()) needs { Shelled, std.sys.Env, std.sys.Poll } fails { std.sys.IoError } {
     let poll = std.sys.Poll.open()?
@@ -59,7 +59,7 @@ test "who asks for ports is told once they are found, and by no second answer" {
             assert s.looks().len() == 4 && said.len() == 1
             s.found(.Method(2), .Ok(machine.said_ports([])))
             s.found(.Method(2), .Ok(machine.said_ports([])))
-            s.found(.Method(3), .Err("no"))
+            s.found(.Method(3), .Err(machine.unsaid("no")))
             let said = s.take_says()
             assert said.len() == 2
             let .MethodResult(one) = said[0] else { assert false; return }

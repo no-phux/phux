@@ -152,6 +152,7 @@ pub fn digest_of(fd: std.os.Fd) -> Vec<u8> needs { std.sys.Fs } fails { Trouble 
     }
 }
 
+@derive(Copy)
 priv struct Holds { files: u64 = 0, bytes: u64 = 0 }
 
 priv const BEGUN: str = ".phux-upload-"

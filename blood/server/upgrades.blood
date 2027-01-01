@@ -9,7 +9,7 @@ priv const ANSWERS_NS: u64 = 1_000_000_000
 /// So long clients have to hang up.
 priv const PARTS_NS: u64 = 500_000_000
 /// So long the programs that are ended have to be gone. One that hangs in a folder that is gone never is.
-priv const HELPERS_NS: u64 = 1_000_000_000
+priv const HELPERS_NS: u64 = 5_000_000_000
 /// What a client asks for meanwhile waits. More than this only a fault sends.
 priv const MOST_WITHHELD: u64 = 16384
 priv const MOST_WITHHELD_BYTES: u64 = 64 * 1024 * 1024
@@ -28,6 +28,8 @@ pub struct Upgrading {
     /// Nobody is heard now.
     pub withholds: bool = false,
     priv withheld: Vec<Withheld> = [],
+    /// Why the last one failed at its end. Whoever asked for it is not connected then, and asks for this.
+    priv failed: Option<str> = .None,
     /// So long is what waits.
     priv weighs: u64 = 0,
 }
@@ -76,7 +78,16 @@ pub fn Host.upgrade(mut h: Host, i: u64, ask: Use) fails { edge.No } {
     if h.upgrading.asked is .Some(_) || h.is_upgraded { fail misasked("another upgrade is on its way") }
     let may_end = [key for text in args.may_end if (try wire.BlockKey.from_text(text)) is .Ok(key)]
     h.is_upgraded = true
+    h.upgrading.failed = .None
     h.upgrading.asked = .Some(UpgradeAsked { call: h.waits_for(i, ask, h.method_of(ask.to, ask.method)?), may_end })
+}
+
+pub fn Host.why_no_upgrade(mut h: Host, i: u64, ask: Use) { h.say_json(i, ask, if h.upgrading.failed is .Some(why) { std.json.encode(why) } else { "null" }) }
+
+/// Everybody was parted for it, and it is not to be.
+pub fn Host.upgrade_failed(mut h: Host, why: str) {
+    h.notes.push("the upgrade failed at its end, and this server goes on: $why")
+    h.upgrading.failed = .Some(why.clone())
 }
 
 /// So much came from a client.
@@ -146,6 +157,8 @@ pub fn Loop.upgrades(mut l: Loop, mut host: Host, files: Files, now: u64) needs 
         let up = Upgrade { call: asked.call, may_end: asked.may_end, seen: seen(program), program: program.clone() }
         // The next one would not start there, and everything that runs would be lost.
         if shared_folder(l.socket) is .Some(why) { return l.goes_on(mut host, move up, .Some(failed_as(.Refused, why)), now) }
+        // Nobody is disconnected for what can't be.
+        if files.hangs_at(now) is .Some(place) { return l.goes_on(mut host, move up, .Some(failed_as(.Refused, hangs(place))), now) }
         files.give(.Try { program, left: "" })
         l.holds(move up)
     } }
@@ -180,7 +193,7 @@ pub fn Loop.upgrades(mut l: Loop, mut host: Host, files: Files, now: u64) needs 
             // that hangs in a folder that is gone. So there would be no server until that folder is back.
             if now >= until {
                 files.rest(false)
-                host.notes.push("the upgrade was given up: a file or folder on this computer does not answer. Unmount it, or wait for it, and upgrade again")
+                host.upgrade_failed(hangs(files.hangs_at(now, true) ?? "a file or folder"))
                 return l.goes_on(mut host, move up, .None, now)
             }
         },
@@ -188,6 +201,8 @@ pub fn Loop.upgrades(mut l: Loop, mut host: Host, files: Files, now: u64) needs 
     }
     l.holds(move up)
 }
+
+priv fn hangs(place: str) -> str { "$place does not answer, and the next server can't start before it does. Unmount it, or wait for it, and upgrade again" }
 
 /// Whether every client has hung up.
 priv fn Loop.is_left(l: Loop) -> bool { !l.conns.any({ c => c.client is .Some(_) }) }
@@ -263,8 +278,11 @@ priv fn Loop.goes_on(mut l: Loop, mut host: Host, move up: Upgrade, no: Option<e
 priv fn Loop.becomes(mut l: Loop, mut host: Host, move up: Upgrade, now: u64) needs { Io } {
     for i in 0..l.conns.len() { if l.conns[i].keeps { l.conns[i].last_words(mut host) } }
     let typed = [t.clone() for one in std.mem.take(mut host.upgrading.withheld) if one.typed is .Some(t)]
+    // The next one decides for itself, and would not know of it.
+    l.inhibitor.lets_go()
     let why = l.exec(up, host.memory(typed))
-    host.notes.push("the upgrade failed at its end, and this server goes on: $why")
+    host.decides_awake()
+    host.upgrade_failed(why)
     host.types_again(typed)
     l.goes_on(mut host, move up, .None, now)
 }
