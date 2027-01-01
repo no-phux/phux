@@ -14,7 +14,7 @@ priv fn answer_of(mut h: Host, i: u64) -> str {
     h.clients[i].out.take(mut all)
     while !all.is_empty() {
         match first(mut all) ?? { return "what it says can't be read" } {
-            .Failed(no) => return if no.refusal is .Some(r) { r.reason.clone() } else { no.message.clone() },
+            .Failed(no) => return if no.refusal is .Some(r) { if r.reason == "not_allowed" { r.reason.clone() } else { no.message.clone() } } else { no.message.clone() },
             .BlockResult(r) => return std.text.from_utf8_lossy(r.result.bytes),
             _ => {},
         }
@@ -40,9 +40,11 @@ test "so many look at once, and the next hears that" {
 }
 
 /// Every method that looks at the computer.
-priv const LOOKS: [(str, str); 2] = [
+priv const LOOKS: [(str, str); 4] = [
     ("host.folder", "{\"path\":\"/\"}"),
     ("host.paths", "{\"root\":\"/\",\"query\":\"\",\"recursive\":false}"),
+    ("host.checkout", "{\"folder\":\"/\",\"request\":{\"op\":\"status\"}}"),
+    ("host.checklist", "{}"),
 ]
 
 test "who may not type on the computer sees no folder of it" {
@@ -57,5 +59,62 @@ test "who may not type on the computer sees no folder of it" {
             for (method, args) in LOOKS { std.test.assert_eq(method, asks(mut h, i, method, args), "") }
         }
         assert h.lookups.asked.len() == 3 * LOOKS.len()
+    }
+}
+
+test "what a checkout is asked has to be whole, and changes nothing" {
+    provide { std.sys.Host } {
+        let h = bare_host()?
+        let i = greets(mut h, "")
+        for (folder, op, why) in [("/", "\"stage\",\"paths\":[\"a\"]", "only reads it"), ("/", "\"unstage\",\"paths\":[\"a\"]", "only reads it"), ("here", "\"status\"", "its whole path"), ("/", "\"show\"", "can't be read"), ("/", "\"push\"", "can't be read")] {
+            assert asks(mut h, i, "host.checkout", "{\"folder\":\"$folder\",\"request\":{\"op\":$op}}").contains(why)
+        }
+        assert h.lookups.asked.is_empty()
+    }
+}
+
+priv fn waits_since(mut h: Host, i: u64, seen: str) -> str { asks(mut h, i, "host.checkout", "{\"folder\":\"/\",\"request\":{\"op\":\"wait\",\"seen\":\"$seen\"}}") }
+
+test "who waits for a checkout hears when it is not as it was" {
+    provide { std.sys.Host } {
+        let h = bare_host()?
+        let (i, j) = (greets(mut h, ""), greets(mut h, ""))
+        for seen in ["old", "new", "new"] { assert waits_since(mut h, i, seen) == "" }
+        // Two look at once, and the third when one of them is done.
+        assert h.lookups.asked.len() == 2
+        let numbers = [one.0 for one in std.mem.take(mut h.lookups.asked)]
+        h.found(numbers[0], .Ok(machine.said_stamp("new")))
+        assert answer_of(mut h, i) == "{\"kind\":\"stamp\",\"stamp\":\"new\"}" && h.lookups.asked.len() == 1
+        h.now += 100_000_000
+        h.found(numbers[1], .Ok(machine.said_stamp("new")))
+        h.now += 1_900_000_000
+        h.step()
+        assert answer_of(mut h, i) == "" && h.lookups.asked.len() == 1
+        h.now += 200_000_000
+        h.step()
+        assert h.lookups.asked.len() == 2
+        // One that hangs is not waited for any more, and is the only one that does.
+        h.now += 30_000_000_000
+        h.step()
+        h.clients[i].out = Out.new()
+        assert h.lookups.waits.is_empty()
+        assert waits_since(mut h, j, "x") == "" && h.lookups.asked.len() == 2
+        h.found(h.lookups.asked[0].0, .Ok(machine.said_stamp("x")))
+        assert h.lookups.asked.len() == 3
+    }
+}
+
+test "only who may do everything hears what macOS allows, and how that was when the server began" {
+    provide { std.sys.Host } {
+        let h = bare_host()?
+        for i in [greets(mut h, "", .None, .Some(true)), greets(mut h, "", .Some(["input@global"]))] { assert asks(mut h, i, "host.permissions", "{}") == "not_allowed" }
+        h.found(0, .Ok(machine.Said { format: JSON, bytes: std.bytes.of_str("granted,denied,odd").clone() }))
+        let i = greets(mut h, "")
+        assert asks(mut h, i, "host.permissions", "{}") == "" && asks(mut h, i, "host.permissions", "{}").contains("an earlier privacy check")
+        let .Permissions(_, _, at_start) = h.lookups.asked[0].1 else { assert false; return }
+        assert at_start == Option.Some("granted,denied,unknown")
+        let next = bare_host()?
+        next.knows_again(std.json.Value.parse(h.memory([]))?)
+        assert next.allowed == at_start
     }
 }

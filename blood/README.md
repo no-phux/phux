@@ -15,7 +15,7 @@ The parts of phux that are written in [Blood](https://github.com/anomalyco/blood
 | [`dev/`](./dev) | What a person and CI check Blood code with, `pdev` | Takes over from `tools/src/blood` piece by piece; `pdev bench` so far |
 | [`model/`](./model) | Small models of the server that try every order of steps | phux-server's tests walk each on the real code; `blood run . -- NAME > FILE` writes the graph |
 | [`wire/`](./wire) | Protocol 2: every message and record, typed, to read and to write | For the server in Blood; `client/` still has its own |
-| [`machine/`](./machine) | What a server tells of the computer: folders, paths, checkouts, ports | For the server in Blood |
+| [`machine/`](./machine) | What a server tells of the computer: folders, paths, checkouts, what works there, ports | For the server in Blood |
 | [`store/`](./store) | The organization store, in the same file as the Rust server's | For the server in Blood; `blood-store prove` holds it against the Rust one |
 
 ## Where code goes

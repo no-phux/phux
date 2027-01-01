@@ -66,6 +66,7 @@ priv fn in_place(address: Address, signals: std.sys.SignalWatcher, asked: Asked)
     host.socket = address.path.clone()
     host.program = installed(started_as())
     host.phux = phux_beside(host.program)
+    host.allowed = machine.known_words(std.sys.Env.var(SAID[4]) ?? "")
     let settings = terminal.Settings { env: own_env(), shell, version: VERSION, socket: address.path.clone() }
     let runs: Vec<GoesOn> = []
     if move before is .Some(b) {

@@ -27,6 +27,9 @@ priv fn host_methods() -> Vec<wire.MethodSpec> {
         spec_of("host.file", .Read, needs(.Input)),
         spec_of("host.folder", .Read, needs(.Input)),
         spec_of("host.paths", .Read, needs(.Input)),
+        spec_of("host.checkout", .Read, needs(.Input)),
+        spec_of("host.checklist", .Read, needs(.Input)),
+        spec_of("host.permissions", .Read, all_verbs()),
     ]
 }
 
@@ -58,6 +61,9 @@ pub fn Host.host_method(mut h: Host, i: u64, ask: Use) fails { edge.No } {
             let asked = asked_in<PathsAsked>(ask)?
             h.looks_for(i, ask, .Paths(asked.root, asked.query, asked.recursive))?
         },
+        "host.checkout" => h.checkout(i, ask)?,
+        "host.checklist" => h.looks_for(i, ask, .Checklist(h.own_phux()))?,
+        "host.permissions" => h.looks_for(i, ask, .Permissions(h.own_phux(), h.program.clone(), h.allowed.clone()))?,
         _ => fail not_yet(ask.method),
     }
 }

@@ -4,6 +4,6 @@ Package {
     name: "machine"
     version: "0.1.0"
     caps: []
-    test_caps: [.Fs, .Env, .Clock, .Random]
+    test_caps: [.Fs, .Env, .Process, .Clock, .Random]
     ffi: Ffi {}
 }

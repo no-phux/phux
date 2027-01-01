@@ -220,3 +220,6 @@ priv fn without_words(said: Result<wire.Opaque, edge.No>, is_call: bool, no: edg
         .Err(was) => .Err(edge.No { outcome: was.outcome, ..no.clone() }),
     }
 }
+
+/// Whether somebody still waits for it.
+pub fn Calls.has(c: Calls, number: u32) -> bool { c.all.any { one => one.number == number } }

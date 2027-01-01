@@ -87,12 +87,12 @@ pub fn serve(mut host: Host, move kept: store.Store, move settings: terminal.Set
     let l = Loop { poll, door, conns: [], next: 1, shut_until: .None, alone_since: .Some(std.sys.Clock.now()), ends: .None, shells, outside: Outside.new(edge), upgrade: .None, lock, socket }
     host.after_restart(l.shells.take_up(move runs, mut host))
     let end: Result<(), std.sys.IoError> = .Ok(())
-    let home = host.home.clone()
+    let around = machine.Around.here(host.home)
     scope {
         let keeps = fork { worker.keep() }
         let copies = fork { worker.make_copies() }
         let reads = fork { files.keep() }
-        let lookers = [fork { files.looks(home) } for _ in 0..LOOKERS]
+        let lookers = [fork { files.looks(around) } for _ in 0..LOOKERS]
         worker.give(0, .CopyEachDay, host.at)
         end = try l.rounds(mut host, worker, files, signals, alone_ns)
         worker.finish()
@@ -249,6 +249,7 @@ priv fn Loop.settle(mut l: Loop, mut host: Host, now: u64) needs { Io } fails { 
     }
     if l.shut_until == Option.Some(NEVER) && l.upgrade is .None && !host.has_work() {
         host.knows_again(std.mem.replace(mut host.was, .Null))
+        host.begins()
         l.shut_until = .Some(now)
     }
     if l.shut_until is .Some(t) { if now >= t {

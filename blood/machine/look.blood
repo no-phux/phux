@@ -6,6 +6,16 @@ pub enum Look {
     Folder(str),
     /// Where, what for, and whether also beneath it.
     Paths(str, str, bool),
+    /// What Git says of the checkout that a folder is in.
+    Checkout(str, Wanted),
+    /// How that checkout is now, or the file with this path, to be compared with what it was.
+    Stamp(str, Option<str>),
+    /// What works here.
+    Checklist(Phux),
+    /// What macOS allows the program with this path, and did when the server began.
+    Permissions(Phux, str, Option<str>),
+    /// The same for the server itself, when it begins.
+    Allowed(Phux),
 }
 
 /// Why one is answered that was not found out.
@@ -21,17 +31,27 @@ pub fn Look.rules(l: Look) -> Rules {
     match l {
         .Folder(_) => Rules { kind: 0, at_once: 8, within_ms: 5_000 },
         .Paths(_, _, _) => Rules { kind: 1, at_once: 8, within_ms: 5_000 },
+        .Checkout(_, _) => Rules { kind: 2, at_once: 8, within_ms: 90_000 },
+        .Stamp(_, _) => Rules { kind: 3, at_once: 2, within_ms: 25_000 },
+        .Checklist(_) => Rules { kind: 4, at_once: 4, within_ms: 31_000 },
+        .Permissions(_, _, _) => Rules { kind: 5, at_once: 1, within_ms: 3_000 },
+        .Allowed(_) => Rules { kind: 6, at_once: 1, within_ms: 3_000 },
     }
 }
 
 /// What looking takes.
-pub bundle Sight = { std.os.Libc, std.sys.Clock }
+pub bundle Sight = { std.os.Libc, std.sys.Clock, std.sys.Fs, std.sys.Process }
 
 /// Finds it out. What could not be said at all is an error, and everything else an answer.
-pub fn Look.find(l: Look, home: str, known: Known) -> Result<Said, str> needs { Sight } {
+pub fn Look.find(l: Look, around: Around, known: Known) -> Result<Said, str> needs { Sight } {
     match l {
-        .Folder(path) => .Ok(said_folder(try folder_at(path, home))),
-        .Paths(root, query, deep) => .Ok(said_paths(try paths_at(root, query, deep, home, known))),
+        .Folder(path) => .Ok(said_folder(try folder_at(path, around.home))),
+        .Paths(root, query, deep) => .Ok(said_paths(try paths_at(root, query, deep, around.home, known))),
+        .Checkout(folder, wanted) => .Ok(said_answer(answer_of(folder, wanted, around))),
+        .Stamp(folder, path) => .Ok(said_stamp(stamp_of(folder, path, around))),
+        .Checklist(phux) => match try phux.checklist(around) { .Ok(list) => .Ok(in_json(list)), .Err(why) => .Err(why.message) },
+        .Permissions(phux, program, at_start) => .Ok(in_json(permissions(program, phux.allowed(around), at_start))),
+        .Allowed(phux) => .Ok(in_json(phux.allowed(around))),
     }
 }
 
@@ -39,5 +59,11 @@ pub fn Look.unfound(l: Look, why: Unfound) -> Result<Said, str> {
     match l {
         .Folder(path) => .Ok(said_folder(.Err(other(path, if why == .Busy { "too many directory listings in flight" } else { "listing timed out" })))),
         .Paths(root, _, _) => .Ok(said_paths(.Err(other(root, if why == .Busy { "too many path searches in flight; retry" } else { "path query timed out" })))),
+        .Checkout(_, _) => .Ok(said_answer(.Refused(if why == .Busy { trouble("busy", "too many checkout operations are running; retry") } else { trouble("timeout", "the checkout operation did not finish in time") }))),
+        .Stamp(_, _) => .Ok(said_answer(.Refused(trouble("timeout", "the folder does not answer")))),
+        .Checklist(_) => .Err(if why == .Busy { "this host is checked already; retry" } else { "checking this host took too long" }),
+        .Permissions(_, _, _) | .Allowed(_) => .Err(if why == .Busy { "an earlier privacy check is still running; retry later" } else { "the privacy check did not answer in time" }),
     }
 }
+
+pub fn said_stamp(stamp: str) -> Said { in_json(Answer.Stamp(stamp.clone()).json()) }

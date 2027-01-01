@@ -51,15 +51,15 @@ pub fn Files.keep(f: Files) needs { std.sys.Fs, std.os.Libc, std.sys.Process } {
 }
 
 /// So many threads look. More than one kind may ask for, so that a folder that hangs holds up no other kind.
-pub const LOOKERS: u64 = 12
+pub const LOOKERS: u64 = 32
 
 pub fn Files.look(f: Files, number: u32, move look: machine.Look) { let _ = f.looks.send((number, move look)) }
 
 /// One of these threads.
-pub fn Files.looks(f: Files, home: str) needs { machine.Sight } {
+pub fn Files.looks(f: Files, around: machine.Around) needs { machine.Sight } {
     loop {
         let (number, look) = f.looks.recv() ?? { return }
-        let _ = f.read.send(.Found(number, look.find(home, f.known)))
+        let _ = f.read.send(.Found(number, look.find(around, f.known)))
         f.waker.wake()
     }
 }

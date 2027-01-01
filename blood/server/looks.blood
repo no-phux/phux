@@ -6,6 +6,8 @@ pub struct Lookups {
     pub asked: Vec<(u32, machine.Look)> = [],
     /// What is looked at, by the number of its call. It stays until it is found, also if nobody waits for it any more.
     priv runs: Vec<(u32, machine.Look)> = [],
+    /// Who waits for something to be written.
+    priv waits: Vec<Awaited> = [],
 }
 
 /// What a method of the host was asked, in JSON.
@@ -23,17 +25,33 @@ priv fn of_found(said: Result<machine.Said, str>) -> Result<wire.Opaque, edge.No
 
 pub fn Host.looks_for(mut h: Host, i: u64, ask: Use, move look: machine.Look) fails { edge.No } {
     let number = h.waits_for(i, ask, h.method_of(ask.to, ask.method)?)
-    let rules = look.rules()
-    let same = [one.0 for one in h.lookups.runs if one.1.rules().kind == rules.kind].len()
-    if same >= rules.at_once { h.answered(number, of_found(look.unfound(.Busy))); return }
+    if !h.has_room(look) { h.answered(number, of_found(look.unfound(.Busy))); return }
+    let within_ms = look.rules().within_ms
     h.lookups.runs.push((number, look.clone()))
     h.lookups.asked.push((number, look))
-    h.timer(rules.within_ms * 1_000_000, .Look(number))
+    h.timer(within_ms * 1_000_000, .Look(number))
+}
+
+pub fn Host.has_room(h: Host, look: machine.Look) -> bool {
+    let rules = look.rules()
+    [one.0 for one in h.lookups.runs if one.1.rules().kind == rules.kind].len() < rules.at_once
 }
 
 pub fn Host.found(mut h: Host, number: u32, said: Result<machine.Said, str>) {
     h.lookups.runs.retain { one => one.0 != number }
+    if number == OWN { if said is .Ok(one) { h.allowed = machine.known_words(std.text.from_utf8_lossy(one.bytes)) }; return }
+    if h.stamped(number, said) { return }
     h.answered(number, of_found(said))
+}
+
+pub fn Host.own_phux(h: Host) -> machine.Phux { machine.Phux { program: h.phux.clone(), socket: h.socket.clone() } }
+
+/// What is found out for the server itself and no call waits for.
+priv const OWN: u32 = 0
+
+/// What macOS allows is asked once when the server begins, unless the one before it did.
+pub fn Host.begins(mut h: Host) {
+    if h.allowed is .None && std.os.target() is .MacOs { h.lookups.asked.push((OWN, .Allowed(h.own_phux()))) }
 }
 
 pub fn Host.looks_too_long(mut h: Host, number: u32) {
