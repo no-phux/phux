@@ -19,7 +19,9 @@ use phux_client_runtime::pairing::{CONNECT_URI_PREFIX, LEGACY_CONNECT_URI_PREFIX
 pub(crate) use phux_client_runtime::pairing::{ConnectLink, parse_connect_link};
 
 mod browser;
+mod browser_link;
 mod card;
+mod certificate;
 mod confirm;
 mod connector;
 mod door;
@@ -29,6 +31,10 @@ mod guest;
 mod iroh_door;
 mod link_name;
 mod mint;
+mod opens;
+mod reviewed;
+pub(crate) use browser_link::{link_to, says_how_it_opens};
+pub(crate) use certificate::{State as CertificateState, state as certificate_state};
 pub(crate) use confirm::spaced_code;
 use door::LINK_SECONDS;
 pub(crate) use door::{Door, Lifetime, RelayRoute};
@@ -49,6 +55,7 @@ pub(crate) use paired_mode::write_paired_mode;
 use paired_mode::{bound_or_refusal, bound_remote_listener};
 use phux_config::overlay::MagicDns;
 pub(crate) use rebind::rebind_server;
+pub(crate) use reviewed::what_it_runs;
 
 use usage::Subcommands;
 
