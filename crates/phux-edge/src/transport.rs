@@ -12,11 +12,14 @@ pub mod iroh;
 pub mod quic;
 pub mod tls;
 
+pub mod last;
+mod refused;
 mod uds;
 mod ws;
 mod ws_auth;
 mod ws_upgrade;
 
+pub use self::refused::note_accept_error;
 pub use self::uds::*;
 pub(crate) use self::ws::*;
 pub(crate) use self::ws_auth::*;
