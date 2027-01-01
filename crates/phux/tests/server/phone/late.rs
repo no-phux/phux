@@ -1,8 +1,6 @@
 //! The way to a computer goes silent and is not closed. Another one is there
 //! by then, and what the first one held arrives late.
 
-use std::time::Duration;
-
 use phux_client::blocks::{State, same};
 use phux_client_runtime::Target;
 use phux_protocol::v2 as wire;
@@ -37,8 +35,11 @@ fn nothing_that_arrives_late_goes_in_twice() -> Tested {
             between.loses_answers();
         }
         let first = phone.types(block, "PS1=");
-        // All of it is on its way.
-        std::thread::sleep(Duration::from_millis(500));
+        if up {
+            paired.here.has("readyPS1=\r");
+        } else {
+            between.holds();
+        }
         between.goes_beside();
         phone.computer.look();
         phone.is_back();
@@ -46,14 +47,9 @@ fn nothing_that_arrives_late_goes_in_twice() -> Tested {
         paired.here.has("readyPS1=\r");
         let second = phone.types(block, "second");
         phone.are_done(second);
-        // Longer than an input may wait for its answer.
-        std::thread::sleep(Duration::from_secs(6));
         between.lets_go();
-        std::thread::sleep(Duration::from_secs(2));
         let third = phone.types(block, "third");
         phone.are_done(third);
-        paired.here.has("readyPS1=\rsecond\rthird\r");
-        std::thread::sleep(Duration::from_secs(1));
         paired.here.has("readyPS1=\rsecond\rthird\r");
         paired.here.stops()?;
         paired.server.wait()?;
@@ -97,7 +93,7 @@ fn types_in_time_and_again(mut paired: Paired, target: Target, between: &Between
     // Nobody came back meanwhile, so what is late still counts.
     between.loses_questions();
     types_in_view(&phone, view, 2, "late ");
-    std::thread::sleep(Duration::from_millis(300));
+    between.holds();
     paired.here.has("readyone ");
     between.is_back();
     paired.here.has("readyone late ");
@@ -105,7 +101,7 @@ fn types_in_time_and_again(mut paired: Paired, target: Target, between: &Between
     between.loses_questions();
     between.loses_answers();
     types_in_view(&phone, view, 3, "two ");
-    std::thread::sleep(Duration::from_millis(300));
+    between.holds();
     between.goes_beside();
     // It hears nothing, and gives the way up by itself.
     phone.is_back();
@@ -115,16 +111,15 @@ fn types_in_time_and_again(mut paired: Paired, target: Target, between: &Between
     types_in_view(&phone, view, 1, "two ");
     paired.here.has("readyone late two ");
     between.lets_go();
-    std::thread::sleep(Duration::from_secs(2));
     types_in_view(&phone, view, 2, "three ");
     paired.here.has("readyone late two three ");
-    std::thread::sleep(Duration::from_secs(1));
-    paired.here.has("readyone late two three ");
+    types_in_view(&phone, view, 3, "four ");
+    paired.here.has("readyone late two three four ");
 
     // Another program takes over there, and knows it as well.
     paired.here.does(&["upgrade", "--json"])?;
     phone.is_back();
-    assert_eq!(came(&phone), Some(2));
+    assert_eq!(came(&phone), Some(3));
     drop(phone);
     paired.here.stops()?;
     paired.server.wait()?;
