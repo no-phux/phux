@@ -63,6 +63,8 @@ fn program_at(at: &OsStr, home: &Path) -> Command {
         .env("HOME", home)
         .env("PATH", "/usr/bin:/bin:/run/current-system/sw/bin")
         .env("SHELL", "/bin/sh")
+        // It listens where the test says and nowhere else.
+        .env("PHUX_NO_AUTO_LISTEN", "1")
         // Its way to a linked computer; a test writes it.
         .env("PHUX_SSH", home.join("ssh"))
         // A home inside the temporary directory is a sandbox, which the server
