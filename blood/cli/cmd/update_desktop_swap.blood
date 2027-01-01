@@ -44,7 +44,10 @@ priv fn back(app: str, place: str, cli: Build) needs { std.sys.Fs } fails { phux
 }
 
 /// Puts back an app that waited aside when the power went, wherever one is looked for.
-pub fn mend_app(bin: str) needs { phux.Io } { for place in places(bin) { let _ = app_put_back(place) } }
+pub fn mend_app(bin: str, w: Wish) needs { phux.Io } {
+    if !w.changes() { return }
+    for place in places(bin) { let _ = app_put_back(place) }
+}
 
 /// Two names change in a swap, and what ended it between them left no app in `place`. The newest of several comes back.
 pub fn app_put_back(place: str) -> Option<str> needs { std.sys.Fs } {

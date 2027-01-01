@@ -28,6 +28,23 @@ test "an app that the power left aside comes back, and never over another" {
     }
 }
 
+test "a dry run and a look put no app back" {
+    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let (bin, place) = ("${dir.path()}/bin", "${dir.path()}/apps")
+        std.sys.Fs.make_dir_all(bin)?
+        put_file("${bin}/${PLACE_FILE}", "${place}\n", 0o644)?
+        let left = cut_off(place, ".phux-update-7-7", "mine")?
+        for w in [Wish { check: true }, Wish { dry_run: true }] {
+            mend_app(bin, w)
+            assert is_dir(left) && find(place) is .None
+        }
+        mend_app(bin, Wish {})
+        assert find(place) is .Some(_)
+    }
+}
+
 test "only a whole app in a folder of an update comes back" {
     provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys } {
         let dir = std.r#test.TempDir.new()?

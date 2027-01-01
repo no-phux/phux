@@ -9,7 +9,9 @@ program, which is the one that ships.
    is a short one.
 2. Add one line to the enum of its heading (`cmd/sessions.blood`, `panes.blood`, `maintain.blood`, `scripting.blood`) and
    one to the `match` below it. A heading of your own is a new enum and a line in `cmd/all.blood`.
-3. Compare the help: `phux gen-reference-docs --out DIR` has to give the section that `docs/reference/cli.md` has. A tool
+3. Take it out of `rust` in `tools/src/blood/cli-judge.toml` and out of `verb/later.blood`, and run `just cli-judge`: every
+   end-to-end test has to pass but those that the file names, each with its cause.
+4. Compare the help: `phux gen-reference-docs --out DIR` has to give the section that `docs/reference/cli.md` has. A tool
    has to be what `crates/phux-mcp/tests/golden/catalog.json` says of it, which a test looks at.
 
 The struct is the only declaration. Its comment is the help, each field is an option or an argument, and the parser,
@@ -42,5 +44,9 @@ The struct is the only declaration. Its comment is the help, each field is an op
 
 - QUIC, TLS and iroh: `phux.there.dial` is the one place that connects to another computer, for `--remote`.
 - `phux terminfo host`, which goes over ssh and waits for the same.
+- The rules of an administrator (`phux policy`). `place.machine_policy()` says that there are some; what they may forbid is
+  refused until they can be read. `verb/later.blood` says which commands to come have to ask.
+- `phux update`: a channel's new name (`channel_was`, and `next` in the file of one that says `blood`). When it comes, a dry
+  run neither renames the file nor says so, and keeps `channel_was` in its JSON (ffba9b829f).
 - The server. A command that needs one starts `phuxd` from the folder that `phux` itself is in, and `phux server` becomes it.
 - The store. `phux server restore`, and how much a 1.x server beside this one still has, wait for it.

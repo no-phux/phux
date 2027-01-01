@@ -76,7 +76,7 @@ pub fn go(w: Wish, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refus
     // Before anything is asked of the network. Only a look may always tell.
     if !w.check && left_to_others(install) is .Some(no) { fail no }
     let (bin, in_work) = (install.bin(), place.is_dev())
-    if w.changes() && !in_work { mend_app(bin) }
+    if !in_work { mend_app(bin, w) }
     let desktop: Option<str> = if in_work { .None } else { app_of(bin) }
     let other: Option<Desktop> = if desktop is .None { app_of_another(bin) } else { .None }
     let here = Here { install, keys: release_keys(), server_root: if in_work { .None } else { server_root() }, desktop }

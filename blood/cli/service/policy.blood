@@ -2,15 +2,13 @@
 /// crates/phux/src/commands/service/policy.rs is the reference.
 namespace phux.service
 
-priv const MACHINE_POLICY: str = "/etc/phux/policy.toml"
-
 /// Writes `mode = "paired"` when the server of the unit would open such a way and the settings say nothing of it.
 /// What they say stays. Gives back whether it wrote.
 pub fn Plan.settle(p: Plan, mut out: phux.Out) -> Result<bool, str> needs { phux.Io } {
     let listens = p.quic is .Some(_) || p.listen is .Some(_)
-    if listens && (std.sys.Fs.exists(MACHINE_POLICY) ?? false) {
+    if place.machine_policy() is .Some(managed) && listens {
         // Who manages this computer may forbid it, and nobody here reads what they say.
-        return .Err("this phux does not read ${MACHINE_POLICY} yet, which may forbid a listener; the phux of the stable channel does")
+        return .Err("this phux does not read ${managed} yet, which may forbid a listener; the phux of the stable channel does")
     }
     let inherited = std.sys.Env.var_non_empty("PHUX_WS_ADDR") is .Some(_) || std.sys.Env.var_non_empty("PHUX_QUIC_ADDR") is .Some(_)
     let path = config.config_path()

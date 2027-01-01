@@ -175,13 +175,8 @@ priv fn browser(k: Result<config.Loaded, config.Trouble>) -> Option<Check> {
     .Some(unseen("browser-cert", "whether browsers get a certificate"))
 }
 
-priv const POLICY: str = "/etc/phux/policy.toml"
-/// The same on a Mac whose owner manages it from afar.
-priv const PROFILE: str = "/Library/Managed Preferences/sh.phux.policy.plist"
-
 /// Without a policy there is nothing to say.
 priv fn policy() -> Option<Check> needs { std.sys.Fs } {
-    let path = if may_be(POLICY) { POLICY } else { PROFILE }
-    if !may_be(path) { return .None }
+    let .Some(path) = place.machine_policy() else { return .None }
     .Some(unseen("machine-policy", "${path} manages this machine and may refuse a command that a hint names here; what it turns off"))
 }

@@ -93,7 +93,9 @@ test "a dry run says that a newer app is ready, and changes nothing" {
         let _ = publish_app(root, .Stable, "v9.9.9", RELEASE_SEED)?
         for current in [false, true] {
             if current { name_release(root, .Stable, phux.VERSION, "${APP_SHA}", NO_DIGEST)?; name_app(root, .Stable)? }
-            let all = "cd '${root}' && find bin apps -type f -printf '%p %T@ %i %s\\n' | sort"
+            // A download needs a folder in `bin` for a while, which shows in the time of `bin`.
+            let folders = if current { "" } else { "-type f" }
+            let all = "cd '${root}' && find bin apps ${folders} -printf '%p %T@ %i %s\\n' | sort && find bin apps -type f -exec cksum {} + | sort"
             let before = sh(all)?
             let o = went(root, Wish { dry_run: true, channel: .Some(.Stable), no_restart: true }, here)?
             assert o.action == (if current { Action.UpToDate } else { .Planned })

@@ -112,7 +112,9 @@ priv fn called(mut l: phux.line.Line, ask: Ask) -> Answer needs { phux.Io } fail
 }
 
 /// What became of the server that was `before`. It hears nobody until it is replaced, or was not. The socket stays open
-/// all that time, so one that nobody has open has ended, and one that is slow has much to take over.
+/// all that time, so one that nobody has open has ended, and one that is slow has much to take over. After 5 s a person
+/// hears of it, and this goes on waiting. What ends a hang is the server's own limit, after which it goes on as it was
+/// (blood/server/FROM-1X.md).
 priv fn followed(socket: str, before: wire.InstanceId) -> Ack needs { phux.Io } fails { phux.line.Trouble } {
     let said = slow()
     loop {
