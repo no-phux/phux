@@ -135,7 +135,23 @@ export function forgotten(list: string, own: readonly string[], root = ROOT): st
   return files.filter((file) => !/^(?:\.\.\/|target\/)/.test(file) && !counts(file, own));
 }
 
-/** Fails if PROGRAM, just compiled, was made of a file that does not count. */
+/** What TREE, of `cargo tree --prefix none`, has of SQLite. The edge asks the keeper of a store and opens none. */
+export function databases(tree: string): string[] {
+  const names = tree.split("\n").map((line) => line.split(" ")[0] ?? "");
+  return [...new Set(names.filter((name) => name.includes("sqlite")))];
+}
+
+/** All that is compiled for the edge, its tests' own needs left out. */
+function compiled(): string {
+  const words = ["tree", "--locked", "--manifest-path", join(ROOT, EDGE, "Cargo.toml")];
+  const ran = Bun.spawnSync(["cargo", ...words, "-e", "normal,build", "--prefix", "none"], {
+    stderr: "inherit",
+  });
+  if (ran.exitCode !== 0) throw new Failure("cargo does not say what the edge is compiled with");
+  return ran.stdout.toString();
+}
+
+/** Fails if PROGRAM, just compiled, was made of a file that does not count, or has a database in it. */
 export function check(program: string): number {
   const list = `${program}.d`;
   if (!existsSync(list)) throw new Failure(`cargo has not said what ${program} is made of`);
@@ -146,5 +162,8 @@ export function check(program: string): number {
     throw new Failure(
       `${not.join(", ")} goes into the edge and does not count: tools/src/blood/edge-build.ts`,
     );
+  const has = databases(compiled());
+  if (has.length > 0)
+    throw new Failure(`${has.join(", ")} is in the edge: phux-work has its store for others`);
   return 0;
 }
