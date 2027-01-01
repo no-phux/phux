@@ -40,16 +40,23 @@ test "what is no text goes as base64, and has no lines" {
     assert (try Part.Lines(1, 9).described("a", version, bytes)) is .Err(_)
 }
 
-test "a folder that is missing is made, and a file is shared alone" {
+test "a folder that is missing is not made before it may be shared, and a file is shared alone" {
     provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys } {
         let dir = std.r#test.TempDir.new()?
         defer std.r#test.TempDir.close_quiet(move dir)
         let top = std.sys.Fs.resolve(dir.path())?
-        let (made, called) = to_share("${top}/a/b", [])?
-        assert made.folder == "${top}/a/b" && called == "b" && made.only is .None && made.leave_out is .None
-        std.sys.Fs.write("${top}/a/b/c.md", std.bytes.of_str("x"))?
-        let (one, name) = to_share("${top}/a/b/c.md", ["logs"])?
-        assert one.folder == "${top}/a/b" && one.only == .Some("c.md") && name == "c.md"
+        std.sys.Fs.make_dir_all("${top}/real/in")?
+        std.sys.Fs.symlink("${top}/real/in", "${top}/link")?
+        for (typed, folder) in [("a/b", "a/b"), ("a/./b/", "a/b"), ("link/new", "real/in/new"), ("link/../new", "real/new")] {
+            let (made, called, is_new) = to_share("${top}/${typed}", [])?
+            assert made.folder == "${top}/${folder}" && is_new && made.only is .None && made.leave_out is .None
+            assert called == folder[(folder.rfind("/") ?? 0) + 1..]
+        }
+        for no in ["a/.git/b", "a/../b", ".git"] { assert (try to_share("${top}/${no}", [])) is .Err(_) }
+        assert !std.sys.Fs.exists("${top}/a")? && !std.sys.Fs.exists("${top}/real/new")?
+        std.sys.Fs.write("${top}/real/c.md", std.bytes.of_str("x"))?
+        let (one, name, is_new) = to_share("${top}/real/c.md", ["logs"])?
+        assert one.folder == "${top}/real" && one.only == .Some("c.md") && name == "c.md" && !is_new
         let out = one.leave_out ?? []
         assert out.contains(".git") && out.contains("logs")
         assert (try to_share("/", [])) is .Err(_)
