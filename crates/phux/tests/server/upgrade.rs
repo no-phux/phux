@@ -371,6 +371,31 @@ fn a_program_with_another_engine_gets_pictures() -> Tested {
     Ok(())
 }
 
+/// A new program that can not take over becomes the one before, which an update
+/// keeps in a folder of its own. Nobody is told then that the new one serves.
+#[test]
+fn a_server_that_went_on_with_the_old_program_says_so() -> Tested {
+    let home = tempfile::tempdir()?;
+    let kept = home.path().join(".phux-update-backup");
+    std::fs::create_dir(&kept)?;
+    let kept = kept.join("phux");
+    install(&kept, |at| std::fs::copy(built("phux"), at).map(|_| ()))?;
+    let server = Server::run_by(home, &kept);
+    let at = with(&server, "work", &["cat"]);
+    let said = phux(&server, &["upgrade"]);
+    assert_eq!(said.code, Some(2), "{said:?}");
+    assert!(said.err.contains("went on with the old one"), "{said:?}");
+    assert!(said.err.contains("nothing was lost"), "{said:?}");
+    let said = phux(&server, &["upgrade", "--json"]);
+    assert_eq!(said.code, Some(2), "{said:?}");
+    let told: serde_json::Value = serde_json::from_str(&said.out)?;
+    assert_eq!(told["result"], "went_back", "{told}");
+    assert!(told["detail"].is_string() && told["version"].is_string());
+    phux(&server, &["send-keys", &at, "still here", "Enter"]).ok();
+    shows(&server, &at, "still here");
+    Ok(())
+}
+
 /// What can't go on is named before anything happens, and goes on when that is
 /// not wanted.
 #[test]
