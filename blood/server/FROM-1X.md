@@ -77,7 +77,8 @@ An old store is only read, or worked on as a copy, until the step called *for go
 - The worst is a crash in e: nobody goes back, and all programs end. That is why c does all of it first, with the same
   functions. A **hang** in e to g leads back. A thread of its own waits 20 s for the next thing to be done (a
   screen built, the store copied, tried, the edge there), and can go back while the other one still waits. So a hang
-  ends, and much to take over is no hang.
+  ends, and much to take over is no hang. The old program gets 30 s more to say that it can have all again. If it says
+  nothing in that time there is no way back, which the log tells, and phuxd goes on with the store as usual.
 - **A number that is no open file** counts as none. Without the lock the store is locked anew, as Rust does. On the way
   back everything is passed on that is open.
 - **Signals** that end a server are watched for before there is a second thread, and the way back gives them free again:

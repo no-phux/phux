@@ -62,6 +62,21 @@ impl Site {
         std::fs::copy(&self.new, beside).map(|_| ())
     }
 
+    /// The one that is kept takes so long to say that it can go on.
+    fn old_is_slow(&self, secs: u32) -> std::io::Result<()> {
+        let kept = self.installed.with_file_name(".phux-update-backup");
+        let real = kept.join("real");
+        std::fs::create_dir(&real)?;
+        std::fs::rename(kept.join("phux"), real.join("phux"))?;
+        let waits = if secs > 30 { "exec sleep" } else { "sleep" };
+        let script = format!(
+            "#!/bin/sh\n[ -z \"$PHUX_PROBE_UPGRADE_BLOB\" ] || {waits} {secs}\nexec '{}' \"$@\"\n",
+            real.join("phux").display(),
+        );
+        std::fs::write(kept.join("phux"), script)?;
+        std::fs::set_permissions(kept.join("phux"), std::fs::Permissions::from_mode(0o755))
+    }
+
     /// What is found as the edge, or nothing. It is there and says nothing.
     fn has_edge(&self, is_there: bool) -> std::io::Result<()> {
         let edge = self.installed.with_file_name("phux-edge");
@@ -176,6 +191,33 @@ fn one_that_hangs_gives_everything_back() -> Tested {
         shows(&site.server, &at, "still here");
         // It hears signals as before.
         assert!(site.server.end().success(), "{how}");
+    }
+    Ok(())
+}
+
+/// An old program with much history needs a while to say that it can have all
+/// again. Nobody gives up what goes well meanwhile, nor the way back.
+#[cfg(target_os = "linux")]
+#[test]
+fn an_old_program_that_is_slow_is_waited_for() -> Tested {
+    // How long it takes, what happens, and whether the new one serves then.
+    for (secs, how, is_new) in [(25, "", true), (25, "tried fails", false), (100, "", true)] {
+        let Some(site) = Site::new("")? else {
+            return Ok(());
+        };
+        let at = with(&site.server, "work", &["cat"]);
+        site.update(true)?;
+        site.old_is_slow(secs)?;
+        site.stops(how)?;
+        // It may give up waiting before the server does.
+        phux(&site.server, &["upgrade", "--json"]);
+        until_within(Duration::from_secs(30), "one of them answers", || {
+            (phux(&site.server, &["ls"]).code == Some(0)).then_some(())
+        });
+        assert_eq!(site.is_the_new_one(), is_new, "{secs} s, {how:?}");
+        phux(&site.server, &["send-keys", &at, "still here", "Enter"]).ok();
+        shows(&site.server, &at, "still here");
+        assert_eq!(site.stores("v2-"), 0, "{secs} s, {how:?}");
     }
     Ok(())
 }

@@ -25,6 +25,8 @@ priv enum Told {
     Edge(i32),
     /// Something more is done.
     Went,
+    /// What comes next ends by itself after so many nanoseconds, and nothing is heard until then.
+    Waits(u64),
     /// The store can be read.
     Reads,
     Failed(str),
@@ -163,7 +165,8 @@ priv fn steps(fd: i32, asked: Asked, told: std.sync.Channel<Told>) -> (Begun, Op
     let _ = told.send(.Open(open.clone()))
     // Nothing that is started meanwhile has them.
     for n in open { std.sys.close_on_exec(n) catch { _ => fail refused("$n is no open file") } }
-    if program_before(named, fd) is .Some(program) { let _ = told.send(.Back(program)) }
+    let _ = told.send(.Waits(TRIES_NS))
+    let _ = told.send(if program_before(named, fd) is .Some(program) { .Back(program) } else { .Went })
     let rules = Rules.first(config.config_path(), .Some(before.memory.clone()))?
     stops_at("read", named)?
     for one in before.runs { one.builds()?; let _ = told.send(.Went) }
@@ -239,7 +242,8 @@ priv fn says_something(fd: std.os.Fd, within: u64) -> bool needs { std.sys.Poll 
     (std.sys.Poll.wait(mut poll, mut ready, .Some(within)) ?? 0) > 0
 }
 
-/// The program of before, if it is still there and can go on with what it left.
+/// The program of before, if it is still there and can go on with what it left. With much history that takes it a while.
+/// One that does not answer in time is no way back, and no reason to give up what goes well here.
 priv fn program_before(named: str, fd: i32) -> Option<str> needs { Io } {
     let installed = std.sys.Env.var_non_empty("PHUX_UPGRADE_SOURCE_EXE") ?? installed(started_as())
     let program = "${installed[..installed.rfind("/") ?? 0]}/$UPDATED_FROM"
@@ -249,9 +253,10 @@ priv fn program_before(named: str, fd: i32) -> Option<str> needs { Io } {
     let file = made_for_us(path) ?? { return .None }
     let wrote = try std.sys.Fs.write_at(file, 0, left_in(fd) ?? [])
     std.os.close_quiet(move file)
-    let can = wrote is .Ok(_) && tried(program, path) is .Ok(_)
+    let can: Result<(), str> = if wrote is .Ok(_) { tried(program, path) } else { .Err("what it is asked can't be written") }
     let _ = std.sys.Fs.remove(path) ?? {}
-    if can { .Some(program) } else { .None }
+    if can is .Err(why) { say_line("warning", "server: there is no way back from here: $why"); return .None }
+    .Some(program)
 }
 
 // ---- The way back ----
@@ -268,6 +273,7 @@ priv fn watches(told: std.sync.Channel<Told>, from: Way) needs { Ways } {
         if said is .Ok(_) { until = std.sys.Clock.now() + GOES_ON_NS }
         match said {
             .Ok(.Went) => {},
+            .Ok(.Waits(ns)) => until = until + ns,
             .Ok(.Open(all)) => way.open = all.clone(),
             .Ok(.Back(program)) => way.back = .Some(program.clone()),
             .Ok(.Edge(pid)) => way.edge = .Some(pid),

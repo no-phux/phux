@@ -97,7 +97,8 @@ priv fn digest_of(fd: std.os.Fd) -> [u8; 32] needs { std.sys.Fs } fails { edge.N
 priv const TRY: str = "exec \"$$1\" --version </dev/null"
 priv const TRY_WITH: str = "PHUX_PROBE_UPGRADE_BLOB=1 exec \"$$1\" --version <\"$$2\""
 pub const CAN_GO_ON: str = "upgrade-blob-readable"
-priv const TRIES_NS: u64 = 30_000_000_000
+/// So long a program has to answer.
+pub const TRIES_NS: u64 = 30_000_000_000
 
 priv fn tried(program: str, left: str) -> Result<(), str> needs { std.sys.Process } {
     let c = std.sys.command("/bin/sh")
