@@ -180,6 +180,7 @@ priv fn in_place(move begun: Begun, signals: std.sys.SignalWatcher, asked: Asked
     host.follows_rules()
     let log_bytes = rules.now.defaults.agent_log_bytes.to_u64()
     host.starts.is_known = false
+    host.starts.was_told = false
     host.notes.append_move(move notes)
     let runs: Vec<GoesOn> = []
     if move before is .Some(b) {

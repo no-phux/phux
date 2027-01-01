@@ -37,6 +37,8 @@ priv const MOST_LINES: u64 = 65536
 pub struct LogBook {
     /// Whether there is a program that writes it.
     pub has_writer: bool = false,
+    /// A writer has confirmed something, or could not.
+    priv is_tried: bool = false,
     /// How many that happened are not in it.
     priv lost: u64 = 0,
     /// The last writer ended before it had everything, and none has said anything since.
@@ -120,6 +122,7 @@ pub fn LogBook.next(mut b: LogBook) -> Option<str> {
 /// word are written now.
 pub fn LogBook.wrote(mut b: LogBook, n: u64, counted: [u64] = [], settled: bool = false) {
     b.is_behind = false
+    b.is_tried = true
     if settled {
         while b.counted.pop_front() is .Some(one) { b.bytes -= one.text.len() }
         b.bare = .None
@@ -171,12 +174,16 @@ pub fn LogBook.begins_again(mut b: LogBook) {
     while b.waits.pop_front() is .Some(one) { all.push_back(one) }
     b.waits = all
     b.is_behind = !b.waits.is_empty()
+    b.is_tried = true
 }
 
 /// Whether the writer has confirmed everything.
 pub fn LogBook.is_written(b: LogBook) -> bool { b.waits.is_empty() && b.told.is_empty() && b.forgotten.is_empty() && b.counted.is_empty() && b.bare is .None && b.gap is .None }
 /// Whether it was told everything.
 pub fn LogBook.is_told(b: LogBook) -> bool { b.waits.is_empty() && b.gap is .None }
+
+/// Whether nobody knows yet if any of it gets there.
+pub fn LogBook.is_unsure(b: LogBook) -> bool { b.has_writer && !b.is_tried && !b.is_written() }
 
 /// How many are not in the log: those that never get there, and those that the last writer could not take.
 pub fn LogBook.failures(b: LogBook) -> u64 {
