@@ -40,7 +40,7 @@ export function trackedText(cwd = ROOT): Record<string, string> {
 }
 
 /** Whether OLDER is in the history of SHA. */
-function isAncestor(older: string, sha: string, cwd: string): boolean {
+export function isAncestor(older: string, sha: string, cwd: string): boolean {
   try {
     git(["merge-base", "--is-ancestor", older, sha], cwd);
     return true;
