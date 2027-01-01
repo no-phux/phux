@@ -136,7 +136,7 @@ priv fn prepare(path: str, backup: str, ready: str, behind: Behind, now: wire.St
 }
 
 /// Through links too.
-priv fn is_same_file(a: str, b: str) -> bool needs { std.os.Libc } {
+pub fn is_same_file(a: str, b: str) -> bool needs { std.os.Libc } {
     match (seen_through(a), seen_through(b)) {
         (.Some(x), .Some(y)) => x.inode == y.inode && x.dev == y.dev,
         _ => false,

@@ -141,4 +141,5 @@ cli-judge *ARGS: worktree-claim blood-tui-build && (worktree-verify "cli-judge")
     fi
     export PHUX_TEST_BLOOD_TUI="{{justfile_directory()}}/target/blood/bphux"
     bun tools/main.ts old-phux
+    cargo build -p phux-edge
     bun tools/main.ts cli-judge --cli "$cli" "$@"

@@ -63,6 +63,12 @@ pub fn server_program() -> str needs { std.sys.Process, std.sys.Env, std.sys.Fs 
     daemon(own) ?? own
 }
 
+/// The program that reaches other computers.
+pub fn edge() -> Option<str> needs { std.sys.Process, std.sys.Fs } {
+    let beside = "${place.folder(program() ?? { return .None })}/phux-edge"
+    if std.sys.Fs.exists(beside) ?? false { .Some(beside) } else { .None }
+}
+
 /// The server in Blood, if it lies beside `own`.
 pub fn daemon(own: str) -> Option<str> needs { std.sys.Fs } {
     let beside = "${place.folder(own)}/phuxd"

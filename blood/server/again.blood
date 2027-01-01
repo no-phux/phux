@@ -67,6 +67,13 @@ pub fn Host.review_for_itself(mut h: Host, block: wire.BlockKey) {
     h.review(Review { block, revision: row.revision, client: .None, ask: .None, op })
 }
 
+/// Whether what ran before runs again, or never will. Who came earlier would hear that it has ended. An edge that can't be
+/// started holds up nobody, and one that hangs not for long.
+pub fn Host.is_back(h: Host) -> bool { !h.has_work() && !h.reviews_for_itself() && !(h.asks_who() && h.edge.can_be_asked() && !h.who.opens) }
+
+/// Whether a creator is still asked what such a block would run.
+priv fn Host.reviews_for_itself(h: Host) -> bool { h.calls.all.any({ call => if call.what is .Review(review) { review.client is .None } else { false } }) }
+
 pub fn Host.review(mut h: Host, review: Review) { h.give_then(.Payload(review.block), .Reviews { block: review.block, review: review.clone() }) }
 
 pub fn Host.review_with(mut h: Host, key: wire.BlockKey, review: Review, answer: store.Answer) {
@@ -79,6 +86,7 @@ pub fn Host.review_with(mut h: Host, key: wire.BlockKey, review: Review, answer:
     let i = h.maker_named(row.made_by.creator) ?? { return h.not_reviewed(review, unread("its creator is away")) }
     let generation = h.makers[i].generation ?? { return h.not_reviewed(review, unread("its creator is away")) }
     if review.is_of_server() && !is_made && h.everybody() is .None { if row.run is .Some(run) { return h.leaves_it(key, run.id) } }
+    if review.is_of_server() { h.waits_no_more(key) }
     let (as_made, with) = (h.begins_as_made(key), h.starts_with(key, payload))
     let number = h.waits(.Review(Review { as_made, ..review.clone() }), REVIEWS_MS)
     h.asks_of(number, h.makers[i].id)

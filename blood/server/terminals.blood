@@ -24,7 +24,7 @@ priv fn method(name: str, effect: wire.Effect, verb: wire.Verb, timeout_ms: u32)
 }
 
 priv fn flavor(name: str, title: str) -> wire.Flavor fails { wire.Fault } {
-    let methods = [method("signal", .Write, .Signal, 10_000), method("end", .Dangerous, .Signal, 10_000), method("GET_SCREEN", .Read, .Observe, 10_000), method("text", .Read, .Observe, 1_000), method(PORTS, .Read, .Observe, 10_000)].to_vec()
+    let methods = [method("signal", .Write, .Signal, 10_000), method("end", .Dangerous, .Signal, 10_000), method("GET_SCREEN", .Read, .Observe, 10_000), method("text", .Read, .Observe, 1_000), wire.MethodSpec { drives: true, ..method("clipboard", .Write, .Input, 10_000) }, method(PORTS, .Read, .Observe, 10_000)].to_vec()
     methods.append_move(asking_methods())
     wire.Flavor {
         name: wire.FlavorName.new(name)?, title: title.clone(), options_format: terminal.OPTIONS,
@@ -186,7 +186,6 @@ pub fn Shells.resize(mut s: Shells, i: u64, size: wire.Size) needs { Shelled } {
     s.ts.resize(s.all[i].n, now) ?? { return }
     s.all[i].size = now
     s.hear()
-    s.cut(i, .None, .Some(.Resized))
 }
 
 pub fn Shells.input(mut s: Shells, m: creator.BlockInput, now: u64) needs { Shelled } {
@@ -278,7 +277,7 @@ pub fn Shells.hear_one(mut s: Shells, i: u64, what: terminal.What) needs { Shell
             s.all[i].may_have_moved = true
             if s.all[i].was_looked_at { s.hear_modes(i); s.tells(i) } else { s.all[i].was_looked_at = true; s.all[i].looks_at = 0 }
         },
-        .Redrawn => s.cut(i, .None, .Some(.Restarted)),
+        .Redrawn => s.cut(i, .None, .Some(.Resized)),
         .Changed => { s.hear_words(i); s.status(i); s.keep(i) },
         .CanGo => { s.all[i].goes = .Some(.Ok(())) },
         .Stays { why } => { s.all[i].goes = .Some(.Err(why.clone())) },

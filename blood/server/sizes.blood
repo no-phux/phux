@@ -36,6 +36,12 @@ pub fn Sizes.each_kept(s: Sizes, hears: (wire.BlockKey, Drawn) -> ()) {
 /// Its creator hears it when somebody looks at the block again. It may have another size by now.
 pub fn Sizes.goes_back(mut s: Sizes, block: wire.BlockKey, size: Drawn) { s.edit(block) { line => line.keeps = .Some(size.clone()) } }
 
+/// Where a client stands in the line of a block: the first has typed there last.
+pub fn Sizes.place_of(s: Sizes, block: wire.BlockKey, client: u32) -> u64 {
+    let line = s.all.get_cloned(block) ?? { return std.u64.MAX }
+    line.views.find_index({ one => one.at.client == client }) ?? std.u64.MAX
+}
+
 /// What a run of it begins with.
 pub fn Sizes.wanted(s: Sizes, block: wire.BlockKey) -> Option<Drawn> { if s.all.get_view(block) is .Some(l) { either(l.now, l.keeps) } else { .None } }
 

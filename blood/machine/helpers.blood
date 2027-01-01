@@ -37,8 +37,7 @@ pub fn run_helper(c: std.sys.Command, most: u64, says: str = "") -> Ran needs { 
     if !Helpers.began(pid) { std.sys.IoChild.abort(move child); fail no_more(c) }
     if !says.is_empty() {
         // One that reads no more has said why.
-        let _ = try child.write_all(std.bytes.of_str(says))
-        child.close_stdin()
+        match try child.write_all(std.bytes.of_str(says)) { .Ok(_) | .Err(_) => child.close_stdin() }
     }
     let out = std.bytes.Bytes.new()
     loop {

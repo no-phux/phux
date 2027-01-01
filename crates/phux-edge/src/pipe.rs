@@ -10,12 +10,13 @@
 
 use std::io;
 use std::os::unix::net::UnixStream as Near;
+use std::time::Duration;
 
 use phux_client_runtime::connection::{
     Final, NO_SERVER, none_runs, ssh_batch_control_options, ssh_program,
 };
 use phux_client_runtime::dial::{Dial, NoServer};
-use phux_client_runtime::session::{Session, SessionError};
+use phux_client_runtime::session::{Session, SessionError, control_caps};
 use phux_client_runtime::{Target, TlsClientIdentity, Transport};
 use phux_config::toml_registry::reject_duplicate_names;
 use tokio::io::AsyncWriteExt as _;
@@ -68,6 +69,56 @@ pub async fn sign_in(host: &str) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// What [`is_old`] found. What could not be asked is an error, and none of these.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Found {
+    /// A 1.x server answers.
+    Old,
+    /// Nobody answers.
+    Nobody,
+    /// A server answers, and says that it is not of 1.x.
+    NotOld,
+}
+
+/// Whether a 1.x server answers on `host`.
+///
+/// Over QUIC one hangs up before its refusal of a 2.0 client is out, so a
+/// program whose pipe ended without a word asks here. It is said hello to as a
+/// 1.x client would, which starts, changes and writes nothing. Nowhere else
+/// than over QUIC: ssh may ask the person to sign in once more.
+///
+/// # Errors
+///
+/// It could not be asked, or hung up without an answer.
+pub async fn is_old(host: &str) -> Result<Found, String> {
+    let dial = plan(&resolve(host)?).await?;
+    if !matches!(dial.transport_name(), "quic" | "iroh") {
+        return Err(format!("{host} is not reached over QUIC"));
+    }
+    let Ok(dialed) = tokio::time::timeout(OLD_WITHIN, Box::pin(Session::dial(&dial))).await else {
+        return Ok(Found::Nobody);
+    };
+    let mut session = match dialed {
+        Ok(session) => session,
+        Err(why) => return found(Err(why)),
+    };
+    let asks = session.negotiate("phux-version".to_owned(), control_caps());
+    let said = tokio::time::timeout(OLD_WITHIN, asks).await;
+    found(said.map_err(|_| format!("{host} is reached, and says nothing"))?)
+}
+
+/// How long it has to be reached, and then to answer.
+const OLD_WITHIN: Duration = Duration::from_secs(5);
+
+fn found(said: Result<(), SessionError>) -> Result<Found, String> {
+    match said {
+        Ok(()) => Ok(Found::Old),
+        Err(SessionError::Unreachable(_)) => Ok(Found::Nobody),
+        Err(SessionError::IncompatibleProtocol(_)) => Ok(Found::NotOld),
+        Err(why) => Err(why.to_string()),
+    }
 }
 
 /// Where `computer` is reached: through the server here, or as it was added.
@@ -228,5 +279,26 @@ mod tests {
         );
         let away = SessionError::Unreachable("no route to host".into());
         assert!(told("box", &ssh(), &away).starts_with("lost "));
+    }
+
+    /// Only a 1.x server that says so is old, and only one that is not reached
+    /// is away.
+    #[test]
+    fn what_could_not_be_asked_is_neither_old_nor_away() {
+        let denied = std::io::Error::from(std::io::ErrorKind::PermissionDenied);
+        assert_eq!(found(Ok(())), Ok(Found::Old));
+        let away = SessionError::Unreachable("timed out".into());
+        assert_eq!(found(Err(away)), Ok(Found::Nobody));
+        let new = SessionError::IncompatibleProtocol("2.0".into());
+        assert_eq!(found(Err(new)), Ok(Found::NotOld));
+        for failed in [
+            // As the machine policy says no.
+            SessionError::Io(denied),
+            SessionError::Connect("pairing token refused".into()),
+            SessionError::Refused("not you".into()),
+            SessionError::Disconnected,
+        ] {
+            assert!(found(Err(failed)).is_err());
+        }
     }
 }

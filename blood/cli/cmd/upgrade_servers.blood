@@ -67,7 +67,7 @@ priv fn upgraded(socket: str, quiet: bool) -> Went needs { phux.Io } {
         phux.line.Trouble.Unreached { kind, .. } if phux.line.is_nobody(kind) => return .NoServer,
         why => return .Failed("attach loop io error: ${why.text()}"),
     }
-    match ack { .Upgrading => .Upgrading, .Refused(why) | .Unexpected(why) => .Refused(why) }
+    match ack { .Upgrading => .Upgrading, .WentBack(told) => .WentBack(told), .Refused(why) | .Unexpected(why) => .Refused(why) }
 }
 
 /// The one who listens there, if anybody does. Whoever listens in a folder of somebody else is not asked who it is, for

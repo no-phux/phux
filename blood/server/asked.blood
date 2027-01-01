@@ -19,17 +19,21 @@ priv fn spec_of(name: str, effect: wire.Effect, need: wire.Need) -> wire.MethodS
 priv fn host_methods() -> Vec<wire.MethodSpec> {
     [
         spec_of("host.awake", .Read, needs(.Observe)),
+        spec_of("host.keep_awake", .Write, needs(.Input)),
         spec_of("host.listeners", .Read, needs(.Input)),
         spec_of("host.computers", .Read, all_verbs()),
         wire.MethodSpec { repeat: .Known(.Once), ..spec_of("host.open_listener", .Write, all_verbs()) },
         wire.MethodSpec { repeat: .Known(.Safe), ..spec_of("host.reload", .Write, all_verbs()) },
         spec_of("host.review", .Read, all_verbs()),
         wire.MethodSpec { repeat: .Known(.Once), ..spec_of("host.upgrade", .Write, all_verbs()) },
+        // The reason of an upgrade that failed after everybody was parted, as text, or `null`.
+        spec_of("host.upgrade_failed", .Read, all_verbs()),
         spec_of("host.returns", .Write, all_verbs()),
         spec_of("host.audit", .Read, all_verbs()),
         // For the owner alone, whatever somebody else was given.
         spec_of("host.approvals", .Read, nothing()),
         spec_of("host.approve", .Write, nothing()),
+        spec_of("host.away", .Write, nothing()),
         spec_of("host.file", .Read, needs(.Input)),
         spec_of("host.agents", .Read, needs(.Input)),
         spec_of("host.folder", .Read, needs(.Input)),
@@ -40,8 +44,16 @@ priv fn host_methods() -> Vec<wire.MethodSpec> {
         // Each block says by itself who may read it.
         spec_of("host.search", .Read, nothing()),
         spec_of("host.permissions", .Read, all_verbs()),
+        // Who asks for the clipboard has to have the right to type into the block that it is about, and who answers was asked.
+        spec_of("host.clipboard_copy", .Write, nothing()),
+        spec_of("host.clipboard_paste", .Write, nothing()),
+        spec_of("host.clipboard_next", .Read, nothing()),
+        spec_of("host.clipboard_reply", .Write, nothing()),
     ]
 }
+
+/// Whether it waits for what may never come. A server that ends owes no answer to it.
+pub fn waits_for_news(method: str) -> bool { method == "host.clipboard_next" }
 
 @derive(std.Json)
 priv struct ReviewAsked { block: str }
@@ -49,13 +61,15 @@ priv struct ReviewAsked { block: str }
 pub fn Host.host_method(mut h: Host, i: u64, ask: Use) fails { edge.No } {
     match ask.method {
         // It never keeps the computer awake.
-        "host.awake" => h.say_json(i, ask, "null"),
+        "host.awake" => h.how_awake(i, ask),
+        "host.keep_awake" => h.keep_awake(i, ask)?,
         "host.audit" => h.say_json(i, ask, "{\"failures\":${h.log.failures()}}"),
         "host.listeners" => h.asks_edge(i, ask, .Listeners)?,
         "host.computers" => h.asks_edge(i, ask, .Computers)?,
         "host.reload" => h.reload(i, ask)?,
         "host.open_listener" => h.opens_door(i, ask)?,
         "host.upgrade" => h.upgrade(i, ask)?,
+        "host.upgrade_failed" => h.why_no_upgrade(i, ask),
         "host.returns" => { h.returns = .Some(h.now); h.say_json(i, ask, "null") },
         "host.review" => {
             let asked = asked_in<ReviewAsked>(ask)?
@@ -63,6 +77,7 @@ pub fn Host.host_method(mut h: Host, i: u64, ask: Use) fails { edge.No } {
         },
         "host.approvals" => h.list_approvals(i, ask)?,
         "host.approve" => h.decides(i, ask)?,
+        "host.away" => h.leaves_word(i, ask)?,
         "host.agents" => h.says_installed(i, ask)?,
         "host.file" => {
             let asked = asked_in<FileAsked>(ask)?
@@ -79,6 +94,7 @@ pub fn Host.host_method(mut h: Host, i: u64, ask: Use) fails { edge.No } {
         "host.put" => h.looks_for(i, ask, .Put(whose(h.clients[i].caller), put_in(ask)?))?,
         "host.search" => h.search(i, ask)?,
         "host.permissions" => h.looks_for(i, ask, .Permissions(h.own_phux(), h.program.clone(), h.allowed.clone()))?,
+        "host.clipboard_copy" | "host.clipboard_paste" | "host.clipboard_next" | "host.clipboard_reply" => h.clipboard(i, ask)?,
         _ => fail not_yet(ask.method),
     }
 }
@@ -94,7 +110,7 @@ pub fn Host.listeners_text(h: Host) -> str { "{\"schema_version\":1,\"listeners\
 
 priv fn Host.asks_edge(mut h: Host, i: u64, ask: Use, what: EdgeAsk) fails { edge.No } {
     let number = h.waits_for(i, ask, h.method_of(ask.to, ask.method)?)
-    if h.edge.is_there { h.edge.asks.push((number, what)) } else { h.edge_is_silent(number, what) }
+    if h.edge.can_be_asked() { h.edge.asks.push((number, what.clone())) } else { h.edge_is_silent(number, what) }
 }
 
 @derive(std.Json, Copy)
@@ -110,6 +126,7 @@ priv fn Host.opens_door(mut h: Host, i: u64, ask: Use) fails { edge.No } {
 
 /// The edge answers who asked. It fails where that is no answer to what was asked.
 pub fn Host.edge_answers(mut h: Host, number: u64, said: EdgeAnswer) fails { Misread } {
+    h.hears_who()
     if said is .Listeners(all) { h.edge.listeners = all.clone() }
     let n = h.edge.asked.find_index({ one => one.0.to_u64() == number }) ?? { return }
     let (call, ask) = h.edge.asked.remove(n) ?? { return }
@@ -117,10 +134,12 @@ pub fn Host.edge_answers(mut h: Host, number: u64, said: EdgeAnswer) fails { Mis
     if said is .Everybody { all, tailnet_owner } {
         if all is .Err(why) { if why != h.who.why { h.notes.push("it can't be read who is paired, so only the owner does what depends on that: $why") } }
         h.who.why = if all is .Err(why) { why.clone() } else { "" }
+        if all is .Ok(_) { h.tries_what_is_left() }
         return h.everybody_is(call, WhoIsPaired { all: if all is .Ok(is) { .Some(is.clone()) } else { .None }, tailnet_owner: .Some(tailnet_owner) })
     }
     let text: Result<str, str> = match said {
         .Everybody { .. } => return,
+        .Grant { why } => return h.grant_is(call, why),
         .Listeners(_) => .Ok(h.listeners_text()),
         .Computers { all, why } => if why is .Some(no) { .Err(no.clone()) } else { .Ok(all.clone()) },
         .Config { why } => { let own = h.was_reread(call); if why is .Some(no) { .Err(no.clone()) } else { .Ok(own) } },
@@ -135,6 +154,7 @@ pub fn Host.edge_is_silent(mut h: Host, number: u32, ask: EdgeAsk) {
     h.answered(number, match ask {
         .Listeners => .Ok(json_of(h.listeners_text())),
         .Everybody => return,
+        .Grant(_) => return h.grant_is(number, .Some("nothing can be posted from this computer now; the log of its server says why")),
         .Computers => .Ok(json_of("[]")),
         // The next one reads it when it starts.
         .Config => .Ok(json_of(h.was_reread(number))),

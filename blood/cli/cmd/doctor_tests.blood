@@ -30,7 +30,9 @@ test "names of checks in words" {
 }
 
 test "what can not be seen yet is no pass" {
-    assert unseen("plugins", "whether every plugin loads").status == "warn"
+    let not_yet = unseen("server-version", "whether it runs this phux")
+    // A line that has `phux: ` in it is one for stderr.
+    assert not_yet.status == "warn" && !not_yet.detail.contains("phux: ")
 }
 
 test "a variable that nothing reads is named" {

@@ -77,7 +77,7 @@ priv fn Host.goes_on_ending(mut h: Host, one: Unheld) -> Option<Unheld> needs { 
 /// Asks a program and what it started to end, or ends them. Only for one that is certainly there.
 priv fn Host.ends(mut h: Host, proc: wire.ProcIdentity, force: bool) needs { terminal.Tty } {
     let sent = try terminal.signal_group(proc.pgid, if force { std.sys.SIGKILL } else { std.os.SIGHUP })
-    if sent is .Err(why) { h.notes.push("the program ${proc.pid} can't be stopped (${why.code})") }
+    if sent is .Err(why) { h.notes.push("the program ${proc.pid} can't be stopped: ${why.message()}") }
     // A frozen one would not see it.
     if !force { terminal.signal_group(proc.pgid, std.os.SIGCONT) ?? {} }
 }

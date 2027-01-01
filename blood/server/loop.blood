@@ -2,37 +2,6 @@
 /// once, heard for a few messages and written once, so none of them can hold up another.
 namespace phuxd
 
-/// Whose a descriptor in the poll is, or what woke it.
-@derive(Copy, Eq, Show)
-pub enum Whose {
-    Door,
-    /// Where programs come that speak another protocol.
-    Aloud,
-    Signal,
-    /// The words of the edge.
-    Edge,
-    /// Those of who writes the signed log.
-    Log,
-    /// A task has finished something that would have held up the loop, such as a write of the store.
-    Work,
-    /// The connection with this number.
-    Conn(u64),
-    /// A descriptor that the creators watch, such as a terminal, by the number that they gave it.
-    Maker(u64),
-}
-
-priv const KIND_BITS: u64 = 56
-
-pub fn Whose.token(w: Whose) -> std.sys.Token {
-    let (kind, n): (u64, u64) = match w { .Door => (0, 0), .Signal => (1, 0), .Work => (2, 0), .Conn(n) => (3, n), .Maker(n) => (4, n), .Edge => (5, 0), .Log => (6, 0), .Aloud => (7, 0) }
-    std.sys.Token { raw: (kind << KIND_BITS) | n }
-}
-
-pub fn Whose.of(t: std.sys.Token) -> Whose {
-    let n = t.raw & ((1 << KIND_BITS) - 1)
-    match t.raw >> KIND_BITS { 0 => .Door, 1 => .Signal, 2 => .Work, 3 => .Conn(n), 5 => .Edge, 6 => .Log, 7 => .Aloud, _ => .Maker(n) }
-}
-
 /// More than any person has. The rest hear why not.
 priv const MOST_CONNS: u64 = 512
 /// Out of descriptors, most likely. It passes.
@@ -63,6 +32,8 @@ priv linear struct Loop {
     lock: i32,
     /// Nothing runs beside the server any more that the next one starts again.
     rests: bool = false,
+    /// Keeps this computer awake.
+    inhibitor: Inhibitor,
     /// Whether that is heard. At its first start a new phux puts many files on the disk before.
     begins: bool = false,
     /// Where it is found, as the programs in its blocks hear it.
@@ -86,19 +57,22 @@ priv const WRITES_NS: u64 = 2_000_000_000
 
 /// Serves who comes to `door` until a signal ends it, or nobody was there for `alone_ns`. The store has threads of its
 /// own, as it waits for the disk.
-pub fn serve(mut host: Host, move kept: store.Store, move settings: terminal.Settings, move sessions: Sessions, move doors: Doors, signals: std.sys.SignalWatcher, alone_ns: Option<u64>, move runs: Vec<GoesOn>, edge: Vec<str>, writer: Vec<str>, files: Files) needs { Io } fails { std.sys.IoError } {
+pub fn serve(mut host: Host, move kept: store.Store, move settings: terminal.Settings, move sessions: Sessions, move doors: Doors, signals: std.sys.SignalWatcher, alone_ns: Option<u64>, move runs: Vec<GoesOn>, edge: Vec<str>, move runs_edge: Option<terminal.Helper>, writer: Vec<str>, files: Files) needs { Io } fails { std.sys.IoError } {
     let lock = kept.lock()
+    let outside = Outside.new(edge)
+    host.now = std.sys.Clock.now()
+    if move runs_edge is .Some(helper) { outside.has(Edge.of(move helper, mut host, host.now)) }
     let poll = match try std.sys.Poll.open() {
         .Ok(p) => p,
-        .Err(why) => { kept.close(); (move doors).close(); fail why },
+        .Err(why) => { kept.close(); outside.close(); (move doors).close(); fail why },
     }
     let waker = match try std.sys.Poller.waker(mut poll, Whose.Work.token()) {
         .Ok(w) => w,
-        .Err(why) => { kept.close(); std.sys.Poll.close(mut poll) ?? {}; (move doors).close(); fail why },
+        .Err(why) => { kept.close(); outside.close(); std.sys.Poll.close(mut poll) ?? {}; (move doors).close(); fail why },
     }
     let beside = match try Aside.new(waker) {
         .Ok(b) => b,
-        .Err(why) => { waker.release(); kept.close(); std.sys.Poll.close(mut poll) ?? {}; (move doors).close(); fail why },
+        .Err(why) => { waker.release(); kept.close(); outside.close(); std.sys.Poll.close(mut poll) ?? {}; (move doors).close(); fail why },
     }
     let worker = store.Worker.new(move kept, waker, waits_of_tests())
     files.serves(waker)
@@ -110,9 +84,7 @@ pub fn serve(mut host: Host, move kept: store.Store, move settings: terminal.Set
     let book = book_from(settings.env, mut host.notes)
     host.installed.names = book.programs()
     let shells = Shells.new(Whose.Maker(0).token().raw, move settings, agents.Now { at: host.at, ns: std.sys.Clock.now() }, move book)
-    let l = Loop { poll, doors, conns: [], next: 1, shut_until: .None, alone_since: .Some(std.sys.Clock.now()), ends: .None, shells, sessions, outside: Outside.new(edge), logs: Logs.new(writer), upgrade: .None, lock, socket }
-    // What it puts off is counted from now.
-    host.now = std.sys.Clock.now()
+    let l = Loop { poll, doors, conns: [], next: 1, shut_until: .None, alone_since: .Some(std.sys.Clock.now()), ends: .None, shells, sessions, outside, logs: Logs.new(writer), upgrade: .None, lock, inhibitor: Inhibitor {}, socket }
     host.after_restart(l.take_up(move runs, mut host))
     let end: Result<(), std.sys.IoError> = .Ok(())
     scope {
@@ -150,6 +122,7 @@ priv fn Loop.rounds(mut l: Loop, mut host: Host, worker: store.Worker, files: Fi
         host.step()
         host.looks_after_unheld()
         l.carry(mut host, worker, now)?
+        l.inhibitor.follows(mut host)
         for why in std.mem.take(mut host.notes) { std.sys.Stdio.eprintln("phux: warning: server: $why") }
         for one in std.mem.take(mut host.reads) { files.give(.Read(one.0, one.1.clone())) }
         for one in std.mem.take(mut host.lookups.asked) { files.look(.Host(one.0), one.1.clone()) }
@@ -314,7 +287,8 @@ priv fn Loop.settle(mut l: Loop, mut host: Host, now: u64) needs { Io } fails { 
     }
     l.say_all(mut host, now)
     l.edge_settles()?
-    for n in 0..l.conns.len() {
+    // Who came from outside before the doors are open waits for that, and is not read.
+    for n in 0..(if l.comes_up() { 0 } else { l.conns.len() }) {
         if !l.conns[n].is_watched {
             l.conns[n].is_watched = true
             if (try std.sys.Poll.register_fd(mut l.poll, l.conns[n].fd.borrow(), Whose.Conn(l.conns[n].id).token(), interest(.Read))).is_err() { l.conns[n].gone = true; continue }
@@ -326,7 +300,7 @@ priv fn Loop.settle(mut l: Loop, mut host: Host, now: u64) needs { Io } fails { 
             std.sys.Poll.modify_fd(mut l.poll, l.conns[n].fd.borrow(), Whose.Conn(l.conns[n].id).token(), interest(wants))?
         }
     }
-    if l.shut_until == Option.Some(NEVER) && l.upgrade is .None && !host.has_work() {
+    if l.comes_up() && host.is_back() {
         host.knows_again(std.mem.replace(mut host.was, .Null))
         host.begins()
         l.shut_until = .Some(now)
@@ -338,6 +312,9 @@ priv fn Loop.settle(mut l: Loop, mut host: Host, now: u64) needs { Io } fails { 
     let there = host.clients.len() > 0
     if there { l.alone_since = .None } else if l.alone_since is .None { l.alone_since = .Some(now) }
 }
+
+/// Whether what ran before is still to go on here.
+pub fn Loop.comes_up(l: Loop) -> bool { l.shut_until == Option.Some(NEVER) && l.upgrade is .None && l.ends is .None }
 
 /// Hands each connection what the host has for its client.
 pub fn Loop.say_all(mut l: Loop, mut host: Host, now: u64) { for i in 0..l.conns.len() { l.conns[i].take_from(mut host, now) } }
@@ -403,7 +380,8 @@ priv fn Loop.let_in(mut l: Loop, words: Words, now: u64) needs { Io } fails { st
 }
 
 priv fn Loop.close(move l: Loop) needs { Io } {
-    let Loop { poll, doors, conns, shells, outside, logs, upgrade, .. } = move l
+    let Loop { poll, doors, conns, shells, outside, logs, upgrade, inhibitor, .. } = move l
+    (move inhibitor).close()
     (move outside).close()
     (move logs).close()
     if move upgrade is .Some(up) { (move up).close() }

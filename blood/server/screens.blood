@@ -51,6 +51,7 @@ priv fn Shells.result_of(mut s: Shells, i: u64, call: agents.Call, now: u64) -> 
         "signal" | "end" => s.signal(i, call.method, call.args, now)?,
         "GET_SCREEN" => s.screen(i, call.args)?,
         "text" => s.text(i, call.args)?,
+        "clipboard" => s.clipboard(i, call.args, now)?,
         _ => fail no_because("no method ${call.method}"),
     }
 }
@@ -60,6 +61,19 @@ pub fn Shells.signal(mut s: Shells, i: u64, method: str, args: wire.Opaque, now:
     let sent = terminal.signal_of(method, args.bytes)?
     s.ts.signal(s.all[i].n, sent, now)?
     if sent == std.os.SIGSTOP || sent == std.os.SIGCONT { s.all[i].seat.is_frozen = sent == std.os.SIGSTOP; s.status(i) }
+    wire.Opaque { format: "terminal.sent/1", bytes: [] }
+}
+
+@derive(std.Json)
+priv struct ClipboardText { text: str }
+
+/// Answers its program, which asked for the clipboard (OSC 52) and whose person lets it read that.
+pub fn Shells.clipboard(mut s: Shells, i: u64, args: wire.Opaque, now: u64) -> wire.Opaque needs { Shelled } fails { terminal.Refused } {
+    if args.format != "terminal.clipboard/1" { fail no_because("its arguments are terminal.clipboard/1") }
+    let asked = std.json.decode_bytes<ClipboardText>(args.bytes) ?? { fail no_because("its arguments can't be read") }
+    if asked.text.len() > MOST_COPIED { fail no_because("that is more than 1 MiB") }
+    if s.all[i].is_over { fail no_because("its program has ended") }
+    s.ts.give_clipboard(s.all[i].n, std.bytes.of_str(asked.text), .None, now)
     wire.Opaque { format: "terminal.sent/1", bytes: [] }
 }
 

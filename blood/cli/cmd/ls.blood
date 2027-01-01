@@ -73,25 +73,32 @@ pub fn run(c: Ls, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusa
     if c.process {
         fail phux.no_longer("--process", "`phux ls --json` has the program of each block without it")
     }
-    let l = phux.link.at(mut out, c.remote, false)?
+    let (l, session) = reached(c, mut out)?
     let host = l.host()?
-    let lines: Vec<wire.SessionLine> = if c.session is .Some(name) { [l.known_session(name)?] } else { in_order(host) }
+    let lines: Vec<wire.SessionLine> = if session is .Some(name) { [l.known_session(name)?] } else { in_order(host) }
     let sessions = [row(s, host) for s in lines]
     let blocks: Vec<phux.link.BlockRow> = []
-    if out.json || c.detail || c.session is .Some(_) { for s in lines { blocks.append_cloned(rows(mut l, s.session.key)?) } }
-    let computers: Vec<ComputerRow> = if c.session is .None && !c.quiet { elsewhere(mut l, mut out)? } else { [] }
-    if c.all { out.warn("only linked computers are listed: this phux does not reach the others yet") }
+    if out.json || c.detail || session is .Some(_) { for s in lines { blocks.append_cloned(rows(mut l, s.session.key)?) } }
+    let computers: Vec<ComputerRow> = if session is .None && !c.quiet { elsewhere(mut l, mut out)? } else { [] }
+    if c.all && !c.quiet && session is .None { computers.append_cloned(added(computers)?) }
     if out.json { out.answer(Listing { schema_version: 5, sessions, blocks, computers }); return 0 }
-    if c.session is .None { sessions = without_empty_intake(sessions, host) }
+    if session is .None { sessions = without_empty_intake(sessions, host) }
     if c.quiet {
-        if c.session is .Some(_) { for b in blocks { out.line(b.at ?? "") } } else { for s in sessions { out.line(s.name) } }
+        if session is .Some(_) { for b in blocks { out.line(b.at ?? "") } } else { for s in sessions { out.line(s.name) } }
         return 0
     }
     let keys = if c.detail { short_keys(sessions, blocks, computers) } else { [] }
-    if c.session is .None { out.table(sessions_table(sessions, computers, c.detail, keys)) }
+    if session is .None { out.table(sessions_table(sessions, computers, c.detail, keys)) }
     if !blocks.is_empty() { out.table(blocks_table(blocks, c.detail, keys)) }
-    phux.old.say(l.socket, mut out)
+    if l.home is .Here { phux.old.say(l.socket, mut out) }
     0
+}
+
+priv fn reached(c: Ls, mut out: phux.Out) -> (phux.link.Link, Option<str>) needs { phux.Io } fails { phux.Refusal } {
+    let .Some(typed) = c.session else { return (phux.link.at(mut out, c.remote, false)?, .None) }
+    if c.remote.remote is .Some(_) { return (phux.link.at(mut out, c.remote, false)?, c.session.clone()) }
+    let (way, session) = phux.far.listed(mut out, typed)?
+    (phux.link.to(mut out, way, false)?, session)
 }
 
 /// Sessions as people have them in order. The one that new blocks fall into is last.
@@ -153,6 +160,42 @@ priv fn elsewhere(mut l: phux.link.Link, mut out: phux.Out) -> Vec<ComputerRow> 
         out2.push(ComputerRow { name: c.name.clone(), reachable: c.r#view is .Some(_), error: c.why.clone(), sessions })
     }
     out2
+}
+
+/// How long `--all` waits for a computer that was added.
+priv const WITHIN: u64 = 3 * phux.SECOND
+
+/// What runs on the computers that a person added. All are asked at once. One that is linked too is listed already.
+priv fn added(linked: Vec<ComputerRow>) -> Vec<ComputerRow> needs { phux.Io } fails { phux.Refusal } {
+    let fixes = "fix the config (`phux config check`), then retry"
+    let c = match try phux.cfg.in_use() { .Ok(c) => c, .Err(no) => fail phux.refused("remote_unresolved", "could not read which computers were added: ${no.message}", fixes, 1) }
+    if phux.far.twice([r.name.clone() for r in c.remote]) is .Some(name) {
+        fail phux.refused("remote_unresolved", "could not read which computers were added: duplicate remote name ${phux.quoted(name)}", fixes, 1)
+    }
+    let names = [r.name.clone() for r in c.remote if !linked.any({ l => l.name == r.name })]
+    let until = std.sys.Clock.now() + WITHIN
+    let ways = [try phux.there.opened(name, false) for name in names]
+    let rows: Vec<ComputerRow> = []
+    for i in 0..names.len() {
+        let way: Result<i32, phux.line.Trouble> = ways[i].clone()
+        rows.push(match try seen(names[i], way, until) {
+            .Ok(host) => ComputerRow { name: names[i].clone(), reachable: true, error: .None, sessions: without_empty_intake([row(s, host) for s in in_order(host)], host) },
+            .Err(no) => ComputerRow { name: names[i].clone(), reachable: false, error: .Some(why_not(names[i], no)), sessions: [] },
+        })
+    }
+    rows
+}
+
+priv fn seen(name: str, way: Result<i32, phux.line.Trouble>, until: u64) -> wire.HostView needs { phux.Io } fails { phux.Refusal } {
+    let fd = match way { .Ok(fd) => fd, .Err(why) => fail phux.there.judged(name, why) }
+    let l = phux.link.by_way(name, fd, until)?
+    l.host()?
+}
+
+priv fn why_not(name: str, no: phux.Refusal) -> str {
+    if no.code == "unsupported_server" { return "${no.message}: ${no.remedy}" }
+    if no.code == "timeout" { return "it did not answer within ${WITHIN / phux.SECOND} s" }
+    phux.there.why_alone(name, no.message)
 }
 
 /// Every key that is shown, for the fewest letters that tell them apart.

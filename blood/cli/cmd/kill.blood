@@ -69,35 +69,35 @@ pub fn run(c: Kill, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refu
         fail phux.misused("kill needs a target: a session name, a pane like @3, or --server", "`phux ls` lists the sessions and panes")
     }
     let (l, target) = phux.link.to_change(mut out, typed, c.remote)?
-    if phux.link.read(target)? is .Tag(_) { return tagged(mut l, c, typed, target, mut out)? }
+    if phux.link.read(target)? is .Tag(_) { return tagged(mut l, c, target, mut out)? }
     let operation = phux.link.keyed(c.idempotency_key)?
     let held = match try l.thing(target) {
         .Ok(held) => held,
         .Err(no) => {
             // A second kill under the same key finds nothing any more, and that is right.
-            if operation is .Some(o) { if l.became(o)? is .Some(done) && done.is_close == .Some(true) { return told(typed, .None, c, mut out) } }
+            if operation is .Some(o) { if l.became(o)? is .Some(done) && done.is_close == .Some(true) { return told(l, target, .None, mut out) } }
             fail no
         },
     }
     let ends = held.ends().len()
-    out.confirm(c.yes, "kill ${held.kind(target)}${typed}${several(ends)}${c.remote.there()}")?
+    out.confirm(c.yes, "kill ${held.kind(target)}${target}${several(ends)}${l.there()}")?
     let op = held.thing.close()
     let done = match operation { .Some(o) => try l.change_as(o, op, []), .None => try l.change(op, []) }
     if done is .Err(no) { fail l.numbered(no, held.view) }
-    told(typed, if held.thing is .Session(_) { .Some(ends) } else { .None }, c, mut out)
+    told(l, target, if held.thing is .Session(_) { .Some(ends) } else { .None }, mut out)
 }
 
 priv fn several(n: u64) -> str { if n > 1 { " (${n} blocks)" } else { "" } }
 
-priv fn tagged(mut l: phux.link.Link, c: Kill, typed: str, target: str, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+priv fn tagged(mut l: phux.link.Link, c: Kill, target: str, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
     let found = l.blocks(target)?
-    out.confirm(c.yes, "kill ${typed}${several(found.len())}${c.remote.there()}")?
+    out.confirm(c.yes, "kill ${target}${several(found.len())}${l.there()}")?
     for one in found { let _ = l.change(phux.link.Thing.Block(one.block.block).close(), [])? }
-    told(typed, if found.len() > 1 { .Some(found.len()) } else { .None }, c, mut out)
+    told(l, target, if found.len() > 1 { .Some(found.len()) } else { .None }, mut out)
 }
 
-priv fn told(typed: str, members: Option<u64>, c: Kill, mut out: phux.Out) -> u8 needs { phux.Io } {
-    if out.json { out.answer(Killed { target: typed.clone(), killed: members, members }) } else { out.line("killed ${typed}${c.remote.there()}") }
+priv fn told(l: phux.link.Link, target: str, members: Option<u64>, mut out: phux.Out) -> u8 needs { phux.Io } {
+    if out.json { out.answer(Killed { target: target.clone(), killed: members, members }) } else { out.line("killed ${target}${l.there()}") }
     0
 }
 

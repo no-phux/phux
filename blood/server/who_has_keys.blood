@@ -20,6 +20,8 @@ pub enum Decides {
     Starts { block: wire.BlockKey, run: wire.RunId, stored: store.Answer },
     Reviews { block: wire.BlockKey, review: Review, stored: store.Answer },
     Reviewed(creator.Reviewed),
+    /// Counts for the devices that are away.
+    Posts,
 }
 
 pub struct Who {
@@ -34,6 +36,12 @@ pub struct Who {
     priv left: Vec<(wire.BlockKey, wire.RunId)> = [],
     /// Why it could not be read the last time.
     pub why: str = "",
+    /// It had its time to come, and the doors open without it.
+    pub opens: bool = false,
+    /// This server started, and has no answer of it yet.
+    pub starts: bool = false,
+    /// It missed the first one, and nobody waits for it again until it says something.
+    pub is_mute: bool = false,
 }
 
 /// One that waits longer than the rest, and whether its edge had the time of the rest once.
@@ -45,12 +53,17 @@ priv const WHO_NS: u64 = 5_000_000_000
 /// So long a run that comes back waits for an edge that still has to come, or to come again: a computer that has just
 /// started is slow.
 priv const COMES_BACK_NS: u64 = 60_000_000_000
+priv const COMES_BACK: str = "It comes back with all that it had, once phux can read whether a key starts it."
+/// So long a server that starts lets nobody in, if only the edge is missing.
+pub const OPENS_NS: u64 = 1_500_000_000
 
 /// Whether somebody is asked first. Then this is done again when they said it.
 pub fn Host.asks_first(mut h: Host, what: Decides) -> bool {
     if h.who.now is .Some(_) { return false }
     // With no key and no link on the disk, none starts a block.
     if !h.has_edge || !(what is .Asks(_, _)) && !h.may_have_keys { h.knowing(h.without_edge(), what); return true }
+    // Who comes back waits all the same: it would begin without what it had.
+    if h.who.is_mute && !h.comes_back(what) { h.knowing(WhoIsPaired {}, what); return true }
     h.calls.last += 1
     let number = h.calls.last
     h.who.waits.push((number, what.clone()))
@@ -58,6 +71,20 @@ pub fn Host.asks_first(mut h: Host, what: Decides) -> bool {
     h.edge.asks.push((number, .Everybody))
     h.timer(WHO_NS, .Who(number))
     true
+}
+
+/// The edge says something.
+pub fn Host.hears_who(mut h: Host) {
+    let was_mute = h.who.is_mute
+    h.who.starts = false
+    h.who.is_mute = false
+    if was_mute { h.tries_what_is_left() }
+}
+
+/// An edge is there, and can be asked.
+pub fn Host.edge_greets(mut h: Host) {
+    h.who.is_mute = false
+    h.tries_what_is_left()
 }
 
 /// Nobody comes without an edge. But a key on disk comes to the next server.
@@ -78,6 +105,7 @@ pub fn Host.asks_again(mut h: Host, number: u32) -> bool {
 
 /// It has not said it in time. One that still has to come was not asked yet.
 pub fn Host.who_is_late(mut h: Host, number: u32) {
+    h.who.is_mute = h.who.starts
     let Option.Some(at) = (h.who.patient.find_index { one => one.number == number && one.until > h.now }) else { return h.everybody_is(number, WhoIsPaired {}) }
     if !h.edge.asks.any({ one => one.0 == number }) {
         if h.who.patient[at].had_time { return h.everybody_is(number, WhoIsPaired {}) }
@@ -92,6 +120,29 @@ pub fn Host.leaves_it(mut h: Host, block: wire.BlockKey, run: wire.RunId) {
     let name = if h.m.blocks.get_cloned(block) is .Some(row) { "@${row.alias.n}" } else { block.text() }
     h.notes.push("$name does not run again yet: it can't be read whether a key starts it. What it had is kept. It runs again once phux-edge can read that, or when you run it again yourself")
     h.who.left.push((block, run))
+    h.says_it_waits(block)
+}
+
+/// Who looks at it sees an end otherwise. The next run takes this away.
+priv fn Host.says_it_waits(mut h: Host, block: wire.BlockKey) {
+    let news = h.live.status(h.m, block, wire.Status { note: .Some(COMES_BACK) }, h.at)
+    h.announce(news)
+}
+
+/// It is known now, so that is not true any more, whatever comes of it.
+pub fn Host.waits_no_more(mut h: Host, block: wire.BlockKey) {
+    let .Some(now) = h.live.blocks.get_cloned(block) else { return }
+    if (now.status ?? wire.Status {}).note != Option.Some(COMES_BACK) { return }
+    let news = h.live.status(h.m, block, wire.Status {}, h.at)
+    h.announce(news)
+}
+
+/// Everybody is let in, whatever still waits for the edge.
+pub fn Host.opens_anyway(mut h: Host) {
+    h.who.opens = true
+    let waits: Vec<wire.BlockKey> = []
+    for one in h.who.waits { if one.1 is .Reviews { block, .. } { if h.comes_back(one.1) { waits.push(block) } } }
+    for block in waits { h.says_it_waits(block) }
 }
 
 /// Somebody can say it again, so what stayed behind is tried once more.
@@ -115,6 +166,7 @@ pub fn Host.knowing(mut h: Host, said: WhoIsPaired, what: Decides) {
         .Starts { block, run, stored } => h.start_with(block, run, stored.clone()),
         .Reviews { block, review, stored } => h.review_with(block, review, stored),
         .Reviewed(seen) => h.reviewed(seen),
+        .Posts => h.posts(),
     }
     h.who.now = .None
 }
@@ -134,8 +186,11 @@ pub fn Host.begins_later(h: Host, key: wire.BlockKey, id: wire.RunId) -> bool {
     h.who.waits.any { one => if one.1 is .Starts { block, run, .. } { block == key && run == id } else { false } }
 }
 
+/// Whether something waits for it.
+pub fn Host.asks_who(h: Host) -> bool { !h.who.waits.is_empty() }
+
 /// Whether nothing is still to be done that the next server would not know of.
-pub fn Host.is_done(h: Host) -> bool { !h.has_work() && h.who.waits.is_empty() }
+pub fn Host.is_done(h: Host) -> bool { !h.has_work() && !h.asks_who() }
 
 /// Whether what this client asks may depend on who is paired.
 pub fn Host.depends_on_who(h: Host, i: u64, ask: wire.FromClient) -> bool {

@@ -1,0 +1,94 @@
+/// What the file declares, as a client reads it.
+///
+/// The keys are also there as a layer of `config.toml`, for a client that has key modes and sequences. Such a one lays it
+/// between phux's own keys and the person's, so `config.toml` wins.
+namespace phux.rex
+
+/// The plugin that Lua's actions run under in a client.
+priv const PLUGIN: str = "lua"
+/// Before a key in the place of an action: what it does is more than one action without arguments.
+priv const KEY: str = "key:"
+
+pub fn key_layer(l: Loaded) -> str {
+    let keys: Vec<toml.Entry> = []
+    for m in l.all("modes") {
+        let name = lua.text_in(m, "name") ?? ""
+        let _ = table_at(mut keys, ["modes", name.clone()])
+        put(mut keys, ["mode-options", name], "exclusive", .Bool { v: lua.part(m, "exclusive").as_bool() ?? false })
+    }
+    for key in l.all("unbound") { put_key(mut keys, key, .Str { v: "none" }) }
+    // The oldest first, so the newest binding of a key is the one that counts.
+    for b in l.all("bindings") { put_key(mut keys, lua.part(b, "key"), runs(b)) }
+    if keys.is_empty() { "" } else { config.toml_page(.Table { entries: [toml.Entry { key: "keybindings", value: .Table { entries: keys } }] }) }
+}
+
+priv fn put_key(mut keys: Vec<toml.Entry>, said: std.json.Value, does: toml.Value) {
+    let key = lua.Key.read(lua.text_in(said, "text") ?? "") ?? { return }
+    put(mut keys, if key.mode is .Some(mode) { ["modes", mode.clone()] } else { ["global"] }, key.in_phux(), does)
+}
+
+/// Where the table at `path` is in `all`. It is made when it is not there.
+priv fn table_at(mut all: Vec<toml.Entry>, path: Vec<str>) -> u64 {
+    let at = all.find_index({ e => e.key == path[0] }) ?? { all.push(toml.Entry { key: path[0].clone(), value: .Table { entries: [] } }); all.len() - 1 }
+    if path.len() > 1 {
+        let inner = entries_of(all[at].value)
+        let _ = table_at(mut inner, path[1..].to_vec())
+        all[at].value = .Table { entries: inner }
+    }
+    at
+}
+
+priv fn entries_of(v: toml.Value) -> Vec<toml.Entry> { match v { .Table { entries } => entries.clone(), _ => [] } }
+
+/// Sets `key` in the table at `path`.
+priv fn put(mut all: Vec<toml.Entry>, path: Vec<str>, key: str, value: toml.Value) {
+    if path.is_empty() {
+        all.retain { e => e.key != key }
+        all.push(toml.Entry { key: key.clone(), value: value.clone() })
+        return
+    }
+    let at = table_at(mut all, [path[0].clone()])
+    let inner = entries_of(all[at].value)
+    put(mut inner, path[1..].to_vec(), key, value)
+    all[at].value = .Table { entries: inner }
+}
+
+priv fn action(name: str, more: Vec<(str, str)>) -> toml.Value {
+    let all: Vec<toml.Entry> = [toml.Entry { key: "action", value: .Str { v: name.clone() } }]
+    for (key, value) in more { all.push(toml.Entry { key: key.clone(), value: .Str { v: value.clone() } }) }
+    .Table { entries: all }
+}
+
+/// The key modes are the client's own. Everything else runs in Lua.
+priv fn runs(b: std.json.Value) -> toml.Value {
+    let (name, args) = (lua.text_in(b, "action"), lua.part(b, "args"))
+    if name == .Some("client.mode.exit") { return .Str { v: "exit-mode" } }
+    if name == .Some("client.mode.enter") && lua.text_in(args, "name") is .Some(mode) { return action("enter-mode", [("name", mode)]) }
+    let id = if name is .Some(name) && args is .Null && name != "client.mode.enter" { name.clone() } else { "$KEY${lua.text_in(lua.part(b, "key"), "text") ?? ""}" }
+    action("plugin-action", [("plugin", PLUGIN), ("id", id)])
+}
+
+/// What the file declares, for the keys and the palette of the client.
+pub fn told(l: Loaded) -> std.json.Value {
+    let keys: Vec<(str, std.json.Value)> = []
+    for b in l.all("bindings") {
+        let key = single(lua.part(b, "key")) ?? { continue }
+        // The newest binding of a key is the one that counts.
+        keys.retain { had => had.0 != key }
+        // One with arguments, or a function, is no action of its own.
+        keys.push((key, if lua.part(b, "args") is .Null { lua.part(b, "action") } else { .Null }))
+    }
+    lua.object([
+        ("path", lua.text(l.path)),
+        ("actions", lua.list([lua.object([("name", lua.part(a, "name")), ("title", lua.part(a, "title"))]) for a in l.all("actions")])),
+        ("keys", lua.list([lua.object([("key", lua.text(key)), ("runs", runs.clone())]) for (key, runs) in keys])),
+        ("unbound", lua.list([lua.text(key) for k in l.all("unbound") if single(k) is .Some(key)])),
+        ("keymap", lua.text(key_layer(l))), ("notes", lua.list([lua.text(n.text()) for n in l.notes])), ("error", lua.or_null(l.error)),
+    ])
+}
+
+/// A key that is one chord and in no mode, which is all that the desktop app has.
+priv fn single(said: std.json.Value) -> Option<str> {
+    let key = lua.Key.read(lua.text_in(said, "text") ?? "")?
+    if key.mode is .None && key.chords.len() == 1 { .Some(key.chord_text()) } else { .None }
+}

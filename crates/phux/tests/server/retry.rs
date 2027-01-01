@@ -86,6 +86,25 @@ fn a_spawn_that_is_asked_again_after_it_ended_is_no_failure() {
     assert!(again["block"].is_null() && again["session"].is_null());
 }
 
+/// The program may also have ended before the first answer.
+#[test]
+fn a_new_session_has_its_name_though_its_program_has_ended() {
+    let server = Server::new();
+    let key = ["--idempotency-key", KEY];
+    let args = [&["new", "--json", "-s", "work"][..], &key, &["--", "true"]].concat();
+    let first = phux(&server, &args).json();
+    assert_eq!(first["session"], "work", "{first}");
+    let at = format!("@{}", first["terminal_id"]);
+    until("it is gone", || {
+        let there = phux(&server, &["snapshot", "--json", &at]);
+        (there.code != Some(0)).then_some(())
+    });
+    let again = phux(&server, &args).json();
+    assert_eq!(again["replayed"], true, "{again}");
+    assert_eq!(again["session"], "work", "{again}");
+    assert_eq!(again["terminal_id"], first["terminal_id"]);
+}
+
 /// It says after a while that nobody can tell, and other blocks go on.
 #[test]
 fn a_program_that_does_not_read_holds_up_nobody() {
