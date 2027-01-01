@@ -230,8 +230,7 @@ each script that was skipped or failed, with the reason, and count. In CI a skip
 `DESK_LATE=300` makes the machine slow: each `phux` starts so many milliseconds late, and the app hears the server so late.
 Run a new script with it too. Red only then means one of two things. The app drops what a person asked while it still waited
 for something: mend the app. Or the script goes on before the picture shows what it uses next: wait for that. A longer
-wait mends neither. `old-server`, `said`, `second` and `stopped` are red with it for nothing, as they need the server
-itself and not a way to it, and `older` is, as it has too much to fetch.
+wait mends neither.
 `--config FILE` is more for that server's config, and `NAME.toml` beside `NAME.desk` is taken by itself. Never start the app by hand without
 `PHUX_SOCKET` set to such a server: it would attach to your own.
 

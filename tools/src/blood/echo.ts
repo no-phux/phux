@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { cpus } from "node:os";
 import { join, resolve } from "node:path";
 import { Server } from "./live.ts";
-import { lateServer, type LateWay } from "./late.ts";
+import { detour, lateServer } from "./late.ts";
 import { table } from "../lib/value.ts";
 
 const WORK = "work";
@@ -157,7 +157,7 @@ const at = (sorted: readonly number[], share: number): number =>
 class Typist {
   readonly echo: number[] = [];
   #terminal: Terminal | undefined;
-  #way: LateWay | undefined;
+  #endWay: (() => void) | undefined;
   #from = { frames: 0, bytes: 0, spent: 0 };
 
   private constructor(readonly server: Server) {}
@@ -189,9 +189,9 @@ class Typist {
       const beside = panes[i > 3 ? i - 3 : 0] ?? "";
       panes.push(made("spawn", "--json", "--target", beside, "--split", way, "--", ...program));
     }
-    if (side.late > 0)
-      this.#way = await lateServer(server.socket, join(server.dir, "late"), side.late);
-    const socket = this.#way?.socket ?? server.socket;
+    const way = detour(server.socket, join(server.dir, "late"));
+    if (side.late > 0) this.#endWay = await lateServer(way, side.late);
+    const socket = side.late > 0 ? way.socket : server.socket;
     const terminal = new Terminal([side.phux, "--socket", socket, "attach", WORK], server.env);
     this.#terminal = terminal;
     await Bun.sleep(2500);
@@ -224,7 +224,7 @@ class Typist {
 
   async close(): Promise<void> {
     await this.#terminal?.leave();
-    this.#way?.listener.close();
+    this.#endWay?.();
     await this.server.close();
   }
 }
