@@ -55,6 +55,7 @@ judges = [
   "server::plugins::what_usage_and_agent_stats_publish_is_a_value_of_the_server",
   "server::starting::it_holds_nothing_of_who_started_it",
   "server::starting::it_starts_nothing_before_it_can_be_reached",
+  "server::starting::one_signal_reads_the_config_again_and_another_ends_it",
   "server::starting::what_is_no_socket_stays_and_no_server_starts",
   "server::starting::why_it_did_not_start_is_said",
   "server::web::a_door_in_the_background_ends_with_its_shell",

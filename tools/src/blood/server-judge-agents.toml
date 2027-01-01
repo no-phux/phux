@@ -141,6 +141,7 @@ judges = [
   "server::own_pane::one_whom_the_server_cannot_place_is_not_taken_for_the_person",
   "server::own_pane::the_hooks_of_claude_tell_a_2_0_server_what_it_does",
   "server::own_pane::what_a_creator_starts_is_not_the_person",
+  "server::own_pane::what_the_browser_of_a_page_starts_is_not_the_person",
   "server::run::creator_run_comes_back_with_the_same_block",
   "server::run::creator_run_ends_where_no_server_can_come_back",
   "server::run::creator_run_goes_on_under_nohup",
