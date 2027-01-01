@@ -8,8 +8,9 @@ use phux_core::block::{
     BlockKey, CloseTarget, FlavorRef, OnEnd, Opaque, Outcome, PlaceAt, RunState, Side,
 };
 use phux_core::{LaunchSpec, OperationId, SessionKey, SessionLifetime, TerminalLaunch};
+use phux_edge::place::SOCKET;
 use phux_protocol::v2 as wire;
-use phux_server::server::{COMMAND, CREATOR, OPTIONS, SHELL, SOCKET};
+use phux_protocol::v2::terminal::{COMMAND, CREATOR, OPTIONS, SHELL};
 
 use crate::client::{Client, rand_bytes, same};
 use crate::server::{Server, program, runs, until};

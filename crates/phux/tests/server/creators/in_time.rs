@@ -8,16 +8,12 @@ use serde_json::{Value, json};
 
 use super::{announce, block_id, list_done, named, register};
 use crate::cli::phux;
+use crate::asks::now_ms;
 use crate::client::{Client, same};
 use crate::door::Door;
 use crate::life::session;
 use crate::looks::fresh;
 use crate::server::Server;
-
-fn now_ms() -> u64 {
-    let since = std::time::UNIX_EPOCH.elapsed().unwrap();
-    since.as_millis().try_into().unwrap()
-}
 
 /// The program with its room, at the door once more if it has a proof.
 fn at_the_door(server: &Server, proof: Option<&str>) -> (Door, Value, Value) {
