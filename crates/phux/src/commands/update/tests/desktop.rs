@@ -84,6 +84,16 @@ fn update(
     app: Option<PathBuf>,
     opts: &UpdateOpts,
 ) -> Result<Outcome, UpdateError> {
+    update_from(own_build()?, fake, bin, app, opts)
+}
+
+pub(super) fn update_from(
+    installed: Build,
+    fake: &FakeReleases,
+    bin: &Path,
+    app: Option<PathBuf>,
+    opts: &UpdateOpts,
+) -> Result<Outcome, UpdateError> {
     let handoff = |which| asked(which, &Handoff::Skipped);
     let release_key = TestKey::new(RELEASE_SEED).public();
     let env = UpdateEnv {
@@ -91,6 +101,7 @@ fn update(
         handoff: &handoff,
         progress: &crate::commands::update::progress::silent,
         install: direct(&bin.join("phux")),
+        installed,
         release_keys: &[&release_key],
         server_bundle: None,
         desktop: app,
@@ -185,7 +196,7 @@ fn a_rollback_brings_back_the_app_and_the_cli_without_a_network() -> Tested {
     // The rollback is run by the CLI that was installed. Here it is this one, which never changes.
     let under = place.join(".phux-blood-previous/phux");
     assert_eq!(fs::read_to_string(&under)?, format!("next.{NEXT_SHA}"));
-    let own = crate::commands::update::own_build()?.tag();
+    let own = own_build()?.tag();
     fs::write(&under, &own)?;
 
     let offline = FakeReleases::new("v0.13.0");

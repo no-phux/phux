@@ -102,6 +102,8 @@ pub(crate) struct UpdateEnv<'a> {
     pub(crate) progress: &'a dyn Fn(super::progress::Phase),
     /// The install this run operates on.
     pub(crate) install: Install,
+    /// The build that is running: [`own_build`](super::own_build) outside tests.
+    pub(crate) installed: Build,
     /// The minisign public keys a release checksum must be signed by:
     /// [`signature::RELEASE_KEYS`] outside tests.
     pub(crate) release_keys: &'a [&'a str],
@@ -161,6 +163,9 @@ pub(crate) struct Outcome {
     pub(crate) desktop: Option<Desktop>,
     /// The name that the install had for its channel, when that has another now.
     pub(crate) channel_was: Option<Channel>,
+    /// That name, when the channel's file has the new one from this run on, which is said once. What a
+    /// rollback brings back has its own name for the channel.
+    pub(crate) renamed: Option<Channel>,
 }
 
 impl Outcome {
@@ -247,15 +252,8 @@ impl Outcome {
         let servers = self.servers.iter();
         lines.extend(servers.filter_map(|served| served.line(self.plan.goes_to_one())));
         lines.extend(self.desktop.as_ref().map(Desktop::line));
-        let old = self.channel_was.filter(|_| self.says_new_name());
-        lines.extend(old.map(super::channel::new_name));
+        lines.extend(self.renamed.map(super::channel::new_name));
         lines
-    }
-
-    /// Once: the file has the new name from then on. What a rollback brings back
-    /// has its own name for the channel.
-    pub(super) const fn says_new_name(&self) -> bool {
-        self.channel_was.is_some() && matches!(self.action, Action::Installed | Action::UpToDate)
     }
 
     fn current_label(&self) -> String {
