@@ -71,6 +71,9 @@ right to terminate.
 A request that only organized things can be undone too, as long as what it
 changed is still as it left it. Other changes meanwhile don't matter.
 
+Closing the last block of an ephemeral session can't be undone: the session ends
+with it.
+
 ## The same request again
 
 A request has an operation id. Sent again under it, it gets the first answer,
