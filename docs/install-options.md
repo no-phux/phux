@@ -42,7 +42,7 @@ Use `--dry-run` to see the source and destination.
   unit plus linger) to run after logout and start again at boot.
   `--no-service` skips the offer. A reboot ends live processes; check
   [recovery](./recovery.md#before-a-reboot) first.
-- **macOS:** every installer channel (`stable`, `lts`, `next`, `blood`) includes
+- **macOS:** every installer channel (`stable`, `lts`, `next`) includes
   [phux Server](#macos-permissions).
 
 ## Linux package repositories
@@ -231,8 +231,9 @@ phux channel                     # selected CLI channel, install source and avai
 phux update --check --channel stable  # compare without changing channels
 ```
 
-A label like `0.181.0+next.b7b446c` identifies a build of **Next**, and
-`+blood.` one of **Blood**. Two
+A label like `0.181.0+next.b7b446c` identifies a build of **Next**. That channel
+was called **Blood** while phux 2.0 was made: `blood` still means `next`, and an
+install that followed it goes on with Next by itself. Two
 builds with the same package number can be different commits. Older servers
 may report only the package number, so it cannot prove which build is running.
 
@@ -241,7 +242,6 @@ For a direct archive install:
 ```sh
 phux update            # install from the saved channel and hand off the server
 phux channel next      # the newest published green main build, with its desktop app
-phux channel blood     # the same, hours earlier
 phux channel stable    # return to numbered releases
 phux update --rollback # undo the last update: its binaries and channel
 ```

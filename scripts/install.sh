@@ -38,12 +38,12 @@ Installs phux and phux-mcp. With --app, installs Phux Blood, the desktop
 app, too. Both need Apple silicon with macOS 14.4 or newer, or x86_64 or
 arm64 GNU/Linux.
 
-  --channel <stable|latest|next|blood|lts>
+  --channel <stable|latest|next|lts>
                                   Release channel (default: stable, or $PHUX_CHANNEL).
-                                  lts is the promoted long-term-support release; blood has
+                                  lts is the promoted long-term-support release; next has
                                   the newest of phux, before a release does.
   --version <X.Y.Z>               Pin a stable release (vX.Y.Z also accepted).
-  --revision <sha>                Pin a next or blood build by its 40-character commit.
+  --revision <sha>                Pin a build of next by its 40-character commit.
   --sha256 <hex>                  Expected digest of a pinned artifact, instead of its sidecar.
   --install-dir <dir>             Where phux and phux-mcp go
                                   (default: $PHUX_INSTALL_DIR, or ~/.local/bin).
@@ -912,7 +912,7 @@ lock_applications_linux() {
 }
 # --- the Phux Blood app -------------------------------------------------------
 
-# The desktop app. A numbered release has it beside the CLI. On next and blood
+# The desktop app. A numbered release has it beside the CLI. On next
 # the manifest names its commit, which is often another one than the CLI's: it is
 # published after the CLI, and only when it changed. The 1.x app stays as it is and
 # keeps opening phux:// links until the person says otherwise in Phux Blood.
@@ -1114,10 +1114,15 @@ while [ "$#" -gt 0 ]; do
 done
 
 [ "$app_wanted" -eq 0 ] || [ -z "$pin" ] || die "pins do not combine with --app"
+# next was called blood while phux 2.0 was made. A build of that name can still be pinned.
+if [ "$channel" = blood ] && [ -z "$pin" ]; then
+  printf 'the blood channel is called next now; this installs from next\n' >&2
+  channel=next
+fi
 case "$channel" in
   latest) channel=stable ;;
   stable | next | blood | lts) ;;
-  *) die "--channel must be stable, latest, next, blood, or lts" ;;
+  *) die "--channel must be stable, latest, next, or lts" ;;
 esac
 if [ -n "$pin" ]; then
   if tracks_commits; then
