@@ -9,6 +9,7 @@ namespace phux.agent
 @phux.Family(name: "agent", heading: "Agents", order: 60,
     examples: "phux agent list\nphux agent show @7\nphux agent prompt --wait @7 \"run the tests and fix failures\"")
 pub enum Agent {
+    @phux.Family(with: true) Agents(phux.agents.Agents),
     @phux.Family(with: true) Page(phux.agent.page.Page),
     @phux.Family(with: true) Surface(phux.agent.surface.Surface),
     @phux.Family(with: true) Tree(phux.agent.tree.Trees),
@@ -16,6 +17,7 @@ pub enum Agent {
 
 pub fn run(c: Agent, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
     match c {
+        .Agents(one) => phux.agents.run(one, mut out)?,
         .Page(one) => phux.agent.page.run(one, mut out)?,
         .Surface(one) => phux.agent.surface.run(one, mut out)?,
         .Tree(one) => phux.agent.tree.run(one, mut out)?,

@@ -371,10 +371,11 @@ pub fn Link.hurry(mut l: Link, until: Option<u64>) -> u64 needs { std.sys.Clock 
 
 pub fn Link.calm(mut l: Link, had: u64) { l.line.patience = had }
 
-/// Types into a block once. `quiet` is for how many milliseconds nobody may have typed there before.
-pub fn Link.send_input(mut l: Link, operation: wire.OperationId, block: wire.BlockRef, input: wire.Opaque, quiet: Option<u32>) needs { phux.Io } fails { phux.line.Trouble } {
+/// Types into a block once. `quiet` is for how many milliseconds nobody may have typed there before, and `reader` which
+/// program has to read there.
+pub fn Link.send_input(mut l: Link, operation: wire.OperationId, block: wire.BlockRef, input: wire.Opaque, quiet: Option<u32>, reader: Option<str>) needs { phux.Io } fails { phux.line.Trouble } {
     let id = l.number()
-    l.line.send(client.SendInput { request_id: id, operation, block, act: .Program, input: input.clone(), quiet_ms: quiet })?
+    l.line.send(client.SendInput { request_id: id, operation, block, act: .Program, input: input.clone(), quiet_ms: quiet, for_reader: if l.has(wire.FOR_READER) { reader.clone() } else { .None } })?
     loop { if l.answer(id)? is .Done(d) && d.request_id == id { return } }
 }
 

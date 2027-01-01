@@ -135,7 +135,8 @@ pub fn read(text: str) -> Archive fails { phux.Refusal } {
     a
 }
 
-priv fn told(why: std.json.Bad, text: str) -> str {
+/// What is wrong with a text that is no JSON, or not what was meant to be in it.
+pub fn told(why: std.json.Bad, text: str) -> str {
     let at = why.location(std.bytes.of_str(text))
     "expected ${why.expected}${if why.field is .Some(f) { " in `${f}`" } else { "" }} at line ${at.line} column ${at.column}"
 }

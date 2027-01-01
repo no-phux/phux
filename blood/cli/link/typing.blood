@@ -12,16 +12,25 @@ pub fn Quiet.of(when: Option<phux.Seconds>, timeout: Option<phux.Seconds>) -> Op
 }
 
 priv const LOOK: u64 = 200
+priv const GONE: str = "the agent it is for does not read there any more, so nothing was sent"
 
 /// Types `events` into a block, whole or not at all.
 pub fn Link.type_in(mut l: Link, to: Found, events: Vec<phux.events.Event>, quiet: Option<Quiet>) needs { phux.Io } fails { phux.Refusal } {
+    let _ = l.type_for(to, events, quiet, .None)?
+}
+
+/// The same, but only while the program called `reader` reads there. Returns what the server knows the input by.
+pub fn Link.type_for(mut l: Link, to: Found, events: Vec<phux.events.Event>, quiet: Option<Quiet>, reader: Option<str>) -> wire.OperationId needs { phux.Io } fails { phux.Refusal } {
     let input = phux.events.packed(events)
     let ms: Option<u32> = if quiet is .Some(q) { .Some(std.num.min(q.ns / phux.MS, 0xffffffff).to_u32()) } else { .None }
     let until = if quiet is .Some(q) { std.sys.Clock.now() + q.patience } else { 0 }
     let run = l.run_of(to)?
     let (own, is_first) = (operation()?, true)
     loop {
-        let why = match try l.send_input(own, to.block, input, ms) { .Ok(_) => return, .Err(why) => why }
+        // An older server does not look who reads, so that is done here.
+        let looks = l.has(wire.FOR_READER)
+        if reader is .Some(name) && !looks && !phux.agents.reads(mut l, to, name)? { fail phux.refused("agent_mismatch", GONE, "", 2) }
+        let why = match try l.send_input(own, to.block, input, ms, reader) { .Ok(_) => return own, .Err(why) => why }
         // The same operation again: a server that took it does not type it twice.
         if why.is_lost() && is_first && !l.socket.is_empty() {
             is_first = false
