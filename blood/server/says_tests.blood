@@ -8,6 +8,7 @@ test "the option says how much is told, then RUST_LOG" {
     assert told_by(.None, .Some("warn")) == words.Told.Warning
     assert told_by(.None, .Some("off")) == words.Told.Nothing
     assert told_by(.None, .Some("phux_edge::audit=trace")) == words.Told.Info
+    for (filter, told) in [("phux_server=debug", words.Told.Debug), ("phux=warn,trace", .Warning), ("phux=debug,phux_server=error", .Fault), ("phux_edge=error,phux_server=warn", .Warning), ("phux_server=off", .Nothing), ("error,nonsense", .Fault)] { assert told_by(.None, .Some(filter.clone())) == told }
     assert told_by(.None, .None) == words.Told.Info
 }
 
