@@ -327,7 +327,16 @@ fn arguments(target: &AttachTarget, again: bool) -> Result<Vec<OsString>, String
         args.push("--lock-size".into());
     }
     if again {
+        // The person may have gone elsewhere since.
         args.push("--again".into());
+        return Ok(args);
+    }
+    match asks::place() {
+        Some(asks::Place::Block(number)) => {
+            args.extend(["--pane".into(), format!("@{number}").into()]);
+        }
+        Some(asks::Place::Tab(index)) => args.extend(["--tab".into(), index.to_string().into()]),
+        None => {}
     }
     Ok(args)
 }

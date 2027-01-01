@@ -9,7 +9,10 @@ import { ROOT } from "../lib/repo.ts";
 type FeatureGraph = ReadonlyMap<string, ReadonlySet<string>>;
 
 export type Graphs = Readonly<
-  Record<"full" | "mcp" | "protocol" | "server" | "terminalApi" | "config", FeatureGraph>
+  Record<
+    "full" | "mcp" | "protocol" | "server" | "serverAlone" | "terminalApi" | "config",
+    FeatureGraph
+  >
 >;
 
 /** Parse `cargo tree --prefix none --format {p}|{f}` output. */
@@ -35,6 +38,7 @@ export function readGraphs(root = ROOT): Graphs {
     mcp: tree("-p", "phux-mcp"),
     protocol: tree("-p", "phux-protocol"),
     server: tree("-p", "phux-server"),
+    serverAlone: tree("-p", "phux-server", "--prune", "phux-edge"),
     terminalApi: tree("-p", "phux-terminal-api"),
     config: tree("-p", "phux-config"),
   };
@@ -47,7 +51,8 @@ function enables(graph: FeatureGraph, pkg: string, feature: string, label: strin
 }
 
 /** Every violated boundary, as a message; empty when all hold. */
-export function violations({ full, mcp, protocol, server, terminalApi, config }: Graphs): string[] {
+export function violations(graphs: Graphs): string[] {
+  const { full, mcp, protocol, server, serverAlone, terminalApi, config } = graphs;
   const expect = new Expectations();
   for (const dependency of ["libghostty-vt", "libghostty-vt-sys", "phux-vt"]) {
     expect.that(!mcp.has(dependency), `headless MCP must not compile ${dependency}`);
@@ -78,7 +83,11 @@ export function violations({ full, mcp, protocol, server, terminalApi, config }:
       `${name}: TLS 1.2 re-enabled without iroh`,
     );
   }
-  expect.that(!server.has("phux-client-core"), "server: production graph reaches client state");
+  // The edge has it: `phux-edge pipe` is how a command gets to another computer.
+  expect.that(
+    !serverAlone.has("phux-client-core"),
+    "server: production graph reaches client state without the edge",
+  );
   for (const [name, graph] of Object.entries({ server, terminalApi, config })) {
     for (const dependency of [
       "phux-terminal",

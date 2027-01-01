@@ -29,6 +29,7 @@ pub struct Frame {
     pub offer: Option<str> = .None,
     /// What is typed goes to every pane of it.
     pub in_step: bool = false,
+    pub link_status: str = "",
 }
 
 /// What a program may do only once the person says so.
@@ -69,6 +70,7 @@ pub struct Tile {
     pub picked: Option<Picked> = .None,
     /// The program wants the mouse for itself.
     pub mouse: bool = false,
+    pub alternate: bool = false,
     /// Also where it moves with no button down.
     pub moves: bool = false,
     /// It fills the screen, and reads the wheel as arrow keys.

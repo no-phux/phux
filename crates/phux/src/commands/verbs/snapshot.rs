@@ -2,6 +2,7 @@
 //! session in one picture.
 
 use std::process::ExitCode;
+use std::time::Instant;
 
 use phux_client::blocks::LinkError;
 use phux_client::snapshot::{RenderedFrame, ScreenState};
@@ -10,7 +11,7 @@ use phux_protocol::v2 as wire;
 use phux_protocol::v2::terminal::{GET_SCREEN, SCREEN_JSON, ScreenAsked};
 
 use super::view::Seen;
-use super::{Done, EXIT_FAILURE, EXIT_USAGE, Refusal, Server, codes};
+use super::{BACK_WITHIN, Done, EXIT_FAILURE, EXIT_USAGE, Refusal, Server, codes};
 use crate::commands::SnapshotArgs;
 use crate::commands::read_kind::print_snapshot;
 use crate::commands::snapshot::{ReadOpts, asked, screen_flags, show};
@@ -127,13 +128,14 @@ impl Server {
         let nonsense = |why: serde_json::Error| LinkError::Nonsense(why.to_string());
         let args = serde_json::to_vec(ask).map_err(nonsense)?;
         let args = wire::Opaque::new(SCREEN_JSON, args);
-        let read = self.link.read_block(of.block, GET_SCREEN, args.clone());
-        let answer = match read.await {
-            Err(why) if why.is_lost() => {
-                self.again().await?;
-                self.link.read_block(of.block, GET_SCREEN, args).await?
+        let until = Instant::now() + BACK_WITHIN;
+        let answer = loop {
+            let read = self.link.read_block(of.block, GET_SCREEN, args.clone());
+            match read.await {
+                // Each server that answers may be replaced before it has.
+                Err(why) if why.is_lost() && Instant::now() < until => self.again().await?,
+                answer => break answer?,
             }
-            answer => answer?,
         };
         let mut screen: ScreenState = serde_json::from_slice(&answer.bytes).map_err(nonsense)?;
         screen.pane = of.alias.0;

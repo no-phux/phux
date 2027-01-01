@@ -11,10 +11,12 @@ use phux_core::block::CreatorName;
 use phux_resource::creator::{Carried, Hold, Resume};
 use tokio::net::UnixListener;
 
+use super::children;
 use super::file::read;
 use super::memory::Memory;
 use super::{Again, Key};
 use crate::server::host::{Host, Server};
+use crate::server::terminal::child_of;
 
 /// How long the creators have to take their runs back.
 const BACK_WITHIN: Duration = Duration::from_secs(5);
@@ -26,16 +28,23 @@ pub(in crate::server) struct Before {
     file: Arc<File>,
     runs: BTreeMap<CreatorName, BTreeMap<Key, Resume>>,
     memory: Memory,
+    /// The processes that a creator goes on with, or that are one.
+    known: BTreeSet<i32>,
 }
 
 impl Before {
     /// What the server process before left, if there was one. When that can't be
     /// read its programs are lost, and the records say so.
     pub(in crate::server) fn of(again: Option<&Again>) -> Option<Self> {
-        let before = Self::take(again?.resume?);
-        before
+        let again = again?;
+        let before = Self::take(again.resume?)
             .inspect_err(|why| tracing::error!(%why, "nothing goes on from the server before"))
-            .ok()
+            .ok();
+        let known = before
+            .as_ref()
+            .map_or_default(|before| before.known.clone());
+        tokio::task::spawn_local(children::wait_for(again.children.clone(), known));
+        before
     }
 
     /// Take over what the open file `fd` names.
@@ -44,6 +53,8 @@ impl Before {
         let (head, states, memory) = read(&file).map_err(io::Error::other)?;
         let listener = std::os::unix::net::UnixListener::from(inherited(head.listener)?);
         listener.set_nonblocking(true)?;
+        let known = states.iter().filter_map(child_of);
+        let known = known.chain(memory.maker_pids()).collect();
         let mut runs: BTreeMap<_, BTreeMap<_, _>> = BTreeMap::new();
         for (line, state) in head.runs.into_iter().zip(states) {
             let fds = line.fds.into_iter().map(inherited);
@@ -63,6 +74,7 @@ impl Before {
             file,
             runs,
             memory,
+            known,
         })
     }
 

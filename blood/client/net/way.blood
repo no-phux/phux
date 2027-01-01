@@ -12,6 +12,8 @@ pub struct Far {
     /// The file in which the launcher looks for another machine's session to go to, once this client
     /// has ended. Empty when there is no launcher.
     pub handoff: str = "",
+    /// Whether each connection begins with a line, as in `Opening`. The folder of the socket is the launcher's own then.
+    pub says: bool = false,
 }
 
 /// Where in the session the keyboard goes first.

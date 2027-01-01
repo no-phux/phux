@@ -4,7 +4,7 @@ test "a tile of a computer that is not linked lets the loop sleep" {
     let c = bphux.state.with_unlinked()?
     c.now_ns = 5000000000
     provide { std.os.Libc } {
-        let far = FarWays.to("/nowhere/phux2.sock")
+        let far = FarWays.to("/nowhere/phux2.sock", false)
         far.turn(mut c)
         assert far.wake(c.now_ns) is .None
         far.close()

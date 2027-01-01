@@ -82,6 +82,15 @@ pub(super) fn emit_screen_mode(
     Ok(())
 }
 
+/// Whether code points join into one character (2027). Must precede the text: the replica may start
+/// with either, and would give an emoji other cells than the pane does.
+pub(super) fn emit_cluster_mode(
+    out: &mut Vec<u8>,
+    terminal: &GhosttyTerminal<'_>,
+) -> Result<(), SynthesisError> {
+    emit_mode(out, terminal, Mode::GRAPHEME_CLUSTER, b"2027")
+}
+
 /// 1-based CUP (`CSI <r+1>;<c+1> H`). Inputs are zero-based.
 fn write_cup(out: &mut Vec<u8>, row: u16, col: u16) {
     let r = row.saturating_add(1);

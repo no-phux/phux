@@ -72,7 +72,7 @@ pub(crate) mod far;
 mod home;
 pub(crate) mod host_pipe;
 mod lost;
-pub(crate) mod native;
+pub(crate) use super::native;
 pub(crate) mod remote;
 mod stdio;
 pub(crate) use blood::attach;

@@ -112,3 +112,67 @@ test "a right press beside the tabs offers what can be done with the session" {
     r.send("rename\r")
     assert r.core.client.overlay is .Some(.Prompt { ask, .. }) && ask == .RenameSession
 }
+
+priv fn on_mark(h: bphux.screen.Hit) -> bool { if h is .Button { action } { action == "next-attention" } else { false } }
+
+test "a press on the mark of what waits shows the question" {
+    let r = Rig.new("")
+    r.asks(3, "Deploy?", ["yes", "no"])
+    r.press_at(0, r.cell("the mark", on_mark))
+    assert r.core.client.focus() == .Some(pid(3))
+    std.test.assert_eq("menu ${r.menu()}", r.menu(), "Deploy?: yes, no, Dismiss the question,")
+}
+
+/// Presses the cell `into` columns after the start of `words` in the last row that has them.
+priv fn Rig.press_words(mut r: Rig, b: u64, words: str, into: u64) needs { std.test.Asserts } {
+    let at: Option<(u64, u64)> = .None
+    let f = r.screen.frame(r.core.client, 0)
+    for y in 0..f.rows {
+        let text = f.row_text(y)
+        let found: Option<u64> = try text.find(words)
+        if found is .Some(i) { at = .Some((bphux.screen.width(text[..i]) + into, y)) }
+    }
+    std.test.assert_eq("${words} is drawn", at is .Some(_), true)
+    r.press_at(b, at ?? (0, 0))
+}
+
+priv fn link_question() -> bphux.state.Overlay {
+    .Link { link: bphux.state.LinkAsk { pane: pid(2), url: "https://example.com/a", host: "example.com", who: "pane 2 asks", quiet_ns: 0, to: bphux.server.Asked { block: bphux.server.Key {}, ask: "q", revision: 1 } } }
+}
+
+test "a click on each word of the link question is the key it names" {
+    let rows: Vec<(str, u64, u64, str)> = [
+        ("o open", 0, 0, "open"), ("o open", 5, 0, "open"), ("n no", 0, 0, "no"), ("n no", 3, 0, "no"), ("esc later", 0, 0, "decline"), ("esc later", 8, 0, "decline"),
+        ("↑↓ scroll", 0, 0, "scroll -1"), ("↑↓ scroll", 1, 0, "scroll 1"), ("↑↓ scroll", 5, 0, "scroll 1"),
+        // The dot between two of them, and another button.
+        ("o open ·", 7, 0, "touch"), ("o open", 0, 2, "touch"),
+    ]
+    for w in rows {
+        let r = Rig.new("")
+        r.core.act(.Show { overlay: link_question() })
+        r.press_words(w.2, w.0, w.1)
+        std.test.assert_eq("${w.0} at ${w.1}", if r.did.is_empty() { "nothing" } else { said_to_link(r.did[0]) }, w.3)
+    }
+}
+
+test "a click on the keys under other boxes presses them" {
+    let r = Rig.new("")
+    let lines = ["line ${i}" for i in 0..60u64]
+    let sheet = bphux.state.Overlay.Sheet { title: "Review", lines, scroll: 0, keys: [(K_A, .SelectTab { index: 1 })], foot: "↑↓ scroll · a approve · esc" }
+    r.core.act(.Show { overlay: sheet.clone() })
+    r.press_words(0, "↑↓ scroll", 4)
+    assert r.core.client.overlay is .Some(.Sheet { scroll, .. }) && scroll == 1
+    r.press_words(0, "a approve", 3)
+    assert r.core.client.overlay is .None && r.core.client.focus() == .Some(pid(3))
+    r.core.act(.Show { overlay: move sheet })
+    r.press_words(0, "esc", 1)
+    assert r.core.client.overlay is .None
+
+    let rows: Vec<bphux.state.Choice> = [bphux.state.Choice { label: "one", action: .SelectTab { index: 0 } }]
+    r.core.act(.Show { overlay: .Menu { title: "Tabs", filter: "", chosen: 0, rows } })
+    r.press_words(0, "⏎ select", 2)
+    assert r.core.client.overlay is .None && r.core.client.focus() == .Some(pid(1))
+    r.core.act(.Show { overlay: .Paths { pane: pid(1), root: "/srv", query: "", cursor: 0, chosen: 0, found: .None } })
+    r.press_words(0, "Esc close", 0)
+    assert r.core.client.overlay is .None
+}

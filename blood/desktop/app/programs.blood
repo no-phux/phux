@@ -105,8 +105,12 @@ pub fn App.dropped(mut a: App, win: u32, x: f32, y: f32, what: native.Dropped) {
     for f in a.windows[w].facts.frames { for t in f.tiles { if t.at.contains(x, y) { on = .Some(t.pane.clone()) } } }
     let .Some(on) = on else { return }
     if a.windows[w].facts.over.any({ o => !desk.base.is_beside(o.area) }) { return }
-    if what is .Items(items) { if a.sends_drop(win, on, items) { return } }
-    a.told(w, .Pane(.Dropped { on, text: match what { .Items(items) => desk.pane.quoted(items), .Text(text) => text.clone() } }))
+    let text = match what {
+        .Promised { request } => { let _ = a.awaits(w, request, .Some(on)); return },
+        .Items(items) => { if a.sends_drop(win, on, items) { return }; desk.pane.quoted(items) },
+        .Text(text) => text.clone(),
+    }
+    a.told(w, .Pane(.Dropped { on, text }))
     if a.over_of(win) is .Some(_) { a.opened = .Some(win) }
 }
 

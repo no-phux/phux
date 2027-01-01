@@ -25,7 +25,7 @@ jobs:
     name: ${{ matrix.target }}
     # Side branches share two of the five Macs, so that main never waits for a queue of theirs.
     concurrency:
-      group: ${{ (github.ref == 'refs/heads/main' || matrix.os != 'macos-26') && format('release-install-{0}-{1}', github.run_id, matrix.os) || 'mac-side-2' }}
+      group: ${{ (github.ref == 'refs/heads/main' || matrix.os != 'macos-26') && format('release-install-{0}-{1}', github.run_id, matrix.os) || (github.sha < '8' && 'mac-side-1' || 'mac-side-2') }}
       queue: max
     strategy:
       fail-fast: false

@@ -1,43 +1,9 @@
-/// Kitty graphics commands on their way in: the storage limit, files and shared memory a program
-/// may point at, and PNG pixels, which the host decodes.
+/// Kitty graphics commands on their way in: the storage limit, one store for each screen, and what the
+/// host has to do for a command, which is to read a file or to decode a PNG.
 ///
 /// Blood runs a command when its terminator arrives. `finish_graphics` holds that moment, so each
 /// command's reply, failure and pixels are settled before the next one starts.
 namespace engine
-
-/// Largest payload read from a file or a decoder, libghostty's own bound.
-pub const MAX_PAYLOAD: u64 = 400_000_000
-
-/// Which `GhosttySysOption` words the process keeps, and where.
-priv const SYS_USERDATA: u64 = 1
-priv const SYS_DECODE_PNG: u64 = 2
-priv const AT_ALLOCATOR: u64 = 32
-priv const PROCESS_BYTES: u64 = 80
-
-/// The one block of C memory shared by the process. Blood has no mutable globals; the runtime's
-/// latch keeps the address of whichever block came first.
-priv fn process_words() -> Addr needs { std.Unsafe, Heap } {
-    let fresh = c_memory(PROCESS_BYTES)
-    for i in 0..PROCESS_BYTES / 8 { let _ = store<u64>(fresh.at(i * 8), 0) }
-    // The latch sets the lowest bit, which no heap address has.
-    let kept = std.sync.latch_process_seed(fresh.raw()) - 1
-    if kept != fresh.raw() { c_release(fresh.slot()) }
-    address(kept)
-}
-
-@export("ghostty_sys_set")
-pub fn sys_set(option: i32, value: Option<Addr>) -> i32 {
-    provide { std.Unsafe, Heap, OwnAllocator } {
-        if option == 0 { return INVALID }
-        if option < 0 || option > 4 { return UNSUPPORTED }
-        // Random numbers and log lines are never asked of the host.
-        if option > 2 { return OK }
-        let words = process_words()
-        if !(std.os.target() is .Wasm) { write_allocator(words.at(AT_ALLOCATOR)) }
-        std.sync.fence(.SeqCst)
-        store<Slot>(words.at(option.to_u64() * 8), to_slot(value))
-    }
-}
 
 // ---- One store per screen ----
 
@@ -139,20 +105,34 @@ pub fn mute_graphics(mut term: Term, next: u8) {
     if term.kitty_limit == 0 && term.vt.parser.str_kind == 1u8 && next == 'G' { term.vt.parser.str_kind = 0u8 }
 }
 
-/// Feeds the terminator of an application string, serving the file a Kitty command points at.
-/// Says whether a PNG now waits for `decode_images`.
-pub fn finish_graphics(mut term: Term) -> bool needs { std.Unsafe, Heap, std.os.Libc, Media } {
-    if term.vt.parser.str_kind != 2u8 { term.vt.feed([0x1Bu8, 0x5Cu8]); return false }
+/// Feeds the terminator of an application string. `Transfer` and `Decode` are for the host to answer.
+pub fn finish_graphics(mut term: Term) -> Step {
+    if term.vt.parser.str_kind != 2u8 {
+        term.vt.feed([0x1Bu8, 0x5Cu8])
+        catch_up(mut term, [0x1Bu8, 0x5Cu8])
+        return .Plain
+    }
     if !term.vt.kitty_has_pending() { term.command = vt.kitty_parse_command(term.vt.parser.str_buf.view_of()) }
     name_image(mut term)
-    let changes = term.vt.sink.kitty.revision()
-    let replies = term.vt.sink.events.len()
     term.before = cursor_now(term.vt)
+    term.before.changes = term.vt.sink.kitty.revision()
+    term.before.replies = term.vt.sink.events.len()
     let step = term.vt.feed_until_kitty_transfer([0x1Bu8, 0x5Cu8])
-    if step.request is .Some(request) { term.vt.complete_kitty_transfer(read_medium(term, request)) }
-    if term.vt.sink.kitty.revision() != changes { settle_placement(mut term) }
-    if term.vt.sink.events.len() > replies { settle_reply(mut term) }
-    has_png(term.vt.sink.kitty)
+    if step.request is .Some(request) { return .Transfer(move request) }
+    settle_graphics(mut term)
+}
+
+/// Goes on with the command that `Transfer` stopped at.
+pub fn complete_graphics(mut term: Term, move payload: Result<Vec<u8>, vt.KittyTransferError>) -> Step {
+    term.vt.complete_kitty_transfer(move payload)
+    settle_graphics(mut term)
+}
+
+priv fn settle_graphics(mut term: Term) -> Step {
+    if term.vt.sink.kitty.revision() != term.before.changes { settle_placement(mut term) }
+    let asks = term.vt.sink.events.len() > term.before.replies && settle_reply(mut term)
+    catch_up(mut term, [0x1Bu8, 0x5Cu8])
+    if asks || has_png(term.vt.sink.kitty) { .Decode } else { .Plain }
 }
 
 pub const FIRST_IMAGE: u32 = 2147483647
@@ -177,9 +157,10 @@ priv fn is_nameless(command: Option<vt.KittyCommand>) -> bool {
     sends && c.image_id == 0 && c.image_number == 0
 }
 
-/// The cursor, with the count of dropped rows that tells whether the screen has scrolled since.
+/// The cursor ahead of a command, with the count of dropped rows that tells whether the screen has
+/// scrolled since, the number of the last change to an image, and how many replies waited.
 @derive(Copy)
-pub struct Mark { pub row: u64, pub col: u64, pub history: u64 }
+pub struct Mark { pub row: u64, pub col: u64, pub history: u64, pub changes: u64 = 0, pub replies: u64 = 0 }
 
 priv fn cursor_now(t: vt.Terminal) -> Mark {
     let s = active_screen(t)
@@ -199,24 +180,38 @@ priv fn undo_cursor(mut term: Term) {
     }
 }
 
-/// Words the reply to the command just run as libghostty does, or takes it back.
-priv fn settle_reply(mut term: Term) needs { std.Unsafe, Heap } {
-    let last = try { term.vt.sink.events.pop()? } catch { std.NotFound { .. } => return }
-    let .Reply(bytes) = move last else { return }
+/// Words the reply to the command just run as libghostty does, or takes it back. Says whether it
+/// promises a PNG, which only the host knows about: `refuse_png` takes that back.
+priv fn settle_reply(mut term: Term) -> bool {
+    let last = try { term.vt.sink.events.pop()? } catch { std.NotFound { .. } => return false }
+    let .Reply(bytes) = move last else { return false }
     // Kitty answers only a program that named its image.
-    if is_nameless(term.command) { return }
+    if is_nameless(term.command) { return false }
     let text = text_of(bytes.view_of())
     let c = term.command
     let ok = text.ends_with(";OK\x1b\\")
     let animates = match c { .Some(k) => k.action is .Animate, .None => false }
-    if ok && animates { return }
-    let blind = match c { .Some(k) => (k.action is .Query) && (k.format is .Png), .None => false }
-    let error = if ok { if blind && !has_decoder() { NO_DECODER } else { "" } } else { error_text(text) }
+    if ok && animates { return false }
+    let error = if ok { "" } else { error_text(text) }
     if error == "" { term.vt.sink.events.push(.Reply(move bytes)) } else { term.vt.sink.events.push(.Reply(with_error(bytes.view_of(), error))) }
+    ok && asks_png(c)
 }
 
-priv const NO_DECODER: str = "EINVAL: unsupported format"
-priv const BAD_DATA: str = "EINVAL: invalid data"
+priv fn asks_png(c: Option<vt.KittyCommand>) -> bool {
+    match c { .Some(k) => (k.action is .Query) && (k.format is .Png), .None => false }
+}
+
+/// Without a decoder, the answer to a question whether a PNG could be shown is no.
+pub fn refuse_png(mut events: Vec<vt.Event>, command: Option<vt.KittyCommand>) {
+    let last = events.len()
+    if last == 0 || !asks_png(command) { return }
+    if events[last - 1] is .Reply(bytes) {
+        if std.bytes.ends_with(bytes.view_of(), b";OK\x1b\\") { events[last - 1] = .Reply(with_error(bytes.view_of(), NO_DECODER)) }
+    }
+}
+
+pub const NO_DECODER: str = "EINVAL: unsupported format"
+pub const BAD_DATA: str = "EINVAL: invalid data"
 
 /// libghostty's words for a failure Blood reported; "" keeps Blood's.
 priv fn error_text(reply: str) -> str {
@@ -287,33 +282,8 @@ priv fn has_png(st: vt.KittyGraphicsStore) -> bool {
     false
 }
 
-@repr(C) @derive(Copy)
-priv struct CImage { w: u32, h: u32, data: Slot, len: u64 }
-
-/// Turns every PNG just stored into pixels with the host's decoder, or rejects it.
-///
-/// The decoder runs with the engine in its box, since it may be slow and is the host's code.
-/// Blood already counted a PNG at its decoded size, so the budget does not change.
-pub fn decode_images(t: Addr, mut events: Vec<vt.Event>) needs { std.Unsafe, Heap, Call } {
-    loop {
-        let .Some(term) = take(t) else { return }
-        let found = take_png(mut term[0])
-        give(t, move term)
-        let .Some((id, png)) = move found else { return }
-        let pixels = decode_png(png.view_of())
-        let .Some(term) = take(t) else { return }
-        let good = put_pixels(mut term[0], id, move pixels)
-        if !good {
-            delete_image(mut term[0].vt.sink.kitty, id)
-            undo_cursor(mut term[0])
-            reject_reply(mut events, id, term[0].command)
-        }
-        give(t, move term)
-    }
-}
-
 /// The first undecoded image and its PNG bytes; the store holds an empty PNG meanwhile.
-priv fn take_png(mut term: Term) -> Option<(u32, std.bytes.Bytes)> {
+pub fn take_png(mut term: Term) -> Option<(u32, std.bytes.Bytes)> {
     for i in 0..term.vt.sink.kitty.images.len() {
         if !is_png(term.vt.sink.kitty.images[i].root) { continue }
         let id = term.vt.sink.kitty.images[i].id
@@ -325,9 +295,9 @@ priv fn take_png(mut term: Term) -> Option<(u32, std.bytes.Bytes)> {
     .None
 }
 
-priv struct Pixels { w: u32, h: u32, bytes: std.bytes.Bytes }
+pub struct Pixels { w: u32, h: u32, bytes: std.bytes.Bytes }
 
-priv fn put_pixels(mut term: Term, id: u32, move pixels: Option<Pixels>) -> bool {
+pub fn put_pixels(mut term: Term, id: u32, move pixels: Option<Pixels>) -> bool {
     let .Some(p) = move pixels else { return false }
     let .Some(i) = term.vt.sink.kitty.get_image(id) else { return true }
     let same = p.w == term.vt.sink.kitty.images[i].width && p.h == term.vt.sink.kitty.images[i].height
@@ -336,27 +306,11 @@ priv fn put_pixels(mut term: Term, id: u32, move pixels: Option<Pixels>) -> bool
     true
 }
 
-priv fn has_decoder() -> bool needs { std.Unsafe, Heap } { load<u64>(process_words().at(SYS_DECODE_PNG * 8)) != 0 }
-
-priv fn decode_png(png: [u8]) -> Option<Pixels> needs { std.Unsafe, Heap, Call } {
-    let words = process_words()
-    let decoder = load<u64>(words.at(SYS_DECODE_PNG * 8))
-    if decoder == 0 { return .None }
-    let out = c_malloc(std.mem.size_of<CImage>())?
-    defer c_release(out.slot())
-    let _ = store<CImage>(out, CImage { w: 0, h: 0, data: null(), len: 0 })
-    if !Call.decode(decoder, load<Slot>(words.at(SYS_USERDATA * 8)).get(), decoder_allocator(words.at(AT_ALLOCATOR)), png, out) { return .None }
-    let image = load<CImage>(out)
-    defer c_release(image.data)
-    let pixels = image.data.get()?
-    if image.len != image.w.to_u64() * image.h.to_u64() * 4 { return .None }
-    .Some(Pixels { w: image.w, h: image.h, bytes: copy_in(pixels, image.len) })
-}
-
-/// Turns the reply to a command from success into the failure the decoder reported. A program that
-/// asked to hear only of failures has no reply yet.
-priv fn reject_reply(mut events: Vec<vt.Event>, id: u32, command: Option<vt.KittyCommand>) needs { std.Unsafe, Heap } {
-    let error = if has_decoder() { BAD_DATA } else { NO_DECODER }
+/// Takes back an image that no decoder could read, and turns the reply to its command from success
+/// into `error`. A program that asked to hear only of failures has no reply yet.
+pub fn reject_image(mut term: Term, id: u32, mut events: Vec<vt.Event>, error: str) {
+    delete_image(mut term.vt.sink.kitty, id)
+    undo_cursor(mut term)
     let last = events.len()
     if last > 0 {
         if events[last - 1] is .Reply(bytes) {
@@ -364,7 +318,7 @@ priv fn reject_reply(mut events: Vec<vt.Event>, id: u32, command: Option<vt.Kitt
             return
         }
     }
-    let .Some(c) = command else { return }
+    let .Some(c) = term.command else { return }
     if c.image_id == 0 || !(c.quiet is .ErrorsOnly) { return }
     let whole = "\x1b_Gi=$id;"
     events.push(.Reply(with_error(std.bytes.of_str(whole), error)))

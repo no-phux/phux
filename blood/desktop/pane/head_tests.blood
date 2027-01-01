@@ -1,5 +1,18 @@
 namespace desk.pane
 
+test "only the focused phone header shows a slow link in place of its context" {
+    let (h, _) = with_buttons(false, false, 349.0)
+    h.f.hand = .Some(desk.base.Hand {})
+    let t = h.f.frames[0].tiles[0].clone()
+    t.head.h = desk.base.TOUCH
+    let x = h.f.frames[0].clone()
+    x.link_status = "Sending keys…"
+    h.f.focus = .Some(t.pane.clone())
+    assert under_name(h.f, x, t, "shell", 200.0) == x.link_status
+    h.f.focus = .None
+    assert under_name(h.f, x, t, "shell", 200.0) != x.link_status
+}
+
 test "a pane title keeps explicit names intact and gives an idle shell its session" {
     let t = tile_of()
     let x = desk.base.Frame { line: t.pane.line, session: "Studio" }

@@ -172,6 +172,21 @@ test "a block put behind another does not come out in front" {
     assert w.drawn() == [shell, third]
 }
 
+test "each block that closes gives the keyboard to the one used before it, wherever that is drawn" {
+    for order in [[0u64, 1, 2, 3], [0, 2, 1, 3], [1, 3, 0, 2], [2, 0, 3, 1], [3, 0, 2, 1], [3, 2, 1, 0]] {
+        let (h, first) = with_shell()
+        let all: Vec<Key> = [first]
+        for side in [bphux.state.Direction.Right, .Down, .Left] { all.push(h.open(.Beside { block: all[all.len() - 1], side })) }
+        let w = watch(h)
+        for i in order { w.focus(all[i]) }
+        for back in 0..3u64 {
+            h.close(all[order[3 - back]])
+            w.listen(h)
+            assert w.focused() == .Some(all[order[2 - back]])
+        }
+    }
+}
+
 test "a tab that goes leaves the last one used on screen" {
     let (h, first) = with_shell()
     let second = h.open(.NewTab)

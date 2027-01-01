@@ -21,7 +21,8 @@ jobs:
         with:
           github-token: ${{ github.token }}
       - run: |
-          for part in engine client model dev; do
+          # In any package of the workspace this tests all of it, the client and the engine. The other two stand alone.
+          for part in tui model dev; do
             (cd "blood/$part" && "$BLOOD" pkg fetch && "$BLOOD" test)
           done
           cd blood/dev && "$BLOOD" build --dev pdev.main -o "$RUNNER_TEMP/pdev"

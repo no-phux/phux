@@ -10,8 +10,8 @@ use phux_terminal_api::actor::Turn;
 impl TerminalActor {
     /// Service one encoded-input wakeup plus up to [`MAX_INPUT_COALESCE`]
     /// already-queued requests. A size that was asked for before a request
-    /// came in goes first, so each waits for one reflow at most, however many
-    /// sizes were asked for, and input never holds up a size.
+    /// came in goes first, so each waits for one burst of output and one reflow
+    /// at most, however many sizes were asked for, and input never holds up a size.
     pub(in crate::actor) fn service_encoded_input_batch(&mut self, request: EncodedInputRequest) {
         phux_perf::echo_hop::record("actor");
         self.service_size_before(request.turn());
@@ -67,6 +67,48 @@ impl TerminalActor {
             self.handle_pty_eof().await;
             return ControlFlow::Continue(());
         };
+        let Some(burst) = self.take_in_burst(first, read_at) else {
+            error!("resource output sequence exhausted");
+            self.process.shutdown_pty().await;
+            return ControlFlow::Break(());
+        };
+        if burst.saw_eof {
+            self.handle_pty_eof().await;
+        } else if burst.hit_byte_cap {
+            // Capped with more queued: yield so input and sibling tasks run.
+            let yield_started = std::time::Instant::now();
+            tokio::task::yield_now().await;
+            crate::perf::PTY_YIELD_WAIT.record_elapsed(yield_started);
+        }
+        ControlFlow::Continue(())
+    }
+
+    /// Take in one burst of the output that waits, ahead of a reflow: the
+    /// program wrote it for the size that is still there.
+    // ponytail: one burst, so a flood holds a size up no longer than it holds
+    // up a key. What waits behind that, or is still in the kernel, is laid out
+    // at the new size.
+    pub(in crate::actor) fn take_in_queued_output(&mut self) {
+        let Some(output) = self.process.pty_rx.as_mut() else {
+            return;
+        };
+        let saw_eof = match output.try_recv() {
+            Ok(PtyEvent::Bytes { chunk, read_at }) => self
+                .take_in_burst(chunk, read_at)
+                .is_some_and(|burst| burst.saw_eof),
+            Ok(PtyEvent::Eof) => true,
+            Err(_) => false,
+        };
+        // The end is the last event. A closed queue says it again, to the loop,
+        // which can wait for the program.
+        if saw_eof && let Some(output) = self.process.pty_rx.as_mut() {
+            output.close();
+        }
+    }
+
+    /// Write `first` and what is queued behind it to the terminal, and tell
+    /// everyone, which leaves the burst's payload empty. `None`: the output sequence is exhausted.
+    fn take_in_burst(&mut self, first: Bytes, read_at: std::time::Instant) -> Option<PtyBurst> {
         phux_perf::echo_hop::record("main");
         crate::perf::PTY_QUEUE_WAIT.record_elapsed(read_at);
         // Server-side echo latency; slower than the ceiling means the
@@ -85,33 +127,21 @@ impl TerminalActor {
             crate::perf::ECHO_INLINE.record_duration(echo);
         }
         self.process.last_output_at.set(Some(now));
-        let burst = self.coalesce_pty_burst(first);
+        let mut burst = self.coalesce_pty_burst(first);
         crate::perf::PTY_BURST_BYTES.record_len(burst.payload.len());
         crate::perf::PTY_BURST_CHUNKS.record(burst.chunks);
         debug!(
             bytes = burst.payload.len(),
             "vt_write: PTY chunk(s) -> Terminal"
         );
-        let Some(seq) = self.core.next_seq() else {
-            error!("resource output sequence exhausted");
-            self.process.shutdown_pty().await;
-            return ControlFlow::Break(());
-        };
+        let seq = self.core.next_seq()?;
         self.ingest_pty_payload(&burst.payload);
         let _ = self.core.output_tx.send(ResourceOutput::Live {
             seq,
-            bytes: burst.payload,
+            bytes: std::mem::take(&mut burst.payload),
             at: read_at,
         });
-        if burst.saw_eof {
-            self.handle_pty_eof().await;
-        } else if burst.hit_byte_cap {
-            // Capped with more queued: yield so input and sibling tasks run.
-            let yield_started = std::time::Instant::now();
-            tokio::task::yield_now().await;
-            crate::perf::PTY_YIELD_WAIT.record_elapsed(yield_started);
-        }
-        ControlFlow::Continue(())
+        Some(burst)
     }
 
     /// [`Self::service_pty_event`] for a fixture that runs no runtime:

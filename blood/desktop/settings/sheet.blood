@@ -46,6 +46,8 @@ priv fn mobile_setting_available(name: str) -> bool {
         "group-app" | "check-update" | "channels" | "updates" | "start" | "login" | "quick" | "icon" | "awake" => false,
         "group-alerts" | "notes" | "ended" => false,
         "font" | "repeat" | "scrollback" => false,
+        // Only the Mac window reads the first, and a finger selects without copying.
+        "meta" | "copy" => false,
         _ => true,
     }
 }

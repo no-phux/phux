@@ -42,13 +42,16 @@ struct PairingInvite {
 /// error never reaches the screen or support evidence: transport and
 /// Keychain text can carry an endpoint or a credential.
 enum PairingFailure: Error, Equatable {
-    case unreachable, codeRejected, deviceKey, other
+    case unreachable, unanswered, codeRejected, deviceKey, other
 
     init(_ error: Error) {
         let text = error.localizedDescription.lowercased()
         func mentions(_ phrases: String...) -> Bool { phrases.contains { text.contains($0) } }
-        if mentions("keychain", "secure enclave", "device key", "enrollment key") { self = .deviceKey }
+        // First what the computer did with the code: a failed key cleanup adds
+        // its Keychain words to either of these.
+        if mentions("pairing code may already be used") { self = .unanswered }
         else if mentions("refused the pairing token", "enrollment refused", "enrollment ticket") { self = .codeRejected }
+        else if mentions("keychain", "secure enclave", "device key", "enrollment key") { self = .deviceKey }
         else if mentions("did not answer", "stopped answering", "could not resolve", "resolved to no addresses") {
             self = .unreachable
         } else { self = .other }
@@ -62,6 +65,9 @@ enum PairingFailure: Error, Equatable {
         case .unreachable:
             .init(title: "Couldn't reach \(name)",
                   message: "Check that the computer is awake and running Phux, and that this phone is on the same network or Tailscale. Then try again.")
+        case .unanswered:
+            .init(title: "Couldn't finish pairing with \(name)",
+                  message: "The connection failed after this phone sent the code, so the code may already be used. On the computer, run \(pairCommand) for a fresh code.")
         case .codeRejected:
             .init(title: "This pairing code can't be used",
                   message: "It has expired or was already used. On the computer, run \(pairCommand) for a fresh code.")

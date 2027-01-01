@@ -69,3 +69,34 @@ test "what takes a while to come out of the phone is said, and no longer once it
     std.test.assert_eq("said", a.lines[0].note(), "It is too large.")
     assert a.fetching.is_empty()
 }
+
+/// Another app lets go of files that it still has to write, over the second pane.
+priv fn promise_to_second(mut a: App) {
+    let _ = a.settle()
+    let at = a.windows[0].facts.frames[0].tiles[1].at
+    a.dropped(a.windows[0].id, at.x + 5.0, at.y + 5.0, .Promised { request: "drop-1" })
+}
+
+test "a file that is written after the drop goes to the pane it was dropped on, and to its computer" {
+    let a = typing_app()
+    promise_to_second(mut a)
+    a.fetched("drop-1", 0, .Copied { what: "", items: .Files { paths: ["/tmp/Screenshot 1.png"] } })
+    assert a.early[0].what is .Text { text: .Some("'/tmp/Screenshot 1.png' ") }
+    assert a.early[0].to is .That { .. }
+    a.early.clear()
+    a.lines[0].computer = "mini"
+    promise_to_second(mut a)
+    a.fetched("drop-1", 0, .Copied { what: "", items: .Files { paths: ["/tmp/s.png"] } })
+    std.test.assert_eq("program", started(mut a), [["phux", "upload", "--json", "--timeout", "9m", "--remote", "mini", "--", "@2", "/tmp/s.png"]])
+}
+
+test "a dropped file that never came says why, and one dropped beside the panes is taken away" {
+    let a = typing_app()
+    promise_to_second(mut a)
+    a.fetched("drop-1", 0, .Loaded { what: "", text: .None, fault: "no room" })
+    std.test.assert_eq("said", a.lines[0].note(), "no room")
+    a.dropped(a.windows[0].id, -5.0, -5.0, .Promised { request: "drop-2" })
+    a.effects.clear()
+    a.fetched("drop-2", 0, .Copied { what: "", items: .Files { paths: ["/tmp/s.png"] } })
+    assert a.early.is_empty() && a.effects.any({ e => e is .Forget { path } && path == "/tmp/s.png" })
+}

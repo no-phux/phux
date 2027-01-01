@@ -77,7 +77,12 @@ priv fn App.settle_once(mut a: App) -> bool {
         if a.show_pages(w) { changed = true }
     }
     let kept: Vec<desk.base.PaneRef> = []
-    for w in a.windows { keep_all(w.facts.frames, mut kept); keep_all(w.drawn().frames, mut kept); kept.append_move(w.kept_panes.clone()) }
+    for w in a.windows {
+        keep_all(w.facts.frames, mut kept)
+        keep_all(w.drawn().frames, mut kept)
+        kept.append_move(w.kept_panes.clone())
+        if w.slide is .Some(s) { kept.push(s.from.clone()); kept.push(s.to.pane.clone()) }
+    }
     a.panes.keep(kept)
     a.settle_through()
     if a.seek_on() { changed = true }
@@ -146,6 +151,7 @@ priv fn App.settle_once(mut a: App) -> bool {
     if a.tend_shares() { changed = true }
     for w in 0..a.windows.len() {
         let asks = desk.base.Out {}
+        a.leave_find(w, mut asks)
         if a.windows[w].look(mut asks) { a.opened = .Some(a.windows[w].id) }
         a.carry_out(w, mut asks)
     }

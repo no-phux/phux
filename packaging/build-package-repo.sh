@@ -33,7 +33,7 @@ die() {
 [[ $# -ge 1 && $# -le 2 ]] || die "usage: build-package-repo.sh <site> [<packages-dir>]"
 site="$1"
 [[ -n ${PHUX_PACKAGES_GPG_KEY:-} ]] || die "PHUX_PACKAGES_GPG_KEY is not set; the repositories must be signed"
-for tool in apt-ftparchive createrepo_c gpg; do
+for tool in apt-ftparchive createrepo_c gpg curl xz; do
   command -v "$tool" >/dev/null || die "$tool is required (apt install apt-utils createrepo-c gnupg)"
 done
 work="$(mktemp -d)"
@@ -65,20 +65,28 @@ else
 fi
 cd "$site"
 
-# dnf first: createrepo_c replaces repodata/ wholesale. Fixed names and gzip,
-# so every publish overwrites the same assets and old dnf reads them.
-createrepo_c --quiet --no-database --simple-md-filenames --general-compress-type=gz .
+# dnf first: createrepo_c replaces repodata/ wholesale. Each file has its checksum in its name, so the
+# repomd.xml that is out keeps its own files. gzip, as old dnf reads it.
+createrepo_c --quiet --no-database --unique-md-filenames --general-compress-type=gz .
 gpg --batch --yes --local-user "$signer" --armor --detach-sign repodata/repomd.xml
 
 # apt: a flat repository whose Filename fields are relative to URL.
 for dir in v*/; do
   apt-ftparchive packages "${dir%/}"
 done >repodata/Packages
-gzip -9kn repodata/Packages
+# apt asks for a list by this fixed name (by-hash needs folders, which a release does not have). It takes
+# whichever compression InRelease names, so the new list has the one that the InRelease now out does not.
+out="$(curl -fsSL --retry 5 "$URL/repodata/InRelease" || true)"
+if grep -q ' Packages\.gz$' <<<"$out"; then
+  xz -9k repodata/Packages
+else
+  gzip -9kn repodata/Packages
+fi
 # Suite names the directory, or apt warns of a conflicting distribution.
 apt-ftparchive -o APT::FTPArchive::Release::Origin=phux -o APT::FTPArchive::Release::Label=phux \
   -o APT::FTPArchive::Release::Suite=repodata release repodata >"$work/Release"
 mv "$work/Release" repodata/Release
+rm repodata/Packages
 gpg --batch --yes --local-user "$signer" --clearsign -o repodata/InRelease repodata/Release
 gpg --batch --yes --local-user "$signer" --armor --detach-sign -o repodata/Release.gpg repodata/Release
 

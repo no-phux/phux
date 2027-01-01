@@ -9,6 +9,25 @@ use phux_protocol::wire::frame::RolePolicy;
 static ROLE: OnceLock<RolePolicy> = OnceLock::new();
 static LOCKS_SIZE: AtomicBool = AtomicBool::new(false);
 static COMPUTER: OnceLock<String> = OnceLock::new();
+static PLACE: OnceLock<Place> = OnceLock::new();
+
+/// What in the session has the keyboard first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Place {
+    /// `@N`.
+    Block(u32),
+    /// Which of its tabs, from 0.
+    Tab(usize),
+}
+
+/// Have the attach begin at `place`. The first call holds.
+pub(crate) fn begin_at(place: Place) {
+    let _ = PLACE.set(place);
+}
+
+pub(crate) fn place() -> Option<Place> {
+    PLACE.get().copied()
+}
 
 /// Have every attach ask for `role`. The first call holds.
 pub(crate) fn set_role(role: RolePolicy) {

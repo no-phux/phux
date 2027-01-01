@@ -4,6 +4,10 @@
 on the computer, open or paste the link, then compare the confirmation code
 before approving. Tap a computer to connect. Back returns to the list.
 
+Android gives the app its first link again when it restarts it, for example
+after an update. `UsedLinks` keeps digests of the links that were paired by,
+so such a link opens the list instead.
+
 On arm64 Android 9 (API 28) or newer with Vulkan 1.1, check **Native Blood
 workspace (preview)** before opening a computer. This runs the
 [shared phone workspace](../../../blood/phone) on BloodView. The session
@@ -17,7 +21,8 @@ For paired sessions, a message port carries only frames and connection events.
 Rust authenticates the selected computer using the same trust checks as iOS,
 then carries the frames over `Way`. The page receives no keys, tokens or dial
 addresses. Use a phux 2.0 server and a current Android System WebView. The
-terminal has the web client's keyboard and touch controls. The older native
+terminal has the web client's keyboard and touch controls. Links open in the
+phone's browser. The older native
 Rune interface, attachment picker and 1.x client are unavailable.
 
 On Android 17 the app asks for access to nearby devices before it first dials
@@ -57,9 +62,15 @@ Run `bash clients/rune/android/tests/computers.sh` with Java 17,
 On macOS and Linux it checks swipe recognition against a recording phone ABI.
 It compiles the host and exercises real
 encrypted files with in-memory substitutes for Keystore and preferences.
+`tests/looper` stands in for Android's Looper, whose epoll set keeps a
+descriptor that is closed too early.
+`tests/typing` has a BloodView that keeps what the editor tells it, to check
+that a composed word goes to the shell once and leaves the cursor.
 The script downloads a checksum-pinned Android JSON jar for the JVM test
 only. Set `ANDROID_JSON_JAR` to a local copy for offline use. Where there is none
 yet, the jar is put there.
+With the directory of a kit as its argument, the script compiles and tests the Java in that kit, as CI does. That
+fails when the kit misses a class.
 
 ## Build
 

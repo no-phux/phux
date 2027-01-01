@@ -53,12 +53,18 @@ pub shareable extern service ModeSym {
     fn raw(mut mode: Termios) = "cfmakeraw"
 }
 
+/// How the terminal is set, for who starts this client and has to put it back when the client can't.
+pub fn mode_of(fd: i32) -> Termios needs { ModeSym } fails { std.os.Errno } {
+    let mode = Termios { words: [0; 9] }
+    let _ = ModeSym.mode(fd, mut mode)?
+    mode
+}
+
 /// Makes the terminal raw and answers how it was. `std.sys.Tty.raw_mode` drops what was typed before
 /// (anomalyco/blood#8041), and a person types on while this starts.
 priv fn make_raw(input: std.os.Fd) -> Termios needs { ModeSym } fails { std.os.Errno } {
     let fd = input.borrow().raw_fd()
-    let before = Termios { words: [0; 9] }
-    let _ = ModeSym.mode(fd, mut before)?
+    let before = mode_of(fd)?
     let mode = Termios { words: [0; 9] }
     let _ = ModeSym.mode(fd, mut mode)?
     ModeSym.raw(mut mode)

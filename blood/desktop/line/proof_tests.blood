@@ -31,6 +31,60 @@ priv fn answers(theirs: view std.os.Fd, n: u64) needs { std.os.Libc } {
     let _ = std.os.send(theirs, word) ?? 0
 }
 
+test "a slow key updates the header without output and a pong alone clears it" {
+    provide { std.os.Libc } { provide { std.sys.Host } {
+        let (l, theirs) = there()?
+        let _ = l.turn()
+        l.server.typing.sent = 1
+        l.server.typing.ask(mut l.core.out, l.core.now_ns)
+        l.send()
+        assert pings(theirs) == [1] && l.link_status.is_empty()
+        assert l.wake() == .Some(l.core.now_ns + 400_000_000)
+        l.server.typing.asked_ns -= 400_000_000
+        assert l.turn() && l.link_status == "Sending keys…"
+        assert !l.turn() && l.note().is_empty()
+        answers(theirs, 1)
+        assert l.turn() && l.link_status.is_empty() && l.server.typing.sure == 1
+        assert l.server.keys_expire() is .None && pings(theirs).is_empty()
+        std.os.close_quiet(move theirs)
+    } }
+}
+
+test "a server without probe support and a closed line have no typing deadline" {
+    provide { std.os.Libc } { provide { std.sys.Host } {
+        let (l, theirs) = there()?
+        l.server.typing.probe = .Some(1)
+        l.server.answers = false
+        assert l.server.keys_expire() is .None && l.server.feedback_at() is .None
+        l.server.answers = true
+        l.server.close()
+        assert l.server.keys_expire() is .None && l.server.feedback_at() is .None
+        std.os.close_quiet(move theirs)
+    } }
+}
+
+test "only sustained silence after typing loses the link and the keys are accounted for" {
+    provide { std.os.Libc } { provide { std.sys.Host } {
+        let (l, theirs) = there()?
+        let _ = l.turn()
+        let ago = l.core.now_ns - 12_000_000_000
+        l.server.typing.greets()
+        l.server.typing.sent = 1
+        l.server.typing.ask(mut l.core.out, ago)
+        answers(theirs, 42)
+        let _ = l.turn()
+        assert l.is_up() && l.server.typing.sure == 0
+        l.server.typing.heard_ns = l.core.now_ns - 3_000_000_000
+        assert l.turn() && l.is_up() && l.core.client.silent is .Some(_)
+        assert l.wake() == .Some(l.server.typing.heard_ns + 12_000_000_000)
+        l.server.typing.heard_ns = ago
+        assert l.turn() && !l.is_up() && l.link_status.is_empty()
+        assert l.server.typing.broken && l.server.typing.before == 1
+        assert l.server.stands is .Trying && l.server.retry_ns == l.core.now_ns
+        std.os.close_quiet(move theirs)
+    } }
+}
+
 test "each time that the person is back the server is asked once, and its answer settles it" {
     provide { std.os.Libc } { provide { std.sys.Host } {
         let (l, theirs) = there()?
@@ -43,11 +97,13 @@ test "each time that the person is back the server is asked once, and its answer
             for _ in 0..3u64 { let _ = l.turn() }
             let asked = pings(theirs)
             assert asked.len() == 1 && asked[0] != last
+            l.server.proof = .Asked { since: l.core.now_ns - 400_000_000 }
+            assert l.turn() && l.link_status == "Checking link…"
             // The answer from before the app was stopped is none.
             if last != 0 { answers(theirs, last); let _ = l.turn(); assert l.server.is_unsure() }
             last = asked[0]
             answers(theirs, last)
-            assert l.turn() && !l.server.is_unsure() && l.is_up()
+            assert l.turn() && !l.server.is_unsure() && l.is_up() && l.link_status.is_empty()
         }
         std.os.close_quiet(move theirs)
     } }

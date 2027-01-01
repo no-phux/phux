@@ -1,0 +1,82 @@
+/// The parts of the operating system commands that a host hears about.
+namespace engine
+
+/// Splits `NNN;rest` into the command number and the rest.
+pub fn command_of(body: [u8]) -> Option<(u64, u64)> {
+    let semi = std.bytes.find_byte(body, 0, body.len(), 0x3Bu8)
+    if number(body[0..semi]) is .Some(v) { .Some((v, std.num.min(semi + 1, body.len()))) } else { .None }
+}
+
+/// The value of `key=` among `;`-separated options.
+pub fn option_of(rest: [u8], key: str) -> Option<(u64, u64)> {
+    let k = std.bytes.of_str(key)
+    let at: u64 = 0
+    while at < rest.len() {
+        let stop = std.bytes.find_byte(rest, at, rest.len(), 0x3Bu8)
+        if stop > at + k.len() && std.bytes.starts_with(rest[at..stop], k) && rest[at + k.len()] == '=' {
+            return .Some((at + k.len() + 1, stop))
+        }
+        at = stop + 1
+    }
+    .None
+}
+
+pub fn signed(b: [u8]) -> Option<i32> {
+    let negative = b.len() > 0 && b[0] == '-'
+    let from: u64 = if negative { 1 } else { 0 }
+    let .Some(v) = number(b[from..b.len()]) else { return .None }
+    .Some(if negative { 0 - v.to_i32() } else { v.to_i32() })
+}
+
+priv fn hex(b: u8) -> Option<u8> {
+    if b >= '0' && b <= '9' { return .Some(b - '0') }
+    if b >= 'a' && b <= 'f' { return .Some(b - 'a' + 10) }
+    if b >= 'A' && b <= 'F' { return .Some(b - 'A' + 10) }
+    .None
+}
+
+pub fn percent_decoded(src: [u8]) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    let at: u64 = 0
+    while at < src.len() {
+        if src[at] == '%' && at + 2 < src.len() {
+            if hex(src[at + 1]) is .Some(hi) { if hex(src[at + 2]) is .Some(lo) {
+                out.push_byte(hi * 16 + lo)
+                at += 3
+                continue
+            } }
+        }
+        out.push_byte(src[at])
+        at += 1
+    }
+    out
+}
+
+/// Undoes `printf %q`: backslash escapes, and `$'...'` quoting with C escapes.
+pub fn shell_unquoted(src: [u8]) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    if src.len() > 0 && src[0] == 0x27u8 && src[src.len() - 1] != 0x27u8 { return out }
+    let quoted = src.len() >= 3 && src[0] == '$' && src[1] == 0x27u8 && src[src.len() - 1] == 0x27u8
+    let at: u64 = if quoted { 2 } else { 0 }
+    let end = if quoted { src.len() - 1 } else { src.len() }
+    while at < end {
+        if src[at] != '\\' || at + 1 >= end { out.push_byte(src[at]); at += 1; continue }
+        let c = src[at + 1]
+        out.push_byte(if !quoted { c } else { match c { 'n' => 10, 't' => 9, 'r' => 13, 'a' => 7, 'b' => 8, 'e' | 'E' => 27, _ => c } })
+        at += 2
+    }
+    out
+}
+
+pub fn field(fields: Vec<vt.KittyKv>, key: str) -> str {
+    for f in fields { if f.key == key { return f.value.clone() } }
+    ""
+}
+
+/// A program may leave out the padding.
+pub fn decoded_text(encoded: str) -> Vec<u8> {
+    let whole = std.bytes.Bytes.new()
+    whole.push_str(encoded)
+    while whole.len() % 4 != 0 { whole.push_byte(0x3Du8) }
+    std.enc.base64_decode_vec(whole.view_of(), .Standard) ?? []
+}

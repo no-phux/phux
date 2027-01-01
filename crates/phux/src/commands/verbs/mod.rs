@@ -78,34 +78,32 @@ mod window;
 pub(crate) mod worktree;
 
 pub(crate) use archive::share;
-pub(crate) use refusals::no_share_only;
 use refusals::{
     LIST, no_acp, no_agent_command, no_command, no_execution, no_page_mirror, no_tree_command,
     not_here, without,
 };
 
-pub(crate) use again::what_it_runs;
 pub(crate) use agents::agents_there;
 pub(crate) use attach::no_session;
 pub(crate) use chat::{chat_to_share, said_there};
 pub(crate) use doctor::doctor;
-pub(crate) use guests::{Invited, guests_block, what_starts};
+pub(crate) use guests::{guests_block, what_starts};
 use met::{connect_within, judged};
 pub(crate) use migrate::migrate;
 pub(crate) use named::{names, session_of};
 pub(crate) use old::after_update;
 pub(crate) use resource::verb_label;
-pub(crate) use share::{CertificateState, certificate_state, link_to, says_how_it_opens};
 
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use phux_client::attach::AttachError;
 use phux_client::attach::connection::installed_deadline;
 use phux_client::blocks::{Link, LinkError};
 use phux_config::socket::{default_socket_path, is_line_one};
+use phux_core::SessionKey;
 use phux_protocol::v2::Declaration;
 use tokio::runtime::Runtime;
 
@@ -360,9 +358,24 @@ impl Server {
         let watched = self.link.watched();
         self.link = connect(&self.socket).await?;
         if let Some(session) = watched {
-            self.link.watch(session).await?;
+            self.keep(session).await?;
         }
         Ok(())
+    }
+
+    /// Keep the records of the session with this key. Each server that answers
+    /// may be replaced before it has said them.
+    async fn keep(&mut self, session: SessionKey) -> Result<(), Refusal> {
+        let until = Instant::now() + BACK_WITHIN;
+        loop {
+            match self.link.watch(session).await {
+                Err(why) if why.is_lost() && Instant::now() < until => {
+                    tokio::time::sleep(LOOK_AGAIN).await;
+                    self.link = connect(&self.socket).await?;
+                }
+                watched => return Ok(watched?),
+            }
+        }
     }
 }
 
@@ -435,14 +448,14 @@ async fn in_a_block(server: Server, command: Command) -> Done {
         Command::Paste(args) => paste::run(server, args).await,
         Command::Resource(args) => resource::run(server, args).await,
         Command::Resize(args) => wheel::resize(server, args).await,
-        Command::Run(args) => wait::run(server, args).await,
+        Command::Run(args) => Box::pin(wait::run(server, args)).await,
         Command::Search(args) => search::run(server, args).await,
         Command::SendKeys(args) => send_keys::run(server, args).await,
         Command::Show(args) => show::run(server, args).await,
         Command::Signal(args) => wheel::signal(server, args).await,
         Command::Snapshot(args) => snapshot::run(server, args).await,
         Command::Take(args) => wheel::take(server, args).await,
-        Command::Wait(args) => wait::wait(server, args).await,
+        Command::Wait(args) => Box::pin(wait::wait(server, args)).await,
         other => Box::pin(for_a_person(server, other)).await,
     }
 }

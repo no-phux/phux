@@ -5,10 +5,16 @@ namespace desk.edge
 priv const MENUS: [(str, str); 5] = [
     ("", "settings keys computers check-update"),
     ("File", "new-window new-pane new-pane-in - close-pane close-window bring-back"),
-    ("Edit", "undo - copy paste paste-screenshot insert-file - find-in-pane find"),
+    ("Edit", "undo - copy paste select-all paste-screenshot insert-file - find-in-pane find"),
     ("View", "toggle-list waiting go-back - fill-window - bigger-text smaller-text text-size"),
     ("Pane", "split-right split-down even-out - focus-left focus-right focus-up focus-down - rename-pane move-to-window"),
 ]
+
+/// The system's own entries that do what a command does, by their actions. They show the key of the command.
+priv const SYSTEM: [(str, str); 2] = [("cmdQuit:", "quit"), ("toggleFullScreen:", "full-screen")]
+
+/// The system's own entries that `MENUS` has too. They have fixed keys, which only what is open over the panes needs.
+priv const DOUBLES: [str; 4] = ["undo:", "copy:", "paste:", "performClose:"]
 
 /// The menu bar for the window with the focus.
 pub fn menus(f: desk.base.Facts) -> Vec<native.Menu> {
@@ -16,19 +22,48 @@ pub fn menus(f: desk.base.Facts) -> Vec<native.Menu> {
     for (title, names) in MENUS {
         let items: Vec<native.MenuItem> = if title.is_empty() { [.About { build: f.build.clone() }, .Separator] } else { [] }
         for name in names.split(" ") { if item(f, name) is .Some(i) { items.push(move i) } }
-        if title.is_empty() { items.push(.Separator); items.push(.Services) }
+        if title.is_empty() { items.push(.Separator); items.push(.Services); items.append_move(system(f)) }
         out.push(native.Menu { title: title.clone(), items: move items })
     }
     out
 }
 
+/// The one key of a command that a menu could show.
+priv fn key_of(f: desk.base.Facts, name: str) -> Option<desk.base.Chord> {
+    if f.keys.find({ k => k.1 == name }) is .Some(k) { .Some(k.0) } else { .None }
+}
+
+/// The system's Select All also works in a line that one types in, so it stays while the command has the key of it.
+priv fn system_selects(f: desk.base.Facts) -> bool { key_of(f, "select-all") == desk.base.parse_chord("cmd-a", true) }
+
+/// What becomes of the system's own entries. Without this they would go on with the keys they come with.
+priv fn system(f: desk.base.Facts) -> Vec<native.MenuItem> {
+    let out: Vec<native.MenuItem> = []
+    for (action, name) in SYSTEM { out.push(own(action, key_of(f, name), true)) }
+    if !f.over.is_empty() { return out }
+    for action in DOUBLES { out.push(own(action, .None, false)) }
+    if !system_selects(f) { out.push(own("selectAll:", .None, false)) }
+    for k in f.keys {
+        if !k.0.mods.cmd || SYSTEM.any({ s => s.1 == k.1 }) || k.1 == "select-all" && system_selects(f) { continue }
+        out.push(own("-", .Some(k.0), true))
+    }
+    out
+}
+
+priv fn own(action: str, key: Option<desk.base.Chord>, enabled: bool) -> native.MenuItem {
+    let out = native.MenuCommand { title: action.clone(), command: action.clone(), with_command: false, enabled }
+    if key is .Some(k) { out.show_keys(k) }
+    .System(move out)
+}
+
 priv fn item(f: desk.base.Facts, name: str) -> Option<native.MenuItem> {
     if name == "-" { return .Some(.Separator) }
+    if name == "select-all" && (!f.over.is_empty() || system_selects(f)) { return .None }
     let c = desk.base.find_command(f.commands, name)?
     let out = native.MenuCommand { title: c.title.clone(), command: name.clone(), with_command: false, holds: c.holds }
     // What is open over the panes has the keyboard, and a menu would take its keys before it.
     out.enabled = f.over.is_empty() && desk.base.why_not(f, c.needs).is_empty()
-    if f.over.is_empty() { if f.keys.find({ k => k.1 == name }) is .Some(k) { out.show_keys(k.0) } }
+    if f.over.is_empty() { if key_of(f, name) is .Some(k) { out.show_keys(k) } }
     .Some(.Command(move out))
 }
 

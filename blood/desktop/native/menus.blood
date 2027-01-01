@@ -29,6 +29,9 @@ pub enum MenuItem {
     About { build: str },
     /// The Services submenu, which the system fills.
     Services,
+    /// Not an entry, but a word about the system's own ones. The one whose action is `command`, such as `cmdQuit:`,
+    /// has this key and no other, or is hidden when not `enabled`. No other entry of the system keeps this key.
+    System(MenuCommand),
 }
 
 /// A menu of the menu bar. The empty title is the app's own menu, before Hide and Quit. A title the bar
@@ -60,7 +63,7 @@ priv fn app_push_field(mut out: std.bytes.Bytes, text: str) {
     out.push_str(text)
 }
 
-priv fn app_push_command(mut out: std.bytes.Bytes, c: MenuCommand) fails { Error } {
+priv fn app_push_command(mut out: std.bytes.Bytes, kind: str, c: MenuCommand) fails { Error } {
     app_check_label("menu title", c.title, .Refused)?
     app_check_label("menu command", c.command, .Refused)?
     app_check_label("menu key", c.key, .Allowed)?
@@ -72,7 +75,7 @@ priv fn app_push_command(mut out: std.bytes.Bytes, c: MenuCommand) fails { Error
     if !c.enabled { mods.push_byte('d') }
     if c.checked { mods.push_byte('x') }
     if c.holds { mods.push_byte('r') }
-    app_push_field(mut out, "command")
+    app_push_field(mut out, kind)
     app_push_field(mut out, c.title)
     app_push_field(mut out, c.command)
     app_push_field(mut out, c.key)
@@ -83,7 +86,8 @@ priv fn app_push_items(mut out: std.bytes.Bytes, items: Vec<MenuItem>) fails { E
     for item in items {
         out.push_str("1")
         match item {
-            .Command(c) => app_push_command(mut out, c)?
+            .Command(c) => app_push_command(mut out, "command", c)?
+            .System(c) => app_push_command(mut out, "system", c)?
             .Separator => app_push_field(mut out, "separator")
             .About { build } => { app_check_label("build", build, .Refused)?; app_push_field(mut out, "about"); app_push_field(mut out, build) }
             .Services => app_push_field(mut out, "services")

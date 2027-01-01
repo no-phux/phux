@@ -33,6 +33,8 @@ const DOCS_OPTIONAL = new Set([
   "phux-design",
   "phux-frozen",
   "phux-git",
+  // Out of phux, which is not either.
+  "phux-pairing",
   "phux-perf",
   "phux-plugin",
   "phux-resource",

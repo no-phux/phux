@@ -124,3 +124,29 @@ fn a_password_is_told_from_other_reading() {
     let shown = String::from_utf8_lossy(&client.output).into_owned();
     assert!(!shown.contains("hunter2"), "{shown}");
 }
+
+/// The hook of `docs/hooks.md`, for an agent that only its own report names.
+#[test]
+fn a_hook_hears_the_kind_of_a_program_that_reports_itself() -> Tested {
+    let home = tempfile::tempdir()?;
+    let heard = home.path().join("heard");
+    let hook = format!(
+        r#"[[hooks.agent-state-changed]]
+when = {{ agent-kind-startswith = "claude", to = "blocked" }}
+action = {{ kind = "run", command = "echo $PHUX_AGENT_KIND $PHUX_AGENT_NAME >> {}" }}
+"#,
+        heard.display()
+    );
+    configure(home.path(), &hook)?;
+    let report = r"printf '\033]7501;state=blocked:app=claude-code\033\\'";
+    let itself = program(home.path(), "itself", report)?;
+    let server = Server::at(home);
+    with(&server, "work", &[itself.to_str().ok_or("no path")?]);
+    let told = until("the hook ran", || {
+        fs::read_to_string(&heard)
+            .ok()
+            .filter(|told| told.ends_with('\n'))
+    });
+    assert_eq!(told, "claude claude-code\n");
+    Ok(())
+}

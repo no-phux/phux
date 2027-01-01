@@ -238,9 +238,10 @@ priv const PAD_KEY: f32 = 52.0
 priv const PAD_EDGE: f32 = 4.0
 
 /// How much the open arrows take above the row. A program that has ended needs none.
-priv fn pad_take(s: State, f: desk.base.Facts) -> f32 {
-    let t = f.tile(f.focus ?? { return 0.0 }) ?? { return 0.0 }
-    if s.pad && f.key_row is .All && !t.ended && f.finds_in() is .None { PAD.len.to_f32() * HIGH + 2.0 * PAD_EDGE + APART } else { 0.0 }
+pub fn pad_take(s: State, f: desk.base.Facts) -> f32 {
+    // A pane that is just coming has no tile yet, and its first size counts them too.
+    let ended = if f.focus is .Some(on) && f.tile(on) is .Some(t) { t.ended } else { false }
+    if s.pad && f.key_row is .All && !ended && f.finds_in() is .None { PAD.len.to_f32() * HIGH + 2.0 * PAD_EDGE + APART } else { 0.0 }
 }
 
 /// One of the keys was hit.

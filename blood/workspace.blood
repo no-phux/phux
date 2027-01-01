@@ -1,0 +1,3 @@
+/// The terminal engine, its C interface, and the terminal client with its program. The rest stand alone, and the desktop app
+/// has a workspace of its own.
+Workspace { members: ["client", "engine", "engine/c", "tui"] }

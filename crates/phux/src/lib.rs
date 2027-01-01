@@ -23,19 +23,20 @@ pub(crate) use help::help_topic;
 pub(crate) use help::render_help_page;
 use help::{SHORT_HELP, help_request, rewrite_help_verb, short_help_requested_in};
 use parse_error::{report_parse_error, workload_argv_carries_key_material};
+pub(crate) use phux_pairing::argv::json_output_requested;
+pub(crate) use phux_pairing::{argv, exit_codes, output};
 use refusals::{emit_usage_error, usage_refusal};
 
-// First, so `outln!` is in scope for every module below.
+// `outln!` and the others.
 #[macro_use]
-mod output;
+extern crate phux_pairing;
 
 mod actions;
-mod argv;
+mod argv_stdin;
 mod capabilities;
 mod commands;
 mod dispatch;
 mod environment;
-mod exit_codes;
 mod help;
 mod human;
 mod parse_error;
@@ -169,18 +170,6 @@ const fn is_interactive_client(cli: &Cli) -> bool {
     }
 }
 
-pub(crate) fn json_output_requested() -> bool {
-    // usage-rs treats attached values as the same presence flag, even false
-    // or an empty value. Match that grammar before parser/preflight errors.
-    argv::argv()
-        .iter()
-        .take_while(|arg| *arg != "--")
-        .any(|arg| {
-            let bytes = arg.as_encoded_bytes();
-            bytes == b"--json" || bytes.starts_with(b"--json=")
-        })
-}
-
 /// `phux mcp`. In a pane of a 1.x server the tools are those of its program.
 fn serve_tools(args: &[std::ffi::OsString]) -> ExitCode {
     let tools = Command::Mcp(commands::McpArgs {
@@ -311,6 +300,8 @@ fn answered_before_parsing(args: &[std::ffi::OsString]) -> Option<ExitCode> {
 }
 
 fn run_cli() -> ExitCode {
+    argv::set(argv_stdin::words());
+    commands::around::set(&commands::for_pairing::Phux);
     let raw: Vec<std::ffi::OsString> = argv::argv().to_vec();
     if let Some(code) = answered_before_parsing(&raw[1..]) {
         return code;

@@ -44,6 +44,14 @@ test "mobile settings fill both layouts and scroll between the bar and keyboard"
     }
 }
 
+test "a phone leaves out the settings that nothing there reads" {
+    let f = mobile_facts(390.0)
+    f.mac = true
+    let rows = sheet(f.mac, f.hand)
+    for name in ["meta", "copy"] { assert sheet(true).contains(name) && !rows.contains(name) }
+    assert rows[rows.len() - 1] == "bell" && is_group(rows[rows.len() - 2])
+}
+
 test "touch sections push one overlay and use the shared stepper and selector" {
     let f = mobile_facts(390.0)
     let s = loaded("[rune]\nfont-size = 13\n", "")
@@ -105,13 +113,13 @@ test "mobile search keeps its focus path and uses filtered row indices" {
     let f = mobile_facts(1024.0)
     let s = loaded("", "")
     let out = desk.base.Out {}
-    update(mut s, f, .Search { text: "copy" }, mut out)
+    update(mut s, f, .Search { text: "bell" }, mut out)
     assert out.asks[0] is .Open { over } && over.keys == SEARCH
     f.over[0].keys = SEARCH.clone()
     let scene = mobile_scene(s, f)
-    assert mobile_rect(scene, "results/body/preferences/copy").h >= desk.base.TOUCH
+    assert mobile_rect(scene, "results/body/preferences/bell").h >= desk.base.TOUCH
     out.asks.clear()
     update(mut s, f, .Pick { row: 0 }, mut out)
     assert out.asks[0] is .Open { over } && over.keys == "place/keys"
-    assert saved_text("", out).contains("copy-on-select")
+    assert saved_text("", out).contains("activity.bell")
 }

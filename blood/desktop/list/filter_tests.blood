@@ -39,3 +39,17 @@ test "filtering leaves a session folded until the person visits its pane" {
     assert out.asks[0] is .Fold { key, on, .. } && key == "b" && !on
     assert out.asks.any({ a => a is .Show { place, .. } && place.pane is .Some(p) && p.id == 4 })
 }
+
+test "the map of a session marks the pane that is open in it, also when its tab is not the first" {
+    let f = facts()
+    f.hand = .Some(desk.base.Hand {})
+    f.window.w = 393.0
+    let tabs: Vec<desk.base.Tab> = [only(HERE, 1)[0].clone(), only(HERE, 2)[0].clone()]
+    // Under the list of a phone no tab is in view.
+    for id in 1..3u32 {
+        let pane = bphux.state.PaneId { id }
+        let plan: Vec<bphux.state.Spot> = [bphux.state.Spot { pane: pane.clone(), rect: bphux.state.Rect { w: 60, h: 38 } }]
+        f.computers = [desk.base.Computer { name: "", up: true, sessions: [desk.base.Session { name: "a", key: .Some("a"), line: HERE, tabs: tabs.clone(), plan }] }]
+        assert rows(f).any({ r => r.summary && r.active == .Some(pane.clone()) })
+    }
+}

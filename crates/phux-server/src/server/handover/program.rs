@@ -60,6 +60,25 @@ impl Checked {
         self.pinned.dir.path()
     }
 
+    /// A script is opened a second time, by what runs it. The open file is closed
+    /// by then, and every program in the server would be gone.
+    ///
+    /// # Errors
+    ///
+    /// It is no program itself.
+    #[cfg(target_os = "linux")]
+    pub(super) fn starts_by_itself(&self) -> io::Result<()> {
+        use std::os::unix::fs::FileExt as _;
+        let mut begins = [0; 4];
+        if self.file.read_at(&mut begins, 0)? == begins.len() && begins == *b"\x7fELF" {
+            return Ok(());
+        }
+        Err(io::Error::other(format!(
+            "{} is not a program itself but a script or the like, and a server can't go on as one. Put the program `phux` there, then upgrade again; this server goes on, and nothing was lost",
+            self.installed().display()
+        )))
+    }
+
     /// What starts it, to be used at once.
     ///
     /// # Errors

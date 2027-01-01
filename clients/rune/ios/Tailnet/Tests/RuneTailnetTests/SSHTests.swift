@@ -75,8 +75,14 @@ final class SSHTests: XCTestCase {
             do {
                 _ = try await server.connect(password: "fixture-password", pin: "ssh-ed25519 AAAAnot-the-key")
                 XCTFail("accepted incorrect host key")
-            } catch { XCTAssertEqual(error as? SSHFailure, .hostKeyMismatch) }
+            } catch {
+                XCTAssertEqual(error as? SSHFailure, .hostKeyMismatch(
+                    HostKeyMismatch(presented: server.pin, listed: ["ssh-ed25519 AAAAnot-the-key"])))
+            }
             XCTAssertTrue(server.state.methods.isEmpty)
+            // One refusal is one connection: a second needs the person.
+            try await Task.sleep(for: .milliseconds(300))
+            XCTAssertEqual(server.state.connections, 1)
         }
     }
 
@@ -206,6 +212,12 @@ private final class FixtureState: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         return recorded
+    }
+
+    var connections: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return channels.count
     }
 
     func record(_ method: String) {

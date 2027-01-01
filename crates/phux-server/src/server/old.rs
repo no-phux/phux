@@ -6,9 +6,9 @@ use std::path::{Path, PathBuf};
 
 use phux_config::socket::LINE_ONE_SOCKET;
 use rusqlite::Connection;
-use rustix::net::{self, AddressFamily, SocketAddrUnix, SocketType};
 
 use crate::org_store::store_in;
+use crate::runtime::one_is_beside;
 
 /// A 1.x server that runs.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -21,24 +21,11 @@ pub struct Old {
 }
 
 impl Old {
-    /// Whether one runs beside the server on `socket`. This waits for nothing,
-    /// also where the old one is frozen and has more callers than it can hold.
-    pub(crate) fn is_beside(socket: &Path) -> bool {
-        use rustix::io::Errno;
-        let calls = || {
-            let at = SocketAddrUnix::new(socket.with_file_name(LINE_ONE_SOCKET))?;
-            let caller = net::socket(AddressFamily::UNIX, SocketType::STREAM, None)?;
-            rustix::io::ioctl_fionbio(&caller, true)?;
-            net::connect(&caller, &at)
-        };
-        matches!(calls(), Ok(()) | Err(Errno::AGAIN | Errno::INPROGRESS))
-    }
-
     /// The one beside the 2.0 server on `socket`, while it runs.
     #[must_use]
     pub fn beside(socket: &Path) -> Option<Self> {
         let socket = socket.with_file_name(LINE_ONE_SOCKET);
-        if !Self::is_beside(&socket) {
+        if !one_is_beside(&socket) {
             return None;
         }
         let store = store_in(&phux_config::instance::state_dir(), &socket);
@@ -96,15 +83,15 @@ mod tests {
     fn one_that_is_frozen_is_seen_without_waiting_for_it() -> std::io::Result<()> {
         let dir = tempfile::tempdir()?;
         let new = dir.path().join("phux2.sock");
-        assert!(!Old::is_beside(&new));
+        assert!(!one_is_beside(&new));
         let old = UnixListener::bind(dir.path().join(LINE_ONE_SOCKET))?;
-        net::listen(&old, 1)?;
+        rustix::net::listen(&old, 1)?;
         // Nobody takes these in. One that waits would never end on Linux, and
         // a Mac turns the later ones away.
-        let seen: Vec<bool> = (0..8).map(|_| Old::is_beside(&new)).collect();
+        let seen: Vec<bool> = (0..8).map(|_| one_is_beside(&new)).collect();
         assert!(seen[0], "{seen:?}");
         drop(old);
-        assert!(!Old::is_beside(&new));
+        assert!(!one_is_beside(&new));
         Ok(())
     }
 

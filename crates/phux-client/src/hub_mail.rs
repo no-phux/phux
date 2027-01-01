@@ -17,7 +17,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use phux_dial::{CertTrust, QuicDial, TlsClientIdentity};
+use phux_dial::{CertTrust, DialError, QuicDial, TlsClientIdentity};
 use phux_protocol::policy::COORD_ALPN;
 use phux_work::Error;
 
@@ -97,6 +97,12 @@ impl HubLink {
         })
     }
 
+    /// The hub as the enrollment has it.
+    #[must_use]
+    pub fn hub(&self) -> &str {
+        &self.hub
+    }
+
     async fn connect(&self) -> Result<(quinn::Endpoint, quinn::Connection), String> {
         let resolved = phux_dial::addrs::lookup(&self.host, self.port)
             .await
@@ -121,16 +127,17 @@ impl HubLink {
     }
 
     async fn call(&self, line: &str, reply: Duration, gone: Lifeline) -> Result<String, Error> {
-        let unreachable = |why: String| {
-            Error::Keeper(format!(
+        let unreached = |why: String| {
+            format!(
                 "could not reach the hub {} that {} joined: {why}",
                 self.hub, self.name
-            ))
+            )
         };
+        let not_asked = |why| Error::NotAsked(unreached(why));
         let (endpoint, connection) = tokio::time::timeout(CONNECT_TIMEOUT, self.connect())
             .await
-            .map_err(|_| unreachable("no answer within 5s".to_owned()))?
-            .map_err(unreachable)?;
+            .map_err(|_| not_asked("no answer within 5s".to_owned()))?
+            .map_err(not_asked)?;
         let exchange = async {
             let (mut send, mut recv) = connection.open_bi().await?;
             send.write_all(line.as_bytes()).await?;
@@ -150,10 +157,11 @@ impl HubLink {
                 "the waiting caller exited; nothing was taken".to_owned(),
             )),
             Some(Err(_)) => Err(Error::Keeper("no reply before the deadline".to_owned())),
-            Some(Ok(Err(err))) => Err(unreachable(refused.map_or_else(
-                || err.to_string(),
-                |why| phux_dial::quic::close_error(&why).to_string(),
-            ))),
+            Some(Ok(Err(err))) => Err(match refused.as_ref().map(phux_dial::quic::close_error) {
+                Some(why @ DialError::AuthRefused(_)) => not_asked(why.to_string()),
+                Some(why) => Error::Keeper(unreached(why.to_string())),
+                None => Error::Keeper(unreached(err.to_string())),
+            }),
             Some(Ok(Ok(bytes))) => String::from_utf8(bytes)
                 .map_err(|_| Error::Keeper("the hub's reply is not UTF-8".to_owned())),
         }

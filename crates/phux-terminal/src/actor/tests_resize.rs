@@ -65,4 +65,5 @@ async fn grid(handle: &ResourceHandle) -> Result<(u16, u16), Box<dyn std::error:
 mod geometry;
 mod order;
 mod pty_geometry;
+mod queued_output;
 mod settles;

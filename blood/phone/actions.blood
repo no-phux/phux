@@ -4,8 +4,9 @@ namespace phone
 @derive(std.Json)
 priv struct Destination { host: str, session: str, pane: str, key: str, folder: str, agent: str, state: str, focused: bool }
 
+/// `waiting` is the number that the app itself shows.
 @derive(std.Json)
-priv struct Choices { hosts: Vec<str> = [], panes: Vec<Destination> = [], last: Vec<LastFolder> = [] }
+priv struct Choices { waiting: u64 = 0, hosts: Vec<str> = [], panes: Vec<Destination> = [], last: Vec<LastFolder> = [] }
 
 priv fn state_of(p: desk.base.PaneRow) -> str {
     if !p.notices.counts() { return "" }
@@ -56,7 +57,7 @@ priv fn choices(a: desk.app.App) -> Choices {
 pub fn read_choices(handle: u64, mut out: [u8]) -> u64 {
     let .Some(h) = std.hot.try_box_take<Held>(handle) else { return 0 }
     defer std.hot.box_put<Held>(handle, move h)
-    let bytes = std.bytes.of_str(std.json.encode(Choices { last: h.last.clone(), ..choices(h.app) }))
+    let bytes = std.bytes.of_str(std.json.encode(Choices { waiting: h.app.waits_for_person(), last: h.last.clone(), ..choices(h.app) }))
     if bytes.len() <= out.len { for i in 0..bytes.len() { out[i] = bytes[i] } }
     bytes.len()
 }

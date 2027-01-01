@@ -51,7 +51,7 @@ priv fn status(paths: [str]) -> bphux.state.CheckoutAnswer { .Status(bphux.state
 /// What is asked of the server, in a word each.
 priv fn asked(mut out: desk.base.Out) -> str {
     let all = ""
-    for x in std.mem.take(mut out.asks) { if x is .Checkout { of, turn, .. } { all.push(match of { .Status => "status#${turn} ", .Diff { path, .. } => "${path}#${turn} ", .File { path } => "file ${path}#${turn} ", .Wait { seen, path } => "wait ${path}${seen}#${turn} " }) } }
+    for x in std.mem.take(mut out.asks) { if x is .Checkout { of, turn, .. } { all.push(match of { .Status => "status#${turn} ", .Diff { path, .. } => "${path}#${turn} ", .File { path } | .There { path } => "file ${path}#${turn} ", .Home => "home#${turn} ", .Wait { seen, path } => "wait ${path}${seen}#${turn} " }) } }
     all
 }
 

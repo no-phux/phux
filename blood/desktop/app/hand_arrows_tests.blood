@@ -1,0 +1,23 @@
+/// The open arrows of a phone in the hand.
+namespace desk.app
+
+test "the open arrows cover no line of the pane, and give their room back" {
+    for size in [(393.0f32, 852.0f32, 336.0f32), (951.0, 852.0, 336.0), (852.0, 393.0, 200.0)] {
+        let s = held(size.0, size.1)?
+        s.app.windows[0].to_front()
+        s.app.hand = .Some(desk.base.Hand { safe: ui.Insets { bottom: size.2, ..BARS }, keys: true })
+        s.did = true
+        let _ = s.turn(2)?
+        let (had, list) = (s.app.windows[0].facts.frames[0].tiles[0].at, s.app.windows[0].facts.list)
+        s.app.told(0, .Pane(.Extra { name: "pad" }))
+        let _ = s.app.settle()
+        let f: view desk.base.Facts = s.app.windows[0].facts
+        let take = desk.pane.foot_take(s.app.windows[0].areas.pane, f)
+        assert take > 2.0 * desk.base.TOUCH && f.list == list
+        // On its side a phone has no lines to give.
+        if size.1 > 400.0 { assert f.frames[0].tiles[0].at.bottom() <= f.low() - f.keys_high() - take } else { assert f.frames[0].tiles[0].at == had }
+        s.app.told(0, .Pane(.Extra { name: "pad" }))
+        let _ = s.app.settle()
+        assert s.app.windows[0].facts.frames[0].tiles[0].at == had
+    }
+}

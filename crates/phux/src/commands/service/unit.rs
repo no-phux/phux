@@ -139,6 +139,11 @@ pub(super) fn systemd_unit_policy_lines() -> Vec<String> {
     ]
 }
 
+/// Else systemd ends the service with every pane when one of its other programs
+/// is killed for lack of memory. An older systemd ignores it. [`reconcile_unit`]
+/// adds it, and leaves another one that a person wrote.
+pub(super) const SYSTEMD_OOM_POLICY: &str = "OOMPolicy=continue";
+
 /// The `[Service]` keys [`reconcile_unit`] owns in a systemd unit. Every
 /// assignment of one is replaced by [`systemd_policy_lines`]; nothing else in
 /// the file is touched.
@@ -241,6 +246,7 @@ pub(crate) fn render_systemd_unit(plan: &ServicePlan) -> String {
     for line in systemd_policy_lines() {
         let _ = writeln!(out, "{line}");
     }
+    let _ = writeln!(out, "{SYSTEMD_OOM_POLICY}");
     for (key, value) in plan.environment() {
         let _ = writeln!(out, "Environment=\"{key}={}\"", systemd_quote(&value));
     }

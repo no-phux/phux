@@ -1,0 +1,10 @@
+/// libghostty-vt's C interface over phux's terminal engine.
+Package {
+    name: "ghostty"
+    version: "0.1.0"
+    deps: [
+        Dep { name: "engine", source: .Path { path: ".." }, caps: [.Env] }
+        Dep { name: "vt", source: .Git { url: "https://github.com/anomalyco/blood.git", rev: "02d7dd3e91e50049a881107c8561d706500a8777", path: "pkg/vt" }, caps: [.Env] }
+    ]
+    ffi: Ffi { symbols: ["ghostty_*", "malloc", "free", "memcpy", "memset", "shm_open", "shm_unlink", "mmap", "munmap", "readlink", "@indirect"] }
+}

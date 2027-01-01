@@ -78,6 +78,7 @@ async fn the_existing_outer_deadline_is_typed_before_error_wording() {
             "private-host-sentinel",
             crate::dial::DIAL_TIMEOUT,
             &AtomicBool::new(true),
+            &AtomicBool::new(true),
             std::future::pending(),
         )
         .await;
@@ -85,7 +86,8 @@ async fn the_existing_outer_deadline_is_typed_before_error_wording() {
         tokio::time::Instant::now() - start,
         crate::dial::DIAL_TIMEOUT + REPLY_WAIT
     );
-    assert!(result.unwrap_err().contains("did not answer"));
+    let error = result.unwrap_err();
+    assert!(error.contains("did not answer") && error.contains(CODE_MAY_BE_USED));
     trace.finish(false);
     assert_eq!(
         recorded.phases(),
@@ -110,6 +112,7 @@ async fn an_unsent_request_fails_at_the_dial_budget() {
             "host",
             crate::dial::DIAL_TIMEOUT,
             &AtomicBool::new(false),
+            &AtomicBool::new(false),
             std::future::pending(),
         )
         .await;
@@ -117,7 +120,8 @@ async fn an_unsent_request_fails_at_the_dial_budget() {
         tokio::time::Instant::now() - start,
         crate::dial::DIAL_TIMEOUT
     );
-    assert!(result.unwrap_err().contains("within 15s"));
+    let error = result.unwrap_err();
+    assert!(error.contains("within 15s") && !error.contains(CODE_MAY_BE_USED));
 }
 
 /// The CI failure: the request went out, and the server took longer than
@@ -134,7 +138,7 @@ async fn a_slow_issue_after_the_request_went_out_still_enrolls() {
         Ok("chain".to_owned())
     };
     let result = trace
-        .wait("host", crate::dial::DIAL_TIMEOUT, &sent, exchanged)
+        .wait("host", crate::dial::DIAL_TIMEOUT, &sent, &sent, exchanged)
         .await;
     assert_eq!(result.unwrap(), "chain");
 }
@@ -180,6 +184,7 @@ async fn typed_exchange_errors_remain_distinct_before_redaction() {
                     "private-host-sentinel",
                     crate::dial::DIAL_TIMEOUT,
                     &AtomicBool::new(false),
+                    &AtomicBool::new(false),
                     std::future::ready(Err(error)),
                 )
                 .await
@@ -191,5 +196,81 @@ async fn typed_exchange_errors_remain_distinct_before_redaction() {
             ["attempt_started", phase, "enroll_failed"]
         );
         assert!(!recorded.leaks_private());
+    }
+}
+
+/// Enroll with a server that hangs up with `code` after the handshake, or
+/// only once it has the whole request, as one that issued and then lost its
+/// reply does.
+async fn hung_up(reads: bool, code: u32) -> Result<String, Box<dyn std::error::Error>> {
+    let made = rcgen::generate_simple_self_signed(["localhost".to_owned()])?;
+    let key = rustls::pki_types::PrivateKeyDer::Pkcs8(made.signing_key.serialize_der().into());
+    let provider = Arc::new(phux_dial::tls::provider());
+    let mut tls = rustls::ServerConfig::builder_with_provider(provider)
+        .with_protocol_versions(&[&rustls::version::TLS13])?
+        .with_no_client_auth()
+        .with_single_cert(vec![made.cert.der().clone()], key)?;
+    tls.alpn_protocols = vec![phux_protocol::policy::ENROLL_ALPN.to_vec()];
+    let tls = quinn::crypto::rustls::QuicServerConfig::try_from(tls)?;
+    let endpoint = quinn::Endpoint::server(
+        quinn::ServerConfig::with_crypto(Arc::new(tls)),
+        "127.0.0.1:0".parse()?,
+    )?;
+    let dial = EnrollDial {
+        addr: endpoint.local_addr()?,
+        alternates: Vec::new(),
+        server_name: "localhost".to_owned(),
+        trust: phux_dial::CertTrust::SkipVerify,
+        inner: None,
+    };
+    let request = Request {
+        ticket: vec![0xab; 32],
+        csr: vec![1, 2, 3],
+    };
+    let server = async {
+        let connection = endpoint.accept().await.ok_or("no connection")?.await?;
+        if reads {
+            let (_send, mut recv) = connection.accept_bi().await?;
+            recv.read_to_end(phux_protocol::enroll::MAX_REQUEST).await?;
+        }
+        connection.close(code.into(), b"");
+        endpoint.wait_idle().await;
+        Ok::<_, Box<dyn std::error::Error>>(())
+    };
+    let trace = EnrollmentTrace::new();
+    let (result, hang_up) = tokio::join!(trace.exchange("host", &dial, &request), server);
+    hang_up?;
+    Ok(result.unwrap_err())
+}
+
+/// A reply lost after the request arrived says that the code may be used.
+/// A refusal is an answer and keeps its own words.
+#[tokio::test]
+async fn a_reply_lost_after_the_request_never_reads_as_an_unspent_code()
+-> Result<(), Box<dyn std::error::Error>> {
+    let lost = hung_up(true, 0).await?;
+    assert!(lost.contains(CODE_MAY_BE_USED), "{lost}");
+    let refused = hung_up(true, phux_dial::quic::AUTH_FAILED_CODE).await?;
+    assert!(refused.contains("refused the pairing token"));
+    assert!(!refused.contains(CODE_MAY_BE_USED), "{refused}");
+    Ok(())
+}
+
+/// Every error once the request is exposed carries the phrase, also those
+/// worded as an unreachable server.
+#[tokio::test]
+async fn an_unreachable_error_after_the_request_says_the_code_may_be_used() {
+    for (exposed, error) in [
+        (true, DialError::Unreachable("timed out".into())),
+        (true, DialError::Stalled("idle".into())),
+        (false, DialError::Unreachable("timed out".into())),
+        (false, DialError::Stalled("idle".into())),
+    ] {
+        let flag = AtomicBool::new(exposed);
+        let failed = std::future::ready(Err(error));
+        let result = EnrollmentTrace::new()
+            .wait("host", crate::dial::DIAL_TIMEOUT, &flag, &flag, failed)
+            .await;
+        assert_eq!(result.unwrap_err().contains(CODE_MAY_BE_USED), exposed);
     }
 }

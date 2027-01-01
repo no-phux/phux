@@ -1,0 +1,80 @@
+/// The host's decoder for PNG pixels.
+namespace ghostty
+
+/// Largest payload read from a file or a decoder, libghostty's own bound.
+pub const MAX_PAYLOAD: u64 = 400_000_000
+
+/// Which `GhosttySysOption` words the process keeps, and where.
+priv const SYS_USERDATA: u64 = 1
+priv const SYS_DECODE_PNG: u64 = 2
+priv const AT_ALLOCATOR: u64 = 32
+priv const PROCESS_BYTES: u64 = 80
+
+/// The one block of C memory shared by the process. Blood has no mutable globals; the runtime's
+/// latch keeps the address of whichever block came first.
+priv fn process_words() -> Addr needs { std.Unsafe, Heap } {
+    let fresh = c_memory(PROCESS_BYTES)
+    for i in 0..PROCESS_BYTES / 8 { let _ = store<u64>(fresh.at(i * 8), 0) }
+    // The latch sets the lowest bit, which no heap address has.
+    let kept = std.sync.latch_process_seed(fresh.raw()) - 1
+    if kept != fresh.raw() { c_release(fresh.slot()) }
+    address(kept)
+}
+
+@export("ghostty_sys_set")
+pub fn sys_set(option: i32, value: Option<Addr>) -> i32 {
+    provide { std.Unsafe, Heap, OwnAllocator } {
+        if option == 0 { return INVALID }
+        if option < 0 || option > 4 { return UNSUPPORTED }
+        // Random numbers and log lines are never asked of the host.
+        if option > 2 { return OK }
+        let words = process_words()
+        if !(std.os.target() is .Wasm) { write_allocator(words.at(AT_ALLOCATOR)) }
+        std.sync.fence(.SeqCst)
+        store<Slot>(words.at(option.to_u64() * 8), to_slot(value))
+    }
+}
+
+// ---- PNG ----
+
+@repr(C) @derive(Copy)
+priv struct CImage { w: u32, h: u32, data: Slot, len: u64 }
+
+/// Turns every PNG just stored into pixels with the host's decoder, or rejects it.
+///
+/// The decoder runs with the engine in its box, since it may be slow and is the host's code.
+/// Blood already counted a PNG at its decoded size, so the budget does not change.
+pub fn decode_images(t: Addr, mut events: Vec<vt.Event>) needs { std.Unsafe, Heap, Call } {
+    if !has_decoder() {
+        let .Some(term) = take(t) else { return }
+        engine.refuse_png(mut events, term[0].command)
+        give(t, move term)
+    }
+    loop {
+        let .Some(term) = take(t) else { return }
+        let found = engine.take_png(mut term[0])
+        give(t, move term)
+        let .Some((id, png)) = move found else { return }
+        let pixels = decode_png(png.view_of())
+        let .Some(term) = take(t) else { return }
+        if !engine.put_pixels(mut term[0], id, move pixels) { engine.reject_image(mut term[0], id, mut events, if has_decoder() { engine.BAD_DATA } else { engine.NO_DECODER }) }
+        give(t, move term)
+    }
+}
+
+priv fn has_decoder() -> bool needs { std.Unsafe, Heap } { load<u64>(process_words().at(SYS_DECODE_PNG * 8)) != 0 }
+
+priv fn decode_png(png: [u8]) -> Option<engine.Pixels> needs { std.Unsafe, Heap, Call } {
+    let words = process_words()
+    let decoder = load<u64>(words.at(SYS_DECODE_PNG * 8))
+    if decoder == 0 { return .None }
+    let out = c_malloc(std.mem.size_of<CImage>())?
+    defer c_release(out.slot())
+    let _ = store<CImage>(out, CImage { w: 0, h: 0, data: null(), len: 0 })
+    if !Call.decode(decoder, load<Slot>(words.at(SYS_USERDATA * 8)).get(), decoder_allocator(words.at(AT_ALLOCATOR)), png, out) { return .None }
+    let image = load<CImage>(out)
+    defer c_release(image.data)
+    let pixels = image.data.get()?
+    if image.len != image.w.to_u64() * image.h.to_u64() * 4 { return .None }
+    .Some(engine.Pixels { w: image.w, h: image.h, bytes: copy_in(pixels, image.len) })
+}

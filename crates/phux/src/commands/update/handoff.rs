@@ -179,7 +179,7 @@ pub(crate) fn typed(socket: &Path, is_usual: bool, words: &str) -> String {
     if is_usual {
         return format!("phux {words}");
     }
-    let socket = crate::commands::ssh_bootstrap::shell_quote(&socket.to_string_lossy());
+    let socket = crate::commands::quote::shell_quote(&socket.to_string_lossy());
     format!("phux --socket {socket} {words}")
 }
 

@@ -2,13 +2,31 @@
 namespace desk.line
 
 priv const AGAIN_NS: u64 = 350000000
+/// The same for a picture that nobody sees yet, and only when the server said that something happened there.
+priv const SELDOM_NS: u64 = 10000000000
 priv const SCREEN: str = "terminal.screen/1"
 priv const LIMIT: u64 = 8
 
 pub struct Picture { pub rows: u64, pub cols: u64, pub bytes: Vec<u8> }
 
+/// How a picture is kept up. Each costs the server and the network a whole screen.
+@derive(Copy, Eq)
+pub enum Pace {
+    /// As it is. The app is not in view.
+    Still,
+    /// Read once, as it may be shown at any moment, and later only after word of a change.
+    Seldom,
+    /// Somebody looks at it.
+    Often,
+}
+
+pub struct Wish { pub pane: bphux.state.PaneId, pub pace: Pace }
+
 @derive(Eq)
 priv struct Source { pane: bphux.state.PaneId, block: bphux.server.Key, run: u64 = 0 }
+
+/// `said`: what the server says by itself of the block.
+priv struct Want { source: Source, pace: Pace, said: bphux.server.Live }
 
 priv struct Read {
     source: Source,
@@ -17,16 +35,32 @@ priv struct Read {
     due: Option<u64> = .Some(0),
     picture: Option<Picture> = .None,
     received: bool = false,
+    pace: Pace,
+    said: bphux.server.Live,
+    asked_ns: u64 = 0,
+    /// Something happened there since it was asked for.
+    behind: bool = false,
+}
+
+priv fn Read.of(w: Want) -> Read { Read { source: w.source.clone(), pace: w.pace, said: w.said.clone(), due: if w.pace is .Still { .None } else { .Some(0) } } }
+
+/// Whoever begins to look has it read anew, and who just left a pane has the last of it.
+priv fn Read.follow(mut r: Read, w: Want, now: u64) {
+    if r.said != w.said { r.said = w.said.clone(); r.behind = true }
+    if r.pace != w.pace {
+        r.pace = w.pace
+        r.due = if r.pending is .None && !(w.pace is .Still) { .Some(now) } else { .None }
+    } else if r.pace is .Seldom && r.behind && r.pending is .None && r.due is .None { r.due = .Some(std.num.max(r.asked_ns + SELDOM_NS, now)) }
 }
 
 /// The directory for another session omits the password flag. Its live record still has it.
-priv fn source_in(m: bphux.server.Mirror, key: bphux.server.Key, id: bphux.state.PaneId) -> Option<Source> {
+priv fn source_in(m: bphux.server.Mirror, key: bphux.server.Key, id: bphux.state.PaneId, pace: Pace) -> Option<Want> {
     if !m.current { return .None }
     let .Some(v) = m.view else { return .None }
     let .Some(r) = v.row(key) else { return .None }
     if r.block.creator != bphux.server.TERMINAL || !(r.block.home is .Here) || r.block.borrowed { return .None }
     if r.live.status is .Some(s) && s.detail.occupant.password { return .None }
-    .Some(Source { pane: id.clone(), block: key, run: if r.block.run is .Some(run) { run.id } else { 0 } })
+    .Some(Want { source: Source { pane: id.clone(), block: key, run: if r.block.run is .Some(run) { run.id } else { 0 } }, pace, said: r.live.clone() })
 }
 
 priv fn may_read(c: bphux.state.Core, id: bphux.state.PaneId) -> bool {
@@ -35,12 +69,12 @@ priv fn may_read(c: bphux.state.Core, id: bphux.state.PaneId) -> bool {
     c.pane_elsewhere(id) is .Some(_)
 }
 
-priv fn source(c: bphux.state.Core, id: bphux.state.PaneId) -> Option<Source> {
+priv fn source(c: bphux.state.Core, id: bphux.state.PaneId, pace: Pace) -> Option<Want> {
     if !may_read(c, id) { return .None }
     let .Some(l) = c.link else { return .None }
     let key = c.block_of(id)?
-    if l.mirror.view is .Some(v) && v.row(key) is .Some(_) { return source_in(l.mirror, key, id) }
-    for o in l.others { if source_in(o.mirror, key, id) is .Some(s) { return .Some(s) } }
+    if l.mirror.view is .Some(v) && v.row(key) is .Some(_) { return source_in(l.mirror, key, id, pace) }
+    for o in l.others { if source_in(o.mirror, key, id, pace) is .Some(s) { return .Some(s) } }
     .None
 }
 
@@ -59,28 +93,32 @@ priv fn ask(mut out: std.bytes.Bytes, n: u32, host: bphux.server.Key, block: bph
     bphux.put_frame(mut out, bphux.server.BLOCK_READ, body)
 }
 
-priv fn sources(l: Line, wanted: [bphux.state.PaneId]) -> Vec<Source> {
+priv fn sources(l: Line, wanted: [Wish]) -> Vec<Want> {
     if !l.is_up() { return [] }
-    let keep: Vec<Source> = []
-    for id in wanted {
+    let keep: Vec<Want> = []
+    for w in wanted {
+        // Two windows may want the same one.
+        if keep.find_index({ k => k.source.pane == w.pane }) is .Some(i) { if w.pace is .Often { keep[i].pace = .Often }; continue }
         if keep.len() >= LIMIT { break }
-        if source(l.core, id) is .Some(s) { keep.push(move s) }
+        if source(l.core, w.pane, w.pace) is .Some(s) { keep.push(move s) }
     }
     keep
 }
 
 /// Keep abandoned request numbers until answered. A slow server cannot accumulate work on hover.
-priv fn select(mut reads: Vec<Read>, keep: Vec<Source>) {
-    for r in mut reads { if !keep.contains(r.source) { r.wanted = false; r.picture = .None } }
+priv fn select(mut reads: Vec<Read>, keep: Vec<Want>, now: u64) {
+    for r in mut reads {
+        if keep.find({ k => k.source == r.source }) is .Some(k) { if r.wanted { r.follow(k, now) } } else { r.wanted = false; r.picture = .None }
+    }
     reads.retain { r => r.wanted || r.pending is .Some(_) }
     for s in keep {
-        if reads.len() < LIMIT && !reads.any({ r => r.wanted && r.source == s }) { reads.push(Read { source: s.clone() }) }
+        if reads.len() < LIMIT && !reads.any({ r => r.wanted && r.source == s.source }) { reads.push(Read.of(s)) }
     }
 }
 
-pub fn Line.preview(mut l: Line, wanted: [bphux.state.PaneId], now: u64) {
+pub fn Line.preview(mut l: Line, wanted: [Wish], now: u64) {
     let keep = sources(l, wanted)
-    select(mut l.server.reads, keep)
+    select(mut l.server.reads, keep, now)
     for r in mut l.server.reads {
         if r.wanted && r.due is .Some(t) && t <= now {
             let .Some(link) = l.core.link else { return }
@@ -89,6 +127,8 @@ pub fn Line.preview(mut l: Line, wanted: [bphux.state.PaneId], now: u64) {
             ask(mut l.core.out, n, host, r.source.block)
             r.pending = .Some(n)
             r.due = .None
+            r.asked_ns = now
+            r.behind = false
         }
     }
 }
@@ -126,6 +166,6 @@ priv fn preview_reply(mut reads: Vec<Read>, kind: u8, body: [u8], now: u64) -> b
     if !reads[i].wanted { return true }
     reads[i].picture = picture(kind, body)
     reads[i].received = reads[i].picture is .Some(_)
-    if reads[i].received { reads[i].due = .Some(now + AGAIN_NS) }
+    if reads[i].received && reads[i].pace is .Often { reads[i].due = .Some(now + AGAIN_NS) }
     true
 }

@@ -12,19 +12,23 @@
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::sync::{OnceLock, mpsc};
+use std::sync::mpsc;
 use std::thread::JoinHandle;
 
 use phux_client::attach::{Dial, NoServer};
 use phux_client::selector::{self, Selector};
-use phux_client_runtime::{Target, Transport, session::Session};
+use phux_client_runtime::session::Session;
 use phux_config::socket::default_socket_path;
-use phux_dial::TlsClientIdentity;
+pub(super) use phux_edge::pipe::all_linked;
+pub(crate) use phux_edge::pipe::linked;
+use phux_edge::pipe::target;
 use tokio::sync::oneshot;
 
 use super::bridge::Bridge;
 use crate::commands::agent::AgentAction;
 use crate::commands::json_err::{Refusal, codes};
+use crate::commands::link_error;
+pub(crate) use crate::commands::link_error::by_number;
 use crate::commands::{Command, InsertPaneArgs, remote, satellite};
 use crate::exit_codes::{EXIT_FAILURE, EXIT_USAGE};
 
@@ -32,7 +36,6 @@ mod by_remote;
 mod ends;
 mod failed;
 mod here;
-mod linked;
 mod named;
 mod old;
 mod targets;
@@ -40,13 +43,11 @@ mod ways;
 
 use ends::{Carried, Coming};
 pub(crate) use ends::{Ends, leave};
+pub(super) use failed::tried;
 pub(crate) use failed::{failed, not_let_in, why_alone};
 pub(crate) use failed::{given_up, last_try};
 use failed::{lost, refused};
-pub(super) use failed::{none_runs, tried};
 use here::is_number;
-pub(super) use linked::all_linked;
-pub(crate) use linked::linked;
 pub(crate) use named::{address, as_written, from_here, on_there};
 pub(crate) use old::is_old;
 pub(crate) use ways::has_started;
@@ -197,22 +198,6 @@ async fn dial(
     Ok((bridge, signals))
 }
 
-/// Where `computer` is reached: through the server here, or as it was added.
-pub(crate) fn target(computer: &str) -> Result<Target, String> {
-    if let Some(linked) = linked(computer) {
-        return Ok(linked);
-    }
-    let mut target = Target::resolve(computer, None)?;
-    // One without a certificate of its own is shown that of the environment.
-    if matches!(target.transport, Transport::Quic(_) | Transport::Ws(_))
-        && target.client_identity == TlsClientIdentity::None
-    {
-        target.client_identity =
-            phux_dial::tls::client_identity_from_env().map_err(|why| why.to_string())?;
-    }
-    Ok(target)
-}
-
 /// A target or link that reads as `COMPUTER/` and a pane, tab or session.
 pub(crate) fn halves(text: &str) -> Option<(String, String)> {
     let plain = selector::parse(text).ok()?.to_string();
@@ -286,13 +271,6 @@ pub(crate) fn is_dialed(computer: &str) -> Result<bool, Refusal> {
 /// Whether it was added, or is reached like one that was.
 fn is_known(computer: &str) -> bool {
     remote::find(computer).is_some() || linked(computer).is_some()
-}
-
-/// [`by_number_alone`] for the target of this process.
-static BY_NUMBER: OnceLock<String> = OnceLock::new();
-
-pub(crate) fn by_number() -> Option<&'static str> {
-    BY_NUMBER.get().map(String::as_str)
 }
 
 /// What to do about `target`, when it is a name on another computer and the
@@ -419,7 +397,7 @@ fn stays_here(target: &str, why: &str, socket: &Path) -> Result<(), Refusal> {
     if let Some((computer, _)) = halves(target)
         && is_known(&computer)
     {
-        let _ = BY_NUMBER.set(format!(
+        link_error::set_by_number(format!(
             "this looks only on this computer; for one on '{computer}', run it there"
         ));
     }
@@ -446,7 +424,7 @@ pub(crate) enum Asks {
 fn elsewhere(target: &str, asks: Asks, socket: &Path) -> Result<Option<(String, String)>, Refusal> {
     if asks == Asks::Change && !halves(target).is_some_and(|(_, there)| is_number(&there)) {
         if let Some(hint) = by_number_alone(target) {
-            let _ = BY_NUMBER.set(hint);
+            link_error::set_by_number(hint);
         }
         return Ok(None);
     }

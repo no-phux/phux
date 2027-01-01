@@ -10,7 +10,7 @@ default-members = ["crates/phux"]
 exclude = ["clients", ".claude"]
 
 [workspace.package]
-version = "2.0.2"
+version = "2.0.4"
 edition = "2024"
 rust-version = "1.100"
 license = "Apache-2.0"
@@ -81,6 +81,8 @@ phux-config-core = { path = "crates/phux-config-core" }
 phux-design = { path = "crates/phux-design" }
 phux-work = { path = "crates/phux-work" }
 phux-dial = { path = "crates/phux-dial" }
+phux-edge = { path = "crates/phux-edge" }
+phux-pairing = { path = "crates/phux-pairing" }
 phux-perf = { path = "crates/phux-perf" }
 phux-git = { path = "crates/phux-git" }
 # Unix `openat(O_NOFOLLOW)` walk. Lexical paths live in `phux-protocol`.

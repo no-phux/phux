@@ -1,5 +1,7 @@
 package dev.phux.phone;
 
+import android.view.KeyEvent;
+
 import org.json.JSONArray;
 import org.json.JSONObject;
 import java.io.ByteArrayOutputStream;
@@ -240,8 +242,74 @@ public final class ComputersTest implements Computers.Vault {
         assert app().open(host("a", "abcd")).getString("key").equals("new-key");
     }
 
+    /** Android gives a remade activity its first intent again, also after another computer was paired. */
+    private static void usedLinksOutliveTheApp(File root) throws Exception {
+        File file = new File(root, "used-links");
+        String first = "phux://connect?quic=quic://a:8788#enroll=1", second = first + "2";
+        assert !new UsedLinks(file).has(first) : "a new link is not offered";
+        new UsedLinks(file).add(first);
+        assert !new UsedLinks(file).has(second) : "a new link is not offered";
+        new UsedLinks(file).add(second);
+        assert new UsedLinks(file).has(first) && new UsedLinks(file).has(second) : "a used link is offered again";
+        assert !new String(Files.readAllBytes(file.toPath()), UTF_8).contains("enroll") : "a link is kept in clear";
+    }
+
+    private static java.lang.reflect.Field field(Object of, String name) throws Exception {
+        java.lang.reflect.Field field = of.getClass().getDeclaredField(name);
+        field.setAccessible(true);
+        return field;
+    }
+
+    /** Gboard kept some of the Escapes that it saw. It gets one only to end what it composes. */
+    private static void escapeIsTakenBeforeTheKeyboard() throws Exception {
+        java.lang.reflect.Field raw = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
+        raw.setAccessible(true);
+        sun.misc.Unsafe unsafe = (sun.misc.Unsafe) raw.get(null);
+        android.view.View editor =
+                (android.view.View) unsafe.allocateInstance(Class.forName("dev.phux.phone.Workspace$Editor"));
+        KeyEvent press = (KeyEvent) unsafe.allocateInstance(KeyEvent.class);
+        field(editor, "composing").set(editor, "");
+        assert taken(editor, KeyEvent.KEYCODE_ESCAPE, press) : "Escape goes to the keyboard app";
+        assert !taken(editor, KeyEvent.KEYCODE_A, press) : "a letter passes the keyboard app by";
+        field(editor, "composing").set(editor, "ni");
+        assert !taken(editor, KeyEvent.KEYCODE_ESCAPE, press) : "Escape cannot end what is composed";
+    }
+
+    /** Whether the editor looks at the press itself. Either way android.jar ends it with a stub: of the press, or of View. */
+    private static boolean taken(android.view.View editor, int code, KeyEvent press) {
+        try { editor.onKeyPreIme(code, press); }
+        catch (RuntimeException stub) { return stub.getStackTrace()[0].getClassName().equals("android.view.KeyEvent"); }
+        throw new AssertionError("android.jar has an implementation");
+    }
+
+    /** The keys of a hardware keyboard that write no text, against UI_KEY_* in Blood's ui_host_abi.h. */
+    private static void hardwareKeys() {
+        int[][] keys = {{KeyEvent.KEYCODE_MOVE_HOME, 0xf729}, {KeyEvent.KEYCODE_MOVE_END, 0xf72b},
+            {KeyEvent.KEYCODE_PAGE_UP, 0xf72c}, {KeyEvent.KEYCODE_PAGE_DOWN, 0xf72d},
+            {KeyEvent.KEYCODE_FORWARD_DEL, 0xf728}, {KeyEvent.KEYCODE_INSERT, 0xf727},
+            {KeyEvent.KEYCODE_F1, 0xf704}, {KeyEvent.KEYCODE_F12, 0xf70f},
+            {KeyEvent.KEYCODE_DEL, 127}, {KeyEvent.KEYCODE_DPAD_RIGHT, 0xf703}};
+        for (int[] key : keys) assert Workspace.namedKey(key[0]) == key[1] : "key code " + key[0];
+        // These write text: a colon with Shift is what the layout says.
+        for (int code : new int[]{KeyEvent.KEYCODE_SEMICOLON, KeyEvent.KEYCODE_SLASH, KeyEvent.KEYCODE_LEFT_BRACKET, KeyEvent.KEYCODE_A})
+            assert Workspace.namedKey(code) == 0 : code;
+        assert Workspace.packed(0xf701, false, false, false, true) == 0x10f701 : "a held arrow repeats";
+        assert Workspace.packed('c', true, false, false, false) == 0x80063 : "Control-C";
+        assert Workspace.packed(0xf708, false, true, true, false) == 0x6f708 : "Alt-Shift-F5";
+        // The key, what a layout writes on it, and what a chord with it is.
+        int[][] chords = {{KeyEvent.KEYCODE_C, 'ㅊ', 'c'}, {KeyEvent.KEYCODE_C, 'с', 'c'}, {KeyEvent.KEYCODE_K, 'κ', 'k'},
+            {KeyEvent.KEYCODE_Q, '/', 'q'}, {KeyEvent.KEYCODE_LEFT_BRACKET, 'х', '['}, {KeyEvent.KEYCODE_1, '١', '1'},
+            {KeyEvent.KEYCODE_C, 'c', 'c'}, {KeyEvent.KEYCODE_COMMA, ',', ','}, {KeyEvent.KEYCODE_SLASH, '.', '.'},
+            {KeyEvent.KEYCODE_CTRL_LEFT, 0, 0}};
+        for (int[] chord : chords)
+            assert ChordKey.of(chord[0], chord[1]) == chord[2] : "chord of key " + chord[0] + " that writes " + chord[1];
+    }
+
     public static void main(String[] args) throws Exception {
         File root = new File(args[0]);
+        usedLinksOutliveTheApp(root);
+        escapeIsTakenBeforeTheKeyboard();
+        hardwareKeys();
         new ComputersTest(root).isolatedRetry();
         new ComputersTest(root).replaceAndForget();
         new ComputersTest(root).pairedAgain();
@@ -249,6 +317,9 @@ public final class ComputersTest implements Computers.Vault {
         new ComputersTest(root).interrupted();
         new ComputersTest(root).lockedForgetAndInterruptedIndex();
         new ComputersTest(root).failedReplacementKeepsOriginal();
+        assert ShareActivity.isWeb("https://example.org/doc") && ShareActivity.isWeb("http://box.test:3000");
+        for (String url : new String[]{"intent://x#Intent;end", "file:///data", "javascript:1", "phux://connect", "about:blank"})
+            assert !ShareActivity.isWeb(url) : url;
         System.out.println("Computer migration, retry, replacement, forgetting and atomicity passed");
     }
 }

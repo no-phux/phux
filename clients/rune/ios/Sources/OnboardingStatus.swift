@@ -45,6 +45,7 @@ enum OnboardingStatus {
     private static func enrollmentCode(_ error: PairingFailure) -> String {
         switch error {
         case .unreachable: "enroll_unreachable"
+        case .unanswered: "enroll_unanswered"
         case .codeRejected: "enroll_code_rejected"
         case .deviceKey: "enroll_device_key"
         case .other: "unknown"

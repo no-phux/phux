@@ -42,9 +42,11 @@ leaves the VPN connected and your saved pairings intact.
 | Symptom | What to do |
 | --- | --- |
 | Computer unreachable (`enroll_unreachable`) | Check the network and listener, then retry the same code. |
+| Connection failed after the code was sent (`enroll_unanswered`) | The code may already be used. Generate a new code. |
 | Code expired or used (`enroll_code_rejected`) | Generate a new code. |
 | Device key failed (`enroll_device_key`) | Check the [connection diagnostics](../connection-diagnostics.md). |
 | Saving failed after enrollment | Tap **Retry** to save the issued identity without spending another ticket. |
+| SSH host key is not one the tailnet lists | Compare the fingerprints as the alert says, then restart Tailscale on the computer and try again, or pair by QR. |
 | SSH cannot verify the selected computer | Check the VPN and MagicDNS, or pair by QR. |
 
 `Documents/rune-onboarding-status.json` records setup stages and error

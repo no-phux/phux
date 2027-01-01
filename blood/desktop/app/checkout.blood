@@ -1,14 +1,14 @@
-/// Passes on what the changes ask Git, over the connection that has the pane, and brings the answers back.
+/// Passes on what the changes ask Git, and the panes about a path, over the connection that has the pane, and brings the answers back.
 namespace desk.app
 
-@derive(Copy)
-priv struct Checking { win: u32, line: desk.base.LineId, request: u32, turn: u64 }
+priv struct Checking { win: u32, area: str, line: desk.base.LineId, request: u32, turn: u64 }
 
 pub fn App.check_out(mut a: App, w: u64, on: desk.base.PaneRef, of: bphux.state.CheckoutAsk, turn: u64) {
     // One whose connection is gone gets its answer when the pane is there again, as another one.
     let n = a.line(on.line) ?? { return }
+    let area = if of is .There { .. } | .Home { "pane" } else { "changes" }
     let request = a.lines[n].core.check_out(on.pane, of)
-    a.checking.push(Checking { win: a.windows[w].id, line: on.line, request, turn })
+    a.checking.push(Checking { win: a.windows[w].id, area, line: on.line, request, turn })
 }
 
 /// Tells the windows what came. True when something did.
@@ -22,7 +22,7 @@ pub fn App.checked(mut a: App) -> bool {
             let to = a.checking.remove(i) ?? { continue }
             let w = a.window(to.win) ?? { continue }
             any = true
-            a.heard(w, Asker { win: to.win, area: "changes", what: "" }, .Checkout { turn: to.turn, answer: c.answer.clone() })
+            a.heard(w, Asker { win: to.win, area: to.area.clone(), what: "" }, .Checkout { turn: to.turn, answer: c.answer.clone() })
         }
     }
     any

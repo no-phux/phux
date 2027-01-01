@@ -55,9 +55,39 @@ pub fn Server.proof_ends(s: Server) -> Option<u64> {
     }
 }
 
+/// A live socket can go quiet mid-command too. Allow much longer than a
+/// resume probe: these keys have already left and must never be replayed.
+priv const LOST_NS: u64 = 12_000_000_000
+priv const FEEDBACK_NS: u64 = 400_000_000
+
+pub fn Server.keys_expire(s: Server) -> Option<u64> {
+    if !s.is_open() || s.host.is_empty() || !s.answers || s.typing.probe is .None { return .None }
+    .Some(std.num.max(s.typing.asked_ns, s.typing.heard_ns) + LOST_NS)
+}
+
+pub fn Server.feedback_at(s: Server) -> Option<u64> {
+    if !s.is_open() || s.host.is_empty() { return .None }
+    if s.proof is .Asked { since } { return .Some(since + FEEDBACK_NS) }
+    if s.answers && s.typing.probe is .Some(_) { return .Some(s.typing.asked_ns + FEEDBACK_NS) }
+    .None
+}
+
+pub fn Line.feedback(mut l: Line) -> bool {
+    let text = ""
+    if l.server.feedback_at() is .Some(at) && (l.core.now_ns >= at || !l.link_status.is_empty()) {
+        text = if l.server.is_unsure() { "Checking link…" } else { "Sending keys…" }
+    }
+    if text == l.link_status { return false }
+    l.link_status = text
+    true
+}
+
 /// Another connection at once when the answer did not come.
 pub fn Server.give_up_unsure(mut s: Server, mut core: bphux.state.Core) -> bool needs { std.os.Libc } {
-    if s.more || !(s.proof is .Asked { .. }) || core.now_ns < (s.proof_ends() ?? core.now_ns + 1) { return false }
+    if s.more || s.proof is .Due { return false }
+    let deadline = if s.is_unsure() { s.proof_ends() } else { s.keys_expire() }
+    let at = deadline ?? { return false }
+    if core.now_ns < at { return false }
     s.wished = true
     s.lose(mut core, s.gone())
 }

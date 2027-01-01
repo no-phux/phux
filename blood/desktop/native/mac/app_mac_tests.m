@@ -83,6 +83,23 @@ static void check_menus(void) {
     CHECK([side.title isEqualToString:@"Sidebar"] && !side.hidden && [side.keyEquivalent isEqualToString:@"b"]);
     CHECK(set_menus("") == NATIVE_OK && !full.hidden && [full.keyEquivalent isEqualToString:@"b"]);
     CHECK(full.keyEquivalentModifierMask == NSEventModifierFlagCommand);
+    /* The key of a command that the bar has an item for is the command's, and no other item of the bar keeps it. */
+    NSMenuItem *quit = own.itemArray[0], *zoomed = NSApp.windowsMenu.itemArray[0];
+    zoomed.action = @selector(performZoom:);
+    quit.keyEquivalent = @"q";
+    zoomed.keyEquivalent = @"m";
+    full.action = @selector(copy:);
+    for (int round = 0; round < 2; round++) {
+        CHECK(set_menus("0\x1fmenu\x1f\n1\x1f" "system\x1fQuit\x1fterminate:\x1fm\x1f" "cs\n1\x1f" "system\x1f" "Copy\x1f" "copy:\x1f\x1f" "d\n") == NATIVE_OK);
+        CHECK(!quit.hidden && [quit.keyEquivalent isEqualToString:@"m"] && full.hidden && full.keyEquivalent.length == 0);
+        CHECK(quit.keyEquivalentModifierMask == (NSEventModifierFlagCommand | NSEventModifierFlagShift) && !zoomed.hidden);
+    }
+    CHECK(set_menus("0\x1fmenu\x1f\n1\x1f" "system\x1fQuit\x1fterminate:\x1fm\x1f" "c\n") == NATIVE_OK);
+    CHECK([quit.keyEquivalent isEqualToString:@"m"] && zoomed.hidden && zoomed.keyEquivalent.length == 0);
+    CHECK(set_menus("0\x1fmenu\x1f\n1\x1f" "system\x1fQuit\x1fterminate:\x1f\x1f\n") == NATIVE_OK);
+    CHECK(!quit.hidden && quit.keyEquivalent.length == 0 && [zoomed.keyEquivalent isEqualToString:@"m"]);
+    CHECK([titles(own) isEqualToString:@"Quit"] && set_menus("") == NATIVE_OK && !full.hidden && [full.keyEquivalent isEqualToString:@"b"]);
+    CHECK([quit.keyEquivalent isEqualToString:@"q"] && quit.keyEquivalentModifierMask == NSEventModifierFlagCommand);
 }
 
 /* The menu of the Dock. A malformed one changes nothing. */

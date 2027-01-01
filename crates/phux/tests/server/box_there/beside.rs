@@ -115,7 +115,7 @@ fn a_pipe_reaches_a_2_0_server_beside_a_1x_one() -> Result<(), Box<dyn Error>> {
 fn a_pipe_to_1x_alone_says_why_it_ends() -> Result<(), Box<dyn Error>> {
     let far = Paired::at(Computer::old, |_| Ok("*@global".to_owned()))?;
     let whys = [
-        "lost attach loop io error: connection lost: ",
+        "lost io error: connection lost: ",
         "client offered 2.0.0, server requires 1.x; update the phux server",
     ];
     for (endpoint, why) in endpoints(&far).iter().zip(whys) {

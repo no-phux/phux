@@ -9,6 +9,7 @@ rustls v0.23.0|ring,std (*)
 const HOST = {
   protocol: parseTree("phux-protocol v0.120.1|\n"),
   server: parseTree("phux-server v0.120.1|\nphux-config v0.120.1|\n"),
+  serverAlone: parseTree("phux-server v0.120.1|\n"),
   terminalApi: parseTree("phux-terminal-api v0.120.1|\nphux-config v0.120.1|\n"),
   config: parseTree("phux-config v0.120.1|\n"),
 };
@@ -54,16 +55,18 @@ test("MCP rejects the native replica engine", () => {
   }
 });
 
-test("the server production graph rejects client state", () => {
+test("the server rejects client state, but for what its edge has", () => {
   const clean = parseTree(CLEAN);
   expect(
     violations({
       full: parseTree(CLEAN),
       mcp: clean,
       ...HOST,
-      server: parseTree("phux-client-core v1.0.0|\n"),
+      serverAlone: parseTree("phux-client-core v1.0.0|\n"),
     }),
-  ).toEqual(["server: production graph reaches client state"]);
+  ).toEqual(["server: production graph reaches client state without the edge"]);
+  const server = parseTree("phux-edge v1.0.0|\nphux-client-core v1.0.0|\n");
+  expect(violations({ full: parseTree(CLEAN), mcp: clean, ...HOST, server })).toEqual([]);
 });
 
 test("phux-protocol rejects VT crates and optional features, and every production graph rejects the dev-only kits", () => {

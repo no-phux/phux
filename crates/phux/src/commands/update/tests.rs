@@ -93,7 +93,7 @@ impl ReleaseSource for FakeReleases {
         self.manifests
             .get(channel.as_str())
             .cloned()
-            .ok_or_else(|| UpdateError::Fetch(format!("no {} manifest", channel.as_str())))
+            .ok_or_else(|| UpdateError::Publishing(format!("no {} manifest", channel.as_str())))
     }
 
     fn manifest_signature(&self, channel: Channel) -> Result<String, UpdateError> {

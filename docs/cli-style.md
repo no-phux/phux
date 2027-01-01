@@ -99,7 +99,7 @@ rules are checked by tests, named beside them.
   uptime" are different clocks.
 - Creation prints only its id when stdout isn't a terminal, so
   `P=$(phux spawn ...)` captures `@7`; on a terminal it prints the sentence
-  and next command (`created!` in `crates/phux/src/output.rs`).
+  and next command (`created!` in `crates/phux-pairing/src/output.rs`).
 - A list collapses or truncates for a person only on a terminal; a pipe gets
   every row, and `-q` prints bare names, one per line (`phux ls -q`).
 - Colour follows `--color auto|always|never`. With `auto`, a terminal is

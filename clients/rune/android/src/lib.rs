@@ -132,8 +132,9 @@ async fn relay(local: &mut Way, remote: &mut Way) {
     }
 }
 
-// Return only once the authenticated dial succeeded or was refused. Closing the
-// descriptor ends this connection and drops its runtime, including pending reads.
+// Return only once the authenticated dial succeeded, or to say that it was
+// refused or that the computer is up without its phux. Closing the descriptor
+// ends this connection and drops its runtime, including pending reads.
 fn connect(input: &[u8], workspace: bool) -> Option<UnixStream> {
     dial(
         &phone::authenticated(&serde_json::from_slice(input).ok()?)?,
@@ -148,8 +149,8 @@ fn dial(target: &Target, workspace: bool) -> Option<UnixStream> {
         .ok()?;
     let mut remote = match runtime.block_on(Way::dial(target, Duration::from_secs(15))) {
         Ok(remote) => remote,
-        Err(WayError::Refused(_)) => return refused().ok(),
-        Err(_) => return None,
+        Err(WayError::Refused(_)) => return only(REFUSED).ok(),
+        Err(why) => return no_way(&why, workspace),
     };
     let (ours, local) = bridge(workspace).ok()?;
     std::thread::Builder::new()
@@ -167,10 +168,17 @@ fn dial(target: &Target, workspace: bool) -> Option<UnixStream> {
     Some(ours)
 }
 
-/// The refusal and nothing after it.
-fn refused() -> std::io::Result<UnixStream> {
+/// Says that only phux is silent there. For another failure, or without the
+/// native workspace, view.c and `Session.java` have their own words.
+fn no_way(why: &WayError, workspace: bool) -> Option<UnixStream> {
+    let said = why.only_phux_is_silent().filter(|_| workspace)?;
+    only(format!("lost {said}\n").as_bytes()).ok()
+}
+
+/// A way with this line and nothing after it.
+fn only(line: &[u8]) -> std::io::Result<UnixStream> {
     let (ours, mut local) = UnixStream::pair()?;
-    std::io::Write::write_all(&mut local, REFUSED)?;
+    std::io::Write::write_all(&mut local, line)?;
     Ok(ours)
 }
 

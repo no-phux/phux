@@ -1,7 +1,7 @@
 use super::*;
 use phux_protocol::wire::frame::FileUploadAck;
 use sha2::Digest as _;
-use std::fs::File;
+use std::fs::{self, File};
 use std::time::SystemTime;
 use tempfile::TempDir;
 

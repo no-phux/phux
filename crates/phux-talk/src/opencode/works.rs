@@ -25,7 +25,7 @@ use crate::{News, Work};
 /// How long something is tried. phux's server waits 10 s for a method.
 const TRIES_FOR: Duration = Duration::from_secs(8);
 /// How long to wait before it is tried again.
-const PAUSE: Duration = Duration::from_millis(250);
+pub(super) const PAUSE: Duration = Duration::from_millis(250);
 
 /// Do what comes, each beside the others, until nobody asks for more or listens
 /// any more. What came by then is done.

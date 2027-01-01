@@ -8,7 +8,7 @@ priv const IN_ALL: u64 = 200
 
 pub struct Search {
     pub text: str,
-    /// The panes: the one with the keyboard, then those in view, then the others.
+    /// The panes: the one with the keyboard, then those in view, then the others, then those that no tab shows.
     pub all: Vec<Sought>,
     pub hits: Vec<desk.base.Hit> = [],
     /// The hits are those of the text before that have this one too, until a server answers.
@@ -51,6 +51,11 @@ priv fn App.sought(a: App, w: u64) -> Vec<Sought> {
         else if s.in_view && t.in_view { near.push(move one) }
         else { rest.push(move one) }
     } } } }
+    // One that no tab shows runs on, and choosing a line in it brings it back.
+    for c in a.windows[w].facts.computers { for s in c.sessions { for p in s.hidden {
+        let place = desk.base.Place { line: p.pane.line, session: s.name.clone(), pane: .Some(p.pane.pane.clone()) }
+        rest.push(Sought { place, computer: c.name.clone(), name: p.name.clone() })
+    } } }
     first.append_move(move near)
     first.append_move(move rest)
     first
@@ -88,4 +93,15 @@ pub fn App.found(a: App) -> Option<desk.base.Search> {
     let s = a.seeking?
     let busy = a.lines.any({ l => l.core.hunt is .Some(_) })
     .Some(desk.base.Search { text: s.text.clone(), hits: s.hits.clone(), busy, full: s.hits.len() >= IN_ALL, refused: s.refused.clone() })
+}
+
+/// Ends the bar over a pane when the person goes elsewhere before its session is there. Nothing would show it
+/// meanwhile, yet it would have the keyboard, and take the person to the line whenever that session comes into view.
+pub fn App.leave_find(mut a: App, w: u64, mut out: desk.base.Out) {
+    let i = a.windows[w].facts.over.find_index({ o => o.area == "pane" && o.what == "find" }) ?? { return }
+    let on = a.windows[w].facts.over[i].on.clone() ?? { return }
+    if a.keyed(w) == .Some(on.line.n) { return }
+    // Its connection may be a new one by now, and has the same number.
+    if a.windows[w].facts.frames.any({ r => r.tiles.any({ t => t.pane.line.n == on.line.n && t.pane.pane == on.pane }) }) { return }
+    a.close_over(w, i, mut out)
 }

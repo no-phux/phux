@@ -5,6 +5,7 @@
 # tools/src/blood/suites.test.ts fails when a file attaches a client and has no line here.
 
 judges = [
+  "server::begins::the_keyboard_is_in_the_pane_or_tab_that_was_named",
   "server::box_there::a_person_attaches_to_another_computer",
   "server::by_address::tabs_that_were_made_there_stay",
   "server::by_address::what_is_left_after_a_block_ended_has_all_the_room",

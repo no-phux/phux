@@ -168,7 +168,7 @@ priv fn listed(mut s: State, f: desk.base.Facts, move answer: bphux.state.Checko
             s.narrow(f, kept)
         },
         .Refused { why } => { s.why = why; s.all = .None; s.hits = []; s.picked = 0; s.files_top = 0 },
-        .Diff(_) | .File(_) | .Stamp(_) => {},
+        .Diff(_) | .File(_) | .Stamp(_) | .Home(_) => {},
     }
 }
 
@@ -186,6 +186,6 @@ priv fn showed(mut s: State, f: desk.base.Facts, of: Option<File>, move answer: 
             s.page.top = std.num.min(top, last_top(s, f))
         },
         .Refused { why } => { s.page.note = why },
-        .Status(_) | .File(_) | .Stamp(_) => {},
+        .Status(_) | .File(_) | .Stamp(_) | .Home(_) => {},
     }
 }

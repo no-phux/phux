@@ -97,7 +97,7 @@ pub(crate) fn report_session_error(
             "run `phux doctor` for a health check".to_owned(),
         ),
         AgentSessionError::Transport(inner) => {
-            return json_err::report_no_server(json, inner, socket_path, verb);
+            return crate::commands::no_server::report_no_server(json, inner, socket_path, verb);
         }
     };
     json_err::Refusal::new(code, format!("{verb}: {err}"), remedy, exit_code).emit(json)

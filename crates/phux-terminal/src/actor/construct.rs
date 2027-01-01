@@ -12,6 +12,7 @@ use super::{
     TerminalActor, TerminalActorBundle, TerminalActorError, TerminalHandle, adopt_pty, effects,
     mpsc, spawn_pty, watch,
 };
+use libghostty_vt::mode::Mode;
 use phux_config_core::limits::ScrollbackLimits;
 
 impl TerminalActor {
@@ -142,6 +143,9 @@ impl TerminalActor {
             terminal
         };
         super::goes_on::prepare(&mut terminal, scrollback)?;
+        // A character of several code points, such as a family emoji, takes the cells of one. A pane
+        // that an older server began keeps the mode it has.
+        terminal.set_default_mode(Mode::GRAPHEME_CLUSTER, true)?;
         if let Some(colors) = default_colors {
             Self::install_default_colors(&mut terminal, colors)?;
         }

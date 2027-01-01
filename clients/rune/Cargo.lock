@@ -2350,7 +2350,7 @@ dependencies = [
 
 [[package]]
 name = "phux-client-core"
-version = "2.0.2"
+version = "2.0.4"
 dependencies = [
  "phux-core",
  "phux-protocol",
@@ -2362,7 +2362,7 @@ dependencies = [
 
 [[package]]
 name = "phux-client-runtime"
-version = "2.0.2"
+version = "2.0.4"
 dependencies = [
  "base64 0.23.1",
  "bytes",
@@ -2391,7 +2391,7 @@ dependencies = [
 
 [[package]]
 name = "phux-config"
-version = "2.0.2"
+version = "2.0.4"
 dependencies = [
  "ipnet",
  "jiff",
@@ -2412,7 +2412,7 @@ dependencies = [
 
 [[package]]
 name = "phux-config-core"
-version = "2.0.2"
+version = "2.0.4"
 dependencies = [
  "nix",
  "schemars",
@@ -2425,7 +2425,7 @@ dependencies = [
 
 [[package]]
 name = "phux-core"
-version = "2.0.2"
+version = "2.0.4"
 dependencies = [
  "bytes",
  "schemars",
@@ -2436,7 +2436,7 @@ dependencies = [
 
 [[package]]
 name = "phux-dial"
-version = "2.0.2"
+version = "2.0.4"
 dependencies = [
  "futures-util",
  "hex",
@@ -2458,7 +2458,7 @@ dependencies = [
 
 [[package]]
 name = "phux-protocol"
-version = "2.0.2"
+version = "2.0.4"
 dependencies = [
  "bitflags 2.13.2",
  "bytes",

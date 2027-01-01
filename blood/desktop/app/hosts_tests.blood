@@ -93,3 +93,15 @@ test "a computer that the server here has linked is listed, and one of that name
     std.test.assert_eq("dials", dials(a), "box far ")
     assert a.computers().any { c => c.name == "far" }
 }
+
+test "a window does not come back with a computer that the registry has no more" {
+    let old = "{\"frames\":[{\"computer\":\"old\",\"session\":\"a\"}]}"
+    let both = "{\"frames\":[{\"computer\":\"old\",\"session\":\"a\"},{\"computer\":\"new\",\"session\":\"b\"}]}"
+    for (kept, back, dialled) in [(old, false, ""), (both, true, "new ")] {
+        let a = App.new(true)
+        registry(mut a, "{\"hosts\":[{\"name\":\"new\"}]}")
+        a.effects.clear()
+        assert a.restore("{\"windows\":[${kept}]}") == back
+        std.test.assert_eq("dials", dials(a), dialled)
+    }
+}

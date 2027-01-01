@@ -5,9 +5,13 @@ use std::process::ExitCode;
 
 use phux_client::attach::{AttachError, Dial};
 use phux_protocol::v2 as wire;
+use phux_protocol::v2::words::Target;
 use phux_protocol::wire::frame::AttachTarget;
 
+use super::aim::read;
+use super::change::Thing;
 use super::{Done, EXIT_FAILURE, EXIT_USAGE, Refusal, Server, codes};
+use crate::commands::attach::asks::Place;
 use crate::commands::attach::far::asked_at;
 use crate::commands::attach::{asks, attach, finalize_recording};
 use crate::commands::attach_cli::{declare_size_lock, declared_attach_role, plan_rec};
@@ -74,10 +78,33 @@ impl Server {
         let Some(name) = session else {
             return Ok(AttachTarget::Last);
         };
-        let Some(known) = self.session(&name).await? else {
-            return Err(not_found(&name, asked_at(&self.socket)));
+        if let Some(known) = self.session(&name).await? {
+            return Ok(AttachTarget::ByName(known.session.name.clone()));
+        }
+        self.place_in_session(&name).await
+    }
+
+    /// The session that has the block or the tab that `target` means, where the
+    /// attach begins.
+    async fn place_in_session(&mut self, target: &str) -> Result<AttachTarget, Refusal> {
+        let is_name = matches!(read(target)?.target, Target::Named(_));
+        let thing = match self.thing(target).await {
+            Err(why) if is_name && why.err.code == codes::NO_SUCH_TARGET => {
+                return Err(not_found(target, asked_at(&self.socket)));
+            }
+            thing => thing?,
         };
-        Ok(AttachTarget::ByName(known.session.name.clone()))
+        // The records of its session were read to find it.
+        let view = self.view()?;
+        let place = match thing {
+            Thing::Session(_) => None,
+            Thing::Tab(key) => view.tabs().position(|tab| tab.key == key).map(Place::Tab),
+            Thing::Block(key) => view.block(key).map(|block| Place::Block(block.alias.0)),
+        };
+        if let Some(place) = place {
+            asks::begin_at(place);
+        }
+        Ok(AttachTarget::ByName(view.session().name.clone()))
     }
 
     /// The session for one who names none: the one they were shown last.

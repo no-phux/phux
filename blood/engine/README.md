@@ -1,28 +1,29 @@
 # The terminal engine
 
 What a pane's program writes goes in here, and the screen, the history, encoded keys and snapshots come
-out. It speaks libghostty-vt's C interface over Blood's own terminal, `vt`, so the Rust crates link it
-with `GHOSTTY_DIR` in place of libghostty. `ghostty` in a name means that interface.
+out. It works on Blood's own terminal, `vt`, and adds what libghostty does otherwise or more of.
+`c/` is a package of its own: it speaks libghostty-vt's C interface on top of this one, so the Rust crates
+link it with `GHOSTTY_DIR` in place of libghostty. `ghostty` in a name means that interface. It goes when
+the Rust does.
 
 | | |
 |---|---|
-| `abi.blood` | Pointers, records, memory and callbacks shared with C |
-| `terminal/` | A terminal's life: writing, settings, callbacks, tracked places |
-| `grid/` | Reading cells, and the captured frame that a client draws |
-| `select/` | Words, lines and mouse gestures |
+| `terminal/` | A terminal's life: writing, settings, tracked places. `advance` stops at each thing a host has to do |
+| `grid/` | Reading cells, and history that is packed |
 | `format/` | A screen as text, HTML or VT |
 | `input/` | Keys, mouse, focus and paste as bytes |
 | `kitty/` | Images |
 | `snapshot/` | A whole terminal as bytes, in libghostty's format, so old and new builds of phux attach to each other |
+| `c/` | The C interface: pointers, memory and callbacks, the frame that a client draws, and selections |
 
 ```sh
 just blood just test                # phux's tests on this engine; they judge it
-(cd blood/engine && $BLOOD test)    # its own few
+(cd blood/engine && $BLOOD test)    # its own few, and those of `c/`
 pdev bench blood/engine  # output, a redraw, a long history
 bun tools/main.ts blood-engine DIR  # builds it and prints what GHOSTTY_DIR takes
 ```
 
-Only what phux calls is here. When a change in phux calls another function, the
+Only what phux calls is in `c/`. When a change in phux calls another function, the
 link fails and names it. A static library links every wrapper of the Rust bindings that is not generic
 or `#[inline]`, called or not, which only the iOS library's build shows.
 

@@ -14,7 +14,8 @@ As phux wants it: a saved command is started again only by the person (`docs/rec
 - **Panes of two computers** share a window, never a tab. Not tried with two live servers.
 - **"Sign in"** and bringing the port of an ssh computer here are tried with a stand-in `ssh` only. A typed password is
   in no file, argument or log, but Blood cannot overwrite a string in memory.
-- **Files** are read as text up to 1 MB, pictures up to 8 MB. A path that begins with `~` cannot be read.
+- **Files** are read as text up to 1 MB, pictures up to 8 MB. `view-file` cannot read a path that begins with `~`; a
+  click on one can.
 - **Pages** take no right click, no pointer that only moves, no input method, and have no address field. A reader hears
   their name only.
 - **A hidden tile** of any kind is looked at only by giving it a place, which everybody in the session sees.

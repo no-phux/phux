@@ -4,18 +4,13 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use phux_core::block::{BlockKey, Event, HostKey};
+use phux_core::block::{BlockKey, Event};
 
 use super::host::Server;
 use super::listeners;
-use crate::atomic::write_atomic;
 use crate::policy::PolicyEngine;
 use crate::runtime::Listening;
-use crate::workload::{WorkloadError, tickets};
-
-/// Which host the server in a directory was when it last ended its guests. A
-/// store that began anew, or was replaced, has another.
-const FILE: &str = "guests-of";
+use crate::workload::tickets;
 
 impl Server {
     /// Know who is paired, and end the guests of what is gone.
@@ -63,17 +58,17 @@ impl Server {
         let Some((registry, tokens)) = self.guests_files() else {
             return;
         };
-        let file = dir.join(FILE);
+        let dir = dir.to_owned();
         let host = self.known.host();
-        tokio::task::spawn_blocking(
-            move || match end_former((&registry, &tokens), &file, host) {
+        tokio::task::spawn_blocking(move || {
+            match tickets::end_former_guests(&registry, &tokens, &dir, host) {
                 Ok(0) => {}
                 Ok(ended) => {
                     tracing::info!(ended, "guests of the store before this one were ended");
                 }
                 Err(why) => tracing::error!(%why, "guests of the store before were not ended"),
-            },
-        );
+            }
+        });
     }
 
     fn end_guests_where(&self, is_gone: impl Fn(BlockKey) -> bool + Send + 'static) {
@@ -90,22 +85,4 @@ impl Server {
             }
         });
     }
-}
-
-fn end_former(
-    (registry, tokens): (&Path, &Path),
-    file: &Path,
-    host: HostKey,
-) -> Result<usize, WorkloadError> {
-    let former = std::fs::read_to_string(file).ok();
-    let former = former.and_then(|host| host.trim().parse::<HostKey>().ok());
-    if former == Some(host) {
-        return Ok(0);
-    }
-    // Written down last, so that what fails is done at the next start.
-    let ended = former.map_or(Ok(0), |former| {
-        tickets::end_guests(registry, tokens, former, |_| true)
-    })?;
-    write_atomic(file, host.to_string().as_bytes())?;
-    Ok(ended)
 }

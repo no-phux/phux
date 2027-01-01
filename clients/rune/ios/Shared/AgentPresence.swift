@@ -24,7 +24,7 @@ struct AgentPresence: Codable, Hashable, Sendable {
     /// What a tap off any row opens: the one pane that waits, else the
     /// inbox. A pushed update carries no rows, so it opens the inbox.
     var link: URL? {
-        (waiting == 1 ? rows.first.flatMap { URL(string: $0.link) } : nil) ?? Self.inbox
+        (waiting == 1 ? rows.first { $0.state == "needs_you" }.flatMap { URL(string: $0.link) } : nil) ?? Self.inbox
     }
     static let inbox = URL(string: "phux://inbox")
 }

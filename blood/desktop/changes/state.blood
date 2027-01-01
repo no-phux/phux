@@ -267,7 +267,7 @@ priv fn opened(mut s: State, f: desk.base.Facts, move answer: bphux.state.Checko
             s.page.top = std.num.min(top, last_top(s, f))
         },
         .Refused { why } => { s.page.note = why },
-        .Status(_) | .Diff(_) | .Stamp(_) => {},
+        .Status(_) | .Diff(_) | .Stamp(_) | .Home(_) => {},
     }
 }
 

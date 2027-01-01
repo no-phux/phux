@@ -3,6 +3,7 @@
 use std::path::Path;
 
 use super::ServicePlan;
+use crate::commands::pair::write_paired_mode;
 
 /// The listener-address variables a supervised server may inherit from the
 /// environment the install runs in (a systemd user manager can import it).
@@ -44,22 +45,6 @@ fn remote_entry_point(
         return Some("[iroh]");
     }
     (!config.connector.is_empty()).then_some("[[connector]]")
-}
-
-/// Write `[policy] mode = "paired"` into `config`, creating the file and
-/// the `[policy]` table when they are missing. Existing keys and comments
-/// stay (`phux_config::settings::write_edit`).
-pub(crate) fn write_paired_mode(config: &Path) -> Result<(), String> {
-    phux_config::settings::write_edit(
-        config,
-        "policy.mode",
-        phux_config::settings::Edit::Set(toml::Value::String("paired".to_owned())),
-    )
-    .map_err(|err| format!("could not set [policy] mode in {}: {err}", config.display()))?;
-    // A paired server refuses to start on a state directory others can write.
-    let state = phux_config::instance::state_dir();
-    phux_server::owner_dir::tighten(&state)
-        .map_err(|err| format!("could not make {} owner-only: {err}", state.display()))
 }
 
 /// A unit whose server opens a remote entry point starts only under

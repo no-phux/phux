@@ -33,24 +33,30 @@ test.each([
   expect(named.stderr.toString()).toContain(why);
 });
 
-test("only the rehearsal builds a release without a tag, and it signs, publishes and keeps nothing", () => {
+test("a release is built without its tag ahead of it, and by the rehearsal, which signs and publishes nothing", () => {
   const named = workflowNames().filter((file) =>
     Object.values(jobs(workflow(file))).some(
       (each) => table(each["with"] ?? {})["id"] !== undefined,
     ),
   );
-  expect(named).toEqual(["release-rehearsal.yml"]);
+  expect(named).toEqual(["release-build.yml", "release-rehearsal.yml"]);
   const rehearsal = workflow("release-rehearsal.yml");
   for (const id of ["cli-build", "desk-build"]) {
     expect(table(job(rehearsal, id)["with"])["sign"]).toBe(false);
   }
   // build-cli.yml signs unless it is told not to, desk-build.yml only when it is told to.
   const release = workflow("release.yml");
-  expect(table(job(release, "cli-build")["with"])["sign"] ?? true).toBe(true);
-  expect(table(job(release, "desk-build")["with"])["sign"]).toBe(true);
+  const ahead = workflow("release-build.yml");
+  for (const signed of [release, ahead]) {
+    expect(table(job(signed, "cli-build")["with"])["sign"] ?? true).toBe(true);
+    expect(table(job(signed, "desk-build")["with"])["sign"]).toBe(true);
+  }
   // The installer asks for Apple's signature, and of a release it is never kept from that.
   expect(table(job(rehearsal, "install")["with"])["unsigned"]).toBe(true);
   expect(job(release, "desk-install")["with"]).toBeUndefined();
+  expect(job(ahead, "install")["with"]).toBeUndefined();
+  expect(ahead["permissions"]).toEqual({ actions: "read", contents: "read" });
+  expect(workflowText("release-build.yml")).not.toMatch(/gh release|: write|MINISIGN/);
   expect(rehearsal["permissions"]).toEqual({ actions: "read", contents: "read" });
   expect(workflowText("release-rehearsal.yml")).not.toMatch(
     /secrets\.\w|secrets: |gh release|: write/,

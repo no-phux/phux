@@ -145,6 +145,18 @@ impl View {
         !members.any(|block| block.bound_to.is_none())
     }
 
+    /// Whether closing `target` leaves an ephemeral session it is in with
+    /// nothing that keeps it.
+    pub fn empties_ephemeral(&self, target: CloseTarget) -> bool {
+        let taken = self.taken_by(target);
+        let mut sessions = taken.iter().map(|key| self.blocks[key].session);
+        sessions.any(|session| {
+            let mut left = self.blocks.values().filter(|b| b.session == session);
+            let kept = left.any(|b| b.bound_to.is_none() && !taken.contains(&b.key));
+            self.is_ephemeral(session) && !kept
+        })
+    }
+
     pub fn is_ephemeral(&self, session: SessionKey) -> bool {
         let session = self.sessions.get(&session);
         session.is_some_and(|session| session.lifetime == SessionLifetime::Ephemeral)

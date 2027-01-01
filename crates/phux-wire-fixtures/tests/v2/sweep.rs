@@ -2,8 +2,11 @@
 //! every message: kept, or refused in so many words. Never lost in silence.
 
 use std::collections::BTreeSet;
+use std::fmt::Write as _;
 
+use phux_protocol::v2::{Declaration, Fault, Record, SessionView, Tell, TellResult, Written};
 use phux_wire_fixtures::v2::{Sample, messages};
+use serde::Serialize;
 use serde_json::Value;
 
 use crate::coverage::rooms;
@@ -90,6 +93,20 @@ fn nothing_a_later_build_adds_is_lost_in_silence() {
     assert!(held.contains("Split_NewStack"), "{held:?}");
 }
 
+/// The first message with a record called `name`, and which of its fields that is.
+fn holder(name: &str) -> Option<(Sample, usize)> {
+    let holds = |message: &Sample, id: u32| {
+        let all = message.spec().fields;
+        all.iter().any(|field| field.id == id && field.ty == name)
+    };
+    let mut all = messages().into_iter().filter_map(|message| {
+        let all = fields(&message.frame());
+        let at = all.iter().position(|(id, _)| holds(&message, *id));
+        at.map(|at| (message, at))
+    });
+    all.next()
+}
+
 /// The samples of the messages hold one of each record. Here are all of
 /// them, so that every choice has its turn.
 #[test]
@@ -103,26 +120,12 @@ fn every_other_sample_keeps_what_a_later_build_adds() {
         "Tell",
         "TellResult",
     ];
-    let holds = |name: &str| {
-        let mut all = messages().into_iter();
-        all.find_map(|message| {
-            let spec = message.spec();
-            let all = fields(&message.frame());
-            let at = all.iter().position(|(id, _)| {
-                spec.fields
-                    .iter()
-                    .any(|field| field.id == *id && field.ty == name)
-            });
-            at.map(|at| (message, at))
-        })
-        .unwrap_or_else(|| panic!("no message holds {name}"))
-    };
     let mut refused = BTreeSet::new();
     for (name, samples) in phux_wire_fixtures::v2::records() {
         if requests.contains(&name) {
             continue;
         }
-        let (message, at) = holds(name);
+        let (message, at) = holder(name).unwrap_or_else(|| panic!("no message holds {name}"));
         let own = fields(&message.frame())[at].1.clone();
         let own: Value = serde_json::from_slice(&own).unwrap();
         for sample in samples.into_iter().filter(|sample| *sample != own) {
@@ -164,4 +167,55 @@ fn an_ending_nobody_knows_is_still_an_ending() {
         let back = fields(&read.frame())[at].1.clone();
         assert_eq!(serde_json::from_slice::<Value>(&back).unwrap(), record);
     }
+}
+
+/// What is written again of `record`, called `name`, or whether it is refused as new (`r`) or as damage (`d`).
+fn outcome(name: &str, held: Option<&(Sample, usize)>, record: &Value) -> Result<String, char> {
+    let read = match name {
+        // Some are passed on unread, and some are in no message.
+        "SessionView" => alone::<SessionView>(record),
+        "Declaration" => alone::<Declaration>(record),
+        "Tell" => alone::<Tell>(record),
+        "TellResult" => alone::<TellResult>(record),
+        _ => {
+            let (message, at) = held.unwrap_or_else(|| panic!("no message holds {name}"));
+            let read = message.try_read_like(&with(message, *at, record));
+            let back = |read: Sample| fields(&read.frame()).swap_remove(*at).1;
+            read.map(|read| String::from_utf8(back(read)).unwrap())
+                .map_err(|error| error.fault)
+        }
+    };
+    read.map_err(|fault| if fault.is_unknown() { 'r' } else { 'd' })
+}
+
+fn alone<T: Record + Serialize>(record: &Value) -> Result<String, Fault> {
+    let read: T = Written::of_same(record)?.read()?;
+    Ok(serde_json::to_string(&read).unwrap())
+}
+
+/// For whoever reads protocol 2 in another language: every sample as it is written, and under it each place where a
+/// later build might add something, with what becomes of a field there, or of a choice without and with something in
+/// it. `k` is kept, `r` refused as new.
+#[test]
+fn what_becomes_of_each_addition_is_recorded() {
+    let mut text = String::new();
+    for (name, samples) in phux_wire_fixtures::v2::records() {
+        let held = holder(name);
+        for sample in samples {
+            let _ = writeln!(
+                text,
+                "{name}\n  {}",
+                outcome(name, held.as_ref(), &sample).unwrap()
+            );
+            for room in rooms(name, &sample) {
+                let all = future::at(&sample, &room);
+                let all = all.iter().map(|later| {
+                    outcome(name, held.as_ref(), later).map_or_else(|why| why, |_| 'k')
+                });
+                let _ = writeln!(text, "    {} {}", all.collect::<String>(), room.at);
+            }
+        }
+    }
+    assert!(text.contains(" kk ") && text.contains(" rr ") && !text.contains(" d"));
+    schema::matches_file("tests/v2/records.txt", &text);
 }

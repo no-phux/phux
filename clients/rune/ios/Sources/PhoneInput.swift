@@ -10,7 +10,14 @@ final class PhoneInput: UITextView, UITextViewDelegate {
     /// keyboard can move it either way. Third-party keyboards (Hex and the
     /// like) move the cursor by `adjustTextPosition`; each step is an arrow.
     static let rawDocument = sentinel + sentinel
-    private(set) var context: InputContext?
+    private(set) var context: InputContext? {
+        didSet { if context?.token != oldValue?.token { typed = TypedHangul() } }
+    }
+    /// The Korean keyboard has no marked text. It reads the syllable before the caret and writes it anew for each
+    /// letter, so the raw document keeps what it may still change.
+    private var typed = TypedHangul()
+    private var document: String { Self.sentinel + typed.text + Self.sentinel }
+    private var caret: NSRange { NSRange(location: 1 + typed.text.utf16.count, length: 0) }
     var send: (([String: Any], InputContext) -> [String: Any]?)?
     var didDismiss: ((InputContext) -> Void)?
     /// A system picker over the surface holds the keyboard; its taking and
@@ -22,6 +29,7 @@ final class PhoneInput: UITextView, UITextViewDelegate {
     private var dismissedToken: UInt64?
     private var selection = InputSelection(anchor: 0, focus: 0)
     private var trackpad: Trackpad?
+    private let held = KeyRepeat()
     private var raw: Bool { context?.kind != "field" }
     private var dictating: Bool { textInputMode?.primaryLanguage == "dictation" }
     private var composing: Bool { markedTextRange != nil || dictating }
@@ -108,17 +116,25 @@ final class PhoneInput: UITextView, UITextViewDelegate {
     }
 
     private func restoreDocument(_ next: InputContext) {
-        let desired = next.kind == "field" ? next.text : Self.rawDocument
+        let desired = next.kind == "field" ? next.text : document
         selection = next.kind == "field"
             ? InputSelection(anchor: next.anchor, focus: next.focus)
-            : InputSelection(anchor: 1, focus: 1)
+            : InputSelection(anchor: caret.location, focus: caret.location)
         programmatic {
             if text != desired { timed("text") { text = desired } }
             if selectedRange != selection.range { timed("selection") { selectedRange = selection.range } }
         }
     }
 
+    /// The terminal's cursor may be elsewhere now: what was typed is not to be changed any more.
+    func forget() {
+        guard !composing, !typed.text.isEmpty else { return }
+        typed = TypedHangul()
+        programmatic { text = document; selectedRange = caret }
+    }
+
     func retire() {
+        held.stop()
         context = nil
         composition = nil
         programmatic {
@@ -137,6 +153,7 @@ final class PhoneInput: UITextView, UITextViewDelegate {
     func suspend() {
         let kept = context?.kind == "terminal" ? Self.rawDocument : ""
         let ends = composing || composition != nil
+        held.stop()
         context = nil
         composition = nil
         guard ends || text != Self.rawDocument else { return }
@@ -178,6 +195,7 @@ final class PhoneInput: UITextView, UITextViewDelegate {
             commit(captured)
         }
         guard let captured = context else { return }
+        forget()
         emit(["op":"key", "name":"Enter", "ctrl":false, "alt":false, "shift":false, "command":false], captured)
     }
     override func deleteBackward() { mutate { super.deleteBackward() } }
@@ -220,23 +238,22 @@ final class PhoneInput: UITextView, UITextViewDelegate {
 
     private func publishRaw(_ captured: InputContext, finishedComposition: Bool) {
         let value = text ?? ""
-        if value == Self.rawDocument, !finishedComposition { return }
+        if value == document, !finishedComposition { return }
         var body = Substring(value)
         if body.hasPrefix(Self.sentinel) { body = body.dropFirst() }
         if body.hasSuffix(Self.sentinel) { body = body.dropLast() }
-        let committed = String(body)
         // Only the sentinel before the caret went: an actual Backspace.
-        let deleted = value.isEmpty || (value == Self.sentinel && selectedRange.location == 0)
-        // Reset before the next key or a reentrant callback can arrive.
-        programmatic { text = Self.rawDocument; selectedRange = NSRange(location: 1, length: 0) }
-        if finishedComposition, committed.isEmpty {
-            emit(["op":"cancel"], captured)
-            return
-        }
+        let deleted = typed.text.isEmpty && (value.isEmpty || (value == Self.sentinel && selectedRange.location == 0))
+        let change = typed.take(String(body))
+        // Reset before the next key or a reentrant callback can arrive. A syllable that can still
+        // change is left alone: the Korean keyboard reads it between two calls.
+        if value != document { programmatic { text = document; selectedRange = caret } }
+        if finishedComposition, change.added.isEmpty { emit(["op":"cancel"], captured) }
         // An IME/dictation replacement can remove the sentinels themselves.
         // Only a lost leading sentinel outside a composition is a Backspace.
-        if deleted { emit(["op":"key", "name":"Backspace"], captured) }
-        if !committed.isEmpty { emit(["op":"text", "text":committed], captured) }
+        let erased = deleted && !finishedComposition ? 1 : change.erased
+        for _ in 0..<erased { emit(["op":"key", "name":"Backspace"], captured) }
+        if !change.added.isEmpty { emit(["op":"text", "text":change.added], captured) }
     }
 
     private func emit(_ operation: [String: Any], _ captured: InputContext) {
@@ -249,15 +266,17 @@ final class PhoneInput: UITextView, UITextViewDelegate {
         }
     }
     func named(_ name: String, ctrl: Bool = false, alt: Bool = false,
-               shift: Bool = false, command: Bool = false) {
+               shift: Bool = false, command: Bool = false, again: Bool = false) {
         guard !composing, let captured = context else { return }
+        forget()
         emit(["op":"key", "name":name, "ctrl":ctrl, "alt":alt,
-              "shift":shift, "command":command], captured)
+              "shift":shift, "command":command, "repeat":again], captured)
     }
     override func paste(_ sender: Any?) {
         guard raw else { super.paste(sender); return }
         guard !composing else { return }
         if let captured = context, let value = UIPasteboard.general.string {
+            forget()
             emit(["op":"paste", "text":value], captured)
         }
     }
@@ -272,34 +291,43 @@ final class PhoneInput: UITextView, UITextViewDelegate {
         if let captured = context { emit(["op":"select_all"], captured) }
     }
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        held.stop()
         let unhandled = Set(presses.filter { press in
             guard !composing, let key = press.key else { return true }
-            return !handleKey(key.charactersIgnoringModifiers, flags: key.modifierFlags)
+            let (characters, flags) = (characters(of: key), key.modifierFlags)
+            guard handleKey(characters, flags: flags) else { return true }
+            // A command is done once, however long its keys are down.
+            guard !flags.contains(.command) else { return false }
+            held.start(key.keyCode) { [weak self] in
+                guard let self, isFirstResponder else { return false }
+                return handleKey(characters, flags: flags, again: true)
+            }
+            return false
         })
         if !unhandled.isEmpty { super.pressesBegan(unhandled,with:event) }
+    }
+    override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        for press in presses { if let key = press.key { held.ended(key.keyCode) } }
+        super.pressesEnded(presses, with: event)
+    }
+    override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        held.stop()
+        super.pressesCancelled(presses, with: event)
     }
 
     // Kept separate from UIPress construction so the app's input contract
     // probe can exercise the same hardware routing as UIKit.
     @discardableResult
-    func handleKey(_ characters: String, flags: UIKeyModifierFlags) -> Bool {
+    func handleKey(_ characters: String, flags: UIKeyModifierFlags, again: Bool = false) -> Bool {
         guard !composing, context != nil else { return false }
         if raw, clipboardCommand(characters, flags: flags) { return true }
-        // UIKit calls the Backspace key "delete" and gives forward Delete DEL.
-        var names = [UIKeyCommand.inputUpArrow:"Up", UIKeyCommand.inputDownArrow:"Down",
-            UIKeyCommand.inputLeftArrow:"Left", UIKeyCommand.inputRightArrow:"Right",
-            UIKeyCommand.inputHome:"Home", UIKeyCommand.inputEnd:"End",
-            UIKeyCommand.inputPageUp:"PageUp", UIKeyCommand.inputPageDown:"PageDown",
-            UIKeyCommand.inputEscape:"Escape", "\r":"Enter", "\t":"Tab",
-            UIKeyCommand.inputDelete:"Backspace", "\u{7F}":"Delete"]
-        for n in 1...12 { names["UIKeyInputF\(n)"] = "F\(n)" }
-        let name = names[characters]
+        let name = Self.names[characters]
         // Ctrl or Command going down has no character, and a key not named
         // here can have a long one. Rust refuses both, and a refusal drops
         // the keyboard.
         guard name != nil || characters.count == 1, routesKey(name, flags: flags) else { return false }
         named(name ?? characters, ctrl:flags.contains(.control),
-              alt:flags.contains(.alternate), shift:flags.contains(.shift), command:flags.contains(.command))
+              alt:flags.contains(.alternate), shift:flags.contains(.shift), command:flags.contains(.command), again:again)
         return true
     }
 
@@ -339,8 +367,10 @@ final class PhoneInput: UITextView, UITextViewDelegate {
         if raw {
             // A keyboard moved the caret (a third-party spacebar drag): each
             // character it moved is an arrow, and the caret goes back.
-            let moved = selectedRange.length == 0 ? selectedRange.location - 1 : 0
-            programmatic { selectedRange = NSRange(location: 1, length: 0) }
+            // The Korean one selects the syllables that it is about to write anew.
+            guard text == document, typed.text.isEmpty || selectedRange.length == 0 else { return }
+            let moved = selectedRange.length == 0 ? selectedRange.location - caret.location : 0
+            programmatic { selectedRange = caret }
             for _ in 0..<abs(moved) { named(moved < 0 ? "Left" : "Right") }
         } else {
             selection.update(selectedRange)
@@ -374,36 +404,5 @@ final class PhoneInput: UITextView, UITextViewDelegate {
     override var accessibilityValue: String? {
         get { raw ? (text ?? "").replacingOccurrences(of: Self.sentinel, with: "") : text }
         set {}
-    }
-}
-
-/// Spacebar-trackpad travel as arrow keys, as phux-mobile's RawTrackpad did.
-struct Trackpad {
-    /// Points of floating-cursor travel per arrow. The keyboard already
-    /// scales the finger up about 2.5x, so a cell's width (8pt) sent an
-    /// arrow for every 3pt of finger: too twitchy to land a caret. This is
-    /// about 7pt of finger, the arrow pad's step.
-    static let step: CGFloat = 18
-    /// A row is taller than a cell is wide, and a sideways swipe drifts.
-    static let rowStep: CGFloat = 48
-    var last: CGPoint
-    var travel: CGFloat = 0
-    var rise: CGFloat = 0
-
-    /// The arrows the move to `point` is worth. A column step clears the
-    /// vertical travel, so a sideways swipe's drift never adds up to a row.
-    mutating func keys(to point: CGPoint) -> [String] {
-        travel += point.x - last.x
-        rise += point.y - last.y
-        last = point
-        let columns = Int((travel / Self.step).rounded(.towardZero))
-        if columns != 0 {
-            travel -= CGFloat(columns) * Self.step
-            rise = 0
-            return Array(repeating: columns < 0 ? "Left" : "Right", count: abs(columns))
-        }
-        let rows = Int((rise / Self.rowStep).rounded(.towardZero))
-        rise -= CGFloat(rows) * Self.rowStep
-        return Array(repeating: rows < 0 ? "Up" : "Down", count: abs(rows))
     }
 }

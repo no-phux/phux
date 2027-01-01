@@ -12,6 +12,7 @@
 //! holds are dropped, and then everything that waited is done.
 
 mod before;
+mod children;
 mod file;
 mod lock;
 mod memory;
@@ -65,7 +66,6 @@ const ANSWERS_WITHIN: Duration = Duration::from_secs(1);
 /// How long a client has to hang up once the server said its last. Until then
 /// what a person types still comes.
 const LEAVES_WITHIN: Duration = Duration::from_millis(500);
-const LOOK_AGAIN: Duration = Duration::from_millis(5);
 
 type Key = (BlockKey, RunId);
 
@@ -96,9 +96,7 @@ pub(super) async fn part(host: &Host) {
 async fn part_links(host: &Host) {
     if let Some(links) = host.with(|server, _| server.links.clone()) {
         drop(tokio::time::timeout(LEAVES_WITHIN, links.heard()).await);
-        links.part();
-        // Their connections still have to say it.
-        tokio::time::sleep(LOOK_AGAIN).await;
+        links.part().await;
     }
 }
 
@@ -160,6 +158,8 @@ pub struct Again {
     args: Vec<OsString>,
     /// The file to go on from, if it does.
     pub(super) resume: Option<RawFd>,
+    /// What the program before started, when it goes on from one.
+    children: Vec<i32>,
     env: InheritedUpgradeEnv,
 }
 
@@ -177,6 +177,7 @@ impl Again {
     pub fn of_this_process() -> Result<Self, String> {
         let mut again = Self::read(std::env::args_os().skip(1))?;
         if again.resume.is_some() {
+            again.children = phux_resource::proc_query::children();
             again.env = InheritedUpgradeEnv::take_from_env();
             cleanup_executable_snapshot(again.env.snapshot_dir.as_deref());
             take_name(again.env.source_exe.as_deref());
@@ -223,6 +224,7 @@ impl Again {
         Ok(Self {
             args,
             resume,
+            children: Vec::new(),
             env: InheritedUpgradeEnv::none(),
         })
     }
@@ -367,8 +369,12 @@ impl Upgrade<'_> {
         how: How,
         may_end: &[wire::BlockKey],
     ) -> Result<Ready, Not> {
+        self.host.store_has_room().map_err(failed)?;
         let (runs, file) = self.carry(how, may_end).await?;
         let takes_lock = self.try_out(&program, &file, PROBE_TIMEOUT).await?;
+        // Last, because what it says of itself says more.
+        #[cfg(target_os = "linux")]
+        program.starts_by_itself().map_err(failed)?;
         let mut open = FdFlagsGuard::new();
         let carried = runs.values().flat_map(|handed| handed.carried.values());
         let fds = carried.flat_map(|run| run.carried.fds.iter().map(AsRawFd::as_raw_fd));

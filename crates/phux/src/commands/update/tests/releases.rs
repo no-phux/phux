@@ -121,7 +121,7 @@ fn a_pin_verifies_its_sidecar_and_survives_a_missing_manifest() {
     assert_eq!(outcome.plan.latest_tag(), "v9.9.8");
 
     let err = run(&fake, direct(&bin.join("phux")), Handoff::Skipped, &opts()).unwrap_err();
-    assert!(matches!(err, UpdateError::Fetch(_)), "{err:?}");
+    assert!(matches!(err, UpdateError::Publishing(_)), "{err:?}");
 }
 
 /// A tampered archive and a missing artifact both fail without touching

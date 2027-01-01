@@ -5,7 +5,8 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use phux_client::recovery::Recovery;
-use phux_work::{Client, Endpoint, KeeperExit, Launcher};
+use phux_server::asked::{work_endpoint as endpoint, work_store};
+use phux_work::{Client, KeeperExit};
 
 use super::json_err::codes;
 
@@ -14,23 +15,12 @@ const KEEPER_IDLE_EXIT: Duration = Duration::from_secs(600);
 /// Overrides [`KEEPER_IDLE_EXIT`] for a keeper started without `--idle-exit`.
 const KEEPER_IDLE_ENV: &str = "PHUX_WORK_IDLE_EXIT_SECS";
 
-fn endpoint() -> Endpoint {
-    Endpoint::new(
-        &phux_config::instance::state_dir(),
-        &phux_config::instance::runtime_dir(),
-    )
-}
-
 /// The client of the store, which starts a keeper when none answers.
 pub(crate) fn client() -> Result<Client, phux_work::Error> {
-    let endpoint = endpoint();
     let program = phux_config::instance::running_executable().map_err(|err| {
         phux_work::Error::Keeper(format!("could not find this phux binary: {err}"))
     })?;
-    let log = endpoint.store.parent().map(|dir| dir.join("keeper.log"));
-    let args = vec!["keeper".into()];
-    let launcher = Launcher { program, args, log };
-    Ok(Client::new(endpoint, Some(launcher)))
+    Ok(work_store(program))
 }
 
 /// The machines whose mail is in this store: those with a satellite credential
@@ -85,6 +75,7 @@ pub(crate) fn report_with_recovery(
     } else {
         error!("{}", err);
         if let Some(recovery) = recovery
+            && err.write_outcome_unknown()
             && let Some(id) = &recovery.operation_id
         {
             hint!("work-store operation id: {id}; keep it for reconciliation");
@@ -120,6 +111,12 @@ const fn classify(err: &phux_work::Error) -> (&'static str, u8, &'static str) {
             codes::MISSION_STORE,
             1,
             "the write may have committed; reconcile state before retrying. For keyed writes, keep the original operation id and identical arguments; never blindly use a fresh id. Check keeper.log beside the work store",
+        ),
+        phux_work::Error::NotAsked(_) => (
+            codes::MISSION_STORE,
+            1,
+            "see that the hub runs, and with `phux workload list` there that it still knows this \
+             computer. An older phux 2.0 on the hub refuses mail and claims until it is updated",
         ),
         phux_work::Error::NoClaim { .. } => (
             codes::CLAIM_NOT_FOUND,

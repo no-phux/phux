@@ -108,6 +108,31 @@ async fn its_first_line_says_why_there_is_no_way_and_no_secret() {
     }
 }
 
+/// Over QUIC both are the same silence.
+#[tokio::test]
+async fn a_stopped_server_is_told_from_a_computer_that_is_silent() {
+    use phux_client_runtime::Target;
+    // Nobody listens at a port that was just given back.
+    let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = free.local_addr().unwrap();
+    drop(free);
+    let stopped = Target::quic(addr.to_string());
+    // TEST-NET-1 is no computer.
+    let mut asleep = Target::quic("192.0.2.1:8788");
+    asleep.cert_fingerprint = Some("ab".repeat(32));
+    for (target, line) in [
+        (stopped, "lost The computer answers, but phux does not\n"),
+        (asleep, "lost The connection failed.\n"),
+    ] {
+        let (mut ours, near) = UnixStream::pair().unwrap();
+        let dial = Way::dial(&target, Duration::from_millis(200));
+        run(near, dial, std::future::pending()).await;
+        let mut said = String::new();
+        ours.read_to_string(&mut said).await.unwrap();
+        assert_eq!(said, line);
+    }
+}
+
 #[tokio::test]
 async fn an_end_that_is_closed_ends_a_dial() {
     let (ours, near) = UnixStream::pair().unwrap();

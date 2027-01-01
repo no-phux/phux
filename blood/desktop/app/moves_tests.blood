@@ -28,3 +28,13 @@ test "a move that is taken back at once keeps the place of the pane, whatever th
     let _ = a.settle()
     assert kept == 2 && a.windows[0].frames.len() == 1
 }
+
+test "a session that ends gives the keyboard to the frame used before it, not to the one beside" {
+    let a = app_with("{\"windows\":[{\"list\":false,\"frames\":[{\"session\":\"a\"},{\"session\":\"b\"},{\"session\":\"c\"}]}]}")
+    for n in 0..3u64 { with_panes(mut a, n, [n.to_u32() + 1]) }
+    for at in [1u64, 0, 2] { a.windows[0].facts.at = at; let _ = a.settle() }
+    assert focused(a) == 3
+    a.lines[2].server.left = true
+    let _ = a.settle()
+    assert sessions(a, 0) == "/a /b " && focused(a) == 1
+}

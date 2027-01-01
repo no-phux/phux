@@ -62,7 +62,7 @@ pub fn commit(path: str, edits: [desk.base.Edit]) -> (str, str) needs { std.sys.
 
 /// Size and time. `missing` when the file is not there, empty when it could not be looked at.
 priv fn stamp_of(path: str) -> str needs { std.sys.Fs } {
-    try { let st = std.sys.Fs.stat(path)?; "${st.len}:${st.modified}" } catch {
+    try { let st = std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path))?; "${st.len}:${st.modified}" } catch {
         std.sys.IoError { kind, .. } => if kind is .NotFound { "missing" } else { "" },
     }
 }
@@ -173,7 +173,7 @@ priv fn parent_of(path: str) -> str {
 
 /// The permission bits to put back, or `0600` for a file that is not there yet.
 priv fn mode_of(path: str) -> u32 needs { std.sys.Fs } {
-    let st = try { std.sys.Fs.stat(path)? } catch { std.sys.IoError { .. } => return 0o600 }
+    let st = try { std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path))? } catch { std.sys.IoError { .. } => return 0o600 }
     let bits = (st.mode & 0o777).to_u32()
     if bits == 0 { 0o600 } else { bits }
 }

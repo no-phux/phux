@@ -282,6 +282,12 @@ fn failure(err: &phux_work::Error) -> ToolError {
             1,
             "the write may have committed; reconcile before retrying. For mail, keep operation_id and identical arguments in the same work store; never blindly use a fresh durable id. Check keeper.log beside the work store",
         ),
+        Error::NotAsked(_) => (
+            "mission_store",
+            1,
+            "see that the hub runs, and with `phux workload list` there that it still knows this \
+             computer. An older phux 2.0 on the hub refuses mail and claims until it is updated",
+        ),
         Error::NotJoined { .. } => (
             "mail_not_joined",
             1,

@@ -210,6 +210,83 @@ test "a pane fills the window again when one comes back to it" {
     assert a.windows[0].facts.panes_shown() == 3
 }
 
+/// What fills the window, and the pane with the keyboard.
+priv fn fills(a: App) -> (bool, u32) { (a.windows[0].facts.filled, focused(a)) }
+
+/// Goes to a tab as the list and its keys do.
+priv fn to_tab(mut a: App, index: u64) {
+    a.show(0, desk.base.Place { line: a.lines[0].id, tab: .Some(index) }, .Here)
+    let _ = a.settle()
+}
+
+priv fn then(mut a: App, name: str) {
+    a.command(name)
+    let _ = a.settle()
+}
+
+/// Two tabs, with two panes in each, and the first pane of both fills the window.
+priv fn both_filled() -> App {
+    let a = app_with("")
+    with_panes(mut a, 0, [1, 2])
+    a.lines[0].core.has_tabs("last", [[1, 2], [3, 4]])
+    let _ = a.settle()
+    then(mut a, "fill-window")
+    to_tab(mut a, 1)
+    assert fills(a) == (false, 3)
+    then(mut a, "fill-window")
+    a
+}
+
+test "each tab keeps the pane that fills it" {
+    let a = both_filled()
+    assert fills(a) == (true, 3)
+    to_tab(mut a, 0)
+    assert fills(a) == (true, 1)
+    // Another tab with the first in view, and no longer filling the second.
+    a.lines[0].core.has_tabs("last", [[1, 2], [3, 4], [5]])
+    let _ = a.settle()
+    assert fills(a) == (true, 1)
+    to_tab(mut a, 1)
+    then(mut a, "fill-window")
+    assert fills(a) == (false, 3)
+    to_tab(mut a, 0)
+    assert fills(a) == (true, 1)
+}
+
+test "a split shows all of its tab again, and of no other" {
+    let new_beside = bphux.state.Action.NewPaneBeside { pane: bphux.state.PaneId.local(1), side: .Right, cwd: "", argv: [] }
+    for act in [bphux.state.Action.Split { dir: .Horizontal }, new_beside] {
+        let a = both_filled()
+        to_tab(mut a, 0)
+        a.lines[0].core.act(act)
+        let _ = a.settle()
+        assert !a.windows[0].facts.filled
+        // Also once one has been to the new pane, and back.
+        a.lines[0].core.has_tabs("last", [[1, 2, 5], [3, 4]])
+        a.lines[0].core.act(.FocusPane { pane: bphux.state.PaneId.local(5) })
+        let _ = a.settle()
+        then(mut a, "go-back")
+        assert fills(a) == (false, 1)
+        to_tab(mut a, 1)
+        assert fills(a) == (true, 3)
+        to_tab(mut a, 0)
+        assert fills(a) == (false, 1)
+    }
+}
+
+test "a split of the only pane in a tab gives the window back to all sessions" {
+    let a = app_with(TWO)
+    with_panes(mut a, 0, [1])
+    with_panes(mut a, 1, [3])
+    a.windows[0].facts.at = 0
+    let _ = a.settle()
+    then(mut a, "fill-window")
+    assert fills(a) == (true, 1)
+    a.lines[0].core.act(.Split { dir: .Horizontal })
+    let _ = a.settle()
+    assert !a.windows[0].facts.filled && a.windows[0].facts.panes_shown() == 2
+}
+
 test "going back twice is where one was, and an ended pane is passed over" {
     let a = app_with("")
     with_panes(mut a, 0, [1, 2, 3])

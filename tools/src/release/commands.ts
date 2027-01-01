@@ -10,7 +10,9 @@ import { main as publishPlan } from "./publish-plan.ts";
 import { releaseStatus } from "./status.ts";
 import { releaseDrift } from "./release-drift.ts";
 import { releaseManifest } from "./release-manifest.ts";
+import { replaceAssetsCommand } from "./replace-assets.ts";
 import { prReadyCommand } from "./pr-ready-ci.ts";
+import { sbom } from "./sbom.ts";
 
 const text = { type: "string" } as const;
 
@@ -22,6 +24,8 @@ export const commands: Record<string, Command> = {
     run: () => publishPlan(),
   },
   "release-manifest": releaseManifest,
+  "replace-assets": replaceAssetsCommand,
+  "release-sbom": sbom,
   "next-plan": {
     summary: "Decide whether next.yml rebuilds the CLI for a channel's green SHA (outputs).",
     usage: "next|blood SHA",

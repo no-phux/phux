@@ -105,6 +105,8 @@ Only `phux-protocol` is published; Cargo manifests define the edges.
 | `phux-terminal` | Terminal kind: PTY, libghostty actor, replay, input encoding, agent detection |
 | `phux-terminal-api` | engine-independent Terminal contracts and ports |
 | `phux-server` | the daemon; links no VT library and no PTY |
+| `phux-edge` | everything of it that touches a network: who comes in, from where, and the ways to other computers |
+| `phux-pairing` | the commands that pair computers, for `phux` and for the edge alone |
 | `phux-mcp` | `phux mcp`: MCP over stdio |
 | `phux-old-server` | starts a released 1.x server for the 1.x client's tests; dev-only |
 | `phux-creator-kit` | checks any creator of blocks against the contract in `phux-resource`; dev-only |
@@ -200,8 +202,8 @@ Vendor rate limits still apply.
 | the wire | `phux-protocol/src/v2/`; then [regenerate](./protocol.md) |
 | CLI/config docs | `phux/src/commands/cli.rs`, `commands/<verb>.rs`, `phux-config/src/schema.rs`; then `just docs-gen` |
 | agent detection | `phux-agent-rules/rules/*.toml`, `phux-terminal/src/agent_detect/` |
-| authorization | `phux-server/src/server/rights.rs`, `edge/`, `policy.rs`, `workload.rs` |
-| remote access | `phux/src/commands/enroll.rs`, `remote_target.rs`, `phux-client-runtime/src/dial.rs`, `phux-server/src/transport/` |
+| authorization | `phux-server/src/server/rights.rs`, `edge/`; `phux-edge/src/policy.rs`, `workload.rs` |
+| remote access | `phux-pairing/src/commands/enroll.rs`, `remote_target.rs`, `phux-client-runtime/src/dial.rs`, `phux-edge/src/transport/` |
 
 Each kind of block comes from a creator, a program that connects as a client
 does. The terminal is one that the server runs itself, in

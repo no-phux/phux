@@ -20,17 +20,20 @@ priv struct FarWay {
     priv next_ns: u64 = 0,
     /// The server here has no such computer, so there is nobody to call.
     priv unlinked: bool = false,
+    priv opening: Opening = .Over,
 }
 
 pub struct FarWays {
     priv path: str,
+    /// As in `Far.says`.
+    priv says: bool,
     priv all: Vec<FarWay> = [],
     /// Sockets that nobody was told of yet.
     priv fresh: Vec<i32> = [],
 }
 
 /// `path` is where the server here listens.
-pub fn FarWays.to(path: str) -> FarWays { FarWays { path: path.clone() } }
+pub fn FarWays.to(path: str, says: bool) -> FarWays { FarWays { path: path.clone(), says } }
 
 /// Opens the ways that are missing, closes those that are over, and passes on what waits at each end.
 pub fn FarWays.turn(mut w: FarWays, mut core: bphux.state.Core) needs { std.os.Libc } {
@@ -65,6 +68,7 @@ priv fn FarWays.call(mut w: FarWays, k: u64, mut core: bphux.state.Core, i: u64)
             std.os.set_nonblocking(fd) ?? {}
             let raw = std.os.into_raw(move fd)
             w.all[k].fd = raw
+            w.all[k].opening = opening(w.says)
             w.fresh.push(raw)
             core.call_far(i)
         },
@@ -108,6 +112,11 @@ priv fn FarWay.send(mut f: FarWay, mut core: bphux.state.Core, i: u64) needs { s
 }
 
 priv fn FarWay.hear(mut f: FarWay, mut core: bphux.state.Core, i: u64) fails { std.Malformed } {
+    match f.opening.look(mut f.rx) {
+        .Frames => {},
+        .Waits => return,
+        .Not { why, .. } => { core.lose_far(i, why); return },
+    }
     let at: u64 = 0
     while bphux.frame_len(f.rx, at)? is .Some(n) {
         core.hear_far(i, f.rx.view_of()[at + 4], f.rx.view_of()[at + 5..at + 4 + n])?

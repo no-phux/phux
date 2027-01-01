@@ -1,0 +1,51 @@
+{"to":"edge","then":"taken","why":"its first line","line":"{\"server\":\"BUILD\"}"}
+{"to":"edge","then":"taken","why":"who comes waits at the door","line":"{\"hold\":true}"}
+{"to":"edge","then":"taken","why":"and comes in again","line":"{\"hold\":false}"}
+{"to":"edge","then":"taken","why":"somebody who left has something here on the word of a record","line":"{\"watch\":true}"}
+{"to":"edge","then":"taken","why":"and nobody any more","line":"{\"watch\":false}"}
+{"to":"edge","then":"taken","why":"before the exec","line":"{\"ends\":\"restarting\"}"}
+{"to":"edge","then":"taken","why":"at the end","line":"{\"ends\":\"stopping\"}"}
+{"to":"edge","then":"taken","why":"where is it reached now?","line":"{\"listeners\":null,\"ask\":3}"}
+{"to":"edge","then":"taken","why":"a block is gone for good","line":"{\"links_end\":\"aebagbafaydqqcikbmga2dqpca\"}"}
+{"to":"edge","then":"taken","why":"a client wants to go to another computer","line":"{\"carry\":9,\"fd\":4,\"guest\":7,\"to\":\"box\",\"request\":1,\"within\":[\"observe@global\"],\"had\":\"AAAA\"}"}
+{"to":"edge","then":"taken","why":"the owner does","line":"{\"carry\":9,\"fd\":4,\"guest\":null,\"to\":\"box\",\"request\":1,\"within\":null,\"had\":\"\"}"}
+{"to":"edge","then":"taken","why":"they may do nothing there","line":"{\"carry\":9,\"fd\":4,\"guest\":7,\"to\":\"box\",\"request\":1,\"within\":[],\"had\":\"AAAA\"}"}
+{"to":"edge","then":"taken","why":"what runs on the linked computers?","line":"{\"computers\":null,\"ask\":3}"}
+{"to":"edge","then":"ends","why":"a question without a number","line":"{\"computers\":null}"}
+{"to":"edge","then":"taken","why":"read the config again","line":"{\"config\":null,\"ask\":4}"}
+{"to":"edge","then":"ends","why":"a question without a number","line":"{\"config\":null}"}
+{"to":"edge","then":"taken","why":"open a way in for one attach","line":"{\"door\":{\"port_range\":[50000,50001],\"linger_secs\":600},\"ask\":5}"}
+{"to":"edge","then":"taken","why":"at any port, for the usual time","line":"{\"door\":{\"port_range\":null,\"linger_secs\":0},\"ask\":5}"}
+{"to":"edge","then":"ends","why":"a question without a number","line":"{\"door\":{\"port_range\":null,\"linger_secs\":0}}"}
+{"to":"edge","then":"taken","why":"every block there is, after each greeting","line":"{\"blocks\":{\"host\":\"aebagbafaydqqcikbmga2dqpca\",\"there\":[\"aebagbafaydqqcikbmga2dqpca\"]}}"}
+{"to":"edge","then":"taken","why":"a host without blocks","line":"{\"blocks\":{\"host\":\"aebagbafaydqqcikbmga2dqpca\",\"there\":[]}}"}
+{"to":"edge","then":"taken","why":"too many to list, so nobody is ended by it","line":"{\"blocks\":{\"host\":\"aebagbafaydqqcikbmga2dqpca\",\"there\":null}}"}
+{"to":"edge","then":"ends","why":"no host","line":"{\"blocks\":{\"there\":[]}}"}
+{"to":"edge","then":"ends","why":"no list, and without one every guest would go","line":"{\"blocks\":{\"host\":\"aebagbafaydqqcikbmga2dqpca\"}}"}
+{"to":"edge","then":"refused","why":"nobody knows whose it is, and the owner's has more rights","line":"{\"carry\":9,\"fd\":4,\"to\":\"box\",\"request\":1,\"within\":[\"observe@global\"],\"had\":\"AAAA\"}"}
+{"to":"edge","then":"refused","why":"a device is never the owner","line":"{\"carry\":9,\"fd\":4,\"guest\":7,\"to\":\"box\",\"request\":1,\"within\":null,\"had\":\"AAAA\"}"}
+{"to":"edge","then":"refused","why":"guests are numbered from 1","line":"{\"carry\":9,\"fd\":4,\"guest\":0,\"to\":\"box\",\"request\":1,\"within\":[\"observe@global\"],\"had\":\"AAAA\"}"}
+{"to":"edge","then":"refused","why":"no to","line":"{\"carry\":9,\"fd\":4,\"request\":1,\"within\":[\"observe@global\"],\"had\":\"AAAA\",\"guest\":7}"}
+{"to":"edge","then":"refused","why":"no request","line":"{\"carry\":9,\"fd\":4,\"guest\":7,\"to\":\"box\",\"within\":[\"observe@global\"],\"had\":\"AAAA\"}"}
+{"to":"edge","then":"refused","why":"no within","line":"{\"carry\":9,\"fd\":4,\"guest\":7,\"to\":\"box\",\"request\":1,\"had\":\"AAAA\"}"}
+{"to":"edge","then":"refused","why":"no had","line":"{\"carry\":9,\"fd\":4,\"guest\":7,\"to\":\"box\",\"request\":1,\"within\":[\"observe@global\"]}"}
+{"to":"edge","then":"refused","why":"a word that can't be read","line":"{\"carry\":9,\"fd\":4,\"guest\":7,\"to\":\"box\",\"request\":1,\"within\":[\"observe\"],\"had\":\"AAAA\"}"}
+{"to":"edge","then":"refused","why":"no base64","line":"{\"carry\":9,\"fd\":4,\"guest\":7,\"to\":\"box\",\"request\":1,\"within\":[\"observe@global\"],\"had\":\"%\"}"}
+{"to":"edge","then":"refused","why":"had is never null","line":"{\"carry\":9,\"fd\":4,\"guest\":7,\"to\":\"box\",\"request\":1,\"within\":[\"observe@global\"],\"had\":null}"}
+{"to":"edge","then":"refused","why":"a field that nobody knows","line":"{\"carry\":9,\"fd\":4,\"guest\":7,\"to\":\"box\",\"request\":1,\"within\":[\"observe@global\"],\"had\":\"AAAA\",\"more\":1}"}
+{"to":"edge","then":"ends","why":"nobody knows which descriptor","line":"{\"carry\":9,\"guest\":7,\"to\":\"box\",\"request\":1,\"within\":[\"observe@global\"],\"had\":\"AAAA\"}"}
+{"to":"edge","then":"ends","why":"nobody knows whose connection","line":"{\"fd\":4,\"guest\":7,\"to\":\"box\",\"request\":1,\"within\":[\"observe@global\"],\"had\":\"AAAA\"}"}
+{"to":"edge","then":"ends","why":"neither yes nor no","line":"{\"hold\":null}"}
+{"to":"edge","then":"ends","why":"two words at once","line":"{\"hold\":true,\"watch\":true}"}
+{"to":"edge","then":"ends","why":"a question without a number","line":"{\"listeners\":null}"}
+{"to":"edge","then":"ends","why":"no key","line":"{\"links_end\":\"box\"}"}
+{"to":"edge","then":"ends","why":"a word that nobody knows","line":"{\"what\":1}"}
+{"to":"edge","then":"ends","why":"no JSON","line":"what"}
+{"to":"edge","then":"taken","why":"who is paired?","line":"{\"paired\":null,\"ask\":6}"}
+{"to":"edge","then":"ends","why":"a question without a number","line":"{\"paired\":null}"}
+{"to":"edge","then":"taken","why":"could something be posted there?","line":"{\"grant\":{\"gateway\":\"https://push.example/v1/push\",\"grant\":\"0123456789abcdef\",\"host\":\"mini\"},\"ask\":9}"}
+{"to":"edge","then":"taken","why":"whether it is of use is in the answer","line":"{\"grant\":1,\"ask\":9}"}
+{"to":"edge","then":"ends","why":"a question without a number","line":"{\"grant\":{\"gateway\":\"https://push.example/v1/push\",\"grant\":\"0123456789abcdef\",\"host\":\"mini\"}}"}
+{"to":"edge","then":"taken","why":"two counts for one phone","line":"{\"push\":{\"to\":{\"gateway\":\"https://push.example/v1/push\",\"grant\":\"0123456789abcdef\",\"host\":\"mini\"},\"waiting\":2,\"working\":1}}"}
+{"to":"edge","then":"ends","why":"only counts leave this computer","line":"{\"push\":{\"to\":{\"gateway\":\"https://push.example/v1/push\",\"grant\":\"0123456789abcdef\",\"host\":\"mini\"},\"waiting\":2,\"working\":1,\"text\":\"plan (@7)\"}}"}
+{"to":"edge","then":"ends","why":"a count is missing","line":"{\"push\":{\"to\":{\"gateway\":\"https://push.example/v1/push\",\"grant\":\"0123456789abcdef\",\"host\":\"mini\"},\"waiting\":2}}"}

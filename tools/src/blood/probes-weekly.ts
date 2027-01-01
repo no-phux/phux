@@ -133,6 +133,27 @@ export const WEEKLY: Record<string, Probe> = {
       await focused(c, "typing-again");
     },
   },
+  "key-mode-stays": {
+    covers: ["action:enter-mode", "action:exit-mode"],
+    config: `[keybindings.modes.resize]\n${key("r", '"reload-config"')}`,
+    async run(c) {
+      const pane = await ready(c);
+      await c.leader("R");
+      await c.sees("resize");
+      c.type("r");
+      await c.sees("config reloaded");
+      c.type("eaten");
+      await c.server.run("upgrade", "--json");
+      // Only a client that is back lists what was made since.
+      await c.server.create("later");
+      await c.sees("later", "resize");
+      c.type("eaten");
+      await answered(c, () => c.type("\r"));
+      await c.loses("resize");
+      await reaches(c, "left", pane, "typing to go to the pane again");
+      expect(!(await c.server.text(pane)).includes("eaten"), "the mode to keep its keys");
+    },
+  },
   "reload-config": {
     covers: ["action:reload-config"],
     config: `[keybindings.prefix-table]\n${key("m", '"reload-config"')}`,

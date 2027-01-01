@@ -137,11 +137,12 @@ impl ReleaseSource for NetworkReleaseSource {
             get_manifest(url, accept, self.end)
         })
         .map_err(|err| match err {
-            UpdateError::Fetch(detail) if detail.contains("404") => UpdateError::Fetch(format!(
-                "the {} release manifest is not available ({url}); it is replaced in place \
-                 when a release publishes, so retry in a minute",
-                channel.as_str()
-            )),
+            UpdateError::Fetch(detail) if detail.contains("404") => {
+                UpdateError::Publishing(format!(
+                    "the {} channel can't be read just now; nothing was changed",
+                    channel.as_str()
+                ))
+            }
             other => other,
         })
     }

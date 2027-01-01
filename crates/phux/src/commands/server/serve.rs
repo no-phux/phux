@@ -14,13 +14,10 @@ use phux_core::{Attrs, SessionLifetime};
 use phux_protocol::v2::host::RETURNS;
 use phux_protocol::v2::host::open::Opens;
 use phux_resource::creator::Creator;
-use phux_server::ServerEnv;
+use phux_server::asked;
 use phux_server::server::{Again, Config, Listen, Maker, Programs, Start, dir_of, until_signal};
-use phux_server::transport::iroh::{IrohListen, relay_urls};
 
-use super::run::{
-    load_config, log_startup, machine_policy, prepare_process, report_shutdown, select_connectors,
-};
+use super::run::{load_config, log_startup, prepare_process, report_shutdown};
 use super::{restore, startup};
 use crate::commands::ServerArgs;
 use crate::commands::json_err::{Refusal, codes};
@@ -142,7 +139,7 @@ fn prepared(
         interpreter: Some(crate::terminal_browser::TERMINAL_BROWSER),
         start,
         listen,
-        uplinks: Some(machine_policy::uplink_source()),
+        uplinks: Some(asked::uplink_source()),
         work_store: work_store(),
         audit_reads: policy.effective_audit_reads(theirs.audit.reads),
         again: Some(again),
@@ -219,31 +216,13 @@ fn listens(
         Some(_) => listeners_on_resume(socket, args.listen, args.quic),
         None => (args.listen, args.quic),
     };
-    let ([ws, quic], relay) =
-        machine_policy::apply(policy, theirs, asked.into(), args.connect.clone());
-    let mut env = ServerEnv::from_process();
-    machine_policy::apply_env(policy, &mut env);
-    env.ws_addr = ws.or(env.ws_addr);
-    env.quic_addr = quic.or(env.quic_addr);
-    env.browser = theirs.browser.clone();
-    let relays = match relay_urls(&theirs.iroh.relays) {
-        Ok(relays) => theirs.iroh.enabled.then_some(relays),
-        // What runs in it is worth more than one way to it.
-        Err(why) if args.resume.is_some() => {
-            error!("nobody comes in over iroh until the config is mended: {why}");
-            None
-        }
-        Err(why) => return Err(why),
-    };
-    Ok(Listen {
-        policy: theirs.policy,
-        env,
-        connectors: select_connectors(std::mem::take(&mut theirs.connector), relay.as_deref()),
-        iroh: relays.map(|relays| IrohListen {
-            relays,
-            ..IrohListen::public()
-        }),
-    })
+    asked::listens(
+        policy,
+        theirs,
+        asked.into(),
+        args.connect.clone(),
+        args.resume.is_some(),
+    )
 }
 
 /// The session that is to be there, unless it is.

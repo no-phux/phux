@@ -62,7 +62,7 @@ const EVERYTHING: Classification = {
 
 /** The instruction-count guard's inputs. */
 const PERF_ICOUNT_PATHS = [
-  "crates/{phux-server,phux-terminal,phux-resource,phux-agent-session,phux-protocol,phux-client-core,phux-core,phux-vt}/**",
+  "crates/{phux-server,phux-edge,phux-terminal,phux-resource,phux-agent-session,phux-protocol,phux-client-core,phux-core,phux-vt}/**",
   "{Cargo.toml,Cargo.lock,rust-toolchain.toml,flake.nix,flake.lock}",
   ".cargo/**",
   "benchmarks/icount-baseline.json",

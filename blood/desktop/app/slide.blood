@@ -1,17 +1,34 @@
+/// Continuous horizontal paging between folded panes or compact tabs on a phone.
 namespace desk.app
+
+/// Space between two adjacent terminal sheets as they move side by side.
+priv const PAGER_GAP: f32 = 14.0
+/// Duration of a release or jump settle, in nanoseconds.
+priv const SETTLE_NS: f32 = 170_000_000.0
+/// Distance at which a finger release commits the switch.
+priv const COMMIT_AT: f32 = 56.0
+/// Maximum outgoing shade as a pane slides aside.
+priv const SHADE_MAX: f32 = 0.16
 
 priv struct Neighbor {
     pane: desk.base.PaneRef,
     label: str,
+    detail: str,
     position: str,
+    kind: bphux.state.Shown,
+    program: Option<u64>,
+    index: u64,
+    count: u64,
 }
 
 priv struct Slide {
     from: desk.base.PaneRef,
+    from_index: u64,
     to: Neighbor,
     at: ui.Rect,
     left: bool,
     travel: f32,
+    release_travel: f32 = 0.0,
     release: Option<u64> = .None,
     committed: bool = false,
     elapsed: f32 = 0.0,
@@ -21,31 +38,95 @@ priv fn beside(i: u64, count: u64, left: bool) -> u64 {
     if left { (i + 1) % count } else { (i + count - 1) % count }
 }
 
+priv fn row_detail(row: desk.base.PaneRow) -> str {
+    if row.state is .Some(s) && !s.is_empty() { return s.clone() }
+    if row.mark is .Asks | .Rang | .Failed | .Finished | .Working { return row.mark.word() }
+    if !row.idle && row.runs is .Some(r) && !r.is_empty() && r != row.name { return r.clone() }
+    ""
+}
+
+priv fn fold_neighbor(f: desk.base.Facts, pane: desk.base.PaneRef, index: u64, count: u64) -> Option<Neighbor> {
+    if f.row(pane) is .Some(row) {
+        return .Some(Neighbor {
+            pane: pane.clone(),
+            label: row.name.clone(),
+            detail: row_detail(row),
+            position: "Pane ${index + 1} of ${count}",
+            kind: row.kind,
+            program: desk.list.program_of(row),
+            index,
+            count,
+        })
+    }
+    let tile = f.tile(pane)?
+    let label = if tile.name.is_empty() { "Pane ${index + 1}" } else { tile.name.clone() }
+    .Some(Neighbor {
+        pane: pane.clone(),
+        label,
+        detail: tile.state.clone() ?? "",
+        position: "Pane ${index + 1} of ${count}",
+        kind: tile.kind,
+        program: .None,
+        index,
+        count,
+    })
+}
+
+priv fn tab_neighbor(tabs: [desk.base.Tab], index: u64) -> Option<Neighbor> {
+    if index >= tabs.len { return .None }
+    let tab: view desk.base.Tab = tabs[index]
+    let row = tab.panes.get_view(tab.used)?
+    let label = if tab.name.is_empty() { row.name.clone() } else { tab.name.clone() }
+    let detail = if tab.panes.len() > 1 { "${tab.panes.len()} panes" } else { row_detail(row) }
+    .Some(Neighbor {
+        pane: row.pane.clone(),
+        label,
+        detail,
+        position: "Tab ${index + 1} of ${tabs.len}",
+        kind: row.kind,
+        program: desk.list.tab_program(tab),
+        index,
+        count: tabs.len,
+    })
+}
+
 /// Fold order follows the visible entry of each split, not every tab in a split.
 priv fn neighbor(f: desk.base.Facts, on: desk.base.PaneRef, left: bool) -> Option<Neighbor> {
     for frame in f.frames {
         if frame.folded.len() < 2 { continue }
         let i = frame.folded.find_index({ p => p == on }) ?? { continue }
         let n = beside(i, frame.folded.len(), left)
-        let pane = frame.folded[n].clone()
-        let row = f.row(pane)?
-        return .Some(Neighbor { pane, label: row.name.clone(), position: "Pane ${n + 1} of ${frame.folded.len()}" })
+        return fold_neighbor(f, frame.folded[n], n, frame.folded.len())
     }
     if !f.compact() { return .None }
     for c in f.computers { for s in c.sessions {
-        if s.line == on.line && s.in_view { return next_in(s.tabs, left) }
+        if s.line == on.line && s.in_view && s.tabs.len() >= 2 {
+            let i = s.tabs.find_index({ t => t.in_view }) ?? { return .None }
+            return tab_neighbor(s.tabs, beside(i, s.tabs.len(), left))
+        }
     } }
     .None
 }
 
-priv fn next_in(tabs: [desk.base.Tab], left: bool) -> Option<Neighbor> {
-    if tabs.len < 2 { return .None }
-    let i = tabs.find_index({ t => t.in_view })?
-    let n = beside(i, tabs.len, left)
-    let tab: view desk.base.Tab = tabs[n]
-    let row = tab.panes.get_view(tab.used)?
-    let label = if tab.name.is_empty() { row.name.clone() } else { tab.name.clone() }
-    .Some(Neighbor { pane: row.pane.clone(), label, position: "Tab ${n + 1} of ${tabs.len}" })
+priv fn current_index(f: desk.base.Facts, on: desk.base.PaneRef) -> u64 {
+    for frame in f.frames {
+        if frame.folded.len() >= 2 { if frame.folded.find_index({ p => p == on }) is .Some(i) { return i } }
+    }
+    if !f.compact() { return 0 }
+    for c in f.computers { for s in c.sessions {
+        if s.line == on.line && s.in_view && s.tabs.len() >= 2 { return s.tabs.find_index({ t => t.in_view }) ?? 0 }
+    } }
+    0
+}
+
+/// Immediate neighbors of the focused phone pane so adjacent sheets stay warm before a finger lands.
+priv fn slide_neighbors(f: desk.base.Facts, on: desk.base.PaneRef) -> Vec<desk.base.PaneRef> {
+    let out: Vec<desk.base.PaneRef> = []
+    for left in [true, false] {
+        let .Some(n) = neighbor(f, on, left) else { continue }
+        if !out.contains(n.pane) { out.push(n.pane.clone()) }
+    }
+    out
 }
 
 pub fn Window.begin_slide(mut w: Window, msg: Msg, dx: f32) {
@@ -61,7 +142,51 @@ priv fn Window.start_slide(mut w: Window, dx: f32) {
     let t = w.facts.tile(from) ?? { return }
     let left = dx < 0.0
     let to = neighbor(w.facts, from, left) ?? { return }
-    w.slide = .Some(Slide { from, to, at: t.at, left, travel: dx.abs() })
+    let from_index = current_index(w.facts, from)
+    w.slide = .Some(Slide { from, from_index, to, at: t.at, left, travel: dx.abs() })
+}
+
+/// Glide to a chosen pane or tab from the bottom dock.
+pub fn Window.begin_jump_slide(mut w: Window, target: desk.base.PaneRef, tab: Option<u64>) {
+    if w.facts.smoothing.level is .Off { w.slide = .None; return }
+    let from = w.facts.focus.clone() ?? { return }
+    if from == target { return }
+    let t = w.facts.tile(from) ?? { return }
+    let from_index = current_index(w.facts, from)
+    let to = jump_neighbor(w.facts, from, target, tab) ?? { return }
+    let left = to.index >= from_index
+    w.slide = .Some(Slide { from, from_index, to, at: t.at, left, travel: 0.0, release_travel: 0.0, release: .Some(0), committed: true })
+}
+
+priv fn jump_neighbor(f: desk.base.Facts, from: desk.base.PaneRef, target: desk.base.PaneRef, tab: Option<u64>) -> Option<Neighbor> {
+    if tab is .Some(idx) {
+        for c in f.computers { for s in c.sessions {
+            if s.line == from.line && s.in_view && s.tabs.len() >= 2 { return tab_neighbor(s.tabs, idx) }
+        } }
+        return .None
+    }
+    for frame in f.frames {
+        if frame.folded.len() < 2 { continue }
+        let idx = frame.folded.find_index({ p => p == target }) ?? { continue }
+        return fold_neighbor(f, target, idx, frame.folded.len())
+    }
+    .None
+}
+
+/// Smoothly glide a newly split pane into view on a compact phone instead of hard-cutting.
+pub fn Window.note_split_slide(mut w: Window, prev_focus: Option<desk.base.PaneRef>, prev_folded: [desk.base.PaneRef], prev_at: Option<ui.Rect>) {
+    if w.facts.hand is .None || w.facts.smoothing.level is .Off || w.slide is .Some(_) { return }
+    let .Some(from) = prev_focus else { return }
+    let .Some(at) = prev_at else { return }
+    let .Some(now_focus) = w.facts.focus else { return }
+    if now_focus == from || w.facts.frames.is_empty() { return }
+    let folded: view Vec<desk.base.PaneRef> = w.facts.frames[0].folded
+    if folded.len() <= prev_folded.len || folded.len() < 2 { return }
+    if !folded.contains(from) || !folded.contains(now_focus) { return }
+    let from_index = folded.find_index({ p => p == from }) ?? { return }
+    let to_index = folded.find_index({ p => p == now_focus }) ?? { return }
+    let to = fold_neighbor(w.facts, now_focus, to_index, folded.len()) ?? { return }
+    w.slide = .Some(Slide { from: from.clone(), from_index, to, at, left: to_index >= from_index, travel: 0.0, release_travel: 0.0, release: .Some(0), committed: true })
 }
 
 pub fn Window.track_slide(mut w: Window, dx: f32) -> bool {
@@ -75,6 +200,7 @@ pub fn Window.track_slide(mut w: Window, dx: f32) -> bool {
 pub fn Window.release_slide(mut w: Window, commit: bool) {
     let .Some(s) = std.mem.take(mut w.slide) else { return }
     // Start at the next draw, even after a long pause with the finger down.
+    s.release_travel = drag_travel(s)
     s.release = .Some(0)
     s.committed = commit
     w.slide = .Some(move s)
@@ -98,8 +224,27 @@ pub fn Window.advance_slide(mut w: Window, now: u64) {
     let .Some(s) = std.mem.take(mut w.slide) else { return }
     let start = if s.release == .Some(0) { now } else { s.release ?? now }
     s.release = .Some(start)
-    s.elapsed = (now - std.num.min(start, now)).to_f32() / 180_000_000.0
+    s.elapsed = (now - std.num.min(start, now)).to_f32() / SETTLE_NS
     if s.elapsed < 1.0 { w.slide = .Some(move s) }
+}
+
+/// Moves each slide that a finger let go of. Says whether there was one.
+pub fn App.advance_slides(mut a: App, now: u64) -> bool {
+    let moved = false
+    let landed = false
+    for w in mut a.windows {
+        if !w.settling_slide() { continue }
+        w.advance_slide(now)
+        moved = true
+        if !w.sliding() { landed = true }
+    }
+    if landed { a.behind = true }
+    moved
+}
+
+/// When the next picture of a slide that goes on by itself is due.
+pub fn App.slides_wake(a: App, now: u64) -> Option<u64> {
+    if a.windows.any({ w => w.settling_slide() }) { .Some(now + 8_000_000) } else { .None }
 }
 
 priv fn title_slide(mut w: Window, on: desk.base.PaneRef, drag: ui.DragEvent) {
@@ -120,63 +265,140 @@ priv fn Window.move_title(mut w: Window, drag: ui.DragEvent, across: bool) {
     w.start_slide(drag.dx)
 }
 
-priv fn reveal(s: Slide) -> f32 {
-    let fraction = s.travel / s.at.w
-    let held = std.num.min(1.0, fraction * 2.5 / (1.0 + 1.5 * fraction))
-    let rest = 1.0 - s.elapsed
-    let end = if s.committed { 1.0f32 } else { 0.0f32 }
-    end + (held - end) * rest * rest * rest
+priv fn slide_stride(s: Slide) -> f32 { s.at.w + PAGER_GAP }
+
+/// 1:1 tracking up to one full page, with gentle resistance only past the seam.
+priv fn drag_travel(s: Slide) -> f32 {
+    let step = slide_stride(s)
+    if s.travel <= step { s.travel } else { step + (s.travel - step) * 0.22 }
 }
 
-/// The keyboard, safe area and neighboring frames stay put. Only the
-/// terminal under the finger gets a new sheet.
+priv fn slide_travel(s: Slide) -> f32 {
+    let step = slide_stride(s)
+    if s.release is .None { return drag_travel(s) }
+    let start = std.num.min(s.release_travel, step)
+    let end = if s.committed { step } else { 0.0f32 }
+    let rest = 1.0 - std.num.clamp(s.elapsed, 0.0, 1.0)
+    end + (start - end) * rest * rest * rest
+}
+
+priv fn reveal(s: Slide) -> f32 {
+    let step = slide_stride(s)
+    if step <= 0.0 { return 0.0 }
+    std.num.clamp(slide_travel(s) / step, 0.0, 1.0)
+}
+
+priv fn from_dx(s: Slide) -> f32 { if s.left { -slide_travel(s) } else { slide_travel(s) } }
+
+priv fn to_dx(s: Slide) -> f32 { from_dx(s) + if s.left { slide_stride(s) } else { -slide_stride(s) } }
+
+priv fn slide_visible(w: Window) -> bool {
+    let .Some(s) = w.slide else { return false }
+    let f: view desk.base.Facts = w.facts
+    f.over.is_empty() && !w.covers_panes() && !(f.smoothing.level is .Off) && s.at.w >= 120.0 && s.at.h >= 72.0
+}
+
+/// Shift and outgoing shade for the live terminal sheet in `desktop()`.
+/// Keeps the incoming pane at the exact same X coordinate when focus flips mid-settle.
+priv fn live_slide(w: Window) -> (f32, f32) {
+    if !slide_visible(w) { return (0.0, 0.0) }
+    let .Some(s) = w.slide else { return (0.0, 0.0) }
+    let p = reveal(s)
+    if w.facts.focus == .Some(s.from.clone()) { return (from_dx(s), SHADE_MAX * p) }
+    if w.facts.focus == .Some(s.to.pane.clone()) { return (to_dx(s), 0.0) }
+    (0.0, 0.0)
+}
+
+/// Draws the companion terminal sheet and recessed seam beside the moving live pane at exact 1:1 layout.
 priv fn slide_preview(w: Window, panes: desk.pane.Panes, mut v: ui.View<Msg>) {
+    if !slide_visible(w) { return }
     let .Some(s) = w.slide else { return }
     let f: view desk.base.Facts = w.facts
-    if !f.over.is_empty() || w.covers_panes() || f.smoothing.level is .Off { return }
     let r = s.at
-    if r.w < 120.0 || r.h < 72.0 { return }
-    let shown = reveal(s)
-    let width = (r.w * shown).round()
-    if width < 1.0 { return }
-    let pad = ui.Insets { left: if s.left { r.right() - width } else { r.x }, top: r.y, right: 0.0, bottom: 0.0 }
-    let mask = ui.Style { clip_children: true, group_opacity: true, opacity: 1.0 - s.elapsed * s.elapsed }
+    let switched = f.focus == .Some(s.to.pane.clone())
+    let pane = if switched { s.from.clone() } else { s.to.pane.clone() }
+    let dx = if switched { from_dx(s) } else { to_dx(s) }
+    let dim = if switched { SHADE_MAX * reveal(s) } else { 0.0 }
+    let pad = ui.Insets { left: r.x, top: r.y, right: 0.0, bottom: 0.0 }
     v.stack("swipe", ui.Box.fill().with_style(v.style(ui.Style { pad }))) { mut v =>
-        v.col("reveal", ui.Box.fixed(width, r.h).with_style(v.style(mask))) { mut v =>
-            slide_page(f, panes, s, width, mut v)
-        }
+        slide_seam(f, s, r, mut v)
+        if dx < r.w && -dx < r.w { slide_sheet(f, panes, s, pane, r, dx, dim, mut v) }
     }
     v.decorative()
 }
 
-priv fn slide_page(f: desk.base.Facts, panes: desk.pane.Panes, s: Slide, width: f32, mut v: ui.View<Msg>) {
-    let r = s.at
-    let paper = ui.Style { bg: .Some(f.look.raised), border: .Some(f.look.edge), border_w: desk.base.RULE, radius: f.look.finish.panel, clip_children: true }
-    v.col("page", ui.Box.fill().with_style(v.style(paper))) { mut v =>
-        let bar = ui.Style { pad: ui.Insets.xy(12.0, 0.0) }
-        v.col("header", ui.Box { w: .Fill, h: .Fixed { pt: 56.0 }, gap: 1.0, justify: .Center, style: v.style(bar) }) { mut v =>
-            if width < 68.0 { return }
-            let title = ui.Style { font: ui.Font.sized(f.bar_size(desk.base.BODY), ui.FACE_SEMIBOLD), color: .Some(f.look.text) }
-            desk.base.one_line("name", s.to.label, .Fill, title, mut v)
-            desk.base.one_line("position", s.to.position, .Fill, desk.base.words(f.bar_size(desk.base.SMALL), f.look.quiet), mut v)
+/// Recessed track between adjacent sheets with crisp 1pt edges on both facing borders.
+priv fn slide_seam(f: desk.base.Facts, s: Slide, r: ui.Rect, mut v: ui.View<Msg>) {
+    let fdx = from_dx(s)
+    let x = if s.left { fdx + r.w } else { fdx - PAGER_GAP }
+    let left = std.num.max(0.0, x)
+    let right = std.num.min(r.w, x + PAGER_GAP)
+    if right <= left { return }
+    let trough = if f.look.kind is .Dark { ui.Color.srgb(0, 0, 0, 0.55) } else { f.look.line.with_alpha(0.35) }
+    let edge = f.look.edge.with_alpha(0.6)
+    v.stack("seam", ui.Box.fixed(r.w, r.h).with_style(v.style(ui.Style { clip_children: true }))) { mut v =>
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(left, 0.0, right - left, r.h), fill: trough })
+        if x >= 0.0 && x < r.w {
+            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(x, 0.0, desk.base.RULE, r.h), fill: edge })
         }
-        v.row("body", ui.Box { w: .Fill, h: .Fill, justify: if s.left { .Start } else { .End }, style: v.style(ui.Style { bg: .Some(f.look.ground), clip_children: true }) }) { mut v =>
-            v.stack("screen", ui.Box.fixed(r.w, r.h - 56.0)) { mut v => slide_screen(f, panes, s.to.pane, r.w, mut v) }
+        let far = x + PAGER_GAP - desk.base.RULE
+        if far >= 0.0 && far < r.w {
+            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(far, 0.0, desk.base.RULE, r.h), fill: edge })
         }
     }
 }
 
-/// Keep text at its natural size as the sheet moves. Fit the columns of
-/// wider terminals without centering a short screen halfway down the phone.
-priv fn slide_screen(f: desk.base.Facts, panes: desk.pane.Panes, on: desk.base.PaneRef, width: f32, mut v: ui.View<Msg>) {
-    let g = picture_of(f, on, panes) ?? { return }
+priv fn slide_sheet(f: desk.base.Facts, panes: desk.pane.Panes, s: Slide, on: desk.base.PaneRef, r: ui.Rect, dx: f32, dim: f32, mut v: ui.View<Msg>) {
+    let clip = v.style(ui.Style { clip_children: true })
+    v.stack("reveal", ui.Box.fixed(r.w, r.h).with_style(clip)) { mut v =>
+        if dx >= 0.0 {
+            let pad = ui.Insets { left: dx, top: 0.0, right: 0.0, bottom: 0.0 }
+            v.row("right", ui.Box { w: .Fixed { pt: r.w }, h: .Fixed { pt: r.h }, style: v.style(ui.Style { pad, clip_children: true }) }) { mut v =>
+                sheet_body(f, panes, s, on, r, dim, mut v)
+            }
+        } else {
+            let visible = r.w + dx
+            if visible <= 0.0 { return }
+            v.row("left", ui.Box { w: .Fixed { pt: visible }, h: .Fixed { pt: r.h }, justify: .End, style: clip }) { mut v =>
+                sheet_body(f, panes, s, on, r, dim, mut v)
+            }
+        }
+    }
+}
+
+priv fn sheet_body(f: desk.base.Facts, panes: desk.pane.Panes, s: Slide, on: desk.base.PaneRef, r: ui.Rect, dim: f32, mut v: ui.View<Msg>) {
+    let paper = ui.Style { bg: .Some(f.look.ground), clip_children: true }
+    v.stack("page", ui.Box { w: .Fixed { pt: r.w }, min_w: r.w, h: .Fixed { pt: r.h }, min_h: r.h, style: v.style(paper) }) { mut v =>
+        slide_screen(f, panes, s, on, r, mut v)
+        if dim > 0.005 {
+            let part = if f.look.kind is .Light { dim * 0.35 } else { dim }
+            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, r.w, r.h), fill: f.look.ground.with_alpha(part) })
+        }
+    }
+}
+
+/// Prefer the live glass if kept, otherwise the pre-warmed preview. Exact 1:1 terminal layout.
+priv fn slide_glass(f: desk.base.Facts, on: desk.base.PaneRef, panes: desk.pane.Panes) -> Option<view desk.pane.Glass> {
+    if f.share(on) is .Some(_) { return .None }
+    if panes.of(on) is .Some(g) && !g.private { return .Some(g) }
+    picture_of(f, on, panes)
+}
+
+priv fn slide_screen(f: desk.base.Facts, panes: desk.pane.Panes, s: Slide, on: desk.base.PaneRef, r: ui.Rect, mut v: ui.View<Msg>) {
+    let .Some(g) = slide_glass(f, on, panes) else { slide_loading(f, s, r, mut v); return }
     let p: view ui.terminal.PaneState = g.view
-    let w = p.snap.size.cols.to_f32() * p.metrics.cell_w + 2.0 * p.metrics.pad_x
-    let h = p.snap.size.rows.to_f32() * p.metrics.cell_h + 2.0 * p.metrics.pad_y
-    if w <= 0.0 || h <= 0.0 || p.snap.rows.is_empty() { return }
-    let scale = std.num.min(1.0, (width - 24.0) / w)
-    v.stack("inset", ui.Box.fill().with_style(v.style(ui.Style { pad: ui.Insets.all(12.0) }))) { mut v =>
-        let style = v.style(ui.Style { scale, anchor_x: 0.0, anchor_y: 0.0 })
-        v.stack("grid", ui.Box.fixed(w, h).with_style(style)) { mut v => ui.terminal.view_pane(p, mut v); desk.pane.icons(panes.icons, p, false, mut v) }
+    if p.snap.rows.is_empty() { slide_loading(f, s, r, mut v); return }
+    v.stack("screen", ui.Box.fixed(r.w, r.h).with_style(v.style(ui.Style { clip_children: true }))) { mut v =>
+        ui.terminal.view_pane(p, mut v)
+        desk.pane.icons(panes.icons, p, false, mut v)
+    }
+}
+
+priv fn slide_loading(f: desk.base.Facts, s: Slide, r: ui.Rect, mut v: ui.View<Msg>) {
+    v.row("loading", ui.Box { w: .Fixed { pt: r.w }, h: .Fixed { pt: r.h }, align: .Center, justify: .Center }) { mut v =>
+        v.row("badge", ui.Box { w: .Hug, h: .Hug, align: .Center, gap: desk.base.PAD, style: v.style(ui.Style { pad: ui.Insets.xy(12.0, 8.0), ..desk.base.glass_of(f, f.look.finish.panel) }) }) { mut v =>
+            desk.list.mini_icon(f, s.to.kind, s.to.program, true, mut v)
+            desk.base.one_line("name", s.to.label, .Hug, desk.base.words(f.bar_size(desk.base.BODY), f.look.text), mut v)
+        }
     }
 }

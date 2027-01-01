@@ -13,6 +13,8 @@ pub struct State {
     pub failed: bool = false,
     pub signing: Option<Signing> = .None,
     pub update: Update = .Unknown,
+    /// The command that updates phux where a package manager owns it, and phux may not.
+    pub native: str = "",
     pub findings: Vec<Finding> = [],
     pub notified: str = "",
     /// The computer of a link that waits for a yes.
@@ -55,7 +57,7 @@ pub enum Msg {
 
 pub fn commands() -> Vec<desk.base.Command> {
     [
-        desk.base.Command { name: "computers", title: "Computers", group: .App },
+        desk.base.Command { name: "computers", title: "Computers", group: .App, also: "hosts machines servers remote ssh" },
         desk.base.Command { name: "computer", title: "Computer", group: .App, given: "name" },
         desk.base.Command { name: "add-computer", title: "Add a Computer", group: .App, given: "address" },
         desk.base.Command { name: "open-link", title: "Add the Computer of a Link", group: .App, given: "link" },
@@ -321,11 +323,17 @@ pub fn channel_of(said: str) -> str {
 
 priv fn State.checked_version(mut s: State, said: str) {
     s.update = checked(said)
+    s.native = native_of(said)
     if s.update is .Unknown { s.say("Could not read the update information. Try again."); return }
     if s.update is .Current { .. } {
         let v = std.json.decode<std.json.Value>(said) ?? { return }
         if v.get_view("desktop") is .Some(app) { desktop_result(mut s, app, text_at(v, "current_label")) }
     }
+}
+
+priv fn native_of(said: str) -> str {
+    let v = std.json.decode<std.json.Value>(said) ?? { return "" }
+    if v.get_view("install") is .Some(x) { text_at(x, "native_command") } else { "" }
 }
 
 pub fn checked(said: str) -> Update {

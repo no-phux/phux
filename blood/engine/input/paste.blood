@@ -1,0 +1,73 @@
+/// What a mouse, a paste and a question about the size become.
+namespace engine
+
+// ---- Key encoder ----
+
+/// How the program wants its keys.
+pub fn key_options(term: Term) -> KeyOptions {
+    KeyOptions {
+        cursor_app: get_mode(term, 1) ?? false,
+        keypad_app: get_mode(term, 66) ?? false,
+        ignore_keypad: get_mode(term, 1035) ?? false,
+        alt_esc: get_mode(term, 1036) ?? false,
+        other_keys: term.vt.modes.modify_other_keys is .All,
+        kitty: term.vt.kitty_flags().bits(),
+        backarrow: get_mode(term, 67) ?? false,
+        win32: false,
+        option_as_alt: 0,
+    }
+}
+
+// ---- Mouse events ----
+
+@repr(C) @derive(Copy)
+pub struct MouseEvent { pub action: i32, pub button: i32, pub mods: u16, pub at: Position }
+
+pub const NO_BUTTON: i32 = -1
+
+// ---- Stateless encoders ----
+
+/// Bytes a paste may never carry: xterm turns each into a space so pasted text cannot send commands.
+priv fn is_unsafe_byte(b: u8) -> bool {
+    match b {
+        0 | 3 | 4 | 5 | 8 | 0x0F | 0x11 | 0x12 | 0x13 | 0x15 | 0x16 | 0x17 | 0x1A | 0x1B | 0x1C | 0x7F => true,
+        _ => false,
+    }
+}
+
+pub const PASTE_END: str = "\x1b[201~"
+
+/// Whether a shell would only show this. A new line would run it, and the end of a bracketed paste would let
+/// the rest out.
+pub fn paste_is_safe(data: [u8]) -> bool {
+    let end = std.bytes.of_str(PASTE_END)
+    let matched: u64 = 0
+    for b in data {
+        if b == '\n' || b == '\r' { return false }
+        matched = if b == end[matched] { matched + 1 } else if b == end[0] { 1 } else { 0 }
+        if matched == end.len() { return false }
+    }
+    true
+}
+
+/// A paste as the program is to get it.
+pub fn encode_paste(data: [u8], bracketed: bool) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.with_capacity(data.len() + 12)
+    if bracketed { out.push_str("\x1b[200~") }
+    for b in data {
+        out.push_byte(if is_unsafe_byte(b) { ' ' } else if b == '\n' && !bracketed { '\r' } else { b })
+    }
+    if bracketed { out.push_str(PASTE_END) }
+    out
+}
+
+pub fn size_report(style: i32, s: SizeReport) -> str {
+    let (high, wide) = (s.rows.to_u64() * s.cell_h.to_u64(), s.cols.to_u64() * s.cell_w.to_u64())
+    match style {
+        0 => "\x1b[48;${s.rows};${s.cols};${high};${wide}t",
+        1 => "\x1b[4;${high};${wide}t",
+        2 => "\x1b[6;${s.cell_h};${s.cell_w}t",
+        3 => "\x1b[8;${s.rows};${s.cols}t",
+        _ => "\x1b[9;${s.rows};${s.cols}t",
+    }
+}

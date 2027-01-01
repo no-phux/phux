@@ -77,13 +77,16 @@ a successful upload to one does not establish availability on the other.
    moved under it, and after three hours of refused checks or a red `main`,
    with a failed run. `train-alert.yml` opens an issue for any failed run of
    a release workflow. `PHUX_AUTO_RELEASE=false` stops it.
-3. `release.yml` runs on `ci`, `blood` and `rune-macos` completions on `main`, daily,
-   and by dispatch. A draft ships only when its exact SHA has a green `main`
+3. `release.yml` runs on `ci`, `blood`, `rune-macos` and `release-build`
+   completions on `main`, daily, and by dispatch. A draft ships only when its exact SHA has a green `main`
    push `ci` and `blood`, and a full native receipt
    ([native qualification](./ci.md#native-apple-qualification)). It builds
    from the tag with the harness on `main`, so an infrastructure fix applies
    to an older tag on the next run. A CLI release needs all three targets and
    the CycloneDX SBOM or it stays a draft.
+   `release-build.yml` builds, signs and installs the files of a release commit
+   while those runs try it, and publishes nothing. `release.yml` waits for it
+   and takes its files, or builds them itself when it failed.
 4. It signs the checksums, publishes, rebuilds `stable.json`, runs
    `packages.yml`, publishes integrations, dispatches the website rebuild,
    nudges Homebrew, and reports the release to Linear.
@@ -146,7 +149,10 @@ changed.
 `.rpm` files, and attaches them. `packages.yml` then rebuilds the apt (flat)
 and dnf repositories from the three newest releases with packages
 ([`build-package-repo.sh`](../packaging/build-package-repo.sh)), signs them,
-and replaces the `repodata` release's assets. There is no AUR package
+and replaces the `repodata` release's assets
+([`publish-package-repo.sh`](../packaging/publish-package-repo.sh)) so that
+apt and dnf can install all the while. Then it installs the release from
+there on Ubuntu and Fedora. There is no AUR package
 yet: the job for `phux-bin` writes its PKGBUILD, and publishes it only once
 `AUR_SSH_PRIVATE_KEY` is set. Users add the repositories through
 the [install script](./install-options.md#linux-package-repositories).
@@ -230,6 +236,11 @@ notarization-capable App Store Connect API key (`APPLE_NOTARY_KEY_P8` base64,
 set` from files or stdin, never command arguments.
 `packaging/sign-macos-desktop.sh --check-config` checks them before a build;
 missing credentials fail closed.
+
+A Mac gives its permissions, such as Screen Recording, to whoever meets the designated
+requirement of the app that asked. `packaging/keeps-permissions.sh` holds each signed
+program and app against the last stable release, and a build that would have to ask
+everyone again fails.
 
 ### Key rotation
 

@@ -44,6 +44,7 @@ import {
 } from "./manifest.ts";
 import { assetDigests, hasDesktop, recordedDigest, verifiedAsset } from "./release-assets.ts";
 import { compareVersions, parseTag, type Version } from "./publish-plan.ts";
+import { assetNamed, assetsOn, replaceAssets } from "./replace-assets.ts";
 import { CLI_FAMILIES, DESKTOP_FAMILIES, staleAssets } from "./stale-assets.ts";
 
 const REPO = "no-phux/phux";
@@ -123,7 +124,7 @@ function uploadFiles(tag: string, files: Record<string, string>, signed = false)
       capture(["bash", repoPath("packaging/sign-release.sh"), path]);
       return [path, `${path}.minisig`];
     });
-    ghRelease("upload", tag, ...paths, "--clobber");
+    replaceAssets(assetsOn(REPO, tag), paths);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -132,8 +133,9 @@ function uploadFiles(tag: string, files: Record<string, string>, signed = false)
 /** The manifest clients see now, or undefined before the first publish. */
 function publishedManifest(channel: Channel): Table | undefined {
   const name = `${channel}.json`;
-  if (!assetsOf(release("channels")).some((asset) => asset["name"] === name)) return undefined;
-  return table(JSON.parse(ghRelease("download", "channels", "--pattern", name, "--output", "-")));
+  const there = str(assetNamed(assetsOf(release("channels")), name)?.["name"]);
+  if (there === undefined) return undefined;
+  return table(JSON.parse(ghRelease("download", "channels", "--pattern", there, "--output", "-")));
 }
 
 function publishManifest(document: Table, current: Table | undefined): void {
@@ -325,7 +327,8 @@ export const publishedSha = (channel: CommitChannel, product = "phux"): string =
 function uploadBuilt(channel: CommitChannel, dist: string, built: Record<string, string>): Table[] {
   const paths = Object.keys(built).map((name) => join(dist, name));
   const files = paths.flatMap((path) => [path, `${path}.sha256`, `${path}.sha256.minisig`]);
-  ghRelease("upload", channel, ...files, "--clobber");
+  // A commit may be published twice, and its files are then out already.
+  replaceAssets(assetsOn(REPO, channel), files);
   const uploaded = assetsOf(release(channel));
   if (Object.entries(built).some(([name, digest]) => recordedDigest(uploaded, name) !== digest)) {
     throw new Failure("the uploaded bytes do not match the build");

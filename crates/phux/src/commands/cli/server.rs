@@ -1,6 +1,6 @@
 //! `phux server`, `phux relay`, and `phux service`.
 
-use crate::commands::{JsonOpt, relay};
+use crate::commands::JsonOpt;
 use usage::{Args, Subcommands};
 
 /// Run a server in the foreground
@@ -237,25 +237,6 @@ pub(crate) enum ServerAction {
         #[usage(flatten)]
         json: JsonOpt,
     },
-}
-
-/// Run a relay, enroll routes, or connect a server to one
-///
-/// The relay is a separate rendezvous process for reaching a phux server
-/// that cannot accept inbound connections: the server dials out and
-/// registers a tunnel for a named route, consumers dial in naming that
-/// route, and the relay splices the two as opaque bytes. `run` serves,
-/// `pair` enrolls a route and mints its token, and `connect` hands that
-/// token to the server's `[[connector]]`.
-#[derive(Debug, Args)]
-#[usage(
-    example = "phux relay run --listen 0.0.0.0:7443",
-    example = "phux relay pair --route studio",
-    example = "phux relay connect relay.example.com:7443"
-)]
-pub(crate) struct RelayArgs {
-    #[usage(subcommand)]
-    pub(crate) action: relay::RelayAction,
 }
 
 /// Keep a server running across logout and reboot

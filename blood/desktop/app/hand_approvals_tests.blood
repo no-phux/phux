@@ -129,7 +129,7 @@ test "a decision that failed takes no letter that was meant for a pane to a ques
 
 test "the answer to a question has the keyboard when the list opens on a phone, and keeps it for each letter" {
     let s = held(393.0, 852.0)?
-    s.tell("{\"ask\":{\"block\":\"${BLOCKS[0].text()}\",\"ask\":{\"id\":\"q\",\"revision\":1,\"title\":\"Go on?\",\"suggestions\":[\"Yes\",\"No\"]}}}")?
+    s.tell("{\"ask\":{\"block\":\"${BLOCKS[0].text()}\",\"ask\":{\"id\":\"q\",\"revision\":1,\"title\":\"Go on?\",\"answerable\":true,\"form\":\"text\"}}}")?
     let _ = s.turn(1)?
     s.app.command("waiting")
     s.did = true
@@ -145,7 +145,7 @@ test "the answer to a question has the keyboard when the list opens on a phone, 
 
 test "a tap on the answer of another question on a phone opens its field with the keyboard" {
     let s = held(393.0, 852.0)?
-    for i in 0..2 { s.tell("{\"ask\":{\"block\":\"${BLOCKS[i].text()}\",\"ask\":{\"id\":\"q${i}\",\"revision\":1,\"title\":\"Go on?\",\"suggestions\":[\"Yes\",\"No\"]}}}")? }
+    for i in 0..2 { s.tell("{\"ask\":{\"block\":\"${BLOCKS[i].text()}\",\"ask\":{\"id\":\"q${i}\",\"revision\":1,\"title\":\"Go on?\",\"answerable\":true,\"form\":\"text\"}}}")? }
     let _ = s.turn(1)?
     s.app.command("waiting")
     s.did = true
@@ -239,7 +239,7 @@ test "the answer to a long question keeps the keyboard that comes up over it" {
     for size in [(393.0f32, 852.0f32, 59.0f32, 336.0f32), (320.0f32, 568.0f32, 20.0f32, 260.0f32), (852.0f32, 393.0f32, 0.0f32, 220.0f32)] {
         let s = held(size.0, size.1)?
         let long = std.text.join(["Which way should the accounts table move?" for _ in 0..12], " ")
-        s.tell("{\"ask\":{\"block\":\"${BLOCKS[0].text()}\",\"ask\":{\"id\":\"q0\",\"revision\":1,\"title\":\"${long}\",\"suggestions\":[\"First\",\"Second\",\"Third\"]}}}")?
+        s.tell("{\"ask\":{\"block\":\"${BLOCKS[0].text()}\",\"ask\":{\"id\":\"q0\",\"revision\":1,\"title\":\"${long}\",\"answerable\":true,\"form\":\"text\"}}}")?
         let _ = s.turn(1)?
         s.app.command("waiting")
         s.did = true
@@ -250,7 +250,7 @@ test "the answer to a long question keeps the keyboard that comes up over it" {
 
 test "the answer to the last of several questions keeps the keyboard, and says which question it is for" {
     let s = held(393.0, 852.0)?
-    for i in 0..3 { s.tell("{\"ask\":{\"block\":\"${BLOCKS[i].text()}\",\"ask\":{\"id\":\"q${i}\",\"revision\":1,\"title\":\"Go on with ${i}?\",\"suggestions\":[\"Yes\",\"No\"]}}}")? }
+    for i in 0..3 { s.tell("{\"ask\":{\"block\":\"${BLOCKS[i].text()}\",\"ask\":{\"id\":\"q${i}\",\"revision\":1,\"title\":\"Go on with ${i}?\",\"answerable\":true,\"form\":\"text\"}}}")? }
     let _ = s.turn(1)?
     s.app.command("waiting")
     s.did = true
@@ -262,4 +262,25 @@ test "the answer to the last of several questions keeps the keyboard, and says w
     assert w.chosen == last && w.drafts.len() == 1 && w.drafts[0].id == last
     let words = std.text.from_utf8_lossy(picture(a).letters.view_of())
     assert words.contains(": Go on with 2?") && !words.contains(": Go on with 0?")
+}
+
+test "the card of a question that takes several choices has no field, on a computer and on a phone" {
+    for (many, hand) in [(true, false), (true, true), (false, false), (false, true)] {
+        let s = held(393.0, 852.0)?
+        if !hand { s.app.hand = .None; s.app.windows[0].facts.window = ui.WindowInfo { w: 1000.0, h: 700.0, scale: 2.0, focused: true } }
+        s.tell("{\"ask\":{\"block\":\"${BLOCKS[0].text()}\",\"ask\":{\"id\":\"q\",\"revision\":1,\"title\":\"Which fruit?\",\"answerable\":true,\"form\":{\"choice\":{\"options\":[{\"id\":\"0\",\"label\":\"apple\"},{\"id\":\"1\",\"label\":\"banana\"}],\"many\":${many},\"custom\":${!many}}}}}}")?
+        s.did = true
+        let _ = s.turn(1)?
+        s.app.command("waiting")
+        s.did = true
+        let _ = s.turn(2)?
+        assert s.app.windows[0].facts.hand is .Some(_) == hand
+        assert s.has("Which fruit?") && s.has("Show the Pane")
+        std.test.assert_eq("hint", s.has("Type an answer"), !many)
+        std.test.assert_eq("keys", s.has("send the answer"), !many && !hand)
+        let d = desk_of(s.app)
+        assert (ui.engine.current_field(d.scene, d.scene.eph.focus) is .Some(_)) != many
+        d.put(.Commit { text: "banana" })
+        std.test.assert_eq("typed", text_in(d.app, "waiting"), if many { "" } else { "banana" })
+    }
 }

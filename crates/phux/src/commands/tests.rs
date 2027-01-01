@@ -71,7 +71,7 @@ fn no_server_unreachable_socket_names_the_path_and_reason() {
     assert!(!lines[0].contains("attach loop"), "{lines:?}");
     assert_eq!(lines[2], DOCTOR);
 
-    let json = super::json_err::no_server_error(&denied, socket, "ls");
+    let json = super::no_server::no_server_error(&denied, socket, "ls");
     assert_eq!(json.code, super::json_err::codes::TRANSPORT);
     assert!(json.message.contains("/tmp/s.sock"), "{}", json.message);
 }

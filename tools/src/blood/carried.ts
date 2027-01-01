@@ -1,12 +1,14 @@
-// What a built phux carries, the terminal client and the page of `phux web`, taken out and put back. The
-// client must have Apple's signature before phux gets its own, and phux need not be compiled for either.
-// crates/phux/build.rs lays each out: a mark, its id, its length and the length of its place, then the place.
+// What a built phux carries, taken out and put back: the terminal client and the page of `phux web` in the one in Rust,
+// the edge and that page in the one in Blood. A program must have Apple's signature before phux gets its own, and phux
+// need not be compiled for any. Each is laid out as crates/phux/build.rs does it: a mark, its id, its length and the
+// length of its place, then the place.
 import { createHash } from "node:crypto";
 import { chmodSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { Failure } from "../lib/command.ts";
 
 const MARKS = {
   client: Buffer.from("phux carries its Blood UI here:\n"),
+  edge: Buffer.from("phux carries its own edge here:\n"),
   page: Buffer.from("phux carries its web page here:\n"),
 };
 export type What = keyof typeof MARKS;
@@ -30,7 +32,7 @@ function placeIn(phux: Buffer, what: What): Place {
   const short = `the ${what} in phux is cut short`;
   if (start > phux.length) throw new Failure(short);
   const [length, room] = [phux.readBigUInt64LE(at + 8), phux.readBigUInt64LE(at + 16)];
-  if (length === 0n || length > room || BigInt(start) + room > BigInt(phux.length)) {
+  if (length > room || BigInt(start) + room > BigInt(phux.length)) {
     throw new Failure(short);
   }
   return { at, file: phux.subarray(start, start + Number(length)), room: Number(room) };
@@ -38,13 +40,15 @@ function placeIn(phux: Buffer, what: What): Place {
 
 /** Write WHAT the program PHUX carries to FILE. */
 export function take(what: What, phux: string, file: string): number {
-  writeFileSync(file, placeIn(readFileSync(phux), what).file);
-  chmodSync(file, what === "client" ? 0o755 : 0o644);
+  const carried = placeIn(readFileSync(phux), what).file;
+  if (carried.length === 0) throw new Failure(`phux carries no ${what}`);
+  writeFileSync(file, carried);
+  chmodSync(file, what === "page" ? 0o644 : 0o755);
   return 0;
 }
 
 /**
- * Make FILE the client or the page that PHUX carries, with SPARE bytes or more left in its place. phux's own
+ * Make FILE what PHUX carries as WHAT, also when it had none, with SPARE bytes or more left in its place. phux's own
  * signature does not hold after it.
  */
 export function put(what: What, phux: string, file: string, spare = 0): number {

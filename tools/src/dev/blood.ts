@@ -26,8 +26,8 @@ const PIN = ".config/blood-toolchain.json";
 /** How often, in seconds, to ask for a compiler that is being built, and for how long. */
 const PATIENCE = { seconds: 30, limit: 1800 };
 const ENGINE = "blood/engine";
-/** Those that take packages of Blood from the same commit as the compiler: the engine and the terminal client. */
-const PACKAGES = [`${ENGINE}/package.blood`, "blood/client/package.blood"];
+/** Those that take packages of Blood from the same commit as the compiler. */
+const PACKAGES = ["engine", "engine/c", "client"].map((name) => `blood/${name}/package.blood`);
 /** In a built engine: it is all there when this is. */
 const ENGINE_LIBRARY = "lib/libghostty-vt.a";
 const HOSTS: Record<string, string> = {
@@ -278,9 +278,10 @@ export function compiler(directory: string, pin = readBloodPin(), patience = PAT
 export function engineName(root: string, target: string | undefined): string {
   const hash = new Bun.CryptoHasher("sha256").update(readFileSync(join(root, PIN)));
   hash.update(JSON.stringify(oldest(target)));
-  const files = [...new Bun.Glob("**/*.{blood,lock}").scanSync({ cwd: join(root, ENGINE) })];
-  for (const file of files.toSorted()) {
-    hash.update(`\0${file}\0`).update(readFileSync(join(root, ENGINE, file)));
+  const files = [...new Bun.Glob("**/*.blood").scanSync({ cwd: join(root, ENGINE) })];
+  const own = files.toSorted().map((file) => join(ENGINE, file));
+  for (const file of ["blood/package.lock", ...own]) {
+    hash.update(`\0${file}\0`).update(readFileSync(join(root, file)));
   }
   return `engine-${target ?? "host"}-${hash.digest("hex").slice(0, 16)}`;
 }
@@ -298,7 +299,7 @@ export function bloodEngine(directory: string, target: string | undefined, root 
     const stage = mkdtempSync(join(base, ".engine-build."));
     try {
       status("info", `building phux's engine for ${target ?? "this host"}`);
-      const source = join(root, ENGINE);
+      const source = join(root, ENGINE, "c");
       const env = { ...oldest(target), ...jobs() };
       step([blood, "pkg", "fetch"], source, env);
       const built = join(stage, "engine");

@@ -47,7 +47,20 @@ priv fn Held.give(mut h: Held, move e: desk.app.Event) {
         |mut a: desk.app.App, move e: desk.app.Event, move c: ui.Cmds<desk.app.Event>| update(mut a, move e, move c))
 }
 
+/// The person is there. Android does not say when they come back, but what they do does.
+pub fn Held.watched(mut h: Held) { if h.app.nearby is .Still { h.near(.Seldom) } }
+
+priv fn Held.near(mut h: Held, pace: desk.line.Pace) {
+    if h.app.nearby != pace { h.app.nearby = pace; h.app.behind = true }
+}
+
 pub fn Held.route(mut h: Held, ev: ui.engine.HostEvent) {
+    if ev.kind == ui.engine.EV_DOWN { h.near(.Often) }
+    else if h.app.nearby is .Often && (ev.kind == ui.engine.EV_UP || ev.kind == ui.engine.EV_BLUR) { h.near(.Seldom) }
+    else if ev.kind != ui.engine.EV_BLUR { h.watched() }
+    if ev.kind == ui.engine.EV_SCROLL {
+        for w in mut h.app.windows { w.areas.pane.swipe.phase(ev.mods) }
+    }
     ui.ios.route_with(mut h.surface.window, mut h.app, ev,
         |a: desk.app.App, mut v: ui.View<desk.app.Event>| draw_all(a, mut v),
         |mut a: desk.app.App, move e: desk.app.Event, move c: ui.Cmds<desk.app.Event>| update(mut a, move e, move c))
@@ -55,6 +68,7 @@ pub fn Held.route(mut h: Held, ev: ui.engine.HostEvent) {
 
 /// What is no event of the host: a size, and what an input method wrote.
 pub fn Held.put(mut h: Held, what: ui.Input) {
+    h.watched()
     h.surface.window.input_with(mut h.app, what,
         |a: desk.app.App, mut v: ui.View<desk.app.Event>| draw_all(a, mut v),
         |mut a: desk.app.App, move e: desk.app.Event, move c: ui.Cmds<desk.app.Event>| update(mut a, move e, move c))
@@ -161,12 +175,7 @@ priv fn Held.paint(mut h: Held) -> bool needs { ui.WindowHost } {
 pub fn Held.turn(mut h: Held, handle: u64) needs { Io, ui.WindowHost } {
     let now = std.sys.Clock.now()
     h.app.now = now
-    for w in mut h.app.windows {
-        if !w.settling_slide() { continue }
-        w.advance_slide(now)
-        h.surface.window.invalidate()
-        if !w.sliding() { h.app.behind = true }
-    }
+    if h.app.advance_slides(now) { h.surface.window.invalidate() }
     let news = h.edge.turn(mut h.app)
     let changed = false
     for l in mut h.app.lines { if l.turn() { changed = true } }

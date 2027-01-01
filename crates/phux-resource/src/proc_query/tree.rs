@@ -127,6 +127,13 @@ pub fn lineage(pid: i32) -> Vec<i32> {
     ancestry(pid).pids
 }
 
+/// The processes that this one is the parent of, with those that ended and that
+/// nobody waited for. Empty when the system does not say.
+#[must_use]
+pub fn children() -> Vec<i32> {
+    child_pids(nix::unistd::getpid().as_raw())
+}
+
 #[cfg(target_os = "linux")]
 /// Every thread's `children` list: a child forked off a worker thread
 /// is listed under that thread, not the leader.

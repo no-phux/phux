@@ -93,6 +93,10 @@ struct Line {
     now: Option<Size>,
     /// The size it has once nobody shows it.
     keeps: Option<Size>,
+    /// How many sizes it has had.
+    count: u64,
+    /// Everybody is still to get a picture at the last of them.
+    is_due: bool,
 }
 
 /// A view that has a size.
@@ -159,6 +163,24 @@ impl Sizes {
     pub(super) fn remember(&mut self, kept: Vec<(BlockKey, Size)>) {
         for (block, size) in kept {
             self.0.entry(block).or_default().keeps = Some(size);
+        }
+    }
+
+    /// How many sizes a block has had.
+    pub(super) fn count(&self, block: BlockKey) -> u64 {
+        self.0.get(&block).map_or(0, |line| line.count)
+    }
+
+    /// The same while everybody is still to get a picture at the last one.
+    pub(super) fn due(&self, block: BlockKey) -> Option<u64> {
+        let line = self.0.get(&block).filter(|line| line.is_due);
+        line.map(|line| line.count)
+    }
+
+    /// Everybody got that picture.
+    pub(super) fn drawn(&mut self, block: BlockKey) {
+        if let Some(line) = self.0.get_mut(&block) {
+            line.is_due = false;
         }
     }
 
@@ -261,6 +283,8 @@ impl Server {
             // One that nobody holds now gets its size when it is shown again.
             if self.registry.resize(block, size).is_ok() {
                 line.now = Some(size);
+                line.count += 1;
+                line.is_due = true;
             }
         }
         let Some(size) = line.now else {

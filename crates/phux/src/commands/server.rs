@@ -14,6 +14,7 @@ mod restore;
 mod run;
 pub(crate) mod serve;
 mod spawn;
+mod stand_in;
 mod startup;
 pub(crate) mod stop;
 
@@ -56,7 +57,8 @@ pub(crate) fn answer_upgrade_preflight() -> ExitCode {
         .map_err(|error| format!("read upgrade blob: {error}"))
         .and_then(|blob| {
             phux_server::upgrade::preflight(blob.into(), &phux_terminal::TerminalEngine)
-        });
+        })
+        .and_then(|()| store_has_room());
     match verdict {
         Ok(()) => {
             use phux_server::upgrade::{
@@ -77,6 +79,20 @@ pub(crate) fn answer_upgrade_preflight() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// Once more for the servers that don't look themselves, up to 2.0.3. Only the
+/// command line of the one that asks says which store it has.
+fn store_has_room() -> Result<(), String> {
+    let asks = i32::try_from(std::os::unix::process::parent_id()).ok();
+    let Some(words) = asks.and_then(phux_server::resource::proc_query::process_argv) else {
+        return Ok(());
+    };
+    let Ok(cli) = crate::parse_cli(words) else {
+        return Ok(());
+    };
+    let socket = cli.socket.unwrap_or_else(default_socket_path);
+    phux_server::server::store_has_room(&socket)
 }
 
 /// Which owner made the selected socket available. `--ensure` proves only
@@ -247,6 +263,9 @@ pub(crate) fn run(args: crate::commands::ServerArgs, socket: Option<PathBuf>) ->
     if let Err(why) = not_of_1x(&at) {
         error!("server: {why}");
         return ExitCode::FAILURE;
+    }
+    if let Some(program) = stand_in::beside() {
+        return stand_in::run(&program);
     }
     serve::run(&args, socket)
 }

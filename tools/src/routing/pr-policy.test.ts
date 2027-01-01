@@ -217,9 +217,12 @@ test("a push that changes only ci.yml selects no Apple leg", () => {
     const realGit = capture(["which", "git"]).trim();
     writeFileSync(
       join(dir, "git"),
-      `#!/bin/sh\nif [ "$1" = diff ]; then printf '.github/workflows/ci.yml\\0'; else exec "${realGit}" "$@"; fi\n`,
+      `#!/bin/sh\nif [ "$1" = diff ]; then printf '.github/workflows/ci.yml\\0'; elif [ "$1" = show ]; then echo there; else exec "${realGit}" "$@"; fi\n`,
       { mode: 0o755 },
     );
+    // The commit before it is green.
+    const runs = JSON.stringify({ workflow_runs: [{ head_sha: before }] });
+    writeFileSync(join(dir, "gh"), `#!/bin/sh\necho '${runs}'\n`, { mode: 0o755 });
     const text = capture([process.execPath, repoPath("tools/main.ts"), "rune-macos-plan"], {
       env: {
         ...process.env,

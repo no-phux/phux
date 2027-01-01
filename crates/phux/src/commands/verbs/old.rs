@@ -15,10 +15,11 @@ use serde_json::{Value, json};
 use crate::commands::attach::far;
 use crate::commands::diagnostics::server_pid;
 use crate::commands::json_err::{Refusal, codes};
+pub(super) use crate::commands::link_error::there;
 use crate::commands::own_program::{self, FAR_WAY, back_to_one};
 use crate::commands::sh_quote;
 use crate::commands::update::handoff::{typed, typed_at};
-use crate::exit_codes::{EXIT_FAILURE, EXIT_USAGE};
+use crate::exit_codes::EXIT_FAILURE;
 
 /// So many tabs are named after an update.
 const NAMED: usize = 20;
@@ -123,18 +124,6 @@ pub(super) fn no_line_two(socket: &Path) -> Refusal {
         "a socket called `{LINE_ONE_SOCKET}` is one of phux 1.x; leave it out, or name another"
     );
     Refusal::new(codes::NO_SERVER, message, remedy, EXIT_FAILURE)
-}
-
-/// The server on that computer speaks 1.x.
-pub(super) fn there(computer: Option<&str>) -> Refusal {
-    let whose = computer.map_or_else(|| "this server".to_owned(), |name| format!("'{name}'"));
-    let message = format!("{whose} runs phux 1.x, and this computer 2.0");
-    let remedy = if computer.is_some() {
-        "run `phux update` there; until then `phux attach --ssh USER@HOST` goes to it"
-    } else {
-        "run `phux update` there"
-    };
-    Refusal::new(codes::UNSUPPORTED_SERVER, message, remedy, EXIT_USAGE)
 }
 
 /// Nobody listens on a socket.

@@ -82,10 +82,7 @@ impl Config {
             programs: Programs::new(),
             interpreter: None,
             judges_within: JUDGES_WITHIN,
-            linked: SatelliteSource::new(|| {
-                let config = loader::load().map_err(|why| why.to_string())?;
-                Ok(config.satellites)
-            }),
+            linked: SatelliteSource::of_the_config(),
             uplinks: None,
             work_store: None,
             ssh: ServerEnv::from_process().ssh_program(),

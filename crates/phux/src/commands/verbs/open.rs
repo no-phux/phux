@@ -423,7 +423,7 @@ pub(super) async fn make_terminal(server: &mut Server, want: ToMake) -> Result<M
     put(server, block, want.operation, want.at).await
 }
 
-const fn keeps(block: &mut Opening, keep: bool) {
+pub(super) const fn keeps(block: &mut Opening, keep: bool) {
     if keep {
         block.block.on_end = OnEnd::Keep;
     }

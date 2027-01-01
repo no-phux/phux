@@ -39,6 +39,10 @@ pub enum Error {
     /// The keeper could not be started or broke the request exchange.
     #[error("work keeper: {0}")]
     Keeper(String),
+    /// The hub was not reached or turned this computer away, before it was asked
+    /// for anything.
+    #[error("{0}; nothing was sent")]
+    NotAsked(String),
     /// The keeper's store failed; the text is the keeper's own error.
     #[error("{0}")]
     Store(String),
@@ -111,6 +115,7 @@ impl Error {
                 | Self::NoMail { .. }
                 | Self::NoClaim { .. }
                 | Self::NotJoined { .. }
+                | Self::NotAsked(_)
         )
     }
 

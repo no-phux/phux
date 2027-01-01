@@ -32,3 +32,24 @@ test "typing finds an agent of another session, and Enter goes to it" {
     r.send("\x01Athree\r")
     assert r.did.any({ a => if a is .SwitchSession { name } { name == "three" } else { false } }) && r.input.trip is .None
 }
+
+test "picking a question under agents shows it with its answers" {
+    let r = Rig.new("")
+    r.asks(3, "Deploy?", ["yes", "no"])
+    r.send("\x01A\r")
+    assert r.core.client.focus() == .Some(pid(3))
+    std.test.assert_eq("menu ${r.menu()}", r.menu(), "Deploy?: yes, no, Dismiss the question,")
+    r.send("\x1b[B\r")
+    std.test.assert_eq("answer ${r.answered()}", r.answered(), "@3 q3 no")
+}
+
+test "picking a question of another session shows it there" {
+    let r = fleet_rig()
+    r.core.client.far_agents[0].asks = true
+    r.send("\x01Adruid\r")
+    assert r.did.any({ a => if a is .SwitchSession { name } { name == "two" } else { false } })
+    r.goes_to("two", [[20]])
+    r.core.client.panes[0].ask = .Some(bphux.state.Question { id: "q", text: "Go?", answers: ["yes", "no"] })
+    r.wait(50)
+    std.test.assert_eq("menu ${r.menu()}", r.menu(), "Go?: yes, no, Dismiss the question,")
+}

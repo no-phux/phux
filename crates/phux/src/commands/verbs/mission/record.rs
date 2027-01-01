@@ -42,6 +42,10 @@ pub(super) struct Task {
     /// The block that does it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) block: Option<wire::BlockRef>,
+    /// The block that `phux mission start` opened for it last. It stays when its
+    /// agent ends, until the next start.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) opened: Option<wire::BlockRef>,
     /// The person who does it, in no block.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) taken: Option<Taken>,

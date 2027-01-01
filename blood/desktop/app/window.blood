@@ -84,16 +84,24 @@ priv fn plan_of(w: Window, size: f32, held: [Held]) -> Plan {
     let room = w.room()
     room.h = std.num.max(room.h - w.low(), 0.0)
     let corner = w.corner
+    let less: f32 = 0.0
     if w.facts.hand is .Some(h) {
         room.w = std.num.max(0.0, room.w - h.safe.left - h.safe.right)
         room.h = std.num.max(0.0, room.h - h.safe.top - h.safe.bottom - w.facts.keys_high())
+        less = arrows_take(w, room.h)
         corner = Corner { h: desk.base.TOUCH, lower: desk.base.TOUCH }
     }
     let opener = if w.facts.hand is .Some(_) { desk.base.TOUCH + 2.0 * EDGE } else { size * SHOW }
-    let out = plan(room, corner, w.list_wide(), opener, held, w.facts.detached, w.facts.glass)
+    let out = plan(room, corner, w.list_wide(), opener, held, w.facts.detached, w.facts.glass, less)
     w.add_dock(mut out)
-    if w.facts.hand is .Some(h) { inset_workspace(mut out, h, room.h) }
+    if w.facts.hand is .Some(h) { inset_workspace(mut out, h, room.h - less) }
     out
+}
+
+/// What the panes leave to the open arrows, beside what the cards took. Nothing where too little would stay to read.
+priv fn arrows_take(w: Window, high: f32) -> f32 {
+    let take = std.num.max(desk.pane.pad_take(w.areas.pane, w.facts) - w.low(), 0.0)
+    if high - take < 3.0 * desk.base.TOUCH { 0.0 } else { take }
 }
 
 priv fn shifted(r: ui.Rect, h: desk.base.Hand) -> ui.Rect {
@@ -113,14 +121,14 @@ priv fn inset_workspace(mut p: Plan, h: desk.base.Hand, high: f32) {
     if p.dock is .Some(r) { p.dock = .Some(ui.Rect.new(r.x + h.safe.left, r.y + h.safe.top, std.num.max(0.0, r.w - h.safe.left - h.safe.right), std.num.max(0.0, high - r.y))) }
 }
 
-/// The frames in columns beside each other, and those of a column below each other.
-priv fn plan(w: ui.WindowInfo, corner: Corner, list: Option<f32>, width: f32, held: [Held], detached: bool = false, glass: bool = false) -> Plan {
+/// The frames in columns beside each other, and those of a column below each other. They end `less` above the list.
+priv fn plan(w: ui.WindowInfo, corner: Corner, list: Option<f32>, width: f32, held: [Held], detached: bool = false, glass: bool = false, less: f32 = 0.0) -> Plan {
     let out = Plan {}
     let strip = if glass { 2.0 * button_center(true).to_f32() } else { corner.h }
     let toggle = if glass { std.num.max(corner.w, EDGE + SURFACE_PAD - 6.0) } else { corner.w }
     let start = if glass { toggle + 6.0 } else { corner.w }
     let left = if list is .Some(wide) { place_list(mut out, w, wide, start, strip, corner.w > 0.0) } else { 0.0 }
-    columns(mut out, held, left, room_of(w, list), w.h, corner, glass)
+    columns(mut out, held, left, room_of(w, list), w.h - less, corner, glass)
     if list is .None {
         let taken = if detached { corner.w } else { toggle + width }
         if !detached { out.show = .Some(ui.Rect.new(toggle, 0.0, width, std.num.max(HEAD, strip))) }
@@ -265,6 +273,7 @@ priv fn within(w: Window, panes: desk.pane.Panes, f: desk.base.Facts, was: desk.
     peek(w, panes, mut v)
     drag_preview(w, panes, mut v)
     slide_preview(w, panes, mut v)
+    hand_dock(w, mut v)
     v.scope("wants", |move m: desk.pane.Msg| -> Msg { .Pane(move m) }, |mut v: ui.View<desk.pane.Msg>| desk.pane.questions(f, mut v))
     toasts(w, mut v)
     v.scope("plugin", |move m: desk.plugins.Msg| -> Msg { .Plugins(move m) }, |mut v: ui.View<desk.plugins.Msg>| desk.plugins.draw(f, mut v))
@@ -283,7 +292,8 @@ priv fn desktop(w: Window, panes: desk.pane.Panes, was: desk.base.Facts, mut v: 
     // The header of a lower pane lies on the divider above it, and is pressed first.
     v.scope("splits", |move m: desk.splits.Msg| -> Msg { .Splits(move m) }, |mut v: ui.View<desk.splits.Msg>| desk.splits.draw(w.areas.splits, was, mut v))
     v.scope("panes", |move m: desk.pane.Msg| -> Msg { .Pane(move m) }, |mut v: ui.View<desk.pane.Msg>| {
-        desk.pane.draw(w.areas.pane, was, panes, w.areas.pages, mut v)
+        let (dx, dim) = live_slide(w)
+        desk.pane.draw(w.areas.pane, was, panes, w.areas.pages, mut v, dx, dim)
         if was.hand is .Some(_) { desk.pane.hand_over(w.areas.pane, was, mut v) }
     })
     if w.facts.show is .Some(at) { back(w.facts, at, mut v) }

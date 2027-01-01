@@ -100,7 +100,7 @@ pub(crate) fn run(command: Option<&Command>, socket: Option<&Path>) -> Option<Ex
         }
         Err(why) => return refuse(why),
     };
-    if crate::argv::is_on_stdin() && !kept.asks_here() {
+    if crate::argv_stdin::is_on_stdin() && !kept.asks_here() {
         return refuse(No::WayForTools);
     }
     let mut program = Process::new(kept.path());
@@ -498,7 +498,7 @@ fn is_trusted(about: &Metadata) -> bool {
 fn becomes(mut program: Process) -> io::Error {
     let by = format!("is-{}", std::process::id());
     program.env(HANDED_BY, by);
-    if !crate::argv::is_on_stdin() {
+    if !crate::argv_stdin::is_on_stdin() {
         return program.args(&crate::argv::argv()[1..]).exec();
     }
     match all_on_stdin() {

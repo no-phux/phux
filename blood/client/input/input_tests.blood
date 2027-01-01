@@ -80,6 +80,24 @@ test "a key mode shows its name and leaves on escape" {
     assert r.core.client.mode == ""
 }
 
+test "a mode that is on stays on over a config that still has it, and the bar never says other" {
+    let own = "[keybindings.modes.walk]\nq = \"exit-mode\"\n[keybindings.mode-options.walk]\nexclusive = true\n[keybindings.global]\nF5 = { action = \"enter-mode\", name = \"walk\" }\n"
+    let r = Rig.new(own)
+    r.send("\x1b[15~")
+    r.input.reload([own.clone()])
+    r.send("x")
+    assert r.typed() == "" && r.core.client.mode == "walk"
+    // The next connection's client knows of no mode, and no key is pressed.
+    r.core.client.mode = ""
+    r.settle()
+    std.test.assert_eq("on the next connection", r.core.client.mode, "walk")
+    r.input.reload([""])
+    r.settle()
+    std.test.assert_eq("the config has it no more", r.core.client.mode, "")
+    r.send("x")
+    std.test.assert_eq("typed", r.typed(), "x")
+}
+
 test "another machine is a host to switch to, and this one is not" {
     for (away, here) in [("", true), ("mini", false)] {
         let r = Rig.new("[keybindings.global]\nF5 = { action = \"switch-host\", host = \"local\", name = \"work\" }")

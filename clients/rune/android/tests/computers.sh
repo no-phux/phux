@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Run from any directory with Java 17 and an Android SDK. Only the host test
 # uses the standalone Android JSON implementation; the app uses the platform.
+# With the directory of a kit, it tests the Java that the kit holds.
 set -euo pipefail
+kit=${1:+$(cd "$1" && pwd)}
 cd "$(dirname "$0")/.."
 sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/.local/share/phux-mobile/android-sdk}}
 platforms=("$sdk"/platforms/android-*/android.jar)
@@ -19,9 +21,16 @@ echo "dfb7bae2f404cfe0b72b4d23944698cb716b7665171812a0a4d0f5926c0fac79  $json" |
 # Use the same pinned View classes the Android kit packages.
 ui=$(bun -e 'import { androidUi, exclusively, workspace } from "../../../tools/src/blood/desk.ts";
   exclusively(workspace); console.log(androidUi())' | tail -1)
-javac --release 17 -cp "$api" -d "$tmp" ./*.java native/*.java \
-    "$ui"/java/org/bloodlang/ui/*.java tests/ComputersTest.java
+sources=(./*.java native/*.java "$ui"/java/org/bloodlang/ui/*.java)
+[[ -z "$kit" ]] || sources=("$kit"/java/dev/phux/phone/*.java "$kit"/java/org/bloodlang/ui/*.java)
+javac --release 17 -cp "$api" -d "$tmp" "${sources[@]}" tests/ComputersTest.java
 java -ea -cp "$tmp:$json:$api" dev.phux.phone.ComputersTest "$tmp"
+# The same Workspace on a Looper of the test's own.
+javac --release 17 -d "$tmp/looper" tests/looper/*.java
+java -ea -cp "$tmp/looper:$tmp:$api" dev.phux.phone.WatchTest
+# The editor of the same Workspace, with a BloodView that keeps what it is told.
+javac --release 17 -cp "$tmp:$api" -d "$tmp/typing" tests/typing/*.java
+java -ea -cp "$tmp/typing:$tmp:$api" dev.phux.phone.TypingTest
 
 # Link only the recognizer, without the Android renderer or a running JVM.
 jdk=${JAVA_HOME:-$(javac -J-XshowSettings:properties -version 2>&1 | sed -n 's/^ *java.home = //p')}

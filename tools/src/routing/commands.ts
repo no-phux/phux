@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { basename } from "node:path";
 import { parseArgs } from "node:util";
 import { formatOutputs, writeOutputs } from "../lib/actions.ts";
 import { describe, Failure, UsageError, type Command } from "../lib/command.ts";
@@ -7,6 +8,7 @@ import { ROOT } from "../lib/repo.ts";
 import { aggregate, parseResults, writeReceipt } from "./aggregate.ts";
 import { Classifier, toOutputs, type Classification } from "./classify.ts";
 import { classifyDetection, detect, diffPaths, type Detection } from "./detect.ts";
+import { lastGreen } from "./last-green.ts";
 import { localCheck } from "./local-check.ts";
 import {
   eventHasLabel,
@@ -56,6 +58,19 @@ function pathScope(detection: Detection): PathScope {
   if (detection.kind === "paths") return { kind: "diff", paths: detection.paths };
   return { kind: detection.kind === "full" ? "full" : "none" };
 }
+
+/** What changed, and for a push everything since the last commit that WORKFLOW passed. */
+function changes(event: string, repository: string, workflow: string): Detection {
+  return detect(event, process.env["GITHUB_EVENT_PATH"], ROOT, (before) => {
+    const since = lastGreen(basename(workflow), repository, before);
+    console.error(`since ${since ?? "no green commit"}`);
+    return since;
+  });
+}
+
+/** Whether this push itself is a release, and not only one of those since the last green commit. */
+const isRelease = (event: string): boolean =>
+  releasePush(event, detect(event, process.env["GITHUB_EVENT_PATH"]));
 
 function validatedPush(event: string, repository: string, receipt: Receipt): boolean {
   return (
@@ -115,7 +130,9 @@ export const commands: Record<string, Command> = {
       const event = process.env["GITHUB_EVENT_NAME"] ?? "";
       const eventPath = process.env["GITHUB_EVENT_PATH"];
       const repository = process.env["GITHUB_REPOSITORY"] ?? "";
-      const detection = detect(event, eventPath);
+      const changed = changes(event, repository, WORKFLOW);
+      // A release leaves nothing out, whatever passed before it.
+      const detection: Detection = isRelease(event) ? { kind: "full", reason: "release" } : changed;
       // Pull requests gate on their path-scoped Linux lanes only. Apple
       // and the mandatory lanes qualify on the main push
       // (docs/ci.md#native-apple-qualification). A release bot's PR keeps
@@ -154,7 +171,7 @@ export const commands: Record<string, Command> = {
     run() {
       const event = process.env["GITHUB_EVENT_NAME"] ?? "";
       const repository = process.env["GITHUB_REPOSITORY"] ?? "";
-      const detection = detect(event, process.env["GITHUB_EVENT_PATH"]);
+      const detection = changes(event, repository, RUNE_MACOS);
       const c = classifyRuneMacos(detection);
       const planned = runeMacosPlan(c, event === "pull_request" ? "pull_request" : "push");
       const tree = git(["rev-parse", "HEAD^{tree}"]).trim();
@@ -192,7 +209,7 @@ export const commands: Record<string, Command> = {
         `${treeValidated ? "Tree already validated; " : contentValidated ? "Metadata-only commit reuses qualified Rune content; " : ""}rune-macos: ${run.ios ? "ios" : "skip"}`,
       );
       writeOutputs({
-        release_push: releasePush(event, detection),
+        release_push: isRelease(event),
         ios: run.ios,
         coverage: planned.coverage,
         receipt: JSON.stringify(receipt),

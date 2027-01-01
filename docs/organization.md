@@ -110,8 +110,13 @@ so it can't be out of date:
 | asks a person | `asks_you`, with the question |
 | its agent waits for words | `idle` |
 | its agent says that it finished | `says_done` |
-| ended or lost | `stopped`; `phux relaunch` starts it again |
+| ended or lost | `stopped`; press Enter in it to start it again |
 | its creator or computer can't be reached | `away` |
+
+An agent that `phux mission start` or the board started stays when it ends, as
+with `phux spawn --retain`: the board says how it ended, such as "ended with code
+3", and what it printed can be read. The next start of that task takes it away,
+as the start of any task does for those that are done or dropped.
 
 A block of any creator can do a task (`phux mission take N --block TARGET`), and
 one of another session too.

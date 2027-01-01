@@ -8,8 +8,6 @@ use phux_config::socket::default_socket_path;
 
 use crate::print_banner;
 
-pub(super) mod machine_policy;
-
 /// The fatal message for a config that exists but fails to load, shared by
 /// stderr and the log.
 pub(super) fn broken_config_message(path: &Path, err: &impl std::fmt::Display) -> String {
@@ -42,25 +40,6 @@ pub(super) fn log_startup(socket_path: &Path) {
     }
     if let Some(note) = phux_config::instance::foreign_state_note() {
         tracing::warn!("{note}");
-    }
-}
-
-pub(super) fn select_connectors(
-    configured: Vec<phux_config::ConnectorConfigEntry>,
-    connect: Option<&str>,
-) -> Vec<phux_config::ConnectorConfigEntry> {
-    match connect {
-        Some(relay) => vec![
-            configured
-                .into_iter()
-                .find(|entry| entry.relay == relay)
-                .unwrap_or_else(|| phux_config::ConnectorConfigEntry {
-                    relay: relay.to_owned(),
-                    token_file: None,
-                    cert_fingerprint: None,
-                }),
-        ],
-        None => configured,
     }
 }
 

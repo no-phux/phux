@@ -1,4 +1,5 @@
-//! Who a program is that asks before its start is on record.
+//! Who a program is that asks before its start is on record, or after its block
+//! is gone.
 
 use std::os::unix::process::{CommandExt as _, parent_id};
 use std::pin::pin;
@@ -209,6 +210,46 @@ async fn nobody_else_waits_for_a_start() -> Tested {
         let own = young.who(std::process::id().cast_signed()).await?;
         assert_eq!(before.elapsed(), Duration::ZERO);
         assert_eq!(own.caller.evidence, Evidence::Issued);
+        Ok(())
+    })
+    .await
+}
+
+/// It ignored that it was told to end, and asks once the block is gone.
+#[tokio::test(start_paused = true)]
+async fn a_program_that_outlives_its_block_is_not_the_owner() -> Tested {
+    local(async {
+        let young = Young::new().await?;
+        drop(young.goes_on());
+        let who = young.who(young.pid()).await?;
+        assert_eq!(who.caller.block.map(|of| of.block), Some(young.block));
+        let mut owner = young.place.join(&ConnectionGrant::owner());
+        let closes = Request::close(CloseTarget::Block(young.block), 0);
+        owner.apply(&closes).await?.map_err(|no| no.message)?;
+        let who = young.who(young.pid()).await?;
+        assert_eq!(who.caller.block, None);
+        assert_eq!(who.caller.evidence, Evidence::Unconfirmed);
+        assert!(who.has_left);
+        assert!(!young.counts_as_the_owner(who));
+        Ok(())
+    })
+    .await
+}
+
+/// A hook runs in the session of the server, and so does what it starts.
+#[tokio::test(start_paused = true)]
+async fn what_the_server_runs_itself_is_not_taken_for_such_a_program() -> Tested {
+    local(async {
+        let young = Young::new().await?;
+        drop(young.goes_on());
+        let mut hook = Command::new("/bin/sleep");
+        let mut hook = hook.arg("60").process_group(0).spawn()?;
+        let who = young.who(hook.id().cast_signed()).await;
+        hook.kill()?;
+        hook.wait()?;
+        let who = who?;
+        assert_eq!(who.caller.evidence, Evidence::Issued);
+        assert!(!who.has_left);
         Ok(())
     })
     .await

@@ -1,0 +1,7 @@
+{"to":"server","then":"taken","why":"its first line","line":"{\"log\":\"BUILD\"}"}
+{"to":"server","then":"taken","why":"all up to that number is done with","line":"{\"wrote\":12,\"counted\":[],\"settled\":false}"}
+{"to":"server","then":"taken","why":"it can't write, and ends","line":"{\"failed\":\"No space left on device (os error 28)\"}"}
+{"to":"server","then":"ends","why":"no number","line":"{\"wrote\":null,\"counted\":[],\"settled\":false}"}
+{"to":"server","then":"ends","why":"a word that nobody knows","line":"{\"what\":1}"}
+{"to":"server","then":"taken","why":"but for two that are only counted, and those before are written","line":"{\"wrote\":60,\"counted\":[58,60],\"settled\":true}"}
+{"to":"server","then":"ends","why":"whether some are only counted is missing","line":"{\"wrote\":60,\"settled\":true}"}

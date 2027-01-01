@@ -91,7 +91,10 @@ final class HandKeyboard {
         following = true
         defer { following = false }
         let now = Into(rawValue: phux_native_writes(surface.handle)) ?? .nothing
-        if now != into { into = now; dismissed = false }
+        // A press takes the focus from a field. The room of the keyboard would move a card
+        // from under the finger, so it goes when that lifts.
+        if now == .nothing && isUp && surface.touches.state == .pressed { return }
+        if now != into { into = now; dismissed = false; input.forget() }
         let shown = into == .field ? !dismissed : into == .pane && wanted
         if shown && into == .pane && hiding && !isUp { return }
         if shown { place() }
@@ -146,18 +149,30 @@ final class HandKeyboard {
         phux_native_text(surface.handle, bytes, bytes.count, done, at(from), at(to))
     }
 
-    private static let named: [String: Int32] = [
-        "Enter": 13, "Tab": 9, "Backspace": 127, "Escape": 27,
-        "Up": 63232, "Down": 63233, "Left": 63234, "Right": 63235
-    ]
+    private static let named: [String: Int32] = {
+        var named = [
+            "Enter": UI_KEY_ENTER, "Tab": UI_KEY_TAB, "Backspace": UI_KEY_BACKSPACE, "Escape": UI_KEY_ESCAPE,
+            "Up": UI_KEY_UP, "Down": UI_KEY_DOWN, "Left": UI_KEY_LEFT, "Right": UI_KEY_RIGHT,
+            "Home": UI_KEY_HOME, "End": UI_KEY_END, "PageUp": UI_KEY_PAGE_UP, "PageDown": UI_KEY_PAGE_DOWN,
+            "Delete": UI_KEY_DELETE
+        ]
+        for n in 1...12 { named["F\(n)"] = UI_KEY_F1 + Int32(n) - 1 }
+        return named
+    }()
+
+    /// The key of an operation of `PhoneInput` as Blood has it, or nil for one that Blood has no code for.
+    static func key(of operation: [String: Any]) -> (code: Int32, mods: UInt32)? {
+        guard let name = operation["name"] as? String else { return nil }
+        let scalars = name.lowercased().unicodeScalars
+        guard let code = named[name] ?? (scalars.count == 1 ? scalars.first.map { Int32($0.value) } : nil) else { return nil }
+        var mods: UInt32 = 0
+        for (word, bit) in [("command", UI_MOD_CMD), ("shift", UI_MOD_SHIFT), ("alt", UI_MOD_OPT), ("ctrl", UI_MOD_CTRL),
+                            ("repeat", UI_MOD_REPEAT)] where operation[word] as? Bool == true { mods |= bit }
+        return (code, mods)
+    }
 
     private func press(_ operation: [String: Any]) {
-        guard let name = operation["name"] as? String else { return }
-        let scalars = name.lowercased().unicodeScalars
-        guard let key = Self.named[name] ?? (scalars.count == 1 ? scalars.first.map { Int32($0.value) } : nil) else { return }
-        var mods: UInt32 = 0
-        for (word, bit) in [("command", 1), ("shift", 2), ("alt", 4), ("ctrl", 8)] as [(String, UInt32)]
-        where operation[word] as? Bool == true { mods |= bit }
-        surface.send(7, mods: mods, a: key)
+        guard let key = Self.key(of: operation) else { return }
+        surface.send(7, mods: key.mods, a: key.code)
     }
 }

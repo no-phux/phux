@@ -58,6 +58,8 @@ pub struct Window {
     priv trail: Vec<Past> = [],
     /// What fills the window whenever it has the keyboard, by its lasting name.
     priv full: Vec<str> = [],
+    /// The one of them that its tab was zoomed on, as of the last change.
+    priv zoomed: str = "",
     /// The size and place it opens with. None: the usual size, where the system likes.
     pub opens: Option<(f32, f32)> = .None,
     pub opens_at: Option<(f32, f32)> = .None,
@@ -121,6 +123,7 @@ pub fn Window.clear_dock(mut w: Window, name: str) {
 }
 
 pub fn Window.update(mut w: Window, move msg: Msg, mut out: desk.base.Out) {
+    if msg is .HandPick { pane, tab } { w.pick_in_dock(pane, tab, mut out); return }
     if msg is .Pane(.Title { on, drag }) {
         if drag.kind is .End && !w.same_destination(drag.dx) {
             w.release_slide(false)
@@ -334,7 +337,8 @@ pub fn App.drop_frame(mut a: App, w: u64, at: u64) {
         a.windows[w].frames[at].share = gone.share
     }
     let had = a.windows[w].facts.at
-    a.windows[w].facts.at = std.num.min(if had > at { had - 1 } else { had }, a.windows[w].frames.len() - 1)
+    let next = if had > at { had - 1 } else if had < at { had } else { a.used_before(w) ?? had }
+    a.windows[w].facts.at = std.num.min(next, a.windows[w].frames.len() - 1)
 }
 
 pub fn App.focus(mut a: App, w: u64, on: desk.base.PaneRef) {

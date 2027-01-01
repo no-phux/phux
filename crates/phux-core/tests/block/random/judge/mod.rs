@@ -150,11 +150,13 @@ impl Case<'_> {
     /// What a close that lands with this request names.
     pub fn landing(&self) -> Option<CloseTarget> {
         match self.op {
+            // An ephemeral session ends with its last process: that close
+            // is not held for undo.
             Op::Close {
                 target,
-                undo_for_ms: 0,
+                undo_for_ms,
                 ..
-            } => Some(*target),
+            } if *undo_for_ms == 0 || self.before.empties_ephemeral(*target) => Some(*target),
             Op::CloseExpired { close } => self.before.closes.get(close).map(|row| row.target),
             _ => None,
         }

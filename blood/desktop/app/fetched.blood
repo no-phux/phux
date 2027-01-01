@@ -1,4 +1,4 @@
-/// A picture of the screen, or files that were chosen, for a pane. It takes the person a while, so the pane
+/// A picture of the screen, files that were chosen, or dropped ones that another app still writes, for a pane. It takes the person a while, so the pane
 /// is the one whose menu they used, or that had the keyboard when they asked, and what they type meanwhile does not wait.
 namespace desk.app
 
@@ -13,11 +13,16 @@ pub struct Fetching { pub id: u32, what: str, win: u32, line: u32, to: Meant, sa
 priv const MOST_ASKED: u64 = 8
 
 pub fn App.fetch(mut a: App, w: u64, what: str, on: Option<desk.base.PaneRef>) {
-    let (line, to) = a.fetch_for(w, on) ?? { return }
+    if a.awaits(w, what, on) { a.effects.push(if what == SHOT { .Shoot } else { .Choose }) }
+}
+
+/// Keeps the pane for what `fetched` brings under the name `what`. False when there is none.
+pub fn App.awaits(mut a: App, w: u64, what: str, on: Option<desk.base.PaneRef>) -> bool {
+    let (line, to) = a.fetch_for(w, on) ?? { return false }
     let id = if a.fetching.is_empty() { 1 } else { a.fetching[a.fetching.len() - 1].id + 1 }
-    if a.fetching.len() >= MOST_ASKED { let _ = a.fetching.remove(0) ?? { return } }
+    if a.fetching.len() >= MOST_ASKED { let _ = a.fetching.remove(0) ?? { return false } }
     a.fetching.push(Fetching { id, what: what.clone(), win: a.windows[w].id, line, to })
-    a.effects.push(if what == SHOT { .Shoot } else { .Choose })
+    true
 }
 
 priv fn App.fetch_for(a: App, w: u64, on: Option<desk.base.PaneRef>) -> Option<(u32, Meant)> {

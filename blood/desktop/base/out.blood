@@ -132,7 +132,8 @@ pub enum Ask {
     Save { area: str, what: str, path: str, edits: Vec<Edit> },
     /// `heard` gets `Due` after that time.
     After { area: str, what: str, ms: u64 },
-    /// Asks Git about the checkout that a pane is in. `heard` of `changes` gets `Checkout` with the same `turn`.
+    /// Asks Git about the checkout that a pane is in. `heard` of `changes` gets `Checkout` with the same `turn`, and that
+    /// of `pane` for `There` and `Home`.
     Checkout { on: PaneRef, of: bphux.state.CheckoutAsk, turn: u64 },
     /// What the person does with a page that a program publishes, and that someone else may go on with it.
     Drive { on: PaneRef, input: bphux.state.PageInput },

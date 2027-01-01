@@ -2,6 +2,7 @@
 //! connection on, and the client speaks with the server there.
 
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 use phux_protocol::v2::client as ask;
 use phux_protocol::v2::client::Hello;
@@ -56,6 +57,15 @@ fn a_block_on_a_linked_computer_is_reached() {
     until("it ends there", || {
         (far.says(&["snapshot", "@1"]).code != Some(0)).then_some(())
     });
+}
+
+/// Its `--pane` is looked for on that computer, and not by the server here.
+#[test]
+fn an_app_opens_beside_a_pane_there() {
+    let (near, _far) = pair();
+    let said = near.says(&["agent", "app", "run", "--pane", "box/@77", "xterm"]);
+    assert!(said.err.contains("@77"), "{said:?}");
+    assert!(!said.err.contains("is reached from here"), "{said:?}");
 }
 
 /// `@1` is another block here, or none.
@@ -115,6 +125,17 @@ fn the_list_has_what_runs_on_linked_computers() {
     let there = listed();
     assert_eq!(there["name"], "box");
     assert_eq!(there["sessions"][0]["name"], "work");
+
+    // It is asked anew at once, also when it was away often.
+    for round in 0..6 {
+        far.does(&["upgrade"]);
+        let began = Instant::now();
+        until("it is listed again", || {
+            (listed()["reachable"] == true).then_some(())
+        });
+        let took = began.elapsed();
+        assert!(took < Duration::from_secs(5), "{took:?} in round {round}");
+    }
 
     drop(far);
     let away = listed();

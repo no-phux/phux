@@ -11,6 +11,7 @@ docs/spec/wire-schema.json linguist-generated=true
 docs/spec/wire-schema-2.json linguist-generated=true
 crates/phux-wire-fixtures/tests/v2/frames.txt linguist-generated=true
 crates/phux-wire-fixtures/tests/v2/published.txt linguist-generated=true
+crates/phux-wire-fixtures/tests/v2/records.txt linguist-generated=true
 docs/spec/config.schema.json linguist-generated=true
 docs/spec/plugin.schema.json linguist-generated=true
 crates/phux-mcp/src/cli_inputs.json linguist-generated=true

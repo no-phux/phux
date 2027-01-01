@@ -154,12 +154,18 @@ final class Workspace extends ContextWrapper {
     private void watch(int[] fds) {
         watching.entrySet().removeIf(entry -> {
             if (fds != null) for (int fd : fds) if (entry.getKey() == fd) return false;
-            Looper.myQueue().removeOnFileDescriptorEventListener(entry.getValue().getFileDescriptor());
-            discard(entry.getValue());
+            unwatch(entry.getValue());
             return true;
         });
         if (fds == null || closed) return;
         for (int fd : fds) if (!watching.containsKey(fd)) listen(fd);
+    }
+
+    // Closed while the Looper still has it, a duplicate stays in its epoll set.
+    // The next one gets the same number, is refused there, and wakes nobody.
+    private static void unwatch(ParcelFileDescriptor socket) {
+        Looper.myQueue().removeOnFileDescriptorEventListener(socket.getFileDescriptor());
+        discard(socket);
     }
 
     private void listen(int fd) {
@@ -168,7 +174,7 @@ final class Workspace extends ContextWrapper {
             watching.put(fd, socket);
             Looper.myQueue().addOnFileDescriptorEventListener(socket.getFileDescriptor(),
                     MessageQueue.OnFileDescriptorEventListener.EVENT_INPUT, (file, events) -> {
-                        discard(watching.remove(fd));
+                        unwatch(watching.remove(fd));
                         view.post(surface::requestFrame);
                         return 0;
                     });
@@ -331,20 +337,28 @@ final class Workspace extends ContextWrapper {
     private void key(int key) { surface.postEvent(KEY, number(key)); }
 
     private final class Editor extends View {
+        /** What the keyboard app has not settled yet. */
+        private String composing = "";
         Editor() {
             super(Workspace.this);
             setFocusableInTouchMode(true);
             setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        }
+        /** Nothing is composed any more, also not in the box at the cursor. What is committed comes after this. */
+        private void settle() {
+            if (composing.isEmpty()) return;
+            composing = "";
+            surface.postEvent(PREEDIT, new byte[0]);
         }
         @Override public boolean onCheckIsTextEditor() { return true; }
         @Override public InputConnection onCreateInputConnection(EditorInfo info) {
             info.inputType = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS;
             info.imeOptions = EditorInfo.IME_ACTION_NONE | EditorInfo.IME_FLAG_NO_EXTRACT_UI
                     | EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING;
+            settle();
             return new BaseInputConnection(this, false) {
-                private String composing = "";
                 @Override public boolean commitText(CharSequence text, int cursor) {
-                    composing = "";
+                    settle();
                     if ("\n".contentEquals(text)) { key(13); return true; }
                     return surface.postEvent(COMMIT, text.toString().getBytes(UTF_8));
                 }
@@ -361,33 +375,50 @@ final class Workspace extends ContextWrapper {
                 }
             };
         }
+        /** Gboard sees a key first, and keeps an Escape now and then. It is the keyboard's only while that composes. */
+        @Override public boolean onKeyPreIme(int code, KeyEvent event) {
+            if (code != KeyEvent.KEYCODE_ESCAPE || !composing.isEmpty()) return super.onKeyPreIme(code, event);
+            return event.getAction() != KeyEvent.ACTION_DOWN || onKeyDown(code, event);
+        }
         @Override public boolean onKeyDown(int code, KeyEvent event) {
             int named = namedKey(code);
-            int mods = (event.isCtrlPressed() ? 8 : 0) | (event.isAltPressed() ? 4 : 0);
-            if (named != 0 || mods != 0) {
+            if (named != 0 || event.isCtrlPressed() || event.isAltPressed()) {
                 int value = named == 0 ? event.getUnicodeChar(0) : named;
+                if (named == 0 && event.isCtrlPressed()) value = ChordKey.of(code, value);
                 if (value <= 0) return super.onKeyDown(code, event);
-                if (event.isShiftPressed()) mods |= 2;
-                key((mods << 16) | value);
+                key(packed(value, event.isCtrlPressed(), event.isAltPressed(), event.isShiftPressed(), event.getRepeatCount() > 0));
                 return true;
             }
             int c = event.getUnicodeChar();
             if (c <= 0) return super.onKeyDown(code, event);
             return surface.postEvent(COMMIT, new String(Character.toChars(c)).getBytes(UTF_8));
         }
+    }
 
-        private int namedKey(int code) {
-            switch (code) {
-                case KeyEvent.KEYCODE_DEL: return 127;
-                case KeyEvent.KEYCODE_ENTER: return 13;
-                case KeyEvent.KEYCODE_TAB: return 9;
-                case KeyEvent.KEYCODE_ESCAPE: return 27;
-                case KeyEvent.KEYCODE_DPAD_UP: return 0xf700;
-                case KeyEvent.KEYCODE_DPAD_DOWN: return 0xf701;
-                case KeyEvent.KEYCODE_DPAD_LEFT: return 0xf702;
-                case KeyEvent.KEYCODE_DPAD_RIGHT: return 0xf703;
-                default: return 0;
-            }
+    /** A key with its UI_MOD_* above it. Android presses a held key again, and Blood does a command only for the first. */
+    static int packed(int key, boolean ctrl, boolean alt, boolean shift, boolean again) {
+        return ((shift ? 2 : 0) | (alt ? 4 : 0) | (ctrl ? 8 : 0) | (again ? 16 : 0)) << 16 | key;
+    }
+
+    /** The codes of Blood's ui_host_abi.h, or 0 for a key that writes text. */
+    static int namedKey(int code) {
+        if (code >= KeyEvent.KEYCODE_F1 && code <= KeyEvent.KEYCODE_F12) return 0xf704 + code - KeyEvent.KEYCODE_F1;
+        switch (code) {
+            case KeyEvent.KEYCODE_DEL: return 127;
+            case KeyEvent.KEYCODE_ENTER: return 13;
+            case KeyEvent.KEYCODE_TAB: return 9;
+            case KeyEvent.KEYCODE_ESCAPE: return 27;
+            case KeyEvent.KEYCODE_DPAD_UP: return 0xf700;
+            case KeyEvent.KEYCODE_DPAD_DOWN: return 0xf701;
+            case KeyEvent.KEYCODE_DPAD_LEFT: return 0xf702;
+            case KeyEvent.KEYCODE_DPAD_RIGHT: return 0xf703;
+            case KeyEvent.KEYCODE_INSERT: return 0xf727;
+            case KeyEvent.KEYCODE_FORWARD_DEL: return 0xf728;
+            case KeyEvent.KEYCODE_MOVE_HOME: return 0xf729;
+            case KeyEvent.KEYCODE_MOVE_END: return 0xf72b;
+            case KeyEvent.KEYCODE_PAGE_UP: return 0xf72c;
+            case KeyEvent.KEYCODE_PAGE_DOWN: return 0xf72d;
+            default: return 0;
         }
     }
 }

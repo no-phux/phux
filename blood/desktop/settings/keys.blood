@@ -27,7 +27,7 @@ priv fn keys_of(f: desk.base.Facts, text: str) -> Bound {
         if ways.is_empty() && !is_none(e.value) { continue }
         one.retain { k => k.1 != e.key }
         for way in ways {
-            if way.len() == 1 { one.retain { k => k.0 != way[0] }; one.push((way[0], e.key.clone())) } else { more.push((way.clone(), e.key.clone())) }
+            if way.len() == 1 { one.retain { k => k.0 != way[0] }; one.push((way[0], e.key.clone())) } else { more.retain { k => k.0 != way }; more.push((way.clone(), e.key.clone())) }
         }
     }
     one.retain { k => !more.any({ m => m.0[0] == k.0 }) }

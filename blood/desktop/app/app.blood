@@ -29,6 +29,8 @@ pub struct App {
     pub mac: bool,
     /// It is held in a hand. None on a computer.
     pub hand: Option<desk.base.Hand> = .None,
+    /// How often the panes that the next swipe may show are read. Never while another app shows.
+    pub nearby: desk.line.Pace = .Seldom,
     /// A phone keeps pairing credentials in the system keychain.
     pub pair_requested: bool = false,
     pub effects: Vec<Effect> = [],
@@ -317,12 +319,6 @@ pub fn App.line(a: App, id: desk.base.LineId) -> Option<u64> { a.lines.find_inde
 pub fn App.numbered(a: App, n: u32) -> Option<u64> { a.lines.find_index({ l => l.id.n == n }) }
 
 pub fn App.window(a: App, id: u32) -> Option<u64> { a.windows.find_index({ w => w.id == id }) }
-
-/// The window with the focus, or the last one.
-pub fn App.front(a: App) -> Option<u64> {
-    if a.windows.is_empty() { return .None }
-    .Some(a.windows.find_index({ w => w.facts.window.focused }) ?? a.windows.len() - 1)
-}
 
 pub fn App.run(mut a: App, w: u64, act: bphux.input.Named, on: Option<desk.base.PaneRef>, mut out: desk.base.Out) {
     if a.hand_command(w, act.name) { return }

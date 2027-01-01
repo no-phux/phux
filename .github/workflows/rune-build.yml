@@ -55,7 +55,7 @@ jobs:
     if: inputs.hosts == 'macos'
     # Side branches share two of the five Macs, so that main never waits for a queue of theirs.
     concurrency:
-      group: ${{ github.ref == 'refs/heads/main' && format('ios-native-{0}', github.run_id) || 'mac-side-1' }}
+      group: ${{ github.ref == 'refs/heads/main' && format('ios-native-{0}', github.run_id) || (github.sha < '8' && 'mac-side-1' || 'mac-side-2') }}
       queue: max
     runs-on: macos-26
     timeout-minutes: 120
@@ -162,7 +162,7 @@ jobs:
     name: ios-device
     if: inputs.hosts == 'macos' && inputs.server == ''
     concurrency:
-      group: ${{ github.ref == 'refs/heads/main' && format('ios-device-{0}', github.run_id) || 'mac-side-2' }}
+      group: ${{ github.ref == 'refs/heads/main' && format('ios-device-{0}', github.run_id) || (github.sha < '8' && 'mac-side-2' || 'mac-side-1') }}
       queue: max
     runs-on: macos-26
     timeout-minutes: 60
@@ -265,7 +265,7 @@ jobs:
       matrix:
         transport: [quic, wss]
     concurrency:
-      group: ${{ github.ref == 'refs/heads/main' && format('ios-qualify-{0}-{1}', github.run_id, matrix.transport) || (matrix.transport == 'quic' && 'mac-side-1' || 'mac-side-2') }}
+      group: ${{ github.ref == 'refs/heads/main' && format('ios-qualify-{0}-{1}', github.run_id, matrix.transport) || ((github.sha < '8') == (matrix.transport == 'quic') && 'mac-side-1' || 'mac-side-2') }}
       queue: max
     runs-on: macos-26
     timeout-minutes: 30

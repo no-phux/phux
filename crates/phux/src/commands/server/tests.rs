@@ -1,6 +1,7 @@
-use super::run::{broken_config_message, open_server_log, select_connectors};
+use super::run::{broken_config_message, open_server_log};
 use super::spawn::{SpawnLock, parse_auto_spawn_idle, server_is_older};
 use super::*;
+use phux_server::asked::select_connectors;
 
 #[test]
 fn socket_transitions_detect_fast_binds_without_busy_polling_a_stalled_server() {

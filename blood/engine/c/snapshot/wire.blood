@@ -1,0 +1,50 @@
+/// Where a decoder's bytes come from.
+namespace ghostty
+
+pub fn snap_result(e: engine.Error) -> i32 {
+    match e { .Corrupt => INVALID, .Io => IO_ERROR, .TooLong => LIMIT_EXCEEDED, .NoMemory => OUT_OF_MEMORY }
+}
+
+// ---- Reading ----
+
+/// Where a decoder's bytes come from: borrowed memory, or the host's reader.
+@derive(Copy)
+pub struct Source {
+    pub reader: CReader,
+    pub memory: Slot,
+    pub len: u64,
+    /// Bytes consumed so far.
+    pub offset: u64,
+}
+
+/// The most read from the host in one call, so a damaged length cannot claim memory up front.
+priv const READ_CHUNK: u64 = 65_536
+
+/// Appends exactly `n` bytes to `out`.
+priv fn pull(mut s: Source, n: u64) -> std.bytes.Bytes needs { std.Unsafe, Heap, Call } fails { engine.Error } {
+    let out = std.bytes.Bytes.new()
+    if s.reader.call.is_null() {
+        if n > s.len - s.offset { fail engine.Error.Corrupt }
+        if n == 0 { return out }
+        out.push_bytes(copy_in(s.memory.at(s.offset), n))
+        s.offset += n
+        return out
+    }
+    let left = n
+    if left == 0 { return out }
+    let cap = std.num.min(left, READ_CHUNK)
+    let .Some(buf) = c_malloc(cap + 16) else { fail engine.Error.NoMemory }
+    defer c_release(buf.slot())
+    let got = buf.at((cap + 7) / 8 * 8)
+    while left > 0 {
+        let want = std.num.min(left, cap)
+        let _ = store<u64>(got, 0)
+        if !Call.read(s.reader.call.raw(), s.reader.user.get(), buf, size(want), got) { fail engine.Error.Io }
+        let count = load<u64>(got)
+        if count == 0 || count > want { fail engine.Error.Corrupt }
+        out.push_bytes(copy_in(buf, count))
+        s.offset += count
+        left -= count
+    }
+    out
+}

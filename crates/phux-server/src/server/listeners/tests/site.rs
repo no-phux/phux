@@ -229,7 +229,7 @@ impl Site {
     /// Until a connection has proved who it is, and is to say hello.
     pub(super) async fn has_let_through(&self) -> Tested {
         let taken = async {
-            while self.entry.guests.seats.borrow().is_empty() {
+            while self.entry.guests.seats.is_empty() {
                 tokio::task::yield_now().await;
             }
         };

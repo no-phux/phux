@@ -43,8 +43,6 @@ interface Place {
   readonly from: string;
   /** The folder that is linted there, when that is not all of `from`. */
   readonly under?: string;
-  /** The one file of it that is linted there. Without this all are. */
-  readonly only?: string;
 }
 
 /** The client goes with the desktop and the browser: an export that only one of them calls is used. */
@@ -53,15 +51,14 @@ const DESK: Place = { cwd: join(WORK, "desktop"), root: WORK, from: "blood" };
 // records of the C interface are as large as libghostty's headers make them. And `shadowed_param`:
 // an entry point takes pointers that may be null, and goes on under the same names with those that are not.
 /** What nothing else of ours is compiled with. */
-const ALONE = ["blood/dev", "blood/engine", "blood/model", "plugins/claude-talk"].map(
-  (from): Place => {
-    const directory = join(ROOT, from);
-    return { cwd: directory, root: directory, from };
-  },
-);
-/** The client's program is not in the workspace. */
-const CLIENT = join(ROOT, "blood/client");
-ALONE.push({ cwd: CLIENT, root: CLIENT, from: "blood/client", only: "main.blood" });
+const ALONE = ["blood/dev", "blood/model", "plugins/claude-talk"].map((from): Place => {
+  const directory = join(ROOT, from);
+  return { cwd: directory, root: directory, from };
+});
+/** These are built where they are, in one workspace, and lie in it as they do in the repository. */
+const SERVER = join(ROOT, "blood");
+for (const under of ["blood/engine", "blood/tui"])
+  ALONE.push({ cwd: SERVER, root: SERVER, from: "blood", under });
 /** It is compiled with the speech engine of Hex, in a workspace of its own. */
 const VOICE: Place = {
   cwd: join(VOICE_WORK, "voice"),
@@ -71,13 +68,12 @@ const VOICE: Place = {
 };
 ALONE.push(VOICE);
 
-const holds = ({ from, under = from, only }: Place, file: string) =>
-  only === undefined ? file.startsWith(`${under}/`) : file === `${from}/${only}`;
+const holds = ({ from, under = from }: Place, file: string) => file.startsWith(`${under}/`);
 
 /** Whether a path from the root of the repository is Blood code that is linted. */
 export function isOurs(file: string): boolean {
   if (
-    !/^(?:blood\/(?:client|desktop|dev|engine|model|phone|voice|web)|plugins\/claude-talk)\/.*\.blood$/.test(
+    !/^(?:blood\/(?:client|desktop|dev|engine|model|phone|tui|voice|web)|plugins\/claude-talk)\/.*\.blood$/.test(
       file,
     )
   )

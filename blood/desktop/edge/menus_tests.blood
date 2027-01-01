@@ -21,6 +21,46 @@ test "About shows which build this is" {
     assert menus(f)[0].items[0] == .About { build: "1.2.3+blood.0123456" }
 }
 
+/// Every key that the menu bar has: `new-window=n`. The system's own entries go by their actions.
+priv fn bar_keys(f: desk.base.Facts) -> Vec<str> {
+    let out: Vec<str> = []
+    for m in menus(f) { for i in m.items { if i is .Command(c) | .System(c) { if !c.key.is_empty() && c.command != "-" { out.push("${c.command}=${c.key}") } } } }
+    out
+}
+
+/// What becomes of a system's own entry: its key, `gone`, or `kept` when nothing is said of it.
+priv fn theirs(f: desk.base.Facts, action: str) -> str {
+    for m in menus(f) { for i in m.items { if i is .System(c) { if c.command == action { return if c.enabled { c.key.clone() } else { "gone" } } } } }
+    "kept"
+}
+
+priv fn in_bar(name: str) -> bool { SYSTEM.any({ s => s.1 == name }) || MENUS.any({ m => m.1.split(" ").any({ n => n == name }) }) }
+
+test "every command shows the key it was given, in the menu bar, and none when it has none" {
+    let f = mac_facts()
+    let given = desk.base.Chord { key: .Char { ch: 'u' }, mods: ui.Mods { cmd: true, ctrl: true } }
+    for c in f.commands {
+        if !c.given.is_empty() { continue }
+        f.keys = [(given, c.name.clone())]
+        let name = c.name.clone()
+        for (action, of) in SYSTEM { if of == c.name { name = action.clone() } }
+        std.test.assert_eq(c.name, bar_keys(f), if in_bar(c.name) { ["${name}=u"] } else { [] })
+        f.keys = []
+        std.test.assert_eq(c.name, bar_keys(f), [])
+    }
+}
+
+test "the system's own entries do not go on with the keys they come with" {
+    let f = mac_facts()
+    assert theirs(f, "cmdQuit:") == "q" && theirs(f, "toggleFullScreen:") == "f" && theirs(f, "selectAll:") == "kept"
+    f.keys = [(desk.base.Chord { key: .Char { ch: 'e' }, mods: ui.Mods { cmd: true } }, "quit"), (desk.base.Chord { key: .Char { ch: 'm' }, mods: ui.Mods { cmd: true } }, "approve")]
+    assert theirs(f, "cmdQuit:") == "e" && theirs(f, "toggleFullScreen:") == "" && theirs(f, "-") == "m"
+    for action in ["performClose:", "copy:", "paste:", "undo:", "selectAll:"] { assert theirs(f, action) == "gone" }
+    // A line to type in, open over the panes, needs those of Edit.
+    f.over = [desk.base.Over { area: "finder", what: "all" }]
+    assert theirs(f, "cmdQuit:") == "e" && theirs(f, "copy:") == "kept"
+}
+
 test "every name in the menu bar is a command" {
     let f = mac_facts()
     for (_, names) in MENUS { for name in names.split(" ") { assert name == "-" || desk.base.find_command(f.commands, name) is .Some(_) } }

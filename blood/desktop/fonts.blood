@@ -35,7 +35,7 @@ priv fn dress(mut r: ui.app.Runner<u32, desk.app.Event>, mut a: desk.app.App, mu
 /// of programs are there.
 pub fn clothe(mut w: ui.Window, mut a: desk.app.App, icons: [str], marks: [str]) -> bool needs { ui.WindowHost, std.sys.Fs } {
     let got = wear_first(mut w, a.fonts)
-    wear_icons(mut w, icons, mut a.panes.icons)
+    wear_icons(mut w, icons, mut a.panes.icons, if got.is_empty() { ui.FACE_MONO } else { PLAIN })
     let marked = wear_marks(mut w, marks)
     if got == USUAL && !a.fonts.is_empty() { a.say("There is no font called ${a.fonts[0]} on this computer. The usual one is in use.") }
     let own = if lean(mut w) { desk.base.Faces { leans: LEANS } } else { desk.base.Faces {} }
@@ -64,23 +64,30 @@ priv fn icon_files(program: str, file: str = ICONS) -> Vec<str> {
     ["${program[..at + 1]}${place}${file}" for place in ["", "../Resources/", "../"]]
 }
 
-/// Whatever font the panes have, icons come from the app's own. The first window that finds it reads its forms.
-priv fn wear_icons(mut w: ui.Window, files: [str], mut icons: Option<desk.pane.IconFont>) needs { ui.WindowHost, std.sys.Fs } {
+/// Whatever font the panes have, which is in the place `plain`, icons come from the app's own. The first window that
+/// finds it reads its forms.
+priv fn wear_icons(mut w: ui.Window, files: [str], mut icons: Option<desk.pane.IconFont>, plain: u8 = PLAIN) needs { ui.WindowHost, std.sys.Fs } {
     for file in files {
         if !w.font(desk.base.ICONS, file, ui.FACE_REGULAR) { continue }
         let found = std.mem.replace(mut icons, .None)
         if found is .None { found = desk.pane.IconFont.read(std.sys.Fs.read(file) ?? []) }
         let .Some(f) = move found else { return }
-        f.lift = if w.font_metrics(100.0, PLAIN) is .Some(m) { (m.cap_height - m.ascent + m.descent) / 200.0 } else { 0.0 }
+        f.lift = if w.font_metrics(100.0, plain) is .Some(m) { (m.cap_height - m.ascent + m.descent) / 200.0 } else { 0.0 }
         icons = .Some(move f)
         return
     }
 }
 
 /// The first of the fonts that is there, or the usual one. Empty when there is not even that.
-priv fn wear_first(mut w: ui.Window, fonts: [str]) -> str needs { ui.WindowHost } {
+priv fn wear_first(mut w: ui.Window, fonts: [str], usual: str = USUAL) -> str needs { ui.WindowHost } {
     for name in fonts { if wear(mut w, name) { return name.clone() } }
-    if wear(mut w, USUAL) { USUAL.clone() } else { "" }
+    if wear(mut w, usual) && even(w) { usual.clone() } else { "" }
+}
+
+/// Whether the letters have one width. Android says yes to any name, and draws one that it lacks with the font of its menus.
+priv fn even(w: ui.Window) -> bool needs { ui.WindowHost } {
+    let wide = w.measure_text("MMMMMMMMMM", 100.0, PLAIN, "")
+    wide > 0.0 && (w.measure_text("iiiiiiiiii", 100.0, PLAIN, "") - wide).abs() < 1.0
 }
 
 priv fn wear(mut w: ui.Window, name: str) -> bool needs { ui.WindowHost } {

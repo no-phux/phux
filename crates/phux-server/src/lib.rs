@@ -10,22 +10,22 @@
 #![deny(missing_docs)]
 #![deny(rustdoc::private_intra_doc_links)]
 
+pub use phux_edge::{
+    asked, atomic, audit, auth, connector, hub, owner_dir, telemetry, transport, uplink, workload,
+};
+pub(crate) use phux_edge::{policy, push};
+
 mod about;
 pub use about::privacy::here as permissions_here;
-pub mod atomic;
-pub mod audit;
-pub mod auth;
-pub mod connector;
 // Unused until lane 3.2 runs the first kind on it.
 pub mod creators;
 pub mod daemon;
 pub mod edge;
 pub mod server;
 #[cfg(test)]
-mod test_support;
+pub(crate) use phux_edge::test_support;
 pub use phux_terminal_api::launch::LaunchCommand;
 pub mod hooks;
-pub mod hub;
 pub(crate) mod keep_awake;
 pub(crate) mod kept_lines;
 mod legacy1;
@@ -33,24 +33,15 @@ pub mod migrate;
 #[cfg(test)]
 mod model_walk;
 pub mod org_store;
-pub mod owner_dir;
-pub(crate) mod perf;
 /// Supervised `[[startup]]` sidecars declared by plugins.
 pub(crate) mod plugin_startup;
-pub(crate) mod policy;
-pub(crate) mod push;
 pub mod runtime;
-pub(crate) mod secure_file;
 pub(crate) mod ssh_agent;
 pub mod state;
-pub mod telemetry;
 
 /// The substrate every kind shares.
 pub use phux_resource as resource;
-pub mod transport;
 pub mod upgrade;
-pub mod uplink;
-pub mod workload;
 
 pub use hub::{SatelliteSource, SatelliteTarget};
 pub use runtime::{ServerEnv, ServerError};

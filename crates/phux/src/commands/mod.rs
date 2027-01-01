@@ -5,11 +5,18 @@ use pair::PairAction;
 
 mod cli;
 mod diagnostics;
+pub(crate) mod no_server;
 mod targets;
 
 pub(crate) use chat::ChatArgs;
 pub(crate) use cli::*;
 pub(crate) use diagnostics::report_no_server;
+pub(crate) use phux_pairing::commands::{
+    around, consent, duration, enroll, host, json_err, link_error, listening, locked, meeting,
+    native, pair, policy, quote, relay, remote, remote_target, runtime, satellite, workload,
+};
+pub(crate) use quote::sh_quote;
+pub(crate) use runtime::{build_cli_runtime, cli_runtime};
 
 /// The verb-scoped `--remote` this command carries, if any.
 pub(crate) fn verb_remote(command: &Command) -> Option<&str> {
@@ -60,8 +67,7 @@ pub(crate) mod cp;
 pub(crate) mod creator;
 pub(crate) mod doctor;
 pub(crate) mod download;
-pub(crate) mod duration;
-pub(crate) mod enroll;
+pub(crate) mod for_pairing;
 pub(crate) mod forward;
 mod forward_agent;
 mod forward_list;
@@ -70,13 +76,10 @@ mod forward_remote;
 pub(crate) mod gen_reference_docs;
 pub(crate) mod git;
 pub(crate) mod git_checkout;
-pub(crate) mod host;
 #[path = "../../../../plugins/host-stats/native/mod.rs"]
 pub(crate) mod host_stats;
-pub(crate) mod json_err;
 pub(crate) mod kill;
 pub(crate) mod launch;
-pub(crate) mod listening;
 pub(crate) mod logs;
 pub(crate) mod ls;
 pub(crate) mod lua;
@@ -86,21 +89,17 @@ pub(crate) mod new;
 pub(crate) mod omarchy;
 pub(crate) mod open_url;
 pub(crate) mod own_program;
-pub(crate) mod pair;
 pub(crate) mod paste;
 pub(crate) mod pick;
 pub(crate) mod plan_usage;
 pub(crate) mod play;
 pub(crate) mod plugin;
-pub(crate) mod policy;
 pub(crate) mod preview_upgrade;
 pub(crate) mod project;
 pub(crate) mod published;
 pub(crate) mod read_kind;
 pub(crate) mod rec;
-pub(crate) mod relay;
-pub(crate) mod remote;
-pub(crate) mod remote_target;
+pub(crate) mod remote_attach;
 pub(crate) mod rename;
 pub(crate) mod report;
 pub(crate) mod resize;
@@ -108,7 +107,6 @@ pub(crate) mod resource;
 pub(crate) mod resume_then_shell;
 pub(crate) mod run;
 pub(crate) mod runtime_info;
-pub(crate) mod satellite;
 pub(crate) mod search;
 pub(crate) mod send_keys;
 pub(crate) mod server;
@@ -124,7 +122,6 @@ pub(crate) mod store;
 pub(crate) mod supervise;
 pub(crate) mod terminfo;
 pub(crate) mod theme;
-pub(crate) mod toml_registry;
 pub(crate) mod update;
 pub(crate) mod upgrade;
 pub(crate) mod upload;
@@ -133,7 +130,6 @@ pub(crate) mod wait;
 // Stalled peers for the run/wait deadline tests.
 pub(crate) mod version;
 pub(crate) mod watch;
-pub(crate) mod workload;
 pub(crate) mod worktree;
 
 /// Default name the `phux server` subcommand pre-seeds, and the name
@@ -285,14 +281,6 @@ pub(crate) const fn socketless_verb(command: &Command) -> Option<&'static str> {
     }
 }
 
-/// Quote one word for a POSIX shell, unconditionally (`'` becomes `'\''`).
-/// No "looks safe" fast path: paths and native session ids may carry
-/// spaces, `$(...)`, or `;`. [`ssh_bootstrap::shell_quote`] is the variant
-/// that leaves an already-safe word bare.
-pub(crate) fn sh_quote(word: &str) -> String {
-    format!("'{}'", word.replace('\'', r"'\''"))
-}
-
 /// Fail fast when `socket_path` cannot fit in a `sockaddr_un`.
 ///
 /// A too-long path can never bind or connect, so naming the platform's
@@ -305,23 +293,6 @@ pub(crate) fn ensure_socket_path_fits(socket_path: &Path) -> Result<(), ExitCode
     };
     error!("{why}");
     Err(ExitCode::FAILURE)
-}
-
-/// Build a current-thread tokio runtime, or print why and return the
-/// failure exit code.
-pub(crate) fn cli_runtime() -> Result<tokio::runtime::Runtime, ExitCode> {
-    build_cli_runtime().map_err(|err| {
-        error!("failed to build runtime: {err}");
-        ExitCode::FAILURE
-    })
-}
-
-/// A current-thread tokio runtime with IO and time enabled, the one every
-/// blocking CLI path drives its async client calls on.
-pub(crate) fn build_cli_runtime() -> std::io::Result<tokio::runtime::Runtime> {
-    tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
 }
 
 #[cfg(test)]

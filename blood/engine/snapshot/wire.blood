@@ -29,10 +29,6 @@ pub enum Error {
     NoMemory,
 }
 
-pub fn snap_result(e: Error) -> i32 {
-    match e { .Corrupt => INVALID, .Io => IO_ERROR, .TooLong => LIMIT_EXCEEDED, .NoMemory => OUT_OF_MEMORY }
-}
-
 // ---- Writing ----
 
 /// A snapshot under construction. `mark` is where the open record starts.
@@ -119,49 +115,8 @@ pub fn Payload.done(r: Payload) fails { Error } { if r.at != r.b.len() { fail Er
 
 pub fn snap_unsigned(v: i32) -> u32 { (if v < 0 { v.to_i64() + 0x1_0000_0000 } else { v.to_i64() }).to_u32() }
 
-/// Where a decoder's bytes come from: borrowed memory, or the host's reader.
-@derive(Copy)
-pub struct Source {
-    pub reader: CReader,
-    pub memory: Slot,
-    pub len: u64,
-    /// Bytes consumed so far.
-    pub offset: u64,
-}
-
-/// The most read from the host in one call, so a damaged length cannot claim memory up front.
-priv const READ_CHUNK: u64 = 65_536
-
-/// Appends exactly `n` bytes to `out`.
-priv fn pull(mut s: Source, mut out: std.bytes.Bytes, n: u64) needs { std.Unsafe, Heap, Call } fails { Error } {
-    if s.reader.call.is_null() {
-        if n > s.len - s.offset { fail Error.Corrupt }
-        if n == 0 { return }
-        out.push_bytes(copy_in(s.memory.at(s.offset), n))
-        s.offset += n
-        return
-    }
-    let left = n
-    if left == 0 { return }
-    let cap = std.num.min(left, READ_CHUNK)
-    let .Some(buf) = c_malloc(cap + 16) else { fail Error.NoMemory }
-    defer c_release(buf.slot())
-    let got = buf.at((cap + 7) / 8 * 8)
-    while left > 0 {
-        let want = std.num.min(left, cap)
-        let _ = store<u64>(got, 0)
-        if !Call.read(s.reader.call.raw(), s.reader.user.get(), buf, size(want), got) { fail Error.Io }
-        let count = load<u64>(got)
-        if count == 0 || count > want { fail Error.Corrupt }
-        out.push_bytes(copy_in(buf, count))
-        s.offset += count
-        left -= count
-    }
-}
-
-pub fn read_envelope(mut s: Source) needs { std.Unsafe, Heap, Call } fails { Error } {
-    let b = std.bytes.Bytes.new()
-    pull(mut s, mut b, 10)?
+pub fn read_envelope(pull: u64 -> Result<std.bytes.Bytes, Error>) fails { Error } {
+    let b = pull(10)?
     if !std.bytes.eq(b.view_of(), std.bytes.of_str(ENVELOPE)) { fail Error.Corrupt }
 }
 
@@ -171,30 +126,28 @@ pub struct Head { pub tag: u16, pub len: u64, priv expected: u32, priv running: 
 
 /// The header of the next record this reader knows. Others are checked and passed over, which is
 /// how the format grows.
-pub fn next_head(mut s: Source) -> Head needs { std.Unsafe, Heap, Call } fails { Error } {
+pub fn next_head(pull: u64 -> Result<std.bytes.Bytes, Error>) -> Head fails { Error } {
     loop {
-        let r = Payload { b: std.bytes.Bytes.new(), at: 0 }
-        pull(mut s, mut r.b, 10)?
+        let r = Payload { b: pull(10)?, at: 0 }
         let running = std.hash.crc32c(r.b.view_of()[0..6])
         let head = Head { tag: r.r16()?, len: r.r32()?.to_u64(), expected: r.r32()?, running }
         if head.tag >= REC_TERMINAL && head.tag <= REC_PLACEMENTS { return head }
-        let _ = read_body(mut s, head)?
+        let _ = read_body(head, pull)?
     }
 }
 
 /// The payload `head` announced, once its checksum is right.
-pub fn read_body(mut s: Source, head: Head) -> Payload needs { std.Unsafe, Heap, Call } fails { Error } {
-    let body = std.bytes.Bytes.new()
-    pull(mut s, mut body, head.len)?
+pub fn read_body(head: Head, pull: u64 -> Result<std.bytes.Bytes, Error>) -> Payload fails { Error } {
+    let body = pull(head.len)?
     if std.hash.crc32c_from(head.running, body.view_of()) != head.expected { fail Error.Corrupt }
     Payload { b: move body, at: 0 }
 }
 
 /// The payload of the next record, which has to be a `tag`.
-pub fn expect_record(mut s: Source, tag: u16) -> Payload needs { std.Unsafe, Heap, Call } fails { Error } {
-    let head = next_head(mut s)?
+pub fn expect_record(tag: u16, pull: u64 -> Result<std.bytes.Bytes, Error>) -> Payload fails { Error } {
+    let head = next_head(pull)?
     if head.tag != tag { fail Error.Corrupt }
-    read_body(mut s, head)?
+    read_body(head, pull)?
 }
 
 /// Cell fields of the wire format.

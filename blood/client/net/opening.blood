@@ -1,0 +1,63 @@
+/// How a connection to another computer begins. The launcher has a program lead each one there, which first says in a
+/// line whether it arrived: an empty one, or `lost WHY`, `refused WHY` or `sign-in WHY`. Where ssh finds out only later
+/// that it can't get there, such a line comes in place of the server's first frame.
+namespace bphux.net
+
+/// What is still to be read of the beginning of a connection.
+@derive(Copy, Eq, Show)
+pub enum Opening {
+    /// The line.
+    Line,
+    /// The first frame, or a line in its place.
+    Frame,
+    /// Nothing: frames follow.
+    Over,
+}
+
+/// What the beginning of a connection says.
+@derive(Eq, Show)
+pub enum Opened { Waits, Frames, Not { how: How, why: str } }
+
+@derive(Copy, Eq, Show)
+pub enum How {
+    /// Another try may do better.
+    Lost,
+    /// The computer is there and lets nobody in with this key.
+    Refused,
+    /// ssh has something to ask, and nobody can answer it here.
+    SignIn,
+}
+
+priv const WORDS: [(str, How); 3] = [("lost ", .Lost), ("refused ", .Refused), ("sign-in ", .SignIn)]
+/// No such line is longer.
+priv const LONGEST: u64 = 65536
+
+/// `says`: the connection leads through such a program.
+pub fn opening(says: bool) -> Opening { if says { .Line } else { .Over } }
+
+/// Takes the line from what came, if it is due.
+pub fn Opening.look(mut o: Opening, mut came: std.bytes.Bytes) -> Opened {
+    if o is .Line {
+        let .Some(line) = line_of(mut came) else { return if came.len() > LONGEST { .Not { how: .Lost, why: "what leads there makes no sense" } } else { .Waits } }
+        if !line.is_empty() { return said(line) }
+        o = .Frame
+    }
+    if o is .Over { return .Frames }
+    if came.len() < 4 { return .Waits }
+    // As the length of a frame these would be far too much.
+    let start = std.text.from_utf8_lossy(came.view_of()[..4])
+    if !WORDS.any({ w => w.0.starts_with(start) }) { o = .Over; return .Frames }
+    match line_of(mut came) { .Some(line) => said(line), .None => .Waits }
+}
+
+priv fn line_of(mut came: std.bytes.Bytes) -> Option<str> {
+    let at: u64 = came.view_of().find_index({ b => b == '\n' })?
+    let line = std.text.from_utf8_lossy(came.view_of()[..at])
+    came.consume(at + 1)
+    .Some(line)
+}
+
+priv fn said(line: str) -> Opened {
+    for (word, how) in WORDS { if line.starts_with(word) { let why = line[word.len()..]; return .Not { how, why: why.clone() } } }
+    .Not { how: .Lost, why: line.clone() }
+}

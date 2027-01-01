@@ -39,11 +39,15 @@ pub fn App.arrange(mut a: App, w: u64) -> bool {
         frames.push(move frame)
     }
     end_level(frames, mut dividers)
+    let prev_focus = a.windows[w].facts.focus.clone()
+    let prev_folded: Vec<desk.base.PaneRef> = if a.windows[w].facts.frames.is_empty() { [] } else { a.windows[w].facts.frames[0].folded.clone() }
+    let prev_at: Option<ui.Rect> = if prev_focus is .Some(pf) { a.windows[w].facts.tile(pf).map({ move t => t.at }) } else { .None }
     if focus is .Some(f) && a.past(f) is .Some(p) { a.windows[w].visited(p) }
     if !changed && looks_other(a.windows[w].facts.frames, frames) { changed = true }
     a.windows[w].facts.recent = a.recents(w)
     a.windows[w].facts.focus = move focus
     a.windows[w].facts.frames = move frames
+    a.windows[w].note_split_slide(prev_focus, prev_folded, prev_at)
     a.windows[w].facts.dividers = move dividers
     a.windows[w].facts.list = p.list
     a.windows[w].place_cards(p.list)
@@ -111,6 +115,7 @@ priv fn App.frame(mut a: App, n: u64, head: ui.Rect, whole: ui.Rect, scale: f32,
     let id = a.lines[n].id
     let (notice, help) = a.trouble(n)
     let out = desk.base.Frame { line: id, computer: a.lines[n].computer.clone(), session: a.lines[n].session(), opening: !a.lines[n].core.placed && notice is .None, head, body: whole, notice, calm: a.is_starting(a.lines[n]), help, note: desk.base.if_any(a.lines[n].note()), offer: a.lines[n].offer.clone(), in_step: a.lines[n].core.client.sync_panes }
+    out.link_status = a.lines[n].link_status.clone()
     if body.w < m.cell_w || body.h < m.cell_h { return out }
     a.lines[n].core.host_colors(a.panes.colors())
     let single = focus_only(mode, body, a.lines[n].core.client.tab())
@@ -224,7 +229,8 @@ priv fn terminal_state(mut tile: desk.base.Tile, p: view bphux.state.Pane) {
     tile.mouse = !(modes.mouse_tracking is .None)
     tile.whole = modes.bracketed_paste
     tile.moves = modes.mouse_tracking is .Any
-    tile.arrows = !tile.mouse && modes.alt_scroll && p.replica.screen.is_alt_screen()
+    tile.alternate = p.replica.screen.is_alt_screen()
+    tile.arrows = !tile.mouse && modes.alt_scroll && tile.alternate
     // Without it a key stays down in an app that is shown, so one tap of an arrow walks on in a game.
     tile.releases = p.is_content || !p.replica.screen.kitty_flags().is_empty()
 }

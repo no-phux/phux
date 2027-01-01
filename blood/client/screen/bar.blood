@@ -27,6 +27,8 @@ pub enum Hit {
     Row { index: u64 },
     /// A question's button.
     Answer { yes: bool },
+    /// A key in the line that a box ends in, as it is written there.
+    Key { key: str },
     /// The rest of an overlay's box.
     Overlay,
 }

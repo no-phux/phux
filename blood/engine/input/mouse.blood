@@ -17,7 +17,7 @@ priv const MOUSE_MOTION: i32 = 2
 
 /// `GhosttyMouseEncoderSize` without its leading size word.
 @repr(C) @derive(Copy, Eq)
-pub struct CMouseGrid {
+pub struct MouseGrid {
     pub width: u32,
     pub height: u32,
     pub cell_w: u32,
@@ -29,10 +29,10 @@ pub struct CMouseGrid {
 }
 
 @repr(C) @derive(Copy)
-pub struct CMouseEncoder {
+pub struct MouseEncoder {
     pub event: i32,
     pub format: i32,
-    pub grid: CMouseGrid,
+    pub grid: MouseGrid,
     pub pressed: bool,
     pub track: bool,
     pub has_last: bool,
@@ -40,81 +40,11 @@ pub struct CMouseEncoder {
     pub last_y: u32,
 }
 
-priv fn unit_grid() -> CMouseGrid {
-    CMouseGrid { width: 1, height: 1, cell_w: 1, cell_h: 1, top: 0, bottom: 0, right: 0, left: 0 }
-}
-
-@export("ghostty_mouse_encoder_new")
-pub fn mouse_encoder_new(allocator: Option<Addr>, out: Option<Addr>) -> i32 {
-    let .Some(out) = out else { return INVALID }
-    let blank = CMouseEncoder {
-        event: 0, format: 0, grid: unit_grid(), pressed: false, track: false, has_last: false, last_x: 0, last_y: 0,
-    }
-    provide { std.Unsafe } { provide { Heap, Call } { handle_new<CMouseEncoder>(allocator, out, blank) } }
-}
-@export("ghostty_mouse_encoder_free")
-pub fn mouse_encoder_free(encoder: Option<Addr>) { provide { std.Unsafe } { provide { Heap, Call } { handle_free(encoder) } } }
-
-/// Bytes ahead of the grid in `GhosttyMouseEncoderSize`.
-priv fn grid_at(value: Addr) -> Addr needs { std.Unsafe } { value.at(std.mem.size_of<u64>()) }
-priv fn grid_fits(value: Addr) -> bool needs { std.Unsafe } {
-    load<u64>(value) >= std.mem.size_of<u64>() + std.mem.size_of<CMouseGrid>()
-}
-
-@export("ghostty_mouse_encoder_set")
-pub fn mouse_encoder_set(encoder: Option<Addr>, option: i32, value: Option<Addr>) -> i32 {
-    provide { std.Unsafe } {
-        let .Some(encoder) = encoder else { return INVALID }
-        if option == 0 { return INVALID }
-        if option < 0 || option > 5 { return UNSUPPORTED }
-        let e = load<CMouseEncoder>(encoder)
-        match option {
-            1 | 2 => {
-                let next = load_or<i32>(value, 0)
-                if next < 0 || next > 4 { return INVALID }
-                if option == 1 { retune(mut e, next, e.format) } else { retune(mut e, e.event, next) }
-            },
-            3 => {
-                let next = match value {
-                    .Some(v) => if grid_fits(v) { load<CMouseGrid>(grid_at(v)) } else { return INVALID },
-                    .None => unit_grid(),
-                }
-                if next.cell_w == 0 || next.cell_h == 0 { return INVALID }
-                if next != e.grid { e.has_last = false }
-                e.grid = next
-            },
-            4 => { e.pressed = load_or<bool>(value, false) },
-            _ => {
-                e.track = load_or<bool>(value, false)
-                if !e.track { e.has_last = false }
-            },
-        }
-        store<CMouseEncoder>(encoder, e)
-    }
-}
-
 /// Changing what is reported forgets the last cell, so the next motion is always sent.
-priv fn retune(mut e: CMouseEncoder, event: i32, format: i32) {
+pub fn retune(mut e: MouseEncoder, event: i32, format: i32) {
     if e.event != event || e.format != format { e.has_last = false }
     e.event = event
     e.format = format
-}
-
-@export("ghostty_mouse_encoder_get")
-pub fn mouse_encoder_get(encoder: Option<Addr>, option: i32, out: Option<Addr>) -> i32 {
-    provide { std.Unsafe } {
-        let (.Some(encoder), .Some(out)) = (encoder, out) else { return INVALID }
-        if option == 0 { return INVALID }
-        if option < 0 || option > 5 { return UNSUPPORTED }
-        let e = load<CMouseEncoder>(encoder)
-        match option {
-            1 => store<i32>(out, e.event),
-            2 => store<i32>(out, e.format),
-            3 => if grid_fits(out) { store<CMouseGrid>(grid_at(out), e.grid) } else { INVALID },
-            4 => store<bool>(out, e.pressed),
-            _ => store<bool>(out, e.track),
-        }
-    }
 }
 
 pub fn mouse_tracking(term: Term) -> i32 {
@@ -137,33 +67,7 @@ pub fn mouse_format(term: Term) -> i32 {
     }
 }
 
-@export("ghostty_mouse_encoder_set_from_terminal")
-pub fn mouse_encoder_set_from_terminal(encoder: Option<Addr>, t: Option<Addr>) -> i32 {
-    provide { std.Unsafe } {
-        let (.Some(encoder), .Some(t)) = (encoder, t) else { return INVALID }
-        let .Some(term) = take(t) else { return INVALID }
-        defer { give(t, move term) }
-        let e = load<CMouseEncoder>(encoder)
-        retune(mut e, mouse_tracking(term[0]), mouse_format(term[0]))
-        store<CMouseEncoder>(encoder, e)
-    }
-}
-
-/// Motion within one cell is remembered only when the report is delivered, so asking for the
-/// length first does not swallow the event.
-@export("ghostty_mouse_encoder_encode")
-pub fn mouse_encoder_encode(encoder: Option<Addr>, event: Option<Addr>, buf: Option<Addr>, cap: std.ffi.CSize, written: Option<Addr>) -> i32 {
-    provide { std.Unsafe } {
-        let (.Some(encoder), .Some(event), .Some(written)) = (encoder, event, written) else { return INVALID }
-        let e = load<CMouseEncoder>(encoder)
-        let bytes = encode_mouse(mut e, load<CMouseEvent>(event))
-        let r = fill_buffer(buf, cap, written, bytes.view_of())
-        if r == OK { let _ = store<CMouseEncoder>(encoder, e) }
-        r
-    }
-}
-
-priv fn encode_mouse(mut e: CMouseEncoder, ev: CMouseEvent) -> std.bytes.Bytes {
+pub fn encode_mouse(mut e: MouseEncoder, ev: MouseEvent) -> std.bytes.Bytes {
     let out = std.bytes.Bytes.new()
     if !is_reported(e.event, ev) { return move out }
     if ev.action != MOUSE_RELEASE && is_outside(e.grid, ev.at) {
@@ -205,7 +109,7 @@ priv fn encode_mouse(mut e: CMouseEncoder, ev: CMouseEvent) -> std.bytes.Bytes {
     move out
 }
 
-priv fn is_reported(mode: i32, ev: CMouseEvent) -> bool {
+priv fn is_reported(mode: i32, ev: MouseEvent) -> bool {
     match mode {
         TRACK_X10 => ev.action == 0 && ev.button >= 1 && ev.button <= 3,
         TRACK_NORMAL => ev.action != MOUSE_MOTION,
@@ -215,12 +119,12 @@ priv fn is_reported(mode: i32, ev: CMouseEvent) -> bool {
     }
 }
 
-priv fn is_outside(g: CMouseGrid, at: CPosition) -> bool {
+priv fn is_outside(g: MouseGrid, at: Position) -> bool {
     at.x < 0.0 || at.y < 0.0 || at.x > g.width.to_f32() || at.y > g.height.to_f32()
 }
 
 /// The cell under a surface position, clamped to the grid.
-priv fn cell_at(g: CMouseGrid, at: CPosition) -> (u32, u32) {
+priv fn cell_at(g: MouseGrid, at: Position) -> (u32, u32) {
     (cell_index(at.x, g.left, g.right, g.width, g.cell_w), cell_index(at.y, g.top, g.bottom, g.height, g.cell_h))
 }
 
@@ -234,7 +138,7 @@ priv fn cell_index(at: f32, before: u32, after: u32, extent: u32, cell: u32) -> 
 }
 
 /// The button number with its modifier and motion bits, or -1 for one no format can carry.
-priv fn button_code(e: CMouseEncoder, ev: CMouseEvent) -> i32 {
+priv fn button_code(e: MouseEncoder, ev: MouseEvent) -> i32 {
     let keeps_release = e.format == FORMAT_SGR || e.format == FORMAT_PIXELS
     let code: i32 = if ev.button == NO_BUTTON || (ev.action == MOUSE_RELEASE && !keeps_release) { 3 } else {
         match ev.button {

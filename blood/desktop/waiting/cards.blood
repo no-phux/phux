@@ -3,7 +3,13 @@ namespace desk.waiting
 
 /// What a row of the waiting list is about.
 @derive(Copy, Eq)
-pub enum About { Question, Approval, Moved }
+pub enum About {
+    Question,
+    /// An agent that says it is blocked, and not on what. It is answered in its pane.
+    Blocked,
+    Approval,
+    Moved,
+}
 
 /// One row of the waiting list. Questions lead, oldest first. An approval is not sent by Return.
 pub struct Card {
@@ -12,6 +18,8 @@ pub struct Card {
     pub text: str,
     pub more: bphux.state.More = bphux.state.More {},
     pub choices: Vec<str> = [],
+    /// Where it is answered. For some questions that is only the program that asks.
+    pub at: bphux.state.AnswerAt = .Here,
     pub id: str = "",
     /// What the program calls its question.
     pub asked: str = "",
@@ -34,7 +42,8 @@ pub fn cards(s: State, f: desk.base.Facts) -> Vec<Card> {
     let questions = f.waiting.clone()
     questions.sort_by { (a: desk.base.Waiting, b: desk.base.Waiting) -> std.Ordering => age(s, a.id ?? "").cmp(age(s, b.id ?? "")) }
     for w in questions {
-        out.push(Card { about: .Question, name: whose(w), text: w.text.clone() ?? "", more: w.more.clone(), choices: w.answers.clone(), id: w.id.clone() ?? "", asked: w.asked.clone(), line: w.place.line, pane: w.place.pane.clone() })
+        if w.id is .None { out.push(Card { about: .Blocked, name: whose(w), text: "It waits for you in its pane.", id: card_id(w), line: w.place.line, pane: w.place.pane.clone() }); continue }
+        out.push(Card { about: .Question, name: whose(w), text: w.text.clone() ?? "", more: w.more.clone(), choices: w.answers.clone(), at: w.at, id: w.id.clone() ?? "", asked: w.asked.clone(), line: w.place.line, pane: w.place.pane.clone() })
     }
     for h in s.held {
         let note = if h.away { is_away(h.computer) } else if s.stale == h.id { "The list changed. Nothing was sent." } else if h.secret { IN_A_TERMINAL } else { "" }
@@ -43,6 +52,16 @@ pub fn cards(s: State, f: desk.base.Facts) -> Vec<Card> {
     for m in s.moved { out.push(Card { about: .Moved, name: m.name.clone(), text: m.text.clone(), id: m.id.clone(), note: "The agent moved on. Nothing was sent." }) }
     out
 }
+
+/// Its question has a name. One that is only blocked has that of its pane.
+priv fn card_id(w: desk.base.Waiting) -> str {
+    if w.id is .Some(id) { return id.clone() }
+    let pane = if w.place.pane is .Some(p) { p.address() } else { "" }
+    "blocked:${w.computer}\n${pane}"
+}
+
+/// Those that can be finished in the list. One that is only blocked does not keep it open.
+priv fn finishable(s: State, f: desk.base.Facts) -> Vec<Card> { [c.clone() for c in cards(s, f) if !(c.about is .Blocked)] }
 
 /// What the server calls the thing that is asked for, and the credential that whoever asks came in with. Unlike the name
 /// that they give themselves, neither can be made up.

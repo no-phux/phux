@@ -70,6 +70,7 @@ jobs:
       desk: ${{ steps.desk.outputs.desk }}
       busy: ${{ steps.push.outputs.busy }}
       quick: ${{ steps.lanes.outputs.quick }}
+      turn: ${{ steps.lanes.outputs.turn }}
       kept: ${{ steps.lanes.outputs.kept }}
       sums: ${{ steps.lanes.outputs.sums }}
     steps:
@@ -122,13 +123,8 @@ jobs:
         run: |
           options=()
           if [ "$BUSY" = true ]; then options+=(--x86); fi
-          # ci.yml runs beside a push.
-          case "$GITHUB_REF_NAME/$GITHUB_EVENT_NAME" in
-            main/workflow_dispatch) options+=(--everything) ;;
-            main/push) options+=(--beside) ;;
-          esac
           if [ "$RELEASE" = true ]; then options+=(--released); fi
-          bun tools/main.ts blood-lanes "$GITHUB_REF_NAME" --only "$ONLY" "${options[@]}"
+          bun tools/main.ts blood-lanes "$GITHUB_REF_NAME" "$GITHUB_EVENT_NAME" --only "$ONLY" "${options[@]}"
 
   # Red ends the run of a candidate. A push may have had none.
   guards:
@@ -352,10 +348,10 @@ jobs:
   cli-mac:
     needs: plan
     if: needs.plan.outputs.release == 'true'
-    # Side branches share two of the five Macs, so that main never waits for a queue of theirs.
+    # Side branches share two of the Macs (docs/ci.md).
     concurrency:
-      group: ${{ github.ref == 'refs/heads/main' && format('cli-mac-{0}', github.run_id) || 'mac-side-1' }}
-      queue: max
+      group: ${{ github.ref == 'refs/heads/main' && format('cli-{0}', needs.plan.outputs.turn) || (github.sha < '8' && 'mac-side-1' || 'mac-side-2') }}
+      queue: ${{ github.ref == 'refs/heads/main' && 'single' || 'max' }}
     uses: ./.github/workflows/build-cli.yml
     with:
       ref: ${{ github.sha }}
@@ -403,6 +399,7 @@ jobs:
     if: needs.plan.outputs.desk == 'true'
     uses: ./.github/workflows/desk-build.yml
     with:
+      turn: &turn ${{ needs.plan.outputs.turn }}
       ref: ${{ github.sha }}
       channel: blood
       built: ${{ needs.plan.outputs.built != '' }}
@@ -414,6 +411,7 @@ jobs:
     if: ${{ !failure() && !cancelled() && needs.desk.result == 'success' && needs.plan.outputs.quick != 'true' }}
     uses: ./.github/workflows/desk-proof.yml
     with:
+      turn: *turn
       ref: ${{ github.sha }}
       phux: ${{ needs.plan.outputs.release == 'true' }}
       signed: ${{ github.ref == 'refs/heads/main' }}
@@ -424,6 +422,7 @@ jobs:
     if: needs.plan.outputs.quick == 'true'
     uses: ./.github/workflows/desk-proof.yml
     with:
+      turn: *turn
       ref: ${{ github.sha }}
       phux: false
       signed: ${{ github.ref == 'refs/heads/main' }}
@@ -494,6 +493,7 @@ jobs:
     # While the run of the push goes on, only that one closes the issue.
     if: ${{ !cancelled() && github.ref == 'refs/heads/main' && (needs.plan.outputs.busy != 'true' || contains(needs.*.result, 'failure')) }}
     permissions:
+      actions: read
       issues: write
     uses: ./.github/workflows/blood-report.yml
     with:

@@ -26,9 +26,8 @@ fn a_notice_expires_while_a_pane_keeps_printing() {
     // The notice paints over the row; its expiry paints the row again.
     let deadline = Instant::now() + EXPIRY;
     loop {
-        let painted = client.painted();
-        let (_, after) = painted.rsplit_once(NOTICE).expect("the notice");
-        if after.contains("+ session") {
+        let screen = client.screen();
+        if !screen.contains(NOTICE) && screen.contains("+ session") {
             break;
         }
         assert!(Instant::now() < deadline, "the notice never cleared");

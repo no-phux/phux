@@ -1,0 +1,20 @@
+/// Shapes that both sides of the C interface use. Field order and enum values follow
+/// libghostty-vt 1.x (`include/ghostty/vt/*.h`); phux's Rust bindings assert the same layouts.
+namespace engine
+
+@repr(C) @derive(Copy, Eq)
+pub struct Rgb { pub r: u8, pub g: u8, pub b: u8 }
+
+/// `GhosttyStyleColor`: the payload is a union of a palette index and an RGB triple, so `r` is
+/// also the palette index.
+@repr(C) @derive(Copy)
+pub struct CColor { pub tag: u8, pub r: u8, pub g: u8, pub b: u8 }
+
+@repr(C) @derive(Copy)
+pub struct CStyle { pub fg: CColor, pub bg: CColor, pub underline: CColor, pub flags: u16, pub reserved: u16 }
+
+@repr(C) @derive(Copy)
+pub struct ModeValue { pub mode: u16, pub value: bool }
+
+@repr(C) @derive(Copy)
+pub struct Position { pub x: f32, pub y: f32 }

@@ -1,4 +1,5 @@
 /* The app's menus, opened links and files, and Services (ARC only). See ../app_native.h. */
+#import "bar_mac.h"
 #import "event_mac.h"
 
 #import <AppKit/AppKit.h>
@@ -223,11 +224,6 @@ int32_t phux_native_app_start(void) {
 
 /* ---- Menus ---- */
 
-/* What phux_native_app_set_menus added, to take away at the next one. */
-static NSMutableArray<NSMenuItem *> *g_added = nil;
-static NSMutableArray<NSMenuItem *> *g_hidden = nil;
-static NSMutableArray<NSString *> *g_hidden_keys = nil;
-
 static NSString *app_key_equivalent(NSString *key) {
     static NSDictionary<NSString *, NSNumber *> *named = nil;
     if (named == nil) {
@@ -238,16 +234,13 @@ static NSString *app_key_equivalent(NSString *key) {
             @"escape": @0x1B, @"backspace": @(NSBackspaceCharacter), @"space": @0x20,
         };
     }
-    NSNumber *code = named[key];
-    if (code == nil) return key;
-    unichar ch = (unichar)code.unsignedIntValue;
-    return [NSString stringWithCharacters:&ch length:1];
+    unichar ch = named[key].unsignedShortValue;
+    return ch == 0 ? key : [NSString stringWithCharacters:&ch length:1];
 }
 
 /* An uppercase key would mean Shift to AppKit, whatever the mask says. */
 static NSMenuItem *app_command_item(NSArray<NSString *> *f) {
-    NSString *flags = f[5];
-    bool (^has)(NSString *) = ^bool(NSString *flag) { return [flags containsString:flag]; };
+    bool (^has)(NSString *) = ^bool(NSString *flag) { return [f[5] containsString:flag]; };
     NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:f[2] action:@selector(menuCommand:)
                                            keyEquivalent:app_key_equivalent(f[4].lowercaseString)];
     NSEventModifierFlags mask = 0;
@@ -291,12 +284,13 @@ static NSMenuItem *app_menu_item(NSArray<NSString *> *f) {
 }
 
 /* The menus with their items; nil when any line is malformed. */
-static NSArray<NSMenuItem *> *app_parse_menus(NSString *text, NSMenu * __strong *services) {
+static NSArray<NSMenuItem *> *app_parse_menus(NSString *text, NSMenu * __strong *services, NSMutableArray *system) {
     NSMutableArray<NSMenuItem *> *top = [NSMutableArray array];
     for (NSString *line in [text componentsSeparatedByString:@"\n"]) {
         if (line.length == 0) continue;
         NSArray<NSString *> *f = [line componentsSeparatedByString:@"\x1f"];
         bool menu = [f[0] isEqualToString:@"0"];
+        if (f.count == 6 && [f[1] isEqualToString:@"system"]) { [system addObject:app_command_item(f)]; continue; }
         NSMenuItem *item = app_menu_item(f);
         if (item == nil || menu != [f[1] isEqualToString:@"menu"] || (!menu && top.count == 0)) return nil;
         if (menu) [top addObject:item];
@@ -341,43 +335,6 @@ static void app_add_menu(NSMenu *bar, NSMenuItem *item) {
     app_insert(bar, item, window >= 0 ? window : bar.numberOfItems);
 }
 
-/* Hides what the bar has with the key of an item of ours, and takes its key: AppKit empties the key of an item
-   that is added while another one has it. */
-static void app_hide_same_key(NSMenu *menu, NSMenuItem *ours) {
-    for (NSMenuItem *item in menu.itemArray) {
-        if (item.submenu != nil) app_hide_same_key(item.submenu, ours);
-        if (item.hidden || item.keyEquivalent.length == 0) continue;
-        if (![item.keyEquivalent isEqualToString:ours.keyEquivalent]) continue;
-        if (item.keyEquivalentModifierMask != ours.keyEquivalentModifierMask) continue;
-        item.hidden = YES;
-        [g_hidden addObject:item];
-        [g_hidden_keys addObject:item.keyEquivalent];
-        item.keyEquivalent = @"";
-    }
-}
-
-static void app_hide_replaced(NSMenu *bar, NSArray<NSMenuItem *> *ours) {
-    for (NSMenuItem *item in ours) {
-        if (item.submenu != nil) app_hide_replaced(bar, item.submenu.itemArray);
-        else if (item.keyEquivalent.length > 0) app_hide_same_key(bar, item);
-    }
-}
-
-/* Takes away what the last call added, and shows again what it hid. */
-static void app_reset_menus(void) {
-    for (NSMenuItem *item in g_added) [item.menu removeItem:item];
-    [g_hidden enumerateObjectsUsingBlock:^(NSMenuItem *item, NSUInteger i, BOOL *stop) {
-        (void)stop;
-        NSEventModifierFlags mask = item.keyEquivalentModifierMask;
-        item.keyEquivalent = g_hidden_keys[i];
-        item.keyEquivalentModifierMask = mask;
-        item.hidden = NO;
-    }];
-    g_added = [NSMutableArray array];
-    g_hidden = [NSMutableArray array];
-    g_hidden_keys = [NSMutableArray array];
-}
-
 int32_t phux_native_app_set_menus(const uint8_t *encoded, uint64_t len) {
     if (![NSThread isMainThread] || g_app == nil) return NATIVE_ERR_FAILED;
     NSMenu *bar = NSApp.mainMenu;
@@ -386,10 +343,12 @@ int32_t phux_native_app_set_menus(const uint8_t *encoded, uint64_t len) {
     @autoreleasepool {
         NSString *text = len == 0 ? @"" : [[NSString alloc] initWithBytes:encoded length:(NSUInteger)len encoding:NSUTF8StringEncoding];
         NSMenu *services = nil;
-        NSArray<NSMenuItem *> *menus = text == nil ? nil : app_parse_menus(text, &services);
+        NSMutableArray *system = [NSMutableArray array];
+        NSArray<NSMenuItem *> *menus = text == nil ? nil : app_parse_menus(text, &services, system);
         if (menus == nil) return NATIVE_ERR_INVALID_ARG;
         app_reset_menus();
-        app_hide_replaced(bar, menus);
+        for (NSMenuItem *item in system) app_change_system(bar, item);
+        app_hide_replaced(bar, [system arrayByAddingObjectsFromArray:menus]);
         for (NSMenuItem *item in menus) app_add_menu(bar, item);
         NSApp.servicesMenu = services;
         return NATIVE_OK;
@@ -426,7 +385,7 @@ NSMenu *native_outside_menu(const uint8_t *encoded, uint64_t len) {
     if (encoded == NULL || len > NATIVE_MAX_INPUT_BYTES) return nil;
     NSString *text = [[NSString alloc] initWithBytes:encoded length:(NSUInteger)len encoding:NSUTF8StringEncoding];
     NSMenu *services = nil;
-    NSArray<NSMenuItem *> *menus = text == nil ? nil : app_parse_menus(text, &services);
+    NSArray<NSMenuItem *> *menus = text == nil ? nil : app_parse_menus(text, &services, nil);
     if (menus.count != 1) return nil;
     NSMenu *menu = menus[0].submenu;
     app_mark_outside(menu);

@@ -1,0 +1,35 @@
+namespace bphux.net
+
+priv fn of(text: str) -> std.bytes.Bytes { let b = std.bytes.Bytes.new(); b.push_str(text); b }
+
+test "a way that arrived gives an empty line, and then frames" {
+    let o = opening(true)
+    let came = of("")
+    assert o.look(mut came) is .Waits
+    came.push_str("\n")
+    assert o.look(mut came) is .Waits && o is .Frame && came.is_empty()
+    came.push_bytes([9, 0])
+    assert o.look(mut came) is .Waits
+    came.push_bytes([0, 0, 7])
+    assert o.look(mut came) is .Frames && came.len() == 5
+    came.consume(5)
+    came.push_str("lost ")
+    assert o.look(mut came) is .Frames
+}
+
+test "a way that did not arrive says why, at once or in place of the first frame" {
+    for (text, how, why) in [("lost no answer\n", How.Lost, "no answer"), ("\nsign-in ssh wants a password\n", How.SignIn, "ssh wants a password"), ("refused it was taken back\n", How.Refused, "it was taken back")] {
+        let o = opening(true)
+        let came = of(text)
+        assert o.look(mut came) == (Opened.Not { how, why: why.clone() })
+    }
+    let o = opening(true)
+    let half = of("lost no ans")
+    assert o.look(mut half) is .Waits
+}
+
+test "the server of this computer says nothing before its frames" {
+    let o = opening(false)
+    let came = of("lost ")
+    assert o.look(mut came) is .Frames && came.len() == 5
+}

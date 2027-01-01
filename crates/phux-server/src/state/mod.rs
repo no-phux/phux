@@ -4,7 +4,6 @@
 mod client;
 mod config;
 mod org;
-pub(crate) mod remote_listeners;
 
 pub use client::ClientId;
 pub use config::ApprovalLimits;

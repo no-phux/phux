@@ -91,11 +91,15 @@ fn cargo_bin_is_recognized_through_home_and_cargo_home() {
     assert_eq!(install.source, InstallSource::Cargo);
     assert!(!install.source.is_mutable());
     let native = install.native_command().unwrap_or_default();
-    assert!(native.contains("cargo install --locked --path crates/phux"));
+    assert!(native.contains("and what runs goes on:\n"), "{native}");
+    assert!(native.ends_with("| sh -s -- --install-dir /home/ada/.cargo/bin"));
 
     let mut relocated = probe("/opt/cargo/bin/phux");
     relocated.cargo_home = Some(PathBuf::from("/opt/cargo"));
-    assert_eq!(detect(&relocated).source, InstallSource::Cargo);
+    let install = detect(&relocated);
+    assert_eq!(install.source, InstallSource::Cargo);
+    let native = install.native_command().unwrap_or_default();
+    assert!(native.ends_with("--install-dir /opt/cargo/bin"), "{native}");
 }
 
 #[test]

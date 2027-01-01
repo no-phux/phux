@@ -26,13 +26,14 @@ priv fn start(theme: ui.tokens.Theme, on_list: bool, icons: [u8], storage: str) 
     std.hot.box_new<Held>(move h)
 }
 
-/// iOS may suspend us before the next scheduled snapshot.
+/// The app goes out of view. iOS may suspend us before the next scheduled snapshot.
 @export("phux_native_save")
 pub fn save(handle: u64) {
     let .Some(h) = std.hot.try_box_take<Held>(handle) else { return }
     defer std.hot.box_put<Held>(handle, move h)
     provide { std.os.Libc } { provide { std.sys.Host } { h.keep() } }
     h.save_at = .None
+    h.app.nearby = .Still
 }
 
 /// The app is in the background, and iOS stops it soon. Draws nothing, as it may not there.
@@ -47,7 +48,7 @@ pub fn leave(handle: u64) {
 /// The person is back at an app that the system may have stopped, and its connections may be gone.
 @export("phux_native_returned")
 pub fn returned(handle: u64) {
-    with(handle) { mut h => for l in mut h.app.lines { l.server.returned(); l.server.try_sooner(h.app.now) } }
+    with(handle) { mut h => h.watched(); for l in mut h.app.lines { l.server.returned(); l.server.try_sooner(h.app.now) } }
 }
 
 @export("phux_native_close")
@@ -170,7 +171,7 @@ pub fn pane_at(handle: u64, x: f32, y: f32) -> bool {
     with(handle) { mut h =>
         let w = h.app.front() ?? { return }
         let f: view desk.base.Facts = h.app.windows[w].facts
-        if !f.over.is_empty() { return }
+        if !f.over.is_empty() || h.app.windows[w].in_hand_dock(x, y) { return }
         hit = f.frames.any({ frame => frame.tiles.any({ t => t.at.contains(x, y) }) })
     }
     hit

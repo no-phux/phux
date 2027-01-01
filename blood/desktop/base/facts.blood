@@ -385,7 +385,7 @@ pub fn Facts.firsts(f: Facts) -> Vec<Chord> {
     out
 }
 
-/// How many the Waiting button counts: questions and approvals.
+/// How many need the person: questions, blocked agents and approvals. Everything that shows a number shows this one.
 pub fn Facts.waiting_n(f: Facts) -> u64 { f.waiting.len() + f.held }
 
 /// The pane in view that is next to `from` on that side: the nearest one, and of those the one most

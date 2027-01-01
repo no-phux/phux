@@ -11,6 +11,7 @@ use std::process::ExitCode;
 
 use phux_config::socket::{self, SocketState};
 
+use crate::commands::host::LocalHub;
 use crate::commands::sh_quote;
 
 mod adoption;
@@ -36,10 +37,9 @@ use adoption::{
 };
 use installed::{keep_installed_tls, unit_socket_override};
 pub(crate) use linger::probe_linger;
-pub(crate) use live_unit::{PORT_TAKEN, listeners_on_resume};
+pub(crate) use live_unit::listeners_on_resume;
 use logs::{count_client_logs, run_logs, run_prune_logs};
 use policy::settle_policy;
-pub(crate) use policy::write_paired_mode;
 
 use reach::{report_after_update, report_policy_reach};
 pub(crate) use reconcile::{Reconcile, reconcile_unit};
@@ -254,31 +254,6 @@ fn reconcile_wrapper(quiet: bool) {
 // In-place `--hub`: `phux host add --role satellite` patches `--hub` into the
 // installed argv (never re-rendering, which would drop flags), or writes and
 // arms a new hub unit when none exists. Nothing is stopped.
-
-/// What ensuring `--hub` on this machine's per-user service did.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum LocalHub {
-    /// The installed unit (or restore wrapper) already ran with `--hub`.
-    Already,
-    /// `--hub` was inserted; every other byte of the unit was left alone.
-    Patched,
-    /// No unit existed; a hub unit was written and armed, not loaded.
-    Installed,
-    /// The unit could not be made a hub. The satellite is still registered.
-    Skipped(String),
-}
-
-impl LocalHub {
-    /// Stable token for the satellite-enroll JSON document.
-    pub(crate) const fn as_json_str(&self) -> &'static str {
-        match self {
-            Self::Already => "already",
-            Self::Patched => "patched",
-            Self::Installed => "installed",
-            Self::Skipped(_) => "skipped",
-        }
-    }
-}
 
 /// Outcome of a pure `--hub` patch against a unit body or restore wrapper.
 #[derive(Debug, Clone, PartialEq, Eq)]

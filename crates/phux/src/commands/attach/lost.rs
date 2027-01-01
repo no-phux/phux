@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use phux_client::attach::{AttachError, Dial};
-use phux_client_runtime::connection::{host_key_remedy, ssh_sign_in_refused};
+use phux_client_runtime::connection::Final;
 
 /// Why it does not come back. A gone socket is a clean shutdown, one that
 /// never accepts is a crash or hang, and a refusal is a healthy server
@@ -25,27 +25,13 @@ pub(super) enum Lost {
 }
 
 impl Lost {
-    /// What a failed connection over `dial` says of the next one. `None`:
-    /// that may do better.
-    pub(super) fn of(dial: &Dial, err: AttachError) -> Option<Self> {
-        // ADR-0133: the runtime owns which refusals no retry can satisfy. A
-        // 401/403 on the upgrade or a refused QUIC preamble is final;
-        // everything else, an unanswered dial or a 503, may heal.
-        if err.is_fatal_refusal() || is_changed_certificate(&err) {
-            return Some(Self::Refused(err));
+    /// Why no other try does better, with what the last one failed of.
+    pub(super) fn of(last: Final, err: AttachError) -> Self {
+        match last {
+            Final::Refused => Self::Refused(err),
+            Final::HostKey(remedy) => Self::HostKey(remedy),
+            Final::SignIn => Self::SignIn(err.to_string()),
         }
-        match dial {
-            Dial::Ssh { destination, .. } => Self::of_ssh(&err.to_string(), destination),
-            _ => None,
-        }
-    }
-
-    /// A changed key or a refused sign-in does not heal by waiting, and saying
-    /// "it may have crashed" after a minute would hide the one thing to do.
-    fn of_ssh(said: &str, destination: &str) -> Option<Self> {
-        host_key_remedy(said, destination)
-            .map(Self::HostKey)
-            .or_else(|| ssh_sign_in_refused(said).then(|| Self::SignIn(said.to_owned())))
     }
 
     /// What the person is told, with the client's screen gone.
@@ -91,12 +77,6 @@ impl Lost {
 /// under a second; one elsewhere is mostly gone with a network that changes.
 const fn waits(dial: &Dial) -> Duration {
     Duration::from_secs(if matches!(dial, Dial::Uds(_)) { 10 } else { 60 })
-}
-
-/// The host showed another certificate than the pinned one. The pin stays
-/// what it is, so the same dial fails the same way every time.
-fn is_changed_certificate(err: &AttachError) -> bool {
-    matches!(err, AttachError::Connect(detail) if detail.contains("certificate fingerprint mismatch"))
 }
 
 #[cfg(test)]

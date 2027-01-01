@@ -189,7 +189,7 @@ pub(super) async fn watched(
 ) -> Result<(BlockKey, phux_core::SessionKey), Refusal> {
     let session = same(&found.session).map_err(LinkError::from)?;
     let key = same(&found.block.block).map_err(LinkError::from)?;
-    server.link.watch(session).await?;
+    server.keep(session).await?;
     Ok((key, session))
 }
 

@@ -101,7 +101,12 @@ pub fn Core.room(mut c: Core, from: PaneId, dir: SplitDir) -> Option<bphux.serve
     // As large as it is beside the others.
     let room = lay(t.root, c.shared()).any({ s => s.pane == from && (if dir is .Horizontal { s.rect.w } else { s.rect.h }) >= ROOM })
     if !room { c.say(.Warning, "There is no room for another pane here"); return .None }
-    let zoomed = t.zoomed
+    c.side_of_new(from)
+}
+
+/// The spot that a new pane is to stand beside. When its tab is in view and zoomed, all of it shows again.
+priv fn Core.side_of_new(mut c: Core, from: PaneId) -> Option<bphux.server.Key> {
+    let zoomed = if c.client.tab() is .Some(t) { t.zoomed && t.root.holds(from) } else { false }
     let spot = c.side_of(from)?
     if zoomed { c.zoom() }
     .Some(spot)
@@ -231,7 +236,7 @@ priv fn Core.change_tabs(mut c: Core, a: Action) -> bool {
             c.open_with(bphux.server.open_tab(s, c.next_live(), bphux.Launch { argv: argv.clone(), cwd: cwd.clone() }, ""))
         },
         .NewPaneBeside { pane, side, cwd, argv } => {
-            if c.side_of(pane) is .Some(spot) { c.open_with(bphux.server.open_beside(spot, two_side(side), bphux.Launch { argv: argv.clone(), cwd: cwd.clone() }, "")) }
+            if c.side_of_new(pane) is .Some(spot) { c.open_with(bphux.server.open_beside(spot, two_side(side), bphux.Launch { argv: argv.clone(), cwd: cwd.clone() }, "")) }
         },
         .NewTabIn { cwd, host } => {
             if !host.is_empty() { return false }

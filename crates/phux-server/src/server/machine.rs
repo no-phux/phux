@@ -34,6 +34,7 @@ use super::one_attach;
 use super::search;
 use super::settings;
 use super::terminal::named;
+use super::way::reached;
 use crate::about;
 use crate::creators::Method;
 use crate::keep_awake;
@@ -219,7 +220,7 @@ pub(super) async fn answer(host: Host, client: u32, call: Method) -> Answered {
         COMPUTERS => {
             let links = host.with(|server, _| server.links.clone());
             let links = links.ok_or_else(|| refused("the server ends"))?;
-            json(&links.list(&host).await.map_err(refused)?)
+            json(&links.list(&reached(&host)).await.map_err(refused)?)
         }
         CHECKOUT => checkout(asked(&call)?).await,
         FILE => file(asked(&call)?).await,

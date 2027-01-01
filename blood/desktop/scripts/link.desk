@@ -27,8 +27,35 @@ gone and here
 wait see src
 move cell 1 8
 ctrl click cell 1 8
-wait Open this file?
+wait There is no such file
 wait src/main.rs, line 12
+gone Edit, button
 shot file.png
 click Copy
 wait copied: /
+# One that is there, from home and as a file:// link of this computer. One of another computer is no file here.
+sh echo hello > "$HOME/there.txt"
+type clear; echo see '~/there.txt:3:7'
+key enter
+gone see src
+wait there.txt
+move cell 1 8
+ctrl click cell 1 8
+wait /there.txt, line 3
+wait Open this file?
+click Read
+wait hello
+key escape
+gone Read a File
+type clear; printf '\033]8;;file://%s%s/there.txt\033\\mine\033]8;;\033\\ and \033]8;;file://other.test/etc/passwd\033\\theirs\033]8;;\033\\\n' "$(uname -n)" "$HOME"
+key enter
+wait mine and theirs
+move cell 1 2
+ctrl click cell 1 2
+wait Open this file?
+wait /there.txt
+click Open
+wait link: /
+move cell 1 12
+ctrl click cell 1 12
+wait This cannot be opened here

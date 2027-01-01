@@ -1,0 +1,16 @@
+namespace engine
+
+priv fn write_all(mut term: Term, text: str) {
+    let data = std.bytes.of_str(text)
+    let at: u64 = 0
+    while at < data.len() {
+        let (next, _) = advance(mut term, data, at)
+        at = next
+    }
+}
+
+test "a question about an image is answered at the escape that ends it" {
+    let term = new_term(20, 5)
+    write_all(mut term, "\x1b_Ga=q,i=1,s=1,v=1,f=24;AAAA\x1b")
+    assert term.vt.sink.events.len() == 1
+}

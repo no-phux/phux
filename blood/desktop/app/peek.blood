@@ -31,16 +31,35 @@ priv fn Window.preview_tab(w: Window) -> Option<view desk.base.Tab> {
     peek_tab(w.drawn(), row)
 }
 
-priv fn Window.wanted_previews(w: Window) -> Vec<desk.base.PaneRef> {
-    if w.stowed || !(w.between is .No) { return [] }
+/// What somebody looks at now.
+priv fn Window.looks_at(w: Window) -> Vec<desk.base.PaneRef> {
     let f: view desk.base.Facts = w.drawn()
     if shows_spaces(f) { return space_previews(w.areas.finder, f) }
-    if w.slide is .Some(s) { return preview_for(f, s.to.pane) }
-    if w.areas.splits.carried is .Some(on) {
-        return preview_for(f, on)
+    if w.slide is .Some(s) {
+        let out = preview_for(f, s.to.pane)
+        out.append_move(preview_for(f, s.from))
+        return out
     }
+    if w.areas.splits.carried is .Some(on) { return preview_for(f, on) }
     let .Some(tab) = w.preview_tab() else { return [] }
     [p.pane.clone() for p in tab.panes if f.tile(p.pane) is .None && f.share(p.pane) is .None]
+}
+
+/// What the next swipe may show. It has to be there with the first frame, so an older picture is kept.
+priv fn Window.may_swipe_to(w: Window) -> Vec<desk.base.PaneRef> {
+    let f: view desk.base.Facts = w.drawn()
+    if f.hand is .None || w.covers_panes() || !f.over.is_empty() { return [] }
+    let .Some(on) = f.focus else { return [] }
+    let out: Vec<desk.base.PaneRef> = []
+    for near in slide_neighbors(f, on) { out.append_move(preview_for(f, near)) }
+    out
+}
+
+pub fn Window.wanted_previews(w: Window, nearby: desk.line.Pace) -> Vec<(desk.base.PaneRef, desk.line.Pace)> {
+    if w.stowed || !(w.between is .No) { return [] }
+    let out: Vec<(desk.base.PaneRef, desk.line.Pace)> = [(p.clone(), if nearby is .Still { .Still } else { .Often }) for p in w.looks_at()]
+    for p in w.may_swipe_to() { if !out.any({ x => x.0 == p }) { out.push((p.clone(), nearby)) } }
+    out
 }
 
 priv fn preview_for(f: desk.base.Facts, on: desk.base.PaneRef) -> Vec<desk.base.PaneRef> {
@@ -49,11 +68,11 @@ priv fn preview_for(f: desk.base.Facts, on: desk.base.PaneRef) -> Vec<desk.base.
 }
 
 pub fn App.tend_previews(mut a: App) -> bool {
-    let wanted: Vec<(desk.base.PaneRef, f32)> = []
+    let wanted: Vec<(desk.base.PaneRef, desk.line.Pace, f32)> = []
     let changed = false
     for i in 0..a.windows.len() {
         let w: view Window = a.windows[i]
-        for on in w.wanted_previews() { wanted.push((on.clone(), w.facts.window.scale)) }
+        for (on, pace) in w.wanted_previews(a.nearby) { wanted.push((on.clone(), pace, w.facts.window.scale)) }
         let projected = projection(a, w)
         // A divider can move without changing the pane list or producing new terminal output.
         if projected != w.preview_rects {
@@ -77,15 +96,15 @@ priv fn projection(a: App, w: Window) -> Vec<(desk.base.PaneRef, ui.Rect)> {
     background_panes(a, w.drawn(), row, tab)
 }
 
-priv fn preview_line(mut l: desk.line.Line, mut panes: desk.pane.Panes, wanted: Vec<(desk.base.PaneRef, f32)>, mut kept: Vec<desk.base.PaneRef>, now: u64) -> bool {
+priv fn preview_line(mut l: desk.line.Line, mut panes: desk.pane.Panes, wanted: Vec<(desk.base.PaneRef, desk.line.Pace, f32)>, mut kept: Vec<desk.base.PaneRef>, now: u64) -> bool {
     let line = l.id
-    l.preview([x.0.pane.clone() for x in wanted if x.0.line == line], now)
+    l.preview([desk.line.Wish { pane: x.0.pane.clone(), pace: x.1 } for x in wanted if x.0.line == line], now)
     let changed = false
     l.server.pictures { id, picture =>
         let on = desk.base.PaneRef { line, pane: id.clone() }
         kept.push(on.clone())
         if picture is .Some(p) && wanted.find({ x => x.0 == on }) is .Some(x) {
-            panes.preview(on, p.rows, p.cols, p.bytes, x.1)
+            panes.preview(on, p.rows, p.cols, p.bytes, x.2)
             changed = true
         }
     }

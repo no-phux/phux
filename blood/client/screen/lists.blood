@@ -36,7 +36,7 @@ priv fn draw_paths(mut f: Frame, look: Look, area: bphux.state.Rect, least: u64,
     let keys = clip(if b.at is .Some(_) { "⏎ select · Esc" } else { "Esc close" }, end - x)
     let room = end - x - width(keys)
     let _ = f.write(x, y, end, clip_left(under_home(root, home), room - std.num.min(room, 1)), sheet(t, DIM))
-    let _ = f.write(end - width(keys), y, end, keys, sheet(t, DIM))
+    f.write_keys(end - width(keys), y, end, keys, sheet(t, DIM))
 }
 
 /// The detail gives way to the name.

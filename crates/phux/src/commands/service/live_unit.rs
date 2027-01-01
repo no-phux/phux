@@ -15,15 +15,13 @@ use std::time::{Duration, Instant};
 use phux_protocol::wire::RemoteListenerTransport::{self, Quic, Wss};
 use phux_protocol::wire::{ListenerDisabledReason, RemoteListenerSlot};
 
+use crate::commands::enroll::PORT_TAKEN;
+
 use super::{
     Manager, ServicePlan, Subject, SupervisionState, adoption_marker_path, clear_adoption_pending,
     launchd_target, profile_suffix, render_unit, run_tool, settle_policy, supervision_state,
     systemd_unit, systemd_unquote, unit_supervises, write_unit_files, xml_escape, xml_unescape,
 };
-
-/// Leads the refusal of a listener whose port is in use. `phux host add`
-/// recognizes it over ssh, so it is a contract with that caller.
-pub(crate) const PORT_TAKEN: &str = "another program on this machine already uses";
 
 /// How long a re-executed server has to open the listeners its unit names.
 const BIND_WAIT: Duration = Duration::from_secs(15);

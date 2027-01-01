@@ -134,6 +134,7 @@ impl From<Error> for Fault {
             | Error::Random(_)
             | Error::Corrupt(_)
             | Error::Keeper(_)
+            | Error::NotAsked(_)
             | Error::Store(_)) => Self::Store {
                 message: other.to_string(),
             },

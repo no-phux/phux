@@ -10,6 +10,8 @@ pub struct State {
     pub said: Option<u64> = .None,
     pub count: u64 = 0,
     pub form: Form = Form {},
+    /// The computer that the person was at last, where no pane is in view: under the list of a phone.
+    pub near: Option<str> = .None,
     /// Where the list asked the field to sit, so a double-click names the pane in the row.
     pub row_at: Option<(f32, f32)> = .None,
     /// The row that is picked of the panes out of sight.

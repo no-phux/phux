@@ -29,7 +29,7 @@ jobs:
     if: github.repository == 'no-phux/phux' && inputs.what == 'library'
     # Side branches share two of the five Macs, so that main never waits for a queue of theirs.
     concurrency:
-      group: ${{ github.ref == 'refs/heads/main' && format('phone-proof-{0}', github.run_id) || 'mac-side-2' }}
+      group: ${{ github.ref == 'refs/heads/main' && format('phone-proof-{0}', github.run_id) || (github.sha < '8' && 'mac-side-2' || 'mac-side-1') }}
       queue: max
     runs-on: macos-26
     timeout-minutes: 45
@@ -58,7 +58,7 @@ jobs:
   app:
     if: github.repository == 'no-phux/phux' && inputs.what == 'app'
     concurrency:
-      group: ${{ github.ref == 'refs/heads/main' && format('phone-proof-{0}', github.run_id) || 'mac-side-2' }}
+      group: ${{ github.ref == 'refs/heads/main' && format('phone-proof-{0}', github.run_id) || (github.sha < '8' && 'mac-side-2' || 'mac-side-1') }}
       queue: max
     runs-on: macos-26
     timeout-minutes: 75

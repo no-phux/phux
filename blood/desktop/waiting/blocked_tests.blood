@@ -1,0 +1,56 @@
+namespace desk.waiting
+
+priv fn blocked(line: desk.base.LineId, pane: u32) -> desk.base.Waiting {
+    desk.base.Waiting { id: .None, text: .None, asked: "", ..wait(line, pane, "claude", "") }
+}
+
+test "one that is only blocked has a card that leads to its pane, takes no answer and tells nothing" {
+    let f = facts()
+    let line = desk.base.LineId { n: 1, gen: 0 }
+    f.waiting = [blocked(line, 1), blocked(line, 2)]
+    f.over = [desk.base.Over { area: "waiting", what: "list" }]
+    let s = State {}
+    let out = desk.base.Out {}
+    saw(mut s, f.waiting, [], mut out)
+    assert out.asks.is_empty()
+    let all = cards(s, f)
+    assert all.len() == 2 && all[0].id != all[1].id && all.all({ c => c.about is .Blocked })
+    update(mut s, f, .Step { by: 1 }, mut out)
+    assert s.chosen == all[1].id && field_keys(s, f) == "keys"
+    update(mut s, f, .Send, mut out)
+    assert !out.asks.any({ a => a is .Input { .. } })
+    update(mut s, f, .Visit { id: all[1].id.clone() }, mut out)
+    assert out.asks.any({ a => a is .Show { place, .. } && place.pane == f.waiting[1].place.pane })
+}
+
+test "the list closes after the last question though an agent is still blocked, and stays when only that was in it" {
+    let f = facts()
+    let line = desk.base.LineId { n: 1, gen: 0 }
+    f.over = [desk.base.Over { area: "waiting", what: "list" }]
+    f.waiting = [blocked(line, 2)]
+    let s = State {}
+    assert tend(mut s, f) is .Stays
+    f.waiting = [wait(line, 1, "ship", "Ship it?"), blocked(line, 2)]
+    update(mut s, f, .Typed { id: "q1", text: "Yes" }, mut desk.base.Out {})
+    assert tend(mut s, f) is .Stays
+    update(mut s, f, .Send, mut desk.base.Out {})
+    f.waiting = [blocked(line, 1), blocked(line, 2)]
+    assert tend(mut s, f) is .Closes
+}
+
+test "a question that only its program takes has no field, sends nothing and leads to its pane" {
+    let f = facts()
+    let line = desk.base.LineId { n: 1, gen: 0 }
+    f.waiting = [desk.base.Waiting { at: .Program, ..wait(line, 1, "pick", "Which fruit?") }]
+    let s = State {}
+    let out = desk.base.Out {}
+    command(mut s, f, desk.base.named("waiting"), .None, mut out)
+    assert out.asks.any({ a => a is .Open { over } && over.keys == "keys" })
+    f.over = [desk.base.Over { area: "waiting", what: "list" }]
+    // Typed when the same question could still be answered here.
+    update(mut s, f, .Typed { id: "q1", text: "banana" }, mut out)
+    update(mut s, f, .Send, mut out)
+    assert !out.asks.any({ a => a is .Input { .. } }) && draft_for(s, "q1") == "banana"
+    update(mut s, f, .Visit { id: "q1" }, mut out)
+    assert out.asks.any({ a => a is .Show { place, .. } && place.pane == f.waiting[0].place.pane })
+}

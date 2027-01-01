@@ -7,7 +7,7 @@
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt as _, AsyncRead, AsyncWrite, AsyncWriteExt as _, BufReader};
@@ -22,6 +22,23 @@ pub(crate) struct Event {
 
 type Answer = Result<Value, String>;
 
+/// A browser that says nothing for so long is asked whether it is still there.
+/// That it answers by itself, whatever its page does.
+const SILENT: Duration = Duration::from_secs(10);
+/// Then it has this long, also on a computer that is very busy.
+const ANSWERS_WITHIN: Duration = Duration::from_secs(20);
+
+/// What to do about a browser that says nothing.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Silence {
+    /// It owes nothing, or still has time.
+    Fine,
+    /// Ask it whether it is there.
+    Doubted,
+    /// It was asked, and did not answer.
+    Over,
+}
+
 /// One browser to ask.
 #[derive(Debug)]
 pub(crate) struct Tools {
@@ -30,6 +47,8 @@ pub(crate) struct Tools {
     asked: Cell<u64>,
     /// When it was told something and has said nothing since.
     silent: Cell<Option<Instant>>,
+    /// It was asked whether it is there, and has said nothing since.
+    is_doubted: Cell<bool>,
     /// Whoever counts its time hears that it begins, whoever asked.
     begins: Notify,
     /// Nothing more comes from it.
@@ -71,6 +90,7 @@ impl Tools {
             waits: RefCell::default(),
             asked: Cell::new(0),
             silent: Cell::new(None),
+            is_doubted: Cell::new(false),
             begins: Notify::new(),
             is_gone: Cell::new(false),
             session: RefCell::default(),
@@ -85,10 +105,27 @@ impl Tools {
         self.session.replace(Some(session));
     }
 
-    /// Since when it owes a word. It answers whatever it is told, but a page
-    /// may take its time.
-    pub(crate) const fn silent(&self) -> Option<Instant> {
-        self.silent.get()
+    /// When a browser that owes a word has had its time. It answers whatever it
+    /// is told, but a page may take its time.
+    pub(crate) fn silent_until(&self) -> Option<Instant> {
+        let more = if self.is_doubted.get() {
+            ANSWERS_WITHIN
+        } else {
+            Duration::ZERO
+        };
+        self.silent.get().map(|since| since + SILENT + more)
+    }
+
+    /// What to do at `now`. An answer wakes nobody who waited for that time, so
+    /// it may have come long ago.
+    pub(crate) fn silence(&self, now: Instant) -> Silence {
+        if self.silent_until().is_none_or(|until| now < until) {
+            Silence::Fine
+        } else if self.is_doubted.replace(true) {
+            Silence::Over
+        } else {
+            Silence::Doubted
+        }
     }
 
     /// Until it owes a word again.
@@ -149,6 +186,7 @@ impl Tools {
 
     fn hear(&self, line: &[u8]) -> Option<Event> {
         self.silent.set(None);
+        self.is_doubted.set(false);
         let mut message: Value = serde_json::from_slice(line).ok()?;
         if let Some(id) = message["id"].as_u64() {
             let wait = self.waits.borrow_mut().remove(&id)?;
@@ -216,12 +254,49 @@ mod tests {
             let (_browser, us) = tokio::io::duplex(1024);
             let (from, to) = tokio::io::split(us);
             let (tools, _events) = Tools::new(to, from);
-            assert!(tools.silent().is_none());
+            assert!(tools.silent_until().is_none());
             let asks = tools.clone();
             tokio::task::spawn_local(async move { asks.ask("Page.reload", json!({})).await });
             tools.is_asked().await;
-            tools.silent()
+            tools.silent_until()
         });
         assert!(asked.await.is_some());
+    }
+
+    /// A page that stands still says nothing after its answer, and nobody
+    /// looked at the time again: an upgrade ended such pages.
+    #[tokio::test]
+    async fn a_browser_that_answered_is_not_given_up() -> std::io::Result<()> {
+        let here = tokio::task::LocalSet::new();
+        here.run_until(async {
+            let (mut browser, us) = tokio::io::duplex(1024);
+            let (from, to) = tokio::io::split(us);
+            let (tools, _events) = Tools::new(to, from);
+            let now = Instant::now();
+            let late = now + (SILENT + ANSWERS_WITHIN) * 2;
+            for _ in 0..2 {
+                let asks = tools.ask("Page.stopScreencast", json!({}));
+                let answers = async {
+                    let mut asked = Vec::new();
+                    BufReader::new(&mut browser)
+                        .read_until(0, &mut asked)
+                        .await?;
+                    assert_eq!(tools.silence(now), Silence::Fine);
+                    assert_eq!(tools.silence(late), Silence::Doubted);
+                    let id = tools.asked.get();
+                    let answer = format!("{{\"id\":{id},\"result\":{{}}}}\0");
+                    browser.write_all(answer.as_bytes()).await
+                };
+                let (answer, wrote) = tokio::join!(asks, answers);
+                wrote?;
+                assert_eq!(answer, Ok(json!({})));
+                assert_eq!(tools.silence(late), Silence::Fine);
+            }
+            tools.say("Page.stopScreencast", &json!({}));
+            assert_eq!(tools.silence(late), Silence::Doubted);
+            assert_eq!(tools.silence(late), Silence::Over);
+            Ok(())
+        })
+        .await
     }
 }

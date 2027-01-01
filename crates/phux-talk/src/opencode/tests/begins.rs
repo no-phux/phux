@@ -81,9 +81,8 @@ fn it_is_begun_again_until_that_is_known() -> Tested {
         // Nobody can say so when it goes on.
         fake.is_fresh();
         let sees = fake.talk();
-        tokio::time::pause();
-        fake.world.borrow_mut().cuts = usize::MAX;
-        let unknown = sees.talk.tell(FIRST, "one".to_owned()).await;
+        let told = sees.talk.tell(FIRST, "one".to_owned());
+        let unknown = fake.hurried(told).await;
         assert!(
             matches!(unknown, Err(CallFailed::Unknown { .. })),
             "{unknown:?}"

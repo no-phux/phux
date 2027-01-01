@@ -187,6 +187,7 @@ pub(super) async fn read(
         is_cut: is_cut.unwrap_or_default(),
         needs_owner: review.needs_owner,
         may_agree,
+        why_not: None,
         revision: wire::Revision(read.revision.0),
         options_digest: digest(&review.options),
     };

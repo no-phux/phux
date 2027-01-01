@@ -1,17 +1,21 @@
 package dev.phux.phone;
 
 import android.app.Activity;
+import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.res.AssetManager;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Message;
 import android.view.ViewGroup;
 import android.view.WindowManager;
+import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -37,14 +41,13 @@ public final class ShareActivity extends Activity {
         if (link == null || link.length() > 16384) link = "";
 
         page = local(this, new LocalPage(getAssets(), link.trim()));
-        setContentView(page);
+        setContentView(framed(this, page));
         page.loadUrl(ORIGIN + "index.html");
     }
 
     static WebView local(Activity activity, LocalPage client) {
         activity.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         WebView page = new WebView(activity);
-        page.setFitsSystemWindows(true);
         page.setSaveEnabled(false);
         page.setImportantForAutofill(WebView.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
         WebSettings settings = page.getSettings();
@@ -52,12 +55,53 @@ public final class ShareActivity extends Activity {
         settings.setAllowContentAccess(false);
         settings.setCacheMode(WebSettings.LOAD_NO_CACHE);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
-        // Without a WebChromeClient to create another window, popups are
-        // discarded instead of replacing this page with the popup target.
+        // A link the person agreed to open goes to their browser, and never
+        // replaces this page.
         settings.setSupportMultipleWindows(true);
+        page.setWebChromeClient(new Links(activity));
         settings.setJavaScriptEnabled(true);
         page.setWebViewClient(client);
         return page;
+    }
+
+    /** Keeps the page clear of the system bars and the keyboard: a WebView does not do so itself. */
+    static FrameLayout framed(Activity activity, WebView page) {
+        FrameLayout frame = new FrameLayout(activity);
+        frame.setFitsSystemWindows(true);
+        frame.setBackgroundColor(0xff111111); // --paper in phux.css
+        frame.addView(page);
+        return frame;
+    }
+
+    static boolean isWeb(String url) {
+        return url.startsWith("https://") || url.startsWith("http://");
+    }
+
+    private static final class Links extends WebChromeClient {
+        private final Activity activity;
+
+        Links(Activity activity) { this.activity = activity; }
+
+        @Override public boolean onCreateWindow(WebView page, boolean dialog, boolean tapped, Message result) {
+            if (!tapped) return false;
+            // Android names the address only to the new window, which never loads it.
+            WebView window = new WebView(activity);
+            window.setWebViewClient(new WebViewClient() {
+                @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                    if (isWeb(request.getUrl().toString())) {
+                        try {
+                            activity.startActivity(new Intent(Intent.ACTION_VIEW, request.getUrl())
+                                    .addCategory(Intent.CATEGORY_BROWSABLE));
+                        } catch (ActivityNotFoundException ignored) { }
+                    }
+                    view.post(view::destroy);
+                    return true;
+                }
+            });
+            ((WebView.WebViewTransport) result.obj).setWebView(window);
+            result.sendToTarget();
+            return true;
+        }
     }
 
     @Override protected void onDestroy() {

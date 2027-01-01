@@ -3,8 +3,8 @@
 
 use super::Manager;
 use super::unit::{
-    SYSTEMD_POLICY_KEYS, SYSTEMD_UNIT_POLICY_KEYS, launchd_policy_lines, systemd_policy_lines,
-    systemd_unit_policy_lines,
+    SYSTEMD_OOM_POLICY, SYSTEMD_POLICY_KEYS, SYSTEMD_UNIT_POLICY_KEYS, launchd_policy_lines,
+    systemd_policy_lines, systemd_unit_policy_lines,
 };
 
 #[cfg(test)]
@@ -225,6 +225,8 @@ fn reconcile_systemd(body: &str) -> Reconcile {
     let mut unit = SectionSplice::default();
     let mut service = SectionSplice::default();
     let mut current: Option<PolicySection> = None;
+    let mut service_policy = systemd_policy_lines();
+    service_policy.push(SYSTEMD_OOM_POLICY.to_owned());
 
     for line in &lines {
         let trimmed = line.trim();
@@ -250,6 +252,9 @@ fn reconcile_systemd(body: &str) -> Reconcile {
                 }
                 continue;
             }
+            if which == PolicySection::Service && key == "OOMPolicy" {
+                service_policy.retain(|line| line != SYSTEMD_OOM_POLICY);
+            }
             if !trimmed.is_empty() {
                 section.tail = Some(kept.len() + 1);
             }
@@ -266,7 +271,7 @@ fn reconcile_systemd(body: &str) -> Reconcile {
 
     // Insert the later block first so the earlier index stays valid.
     let mut splices = [
-        (service_at, systemd_policy_lines()),
+        (service_at, service_policy),
         (unit_at, systemd_unit_policy_lines()),
     ];
     splices.sort_by_key(|(at, _)| std::cmp::Reverse(*at));

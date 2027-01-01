@@ -45,10 +45,10 @@ priv struct Declared { cols: u64, rows: u64, active: u16, screens: u16, last_cp:
 /// Settings that belong to a screen in Blood and to the terminal in the format.
 priv struct Shared { top: u64, bottom: u64, left: u64, right: u64, tabs: Vec<u64> }
 
-priv fn read_rgb(mut r: Payload) -> CRgb fails { Error } { CRgb { r: r.r8()?, g: r.r8()?, b: r.r8()? } }
+priv fn read_rgb(mut r: Payload) -> Rgb fails { Error } { Rgb { r: r.r8()?, g: r.r8()?, b: r.r8()? } }
 
 /// A default color and a program's change to it.
-priv fn read_dynamic(mut r: Payload) -> (Option<CRgb>, Option<CRgb>) fails { Error } {
+priv fn read_dynamic(mut r: Payload) -> (Option<Rgb>, Option<Rgb>) fails { Error } {
     let has_default = r.r8()? != 0
     let standard = read_rgb(mut r)?
     let has_change = r.r8()? != 0
@@ -125,14 +125,14 @@ priv fn apply_modes(mut term: Term, now: u64, first: u64) {
     let bit: u64 = 1
     for word in wire_modes() {
         let on = (first & bit) != 0
-        if on != is_on_at_first(word) { term.default_modes.push(CModeConfig { mode: word, value: on }) }
+        if on != is_on_at_first(word) { term.default_modes.push(ModeValue { mode: word, value: on }) }
         let _ = set_mode(mut term, word, (now & bit) != 0)
         bit = bit << 1
     }
 }
 
 priv fn read_palette(mut r: Payload, mut term: Term) fails { Error } {
-    let palette: Vec<CRgb> = []
+    let palette: Vec<Rgb> = []
     for _ in 0..256 { palette.push(read_rgb(mut r)?) }
     install_palette(mut term, move palette)
     let mask: Vec<u8> = []
@@ -217,9 +217,9 @@ priv fn read_kitty_keyboard(mut r: Payload) -> vt.KittyStack fails { Error } {
 }
 
 /// Reads everything through READY.
-pub fn read_checkpoint(mut src: Source, limits: Checkpoint) -> Ready needs { std.Unsafe, Heap, Call } fails { Error } {
-    read_envelope(mut src)?
-    let r = expect_record(mut src, REC_TERMINAL)?
+pub fn read_checkpoint(limits: Checkpoint, pull: u64 -> Result<std.bytes.Bytes, Error>) -> Ready fails { Error } {
+    read_envelope(pull)?
+    let r = expect_record(REC_TERMINAL, pull)?
     let (term, d, shared) = read_terminal(mut r, limits)?
     apply_scrollback(mut term)
     term.vt.primary = blank_screen(term, d, false)
@@ -228,10 +228,10 @@ pub fn read_checkpoint(mut src: Source, limits: Checkpoint) -> Ready needs { std
     cap_rows(mut term)
     let screens: Vec<Option<Restored>> = [.None, .None]
     let plan = PixelPlan.new()
-    let head = next_head(mut src)?
+    let head = next_head(pull)?
     for _ in 0..d.screens {
         if head.tag != REC_SCREEN { fail Error.Corrupt }
-        let r = read_body(mut src, head)?
+        let r = read_body(head, pull)?
         let key = r.r16()?.to_u64()
         if key > 1 || !(screens[key] is .None) { fail Error.Corrupt }
         let s = if key == 1 { std.mem.replace(mut term.vt.alt, vt.Screen.new(1, 1, 0, false, 2)) } else {
@@ -243,7 +243,7 @@ pub fn read_checkpoint(mut src: Source, limits: Checkpoint) -> Ready needs { std
         let rows: u64 = 0
         let heights: Vec<u64> = []
         for _ in 0..count {
-            let body = expect_record(mut src, REC_PAGE)?
+            let body = expect_record(REC_PAGE, pull)?
             let p = read_page(mut body)?
             rows += p.rows
             heights.push(p.rows)
@@ -256,13 +256,13 @@ pub fn read_checkpoint(mut src: Source, limits: Checkpoint) -> Ready needs { std
             cols: d.cols, seen: false,
         }
         if key == 1 { term.vt.alt = move s } else { term.vt.primary = move s }
-        head = next_head(mut src)?
+        head = next_head(pull)?
         if head.tag == REC_IMAGES {
-            let body = read_body(mut src, head)?
+            let body = read_body(head, pull)?
             let (images, bytes) = read_images(mut body, mut term, key == 1, heights, mut plan)?
             state.images = images
             state.pending_bytes = bytes
-            head = next_head(mut src)?
+            head = next_head(pull)?
         }
         screens[key] = .Some(move state)
     }
@@ -274,9 +274,9 @@ pub fn read_checkpoint(mut src: Source, limits: Checkpoint) -> Ready needs { std
     if active == 1 { term.vt.alt.last_cp = last_cp } else { term.vt.primary.last_cp = last_cp }
     if head.tag != REC_CONTINUATION { fail Error.Corrupt }
     if head.len > limits.continuation_max { fail Error.TooLong }
-    let open = read_body(mut src, head)?
+    let open = read_body(head, pull)?
     if !is_unfinished(open.b.view_of()) { fail Error.Corrupt }
-    expect_record(mut src, REC_READY)?.done()?
+    expect_record(REC_READY, pull)?.done()?
     for s in 0..2 { settle_cursor(mut term, s == 1) }
     Ready { term: move term, continuation: move open.b, screens: move screens, pixels: move plan }
 }
@@ -339,27 +339,27 @@ pub fn History.new(move screens: Vec<Option<Restored>>, move pixels: PixelPlan) 
     History { screens: move screens, pixels: move pixels, current: .None, ahead: .None }
 }
 
-/// Reads the next page or image into the live terminal `t`, or `None` at the end of the snapshot.
-pub fn next_progress(mut src: Source, mut h: History, t: Addr) -> Option<Progress> needs { std.Unsafe, Heap, Call } fails { Error } {
+/// Reads the next page or image into the live terminal, or `None` at the end of the snapshot.
+pub fn next_progress(mut h: History, mut term: Term, pull: u64 -> Result<std.bytes.Bytes, Error>) -> Option<Progress> fails { Error } {
     loop {
         let head = match std.mem.take(mut h.ahead) {
             .Some(.Ok(known)) => move known,
             .Some(.Err(e)) => fail e,
-            .None => next_head(mut src)?,
+            .None => next_head(pull)?,
         }
         if head.tag == REC_PIXELS {
-            let body = read_body(mut src, head)?
-            return .Some(read_pixels(move body, h.screens, mut h.pixels, t)?)
+            let body = read_body(head, pull)?
+            return .Some(read_pixels(move body, h.screens, mut h.pixels, mut term)?)
         }
-        if h.current is .Some(q) { if q.remaining > 0 { return .Some(next_page(mut src, mut h, move head, t)?) } }
+        if h.current is .Some(q) { if q.remaining > 0 { return .Some(next_page(mut h, move head, mut term, pull)?) } }
         h.current = .None
         if h.screens.len() == 2 && all_seen(h.screens) {
             if head.tag != REC_FINISH { fail Error.Corrupt }
-            read_body(mut src, head)?.done()?
+            read_body(head, pull)?.done()?
             return .None
         }
         if head.tag != REC_HISTORY { fail Error.Corrupt }
-        let r = read_body(mut src, head)?
+        let r = read_body(head, pull)?
         let key = r.r16()?.to_u64()
         let remaining = r.r32()?
         r.done()?
@@ -378,52 +378,47 @@ priv fn all_seen(screens: Vec<Option<Restored>>) -> bool {
     true
 }
 
-priv fn next_page(mut src: Source, mut h: History, move head: Head, t: Addr) -> Progress needs { std.Unsafe, Heap, Call } fails { Error } {
+priv fn next_page(mut h: History, move head: Head, mut term: Term, pull: u64 -> Result<std.bytes.Bytes, Error>) -> Progress fails { Error } {
     if head.tag != REC_PAGE { fail Error.Corrupt }
     let .Some(q) = std.mem.take(mut h.current) else { fail Error.Corrupt }
     let key: u64 = if q.alternate { 1 } else { 0 }
     let .Some(state) = std.mem.take(mut h.screens[key]) else { fail Error.Corrupt }
     q.remaining -= 1
-    let body = read_body(mut src, head)?
-    q.applies = q.applies && still_fits(state, q.alternate, t)
+    let body = read_body(head, pull)?
+    q.applies = q.applies && still_fits(state, q.alternate, term)
     let rows: u64 = 0
     let height: u64 = 0
     if q.applies {
         let p = read_page(mut body)?
         height = p.rows
-        rows = apply_page(mut state, p, t)
+        rows = apply_page(mut state, p, mut term)
         q.applies = rows == p.rows
     }
     let (alternate, remaining) = (q.alternate, q.remaining)
     h.screens[key] = .Some(move state)
     h.current = .Some(move q)
     // This page is in place whatever comes next, so trouble with that waits for the next call.
-    h.ahead = .Some(try next_head(mut src))
+    h.ahead = .Some(try next_head(pull))
     if h.ahead is .Some(.Ok(following)) {
         if following.tag == REC_PLACEMENTS {
             let .Some(.Ok(own)) = std.mem.take(mut h.ahead) else { fail Error.Corrupt }
-            let r = read_body(mut src, own)?
-            read_page_placements(mut r, h.pixels, alternate, rows, height, t)?
+            let r = read_body(own, pull)?
+            read_page_placements(mut r, h.pixels, alternate, rows, height, mut term)?
         }
     }
     .Page { alternate, rows, remaining }
 }
 
 /// Live output may have changed the screen since READY in ways its older history does not survive.
-priv fn still_fits(state: Restored, alternate: bool, t: Addr) -> bool needs { std.Unsafe } {
+priv fn still_fits(state: Restored, alternate: bool, term: Term) -> bool {
     if alternate { return false }
-    let .Some(term) = take(t) else { return false }
-    let s = term[0].vt.primary
-    let fits = s.has_scrollback && s.cols == state.cols && s.evicted_rows == state.oldest && term[0].history_clears == state.clears
-    give(t, move term)
-    fits
+    let s = term.vt.primary
+    s.has_scrollback && s.cols == state.cols && s.evicted_rows == state.oldest && term.history_clears == state.clears
 }
 
-priv fn apply_page(mut state: Restored, p: WirePage, t: Addr) -> u64 needs { std.Unsafe } {
-    let .Some(term) = take(t) else { return 0 }
-    let rows = prepend_page(mut term[0].vt.primary, p, mut state.lowest_id)
-    state.oldest = term[0].vt.primary.evicted_rows
-    term[0].vt.sink.kitty_last_pruned = state.oldest
-    give(t, move term)
+priv fn apply_page(mut state: Restored, p: WirePage, mut term: Term) -> u64 {
+    let rows = prepend_page(mut term.vt.primary, p, mut state.lowest_id)
+    state.oldest = term.vt.primary.evicted_rows
+    term.vt.sink.kitty_last_pruned = state.oldest
     rows
 }

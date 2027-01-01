@@ -124,3 +124,47 @@ fn failed_saved_host_read_preserves_the_current_computer() {
         30,
     );
 }
+
+#[test]
+fn attach_menu_from_more_opens_clear_of_the_returning_keyboard() {
+    if !darwin() {
+        return;
+    }
+    let source = read(&sources().join("HandSurfaceOrders.swift"));
+    let place = member(&source, "var attachFrom: CGRect");
+    let check = include_str!("swift/attach_place.swift").replace("ATTACH_FROM", &place);
+    let (_dir, root) = temporary();
+    execute(
+        &[&main_swift(&root, &check)],
+        Some(&apple_environment().unwrap()),
+        30,
+    );
+}
+
+#[test]
+fn hangul_syllables_keep_their_final_consonant() {
+    if !darwin() {
+        return;
+    }
+    let (_dir, root) = temporary();
+    let main = main_swift(&root, include_str!("swift/typed_hangul.swift"));
+    execute(
+        &[&sources().join("TypedHangul.swift"), &main],
+        Some(&apple_environment().unwrap()),
+        30,
+    );
+}
+
+#[test]
+fn chords_of_a_layout_without_latin_letters_go_by_place() {
+    if !darwin() {
+        return;
+    }
+    let (_dir, root) = temporary();
+    let main = main_swift(&root, include_str!("swift/key_place.swift"));
+    execute(
+        &[&sources().join("KeyPlace.swift"), &main],
+        Some(&apple_environment().unwrap()),
+        30,
+    );
+}

@@ -99,7 +99,7 @@ pub fn put_loading(mut b: std.bytes.Bytes, term: Term, alternate: bool, bytes: [
     b.push_bytes(bytes)
 }
 
-priv fn key(mut s: str, name: str, value: u32) { if value != 0 { s = "$s,$name=$value" } }
+pub fn key(mut s: str, name: str, value: u32) { if value != 0 { s = "$s,$name=$value" } }
 priv fn signed_key(mut s: str, name: str, value: u32) { if value != 0 { s = "$s,$name=${value.cast_signed()}" } }
 
 /// Reads a transmission and starts it again, so that the chunks still to come complete it.

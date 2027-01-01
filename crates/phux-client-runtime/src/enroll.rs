@@ -16,6 +16,13 @@ use rustls::pki_types::CertificateDer;
 
 use crate::connection::{Target, Transport};
 
+/// What an enrollment error adds once its request may have gone out.
+///
+/// A refusal is an answer and does not carry it. The server spends the ticket
+/// before it replies, so only an error without this phrase can leave a code
+/// to try again.
+const CODE_MAY_BE_USED: &str = "the pairing code may already be used";
+
 mod diagnostics;
 use diagnostics::EnrollmentTrace;
 
@@ -133,7 +140,8 @@ async fn enroll_route(target: &Target) -> Result<(EnrollRoute, String), String> 
 /// # Errors
 ///
 /// A target that is neither QUIC nor iroh, a refused ticket, or a reply that
-/// fails a check; the wording names the failure, never the ticket.
+/// is lost or fails a check, which adds [`CODE_MAY_BE_USED`]; the wording
+/// names the failure, never the ticket.
 async fn enroll_target(
     target: &Target,
     ticket_hex: &str,
@@ -157,8 +165,9 @@ async fn enroll_target(
     };
     trace.record("enroll_chain");
     let spki = rcgen::PublicKeyData::subject_public_key_info(&key);
-    let chain = check_issued_chain(&chain_pem, &spki, Some(pinned.as_str()))
-        .map_err(|reason| format!("{name}: the issued certificate was refused: {reason}"))?;
+    let chain = check_issued_chain(&chain_pem, &spki, Some(pinned.as_str())).map_err(|reason| {
+        format!("{name}: the issued certificate was refused: {reason}; {CODE_MAY_BE_USED}")
+    })?;
     Ok(EnrolledDevice {
         identity: HeldIdentity {
             chain,

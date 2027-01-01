@@ -29,7 +29,6 @@ use super::keep::Stored;
 use super::keys::Offer;
 use super::lease::Leases;
 use super::linked::Linked;
-use super::links::Links;
 use super::listeners::Outside;
 use super::makers::Makers;
 use super::plugins::Plugins;
@@ -42,9 +41,10 @@ use super::views::Views;
 use super::watch::Passing;
 use crate::creators::{Asked, ConnId, Failed, Opening, Registry, Said};
 use crate::edge::Live;
+use crate::hub::links::Links;
 use crate::org_store::v2::{Claimed, RECEIPT_CAP, RECEIPT_HORIZON_MS};
+use crate::runtime::listeners::ListenerReport;
 use crate::ssh_agent::Broker;
-use crate::state::remote_listeners::ListenerReport;
 use crate::state::{OsKeys, now_stamp};
 
 /// The server's state. Clones are the same one.
@@ -231,6 +231,13 @@ impl Host {
         if let Err(why) = set {
             tracing::error!(%why, waits, "how the store writes can't be set");
         }
+    }
+
+    /// See [`has_room`](crate::org_store::v2::has_room).
+    pub(super) fn store_has_room(&self) -> Result<(), crate::org_store::v2::Error> {
+        self.with(|server, _| {
+            crate::org_store::v2::has_room(server.registry.keep_mut().store_mut()?.path())
+        })
     }
 
     /// Wait until a creator may be read again, or is gone.
