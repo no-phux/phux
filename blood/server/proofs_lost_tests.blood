@@ -122,13 +122,13 @@ test "a stop goes to who has the run and to nobody else, and only what that one 
     assert k.b.h.m.stops.is_empty() && k.hears(stranger) == ""
 }
 
-/// A block of it that a person opens. Its program is to start the run.
-pub fn Evil.opens(mut k: Evil) -> OneRun fails { wire.Fault, state.Refusal } {
-    let new = wire.NewBlock { made_by: wire.FlavorRef { creator: wire.CreatorName.new(EVIL)?, flavor: wire.FlavorName.new("shell")? }, ..new_shell()? }
+/// A block of this creator that a person opens, which is to start the run.
+pub fn Evil.opens(mut k: Evil, of: str = EVIL) -> OneRun fails { wire.Fault, state.Refusal } {
+    let new = wire.NewBlock { made_by: wire.FlavorRef { creator: wire.CreatorName.new(of)?, flavor: wire.FlavorName.new("shell")? }, ..new_shell()? }
     let owner = state.Caller { actor: store.Actor { principal: .Owner }, evidence: .Issued }
     k.b.h.change(owner, .Op(.TabOpen(wire.OpTabOpen { session: k.b.ours, tab: wire.NewTab { locked: false, layout: .Leaf(wire.NewStack { blocks: [new], front: 0 }) } })), Beside {})?
     k.settle()
-    k.has()
+    k.has(of)
 }
 
 test "a start that nobody confirmed is asked of the next one, also if nobody can show whose it is" {
