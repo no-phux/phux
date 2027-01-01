@@ -25,11 +25,15 @@ pub fn read_selected(window: u64, to: desk.app.Asker) -> desk.app.Event needs { 
     .Heard { to: to.clone(), news: .Loaded { what: to.what.clone(), text: native.selected(window), fault: "" } }
 }
 
-/// Takes away a picture of ours. A file of the person is never one of them.
-pub fn Edge.forget(mut e: Edge, path: str) needs { std.sys.Fs } {
+/// Takes away a picture of ours, and with the last file of a drop the folder that `drop_mac.m` made for them.
+/// A file of the person is never one of them.
+pub fn Edge.forget(mut e: Edge, path: str) needs { std.sys.Fs, std.os.Libc } {
     let i = e.pictures.find_index({ p => p == path }) ?? { return }
     let _ = e.pictures.remove(i) ?? { return }
     std.sys.Fs.remove(path) ?? {}
+    let folder = path[..path.rfind("/") ?? { return }].clone()
+    // One that still has a file in it stays, as `rmdir` takes only an empty one.
+    if folder[(folder.rfind("/") ?? { return }) + 1..].starts_with("phux-drop-") { std.os.rmdir(folder) ?? {} }
 }
 
 priv fn private_dir() -> str needs { std.sys.Env } {
