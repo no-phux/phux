@@ -4,9 +4,11 @@
 use std::io::Read as _;
 use std::path::Path;
 use std::process::{Command, ExitCode, Stdio};
-use std::sync::mpsc::channel;
+use std::sync::mpsc;
 use std::time::Duration;
 
+use super::channel;
+use super::source::Install;
 use crate::commands::doctor::too_old::too_old;
 
 /// No update waits longer for a sentence.
@@ -28,7 +30,7 @@ fn said_by(installed: &Path, within: Duration) -> Option<String> {
     asked.stdout(Stdio::piped()).stderr(Stdio::null());
     let mut child = asked.spawn().ok()?;
     let mut out = child.stdout.take()?;
-    let (told, hears) = channel();
+    let (told, hears) = mpsc::channel();
     std::thread::spawn(move || {
         let mut said = String::new();
         let read = out.read_to_string(&mut said);
@@ -43,7 +45,10 @@ fn said_by(installed: &Path, within: Duration) -> Option<String> {
 }
 
 /// Say it as the build that was just installed.
-pub(super) fn say() -> ExitCode {
+pub(super) fn say(install: &Install) -> ExitCode {
+    if let Some(old) = channel::rename(install) {
+        outln!("{}", channel::new_name(old));
+    }
     if let Some(said) = words() {
         outln!("{said}");
     }

@@ -1,4 +1,4 @@
-//! Keep Phux Blood, the desktop app in Blood, at the newest build of the blood channel.
+//! Keep Phux Blood, the desktop app in Blood, at the newest build of the channel that phux follows.
 //!
 //! The channel's manifest names the app's commit, which is often another one
 //! than the CLI's: the app is built only when it changed, and is published
@@ -8,6 +8,7 @@
 //! digest, and the bytes match it. A macOS app must be notarized by Apple too.
 //! A signature never expires, so an app that is older than the installed one is refused.
 
+use std::cmp::Ordering;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -241,7 +242,7 @@ pub(super) fn check(env: &UpdateEnv<'_>, plan: &Plan) -> Option<Desktop> {
     let (app, build) = (env.desktop.as_deref()?, plan.app.as_ref()?);
     Some(if holds(app, build) {
         Desktop::Current(short(build))
-    } else if known_older(app, plan, build) {
+    } else if known_order(app, plan, build) == Some(Ordering::Less) {
         Desktop::Failed(older(build).to_string())
     } else {
         Desktop::Available(short(build))
@@ -312,7 +313,8 @@ fn not_replaced(err: &std::io::Error) -> UpdateError {
 }
 
 fn replace(env: &UpdateEnv<'_>, plan: &Plan, build: &Build, app: &Path) -> Result<(), UpdateError> {
-    if known_older(app, plan, build) {
+    let order = known_order(app, plan, build);
+    if order == Some(Ordering::Less) {
         return Err(older(build));
     }
     let place = app.parent().unwrap_or(app);
@@ -324,7 +326,7 @@ fn replace(env: &UpdateEnv<'_>, plan: &Plan, build: &Build, app: &Path) -> Resul
     } else {
         download(env, plan.host_target, build, &staging)?
     };
-    if is_of_channel(app, build) && built(&fresh) < built(app) {
+    if order.is_none() && is_of_line(app, build) && built(&fresh) < built(app) {
         return Err(older(build));
     }
     swap(app, &fresh, &kept, &staging, &plan.target).map_err(|err| not_replaced(&err))
@@ -358,24 +360,23 @@ fn swap(
 }
 
 /// By the commits that this phux knows, as for the CLI itself.
-fn known_older(app: &Path, plan: &Plan, build: &Build) -> bool {
+fn known_order(app: &Path, plan: &Plan, build: &Build) -> Option<Ordering> {
     let present = fs::read_to_string(app.join(layout().build)).unwrap_or_default();
     let sha = present.trim_end().rsplit('.').next().unwrap_or_default();
-    let (Some(own), Some(target)) = (plan.installed.commit(), build.commit()) else {
-        return false;
-    };
-    outcome::known_older(own, phux_config::build_name::ancestors(), sha, target)
+    let ancestors = phux_config::build_name::ancestors();
+    outcome::known_order(plan.installed.commit()?, ancestors, sha, build.commit()?)
 }
 
-/// Whether the installed app is of the channel that `build` is of. Whoever changes the channel wants the
-/// app of the new one, which can be older.
-fn is_of_channel(app: &Path, build: &Build) -> bool {
+/// Whether both are numbered releases, or both are commits. Whoever goes from one to the other wants the
+/// app that is there, which can be older.
+fn is_of_line(app: &Path, build: &Build) -> bool {
     let tag = fs::read_to_string(app.join(layout().build)).unwrap_or_default();
     match build {
         Build::Stable(_) => tag.starts_with('v'),
-        Build::Commit(channel, _) => tag
+        Build::Commit(..) => tag
             .split_once('.')
-            .is_some_and(|(name, _)| name == channel.as_str()),
+            .and_then(|(name, _)| Channel::named(name))
+            .is_some_and(Channel::tracks_commits),
     }
 }
 
