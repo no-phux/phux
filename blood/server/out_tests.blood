@@ -76,11 +76,14 @@ test "a client that is cut hears only why" {
 /// much, and all of them when twice that waits, wherever somebody types then.
 test "what waits for a client that does not read is bounded" {
     let o = Out.new()
+    // A picture may be larger than all that, and puts no view behind by itself.
+    o.put(4, 1, 2 * BEHIND, true)
+    assert !o.is_behind(wire.StreamId { n: 4 }) && !o.is_behind(wire.StreamId { n: 1 })
     o.put(1, 1, BEHIND)
     o.types_into(2)
     assert o.is_behind(wire.StreamId { n: 1 }) && !o.is_behind(wire.StreamId { n: 2 }) && !o.is_behind(wire.StreamId { n: 3 })
-    o.put(3, 1, BEHIND / 16)
-    assert o.is_behind(wire.StreamId { n: 3 })
+    for view in [2u64, 3] { o.put(view, 1, BEHIND / 16) }
+    assert o.is_behind(wire.StreamId { n: 3 }) && !o.is_behind(wire.StreamId { n: 2 })
     o.put(2, 1, BEHIND)
     assert o.is_behind(wire.StreamId { n: 2 }) && o.is_behind(wire.StreamId { n: 4 })
     o.types_into(3)
