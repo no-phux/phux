@@ -1,7 +1,5 @@
 //! A question that is asked for so long only. Whoever asked it may be gone.
 
-use std::time::Duration;
-
 use phux_core::block::BlockKey;
 use phux_protocol::v2::client::AskAnswer;
 use phux_protocol::v2::server::ToClient;
@@ -54,7 +52,7 @@ fn asks(door: &mut Door, about: &Value, id: &str, until: Option<u64>) {
 fn open(client: &Client, block: BlockKey) -> Vec<String> {
     let live = client.mirror.view().and_then(|view| view.live_of(block));
     let asks = live.map_or(&[][..], |live| &live.asks);
-    asks.iter().map(|ask| ask.id.to_string()).collect()
+    asks.iter().map(|ask| ask.id.clone()).collect()
 }
 
 fn says_yes(client: &mut Client, block: BlockKey) -> Verdict {
@@ -125,9 +123,9 @@ fn a_question_whose_time_passes_during_an_upgrade_goes_too() {
     client.until("the question", |client| open(client, block) == ["ship"]);
     phux(&server, &["upgrade", "--json"]).ok();
     drop(door);
-    std::thread::sleep(Duration::from_millis(
-        until.saturating_sub(now_stamp().0) + 1,
-    ));
+    while now_stamp().0 <= until {
+        phux(&server, &["ls", "--json"]).ok();
+    }
 
     let (mut door, _ready, about) = at_the_door(&server, ready["proof"].as_str());
     let mut client = Client::new(&server.socket());
