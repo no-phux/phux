@@ -227,6 +227,8 @@ pub fn Host.landed(mut h: Host, p: Pending) {
     h.tell(edge.Commit { done: p.done.clone(), ask: p.ask.clone(), at: p.at, after: h.m })
     h.withdraw_after(p.done)
     for what in p.done.happened { h.acts_on(what, p.ask) }
+    // That one goes on as it did, so nothing happened to it, but somebody is there for it again.
+    if p.ask is .RunResumed { block, .. } { h.says_who_is_away([block]) }
     for effect in p.done.effects { h.carry_out(effect, p.ask is .RunLost { .. }) }
     if h.has_programs() { h.tells_stops(); h.tells_released() }
 }
