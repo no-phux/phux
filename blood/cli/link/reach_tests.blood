@@ -8,7 +8,7 @@ test "a quick link to another computer asks once, and no more when the way break
         std.sys.close_quiet(move far)
         let l = once(move phux.line.way(std.os.into_raw(move near), 0)?, .On("box"))
         let asked: u32 = 0
-        let went = try l.twice({ l => asked += 1; try l.read_host() })
+        let went = try l.reads({ l => asked += 1; try l.read_host() })
         assert sent is .Ok(_) && !l.comes_back() && asked == 1 && went is .Err(_) && l.there() == " on 'box'"
         l.close()
     }
