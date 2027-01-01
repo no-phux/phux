@@ -138,7 +138,7 @@ fn it_says_beforehand_why_it_would_not_start() -> Tested {
         program.args(args).env(name, value);
         program.stdin(Stdio::null()).output()
     };
-    let nothing = ("PHUX_NOTHING", "");
+    let nothing = ("LANG", "C");
     assert!(check(&[], nothing)?.status.success());
     let refused = [
         (&["--quic", "127.0.0.1:0"][..], nothing, "[policy] mode"),

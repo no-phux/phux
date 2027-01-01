@@ -60,7 +60,7 @@ pub linear struct Upgrade {
     priv step: UpgradeStep = .Looks,
     priv program: str,
     /// The file as it was when it was looked at.
-    priv seen: Option<std.sys.Stat> = .None,
+    priv seen: Option<str> = .None,
     /// That very file, so that no other is started in its place. macOS starts no open file.
     priv image: Option<std.os.Fd> = .None,
     /// The next one gets a picture of each terminal, as it can't read the engines of this one.
@@ -153,7 +153,7 @@ pub fn Loop.upgrades(mut l: Loop, mut host: Host, files: Files, now: u64) needs 
     // Nobody would be heard while the programs beside the server can't be told to rest.
     if l.begins { if std.mem.take(mut host.upgrading.asked) is .Some(asked) {
         let program = host.program.clone()
-        let up = Upgrade { call: asked.call, may_end: asked.may_end, seen: seen(program), image: image_of(program), program: program.clone() }
+        let up = Upgrade { call: asked.call, may_end: asked.may_end, seen: built(program), image: image_of(program), program: program.clone() }
         // The next one would not start there, and everything that runs would be lost.
         if shared_folder(l.socket) is .Some(why) { return l.goes_on(mut host, move up, .Some(failed_as(.Refused, why)), now) }
         // Nobody is disconnected for what can't be.
@@ -318,7 +318,7 @@ priv fn Loop.becomes(mut l: Loop, mut host: Host, move up: Upgrade, now: u64) ne
 priv fn Loop.exec(l: Loop, up: Upgrade, memory: str) -> str needs { Io } {
     let .Some(file) = up.file else { return "its file is gone" }
     // Somebody may have written into the open one.
-    if seen(up.program) != up.seen || (if up.image is .Some(_) { seen(up.image_path()) != up.seen } else { false }) { return "another program was installed meanwhile" }
+    if built(up.program) != up.seen || (up.image is .Some(_) && built(up.image_path()) != up.seen) { return "another program was installed meanwhile" }
     let _ = std.sys.Fs.write_at(file, up.written, std.bytes.of_str(memory)) catch { why => return "$why" }
     let fd = file.borrow().raw_fd()
     let passed: Vec<i32> = [fd, l.doors.phux.borrow().raw_fd(), l.lock]

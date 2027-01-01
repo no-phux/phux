@@ -31,7 +31,7 @@ priv const COPIED_AT_ONCE: u64 = 256 * 1024 * 1024
 pub fn read_old_store(path: str, temp: str) -> Option<OldStore> needs { Io } fails { Unread } {
     let .Some(file) = seen_through(path) else { return .None }
     if file.kind != .File { return .None }
-    clear_old_copies(temp)
+    if std.os.current_euid() is .Some(me) { clear_old_copies(temp, me, std.time.wall_ns()) }
     let dir = "$temp/$OLD_COPY${random_name() catch { why => fail unread(why) }}"
     std.os.mkdir_bytes(std.bytes.of_str(dir), 0o700) catch { why => fail unread(io(dir, why)) }
     let got = try read_through(path, dir)
@@ -54,14 +54,15 @@ priv fn remove_copy(dir: str) needs { std.os.Libc } {
     std.os.rmdir_bytes(std.bytes.of_str(dir)) ?? {}
 }
 
-/// It holds what the store holds, and nobody else would take it away.
-priv fn clear_old_copies(temp: str) needs { std.os.Libc, std.sys.Clock } {
-    let now = std.time.wall_ns()
+/// It holds what the store holds, and nobody else would take it away. The folder may be everybody's, so only what has the
+/// user and the rights that one is made with is one.
+priv fn clear_old_copies(temp: str, me: u32, now: i64) needs { std.os.Libc } {
     for name in names_in(temp) ?? [] {
         let dir = "$temp/$name"
         if !name.starts_with(OLD_COPY) { continue }
-        let file = (look(dir) ?? .None) ?? { continue }
-        if file.kind == .Dir && now - file.modified.ns > LEFT_NS { remove_copy(dir) }
+        let is = std.os.lstat_bytes(std.bytes.of_str(dir)) ?? { continue }
+        let file = std.sys.stat_meta(is)
+        if file.kind == .Dir && std.sys.stat_uid(is) == me && file.mode & 0o7777 == 0o700 && now - file.modified.ns > LEFT_NS { remove_copy(dir) }
     }
 }
 

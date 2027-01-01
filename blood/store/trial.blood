@@ -44,7 +44,7 @@ pub fn try_alone(path: str, creator: wire.CreatorName) -> Trial needs { Io } fai
     let trial = Trial { path: trying(path)? }
     let done = try {
         copy_parts(path, trial.path)?
-        if !is_ours_last(trial.path, creator) { trial.kept = .Some(keep(trial.path, dir)?) }
+        if !is_ours_last(trial.path, creator) && had_a_server(trial.path) { trial.kept = .Some(keep(trial.path, dir)?) }
     }
     if done is .Err(why) { trial.failed(); fail why }
     trial
@@ -111,6 +111,14 @@ priv fn is_ours_last(path: str, creator: wire.CreatorName) -> bool needs { Sqlit
     }
     c.close()
     if same is .Ok(yes) { yes } else { false }
+}
+
+/// Each registers first. What none had yet was just begun, and a copy of it would only stand before those of what was lost.
+priv fn had_a_server(path: str) -> bool needs { Sqlite } {
+    let c = Conn.open(path, .ReadOnly) ?? { return true }
+    let found = try c.rows("SELECT 1 FROM creators LIMIT 1", [])
+    c.close()
+    if found is .Ok(rows) { !rows.is_empty() } else { true }
 }
 
 priv fn trying(path: str) -> str needs { std.sys.Random } fails { Error } { "${copies_dir(path)}/$TRYING${random_name()?}" }

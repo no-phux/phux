@@ -81,3 +81,16 @@ priv fn short_lives() -> Result<(), NotStarted> needs { Tty, std.sys.Clock } {
     }
     .Ok(())
 }
+
+test "it is the same where the system makes no thread, or can't close them all at once" {
+    provide { std.sys.Host, std.os.Libc, Sys } {
+        defer Sys.goes_without(0)
+        for what in [1i32, 2] {
+            Sys.goes_without(what)
+            let h = Helper.start(["/bin/sh", "-c", "echo $(ls /dev/fd) >&0; read line; exit 3"])?
+            let said = first_line(h.words)
+            std.test.assert_eq("open", said, "0 1 2 3\n")
+            ends((move h).close())
+        }
+    }
+}

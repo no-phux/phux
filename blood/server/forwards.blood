@@ -36,7 +36,9 @@ pub fn Host.forward(mut h: Host, i: u64, ask: Use) fails { edge.No } {
         "open" => {
             h.lets_forward()?
             let to = reach_in(json_args(ask)?)?
-            .Open(shown_to(to.text()), to.allowed(h.rules.now.forward.allow)?)
+            let shown = shown_to(to.text())
+            let dial = to.allowed(h.rules.now.forward.allow) catch { no => { h.logs_not_opened(h.clients[i].doer(), shown); fail no } }
+            .Open(shown, dial)
         },
         "read" => .Read(asked_in<NamedPort>(ask)?.id),
         "write" => { let (id, piece) = piece_in(ask.args)?; .Write(id, piece) },
@@ -88,6 +90,13 @@ pub linear struct Link {
     pub id: u64,
     pub client: u32,
     fd: std.os.Fd,
+    /// For the log: whose it is, and what it reaches or where it came in.
+    pub by: Doer,
+    pub to: str,
+    /// Of one that a listener took: the port at its other end.
+    pub peer_port: u16 = 0,
+    /// Why it is over.
+    pub why: str = "",
     /// The listener that took it.
     pub listener: Option<u64> = .None,
     reads: Vec<u32> = [],
@@ -109,7 +118,9 @@ pub linear struct Link {
     pub is_over: bool = false,
 }
 
-pub fn Link.new(id: u64, client: u32, move fd: std.os.Fd, now: u64, listener: Option<u64> = .None) -> Link { Link { id, client, fd, listener, is_held: listener is .Some(_), since: now } }
+pub fn Link.new(id: u64, by: Doer, to: str, move fd: std.os.Fd, now: u64, listener: Option<u64> = .None, peer_port: u16 = 0) -> Link { Link { id, client: by.client, by: by.clone(), to: to.clone(), peer_port, fd, listener, is_held: listener is .Some(_), since: now } }
+
+pub fn Link.never_waits(l: Link) needs { std.os.Libc } { std.os.set_nonblocking(l.fd) ?? {} }
 
 pub fn Link.carried(l: Link) -> (u64, u64) { (l.came, l.went) }
 
@@ -132,7 +143,7 @@ pub fn Link.step(mut l: Link, mut host: Host, now: u64) needs { std.os.Libc } {
     if l.is_over { return }
     l.takes_in(mut host, now)
     l.gives_out(mut host, now)
-    if !l.is_over && now >= l.ends_at() && l.sends.is_empty() { l.ends(mut host) }
+    if !l.is_over && now >= l.ends_at() && l.sends.is_empty() { l.ends(mut host, "idle") }
 }
 
 priv fn Link.takes_in(mut l: Link, mut host: Host, now: u64) needs { std.os.Libc } {
@@ -177,10 +188,11 @@ priv fn Link.gives_out(mut l: Link, mut host: Host, now: u64) needs { std.os.Lib
 /// Who asked last hears why it is over, and the others that it is.
 priv fn Link.fails(mut l: Link, mut host: Host, call: u32, why: str) {
     host.answered(call, .Err(misasked("connection ${l.id} ended: $why")))
-    l.ends(mut host)
+    l.ends(mut host, "error")
 }
 
-pub fn Link.ends(mut l: Link, mut host: Host) {
+pub fn Link.ends(mut l: Link, mut host: Host, why: str) {
+    if !l.is_over { l.why = why.clone() }
     l.is_over = true
     for call in std.mem.take(mut l.reads) { host.answered(call, .Err(not_open(l.id))) }
     for one in std.mem.take(mut l.sends) { host.answered(one.call, .Err(not_open(l.id))) }
@@ -202,7 +214,7 @@ pub fn Link.watch(mut l: Link, mut host: Host, mut poll: std.sys.Poller) needs {
     if wants is .Some(now) {
         let done = if l.watched is .Some(_) { try std.sys.Poll.modify_fd(mut poll, l.fd.borrow(), token, interest(now)) } else { try std.sys.Poll.register_fd(mut poll, l.fd.borrow(), token, interest(now)) }
         // Nobody would hear of its bytes.
-        if done.is_err() { l.ends(mut host) }
+        if done.is_err() { l.ends(mut host, "error") }
     } else { std.sys.Poll.deregister_fd(mut poll, l.fd.borrow()) ?? {} }
     l.watched = wants
 }
