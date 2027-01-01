@@ -30,7 +30,7 @@ Tried on 2027-01-01 with the server of this branch in Rust (`0.194.0`, a develop
 | --- | --- | --- | --- | --- | --- |
 | 1.x → Rust 2.0, first start (`came.rs`) | sessions, tabs, splits, names, folders; pairings, which both read in the same files | programs (they stay in the old server), tags, scrollback, panes elsewhere, documents, missions | `phux`, `status`: what came or why nothing did; a tile says that its program still runs there | works | `server::came`, `migrate/tests`, `line::old`, `tools/src/blood/upgrades.ts` |
 | 1.x beside 2.0 | both run. 2.0 listens two ports further on until 1.x is gone for three minutes; `phux --socket OLD` runs the old program (`own_program.rs`) | | `phux update` names what only 1.x has | works | `line::old`, `came`, `listeners/tests/beside.rs` |
-| 1.x → `phuxd`, without Rust 2.0 | the same as the first line | the same | the same | **nothing comes**: `phuxd` begins empty | nothing |
+| 1.x → `phuxd`, without Rust 2.0 | the same as the first line | the same | the same | **works**: the store that it makes is the one that Rust 2.0 makes, row by row, but for the note that it is `phuxd`'s | `server::came`, `old_rows_tests`, `old_tests` of `blood/store`; both published stores compared with Rust's by hand |
 | Rust 2.0 → `phuxd`, running | terminals with programs, screen and history, sizes, leases, what was typed; the store: sessions, tabs, splits, names, tags, grants, receipts. With port/agents and port/plugins also sessions of agents, answers, programs beside the server. Pairings and links are files that the edge reads | what a client was just copying or forwarding | `phux upgrade`, and its windows come back by themselves | **works once the four answers are there** (a counting program and its history went along), but see below | `server::takes_over` |
 | Rust 2.0 → `phuxd`, cold (reboot, service, crash) | the store; shells and what may begin again | programs | as after any restart | **works**: tried on a copy first, and a copy of before stays | `made_tests` and `trial_tests` of `blood/store`; five times there and back by hand |
 | `phuxd` → `phuxd`, running | as Rust 2.0 → `phuxd` | the same | the same. If the new one can't go on, the one that ran before does | **works** | `one_goes_back_to_the_one_that_ran_before` |
@@ -187,12 +187,13 @@ neither program changes.
 - If both fail: `phux server restore --from …before-phuxd-…` brings back the state of before. It says that what was
   done since is lost, and keeps the newer store beside it.
 
-### 4. 1.x → `phuxd`
+### 4. 1.x → `phuxd` (written: `came.blood`, `old_rows.blood`, `old_records.blood`, `blood/store/old.blood`)
 
 As `came.rs`, `old.rs` and `migrate/` do it: a copy of `org/v1.sqlite3` in a private folder is read, never the file
 itself, and its server is asked nothing. `came-along.json` is written before the store, as today, in the same format.
 This has to work before the switch, as nobody is made to go through Rust 2.0. No way back is needed: 1.x keeps all it
-has. Killed in between, the next start begins the same again. The names of makers that changed (`renamed.rs`) are put
+has. Killed in between, the next start begins the same again. All of it has 4 s, on a thread of its own: what takes longer is
+left, the server starts, and a person hears why nothing came. The names of makers that changed (`renamed.rs`) are put
 right at each start, in one change, but for runs that go on. Tests: the stores of published 1.x versions in `crates/phux/tests/server/old-stores`, `server::came`, and a real 1.x server beside.
 
 ### 5. Copies and restore

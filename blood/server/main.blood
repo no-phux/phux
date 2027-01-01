@@ -95,7 +95,7 @@ pub fn named_in(asked: Asked) -> str needs { std.sys.Env, std.sys.Process, std.s
 priv fn run(asked: Asked, signals: std.sys.SignalWatcher, files: Files) needs { Io, std.sys.Random } fails { Refused } {
     // Before there is anything that would be lost without it.
     let seed = std.enc.hex_str(std.sys.Random.bytes(32) ?? { fail Refused { why: "the system has no chance to give" } })
-    let begun = begins(asked)?
+    let begun = begins(asked, files)?
     say_line("info", "server: phux 2.0 (Ctrl-C to stop)")
     in_place(move begun, signals, asked, files, seed)?
     say_line("info", "server: shutting down cleanly")
@@ -121,17 +121,17 @@ pub fn Begun.close(move b: Begun) needs { Io } {
     address.leave()
 }
 
-priv fn begins(asked: Asked) -> Begun needs { Io, std.sys.Random } fails { Refused } {
+priv fn begins(asked: Asked, files: Files) -> Begun needs { Io, std.sys.Random } fails { Refused } {
     if asked.resume is .Some(fd) { return goes_on(fd, asked)? }
     if place.guard.in_use_at(place.state_dir()) is .Some(root) { fail Refused { why: "$root is the phux that you use, and this server is in no release: name another with PHUX_PROFILE=dev" } }
     let address = Address.claim(named_in(asked))?
-    match try begins_cold(address, asked) { .Ok((edge, kept, host, door)) => Begun { address, door, kept, host, edge }, .Err(no) => { address.leave(); fail no } }
+    match try begins_cold(address, asked, files) { .Ok((edge, kept, host, door)) => Begun { address, door, kept, host, edge }, .Err(no) => { address.leave(); fail no } }
 }
 
-priv fn begins_cold(address: Address, asked: Asked) -> (Vec<str>, store.Store, Host, std.os.Fd) needs { Io, std.sys.Random } fails { Refused } {
+priv fn begins_cold(address: Address, asked: Asked, files: Files) -> (Vec<str>, store.Store, Host, std.os.Fd) needs { Io, std.sys.Random } fails { Refused } {
     let rules = Rules.first(config.config_path(), .None)?
     let edge = edge_beside(own_program(), address.path, asked, phux_beside(installed(started_as())))?
-    let (kept, host) = open(address.path)?
+    let (kept, host) = open(address.path, brings(store_at(address.path)?, files))?
     host.rules = rules
     for path in others_beside(store_at(address.path) ?? "") { host.notes.push("another server could not use the store once, and what was done in it is in $path") }
     let ready = try { host.registers(mut kept)?; address.listen()? }
@@ -150,6 +150,7 @@ priv fn in_place(move begun: Begun, signals: std.sys.SignalWatcher, asked: Asked
         host.may_have_keys = is_there_a_key(host.key_files)
     }
     host.socket = address.path.clone()
+    host.came = came_to(place.store(address.path))
     host.program = installed(started_as())
     host.began_as = seen(own_program())
     host.phux = phux_beside(host.program)

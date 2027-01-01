@@ -50,6 +50,8 @@ pub enum Later {
     NotTakenBack { block: wire.BlockKey, run: wire.RunId, generation: wire.CreatorGeneration },
     /// To run it again, as it ran when an earlier server ended.
     Again(wire.BlockKey),
+    /// What it is that waits there is said again. It is not begun.
+    NamesAgain(wire.BlockKey),
     /// The edge said who is paired, or could not.
     Decides(Option<Everybody>, Decides),
     /// The same for a run that its program, which was started for it, may have taken back.
@@ -153,8 +155,9 @@ pub fn Host.go_on(mut h: Host) {
             .Asks(client, ask) => h.ask(client, ask),
             .NotTakenBack { block, run, generation } => h.not_taken_back(block, run, generation),
             .Decides(all, what) => h.knowing(all, what),
-            .Again(block) => h.review_for_itself(block),
-            .AgainIfOver(block, run) => if h.run_is_over(block, run) { h.review_for_itself(block) },
+            .Again(block) => h.review_for_itself(block, true),
+            .NamesAgain(block) => h.review_for_itself(block, false),
+            .AgainIfOver(block, run) => if h.run_is_over(block, run) { h.review_for_itself(block, true) },
         }
     }
 }

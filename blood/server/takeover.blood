@@ -96,10 +96,10 @@ priv fn asked_of_parent() -> Option<Asked> needs { std.sys.Fs, std.sys.Process, 
 
 /// The store of this socket's server and the host in it, at a start with nothing that runs. If another program had it
 /// last, all is tried on a copy first, and a copy is kept.
-pub fn open(socket: str) -> (store.Store, Host) needs { Io, std.sys.Random } fails { Refused } {
+pub fn open(socket: str, seed: Option<store.Seed> = .None) -> (store.Store, Host) needs { Io, std.sys.Random } fails { Refused } {
     let path = store_at(socket)?
     let name = own_name()?
-    if !store.is_from_another(path, name) { return open_at(path, .None)? }
+    if !store.is_from_another(path, name) { return open_at(path, .None, "", seed)? }
     let lock = store.Lock.take(path) catch { why => fail refused(why.text()) }
     let trial = match try store.try_alone(path, name) { .Ok(t) => t, .Err(why) => { lock.release(); fail refused(why.text()) } }
     let tried = try {
