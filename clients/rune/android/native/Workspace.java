@@ -337,6 +337,8 @@ final class Workspace extends ContextWrapper {
     private void key(int key) { surface.postEvent(KEY, number(key)); }
 
     private final class Editor extends View {
+        /** What the keyboard app has not settled yet. */
+        private String composing = "";
         Editor() {
             super(Workspace.this);
             setFocusableInTouchMode(true);
@@ -347,8 +349,8 @@ final class Workspace extends ContextWrapper {
             info.inputType = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS;
             info.imeOptions = EditorInfo.IME_ACTION_NONE | EditorInfo.IME_FLAG_NO_EXTRACT_UI
                     | EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING;
+            composing = "";
             return new BaseInputConnection(this, false) {
-                private String composing = "";
                 @Override public boolean commitText(CharSequence text, int cursor) {
                     composing = "";
                     if ("\n".contentEquals(text)) { key(13); return true; }
@@ -366,6 +368,11 @@ final class Workspace extends ContextWrapper {
                     return after == 0;
                 }
             };
+        }
+        /** Gboard sees a key first, and keeps an Escape now and then. It is the keyboard's only while that composes. */
+        @Override public boolean onKeyPreIme(int code, KeyEvent event) {
+            if (code != KeyEvent.KEYCODE_ESCAPE || !composing.isEmpty()) return super.onKeyPreIme(code, event);
+            return event.getAction() != KeyEvent.ACTION_DOWN || onKeyDown(code, event);
         }
         @Override public boolean onKeyDown(int code, KeyEvent event) {
             int named = namedKey(code);
