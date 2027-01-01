@@ -135,6 +135,7 @@ judges = [
   "service::server_ensure::descriptors::the_spawned_daemon_does_not_hold_the_callers_descriptors",
   "service::server_ensure::json_contract_reports_cold_owner_then_exact_socket_reuse",
   "service::server_ensure::own_log::a_broken_config_is_named_without_what_it_holds",
+  "service::server_ensure::own_log::a_log_that_grew_too_long_is_put_away",
   "service::server_ensure::own_log::each_line_has_its_time_and_level",
   "service::server_ensure::own_log::each_line_is_json_for_who_wants_it",
   "service::server_ensure::own_log::off_is_off_but_for_why_it_does_not_start",
