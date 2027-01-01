@@ -49,7 +49,12 @@ test("an item without pub or priv is found, whatever stands before it", () => {
 });
 
 test("a stat has to say whether it means the link or what that leads to", () => {
-  const source = ["Fs.stat(path)", "Fs.lstat(path)", "Fs.stat_follow_os(path)", "x.Fs.stat(p)?.len"];
+  const source = [
+    "Fs.stat(path)",
+    "Fs.lstat(path)",
+    "Fs.stat_follow_os(path)",
+    "x.Fs.stat(p)?.len",
+  ];
   const found = looksAtLinks(FILE, source.join("\n"));
   expect(found.map(({ line }) => line)).toEqual([1, 4]);
 });
