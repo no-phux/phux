@@ -4,7 +4,7 @@
 namespace phuxd
 
 /// The phux that this is part of. A command compares it with its own.
-pub const VERSION: str = "2.0.0" // x-release-please-version
+pub const VERSION: str = "2.0.1" // x-release-please-version
 
 priv const MIN_CHUNK: u32 = 1024
 priv const MAX_CHUNK: u32 = 262144
@@ -141,6 +141,8 @@ pub struct Host {
     pub reads: Vec<(u32, Piece)> = [],
     /// What the signed log does not have yet, and whether an administrator wants each read in it.
     pub log: LogBook = LogBook.new(),
+    /// Who asked how many are missing before any writer said something.
+    pub log_asks: Vec<(u32, Use)> = [],
     pub has_full_log: bool = false,
     pub lookups: Lookups = Lookups {},
     /// What is asked of ports, and why whoever manages this computer forbids that, if so.

@@ -65,9 +65,10 @@ pub fn read_rules(path: str) -> config.Config needs { std.sys.Fs } fails { Refus
 }
 
 /// The file, when it has to be read again. One reading is under way at most, and what is asked from now on waits for
-/// the next: this one may have seen what was there before.
+/// the next: this one may have seen what was there before. The first waits until the plugins are in place, as what was
+/// changed may be about them.
 pub fn Host.rereads_now(mut h: Host) -> Option<str> {
-    if !h.rereads || h.read_for is .Some(_) { return .None }
+    if !h.rereads || h.read_for is .Some(_) || !h.starts.was_told { return .None }
     h.rereads = false
     h.read_for = .Some(std.mem.take(mut h.reloads))
     h.starts.tells.push(.Asked)

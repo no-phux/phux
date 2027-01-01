@@ -1,0 +1,246 @@
+/// `phux share`: a folder that is a block of `phux.share`, and its files. `blood/share` says what such a block is asked.
+namespace phux.shares
+
+/// Share a folder or one file, and work with the files in it
+///
+/// A share is a block like any other: whoever may see it may read the files, and whoever may type into it may write them.
+/// `phux kill SHARE` ends it and every link to it; the folder on disk stays as it is. SHARE is its name, its number (`@7`)
+/// or `COMPUTER/NAME`. Paths are those in the share.
+@derive(phux.Family)
+@phux.Family(name: "share", heading: "Machines", order: 98, json: true,
+    examples: "phux share create ~/notes\nphux share write notes plan.md < plan.md\nphux share link notes --ttl 1h",
+    after: "See also: `phux cp` copies one file between computers, and `phux upload` and `phux download` move one to or from a server.")
+pub enum Share { Create(Create), Ls(Ls), Read(Read), Write(Write), Edit(Edit), Grep(Grep), Mv(Mv), Rm(Rm), Restore(Restore), Changes(Changes), Link(ToLink) }
+
+/// Share a folder, or one file
+///
+/// A folder that is not there is made. It goes to a session `shares`, so nobody gets it with a session they may already
+/// see. `.git`, `.env`, `node_modules`, `.venv` and `target` are never shared.
+@derive(phux.Verb)
+@phux.Verb(name: "create")
+pub struct Create {
+    /// The folder or the file. Not `/`, your home itself, or anything in `.git`.
+    @phux.Verb(complete: "files")
+    pub path: str,
+    /// What to call it. Without it, the name of the folder or the file.
+    @phux.Verb(flag: "--name")
+    pub name: Option<str>,
+    /// A name to leave out wherever it is in the folder. May be repeated.
+    @phux.Verb(flag: "--leave-out", value: "NAME")
+    pub leave_out: Vec<str>,
+    /// Show it beside this block instead. Whoever may see this session can then read the files.
+    @phux.Verb(flag: "--here")
+    pub here: bool,
+}
+
+/// List a folder of a share
+@derive(phux.Verb)
+@phux.Verb(name: "ls", tool: "reads", schema: r#"{"properties":{"socket":{"description":null}}}"#,
+    says: "List one folder of a share, or its top without prefix.")
+pub struct Ls {
+    /// The share.
+    @phux.Verb(complete: "targets", tool: "name")
+    pub name: str,
+    /// A folder in it.
+    @phux.Verb(tool: "prefix")
+    pub path: Option<str>,
+}
+
+/// Print a file
+///
+/// All of it, or a part by bytes or by lines. With `--json` a part is at most 64 KiB unless it is asked for by lines, and
+/// says where the next begins.
+@derive(phux.Verb)
+@phux.Verb(name: "read", tool: "reads", schema: r#"{"properties":{"socket":{"description":null}}}"#,
+    says: "Read one file of a share, or a part by offset and max_bytes or by line and max_lines, not both. Gives text, or data_base64 when it is none, and the version of the file. truncated and next_offset or next_line say that there is more.")
+pub struct Read {
+    /// The share.
+    @phux.Verb(complete: "targets", tool: "name")
+    pub name: str,
+    /// The file.
+    @phux.Verb(tool: "path")
+    pub path: str,
+    /// The first byte, from 0.
+    @phux.Verb(flag: "--offset", conflicts: "--line, --max-lines", tool: "offset")
+    pub offset: Option<u64>,
+    /// The most bytes.
+    @phux.Verb(flag: "--max-bytes", conflicts: "--line, --max-lines", tool: "max_bytes", schema: r#"{"minimum":1,"maximum":65536}"#)
+    pub max_bytes: Option<u64>,
+    /// The first line, from 1.
+    @phux.Verb(flag: "--line", tool: "line")
+    pub line: Option<u64>,
+    /// The most lines.
+    @phux.Verb(flag: "--max-lines", tool: "max_lines")
+    pub max_lines: Option<u64>,
+}
+
+/// Write a file from stdin or another file
+@derive(phux.Verb)
+@phux.Verb(name: "write", tool: "acts", schema: r#"{"properties":{"socket":{"description":null}},"anyOf":[{"required":["base"]},{"properties":{"if_absent":{"const":true}},"required":["if_absent"]}]}"#,
+    says: "Write text into one file of a share. Give if_absent for a new file, or base with the version that you read: when somebody changed the file since, nothing is written and the refusal has cause_code version_differs.")
+pub struct Write {
+    /// The share.
+    @phux.Verb(complete: "targets", tool: "name")
+    pub name: str,
+    /// The file. Its folder is made when it is not there.
+    @phux.Verb(tool: "path")
+    pub path: str,
+    /// Read this file instead of stdin.
+    @phux.Verb(flag: "--from", value: "FILE", complete: "files")
+    pub from: Option<str>,
+    /// Write this instead of stdin.
+    @phux.Verb(flag: "--text", conflicts: "--from", tool: "text", schema: r#"{"required":true}"#, says: "What to write.")
+    pub text: Option<str>,
+    /// Only if there is no such file yet.
+    @phux.Verb(flag: "--if-absent", conflicts: "--base", tool: "if_absent")
+    pub if_absent: bool,
+    @phux.Verb(with: true)
+    pub base: Seen,
+    /// Make it safe to repeat: the same key gets the first answer again.
+    @phux.Verb(flag: "--idempotency-key", tool: "idempotency_key")
+    pub idempotency_key: Option<str>,
+}
+
+/// Replace text that is in a file once
+@derive(phux.Verb)
+@phux.Verb(name: "edit", tool: "acts", schema: r#"{"properties":{"socket":{"description":null}}}"#,
+    says: "Replace old with new in one file of a share. old has to be there exactly once. With base, nothing is done when the file is another version.")
+pub struct Edit {
+    /// The share.
+    @phux.Verb(complete: "targets", tool: "name")
+    pub name: str,
+    /// The file.
+    @phux.Verb(tool: "path")
+    pub path: str,
+    /// The text.
+    @phux.Verb(flag: "--old", tool: "old")
+    pub old: str,
+    /// What takes its place.
+    @phux.Verb(flag: "--new", tool: "new")
+    pub new: str,
+    @phux.Verb(with: true)
+    pub base: Seen,
+}
+
+/// Search the files
+@derive(phux.Verb)
+@phux.Verb(name: "grep", tool: "reads", schema: r#"{"properties":{"socket":{"description":null}}}"#,
+    says: "Search a share for a regex, or one file or folder of it. more says that not everything was searched.")
+pub struct Grep {
+    /// The share.
+    @phux.Verb(complete: "targets", tool: "name")
+    pub name: str,
+    /// A regular expression.
+    @phux.Verb(tool: "pattern")
+    pub pattern: str,
+    /// A folder or a file to search in.
+    @phux.Verb(tool: "path")
+    pub path: Option<str>,
+    /// It is plain text.
+    @phux.Verb(flag: "--fixed", tool: "fixed")
+    pub fixed: bool,
+    /// Lines to show before and after each match.
+    @phux.Verb(flag: "--context", default: "0", tool: "context")
+    pub context: u32,
+}
+
+/// Move a file to a name that is free
+@derive(phux.Verb)
+@phux.Verb(name: "mv")
+pub struct Mv {
+    /// The share.
+    @phux.Verb(complete: "targets")
+    pub name: str,
+    /// The file.
+    pub from: str,
+    /// Its new path.
+    pub to: str,
+    @phux.Verb(with: true)
+    pub base: Seen,
+}
+
+/// Remove a file
+///
+/// It stays in `.phux-share/trash` of the folder for 7 days.
+@derive(phux.Verb)
+@phux.Verb(name: "rm", tool: "acts", schema: r#"{"properties":{"socket":{"description":null}}}"#,
+    says: "Move one file of a share to its trash, where it is for 7 days. phux share restore puts it back.")
+pub struct Rm {
+    /// The share.
+    @phux.Verb(complete: "targets", tool: "name")
+    pub name: str,
+    /// The file.
+    @phux.Verb(tool: "path")
+    pub path: str,
+    @phux.Verb(with: true)
+    pub base: Seen,
+}
+
+/// Put back a file that was removed
+@derive(phux.Verb)
+@phux.Verb(name: "restore")
+pub struct Restore {
+    /// The share.
+    @phux.Verb(complete: "targets")
+    pub name: str,
+    /// The file.
+    pub path: str,
+}
+
+/// Say what changed, also by other programs
+@derive(phux.Verb)
+@phux.Verb(name: "changes", tool: "reads", schema: r#"{"properties":{"socket":{"description":null}}}"#,
+    says: "Say what changed in a share after since_seq, also by other programs. Give next of the answer as since_seq the next time. missed says that older changes are gone: read the files again.")
+pub struct Changes {
+    /// The share.
+    @phux.Verb(complete: "targets", tool: "name")
+    pub name: str,
+    /// Only those after this one: `next` of the last answer.
+    @phux.Verb(flag: "--after", default: "0", tool: "since_seq")
+    pub after: u64,
+    /// How long to wait when there is none, at most 1m.
+    @phux.Verb(flag: "--wait", value: "DURATION", default: "0")
+    pub wait: Waits,
+}
+
+/// Print a link that shows a share, another block or a session in a browser
+///
+/// Whoever has it sees that and nothing else, and can't type or write. It ends by itself, or with `phux pair revoke ID`.
+/// The server has to listen for browsers (`[policy] mode = "paired"`). The link is a secret.
+@derive(phux.Verb)
+@phux.Verb(name: "link")
+pub struct ToLink {
+    /// The share, another block, or the name of a session.
+    @phux.Verb(complete: "targets")
+    pub name: str,
+    /// How long it lasts, at most 1d.
+    @phux.Verb(flag: "--ttl", value: "DURATION", default: "1h")
+    pub ttl: Lasts,
+    /// The `HOST:PORT` or `wss://` address that browsers reach, instead of the server's own.
+    @phux.Verb(flag: "--host", value: "HOST:PORT")
+    pub host: Option<str>,
+}
+
+/// The file has to be as it was read, or nothing is done.
+@derive(phux.Verb)
+pub struct Seen {
+    /// Only if the file still has this version, as `read --json` and the last change said it.
+    @phux.Verb(flag: "--base", value: "VERSION", tool: "base")
+    pub base: Option<str>,
+}
+
+pub fn run(c: Share, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    match c {
+        .Create(one) => create(one, mut out)?,
+        .Link(one) => link(one, mut out)?,
+        .Ls(one) => ls(one, mut out)?,
+        .Read(one) => read(one, mut out)?,
+        .Grep(one) => grep(one, mut out)?,
+        .Changes(one) => changes(one, mut out)?,
+        .Write(one) => write(one, mut out)?,
+        .Edit(one) => edit(one, mut out)?,
+        .Mv(one) => mv(one, mut out)?,
+        .Rm(one) => rm(one, mut out)?,
+        .Restore(one) => restore(one, mut out)?,
+    }
+}

@@ -1,0 +1,34 @@
+# Commands that come while the server is held still wait for their own pane, in order, whatever has the keyboard later.
+focus
+size 1000 640
+wait $
+type old=old; echo left-$((1+1))
+key enter
+wait left-2
+sh phux status --json | sed -n 's/^ *"pid": *\([0-9]*\).*/\1/p' > "$HOME/pid"; printf '#!/bin/sh\nread -r p < "$HOME/pid"; kill -STOP $p; (sleep 0.7; kill -CONT $p) >/dev/null 2>&1 &\n' > "$HOME/hold"; chmod 755 "$HOME/hold"
+wait ended 0
+run split-right
+type echo right-$((2+3))
+key enter
+wait right-5
+# The person goes to the left pane before the close after Undo can be done. It is still for the right one.
+sh "$HOME/hold"
+wait ended 0
+run close-pane
+run undo
+run close-pane
+click 400 400
+type echo "[$old]a$((1+1))"
+key enter
+wait [old]a2
+gone right-5
+wait Closed
+# A split, and a close of the new pane, which is not there when either is given.
+sh "$HOME/hold"
+wait ended 0
+run split-down
+run close-pane
+type echo "[$old]b$((1+1))"
+key enter
+wait [old]b2
+gone not done

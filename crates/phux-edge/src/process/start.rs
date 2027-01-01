@@ -185,7 +185,12 @@ fn one(need: &str, mut words: impl Iterator<Item = OsString>) -> Result<OsString
 fn does<E: Display>(what: impl Future<Output = Result<(), E>>) -> ExitCode {
     let done = runtime()
         .map_err(|why| why.to_string())
-        .and_then(|runtime| runtime.block_on(what).map_err(|why| why.to_string()));
+        .and_then(|runtime| {
+            let done = runtime.block_on(what).map_err(|why| why.to_string());
+            // A name that is still looked up would hold it here.
+            runtime.shutdown_background();
+            done
+        });
     match done {
         Ok(()) => ExitCode::SUCCESS,
         Err(why) => {
@@ -255,6 +260,29 @@ fn runtime() -> io::Result<tokio::runtime::Runtime> {
         .build()
 }
 
+/// The socket that whoever started this left as its standard input, which nothing
+/// that this process starts has.
+///
+/// # Errors
+///
+/// It is none, in words for a person.
+pub fn near() -> Result<std::os::unix::net::UnixStream, String> {
+    sockets(words_alone).map(Into::into)
+}
+
+/// What the environment has as `name`. It isn't there any more for what this
+/// process starts, as ssh and what ssh is told to run.
+///
+/// Only for the beginning of a program, before it has a second thread.
+#[expect(unsafe_code, reason = "no other thread reads the environment yet")]
+#[must_use]
+pub fn out_of_environment(name: &str) -> Option<String> {
+    let value = std::env::var(name).ok();
+    // SAFETY: this process has one thread.
+    unsafe { std::env::remove_var(name) };
+    value.filter(|value| !value.is_empty())
+}
+
 /// To whoever started this, as there is no log.
 fn complain(why: &str) {
     drop(writeln!(io::stderr(), "{why}"));
@@ -297,7 +325,7 @@ fn taken(fd: impl AsFd) -> io::Result<OwnedFd> {
 
 /// Other programs of this user can't look into this one from now on, and it
 /// leaves no memory behind when it falls.
-fn hide() {
+pub fn hide() {
     #[cfg(target_os = "linux")]
     {
         use rustix::process::{DumpableBehavior, set_dumpable_behavior};

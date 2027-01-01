@@ -64,6 +64,10 @@ priv fn host_methods() -> Vec<wire.MethodSpec> {
     ]
 }
 
+/// So many wait at once for the first word of whoever writes the log, and so long.
+priv const MOST_UNLOGGED: u64 = 64
+priv const WRITER_TRIES_NS: u64 = 3_000_000_000
+
 /// Whether it waits for what may never come. A server that ends owes no answer to it, nor to what is about a
 /// connection that ends with it.
 pub fn waits_for_news(method: str) -> bool { ["host.clipboard_next", "host.ssh_next"].any({ one => one == method }) || method.starts_with(FORWARDS) }
@@ -76,7 +80,7 @@ pub fn Host.host_method(mut h: Host, i: u64, ask: Use) fails { edge.No } {
         // It never keeps the computer awake.
         "host.awake" => h.how_awake(i, ask),
         "host.keep_awake" => h.keep_awake(i, ask)?,
-        "host.audit" => h.say_json(i, ask, "{\"failures\":${h.log.failures()}}"),
+        "host.audit" => h.says_unlogged(i, ask),
         "host.listeners" => h.asks_edge(i, ask, .Listeners)?,
         "host.computers" => h.asks_edge(i, ask, .Computers)?,
         "host.reload" => h.reload(i, ask)?,
@@ -180,6 +184,20 @@ pub fn Host.edge_is_silent(mut h: Host, number: u32, ask: EdgeAsk) {
 }
 
 pub fn misasked(why: str) -> edge.No { edge.No.new(.InvalidCommand, "refused", why) }
+
+/// Another writer than the first has to say nothing: the last one ended, which is an answer.
+priv fn Host.says_unlogged(mut h: Host, i: u64, ask: Use) {
+    if !h.log.is_unsure() || h.log_asks.len() >= MOST_UNLOGGED { return h.say_json(i, ask, h.unlogged()) }
+    h.log_asks.push((h.clients[i].id, ask.clone()))
+    h.timer(WRITER_TRIES_NS, .Logged)
+}
+
+priv fn Host.unlogged(h: Host) -> str { "{\"failures\":${h.log.failures()}}" }
+
+/// The writer has said something, or takes too long.
+pub fn Host.knows_unlogged(mut h: Host) {
+    for (client, ask) in std.mem.take(mut h.log_asks) { if h.at(client) is .Some(i) { h.say_json(i, ask, h.unlogged()) } }
+}
 
 pub fn Host.say_json(mut h: Host, i: u64, ask: Use, json: str) {
     h.say(h.clients[i].id, server.BlockResult { request_id: ask.request_id, result: json_of(json), operation: ask.operation })

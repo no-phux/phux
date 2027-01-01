@@ -85,6 +85,26 @@ test "a hello is what the server expects" {
     }
 }
 
+test "a client that comes back names the connection it had, and hears how much came on it" {
+    let out = std.bytes.Bytes.new()
+    hello(mut out, "ui", .Acts)
+    assert bphux.field(out.view_of()[5..], 16) is .None
+    out.clear()
+    hello(mut out, "ui", .Acts, [7; 16])
+    assert bphux.field(out.view_of()[5..], 16) == .Some([7; 16])
+    let l = Link.looking()
+    l.before.keys = 5
+    let ok = std.bytes.Bytes.new()
+    bphux.put_field(mut ok, 10, [8; 16])
+    bphux.put_field(mut ok, 11, bphux.be(3, 8))
+    l.goes_on(ok)
+    assert l.before.name == [8u8; 16] && l.before.keys == 0 && l.missing() == 2 && l.missing() == 0
+    // An older server.
+    l.before.keys = 5
+    l.goes_on(b"")
+    assert l.before.name.is_empty() && l.missing() == 0
+}
+
 test "only a client that can open pages says so" {
     for who in [Person.Looks, Person.Acts, Person.OpensPages] {
         let out = std.bytes.Bytes.new()

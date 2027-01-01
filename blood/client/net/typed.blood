@@ -1,6 +1,6 @@
 /// Keys that a broken link may have lost. A key gets no answer, so after typing the server is sent a
 /// probe: its answer says that everything before it came. When the link breaks with keys nobody
-/// vouched for, that is said once and nothing is sent again: by then the person looks at another
+/// vouched for, the next greeting says how many came. That is said once and nothing is sent again: by then the person looks at another
 /// screen.
 namespace bphux.net
 
@@ -23,8 +23,9 @@ pub struct Typing {
     /// When that probe left, and when the server last sent anything.
     pub asked_ns: u64 = 0,
     pub heard_ns: u64 = 0,
-    /// A connection broke with keys nobody vouched for.
+    /// A connection broke with keys nobody vouched for, after so many were sent.
     pub broken: bool = false,
+    pub before: u64 = 0,
     /// Typed while there was no server to take it.
     pub unsent: u64 = 0,
     /// What is to be said once the session is on screen.
@@ -86,7 +87,7 @@ pub fn Typing.wake(t: Typing, now_ns: u64) -> Option<u64> {
 pub fn Typing.lost(mut t: Typing) {
     if t.sent > t.sure {
         // Two in a row: the second never got as far as a name.
-        if t.broken || !t.greeted { t.unsent += t.sent - t.sure } else { t.broken = true }
+        if t.broken || !t.greeted { t.unsent += t.sent - t.sure } else { t.broken = true; t.before = t.sent }
     }
     t.anew()
 }
@@ -105,9 +106,10 @@ pub fn Typing.anew(mut t: Typing) {
     t.probe = .None
 }
 
-/// The server's greeting.
-pub fn Typing.greets(mut t: Typing) {
+/// The server's greeting. `came` is how many keys it had from the connection before, if it says so.
+pub fn Typing.greets(mut t: Typing, came: Option<u64> = .None) {
     t.greeted = true
+    if t.broken && came is .Some(n) { t.broken = false; if n < t.before { t.unsent += t.before - n } }
     let missing = std.mem.take(mut t.unsent)
     if std.mem.take(mut t.broken) { t.said = MAY_BE_LOST } else if missing > 0 { t.said = ARE_LOST }
 }

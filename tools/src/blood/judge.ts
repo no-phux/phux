@@ -2,7 +2,7 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Failure } from "../lib/command.ts";
+import { Failure, UsageError } from "../lib/command.ts";
 import { repoPath, ROOT } from "../lib/repo.ts";
 import { str, strings, table } from "../lib/value.ts";
 import { filterset, runTests } from "./suites.ts";
@@ -33,6 +33,24 @@ export function hasBrowser(env: Readonly<Record<string, string | undefined>>): b
   if (!is("CHROME") && is("CI"))
     throw new Failure(`name a browser with CHROME: in CI those in ${BROWSER_LIST} have to run`);
   return is("CHROME");
+}
+
+/** One of several parts of a run, side by side on other computers. */
+export interface Shard {
+  readonly at: number;
+  readonly of: number;
+}
+
+/** `2/3` is the second of three. */
+export function parseShard(text: string): Shard {
+  const [, at = 0, of = 0] = (/^(\d{1,2})\/(\d{1,2})$/.exec(text) ?? []).map(Number);
+  if (at < 1 || at > of) throw new UsageError(`--shard is M/N, and not ${text}`);
+  return { at, of };
+}
+
+/** What of TESTS is for SHARD. Every test is in just one of them, so each answers for all of its own. */
+export function shareOf(tests: readonly string[], shard: Shard | undefined): readonly string[] {
+  return shard === undefined ? tests : tests.filter((_, n) => n % shard.of === shard.at - 1);
 }
 
 /** A server that is none: whatever passes with it says nothing about a server. */
@@ -80,13 +98,26 @@ export function askedOfRust(starts: string): string {
 /** So much longer the store takes for each change with `--late`: whoever counts on a quick disk is found. */
 const LATE_MS = "300";
 
+/** An archive has the tests of other packages too. */
+const OURS = "package(phux) & kind(test)";
+
+export interface How {
+  readonly late?: boolean;
+  /** Of the listed ones alone. */
+  readonly shard?: Shard | undefined;
+}
+
 /** Run the tests that `what` selects against `server`. Listed ones that fail are an error. */
-export async function judge(server: string, what: string, late = false): Promise<number> {
+export async function judge(
+  server: string,
+  what: string,
+  { late = false, shard }: How = {},
+): Promise<number> {
   if (!existsSync(server)) throw new Failure(`there is no ${server}`);
   const browser = hasBrowser(process.env);
-  const listed = readJudges(browser);
+  const listed = shareOf(readJudges(browser), shard);
   if (what === "listed" && listed.length === 0) throw new Failure(`${LIST} names no test`);
-  const filter = what === "listed" ? filterset(listed) : `kind(test) & (${what})`;
+  const filter = `${OURS} & (${what === "listed" ? filterset(listed) : what})`;
   if (!browser) console.log(`left out: ${named(BROWSER_LIST).length} that need a browser`);
   forget();
   const folder = mkdtempSync(join(tmpdir(), "phux-judge-"));
@@ -103,9 +134,13 @@ export async function judge(server: string, what: string, late = false): Promise
     const fresh = [...all].flatMap(([test, ok]) => (ok && !listed.includes(test) ? [test] : []));
     const idle = new Set<string>();
     if (fresh.length > 0) {
-      const same = await runTests(["--tests"], ["--profile", "judge", "-E", filterset(fresh)], {
-        PHUX_TEST_SERVER: nothing(),
-      });
+      const same = await runTests(
+        ["--tests"],
+        ["--profile", "judge", "-E", `${OURS} & (${filterset(fresh)})`],
+        {
+          PHUX_TEST_SERVER: nothing(),
+        },
+      );
       for (const [test, ok] of same) if (ok) idle.add(test);
     }
     // With a filter of one's own, a listed test that was not selected is no failure.
@@ -137,6 +172,18 @@ export function readCliList(): CliList {
   };
 }
 
+/**
+ * The tests that may fail here. Where there is a browser there is a screen too, and what needs no more than those
+ * has to pass.
+ */
+export function excused(
+  fails: ReadonlyMap<string, string>,
+  browser: boolean,
+): ReadonlyMap<string, string> {
+  const isThere = (cause: string): boolean => /^here: needs a (browser|screen)\b/.test(cause);
+  return new Map([...fails].filter(([, cause]) => !(browser && isThere(cause))));
+}
+
 /** What to say, and the exit status: every test has to pass but those that the list names. */
 export function cliVerdict(
   fails: ReadonlyMap<string, string>,
@@ -164,18 +211,20 @@ function edge(): string {
 }
 
 /** Run the tests that `filter` selects with `cli` wherever they run `phux`, and the Rust server. */
-export async function judgeCli(cli: string, filter: string): Promise<number> {
+export async function judgeCli(cli: string, filter: string, shard?: Shard): Promise<number> {
   const beside = edge();
   for (const one of [cli, beside]) if (!existsSync(one)) throw new Failure(`there is no ${one}`);
   const { rust, fails } = readCliList();
+  const may = excused(fails, hasBrowser(process.env));
+  const part = shard === undefined ? [] : ["--partition", `slice:${shard.at}/${shard.of}`];
   forget();
   try {
     const all = await runTests(
       ["--tests"],
-      ["--profile", "judge", "-E", `kind(test) & (${filter})`],
+      ["--profile", "judge", ...part, "-E", `${OURS} & (${filter})`],
       { PHUX_TEST_CLI: cli, PHUX_TEST_EDGE: beside, PHUX_TEST_CLI_LACKS: rust.join(",") },
     );
-    const { lines, code } = cliVerdict(fails, all);
+    const { lines, code } = cliVerdict(may, all);
     console.log(lines.join("\n"));
     return code;
   } finally {

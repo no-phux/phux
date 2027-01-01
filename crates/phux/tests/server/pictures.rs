@@ -140,11 +140,13 @@ fn a_large_picture_holds_up_no_key_elsewhere() -> Tested {
     let shown = client.open_view(pictures, None);
     client.until("the picture", |client| client.views[&shown].cuts == 1);
     let typed = client.open_view(typed, Some((80, 24)));
+    // So much went while the other was drawn.
+    let before = client.views[&shown].bytes.len();
     client.type_in(typed, "hello\n");
     // It reads nothing until the answer is on its way, however long that takes.
     other.shows(echo, "hello");
     client.shows(typed, "hello");
-    let had = client.views[&shown].bytes.len();
+    let had = client.views[&shown].bytes.len() - before;
     assert!(had < 2_000_000, "{had} bytes came before the key");
     client.until("the rest of the picture", |client| {
         client.views[&shown].bytes.len() > 4_000_000

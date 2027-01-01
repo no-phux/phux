@@ -25,8 +25,8 @@ pub struct MenuCommand {
 pub enum MenuItem {
     Command(MenuCommand),
     Separator,
-    /// Opens the system's panel with the app's name, icon and version.
-    About,
+    /// Opens the system's panel with the app's name and icon, and `build` as its version.
+    About { build: str },
     /// The Services submenu, which the system fills.
     Services,
 }
@@ -85,7 +85,7 @@ priv fn app_push_items(mut out: std.bytes.Bytes, items: Vec<MenuItem>) fails { E
         match item {
             .Command(c) => app_push_command(mut out, c)?
             .Separator => app_push_field(mut out, "separator")
-            .About => app_push_field(mut out, "about")
+            .About { build } => { app_check_label("build", build, .Refused)?; app_push_field(mut out, "about"); app_push_field(mut out, build) }
             .Services => app_push_field(mut out, "services")
         }
         out.push_byte('\n')

@@ -9,6 +9,7 @@ here=$(mktemp -d)
 mkdir -p "$here/home/.config/phux" "$here/bin" "$here/nothing" "$here/run"
 chmod 700 "$here/run"
 printf '[defaults]\nshell = "/bin/sh"\n' >"$here/home/.config/phux/config.toml"
+[ -z "${CHROME:-}" ] || printf 'browser = ["%s", "--no-sandbox"]\n' "$CHROME" >>"$here/home/.config/phux/config.toml"
 cp "$1" "$here/bin/phux"
 failed=0 waits=
 
@@ -48,7 +49,7 @@ says() { phux snapshot one | grep -q "$1"; }
 document() { echo '# A note' >"$here/note.md" && phux show --session one "$here/note.md" && until_true shown 'A note'; }
 # The text of any tile of the session.
 shown() {
-    for block in $(phux resource list one --json | tr -d ' "' | tr ',{}' '\n' | sed -n 's/^id://p'); do
+    for block in $(phux ls --json | tr -d ' "' | tr ',{}' '\n' | sed -n 's/^at://p'); do
         phux snapshot "$block" 2>/dev/null | grep -q "$1" && return 0
     done
     return 1
@@ -63,8 +64,8 @@ trap 'kill "$server" 2>/dev/null; wait "$server" 2>/dev/null; rm -rf "$here"' EX
 if until_true phux ls; then echo "ok: the server answers"; else echo "NOT: the server answers"; cat "$here/log"; exit 1; fi
 if grep "nobody knows yet" "$here/log"; then echo "NOT: the edge is asked"; failed=1; fi
 tile terminal "" terminal
-tile document port/creators document
-tile page port/creators page
+tile document "" document
+tile page "" page
 tile window port/creators window
 if [ "$failed" != 0 ]; then echo "--- the log"; tail -n 20 "$here/log"; exit 1; fi
 if [ -n "$waits" ]; then echo "the rest went well; still to come:$waits"; else echo "all went well"; fi

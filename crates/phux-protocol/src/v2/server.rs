@@ -32,15 +32,14 @@ messages! {
             compression: Option<CompressionSet> = 9,
             /// Names this connection's typing, for `HELLO.typed_resume`.
             typed_stream: Option<TypedToken> = 10,
-            /// How many typed `INPUT`s the resumed connection delivered.
-            /// Absent: not known, and nothing may be typed again.
+            /// How many typed `INPUT`s came on the connection that
+            /// `HELLO.typed_resume` named. It is over, and nothing more of it
+            /// is taken. Absent: not known.
             typed_resumed: Option<u64> = 11,
             /// This host.
             host: HostKey = 12,
             /// This client's number. The server process never gives it to
-            /// another. A connection that goes on with another's typing
-            /// (`typed_resumed` is there) keeps that one's number, and with it
-            /// its place in line for a size and its popups.
+            /// another.
             client: u32 = 13,
             /// Who the server knows the caller to be. Absent: nobody it can
             /// confirm.

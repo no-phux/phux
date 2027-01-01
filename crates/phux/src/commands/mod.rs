@@ -5,15 +5,16 @@ use pair::PairAction;
 
 mod cli;
 mod diagnostics;
-pub(crate) mod native;
 pub(crate) mod no_server;
-mod quote;
-mod runtime;
 mod targets;
 
 pub(crate) use chat::ChatArgs;
 pub(crate) use cli::*;
 pub(crate) use diagnostics::report_no_server;
+pub(crate) use phux_pairing::commands::{
+    around, consent, duration, enroll, host, json_err, link_error, listening, locked, meeting,
+    native, pair, quote, remote, remote_target, runtime, satellite, toml_registry, workload,
+};
 pub(crate) use quote::sh_quote;
 pub(crate) use runtime::{build_cli_runtime, cli_runtime};
 
@@ -47,7 +48,6 @@ pub(crate) mod agent_pipe;
 pub(crate) mod agent_stats;
 pub(crate) mod approvals;
 pub(crate) mod archive;
-pub(crate) mod around;
 pub(crate) mod ask;
 pub(crate) mod attach;
 pub(crate) mod attach_cli;
@@ -62,14 +62,11 @@ pub(crate) mod completion;
 pub(crate) mod config;
 pub(crate) mod config_action;
 pub(crate) mod confirm;
-mod consent;
 pub(crate) mod coord;
 pub(crate) mod cp;
 pub(crate) mod creator;
 pub(crate) mod doctor;
 pub(crate) mod download;
-pub(crate) mod duration;
-pub(crate) mod enroll;
 pub(crate) mod for_pairing;
 pub(crate) mod forward;
 mod forward_agent;
@@ -79,14 +76,10 @@ mod forward_remote;
 pub(crate) mod gen_reference_docs;
 pub(crate) mod git;
 pub(crate) mod git_checkout;
-pub(crate) mod host;
 #[path = "../../../../plugins/host-stats/native/mod.rs"]
 pub(crate) mod host_stats;
-pub(crate) mod json_err;
 pub(crate) mod kill;
 pub(crate) mod launch;
-pub(crate) mod listening;
-mod locked;
 pub(crate) mod logs;
 pub(crate) mod ls;
 pub(crate) mod lua;
@@ -96,7 +89,6 @@ pub(crate) mod new;
 pub(crate) mod omarchy;
 pub(crate) mod open_url;
 pub(crate) mod own_program;
-pub(crate) mod pair;
 pub(crate) mod paste;
 pub(crate) mod pick;
 pub(crate) mod plan_usage;
@@ -109,9 +101,7 @@ pub(crate) mod published;
 pub(crate) mod read_kind;
 pub(crate) mod rec;
 pub(crate) mod relay;
-pub(crate) mod remote;
 pub(crate) mod remote_attach;
-pub(crate) mod remote_target;
 pub(crate) mod rename;
 pub(crate) mod report;
 pub(crate) mod resize;
@@ -119,7 +109,6 @@ pub(crate) mod resource;
 pub(crate) mod resume_then_shell;
 pub(crate) mod run;
 pub(crate) mod runtime_info;
-pub(crate) mod satellite;
 pub(crate) mod search;
 pub(crate) mod send_keys;
 pub(crate) mod server;
@@ -135,7 +124,6 @@ pub(crate) mod store;
 pub(crate) mod supervise;
 pub(crate) mod terminfo;
 pub(crate) mod theme;
-pub(crate) mod toml_registry;
 pub(crate) mod update;
 pub(crate) mod upgrade;
 pub(crate) mod upload;
@@ -144,7 +132,6 @@ pub(crate) mod wait;
 // Stalled peers for the run/wait deadline tests.
 pub(crate) mod version;
 pub(crate) mod watch;
-pub(crate) mod workload;
 pub(crate) mod worktree;
 
 /// Default name the `phux server` subcommand pre-seeds, and the name

@@ -36,6 +36,12 @@ pub fn reload(m: place.unit.Manager) needs { std.sys.Process } fails { phux.Why 
     if m is .Systemd { tool(["systemctl", "--user", "daemon-reload"])? }
 }
 
+/// Has systemd start it at login.
+pub fn enabled(m: place.unit.Manager) needs { std.sys.Env, std.sys.Process } fails { phux.Why } {
+    reload(m)?
+    tool(["systemctl", "--user", "enable", place.unit.systemd_unit()])?
+}
+
 /// Starts a unit that is not loaded.
 pub fn start_unit(m: place.unit.Manager) needs { std.sys.Env, std.sys.Process } fails { phux.Why } {
     match m {

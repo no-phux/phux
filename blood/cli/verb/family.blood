@@ -42,6 +42,7 @@ pub fn begin(mut out: Listing, doc: str, said: Said) {
     if said.name.is_empty() { return }
     let spec = Spec {}
     head(mut spec, doc, said)
+    if said.json { one<bool>(mut spec, "json", JSON_HELP, Said { flag: "--json", shared: true }) }
     out.open.push(Node { spec })
 }
 

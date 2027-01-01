@@ -17,6 +17,8 @@ pub struct Reviewed {
     /// Whether whoever asked may say so. A program in a block may not.
     pub may_agree: bool,
     pub options_digest: str,
+    /// Something of it is too long to be read, so this is not all.
+    pub is_cut: bool = false,
 }
 
 @derive(std.Json)

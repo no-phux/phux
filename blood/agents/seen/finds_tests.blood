@@ -115,6 +115,9 @@ test "a busy title is news only when it was quiet for a while" {
 test "after somebody typed, it says that it goes on" {
     let p = said(.Blocked)
     assert p.sees(NOTHING) == .Nothing && p.f.is_answered() && !p.f.is_answered() && p.sees(NOTHING) == t(.Idle)
+    // Nothing was printed since the last look, and the screen is read all the same.
+    let r = said(.Blocked)
+    assert r.sees(NOTHING) == .Nothing && !r.f.wants_screen(false) && r.f.is_answered() && r.f.wants_screen(false)
     let q = said(.Blocked)
     q.f.may_be_answered()
     assert q.sees(NOTHING) == .Nothing && q.sees(NOTHING, "BUSY") == t(.Working)

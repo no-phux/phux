@@ -11,13 +11,16 @@ Package {
         Dep { name: "agents", caps: [] }
         Dep { name: "bphux", caps: [.Clock, .Env, .Fs, .Process, .Random, .Stdio, .Tty], allow_ffi: true }
         Dep { name: "config", caps: [.Fs, .Env, .Process], allow_ffi: true }
+        Dep { name: "document", caps: [.Fs, .Env], allow_ffi: true }
+        Dep { name: "page", caps: [.Fs, .Env], allow_ffi: true }
+        Dep { name: "terminal", caps: [.Fs, .Env], allow_ffi: true }
+        Dep { name: "tile", caps: [.Fs, .Env], allow_ffi: true }
         Dep { name: "lua", caps: [.Fs, .Env, .Process, .Clock], allow_ffi: true }
         Dep { name: "plugin", caps: [.Fs, .Env, .Process, .Clock], allow_ffi: true }
         Dep { name: "machine", caps: [], allow_ffi: true }
         Dep { name: "phuxd", caps: [.Clock, .Env, .Fs, .Process, .Random, .Stdio], allow_ffi: true }
         Dep { name: "store", caps: [.Fs, .Clock, .Random], allow_ffi: true }
         Dep { name: "share", caps: [], allow_ffi: true }
-        Dep { name: "terminal", caps: [.Env, .Fs], allow_ffi: true }
         Dep { name: "inside", caps: [.Fs, .Clock, .Env, .Process], allow_ffi: true }
         Dep { name: "shipped", caps: [] }
         Dep { name: "wire", caps: [] }
@@ -27,6 +30,6 @@ Package {
             caps: []
         }
     ]
-    ffi: Ffi { symbols: ["bphux_*", "cfmakeraw", "dup2", "getppid", "tcgetattr", "tcsetattr"] },
+    ffi: Ffi { symbols: ["bphux_*", "cfmakeraw", "dup2", "getppid", "setsockopt", "tcgetattr", "tcsetattr"] },
     test_caps: [.Fs]
 }

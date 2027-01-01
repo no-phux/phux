@@ -176,6 +176,10 @@ pub struct StartHints {
     /// The default colors of whoever opened it.
     #[serde(with = "super::text::opaque_or_none")]
     pub colors: Option<Opaque>,
+    /// Whether this run begins as the block was made, so that it shows nothing
+    /// of the runs before it. Only creators built into the server are told.
+    #[serde(skip)]
+    pub as_made: bool,
 }
 
 /// What a person must see before saved options run again. Never the values
