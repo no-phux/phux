@@ -4,14 +4,17 @@ namespace phux
 @derive(Family)
 pub enum Maintain {
     Status(phux.status.Status),
-    Version(phux.version.Version),
+    @phux.Family(with: true)
+    Server(phux.server.Servers),
     Logs(phux.logs.Logs),
+    Version(phux.version.Version),
 }
 
 pub fn Maintain.run(c: Maintain, mut out: Out) -> u8 needs { Io } fails { Refusal } {
     match c {
         .Status(one) => phux.status.run(one, mut out)?,
-        .Version(one) => phux.version.run(one, mut out)?,
+        .Server(one) => phux.server.run(one, mut out)?,
         .Logs(one) => phux.logs.run(one, mut out)?,
+        .Version(one) => phux.version.run(one, mut out)?,
     }
 }
