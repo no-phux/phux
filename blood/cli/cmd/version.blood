@@ -21,7 +21,7 @@ pub struct Versions { pub schema_version: u32 = 1, pub client: Build, pub server
 @derive(std.Json, std.JsonSchema)
 pub struct Build { pub version: str, pub protocol: Protocol }
 
-@derive(std.Json, std.JsonSchema)
+@derive(std.Json, std.JsonSchema, Copy)
 pub struct Protocol { pub major: u16, pub minor: u16, pub patch: u16 }
 
 pub fn Protocol.text(p: Protocol) -> str { "${p.major}.${p.minor}.${p.patch}" }

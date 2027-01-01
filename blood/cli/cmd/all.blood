@@ -11,10 +11,10 @@ pub enum All {
 
 pub fn All.run(c: All, mut out: Out) -> u8 needs { Io } fails { Refusal } {
     match c {
-        .Sessions(c) => c.run(mut out)?,
-        .Panes(c) => c.run(mut out)?,
-        .Maintain(c) => c.run(mut out)?,
-        .Scripting(c) => c.run(mut out)?,
+        .Sessions(one) => one.run(mut out)?,
+        .Panes(one) => one.run(mut out)?,
+        .Maintain(one) => one.run(mut out)?,
+        .Scripting(one) => one.run(mut out)?,
     }
 }
 

@@ -49,7 +49,7 @@ pub struct Rendered { pub format: str, pub data: str }
 
 /// What to read: lines above the screen (none, 0 for all, or the last so many), how each cell looks, and in which
 /// format it is rendered too.
-@derive(std.Json)
+@derive(std.Json, Copy)
 pub struct Ask { pub scrollback: Option<u32> = .None, pub cells: bool = false, pub format: u8 = 0 }
 
 pub const METHOD: str = "GET_SCREEN"

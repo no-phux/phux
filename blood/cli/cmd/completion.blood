@@ -7,7 +7,7 @@ namespace phux.completion
 /// for candidates on every Tab, so it does not go stale after an upgrade. Nothing here contacts a server or reads
 /// config. `--install` never edits a startup file: when the shell needs a line added once, it is printed. A script
 /// written by hand for zsh goes in a directory on `$fpath`.
-@derive(phux.Verb)
+@derive(phux.Verb, Copy)
 @phux.Verb(name: "completion", heading: "Scripting", order: 143, alone: true,
     examples: "phux completion zsh --install\nphux completion zsh > ~/.zfunc/_phux\nphux completion fish > ~/.config/fish/completions/phux.fish")
 pub struct Completion {

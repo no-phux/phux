@@ -32,7 +32,7 @@ priv fn suffixed(stem: str) -> str needs { std.sys.Env, std.sys.Process } {
 priv fn user() -> str needs { std.sys.Env } { std.sys.Env.var("UID") ?? std.sys.Env.var("USER") ?? "default" }
 
 /// For sockets, which end with the login.
-pub fn runtime_dir() -> str needs { std.sys.Env, std.sys.Process, std.sys.Unix, std.sys.Fs } {
+pub fn runtime_dir() -> str needs { std.sys.Env, std.sys.Process, std.sys.Fs } {
     if std.sys.Env.var_non_empty("XDG_RUNTIME_DIR") is .Some(dir) { return "${dir}/${suffixed("phux")}" }
     let login = "/run/user/${std.os.current_euid() ?? 0}"
     if std.sys.Fs.exists(login) ?? false { return "${login}/${suffixed("phux")}" }
@@ -52,7 +52,7 @@ priv fn in_use() -> Vec<str> needs { std.sys.Env } {
 pub fn same(a: str, b: str) -> bool needs { std.sys.Fs } { a == b || (std.sys.Fs.resolve(a) ?? a.clone()) == (std.sys.Fs.resolve(b) ?? b.clone()) }
 
 /// The socket that a command uses without `--socket`.
-pub fn socket() -> str needs { std.sys.Env, std.sys.Process, std.sys.Unix, std.sys.Fs } {
+pub fn socket() -> str needs { std.sys.Env, std.sys.Process, std.sys.Fs } {
     if std.sys.Env.var_non_empty("PHUX_SOCKET") is .Some(said) {
         if !is_dev() || !is_in_use(said) { return said }
     }
@@ -128,7 +128,7 @@ priv const S_IFIFO: u16 = 0o010000
 priv fn is_socket(s: std.sys.Stat) -> bool { s.kind is .Other && s.mode & S_IFMT == S_IFSOCK }
 
 /// How to type a command for the server at `socket`.
-pub fn typed(socket: str, words: str) -> str needs { std.sys.Env, std.sys.Process, std.sys.Unix, std.sys.Fs } {
+pub fn typed(socket: str, words: str) -> str needs { std.sys.Env, std.sys.Process, std.sys.Fs } {
     if same(socket, phux.place.socket()) { "phux ${words}" } else { "phux --socket ${phux.shell_word(socket)} ${words}" }
 }
 

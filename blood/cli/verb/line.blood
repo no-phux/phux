@@ -41,7 +41,7 @@ pub fn cut(line: str, tick: bool) -> Typed {
     }
     c.typed
 }
-
+@derive(Copy)
 pub enum Quote { Single, Double, Dollar }
 
 /// Where the quote begins that is still open in bash, and which it is.

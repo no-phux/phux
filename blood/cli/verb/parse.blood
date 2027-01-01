@@ -57,7 +57,7 @@ pub fn reached(root: Node, words: Vec<str>) -> Reached {
     Reached { path: r.line.path, waits, next, is_first: !r.any && !r.plain, may_be_option: !r.plain, dashes: r.dashes }
 }
 
-fn looks_like_option(word: str) -> bool { word.starts_with("-") && word.len() > 1 }
+priv fn looks_like_option(word: str) -> bool { word.starts_with("-") && word.len() > 1 }
 
 priv fn Reader.step(mut r: Reader, root: Node) fails { Misuse } {
     let word = r.words[r.at].clone()

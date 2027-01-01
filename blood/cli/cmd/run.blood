@@ -113,6 +113,7 @@ priv fn refused(target: str, command: str, state: phux.shell.State) -> phux.Refu
 }
 
 /// How much of the command line the terminal has got.
+@derive(Copy)
 priv enum Typed { Nothing, Some, All }
 
 priv fn late(command: str, started: u64, typed: Typed) -> phux.Refusal needs { std.sys.Clock } {

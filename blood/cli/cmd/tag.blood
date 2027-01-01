@@ -61,9 +61,9 @@ priv struct Ask { action: str, target: str, add: Vec<wire.TagName>, remove: Vec<
 
 pub fn run(c: Tag, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
     let ask = match c {
-        .Ls(c) => Ask { action: "ls", target: c.target.clone(), add: [], remove: [] },
-        .Add(c) => Ask { action: "add", target: c.target.clone(), add: names(c.tags)?, remove: [] },
-        .Rm(c) => Ask { action: "rm", target: c.target.clone(), add: [], remove: names(c.tags)? },
+        .Ls(one) => Ask { action: "ls", target: one.target.clone(), add: [], remove: [] },
+        .Add(one) => Ask { action: "add", target: one.target.clone(), add: names(one.tags)?, remove: [] },
+        .Rm(one) => Ask { action: "rm", target: one.target.clone(), add: [], remove: names(one.tags)? },
     }
     let (l, target) = phux.link.of(mut out, ask.target)?
     let found = meant(mut l, target)?

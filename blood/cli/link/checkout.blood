@@ -16,7 +16,7 @@ pub fn find(dir: str, host: str) -> Option<wire.Repository> needs { Io } {
         at = if up.is_empty() { "/" } else { up }
     }
 }
-
+@derive(Copy)
 priv enum Elsewhere { Not }
 
 priv fn is_dir(path: str) -> bool needs { Io } { match try std.sys.Fs.stat(path) { .Ok(s) => s.kind is .Dir, .Err(_) => false } }

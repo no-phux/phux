@@ -81,7 +81,7 @@ priv fn of_byte(b: u8) -> Option<Key> {
         _ => if b >= 1 && b <= 26 { .Some(Key { code: 19 + b.to_u32(), mods: CTRL, used: CTRL, plain: .Some(96 + b.to_u32()) }) } else { .None },
     }
 }
-
+@derive(Copy)
 priv enum At { Ground, Escape, Csi, Ss3, Letter(u8) }
 
 /// Bytes to keys. An Escape may begin a sequence, so it is a key only when something else follows or nothing does.
@@ -131,7 +131,7 @@ priv fn Reader.byte(mut r: Reader, b: u8, mut out: Vec<Event>) {
             r.held.push(b)
             if left > 1 { r.at = .Letter(left - 1); return }
             r.at = .Ground
-            let text = std.text.from_utf8(r.held.clone()) ?? { return }
+            let text = std.text.from_utf8(r.held) ?? { return }
             for c in text.chars() { out.push(.Key(Key { code: 0, mods: r.mods, text: text.clone(), plain: .Some(c) })) }
         },
     }

@@ -13,17 +13,19 @@ priv struct Shell { argv: Vec<str>, cwd: Option<str>, env: Vec<Vec<str>> }
 /// A terminal: a command if there is one, else the person's shell.
 pub fn terminal(command: Vec<str>, cwd: Option<str>, env: Vec<phux.Assignment>) -> Opening fails { phux.Refusal } {
     let launch = Launch { terminal: Shell { argv: command.clone(), cwd: cwd.clone(), env: [[e.key.clone(), e.value.clone()] for e in env] } }
-    opening("phux.terminal", if command.is_empty() { "shell" } else { "command" }, "v1.launch/1", std.json.encode(launch))?
+    let kind = Kind { creator: "phux.terminal", flavor: if command.is_empty() { "shell" } else { "command" } }
+    opening(kind, wire.Opaque { format: "v1.launch/1", bytes: std.bytes.of_str(std.json.encode(launch)) })?
 }
 
-/// A block of any creator.
-pub fn opening(creator: str, flavor: str, format: str, options: str) -> Opening fails { phux.Refusal } {
-    let bytes = std.bytes.of_str(options)
-    let made_by = try { wire.FlavorRef { creator: wire.CreatorName.new(creator)?, flavor: wire.FlavorName.new(flavor)? } } catch { why => fail refusal(.Nonsense(why.text())) }
+pub struct Kind { pub creator: str, pub flavor: str }
+
+/// A block of any creator. The creator says what `options` are.
+pub fn opening(kind: Kind, options: wire.Opaque) -> Opening fails { phux.Refusal } {
+    let made_by = try { wire.FlavorRef { creator: wire.CreatorName.new(kind.creator)?, flavor: wire.FlavorName.new(kind.flavor)? } } catch { why => fail refusal(.Nonsense(why.text())) }
     let block = wire.NewBlock {
-        made_by, options_digest: wire.Digest { bytes: std.crypto.sha256(bytes) }, on_end: .Remove, reach: .Granted, borrow: false, start: .Yes,
+        made_by, options_digest: wire.Digest { bytes: std.crypto.sha256(options.bytes) }, on_end: .Remove, reach: .Granted, borrow: false, start: .Yes,
     }
-    Opening { block, options: wire.Opaque { format: format.clone(), bytes } }
+    Opening { block, options: options.clone() }
 }
 
 /// A tab with that one block.

@@ -24,6 +24,7 @@ pub trait Family {
 pub struct Listing { pub open: Vec<Node>, pub leaves: u64 = 0 }
 
 /// Which command runs: the one before which so many others stand.
+@derive(Copy)
 pub struct Turn { pub before: u64 }
 
 /// For the deriver: whether it is one of the next `size`.

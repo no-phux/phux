@@ -3,6 +3,7 @@ namespace phux
 
 /// `pub json: Json<Listing>`: the command takes `--json` and then prints a `Listing`. Its schema is that of the MCP
 /// tool too.
+@derive(Copy)
 pub struct Json<T> { pub on: bool }
 
 impl<T: std.JsonSchema> Verb for Json<T> {

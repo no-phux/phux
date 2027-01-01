@@ -6,7 +6,7 @@ namespace phux.status
 /// Whether a server is running and as which pid, since when, its protocol version, attached clients, sessions, and
 /// where its logs live. Does not start a server: with none running it says so and exits non-zero (`--json` then
 /// prints `{"running": false, ...}`).
-@derive(phux.Verb)
+@derive(phux.Verb, Copy)
 @phux.Verb(name: "status", heading: "Maintain", order: 110, tool: "reads",
     examples: "phux status\nphux status --json",
     after: "See also: `phux ls` lists the sessions the server holds.")
@@ -117,8 +117,8 @@ priv fn row(s: wire.SessionLine, host: wire.HostView) -> Row {
 
 /// JSON that says something: `null` does not.
 priv fn told(text: Result<str, server.Failed>) -> Option<std.json.Value> {
-    let .Ok(text) = text else { return .None }
-    match try std.json.decode<std.json.Value>(text) { .Ok(.Null) | .Err(_) => .None, .Ok(v) => .Some(v) }
+    let .Ok(said) = text else { return .None }
+    match try std.json.decode<std.json.Value>(said) { .Ok(.Null) | .Err(_) => .None, .Ok(v) => .Some(v) }
 }
 
 priv fn beside_ours(l: phux.link.Link) -> str needs { phux.Io } {

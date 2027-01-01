@@ -12,6 +12,7 @@ The parts of phux that are written in [Blood](https://github.com/anomalyco/blood
 | [`voice/`](./voice) | `phux-voice`, which turns speech into text with the engine of Hex (`.config/hex.json`) | Beside the desktop app; it speaks lines of JSON |
 | [`dev/`](./dev) | What a person and CI check Blood code with, `pdev` | Takes over from `tools/src/blood` piece by piece; `pdev bench` so far |
 | [`model/`](./model) | Small models of the server that try every order of steps | phux-server's tests walk each on the real code; `blood run . -- NAME > FILE` writes the graph |
+| [`cli/`](./cli) | The command line: `phux ls`, `phux run` and the rest | The first commands; the Rust one ships |
 | [`wire/`](./wire) | Protocol 2: every message and record, typed, to read and to write | For the server in Blood; `client/` still has its own |
 
 ## Where code goes
@@ -35,6 +36,7 @@ export BLOOD=~/blood-toolchains/blood-COMMIT/blood
 (cd blood/engine && $BLOOD test .)            # the engine's own tests
 (cd blood/client && $BLOOD test .)            # the terminal client
 (cd blood/model && $BLOOD test .)             # the models of the server
+(cd blood/cli && $BLOOD test .)               # the command line
 (cd blood/wire && $BLOOD test .)              # protocol 2
 bun tools/main.ts blood-wire                  # its messages and records anew, after a change to the schema
 bun tools/main.ts desk test .                 # the desktop app
@@ -51,6 +53,9 @@ just blood-tui-check                          # the terminal client, by every pr
 
 - `client/input/layers.blood` reads settings on `toml` and not by `config`: `extends` and `x-append` are phux's rules, and `config`
   forgets the line of a value.
+- `cli/verb/` parses on its own and takes only single values from `cli`: people know the errors of the Rust parser by
+  their words, and a command in `cli` keeps its options to itself, so no completion or tool can be made from it.
+- `cli/term/pattern.blood` is for `phux wait --regex`. Blood has no regular expressions.
 
 ## Measure it
 

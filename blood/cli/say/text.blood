@@ -60,3 +60,6 @@ pub fn scalars(text: str) -> Vec<u32> {
     }
     out
 }
+
+/// All but the word at `at`.
+pub fn without(words: Vec<str>, at: u64) -> Vec<str> { [words[i].clone() for i in 0..words.len() if i != at] }

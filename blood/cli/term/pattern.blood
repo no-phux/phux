@@ -111,14 +111,14 @@ priv fn times(atom: Vec<Step>, least: u64, most: Option<u64>) -> Vec<Step> {
     let out: Vec<Step> = []
     let long = atom.len().to_i64()
     for _ in 0..least { out.append_cloned(atom) }
-    let .Some(most) = most else {
+    let .Some(top) = most else {
         out.push(.Split(1, long + 2))
         out.append_cloned(atom)
         out.push(.Jump(-long - 1))
         return out
     }
-    for i in least..most {
-        out.push(.Split(1, (most - i).to_i64() * (long + 1)))
+    for i in least..top {
+        out.push(.Split(1, (top - i).to_i64() * (long + 1)))
         out.append_cloned(atom)
     }
     out

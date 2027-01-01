@@ -10,8 +10,8 @@ pub enum Scripting {
 
 pub fn Scripting.run(c: Scripting, mut out: Out) -> u8 needs { Io } fails { Refusal } {
     match c {
-        .Mcp(c) => phux.mcp.run(c, mut out)?,
-        .Completion(c) => phux.completion.run(c, mut out)?,
-        .GenReference(c) => phux.gen_reference.run(c, mut out)?,
+        .Mcp(one) => phux.mcp.run(one, mut out)?,
+        .Completion(one) => phux.completion.run(one, mut out)?,
+        .GenReference(one) => phux.gen_reference.run(one, mut out)?,
     }
 }

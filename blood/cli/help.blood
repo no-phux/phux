@@ -31,13 +31,16 @@ pub fn place(words: Vec<str>) -> Option<u64> {
 pub fn turned(words: Vec<str>) -> Vec<str> {
     let out = words.clone()
     let .Some(i) = place(words) else { return out }
-    if words.len() > i + 1 { let _ = try out.remove(i); out.push("--help") }
+    if words.len() == i + 1 { return out }
+    out = phux.without(words, i)
+    out.push("--help")
     out
 }
 
-/// The first page. The long one ends with where there is more.
-pub fn front(long: bool, ink: bool) -> str {
-    if !long { return "${START}\n" }
+pub fn front() -> str { "${START}\n" }
+
+/// The first page, and where there is more.
+pub fn long_front(ink: bool) -> str {
     "${START[..START.find("\nRun `phux help all`") ?? START.len()]}\n${more(ink)}\n"
 }
 
@@ -49,7 +52,7 @@ pub fn inventory(root: phux.Node, ink: bool, wide: u64) -> str { "${phux.Page { 
 /// Answers `phux help` and `phux help TOPIC`. The help of a command is not answered here.
 pub fn asked(root: phux.Node, words: Vec<str>, mut out: phux.Out) -> Option<u8> needs { std.sys.Stdio } {
     let i = place(words)?
-    if i + 1 == words.len() { out.write(front(true, out.ink)); return .Some(0) }
+    if i + 1 == words.len() { out.write(long_front(out.ink)); return .Some(0) }
     let word = words[i + 1].clone()
     if word == "all" || word == "commands" { out.write(inventory(root, out.ink, out.wide)); return .Some(0) }
     if topic(word) is .Some(page) { out.line(page); return .Some(0) }

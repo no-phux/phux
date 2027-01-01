@@ -9,7 +9,7 @@ pub enum Maintain {
 
 pub fn Maintain.run(c: Maintain, mut out: Out) -> u8 needs { Io } fails { Refusal } {
     match c {
-        .Status(c) => phux.status.run(c, mut out)?,
-        .Version(c) => phux.version.run(c, mut out)?,
+        .Status(one) => phux.status.run(one, mut out)?,
+        .Version(one) => phux.version.run(one, mut out)?,
     }
 }

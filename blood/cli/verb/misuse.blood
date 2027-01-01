@@ -74,7 +74,7 @@ pub fn explain(root: Node, line: Line, why: Misuse, words: Vec<str>) -> Lesson {
                 below: "  [possible values: ${std.text.join(take.choices, ", ")}]\n${if near.is_empty() { "" } else { "\n  hint: ${near}\n" }}${more}",
             }
         },
-        .Bad { take, typed, why } => Lesson { message: "invalid value '${typed}' for '${take.shown()}': ${why}", below: more },
+        .Bad { take, typed, why: said } => Lesson { message: "invalid value '${typed}' for '${take.shown()}': ${said}", below: more },
     }
     Lesson { message: without_secrets(lesson.message), below: without_secrets(lesson.below), hint: without_secrets(lesson.hint) }
 }

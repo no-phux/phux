@@ -1,0 +1,38 @@
+# The command line
+
+`phux`, in Blood. Only the commands in `cmd/` exist; any other word fails and says so. Nothing falls back to the Rust
+program, which is the one that ships.
+
+## Add a command
+
+1. Write `cmd/NAME.blood` with a struct and `pub fn run(c: Name, mut out: phux.Out) -> u8`. [`cmd/rename.blood`](./cmd/rename.blood)
+   is a short one.
+2. Add one line to the enum of its heading (`cmd/sessions.blood`, `panes.blood`, `maintain.blood`, `scripting.blood`) and
+   one to the `match` below it. A heading of your own is a new enum and a line in `cmd/all.blood`.
+3. Compare the help: `phux gen-reference-docs --out DIR` has to give the section that `docs/reference/cli.md` has.
+
+The struct is the only declaration. Its comment is the help, each field is an option or an argument, and the parser,
+`--help`, completion, the reference page and the MCP tool are made from it. `verb/derive.blood` lists the attributes.
+
+| To | Write |
+| --- | --- |
+| take `--json` | `pub json: phux.Json<Answer>` with `@phux.Verb(with: true)`; `Answer` derives `std.Json` and `std.JsonSchema` |
+| offer names on Tab | `complete: "targets"`; `link/names.blood` knows what the word means |
+| be a tool of `phux mcp` | `tool: "reads"`, `"writes"`, `"acts"` or `"ends"`; the last makes the caller say `confirm` |
+| read a value of its own kind | `impl cli.Value`, as `phux.Seconds` does |
+
+## Use these
+
+- `phux.link.of(mut out, target)` connects to the server that a TARGET means. `here(mut out, true)` starts one if none runs.
+  Then `block`, `blocks`, `session`, `read`, `change`, `type_in`, and `watch` with `news` for what waits. What only reads is
+  asked again after a lost connection. A change is not: `change_as` takes an operation id that `became` asks about later.
+- `phux.address.Address` is the only thing that prints `@3`. It has the computer in it, and `local()` gives nothing for a
+  block of another one. Never print `wire.Alias`.
+- `out` writes. `line`, `table` and `answer` go to stdout; `info`, `ok` and `warn` to stderr, and behind `--json` they wait.
+- Fail with `phux.refused(code, message, remedy, exit)`, or `phux.misused` for exit 2. The code is for scripts and stays.
+
+## Not here yet
+
+- QUIC, TLS and iroh: `phux.there.dial` is the one place that connects to another computer, for `--remote`.
+- The configuration. `link/names.blood` and the name of a session in `phux new` wait for it.
+- The server, which is the same program in Rust. `PHUX_SERVER_PROGRAM` names the program that is started as `server`.

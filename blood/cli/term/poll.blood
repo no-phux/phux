@@ -10,6 +10,7 @@ priv const FIRST: u64 = 2 * 1000000000
 pub enum Until { Shows(str), Matches(phux.pattern.Pattern), Still(u64) }
 
 /// Which lines count.
+@derive(Copy)
 pub struct Scope { pub tail: Option<u32>, pub output_only: bool }
 
 pub struct Result { pub met: bool, pub polls: u32, pub screen: phux.screen.Screen }

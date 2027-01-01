@@ -12,10 +12,10 @@ pub enum Panes {
 
 pub fn Panes.run(c: Panes, mut out: Out) -> u8 needs { Io } fails { Refusal } {
     match c {
-        .Snapshot(c) => phux.snapshot.run(c, mut out)?,
-        .SendKeys(c) => phux.send_keys.run(c, mut out)?,
-        .Run(c) => phux.run.go(c, mut out)?,
-        .Wait(c) => phux.wait.run(c, mut out)?,
-        .Tag(c) => phux.tag.run(c, mut out)?,
+        .Snapshot(one) => phux.snapshot.run(one, mut out)?,
+        .SendKeys(one) => phux.send_keys.run(one, mut out)?,
+        .Run(one) => phux.run.go(one, mut out)?,
+        .Wait(one) => phux.wait.run(one, mut out)?,
+        .Tag(one) => phux.tag.run(one, mut out)?,
     }
 }

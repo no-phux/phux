@@ -2,7 +2,7 @@
 namespace phux
 
 /// How alike two words are, from 0 to 1: Jaro's measure.
-fn alike(a: str, b: str) -> f64 {
+priv fn alike(a: str, b: str) -> f64 {
     let x = [c for c in a.chars()]
     let y = [c for c in b.chars()]
     if x.is_empty() || y.is_empty() { return if x.len() == y.len() { 1.0 } else { 0.0 } }

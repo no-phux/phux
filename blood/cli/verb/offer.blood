@@ -22,7 +22,7 @@ pub fn wanted(root: phux.Node, typed: Typed) -> Wanted {
     let words: Vec<str> = [w.clone() for w in typed.words.slice(if typed.words.is_empty() { 0 } else { 1 }, typed.words.len())]
     let w = Wanted { answer: Answer { candidates: [], files: .None }, live: "", prefix: typed.last.clone(), before: "" }
     let asks_help = phux.help.place(words)
-    if asks_help is .Some(i) { let _ = try words.remove(i) }
+    if asks_help is .Some(i) { words = phux.without(words, i) }
     let r = phux.reached(root, words)
     let here = root.at(r.path)
     if asks_help is .Some(_) { w.answer.candidates = commands(here, typed.last); return w }

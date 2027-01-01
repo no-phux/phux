@@ -1,7 +1,7 @@
 /// What a TARGET means for a command that takes sessions and tabs too.
 namespace phux.link
 
-@derive(Eq, Show)
+@derive(Eq, Show, Copy)
 pub enum Thing { Session(wire.SessionKey), Tab(wire.TabKey), Block(wire.BlockKey) }
 
 /// A thing, and the session that it is in.
