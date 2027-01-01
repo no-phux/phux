@@ -38,6 +38,9 @@ pub struct List {
 @derive(phux.Verb, Copy)
 @phux.Verb(name: "off")
 pub struct Off {
+    /// Only stop following a colors.toml, so that a theme that the config names shows again
+    @phux.Verb(flag: "--file")
+    pub file: bool,
     @phux.Verb(with: true)
     pub json: phux.Json<phux.cfg.Said>,
 }
@@ -110,7 +113,7 @@ pub fn run(c: Theme, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Ref
         match c {
             .Install(one) => install(one.source, mut out)?,
             .List(_) => list(mut out)?,
-            .Off(_) => off(mut out)?,
+            .Off(one) => off(one, mut out)?,
             .Remove(one) => remove(one.name, mut out)?,
             .Set(one) => set(one, mut out)?,
             .Show(one) => show(one.name, mut out)?,
@@ -225,8 +228,10 @@ priv fn set(c: Set, mut out: phux.Out) needs { phux.Io } fails { config.Trouble 
     changed("set", label, mut out)
 }
 
-priv fn off(mut out: phux.Out) needs { phux.Io } fails { config.Trouble } {
-    config.write_edits(config.config_path(), [("theme.name", .Unset), ("theme.file", .Unset)], phux.cfg.themes())?
+priv fn off(c: Off, mut out: phux.Out) needs { phux.Io } fails { config.Trouble } {
+    let edits: Vec<(str, config.Edit)> = [("theme.file", .Unset)]
+    if !c.file { edits.push(("theme.name", .Unset)) }
+    config.write_edits(config.config_path(), edits, phux.cfg.themes())?
     let now = phux.cfg.loaded()?.config.theme.rest
     changed("off", now.get("file") ?? now.get("name") ?? "none", mut out)
 }

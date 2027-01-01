@@ -257,7 +257,7 @@ restore_config() {
   fi
   [ "$follows" = omarchy ] || return 0
   if [ -n "$dry" ]; then say 'would stop following the Omarchy theme'; return; fi
-  "$phux" theme off > /dev/null || exit 1
+  "$phux" theme off --file > /dev/null || exit 1
   say 'phux no longer follows the Omarchy theme'
 }
 
