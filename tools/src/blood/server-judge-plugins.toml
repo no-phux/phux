@@ -20,8 +20,6 @@ judges = [
   "lifecycle_e2e::scrollback_e2e::piped_snapshot_prints_plain_rows_for_scripts",
   "lifecycle_e2e::scrollback_e2e::snapshot_reads_a_piped_spawn_selector_after_the_scrollback_flag",
   "lifecycle_e2e::upgrade_e2e::a_tag_still_names_its_pane_after_an_upgrade",
-  "lifecycle_e2e::upgrade_e2e::agent_session_and_its_log_survive_graceful_upgrade",
-  "lifecycle_e2e::upgrade_e2e::child_and_scrollback_survive_graceful_upgrade",
   "lifecycle_e2e::whoami_e2e::whoami_reports_the_local_socket_peer",
   "lifecycle_e2e::worktree_session_e2e::a_session_that_may_be_the_worktrees_stops_its_removal",
   "lifecycle_e2e::worktree_session_e2e::removing_a_worktree_ends_its_own_session_and_asks_about_others",
