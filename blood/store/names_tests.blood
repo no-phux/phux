@@ -1,0 +1,23 @@
+namespace store
+
+test "the names in a store are read while its server has it open, and nothing there changes" {
+    provide { std.sys.Host, std.os.Libc, Sqlite, Disk } {
+        let Folder { dir, path: _ } = move new_place()?
+        defer dir.close_quiet()
+        let (temp, two) = (dir.join("temp")?, dir.join("two")?)
+        for one in [temp.clone(), two.clone()] { std.sys.Fs.create_dir_mode(one, 0o700)? }
+        let path = "$two/v2.sqlite3"
+        let none = try session_names(path, temp)
+        assert none is .Err(_)
+        make(path)?
+        let s = again(path)?
+        let done = try s.commit(puts(0, 1, "work"))
+        let before = try files_beside(path)
+        let got = try session_names(path, temp)
+        let after = try files_beside(path)
+        s.close()
+        done?
+        assert after? == before?
+        assert got? == ["intake", "work"] && names_in(temp)?.is_empty()
+    }
+}

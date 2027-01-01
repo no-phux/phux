@@ -1,0 +1,81 @@
+/// The tables of a store: what makes them, and their columns as this build knows them.
+namespace store
+
+/// What this build writes. Additions that an older 2.x build may ignore raise only this.
+pub const FORMAT: u32 = 1
+/// The newest format that this build understands completely. A file whose `min_reader` is higher is refused.
+pub const READS: u32 = 1
+/// The oldest reader that may open what this build writes. Raised when a closed list grows.
+pub const MIN_READER: u32 = 1
+
+/// SQLite's `application_id` of a 2.0 store: `phx2`. A 1.x store has none.
+priv const APPLICATION: u32 = 0x70687832
+/// A 1.x server refuses a `user_version` above its own, which is 1.
+priv const USER_VERSION: u32 = 2
+
+priv fn tables_sql() -> Vec<str> {
+    [
+        "CREATE TABLE meta (k TEXT PRIMARY KEY, v BLOB NOT NULL, sum BLOB NOT NULL)",
+        "CREATE TABLE sessions ( key BLOB PRIMARY KEY, name TEXT NOT NULL UNIQUE, revision INTEGER NOT NULL, record TEXT NOT NULL, sum BLOB NOT NULL )",
+        "CREATE TABLE tabs ( key BLOB PRIMARY KEY, session BLOB NOT NULL, revision INTEGER NOT NULL, record TEXT NOT NULL, sum BLOB NOT NULL )",
+        "CREATE TABLE blocks ( key BLOB PRIMARY KEY, alias INTEGER NOT NULL UNIQUE, session BLOB NOT NULL, creator TEXT NOT NULL, flavor TEXT NOT NULL, run_state TEXT, revision INTEGER NOT NULL, record TEXT NOT NULL, sum BLOB NOT NULL )",
+        "CREATE TABLE payloads ( block BLOB PRIMARY KEY, options_format TEXT NOT NULL, options BLOB NOT NULL, saved_format TEXT, saved BLOB, sum BLOB NOT NULL )",
+        "CREATE TABLE runs ( block BLOB NOT NULL, run INTEGER NOT NULL, at INTEGER NOT NULL, record TEXT NOT NULL, sum BLOB NOT NULL, PRIMARY KEY (block, run) )",
+        "CREATE INDEX runs_at ON runs(at)",
+        "CREATE TABLE closes ( close BLOB PRIMARY KEY, asked INTEGER NOT NULL, until INTEGER NOT NULL, record TEXT NOT NULL, sum BLOB NOT NULL )",
+        "CREATE TABLE owed ( host BLOB NOT NULL, block BLOB NOT NULL, record TEXT NOT NULL, sum BLOB NOT NULL, PRIMARY KEY (host, block) )",
+        "CREATE TABLE stops ( block BLOB NOT NULL, run INTEGER NOT NULL, record TEXT NOT NULL, sum BLOB NOT NULL, PRIMARY KEY (block, run) )",
+        "CREATE TABLE hosts (key BLOB PRIMARY KEY, label TEXT NOT NULL, record TEXT NOT NULL, sum BLOB NOT NULL)",
+        "CREATE TABLE externals ( creator TEXT NOT NULL, external TEXT NOT NULL, block BLOB NOT NULL, closed INTEGER, record TEXT NOT NULL, sum BLOB NOT NULL, PRIMARY KEY (creator, external) )",
+        "CREATE TABLE callers (token_hash BLOB PRIMARY KEY, block BLOB NOT NULL, record TEXT NOT NULL, sum BLOB NOT NULL)",
+        "CREATE TABLE creators ( name TEXT PRIMARY KEY, generation INTEGER NOT NULL, seen_at INTEGER NOT NULL, declaration TEXT, sum BLOB NOT NULL )",
+        "CREATE TABLE registrations ( creator TEXT NOT NULL, generation INTEGER NOT NULL, proof_hash BLOB NOT NULL, sum BLOB NOT NULL, PRIMARY KEY (creator, generation) )",
+        "CREATE TABLE homes ( block BLOB NOT NULL, run INTEGER NOT NULL, began BLOB NOT NULL, last BLOB NOT NULL, sum BLOB NOT NULL, PRIMARY KEY (block, run) )",
+        "CREATE TABLE receipts ( operation BLOB PRIMARY KEY, at INTEGER NOT NULL, receipt TEXT NOT NULL, sum BLOB NOT NULL )",
+        "CREATE INDEX receipts_at ON receipts(at)",
+        "CREATE TABLE tombstones (key BLOB PRIMARY KEY, removed_at INTEGER NOT NULL, sum BLOB NOT NULL)",
+        "CREATE INDEX tombstones_removed_at ON tombstones(removed_at)",
+        "CREATE TABLE quarantine ( id INTEGER PRIMARY KEY, source TEXT NOT NULL, at INTEGER NOT NULL, reason TEXT NOT NULL, record NOT NULL, columns TEXT NOT NULL, seen INTEGER, sum BLOB NOT NULL )",
+    ]
+}
+
+/// Plugins' data, added after the first 2.0 stores. An older file still opens: this is made if it is missing, and an
+/// older build that does not know the table leaves it alone.
+priv const DATA_SQL: str = "CREATE TABLE IF NOT EXISTS data ( at_kind TEXT NOT NULL, at_key BLOB NOT NULL, key TEXT NOT NULL, value BLOB NOT NULL, revision INTEGER NOT NULL, sum BLOB NOT NULL, PRIMARY KEY (at_kind, at_key, key) )"
+
+/// A table.
+@derive(Eq)
+priv struct Def {
+    name: str,
+    /// Every column but the checksum, those that name a row first.
+    columns: Vec<str>,
+    keys: u64,
+}
+
+priv fn t_meta() -> Def { Def { name: "meta", columns: ["k", "v"], keys: 1 } }
+priv fn t_sessions() -> Def { Def { name: "sessions", columns: ["key", "name", "revision", "record"], keys: 1 } }
+priv fn t_tabs() -> Def { Def { name: "tabs", columns: ["key", "session", "revision", "record"], keys: 1 } }
+priv fn t_blocks() -> Def { Def { name: "blocks", columns: ["key", "alias", "session", "creator", "flavor", "run_state", "revision", "record"], keys: 1 } }
+priv fn t_payloads() -> Def { Def { name: "payloads", columns: ["block", "options_format", "options", "saved_format", "saved"], keys: 1 } }
+priv fn t_runs() -> Def { Def { name: "runs", columns: ["block", "run", "at", "record"], keys: 2 } }
+priv fn t_closes() -> Def { Def { name: "closes", columns: ["close", "asked", "until", "record"], keys: 1 } }
+priv fn t_owed() -> Def { Def { name: "owed", columns: ["host", "block", "record"], keys: 2 } }
+priv fn t_stops() -> Def { Def { name: "stops", columns: ["block", "run", "record"], keys: 2 } }
+priv fn t_hosts() -> Def { Def { name: "hosts", columns: ["key", "label", "record"], keys: 1 } }
+priv fn t_externals() -> Def { Def { name: "externals", columns: ["creator", "external", "block", "closed", "record"], keys: 2 } }
+priv fn t_callers() -> Def { Def { name: "callers", columns: ["token_hash", "block", "record"], keys: 1 } }
+priv fn t_creators() -> Def { Def { name: "creators", columns: ["name", "generation", "seen_at", "declaration"], keys: 1 } }
+priv fn t_registrations() -> Def { Def { name: "registrations", columns: ["creator", "generation", "proof_hash"], keys: 2 } }
+priv fn t_homes() -> Def { Def { name: "homes", columns: ["block", "run", "began", "last"], keys: 2 } }
+priv fn t_receipts() -> Def { Def { name: "receipts", columns: ["operation", "at", "receipt"], keys: 1 } }
+priv fn t_tombstones() -> Def { Def { name: "tombstones", columns: ["key", "removed_at"], keys: 1 } }
+priv fn t_quarantine() -> Def { Def { name: "quarantine", columns: ["id", "source", "at", "reason", "record", "columns", "seen"], keys: 1 } }
+priv fn t_data() -> Def { Def { name: "data", columns: ["at_kind", "at_key", "key", "value", "revision"], keys: 3 } }
+
+priv fn all_tables() -> Vec<Def> {
+    [
+        t_meta(), t_sessions(), t_tabs(), t_blocks(), t_payloads(), t_runs(), t_closes(), t_owed(), t_stops(),
+        t_hosts(), t_externals(), t_callers(), t_creators(), t_registrations(), t_homes(), t_receipts(),
+        t_tombstones(), t_quarantine(), t_data(),
+    ]
+}

@@ -1,0 +1,22 @@
+/// What a store is called by for whoever only wants the names in it, while its server may have it open.
+namespace store
+
+/// The names of the sessions in the 2.0 store at `path`, through a copy in `temp`: opening the store itself could fold its
+/// journal into it.
+pub fn session_names(path: str, temp: str) -> Vec<str> needs { Io } fails { Error } {
+    let dir = "$temp/$OLD_COPY${random_name()?}"
+    std.os.mkdir_bytes(std.bytes.of_str(dir), 0o700) catch { why => fail io(dir, why) }
+    let got = try names_through(path, "$dir/store")
+    remove_copy(dir)
+    got?
+}
+
+priv fn names_through(path: str, to: str) -> Vec<str> needs { Io } fails { Error } {
+    copy_parts(path, to)?
+    let c = Conn.open(to, .ReadWrite)?
+    let rows = try c.rows("SELECT name FROM sessions ORDER BY name", [])
+    c.close()
+    let out: Vec<str> = []
+    for row in rows? { out.push(text(row[0]) ?? { fail damaged("a name of a session is no text") }) }
+    out
+}
