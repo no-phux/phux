@@ -15,6 +15,11 @@ the loop.
 | `guests` | who comes from another computer |
 | `settings`, `panes` | what the settings say, when they are read again, and what programs in terminals meet |
 | `looks`, `checkouts`, `files` | what the computer is asked ([`blood/machine`](../machine) finds it out), on threads beside the loop |
+| `finds`, `buttons`, `clipboards`, `awake` | search in folders, mouse buttons of who leaves, copy and paste of linked computers, and no sleep |
+| `away` | what a phone hears while it is away |
+| `shares` | folders that several work in ([`blood/share`](../share) does what is asked), on threads too |
+| `reach`, `ports`, `forwards` | ports for a client elsewhere: where it may get to, who listens, and the bytes of each connection |
+| `lends`, `key_lines` | the ssh keys that a client lends to programs here, and the socket where those ask |
 | `searches`, `hits` | text in what blocks hold, a part at a time |
 | `loop`, `conn`, `out` | the loop, one connection, and what waits to be written to it |
 | `host`, `asks`, `calls`, `asked`, `data` | who is connected, what they ask, and the methods of blocks and of the host |
@@ -26,7 +31,7 @@ the loop.
 | `door`, `spoken`, `written`, `declares`, `programs`, `programs_say`, `announced` | programs that make blocks ([docs/creators.md](../../docs/creators.md)) |
 | `interpreter`, `browser` | a second socket for programs of another protocol, and the one of terminal-browser |
 | `starts` | which program makes what, phux's own and those of plugins, and who waits for one |
-| `upgrades`, `handover`, `terminals_go` | the next server process, and the file that it gets. [From an older phux](./FROM-1X.md) |
+| `upgrades`, `taken_up`, `handover`, `terminals_go` | the next server process, and the file that it gets. [From an older phux](./FROM-1X.md) |
 | `beside/` | the programs that run beside the server: `runs` has them all, `keeper` decides for plugins (`plan`), `lasting` and `hooks` say when one runs, `orphans` ends those of a server that was killed, `found` asks the shell which agents there are, `report` says how they are |
 
 The rules of a change are in [`blood/state`](../state), what a client sees of it in [`blood/edge`](../edge), and every

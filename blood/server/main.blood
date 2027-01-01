@@ -6,7 +6,7 @@ priv shareable extern service phuxd.Session { fn setsid() -> i32 = "setsid" }
 priv fn say_line(level: str, text: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln("phux: ${level}: ${text}") }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, std.os.Libc, store.Sqlite, store.Disk, plugin.Carried, std.tasks.PoolTasks, terminal.Sys, phuxd.Session, phuxd.Limits, std.sys.ProcSys, machine.Libproc, machine.OneList, Bsd } { start() }
+    provide { std.sys.Host, std.os.Libc, store.Sqlite, store.Disk, plugin.Carried, std.tasks.PoolTasks, terminal.Sys, phuxd.Session, phuxd.Limits, std.sys.ProcSys, machine.Libproc, share.Renames, machine.OneList, Bsd } { start() }
 }
 
 priv fn start() -> u8 needs { Io, std.sys.Random, phuxd.Session, phuxd.Limits } {
@@ -23,12 +23,13 @@ priv fn start() -> u8 needs { Io, std.sys.Random, phuxd.Session, phuxd.Limits } 
         return 2
     }
     // Before anything is opened.
-    match try read_policy(phux_beside(own_program())) {
-        .Ok(warnings) => for one in warnings { say_line("warning", one) },
+    asked.policy = match try read_policy(phux_beside(own_program())) {
+        .Ok(says) => { for one in says.warnings { say_line("warning", one) }; says },
         // After an upgrade its programs would be lost with it.
         .Err(no) => {
             say_line(if asked.resume is .Some(_) { "warning" } else { "error" }, "server: ${no.why}")
             if asked.resume is .None { std.sys.Stdio.eprintln("  hint: ${REMEDY}"); return 1 }
+            untrusted(no.why)
         },
     }
     if asked.daemonize { let _ = phuxd.Session.setsid() }
@@ -44,20 +45,24 @@ priv const CALMS_NS: u64 = 1_000_000_000
 priv fn beside(asked: Asked) -> u8 needs { Io, std.sys.Random } {
     // Before there is another thread: one that does not know of it would let a signal end the process.
     let signals = std.sys.Signals.open([.Term, .Int, .Hup]) ?? { says_why("can not listen for signals", ""); return 1 }
-    let (files, around, code) = (Files.new(), machine.Around.here(home_of()), 0u8)
+    let (files, around, code) = (Files.new(phux_beside(own_program())), machine.Around.here(home_of()), 0u8)
     scope {
         let reads = [fork { files.reads_files() } for _ in 0..READERS]
         let (tries, rules) = (fork { files.tries_servers() }, fork { files.reads_rules() })
         let lookers = [fork { files.looks(around) } for _ in 0..LOOKERS]
         let turns = fork { files.in_turn(around) }
+        let sharers = [fork { files.works_in_shares() } for _ in 0..SHARERS]
+        let dialers = [fork { files.dials() } for _ in 0..DIALERS]
         if (try run(asked, signals, files)) is .Err(no) { says_why(no.why, named_in(asked)); code = 1 }
         files.finish()
-        if !files.calms(CALMS_NS) { std.sys.Process.exit(code) }
+        if !files.calms(CALMS_NS) || files.is_dialing() { std.sys.Process.exit(code) }
         for one in move reads { one.join() }
         tries.join()
         rules.join()
         for one in move lookers { one.join() }
         turns.join()
+        for one in move sharers { one.join() }
+        for one in move dialers { one.join() }
     }
     files.release()
     std.sys.Signals.close(move signals) ?? {}
@@ -136,7 +141,7 @@ priv fn begins_cold(address: Address, asked: Asked) -> (Vec<str>, store.Store, H
     let (kept, host) = open(address.path)?
     host.rules = rules
     for path in others_beside(store_at(address.path) ?? "") { host.notes.push("another server could not use the store once, and what was done in it is in $path") }
-    let ready = try { host.registers(mut kept)?; address.listen()? }
+    let ready = try { host.registers(mut kept, asked.policy)?; address.listen()? }
     match move ready { .Ok(door) => (edge, kept, host, door), .Err(no) => { kept.close(); fail no } }
 }
 
@@ -151,6 +156,7 @@ priv fn in_place(move begun: Begun, signals: std.sys.SignalWatcher, asked: Asked
         host.key_files = files_of_keys(std.sys.Env.var_non_empty("PHUX_WORKLOAD_KEYS"), place.state_dir())
         host.may_have_keys = is_there_a_key(host.key_files)
     }
+    if asked.policy.no_share is .Some(why) { notes.push("nothing is shared: $why") }
     host.socket = address.path.clone()
     host.program = installed(started_as())
     host.began_as = seen(own_program())

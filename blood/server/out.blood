@@ -17,6 +17,8 @@ priv struct Queued { frame: Vec<u8>, about: About, is_picture: bool }
 
 pub struct Out {
     priv all: std.VecDeque<Queued>,
+    /// What goes when there is nothing else. Who asked for it says how much that can be.
+    priv behind: std.VecDeque<Vec<u8>>,
     /// Bytes in here, and of them in pictures.
     priv waits: u64 = 0,
     priv pictures: u64 = 0,
@@ -30,7 +32,7 @@ pub struct Out {
     pub is_lost: bool = false,
 }
 
-pub fn Out.new() -> Out { Out { all: std.VecDeque.new(), views: std.BTreeMap.new() } }
+pub fn Out.new() -> Out { Out { all: std.VecDeque.new(), behind: std.VecDeque.new(), views: std.BTreeMap.new() } }
 
 pub fn Out.say<M: wire.Message>(mut o: Out, message: M, about: About = About {}, is_picture: bool = false) {
     if o.is_lost { return }
@@ -43,8 +45,16 @@ pub fn Out.say<M: wire.Message>(mut o: Out, message: M, about: About = About {},
     if o.total() > MOST_WAITS { o.is_lost = true }
 }
 
+/// Behind everything else, for bytes that are no answer a person waits for.
+pub fn Out.say_behind<M: wire.Message>(mut o: Out, message: M) {
+    if o.is_lost { return }
+    let frame = std.bytes.Bytes.new()
+    wire.encode(message, mut frame) ?? { o.is_lost = true; return }
+    o.behind.push_back(frame.view_of().to_vec())
+}
+
 pub fn Out.total(o: Out) -> u64 { o.waits + o.on_way }
-pub fn Out.is_empty(o: Out) -> bool { o.all.is_empty() }
+pub fn Out.is_empty(o: Out) -> bool { o.all.is_empty() && o.behind.is_empty() }
 /// No picture goes to it now.
 pub fn Out.is_full(o: Out) -> bool { o.total() > BEHIND }
 pub fn Out.has_picture(o: Out) -> bool { o.pictures > 0 }
@@ -79,6 +89,11 @@ priv fn Out.took(mut o: Out, one: Queued, mut to: std.bytes.Bytes) {
 /// Moves what goes next to the end of `to`, up to a limit.
 pub fn Out.take(mut o: Out, mut to: std.bytes.Bytes) {
     let most = to.len() + AT_A_TIME
+    o.takes_first(mut to, most)
+    while o.all.is_empty() && to.len() < most { to.push_bytes(o.behind.pop_front() ?? { return }) }
+}
+
+priv fn Out.takes_first(mut o: Out, mut to: std.bytes.Bytes, most: u64) {
     if o.pictures == 0 {
         while to.len() < most { o.took(o.all.pop_front() ?? { return }, mut to) }
         return

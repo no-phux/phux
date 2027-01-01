@@ -107,3 +107,8 @@ jobs:
           echo "$(named sha256)  $archive" | shasum -a 256 -c -
           tar -xzf "$archive" --strip-components 1
           sh "$GITHUB_WORKSPACE/blood/server/session.sh" "$PWD/phuxd" "$PWD/phux"
+      - name: What only a Mac has
+        if: ${{ !cancelled() }}
+        env:
+          PHUX_PROFILE: mac-only
+        run: sh blood/server/on_a_mac.sh "$RUNNER_TEMP/phuxd" "$RUNNER_TEMP/phux"
