@@ -175,7 +175,11 @@ pub fn Lock.go_on(path: str, move held: std.os.Fd) -> Lock needs { std.os.Libc }
         (.Ok(a), .Some(b)) => { let a = std.sys.stat_meta(a); a.inode == b.inode && a.dev == b.dev },
         _ => false,
     }
-    if same { return hold(move held, path)? }
+    if same {
+        // A helper that kept it open would hold the store after this server is gone.
+        if (try std.sys.close_on_exec(held.borrow().raw_fd())) is .Err(why) { std.os.close_quiet(move held); fail io(path, why) }
+        return hold(move held, path)?
+    }
     // Whoever comes next would lock the one that is there now.
     std.os.close_quiet(move held)
     Lock.take(path)?
