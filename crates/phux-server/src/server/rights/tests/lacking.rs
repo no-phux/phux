@@ -27,7 +27,9 @@ async fn a_refusal_names_the_permission_for_a_class() -> Tested {
         let all = parse_scopes(&["*@global"]);
 
         // A paired phone, whose record the owner can add to.
-        let phone = ConnectionGrant::scoped(all.clone(), Some("sha256:phone".to_owned()))?;
+        let mut record = crate::auth::tailnet_owner_test_credential("phone");
+        record.id = "sha256:phone".to_owned();
+        let phone = scoped_grant(&all, Some(&record))?;
         let mut phone = place.join(&phone.with_kind(PrincipalKind::Human));
         let look = refusal(&mut phone, block, false).await?;
         assert_eq!(look, format!("{TO_LOOK}{GRANT}"));
@@ -35,7 +37,7 @@ async fn a_refusal_names_the_permission_for_a_class() -> Tested {
         assert!(typed.contains("grant ID input@display"), "{typed}");
 
         // No such command helps who has no record.
-        let mut guest = place.join(&ConnectionGrant::scoped(all, None)?);
+        let mut guest = place.join(&scoped_grant(&all, None)?);
         assert_eq!(refusal(&mut guest, block, false).await?, TO_LOOK);
 
         // The computer in between has to give it.
