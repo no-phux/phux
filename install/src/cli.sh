@@ -326,5 +326,8 @@ install_server_app() {
         || rm -rf "$entry" ;;
     esac
   done
+  # The server goes back only to a program that nobody else may write, whatever the umask is.
+  chmod -R go-w "$versions" 2>/dev/null || :
+  chmod go-w "$server_root" "${server_root%/*}" 2>/dev/null || :
   detail ok "installed phux Server.app ${build_id} to ${versions}/Current"
 }
