@@ -57,6 +57,8 @@ Run `bash clients/rune/android/tests/computers.sh` with Java 17,
 On macOS and Linux it checks swipe recognition against a recording phone ABI.
 It compiles the host and exercises real
 encrypted files with in-memory substitutes for Keystore and preferences.
+`tests/looper` stands in for Android's Looper, whose epoll set keeps a
+descriptor that is closed too early.
 The script downloads a checksum-pinned Android JSON jar for the JVM test
 only. Set `ANDROID_JSON_JAR` to a local copy for offline use. Where there is none
 yet, the jar is put there.
