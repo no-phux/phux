@@ -216,7 +216,7 @@ fn a_program_that_is_none_of_1x_after_all_says_so() -> Tested {
     let here = Computer::new()?;
     let (old, two) = (here.old(), here.socket());
     let copy = here.home.path().join("phux");
-    std::fs::copy(built("phux"), &copy)?;
+    std::fs::copy(crate::server::serving(), &copy)?;
     let two = two.to_str().ok_or("no text")?;
     let mut starts = here.runs_1x(&copy, &["--socket", two, "server", "--ensure"]);
     assert!(starts.status()?.success());

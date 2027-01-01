@@ -21,6 +21,7 @@ use crate::line::Computer;
 use crate::server::{built, until};
 
 mod compared;
+mod tried;
 
 type Tested = Result<(), Box<dyn Error>>;
 

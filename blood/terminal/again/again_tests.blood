@@ -103,6 +103,10 @@ test "a program that is listed is tried once and leaves the shell" {
         assert after.argv.is_empty() && after.env.is_empty() && s.next(after, .Some(ed(uid)), .None) is .Same
         // Each of these is a reason not to.
         let odd: Vec<ProgramRun> = [ProgramRun { trusted: false, ..ed(uid) }, ed(uid + 1), ProgramRun { argv: ["vi"], ..ed(uid) }, ProgramRun { cwd: .None, ..ed(uid) }, ProgramRun { cwd: .Some("/not/there"), ..ed(uid) }, ProgramRun { argv: ["ed", "\x1b"], ..ed(uid) }]
+        // One of 1.x has it in its launch, and no other record.
+        let came = s.next(Launch { program_resume: .Some(ed(uid)) }, .None, .None)
+        assert came is .This(l) && l.argv == ed(uid).argv
+        assert s.next(Launch { program_resume: .Some(ProgramRun { trusted: false, ..ed(uid) }) }, .None, .None) is .Same
         for i in 0..odd.len() { assert s.next(Launch {}, .Some(odd[i].clone()), .None) is .Same }
         s.again.hears = false
         assert s.next(Launch {}, .Some(ed(uid)), .None) is .Same

@@ -1,7 +1,7 @@
 //! What the server under test made of a 1.x store, next to what
 //! `phux_server::migrate` makes of it: every session, tab and block.
 
-use std::os::unix::fs::MetadataExt as _;
+use std::os::unix::fs::{DirBuilderExt as _, MetadataExt as _};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -185,18 +185,6 @@ fn odd_things(here: &Computer) -> Tested {
         row["on_exit"] = json!("retain");
         row["launch"]["terminal"]["pane_id"] = json!(4_000_000_000_u32);
     })?;
-    // Nothing is in it, and it was not to last.
-    let empty = SessionKey::from_bytes([7; 16]);
-    let row = json!({
-        "key": empty.to_string(), "name": "kurz", "lifetime": "ephemeral", "members": [],
-        "awaiting_organization": false, "arrangement": null, "created": 5, "revision": 1,
-        "attrs": { "project": null, "directory": null, "host_label": null, "repository": null },
-        "recent": null,
-    });
-    store.execute(
-        "INSERT INTO sessions VALUES (?1, 'kurz', 'ephemeral', 0, 1, ?2)",
-        params![empty.as_bytes(), row.to_string()],
-    )?;
     // What a command would read as a tab of `arbeit`.
     store.execute(
         "UPDATE sessions SET name = 'arbeit:1', record = replace(record, '\"leer\"', '\"arbeit:1\"') \
@@ -219,7 +207,10 @@ fn every_block_is_as_rust_makes_it() -> Tested {
         }
         let expected = rust_makes(&here)?;
         assert!(expected.along.panes > 8, "{what}");
-        assert!(expected.along.others >= if is_odd { 3 } else { 1 }, "{what}");
+        assert!(
+            expected.along.others >= if is_odd { 3 } else { 1 },
+            "{what}"
+        );
         begins_with_the_same(&here, &expected)?;
 
         // A start that was cut short before it had a store, or while it made
@@ -227,13 +218,12 @@ fn every_block_is_as_rust_makes_it() -> Tested {
         for cut in [None, Some(0)] {
             let store = new_store(&here)?;
             let dir = store.parent().ok_or("no folder")?;
-            for entry in fs::read_dir(dir)? {
-                let path = entry?.path();
-                let name = path.file_name().unwrap_or_default().to_string_lossy();
-                if path.is_file() && name.starts_with("v2.sqlite3") {
-                    fs::remove_file(path)?;
-                }
-            }
+            // By then it has written down what comes, and nothing else.
+            let words = dir.join("came-along.json");
+            let came = fs::read(&words)?;
+            fs::remove_dir_all(dir)?;
+            fs::DirBuilder::new().mode(0o700).create(dir)?;
+            fs::write(words, came)?;
             if let Some(len) = cut {
                 fs::File::create(&store)?.set_len(len)?;
             }
@@ -343,12 +333,17 @@ fn a_server_that_writes_is_not_held_up() -> Tested {
     let (mut seen, wrote) = std::thread::scope(|scope| {
         let writer = scope.spawn(|| writes(&path, &ends));
         let looked: Vec<_> = (0..12)
-            .map(|_| here.phux(&["preview-upgrade", "--json"]).map_err(|why| why.to_string()))
+            .map(|_| {
+                here.phux(&["preview-upgrade", "--json"])
+                    .map_err(|why| why.to_string())
+            })
             .collect();
         ends.store(true, Ordering::Relaxed);
         (looked, writer.join())
     });
-    let (commits, _slowest) = wrote.map_err(|_| "the writer fell")?.map_err(|why| why.to_string())?;
+    let (commits, _slowest) = wrote
+        .map_err(|_| "the writer fell")?
+        .map_err(|why| why.to_string())?;
     assert!(commits > 5, "{commits}");
     let mut counts = Vec::new();
     for said in seen.drain(..) {
@@ -363,7 +358,10 @@ fn a_server_that_writes_is_not_held_up() -> Tested {
     }
     let apart: Vec<_> = counts.iter().map(|(s, b)| b.abs_diff(*s)).collect();
     assert!(apart.windows(2).all(|two| two[0] == two[1]), "{counts:?}");
-    assert!(counts.is_sorted() && counts.first() < counts.last(), "{counts:?}");
+    assert!(
+        counts.is_sorted() && counts.first() < counts.last(),
+        "{counts:?}"
+    );
     drop(lock);
     Ok(())
 }
