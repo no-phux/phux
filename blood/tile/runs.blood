@@ -19,6 +19,8 @@ priv linear struct Run {
     out: Option<std.os.Fd> = .None,
     tx: std.bytes.Bytes,
     wants: bool = false,
+    /// It reads no more once it has all that.
+    is_last: bool = false,
     /// The system said that its program has ended.
     has_ended: bool = false,
     kills_at: u64 = NEVER,
@@ -41,7 +43,10 @@ pub fn Runs.does(mut r: Runs, mut poll: std.sys.Poller, move what: Do, now: u64)
             .Err(no) => { r.all.push(Run { n, home, tx: std.bytes.Bytes.new() }); return .Some(.Ended { n, code: .None, never: .Some(no.why), log: "" }) },
         },
         .Write(n, bytes) => if r.at(n) is .Some(i) { r.all[i].tx.push_bytes(bytes.view_of()); r.all[i].write(mut poll) },
+        .Last(n, bytes) => if r.at(n) is .Some(i) { r.all[i].tx.push_bytes(bytes.view_of()); r.all[i].is_last = true; r.all[i].write(mut poll) },
         .Kill(n, at) => if r.at(n) is .Some(i) { r.all[i].kills_at = std.num.min(r.all[i].kills_at, at) },
+        // The loop does that.
+        .Lines(_, _) => {},
         .Tidy(n, home) => {
             let i = r.at(n) ?? { return .Some(.Tidied(n)) }
             r.all[i].kill()
@@ -83,9 +88,15 @@ priv fn Run.write(mut r: Run, mut poll: std.sys.Poller) needs { Io } {
         let sent = match try std.os.Libc.write(fd.borrow().raw_fd(), r.tx.view_of()) { .Ok(n) => n.to_u64(), .Err(e) => if e.code == std.os.EINTR { continue } else { if e.code != std.os.EAGAIN { r.tx.clear() }; break } }
         r.tx.consume(sent)
     }
+    if r.tx.is_empty() && r.is_last { return r.reads_no_more(mut poll) }
     if r.tx.is_empty() == !r.wants { return }
     r.wants = !r.wants
     if r.wants { std.sys.Poll.register_fd(mut poll, fd.borrow(), token(r.n, 3), std.sys.Interest.of(.Writable)) ?? {} } else { std.sys.Poll.deregister_fd(mut poll, fd.borrow()) ?? {} }
+}
+
+priv fn Run.reads_no_more(mut r: Run, mut poll: std.sys.Poller) needs { Io } {
+    if move std.mem.take(mut r.input) is .Some(fd) { if r.wants { std.sys.Poll.deregister_fd(mut poll, fd.borrow()) ?? {} }; std.os.close_quiet(move fd) }
+    r.wants = false
 }
 
 /// Its number may be another's once it was let go of, and until then it is not.
@@ -151,7 +162,7 @@ priv fn Run.ends(mut r: Run, mut poll: std.sys.Poller) -> Option<Option<i32>> ne
         if p.ends is .Some(fd) { std.sys.Poll.deregister_fd(mut poll, fd.borrow()) ?? {} }
         (move p).close()
     }
-    if move std.mem.take(mut r.input) is .Some(fd) { if r.wants { std.sys.Poll.deregister_fd(mut poll, fd.borrow()) ?? {} }; std.os.close_quiet(move fd) }
+    r.reads_no_more(mut poll)
     .Some(match how { .Ok(.Exited(code)) => .Some(code), _ => .None })
 }
 

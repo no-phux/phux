@@ -60,3 +60,7 @@ test "what cannot be shown is refused in words" {
     assert why("text/plain", std.bytes.of_str(" ".repeat(5_000_000))) == "that is more than 4 MiB"
     assert kept(wire.Opaque { format: "image/png", bytes: std.bytes.of_str(" ".repeat(2_000_000)) }).format == "text/plain"
 }
+
+test "what somebody wrote acts on nothing" {
+    assert plain("a\r\nb\u{2028}c\rd\te\u{1b}[2J\u{202e}f\u{200b}\u{200d}g\u{9b}") == "a\nb\ncd\te[2Jf\u{200d}g"
+}

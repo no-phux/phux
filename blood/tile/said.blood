@@ -41,6 +41,13 @@ pub fn keeps(key: Key, generation: wire.CreatorGeneration, saved: wire.Opaque) -
     (move l).done()
 }
 
+pub fn event(key: Key, generation: wire.CreatorGeneration, name: str, body: wire.Opaque) -> std.bytes.Bytes {
+    let l = about("block_event", key, generation)
+    l.field("name", name)
+    l.opaque("body", body)
+    (move l).done()
+}
+
 pub fn taken(key: Key, generation: wire.CreatorGeneration, operation: wire.OperationId, no: Option<Untaken>) -> std.bytes.Bytes {
     let l = about("input_taken", key, generation)
     l.field("operation", operation)

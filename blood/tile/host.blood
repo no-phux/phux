@@ -19,11 +19,17 @@ priv struct Held<T> {
 pub enum Do {
     Run { n: u64, home: str, argv: Vec<str>, files: Vec<(str, str)> },
     Write(u64, std.bytes.Bytes),
+    /// The same, and it reads no more after that.
+    Last(u64, std.bytes.Bytes),
+    Lines(u64, Lines),
     /// All that its program started ends at this time.
     Kill(u64, u64),
     /// It is over: whatever is left of it goes, and `tidied` says that.
     Tidy(u64, str),
 }
+
+/// So long an errand has.
+priv const ERRAND_NS: u64 = 30_000 * MS
 
 pub struct Host<T> {
     priv tiles: Vec<Held<T>> = [],
@@ -33,6 +39,8 @@ pub struct Host<T> {
     /// Methods that wait for their answer, by the number that the block knows. An answer to an earlier connection is none.
     priv asked: std.BTreeMap<u64, u32>,
     priv numbers: u64 = 0,
+    /// Errands that are not done, and who sent each.
+    priv errands: Vec<(u64, u64)> = [],
     /// Whose picture went out last: the next one is another's, if one waits.
     priv last: u64 = 0,
     /// For the server, in order.
@@ -116,14 +124,37 @@ priv fn Host.starts<T: Tile + std.Storable>(mut h: Host<T>, key: Key, move start
     h.numbers += 1
     let home = "$folder/${key.block.text()}-${key.run.n}"
     start.home = home.clone()
+    start.key = key
     start.setting = setting.clone()
     h.tiles.push(Held { n: h.numbers, key, home, tile: Tile.begin<T>(start, now) })
+}
+
+/// What came of its file.
+pub fn Host.lines_did<T: Tile + std.Storable>(mut h: Host<T>, n: u64, move what: LinesDid, now: u64) { if h.at(n) is .Some(i) { h.tiles[i].tile.does(.Lines(move what), now) } }
+
+priv fn Host.sends<T: Tile + std.Storable>(mut h: Host<T>, n: u64, home: str, argv: Vec<str>, input: str, now: u64) {
+    h.numbers += 1
+    h.errands.push((h.numbers, n))
+    h.to_do.push(.Run { n: h.numbers, home: errand_home(home, h.numbers), argv: argv.clone(), files: [] })
+    h.to_do.push(.Last(h.numbers, std.bytes.Bytes.from_vec(std.bytes.of_str(input))))
+    h.to_do.push(.Kill(h.numbers, now + ERRAND_NS))
+}
+
+/// Whoever sent it may be over.
+priv fn Host.errand_ended<T: Tile + std.Storable>(mut h: Host<T>, i: u64, code: Option<i32>, never: Option<str>, log: str, now: u64) {
+    let (errand, from) = h.errands.remove(i) ?? { return }
+    h.to_do.push(.Tidy(errand, ""))
+    let why: Option<str> = if code == Option.Some(0) { .None } else { .Some(never.clone() ?? if log.trim().is_empty() { "it was stopped" } else { log.trim().clone() }) }
+    if h.at(from) is .Some(at) { h.tiles[at].tile.does(.Did(why), now) }
 }
 
 /// What its program wrote.
 pub fn Host.wrote<T: Tile + std.Storable>(mut h: Host<T>, n: u64, bytes: [u8], now: u64) { if h.at(n) is .Some(i) { h.tiles[i].tile.hears(bytes, now) } }
 
-pub fn Host.program_ended<T: Tile + std.Storable>(mut h: Host<T>, n: u64, code: Option<i32>, never: Option<str>, log: str, now: u64) { if h.at(n) is .Some(i) { h.tiles[i].tile.does(.Ended { code, never: never.clone(), log: log.clone() }, now) } }
+pub fn Host.program_ended<T: Tile + std.Storable>(mut h: Host<T>, n: u64, code: Option<i32>, never: Option<str>, log: str, now: u64) {
+    if h.errands.find_index({ one => one.0 == n }) is .Some(i) { return h.errand_ended(i, code, never, log, now) }
+    if h.at(n) is .Some(i) { h.tiles[i].tile.does(.Ended { code, never: never.clone(), log: log.clone() }, now) }
+}
 
 pub fn Host.due<T: Tile + std.Storable>(h: Host<T>) -> u64 { let at = NEVER; for t in h.tiles { if t.over is .None { at = std.num.min(at, t.tile.due()) } }; at }
 
@@ -132,16 +163,18 @@ pub fn Host.step<T: Tile + std.Storable>(mut h: Host<T>, now: u64) {
     for i in 0..h.tiles.len() {
         if h.tiles[i].over is .Some(_) { let _ = h.tiles[i].tile.take_says(); continue }
         if h.tiles[i].tile.due() <= now { h.tiles[i].tile.wakes(now) }
-        for say in move h.tiles[i].tile.take_says() { if h.tiles[i].over is .None { h.passes(i, move say) } }
+        for say in move h.tiles[i].tile.take_says() { if h.tiles[i].over is .None { h.passes(i, move say, now) } }
     }
 }
 
-priv fn Host.passes<T: Tile + std.Storable>(mut h: Host<T>, i: u64, move say: Say) {
+priv fn Host.passes<T: Tile + std.Storable>(mut h: Host<T>, i: u64, move say: Say, now: u64) {
     let (n, key, generation) = (h.tiles[i].n, h.tiles[i].key, h.generation)
     match move say {
         .Run { argv, files } => h.to_do.push(.Run { n, home: h.tiles[i].home.clone(), argv, files }),
         .Write(bytes) => h.to_do.push(.Write(n, move bytes)),
         .Kill(at) => h.to_do.push(.Kill(n, at)),
+        .Lines(what) => h.to_do.push(.Lines(n, move what)),
+        .Errand { argv, input } => h.sends(n, h.tiles[i].home.clone(), argv, input, now),
         .Over(outcome) => h.is_over(i, .Over(outcome)),
         .CanNot { stage, why } => h.is_over(i, .CanNot { stage, why }),
         .Keep(saved) => if h.is_heard { h.lines.push_back(keeps(key, generation, saved)) } else { h.tiles[i].kept = .Some(saved) },
@@ -156,6 +189,7 @@ priv fn Host.says<T: Tile + std.Storable>(mut h: Host<T>, i: u64, key: Key, move
         .Status(s) => h.lines.push_back(status(key, h.generation, s)),
         .Taken { operation, no } => h.lines.push_back(taken(key, h.generation, operation, no)),
         .Answer(number, answer) => h.answers(number, answer),
+        .Event { name, body } => h.lines.push_back(event(key, h.generation, name, body)),
         .Picture(p) => {
             h.tiles[i].pictures.retain { old => old.output != p.output }
             h.tiles[i].pictures.push(move p)

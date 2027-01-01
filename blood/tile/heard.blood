@@ -48,9 +48,8 @@ priv fn read(v: std.json.Value) -> Heard fails { wire.Fault } {
         "block_resize" => .Of(key(v)?, .Size(size(part(v, "size")?)?)),
         "block_watched" => .Of(key(v)?, .Watched(must(v, "output")?, must(v, "watched")?)),
         "block_read" | "block_call" => {
-            let call = part(v, "call")?
             let of: Option<Key> = if v.get_view("of") is .Some(at) { .Some(key(at)?) } else { .None }
-            .Call { request: must(v, "request")?, of, call: Call { method: must(call, "method")?, args: opaque(part(call, "args")?)? } }
+            .Call { request: must(v, "request")?, of, call: call(part(v, "call")?)? }
         },
         "block_stop" => .Of(key(v)?, .Stop(within(part(v, "how")?)?)),
         "block_closed" => .Of(key(v)?, .Stop(within(part(part(v, "gone")?, "how")?)?)),
@@ -68,9 +67,14 @@ priv fn ready(v: std.json.Value) -> Ready fails { wire.Fault } {
     Ready { generation: must(v, "generation")?, proof: must(v, "proof")?, credit: must(part(v, "limits")?, "credit")?, runs }
 }
 
+priv fn call(v: std.json.Value) -> Call fails { wire.Fault } {
+    let names: Option<Named> = if v.get_view("names") is .Some(n) { if n.is_null() { .None } else { .Some(Named { block: must(n, "block")?, alias: must(n, "alias")? }) } } else { .None }
+    Call { method: must(v, "method")?, args: opaque(part(v, "args")?)?, from: may(v, "from")?, operation: may(v, "operation")?, names }
+}
+
 priv fn start(v: std.json.Value) -> Start fails { wire.Fault } {
     let size: Option<Size> = if v.get_view("size") is .Some(s) { if s.is_null() { .None } else { .Some(size(s)?) } } else { .None }
-    Start { flavor: must(v, "flavor")?, options: opaque(part(v, "options")?)?, saved: may_opaque(v, "saved")?, size }
+    Start { alias: may(v, "alias")?, flavor: must(v, "flavor")?, options: opaque(part(v, "options")?)?, saved: may_opaque(v, "saved")?, size }
 }
 
 priv fn input(v: std.json.Value) -> Input fails { wire.Fault } { Input { bytes: bytes(v, "body")?, operation: may(v, "operation")?, quiet_ms: may(v, "quiet_ms")? } }

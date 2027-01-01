@@ -52,10 +52,14 @@ priv fn is_ours(at: str) -> bool needs { std.os.Libc } {
     meta.kind is .Dir && std.os.current_euid() == Option.Some(std.sys.stat_uid(is)) && meta.mode & 0o077 == 0
 }
 
-/// Whether the folder of a block can have that name.
+/// The folder of an errand, beside that of the block that sent it.
+pub fn errand_home(home: str, n: u64) -> str { "${home[..(home.rfind("/") ?? { return "" }) + 1]}$ERRAND-$n" }
+priv const ERRAND: str = "errand"
+
+/// Whether the folder of a block, or of an errand, can have that name.
 priv fn is_of_a_block(name: str) -> bool {
     let cut = name.rfind("-") ?? { return false }
-    (try wire.BlockKey.from_text(name[..cut])).is_ok() && (std.num.parse_u64(name[cut + 1..]) ?? 0) > 0
+    (name[..cut] == ERRAND || (try wire.BlockKey.from_text(name[..cut])).is_ok()) && (std.num.parse_u64(name[cut + 1..]) ?? 0) > 0
 }
 
 /// Whether there is still a place for a server.
