@@ -158,3 +158,37 @@ test "a key that came while its creator still said what would run has that read 
     b.is_personal(asked)
     assert b.reason(owner)? == "not_reviewed" && !b.is_running(block)
 }
+
+/// The next server over the same records, which hears from its edge who is paired.
+priv fn Bench.next_server(b: Bench, paired: Vec<Guest>) -> Bench fails { wire.Fault, state.Refusal } {
+    let next = new_bench()?
+    next.h.m = b.h.m.clone()
+    next.h.has_edge = true
+    next.h.paired = .Some(paired.clone())
+    next.ours = b.ours
+    next
+}
+
+test "what a key starts stays the owner's while no edge runs, and after the next start" {
+    let b = new_bench()?
+    let block = b.ended()?
+    let was = b.h.m.blocks.get_cloned(block)
+    // A server without listeners, and somebody is paired.
+    b.h.may_have_keys = true
+    let agent = b.owner()
+    b.sits_in(agent, block)
+    b.brings(agent, block)
+    assert b.reason(agent)? == "a_key_starts_it" && !b.is_running(block) && b.h.m.blocks.get_cloned(block) == was
+    let next = b.next_server([key_to(block)?])?
+    let key = next.guest([on_block(block, [.Create, .Observe, .Inventory])])
+    // It runs what the owner left there, and brings nothing of its own.
+    next.brings(key, block)
+    assert next.reason(key)? == "a_key_starts_it" && !next.is_running(block)
+    let asked = next.again(key, block)
+    next.is_personal(asked)
+    assert next.reason(key)? == "" && next.is_running(block)
+    // The owner in person may, with no edge too.
+    let owner = b.owner()
+    b.brings(owner, block)
+    assert b.reason(owner)? == "" && b.is_running(block)
+}

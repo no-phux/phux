@@ -41,8 +41,8 @@ pub fn Host.may_bring(h: Host, i: u64, op: wire.Op, options: Vec<wire.Opaque>) f
     if !h.clients[i].viewer.sees_row(row) || h.clients[i].viewer.rights.may(.Create, state.On.block(row)) == .No { return }
     let at = "@${row.alias.n}"
     if h.paired is .None {
-        // Without an edge nobody comes with a key.
-        if !h.has_edge { return }
+        // Without an edge nobody comes with a key now, but one that is on disk comes to the next server.
+        if !h.has_edge && !h.may_have_keys { return }
         fail edge.No.new(.PermissionDenied, "a_key_starts_it", "it can't be read whether a key starts $at, so only the owner in person changes what it runs now")
     }
     if !h.begins_as_made(row.key) { return }

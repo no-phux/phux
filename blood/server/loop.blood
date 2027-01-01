@@ -177,6 +177,8 @@ priv fn Loop.rounds(mut l: Loop, mut host: Host, worker: store.Worker, files: Fi
         for e in ready { l.take(e, mut host, signals, now)? }
         // Who is gone says nothing more, whatever it sent already.
         l.edges(mut host, now)
+        // Somebody may have been paired just now.
+        host.may_have_keys = is_there_a_key(host.key_files)
         for i in 0..l.conns.len() { l.conns[i].hear(mut host, now) }
     }
 }
