@@ -218,6 +218,7 @@ jobs:
     needs: [tip, compilers]
     if: ${{ !cancelled() && needs.tip.outputs.waiting != 'true' }}
     permissions:
+      actions: read
       issues: write
     uses: ./.github/workflows/blood-report.yml
     with:
@@ -257,6 +258,7 @@ jobs:
     needs: tip
     if: ${{ !cancelled() && needs.tip.outputs.asked == 'true' }}
     permissions:
+      actions: read
       issues: write
     uses: ./.github/workflows/blood-report.yml
     with:
