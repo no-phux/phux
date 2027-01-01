@@ -79,7 +79,8 @@ fn who_goes_back_has_its_own_edge() -> Tested {
         puts_next_version(&new, &beside)?;
         puts_next_version(&new.with_file_name("phux-edge"), &edge)?;
         std::fs::write(host.here.socket().with_extension("sock.stops"), step)?;
-        host.here.does(&["upgrade"])?;
+        let said = host.here.phux(&["upgrade"])?;
+        assert_eq!(said.code, Some(2), "{step}: {said:?}");
         sees(step);
         assert!(runs()?.to_string_lossy().ends_with(" (deleted)"), "{step}");
     }

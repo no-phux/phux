@@ -75,6 +75,7 @@ pub enum Order {
     Lines(LinesDid),
     /// An errand is done, or why not.
     Did(Option<str>),
+    Clock(Clock),
 }
 
 pub enum Say {
@@ -102,7 +103,14 @@ pub enum Say {
     Lines(Lines),
     /// Runs this beside its own program, and gives it `input` to read. It has 30 seconds.
     Errand { argv: Vec<str>, input: str },
+    /// Asks what time it is, and how the clock here stood at these times.
+    Clock(Vec<std.time.Timestamp>),
+    /// For the log of the server.
+    Note(str),
 }
+
+/// `zone` is how many seconds the clock here is ahead of UTC, now and at each of the times that were asked.
+pub struct Clock { pub now: std.time.Timestamp, pub zone: i64 = 0, pub zones: Vec<i64> = [] }
 
 pub enum Untaken { NotTaken, Refused(str) }
 

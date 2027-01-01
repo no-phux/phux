@@ -7,7 +7,15 @@ pub bundle Starts = { terminal.Sys, tile.Session }
 /// Run a creator as a program of its own
 @derive(phux.Family)
 @phux.Family(name: "creator", heading: "Scripting", hidden: true, examples: "phux creator run -- ./my-creator --config creator.json")
-pub enum Creator { Run(Run), Document(Document), Page(Page) }
+pub enum Creator { Run(Run), Chat(Chat), Document(Document), Page(Page) }
+
+/// Hold the chats of the server
+///
+/// Opening a chat starts this. It goes on while there is one, also when the server is upgraded, and ends a minute after
+/// the last one was closed. What was said is in files beside the store of the server.
+@derive(phux.Verb, Copy)
+@phux.Verb(name: "chat")
+pub struct Chat {}
 
 /// Hold the texts and pictures that are tiles of the server
 ///
@@ -29,11 +37,20 @@ pub fn run(c: Creator, mut out: phux.Out) -> u8 needs { phux.Io, Starts } {
     let socket = if out.socket.is_empty() { place.socket() } else { out.socket.clone() }
     let (name, ended) = match c {
         .Run(r) => return run_program(r.program, socket),
+        .Chat(_) => ("chat", provide { Chats(socket) } { try tile.run<chat.Chat>(socket) }),
         .Document(_) => ("document", provide { tile.NoSetting } { try tile.run<document.Document>(socket) }),
         .Page(_) => ("page", provide { Browser } { try tile.run<page.Page>(socket) }),
     }
     if ended is .Err(no) { std.sys.Stdio.eprintln("phux: error: creator $name: ${no.why}"); return 1 }
     0
+}
+
+/// Where chats are kept, what their owner is called, and the phux that brings their letters.
+priv layer Chats(socket: str): tile.Setting needs { phux.Io } {
+    fn says() -> Vec<str> fails { tile.NotRun } {
+        let phux = std.sys.Process.self_path() catch { why => fail tile.NotRun { why: "$why" } }
+        ["${place.store(socket)}/chats", std.sys.Env.var_non_empty("USER") ?? "owner", phux]
+    }
 }
 
 /// What shows web pages here, read again for each page.
