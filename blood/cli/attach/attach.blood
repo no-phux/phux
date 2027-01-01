@@ -87,9 +87,8 @@ pub fn run(c: Attach, mut out: phux.Out) -> u8 needs { phux.Shows } fails { phux
     if !out.asks || !out.screen { if c.unseen(out) is .Some(no) { fail no } }
     out.needs_terminal()?
     c.check(out)?
-    recorded(c.rec, c.rec_format)?
     let role: phux.tui.Role = if c.viewer { .Viewer } else if c.take { .Take } else { .Usual }
-    let what = phux.tui.What { role, locked: c.lock_size }
+    let what = phux.tui.What { role, locked: c.lock_size, rec: recorded(c.rec, c.rec_format)? }
     if c.goes_to(mut out)? is .Some(to) { return to.present(what, mut out)? }
     let l = opened(mut out, !c.viewer)?
     l.present_at(c.session, what, mut out)?
@@ -98,17 +97,17 @@ pub fn run(c: Attach, mut out: phux.Out) -> u8 needs { phux.Shows } fails { phux
 /// `phux` without a word: the session that was shown last.
 pub fn alone(asked: phux.Root, mut out: phux.Out) -> u8 needs { phux.Shows } fails { phux.Refusal } {
     out.needs_terminal()?
-    recorded(asked.rec, asked.rec_format)?
-    if asked.remote is .Some(name) { return phux.attach.there(name, .None)?.present(phux.tui.What {}, mut out)? }
+    let what = phux.tui.What { rec: recorded(asked.rec, asked.rec_format)? }
+    if asked.remote is .Some(name) { return phux.attach.there(name, .None)?.present(what, mut out)? }
     let l = opened(mut out, true)?
-    l.present(phux.tui.What {}, mut out)?
+    l.present(what, mut out)?
 }
 
 /// Refuses before anything is started what would be a surprise after it.
-priv fn recorded(path: Option<str>, format: Option<phux.RecFormat>) needs { phux.Io } fails { phux.Refusal } {
-    let .Some(to) = path else { return }
-    let _ = phux.rec.plan(to, format) catch { no => fail phux.refused("cli_error", no.message, no.remedy, no.exit) }
-    fail phux.not_here("recording what is attached")
+priv fn recorded(path: Option<str>, format: Option<phux.RecFormat>) -> Option<phux.rec.Plan> needs { phux.Io } fails { phux.Refusal } {
+    let .Some(to) = path else { return .None }
+    let plan = phux.rec.plan(to, format) catch { no => fail phux.refused("cli_error", no.message, no.remedy, no.exit) }
+    .Some(plan)
 }
 
 /// Without a terminal nothing is shown. But that there is no such session is the real mistake, and nobody starts a server

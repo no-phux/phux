@@ -84,6 +84,6 @@ priv fn There.by_ssh(t: There, what: phux.tui.What, mut out: phux.Out) -> u8 nee
     if t.session is .Some(name) { words.append_cloned(["--", name.clone()]) }
     let to = (e.ssh ?? (e.endpoint.strip_prefix("ssh://") ?? e.name)).clone()
     let line = std.text.join([phux.shell_word(w) for w in words], " ")
-    out.say(.Info, "ssh keeps no login here, so this shows the client of ${t.far.name}")
+    out.say(.Info, "ssh keeps no login here, so this shows the client of ${t.far.name}${if what.rec is .Some(_) { ", and nothing is recorded" } else { "" }}")
     phux.there.on_terminal([std.sys.Env.var_non_empty("PHUX_SSH") ?? "ssh", "-t", "--", to, line])?
 }
