@@ -32,27 +32,36 @@ pub fn ran_before(socket: str, pid: i32) -> str needs { std.sys.Fs, Bsd } {
     if said.starts_with(mark) { said[mark.len()..].clone() } else { "" }
 }
 
+/// What a server can go back to, and why it does not go to others that lie there.
+pub struct WaysBack { programs: Vec<str> = [], not: Vec<str> = [] }
+
 /// What may have run before the program that is `installed` now, the likeliest first. This one was `started` by that name.
 /// What `said` names is only asked first: it has to be one of those that lie there like any other, and nobody else may
 /// have put those there.
-pub fn kept_before(installed: str, started: str, said: str) -> Vec<str> needs { std.sys.Fs, std.os.Libc } {
+pub fn kept_before(installed: str, started: str, said: str) -> WaysBack needs { std.sys.Fs, std.os.Libc } {
+    let found = WaysBack {}
     let beside = "${place.folder(installed)}/$UPDATED_FROM"
-    if is_ours(beside, .File, WORLD) && is_ours(place.folder(beside), .Dir, WORLD) { return [beside] }
-    let .Some((all, _)) = app_of(installed) else { return [] }
-    let now = std.sys.Fs.read_link("$all/Current") ?? { return [] }
+    if std.sys.Fs.exists(beside) ?? false {
+        for path in [beside.clone(), place.folder(beside)] { if open_to(path, WORLD) is .Some(why) { found.not.push(why); return found } }
+        found.programs.push(beside)
+        return found
+    }
+    let .Some((all, _)) = app_of(installed) else { return found }
+    let now = std.sys.Fs.read_link("$all/Current") ?? { return found }
     // Who went back to this one has tried the others. They would send each other back for ever.
-    if app_of(started) is .Some((_, name)) { if name != "Current" && name != now { return [] } }
-    let (found, when): (Vec<str>, std.Map<str, i64>) = ([], std.Map.new())
+    if app_of(started) is .Some((_, name)) { if name != "Current" && name != now { return found } }
+    let when: std.Map<str, i64> = std.Map.new()
     for one in std.sys.Fs.list(all) ?? [] {
         let program = "$all/${one.name}/$APP"
-        if one.name == "Current" || one.name == now || !is_all_ours(program, all) { continue }
+        if one.name == "Current" || one.name == now || !(std.sys.Fs.exists(program) ?? false) { continue }
+        if others_at(program, place.folder(place.folder(all))) is .Some(why) { if !found.not.contains(why) { found.not.push(why) }; continue }
         let installed_at = (std.sys.Fs.lstat("$all/${one.name}") ?? { continue }).modified.ns
         when.insert(program.clone(), if store.is_same_file(said, program) { i64.MAX } else { installed_at })
-        found.push(program)
+        found.programs.push(program)
     }
     // The one that ran, and then the one that was installed last.
-    found.sort_by_key { one => -(when.get_cloned(one) ?? 0) }
-    found.truncate(MOST_BEFORE)
+    found.programs.sort_by_key { one => -(when.get_cloned(one) ?? 0) }
+    found.programs.truncate(MOST_BEFORE)
     found
 }
 
@@ -63,23 +72,27 @@ priv const WORLD: u16 = 0o002
 /// The app of the server is in its person's own `Library`, never in `/Applications`, so there no group is let in.
 priv const OTHERS: u16 = 0o022
 
-/// The program, and each folder from there up to `all`. No link leads to another place.
-priv fn is_all_ours(program: str, all: str) -> bool needs { std.sys.Fs, std.os.Libc } {
-    if !is_ours(program, .File, OTHERS) { return false }
-    let dir = place.folder(program)
-    while dir.len() >= all.len() {
-        if !is_ours(dir, .Dir, OTHERS) { return false }
-        dir = place.folder(dir)
+/// Why somebody else may have put this program there: itself, or a folder from there up to `top`, which is the first that
+/// is phux's own.
+priv fn others_at(program: str, top: str) -> Option<str> needs { std.sys.Fs, std.os.Libc } {
+    let path = program.clone()
+    while path.len() >= top.len() {
+        if open_to(path, OTHERS) is .Some(why) { return .Some(why) }
+        path = place.folder(path)
     }
-    true
+    .None
 }
 
-/// It decides what runs with everybody's sessions: this user has put it there, or the administrator.
-priv fn is_ours(path: str, kind: std.sys.FileKind, others: u16) -> bool needs { std.sys.Fs, std.os.Libc } {
-    if (std.sys.Fs.lstat(path) ?? { return false }).kind != kind { return false }
-    let is = std.os.lstat_bytes(std.bytes.of_str(path)) ?? { return false }
+/// It decides what runs with everybody's sessions: this user has put it there, or the administrator. No link leads to
+/// another place.
+priv fn open_to(path: str, others: u16) -> Option<str> needs { std.sys.Fs, std.os.Libc } {
+    let kind = (std.sys.Fs.lstat(path) ?? { return .Some("$path can not be read") }).kind
+    if !(kind is .File || kind is .Dir) { return .Some("$path is a link") }
+    let is = std.os.lstat_bytes(std.bytes.of_str(path)) ?? { return .Some("$path can not be read") }
     let uid = std.sys.stat_uid(is)
-    (uid == 0 || std.os.current_euid() == .Some(uid)) && std.sys.stat_mode(is) & others == 0
+    if uid != 0 && std.os.current_euid() != .Some(uid) { return .Some("$path belongs to somebody else") }
+    if std.sys.stat_mode(is) & others == 0 { return .None }
+    .Some("others may write in $path: `chmod go-w ${terminal.quoted(path)}` puts that right")
 }
 
 /// The folder with all releases, and the name of the one that a program is of.
