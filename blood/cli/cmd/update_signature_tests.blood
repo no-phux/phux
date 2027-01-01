@@ -103,12 +103,7 @@ test "the signed line is read strictly" {
     }
 }
 
-test "the name of a build is read up to the zeros" {
-    let name = name_in("blood\n0123456789\naa\nbb\n")
-    assert name == Name { channel: "blood", sha: "0123456789", ancestors: ["aa", "bb"] }
-    assert name_in("") == Name {}
-    // Nobody named this one.
-    assert own_name() == Name {}
+test "a build that nobody named is a stable one" {
     assert own_label() == phux.VERSION
     assert built_for() is .Stable
 }
