@@ -293,6 +293,17 @@ pub fn Link.call(mut l: Link, block: wire.BlockRef, method: str, args: wire.Opaq
     } catch { why => fail refusal(why) }
 }
 
+/// Asks the server itself to do something. `args` and the answer are JSON.
+pub fn Link.call_host(mut l: Link, method: str, args: str) -> Result<str, server.Failed> needs { phux.Io } fails { phux.Refusal } {
+    let id = l.number()
+    let operation = operation()?
+    let said = wire.Opaque { format: "host.json/1", bytes: std.bytes.of_str(args) }
+    try {
+        l.line.send(client.BlockCall { request_id: id, to: .Host, method: method.clone(), args: said, operation })?
+        loop { if l.answer(id)? is .BlockResult(r) && r.request_id == id { return .Ok(std.text.from_utf8_lossy(r.result.bytes)) } }
+    } catch { why => match why { .Refused(no) => .Err(no.clone()), _ => fail refusal(why) } }
+}
+
 /// From now on no answer is waited for past `until`. Returns what `calm` takes to undo it.
 pub fn Link.hurry(mut l: Link, until: Option<u64>) -> u64 needs { std.sys.Clock } {
     let had = l.line.patience
