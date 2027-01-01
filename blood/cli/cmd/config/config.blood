@@ -55,7 +55,7 @@ pub fn run(c: Cfg, mut out: phux.Out) -> u8 needs { phux.Io, plugin.Carried } fa
 /// Pure path math: prints the path whether or not the file exists. `--json` prints
 /// `{"schema_version":1,"path":"...","exists":bool}`.
 @derive(phux.Verb, Copy)
-@phux.Verb(name: "path")
+@phux.Verb(name: "path", alone: true)
 pub struct Path {
     @phux.Verb(with: true)
     pub json: phux.Json<Where>,

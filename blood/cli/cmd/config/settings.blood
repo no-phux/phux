@@ -7,7 +7,7 @@ namespace phux.cfg
 /// each one does, the values it accepts, its shipped default, and when a change applies. Tables and lists, such as key
 /// bindings, are not here: edit the file.
 @derive(phux.Verb, Copy)
-@phux.Verb(name: "settings")
+@phux.Verb(name: "settings", alone: true)
 pub struct Settings {
     @phux.Verb(with: true)
     pub json: phux.Json<All>,
@@ -19,7 +19,7 @@ pub struct Settings {
 /// is, comments included. Your file is the top layer, so the new value wins over an `extends` layer. Run `phux config
 /// reload` for running clients to apply it.
 @derive(phux.Verb)
-@phux.Verb(name: "set", examples: "phux config set sidebar.width 32\nphux config set defaults.shell /bin/zsh\nphux config set voice.transcriber 'whisper --stdin'")
+@phux.Verb(name: "set", alone: true, examples: "phux config set sidebar.width 32\nphux config set defaults.shell /bin/zsh\nphux config set voice.transcriber 'whisper --stdin'")
 pub struct Set {
     /// The setting, as `phux config settings` prints it.
     @phux.Verb(value: "KEY")
@@ -37,7 +37,7 @@ pub struct Set {
 /// The value beneath shows through: an `extends` layer's, else the shipped default. The output names it. Layers are
 /// never edited.
 @derive(phux.Verb)
-@phux.Verb(name: "unset", examples: "phux config unset sidebar.width")
+@phux.Verb(name: "unset", alone: true, examples: "phux config unset sidebar.width")
 pub struct Unset {
     /// The setting, as `phux config settings` prints it.
     @phux.Verb(value: "KEY")

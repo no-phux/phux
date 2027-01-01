@@ -15,7 +15,7 @@ pub enum Terminfo { Host(Host), Setup(Setup), Show(ShowSource), Status(Status) }
 /// DESTINATION is a registered machine's name (`phux host ls`) or anything ssh accepts. The source is piped to `tic`
 /// there, into that user's ~/.terminfo.
 @derive(phux.Verb)
-@phux.Verb(name: "host")
+@phux.Verb(name: "host", alone: true)
 pub struct Host {
     /// The machine's name or ssh destination.
     @phux.Verb(value: "DESTINATION", complete: "hosts")
@@ -30,7 +30,7 @@ pub struct Host {
 /// describe that TERM; source the guard it writes (`ssh-term.sh` beside your config) from your shell's startup file,
 /// and ssh from a pane sends xterm-256color instead. `phux terminfo host` installs the entry on a host.
 @derive(phux.Verb, Copy)
-@phux.Verb(name: "setup")
+@phux.Verb(name: "setup", alone: true)
 pub struct Setup {
     @phux.Verb(with: true)
     pub json: phux.Json<Done>,
@@ -38,12 +38,12 @@ pub struct Setup {
 
 /// Print the xterm-phux terminfo source
 @derive(phux.Verb, Copy)
-@phux.Verb(name: "show")
+@phux.Verb(name: "show", alone: true)
 pub struct ShowSource {}
 
 /// Report which TERM a new pane gets, and why
 @derive(phux.Verb, Copy)
-@phux.Verb(name: "status")
+@phux.Verb(name: "status", alone: true)
 pub struct Status {
     @phux.Verb(with: true)
     pub json: phux.Json<Now>,

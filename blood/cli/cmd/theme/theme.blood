@@ -17,7 +17,7 @@ pub enum Theme { Install(Install), List(List), Remove(Remove), Set(Set), Show(Sh
 /// `OpenCode` theme (`.json`, the terminal or the desktop kind), else a Ghostty theme. An `OpenCode` theme that draws
 /// both modes also installs `NAME-light`. Installing the same name again replaces it. Nothing in a theme is executed.
 @derive(phux.Verb)
-@phux.Verb(name: "install")
+@phux.Verb(name: "install", alone: true)
 pub struct Install {
     /// Git URL, local theme directory, or Ghostty or `OpenCode` theme file.
     @phux.Verb(value: "SOURCE", complete: "files")
@@ -28,7 +28,7 @@ pub struct Install {
 
 /// List installed and plugin-provided themes; `*` marks the selected one
 @derive(phux.Verb, Copy)
-@phux.Verb(name: "list", also: "ls")
+@phux.Verb(name: "list", alone: true, also: "ls")
 pub struct List {
     @phux.Verb(with: true)
     pub json: phux.Json<Themes>,
@@ -38,7 +38,7 @@ pub struct List {
 ///
 /// A plugin-provided theme is refused here: disable the plugin instead.
 @derive(phux.Verb)
-@phux.Verb(name: "remove", also: "rm")
+@phux.Verb(name: "remove", alone: true, also: "rm")
 pub struct Remove {
     /// Catalog name.
     @phux.Verb(value: "NAME", complete: "themes")
@@ -69,7 +69,7 @@ pub struct Set {
 /// Prints the mode, every semantic colour after the fallback cascade, the palette-0..15 mapping, and the
 /// foreground-on-background contrast ratio.
 @derive(phux.Verb)
-@phux.Verb(name: "show")
+@phux.Verb(name: "show", alone: true)
 pub struct ShowOne {
     /// Catalog name. Omit for the theme `config.toml` selects.
     @phux.Verb(value: "NAME", complete: "themes")

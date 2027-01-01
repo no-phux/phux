@@ -11,7 +11,7 @@ pub enum Distro { Current(DistroCurrent), List(DistroList), Off(DistroOff), Use(
 
 /// Show the selected managed distro, not arbitrary user extends layers
 @derive(phux.Verb, Copy)
-@phux.Verb(name: "current")
+@phux.Verb(name: "current", alone: true)
 pub struct DistroCurrent {
     @phux.Verb(with: true)
     pub json: phux.Json<Chosen>,
@@ -19,7 +19,7 @@ pub struct DistroCurrent {
 
 /// List bundled names in search precedence, sorted by name
 @derive(phux.Verb, Copy)
-@phux.Verb(name: "list")
+@phux.Verb(name: "list", alone: true)
 pub struct DistroList {
     @phux.Verb(with: true)
     pub json: phux.Json<Distros>,
@@ -27,7 +27,7 @@ pub struct DistroList {
 
 /// Remove only the managed distro entry, leaving personal config intact
 @derive(phux.Verb, Copy)
-@phux.Verb(name: "off")
+@phux.Verb(name: "off", alone: true)
 pub struct DistroOff {
     @phux.Verb(with: true)
     pub json: phux.Json<Chosen>,
@@ -37,7 +37,7 @@ pub struct DistroOff {
 ///
 /// Preserves comments, user overrides, and other extends entries.
 @derive(phux.Verb)
-@phux.Verb(name: "use")
+@phux.Verb(name: "use", alone: true)
 pub struct DistroUse {
     /// A bundled name, or a path to a layer file or its directory.
     @phux.Verb(value: "NAME_OR_PATH", complete: "files")

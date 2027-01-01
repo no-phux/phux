@@ -3,7 +3,7 @@ namespace phux.cfg
 
 /// List plugin manifests declared by `[[plugins]]`
 @derive(phux.Verb, Copy)
-@phux.Verb(name: "plugins")
+@phux.Verb(name: "plugins", alone: true)
 pub struct Plugins {
     @phux.Verb(with: true)
     pub json: phux.Json<PluginRows>,

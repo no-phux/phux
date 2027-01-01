@@ -10,7 +10,7 @@ namespace phux.cfg
 /// Exits 0 when clean, 1 when anything was found, and 2 when the check could not run (an unreadable or missing PATH,
 /// or malformed TOML), so it can gate a dotfiles CI run.
 @derive(phux.Verb)
-@phux.Verb(name: "check")
+@phux.Verb(name: "check", alone: true)
 pub struct Check {
     /// Config file to check. Defaults to the resolved config path, where a missing file is clean (shipped defaults
     /// apply); a PATH you name must exist.
@@ -81,7 +81,7 @@ pub fn themes() -> Vec<config.PluginTheme> needs { phux.Io } {
 /// which layer of the `extends` stack set each effective key instead of the values. `[defaults.env]` values print as
 /// `<redacted>`.
 @derive(phux.Verb, Copy)
-@phux.Verb(name: "show")
+@phux.Verb(name: "show", alone: true)
 pub struct ShowAll {
     /// Show the shipped defaults verbatim, not the merged result.
     @phux.Verb(flag: "--default", conflicts: "--layers --json")

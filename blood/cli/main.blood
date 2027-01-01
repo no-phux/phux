@@ -81,7 +81,7 @@ priv fn may(asked: Root, root: Node, line: Line) fails { Refusal } {
         let _ = phux.there.read(slot.words[slot.words.len() - 1], "--remote")?
     }
     if asked.socket is .Some(_) && here.spec.said.alone {
-        fail misused("`phux ${here.name()}` never dials a server, so --socket has no effect here; drop it", usage)
+        fail misused("`${root.words(line.path)}` never dials a server, so --socket has no effect here; drop it", usage)
     }
 }
 

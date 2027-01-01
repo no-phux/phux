@@ -7,7 +7,7 @@ namespace phux.cfg
 /// terminal UI merges them. Prefix-table keys are printed after the prefix (`C-a z`). Bindings the UI would skip (a key
 /// that does not parse, an unknown action, a conflict) are listed as warnings on stderr.
 @derive(phux.Verb)
-@phux.Verb(name: "keys")
+@phux.Verb(name: "keys", alone: true)
 pub struct Keys {
     /// Only show bindings for this action, such as `split-pane`. An older name finds the action it stands for
     /// (`new-window` finds `new-tab`).

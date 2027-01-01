@@ -51,6 +51,7 @@ priv const COUNTS: [str; 2] = ["session_handle", "activation"]
 priv const TOO_LATE: u8 = 125
 
 priv fn run_action(c: Run, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    if !out.socket.is_empty() { fail phux.misused("`phux config run` never dials a server, so --socket has no effect here; drop it", "run `phux --help` for usage") }
     let (target, input) = (facts(c.target_json ?? "{}")?, parsed(c.input_json ?? "null", "--input-json")?)
     let context = std.json.object()
     context.push("schema_version", phux.values.of("1"))

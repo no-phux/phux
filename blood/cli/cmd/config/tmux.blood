@@ -8,7 +8,7 @@ namespace phux.cfg
 /// silently replaced with a different phux action. This configures the terminal UI; desktop shortcuts are separate. To
 /// have your coding agent migrate from your config files instead, run `phux migrate`.
 @derive(phux.Verb)
-@phux.Verb(name: "import-tmux")
+@phux.Verb(name: "import-tmux", alone: true)
 pub struct ImportTmux {
     /// Read this tmux socket instead of tmux's current/default server.
     @phux.Verb(flag: "--tmux-socket", value: "PATH", complete: "files")

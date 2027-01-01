@@ -9,7 +9,7 @@ namespace phux.cfg
 /// With `--distro`, the scaffold additionally carries one active `extends` line layering the named starter distribution
 /// (a bundled name like `starter`, or a path to a distro layer `.toml`) between the shipped defaults and your file.
 @derive(phux.Verb)
-@phux.Verb(name: "init")
+@phux.Verb(name: "init", alone: true)
 pub struct Init {
     /// Overwrite an existing config file instead of refusing.
     @phux.Verb(flag: "--force")
@@ -52,7 +52,7 @@ priv fn with_distro(name: str, path: str) -> str needs { phux.Io, plugin.Carried
 /// contacts no server and reads no config. Add the line for your shell to its startup file (`~/.zshrc`, `~/.bashrc`, or
 /// `config.fish`).
 @derive(phux.Verb, Copy)
-@phux.Verb(name: "shell-integration", examples: "eval \"$$(phux config shell-integration zsh)\"\neval \"$$(phux config shell-integration bash)\"\nphux config shell-integration fish | source")
+@phux.Verb(name: "shell-integration", alone: true, examples: "eval \"$$(phux config shell-integration zsh)\"\neval \"$$(phux config shell-integration bash)\"\nphux config shell-integration fish | source")
 pub struct ShellIntegration {
     /// The shell to print the snippet for: zsh, bash or fish.
     @phux.Verb(value: "SHELL")
