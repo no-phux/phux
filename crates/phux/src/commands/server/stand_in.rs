@@ -10,10 +10,8 @@ use std::os::unix::process::CommandExt as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
-/// Where it is there. `tests/common/runner.rs` puts it there. In a folder of
-/// this name it knows that it is a development build too, and keeps its files
-/// where this `phux` looks for them.
-const NAME: &str = "target/phux-test-server";
+/// Its name there. `tests/common/runner.rs` puts it there.
+const NAME: &str = "phux-test-server";
 
 pub(super) fn beside() -> Option<PathBuf> {
     if !cfg!(debug_assertions) {

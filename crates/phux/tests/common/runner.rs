@@ -59,10 +59,13 @@ fn side_by_side(phux: &Path, server: &Path) -> std::io::Result<PathBuf> {
     let dir = parent.join(format!("{:x}", pair.finish()));
     if !dir.exists() {
         let new = tempfile::tempdir_in(&parent)?;
-        std::fs::hard_link(phux, new.path().join("phux"))?;
-        // No symlink: the program goes by the folder that it is in.
-        let beside = new.path().join("target/phux-test-server");
-        std::fs::create_dir(new.path().join("target"))?;
+        // In a folder of this name, and not by a link to another one, the program
+        // knows that it is a development build, and keeps its files where this
+        // `phux` looks for them.
+        let pair = new.path().join("target");
+        std::fs::create_dir(&pair)?;
+        std::fs::hard_link(phux, pair.join("phux"))?;
+        let beside = pair.join("phux-test-server");
         if std::fs::hard_link(server, &beside).is_err() {
             std::fs::copy(server, &beside)?;
         }
@@ -73,7 +76,7 @@ fn side_by_side(phux: &Path, server: &Path) -> std::io::Result<PathBuf> {
             return Err(why);
         }
     }
-    Ok(dir.join("phux"))
+    Ok(dir.join("target/phux"))
 }
 
 /// `phux mcp`, the tool server, of the `phux` under test.
