@@ -238,7 +238,7 @@ pub fn Host.hear_one(mut h: Host, i: u64, what: wire.FromCreator) {
         .MethodResult(s) => h.call_done(s.request_id, .Ok(s.result.clone())),
         .RequestFailed(s) => h.call_done(s.request_id, .Err((s.failure, s.why.clone()))),
         .Reviewed(s) => h.reviewed(s),
-        .AnswerTaken(s) => h.answer_taken(s),
+        .AnswerTaken(s) => h.answer_taken(h.makers[i].id, s),
         .Saved(_) | .NotKnown(_) => {},
         // The rest comes only from programs of their own.
         _ => {},

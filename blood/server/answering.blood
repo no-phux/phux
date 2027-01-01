@@ -19,7 +19,7 @@ pub fn Host.answer(mut h: Host, i: u64, ask: client.AskAnswer) fails { edge.No }
     match try h.give_answer(i, row, ask) {
         .Err(said) => h.say_judged(waiter, ask.operation, said),
         .Ok(given) => {
-            if !h.answers.give(ask.operation, of, .Some(given.1.run), waiter) { fail edge.No.new(.ResourceExhausted, "busy", "too many answers wait for a verdict") }
+            if !h.answers.give(ask.operation, of, .Some(given.1.run), h.makers[given.0].id, waiter) { fail edge.No.new(.ResourceExhausted, "busy", "too many answers wait for a verdict") }
             h.makers[given.0].told.push(.AnswerGiven(given.1))
             h.timer(JUDGES_NS, .Answer(ask.operation))
         },
@@ -60,9 +60,9 @@ priv fn Host.say_judged(mut h: Host, to: agents.Waiter, operation: wire.Operatio
 /// Its creator took too long. Nobody can say what became of it.
 pub fn Host.answer_is_late(mut h: Host, operation: wire.OperationId) { for to in h.answers.late(operation) { h.say_judged(to, operation, agents.Said.unknown()) } }
 
-/// Its creator says what became of it.
-pub fn Host.answer_taken(mut h: Host, m: creator.AnswerTaken) {
-    if !h.answers.is_for(m.operation, m.block, m.run, m.ask) { return }
+/// The creator `by` says what became of it.
+pub fn Host.answer_taken(mut h: Host, by: u64, m: creator.AnswerTaken) {
+    if !h.answers.is_for(m.operation, m.block, m.run, m.ask, by) { return }
     let of = h.answers.revision_of(m.operation)
     if m.verdict == .Taken && h.runs_now(m.block, m.run) { if h.live.blocks.get_cloned(m.block) is .Some(now) {
         // The same name may be asked again meanwhile.
@@ -73,14 +73,6 @@ pub fn Host.answer_taken(mut h: Host, m: creator.AnswerTaken) {
 }
 
 /// Who should have said so is gone.
-pub fn Host.answers_are_lost(mut h: Host) {
-    let lost = h.answers.lost({ block, run => !h.is_held(block, run) })
-    for operation in lost { for to in h.answers.judge(operation, agents.Said.unknown()) { h.say_judged(to, operation, agents.Said.unknown()) } }
-}
-
-/// Whether some creator that is connected has this run.
-priv fn Host.is_held(h: Host, block: wire.BlockKey, run: Option<wire.RunId>) -> bool {
-    let .Some(row) = h.m.blocks.get_cloned(block) else { return false }
-    let is_it = if row.run is .Some(now) { Option.Some(now.id) == run && state.may_run(now.state) } else { false }
-    is_it && (if h.maker_of(row) is .Some(i) { h.makers[i].generation is .Some(_) } else { false })
+pub fn Host.answers_are_lost(mut h: Host, maker: u64) {
+    for operation in h.answers.lost(maker) { for to in h.answers.judge(operation, agents.Said.unknown()) { h.say_judged(to, operation, agents.Said.unknown()) } }
 }
