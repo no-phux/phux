@@ -50,7 +50,6 @@ priv fn run(root: Node, move line: Line, mut out: Out) -> u8 needs { Io } fails 
 /// What fits by itself and not with the rest.
 priv fn may(asked: Root, root: Node, line: Line) fails { Refusal } {
     let usage = "run `phux --help` for usage"
-    let here = root.at(line.path)
     if asked.color is .Some(when) && when != "auto" && when != "always" && when != "never" {
         fail misused("--color takes auto, always, or never, not ${quoted(when)}", "pass `--color auto`, `--color always`, or `--color never`")
     }
@@ -64,8 +63,10 @@ priv fn may(asked: Root, root: Node, line: Line) fails { Refusal } {
         if asked.socket is .Some(_) { fail misused("--socket dials a local UDS and cannot combine with --remote; drop one", usage) }
         let _ = phux.there.read(slot.words[slot.words.len() - 1], "--remote")?
     }
-    if asked.socket is .Some(_) && here.spec.said.alone {
-        fail misused("`phux ${here.name()}` never dials a server, so --socket has no effect here; drop it", usage)
+    if asked.socket is .None { return }
+    for i in 1..line.path.len() + 1 {
+        let one = root.at([n for n in line.path[..i]])
+        if one.spec.said.alone { fail misused("`phux ${one.name()}` never dials a server, so --socket has no effect here; drop it", usage) }
     }
 }
 

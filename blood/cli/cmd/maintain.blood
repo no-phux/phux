@@ -7,6 +7,7 @@ pub enum Maintain {
     Version(phux.version.Version),
     Logs(phux.logs.Logs),
     @Family(with: true) Report(phux.report.Report),
+    @Family(with: true) Audit(phux.audit.Audit),
 }
 
 pub fn Maintain.run(c: Maintain, mut out: Out) -> u8 needs { Io } fails { Refusal } {
@@ -15,5 +16,6 @@ pub fn Maintain.run(c: Maintain, mut out: Out) -> u8 needs { Io } fails { Refusa
         .Version(one) => phux.version.run(one, mut out)?,
         .Logs(one) => phux.logs.run(one, mut out)?,
         .Report(one) => phux.report.run(one, mut out)?,
+        .Audit(one) => phux.audit.run(one, mut out)?,
     }
 }

@@ -103,6 +103,37 @@ priv fn machine() -> str needs { std.sys.Env, std.sys.Fs } {
     ""
 }
 
+/// Where a 2.0 server keeps its store and its audit log. Not in the state folder, which 1.x has too.
+pub fn store(socket: str) -> str needs { std.sys.Env, std.sys.Process, std.sys.Fs, std.sys.FsSys } {
+    let two = "${state_dir()}.two"
+    let at = real(socket)
+    if at == real("${runtime_dir()}/${LINE_TWO}") { "${two}/main" } else { "${two}/sockets/${escaped(at)}" }
+}
+
+/// A path as the name of one folder: two never have the same.
+priv fn escaped(path: str) -> str {
+    let out = ""
+    for b in std.bytes.of_str(path) {
+        let one: [u8; 1] = [b]
+        let plain = (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '-' || b == '_'
+        out.push(if plain { std.text.from_utf8_lossy(one) } else { "%${std.enc.hex_str_in(one, .Upper)}" })
+    }
+    out
+}
+
+/// The one way to write the path of a socket. The socket itself may be a link: that is another name.
+priv fn real(path: str) -> str needs { std.sys.Fs, std.sys.FsSys } {
+    let whole = if path.starts_with("/") { path.clone() } else { "${std.sys.cwd() ?? ""}/${path}" }
+    let (dir, rest) = (folder(whole), leaf(whole))
+    loop {
+        let there: Option<str> = try std.sys.Fs.resolve(dir)
+        if there is .Some(found) { return if found == "/" { "/${rest}" } else { "${found}/${rest}" } }
+        if dir.is_empty() || dir == "/" { return "/${rest}" }
+        rest = "${leaf(dir)}/${rest}"
+        dir = folder(dir)
+    }
+}
+
 pub fn log() -> str needs { std.sys.Env, std.sys.Process, std.sys.Fs } { "${state_dir()}/server.log" }
 
 /// What is at a path that should be a socket, when it is something else.
