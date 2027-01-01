@@ -105,7 +105,7 @@ pub fn Page.of(p: Page, root: Node, path: Vec<u64>, long: bool) -> str {
     if path.is_empty() { own.push(p.row_of(built_in("V", "version", "Print version"), long)) }
     let shared: Vec<Entry> = []
     for i in 0..path.len() {
-        for t in root.at(path.slice(0, path.len() - 1 - i)).spec.takes { if t.said.shared && !t.said.hidden { shared.push(p.row_of(t, long)) } }
+        for t in root.at(path.slice(0, i)).spec.takes { if t.said.shared && !t.said.hidden { shared.push(p.row_of(t, long)) } }
     }
     let column = p.column(std.num.max(widest([p.row_of(t, long) for t in options]), std.num.max(widest(own), widest(shared))))
     p.rows(mut out, "Flags", own, column)

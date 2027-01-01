@@ -300,6 +300,12 @@ int phux_ended(int32_t pid) {
     return WIFEXITED(st) ? WEXITSTATUS(st) : 256 + WTERMSIG(st);
 }
 
+// Whether this process was started to let that signal pass, as `nohup` does.
+int phux_ignores(int signal) {
+    struct sigaction now;
+    return sigaction(signal, NULL, &now) == 0 && now.sa_handler == SIG_IGN;
+}
+
 // How the program reads: 1 whole lines, 2 a return ends a line too, 4 what is typed is not shown.
 int phux_reads(int fd) {
     struct termios t;

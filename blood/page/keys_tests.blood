@@ -1,0 +1,50 @@
+namespace page
+
+priv fn pressed(name: str, mods: u16, typed: str, consumed: u16) -> engine.KeyEvent {
+    let code = 0i32
+    for i in 1..200i32 { if tile.code(i) == name { code = i } }
+    engine.KeyEvent { action: tile.PRESS, key: code, mods, consumed, composing: false, unshifted: 0, text: std.bytes.Bytes.from_vec(std.bytes.of_str(typed)) }
+}
+
+priv fn said(e: engine.KeyEvent, on_mac: bool) -> std.json.Value { std.json.Value.parse(key(e, on_mac).1) ?? .Null }
+
+test "a letter types itself, and a held key does not" {
+    let a = said(pressed("KeyA", tile.SHIFT, "A", 0), false)
+    assert text(a, "type") == "keyDown" && text(a, "text") == "A" && text(a, "key") == "A" && text(a, "code") == "KeyA"
+    assert under(a, "windowsVirtualKeyCode").encode() == "65" && under(a, "modifiers").encode() == "8"
+    let held = said(pressed("KeyK", tile.CTRL, "k", 0), false)
+    assert text(held, "type") == "rawKeyDown" && under(held, "text").is_null()
+    // Only this one also sends a form.
+    assert text(said(pressed("Enter", 0, "", 0), false), "text") == "\r"
+    let left = said(pressed("ArrowLeft", 0, "", 0), false)
+    assert text(left, "key") == "ArrowLeft" && under(left, "windowsVirtualKeyCode").encode() == "37"
+    // What a key of two layers makes is text.
+    assert text(said(pressed("KeyL", tile.ALT, "@", tile.ALT), false), "text") == "@"
+}
+
+test "Command and Ctrl mean what the browser's computer uses" {
+    for held in [tile.CTRL, tile.SUPER] {
+        let all = pressed("KeyA", held, "", 0)
+        assert under(said(all, false), "modifiers").encode() == "2" && under(said(all, false), "commands").is_null()
+        assert under(said(all, true), "modifiers").encode() == "4" && under(said(all, true), "commands").encode() == "[\"selectAll\"]"
+        // A page may use the others itself.
+        assert as_here(pressed("KeyK", held, "", 0), true).0 == held
+    }
+}
+
+test "a click lands where the picture was clicked" {
+    let p = Pointer {}
+    let down = at(mut p, DOWN, 1, 100.0)
+    assert down.contains("\"x\":100") && down.contains("\"y\":40") && down.contains("\"clickCount\":1")
+    let moved = at(mut p, 2, 1, 200.0)
+    assert moved.contains("\"buttons\":1,") && moved.contains("\"clickCount\":0")
+    assert at(mut p, UP, 1, 200.0).contains("\"buttons\":0,")
+    at(mut p, DOWN, 1, 200.0)
+    assert at(mut p, DOWN, 1, 201.0).contains("\"clickCount\":2")
+    assert at(mut p, DOWN, 5, 200.0).contains("\"deltaY\":100") && at(mut p, UP, 5, 200.0) == ""
+}
+
+priv fn at(mut p: Pointer, action: i32, button: i32, x: f32) -> str {
+    let all = p.did(engine.MouseEvent { action, button, mods: 0, at: engine.Position { x, y: 40.0 } }, 2.0, 0)
+    if all.is_empty() { "" } else { all[0].1.clone() }
+}

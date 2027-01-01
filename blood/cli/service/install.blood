@@ -78,7 +78,7 @@ priv fn refreshed(m: place.unit.Manager, p: Plan, mut out: phux.Out) -> u8 needs
 /// The unit waits until the server that runs has ended.
 priv fn armed(m: place.unit.Manager, p: Plan, path: str, was: Before, mut out: phux.Out) -> u8 needs { phux.Io } {
     if m is .Systemd {
-        let wants = try { reload(m)?; tool(["systemctl", "--user", "enable", place.unit.systemd_unit()])? }
+        let wants = try enabled(m)
         // phux itself still hands over, so this is no failure.
         if wants is .Err(why) { out.say(.Warn, "service: the unit is written, but the init system would not record\nit as wanted at login (${why.text}). Supervision still takes over the next time a\nserver starts; it will not come up by itself after a reboot until this is\nresolved.") }
     }

@@ -22,6 +22,7 @@ pub shareable extern service Sys {
     priv fn start_helper(argv: [u8], words: i32, hands: i32) -> i32 fails { std.os.Errno } = "phux_start_helper"
     priv fn send_hand(sock: i32, fd: i32, number: u64) -> i32 fails { std.os.Errno } = "phux_send_hand"
     priv fn recv_hand(sock: i32, mut number: u64) -> i32 fails { std.os.Errno } = "phux_recv_hand"
+    priv fn ignores(signal: i32) -> i32 = "phux_ignores"
     priv fn goes_without(what: i32) = "phux_goes_without"
     priv fn kill(pid: i32, signal: i32) -> i32 fails { std.os.Errno } = "kill"
     priv fn leader(fd: i32) -> i32 fails { std.os.Errno } = "tcgetpgrp"
@@ -36,6 +37,9 @@ pub struct Size { pub cols: u16, pub rows: u16, pub cell_w: u16 = 8, pub cell_h:
 
 /// The engine has no more columns or rows than this.
 pub const MOST_CELLS: u32 = 4096
+
+/// Whether this process was started to let that signal pass, as `nohup` does.
+pub fn ignores(signal: i32) -> bool needs { Tty } { Sys.ignores(signal) != 0 }
 
 /// As near to what was asked for as there is. Whoever asked sees what it became.
 pub fn Size.of(cols: u32, rows: u32, cell_w: u16, cell_h: u16) -> Size {

@@ -39,7 +39,7 @@ pub fn shown(value: Option<toml.Value>) -> str {
     }
 }
 
-priv fn refused(message: str) -> Trouble { Trouble { path: "", message: message.clone() } }
+pub fn refused(message: str) -> Trouble { Trouble { path: "", message: message.clone() } }
 
 priv fn need_some(text: str) fails { Trouble } {
     if text.is_empty() { fail refused("cannot be empty; use Del to fall back to the shipped default") }

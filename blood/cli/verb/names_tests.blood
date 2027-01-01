@@ -3,7 +3,7 @@ namespace phux.names
 /// Fields of these names say what is there already, whatever command they belong to.
 priv const NAMES: [str; 13] = ["target", "pane", "session", "chat", "parent", "satellite", "remote", "host", "near", "source", "to", "with", "block"]
 /// A name for something new, an address, a file, or a word of another program.
-priv const OTHERS: [str; 6] = ["download", "new", "worktree new", "theme install", "chat invite", "agent set"]
+priv const OTHERS: [str; 10] = ["download", "new", "host add", "pair", "worktree new", "theme install", "chat invite", "agent set", "share mv", "share link"]
 
 priv fn is_in(all: [str], word: str) -> bool { for one in all { if one == word { return true } }; false }
 
@@ -88,7 +88,7 @@ test "what this phux lacks is called so, and nothing that it has" {
         let line = phux.read(root, words)
         assert line.stop is .Some(.UnknownWord(word)) && phux.later.named(root, line, word) == .Some(name.clone())
     }
-    for (typed, name) in [("machine", "host")] { assert phux.later.named(root, phux.read(root, [typed.clone()]), typed) == .Some(name.clone()) }
+    assert phux.later.named(root, phux.read(root, ["machine", "join"]), "join") == .Some("host join")
     assert phux.later.named(root, phux.read(root, ["atach"]), "atach") is .None
     let list = provide { std.sys.Host } { phux.tool.repo_text("tools/src/blood/cli-judge.toml") }
     for name in phux.later.NAMES { assert list.contains("  \"${name}\",") }
