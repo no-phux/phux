@@ -219,6 +219,7 @@ export function workspace(): void {
     "--exclude=workspace",
     "--exclude=patches",
     "--exclude=/client/package.blood",
+    "--exclude=/desktop/base/version.blood",
     // A program that others depend on may not take the whole machine, and here only its packages are used.
     "--filter=H /client/main.blood",
     "--exclude=/web/page",
@@ -242,10 +243,20 @@ export function workspace(): void {
   done(["rsync", "-a", ICONS, "packaging/blood-desktop/PhuxMarks.ttf", "blood/.work/"], ROOT);
   const text = (path: string) => readFileSync(join(ROOT, "blood", path), "utf8");
   settle("client/package.blood", withMembers(text("client/package.blood")));
+  settle("desktop/base/version.blood", versionFile(readFileSync(join(ROOT, "Cargo.toml"), "utf8")));
   for (const file of ["workspace.blood", "package.blood"])
     settle(file, text(`desktop/workspace/${file}`));
   // The compiler looks for it at the root of the workspace only.
   settle("blood-lint.json", text("desktop/blood-lint.json"));
+}
+
+/** The app has phux's version, which stands in phux's `Cargo.toml` alone. */
+export function versionFile(cargo: string): string {
+  const found = /^\[workspace\.package\]\n(?:(?!\[).*\n)*?version = "(\d+\.\d+\.\d+)"$/m.exec(
+    cargo,
+  );
+  if (found?.[1] === undefined) throw new Failure("Cargo.toml has no version of phux");
+  return `/// Written by tools/src/blood/desk.ts.\nnamespace desk.base\n\n/// That of phux, without the build.\npub const VERSION: str = "${found[1]}"\n`;
 }
 
 /** Writes a file of the workspace. One that is written again, even the same, makes the compiler check all. */

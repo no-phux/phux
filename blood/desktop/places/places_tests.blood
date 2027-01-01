@@ -82,6 +82,8 @@ test "doctor can report broken checks even when it exits with an error" {
     let out = desk.base.Out {}
     heard(mut s, f, ran("checked", false, "{\"checks\":[{\"name\":\"disk\",\"status\":\"fail\"}]}", "broken"), mut out)
     assert s.doing.is_empty() && !s.failed && s.findings[0].bad
+    f.build = "1.2.3+blood.0123456"
+    assert report(s, f).starts_with("phux-blood 1.2.3+blood.0123456, Linux\n")
     heard(mut s, f, ran("checked", false, "", "error: unavailable"), mut out)
     assert s.findings.is_empty() && s.failed && s.said == "unavailable"
 }
