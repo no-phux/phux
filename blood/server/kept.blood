@@ -31,7 +31,8 @@ pub enum Then {
 /// What came with a request and is not in it.
 pub struct Beside { pub options: Vec<wire.Opaque> = [], pub saved: Option<(wire.BlockKey, wire.Opaque)> = .None, pub filled: Option<state.Filled> = .None, pub forget: Option<(wire.BlockKey, Option<str>)> = .None }
 
-priv struct Pending { number: u64, done: state.Done, ask: state.Ask, was: state.Model, then: Then, at: wire.Stamp, homes: Vec<store.Lines> = [] }
+/// `becomes` is what the records are once the store has it. Until then everybody sees and is judged by what was kept last.
+priv struct Pending { number: u64, done: state.Done, ask: state.Ask, becomes: state.Model, then: Then, at: wire.Stamp, homes: Vec<store.Lines> = [] }
 
 /// What waits until the records can be changed again.
 pub enum Later {
@@ -147,9 +148,9 @@ pub fn Host.would_change(mut h: Host, caller: state.Caller, rights: state.Rights
 
 /// Changes the records, all of it or nothing. Who asked hears of it once the store has it.
 pub fn Host.change_as(mut h: Host, operation: wire.OperationId, caller: state.Caller, rights: state.Rights, ask: state.Ask, move beside: Beside, then: Then) fails { state.Refusal } {
-    let was = h.m.clone()
-    let done = h.m.apply(operation, ask, h.given(caller, rights, ask, beside.filled), caller)?
-    let pending = Pending { number: 0, done, ask: ask.clone(), was, then: then.clone(), at: h.at }
+    let becomes = h.m.clone()
+    let done = becomes.apply(operation, ask, h.given(caller, rights, ask, beside.filled), caller)?
+    let pending = Pending { number: 0, done, ask: ask.clone(), becomes, then: then.clone(), at: h.at }
     if pending.done.deltas.is_empty() { h.landed(pending); return }
     let t = store.Transition { journal_seq: h.kept.journal + 1, now: h.at, deltas: pending.done.deltas.clone(), receipt: pending.done.receipt.clone() }
     for delta in t.deltas {
@@ -188,9 +189,8 @@ pub fn Host.stored(mut h: Host, number: u64, move answer: store.Answer) {
     }
 }
 
-/// Nothing of it stands, and who asked hears why.
+/// The records stay as they are, and who asked hears why.
 pub fn Host.was_not_kept(mut h: Host, p: Pending, why: store.Error) {
-    h.m = p.was.clone()
     h.says_not_kept(p.then, why.text())
     let .Client { client, request_id } = p.then else { return }
     let code: wire.ErrorCode = if why is .Full(_) { .ResourceExhausted } else { .InternalError }
@@ -199,6 +199,7 @@ pub fn Host.was_not_kept(mut h: Host, p: Pending, why: store.Error) {
 
 /// The change is on the disk: who asked hears of it, then everybody, and then it is acted on.
 pub fn Host.landed(mut h: Host, p: Pending) {
+    h.m = p.becomes.clone()
     if p.then is .Client { client, request_id } { h.say_applied(client, request_id, p.done) }
     h.says_it_has_it(p.then)
     if p.done.replayed || p.done.deltas.is_empty() { return }
