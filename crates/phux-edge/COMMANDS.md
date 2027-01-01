@@ -27,6 +27,7 @@ that is not 0:
 
 | Words | The answer |
 | --- | --- |
+| `--version` | `phux-edge` and which build it is, as `phux --version` says it, in place of JSON. |
 | `revoke-satellite -- NAME` | `{"revoked":N}`, how many keys that computer had here. |
 | `share-link --socket PATH --block KEY --secs N [--host HOST] -- NAME`, or `--session KEY` | `{"link":"…","credential_id":"…","expires_at":"…","says":[["warn","…"],["info","…"]]}`: a link that shows this one thing, and what a person reads beside it. `--socket` is the server's own, and NAME is only for the words of `says`. Whoever has the link may look, so it is for who asked alone, and never in a log. |
 
