@@ -59,13 +59,9 @@ fn concurrent_redemptions_of_one_ticket_admit_exactly_one() {
     let minted = mint_ticket(&path, scopes(), 3600, 600).unwrap();
     let secret = hex::decode(&minted.secret_hex).unwrap();
     let winners = std::thread::scope(|scope| {
-        #[allow(
-            clippy::needless_collect,
-            reason = "every redeemer is spawned before any is joined"
-        )]
-        let handles: Vec<_> = (0..8)
-            .map(|_| scope.spawn(|| redeem_ticket(&path, &secret).is_ok()))
-            .collect();
+        // All are started before the first one is waited for.
+        let handles: [_; 8] =
+            std::array::from_fn(|_| scope.spawn(|| redeem_ticket(&path, &secret).is_ok()));
         handles
             .into_iter()
             .map(|handle| handle.join().unwrap())

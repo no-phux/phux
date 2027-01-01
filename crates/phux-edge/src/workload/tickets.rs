@@ -87,7 +87,7 @@ struct TicketRecord {
     share: Vec<String>,
     /// Named share-only machines last until revoked. This is the flag;
     /// `credential_seconds` is not a sentinel.
-    #[serde(default, skip_serializing_if = "is_false")]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     durable: bool,
     /// `phux pair --confirm`: the bearer credential minted beside this
     /// ticket, held unusable until the person approves the claim.
@@ -113,14 +113,6 @@ struct Enrolls {
     share: Vec<String>,
     durable: bool,
     guest: Option<GuestPart>,
-}
-
-#[allow(
-    clippy::trivially_copy_pass_by_ref,
-    reason = "serde skip_serializing_if passes a reference"
-)]
-const fn is_false(value: &bool) -> bool {
-    !*value
 }
 
 /// A freshly minted ticket. The secret is shown once and never stored.

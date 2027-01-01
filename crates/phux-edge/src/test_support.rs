@@ -4,8 +4,13 @@
     clippy::expect_used,
     clippy::missing_panics_doc,
     clippy::must_use_candidate,
+    unsafe_code,
     reason = "tests only"
 )]
+
+use std::path::Path;
+
+use crate::workload::{ClientMaterial, EnrolledFor, RegisteredCredential, prepare_enrollment};
 
 /// `phux_server_testkit::skip`, which a unit test cannot reach: let `by` go by
 /// at once for everything that waits on tokio's clock.
@@ -99,7 +104,7 @@ pub fn with_private_state(
 /// Run `body` in a process of its own, whose records are in `home`.
 pub fn with_state_home(
     test: impl Fn() -> std::io::Result<()>,
-    home: &std::path::Path,
+    home: &Path,
     body: impl FnOnce() -> std::io::Result<()>,
 ) -> std::io::Result<()> {
     const CHILD: &str = "PHUX_TEST_PRIVATE_STATE";
@@ -248,4 +253,70 @@ fn a_scoped_capture_keeps_a_callsite_first_reached_on_another_thread() {
         probe();
     });
     assert!(!sink.0.lock().unwrap().is_empty());
+}
+
+/// Write a store at `path` where `secret` is the owner's.
+pub fn write_test_credential(path: &Path, secret: &[u8; crate::auth::TOKEN_LEN]) {
+    crate::auth::write_owner_credential(path, secret).unwrap();
+}
+
+/// Route this thread's audit records to a log in `dir`.
+pub fn capture_for_test(dir: &Path, rotate_at: u64) {
+    capture_for_test_with_reads(dir, rotate_at, crate::audit::AuditReads::Summary);
+}
+
+/// [`capture_for_test`], with `reads`.
+pub fn capture_for_test_with_reads(dir: &Path, rotate_at: u64, reads: crate::audit::AuditReads) {
+    let log = crate::audit::AuditLog::open_with_reads(dir, reads).expect("open test audit log");
+    crate::audit::capture(log, rotate_at);
+}
+
+impl crate::workload::WorkloadPaths {
+    /// Enroll `key` with those scopes, and put its chain at `chain_out` (tests only).
+    pub fn enroll_test_scopes(
+        &self,
+        key: &rcgen::KeyPair,
+        chain_out: &Path,
+        scopes: &[&str],
+        enrolled_for: Option<EnrolledFor>,
+    ) -> RegisteredCredential {
+        let scopes = scopes.iter().map(ToString::to_string).collect();
+        let csr = rcgen::CertificateParams::new(vec!["client".to_owned()])
+            .unwrap()
+            .serialize_request(key)
+            .unwrap();
+        let material = ClientMaterial::from_pem(csr.pem().unwrap().as_bytes()).unwrap();
+        let expires = jiff::Timestamp::now().as_second() + 3600;
+        let prepared = prepare_enrollment(self, &material, expires).unwrap();
+        std::fs::write(chain_out, prepared.issued_chain_pem().unwrap()).unwrap();
+        prepared
+            .commit_replacing(&self.registry, scopes, expires, None, enrolled_for)
+            .unwrap()
+    }
+}
+
+/// Run `f` with `key` set (or removed), then restore it, holding the
+/// shared lib-test environment lock throughout.
+#[cfg(test)]
+pub(crate) fn with_env<R>(key: &str, value: Option<&std::ffi::OsStr>, f: impl FnOnce() -> R) -> R {
+    let _lock = env_lock();
+    let prev = std::env::var_os(key);
+    // Both arms change the process-global environment. Every lib test
+    // that does so holds `env_lock`, and every caller's `f` runs
+    // synchronously on this thread and starts no threads.
+    let set = |value: Option<&std::ffi::OsStr>| match value {
+        // SAFETY: `env_lock` is held; see above.
+        Some(v) => unsafe { std::env::set_var(key, v) },
+        // SAFETY: `env_lock` is held; see above.
+        None => unsafe { std::env::remove_var(key) },
+    };
+    set(value);
+    let out = f();
+    set(prev.as_deref());
+    out
+}
+
+/// Parse a test's literal scopes.
+pub fn parse_scopes(scopes: &[&str]) -> phux_protocol::scope::TerminalScopeSet {
+    phux_protocol::scope::TerminalScopeSet::parse_all(scopes).expect("test scopes parse")
 }
