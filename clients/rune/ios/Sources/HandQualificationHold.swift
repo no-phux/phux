@@ -49,22 +49,26 @@ extension HandSurface {
     }
 
     /// Puts the keyboard away, reads the place, then runs one stall. The finger is lifted after the stall when it
-    /// stayed down, and the menu and keyboard are read only once they settle (or a second passes).
+    /// stayed down, and the menu and keyboard are read only once they settle (or a second or three pass).
     private func stallStep(_ what: String, fingerUp: Bool, deferring: Bool, length: TimeInterval = 0.6) async throws -> (selected: Bool, keyboard: Bool) {
         try await putAway(what, KeyboardWatch(shown: keyboard.isUp))
+        // The lines go on moving for a while after the keyboard is away.
+        try await settledCaret("before \(what)")
         let place = aboveCaret()
         holdDefers = deferring
         defer { holdDefers = true }
         stall(at: place, fingerUp: fingerUp, length: length)
         if !fingerUp {
             // A late hold waits 50 ms before it is decided. Lifting first would cancel that wait and count a tap.
-            guard await settle(1, { self.touches.state == .held }) else {
+            guard await settle(3, { self.touches.state == .held }) else {
                 throw NativeFailure.message("The hold never came with the finger still down")
             }
             lifted(at: place, at: ProcessInfo.processInfo.systemUptime)
         }
-        let selected = await settle(1) { self.copyShown }
-        let up = await settle(1) { self.keyboard.isUp }
+        // One of the two has to come, and a slow Mac can take more than a second to draw it.
+        let selects = !fingerUp || !deferring
+        let selected = await settle(selects ? 3 : 1) { self.copyShown }
+        let up = await settle(selects ? 1 : 3) { self.keyboard.isUp }
         if selected { try await letGo(at: place) }
         return (selected, up)
     }

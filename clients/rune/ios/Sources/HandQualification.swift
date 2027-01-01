@@ -171,17 +171,24 @@ extension HandSurface {
         try await wait("the picture", seconds: 120) { !FileManager.default.fileExists(atPath: taken.path) }
     }
 
-    /// The second letter of the row above the one where the next letter comes.
+    /// The second letter of the row above the one where the next letter comes. The corner while there is no pane.
     func aboveCaret() -> CGPoint {
-        var at: [Float] = [0, 0, 0, 0]
-        _ = phux_native_caret(handle, &at, at.count)
+        guard let at = caret() else { return .zero }
         return CGPoint(x: CGFloat(at[0] + at[2] * 1.5), y: CGFloat(at[1] - at[3] / 2))
+    }
+
+    /// Where the next letter comes, as x, y, width and height, while there is a pane for it.
+    func caret() -> [Float]? {
+        var at: [Float] = [0, 0, 0, 0]
+        return phux_native_caret(handle, &at, at.count) ? at : nil
     }
 
     /// The keyboard comes up in its own time, and the lines move with it.
     func wordAboveCaret() async throws -> String {
-        var place = aboveCaret()
+        var place = CGPoint.zero
         for _ in 0..<10 {
+            try await wait("a pane to read from") { self.caret() != nil }
+            if place == .zero { place = aboveCaret() }
             try await Task.sleep(for: .seconds(1))
             let now = aboveCaret()
             if now == place { break }
@@ -194,7 +201,7 @@ extension HandSurface {
     func word(at place: CGPoint, picture probe: QualificationProbe? = nil) async throws -> String {
         UIPasteboard.general.string = ""
         await touch([place], resting: HandTouches.hold + 0.2)
-        for _ in 0..<10 where pickMenu("Copy") == nil { try await Task.sleep(for: .milliseconds(100)) }
+        for _ in 0..<20 where pickMenu("Copy") == nil { try await Task.sleep(for: .milliseconds(100)) }
         if let probe, pickMenu("Copy") != nil { try await picture("ios-hand-selection", probe) }
         // Where it is now: it moves with its row when the program prints.
         guard let copy = pickMenu("Copy") else { return "" }

@@ -61,7 +61,7 @@ extension HandSurface {
             throw NativeFailure.message("The connection could not be cut: errno \(errno).")
         }
         try probe.checkpoint("reopen: cut")
-        for _ in 0..<100 {
+        for _ in 0..<300 {
             if fired { break }
             try await Task.sleep(for: .milliseconds(100))
         }
@@ -75,13 +75,7 @@ extension HandSurface {
         }
         try probe.checkpoint("reopen: typed at the first turn")
         // While no pane is there the caret's place reads as zeros, so the line is not read until the pane is back.
-        var back = false
-        for _ in 0..<100 where !back {
-            var caret: [Float] = [0, 0, 0, 0]
-            back = phux_native_caret(handle, &caret, caret.count)
-            if !back { try await Task.sleep(for: .milliseconds(100)) }
-        }
-        guard back else { throw NativeFailure.message("the pane did not come back after the cut") }
+        try await wait("the pane after the cut") { self.caret() != nil }
         // Only the line above the caret can be read back. The count shows once and in order: 12 is both lines, once each.
         var read = ""
         for _ in 0..<10 where read != expected {

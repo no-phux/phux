@@ -111,12 +111,12 @@ extension HandSurface {
 
     /// Waits until the caret's place has not changed for half a second: the shell has finished what it was doing.
     func settledCaret(_ what: String) async throws {
-        var last: [Float] = []
+        var last: [Float]?
         var stillSince = Date()
         for _ in 0..<300 {
-            var at: [Float] = [0, 0, 0, 0]
-            _ = phux_native_caret(handle, &at, at.count)
-            if at != last {
+            let at = caret()
+            // No pane is no place to rest at.
+            if at == nil || at != last {
                 last = at
                 stillSince = Date()
             } else if Date().timeIntervalSince(stillSince) >= 0.5 {
