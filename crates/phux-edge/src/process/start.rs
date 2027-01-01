@@ -242,6 +242,8 @@ fn keeps_the_log(dir: &Path, words: OwnedFd) -> ExitCode {
                 SignalKind::hangup(),
                 SignalKind::terminate(),
             ])?;
+            // Here and not in the edge: a server can go on for long without that.
+            tokio::task::spawn_local(crate::telemetry::run_log_rotation_task());
             keep(stream(words)?, dir, BUILD).await
         })
     });
@@ -397,7 +399,6 @@ fn run(asked: Asked, (words, hands): (OwnedFd, OwnedFd)) -> Result<Ended, String
     tokio::task::LocalSet::new()
         .block_on(&runtime, async {
             outlives(&[SignalKind::interrupt(), SignalKind::hangup()])?;
-            tokio::task::spawn_local(crate::telemetry::run_log_rotation_task());
             reaps()?;
             let sockets = (stream(words)?, stream(hands)?);
             Ok(serve(sockets, BUILD, listening, &seen, comes_first, around).await)
