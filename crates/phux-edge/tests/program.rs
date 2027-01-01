@@ -303,7 +303,6 @@ fn pipe_with(home: &tempfile::TempDir, more: &str, words: &[&str]) -> Tested<Edg
     let ssh = home.path().join("ssh");
     // Whatever comes goes back, as if a server were there.
     let script = "#!/bin/sh
-: >\"$HOME/ssh-ran\"
 case \"$*\" in
 *'-O check'*) ;;
 *BatchMode=yes*) echo silent ;;
