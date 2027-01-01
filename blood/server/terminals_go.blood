@@ -5,6 +5,8 @@ namespace phuxd
 priv const PLACE: str = "status"
 /// What its programs prove with that they are in it.
 priv const SECRET: str = "secret"
+/// The signals and clipboards that it got.
+priv const SENT: str = "signals"
 /// What the next run will know is beside them, each part under its name.
 priv const LAST: [str; 4] = ["directory", "conversation", "program", "token"]
 
@@ -38,6 +40,7 @@ priv fn Shells.notes_down(mut s: Shells, one: Shell) {
     for (name, text) in one.seat.written() { s.note_down(one.n, name, text) }
     s.note_down(one.n, PLACE, wire.as_json(wire.Status { title: one.title.clone(), directory: one.folder.clone(), activity: .Known(one.seat.does) }))
     if one.leaves.secret != "" { s.note_down(one.n, SECRET, std.json.encode(one.leaves.secret)) }
+    s.note_down(one.n, SENT, once_json(one.sent))
     let last = std.json.Value.parse(std.json.encode(one.leaves.now)) ?? { return }
     for name in LAST { s.ts.set_note(one.n, name, last.get_view(name).cloned() ?? std.json.Value.Null) }
 }
@@ -59,6 +62,7 @@ pub fn Shells.goes_on(mut s: Shells, n: u64, block: wire.BlockKey, run: wire.Run
     let leaves = Leaves.goes_on(s.last_of(n), secret, s.clock.at.n / 1000)
     let one = Shell { n, block, run, generation, size: about.size, folder: .None, branch_is: .Wanted, leaves, is_over: s.ts.note(n, PLACE) is .None, seat }
     if s.ts.note(n, PLACE) is .Some(text) { if (try wire.part_from<wire.Status>(text.encode())) is .Ok(was) { one.folder = was.directory.clone(); one.title = was.title.clone() } }
+    if s.ts.note(n, SENT) is .Some(all) { one.sent = once_from(all) }
     s.all.push(one)
     let i = s.all.len() - 1
     if s.all[i].is_over { return }
