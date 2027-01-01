@@ -1,0 +1,26 @@
+/// A connection that is silent is not over: keys that are on their way in it arrive later, and by then the person
+/// typed them again on the next one. So the server is told which connection the next one takes the place of. It
+/// takes nothing more from that one, and says how much had come.
+namespace bphux.server
+
+/// The last connection that was greeted.
+@derive(std.Default)
+pub struct Before {
+    /// Its name. Empty: there was none, or an older server.
+    pub name: Vec<u8> = [],
+    /// How many keys and pastes went out on it.
+    pub keys: u64 = 0,
+    /// How many of those on the one before did not come, and nobody was told yet.
+    priv missing: u64 = 0,
+}
+
+/// Of HELLO_OK: how many keys and pastes had come on the connection before. An older server does not say.
+pub fn had_come(body: [u8]) -> Option<u64> { if bphux.field(body, 11) is .Some(_) { .Some(bphux.uint(body, 11)) } else { .None } }
+
+pub fn Link.goes_on(mut l: Link, body: [u8]) {
+    let keys = l.before.keys
+    let came = had_come(body) ?? keys
+    l.before = Before { name: (bphux.field(body, 10) ?? b"").to_vec(), missing: if came < keys { keys - came } else { 0 } }
+}
+
+pub fn Link.missing(mut l: Link) -> u64 { std.mem.take(mut l.before.missing) }

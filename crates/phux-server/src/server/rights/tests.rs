@@ -13,6 +13,7 @@ use guest::{
     reason, send, why,
 };
 
+use super::super::views::MOST_VIEWS;
 use super::*;
 use crate::policy::testing::{parse_scopes, scoped_grant};
 use crate::state::OsKeys;
@@ -189,6 +190,29 @@ async fn a_block_that_leaves_is_taken_from_who_types_in_it() -> Tested {
         Ok(())
     };
     LocalSet::new().run_until(leaves).await
+}
+
+/// What is put out is looked through for each view.
+#[tokio::test(start_paused = true)]
+async fn a_client_has_no_more_views_than_can_be_looked_through() -> Tested {
+    let full = async {
+        let place = Place::new().await?;
+        let block = place.block(LINE, place.ours).await?;
+        let mut owner = place.join(&ConnectionGrant::owner());
+        for _ in 0..MOST_VIEWS {
+            owner.view(block).await?.map_err(|no| no.message)?;
+        }
+        let no = owner.view(block).await?.err().ok_or("one too many")?;
+        assert_eq!(
+            no.code,
+            phux_protocol::wire::frame::ErrorCode::ResourceExhausted
+        );
+        // Others have room.
+        let mut other = place.join(&ConnectionGrant::owner());
+        other.view(block).await?.map_err(|no| no.message)?;
+        Ok(())
+    };
+    LocalSet::new().run_until(full).await
 }
 
 /// Who took the keyboard for a time holds it after they left, but not where

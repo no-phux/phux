@@ -2,7 +2,8 @@
 focus
 size 1000 640
 wait $
-type clear; seq 1 60; echo alpha beta_gamma delta$((1+1))
+# First the program, then the screen is cleared: the sh of a Mac sometimes says something above what one prints.
+type n=$(seq 1 60); clear; echo "$n"; echo alpha beta_gamma delta$((1+1))
 key enter
 wait delta2
 run copy-mode

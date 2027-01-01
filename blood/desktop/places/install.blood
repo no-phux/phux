@@ -8,6 +8,18 @@ priv fn installed(mut s: State, said: str) {
     desktop_result(mut s, app, text_at(v, "to"))
 }
 
+/// The new phux is there, and a server went on with the one before. Why, when that is how it ended.
+priv fn went_back(said: str) -> Option<str> {
+    let v = std.json.decode<std.json.Value>(said) ?? { return .None }
+    let all = v.get_view("servers")?
+    let n: u64 = 0
+    while all.at_view(n) is .Some(one) {
+        n += 1
+        if text_at(one, "result") == "went_back" { return .Some("The update is installed, but your sessions go on in the phux from before. Nothing was lost: ${text_at(one, "detail")}") }
+    }
+    .None
+}
+
 priv fn desktop_result(mut s: State, app: std.json.Value, version: str) {
     match text_at(app, "result") {
         "updated" => s.update = .Installed,

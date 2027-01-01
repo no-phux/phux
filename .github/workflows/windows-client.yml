@@ -53,7 +53,7 @@ jobs:
           $pin = Get-Content .config/zig-toolchain.json -Raw | ConvertFrom-Json
           $zip = $pin.archives.'x86_64-windows'
           $file = Join-Path $env:RUNNER_TEMP $zip.archive
-          Invoke-WebRequest "https://ziglang.org/download/$($pin.version)/$($zip.archive)" -OutFile $file
+          Invoke-WebRequest "https://ziglang.org/download/$($pin.version)/$($zip.archive)" -OutFile $file -MaximumRetryCount 5 -RetryIntervalSec 10
           if ((Get-FileHash $file -Algorithm SHA256).Hash -ne $zip.sha256) { throw "$($zip.archive): checksum mismatch" }
           Expand-Archive $file -DestinationPath $env:RUNNER_TEMP
           Join-Path $env:RUNNER_TEMP ($zip.archive -replace '\.zip$', '') | Out-File -Append -Encoding utf8 $env:GITHUB_PATH

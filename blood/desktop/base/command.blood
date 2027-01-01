@@ -2,9 +2,6 @@
 /// these, and each area lists its own in `commands()`.
 namespace desk.base
 
-/// This app's own, not that of phux.
-pub const VERSION: str = "0.1.0"
-
 /// In the place of a program to start: this app itself.
 pub const OWN: str = "phux-blood"
 
@@ -32,6 +29,8 @@ pub struct Command {
     /// Whether it goes on while its key is held, as a step or a scroll does. Any other is done once: it would go on and
     /// off, or open and close, for as long as that.
     pub holds: bool = false,
+    /// It looks at what is here already, as a scroll does, so it needs no server and can go at once.
+    pub reads: bool = false,
     /// Whether the menu of a pane has it.
     pub menu: bool = false,
     /// The area that carries it out. `all_commands` fills it in.
@@ -42,6 +41,12 @@ pub struct Command {
     /// The plugin that has it.
     pub from: str = "",
 }
+
+/// What the person reads of a command that could not be done.
+pub fn not_done(title: str, why: str) -> str { "${title} was not done: ${why}." }
+
+/// Whether it is about one pane: the one that has the keyboard, unless it is told another.
+pub fn Needs.is_of_pane(n: Needs) -> bool { n is .Pane | .Split | .Ended | .Wanted | .Heard | .Muted | .Agent | .Busy | .Searched }
 
 /// The name and arguments in `split-pane direction=vertical`. A number is passed as one.
 pub fn named(text: str) -> bphux.input.Named {

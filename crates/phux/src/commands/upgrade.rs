@@ -160,6 +160,7 @@ pub(crate) fn version_of(socket_path: &Path) -> Option<String> {
 
 pub(crate) mod all;
 mod ask;
+mod back;
 mod verb;
 pub(crate) use verb::run_upgrade;
 

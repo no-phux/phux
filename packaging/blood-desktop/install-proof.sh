@@ -85,6 +85,11 @@ for name in old new; do
   commit=${!name}
   bash "$root/packaging/pack-release.sh" --id "blood.$commit" --target "$target" --bin-dir "$work/$name" --out-dir "$SERVED" >"$work/pack.log" 2>&1 ||
     say "FAIL  pack phux: $(tail -2 "$work/pack.log")"
+  [ "$mac" -eq 1 ] || continue
+  # A Mac's server runs from an app of its own.
+  { bash "$root/packaging/make-server-app.sh" "$work/$name/phux" "$work/server-$name" 2.0.0 &&
+    bash "$root/packaging/make-server-app.sh" --pack "$work/server-$name/phux Server.app" "$SERVED" "blood.$commit" "$target"; } >"$work/pack.log" 2>&1 ||
+    say "FAIL  pack the server of phux: $(tail -2 "$work/pack.log")"
 done
 for file in "$SERVED"/*.sha256; do minisign -S -s "$kit/key" -m "$file" -x "$file.minisig" </dev/null >/dev/null; done
 publish() { # COMMIT [APP]: the channel's newest phux, and its newest app or none
@@ -227,6 +232,7 @@ check "a command runs in it" says works runs
 check "a program counts in it" two new --json -s counts -- /bin/sh -c 'i=0; while :; do i=$((i+1)); echo $i; sleep 0.02; done'
 two="$(two_pid)"
 two_goes_on "before an update"
+[ "$mac" -eq 0 ] || check "it runs from its app" bash -c 'ps -o command= -p "$1" | grep -F "/Versions/Current/phux Server.app/"' _ "$two"
 
 check "the person gives it the links" "$installed/$program" --open-links
 check "Phux Blood opens phux:// links" links blood
@@ -238,10 +244,15 @@ updates() { # FILE ARGUMENT...
   shift
   phux update "$@" >"$file" 2>&1 || say "FAIL  phux update $*: $(tail -3 "$file" | tr '\n' ' ')"
 }
+upgrades() { # WHEN: what phux update did was asked by the phux of before, and this is the new one
+  check "$1, the new phux takes the server of 2.0 over by itself" two upgrade
+  two_goes_on "after that"
+}
 # A release has the app some minutes after phux.
 publish "$new" "$old_app"
 updates update-phux.txt
 two_goes_on "after phux update"
+upgrades "after phux update"
 check "phux alone is new until the app is there too" is "$new" "$old_app"
 check "it knows which build it put aside" jq -e --arg sha "$old" ".sha == \$sha" "$bin/.phux-update-backup/manifest.json"
 publish "$new" "$new"
@@ -283,6 +294,8 @@ check "the app of before starts" "$installed/$program" --version
 updates update-again.txt
 check "and both can be updated once more" is "$new"
 two_goes_on "after the second update"
+upgrades "after the second update"
+check "no server is said to go on with the old phux" bash -c '! grep -l "went on with the old one" "$1"/*update*.txt' _ "$out"
 check "the server of 2.0 falls" falls
 check "the next command starts it again" two new --json -s next -- /bin/sh
 was=$two two="$(two_pid)"

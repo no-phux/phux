@@ -1,0 +1,117 @@
+/// A command that comes before its pane or its server is there. It waits in the line of the keys (`early.blood`), is done
+/// on the pane that the person meant or nowhere, and what can't be done is said.
+namespace desk.app
+
+/// An action of the shared client that is no command here may be about any pane.
+priv fn is_of_pane(command: Option<desk.base.Command>) -> bool { if command is .Some(c) { c.needs.is_of_pane() } else { true } }
+
+/// Whether it is done where the keyboard is, and can't be told another pane.
+priv fn is_at_keyboard(command: Option<desk.base.Command>) -> bool {
+    if command is .Some(c) { !c.does.is_empty() || c.needs is .Split || c.name == "fill-window" } else { true }
+}
+
+/// Keeps a command that comes before it can be done, for the pane that the person means now. False when it can go at
+/// once, or needs neither a pane nor the server.
+pub fn App.keep_run(mut a: App, w: u64, act: bphux.input.Named, command: Option<desk.base.Command>) -> bool {
+    let line = a.keyed(w) ?? { return false }
+    if !a.comes_early(line, command) { return false }
+    let .Some(to) = a.waits(line) else { return a.has_no_pane(w, line, command) }
+    // That pane is here to be read, whatever its server does.
+    if to is .That { .. } && command is .Some(c) && c.reads { return false }
+    let _ = a.keep(w, line, to, .Run { act: act.clone(), command: command.clone() })
+    true
+}
+
+priv fn App.comes_early(a: App, line: u32, command: Option<desk.base.Command>) -> bool {
+    let .Some(c) = command else { return true }
+    // Undo knows its own pane. It only has to come after what it is to undo.
+    if c.needs is .Undo { return a.early.any({ e => e.line == line && e.what is .Run { .. } }) }
+    !c.does.is_empty() || c.needs.is_of_pane()
+}
+
+/// Says so when the connection that had the pane is given up. False when there is a pane, or it needs none.
+priv fn App.has_no_pane(mut a: App, w: u64, line: u32, command: Option<desk.base.Command>) -> bool {
+    let n = a.numbered(line) ?? { return false }
+    let c = command ?? { return false }
+    if a.lines[n].is_up() || a.windows[w].facts.focus is .Some(_) || !c.needs.is_of_pane() { return false }
+    a.lines[n].say(desk.base.not_done(c.title, Why.Away.said()))
+    true
+}
+
+/// A command goes to the pane that it was given for, or nowhere.
+pub fn App.run_turn(a: App, n: u64, e: Early, wait: Turn) -> Turn {
+    let gone = Turn.LeaveOut { why: .Gone }
+    let w = a.window(e.win) ?? { return gone }
+    if a.lines[n].core.client.tabs.is_empty() { return wait }
+    let p = a.pane_of(n, e.to) ?? { return if e.to is .That { .. } { gone } else { wait } }
+    if !a.runs_on(n, p, e.to) { return gone }
+    if e.to is .Next { not, .. } && a.lines[n].core.lasting(p) == not { return .LeaveOut { why: .Never } }
+    let on = desk.base.PaneRef { line: a.lines[n].id, pane: p }
+    // What it needs is known of a pane that the window has laid out.
+    if !a.windows[w].facts.knows(on) { return wait }
+    let .Run { command, .. } = e.what else { return .Send }
+    if !is_at_keyboard(command) { return .Send }
+    if a.keyed(w) != .Some(e.line) || a.lines[n].core.focused() != .Some(on.pane.clone()) { return .LeaveOut { why: .Elsewhere } }
+    if a.windows[w].facts.focus == .Some(on) { .Send } else { wait }
+}
+
+/// Whether a command waits only for the window to have its pane, and has it now.
+pub fn App.finds_pane(a: App) -> bool {
+    let seen: Vec<u32> = []
+    for e in a.early {
+        if seen.contains(e.line) { continue }
+        seen.push(e.line)
+        let n = a.numbered(e.line) ?? { continue }
+        if !(e.what is .Run { .. }) || !a.lines[n].is_up() || a.lines[n].core.awaits() is .Some(_) || a.lines[n].server.is_unsure() { continue }
+        if a.run_turn(n, e, .Wait) is .Send { return true }
+    }
+    false
+}
+
+/// Does a command that waited, or says why it can't be done on its pane.
+pub fn App.hand_run(mut a: App, n: u64, e: Early, act: bphux.input.Named, command: Option<desk.base.Command>) {
+    let w = a.window(e.win) ?? { a.say_not_done(e, .Gone); return }
+    let on: Option<desk.base.PaneRef> = if a.pane_of(n, e.to) is .Some(pane) { .Some(desk.base.PaneRef { line: a.lines[n].id, pane }) } else { .None }
+    if command is .Some(c) {
+        let why = desk.base.why_not_on(a.windows[w].facts, on, c.needs)
+        if !why.is_empty() { if c.needs is .Agent { a.say_no_talk(on, why) } else { a.lines[n].say(desk.base.not_done(c.title, why)) }; return }
+    }
+    let out = desk.base.Out {}
+    let top = a.windows[w].top()
+    a.run_on(w, .Some(n), act, command, on, mut out)
+    a.carry_out(w, mut out)
+    if a.windows[w].top() == top { return }
+    a.opened = .Some(e.win)
+    // What was typed next was meant for what opened, and must not go to the pane below it.
+    let typed = a.early.len()
+    while a.early.find_index({ x => x.line == e.line }) is .Some(i) && a.early[i].is_text() { let _ = a.early.remove(i) ?? { break } }
+    if a.early.len() < typed { a.say_left_out(e.line) }
+}
+
+pub fn App.say_not_done(mut a: App, e: Early, why: Why) {
+    // A close that was refused needs no undoing.
+    if why is .Refused && e.what is .Restore { .. } { return }
+    let text = desk.base.not_done(e.title() ?? { return }, why.said())
+    if a.numbered(e.line) is .Some(n) { a.lines[n].say(text) } else { a.say(text) }
+}
+
+/// What the person calls it. None for what they typed, and for a pane that they only went to.
+priv fn Early.title(e: Early) -> Option<str> {
+    match e.what {
+        .Run { act, command } => .Some(if command is .Some(c) { c.title.clone() } else { act.name.clone() }),
+        .Restore { .. } => .Some("Undo"),
+        .Make { .. } => .Some("New Pane"),
+        .Key { .. } | .Text { .. } | .Focus { .. } | .Go { .. } => .None,
+    }
+}
+
+priv fn Why.said(w: Why) -> str {
+    match w {
+        .Late => "the server took too long to answer",
+        .Gone => "its pane is gone",
+        .Never => "its pane did not come",
+        .Elsewhere => "another pane has the keyboard now",
+        .Away => "the connection is gone",
+        .Refused => "the server refused the close before it",
+    }
+}

@@ -139,6 +139,13 @@ of it. Use it for scripts, for answers, and on a network that breaks. Its
 conditions are `quiet_ms` (nobody typed there for so long), `run` and `for_reader`
 (only while that program reads there).
 
+A connection that went silent is not over, and may bring its `INPUT` much later.
+So when you connect again, name the one before: send its `HELLO_OK.typed_stream`
+as `HELLO.typed_resume`. The server then ends that one, takes nothing more of it,
+and says in `typed_resumed` how many keys and pastes had come. What you sent
+beyond that is lost; say so, and do not type it again by yourself. A server that
+does not know the token says nothing of it. Nobody else can use yours.
+
 `ASK_ANSWER` answers a block's question. `LEASE_CLAIM` takes the keyboard for one
 client alone.
 
