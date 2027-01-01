@@ -72,16 +72,10 @@ jobs:
           sudo apt-get install -y --no-install-recommends bubblewrap
           sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0
           bwrap --dev-bind / / --unshare-user --unshare-pid --unshare-net --proc /proc true
-      - env: &pool
+      - env:
           PHUX_TEST_ARCHIVE: ${{ runner.temp }}/phux-tests.tar.zst
           PHUX_NEXTEST_PARTITION: count:${{ matrix.shard }}/3
         run: nix develop .#test-archive -c just test
-      # The screen of a program with windows, and what says what is in them.
-      - if: matrix.shard == 1
-        run: sudo apt-get install -y --no-install-recommends sway dbus at-spi2-core
-      - if: matrix.shard == 1
-        env: *pool
-        run: nix develop .#browser -c just page-tests
 
   units-x86:
     name: units ${{ matrix.shard }}/3
@@ -90,6 +84,31 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps: *units
+
+  # Beside the units, which all of them waited for when one shard did this too.
+  pages:
+    name: pages
+    if: ${{ !inputs.x86 }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps: &pages
+      - *checkout
+      - *nix
+      - *archive
+      - *archive_again
+      - *sandbox
+      # The screen of a program with windows, and what says what is in them.
+      - run: sudo apt-get install -y --no-install-recommends sway dbus at-spi2-core
+      - env:
+          PHUX_TEST_ARCHIVE: ${{ runner.temp }}/phux-tests.tar.zst
+        run: nix develop .#browser -c just page-tests
+
+  pages-x86:
+    name: pages
+    if: inputs.x86
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps: *pages
 
   programs:
     name: programs ${{ matrix.shard }}/2
