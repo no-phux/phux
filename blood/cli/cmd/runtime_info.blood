@@ -21,9 +21,6 @@ pub struct Info {
 
 pub fn run(_c: RuntimeInfo, mut out: phux.Out) -> u8 needs { phux.Io } {
     if !out.json { out.line("phux ${phux.VERSION} (runtime-info schema 1)"); return 0 }
-    out.line(std.json.encode(Info { version: phux.VERSION, protocol: ONE, capabilities: ["server-ensure-v1", "server-ensure-json-v1", "structured-spawn-v1", "host-add-v1"] }))
+    out.line(std.json.encode(Info { version: phux.VERSION, protocol: phux.version.installers(), capabilities: ["server-ensure-v1", "server-ensure-json-v1", "structured-spawn-v1", "host-add-v1"] }))
     0
 }
-
-/// The protocol that installers of 1.x compare. `phux version` tells the one a server speaks.
-priv const ONE: phux.version.Protocol = phux.version.Protocol { major: 1, minor: 0, patch: 0 }

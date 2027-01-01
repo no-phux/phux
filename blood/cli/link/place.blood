@@ -138,3 +138,9 @@ pub fn host() -> str needs { std.sys.Env } {
     let short = "${whole.split(".")[0]}"
     if short.is_empty() { "local" } else { short }
 }
+
+/// A file that can be run, also through a link.
+pub fn is_program(path: str) -> bool needs { std.sys.Fs } {
+    let met: Option<std.sys.Stat> = try std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path))
+    met is .Some(s) && s.kind is .File && s.mode & 0o111 != 0
+}

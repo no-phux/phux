@@ -38,6 +38,10 @@ pub fn main() -> u8 needs { Io } {
 priv fn started(typed: Vec<str>, mut out: Out) -> u8 needs { Io } {
     let root = commands()
     if typed.len() > 0 && typed[0] == "__complete_word__" { return offered(root, typed, mut out) }
+    if phux.capabilities.wanted(typed) {
+        if typed.len() == 2 { return phux.capabilities.run(root, mut out) }
+        return out.refuse(misused("--capabilities --json is a standalone endpoint and cannot be combined with other arguments", "run `phux --help` for usage"))
+    }
     if phux.help.asked(root, typed, mut out) is .Some(code) { return code }
     let (words, wants_help) = phux.help.turned(typed)
     let line = read(root, words, wants_help)
