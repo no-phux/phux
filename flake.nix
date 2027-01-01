@@ -419,13 +419,24 @@
           inherit (pkgs) actionlint shellcheck just nodejs_26 python3 jq minisign;
         };
 
-        packages = rec {
-          phux = pkgs.callPackage ./nix/package.nix {
-            inherit toolchain zigPinned;
-            crane = crane.mkLib pkgs;
+        packages =
+          let
+            phux = pkgs.callPackage ./nix/package.nix {
+              inherit toolchain zigPinned;
+              crane = crane.mkLib pkgs;
+            };
+          in
+          {
+            inherit phux;
+            default = phux;
+          }
+          # Blood publishes no compiler that runs on an Intel Mac.
+          // pkgs.lib.optionalAttrs (system != "x86_64-darwin") {
+            phux-blood = pkgs.callPackage ./nix/phux-blood.nix {
+              inherit phux;
+              bun = bunPinned;
+            };
           };
-          default = phux;
-        };
 
         formatter = pkgs.nixfmt-rfc-style;
       }
