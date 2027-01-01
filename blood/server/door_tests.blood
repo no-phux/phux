@@ -44,3 +44,27 @@ test "why something did not start is one short line" {
     let long = status_line("é".repeat(300)) ?? ""
     assert long.len() == 256 && long == "é".repeat(128)
 }
+
+/// What `start` says under that name.
+priv fn told(line: std.bytes.Bytes, key: str) -> Option<str> {
+    let said = std.json.Value.parse(std.text.from_utf8_lossy(line.view_of())) ?? { return .None }
+    .Some((said.get_view("start")?.get_view(key)?).encode())
+}
+
+test "only what says that it uses the ssh keys people lend hears where they are" {
+    let (s, b) = (Speaker.new(), new_bench()?)
+    let made_by = b.h.makers[0].name.clone()
+    for (uses, is_lent, hears) in [(true, true, Option.Some("\"/run/keys\"")), (false, true, .None), (true, false, .None)] {
+        b.h.makers[0].declaration.flavors[0].uses_ssh_keys = uses
+        b.h.lends.at = if is_lent { .Some("/run/keys") } else { .None }
+        let block = b.ended()?
+        let row = b.h.m.blocks.get_cloned(block) ?? { assert false; return }
+        assert row.made_by.creator == made_by
+        let run = row.run ?? { assert false; return }
+        let what = wire.ToCreator.Start(creator.Start { generation: run.generation, block, run: run.id, flavor: base_of(row.made_by), options: json_of("{}") })
+        let line = s.line(what, b.h.beyond(what))
+        assert told(line, "ssh_keys") == hears
+        // A program may look in here, whatever is known.
+        assert told(line, "hints") == Option.Some("{\"directory\":null,\"colors\":null}")
+    }
+}

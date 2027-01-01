@@ -31,8 +31,8 @@ priv struct Lent {
 }
 
 pub struct Lends {
-    /// Whether the settings wanted that when this server began.
-    pub is_on: bool = false,
+    /// Where programs here find those keys, if the settings wanted that when this server began.
+    pub at: Option<str> = .None,
     /// Who offers, the last one behind.
     priv offers: Vec<u32> = [],
     priv asked: Vec<Lent> = [],
@@ -48,7 +48,7 @@ pub struct Lends {
 pub fn Lends.take_answers(mut l: Lends) -> Vec<(u64, Vec<u8>)> { std.mem.take(mut l.answers) }
 
 pub fn Host.lend(mut h: Host, i: u64, ask: Use) fails { edge.No } {
-    if !h.lends.is_on { fail misasked("this server does not forward ssh-agents: set `[forward] agent = true` there") }
+    if h.lends.at is .None { fail misasked("this server does not forward ssh-agents: set `[forward] agent = true` there") }
     let client = h.clients[i].id
     if ask.method == "host.ssh_next" {
         if !h.lends.offers.contains(client) { h.lends.offers.push(client); h.logs_lender(client) }

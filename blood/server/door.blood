@@ -183,5 +183,13 @@ pub fn Host.owes(mut h: Host, maker: u64, cost: u64) { if (h.makers.find_index {
 
 pub fn Host.beyond(h: Host, what: wire.ToCreator) -> Beyond {
     let number: Option<u32> = match what { .MethodRead(m) => .Some(m.request_id), .MethodCall(m) => .Some(m.request_id), _ => .None }
-    Beyond { host: h.m.host, alias: h.alias_for(what), named: if number is .Some(n) { h.named_in(n) } else { .None }, socket: h.socket.clone() }
+    Beyond { host: h.m.host, alias: h.alias_for(what), named: if number is .Some(n) { h.named_in(n) } else { .None }, socket: h.socket.clone(), keys: h.keys_for(what) }
+}
+
+/// Where that finds the ssh keys of whoever lends theirs, if its creator says that it uses them.
+priv fn Host.keys_for(h: Host, what: wire.ToCreator) -> Option<str> {
+    let .Start(m) = what else { return .None }
+    let row = h.m.blocks.get_cloned(m.block)?
+    let maker = h.makers.find({ one => one.name == row.made_by.creator && one.generation == Option.Some(m.generation) })?
+    if maker.declaration.flavors.any({ f => f.name == m.flavor && f.uses_ssh_keys }) { h.lends.at.clone() } else { .None }
 }

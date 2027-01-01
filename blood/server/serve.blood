@@ -38,7 +38,7 @@ pub fn serve(mut host: Host, move kept: store.Store, move settings: terminal.Set
     host.installed.names = book.programs()
     let keys = Keys.open(socket, host.rules.now.forward.agent && host.no_forward is .None, mut host.notes)
     settings.agent = keys.at()
-    host.lends.is_on = settings.agent is .Some(_)
+    host.lends.at = settings.agent.clone()
     let shells = Shells.new(Whose.Maker(0).token().raw, move settings, agents.Now { at: host.at, ns: std.sys.Clock.now() }, move book)
     shells.lines = move lines
     let l = Loop { poll, doors, conns: [], next: 1, shut_until: .None, alone_since: .Some(std.sys.Clock.now()), ends: .None, shells, sessions, shares: Shares.new(host.home), ports: Ports.new(), keys, outside, logs: Logs.new(helpers.writer), upgrade: .None, lock, inhibitor: Inhibitor {}, socket }

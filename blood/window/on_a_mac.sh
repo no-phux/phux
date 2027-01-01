@@ -40,7 +40,13 @@ check() {
     done
     said 0 "$what"
 }
-has() { word=$1; shift; "$@" 2>&1 | grep -q -- "$word"; }
+has() {
+    word=$1
+    shift
+    "$@" >"$here/said" 2>&1
+    cat "$here/said"
+    grep -q -- "$word" "$here/said"
+}
 none() { ! "$@"; }
 # Where a program of this test fell, if it did.
 fell() {
@@ -102,6 +108,10 @@ said $? "the helper goes on"
 "$phux" agent page key "$at" Meta+c
 check "what it copies comes back" has "typed from phux" "$phux" agent page copy "$at"
 
+# What its helper complained of, and which program is in front.
+cat "$(ps -o args= -p "$one" | sed 's/.* --holds //')/log"
+lsappinfo info -only name "$(lsappinfo front)"
+
 edits() { pgrep -x TextEdit; }
 check "TextEdit runs" edits
 kill -9 "$one"
@@ -111,6 +121,13 @@ check "and the tile says so" has '"ended"' record "$at"
 "$phux" relaunch "$at" >/dev/null
 said $? "it is run again"
 check "and its picture comes" pictured
+one=$(helper)
+kill -STOP "$one"
+kill -9 "$(ps -o ppid= -p "$one" | tr -d " ")"
+said $? "who started the helper is killed while the helper stands still"
+gone() { ! kill -0 "$1" 2>/dev/null; }
+check "and the helper ends too" gone "$one"
+check "with its TextEdit" none edits
 
 screen=$("$phux" spawn --window screen)
 said $? "the screen is a tile ($screen)"

@@ -7,7 +7,7 @@ priv bundle AtKeys = { std.os.Libc, std.sys.Poll, std.sys.Fs, std.sys.Process, B
 
 priv fn new_desk(at: str) -> Lending needs { AtKeys } fails { std.sys.IoError, wire.Fault, state.Refusal } {
     let b = new_bench()?
-    b.h.lends.is_on = true
+    b.h.lends.at = .Some("/run/keys")
     b.h.now = 1
     let notes: Vec<str> = []
     Lending { b, k: Keys.open("$at/s", true, mut notes), poll: std.sys.Poll.open()?, socket: "$at/s" }
@@ -135,7 +135,7 @@ test "a program hears a no at once when nobody lends, and nothing but lists and 
 test "who lends and does not answer is not waited for, and the block hears of it once" {
     let b = new_bench()?
     let block = b.block(b.ours)?
-    b.h.lends.is_on = true
+    b.h.lends.at = .Some("/run/keys")
     let client = b.owner()
     b.h.now = 1
     let (_, request_id) = b.next()
@@ -174,7 +174,7 @@ test "no socket is there unless the settings want it, and a file with its name s
 
 test "whoever asked is told when its lender went, also if another program asks at that time" {
     let b = new_bench()?
-    b.h.lends.is_on = true
+    b.h.lends.at = .Some("/run/keys")
     b.h.now = 1
     let client = b.owner()
     let (_, request_id) = b.next()
