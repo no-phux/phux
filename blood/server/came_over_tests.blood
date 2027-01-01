@@ -1,0 +1,44 @@
+/// What a server in Rust leaves when `phux upgrade` has another program take its place: the files that the published 2.0.2,
+/// 2.0.3 and 2.0.4 wrote on Linux. In each are a shell, a program that wrote 200 lines, one with the whole screen and a picture
+/// in it, one that wrote a line without an end, a shared folder and a chat. Nobody can make these any more.
+namespace phuxd
+
+priv const PUBLISHED: [str; 3] = ["2.0.2", "2.0.3", "2.0.4"]
+
+priv fn screen_with(before: Before, words: str) -> Option<str> {
+    for one in before.runs {
+        if one.creator != terminal.NAME { continue }
+        let screen = terminal.can_take_up(one.carried, one.engine) ?? { continue }
+        let text = screen.text(300)
+        if text.contains(words) { return .Some(text) }
+    }
+    .None
+}
+
+test "what each published server in Rust leaves is taken up whole" {
+    provide { std.sys.SystemFs } {
+        for version in PUBLISHED {
+            let before = can_go_on(frozen_file("upgrade-$version")) catch { no => { std.test.assert_eq("$version: ${no.why}", true, false); return } }
+            let makers = [one.creator.clone() for one in before.runs]
+            makers.sort()
+            std.test.assert_eq("$version: ${std.text.join(makers, " ")}", makers == ["phux.chat", SHARES, terminal.NAME, terminal.NAME, terminal.NAME, terminal.NAME], true)
+            assert before.runs.all({ one => one.start is .Some(_) && one.options() is .Some(_) && (one.creator == terminal.NAME) == (one.fd is .Some(_)) })
+            let lines = screen_with(before, "red") ?? ""
+            assert lines.contains("red 中 e\u{301}") && [n for n in 1..201 if lines.contains("\n$n\n")].len() == 199
+            assert screen_with(before, "full screen") is .Some(text) && text.contains("full screenturned")
+            assert screen_with(before, "no line end") is .Some(_)
+            assert before.memory.get_view("typing") is .Some(_)
+        }
+    }
+}
+
+test "what a published server left and is cut short anywhere is refused" {
+    provide { std.sys.SystemFs } {
+        let all = frozen_file("upgrade-2.0.4")
+        assert all.len() > 9000
+        // The memory of who typed stands last, and a server without it still goes on.
+        let end = std.bytes.find_byte(all, std.bytes.load_u64_le(all, 17), all.len(), '\n')
+        let at = 0u64
+        while at < end { assert (try can_go_on(all[..at])).is_err(); at += 97 }
+    }
+}
