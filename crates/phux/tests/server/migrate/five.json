@@ -1,0 +1,74 @@
+{
+  "schema_version": 1,
+  "sources": [
+    {
+      "name": "tmux",
+      "files": [
+        "@HOME@/.tmux.conf",
+        "@HOME@/.tmux/keys.conf"
+      ],
+      "found": {
+        "bindings": 30,
+        "unbindings": 10,
+        "settings": 26
+      }
+    },
+    {
+      "name": "zellij",
+      "files": [
+        "@HOME@/.config/zellij/config.kdl"
+      ],
+      "found": {
+        "bindings": 2,
+        "unbindings": 1,
+        "settings": 3
+      }
+    },
+    {
+      "name": "ghostty",
+      "files": [
+        "@HOME@/.config/ghostty/config",
+        "@HOME@/.config/ghostty/keys"
+      ],
+      "found": {
+        "bindings": 22,
+        "unbindings": 2,
+        "settings": 3
+      }
+    },
+    {
+      "name": "herdr",
+      "files": [
+        "@HOME@/.config/herdr/config.toml"
+      ],
+      "found": {
+        "bindings": 3,
+        "unbindings": 0,
+        "settings": 3
+      }
+    },
+    {
+      "name": "rex",
+      "files": [
+        "@HOME@/.config/rex/init.lua"
+      ],
+      "found": {
+        "bindings": 2,
+        "unbindings": 1,
+        "settings": 0
+      }
+    }
+  ],
+  "agent": null,
+  "config_path": "@HOME@/.config/phux/config.toml",
+  "theme": null,
+  "launched": null,
+  "prompt_bytes": null,
+  "prefix": {
+    "chosen": "C-a",
+    "tmux": "C-Space",
+    "phux": "C-a"
+  },
+  "mode": "beginner",
+  "prompt": null
+}

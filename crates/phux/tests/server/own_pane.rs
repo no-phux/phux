@@ -176,7 +176,10 @@ fn what_the_browser_of_a_page_starts_is_not_the_person() -> Tested {
     // The first asks while all above it run. No process has the number that it
     // waits for.
     let itself = format!("sh {} 999999999", home.join("ask").display());
-    for line in [itself, asking.line(DAEMON)] {
+    // What is still of the browser's group when the browser ends, ends with it.
+    let left = "until [ \"$(ps -o pgid= -p $! | tr -d ' ')\" = $! ]; do :; done";
+    let daemon = format!("{}\n{left}\n", asking.line(DAEMON));
+    for line in [itself, daemon] {
         std::fs::write(&browser, &line)?;
         let page = ["spawn", "--app", "chrome", "--browser", "http://a.invalid/"];
         let _ = phux(&asking.server, &page);
