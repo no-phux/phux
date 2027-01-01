@@ -3,11 +3,7 @@
 # must be refused is, on next and blood and from a numbered release. The network is a fake curl serving $SERVED by basename; HOME
 # is a temp directory. The archives are packed by packaging/blood-desktop/bundle.sh.
 set -euo pipefail
-if [ "$#" -eq 0 ]; then
-  for channel in next blood; do bash "$0" "$channel"; done
-  exit
-fi
-channel="$1"
+channel=next
 export PHUX_NO_SERVICE=1
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TMP="$(mktemp -d)"
@@ -45,7 +41,7 @@ installer_without_host_cli "$TMP/install.sh"
 fail() { echo "FAIL: $*" >&2; exit 1; }
 installer() {
   PATH="$TMP/bin:/usr/bin:/bin" "$SH" "$TMP/install.sh" --os linux --arch x86_64 \
-    --install-dir "$TMP/cli" --no-modify-path --app --channel "$channel" "$@"
+    --install-dir "$TMP/cli" --no-modify-path --app --channel blood "$@"
 }
 refused() {
   local message="$1"
@@ -99,6 +95,10 @@ out="$(installer --dry-run)"
 grep -Fxq "url: https://github.com/no-phux/phux/releases/download/$channel/phux-desktop-$channel.$app_commit-$TARGET.tar.gz" <<<"$out" \
   || fail "plan: $out"
 [[ ! -e $app ]] || fail "a plan installed the app"
+# That was asked for as blood, which a person may also have set.
+installer --dry-run 2>&1 >/dev/null | grep -Fxq 'the blood channel is called next now; this installs from next' || fail "did not say what blood is"
+grep -Fxq 'channel: next' <<<"$(PHUX_CHANNEL=blood PATH="$TMP/bin:/usr/bin:/bin" "$SH" "$TMP/install.sh" --os linux --arch x86_64 \
+  --install-dir "$TMP/cli" --dry-run 2>/dev/null)" || fail "PHUX_CHANNEL=blood"
 
 installer >"$TMP/out" 2>"$TMP/err" || fail "install: $(cat "$TMP/err")"
 grep -q first "$app/phux-blood" && [[ -f $app/lib/libwgpu_native.so ]] || fail "the app is not whole"
@@ -181,4 +181,4 @@ pack_stable "$release"
 stable || fail "stable install: $(cat "$TMP/err")"
 [[ "$(cat "$XDG_DATA_HOME/phux-blood/phux-build")" == "$release" ]] || fail "not the release's app"
 [[ -x "$TMP/stable cli/phux" && -f "$TMP/stable cli/.phux-blood-app" ]] || fail "phux update cannot find the stable app"
-echo "Phux Blood install test passed for $channel"
+echo "Phux Blood install test passed"
