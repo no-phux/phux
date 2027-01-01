@@ -288,14 +288,15 @@ priv fn says_something(fd: std.os.Fd, within: u64) -> bool needs { std.sys.Poll 
 /// One that does not answer in time is no way back, and no reason to give up what goes well here.
 priv fn program_before(named: str, fd: i32, lock: bool, told: std.sync.Channel<News>) -> Option<Back> needs { Io } {
     let kept = kept_before(std.sys.Env.var_non_empty("PHUX_UPGRADE_SOURCE_EXE") ?? installed(started_as()), started_as(), ran_before(named, std.sys.Process.pid().to_i32()))
-    for program in kept {
+    for why in kept.not { tells(.Warning, "no way back to a phux of before: $why") }
+    for program in kept.programs {
         let _ = told.send(.Waits(TRIES_NS))
         match try asks_with(named, fd, Next { program: program.clone(), socket: named.clone(), lock }) {
             .Ok(_) => return .Some(Back { program: program.clone(), name: program.clone() }),
             .Err(no) => tells(.Warning, "no way back to ${program}: ${no.why}"),
         }
     }
-    if kept.is_empty() { tells(.Warning, "there is no way back from here: the phux of before is not there any more") }
+    if kept.programs.is_empty() && kept.not.is_empty() { tells(.Warning, "there is no way back from here: the phux of before is not there any more") }
     .None
 }
 
