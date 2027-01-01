@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use phux_client_runtime::release::{self as shared, Build, Product};
 
 use super::apply::{STAGING, Staging};
-use super::{Channel, Plan, UpdateEnv, UpdateError, outcome, server_bundle};
+use super::{Channel, Plan, UpdateEnv, UpdateError, UpdateOpts, outcome, server_bundle};
 
 /// Where an app says which build it is, and how its directory is named.
 struct Layout {
@@ -172,7 +172,10 @@ pub(super) fn usual_places(home: Option<&Path>, account: Option<&Path>) -> Vec<P
 }
 
 /// Put back an app that an update had moved aside when the power went, wherever [`installed`] looks.
-pub(super) fn mend(bin_dir: Option<&Path>) {
+pub(super) fn mend(bin_dir: Option<&Path>, opts: &UpdateOpts) {
+    if opts.check || opts.dry_run {
+        return;
+    }
     for place in places(bin_dir) {
         put_back(&place);
     }
