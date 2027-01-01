@@ -66,7 +66,12 @@ priv fn Loop.rounds<T: Tile + std.Storable>(mut l: Loop, mut h: Host<T>, socket:
     loop {
         let now = std.sys.Clock.now()
         if stops is .None { if l.keeps_up(h, socket, now) is .Some(why) { stops = .Some(.Broken(why)) } }
-        if stops is .Some(_) && l.ends_by is .None { h.stops_all(ENDS_MS, now); l.ends_by = .Some(now + ENDS_NS) }
+        if stops is .Some(_) && l.ends_by is .None {
+            // The server is not told that they end: to it the program is away, and it starts them again with the next one.
+            l.hangs_up(mut h, "it ends", now)
+            h.stops_all(ENDS_MS, now)
+            l.ends_by = .Some(now + ENDS_NS)
+        }
         l.carries(mut h, now)
         for why in std.mem.take(mut h.notes) { std.sys.Stdio.eprintln("phux: warning: $why") }
         if !h.is_empty() { idle_since = now }
