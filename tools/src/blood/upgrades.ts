@@ -328,6 +328,12 @@ export async function backCheck(
     place(home, newer, "newer");
     const program =
       process.platform === "darwin" ? join(home.folder, APPS, "newer", APP) : home.phux;
+    // As a browser marks what it loads down. phux itself does not, and the other check has it without.
+    if (process.platform === "darwin") {
+      const mark = ["com.apple.quarantine", "0081;00000000;Safari;"];
+      for (const file of [program, home.phux])
+        await run(["/usr/bin/xattr", "-w", ...mark, file], home.env);
+    }
     const { ino, size, mtimeNs } = statSync(program, { bigint: true });
     const state = join(home.folder, ".local/state");
     const [store] = [...new Bun.Glob("**/v2.sqlite3").scanSync({ cwd: state, dot: true })];
