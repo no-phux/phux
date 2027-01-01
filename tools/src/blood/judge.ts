@@ -35,9 +35,20 @@ export function hasBrowser(env: Readonly<Record<string, string | undefined>>): b
   return is("CHROME");
 }
 
-/** Whether the test of a film can run. In CI it has to. */
-export function hasFfmpeg(env: Readonly<Record<string, string | undefined>>): boolean {
-  return (env["CI"] ?? "") !== "" || Bun.which("ffmpeg") !== null;
+/** What a few tests need beside a browser, as `cli-judge.toml` names it, and how those tests begin. */
+const NEEDS = {
+  ffmpeg: "server::page::film::",
+  "Claude Code": "server::talks::claude::",
+} as const;
+export type Need = keyof typeof NEEDS;
+
+/** What of it is not here. In CI there is always ffmpeg, and one job has Claude Code. */
+export function lacking(env: Readonly<Record<string, string | undefined>>): readonly Need[] {
+  const is = (name: string): boolean => (env[name] ?? "") !== "";
+  const out: Need[] = [];
+  if (!is("CI") && Bun.which("ffmpeg") === null) out.push("ffmpeg");
+  if (!is("CLAUDE")) out.push("Claude Code");
+  return out;
 }
 
 /** One of several parts of a run, side by side on other computers. */
@@ -103,9 +114,6 @@ export function askedOfRust(starts: string): string {
 /** So much longer the store takes for each change with `--late`: whoever counts on a quick disk is found. */
 const LATE_MS = "300";
 
-/** The tests that need ffmpeg beside a browser. */
-const FILM = "server::page::film::";
-
 /** An archive has the tests of other packages too. */
 const OURS = "package(phux) & kind(test)";
 
@@ -123,13 +131,15 @@ export async function judge(
 ): Promise<number> {
   if (!existsSync(server)) throw new Failure(`there is no ${server}`);
   const browser = hasBrowser(process.env);
-  const films = hasFfmpeg(process.env);
-  const judges = readJudges(browser).filter((test) => films || !test.startsWith(FILM));
+  const lacks = lacking(process.env);
+  const judges = readJudges(browser).filter(
+    (test) => !lacks.some((need) => test.startsWith(NEEDS[need])),
+  );
   const listed = shareOf(judges, shard);
   if (what === "listed" && listed.length === 0) throw new Failure(`${LIST} names no test`);
   const filter = `${OURS} & (${what === "listed" ? filterset(listed) : what})`;
   if (!browser) console.log(`left out: ${named(BROWSER_LIST).length} that need a browser`);
-  if (browser && !films) console.log(`left out: ${FILM}, which needs ffmpeg`);
+  for (const need of lacks) console.log(`left out: ${NEEDS[need]}, which needs ${need}`);
   forget();
   const folder = mkdtempSync(join(tmpdir(), "phux-judge-"));
   const asked = join(folder, "asked");
@@ -190,11 +200,14 @@ export function readCliList(): CliList {
 export function excused(
   fails: ReadonlyMap<string, string>,
   browser: boolean,
-  ffmpeg: boolean,
+  lacks: readonly Need[],
 ): ReadonlyMap<string, string> {
   const isThere = (cause: string): boolean =>
     browser &&
-    (/^here: needs a (browser|screen)\b/.test(cause) || (ffmpeg && cause === "here: needs ffmpeg"));
+    (/^here: needs a (browser|screen)\b/.test(cause) ||
+      Object.keys(NEEDS).some(
+        (need) => cause === `here: needs ${need}` && !lacks.some((one) => one === need),
+      ));
   return new Map([...fails].filter(([, cause]) => !isThere(cause)));
 }
 
@@ -229,7 +242,7 @@ export async function judgeCli(cli: string, filter: string, shard?: Shard): Prom
   const beside = edge();
   for (const one of [cli, beside]) if (!existsSync(one)) throw new Failure(`there is no ${one}`);
   const { rust, fails } = readCliList();
-  const may = excused(fails, hasBrowser(process.env), hasFfmpeg(process.env));
+  const may = excused(fails, hasBrowser(process.env), lacking(process.env));
   const part = shard === undefined ? [] : ["--partition", `slice:${shard.at}/${shard.of}`];
   forget();
   try {

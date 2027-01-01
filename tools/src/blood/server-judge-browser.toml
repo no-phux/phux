@@ -1,7 +1,8 @@
 # As server-judge.toml: pages and windows. They need a browser, and the windows sway too, so they count only where CHROME
 # names one. Where the system forbids a browser its sandbox, CHROME_ARGS=--no-sandbox goes with it:
 # CHROME=PATH CHROME_ARGS=--no-sandbox just server-judge 'binary(server) & test(/^(page|window)::/)'
-# The film needs ffmpeg as well, and is left out on a computer without it. CI has it.
+# The film needs ffmpeg as well, and is left out on a computer without it. CI has it. So is the test with Claude Code, where
+# CLAUDE names none. That one needs the program of plugins/claude-talk too, and no browser.
 
 judges = [
   "server::goes_on::pages::a_page_comes_back_with_the_next_server",
@@ -29,6 +30,7 @@ judges = [
   "server::page::show::an_svg_is_a_picture_and_no_program",
   "server::page::show::html_is_a_page_without_network",
   "server::page::the_command_line_has_pages_by_the_same_words",
+  "server::talks::claude::the_conversation_of_claude_code_is_the_one_in_front",
   "server::window::a_program_that_ends_says_how",
   "server::window::a_program_with_windows_is_a_tile_like_any_other",
   "server::window::a_terminal_can_have_a_screen",

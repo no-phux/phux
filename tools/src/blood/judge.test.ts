@@ -105,11 +105,12 @@ test("where there is a browser, what lacked only that has to pass", () => {
     ["a::page", "here: needs a browser that may make its sandbox"],
     ["a::window", "here: needs a screen and programs with windows"],
     ["a::film", "here: needs ffmpeg"],
+    ["a::talk", "here: needs Claude Code"],
     ["a::late", "attach"],
   ]);
-  expect(excused(fails, false, true)).toEqual(fails);
-  expect([...excused(fails, true, true).keys()]).toEqual(["a::late"]);
-  expect([...excused(fails, true, false).keys()]).toEqual(["a::film", "a::late"]);
+  expect(excused(fails, false, [])).toEqual(fails);
+  expect([...excused(fails, true, []).keys()]).toEqual(["a::late"]);
+  expect([...excused(fails, true, ["ffmpeg"]).keys()]).toEqual(["a::film", "a::late"]);
 });
 
 test("what the command line in Blood does not pass has a cause and exists", () => {

@@ -120,8 +120,9 @@ test-archive: worktree-claim
 
 
 # Every other ignored test, so that a new one is run too. Those of
-# `talks::claude` need Claude Code itself, and some need the terminal client
-# (`blood-tui-check`). Without a browser, ffmpeg or a test, this fails.
+# `talks::claude` need Claude Code itself (blood-judge.yml), and some need the
+# terminal client (`blood-tui-check`). Without a browser, ffmpeg or a test,
+# this fails.
 [group('test')]
 [doc('Web pages in the browser that CHROME names.')]
 page-tests: worktree-claim && (worktree-verify "page-tests")

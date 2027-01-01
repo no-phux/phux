@@ -45,8 +45,10 @@ rust = [
 # - The browser: Ubuntu's AppArmor lets no program make a sandbox, and Chromium
 #   starts without one only when it is told to. Only root can allow it. CI
 #   does, and has the screen and ffmpeg: there these tests have to pass.
-# - `talks::claude` (Claude Code in CLAUDE): no CI job runs them.
-# - `soak::nothing_rises` (SOAK_MINUTES): soak.yml runs it each night.
+# - Claude Code in CLAUDE: a job of its own in blood-judge.yml has it, and there
+#   the test of it has to pass.
+# - `soak::nothing_rises` (SOAK_MINUTES): soak.yml runs it each night, also
+#   with this command line and the server in Blood.
 [fails]
 "lifecycle_e2e::added_computer_e2e::a_copy_that_is_stopped_takes_its_way_along" = "the way in Rust: it looks for the socket of the bridge, and Blood has none"
 "lifecycle_e2e::host_add_e2e::a_new_session_starts_the_stopped_server_and_a_scripts_does_not" = "edge: sign-in, start and ways by address"
@@ -112,7 +114,7 @@ rust = [
 "server::revoked::a_link_that_is_open_ends" = "edge: `phux-edge share-link`"
 "server::share::a_link_ends_with_its_share" = "edge: `phux-edge share-link`"
 "server::soak::nothing_rises" = "here: needs a variable that names what to run"
-"server::talks::claude::the_conversation_of_claude_code_is_the_one_in_front" = "here: needs a variable that names what to run"
+"server::talks::claude::the_conversation_of_claude_code_is_the_one_in_front" = "here: needs Claude Code"
 "server::window::a_program_with_windows_is_a_tile_like_any_other" = "here: needs a browser that may make its sandbox"
 "server::window::a_terminal_can_have_a_screen" = "here: needs a browser that may make its sandbox"
 "server::window::nothing_of_a_program_outlasts_its_tile" = "here: needs a browser that may make its sandbox"

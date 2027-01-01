@@ -33,6 +33,7 @@ jobs:
           mkdir "$programs"
           cp "$GHOSTTY_DIR/bin/bphux" "$programs"
           (cd blood/cli && "$BLOOD" pkg fetch && "$BLOOD" build phux.main --release -o "$programs/phux")
+          (cd plugins/claude-talk && "$BLOOD" pkg fetch && "$BLOOD" build --release -o "$programs/claude-talk")
           tar --zstd -cf "$programs.tar.zst" -C "$programs" .
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -85,6 +86,8 @@ jobs:
           mkdir "$RUNNER_TEMP/programs"
           tar --zstd -xf "$RUNNER_TEMP/programs.tar.zst" -C "$RUNNER_TEMP/programs"
           tar --zstd -xf "$RUNNER_TEMP/phux-tests.tar.zst" -C "$RUNNER_TEMP/programs" --strip-components 2 target/debug/phux-edge
+          # With its names it is larger than its place in phux.
+          strip "$RUNNER_TEMP/programs/phux-edge"
           bun tools/main.ts blood-carried put edge "$RUNNER_TEMP/programs/phux" "$RUNNER_TEMP/programs/phux-edge"
       - env:
           JUDGE: ${{ matrix.judge }}
@@ -99,6 +102,42 @@ jobs:
           else export PHUX_TEST_CLI="$programs/phux" PHUX_TEST_EDGE="$programs/phux-edge"; fi
           # shellcheck disable=SC2016
           nix develop .#browser -c bash -c 'CHROME="$(command -v chromium)" just "$@"' judge "$JUDGE" ${LISTED:+"$LISTED"} --shard "$SHARD"
+
+  # Claude Code itself in a pane, of the version that integrations/claude pins. It is told a home, a key and a service that
+  # the test makes up, so it has nobody's sign-in and asks nobody.
+  claude:
+    name: with Claude Code
+    needs: programs
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+      - *checkout
+      - uses: ./.github/actions/setup-bun
+      - *nix
+      - *programs
+      - *screen
+      - *unpacked
+      - run: |
+          npm ci --ignore-scripts --prefix integrations/claude
+          install -D "$RUNNER_TEMP/programs/claude-talk" plugins/claude-talk/bin/claude-talk
+          claude="$PWD/integrations/claude/node_modules/@anthropic-ai/claude-code-linux-arm64/claude"
+          "$claude" --version
+          echo "CLAUDE=$claude" >> "$GITHUB_ENV"
+      - env:
+          JUDGE: server-judge
+          PHUX_TEST_ARCHIVE: ${{ runner.temp }}/phux-tests.tar.zst
+        run: &judges |
+          programs="$RUNNER_TEMP/programs"
+          export BPHUX="$programs/bphux"
+          if [ "$JUDGE" = server-judge ]; then export PHUX_TEST_SERVER="$programs/phux"
+          else export PHUX_TEST_CLI="$programs/phux" PHUX_TEST_EDGE="$programs/phux-edge"; fi
+          # shellcheck disable=SC2016
+          nix develop .#browser -c bash -c 'CHROME="$(command -v chromium)" just "$@"' judge "$JUDGE" 'binary(=server) & test(/^talks::claude::/)'
+      - if: ${{ !cancelled() }}
+        env:
+          JUDGE: cli-judge
+          PHUX_TEST_ARCHIVE: ${{ runner.temp }}/phux-tests.tar.zst
+        run: *judges
 
   # The one file as people get it, with its edge inside and no other phux to be found.
   alone:
