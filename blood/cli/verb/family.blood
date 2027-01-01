@@ -11,8 +11,11 @@ namespace phux
 /// pub enum Tags { Add(Add), Ls(Ls) }
 /// ```
 ///
+/// A command that has others below it and also runs alone, such as `phux server`, is a variant marked `itself`: then the
+/// help and the options of the list are those of that struct.
+///
 /// What runs is a `match` on the enum, so the compiler finds the command that somebody forgot.
-@deriver(derive_family, attrs: Said, uses: [Said, begin, end, leaf, within, Verb, Given, Misuse, Listing, Turn])
+@deriver(derive_family, attrs: Said, uses: [Said, begin, end, leaf, itself, within, Verb, Given, Misuse, Listing, Turn])
 pub trait Family {
     fn nodes(mut out: Listing);
     /// How many commands are in it that run.
@@ -55,6 +58,16 @@ pub fn leaf<T: Verb>(mut out: Listing) {
     T.declare(mut spec)
     let leaf = out.leaves
     out.add(Node { spec, leaf: .Some(leaf) })
+    out.leaves += 1
+}
+
+/// For the deriver: the list's own command.
+pub fn itself<T: Verb>(mut out: Listing) {
+    let spec = Spec {}
+    T.declare(mut spec)
+    let last = out.open.len() - 1
+    out.open[last].spec = spec
+    out.open[last].leaf = .Some(out.leaves)
     out.leaves += 1
 }
 
@@ -106,7 +119,8 @@ priv fn family(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.Refus
     for v in variants {
         let ty = v.fields[0].ty
         let more = std.meta.attr_bool(v.attrs, "with")?
-        lists.push(if more { std.meta.trait_call_typed(mut b, s.trait_def, "nodes", [ty], [std.meta.inout_arg(p0)]) } else { call(mut b, std.meta.declared_use(s, "phux.leaf")?, [ty], [std.meta.inout_arg(p0)]) })
+        let adds = if std.meta.attr_bool(v.attrs, "itself")? { "phux.itself" } else { "phux.leaf" }
+        lists.push(if more { std.meta.trait_call_typed(mut b, s.trait_def, "nodes", [ty], [std.meta.inout_arg(p0)]) } else { call(mut b, std.meta.declared_use(s, adds)?, [ty], [std.meta.inout_arg(p0)]) })
     }
     let name = std.meta.str_lit(mut b, std.meta.attr_str(own, "name", "")?)
     lists.push(call(mut b, std.meta.declared_use(s, "phux.end")?, [], [std.meta.inout_arg(p0), std.meta.read_arg(name)]))
