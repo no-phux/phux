@@ -1,9 +1,9 @@
 /// `phux gen-reference-docs`.
 namespace phux.gen_reference
 
-/// Write the generated page about the command line
+/// Write the generated reference pages
 ///
-/// The other pages of `docs/reference` come from the configuration and are not written here yet.
+/// The schemas for editors go to `spec/` beside that folder.
 @derive(phux.Verb)
 @phux.Verb(name: "gen-reference-docs", heading: "Scripting", hidden: true, alone: true)
 pub struct GenReference {
@@ -13,11 +13,13 @@ pub struct GenReference {
 }
 
 pub fn run(c: GenReference, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
-    let path = "${c.out}/cli.md"
-    let page = phux.reference.page(phux.commands())
-    if (std.sys.Fs.read_text(path) ?? "") == page { out.line("unchanged ${path}"); return 0 }
-    std.sys.Fs.make_dir_all(c.out) ?? { fail phux.refused("cli_error", "cannot create ${c.out}", "", 1) }
-    std.sys.Fs.write_atomic(path, std.bytes.of_str(page)) ?? { fail phux.refused("cli_error", "cannot write ${path}", "", 1) }
-    out.line("wrote ${path}")
+    for (name, text) in phux.reference.files() {
+        let path = std.path.normalize("${c.out}/${name}")
+        if (std.sys.Fs.read_text(path) ?? "") == text { out.line("unchanged ${path}"); continue }
+        let dir = std.path.parent(path) ?? "."
+        std.sys.Fs.make_dir_all(dir) ?? { fail phux.refused("cli_error", "cannot create ${dir}", "", 1) }
+        std.sys.Fs.write_atomic(path, std.bytes.of_str(text)) ?? { fail phux.refused("cli_error", "cannot write ${path}", "", 1) }
+        out.line("wrote ${path}")
+    }
     0
 }

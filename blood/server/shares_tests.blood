@@ -110,6 +110,12 @@ test "who waits hears of a change, and that it is over when the share ends" {
     }
 }
 
+/// As the file of an upgrade says it beside the run.
+priv fn shared_so(one: GoesOn, folder: str) -> str {
+    let options = wire.Opaque { format: share.JSON, bytes: std.bytes.of_str("{\"folder\":\"$folder\"}") }
+    started_so(wire.BlockRef { host: wire.HostKey { hi: 1, lo: 1 }, block: one.block }, wire.Alias { n: 1 }, one.run, wire.FlavorRef { creator: wire.CreatorName.new(SHARES) ?? { return "" }, flavor: wire.FlavorName.new(FOLDER) ?? { return "" } }, options)
+}
+
 test "a share goes on in the next server with what it knew, and nothing is changed in between" {
     provide { std.sys.Host, std.os.Libc, share.Renames } {
         let at = a_home()?
@@ -123,7 +129,7 @@ test "a share goes on in the next server with what it knew, and nothing is chang
         let can_go = f.s.can_go()
         let (goes, stays) = f.s.carry()
         let next = Shares.new(f.home)
-        for one in goes { next.goes_on(one.block, one.run, wire.CreatorGeneration { n: 2 }, one.carried)? }
+        for one in mut goes { one.start = .Some(shared_so(one, "${at.path()}/notes")); next.goes_on(one, wire.CreatorGeneration { n: 2 })? }
         for one in next.take_work() { next.did(one.id, one.work.clone().does(.None, 2000), 1) }
         let says = next.take_says()
         let last = if next.all[0].state is .Some(had) { had.last() } else { 0 }
@@ -220,7 +226,7 @@ test "what is asked before the folder is open waits for it, as after an upgrade"
         let _ = f.asks(owner, key, "share.write", PLAN)?
         let (goes, _) = f.s.carry()
         let next = Shares.new(at.path())
-        for one in goes { next.goes_on(one.block, one.run, wire.CreatorGeneration { n: 1 }, one.carried)? }
+        for one in mut goes { one.start = .Some(shared_so(one, "${at.path()}/notes")); next.goes_on(one, wire.CreatorGeneration { n: 1 })? }
         f.s = next
         let (_, request_id) = f.b.next()
         f.b.asks(owner, .BlockRead(client.BlockRead { request_id, to: .Block(f.b.here(key)), method: "share.read", args: wire.Opaque { format: share.JSON, bytes: std.bytes.of_str("{\"path\":\"plan.md\"}") } }))

@@ -21,7 +21,9 @@ priv struct CellSaid { col: u16, row: u16, semantic: Option<str> = .None, style:
 @derive(std.Json)
 priv struct ScreenState {
     schema_version: u32 = 3, pane: u32 = 0, cols: u16, rows: u16, cursor: Option<CursorSaid>, lines: Vec<str>, scrollback: Vec<str>,
-    cells: Option<Vec<CellSaid>> = .None, soft_wrap: Wraps, truncated: bool = false, truncated_reason: Option<str> = .None,
+    cells: Option<Vec<CellSaid>> = .None, soft_wrap: Wraps,
+    @std.Json(omit_empty: true)
+    truncated: Option<bool> = .None, truncated_reason: Option<str> = .None,
     title: Option<str> = .None, rendered: Option<Rendered> = .None,
 }
 
@@ -86,7 +88,7 @@ priv fn state_said(state: terminal.State) -> ScreenState {
         cursor: .Some(CursorSaid { x: state.cursor.col, y: state.cursor.row, visible: state.is_cursor_shown }),
         lines: state.screen.lines.clone(), scrollback: state.above.lines.clone(),
         soft_wrap: Wraps { lines: state.screen.wraps.clone(), scrollback: state.above.wraps.clone() },
-        truncated: state.is_cut, truncated_reason: if state.is_cut { .Some("row_window") } else { .None },
+        truncated: if state.is_cut { .Some(true) } else { .None }, truncated_reason: if state.is_cut { .Some("row_window") } else { .None },
         title: if state.title.is_empty() { .None } else { .Some(state.title.clone()) },
     }
 }

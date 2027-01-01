@@ -31,6 +31,7 @@ use crate::workload::{EnrolledFor, WorkloadPaths, init_authority};
 
 mod asks;
 mod out;
+mod taken;
 
 const TOKEN: [u8; crate::auth::TOKEN_LEN] = [0x11; crate::auth::TOKEN_LEN];
 
@@ -53,19 +54,42 @@ impl Drop for Server {
 
 impl Server {
     async fn new() -> Tested<Self> {
-        let mut server = Self::begun().await?;
+        Self::begun().await?.listens().await
+    }
+
+    /// With a listener for browsers.
+    async fn for_browsers() -> Tested<Self> {
+        let env = ServerEnv {
+            ws_addr: Some(([127, 0, 0, 1], 0).into()),
+            ws_secure: true,
+            ..ServerEnv::default()
+        };
+        Self::begun_with(env).await?.listens().await
+    }
+
+    async fn listens(mut self) -> Tested<Self> {
         loop {
-            let listeners = server.hears("listeners").await?;
-            let quic = &listeners["listeners"][0];
-            if quic["bound"] == json!(true) {
-                server.addr = quic["addr"].as_str().ok_or("no address")?.parse()?;
-                return Ok(server);
+            let listeners = self.hears("listeners").await?;
+            let all = listeners["listeners"].as_array().ok_or("no list")?;
+            if let Some(one) = all.iter().find(|one| one["bound"] == json!(true)) {
+                self.addr = one["addr"].as_str().ok_or("no address")?.parse()?;
+                return Ok(self);
             }
         }
     }
 
     /// It may not listen yet.
     async fn begun() -> Tested<Self> {
+        let env = ServerEnv {
+            quic_addr: Some(([127, 0, 0, 1], 0).into()),
+            // As on an address that others can reach.
+            ws_secure: true,
+            ..ServerEnv::default()
+        };
+        Self::begun_with(env).await
+    }
+
+    async fn begun_with(env: ServerEnv) -> Tested<Self> {
         let dir = private_tempdir();
         let at = |name: &str| dir.path().join(name);
         let paths = WorkloadPaths::in_dir(dir.path());
@@ -74,9 +98,6 @@ impl Server {
         crate::transport::tls::ensure_self_signed(&cert, &key)?;
         write_test_credential(&at("tokens"), &TOKEN);
         let env = ServerEnv {
-            quic_addr: Some(([127, 0, 0, 1], 0).into()),
-            // As on an address that others can reach.
-            ws_secure: true,
             ws_tokens: Some(at("tokens")),
             tls_cert: Some(cert),
             tls_key: Some(key),
@@ -84,7 +105,7 @@ impl Server {
             workload_ca_key: Some(paths.ca_key.clone()),
             workload_keys: Some(paths.registry.clone()),
             no_auto_listen: true,
-            ..ServerEnv::default()
+            ..env
         };
         let policy = PolicyCfg {
             mode: Some(PolicyMode::Paired),

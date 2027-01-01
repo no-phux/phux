@@ -19,13 +19,13 @@ use crate::server::{Server, until};
 type Tested = Result<(), Box<dyn std::error::Error>>;
 
 /// A `phux forward` that goes on, and is ended with the test.
-struct Runs {
+pub struct Runs {
     child: Child,
     lines: mpsc::Receiver<String>,
 }
 
 impl Runs {
-    fn new(mut command: Command) -> Self {
+    pub fn new(mut command: Command) -> Self {
         let command = command.stdin(Stdio::null()).stdout(Stdio::piped());
         let mut child = command.spawn().unwrap();
         let out = BufReader::new(child.stdout.take().unwrap());
@@ -42,13 +42,21 @@ impl Runs {
         self.lines.recv_timeout(crate::server::SOON).unwrap()
     }
 
-    /// The port that it says next that something listens on.
-    fn port(&self) -> u16 {
-        let line = self.line();
-        let at = line.strip_prefix("Forwarding ").unwrap();
-        let at = at.split(' ').next().unwrap();
-        at.rsplit(':').next().unwrap().parse().unwrap()
+    /// The same, unless it ended without one.
+    pub fn port_if_any(&self) -> Option<u16> {
+        let line = self.lines.recv_timeout(crate::server::SOON).ok()?;
+        port_in(&line)
     }
+
+    /// The port that it says next that something listens on.
+    pub fn port(&self) -> u16 {
+        port_in(&self.line()).unwrap()
+    }
+}
+
+fn port_in(line: &str) -> Option<u16> {
+    let at = line.strip_prefix("Forwarding ")?.split(' ').next()?;
+    at.rsplit(':').next()?.parse().ok()
 }
 
 impl Drop for Runs {
@@ -59,7 +67,7 @@ impl Drop for Runs {
 }
 
 /// A port here that says back all that it hears, once that is over.
-fn echoes() -> u16 {
+pub fn echoes() -> u16 {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     std::thread::spawn(move || {
@@ -75,7 +83,7 @@ fn echoes() -> u16 {
 }
 
 /// What comes back. One that is refused fails, and may do so at any point.
-fn says_back(port: u16, text: &[u8]) -> std::io::Result<Vec<u8>> {
+pub fn says_back(port: u16, text: &[u8]) -> std::io::Result<Vec<u8>> {
     let mut stream = TcpStream::connect(("127.0.0.1", port))?;
     stream.set_read_timeout(Some(crate::server::SOON))?;
     stream.write_all(text)?;

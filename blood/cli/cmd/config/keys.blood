@@ -73,8 +73,8 @@ priv fn keys(c: Keys, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Re
 /// config of their desktop, behind `phux omarchy keys`.
 priv fn titles(k: config.KeybindingsConfig) -> Vec<str> {
     let out: Vec<str> = [titled("PREFIX", k.prefix)]
-    for (keys, label) in bphux.input.titled(table_named(k.global)) { out.push(titled(std.text.join(keys, " / "), label)) }
-    for (keys, label) in bphux.input.titled(table_named(k.prefix_table)) { out.push(titled(std.text.join(["${k.prefix} ${key}" for key in keys], " / "), label)) }
+    for t in bphux.input.titled(table_named(k.global)) { out.push(titled(std.text.join(t.keys, " / "), t.label)) }
+    for t in bphux.input.titled(table_named(k.prefix_table)) { out.push(titled(std.text.join(["${k.prefix} ${key}" for key in t.keys], " / "), t.label)) }
     out
 }
 
@@ -83,7 +83,7 @@ priv fn titled(keys: str, label: str) -> str {
     "$keys${" ".repeat(32 - std.num.min(wide, 32))} → $label"
 }
 
-priv fn table_named(t: config.Named<config.Action>) -> Vec<(str, bphux.input.Named)> {
+pub fn table_named(t: config.Named<config.Action>) -> Vec<(str, bphux.input.Named)> {
     [(key.clone(), bphux.input.Named { name: a.name.clone(), args: (a.args ?? []).clone() }) for (key, a) in t.all]
 }
 
@@ -130,6 +130,6 @@ priv fn has_one_dash(name: str) -> bool { name.contains("-") && (name.find("-") 
 priv fn meant(action: str) -> Option<str> {
     if config.is_action(action) { return .None }
     if config.suggested_action(action) is .Some(name) { return .Some(name) }
-    let all: Vec<str> = [name.clone() for name in config.ACTIONS if name.starts_with("${action}-") || name.ends_with("-${action}") && has_one_dash(name)]
+    let all: Vec<str> = [name.clone() for (name, _, _, _) in config.ACTIONS if name.starts_with("${action}-") || name.ends_with("-${action}") && has_one_dash(name)]
     if all.len() == 1 { .Some(all[0].clone()) } else { .None }
 }

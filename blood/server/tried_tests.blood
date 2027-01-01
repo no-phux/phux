@@ -36,6 +36,7 @@ test "a build takes the place of a server at another name only if it says that i
         writes_program(program, seen, "echo $CAN_GO_ON")?
         let usual = try tried(Next { socket: "/run/phux2.sock", ..at_own.clone() })
         let no = try tried(at_own)
+        let locked = try tried(Next { socket: "/run/phux2.sock", lock: true, ..at_own.clone() })
         writes_program(program, seen, "sleep 60")?
         let silent = try tried(at_own, 200_000_000)
         writes_program(program, seen, "exit 3")?
@@ -43,6 +44,7 @@ test "a build takes the place of a server at another name only if it says that i
         let gone = try tried(Next { program: "$program-gone", ..at_own.clone() })
         assert yes is .Ok(_) && usual is .Ok(_)
         assert no is .Err(said) && said.why.contains("serves no socket but one called `phux2.sock`")
+        assert locked is .Err(said) && said.why.contains("too old")
         assert silent is .Err(said) && said.why.contains("did not answer within")
         assert fails is .Err(said) && said.why.contains("ended with 3")
         assert gone is .Err(said) && said.why.contains("-gone")

@@ -7,8 +7,6 @@ priv const FOLDER: str = "folder"
 priv const PAGE: str = "page"
 priv const CHANGED: str = "share.changed"
 priv const CHANGES: str = "share.changes"
-/// What goes to the next server.
-priv const CARRIED_SHARE: str = "phux.share/1"
 /// How often a share that somebody looks at is looked through for what other programs did.
 priv const LOOKS_EVERY_NS: u64 = 2_000_000_000
 /// What one share may have waiting, and what of it is read at once.
@@ -356,28 +354,27 @@ pub fn Shares.leave(mut s: Shares) { s.leaves = true }
 pub fn Shares.stay(mut s: Shares) { s.leaves = false }
 pub fn Shares.can_go(s: Shares) -> bool { s.all.all({ one => one.state is .Some(_) }) }
 
-@derive(std.Json)
-priv struct CarriedShare { options: str, state: str }
-
 /// What goes on in the next server, and what would end with this one, and why.
 pub fn Shares.carry(s: Shares) -> (Vec<GoesOn>, Vec<(wire.BlockKey, str)>) {
     let (goes, stays): (Vec<GoesOn>, Vec<(wire.BlockKey, str)>) = ([], [])
     for one in s.all {
         let .Some(state) = one.state.clone() else { stays.push((one.block, "its folder ${one.place} does not answer")); continue }
-        let text = std.json.encode(CarriedShare { options: one.options.clone(), state: state.written() })
-        goes.push(GoesOn { creator: SHARES, block: one.block, run: one.run, carried: terminal.Carried { format: CARRIED_SHARE, bytes: terminal.owned(std.bytes.of_str(text)) } })
+        goes.push(GoesOn { creator: SHARES, block: one.block, run: one.run, carried: terminal.Carried { format: share.JSON, bytes: terminal.owned(std.bytes.of_str(state.written())) } })
     }
     (goes, stays)
 }
 
-pub fn share_carried(c: terminal.Carried) -> CarriedShare fails { terminal.Refused } {
-    if c.format != CARRIED_SHARE { fail no_because("${c.format} is not $CARRIED_SHARE") }
-    std.json.decode<CarriedShare>(std.text.from_utf8_lossy(c.bytes.view_of())) ?? { fail no_because("what the server before left of a share can't be read") }
+/// How a run was started is beside it in the file, and with that which folder it shares.
+pub fn share_carried(one: GoesOn) -> (str, share.Options) fails { terminal.Refused } {
+    let state = std.text.from_utf8_lossy(one.carried.bytes.view_of())
+    if one.carried.format != share.JSON || !share.can_be_had(state) { fail no_because("what the server before left of a share can't be read") }
+    let options = one.options() ?? { fail no_because("the server before did not say which folder it shared") }
+    let text = std.text.from_utf8_lossy(options.bytes)
+    (text, share.options_of(options.format, options.bytes) catch { no => fail no_because(no.why) })
 }
 
 /// One that another process had is this one's now. Its folder is opened again.
-pub fn Shares.goes_on(mut s: Shares, block: wire.BlockKey, run: wire.RunId, generation: wire.CreatorGeneration, c: terminal.Carried) fails { terminal.Refused } {
-    let had = share_carried(c)?
-    let options = share.options_of(share.JSON, std.bytes.of_str(had.options)) catch { no => fail no_because(no.why) }
-    s.opens(block, run, generation, had.options, options, .Some(had.state))
+pub fn Shares.goes_on(mut s: Shares, one: GoesOn, generation: wire.CreatorGeneration) fails { terminal.Refused } {
+    let (text, options) = share_carried(one)?
+    s.opens(one.block, one.run, generation, text, options, .Some(std.text.from_utf8_lossy(one.carried.bytes.view_of())))
 }

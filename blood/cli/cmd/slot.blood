@@ -24,7 +24,7 @@ pub struct Add {
     @phux.Verb(flag: "--to", names: true, value: "PANE")
     pub to: str,
     @phux.Verb(with: true)
-    pub json: phux.Json<phux.layout.Placed>,
+    pub json: phux.Json<Stacked>,
 }
 
 /// Give PANE a slot of its own, split beside the one it left
@@ -41,7 +41,7 @@ pub struct Leave {
     @phux.Verb(flag: "--ratio", default: "0.5")
     pub ratio: phux.layout.Ratio,
     @phux.Verb(with: true)
-    pub json: phux.Json<phux.layout.Placed>,
+    pub json: phux.Json<Stacked>,
 }
 
 /// Make the slot's next pane its default
@@ -52,7 +52,7 @@ pub struct Next {
     @phux.Verb(names: true, default: ".")
     pub pane: str,
     @phux.Verb(with: true)
-    pub json: phux.Json<phux.layout.Placed>,
+    pub json: phux.Json<Stacked>,
 }
 
 /// Make the slot's previous pane its default
@@ -63,7 +63,20 @@ pub struct Prev {
     @phux.Verb(names: true, default: ".")
     pub pane: str,
     @phux.Verb(with: true)
-    pub json: phux.Json<phux.layout.Placed>,
+    pub json: phux.Json<Stacked>,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Stacked {
+    pub schema_version: u32 = 1,
+    pub operation: str,
+    pub terminal_id: u32,
+    pub block: str,
+    /// The one that it was stacked with.
+    @std.Json(omit_empty: true)
+    pub slot_terminal_id: Option<u32> = .None,
+    @std.Json(omit_empty: true)
+    pub slot_block: Option<str> = .None,
 }
 
 pub fn run(c: Slot, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
@@ -80,17 +93,16 @@ priv fn add(c: Add, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refu
     let pane = l.block(a)?
     let to = l.block(b)?
     let said = about("slot-add", pane)
-    said.slot_terminal_id = phux.layout.number(to)
-    said.slot_block = phux.layout.key(to)
+    let (number, key) = phux.layout.named(to)
+    said.slot_terminal_id = .Some(number)
+    said.slot_block = .Some(key)
     let op = wire.Op.Place(wire.OpPlace { block: pane.block.block, at: .Stack(wire.PlaceAtStack { with: to.block.block }) })
     phux.layout.done(mut l, op, pane, said, "${pane.at.there()} is stacked with ${to.at.there()}", mut out)?
 }
 
-priv fn about(operation: str, pane: phux.link.Found) -> phux.layout.Placed {
-    let said = phux.layout.placed(operation)
-    said.terminal_id = phux.layout.number(pane)
-    said.block = phux.layout.key(pane)
-    said
+priv fn about(operation: str, pane: phux.link.Found) -> Stacked {
+    let (terminal_id, block) = phux.layout.named(pane)
+    Stacked { operation: operation.clone(), terminal_id, block }
 }
 
 priv fn leave(c: Leave, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {

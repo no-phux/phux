@@ -1,6 +1,8 @@
 //! Where no program of before could go on, being slow is no reason to give up
 //! the store, and one terminal is none to give up the others.
 
+use std::fs::Permissions;
+use std::os::unix::fs::PermissionsExt as _;
 use std::time::{Duration, Instant};
 
 use super::{Site, Tested, blocks};
@@ -93,5 +95,31 @@ fn a_terminal_that_crashes_it_takes_no_other_along() -> Tested {
     let listed = phux(&site.server, &["ls"]);
     assert!(listed.out.contains("went-on"), "{listed:?}");
     assert_ne!(phux(&site.server, &["snapshot", "@2"]).code, Some(0));
+    Ok(())
+}
+
+/// The one before says no word of the lock of the store. It would wait for the
+/// one that its own process has, and then everything there ends.
+#[test]
+fn nobody_goes_back_to_one_that_is_too_old_for_the_lock() -> Tested {
+    let Some(site) = Site::new("")? else {
+        return Ok(());
+    };
+    let at = with(&site.server, "work", &["cat"]);
+    site.update(true)?;
+    let kept = site.installed.with_file_name(".phux-update-backup");
+    std::fs::rename(kept.join("phux"), kept.join("real"))?;
+    let script = format!(
+        "#!/bin/sh\n[ -n \"$PHUX_PROBE_UPGRADE_BLOB\" ] || exec '{0}' \"$@\"\n\
+         '{0}' \"$@\" | grep -v upgrade-store-lock-taken-over\n",
+        kept.join("real").display(),
+    );
+    std::fs::write(kept.join("phux"), script)?;
+    std::fs::set_permissions(kept.join("phux"), Permissions::from_mode(0o755))?;
+    site.stops("opened fails")?;
+    site.upgrade();
+    assert!(site.is_the_new_one());
+    phux(&site.server, &["send-keys", &at, "still here", "Enter"]).ok();
+    shows(&site.server, &at, "still here");
     Ok(())
 }

@@ -184,7 +184,7 @@ priv fn steps(fd: i32, asked: Asked, told: std.sync.Channel<News>) -> (Begun, Op
     // Nothing that is started meanwhile has them.
     for n in open { std.sys.close_on_exec(n) catch { _ => fail refused("$n is no open file") } }
     let _ = told.send(.Waits(TRIES_NS))
-    let back = if is_from_phuxd(before.memory) { back_left(before.memory) } else { program_before(named, fd) }
+    let back = if is_from_phuxd(before.memory) { back_left(before.memory) } else { program_before(named, fd, lock is .Some(_)) }
     let can_leave = back is .Some(_)
     let _ = told.send(if back is .Some(one) { .Back(one) } else { .Went })
     // Who asked first was perhaps no program of this build.
@@ -274,11 +274,11 @@ priv fn says_something(fd: std.os.Fd, within: u64) -> bool needs { std.sys.Poll 
 
 /// The program in Rust of before, if it is still there and can go on with what it left. With much history that takes it a while.
 /// One that does not answer in time is no way back, and no reason to give up what goes well here.
-priv fn program_before(named: str, fd: i32) -> Option<Back> needs { Io } {
+priv fn program_before(named: str, fd: i32, lock: bool) -> Option<Back> needs { Io } {
     let installed = std.sys.Env.var_non_empty("PHUX_UPGRADE_SOURCE_EXE") ?? installed(started_as())
     let program = "${installed[..installed.rfind("/") ?? 0]}/$UPDATED_FROM"
     if !(std.sys.Fs.exists(program) ?? false) { return .None }
-    if (try asks_with(named, fd, Next { program: program.clone() })) is .Err(no) { say_line("warning", "server: there is no way back from here: ${no.why}"); return .None }
+    if (try asks_with(named, fd, Next { program: program.clone(), socket: named.clone(), lock })) is .Err(no) { say_line("warning", "server: there is no way back from here: ${no.why}"); return .None }
     .Some(Back { program: program.clone(), name: program })
 }
 

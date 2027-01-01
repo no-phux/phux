@@ -20,8 +20,7 @@ Tried on 2027-01-01 with the server of this branch in Rust (`0.194.0`, a develop
 - It asks that copy four things, and the command line in Blood answers all of them: `--version`; `config
   check`; `PHUX_PROBE_BUILD_KIND=1 phux --version` (`release`, or a release refuses); `PHUX_PROBE_UPGRADE_BLOB=1 phux
   --version` with the file on its input (the four words of `says_version`). To the last one, a program that ends well
-  and says none of them counts as a yes. One that crashes, ends with an error or takes 30 s is a no (`preflight_blob`,
-  `wait_until`), so the trial needs no process of its own around it.
+  and says none of them counts as a yes. One that crashes, ends with an error or takes 30 s is a no (`preflight_blob`, `wait_until`).
 
 ## The ways
 
@@ -33,7 +32,7 @@ Tried on 2027-01-01 with the server of this branch in Rust (`0.194.0`, a develop
 | Rust 2.0 → `phuxd`, running | terminals with programs, screen and history, sizes, leases, what was typed; the store: sessions, tabs, splits, names, tags, grants, receipts. With port/agents and port/plugins also sessions of agents, answers, programs beside the server. Pairings and links are files that the edge reads | what a client was just copying or forwarding | `phux upgrade`, and its windows come back by themselves | **works once the four answers are there** (a counting program and its history went along), but see below | `server::takes_over` |
 | Rust 2.0 → `phuxd`, cold (reboot, service, crash) | the store; shells and what may begin again | programs | as after any restart | **works**: tried on a copy first, and a copy of before stays | `made_tests` and `trial_tests` of `blood/store`; five times there and back by hand |
 | `phuxd` → `phuxd`, running | as Rust 2.0 → `phuxd` | the same | the same. If the new one can't go on, the one that ran before does | **works** | `one_goes_back_to_the_one_that_ran_before` |
-| `phuxd` → Rust 2.0, running | | | refused, nothing changes, and how to have that program all the same | **refused**, on purpose | the same |
+| `phuxd` → Rust 2.0, running | terminals with programs, screen and history, what was typed, chats, shared folders, questions, mail, claims, the tasks of a mission, who was invited; the store | the board of a mission ends, and `phux relaunch` starts it again | `phux update --rollback`, or `phux update` to that version: its windows come back by themselves. What that program can't read is refused first, and everything runs on | **works** with the released 2.0.2 | `server::way_back`, `phone::there_and_back`, `packaging/blood-desktop/stable-update.sh` |
 | `phuxd` → Rust 2.0, cold | the store | programs | as after any restart | works: five times there and back, each block still there | by hand |
 
 ## Where a person could lose something before this
@@ -52,7 +51,7 @@ And two that lose no program: a home that several computers share (`machines/ID`
 folder after each upgrade, as nobody here removes `PHUX_UPGRADE_SNAPSHOT_DIR`.
 
 A fault in Rust: it starts the new program through an open file that closes itself. If `phux` is a script, the copy
-passes every test and the real one can't be read: all programs ended. Our `phux` has to be a program, never a script.
+passes every test and the real one can't be read: all programs ended.
 
 ## The plan
 
@@ -75,8 +74,8 @@ An old store is only read, or worked on as a copy, until the step called *for go
   changed. The file is read by position, no terminal was read, and the file, the lock and the socket stay open until the
   thread that leads back has heard that all is done. What g itself writes, Rust can read: the format is the same.
 - The worst is a crash of the process that has the terminals: nobody goes back, and all programs end. That is why c does
-  all of it first, and another process once more in e. What neither covers: a crash in opening the store itself or in
-  starting the edge, or one that comes only the second time. Sessions, tabs and names stay then.
+  all of it first, and another process once more in e. What neither covers: a crash in opening the store itself, in
+  starting the edge or in reading a chat, which neither builds, or one that comes only the second time. Sessions, tabs and names stay then.
 - A **hang** in e to g leads back. A thread of its own waits 20 s for the next thing to be done, so much to take over is
   no hang. The old program gets 30 s to say that it can have all again. For an hour the same program then refuses in c,
   and says how to try it at once and the way with a stop.
@@ -96,7 +95,7 @@ An old store is only read, or worked on as a copy, until the step called *for go
   of the store, with a new one beside it, with a new one beside the socket. To end is the one thing that it never does.
 - That must not make two truths. The usual name stays with the old store, always. The one beside it is called
   `v2-TIME.sqlite3`. Such a server refuses to be upgraded, for its next start opens the old store again, and says where
-  the other one is, in `phux status` and its log. Nothing is merged or chosen by itself.
+  the other one is, in `phux status` and its log.
 - Who was invited by the old store stays invited. With a store beside, the edge never hears which blocks there are or
   which one is gone: it would end all guests and browser links of the old store, for good.
 - **Settings that can't be read.** The old program asks `config check` of the new one first, and the trial in c refuses
@@ -116,14 +115,11 @@ An old store is only read, or worked on as a copy, until the step called *for go
   file and `phux config reload` ends it.
 - Never two on one store: the lock goes along open and is never free. Never none reachable: the listening socket goes
   along open, and whoever connects meanwhile waits.
-- **Test**: a real server in Rust and the real new program under load (a program that counts, one that gets lines,
-  an ended one, an editor, a split, names and tags, receipts asked for again). A development build of `phuxd` stops,
-  hangs or kills itself at a step that the test names (no release can), once for every step and once with each of the
-  five faults above. After each: who answers, which programs run, no line missing or there twice, and the blocks of the
-  store against those of before. Killed ones are then started with `phuxd` and with Rust.
-- Tests use only servers that they started, each with a socket, a home and a state folder of its own. The servers and
-  stores of the computer are not even read. Linux first; before the switch the same on a Mac, where the server runs from
-  `phux Server.app`.
+- **Test**: a real server in Rust and the real new program under load. A development build of `phuxd` stops, hangs,
+  crashes or is killed at a step that the test names (no release can), with each of the five faults above too. After
+  each: who answers, which programs run, no line missing or there twice, and the blocks of the store against those of
+  before. Killed ones are then started with `phuxd` and with Rust. Linux first; before the switch the same on a Mac,
+  where the server runs from `phux Server.app`.
 
 **When the process itself is killed in the middle** (`kill -9`, no memory, no power, at any step from a to h) there is no way
 back, and there never was one: the terminals belong to that process, in Rust and here alike.

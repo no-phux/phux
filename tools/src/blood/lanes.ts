@@ -32,8 +32,9 @@ const CLIENT = [
   ".config/{lua,sqlite}.json",
   "crates/phux-wire-fixtures/tests/v2/*.txt",
   "crates/phux-agent-rules/{rules,src/fixtures}/**",
-  "docs/spec/{wire-schema-2,config.schema}.json",
-  "docs/reference/config.md",
+  "docs/spec/{wire-schema-2,config.schema,plugin.schema}.json",
+  "docs/{reference/*,agent-reference}.md",
+  "crates/phux-mcp/tests/golden/catalog.json",
   "crates/phux-config/src/default/**",
   "tools/src/blood/**",
   "tools/src/dev/blood-client.ts",
@@ -67,7 +68,7 @@ const SERVER = [
 /** What the port to Blood is judged by, beside phux itself. The engine counts for everything. */
 const JUDGE = [
   ".github/workflows/blood-judge.yml",
-  ".config/{lua,old-phux,sqlite}.json",
+  ".config/{lua,old-phux,released-phux,sqlite}.json",
   "blood/{agents,chat,cli,config,document,edge,inside,lua,machine,mail,page,plugin,server,share,shipped,state,store,terminal,tile,window,wire,words}/**",
   "crates/phux-{edge,pairing}/**",
   "crates/phux-wire-fixtures/tests/v2/*.txt",
