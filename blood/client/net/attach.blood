@@ -72,6 +72,7 @@ priv fn on_terminal(mut clean: bool, mut status: u8, input: std.os.Fd, output: s
     let size = window(way.recorded, input, output) ?? { std.os.close_quiet(move server); return "standard output is not a terminal" }
     let signals = std.sys.Signals.open([.Term, .Hup, .Int]) ?? { std.os.close_quiet(move server); return "signals cannot be watched" }
     let ui = Ui.open()
+    ui.log = ClientLog.open(ui.state)
     ui.moment = moment(ui.state)
     ui.parent = ParentSym.parent()
     ui.start = way.start.clone()
@@ -111,6 +112,7 @@ priv fn on_terminal(mut clean: bool, mut status: u8, input: std.os.Fd, output: s
     ui.report(mut core)
     ui.asked.ask(core.now_ns)
     let why = sessions(move server, input, output, signals, path, move target, mut core, mut ui)
+    ui.log.says(.Info, if why.is_empty() { "the client ends" } else { "the client ends: $why" })
     clean = core.clean
     status = ui.status
     let asked = ui.asked
@@ -272,6 +274,7 @@ priv fn run(server: Option<view std.os.Fd>, input: std.os.Fd, output: std.os.Fd,
         if held && ui.renew is .No && ui.lua.reads(core.now_ns) is .None { continue }
         // Send and draw what the last round came to.
         core.settle()
+        ui.log.follows(core.client.connection, core.client.session.name)
         ui.announce(mut core)
         let silent: Option<(str, u64)> = if ui.typing.silent(core.now_ns) is .Some(n) { .Some((ui.far.name.clone(), n)) } else { core.silent_far() }
         if server is .Some(_) && overdue(mut core, ui.since_ns, ui.typing) { ui.dirty = true }

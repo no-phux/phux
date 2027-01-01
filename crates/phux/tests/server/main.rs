@@ -44,6 +44,7 @@ mod cli;
 mod cli_asks;
 mod cli_watch;
 mod client;
+mod client_log;
 mod clipboard;
 mod colors;
 mod copies;

@@ -1,0 +1,16 @@
+namespace bphux.net
+
+test "only who asks for it has a log of the client, and where" {
+    let usual = "/state/client-7.log"
+    for filter in [Option<str>.None, .Some("off"), .Some("other=debug"), .Some("nonsense")] { assert log_place(.None, filter, usual) is .None }
+    assert log_place(.None, .Some("phux=debug"), usual) == .Some((usual.clone(), Told.Debug))
+    assert log_place(.Some("/x"), .None, usual) == .Some(("/x", Told.Info))
+    assert log_place(.Some("/x"), .Some("warn, phux=TRACE"), usual) == .Some(("/x", Told.Trace))
+    assert level_in("phux=error,debug") == Option.Some(Told.Fault)
+}
+
+test "a line of it is text or JSON" {
+    let at = std.time.Timestamp { ns: 1_000_000_000 }
+    assert log_line(.Info, "a \"b\"", at, false) == "1970-01-01T00:00:01Z  INFO phux: a \"b\"\n"
+    assert log_line(.Warning, "a \"b\"", at, true) == "{\"timestamp\":\"1970-01-01T00:00:01Z\",\"level\":\"WARN\",\"fields\":{\"message\":\"a \\\"b\\\"\"},\"target\":\"phux\"}\n"
+}
