@@ -61,6 +61,7 @@ pub fn App.hand_command(mut a: App, w: u64, name: str) -> bool {
     if name == "computers" && a.is_far() { a.pair_requested = true; return true }
     match name {
         "new-pane" | "split-right" | "split-down" | "go-back" => { a.windows[w].to_front(); return false },
+        "new-session" => { a.windows[w].areas.make.near = a.windows[w].areas.list.resume.clone().map({ move x => x.0 }); return false },
         "back" => a.hand_back(w),
         "toggle-list" => a.windows[w].hand_sidebar(),
         "dismiss-sessions" => { desk.list.stop_filter(mut a.windows[w].areas.list); a.windows[w].to_front() },

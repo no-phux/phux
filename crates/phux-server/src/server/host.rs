@@ -237,6 +237,13 @@ impl Host {
         }
     }
 
+    /// See [`has_room`](crate::org_store::v2::has_room).
+    pub(super) fn store_has_room(&self) -> Result<(), crate::org_store::v2::Error> {
+        self.with(|server, _| {
+            crate::org_store::v2::has_room(server.registry.keep_mut().store_mut()?.path())
+        })
+    }
+
     /// Wait until a creator may be read again, or is gone.
     pub(super) async fn takes_more(&self, creator: ConnId) -> bool {
         loop {

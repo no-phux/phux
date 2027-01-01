@@ -292,7 +292,13 @@ jobs:
           hashFiles('tools/src/blood/echo.ts') != ''
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bun tools/main.ts blood-echo --gate --rounds 3 --letters 100 target/release/phux
+        run: |
+          own=target/release/phux out=.people/bin/phux
+          bun tools/main.ts blood-echo --gate --rounds 3 --letters 100 "$own"
+          # The named one is in Rust. Next to the one in Blood that is out, no build may lose a little of its speed.
+          if [ -x "$out" ] && bun tools/main.ts blood-carried take edge "$out" "$RUNNER_TEMP/edge-out" 2>/dev/null; then
+            bun tools/main.ts blood-echo --gate --rounds 5 --letters 100 "$out" "$own"
+          fi
 
   mac:
     name: build aarch64-apple-darwin

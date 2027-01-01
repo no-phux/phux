@@ -35,10 +35,13 @@ pub struct Programs {
 impl Programs {
     pub fn new() -> Option<Self> {
         let named = |key| std::env::var_os(key).map(PathBuf::from);
-        Some(Self {
+        let both = Self {
             rust: named("PHUX_TEST_RELEASED")?,
             blood: named("PHUX_TEST_ONE")?,
-        })
+        };
+        // Started where they lie, they don't say so to the judge themselves.
+        crate::runner::note("phux");
+        Some(both)
     }
 
     /// Somebody who has the released one.

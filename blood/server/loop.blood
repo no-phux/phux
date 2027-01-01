@@ -39,6 +39,7 @@ priv linear struct Loop {
     inhibitor: Inhibitor,
     /// Whether that is heard. At its first start a new phux puts many files on the disk before.
     begins: bool = false,
+    turns: Turns = Turns {},
     /// Where it is found, as the programs in its blocks hear it.
     socket: str,
 }
@@ -70,6 +71,8 @@ pub fn Loop.rounds(mut l: Loop, mut host: Host, worker: store.Worker, files: Fil
         host.step()
         host.looks_after_unheld()
         host.looks_at_old_programs()
+        // The writer has the line of a call before its creator has the call. It writes it also when this server dies then.
+        if !host.log.is_told() { l.writes_log(mut host, now) }
         l.carry(mut host, worker, files, now)?
         l.inhibitor.follows(mut host)
         if files.rules_hang(now) is .Some(why) { host.notes.push(why) }
@@ -88,9 +91,9 @@ pub fn Loop.rounds(mut l: Loop, mut host: Host, worker: store.Worker, files: Fil
         l.edges(mut host, now)
         l.outside.carries(host, mut l.conns, now)
         l.upgrades(mut host, files, now)
-        l.settle(mut host, now)?
-        // Behind all that happened in this round.
+        // Before the answers to it, which wait until it is written.
         l.writes_log(mut host, now)
+        l.settle(mut host, now)?
         l.keeps(host, files)
         let end = l.end_at(alone_ns)
         if end is .Some(t) { if now >= t { return } }
@@ -125,7 +128,8 @@ pub fn Loop.rounds(mut l: Loop, mut host: Host, worker: store.Worker, files: Fil
         }
         while beside.take() is .Some(one) { l.hears_beside(mut host, one) }
         while worker.take() is .Some(answer) { if answer.0 > 0 { host.stored(answer.0, answer.1) } else { host.copied(answer.1) } }
-        for e in ready { l.take(e, mut host, signals, now)? }
+        let waits = l.turns.next([l.turn_of(e) for e in ready])
+        for e in ready { if !waits || !(l.turn_of(e) is .Output) { l.take(e, mut host, signals, now)? } }
         // Who is gone says nothing more, whatever it sent already.
         l.edges(mut host, now)
         // Somebody may have been paired just now.
@@ -203,6 +207,14 @@ priv fn Loop.end_at(l: Loop, alone_ns: Option<u64>) -> Option<u64> {
     .Some(since + most)
 }
 
+priv fn Loop.turn_of(l: Loop, e: std.sys.PollEvent) -> Turn {
+    match Whose.of(e.token) {
+        .Conn(id) => if e.readable && l.conns.any({ c => c.id == id && c.client is .Some(_) }) { .Typing } else { .Other },
+        .Maker(_) => if l.shells.ts.is_echo(e.token) { .Typing } else if l.shells.ts.is_output(e.token) { .Output } else { .Other },
+        _ => .Other,
+    }
+}
+
 priv fn Loop.take(mut l: Loop, e: std.sys.PollEvent, mut host: Host, signals: std.sys.SignalWatcher, now: u64) needs { Io } fails { std.sys.IoError } {
     match Whose.of(e.token) {
         .Signal => if told_to_end(signals, mut host)? && l.ends is .None { l.part_all(mut host, now)? },
@@ -247,7 +259,7 @@ pub fn Loop.settle(mut l: Loop, mut host: Host, now: u64) needs { Io } fails { s
     let i: u64 = 0
     while i < l.conns.len() {
         let late = l.conns[i].is_late(now)
-        if l.conns[i].gone || late || l.conns[i].stage is .Leaves { .. } && !l.conns[i].keeps {
+        if l.conns[i].gone || late || l.conns[i].stage is .Leaves { .. } && !l.conns[i].keeps && !l.conns[i].holds {
             if l.conns[i].keeps { l.conns[i].last_words(mut host) }
             l.conns[i].leaves_host(mut host)
         }

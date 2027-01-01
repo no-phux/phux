@@ -172,7 +172,7 @@ pub use interpreter::{Interpreter, Speaks};
 pub use makers::{Maker, Programs};
 pub use old::Old;
 pub use phux_edge::runtime::listeners::listening::Listen;
-pub use place::{SOCKET, dir_of};
+pub use place::{SOCKET, dir_of, store_has_room};
 pub use settings::Settings;
 pub use start::Start;
 pub use terminal::{

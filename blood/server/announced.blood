@@ -23,6 +23,7 @@ pub fn Host.announces(mut h: Host, i: u64, said: creator.AnnounceBlock) fails { 
     let started_by = if what.started_by is .Some(by) { vouched(by, name)? } else { wire.Attribution { party: .Known(.Unknown), evidence: .Known(.Vouched(wire.EvidenceVouched { by: name.clone() })) } }
     h.may_tie(i, h.ties(what.bound_to, what.runs_in))?
     if h.m.blocks_where({ b => b.made_by.creator == name }).len() >= MOST_BLOCKS { fail not("it may have $MOST_BLOCKS blocks") }
+    if row is .None { h.may_name_more(name)? }
     let filled = state.Filled { facts, started_by }
     let maker = h.makers[i].id
     if row is .Some(r) { if r.closed is .Some(closed) {

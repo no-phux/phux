@@ -54,6 +54,12 @@ pub struct LogBook {
     priv bare: Option<LogLine> = .None,
     priv bytes: u64 = 0,
     priv gap: Option<LogGap> = .None,
+    /// All up to this number is in the log.
+    priv done: u64 = 0,
+    /// The last line that an answer waits for.
+    priv wanted: u64 = 0,
+    /// Nobody writes now, so no answer waits. Each line is told all the same as soon as somebody does.
+    priv gives_way: bool = false,
 }
 
 pub fn LogBook.new() -> LogBook { LogBook { waits: std.VecDeque.new(), told: std.VecDeque.new(), forgotten: std.VecDeque.new(), counted: std.VecDeque.new() } }
@@ -123,6 +129,8 @@ pub fn LogBook.next(mut b: LogBook) -> Option<str> {
 pub fn LogBook.wrote(mut b: LogBook, n: u64, counted: [u64] = [], settled: bool = false) {
     b.is_behind = false
     b.is_tried = true
+    b.gives_way = false
+    b.done = std.num.max(b.done, n)
     if settled {
         while b.counted.pop_front() is .Some(one) { b.bytes -= one.text.len() }
         b.bare = .None
@@ -177,6 +185,16 @@ pub fn LogBook.begins_again(mut b: LogBook, ended: bool = false) {
     b.is_behind = !ended || !b.waits.is_empty()
     b.is_tried = b.is_behind
 }
+
+/// An answer waits for the last line. This is its number.
+pub fn LogBook.wants_last(mut b: LogBook) -> u64 { b.wanted = b.last; b.last }
+
+/// Up to which line answers go out.
+pub fn LogBook.passed(b: LogBook) -> u64 { if b.has_writer && !b.gives_way { b.done } else { std.u64.MAX } }
+pub fn LogBook.is_waited_for(b: LogBook) -> bool { b.wanted > b.passed() }
+
+/// It can't be written, or nobody knows whether it is: what happened is answered as it would be without a log.
+pub fn LogBook.holds_nobody(mut b: LogBook) { b.gives_way = true; b.is_tried = true; b.is_behind = b.is_behind || !b.is_written() }
 
 /// Whether the writer has confirmed everything.
 pub fn LogBook.is_written(b: LogBook) -> bool { b.waits.is_empty() && b.told.is_empty() && b.forgotten.is_empty() && b.counted.is_empty() && b.bare is .None && b.gap is .None }

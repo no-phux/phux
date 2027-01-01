@@ -112,6 +112,8 @@ mod tests {
         let is = |program: &str| is_put_aside(&root.join(program), Some(&root));
         assert!(is("bin/.phux-update-backup/phux"));
         assert!(!is("bin/phux"));
+        // The next update took it away, and it still runs there.
+        assert_eq!(is("bin/phux (deleted)"), cfg!(target_os = "linux"));
         assert!(is("Versions/v1/phux Server.app/Contents/MacOS/phux"));
         assert!(!is("Versions/v2/phux Server.app/Contents/MacOS/phux"));
         // The installer and every update start it by that name.

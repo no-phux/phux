@@ -6,6 +6,10 @@ priv const MS: u64 = 1_000_000
 /// So much is read at once, and so much in one round, so that no program holds up the others.
 priv const READ: u64 = 16 * 1024
 priv const READ_A_ROUND: u64 = 64 * 1024
+/// So often in one round. Who reads is faster than most programs write and gets a few lines each time. To read on until
+/// the 64 KiB are full would make the round as long as the program takes to write them, and whoever types waits for its
+/// end. To read only once slows the program: the system passes on what it writes quickest while somebody takes it.
+priv const READS_A_ROUND: u64 = 8
 /// A system keeps less than this between a program and its terminal.
 priv const LAST_WORDS: u64 = 1024 * 1024
 /// How long a program may take to start.
@@ -69,6 +73,8 @@ pub linear struct Terminal {
     pub was_there: bool = true,
     /// When a person typed last.
     priv typed: Option<u64> = .None,
+    /// Somebody typed, and nothing came since.
+    pub owes_echo: bool = false,
     /// The poll said so, and it is not looked at yet.
     pub may_have_started: bool = false,
     pub may_have_ended: bool = false,
@@ -103,18 +109,20 @@ pub fn Terminal.read(mut t: Terminal, now: u64, mut news: Vec<News>) needs { Tty
     // The poll may still say so of one that was just copied for the next process. What it writes now is for that one.
     if !t.is_read() { return }
     t.alone = .None
-    t.read_upto(READ_A_ROUND, now, mut news)
+    t.read_upto(READ_A_ROUND, READS_A_ROUND, now, mut news)
     t.flush(mut news)
 }
 
-priv fn Terminal.read_upto(mut t: Terminal, most: u64, now: u64, mut news: Vec<News>) needs { Tty } {
+priv fn Terminal.read_upto(mut t: Terminal, most: u64, times: u64, now: u64, mut news: Vec<News>) needs { Tty } {
     let all = std.bytes.Bytes.new()
-    while all.len() < most {
+    for _ in 0..times {
+        if all.len() >= most { break }
         let moved = t.child.read(mut all, READ)
         if moved is .Nothing { break }
         if moved is .End { t.alone = .Some(now + AGAIN_NS); break }
     }
     if all.is_empty() { return }
+    t.owes_echo = false
     t.wrote(all.view_of(), mut news)
     t.tell(.Output(all.view_of().to_vec()), mut news)
 }
@@ -167,7 +175,7 @@ pub fn Terminal.input(mut t: Terminal, move i: Input, now: u64, mut news: Vec<Ne
         .Ok(bytes) => bytes,
         .Err(Refused { why }) => { t.answer(i.ticket, .Refused { why }, mut news); return },
     }
-    if i.by_person { t.typed = .Some(now) } else if now < quiet_since { t.answer(i.ticket, .NotTaken, mut news); return }
+    if i.by_person { t.typed = .Some(now); t.owes_echo = true } else if now < quiet_since { t.answer(i.ticket, .NotTaken, mut news); return }
     t.type(move bytes, i.ticket, move i.reader, mut news)
 }
 
@@ -200,7 +208,7 @@ pub fn Terminal.resize(mut t: Terminal, size: Size, now: u64, mut news: Vec<News
     // Lines of another width can not go above these.
     t.fill()
     // What waits was written for the size that is still there. It is no more than in any round, so a flood holds up no size.
-    if t.is_read() { t.read_upto(READ_A_ROUND, now, mut news) }
+    if t.is_read() { t.read_upto(READ_A_ROUND, READ_A_ROUND, now, mut news) }
     t.owes_size = !t.is_over() && !t.child.resize(size)
     t.screen.resize(size)
     t.take_answers()
@@ -341,7 +349,7 @@ priv fn Terminal.failed(mut t: Terminal, stage: str, errno: i32, why: str, mut n
 
 /// The program is gone. What it wrote last is still there to be read.
 priv fn Terminal.gone(mut t: Terminal, now: u64, mut news: Vec<News>) needs { Tty } {
-    t.read_upto(LAST_WORDS, now, mut news)
+    t.read_upto(LAST_WORDS, LAST_WORDS, now, mut news)
     let told: Vec<(u64, Verdict)> = []
     t.queue.drop_all(mut told)
     t.tell_typed(move told, mut news)
