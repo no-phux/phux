@@ -1,0 +1,78 @@
+/// The agent that `phux migrate` starts, and where.
+namespace phux.migrate
+
+@derive(Copy, Eq, Show)
+pub enum Agent { Claude, Codex, Opencode }
+
+priv const AGENTS: [(Agent, str); 3] = [(.Claude, "claude"), (.Codex, "codex"), (.Opencode, "opencode")]
+
+pub fn Agent.id(a: Agent) -> str { match a { .Claude => "claude", .Codex => "codex", .Opencode => "opencode" } }
+
+impl cli.Value for Agent {
+    fn kind() -> cli.Kind { .One }
+    fn choices() -> Vec<str> { [id.clone() for (_, id) in AGENTS] }
+    fn read(move texts: Vec<str>) -> Agent fails { cli.ValueError } {
+        let text = texts[texts.len() - 1].clone()
+        for (a, id) in AGENTS { if id == text { return a } }
+        fail phux.unfit(text, "")
+    }
+}
+
+/// Where installers put them. An app that was started from the desktop has these not on its `PATH`.
+priv const PUT_AT: [str; 4] = ["~/.local/bin", "~/.claude/local", "/opt/homebrew/bin", "/usr/local/bin"]
+
+pub fn installed() -> Vec<(Agent, str)> needs { phux.Io } {
+    let home = std.sys.Env.var_non_empty("HOME") ?? ""
+    let out: Vec<(Agent, str)> = []
+    for (agent, id) in AGENTS {
+        let places = if agent is .Opencode { ["~/.opencode/bin"].to_vec() } else { PUT_AT.to_vec() }
+        let at = plugin.executable(id)
+        for dir in places { if at is .None { at = plugin.executable("${dir.replace("~", home)}/${id}") } }
+        if at is .Some(path) { out.push((agent, path)) }
+    }
+    out
+}
+
+pub fn chosen(wanted: Option<Agent>, here: Vec<(Agent, str)>, mut out: phux.Out) -> (Agent, str) needs { phux.Io } fails { phux.Refusal } {
+    if wanted is .Some(agent) {
+        for one in here { if one.0 == agent { return one.clone() } }
+        fail phux.refused("usage_error", "${agent.id()} is not installed", "install it, pick another with --agent, or run `phux migrate --print` and paste the prompt into your agent", 2)
+    }
+    if here.is_empty() {
+        fail phux.refused("usage_error", "no coding agent found: phux migrate starts claude, codex or opencode", "install one, or run `phux migrate --print` and paste the prompt into your agent", 2)
+    }
+    if here.len() == 1 { return here[0].clone() }
+    let names = [one.0.id() for one in here]
+    if out.json || !out.asks { fail phux.refused("usage_error", "several agents are installed: ${std.text.join(names, ", ")}", "pick one with --agent", 2) }
+    let said = offered("Which agent should migrate your config?", names, 0)
+    for i in 0..here.len() { if said == "${i + 1}" || said == names[i] || said.is_empty() { return here[i].clone() } }
+    fail phux.refused("usage_error", "no agent chosen", "pick one with --agent", 2)
+}
+
+pub enum Opening {
+    Opened(Launched),
+    /// The person was there, and has left.
+    Left(u8),
+}
+
+/// To the right of the pane that this was typed in, or else in a session of its own, which a person gets to see.
+pub fn launch(command: Vec<str>, dir: str, mut out: phux.Out) -> Opening needs { phux.Shows } fails { phux.Refusal } {
+    let l = phux.link.here(mut out, true)?
+    let program = phux.link.terminal(command, .Some(dir.clone()), [])?
+    if l.own()? is .Some(own) {
+        let made = l.put(program, .None, .Ok(phux.layout.beside(own.block.block, .Vertical, phux.layout.Ratio { n: 0.5 })?))?
+        let pane = "@${made.terminal_id ?? 0}"
+        if !out.json { out.line("Your agent is migrating your config in ${pane}, to the right.") }
+        return .Opened(Launched { pane })
+    }
+    let taken = [row.session.name.clone() for row in l.host()?.sessions]
+    let (name, n): (str, u64) = ("migrate", 2)
+    while taken.contains(name) { name = "migrate-${n}"; n += 1 }
+    let attrs = wire.Attrs { repository: phux.checkout.find(dir, place.host()) }
+    let op = wire.Op.SessionCreate(wire.OpSessionCreate { name: name.clone(), lifetime: .Persistent, attrs, tabs: [phux.link.tab_of(program)] })
+    let applied = l.change(op, [program.options.clone()])?
+    if !out.json && out.asks && out.screen { return .Left(l.present(phux.tui.What { session: .Some(name) }, mut out)?) }
+    let pane = "@${l.opened(applied)?.terminal_id ?? 0}"
+    if !out.json { out.line("Your agent is migrating your config in session ${name}. Watch it with:"); out.line("  phux attach ${name}") }
+    .Opened(Launched { session: .Some(name), pane })
+}

@@ -55,11 +55,12 @@ priv fn rename(c: Rename, mut out: phux.Out) -> u8 needs { phux.Io } fails { phu
             "run `phux host rm NAME` (which revokes it), then `phux host ticket NEW` and `phux host join` on that machine again", 2)
     }
     let new = c.new_name.trim()
-    if !is_name(new) && r.role is .Satellite { fail misfit(BAD_NAME) }
-    if r.role is .Remote && !is_remote_name(new) { fail misfit(BAD_REMOTE_NAME) }
-    if new == r.name { fail misfit("new name is the same as the current name") }
-    if rows()?.any({ o => o.name == new && o.role == r.role }) { fail misfit("${phux.quoted(new)} is already registered in this role") }
-    give_name(r, new)?
+    may_be_called(r, new)?
+    let held: Option<Adding> = if r.role is .Remote { hold_adding(r.name, mut out)? } else { .None }
+    let named = try give_name(r, new)
+    if held is .Some(a) && named is .Ok(_) { a.goes_along(new, mut out) }
+    match held { .Some(a) => a.ends(), .None => {} }
+    named?
     let told: Option<Told> = if r.role is .Satellite { .Some(tell_server()) } else { .None }
     if out.json {
         let renamed = phux.values.record([("from", phux.values.word(c.name)), ("to", phux.values.word(new)), ("role", phux.values.word(r.role.word()))])
@@ -69,6 +70,13 @@ priv fn rename(c: Rename, mut out: phux.Out) -> u8 needs { phux.Io } fails { phu
     out.line("Renamed ${r.role.word()} ${phux.quoted(c.name)} to ${phux.quoted(new)}.")
     if told is .Some(t) { out.line("  ${t.words()}") }
     0
+}
+
+priv fn may_be_called(r: Row, new: str) needs { phux.Io } fails { phux.Refusal } {
+    if !is_name(new) && r.role is .Satellite { fail misfit(BAD_NAME) }
+    if r.role is .Remote && !is_remote_name(new) { fail misfit(BAD_REMOTE_NAME) }
+    if new == r.name { fail misfit("new name is the same as the current name") }
+    if rows()?.any({ o => o.name == new && o.role == r.role }) { fail misfit("${phux.quoted(new)} is already registered in this role") }
 }
 
 /// A renewal that broke off is finished by the name of its computer, so it comes along.
@@ -89,6 +97,14 @@ priv fn give_name(r: Row, new: str) needs { phux.Io } fails { phux.Refusal } {
 
 priv fn remove(c: Rm, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
     let r = found(c.name, c.role, "rm")?
+    let held: Option<Adding> = if r.role is .Remote { hold_adding(r.name, mut out)? } else { .None }
+    let done = try taken_out(r, mut out)
+    if held is .Some(a) && done is .Ok(_) { a.leaves(mut out) }
+    match held { .Some(a) => a.ends(), .None => {} }
+    done?
+}
+
+priv fn taken_out(r: Row, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
     let is_linked = r.role is .Satellite
     let there = phux.there.entry_of(r.name)
     let waiting: Option<Waiting> = if is_linked { .None } else { hold_renewal(r.name)? }

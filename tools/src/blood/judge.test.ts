@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { repoPath } from "../lib/repo.ts";
 import {
-  askedOfRust,
   cliVerdict,
   excused,
   hasBrowser,
@@ -13,6 +13,7 @@ import {
   shareOf,
   verdict,
 } from "./judge.ts";
+import { lacksItself, missing, readHelp, withoutPhux, worth } from "./rust-help.ts";
 
 test("a listed test that fails or did not run is an error", () => {
   const all = new Map([
@@ -120,7 +121,55 @@ test("what the command line in Blood does not pass has a cause and exists", () =
   exist([...fails.keys()]);
 });
 
-test("says what the server had the Rust phux do", () => {
-  expect(askedOfRust("")).toContain("no command");
-  expect(askedOfRust("creator\nkeeper\ncreator\n")).toEndWith("creator (2), keeper (1)");
+test("says which green tests had the Rust phux do something, and what", () => {
+  const all = new Map([
+    ["a::x", true],
+    ["a::y", true],
+    ["a::own", true],
+    ["a::none", true],
+    ["a::red", false],
+  ]);
+  const notes =
+    "phux\ta::x\nmail\ta::x\nmail\ta::x\nweb\ta::y\nmail\ta::y\nphux\ta::own\nweb\ta::red\n";
+  expect(worth(all, readHelp(notes), " beside the server")).toEqual([
+    "4 green, 2 of these with Rust's help beside the server; 1 run no phux at all",
+    "  mail: 2",
+    "  web: 1",
+  ]);
+});
+
+test("the red ones without Rust are named by the command that they ask for, and the others by their cause", () => {
+  const help = readHelp("phux\ta::x\nmail\ta::x\nphux\ta::y\n");
+  const causes = new Map([["a::y", "old store"]]);
+  expect(missing(["a::x", "a::y", "a::z"], help, causes, new Map())).toEqual([
+    "\nasks for mail: 1",
+    "  a::x",
+    "\nno cause is known: 1",
+    "  a::z",
+    "\nold store: 1",
+    "  a::y",
+  ]);
+});
+
+test("where there is to be no Rust, the folders with a phux leave PATH", () => {
+  const dir = mkdtempSync(join(tmpdir(), "phux-path-"));
+  try {
+    writeFileSync(join(dir, "phux"), "");
+    expect(withoutPhux(`/a:${dir}:/b`)).toBe("/a:/b");
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
+});
+
+/** Only phux itself runs these, so nobody is told that they are not there yet. */
+const WITHIN = ["host-pipe", "keeper", "resume-then-shell", "stdio-bridge", "target-pipe"];
+
+test("what goes to Rust is what the command line in Blood says that it lacks", () => {
+  const own = lacksItself();
+  expect(own.length).toBeGreaterThan(0);
+  // The same command by its other name.
+  const other = own.filter((name) => name.startsWith("host "));
+  const both = [...own, ...other.map((name) => name.replace("host ", "machine "))];
+  const { rust } = readCliList();
+  expect(rust).toEqual([...both, ...WITHIN.filter((name) => rust.includes(name))].toSorted());
 });

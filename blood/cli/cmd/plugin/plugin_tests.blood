@@ -6,6 +6,7 @@ test "a program that stopped as it should did not fail" {
     r.note = .Some("exited 1, retrying")
     assert has_failed(r)
     assert has_failed(plugin.RunRecord { at_unix_ms: 1, kind: "action", name: "x", outcome: .Some("completed"), exit_code: .Some(2) })
+    assert !has_failed(plugin.RunRecord { at_unix_ms: 1, kind: "action", name: "x", outcome: .Some("started") })
 }
 
 test "one that was installed at a commit stays there until somebody wants the latest" {

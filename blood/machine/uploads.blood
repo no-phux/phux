@@ -74,7 +74,7 @@ priv fn Uploads.full(u: Uploads, what: str) -> Trouble {
 
 /// Only for who the server runs as.
 priv fn close_to_others(dir: str) needs { std.sys.Fs, std.os.Libc } fails { std.sys.IoError } {
-    if std.sys.Fs.stat(dir)?.mode & 0o077 == 0 { return }
+    if std.sys.Fs.lstat(dir)?.mode & 0o077 == 0 { return }
     let fd = std.sys.Fs.open(dir, .Read)?
     defer std.sys.Fs.close_quiet(move fd)
     std.os.fchmod(fd.borrow().raw_fd(), 0o700) catch { _ => fail std.sys.io(.Denied, dir) }
@@ -95,7 +95,7 @@ priv fn write_new(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoE
     std.sys.Fs.sync(fd, .Ordered)?
 }
 
-priv fn size_at(path: str) -> Option<u64> needs { std.sys.Fs } { .Some((std.sys.Fs.stat(path) ?? { return .None }).len) }
+priv fn size_at(path: str) -> Option<u64> needs { std.sys.Fs } { .Some((std.sys.Fs.lstat(path) ?? { return .None }).len) }
 
 /// Adds what is new in this piece, and says how long the file is then.
 priv fn append(path: str, p: Put) -> u64 needs { std.sys.Fs } fails { Trouble } {
@@ -166,7 +166,7 @@ priv fn Uploads.sweep(u: Uploads, name: str) -> Holds needs { std.sys.Fs, std.sy
     used.insert(name.clone())
     for one in std.sys.Fs.list(u.dir) catch { why => fail io(why) } {
         if !one.name.starts_with(BEGUN) && !one.name.starts_with(WHOLE) { continue }
-        let about = std.sys.Fs.stat("${u.dir}/${one.name}") ?? { continue }
+        let about = std.sys.Fs.lstat("${u.dir}/${one.name}") ?? { continue }
         let is_old = now.ns - about.modified.ns >= DAY_NS
         let id = id_in(one.name)
         if one.name.ends_with(".meta") && one.name.starts_with(BEGUN) { metas.push((id, is_old)); continue }

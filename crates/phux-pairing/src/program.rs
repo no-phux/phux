@@ -8,8 +8,11 @@ mod by_address;
 mod enroll;
 mod join;
 mod mail;
+mod may_forward;
 mod pair;
+mod policy;
 mod probe;
+mod relay;
 mod renew;
 mod revoke_satellite;
 mod run;
@@ -17,7 +20,9 @@ mod settle;
 mod share_link;
 mod sign_in;
 mod ticket;
+mod web;
 mod words;
+mod workload;
 
 use std::ffi::OsString;
 use std::process::ExitCode;
@@ -36,11 +41,26 @@ pub fn main(words: impl IntoIterator<Item = OsString>) -> ExitCode {
         return phux_edge::process::main(given);
     };
     phux_edge::process::hide();
+    let _log = logs(&words);
     let secrets = Secrets::taken();
     form(words, secrets).unwrap_or_else(|why| {
         error!("phux-edge: {why}");
         ExitCode::from(EXIT_USAGE)
     })
+}
+
+/// Write down what happens, as phux does, for as long as this is kept. Not where
+/// somebody may have a screen open, which a line on stderr would spoil.
+fn logs(words: &Words) -> impl Sized + use<> {
+    if matches!(
+        words.first(),
+        "pipe" | "sign-in" | "start" | "looks-again" | "joined"
+    ) {
+        return None;
+    }
+    phux_edge::telemetry::init()
+        .inspect_err(|why| warn!("phux-edge has no log: {why}"))
+        .ok()
 }
 
 /// One thing that a command line asks. An error is words that nobody can read,
@@ -68,6 +88,11 @@ fn form(words: Words) -> Option<(Form, Words)> {
         ("looks-again", "--ssh") => sign_in::looks_again,
         ("revoke-satellite", _) => revoke_satellite::run,
         ("share-link", _) => share_link::run,
+        ("workload", _) => workload::run,
+        ("policy", _) => policy::run,
+        ("relay", _) => relay::run,
+        ("web", _) => web::run,
+        ("may-forward", _) => may_forward::run,
         _ => return None,
     };
     Some((form, words))

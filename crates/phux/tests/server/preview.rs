@@ -73,6 +73,8 @@ fn an_uninstalled_2_0_checks_beside_a_running_1x_server_and_changes_nothing()
         cmd.env_clear()
             .envs(set.filter_map(|(name, value)| Some((name, value?))))
             .env("TMPDIR", &temp)
+            // By itself only a build in its folder looks where that 1.x server is.
+            .env("PHUX_PROFILE", "dev")
             .args(["preview-upgrade", "--socket"])
             .arg(old.old())
             .args(args);
@@ -240,6 +242,41 @@ fn a_preview_that_is_ended_leaves_no_copy() {
     common::signal(goes_on.id(), libc::SIGINT).expect("signal");
     let _ = goes_on.wait_with_output();
     assert!(is_empty(&stuck.temp()));
+}
+
+/// One that can't be opened or locked stays so, whatever its name is.
+#[test]
+fn a_folder_that_can_not_be_locked_ends_the_preview() {
+    if nix::unistd::geteuid().is_root() {
+        return;
+    }
+    let stuck = Stuck::new();
+    fs::remove_file(stuck.pipe()).expect("unstick");
+    let asked = stuck.cmd();
+    let mut cmd = Command::new("sh");
+    for (name, value) in asked.get_envs() {
+        match value {
+            Some(value) => cmd.env(name, value),
+            None => cmd.env_remove(name),
+        };
+    }
+    let mut child = cmd
+        .args(["-c", "umask 0777; exec \"$@\"", "sh"])
+        .arg(asked.get_program())
+        .args(asked.get_args())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("run phux");
+    let ended = common::until(DEADLINE, || child.try_wait().ok()?);
+    if ended.is_none() {
+        child.kill().expect("end it");
+    }
+    let refused = Out::from(child.wait_with_output().expect("wait"));
+    assert!(ended.is_some(), "it goes on for ever");
+    assert_eq!((refused.code, &refused.stdout[..]), (1, ""));
+    let left = fs::read_dir(stuck.temp()).expect("list").count();
+    assert!(left <= 1, "{left}");
 }
 
 #[test]

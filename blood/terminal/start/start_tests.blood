@@ -37,7 +37,7 @@ test "the first folder that is there is the one" {
 
 test "bash tells of its prompts and commands" {
     provide { std.sys.Host, std.os.Libc, Sys } {
-        if (try std.sys.Fs.stat("/bin/bash")).is_err() { return }
+        if (try std.sys.Fs.lstat("/bin/bash")).is_err() { return }
         let b = Bench.new()?
         defer { (move b).close() }
         let with_marks = settings("/bin/bash")

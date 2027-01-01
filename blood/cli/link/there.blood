@@ -198,7 +198,7 @@ pub fn warn_of_end(computer: str, mut out: phux.Out) needs { phux.Io } {
 
 /// Whether a renewal of its key broke off, which the next one finishes.
 priv fn is_unfinished(name: str) -> bool needs { phux.Io } {
-    match try std.sys.Fs.stat("${place.state_dir()}/remotes/${name}.renewal") { .Ok(s) => s.len > 0, .Err(_) => false }
+    match try place.at_end("${place.state_dir()}/remotes/${name}.renewal") { .Ok(s) => s.len > 0, .Err(_) => false }
 }
 
 /// What ssh is given for it, as a word to copy.

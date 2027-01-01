@@ -101,8 +101,18 @@ test "a program that is listed is tried once and leaves the shell" {
         // Another crash does not try it again, and its shell is there.
         let .This(after) = s.next(next, .Some(ed(uid)), .None) else { assert(false); return }
         assert after.argv.is_empty() && after.env.is_empty() && s.next(after, .Some(ed(uid)), .None) is .Same
+        // Its folder may be a link.
+        let dir = std.test.TempDir.new()?
+        defer { dir.close_quiet() }
+        let link = "${dir.path()}/link"
+        std.sys.Fs.symlink("/", link)?
+        assert s.next(Launch {}, .Some(ProgramRun { cwd: .Some(link), ..ed(uid) }), .None) is .This(_)
         // Each of these is a reason not to.
         let odd: Vec<ProgramRun> = [ProgramRun { trusted: false, ..ed(uid) }, ed(uid + 1), ProgramRun { argv: ["vi"], ..ed(uid) }, ProgramRun { cwd: .None, ..ed(uid) }, ProgramRun { cwd: .Some("/not/there"), ..ed(uid) }, ProgramRun { argv: ["ed", "\x1b"], ..ed(uid) }]
+        // One of 1.x has it in its launch, and no other record.
+        let came = s.next(Launch { program_resume: .Some(ed(uid)) }, .None, .None)
+        assert came is .This(l) && l.argv == ed(uid).argv
+        assert s.next(Launch { program_resume: .Some(ProgramRun { trusted: false, ..ed(uid) }) }, .None, .None) is .Same
         for i in 0..odd.len() { assert s.next(Launch {}, .Some(odd[i].clone()), .None) is .Same }
         s.again.hears = false
         assert s.next(Launch {}, .Some(ed(uid)), .None) is .Same
@@ -129,4 +139,8 @@ test "the shell comes when a program that was tried is over, also one that stopp
         b.sees("/usr\r\n")?
         assert b.ends(n)? == .Exited(3)
     }
+}
+
+test "each word of the shell's command stays one" {
+    assert then_shell(["/bin/sh", "-c", "echo 'it is'"], ["true"])[2].ends_with("exec \"$$0\" '-c' 'echo '\\''it is'\\'''")
 }

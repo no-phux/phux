@@ -59,7 +59,7 @@ pub struct Start {
 /// Rewrites only the keys that carry the restart policy and leaves the rest of the unit alone. Nothing is stopped. On
 /// macOS the corrected policy takes effect at the next login or reboot.
 @derive(phux.Verb, Copy)
-@phux.Verb(name: "reconcile")
+@phux.Verb(name: "reconcile", alone: true)
 pub struct Reconcile {
     /// Print the reconciled unit to stdout without writing anything.
     @phux.Verb(flag: "--print", conflicts: "--json")
@@ -70,7 +70,7 @@ pub struct Reconcile {
 
 /// Unload the unit and remove what `install` wrote
 @derive(phux.Verb, Copy)
-@phux.Verb(name: "uninstall")
+@phux.Verb(name: "uninstall", alone: true)
 pub struct Uninstall {
     @phux.Verb(with: true)
     pub json: phux.Json<phux.Lines>,
@@ -78,7 +78,7 @@ pub struct Uninstall {
 
 /// Report whether a unit is installed and running
 @derive(phux.Verb, Copy)
-@phux.Verb(name: "status")
+@phux.Verb(name: "status", alone: true)
 pub struct Status {
     @phux.Verb(with: true)
     pub json: phux.Json<State>,
@@ -100,7 +100,7 @@ pub struct State {
 
 /// Show the supervised server's log
 @derive(phux.Verb, Copy)
-@phux.Verb(name: "logs")
+@phux.Verb(name: "logs", alone: true)
 pub struct Logs {
     /// Follow the log as it grows.
     @phux.Verb(flag: "-f, --follow")
@@ -112,7 +112,7 @@ pub struct Logs {
 
 /// Delete the accumulated per-pid `client-*.log` files
 @derive(phux.Verb, Copy)
-@phux.Verb(name: "prune-logs")
+@phux.Verb(name: "prune-logs", alone: true)
 pub struct PruneLogs {
     /// Report how many would be removed, and remove nothing.
     @phux.Verb(flag: "--dry-run")

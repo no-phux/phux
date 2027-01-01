@@ -87,10 +87,12 @@ pub fn forbidden(socket: str) -> Option<str> needs { std.sys.Env, std.sys.Proces
 }
 
 /// A server of 1.x listens there.
-pub fn is_line_one(socket: str) -> bool needs { std.sys.Fs } {
-    let real = std.sys.Fs.resolve(socket) ?? socket.clone()
-    leaf(real) == LINE_ONE
-}
+pub fn is_line_one(socket: str) -> bool needs { std.sys.Fs } { is_called(socket, LINE_ONE) }
+
+/// It is called as those of 2.0 are if nobody names one. Every server of 2.0 has that name, and the first ones no other.
+pub fn is_line_two(socket: str) -> bool needs { std.sys.Fs } { is_called(socket, LINE_TWO) }
+
+priv fn is_called(socket: str, name: str) -> bool needs { std.sys.Fs } { leaf(std.sys.Fs.resolve(socket) ?? socket.clone()) == name }
 
 pub fn leaf(path: str) -> str { path[if path.contains("/") { (path.rfind("/") ?? 0) + 1 } else { 0 }..].clone() }
 
@@ -153,6 +155,12 @@ pub fn store(socket: str) -> str needs { std.sys.Env, std.sys.Process, std.sys.F
     if at == real(own_socket()) { "${two}/main" } else { "${two}/sockets/${escaped(at)}" }
 }
 
+/// Where a 1.x server on this socket keeps its store.
+pub fn old_store(socket: str) -> str needs { std.sys.Env, std.sys.Process, std.sys.Fs } {
+    let org = "${state_dir()}/org"
+    if same(socket, "${runtime_dir()}/${LINE_ONE}") { "${org}/v1.sqlite3" } else { "${org}/sockets/${escaped(socket)}.v1.sqlite3" }
+}
+
 /// A path as the name of one folder: two never have the same.
 priv fn escaped(path: str) -> str {
     let out = ""
@@ -178,8 +186,8 @@ pub fn real(path: str) -> str needs { std.sys.Fs } {
 
 pub fn log() -> str needs { std.sys.Env, std.sys.Process, std.sys.Fs } { "${state_dir()}/server.log" }
 
-/// What a path leads to. `Fs.stat` tells of a link itself.
-pub fn at_end(path: str) -> std.sys.Stat needs { std.sys.Fs } fails { std.sys.IoError } { std.sys.Fs.stat(std.sys.Fs.resolve(path)?)? }
+/// What a path leads to. `Fs.lstat` tells of a link itself.
+pub fn at_end(path: str) -> std.sys.Stat needs { std.sys.Fs } fails { std.sys.IoError } { std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path))? }
 
 /// What is at a path that should be a socket, when it is something else.
 pub fn not_a_socket(path: str) -> Option<str> needs { std.sys.Fs } {

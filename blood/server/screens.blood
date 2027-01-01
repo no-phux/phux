@@ -99,7 +99,7 @@ pub fn Shells.talk_goes_on(mut s: Shells, t: Talk, goes: TakenUp) {
     s.says_it_runs(m, of.launch, m.options, .Some(is_agent))
 }
 
-priv fn said_by(l: terminal.Launch) -> wire.Opaque { wire.Opaque { format: terminal.OPTIONS, bytes: std.bytes.of_str(terminal.options_of(l)) } }
+pub fn said_by(l: terminal.Launch) -> wire.Opaque { wire.Opaque { format: terminal.OPTIONS, bytes: std.bytes.of_str(terminal.options_of(l)) } }
 
 /// Says what it would run. With `asks` a person has to say so, and that is whether it's an agent.
 priv fn Shells.says_it_runs(mut s: Shells, m: creator.Review, next: terminal.Launch, options: wire.Opaque, asks: Option<bool> = .None) {

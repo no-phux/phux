@@ -1,0 +1,83 @@
+/// `phux bootstrap`: the far end of `phux attach --ssh`. ssh has let whoever asks in already, and what they need to come
+/// back without it goes to them over that same way.
+/// crates/phux/src/commands/bootstrap.rs is the reference.
+namespace phux.bridge
+
+/// Start the server here and open a listener for one attach over ssh.
+///
+/// The far end of `phux attach --ssh`: starts the server if none is running, asks it for a listener that admits only a token
+/// minted for it, and prints one JSON line naming the port, the certificate fingerprint to pin, and the token.
+@derive(phux.Verb)
+@phux.Verb(name: "bootstrap", hidden: true)
+pub struct Bootstrap {
+    /// The version of the phux that asked, named in a mismatch report.
+    @phux.Verb(flag: "--client-version", value: "VERSION")
+    pub client_version: Option<str>,
+    /// Inclusive UDP port range to bind from, e.g. `60000-61000`.
+    @phux.Verb(flag: "--port-range", value: "MIN-MAX")
+    pub port_range: Option<str>,
+    /// How long the listener stays open with nobody connected; `0` asks for the server default. A bare number is seconds.
+    @phux.Verb(flag: "--linger", value: "DURATION", default: "0")
+    pub linger: Linger,
+}
+
+@derive(Copy, Eq, Show)
+pub struct Linger { pub secs: u64 }
+
+impl cli.Value for Linger {
+    fn kind() -> cli.Kind { .One }
+    fn choices() -> Vec<str> { [] }
+    fn read(move texts: Vec<str>) -> Linger fails { cli.ValueError } {
+        let said = texts[texts.len() - 1].clone()
+        let ns = phux.duration(said, phux.SECOND)?
+        // Less than a second is one: 0 means another thing.
+        let secs = ns / phux.SECOND + if ns % phux.SECOND > 0 { 1 } else { 0 }
+        if secs > 0xffff_ffff { fail phux.unfit(said, "must be at most 4294967295s") }
+        Linger { secs }
+    }
+}
+
+@derive(Copy, std.Json)
+priv struct Asked { port_range: Option<(u16, u16)>, linger_secs: u64 }
+
+/// Set by a client that begins a session itself when its person wants one.
+priv const UNSEEDED: str = "PHUX_UNSEEDED"
+
+pub fn bootstrap(c: Bootstrap, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let range: Option<(u16, u16)> = if c.port_range is .Some(text) { .Some(ports(text) catch { no => fail phux.refused("usage_error", "bootstrap: --port-range: ${no.text}", "", 2) }) } else { .None }
+    if c.client_version is .Some(theirs) { if theirs != phux.VERSION { out.say(.Info, "bootstrap: this host runs phux ${phux.VERSION}, the attaching client is ${theirs}") } }
+    let socket = phux.place.chosen(out)
+    if phux.place.too_long(socket) is .Some(why) { fail phux.failed(why) }
+    let begins = phux.start.Begins { seeds: std.sys.Env.var(UNSEEDED).is_none(), is_login: true }
+    let how = phux.start.ensure(mut out, socket, begins) catch { no => fail phux.failed("bootstrap: could not start a phux server at ${socket}: ${no.why}") }
+    if how is .Reused { phux.upgrade.catches_up(socket, mut out) }
+    let l = phux.link.here(mut out, false) catch { no => fail if no.code == "unsupported_server" { phux.failed("bootstrap: the server opened no way in for one attach: phux there is of 1.x: run `phux update` there") } else { no } }
+    defer l.close()
+    let said = l.host_says("host.open_listener", std.json.encode(Asked { port_range: range, linger_secs: c.linger.secs })) catch { why => fail phux.failed("bootstrap: the server opened no way in for one attach: ${why.text()}") }
+    out.line(document(said) ?? { fail phux.failed("bootstrap: the server opened no way in for one attach: its answer can't be read") })
+    0
+}
+
+/// The answer of the server, and the versions that the other side looks at before it dials. One line.
+pub fn document(said: str) -> Option<str> {
+    let doc = std.json.Value.parse(said) ?? { return .None }
+    if !(doc is .Object { .. }) { return .None }
+    let v2 = wire.VERSION
+    doc = phux.values.with(doc, "schema_version", phux.values.of("1"))
+    doc = phux.values.with(doc, "phux_version", phux.values.word(phux.VERSION))
+    .Some(phux.values.with(doc, "protocol_version", phux.values.word("${v2.major}.${v2.minor}.${v2.patch}")).encode())
+}
+
+/// `MIN-MAX`, or one port alone.
+pub fn ports(text: str) -> (u16, u16) fails { phux.Why } {
+    let (first, last) = match try text.find("-") { .Ok(at) => (text[..at].clone(), text[at + 1..].clone()), .Err(_) => (text.clone(), text.clone()) }
+    let (min, max) = (port(first)?, port(last)?)
+    if min > max { fail phux.Why { text: "${phux.quoted(text)} has its lower bound last" } }
+    (min, max)
+}
+
+priv fn port(text: str) -> u16 fails { phux.Why } {
+    let n: Option<u64> = try std.num.parse_u64(text.trim())
+    if n is .Some(p) { if p > 0 && p < 65536 { return p.to_u16() } }
+    fail phux.Why { text: "${phux.quoted(text)} is not a port in 1-65535" }
+}

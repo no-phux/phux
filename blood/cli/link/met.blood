@@ -48,7 +48,7 @@ priv fn unreached(socket: str, computer: str, kind: std.sys.IoKind, said: str) -
             return r
         }
         let way = if old.is_reached { "`${phux.place.typed(old.socket, "ls")}` lists what runs there" } else { phux.old.far_way() }
-        return phux.refused("no_server", old.words(), "${way}; ${starts}", 1)
+        return phux.refused("no_server", old.words(.None), "${way}; ${starts}", 1)
     }
     if kind is .Denied {
         let locked = locked_out(socket) ?? "a sandbox may forbid it: allow this socket there, or run phux outside"
@@ -62,7 +62,7 @@ priv fn locked_out(socket: str) -> Option<str> needs { phux.Io } {
     let path = socket.clone()
     let (what, needed): (str, u16) = ("socket", 0o600)
     loop {
-        let found = try std.sys.Fs.stat(path)
+        let found = try place.at_end(path)
         if found is .Ok(stat) {
             let mode = stat.mode & 0o777
             if mode & needed == needed { return .None }

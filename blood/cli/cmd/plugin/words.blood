@@ -74,7 +74,7 @@ priv fn becomes(s: plugin.Speaker, line: Line, mut out: phux.Out) needs { phux.I
         ("executor", phux.values.word("invoking_machine")), ("target", phux.values.record([])), ("input", .Null),
     ])
     let ask = plugin.ActionAsk { plugin: s.manifest.id.clone(), action: line.rest[0].clone(), context: context.encode(), args: line.rest.slice(1, line.rest.len()) }
-    let t = plugin.typed_action(move p, ask, state) catch { no => fail phux.cfg.no_action(no) }
+    let t = plugin.typed_action(move p, ask, state) catch { no => { plugin.note_untyped(no.why, ask, state); fail phux.cfg.no_action(no) } }
     let env = std.sys.Env.snapshot()
     for (key, value) in t.env { env = phux.old.with(move env, key, value) }
     // For a script this is where its words came from: `cd "$OLDPWD"`.
@@ -82,9 +82,10 @@ priv fn becomes(s: plugin.Speaker, line: Line, mut out: phux.Out) needs { phux.I
     let dir = std.os.from_raw(std.os.Libc.open(t.cwd, std.os.O_RDONLY | std.os.O_CLOEXEC, 0) catch { e => fail cannot(s, e) })
     defer std.os.close_quiet(move dir)
     let _ = Turns.fchdir(dir.borrow().raw_fd()) catch { e => fail cannot(s, e) }
+    plugin.note_typed(t, ask, state)
     let _ = Turns.signal(SIGPIPE, AS_ALWAYS)
     let gone = provide { std.sys.ProcSys } { try std.sys.exec_replace(t.program, t.argv, env) }
-    if gone is .Err(e) { fail cannot(s, e) }
+    if gone is .Err(e) { plugin.note_untyped(e.message(), ask, state); fail cannot(s, e) }
 }
 
 priv fn cannot(s: plugin.Speaker, e: std.os.Errno) -> phux.Refusal { phux.failed("plugin ${s.manifest.id} does not start: ${e.message()}") }

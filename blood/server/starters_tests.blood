@@ -132,6 +132,18 @@ test "without an edge nobody has a key, and who may start it brings what they li
     assert b.reason(agent)? == "" && b.is_running(block)
 }
 
+/// What 1.x had on record of a program that said how to begin it again.
+priv fn ed(tried: bool) -> terminal.ProgramRun { terminal.ProgramRun { argv: ["ed"], cwd: .Some("/"), pid: 7, started: 8, uid: 9, time: 10, tried, trusted: true } }
+
+test "what 1.x had on record of a program goes unless it was tried" {
+    let again = terminal.Launch { argv: ["ed"], program_resume: .Some(ed(true)) }
+    let left = terminal.Launch { last_cwd: .Some("/usr") }
+    assert has_run(launch_options(terminal.Launch { program_resume: .Some(ed(false)), ..left.clone() })) == launch_options(left)
+    assert has_run(launch_options(again)) == launch_options(again) && has_run(launch_options(left)) == launch_options(left)
+    assert as_made(launch_options(terminal.Launch { program_resume: .Some(ed(false)) })) == launch_options(terminal.Launch {})
+    assert as_made(launch_options(again)) == launch_options(again)
+}
+
 test "with a key each run begins as the block was made" {
     let launch = terminal.Launch { argv: ["make", "all"] }
     let left = store.Payload { options: launch_options(terminal.Launch { last_cwd: .Some("/usr"), ..launch.clone() }), saved: .Some(json_of("1")) }

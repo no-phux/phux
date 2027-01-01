@@ -37,13 +37,26 @@ pub fn Host.starts_with(h: Host, block: wire.BlockKey, stored: store.Payload) ->
     store.Payload { options: as_made(stored.options) }
 }
 
+/// Whether 1.x had a program on record that was never tried. One that was says that the shell is next.
+priv fn has_untried(l: terminal.Launch) -> bool { if l.program_resume is .Some(one) { !one.tried } else { false } }
+
+/// The options of a terminal that ran here already. A program that 1.x had on record may be long over, so it is not tried
+/// any more.
+pub fn has_run(options: wire.Opaque) -> wire.Opaque {
+    if options.format != terminal.OPTIONS { return options.clone() }
+    let launch = terminal.read_options(options.bytes) ?? { return options.clone() }
+    if !has_untried(launch) { return options.clone() }
+    said_by(terminal.Launch { program_resume: .None, ..launch })
+}
+
 /// The options without what an earlier run left in them: its last folder, and how a program wanted to go on. Those of
 /// anything else stay as they are.
 pub fn as_made(options: wire.Opaque) -> wire.Opaque {
     if options.format != terminal.OPTIONS { return options.clone() }
     let launch = terminal.read_options(options.bytes) ?? { return options.clone() }
-    if launch.last_cwd is .None && launch.resume is .None { return options.clone() }
-    wire.Opaque { format: terminal.OPTIONS, bytes: std.bytes.of_str(terminal.options_of(terminal.Launch { last_cwd: .None, resume: .None, ..launch })) }
+    if launch.last_cwd is .None && launch.resume is .None && !has_untried(launch) { return options.clone() }
+    let tried = launch.program_resume.clone().filter({ one => one.tried })
+    said_by(terminal.Launch { last_cwd: .None, resume: .None, program_resume: tried, ..launch })
 }
 
 /// Refuses all but the owner to bring other options to a block that a key starts.

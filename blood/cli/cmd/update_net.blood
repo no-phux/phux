@@ -185,7 +185,7 @@ priv fn watched(cmd: std.sys.Command, to: Into) -> std.sys.Output needs { phux.I
 
 /// How much has come, once there is something.
 pub fn downloaded(path: str) -> Option<u64> needs { std.sys.Fs } {
-    let met: Option<std.sys.Stat> = try std.sys.Fs.stat(path)
+    let met: Option<std.sys.Stat> = try std.sys.Fs.lstat(path)
     if met is .Some(s) && s.len > 0 { .Some(s.len) } else { .None }
 }
 

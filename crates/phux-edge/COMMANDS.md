@@ -30,6 +30,16 @@ that is not 0:
 | `revoke-satellite -- NAME` | `{"revoked":N}`, how many keys that computer had here. |
 | `share-link --socket PATH --block KEY --secs N [--host HOST] -- NAME`, or `--session KEY` | `{"link":"…","credential_id":"…","expires_at":"…","says":[["warn","…"],["info","…"]]}`: a link that shows this one thing, and what a person reads beside it. `--socket` is the server's own, and NAME is only for the words of `says`. Whoever has the link may look, so it is for who asked alone, and never in a log. |
 
+**On the machine policy**, which the edge reads each time, for `phux forward`:
+
+| Words | The answer |
+| --- | --- |
+| `may-forward` | `{"at":[]}` where ports may be forwarded. With `--agent` it is about lending keys, and with `--from IP` about somebody who connected here from there. |
+| `may-forward -- HOST PORT` | `{"at":["IP:PORT",…]}`, where that is, in the order to try. It is for one connection, and whoever asks ends it when the name takes too long. |
+
+What is refused is `{"error":…}` as above: with the code `permission_denied` and exit code 2 where forwarding is turned off,
+else with 1. A policy that can't be read or trusted turns it off.
+
 **On other computers**, with the same kind of answer:
 
 | Words | The answer |
@@ -43,6 +53,7 @@ not known ends it with 2, and nothing was done.
 
 **`phux-edge pair`** is for all that gives somebody a way in or takes one back, one line after the other:
 [pair.md](pair.md).
+Mail and claims for another computer: [mail.md](mail.md).
 
 **The key of a computer.** These write the files of keys and tokens (0600) and who vouches for a server
 (`known-authorities`), and never `config.toml`: who asks writes the entry from the answer. An answer has paths, and never
@@ -64,6 +75,20 @@ and for the certificate that would be taken back, also through a link, another s
 and nothing was taken back. With `--recorded` and `--renewed` the entry NAME has to name the new one too. So whoever asks
 writes the entry first, and the same pair into each entry that had the old one. A file that no enrollment wrote is never
 removed.
+
+**What `phux workload`, `phux policy`, `phux relay` and `phux web` do.** An answer has the finished texts: `document` is what
+`--json` prints.
+
+| Words | The answer |
+| --- | --- |
+| `workload ACTION …`, with the words of `phux workload`, and `--` before an id | `{"document":{…},"prose":["…"],"payload":"…"}`. `prose` is for a person. With a `payload`, which is a certificate, that is what goes to stdout and the prose to stderr; else it is null. What has to be signed comes on stdin. |
+| `policy [--explain] [--transport NAME] [--listen] [--host NAME] [--peer IP:PORT]` | `{"document":{…},"lines":["…"],"explained":["…"],"warnings":["…"],"summary":"…","is_trusted":true}`, and 0 also where the policy is not to be trusted. `lines` and then `explained` are for a person. `summary` is the line for `phux status`, and null without a policy. |
+| `relay run --listen IP:PORT [--max-conns N]` | Nothing: it is the relay until it is ended, and what it says is on stderr, with its log (`RUST_LOG`, `PHUX_LOG`). |
+| `relay pair --route NAME` | The document of `phux relay pair --json`, with the token, which is shown this once. |
+| `relay connect [--cert-fingerprint FP] -- HOST:PORT`, with the token on descriptor 3 | `{"relay":"…","token_file":"…","cert_fingerprint":"…"}`, the entry for `[[connector]]`. The fingerprint may be null. |
+| `web --socket PATH --page PATH [--port PORT] [--session NAME] [--no-open]` | Nothing: it is `phux web` until it is ended. Whoever wants it has to become this program, as the server goes by the process that connects, and the door ends with its terminal. The page is a directory, or the one file that phux carries. |
+
+**Mail and claims** for another computer are in [mail.md](mail.md).
 
 `phux host add` first looks whether the entry that is there still answers, and then does nothing more. `enroll` does not
 look, so whoever asks has to: `probe` says it.

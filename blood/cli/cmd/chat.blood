@@ -123,11 +123,11 @@ pub struct Send {
 @derive(std.Json, std.JsonSchema)
 pub struct Changed { pub schema_version: u32 = 1, pub chat: str }
 
-pub fn run(c: Chat, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+pub fn run(c: Chat, mut out: phux.Out) -> u8 needs { phux.Shows } fails { phux.Refusal } {
     match c {
         .Add(one) => add(one, mut out)?,
-        .Invite(_) => fail phux.not_here("inviting somebody"),
-        .Join(_) => fail phux.not_here("coming in with a link"),
+        .Invite(one) => return invite(one, mut out)?,
+        .Join(one) => return join(one, mut out)?,
         .New(one) => new(one, mut out)?,
         .Read(one) => read(one, mut out)?,
         .Remove(one) => remove(one, mut out)?,

@@ -42,7 +42,8 @@ pub fn found(command: Vec<str>) -> Vec<str> needs { std.sys.Fs, std.sys.Env } fa
     fail tile.NotRun { why: "there is no ${if name.is_empty() { "Chrome or Chromium" } else { name }} on this computer" }
 }
 
-priv fn is_file(path: str) -> bool needs { std.sys.Fs } { if (try std.sys.Fs.stat(path)) is .Ok(s) { s.kind is .File } else { false } }
+/// A link counts as what it leads to, as `/usr/bin/google-chrome` is one.
+priv fn is_file(path: str) -> bool needs { std.sys.Fs } { if (try std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path))) is .Ok(s) { s.kind is .File } else { false } }
 
 priv fn on_path(name: str) -> Option<str> needs { std.sys.Fs, std.sys.Env } {
     for dir in (std.sys.Env.var("PATH") ?? "").split(":") { if is_file("$dir/$name") { return .Some("$dir/$name") } }

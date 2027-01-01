@@ -234,8 +234,16 @@ pub(crate) enum WorkloadAction {
 
 /// `phux workload ...`. Exit 0 on success, 1 on any refusal or failure.
 pub(crate) fn run_action(action: WorkloadAction, json: bool) -> ExitCode {
+    match done(action) {
+        Ok(report) => report.print(json),
+        Err(error) => json_err::emit(json, &error, 1),
+    }
+}
+
+/// Do it, and give what there is to say.
+pub(crate) fn done(action: WorkloadAction) -> Result<Report, CliError> {
     let paths = WorkloadPaths::from_env();
-    let outcome = match action {
+    match action {
         WorkloadAction::Authority {
             init: _,
             rotate: true,
@@ -280,10 +288,6 @@ pub(crate) fn run_action(action: WorkloadAction, json: bool) -> ExitCode {
         WorkloadAction::Renew { credential_id } => renew::renew(&paths, &credential_id),
         WorkloadAction::Revoke { credential_id } => revoke(&paths, &credential_id),
         WorkloadAction::SyncManaged { org, file } => sync_managed(&paths, &org, file.as_deref()),
-    };
-    match outcome {
-        Ok(report) => report.print(json),
-        Err(error) => json_err::emit(json, &error, 1),
     }
 }
 

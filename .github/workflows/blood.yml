@@ -169,12 +169,6 @@ jobs:
           path: ${{ env.GHOSTTY_DIR }}
           if-no-files-found: error
           overwrite: true
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: endsWith(matrix.os, 'arm')
-        with:
-          name: web-page
-          path: ${{ env.GHOSTTY_DIR }}/web
-          overwrite: true
 
   # The clock's commit had it before.
   lint:
@@ -265,8 +259,7 @@ jobs:
     uses: ./.github/workflows/blood-terminal.yml
     secrets: *cachix
 
-  # The server and the command line in Blood. Red says that the port went back. No publish waits for it, and it opens
-  # an issue as rune and rest do.
+  # The server and the command line in Blood. Red says that the port went back. No publish waits for it.
   judge:
     needs: [plan, test-build]
     if: needs.plan.outputs.judge == 'true'
@@ -327,7 +320,6 @@ jobs:
     with:
       ref: ${{ github.sha }}
       channel: blood
-      engines: true
       hosts: linux
       sign: false
   cli-mac:
@@ -352,7 +344,8 @@ jobs:
   # whoever publishes asks for both, of each job below it.
   publish:
     name: publish blood
-    # rune and rest go on after it, and open an issue when they are red.
+    # It does not wait for rune, rest, judge and the app's scripts. `report` opens an issue when they are red, as it
+    # does for every job here.
     needs: [plan, engine, test-build, test-build-x86, tests, tests-x86, client, terminal, cli, cli-mac]
     if: >-
       ${{ !failure() && !cancelled() && !contains(needs.*.result, 'cancelled') &&

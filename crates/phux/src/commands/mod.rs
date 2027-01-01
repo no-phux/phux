@@ -13,7 +13,7 @@ pub(crate) use cli::*;
 pub(crate) use diagnostics::report_no_server;
 pub(crate) use phux_pairing::commands::{
     around, consent, duration, enroll, host, json_err, link_error, listening, locked, meeting,
-    native, pair, quote, remote, remote_target, runtime, satellite, toml_registry, workload,
+    native, pair, policy, quote, relay, remote, remote_target, runtime, satellite, workload,
 };
 pub(crate) use quote::sh_quote;
 pub(crate) use runtime::{build_cli_runtime, cli_runtime};
@@ -94,13 +94,11 @@ pub(crate) mod pick;
 pub(crate) mod plan_usage;
 pub(crate) mod play;
 pub(crate) mod plugin;
-pub(crate) mod policy;
 pub(crate) mod preview_upgrade;
 pub(crate) mod project;
 pub(crate) mod published;
 pub(crate) mod read_kind;
 pub(crate) mod rec;
-pub(crate) mod relay;
 pub(crate) mod remote_attach;
 pub(crate) mod rename;
 pub(crate) mod report;

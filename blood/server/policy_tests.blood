@@ -32,6 +32,18 @@ test "a server does not start against the machine policy, nor against one that n
     }
 }
 
+test "a policy folder that leads nowhere now may still have rules" {
+    provide { std.sys.Host } {
+        let root = std.r#test.TempDir.with_prefix("phux-policy")?
+        defer { root.close_quiet() }
+        let link = "${root.path()}/phux"
+        std.sys.Fs.symlink("${root.path()}/not-mounted", link)?
+        assert may_be_there("$link/policy.toml")
+        std.sys.Fs.make_dir_all("${root.path()}/not-mounted")?
+        assert may_be_there("$link/policy.toml")
+    }
+}
+
 priv fn forbidden_by(rule: str) -> str {
     "{\"warnings\":[],\"explain\":{\"decisions\":[{\"transport\":\"forward\",\"allowed\":false,\"reason\":\"machine policy managed by IT: network.$rule in /etc/phux/policy.toml\"}]}}"
 }

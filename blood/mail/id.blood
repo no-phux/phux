@@ -1,0 +1,31 @@
+/// The ids of letters, of writes and of takes: 16 bytes that are not all zero, as 32 digits.
+namespace mail
+
+priv const ID: u64 = 16
+
+pub fn new_id() -> str needs { std.sys.Random } fails { Fault } {
+    loop {
+        let bytes = std.sys.Random.bytes(ID) catch { why => fail .Store { message: "could not mint an id: ${why.message()}" } }
+        if bytes.any({ b => b != 0 }) { return std.enc.hex_str(bytes) }
+    }
+}
+
+/// The id of what somebody typed, which comes out in small letters.
+pub fn operation(said: str) -> str fails { Fault } {
+    let bytes = id_bytes(said) ?? { fail .InvalidOperationId { text: said.clone() } }
+    std.enc.hex_str(bytes)
+}
+
+priv fn id_bytes(hex: str) -> Option<Vec<u8>> {
+    let out = Vec.zeroed_u8(ID)
+    if hex.len() != 2 * ID || (std.enc.hex_decode(hex, mut out) ?? 0) != ID || out.all({ b => b == 0 }) { return .None }
+    .Some(out)
+}
+
+/// How it is written to the store.
+priv fn in_store(hex: str) -> store.Value fails { Fault } { .Blob(id_bytes(hex) ?? { fail .InvalidOperationId { text: hex.clone() } }) }
+
+/// A letter that a reader names.
+priv fn letter_in_store(id: str) -> store.Value fails { Fault } {
+    .Blob(id_bytes(id) ?? { fail .BadRequest { message: "id must be 32 hex digits and not all zeros", keeper: .None } })
+}
