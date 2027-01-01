@@ -22,7 +22,7 @@ pub fn heard_within(socket: str, wait: u64) -> Heard needs { phux.Io } fails { D
     let l = phux.link.at_socket(socket, wait) catch { why => fail if why is .Unreached { kind, .. } && phux.line.is_nobody(kind) { .Nobody } else { .Says(why.text()) } }
     let server = l.hello().server
     let said = l.read_host_json("host.listeners") catch { no => fail .Says(no.message) }
-    l.hang_up()
+    l.close()
     match said {
         .Err(no) => fail .Says(no.message),
         .Ok(text) => {

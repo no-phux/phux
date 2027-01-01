@@ -54,7 +54,7 @@ pub fn Forwards.run(mut f: Forwards, mut l: phux.link.Link, mut out: phux.Out) -
     loop {
         let done = try f.serves(mut l, mut poll, is_first, mut out)
         f.drops_all(mut poll)
-        l.hang_up()
+        l.close()
         match move done {
             .Ok(.Stopped) => return 0,
             .Ok(.NothingLeft) => { out.say(.Info, "no forward is left: other clients closed them, or the server could not listen again"); return 0 },

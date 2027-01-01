@@ -49,10 +49,10 @@ pub fn Lends.run(mut f: Lends, mut l: phux.link.Link, mut looks: phux.link.Link,
     loop {
         let done = try f.serves(mut l, mut looks, mut poll, mut out)
         f.forgets(mut poll)
-        l.hang_up()
+        l.close()
         match move done { .Ok(_) => return 0, .Err(why) => if !why.is_lost() { fail said_no(why) } }
         out.say(.Warn, "lost the phux connection; panes get no agent until it is back")
-        looks.hang_up()
+        looks.close()
         if !back(mut l, mut nobody, mut poll, mut out)? || !back(mut looks, mut nobody, mut poll, mut out)? { return 0 }
         out.say(.Info, "reconnected; serving again")
     }
