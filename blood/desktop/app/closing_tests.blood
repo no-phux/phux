@@ -128,3 +128,68 @@ test "going to another pane after a close waits its turn behind the keys" {
     let _ = a.settle()
     std.test.assert_eq("closed", left(mut a, 0), "2:a 3:b ")
 }
+
+/// The panes that were asked to close, in order.
+priv fn shut_panes(a: App) -> Vec<u32> { [u.pane.id for u in a.undo] }
+
+priv fn closed_first(ids: [u32]) -> App {
+    let a = app_with("")
+    attached(mut a, 0, ids)
+    a.command("close-pane")
+    let _ = a.settle()
+    a
+}
+
+test "Close Pane twice in a row closes the pane that has the keyboard next, once it has it" {
+    let a = closed_first([1, 2])
+    a.command("close-pane")
+    let _ = a.settle()
+    assert shut_panes(a) == [1] && a.early.len() == 1
+    taken_away(mut a)
+    assert shut_panes(a) == [1, 2] && a.early.is_empty() && a.lines[0].notes.is_empty()
+}
+
+test "a second Close Pane does not close the first pane when that one stays" {
+    let a = closed_first([1, 2])
+    a.command("close-pane")
+    types(mut a, "a")
+    let asked = a.lines[0].core.client.panes[0].going[0]
+    a.lines[0].core.lets_stay(asked)
+    let _ = a.settle()
+    assert shut_panes(a) == [1] && a.early.is_empty() && a.lines[0].core.client.panes[0].going.is_empty()
+    std.test.assert_eq("nothing typed", left(mut a, 0), "")
+    assert a.lines[0].notes == ["Close Pane was not done: its pane did not come.", bphux.state.LEFT_OUT]
+}
+
+test "Close Pane that waits is for its pane, though the person goes to another meanwhile" {
+    let a = closed_first([1, 2, 3])
+    a.command("close-pane")
+    a.focus(0, desk.base.PaneRef { line: a.lines[0].id, pane: bphux.state.PaneId.local(3) })
+    a.lines[0].core.client.tabs[0].root = .Split { dir: .Horizontal, ratio: 0.5, first: leaf(2), second: leaf(3) }
+    a.lines[0].core.client.tabs[0].focus = bphux.state.PaneId.local(2)
+    let _ = a.settle()
+    assert shut_panes(a) == [1, 2]
+}
+
+test "Undo after a Close Pane that waits takes that one back" {
+    let a = closed_first([1, 2])
+    a.command("close-pane")
+    a.command("undo")
+    assert shut_panes(a) == [1] && a.early.len() == 2
+}
+
+test "Close Pane right after Undo waits for the pane that comes back" {
+    let a = with_closed_tab()?
+    let _ = a.settle()
+    a.command("undo")
+    let _ = a.settle()
+    let had = a.lines[0].core.client.panes.len()
+    a.command("close-pane")
+    let _ = a.settle()
+    assert a.early.len() == 1 && a.undo.is_empty() && a.lines[0].core.client.panes.len() == had
+    // It never comes.
+    a.now = a.early_wake() ?? { assert false; return }
+    let _ = a.settle()
+    assert a.early.is_empty() && a.undo.is_empty()
+    assert a.lines[0].notes.contains("Close Pane was not done: the server took too long to answer.")
+}

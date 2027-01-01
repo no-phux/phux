@@ -235,3 +235,19 @@ fn a_letter_to_two_chats_is_said_in_both() -> Tested {
     }
     Ok(())
 }
+
+/// As a chat sends it that was told of by mail: both have it, and neither says
+/// it.
+#[test]
+fn a_letter_only_is_stored_and_said_in_no_chat() -> Tested {
+    let host = Host::new()?;
+    let chat = made(&host, "letters")?;
+    let to = [&*chat, "@77", "-t", "chat", "-m", "merged"];
+    let only = [&["mail", "send", "--letter-only"][..], &to[..]].concat();
+    host.here.does(&only)?;
+    assert!(said(&host.here, &chat, 0)?.is_empty());
+    let read = ["mail", "read", "--as", "@77", "--json"];
+    let read = host.here.phux(&read)?;
+    assert!(read.out.contains("merged"), "{read:?}");
+    Ok(())
+}

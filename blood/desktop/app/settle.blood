@@ -29,10 +29,11 @@ pub fn App.settle(mut a: App) -> bool {
         let now = w.cards_now()
         if now != w.cards { w.cards = move now; cards = true }
     }
-    // They need room now, and nothing else may happen for long.
-    if cards { let _ = a.settle_once() }
+    // They need room now, and nothing else may happen for long. A command that waited for its pane finds it from now on.
+    let due = a.finds_pane()
+    if cards || due { let _ = a.settle_once() }
     let previews = a.tend_previews()
-    changed || cards || previews
+    changed || cards || due || previews
 }
 
 priv fn App.settle_once(mut a: App) -> bool {

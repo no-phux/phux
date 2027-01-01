@@ -8,6 +8,7 @@ judges = [
   "fleet::pair_credentials::pair_ls_and_prune_report_credentials_without_secrets",
   "lifecycle_e2e::added_computer_e2e::a_computer_that_is_switched_off_does_not_become_another",
   "lifecycle_e2e::added_computer_e2e::a_label_with_a_slash_is_found_before_another_computer",
+  "lifecycle_e2e::added_computer_e2e::a_long_temporary_folder_is_no_hindrance",
   "lifecycle_e2e::added_computer_e2e::a_name_never_ends_a_session_of_another_computer",
   "lifecycle_e2e::added_computer_e2e::a_name_reaches_the_computer_when_no_server_runs_here",
   "lifecycle_e2e::added_computer_e2e::a_pane_is_moved_only_on_its_own_computer",

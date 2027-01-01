@@ -7,6 +7,9 @@ pub fn shell_quoted(text: str) -> str { "'${text.replace("'", "'\\''")}'" }
 /// `'value'`. No character in it can move the cursor or turn the line around.
 pub fn quoted(value: str) -> str { "'${seen(value, "")}'" }
 
+/// What others wrote, for a person: a line of it stays one line.
+pub fn shown(value: str) -> str { seen(value, "") }
+
 /// A message with its own lines and tabs, and nothing else that a terminal acts on.
 pub fn plain(text: str) -> str { seen(text, "\n\t") }
 

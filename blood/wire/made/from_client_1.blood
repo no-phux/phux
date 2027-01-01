@@ -180,7 +180,7 @@ pub struct client.Hello {
     pub quic_streams: Option<bool> = .None,
     /// The device it runs on.
     pub platform: Option<str> = .None,
-    /// The dropped connection whose typing it continues, as in 1.x.
+    /// `typed_stream` of the connection that this one replaces.
     pub typed_resume: Option<TypedToken> = .None,
     /// Whether it speaks for the callers that its requests name.
     pub shared: Option<bool> = .None,

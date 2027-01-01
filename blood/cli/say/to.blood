@@ -23,6 +23,8 @@ pub struct Out {
     pub wide: u64 = 80,
     /// What waits until it is known whether the command fails.
     priv held: Vec<Held> = [],
+    /// What `say_once` said.
+    priv once: Vec<str> = [],
     /// What `collect` keeps of stdout.
     priv kept: Option<str> = .None,
     priv streaming: bool = false,
@@ -122,6 +124,13 @@ pub fn Out.say(mut o: Out, level: Level, text: str) needs { std.sys.Stdio } {
     let r = refused("", plain(text), "", 0)
     let h = Held { level, message: r.message, hints: if r.remedy.is_empty() { [] } else { lines_of(r.remedy) } }
     if o.json && (!o.streaming || level is .Error) { o.held.push(h) } else { o.print(h) }
+}
+
+/// A command may reach the same computer over and over.
+pub fn Out.say_once(mut o: Out, level: Level, text: str) needs { std.sys.Stdio } {
+    if o.once.contains(text) { return }
+    o.once.push(text.clone())
+    o.say(level, text)
 }
 
 pub fn Out.hint(mut o: Out, text: str) needs { std.sys.Stdio } {

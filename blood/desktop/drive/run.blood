@@ -43,6 +43,10 @@ pub fn Script.next(mut s: Script, seen: str, now: u64, grid: Option<Grid> = .Non
             return .Over
         }
     }
+    // What is pressed may come late, as what is waited for.
+    if s.steps[s.at] is .Press { name, .. } {
+        if place(seen, name) is .None && now < since + PATIENCE_NS { return .Later { ns: now + LOOK_NS } }
+    }
     let step = s.steps[s.at].clone()
     s.at += 1
     s.since = .None

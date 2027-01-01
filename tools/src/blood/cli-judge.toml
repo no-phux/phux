@@ -4,25 +4,31 @@
 # What the command line in Blood lacks and the Rust one does for now. This list
 # and the next one only shrink. `phux` alone is `attach`.
 rust = [
-  "agent-pipe",
   "bootstrap",
   "chat invite",
   "chat join",
   "claim",
-  "creator",
-  "forward",
-  "host",
+  "creator window",
+  "host add",
+  "host join",
+  "host minimal",
+  "host renew",
+  "host ticket",
+  "host upgrade",
   "host-pipe",
   "keeper",
-  "machine",
+  "machine add",
+  "machine join",
+  "machine minimal",
+  "machine renew",
+  "machine ticket",
+  "machine upgrade",
   "mail",
   "migrate",
   "mission",
   "omarchy",
-  "pair",
   "policy",
   "relay",
-  "share",
   "stdio-bridge",
   "target-pipe",
   "terminfo host",
@@ -45,7 +51,6 @@ rust = [
 "lifecycle_e2e::host_add_e2e::a_new_session_starts_the_stopped_server_and_a_scripts_does_not" = "edge: sign-in, start and ways by address"
 "lifecycle_e2e::host_add_e2e::a_stopped_server_comes_back_with_its_websocket" = "edge: sign-in, start and ways by address"
 "lifecycle_e2e::host_add_e2e::host_add_registers_a_direct_route_and_attach_restarts_a_stopped_server" = "edge: sign-in, start and ways by address"
-"lifecycle_e2e::host_add_e2e::live_server::a_server_listens_where_its_unit_says_now_and_not_where_it_was_started" = "the server in Rust: it refuses an address without a [policy] mode"
 "lifecycle_e2e::remote_target_e2e::a_bad_code_registers_nothing" = "edge: sign-in, start and ways by address"
 "lifecycle_e2e::remote_target_e2e::a_computer_that_ssh_does_not_reach_either_is_refused_with_both_reasons" = "edge: sign-in, start and ways by address"
 "lifecycle_e2e::remote_target_e2e::an_older_phux_there_is_named_with_the_way_out" = "edge: sign-in, start and ways by address"
@@ -59,18 +64,16 @@ rust = [
 "lifecycle_e2e::ssh_bootstrap_e2e::attach_over_ssh_rides_the_stdio_bridge_when_udp_does_not_connect" = "edge: sign-in, start and ways by address"
 "lifecycle_e2e::ssh_bootstrap_e2e::attach_over_ssh_skips_the_probe_for_a_host_udp_left_unanswered" = "edge: sign-in, start and ways by address"
 "lifecycle_e2e::ssh_bootstrap_e2e::who_only_looks_does_so_through_the_fallback_too" = "edge: sign-in, start and ways by address"
-"lifecycle_e2e::workload_e2e::a_certificate_due_for_renewal_warns_and_is_renewed" = "doctor: when certificates end"
 "lifecycle_e2e::workload_e2e::a_connect_code_with_a_ticket_enrolls_once_and_reaches_a_paired_server" = "edge: sign-in, start and ways by address"
 "mcp::coord::mail_and_claims_reach_the_store_without_the_cli" = "plugins: mail, claims and missions"
 "mcp::coord::mail_unknown_reply_keeps_durable_identity_across_cached_failure_and_adapter_restart" = "plugins: mail, claims and missions"
-"mcp::discovery::a_share_key_leaves_the_tools_for_shares" = "shares"
 "mcp::discovery::schema_matches_the_catalog_golden" = "plugins: mail, claims and missions"
 "mcp::parity::every_tool_names_its_verb_or_is_automation_only" = "plugins: mail, claims and missions"
 "server::box_there::attach_goes_over_ssh_when_told_so" = "edge: sign-in, start and ways by address"
+"server::browser_cert::browsers_get_their_own_and_devices_the_one_that_they_know" = "edge: `phux-edge share-link`"
 "server::by_address::tabs_that_were_made_there_stay" = "edge: sign-in, start and ways by address"
 "server::by_address::what_is_left_after_a_block_ended_has_all_the_room" = "edge: sign-in, start and ways by address"
 "server::cut::a_server_is_shown_by_its_address" = "edge: sign-in, start and ways by address"
-"server::enrolled::one_that_is_over_soon_is_renewed" = "doctor: when certificates end"
 "server::goes_on::pages::a_page_comes_back_with_the_next_server" = "here: needs a browser that may make its sandbox"
 "server::mcp::a_tool_gives_what_its_verb_does" = "plugins: mail, claims and missions"
 "server::mcp::tiles::a_page_is_used_by_its_tools" = "here: needs a browser that may make its sandbox"
@@ -99,7 +102,8 @@ rust = [
 "server::page::show::an_svg_is_a_picture_and_no_program" = "here: needs a browser that may make its sandbox"
 "server::page::show::html_is_a_page_without_network" = "here: needs a browser that may make its sandbox"
 "server::page::the_command_line_has_pages_by_the_same_words" = "here: needs a browser that may make its sandbox"
-"server::share::agents_work_in_a_share" = "shares"
+"server::revoked::a_link_that_is_open_ends" = "edge: `phux-edge share-link`"
+"server::share::a_link_ends_with_its_share" = "edge: `phux-edge share-link`"
 "server::soak::nothing_rises" = "here: needs a variable that names what to run"
 "server::talks::claude::the_conversation_of_claude_code_is_the_one_in_front" = "here: needs a variable that names what to run"
 "server::window::a_program_with_windows_is_a_tile_like_any_other" = "here: needs a browser that may make its sandbox"

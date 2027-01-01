@@ -121,23 +121,23 @@ fn fill(new: &Path, dir: &Path, phux: &Path, others: &Others) -> std::io::Result
     if let Some(server) = &others.server {
         // It has a folder of its own, below `target` as it knows by that that it
         // is a development build, and keeps its files where this `phux` looks.
-        let serves = own.join("serves");
-        std::fs::create_dir(&serves)?;
-        put(server, &serves.join(STAND_IN))?;
+        let folder = own.join("serves");
+        std::fs::create_dir(&folder)?;
+        put(server, &folder.join(STAND_IN))?;
         if let Some(wait) = &others.store_wait {
-            std::fs::write(serves.join("phux-test-store-wait-ms"), wait)?;
+            std::fs::write(folder.join("phux-test-store-wait-ms"), wait)?;
         }
         // It looks for its edge in its own folder.
         let edge = server.with_file_name("phux-edge");
         if edge.exists() {
-            put(&edge.canonicalize()?, &serves.join("phux-edge"))?;
+            put(&edge.canonicalize()?, &folder.join("phux-edge"))?;
         }
         // And there for the `phux` of what it starts itself.
         let rust = at.join("phux");
         let blood = others.cli.as_ref().map(|_| dir.join("cli/phux"));
         let asked = std::env::var_os("PHUX_TEST_ASKED").map(PathBuf::from);
         let chosen = chooser(blood.as_deref().unwrap_or(&rust), &rust, asked.as_deref());
-        script(&serves.join("phux"), &chosen)?;
+        script(&folder.join("phux"), &chosen)?;
         // Where a development build looks (`src/commands/server/stand_in.rs`).
         // The one that cargo built never has it, so no other run finds it there.
         let server = at.join("serves").join(STAND_IN);

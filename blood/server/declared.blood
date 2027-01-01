@@ -23,6 +23,7 @@ pub fn Host.flavors_read(mut h: Host, client: u32, ask: client.FlavorsRead) fail
 }
 
 pub fn Host.creators_read(mut h: Host, client: u32, ask: client.CreatorsRead) {
+    if h.waits_for_openers(client, ask) { return }
     let lines: Vec<wire.CreatorLine> = []
     for one in h.known_creators() {
         // One that is started when it is needed can be used.

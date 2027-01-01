@@ -117,7 +117,10 @@ pub fn private_folder(dir: str) needs { std.sys.Fs } fails { config.Trouble } {
     if std.sys.Fs.exists(dir) ?? false { return }
     let above = std.path.parent(dir) ?? "/"
     if above != dir { private_folder(above)? }
-    std.sys.Fs.create_dir_mode(dir, 0o700) catch { e => { fail trouble("could not create ${dir}: ${config.io_reason(e)}") } }
+    if (try std.sys.Fs.create_dir_mode(dir, 0o700)) is .Err(e) {
+        // Somebody else made it just now.
+        if !(std.sys.Fs.exists(dir) ?? false) { fail trouble("could not create ${dir}: ${config.io_reason(e)}") }
+    }
     flush(above)?
 }
 

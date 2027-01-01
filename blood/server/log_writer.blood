@@ -135,7 +135,7 @@ priv fn Loop.drops_writer(mut l: Loop, mut host: Host, why: str, now: u64) needs
     l.logs.sees_it_end(now)
     l.logs.again_at = if l.logs.ends is .Some(_) { NEVER } else if now >= since + RAN_WELL_NS { l.logs.pause = 0; now } else { now + l.logs.pause }
     l.logs.pause = std.num.clamp(l.logs.pause * 2, FIRST_PAUSE_NS, MOST_PAUSE_NS)
-    host.log.begins_again()
+    host.log.begins_again(was_told)
     if was_told && host.log.is_written() { return }
     if why != l.logs.why { host.notes.push("what happens is not in the signed log for now: its writer is stopped, as $why") }
     l.logs.why = why.clone()
@@ -155,6 +155,7 @@ priv fn Loop.starts_writer(mut l: Loop, mut host: Host, now: u64) needs { Io } {
             .Err(why) => "it can't be started (${why.errno})",
         },
     }
+    host.log.begins_again()
     if why != l.logs.why { host.notes.push("what happens is not in the signed log for now: $why") }
     l.logs.why = why
     l.logs.again_at = if l.logs.ends is .Some(_) { NEVER } else { now + MOST_PAUSE_NS }
@@ -162,6 +163,11 @@ priv fn Loop.starts_writer(mut l: Loop, mut host: Host, now: u64) needs { Io } {
 
 /// Hears the writer, tells it what there is, and starts or ends it.
 pub fn Loop.writes_log(mut l: Loop, mut host: Host, now: u64) needs { Io } {
+    l.turns_writer(mut host, now)
+    if !host.log_asks.is_empty() && !host.log.is_unsure() { host.knows_unlogged() }
+}
+
+priv fn Loop.turns_writer(mut l: Loop, mut host: Host, now: u64) needs { Io } {
     l.logs.sees_it_end(now)
     l.starts_writer(mut host, now)
     let w = std.mem.take(mut l.logs.writer) ?? { return }
