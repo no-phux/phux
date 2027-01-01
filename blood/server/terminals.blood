@@ -81,6 +81,8 @@ priv struct Shell {
     title: Option<str> = .None,
     /// Signals and clipboards that went to its program.
     sent: Vec<Once> = [],
+    /// It says something that a person should see, so it rings once it runs.
+    rings: bool = false,
     /// It can go to the next server, or why not. None while that is not known.
     goes: Option<Result<(), str>> = .None,
 }
@@ -189,7 +191,11 @@ pub fn Shells.start(mut s: Shells, m: creator.Start, alias: Option<u64>, now: u6
         if !as_made { s.ts.seed(made, l.seed(m.block, size.rows.to_u64())) }
         s.lines = .Some(l)
     }
-    s.all.push(Shell { n: made, owed: Owed { since: .Some((s.clock.ns, s.clock.ns)) }, block: m.block, run: m.run, generation: m.generation, size, folder, branch_is: .Wanted, leaves: Leaves.of(saved, secret), seat: agents.Seat.new(s.pace, s.clock) })
+    let ended = agents.lost_line(saved.asked)
+    if ended is .Some(line) { s.ts.seed(made, line) }
+    let seat = agents.Seat.new(s.pace, s.clock)
+    seat.question = agents.Question.after(saved.asked, s.clock.at)
+    s.all.push(Shell { n: made, owed: Owed { since: .Some((s.clock.ns, s.clock.ns)) }, block: m.block, run: m.run, generation: m.generation, size, folder, branch_is: .Wanted, leaves: Leaves.of(saved, secret), rings: ended is .Some(_), seat })
 }
 
 pub fn Shells.resize(mut s: Shells, i: u64, size: wire.Size) needs { Shelled } {
@@ -280,6 +286,7 @@ pub fn Shells.hear_one(mut s: Shells, i: u64, what: terminal.What) needs { Shell
             if proc is .Some(one) { s.begun.push(one.clone()) }
             s.says.push(.Started(creator.Started { generation, block, run, proc }))
             s.status(i)
+            if std.mem.take(mut s.all[i].rings) { s.event(i, BELL, BELL, "") }
         },
         .NotStarted { stage, errno, why } => {
             s.all[i].is_over = true
