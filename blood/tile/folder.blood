@@ -6,7 +6,7 @@ namespace tile
 pub const LEAVES_NS: u64 = 5_000_000_000
 priv const LOOKS_MS: i64 = 50
 /// The file in the folder of a block that has what its program complains of.
-priv const LOG: str = "log"
+pub const LOG: str = "log"
 /// More than this is not kept of it. The folder is in memory on Linux, and the server needs room there too.
 priv const MOST_LOG: u64 = 1024 * 1024
 

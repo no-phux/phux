@@ -74,7 +74,8 @@ priv fn call(v: std.json.Value) -> Call fails { wire.Fault } {
 
 priv fn start(v: std.json.Value) -> Start fails { wire.Fault } {
     let size: Option<Size> = if v.get_view("size") is .Some(s) { if s.is_null() { .None } else { .Some(size(s)?) } } else { .None }
-    Start { alias: may(v, "alias")?, flavor: must(v, "flavor")?, options: opaque(part(v, "options")?)?, saved: may_opaque(v, "saved")?, size }
+    let directory: Option<str> = if v.get_view("hints") is .Some(h) { if h.is_null() { .None } else { may(h, "directory")? } } else { .None }
+    Start { directory, ssh_keys: may(v, "ssh_keys")?, alias: may(v, "alias")?, flavor: must(v, "flavor")?, options: opaque(part(v, "options")?)?, saved: may_opaque(v, "saved")?, size }
 }
 
 priv fn input(v: std.json.Value) -> Input fails { wire.Fault } { Input { bytes: bytes(v, "body")?, operation: may(v, "operation")?, quiet_ms: may(v, "quiet_ms")? } }
