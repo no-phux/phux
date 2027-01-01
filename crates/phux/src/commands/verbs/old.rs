@@ -138,14 +138,14 @@ pub(super) fn there(computer: Option<&str>) -> Refusal {
 }
 
 /// Nobody listens on a socket.
-pub(super) fn is_nobody(why: &std::io::Error) -> bool {
+pub(crate) fn is_nobody(why: &std::io::Error) -> bool {
     use std::io::ErrorKind::{ConnectionRefused, NotFound};
     matches!(why.kind(), NotFound | ConnectionRefused)
 }
 
 /// No 2.0 server answers on `socket`. Who had a 1.x one is told where their
 /// programs are.
-pub(super) fn none_answers(socket: &Path) -> Refusal {
+pub(crate) fn none_answers(socket: &Path) -> Refusal {
     let ensure = typed_at(socket, "server --ensure");
     let starts = format!("`{ensure}` starts a 2.0 server");
     let (message, remedy) = match Old::beside(socket) {

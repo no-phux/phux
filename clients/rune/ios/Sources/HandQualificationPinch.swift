@@ -7,23 +7,33 @@ extension HandSurface {
     func pinchStep(_ probe: QualificationProbe) async throws {
         func columns(_ what: String) async throws -> Int {
             let tag = String(UUID().uuidString.prefix(4)).uppercased()
-            // The shell waits, or zsh, which hears of a new size late, puts a % of its own below the answer.
-            keyboard.qualify("PS1=; echo \(tag)X$(tput cols); read x")
+            // The shell waits, or zsh, which hears of a new size late, puts a % of its own below the answer. The empty
+            // line is for a shell that took the new size while this was typed: the answer stood behind the question.
+            keyboard.qualify("PS1=; echo; echo \(tag)X$(tput cols); read x")
             let line = try await until("the columns \(what)") { try await self.wordAboveCaret() } is: {
                 $0.hasPrefix(tag + "X") && Int($0.dropFirst(5)) != nil
             }
             keyboard.qualify("")
             return Int(line.dropFirst(5)) ?? 0
         }
+        // The new size goes to the computer and from there to the shell, so the first answer can still be the old one.
+        func columns(_ what: String, other than: Int) async throws -> Int {
+            for _ in 0..<4 {
+                let now = try await columns(what)
+                if now != than { return now }
+                try await Task.sleep(for: .seconds(1))
+            }
+            return than
+        }
         try probe.checkpoint("pinch: the columns before")
         let before = try await columns("before two fingers")
         try probe.checkpoint("pinch: two fingers apart, moved down")
         guard await twoFingers(to: 1.5, down: 60) else { throw NativeFailure.message("Two fingers over a terminal did nothing") }
-        let larger = try await columns("after two fingers went apart")
+        let larger = try await columns("after two fingers went apart", other: before)
         guard larger < before else { throw NativeFailure.message("Two fingers apart left \(larger) columns of \(before)") }
         try probe.checkpoint("pinch: two fingers together")
         _ = await twoFingers(to: CGFloat(larger) / CGFloat(before), down: 0)
-        let after = try await columns("after two fingers came together")
+        let after = try await columns("after two fingers came together", other: larger)
         guard after > larger else { throw NativeFailure.message("Two fingers together left \(after) columns of \(larger)") }
     }
 

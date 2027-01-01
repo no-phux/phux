@@ -4,12 +4,14 @@
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use phux_client::attach::AttachError;
 use phux_client::blocks::Runs;
 use phux_config::socket::default_socket_path;
 
 use super::{LiveUpgrade, UpgradeAck, request_with_retry};
 use crate::commands::report_no_server;
 use crate::commands::update::handoff::{Handoff, LEFT_IN_ONE};
+use crate::commands::verbs::old;
 
 /// `phux upgrade` — ask the running server to graceful-upgrade itself in place.
 ///
@@ -65,6 +67,9 @@ pub(crate) fn run_upgrade(socket: Option<PathBuf>, all: bool, json: bool) -> Exi
         Ok(UpgradeAck::Unexpected(message)) => {
             error!("{message}");
             ExitCode::from(2)
+        }
+        Err(AttachError::Io(why)) if old::is_nobody(&why) => {
+            old::none_answers(&socket_path).emit(json)
         }
         Err(err) => report_no_server(&err, &socket_path, "upgrade"),
     }

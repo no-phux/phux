@@ -35,6 +35,12 @@ fn a_1x_server_is_left_alone_and_named() -> Tested {
     assert_eq!(said.code, Some(1), "{said:?}");
     assert!(said.err.contains("1 pane in 1 session"), "{said:?}");
     assert!(said.err.contains(&format!("phux --socket {old} ls")));
+    let upgrade = here.phux(&["upgrade"])?;
+    assert_eq!(upgrade.code, Some(1), "{upgrade:?}");
+    assert!(
+        upgrade.err.contains("a phux 1.x server still runs here"),
+        "{upgrade:?}"
+    );
     let said = here.phux(&["update", "--after"])?;
     assert!(said.out.contains("1 pane in 1 session"), "{said:?}");
     assert!(said.out.contains(&format!("phux --socket {old} attach")));

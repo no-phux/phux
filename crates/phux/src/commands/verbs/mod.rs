@@ -44,7 +44,7 @@ mod migrate;
 mod mission;
 mod named;
 mod notices;
-mod old;
+pub(crate) mod old;
 mod open;
 mod open_url;
 mod opener;

@@ -29,8 +29,7 @@ pub const SERVES_ANY_NAME: &str = "upgrade-any-socket-name";
 pub const TAKES_STORE_LOCK: &str = "upgrade-store-lock-taken-over";
 
 /// Said by a build without a 1.x server of what a 1.x one wrote. That server
-/// goes on with its own program, and whoever updated hears no more of it than
-/// that.
+/// goes on with its own program.
 pub const NO_LINE_ONE: &str = "this build has no phux 1.x server";
 
 /// Whether this image could rebuild its records from `file`, read from its
@@ -51,8 +50,11 @@ pub fn preflight(mut file: File, engine: &dyn TerminalEngineFactory) -> Result<(
     if bytes == TWO || bytes == TWO_WITH_COPIES {
         return two(file, engine);
     }
+    // The phux 1.x that updates prints this as why its server refused, and it is all that its person
+    // hears of 2.0.
     Err(format!(
-        "{NO_LINE_ONE}. Nothing was changed: the server and everything in it go on"
+        "{NO_LINE_ONE}. This is no fault: phux 2.0 has a server of its own. Open a new terminal and \
+         type `phux`: your sessions come along. Your 1.x server and everything in it go on"
     ))
 }
 
