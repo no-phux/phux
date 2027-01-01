@@ -397,6 +397,7 @@ fn run(asked: Asked, (words, hands): (OwnedFd, OwnedFd)) -> Result<Ended, String
     tokio::task::LocalSet::new()
         .block_on(&runtime, async {
             outlives(&[SignalKind::interrupt(), SignalKind::hangup()])?;
+            tokio::task::spawn_local(crate::telemetry::run_log_rotation_task());
             reaps()?;
             let sockets = (stream(words)?, stream(hands)?);
             Ok(serve(sockets, BUILD, listening, &seen, comes_first, around).await)
