@@ -6,7 +6,9 @@
 //! is refused (it would end the host), and `debug` keeps only `getinfo`
 //! and `traceback`, which plugins use to find their own files.
 
+use std::ffi::OsStr;
 use std::fmt::Write as _;
+use std::os::unix::ffi::OsStrExt as _;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
@@ -25,7 +27,7 @@ pub(crate) fn install(lua: &Lua, caps: &Rc<Capabilities>) -> mlua::Result<()> {
     install_os(lua, &globals.get("os")?, caps)?;
     install_loaders(lua, &globals, caps)?;
     install_package(lua, &globals.get("package")?, caps)?;
-    trim_debug(&globals.get("debug")?)?;
+    trim_debug(lua, &globals.get("debug")?)?;
     Ok(())
 }
 
@@ -55,18 +57,24 @@ where
     )
 }
 
-/// The path argument at `index`, when it is a string.
-fn path_arg(args: &MultiValue, index: usize) -> Option<PathBuf> {
-    match args.get(index) {
-        Some(LuaValue::String(s)) => Some(PathBuf::from(s.to_string_lossy())),
-        _ => None,
+/// The path argument at `index`, byte for byte, when it is a string or a
+/// number, which Lua takes as one.
+fn path_arg(lua: &Lua, args: &MultiValue, index: usize) -> Option<PathBuf> {
+    let value = args.get(index)?;
+    if !matches!(
+        value,
+        LuaValue::String(_) | LuaValue::Integer(_) | LuaValue::Number(_)
+    ) {
+        return None;
     }
+    let text = lua.coerce_string(value.clone()).ok()??;
+    Some(PathBuf::from(OsStr::from_bytes(&text.as_bytes())))
 }
 
 fn install_io(lua: &Lua, io: &Table, caps: &Rc<Capabilities>) -> mlua::Result<()> {
     let c = Rc::clone(caps);
     wrap(lua, io, "open", move |lua, open, args| {
-        let Some(path) = path_arg(&args, 0) else {
+        let Some(path) = path_arg(lua, &args, 0) else {
             return open.call(args);
         };
         let mode = match args.get(1) {
@@ -85,8 +93,8 @@ fn install_io(lua: &Lua, io: &Table, caps: &Rc<Capabilities>) -> mlua::Result<()
     })?;
     for (name, write) in [("lines", false), ("input", false), ("output", true)] {
         let c = Rc::clone(caps);
-        wrap(lua, io, name, move |_, original, args| {
-            if let Some(path) = path_arg(&args, 0) {
+        wrap(lua, io, name, move |lua, original, args| {
+            if let Some(path) = path_arg(lua, &args, 0) {
                 let checked = if write {
                     c.check_write(&path)
                 } else {
@@ -103,7 +111,7 @@ fn install_io(lua: &Lua, io: &Table, caps: &Rc<Capabilities>) -> mlua::Result<()
 fn install_os(lua: &Lua, os: &Table, caps: &Rc<Capabilities>) -> mlua::Result<()> {
     let c = Rc::clone(caps);
     wrap(lua, os, "remove", move |lua, remove, args| {
-        if let Some(path) = path_arg(&args, 0)
+        if let Some(path) = path_arg(lua, &args, 0)
             && let Err(e) = c.check_write(&path)
         {
             return fail(lua, &e);
@@ -113,7 +121,7 @@ fn install_os(lua: &Lua, os: &Table, caps: &Rc<Capabilities>) -> mlua::Result<()
     let c = Rc::clone(caps);
     wrap(lua, os, "rename", move |lua, rename, args| {
         for index in [0, 1] {
-            if let Some(path) = path_arg(&args, index)
+            if let Some(path) = path_arg(lua, &args, index)
                 && let Err(e) = c.check_write(&path)
             {
                 return fail(lua, &e);
@@ -122,9 +130,9 @@ fn install_os(lua: &Lua, os: &Table, caps: &Rc<Capabilities>) -> mlua::Result<()
         rename.call(args)
     })?;
     let c = Rc::clone(caps);
-    wrap(lua, os, "tmpname", move |_, tmpname, args| {
+    wrap(lua, os, "tmpname", move |lua, tmpname, args| {
         let out: MultiValue = tmpname.call(args)?;
-        if let Some(path) = path_arg(&out, 0)
+        if let Some(path) = path_arg(lua, &out, 0)
             && let Err(e) = c.check_write(&path)
         {
             // Lua 5.1 creates the file to reserve the name.
@@ -294,7 +302,7 @@ fn install_package(lua: &Lua, package: &Table, caps: &Rc<Capabilities>) -> mlua:
 
 /// Keeps `debug.getinfo` and `debug.traceback`; the rest reach other
 /// functions' upvalues, the registry, and the hook.
-fn trim_debug(debug: &Table) -> mlua::Result<()> {
+fn trim_debug(lua: &Lua, debug: &Table) -> mlua::Result<()> {
     let names: Vec<String> = debug
         .pairs::<String, LuaValue>()
         .filter_map(Result::ok)
@@ -304,5 +312,22 @@ fn trim_debug(debug: &Table) -> mlua::Result<()> {
     for name in names {
         debug.set(name, LuaValue::Nil)?;
     }
-    Ok(())
+    let getinfo: Function = lua.load(GETINFO).set_name("=rex").eval()?;
+    debug.set("getinfo", getinfo)
 }
+
+/// `debug.getinfo` without the function itself: what is on the stack may be
+/// one that Lua gets only with a check around it. It is a call more than the
+/// one it stands for, so a level counts from there.
+const GETINFO: &str = r#"
+local getinfo, running = debug.getinfo, coroutine.running
+local type, tostring, tonumber, gsub = type, tostring, tonumber, string.gsub
+return function(a, b, c)
+  local thread, at, what = nil, a, b
+  if type(a) == "thread" then thread, at, what = a, b, c end
+  if thread == running() then thread = nil end
+  what = gsub(what == nil and "nSlu" or tostring(what), "[f>]", "")
+  if thread then return getinfo(thread, at, what) end
+  local found = getinfo(tonumber(at) and tonumber(at) + 1 or at, what)
+  return found
+end"#;
