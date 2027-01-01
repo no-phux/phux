@@ -73,10 +73,14 @@ impl Ways<'_> {
 
     /// The program that said itself how to start it again. It is tried once.
     fn program(&self, launch: &TerminalLaunch, saved: &Saved) -> Option<TerminalLaunch> {
-        let record = saved.program.as_deref()?;
+        // A terminal that was converted has it in its launch.
+        let record = saved.program.as_deref();
+        let record = record.or(launch.program_resume.as_deref())?;
         let uid = rustix::process::geteuid();
         let was_tried = |tried: &ProgramResume| {
-            (tried.pid, tried.started, tried.time) == (record.pid, record.started, record.time)
+            tried.tried
+                && (tried.pid, tried.started, tried.time)
+                    == (record.pid, record.started, record.time)
         };
         let may = self.restore.program_resume
             && !uid.is_root()

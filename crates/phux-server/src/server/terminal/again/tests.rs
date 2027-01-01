@@ -8,7 +8,7 @@ use phux_protocol::v2::terminal::Conversation;
 use tempfile::TempDir;
 
 use super::{Saved, Ways, folder, is_shell, then_shell};
-use crate::server::terminal::as_made;
+use crate::server::terminal::{as_made, has_run};
 
 const AGENT: &str = r#"schema_version = 1
 id = "acme"
@@ -237,6 +237,41 @@ fn a_program_that_is_listed_is_tried_once_and_leaves_the_shell() -> std::io::Res
     Ok(())
 }
 
+/// 1.x had it in the launch, and it is tried like any other.
+#[test]
+fn a_program_that_told_1x_how_is_tried_once() -> std::io::Result<()> {
+    if rustix::process::geteuid().is_root() {
+        return Ok(());
+    }
+    let root = tempfile::tempdir()?;
+    let restore = RestoreCfg {
+        program_resume: true,
+        trust: vec![RestoreTrust {
+            command: "ed".to_owned(),
+        }],
+        ..RestoreCfg::default()
+    };
+    let came = TerminalLaunch {
+        program_resume: Some(Box::new(record())),
+        ..runs(&[])
+    };
+    let (go, asks) = next(&root, &restore, &came, &Saved::default());
+    assert!(!asks);
+    assert_eq!(go.argv, ["ed", "x"]);
+    let (after, _) = next(&root, &restore, &go, &Saved::default());
+    assert_eq!(after.argv, came.argv, "once");
+
+    // What said it since is what counts.
+    let since = ProgramResume {
+        argv: vec!["ed".to_owned(), "y".to_owned()],
+        pid: 10,
+        ..record()
+    };
+    let (go, _) = next(&root, &restore, &came, &says(since));
+    assert_eq!(go.argv, ["ed", "y"]);
+    Ok(())
+}
+
 /// One that was converted has in its options what its last run left.
 #[test]
 fn as_it_was_made_it_has_nothing_of_a_run() -> Result<(), Box<dyn std::error::Error>> {
@@ -254,11 +289,27 @@ fn as_it_was_made_it_has_nothing_of_a_run() -> Result<(), Box<dyn std::error::Er
             app: "ed".to_owned(),
             token: "x".to_owned(),
         }),
+        program_resume: Some(Box::new(record())),
         ..made.clone()
     };
     assert_eq!(folder(&left, &Saved::default()), Some("/usr".into()));
     let clean = as_made(options(&left)?);
     assert_eq!(clean, options(&made)?);
+    let ran = options(&TerminalLaunch {
+        program_resume: None,
+        ..left.clone()
+    })?;
+    assert_eq!(has_run(options(&left)?), ran);
+    assert_eq!(has_run(ran.clone()), ran);
+    let tried = options(&TerminalLaunch {
+        program_resume: Some(Box::new(ProgramResume {
+            tried: true,
+            ..record()
+        })),
+        ..made
+    })?;
+    assert_eq!(has_run(tried.clone()), tried);
+    assert_eq!(as_made(tried.clone()), tried);
     // One without either, and that of something else, stay to the byte.
     assert_eq!(as_made(clean.clone()), clean);
     let other = Opaque {
