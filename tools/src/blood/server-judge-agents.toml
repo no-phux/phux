@@ -2,6 +2,9 @@
 # hooks, the tools of an agent, and who a program is taken for.
 
 judges = [
+  "plugins::lua_scripts::a_script_that_fails_at_load_backs_off_and_one_that_stops_stays_stopped",
+  "plugins::lua_scripts::the_example_event_script_runs_restarts_after_a_crash_and_shows_in_inspect",
+  "plugins::package_health::real_private_hello_observes_runtime_retries_not_another_clients_native_activity",
   "server::again::a_program_is_started_and_ended_once",
   "server::again::a_prompt_that_waited_is_no_command_for_the_shell",
   "server::again::a_question_stays_and_a_note_is_told_once",
@@ -142,8 +145,16 @@ judges = [
   "server::own_pane::the_hooks_of_claude_tell_a_2_0_server_what_it_does",
   "server::own_pane::what_a_creator_starts_is_not_the_person",
   "server::plugins::a_hook_hears_what_it_did_on_1x",
+  "server::plugins::a_hook_is_no_daemon_from_a_block",
   "server::plugins::a_hook_of_a_server_that_was_started_in_another_phux_is_still_known",
+  "server::plugins::a_new_server_starts_the_plugin_again",
+  "server::plugins::a_plugin_runs_beside_the_server_and_ends_with_it",
+  "server::plugins::a_plugin_that_is_turned_off_ends_at_once",
   "server::plugins::an_agent_that_runs_goes_over_what_its_plugin_declares",
+  "server::plugins::an_event_script_goes_on_with_the_server_that_takes_over",
+  "server::plugins::an_event_script_without_a_grant_calls_no_creator",
+  "server::plugins::doctor_names_a_plugin_that_is_broken",
+  "server::plugins::host_stats_are_a_value_of_the_server_and_outlive_it",
   "server::plugins::what_usage_and_agent_stats_publish_is_a_value_of_the_server",
   "server::run::creator_run_comes_back_with_the_same_block",
   "server::run::creator_run_ends_where_no_server_can_come_back",

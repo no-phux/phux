@@ -23,10 +23,10 @@ test "a yes waits until the creator that has ended is there again, and then it i
     let (owner, guest) = (b.owner(), b.guest([everywhere([.Inventory, .Observe], [.Create])]))
     let id = b.asks_for_document(guest)?
     b.decide(owner, id, true)
-    assert b.h.starts.asked == ["document"] && b.h.m.blocks.len() == 0 && b.waiting().len() == 1
+    assert b.h.starts.tells.any({ t => if t is .Start(name) { name.text() == "sh.phux.document" } else { false } }) && b.h.m.blocks.len() == 0 && b.waiting().len() == 1
     assert b.heard(owner)?.done == 0 && b.reason(guest)? == ""
     b.h.makers[1].generation = .Some(wire.CreatorGeneration { n: 2 })
-    b.h.goes_on_with()
+    b.h.goes_on_with(document_maker()?)
     b.settle()
     assert b.h.m.blocks.len() == 1 && b.waiting().is_empty() && b.heard(guest)?.done == 1 && b.reason(owner)? == ""
     b.decide(owner, id, true)
@@ -53,7 +53,7 @@ test "a no meanwhile counts, and the yes comes too late" {
     b.decide(other, id, false)
     assert b.reason(guest)? == "denied"
     b.h.makers[1].generation = .Some(wire.CreatorGeneration { n: 2 })
-    b.h.goes_on_with()
+    b.h.goes_on_with(document_maker()?)
     b.settle()
     assert b.h.m.blocks.len() == 0 && b.reason(owner)? != ""
 }

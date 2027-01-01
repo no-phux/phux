@@ -20,7 +20,7 @@ pub struct Saved {
     pub conversation: Option<agents.Conversation> = .None,
     /// What the program wants to be started with again (OSC 7577), and the same in the older way.
     @std.Json(omit_empty)
-    pub program: Option<terminal.Program> = .None,
+    pub program: Option<terminal.ProgramRun> = .None,
     @std.Json(omit_empty)
     pub token: Option<terminal.Token> = .None,
 }
@@ -69,7 +69,7 @@ pub fn Leaves.talks(mut l: Leaves, said: agents.Conversation) {
 }
 
 /// The program says how to start it again.
-pub fn Leaves.wants(mut l: Leaves, p: terminal.Program) {
+pub fn Leaves.wants(mut l: Leaves, p: terminal.ProgramRun) {
     if l.now.program is .Some(had) { if had.pid == p.pid && p.time < had.time { return } }
     l.now.program = .Some(p.clone())
     l.gone = .None
@@ -152,13 +152,13 @@ priv fn Shells.is_job(s: Shells, i: u64, pid: i32) -> bool needs { Shelled } {
 }
 
 /// With who that is. Only one that the person's shell started, and who is that person, is trusted.
-priv fn Shells.program_of(s: Shells, i: u64, said: terminal.Wanted) -> terminal.Program needs { Shelled } {
+priv fn Shells.program_of(s: Shells, i: u64, said: terminal.Wanted) -> terminal.ProgramRun needs { Shelled } {
     let pid = if said.pid < 0x8000_0000 { said.pid.to_i32() } else { 0 }
     let (ours, uid, started) = (std.os.current_euid() ?? 0, uid_of(pid), began_at(pid))
     let trusted = pid > 1 && ours != 0 && uid == Option.Some(ours) && started is .Some(_) && s.is_job(i, pid)
     let env: Vec<(str, str)> = []
     if trusted { for name in s.settings.again.env { if var_of(pid, name) is .Some(value) { env.push((name.clone(), value)) } } }
-    terminal.Program {
+    terminal.ProgramRun {
         argv: said.argv.clone(), cwd: either(said.cwd, folder_in_use(pid)), pid: said.pid, started: started ?? 0, uid: uid ?? ours, time: said.time, trusted, env,
     }
 }

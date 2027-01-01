@@ -71,7 +71,7 @@ test("the server in Blood says the version of the workspace, and a release moves
   const said = /^pub const VERSION: str = "([^"]+)" \/\/ x-release-please-version$/m;
   expect(workspace).toBeDefined();
   expect(said.exec(read(SERVER))?.[1]).toBe(workspace);
-  const root = table(table(JSON.parse(read("release-please-config.json"))["packages"])["."]);
+  const root = table(table(table(JSON.parse(read("release-please-config.json")))["packages"])["."]);
   expect(root["extra-files"]).toContainEqual({ type: "generic", path: SERVER });
 });
 

@@ -7,7 +7,7 @@ namespace terminal
 /// How a program is started again, as it said itself, and who it was. It comes from a file that somebody can edit, so
 /// it is looked at again before it is used.
 @derive(Eq, Show, std.Json)
-pub struct Program {
+pub struct ProgramRun {
     pub argv: Vec<str>,
     @std.Json(omit_empty)
     pub cwd: Option<str> = .None,
@@ -53,7 +53,7 @@ pub enum Next {
     Asks,
 }
 
-pub fn Program.is_valid(p: Program) -> bool {
+pub fn ProgramRun.is_valid(p: ProgramRun) -> bool {
     p.pid >= 1 && p.time >= 1 && !p.argv.is_empty() && is_program(p.argv[0]) && !p.argv.any({ one => has_control(one) })
         && (if p.cwd is .Some(dir) { dir.starts_with("/") && !has_control(dir) } else { true })
         && p.env.all({ one => one.0 != "" && !one.0.contains("=") && !has_control(one.0) && !has_control(one.1) })
@@ -67,7 +67,7 @@ priv fn is_word(text: str, most: u64, more: [u8]) -> bool {
 pub fn Token.is_valid(t: Token) -> bool { is_word(t.app, 32, b"_.+-") && is_word(t.token, 256, b"_.+,/=-") && !t.token.starts_with("-") }
 
 /// What is started now for what ran as `launch`, and left `program` and `token`.
-pub fn Settings.next(s: Settings, launch: Launch, program: Option<Program>, token: Option<Token>) -> Next needs { std.sys.Fs, std.os.Libc } {
+pub fn Settings.next(s: Settings, launch: Launch, program: Option<ProgramRun>, token: Option<Token>) -> Next needs { std.sys.Fs, std.os.Libc } {
     // An integration gave it its conversation, and only that can take it up.
     if launch.restore is .Some(_) { return .Asks }
     if program is .Some(said) { if s.goes_on(launch, said) is .Some(next) { return .This(next) } }
@@ -80,7 +80,7 @@ pub fn Settings.next(s: Settings, launch: Launch, program: Option<Program>, toke
 }
 
 /// The program that said it itself. It is tried once.
-priv fn Settings.goes_on(s: Settings, launch: Launch, p: Program) -> Option<Launch> needs { std.sys.Fs, std.os.Libc } {
+priv fn Settings.goes_on(s: Settings, launch: Launch, p: ProgramRun) -> Option<Launch> needs { std.sys.Fs, std.os.Libc } {
     let uid = std.os.current_euid()?
     let was_tried = if launch.program_resume is .Some(had) { had.pid == p.pid && had.started == p.started && had.time == p.time } else { false }
     if !s.again.hears || uid == 0 || p.uid != uid || !p.trusted || was_tried || !p.is_valid() || !s.again.trust.contains(p.argv[0]) { return .None }
@@ -88,7 +88,7 @@ priv fn Settings.goes_on(s: Settings, launch: Launch, p: Program) -> Option<Laun
     if !is_folder(folder) { return .None }
     // Only what the settings still name, whatever was stored.
     let env = p.env.filter { one => s.again.env.contains(one.0) }
-    .Some(Launch { argv: p.argv.clone(), cwd: .Some(folder), env, last_cwd: .None, resume: .None, program_resume: .Some(Program { tried: true, ..p.clone() }), ..launch.clone() })
+    .Some(Launch { argv: p.argv.clone(), cwd: .Some(folder), env, last_cwd: .None, resume: .None, program_resume: .Some(ProgramRun { tried: true, ..p.clone() }), ..launch.clone() })
 }
 
 priv fn Settings.with_token(s: Settings, launch: Launch, t: Token) -> Option<Launch> {
@@ -110,7 +110,7 @@ priv fn Settings.is_shell(s: Settings, argv: Vec<str>) -> bool needs { std.sys.F
 }
 
 /// The program that `launch` starts again, if it does.
-pub fn tried(launch: Launch) -> Option<Program> {
+pub fn tried(launch: Launch) -> Option<ProgramRun> {
     let had = launch.program_resume.clone()?
     if had.tried && had.argv == launch.argv { .Some(had) } else { .None }
 }

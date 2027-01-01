@@ -136,7 +136,16 @@ priv fn typed_of(one: std.json.Value) -> Option<TypedInput> {
 pub fn Host.memory(h: Host, typed: [TypedInput]) -> str {
     let sizes: Vec<str> = []
     h.sizes.each_kept({ block, size => sizes.push("[${text_of(block)},${text_of(size)}]") })
-    "{\"typed\":[${std.text.join([t.text() for t in typed], ",")}],\"sent\":[${std.text.join(h.sent.texts(), ",")}],\"judged\":[${std.text.join(h.answers.texts(), ",")}],\"leases\":[${std.text.join(h.leases.texts(), ",")}],\"sizes\":[${std.text.join(sizes, ",")}]}"
+    "{\"typed\":[${std.text.join([t.text() for t in typed], ",")}],\"sent\":[${std.text.join(h.sent.texts(), ",")}],\"judged\":[${std.text.join(h.answers.texts(), ",")}],\"leases\":[${std.text.join(h.leases.texts(), ",")}],\"sizes\":[${std.text.join(sizes, ",")}],\"makers\":[${std.text.join(["[${text_of(one.0)},${one.1}]" for one in h.goes_along], ",")}]}"
+}
+
+/// The programs that the process before this one started. Nobody starts another one beside them.
+pub fn Host.knows_programs(mut h: Host, memory: std.json.Value) {
+    for one in entries(memory, "makers") {
+        let .List { items } = one else { continue }
+        if items.len() != 2 { continue }
+        h.knows_running(wire.part_from<wire.CreatorName>(items[0].encode()) ?? { continue }, std.num.parse_i32(items[1].encode()) ?? { continue })
+    }
 }
 
 /// Knows it again, before there is a client.
@@ -155,6 +164,6 @@ pub fn Host.knows_again(mut h: Host, memory: std.json.Value) {
 
 pub fn Host.types_again(mut h: Host, typed: [TypedInput]) {
     for one in typed {
-        if !h.tell_input(one.block, one.act, one.format, one.bytes, h.fresh_operation(), .None, .None) { h.notes.push("something that was typed during the upgrade is lost") }
+        if h.tell_input(one.block, one.act, one.format, one.bytes, h.fresh_operation(), .None, .None) is .None { h.notes.push("something that was typed during the upgrade is lost") }
     }
 }

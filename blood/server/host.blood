@@ -97,7 +97,6 @@ pub struct Host {
     pub calls: Calls,
     pub answers: agents.Answers,
     pub approvals: Approvals = Approvals {},
-    pub hooks: Hooks = Hooks {},
     /// Whether what ran begins again after a restart (`[restore] on-start`).
     pub starts_again: bool = true,
     /// What blocks were told of the agents in them.
@@ -117,13 +116,23 @@ pub struct Host {
     pub reads: Vec<(u32, Piece)> = [],
     /// For the log, which the loop writes.
     pub notes: Vec<str> = [],
+    pub ears: Ears,
+    /// The programs that make blocks and stay when this process is another one, with their numbers.
+    pub goes_along: Vec<(wire.CreatorName, i32)> = [],
+    pub rules: Rules = Rules {},
+    /// The shell of the person.
+    pub shell: str = "/bin/sh",
+    /// The settings are to be read again, and the calls that wait for that.
+    pub rereads: bool = false,
+    pub reloads: Vec<u32> = [],
     /// When somebody said that it is ended now and started again right after.
     pub returns: Option<u64> = .None,
 }
 
 pub fn Host.new(move m: state.Model, server: wire.InstanceId, name: str, home: str, seed: [u8; 32], journal: u64) -> Host {
+    let ears = Ears.new(m)
     Host {
-        m, live: edge.Live.new(), server, name: name.clone(), home: home.clone(), at: wire.Stamp { n: 0 }, now: 0, seed,
+        ears, m, live: edge.Live.new(), server, name: name.clone(), home: home.clone(), at: wire.Stamp { n: 0 }, now: 0, seed,
         kept: Kept.new(journal), views: Views.new(), sizes: Sizes.new(), leases: Leases.new(), sent: Sent.new(), calls: Calls.new(), answers: agents.Answers.new(), homes: std.BTreeMap.new(), proofs: std.BTreeMap.new(), declared: std.BTreeMap.new(), places: Places.new(),
     }
 }
@@ -263,10 +272,10 @@ pub fn Client.listens(c: Client) -> bool { c.wants.host || c.wants.every_session
 
 pub fn Host.announce(mut h: Host, news: edge.News) {
     if news.is_none() { return }
+    if h.ears.is_wanted { h.ears.hear_all(news.events(h.m, h.live, edge.Viewer.owner(), .None)) }
     for i in 0..h.clients.len() {
         if h.clients[i].listens() { h.clients[i].tell(news.events(h.m, h.live, h.clients[i].viewer, .None)) }
     }
-    if h.hooks_listen() is .Some(viewer) { h.hooks_hear(news.events(h.m, h.live, viewer, .None)) }
 }
 
 /// So long after `host.returns` an end is one that the next server follows.

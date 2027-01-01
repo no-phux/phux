@@ -8,7 +8,9 @@ Package {
         Dep { name: "words", caps: [] }
         Dep { name: "agents", caps: [] }
         Dep { name: "shipped", caps: [] }
-        Dep { name: "config", caps: [.Fs, .Env] }
+        Dep { name: "config", caps: [.Fs, .Env, .Process] }
+        Dep { name: "plugin", caps: [.Fs, .Env, .Process], allow_ffi: true }
+        Dep { name: "toml", source: .Git { url: "https://github.com/anomalyco/blood.git", rev: "02d7dd3e91e50049a881107c8561d706500a8777", path: "pkg/toml" }, caps: [] }
         Dep { name: "state", caps: [], allow_ffi: true }
         Dep { name: "edge", caps: [], allow_ffi: true }
         Dep { name: "store", caps: [.Fs, .Clock, .Random], allow_ffi: true }

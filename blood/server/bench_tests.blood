@@ -6,7 +6,7 @@ priv const OURS: wire.SessionKey = wire.SessionKey { hi: 2, lo: 1 }
 pub struct Bench { pub h: Host, pub ours: wire.SessionKey = OURS, pub theirs: wire.SessionKey = OURS, pub asked: u64 = 0 }
 
 /// What a client was told.
-pub struct Heard { pub done: u64 = 0, pub fails: Vec<server.Failed> = [], pub results: Vec<str> = [], pub answered: Vec<server.Answered> = [] }
+pub struct Told { pub done: u64 = 0, pub fails: Vec<server.Failed> = [], pub results: Vec<str> = [], pub answered: Vec<server.Answered> = [] }
 
 priv fn shell_flavor() -> wire.FlavorRef fails { wire.Fault } { wire.FlavorRef { creator: wire.CreatorName.new("phux.terminal")?, flavor: wire.FlavorName.new("shell")? } }
 
@@ -121,8 +121,8 @@ pub fn Bench.decide(mut b: Bench, client: u32, id: str, approve: bool) {
 pub fn Bench.waiting(b: Bench) -> Vec<Approval> { b.h.approvals.shown_now() }
 
 /// All that it was told since the last time.
-pub fn Bench.heard(mut b: Bench, client: u32) -> Heard fails { wire.Fault } {
-    let (all, heard, at): (std.bytes.Bytes, Heard, u64) = (std.bytes.Bytes.new(), Heard {}, 0)
+pub fn Bench.heard(mut b: Bench, client: u32) -> Told fails { wire.Fault } {
+    let (all, heard, at): (std.bytes.Bytes, Told, u64) = (std.bytes.Bytes.new(), Told {}, 0)
     while true {
         let was = all.len()
         b.h.take_out(client, mut all, 0)

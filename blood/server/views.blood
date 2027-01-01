@@ -275,6 +275,18 @@ pub fn Host.draw(mut h: Host, at: At) {
     if told { h.timer(DRAWS_NS, .Drawn { at, asked }) } else { h.end_view(at, .CreatorAway, .None) }
 }
 
+/// The creators that are to draw the picture with this number.
+pub fn Host.draws_for(h: Host, asked: u64) -> Vec<u64> {
+    let out: Vec<u64> = []
+    h.views.all.for_each { _, v =>
+        let .Waits(held) = v.goes else { return }
+        if held.asked != asked { return }
+        let .Some(row) = h.m.blocks.get_view(v.block) else { return }
+        if h.maker_of(row) is .Some(i) { out.push(h.makers[i].id) }
+    }
+    out
+}
+
 /// A picture that was asked for can't be had, or the creator took too long.
 pub fn Host.not_drawn(mut h: Host, at: At, asked: u64, why: str) {
     let .Some(v) = h.views.all.get_cloned(at) else { return }

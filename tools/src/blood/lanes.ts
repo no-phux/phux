@@ -28,7 +28,7 @@ const ENGINE = [
 const CALLS = ["crates/phux-vt/**", "Cargo.lock", "rust-toolchain.toml", ".cargo/**"];
 const CLIENT = [
   ".github/workflows/blood-client.yml",
-  "blood/{agents,client,config,web,dev,edge,model,server,shipped,state,store,terminal,wire,words}/**",
+  "blood/{agents,cli,client,config,web,dev,edge,model,plugin,server,shipped,state,store,terminal,wire,words}/**",
   "blood/workspace.blood",
   ".config/sqlite.json",
   "crates/phux-wire-fixtures/tests/v2/*.txt",

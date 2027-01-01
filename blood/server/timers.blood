@@ -64,7 +64,7 @@ pub fn Host.step(mut h: Host) {
             .Drawn { at, asked } => h.not_drawn(at, asked, "it was not drawn"),
             .Early { at, asked } => h.waited(at, asked),
             .Lease { block, number } => h.lease_is_over(block, number),
-            .Sent(operation) => h.input_became(operation, .Unknown, .None),
+            .Sent(operation) => h.input_became(operation, .None, .Unknown, .None),
             .Answer(operation) => h.answer_is_late(operation),
             .Approval(id) => h.approval_expired(id),
             .Listens(number) => h.answer_listeners(.Some(number)),

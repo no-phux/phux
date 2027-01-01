@@ -143,7 +143,7 @@ pub fn Host.given_to(mut h: Host, caller: state.Caller, rights: state.Rights, as
 /// Changes the records, all of it or nothing. Who asked hears of it once the store has it.
 pub fn Host.change_as(mut h: Host, operation: wire.OperationId, caller: state.Caller, rights: state.Rights, ask: state.Ask, move beside: Beside, then: Then) fails { state.Refusal } {
     let given = h.given_to(caller, rights, ask, beside.filled)
-    given.runs = beside.runs.clone()
+    given.runs = beside.runs
     let was = h.m.clone()
     let done = h.m.apply(operation, ask, move given, caller)?
     let pending = Pending { number: 0, done, ask: ask.clone(), was, then: then.clone(), at: h.at }
@@ -218,12 +218,12 @@ pub fn Host.say_applied(mut h: Host, client: u32, request_id: u32, done: state.D
 
 pub fn Host.tell(mut h: Host, commit: edge.Commit) {
     let followed = h.live.follow(commit)
+    if h.ears.is_wanted { h.ears.hear_all(commit.events(h.live, followed, edge.Viewer.owner())) }
     // Blocks that were granted by themselves may be in another session now.
     for i in 0..h.clients.len() { h.clients[i].viewer.rights.follow(h.m) }
     for i in 0..h.clients.len() {
         if h.clients[i].listens() { h.clients[i].tell(commit.events(h.live, followed, h.clients[i].viewer)) }
     }
-    if h.hooks_listen() is .Some(viewer) { h.hooks_hear(commit.events(h.live, followed, viewer)) }
 }
 
 pub fn Host.acts_on(mut h: Host, what: state.Happened, ask: state.Ask) {

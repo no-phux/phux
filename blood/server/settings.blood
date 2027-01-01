@@ -1,0 +1,133 @@
+/// What the server takes from the person's settings. They are read when it starts, and again when somebody asks.
+namespace phuxd
+
+pub struct Rules {
+    /// The file.
+    pub path: str = "",
+    /// As it was when this process started, for what counts from then on only.
+    priv boot: config.Config = config.Config {},
+    pub now: config.Config = config.Config {},
+}
+
+/// What was read again: the whole of it, and what to say about it.
+pub struct Reread { pub config: config.Config, pub said: config.Reread }
+
+@derive(std.Json)
+priv struct Reloaded { changed: Vec<str>, waiting: Vec<str> }
+
+/// Why nothing starts then.
+pub const BROKEN: str = "cannot start: "
+
+/// With settings that can't be read nothing starts, as what they forbid would be allowed. What runs already goes on.
+pub fn Rules.first(goes_on: bool, mut notes: Vec<str>) -> Rules needs { std.sys.Fs, std.sys.Env } fails { Refused } {
+    let path = config.config_path()
+    let now = match try read_rules(path) {
+        .Ok(now) => now,
+        .Err(no) => {
+            if !goes_on { fail refused("$BROKEN${no.why}") }
+            notes.push("the settings are left out: ${no.why}")
+            (config.load_text("", path, config.Limits {}) ?? { fail no }).config
+        },
+    }
+    Rules { path, boot: now.clone(), now }
+}
+
+priv fn read_rules(path: str) -> config.Config needs { std.sys.Fs } fails { Refused } {
+    (config.load_file(path, config.Limits {}) catch { no => fail refused(no.text()) }).config
+}
+
+/// For a thread that may wait for the disk.
+pub fn Rules.again(r: Rules) -> Reread needs { std.sys.Fs } fails { Refused } {
+    let next = read_rules(r.path)?
+    Reread { said: config.reread(r.boot, r.now, next), config: next }
+}
+
+/// What these settings are about counts from now on. While they are wrong nothing changes.
+pub fn Host.took_rules(mut h: Host, read: Result<Reread, Refused>) {
+    let calls = std.mem.take(mut h.reloads)
+    match read {
+        .Err(no) => {
+            h.starts.tells.push(.Unread(no.why.clone()))
+            if calls.is_empty() { h.notes.push("the settings stay as they were: ${no.why}") }
+            for number in calls { h.answered(number, .Err(failed_as(.Refused, no.why))) }
+        },
+        .Ok(new) => {
+            h.rules.now = new.config.clone()
+            h.follows_rules()
+            h.starts.tells.push(.Follow(new.config.clone()))
+            let said = std.json.encode(Reloaded { changed: new.said.changed.clone(), waiting: new.said.waiting.clone() })
+            for number in calls { h.answered(number, .Ok(json_of(said))) }
+            h.say_changed(.Host, RELOADED, .Some(h.at.n))
+        },
+    }
+}
+
+/// What the host itself takes from them.
+pub fn Host.follows_rules(mut h: Host) {
+    let d = h.rules.now.defaults
+    h.starts_again = h.rules.now.restore.on_start
+    h.approvals.patience = Patience { waits_ms: d.approval_ttl_secs.to_u64() * 1000, of_one: d.approval_max_pending.to_u64(), of_all: d.approval_max_pending_total.to_u64() }
+}
+
+/// The clients of the owner hear by this value that they have to read their settings again too.
+priv const RELOADED: str = "phux.config.reload/v1"
+
+/// `host.reload`. Who asks while they are read already hears the same.
+pub fn Host.reload(mut h: Host, i: u64, ask: Use) fails { edge.No } {
+    h.reloads.push(h.waits_for(i, ask, h.method_of(ask.to, ask.method)?))
+    h.rereads = true
+}
+
+// ---- The first session ----
+
+/// The one for whoever names none, if the settings have one for that.
+pub fn Rules.always(r: Rules) -> Option<str> {
+    let name = config.sayable(r.now.defaults.attach_session?)
+    if name.trim().is_empty() { .None } else { .Some(name) }
+}
+
+/// Who does not see everything hears of it only when they see that session.
+pub fn Host.always_for(h: Host, i: u64) -> Option<str> {
+    let name = h.rules.always()?
+    let viewer = h.clients[i].viewer
+    if viewer.sees_all() || h.live.meant(h.m, name, viewer, std.BTreeMap.new()) is .Some(_) { .Some(name) } else { .None }
+}
+
+priv const USUAL_NAME: str = "default"
+
+/// The name of a session that nobody named. The same request gets the same one each time it is sent.
+pub fn Rules.name_for(r: Rules, folder: str, chance: u64) -> str {
+    let name = r.always() ?? config.session_name(r.now.defaults.session_name_template, folder, [], chance)
+    if state.means_something_else(name) { USUAL_NAME } else { name }
+}
+
+/// A session that was asked for without a name gets one, and the shell in it runs what the settings say.
+pub fn Host.choose(h: Host, mut asked: edge.Asked, operation: wire.OperationId) {
+    let .SessionEnsure(op) = asked.op else { return }
+    if !op.name.is_empty() { return }
+    let folder = h.home.clone()
+    if asked.options.len() == 1 { if folder_in(asked.options[0]) is .Some(dir) { folder = dir } }
+    asked.op = .SessionEnsure(wire.OpSessionEnsure { name: h.rules.name_for(folder, operation.lo), ..op.clone() })
+    let text = h.rules.now.defaults.spawn_on_attach.clone() ?? { return }
+    if runs_instead(asked, [h.shell.clone(), "-c", text.clone()]) is .Some(now) { asked = now }
+}
+
+/// The same request with a program in the place of the one new shell that it asks for.
+priv fn runs_instead(asked: edge.Asked, argv: Vec<str>) -> Option<edge.Asked> {
+    let .SessionEnsure(op) = asked.op else { return .None }
+    if op.tabs.len() != 1 || asked.options.len() != 1 || asked.options[0].format != terminal.OPTIONS { return .None }
+    let .Leaf(stack) = op.tabs[0].layout else { return .None }
+    if stack.blocks.len() != 1 { return .None }
+    let (block, made_by) = (stack.blocks[0].clone(), stack.blocks[0].made_by.clone())
+    if made_by.creator.text() != terminal.NAME || made_by.flavor.text() != terminal.SHELL { return .None }
+    let bytes = std.bytes.of_str(terminal.runs_instead(asked.options[0].bytes, argv)?)
+    made_by.flavor = wire.FlavorName.new(terminal.COMMAND) ?? { return .None }
+    let block = wire.NewBlock { made_by, options_digest: wire.Digest { bytes: std.crypto.sha256(bytes) }, ..block }
+    let tab = wire.NewTab { layout: .Leaf(wire.NewStack { blocks: [block], ..stack.clone() }), ..op.tabs[0].clone() }
+    .Some(edge.Asked { op: .SessionEnsure(wire.OpSessionEnsure { tabs: [tab], ..op.clone() }), options: [wire.Opaque { format: terminal.OPTIONS, bytes }] })
+}
+
+/// What whoever starts programs beside this server has to know of it.
+pub fn Host.around(h: Host, s: terminal.Settings) -> Around needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    Around { server: h.server, socket: s.socket.clone(), store: place.store(s.socket), profile: place.state_dir(), config: h.rules.path.clone(), phux: h.phux.clone(), env: without_ours(s.env) }
+}

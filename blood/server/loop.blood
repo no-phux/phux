@@ -36,7 +36,7 @@ priv const DOOR_AGAIN_NS: u64 = 100000000
 /// The door stays shut until somebody opens it.
 pub const NEVER: u64 = 0xffff_ffff_ffff_ffff
 
-bundle Io = { std.os.Libc, std.sys.Poll, std.sys.Signals, std.sys.Clock, std.sys.Stdio, std.sys.Fs, std.sys.Process, std.sys.ProcSys, std.sys.Env, terminal.Runs, store.Io, std.tasks.Tasks, Bsd }
+bundle Io = { std.os.Libc, std.sys.Poll, std.sys.Signals, std.sys.Clock, std.sys.Stdio, std.sys.Fs, std.sys.Process, std.sys.ProcSys, std.sys.Env, terminal.Runs, store.Io, std.tasks.Tasks, Bsd, plugin.Carried }
 
 priv linear struct Loop {
     poll: std.sys.Poller,
@@ -56,6 +56,8 @@ priv linear struct Loop {
     upgrade: Option<Upgrade>,
     /// The open lock of the store.
     lock: i32,
+    /// Nothing runs beside the server any more that the next one starts again.
+    rests: bool = false,
     /// Where it is found, as the programs in its blocks hear it.
     socket: str,
 }
@@ -85,35 +87,46 @@ pub fn serve(mut host: Host, move kept: store.Store, move settings: terminal.Set
         .Ok(w) => w,
         .Err(why) => { kept.close(); std.sys.Poll.close(mut poll) ?? {}; std.os.close_quiet(move door); fail why },
     }
+    let beside = match try Aside.new(waker) {
+        .Ok(b) => b,
+        .Err(why) => { waker.release(); kept.close(); std.sys.Poll.close(mut poll) ?? {}; std.os.close_quiet(move door); fail why },
+    }
     let worker = store.Worker.new(move kept, waker)
     let files = Files.new(waker)
+    let around = host.around(settings)
+    host.starts.tells.push(.Follow(host.rules.now.clone()))
     let socket = settings.socket.clone()
     let book = book_from(settings.env, mut host.notes)
     let shells = Shells.new(Whose.Maker(0).token().raw, move settings, agents.Now { at: host.at, ns: std.sys.Clock.now() }, move book)
     let l = Loop { poll, door, conns: [], next: 1, shut_until: .None, alone_since: .Some(std.sys.Clock.now()), ends: .None, shells, sessions, outside: Outside.new(edge), upgrade: .None, lock, socket }
+    // What it puts off is counted from now.
+    host.now = std.sys.Clock.now()
     host.after_restart(l.take_up(move runs, mut host))
     let end: Result<(), std.sys.IoError> = .Ok(())
     scope {
         let keeps = fork { worker.keep() }
         let copies = fork { worker.make_copies() }
         let reads = fork { files.keep() }
+        let keeps_beside = fork { provide { std.sys.Env.Snapshot } { beside.keep(around) } }
         worker.give(0, .CopyEachDay, host.at)
-        end = try l.rounds(mut host, worker, files, signals, alone_ns)
-        host.hooks.end()
+        end = try l.rounds(mut host, worker, files, beside, signals, alone_ns)
         worker.finish()
         files.finish()
+        beside.tell(.Stop)
         keeps.join()
         copies.join()
         reads.join()
+        keeps_beside.join()
     }
     l.close()
     worker.release()
     files.release()
+    beside.release()
     waker.release()
     end?
 }
 
-priv fn Loop.rounds(mut l: Loop, mut host: Host, worker: store.Worker, files: Files, signals: std.sys.SignalWatcher, alone_ns: Option<u64>) needs { Io } fails { std.sys.IoError } {
+priv fn Loop.rounds(mut l: Loop, mut host: Host, worker: store.Worker, files: Files, beside: Aside, signals: std.sys.SignalWatcher, alone_ns: Option<u64>) needs { Io } fails { std.sys.IoError } {
     let read = std.sys.Interest.of(.Readable)
     // Nobody is let in before what goes on is there again.
     l.shut_until = .Some(if host.has_work() { NEVER } else { 0 })
@@ -127,9 +140,9 @@ priv fn Loop.rounds(mut l: Loop, mut host: Host, worker: store.Worker, files: Fi
         l.carry(mut host, worker, now)?
         for why in std.mem.take(mut host.notes) { std.sys.Stdio.eprintln("phux: warning: server: $why") }
         for one in std.mem.take(mut host.reads) { files.give(.Read(one.0, one.1.clone())) }
-        for does in std.mem.take(mut host.starts.asked) { files.give(.Start { phux: host.phux.clone(), does: does.clone(), socket: l.socket.clone() }) }
-        host.hooks.look(now, mut host.notes)
-        for one in host.hooks.next() { files.give(.Hook(one.clone())) }
+        if std.mem.take(mut host.rereads) { host.starts.tells.push(.Asked); files.give(.Reread(host.rules.clone())) }
+        for one in move std.mem.take(mut host.ears.heard) { beside.tell(.Heard(move one)) }
+        for one in move std.mem.take(mut host.starts.tells) { beside.tell(move one) }
         l.edges(mut host, now)
         l.outside.carries(host, mut l.conns, now)
         l.upgrades(mut host, files, now)
@@ -148,13 +161,28 @@ priv fn Loop.rounds(mut l: Loop, mut host: Host, worker: store.Worker, files: Fi
         host.now = now
         host.at = wall()
         while files.take() is .Some(one) {
-            match one { .Piece(number, said) => host.answered(number, said), .Tried(said) => l.was_tried(mut host, said, now), .Hooked(label, pid) => host.hooks.began(label, pid, now) }
+            match one {
+                .Piece(number, said) => host.answered(number, said),
+                .Tried(said) => l.was_tried(mut host, said, now),
+                .Settings(read) => { host.took_rules(read); l.shells.follows(host.rules); host.shell = l.shells.shell() },
+            }
         }
+        while beside.take() is .Some(one) { l.hears_beside(mut host, one) }
         while worker.take() is .Some(answer) { if answer.0 > 0 { host.stored(answer.0, answer.1) } }
         for e in ready { l.take(e, mut host, signals, now)? }
         // Who is gone says nothing more, whatever it sent already.
         l.edges(mut host, now)
         for i in 0..l.conns.len() { l.conns[i].hear(mut host, now) }
+    }
+}
+
+/// What became of the programs beside the server.
+priv fn Loop.hears_beside(mut l: Loop, mut host: Host, one: Say) {
+    match one {
+        .Offers(all, is_heard) => { host.ears = (move host.ears).wanted(is_heard, host.m, host.live); host.took_offers(all) },
+        .Ended(name, why) => host.program_ended(name, why),
+        .Rests(all) => { l.rests = true; host.goes_along = all.clone() },
+        .Note(text) => host.notes.push(text.clone()),
     }
 }
 
@@ -197,7 +225,7 @@ priv fn Loop.end_at(l: Loop, alone_ns: Option<u64>) -> Option<u64> {
 
 priv fn Loop.take(mut l: Loop, e: std.sys.PollEvent, mut host: Host, signals: std.sys.SignalWatcher, now: u64) needs { Io } fails { std.sys.IoError } {
     match Whose.of(e.token) {
-        .Signal => if told_to_end(signals)? && l.ends is .None { l.part_all(mut host, now)? },
+        .Signal => if told_to_end(signals, mut host)? && l.ends is .None { l.part_all(mut host, now)? },
         .Door => if l.ends is .None { l.let_in(now)? },
         .Conn(id) => if (l.conns.find_index { c => c.id == id }) is .Some(i) {
             if e.readable || e.hangup || e.error { l.conns[i].read(now) }
@@ -208,10 +236,10 @@ priv fn Loop.take(mut l: Loop, e: std.sys.PollEvent, mut host: Host, signals: st
     }
 }
 
-/// A hangup asks for the config to be read again, and there is none yet.
-priv fn told_to_end(signals: std.sys.SignalWatcher) -> bool needs { Io } fails { std.sys.IoError } {
+/// A hangup asks for the settings to be read again.
+priv fn told_to_end(signals: std.sys.SignalWatcher, mut host: Host) -> bool needs { Io } fails { std.sys.IoError } {
     let end = false
-    while std.sys.Signals.try_recv(signals)? is .Some(s) { end = end || !(s is .Hup) }
+    while std.sys.Signals.try_recv(signals)? is .Some(s) { if s is .Hup { host.rereads = true } else { end = true } }
     end
 }
 
@@ -223,6 +251,7 @@ priv fn Loop.part_all(mut l: Loop, mut host: Host, now: u64) needs { Io } fails 
     l.shut_until = .None
     host.parts()
     host.stops_programs()
+    host.starts.tells.push(.Stop)
     l.say_all(mut host, now)
     // Programs stay until what ends with the server has ended.
     for i in 0..l.conns.len() { if l.conns[i].door is .None { l.conns[i].leaves(now) } }
@@ -278,7 +307,6 @@ pub fn Loop.say_all(mut l: Loop, mut host: Host, now: u64) { for i in 0..l.conns
 priv fn Loop.wait(l: Loop, host: Host, now: u64, other: Option<u64>) -> Option<u64> {
     let at = other
     if host.until() is .Some(t) { at = .Some(std.num.min(at ?? t, t)) }
-    if host.hooks.until() is .Some(t) { at = .Some(std.num.min(at ?? t, t)) }
     if l.shells.looks_next() is .Some(t) { at = .Some(std.num.min(at ?? t, t)) }
     if l.shells.ts.until(now) is .Some(t) { at = .Some(std.num.min(at ?? t, t)) }
     if l.outside.until(now) is .Some(t) { at = .Some(std.num.min(at ?? t, t)) }

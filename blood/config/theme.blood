@@ -66,26 +66,15 @@ pub fn theme_file(theme: ThemeCfg, of_plugins: Vec<PluginTheme>) -> Option<str> 
     fail NoTheme { why: "no theme named ${quoted(name)}; `phux theme list` shows what is installed", is_unknown: true }
 }
 
-/// Every color that a theme has to say itself, with the names that older themes have for it. The others come from these.
-priv const COLORS: [(str, str); 8] = [
-    ("background", "bg color0"), ("red", "color1"), ("green", "color2"), ("yellow", "color3"), ("blue", "color4"),
-    ("magenta", "color5 purple"), ("cyan", "color6"), ("foreground", "fg color7"),
-]
-
-/// Whether the file at `path` is a theme that can be drawn.
-pub fn check_theme(path: str) needs { std.sys.Fs } fails { NoTheme } {
+/// The colors in the file at `path`, or why it is not a theme that can be drawn.
+pub fn colors_at(path: str) -> Colors needs { std.sys.Fs } fails { NoTheme } {
     let about = try { std.sys.Fs.stat(path)? } catch { e => fail NoTheme { why: "theme ${path}: ${io_reason(e)}" } }
     if about.len > MOST_COLORS { fail NoTheme { why: "theme ${path}: larger than ${MOST_COLORS} bytes" } }
     let text = try { read_file(path, .None)? } catch { Unread { why, .. } => fail NoTheme { why: "theme ${path}: ${why}" } }
     let table = try { parse(text, path)? } catch { Trouble { message, .. } => fail NoTheme { why: "theme ${path}: ${message}" } }
-    for (name, older) in COLORS {
-        let is_there = has_color(table, name)
-        for other in older.split(" ") { if has_color(table, other) { is_there = true } }
-        if !is_there { fail NoTheme { why: "theme ${path}: missing `${name}` (and nothing to derive it from)" } }
+    let marker = is_file(beside(folder(path), "light.mode"))
+    match colors_of(table, marker) {
+        .Ok(c) => c,
+        .Err(name) => fail NoTheme { why: "theme ${path}: missing `${name}` (and nothing to derive it from)" },
     }
-}
-
-priv fn has_color(table: toml.Value, name: str) -> bool {
-    let text = (table.get_str(name) ?? "").trim().clone()
-    is_hex(text, 7) || is_hex(text, 9)
 }

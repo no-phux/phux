@@ -2,7 +2,7 @@
 namespace config
 
 /// A file of the repository, from wherever the tests run.
-priv fn checked_in(name: str) -> str needs { std.sys.Fs } fails { Wrong } {
+pub fn checked_in(name: str) -> str needs { std.sys.Fs } fails { Wrong } {
     for root in ["../..", "..", "."] {
         let text: Option<str> = try std.sys.Fs.read_text("${root}/${name}")
         if text is .Some(found) { return found }

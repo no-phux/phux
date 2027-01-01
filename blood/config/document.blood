@@ -3,8 +3,8 @@
 namespace config
 
 /// How long to wait for somebody else who changes the file.
-const LOCK_WAIT: std.time.Duration = std.time.millis(1000)
-const LOCK_PAUSE: std.time.Duration = std.time.millis(10)
+priv const LOCK_WAIT: std.time.Duration = std.time.millis(1000)
+priv const LOCK_PAUSE: std.time.Duration = std.time.millis(10)
 
 /// A file while it is being changed.
 pub linear struct Document {
@@ -45,11 +45,11 @@ pub fn Document.close(move d: Document) needs { std.sys.Fs } {
     std.sys.Fs.close_quiet(move lock)
 }
 
-/// Sets or takes away one key of the file at `path`.
-pub fn write_edit(path: str, key: str, edit: Edit) -> Edited
+/// Sets or takes away one key of the file at `path`. `themes` are those of the plugins, which `theme.name` may name.
+pub fn write_edit(path: str, key: str, edit: Edit, themes: Vec<PluginTheme> = []) -> Edited
     needs { std.sys.Fs, std.sys.Env, std.sys.Clock } fails { Trouble } {
     let d = Document.open(path) catch { error => fail unwritten(path, error) }
-    let done = edited(d.text, path, key, edit) catch {
+    let done = edited(d.text, path, key, edit, themes) catch {
         error => {
             d.close()
             fail error
@@ -60,10 +60,10 @@ pub fn write_edit(path: str, key: str, edit: Edit) -> Edited
 }
 
 /// The same for several keys: all of them land, or none.
-pub fn write_edits(path: str, edits: Vec<(str, Edit)>)
+pub fn write_edits(path: str, edits: Vec<(str, Edit)>, themes: Vec<PluginTheme> = [])
     needs { std.sys.Fs, std.sys.Env, std.sys.Clock } fails { Trouble } {
     let d = Document.open(path) catch { error => fail unwritten(path, error) }
-    let text = edited_all(d.text, path, edits) catch {
+    let text = edited_all(d.text, path, edits, themes) catch {
         error => {
             d.close()
             fail error

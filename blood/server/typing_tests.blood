@@ -1,0 +1,99 @@
+/// What becomes of input, and who may say so.
+namespace phuxd
+
+/// A host where the program 1 has a block, the program 2 has another, and one client is there.
+priv fn two_programs() -> (Host, [wire.BlockKey; 2], u32) needs { std.sys.Random } fails { std.os.Errno, wire.Fault } {
+    let (h, at) = host_with_block()?
+    let name = wire.CreatorName.new("test.other")?
+    let other = wire.BlockKey { hi: 1, lo: 2 }
+    let row = h.m.blocks.get_cloned(at.block) ?? { fail .Damaged { what: "the test", why: "no block" } }
+    let made_by = wire.FlavorRef { creator: name.clone(), ..row.made_by.clone() }
+    h.m.blocks.insert(other, wire.Block { key: other, alias: wire.Alias { n: 2 }, made_by, ..row })
+    h.is_up(Maker { id: 2, name: name.clone(), declaration: wire.Declaration { name: name.clone(), ..declaration()? }, generation: .Some(wire.CreatorGeneration { n: 1 }), line: [1; 32], has_door: true })
+    for i in 0..2 { h.makers[i].told = [] }
+    let client = h.join(client.Hello.new("one"), Peer {})
+    h.clients[0].out = Out.new()
+    (h, [at.block, other], client)
+}
+
+priv const OPERATION: wire.OperationId = wire.OperationId { hi: 3, lo: 5 }
+
+priv fn sends(h: Host, block: wire.BlockKey, request_id: u32) -> wire.FromClient {
+    let format = if h.flavor_of(block) is .Some(f) { f.input[0].clone() } else { "" }
+    .SendInput(client.SendInput { request_id, operation: OPERATION, block: h.here(block), act: .Typed, input: wire.Opaque { format, bytes: [13] } })
+}
+
+priv fn taken(block: wire.BlockKey, operation: wire.OperationId, verdict: wire.InputVerdict) -> wire.FromCreator {
+    .InputTaken(creator.InputTaken { generation: wire.CreatorGeneration { n: 1 }, block, run: wire.RunId { n: 1 }, operation, verdict, why: .None })
+}
+
+priv fn hears(mut h: Host, client: u32) -> Option<wire.ToClient> {
+    let out = std.bytes.Bytes.new()
+    h.take_out(client, mut out, 0)
+    if out.is_empty() { return .None }
+    let said: Option<wire.ToClient> = try first(mut out)
+    said
+}
+
+test "a program answers only for the input that it was sent" {
+    provide { std.sys.Host } {
+        let (h, blocks, client) = two_programs()?
+        h.ask(client, sends(h, blocks[0], 7))
+        assert h.makers[0].told.len() == 1 && hears(mut h, client) is .None
+        // It has the block that it names, and not that input.
+        h.hear_program(1, taken(blocks[1], OPERATION, .Taken), 0)
+        assert hears(mut h, client) is .None
+        // Nor may it name the block of the other.
+        h.hear_program(1, taken(blocks[0], OPERATION, .Taken), 0)
+        assert hears(mut h, client) is .None
+        h.hear_one(0, taken(blocks[0], OPERATION, .NotTaken))
+        let said = hears(mut h, client) ?? { fail Misread { why: "nothing was said" } }
+        assert said is .Failed(_)
+    }
+}
+
+test "nor for another's view: neither for its picture nor for what is typed there" {
+    provide { std.sys.Host } {
+        let (h, blocks, client) = two_programs()?
+        let output = (h.flavor_of(blocks[0]) ?? { fail Misread { why: "no flavor" } }).outputs[0].clone()
+        h.ask(client, .ViewOpen(client.ViewOpen { request_id: 1, block: h.here(blocks[0]), output: output.name.clone(), formats: output.formats.clone() }))
+        while hears(mut h, client) is .Some(_) {}
+        let at = h.views.of_client(client)[0]
+        let (drawn, typed): (Option<u32>, Option<wire.OperationId>) = (.None, .None)
+        h.ask(client, .Input(client.Input { stream: at.stream, seq: 1, act: .Typed, format: 0, bytes: [13] }))
+        for one in h.makers[0].told { match one { .View(m) => drawn = .Some(m.request_id), .BlockInput(m) => typed = m.operation, _ => {} } }
+        let (asked, operation) = (drawn ?? 0, typed ?? OPERATION)
+        assert asked != 0 && operation != OPERATION
+        let no = creator.RequestFailed { request_id: asked, generation: wire.CreatorGeneration { n: 1 }, failure: .Refused, why: "no" }
+        h.hear_program(1, .RequestFailed(no.clone()), 0)
+        h.hear_program(1, taken(blocks[1], operation, .Refused), 0)
+        // So a refusal that its own program tells later is not lost.
+        assert hears(mut h, client) is .None && h.views.of_client(client).len() == 1
+        h.hear_one(0, taken(blocks[0], operation, .Refused))
+        assert hears(mut h, client) is .Some(_)
+        h.hear_one(0, .RequestFailed(no))
+        assert hears(mut h, client) is .Some(_) && h.views.of_client(client).is_empty()
+    }
+}
+
+test "input that nobody answered before an upgrade is not typed again after it" {
+    provide { std.sys.Host } {
+        let (h, blocks, client) = two_programs()?
+        h.ask(client, sends(h, blocks[0], 7))
+        let memory = h.memory([])
+        // The next server has the same records, and the same client comes back with the same request.
+        let (next, _, again) = two_programs()?
+        next.knows_again(std.json.Value.parse(memory)?)
+        next.ask(again, sends(next, blocks[0], 8))
+        assert next.makers[0].told.is_empty()
+        let .Some(.Failed(said)) = hears(mut next, again) else { fail Misread { why: "no such answer" } }
+        assert said.request_id == Option.Some(8) && said.outcome == Option.Some(.Unknown)
+        // One that was refused is refused again, for the same reason.
+        h.input_became(OPERATION, .None, .NoReader, .Some("codex"))
+        let (last, _, third) = two_programs()?
+        last.knows_again(std.json.Value.parse(h.memory([]))?)
+        last.ask(third, sends(last, blocks[0], 9))
+        let .Some(.Failed(said)) = hears(mut last, third) else { fail Misread { why: "no such answer" } }
+        assert said.message.contains("codex")
+    }
+}

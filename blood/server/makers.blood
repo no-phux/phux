@@ -209,7 +209,7 @@ pub fn Host.hear_one(mut h: Host, i: u64, what: wire.FromCreator) {
         .StreamOutput(s) => if h.holds(i, s.block, s.run) { h.put_out(s); h.is_new(s.block) },
         .SnapshotOutput(s) => if h.holds(i, s.block, s.run) { h.newest_is(s); h.is_new(s.block) },
         .Cut(s) => h.came_cut(s),
-        .InputTaken(s) => h.input_became(s.operation, s.verdict, s.why),
+        .InputTaken(s) => h.input_became(s.operation, .Some((h.makers[i].id, s.block)), s.verdict, s.why),
         .MethodResult(s) => h.call_done(s.request_id, .Ok(s.result.clone())),
         .RequestFailed(s) => h.call_done(s.request_id, .Err((s.failure, s.why.clone()))),
         .Reviewed(s) => h.reviewed(s),

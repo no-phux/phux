@@ -231,7 +231,7 @@ priv fn Report.look_at_theme(mut r: Report, theme: ThemeCfg, themes: Vec<PluginT
             r.add(path, .BadValue, "`${color}` is not a colour (use a name like `cyan`, an index 0-255, or `#rrggbb`); the slot keeps its default")
         }
     }
-    try { if theme_file(theme, themes)? is .Some(file) { check_theme(file)? } } catch {
+    try { if theme_file(theme, themes)? is .Some(file) { let _ = colors_at(file)? } } catch {
         NoTheme { why, is_unknown } => r.add(if theme.rest.get("file") is .Some(_) { "theme.file" } else { "theme.name" }, if is_unknown { .UnknownName } else { .BadValue }, why),
     }
 }

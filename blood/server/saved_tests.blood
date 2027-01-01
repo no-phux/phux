@@ -1,9 +1,9 @@
 namespace phuxd
 
-priv const SECOND: u64 = 1_000_000_000
+priv const SAVED_SECOND: u64 = 1_000_000_000
 
 priv fn folder_of_kept(kept: Option<wire.Opaque>) -> Option<str> { saved_from(kept).directory }
-priv fn says_how(pid: u32, time: u64) -> terminal.Program { terminal.Program { argv: ["ed"], pid, started: 1, uid: 1, time, trusted: true } }
+priv fn says_how(pid: u32, time: u64) -> terminal.ProgramRun { terminal.ProgramRun { argv: ["ed"], pid, started: 1, uid: 1, time, trusted: true } }
 priv fn kept_as(format: str, text: str) -> Option<wire.Opaque> { .Some(wire.Opaque { format: format.clone(), bytes: std.bytes.of_str(text) }) }
 
 priv fn seeded(seed: str, run: u64) -> str {
@@ -28,17 +28,17 @@ test "the next run starts where the last one was, and what its program wanted is
 test "it is not written all the time, except at the end" {
     let l = Leaves.of(Saved {}, "")
     l.now.directory = .Some("/a")
-    assert l.until() == Option.Some(0) && l.take(SECOND) is .Some(_)
+    assert l.until() == Option.Some(0) && l.take(SAVED_SECOND) is .Some(_)
     l.now.directory = .Some("/b")
-    assert l.until() == Option.Some(2 * SECOND) && l.take(SECOND + 1) is .None
-    assert folder_of_kept(l.take(SECOND + 1, true)) == Option.Some("/b")
+    assert l.until() == Option.Some(2 * SAVED_SECOND) && l.take(SAVED_SECOND + 1) is .None
+    assert folder_of_kept(l.take(SAVED_SECOND + 1, true)) == Option.Some("/b")
 }
 
 test "what is not its own is nothing" {
     assert folder_of_kept(.None) is .None && folder_of_kept(kept_as("acme.app/1", "{\"directory\":\"/\"}")) is .None && folder_of_kept(kept_as("terminal.saved/1", "{")) is .None
     // A later one may know more, and this is what the server in Rust writes.
     let rust = saved_from(kept_as("terminal.saved/1", "{\"directory\":\"/\",\"more\":1,\"program\":{\"argv\":[\"ed\"],\"pid\":7,\"started\":1,\"uid\":1,\"time\":10,\"tried\":false,\"trusted\":true,\"env\":[[\"A\",\"b\"]]},\"token\":{\"app\":\"vi\",\"token\":\"x\"}}"))
-    assert rust.directory == Option.Some("/") && rust.token is .Some(_) && rust.program == Option.Some(terminal.Program { env: [("A", "b")], ..says_how(7, 10) })
+    assert rust.directory == Option.Some("/") && rust.token is .Some(_) && rust.program == Option.Some(terminal.ProgramRun { env: [("A", "b")], ..says_how(7, 10) })
 }
 
 test "only the program itself takes back what it said, and nothing older counts" {
@@ -60,14 +60,14 @@ test "only the program itself takes back what it said, and nothing older counts"
 test "a program that ended while its terminal did not is forgotten" {
     let l = Leaves.of(Saved {}, "")
     l.wants(says_how(7, 10))
-    l.look(SECOND) { _ => false }
-    l.look(2 * SECOND) { _ => false }
+    l.look(SAVED_SECOND) { _ => false }
+    l.look(2 * SAVED_SECOND) { _ => false }
     assert l.now.program is .Some(_)
     // It was there after all.
-    l.look(3 * SECOND) { who => who.pid == 7 && who.started == 1 }
-    l.look(4 * SECOND) { _ => false }
+    l.look(3 * SAVED_SECOND) { who => who.pid == 7 && who.started == 1 }
+    l.look(4 * SAVED_SECOND) { _ => false }
     assert l.now.program is .Some(_)
-    l.look(7 * SECOND) { _ => false }
+    l.look(7 * SAVED_SECOND) { _ => false }
     assert l.now.program is .None
 }
 

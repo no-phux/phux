@@ -1,0 +1,15 @@
+/// `--json`, and the record that it prints.
+namespace phux
+
+/// `pub json: Json<Listing>`: the command takes `--json` and then prints a `Listing`. Its schema is that of the MCP
+/// tool too.
+@derive(Copy)
+pub struct Json<T> { pub on: bool }
+
+impl<T: std.JsonSchema> Verb for Json<T> {
+    fn declare(mut s: Spec) {
+        one<bool>(mut s, "json", "Print JSON instead of text (`phux help json`).", Said { flag: "--json" })
+        s.answer = .Some(T.json_schema())
+    }
+    fn take(mut g: Given) -> Json<T> fails { Misuse } { Json<T> { on: taken<bool>(mut g, "json")? } }
+}

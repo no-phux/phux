@@ -1,0 +1,27 @@
+namespace phuxd
+
+priv fn rules_of(text: str) -> Rules needs { std.sys.Fs } fails { config.Trouble } {
+    let now = config.load_text(text, "config.toml", config.Limits {})?.config
+    Rules { boot: now.clone(), now }
+}
+
+test "a session that nobody named is called like its folder, or as the settings say" {
+    provide { std.sys.Host } {
+        let plain = rules_of("")?
+        assert plain.name_for("/home/me/phux", 1) == "phux"
+        assert plain.name_for("/", 1) == "default"
+        assert plain.always() is .None
+        assert rules_of("[defaults]\nattach-session = \"work\"")?.name_for("/home/me/phux", 1) == "work"
+    }
+}
+
+test "what a login gets from the system is no command" {
+    let all = system_env("# a comment\nexport A=\"one two\"\nB='x'\nC=$(reboot)\n1D=no\nE F=no\nG=\"\nH")
+    assert all == [("A", "one two"), ("B", "x"), ("C", "$(reboot)"), ("G", "\"")]
+}
+
+test "a browser stands in only where nothing reaches a screen" {
+    let none = std.sys.EnvMap.empty()
+    assert has_no_screen(none) == !(std.os.target() is .MacOs)
+    assert !has_no_screen((move none).set("DISPLAY", ":0")?)
+}

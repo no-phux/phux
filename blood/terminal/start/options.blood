@@ -22,7 +22,7 @@ pub struct Launch {
     pub resume: Option<Token> = .None,
     /// The program that this starts again, as it said itself.
     @std.Json(omit_empty)
-    pub program_resume: Option<Program> = .None,
+    pub program_resume: Option<ProgramRun> = .None,
     /// What others keep here.
     @std.Json(omit_empty)
     pub notify: Option<str> = .None,
@@ -49,4 +49,11 @@ pub fn read_options(options: [u8]) -> Launch fails { Refused } {
         .Ok(_) => fail Refused { why: "the options are for something else" },
         .Err(why) => fail Refused { why: "the options can't be read: ${why.format()}" },
     }
+}
+
+/// The same options for a program in the place of the shell. None if they name one already.
+pub fn runs_instead(options: [u8], argv: Vec<str>) -> Option<str> {
+    let launch = read_options(options) ?? { return .None }
+    if !launch.argv.is_empty() { return .None }
+    .Some(std.json.encode(Options { terminal: .Some(Launch { argv: argv.clone(), ..launch }) }))
 }
