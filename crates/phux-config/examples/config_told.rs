@@ -65,7 +65,14 @@ fn tell_catalog(is_defaults: bool) {
         println!(
             "{}",
             json!([
-                row.key, kind, low, high, words, row.summary, row.detail, applies
+                row.key,
+                kind,
+                low,
+                high,
+                words,
+                row.summary,
+                row.detail,
+                applies
             ])
         );
     }
@@ -76,7 +83,12 @@ fn tell(path: &Path, start: &Value) -> Value {
     let loaded = match parse_with_defaults(&text, path) {
         Ok(config) => {
             let mut changed = serde_json::Map::new();
-            differ(start, &serde_json::to_value(config).unwrap(), "", &mut changed);
+            differ(
+                start,
+                &serde_json::to_value(config).unwrap(),
+                "",
+                &mut changed,
+            );
             json!({"ok": changed})
         }
         Err(error) => json!({"error": short(&error.to_string())}),
@@ -84,7 +96,13 @@ fn tell(path: &Path, start: &Value) -> Value {
     let checked = match check::check(&text, path) {
         Ok(report) => Value::from_iter(report.findings.iter().map(|one| {
             let is_warning = one.severity == check::Severity::Warning;
-            json!([one.path, one.fault.label(), short(&one.message), one.origin(), is_warning])
+            json!([
+                one.path,
+                one.fault.label(),
+                short(&one.message),
+                one.origin(),
+                is_warning
+            ])
         })),
         Err(error) => json!(error.to_string()),
     };
@@ -112,7 +130,10 @@ fn tell(path: &Path, start: &Value) -> Value {
 /// `#: KEY` takes it out.
 fn edited(text: &str, path: &Path, line: &str) -> Value {
     let (key, input) = line.split_once(" = ").unwrap_or((line, ""));
-    let kind = CATALOG.iter().find(|row| row.key == key).map(|row| row.kind);
+    let kind = CATALOG
+        .iter()
+        .find(|row| row.key == key)
+        .map(|row| row.kind);
     let edit = match (input, kind) {
         ("", _) => Ok(Edit::Unset),
         (input, kind) => parse_input(kind.unwrap_or(SettingKind::Text), input),
@@ -143,11 +164,19 @@ fn differ(start: &Value, now: &Value, at: &str, out: &mut serde_json::Map<String
     match (start, now) {
         (Value::Object(old), Value::Object(new)) if !new.is_empty() => {
             for (key, value) in new {
-                let path = if at.is_empty() { key.clone() } else { format!("{at}/{key}") };
+                let path = if at.is_empty() {
+                    key.clone()
+                } else {
+                    format!("{at}/{key}")
+                };
                 differ(old.get(key).unwrap_or(&Value::Null), value, &path, out);
             }
             for key in old.keys().filter(|key| !new.contains_key(*key)) {
-                let path = if at.is_empty() { key.clone() } else { format!("{at}/{key}") };
+                let path = if at.is_empty() {
+                    key.clone()
+                } else {
+                    format!("{at}/{key}")
+                };
                 out.insert(path, Value::Null);
             }
         }

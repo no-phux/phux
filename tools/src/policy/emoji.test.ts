@@ -12,6 +12,7 @@ const DATA: [RegExp, string][] = [
   [/^crates\/[^/]+\/src\/fixtures\//, "captured agent screens"],
   [/^crates\/phux-agent-rules\/rules\/[^/]+\.toml$/, "glyphs the agents themselves print"],
   [/^crates\/phux-config\/src\/default\/[^/]+\.toml$/, "pane-icon defaults"],
+  [/^blood\/config\/(shipped|told)\//, "pane-icon defaults, and configs with an icon"],
   [/^docs\/reference\/config\.md$/, "generated from the config defaults"],
   [/^docs\/program-sequences\.md$/, "a pane-icon example"],
   [/^\.beads\//, "written by bd"],
