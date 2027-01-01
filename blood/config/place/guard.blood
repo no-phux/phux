@@ -90,7 +90,8 @@ pub fn kept_from(path: str, socket: str = "") -> Option<str> needs { std.sys.Env
     if !socket.is_empty() && place.is_in_use(socket) { .Some(socket.clone()) } else { .None }
 }
 
-/// Why this program does not write at `path`, or read a secret there.
+/// Why this program does not write at `path`, or read a secret there. A local build that somebody installed is theirs, as a
+/// release is: only a development build keeps away.
 pub fn forbidden(path: str) -> Option<str> needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
     if !place.is_dev() { return .None }
     if in_use_at(path) is .Some(root) {
