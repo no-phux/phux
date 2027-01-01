@@ -178,7 +178,7 @@ priv fn order_of(app: str, p: Plan, build: Build) -> Option<std.Ordering> needs 
     let parts = tag_in(app).split(".")
     let .Some(own) = p.installed.commit() else { return .None }
     let .Some(target) = build.commit() else { return .None }
-    known_order(own, own_name().ancestors, parts[parts.len() - 1], target)
+    known_order(own, place.own_name().ancestors, parts[parts.len() - 1], target)
 }
 
 /// Whether both are numbered releases, or both are commits. Whoever goes from one to the other wants the app that is there,
