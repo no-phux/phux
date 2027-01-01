@@ -22,6 +22,8 @@ use crate::exit_codes::{EXIT_FAILURE, EXIT_USAGE};
 
 /// Nothing was sent, so nothing has to be looked for there.
 const NOT_ASKED: &str = "hub_not_asked";
+/// It was asked, and gone before it answered. A wait may ask again.
+const LOST: &str = "hub_lost";
 /// What the store there reads of a line.
 const LINE: u64 = 1 << 20;
 /// Nobody waits for mail longer than an hour.
@@ -57,7 +59,11 @@ pub(super) fn to_hub(mut words: Words, _: Secrets) -> Result<ExitCode, String> {
                 EXIT_FAILURE,
             ),
             Err(why) => fails(
-                codes::MISSION_STORE,
+                if matches!(why, phux_work::Error::HubLost(_)) {
+                    LOST
+                } else {
+                    codes::MISSION_STORE
+                },
                 &why.to_string(),
                 "the hub may have done it; ask it again with the same operation id, never with a new one",
                 EXIT_FAILURE,

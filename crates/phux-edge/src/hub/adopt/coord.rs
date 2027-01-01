@@ -34,7 +34,7 @@ use crate::transport::quic::AUTH_FAILED_CODE;
 pub(crate) fn admit(
     connection: quinn::Connection,
     registry: Option<&Arc<crate::workload::ReloadingWorkloadRegistry>>,
-    store: Option<phux_work::Client>,
+    adopter: &super::SatelliteAdopter,
 ) {
     let remote = connection.remote_address();
     let refuse = |why: &str| {
@@ -44,7 +44,7 @@ pub(crate) fn admit(
     let Some(registry) = registry else {
         return refuse("this listener verifies no workload certificates");
     };
-    let Some(store) = store else {
+    let Some(store) = adopter.work_store() else {
         return refuse("this server keeps no work store for satellites");
     };
     let Some((credential, name)) =
@@ -66,7 +66,14 @@ pub(crate) fn admit(
         credential,
         name,
     ));
-    tokio::task::spawn_local(serve(connection, gateway));
+    let left = adopter.left();
+    tokio::task::spawn_local(async move {
+        tokio::select! {
+            biased;
+            () = left => connection.close(0_u32.into(), b"hub stopped"),
+            () = serve(connection.clone(), gateway) => {}
+        }
+    });
 }
 
 async fn serve(connection: quinn::Connection, gateway: Gateway) {
