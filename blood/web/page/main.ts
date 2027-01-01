@@ -85,6 +85,8 @@ function start(aim: Aim, client: Client): void {
     soon();
   };
   const type = (bytes: string) => {
+    // Nobody sees what is typed at a page that is detached, so it must not run at the next connection.
+    if (over) return;
     client.type(bytes);
     // A key leaves at once and waits for no frame.
     round();
