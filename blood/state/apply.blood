@@ -28,18 +28,21 @@ pub fn Model.follow_receipts(mut m: Model, done: Done) {
 priv fn first_answer(receipt: store.Receipt, ask: Ask, caller: Caller) -> Done fails { Refusal } {
     let same = if ask is .Op(op) { receipt.op == op } else { false }
     if !same || !is_theirs(receipt, caller) { fail .Reused }
-    Done { operation: receipt.operation, reply: receipt.reply.clone(), replayed: true }
+    Done { operation: receipt.operation, reply: receipt.reply.clone(), replayed: true, before: nothing() }
 }
 
 priv fn is_theirs(receipt: store.Receipt, caller: Caller) -> bool {
     receipt.actor.principal == caller.actor.principal && receipt.actor.on_behalf_of == caller.actor.on_behalf_of
 }
 
+/// No records at all.
+priv fn nothing() -> Model { empty(wire.HostKey { hi: 0, lo: 0 }, wire.SessionKey { hi: 0, lo: 0 }, wire.Alias { n: 1 }) }
+
 /// What became of a request, for who asks only that.
 pub fn Model.answered(m: Model, operation: wire.OperationId, caller: Caller) -> Option<Done> {
     let .Some(receipt) = m.receipts.get_view(operation) else { return .None }
     if !is_theirs(receipt, caller) { return .None }
-    .Some(Done { operation, reply: receipt.reply.clone(), replayed: true })
+    .Some(Done { operation, reply: receipt.reply.clone(), replayed: true, before: nothing() })
 }
 
 pub fn Work.carry_out(mut w: Work, ask: Ask) fails { Refusal } {

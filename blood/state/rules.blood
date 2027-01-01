@@ -40,8 +40,18 @@ pub fn Work.touched_sessions(w: Work) -> std.BTreeSet<wire.SessionKey> {
 
 /// The touched sessions as they were before.
 pub fn Work.part_before(w: Work) -> Model {
-    let touched = w.touched_sessions()
-    let p = w.m.part(touched)
+    w.as_it_was(w.m.part(w.touched_sessions()))
+}
+
+/// The records as they were, or as many as the caller asked for.
+pub fn Work.before(w: Work) -> Model {
+    if !w.given.whole_before { return w.part_before() }
+    let every = std.BTreeSet.new<wire.SessionKey>()
+    for key in w.m.sessions.keys_cloned() { every.insert(key) }
+    w.as_it_was(w.m.part(every))
+}
+
+pub fn Work.as_it_was(w: Work, move p: Model) -> Model {
     for key in w.was.sessions.keys_cloned() { set_row(mut p.sessions, key, w.was.sessions.get_cloned(key) ?? .None) }
     for key in w.was.tabs.keys_cloned() { set_row(mut p.tabs, key, w.was.tabs.get_cloned(key) ?? .None) }
     for key in w.was.blocks.keys_cloned() { set_row(mut p.blocks, key, w.was.blocks.get_cloned(key) ?? .None) }

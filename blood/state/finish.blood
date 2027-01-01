@@ -11,7 +11,7 @@ pub fn Work.finish(mut w: Work, ask: Ask) -> Done fails { Refusal } {
     w.raise_views()
     w.reply.revision = w.revision_named(ask)
     let receipt: Option<store.Receipt> = if ask is .Op(op) { if ask.is_report() { .None } else { .Some(w.receipt(op)?) } } else { .None }
-    Done { operation: w.operation, reply: w.reply.clone(), deltas: w.deltas()?, receipt, happened: w.happened(), effects: w.effects.clone() }
+    Done { operation: w.operation, reply: w.reply.clone(), deltas: w.deltas()?, receipt, happened: w.happened(), effects: w.effects.clone(), before: w.before() }
 }
 
 pub fn Work.receipt(w: Work, op: wire.Op) -> store.Receipt fails { Refusal } {
