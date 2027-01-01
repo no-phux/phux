@@ -1,0 +1,42 @@
+/// Programs that the server starts itself, and what they had when an earlier server ended.
+namespace phuxd
+
+/// A host after a restart, whose block was a document. Nobody has it.
+priv fn with_document() -> (Host, wire.BlockKey) needs { std.sys.Random } fails { std.os.Errno, wire.Fault, Misread } {
+    let (h, at) = host_with_block()?
+    let row = h.m.blocks.get_cloned(at.block) ?? { fail Misread { why: "no block" } }
+    let name = wire.CreatorName.new("sh.phux.document")?
+    h.m.next_alias = wire.Alias { n: 50 }
+    h.m.blocks.insert(at.block, wire.Block {
+        made_by: wire.FlavorRef { creator: name, ..row.made_by.clone() }, detached: .Some(wire.Detached { since: wire.Stamp { n: 1 }, why: .Known(.NotPlaced) }), ..row
+    })
+    (h, at.block)
+}
+
+/// Its program comes, with this run or without one. Whether how it was started is read, which is how it runs again.
+priv fn Host.runs_again(mut h: Host, block: wire.BlockKey, takes_it: bool) -> bool fails { wire.Fault } {
+    let (run, generation) = (wire.RunId { n: 1 }, wire.CreatorGeneration { n: 5 })
+    h.is_up(Maker {
+        id: 7, name: wire.CreatorName.new("sh.phux.document")?, declaration: declaration()?, generation: .Some(generation), line: [7; 32], has_door: true, p: Program { expected: [(block, run)] },
+    })
+    let i = h.makers.len() - 1
+    if takes_it { h.hear_program(i, .RunResumed(creator.RunResumed { generation, block, run, proc: .None }), 0) }
+    while h.is_busy() { h.stored(h.kept.numbered(), .Done) }
+    h.list_done(i)
+    let is_read = false
+    for _ in 0..20u64 {
+        for job in h.take_jobs() { if job.job is .Payload(_) { is_read = true } else if h.is_busy() { h.stored(job.number, .Done) } }
+    }
+    is_read
+}
+
+test "what a program was started for and does not have runs again" {
+    provide { std.sys.Host } {
+        for (is_started, takes_it) in [(true, false), (true, true), (false, false)] {
+            let (h, block) = with_document()?
+            if is_started { h.programs_come_back() }
+            assert h.starts.asked.len() == (if is_started { 1 } else { 0 })
+            assert h.runs_again(block, takes_it)? == (is_started && !takes_it)
+        }
+    }
+}
