@@ -92,7 +92,7 @@ pub fn state_dir() -> str needs { std.sys.Env, std.sys.Process, std.sys.Fs } {
 
 /// Nothing where it is not known, as on a Mac.
 priv fn machine() -> str needs { std.sys.Env, std.sys.Fs } {
-    let host = (std.sys.Env.hostname() ?? "").split(".")[0].clone()
+    let host = phux.place.host()
     for path in ["/etc/machine-id", "/var/lib/dbus/machine-id"] {
         let id = (std.sys.Fs.read_text(path) ?? "").trim().clone()
         if id.is_empty() { continue }
@@ -130,4 +130,11 @@ priv fn is_socket(s: std.sys.Stat) -> bool { s.kind is .Other && s.mode & S_IFMT
 /// How to type a command for the server at `socket`.
 pub fn typed(socket: str, words: str) -> str needs { std.sys.Env, std.sys.Process, std.sys.Unix, std.sys.Fs } {
     if same(socket, phux.place.socket()) { "phux ${words}" } else { "phux --socket ${phux.shell_word(socket)} ${words}" }
+}
+
+/// What this computer is called, without its domain.
+pub fn host() -> str needs { std.sys.Env } {
+    let whole = std.sys.Env.hostname() ?? ""
+    let short = "${whole.split(".")[0]}"
+    if short.is_empty() { "local" } else { short }
 }

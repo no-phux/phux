@@ -37,6 +37,12 @@ pub fn at(mut out: phux.Out, remote: phux.Remote, starts: bool) -> Link needs { 
     Link { line, socket: "", home: .On(there.name()), through: "" }
 }
 
+/// The server of a command that takes a TARGET and `--remote`.
+pub fn to_change(mut out: phux.Out, target: str, remote: phux.Remote) -> (Link, str) needs { phux.Io } fails { phux.Refusal } {
+    if remote.remote is .None { return of(mut out, target)? }
+    (at(mut out, remote, false)?, target.clone())
+}
+
 priv fn to(mut out: phux.Out, computer: str, starts: bool) -> Link needs { phux.Io } fails { phux.Refusal } {
     let socket = if out.socket.is_empty() { phux.place.socket() } else { out.socket.clone() }
     let wait = patience()?
@@ -243,12 +249,32 @@ pub fn operation() -> wire.OperationId needs { std.sys.Random } fails { phux.Ref
 
 /// Changes what is where. `options` has what creators need for the blocks that `op` makes.
 pub fn Link.change(mut l: Link, move op: wire.Op, move options: Vec<wire.Opaque>) -> wire.Applied needs { phux.Io } fails { phux.Refusal } {
+    let own = operation()?
+    l.change_as(own, op, options)?
+}
+
+/// The same under a name of the caller's: a second one answers what the first did.
+pub fn Link.change_as(mut l: Link, operation: wire.OperationId, move op: wire.Op, move options: Vec<wire.Opaque>) -> wire.Applied needs { phux.Io } fails { phux.Refusal } {
     let id = l.number()
-    let apply = client.Apply { request_id: id, operation: operation()?, op, options: if options.is_empty() { .None } else { .Some(options) } }
-    try {
-        l.line.send(apply)?
-        loop { if l.answer(id)? is .AppliedOk(done) && done.request_id == id { return done.applied } }
-    } catch { why => fail refusal(why) }
+    let apply = client.Apply { request_id: id, operation, op, options: if options.is_empty() { .None } else { .Some(options) } }
+    try { l.line.send(apply)?; l.applied(id)? } catch { why => fail refusal(why) }
+}
+
+priv fn Link.applied(mut l: Link, id: u32) -> wire.Applied needs { phux.Io } fails { phux.line.Trouble } {
+    loop { if l.answer(id)? is .AppliedOk(done) && done.request_id == id { return done.applied } }
+}
+
+/// What a change of that name did, if the server has made it.
+pub fn Link.became(mut l: Link, operation: wire.OperationId) -> Option<wire.Applied> needs { phux.Io } fails { phux.Refusal } {
+    let id = l.number()
+    let ask = client.ReceiptRead { request_id: id, operation }
+    let sent = try l.line.send(ask)
+    if sent is .Err(why) { fail refusal(why) }
+    match try l.applied(id) {
+        .Ok(done) => .Some(done),
+        .Err(.Refused(no)) if no.code is .NotFound => .None,
+        .Err(why) => fail refusal(why),
+    }
 }
 
 /// Lets a block do something.

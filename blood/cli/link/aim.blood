@@ -10,6 +10,11 @@ pub struct Found {
     pub made_by: wire.FlavorRef,
 }
 
+/// A block of a session that was read.
+pub fn Link.found(l: Link, s: wire.SessionView, b: wire.BlockView) -> Found {
+    Found { at: l.address(b.block.alias), block: wire.BlockRef { host: s.host, block: b.block.key }, session: b.block.session, name: b.block.name.clone(), made_by: b.block.made_by.clone() }
+}
+
 pub fn read(typed: str) -> phux.words.Target fails { phux.Refusal } {
     try { phux.words.read(typed)? } catch { no => fail caused(phux.refused("invalid_selector", no.why, LIST, 2), no.reason) }
 }

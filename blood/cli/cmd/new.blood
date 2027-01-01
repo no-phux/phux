@@ -24,7 +24,7 @@ pub struct New {
     @phux.Verb(flag: "-c, --cwd")
     pub cwd: Option<str>,
     @phux.Verb(with: true, needs: "--session")
-    pub json: phux.Json<Created>,
+    pub json: phux.Json<phux.link.Opened>,
     /// Environment assignment for the seed process. Repeat for multiple variables. Headless `--json` mode only.
     @phux.Verb(flag: "-e, --env", value: "KEY=VALUE", needs: "--json")
     pub env: Vec<phux.Assignment>,
@@ -46,7 +46,43 @@ pub struct New {
     pub command: Vec<str>,
 }
 
-@derive(std.Json, std.JsonSchema)
-pub struct Created { pub schema_version: u32 }
-
-pub fn run(c: New, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } { fail phux.not_here("`phux new`") }
+pub fn run(c: New, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let operation = phux.link.keyed(c.idempotency_key)?
+    let name = match c.name {
+        .Some(name) => {
+            if c.session is .Some(flag) && name != flag {
+                fail phux.misused("conflicting session names: '${name}' (positional) vs '${flag}' (-s) — pass just one", "pass either the positional NAME or `-s NAME`, not both")
+            }
+            name.clone()
+        },
+        .None => (c.session ?? "").clone(),
+    }
+    if !out.json {
+        if !name.is_empty() { phux.name.check(name)? }
+        if !out.asks || !out.screen { fail phux.no_terminal() }
+        fail phux.not_here("showing a session")
+    }
+    phux.name.check(name)?
+    let l = phux.link.at(mut out, c.remote, true)?
+    let is_far = c.remote.remote is .Some(_)
+    let cwd: Option<str> = if c.cwd is .None && is_far { .None } else { .Some((c.cwd ?? (std.sys.cwd() ?? "")).clone()) }
+    let attrs = wire.Attrs {}
+    if !is_far && cwd is .Some(dir) { attrs.repository = phux.checkout.find(dir, phux.place.host()) }
+    let tabs: Vec<wire.NewTab> = []
+    let options: Vec<wire.Opaque> = []
+    if !c.empty {
+        let shell = phux.link.terminal(c.command, cwd, c.env)?
+        tabs.push(phux.link.tab_of(shell))
+        options.push(shell.options)
+    }
+    let lifetime: wire.SessionLifetime = if c.ephemeral { .Ephemeral } else { .Persistent }
+    let op = wire.Op.SessionCreate(wire.OpSessionCreate { name: name.clone(), lifetime, attrs, tabs })
+    let own = operation ?? phux.link.operation()?
+    match try l.change_as(own, op, options) {
+        .Ok(applied) => { out.answer(l.opened(applied)?); 0 },
+        .Err(no) => {
+            if no.cause == "name_taken" { fail phux.refused("session_exists", "session '${name}' already exists", "attach it with `phux attach ${name}`, or pick another name", 1) }
+            fail no
+        },
+    }
+}

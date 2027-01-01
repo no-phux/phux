@@ -51,6 +51,70 @@ pub struct Rm {
 }
 
 @derive(std.Json, std.JsonSchema)
-pub struct Tagged { pub schema_version: u32 }
+pub struct Tagged { pub schema_version: u32 = 1, pub action: str, pub terminals: Vec<Row> }
 
-pub fn run(c: Tag, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } { fail phux.not_here("`phux tag`") }
+@derive(std.Json, std.JsonSchema)
+pub struct Row { pub terminal: str, pub tags: Vec<str> }
+
+/// What is asked, whichever of the three it is.
+priv struct Ask { action: str, target: str, add: Vec<wire.TagName>, remove: Vec<wire.TagName> }
+
+pub fn run(c: Tag, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let ask = match c {
+        .Ls(c) => Ask { action: "ls", target: c.target.clone(), add: [], remove: [] },
+        .Add(c) => Ask { action: "add", target: c.target.clone(), add: names(c.tags)?, remove: [] },
+        .Rm(c) => Ask { action: "rm", target: c.target.clone(), add: [], remove: names(c.tags)? },
+    }
+    let (l, target) = phux.link.of(mut out, ask.target)?
+    let found = meant(mut l, target)?
+    if !ask.add.is_empty() || !ask.remove.is_empty() {
+        for one in found { let _ = l.change(.BlockTag(wire.OpBlockTag { block: one.block.block, add: ask.add.clone(), remove: ask.remove.clone() }), [])? }
+    }
+    let rows = read_back(mut l, found)?
+    if out.json { out.answer(Tagged { action: ask.action, terminals: rows }); return 0 }
+    let t = phux.Table.of(["PANE", "TAGS"])
+    for r in rows { t.row([r.terminal.clone(), std.text.join(r.tags, " ")]) }
+    out.table(t)
+    0
+}
+
+/// The blocks that a target stands for: all in a session or a tab, every one with a tag, or the one that is named.
+priv fn meant(mut l: phux.link.Link, target: str) -> Vec<phux.link.Found> needs { phux.Io } fails { phux.Refusal } {
+    if phux.link.read(target)? is .Tag(_) { return l.blocks(target)? }
+    let held = l.thing(target)?
+    let all = match held.thing {
+        .Session(_) => [b.clone() for b in held.view.blocks],
+        .Tab(tab) => {
+            let of = phux.link.blocks_of(held.view, tab)
+            [b.clone() for b in held.view.blocks if of.contains(b.block.key)]
+        },
+        .Block(_) => return [l.block(target)?],
+    }
+    if all.is_empty() { fail phux.refused("no_such_target", "there is nothing in `${target}`", "", 1) }
+    [l.found(held.view, b) for b in all]
+}
+
+priv fn read_back(mut l: phux.link.Link, found: Vec<phux.link.Found>) -> Vec<Row> needs { phux.Io } fails { phux.Refusal } {
+    let sessions: Vec<wire.SessionView> = []
+    let rows: Vec<Row> = []
+    for one in found {
+        if !sessions.any({ s => s.session.key == one.session }) { sessions.push(l.session(one.session)?) }
+        let tags: Vec<str> = []
+        for s in sessions { for b in s.blocks { if b.block.key == one.block.block { tags = [t.text() for t in b.block.tags] } } }
+        rows.push(Row { terminal: one.at.text(), tags })
+    }
+    rows
+}
+
+priv fn names(typed: Vec<str>) -> Vec<wire.TagName> fails { phux.Refusal } {
+    let out: Vec<wire.TagName> = []
+    for raw in typed {
+        let text = (raw.strip_prefix("#") ?? raw).trim().clone()
+        if text.is_empty() { continue }
+        let name = try { wire.TagName.new(text)? } catch { why => fail phux.refused("invalid_selector", "`${raw}` is no tag: ${why.text()}", "", 2) }
+        if !out.contains(name) { out.push(name) }
+    }
+    if out.is_empty() { fail phux.refused("invalid_selector", "name a tag", "", 2) }
+    out.sort_by_key({ t => t.text() })
+    out
+}

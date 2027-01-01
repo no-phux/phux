@@ -22,6 +22,27 @@ pub struct Rename {
 }
 
 @derive(std.Json, std.JsonSchema)
-pub struct Renamed { pub schema_version: u32 }
+pub struct Renamed {
+    pub schema_version: u32 = 1,
+    pub session: str,
+    pub renamed_from: str,
+    pub renamed: Names,
+}
 
-pub fn run(c: Rename, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } { fail phux.not_here("`phux rename`") }
+@derive(std.Json, std.JsonSchema)
+pub struct Names { pub from: str, pub to: str }
+
+pub fn run(c: Rename, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let (l, target) = phux.link.to_change(mut out, c.target, c.remote)?
+    let name = c.new_name.clone()
+    let held = l.thing(target)?
+    let op: wire.Op = match held.thing {
+        .Session(session) => { phux.name.check(name)?; .SessionRename(wire.OpSessionRename { session, name: name.clone() }) },
+        .Tab(tab) => .TabRename(wire.OpTabRename { tab, name: .Some(name.clone()) }),
+        .Block(block) => .BlockRename(wire.OpBlockRename { block, name: .Some(name.clone()) }),
+    }
+    l.done(op, held.view)?
+    if out.json { out.answer(Renamed { session: name.clone(), renamed_from: c.target.clone(), renamed: Names { from: c.target.clone(), to: name } }); return 0 }
+    out.line("renamed ${phux.quoted(c.target)}${c.remote.there()} to ${phux.quoted(name)}")
+    0
+}

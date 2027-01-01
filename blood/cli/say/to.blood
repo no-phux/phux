@@ -144,6 +144,8 @@ pub fn Out.refuse(mut o: Out, r: Refusal) -> u8 needs { std.sys.Stdio } {
         o.reported = true
         return r.exit
     }
+    // Who was asked and said no has made no mistake.
+    if r.code.is_empty() { o.info(r.message); return r.exit }
     o.error(r.message)
     if !r.not_started.is_empty() { o.hint("could not start one: ${r.not_started}") }
     if !r.remedy.is_empty() { o.hint(r.remedy) }

@@ -1,7 +1,7 @@
 /// The first words with a server, and what to say when nobody answers.
 namespace phux.met
 
-priv const ANOTHER_PATH: str = "phux leaves it as it is: name another path with `--socket` or PHUX_SOCKET"
+pub const ANOTHER_PATH: str = "phux leaves it as it is: name another path with `--socket` or PHUX_SOCKET"
 
 /// Connects to the server at `socket`, and through it to `computer` if that is not empty.
 pub fn greeted(socket: str, computer: str, wait: u64) -> phux.line.Line needs { phux.Io } fails { phux.Refusal } {

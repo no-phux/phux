@@ -1,0 +1,28 @@
+/// Asks a person before something ends.
+namespace phux
+
+/// Fails unless `--yes` was given or somebody at the terminal says yes. `action` is what will be done: `kill work`.
+pub fn Out.confirm(mut o: Out, yes: bool, action: str) needs { std.sys.Stdio, std.os.Libc } fails { Refusal } {
+    if yes { return }
+    let what = plain(action).replace("\n", " ")
+    if !o.asks { fail unconfirmed("refusing to ${what} without confirmation: pass --yes (stdin is not a terminal, so there is no one to ask)") }
+    std.sys.Stdio.write_err_bytes("phux: ${what}? [y/N] ") ?? {}
+    let said = answer().trim().lower()
+    if said == "y" || said == "yes" { return }
+    if o.json { fail unconfirmed("${what}: not confirmed") }
+    fail Refusal { code: "", message: "not confirmed; nothing was sent", exit: 2 }
+}
+
+priv fn unconfirmed(message: str) -> Refusal { refused("confirmation_required", message, "nothing was sent; pass --yes to confirm", 2) }
+
+/// One line from stdin.
+priv fn answer() -> str needs { std.os.Libc } {
+    let line: Vec<u8> = []
+    let one: [u8; 1] = [0]
+    while line.len() < 64 && one[0] != 10 {
+        let n = std.os.Libc.read(0, mut one) ?? 0
+        if n != 1 { break }
+        line.push(one[0])
+    }
+    std.text.from_utf8_lossy(line)
+}
