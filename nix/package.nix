@@ -107,6 +107,18 @@ let
     nativeBuildInputs = lib.optional stdenv.hostPlatform.isLinux mold;
     env.GHOSTTY_DIR = "${engine}";
   };
+  # The network code that phux in Blood carries (nix/phux-blood.nix). There is no engine in it.
+  edgeArgs = (removeAttrs commonArgs [ "env" ]) // {
+    pname = "phux-edge";
+    cargoExtraArgs = "--locked -p phux-pairing --bin phux-edge";
+    doCheck = false;
+  };
+  edge = craneLib.buildPackage (
+    edgeArgs
+    // {
+      cargoArtifacts = craneLib.buildDepsOnly (edgeArgs // { cargoCheckCommand = "true"; });
+    }
+  );
   # Dependencies only: no `cargo check` pass and no dev-dependencies, since
   # the package runs neither clippy nor tests.
   cargoArtifacts = craneLib.buildDepsOnly (
@@ -123,7 +135,7 @@ craneLib.buildPackage (
     inherit cargoArtifacts;
 
     # `nix build .#phux.engine` builds the engine alone.
-    passthru = { inherit engine; };
+    passthru = { inherit engine edge; };
 
     # The suite needs PTYs, sockets and the test runner; CI runs it.
     doCheck = false;
