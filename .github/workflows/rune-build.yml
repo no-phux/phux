@@ -14,6 +14,10 @@ on:
       reopens:
         type: string
         default: "0"
+      # See rune-macos.yml.
+      server:
+        type: string
+        default: ""
 
 permissions:
   actions: read
@@ -156,7 +160,7 @@ jobs:
   # simulator object, and no journey waits for it.
   ios-device:
     name: ios-device
-    if: inputs.hosts == 'macos'
+    if: inputs.hosts == 'macos' && inputs.server == ''
     concurrency:
       group: ${{ github.ref == 'refs/heads/main' && format('ios-device-{0}', github.run_id) || 'mac-side-2' }}
       queue: max
@@ -205,12 +209,51 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+  # The one file that is server and command line in Blood, with its edge inside.
+  blood-server:
+    name: blood-server
+    if: inputs.hosts == 'macos' && inputs.server != ''
+    concurrency:
+      group: mac-side-2
+      queue: max
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.server }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup-bun
+      - uses: ./.github/actions/blood-engine
+        with:
+          github-token: ${{ github.token }}
+      - name: Build it
+        run: |
+          rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)" --profile minimal
+          cargo build --locked -p phux-pairing --bin phux-edge
+          own="$RUNNER_TEMP/own"
+          mkdir "$own"
+          (cd blood/cli && "$BLOOD" pkg fetch && "$BLOOD" build phux.main -o "$own/phux")
+          strip -x -o "$RUNNER_TEMP/phux-edge" target/debug/phux-edge
+          codesign --force --sign - "$RUNNER_TEMP/phux-edge"
+          bun tools/main.ts blood-carried put edge "$own/phux" "$RUNNER_TEMP/phux-edge"
+          codesign --force --sign - "$own/phux"
+          "$own/phux" --version
+          git rev-parse HEAD > "$own/phux.commit"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: blood-server
+          path: ${{ runner.temp }}/own
+          compression-level: 1
+          if-no-files-found: error
+          retention-days: 3
+
   # Each journey has its own Mac, simulator, server and evidence: two simulators
   # at once are too much for one.
   ios-qualify:
     name: ios-qualify (${{ matrix.transport }})
-    needs: ios-native
-    if: inputs.hosts == 'macos'
+    needs: [ios-native, blood-server]
+    if: ${{ !cancelled() && inputs.hosts == 'macos' && needs.ios-native.result == 'success' && contains(fromJSON('["success", "skipped"]'), needs.blood-server.result) }}
     strategy:
       fail-fast: false
       matrix:
@@ -224,6 +267,12 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ios-sim-qualify-bundle
+          path: ${{ runner.temp }}/ios-qualify-bundle
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: inputs.server != ''
+        with:
+          name: blood-server
+          # Over the phux of this commit.
           path: ${{ runner.temp }}/ios-qualify-bundle
       - name: Unpack the simulator bundle
         run: |

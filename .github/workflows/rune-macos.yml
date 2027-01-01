@@ -21,6 +21,10 @@ on:
       reopens:
         type: string
         default: "0"
+      # A commit whose phux in Blood the app is used against, instead of this commit's own phux.
+      server:
+        type: string
+        default: ""
 
 concurrency:
   # Plan each SHA independently. A docs-only push must never displace a build.
@@ -78,6 +82,7 @@ jobs:
     with:
       hosts: macos
       reopens: ${{ inputs.reopens || '0' }}
+      server: ${{ inputs.server || '' }}
 
   rune-macos:
     name: rune-macos

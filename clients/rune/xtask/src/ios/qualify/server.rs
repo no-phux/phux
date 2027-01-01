@@ -74,7 +74,9 @@ impl Lane {
         let phux = text(&self.phux);
         // Offline, so not --socket; HOME/config/state are this lane's own.
         let init = strings([&phux, "workload", "authority", "--init"]);
-        self.run(&init, STEP_SECS, Some(&env))?;
+        // A phux in Blood has no `workload` yet, and its `pair` makes the authority. Pairing needs it, so one that is
+        // missing fails there.
+        let _ = self.quiet(&init, Some(&env), STEP_SECS)?;
         Ok(env)
     }
 
