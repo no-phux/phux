@@ -10,7 +10,7 @@ test "what phux brings along is put where its contents say, once" {
         private_folder("${root}/plugins")?
         let first = bring(root, files, "1", "2.0.1")?
         assert (snapshot(root)? ?? "") == first && bring(root, files, "1", "2.0.1")? == first
-        assert std.sys.Fs.stat("${first}/plugins/agent-tools/scripts/phux-agent-wrap.sh")?.mode & 0o111 == 0o111
+        assert std.sys.Fs.lstat("${first}/plugins/agent-tools/scripts/phux-agent-wrap.sh")?.mode & 0o111 == 0o111
         // What a plugin kept in the store before this one comes along.
         private_folder("${first}/plugins/agent-tools/state")?
         std.sys.write_text("${first}/plugins/agent-tools/state/f", "kept")?

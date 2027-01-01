@@ -9,6 +9,7 @@ import {
   hookFile,
   isOurs,
   judge,
+  looksAtLinks,
   readCounts,
   written,
 } from "./lint.ts";
@@ -45,6 +46,17 @@ test("an item without pub or priv is found, whatever stands before it", () => {
   const found = bareItems(FILE, source.join("\n"));
   expect(found.map(({ line }) => line)).toEqual([1, 6, 8]);
   expect(found[1]?.text).toStartWith("`A.d` is neither");
+});
+
+test("a stat has to say whether it means the link or what that leads to", () => {
+  const source = [
+    "Fs.stat(path)",
+    "Fs.lstat(path)",
+    "Fs.stat_follow_os(path)",
+    "x.Fs.stat(p)?.len",
+  ];
+  const found = looksAtLinks(FILE, source.join("\n"));
+  expect(found.map(({ line }) => line)).toEqual([1, 4]);
 });
 
 test("a finding on a whole item gets the place where the item is declared", () => {

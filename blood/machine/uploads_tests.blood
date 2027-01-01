@@ -46,7 +46,7 @@ test "a file is there once all of it came, and a piece may come twice" {
         defer { dir.close_quiet() }
         let u = Uploads { dir: "${dir.path()}/up" }
         assert sent(u, piece(1, 0, "hello ")) == (6, "") && sent(u, piece(1, 0, "hello ")) == (6, "")
-        assert std.sys.Fs.stat(u.dir)?.mode & 0o777 == 0o700 && std.sys.Fs.stat(u.paths(piece(1, 0, "").name("owner"), "png").part)?.mode & 0o777 == 0o600
+        assert std.sys.Fs.lstat(u.dir)?.mode & 0o777 == 0o700 && std.sys.Fs.lstat(u.paths(piece(1, 0, "").name("owner"), "png").part)?.mode & 0o777 == 0o600
         let (len, path) = sent(u, piece(1, 6, "world", "hello world"))
         assert len == 11 && std.sys.Fs.read_text(path)? == "hello world" && sent(u, piece(1, 6, "world", "hello world")) == (11, path.clone())
         // Another ending, and the same name from somebody else, is another file.

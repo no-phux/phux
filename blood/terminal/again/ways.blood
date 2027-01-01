@@ -100,7 +100,8 @@ priv fn Settings.with_token(s: Settings, launch: Launch, t: Token) -> Option<Lau
     .None
 }
 
-priv fn is_folder(path: str) -> bool needs { std.sys.Fs } { (std.sys.Fs.stat(path) ?? { return false }).kind is .Dir }
+/// A link counts as what it leads to.
+priv fn is_folder(path: str) -> bool needs { std.sys.Fs } { (std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path)) ?? { return false }).kind is .Dir }
 
 /// Whether it is a shell that waits for a person to type. A bare name is the shell of that name.
 priv fn Settings.is_shell(s: Settings, argv: Vec<str>) -> bool needs { std.sys.Fs } {

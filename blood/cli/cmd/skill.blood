@@ -100,7 +100,7 @@ pub fn run(c: Skill, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Ref
         .Setup(s) => apply(Task { does: .Setup { force: s.force }, dry_run: s.dry_run }, s.agent, s.project, mut out)?,
         .Status(s) => apply(Task { does: .Status }, s.agent, s.project, mut out)?,
         .Remove(r) => apply(Task { does: .Remove, dry_run: r.dry_run }, r.agent, r.project, mut out)?,
-        .SessionStart(_) => { out.line("${greeting(mut out)} Run `phux skill` for the guide to driving phux panes, sessions and agents."); 0 },
+        .SessionStart(_) => { out.line("${greeting()} Run `phux skill` for the guide to driving phux panes, sessions and agents."); 0 },
     }
 }
 
@@ -123,42 +123,11 @@ priv fn mark(line: str) -> Option<str> {
     if said.starts_with(MARK_OPENS) && said.ends_with(" -->") { .Some(said[MARK_OPENS.len()..said.len() - 4].clone()) } else { .None }
 }
 
-priv const NAMES: str = "PHUX_TERMINAL_ID names pane"
-priv const ELSEWHERE: str = "this process is not running in it: it left the pane, inherited the variable elsewhere, or is a hook told which pane its event is about"
-
 /// One line for an agent that begins: whether it is in a pane, and in which.
-priv fn greeting(mut out: phux.Out) -> str needs { phux.Io } {
-    let claimed = std.sys.Env.var_non_empty("PHUX_TERMINAL_ID") ?? ""
-    let of = std.sys.Env.var("PHUX_TERMINAL_SERVER") ?? std.sys.Env.var("PHUX_SOCKET") ?? ""
-    let here = place.socket()
-    if claimed.is_empty() || !of.is_empty() && !place.same(of, here) { return "phux is installed, but this agent is not inside a phux pane." }
-    let id = std.text.parse_u64(claimed.strip_prefix("@") ?? claimed) ?? 0
-    let not_in = "phux is installed, but this agent is not inside a phux pane: ${NAMES}"
-    if id == 0 || id > 4294967295 { return "${not_in} ${claimed}, but that is not a pane id." }
-    match try found(here, "@${id}") {
-        .Ok(.In(said)) => "phux: this agent runs inside phux pane ${said}.",
-        .Ok(.Out(why)) => "${not_in} @${id}, but ${why}.",
-        .Ok(.Unsure) => "phux is installed. ${NAMES} @${id}, but phux could not check that this process runs there: its server does not say.",
-        .Err(no) => "phux is installed. ${NAMES} @${id}, but phux could not check that this process runs there: its server did not say: ${no.message}.",
+priv fn greeting() -> str needs { phux.Io } {
+    match phux.who.own() {
+        .Nowhere => "phux is installed, but this agent is not inside a phux pane.",
+        .In { pane, session } => "phux: this agent runs inside phux pane ${pane} in session ${phux.quoted(session)}.",
+        .Doubted(d) => if d.sure is .Not { "phux is installed, but this agent is not inside a phux pane: ${d.text()}." } else { "phux is installed. ${d.text()}." },
     }
-}
-
-priv enum Whether { In(str), Out(str), Unsure }
-
-/// The server knows from the process that asks where it runs.
-priv fn found(socket: str, pane: str) -> Whether needs { phux.Io } fails { phux.Refusal } {
-    let l = phux.link.quick(socket, 2 * phux.SECOND)?
-    if l.own()? is .Some(own) {
-        let s = l.session(own.session)?
-        return .In("${own.at.text()} in session ${phux.quoted(s.session.name)}")
-    }
-    if l.asker() is .Unconfirmed { return .Unsure }
-    let b = match try l.block(pane) {
-        .Ok(b) => b,
-        .Err(no) if no.code == "no_such_target" => return .Out("its server has no such pane"),
-        .Err(no) => fail no,
-    }
-    let s = l.session(b.session)?
-    let ended = if phux.link.view_of(s, b.block.block) is .Some(v) { l.row(s, v).state == "ended" } else { true }
-    .Out(if ended { "the pane's program has ended" } else { ELSEWHERE })
 }

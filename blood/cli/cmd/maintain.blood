@@ -24,9 +24,10 @@ pub enum Maintain {
     @phux.Family(with: true)
     Audit(phux.audit.Audit),
     PreviewUpgrade(phux.preview.Upgrade),
+    Migrate(phux.migrate.Migrate),
 }
 
-pub fn Maintain.run(c: Maintain, mut out: Out) -> u8 needs { Io, plugin.Carried, lua.Library } fails { Refusal } {
+pub fn Maintain.run(c: Maintain, mut out: Out) -> u8 needs { Shows, plugin.Carried, lua.Library } fails { Refusal } {
     match c {
         .Config(one) => phux.cfg.run(one, mut out)?,
         .Plugin(one) => phux.plugins.run(one, mut out)?,
@@ -45,5 +46,6 @@ pub fn Maintain.run(c: Maintain, mut out: Out) -> u8 needs { Io, plugin.Carried,
         .Report(one) => phux.report.run(one, mut out)?,
         .Audit(one) => phux.audit.run(one, mut out)?,
         .PreviewUpgrade(one) => phux.preview.run(one, mut out),
+        .Migrate(one) => phux.migrate.run(one, mut out)?,
     }
 }

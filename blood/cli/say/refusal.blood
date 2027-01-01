@@ -16,6 +16,8 @@ pub struct Refusal {
     pub cause: str = "",
     /// What is known of a change whose answer never came, as JSON.
     pub recovery: Option<std.json.Value> = .None,
+    /// The name of the documents that this command prints, if they have one.
+    pub schema: str = "",
     /// It is only a sentence, so a script reads `ADVICE` where a person reads nothing more.
     pub is_plain: bool = false,
     /// Nothing is called that here. Something on another computer may be: `Out.elsewhere` then goes before the remedy.
@@ -50,6 +52,11 @@ pub fn refused(code: str, message: str, remedy: str = "", exit: u8 = 1) -> Refus
 /// It is part of phux, and not of this program yet.
 pub fn not_here(what: str) -> Refusal { refused("cli_error", "${what} is not in this phux yet", "the phux of the stable channel has it", 1) }
 
+/// Missions are data of their sessions, so the server at `store` keeps them as they are.
+pub fn no_missions(store: str) -> Refusal {
+    refused("cli_error", "this phux has no missions", "your tasks are not lost: they are kept with their sessions, in ${store}\n`phux update --channel stable --version v2.0.2` goes back to a phux that shows them", 1)
+}
+
 /// It is in 1.x and not in 2.0, in no language. `instead` is what does most of it, if anything does.
 pub fn only_in_one(what: str, instead: str) -> Refusal {
     let back = "`phux update --channel stable --version v0.194.0` goes back to phux 1.x, which has it"
@@ -61,7 +68,7 @@ pub fn no_longer(flag: str, instead: str) -> Refusal { refused("unsupported_serv
 
 /// What is known of a change that was not answered: whether it was made, and what a script does next.
 @derive(std.Json)
-priv struct Recovery { scope: RecoveryScope, effect_certainty: str, next_action: str }
+priv struct Recovery { @std.Json(omit_empty) operation_id: Option<str> = .None, scope: RecoveryScope, effect_certainty: str, next_action: str }
 
 @derive(std.Json)
 priv struct RecoveryScope { kind: str }
@@ -75,9 +82,18 @@ pub fn Refusal.of_input(r: Refusal, certainty: str) -> Refusal {
     out
 }
 
+/// For a write to the work store. By `operation` it is asked for again, and is done once.
+pub fn Refusal.of_work(r: Refusal, operation: str, certainty: str) -> Refusal {
+    let out = r.clone()
+    let what = Recovery { operation_id: .Some(operation.clone()), scope: RecoveryScope { kind: "work_store" }, effect_certainty: certainty.clone(), next_action: "reconcile" }
+    out.recovery = .Some(std.json.decode<std.json.Value>(std.json.encode(what)) ?? .Null)
+    out
+}
+
 /// The one line that `--json` has instead of an answer.
 pub fn Refusal.document(r: Refusal, warnings: Vec<str>) -> str {
-    let out = "{\"schema_version\":1,\"error\":{\"code\":${std.json.encode(r.code)},\"message\":${std.json.encode(r.message)}"
+    let out = if r.schema.is_empty() { "{" } else { "{\"schema\":${std.json.encode(r.schema)}," }
+    out.push("\"schema_version\":1,\"error\":{\"code\":${std.json.encode(r.code)},\"message\":${std.json.encode(r.message)}")
     if !r.not_started.is_empty() { out.push(",\"auto_start_error\":${std.json.encode(r.not_started)}") }
     if r.recovery is .Some(v) { out.push(",\"recovery\":${std.json.encode(v)}") }
     if !r.cause.is_empty() { out.push(",\"cause_code\":${std.json.encode(r.cause)}") }

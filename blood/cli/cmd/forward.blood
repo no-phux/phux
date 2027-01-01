@@ -93,9 +93,7 @@ pub fn run(c: Forward, mut out: phux.Out) -> u8 needs { phux.Io, Resets } fails 
 }
 
 priv fn begin(c: Begin, mut out: phux.Out) -> u8 needs { Runs } fails { phux.Refusal } {
-    if place.machine_policy() is .Some(rules) {
-        fail phux.refused("permission_denied", "this phux does not read ${rules} yet, which may forbid forwarding; the phux of the stable channel does", "`phux policy` there shows it", 2)
-    }
+    if place.machine_policy() is .Some(_) { may_begin(phux.there.edge([]) ?? [], c.agent)? }
     if c.agent { return lend(c, mut out)? }
     let (l, pane) = if c.pane is .Some(typed) && c.remote.remote is .None { phux.link.of_read(mut out, typed)? } else { (phux.link.at(mut out, c.remote, false)?, (c.pane ?? "").clone()) }
     let here = read_all("-L", c.local)?
@@ -109,7 +107,7 @@ priv fn begin(c: Begin, mut out: phux.Out) -> u8 needs { Runs } fails { phux.Ref
 }
 
 /// Only a sentence, as 1.x has it.
-priv fn wrong(why: str, exit: u8 = 1) -> phux.Refusal { phux.Refusal { code: "", message: why.clone(), exit } }
+pub fn wrong(why: str, exit: u8 = 1) -> phux.Refusal { phux.Refusal { code: "", message: why.clone(), exit } }
 
 priv fn read_all(flag: str, typed: Vec<str>) -> Vec<Spec> fails { phux.Refusal } {
     let all: Vec<Spec> = []

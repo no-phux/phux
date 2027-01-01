@@ -88,7 +88,7 @@ pub struct Add {
 }
 
 /// Which form it is. A link has a key in it, so nobody is shown one.
-priv enum Form { Manual(str, str), Ssh, Link(str) }
+priv enum Form { Manual(str, str), Ssh, Link(str, str) }
 
 priv fn add(c: Add, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
     c.fits_role()?
@@ -99,9 +99,8 @@ priv fn add(c: Add, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refu
     }
     match form {
         .Manual(name, endpoint) => write_down(c, name, endpoint, by, mut out)?,
-        // The edge has no form for these yet.
         .Ssh => over_ssh(c, mut out)?,
-        .Link(_) => fail phux.not_here("adding a computer with a link"),
+        .Link(name, link) => add_linked(c, name, link, mut out)?,
     }
 }
 
@@ -151,16 +150,16 @@ priv fn authority_of(c: Add, endpoint: str) -> Option<str> fails { phux.Refusal 
 priv fn Add.form(c: Add) -> Form needs { phux.Io } fails { phux.Refusal } {
     if c.code is .Some(link) {
         if c.endpoint is .Some(_) { fail code_conflict("an ENDPOINT") }
-        return c.link(link, c.name is .Some(_))?
+        return c.link(c.target, link, c.name is .Some(_))?
     }
     if c.endpoint is .Some(at) {
-        if is_link(at) { return c.link(at, c.name is .Some(_))? }
+        if is_link(at) { return c.link(c.target, at, c.name is .Some(_))? }
         if c.name is .Some(_) {
             fail phux.refused("registry", "--name does not combine with a NAME ENDPOINT pair: the first argument is the name", "drop --name, or pass only the endpoint URI with --name NAME", 2)
         }
         return c.manual(c.target, at)?
     }
-    if is_link(c.target) { return c.link(c.target, false)? }
+    if is_link(c.target) { return c.link(c.name ?? "", c.target, false)? }
     if c.target.contains("://") { return c.manual(c.name ?? name_from(c.role, c.target)?, c.target)? }
     if c.has_credentials() {
         fail phux.refused("registry", "--token-file, --cert-fingerprint, --tls-server-name, and --ca-fingerprint belong to the manual form, which registers an endpoint you already hold credentials for",
@@ -176,13 +175,13 @@ priv fn Add.manual(c: Add, name: str, endpoint: str) -> Form fails { phux.Refusa
 }
 
 /// A link has the address and every key, so nothing else may name one.
-priv fn Add.link(c: Add, link: str, is_named_twice: bool) -> Form fails { phux.Refusal } {
+priv fn Add.link(c: Add, name: str, link: str, is_named_twice: bool) -> Form fails { phux.Refusal } {
     if c.role is .Satellite { fail code_conflict("--role satellite") }
     if is_named_twice { fail code_conflict("--name") }
     if c.session is .Some(_) { fail code_conflict("--session") }
     if c.has_credentials() { fail code_conflict("a manual credential flag") }
     if c.of_ssh() is .Some(flag) { fail code_conflict(flag) }
-    .Link(link.clone())
+    .Link(name.clone(), link.clone())
 }
 
 priv fn code_conflict(other: str) -> phux.Refusal {

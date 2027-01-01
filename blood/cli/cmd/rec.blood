@@ -135,7 +135,7 @@ priv fn record(c: Record, mut out: phux.Out) -> u8 needs { phux.Io } fails { phu
     }
 }
 
-priv fn is_there(path: str) -> bool needs { std.sys.Fs } { match try std.sys.Fs.stat(path) { .Ok(_) => true, .Err(_) => false } }
+priv fn is_there(path: str) -> bool needs { std.sys.Fs } { match try std.sys.Fs.lstat(path) { .Ok(_) => true, .Err(_) => false } }
 
 /// Ends what was recorded of an attach: as a picture if the person wanted one, with how `rec` draws it unasked.
 pub fn Plan.finish(p: Plan, mut out: phux.Out) needs { phux.Io } {
@@ -168,7 +168,7 @@ priv fn written(path: str, cast: phux.cast.Cast, version: u8) needs { phux.Io } 
 
 priv fn exported(l: Look, plan: Plan, cast: phux.cast.Cast) -> Recorded needs { phux.Io } fails { phux.Refusal } {
     if !(plan.format is .Cast) { return drawn(l, plan, cast)? }
-    let size = try { std.sys.Fs.stat(plan.cast)? } catch { why => fail plainly("rec failed: io: ${phux.line.in_words(why)}") }
+    let size = try { place.at_end(plan.cast)? } catch { why => fail plainly("rec failed: io: ${phux.line.in_words(why)}") }
     Recorded { bytes: size.len, cols: cast.header.cols, duration_ms: cast.lasts(), format: "cast", frames: cast.events.len(), path: plan.path.clone(), rows: cast.header.rows }
 }
 

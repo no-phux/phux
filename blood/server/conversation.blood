@@ -81,4 +81,4 @@ priv fn goes_on_in(launch: terminal.Launch, saved: Saved) -> Option<str> needs {
     if is_dir(first) { .Some(first) } else { .None }
 }
 
-priv fn is_dir(path: str) -> bool needs { std.sys.Fs } { (std.sys.Fs.stat(std.sys.Fs.resolve(path) ?? { return false }) ?? { return false }).kind is .Dir }
+priv fn is_dir(path: str) -> bool needs { std.sys.Fs } { (place.at_end(path) ?? { return false }).kind is .Dir }

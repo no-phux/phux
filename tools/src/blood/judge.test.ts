@@ -13,7 +13,7 @@ import {
   shareOf,
   verdict,
 } from "./judge.ts";
-import { lacksItself, missing, readHelp, withoutPhux, worth } from "./rust-help.ts";
+import { lacksItself, missing, readHelp, reasons, withoutPhux, worth } from "./rust-help.ts";
 
 test("a listed test that fails or did not run is an error", () => {
   const all = new Map([
@@ -115,10 +115,12 @@ test("where there is a browser, what lacked only that has to pass", () => {
 });
 
 test("what the command line in Blood does not pass has a cause and exists", () => {
-  const { fails } = readCliList();
+  const { fails, alone } = readCliList();
   expect([...fails.keys()]).toEqual([...fails.keys()].toSorted());
-  expect([...fails.values()].filter((cause) => cause === "")).toEqual([]);
-  exist([...fails.keys()]);
+  const more = [...alone.keys()].filter((test) => !fails.has(test));
+  expect(more).toEqual(more.toSorted());
+  expect([...alone.values()].filter((cause) => cause === "")).toEqual([]);
+  exist([...alone.keys()]);
 });
 
 test("says which green tests had the Rust phux do something, and what", () => {
@@ -132,7 +134,7 @@ test("says which green tests had the Rust phux do something, and what", () => {
   const notes =
     "phux\ta::x\nmail\ta::x\nmail\ta::x\nweb\ta::y\nmail\ta::y\nphux\ta::own\nweb\ta::red\n";
   expect(worth(all, readHelp(notes), " beside the server")).toEqual([
-    "4 green, 2 of these with Rust's help beside the server; 1 run no phux at all",
+    "4 green: 2 without Rust's help, 2 with it beside the server; 1 run no phux at all",
     "  mail: 2",
     "  web: 1",
   ]);
@@ -141,7 +143,8 @@ test("says which green tests had the Rust phux do something, and what", () => {
 test("the red ones without Rust are named by the command that they ask for, and the others by their cause", () => {
   const help = readHelp("phux\ta::x\nmail\ta::x\nphux\ta::y\n");
   const causes = new Map([["a::y", "old store"]]);
-  expect(missing(["a::x", "a::y", "a::z"], help, causes, new Map())).toEqual([
+  const red = ["a::x", "a::y", "a::z"];
+  expect(missing(red, reasons(red, help, causes, new Map()))).toEqual([
     "\nasks for mail: 1",
     "  a::x",
     "\nno cause is known: 1",
@@ -164,25 +167,12 @@ test("where there is to be no Rust, the folders with a phux leave PATH", () => {
 /** Only phux itself runs these, so nobody is told that they are not there yet. */
 const WITHIN = ["host-pipe", "keeper", "resume-then-shell", "stdio-bridge", "target-pipe"];
 
-/** It has these, and they refuse some of what they are asked, in the file beside each. */
-const REFUSE = {
-  "chat invite": "blood/cli/cmd/chat.blood",
-  "chat join": "blood/cli/cmd/chat.blood",
-  "host add": "blood/cli/cmd/host/add.blood",
-};
-
 test("what goes to Rust is what the command line in Blood says that it lacks", () => {
   const own = lacksItself();
   expect(own.length).toBeGreaterThan(0);
-  for (const [name, file] of Object.entries(REFUSE))
-    expect([name, readFileSync(repoPath(file), "utf8").includes("phux.not_here(")]).toEqual([
-      name,
-      true,
-    ]);
-  const names = [...own, ...Object.keys(REFUSE)];
   // The same command by its other name.
-  const other = names.filter((name) => name.startsWith("host "));
-  const both = [...names, ...other.map((name) => name.replace("host ", "machine "))];
+  const other = own.filter((name) => name.startsWith("host "));
+  const both = [...own, ...other.map((name) => name.replace("host ", "machine "))];
   const { rust } = readCliList();
   expect(rust).toEqual([...both, ...WITHIN.filter((name) => rust.includes(name))].toSorted());
 });

@@ -44,6 +44,7 @@ pub fn main() -> u8 {
         if words.len() > 0 && words[0] == phux.tui.CLIENT {
             return provide { std.os.ExitCleanup, bphux.net.ResizeSym, bphux.net.ParentSym } { bphux.attach_command(words[1..]) }
         }
+        if words.len() > 0 && words[0] == phux.keeper.WORD { return provide { store.Sqlite, store.Disk } { phux.keeper.run(words) } }
         if words.len() > 0 && words[0] == phux.again.THEN_SHELL { return phux.again.then_shell(words) }
         let (code, args) = match of_server(words) { .Some(args) => (0u8, Option.Some(args)), .None => provide { phux.old.Stdin, phux.words.Turns, lua.Library, terminal.Sys, tile.Session, std.tasks.PoolTasks, phux.forward.Resets } { answered() } }
         let .Some(given) = args else { return code }
@@ -81,6 +82,10 @@ priv fn started(w: phux.old.Words, mut out: Out) -> u8 needs { Shows, phux.old.S
     let root = commands()
     let typed = w.all.clone()
     if typed.len() > 0 && typed[0] == "__complete_word__" { return offered(root, typed, mut out) }
+    if has_key(typed) {
+        return out.refuse(refused("workload", "the command line was refused and is not echoed, because it appears to contain key material",
+            "pass certificates and CSRs on stdin or with --file, and keep private keys out of arguments entirely", 2))
+    }
     if phux.capabilities.wanted(typed) {
         if typed.len() == 2 { return phux.capabilities.run(root, mut out) }
         return out.refuse(refused("usage_error", "--capabilities --json is a standalone endpoint and cannot be combined with other arguments", "run `phux --help` for usage", 2))
@@ -96,10 +101,17 @@ priv fn started(w: phux.old.Words, mut out: Out) -> u8 needs { Shows, phux.old.S
     if line.stop is .Some(why) {
         // 1.x may know words that are none here, for its own server.
         if !(why is .Help { .. } | .Version) && of_old(w, root, .None, mut out) is .Some(code) { return code }
-        if why is .UnknownWord(word) && phux.later.named(root, line, word) is .Some(name) { return out.refuse(not_here("`phux ${name}`")) }
+        if why is .UnknownWord(word) && phux.later.named(root, line, word) is .Some(name) { return out.refuse(lacking(name, w.all)) }
         return stopped(root, line, why, words, mut out)
     }
     match try run(root, line, words, w, mut out) { .Ok(code) => code, .Err(no) => out.refuse(no) }
+}
+
+/// What to say of a command that this program does not have.
+priv fn lacking(name: str, words: Vec<str>) -> Refusal needs { std.sys.Env, std.sys.Process, std.sys.Fs } {
+    if name != "mission" { return not_here("`phux ${name}`") }
+    let named = phux.old.named(words).socket
+    no_missions(place.store(if named.is_empty() { place.socket() } else { named }))
 }
 
 priv fn run(root: Node, move line: Line, words: Vec<str>, w: phux.old.Words, mut out: Out) -> u8 needs { Shows, phux.old.Stdin, phux.words.Turns, plugin.Carried, lua.Library, phux.creator.Starts, phux.forward.Resets } fails { Refusal } {

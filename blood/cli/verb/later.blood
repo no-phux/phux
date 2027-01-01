@@ -1,17 +1,8 @@
 /// Commands of phux that this program does not have yet. Each goes from here when it comes.
 namespace phux.later
 
-/// What an administrator turned off (docs/machine-policy.md) is for the command to refuse, not for the server:
-/// - `relay` asks for `allow-relay` before anything else, as `pair` does for `allow-pairing`. Exit 2, code
-///   `permission_denied`, the words of `MachinePolicy::refusal` in crates/phux-config, with its `REMEDY`. A policy that
-///   can't be trusted, or that needs a newer phux, locks all of it.
-/// - Every way out asks `MachinePolicy::transport`. `phux-edge` does so for `--remote` and `box/@1`.
-///
 /// The same as `rust` in tools/src/blood/cli-judge.toml, without those that only phux itself runs.
-pub const NAMES: [str; 12] = [
-    "claim", "host join", "host minimal", "host renew", "host ticket", "mail",
-    "migrate", "mission", "policy", "relay", "web", "workload",
-]
+pub const NAMES: [str; 1] = ["mission"]
 
 /// The command that `word` is, below the one that `line` leads to.
 pub fn named(root: phux.Node, line: phux.Line, word: str) -> Option<str> {

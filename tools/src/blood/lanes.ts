@@ -27,7 +27,7 @@ const ENGINE = [
 const CALLS = ["crates/phux-vt/**", "Cargo.lock", "rust-toolchain.toml", ".cargo/**"];
 const CLIENT = [
   ".github/workflows/blood-{client,terminal}.yml",
-  "blood/{agents,chat,cli,client,config,web,dev,document,edge,inside,lua,machine,model,page,plugin,server,share,shipped,state,store,terminal,tile,tui,window,wire,words}/**",
+  "blood/{agents,chat,cli,client,config,web,dev,document,edge,inside,lua,machine,mail,model,page,plugin,server,share,shipped,state,store,terminal,tile,tui,window,wire,words}/**",
   "blood/workspace.blood",
   ".config/{lua,sqlite}.json",
   "crates/phux-wire-fixtures/tests/v2/*.txt",
@@ -68,12 +68,12 @@ const SERVER = [
 const JUDGE = [
   ".github/workflows/blood-judge.yml",
   ".config/{lua,old-phux,sqlite}.json",
-  "blood/{agents,chat,cli,config,document,edge,inside,lua,machine,page,plugin,server,share,shipped,state,store,terminal,tile,window,wire,words}/**",
+  "blood/{agents,chat,cli,config,document,edge,inside,lua,machine,mail,page,plugin,server,share,shipped,state,store,terminal,tile,window,wire,words}/**",
   "crates/phux-{edge,pairing}/**",
   "crates/phux-wire-fixtures/tests/v2/*.txt",
   "docs/spec/wire-schema-2.json",
   "tools/src/blood/{cli-judge,server-judge*}.toml",
-  "tools/src/blood/{judge*,sources,suites}.ts",
+  "tools/src/blood/{answers,judge*,rust-help,sources,suites,switch-*}.ts",
   "just/blood.just",
 ];
 /** Values alone. The app has a copy of its own of them, and phux's tests try them. */
