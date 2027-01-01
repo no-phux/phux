@@ -12,8 +12,8 @@ pub(crate) use chat::ChatArgs;
 pub(crate) use cli::*;
 pub(crate) use diagnostics::report_no_server;
 pub(crate) use phux_pairing::commands::{
-    around, consent, duration, enroll, host, json_err, link_error, listening, locked, native, pair,
-    quote, remote, remote_target, runtime, satellite, toml_registry, workload,
+    around, consent, duration, enroll, host, json_err, link_error, listening, locked, meeting,
+    native, pair, quote, remote, remote_target, runtime, satellite, toml_registry, workload,
 };
 pub(crate) use quote::sh_quote;
 pub(crate) use runtime::{build_cli_runtime, cli_runtime};

@@ -16,18 +16,16 @@ use std::process::ExitCode;
 
 use phux_client::blocks::Link;
 use phux_config::socket::default_socket_path;
+use phux_protocol::v2;
 use phux_protocol::v2::host::one_attach::{Asked, OPEN};
-use phux_protocol::{Version, v2};
 
 use super::cli_runtime;
+pub(crate) use super::meeting::UNSEEDED_ENV;
+use super::meeting::{parse_port_range, protocol_version};
 
 /// The version of the one-line document `phux bootstrap` prints. A reader
 /// tolerates fields it does not know, so adding one does not bump it.
 pub(crate) const SCHEMA_VERSION: u32 = 1;
-
-/// Set by a client that begins a session itself when its person wants one: a
-/// server started for it has none.
-pub(crate) const UNSEEDED_ENV: &str = "PHUX_UNSEEDED";
 
 /// Everything `phux bootstrap` was invoked with.
 pub(crate) struct BootstrapArgs {
@@ -117,37 +115,6 @@ fn document(mut listener: serde_json::Value) -> String {
     listener.to_string()
 }
 
-/// A protocol version as `major.minor.patch`.
-pub(crate) fn protocol_version(of: Version) -> String {
-    format!("{}.{}.{}", of.major, of.minor, of.patch)
-}
-
-/// Parse `MIN-MAX` (or a single `PORT`) into an inclusive, nonzero range.
-pub(crate) fn parse_port_range(raw: &str) -> Result<(u16, u16), String> {
-    let port = |text: &str| {
-        text.trim()
-            .parse::<u16>()
-            .ok()
-            .filter(|port| *port != 0)
-            .ok_or_else(|| {
-                format!(
-                    "{text} is not a port in 1-65535",
-                    text = crate::output::quoted(text)
-                )
-            })
-    };
-    // A single port is the range from it to itself.
-    let (min, max) = raw.split_once('-').unwrap_or((raw, raw));
-    let (min, max) = (port(min)?, port(max)?);
-    if min > max {
-        return Err(format!(
-            "{raw} has its lower bound last",
-            raw = crate::output::quoted(raw)
-        ));
-    }
-    Ok((min, max))
-}
-
 /// Run the hidden `phux bootstrap` as parsed.
 pub(crate) fn run(args: crate::commands::BootstrapArgs, socket: Option<PathBuf>) -> ExitCode {
     let crate::commands::BootstrapArgs {
@@ -165,19 +132,7 @@ pub(crate) fn run(args: crate::commands::BootstrapArgs, socket: Option<PathBuf>)
 
 #[cfg(test)]
 mod tests {
-    use super::{document, parse_port_range, protocol_version, v2};
-
-    #[test]
-    fn port_ranges_parse_and_refuse_nonsense() {
-        assert_eq!(parse_port_range("60000-61000"), Ok((60000, 61000)));
-        assert_eq!(parse_port_range("60001"), Ok((60001, 60001)));
-        assert_eq!(parse_port_range(" 5 - 9 "), Ok((5, 9)));
-        assert!(parse_port_range("9-5").is_err());
-        assert!(parse_port_range("0-5").is_err());
-        assert!(parse_port_range("1-70000").is_err());
-        assert!(parse_port_range("ssh").is_err());
-        assert!(parse_port_range("").is_err());
-    }
+    use super::{document, protocol_version, v2};
 
     #[test]
     fn the_document_carries_the_listener_and_both_versions_on_one_line() {
