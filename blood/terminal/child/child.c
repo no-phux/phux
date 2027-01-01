@@ -114,7 +114,9 @@ static void close_each(int from) {
     getrlimit(RLIMIT_NOFILE, &most);
     for (int fd = from, end = most.rlim_max < 1 << 20 ? (int)most.rlim_max : 1 << 20; fd < end; fd++) close(fd);
 }
-static int may_go, is_there;
+static int may_go, is_there, goes_without;
+// For a test: 1 is a system that makes no thread, 2 one without `close_range` as well.
+void phux_goes_without(int what) { goes_without = what; }
 static int holds(void *none) {
     (void)none;
     while (__atomic_load_n(&may_go, __ATOMIC_ACQUIRE) == 0) syscall(SYS_futex, &may_go, FUTEX_WAIT, 0, NULL, NULL, 0);
@@ -123,12 +125,13 @@ static int holds(void *none) {
 // Linux gives a child a table as large as that of the server, hundreds of kilobytes with a thousand terminals. Only
 // a table that two share is made anew, so somebody shares it for a moment. That is a thread and no process: whoever
 // ends the child at any moment ends it too, and nobody is left who holds the locks of the server. It has no pthread,
-// as nothing but plain calls is allowed between fork and exec. Without it the whole table is copied.
+// as nothing but plain calls is allowed between fork and exec. Without it the whole table is copied: so it always
+// is with musl, whose `clone` makes no threads.
 static void drop_descriptors(int from) {
     static char stack[8192] __attribute__((aligned(16)));
     int flags = CLONE_FILES | CLONE_VM | CLONE_SIGHAND | CLONE_THREAD | CLONE_PARENT_SETTID | CLONE_CHILD_CLEARTID;
-    int other = clone(holds, stack + sizeof stack, flags, NULL, &is_there, NULL, &is_there);
-    if (syscall(SYS_close_range, from, ~0U, 2 /* CLOSE_RANGE_UNSHARE */) != 0) close_each(from);
+    int other = goes_without > 0 ? -1 : clone(holds, stack + sizeof stack, flags, NULL, &is_there, NULL, &is_there);
+    if (goes_without > 1 || syscall(SYS_close_range, from, ~0U, 2 /* CLOSE_RANGE_UNSHARE */) != 0) close_each(from);
     if (other < 0) return;
     __atomic_store_n(&may_go, 1, __ATOMIC_RELEASE);
     syscall(SYS_futex, &may_go, FUTEX_WAKE, 1, NULL, NULL, 0);
@@ -136,6 +139,7 @@ static void drop_descriptors(int from) {
     for (int n; (n = __atomic_load_n(&is_there, __ATOMIC_ACQUIRE)) != 0;) syscall(SYS_futex, &is_there, FUTEX_WAIT, n, NULL, NULL, 0);
 }
 #else
+void phux_goes_without(int what) { (void)what; }
 static void drop_descriptors(int from) { for (int fd = from, end = getdtablesize(); fd < end && fd < 65536; fd++) close(fd); }
 #endif
 
