@@ -78,7 +78,6 @@ mod window;
 pub(crate) mod worktree;
 
 pub(crate) use archive::share;
-pub(crate) use refusals::no_share_only;
 use refusals::{
     LIST, no_acp, no_agent_command, no_command, no_execution, no_page_mirror, no_tree_command,
     not_here, without,
