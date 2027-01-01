@@ -1,5 +1,10 @@
 //! Admitting one WebSocket peer: TLS, the HTTP upgrade, and typed accept errors.
 
+#![allow(
+    clippy::result_large_err,
+    reason = "tokio-tungstenite fixes the HTTP rejection response type for its handshake callback"
+)]
+
 use std::io;
 use std::net::{IpAddr, SocketAddr};
 
@@ -55,10 +60,6 @@ pub(super) async fn ws_admit(
         let captured: std::rc::Rc<std::cell::RefCell<Option<Admitted>>> =
             std::rc::Rc::new(std::cell::RefCell::new(None));
         let sink = captured.clone();
-        #[allow(
-            clippy::result_large_err,
-            reason = "tokio-tungstenite fixes the HTTP rejection response type for its handshake callback"
-        )]
         let callback = move |req: &Request, resp| {
             if let Some(refused) = origins.refuses_pinned(req) {
                 return Err(refused);
@@ -78,10 +79,6 @@ pub(super) async fn ws_admit(
         let admitted = captured.borrow_mut().take();
         (ws, admitted)
     } else {
-        #[allow(
-            clippy::result_large_err,
-            reason = "tokio-tungstenite fixes the HTTP rejection response type for its handshake callback"
-        )]
         let callback = move |req: &Request, resp| anonymous_ws_upgrade(req, resp, &origins);
         (ws_upgrade(stream, source_ip, callback).await?, None)
     };
