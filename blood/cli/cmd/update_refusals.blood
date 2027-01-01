@@ -41,7 +41,7 @@ pub fn refusal(what: What, message: str) -> phux.Refusal {
 priv fn way_out(what: What) -> str {
     match what {
         .Tag => "pass a tag from https://github.com/no-phux/phux/releases, like `--version v1.2.3`",
-        .Platform => "build from source: see https://docs.phux.sh/installation#build-from-source",
+        .Platform => "see https://docs.phux.sh/install-options#requirements",
         .Fetch => "check network access to github.com, then retry; `phux update --check` re-reads the release manifest, and `--version vX.Y.Z` installs a pinned release without it",
         .Checksum | .Mismatch => "nothing was installed. Re-run to download again; if it mismatches a second time, do not install this artifact by hand — report it at https://github.com/no-phux/phux/issues",
         .Unsigned => "nothing was installed. Re-run in a minute in case a release is still uploading; if it fails again, do not install this artifact by hand — report it at https://github.com/no-phux/phux/issues",
