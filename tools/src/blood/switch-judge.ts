@@ -53,8 +53,8 @@ export interface How {
 export async function judgeSwitch(phux: string, filter: string, { shard, count }: How = {}) {
   const beside = edge();
   for (const one of [phux, beside]) if (!existsSync(one)) throw new Failure(`there is no ${one}`);
-  const { rust, fails } = readCliList();
-  const here = excused(fails, hasBrowser(process.env), lacking(process.env));
+  const { rust, alone: known } = readCliList();
+  const may = excused(known, hasBrowser(process.env), lacking(process.env));
   const own = { PHUX_TEST_CLI: phux, PHUX_TEST_SERVER: phux, PHUX_TEST_EDGE: beside };
   const left = new Set<string>();
   const run = (choose: readonly string[], add: Record<string, string>, stayed?: Set<string>) =>
@@ -83,7 +83,7 @@ export async function judgeSwitch(phux: string, filter: string, { shard, count }
       console.log(
         `\n${red.length} of ${all.size} red, and ${mended} of these pass with Rust's help`,
       );
-      why = reasons(red, again[1], fails, again[0]);
+      why = reasons(red, again[1], known, again[0]);
       console.log(missing(red, why).join("\n"));
     }
     if (count !== undefined) {
@@ -97,8 +97,9 @@ export async function judgeSwitch(phux: string, filter: string, { shard, count }
       };
       writeFileSync(count, JSON.stringify(said));
     }
-    const isFine = (test: string): boolean => here.get(test)?.startsWith("here:") === true;
-    const code = count !== undefined || red.every(isFine) ? 0 : 1;
+    const off = unlike(may, all, filter === EVERY && shard === undefined);
+    console.log(offLines(off).join("\n"));
+    const code = count !== undefined || isAsListed(off) ? 0 : 1;
     if (filter !== EVERY || (shard?.at ?? 1) !== 1) return code;
     console.log("\nwhat the tools of `phux mcp` answer, against their schemas:");
     return Math.max(code, await judgeAnswers(phux, phux));
@@ -113,6 +114,46 @@ function leftBehind(tests: readonly string[]): readonly string[] {
     `\n${tests.length} green, and left a program behind:`,
     ...tests.map((test) => `  ${test}`),
   ];
+}
+
+/** Where a run and the list of what may be red differ. */
+interface Unlike {
+  readonly red: readonly string[];
+  readonly passes: readonly string[];
+  readonly gone: readonly string[];
+}
+
+/** `all` says of each test that ran whether it passed. `whole` if each test was to run. */
+export function unlike(
+  may: ReadonlyMap<string, string>,
+  all: ReadonlyMap<string, boolean>,
+  whole: boolean,
+): Unlike {
+  const listed = [...may.keys()];
+  return {
+    red: [...all].flatMap(([test, ok]) => (ok || may.has(test) ? [] : [test])).toSorted(),
+    // What lacks something here may still pass.
+    passes: listed.filter((test) => all.get(test) === true && !isOfHere(may, test)),
+    gone: whole ? listed.filter((test) => !all.has(test)) : [],
+  };
+}
+
+const isOfHere = (may: ReadonlyMap<string, string>, test: string): boolean =>
+  may.get(test)?.startsWith("here:") === true;
+
+const isAsListed = ({ red, passes, gone }: Unlike): boolean =>
+  red.length + passes.length + gone.length === 0;
+
+const OFF = {
+  red: "Red, and not in the list",
+  passes: "Green, and in the list of those that are red: take it out",
+  gone: "In the list of those that are red, and did not run",
+} as const;
+
+function offLines(off: Unlike): readonly string[] {
+  return (["red", "passes", "gone"] as const).flatMap((key) =>
+    off[key].length === 0 ? [] : [`\n${OFF[key]}:`, ...off[key].map((test) => `  ${test}`)],
+  );
 }
 
 /** What only these still ask for may be red when phux changes over: nothing of them is in phux itself. */
@@ -143,12 +184,13 @@ export function absent({ parts }: Count): readonly string[] {
 }
 
 /**
- * What to say, in Markdown, and the exit status: nothing that was green once may be red. Without `before` it is for
- * good, and nothing but missions may be.
+ * What to say, in Markdown, and the exit status: nothing that was green once may be red, and what is red has to be just
+ * what `may` names. Without `before` it is for good, and nothing but missions may be.
  */
 export function countVerdict(
   all: Count,
   before: ReadonlySet<string> | undefined,
+  may: ReadonlyMap<string, string>,
 ): { readonly lines: readonly string[]; readonly code: number } {
   const [green, red] = [Object.keys(all.green), Object.keys(all.red)];
   const has: Help = new Map(Object.entries(all.green).map(([test, what]) => [test, new Set(what)]));
@@ -160,6 +202,9 @@ export function countVerdict(
     (t) => !Object.hasOwn(all.green, t) && !Object.hasOwn(all.red, t),
   );
   const lacks = absent(all);
+  const ran = [...green.map((t) => [t, true] as const), ...red.map((t) => [t, false] as const)];
+  // A part without its count is named already.
+  const off = unlike(may, new Map(ran), lacks.length === 0);
   const names = (title: string, tests: readonly string[]): readonly string[] =>
     tests.length === 0
       ? []
@@ -185,8 +230,11 @@ export function countVerdict(
     `| red | ${red.length} |`,
     `| red, and only missions are missing | ${missions.length} |`,
     "",
-    `Of the green ones ${all.idle.length} run no phux at all.${before === undefined ? "" : ` ${before.size} were green before.`}`,
+    `Of the green ones ${all.idle.length} run no phux at all, and ${all.left.length} left a program behind.${before === undefined ? "" : ` ${before.size} were green before.`}`,
     ...(lacks.length > 0 ? ["", `**No count came from ${lacks.join(", ")}.**`] : []),
+    ...names(OFF.red, off.red),
+    ...names(OFF.passes, off.passes),
+    ...names(OFF.gone, off.gone),
     ...names("Was green once and is red now", lost),
     ...names("Was green once and did not run", gone),
     ...names("Green, and left a program behind", all.left),
@@ -194,5 +242,5 @@ export function countVerdict(
     ...groups("What the red ones ask for", red, why),
   ];
   const wrong = before === undefined ? red.length - missions.length : lost.length;
-  return { lines, code: wrong > 0 || lacks.length > 0 ? 1 : 0 };
+  return { lines, code: wrong > 0 || lacks.length > 0 || !isAsListed(off) ? 1 : 0 };
 }

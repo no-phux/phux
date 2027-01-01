@@ -13,12 +13,15 @@ import { join } from "node:path";
 import { Failure } from "../lib/command.ts";
 import { api, gh, type Api } from "../lib/github.ts";
 import { list, str, strings, table } from "../lib/value.ts";
+import { excused, readCliList, type Need } from "./judge.ts";
 import { isBelow } from "./past-runs.ts";
 import { added, countVerdict, type Count } from "./switch-judge.ts";
 
 /** How blood-judge.yml names the whole count, as artifact. */
 const KEPT = "switch-count";
 const FILE = "switch-count.json";
+/** A job of its own has it. */
+const NOT_IN_CI: readonly Need[] = ["Claude Code"];
 /** Each holds all that was green before it, so more than one is only for branches that were merged. */
 const MOST = 10;
 
@@ -65,7 +68,7 @@ export function countSwitch(folder: string, repo: string | undefined): number {
   const parts = files.map((name) => JSON.parse(readFileSync(join(folder, name), "utf8")) as Count);
   const before = repo === undefined ? undefined : greenBefore(repo);
   const all = added(parts, before ?? []);
-  const { lines, code } = countVerdict(all, before);
+  const { lines, code } = countVerdict(all, before, excused(readCliList().alone, true, NOT_IN_CI));
   const text = `${lines.join("\n")}\n`;
   console.log(text);
   const summary = process.env["GITHUB_STEP_SUMMARY"];

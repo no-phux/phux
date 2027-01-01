@@ -12,10 +12,15 @@ const part = (at: string, green: Count["green"], red: Count["red"] = {}): Count 
   ever: Object.keys(green),
 });
 
+const may = new Map([
+  ["b::y", "until mail is there"],
+  ["b::z", "missions"],
+]);
+
 test("a red test is an error only if it was green once", () => {
   const first = part("1/2", { "a::x": [], "a::old": ["the Rust phux, on purpose"] });
   const second = part("2/2", {}, { "b::y": ["asks for mail"], "b::z": ["asks for mission"] });
-  const fresh = countVerdict(added([first, second], []), new Set());
+  const fresh = countVerdict(added([first, second], []), new Set(), may);
   expect(fresh.code).toBe(0);
   expect(fresh.lines).toContain("| green, Blood alone | **1** |");
   expect(fresh.lines).toContain("| green, with Rust or an old phux in the test on purpose | 1 |");
@@ -23,13 +28,15 @@ test("a red test is an error only if it was green once", () => {
   expect(fresh.lines).toContain("| red, and only missions are missing | 1 |");
 
   // Before the change for good, all but missions has to be there.
-  expect(countVerdict(added([first, second], []), undefined).code).toBe(1);
+  expect(countVerdict(added([first, second], []), undefined, may).code).toBe(1);
   const rest = part("2/2", {}, { "b::z": ["asks for mission"] });
-  expect(countVerdict(added([first, rest], []), undefined).code).toBe(0);
+  expect(
+    countVerdict(added([first, rest], []), undefined, new Map([["b::z", "missions"]])).code,
+  ).toBe(0);
 
   const before = new Set(["a::x", "b::y", "c::renamed"]);
   const all = added([first, second], before);
-  const fell = countVerdict(all, before);
+  const fell = countVerdict(all, before, may);
   expect(fell.code).toBe(1);
   expect(fell.lines.join("\n")).toContain("**Was green once and is red now: 1**\n\n- `b::y`");
   expect(fell.lines.join("\n")).toContain(
@@ -39,9 +46,28 @@ test("a red test is an error only if it was green once", () => {
   expect(all.ever).toEqual(["a::old", "a::x", "b::y"]);
 });
 
+test("what is red has to be just what the list names", () => {
+  const of = (green: readonly string[], red: readonly string[]) => {
+    const none = (tests: readonly string[]) => Object.fromEntries(tests.map((test) => [test, []]));
+    const all = added([part("1/1", none(green), none(red))], []);
+    const { code, lines } = countVerdict(all, new Set(), may);
+    return [code, lines.filter((line) => line.includes("the list"))];
+  };
+  expect(of(["a::x"], ["b::y", "b::z"])).toEqual([0, []]);
+  expect(of([], ["a::x", "b::y", "b::z"])).toEqual([1, ["**Red, and not in the list: 1**"]]);
+  expect(of(["b::y"], ["b::z"])[0]).toBe(1);
+  expect(of([], ["b::y", "b::renamed"])).toEqual([
+    1,
+    [
+      "**Red, and not in the list: 1**",
+      "**In the list of those that are red, and did not run: 1**",
+    ],
+  ]);
+});
+
 test("a part without a count is an error, and programs that stayed are named", () => {
   const one = { ...part("2/3", { "a::x": [] }), left: ["a::x"] };
-  const { code, lines } = countVerdict(added([one], []), new Set());
+  const { code, lines } = countVerdict(added([one], []), new Set(), may);
   expect(code).toBe(1);
   expect(lines).toContain("**No count came from 1/3, 3/3.**");
   expect(lines.join("\n")).toContain("**Green, and left a program behind: 1**\n\n- `a::x`");
