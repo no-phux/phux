@@ -1,5 +1,5 @@
-# The phux CLI, client and server in one binary, built from source:
-# `nix build`, `nix run`, `nix profile install github:no-phux/phux`.
+# The phux in Rust, which Nix still gives a Mac. Elsewhere phux (nix/phux-blood.nix)
+# takes its engine and its phux-edge from here.
 #
 # libghostty-vt-sys would download a prebuilt engine or clone Ghostty, and the
 # Nix sandbox allows neither. So phux's own engine, in Blood, is built first
@@ -134,7 +134,6 @@ craneLib.buildPackage (
   // {
     inherit cargoArtifacts;
 
-    # `nix build .#phux.engine` builds the engine alone.
     passthru = { inherit engine edge; };
 
     # The suite needs PTYs, sockets and the test runner; CI runs it.
