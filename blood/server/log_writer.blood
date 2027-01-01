@@ -1,11 +1,13 @@
-/// The process that signs and writes the log. It has its key, and no network. Nothing waits for it, and a server without
-/// one goes on.
+/// The process that signs and writes the log. It has its key, and no network. Only the answer to what is written down waits
+/// for it, and not for long; a server without one goes on.
 namespace phuxd
 
 /// So long it has to say which build it is, also to wait for the one before it to let go of the folder.
 priv const WRITER_SAYS_NS: u64 = 15_000_000_000
 /// So long it has to write the last.
 priv const WRITER_ENDS_NS: u64 = 2_000_000_000
+/// So long an answer waits for its line. Who hung up already is there a little longer.
+priv const HOLDS_NS: u64 = 1_500_000_000
 /// As much is on its way to it at once.
 priv const ON_ITS_WAY: u64 = 262144
 /// The longest line that it says.
@@ -18,6 +20,8 @@ pub linear struct Writer {
     priv since: u64,
     priv greeted: bool = false,
     priv ended: bool = false,
+    /// It said that it can't write, or something that it must not say.
+    priv is_no_good: bool = false,
     /// It was told that it ends.
     priv ends: bool = false,
     priv rx: std.bytes.Bytes,
@@ -36,6 +40,8 @@ pub linear struct Logs {
     priv pause: u64 = 0,
     /// It was told to end, and has until then.
     priv ends: Option<u64> = .None,
+    /// Since when answers wait, and up to which line they did not then.
+    priv holds: Option<(u64, u64)> = .None,
     /// Why the last one ended. The same is said once.
     priv why: str = "",
 }
@@ -101,7 +107,7 @@ pub fn Writer.hear(mut w: Writer, mut host: Host, ends: bool, now: u64) needs { 
             w.greeted = true
             continue
         }
-        if said.failed is .Some(why) { fail Misread { why } }
+        if said.failed is .Some(why) { w.is_no_good = true; fail Misread { why } }
         let (.Some(n), .Some(counted), .Some(settled)) = (said.wrote, said.counted, said.settled) else { fail Misread { why: "it says something that nobody knows" } }
         host.log.wrote(n, counted, settled)
     }
@@ -129,6 +135,8 @@ pub fn Writer.write(mut w: Writer) needs { std.os.Libc } {
 priv fn Loop.drops_writer(mut l: Loop, mut host: Host, why: str, now: u64) needs { Io } {
     let .Some(w) = move std.mem.take(mut l.logs.writer) else { return }
     let was_told = w.ends
+    // The next one writes what one that just ended did not.
+    if w.is_no_good || !w.ended { host.log.holds_nobody() }
     let (since, kill_at) = (w.since, if w.ended { now + WRITER_ENDS_NS } else { now })
     std.sys.Poll.deregister_fd(mut l.poll, w.words.borrow()) ?? {}
     l.logs.dying = .Some(((move w).close(), kill_at))
@@ -156,6 +164,7 @@ priv fn Loop.starts_writer(mut l: Loop, mut host: Host, now: u64) needs { Io } {
         },
     }
     host.log.begins_again()
+    host.log.holds_nobody()
     if why != l.logs.why { host.notes.push("what happens is not in the signed log for now: $why") }
     l.logs.why = why
     l.logs.again_at = if l.logs.ends is .Some(_) { NEVER } else { now + MOST_PAUSE_NS }
@@ -164,6 +173,7 @@ priv fn Loop.starts_writer(mut l: Loop, mut host: Host, now: u64) needs { Io } {
 /// Hears the writer, tells it what there is, and starts or ends it.
 pub fn Loop.writes_log(mut l: Loop, mut host: Host, now: u64) needs { Io } {
     l.turns_writer(mut host, now)
+    l.logs.lets_answers_go(mut host, now)
     if !host.log_asks.is_empty() && !host.log.is_unsure() { host.knows_unlogged() }
 }
 
@@ -185,8 +195,30 @@ priv fn Loop.turns_writer(mut l: Loop, mut host: Host, now: u64) needs { Io } {
     if l.logs.ends is .Some(until) { if now >= until { l.drops_writer(mut host, "it did not end", now) } }
 }
 
+/// Nobody waits for a writer that hangs.
+priv fn Logs.lets_answers_go(mut l: Logs, mut host: Host, now: u64) {
+    if !host.log.is_waited_for() { l.holds = .None; return }
+    let passed = host.log.passed()
+    let (since, was) = l.holds ?? (now, passed)
+    if was != passed { since = now }
+    l.holds = .Some((since, passed))
+    if now < since + HOLDS_NS { return }
+    l.holds = .None
+    host.log.holds_nobody()
+    let why = "its writer does not answer"
+    if why != l.why { host.notes.push("nobody knows whether what happens gets into the signed log for now: $why") }
+    l.why = why
+}
+
 /// When there is something to do for it, whatever happens until then.
 pub fn Logs.until(l: Logs, host: Host, now: u64) -> Option<u64> {
+    if host.has_key_answer() { return .Some(now) }
+    let goes_on = l.goes_on_at(host, now)
+    let Option.Some(held) = l.holds else { return goes_on }
+    .Some(std.num.min(held.0 + HOLDS_NS, goes_on ?? NEVER))
+}
+
+priv fn Logs.goes_on_at(l: Logs, host: Host, now: u64) -> Option<u64> {
     if l.dying is .Some(_) { return .Some(now + LOOKS_NS) }
     let .Some(w) = l.writer else { return if l.argv.is_empty() || l.again_at == NEVER { .None } else { .Some(l.again_at) } }
     if !w.greeted { return .Some(std.num.min(w.since + WRITER_SAYS_NS, l.ends ?? NEVER)) }

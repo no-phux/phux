@@ -57,6 +57,8 @@ pub linear struct Conn {
     priv ended: bool = false,
     /// What it types is taken until it hangs up, for the next server.
     pub keeps: bool = false,
+    /// An answer to it waits for the log, and the connection for that.
+    pub holds: bool = false,
     /// It is over: nobody is there, or it is given up.
     pub gone: bool = false,
     /// What the poll was last asked for.
@@ -167,7 +169,7 @@ pub fn Conn.hear(mut c: Conn, mut host: Host, now_ns: u64) {
         c.take_from(mut host, now_ns)
         c.waits_for_who(host)
     }
-    if c.ended && !c.has_to_wait && c.held is .None && !c.has_more() && c.waits() <= BEHIND { c.leaves(now_ns) }
+    if c.ended && !c.has_to_wait && c.held is .None && !c.has_more() && c.waits() <= BEHIND && !c.holds { c.leaves(now_ns) }
 }
 
 /// What it asked last may depend on who is paired. Until that is known nothing behind it has its turn.
@@ -199,8 +201,10 @@ priv fn Conn.hear_held(mut c: Conn, mut host: Host) {
 /// Takes what the host has for its client, while there is room for it.
 pub fn Conn.take_from(mut c: Conn, mut host: Host, now_ns: u64) {
     if c.door is .Some(_) { return c.take_lines(mut host, now_ns) }
-    if c.words is .Browser { return c.take_answer(mut host, now_ns) }
+    if c.words is .Browser { c.take_answer(mut host, now_ns) }
     let .Some(id) = c.client else { return }
+    c.holds = host.holds_answer(id)
+    if c.words is .Browser { return }
     if c.waits() <= BEHIND { host.take_out(id, mut c.tx, c.waits()) }
     // Who reads nothing gets no time to read the last.
     if host.is_lost(id) { c.gone = true } else if host.is_over(id) || host.is_cut(id) { c.leaves(now_ns) }
@@ -256,6 +260,8 @@ pub fn Conn.close(move c: Conn) needs { std.os.Libc } {
 
 /// Writes what it takes. A connection that is not read waits by itself: nobody else does.
 pub fn Conn.write(mut c: Conn) needs { std.os.Libc } {
+    // All that such a program hears is the answer.
+    if c.holds && c.words is .Browser { return }
     let most = std.num.min(c.tx.len(), c.sent + WRITE)
     while c.sent < most && !c.gone {
         match try std.os.send(c.fd, c.tx.view_of()[c.sent..most]) {
@@ -266,7 +272,7 @@ pub fn Conn.write(mut c: Conn) needs { std.os.Libc } {
     // Moving the rest each time would cost more than it frees.
     if c.sent == c.tx.len() { c.tx.clear(); c.sent = 0 } else if c.sent > BEHIND { c.tx.consume(c.sent); c.sent = 0 }
     if c.waits() > MOST_WAITS { c.gone = true }
-    if c.stage is .Leaves { .. } && c.waits() == 0 && !c.shut {
+    if c.stage is .Leaves { .. } && c.waits() == 0 && !c.shut && !c.holds {
         c.shut = true
         std.os.shutdown_write(c.fd) ?? { c.gone = true }
     }

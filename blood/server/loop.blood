@@ -70,6 +70,8 @@ pub fn Loop.rounds(mut l: Loop, mut host: Host, worker: store.Worker, files: Fil
         host.step()
         host.looks_after_unheld()
         host.looks_at_old_programs()
+        // The writer has the line of a call before its creator has the call. It writes it also when this server dies then.
+        if !host.log.is_told() { l.writes_log(mut host, now) }
         l.carry(mut host, worker, files, now)?
         l.inhibitor.follows(mut host)
         if files.rules_hang(now) is .Some(why) { host.notes.push(why) }
@@ -87,9 +89,9 @@ pub fn Loop.rounds(mut l: Loop, mut host: Host, worker: store.Worker, files: Fil
         l.edges(mut host, now)
         l.outside.carries(host, mut l.conns, now)
         l.upgrades(mut host, files, now)
-        l.settle(mut host, now)?
-        // Behind all that happened in this round.
+        // Before the answers to it, which wait until it is written.
         l.writes_log(mut host, now)
+        l.settle(mut host, now)?
         l.keeps(host, files)
         let end = l.end_at(alone_ns)
         if end is .Some(t) { if now >= t { return } }
@@ -246,7 +248,7 @@ pub fn Loop.settle(mut l: Loop, mut host: Host, now: u64) needs { Io } fails { s
     let i: u64 = 0
     while i < l.conns.len() {
         let late = l.conns[i].is_late(now)
-        if l.conns[i].gone || late || l.conns[i].stage is .Leaves { .. } && !l.conns[i].keeps {
+        if l.conns[i].gone || late || l.conns[i].stage is .Leaves { .. } && !l.conns[i].keeps && !l.conns[i].holds {
             if l.conns[i].keeps { l.conns[i].last_words(mut host) }
             l.conns[i].leaves_host(mut host)
         }

@@ -11,7 +11,7 @@ priv fn asks(mut h: Host, i: u64, method: str, args: str) -> str {
 
 priv fn look_answer(mut h: Host, i: u64) -> str {
     let all = std.bytes.Bytes.new()
-    h.clients[i].out.take(mut all)
+    h.clients[i].out.take(mut all, 0)
     while !all.is_empty() {
         match first(mut all) ?? { return "what it says can't be read" } {
             .Failed(no) => return if no.refusal is .Some(r) { if r.reason == "not_allowed" { r.reason.clone() } else { no.message.clone() } } else { no.message.clone() },

@@ -88,7 +88,7 @@ pub fn refused_as(mut h: Host, i: u64, ask: wire.FromClient) -> (str, str) {
     h.clients[i].out = Out.new()
     h.ask(h.clients[i].id, ask.clone())
     let all = std.bytes.Bytes.new()
-    h.clients[i].out.take(mut all)
+    h.clients[i].out.take(mut all, 0)
     while !all.is_empty() {
         if (first(mut all) ?? { return ("what it says can't be read", "") }) is .Failed(no) { return (if no.refusal is .Some(r) { r.reason.clone() } else { "no reason" }, no.message.clone()) }
     }

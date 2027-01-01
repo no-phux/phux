@@ -110,7 +110,7 @@ priv fn KeyLine.says(mut l: KeyLine, body: [u8]) { l.tx.push_u32_be(body.len().t
 pub fn Keys.step(mut k: Keys, mut host: Host, mut poll: std.sys.Poller) needs { std.os.Libc, std.sys.Poll } {
     host.settles_lends()
     if k.door is .Some(door) { if !k.is_watched { k.is_watched = (try std.sys.Poll.register_fd(mut poll, door.borrow(), Whose.Key(0).token(), interest(.Read))).is_ok() } }
-    for (id, body) in host.lends.take_answers() {
+    for (id, body) in host.takes_key_answers() {
         let .Some(i) = (k.lines.find_index { one => one.waits == Option.Some(id) }) else { continue }
         k.lines[i].waits = .None
         k.lines[i].says(body)
