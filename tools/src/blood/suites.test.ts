@@ -46,5 +46,8 @@ test("nextest's lines become outcomes", () => {
     ["terminal_e2e::ask_e2e::one", true],
     ["lifecycle_e2e::failure_ux_e2e::two", false],
   ]);
+  const leaks =
+    " LEAK [ 1.0s] (1/3) phux::server a::x\n FAIL + LEAK [ 1.0s] (2/3) phux::server a::y\n SIGABRT [ 1.0s] (3/3) phux::server a::z\n";
+  expect([...outcomes(leaks).values()]).toEqual([true, false, false]);
   expect(filterset(["a::b::c"])).toBe("(binary(=a) & test(=b::c))");
 });

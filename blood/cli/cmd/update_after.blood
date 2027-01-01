@@ -23,7 +23,7 @@ pub fn said_by(program: str, within: u64) -> Option<str> needs { std.sys.Process
 priv fn say_after(mut out: phux.Out) -> u8 needs { phux.Io } {
     let socket = place.socket()
     let is_old = phux.upgrade.runs_at(socket) is .Other(_)
-    if !is_old && phux.old.beside(socket) is .Some(b) { out.line(b.after_update(socket)) }
+    if !is_old { if phux.old.after_update(socket) is .Some(said) { out.line(said) } }
     for one in phux.doctor.too_old() { out.line("${one.detail}: ${one.hint ?? ""}") }
     0
 }
