@@ -202,7 +202,7 @@ fn does<E: Display>(what: impl Future<Output = Result<(), E>>) -> ExitCode {
 
 /// Write down what happens, for as long as this is kept.
 fn logs() -> impl Sized {
-    let log = crate::telemetry::init()
+    let log = crate::telemetry::init_at_once()
         .inspect_err(|why| complain(&format!("phux-edge has no log: {why}")));
     crate::telemetry::install_server_panic_hook();
     log
