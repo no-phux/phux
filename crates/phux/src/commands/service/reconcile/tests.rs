@@ -338,4 +338,7 @@ WantedBy=default.target
     let wanted = before.replace("RestartSec=30s\n", "RestartSec=30s\nOOMPolicy=continue\n");
     assert_eq!(body, wanted);
     assert_eq!(reconcile_unit(Manager::Systemd, &body), Reconcile::Current);
+    // What a person wrote there stays.
+    let own = body.replace("OOMPolicy=continue", "OOMPolicy=kill");
+    assert_eq!(reconcile_unit(Manager::Systemd, &own), Reconcile::Current);
 }
