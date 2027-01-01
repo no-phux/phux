@@ -12,8 +12,14 @@ at what kind of block a frame is about, so a new kind needs nothing here.
 `phuxd` starts the edge from its own folder and gives it one end of two socket pairs, as descriptors 0 and 1:
 
 - **words** (0): one JSON object per line, in both directions.
-- **hands** (1): descriptors, each with one byte. A line with `"fd": true` takes the next one. It is sent first, so it
-  is there when the line is read.
+- **hands** (1): descriptors, each with its number in 8 bytes (little endian). A line with `"fd": N` is about the one
+  with that number. Numbers start at 1 in each direction and rise by one. The descriptor is sent first, so it is there
+  when the line is read.
+
+Whoever reads such a line takes one descriptor and compares the numbers, also when it then refuses the line: the
+descriptor is closed then. If none is there, its number is another one, it came cut (`MSG_CTRUNC`, as when this process has no
+descriptor free), it came with fewer bytes, or one is there that no line is about, the two no longer agree on who is who.
+Then the edge ends, and all its connections with it. This holds in both directions.
 
 The edge moves both away from 0 and 1 at once, closed on exec, so that no `ssh` it starts has them. `phuxd` closes its
 ends on exec too, except for its own upgrade, so no shell has them. The first line each way is `{"edge": BUILD}` and
@@ -25,7 +31,7 @@ A connection is let in here first: TLS or QUIC, then its certificate or token ag
 does the edge make a socket pair, keep one end, and hand over the other with
 
 ```json
-{"comes": 7, "fd": true, "who": {"id": "sha256:…", "kind": "human", "for": null, "label": "phone",
+{"comes": 7, "fd": 7, "who": {"id": "sha256:…", "kind": "human", "for": null, "label": "phone",
  "may": ["observe,input@global"], "looks": false, "until": 1767225600, "shows": null,
  "transport": "quic", "from": "100.64.0.7:50123"}}
 ```
@@ -33,23 +39,40 @@ does the edge make a socket pair, keep one end, and hand over the other with
 `may` has the words of a record, worked out here by the same code as today. `looks` and `shows` are for browser
 links: it only looks, and at that session or block, if it is older than the link.
 
+Every field is always there. One that means more rights when it is empty says so in words: `"until": null` has no end,
+`"shows": null` is not held to one thing, `"for": null` acts for nobody else, `"looks": false` may do more than look. Where one is
+missing, unknown or of another type, that connection is refused, and the others go on. The same holds for `within` in
+`carry`, where `null` is the owner.
+
 Why nobody else can say this:
 
 - It counts only on the two sockets, which have no name and no path. Nobody can connect to them.
 - On its public socket `phuxd` goes by the kernel's word for who is there, and believes nothing about identity that is
   said there. What `HELLO` says there can only take rights away.
 - The edge can't name the owner. A `who` with no `id`, or with a word in `may` that `phuxd` can't read, is refused.
-- The edge can't be traced or have its descriptors taken by other programs of this user (not dumpable on Linux, the
-  hardened runtime on macOS).
 
 It is no wall against the edge itself: it runs as the user, and could connect to the public socket as the user's own
 program. That is how a hub reaches this computer, and stays as it is.
+
+Nor is it one against other programs of this user that may trace it or take its descriptors. Such a program can already
+reach the public socket as the user, so it gains little. The exception is a program that `phuxd` knows by its process and
+gives less, as one in a block. Today's server has the same limit. On Linux the edge makes itself not dumpable, which
+closes this way there.
 
 **Taking back.** The edge watches the records. `{"gone": 7, "why": "revoked" | "expired"}` ends a client at once, whatever it
 has sent already; one whose record now gives less has to come again. `phuxd` keeps `until` by its own clock, so an edge
 that hangs extends nothing. `{"paired": [who, …]}` lists what everybody who is paired may do, here or not, after each
 change, and `null` while that can't be read. `phuxd` needs it before it lets someone move a block to where others gain
 by it; with `null` only the owner does.
+
+**When the records can't be read.** As today. Nobody new comes in on a record that can't be read. Those who are connected
+stay while it is only for a moment, and for 5 s (`REGISTRY_GRACE`) when the file is missing, broken or open to others; then all who are here on
+its word end. Their `until` counts all the time. The list of browser guests and the tokens give no verdict while they
+can't be read, so those stay until their end, as today.
+
+**When the watching stops.** Stricter than today. Watching runs in the one loop that lets people in and it reports each round, every
+250 ms while somebody is here. If it panics, returns, or has not finished a round for 10 s, the edge exits, and with it every connection that
+it vouched for. `phuxd` starts a new one.
 
 ## Backpressure
 
@@ -74,7 +97,7 @@ side to hang up, and closes.
 ## Ways out
 
 **For a client of `phuxd`** whose first message is `TO` another computer: `phuxd` checks what the client may do and hands the whole
-connection over, with what was read of it: `{"carry": 9, "fd": true, "to": "box", "request": 1, "within": null, "had": "…"}`.
+connection over, with what was read of it: `{"carry": 9, "fd": 4, "to": "box", "request": 1, "within": null, "had": "…"}`.
 `within` is what a paired device may do there at most, and `null` for the owner. From then on no byte of it passes
 through `phuxd`. The edge dials, stamps `within` into `HELLO`, and holds the far server to it, as `server/way.rs` does
 today. It says `{"reached": "box", "host": "…"}` when it learns which host that is. Taking back works as above.
