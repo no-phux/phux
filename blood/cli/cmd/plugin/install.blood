@@ -10,7 +10,7 @@ priv fn store_dir(w: plugin.Writer) -> str needs { phux.Io } fails { config.Trou
 /// Puts the new config and the new lock file in their places, with the plugin of `s` at its new folder. Says whether
 /// it is on.
 priv fn point(w: plugin.Writer, s: plugin.Switch, before: plugin.LockFile, after: plugin.LockFile) -> bool needs { phux.Io } fails { config.Trouble } {
-    let d = config.Document.open(config.config_path(), false)?
+    let d = config.Document.open(config.config_path(), .ProductionState, false)?
     match try plugin.switched(d.text, d.path, s, phux.VERSION) {
         .Ok((text, on)) => { w.publish(move d, text, before, after)?; on },
         .Err(e) => { d.close(); fail e },

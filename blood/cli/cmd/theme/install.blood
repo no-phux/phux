@@ -15,6 +15,7 @@ pub fn install(source: str, mut out: phux.Out) needs { phux.Io } fails { config.
     if place.guard.forbidden(base) is .Some(why) { fail plugin.trouble(why) }
     std.sys.Fs.make_dir_all(base) catch { e => fail plugin.trouble("could not create ${base}: ${config.io_reason(e)}") }
     let kind: Kind = if source.contains("://") { .Url } else if plugin.is_dir(source) { .Folder } else if config.is_file(source) { .File } else { .Url }
+    if kind == .Folder && is_around(source, base) { fail plugin.trouble("${source} holds the themes that are installed (${base}), so it is no theme") }
     let name = name_from(match kind {
         // Ghostty's own themes have names like "Catppuccin Mocha".
         .File => stem(source).replace(" ", "-"),
@@ -27,6 +28,12 @@ pub fn install(source: str, mut out: phux.Out) needs { phux.Io } fails { config.
     } else { all.push(land(base, name, source, kind, "")?) }
     if out.json { answer(all, mut out); return }
     for l in all { out.line("installed ${l.name} (${l.mode}) -> `phux theme set ${l.name}`") }
+}
+
+/// Whether `folder` is `inner` or above it, whatever links lead there. It would be copied into itself.
+priv fn is_around(folder: str, inner: str) -> bool needs { std.sys.Fs } {
+    let (a, b) = (std.sys.Fs.resolve(folder) ?? { return false }, std.sys.Fs.resolve(inner) ?? { return false })
+    a == b || a == "/" || b.starts_with("${a}/")
 }
 
 /// One theme keeps the document that it always had.

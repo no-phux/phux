@@ -45,24 +45,46 @@ priv fn tab_called(s: wire.SessionView, name: str) -> wire.TabKey fails { phux.R
 }
 
 pub fn Thing.close(t: Thing) -> wire.Op {
-    let target: wire.CloseTarget = match t { .Session(k) => .Session(k), .Tab(k) => .Tab(k), .Block(k) => .Block(k) }
-    .Close(wire.OpClose { target, undo_for_ms: 0, only_if_empty: false, force: true })
+    .Close(wire.OpClose { target: target_of(t), undo_for_ms: 0, only_if_empty: false, force: true })
+}
+
+/// Closes it only if nothing in it runs.
+pub fn Thing.close_if_empty(t: Thing) -> wire.Op {
+    .Close(wire.OpClose { target: target_of(t), undo_for_ms: 0, only_if_empty: true, force: false })
+}
+
+priv fn target_of(t: Thing) -> wire.CloseTarget { match t { .Session(k) => .Session(k), .Tab(k) => .Tab(k), .Block(k) => .Block(k) } }
+
+/// What a close takes away.
+pub fn closed(t: wire.CloseTarget) -> Thing { match t { .Session(k) => .Session(k), .Tab(k) => .Tab(k), .Block(k) => .Block(k) } }
+
+/// `session ` or `tab ` before a key, which says by itself not what it is of.
+pub fn Held.kind(h: Held, target: str) -> str {
+    if !target.starts_with("^") { return "" }
+    match h.thing { .Session(_) => "session ", .Tab(_) => "tab ", .Block(_) => "" }
+}
+
+/// The blocks of a session in the order of their keys, which never changes.
+pub fn by_key(s: wire.SessionView) -> Vec<wire.BlockView> {
+    let all = s.blocks.clone()
+    all.sort_by_key({ b => b.block.key })
+    all
 }
 
 /// The blocks that end with it: its own and those bound to them. One that is only borrowed stays, unless it is the
 /// one that was named.
-pub fn Held.ends(h: Held) -> u64 {
+pub fn Held.ends(h: Held) -> Vec<wire.BlockView> {
     let s = h.view
     let own: Vec<wire.BlockKey> = match h.thing {
         .Session(_) => [b.block.key for b in s.blocks],
         .Tab(k) => blocks_of(s, k),
         .Block(k) => [k],
     }
-    let ends: u64 = 0
-    for b in s.blocks {
+    let ends: Vec<wire.BlockView> = []
+    for b in by_key(s) {
         if !is_bound_to(s, b, own) { continue }
         let elsewhere = b.block.borrowed || b.block.home is .Unmatched(_)
-        if !elsewhere || h.thing == Thing.Block(b.block.key) { ends += 1 }
+        if !elsewhere || h.thing == Thing.Block(b.block.key) { ends.push(b.clone()) }
     }
     ends
 }
@@ -71,6 +93,12 @@ pub fn blocks_of(s: wire.SessionView, tab: wire.TabKey) -> Vec<wire.BlockKey> {
     let out: Vec<wire.BlockKey> = []
     for t in s.tabs { if t.key == tab { for stack in stacks(t.layout) { out.append_cloned(stack.blocks) } } }
     out
+}
+
+/// The tab that a block is in.
+pub fn tab_with(s: wire.SessionView, block: wire.BlockKey) -> Option<wire.TabKey> {
+    for t in s.tabs { if blocks_of(s, t.key).contains(block) { return .Some(t.key) } }
+    .None
 }
 
 priv fn is_bound_to(s: wire.SessionView, b: wire.BlockView, own: Vec<wire.BlockKey>) -> bool {
@@ -108,4 +136,20 @@ pub fn keyed(typed: Option<str>) -> Option<wire.OperationId> fails { phux.Refusa
             "generate one with `openssl rand -hex 16`, and use it again only for the same request", 2)
     }
     .Some(wire.OperationId { hi: std.num.parse_u64_radix(text[..16], 16) ?? 0, lo: std.num.parse_u64_radix(text[16..], 16) ?? 0 })
+}
+
+/// The blocks that a target stands for: all in a session or a tab, every one with a tag, or the one that is named.
+pub fn Link.meant(mut l: Link, target: str) -> Vec<Found> needs { phux.Io } fails { phux.Refusal } {
+    if read(target)? is .Tag(_) { return l.blocks(target)? }
+    let held = l.thing(target)?
+    let all = match held.thing {
+        .Session(_) => [b.clone() for b in held.view.blocks],
+        .Tab(tab) => {
+            let of = blocks_of(held.view, tab)
+            [b.clone() for b in held.view.blocks if of.contains(b.block.key)]
+        },
+        .Block(_) => return [l.block(target)?],
+    }
+    if all.is_empty() { fail phux.refused("no_such_target", "there is nothing in `${target}`", "", 1) }
+    [l.found(held.view, b) for b in all]
 }

@@ -1,0 +1,63 @@
+/// Marks for recordings that go on. Each recording has a file with the number of its process, to which others write a
+/// line for each mark.
+namespace phux.cast
+
+priv const SUFFIX: str = ".marks"
+
+pub fn mark_dir() -> str needs { std.sys.Env } {
+    if std.sys.Env.var("PHUX_REC_MARK_DIR") is .Some(dir) { return dir }
+    if std.sys.Env.var("XDG_RUNTIME_DIR") is .Some(dir) { return "${dir}/phux-rec-marks" }
+    "${temp_dir()}/phux-rec-marks"
+}
+
+pub fn temp_dir() -> str needs { std.sys.Env } { let dir = std.sys.Env.var("TMPDIR") ?? ""; if dir.is_empty() { "/tmp" } else { (dir.strip_suffix("/") ?? dir).clone() } }
+
+pub struct Inbox {
+    /// Empty if there can be none: then nobody can mark it.
+    priv path: str = "",
+    /// How much of it is read.
+    priv read: u64 = 0,
+}
+
+pub fn inbox() -> Inbox needs { phux.Io } {
+    let dir = mark_dir()
+    let path = "${dir}/${std.os.current_pid()}${SUFFIX}"
+    let made: Result<(), std.sys.IoError> = try { std.sys.Fs.make_dir_all(dir)?; put(path, [])? }
+    if made is .Ok(_) { Inbox { path } } else { Inbox {} }
+}
+
+/// The marks that came since the last time. A line that is not whole yet waits.
+pub fn Inbox.take(mut i: Inbox) -> Vec<str> needs { phux.Io } {
+    let all = if i.path.is_empty() { [] } else { std.sys.Fs.read(i.path) ?? [] }
+    if all.len() <= i.read { return [] }
+    let end = i.read
+    for at in i.read..all.len() { if all[at] == 10 { end = at + 1 } }
+    if end == i.read { return [] }
+    let text = std.text.from_utf8_lossy(all[i.read..end - 1])
+    i.read = end
+    [(l.strip_suffix("\r") ?? l).clone() for l in text.split("\n")]
+}
+
+pub fn Inbox.close(i: Inbox) needs { phux.Io } { if !i.path.is_empty() { std.sys.Fs.remove(i.path) ?? {} } }
+
+/// Marks every recording that goes on, and says how many these are. What one left that did not end well is taken away.
+pub fn mark(label: str) -> u64 needs { phux.Io } fails { std.sys.IoError } {
+    let dir = mark_dir()
+    let files = try { std.sys.Fs.list(dir)? } catch { why => if why.kind is .NotFound { return 0 } else { fail why } }
+    let told: u64 = 0
+    for f in files {
+        let number = f.name.strip_suffix(SUFFIX) ?? { continue }
+        if !phux.is_digits(number) { continue }
+        let path = "${dir}/${f.name}"
+        if !runs(number) { std.sys.Fs.remove(path) ?? {}; continue }
+        let fd = std.sys.Fs.open(path, .Append)?
+        let done = try std.sys.Fs.write_all(fd, std.bytes.of_str("${label}\n"))
+        std.sys.Fs.close(move fd)?
+        done?
+        told += 1
+    }
+    told
+}
+
+/// Whether that process is there. Where nobody can say it, it is.
+priv fn runs(number: str) -> bool needs { std.sys.Fs } { !(std.sys.Fs.exists("/proc/self") ?? false) || (std.sys.Fs.exists("/proc/${number}") ?? true) }

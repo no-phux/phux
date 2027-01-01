@@ -1,0 +1,39 @@
+namespace phux.archive
+
+priv fn refused_for(text: str) -> str { match try read(text) { .Ok(_) => "", .Err(no) => no.message } }
+
+priv const OLD: str = r#"{"schema_version":2,"sessions":[{"name":"b","cwd":"/b","windows":[{"name":"w","active":true,"layout":{"kind":"split","dir":"vertical","ratio":0.01,"left":{"kind":"pane","pane":1},"right":{"kind":"pane","pane":0}},"panes":[{"cwd":"/one"},{"active":true,"cwd":"/two","command":["top"]}]}]},{"name":"a","host":"","project":"p","windows":[{"name":"","active":true},{"name":"","panes":[{"cwd":"/x"},{"active":true,"cwd":"/y"}]}]}]}"#
+
+test "what is in an archive is said by name" {
+    assert lines(read(OLD)?) == ["a host=local directory=/y project=p", "b host=local directory=/b project=-"]
+}
+
+test "an archive is written as it is read" {
+    let a = read(OLD)?
+    assert std.json.encode(read(std.json.encode(a))?) == std.json.encode(a)
+    assert std.json.encode(a).contains(r#""layout":{"kind":"split","dir":"vertical","ratio":0.01,"left":{"kind":"pane","pane":1}"#)
+}
+
+test "what is no archive is refused" {
+    assert refused_for("{") == "invalid workspace archive JSON: expected a JSON value at line 1 column 2"
+    assert refused_for(r#"{"schema_version":4,"sessions":[]}"#) == "unsupported workspace archive schema 4; expected 1, 2 or 3"
+    assert refused_for(r#"{"schema_version":3,"sessions":[{"name":"a"},{"name":"a"}]}"#) == "workspace archive contains duplicate session 'a'"
+    assert refused_for(r#"{"schema_version":3,"sessions":[{"name":"a","windows":[{"name":"","layout":{"kind":"split"}}]}]}"#).contains("a split with its dir")
+}
+
+test "the panes are laid out again as they were, and the one that the session starts with has its command" {
+    let m = made(read(OLD)?.sessions[0].clone())?
+    assert m.options.len() == 2
+    assert std.text.from_utf8_lossy(m.options[0].bytes).contains(r#"["top"]"#)
+    let .SessionCreate(op) = m.op else { assert false; return }
+    assert op.tabs.len() == 1 && op.attrs.directory == .Some("/b")
+    let .Split(s) = op.tabs[0].layout else { assert false; return }
+    assert s.axis is .Column && s.share.n == 500
+}
+
+test "a layout without every pane is not used" {
+    let text = OLD.replace(r#"{"kind":"pane","pane":0}"#, r#"{"kind":"pane","pane":1}"#)
+    let .SessionCreate(op) = made(read(text)?.sessions[0].clone())?.op else { assert false; return }
+    let .Split(s) = op.tabs[0].layout else { assert false; return }
+    assert s.axis is .Row && s.share.n == 5000
+}

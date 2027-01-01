@@ -1,0 +1,29 @@
+/// Commands of phux that this program does not have yet. Each goes from here when it comes.
+namespace phux.later
+
+/// What an administrator turned off (docs/machine-policy.md) is for the command to refuse, not for the server:
+/// - `pair` alone, `pair rotate` and `pair confirm` ask for `allow-pairing` before anything else, and `relay` for
+///   `allow-relay`. Exit 2, code `permission_denied`, the words of `MachinePolicy::refusal` in crates/phux-config, with
+///   its `REMEDY`. A policy that can't be trusted, or that needs a newer phux, locks all of it.
+/// - `forward`, `--remote` and every other way out ask `MachinePolicy::transport`.
+///
+/// The same as `rust` in tools/src/blood/cli-judge.toml, without those that only phux itself runs.
+pub const NAMES: [str; 23] = [
+    "agent stats", "agent usage", "attach", "bootstrap", "claim", "cp", "detach", "download", "forward", "host", "lua",
+    "mail", "migrate", "mission", "omarchy", "pair", "policy", "preview-upgrade", "relay", "share", "upload", "web",
+    "workload",
+]
+
+/// What people type for some of them.
+priv const ALSO: [(str, str); 2] = [("a", "attach"), ("machine", "host")]
+
+/// The command that `word` is, below the one that `line` leads to.
+pub fn named(root: phux.Node, line: phux.Line, word: str) -> Option<str> {
+    let whole = word.clone()
+    if line.path.is_empty() { for (short, long) in ALSO { if short == word { whole = long.clone() } } } else {
+        let above = root.words(line.path)
+        whole = "${above[std.num.min("phux ".len(), above.len())..]} ${word}"
+    }
+    for n in NAMES { if n == whole { return .Some(whole) } }
+    .None
+}

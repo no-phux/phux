@@ -6,7 +6,7 @@ namespace phux.plugins
 /// Validates `phux-plugin.toml` and edits `[[plugins]]` entries. A running server and its attached clients take up each
 /// change at once, with the plugins' `[[startup]]` sidecars.
 @derive(phux.Family)
-@phux.Family(name: "plugin", heading: "Maintain", order: 126, examples: "phux plugin list\nphux plugin new my-plugin\nphux plugin validate")
+@phux.Family(name: "plugin", heading: "Maintain", order: 119, examples: "phux plugin list\nphux plugin new my-plugin\nphux plugin validate")
 pub enum Plugin {
     Disable(Disable), Enable(Enable), Inspect(Inspect), Install(Install), Link(Link), List(List), Log(Log), New(New),
     Remove(Remove), Restore(Restore), StatePath(StatePath), Unlink(Unlink), Update(Update), Validate(Validate),

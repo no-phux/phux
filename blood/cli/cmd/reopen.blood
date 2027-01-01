@@ -1,0 +1,50 @@
+/// `phux reopen`.
+namespace phux.reopen
+
+/// Bring back the pane, tab or session closed last
+///
+/// A close from an app that offers Undo Close keeps the program running, with its scrollback, for that app's time
+/// limit. Until then this puts it back where it stood and prints a pane it brought back. Exits 1 when nothing is left
+/// to reopen.
+@derive(phux.Verb, Copy)
+@phux.Verb(name: "reopen", heading: "Tabs and panes", order: 52, examples: "phux reopen")
+pub struct Reopen {
+    @phux.Verb(with: true)
+    pub json: phux.Json<Reopened>,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Reopened { pub terminal_id: Option<str> }
+
+pub fn run(c: Reopen, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let _ = c
+    let l = phux.link.here(mut out, false)?
+    let last = last_close(mut l)?
+    // Without one the server says that there is nothing to undo.
+    let close: Option<wire.OperationId> = if last is .Some((_, was)) { .Some(was.close) } else { .None }
+    match try l.change(.UndoClose(wire.OpUndoClose { close }), []) {
+        .Ok(_) => {},
+        .Err(no) => {
+            let why = no.clone()
+            if no.cause == "nothing_to_undo" { why.exit = 1 }
+            fail why
+        },
+    }
+    let at: Option<str> = .None
+    if last is .Some((view, was)) {
+        let ends = phux.link.Held { thing: phux.link.closed(was.target), view }.ends()
+        if ends.len() > 0 { at = .Some(l.address(ends[0].block.alias).text()) }
+    }
+    if out.json { out.answer(Reopened { terminal_id: at }) } else { out.line(at ?? "reopened") }
+    0
+}
+
+/// The close that was asked for last, in any session here.
+priv fn last_close(mut l: phux.link.Link) -> Option<(wire.SessionView, wire.PendingClose)> needs { phux.Io } fails { phux.Refusal } {
+    let last: Option<(wire.SessionView, wire.PendingClose)> = .None
+    let when: u64 = 0
+    for view in l.sessions()? {
+        for c in view.closes { if last is .None || c.asked.n > when { last = .Some((view.clone(), c.clone())); when = c.asked.n } }
+    }
+    last
+}

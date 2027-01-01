@@ -89,8 +89,13 @@ priv fn Reader.long(mut r: Reader, root: Node, word: str) fails { Misuse } {
     let attached: Option<str> = if eq < word.len() { .Some(word[eq + 1..].clone()) } else { .None }
     for t in root.options(r.line.path) {
         if t.long != name { continue }
-        if !t.has_value() { return r.give(root, t, .None) }
+        if !t.has_value() {
+            // 1.x took `--json=false` as `--json`, and scripts have it. `--yes=false` must not mean yes.
+            if attached is .Some(typed) && t.long != "json" { fail .NotAsked { take: t.clone(), typed } }
+            return r.give(root, t, .None)
+        }
         let value = if attached is .Some(_) { attached } else { r.next_value(t)? }
+        not_blank(t, value ?? "")?
         return r.give(root, t, value)
     }
     if name == "help" { fail .Help { long: true } }
@@ -98,10 +103,10 @@ priv fn Reader.long(mut r: Reader, root: Node, word: str) fails { Misuse } {
     fail .UnknownOption(word.clone())
 }
 
-/// Whether the next argument takes `word`, which looks like an option.
+/// Whether the next argument takes this word, which looks like an option.
 priv fn Reader.takes_any(r: Reader, root: Node, word: str) -> bool {
     let args = r.arguments(root)
-    r.filled < args.len() && (args[r.filled].said.raw || args[r.filled].said.negative && is_number(word))
+    r.filled < args.len() && (args[r.filled].said.raw || args[r.filled].said.signed && is_number(word))
 }
 
 /// One letter, or several of which only the last may take a value: `-ql`, `-cDIR`.
@@ -127,8 +132,14 @@ priv fn Reader.short(mut r: Reader, root: Node, word: str) fails { Misuse } {
         if !t.has_value() { r.give(root, t, .None); continue }
         let rest = word[i + 1..].clone()
         let value: Option<str> = if rest.is_empty() { r.next_value(t)? } else { .Some(rest.strip_prefix("=") ?? rest.clone()) }
+        not_blank(t, value ?? "")?
         return r.give(root, t, value)
     }
+}
+
+/// An empty word is what a variable gives that nobody set. It never stands for some block.
+priv fn not_blank(t: Take, word: str) fails { Misuse } {
+    if t.is_name() && word.trim().is_empty() { fail .Bad { take: t.clone(), typed: word.clone(), why: "it is empty, and names nothing" } }
 }
 
 /// The word after an option, when it is a value.
@@ -174,6 +185,7 @@ priv fn Reader.word(mut r: Reader, root: Node, word: str) fails { Misuse } {
     if r.filled >= args.len() { fail .UnknownWord(word.clone()) }
     let t = args[r.filled].clone()
     if t.said.dashed && !r.dashes { fail .AfterDashes(t) }
+    not_blank(t, word)?
     r.any = true
     if t.said.greedy { r.plain = true }
     let level = r.line.path.len()
@@ -208,8 +220,7 @@ priv fn Given.apart(g: Given) fails { Misuse } {
         if there[i].said.group.is_empty() { continue }
         for j in i + 1..there.len() {
             if there[j].said.group != there[i].said.group { continue }
-            let (a, b) = if there[i].is_option() { (i, j) } else { (j, i) }
-            fail .Both(there[a].clone(), there[b].clone())
+            fail .Both(there[j].clone(), there[i].clone())
         }
     }
 }

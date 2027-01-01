@@ -62,6 +62,7 @@ bun tools/main.ts web-app build DIRECTORY     # PHUX_WEB_PAGE=DIRECTORY has `phu
 bun tools/main.ts blood-lint                  # all of it
 just blood just test                          # phux's own tests on the Blood engine
 just server-judge                             # the server, by phux's own tests
+just cli-judge                                # the command line, by the same tests
 just blood-tui-check                          # the terminal client, by every probe and phux's own tests
 ```
 
@@ -69,6 +70,8 @@ just blood-tui-check                          # the terminal client, by every pr
 
 - `client/input/layers.blood` reads settings on `toml` and not by `config`: `extends` and `x-append` are phux's rules, and `config`
   forgets the line of a value.
+- `cli/verb/` parses on its own and takes only single values from `cli`: people know the errors of the Rust parser by
+  their words, and a command in `cli` keeps its options to itself, so no completion or tool can be made from it.
 
 ## Measure it
 

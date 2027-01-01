@@ -1,7 +1,7 @@
 /// `phux plugin list` and `inspect`: what the config names, what the store has, and what the server says.
 namespace phux.plugins
 
-priv struct Seen { rows: Vec<plugin.Row>, all: Vec<plugin.Configured>, packages: Result<plugin.Packages, config.Trouble>, health: plugin.Health }
+pub struct Seen { rows: Vec<plugin.Row>, all: Vec<plugin.Configured>, packages: Result<plugin.Packages, config.Trouble>, health: plugin.Health }
 
 /// A server that is there answers at once.
 priv const LOOK: u64 = 2 * phux.SECOND
@@ -21,11 +21,20 @@ pub fn seen_on(socket: str, rows: Vec<plugin.Row>) -> plugin.Seen needs { phux.I
 }
 
 priv fn seen(out: phux.Out) -> Seen needs { phux.Io } fails { config.Trouble } {
+    judged(.Some(out.socket.clone()))?
+}
+
+/// The same without a word from any server.
+pub fn seen_alone() -> Seen needs { phux.Io } fails { config.Trouble } {
+    judged(.None)?
+}
+
+priv fn judged(socket: Option<str>) -> Seen needs { phux.Io } fails { config.Trouble } {
     let k = known()?
     let rows = plugin.catalog(k.all)
     let packages = try plugin.packages(rows, k.all, phux.VERSION)
     let store: Option<plugin.Packages> = if packages is .Ok(p) { .Some(p.clone()) } else { .None }
-    let server = seen_on(out.socket, rows)
+    let server = if socket is .Some(at) { seen_on(at, rows) } else { plugin.seen(place.state_dir(), .None, rows) }
     Seen { health: plugin.health(rows, store, server), rows, all: k.all, packages }
 }
 

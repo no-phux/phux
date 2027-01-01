@@ -1,0 +1,146 @@
+# The end-to-end tests of crates/phux/tests with the command line in blood/cli
+# wherever they run `phux`, and the Rust server. `just cli-judge` runs them all.
+
+# What the command line in Blood lacks and the Rust one does for now. This list
+# and the next one only shrink. `attach` is also `phux` alone, and `--remote`
+# is that option of any command.
+rust = [
+  "--remote",
+  "agent stats",
+  "agent usage",
+  "agent-pipe",
+  "agent-stats-worker",
+  "attach",
+  "bootstrap",
+  "chat invite",
+  "chat join",
+  "claim",
+  "cp",
+  "creator",
+  "detach",
+  "download",
+  "forward",
+  "host",
+  "host-pipe",
+  "host-stats-worker",
+  "keeper",
+  "lua",
+  "machine",
+  "mail",
+  "migrate",
+  "mission",
+  "omarchy",
+  "pair",
+  "policy",
+  "preview-upgrade",
+  "relay",
+  "resume-then-shell",
+  "server restore",
+  "share",
+  "stdio-bridge",
+  "target-pipe",
+  "terminfo host",
+  "upload",
+  "web",
+  "workload",
+]
+
+# The tests that do not pass yet, and why. Every other one has to. Those with
+# `here:` fail with the Rust command line too, on a computer that lacks what
+# they name. That is no pass: CI, which has all that, has to show them as passed
+# before anybody counts them.
+[fails]
+"lifecycle_e2e::added_computer_e2e::a_computer_that_is_switched_off_does_not_become_another" = "dials: other computers"
+"lifecycle_e2e::added_computer_e2e::a_long_temporary_folder_is_no_hindrance" = "dials: other computers"
+"lifecycle_e2e::added_computer_e2e::a_name_never_ends_a_session_of_another_computer" = "dials: other computers"
+"lifecycle_e2e::added_computer_e2e::a_name_reaches_the_computer_when_no_server_runs_here" = "dials: other computers"
+"lifecycle_e2e::added_computer_e2e::a_pane_is_moved_only_on_its_own_computer" = "dials: other computers"
+"lifecycle_e2e::added_computer_e2e::a_server_that_does_not_answer_has_not_said_no" = "dials: other computers"
+"lifecycle_e2e::added_computer_e2e::a_tool_call_follows_the_same_rule" = "dials: other computers"
+"lifecycle_e2e::added_computer_e2e::a_wait_that_is_stopped_or_loses_its_computer_leaves_nothing" = "dials: other computers"
+"lifecycle_e2e::workload_e2e::a_certificate_due_for_renewal_warns_and_is_renewed" = "doctor: when certificates end"
+"mcp::coord::mail_and_claims_reach_the_store_without_the_cli" = "plugins: mail, claims and missions"
+"mcp::coord::mail_unknown_reply_keeps_durable_identity_across_cached_failure_and_adapter_restart" = "plugins: mail, claims and missions"
+"mcp::discovery::a_share_key_leaves_the_tools_for_shares" = "shares"
+"mcp::discovery::schema_matches_the_catalog_golden" = "plugins: mail, claims and missions"
+"mcp::parity::every_tool_names_its_verb_or_is_automation_only" = "plugins: mail, claims and missions"
+"server::agents::explaining_a_capture_needs_no_server_protocol" = "rules for agents' screens"
+"server::box_there::a_2_0_server_beside_a_1x_one_is_reached" = "dials: other computers"
+"server::box_there::a_block_on_an_added_computer_is_reached" = "dials: other computers"
+"server::box_there::a_computer_that_runs_1x_is_to_be_updated" = "dials: other computers"
+"server::box_there::a_hint_names_the_computer_that_was_meant" = "dials: other computers"
+"server::box_there::a_linked_computer_that_runs_1x_is_to_be_updated" = "dials: other computers"
+"server::box_there::over_quic_a_computer_that_runs_1x_is_to_be_updated" = "dials: other computers"
+"server::came::a_store_that_can_not_be_read_keeps_nobody_from_starting" = "old store: what a 1.x server had"
+"server::came::what_still_runs_in_the_old_server_waits" = "old store: what a 1.x server had"
+"server::came::what_the_1x_of_blood_had_comes_along" = "old store: what a 1.x server had"
+"server::came::what_the_stable_1x_had_comes_along" = "old store: what a 1.x server had"
+"server::came::what_was_made_in_the_old_server_since_is_named" = "old store: what a 1.x server had"
+"server::chats::a_guest_has_the_chat_and_nothing_else" = "dials: other computers"
+"server::clipboard::a_program_on_a_linked_computer_reaches_it_as_well" = "dials: other computers"
+"server::devices::a_computer_that_connects_by_itself_is_reached" = "dials: other computers"
+"server::devices::a_linked_computer_says_that_it_took_the_key_back" = "dials: other computers"
+"server::devices::a_paired_device_does_what_the_owner_does_here" = "dials: other computers"
+"server::devices::a_paired_device_reaches_2_0_beside_a_1x_server" = "dials: other computers"
+"server::devices::who_joined_is_out_when_it_is_removed" = "dials: other computers"
+"server::enrolled::one_that_is_over_soon_is_renewed" = "doctor: when certificates end"
+"server::far_tiles::a_tile_is_not_made_of_what_is_not_there" = "dials: other computers"
+"server::goes_on::pages::a_page_comes_back_with_the_next_server" = "here: needs a browser that may make its sandbox"
+"server::grants::a_new_key_takes_the_place_of_the_old_one" = "dials: other computers"
+"server::grants::who_sees_the_list_reads_only_what_was_shared" = "dials: other computers"
+"server::guests::a_guest_has_one_block_and_nothing_else" = "dials: other computers"
+"server::guests::a_guest_is_out_when_revoked_and_when_the_block_goes" = "dials: other computers"
+"server::guests::a_guest_stays_over_a_restart_and_only_while_there_is_the_block" = "dials: other computers"
+"server::guests::a_key_starts_a_page" = "dials: other computers"
+"server::guests::a_key_starts_what_the_owner_left_in_a_block" = "dials: other computers"
+"server::held::it_waits_for_the_word_of_the_owner" = "dials: other computers"
+"server::line::old::a_1x_server_is_left_alone_and_named" = "old store: what a 1.x server had"
+"server::mcp::a_tool_gives_what_its_verb_does" = "plugins: mail, claims and missions"
+"server::mcp::a_tool_reaches_another_computer" = "dials: other computers"
+"server::mcp::tiles::a_page_is_used_by_its_tools" = "here: needs a browser that may make its sandbox"
+"server::mission::a_kill_names_the_open_tasks" = "plugins: mail, claims and missions"
+"server::no_server::a_computer_still_in_1x_is_named_so" = "dials: other computers"
+"server::no_server::who_goes_there_starts_it_and_who_only_looks_does_not" = "dials: other computers"
+"server::page::a_page_goes_where_it_is_told" = "here: needs a browser that may make its sandbox"
+"server::page::a_page_is_a_tile_like_any_other" = "here: needs a browser that may make its sandbox"
+"server::page::ends::a_page_starts_where_its_owner_read" = "here: needs a browser that may make its sandbox"
+"server::page::ends::a_page_that_ended_runs_again_when_its_program_is_gone" = "here: needs a browser that may make its sandbox"
+"server::page::ends::pages_end_with_what_holds_them" = "here: needs a browser that may make its sandbox"
+"server::page::ends::pages_that_are_opened_at_once_all_stay" = "here: needs a browser that may make its sandbox"
+"server::page::ends::what_is_too_large_to_send_is_refused_in_words" = "here: needs a browser that may make its sandbox"
+"server::page::film::a_video_is_a_tile_like_any_other" = "here: needs ffmpeg"
+"server::page::find::a_large_page_says_that_there_is_more" = "here: needs a browser that may make its sandbox"
+"server::page::find::a_page_is_looked_through_again_wherever_it_goes" = "here: needs a browser that may make its sandbox"
+"server::page::find::a_page_is_looked_through_whole" = "here: needs a browser that may make its sandbox"
+"server::page::find::a_search_of_everything_finds_words_in_pages" = "here: needs a browser that may make its sandbox"
+"server::page::find::nothing_stays_marked_once_nobody_looks" = "here: needs a browser that may make its sandbox"
+"server::page::find::whoever_goes_to_a_match_sees_it" = "here: needs a browser that may make its sandbox"
+"server::page::guest::a_device_does_in_a_page_what_its_record_says" = "here: needs a browser that may make its sandbox"
+"server::page::guest::a_page_never_leaves_the_web" = "here: needs a browser that may make its sandbox"
+"server::page::held::a_button_is_let_go_when_its_viewer_leaves" = "here: needs a browser that may make its sandbox"
+"server::page::moves::a_page_that_moves_is_as_new_as_its_line_allows" = "here: needs a browser that may make its sandbox"
+"server::page::plugin::pages_come_back_when_the_plugin_is_on_again" = "here: needs a browser that may make its sandbox"
+"server::page::show::an_address_is_told_without_what_may_let_somebody_in" = "here: needs a browser that may make its sandbox"
+"server::page::show::an_svg_is_a_picture_and_no_program" = "here: needs a browser that may make its sandbox"
+"server::page::show::html_is_a_page_without_network" = "here: needs a browser that may make its sandbox"
+"server::page::the_command_line_has_pages_by_the_same_words" = "here: needs a browser that may make its sandbox"
+"server::relayed::a_computer_is_reached_through_a_relay" = "dials: other computers"
+"server::retry::a_new_session_refused_inside_a_block_is_not_made" = "attach"
+"server::share::agents_work_in_a_share" = "shares"
+"server::soak::nothing_rises" = "here: needs a variable that names what to run"
+"server::stand_in::a_computer_that_joined_on_the_port_of_1x_finds_the_hub_beside_it" = "dials: other computers"
+"server::stand_in::a_joined_computer_comes_back_to_a_hub_that_restarts_beside_1x" = "dials: other computers"
+"server::stand_in::a_joined_computer_finds_its_hub_after_1x_has_stopped" = "dials: other computers"
+"server::talks::claude::the_conversation_of_claude_code_is_the_one_in_front" = "here: needs a variable that names what to run"
+"server::ways::a_block_on_a_linked_computer_is_reached" = "dials: other computers"
+"server::ways::an_answer_about_a_block_there_names_the_computer" = "dials: other computers"
+"server::ways::the_whole_list_has_the_computers_that_were_added" = "dials: other computers"
+"server::window::a_program_with_windows_is_a_tile_like_any_other" = "here: needs a screen and programs with windows"
+"server::window::a_terminal_can_have_a_screen" = "here: needs a screen and programs with windows"
+"server::window::nothing_of_a_program_outlasts_its_tile" = "here: needs a screen and programs with windows"
+"server::window::the_command_line_opens_and_drives_one" = "here: needs a screen and programs with windows"
+"server::window::theirs::nothing_stays_held_on_the_screen_of_whoever_sits_there" = "here: needs a screen and programs with windows"
+"server::window::theirs::the_screen_of_whoever_sits_here_is_a_tile_too" = "here: needs a screen and programs with windows"
+"server::window::theirs::whoever_only_watches_gets_the_picture_and_nothing_more" = "here: needs a screen and programs with windows"
+"server::window::typing_across_keymaps_keeps_every_character" = "here: needs a screen and programs with windows"
+"server::window::what_is_in_a_window_is_read_and_pressed_by_name" = "here: needs a screen and programs with windows"

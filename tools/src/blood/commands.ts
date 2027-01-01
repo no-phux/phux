@@ -35,7 +35,7 @@ import { sizeCheck } from "./size.ts";
 import { packedCheck } from "./packed.ts";
 import { allCheck, upgradesCheck } from "./upgrades.ts";
 import { check } from "./run.ts";
-import { judge } from "./judge.ts";
+import { judge, judgeCli } from "./judge.ts";
 import { store } from "./store.ts";
 import { wire } from "./wire.ts";
 
@@ -375,6 +375,21 @@ export const commands: Record<string, Command> = {
         throw new UsageError("name either --listed or one FILTER");
       const server = resolve(required(values.server, "--server"));
       return judge(server, values.listed ? "listed" : (filter ?? "all()"));
+    },
+  },
+  "cli-judge": {
+    summary: "Run phux's end-to-end tests with another command line",
+    usage: "--cli PROGRAM [FILTER]",
+    help: "The program is run wherever a test runs `phux`, and the Rust server wherever that starts one (crates/phux/tests/common/runner.rs). What tools/src/blood/cli-judge.toml names under `rust` goes to the Rust command line. Every test has to pass but those that it names under `fails`, each with its cause; one of those that passes is named. FILTER is a nextest filterset. With `--cli false` the tests that pass are those that need no command line.",
+    run(args) {
+      const { values, positionals } = parseArgs({
+        args,
+        allowPositionals: true,
+        options: { cli: { type: "string" } },
+      });
+      const [filter = "all()", more] = positionals;
+      if (more !== undefined) throw new UsageError("name one FILTER");
+      return judgeCli(resolve(required(values.cli, "--cli")), filter);
     },
   },
 };

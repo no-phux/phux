@@ -58,6 +58,7 @@ pub fn explain(root: Node, line: Line, why: Misuse, words: Vec<str>) -> Lesson {
         .UnknownWord(word) => unknown_word(root, line, word, words),
         .AfterDashes(t) => Lesson { message: "'${t.shown()}' can only be given after '--'", below: "\n${usage}" },
         .NoValue(t) => Lesson { message: if t.said.joined { "equal sign is needed when assigning values to '--${t.long}=<${t.metavar()}>'" } else { "a value is required for '${t.shown()} <${t.metavar()}>' but none was supplied" }, below: more },
+        .NotAsked { take, typed } => Lesson { message: "'${take.shown()}' takes no value, and '${typed}' was given", below: "\n${usage}", hint: "leave '${take.shown()}' out to say no" },
         .Missing(t) => Lesson { message: "the following required arguments were not provided:", below: "  ${t.shown()}\n\n${usage}", hint: needs_a_name(here, t, words) },
         .Both(a, b) => Lesson { message: "the argument '${a.shown()}' cannot be used with '${b.shown()}'", below: "\n${usage}" },
         .NoSubcommand => {
@@ -81,7 +82,7 @@ pub fn explain(root: Node, line: Line, why: Misuse, words: Vec<str>) -> Lesson {
 
 priv fn unknown_option(root: Node, line: Line, word: str, words: Vec<str>) -> Lesson {
     let eq = word.find("=") ?? word.len()
-    let typed = if word.starts_with("--") && eq < word.len() { word[..eq + 1].clone() } else { word.clone() }
+    let typed = if word.starts_with("--") && eq < word.len() { word[..eq].clone() } else { word.clone() }
     let bare = std.text.trim_bytes(typed, { b => b == 45 })
     let here = root.at(line.path)
     let near = nearest(bare, [t.long.clone() for t in root.options(line.path) if !t.said.hidden && !t.long.is_empty()])

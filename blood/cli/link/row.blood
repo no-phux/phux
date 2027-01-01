@@ -170,7 +170,7 @@ priv fn note(b: wire.BlockView, is_over: bool) -> Option<str> {
 }
 
 /// A close that can still be undone takes it along.
-priv fn is_closing(s: wire.SessionView, key: wire.BlockKey) -> bool {
+pub fn is_closing(s: wire.SessionView, key: wire.BlockKey) -> bool {
     let at = key
     for _ in 0..64u64 {
         for c in s.closes {
@@ -255,4 +255,13 @@ pub fn who(a: wire.Attribution) -> Who {
         .Known(.Imported) => "imported", .Known(.Unconfirmed) => "unconfirmed", .Unknown(raw) => tag(raw),
     }
     Who { kind, block: if a.party is .Known(.Block(b)) { .Some(reference(b)) } else { .None }, name: if a.label is .Some(l) { .Some(l.clone()) } else { named }, evidence: .Some(evidence) }
+}
+
+priv const SHORTEST: u64 = 6
+
+/// A key in as few letters as tell it from the others.
+pub fn short_key(key: str, among: Vec<str>) -> str {
+    let n = SHORTEST
+    while n < key.len() && among.any({ k => k != key && k.starts_with(key[..n]) }) { n += 1 }
+    "^${key[..std.num.min(n, key.len())]}"
 }

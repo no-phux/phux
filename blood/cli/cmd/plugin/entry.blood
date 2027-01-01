@@ -5,14 +5,14 @@ priv fn word_of(on: bool) -> str { if on { "enabled" } else { "disabled" } }
 
 /// Puts `text` in the place of the config. A link there is not followed: this file decides which code the server runs.
 priv fn save(path: str, change: str -> Result<str, config.Trouble>) needs { phux.Io } fails { config.Trouble } {
-    let d = config.Document.open(path, false)?
+    let d = config.Document.open(path, .ProductionState, false)?
     match change(d.text) { .Ok(text) => d.save(text)?, .Err(e) => { d.close(); fail e } }
 }
 
 priv fn link(c: Link, mut out: phux.Out) needs { phux.Io } fails { config.Trouble } {
     let path = config.config_path()
     let m = plugin.load(c.manifest, phux.VERSION) catch { e => fail plugin.trouble("could not load ${c.manifest}: ${e.text()}") }
-    config.Document.open(path, false)?.close()
+    config.Document.open(path, .ProductionState, false)?.close()
     plugin.move_state(m.root, m.id, place.state_dir())?
     let on = !c.disabled
     let said = plugin.path_said(m.path, path)

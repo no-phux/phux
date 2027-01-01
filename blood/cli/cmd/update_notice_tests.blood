@@ -1,0 +1,46 @@
+namespace phux.update
+
+priv const SIX: u64 = 6 * 60 * 60
+
+priv fn finds(version: str) -> Option<Newer> { .Some(Newer { version: version.clone(), command: "phux update" }) }
+
+test "a newer phux is spoken of once" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let path = "${dir.path()}/update-check.json"
+        let start: u64 = 1000000
+        assert news(path, start, || finds("9.0.0")) == .Some("phux 9.0.0 is out: phux update")
+        // Not even looked for: another version would be said.
+        assert news(path, start + SIX - 1, || finds("9.9.9")) is .None
+        assert news(path, start + SIX, || finds("9.0.0")) is .None
+        // No answer forgets nothing, and is not tried anew at once.
+        assert news(path, start + 2 * SIX, || { Option<Newer>.None }) is .None
+        assert news(path, start + 2 * SIX + 1, || finds("9.9.9")) is .None
+        assert news(path, start + 3 * SIX, || finds("9.0.0")) is .None
+        assert news(path, start + 4 * SIX, || finds("9.0.1")) is .Some(_)
+        assert news("/dev/null/no/update-check.json", 1, || finds("9.0.0")) is .None
+    }
+}
+
+test "nobody looks where the settings say no, can't be read, or name other files" {
+    for text in [
+        "[update]\ncheck = false", "update.check = false", "[\"update\"]\ncheck = false", "[  update ]\ncheck = false", "\"update\".check = false",
+        "update = { check = false }", "[update]\n\"check\"=false", "[update", "update = 1", "[update]\ncheck = 0", "extends = [\"x\"]", "\"extends\" = \"x\"",
+    ] { assert !allows(text) }
+    for text in ["", "# [update]", "[theme]\nname = \"update\"", "[update]", "[update]\ncheck = true", "[other]\ncheck = false"] { assert allows(text) }
+}
+
+test "an update never hangs for a sentence" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        for (name, script) in [("new", "echo hello $$2 $${PHUX_SOCKET-none}"), ("old", "echo no such flag; exit 2"), ("stuck", "exec tail -f /dev/null"), ("quiet", ":")] {
+            put_file("${dir.path()}/${name}", "#!/bin/sh\n${script}\n", 0o755)?
+        }
+        let long = 60 * phux.SECOND
+        assert said_by("${dir.path()}/new", long) == .Some("hello --after none\n")
+        assert said_by("${dir.path()}/old", long) is .None && said_by("${dir.path()}/quiet", long) is .None && said_by("${dir.path()}/gone", long) is .None
+        assert said_by("${dir.path()}/stuck", 100 * phux.MS) is .None
+    }
+}

@@ -91,7 +91,7 @@ pub fn Tool.input(t: Tool) -> std.json.Value {
         ("properties", fields.finish()), ("required", phux.values.words(must)),
     ])
     if !t.reads() { out = phux.mcp.with_key(out) }
-    out = phux.mcp.with_id(out)
+    if !t.takes().any({ x => x.said.tool == "target" && x.said.exact }) { out = phux.mcp.with_id(out) }
     if t.said.said.schema.is_empty() { out } else { phux.values.merged(out, phux.values.of(t.said.said.schema)) }
 }
 
@@ -127,14 +127,27 @@ pub fn Tool.line(t: Tool, args: std.json.Value) -> Vec<str> fails { phux.Refusal
         for p in t.parts { if p.said.name == action { part = p.clone() } }
     }
     t.only(part, args)?
-    out.push("--json")
+    if !part.said.adds.is_empty() { out.push(part.said.adds.clone()) }
+    // One that gives nothing but JSON has no word for it.
+    if part.takes.any({ x => x.long == "json" }) { out.push("--json") }
     if phux.values.text(args, "socket") is .Some(path) { out.push("--socket=${path}") }
     let known = [x.clone() for x in part.takes if !x.said.tool.is_empty()]
-    for x in known { if x.is_option() { out.append_cloned(option(x, args)) } }
+    for x in known {
+        // With `url` the browser opens that page, so `browser` adds nothing.
+        let has_more = !x.has_value() && known.any({ y => y.long == x.long && y.has_value() && phux.values.has(args, y.said.tool) })
+        if x.is_option() && !has_more { out.append_cloned(option(x, args)) }
+    }
     let waits = known.any({ x => x.said.dashed })
     let plain: Vec<str> = []
     let dashed: Vec<str> = []
-    for x in known { if !x.is_option() { let given = given_of(args, x.said.tool); if x.said.dashed { dashed.append_cloned(given) } else { plain.append_cloned(given) } } }
+    for x in known {
+        if x.is_option() { continue }
+        let given = given_of(args, x.said.tool)
+        if x.said.dashed { dashed.append_cloned(given); continue }
+        // What follows `--` is for the program, so none can stand before these.
+        if waits && given.any({ g => g.starts_with("-") }) { fail phux.misused("`${x.said.tool}` cannot start with `-`", "") }
+        plain.append_cloned(given)
+    }
     if !waits && !plain.is_empty() { out.push("--") }
     out.append_cloned(plain)
     if !dashed.is_empty() { out.push("--"); out.append_cloned(dashed) }
@@ -153,10 +166,9 @@ priv fn Tool.only(t: Tool, part: phux.Spec, args: std.json.Value) fails { phux.R
 /// `--tail=5`, once for each that was given. An option without a value is on when it is true, or when it is named.
 priv fn option(x: phux.Take, args: std.json.Value) -> Vec<str> {
     let word = if x.long.is_empty() { "-${x.short}" } else { "--${x.long}" }
-    let any = phux.values.of(x.said.schema)
-    // What may be any JSON is given as JSON.
-    if phux.values.has(any, "type") && phux.values.at(any, "type") is .Null && phux.values.has(args, x.said.tool) { return ["${word}=${phux.values.at(args, x.said.tool).encode()}"] }
+    if x.said.value == "JSON" && phux.values.has(args, x.said.tool) { return ["${word}=${phux.values.at(args, x.said.tool).encode()}"] }
     let given = given_of(args, x.said.tool)
+    if given.is_empty() && !x.said.adds.is_empty() { given = [x.said.adds.clone()] }
     if x.has_value() { return ["${word}=${g}" for g in given] }
     if given.any({ g => g == "true" || g == x.long }) { [word] } else { [] }
 }
