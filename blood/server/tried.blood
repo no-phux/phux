@@ -13,9 +13,12 @@ priv const MOST_TRIED: u64 = 64 * 1024
 
 /// What only looks like a no: the file is still being written, or it is new at its place and a Mac ended it at its first
 /// start, before it said anything.
-priv fn is_too_early(out: machine.Ran) -> bool {
-    std.text.ascii_lower_str(out.err).contains("text file busy") || std.os.target() is .MacOs && out.code is .None && !out.is_cut && out.out.is_empty() && out.err.is_empty()
+priv fn is_too_early(out: machine.Ran, is_mac: bool) -> bool {
+    std.text.ascii_lower_str(out.err).contains("text file busy") || is_mac && !out.is_cut && out.out.is_empty() && (out.code == .Some(KILLED) || out.code is .None && out.err.is_empty())
 }
+
+/// What a shell ends with when the program that it ran was killed, after it said so itself.
+priv const KILLED: u8 = 128 + 9
 
 /// Why it is no answer: what it says itself, or else how it ended.
 priv fn no_from(out: machine.Ran) -> str {
@@ -43,7 +46,7 @@ pub fn tried(next: Next, within: u64 = TRIES_NS) needs { std.sys.Process, std.sy
     c.timeout_ns = within
     let (since, rest) = (std.sys.Clock.now(), 1_000_000u64)
     let out = machine.run_helper(c, MOST_TRIED) catch { why => fail not_asked(program, why, within) }
-    while is_too_early(out) && std.sys.Clock.now() - since < EARLY_NS {
+    while is_too_early(out, std.os.target() is .MacOs) && std.sys.Clock.now() - since < EARLY_NS {
         std.sys.Clock.sleep(std.time.nanos(rest))
         rest *= 2
         out = machine.run_helper(c, MOST_TRIED) catch { why => fail not_asked(program, why, within) }

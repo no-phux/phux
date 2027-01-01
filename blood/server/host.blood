@@ -48,6 +48,8 @@ pub struct Peer {
     pub leaders: Vec<wire.ProcIdentity> = [],
     /// Itself and the processes that it was started by, the nearest first.
     pub above: Vec<wire.ProcIdentity> = [],
+    /// The numbers of such first processes that can not be told from later ones with the same number.
+    pub unread: Vec<i32> = [],
     /// Whether all of its ancestors could be seen.
     pub is_certain: bool = true,
     pub has_left: bool = false,
@@ -210,7 +212,7 @@ pub fn Host.fresh_operation(mut h: Host) -> wire.OperationId {
 priv const OPEN_LINK: str = "open_link"
 
 /// Whether it is known where it runs: in a block, or for certain in none.
-pub fn Host.is_placed(h: Host, peer: Peer) -> bool { h.led_by(peer.leaders) is .Some(_) || peer.is_certain && !peer.is_of_a_run }
+pub fn Host.is_placed(h: Host, peer: Peer) -> bool { h.led_by(peer.leaders) is .Some(_) || peer.is_certain && !peer.is_of_a_run && !h.may_be_led_by(peer.unread) }
 
 /// Lets the sender of this `HELLO` in and answers it. Its version fits.
 pub fn Host.join(mut h: Host, hello: client.Hello, peer: Peer) -> u32 {
@@ -272,6 +274,13 @@ pub fn Host.led_by(h: Host, leaders: Vec<wire.ProcIdentity>) -> Option<wire.Bloc
         if !all.is_empty() { return .Some(wire.BlockRef { host: h.m.host, block: all[0] }) }
     }
     .None
+}
+
+/// Whether the program of a block that runs has one of these numbers.
+priv fn Host.may_be_led_by(h: Host, unread: Vec<i32>) -> bool {
+    if unread.is_empty() { return false }
+    let all = h.m.blocks_where { b => if b.run is .Some(run) { state.may_run(run.state) && (if run.proc is .Some(p) { unread.contains(p.pid) } else { false }) } else { false } }
+    !all.is_empty()
 }
 
 priv fn is_led_by(b: wire.Block, leader: wire.ProcIdentity) -> bool {
