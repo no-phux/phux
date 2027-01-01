@@ -116,7 +116,8 @@ test "a flood is heard in turns, also from one that does not read its answers" {
         for i in 0..100u64 { sent.push_bytes(ping(i)?.view_of()) }
         let c = heard(mut host, sent.view_of())?
         defer { c.close() }
-        assert c.has_more()
+        // Also in a round that no word of it woke.
+        assert c.has_more() && c.may_say()
         let few = c.tx.len()
         c.hear(mut host, NOW)
         assert c.tx.len() > few

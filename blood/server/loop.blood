@@ -128,12 +128,13 @@ pub fn Loop.rounds(mut l: Loop, mut host: Host, worker: store.Worker, files: Fil
         }
         while beside.take() is .Some(one) { l.hears_beside(mut host, one) }
         while worker.take() is .Some(answer) { if answer.0 > 0 { host.stored(answer.0, answer.1) } else { host.copied(answer.1) } }
-        let waits = l.turns.next([l.turn_of(e) for e in ready])
+        let turns = [l.turn_of(e) for e in ready]
+        let waits = l.turns.next(turns)
         for e in ready { if !waits || !(l.turn_of(e) is .Output) { l.take(e, mut host, signals, now)? } }
         // Who is gone says nothing more, whatever it sent already.
         l.edges(mut host, now)
         // Somebody may have been paired just now.
-        host.may_have_keys = is_there_a_key(host.key_files)
+        if !is_flood(turns) || l.conns.any({ c => c.may_say() }) || host.keys_are_due() { host.looks_for_keys() }
         // Who is new may run in a block that began just now.
         if l.conns.any({ c => c.is_new() }) { l.carry(mut host, worker, files, now)? }
         for i in 0..l.conns.len() { if l.conns[i].words is .Phux { l.conns[i].hear(mut host, now) } else { l.conns[i].hear_ask(mut host, now) } }

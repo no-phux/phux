@@ -100,6 +100,8 @@ pub struct Host {
     /// Without an edge: the files that could name a key, and whether one of them is there.
     pub key_files: Vec<str> = [],
     pub may_have_keys: bool = false,
+    /// When they are looked at again, whatever wakes the loop.
+    pub keys_at: u64 = 0,
     /// The edge, as far as others ask for it.
     pub edge: EdgeSeen = EdgeSeen {},
     pub makers: Vec<Maker> = [],

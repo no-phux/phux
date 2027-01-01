@@ -117,7 +117,8 @@ pub fn Terminal.read(mut t: Terminal, now: u64, mut news: Vec<News>) needs { Tty
 }
 
 priv fn Terminal.read_upto(mut t: Terminal, most: u64, times: u64, now: u64, mut news: Vec<News>) needs { Tty } {
-    let all = std.bytes.Bytes.new()
+    // With room for another read after the first, which brings far less than it may.
+    let all = std.bytes.Bytes.with_capacity(2 * READ)
     for _ in 0..times {
         if all.len() >= most { break }
         let moved = t.child.read(mut all, READ)
