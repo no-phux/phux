@@ -40,3 +40,6 @@ pub fn runs_instead(options: [u8], argv: Vec<str>) -> Option<str> {
     if !launch.argv.is_empty() { return .None }
     .Some(options_for(Launch { argv: argv.clone(), ..launch }))
 }
+
+/// The same as it is sent, the other way round.
+pub fn write_options(launch: Launch) -> Vec<u8> { std.bytes.of_str(options_for(launch)) }

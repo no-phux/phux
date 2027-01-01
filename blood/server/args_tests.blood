@@ -2,11 +2,12 @@ namespace phuxd
 
 test "what a test and an automatic start give" {
     let asked = Asked.of(["--socket", "/a/b.sock", "server", "--no-seed"])?
-    assert asked == Asked { socket: "/a/b.sock" }
-    let auto = Asked.of(["server", "--socket", "/a", "--daemonize", "--session", "work", "--seed-cwd", "/", "--exit-after-idle=600"])?
+    assert asked == Asked { socket: "/a/b.sock", first: .None }
+    let auto = Asked.of(["server", "--socket", "/a", "--daemonize", "--session", "work", "--seed-cwd", "/", "--seed-command", "cat", "--exit-after-idle=600"])?
     assert auto.daemonize
     assert auto.alone_ns == .Some(600 * SECOND_NS)
-    assert auto.without == ["--session work"]
+    assert auto.first == .Some(First { session: "work", command: .Some("cat"), cwd: .Some("/") })
+    assert Asked.of(["server"])?.first == .Some(First {})
     assert Asked.of(["server", "--quic=127.0.0.1:0", "--hub", "--listen", "a:1"])?.outside == ["--quic", "127.0.0.1:0", "--hub", "--listen", "a:1"]
 }
 
@@ -17,7 +18,7 @@ test "the edge is told where the server is and where to listen, and no more" {
 }
 
 test "what it can not do is not passed over" {
-    for bad in [["server", "--quic"], ["--hub", ""], ["--nonsense", ""], ["server", "--socket"], ["--exit-after-idle", "0"], ["--exit-after-idle", "25h"], ["--exit-after-idle", "s"]] {
+    for bad in [["server", "--quic"], ["--hub", ""], ["--nonsense", ""], ["server", "--socket"], ["--no-seed", "--seed-command=cat"], ["--exit-after-idle", "0"], ["--exit-after-idle", "25h"], ["--exit-after-idle", "s"]] {
         assert (try Asked.of(bad)).is_err()
     }
 }
