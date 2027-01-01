@@ -160,7 +160,7 @@ priv fn go_to(computer: str, session: str, mut out: phux.Out) -> u8 needs { phux
 priv fn other() -> Option<str> needs { std.sys.Env } { std.sys.Env.var_non_empty(OTHER) }
 
 /// This very program, also after an update has put another in its place.
-priv fn program() -> str needs { std.sys.Process } {
+pub fn program() -> str needs { std.sys.Process } {
     let own = std.sys.Process.self_path() ?? "phux"
     if own.ends_with(" (deleted)") { "/proc/self/exe" } else { own }
 }

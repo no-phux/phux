@@ -23,6 +23,7 @@ pub enum Maintain {
     Report(phux.report.Report),
     @phux.Family(with: true)
     Audit(phux.audit.Audit),
+    PreviewUpgrade(phux.preview.Upgrade),
 }
 
 pub fn Maintain.run(c: Maintain, mut out: Out) -> u8 needs { Io, plugin.Carried, lua.Library } fails { Refusal } {
@@ -43,5 +44,6 @@ pub fn Maintain.run(c: Maintain, mut out: Out) -> u8 needs { Io, plugin.Carried,
         .Doctor(one) => phux.doctor.run(one, mut out)?,
         .Report(one) => phux.report.run(one, mut out)?,
         .Audit(one) => phux.audit.run(one, mut out)?,
+        .PreviewUpgrade(one) => phux.preview.run(one, mut out),
     }
 }

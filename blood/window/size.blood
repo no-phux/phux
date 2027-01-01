@@ -1,0 +1,12 @@
+namespace window
+
+/// A size in pixels, and how dense they are, 100 on an ordinary screen.
+@derive(Copy, Eq, Show)
+pub struct Size { width: u32, height: u32, scale: u32 = 100, is_scaled: bool = false }
+
+pub fn Size.read(v: std.json.Value) -> Size {
+    let scale = tile.count_of(v, "scale") ?? 0
+    Size { width: within(v, "width"), height: within(v, "height"), scale: if scale == 0 { 100 } else { std.num.max(std.num.min(scale, 1000), 10) }, is_scaled: scale != 0 }
+}
+
+priv fn within(v: std.json.Value, name: str) -> u32 { std.num.max(std.num.min(tile.count_of(v, name) ?? 1, WIDEST), 1) }

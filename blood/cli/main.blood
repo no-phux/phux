@@ -2,7 +2,7 @@
 namespace phux
 
 /// What people read, and the number that it is built with.
-pub const VERSION: str = "2.0.1" // x-release-please-version
+pub const VERSION: str = "2.0.2" // x-release-please-version
 
 /// What a command may use.
 pub bundle Io = {
@@ -44,9 +44,12 @@ pub fn main() -> u8 {
         if words.len() > 0 && words[0] == phux.tui.CLIENT {
             return provide { std.os.ExitCleanup, bphux.net.ResizeSym, bphux.net.ParentSym } { bphux.attach_command(words[1..]) }
         }
-        let (code, args) = match of_server(words) { .Some(args) => (0u8, Option.Some(args)), .None => provide { phux.old.Stdin, lua.Library, terminal.Sys, tile.Session, phux.forward.Resets } { answered() } }
+        if words.len() > 0 && words[0] == phux.again.THEN_SHELL { return phux.again.then_shell(words) }
+        let (code, args) = match of_server(words) { .Some(args) => (0u8, Option.Some(args)), .None => provide { phux.old.Stdin, phux.words.Turns, lua.Library, terminal.Sys, tile.Session, std.tasks.PoolTasks, phux.forward.Resets } { answered() } }
         let .Some(given) = args else { return code }
-        provide { store.Sqlite, store.Disk, std.tasks.PoolTasks, terminal.Sys, phuxd.Session, phuxd.Limits, machine.Libproc, machine.OneList, share.Renames, phuxd.Bsd } { phuxd.command(given, phux.update.own_label()) }
+        provide { store.Sqlite, store.Disk, std.tasks.PoolTasks, terminal.Sys, phuxd.Session, phuxd.Limits, machine.Libproc, machine.OneList, share.Renames, phuxd.Bsd } {
+            if given[0] == phux.preview.LOOKS { phux.preview.looks(given) } else { phuxd.command(given, phux.update.own_label()) }
+        }
     }
 }
 
@@ -56,13 +59,14 @@ priv fn of_server(words: Vec<str>) -> Option<Vec<str>> needs { std.sys.Env } {
     if words.contains("--version") {
         for asks in ["PHUX_PROBE_BUILD_KIND", "PHUX_PROBE_UPGRADE_BLOB"] { if std.sys.Env.var(asks).is_some() { return .Some(["--version"]) } }
     }
+    if words.len() > 0 && words[0] == phuxd.ASKS_OLD { return .Some(words.clone()) }
     if words.is_empty() || words[0] != phux.server.RESTORES { return .None }
     let out: Vec<str> = ["restore"]
     out.append_move(words.slice(1, words.len()))
     .Some(out)
 }
 
-priv fn answered() -> (u8, Option<Vec<str>>) needs { Shows, phux.old.Stdin, plugin.Carried, lua.Library, phux.creator.Starts, phux.forward.Resets } {
+priv fn answered() -> (u8, Option<Vec<str>>) needs { Shows, phux.old.Stdin, phux.words.Turns, plugin.Carried, lua.Library, phux.creator.Starts, phux.forward.Resets } {
     // A reader that goes away, such as `head`, ends the output and is no failure.
     std.sys.Process.ignore_sigpipe()
     let words = typed()
@@ -71,7 +75,7 @@ priv fn answered() -> (u8, Option<Vec<str>>) needs { Shows, phux.old.Stdin, plug
     (out.end(code), out.serves)
 }
 
-priv fn started(w: phux.old.Words, mut out: Out) -> u8 needs { Shows, phux.old.Stdin, plugin.Carried, lua.Library, phux.creator.Starts, phux.forward.Resets } {
+priv fn started(w: phux.old.Words, mut out: Out) -> u8 needs { Shows, phux.old.Stdin, phux.words.Turns, plugin.Carried, lua.Library, phux.creator.Starts, phux.forward.Resets } {
     // A phux that was just built would write into the files of the one that somebody works with.
     if place.guard.forbidden(place.state_dir()) is .Some(why) { return out.refuse(refused("usage_error", why, "", 2)) }
     let root = commands()
@@ -82,7 +86,11 @@ priv fn started(w: phux.old.Words, mut out: Out) -> u8 needs { Shows, phux.old.S
         return out.refuse(refused("usage_error", "--capabilities --json is a standalone endpoint and cannot be combined with other arguments", "run `phux --help` for usage", 2))
     }
     if typed.len() > 0 && typed[0] == phux.ensure.WORKER { return phux.ensure.work(typed, mut out) }
-    if phux.help.asked(root, typed, mut out) is .Some(code) { return code }
+    if phux.words.answered(root, w, mut out) is .Some(code) { return code }
+    if phux.help.asked(root, typed, mut out) is .Some(code) {
+        if code == 0 && phux.help.is_list(typed) { out.write(phux.words.section(root)) }
+        return code
+    }
     let (words, wants_help) = phux.help.turned(typed)
     let line = read(root, words, wants_help)
     if line.stop is .Some(why) {
@@ -94,7 +102,7 @@ priv fn started(w: phux.old.Words, mut out: Out) -> u8 needs { Shows, phux.old.S
     match try run(root, line, words, w, mut out) { .Ok(code) => code, .Err(no) => out.refuse(no) }
 }
 
-priv fn run(root: Node, move line: Line, words: Vec<str>, w: phux.old.Words, mut out: Out) -> u8 needs { Shows, phux.old.Stdin, plugin.Carried, lua.Library, phux.creator.Starts, phux.forward.Resets } fails { Refusal } {
+priv fn run(root: Node, move line: Line, words: Vec<str>, w: phux.old.Words, mut out: Out) -> u8 needs { Shows, phux.old.Stdin, phux.words.Turns, plugin.Carried, lua.Library, phux.creator.Starts, phux.forward.Resets } fails { Refusal } {
     let given = line.given[0].clone()
     let asked = match try Root.take(mut given) {
         .Ok(a) => a,
@@ -164,9 +172,10 @@ priv fn may(asked: Root, root: Node, line: Line) fails { Refusal } {
 }
 
 /// The help that was asked for, or why the line is not run.
-priv fn stopped(root: Node, line: Line, why: Misuse, words: Vec<str>, mut out: Out) -> u8 needs { inside.Program, std.sys.Stdio } {
+priv fn stopped(root: Node, line: Line, why: Misuse, words: Vec<str>, mut out: Out) -> u8 needs { Io, plugin.Carried } {
     if why is .Help { long } {
         out.write(if line.path.is_empty() { if long { phux.help.long_front(out.ink) } else { phux.help.front() } } else { Page { ink: out.ink, wide: out.wide }.of(root, line.path, long) })
+        if line.path.is_empty() { out.write(phux.words.section(root)) }
         return 0
     }
     if why is .Version { out.line("phux ${phux.update.own_label()}${if inside.edge_hash() is .None { " (no edge)" } else { "" }}"); return 0 }
@@ -177,9 +186,11 @@ priv fn stopped(root: Node, line: Line, why: Misuse, words: Vec<str>, mut out: O
 }
 
 /// Answers a shell on Tab. It is quiet whatever happens, because the shell shows nothing else while it waits.
-priv fn offered(root: Node, words: Vec<str>, mut out: Out) -> u8 needs { Io } {
+priv fn offered(root: Node, words: Vec<str>, mut out: Out) -> u8 needs { Io, plugin.Carried } {
     let q = phux.offer.question(words.slice(1, words.len()))
     let w = phux.offer.wanted(root, q.typed)
-    out.write(q.told(w.with(phux.names.known(w.live, q.typed.words, mut out))))
+    let live = phux.names.known(w.live, q.typed.words, mut out)
+    live.append_move(phux.words.offered(root, q.typed))
+    out.write(q.told(w.with(live)))
     0
 }

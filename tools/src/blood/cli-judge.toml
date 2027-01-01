@@ -1,39 +1,29 @@
 # The end-to-end tests of crates/phux/tests with the command line in blood/cli
 # wherever they run `phux`, and the Rust server. `just cli-judge` runs them all.
 
-# What the command line in Blood lacks and the Rust one does for now. This list
-# and the next one only shrink. `phux` alone is `attach`.
+# What the command line in Blood lacks, or still refuses in part, and the Rust one
+# does for now. This list and the next one only shrink, and a test compares it
+# with blood/cli/verb/later.blood. `phux` alone is `attach`.
 rust = [
-  "bootstrap",
   "chat invite",
   "chat join",
   "claim",
-  "creator window",
   "host add",
   "host join",
   "host minimal",
   "host renew",
   "host ticket",
-  "host upgrade",
-  "host-pipe",
   "keeper",
   "machine add",
   "machine join",
   "machine minimal",
   "machine renew",
   "machine ticket",
-  "machine upgrade",
   "mail",
   "migrate",
   "mission",
-  "omarchy",
   "policy",
-  "preview-upgrade",
   "relay",
-  "resume-then-shell",
-  "server restore",
-  "stdio-bridge",
-  "target-pipe",
   "web",
   "workload",
 ]
@@ -42,25 +32,18 @@ rust = [
 # `here:` fail with the Rust command line too, on a computer that lacks what
 # they name, so there is nothing to look for in them:
 # - The browser: Ubuntu's AppArmor lets no program make a sandbox, and Chromium
-#   starts without one only when it is told to. Only root can allow it. In CI
-#   `page-tests` in blood-pool.yml runs all 33, those with windows too.
-# - ffmpeg and `talks::claude` (Claude Code in CLAUDE): no CI job runs them.
-# - `soak::nothing_rises` (SOAK_MINUTES): soak.yml runs it each night.
-# That CI has the Rust command line. Before `phux` is the one in Blood, it has
-# to run them with this one. With CHROME and CHROME_ARGS=--no-sandbox those with
-# the browser passed with it on 2027-01-01.
+#   starts without one only when it is told to. Only root can allow it. CI
+#   does, and has the screen and ffmpeg: there these tests have to pass.
+# - Claude Code in CLAUDE: a job of its own in blood-judge.yml has it, and there
+#   the test of it has to pass.
+# - `soak::nothing_rises` (SOAK_MINUTES): soak.yml runs it each night, also
+#   with this command line and the server in Blood.
 [fails]
 "mcp::coord::mail_and_claims_reach_the_store_without_the_cli" = "plugins: mail, claims and missions"
 "mcp::coord::mail_unknown_reply_keeps_durable_identity_across_cached_failure_and_adapter_restart" = "plugins: mail, claims and missions"
 "mcp::discovery::schema_matches_the_catalog_golden" = "until the catalog is written by this phux: it lacks mail and claims, which go to plugins, and says what it answers, where the catalog has the phux_ls of 1.x"
 "mcp::parity::every_tool_names_its_verb_or_is_automation_only" = "plugins: mail, claims and missions"
-"server::came::a_store_that_can_not_be_read_keeps_nobody_from_starting" = "old store: what a 1.x server had"
-"server::came::what_still_runs_in_the_old_server_waits" = "old store: what a 1.x server had"
-"server::came::what_the_1x_of_blood_had_comes_along" = "old store: what a 1.x server had"
-"server::came::what_the_stable_1x_had_comes_along" = "old store: what a 1.x server had"
-"server::came::what_was_made_in_the_old_server_since_is_named" = "old store: what a 1.x server had"
 "server::goes_on::pages::a_page_comes_back_with_the_next_server" = "here: needs a browser that may make its sandbox"
-"server::line::old::a_1x_server_is_left_alone_and_named" = "old store: what a 1.x server had"
 "server::mcp::a_tool_gives_what_its_verb_does" = "plugins: mail, claims and missions"
 "server::mcp::tiles::a_page_is_used_by_its_tools" = "here: needs a browser that may make its sandbox"
 "server::mission::a_kill_names_the_open_tasks" = "plugins: mail, claims and missions"
@@ -88,7 +71,7 @@ rust = [
 "server::page::show::html_is_a_page_without_network" = "here: needs a browser that may make its sandbox"
 "server::page::the_command_line_has_pages_by_the_same_words" = "here: needs a browser that may make its sandbox"
 "server::soak::nothing_rises" = "here: needs a variable that names what to run"
-"server::talks::claude::the_conversation_of_claude_code_is_the_one_in_front" = "here: needs a variable that names what to run"
+"server::talks::claude::the_conversation_of_claude_code_is_the_one_in_front" = "here: needs Claude Code"
 "server::window::a_program_with_windows_is_a_tile_like_any_other" = "here: needs a browser that may make its sandbox"
 "server::window::a_terminal_can_have_a_screen" = "here: needs a browser that may make its sandbox"
 "server::window::nothing_of_a_program_outlasts_its_tile" = "here: needs a browser that may make its sandbox"

@@ -1,0 +1,20 @@
+namespace window
+
+test "a path is an address whatever is in it" {
+    let path = "/run/user 1/%2F,a;b/bus"
+    let address = address_of(path)
+    std.test.assert_eq("address", address, "unix:path=/run/user%201/%252F%2ca%3bb/bus")
+    std.test.assert_eq("back", sockets("$address,guid=12;unix:abstract=/tmp/x"), [path, "\0/tmp/x"])
+}
+
+test "what is written for the bus is read again" {
+    let v = nothing().text("abc").n("u", 7).n("i", 0xffff_ffff)
+    assert v.kinds == "sui"
+    let r = Reader { bytes: v.bytes.view_of().to_vec() }
+    assert r.text() == .Some("abc") && r.n() == .Some(7) && r.signed() == .Some(-1) && r.n() is .None
+    // One that says that it is longer than it is.
+    let r = Reader { bytes: [200, 0, 0, 0, 1] }
+    assert r.text() is .None
+    let r = Reader { bytes: [9, 9, 9, 9, 0, 0, 0, 0] }
+    assert r.things().is_empty()
+}

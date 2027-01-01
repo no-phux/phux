@@ -14,7 +14,7 @@ pub struct RunRecord {
     pub plugin_id: Option<str> = .None,
     pub name: str,
     pub command: Vec<str> = [],
-    /// `completed` or `timed_out`.
+    /// `completed`, `timed_out`, or `started`: phux became the program and can not say how it ended.
     pub outcome: Option<str> = .None,
     pub exit_code: Option<i32> = .None,
     pub duration_ms: u64 = 0,
@@ -26,6 +26,8 @@ pub struct RunRecord {
 }
 
 pub fn RunRecord.is_good(r: RunRecord) -> bool { r.error is .None && r.outcome == .Some("completed") && r.exit_code == .Some(0) }
+
+pub fn RunRecord.has_only_started(r: RunRecord) -> bool { r.error is .None && r.outcome == .Some("started") }
 
 /// The end of a text, and how much is missing.
 pub fn end_of(text: str) -> str {

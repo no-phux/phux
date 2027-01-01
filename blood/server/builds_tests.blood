@@ -2,11 +2,11 @@ namespace phuxd
 
 /// A program that has an edge in it.
 priv layer HasEdge: inside.Program needs { std.os.Libc } {
-    fn size() -> u64 { 4 }
-    fn hash() -> u64 { 7 }
+    fn size(_what: inside.What) -> u64 { 4 }
+    fn hash(_what: inside.What) -> u64 { 7 }
     fn is_own(_folder: i32) -> bool { true }
-    fn same(_file: i32) -> bool { true }
-    fn write(file: i32) -> i32 { let _ = std.os.Libc.write(file, std.bytes.of_str("edge")) ?? { return 5 }; 0 }
+    fn same(_what: inside.What, _file: i32) -> bool { true }
+    fn write(_what: inside.What, file: i32) -> i32 { let _ = std.os.Libc.write(file, std.bytes.of_str("edge")) ?? { return 5 }; 0 }
 }
 
 test "a build that was only asked leaves what was there, and nothing of its own" {

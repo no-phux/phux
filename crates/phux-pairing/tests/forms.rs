@@ -1,5 +1,8 @@
 //! What the command line asks of `phux-edge`, on the built program.
 
+#[path = "forms/network.rs"]
+mod network;
+
 use std::error::Error;
 use std::io::{BufRead as _, BufReader, Read as _, Write as _};
 use std::os::fd::OwnedFd;
@@ -321,6 +324,32 @@ fn there_is_no_link_to_a_server_that_nobody_reaches() -> Tested {
     Ok(())
 }
 
+/// Where no administrator said anything, and without asking anybody of the network.
+#[test]
+fn a_host_of_this_computer_is_where_it_is() -> Tested {
+    let home = Home::new()?;
+    for (words, at) in [
+        (&["may-forward"][..], json!([])),
+        (&["may-forward", "--agent"], json!([])),
+        (&["may-forward", "--from", "::1"], json!([])),
+        (
+            &["may-forward", "--", "localhost", "80"],
+            json!(["127.0.0.1:80", "[::1]:80"]),
+        ),
+        (&["may-forward", "--", "::1", "80"], json!(["[::1]:80"])),
+    ] {
+        let said = answer(&home.edge(words).output()?)?;
+        assert_eq!(said, json!({"at": at}), "{words:?}");
+    }
+    // Too long for a name, so that nobody is asked for it.
+    let long = format!("--agent{}", "x".repeat(300));
+    let none = home.edge(&["may-forward", "--", &long, "80"]).output()?;
+    assert_eq!(none.status.code(), Some(1));
+    let why = answer(&none)?["error"]["message"].to_string();
+    assert!(why.contains("nobody knows the name --agent"), "{why}");
+    Ok(())
+}
+
 /// Nothing is done by half when a word is not known.
 #[test]
 fn words_that_are_not_known_end_it() -> Tested {
@@ -340,6 +369,12 @@ fn words_that_are_not_known_end_it() -> Tested {
         // Nothing is on descriptor 3.
         &["enroll-link", "--", "box"],
         &["join"],
+        &["workload"],
+        &["workload", "nothing"],
+        &["workload", "authority", "--init", "--rotate"],
+        &["workload", "add-key", "--expires-in", "1"],
+        &["workload", "grant", "--", "one"],
+        &["workload", "sync-managed", "one", "two"],
         &["ticket", "--expires-in", "soon", "--", "box"],
         &["ticket", "--expires-in", "59", "--", "box"],
         &["ticket", "--expires-in", "86401", "--", "box"],
@@ -355,6 +390,10 @@ fn words_that_are_not_known_end_it() -> Tested {
         ],
         &["settle", "--ssh", "box", "--fresh", "/a.pem", "--", "box"],
         &["pair", "more"],
+        &["may-forward", "--new"],
+        &["may-forward", "--from", "box"],
+        &["may-forward", "--", "box"],
+        &["may-forward", "--", "box", "70000"],
         // Without a socket there is nobody to answer.
         &["pair"],
         &["revoke-satellite", "a", "b"],
@@ -367,6 +406,65 @@ fn words_that_are_not_known_end_it() -> Tested {
         let ended = home.edge(words).output()?;
         assert_eq!(ended.status.code(), Some(2), "{words:?}");
     }
+    Ok(())
+}
+
+/// Everything that `phux workload` does, with its own words in the answer.
+#[test]
+fn keys_are_signed_listed_and_taken_back() -> Tested {
+    let home = Home::new()?;
+    let asks = |words: &[&str], given: &str| -> Tested<(Value, Option<i32>)> {
+        let mut edge = home.edge(&[&["workload"], words].concat());
+        let mut edge = edge
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()?;
+        let mut stdin = edge.stdin.take().ok_or("no stdin")?;
+        // Most read nothing of it.
+        let _ = stdin.write_all(given.as_bytes());
+        drop(stdin);
+        let said = edge.wait_with_output()?;
+        Ok((answer(&said)?, said.status.code()))
+    };
+    let (missing, code) = asks(&["authority"], "")?;
+    assert_eq!(
+        (&missing["error"]["code"], code),
+        (&json!("workload"), Some(1))
+    );
+    let (made, code) = asks(&["authority", "--init"], "")?;
+    assert_eq!(code, Some(0), "{made}");
+    assert_eq!(made["payload"], Value::Null);
+
+    let request = rcgen::CertificateParams::new([])?
+        .serialize_request(&rcgen::KeyPair::generate()?)?
+        .pem()?;
+    let adds = [
+        "add-key",
+        "--scope",
+        "observe@host",
+        "--scope",
+        "input@host",
+    ];
+    let adds = [&adds[..], &["--expires-in", "3600", "--cert-stdout"]].concat();
+    let (added, code) = asks(&adds, &request)?;
+    assert_eq!(code, Some(0), "{added}");
+    let chain = added["payload"].as_str().ok_or("no certificate")?;
+    assert!(chain.starts_with("-----BEGIN CERTIFICATE-----"));
+    let id = added["document"]["credential_id"].as_str().ok_or("no id")?;
+    for (verb, count) in [("grant", 3), ("ungrant", 2)] {
+        let (done, code) = asks(&[verb, "--", id, "create@host"], "")?;
+        assert_eq!(code, Some(0), "{done}");
+        let (listed, _) = asks(&["list"], "")?;
+        let scopes = &listed["document"]["credentials"][0]["scopes"];
+        assert_eq!(scopes.as_array().map(Vec::len), Some(count), "{listed}");
+        assert!(listed["prose"][0].is_string());
+    }
+    assert_eq!(asks(&["revoke", "--", id], "")?.1, Some(0));
+    assert_eq!(
+        asks(&["list"], "")?.0["document"]["credentials"][0]["status"],
+        "revoked"
+    );
     Ok(())
 }
 

@@ -1,11 +1,11 @@
 // phux's own end-to-end tests, against another server than the one in crates/phux-server.
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { Failure, UsageError } from "../lib/command.ts";
 import { repoPath, ROOT } from "../lib/repo.ts";
 import { str, strings, table } from "../lib/value.ts";
 import { judgeAnswers } from "./answers.ts";
+import { missing, noted, withoutPhux, worth } from "./rust-help.ts";
 import { filterset, runTests } from "./suites.ts";
 
 const LIST = "tools/src/blood/server-judge.toml";
@@ -34,6 +34,22 @@ export function hasBrowser(env: Readonly<Record<string, string | undefined>>): b
   if (!is("CHROME") && is("CI"))
     throw new Failure(`name a browser with CHROME: in CI those in ${BROWSER_LIST} have to run`);
   return is("CHROME");
+}
+
+/** What a few tests need beside a browser, as `cli-judge.toml` names it, and how those tests begin. */
+const NEEDS = {
+  ffmpeg: "server::page::film::",
+  "Claude Code": "server::talks::claude::",
+} as const;
+export type Need = keyof typeof NEEDS;
+
+/** What of it is not here. In CI there is always ffmpeg, and one job has Claude Code. */
+export function lacking(env: Readonly<Record<string, string | undefined>>): readonly Need[] {
+  const is = (name: string): boolean => (env[name] ?? "") !== "";
+  const out: Need[] = [];
+  if (!is("CI") && Bun.which("ffmpeg") === null) out.push("ffmpeg");
+  if (!is("CLAUDE")) out.push("Claude Code");
+  return out;
 }
 
 /** One of several parts of a run, side by side on other computers. */
@@ -87,15 +103,6 @@ export function verdict(
   return { lines, code: broken.length > 0 ? 1 : 0 };
 }
 
-/** What of phux the server started itself and only the Rust one has, from the line that each start left. */
-export function askedOfRust(starts: string): string {
-  const counts = new Map<string, number>();
-  for (const one of starts.split("\n").filter(Boolean)) counts.set(one, (counts.get(one) ?? 0) + 1);
-  if (counts.size === 0) return "the server started no command that only the Rust phux has";
-  const each = [...counts].toSorted(([, a], [, b]) => b - a).map(([one, n]) => `${one} (${n})`);
-  return `the server started commands that only the Rust phux has, and can't do without: ${each.join(", ")}`;
-}
-
 /** So much longer the store takes for each change with `--late`: whoever counts on a quick disk is found. */
 const LATE_MS = "300";
 /** Left out then: it has ten thousand changes, one after another, which would take most of an hour. */
@@ -118,23 +125,26 @@ export async function judge(
 ): Promise<number> {
   if (!existsSync(server)) throw new Failure(`there is no ${server}`);
   const browser = hasBrowser(process.env);
-  const fits = readJudges(browser).filter((test) => !late || test !== TOO_MANY);
-  const listed = shareOf(fits, shard);
+  const lacks = lacking(process.env);
+  const judges = readJudges(browser).filter(
+    (test) => !lacks.some((need) => test.startsWith(NEEDS[need])) && (!late || test !== TOO_MANY),
+  );
+  const listed = shareOf(judges, shard);
   if (what === "listed" && listed.length === 0) throw new Failure(`${LIST} names no test`);
   const filter = `${OURS} & (${what === "listed" ? filterset(listed) : what})`;
   if (!browser) console.log(`left out: ${named(BROWSER_LIST).length} that need a browser`);
+  for (const need of lacks) console.log(`left out: ${NEEDS[need]}, which needs ${need}`);
   forget();
-  const folder = mkdtempSync(join(tmpdir(), "phux-judge-"));
-  const asked = join(folder, "asked");
   try {
     const profile = late ? "judge-late" : "judge";
-    const all = await runTests(["--tests"], ["--profile", profile, "-E", filter], {
-      PHUX_TEST_SERVER: server,
-      PHUX_TEST_ASKED: asked,
-      PHUX_TEST_CLI_LACKS: readCliList().rust.join(","),
-      ...(late ? { PHUX_TEST_STORE_WAIT_MS: LATE_MS } : {}),
-    });
-    const starts = existsSync(asked) ? readFileSync(asked, "utf8") : "";
+    const [all, help] = await noted((asked) =>
+      runTests(["--tests"], ["--profile", profile, "-E", filter], {
+        PHUX_TEST_SERVER: server,
+        PHUX_TEST_ASKED: asked,
+        PHUX_TEST_CLI_LACKS: readCliList().rust.join(","),
+        ...(late ? { PHUX_TEST_STORE_WAIT_MS: LATE_MS } : {}),
+      }),
+    );
     const fresh = [...all].flatMap(([test, ok]) => (ok && !listed.includes(test) ? [test] : []));
     const idle = new Set<string>();
     if (fresh.length > 0) {
@@ -150,10 +160,9 @@ export async function judge(
     // With a filter of one's own, a listed test that was not selected is no failure.
     const ran = (test: string): boolean => what === "listed" || what === "all()" || all.has(test);
     const { lines, code } = verdict(listed, all, idle, ran);
-    console.log([...lines, `\n${askedOfRust(starts)}`].join("\n"));
+    console.log([...lines, "", ...worth(all, help, " beside the command line")].join("\n"));
     return code;
   } finally {
-    rmSync(folder, { recursive: true, force: true });
     forget();
   }
 }
@@ -177,15 +186,21 @@ export function readCliList(): CliList {
 }
 
 /**
- * The tests that may fail here. Where there is a browser there is a screen too, and what needs no more than those
- * has to pass.
+ * The tests that may fail here. Where there is a browser there is a screen too, and what needs no more than what is
+ * there has to pass.
  */
 export function excused(
   fails: ReadonlyMap<string, string>,
   browser: boolean,
+  lacks: readonly Need[],
 ): ReadonlyMap<string, string> {
-  const isThere = (cause: string): boolean => /^here: needs a (browser|screen)\b/.test(cause);
-  return new Map([...fails].filter(([, cause]) => !(browser && isThere(cause))));
+  const isThere = (cause: string): boolean =>
+    browser &&
+    (/^here: needs a (browser|screen)\b/.test(cause) ||
+      Object.keys(NEEDS).some(
+        (need) => cause === `here: needs ${need}` && !lacks.some((one) => one === need),
+      ));
+  return new Map([...fails].filter(([, cause]) => !isThere(cause)));
 }
 
 /** What to say, and the exit status: every test has to pass but those that the list names. */
@@ -223,21 +238,64 @@ export async function judgeCli(cli: string, filter: string, shard?: Shard): Prom
   const beside = edge();
   for (const one of [cli, beside]) if (!existsSync(one)) throw new Failure(`there is no ${one}`);
   const { rust, fails } = readCliList();
-  const may = excused(fails, hasBrowser(process.env));
+  const may = excused(fails, hasBrowser(process.env), lacking(process.env));
   const part = shard === undefined ? [] : ["--partition", `slice:${shard.at}/${shard.of}`];
   forget();
   try {
-    const all = await runTests(
-      ["--tests"],
-      ["--profile", "judge", ...part, "-E", `${OURS} & (${filter})`],
-      { PHUX_TEST_CLI: cli, PHUX_TEST_EDGE: beside, PHUX_TEST_CLI_LACKS: rust.join(",") },
+    const [all, help] = await noted((asked) =>
+      runTests(["--tests"], ["--profile", "judge", ...part, "-E", `${OURS} & (${filter})`], {
+        PHUX_TEST_CLI: cli,
+        PHUX_TEST_EDGE: beside,
+        PHUX_TEST_CLI_LACKS: rust.join(","),
+        PHUX_TEST_ASKED: asked,
+      }),
     );
     const { lines, code } = cliVerdict(may, all);
-    console.log(lines.join("\n"));
+    console.log([...lines, "", ...worth(all, help, " beside the server")].join("\n"));
     if (filter !== EVERY) return code;
     console.log("\nwhat the tools of `phux mcp` answer, against their schemas:");
     const wrong = await judgeAnswers(cli, process.env["PHUX_TEST_SERVER"] ?? built("phux"));
     return Math.max(code, wrong);
+  } finally {
+    forget();
+  }
+}
+
+/**
+ * Run the tests that `filter` selects with `phux` as all of phux: command line and server, and no Rust one where a
+ * test or the server could reach it. The red ones run once more with Rust's help, which says what they asked it for.
+ */
+export async function judgeSwitch(phux: string, filter: string, shard?: Shard): Promise<number> {
+  const beside = edge();
+  for (const one of [phux, beside]) if (!existsSync(one)) throw new Failure(`there is no ${one}`);
+  const { rust, fails } = readCliList();
+  const here = excused(fails, hasBrowser(process.env), lacking(process.env));
+  const part = shard === undefined ? [] : ["--partition", `slice:${shard.at}/${shard.of}`];
+  const own = { PHUX_TEST_CLI: phux, PHUX_TEST_SERVER: phux, PHUX_TEST_EDGE: beside };
+  const run = (asked: string, choose: readonly string[], add: Record<string, string>) =>
+    runTests(["--tests"], ["--profile", "judge", ...choose], {
+      ...own,
+      PHUX_TEST_ASKED: asked,
+      ...add,
+    });
+  forget();
+  try {
+    const [all, has] = await noted((asked) =>
+      run(asked, [...part, "-E", `${OURS} & (${filter})`], {
+        PHUX_TEST_NO_RUST: "1",
+        PATH: withoutPhux(process.env["PATH"] ?? ""),
+      }),
+    );
+    const red = [...all].flatMap(([test, ok]) => (ok ? [] : [test])).toSorted();
+    console.log(["", ...worth(all, has, "")].join("\n"));
+    if (red.length === 0) return 0;
+    const [again, help] = await noted((asked) =>
+      run(asked, ["-E", `${OURS} & (${filterset(red)})`], { PHUX_TEST_CLI_LACKS: rust.join(",") }),
+    );
+    const mended = red.filter((test) => again.get(test) === true).length;
+    console.log(`\n${red.length} of ${all.size} red, and ${mended} of these pass with Rust's help`);
+    console.log(missing(red, help, fails, again).join("\n"));
+    return red.every((test) => here.get(test)?.startsWith("here:") === true) ? 0 : 1;
   } finally {
     forget();
   }
