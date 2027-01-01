@@ -1,0 +1,15 @@
+namespace phux.link
+
+test "a quick link to another computer asks once, and no more when the way breaks" {
+    provide { std.sys.Host, std.os.Libc, std.os.UnameSys, std.sys.FsSys } {
+        let (near, far) = std.sys.Unix.pair()?
+        // The edge says that it got there, and then the way ends.
+        let sent = try std.sys.Net.send(far, std.bytes.of_str("\n"))
+        std.sys.close_quiet(move far)
+        let l = once(phux.line.way(std.os.into_raw(move near), 0)?, .On("box"))
+        let asked: u32 = 0
+        let went = try l.twice({ l => asked += 1; try l.read_host() })
+        assert sent is .Ok(_) && !l.comes_back() && asked == 1 && went is .Err(_) && l.there() == " on 'box'"
+        l.close()
+    }
+}

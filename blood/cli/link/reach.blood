@@ -39,8 +39,7 @@ pub fn of_both(mut out: phux.Out, a: str, b: str) -> (Link, str, str) needs { ph
 pub fn at(mut out: phux.Out, remote: phux.Remote, starts: bool) -> Link needs { phux.Io } fails { phux.Refusal } {
     let .Some(typed) = remote.remote else { return here(mut out, starts)? }
     let _ = phux.there.read(typed, "--remote")?
-    let name = typed.trim().clone()
-    to(mut out, if phux.far.known(name) is .Linked(_) { .Linked(name) } else { .Added(name) }, starts)?
+    to(mut out, way_to(typed.trim().clone()), starts)?
 }
 
 /// The server of a command that takes a TARGET and `--remote`.
@@ -85,13 +84,19 @@ pub fn Link.comes_back(l: Link) -> bool { !l.socket.is_empty() || !l.far.is_empt
 /// The client of an attach says so of a socket that leads to another computer. Nobody starts a server there.
 pub fn is_way(socket: str) -> bool needs { std.sys.Env } { std.sys.Env.var("PHUX_WAY") == .Some(socket.clone()) }
 
-/// The one at `socket`, or that of a `computer`, if it answers at once. What broke stays broken: nobody connects again.
-/// Others here see that `name` is connected.
+/// The one at `socket`, or that of a `computer`, if it answers at once. What broke stays broken: it never connects again,
+/// so who asks decides what may be asked twice. Others see that `name` is connected.
 pub fn quick(socket: str, within: u64, name: str = "phux", computer: str = "") -> Link needs { phux.Io } fails { phux.Refusal } {
-    if computer.is_empty() { return Link { line: phux.met.greeted(socket, "", within, name)?, socket: "", home: .Here, through: "" } }
-    let line = if phux.far.known(computer) is .Added(_) { phux.there.greeted(computer, false, within)? } else { phux.met.greeted(socket, computer, within, name)? }
-    Link { line, socket: "", home: .On(computer.clone()), through: computer.clone() }
+    if computer.is_empty() { return once(phux.met.greeted(socket, "", within, name)?, .Here) }
+    let line = if way_to(computer) is .Added(_) { phux.there.greeted(computer, false, within, name)? } else { phux.met.greeted(socket, computer, within, name)? }
+    once(line, .On(computer.clone()))
 }
+
+/// Neither `socket` nor `far` says how it would connect again.
+priv fn once(line: phux.line.Line, home: phux.address.Home) -> Link { Link { line: line.clone(), socket: "", home: home.clone(), through: "" } }
+
+/// How the computer is reached that `--remote` or `--host` names.
+priv fn way_to(name: str) -> phux.far.Way needs { phux.Io } { if phux.far.known(name) is .Linked(_) { .Linked(name.clone()) } else { .Added(name.clone()) } }
 
 /// From `PHUX_TIMEOUT`: nanoseconds, 0 for without end.
 pub fn patience() -> u64 needs { std.sys.Env } fails { phux.Refusal } {
