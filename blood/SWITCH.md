@@ -38,7 +38,8 @@ same commit. `stable` changes when the list is empty.
 - All that `phux` is packed as: Nix, deb, rpm, the archives, and the list of parts (SBOM) with Blood and the edge in it.
 - `phux update` from what is out to this one, with a phone, a paired computer, an open question, a page, a chat and mail.
 - Both phuxes give the same answers in `just beside-stable`, also for approvals, and for a question with `until`.
-- `blood.yml` with its judge, and `server-mac` in `blood-rest.yml`, are green on main, on both Linuxes and a Mac, with its edge as small as `build-edge.yml` wants it.
+- `blood.yml` with its judge, and `server-mac` in `blood-rest.yml`, are green on main, on both Linuxes and a Mac, with its edge
+  as small as `build-edge.yml` wants it.
 - `switch.yml` is green for the archives that would go out, and the time until a typed letter is seen is no longer than in Rust.
 - A disk that is really full at an upgrade, from either side.
 - The signed and notarized archive, marked as downloaded: the phux that is out updates to it. Seen with the files of a release
@@ -51,9 +52,7 @@ same commit. `stable` changes when the list is empty.
 
 ## Goes in with the switch itself
 
-- The way back in `stable-update.sh`, and the comparison of typing with the build that is out.
 - `packed-device.ts` gives a server in Rust a second to see whose access was taken away. That second goes with that server.
-- Main's own jobs that try `target/debug/phux` take the phux that people get. So does the rig of the phone app.
 - The docs of what only this phux does, and the command line for developers that takes the edge ready-made.
 - The check of a release's list of parts (SBOM) asks for the edge too.
 
