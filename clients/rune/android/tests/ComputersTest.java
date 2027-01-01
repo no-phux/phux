@@ -1,5 +1,7 @@
 package dev.phux.phone;
 
+import android.view.KeyEvent;
+
 import org.json.JSONArray;
 import org.json.JSONObject;
 import java.io.ByteArrayOutputStream;
@@ -252,9 +254,38 @@ public final class ComputersTest implements Computers.Vault {
         assert !new String(Files.readAllBytes(file.toPath()), UTF_8).contains("enroll") : "a link is kept in clear";
     }
 
+    private static java.lang.reflect.Field field(Object of, String name) throws Exception {
+        java.lang.reflect.Field field = of.getClass().getDeclaredField(name);
+        field.setAccessible(true);
+        return field;
+    }
+
+    /** Gboard kept some of the Escapes that it saw. It gets one only to end what it composes. */
+    private static void escapeIsTakenBeforeTheKeyboard() throws Exception {
+        java.lang.reflect.Field raw = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
+        raw.setAccessible(true);
+        sun.misc.Unsafe unsafe = (sun.misc.Unsafe) raw.get(null);
+        android.view.View editor =
+                (android.view.View) unsafe.allocateInstance(Class.forName("dev.phux.phone.Workspace$Editor"));
+        KeyEvent press = (KeyEvent) unsafe.allocateInstance(KeyEvent.class);
+        field(editor, "composing").set(editor, "");
+        assert taken(editor, KeyEvent.KEYCODE_ESCAPE, press) : "Escape goes to the keyboard app";
+        assert !taken(editor, KeyEvent.KEYCODE_A, press) : "a letter passes the keyboard app by";
+        field(editor, "composing").set(editor, "ni");
+        assert !taken(editor, KeyEvent.KEYCODE_ESCAPE, press) : "Escape cannot end what is composed";
+    }
+
+    /** Whether the editor looks at the press itself. Either way android.jar ends it with a stub: of the press, or of View. */
+    private static boolean taken(android.view.View editor, int code, KeyEvent press) {
+        try { editor.onKeyPreIme(code, press); }
+        catch (RuntimeException stub) { return stub.getStackTrace()[0].getClassName().equals("android.view.KeyEvent"); }
+        throw new AssertionError("android.jar has an implementation");
+    }
+
     public static void main(String[] args) throws Exception {
         File root = new File(args[0]);
         usedLinksOutliveTheApp(root);
+        escapeIsTakenBeforeTheKeyboard();
         new ComputersTest(root).isolatedRetry();
         new ComputersTest(root).replaceAndForget();
         new ComputersTest(root).pairedAgain();
