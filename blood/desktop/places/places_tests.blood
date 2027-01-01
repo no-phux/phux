@@ -145,7 +145,7 @@ test "manual checks clear old offers and a CLI update cannot offer itself twice"
     assert words(s, f, "update").contains("1.1") && titles(rows(s, f, "update")) == "Check Again, Update Channel"
 }
 
-test "Stable updates the app as Blood does" {
+test "Stable updates the app as Next does" {
     let s = State {}
     let f = with_box(.Here, "")
     f.update_channel = "Stable"
@@ -156,7 +156,8 @@ test "Stable updates the app as Blood does" {
         assert !s.failed && words(s, f, "update").contains("up to date")
     }
     assert rows(s, f, "update")[1].detail == "Stable"
-    assert titles(rows(s, f, "channels")) == "Blood, Stable, Next, LTS"
+    assert titles(rows(s, f, "channels")) == "Stable, Next, LTS"
+    assert channel_name("blood") == "Next"
     command(mut s, f, with("update-channel", "channel", "invalid") ?? desk.base.named("update-channel"), .None, mut out)
     assert out.asks.is_empty()
 }

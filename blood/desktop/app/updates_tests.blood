@@ -26,7 +26,6 @@ test "update in the palette checks before installing, even with daily checks off
 test "choosing a channel previews the switch and only installs after confirmation" {
     let d = desk_with("channels")?
     d.app.effects.clear()
-    d.press(.Down, ui.Mods {})
     d.press(.Enter, ui.Mods {})
     assert d.app.windows[0].top() is .Some(o) && o.what == "switch stable"
     assert !d.app.effects.any({ e => e is .Exec { .. } })
@@ -71,6 +70,17 @@ test "one click in the Settings sidebar checks, then Enter installs the offered 
     d.shows()
     d.press(.Enter, ui.Mods {})
     assert d.app.effects.any({ e => e is .Exec { args, .. } && args == ["phux", "update", "--json"] })
+}
+
+test "whoever was on blood hears that it is called next, and phux writes it down" {
+    let a = app_with("")
+    hears(mut a, "check", "{\"channel\":\"next\",\"channel_was\":null,\"update_available\":false}")
+    std.test.assert_eq("nothing to say", looks_up(mut a), "")
+    hears(mut a, "check", "{\"channel\":\"next\",\"channel_was\":\"blood\",\"update_available\":false}")
+    assert a.updates.channel == "Next"
+    std.test.assert_eq("written down", looks_up(mut a), "renamed")
+    hears(mut a, "renamed", "")
+    assert a.updates.channel == "Next"
 }
 
 test "a new version is said until the person looks at it, and not again" {
