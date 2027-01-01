@@ -1,7 +1,6 @@
-# phux in Blood: server, command line and terminal client, with what only Rust
-# can do in phux-edge, which it carries. Nobody gets it yet. It takes the place of
-# nix/package.nix with the first release that has it, and is built until then
-# so that it can: `nix build .#phux-blood`.
+# phux, as `nix build`, `nix run` and `nix profile install github:no-phux/phux`
+# have it: server, command line and terminal client in Blood, with what only Rust
+# can do in phux-edge, which it carries.
 #
 # The sandbox has no network. Blood's own packages come from the source of the
 # pinned compiler (nix/blood-engine.nix), SQLite and Lua as .config pins them,
@@ -15,10 +14,18 @@
   darwin,
   llvmPackages_20,
   bun,
-  phux,
+  rust,
 }:
 let
-  inherit (phux) edge engine version;
+  inherit (builtins.fromJSON (builtins.readFile ../.config/released-phux.json)) version;
+  last = version;
+in
+# Blood publishes no compiler that runs on one.
+assert lib.throwIf (stdenv.hostPlatform.system == "x86_64-darwin")
+  "there is no phux for an Intel Mac any more. The last one is ${last}: nix profile install github:no-phux/phux/v${last}"
+  true;
+let
+  inherit (rust) edge engine version;
   inherit (engine) compiler source;
   pinned = file: builtins.fromJSON (builtins.readFile file);
   sqlite = fetchurl { inherit (pinned ../.config/sqlite.json) url sha256; };
@@ -127,7 +134,7 @@ let
   };
 in
 stdenvNoCC.mkDerivation {
-  pname = "phux-blood";
+  pname = "phux";
   inherit version;
   src = tools;
   nativeBuildInputs = [ bun ] ++ lib.optional stdenv.hostPlatform.isDarwin darwin.sigtool;
@@ -143,6 +150,8 @@ stdenvNoCC.mkDerivation {
     bun tools/main.ts web-app page page
     bun tools/main.ts blood-carried put edge "$out/bin/phux" ${edge}/bin/phux-edge
     bun tools/main.ts blood-carried put page "$out/bin/phux" page/phux.page
+    # One that nobody hands out does not go to what a person already has.
+    bun tools/main.ts build-release "$out/bin/phux"
     ${lib.optionalString stdenv.hostPlatform.isDarwin ''codesign --force --sign - "$out/bin/phux"''}
     runHook postBuild
   '';
@@ -168,8 +177,9 @@ stdenvNoCC.mkDerivation {
     "$out/bin/phux-mcp" --help >/dev/null
     runHook postInstallCheck
   '';
-  passthru = { inherit edge program module; };
-  meta = phux.meta // {
+  # `nix build .#phux.engine` builds the engine alone.
+  passthru = { inherit engine edge program module; };
+  meta = rust.meta // {
     platforms = lib.platforms.linux ++ [ "aarch64-darwin" ];
   };
 }
