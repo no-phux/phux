@@ -62,3 +62,15 @@ test "a program is refused once when the store can't keep what it takes over" {
         assert t.h.owner(t.at.block) == Option.Some(t.index(1))
     }
 }
+
+test "a program that has a run again hears who looks at it" {
+    provide { std.sys.Host } {
+        let t = wanted_by_two()?
+        let id = t.h.join(client.Hello.new("one"), Peer {})
+        t.h.ask(id, .ViewOpen(client.ViewOpen { request_id: 1, block: t.at, output: "", formats: [terminal.OUTPUT] }))
+        assert t.was_told(1, { one => one is .OutputWatched(_) }) && !t.was_told(2, { one => one is .OutputWatched(_) })
+        t.resumes()
+        let _ = t.settles(.Done)
+        assert t.was_told(2, { one => if one is .OutputWatched(w) { w.watched && w.run == t.run } else { false } })
+    }
+}

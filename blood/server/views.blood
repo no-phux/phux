@@ -352,6 +352,19 @@ pub fn Host.watches(mut h: Host, v: View, came: bool) {
     h.makers[i].told.push(.OutputWatched(creator.OutputWatched { generation, block: v.block, run: v.run, output: v.output.clone(), watched: came }))
 }
 
+/// A creator has a run that another one may have had: it hears which of its outputs somebody looks at.
+pub fn Host.tell_watched(mut h: Host, block: wire.BlockKey) {
+    let .Some(row) = h.m.blocks.get_cloned(block) else { return }
+    let .Some(flavor) = h.flavor_of(block) else { return }
+    let .Some(i) = h.maker_of(row) else { return }
+    let (generation, run) = (h.makers[i].generation ?? { return }, (row.run ?? { return }).id)
+    for output in flavor.outputs {
+        if output.delivery == .Known(.Log) { continue }
+        let all = h.views.where({ _at, v => v.block == block && v.run == run && v.output == output.name && v.ending is .None })
+        h.makers[i].told.push(.OutputWatched(creator.OutputWatched { generation, block, run, output: output.name.clone(), watched: !all.is_empty() }))
+    }
+}
+
 // ---- Outputs of which only the newest counts ----
 
 /// A run has something newer to show.

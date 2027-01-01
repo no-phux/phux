@@ -243,7 +243,11 @@ pub fn Host.acts_on(mut h: Host, what: state.Happened, ask: state.Ask) {
             match state {
                 .Ended | .Failed => h.end_views(block, .Some(run), .RunEnded),
                 .Lost => h.end_views(block, .Some(run), .CreatorAway),
-                .Running => if !(ask is .RunResumed { .. }) { h.size_again(block) },
+                // Who has it again hears that with the answer.
+                .Running => if !(ask is .RunResumed { .. } || ask is .Op(.Open(_))) {
+                    h.tell_watched(block)
+                    h.size_again(block)
+                },
                 _ => {},
             }
             h.says_who_is_away([block])

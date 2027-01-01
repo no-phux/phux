@@ -99,6 +99,7 @@ pub fn Host.says_it_has_it(mut h: Host, then: Then) {
         .Resumed { maker, block, run } => {
             h.says_resumed(maker, block, run, .Kept(wire.RunAnswerKept {}))
             h.says_who_is_away([block])
+            h.tell_watched(block)
             h.size_again(block)
         },
         .Announced { maker, what, is_new } => {
@@ -113,7 +114,10 @@ pub fn Host.says_it_has_it(mut h: Host, then: Then) {
                 let news = h.live.status(h.m, row.block, wire.Status {}, h.at)
                 h.announce(news)
             }
-            if !is_new { h.size_again(row.block) }
+            if !is_new {
+                h.tell_watched(row.block)
+                h.size_again(row.block)
+            }
         },
     }
 }
