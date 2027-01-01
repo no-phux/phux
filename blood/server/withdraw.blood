@@ -12,6 +12,7 @@ pub fn Host.withdraw_after(mut h: Host, done: state.Done) {
                 if went { h.end_lease_of_who_left(now.key) }
             },
             .DropBlock(_) => touches = true,
+            .DropSession(key) => h.places.forget(key),
             _ => {},
         }
     }
