@@ -53,10 +53,32 @@ pub fn is_light(ask: wire.FromClient) -> bool {
 /// Answers one message of a client, now or later.
 pub fn Host.ask(mut h: Host, client: u32, move ask: wire.FromClient) {
     let .Some(i) = h.at(client) else { return }
-    if h.withholds(client, ask) { return }
+    if h.clients[i].is_cut || h.withholds(client, ask) { return }
     let head = head_of(ask)
-    let done = if head.for_other { Result<(), edge.No>.Err(not_yet("requests for another caller")) } else { try h.carry_out_ask(i, ask) }
+    let done = if head.for_other { Result<(), edge.No>.Err(not_yet("requests for another caller")) } else { try { h.may_send(i, ask)?; h.carry_out_ask(i, ask)? } }
     if done is .Err(no) { if head.request is .Some(request) { h.fails(client, request, head.operation, no) } }
+}
+
+/// Refuses a message to who lacks what sending it takes. What takes something else for each record, method or view is
+/// judged where that is known. Anything new is not for who only looks until it is put here.
+pub fn Host.may_send(h: Host, i: u64, ask: wire.FromClient) fails { edge.No } {
+    let (verb, what, block): (wire.Verb, str, Option<wire.BlockRef>) = match ask {
+        .Hello(_) | .To(_) | .Ping(_) | .Detach(_) | .Apply(_) | .ReceiptRead(_) | .HostRead(_) | .SessionRead(_) | .Resolve(_) | .FlavorsRead(_)
+        | .CreatorsRead(_) | .Subscribe(_) | .ViewOpen(_) | .ViewClose(_) | .ViewUp(_) | .ViewShown(_) | .Input(_) | .Resize(_) | .Showing(_)
+        | .BlockRead(_) | .BlockCall(_) | .DataRead(_) | .DataWrite(_) => return,
+        .LeaseClaim(m) => (.Input, "take the keyboard", .Some(m.block)),
+        .AskAnswer(m) => (.Input, "answer it", .Some(m.block)),
+        .SendInput(m) => (.Input, "type into it", .Some(m.block)),
+        .SizeClaim(m) => (.Bind, "say how large it is", .Some(m.block)),
+        .DetachClients(_) => (.Signal, "make other clients leave", .None),
+        .Seen(_) => (.Bind, "say what was seen", .None),
+        _ => (.Bind, "do that", .None),
+    }
+    let .Some(at) = block else { if h.lacks_on(i, needs(verb), .Host, what) is .Some(no) { fail no }; return }
+    let key = h.seen_block(i, at)?.key
+    let need = needs(verb)
+    if verb == .Input { if h.flavor_of(key) is .Some(f) { need = f.input_need.clone() } }
+    if h.lacks(i, need, key, what) is .Some(no) { fail no }
 }
 
 pub fn Host.carry_out_ask(mut h: Host, i: u64, ask: wire.FromClient) fails { edge.No } {
@@ -93,8 +115,7 @@ pub fn Host.carry_out_ask(mut h: Host, i: u64, ask: wire.FromClient) fails { edg
         })?,
         .DataRead(m) => h.data_read(i, m)?,
         .DataWrite(m) => h.data_write(i, m)?,
-        // Nothing that is drawn here asks for what a client says of itself.
-        .ViewUp(_) => {},
+        .ViewUp(m) => h.view_up(At { client, stream: m.stream }, m.bytes),
         _ => fail not_yet(ask.name()),
     }
 }
@@ -114,13 +135,14 @@ pub fn Host.lacks(h: Host, i: u64, need: wire.Need, block: wire.BlockKey, what: 
 }
 
 pub fn Host.lacks_on(h: Host, i: u64, need: wire.Need, on: state.On, what: str) -> Option<edge.No> {
+    let class: Option<wire.ControlClass> = .None
+    if need.class is .Some(named) { let .Known(known) = named else { return .Some(not_allowed(what)) }; class = .Some(known) }
+    let is_held = false
     for verb in need.verbs {
         let .Known(verb) = verb else { return .Some(not_allowed(what)) }
-        if h.clients[i].viewer.rights.has(verb, on) { continue }
-        if h.clients[i].viewer.rights.is_held(verb, on) { return .Some(edge.No.new(.PermissionDenied, "needs_approval", "the owner has to approve that you $what")) }
-        return .Some(not_allowed(what))
+        match h.clients[i].viewer.rights.may(verb, on, class) { .Yes => {}, .Held => is_held = true, .No => return .Some(not_allowed(what)) }
     }
-    .None
+    if is_held { .Some(edge.No.new(.PermissionDenied, "needs_approval", "the owner has to approve that you $what")) } else { .None }
 }
 
 /// Why a client may not type into it.
@@ -247,9 +269,10 @@ pub fn Host.view_open(mut h: Host, i: u64, ask: client.ViewOpen) fails { edge.No
     let only_looks = ask.only_looks == Option.Some(true) || h.lacks(i, flavor.input_need, key) is .Some(_)
     let ending: Option<wire.EndWhy> = if state.may_run(run.state) { .None } else { .Some(.RunEnded) }
     let pace: Option<Pace> = if delivery == .Snapshot && ask.answers == Option.Some(true) { .Some(Pace {}) } else { .None }
+    let up: Option<Vec<u8>> = if ask.up is .Some(up) { if up.len() <= UP_BYTES { .Some(up.clone()) } else { .None } } else { .None }
     let v = View {
         block: key, run: run.id, output: output.name.clone(), format: format.clone(), input: if only_looks { [] } else { flavor.input.clone() },
-        only_looks, gives_way: ask.gives_way == Option.Some(true), goes, ending, pace,
+        only_looks, gives_way: ask.gives_way == Option.Some(true), goes, ending, pace, up,
     }
     let size: Option<wire.Size> = .None
     if ask.size is .Some(s) { if !only_looks && h.lacks(i, needs(.Bind), key) is .None && s.unit == flavor.size {

@@ -135,9 +135,9 @@ pub fn Host.change_as(mut h: Host, operation: wire.OperationId, caller: state.Ca
         all.sort()
         creators.insert(one.name.clone(), all)
     } } }
-    let filled = [beside.filled.clone() ?? state.Filled { facts: h.facts_of(new), started_by: caller.attribution() } for new in ask.new_blocks()]
+    let filled = [beside.filled.clone() ?? state.Filled { facts: h.facts_of(new), started_by: caller.attribution(), need: h.need_to_open(new.made_by) } for new in ask.new_blocks()]
     let whole_before = h.clients.any({ c => !c.viewer.sees_all() })
-    let given = state.Given { server: h.server, now: h.at, creators, filled, rights: rights.clone(), seed: h.fresh(), whole_before }
+    let given = state.Given { server: h.server, now: h.at, creators, filled, rights: rights.clone(), seed: h.fresh(), whole_before, others: if rights.is_owners { .Some([]) } else { h.who_else() } }
     let was = h.m.clone()
     let done = h.m.apply(operation, ask, move given, caller)?
     let pending = Pending { number: 0, done, ask: ask.clone(), was, then: then.clone(), at: h.at }
@@ -212,6 +212,8 @@ pub fn Host.say_applied(mut h: Host, client: u32, request_id: u32, done: state.D
 pub fn Host.tell(mut h: Host, commit: edge.Commit) {
     let followed = h.live.follow(commit)
     if h.ears.is_wanted { h.ears.hear_all(commit.events(h.live, followed, edge.Viewer.owner())) }
+    // Blocks that were granted by themselves may be in another session now.
+    for i in 0..h.clients.len() { h.clients[i].viewer.rights.follow(h.m) }
     for i in 0..h.clients.len() {
         if h.clients[i].listens() { h.clients[i].tell(commit.events(h.live, followed, h.clients[i].viewer)) }
     }

@@ -32,6 +32,7 @@ priv const MS: u64 = 1_000_000
 pub fn Host.until(h: Host) -> Option<u64> {
     let next: Option<u64> = .None
     for one in h.timers { next = .Some(std.num.min(next ?? one.at, one.at)) }
+    if h.guests_until() is .Some(at) { next = .Some(std.num.min(next ?? at, at)) }
     if h.is_busy() { return next }
     h.m.closes.for_each { _k, close =>
         // One that could not end is tried again after a while.
@@ -51,6 +52,7 @@ pub fn Host.step(mut h: Host) {
     let rest: Vec<Timer> = []
     for one in h.timers { if one.at <= now { due.push(one.due) } else { rest.push(one) } }
     h.timers = rest
+    h.sends_away()
     for one in due {
         match one {
             .Drawn { at, asked } => h.not_drawn(at, asked, "it was not drawn"),

@@ -8,6 +8,7 @@ pub fn Work.finish(mut w: Work, ask: Ask) -> Done fails { Refusal } {
     w.settle_revisions()
     if !ask.overrides_locks() { w.check_locks()? }
     w.check_rules(ask)?
+    w.gives_nobody_more()?
     w.raise_views()
     w.reply.revision = w.revision_named(ask)
     let receipt: Option<store.Receipt> = if ask is .Op(op) { if ask.is_report() { .None } else { .Some(w.receipt(op)?) } } else { .None }
@@ -26,6 +27,18 @@ pub fn Work.receipt(w: Work, op: wire.Op) -> store.Receipt fails { Refusal } {
 }
 
 priv fn writable<T: wire.Part>(record: Record, row: T) fails { Refusal } { let _ = store.write_row(row) catch { why => fail .Unwritable { record: record.clone(), why: why.text() } } }
+
+/// Whoever may arrange two sessions could otherwise give out more than the owner did, also to themselves.
+priv fn Work.gives_nobody_more(w: Work) fails { Refusal } {
+    if w.given.rights.is_owners { return }
+    for (was, now) in changes(w.was.blocks, w.m.blocks) {
+        let .Some(old) = was else { continue }
+        let .Some(new) = now else { continue }
+        if old.session == new.session && old.reach == new.reach && old.home == new.home { continue }
+        let .Some(others) = w.given.others else { fail .NobodyKnowsWho }
+        for one in others { if one.gains(old, new) is .Some(verb) { fail .GivesRights { block: new.key, verb } } }
+    }
+}
 
 /// What nobody asked for and what has to follow.
 pub fn Work.settle(mut w: Work) {

@@ -53,6 +53,7 @@ pub fn Work.open_again(mut w: Work, new: wire.NewBlock, key: wire.BlockKey) fail
 
 pub fn Work.open_new(mut w: Work, new: wire.NewBlock, session: wire.SessionKey, on: Option<wire.HostKey>) -> wire.BlockKey fails { Refusal } {
     if w.filled >= w.given.filled.len() { fail .Invalid("the server described another request") }
+    let need = w.given.filled[w.filled].need.clone()
     let (facts, started_by) = (w.given.filled[w.filled].facts.clone(), w.given.filled[w.filled].started_by.clone())
     w.filled += 1
     w.check_new(new, on)?
@@ -77,6 +78,7 @@ pub fn Work.open_new(mut w: Work, new: wire.NewBlock, session: wire.SessionKey, 
         acts_for: w.acts_for(new, id.key, on)?,
         reach, created: w.given.now, on_end: new.on_end, run, external: new.external.clone(), revision: id.revision,
     }
+    if need is .Some(need) { w.may_open(need, block)? }
     if new.start == .Yes { if block.run is .Some(run) { w.effects.push(.Start { block: w.m.reference(block), run: run.id, generation: run.generation }) } }
     if id.back { w.beside.push(.DropTombstone(id.key)) }
     w.beside.push(.PutOptions(id.key, new.options_digest))

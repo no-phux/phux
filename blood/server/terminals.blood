@@ -110,8 +110,9 @@ pub fn Shells.keep_only(mut s: Shells, is_there: (wire.BlockKey, wire.RunId) -> 
     s.all.retain { one => !(one.is_over && !is_there(one.block, one.run)) }
 }
 
-/// The server tells it something. `alias` is the number that people know the block by.
-pub fn Shells.told(mut s: Shells, what: wire.ToCreator, alias: Option<u64>, now: u64) needs { Shelled } {
+/// The server tells it something. `alias` is the number that people know the block by, and `up` what
+/// the client sent up that looks at it.
+pub fn Shells.told(mut s: Shells, what: wire.ToCreator, alias: Option<u64>, now: u64, up: Option<Vec<u8>> = .None) needs { Shelled } {
     match what {
         .Start(m) => s.start(m, alias, now),
         .Stop(m) => if s.at(m.block, m.run) is .Some(i) {
@@ -121,7 +122,7 @@ pub fn Shells.told(mut s: Shells, what: wire.ToCreator, alias: Option<u64>, now:
         .BlockInput(m) => s.input(m, now),
         .BlockResize(m) => if s.at(m.block, m.run) is .Some(i) { s.resize(i, m.size) },
         .OutputWatched(m) => if s.at(m.block, m.run) is .Some(i) { s.all[i].is_watched = m.watched },
-        .View(m) => s.view(m),
+        .View(m) => s.view(m, up),
         .MethodRead(m) => s.answer(m.request_id, m.generation, m.block, m.run, m.method, m.args, now),
         .MethodCall(m) => s.answer(m.request_id, m.generation, m.block, m.run, m.method, m.args, now),
         .Review(m) => s.review(m),

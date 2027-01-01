@@ -159,7 +159,7 @@ pub fn Conn.take_from(mut c: Conn, mut host: Host, now_ns: u64) {
     if c.door is .Some(_) { return c.take_lines(mut host, now_ns) }
     let .Some(id) = c.client else { return }
     if c.waits() <= BEHIND { host.take_out(id, mut c.tx, c.waits()) }
-    if host.is_over(id) { c.leaves(now_ns) }
+    if host.is_over(id) || host.is_cut(id) { c.leaves(now_ns) }
 }
 
 /// It fails on what can not be a message, and the connection ends.
@@ -189,7 +189,10 @@ priv fn Conn.greet(mut c: Conn, mut host: Host, frame: [u8], now_ns: u64) fails 
         return c.leaves(now_ns)
     }
     match try wire.ToServer.decode(frame) {
-        .Ok(.Client(.Hello(hello))) => { c.client = .Some(host.join(hello, c.peer)); c.stage = .In },
+        .Ok(.Client(.Hello(hello))) => {
+            if c.peer.guest is .Some(guest) { if host.may_not_stay(guest) is .Some(_) { part(mut c.tx, .Some("your record gives you nothing here")); return c.leaves(now_ns) } }
+            c.client = .Some(host.join(hello, c.peer)); c.stage = .In
+        },
         .Ok(_) => c.leaves(now_ns),
         .Err(no) => fail no.fault,
     }
