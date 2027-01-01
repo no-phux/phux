@@ -50,7 +50,7 @@ pub fn Bench.sees(mut b: Bench, text: str) needs { World } fails { std.sys.IoErr
     let (want, from): (Vec<u8>, u64) = (std.bytes.of_str(text), 0)
     while std.bytes.find(b.out.view_of(), from, b.out.len(), want.view_of()) == b.out.len() {
         from = b.out.len() - std.num.min(b.out.len(), want.len())
-        assert(std.sys.Clock.now() < until)
+        if std.sys.Clock.now() >= until { assert std.text.from_utf8_lossy(b.out.view_of()) == text }
         b.round()?
     }
 }

@@ -94,10 +94,13 @@ pub fn Carried.dials(mut c: Carried, now: u64) needs { Sockets } fails { Wrong }
 
 pub fn Carried.until(c: Carried) -> Option<u64> { if c.dialing is .Some(d) { .Some(d.until) } else { .None } }
 
-/// Whether the program here hung up before it was led anywhere. One that only ended what it says still listens. A poll that
-/// asks for nothing tells of the former alone.
+/// Whether the program here hung up before it was led anywhere. One that only ended what it says still listens. Asked
+/// for nothing, a Mac tells the same of both, so this asks whether it can be written to.
 pub fn Carried.is_gone(c: Carried) -> bool needs { std.os.Libc } {
-    c.fd >= 0 && std.os.term_poll(c.fd, 0, 0) > 0
+    if c.fd < 0 { return false }
+    let batch = std.os.poll_batch(c.fd, std.os.POLLOUT)
+    let _ = std.os.Libc.poll(mut batch, std.ffi.CNfds.from_u64(1), 0) ?? 0
+    batch.items[0].revents & (std.os.POLLHUP | std.os.POLLERR) != 0
 }
 
 pub fn Carried.wants(c: Carried) -> Wants {

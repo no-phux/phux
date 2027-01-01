@@ -39,7 +39,8 @@ test "who hung up is gone, and who only ended what it says is not" {
         let (whole, second) = meets(ear)?
         refuses(whole)
         let _ = std.os.term_poll(second, std.os.POLLIN, 5000)
-        assert !Carried.here(1, 1, first, "x").is_gone() && Carried.here(2, 1, second, "x").is_gone()
+        assert !Carried.here(1, 1, first, "x").is_gone()
+        assert Carried.here(2, 1, second, "x").is_gone()
         for raw in [half, first, second, ear.sockets[0]] { std.os.close_quiet(std.os.from_raw(raw)) }
     }
 }

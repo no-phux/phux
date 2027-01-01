@@ -5,6 +5,9 @@ priv layer BoxJoined: Joined { fn names() -> Vec<str> fails { Fault } { ["box"] 
 
 priv const BUILD: str = "2.0.0/keeper-9"
 
+/// The folder for such things has so long a name on a Mac that no socket fits in it.
+priv fn short_dir() -> std.r#test.TempDir needs { std.sys.Fs } fails { std.sys.IoError } { std.r#test.TempDir.new_in("/tmp", "phux")? }
+
 priv fn at(dir: std.r#test.TempDir) -> Endpoint { Endpoint.of("${dir.path()}/state", "${dir.path()}/run") }
 
 priv fn kept(at: Endpoint, build: str) -> Keeper needs { Io } fails { Fault } {
@@ -31,7 +34,7 @@ priv fn waits(ms: u64) -> Request { .WaitMail { reader: "@7", timeout_ms: ms, li
 
 test "a waiter gets the letter that comes, and one that hung up gets none" {
     provide { std.sys.Host, std.os.Libc, store.Sqlite, store.Disk, NobodyJoined } {
-        let dir = std.r#test.TempDir.new()?
+        let dir = short_dir()?
         defer dir.close_quiet()
         let at = at(dir)
         let k = kept(at, BUILD)?
@@ -55,7 +58,7 @@ test "a waiter gets the letter that comes, and one that hung up gets none" {
 
 test "there is one keeper, and another build sends it away with the store free" {
     provide { std.sys.Host, std.os.Libc, store.Sqlite, store.Disk, NobodyJoined } {
-        let dir = std.r#test.TempDir.new()?
+        let dir = short_dir()?
         defer dir.close_quiet()
         let at = at(dir)
         let k = kept(at, BUILD)?
@@ -79,7 +82,7 @@ test "there is one keeper, and another build sends it away with the store free" 
 
 test "what can't be read is refused with the build, and a store that is gone keeps nothing" {
     provide { std.sys.Host, std.os.Libc, store.Sqlite, store.Disk, BoxJoined } {
-        let dir = std.r#test.TempDir.new()?
+        let dir = short_dir()?
         defer dir.close_quiet()
         let at = at(dir)
         let k = kept(at, BUILD)?
@@ -101,7 +104,7 @@ test "what can't be read is refused with the build, and a store that is gone kee
 
 test "a store that can't be opened is told to who asks" {
     provide { std.sys.Host, std.os.Libc, store.Sqlite, store.Disk, NobodyJoined } {
-        let dir = std.r#test.TempDir.new()?
+        let dir = short_dir()?
         defer dir.close_quiet()
         let at = at(dir)
         folder(above(at.store))
@@ -121,7 +124,7 @@ test "the socket is named as the Rust program names it" {
 
 test "a caller with no keeper and none to start hears so, and a wait keeps only the rest of its time" {
     provide { std.sys.Host, std.os.Libc, store.Sqlite, store.Disk } {
-        let dir = std.r#test.TempDir.new()?
+        let dir = short_dir()?
         defer dir.close_quiet()
         let c = Client { at: at(dir), build: BUILD, starts: .None }
         assert (try c.asks(waits(0), Patience {})) is .Err(.Keeper { .. })
