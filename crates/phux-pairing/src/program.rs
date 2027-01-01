@@ -88,6 +88,7 @@ fn form(words: Words) -> Option<(Form, Words)> {
         ("looks-again", "--ssh") => sign_in::looks_again,
         ("revoke-satellite", _) => revoke_satellite::run,
         ("share-link", _) => share_link::run,
+        ("--version", _) => version,
         ("workload", _) => workload::run,
         ("policy", _) => policy::run,
         ("relay", _) => relay::run,
@@ -96,6 +97,13 @@ fn form(words: Words) -> Option<(Form, Words)> {
         _ => return None,
     };
     Some((form, words))
+}
+
+/// Which build it is, as phux says it.
+fn version(words: Words, _: Secrets) -> Result<ExitCode, String> {
+    words.end()?;
+    outln!("phux-edge {}", phux_config::build_name::label());
+    Ok(ExitCode::SUCCESS)
 }
 
 /// What nobody else may read, and no other program is given: it came in the
