@@ -16,8 +16,6 @@ fn it_has_its_mail_and_claims_at_its_hub() -> Result<(), Box<dyn Error>> {
     let at = UdpSocket::bind("127.0.0.1:0")?.local_addr()?.to_string();
     let mut server = hub
         .command(&["server", "--session", "work", "--quic", &at])
-        // Its own address, and not those of the tailnet of this machine.
-        .env("PHUX_NO_AUTO_LISTEN", "1")
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()?;
