@@ -20,16 +20,26 @@ pub enum Scope {
     HostLocal,
     Session(wire.SessionKey),
     Block(wire.BlockKey),
+    /// Blocks that control something of this class, for what names the class. No other grant but one of the block
+    /// itself gives that.
+    Class(wire.ControlClass),
 }
 
-/// Some verbs in one place. `held` are those that the owner approves each time.
+/// Some verbs in one place. `held` are those that the owner approves each time. What was asked for and what was given
+/// both have to cover it.
 @derive(Eq)
-pub struct Clause { pub on: Scope, pub verbs: Vec<wire.Verb>, pub held: Vec<wire.Verb> = [] }
+pub struct Clause { pub on: Scope, pub verbs: Vec<wire.Verb>, pub held: Vec<wire.Verb> = [], pub asked: Scope = .Everything }
+
+/// What somebody may do in one place, and what only once the owner says yes.
+@derive(Eq)
+pub struct Allowed { pub may: Vec<wire.Verb> = [], pub held: Vec<wire.Verb> = [] }
 
 @derive(Eq)
 pub struct Rights {
     /// What was granted. None: everything.
     pub clauses: Option<Vec<Clause>> = .None,
+    /// Somebody else asks through it, and may do no more than this too.
+    pub within: Option<Vec<Clause>> = .None,
     /// It says itself that it only looks, whatever it may do.
     pub only_looks: bool = false,
     /// The owner has it in their hands. Nothing is hidden from them.
@@ -54,21 +64,93 @@ priv fn covers(scope: Scope, on: On) -> bool {
     }
 }
 
-/// Whether it may do this there, and then whether only once the owner said yes.
-pub fn Rights.has(r: Rights, verb: wire.Verb, on: On) -> bool {
-    if r.only_looks && verb != .Inventory && verb != .Observe { return false }
-    if on is .Block { reach, .. } { if reach != .Granted && !r.is_owners { return false } }
-    let .Some(clauses) = r.clauses else { return true }
-    for one in clauses { if covers(one.on, on) && one.verbs.contains(verb) && !one.held.contains(verb) { return true } }
-    false
+/// What a method asks for by class is given by the name of the class, or of the block.
+priv fn applies(scope: Scope, on: On, class: Option<wire.ControlClass>) -> bool {
+    let .Some(class) = class else { return covers(scope, on) }
+    match scope { .Class(named) => named == class, .Block(_) => covers(scope, on), _ => false }
 }
 
-pub fn Rights.is_held(r: Rights, verb: wire.Verb, on: On) -> bool {
-    if r.only_looks || r.has(verb, on) { return false }
-    if on is .Block { reach, .. } { if reach != .Granted && !r.is_owners { return false } }
-    let .Some(clauses) = r.clauses else { return false }
-    for one in clauses { if covers(one.on, on) && one.held.contains(verb) { return true } }
-    false
+priv fn add(mut to: Vec<wire.Verb>, verbs: Vec<wire.Verb>) { for verb in verbs { if !to.contains(verb) { to.push(verb) } } }
+
+priv fn sum(clauses: Vec<Clause>, on: On, class: Option<wire.ControlClass>) -> Allowed {
+    let all = Allowed {}
+    for one in clauses {
+        if !applies(one.on, on, class) || (one.asked != .Everything && !applies(one.asked, on, class)) { continue }
+        add(mut all.may, one.verbs.filter { verb => !one.held.contains(verb) })
+        add(mut all.held, one.held)
+    }
+    all.held.retain { verb => !all.may.contains(verb) }
+    all
+}
+
+pub const ALL_VERBS: [wire.Verb; 8] = [.Inventory, .Observe, .Create, .Bind, .Input, .Signal, .Organize, .Terminate]
+
+priv fn Rights.granted(r: Rights, on: On, class: Option<wire.ControlClass>) -> Allowed {
+    if on is .Block { reach, .. } { if reach != .Granted && !r.is_owners { return Allowed {} } }
+    let may = if r.clauses is .Some(clauses) { sum(clauses, on, class) } else { Allowed { may: ALL_VERBS.to_vec() } }
+    let .Some(within) = r.within else { return may }
+    let other = sum(within, on, class)
+    let both = may.may.filter { verb => other.may.contains(verb) }
+    let held = ALL_VERBS.to_vec().filter { verb => may.reaches(verb) && other.reaches(verb) && !both.contains(verb) }
+    Allowed { may: both, held }
+}
+
+priv fn Allowed.reaches(a: Allowed, verb: wire.Verb) -> bool { a.may.contains(verb) || a.held.contains(verb) }
+
+/// What it may do there, and what it has to be asked for. `class` is what a method needs by name.
+pub fn Rights.on(r: Rights, on: On, class: Option<wire.ControlClass> = .None) -> Allowed {
+    let all = r.granted(on, class)
+    if r.only_looks { all.may.retain { verb => looks(verb) }; all.held.retain { verb => looks(verb) } }
+    all
+}
+
+priv fn looks(verb: wire.Verb) -> bool { verb == .Inventory || verb == .Observe }
+
+priv fn Rights.is_whole(r: Rights) -> bool { r.is_owners && !r.only_looks && r.clauses is .None && r.within is .None }
+
+/// Whether it may do this there, and then whether only once the owner said yes.
+pub fn Rights.has(r: Rights, verb: wire.Verb, on: On) -> bool { r.is_whole() || r.on(on).may.contains(verb) }
+pub fn Rights.is_held(r: Rights, verb: wire.Verb, on: On) -> bool { !r.is_whole() && r.on(on).held.contains(verb) }
+
+/// The same once the owner said yes to one request.
+pub fn Rights.approved(r: Rights) -> Rights {
+    let free = r.clone()
+    if free.clauses is .Some(clauses) { free.clauses = .Some([Clause { held: [], ..one.clone() } for one in clauses]) }
+    if free.within is .Some(clauses) { free.within = .Some([Clause { held: [], ..one.clone() } for one in clauses]) }
+    free
+}
+
+/// Whether anything that it may do takes the owner's yes.
+pub fn Rights.holds(r: Rights) -> bool {
+    let has_held = false
+    if r.clauses is .Some(all) { has_held = all.any { one => !one.held.is_empty() } }
+    if r.within is .Some(all) { has_held = has_held || all.any { one => !one.held.is_empty() } }
+    has_held
+}
+
+/// Whether its yes counts for what others ask. Who only looks, or asks within somebody else's rights, says yes to
+/// nothing.
+pub fn Rights.approves(r: Rights) -> bool { r.is_owners && !r.only_looks && r.within is .None }
+
+/// Who was given one block may type into it, and not answer what is asked there: that is for who has more.
+pub fn Rights.to_answer(r: Rights) -> Rights {
+    let less = r.clone()
+    if less.clauses is .Some(all) { less.clauses = .Some(all.filter { one => !is_of_block(one) }) }
+    if less.within is .Some(all) { less.within = .Some(all.filter { one => !is_of_block(one) }) }
+    less
+}
+
+priv fn is_of_block(one: Clause) -> bool { one.on is .Block(_) || one.asked is .Block(_) }
+
+/// What somebody could do with a block that they could not before, if it went from one place to another. That they
+/// could then ask the owner for it counts as well, and so does what they only do not do now because they just look.
+pub fn Rights.gains(r: Rights, was: wire.Block, now: wire.Block) -> Option<wire.Verb> {
+    let (before, after) = (r.granted(On.block(was), .None), r.granted(On.block(now), .None))
+    for verb in ALL_VERBS {
+        if after.may.contains(verb) && !before.may.contains(verb) { return .Some(verb) }
+        if after.held.contains(verb) && !before.reaches(verb) { return .Some(verb) }
+    }
+    .None
 }
 
 pub fn Rights.sees_session(r: Rights, key: wire.SessionKey) -> bool {
