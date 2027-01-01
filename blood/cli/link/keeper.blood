@@ -17,15 +17,17 @@ pub fn endpoint() -> mail.Endpoint needs { phux.Io } { mail.Endpoint.of(place.st
 /// The edge has the keys of the computers that joined this one.
 pub layer Here: mail.Joined needs { phux.Io } {
     fn names() -> Vec<str> fails { mail.Fault } {
-        match try asked() { .Ok(names) => names, .Err(why) => fail .Store { message: "could not read which machines joined: ${why.message}" } }
+        match try names() { .Ok(names) => names, .Err(why) => fail .Store { message: "could not read which machines joined: ${why.message}" } }
     }
 }
 
 @derive(std.Json)
 priv struct Said { pub joined: Vec<str> }
 
-priv fn asked() -> Vec<str> needs { phux.Io } fails { phux.Refusal } {
-    let c = std.sys.argv_command(phux.there.edge_to(["joined"])?)
+priv fn names() -> Vec<str> needs { phux.Io } fails { phux.Refusal } { asked(phux.there.edge_to(["joined"])?)? }
+
+priv fn asked(words: Vec<str>) -> Vec<str> needs { std.sys.Process } fails { phux.Refusal } {
+    let c = std.sys.argv_command(words)
     c.stdout = .Capture
     c.timeout_ns = ASKS_WITHIN
     let done = std.sys.Process.run_status(c) catch { e => fail phux.failed(phux.line.in_words(e)) }
@@ -50,4 +52,11 @@ priv fn idle(words: Vec<str>) -> Option<u64> needs { std.sys.Env } {
     }
     let typed = if words.len() == 3 && words[1] == "--idle-exit" { words[2].clone() } else { words[1].strip_prefix("--idle-exit=") ?? { return .None } }
     .Some(phux.duration(typed, phux.SECOND) ?? { return .None })
+}
+
+test "who joined is read from what the edge prints" {
+    provide { std.sys.Host } {
+        assert (try asked(["/bin/echo", "{\"joined\":[\"box\"]}"])) is .Ok(names) && names == ["box"]
+        assert (try asked(["/bin/echo", "no"])) is .Err(_)
+    }
 }
