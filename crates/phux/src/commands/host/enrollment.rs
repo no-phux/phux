@@ -16,6 +16,7 @@ use super::super::satellite as satellite_registry;
 use super::super::service;
 
 use super::HostRole;
+use super::fixes::agent_lines;
 use super::add::{add_failure_error, registry_failure, reject_entry};
 use super::hub::{add_hub_reload, give_hub, reload_local_hub, report_local_hub};
 use super::list::{HostRow, row_json};
@@ -344,7 +345,7 @@ fn report_remote(row: &HostRow) {
         outln!("  {cmd:<col$}{what}");
     }
     let missing = works.and_then(Result::ok);
-    if let Some(lines) = missing.and_then(|works| other_host::agent_lines(name, &works)) {
+    if let Some(lines) = missing.and_then(|works| agent_lines(name, &works)) {
         outln!();
         for line in lines {
             outln!("{line}");
