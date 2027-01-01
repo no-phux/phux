@@ -3,8 +3,8 @@
 namespace plugin
 
 pub const POINTER: str = ".phux-bundled-current"
-priv const MARKER: str = ".phux-bundled"
-priv const BUNDLE: str = "builtin.phux-bundle"
+pub const MARKER: str = ".phux-bundled"
+pub const BUNDLE: str = "builtin.phux-bundle"
 
 /// The folder with what `phux` of this kind brought along, below its data.
 pub fn own_root() -> Option<str> needs { std.sys.Env, std.sys.Process } { config.bundle_root(place.is_dev()) }

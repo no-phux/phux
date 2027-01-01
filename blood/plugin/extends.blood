@@ -88,7 +88,7 @@ priv fn last_root_key(text: str) -> u64 {
 }
 
 /// A text with something else in it from `from` to `to`.
-priv fn spliced(text: str, span: toml.Span, new: str) -> str { "${text[..span.start]}${new}${text[span.end..]}" }
+pub fn spliced(text: str, span: toml.Span, new: str) -> str { "${text[..span.start]}${new}${text[span.end..]}" }
 
 priv fn put_ours(text: str, e: Option<Extends>, value: str) -> str {
     let .Some(all) = e else {

@@ -94,3 +94,6 @@ pub fn bring_to(root: str, version: str) -> bool needs { std.sys.Fs, std.sys.Env
     let after = bring(root, carried(), version, version)?
     (before ?? "") != after
 }
+
+/// The same for who has the store's lock already.
+pub fn bring_held(root: str, version: str) needs { std.sys.Fs, Carried } fails { config.Trouble } { let _ = bring(root, carried(), version, version)? }

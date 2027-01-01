@@ -52,7 +52,7 @@ pub fn RunRecord.json(r: RunRecord) -> str {
     o.finish().encode()
 }
 
-priv fn text_or_null(text: Option<str>) -> std.json.Value { if text is .Some(t) { .Str { value: t.clone() } } else { .Null } }
+pub fn text_or_null(text: Option<str>) -> std.json.Value { if text is .Some(t) { .Str { value: t.clone() } } else { .Null } }
 
 priv fn RunRecord.of(line: str) -> Option<RunRecord> {
     let v = std.json.Value.parse(line) ?? { return .None }
@@ -65,8 +65,8 @@ priv fn RunRecord.of(line: str) -> Option<RunRecord> {
     })
 }
 
-priv fn word(v: std.json.Value, key: str) -> Option<str> { if v.get_view(key) is .Some(.Str { value }) { .Some(value.clone()) } else { .None } }
-priv fn number(v: std.json.Value, key: str) -> Option<i64> { if v.get_view(key) is .Some(n) { n.as_i64() } else { .None } }
+pub fn word(v: std.json.Value, key: str) -> Option<str> { if v.get_view(key) is .Some(.Str { value }) { .Some(value.clone()) } else { .None } }
+pub fn number(v: std.json.Value, key: str) -> Option<i64> { if v.get_view(key) is .Some(n) { n.as_i64() } else { .None } }
 
 /// Writes one down in the state folder `state`.
 pub fn note_run(state: str, r: RunRecord) needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock } fails { config.Trouble } {

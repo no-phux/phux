@@ -1,7 +1,13 @@
 /// The plugins that the settings name, with their manifests.
 namespace plugin
 
-pub struct Configured { pub at: str, pub enabled: bool, pub manifest: Result<Manifest, config.Trouble> }
+pub struct Configured {
+    pub at: str,
+    /// As the config writes it.
+    pub said: str = "",
+    pub enabled: bool,
+    pub manifest: Result<Manifest, config.Trouble>,
+}
 
 /// Every entry of `[[plugins]]` and, behind them, phux's own that are on. One that can not be read says why.
 pub fn configured(c: config.Config, path: str, version: str) -> Vec<Configured> needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
@@ -10,7 +16,7 @@ pub fn configured(c: config.Config, path: str, version: str) -> Vec<Configured> 
     let out: Vec<Configured> = []
     for entry in all.plugins {
         let at = manifest_path(entry, path)
-        out.push(Configured { enabled: entry.enabled, manifest: try load(at, version), at })
+        out.push(Configured { enabled: entry.enabled, said: entry.manifest.clone(), manifest: try load(at, version), at })
     }
     out
 }

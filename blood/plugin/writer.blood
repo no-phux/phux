@@ -2,7 +2,7 @@
 /// change together or, after a program was cut short, the next one finishes what a journal says.
 namespace plugin
 
-priv const JOURNAL: str = ".publication.json"
+pub const JOURNAL: str = ".publication.json"
 
 /// The right to change the plugins, and the entry of the config.
 pub linear struct Writer { priv config: std.os.Fd, priv store: Option<std.os.Fd>, pub plugins: str }
