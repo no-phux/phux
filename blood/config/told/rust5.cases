@@ -1,0 +1,175 @@
+### phux-config/it/configuration/layers 6
+## config.toml
+[[plugins-append]]
+manifest = "/opt/distro/phux-plugin.toml"
+
+[status]
+right-append = [{ kind = "time", format = "%H:%M" }]
+
+[[hooks.pane-exit-append]]
+when   = { exit-code = 0 }
+action = "noop"
+### phux-config/it/configuration/layers 7
+## config.toml
+extends = ["distro.toml"]
+
+[[plugins-append]]
+manifest = "/home/me/phux-plugin.toml"
+
+[[hooks.pane-exit-append]]
+when   = { exit-code = "*" }
+action = "noop"
+### phux-config/it/configuration/layers 8
+## config.toml
+extends = ["nope.toml"]
+### phux-config/it/configuration/layers 9
+## config.toml
+extends = ["b.toml"]
+### phux-config/it/configuration/layers 10
+## config.toml
+extends = ["a.toml"]
+### phux-config/it/configuration/layers 11
+## config.toml
+extends = ["d{}.toml"]
+### phux-config/it/configuration/layers 12
+## config.toml
+extends = ["d1.toml"]
+### phux-config/it/configuration/layers 13
+## config.toml
+extends = "distro.toml"
+### phux-config/it/configuration/layers 14
+## config.toml
+extends = [1, 2]
+### phux-config/it/configuration/layers 15
+## config.toml
+[status]
+right = ["session-name"]
+right-append = ["session-name"]
+### phux-config/it/configuration/layers 16
+## config.toml
+[status]
+right-append = "session-name"
+### phux-config/it/configuration/layers 17
+## config.toml
+[defaults]
+history-limit = 7777
+### phux-config/it/configuration/layers 18
+## config.toml
+[[plugins-append]]
+manifest = "/opt/shared/phux-plugin.toml"
+### phux-config/it/configuration/layers 19
+## config.toml
+extends = ["shared.toml"]
+### phux-config/it/configuration/layers 20
+## config.toml
+extends = ["minimal", "a.toml", "b.toml"]
+### phux-config/it/configuration/layers 21
+## config.toml
+[defaults]
+history-limit = 42
+### phux-config/it/configuration/layers 22
+## config.toml
+[[plugins-append]]
+manifest = "/already/absolute/phux-plugin.toml"
+
+[[plugins-append]]
+manifest = "plugins/one/phux-plugin.toml"
+### phux-config/it/configuration/layers 23
+## config.toml
+extends = ["distro/distro.toml"]
+### phux-config/it/configuration/layers 24
+## config.toml
+[[plugins]]
+manifest = "plugins/mine/phux-plugin.toml"
+### phux-config/it/configuration/newer_manifest 1
+## config.toml
+id = "example.both"
+name = "Both"
+version = "2.0.0"
+min_phux_version = "0.0.2"
+manifest = 2
+requires_features = ["creators"]
+
+[creator]
+command = ["both", "serve"]
+
+[[flavors]]
+id = "both/chat"
+
+[[actions]]
+id = "summarize"
+title = "Summarize"
+command = ["both", "summarize"]
+effect = "opens-block"
+
+[[panes]]
+id = "board"
+title = "Board"
+command = ["both", "board"]
+
+[[panes]]
+id = "beside"
+title = "Beside"
+placement = "beside-caller"
+command = ["both", "beside"]
+
+[lua.capabilities]
+blocks = ["read"]
+### phux-config/it/configuration/provenance 1
+## config.toml
+extends = ["distro.toml"]
+
+[keybindings]
+prefix = "C-b"
+
+[[plugins-append]]
+manifest = "/home/me/phux-plugin.toml"
+### phux-config/it/configuration/provenance 2
+## config.toml
+[defaults]
+history-limit = 1111
+mouse         = false
+
+[[plugins-append]]
+manifest = "/opt/base/phux-plugin.toml"
+
+[keybindings.prefix-table]
+"b" = "new-tab"
+### phux-config/it/configuration/provenance 3
+## config.toml
+extends = ["base.toml"]
+
+[defaults]
+history-limit = 2222
+
+[status]
+right-append = [{ kind = "time", format = "%H:%M" }]
+### phux-config/it/configuration/provenance 4
+## config.toml
+extends = ["distro.toml"]
+
+[status]
+right-append = ["session-name"]
+### phux-config/it/configuration/provenance 5
+## config.toml
+[theme]
+"a.b" = "x"
+### phux-config/it/configuration/satellite 1
+## config.toml
+[[satellites]]
+name = "devbox"
+endpoint = "ssh://devbox"
+
+[[satellites]]
+name = "lab"
+endpoint = "quic://lab.example:8788"
+enabled = false
+token-file = "/secrets/lab-token"
+cert-fingerprint = "AB:CD:EF:01"
+### phux-config/it/configuration/scaffold 1
+## config.toml
+extends = ["/opt/phux/distros/starter/starter.toml"]
+### phux-config/it/configuration/scaffold 2
+## config.toml
+[defaults]
+history-limit = 4242

@@ -1,0 +1,214 @@
+/// The widgets of the status bar: what each one takes, and what is wrong with one.
+namespace config
+
+/// How a cell looks. A color is a name, `#rrggbb` or a number.
+@derive(Setting)
+pub struct CellStyle {
+    /// Nothing for what the terminal has.
+    pub fg: Option<str> = .None,
+    pub bg: Option<str> = .None,
+    pub bold: bool = false,
+    pub dim: bool = false,
+    pub italic: bool = false,
+    pub underline: bool = false,
+    pub reverse: bool = false,
+}
+
+@derive(Copy)
+pub enum OptionKind { Text, Style, Columns, Count, Command, Every, Switch, Clock, Click }
+
+pub struct WidgetOption { pub name: str, pub kind: OptionKind, pub needed: bool = false }
+
+/// The names of the widgets. What they do is in docs/reference/widgets.md.
+pub const WIDGETS: [str; 11] = ["button", "cwd", "exec", "exit", "help-hints", "session-name", "spacer", "switch", "text", "time", "windows"]
+
+priv const FOR_ALL: [(str, OptionKind); 3] = [("style", .Style), ("min-cols", .Columns), ("max-cols", .Columns)]
+
+/// What a click can not say more about.
+priv const NEEDS_MORE: [str; 12] = [
+    "select-tab", "focus-direction", "resize-pane", "focus-pane", "switch-session", "switch-host", "toggle-project-group",
+    "signal-terminal", "set-pane", "plugin-action", "plugin-pane", "move-tab",
+]
+
+/// The options of a widget, in the order they are looked at.
+pub fn widget_options(kind: str) -> Vec<WidgetOption> {
+    match kind {
+        "button" => [WidgetOption { name: "action", kind: .Click, needed: true }, of("label", .Text), of("style", .Style)],
+        "cwd" => [of("format", .Text), of("truncate", .Count)],
+        "exec" => [WidgetOption { name: "command", kind: .Command, needed: true }, of("interval", .Every), of("parse-ansi", .Switch)],
+        "exit" => [of("format", .Text)],
+        "session-name" => [of("prefix", .Text), of("max-len", .Count), of("format", .Text)],
+        "switch" => [of("label", .Text), of("chip", .Style)],
+        "text" => [WidgetOption { name: "value", kind: .Text, needed: true }],
+        "time" => [of("format", .Clock)],
+        "windows" => [of("active", .Style), of("inactive", .Style), of("index", .Style), of("separator", .Text), of("format", .Text)],
+        _ => [],
+    }
+}
+
+priv fn of(name: str, kind: OptionKind) -> WidgetOption { WidgetOption { name: name.clone(), kind: kind } }
+
+/// Two options were written with `_` before.
+pub fn older_name(name: str) -> str { match name { "max-len" => "max_len", "parse-ansi" => "parse_ansi", _ => "" } }
+
+/// What is wrong with the options of `w`, whose kind is one of `WIDGETS`.
+pub fn widget_fault(w: Widget) -> Option<str> {
+    let why = option_fault(w.kind, .Table(w.options.clone() ?? []))?
+    .Some("invalid option for widget ${w.kind}: ${why}")
+}
+
+priv fn option_fault(kind: str, options: toml.Value) -> Option<str> {
+    for (name, of) in FOR_ALL { if value_fault(name, of, options.get(name)) is .Some(why) { return .Some(why) } }
+    if options.get_int("min-cols") is .Some(least) && options.get_int("max-cols") is .Some(most) && least > most {
+        return .Some("`min-cols` (${least}) is above `max-cols` (${most}), so this widget could never render")
+    }
+    let known = widget_options(kind)
+    if unknown_option(known, options) is .Some(why) { return .Some(why) }
+    for o in known {
+        let value: Option<toml.Value> = if options.get(o.name) is .Some(v) { .Some(v.clone()) } else if options.get(older_name(o.name)) is .Some(v) { .Some(v.clone()) } else { .None }
+        if value is .None && o.needed { return .Some(needed(o.name)) }
+        if value_fault(o.name, o.kind, value) is .Some(why) { return .Some(why) }
+    }
+    .None
+}
+
+priv fn needed(name: str) -> str {
+    if name == "value" { "`value` is required — a `text` widget with nothing to render is always a mistake" } else { "`${name}` is required" }
+}
+
+priv fn unknown_option(known: Vec<WidgetOption>, options: toml.Value) -> Option<str> {
+    let names: Vec<str> = []
+    for o in known {
+        names.push(o.name.clone())
+        if !older_name(o.name).is_empty() { names.push(older_name(o.name)) }
+    }
+    for (name, _) in FOR_ALL { names.push(name.clone()) }
+    let .Table(entries) = options else { return .None }
+    for e in entries { if !names.contains(e.key) { return .Some("unknown option `${e.key}`${suggestion(e.key, names)}") } }
+    .None
+}
+
+/// What TOML calls the type of a value.
+priv fn type_name(value: toml.Value) -> str {
+    match value { .Str(_) => "string", .Int(_) => "integer", .Float(_) => "float", .Bool(_) => "boolean", .DateTime { .. } => "datetime", .Array(_) => "array", .Table(_) => "table" }
+}
+
+priv fn value_fault(name: str, kind: OptionKind, given: Option<toml.Value>) -> Option<str> {
+    let value = given.clone()?
+    match kind {
+        .Text => text_fault(name, value),
+        .Style => style_fault(name, value),
+        .Columns => {
+            let .Int(n) = value else { return .Some("`${name}` must be an integer, got ${type_name(value)}") }
+            if n >= 0 && n <= 65535 { .None } else { .Some("`${name}` must be a column count in 0..=65535, got ${n}") }
+        },
+        .Count => {
+            let .Int(n) = value else { return .Some("`${name}` must be an integer, got ${type_name(value)}") }
+            if n > 0 { .None } else { .Some("`${name}` must be > 0, got ${n}") }
+        },
+        .Switch => if value is .Bool(_) { .None } else { .Some("`${name}` must be a boolean, got ${type_name(value)}") },
+        .Command => argv_fault(value),
+        .Every => interval_fault(value),
+        .Clock => {
+            if text_fault(name, value) is .Some(why) { return .Some(why) }
+            let format = config.internal.said(value)
+            if is_clock(format) { .None } else { .Some("invalid strftime format: ${quoted(format)}") }
+        },
+        .Click => {
+            if text_fault(name, value) is .Some(why) { return .Some(why) }
+            let action = canonical_action(config.internal.said(value))
+            for other in NEEDS_MORE { if other == action { return .Some(no_click(value)) } }
+            if is_action(action) { .None } else { .Some(no_click(value)) }
+        },
+    }
+}
+
+priv fn no_click(value: toml.Value) -> str {
+    "`action = \"${config.internal.said(value)}\"` is not an action a click can run (unknown, or it needs arguments)"
+}
+
+priv fn text_fault(name: str, value: toml.Value) -> Option<str> {
+    if value is .Str(_) { .None } else { .Some("`${name}` must be a string, got ${type_name(value)}") }
+}
+
+priv fn style_fault(name: str, value: toml.Value) -> Option<str> {
+    let wrong = first_misfit(value, Setting.shape<CellStyle>(), [])?
+    let at = if wrong.path.is_empty() || wrong.is_unknown { "" } else { "`${path_text(wrong.path)}` " }
+    .Some("`${name}` must be a style table: ${at}${wrong.message}")
+}
+
+priv fn argv_fault(value: toml.Value) -> Option<str> {
+    let .Array(items) = value else {
+        let .Str(line) = value else { return .Some("`command` must be a string or an array of strings, got ${type_name(value)}") }
+        return if line.trim().is_empty() { .Some("`command` must not be empty") } else { .None }
+    }
+    if items.is_empty() { return .Some("`command` must not be empty") }
+    for item in items {
+        if config.internal.said(item).is_empty() { return .Some("`command` array entries must be non-empty strings, got ${type_name(item)}") }
+    }
+    .None
+}
+
+/// How often a command runs, in milliseconds.
+pub fn interval_ms(value: toml.Value) -> u64 fails { BadInterval } {
+    if value is .Int(n) && n > 0 { return n.to_u64().saturating_mul(1000) }
+    let .Str(text) = value else {
+        fail BadInterval { why: "`interval` must be a duration string (e.g. \"30s\") or a positive integer second count, got ${type_name(value)}" }
+    }
+    let said = text.trim().clone()
+    let end: u64 = 0
+    while end < said.len() && said.byte(end) >= '0' && said.byte(end) <= '9' { end += 1 }
+    let n = std.num.parse_u64(said[..end]) ?? { fail BadInterval { why: "invalid `interval` duration: ${quoted(said)}" } }
+    if n == 0 { fail BadInterval { why: "`interval` must be > 0" } }
+    match said[end..] {
+        "ms" => n, "" | "s" => n.saturating_mul(1000), "m" => n.saturating_mul(60000), "h" => n.saturating_mul(3600000),
+        _ => fail BadInterval { why: "invalid `interval` unit in ${quoted(said)}" },
+    }
+}
+
+pub struct BadInterval { pub why: str }
+
+priv fn interval_fault(value: toml.Value) -> Option<str> {
+    try { let _ = interval_ms(value)?; .None } catch { BadInterval { why } => .Some(why) }
+}
+
+/// Whether every `%` of a clock's format stands for something.
+pub fn is_clock(format: str) -> bool {
+    let i: u64 = 0
+    while i < format.len() {
+        if format.byte(i) != '%' { i += 1; continue }
+        i = directive_end(format, i + 1) ?? { return false }
+    }
+    true
+}
+
+priv fn has_byte(text: str, c: u8) -> bool {
+    for i in 0..text.len() { if text.byte(i) == c { return true } }
+    false
+}
+
+/// The first place from `from` on that has none of `signs`.
+priv fn skip(text: str, from: u64, signs: str) -> u64 {
+    let i = from
+    while i < text.len() && has_byte(signs, text.byte(i)) { i += 1 }
+    i
+}
+
+/// Where the directive ends whose `%` is before `start`: signs, a width, and a letter.
+priv fn directive_end(format: str, start: u64) -> Option<u64> {
+    let digits = skip(format, start, "-_0^#")
+    let i = skip(format, digits, "0123456789")
+    if i > digits && (std.num.parse_u64(format[digits..i]) ?? 256) > 255 { return .None }
+    if i >= format.len() { return .None }
+    let c = format.byte(i)
+    if c == '.' {
+        let end = skip(format, i + 1, "0123456789")
+        return if end < format.len() && format.byte(end) == 'f' { .Some(end + 1) } else { .None }
+    }
+    if c == ':' {
+        let end = skip(format, i, ":")
+        let is_right = end < format.len() && (format.byte(end) == 'z' && end - i <= 3 || end - i == 1 && (format.byte(end) == 'Q' || format.byte(end) == 'Y'))
+        return if is_right { .Some(end + 1) } else { .None }
+    }
+    if has_byte("abcdefghjklmnpqrstuwxyzABCDFGHIMNPQRSTUVWXYZ%", c) { .Some(i + 1) } else { .None }
+}

@@ -1,0 +1,44 @@
+namespace config
+
+priv fn loaded(text: str) -> Config needs { std.sys.Fs } fails { Trouble } { load_text(text, "config.toml", Limits {})?.config }
+
+test "a config read again names what differs and what waits" {
+    provide { std.sys.SystemFs, std.sys.Env.Test } {
+        let boot = loaded("[theme]\naccent = \"#000000\"\n")?
+        let same = reread(boot, boot, loaded("[theme]\naccent = \"#000000\"\n")?)
+        assert same.changed.is_empty() && same.waiting.is_empty()
+        let next = loaded("[theme]\naccent = \"#ffffff\"\n[labs]\nplugin-ui = true\n[defaults]\nshell = \"/bin/sh\"\nshell-integration = true\n[forward]\ntcp = false\n")?
+        let told = reread(boot, boot, next)
+        assert told.changed == ["defaults", "forward", "labs", "theme"]
+        let waits: Vec<str> = ["forward is read when the server starts", "defaults.shell-integration is read when the server starts"]
+        assert told.waiting == waits
+        // Reading it twice does not make it count.
+        let again = reread(boot, next, next)
+        assert again.changed.is_empty()
+        assert again.waiting == waits
+    }
+}
+
+test "what the server reads at its start is a list" {
+    assert read_at_start() == [
+        "forward", "policy", "restore", "defaults.approval-max-pending", "defaults.approval-max-pending-total",
+        "defaults.approval-ttl-secs", "defaults.browser-shim", "defaults.shell-integration",
+    ]
+    assert counted_when(.NextAttach).contains("labs.plugin-ui")
+    assert counted_when(.LiveReload).contains("theme.accent")
+}
+
+test "a program is resumed with its token as whole words only" {
+    provide { std.sys.SystemFs, std.sys.Env.Test } {
+        let r = loaded(r#"
+[restore]
+trust = [{ command = "nvim" }]
+[[restore.program]]
+app = "nvim"
+command = ["nvim", "-S", "${PHUX_RESUME_TOKEN}", "$HOME", "${PHUX_RESUME_TOKEN}"]
+"#)?.restore
+        assert r.resume_argv("nvim", "a b; rm -rf /") == .Some(["nvim", "-S", "a b; rm -rf /", "$$HOME", "a b; rm -rf /"])
+        assert r.resume_argv("vim", "abc") is .None
+        assert r.trusts(["nvim", "-S"]) && !r.trusts(["vim"]) && !r.trusts([])
+    }
+}

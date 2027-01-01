@@ -1,0 +1,184 @@
+/// The computers in the file of settings: `[[remote]]`, which a person here attaches to, `[[satellites]]`, which the
+/// server here dials, `[[uplink]]`, the hubs that it dials so that they reach this one, and `[[connector]]`, the relays
+/// that it waits at. Each change holds the lock of the file, as the Rust programs do with the same one.
+/// crates/phux-config/src/toml_registry.rs is the reference.
+namespace config.registry
+
+@derive(Copy, Eq, Show)
+pub enum Role { Remote, Satellite, Uplink, Connector }
+
+pub fn Role.key(r: Role) -> str { match r { .Remote => "remote", .Satellite => "satellites", .Uplink => "uplink", .Connector => "connector" } }
+/// The field that says which one it is.
+priv fn Role.called(r: Role) -> str { if r is .Connector { "relay" } else { "name" } }
+
+/// One that is there. An address and a name that are there twice, or that only a file below this one has, are nobody's.
+pub struct Entry { pub role: Role, pub name: str, pub endpoint: str }
+
+/// Sets these fields of `of` and leaves all others. One without a value goes.
+pub fn change(path: str, of: Entry, fields: Vec<(str, Option<toml.Value>)>) needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process } fails { config.Trouble } {
+    edit(path, { text => try changed(text, of, fields) })?
+}
+
+/// What `change` makes of a file.
+pub fn changed(text: str, of: Entry, fields: Vec<(str, Option<toml.Value>)>) -> str fails { config.Trouble } {
+    let all = entries(text, of.role)?
+    let at = the_one(all, of, "host")?
+    for (key, value) in fields {
+        if key == "name" && value is .Some(.Str(name)) && all.any({ e => says(e, "name", name) }) { fail config.refused("new host name is already registered in this role") }
+    }
+    with_fields(text, of.role, at, fields)?
+}
+
+pub fn remove(path: str, of: Entry) needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process } fails { config.Trouble } {
+    edit(path, { text => try removed(text, of) })?
+}
+
+pub fn removed(text: str, of: Entry) -> str fails { config.Trouble } {
+    let at = the_one(entries(text, of.role)?, of, "machine")?
+    edited(text, [.Del { path: "${of.role.key()}[${at}]", if_exists: false }])?
+}
+
+/// Writes one with these fields in place of the one with its name or address, or as a new one. A field without a value goes, and
+/// what `fields` does not name stays.
+pub fn put(path: str, role: Role, name: str, fields: Vec<(str, Option<toml.Value>)>) needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process } fails { config.Trouble } {
+    edit(path, { text => try put_in(text, role, name, fields) })?
+}
+
+pub fn put_in(text: str, role: Role, name: str, fields: Vec<(str, Option<toml.Value>)>) -> str fails { config.Trouble } {
+    let whole: Vec<(str, Option<toml.Value>)> = [(role.called(), .Some(.Str(name.clone())))]
+    whole.append_cloned(fields)
+    if entries(text, role)?.find_index({ e => says(e, role.called(), name) }) is .Some(at) { return with_fields(text, role, at, whole)? }
+    added(text, role, present(whole))?
+}
+
+/// Where a key with which another computer is dialed lies, and its certificate.
+pub struct Pair { pub cert: str, pub key: str }
+
+/// `put` of one that a person attaches to, which shows `pair` from now on. The linked computers of these names, which showed
+/// the one before, show it in the same step: whoever reads the file never sees half of it.
+pub fn put_with(path: str, name: str, fields: Vec<(str, Option<toml.Value>)>, pair: Pair, linked: Vec<str>) needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process } fails { config.Trouble } {
+    edit(path, { text => try { shown_by(put_in(text, .Remote, name, fields)?, linked, pair)? } })?
+}
+
+/// Only its key is another one.
+pub fn renew(path: str, of: Entry, pair: Pair, linked: Vec<str>) needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process } fails { config.Trouble } {
+    edit(path, { text => try renewed(text, of, pair, linked) })?
+}
+
+pub fn renewed(text: str, of: Entry, pair: Pair, linked: Vec<str>) -> str fails { config.Trouble } {
+    shown_by(changed(text, of, shows(pair))?, linked, pair)?
+}
+
+priv fn shows(pair: Pair) -> Vec<(str, Option<toml.Value>)> { [("client-cert", .Some(.Str(pair.cert.clone()))), ("client-key", .Some(.Str(pair.key.clone())))] }
+
+pub fn shown_by(text: str, linked: Vec<str>, pair: Pair) -> str fails { config.Trouble } {
+    let out = text.clone()
+    for name in linked {
+        if entries(out, .Satellite)?.find_index({ e => says(e, "name", name) }) is .Some(at) { out = with_fields(out, .Satellite, at, shows(pair))? }
+    }
+    out
+}
+
+/// What a hub calls this computer, where it is, and who vouches for it.
+pub struct Hub { pub name: str, pub at: str, pub by: str }
+
+/// Writes the hub that this computer joined, in place of the same hub under the same name.
+pub fn join(path: str, h: Hub, fields: Vec<(str, Option<toml.Value>)>) needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process } fails { config.Trouble } {
+    edit(path, { text => try joined(text, h, fields) })?
+}
+
+pub fn joined(text: str, h: Hub, fields: Vec<(str, Option<toml.Value>)>) -> str fails { config.Trouble } {
+    let whole: Vec<(str, Option<toml.Value>)> = [("name", .Some(.Str(h.name.clone()))), ("hub", .Some(.Str(h.at.clone()))), ("ca-fingerprint", .Some(.Str(h.by.clone())))]
+    whole.append_cloned(fields)
+    let same = entries(text, .Uplink)?.find_index({ e => says(e, "name", h.name) && (says(e, "hub", h.at) || says(e, "ca-fingerprint", h.by)) })
+    if same is .Some(at) { return with_fields(text, .Uplink, at, whole)? }
+    added(text, .Uplink, present(whole))?
+}
+
+priv fn present(fields: Vec<(str, Option<toml.Value>)>) -> Vec<toml.Entry> {
+    let some: Vec<toml.Entry> = []
+    for (key, value) in fields { if value is .Some(v) { some.push(toml.Entry { key: key.clone(), value: v.clone() }) } }
+    some
+}
+
+/// The colour of this computer itself. Without one its table goes, if nothing else is in it.
+pub fn color_here(path: str, id: Option<str>) needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process } fails { config.Trouble } {
+    edit(path, { text => try with_color_here(text, id) })?
+}
+
+pub fn with_color_here(text: str, id: Option<str>) -> str fails { config.Trouble } {
+    if config.held_at(config.parse(text, "")?, ["host"]) is .Some(held) && !(held is .Table(_)) { fail config.refused("`host` must be a table") }
+    let .Some(id) = id else {
+        let out = edited(text, [.Del { path: "host.color", if_exists: true }])?
+        if config.held_at(config.parse(out, "")?, ["host"]) is .Some(.Table(left)) && left.is_empty() { return edited(out, [.Del { path: "host", if_exists: true }])? }
+        return out
+    }
+    edited(text, [.Set { path: "host.color", raw_value: config.toml_text(.Str(id.clone())), as_string: false }])?
+}
+
+priv fn edit(path: str, make: |str| -> Result<str, config.Trouble>) needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process } fails { config.Trouble } {
+    let d = config.Document.open(path, .ProductionState)?
+    let text = match make(d.text) { .Ok(text) => text, .Err(no) => { d.close(); fail no } }
+    d.save(text, "machine registry changed; refresh Machines") catch { no => fail config.refused("could not write ${path}: ${no.message}") }
+}
+
+/// Those in this file alone, in order.
+pub fn entries(text: str, role: Role) -> Vec<toml.Value> fails { config.Trouble } {
+    let held = config.held_at(config.parse(text, "")?, [role.key()]) ?? { return [] }
+    let .Array(all) = held else { fail config.refused("`${role.key()}` must be an array of tables") }
+    if !all.all({ e => e is .Table(_) }) { fail config.refused("`${role.key()}` must be an array of tables") }
+    all
+}
+
+priv fn says(entry: toml.Value, key: str, value: str) -> bool { entry.get(key) is .Some(.Str(said)) && said == value }
+
+priv fn the_one(all: Vec<toml.Value>, of: Entry, what: str) -> u64 fails { config.Trouble } {
+    let found = [i for i in 0..all.len() if says(all[i], "name", of.name) && says(all[i], "endpoint", of.endpoint)]
+    if found.len() != 1 { fail config.refused("${what} is ambiguous or inherited; edit its source configuration") }
+    found[0]
+}
+
+priv fn with_fields(text: str, role: Role, at: u64, fields: Vec<(str, Option<toml.Value>)>) -> str fails { config.Trouble } {
+    let ops: Vec<toml.EditOp> = []
+    for (key, value) in fields {
+        let path = "${role.key()}[${at}].${key}"
+        ops.push(match value { .Some(v) => .Set { path, raw_value: config.toml_text(v), as_string: false }, .None => .Del { path, if_exists: true } })
+    }
+    edited(text, ops)?
+}
+
+priv fn edited(text: str, ops: Vec<toml.EditOp>) -> str fails { config.Trouble } {
+    toml.edit(text, ops) catch { error => fail config.refused(config.edit_reason(error)) }
+}
+
+/// Behind all others, in the way in which the file has them.
+priv fn added(text: str, role: Role, fields: Vec<toml.Entry>) -> str fails { config.Trouble } {
+    let inline = config.toml_text(.Table([e.clone() for e in fields]))
+    if list_of(text, role.key())? is .Some(list) {
+        if list.items.is_empty() { return edited(text, [.Set { path: role.key(), raw_value: "[${inline}]", as_string: false }])? }
+        return put_last(text, list, inline)
+    }
+    let gap = if text.is_empty() || text.ends_with("\n\n") { "" } else if text.ends_with("\n") { "\n" } else { "\n\n" }
+    let lines = ["${config.toml_key(e.key)} = ${config.toml_text(e.value)}\n" for e in fields]
+    "${text}${gap}[[${role.key()}]]\n${std.text.join(lines, "")}"
+}
+
+/// `key = [{ … }]` at the top of the file.
+priv fn list_of(text: str, key: str) -> Option<toml.CstArray> fails { config.Trouble } {
+    let doc = toml.parse_cst_bytes_with(text, .V1_1) catch { error => fail config.refused(error.msg) }
+    for item in doc.sections[0].items {
+        if item is .Entry { entry } && entry.keys.len() == 1 && entry.keys[0].name == key && entry.value is .Array { arr } { return .Some(arr.clone()) }
+    }
+    .None
+}
+
+/// On a line of its own where the others have one. What is said behind the last one stays there.
+priv fn put_last(text: str, list: toml.CstArray, entry: str) -> str {
+    let last = list.items[list.items.len() - 1]
+    let start = text[..last.value_span.start].rfind("\n") ?? 0
+    let own_line = list.multiline && text[start..last.value_span.start].trim().is_empty()
+    let (end, has_comma) = match last.comma_span { .Some(c) => (c.end, true), .None => (last.value_span.end, false) }
+    let behind = std.num.max(end, match last.inline_comment { .Some(c) => c.end, .None => end })
+    let (gap, close) = if own_line { (text[start..last.value_span.start].clone(), ",") } else { (" ", if has_comma { "," } else { "" }) }
+    "${text[..end]}${if has_comma { "" } else { "," }}${text[end..behind]}${gap}${entry}${close}${text[behind..]}"
+}

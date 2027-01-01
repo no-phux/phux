@@ -1,0 +1,230 @@
+/// The same configs read here and by phux's Rust program have to give the same values and the same words.
+/// `told/*.cases` are the configs, and `told/*.told` is what
+/// `HOME=/nowhere cargo run -p phux-config --example config_told -- told/NAME.cases` said of them, in the order of the cases.
+namespace config
+
+@derive(Show)
+priv struct Wrong { why: str }
+
+priv const FILES: [str; 22] = ["edits", "files1", "files2", "files3", "keys1", "keys10", "keys11", "keys12", "keys2", "keys3", "keys4", "keys5", "keys6", "keys7", "keys8", "keys9", "rust1", "rust2", "rust3", "rust4", "rust5", "rust6"]
+
+/// A file of this folder, from wherever the tests run.
+priv fn text_of(name: str) -> str needs { std.sys.Fs } fails { Wrong } {
+    for at in ["told", "../config/told", "config/told", "blood/config/told"] {
+        let text: Option<str> = try std.sys.Fs.read_text("${at}/${name}")
+        if text is .Some(found) { return found }
+    }
+    fail Wrong { why: "no ${name} here" }
+}
+
+priv fn json(text: str) -> std.json.Value fails { Wrong } { std.json.Value.parse(text) ?? { fail Wrong { why: "no JSON: ${text}" } } }
+
+priv fn item(value: std.json.Value, i: u64) -> std.json.Value { value.at(i) ?? .Null }
+
+/// `remote[0]1/color` is the key `remote[].color`.
+priv fn key_of(path: str) -> str {
+    let out = ""
+    for part in path.split("/") {
+        if !out.is_empty() { out.push(".") }
+        let end = part.find("[") ?? part.len()
+        out.push(part[..end])
+        if end < part.len() { out.push("[]") }
+    }
+    out
+}
+
+/// Every value of `value` by its path, without what 1.x alone read and without what nobody said.
+priv fn flat(value: std.json.Value, path: str, mut out: Map<str, str>) {
+    if retired_at(key_of(path)) is .Some(_) { return }
+    if value is .Object { keys, values } {
+        for i in 0..keys.len() { flat(values[i], if path.is_empty() { keys[i].clone() } else { "${path}/${keys[i]}" }, mut out) }
+        if keys.len() == 0 { out.insert(path.clone(), "{}") }
+        return
+    }
+    if value is .List { items } {
+        for i in 0..items.len() { flat(items[i], "${path}[0]${i}", mut out) }
+        out.insert("${path}#", "${items.len()}")
+        return
+    }
+    // Rust leaves most of what is off out of an entry of a list.
+    if value is .Null || path.contains("[0]") && value is .Bool { value: false } { return }
+    // `link = "full"` is what an uplink has by itself, and Rust holds a number in 32 bits.
+    if path.ends_with("/link") && value.encode() == "\"full\"" { return }
+    out.insert(path.clone(), if value is .Number { value: n } { rounded(n.text) } else { value.encode() })
+}
+
+priv fn rounded(n: str) -> str {
+    if !n.contains(".") { return n.clone() }
+    let held = std.num.parse_f64(n) ?? 0.0
+    "${(held * 100000.0).round() / 100000.0}"
+}
+
+/// What is said otherwise on purpose: the lists of known keys have none of 1.x, TOML itself is read by another
+/// parser, a style is told in the words that every other key has, and a path is text in quotes.
+priv fn same_words(message: str) -> str {
+    let is_unknown = message.contains("unknown field `")
+    for cut in ["must be a style table", ", expected one of", ", expected"] {
+        let at = message.find(cut) ?? { continue }
+        if is_unknown || cut != ", expected" { return message[..at].clone() }
+    }
+    let parts = message.split(": ")
+    let is_syntax = parts.len() > 2 && parts[1].byte(0) >= '0' && parts[1].byte(0) <= '9' && parts[1].contains(":")
+    if is_syntax { "${parts[0]}: ${parts[1]}" } else { message.replace("must be path string", "must be text in quotes") }
+}
+
+priv fn said(message: std.json.Value) -> str { if message is .Str { value } { same_words(value) } else { "" } }
+
+/// One case: its files go into `dir`, and what is told of them is compared with `told`.
+priv fn compare(files: str, told: std.json.Value, dir: str, mut wrong: Vec<str>) needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    let text = ""
+    for file in "\n${files}\n".split("\n## ") {
+        let end = file.find("\n") ?? { continue }
+        if file[..end].is_empty() { continue }
+        let path = "${dir}/${file[..end]}"
+        let held = file[end + 1..].clone().replace("$$DIR", dir)
+        std.sys.Fs.make_dir_all(std.path.parent(path) ?? dir)?
+        std.sys.Fs.write(path, std.bytes.of_str(held))?
+        if file[..end] == "config.toml" { text = held }
+    }
+    let main = "${dir}/config.toml"
+    let name = said(item(told, 0))
+    let rust = item(told, 1)
+    let mine = try { told_of(load_text(text, main, Limits {})?).replace(dir, "$$DIR") } catch { Trouble { path, line, col, message } => same_words(Trouble { path, line, col, message }.text()).replace(dir, "$$DIR") }
+    let theirs = told_values(item(rust, 0))
+    if mine != theirs { wrong.push("${name}: values\n  rust  ${theirs}\n  blood ${mine}") }
+    let (found, by) = try { told_check(check(text, main, [])?, dir) } catch { Trouble { .. } => ("no", "") }
+    let rust_found = told_findings(item(rust, 1))
+    if found != rust_found { wrong.push("${name}: check\n  rust  ${rust_found}\n  blood ${found}") }
+    let rust_by = item(rust, 2).encode()
+    compare_edits(name, text, main, item(rust, 3), dir, mut wrong)
+    if found != "no" && by != rust_by { wrong.push("${name}: set by\n  rust  ${rust_by}\n  blood ${by}") }
+}
+
+/// The lines `#: KEY = TEXT` of a config set the key as `phux config set` does, and `#: KEY` takes it out.
+priv fn compare_edits(name: str, text: str, main: str, told: std.json.Value, dir: str, mut wrong: Vec<str>) needs { std.sys.Fs, std.sys.Env } {
+    let i: u64 = 0
+    for line in text.split("\n") {
+        if !line.starts_with("#: ") { continue }
+        let edit = line[3..].clone()
+        let one = item(told, i)
+        i += 1
+        let mine = try { told_edit(text, main, edit)? } catch { Trouble { message, path, line, col } => "error ${same_words(if path.is_empty() { message } else { Trouble { message, path, line, col }.text() })}" }
+        let theirs = if said(item(one, 1)) == "error" { "error ${said(item(one, 2))}" } else { "${raw(item(one, 2))}\n    ${raw(item(one, 3))}" }
+        if !mine.starts_with("error ") { for l in text.split("\n") { if l.starts_with("#") && !l.starts_with("#: ") && !mine.contains(l) { wrong.push("${name}: ${edit}: `${l}` is gone") } } }
+        if bare(mine.replace(dir, "$$DIR")) != bare(theirs) { wrong.push("${name}: ${edit}\n  rust  ${theirs}\n  blood ${mine}") }
+    }
+}
+
+/// Without what the two put in other places: comments, which Rust takes away with the key below them and leaves
+/// behind a new table, and blanks.
+priv fn bare(text: str) -> str {
+    let out: Vec<str> = []
+    for line in text.split("\n") { if !line.trim().is_empty() && !line.starts_with("#") { out.push(line.replace(" ", "")) } }
+    std.text.join(out, "\n")
+}
+
+priv fn raw(value: std.json.Value) -> str { if value is .Str { value: text } { text.clone() } else { "-" } }
+
+priv fn told_edit(text: str, main: str, line: str) -> str needs { std.sys.Fs, std.sys.Env } fails { Trouble } {
+    let end = line.find(" = ") ?? line.len()
+    let key = line[..end].clone()
+    let edit: Edit = if end < line.len() { read_any(key, line[end + 3..].clone())? } else { .Unset }
+    let done = edited(text, main, key, edit)?
+    let rest: Vec<str> = [l.clone() for l in done.text.split("\n") if !l.starts_with("#: ")]
+    "${std.text.join(rest, "\n")}\n    ${done.line ?? "-"}"
+}
+
+/// As the setting reads it, or as text where there is none of that name.
+priv fn read_any(key: str, input: str) -> Edit fails { Trouble } {
+    if key.starts_with("theme.") { return .Set(.Str(input.clone())) }
+    for r in setting_rows() { if r.key == key { return r.read(input)? } }
+    .Set(.Str(input.clone()))
+}
+
+priv fn start_values() -> Map<str, str> {
+    let out: Map<str, str> = Map.new<str, str>()
+    flat(Setting.write(Setting.read<Config>(parse(shipped(), "") ?? .Table([]))), "", mut out)
+    out
+}
+
+/// What the config says otherwise than phux ships, one path after the other.
+priv fn told_of(l: Loaded) -> str {
+    let old = start_values()
+    let now: Map<str, str> = Map.new<str, str>()
+    flat(Setting.write(l.config), "", mut now)
+    let lines: Vec<str> = []
+    for (path, value) in now.entries() { if old.lookup_str(path) != .Some(value.clone()) { lines.push("${path} = ${value}") } }
+    for (path, value) in old.entries() { if value != "{}" && now.lookup_str(path) is .None { lines.push("${path} = null") } }
+    in_order(lines)
+}
+
+priv fn in_order(move lines: Vec<str>) -> str {
+    lines.sort_by { (a: str, b: str) -> std.Ordering => a.cmp(b) }
+    std.text.join(lines, "; ")
+}
+
+priv fn told_values(loaded: std.json.Value) -> str {
+    let error = loaded.get("error") ?? .Null
+    if error is .Str { .. } { return said(error) }
+    let .Object { keys, values } = loaded.get("ok") ?? .Null else { return "" }
+    let old = start_values()
+    let lines: Vec<str> = []
+    for i in 0..keys.len() {
+        let now: Map<str, str> = Map.new<str, str>()
+        flat(values[i], keys[i], mut now)
+        for (path, value) in now.entries() { if old.lookup_str(path) != .Some(value.clone()) { lines.push("${path} = ${value}") } }
+        // The list or table that is there now has less in it.
+        for (path, value) in old.entries() {
+            if value != "{}" && (path == keys[i] || path.starts_with("${keys[i]}/") || path.starts_with("${keys[i]}[")) && now.lookup_str(path) is .None { lines.push("${path} = null") }
+        }
+    }
+    in_order(lines)
+}
+
+priv fn told_check(r: Report, dir: str) -> (str, str) {
+    let lines: Vec<str> = []
+    for f in r.findings { lines.push("${f.path} | ${f.fault.label()} | ${same_words(f.message)} | ${r.file(f)} | ${f.is_warning}".replace(dir, "$$DIR")) }
+    let by: Vec<str> = []
+    for (key, origin) in r.joined.keys {
+        if origin.layer == 0 { continue }
+        let parts = origin.parts.clone() ?? []
+        let more = if parts.any({ p => p != origin.layer }) { ",[${std.text.join(["${p}" for p in parts], ",")}]" } else { "" }
+        by.push("[${std.json.Value.Str { value: key.clone() }.encode()},${origin.layer}${more}]")
+    }
+    (std.text.join(lines, "\n        "), "[${std.text.join(by, ",")}]")
+}
+
+priv fn told_findings(checked: std.json.Value) -> str {
+    let .List { items } = checked else { return "no" }
+    let lines: Vec<str> = []
+    for i in 0..items.len() {
+        let one = items[i].clone()
+        lines.push("${said(item(one, 0))} | ${said(item(one, 1))} | ${said(item(one, 2))} | ${said(item(one, 3))} | ${item(one, 4).encode()}")
+    }
+    std.text.join(lines, "\n        ")
+}
+
+test "a config is read as the Rust program reads it" {
+    provide { std.sys.SystemFs, std.sys.Env.Test } {
+        std.sys.Env.Test.set("HOME", "/nowhere")
+        let wrong: Vec<str> = []
+        let n: u64 = 0
+        for file in FILES {
+            let told: Vec<str> = [line.clone() for line in text_of("${file}.told")?.split("\n") if !line.is_empty()]
+            let cases = "\n${text_of("${file}.cases")?}".split("\n### ")
+            let i: u64 = 0
+            for case in cases {
+                let end = case.find("\n") ?? { continue }
+                if end == 0 { continue }
+                let dir = std.r#test.TempDir.with_prefix("config")?
+                defer std.r#test.TempDir.close_quiet(move dir)
+                compare(case[end + 1..], json(told[i])?, std.r#test.TempDir.path(dir), mut wrong)?
+                i += 1
+                n += 1
+            }
+            assert i == told.len()
+        }
+        assert std.text.join(wrong, "\n") == ""
+        assert n > 0
+    }
+}

@@ -1,0 +1,12 @@
+/// What was put into the finished program: `phux-edge`, which stays a program of its own.
+Package {
+    name: "inside"
+    version: "0.1.0"
+    caps: [.Fs, .Clock, .Env, .Process]
+    test_caps: [.Fs, .Env, .Clock, .Process]
+    deps: [Dep { name: "config", caps: [.Fs, .Env, .Process], allow_ffi: true }]
+    ffi: Ffi {
+        symbols: ["phux_inside_*"]
+        common: Link { c_sources: ["inside.c"], c_flags: ["-std=gnu23", "-Wall", "-Wextra"] }
+    }
+}

@@ -1,0 +1,122 @@
+/// Theme files of other programs as the text of a `colors.toml`. Nothing here decides how a theme looks.
+namespace config
+
+/// One theme of such a file: what it adds to the name, and its `colors.toml`.
+pub struct Made { pub suffix: str, pub text: str }
+
+/// Why a file is no theme of that program.
+@derive(Eq, Show)
+pub struct NotTheirs { pub why: str }
+
+/// A theme of Ghostty.
+pub fn from_ghostty(text: str) -> str fails { NotTheirs } {
+    let out = ""
+    for line in text.split("\n") {
+        let cut = line.find("=") ?? { continue }
+        let (key, value) = (line[..cut].trim().clone(), line[cut + 1..].trim().clone())
+        let name = match key {
+            "background" | "foreground" => key.clone(),
+            "selection-background" => "selection",
+            "palette" => {
+                let at = value.find("=") ?? { continue }
+                let index = std.num.parse_u64(value[..at].trim()) ?? 256
+                if index > 255 { continue }
+                value = value[at + 1..].trim().clone()
+                "color${index}"
+            },
+            _ => continue,
+        }
+        // Ghostty takes `#rrggbb` and `rrggbb`. A color by its name is left out.
+        while value.starts_with("#") { value = value[1..].clone() }
+        if is_hex("#${value}", 7) { out.push("${name} = \"#${value}\"\n") }
+    }
+    if !out.contains("background = ") || !out.contains("color1 = ") { fail NotTheirs { why: "not a Ghostty theme: it needs a `background` and `palette` lines" } }
+    out
+}
+
+/// The names of OpenCode's theme for the terminal.
+priv const SLOTS_THERE: [(str, str); 11] = [
+    ("background", "background"), ("foreground", "text"), ("muted", "textMuted"), ("accent", "primary"), ("selection", "backgroundElement"),
+    ("red", "error"), ("green", "success"), ("yellow", "warning"), ("blue", "info"), ("magenta", "secondary"), ("cyan", "accent"),
+]
+
+/// The names of the one for the desktop, and what it takes where one is missing.
+priv const SEEDS_THERE: [(str, str, str); 7] = [
+    ("accent", "primary", "interactive"), ("red", "error", "diffDelete"), ("green", "success", "diffAdd"), ("yellow", "warning", "warning"),
+    ("blue", "info", "interactive"), ("magenta", "accent", "primary"), ("cyan", "interactive", "info"),
+]
+
+/// A theme has to have all of these.
+priv const ALL_OF: [str; 8] = ["background", "foreground", "red", "green", "yellow", "blue", "magenta", "cyan"]
+
+/// So often a name may lead to another.
+priv const MOST_HOPS: u64 = 8
+
+/// A theme of OpenCode, of its terminal program or of its desktop one. One that has both modes is two themes.
+pub fn from_opencode(text: str) -> Vec<Made> fails { NotTheirs } {
+    let doc = std.json.Value.parse(text) ?? { fail NotTheirs { why: "not JSON" } }
+    if !(doc is .Object { .. }) { fail NotTheirs { why: "not an OpenCode theme: not a table" } }
+    let out: Vec<Made> = []
+    let seen: Vec<(str, Rgb)> = []
+    for mode in ["dark", "light"] {
+        let colors = if doc.get_view("theme") is .Some(theme) && theme is .Object { .. } { slots_of(doc, theme, mode) } else { seeds_of(doc, mode) }
+        if !ALL_OF.all({ name => colors.any({ c => c.0 == name }) }) { continue }
+        if !out.is_empty() && colors == seen { continue }
+        let lines = std.text.join(["${name} = \"${c.hex()}\"\n" for (name, c) in colors], "")
+        out.push(Made { suffix: if out.is_empty() { "" } else { "-light" }, text: "mode = \"${mode}\"\n${lines}" })
+        seen = colors
+    }
+    if out.is_empty() { fail NotTheirs { why: "not an OpenCode theme: it needs a `theme` table with `background` and `text`, or a `dark` or `light` palette" } }
+    out
+}
+
+priv fn slots_of(doc: std.json.Value, theme: std.json.Value, mode: str) -> Vec<(str, Rgb)> {
+    let defs = doc.get("defs") ?? .Null
+    let out: Vec<(str, Rgb)> = []
+    for (name, slot) in SLOTS_THERE { if slot_color(theme.get(slot) ?? .Null, theme, defs, mode) is .Some(c) { out.push((name.clone(), c)) } }
+    out
+}
+
+/// A color, the name of another one, or a pair of them.
+priv fn slot_color(said: std.json.Value, theme: std.json.Value, defs: std.json.Value, mode: str) -> Option<Rgb> {
+    let v = said.clone()
+    for _ in 0..MOST_HOPS + 1 {
+        match v {
+            .Str { value } => {
+                let word = value.clone()
+                if hex_of(word) is .Some(c) { return .Some(c) }
+                v = defs.get(word) ?? theme.get(word) ?? { return .None }
+            },
+            .Object { .. } => { v = v.get(mode) ?? { return .None } },
+            _ => return .None,
+        }
+    }
+    .None
+}
+
+priv fn seeds_of(doc: std.json.Value, mode: str) -> Vec<(str, Rgb)> {
+    let half = doc.get(mode) ?? .Null
+    let table = half.get("palette") ?? half.get("seeds") ?? .Null
+    let .Some(ground) = color_in(table, "neutral") else { return [] }
+    // `seeds` have no ink: OpenCode takes what is farthest from the ground.
+    let ink = color_in(table, "ink") ?? (if mode == "dark" { WHITE } else { BLACK })
+    let out: Vec<(str, Rgb)> = [("background", ground), ("foreground", ink), ("muted", ink.mix(ground, 0.35))]
+    for (name, first, then) in SEEDS_THERE {
+        let found = color_in(table, first)
+        if found is .None { found = color_in(table, then) }
+        if found is .Some(c) { out.push((name.clone(), c)) }
+    }
+    out
+}
+
+priv fn color_in(table: std.json.Value, name: str) -> Option<Rgb> {
+    let v = table.get(name) ?? { return .None }
+    if v is .Str { value } { hex_of(value) } else { .None }
+}
+
+/// As `rgb_of`, and `#rgb`.
+priv fn hex_of(said: str) -> Option<Rgb> {
+    let text = said.trim().clone()
+    if text.len() != 4 || !is_hex(text, 4) { return rgb_of(text) }
+    rgb_of("#${std.text.join(["${text[i..i + 1]}${text[i..i + 1]}" for i in 1..4u64], "")}")
+}

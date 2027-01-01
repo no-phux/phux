@@ -1,0 +1,49 @@
+### chords of every kind
+## config.toml
+[keybindings]
+prefix = "C-"
+[keybindings.global]
+"C--" = "detach"
+"C-M-S-D-Left" = "detach"
+"alt-shift-left" = "detach"
+"F24" = "detach"
+"f01" = "detach"
+"F25" = "detach"
+"F0" = "detach"
+"" = "detach"
+"  " = "detach"
+"a  b" = "detach"
+"a C-q- b" = "detach"
+"X-a" = "detach"
+"é" = "detach"
+"ab" = "detach"
+"minus" = "detach"
+"Minus" = "detach"
+"BACKTAB" = "detach"
+"C- " = "detach"
+"-" = "detach"
+"--" = "detach"
+### hooks that never run
+## config.toml
+hooks.pane-exited = [{ action = "noop" }]
+[[hooks.pane-exit]]
+when = { exit-code = "1", exit-code-startswith = "1", terminal = "x", terminal-idd = "y" }
+action = { kind = "run", command = "echo" }
+[[hooks.pane-exit]]
+action = "detach"
+[[hooks.focus-changed]]
+action = { kind = "run", command = [] }
+[[hooks.focus-changed]]
+action = { kind = "run", command = ["a", 3] }
+[[hooks.focus-changed]]
+action = { kind = "run" }
+[[hooks.focus-changed]]
+action = { action = "run", command = "  " }
+[[hooks.client-attached]]
+action = "noop"
+### widgets of every kind
+## config.toml
+[status]
+left = ["tex", "text", { kind = "text", value = "" }, { kind = "text", value = 3 }, { kind = "text", valu = "x" }, { kind = "button" }, { kind = "button", action = "select-tab" }, { kind = "button", action = "new-window", label = 3 }, { kind = "button", action = "nope" }, { kind = "cwd", truncate = 0 }, { kind = "cwd", truncate = "a" }, { kind = "session-name", max_len = 3, max-len = -1 }, { kind = "session-name", maxlen = 3 }]
+center = [{ kind = "exec" }, { kind = "exec", command = "" }, { kind = "exec", command = [] }, { kind = "exec", command = [1] }, { kind = "exec", command = ["a", ""] }, { kind = "exec", command = 3 }, { kind = "exec", command = "a", interval = "0s" }, { kind = "exec", command = "a", interval = "5x" }, { kind = "exec", command = "a", interval = "x" }, { kind = "exec", command = "a", interval = 0 }, { kind = "exec", command = "a", interval = " 5m " }, { kind = "exec", command = "a", parse_ansi = 1 }]
+right = [{ kind = "time", format = "%J" }, { kind = "time", format = "100%" }, { kind = "time", format = "%-d %:z %.3f %%" }, { kind = "windows", separator = 1 }, { kind = "windows", min-cols = 9, max-cols = 3 }, { kind = "spacer", min-cols = -1 }, { kind = "spacer", max-cols = "x" }, { kind = "switch", chip = { bold = true }, label = "x" }, { kind = "help-hints", foo = 1 }]

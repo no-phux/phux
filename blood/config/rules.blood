@@ -1,0 +1,99 @@
+/// What a type of a setting can not say, and a file is refused for.
+namespace config
+
+priv const MOST_SCROLLBACK: i64 = 10000
+/// Where the name of a program's own session goes in its command.
+pub const RESUME_TOKEN: str = "$${PHUX_RESUME_TOKEN}"
+
+/// A hook calls its action `kind`.
+priv fn stands_in(table: str, value: toml.Value) -> bool { table == "ParamAction" && value.get("kind") is .Some(_) }
+
+/// What is wrong with the key `key` of a table, when its shape is right.
+priv fn own_rule(table: str, key: str, value: toml.Value, path: Vec<Step>) -> Option<Misfit> {
+    let why: Option<str> = match "${table}.${key}" {
+        "RestoreConfig.scrollback" => if value is .Int(n) && n > MOST_SCROLLBACK { .Some("restore.scrollback must be at most ${MOST_SCROLLBACK}") } else { .None },
+        "RestoreConfig.program" => program_fault(Setting.read<Vec<RestoreProgram>>(value)),
+        "RestoreConfig.trust" => trust_fault(Setting.read<Vec<RestoreTrust>>(value)),
+        "IconConfigEntry.icon" => icon_fault(config.internal.said(value)),
+        _ => .None,
+    }
+    misfit(path, why?)
+}
+
+/// What is wrong with a table whose keys are right.
+priv fn whole_rule(table: str, value: toml.Value, path: Vec<Step>) -> Option<Misfit> {
+    if table == "ParamAction" {
+        let named = [value.get("action"), value.get("kind")]
+        let is_one = named[0] is .Some(.Str(_)) && named[1] is .None || named[0] is .None && named[1] is .Some(.Str(_))
+        return if is_one { .None } else { misfit(path, "missing field `action`") }
+    }
+    if table == "UplinkConfigEntry" { misfit(path, link_fault(value)?) } else { .None }
+}
+
+/// `mail-only` is how `link = "mail-only"` was written before.
+priv fn link_fault(value: toml.Value) -> Option<str> {
+    let mail_only = value.get_bool("mail-only")?
+    let link = value.get_str("link")?
+    if mail_only == (link == "mail-only") { return .None }
+    .Some(if !mail_only { "mail-only = false cannot be combined with link = \"mail-only\"" } else if link == "full" { "mail-only = true cannot be combined with link = \"full\"" } else { "mail-only = true cannot be combined with a different link" })
+}
+
+priv fn icon_fault(icon: str) -> Option<str> {
+    let is_right = !icon.is_empty() && icon.len() <= 32
+    for c in icon.chars() { let n: u32 = c; if is_unseen(n) || std.text.is_whitespace(c) { is_right = false } }
+    if is_right { .None } else { .Some("${escaped(icon)} is not an icon; use 1 to 32 bytes with no spaces") }
+}
+
+priv fn is_app_name(app: str) -> bool {
+    if app.is_empty() || app.len() > 32 { return false }
+    for i in 0..app.len() { let c = app.byte(i); if !std.text.is_ascii_alnum(c) && c != '_' && c != '.' && c != '+' && c != '-' { return false } }
+    true
+}
+
+priv fn program_fault(all: Vec<RestoreProgram>) -> Option<str> {
+    for i in 0..all.len() {
+        let why = app_fault(all, i)
+        if why is .None { why = command_fault(all[i].command) }
+        if why is .Some(said) { return .Some("restore.program ${quoted(all[i].app)}: ${said}") }
+    }
+    .None
+}
+
+priv fn app_fault(all: Vec<RestoreProgram>, i: u64) -> Option<str> {
+    if !is_app_name(all[i].app) { return .Some("`app` must be 1 to 32 bytes of [A-Za-z0-9_.+-]") }
+    for j in 0..i { if all[j].app == all[i].app { return .Some("`app` is listed twice") } }
+    .None
+}
+
+priv fn command_fault(command: Vec<str>) -> Option<str> {
+    if command.is_empty() { return .Some("`command` must not be empty") }
+    if command[0].is_empty() || command[0].contains(RESUME_TOKEN) { return .Some("`command` must start with a program name") }
+    let has = false
+    let is_part = false
+    for word in command[1..] { if word == RESUME_TOKEN { has = true } else if word.contains(RESUME_TOKEN) { is_part = true } }
+    if has && !is_part { .None } else { .Some("`command` needs `${RESUME_TOKEN}` as a whole argument, and nowhere else") }
+}
+
+priv fn trust_fault(all: Vec<RestoreTrust>) -> Option<str> {
+    for i in 0..all.len() {
+        let command = all[i].command.clone()
+        if !is_program(command) { return .Some("restore.trust ${quoted(command)}: `command` must be a bare name or an absolute path") }
+        for j in 0..i { if all[j].command == command { return .Some("restore.trust ${quoted(command)}: `command` is listed twice") } }
+    }
+    .None
+}
+
+/// A bare name, or a path from the root.
+priv fn is_program(command: str) -> bool {
+    for c in command.chars() { let n: u32 = c; if n < 0x20 || n >= 0x7f && n < 0xa0 { return false } }
+    if command.starts_with("/") { command.len() > 1 } else { !command.is_empty() && !command.starts_with("-") && !command.contains("/") }
+}
+
+/// Why the two keys of `[browser]` do not fit together.
+pub fn BrowserConfig.certificate_fault(b: BrowserConfig) -> Option<str> needs { std.sys.Env } {
+    let key = b.key.clone()
+    let .Some(certificate) = b.certificate.clone() else { return if key is .Some(_) { .Some("`key` needs a `certificate` beside it") } else { .None } }
+    if certificate == "tailscale" { return if key is .Some(_) { .Some("Tailscale keeps the key of its certificate: leave out `key`") } else { .None } }
+    let .Some(file) = key else { return .Some("`certificate` is \"tailscale\", or a path with the path of its `key` beside it") }
+    if expand_home(certificate).starts_with("/") && expand_home(file).starts_with("/") { .None } else { .Some("`certificate` and `key` have to be whole paths") }
+}

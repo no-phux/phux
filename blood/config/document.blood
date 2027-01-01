@@ -1,0 +1,127 @@
+/// The one writer of a file with settings. Who changes one holds its lock from the reading to the writing, as the
+/// Rust programs do with the same lock, so two of them never lose each other's change.
+namespace config
+
+/// How long to wait for somebody else who changes the file.
+priv const LOCK_WAIT: std.time.Duration = std.time.millis(1000)
+priv const LOCK_PAUSE: std.time.Duration = std.time.millis(10)
+
+/// A file while it is being changed.
+pub linear struct Document {
+    /// The file itself, where the path given was a link to it.
+    pub path: str,
+    /// As it was read. Empty where there was no file.
+    pub text: str,
+    priv lock: std.os.Fd,
+}
+
+/// Whether a phux that was just built may write a file.
+@derive(Copy, Eq, Show)
+pub enum Guard {
+    /// Not that of the phux in use: the computers, the plugins and the distro say what that one connects to and which
+    /// code it runs.
+    ProductionState,
+    /// Plain settings. Every profile has the same file of them, so this one may write it too.
+    SharedSettings,
+}
+
+priv fn Guard.check(g: Guard, path: str) needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { Trouble } {
+    if g is .ProductionState && place.guard.forbidden(path) is .Some(why) { fail refused(why) }
+}
+
+/// Opens the file at `path`. What decides which code runs is not written through a link: then `follow` is false.
+pub fn Document.open(path: str, guard: Guard, follow: bool = true) -> Document
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Env, std.sys.Process } fails { Trouble } {
+    guard.check(path)?
+    let is_link = is_link(path)?
+    if is_link && !follow { fail refused("${path} must not be a symlink") }
+    let base = folder(path)
+    if !base.is_empty() { std.sys.Fs.make_dir_all(base) catch { error => fail refused(io_reason(error)) } }
+    let real = try { if is_link { std.sys.Fs.resolve(path)? } else { beside_real(base, path)? } } catch {
+        error => fail refused("could not resolve ${path}: ${io_reason(error)}"),
+    }
+    guard.check(real)?
+    let lock = locked("${real}.registry.lock")?
+    errdefer std.sys.Fs.close_quiet(move lock)
+    let text = read_or_empty(real)?
+    Document { path: real, text, lock: move lock }
+}
+
+/// Puts `text` in place of what was read, when nobody wrote the file in between, and lets go of it. Else it fails with
+/// `stale`.
+pub fn Document.save(move d: Document, text: str, stale: str = "config file changed on disk since it was read; retry") needs { std.sys.Fs } fails { Trouble } {
+    let Document { path, text: before, lock } = move d
+    defer std.sys.Fs.close_quiet(move lock)
+    if text == before { return }
+    if read_or_empty(path)? != before { fail refused(stale) }
+    std.sys.Fs.write(path, std.bytes.of_str(text)) catch { error => fail refused(io_reason(error)) }
+}
+
+pub fn Document.close(move d: Document) needs { std.sys.Fs } {
+    let Document { lock, .. } = move d
+    std.sys.Fs.close_quiet(move lock)
+}
+
+/// Sets or takes away one key of the file at `path`. `themes` are those of the plugins, which `theme.name` may name.
+pub fn write_edit(path: str, key: str, edit: Edit, themes: Vec<PluginTheme> = []) -> Edited
+    needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process } fails { Trouble } {
+    let d = Document.open(path, .SharedSettings) catch { error => fail unwritten(path, error) }
+    let done = edited(d.text, path, key, edit, themes) catch {
+        error => {
+            d.close()
+            fail error
+        },
+    }
+    d.save(done.text) catch { error => fail unwritten(path, error) }
+    done
+}
+
+/// The same for several keys: all of them land, or none.
+pub fn write_edits(path: str, edits: Vec<(str, Edit)>, themes: Vec<PluginTheme> = [])
+    needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process } fails { Trouble } {
+    let d = Document.open(path, .SharedSettings) catch { error => fail unwritten(path, error) }
+    let text = edited_all(d.text, path, edits, themes) catch {
+        error => {
+            d.close()
+            fail error
+        },
+    }
+    d.save(text) catch { error => fail unwritten(path, error) }
+}
+
+priv fn unwritten(path: str, error: Trouble) -> Trouble { refused("could not write ${path}: ${error.message}") }
+
+priv fn locked(path: str) -> std.os.Fd needs { std.sys.Fs, std.sys.Clock } fails { Trouble } {
+    let lock = std.sys.Fs.open(path, .ReadWriteCreateNoFollow) catch { error => fail refused(io_reason(error)) }
+    errdefer std.sys.Fs.close_quiet(move lock)
+    let until = std.sys.Clock.now() + LOCK_WAIT.ns.to_u64()
+    loop {
+        match try std.sys.Fs.lock(lock, .ExclusiveNonBlocking) {
+            .Ok(_) => break,
+            .Err(error) => if !(error.kind is .WouldBlock) || std.sys.Clock.now() >= until {
+                fail refused("config is busy or could not be locked; retry: ${io_reason(error)}")
+            },
+        }
+        std.sys.Clock.sleep(LOCK_PAUSE)
+    }
+    lock
+}
+
+priv fn is_link(path: str) -> bool needs { std.sys.Fs } fails { Trouble } {
+    let stat = std.sys.Fs.lstat(path) catch {
+        error => if error.kind is .NotFound { return false } else { fail refused("could not inspect ${path}: ${io_reason(error)}") },
+    }
+    stat.kind is .Symlink
+}
+
+/// A file that may not be there yet, in its real folder.
+priv fn beside_real(base: str, path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.path.join(std.sys.Fs.resolve(if base.is_empty() { "." } else { base })?, std.path.file_name(path) ?? path)
+}
+
+priv fn read_or_empty(path: str) -> str needs { std.sys.Fs } fails { Trouble } {
+    try { std.sys.Fs.read_text(path)? } catch {
+        std.Malformed { .. } => fail refused("could not read ${path}: stream did not contain valid UTF-8"),
+        std.sys.IoError { kind, path: at } => if kind is .NotFound { "" } else { fail refused("could not read ${path}: ${io_reason(std.sys.IoError { kind, path: at })}") },
+    }
+}

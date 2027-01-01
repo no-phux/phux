@@ -1,3 +1,3 @@
 /// What is built where it is: the terminal engine and its C interface, the terminal client with its program, and the parts of
 /// phux in Blood. The rest stand alone, and the desktop app has a workspace of its own.
-Workspace { members: ["client", "engine", "engine/c", "machine", "state", "store", "store/tool", "terminal", "tui", "wire", "words"] }
+Workspace { members: ["client", "config", "engine", "engine/c", "inside", "lua", "machine", "state", "store", "store/tool", "terminal", "tui", "wire", "words"] }

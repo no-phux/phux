@@ -1,0 +1,47 @@
+/// What kind of build this program is. A server stays with its kind over an upgrade, so that nobody's sessions end up in
+/// a program that somebody copied there while trying something.
+namespace place
+
+/// Packaging writes a 1 behind it into a finished program that it hands out, and `just build-blood` a 2, for a
+/// developer's that may be installed: tools/src/release/build-name.ts. A short
+/// list would not be in the program as it stands here.
+priv const MARK: [u8; 32] = b"phux is handed out by packaging:"
+priv const WRITTEN: [u8; 4128] = unmarked()
+
+priv fn unmarked() -> [u8; 4128] {
+    let all: [u8; 4128] = [0; 4128]
+    for i in 0..32 { all[i] = MARK[i] }
+    all[32] = '0'
+    all
+}
+
+@derive(Copy, Eq, Show)
+pub enum BuildKind {
+    Release,
+    /// Nobody handed it out, and it is where a person put it.
+    Local,
+    Dev,
+}
+
+pub fn BuildKind.text(k: BuildKind) -> str { match k { .Release => "release", .Local => "local", .Dev => "dev" } }
+
+/// What a program said of itself. `.None` if it does not know of the question.
+pub fn BuildKind.of(text: str) -> Option<BuildKind> {
+    match text.trim() { "release" => .Some(.Release), "local" => .Some(.Local), "dev" => .Some(.Dev), _ => .None }
+}
+
+pub fn build_kind() -> BuildKind needs { std.sys.Process } {
+    if is_dev() { return .Dev }
+    if written() == '1' { .Release } else { .Local }
+}
+
+/// It changes after the build, so the compiler must not know what is there.
+priv fn written() -> u8 { WRITTEN[std.u64.black_box(32)] }
+
+/// Why a server of this kind does not become that program, which did not say what it is if there is no `next`.
+pub fn BuildKind.refuses(k: BuildKind, next: Option<BuildKind>) -> Option<str> {
+    let may = match k { .Dev => true, .Release => next == Option.Some(BuildKind.Release), .Local => next != Option.Some(BuildKind.Dev) }
+    if may { return .None }
+    let target = match next { .None => "an unidentified build", .Some(.Dev) => "a dev build", .Some(.Local) => "a local build", .Some(.Release) => "a release build" }
+    .Some("refusing to hot-swap a ${k.text()} server into $target")
+}

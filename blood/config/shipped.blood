@@ -1,0 +1,5 @@
+/// The config that phux ships, with what it says to a person. `phux config show --default` prints it, and the user's
+/// file is read over it.
+namespace config
+
+pub fn shipped() -> str { "${SHIPPED_DEFAULTS}${SHIPPED_KEYS}${SHIPPED_HOSTS}${SHIPPED_CHROME}${SHIPPED_POLICY}" }

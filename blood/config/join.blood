@@ -1,0 +1,140 @@
+/// One layer over another, and which of them set each key.
+namespace config
+
+/// Tables whose entries a later file replaces whole: a key bound anew keeps nothing of what it did before.
+priv const WHOLE_ENTRIES: [str; 2] = ["keybindings.prefix-table", "keybindings.global"]
+priv const APPEND: str = "-append"
+
+/// Who set a key last. An array may have parts of several.
+@derive(std.Eq)
+pub struct Origin { pub layer: u64, pub parts: Option<Vec<u64>> }
+
+/// The files joined.
+pub struct Joined {
+    pub value: toml.Value,
+    /// What phux ships comes first.
+    pub layers: Vec<Layer>,
+    /// Every key that holds no table, in the order of their names.
+    pub keys: Vec<(str, Origin)>,
+}
+
+pub fn join(shipped: str, text: str, path: str, limits: Limits) -> Joined needs { std.sys.Fs } fails { Trouble } {
+    let marks: Map<str, Origin> = Map.new<str, Origin>()
+    let value = over([], parse(shipped, NO_FILE)?, NO_FILE, "", 0, mut marks)?
+    let w = walk(text, path, limits)?
+    let layers: Vec<Layer> = [Layer { path: NO_FILE, text: "", from: .Shipped }]
+    for i in 0..w.out.len() {
+        value = over(value, w.tables[i], w.out[i].path, "", i + 1, mut marks)?
+        layers.push(w.out[i].clone())
+    }
+    let j = Joined { value: .Table(value), layers, keys: [] }
+    j.name_keys(marks)
+    j
+}
+
+/// The keys anew, after the tables changed. What nobody is known to have set is of phux.
+priv fn Joined.name_keys(mut j: Joined, marks: Map<str, Origin>) {
+    j.keys = []
+    leaves(j.value, marks, "", mut j.keys)
+    j.keys.sort_by { (a: (str, Origin), b: (str, Origin)) -> std.Ordering => a.0.cmp(b.0) }
+}
+
+priv fn leaves(table: toml.Value, marks: Map<str, Origin>, prefix: str, mut out: Vec<(str, Origin)>) {
+    let .Table(entries) = table else { return }
+    for e in entries {
+        let path = child_path(prefix, e.key)
+        if e.value is .Table(_) { leaves(e.value, marks, path, mut out); continue }
+        let origin = marks.lookup(path) ?? Origin { layer: 0, parts: .None }
+        if e.value is .Array(items) {
+            let fits = if origin.parts is .Some(parts) { parts.len() == items.len() } else { false }
+            if !fits { origin.parts = .Some(Vec.filled(items.len(), origin.layer)) }
+        } else { origin.parts = .None }
+        out.push((path, origin))
+    }
+}
+
+priv fn at(entries: Vec<toml.Entry>, key: str) -> Option<u64> {
+    for i in 0..entries.len() { if entries[i].key == key { return .Some(i) } }
+    .None
+}
+
+priv fn put(mut entries: Vec<toml.Entry>, key: str, value: toml.Value) {
+    if at(entries, key) is .Some(i) { entries[i].value = value.clone(); return }
+    let to = entries.len()
+    for i in 0..entries.len() { if key < entries[i].key { to = i; break } }
+    entries.insert(to, toml.Entry { key: key.clone(), value: value.clone() }) ?? {}
+}
+
+/// The name that `x-append` adds to.
+priv fn added_to(key: str) -> Option<str> {
+    if key.len() > APPEND.len() && key.ends_with(APPEND) { .Some(key[..key.len() - APPEND.len()].clone()) } else { .None }
+}
+
+/// `top` over `base`: tables by key, `x-append` onto the array `x`, and anything else in its place.
+priv fn over(base: Vec<toml.Entry>, top: toml.Value, file: str, prefix: str, layer: u64, mut marks: Map<str, Origin>) -> Vec<toml.Entry> fails { Trouble } {
+    let .Table(entries) = top else { return base.clone() }
+    for e in entries {
+        if added_to(e.key) is .Some(to) && at(entries, to) is .Some(_) {
+            fail Trouble { path: file.clone(), message: "both `${to}` and `${to}-append` are set in the same layer; use one (`${to}` replaces, `${to}-append` appends)" }
+        }
+    }
+    let out = base.clone()
+    let joins = !(prefix == WHOLE_ENTRIES[0] || prefix == WHOLE_ENTRIES[1])
+    for e in entries {
+        if added_to(e.key) is .Some(_) { continue }
+        let path = child_path(prefix, e.key)
+        if e.value is .Table(_) {
+            let old: Vec<toml.Entry> = []
+            if joins && at(out, e.key) is .Some(i) && out[i].value is .Table(had) { old = had.clone() }
+            put(mut out, e.key, .Table(over(old, e.value, file, path, layer, mut marks)?))
+        } else {
+            let parts: Option<Vec<u64>> = if e.value is .Array(items) { .Some(Vec.filled(items.len(), layer)) } else { .None }
+            marks.insert(path, Origin { layer, parts })
+            put(mut out, e.key, e.value)
+        }
+    }
+    for e in entries { if added_to(e.key) is .Some(to) { append(mut out, to, e.value, file, child_path(prefix, to), layer, mut marks)? } }
+    out
+}
+
+priv fn append(mut out: Vec<toml.Entry>, to: str, more: toml.Value, file: str, path: str, layer: u64, mut marks: Map<str, Origin>) fails { Trouble } {
+    let .Array(items) = more else {
+        fail Trouble { path: file.clone(), message: "`${to}-append` must be an array (it appends to the array `${to}`)" }
+    }
+    let all: Vec<toml.Value> = []
+    if at(out, to) is .Some(i) {
+        let .Array(had) = out[i].value else {
+            fail Trouble { path: file.clone(), message: "`${to}-append` targets `${to}`, which is not an array" }
+        }
+        all = had.clone()
+    }
+    for item in items { all.push(item.clone()) }
+    put(mut out, to, .Array(all))
+    let parts: Vec<u64> = []
+    if marks.lookup(path) is .Some(was) && was.parts is .Some(old) { parts = old }
+    for _ in items { parts.push(layer) }
+    marks.insert(path.clone(), Origin { layer, parts: .Some(parts) })
+}
+
+pub fn Joined.origin(j: Joined, key: str) -> Option<Origin> {
+    for (name, origin) in j.keys { if name == key { return .Some(origin.clone()) } }
+    .None
+}
+
+/// Who set `key`, or the first key in it.
+pub fn Joined.layer_of(j: Joined, key: str) -> Option<u64> {
+    if j.origin(key) is .Some(origin) { return .Some(origin.layer) }
+    for (name, origin) in j.keys { if name.starts_with("${key}.") { return .Some(origin.layer) } }
+    .None
+}
+
+/// Who added the entry `index` of the array `key`.
+pub fn Joined.layer_of_part(j: Joined, key: str, index: u64) -> Option<u64> {
+    let origin = j.origin(key)?
+    if origin.parts is .Some(parts) && index < parts.len() { .Some(parts[index]) } else { .Some(origin.layer) }
+}
+
+/// The file of a layer, or what stands for the one that phux ships.
+pub fn Joined.file(j: Joined, layer: Option<u64>) -> str {
+    if layer is .Some(i) { j.layers[i].path.clone() } else { "unattributed" }
+}
