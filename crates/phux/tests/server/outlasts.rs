@@ -4,6 +4,7 @@ use std::error::Error;
 use std::path::Path;
 
 use crate::cli::{phux, shows, with};
+use crate::guests::Host;
 use crate::person::configure;
 use crate::server::{Server, until};
 
@@ -40,6 +41,43 @@ fn kept_lines_are_back_after_a_crash() -> Tested {
         let shown = phux(&server, &["snapshot", "--scrollback", "work"]).out;
         shown.contains("42end").then_some(())
     });
+    Ok(())
+}
+
+/// Whoever has a key that starts a block reads what it prints then, and not
+/// what it printed before they got the key.
+#[test]
+fn a_run_shows_no_kept_lines_where_a_key_starts_it() -> Tested {
+    let mut host = Host::new()?;
+    let home = host.here.home.path().to_owned();
+    let settings = home.join(".config/phux/config.toml");
+    let was = std::fs::read_to_string(&settings)?;
+    std::fs::write(&settings, format!("{was}[restore]\nscrollback = 100\n"))?;
+    host.starts_again()?;
+    let types = |at: &str, line: &str| host.here.does(&["send-keys", at, line, "Enter"]);
+    let mut made = Vec::new();
+    for n in [40, 41] {
+        let block = host.here.phux(&["spawn", "--json", "--retain"])?.json()["block"]["at"].clone();
+        let at = block.as_str().ok_or("no block")?.to_owned();
+        types(&at, &format!("echo mark$(({n}+2))"))?;
+        let line = format!("mark{}", n + 2);
+        until("it is kept", || holds(&home, line.as_bytes()).then_some(()));
+        types(&at, "exit")?;
+        host.here
+            .does(&["resource", "wait", "--timeout", "20", &at])?;
+        made.push(at);
+    }
+    host.invites(&[&made[1], "--may", "start", "--as", "nightly"]);
+    for (at, is_shown) in made.iter().zip([true, false]) {
+        host.here.does(&["relaunch", at])?;
+        types(at, "echo new$((40+9))")?;
+        let shown = until("it runs again", || {
+            let shown = host.here.phux(&["snapshot", "--scrollback", at]).ok()?.out;
+            shown.contains("new49").then_some(shown)
+        });
+        assert_eq!(shown.contains("before the restart"), is_shown, "{shown}");
+        assert_eq!(shown.contains("mark4"), is_shown, "{shown}");
+    }
     Ok(())
 }
 
