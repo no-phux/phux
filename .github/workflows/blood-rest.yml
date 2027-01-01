@@ -94,3 +94,20 @@ jobs:
           bun tools/main.ts blood-store test . || failed+=(store)
           echo "failed: ${failed[*]:-none}"
           [ "${#failed[@]}" -eq 0 ]
+      # As on a person's Mac: no folder for the login, a system that says who connects, and a real shell.
+      - name: A shell in a session, with the phux that is out
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PHUX_PROFILE: mac-proof
+          SHELL: /bin/sh
+        run: |
+          (cd blood/server && "$BLOOD" build phuxd.main -o "$RUNNER_TEMP/phuxd")
+          cd "$RUNNER_TEMP"
+          gh release download channels -R "$GITHUB_REPOSITORY" -p blood.json
+          named() { jq -er ".products.phux.artifacts[\"aarch64-apple-darwin\"].$1" blood.json; }
+          archive="$(named name)"
+          gh release download blood -R "$GITHUB_REPOSITORY" -p "$archive"
+          echo "$(named sha256)  $archive" | shasum -a 256 -c -
+          tar -xzf "$archive" --strip-components 1
+          sh "$GITHUB_WORKSPACE/blood/server/session.sh" "$PWD/phuxd" "$PWD/phux"
