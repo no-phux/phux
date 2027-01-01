@@ -52,7 +52,7 @@ priv fn Theme.check(mut t: Theme, root: str) needs { std.sys.Fs } fails { config
     t.path = dir
 }
 
-priv fn is_file(path: str) -> bool needs { std.sys.Fs } { if (try std.sys.Fs.stat(path)) is .Ok(s) { s.kind is .File } else { false } }
+priv fn is_file(path: str) -> bool needs { std.sys.Fs } { if (try place.at_end(path)) is .Ok(s) { s.kind is .File } else { false } }
 
 /// What the server starts.
 pub fn Manifest.check_kept(mut m: Manifest) needs { std.sys.Fs } fails { config.Trouble } {
