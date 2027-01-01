@@ -1,0 +1,91 @@
+/// Each manifest reads what its program really showed. `golden.txt` has one case in a line, with tabs: the kind, the title, the
+/// progress, the screen, and what is to be found: a state and its rule, `nothing`, `not-blocked` or `freeze`.
+namespace shipped
+
+priv const SCREENS: str = "src/fixtures"
+
+/// Lines as a file has them: what ends the last one begins no other.
+priv fn lines_in(text: str) -> Vec<str> {
+    let all = text.split("\n")
+    if !all.is_empty() { if all[all.len() - 1].is_empty() { let _ = all.remove(all.len() - 1) ?? "" } }
+    all
+}
+
+priv fn screen_at(name: str) -> Vec<str> needs { std.sys.Fs } { lines_in(text_at("$SCREENS/$name")) }
+
+/// `some` after the first rows of a screen.
+priv fn quoted(name: str, some: Vec<str>) -> Vec<str> needs { std.sys.Fs } {
+    let all = screen_at(name)
+    let out = all[..4].to_vec()
+    out.append_cloned(some)
+    out.append_cloned(all[4..].to_vec())
+    out
+}
+
+priv fn together(names: Vec<str>) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    for name in names { out.append_move(screen_at(name)) }
+    out
+}
+
+/// Screens made up from the captured ones.
+priv fn named(name: str) -> Vec<str> needs { std.sys.Fs } {
+    match name {
+        "claude-transcript-dialog" => {
+            let out: Vec<str> = ["  Here is what that prompt looks like:", "  > Do you want to proceed?", "  > ❯ 1. Yes", "  > 2. No"]
+            out.append_move(screen_at("claude/idle_prompt.txt"))
+            out
+        },
+        "bare-dialog" => ["  Do you want to proceed?", "  ❯ 1. Yes", "  2. No"],
+        "claude-pager" => ["  Do you want to proceed?", "  1. Yes", "  Showing detailed transcript · ctrl+o to toggle · ↑↓ scroll"],
+        "codex-prose" => ["  I was going to ask: would you like to run the following command?", "  ...but I decided against it."],
+        "grok-quoted-dialog" => quoted("grok/idle_prompt.txt", ["Do you trust the contents of this directory?", "Yes, proceed                 y", "No, quit                     n"]),
+        "grok-quoted-approval" => quoted("grok/v116_idle_prompt.txt", ["  ┃  3 (●) Yes, proceed", "  ┃  4 (○) No, reject (type to add feedback)", "  1/5:select  │  Tab:next option"]),
+        "goose-dialog-above-idle" => together(["goose/blocked_tool_approval.txt", "goose/idle_prompt.txt"]),
+        "aider-dialog-above-idle" => together(["aider/blocked_shell_confirm.txt", "aider/idle_prompt.txt"]),
+        "amp-idle" => ["╰──────────────── /tmp/ws ─╯"],
+        "amp-working" => ["╰ ≈ Waiting ───── /tmp/ws ─╯"],
+        "cursor-login" => ["Press any key to log in", "Signing in with the browser"],
+        "gemini-quoted-dialogs" => together(["gemini/blocked_shell_approval.txt", "gemini/blocked_trust.txt", "gemini/idle_prompt.txt"]),
+        "pi-dialog-above-idle" => together(["pi/blocked_trust.txt", "pi/idle_prompt.txt"]),
+        "omp-dialog-above-idle" => together(["omp/blocked_tool_approval.txt", "omp/idle_prompt.txt"]),
+        "omp18-dialog-above-idle" => together(["omp/v18_blocked_tool_approval.txt", "omp/v18_idle_prompt.txt"]),
+        _ => { assert false; [] },
+    }
+}
+
+priv fn word_of(does: Option<agents.Does>) -> str {
+    match does { .Some(.Idle) => "idle", .Some(.Working) => "working", .Some(.Blocked) => "blocked", .Some(.Done) => "done", .None => "" }
+}
+
+priv fn is_as(found: agents.Found, wanted: str) -> bool {
+    match wanted {
+        "nothing" => found.does is .None && !found.freezes,
+        "not-blocked" => found.does != Option.Some(.Blocked),
+        "freeze" => found.freezes,
+        _ => "${word_of(found.does)} ${found.rule ?? ""}" == wanted,
+    }
+}
+
+priv fn checks(book: agents.Book, kind: str, shows: agents.Shows, wanted: str) needs { std.sys.Stdio } {
+    let found = book.reads(kind, shows) ?? { assert false; return }
+    if is_as(found, wanted) { return }
+    std.sys.Stdio.eprintln("$kind \"${shows.title}\" \"${shows.progress}\": ${word_of(found.does)} ${found.rule ?? ""} and not $wanted")
+    assert false
+}
+
+test "the manifests read captured screens as what the programs did" {
+    provide { std.sys.Host } {
+        let book = known()
+        for row in lines_in(std.sys.Fs.read_text("../shipped/agents/golden.txt") ?? { assert false; return }) {
+            let fields = [f.clone() for f in row.split("\t")]
+            let name = fields[3].clone()
+            let lines = if name.starts_with("@") { named(name[1..]) } else { screen_at(name) }
+            checks(book, fields[0], agents.Shows { title: fields[1].clone(), progress: fields[2].clone(), lines }, fields[4])
+        }
+        for (file, screen, wanted) in [("working", "idle_prompt", "working title-busy-spinner"), ("idle", "idle_prompt", "nothing"), ("blocked", "v116_idle_prompt", "blocked title-action-required")] {
+            let lines = screen_at("grok/$screen.txt")
+            for title in screen_at("grok/titles_$file.txt") { checks(book, "grok", agents.Shows { title: title.clone(), lines: lines.clone() }, wanted) }
+        }
+    }
+}

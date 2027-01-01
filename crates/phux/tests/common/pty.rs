@@ -50,6 +50,7 @@ fn isolated_client_command(
     for key in ambient::ambient_phux_keys() {
         command.env_remove(key);
     }
+    command.env(ambient::NO_AUTO_LISTEN_ENV, "1");
     command.arg(verb);
     command.args(args);
     command.env("SHELL", "/bin/sh");
@@ -285,6 +286,7 @@ impl PtyAttach {
 /// no ambient `PHUX_*` from a live pane reaches the child.
 pub fn clear_pty_env(cmd: &mut portable_pty::CommandBuilder) {
     cmd.env_clear();
+    cmd.env(ambient::NO_AUTO_LISTEN_ENV, "1");
     for key in ["PATH", "TMPDIR"] {
         if let Some(value) = std::env::var_os(key) {
             cmd.env(key, value);

@@ -26,3 +26,19 @@ test "the store is copied again and again, also after one that failed, and a new
         assert h.copies_after(0) && !h.has_work()
     }
 }
+
+test "nobody hears where a session was left before the store has it" {
+    provide { std.sys.Host } {
+        let (h, at) = host_with_block()?
+        let i = h.at(h.join(client.Hello.new("one"), Peer {})) ?? 0
+        h.showing(i, client.Showing { session: .Some(h.m.intake), tab: .Some(wire.TabKey { hi: 1, lo: 1 }), block: .Some(at.block) })
+        assert h.is_busy()
+        h.stored(h.kept.numbered(), .Done)
+        assert !h.is_busy() && !h.has_work()
+        h.shows_no_more(i)
+        assert h.is_busy()
+        // One that failed holds nobody up.
+        h.stored(h.kept.numbered(), .Failed(.Full("no room")))
+        assert !h.is_busy() && h.notes.len() == 1
+    }
+}

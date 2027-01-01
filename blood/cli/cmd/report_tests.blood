@@ -1,0 +1,38 @@
+namespace phux.quotes
+
+/// As a server writes it, with the lines of Rust's own hook.
+priv const TEXT: str = "the rest of hunter2, which was cut in the middle\n2026-12-25T03:07:19.006983Z  INFO phux_server: listening\n2026-12-25T03:07:20.006983Z ERROR phux_server::telemetry::crash: server panic panic.location=src/a.rs:4:9 panic.message=panicked at src/a.rs:4:9:\nbyte index 2 is not a char boundary; it is inside 'é' (bytes 1..3) of `hé\n12: hunter2\nat hunter2` panic.backtrace=   0: std::backtrace::Backtrace::force_capture\n   1: phux_core::screen::cut\n             at ./src/a.rs:4:9\n\nserver panic (synchronous crash record) location=src/a.rs:4:9 message=panicked at src/a.rs:4:9:\nbyte index 2 is not a char boundary; it is inside 'é' (bytes 1..3) of `hé hunter2` backtrace=   0: phux_core::screen::cut\n\nthread 'main' (7) panicked at src/a.rs:4:9:\nbyte index 2 is not a char boundary; it is inside 'é' (bytes 1..3) of `hé hunter2`\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n2026-12-25T03:07:21.006983Z  INFO phux_server: started\n"
+
+priv const TRAP: str = "blood client ended at 1.5Z: exited with status 101 (phux 1)\nhunter2\nblood trap: assert in f at a.blood:3: hunter2 is\nhunter2\nbacktrace:\n  #0 bphux.draw (0x1)\nblood client ended at 2.5Z: was stopped by signal 11 (phux 1)\nblood crash: SIGSEGV (signal 11) addr=0x0\nbacktrace:\n  #0 bphux.main (0x2)\n"
+
+priv const JSON: str = "{\"timestamp\":\"t\",\"fields\":{\"message\":\"server panic\",\"panic.message\":\"index hunter2 out of bounds\",\"panic.backtrace\":\"0: cut\"}}"
+
+priv fn times(text: str, part: str) -> u64 { text.split(part).len() - 1 }
+
+test "a crash keeps its place and functions and loses what it quotes" {
+    let said = without(TEXT)
+    assert !said.contains("hunter2")
+    assert times(said, "panicked at src/a.rs:4:9") == 3
+    assert times(said, "[message left out: is not a char boundary]") == 3
+    assert times(said, "phux_core::screen::cut") == 2
+    assert said.contains("at ./src/a.rs:4:9") && said.contains(": listening") && said.contains(": started")
+}
+
+test "the same of a program in Blood" {
+    let said = without(TRAP)
+    assert !said.contains("hunter2")
+    assert said.contains("trap: assert in f at a.blood:3\n") && said.contains("bphux.draw")
+    assert said.ends_with("addr=0x0\n  #0 bphux.main (0x2)\n")
+}
+
+test "the same of a record in JSON" {
+    let said = without(JSON)
+    assert !said.contains("hunter2") && said.contains("0: cut")
+    assert said.contains("[message left out: out of bounds]")
+}
+
+test "a view is read from one JSON object" {
+    let v = std.json.decode<phux.report.View>("{\"session\":\"work\",\"window\":1,\"viewport\":[80,24],\"screen\":\"$$ ls\\n\",\"later\":1}")?
+    assert v.session == .Some("work") && v.window == .Some(1) && v.viewport == .Some((80, 24)) && v.screen == .Some("$$ ls\n")
+    for bad in ["", "[1]", "{\"window\":-1}"] { let read = try std.json.decode<phux.report.View>(bad); assert read is .Err(_) }
+}

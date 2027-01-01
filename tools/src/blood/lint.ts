@@ -8,7 +8,7 @@ import { Failure } from "../lib/command.ts";
 import { status } from "../lib/output.ts";
 import { ROOT } from "../lib/repo.ts";
 import { compilerPath, exclusively, settle, WORK, workspace } from "./desk.ts";
-import { sqlite } from "./store.ts";
+import { SOURCES, sources } from "./sources.ts";
 import { VOICE_WORK, voiceWorkspace } from "./voice.ts";
 
 const KNOWN = join(ROOT, "blood/lint-known.json");
@@ -60,9 +60,22 @@ const ALONE = ["blood/dev", "blood/model", "plugins/claude-talk"].map((from): Pl
 });
 /** These are built where they are, in one workspace, and lie in it as they do in the repository. */
 const SERVER = join(ROOT, "blood");
-const MEMBERS = ["edge", "engine", "machine", "server", "state", "terminal", "wire", "words"].map(
-  (name) => `blood/${name}`,
-);
+const MEMBERS = [
+  "agents",
+  "cli",
+  "config",
+  "edge",
+  "engine",
+  "lua",
+  "machine",
+  "plugin",
+  "server",
+  "shipped",
+  "state",
+  "terminal",
+  "wire",
+  "words",
+].map((name) => `blood/${name}`);
 for (const under of MEMBERS) ALONE.push({ cwd: SERVER, root: SERVER, from: "blood", under });
 const STORE = "blood/store";
 ALONE.push({ cwd: join(ROOT, STORE), root: SERVER, from: "blood", under: STORE });
@@ -84,7 +97,7 @@ const holds = ({ from, under = from, only }: Place, file: string) =>
 /** Whether a path from the root of the repository is Blood code that is linted. */
 export function isOurs(file: string): boolean {
   if (
-    !/^(?:blood\/(?:client|desktop|dev|edge|engine|model|phone|server|state|store|terminal|voice|web|wire|words)|plugins\/claude-talk)\/.*\.blood$/.test(
+    !/^(?:blood\/(?:agents|cli|client|config|desktop|dev|edge|engine|lua|machine|model|phone|plugin|server|shipped|state|store|terminal|voice|web|wire|words)|plugins\/claude-talk)\/.*\.blood$/.test(
       file,
     )
   )
@@ -263,7 +276,7 @@ function findingsIn(files: readonly string[], depth: Depth, limit?: number): Fin
       voiceWorkspace();
       continue;
     }
-    if (place.under === STORE) sqlite();
+    sources(SOURCES.filter(({ to }) => to === place.under));
     const fetched = sh([compilerPath(), "pkg", "fetch"], { cwd: place.cwd });
     if (fetched.code !== 0) throw new Failure(`blood pkg fetch: ${fetched.stderr}`);
   }

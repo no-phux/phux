@@ -49,11 +49,11 @@ test "a block is read part by part until the time of an answer is over, and the 
         h.now += 10 * MS_NS
         h.call_done(first[0].0, .Ok(json_of("{\"text\":\"a needle\\n\",\"starts\":[0],\"up\":0,\"last\":7}")))
         let second = told_reads(mut h)
-        assert second.len() == 1 && answer_of(mut h, i) == ""
+        assert second.len() == 1 && look_answer(mut h, i) == ""
         h.now += 15 * MS_NS
         h.call_done(second[0].0, .Ok(json_of("{\"text\":\"\",\"starts\":[],\"up\":0,\"last\":7}")))
-        assert answer_of(mut h, j) == "{\"hits\":[],\"rows\":0,\"next\":null,\"skipped\":[]}"
-        assert answer_of(mut h, i) == "{\"hits\":[{\"pane\":0,\"up\":0,\"text\":\"a needle\",\"at\":2,\"count\":1}],\"rows\":1,\"next\":{\"pane\":0,\"up\":1,\"rows\":7,\"hits\":1},\"skipped\":[]}"
+        assert look_answer(mut h, j) == "{\"hits\":[],\"rows\":0,\"next\":null,\"skipped\":[]}"
+        assert look_answer(mut h, i) == "{\"hits\":[{\"pane\":0,\"up\":0,\"text\":\"a needle\",\"at\":2,\"count\":1}],\"rows\":1,\"next\":{\"pane\":0,\"up\":1,\"rows\":7,\"hits\":1},\"skipped\":[]}"
         assert h.searches.all.is_empty()
     }
 }
@@ -66,7 +66,7 @@ test "a creator that says nothing in time is left out, and what nobody may look 
         assert looks_for_text(mut h, i, "[$other,$own]") == ""
         h.now += 51 * MS_NS
         h.step()
-        assert answer_of(mut h, i) == "{\"hits\":[],\"rows\":0,\"next\":null,\"skipped\":[{\"pane\":1,\"why\":\"silent\"}]}"
+        assert look_answer(mut h, i) == "{\"hits\":[],\"rows\":0,\"next\":null,\"skipped\":[{\"pane\":1,\"why\":\"silent\"}]}"
         let _ = told_reads(mut h)
         let stranger = greets(mut h, "", .Some(["inventory@global"]))
         assert looks_for_text(mut h, stranger, "[$own]") == "{\"hits\":[],\"rows\":0,\"next\":null,\"skipped\":[]}" && told_reads(mut h).is_empty()

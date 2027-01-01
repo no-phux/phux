@@ -17,7 +17,7 @@ priv fn Desk.fronts(mut d: Desk, client: u32, block: Option<wire.BlockKey>) { d.
 /// The next thing that it is answered.
 priv fn Desk.hears(mut d: Desk, client: u32) -> str {
     d.h.step()
-    answer_of(mut d.h, d.h.at(client) ?? { return "it is gone" })
+    look_answer(mut d.h, d.h.at(client) ?? { return "it is gone" })
 }
 
 priv fn Desk.calls(mut d: Desk, client: u32, method: str, args: str) -> str {

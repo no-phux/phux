@@ -5,12 +5,12 @@ priv const PORTS: str = "ports"
 
 /// What is known of the branch of a terminal's folder.
 @derive(Copy, Eq)
-priv enum Reading { Known, Wanted, Read, ReadAndWanted }
+priv enum BranchRead { Known, Wanted, Read, ReadAndWanted }
 
 /// It may be another one now.
-pub fn Reading.again(r: Reading) -> Reading { match r { .Known | .Wanted => .Wanted, .Read | .ReadAndWanted => .ReadAndWanted } }
+pub fn BranchRead.again(r: BranchRead) -> BranchRead { match r { .Known | .Wanted => .Wanted, .Read | .ReadAndWanted => .ReadAndWanted } }
 
-priv fn Reading.is_read(r: Reading) -> bool { r == .Read || r == .ReadAndWanted }
+priv fn BranchRead.is_read(r: BranchRead) -> bool { r == .Read || r == .ReadAndWanted }
 
 priv struct Finds {
     /// To be found out. The loop takes it.
@@ -71,8 +71,8 @@ priv fn Shells.found_branch(mut s: Shells, n: u64, said: Result<machine.Said, st
     s.all[i].branch_is = if s.all[i].branch_is == .ReadAndWanted { .Wanted } else { .Known }
     let name = if said is .Ok(found) { std.text.from_utf8_lossy(found.bytes) } else { "" }
     let branch: Option<str> = if name.is_empty() { .None } else { .Some(name) }
-    if s.all[i].is_over || s.all[i].branch == branch { return }
-    s.all[i].branch = branch
+    if s.all[i].is_over || s.all[i].seat.branch() == branch { return }
+    s.all[i].seat.is_on(branch)
     s.status(i)
 }
 

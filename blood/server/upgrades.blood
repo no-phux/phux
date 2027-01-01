@@ -157,25 +157,26 @@ pub fn Loop.upgrades(mut l: Loop, mut host: Host, files: Files, now: u64) needs 
     let up = std.mem.take(mut l.upgrade) ?? { return }
     if l.ends is .Some(_) { return l.goes_on(mut host, move up, .Some(failed_as(.Refused, "the server is ending")), now) }
     match up.step {
-        .Calms => if !host.has_work() {
+        .Calms => if host.is_done() {
             l.shells.leaves(now)
             // With nothing typed that waits, nothing else would wake the loop.
             if l.shells.can_all_go() { return l.carries(mut host, move up, files, now) }
             up.step = .Leaves { until: now + CARRIES_NS }
         },
-        .Leaves { until } => if !host.has_work() && (now >= until || l.shells.can_all_go()) { return l.carries(mut host, move up, files, now) },
+        .Leaves { until } => if host.is_done() && (now >= until || l.shells.can_all_go()) { return l.carries(mut host, move up, files, now) },
         .Answers { until } => if now >= until || host.owes_nothing() {
             host.returns = .Some(now)
             host.parts()
             l.say_all(mut host, now)
             for i in 0..l.conns.len() { if l.conns[i].client is .Some(_) { l.conns[i].keeps = true; l.conns[i].leaves(now) } }
+            host.starts.tells.push(.Pause)
             up.step = .Parts { until: now + PARTS_NS }
         },
-        .Parts { until } => if (now >= until || l.is_left()) && !host.has_work() { l.outside.ends_now("restarting", now); up.step = .Edge },
-        .Edge => if l.outside.is_gone() && !host.has_work() { files.rest(true); up.step = .Helpers { until: now + HELPERS_NS } },
+        .Parts { until } => if (now >= until || l.is_left()) && host.is_done() { l.outside.ends_now("restarting", now); up.step = .Edge },
+        .Edge => if l.outside.is_gone() && l.rests && host.is_done() { files.rest(true); up.step = .Helpers { until: now + HELPERS_NS } },
         .Helpers { until } => {
             end_helpers()
-            if files.is_calm() && !host.has_work() {
+            if files.is_calm() && host.is_done() {
                 l.becomes(mut host, move up, now)
                 // It is still there, so it goes on.
                 return files.rest(false)
@@ -201,7 +202,7 @@ priv fn Loop.is_left(l: Loop) -> bool { !l.conns.any({ c => c.client is .Some(_)
 /// When the next step is due, whatever happens until then.
 pub fn Loop.upgrades_at(l: Loop, now: u64) -> Option<u64> {
     let .Some(up) = l.upgrade else { return .None }
-    match up.step { .Leaves { until } | .Answers { until } => .Some(until), .Parts { until } => .Some(if l.is_left() { now } else { until }), .Edge => if l.outside.is_gone() { .Some(now) } else { .None }, .Helpers { .. } => .Some(now + LOOKS_AGAIN_NS), _ => .None }
+    match up.step { .Leaves { until } | .Answers { until } => .Some(until), .Parts { until } => .Some(if l.is_left() { now } else { until }), .Edge => if l.outside.is_gone() && l.rests { .Some(now) } else { .None }, .Helpers { .. } => .Some(now + CALMS_AGAIN_NS), _ => .None }
 }
 
 /// The program was tried, or can't be.
@@ -222,13 +223,14 @@ pub fn Loop.was_tried(mut l: Loop, mut host: Host, said: Result<(), str>, now: u
 }
 
 priv fn Loop.shuts_door(mut l: Loop) needs { Io } {
-    if l.shut_until is .None { std.sys.Poll.deregister_fd(mut l.poll, l.door.borrow()) ?? {} }
+    if l.shut_until is .None { l.shuts_doors() ?? {} }
     l.shut_until = .Some(NEVER)
 }
 
 /// Writes down what runs, unless something would end that nobody agreed to.
 priv fn Loop.carries(mut l: Loop, mut host: Host, move up: Upgrade, files: Files, now: u64) needs { Io } {
     let (runs, stays) = l.shells.carry(now)
+    runs.append_move(l.sessions.carry())
     let ends: Vec<WouldEnd> = []
     for one in stays {
         let row = host.m.blocks.get_cloned(one.0) ?? { continue }
@@ -238,7 +240,7 @@ priv fn Loop.carries(mut l: Loop, mut host: Host, move up: Upgrade, files: Files
         host.upgrade_answered(up.call, UpgradeAnswer { began: false, ends })
         return l.goes_on(mut host, move up, .None, now)
     }
-    let blob = written_for_next(l.door.borrow().raw_fd(), l.lock, runs)
+    let blob = written_for_next(l.doors.phux.borrow().raw_fd(), l.lock, runs)
     let path = "${l.socket}.upgrade"
     let _ = std.sys.Fs.remove(path) ?? {}
     let made = match try made_for_us(path) { .Ok(fd) => fd, .Err(why) => return l.goes_on(mut host, move up, .Some(failed_as(.Refused, "no room for the upgrade: ${why}")), now) }
@@ -253,9 +255,10 @@ priv fn Loop.carries(mut l: Loop, mut host: Host, move up: Upgrade, files: Files
 
 /// This server stays. Who asked hears why, if they did not yet.
 priv fn Loop.goes_on(mut l: Loop, mut host: Host, move up: Upgrade, no: Option<edge.No>, now: u64) needs { Io } {
-    let Upgrade { call, file, .. } = move up
+    let Upgrade { call, file, step, .. } = move up
     if move file is .Some(fd) { std.os.close_quiet(move fd); let _ = std.sys.Fs.remove("${l.socket}.upgrade") ?? {} }
     l.shells.stays()
+    if step is .Parts { .. } || step is .Edge || step is .Helpers { .. } { l.rests = false; host.starts.tells.push(.Resume) }
     l.outside.stays(now)
     l.outside.tell(.Hold(false))
     if no is .Some(why) { host.answered(call, .Err(why.clone())) }
@@ -278,7 +281,7 @@ priv fn Loop.exec(l: Loop, up: Upgrade, memory: str) -> str needs { Io } {
     if seen(up.program) != up.seen { return "another program was installed meanwhile" }
     let _ = std.sys.Fs.write_at(file, up.written, std.bytes.of_str(memory)) catch { why => return "$why" }
     let fd = file.borrow().raw_fd()
-    let passed = [fd, l.door.borrow().raw_fd(), l.lock]
+    let passed = [fd, l.doors.phux.borrow().raw_fd(), l.lock]
     let args: Vec<str> = [up.program.clone()]
     args.append_move(again_args(std.os.args(), l.socket, fd))
     let failed = exec_with(passed, up.program, args)
@@ -329,17 +332,22 @@ pub fn inherited(fd: i32) -> Before needs { std.os.Libc, std.sys.Fs } fails { Re
 }
 
 /// The runs that go on have a creator again. Gives those that do.
-pub fn Shells.take_up(mut s: Shells, move runs: Vec<GoesOn>, mut host: Host) -> Vec<(wire.BlockKey, wire.RunId)> needs { Shelled } {
+pub fn Loop.take_up(mut l: Loop, move runs: Vec<GoesOn>, mut host: Host) -> Vec<(wire.BlockKey, wire.RunId)> needs { Shelled } {
     let there: Vec<(wire.BlockKey, wire.RunId)> = []
-    let generation = host.makers[0].generation ?? { return there }
     for one in move runs {
-        let GoesOn { block, run, carried, fd, engine, .. } = move one
+        let GoesOn { creator, block, run, carried, fd, engine } = move one
+        let Option.Some(maker) = (host.makers.find { m => !m.has_door && m.name.text() == creator }) else { continue }
+        let generation = maker.generation ?? { continue }
+        if maker.id == LOGS {
+            match try l.sessions.goes_on(block, run, generation, carried) { .Ok(_) => there.push((block, run)), .Err(no) => host.notes.push("the session of an agent does not go on: ${no.why}") }
+            continue
+        }
         let taken = match fd {
-            .Some(raw) => try s.ts.take_up(carried, std.os.from_raw(raw), move engine),
-            .None => try s.ts.take_left(carried),
+            .Some(raw) => try l.shells.ts.take_up(carried, std.os.from_raw(raw), move engine),
+            .None => try l.shells.ts.take_left(carried),
         }
         match taken {
-            .Ok(n) => { s.goes_on(n, block, run, generation); there.push((block, run)) },
+            .Ok(n) => { l.shells.goes_on(n, block, run, generation); there.push((block, run)) },
             .Err(no) => host.notes.push("a terminal does not go on: ${no.why}"),
         }
     }

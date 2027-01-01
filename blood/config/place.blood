@@ -1,0 +1,50 @@
+/// Where the files are.
+namespace config
+
+/// The folder of a person, or nothing where they have none.
+priv fn home() -> Option<str> needs { std.sys.Env } { std.sys.Env.var_non_empty("HOME") }
+
+/// The settings of this person: `$XDG_CONFIG_HOME/phux/config.toml`, else the same under `~/.config`.
+pub fn config_path() -> str needs { std.sys.Env } {
+    let base = std.sys.Env.var("XDG_CONFIG_HOME") ?? std.path.join(std.sys.Env.var("HOME") ?? "", ".config")
+    std.path.join(std.path.join(base, "phux"), "config.toml")
+}
+
+/// What phux keeps for this person: `$XDG_DATA_HOME/phux`, else `~/.local/share/phux`.
+pub fn data_root() -> Option<str> needs { std.sys.Env } {
+    if std.sys.Env.var_non_empty("XDG_DATA_HOME") is .Some(base) { return .Some(std.path.join(base, "phux")) }
+    .Some(std.path.join(home()?, ".local/share/phux"))
+}
+
+/// Where the plugins that came with phux are: beside what an installed phux has, when this is a development build.
+pub fn bundle_root(is_dev: bool) -> Option<str> needs { std.sys.Env } {
+    let root = data_root()?
+    .Some(if is_dev { "${root}-dev" } else { root })
+}
+
+/// `~/x` in the home of this person. Anything else stays.
+pub fn expand_home(path: str) -> str needs { std.sys.Env } {
+    if path.starts_with("~/") && home() is .Some(h) { std.path.join(h, path[2..].clone()) } else { path.clone() }
+}
+
+/// Takes `.` and `..` out of a path, without a look at the disk.
+pub fn tidy(path: str) -> str {
+    let parts: Vec<str> = []
+    for p in path.split("/") {
+        if p.is_empty() || p == "." { continue }
+        if p != ".." { parts.push(p.clone()); continue }
+        if !parts.is_empty() && parts[parts.len() - 1] != ".." { parts.truncate(parts.len() - 1) } else if !path.starts_with("/") { parts.push("..") }
+    }
+    "${if path.starts_with("/") { "/" } else { "" }}${std.text.join(parts, "/")}"
+}
+
+/// The folder that `path` is in, as the path says it.
+priv fn folder(path: str) -> str {
+    let cut = path.rfind("/") ?? { return "" }
+    if cut == 0 { "/" } else { path[..cut].clone() }
+}
+
+/// `path` as a file in `base` names it.
+priv fn beside(base: str, path: str) -> str {
+    if path.starts_with("/") { path.clone() } else if base.is_empty() { path.clone() } else { std.path.join(base, path) }
+}

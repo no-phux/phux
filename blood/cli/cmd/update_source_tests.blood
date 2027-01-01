@@ -1,0 +1,107 @@
+namespace phux.update
+
+priv fn probe(program: str) -> Probe { Probe { program: program.clone(), home: "/home/ada" } }
+
+priv fn native(i: Install) -> str { i.native() ?? "" }
+
+test "a release is known in each folder that the documents name" {
+    for path in ["/home/ada/.local/bin/phux", "/home/ada/bin/phux", "/usr/local/bin/phux", "/opt/phux/bin/phux"] {
+        let i = detect(probe(path))
+        assert i.source is .Direct && i.is_ours() && i.native() is .None && left_to_others(i) is .None
+    }
+}
+
+test "a folder behind a link is known, and the one beside it is not" {
+    provide { std.sys.Host } {
+    let dir = std.r#test.TempDir.new()?
+    defer std.r#test.TempDir.close_quiet(move dir)
+    let root = real(dir.path())
+    std.sys.Fs.make_dir_all("${root}/real/bin")?
+    std.sys.Fs.make_dir_all("${root}/real/other")?
+    std.sys.Fs.symlink("${root}/real", "${root}/link")?
+    let chosen = real("${root}/link/bin")
+    assert detect(Probe { program: "${real("${root}/real/bin")}/phux", chosen: chosen.clone() }).source is .Direct
+    assert detect(Probe { program: "${real("${root}/real/other")}/phux", chosen }).source is .Unknown
+    }
+}
+
+test "PHUX_INSTALL_DIR adds a folder" {
+    let p = probe("/srv/tools/phux")
+    assert detect(p).source is .Unknown
+    p.chosen = "/srv/tools/"
+    assert detect(p).source is .Direct
+}
+
+test "Homebrew is known by its cellar and its prefix" {
+    for path in ["/opt/homebrew/Cellar/phux/0.12.1/bin/phux", "/usr/local/Cellar/phux/0.12.1/bin/phux", "/home/linuxbrew/.linuxbrew/Cellar/phux/0.12.1/bin/phux"] {
+        let i = detect(probe(path))
+        assert i.source is .Homebrew && !i.is_ours() && native(i) == "brew upgrade no-phux/tap/phux"
+    }
+    let p = probe("/data/brew/bin/phux")
+    p.brew = "/data/brew"
+    assert detect(p).source is .Homebrew
+}
+
+test "cargo is known at home and elsewhere" {
+    let i = detect(probe("/home/ada/.cargo/bin/phux"))
+    assert i.source is .Cargo && native(i).contains("\"$$PWD/target/blood/web\"") && native(i).contains("cargo install --locked --path crates/phux")
+    let p = probe("/opt/cargo/bin/phux")
+    p.cargo = "/opt/cargo"
+    assert detect(p).source is .Cargo
+}
+
+test "mise is known by its folder and by the form of a path" {
+    let i = detect(probe("/home/ada/.local/share/mise/installs/github-no-phux-phux/0.86.0/phux"))
+    assert i.source is .Mise && native(i) == "mise upgrade github:no-phux/phux"
+    let p = probe("/srv/other/installs/github-no-phux-phux/1.2.3/phux")
+    assert detect(p).source is .Unknown
+    p.mise = "/srv/other"
+    assert detect(p).source is .Mise
+    let shaped = detect(probe("/data/tools/mise/installs/phux/2.0.0/phux"))
+    assert shaped.source is .Mise && native(shaped) == "mise upgrade phux"
+    assert detect(probe("/srv/strange/phux")).source is .Unknown
+}
+
+test "a Nix store is never written to" {
+    let p = probe("/nix/store/abc123-phux-0.12.1/bin/phux")
+    assert detect(p).source is .Nix && native(detect(p)).contains("nix profile upgrade phux")
+    p.nixos = true
+    assert native(detect(p)).contains("nixos-rebuild switch") && native(detect(p)).contains("nix flake update")
+    let moved = probe("/data/nix/store/abc-phux/bin/phux")
+    moved.store = "/data/nix/store"
+    assert detect(moved).source is .Nix
+    // It comes before all others.
+    let both = probe("/nix/store/abc-phux/Cellar/phux/bin/phux")
+    both.brew = "/nix"
+    assert detect(both).source is .Nix
+}
+
+test "what nobody knows is refused and not taken for a release" {
+    let i = detect(probe("/usr/bin/phux"))
+    assert i.source is .Unknown && i.native() is .None
+    let .Some(no) = left_to_others(i) else { assert false; return }
+    assert no.code == "update_source_unsupported" && no.exit == 2 && no.remedy.contains("PHUX_INSTALL_DIR to this directory")
+}
+
+test "a package names its manager" {
+    for (source, command) in [(Source.Apt, "sudo apt install --only-upgrade phux"), (Source.Dnf, "sudo dnf upgrade phux")] {
+        let p = probe("/usr/bin/phux")
+        p.system = .Some(source)
+        assert detect(p).source == source && native(detect(p)).contains(command)
+    }
+    let p = probe("/usr/bin/phux")
+    p.pacman = true
+    assert detect(p).source is .Pacman && native(detect(p)) == "sudo pacman -Syu"
+    // A person's own folder stays theirs.
+    p.program = "/home/ada/.local/bin/phux"
+    assert detect(p).source is .Direct
+}
+
+test "a checkout says that it is one" {
+    for path in ["/home/ada/src/phux/target/debug/phux", "/home/ada/src/phux/target/aarch64-apple-darwin/release/phux"] {
+        let i = detect(probe(path))
+        assert i.source is .Checkout && i.source.name() == "unknown"
+        let .Some(no) = left_to_others(i) else { assert false; return }
+        assert no.remedy.contains("just install-dev")
+    }
+}

@@ -1,0 +1,66 @@
+/// Runs a program to its end, with everything that it started itself.
+namespace plugin
+
+/// How long what a program left running may still say something.
+priv const LAST_WORDS: u64 = 500 * 1000000
+priv const PAUSE: u64 = 20 * 1000000
+
+/// The most that is kept of what it says. One that says more is ended.
+@derive(Copy)
+pub struct Room {
+    pub out: u64,
+    pub err: u64,
+    /// The program may ask the person at the terminal. Then only it is ended, and not what it started.
+    pub may_ask: bool = false,
+}
+
+@derive(Copy)
+pub enum Ending { Ended(Option<u8>), TooSlow, TooMuch { errors: bool } }
+
+pub struct Ran { pub how: Ending, pub out: str, pub err: str, pub ms: u64 }
+
+/// `within` is in nanoseconds, 0 for without end.
+pub fn run_to_end(move cmd: std.sys.Command, within: u64, room: Room) -> Ran needs { std.sys.Process, std.sys.Clock } fails { std.sys.IoError } {
+    let started = std.sys.Clock.now()
+    let how = std.sys.SpawnOptions { stdin: .Null, stdout: .Capture, stderr: .Capture, own_group: !room.may_ask, reset_sigpipe: true }
+    let child = std.sys.spawn_io(cmd, how)?
+    let (out, err, open) = (std.bytes.Bytes.new(), std.bytes.Bytes.new(), Open {})
+    let ended: Option<(std.sys.Exit, u64)> = .None
+    let result: Option<Ending> = .None
+    while result is .None {
+        let is_over = hear(mut child, mut open, mut out, mut err)
+        let now = std.sys.Clock.now()
+        if ended is .None && (try child.try_wait()) is .Ok(.Some(exit)) { ended = .Some((exit, now)) }
+        if out.len() > room.out { result = .Some(.TooMuch { errors: false }) } else if err.len() > room.err { result = .Some(.TooMuch { errors: true }) } else if ended is .Some((exit, at)) && (is_over || now > at + LAST_WORDS) {
+            result = .Some(.Ended(if exit is .Code { code } { .Some(code) } else { .None }))
+        } else if within > 0 && ended is .None && now > started + within { result = .Some(.TooSlow) } else if is_over { let _ = child.wait_within(PAUSE) ?? .None }
+    }
+    child.abort()
+    Ran { how: result ?? .TooSlow, out: std.text.from_utf8_lossy(out), err: std.text.from_utf8_lossy(err), ms: (std.sys.Clock.now() - started) / 1000000 }
+}
+
+/// Where it may still say something.
+@derive(Copy)
+priv struct Open { out: bool = true, err: bool = true }
+
+/// Reads what is there, and waits a moment for it where nothing is closed yet: a closed end never makes anybody wait.
+/// Says whether both are.
+priv fn hear(mut child: std.sys.IoChild, mut open: Open, mut out: std.bytes.Bytes, mut err: std.bytes.Bytes) -> bool {
+    if open.out { open.out = !is_closed(try child.read_stdout_within(mut out, PAUSE)) }
+    if open.err { open.err = !is_closed(try child.read_stderr_within(mut err, if open.out { 0 } else { PAUSE })) }
+    !open.out && !open.err
+}
+
+priv fn is_closed(got: Result<u64, std.sys.IoError>) -> bool { match got { .Ok(n) => n == 0, .Err(e) => !(e.kind is .TimedOut) && !(e.kind is .WouldBlock) } }
+
+/// How it ended, as a Rust program says it.
+pub fn Ending.text(e: Ending) -> str {
+    match e { .Ended(.Some(code)) => "exit status: ${code}", .Ended(.None) => "ended by a signal", .TooSlow => "too slow", .TooMuch { .. } => "said too much" }
+}
+
+/// What a program started from here gets, with these in place of what was there.
+pub fn env_with(more: [(str, str)]) -> Vec<str> needs { std.sys.Env } {
+    let out = ["${k}=${v}" for (k, v) in std.sys.Env.vars() if !more.any({ m => m.0 == k })]
+    for (k, v) in more { out.push("${k}=${v}") }
+    out
+}

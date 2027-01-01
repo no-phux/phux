@@ -10,12 +10,16 @@ use super::{Places, size, take};
 use crate::auth::list_credentials;
 use crate::workload::WorkloadRegistry;
 
-/// What is said of everything whose move is not built yet.
-///
-/// 2.0 can't be released while anything says this
-/// (`tools/src/policy/preview-upgrade.test.ts`): whoever builds a move
-/// replaces it by what becomes of the thing.
-pub const UNCHECKED: &str = "will move, not checked yet";
+/// The store of mail and claims is the same file in 2.0.
+const WORK: &str =
+    "2.0 goes on with the same mail and claims, and `phux mission import` brings the tasks";
+
+/// 2.0 reads the same files.
+const DEVICES: &str = "2.0 lets them in as before";
+
+const SCROLLBACK: &str = "stays where it is, and 2.0 does not show it";
+
+const AUTOSAVE: &str = "stays where it is: 2.0 keeps its sessions itself and does not read it";
 
 /// One of these.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -47,13 +51,28 @@ impl fmt::Display for Item {
 /// Whatever there is. Nothing is said of what there is none of.
 pub(super) fn look(places: &Places, private: &Path) -> Vec<Item> {
     [
-        ("work", "mail, claims and missions", work(places, private)),
-        ("devices", "paired devices and keys", devices(places)),
-        ("scrollback", "saved scrollback", scrollback(places)),
-        ("autosave", "the autosave file", autosave(places)),
+        (
+            "work",
+            "mail, claims and missions",
+            WORK,
+            work(places, private),
+        ),
+        (
+            "devices",
+            "paired devices and keys",
+            DEVICES,
+            devices(places),
+        ),
+        (
+            "scrollback",
+            "saved scrollback",
+            SCROLLBACK,
+            scrollback(places),
+        ),
+        ("autosave", "the autosave file", AUTOSAVE, autosave(places)),
     ]
     .into_iter()
-    .filter_map(|(what, name, found)| {
+    .filter_map(|(what, name, fate, found)| {
         let (found, fault) = match found {
             Ok(found) => (found?, None),
             // One line, whatever is in it.
@@ -62,7 +81,7 @@ pub(super) fn look(places: &Places, private: &Path) -> Vec<Item> {
         Some(Item {
             what,
             found,
-            fate: UNCHECKED,
+            fate,
             fault,
         })
     })

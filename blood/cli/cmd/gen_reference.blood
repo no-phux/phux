@@ -1,0 +1,23 @@
+/// `phux gen-reference-docs`.
+namespace phux.gen_reference
+
+/// Write the generated page about the command line
+///
+/// The other pages of `docs/reference` come from the configuration and are not written here yet.
+@derive(phux.Verb)
+@phux.Verb(name: "gen-reference-docs", heading: "Scripting", hidden: true, alone: true)
+pub struct GenReference {
+    /// The folder to write to.
+    @phux.Verb(flag: "--out", value: "DIR", default: "docs/reference")
+    pub out: str,
+}
+
+pub fn run(c: GenReference, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let path = "${c.out}/cli.md"
+    let page = phux.reference.page(phux.commands())
+    if (std.sys.Fs.read_text(path) ?? "") == page { out.line("unchanged ${path}"); return 0 }
+    std.sys.Fs.make_dir_all(c.out) ?? { fail phux.refused("cli_error", "cannot create ${c.out}", "", 1) }
+    std.sys.Fs.write_atomic(path, std.bytes.of_str(page)) ?? { fail phux.refused("cli_error", "cannot write ${path}", "", 1) }
+    out.line("wrote ${path}")
+    0
+}

@@ -1,0 +1,155 @@
+/// What a TARGET means for a command that takes sessions and tabs too.
+namespace phux.link
+
+@derive(Eq, Show, Copy)
+pub enum Thing { Session(wire.SessionKey), Tab(wire.TabKey), Block(wire.BlockKey) }
+
+/// A thing, and the session that it is in.
+pub struct Held { pub thing: Thing, pub view: wire.SessionView }
+
+pub fn Link.thing(mut l: Link, typed: str) -> Held needs { phux.Io } fails { phux.Refusal } {
+    let said = read(typed)?
+    if said is .Named(name) {
+        if l.session_called(name)? is .Some(line) { return Held { thing: .Session(line.session.key), view: l.session(line.session.key)? } }
+    }
+    if said is .Tab { session, tab } {
+        let line = l.known_session(session)?
+        let view = l.session(line.session.key)?
+        return Held { thing: .Tab(tab_called(view, tab)?), view }
+    }
+    match try l.block(typed) {
+        .Ok(found) => Held { thing: .Block(found.block.block), view: l.session(found.session)? },
+        .Err(no) => if no.cause == "not_one_block" { l.by_key(said)? ?? { fail no } } else { fail no },
+    }
+}
+
+/// A session or a tab whose key begins so.
+priv fn Link.by_key(mut l: Link, said: phux.words.Target) -> Option<Held> needs { phux.Io } fails { phux.Refusal } {
+    let .Key { start, .. } = said else { return .None }
+    let start = start.lower()
+    let host = l.host()?
+    for line in host.sessions {
+        if line.host != host.host { continue }
+        let view = l.session(line.session.key)?
+        if line.session.key.text().starts_with(start) { return .Some(Held { thing: .Session(line.session.key), view }) }
+        for t in view.tabs { if t.key.text().starts_with(start) { return .Some(Held { thing: .Tab(t.key), view }) } }
+    }
+    .None
+}
+
+priv fn tab_called(s: wire.SessionView, name: str) -> wire.TabKey fails { phux.Refusal } {
+    let found = [t.key for t in s.tabs if t.name == .Some(name.clone())]
+    if found.len() == 1 { return found[0] }
+    let (code, what): (str, str) = if found.is_empty() { ("no_such_target", "there is no tab") } else { ("ambiguous_target", "there are several tabs") }
+    fail phux.refused(code, "${what} in ${s.session.name} called ${phux.quoted(name)}", "", 2)
+}
+
+pub fn Thing.close(t: Thing) -> wire.Op {
+    .Close(wire.OpClose { target: target_of(t), undo_for_ms: 0, only_if_empty: false, force: true })
+}
+
+/// Closes it only if nothing in it runs.
+pub fn Thing.close_if_empty(t: Thing) -> wire.Op {
+    .Close(wire.OpClose { target: target_of(t), undo_for_ms: 0, only_if_empty: true, force: false })
+}
+
+priv fn target_of(t: Thing) -> wire.CloseTarget { match t { .Session(k) => .Session(k), .Tab(k) => .Tab(k), .Block(k) => .Block(k) } }
+
+/// What a close takes away.
+pub fn closed(t: wire.CloseTarget) -> Thing { match t { .Session(k) => .Session(k), .Tab(k) => .Tab(k), .Block(k) => .Block(k) } }
+
+/// `session ` or `tab ` before a key, which says by itself not what it is of.
+pub fn Held.kind(h: Held, target: str) -> str {
+    if !target.starts_with("^") { return "" }
+    match h.thing { .Session(_) => "session ", .Tab(_) => "tab ", .Block(_) => "" }
+}
+
+/// The blocks of a session in the order of their keys, which never changes.
+pub fn by_key(s: wire.SessionView) -> Vec<wire.BlockView> {
+    let all = s.blocks.clone()
+    all.sort_by_key({ b => b.block.key })
+    all
+}
+
+/// The blocks that end with it: its own and those bound to them. One that is only borrowed stays, unless it is the
+/// one that was named.
+pub fn Held.ends(h: Held) -> Vec<wire.BlockView> {
+    let s = h.view
+    let own: Vec<wire.BlockKey> = match h.thing {
+        .Session(_) => [b.block.key for b in s.blocks],
+        .Tab(k) => blocks_of(s, k),
+        .Block(k) => [k],
+    }
+    let ends: Vec<wire.BlockView> = []
+    for b in by_key(s) {
+        if !is_bound_to(s, b, own) { continue }
+        let elsewhere = b.block.borrowed || b.block.home is .Unmatched(_)
+        if !elsewhere || h.thing == Thing.Block(b.block.key) { ends.push(b.clone()) }
+    }
+    ends
+}
+
+pub fn blocks_of(s: wire.SessionView, tab: wire.TabKey) -> Vec<wire.BlockKey> {
+    let out: Vec<wire.BlockKey> = []
+    for t in s.tabs { if t.key == tab { for stack in stacks(t.layout) { out.append_cloned(stack.blocks) } } }
+    out
+}
+
+/// The tab that a block is in.
+pub fn tab_with(s: wire.SessionView, block: wire.BlockKey) -> Option<wire.TabKey> {
+    for t in s.tabs { if blocks_of(s, t.key).contains(block) { return .Some(t.key) } }
+    .None
+}
+
+priv fn is_bound_to(s: wire.SessionView, b: wire.BlockView, own: Vec<wire.BlockKey>) -> bool {
+    let at = b.block.key
+    for _ in 0..16 {
+        if own.contains(at) { return true }
+        let next: Option<wire.BlockKey> = .None
+        for o in s.blocks { if o.block.key == at { next = o.block.bound_to } }
+        let .Some(parent) = next else { return false }
+        at = parent
+    }
+    false
+}
+
+/// Changes something in `s`. The server speaks of blocks by their keys, and a person knows their numbers.
+pub fn Link.done(mut l: Link, move op: wire.Op, s: wire.SessionView) needs { phux.Io } fails { phux.Refusal } {
+    match try l.change(op, []) {
+        .Ok(_) => {},
+        .Err(no) => fail l.numbered(no, s),
+    }
+}
+
+pub fn Link.numbered(l: Link, no: phux.Refusal, s: wire.SessionView) -> phux.Refusal {
+    let out = no.clone()
+    for b in s.blocks { out.message = out.message.replace("block ${b.block.key.text()}", l.address(b.block.alias).text()) }
+    out
+}
+
+/// The name that a change gets from `--idempotency-key`.
+pub fn keyed(typed: Option<str>) -> Option<wire.OperationId> fails { phux.Refusal } {
+    let .Some(text) = typed else { return .None }
+    let is_hex = text.len() == 32 && text.skip_bytes(0, { b => b >= '0' && b <= '9' || b >= 'a' && b <= 'f' || b >= 'A' && b <= 'F' }) == 32
+    if !is_hex || text.skip_bytes(0, { b => b == '0' }) == 32 {
+        fail phux.refused("invalid_idempotency_key", "an idempotency key is 32 hex digits (16 bytes), not all zero",
+            "generate one with `openssl rand -hex 16`, and use it again only for the same request", 2)
+    }
+    .Some(wire.OperationId { hi: std.num.parse_u64_radix(text[..16], 16) ?? 0, lo: std.num.parse_u64_radix(text[16..], 16) ?? 0 })
+}
+
+/// The blocks that a target stands for: all in a session or a tab, every one with a tag, or the one that is named.
+pub fn Link.meant(mut l: Link, target: str) -> Vec<Found> needs { phux.Io } fails { phux.Refusal } {
+    if read(target)? is .Tag(_) { return l.blocks(target)? }
+    let held = l.thing(target)?
+    let all = match held.thing {
+        .Session(_) => [b.clone() for b in held.view.blocks],
+        .Tab(tab) => {
+            let of = blocks_of(held.view, tab)
+            [b.clone() for b in held.view.blocks if of.contains(b.block.key)]
+        },
+        .Block(_) => return [l.block(target)?],
+    }
+    if all.is_empty() { fail phux.refused("no_such_target", "there is nothing in `${target}`", "", 1) }
+    [l.found(held.view, b) for b in all]
+}

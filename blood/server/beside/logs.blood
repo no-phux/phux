@@ -1,0 +1,36 @@
+/// The files of plugins' programs in the server's own folder: `plugin-startup/<plugin>/<startup>.log` with the three
+/// before it, and the numbers of those that run.
+namespace phuxd
+
+priv const MOST_LOG: u64 = 1024 * 1024
+priv const OLD_LOGS: u64 = 3
+
+pub fn startup_dir(store: str) -> str { "$store/plugin-startup" }
+pub fn Lasting.dir(l: Lasting, store: str) -> str { "${startup_dir(store)}/${l.owner.id}" }
+pub fn Lasting.log(l: Lasting, store: str) -> str { "${l.dir(store)}/${l.id}.log" }
+
+/// What is written there comes at the end, also after it was made short.
+pub fn open_log(path: str) -> std.os.Fd needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(path, .Append)?
+    std.sys.set_file_mode(fd, 0o600) ?? {}
+    fd
+}
+
+/// Puts a long log away and goes on with an empty one, which the program still has open. Of one that grew past all
+/// measure only the end is kept. Says whether it was long.
+pub fn rotate(path: str) -> bool needs { std.sys.Fs } {
+    let fd = std.sys.Fs.open(path, .ReadWrite) ?? { return false }
+    defer std.sys.Fs.close_quiet(move fd)
+    let size = (std.sys.Fs.stat_fd(fd) ?? { return false }).len
+    if size < MOST_LOG { return false }
+    let end = std.bytes.Bytes.new()
+    while end.len() < MOST_LOG {
+        let n = std.sys.Fs.read_at(fd, size - MOST_LOG + end.len(), MOST_LOG - end.len(), mut end) ?? { break }
+        if n == 0 { break }
+    }
+    for i in 1..OLD_LOGS { let n = OLD_LOGS - i; std.sys.Fs.rename("$path.$n", "$path.${n + 1}") ?? {} }
+    std.sys.Fs.write("$path.1", std.bytes.Bytes.into_vec(move end)) ?? {}
+    plugin.with_mode("$path.1", 0o600)
+    std.sys.Fs.truncate(fd, 0) ?? {}
+    true
+}

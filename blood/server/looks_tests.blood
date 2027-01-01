@@ -6,10 +6,10 @@ priv fn asks(mut h: Host, i: u64, method: str, args: str) -> str {
     h.clients[i].out = Out.new()
     let args = wire.Opaque { format: JSON, bytes: std.bytes.of_str(args) }
     h.ask(h.clients[i].id, .BlockRead(client.BlockRead { request_id: 1, to: .Host, method: method.clone(), args }))
-    answer_of(mut h, i)
+    look_answer(mut h, i)
 }
 
-priv fn answer_of(mut h: Host, i: u64) -> str {
+priv fn look_answer(mut h: Host, i: u64) -> str {
     let all = std.bytes.Bytes.new()
     h.clients[i].out.take(mut all)
     while !all.is_empty() {
@@ -32,10 +32,10 @@ test "so many look at once, and the next hears that" {
         // Nobody waits longer, and the thread that hangs is not free for it.
         h.now += 6_000_000_000
         h.step()
-        assert answer_of(mut h, i).contains("listing timed out")
+        assert look_answer(mut h, i).contains("listing timed out")
         assert asks(mut h, i, "host.folder", "{\"path\":\"\"}").contains("in flight")
         h.found(number, .Ok(machine.Said { format: "host.reply/1", bytes: [] }))
-        assert answer_of(mut h, i) == "" && asks(mut h, i, "host.folder", "{\"path\":\"\"}") == ""
+        assert look_answer(mut h, i) == "" && asks(mut h, i, "host.folder", "{\"path\":\"\"}") == ""
     }
 }
 
@@ -84,12 +84,12 @@ test "who waits for a checkout hears when it is not as it was" {
         assert h.lookups.asked.len() == 2
         let numbers = [one.0 for one in std.mem.take(mut h.lookups.asked)]
         h.found(numbers[0], .Ok(machine.said_stamp("new")))
-        assert answer_of(mut h, i) == "{\"kind\":\"stamp\",\"stamp\":\"new\"}" && h.lookups.asked.len() == 1
+        assert look_answer(mut h, i) == "{\"kind\":\"stamp\",\"stamp\":\"new\"}" && h.lookups.asked.len() == 1
         h.now += 100_000_000
         h.found(numbers[1], .Ok(machine.said_stamp("new")))
         h.now += 1_900_000_000
         h.step()
-        assert answer_of(mut h, i) == "" && h.lookups.asked.len() == 1
+        assert look_answer(mut h, i) == "" && h.lookups.asked.len() == 1
         h.now += 200_000_000
         h.step()
         assert h.lookups.asked.len() == 2
@@ -123,7 +123,7 @@ test "only who may do everything hears what macOS allows, and how that was when 
 priv fn writes(mut h: Host, i: u64, method: str, args: wire.Opaque, operation: u64) -> str {
     h.clients[i].out = Out.new()
     h.ask(h.clients[i].id, .BlockCall(client.BlockCall { request_id: 1, to: .Host, method: method.clone(), args: args.clone(), operation: wire.OperationId { hi: 77, lo: operation } }))
-    answer_of(mut h, i)
+    look_answer(mut h, i)
 }
 
 test "a file comes from who may type on the computer, and under the name of who sends it" {

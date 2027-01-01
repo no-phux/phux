@@ -102,6 +102,17 @@ runs:
         authToken: ${{ inputs.cachix-auth-token }}
         pushFilter: '(-source$|nixpkgs\.tar\.gz$)'
 
+    # One connection that timed out ended run 53092406699: Nix then leaves that
+    # server alone for 60 seconds, and fails at all it wants from it meanwhile.
+    - name: fetch the devshell
+      shell: bash
+      run: |
+        for pause in 65 65 0; do
+          if nix develop -c true; then exit 0; fi
+          sleep "$pause"
+        done
+        exit 1
+
     # The mbx action runs outside `nix develop`: it finds mbx on PATH and keys
     # the cache on `rustc -vV`, so hand it the devshell's pinned binaries (the
     # mise.toml mbx release, the rust-toolchain.toml compiler) rather than let

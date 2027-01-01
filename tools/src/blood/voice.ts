@@ -14,6 +14,7 @@ import { join } from "node:path";
 import { step, sha256 } from "../dev/blood.ts";
 import { output } from "../dev/shell.ts";
 import { Failure } from "../lib/command.ts";
+import { download } from "../lib/download.ts";
 import { status } from "../lib/output.ts";
 import { ROOT } from "../lib/repo.ts";
 import { str, table } from "../lib/value.ts";
@@ -75,8 +76,10 @@ function source({ commit }: HexPin): string {
     ["git", "sparse-checkout", "set", "libs/hex_asr", "libs/hex_dsp", "libs/hex_host", "scripts"],
     directory,
   );
-  step(["git", "fetch", "-q", "--depth", "1", "--filter=blob:none", url, commit], directory);
-  step(["git", "checkout", "-q", commit], directory);
+  const within = { cwd: directory };
+  download(["git", "fetch", "-q", "--depth", "1", "--filter=blob:none", url, commit], within);
+  // This fetches the files themselves.
+  download(["git", "checkout", "-q", commit], within);
   return directory;
 }
 

@@ -39,12 +39,21 @@ pub fn until_within<T>(most: Duration, what: &str, mut look: impl FnMut() -> Opt
     }
 }
 
-/// Where cargo built one of the programs.
-pub fn built(name: &str) -> OsString {
+fn from_cargo(name: &str) -> OsString {
     let names = ["CARGO", "NEXTEST"].map(|by| format!("{by}_BIN_EXE_{name}"));
     let binary = names.iter().find_map(std::env::var_os);
-    let binary = binary.expect("cargo says where it built it");
-    let judged = (name == "phux").then(|| crate::runner::with_server(binary.as_ref()));
+    binary.expect("cargo says where it built it")
+}
+
+/// What a server runs as, for a test that puts another program in its place.
+pub fn serving() -> PathBuf {
+    crate::runner::serving(from_cargo("phux").as_ref())
+}
+
+/// Where cargo built one of the programs.
+pub fn built(name: &str) -> OsString {
+    let binary = from_cargo(name);
+    let judged = (name == "phux").then(|| crate::runner::judged(binary.as_ref()));
     judged.flatten().map_or(binary, Into::into)
 }
 
@@ -65,6 +74,8 @@ fn program_at(at: &OsStr, home: &Path) -> Command {
         .env("HOME", home)
         .env("PATH", "/usr/bin:/bin:/run/current-system/sw/bin")
         .env("SHELL", "/bin/sh")
+        // It listens where the test says and nowhere else.
+        .env("PHUX_NO_AUTO_LISTEN", "1")
         // Its way to a linked computer; a test writes it.
         .env("PHUX_SSH", home.join("ssh"))
         // A home inside the temporary directory is a sandbox, which the server

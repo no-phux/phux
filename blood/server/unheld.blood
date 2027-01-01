@@ -57,7 +57,7 @@ priv fn Host.goes_on_ending(mut h: Host, one: Unheld) -> Option<Unheld> needs { 
     if !is_there(one.proc) {
         // A creator that held it all the same says how it ended itself.
         if is_going { h.later(.Own(.RunEnded { block: one.block, run: one.run, outcome: .Unobserved, why: .None })) }
-        if is_going && one.does == .Ends { h.later(.Again(one.block)) }
+        if is_going && one.does == .Ends && h.starts_again { h.later(.Again(one.block)) }
         return .None
     }
     match one.does {
@@ -106,13 +106,15 @@ pub fn Host.settle_runs(mut h: Host, goes_on: [(wire.BlockKey, wire.RunId)]) nee
 
 /// This server's own creator has it again.
 priv fn Host.resumes_own(mut h: Host, block: wire.BlockKey, run: wire.RunId) {
-    let generation = h.makers[0].generation ?? { return }
-    let proc: Option<wire.ProcIdentity> = .None
-    if h.m.stops.get_cloned((block, run)) is .Some(stop) { proc = stop.run.proc.clone() } else if h.m.blocks.get_cloned(block) is .Some(row) { if row.run is .Some(now) { proc = now.proc.clone() } }
-    h.later(.Own(.RunResumed { block, run, generation, proc }))
+    let (creator, had) = if h.m.stops.get_cloned((block, run)) is .Some(stop) { (stop.creator, stop.run) } else {
+        let row = h.m.blocks.get_cloned(block) ?? { return }
+        (row.made_by.creator, row.run ?? { return })
+    }
+    let generation = h.makers[h.maker_named(creator) ?? { return }].generation ?? { return }
+    h.later(.Own(.RunResumed { block, run, generation, proc: had.proc }))
 }
 
 priv fn Host.ended_before(mut h: Host, block: wire.BlockKey, run: wire.RunId) {
     h.later(.Own(.RunEnded { block, run, outcome: .Unobserved, why: .None }))
-    h.later(.Again(block))
+    if h.starts_again { h.later(.Again(block)) }
 }

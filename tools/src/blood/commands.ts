@@ -35,7 +35,7 @@ import { sizeCheck } from "./size.ts";
 import { packedCheck } from "./packed.ts";
 import { allCheck, upgradesCheck } from "./upgrades.ts";
 import { check } from "./run.ts";
-import { judge } from "./judge.ts";
+import { judge, judgeCli } from "./judge.ts";
 import { store } from "./store.ts";
 import { wire } from "./wire.ts";
 
@@ -75,7 +75,7 @@ export const commands: Record<string, Command> = {
     summary: "Lint phux's own Blood; any finding fails, advice too",
     usage: "[--written] [FILE...]",
     help:
-      "Without FILE all of blood/{client,desktop,dev,engine,model,store,wire}. Findings from before this gate\n" +
+      "Without FILE all of blood/{client,config,desktop,dev,engine,model,store,wire}. Findings from before this gate\n" +
       "stand in blood/lint-known.json, which it lowers and never raises. --written is for the hook of an\n" +
       "agent: one FILE, or the hook's JSON on stdin. It is silent unless there are findings, exit 2.",
     async run(args) {
@@ -96,7 +96,7 @@ export const commands: Record<string, Command> = {
   "blood-store": {
     summary: "Build and test the server's store in Blood (blood/store)",
     usage: "build store.main -o FILE | check | test . | prove",
-    help: "First it fetches SQLite as .config/sqlite.json pins it. `prove` holds the store against the Rust one: each opens what the other wrote, whole, damaged, and after a kill. Everything else goes to the compiler, whose paths are relative to blood/store.",
+    help: "First it fetches SQLite and Lua as .config/sqlite.json and .config/lua.json pin them. `prove` holds the store against the Rust one: each opens what the other wrote, whole, damaged, and after a kill. Everything else goes to the compiler, whose paths are relative to blood/store.",
     run: (args) => store(args),
   },
   "desk-patches": {
@@ -230,7 +230,7 @@ export const commands: Record<string, Command> = {
   "blood-compiler": {
     summary: "Take the Blood compiler that an earlier run kept (CI).",
     usage: "NAME FILE [--trial]",
-    help: "NAME is the artifact, and FILE gets the tar in it. It comes from this run, from a green package run whose commit is on origin/main, or from a push to main in which the jobs that try the compiler were green. With --trial it may be of any run of this repository: never where something is published, or kept for that. Output `run` is empty when there is none.",
+    help: "NAME is the artifact, and FILE gets the tar in it. It comes from this run, from a green package run whose commit is on origin/main or origin/BLOOD, or from a push to one of them in which the jobs that try the compiler were green. With --trial it may be of any run of this repository: never where something is published, or kept for that. Output `run` is empty when there is none.",
     run([name, file, trial]) {
       return takeCompiler(required(name, "NAME"), required(file, "FILE"), trial === "--trial");
     },
@@ -363,7 +363,7 @@ export const commands: Record<string, Command> = {
   "server-judge": {
     summary: "Run phux's end-to-end tests against another server program",
     usage: "--server PROGRAM [--listed | FILTER]",
-    help: "The program is started wherever a test would start `phux server`, with its arguments and environment (crates/phux/tests/common/runner.rs). Every test in tools/src/blood/server-judge.toml and server-judge-agents.toml has to pass. One that passes and is not listed there is named, unless it also passes with a server that does nothing. --listed runs only the listed ones, FILTER (a nextest filterset) only what it selects.",
+    help: "The program is started wherever a test would start `phux server`, with its arguments and environment (crates/phux/tests/common/runner.rs). Every test in tools/src/blood/server-judge.toml, server-judge-agents.toml and server-judge-plugins.toml has to pass. One that passes and is not listed there is named, unless it also passes with a server that does nothing. --listed runs only the listed ones, FILTER (a nextest filterset) only what it selects.",
     run(args) {
       const { values, positionals } = parseArgs({
         args,
@@ -375,6 +375,21 @@ export const commands: Record<string, Command> = {
         throw new UsageError("name either --listed or one FILTER");
       const server = resolve(required(values.server, "--server"));
       return judge(server, values.listed ? "listed" : (filter ?? "all()"));
+    },
+  },
+  "cli-judge": {
+    summary: "Run phux's end-to-end tests with another command line",
+    usage: "--cli PROGRAM [FILTER]",
+    help: "The program is run wherever a test runs `phux`, and the Rust server wherever that starts one (crates/phux/tests/common/runner.rs). What tools/src/blood/cli-judge.toml names under `rust` goes to the Rust command line. Every test has to pass but those that it names under `fails`, each with its cause; one of those that passes is named. FILTER is a nextest filterset. With `--cli false` the tests that pass are those that need no command line.",
+    run(args) {
+      const { values, positionals } = parseArgs({
+        args,
+        allowPositionals: true,
+        options: { cli: { type: "string" } },
+      });
+      const [filter = "all()", more] = positionals;
+      if (more !== undefined) throw new UsageError("name one FILTER");
+      return judgeCli(resolve(required(values.cli, "--cli")), filter);
     },
   },
 };

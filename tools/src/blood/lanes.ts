@@ -28,11 +28,14 @@ const ENGINE = [
 const CALLS = ["crates/phux-vt/**", "Cargo.lock", "rust-toolchain.toml", ".cargo/**"];
 const CLIENT = [
   ".github/workflows/blood-client.yml",
-  "blood/{client,web,dev,edge,model,server,state,store,terminal,wire,words}/**",
+  "blood/{agents,cli,client,config,web,dev,edge,lua,machine,model,plugin,server,shipped,state,store,terminal,wire,words}/**",
   "blood/workspace.blood",
-  ".config/sqlite.json",
+  ".config/{lua,sqlite}.json",
   "crates/phux-wire-fixtures/tests/v2/*.txt",
-  "docs/spec/wire-schema-2.json",
+  "crates/phux-agent-rules/{rules,src/fixtures}/**",
+  "docs/spec/{wire-schema-2,config.schema}.json",
+  "docs/reference/config.md",
+  "crates/phux-config/src/default/**",
   "tools/src/blood/**",
   "tools/src/dev/blood-client.ts",
   "just/{blood,test}.just",

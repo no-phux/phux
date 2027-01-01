@@ -16,13 +16,13 @@ pub struct Asked {
     pub resume: Option<i32> = .None,
     /// What the edge gets: where it listens, and to whom it connects.
     pub outside: Vec<str> = [],
-    /// What was asked for that this server does not do yet, and goes on without.
-    pub without: Vec<str> = [],
+    /// The session that it begins with, unless it is to begin with none.
+    pub first: Option<First> = .Some(First {}),
 }
 
-/// What the edge at `program` is started with. The computers that are linked are always reached, so it is not told.
-pub fn Asked.edge_args(asked: Asked, program: str, socket: str) -> Vec<str> {
-    let out: Vec<str> = [program.clone(), "--socket", socket.clone()]
+/// What the edge at `program` is started with. `phux` keeps the mail of the computers that joined this one. The computers that are linked are always reached, so it is not told.
+pub fn Asked.edge_args(asked: Asked, program: str, socket: str, phux: str) -> Vec<str> {
+    let out: Vec<str> = [program.clone(), "--socket", socket.clone(), "--phux", phux.clone()]
     for one in asked.outside { if one != "--hub" { out.push(one.clone()) } }
     if asked.resume is .Some(_) { out.push("--resume") }
     out
@@ -48,6 +48,7 @@ priv fn one_of(names: [str], name: str) -> bool {
 /// `a` is without the name of the program.
 pub fn Asked.of(a: [str]) -> Asked fails { Refused } {
     let asked = Asked {}
+    let (first, no_seed) = (First {}, false)
     let i: u64 = 0
     while i < a.len() {
         let whole = a[i].clone()
@@ -58,6 +59,7 @@ pub fn Asked.of(a: [str]) -> Asked fails { Refused } {
         if one_of(FLAGS, whole) {
             if one_of(NEEDED, name) { asked.outside.push(name.clone()) }
             if name == "--daemonize" { asked.daemonize = true }
+            if name == "--no-seed" { no_seed = true }
             continue
         }
         if !one_of(VALUES, name) { fail usage("unexpected argument ${whole}") }
@@ -72,8 +74,12 @@ pub fn Asked.of(a: [str]) -> Asked fails { Refused } {
         else if name == "--exit-after-idle" { asked.alone_ns = .Some(duration_ns(value)?) }
         else if name == "--resume" { asked.resume = .Some(std.num.parse_i32(value) ?? { fail usage("--resume takes the number of an open file") }) }
         else if name == "--autosave" { asked.autosave = true }
-        else if name == "--session" || name == "--seed-command" { asked.without.push("${name} ${value}") }
+        else if name == "--session" { first.session = value }
+        else if name == "--seed-command" { first.command = .Some(value) }
+        else if name == "--seed-cwd" { first.cwd = .Some(value) }
     }
+    if no_seed && first.command is .Some(_) { fail usage("--no-seed and --seed-command can not go together") }
+    asked.first = if no_seed { .None } else { .Some(first) }
     asked
 }
 

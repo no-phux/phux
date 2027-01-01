@@ -3,7 +3,7 @@
 namespace phuxd
 
 /// Of macOS, which has no /proc.
-pub extern service Bsd {
+pub shareable extern service Bsd {
     @target(os: "macos")
     fn proc_pidinfo(pid: i32, what: i32, about: u64, @ptr mut out: [u8], size: i32) -> i32 = "proc_pidinfo"
     @target(os: "macos")
@@ -29,6 +29,26 @@ priv fn proc_of(pid: i32) -> Option<Proc> needs { std.sys.Fs, Bsd } {
     let all = text[(text.rfind(")") ?? { return .None }) + 1..].trim().split(" ")
     if all.len() < 20 { return .None }
     try { Proc { up: std.num.parse_i32(all[1])?, group: std.num.parse_i32(all[2])?, session: std.num.parse_i32(all[3])?, started: std.num.parse_u64(all[19])? } }
+}
+
+/// The terminal that a process has, as the path of its device.
+pub fn tty_of(pid: i32) -> Option<str> needs { std.sys.Fs, Bsd } {
+    if std.os.target() is .MacOs { return mac_tty(pid) }
+    let text = std.sys.Fs.read_text("/proc/$pid/stat") ?? { return .None }
+    let all = text[(text.rfind(")") ?? { return .None }) + 1..].trim().split(" ")
+    let device = std.num.parse_u64(if all.len() > 4 { all[4] } else { "" }) ?? { return .None }
+    // Linux has the terminals of programs under eight numbers, with 256 of them each at first and all under one now.
+    let (major, minor) = (device >> 8 & 0xfff, device & 0xff | device >> 12 & 0xfff00)
+    if major >= 136 && major < 144 { .Some("/dev/pts/${(major - 136) * 256 + minor}") } else { .None }
+}
+
+priv fn mac_tty(pid: i32) -> Option<str> needs { Bsd } {
+    let long: [u8; 136] = [0; 136]
+    if Bsd.proc_pidinfo(pid, 3, 0, mut long, 136) != 136 { return .None }
+    let device = std.bytes.load_u32_le(long, 108)
+    if device == 0xffff_ffff { return .None }
+    let digits = "000${device & 0xff_ffff}"
+    .Some("/dev/ttys${digits[std.num.min(3, digits.len() - 3)..]}")
 }
 
 /// `proc_bsdshortinfo`, which it says of everybody's processes, and `proc_bsdinfo`, for the start, of one's own.
@@ -109,22 +129,38 @@ priv fn has_ended(pid: i32) -> bool needs { std.sys.Fs } {
 }
 
 /// A variable that a process was started with.
-priv fn var_of(pid: i32, name: str) -> Option<str> needs { std.sys.Fs, Bsd } {
+pub fn var_of(pid: i32, name: str) -> Option<str> needs { std.sys.Fs, Bsd } {
     let all = if std.os.target() is .MacOs { mac_vars(mac_says([1, 49, pid])?) } else { std.sys.Fs.read_text("/proc/$pid/environ") ?? { return .None } }
     for one in all.split("\0") { if one.starts_with("$name=") { return .Some(one[name.len() + 1..].clone()) } }
     .None
 }
 
-/// The variables in what macOS has of a process: how many arguments, the program, zeros, the arguments, and then these.
-priv fn mac_vars(all: [u8]) -> str {
-    if all.len() < 4 { return "" }
+/// Where the arguments begin and end in what macOS has of a process: how many there are, the program, zeros, the
+/// arguments, and then the variables.
+priv fn mac_args_at(all: [u8]) -> (u64, u64) {
+    if all.len() < 4 { return (all.len(), all.len()) }
     let (at, left): (u64, u64) = (4, std.bytes.load_u32_le(all, 0).to_u64())
     while at < all.len() && all[at] != 0 { at += 1 }
     while at < all.len() && all[at] == 0 { at += 1 }
+    let from = at
     while at < all.len() && left > 0 {
         if all[at] == 0 { left -= 1 }
         at += 1
     }
+    (from, at)
+}
+
+priv fn mac_args(all: [u8]) -> Vec<str> {
+    let (from, to) = mac_args_at(all)
+    let words: Vec<str> = []
+    for word in std.text.from_utf8_lossy(all[from..to]).split("\0") { words.push(word.clone()) }
+    // What is after the last one.
+    if !words.is_empty() && words[words.len() - 1].is_empty() { words.truncate(words.len() - 1) }
+    words
+}
+
+priv fn mac_vars(all: [u8]) -> str {
+    let (_, at) = mac_args_at(all)
     let end = at
     while end < all.len() && !(all[end] == 0 && (end == at || all[end - 1] == 0)) { end += 1 }
     std.text.from_utf8_lossy(all[at..end])
@@ -142,7 +178,8 @@ pub fn peer_of(pid: Option<i32>, socket: str, server: i32) -> Peer needs { std.s
         all.push(at)
         if !sessions.contains(one.session) {
             sessions.push(one.session)
-            if identity_of(one.session) is .Some(leader) { p.leaders.push(leader) }
+            // One that is there and can not be told from a later process with its number leaves it open who this is.
+            if identity_of(one.session) is .Some(leader) { p.leaders.push(leader) } else if proc_of(one.session) is .Some(_) { break }
         }
         at = one.up
     }
@@ -155,9 +192,160 @@ pub fn peer_of(pid: Option<i32>, socket: str, server: i32) -> Peer needs { std.s
     p
 }
 
+/// Whether it was started with both variables that the program of a block has. Who takes the number of the block away
+/// means to be in none, as an app that starts itself again does.
 priv fn is_marked(pid: i32, socket: str) -> bool needs { std.sys.Fs, Bsd } {
     var_of(pid, "PHUX_TERMINAL_SERVER") == Option.Some(socket.clone()) && var_of(pid, "PHUX_TERMINAL_ID") is .Some(_)
 }
 
+// ---- Who has a terminal ----
+
+/// So many processes of a terminal are looked at for one that runs in the background.
+priv const MOST_BELOW: u64 = 512
+/// How many ticks the system counts in a second, as it tells them to every program.
+priv const TICKS: u64 = 100
+
+/// When it began, which no later process of that number has in common with it.
+pub fn began_at(pid: i32) -> Option<u64> needs { std.sys.Fs, Bsd } {
+    let started = proc_of(pid)?.started
+    if started == 0 { .None } else { .Some(started) }
+}
+
+/// The words that it was started with.
+priv fn words_of_proc(pid: i32) -> Vec<str> needs { std.sys.Fs, Bsd } {
+    if std.os.target() is .MacOs { return mac_args(mac_says([1, 49, pid]) ?? { return [] }) }
+    let text = std.sys.Fs.read_text("/proc/$pid/cmdline") ?? { return [] }
+    let all: Vec<str> = []
+    for word in text.split("\0") { all.push(word.clone()) }
+    while !all.is_empty() && all[all.len() - 1].is_empty() { all.truncate(all.len() - 1) }
+    all
+}
+
+/// The process group that has the terminal of `child`.
+pub fn group_in_front(child: i32, pgid: i32) -> Option<agents.Group> needs { std.sys.Fs, Bsd } {
+    let argv = words_of_proc(pgid)
+    if argv.is_empty() { return .None }
+    let started = began_at(pgid)
+    let since: Option<u64> = .None
+    // macOS counts in microseconds since 1970.
+    if started is .Some(at) { since = .Some(if std.os.target() is .MacOs { at / 1_000_000 } else { booted_at()? + at / TICKS }) }
+    .Some(agents.Group { pgid, started, argv, since, background: has_background(child, pgid) })
+}
+
+/// In seconds since 1970.
+priv fn booted_at() -> Option<u64> needs { std.sys.Fs, Bsd } {
+    let text = std.sys.Fs.read_text("/proc/stat") ?? { return .None }
+    for line in text.split("\n") { if line.starts_with("btime ") { return .Some(std.num.parse_u64(line[6..].trim()) ?? { return .None }) } }
+    .None
+}
+
+priv fn has_background(child: i32, front: i32) -> bool needs { std.sys.Fs, Bsd } {
+    let (all, at): (Vec<i32>, u64) = (children_of(child), 0)
+    while at < all.len() && at < MOST_BELOW {
+        if proc_of(all[at]) is .Some(one) { if one.group != front { return true } }
+        all.append_cloned(children_of(all[at]))
+        at += 1
+    }
+    false
+}
+
+priv fn children_of(pid: i32) -> Vec<i32> needs { std.sys.Fs, Bsd } {
+    let text = std.sys.Fs.read_text("/proc/$pid/task/$pid/children") ?? { return [] }
+    let all: Vec<i32> = []
+    for word in text.split_whitespace() { all.push(std.num.parse_i32(word) ?? { continue }) }
+    all
+}
+
+// ---- Who a program is ----
+
+pub fn parent_of(pid: i32) -> Option<i32> needs { std.sys.Fs, Bsd } { .Some(proc_of(pid)?.up) }
+
+/// Who runs it, if it is one user in every way.
+pub fn uid_of(pid: i32) -> Option<u32> needs { std.sys.Fs, Bsd } {
+    if std.os.target() is .MacOs { return mac_uid(pid) }
+    let text = std.sys.Fs.read_text("/proc/$pid/status") ?? { return .None }
+    for line in text.split("\n") {
+        if !line.starts_with("Uid:") { continue }
+        let all = line[4..].split_whitespace()
+        if all.len() != 4 || all.any({ one => one != all[0] }) { return .None }
+        return .Some(std.num.parse_u32(all[0]) ?? { return .None })
+    }
+    .None
+}
+
+priv fn mac_uid(pid: i32) -> Option<u32> needs { Bsd } {
+    if !(std.os.target() is .MacOs) { return .None }
+    let short: [u8; 64] = [0; 64]
+    if Bsd.proc_pidinfo(pid, 13, 0, mut short, 64) < 64 { return .None }
+    // Its effective, real and saved user.
+    let uid = std.bytes.load_u32_le(short, 36)
+    if uid == std.bytes.load_u32_le(short, 44) && uid == std.bytes.load_u32_le(short, 52) { .Some(uid) } else { .None }
+}
+
+/// The folder that it is in. macOS is not asked yet.
+pub fn folder_in_use(pid: i32) -> Option<str> needs { std.sys.Fs } {
+    let at = std.sys.Fs.resolve("/proc/$pid/cwd") ?? { return .None }
+    if at.starts_with("/proc/") { .None } else { .Some(at) }
+}
+
+priv const SHELLS: [str; 12] = ["ash", "bash", "csh", "dash", "elvish", "fish", "ksh", "nu", "pwsh", "sh", "tcsh", "zsh"]
+
+/// Whether it is a shell, or can't be looked at.
+pub fn is_any_shell(pid: i32) -> bool needs { std.sys.Fs, Bsd } {
+    let argv = words_of_proc(pid)
+    if argv.is_empty() { return true }
+    let name = terminal.base_name(argv[0])
+    // A login shell has a sign in front.
+    if name.starts_with("-") { name = name[1..].clone() }
+    SHELLS.any { one => one == name }
+}
+
 /// Whether it makes blocks for this server, or was started by one that does.
 priv fn is_of_a_maker(pid: i32, socket: str) -> bool needs { std.sys.Fs, Bsd } { var_of(pid, "PHUX_CREATOR_SERVER") == Option.Some(socket.clone()) }
+
+// ---- When something began, as text ----
+
+/// When this process began, in the words of the server in Rust.
+pub fn start_of_process(pid: i32) -> Option<str> needs { std.sys.Fs, Bsd } {
+    let at = proc_of(pid)?.started
+    if at == 0 { return .None }
+    .Some(if std.os.target() is .MacOs { "${at / 1_000_000}.${at % 1_000_000}" } else { "$at" })
+}
+
+/// That as a number, to see what came first.
+pub fn ticks_of(text: str) -> Option<u64> {
+    let dot = text.find(".") ?? { return .Some(std.num.parse_u64(text) ?? { return .None }) }
+    let (seconds, rest) = (std.num.parse_u64(text[..dot]) ?? { return .None }, std.num.parse_u64(text[dot + 1..]) ?? { return .None })
+    .Some(seconds * 1_000_000 + rest)
+}
+
+/// This start of the system.
+pub fn boot_text() -> Option<str> needs { std.sys.Fs, Bsd } {
+    if !(std.os.target() is .MacOs) { return .Some((std.sys.Fs.read_text("/proc/sys/kernel/random/boot_id") ?? { return .None }).trim().clone()) }
+    let time = mac_says([1, 21])?
+    if time.len() != 16 { return .None }
+    .Some("${std.bytes.load_u64_le(time, 0)}.${std.bytes.load_u32_le(time, 8)}")
+}
+
+/// When each process of this group began, but for its leader.
+pub fn started_in_group(group: i32) -> Vec<u64> needs { std.sys.Fs, Bsd } {
+    let out: Vec<u64> = []
+    if std.os.target() is .MacOs {
+        // `kinfo_proc`, which begins with the time and has the number of the process further on.
+        let all = mac_says([1, 14, 2, group]) ?? { return out }
+        for i in 0..all.len() / KINFO {
+            if std.bytes.load_u32_le(all, i * KINFO + 40).to_i32() == group { continue }
+            out.push(std.bytes.load_u64_le(all, i * KINFO) * 1_000_000 + std.bytes.load_u32_le(all, i * KINFO + 8).to_u64())
+        }
+        return out
+    }
+    for one in std.sys.Fs.list("/proc") ?? [] {
+        let pid = std.num.parse_i32(one.name) ?? { continue }
+        if pid == group { continue }
+        let p = proc_of(pid) ?? { continue }
+        if p.group == group { out.push(p.started) }
+    }
+    out
+}
+
+priv const KINFO: u64 = 648

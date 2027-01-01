@@ -19,7 +19,8 @@ wait Throw It Away
 shot plugin-links.png
 click Show the Ticket
 gone Throw It Away
-type clear; cat ~/ticket.txt ~/parts/ticket.txt; echo end$((1+1))
+# Read before the screen is cleared: the sh of a Mac sometimes puts a line of its own above what a program prints.
+type t=$(cat ~/ticket.txt ~/parts/ticket.txt 2>/dev/null); clear; echo $t; echo end$((1+1))
 key enter
 wait end2
 wait EGG-12

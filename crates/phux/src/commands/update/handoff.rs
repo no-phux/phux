@@ -67,7 +67,9 @@ impl Handoff {
 }
 
 const LEFT_IN_TWO: &str = "what you made in phux 2.0 goes on in its own server; \
-                           `phux update` brings you back to it";
+                           `phux update` brings you back to it. While it has the usual ports, your other \
+                           devices reach it and not phux 1.x: to change that, `phux update`, then \
+                           `phux server stop`, which ends what runs in it, and go back again";
 
 pub(crate) const LEFT_IN_ONE: &str =
     "a phux 1.x server goes on with its own program, and everything in it too";

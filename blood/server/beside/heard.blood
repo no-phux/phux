@@ -1,0 +1,161 @@
+/// What hooks hear of this server, in the names and words that they have from 1.x. It is made from the changes that a
+/// client gets which follows everything, so nothing else has to think of hooks, and blocks of every kind give them.
+namespace phuxd
+
+pub struct Heard { pub name: str, pub facts: Vec<(str, str)> }
+
+pub fn Heard.fact(e: Heard, key: str) -> Option<str> { if e.facts.find({ f => f.0 == key }) is .Some(f) { .Some(f.1.clone()) } else { .None } }
+
+priv struct KnownBlock {
+    alias: u64,
+    session: wire.SessionKey,
+    /// Its run may still be going.
+    runs: bool,
+    /// The block that it is a part of, and not a tile of its own.
+    part_of: Option<wire.BlockKey>,
+    says: wire.Activity = .Unknown,
+    /// The kind and the name of the agent in it, in its creator's words.
+    kind: str = "",
+    agent: str = "",
+    /// What hooks heard last that it does, with all its parts.
+    does: wire.Activity = .Unknown,
+}
+
+@derive(Copy, Eq)
+priv struct Shown { session: Option<wire.SessionKey> = .None, block: Option<wire.BlockKey> = .None }
+
+/// What was so when something was heard last. A change only says what is now.
+pub struct Ears {
+    priv blocks: std.BTreeMap<wire.BlockKey, KnownBlock>,
+    priv sessions: std.BTreeMap<wire.SessionKey, str>,
+    priv clients: std.BTreeMap<u32, Shown>,
+    /// What was heard, until the loop takes it.
+    pub heard: Vec<Heard> = [],
+    /// Whether any hook wants to hear.
+    pub is_wanted: bool = false,
+}
+
+priv fn known_block(b: wire.Block) -> KnownBlock {
+    let runs = if b.run is .Some(run) { !(run.state is .Ended) && !(run.state is .Failed) } else { false }
+    KnownBlock { alias: b.alias.n.to_u64(), session: b.session, runs, part_of: if b.facts.placeable { .None } else { b.bound_to } }
+}
+
+/// What is there already is no news.
+pub fn Ears.new(m: state.Model) -> Ears {
+    let e = Ears { blocks: std.BTreeMap.new(), sessions: std.BTreeMap.new(), clients: std.BTreeMap.new() }
+    for key in m.blocks_where({ _ => true }) { if m.blocks.get_cloned(key) is .Some(b) { e.blocks.insert(key, known_block(b)) } }
+    m.sessions.for_each { key, s => e.sessions.insert(key, s.name.clone()) }
+    e
+}
+
+/// It listens only while a hook wants to hear. What was so before that is known, and no news.
+pub fn Ears.wanted(move e: Ears, is_wanted: bool, m: state.Model, live: edge.Live) -> Ears {
+    if e.is_wanted == is_wanted { return e }
+    if !is_wanted { return Ears.new(m) }
+    let all = Ears.new(m)
+    for change in live.so_far() { all.hear(.None, change) }
+    all.heard = []
+    all.is_wanted = true
+    all
+}
+
+priv fn Ears.say(mut e: Ears, name: str, move facts: Vec<(str, str)>) { e.heard.push(Heard { name: name.clone(), facts }) }
+
+pub fn Ears.hear_all(mut e: Ears, all: Vec<server.EventSent>) { for sent in all { if sent.event.change is .Known(change) { e.hear(sent.session, change) } } }
+
+pub fn Ears.hear(mut e: Ears, session: Option<wire.SessionKey>, change: wire.Change) {
+    match change {
+        .Session(s) => e.sessions.insert(s.key, s.name.clone()),
+        .SessionGone => if session is .Some(key) { e.session_gone(key) },
+        .Block(b) => e.block(b),
+        .BlockGone(gone) => e.block_gone(gone),
+        .Status(said) => e.status(said.block, said.status),
+        .Client(line) => e.client(line),
+        .ClientGone(gone) => { let was = e.clients.get_cloned(gone.client) ?? Shown {}; e.clients.remove(gone.client); e.detached(gone.client, was) },
+        _ => {},
+    }
+}
+
+priv fn Ears.exit(mut e: Ears, alias: u64, outcome: Option<wire.Open<wire.Outcome>>) {
+    let facts: Vec<(str, str)> = [("terminal-id", "$alias")]
+    if outcome is .Some(.Known(.Exited(how))) { facts.push(("exit-code", "${how.code}")) }
+    e.say("pane-exit", move facts)
+}
+
+priv fn Ears.block(mut e: Ears, b: wire.Block) {
+    let is = known_block(b)
+    let had = e.blocks.get_cloned(b.key) ?? {
+        let facts: Vec<(str, str)> = [("terminal-id", "${is.alias}")]
+        if e.sessions.get_cloned(b.session) is .Some(name) { facts.push(("session", name)) }
+        e.blocks.insert(b.key, is)
+        return e.say("after-new-pane", move facts)
+    }
+    let has_ended = had.runs && !is.runs
+    e.blocks.insert(b.key, KnownBlock { runs: is.runs, session: is.session, part_of: is.part_of, ..had })
+    if has_ended { e.exit(is.alias, if b.run is .Some(run) { run.outcome.clone() } else { .None }) }
+}
+
+priv fn Ears.block_gone(mut e: Ears, gone: wire.ChangeBlockGone) {
+    let why: Option<wire.LeftWhy> = if gone.left is .Some(left) { if left.why is .Known(w) { .Some(w.clone()) } else { .None } } else { .None }
+    let was = e.blocks.get_cloned(gone.block) ?? { return }
+    if why is .Some(.Moved(moved)) {
+        // It comes there as it was, and may have come already. The end of the session that it left is not its end.
+        if moved.to is .Some(to) { e.blocks.insert(gone.block, KnownBlock { session: to, ..was }) }
+        return
+    }
+    e.blocks.remove(gone.block)
+    if was.runs { e.exit(was.alias, if why is .Some(.Ended(ended)) { .Some(ended.outcome.clone()) } else { .None }) }
+}
+
+/// Nothing is said of the blocks that it still had.
+priv fn Ears.session_gone(mut e: Ears, session: wire.SessionKey) {
+    e.sessions.remove(session)
+    let theirs: Vec<(wire.BlockKey, KnownBlock)> = []
+    e.blocks.for_each { key, one => if one.session == session { theirs.push((key, one.clone())) } }
+    for (key, one) in theirs { e.blocks.remove(key); if one.runs { e.exit(one.alias, .None) } }
+}
+
+/// What a block does with all its parts. It waits when one of them does, and knows better what it does than they do.
+priv fn Ears.does(e: Ears, whole: wire.BlockKey) -> wire.Activity {
+    let does = (e.blocks.get_cloned(whole) ?? { return .Unknown }).says
+    e.blocks.for_each { _, one => if one.part_of == Option.Some(whole) && (one.says is .NeedsYou || does is .Unknown) { does = one.says } }
+    does
+}
+
+priv fn activity_word(a: wire.Activity) -> str { match a { .Unknown => "unknown", .Idle => "idle", .Working => "working", .NeedsYou => "blocked", .Done => "done" } }
+
+/// A block and its parts are told of as one: each says of the same agent what it does.
+priv fn Ears.status(mut e: Ears, block: wire.BlockKey, status: wire.Status) {
+    let .Known(says) = status.activity else { return }
+    let said = e.blocks.get_cloned(block) ?? { return }
+    let detail: std.json.Value = if status.detail is .Some(raw) { std.json.Value.parse(raw.text()) ?? .Null } else { .Null }
+    e.blocks.insert(block, KnownBlock { says, kind: plugin.word(detail, "agent_kind") ?? "", agent: plugin.word(detail, "agent") ?? "", ..said })
+    let whole = if said.part_of is .Some(key) && e.blocks.contains(key) { key } else { block }
+    let (now, had) = (e.does(whole), e.blocks.get_cloned(whole) ?? { return })
+    if had.does == now { return }
+    let facts: Vec<(str, str)> = [("terminal-id", "${had.alias}"), ("agent-kind", had.kind.clone())]
+    if had.agent != "" { facts.push(("agent-name", had.agent.clone())) }
+    if !(had.does is .Unknown) { facts.push(("from", activity_word(had.does))) }
+    facts.push(("to", activity_word(now)))
+    e.blocks.insert(whole, KnownBlock { does: now, ..had })
+    e.say("agent-state-changed", move facts)
+}
+
+/// One that shows no session is only connected, as a command is, and no hook hears of it.
+priv fn Ears.client(mut e: Ears, line: wire.ClientLine) {
+    let (id, is) = (line.client.id, Shown { session: line.session, block: if line.block is .Some(at) { .Some(at.block) } else { .None } })
+    let was = e.clients.get_cloned(id) ?? Shown {}
+    e.clients.insert(id, is)
+    if was.session != is.session {
+        e.detached(id, was)
+        if is.session is .Some(key) { if e.sessions.get_cloned(key) is .Some(name) { e.say("client-attached", [("client-id", "$id"), ("session", name)]) } }
+    }
+    if was.block != is.block { if is.block is .Some(key) { if e.blocks.get_cloned(key) is .Some(b) { e.say("focus-changed", [("terminal-id", "${b.alias}"), ("client-id", "$id")]) } } }
+}
+
+priv fn Ears.detached(mut e: Ears, client: u32, was: Shown) {
+    let session = was.session ?? { return }
+    let facts: Vec<(str, str)> = [("client-id", "$client")]
+    if e.sessions.get_cloned(session) is .Some(name) { facts.push(("session", name)) }
+    e.say("client-detached", move facts)
+}

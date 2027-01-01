@@ -1,0 +1,76 @@
+/// Which questions can be shown to somebody, and which answers fit them.
+namespace agents
+
+/// The most bytes of a question or an answer, as JSON.
+pub const MOST_ASK: u64 = 65536
+
+pub struct Bad { pub why: str }
+
+priv fn bad(why: str) -> Bad { Bad { why: why.clone() } }
+
+pub fn check(ask: wire.Ask) fails { Bad } {
+    let size = std.bytes.Bytes.new()
+    wire.put_part(ask, mut size)
+    if size.len() > MOST_ASK { fail bad("over $MOST_ASK bytes") }
+    if ask.title.trim().is_empty() { fail bad("asks nothing") }
+    let .Known(form) = ask.form else { return }
+    if form is .OpenLink && ask.open_in is .None { fail bad("names no page to open") }
+    check_form(form, false)?
+}
+
+priv fn check_form(form: wire.AskForm, inside: bool) fails { Bad } {
+    match form {
+        .Choice(c) => {
+            if has_twice([o.id.clone() for o in c.options]) { fail bad("offers a choice twice") }
+            if c.options.is_empty() && !c.custom { fail bad("offers no choice") }
+        },
+        .OpenLink => if inside { fail bad("opens a page among several questions") },
+        .Several(s) => {
+            if inside { fail bad("nests several questions") }
+            if s.items.is_empty() || has_twice([item.id.clone() for item in s.items]) { fail bad("asks an item twice, or none") }
+            for item in s.items { if item.form is .Known(f) { check_form(f, true)? } }
+        },
+        .Fields(f) => if (try std.json.Value.parse(f.schema)).is_err() { fail bad("has a schema that is not JSON") },
+        _ => {},
+    }
+}
+
+priv fn has_twice(names: Vec<str>) -> bool {
+    for i in 0..names.len() { for j in 0..i { if names[i] == names[j] { return true } } }
+    false
+}
+
+/// Why this answer is not passed on. Who may answer is not asked here.
+pub fn accepts(ask: wire.Ask, reply: wire.Open<wire.Reply>, now: wire.Stamp) fails { Bad } {
+    if is_over(ask, now) { fail bad("the question is no longer asked") }
+    if !ask.answerable { fail bad("it can't be answered here") }
+    let size = std.bytes.Bytes.new()
+    wire.put_part(reply, mut size)
+    if size.len() > MOST_ASK { fail bad("over $MOST_ASK bytes") }
+    if !fits(ask.form, reply) { fail bad("the answer does not fit the question") }
+}
+
+pub fn is_over(ask: wire.Ask, now: wire.Stamp) -> bool { if ask.until is .Some(until) { now.n > until.n } else { false } }
+
+/// Only its creator can judge an answer to a form that is not known here.
+priv fn fits(form: wire.Open<wire.AskForm>, reply: wire.Open<wire.Reply>) -> bool {
+    let .Known(form) = form else { return true }
+    let .Known(reply) = reply else { return false }
+    match (form, reply) {
+        (.Confirm, .Confirm(_)) | (.OpenLink, .Confirm(_)) | (.Text(_), .Text(_)) => true,
+        (.Choice(c), .Choice(r)) => {
+            let all_offered = r.chosen.all { id => c.options.any { o => o.id == id } }
+            let count = r.chosen.len() + (if r.custom is .Some(_) { 1 } else { 0 })
+            all_offered && !has_twice(r.chosen) && (c.custom || r.custom is .None) && count > 0 && (c.many || count == 1)
+        },
+        (.Several(s), .Several(replies)) => replies.len() == s.items.len() && s.items.all { item => fits_item(item, replies.get_cloned(item.id)) },
+        (.Fields(_), .Fields(raw)) => raw.text().trim().starts_with("{"),
+        _ => false,
+    }
+}
+
+priv fn fits_item(item: wire.AskItem, reply: Option<wire.Open<wire.Reply>>) -> bool {
+    let .Some(reply) = reply else { return false }
+    if reply is .Known(.Several(_)) { return false }
+    fits(item.form, reply)
+}

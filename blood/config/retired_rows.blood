@@ -1,0 +1,123 @@
+/// What a page said of each setting that only phux 1.x read. `phux config set` still takes them, and says that they do
+/// nothing: a file may be shared with a phux that reads them.
+namespace config
+
+priv struct Old { key: str, kind: Kind, default: str = "", optional: bool = false, applies: Applies = .NextSpawn, summary: str, detail: str }
+
+priv fn old_settings() -> Vec<Old> {
+    [
+        Old {
+            key: "defaults.event-journal-entries", kind: .Whole { low: 0, high: 1048576 }, default: "4096",
+            summary: "Recent events the server keeps for cursor replay",
+            detail: "The server stamps every event with one sequence and keeps the most recent ones (ADR-0123), so a watcher or waiter that reconnects with a cursor is replayed what it missed. A cursor older than the ring is told it missed events and re-reads state; nothing is lost silently. The oldest events go first when this or event-journal-bytes is reached. 1048576 is the accepted maximum; phux config check rejects more.",
+        },
+        Old {
+            key: "defaults.event-journal-bytes", kind: .Whole { low: 0, high: 67108864 }, default: "1048576",
+            summary: "Estimated bytes of recent events the server keeps",
+            detail: "The memory bound beside event-journal-entries: most events are tiny, but titles, working directories, and agent questions are not. The 1 MiB default holds thousands of ordinary events. 67108864 (64 MiB) is the accepted maximum; phux config check rejects more.",
+        },
+        Old {
+            key: "defaults.retain-on-exit", kind: .Switch, default: "false",
+            summary: "Keep every pane inspectable after its process exits",
+            detail: "A retained pane stays listed as exited, with its exit status, last screen, and history, until retain-on-exit-secs pass, retain-on-exit-max evicts it, or it is killed (ADR-0124). false retains only panes whose spawner asked; true retains every pane that does not say, seed panes included. The reference TUI marks a retained pane in the sidebar and window tabs, shows its last screen with an exited badge while focused, and refuses input to it.",
+        },
+        Old {
+            key: "defaults.retain-on-exit-secs", kind: .Whole { low: 0, high: 4294967295 }, default: "600",
+            summary: "Seconds a retained pane stays after its process exits",
+            detail: "What a spawn that asked for the server default, or one retained by retain-on-exit, gets. Capped by retain-on-exit-max-secs.",
+        },
+        Old {
+            key: "defaults.retain-on-exit-max-secs", kind: .Whole { low: 0, high: 4294967295 }, default: "86400",
+            summary: "The longest any pane is retained after its process exits",
+            detail: "A spawner may ask for any retention; the server caps it here.",
+        },
+        Old {
+            key: "defaults.retain-on-exit-max", kind: .Whole { low: 0, high: 4096 }, default: "256",
+            summary: "How many exited panes the server retains at once",
+            detail: "Retaining one more closes the oldest. Each retained pane holds its grid and history until it is purged, up to history-bytes each: about 2.5 GiB at the default 256 with the 10 MiB default history. It holds no PTY or descriptor. 0 retains none; 4096 is the accepted maximum; phux config check rejects more and the server clamps to it.",
+        },
+        Old {
+            key: "defaults.cwd-inheritance", kind: .Choice { of: ["inherit-focused", "home", "session-root", "last-cwd-per-window", "fixed"] }, default: "inherit-focused",
+            summary: "How a new pane picks its working directory",
+            detail: "Applies when a SPAWN_RESOURCE leaves cwd unset; an explicit cwd always wins. inherit-focused reads the focused pane's live PTY working directory (tmux behavior); home uses $$HOME. session-root and last-cwd-per-window are accepted but not yet resolved server-side. fixed always uses defaults.fixed-cwd, for new sessions too.",
+        },
+        Old {
+            key: "defaults.fixed-cwd", kind: .Text, optional: true,
+            summary: "Start directory for cwd-inheritance = fixed",
+            detail: "Read at server start; ~/ expands. Unset means $$HOME. Ignored unless defaults.cwd-inheritance is fixed.",
+        },
+        Old {
+            key: "defaults.window-size", kind: .Choice { of: ["smallest", "largest", "latest", "active", "manual"] }, default: "smallest",
+            summary: "Which view's size wins when views of one terminal disagree",
+            detail: "A Terminal is one PTY and one grid, so it renders one size; a view wanting another letterboxes rather than reflowing. smallest never crops (tmux's default); largest lets smaller views clamp; latest tracks the most recent resize; manual holds a size set only by phux resize.",
+        },
+        Old {
+            key: "sidebar.hosts", kind: .Switch, default: "true", applies: .NextAttach,
+            summary: "Show your other machines in the sidebar",
+            detail: "On (the default), the Sessions area is segmented by machine: the one this terminal is attached to, then this machine and every registered host (`phux host ls`), each with its sessions. Clicking a session on another machine re-attaches there. Off lists only the attached server's sessions.",
+        },
+        Old {
+            key: "sidebar.hosts-refresh-secs", kind: .Whole { low: 2, high: 4294967295 }, default: "10", applies: .NextAttach,
+            summary: "Seconds between refreshes of other machines' sessions",
+            detail: "How often the hosts provider re-lists every machine. Each run dials every registered host at once with a short deadline, so a host that is down costs one deadline, not a hang. The provider command itself is `sidebar.hosts-provider` (a list, edited in the file).",
+        },
+        Old {
+            key: "sidebar.view", kind: .Text, optional: true, applies: .LiveReload,
+            summary: "The view the sidebar is organized by",
+            detail: "A built-in (sessions, projects, machines, attention, flat) or a [sidebar.views.<name>] table of your own, which says what the list nests by, which machines and rows it shows, their order, what starts folded and how dense it draws. The desktop app reads changes live and remembers the view you pick from its palette over this one.",
+        },
+        Old {
+            key: "voice.transcriber", kind: .Command, optional: true,
+            summary: "Transcriber command behind TRANSCRIBE; unset refuses the request",
+            detail: "An argv the server runs on an uploaded clip. The token {path} is replaced by the clip's absolute path (appended as a final argument when no argument contains it); the command's stdout, trimmed, is the transcript. Unset means TRANSCRIBE is refused with a remedy.",
+        },
+        Old {
+            key: "voice.timeout-secs", kind: .Whole { low: 1, high: 3600 }, optional: true,
+            summary: "Seconds before the transcriber is killed; unset means 30",
+            detail: "The server waits this long for the transcriber before refusing the request and killing the process. Capped here at 3600 (one hour): the request is held open the whole time, and an hour is already far past any useful clip. 0 would refuse every request, so the editor floor is 1.",
+        },
+        Old {
+            key: "organize.jev", kind: .Switch, default: "false", applies: .NextAttach,
+            summary: "Let TypeSafe's Jev judge where panes belong (sends pane metadata)",
+            detail: "true sends each pane's name, title, directory, and repository to TypeSafe's Jev, with the key from TYPESAFE_API_KEY or jev-key-command; never screen contents. false decides by repository matching even when a key is set.",
+        },
+        Old {
+            key: "organize.jev-key-command", kind: .Command, optional: true, applies: .NextAttach,
+            summary: "Command that prints the TypeSafe API key for organize's Jev judge",
+            detail: "Run when organize.jev is true and TYPESAFE_API_KEY is unset; its trimmed stdout is the key. Unset means the environment only.",
+        },
+        Old {
+            key: "organize.offline", kind: .Switch, default: "false", applies: .NextAttach,
+            summary: "Organize by repository matching only; send nothing off the machine",
+            detail: "true never asks Jev, even with organize.jev: organize places panes by the repository their directory is in.",
+        },
+        Old {
+            key: "limits.metadata-value-bytes", kind: .Whole { low: 4096, high: 4294967295 }, default: "262144",
+            summary: "Largest L3 metadata value stored at one key",
+            detail: "A SET_METADATA write over this cap is silently refused — the frame has no reply, so the writer is not told; nothing is stored (ADR-0129). The one shared metadata store backs every consumer's convention — session names, tags, and any named layout projection alike — so the cap is global, not per key family. Floored at 4096 bytes: the built-in agent-session record write is checked against its own 4096-byte limit only after this cap, so a lower cap would silently break session-create, rename, and keep-empty metadata too.",
+        },
+        Old {
+            key: "labs.resync-logs", kind: .Switch, optional: true, applies: .LiveReload,
+            summary: "What a 1.x server logged of full output queues",
+            detail: "Does nothing since phux 2.0.",
+        },
+        Old {
+            key: "labs.block-model", kind: .Switch, optional: true, applies: .LiveReload,
+            summary: "What a 1.x server tried of the model of 2.0",
+            detail: "Does nothing since phux 2.0.",
+        },
+    ]
+}
+
+priv fn old_row(key: str) -> Option<SettingRow> {
+    for o in old_settings() {
+        if o.key != key { continue }
+        let section = key[..key.find(".") ?? key.len()].clone()
+        let default: std.json.Value = if o.default.is_empty() { .Null } else { std.json.Value.parse(o.default) ?? .Str { value: o.default.clone() } }
+        return .Some(SettingRow {
+            key: o.key.clone(), title: "${section[..1].upper()}${section[1..]}", kind: o.kind.clone(), is_optional: o.optional,
+            summary: o.summary.clone(), detail: o.detail.clone(), applies: o.applies, default,
+        })
+    }
+    .None
+}

@@ -96,3 +96,25 @@ test "a program that takes its time to end is lost until it has" {
         assert h.m.blocks.get_cloned(block).get()?.run.get()?.state == .Ended && h.unheld.is_empty()
     }
 }
+
+test "of what goes on after an upgrade nobody hears that it is down" {
+    provide { std.sys.Host, std.os.Libc, Bsd } {
+        let (h, at) = host_with_block()?
+        let first = h.m.blocks.get_cloned(at.block).get()?
+        let had = first.run.clone().get()?
+        let all: Vec<(wire.BlockKey, wire.RunId)> = []
+        for n in 1..4 {
+            let key = wire.BlockKey { hi: 1, lo: n }
+            let run = wire.Run { server: wire.InstanceId { hi: 8, lo: 8 }, generation: wire.CreatorGeneration { n: 0 }, ..had.clone() }
+            h.m.blocks.insert(key, wire.Block { key, alias: wire.Alias { n: n.to_u32() }, detached: .Some(wire.Detached { why: .Known(.Hidden), since: wire.Stamp { n: 1 } }), run: .Some(run.clone()), ..first.clone() })
+            all.push((key, run.id))
+        }
+        h.m.next_alias = wire.Alias { n: 4 }
+        h.after_restart(all)
+        while h.kept.pending is .Some(pending) { h.stored(pending.number, .Done) }
+        for one in all {
+            std.test.assert_eq("generation", h.m.blocks.get_cloned(one.0).get()?.run.get()?.generation.n, 1)
+            if h.live.blocks.get_cloned(one.0) is .Some(now) { assert now.down is .None }
+        }
+    }
+}

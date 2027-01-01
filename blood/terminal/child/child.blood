@@ -8,6 +8,10 @@ pub shareable extern service Sys {
         argv: [u8], env: [u8], folders: [u8], strict: i32, cols: u32, rows: u32, width: u32, height: u32,
         mut fd: i32, mut pid: i32, mut said: i32,
     ) -> i32 fails { std.os.Errno } = "phux_start"
+    priv fn beside(
+        argv: [u8], env: [u8], folder: [u8], out: i32, err: i32, bound: i32, private: i32, mut pid: i32, mut go: i32, mut said: i32,
+    ) -> i32 fails { std.os.Errno } = "phux_beside"
+    priv fn pipe(mut r#from: i32, mut to: i32) -> i32 fails { std.os.Errno } = "phux_pipe"
     priv fn watch(pid: i32) -> i32 fails { std.os.Errno } = "phux_watch"
     priv fn ended(pid: i32) -> i32 fails { std.os.Errno } = "phux_ended"
     priv fn resize(fd: i32, cols: u32, rows: u32, width: u32, height: u32) -> i32 fails { std.os.Errno } = "phux_resize"
@@ -28,6 +32,14 @@ bundle Tty = { Sys, std.os.Libc }
 /// A size in cells, and that of one cell in pixels.
 @derive(Copy, Eq, Show)
 pub struct Size { pub cols: u16, pub rows: u16, pub cell_w: u16 = 8, pub cell_h: u16 = 16 }
+
+/// The engine has no more columns or rows than this.
+pub const MOST_CELLS: u32 = 4096
+
+/// As near to what was asked for as there is. Whoever asked sees what it became.
+pub fn Size.of(cols: u32, rows: u32, cell_w: u16, cell_h: u16) -> Size {
+    Size { cols: std.num.clamp(cols, 1, MOST_CELLS).to_u16(), rows: std.num.clamp(rows, 1, MOST_CELLS).to_u16(), cell_w, cell_h }
+}
 
 priv fn Size.width(s: Size) -> u32 { std.num.min(s.cols.to_u32() * s.cell_w.to_u32(), 65535) }
 priv fn Size.height(s: Size) -> u32 { std.num.min(s.rows.to_u32() * s.cell_h.to_u32(), 65535) }
@@ -80,10 +92,15 @@ priv fn listed(all: Vec<str>) -> std.bytes.Bytes fails { NotStarted } {
     out
 }
 
+priv fn env_listed(env: std.sys.EnvMap) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    for e in env.entries_bytes() { out.push_bytes(e.key.view_of()); out.push_byte('='); out.push_bytes(e.value.view_of()); out.push_byte(0) }
+    out
+}
+
 pub fn Child.start(c: Command, size: Size) -> Child needs { Tty } fails { NotStarted } {
     if c.argv.is_empty() || c.argv[0] == "" { fail NotStarted { stage: "exec", errno: std.os.EINVAL } }
-    let env = std.bytes.Bytes.new()
-    for e in c.env.entries_bytes() { env.push_bytes(e.key.view_of()); env.push_byte('='); env.push_bytes(e.value.view_of()); env.push_byte(0) }
+    let env = env_listed(c.env)
     let (fd, pid, said): (i32, i32, i32) = (-1, -1, -1)
     let started = try Sys.start(
         listed(c.argv)?.view_of(), env.view_of(), listed(c.folders)?.view_of(), if c.strict { 1 } else { 0 },
@@ -115,12 +132,16 @@ priv fn set_waits(fd: std.os.Fd, waits: bool) needs { std.os.Libc } {
 
 /// Whether the program is there, or why not. None while nobody knows.
 pub fn Child.started(mut c: Child) -> Option<Result<(), NotStarted>> needs { std.os.Libc } {
-    let said = std.bytes.Bytes.new()
-    match c.starts {
-        .Some(fd) => if (try said.read_from_fd_upto(fd, 8)) is .Err(e) { if e.code == std.os.EAGAIN { return .None } },
-        .None => return .Some(.Ok(())),
-    }
+    let .Some(fd) = c.starts else { return .Some(.Ok(())) }
+    let said = told_by(fd)?
     shut(std.mem.take(mut c.starts))
+    .Some(said)
+}
+
+/// What a program that is being started says of it. None while nobody knows.
+priv fn told_by(fd: std.os.Fd) -> Option<Result<(), NotStarted>> needs { std.os.Libc } {
+    let said = std.bytes.Bytes.new()
+    if (try said.read_from_fd_upto(fd, 8)) is .Err(e) { if e.code == std.os.EAGAIN { return .None } }
     if said.len() < 8 { return .Some(.Ok(())) }
     let stage = match std.bytes.load_u32_le(said.view_of(), 0) { 1 => "cwd", 2 => "exec", _ => "spawn" }
     .Some(.Err(NotStarted { stage, errno: std.bytes.load_u32_le(said.view_of(), 4).to_i32() }))
@@ -150,14 +171,17 @@ pub fn Child.resize(c: Child, size: Size) -> bool needs { Tty } {
 /// How it ended, if it has. The system tells that once, so it is kept. With `is_gone` its watch said that it has
 /// ended; a process that is another one's child can still be there then.
 pub fn Child.ended(mut c: Child, is_gone: bool = false) -> Option<Outcome> needs { Tty } {
-    if c.outcome is .Some(_) { return c.outcome }
-    c.outcome = match try Sys.ended(c.pid) {
+    if c.outcome is .None { c.outcome = ended(c.pid, is_gone) }
+    c.outcome
+}
+
+priv fn ended(pid: i32, is_gone: bool) -> Option<Outcome> needs { Tty } {
+    match try Sys.ended(pid) {
         .Ok(n) => .Some(if n < 256 { Outcome.Exited(n) } else { Outcome.Signaled(n - 256) }),
         .Err(e) if e.code == std.os.EAGAIN || e.code == std.os.EINTR => .None,
         // It is not a child of this process.
-        .Err(_) => if !is_gone && exists(c.pid) { .None } else { .Some(.Unobserved) },
+        .Err(_) => if !is_gone && exists(pid) { .None } else { .Some(.Unobserved) },
     }
-    c.outcome
 }
 
 /// Whether there is a process of this number, or with a negative one a process group.
@@ -168,6 +192,12 @@ pub fn exists(pid: i32) -> bool needs { Tty } {
 /// The process group that has the terminal now.
 pub fn Child.leader(c: Child) -> Option<i32> needs { Tty } {
     match try Sys.leader(c.fd.borrow().raw_fd()) { .Ok(g) if g > 0 => .Some(g), _ => .None }
+}
+
+/// Whether whole lines are read, and whether what is typed then is not shown.
+pub fn Child.reads(c: Child) -> Option<Reads> needs { Tty } {
+    let how = Sys.reads(c.fd.borrow().raw_fd()) ?? { return .None }
+    .Some(Reads { lines: how & 1 != 0, password: how & 1 != 0 && how & 4 != 0 })
 }
 
 /// Sends a signal to a process group.

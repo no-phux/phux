@@ -30,7 +30,7 @@ priv struct Call { number: u32, what: What, maker: u64 = 0, named: Option<Named>
 
 /// The other block that the arguments of a method name, where it declares one.
 @derive(Copy)
-priv struct Named { block: wire.BlockKey, alias: wire.Alias, ties: bool }
+pub struct Named { block: wire.BlockKey, alias: wire.Alias, ties: bool }
 
 pub struct Calls { priv all: Vec<Call> = [], priv last: u32 = 0 }
 
@@ -144,7 +144,7 @@ pub fn Host.asks_of(mut h: Host, number: u32, maker: u64, named: Option<Named> =
 }
 
 /// The block that the arguments name, if this client may do there what the method declares.
-priv fn Host.named_by(h: Host, i: u64, spec: wire.MethodSpec, args: wire.Opaque) -> Option<Named> fails { edge.No } {
+pub fn Host.named_by(h: Host, i: u64, spec: wire.MethodSpec, args: wire.Opaque) -> Option<Named> fails { edge.No } {
     let .Some(names) = spec.names else { return .None }
     let all = std.json.Value.parse(std.text.from_utf8_lossy(args.bytes)) catch { _ => fail failed_as(.Refused, "the arguments are not JSON") }
     let said = word(all, names.arg) ?? ""
@@ -183,6 +183,7 @@ pub fn Host.is_asked(h: Host, number: u32, maker: u64) -> bool { h.calls.all.any
 
 pub fn Host.answers_no_more(mut h: Host, maker: u64) {
     for number in [c.number for c in h.calls.all if c.maker == maker] { h.call_is_lost(number, "its creator went away") }
+    h.answers_are_lost()
 }
 
 pub fn Host.call_is_lost(mut h: Host, number: u32, why: str = "it took too long") {

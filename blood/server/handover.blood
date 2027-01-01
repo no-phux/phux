@@ -102,6 +102,7 @@ priv fn run_named(line: std.json.Value) -> (wire.BlockKey, wire.RunId) fails { R
 pub fn can_go_on(all: [u8]) fails { Refused } {
     let before = read_before(all)?
     for one in move before.runs {
+        if one.creator == SESSIONS { let _ = log_carried(one.carried, MOST_RECORDS) catch { why => fail damaged_file(why.why) }; continue }
         terminal.can_take_up(one.carried, one.engine) catch { why => fail damaged_file(why.why) }
     }
 }
@@ -138,12 +139,22 @@ priv fn typed_of(one: std.json.Value) -> Option<TypedInput> {
 pub fn Host.memory(h: Host, typed: [TypedInput]) -> str {
     let sizes: Vec<str> = []
     h.sizes.each_kept({ block, drawn => sizes.push("[${text_of(block)},${text_of(drawn.size)},${std.json.encode(drawn.scale)}]") })
-    "{\"typed\":[${std.text.join([t.text() for t in typed], ",")}],\"sent\":[${std.text.join(h.sent.texts(), ",")}],\"leases\":[${std.text.join(h.leases.texts(), ",")}],\"sizes\":[${std.text.join(sizes, ",")}],\"allowed\":${std.json.encode(h.allowed)}}"
+    "{\"typed\":[${std.text.join([t.text() for t in typed], ",")}],\"sent\":[${std.text.join(h.sent.texts(), ",")}],\"judged\":[${std.text.join(h.answers.texts(), ",")}],\"leases\":[${std.text.join(h.leases.texts(), ",")}],\"sizes\":[${std.text.join(sizes, ",")}],\"makers\":[${std.text.join(["[${text_of(one.0)},${one.1}]" for one in h.goes_along], ",")}],\"settings\":${h.rules.left()},\"allowed\":${std.json.encode(h.allowed)}}"
+}
+
+/// The programs that the process before this one started. Nobody starts another one beside them.
+pub fn Host.knows_programs(mut h: Host, memory: std.json.Value) {
+    for one in entries(memory, "makers") {
+        let .List { items } = one else { continue }
+        if items.len() != 2 { continue }
+        h.knows_running(wire.part_from<wire.CreatorName>(items[0].encode()) ?? { continue }, std.num.parse_i32(items[1].encode()) ?? { continue })
+    }
 }
 
 /// Knows it again, before there is a client.
 pub fn Host.knows_again(mut h: Host, memory: std.json.Value) {
     for one in entries(memory, "sent") { h.sent.know(one) }
+    for one in entries(memory, "judged") { h.answers.know(one) }
     for one in entries(memory, "leases") { h.leases_again(one) }
     for one in entries(memory, "sizes") {
         let .List { items } = one else { continue }
