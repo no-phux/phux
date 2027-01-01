@@ -3,13 +3,13 @@ namespace phuxd
 
 priv fn wrong_name(what: str) -> edge.No { edge.No.new(.InvalidCommand, "wrong_name", "'$what' is no name of a flavor") }
 
-pub fn Host.flavors_read(mut h: Host, client: u32, ask: client.FlavorsRead) fails { edge.No } {
+pub fn Host.flavors_read(mut h: Host, i: u64, ask: client.FlavorsRead) fails { edge.No } {
     if ask.host is .Some(host) { if host != h.m.host { fail not_yet("flavors on another host") } }
     let (name, of_plugin) = (ask.name.clone() ?? "", false)
     for part in name.split("/") { if !name.is_empty() { let _ = wire.FlavorName.new(part) ?? { fail wrong_name(name) } } }
     if name.contains("/") { of_plugin = true }
     let (lines, options): (Vec<wire.FlavorLine>, Vec<wire.Opaque>) = ([], [])
-    let all = h.known_creators()
+    let all = h.creators_for(i)
     for one in all {
         if of_plugin || (ask.creator is .Some(_) && ask.creator != Option.Some(one.name.clone())) { continue }
         for f in one.flavors() {
@@ -19,26 +19,26 @@ pub fn Host.flavors_read(mut h: Host, client: u32, ask: client.FlavorsRead) fail
             options.push(wire.Opaque { format: f.options_format.clone(), bytes: std.bytes.of_str(f.options_schema.clone() ?? "") })
         }
     }
-    h.say(client, server.Flavors { request_id: ask.request_id, matches: wire.FlavorList { flavors: lines }, options })
+    h.say(h.clients[i].id, server.Flavors { request_id: ask.request_id, matches: wire.FlavorList { flavors: lines }, options })
 }
 
-pub fn Host.creators_read(mut h: Host, client: u32, ask: client.CreatorsRead) {
+pub fn Host.creators_read(mut h: Host, i: u64, ask: client.CreatorsRead) {
+    let client = h.clients[i].id
     if h.waits_for_openers(client, ask) { return }
     let lines: Vec<wire.CreatorLine> = []
-    for one in h.known_creators() {
+    for one in h.creators_for(i) {
         // One that is started when it is needed can be used.
         let is_there = h.makers.any({ m => m.name == one.name && m.generation is .Some(_) }) || h.can_start(one.name)
         let down: Option<wire.Down> = if is_there { .None } else { .Some(wire.Down { why: .Known(.CreatorAway) }) }
-        let blocks = h.m.blocks_where({ b => b.made_by.creator == one.name }).len().to_u32()
         let opens = h.opens_of(one.name)
         if one.declared is .Some(d) { opens.retain { o => d.flavors.any { f => f.name == o.flavor } } }
-        lines.push(wire.CreatorLine { name: one.name.clone(), declared: one.declared.clone(), down, blocks, opens })
+        lines.push(wire.CreatorLine { name: one.name.clone(), declared: one.declared.clone(), down, blocks: one.blocks, opens })
     }
     h.say(client, server.Creators { request_id: ask.request_id, list: wire.CreatorList { creators: lines } })
 }
 
 /// Somebody who makes blocks, also when it is not here now.
-priv struct Known { name: wire.CreatorName, declared: Option<wire.Declaration> }
+priv struct Known { name: wire.CreatorName, declared: Option<wire.Declaration>, blocks: u32 = 0 }
 
 priv fn Known.flavors(k: Known) -> Vec<wire.Flavor> { if k.declared is .Some(d) { d.flavors.clone() } else { [] } }
 
@@ -52,4 +52,44 @@ priv fn Host.known_creators(h: Host) -> Vec<Known> {
     let out: Vec<Known> = []
     all.for_each { name, declared => out.push(Known { name: name.clone(), declared: declared.clone() }) }
     out
+}
+
+/// The creators that this client may know of: those of blocks that it sees, and those that it may open something of.
+priv fn Host.creators_for(h: Host, i: u64) -> Vec<Known> {
+    let viewer = h.clients[i].viewer
+    let all = h.known_creators()
+    for n in 0..all.len() { all[n].blocks = h.m.blocks_where({ b => b.made_by.creator == all[n].name }).len().to_u32() }
+    if viewer.sees_all() { return all }
+    // What it takes is not known before it runs, and is no secret then.
+    let creates = h.may_open_somewhere(viewer, needs(.Create))
+    let out: Vec<Known> = []
+    for one in all {
+        if one.declared is .None && one.blocks == 0 { if creates { out.push(one.clone()) }; continue }
+        if h.as_seen(one, viewer) is .Some(seen) { out.push(seen) }
+    }
+    out
+}
+
+/// A creator with the blocks that are there for this viewer, the flavors of those and the ones they may open.
+priv fn Host.as_seen(h: Host, one: Known, viewer: edge.Viewer) -> Option<Known> {
+    let own: Vec<wire.FlavorName> = []
+    h.m.blocks.for_each { _k, b => if b.made_by.creator == one.name && viewer.sees_row(b) { own.push(base_of(b.made_by)) } }
+    let seen = Known { blocks: own.len().to_u32(), ..one.clone() }
+    let opens = false
+    if seen.declared is .Some(d) {
+        let flavors: Vec<wire.Flavor> = []
+        for f in d.flavors {
+            let may = f.opens && h.may_open_somewhere(viewer, f.open_need)
+            opens = opens || may
+            if may || own.contains(f.name) { flavors.push(f.clone()) }
+        }
+        seen.declared = .Some(wire.Declaration { flavors, ..d.clone() })
+    }
+    if opens || !own.is_empty() { .Some(seen) } else { .None }
+}
+
+/// Whether it may open what takes this in any session, also if only with the owner's yes.
+priv fn Host.may_open_somewhere(h: Host, viewer: edge.Viewer, need: wire.Need) -> bool {
+    let free = viewer.rights.approved()
+    lacking(free, need, .Host, "") is .None || h.m.sessions.keys_cloned().any({ key => lacking(free, need, .Session(key), "") is .None })
 }
