@@ -41,6 +41,8 @@ priv fn Frame.at(f: Frame, x: u64, y: u64) -> Option<u64> { if x < f.cols.to_u64
 
 pub fn Frame.cell(f: Frame, x: u64, y: u64) -> Option<Cell> { .Some(f.cells[f.at(x, y)?].clone()) }
 
+pub fn Frame.style(f: Frame, x: u64, y: u64) -> Style { if f.at(x, y) is .Some(i) { f.cells[i].style } else { Style {} } }
+
 /// What is outside of it is left out.
 pub fn Frame.put(mut f: Frame, x: u64, y: u64, move cell: Cell) { if f.at(x, y) is .Some(i) { f.cells[i] = cell } }
 

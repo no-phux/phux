@@ -25,15 +25,26 @@ pub struct Seat {
 
 /// What to draw of the session as it is now. `.None`: nothing.
 pub fn Place.settle(mut p: Place, s: wire.SessionView) -> Option<Seat> {
-    if p.block is .Some(b) && view_of(s, b) is .Some(seen) && !is_closing(s, b) {
-        if host_of(seen) is .Some(host) && p.sit(s, host) is .Some(seat) { seat.guest = .Some((host, b)); p.block = .Some(b); return .Some(seat) }
-        if p.sit(s, b) is .Some(seat) { return .Some(seat) }
-        // One in no tab is shown by itself, if that is what was asked for.
-        if p.used.is_empty() { return .Some(Seat { layout: .Leaf(wire.Stack { blocks: [b], front: 0 }), focus: b }) }
-    }
+    if p.chosen(s) is .Some(seat) { return .Some(seat) }
     let tabs = tabs_of(s)
     if p.tab is .Some(key) { for t in tabs { if t.key == key && p.stay(s, t) is .Some(seat) { return .Some(seat) } } }
     for b in p.used.clone() { if p.sit(s, b) is .Some(seat) { return .Some(seat) } }
+    p.nearest(s, tabs)
+}
+
+/// The block that was chosen, as long as it is there.
+priv fn Place.chosen(mut p: Place, s: wire.SessionView) -> Option<Seat> {
+    let b = p.block?
+    let seen = view_of(s, b)?
+    if is_closing(s, b) { return .None }
+    if host_of(seen) is .Some(host) && p.sit(s, host) is .Some(seat) { seat.guest = .Some((host, b)); p.block = .Some(b); return .Some(seat) }
+    if p.sit(s, b) is .Some(seat) { return .Some(seat) }
+    // One in no tab is shown by itself, if that is what was asked for.
+    if p.used.is_empty() { .Some(Seat { layout: .Leaf(wire.Stack { blocks: [b], front: 0 }), focus: b }) } else { .None }
+}
+
+/// The tab that is now where the last one was, or those after it, or before it.
+priv fn Place.nearest(mut p: Place, s: wire.SessionView, tabs: Vec<wire.Tab>) -> Option<Seat> {
     let at = std.num.min(p.index, tabs.len())
     let near: Vec<wire.Tab> = [t.clone() for t in tabs[at..]]
     for i in 1..at + 1 { near.push(tabs[at - i].clone()) }

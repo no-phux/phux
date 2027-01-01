@@ -81,8 +81,28 @@ pub fn Cast.calm(mut c: Cast, limit: Option<f64>) {
     }
 }
 
+/// Plays what is between two markers so many times faster, the first and the second, the third and the fourth and so
+/// on. What comes after the last is between too.
+pub fn Cast.hurry(mut c: Cast, speed: f64) {
+    let by = (speed * 1000.0).round().to_u64()
+    if by <= 1000 { return }
+    let cut: u64 = 0
+    let since: Option<(u64, u64)> = .None
+    for i in 0..c.events.len() {
+        let at = c.events[i].at
+        let now = if since is .Some((real, mine)) { mine + (if at > real { at - real } else { 0 }) * 1000 / by } else if at > cut { at - cut } else { 0 }
+        if c.events[i].kind is .Mark {
+            if since is .Some(_) { cut = at - std.num.min(at, now); since = .None } else { since = .Some((at, now)) }
+        }
+        c.events[i].at = now
+    }
+}
+
 /// How long it is: the latest event, for those of foreign recordings need not be in order.
 pub fn Cast.ends_at(c: Cast) -> u64 { c.events.fold(0, { most, e => std.num.max(most, e.at) }) }
+
+/// When the last thing in it happened.
+pub fn Cast.lasts(c: Cast) -> u64 { if c.events.is_empty() { 0 } else { c.events[c.events.len() - 1].at } }
 
 /// How many times `of` is in `n`, with one digit behind the point.
 pub fn tenths(n: u64, of: u64) -> str {
