@@ -323,6 +323,7 @@ pub fn Host.acts_on(mut h: Host, what: state.Happened, ask: state.Ask) {
     match what {
         .Left(block, _) => {
             h.sizes.forget(block)
+            let _ = h.begun.remove(block)
             h.leases.forget(block)
             h.left_home(block)
             h.end_views(block, .None, .BlockGone)

@@ -343,6 +343,7 @@ priv fn digest_of(fd: std.os.Fd) -> [u8; 32] needs { std.sys.Fs } fails { edge.N
 priv const TRY: str = "\"$$1\" --version </dev/null >/dev/null || exit $$?; PHUX_PROBE_BUILD_KIND=1 exec \"$$1\" --version </dev/null"
 priv const TRY_WITH: str = "PHUX_PROBE_UPGRADE_BLOB=1 exec \"$$1\" --version <\"$$2\""
 pub const CAN_GO_ON: str = "upgrade-blob-readable"
+pub const TAKES_LOCK: str = "upgrade-store-lock-taken-over"
 /// So long a program has to answer.
 pub const TRIES_NS: u64 = 30_000_000_000
 priv const MOST_TRIED: u64 = 64 * 1024
@@ -370,6 +371,8 @@ pub fn tried(program: str, left: str, at: str = "") needs { std.sys.Process, std
     }
     if !out.ok { fail Refused { why: "$program can't take over: ${std.text.trim(out.err)}" } }
     if !left.is_empty() && !std.text.from_utf8_lossy(out.out).contains(CAN_GO_ON) { fail Refused { why: "$program does not say that it can take over" } }
+    // A server in Rust that does not would wait for the lock that its own process has, and everything would end.
+    if !left.is_empty() && !std.text.from_utf8_lossy(out.out).contains(TAKES_LOCK) { fail Refused { why: "$program is too old to take over from this server" } }
     if left.is_empty() { if place.build_kind().refuses(place.BuildKind.of(std.text.from_utf8_lossy(out.out))) is .Some(why) { fail Refused { why: "$why: $program. To switch deliberately, stop this server and start the other build" } } }
 }
 

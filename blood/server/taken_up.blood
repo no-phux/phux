@@ -17,7 +17,8 @@ pub fn left_in(fd: i32) -> Vec<u8> needs { std.os.Libc } fails { Refused } {
 pub fn Loop.take_up(mut l: Loop, move runs: Vec<GoesOn>, mut host: Host) -> Vec<(wire.BlockKey, wire.RunId)> needs { Shelled } {
     let there: Vec<(wire.BlockKey, wire.RunId)> = []
     for one in move runs {
-        let GoesOn { creator, block, run, carried, fd, engine } = move one
+        let GoesOn { creator, block, run, carried, fd, engine, start } = move one
+        if start is .Some(how) { host.begun.insert(block, (run, how.clone())) }
         let Option.Some(maker) = (host.makers.find { m => !m.has_door && m.name.text() == creator }) else { continue }
         let generation = maker.generation ?? { continue }
         if maker.id == LOGS {

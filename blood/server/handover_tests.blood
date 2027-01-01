@@ -104,3 +104,17 @@ test "what was typed and what became of it is written in the words of the server
     }
     assert Said { verdict: .Held }.for_next() == "\"not_taken\"" && said_before(std.json.Value.parse("\"later\"")?) is .None
 }
+
+/// Its options are there as they were given, also when this server had the run from another one.
+test "how a run was started goes along" {
+    provide { std.sys.Host } {
+        let (h, at) = host_with_block()?
+        let .Some(row) = h.m.blocks.get_cloned(at.block) else { fail Misread { why: "there is no block" } }
+        let start = started_so(at, row.alias, wire.RunId { n: 7 }, row.made_by, wire.Opaque { format: terminal.OPTIONS, bytes: std.bytes.of_str("{}") })
+        for part in ["\"host\":", "\"alias\":${row.alias.n}", "\"run\":7", "\"flavor\":", "\"options\":{\"format\":\"${terminal.OPTIONS}\",\"bytes\":\"e30=\"}"] { assert start.contains(part) }
+        let one = left("one", .Some(9))
+        one.start = .Some(start.clone())
+        let before = read_before(written_for_next(5, 6, [one]).view_of())?
+        assert before.runs[0].block == at.block && before.runs[0].start == Option.Some(std.json.Value.parse(start)?.encode())
+    }
+}

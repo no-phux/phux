@@ -166,6 +166,7 @@ pub fn Host.start_with(mut h: Host, key: wire.BlockKey, run: wire.RunId, move an
         generation: now.generation, block: key, run, flavor: base_of(block.made_by), options: with.options.clone(), saved: with.saved.clone(),
         size, scale, contributed: contributed(block.made_by),
     }
+    h.begun.insert(key, (run, started_so(wire.BlockRef { host: h.m.host, block: key }, block.alias, run, block.made_by, payload.options)))
     // Before what waited for it.
     if h.maker_at(block.made_by.creator, now.generation) is .Some(i) {
         if !h.makers[i].has_door && h.begins_as_made(key) { h.who.as_made.push(run) }
