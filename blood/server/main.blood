@@ -85,6 +85,7 @@ priv fn in_place(address: Address, signals: std.sys.SignalWatcher, asked: Asked)
     if move before is .Some(b) {
         let Before { runs: left, memory, .. } = move b
         runs = move left
+        host.knows_programs(memory)
         host.was = memory
     }
     serve(mut host, move kept, move settings, move door, signals, asked.alone_ns, move runs, edge) ?? { fail Refused { why: "the system can not wait for connections" } }

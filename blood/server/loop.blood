@@ -93,6 +93,8 @@ pub fn serve(mut host: Host, move kept: store.Store, move settings: terminal.Set
     let socket = settings.socket.clone()
     let shells = Shells.new(Whose.Maker(0).token().raw, move settings)
     let l = Loop { poll, door, conns: [], next: 1, shut_until: .None, alone_since: .Some(std.sys.Clock.now()), ends: .None, shells, outside: Outside.new(edge), upgrade: .None, lock, socket }
+    // What it puts off is counted from now.
+    host.now = std.sys.Clock.now()
     host.after_restart(l.shells.take_up(move runs, mut host))
     let end: Result<(), std.sys.IoError> = .Ok(())
     scope {
