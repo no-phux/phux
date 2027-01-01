@@ -158,6 +158,14 @@ jobs:
           echo "$RUNNER_TEMP/tools" >>"$GITHUB_PATH"
           bun tools/main.ts blood-client "${XDG_CACHE_HOME:-$HOME/.cache}/phux/blood" "$PWD/target/blood/bphux"
           PATH="$RUNNER_TEMP/tools:$PATH" cargo nextest list --locked -p phux --tests --message-format json >/dev/null
+      # Who counts as the person, with each server as a service that launchd runs.
+      - name: As a service
+        if: ${{ !cancelled() }}
+        run: |
+          failed=0
+          sh blood/server/service.sh "$RUNNER_TEMP/own/phux" || failed=1
+          sh blood/server/service.sh "$PWD/target/debug/phux" || failed=1
+          exit $failed
       - name: Judge it with no phux in Rust
         if: ${{ !cancelled() }}
         timeout-minutes: 40
