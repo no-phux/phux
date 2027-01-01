@@ -1,30 +1,56 @@
-/// What waits to be written to one client, and the order in which it goes. A large picture lets all that is not about
-/// its own view pass, so that typing shows at once while one is on its way. An answer whose line is not in the signed log
-/// yet lets what views show pass, and nothing else.
+/// What waits to be written to one client, and the order in which it goes. What each view shows has a line of its own.
+/// The view that somebody types into goes first: a letter overtakes what others put out, of which there can be a lot when
+/// the client is slow. The others take turns, so that one that puts out a lot holds up none that says little. What may be
+/// about more than one view keeps its place among what those show, but a large picture, and what comes after it in its
+/// view, lets all else pass. An answer whose line is not in the signed log yet lets what views show pass, and nothing else.
 namespace phuxd
 
 /// A client is behind once so much waits for it.
 pub const BEHIND: u64 = 1048576
 /// It is given up when so much waits.
 pub const MOST_WAITS: u64 = 33554432
-/// Handed to the connection in one go.
+/// The connection has no more of it than this, a part of a picture and a piece of what a forward carries. What it has
+/// keeps its order, whatever is typed then.
 priv const AT_A_TIME: u64 = 65536
+/// After so much of one view another has its turn, if one waits.
+priv const OF_ONE: u64 = 16384
 
-/// With the view that it is part of, if it is.
+/// What a message is about. It keeps its place among all else about that.
+@derive(Copy, Eq)
+pub enum About {
+    /// Perhaps any view, as an answer or a change of the tree.
+    Any,
+    /// How this block is, whatever its views show.
+    Block(wire.BlockKey),
+    /// It is for this view, of this block.
+    View(wire.StreamId, wire.BlockKey),
+}
+
 priv struct Queued {
     frame: Vec<u8>,
-    view: Option<wire.StreamId>,
+    /// So many were said before it.
+    nth: u64,
     is_picture: bool,
-    /// The number of the line that has to be in the log before, if it is no output.
+    /// The block that it is about, if it is for no view and about one alone.
+    block: Option<wire.BlockKey> = .None,
+    /// The number of the line that has to be in the log before, if it is for no view.
     after: u64 = 0,
     /// The view that exists for the client from here on.
     opens: Option<wire.StreamId> = .None,
 }
 
+/// What waits for one view. It is never empty.
+priv struct Queue { view: wire.StreamId, block: wire.BlockKey, all: std.VecDeque<Queued>, without_pictures: u64 = 0 }
+
 pub struct Out {
-    priv all: std.VecDeque<Queued>,
-    /// What goes when there is nothing else. Who asked for it says how much that can be.
+    /// Who had a turn goes to the end.
+    priv lines: Vec<Queue> = [],
+    /// What is for no view.
+    priv others: std.VecDeque<Queued>,
+    /// What goes when all else had its turn. Who asked for it says how much that can be.
     priv behind: std.VecDeque<Vec<u8>>,
+    /// So much was said so far.
+    priv said: u64 = 0,
     /// The last line in the log of what this client did, and what was said before it did that.
     priv logged: u64 = 0,
     priv before: u64 = 0,
@@ -33,8 +59,6 @@ pub struct Out {
     priv pictures: u64 = 0,
     /// Bytes that the connection has and the other side does not.
     pub on_way: u64 = 0,
-    /// What waits for each view, without pictures.
-    priv views: std.BTreeMap<wire.StreamId, u64>,
     /// The view that the client typed into last.
     pub typed: Option<wire.StreamId> = .None,
     /// Something for it could not be written, or too much waits. It would wait forever, so it has to go.
@@ -43,41 +67,42 @@ pub struct Out {
     priv is_over: bool = false,
 }
 
-pub fn Out.new() -> Out { Out { all: std.VecDeque.new(), behind: std.VecDeque.new(), views: std.BTreeMap.new() } }
+pub fn Out.new() -> Out { Out { others: std.VecDeque.new(), behind: std.VecDeque.new() } }
 
-pub fn Out.say<M: wire.Message>(mut o: Out, message: M, view: Option<wire.StreamId> = .None, is_picture: bool = false, opens: Option<wire.StreamId> = .None) {
-    if o.is_lost || o.is_over { return }
-    let frame = std.bytes.Bytes.new()
-    wire.encode(message, mut frame) ?? { o.is_lost = true; return }
+pub fn Out.say<M: wire.Message>(mut o: Out, message: M, about: About = .Any, is_picture: bool = false, opens: Option<wire.StreamId> = .None) {
+    let .Some(frame) = o.framed(message) else { return }
     let len = frame.len()
     o.waits += len
-    if is_picture { o.pictures += len } else if view is .Some(v) { o.views.insert(v, (o.views.get_cloned(v) ?? 0) + len) }
-    o.all.push_back(Queued { frame: frame.view_of().to_vec(), view, is_picture, after: if view is .None { o.logged } else { 0 }, opens })
+    if is_picture { o.pictures += len }
+    let one = Queued { frame, nth: o.said, is_picture, opens }
+    o.said += 1
+    match about {
+        .View(view, block) => o.line_up(view, block, move one),
+        .Block(block) => { one.block = .Some(block); one.after = o.logged; o.others.push_back(one) },
+        .Any => { one.after = o.logged; o.others.push_back(one) },
+    }
     if o.total() > MOST_WAITS { o.is_lost = true }
 }
 
-/// The client asks for something: what is said to it from here on can be the answer.
-pub fn Out.is_asked(mut o: Out) { o.before = o.all.len() }
-
-/// What it asked for has this line in the log. Its answer may be here already.
-pub fn Out.waits_for_line(mut o: Out, n: u64) {
-    o.logged = n
-    if o.before >= o.all.len() { return }
-    for i in 0..o.all.len() {
-        let one = o.all.pop_front() ?? { return }
-        if i >= o.before && one.view is .None { one.after = n }
-        o.all.push_back(one)
-    }
+priv fn Out.framed<M: wire.Message>(mut o: Out, message: M) -> Option<Vec<u8>> {
+    if o.is_lost || o.is_over { return .None }
+    let frame = std.bytes.Bytes.new()
+    wire.encode(message, mut frame) ?? { o.is_lost = true; return .None }
+    .Some(frame.view_of().to_vec())
 }
 
-/// Whether the log does not have yet what it did, with all lines up to `passed` in it.
-pub fn Out.is_held(o: Out, passed: u64) -> bool { o.logged > passed }
+priv fn Out.line_up(mut o: Out, view: wire.StreamId, block: wire.BlockKey, move one: Queued) {
+    let at = o.lines.find_index({ line => line.view == view }) ?? o.lines.len()
+    if at == o.lines.len() { o.lines.push(Queue { view, block, all: std.VecDeque.new() }) }
+    if !one.is_picture { o.lines[at].without_pictures += one.frame.len() }
+    o.lines[at].all.push_back(one)
+}
 
 /// The client may not be here any more. Of all that waits it hears only this, and nothing after it.
 pub fn Out.says_last<M: wire.Message>(mut o: Out, message: M) {
-    o.all.clear()
+    o.lines = []
+    o.others.clear()
     o.behind.clear()
-    o.views = std.BTreeMap.new()
     o.waits = 0
     o.pictures = 0
     o.logged = 0
@@ -85,32 +110,37 @@ pub fn Out.says_last<M: wire.Message>(mut o: Out, message: M) {
     o.is_over = true
 }
 
+/// The client asks for something: what is said to it from here on can be the answer.
+pub fn Out.is_asked(mut o: Out) { o.before = o.said }
+
+/// What it asked for has this line in the log. Its answer may be here already.
+pub fn Out.waits_for_line(mut o: Out, n: u64) {
+    o.logged = n
+    if o.before == o.said { return }
+    for _ in 0..o.others.len() {
+        let one = o.others.pop_front() ?? { return }
+        if one.nth >= o.before { one.after = n }
+        o.others.push_back(one)
+    }
+}
+
+/// Whether the log does not have yet what it did, with all lines up to `passed` in it.
+pub fn Out.is_held(o: Out, passed: u64) -> bool { o.logged > passed }
+
 /// Whether anything can go now.
 pub fn Out.has_next(o: Out, passed: u64) -> bool { !o.behind.is_empty() || o.has_first(passed) }
 
+/// The oldest of all that does not wait for the log can always go.
 priv fn Out.has_first(o: Out, passed: u64) -> bool {
-    if o.logged <= passed { return !o.all.is_empty() }
-    let shut: Vec<wire.StreamId> = []
-    for i in 0..o.all.len() {
-        let .Some(one) = o.all.get(i) else { break }
-        if one.after <= passed && !is_in(shut, one.view) { return true }
-        if one.opens is .Some(v) { shut.push(v) }
-    }
-    false
+    if o.others.front() is .Some(one) { if one.after <= passed { return true } }
+    o.lines.any({ line => o.may_go(line, passed) })
 }
-
-priv fn is_in(views: [wire.StreamId], view: Option<wire.StreamId>) -> bool { if view is .Some(v) { views.any({ one => one == v }) } else { false } }
 
 /// Behind everything else, for bytes that are no answer a person waits for.
-pub fn Out.say_behind<M: wire.Message>(mut o: Out, message: M) {
-    if o.is_lost || o.is_over { return }
-    let frame = std.bytes.Bytes.new()
-    wire.encode(message, mut frame) ?? { o.is_lost = true; return }
-    o.behind.push_back(frame.view_of().to_vec())
-}
+pub fn Out.say_behind<M: wire.Message>(mut o: Out, message: M) { if o.framed(message) is .Some(frame) { o.behind.push_back(frame) } }
 
 pub fn Out.total(o: Out) -> u64 { o.waits + o.on_way }
-pub fn Out.is_empty(o: Out) -> bool { o.all.is_empty() && o.behind.is_empty() }
+pub fn Out.is_empty(o: Out) -> bool { o.lines.is_empty() && o.others.is_empty() && o.behind.is_empty() }
 /// No picture goes to it now.
 pub fn Out.is_full(o: Out) -> bool { o.total() > BEHIND }
 pub fn Out.has_picture(o: Out) -> bool { o.pictures > 0 }
@@ -120,49 +150,88 @@ pub fn Out.is_behind(o: Out, view: wire.StreamId) -> bool {
     let all = o.total() - o.pictures
     if all <= BEHIND { return false }
     let room = if o.typed == Option.Some(view) { BEHIND } else { BEHIND / 16 }
-    all > 2 * BEHIND || (o.views.get_cloned(view) ?? 0) > room
+    all > 2 * BEHIND || o.lines.any({ line => line.view == view && line.without_pictures > room })
 }
 
 /// Enough went that views which skipped something can go on.
 pub fn Out.has_room(o: Out) -> bool { o.total() < BEHIND / 4 }
 
-priv fn Out.took(mut o: Out, one: Queued, mut to: std.bytes.Bytes) {
-    let len = one.frame.len()
-    to.push_bytes(one.frame)
-    o.waits -= len
-    if one.is_picture { o.pictures -= len; return }
-    let .Some(view) = one.view else { return }
-    let left = (o.views.get_cloned(view) ?? len) - len
-    if left == 0 { let _ = o.views.remove(view) } else { o.views.insert(view, left) }
+/// Moves what goes next to the end of `to`, as far as the connection takes more now. All lines up to `passed` are in the
+/// log, or never get there.
+pub fn Out.take(mut o: Out, mut to: std.bytes.Bytes, passed: u64) {
+    if o.on_way < AT_A_TIME { o.fill(mut to, to.len() + AT_A_TIME - o.on_way, passed) }
+    o.before = o.said
 }
 
-/// Moves what goes next to the end of `to`, up to a limit. All lines up to `passed` are in the log, or never get there.
-pub fn Out.take(mut o: Out, mut to: std.bytes.Bytes, passed: u64) {
-    let most = to.len() + AT_A_TIME
-    o.takes_first(mut to, most, passed)
-    o.before = o.all.len()
+/// All that can go, for who asks for nothing more and is still to read it.
+pub fn Out.take_rest(mut o: Out, mut to: std.bytes.Bytes, passed: u64) { while o.has_next(passed) { o.fill(mut to, std.u64.MAX, passed) } }
+
+priv fn Out.fill(mut o: Out, mut to: std.bytes.Bytes, most: u64, passed: u64) {
+    while true {
+        if to.len() < most { let _ = o.take_turn(true, mut to, most, passed) }
+        // One of each at least each time, or a busy view would keep them back for good.
+        while o.tell(mut to, passed) && to.len() < most { let _ = o.take_turn(true, mut to, most, passed) }
+        if !o.take_turn(false, mut to, std.num.min(most, to.len() + OF_ONE), passed) || to.len() >= most { break }
+    }
+    o.take_part(mut to, passed)
+    to.push_bytes(o.behind.pop_front() ?? { return })
     while !o.has_first(passed) && to.len() < most { to.push_bytes(o.behind.pop_front() ?? { return }) }
 }
 
-priv fn Out.takes_first(mut o: Out, mut to: std.bytes.Bytes, most: u64, passed: u64) {
-    if o.pictures == 0 && o.logged <= passed {
-        while to.len() < most { o.took(o.all.pop_front() ?? { return }, mut to) }
-        return
+/// What a view shows, the one typed into or the next of the others, until `to` has `most`. False if nothing may go.
+priv fn Out.take_turn(mut o: Out, is_own: bool, mut to: std.bytes.Bytes, most: u64, passed: u64) -> bool {
+    let .Some(at) = (o.lines.find_index { line => (o.typed == Option.Some(line.view)) == is_own && !line.begins_with_picture() && o.may_go(line, passed) }) else { return false }
+    let held = o.held_from(o.lines[at], passed)
+    while true {
+        o.take_first(at, mut to)
+        if to.len() >= most || o.lines[at].all.is_empty() || o.lines[at].begins_with_picture() || o.lines[at].oldest() >= held { break }
     }
-    // What comes after a picture in its view stays behind it. All else overtakes that, answers and news of its block too.
-    let (rest, held): (std.VecDeque<Queued>, Vec<wire.StreamId>) = (std.VecDeque.new(), [])
-    // A view whose opening waits for the log shows nothing.
-    let shut: Vec<wire.StreamId> = []
-    // One part goes each time, behind the rest: it alone can be more than the limit.
-    let (part, is_short): (Option<Queued>, bool) = (.None, false)
-    while o.all.pop_front() is .Some(one) {
-        if one.after > passed || is_in(shut, one.view) { if one.opens is .Some(v) { shut.push(v) }; rest.push_back(one); continue }
-        let is_next = one.is_picture && part is .None && !is_short
-        let is_held = is_in(held, one.view)
-        if !one.is_picture && !is_held && to.len() < most { o.took(one, mut to); continue }
-        if one.is_picture && !is_held { if one.view is .Some(v) { held.push(v) } }
-        if is_next { part = .Some(move one) } else { is_short = true; rest.push_back(one) }
+    o.ends_turn(at)
+    true
+}
+
+/// A part of a picture. One goes each time, whatever its size, and the views take turns.
+priv fn Out.take_part(mut o: Out, mut to: std.bytes.Bytes, passed: u64) {
+    let .Some(at) = (o.lines.find_index { line => line.begins_with_picture() && o.may_go(line, passed) }) else { return }
+    o.take_first(at, mut to)
+    o.ends_turn(at)
+}
+
+/// The next that is for no view, once views have what came before it. False if it waits.
+priv fn Out.tell(mut o: Out, mut to: std.bytes.Bytes, passed: u64) -> bool {
+    let .Some(next) = o.others.front() else { return false }
+    if next.after > passed || o.lines.any({ line => !line.begins_with_picture() && line.oldest() < next.nth && is_about(next, line) }) { return false }
+    let one = o.others.pop_front() ?? { return false }
+    o.waits -= one.frame.len()
+    to.push_bytes(one.frame)
+    true
+}
+
+priv fn Out.take_first(mut o: Out, at: u64, mut to: std.bytes.Bytes) {
+    let one = o.lines[at].all.pop_front() ?? { return }
+    let len = one.frame.len()
+    o.waits -= len
+    if one.is_picture { o.pictures -= len } else { o.lines[at].without_pictures -= len }
+    to.push_bytes(one.frame)
+}
+
+priv fn Out.ends_turn(mut o: Out, at: u64) {
+    let line = o.lines.remove(at) ?? { return }
+    if !line.all.is_empty() { o.lines.push(line) }
+}
+
+priv fn Queue.begins_with_picture(line: Queue) -> bool { if line.all.front() is .Some(one) { one.is_picture } else { false } }
+priv fn Queue.oldest(line: Queue) -> u64 { if line.all.front() is .Some(one) { one.nth } else { std.u64.MAX } }
+priv fn is_about(one: Queued, line: Queue) -> bool { one.block is .None || one.block == Option.Some(line.block) }
+
+/// Whether the first of a line waits for nothing that was said before it.
+priv fn Out.may_go(o: Out, line: Queue, passed: u64) -> bool { line.oldest() < o.held_from(line, passed) }
+
+/// What a view shows from here on waits for something else. What waits for the log holds up only the view that it opens.
+priv fn Out.held_from(o: Out, line: Queue, passed: u64) -> u64 {
+    for i in 0..o.others.len() {
+        let .Some(one) = o.others.get(i) else { break }
+        if if one.after > passed { one.opens == Option.Some(line.view) } else { is_about(one, line) } { return one.nth }
     }
-    if part is .Some(one) { o.took(one, mut to) }
-    o.all = move rest
+    std.u64.MAX
 }
