@@ -1,5 +1,6 @@
-/// What is typed for a pane that is not there yet, or is away with its connection. The pane that the
-/// keyboard is for gets all of it, in order, as soon as it can. No other pane ever does.
+/// What is typed for a pane that is not there yet, or is away with its connection, and the commands that are given
+/// for it. The pane that the keyboard is for gets all of it, in order, as soon as it can. No other pane ever does,
+/// and what can't be done is said.
 namespace desk.app
 
 /// So much is kept for a connection: a key held down for minutes.
@@ -16,8 +17,9 @@ pub const EARLY: str = "early"
 priv enum Meant {
     /// The one that has the keyboard when the session is there for the first time.
     First,
-    /// The one that was asked for last on that connection.
-    Next { gen: u32 },
+    /// The one that was asked for last on that connection. Not the pane `not`, which was about to close: a command
+    /// that was given for the one after it is not for that one if it stays.
+    Next { gen: u32, not: str },
     /// That one, by its lasting name, while the same program runs in it.
     That { pane: str, run: Option<(bphux.server.Key, u64)> },
 }
@@ -27,7 +29,7 @@ pub enum Typed {
     /// None until the clipboard has been read.
     Text { text: Option<str> },
     /// What the person did between the keys, which says where the next ones go.
-    Run { act: bphux.input.Named },
+    Run { act: bphux.input.Named, command: Option<desk.base.Command> },
     Focus { pane: bphux.state.PaneId },
     Go { place: desk.base.Place },
     /// The server has not named the close yet. Keep Undo ahead of later keys.
@@ -45,11 +47,20 @@ priv struct Early {
     sends: Option<u32> = .None,
 }
 
-priv fn Early.is_text(e: Early) -> bool { e.what is .Key { .. } | .Text { .. } }
+pub fn Early.is_text(e: Early) -> bool { e.what is .Key { .. } | .Text { .. } }
+
+/// Whether it is for the one pane that had the keyboard, or was to get it. What the person did since may be for another.
+priv fn Early.is_aimed(e: Early) -> bool {
+    match e.what { .Key { .. } | .Text { .. } => true, .Run { command, .. } => is_of_pane(command), _ => false }
+}
 
 /// What becomes of the first that is kept for a connection.
 @derive(Copy)
-priv enum Turn { Wait, Send, LeaveOut, LeaveAllOut }
+priv enum Turn { Wait, Send, LeaveOut { why: Why }, LeaveAllOut { why: Why } }
+
+/// Why it is left out.
+@derive(Copy, Eq)
+priv enum Why { Late, Gone, Never, Elsewhere, Away, Refused }
 
 /// The connection of the frame that has the keyboard. A frame shows what the person asked for at once, so
 /// this is what is on screen.
@@ -64,15 +75,34 @@ pub fn App.waits(a: App, line: u32) -> Option<Meant> {
     let .Some(n) = a.numbered(line) else { return .Some(.First) }
     if a.any_line.contains(line) { return .Some(.First) }
     let l: view desk.line.Line = a.lines[n]
-    if !l.is_up() { return if a.gives_up(n) { .None } else { .Some(meant(l)) } }
-    if l.core.awaits() is .Some(_) { return .Some(.Next { gen: l.id.gen }) }
+    let last = a.newest(line)
+    let to = meant(l)
+    // A command before it may give the keyboard to another pane.
+    if last is .Some(i) && to is .That { .. } && !a.early[i].is_text() { to = .Next { gen: l.id.gen, not: "" } }
+    if !l.is_up() { return if a.gives_up(n) { .None } else { .Some(to) } }
+    if l.core.awaits() is .Some(_) { return .Some(.Next { gen: l.id.gen, not: if last is .Some(i) { a.early[i].not_for() } else { leaves(l) } }) }
     // The session shows no pane yet, or nobody knows whether the connection is still good.
-    if l.server.is_unsure() || l.core.typed_into().is_empty() { return .Some(meant(l)) }
+    if l.server.is_unsure() || l.core.typed_into().is_empty() { return .Some(to) }
     // What came before goes first.
-    let last: Option<Meant> = .None
-    for e in a.early { if e.line == line { last = .Some(e.to.clone()) } }
+    let .Some(i) = last else { return .None }
+    .Some(if to is .Next { .. } { to } else { a.early[i].to.clone() })
+}
+
+/// What came last of what is kept for a connection.
+priv fn App.newest(a: App, line: u32) -> Option<u64> {
+    let last: Option<u64> = .None
+    for i in 0..a.early.len() { if a.early[i].line == line { last = .Some(i) } }
     last
 }
+
+/// The pane that has the keyboard and is about to close, by its lasting name.
+priv fn leaves(l: desk.line.Line) -> str {
+    let on = l.core.focused() ?? { return "" }
+    if l.core.client.pane(on) is .Some(p) && !p.going.is_empty() { l.core.lasting(on) } else { "" }
+}
+
+/// What is typed in a row is for one pane. After anything else the keyboard may be anywhere.
+priv fn Early.not_for(e: Early) -> str { if e.is_text() && e.to is .Next { not, .. } { not.clone() } else { "" } }
 
 priv fn meant(l: desk.line.Line) -> Meant {
     if l.keyed() is .Some(k) { .That { pane: k.pane.clone(), run: k.run } } else { .First }
@@ -122,17 +152,6 @@ pub fn App.pasted(mut a: App, to: Asker, news: desk.base.News) {
     a.early[i].what = .Text { text }
 }
 
-/// Keeps a command of the shared client that comes while its pane is not there. False when it can go now, or
-/// when the pane is away: what is asked of a lost connection is refused, as ever.
-pub fn App.keep_run(mut a: App, w: u64, act: bphux.input.Named, command: Option<desk.base.Command>) -> bool {
-    let line = a.keyed(w) ?? { return false }
-    let .Some(to) = a.waits(line) else { return false }
-    if to is .That { .. } { return false }
-    let does = act.clone()
-    if command is .Some(c) { does = desk.base.named(c.does); does.args.append_move(act.args.clone()) }
-    a.keep(w, line, to, .Run { act: does })
-}
-
 /// Keeps a move of the keyboard behind the keys for a pane that is on its way in the same session.
 pub fn App.keep_behind(mut a: App, w: u64, n: u64, move what: Typed) -> bool {
     let .Some(to) = a.waits(a.lines[n].id.n) else { return false }
@@ -163,7 +182,7 @@ pub fn App.hand_over(mut a: App) {
     for n in 0..a.lines.len() {
         if std.mem.take(mut a.lines[n].lost) { a.leave_out_rest(n) }
         let missed = a.lines[n].core.take_missed()
-        if missed { a.leave_out(a.lines[n].id.n, false) }
+        if missed { a.leave_out(a.lines[n].id.n, false, .Never) }
     }
     let done: Vec<u32> = []
     loop {
@@ -172,8 +191,8 @@ pub fn App.hand_over(mut a: App) {
         match a.turn_of(i) {
             .Wait => done.push(line),
             .Send => { let e = a.early.remove(i) ?? { return }; a.hand(e) },
-            .LeaveOut => a.leave_out(line, false),
-            .LeaveAllOut => a.leave_out(line, true),
+            .LeaveOut { why } => a.leave_out(line, false, why),
+            .LeaveAllOut { why } => a.leave_out(line, true, why),
         }
     }
 }
@@ -190,29 +209,31 @@ priv fn App.late_at(a: App, e: Early) -> Option<u64> {
 
 priv fn App.turn_of(mut a: App, i: u64) -> Turn {
     let e = a.early[i].clone()
-    let wait: Turn = if a.late_at(e) is .Some(t) && a.now >= t { .LeaveAllOut } else { .Wait }
+    let wait: Turn = if a.late_at(e) is .Some(t) && a.now >= t { .LeaveAllOut { why: .Late } } else { .Wait }
     let n = a.numbered(e.line) ?? { return wait }
-    if a.gives_up(n) { return .LeaveAllOut }
-    if !a.lines[n].is_up() { return if e.to is .Next { .. } { .LeaveAllOut } else { wait } }
-    if e.to is .Next { gen } { if gen != a.lines[n].id.gen { return .LeaveAllOut } }
+    if a.gives_up(n) { return .LeaveAllOut { why: .Away } }
+    if !a.lines[n].is_up() { return if e.to is .Next { .. } { .LeaveAllOut { why: .Away } } else { wait } }
+    if e.to is .Next { gen, .. } { if gen != a.lines[n].id.gen { return .LeaveAllOut { why: .Away } } }
     if a.lines[n].core.awaits() is .Some(until) {
         if a.now < until { return .Wait }
         a.lines[n].core.give_up()
-        if e.what is .Restore { .. } { return .LeaveAllOut }
-        return .LeaveOut
+        if e.what is .Restore { .. } { return .LeaveAllOut { why: .Late } }
+        return .LeaveOut { why: .Late }
     }
     if a.lines[n].server.is_unsure() { return wait }
     if e.what is .Restore { undo } { return restore_turn(a.lines[n].core, undo, wait) }
-    if !e.is_text() { return .Send }
-    a.text_turn(n, e, wait)
+    if e.is_text() { return a.text_turn(n, e, wait) }
+    if e.what is .Run { .. } && e.is_aimed() { return a.run_turn(n, e, wait) }
+    .Send
 }
 
 /// A failed close or a vanished pane must never send the following keys to
 /// whichever tab happens to be active.
 priv fn restore_turn(c: bphux.state.Core, u: Undo, wait: Turn) -> Turn {
     if closing(c, u) { return wait }
-    if u.how is .Closed && pending_close(c, u.pane) is .None { return .LeaveAllOut }
-    if u.how is .Hidden { .. } && !c.hidden().any({ h => h.0 == u.pane }) { return .LeaveAllOut }
+    let lost = Turn.LeaveAllOut { why: if c.client.tabs.any({ t => t.root.holds(u.pane) }) { .Refused } else { .Gone } }
+    if u.how is .Closed && pending_close(c, u.pane) is .None { return lost }
+    if u.how is .Hidden { .. } && !c.hidden().any({ h => h.0 == u.pane }) { return lost }
     .Send
 }
 
@@ -220,7 +241,7 @@ priv fn App.text_turn(a: App, n: u64, e: Early, wait: Turn) -> Turn {
     // A question about a paste is open. What was typed after it comes after it.
     if a.asks_about_paste(e) { return .Wait }
     let p = a.pane_of(n, e.to) ?? { return wait }
-    if !a.runs_on(n, p, e.to) { return .LeaveAllOut }
+    if !a.runs_on(n, p, e.to) { return .LeaveAllOut { why: .Gone } }
     if e.what is .Text { text } {
         // Whether it is safe depends on what the program there has asked for.
         if text is .None || !a.is_drawn(n, p) { return wait }
@@ -253,10 +274,7 @@ priv fn App.hand(mut a: App, e: Early) {
     match e.what {
         .Key { key } => if a.pane_of(n, e.to) is .Some(p) { a.type_into(n, p, .SendKey { key: key.clone() }) },
         .Text { text } => a.hand_paste(n, e.win, e.to, text ?? ""),
-        .Run { act } => {
-            let pane: Option<bphux.state.PaneId> = if a.lines[n].core.client.focus() is .Some(p) { .Some(p.to_owned()) } else { .None }
-            a.perform(n, pane, act)
-        },
+        .Run { act, command } => a.hand_run(n, e, act, command),
         .Focus { pane } => a.lines[n].core.act(.FocusPane { pane: pane.clone() }),
         .Go { place } => a.lines[n].go(place),
         .Restore { undo } => a.take_back(n, undo),
@@ -284,14 +302,14 @@ pub fn App.type_into(mut a: App, n: u64, pane: bphux.state.PaneId, act: bphux.st
     if has { a.lines[n].core.act(act) } else { a.lines[n].core.type_into(pane, act) }
 }
 
-/// Drops what waits: all of it, or what was typed up to the next thing that the person did.
-priv fn App.leave_out(mut a: App, line: u32, all: bool) {
+/// Drops what waits: all of it, or what is for that pane, up to where the person went to another.
+priv fn App.leave_out(mut a: App, line: u32, all: bool, why: Why) {
     let lost = false
     loop {
         let i = a.early.find_index({ e => e.line == line }) ?? { break }
-        if !all && !a.early[i].is_text() { break }
+        if !all && !a.early[i].is_aimed() { break }
         let e = a.early.remove(i) ?? { break }
-        if e.is_text() { lost = true }
+        if e.is_text() { lost = true } else { a.say_not_done(e, why) }
     }
     if !lost { return }
     a.say_left_out(line)
@@ -308,7 +326,7 @@ priv fn App.leave_out_rest(mut a: App, n: u64) {
     a.lines[n].deaf_ns = a.now + PAUSE_NS
 }
 
-priv fn App.say_left_out(mut a: App, line: u32) { if a.numbered(line) is .Some(n) { a.lines[n].say(bphux.state.LEFT_OUT) } }
+pub fn App.say_left_out(mut a: App, line: u32) { if a.numbered(line) is .Some(n) { a.lines[n].say(bphux.state.LEFT_OUT) } }
 
 /// When the first that waits is given up.
 pub fn App.early_wake(a: App) -> Option<u64> {

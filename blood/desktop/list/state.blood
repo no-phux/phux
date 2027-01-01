@@ -144,7 +144,7 @@ pub fn commands() -> Vec<desk.base.Command> {
         desk.base.Command { name: "show", title: "Show a Session", group: .Session, given: "session" },
         desk.base.Command { name: "show-beside", title: "Show a Session Beside", group: .Session, given: "session" },
         desk.base.Command { name: "show-below", title: "Show a Session Below", group: .Session, given: "session" },
-        desk.base.Command { name: "fold-session", title: "Fold or Unfold the Session", group: .Session, also: "collapse expand hide list", mac: "cmd-shift-l", linux: "ctrl-shift-l", needs: .Pane },
+        desk.base.Command { name: "fold-session", title: "Fold or Unfold the Session", group: .Session, also: "collapse expand hide list", mac: "cmd-shift-l", linux: "ctrl-shift-l", needs: .Pane, reads: true },
         desk.base.Command { name: "fold-others", title: "Fold or Unfold All Other Sessions", group: .Session, also: "collapse expand hide list" },
         desk.base.Command { name: "list-wider", title: "Wider List", group: .Window, holds: true },
         desk.base.Command { name: "list-narrower", title: "Narrower List", group: .Window, holds: true },
