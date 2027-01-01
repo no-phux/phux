@@ -1,0 +1,80 @@
+name: tried-first-try
+on:
+  push: { branches: [try/tried-first] }
+permissions: { contents: read }
+jobs:
+  cli-green:
+    uses: ./.github/workflows/tried-part.yml
+    with: { how: green }
+  publish-green:
+    needs: cli-green
+    if: ${{ !cancelled() && needs.cli-green.result == 'success' }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { pattern: "green-*", path: dist, merge-multiple: true }
+      - if: false
+        run: echo more >>"dist/phux-server-next.$GITHUB_SHA-aarch64-apple-darwin.tar.gz"
+      - run: bash packaging/tried-first.sh "next.$GITHUB_SHA" dist
+      - run: echo published
+  cli-red:
+    uses: ./.github/workflows/tried-part.yml
+    with: { how: red }
+  publish-red:
+    needs: cli-red
+    if: ${{ !cancelled() && needs.cli-red.result == 'success' }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { pattern: "red-*", path: dist, merge-multiple: true }
+      - if: false
+        run: echo more >>"dist/phux-server-next.$GITHUB_SHA-aarch64-apple-darwin.tar.gz"
+      - run: bash packaging/tried-first.sh "next.$GITHUB_SHA" dist
+      - run: echo published
+  cli-skipped:
+    uses: ./.github/workflows/tried-part.yml
+    with: { how: skipped }
+  publish-skipped:
+    needs: cli-skipped
+    if: ${{ !cancelled() && needs.cli-skipped.result == 'success' }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { pattern: "skipped-*", path: dist, merge-multiple: true }
+      - if: false
+        run: echo more >>"dist/phux-server-next.$GITHUB_SHA-aarch64-apple-darwin.tar.gz"
+      - run: bash packaging/tried-first.sh "next.$GITHUB_SHA" dist
+      - run: echo published
+  cli-cancelled:
+    uses: ./.github/workflows/tried-part.yml
+    with: { how: cancelled }
+  publish-cancelled:
+    needs: cli-cancelled
+    if: ${{ !cancelled() && needs.cli-cancelled.result == 'success' }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { pattern: "cancelled-*", path: dist, merge-multiple: true }
+      - if: false
+        run: echo more >>"dist/phux-server-next.$GITHUB_SHA-aarch64-apple-darwin.tar.gz"
+      - run: bash packaging/tried-first.sh "next.$GITHUB_SHA" dist
+      - run: echo published
+  cli-other:
+    uses: ./.github/workflows/tried-part.yml
+    with: { how: other }
+  publish-other:
+    needs: cli-other
+    if: ${{ !cancelled() && needs.cli-other.result == 'success' }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { pattern: "other-*", path: dist, merge-multiple: true }
+      - if: true
+        run: echo more >>"dist/phux-server-next.$GITHUB_SHA-aarch64-apple-darwin.tar.gz"
+      - run: bash packaging/tried-first.sh "next.$GITHUB_SHA" dist
+      - run: echo published
