@@ -126,6 +126,8 @@ pub struct Host {
     pub lookups: Lookups = Lookups {},
     pub searches: Searches = Searches {},
     pub clipboards: Clipboards,
+    /// Whether this computer stays awake.
+    pub awake: Awake = Awake {},
     /// What macOS allowed when this server began, over all upgrades.
     pub allowed: Option<str> = .None,
     /// For the log, which the loop writes.

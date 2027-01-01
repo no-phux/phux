@@ -19,6 +19,7 @@ priv fn spec_of(name: str, effect: wire.Effect, need: wire.Need) -> wire.MethodS
 priv fn host_methods() -> Vec<wire.MethodSpec> {
     [
         spec_of("host.awake", .Read, needs(.Observe)),
+        spec_of("host.keep_awake", .Write, needs(.Input)),
         spec_of("host.listeners", .Read, needs(.Input)),
         spec_of("host.computers", .Read, all_verbs()),
         wire.MethodSpec { repeat: .Known(.Once), ..spec_of("host.open_listener", .Write, all_verbs()) },
@@ -58,7 +59,8 @@ priv struct ReviewAsked { block: str }
 pub fn Host.host_method(mut h: Host, i: u64, ask: Use) fails { edge.No } {
     match ask.method {
         // It never keeps the computer awake.
-        "host.awake" => h.say_json(i, ask, "null"),
+        "host.awake" => h.how_awake(i, ask),
+        "host.keep_awake" => h.keep_awake(i, ask)?,
         "host.listeners" => h.asks_edge(i, ask, .Listeners)?,
         "host.computers" => h.asks_edge(i, ask, .Computers)?,
         "host.reload" => h.reload(i, ask)?,

@@ -270,7 +270,10 @@ priv fn Loop.goes_on(mut l: Loop, mut host: Host, move up: Upgrade, no: Option<e
 priv fn Loop.becomes(mut l: Loop, mut host: Host, move up: Upgrade, now: u64) needs { Io } {
     for i in 0..l.conns.len() { if l.conns[i].keeps { l.conns[i].last_words(mut host) } }
     let typed = [t.clone() for one in std.mem.take(mut host.upgrading.withheld) if one.typed is .Some(t)]
+    // The next one decides for itself, and would not know of it.
+    l.inhibitor.lets_go()
     let why = l.exec(up, host.memory(typed))
+    host.decides_awake()
     host.upgrade_failed(why)
     host.types_again(typed)
     l.goes_on(mut host, move up, .None, now)
