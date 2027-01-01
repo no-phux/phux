@@ -1,0 +1,168 @@
+/// What Git prints for programs, read.
+namespace machine
+
+/// One changed path. A file that is staged and then edited again is there twice.
+@derive(std.Json, Eq, Show)
+pub struct Change {
+    pub path: str,
+    pub from: Option<str> = .None,
+    pub area: str,
+    pub code: str,
+    pub added: Option<u32> = .None,
+    pub deleted: Option<u32> = .None,
+    pub binary: bool = false,
+}
+
+@derive(std.Json, Eq, Show)
+pub struct Status {
+    pub root: str = "",
+    pub branch: Option<str> = .None,
+    pub head: Option<str> = .None,
+    pub upstream: Option<str> = .None,
+    pub ahead: u32 = 0,
+    pub behind: u32 = 0,
+    pub entries: Vec<Change> = [],
+    pub truncated: bool = false,
+    pub total: Option<u32> = .None,
+}
+
+priv const AREAS: [str; 4] = ["conflicted", "staged", "unstaged", "untracked"]
+
+priv fn lossy(bytes: [u8]) -> str { std.text.from_utf8_lossy(bytes) }
+
+/// At most `n` parts. The last has the rest.
+priv fn split_n(text: str, by: str, n: u64) -> Vec<str> {
+    let (out, rest): (Vec<str>, str) = ([], text.clone())
+    while out.len() + 1 < n {
+        let at = rest.find(by) ?? { break }
+        out.push(rest[..at].clone())
+        rest = rest[at + by.len()..].clone()
+    }
+    out.push(rest)
+    out
+}
+
+/// What is whole: a record that the end of an output cuts is none.
+pub fn records(ran: Ran) -> Vec<str> {
+    let end = ran.out.len()
+    if ran.is_cut { while end > 0 && ran.out[end - 1] != 0 { end -= 1 } }
+    let text = lossy(ran.out[..end])
+    [one.clone() for one in text.split("\0")]
+}
+
+/// `git status --porcelain=v2 --branch -z`.
+pub fn read_status(all: [str]) -> Status {
+    let (s, next): (Status, u64) = (Status {}, 0)
+    while next < all.len() {
+        let parts = split_n(all[next], " ", 2)
+        next += 1
+        if parts.len() < 2 { continue }
+        match parts[0] {
+            "#" => s.read_header(parts[1]),
+            "1" => s.read_tracked(split_n(parts[1], " ", 8), 7, .None),
+            "2" => {
+                // Without what it was called before, a renamed file can't be shown as what it is.
+                if next >= all.len() || all[next].is_empty() { continue }
+                next += 1
+                s.read_tracked(split_n(parts[1], " ", 9), 8, .Some(all[next - 1].clone()))
+            },
+            "u" => { let fields = split_n(parts[1], " ", 10); if fields.len() == 10 { s.entries.push(Change { path: fields[9].clone(), area: "conflicted", code: "U" }) } },
+            "?" => s.entries.push(Change { path: parts[1].clone(), area: "untracked", code: "?" }),
+            _ => {},
+        }
+    }
+    std.sort.sort_by_key(mut s.entries, { one => (AREAS.find_index({ area => area == one.area }) ?? 4, one.path.clone()) })
+    s
+}
+
+priv fn Status.read_header(mut s: Status, line: str) {
+    let parts = split_n(line, " ", 2)
+    if parts.len() < 2 { return }
+    match parts[0] {
+        "branch.oid" => if parts[1] != "(initial)" { s.head = .Some(parts[1].clone()) },
+        "branch.head" => if parts[1] != "(detached)" { s.branch = .Some(parts[1].clone()) },
+        "branch.upstream" => s.upstream = .Some(parts[1].clone()),
+        "branch.ab" => for one in parts[1].split(" ") {
+            if one.starts_with("+") { s.ahead = number(one[1..]) ?? 0 } else if one.starts_with("-") { s.behind = number(one[1..]) ?? 0 }
+        },
+        _ => {},
+    }
+}
+
+priv fn number(text: str) -> Option<u32> { .Some(std.num.parse_u32(text) ?? { return .None }) }
+
+priv fn Status.read_tracked(mut s: Status, fields: [str], path: u64, from: Option<str>) {
+    if fields.len() <= path || fields[0].len() != 2 { return }
+    let (index, tree) = (fields[0][..1].clone(), fields[0][1..].clone())
+    if index != "." { s.entries.push(Change { path: fields[path].clone(), from: from.clone(), area: "staged", code: index }) }
+    if tree != "." { s.entries.push(Change { path: fields[path].clone(), area: "unstaged", code: tree }) }
+}
+
+@derive(std.Json, Eq, Show)
+pub struct Counted { pub path: str, pub from: Option<str> = .None, pub added: Option<u32> = .None, pub deleted: Option<u32> = .None, pub binary: bool = false }
+
+/// `git diff --numstat -z`.
+pub fn read_counts(ran: Ran) -> Vec<Counted> {
+    let (all, out, next): (Vec<str>, Vec<Counted>, u64) = (records(ran), [], 0)
+    while next < all.len() {
+        let fields = split_n(all[next], "\t", 3)
+        next += 1
+        if fields.len() < 3 { continue }
+        let (path, from): (str, Option<str>) = (fields[2].clone(), .None)
+        if path.is_empty() {
+            if next + 1 >= all.len() { break }
+            from = .Some(all[next].clone())
+            path = all[next + 1].clone()
+            next += 2
+        }
+        out.push(Counted { path, from, added: number(fields[0]), deleted: number(fields[1]), binary: fields[0] == "-" && fields[1] == "-" })
+    }
+    out
+}
+
+@derive(std.Json, Eq, Show)
+pub struct Commit {
+    pub sha: str = "", pub short_sha: str = "", pub subject: str = "", pub author_name: str = "", pub author_email: str = "", pub time: i64 = 0, pub refs: Vec<str> = [],
+}
+
+/// As `read_commit` reads it.
+pub const COMMIT: str = "%H%x1f%h%x1f%an%x1f%ae%x1f%at%x1f%D%x1f%s"
+priv const BETWEEN: str = "\u{1f}"
+
+pub fn read_commit(record: str) -> Option<Commit> {
+    let text = record.clone()
+    while text.starts_with("\n") { text = text[1..].clone() }
+    let f = split_n(text, BETWEEN, 7)
+    if f.len() < 6 || f[0].is_empty() { return .None }
+    .Some(Commit {
+        sha: f[0].clone(), short_sha: f[1].clone(), author_name: f[2].clone(), author_email: f[3].clone(), time: std.num.parse_i64(f[4]) ?? 0,
+        refs: [one.clone() for one in f[5].split(", ") if !one.is_empty()], subject: if f.len() == 7 { f[6].clone() } else { "" },
+    })
+}
+
+@derive(std.Json, Eq, Show)
+pub struct Branch {
+    pub name: str, pub remote: bool = false, pub current: bool = false, pub upstream: Option<str> = .None, pub ahead: Option<u32> = .None, pub behind: Option<u32> = .None,
+    pub sha: str = "", pub time: i64 = 0, pub subject: str = "",
+}
+
+/// As `read_branch` reads it.
+pub const BRANCH: str = "--format=%(refname)%1f%(refname:short)%1f%(upstream:short)%1f%(upstream:track,nobracket)%1f%(objectname:short)%1f%(committerdate:unix)%1f%(contents:subject)"
+
+pub fn read_branch(line: str, current: str) -> Option<Branch> {
+    let f = split_n(line, BETWEEN, 7)
+    // The `HEAD` of a remote says which branch is the usual one there, and is none.
+    if f.len() < 6 || f[0].ends_with("/HEAD") { return .None }
+    let remote = f[0].starts_with("refs/remotes/")
+    let b = Branch { name: f[1].clone(), remote, current: !remote && !current.is_empty() && f[1] == current, sha: f[4].clone(), time: std.num.parse_i64(f[5]) ?? 0, subject: if f.len() == 7 { f[6].clone() } else { "" } }
+    if f[2].is_empty() { return .Some(b) }
+    b.upstream = .Some(f[2].clone())
+    if f[3] != "gone" { b.ahead = .Some(after(f[3], "ahead ")); b.behind = .Some(after(f[3], "behind ")) }
+    .Some(b)
+}
+
+/// The number after `word` in `ahead 2, behind 1`.
+priv fn after(track: str, word: str) -> u32 {
+    for part in track.split(", ") { if part.starts_with(word) { return number(part[word.len()..]) ?? 0 } }
+    0
+}

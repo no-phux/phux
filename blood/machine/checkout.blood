@@ -1,0 +1,136 @@
+/// What is asked about a checkout, and what is answered.
+namespace machine
+
+/// One answer is no longer than this. JSON can make a text six times as long.
+priv const LONGEST_ANSWER: u64 = 4 * 1024 * 1024
+/// Other rows are only counted.
+pub const MOST_ENTRIES: u64 = 5000
+
+/// What may be asked. Each `op` takes some of the others.
+@derive(std.Json)
+pub struct Wanted {
+    pub op: str,
+    pub path: Option<str> = .None,
+    pub area: Option<str> = .None,
+    pub skip: Option<u32> = .None,
+    pub limit: Option<u32> = .None,
+    pub dir: Option<str> = .None,
+    pub max_bytes: Option<u32> = .None,
+    pub paths: Option<Vec<str>> = .None,
+    pub sha: Option<str> = .None,
+    pub seen: Option<str> = .None,
+}
+
+priv const OPS: [(str, str); 11] = [
+    ("status", ""), ("diff", "path area"), ("log", "skip limit"), ("branches", ""), ("tree", "dir"), ("read", "path max_bytes"), ("pull_request", ""),
+    ("stage", "paths"), ("unstage", "paths"), ("show", "sha"), ("wait", ""),
+]
+
+/// Whether it is one of them, with all that it takes.
+pub fn Wanted.is_whole(w: Wanted) -> bool {
+    let op = OPS.find({ one => one.0 == w.op }) ?? { return false }
+    op.1.split(" ").all { one => match one {
+        "path" => w.path is .Some(_), "area" => w.area is .Some(_), "skip" => w.skip is .Some(_), "limit" => w.limit is .Some(_), "dir" => w.dir is .Some(_),
+        "max_bytes" => w.max_bytes is .Some(_), "paths" => w.paths is .Some(_), "sha" => w.sha is .Some(_), _ => true,
+    } }
+}
+
+pub fn Wanted.changes_it(w: Wanted) -> bool { w.op == "stage" || w.op == "unstage" }
+
+pub enum Answer {
+    Status(Status),
+    Diff(Diff),
+    Log(Log),
+    Branches(Branches),
+    Tree(Tree),
+    File(Text),
+    PullRequest(PullRequest),
+    Commit(Detail),
+    Stamp(str),
+    Refused(Trouble),
+}
+
+/// Blocks as long as Git does.
+pub fn answer_of(folder: str, w: Wanted, around: Around) -> Answer needs { Runs, std.os.Libc } {
+    read_checkout(folder, w, around) catch { why => Answer.Refused(why) }
+}
+
+priv fn read_checkout(folder: str, w: Wanted, around: Around) -> Answer needs { Runs, std.os.Libc } fails { Trouble } {
+    let c = Checkout.at(folder, around)?
+    match w.op {
+        "status" => .Status(c.status()?),
+        "diff" => .Diff(c.diff(w.path ?? "", w.area ?? "")?),
+        "log" => .Log(c.log(w.skip ?? 0, w.limit ?? 0, w.path)?),
+        "branches" => .Branches(c.branches()?),
+        "tree" => .Tree(c.tree(w.dir ?? "")?),
+        "read" => .File(c.read(w.path ?? "", w.max_bytes ?? 0)?),
+        "pull_request" => .PullRequest(c.pull_request()?),
+        "show" => .Commit(c.show(w.sha ?? "")?),
+        _ => fail trouble("invalid_request", "this server does not know \"${w.op}\""),
+    }
+}
+
+/// Everything that is answered has its kind in front.
+priv fn kinded<T: std.Json>(kind: str, value: T) -> str { "{\"kind\":\"$kind\",${std.json.encode(value)[1..]}" }
+
+@derive(std.Json)
+priv struct Stamped { stamp: str }
+@derive(std.Json)
+priv struct Refusal { code: str, message: str }
+
+pub fn Answer.json(a: Answer) -> str {
+    match a {
+        .Status(one) => kinded("status", one),
+        .Diff(one) => kinded("diff", one),
+        .Log(one) => kinded("log", one),
+        .Branches(one) => kinded("branches", one),
+        .Tree(one) => kinded("tree", one),
+        .File(one) => kinded("file", one),
+        .PullRequest(one) => kinded("pull_request", one),
+        .Commit(one) => kinded("commit", one),
+        .Stamp(stamp) => kinded("stamp", Stamped { stamp: stamp.clone() }),
+        .Refused(why) => kinded("refused", Refusal { code: why.code.clone(), message: why.message.clone() }),
+    }
+}
+
+/// What fits into an answer: half of it, half of that, and so on, which says that it is not all.
+pub fn said_answer(move a: Answer) -> Said {
+    for _ in 0..9 {
+        let text = a.json()
+        if text.len() <= LONGEST_ANSWER { return in_json(text) }
+        a = halved(move a)
+    }
+    in_json(Answer.Refused(trouble("invalid_request", "the answer is too large to send")).json())
+}
+
+pub fn in_json(text: str) -> Said { Said { format: "host.json/1", bytes: std.bytes.of_str(text).clone() } }
+
+priv fn halved(move a: Answer) -> Answer {
+    match move a {
+        .Status(one) => { let o = one; o.entries = first_half(o.entries); o.truncated = true; .Status(o) },
+        .Diff(one) => { let o = one; o.text = half(o.text); o.truncated = true; .Diff(o) },
+        .Log(one) => { let o = one; o.commits = first_half(o.commits); o.has_more = true; .Log(o) },
+        .Branches(one) => { let o = one; o.branches = first_half(o.branches); o.truncated = true; .Branches(o) },
+        .Tree(one) => { let o = one; o.entries = first_half(o.entries); o.truncated = true; .Tree(o) },
+        .File(one) => { let o = one; o.text = half(o.text); o.truncated = true; .File(o) },
+        .PullRequest(one) => { let o = one; o.checks = first_half(o.checks); .PullRequest(o) },
+        .Commit(one) => {
+            let o = one
+            if o.diff.is_empty() { o.files = first_half(o.files); o.message = half(o.message) }
+            o.diff = half(o.diff)
+            o.truncated = true
+            .Commit(o)
+        },
+        .Stamp(one) => .Stamp(one),
+        .Refused(why) => .Refused(trouble(why.code, half(why.message))),
+    }
+}
+
+priv fn first_half<T: Clone>(all: [T]) -> Vec<T> { all[..all.len() / 2].to_vec() }
+
+/// About half of it, to the end of a line if there is one.
+priv fn half(text: str) -> str {
+    let cut = std.text.floor_char_boundary(text, text.len() / 2)
+    let end = text[..cut].rfind("\n") ?? { return text[..cut].clone() }
+    text[..end + 1].clone()
+}

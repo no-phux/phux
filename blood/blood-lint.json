@@ -1,1 +1,1 @@
-{"lexicon":true,"allow":["large_copy_struct","shadowed_param"]}
+{"lexicon":true,"allow":["large_copy_struct","shadowed_param","trivial_is_predicate","lex_of_prefix","enum_none_variant"]}

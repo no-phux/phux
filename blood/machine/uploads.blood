@@ -1,0 +1,186 @@
+/// Files that clients send. A client chooses no path: each of its files has a name of ours in one folder, and is there
+/// once all of it came and its digest is the one that was said. One thread writes them, a piece at a time.
+namespace machine
+
+pub struct Uploads {
+    pub dir: str,
+    /// How much the folder may hold. 0 is without an end.
+    pub most_bytes: u64 = 8_589_934_592, pub most_files: u64 = 10_000,
+}
+
+/// What began and was not gone on with for a day is thrown away. What came whole stays.
+priv const DAY_NS: i64 = 86_400_000_000_000
+
+pub fn Around.uploads(a: Around) -> Uploads fails { Trouble } {
+    let data = a.variable("XDG_DATA_HOME") ?? (if a.variable("HOME") is .Some(home) { "$home/.local/share" } else { "" })
+    let dir = a.variable("PHUX_UPLOAD_DIR") ?? (if data.is_empty() { fail trouble("no_folder", "file upload directory unavailable: neither HOME nor XDG_DATA_HOME is set") } else { "$data/phux/uploads" })
+    let usual = Uploads { dir: "" }
+    Uploads { dir, most_bytes: a.number("PHUX_UPLOAD_MAX_BYTES") ?? usual.most_bytes, most_files: a.number("PHUX_UPLOAD_MAX_FILES") ?? usual.most_files }
+}
+
+/// One that has something in it.
+pub fn Around.variable(a: Around, name: str) -> Option<str> {
+    let one = (a.env.find { one => one.starts_with("$name=") })?
+    let value = one[name.len() + 1..]
+    if value.is_empty() { .None } else { .Some(value.clone()) }
+}
+
+priv fn Around.number(a: Around, name: str) -> Option<u64> { .Some(std.num.parse_u64(a.variable(name)?) ?? { return .None }) }
+
+priv struct Places { part: str, meta: str, whole: str }
+
+pub fn Uploads.paths(u: Uploads, name: str, ending: str) -> Places {
+    Places { part: "${u.dir}/.phux-upload-$name.part", meta: "${u.dir}/.phux-upload-$name.meta", whole: "${u.dir}/phux-upload-$name.$ending" }
+}
+
+priv fn io(why: std.sys.IoError) -> Trouble { trouble("io", "file upload I/O failed: ${why.kind}") }
+
+/// Writes one piece.
+pub fn Uploads.take(u: Uploads, whose: str, p: Put) -> Landed needs { std.sys.Fs, std.sys.Clock, std.os.Libc } fails { Trouble } {
+    let (name, ending) = (p.name(whose), std.text.ascii_lower_str(p.ending))
+    let at = u.paths(name, ending)
+    u.take_at(at, name, "$ending\n$whose", p) catch { why => {
+        // Of what there is no room for nothing stays.
+        if why.code == FULL { throw_away(at) }
+        fail why
+    } }
+}
+
+priv fn throw_away(at: Places) needs { std.sys.Fs } {
+    std.sys.Fs.remove(at.part) ?? { return }
+    std.sys.Fs.remove(at.meta) ?? {}
+}
+
+priv fn Uploads.take_at(u: Uploads, at: Places, name: str, about: str, p: Put) -> Landed needs { std.sys.Fs, std.sys.Clock, std.os.Libc } fails { Trouble } {
+    p.check()?
+    std.sys.Fs.make_dir_all(u.dir) catch { why => fail io(why) }
+    close_to_others(u.dir) catch { why => fail io(why) }
+    let held = u.sweep(name)?
+    let is_new = is_begun(at.meta, about)? == false
+    if is_new && u.most_files > 0 && held.files >= u.most_files { fail u.full("it holds ${held.files} uploads (limit ${u.most_files})") }
+    if size_at(at.whole) is .Some(len) { return compare(at.whole, len, p)? }
+    let added = p.end().saturating_sub(size_at(at.part) ?? 0)
+    if u.most_bytes > 0 && added > 0 && held.bytes + added > u.most_bytes {
+        fail u.full("it holds ${held.bytes} bytes and this chunk adds $added (limit ${u.most_bytes})")
+    }
+    if is_new { write_new(at.meta, about) catch { why => fail io(why) } }
+    let len = append(at.part, p)?
+    if p.sha256 is .Some(sum) { finish(at, p, len, sum)? } else { Landed { next: len, path: .None } }
+}
+
+priv fn Uploads.full(u: Uploads, what: str) -> Trouble {
+    trouble(FULL, "file upload quota exhausted: $what in ${u.dir}; delete finished uploads there, or raise PHUX_UPLOAD_MAX_FILES / PHUX_UPLOAD_MAX_BYTES on the server (0 disables a limit)")
+}
+
+/// Only for who the server runs as.
+priv fn close_to_others(dir: str) needs { std.sys.Fs, std.os.Libc } fails { std.sys.IoError } {
+    if std.sys.Fs.lstat(dir)?.mode & 0o077 == 0 { return }
+    let fd = std.sys.Fs.open(dir, .Read)?
+    defer std.sys.Fs.close_quiet(move fd)
+    std.os.fchmod(fd.borrow().raw_fd(), 0o700) catch { _ => fail std.sys.io(.Denied, dir) }
+}
+
+/// Whether there is something of it already, which has to be of the same kind.
+priv fn is_begun(meta: str, about: str) -> bool needs { std.sys.Fs } fails { Trouble } {
+    if size_at(meta) is .None { return false }
+    let was = std.sys.Fs.read_text(meta) catch { _ => fail trouble("io", "file upload I/O failed") }
+    if was != about { fail invalid("file upload extension changed across chunks") }
+    true
+}
+
+priv fn write_new(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), .CreateNew, 0o600)?
+    defer std.sys.Fs.close_quiet(move fd)
+    std.sys.Fs.write_all(fd, std.bytes.of_str(text))?
+    std.sys.Fs.sync(fd, .Ordered)?
+}
+
+priv fn size_at(path: str) -> Option<u64> needs { std.sys.Fs } { .Some((std.sys.Fs.lstat(path) ?? { return .None }).len) }
+
+/// Adds what is new in this piece, and says how long the file is then.
+priv fn append(path: str, p: Put) -> u64 needs { std.sys.Fs } fails { Trouble } {
+    let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), .ReadWriteCreateNoFollow, 0o600) catch { why => fail io(why) }
+    defer std.sys.Fs.close_quiet(move fd)
+    let len = std.sys.Fs.size(fd) catch { why => fail io(why) }
+    if p.offset > len { fail invalid("file upload offset gap: expected at most $len, got ${p.offset}") }
+    let again = std.num.min(len, p.end()) - p.offset
+    if !holds(fd, p.offset, p.data[..again])? { fail invalid("file upload retry bytes do not match the retained chunk") }
+    let at = len
+    while at < p.end() { at += std.sys.Fs.write_at(fd, at, p.data[at - p.offset..]) catch { why => fail io(why) } }
+    at
+}
+
+/// Whether these bytes are at that place in it.
+priv fn holds(fd: std.os.Fd, at: u64, data: [u8]) -> bool needs { std.sys.Fs } fails { Trouble } {
+    if data.is_empty() { return true }
+    let there = std.sys.Fs.read_exact_at(fd, at, data.len()) catch { _ => fail trouble("io", "file upload I/O failed") }
+    there == data.to_vec()
+}
+
+/// The last piece came: it is the file that was meant, or nothing stays of it.
+priv fn finish(at: Places, p: Put, len: u64, sum: Vec<u8>) -> Landed needs { std.sys.Fs } fails { Trouble } {
+    if len != p.end() { fail invalid("final file upload chunk ends before retained data") }
+    let fd = std.sys.Fs.open(at.part, .ReadWriteNoFollow) catch { why => fail io(why) }
+    defer std.sys.Fs.close_quiet(move fd)
+    if digest_of(fd)? != sum { throw_away(at); fail invalid("file upload SHA-256 mismatch") }
+    std.sys.Fs.sync(fd, .Stable) catch { why => fail io(why) }
+    std.sys.Fs.rename(at.part, at.whole) catch { why => fail io(why) }
+    Landed { next: len, path: .Some(at.whole.clone()) }
+}
+
+/// Somebody did not hear that a file came whole, and sends a piece again.
+priv fn compare(path: str, len: u64, p: Put) -> Landed needs { std.sys.Fs } fails { Trouble } {
+    if p.end() > len { fail invalid("file upload retry extends beyond the completed file") }
+    let fd = std.sys.Fs.open(path, .Read) catch { why => fail io(why) }
+    defer std.sys.Fs.close_quiet(move fd)
+    if !holds(fd, p.offset, p.data)? { fail invalid("file upload retry bytes do not match the completed file") }
+    if p.sha256 is .Some(sum) { if digest_of(fd)? != sum { fail invalid("file upload SHA-256 mismatch") } }
+    Landed { next: len, path: .Some(path.clone()) }
+}
+
+priv const BLOCK: u64 = 256 * 1024
+
+pub fn digest_of(fd: std.os.Fd) -> Vec<u8> needs { std.sys.Fs } fails { Trouble } {
+    let hash = std.crypto.Sha256.new()
+    let (at, block) = (0u64, std.bytes.Bytes.new())
+    loop {
+        block.clear()
+        let n = std.sys.Fs.read_at(fd, at, BLOCK, mut block) catch { why => fail io(why) }
+        if n == 0 { return hash.finish().to_vec() }
+        hash.update(block.view_of())
+        at += n
+    }
+}
+
+@derive(Copy)
+priv struct Holds { files: u64 = 0, bytes: u64 = 0 }
+
+priv const BEGUN: str = ".phux-upload-"
+priv const WHOLE: str = "phux-upload-"
+
+/// What the folder holds, without what is thrown away now. The one called `name` is gone on with.
+priv fn Uploads.sweep(u: Uploads, name: str) -> Holds needs { std.sys.Fs, std.sys.Clock } fails { Trouble } {
+    let now = std.sys.Clock.wall()
+    let (sum, metas): (Holds, Vec<(str, bool)>) = (Holds {}, [])
+    let used: std.BTreeSet<str> = std.BTreeSet.new()
+    used.insert(name.clone())
+    for one in std.sys.Fs.list(u.dir) catch { why => fail io(why) } {
+        if !one.name.starts_with(BEGUN) && !one.name.starts_with(WHOLE) { continue }
+        let about = std.sys.Fs.lstat("${u.dir}/${one.name}") ?? { continue }
+        let is_old = now.ns - about.modified.ns >= DAY_NS
+        let id = id_in(one.name)
+        if one.name.ends_with(".meta") && one.name.starts_with(BEGUN) { metas.push((id, is_old)); continue }
+        if one.name.starts_with(BEGUN) && is_old && id != name { std.sys.Fs.remove("${u.dir}/${one.name}") ?? {}; continue }
+        sum.files += 1
+        sum.bytes += about.len
+        used.insert(id)
+    }
+    for (id, is_old) in metas { if is_old && !used.contains(id) { std.sys.Fs.remove("${u.dir}/$BEGUN$id.meta") ?? {} } }
+    sum
+}
+
+priv fn id_in(file: str) -> str {
+    let rest = file[if file.starts_with(BEGUN) { BEGUN.len() } else { WHOLE.len() }..].clone()
+    let end = rest.find(".") ?? rest.len()
+    rest[..end].clone()
+}

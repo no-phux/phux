@@ -1,0 +1,15 @@
+namespace words
+
+priv fn reason(said: str) -> str { match try read(said) { .Ok(t) => t.text(), .Err(w) => w.reason } }
+
+test "what a target says, and how it is written" {
+    for said in ["self", "starter", "right", "@7", "#build", "%tests", "work:logs", "work", "box/@7", "a/b/%tests", "^3fga2c", "my.name"] { assert reason(said) == said }
+    assert read("^3FGA2C")? == .Key { on: "", start: "3fga2c" }
+    assert read("box/@7")?.elsewhere() == Option.Some(("box", "@7")) && read("@7")?.elsewhere() is .None
+}
+
+test "what means nothing, or something that is not done any more" {
+    for said in [".", "=", "work:1", "work:1.2"] { assert reason(said) == "retired_target" }
+    for said in ["@", "@x", "@99999999999", "^ab", "^3fga21", "RIGHT", "right of @7", "box/#tag", "%", " "] { assert reason(said) == "invalid_target" }
+    assert reason("") == "no_target"
+}

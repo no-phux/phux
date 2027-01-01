@@ -1,0 +1,85 @@
+/// A piece of a file that a client sends, and what it is told of it.
+namespace machine
+
+pub const PUT_PIECE: str = "host.put/1"
+pub const MOST_IN_PIECE: u64 = 1024 * 1024
+priv const MOST_IN_FILE: u64 = 64 * 1024 * 1024
+priv const LONGEST_ENDING: u64 = 16
+
+@derive(Eq, Show)
+pub struct Put {
+    /// What its sender calls it.
+    pub id: Vec<u8>, pub offset: u64, pub ending: str, pub data: Vec<u8>,
+    /// Of the whole file, and only with its last piece.
+    pub sha256: Option<Vec<u8>>,
+}
+
+pub fn Put.read(bytes: [u8]) -> Put fails { Trouble } {
+    let r = std.bytes.Reader.new(bytes)
+    parts_of(mut r) ?? { fail trouble("misasked", "the piece can't be read") }
+}
+
+priv fn parts_of(mut r: std.bytes.Reader) -> Option<Put> {
+    let id = r.take(16)?.to_vec()
+    let offset = r.u64_be()?
+    let ending = std.text.from_utf8(r.take(r.u32_be()?.to_u64())?.to_vec()) ?? { return .None }
+    let len = r.u32_be()?.to_u64()
+    if len > MOST_IN_PIECE { return .None }
+    let data = r.take(len)?.to_vec()
+    let sha256: Option<Vec<u8>> = if r.bool()? { .Some(r.take(32)?.to_vec()) } else { .None }
+    if r.is_empty() { .Some(Put { id, offset, ending, data, sha256 }) } else { .None }
+}
+
+/// The name of it here, so that nobody goes on with somebody else's. `whose` is who sends it.
+pub fn Put.name(p: Put, whose: str) -> str {
+    let hash = std.crypto.Sha256.new()
+    hash.update(std.bytes.of_str(whose))
+    hash.update(p.id)
+    std.enc.hex_str(hash.finish()[..16])
+}
+
+pub fn Put.end(p: Put) -> u64 { p.offset + p.data.len() }
+
+/// Whether it can be a piece of a file at all.
+pub fn Put.check(p: Put) fails { Trouble } {
+    let is_ending = !p.ending.is_empty() && p.ending.len() <= LONGEST_ENDING && std.bytes.of_str(p.ending).all({ b => std.text.is_ascii_alnum(b) })
+    if !is_ending { fail invalid("file upload extension must be 1-16 ASCII letters or digits") }
+    if p.offset > MOST_IN_FILE || p.end() > MOST_IN_FILE { fail trouble(FULL, "file upload exceeds the $MOST_IN_FILE byte limit") }
+    if p.sha256 is .None && p.data.is_empty() { fail invalid("non-final file upload chunk must make progress") }
+}
+
+/// What makes an upload impossible, and what there is no room for.
+priv const INVALID: str = "invalid"
+priv const FULL: str = "full"
+
+priv fn invalid(why: str) -> Trouble { trouble(INVALID, why) }
+
+/// How much of it is there, and where it is once all of it came.
+@derive(Eq, Show)
+pub struct Landed { pub next: u64, pub path: Option<str> }
+
+priv const DONE: u8 = 1
+priv const REFUSED: u8 = 2
+priv const FILE_UPLOAD: u8 = 5
+
+pub fn said_landed(landed: Result<Landed, Trouble>) -> Said {
+    let out = std.bytes.Bytes.new()
+    match landed {
+        .Ok(one) => {
+            out.push_bytes([DONE, FILE_UPLOAD])
+            out.push_u64_be(one.next)
+            out.push_byte(if one.path is .Some(_) { 1 } else { 0 })
+            if one.path is .Some(path) { push_text(mut out, path) }
+        },
+        .Err(why) => {
+            out.push_byte(REFUSED)
+            out.push_u16_be(match why.code { "invalid" => 200, "full" => 202, _ => 65535 })
+            push_text(mut out, why.message)
+        },
+    }
+    let f = Fields.new()
+    f.field(2, out.view_of())
+    f.done()
+}
+
+priv fn push_text(mut out: std.bytes.Bytes, text: str) { out.push_u32_be(text.len().to_u32()); out.push_bytes(std.bytes.of_str(text)) }

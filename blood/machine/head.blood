@@ -1,0 +1,49 @@
+/// Which branch a folder is on, as Git's own files say. No `git` runs for it.
+namespace machine
+
+/// So much of a commit's number is a name for it.
+priv const SHORT: u64 = 8
+/// The longest path, and its `gitdir:`.
+priv const MOST_OF_HEAD: u64 = 4096 + 16
+priv const LONGEST_BRANCH: u64 = 256
+
+/// The branch of the checkout that `folder` is in, or the beginning of the commit it is at without one.
+pub fn branch_of(folder: str) -> Option<str> needs { std.sys.Fs } {
+    let name = named_by(start_of("${git_dir_for(folder)?}/HEAD")?)?
+    .Some(name[..std.text.floor_char_boundary(name, LONGEST_BRANCH)].clone())
+}
+
+/// The first `.git` from there upwards: the folder itself, or a file that says where it is.
+priv fn git_dir_for(folder: str) -> Option<str> needs { std.sys.Fs } {
+    let dir = folder.clone()
+    loop {
+        let at = std.path.join(dir, ".git")
+        if (try std.sys.Fs.lstat(at)) is .Ok(about) {
+            if about.kind == .Dir { return .Some(at) }
+            let text = start_of(at)?
+            if !text.starts_with("gitdir:") { return .None }
+            let to = text[7..].trim()
+            return if to.is_empty() { .None } else { .Some(std.path.join(dir, to)) }
+        }
+        if dir == "/" || dir.is_empty() { return .None }
+        let cut = dir.rfind("/") ?? { return .None }
+        dir = if cut == 0 { "/" } else { dir[..cut].clone() }
+    }
+}
+
+/// Anybody may have written it, so it is a plain file and short, or nothing.
+priv fn start_of(path: str) -> Option<str> needs { std.sys.Fs } {
+    let bytes = std.sys.Fs.read_regular_bounded(path, MOST_OF_HEAD) ?? { return .None }
+    .Some(std.text.from_utf8(std.bytes.Bytes.into_vec(move bytes)) ?? { return .None })
+}
+
+priv fn named_by(head: str) -> Option<str> {
+    let end = head.find("\n") ?? head.len()
+    let line = head[..end].trim().clone()
+    if line.starts_with("ref:") {
+        let ref = line[4..].trim().clone()
+        let name = if ref.starts_with("refs/heads/") { ref[11..].clone() } else { ref[if ref.contains("/") { (ref.rfind("/") ?? 0) + 1 } else { 0 }..].clone() }
+        return if name.is_empty() { .None } else { .Some(name) }
+    }
+    if line.len() >= SHORT && std.bytes.of_str(line).all({ b => std.text.is_ascii_hexdigit(b) }) { .Some(line[..SHORT].clone()) } else { .None }
+}
