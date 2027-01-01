@@ -28,8 +28,9 @@ struct Now {
     old: Old,
     /// How many pieces to the computer could not pass.
     held: u32,
-    /// How many of the two directions of the one before are over.
-    ended: u32,
+    /// What still goes one way or the other: on this one, and on the one before.
+    open: u32,
+    old_open: u32,
     over: bool,
 }
 
@@ -47,6 +48,14 @@ impl Now {
     fn is(self, which: u32) -> bool {
         let is_old = self.old != Old::Gone && self.which == which + 1;
         (self.which == which || is_old) && !self.over
+    }
+
+    const fn open_on(&mut self, which: u32) -> &mut u32 {
+        if self.which == which {
+            &mut self.open
+        } else {
+            &mut self.old_open
+        }
     }
 
     /// Whether anything of that network passes, where the newest one does.
@@ -75,7 +84,8 @@ impl Net {
                 slow: Duration::ZERO,
                 old: Old::Gone,
                 held: 0,
-                ended: 0,
+                open: 0,
+                old_open: 0,
                 over: false,
             }),
             turned: Condvar::new(),
@@ -96,21 +106,25 @@ impl Net {
         self.turns(|now| now.held += 1);
     }
 
-    /// One direction of a connection is over.
+    /// So many directions are open now.
+    fn begins(&self, which: u32, ways: u32) {
+        self.turns(|now| *now.open_on(which) += ways);
+    }
+
+    /// One of them is over.
     fn ends(&self, which: u32) {
         self.turns(|now| {
-            if now.which != which {
-                now.ended += 1;
-            }
+            let open = now.open_on(which);
+            *open = open.saturating_sub(1);
         });
     }
 
     fn sees(&self, what: &str, is: impl Fn(&Now) -> bool) {
-        let now = self.now.lock().unwrap();
-        let (_now, waited) = self
+        let waited = self
             .turned
-            .wait_timeout_while(now, SOON, |now| !is(now))
-            .unwrap();
+            .wait_timeout_while(self.now.lock().unwrap(), SOON, |now| !is(now))
+            .unwrap()
+            .1;
         assert!(!waited.timed_out(), "never: {what}");
     }
 
@@ -178,7 +192,8 @@ impl Between {
                 slow: Duration::ZERO,
                 old: Old::Gone,
                 held: 0,
-                ended: 0,
+                open: 0,
+                old_open: now.open,
                 over: false,
             };
         });
@@ -195,7 +210,7 @@ impl Between {
     pub fn lets_go(&self) {
         self.net.turns(|now| now.old = Old::Late);
         self.net
-            .sees("the end of the one before", |now| now.ended >= 2);
+            .sees("the end of the one before", |now| now.old_open == 0);
     }
 
     /// Datagrams.
@@ -212,13 +227,13 @@ impl Between {
             while !passes.now().over {
                 let came = front.recv_from(&mut bytes);
                 let now = passes.now();
-                if now.old == Old::Late && now.ended == 0 {
+                if now.old == Old::Late && !held.is_empty() {
                     for (which, back, bytes) in std::mem::take(&mut held) {
                         if now.is(which) {
                             send(&back, &bytes);
                         }
                     }
-                    passes.turns(|now| now.ended = 2);
+                    passes.turns(|now| now.old_open = 0);
                 }
                 let Ok((len, from)) = came else {
                     continue;
@@ -235,6 +250,9 @@ impl Between {
                 if now.is(*which) && now.passes(*which, now.up) {
                     send(back, &bytes[..len]);
                 } else {
+                    if held.is_empty() {
+                        passes.begins(*which, 1);
+                    }
                     held.push((*which, back.clone(), bytes[..len].to_vec()));
                     passes.holds();
                 }
@@ -257,6 +275,7 @@ impl Between {
                 let (Ok(near), Ok(far)) = (near, TcpStream::connect(to)) else {
                     continue;
                 };
+                passes.begins(now.which, 2);
                 let (near2, far2) = (near.try_clone().unwrap(), far.try_clone().unwrap());
                 let (up, down) = (passes.clone(), passes.clone());
                 thread::spawn(move || {
@@ -296,8 +315,8 @@ fn answers(net: &Net, which: u32, from: &UdpSocket, front: &UdpSocket, to: Socke
 fn hangs_up(to: &TcpStream, net: &Net, which: u32) {
     if net.now().is(which) {
         drop(to.shutdown(Shutdown::Write));
-        net.ends(which);
     }
+    net.ends(which);
     net.waits(|now| !now.is(which));
     // Neither side hears that a network is gone.
     net.waits(|now| now.over);
