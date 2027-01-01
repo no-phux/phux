@@ -102,6 +102,11 @@ export function cliVerdict(
   const broken = failed.filter((test) => !fails.has(test));
   const fixed = [...fails.keys()].filter((test) => all.get(test) === true);
   const lines = [`${all.size - failed.length} of ${all.size} passed`];
+  const unseen = failed.filter((test) => fails.get(test)?.startsWith("here:") === true);
+  if (unseen.length > 0)
+    lines.push(
+      `${unseen.length} that did not pass lack something on this computer: see them pass in CI`,
+    );
   if (fixed.length > 0)
     lines.push(`\npass now: take them out of ${CLI_LIST}`, ...fixed.map((t) => `  ${t}`));
   if (broken.length > 0) lines.push("\ndid not pass:", ...broken.map((t) => `  ${t}`));

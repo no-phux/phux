@@ -90,7 +90,8 @@ priv fn Reader.long(mut r: Reader, root: Node, word: str) fails { Misuse } {
     for t in root.options(r.line.path) {
         if t.long != name { continue }
         if !t.has_value() {
-            if attached is .Some(typed) { fail .NotAsked { take: t.clone(), typed } }
+            // 1.x took `--json=false` as `--json`, and scripts have it. `--yes=false` must not mean yes.
+            if attached is .Some(typed) && t.long != "json" { fail .NotAsked { take: t.clone(), typed } }
             return r.give(root, t, .None)
         }
         let value = if attached is .Some(_) { attached } else { r.next_value(t)? }

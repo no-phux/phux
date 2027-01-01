@@ -47,7 +47,8 @@ rust = [
 
 # The tests that do not pass yet, and why. Every other one has to. Those with
 # `here:` fail with the Rust command line too, on a computer that lacks what
-# they name.
+# they name. That is no pass: CI, which has all that, has to show them as passed
+# before anybody counts them.
 [fails]
 "lifecycle_e2e::added_computer_e2e::a_computer_that_is_switched_off_does_not_become_another" = "dials: other computers"
 "lifecycle_e2e::added_computer_e2e::a_long_temporary_folder_is_no_hindrance" = "dials: other computers"
@@ -143,5 +144,3 @@ rust = [
 "server::window::theirs::whoever_only_watches_gets_the_picture_and_nothing_more" = "here: needs a screen and programs with windows"
 "server::window::typing_across_keymaps_keeps_every_character" = "here: needs a screen and programs with windows"
 "server::window::what_is_in_a_window_is_read_and_pressed_by_name" = "here: needs a screen and programs with windows"
-"service::harness_contracts::config_reload_names_the_sections_it_changed" = "meant: a lab that does nothing is not switched on"
-"workspace::output_hygiene::json_errors_stay_one_unstyled_document_when_color_is_forced" = "meant: an option without a value refuses one"

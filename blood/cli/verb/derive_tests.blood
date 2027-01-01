@@ -100,6 +100,8 @@ priv fn stop_of(words: [str]) -> str {
 
 test "an option without a value refuses one, for its `no` would count as yes" {
     assert stop_of(["ls", "--all=no"]) == "no value --all no" && stop_of(["ls", "--all="]) == "no value --all "
+    // As 1.x took it, which scripts count on.
+    assert read_of(["ls", "--json=false"]).stop is .None
 }
 
 priv fn made(words: [str]) -> All {

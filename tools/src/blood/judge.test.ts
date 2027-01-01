@@ -63,6 +63,8 @@ test("with another command line every test has to pass but those named", () => {
   const fixed = cliVerdict(new Map([...named, ["a::fixed", "x"]]), all);
   expect(fixed.code).toBe(0);
   expect(fixed.lines).toContain("  a::fixed");
+  const lacks = new Map([...named.keys()].map((test) => [test, "here: needs a screen"]));
+  expect(cliVerdict(lacks, all).lines[1]).toStartWith("1 that did not pass lack");
 });
 
 test("what the command line in Blood does not pass has a cause and exists", () => {
