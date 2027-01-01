@@ -116,6 +116,19 @@ jobs:
         env:
           PHUX_PROFILE: mac-windows
         run: sh blood/window/on_a_mac.sh --throwaway "$RUNNER_TEMP/own/phux"
+      # The same with the phux that people have, to see what this Mac does with it. What only the new one has is red there.
+      - name: The windows of the released phux
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        env:
+          PHUX_PROFILE: mac-rust
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir "$RUNNER_TEMP/rust"
+          gh release download v2.0.2 --pattern phux-v2.0.2-aarch64-apple-darwin.tar.gz --dir "$RUNNER_TEMP/rust"
+          tar -xzf "$RUNNER_TEMP"/rust/*.tar.gz -C "$RUNNER_TEMP/rust"
+          sh blood/window/on_a_mac.sh --throwaway "$(find "$RUNNER_TEMP/rust" -name phux -type f | head -n 1)"
+          rm -r "$RUNNER_TEMP/rust"
       # No phux in Rust is on this Mac: with one, a step could go well through its server.
       - name: Alone, with no other phux to be found
         if: ${{ !cancelled() }}
