@@ -331,7 +331,7 @@ fn a_server_listens_where_its_unit_says_now_and_not_where_it_was_started() {
     let out = machines.run("far", &["upgrade"]);
     assert!(out.status.success(), "{}", super::stderr(&out));
     let moves = || quic() == [at(&new)];
-    let moved = common::eventually(Duration::from_secs(20), moves);
-    assert!(moved, "it listens at {:?}, not at {new}", quic());
+    let is_there = common::eventually(Duration::from_secs(20), moves);
+    assert!(is_there, "it listens at {:?}, not at {new}", quic());
     assert!(common::process_exists(machines.pane), "the pane survives");
 }

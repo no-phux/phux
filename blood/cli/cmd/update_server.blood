@@ -20,15 +20,15 @@ pub fn version_dir(b: Build) -> Option<str> {
 
 /// Gets, checks and installs the one of `build`, which is published beside `cli`.
 pub fn install_server(cli: Asset, build: Build, root: str, keys: Vec<str>) needs { Outside, phux.Io } fails { phux.Refusal } {
-    let .Some(release) = version_dir(build) else { fail install("${build.tag()} names no release directory") }
+    let .Some(release) = version_dir(build) else { fail refusal(.Install, "${build.tag()} names no release directory") }
     let from = beside(cli, "phux-server-")
-    try { std.sys.Fs.make_dir_all(root)? } catch { e => fail install("could not create ${root}: ${said(e)}") }
+    try { std.sys.Fs.make_dir_all(root)? } catch { e => fail refusal(.Install, "could not create ${root}: ${said(e)}") }
     let dir = staging(root)?
     defer swept(dir)
     let app = unpack_app(from, dir, SERVER_APP, keys)?
-    if !is_file("${app}/Contents/MacOS/phux") { fail archive("${from.name} has no Contents/MacOS/phux") }
+    if !is_file("${app}/Contents/MacOS/phux") { fail refusal(.Archive, "${from.name} has no Contents/MacOS/phux") }
     let used = programs_in_use(place.socket())
-    try { publish(root, app, release, used)? } catch { e => fail install("could not install ${SERVER_APP}: ${said(e)}") }
+    try { publish(root, app, release, used)? } catch { e => fail refusal(.Install, "could not install ${SERVER_APP}: ${said(e)}") }
 }
 
 /// Gets `from` into `dir` and checks it. It holds the one folder `name`, with nothing but folders and files in it.
@@ -38,7 +38,7 @@ pub fn unpack_app(from: Asset, dir: str, name: str, keys: Vec<str>) -> str needs
     let _ = verify_digest(path, published_digest(from, dir, keys)?, from.name)?
     for line in std.text.lines(tar(["-tzf", path.clone()])?) {
         let member = line.trim()
-        if !member.is_empty() && !is_inside(member, from.stem, name) { fail archive("unexpected member `${member}` in ${from.name}") }
+        if !member.is_empty() && !is_inside(member, from.stem, name) { fail refusal(.Archive, "unexpected member `${member}` in ${from.name}") }
     }
     let _ = tar(["-xzf", path, "-C", dir.clone()])?
     let app = "${dir}/${from.stem}/${name}"
@@ -57,14 +57,14 @@ priv fn is_inside(member: str, stem: str, name: str) -> bool {
 
 priv fn no_links(dir: str) needs { std.sys.Fs } fails { phux.Refusal } {
     let all = try { std.sys.Fs.list_lossless(dir)? } catch { e => fail unreadable(dir, e) }
-    if all.invalid.len() > 0 { fail archive("${dir} has a file with an unreadable name") }
+    if all.invalid.len() > 0 { fail refusal(.Archive, "${dir} has a file with an unreadable name") }
     for entry in all.entries {
         let path = "${dir}/${entry.name}"
         let met = try { std.sys.Fs.lstat(path)? } catch { e => fail unreadable(path, e) }
         match met.kind {
             .Dir => no_links(path)?,
             .File => {},
-            _ => fail archive("${path} is not a regular file"),
+            _ => fail refusal(.Archive, "${path} is not a regular file"),
         }
     }
 }

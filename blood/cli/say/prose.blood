@@ -22,7 +22,7 @@ pub fn Out.told(mut o: Out, command: str, move done: Result<u8, Refusal>) -> u8 
         .Err(no) => {
             if !o.json || no.code != "cli_error" || !no.not_started.is_empty() { fail no.clone() }
             // The end says what to do about one that has no remedy of its own.
-            o.error(no.message)
+            o.say(.Error, no.message)
             if !no.remedy.is_empty() { o.hint(no.remedy) }
             no.exit
         },
@@ -31,7 +31,7 @@ pub fn Out.told(mut o: Out, command: str, move done: Result<u8, Refusal>) -> u8 
     let lines: Vec<str> = [l.trim_end() for l in said.split("\n") if !l.trim_end().is_empty()]
     if exit == 0 { o.answer(Lines { command: command.clone(), lines }); return 0 }
     if o.has_error() { return exit }
-    o.error(if lines.is_empty() { "the command failed" } else { lines[0].clone() })
+    o.say(.Error, if lines.is_empty() { "the command failed" } else { lines[0].clone() })
     for i in 1..lines.len() { o.hint(lines[i]) }
     exit
 }

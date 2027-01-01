@@ -51,13 +51,13 @@ pub fn run(c: Upgrade, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.R
     let back: Option<str> = .None
     match ack {
         .WentBack(told) => back = .Some(told),
-        .Refused(why) => { out.error("upgrade refused: ${why}"); return 2 },
-        .Unexpected(why) => { out.error(why); return 2 },
+        .Refused(why) => { out.say(.Error, "upgrade refused: ${why}"); return 2 },
+        .Unexpected(why) => { out.say(.Error, why); return 2 },
         .Upgrading => {},
     }
     let now = version_of(socket)
     if back is .Some(told) {
-        if out.json { out.answer(Back { detail: told, socket, previous_version: before, version: now }) } else { out.error(told); out.hint(NOTHING_LOST) }
+        if out.json { out.answer(Back { detail: told, socket, previous_version: before, version: now }) } else { out.say(.Error, told); out.hint(NOTHING_LOST) }
         return 2
     }
     if out.json {
@@ -65,7 +65,7 @@ pub fn run(c: Upgrade, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.R
         return 0
     }
     let (line, same) = restart_line(before, now)
-    out.ok(line)
+    out.say(.Ok, line)
     if same { out.hint("nothing was downloaded; `phux update` installs a newer release") }
     0
 }

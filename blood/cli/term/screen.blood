@@ -78,7 +78,7 @@ pub fn has_one(mut l: phux.link.Link, of: phux.link.Found) -> bool needs { phux.
 
 /// For a command that types lines there.
 pub fn no_lines(at: phux.address.Address) -> phux.Refusal {
-    phux.misused("${at.there()} has no screen of text, so nothing can be run in it", "name a terminal; `phux ls --json` says of what kind each block is")
+    phux.refused("usage_error", "${at.there()} has no screen of text, so nothing can be run in it", "name a terminal; `phux ls --json` says of what kind each block is", 2)
 }
 
 /// Rows with those that go on in the next one joined, of what is above the screen and of the screen.

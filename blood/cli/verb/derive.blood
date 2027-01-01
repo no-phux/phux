@@ -32,7 +32,8 @@ pub struct Said {
     pub name: str = "",
     /// Other words for it, one space between each.
     pub also: str = "",
-    /// Where `phux help all` lists it, and how far down: a lower number is higher.
+    /// Where `phux help all` lists it, and how far down: a lower number is higher. Of an option: where its command's help
+    /// does, if not under `Flags`.
     pub heading: str = "",
     pub order: u64 = 999,
     /// One on each line.

@@ -62,7 +62,7 @@ priv fn staged_release(here: Here, p: Plan, from: Asset, dir: str) -> (str, str)
     Outside.shows("verifying the signature...")
     let signed = published_digest(from, dir, here.keys)?
     if p.vouched() is .Some(e) && e.sha256 != signed {
-        fail unsigned("the ${p.channel.name()} release manifest publishes ${e.sha256} for ${from.name}, but the signed checksum is ${signed}")
+        fail refusal(.Unsigned, "the ${p.channel.name()} release manifest publishes ${e.sha256} for ${from.name}, but the signed checksum is ${signed}")
     }
     let digest = verify_digest(path, signed, from.name)?
     (unpack_verified(path, from.stem, dir)?, digest)

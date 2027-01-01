@@ -29,8 +29,8 @@ pub fn of_both(mut out: phux.Out, a: str, b: str) -> (Link, str, str) needs { ph
     let (way, first) = phux.far.split(mut out, a, .Changes)?
     let (other, second) = phux.far.split(mut out, b, .Changes)?
     if way != other {
-        fail phux.misused("${a} and ${b} do not name one computer, and a pane cannot leave its own",
-            "a program goes on where it runs; name both by number, as ${if way is .Here { other.computer() } else { way.computer() }}/@N")
+        fail phux.refused("usage_error", "${a} and ${b} do not name one computer, and a pane cannot leave its own",
+            "a program goes on where it runs; name both by number, as ${if way is .Here { other.computer() } else { way.computer() }}/@N", 2)
     }
     (to(mut out, way, false)?, first, second)
 }
@@ -61,7 +61,7 @@ pub fn to(mut out: phux.Out, way: phux.far.Way, starts: bool) -> Link needs { ph
 priv fn there(mut out: phux.Out, name: str, starts: bool) -> Link needs { phux.Io } fails { phux.Refusal } {
     let wait = patience()?
     let (line, started) = if starts { phux.there.entered(name, wait)? } else { (phux.there.greeted(name, false, wait)?, false) }
-    if started { out.info("started phux on ${name}") }
+    if started { out.say(.Info, "started phux on ${name}") }
     Link { line, socket: "", home: .On(name.clone()), through: "", far: name.clone(), started }
 }
 
@@ -71,6 +71,11 @@ pub fn by_way(name: str, fd: i32, until: u64) -> Link needs { phux.Io } fails { 
     let left = if until > now { until - now } else { phux.MS }
     let line = try { phux.there.by_way(name, fd, left)? } catch { why => fail phux.there.judged(name, why) }
     Link { line, socket: "", home: .On(name.clone()), through: "", far: name.clone() }
+}
+
+/// One whose way is no computer that was added. It is not asked for again.
+pub fn at_route(to: phux.there.Route, wait: u64) -> Link needs { phux.Io } fails { phux.line.Trouble } {
+    Link { line: phux.there.by_way(to.name, to.opened()?, wait)?, socket: "", home: .On(to.name.clone()), through: "" }
 }
 
 /// A new connection to the same server, or to the one in its place.
@@ -106,7 +111,7 @@ pub fn patience() -> u64 needs { std.sys.Env } fails { phux.Refusal } {
     while digits.ends_with("s") { digits = digits[..digits.len() - 1].clone() }
     let n = std.num.parse_f64(digits) ?? -1.0
     if !(n >= 0.0 && n < 1000000000.0) {
-        fail phux.misused("PHUX_TIMEOUT=${phux.quoted(raw)} is not a number of seconds", "set it to seconds, such as 10, or 0 to wait forever")
+        fail phux.refused("usage_error", "PHUX_TIMEOUT=${phux.quoted(raw)} is not a number of seconds", "set it to seconds, such as 10, or 0 to wait forever", 2)
     }
     (n * phux.SECOND.to_f64()).to_u64()
 }

@@ -161,7 +161,7 @@ priv fn Link.left_at(mut l: Link, host: wire.HostView, own: Option<wire.SessionK
     let .Some(shown) = l.session(line.session.key)?.last_shown else { return .None }
     let .Some(block) = shown.block else { return .None }
     let f = l.block("^${block.text()}")?
-    if !out.json { out.info("nobody is attached; this is ${f.at.text()} in ${line.session.name}, where you were last") }
+    if !out.json { out.say(.Info, "nobody is attached; this is ${f.at.text()} in ${line.session.name}, where you were last") }
     .Some(f)
 }
 

@@ -69,8 +69,8 @@ priv const LEAVE: str = "leave it out; the words of the question can say it"
 pub fn run(c: Ask, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
     if c.elapsed_seconds is .Some(_) { fail phux.no_longer("--elapsed-seconds", LEAVE) }
     if c.surface is .Some(_) { fail phux.no_longer("--surface", LEAVE) }
-    if c.question is .None && c.result is .None { fail phux.misused("ask needs a question", "") }
-    if c.question is .Some(_) && c.result is .Some(_) { fail phux.misused("--result asks nothing, so it takes no question", "") }
+    if c.question is .None && c.result is .None { fail phux.refused("usage_error", "ask needs a question", "", 2) }
+    if c.question is .Some(_) && c.result is .Some(_) { fail phux.refused("usage_error", "--result asks nothing, so it takes no question", "", 2) }
     let until: u64 = if c.timeout is .Some(t) { std.sys.Clock.now() + t.ns } else { std.u64.MAX }
     let (l, target) = phux.link.of(mut out, c.target)?
     let of = l.block(target)?
@@ -88,7 +88,7 @@ pub fn run(c: Ask, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refus
         if out.json { out.line(document(said)); return 0 }
         out.line("reported ask ${ask.id} to ${of.at.there()}")
         // A server that keeps no answers gave it no number.
-        if ask.revision is .Some(_) && !c.for_program { out.info("${command(ask, of)} reads the answer") }
+        if ask.revision is .Some(_) && !c.for_program { out.say(.Info, "${command(ask, of)} reads the answer") }
         return 0
     }
     let state = if !c.wait { l.became_of(of, ask)? } else {

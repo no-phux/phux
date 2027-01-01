@@ -134,7 +134,7 @@ priv fn click(c: Click, mut out: phux.Out) needs { phux.Io } fails { phux.Refusa
     let block = l.block(rest)?.block
     let read = phux.agent.read(mut l, block, "tree")?
     if (c.node is .Some(_)) == (c.name is .Some(_)) {
-        fail phux.misused("name exactly one of `--node ID` or `--name TEXT`", "`phux agent tree snapshot TREE` shows each node's id and title")
+        fail phux.refused("usage_error", "name exactly one of `--node ID` or `--name TEXT`", "`phux agent tree snapshot TREE` shows each node's id and title", 2)
     }
     let e = phux.element.find(phux.element.all(read.as_tree().document), c.node, c.name ?? "", c.role)?
     phux.agent.act(mut l, block, "click", std.json.encode(Node { node: e.id.clone() }))?

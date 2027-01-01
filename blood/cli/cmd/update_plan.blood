@@ -72,8 +72,8 @@ priv fn place_of(own: str, ancestors: Vec<str>, sha: str) -> Option<u64> {
 /// `--version` goes back.
 pub fn refuse_older(p: Plan) fails { phux.Refusal } {
     if p.pinned || p.change is .Upgrade { return }
-    if p.target.commit() is .Some(sha) { fail older("the ${p.channel.name()} manifest names an older commit (${sha}); keeping the installed build") }
-    fail older("the ${p.channel.name()} release manifest names ${p.target.tag()}, which is older than the installed ${p.current.text()}; refusing to downgrade without a `--version` pin")
+    if p.target.commit() is .Some(sha) { fail refusal(.Older, "the ${p.channel.name()} manifest names an older commit (${sha}); keeping the installed build") }
+    fail refusal(.Older, "the ${p.channel.name()} release manifest names ${p.target.tag()}, which is older than the installed ${p.current.text()}; refusing to downgrade without a `--version` pin")
 }
 
 /// What was asked for.
@@ -98,7 +98,7 @@ pub fn planned(w: Wish, here: Here) -> Plan needs { Outside, std.sys.Fs, std.sys
     let pin: Option<Version> = if w.tag is .Some(text) { .Some(tag_of(text)?) } else { .None }
     let bin = here.install.bin()
     let channel = followed(w.channel, bin)
-    if channel.has_commits() && w.tag is .Some(_) { fail refusal("update_invalid_tag", "`--version` pins a stable tag; omit it when using `--channel ${channel.name()}`") }
+    if channel.has_commits() && w.tag is .Some(_) { fail refusal(.Tag, "`--version` pins a stable tag; omit it when using `--channel ${channel.name()}`") }
     // The file of the channel says what is followed, and never what this program is.
     let installed = own_build()?
     Outside.shows("checking the ${channel.name()} channel...")

@@ -31,7 +31,7 @@ pub fn Tape.output(mut t: Tape, bytes: Vec<u8>, at: u64) {
 }
 
 /// What does not come whole any more is shown as broken.
-priv fn Tape.cut(mut t: Tape, at: u64) {
+pub fn Tape.cut(mut t: Tape, at: u64) {
     if t.tail.is_empty() { return }
     t.tail = []
     t.events.push(Event { at, kind: .Output, data: "\u{fffd}" })

@@ -9,7 +9,7 @@ priv fn not_of_1x(socket: str) needs { std.sys.Fs } fails { phux.Refusal } {
 priv fn serve(s: Serve, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
     let socket = phux.place.chosen(out)
     not_of_1x(socket)?
-    if out.json { fail phux.misused("`phux server --json` requires `--ensure`", "run `phux server --ensure --json`") }
+    if out.json { fail phux.refused("usage_error", "`phux server --json` requires `--ensure`", "run `phux server --ensure --json`", 2) }
     if phux.place.too_long(socket) is .Some(why) { fail phux.refused("cli_error", why, "", 1) }
     let own = phux.place.program() ?? { fail phux.refused("cli_error", "phux does not know where its own program is", "", 1) }
     let .Some(daemon) = phux.place.daemon(own) else { fail phux.not_here("running a server without `phuxd` beside it") }
