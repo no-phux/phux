@@ -13,7 +13,7 @@ use super::signature::tests::TestKey;
 use super::source::{Install, InstallSource};
 use super::{
     Action, Handoff, Outcome, Refusal, Served, UpdateEnv, UpdateError, UpdateOpts, Which, execute,
-    plan, reconcile_installed,
+    own_build, plan, reconcile_installed,
 };
 
 const NEXT_SHA: &str = "0123456789abcdef0123456789abcdef01234567";
@@ -192,6 +192,7 @@ fn run_with_bundle(
         handoff: &handoff,
         progress: &super::progress::silent,
         install,
+        installed: own_build()?,
         release_keys: &[&release_key],
         server_bundle,
         desktop: None,
@@ -515,6 +516,7 @@ fn a_full_update_installs_verifies_and_hands_off() {
 mod bundle;
 mod channels;
 mod desktop;
+mod dry_run;
 mod manifest;
 mod place;
 mod progress;
