@@ -253,6 +253,32 @@ async function each<T>(all: readonly T[], run: (one: T) => Promise<void>): Promi
 const upTo = (bytes: number): number[] =>
   Array.from({ length: Math.ceil(bytes / STEP) + 1 }, (_, n) => (n * STEP) / UNIT);
 
+/** Starts two servers at once, each time after a kill: one of them has the socket and the store, and the other ends. */
+async function two(phux: string, root: string, times: number): Promise<void> {
+  const at = place(mkdtempSync(join(root, "t")));
+  const made: string[] = [];
+  for (let n = 0; n < times; n += 1) {
+    const both = [Tried.start(phux, at), Tried.start(phux, at)];
+    try {
+      const up = await Promise.all(both.map((one) => one.answers()));
+      await Promise.race([...both.map((one) => one.ended()), Bun.sleep(8000)]);
+      const left = both.filter((one) => !one.isGone);
+      if (!up.includes(true) || left.length !== 1)
+        throw new Missed(
+          `one of two servers, not ${String(left.length)}, time ${String(n)} (${at.folder})`,
+        );
+      made.push(...((await left[0]?.makes([`empty-two-${String(n)}`])) ?? []));
+    } finally {
+      for (const one of both) await one.kill();
+    }
+    if (made.length !== n + 1) throw new Missed(`a session, time ${String(n)}`);
+    await look(phux, at, made, `two at once, time ${String(n)}`);
+  }
+  console.log(
+    `two servers started at once ${String(times)} times: one stayed, with all that was there`,
+  );
+}
+
 /**
  * Kills a server while it starts programs, and starts the next one at once. What was just being started has a copy of the
  * open lock until it runs its own program, and must not keep the next server out.
@@ -262,9 +288,6 @@ async function again(phux: string, root: string, times: number): Promise<void> {
   let server = Tried.start(phux, at);
   try {
     if (!(await server.answers())) throw new Missed("the server to start");
-    const second = Tried.start(phux, at);
-    await Promise.race([second.ended(), Bun.sleep(8000)]);
-    if (!(await second.kill())) throw new Missed("a second server at the same socket to end");
     for (let n = 0; n < times; n += 1) {
       if (!(await server.answers()))
         throw new Missed(`the server to start again, time ${String(n)} (${at.folder})`);
@@ -326,6 +349,7 @@ export async function stopped(given: string): Promise<number> {
       throw new Missed(`stops at all kinds of writes of ${what}`);
   }
   await again(phux, root, 60);
+  await two(phux, root, 10);
   rmSync(root, { recursive: true });
   return 0;
 }
