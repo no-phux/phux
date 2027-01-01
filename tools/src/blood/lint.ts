@@ -58,6 +58,7 @@ const ALONE = [
   "blood/engine",
   "blood/model",
   "blood/server",
+  "blood/wire",
   "plugins/claude-talk",
 ].map((from): Place => {
   const directory = join(ROOT, from);
@@ -81,7 +82,7 @@ const holds = ({ from, under = from, only }: Place, file: string) =>
 /** Whether a path from the root of the repository is Blood code that is linted. */
 export function isOurs(file: string): boolean {
   if (
-    !/^(?:blood\/(?:client|desktop|dev|engine|model|phone|voice|web)|plugins\/claude-talk)\/.*\.blood$/.test(
+    !/^(?:blood\/(?:client|desktop|dev|engine|model|phone|voice|web|wire)|plugins\/claude-talk)\/.*\.blood$/.test(
       file,
     )
   )

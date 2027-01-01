@@ -1,0 +1,160 @@
+/// The frames that the Rust side recorded, taken apart and put together by hand. Every test reads them from here.
+namespace wire
+
+/// A message as it was recorded.
+priv struct Sample {
+    name: str,
+    byte: u8,
+    is_up: bool,
+    fields: Vec<(u64, Vec<u8>)>,
+    /// What the schema says is in each field: `BlockRef`.
+    types: Vec<(u64, str)>,
+}
+
+/// What went wrong in a test, for whoever reads its output.
+@derive(Show)
+priv struct Wrong { why: str }
+
+priv const TESTS: str = "crates/phux-wire-fixtures/tests/v2"
+
+/// A file of the repo, from wherever in it the tests run.
+priv fn repo_text(path: str) -> str needs { std.sys.Fs } fails { Wrong } {
+    let up = ""
+    for _ in 0..6u64 {
+        let text: Option<str> = try std.sys.Fs.read_text("$up$path")
+        if text is .Some(found) { return found }
+        up.push("../")
+    }
+    fail Wrong { why: "no file $path above here" }
+}
+
+priv fn bytes_of(shown: str) -> Vec<u8> fails { Wrong } {
+    if shown.starts_with("{") || shown.starts_with("\"") { return std.bytes.of_str(shown) }
+    std.enc.hex_decode_vec(shown) ?? { fail Wrong { why: "no hex" } }
+}
+
+/// Every message in `file`. Two may share a name, and then stand in the order of the schema.
+priv fn samples_in(file: str) -> Vec<Sample> needs { std.sys.Fs } fails { Wrong } {
+    let doc = std.json.Doc.parse(repo_text("docs/spec/wire-schema-2.json")?) ?? { fail Wrong { why: "the schema is no JSON" } }
+    let rows = doc.root().get("messages") ?? { fail Wrong { why: "the schema has no messages" } }
+    let all: Vec<Sample> = []
+    for line in repo_text("$TESTS/$file")?.split("\n") {
+        if line.is_empty() { continue }
+        // The formats of what a creator owns are last.
+        if !line.starts_with("  ") {
+            if line.contains("/") { break }
+            all.push(row_of(rows, line, all)?)
+            continue
+        }
+        let rest = line[2..line.len()]
+        let at = rest.find(" ") ?? { fail Wrong { why: "a field is `id value`" } }
+        let id = std.num.parse_u64(rest[0..at]) ?? { fail Wrong { why: "an id is a number" } }
+        all[all.len() - 1].fields.push((id, bytes_of(rest[at + 1..rest.len()])?))
+    }
+    all
+}
+
+/// The message `name`, of the first side that `before` does not have it from.
+priv fn row_of(rows: std.json.DocNode, name: str, before: Vec<Sample>) -> Sample fails { Wrong } {
+    let it = rows.elems()
+    while it.next(rows) is .Some(row) {
+        if word(row, "name")? != name { continue }
+        let byte = (std.num.parse_u64_radix(word(row, "type_byte")?[2..4], 16) ?? 0).to_u8()
+        let is_taken = false
+        for one in before { if one.byte == byte { is_taken = true } }
+        if is_taken { continue }
+        let from = word(row, "from")?
+        let types: Vec<(u64, str)> = []
+        let fields = row.get("fields") ?? { fail Wrong { why: "$name lists no fields" } }
+        let each = fields.elems()
+        while each.next(fields) is .Some(f) {
+            let id = f.get("id") ?? { fail Wrong { why: "a field of $name has no id" } }
+            types.push((id.as_u64() ?? 0, word(f, "type")?))
+        }
+        return Sample { name: name.clone(), byte, is_up: from == "client" || from == "creator", fields: [], types }
+    }
+    fail Wrong { why: "no message $name" }
+}
+
+priv fn word(row: std.json.DocNode, name: str) -> str fails { Wrong } {
+    let .Some(n) = row.get(name) else { fail Wrong { why: "no $name" } }
+    n.as_str() ?? { fail Wrong { why: "$name is no word" } }
+}
+
+priv fn samples() -> Vec<Sample> needs { std.sys.Fs } fails { Wrong } { samples_in("frames.txt")? }
+
+priv fn sample(name: str) -> Sample needs { std.sys.Fs } fails { Wrong } {
+    for one in samples()? { if one.name == name { return one.clone() } }
+    fail Wrong { why: "no sample of $name" }
+}
+
+priv fn build(byte: u8, fields: [(u64, Vec<u8>)]) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    out.push_u32_be(0)
+    out.push_byte(byte)
+    for f in fields {
+        push_varint(mut out, f.0)
+        out.push_byte(4)
+        push_varint(mut out, f.1.len())
+        out.push_bytes(f.1)
+    }
+    out.put_u32_be(0, (out.len() - 4).to_u32())
+    std.bytes.Bytes.into_vec(move out)
+}
+
+pub fn Sample.frame(s: Sample) -> Vec<u8> { build(s.byte, s.fields) }
+
+/// The same message with another value in the field `id`.
+pub fn Sample.with(s: Sample, id: u64, value: [u8]) -> Vec<u8> {
+    let fields = s.fields.clone()
+    for i in 0..fields.len() { if fields[i].0 == id { fields[i].1 = value.to_vec() } }
+    build(s.byte, fields)
+}
+
+/// What is written of `frame` after it was read, on the side that gets such a message.
+priv fn again(is_up: bool, frame: [u8]) -> Result<Vec<u8>, Unreadable> fails { Wrong } {
+    let out = std.bytes.Bytes.new()
+    let fault: Option<Fault> = if is_up {
+        match try ToServer.decode(frame) { .Ok(m) => encoding(try m.encode(mut out)), .Err(u) => return .Err(move u) }
+    } else {
+        match try FromServer.decode(frame) { .Ok(m) => encoding(try m.encode(mut out)), .Err(u) => return .Err(move u) }
+    }
+    if fault is .Some(f) { fail Wrong { why: "it was read and is not written: ${f.text()}" } }
+    .Ok(std.bytes.Bytes.into_vec(move out))
+}
+
+priv fn encoding(move done: Result<(), Fault>) -> Option<Fault> { match done { .Ok(_) => .None, .Err(f) => .Some(move f) } }
+
+priv fn refused(is_up: bool, frame: [u8]) -> Unreadable fails { Wrong } {
+    match again(is_up, frame)? { .Err(u) => move u, .Ok(_) => fail Wrong { why: "it was read" } }
+}
+
+test "every recorded message is written again byte for byte" {
+    let wrong = ""
+    for one in provide { std.sys.Host } { samples()? } {
+        match again(one.is_up, one.frame())? {
+            .Ok(back) => if back != one.frame() { wrong.push("${one.name}: ${std.text.from_utf8_lossy(back)}\n") },
+            .Err(u) => wrong.push("${one.name}: ${u.fault.text()}\n"),
+        }
+    }
+    std.test.assert_eq(wrong, wrong.is_empty(), true)
+}
+
+/// A field that was added since is absent there, so what is written has more in it. Nothing may be lost.
+test "every message of the first published build is still read, and nothing of it is lost" {
+    let wrong = ""
+    for one in provide { std.sys.Host } { samples_in("published.txt")? } {
+        let back = match again(one.is_up, one.frame())? {
+            .Ok(back) => move back,
+            .Err(u) => { wrong.push("${one.name}: ${u.fault.text()}\n"); continue },
+        }
+        let fields = fields_of(back[5..back.len()], "it")?
+        for (id, was) in one.fields {
+            let now = back[5 + fields.from[id]..5 + fields.to[id]]
+            let holds = if was.len() > 1 && was[0] == '{' { covers(now, was)? } else { now == was }
+            if !fields.there[id] || !holds { wrong.push("${one.name} $id: ${std.text.from_utf8_lossy(now)}\n") }
+        }
+        if again(one.is_up, back)? is .Ok(twice) { assert twice == back } else { assert false }
+    }
+    std.test.assert_eq(wrong, wrong.is_empty(), true)
+}
