@@ -15,7 +15,7 @@ pub fn pairs(mut h: Host) -> Pairs needs { terminal.Tty } fails { std.os.Errno }
     p
 }
 
-priv fn Pairs.says(p: Pairs, line: str) needs { std.os.Libc } { let _ = std.os.send(p.words, std.bytes.of_str("$line\n")) ?? 0 }
+pub fn Pairs.says(p: Pairs, line: str) needs { std.os.Libc } { let _ = std.os.send(p.words, std.bytes.of_str("$line\n")) ?? 0 }
 
 /// Hands over one end of a new pair with the number, and keeps the other.
 priv fn Pairs.gives(p: Pairs, number: u64) -> std.os.Fd needs { terminal.Tty } fails { std.os.Errno } {
@@ -26,7 +26,7 @@ priv fn Pairs.gives(p: Pairs, number: u64) -> std.os.Fd needs { terminal.Tty } f
     mine
 }
 
-priv fn Pairs.heard(mut p: Pairs, mut h: Host, mut conns: Vec<Conn>) -> Result<(), Misread> needs { std.sys.Fs, terminal.Tty } {
+pub fn Pairs.heard(mut p: Pairs, mut h: Host, mut conns: Vec<Conn>) -> Result<(), Misread> needs { std.sys.Fs, terminal.Tty } {
     let next: u64 = 1 + conns.len()
     let e = std.mem.take(mut p.o.edge) ?? { return .Err(Misread { why: "it is gone" }) }
     let heard = try e.hear(mut h, mut conns, mut next, false, 1)
