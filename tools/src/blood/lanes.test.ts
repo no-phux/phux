@@ -108,7 +108,7 @@ test("no package of phux in Blood is left out", () => {
   expect(members.length).toBeGreaterThan(20);
   for (const name of members.map((member) => member.slice(1, -1))) {
     const { client, judge } = lanes([`blood/${name}/any.blood`], false);
-    // Those two are of the terminal client alone.
+    // The terminal client is tried by jobs of its own, which need no more than a narrow archive.
     expect([name, client, judge]).toEqual([name, true, name !== "client" && name !== "tui"]);
   }
 });
