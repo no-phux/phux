@@ -16,6 +16,8 @@ priv struct Talks {
     /// How many are read now.
     priv read: u64 = 0,
     priv waits: Vec<Talk> = [],
+    /// Who was answered without.
+    priv late: Vec<u32> = [],
     /// When the reading has stood still for too long, unless it goes on.
     priv still_at: u64 = 0,
 }
@@ -87,6 +89,8 @@ pub fn Talks.until(t: Talks) -> Option<u64> { if t.waits.is_empty() { .None } el
 pub fn Shells.gives_talks(mut s: Shells, mut h: Host, f: Files) needs { std.sys.Clock } {
     let next = s.to_talk(f.rules_still_at(s.clock.ns), f.rests.load(.Acquire))
     if !next.is_empty() { f.give(.Talks(next)) }
+    h.calls.late.append_move(std.mem.take(mut s.talks.late))
+    h.forgets_late()
     h.calls.read_now = [one.review.request_id for one in s.talks.waits]
 }
 
@@ -95,7 +99,7 @@ pub fn Shells.gives_talks(mut s: Shells, mut h: Host, f: Files) needs { std.sys.
 pub fn Shells.to_talk(mut s: Shells, still_at: u64, rests: bool) -> Vec<(u32, Talked)> {
     s.talks.still_at = still_at
     if s.clock.ns >= still_at {
-        for one in move std.mem.take(mut s.talks.waits) { if s.clock.ns >= one.asked + TALKS_NS { s.talk_goes_on(one, TakenUp {}) } else { s.talks.waits.push(move one) } }
+        for one in move std.mem.take(mut s.talks.waits) { if s.clock.ns >= one.asked + TALKS_NS { s.talks.late.push(one.review.request_id); s.talk_goes_on(one, TakenUp {}) } else { s.talks.waits.push(move one) } }
     }
     if rests || s.talks.read > 0 { return [] }
     let next = std.mem.take(mut s.talks.next)

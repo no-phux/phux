@@ -18,39 +18,65 @@ priv fn begins_after(outcome: wire.Outcome, begins: bool, took_over: bool, needs
     (b.is_running(block), if b.h.live.blocks.get_cloned(block) is .Some(now) { if now.status is .Some(said) { said.title.clone() } else { .None } } else { .None })
 }
 
-/// What the creator says to all that it was asked about.
-priv fn Bench.reviews(mut b: Bench, needs_owner: bool) -> Vec<u32> {
+/// What the creator says to all that it was asked about. With `late` it gave up reading.
+priv fn Bench.reviews(mut b: Bench, needs_owner: bool, late: bool = false) -> Vec<u32> {
     let all: Vec<u32> = []
     for told in std.mem.take(mut b.h.makers[0].told) {
         let .Review(r) = told else { continue }
         all.push(r.request_id)
+        if late { b.h.calls.late.push(r.request_id) }
         b.h.reviewed(creator.Reviewed { request_id: r.request_id, generation: r.generation, options: r.options.clone(), summary: wire.StartSummary { argv: ["/bin/vi"] }, needs_owner })
     }
     b.settle()
     all
 }
 
-test "what was read too late begins after all, unless somebody touched it" {
-    for touched in [false, true] {
-        let b = new_bench()?
-        let block = b.block(b.ours)?
-        b.h.change(b.h.makers[0].caller(), .RunEnded { block, run: b.run_of(block), outcome: .Unobserved, why: .None }, Beside {})?
-        b.settle()
-        let _ = b.reviews(true)
-        b.h.starts_again = true
-        b.h.begins_what_ended()
-        b.settle()
-        let asked = b.reviews(true)
-        assert asked.len() == 1 && !b.is_running(block)
-        if touched { b.h.change(state.Caller.server(), .Op(.BlockRename(wire.OpBlockRename { block, name: .Some("mine") })), Beside {})?; b.settle() }
-        b.h.asks_once_more(asked[0])
-        b.settle()
-        assert b.reviews(false).len() == (if touched { 0 } else { 1 }) && b.is_running(block) == !touched
-        // Once is enough.
-        b.h.asks_once_more(asked[0])
-        b.settle()
-        assert b.reviews(false).is_empty()
-    }
+/// One whose program ended with the server, and what its creator was asked. It answers that a person has to begin it.
+priv fn left_block(late: bool) -> (Bench, wire.BlockKey, u32) fails { wire.Fault, state.Refusal } {
+    let b = new_bench()?
+    let block = b.block(b.ours)?
+    b.h.change(b.h.makers[0].caller(), .RunEnded { block, run: b.run_of(block), outcome: .Unobserved, why: .None }, Beside {})?
+    b.settle()
+    let _ = b.reviews(true)
+    b.h.starts_again = true
+    b.h.begins_what_ended()
+    b.settle()
+    let asked = b.reviews(true, late)
+    (b, block, asked[0])
+}
+
+/// It was read after all.
+priv fn Bench.reads_late(mut b: Bench, number: u32) { b.h.asks_once_more(number); b.settle() }
+
+test "what was read too late begins after all, and once" {
+    let (b, block, asked) = left_block(true)?
+    assert !b.is_running(block)
+    b.reads_late(asked)
+    assert b.reviews(false).len() == 1 && b.is_running(block)
+    b.reads_late(asked)
+    assert b.reviews(false).is_empty()
+}
+
+test "what is late again is left to a person" {
+    let (b, block, asked) = left_block(true)?
+    b.reads_late(asked)
+    let again = b.reviews(true, true)
+    b.reads_late(again[0])
+    assert again.len() == 1 && b.reviews(false).is_empty() && !b.is_running(block) && b.h.calls.left.is_empty() && b.h.calls.late.is_empty()
+}
+
+test "what somebody touched, or what needs its owner, is not asked about again" {
+    let (b, block, asked) = left_block(true)?
+    b.h.change(state.Caller.server(), .Op(.BlockRename(wire.OpBlockRename { block, name: .Some("mine") })), Beside {})?
+    b.settle()
+    b.h.forgets_late()
+    let kept = b.h.calls.left.len()
+    b.reads_late(asked)
+    assert kept == 0 && b.reviews(false).is_empty()
+    let (other, _, number) = left_block(false)?
+    let none = other.h.calls.left.is_empty()
+    other.reads_late(number)
+    assert none && other.reviews(false).is_empty()
 }
 
 test "a review that is still read does not run out of time" {
