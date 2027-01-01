@@ -118,17 +118,20 @@ priv fn mac_vars(all: [u8]) -> str {
 pub fn peer_of(pid: Option<i32>, socket: str) -> Peer needs { std.sys.Fs, Bsd } {
     let p = Peer { is_certain: false }
     let .Some(first) = pid else { return p }
-    let (at, all): (i32, Vec<i32>) = (first, [])
+    let (at, all, sessions): (i32, Vec<i32>, Vec<i32>) = (first, [], [])
     for _ in 0..GENERATIONS {
         // 0 is a process that this server can't see.
         if at <= 1 { p.is_certain = at == 1 && !all.is_empty(); break }
         let .Some(one) = proc_of(at) else { break }
         all.push(at)
-        if !p.leaders.contains(one.session) { p.leaders.push(one.session) }
+        if !sessions.contains(one.session) {
+            sessions.push(one.session)
+            if identity_of(one.session) is .Some(leader) { p.leaders.push(leader) }
+        }
         at = one.up
     }
     // What the system itself started for a block, such as an app, never was in one.
-    if !p.leaders.contains(1) { p.has_left = all.any({ one => is_marked(one, socket) }) }
+    if !sessions.contains(1) { p.has_left = all.any({ one => is_marked(one, socket) }) }
     p
 }
 
