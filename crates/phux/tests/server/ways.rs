@@ -59,6 +59,15 @@ fn a_block_on_a_linked_computer_is_reached() {
     });
 }
 
+/// Its `--pane` is looked for on that computer, and not by the server here.
+#[test]
+fn an_app_opens_beside_a_pane_there() {
+    let (near, _far) = pair();
+    let said = near.says(&["agent", "app", "run", "--pane", "box/@77", "xterm"]);
+    assert!(said.err.contains("@77"), "{said:?}");
+    assert!(!said.err.contains("is reached from here"), "{said:?}");
+}
+
 /// `@1` is another block here, or none.
 #[test]
 fn an_answer_about_a_block_there_names_the_computer() {
