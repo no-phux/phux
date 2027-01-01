@@ -1,0 +1,89 @@
+/// What comes of a 1.x store, next to what the server in Rust (2.0.3) made of the same one. Nobody can make these any more: made-up
+/// stores, picked out of 1,500 so that everything which the change of one can say is there.
+namespace phuxd
+
+priv fn listed(v: std.json.Value, key: str) -> Vec<std.json.Value> { if v.get_view(key) is .Some(.List { items }) { [items[i].clone() for i in 0..items.len()] } else { [] } }
+priv fn texts(v: std.json.Value) -> Vec<str> { if v is .List { items } { [items[i].as_str() ?? "" for i in 0..items.len()] } else { [] } }
+
+priv fn frozen<T: wire.Part>(v: std.json.Value, key: str) -> T fails { wire.Fault } { wire.part_from<T>((v.get_view(key).cloned() ?? std.json.Value.Null).encode())? }
+
+priv fn as_json<T: wire.Part>(one: T) -> str { let out = std.bytes.Bytes.new(); wire.put_part(one, mut out); std.text.from_utf8_lossy(out.view_of()) }
+
+priv fn in_lines(move all: Vec<str>) -> str { all.sort(); std.text.join(all, "\n") }
+
+/// In an order that does not depend on who wrote it.
+priv fn sorted_text<T: wire.Part + Clone>(all: Vec<T>) -> str { in_lines([as_json(one) for one in all]) }
+
+/// What `testdata` has beside this file, from wherever in the workspace the tests run.
+pub fn frozen_file(name: str) -> Vec<u8> needs { std.sys.Fs } {
+    for up in ["..", "../..", ".", "blood"] {
+        if (try std.sys.Fs.read("$up/server/testdata/$name.deflate")) is .Ok(packed) { return std.compress.deflate.inflate_raw(packed, 1 << 20) ?? [] }
+    }
+    []
+}
+
+priv fn kept_from_rust(name: str) -> Vec<std.json.Value> needs { std.sys.Fs } {
+    let all = std.text.from_utf8_lossy(frozen_file(name))
+    [std.json.Value.parse(line) ?? .Null for line in all.split("\n") if !line.is_empty()]
+}
+
+priv fn old_of(v: std.json.Value) -> store.OldStore fails { wire.Fault } {
+    let old = listed(v, "old")
+    store.OldStore { host: frozen(v, "host")?, intake: frozen(v, "intake")?, sessions: texts(old[0]), resources: texts(old[1]), arrangements: texts(old[2]) }
+}
+
+priv fn it_arrives(move old: store.OldStore) -> Arrived needs { std.sys.Fs, Bsd } fails { Refused } { arrive(old, [("mirror-app", ["phux", "agent", "surface", "mirror", "App"])])? }
+
+/// What came, and what the server in Rust says that comes, by what it is.
+priv fn both(a: Arrived, v: std.json.Value) -> Vec<(str, str, str)> fails { wire.Fault } {
+    let (rows, c) = (a.seed.rows.clone(), a.along)
+    let options = [std.text.join([p.0.text(), p.1.options.format.clone(), std.text.from_utf8_lossy(p.1.options.bytes)], " ") for p in a.seed.payloads]
+    [
+        ("sessions", sorted_text(rows.sessions), sorted_text(frozen<Vec<wire.Session>>(v, "sessions")?)),
+        ("tabs", sorted_text(rows.tabs), sorted_text(frozen<Vec<wire.Tab>>(v, "tabs")?)),
+        ("blocks", sorted_text(rows.blocks), sorted_text(frozen<Vec<wire.Block>>(v, "blocks")?)),
+        ("the next number", as_json(rows.next_alias), as_json(frozen<wire.Alias>(v, "next")?)),
+        ("options", in_lines(options), in_lines([std.text.join(texts(one), " ") for one in listed(v, "options")])),
+        ("shells", in_lines([p.0.text() for p in a.panes if p.1.is_shell]), in_lines([one.as_str() ?? "" for one in listed(v, "shells")])),
+        ("how much", "${c.sessions} ${c.tabs} ${c.panes} ${c.elsewhere} ${c.others}", std.text.join([one.encode() for one in listed(v, "along")], " ")),
+    ]
+}
+
+test "a 1.x store comes along as the server in Rust took it" {
+    provide { std.sys.Host, std.os.Libc, Bsd } {
+        for (name, n) in [("came", 14u64), ("came-odd", 3)] {
+            let all = kept_from_rust(name)
+            assert all.len() == n
+            for i in 0..n {
+                let what = all[i].get_view("what").cloned() ?? std.json.Value.Null
+                let a = it_arrives(old_of(all[i])?)?
+                assert a.seed.rows.check().is_empty()
+                for (part, ours, theirs) in both(a, all[i])? { std.test.assert_eq("$name $i, ${what.encode()}: $part", ours, theirs) }
+            }
+        }
+    }
+}
+
+priv fn half(text: str) -> str { std.text.from_utf8_lossy(std.bytes.of_str(text)[..text.len() / 2]) }
+
+test "a 1.x store with a record that was cut off is refused, and nothing is made of half of it" {
+    provide { std.sys.Host, std.os.Libc, Bsd } {
+        let whole = old_of(kept_from_rust("came")[2])?
+        assert whole.sessions.len() > 1 && whole.resources.len() > 1 && whole.arrangements.len() > 1
+        for i in 0..whole.sessions.len() {
+            let old = whole.clone()
+            old.sessions[i] = half(whole.sessions[i])
+            assert (try it_arrives(move old)).is_err()
+        }
+        for i in 0..whole.resources.len() {
+            let old = whole.clone()
+            old.resources[i] = half(whole.resources[i])
+            assert (try it_arrives(move old)).is_err()
+        }
+        for i in 0..whole.arrangements.len() {
+            let old = whole.clone()
+            old.arrangements[i] = half(whole.arrangements[i])
+            assert (try it_arrives(move old)).is_err()
+        }
+    }
+}
