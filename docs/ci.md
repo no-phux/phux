@@ -178,6 +178,14 @@ Missing or expired proof holds a draft; rerun the qualified push.
 Colons separate the parts because neither repository nor branch names allow
 them. `rune-macos.yml` prefixes its groups `standalone:` or `dispatch:`.
 
+## A server started by hand
+
+Start a server for a trial with `env -i`, or with every `XDG_*` and `PHUX_*`
+unset, and a `HOME`, a socket and loopback ports of its own. `HOME` alone is not
+enough: a session sets `XDG_DATA_HOME` and the like, and the server then
+writes to the directories of the phux that you use. The runner of the
+tests, `dev/test-env-runner.sh`, unsets only `PHUX_*`.
+
 ## Runners and caches
 
 `just test-archive` compiles once. Unit and end-to-end jobs share the
