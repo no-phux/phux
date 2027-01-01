@@ -9,7 +9,7 @@ use crate::DialError;
 ///
 /// A server forgets a connection soon after it closed it. To a client that was slow and answers only
 /// then it says "reset", and with that quinn replaces the reason that it had: who was refused would
-/// hear of a lost connection.
+/// hear of a lost connection. Of both in one go quinn tells only the reset, and so does this.
 #[derive(Debug)]
 pub struct Ended {
     first: Arc<OnceLock<quinn::ConnectionError>>,
