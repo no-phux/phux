@@ -1,9 +1,10 @@
 // Builds the client for a browser: `blood/web` as WebAssembly, and its page beside it.
 import { brotliCompressSync, gzipSync } from "node:zlib";
-import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { Failure } from "../lib/command.ts";
 import { status } from "../lib/output.ts";
+import { capture } from "../lib/process.ts";
 import { ROOT } from "../lib/repo.ts";
 import { desk } from "./desk.ts";
 import { keyOf, withImports } from "./same-rust.ts";
@@ -49,6 +50,16 @@ export function packed(directory: string, names: readonly string[]): Buffer {
   return Buffer.concat([Buffer.from(`${head}\n`), ...files]);
 }
 
+/**
+ * The linker that comes with our Rust. It compiles the module too, and the one of Ubuntu 24.04, of
+ * LLVM 20.1.2, crashes on Blood's base64. A Rust without one leaves it to what the system has.
+ */
+function linker(): Record<string, string> {
+  const rust = (what: string) => capture(["rustc", "--print", what], { cwd: ROOT }).trim();
+  const found = join(rust("sysroot"), "lib/rustlib", rust("host-tuple"), "bin/gcc-ld/wasm-ld");
+  return existsSync(found) ? { BLOOD_WASM_LD: found } : {};
+}
+
 /** Builds the page into OUT. */
 export async function webBuild(out: string): Promise<number> {
   const to = resolve(out);
@@ -69,6 +80,7 @@ export async function webBuild(out: string): Promise<number> {
       wasm,
     ],
     "web",
+    linker(),
   );
   if (code !== 0) return code;
   const made = await Bun.build({

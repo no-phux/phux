@@ -264,13 +264,13 @@ export function settle(path: string, text: string): void {
 }
 
 /** Runs the compiler on one of our packages in the workspace. Answers its status. */
-export function desk(args: string[], member = "desktop"): number {
+export function desk(args: string[], member = "desktop", env: Record<string, string> = {}): number {
   return exclusively(() => {
     workspace();
     const run = Bun.spawnSync(["nice", "-n", "10", compilerPath(), ...args], {
       cwd: join(WORK, member),
       // Several of these run on one machine.
-      env: { BLOOD_JOBS: "4", ...process.env },
+      env: { BLOOD_JOBS: "4", ...env, ...process.env },
       stdio: ["inherit", "inherit", "inherit"],
     });
     // None: a signal ended it.
