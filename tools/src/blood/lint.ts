@@ -79,6 +79,7 @@ const MEMBERS = [
   "terminal",
   "tile",
   "tui",
+  "window",
   "wire",
   "words",
 ].map((name) => `blood/${name}`);
@@ -99,7 +100,7 @@ const holds = ({ from, under = from }: Place, file: string) => file.startsWith(`
 /** Whether a path from the root of the repository is Blood code that is linted. */
 export function isOurs(file: string): boolean {
   if (
-    !/^(?:blood\/(?:agents|chat|cli|client|config|desktop|dev|document|edge|engine|inside|lua|machine|mail|model|page|phone|plugin|server|share|shipped|state|store|terminal|tile|tui|voice|web|wire|words)|plugins\/claude-talk)\/.*\.blood$/.test(
+    !/^(?:blood\/(?:agents|chat|cli|client|config|desktop|dev|document|edge|engine|inside|lua|machine|mail|model|page|phone|plugin|server|share|shipped|state|store|terminal|tile|tui|voice|web|window|wire|words)|plugins\/claude-talk)\/.*\.blood$/.test(
       file,
     )
   )

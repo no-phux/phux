@@ -44,6 +44,9 @@ pub fn start_writer(argv: Vec<str>) -> (i32, std.os.Fd) needs { Tty } fails { No
 /// Ends it at once. `is_over` has to be asked until it says so.
 pub fn kill_helper(pid: i32) needs { Tty } { if pid > 1 { let _ = Sys.kill(pid, 9) ?? 0 } }
 
+/// Sends one signal to one child that has not ended yet.
+pub fn signal(pid: i32, which: i32) needs { Tty } { if pid > 1 { let _ = Sys.kill(pid, which) ?? 0 } }
+
 /// Whether a child has ended. From then on its number may be another process's, so it is asked only once more.
 pub fn is_over(pid: i32) -> bool needs { Tty } {
     match try Sys.ended(pid) { .Ok(_) => true, .Err(e) => e.code != std.os.EAGAIN && e.code != std.os.EINTR }
@@ -66,4 +69,20 @@ pub fn receive_hand(sock: std.os.Fd) -> (std.os.Fd, u64) needs { Tty } fails { s
     let fd = std.os.from_raw(Sys.recv_hand(sock.borrow().raw_fd(), mut number)?)
     set_waits(fd, false)
     (fd, number)
+}
+
+/// How many of `bytes` went out, and with the first of them the descriptor `fd`, unless that is below 0. `EAGAIN` if there is no room.
+pub fn send_with(sock: std.os.Fd, bytes: [u8], fd: i32) -> u64 needs { Tty } fails { std.os.Errno } {
+    Sys.send_with(sock.borrow().raw_fd(), bytes, fd)?.to_u64()
+}
+
+/// Reads what is there, 64 KiB at most, and the descriptors that came with it. Nothing read: the other end is gone.
+pub fn receive_with(sock: std.os.Fd, mut into: std.bytes.Bytes) -> Vec<std.os.Fd> needs { Tty } fails { std.os.Errno } {
+    let room: Vec<u8> = Vec.filled(65536, 0)
+    let fds: Vec<i32> = Vec.filled(32, -1)
+    let n = Sys.recv_with(sock.borrow().raw_fd(), mut room, mut fds)?
+    into.push_bytes(room[..std.num.min(n.to_u64(), room.len())])
+    let out: Vec<std.os.Fd> = []
+    for fd in fds { if fd >= 0 { out.push(std.os.from_raw(fd)) } }
+    out
 }
