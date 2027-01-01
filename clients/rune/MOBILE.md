@@ -13,6 +13,7 @@ it folds splits, what each swipe does and what is still missing.
 | Type | Tap the terminal. The rightmost button above the keys hides the keyboard. |
 | Copy text on iPhone | Hold a word to select, then tap **Copy**. |
 | Step through panes | Swipe across the terminal, or swipe its title. |
+| Jump to a pane | Tap its icon at the bottom. The icons are hidden while the keyboard is up. |
 
 ## Send a photo or a file from iPhone
 

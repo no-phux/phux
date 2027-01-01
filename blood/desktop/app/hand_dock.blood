@@ -1,0 +1,273 @@
+/// Compact dynamic bottom pane/tab dock and live emerging swipe indicator for phones.
+namespace desk.app
+
+priv const DOCK_H: f32 = 30.0
+priv const DOCK_PAD: f32 = 4.0
+priv const SLOT_W: f32 = 30.0
+priv const SLOT_GAP: f32 = 2.0
+priv const SLOT_STEP: f32 = SLOT_W + SLOT_GAP
+priv const MAX_DOCK: u64 = 6
+priv const DOCK_LIFT: f32 = 6.0
+priv const HUD_H: f32 = 36.0
+priv const HUD_GAP: f32 = 8.0
+
+/// Playful bounce when adding a pane or tab so the pill expands and fills out.
+priv const DOCK_POP: motion.Spring = motion.Spring { duration: 0.26, bounce: 0.28 }
+/// Crisp glide for the active highlight capsule as selection moves between icons.
+priv const DOCK_GLIDE: motion.Spring = motion.Spring { duration: 0.20, bounce: 0.14 }
+
+priv struct NavItem {
+    pane: desk.base.PaneRef,
+    tab: Option<u64>,
+    name: str,
+    kind: bphux.state.Shown,
+    program: Option<u64>,
+    mark: desk.base.Mark,
+    active: bool,
+    index: u64,
+}
+
+priv fn nav_items(f: desk.base.Facts, on: desk.base.PaneRef) -> Vec<NavItem> {
+    for frame in f.frames {
+        if frame.folded.len() < 2 { continue }
+        if !frame.folded.contains(on) { continue }
+        let out: Vec<NavItem> = []
+        for i in 0..frame.folded.len() {
+            let pane = frame.folded[i].clone()
+            let row = f.row(pane)
+            let name = if row is .Some(r) { r.name.clone() } else { "Pane ${i + 1}" }
+            let kind = if row is .Some(r) { r.kind } else { bphux.state.Shown.Terminal }
+            let program: Option<u64> = if row is .Some(r) { desk.list.program_of(r) } else { .None }
+            let mark = if row is .Some(r) { r.mark } else { desk.base.Mark.Quiet }
+            out.push(NavItem { pane: pane.clone(), tab: .None, name, kind, program, mark, active: pane == on, index: i })
+        }
+        return out
+    }
+    if !f.compact() { return [] }
+    for c in f.computers { for s in c.sessions {
+        if s.line != on.line || !s.in_view || s.tabs.len() < 2 { continue }
+        let out: Vec<NavItem> = []
+        for i in 0..s.tabs.len() {
+            let tab: view desk.base.Tab = s.tabs[i]
+            let row = tab.panes.get_view(tab.used) ?? { continue }
+            let name = if tab.name.is_empty() { row.name.clone() } else { tab.name.clone() }
+            let mark = tab_mark(tab)
+            out.push(NavItem { pane: row.pane.clone(), tab: .Some(tab.index), name, kind: row.kind, program: desk.list.tab_program(tab), mark, active: tab.in_view, index: i })
+        }
+        return out
+    } }
+    []
+}
+
+priv fn tab_mark(tab: desk.base.Tab) -> desk.base.Mark {
+    let best = desk.base.Mark.Quiet
+    for p in tab.panes {
+        if mark_rank(p.mark) > mark_rank(best) { best = p.mark }
+    }
+    best
+}
+
+priv fn mark_rank(m: desk.base.Mark) -> u64 {
+    match m {
+        .Quiet | .Hidden | .Ended => 0,
+        .Working => 1,
+        .Finished => 2,
+        .Rang => 3,
+        .Failed => 4,
+        .Asks => 5,
+    }
+}
+
+priv fn dock_window(items: [NavItem]) -> (u64, u64) {
+    let n = items.len
+    if n <= MAX_DOCK { return (0, n) }
+    let active = items.find_index({ it => it.active }) ?? 0
+    let half = MAX_DOCK / 2
+    let start = if active <= half { 0 } else if active + MAX_DOCK - half > n { n - MAX_DOCK } else { active - half }
+    (start, start + MAX_DOCK)
+}
+
+priv fn dock_width(shown: u64) -> f32 {
+    if shown == 0 { return 0.0 }
+    2.0 * DOCK_PAD + shown.to_f32() * SLOT_W + (shown - 1).to_f32() * SLOT_GAP
+}
+
+priv fn dock_bottom(f: desk.base.Facts, h: desk.base.Hand) -> f32 {
+    h.safe.bottom + if f.keys_high() > 0.0 { f.keys_high() + HUD_GAP } else { DOCK_LIFT }
+}
+
+priv fn dock_items(w: Window) -> Vec<NavItem> {
+    let f: view desk.base.Facts = w.facts
+    if f.hand is .None || w.covers_panes() || !f.over.is_empty() || f.finds_in() is .Some(_) { return [] }
+    let .Some(on) = f.focus else { return [] }
+    let .Some(t) = f.tile(on) else { return [] }
+    if t.ended { return [] }
+    if f.keys_high() > 0.0 && !slide_visible(w) { return [] }
+    nav_items(f, on)
+}
+
+/// Goes to the pane or the tab whose icon was tapped.
+pub fn Window.pick_in_dock(mut w: Window, pane: desk.base.PaneRef, tab: Option<u64>, mut out: desk.base.Out) {
+    out.asks.push(.Tap)
+    if w.facts.focus == .Some(pane.clone()) { return }
+    w.begin_jump_slide(pane, tab)
+    if tab is .None { out.asks.push(.Focus { on: pane.clone() }); return }
+    let place = desk.base.Place { line: pane.line, tab, pane: .Some(pane.pane.clone()) }
+    out.asks.push(.Show { place, put: .Here })
+}
+
+/// Touch target of the floating bottom pill, used to prevent taps on dock icons from raising the keyboard.
+pub fn Window.in_hand_dock(w: Window, x: f32, y: f32) -> bool {
+    let .Some(h) = w.facts.hand else { return false }
+    let items = dock_items(w)
+    if items.len() < 2 { return false }
+    let (start, end) = dock_window(items)
+    let wide = dock_width(end - start)
+    let usable = w.facts.window.w - h.safe.left - h.safe.right
+    let left = h.safe.left + (usable - wide) / 2.0
+    let low = dock_bottom(w.facts, h)
+    let top = w.facts.window.h - low - DOCK_H - (desk.base.TOUCH - DOCK_H) / 2.0
+    ui.Rect.new(left, top, wide, desk.base.TOUCH).contains(x, y)
+}
+
+/// Draws the dynamic bottom icon pill and, while dragging, the emerging destination context block.
+priv fn hand_dock(w: Window, mut v: ui.View<Msg>) {
+    let f: view desk.base.Facts = w.facts
+    let .Some(h) = f.hand else { return }
+    let items = dock_items(w)
+    if items.len() < 2 { return }
+    let low = dock_bottom(f, h)
+    if slide_visible(w) {
+        if w.slide is .Some(s) { swipe_hud(f, h, s, low + DOCK_H + HUD_GAP, mut v) }
+    }
+    let (start, end) = dock_window(items)
+    let shown = end - start
+    let target_w = dock_width(shown)
+    let anim_w = if f.smoothing.level is .Off { target_w } else { std.num.max(DOCK_H, v.spring("dock-w", target_w, f.smoothing.token(DOCK_POP))) }
+    let count_f = items.len().to_f32()
+    let base_n = if f.smoothing.level is .Off { count_f } else { v.spring("dock-n", count_f, f.smoothing.token(DOCK_POP)) }
+    let highlight = active_slot_pos(w, f, items, start, end, mut v)
+    let extra = (desk.base.TOUCH - DOCK_H) / 2.0
+    let pad = ui.Insets { left: h.safe.left, top: 0.0, right: h.safe.right, bottom: std.num.max(0.0, low - extra) }
+    v.col("hand-dock", ui.Box { w: .Fill, h: .Fill, justify: .End, align: .Center, style: v.style(ui.Style { pad }) }) { mut v =>
+        v.stack("envelope", ui.Box.fixed(anim_w, desk.base.TOUCH)) { mut v =>
+            dock_capsule(f, anim_w, highlight, extra, mut v)
+            dock_icons(f, items, start, end, count_f, base_n, mut v)
+        }
+    }
+}
+
+priv fn active_slot_pos(w: Window, f: desk.base.Facts, items: [NavItem], start: u64, end: u64, mut v: ui.View<Msg>) -> f32 {
+    let active = items.find_index({ it => it.active }) ?? start
+    let slot = std.num.clamp(active.to_f32() - start.to_f32(), 0.0, (end - start - 1).to_f32())
+    if slide_visible(w) && w.slide is .Some(s) {
+        let from_s = std.num.clamp(s.from_index.to_f32() - start.to_f32(), 0.0, (end - start - 1).to_f32())
+        let to_s = std.num.clamp(s.to.index.to_f32() - start.to_f32(), 0.0, (end - start - 1).to_f32())
+        let live = from_s + (to_s - from_s) * reveal(s)
+        // Keep the spring seeded so settling after release never snaps.
+        if !(f.smoothing.level is .Off) { let _ = v.spring("dock-at", live, f.smoothing.token(DOCK_GLIDE)) }
+        return live
+    }
+    if f.smoothing.level is .Off { slot } else { v.spring("dock-at", slot, f.smoothing.token(DOCK_GLIDE)) }
+}
+
+priv fn dock_capsule(f: desk.base.Facts, wide: f32, slot_at: f32, extra: f32, mut v: ui.View<Msg>) {
+    let pad = ui.Insets { left: 0.0, top: extra, right: 0.0, bottom: extra }
+    v.stack("pill", ui.Box { w: .Fixed { pt: wide }, h: .Fill, style: v.style(ui.Style { pad }) }) { mut v =>
+        let glass = ui.Style { clip_children: true, blocks_input: true, ..desk.base.glass_of(f, DOCK_H / 2.0) }
+        v.stack("glass", ui.Box.fixed(wide, DOCK_H).with_style(v.style(glass))) { mut v =>
+            let hx = std.num.max(0.0, DOCK_PAD + 2.0 + slot_at * SLOT_STEP)
+            let hpad = ui.Insets { left: hx, top: 4.0, right: 0.0, bottom: 0.0 }
+            let lit = ui.Style { bg: .Some(f.look.accent.with_alpha(0.22)), border: .Some(f.look.accent.with_alpha(0.55)), border_w: desk.base.RULE, radius: 11.0 }
+            v.stack("active", ui.Box.fill().with_style(v.style(ui.Style { pad: hpad }))) { mut v =>
+                v.rect("glow", ui.Box.fixed(SLOT_W - 4.0, DOCK_H - 8.0).with_style(v.style(lit)))
+            }
+        }
+    }
+}
+
+priv fn dock_icons(f: desk.base.Facts, items: [NavItem], start: u64, end: u64, count_f: f32, base_n: f32, mut v: ui.View<Msg>) {
+    let pad = ui.Insets.xy(DOCK_PAD, 0.0)
+    v.row("icons", ui.Box { w: .Fill, h: .Fill, gap: SLOT_GAP, align: .Center, justify: .Center, style: v.style(ui.Style { pad, clip_children: true }) }) { mut v =>
+        for i in start..end {
+            dock_slot(f, items[i], items.len, count_f, base_n, mut v)
+        }
+    }
+}
+
+priv fn dock_slot(f: desk.base.Facts, item: NavItem, total: u64, count_f: f32, base_n: f32, mut v: ui.View<Msg>) {
+    let id = "${item.pane.line.n}:${item.pane.line.gen}:${item.pane.pane.host}:${item.pane.pane.id}"
+    let scale = if f.smoothing.level is .Off { 1.0 } else {
+        let mine = v.spring("dock-i:${id}", count_f, f.smoothing.token(DOCK_POP))
+        let growth = if mine > base_n + 0.01 { std.num.clamp(base_n - (count_f - 1.0), 0.25, 1.25) } else { 1.0 }
+        let lift = v.spring("dock-s:${id}", if item.active { 1.08 } else { 0.96 }, f.smoothing.token(DOCK_GLIDE))
+        growth * lift
+    }
+    let say = if item.active { "${item.name}, current" } else { "Switch to ${item.name}, ${item.index + 1} of ${total}" }
+    let fade = if item.active { 1.0f32 } else { 0.72f32 }
+    v.stack_at("slot:${item.pane.line.n}:${item.pane.pane.host}", item.pane.pane.id.to_u64(), ui.Box.fixed(SLOT_W, desk.base.TOUCH)) { mut v =>
+        v.button_box("press", "", .Fill, .Fill, v.style(ui.Style { bg: .Some(ui.Color.clear()) }), .HandPick { pane: item.pane.clone(), tab: item.tab })
+        v.describe_label(say)
+        v.row("face", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, style: v.style(ui.Style { scale, opacity: fade, group_opacity: true }) }) { mut v =>
+            v.stack("icon", ui.Box.fixed(20.0, 20.0)) { mut v =>
+                v.row("glyph", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                    desk.list.mini_icon(f, item.kind, item.program, item.active, mut v)
+                }
+                if !item.active { dock_dot(f, item.mark, mut v) }
+            }
+        }
+    }
+}
+
+priv fn dock_dot(f: desk.base.Facts, mark: desk.base.Mark, mut v: ui.View<Msg>) {
+    let color: Option<ui.Color> = match mark {
+        .Asks | .Failed | .Rang => .Some(f.look.warn),
+        .Finished => .Some(f.look.good),
+        .Working => .Some(f.look.accent),
+        _ => .None,
+    }
+    let .Some(ink) = color else { return }
+    v.row("dot-row", ui.Box { w: .Fill, h: .Fill, justify: .End, align: .Start }) { mut v =>
+        v.rect("dot", ui.Box.fixed(5.0, 5.0).with_style(v.style(ui.Style { bg: .Some(ink), radius: 2.5 })))
+    }
+}
+
+/// Live emerging context block above the bottom dock while swiping horizontally.
+priv fn swipe_hud(f: desk.base.Facts, h: desk.base.Hand, s: Slide, low: f32, mut v: ui.View<Msg>) {
+    let emerge = if s.release is .None {
+        std.num.clamp(s.travel / 44.0, 0.0, 1.0)
+    } else {
+        std.num.clamp((1.0 - s.elapsed) / 0.35, 0.0, 1.0)
+    }
+    if emerge < 0.02 { return }
+    let ready = s.committed || s.travel >= COMMIT_AT
+    let lift = (1.0 - emerge) * 6.0
+    let max_w = std.num.max(160.0, f.window.w - h.safe.left - h.safe.right - 32.0)
+    let pad = ui.Insets { left: h.safe.left, top: 0.0, right: h.safe.right, bottom: std.num.max(0.0, low - lift) }
+    let glass = desk.base.glass_of(f, f.look.finish.panel)
+    let card = ui.Style {
+        pad: ui.Insets.xy(12.0, 0.0),
+        opacity: emerge,
+        group_opacity: true,
+        border: .Some(if ready { f.look.accent.with_alpha(0.75) } else { f.look.edge }),
+        ..glass
+    }
+    v.col("swipe-hud", ui.Box { w: .Fill, h: .Fill, justify: .End, align: .Center, style: v.style(ui.Style { pad }) }) { mut v =>
+        v.row("card", ui.Box { w: .Hug, max_w, h: .Fixed { pt: HUD_H }, gap: 8.0, align: .Center, style: v.style(card) }) { mut v =>
+            let arrow_ink = if ready { f.look.accent } else { f.look.quiet }
+            if !s.left { v.text("prev", "←", v.style(desk.base.words(f.bar_size(desk.base.SMALL), arrow_ink))) }
+            desk.list.mini_icon(f, s.to.kind, s.to.program, true, mut v)
+            let title = ui.Style { font: ui.Font.sized(f.bar_size(desk.base.SMALL), ui.FACE_SEMIBOLD), color: .Some(f.look.text), text_trim: .Cap }
+            desk.base.one_line("name", s.to.label, .Hug, title, mut v)
+            let sep = desk.base.words(f.bar_size(desk.base.TINY), f.look.quiet.with_alpha(0.6))
+            if !s.to.detail.is_empty() {
+                v.text("dot1", "·", v.style(sep))
+                desk.base.one_line("detail", s.to.detail, .Hug, desk.base.words(f.bar_size(desk.base.TINY), f.look.quiet), mut v)
+            }
+            v.text("dot2", "·", v.style(sep))
+            v.text("position", s.to.position, v.style(desk.base.words(f.bar_size(desk.base.TINY), if ready { f.look.accent } else { f.look.quiet })))
+            if s.left { v.text("next", "→", v.style(desk.base.words(f.bar_size(desk.base.SMALL), arrow_ink))) }
+        }
+    }
+    v.decorative()
+}

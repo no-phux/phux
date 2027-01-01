@@ -170,7 +170,7 @@ pub fn pane_at(handle: u64, x: f32, y: f32) -> bool {
     with(handle) { mut h =>
         let w = h.app.front() ?? { return }
         let f: view desk.base.Facts = h.app.windows[w].facts
-        if !f.over.is_empty() { return }
+        if !f.over.is_empty() || h.app.windows[w].in_hand_dock(x, y) { return }
         hit = f.frames.any({ frame => frame.tiles.any({ t => t.at.contains(x, y) }) })
     }
     hit

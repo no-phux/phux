@@ -31,6 +31,8 @@ pub enum Msg {
     Stay,
     /// Takes away what is on top.
     Away,
+    /// Jump straight to a folded pane or compact tab from the bottom phone dock.
+    HandPick { pane: desk.base.PaneRef, tab: Option<u64> },
     Pane(desk.pane.Msg),
     Splits(desk.splits.Msg),
     List(desk.list.Msg),
@@ -104,7 +106,7 @@ pub fn Areas.update(mut a: Areas, f: desk.base.Facts, move msg: Msg, mut out: de
         .Places(m) => desk.places.update(mut a.places, f, move m, mut out),
         .Plugins(m) => desk.plugins.update(mut a.plugins, f, move m, mut out),
         .Changes(m) => desk.changes.update(mut a.changes, f, move m, mut out),
-        .Window { .. } | .Bar { .. } | .Close | .Run { .. } | .Dismiss { .. } | .Away | .Stay | .TuiInput { .. } | .Voice(_) => {},
+        .Window { .. } | .Bar { .. } | .Close | .Run { .. } | .Dismiss { .. } | .Away | .HandPick { .. } | .Stay | .TuiInput { .. } | .Voice(_) => {},
     }
 }
 

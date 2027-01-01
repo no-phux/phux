@@ -1,7 +1,7 @@
 namespace desk.pane
 
 /// Draws the panes in view, each at its place, and their names above them.
-pub fn draw(s: State, f: desk.base.Facts, panes: Panes, pages: desk.pages.State, mut v: ui.View<Msg>) {
+pub fn draw(s: State, f: desk.base.Facts, panes: Panes, pages: desk.pages.State, mut v: ui.View<Msg>, slide_dx: f32 = 0.0, slide_dim: f32 = 0.0) {
     for i in 0..f.frames.len() {
         let frame: view desk.base.Frame = f.frames[i]
         names(f, frame, i, mut v)
@@ -9,7 +9,8 @@ pub fn draw(s: State, f: desk.base.Facts, panes: Panes, pages: desk.pages.State,
             // Blood skips hits at zero opacity. Keep the terminal's target
             // underneath the picture so a page can still handle its own hits.
             placed(t.pane, "input", t.at, ui.Style {}, mut v) { mut v => target(f, t, mut v) }
-            painted(s, f, frame, t, panes, pages, mut v)
+            let moving = slide_dx != 0.0 && f.focus == .Some(t.pane.clone())
+            painted(s, f, frame, t, panes, pages, if moving { slide_dx } else { 0.0 }, if moving { slide_dim } else { 0.0 }, mut v)
         }
         for t in frame.still {
             placed(t.pane, "still", t.at, ui.Style {}, mut v) { mut v => still(f, t, panes, pages, mut v) }
@@ -39,15 +40,41 @@ priv fn connection_status(f: desk.base.Facts, x: desk.base.Frame, i: u64, mut v:
 
 /// Clip the full-size terminal picture without resizing its grid. Interactive
 /// pages own their own hit targets and stay in the final layout.
-priv fn painted(s: State, f: desk.base.Facts, frame: desk.base.Frame, t: desk.base.Tile, panes: Panes, pages: desk.pages.State, mut v: ui.View<Msg>) {
+priv fn painted(s: State, f: desk.base.Facts, frame: desk.base.Frame, t: desk.base.Tile, panes: Panes, pages: desk.pages.State, slide_dx: f32, slide_dim: f32, mut v: ui.View<Msg>) {
     let back = if frame.notice is .Some(_) { AWAY } else if f.focus != .Some(t.pane.clone()) && f.panes_shown() > 1 && !shows_picture(f, t) { BESIDE } else { 0.0 }
-    let at = if f.share(t.pane) is .Some(_) { t.at } else { desk.base.pane_bounds(f, frame, t, t.at, mut v) }
+    if slide_dim > back { back = slide_dim }
+    let at = if f.share(t.pane) is .Some(_) || slide_dx != 0.0 { t.at } else { desk.base.pane_bounds(f, frame, t, t.at, mut v) }
     placed(t.pane, "pane", at, desk.base.reveal_pane(f), mut v) { mut v =>
+        if slide_dx != 0.0 {
+            shifted_tile(s, f, t, back, panes, pages, slide_dx, mut v)
+            return
+        }
         let clip = v.style(ui.Style { clip_children: true })
         v.row("crop", ui.Box { w: .Fixed { pt: at.w }, h: .Fixed { pt: at.h }, style: clip,
             justify: if at.x > t.at.x && at.w < t.at.w { .End } else { .Start },
             align: if at.y > t.at.y && at.h < t.at.h { .End } else { .Start } }) { mut v =>
             tile(s, f, t, back, panes, pages, mut v)
+        }
+    }
+}
+
+/// Shift the live terminal sheet horizontally inside its clipped frame without changing its cell layout.
+priv fn shifted_tile(s: State, f: desk.base.Facts, t: desk.base.Tile, back: f32, panes: Panes, pages: desk.pages.State, dx: f32, mut v: ui.View<Msg>) {
+    let w = t.at.w
+    let h = t.at.h
+    if dx >= w || -dx >= w { return }
+    let clip = v.style(ui.Style { clip_children: true })
+    v.stack("slide", ui.Box.fixed(w, h).with_style(clip)) { mut v =>
+        if dx > 0.0 {
+            let pad = ui.Insets { left: dx, top: 0.0, right: 0.0, bottom: 0.0 }
+            v.row("right", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, style: v.style(ui.Style { pad, clip_children: true }) }) { mut v =>
+                v.stack("inner", ui.Box { w: .Fixed { pt: w }, min_w: w, h: .Fixed { pt: h }, min_h: h }) { mut v => tile(s, f, t, back, panes, pages, mut v) }
+            }
+        } else {
+            let visible = w + dx
+            v.row("left", ui.Box { w: .Fixed { pt: visible }, h: .Fixed { pt: h }, justify: .End, style: clip }) { mut v =>
+                v.stack("inner", ui.Box { w: .Fixed { pt: w }, min_w: w, h: .Fixed { pt: h }, min_h: h }) { mut v => tile(s, f, t, back, panes, pages, mut v) }
+            }
         }
     }
 }

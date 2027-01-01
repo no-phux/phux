@@ -35,9 +35,20 @@ priv fn Window.wanted_previews(w: Window) -> Vec<desk.base.PaneRef> {
     if w.stowed || !(w.between is .No) { return [] }
     let f: view desk.base.Facts = w.drawn()
     if shows_spaces(f) { return space_previews(w.areas.finder, f) }
-    if w.slide is .Some(s) { return preview_for(f, s.to.pane) }
+    if w.slide is .Some(s) {
+        let out = preview_for(f, s.to.pane)
+        for p in preview_for(f, s.from) { if !out.contains(p) { out.push(p.clone()) } }
+        return out
+    }
     if w.areas.splits.carried is .Some(on) {
         return preview_for(f, on)
+    }
+    if f.hand is .Some(_) && !w.covers_panes() && f.over.is_empty() && f.focus is .Some(on) {
+        let out: Vec<desk.base.PaneRef> = []
+        for near in slide_neighbors(f, on) {
+            for p in preview_for(f, near) { if !out.contains(p) { out.push(p.clone()) } }
+        }
+        if !out.is_empty() { return out }
     }
     let .Some(tab) = w.preview_tab() else { return [] }
     [p.pane.clone() for p in tab.panes if f.tile(p.pane) is .None && f.share(p.pane) is .None]

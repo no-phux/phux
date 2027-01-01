@@ -164,12 +164,7 @@ priv fn Held.paint(mut h: Held) -> bool needs { ui.WindowHost } {
 pub fn Held.turn(mut h: Held, handle: u64) needs { Io, ui.WindowHost } {
     let now = std.sys.Clock.now()
     h.app.now = now
-    for w in mut h.app.windows {
-        if !w.settling_slide() { continue }
-        w.advance_slide(now)
-        h.surface.window.invalidate()
-        if !w.sliding() { h.app.behind = true }
-    }
+    if h.app.advance_slides(now) { h.surface.window.invalidate() }
     let news = h.edge.turn(mut h.app)
     let changed = false
     for l in mut h.app.lines { if l.turn() { changed = true } }

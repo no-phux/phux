@@ -273,6 +273,7 @@ priv fn within(w: Window, panes: desk.pane.Panes, f: desk.base.Facts, was: desk.
     peek(w, panes, mut v)
     drag_preview(w, panes, mut v)
     slide_preview(w, panes, mut v)
+    hand_dock(w, mut v)
     v.scope("wants", |move m: desk.pane.Msg| -> Msg { .Pane(move m) }, |mut v: ui.View<desk.pane.Msg>| desk.pane.questions(f, mut v))
     toasts(w, mut v)
     v.scope("plugin", |move m: desk.plugins.Msg| -> Msg { .Plugins(move m) }, |mut v: ui.View<desk.plugins.Msg>| desk.plugins.draw(f, mut v))
@@ -291,7 +292,8 @@ priv fn desktop(w: Window, panes: desk.pane.Panes, was: desk.base.Facts, mut v: 
     // The header of a lower pane lies on the divider above it, and is pressed first.
     v.scope("splits", |move m: desk.splits.Msg| -> Msg { .Splits(move m) }, |mut v: ui.View<desk.splits.Msg>| desk.splits.draw(w.areas.splits, was, mut v))
     v.scope("panes", |move m: desk.pane.Msg| -> Msg { .Pane(move m) }, |mut v: ui.View<desk.pane.Msg>| {
-        desk.pane.draw(w.areas.pane, was, panes, w.areas.pages, mut v)
+        let (dx, dim) = live_slide(w)
+        desk.pane.draw(w.areas.pane, was, panes, w.areas.pages, mut v, dx, dim)
         if was.hand is .Some(_) { desk.pane.hand_over(w.areas.pane, was, mut v) }
     })
     if w.facts.show is .Some(at) { back(w.facts, at, mut v) }
