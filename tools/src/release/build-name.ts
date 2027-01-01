@@ -2,6 +2,7 @@
 // needs no compiler. crates/phux-config-core/src/build_name.rs lays it out: a mark, then the channel, the commit and
 // those before it, a line each, then zeros.
 import { chmodSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { edgeIn } from "../blood/carried.ts";
 import { Failure } from "../lib/command.ts";
 import { git } from "../lib/git.ts";
 import { capture } from "../lib/process.ts";
@@ -11,27 +12,38 @@ const ROOM = 24 * 1024;
 
 const HANDED_OUT = Buffer.from("phux is handed out by packaging:");
 
-/** Say in PROGRAM that it is a release, which only becomes another release. blood/config/place/build.blood reads it. */
-export function release(program: Buffer): void {
+/** Say in PROGRAM whose it is. A release only becomes another release, and a developer's build stays away from the phux
+ * in use, wherever it is installed. blood/config/place/build.blood reads it. */
+export function belong(program: Buffer, whose: "release" | "developer"): void {
   const mark = program.indexOf(HANDED_OUT);
   if (mark < 0 || program.includes(HANDED_OUT, mark + 1)) {
     throw new Failure("phux has no one place that says who hands it out");
   }
-  program.write("1", mark + HANDED_OUT.length);
+  program.write(whose === "release" ? "1" : "2", mark + HANDED_OUT.length);
 }
 
 /** Say in the finished FILE that packaging hands it out. */
 export function markRelease(file: string): number {
   const program = readFileSync(file);
-  release(program);
+  belong(program, "release");
   replace(file, program);
   return 0;
 }
 
+/** Where PROGRAM has the mark. The edge that it carries is a program too, and has its own. */
+function marks(program: Buffer): number[] {
+  const edge = edgeIn(program);
+  const all: number[] = [];
+  for (let at = program.indexOf(MARK); at >= 0; at = program.indexOf(MARK, at + 1)) {
+    if (edge === undefined || at < edge.from || at >= edge.to) all.push(at);
+  }
+  return all;
+}
+
 /** The place for the name in PROGRAM. */
 function placeIn(program: Buffer): Buffer {
-  const mark = program.indexOf(MARK);
-  if (mark < 0 || program.includes(MARK, mark + 1)) {
+  const [mark, another] = marks(program);
+  if (mark === undefined || another !== undefined) {
     throw new Failure("phux has no one place for its build's name");
   }
   const at = mark + MARK.length;

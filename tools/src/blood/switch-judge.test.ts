@@ -73,6 +73,18 @@ test("a part without a count is an error, and programs that stayed are named", (
   expect(lines.join("\n")).toContain("**Green, and left a program behind: 1**\n\n- `a::x`");
 });
 
+test("a test of the server that runs no phux did not run", () => {
+  const inside = "server::terminal_browser::a_program_in_a_block";
+  const of = (idle: readonly string[]) => {
+    const green = Object.fromEntries(idle.map((test) => [test, []]));
+    return countVerdict(added([{ ...part("1/1", green), idle }], []), new Set(), new Map());
+  };
+  expect(of(["mcp::parity::each_verb", inside]).code).toBe(0);
+  const { code, lines } = of(["server::way_back::pages", inside]);
+  expect(code).toBe(1);
+  expect(lines).toContain("- `server::way_back::pages`");
+});
+
 test("whoever leaves a program behind is read from nextest's lines", () => {
   const text = `
         PASS [   0.1s] (1/4) phux::server a::quiet

@@ -23,6 +23,15 @@ test "a target is what it is written as" {
     for text in ["=", "@x", "^ab", "RIGHT", "right of @7", "work:1", "box/#tag", ""] { match try phux.words.read(text) { .Ok(_) => { assert text == "refused" }, .Err(_) => {} } }
 }
 
+test "a link is the target that it names" {
+    for (link, to) in [("phux://pane/@7", "@7"), ("phux://pane/box/@7", "box/@7"), ("phux://session/work", "work"), ("phux://session/my%20repo/", "my repo"), ("phux://session/work:logs", "work:logs")] {
+        assert phux.words.read(link)?.text() == to
+    }
+    for link in ["phux://pane/work", "phux://session/@7", "phux://session/self", "phux://session/%23tag", "phux://session/phux://session/a", "phux://tab/work/1", "phux://other/work", "phux://"] {
+        assert (try phux.words.read(link)) is .Err(_)
+    }
+}
+
 test "where a checkout came from is one address for every way to write it" {
     for url in ["git@github.com:no-phux/phux.git", "https://github.com/no-phux/phux", "ssh://git@github.com/no-phux/phux.git"] {
         assert phux.checkout.address(url) == phux.checkout.address("https://github.com/no-phux/phux.git")

@@ -71,12 +71,19 @@ installer_with_key() {
   grep -qF "$(tail -n 1 "$1")" "$2" || fail "the installer takes no key of ours"
 }
 
-# DIR: the version of the release whose app is in it.
+# INSTALLER: this copy, for a try, asks for no certificate of Apple any more.
+without_certificate() {
+  grep -v -- '--check-notarization' "$1" >"$1.unsigned"
+  [ "$(diff "$1" "$1.unsigned" | grep -c '^<')" -eq 1 ] || fail "the installer asks for Apple's certificate in another way"
+  mv "$1.unsigned" "$1"
+}
+
+# DIR: the version of the release that is in it.
 version_in() {
   local version
-  version="$(basename "$(find "$1" -name "phux-desktop-v*-$target.tar.gz")" "-$target.tar.gz")"
-  version="${version#phux-desktop-v}"
-  [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "no app of a release for $target in $1"
-  [ -f "$1/phux-v$version-$target.tar.gz" ] || fail "no phux of $version in $1"
+  version="$(basename "$(find "$1" -name "phux-v*-$target.tar.gz")" "-$target.tar.gz")"
+  version="${version#phux-v}"
+  [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "no phux of a release for $target in $1"
+  [[ $version == [01].* ]] || [ -f "$1/phux-desktop-v$version-$target.tar.gz" ] || fail "no app of $version in $1"
   echo "$version"
 }

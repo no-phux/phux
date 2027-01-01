@@ -1,7 +1,7 @@
 use super::{
     BoundedSnapshotBytes, CellWide, Extras, Format, GhosttyTerminal, GridRef, Point,
-    PointCoordinate, Selection, SnapshotSynthesizer, SynthesisError, emit_screen_mode,
-    history_window_start, kitty_replay,
+    PointCoordinate, Selection, SnapshotSynthesizer, SynthesisError, emit_cluster_mode,
+    emit_screen_mode, history_window_start, kitty_replay,
 };
 use std::{io::Write as _, sync::OnceLock};
 
@@ -21,6 +21,7 @@ impl<'alloc> SnapshotSynthesizer<'alloc> {
             return Ok(Vec::new());
         }
         let mut out = BoundedSnapshotBytes::new(max_bytes);
+        emit_cluster_mode(&mut out.bytes, terminal)?;
         let last = paint_rows(terminal, Point::History, (start, total), &mut out)?;
         write_scrollback_scroll_off(&mut out, total - start, viewport_rows, last)?;
         Ok(out.into_inner())
@@ -150,6 +151,7 @@ pub(super) fn write_full_paint_prologue(
     out.write_all(b"\x1b[!p\x1b[2J\x1b[H")
         .map_err(|_| SynthesisError::LimitExceeded)?;
     emit_screen_mode(&mut out.bytes, terminal)?;
+    emit_cluster_mode(&mut out.bytes, terminal)?;
     out.check()
 }
 

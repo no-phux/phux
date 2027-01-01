@@ -229,6 +229,7 @@ a scheduled job; `git worktree lock` opts a worktree out.
 just build        # target/debug/phux
 just install-dev  # install it to Cargo's bin dir
 just rebuild      # install, then hot-swap the dev server, keeping its sessions
+just build-blood  # target/blood/phux, the one in Blood (blood/README.md)
 ```
 
 A development build uses the `dev` profile, with its own socket, state and

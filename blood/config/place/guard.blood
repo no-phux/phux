@@ -35,39 +35,48 @@ priv fn account_home() -> Option<str> needs { std.sys.Env, std.sys.Fs } {
     .None
 }
 
-/// A folder that a variable names, unless it is a scratch one.
-priv fn in_use(name: str) -> Option<str> needs { std.sys.Env, std.sys.Fs } {
+/// Where a system has what is only for a while. Not what `TMPDIR` says: anybody may have set that, above their own files.
+priv const TEMPORARY: [str; 3] = ["/tmp", "/private/tmp", "/private/var/folders"]
+
+pub fn is_temporary(path: str) -> bool needs { std.sys.Fs } { TEMPORARY.any { dir => is_inside(path, dir) } }
+
+/// A folder that a variable names, unless it is a scratch one. `serves`: a server asks, and no variable tells it that.
+priv fn in_use(name: str, serves: bool) -> Option<str> needs { std.sys.Env, std.sys.Fs } {
     let .Some(dir) = std.sys.Env.var_non_empty(name) else { return .None }
-    if !dir.starts_with("/") || is_inside(dir, std.sys.temp_dir()) { .None } else { .Some(dir) }
+    let is_scratch = if serves { is_temporary(dir) } else { is_inside(dir, std.sys.temp_dir()) }
+    if !dir.starts_with("/") || is_scratch { .None } else { .Some(dir) }
 }
 
 /// Where the phux in use keeps its state, its settings, its data and its service.
-priv fn kept() -> Vec<str> needs { std.sys.Env, std.sys.Fs } {
+priv fn kept(serves: bool) -> Vec<str> needs { std.sys.Env, std.sys.Fs } {
     let homes: Vec<str> = []
     if account_home() is .Some(h) { homes.push(h) }
-    if in_use("HOME") is .Some(h) { if !homes.contains(h) { homes.push(h) } }
+    if in_use("HOME", serves) is .Some(h) { if !homes.contains(h) { homes.push(h) } }
     let all: Vec<str> = []
     for h in homes {
         for part in [".local/state/phux", ".config/phux", ".local/share/phux", ".config/systemd/user/phux.service", "Library/LaunchAgents/com.phux.server.plist"] { all.push("${h}/${part}") }
     }
-    if in_use("XDG_STATE_HOME") is .Some(d) { all.push("${d}/phux") }
-    if in_use("XDG_CONFIG_HOME") is .Some(d) { all.push("${d}/phux"); all.push("${d}/systemd/user/phux.service") }
-    if in_use("XDG_DATA_HOME") is .Some(d) { all.push("${d}/phux") }
+    if in_use("XDG_STATE_HOME", serves) is .Some(d) { all.push("${d}/phux") }
+    if in_use("XDG_CONFIG_HOME", serves) is .Some(d) { all.push("${d}/phux"); all.push("${d}/systemd/user/phux.service") }
+    if in_use("XDG_DATA_HOME", serves) is .Some(d) { all.push("${d}/phux") }
     all
 }
 
 /// What of the phux in use `path` is, or is in.
-pub fn in_use_at(path: str) -> Option<str> needs { std.sys.Env, std.sys.Fs } {
-    for root in kept() { if is_inside(path, root) { return .Some(root.clone()) } }
+pub fn in_use_at(path: str, serves: bool = false) -> Option<str> needs { std.sys.Env, std.sys.Fs } {
+    for root in kept(serves) { if is_inside(path, root) { return .Some(root.clone()) } }
     .None
 }
 
 /// Whether the server of such a build may have the place of the phux in use. At the switch a release may, and only this changes.
 priv fn may_take_over(kind: place.BuildKind) -> bool { match kind { .Release => false, .Local | .Dev => false } }
 
-/// The phux in use that has `path`, if the server of this build has to stay away from there.
-pub fn kept_from(path: str) -> Option<str> needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
-    if may_take_over(place.build_kind()) { .None } else { in_use_at(path) }
+/// The phux in use that has `path`, or that `socket`, if the server of this build has to stay away from there. It is the
+/// same for one that starts and for one that would take over what runs.
+pub fn kept_from(path: str, socket: str = "") -> Option<str> needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    if may_take_over(place.build_kind()) { return .None }
+    if in_use_at(path, true) is .Some(root) { return .Some(root) }
+    if !socket.is_empty() && place.is_in_use(socket) { .Some(socket.clone()) } else { .None }
 }
 
 /// Why this program does not write at `path`, or read a secret there.

@@ -41,8 +41,6 @@ pub struct Page {
     saved: str = "",
     is_broken: bool = false,
     is_asked: bool = false,
-    /// The browser was asked whether it is there.
-    is_doubted: bool = false,
     marks: Marks = Marks { target: "" },
     /// What the page said last and when, for a search that reads on.
     rows: Option<(u64, tile.Rows)> = .None,
@@ -218,12 +216,12 @@ pub fn Page.ended(mut t: Page, move order: tile.Order) {
 /// When a browser that owes a word has had its time.
 pub fn Page.silent_until(t: Page) -> u64 {
     if !t.has_begun { return tile.NEVER }
-    if t.b.silent is .Some(since) { since + SILENT_NS + (if t.is_doubted { ANSWERS_NS } else { 0 }) } else { tile.NEVER }
+    if t.b.silent is .Some(since) { since + SILENT_NS + (if t.b.is_doubted { ANSWERS_NS } else { 0 }) } else { tile.NEVER }
 }
 
 /// Asks a silent browser whether it is there, and then gives it up.
 pub fn Page.doubts(mut t: Page, now: u64) {
-    if t.is_doubted { t.is_broken = true; t.is_doubted = false; t.b.silent = .None; t.says.push(.Kill(now)); return }
-    t.is_doubted = true
+    if t.b.is_doubted { t.is_broken = true; t.b.is_doubted = false; t.b.silent = .None; t.says.push(.Kill(now)); return }
+    t.b.is_doubted = true
     t.b.say("Browser.getVersion", "{}")
 }

@@ -57,6 +57,15 @@ impl Whole<'_> {
 }
 
 impl Server {
+    /// Whether its picture was asked for after the size that is drawn now.
+    pub(super) fn is_sized(&self, id: ViewId) -> bool {
+        let view = self.views.all.get(&id);
+        view.is_some_and(|view| {
+            let due = self.sizes.due(view.block);
+            due.is_some() && view.had.of == due
+        })
+    }
+
     /// An output that shows only its newest has a new one.
     pub(in crate::server) fn renewed(&mut self, at: RunAt, output: &Tag) {
         for id in self.views.of_block(at.block, Some(at.run)) {

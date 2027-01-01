@@ -41,7 +41,8 @@ test "a picture is what the server in Rust draws" {
             let lines = std.sys.Fs.read_text("$made/${file.name}")?.split("\n")
             let at: u64 = 0
             while at + 2 < lines.len() {
-                let s = small_screen(12, 5)
+                // Rust's are of an engine that joins no characters by itself, as no server has it.
+                let s = Screen.of(engine.new_term(12, 5), Size { cols: 12, rows: 5 }, Kept { lines: 100 })
                 s.write(unescaped(lines[at + 1]).view_of())
                 // There 0 is all.
                 let history = std.num.parse_u64(lines[at])?

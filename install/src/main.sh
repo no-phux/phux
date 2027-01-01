@@ -53,10 +53,7 @@ while [ "$#" -gt 0 ]; do
   case "$1" in --app | --desktop | --rune | --dry-run | --verbose | --no-modify-path | --no-repo | --service | --no-service) shift ;; *) shift 2 ;; esac
 done
 
-if [ "$app_wanted" -eq 1 ]; then
-  [ "$channel" != next ] && [ -z "$pin" ] \
-    || die "--channel $channel and pins do not combine with --app"
-fi
+[ "$app_wanted" -eq 0 ] || [ -z "$pin" ] || die "pins do not combine with --app"
 case "$channel" in
   latest) channel=stable ;;
   stable | next | blood | lts) ;;

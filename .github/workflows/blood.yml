@@ -98,14 +98,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PACKAGE: ${{ inputs.package }}
         run: |
-          # A candidate builds what a landing would.
-          if [ "$GITHUB_REF_NAME" = main ] || [ "$PACKAGE" = true ]; then bun tools/main.ts next-plan blood "$GITHUB_SHA"
-          else echo phux=false >> "$GITHUB_OUTPUT"; fi
+          # A candidate is built whatever main has published since; only main publishes.
+          if [ "$GITHUB_REF_NAME" = main ]; then bun tools/main.ts next-plan blood "$GITHUB_SHA"
+          else echo "phux=${PACKAGE:-false}" >> "$GITHUB_OUTPUT"; fi
       - id: desk
         if: steps.push.outputs.busy != 'true' && vars.BLOOD_DESKTOP == 'on' && (github.ref == 'refs/heads/main' || inputs.package)
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bun tools/main.ts desk-plan "$GITHUB_SHA"
+        run: bun tools/main.ts desk-plan blood "$GITHUB_SHA"
       # With BLOOD_BUILT off, or when this fails, a landing builds its own.
       - id: built
         continue-on-error: true
@@ -123,7 +123,11 @@ jobs:
         run: |
           options=()
           if [ "$BUSY" = true ]; then options+=(--x86); fi
-          if [ "$GITHUB_REF_NAME/$GITHUB_EVENT_NAME" = main/workflow_dispatch ]; then options+=(--everything); fi
+          # ci.yml runs beside a push.
+          case "$GITHUB_REF_NAME/$GITHUB_EVENT_NAME" in
+            main/workflow_dispatch) options+=(--everything) ;;
+            main/push) options+=(--beside) ;;
+          esac
           if [ "$RELEASE" = true ]; then options+=(--released); fi
           bun tools/main.ts blood-lanes "$GITHUB_REF_NAME" --only "$ONLY" "${options[@]}"
 
@@ -169,24 +173,25 @@ jobs:
           path: ${{ env.GHOSTTY_DIR }}
           if-no-files-found: error
           overwrite: true
+      # For who builds phux on a computer of their own (tools/src/blood/ready.ts).
+      - id: page
+        if: endsWith(matrix.os, 'arm')
+        run: bun tools/main.ts blood-ready page-name
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: endsWith(matrix.os, 'arm')
+        with:
+          name: ${{ steps.page.outputs.name }}
+          path: ${{ env.GHOSTTY_DIR }}/web/phux.page
+          if-no-files-found: error
+          overwrite: true
 
-  # The clock's commit had it before.
+  # ci.yml lints each push to main.
   lint:
-    needs: [plan, engine]
-    if: needs.plan.outputs.pool == 'true' && (github.ref != 'refs/heads/main' || github.event_name == 'push')
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 25
-    steps:
-      - *checkout
-      - uses: ./.github/actions/blood-engine
-        with:
-          github-token: ${{ github.token }}
-          compiler: "false"
-      - uses: ./.github/actions/setup-rust-lane
-        with:
-          cachix-auth-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
-          cache-lane: check
-      - run: nix develop -c just blood-lint deny rust-lint-builds
+    needs: plan
+    if: needs.plan.outputs.pool == 'true' && github.ref != 'refs/heads/main'
+    uses: ./.github/workflows/blood-lint.yml
+    secrets: &cachix
+      CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
 
   # phux's tests with the engine, compiled once. main's cache is for arm64.
   test-build:
@@ -223,8 +228,7 @@ jobs:
       unit_mode: ${{ needs.plan.outputs.unit_mode }}
       unit_targets: ${{ needs.plan.outputs.unit_targets }}
       programs: ${{ needs.plan.outputs.e2e == 'true' }}
-    secrets: &cachix
-      CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
+    secrets: *cachix
   tests-x86:
     name: phux's tests (x86_64)
     needs: [plan, test-build-x86]
@@ -325,6 +329,10 @@ jobs:
   cli-mac:
     needs: plan
     if: needs.plan.outputs.release == 'true'
+    # Side branches share two of the five Macs, so that main never waits for a queue of theirs.
+    concurrency:
+      group: ${{ github.ref == 'refs/heads/main' && format('cli-mac-{0}', github.run_id) || 'mac-side-1' }}
+      queue: max
     uses: ./.github/workflows/build-cli.yml
     with:
       ref: ${{ github.sha }}

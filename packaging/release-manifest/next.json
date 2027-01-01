@@ -25,6 +25,10 @@
           "sha256": "3333333333333333333333333333333333333333333333333333333333333333"
         }
       }
+    },
+    "phux-blood": {
+      "version": "9.8.6",
+      "sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
     }
   }
 }
