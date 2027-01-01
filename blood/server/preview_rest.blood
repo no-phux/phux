@@ -84,7 +84,7 @@ priv struct LetInOne { id: str, revoked_at: std.json.Value = std.json.Value.Null
 
 /// How many may come in by this file. A device whose token was made again has a record for each.
 priv fn let_in(path: str) -> u64 needs { std.sys.Fs } fails { Refused } {
-    let is = match try std.sys.Fs.stat(path) { .Ok(is) => is, .Err(why) => { if why.kind is .NotFound { return 0 }; fail refused("$why") } }
+    let is = match try place.at_end(path) { .Ok(is) => is, .Err(why) => { if why.kind is .NotFound { return 0 }; fail refused("$why") } }
     if !(is.kind is .File) || is.len > MOST_OF_LIST { fail refused("$path is no file, or too large") }
     let bytes = std.sys.Fs.read(path) catch { why => fail refused("$why") }
     let all = std.json.decode_bytes<LetIn>(bytes) catch { why => fail refused("$path: ${why.format()}") }
@@ -103,14 +103,14 @@ priv fn scrollback_in(old: str) -> Option<str> needs { std.sys.Fs } fails { Refu
     let all = match try std.sys.Fs.list(dir) { .Ok(all) => all.clone(), .Err(why) => { if why.kind is .NotFound { return .None }; fail refused("$why") } }
     let (panes, bytes) = (0u64, 0u64)
     for one in all {
-        let is = std.sys.Fs.stat("$dir/${one.name}") catch { why => fail refused("$why") }
+        let is = std.sys.Fs.lstat("$dir/${one.name}") catch { why => fail refused("$why") }
         if is.kind is .File { panes += 1; bytes += is.len }
     }
     if panes == 0 { .None } else { .Some("saved scrollback of ${count_of(panes, "pane")}, ${size_text(bytes)}") }
 }
 
 priv fn autosave_at(path: str) -> Option<str> needs { std.sys.Fs, std.sys.Clock } fails { Refused } {
-    let is = match try std.sys.Fs.stat(path) { .Ok(is) => is, .Err(why) => { if why.kind is .NotFound { return .None }; fail refused("$why") } }
+    let is = match try place.at_end(path) { .Ok(is) => is, .Err(why) => { if why.kind is .NotFound { return .None }; fail refused("$why") } }
     let when = std.time.local(is.modified) catch { why => fail refused("$why") }
     .Some("the autosave file of ${std.time.format_civil(when, "%Y-%m-%d %H:%M")}")
 }

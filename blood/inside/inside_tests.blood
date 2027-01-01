@@ -99,7 +99,7 @@ test "the page is a file for this user alone, and nothing runs it" {
         provide { Small("first", 0) } {
             let path = kept_in(.Page, "${dir.path()}/page")?
             assert path == "${dir.path()}/page/0123456789abcdef/phux.page" && std.sys.Fs.read_text(path)? == "first"
-            assert std.sys.Fs.stat(path)?.mode & 0o777 == 0o600
+            assert std.sys.Fs.lstat(path)?.mode & 0o777 == 0o600
         }
         provide { Place, Own } { assert (try kept_in(.Page, "${dir.path()}/none")) is .Err(no) && no.why == "this program has no phux.page in it" }
     }
