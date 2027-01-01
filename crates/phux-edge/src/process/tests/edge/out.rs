@@ -301,7 +301,7 @@ async fn whoever_was_invited_to_a_block_that_is_gone_has_nothing_left() -> Teste
         let until = async |names: &[&str]| -> Tested {
             let is = async {
                 while left()? != names {
-                    tokio::time::sleep(Duration::from_millis(5)).await;
+                    tokio::task::yield_now().await;
                 }
                 Ok::<_, Box<dyn std::error::Error>>(())
             };
