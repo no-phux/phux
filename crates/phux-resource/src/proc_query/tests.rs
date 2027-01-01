@@ -162,3 +162,10 @@ fn boot_ids_parse_as_uuids() {
     );
     assert_eq!(super::parse_boot_id("short"), None);
 }
+
+#[test]
+fn a_variable_is_told_from_what_else_is_there() {
+    let has = |entries: &[&[u8]]| super::has_env(entries.iter().copied());
+    assert!(has(&[b"PATH=/bin"]) && has(&[b"stack=no", b"_=/bin/sh"]));
+    assert!(!has(&[]) && !has(&[b"stack=no", b""]));
+}

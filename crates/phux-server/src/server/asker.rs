@@ -18,6 +18,8 @@
 //! A sandbox hides nothing here: the kernel gives the number that the process
 //! has for this server, also when it has another inside.
 
+mod placed;
+
 use std::path::Path;
 use std::time::Duration;
 
@@ -137,13 +139,13 @@ impl Server {
     /// The owner, and the block they ask from when the process is in one.
     /// Whether it is in none has to be seen too: it is
     /// [`Evidence::Unconfirmed`] when not all processes above it can be read,
-    /// or it has no number for this server (0). Ask [`Host::caller`] first: this
+    /// nothing says where it was started, or it has no number for this server (0). Ask [`Host::caller`] first: this
     /// does not wait for a start.
     pub(super) fn caller(&self, pid: i32) -> Caller {
         let block = sessions(pid).find_map(|leader| self.led_by(leader));
         let evidence = match block {
             Some(_) => Evidence::SameSession,
-            None if ancestry(pid).complete => Evidence::Issued,
+            None if ancestry(pid).complete && placed::is_placed(pid) => Evidence::Issued,
             None => Evidence::Unconfirmed,
         };
         Caller {

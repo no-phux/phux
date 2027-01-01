@@ -101,6 +101,32 @@ pub fn process_env(pid: i32, names: &[&str]) -> Option<Vec<(String, String)>> {
     platform::process_env(pid, names)
 }
 
+/// Whether the system tells no variable of `pid`, as macOS does for its own
+/// programs and for those of other users.
+#[cfg(target_os = "macos")]
+#[must_use]
+pub fn env_is_untold(pid: i32) -> bool {
+    platform::env_is_untold(pid)
+}
+
+/// Whether the system tells no variable of a process. Only macOS does that.
+#[cfg(not(target_os = "macos"))]
+#[must_use]
+pub const fn env_is_untold(_pid: i32) -> bool {
+    false
+}
+
+/// Whether one of `entries` is a variable. What else macOS has behind the
+/// arguments has names in small letters.
+#[cfg(any(test, target_os = "macos"))]
+fn has_env<'a>(mut entries: impl Iterator<Item = &'a [u8]>) -> bool {
+    entries.any(|entry| {
+        entry
+            .first()
+            .is_some_and(|first| first.is_ascii_uppercase() || *first == b'_')
+    })
+}
+
 /// The `NAME=value` entries among `entries` whose name is in `names`, in
 /// `names` order; the first entry wins for a repeated name.
 fn pick_env<'a>(entries: impl Iterator<Item = &'a [u8]>, names: &[&str]) -> Vec<(String, String)> {
@@ -392,141 +418,8 @@ mod platform {
 }
 
 #[cfg(target_os = "macos")]
-mod platform {
-    use std::ptr;
-
-    /// `sysctl(KERN_PROCARGS2)`: `[argc: i32][exec_path\0][padding]
-    /// [argv...\0][env...]`; read exactly `argc` strings, else `None`.
-    pub(super) fn process_argv(pid: i32) -> Option<Vec<String>> {
-        let buf = procargs2(pid)?;
-        parse_procargs2(&buf).map(|(argv, _)| argv)
-    }
-
-    /// The environment that follows argv in the same blob, up to the first
-    /// empty string.
-    pub(super) fn process_env(pid: i32, names: &[&str]) -> Option<Vec<(String, String)>> {
-        let buf = procargs2(pid)?;
-        let (_, env_start) = parse_procargs2(&buf)?;
-        let entries = buf
-            .get(env_start..)?
-            .split(|b| *b == 0)
-            .take_while(|entry| !entry.is_empty());
-        Some(super::pick_env(entries, names))
-    }
-
-    /// Fetch the raw `KERN_PROCARGS2` blob for `pid`.
-    fn procargs2(pid: i32) -> Option<Vec<u8>> {
-        let mut mib: [libc::c_int; 3] = [libc::CTL_KERN, libc::KERN_PROCARGS2, pid];
-        let mut size: libc::size_t = 0;
-
-        // SAFETY: `mib` has 3 ints matching `namelen`; NULL `oldp` is the
-        // size query, so the kernel writes only `size`.
-        let rc = unsafe {
-            libc::sysctl(
-                mib.as_mut_ptr(),
-                3,
-                ptr::null_mut(),
-                ptr::addr_of_mut!(size),
-                ptr::null_mut(),
-                0,
-            )
-        };
-        if rc != 0 || size == 0 {
-            return None;
-        }
-
-        let mut buf = vec![0u8; size];
-        // SAFETY: `buf` is an owned `size`-byte allocation and `size` is
-        // passed as `oldlenp`, so the kernel writes at most `size` bytes.
-        let rc = unsafe {
-            libc::sysctl(
-                mib.as_mut_ptr(),
-                3,
-                buf.as_mut_ptr().cast::<libc::c_void>(),
-                ptr::addr_of_mut!(size),
-                ptr::null_mut(),
-                0,
-            )
-        };
-        if rc != 0 {
-            return None;
-        }
-        buf.truncate(size);
-        Some(buf)
-    }
-
-    /// Pure parser for the `KERN_PROCARGS2` layout: argv, and the offset
-    /// in `buf` where the environment starts.
-    fn parse_procargs2(buf: &[u8]) -> Option<(Vec<String>, usize)> {
-        const ARGC_LEN: usize = 4;
-        let argc_bytes: [u8; ARGC_LEN] = buf.get(..ARGC_LEN)?.try_into().ok()?;
-        let argc = usize::try_from(i32::from_ne_bytes(argc_bytes)).ok()?;
-        if argc == 0 {
-            return None;
-        }
-
-        let rest = buf.get(ARGC_LEN..)?;
-        // Skip the exec path (NUL-terminated) ...
-        let exec_end = rest.iter().position(|b| *b == 0)?;
-        let mut cursor = exec_end + 1;
-        // ... and the NUL padding the kernel inserts to realign argv.
-        while rest.get(cursor) == Some(&0) {
-            cursor += 1;
-        }
-
-        let mut argv = Vec::with_capacity(argc);
-        for _ in 0..argc {
-            let tail = rest.get(cursor..)?;
-            let end = tail.iter().position(|b| *b == 0).unwrap_or(tail.len());
-            argv.push(String::from_utf8_lossy(&tail[..end]).into_owned());
-            cursor += end + 1;
-        }
-        Some((argv, ARGC_LEN + cursor))
-    }
-
-    #[cfg(test)]
-    mod tests {
-        use super::parse_procargs2;
-
-        #[test]
-        fn the_environment_starts_after_argv() {
-            let raw = blob(1, "/bin/x", 2, &["x"]);
-            let (_, env_start) = parse_procargs2(&raw).expect("parses");
-            assert_eq!(&raw[env_start..], b"PATH=/usr/bin\0");
-        }
-
-        fn blob(argc: i32, exec_path: &str, pad: usize, argv: &[&str]) -> Vec<u8> {
-            let mut out = argc.to_ne_bytes().to_vec();
-            out.extend_from_slice(exec_path.as_bytes());
-            out.push(0);
-            out.extend(std::iter::repeat_n(0u8, pad));
-            for arg in argv {
-                out.extend_from_slice(arg.as_bytes());
-                out.push(0);
-            }
-            out.extend_from_slice(b"PATH=/usr/bin\0");
-            out
-        }
-
-        #[test]
-        fn parses_argv_past_exec_path_and_padding() {
-            let raw = blob(2, "/usr/local/bin/node", 6, &["node", "/opt/cli.js"]);
-            let (argv, _) = parse_procargs2(&raw).expect("parses");
-            assert_eq!(argv, vec!["node".to_owned(), "/opt/cli.js".to_owned()]);
-        }
-
-        #[test]
-        fn truncated_and_degenerate_blobs_are_none() {
-            assert!(parse_procargs2(&[]).is_none());
-            assert!(parse_procargs2(&[1, 2]).is_none());
-            assert!(parse_procargs2(&0i32.to_ne_bytes()).is_none(), "argc 0");
-            // argc claims 3 args but the blob holds none.
-            let mut raw = 3i32.to_ne_bytes().to_vec();
-            raw.extend_from_slice(b"/bin/x\0");
-            assert!(parse_procargs2(&raw).is_none());
-        }
-    }
-}
+#[path = "proc_query/macos.rs"]
+mod platform;
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
 mod platform {
