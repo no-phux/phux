@@ -1,8 +1,7 @@
 # What holds the switch
 
-`blood/server` and `blood/cli` have the place of phux in Rust on `next`, and are to take it in `stable`, on a word of the owner.
-`tools/src/policy/which-phux.test.ts` holds which channel gives out which. Whoever mends one of these takes its line out in the
-same commit. `stable` changes when the list is empty.
+`blood/server` and `blood/cli` have the place of phux in Rust on every channel once this is on main. That waits for a word of
+the owner, and for this list to be empty. Whoever mends one of these takes its line out in the same commit.
 
 ## To be built
 
@@ -53,8 +52,6 @@ same commit. `stable` changes when the list is empty.
 ## Goes in with the switch itself
 
 - `packed-device.ts` gives a server in Rust a second to see whose access was taken away. That second goes with that server.
-- The docs of what only this phux does, and the command line for developers that takes the edge ready-made.
-- The check of a release's list of parts (SBOM) asks for the edge too.
 
 ## Decided by the owner, not by a commit
 

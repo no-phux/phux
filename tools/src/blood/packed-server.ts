@@ -9,7 +9,6 @@ import { name, replace } from "../release/build-name.ts";
 import { killedCheck } from "./killed.ts";
 import { deviceCheck } from "./packed-device.ts";
 import { webCheck } from "./packed-web.ts";
-import { isInBlood } from "./carried.ts";
 import { Attach, Home, run, until } from "./packed.ts";
 import { sidesCheck } from "./sides.ts";
 
@@ -117,8 +116,7 @@ export async function packedServerCheck(
     say("ok  2.0: a second build takes over, and the program goes on");
     await deviceCheck(home.phux, say);
     await killedCheck(home.phux, 3, say);
-    // Only the phux in Blood has an edge.
-    if (isInBlood(readFileSync(home.phux))) await sidesCheck(home.phux, say);
+    await sidesCheck(home.phux, say);
   } finally {
     await phux("server", "stop", "--yes").catch(() => "");
     rmSync(home.folder, { recursive: true, force: true });
