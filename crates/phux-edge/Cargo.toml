@@ -12,6 +12,13 @@ authors.workspace = true
 [lints]
 workspace = true
 
+[[bin]]
+name = "phux-edge"
+path = "src/main.rs"
+# Only a shim over the library.
+test = false
+doc = false
+
 [features]
 testing = ["dep:tempfile"]
 
@@ -58,7 +65,7 @@ x509-parser = { version = "0.18", features = ["verify-aws"] }
 aws-lc-rs = { version = "1.18", default-features = false, features = ["aws-lc-sys"] }
 quinn.workspace = true
 iroh.workspace = true
-rustix = { version = "1.1", default-features = false, features = ["std", "event", "fs", "net", "process"] }
+rustix = { version = "1.1", default-features = false, features = ["std", "event", "fs", "net", "process", "stdio"] }
 
 [dev-dependencies]
 tempfile.workspace = true

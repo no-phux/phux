@@ -35,7 +35,9 @@ read, anything else wrong with it refuses that connection alone: its descriptor 
 `phuxd` starts it as `phux-edge --socket PATH [--listen ADDR] [--quic ADDR] [--connect RELAY] [--resume]`. `PATH` is
 its own socket, from which the edge knows whether phux 1.x has the ports. The others are as `phuxd` got them, and
 `--resume` is there after an upgrade: then an address that can't be had is no reason to end. `--hub` is not passed on, as
-the computers that are linked are always reached.
+the computers that are linked are always reached. It reads the person's config and the machine's policy itself. Where they
+do not allow a start, or an argument can't be read, it ends before its first line, with a status that is not 0 and the
+reason on its stderr.
 
 ## Who is there
 

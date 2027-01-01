@@ -1,0 +1,140 @@
+//! The program itself, started as `phuxd` starts it.
+
+use std::error::Error;
+use std::io::{BufRead as _, BufReader, Read as _, Write as _};
+use std::os::fd::OwnedFd;
+use std::os::unix::net::UnixStream;
+use std::process::{Child, Command, Output, Stdio};
+use std::time::Duration;
+
+use serde_json::{Value, json};
+
+/// Longer than anything here takes on a busy machine.
+const SOON: Duration = Duration::from_secs(30);
+
+type Tested<T = ()> = Result<T, Box<dyn Error>>;
+
+/// It, with a home of its own and nothing of this user's.
+fn program(home: &tempfile::TempDir) -> Command {
+    let mut program = Command::new(env!("CARGO_BIN_EXE_phux-edge"));
+    program
+        .env_clear()
+        .env("HOME", home.path())
+        .env("XDG_CONFIG_HOME", home.path().join("config"))
+        .env("XDG_STATE_HOME", home.path().join("state"))
+        .env("XDG_RUNTIME_DIR", home.path())
+        .env("PHUX_NO_AUTO_LISTEN", "1")
+        .arg("--socket")
+        .arg(home.path().join("phux2.sock"));
+    program
+}
+
+struct Edge {
+    child: Child,
+    words: BufReader<UnixStream>,
+    _hands: UnixStream,
+}
+
+impl Edge {
+    fn start(program: &mut Command) -> Tested<Self> {
+        let (words, its_words) = UnixStream::pair()?;
+        let (hands, its_hands) = UnixStream::pair()?;
+        words.set_read_timeout(Some(SOON))?;
+        let child = program
+            .stdin(Stdio::from(OwnedFd::from(its_words)))
+            .stdout(Stdio::from(OwnedFd::from(its_hands)))
+            .stderr(Stdio::piped())
+            .spawn()?;
+        // The command has the other ends too, until it starts another.
+        program.stdin(Stdio::null()).stdout(Stdio::null());
+        Ok(Self {
+            child,
+            words: BufReader::new(words),
+            _hands: hands,
+        })
+    }
+
+    fn hears(&mut self) -> Tested<Value> {
+        let mut line = String::new();
+        if self.words.read_line(&mut line)? == 0 {
+            let mut log = String::new();
+            let from = self.child.stderr.as_mut().ok_or("no log")?;
+            from.read_to_string(&mut log)?;
+            return Err(format!("it ended: {log}").into());
+        }
+        Ok(serde_json::from_str(&line)?)
+    }
+
+    fn says(&mut self, word: &Value) -> Tested {
+        Ok(writeln!(self.words.get_mut(), "{word}")?)
+    }
+
+    /// Its end, and what it wrote in its log.
+    fn ends(mut self) -> Tested<Output> {
+        // Its words end with it.
+        drop(self.words.read_to_end(&mut Vec::new()));
+        Ok(self.child.wait_with_output()?)
+    }
+}
+
+#[test]
+fn it_listens_and_ends_when_it_is_told() -> Tested {
+    let home = tempfile::tempdir()?;
+    // Who may come in has to be said first.
+    let output = Edge::start(program(&home).args(["--quic", "127.0.0.1:0"]))?.ends()?;
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("[policy] mode"));
+    let config = home.path().join("config/phux");
+    std::fs::create_dir_all(&config)?;
+    std::fs::write(config.join("config.toml"), "[policy]\nmode = \"paired\"\n")?;
+    let mut edge = Edge::start(program(&home).args(["--quic", "127.0.0.1:0"]))?;
+    let build = env!("CARGO_PKG_VERSION");
+    assert_eq!(edge.hears()?, json!({ "edge": build }));
+    edge.says(&json!({ "server": build }))?;
+    let listeners = loop {
+        let heard = edge.hears()?;
+        if heard["listeners"][0]["bound"] == json!(true) {
+            break heard;
+        }
+    };
+    assert_eq!(listeners["listeners"][0]["transport"], json!("quic"));
+    edge.says(&json!({ "ends": "stopping" }))?;
+    let output = edge.ends()?;
+    let log = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{}: {log}", output.status);
+    Ok(())
+}
+
+#[test]
+fn without_its_server_it_is_gone() -> Tested {
+    let home = tempfile::tempdir()?;
+    let mut edge = Edge::start(&mut program(&home))?;
+    edge.hears()?;
+    edge.words.get_ref().shutdown(std::net::Shutdown::Write)?;
+    let output = edge.ends()?;
+    let log = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{}: {log}", output.status);
+    Ok(())
+}
+
+#[test]
+fn of_another_build_it_is_of_no_use() -> Tested {
+    let home = tempfile::tempdir()?;
+    let mut edge = Edge::start(&mut program(&home))?;
+    edge.hears()?;
+    edge.says(&json!({ "server": "0.0.0" }))?;
+    assert_eq!(edge.ends()?.status.code(), Some(1));
+    Ok(())
+}
+
+#[test]
+fn by_itself_it_says_what_it_is_for() -> Tested {
+    let home = tempfile::tempdir()?;
+    let output = program(&home).stdin(Stdio::null()).output()?;
+    assert_eq!(output.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("phuxd starts this program"));
+    let output = program(&home).arg("--hub").output()?;
+    assert_eq!(output.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("`--hub` is not known"));
+    Ok(())
+}
