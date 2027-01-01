@@ -1,4 +1,4 @@
-// Installs a packed archive of the `next` or `blood` channel into a HOME of its own and lives on its 2.0 server:
+// Installs a packed archive of any channel into a HOME of its own and lives on its 2.0 server:
 // `phux` starts it, it takes what is typed, a second build takes over from it, and it comes back when it is killed.
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -15,6 +15,13 @@ import { Attach, Home, run, until } from "./packed.ts";
 const SOCKET = "phux2.sock";
 /** No commit is called so. */
 const SECOND = "2".repeat(40);
+
+/** The channel and commit of an archive. A numbered release has no commit in it, and its second build is of next. */
+export function buildOf(archive: string): { channel: string; commit: string } {
+  const [, channel = "next", commit = ""] =
+    /phux-(next|blood)\.([0-9a-f]{40})-/.exec(archive) ?? [];
+  return { channel, commit };
+}
 
 /** Puts another build in the place of the installed one, as `phux update` does: this one by another name. */
 function second(home: Home, channel: string, commit: string): void {
@@ -67,7 +74,7 @@ export async function packedServerCheck(
   archive: string,
   say: (line: string) => void,
 ): Promise<void> {
-  const [, channel = "", commit = ""] = /phux-(next|blood)\.([0-9a-f]{40})-/.exec(archive) ?? [];
+  const { channel, commit } = buildOf(archive);
   const home = new Home(mkdtempSync(join(tmpdir(), "b2.")), SOCKET);
   const phux = (...args: string[]) => run([home.phux, ...args], home.env);
   const shows = (target: string, text: string) =>

@@ -287,7 +287,12 @@ jobs:
       - &attach
         name: Attach with the packed Blood UI
         if: hashFiles('tools/src/blood/packed.ts') != ''
-        run: bun tools/main.ts blood-packed "phux-$ID-$TARGET.tar.gz"
+        # A release is tried with main's checks, so that a mend of one reaches a tag that is not out.
+        run: |
+          if [ "$CHANNEL" = stable ]; then git checkout "$GITHUB_SHA" -- tools; fi
+          bun tools/main.ts blood-packed "phux-$ID-$TARGET.tar.gz"
+        env:
+          CHANNEL: ${{ inputs.channel }}
 
       # From the channel's own build that is out, and from stable, as any of them may come here.
       # It runs a downloaded program, so never in a job that has Apple's keys: after signing, `mac-upgrade` does it.
