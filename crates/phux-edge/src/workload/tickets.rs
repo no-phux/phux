@@ -30,7 +30,7 @@ pub use confirm::{CONFIRM_WAIT, Claim, claims, decide_claim, pairing_code, requi
 use guests::GuestPart;
 pub use guests::{
     Guest, GuestState, Invite, May, Newcomer, end_former_guests, end_guest, end_guests,
-    guest_came_with, guests, guests_path, invite, starter_of,
+    guest_came_with, guests, guests_path, invite, starter_of, starters,
 };
 pub(crate) use guests::{names_a_guest, taken_back};
 pub(crate) use tabs::tab_of;

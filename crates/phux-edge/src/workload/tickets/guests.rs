@@ -486,14 +486,22 @@ fn read(
 ///
 /// A store failure.
 pub fn starter_of(registry: &Path, block: BlockKey) -> Result<Option<Guest>, WorkloadError> {
+    let mut starters = starters(registry)?.into_iter();
+    Ok(starters.find(|guest| guest.block == block))
+}
+
+/// The same for every block.
+///
+/// # Errors
+///
+/// A store failure.
+pub fn starters(registry: &Path) -> Result<Vec<Guest>, WorkloadError> {
     let starts = |guest: &Guest| {
-        guest.block == block
-            && guest.may == May::Start
-            && matches!(guest.state, GuestState::Invited | GuestState::Active)
+        guest.may == May::Start && matches!(guest.state, GuestState::Invited | GuestState::Active)
     };
-    Ok(read(registry, Some(&BTreeMap::new()))?
-        .into_iter()
-        .find(starts))
+    let mut guests = read(registry, Some(&BTreeMap::new()))?;
+    guests.retain(starts);
+    Ok(guests)
 }
 
 /// They can come in, or do so now, for as long as what they have there counts.

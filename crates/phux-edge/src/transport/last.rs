@@ -5,6 +5,7 @@ use std::time::Duration;
 use bytes::BytesMut;
 use phux_protocol::v2::server::Detached;
 use phux_protocol::wire::frame::DetachReason;
+use phux_protocol::wire::framing::split_frame;
 
 use super::{FrameReader, FrameWriter};
 
@@ -23,13 +24,18 @@ pub fn over(reason: Option<DetachReason>, message: &str) -> BytesMut {
     last
 }
 
-/// Write the last that a connection hears, which may be nothing.
-pub async fn say_last<R: FrameReader, W: FrameWriter>(mut to: W, reader: &mut R, last: BytesMut) {
+/// Write the last that a connection hears, which may be nothing. Each frame goes
+/// alone: a 1.x app on a WebSocket reads one in a message and no more.
+pub async fn say_last<R: FrameReader, W: FrameWriter>(
+    mut to: W,
+    reader: &mut R,
+    mut last: BytesMut,
+) {
     let say = async {
-        if !last.is_empty() {
-            to.write_frame(&last).await?;
-            to.flush().await?;
+        while let Ok(Some(frame)) = split_frame(&mut last) {
+            to.write_frame(&frame).await?;
         }
+        to.flush().await?;
         to.close().await
     };
     if matches!(tokio::time::timeout(LAST_WITHIN, say).await, Ok(Ok(()))) {
