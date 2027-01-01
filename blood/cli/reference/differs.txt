@@ -53,9 +53,6 @@
 -   omarchy       Fit phux into an Omarchy desktop
   `phux agent explain`
 +                          (default: auto)
-  `phux config distro use`
--   <NAME_OR_PATH>
-+   <NAME_OR_PATH>  A bundled name, or a path to a layer file or its directory.
   `phux config keys`
 - Usage: phux config keys [--json] [ACTION]
 + Usage: phux config keys [--titles] [--json] [ACTION]
@@ -64,8 +61,5 @@
   `phux host rename`
 -       --role <ROLE>
 +       --role <ROLE>    Disambiguate a name present in both registries.
-  `phux mail send`
-+       --letter-only         Only store it, and say it in no chat among the
-+                             recipients.
   `phux theme`
 +   off      Select no theme: phux's own colours, or those of a distro, show again

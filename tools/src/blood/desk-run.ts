@@ -126,7 +126,7 @@ type Options = {
 
 /** The phux of this tree, never the one on PATH: an older one lacks commands, and then scripts are skipped. */
 function ownPhux(): string {
-  const phux = resolve(process.env["PHUX"] ?? join(ROOT, "target/debug/phux"));
+  const phux = resolve(process.env["PHUX"] ?? join(ROOT, "target/blood/phux"));
   if (existsSync(phux)) return phux;
   throw new Failure(`no phux at ${phux}: build it from this tree, or name one with PHUX`);
 }

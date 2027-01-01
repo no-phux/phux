@@ -7,7 +7,7 @@
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-PHUX="${PHUX:-$repo_root/target/debug/phux}"
+PHUX="${PHUX:-$repo_root/target/blood/phux}"
 if [[ ! -x "$PHUX" ]]; then
     echo "examples/agents: build this checkout first (just build), or set PHUX=/absolute/path/to/phux" >&2
     exit 2
