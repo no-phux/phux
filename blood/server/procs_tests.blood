@@ -49,6 +49,17 @@ test "a program knows where it is" {
 
 priv fn wait_for_end(pid: i32) needs { terminal.Tty, std.sys.Clock } { while !terminal.is_over(pid) { std.time.sleep(std.time.millis(1)) } }
 
+/// Whether this or what is above it is in the session of the system itself.
+pub fn is_of_the_system(pid: i32) -> bool needs { std.sys.Fs, Bsd } {
+    let at = pid
+    while at > 1 {
+        let .Some(one) = proc_of(at) else { return false }
+        if one.session == 1 { return true }
+        at = one.up
+    }
+    false
+}
+
 /// A program in a session of its own, when this process is the server and when another one is.
 priv fn peers(argv: Vec<str>) -> (Peer, Peer) needs { terminal.Tty, std.sys.Fs, std.sys.Process, std.sys.Clock, Bsd } fails { terminal.NotStarted } {
     let h = terminal.Helper.start(argv)?
@@ -70,8 +81,10 @@ priv fn has_left(vars: Vec<str>) -> (bool, bool) needs { terminal.Tty, std.sys.F
 
 test "what the server runs itself never was in a block, whatever its variables say" {
     provide { std.sys.Host, std.os.Libc, terminal.Sys, Bsd } {
-        assert has_left(["PHUX_TERMINAL_SERVER=/s", "PHUX_TERMINAL_ID=3"])? == (false, true)
-        assert has_left(["PHUX_CREATOR_SERVER=/s"])? == (true, true)
+        // What the system itself started never was in one either, and a runner on a Mac is that.
+        let is_far = !is_of_the_system(std.sys.Process.pid().to_i32())
+        assert has_left(["PHUX_TERMINAL_SERVER=/s", "PHUX_TERMINAL_ID=3"])? == (false, is_far)
+        assert has_left(["PHUX_CREATOR_SERVER=/s"])? == (true, is_far)
         assert has_left(["PHUX_TERMINAL_SERVER=/s"])? == (false, false) && has_left(["PHUX_TERMINAL_SERVER=/t", "PHUX_TERMINAL_ID=3"])? == (false, false)
     }
 }

@@ -9,6 +9,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { createServer, type Server } from "node:net";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { Failure } from "../lib/command.ts";
 import { table } from "../lib/value.ts";
@@ -61,6 +62,8 @@ export class Machine {
       PHUX_TAILSCALE: this.p.at("tools/tailscale"),
       PHUX_WEB_PAGE: this.p.at("page"),
       PHUX_NO_UPDATE_CHECK: "",
+      // On a Mac that says which folders are for trying things.
+      TMPDIR: tmpdir(),
     });
   }
 
