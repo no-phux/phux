@@ -92,3 +92,20 @@ test "only so many are asked at a time, and the others wait their turn" {
         assert q.all.len() == 0 && q.line.is_empty()
     }
 }
+
+/// The policy and the address of a name may be others by then.
+test "an answer is only for those that waited for it" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let q = Questions.of([stand_in(dir.path(), "cat \"$${0%/*}/says\"")?])
+        defer q.close()
+        for (says, is) in [("{\"at\":[\"10.0.0.1:80\"]}", "10.0.0.1:80"), ("{\"at\":[\"10.0.0.2:80\"]}", "10.0.0.2:80"), ("{\"error\":{\"code\":\"permission_denied\",\"message\":\"no\"}}", "no")] {
+            std.sys.Fs.write("${dir.path()}/says", std.bytes.of_str(says))?
+            q.ask(about_to(there("name"), false)) catch { _ => assert false }
+            let got = answers(mut q, std.sys.Clock.now() + 5 * phux.SECOND)
+            assert got.len() == 1
+            match got[0].at { .Ok(at) => std.test.assert_eq("its address", "${at[0]}", is), .Err(why) => std.test.assert_eq("its refusal", why, is) }
+        }
+    }
+}
