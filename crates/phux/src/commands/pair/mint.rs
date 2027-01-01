@@ -7,13 +7,19 @@ use std::process::ExitCode;
 
 use phux_config::machine_policy::Feature;
 
-use super::{
-    Door, ENROLL_NEEDS_AUTHORITY, ENROLL_NEEDS_QUIC, Lifetime, LinkOutput, PairAction, RelayRoute,
-    bound_remote_listener, link_refusal, mint_enrollment_ticket, mint_pairing_credential,
-    mint_relay_link, phone_enrollment_requested, prepare_secret_file, present_listener_credential,
-    provision_pairing_certificate, resolve_certificate_paths, resolve_pair_addresses,
-    run_credential_action, shows_default_qr,
+use super::addresses::{link_refusal, resolve_pair_addresses};
+use super::fresh::{
+    ENROLL_NEEDS_AUTHORITY, ENROLL_NEEDS_QUIC, mint_enrollment_ticket, mint_pairing_credential,
 };
+use super::identity::{provision_pairing_certificate, resolve_certificate_paths};
+use super::manage::run_credential_action;
+use super::paired_mode::bound_remote_listener;
+use super::present::{
+    LinkOutput, phone_enrollment_requested, prepare_secret_file, present_listener_credential,
+    shows_default_qr,
+};
+use super::relay_link::mint_relay_link;
+use super::{Door, Lifetime, PairAction, RelayRoute};
 
 /// Validate the advertised WebSocket URL before `--enable` can rebind the
 /// server or a mint can change the credential store.
