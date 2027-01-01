@@ -1,0 +1,31 @@
+/// What becomes of very many things at once.
+namespace phuxd
+
+test "a program that comes back hears of all that was closed meanwhile, however much that is" {
+    provide { std.sys.Host, std.os.Libc } {
+        let k = evil_app()?
+        let one = k.returns(.None)?
+        k.takes(one, .None)?
+        let at = k.has()
+        k.leaves(one)
+        k.b.does(closes(.Block(at.block)))?
+        let stop = k.b.h.m.stops.get_cloned((at.block, at.run)) ?? { assert false; return }
+        for n in 1..3000 {
+            let block = wire.BlockKey { hi: 70, lo: n }
+            k.b.h.m.stops.insert((block, at.run), wire.PendingStop { block, ..stop.clone() })
+        }
+        let back = k.comes(.Some(one.proof))?
+        let (ours, theirs) = std.os.unix_pair_nonblocking()?
+        defer { std.os.close_quiet(move theirs) }
+        let c = Conn.new(1, move ours, Peer {}, 0)
+        defer { c.close() }
+        c.door = .Some(Door { speaker: Speaker.new(), maker: .Some(back.id) })
+        c.take_lines(mut k.b.h, 0)
+        assert !c.gone && k.b.h.is_program(back.id)
+        std.test.assert_eq("lines", std.text.lines(std.text.from_utf8_lossy(c.tx.view_of())).filter({ line => line.contains("block_closed") }).len(), 3000u64)
+        // One that asks and never reads is still let go.
+        for _ in 0..MOST_UNREAD + 1 { k.b.h.makers[k.at(back.id)].told.push(.RunAnswered(creator.RunAnswered { generation: back.generation, block: at.block, run: at.run, answer: .Known(.Over) })) }
+        c.take_lines(mut k.b.h, 0)
+        assert c.gone && !k.b.h.is_program(back.id)
+    }
+}
