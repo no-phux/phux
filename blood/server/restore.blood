@@ -2,6 +2,9 @@
 /// person, and has this program do it, which is the one that knows the store.
 namespace phuxd
 
+/// So long a person waits for a store of 1.x, which can be large.
+priv const OLD_TAKES_NS: u64 = 60_000_000_000
+
 /// What takes the store's place.
 @derive(Eq, Show)
 pub enum With {
@@ -87,7 +90,9 @@ pub fn day_and_time(at: std.time.Timestamp) -> str {
     "${text[..10]} ${text[11..16]} UTC"
 }
 
-priv fn put(path: str, with: With) -> Vec<str> needs { Io, std.sys.Random } fails { Refused } {
+pub fn put(path: str, with: With) -> Vec<str> needs { Io, std.sys.Random } fails { Refused } {
+    // Its server may be stopped, and then nothing else is in the way.
+    if place.guard.in_use_at(path) is .Some(root) { fail refused("$root is the phux that you use, and this program is in no release, so its store stays as it is") }
     let (kept, said) = match with {
         .Backup { copy, is_named } => from_backup(path, copy, is_named)?,
         .Nothing => {
@@ -114,10 +119,30 @@ priv fn from_backup(path: str, copy: str, is_named: bool) -> (Vec<str>, Vec<str>
     (done.kept.clone(), said)
 }
 
+/// A folder that hangs, such as one on a network, holds whoever reads it for good, so this program ends without it. Nothing
+/// has changed by then.
+priv fn read_in_time(at: OldPlace) -> Option<Arrived> needs { Io } fails { Refused } {
+    let done = std.sync.Channel.unbounded<bool>()
+    let got = scope {
+        let watch = fork {
+            if done.recv_timeout(OLD_TAKES_NS) is .Err(_) {
+                std.sys.Stdio.write_out("the 1.x store could not be read within ${OLD_TAKES_NS / 1_000_000_000} s: does ${place.folder(at.store)} answer?\n") ?? {}
+                std.os.exit(1)
+            }
+        }
+        let got = try read_arrived(at)
+        let _ = done.send(true)
+        watch.join()
+        move got
+    }
+    done.release()
+    got?
+}
+
 priv fn from_old(path: str) -> Vec<str> needs { Io } fails { Refused } {
     if !place.same(place.folder(path), place.store(place.own_socket())) { fail refused("only the server on the usual socket takes over what phux 1.x had") }
     let temp = std.sys.temp_dir()
-    let old = read_arrived(OldPlace { store: "${place.state_dir()}/org/v1.sqlite3", temp: temp.clone(), standing: standing() })? ?? { fail refused("phux 1.x has no sessions here") }
+    let old = read_in_time(OldPlace { store: "${place.state_dir()}/org/v1.sqlite3", temp: temp.clone(), standing: standing() })? ?? { fail refused("phux 1.x has no sessions here") }
     let words = "${place.folder(path)}/$CAME"
     let before: Option<str> = try std.sys.Fs.read_text(words)
     // The words first: once the store is there, nobody else would say what may still run in the old server.

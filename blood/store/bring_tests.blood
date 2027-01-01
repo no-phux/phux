@@ -1,5 +1,24 @@
 namespace store
 
+test "only a folder that this user made for a copy is taken away" {
+    provide { std.sys.Host, std.os.Libc } {
+        let Folder { dir, path } = move new_place()?
+        defer dir.close_quiet()
+        let (temp, _) = split(path)
+        let (me, later) = (std.os.current_euid().get()?, std.time.wall_ns() + 2 * LEFT_NS)
+        for (name, mode) in [("left", 0o700u32), ("open", 0o755)] {
+            std.os.mkdir_bytes(std.bytes.of_str("$temp/$OLD_COPY$name"), mode)?
+            std.sys.Fs.write("$temp/$OLD_COPY$name/v1.sqlite3", std.bytes.of_str("a"))?
+        }
+        let (left, open) = ("$temp/${OLD_COPY}left/v1.sqlite3", "$temp/${OLD_COPY}open/v1.sqlite3")
+        clear_old_copies(temp, me, std.time.wall_ns())
+        clear_old_copies(temp, me + 1, later)
+        assert is_there(left) && is_there(open)
+        clear_old_copies(temp, me, later)
+        assert !is_there(left) && is_there(open)
+    }
+}
+
 test "what 1.x had takes the place of a store, and that one is kept" {
     provide { std.sys.Host, std.os.Libc, Sqlite, Disk } {
         let Folder { dir, path } = move new_place()?

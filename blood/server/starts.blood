@@ -189,7 +189,7 @@ priv fn Host.runs_of(h: Host, name: wire.CreatorName) -> Vec<(wire.BlockKey, wir
 
 /// What ended with a server: nobody saw how, and nobody had asked it to stop. It may be an earlier server than the last
 /// one, if nothing was to begin by itself then.
-priv fn ended_with_a_server(row: wire.Block) -> bool {
+pub fn ended_with_a_server(row: wire.Block) -> bool {
     let .Some(run) = row.run else { return false }
     row.home is .Here && row.facts.can_run_again && run.stop is .None && run.outcome == Option.Some(.Known(.Unobserved))
 }
