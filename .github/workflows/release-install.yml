@@ -4,6 +4,12 @@ name: release-install
 
 on:
   workflow_call:
+    inputs:
+      signed:
+        description: The Mac app has Apple's certificate and notarization, and the installer must ask for them.
+        required: false
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -38,4 +44,6 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends minisign xdg-utils desktop-file-utils libwayland-client0 \
             libxkbcommon0 libxcb1 libxcb-randr0 libharfbuzz0b libfontconfig1 libfreetype6
-      - run: bash packaging/blood-desktop/stable-install.sh dist
+      - env:
+          UNSIGNED: ${{ !inputs.signed }}
+        run: bash packaging/blood-desktop/stable-install.sh dist

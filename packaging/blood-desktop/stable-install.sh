@@ -68,6 +68,12 @@ source "$root/install/lib/test-install-host-cli.sh"
 installer_without_host_cli "$work/own.sh"
 KEY="$(tail -n 1 "$work/key.pub")" perl -pe "s/^RELEASE_KEYS='.*'\$/RELEASE_KEYS='\$ENV{KEY}'/" "$work/own.sh" >"$work/install.sh"
 grep -qF "$(tail -n 1 "$work/key.pub")" "$work/install.sh" || fail "the installer takes no key of ours"
+# For a try without Apple's certificate. The installer that people have refuses such an app, and install-proof.sh sees to that.
+if [ "${UNSIGNED:-false}" = true ]; then
+  grep -v -- '--check-notarization' "$work/install.sh" >"$work/unsigned.sh"
+  [ "$(diff "$work/install.sh" "$work/unsigned.sh" | grep -c '^<')" -eq 1 ] || fail "the installer asks for Apple's certificate in another way"
+  mv "$work/unsigned.sh" "$work/install.sh"
+fi
 
 # Nothing of a phux that is here already.
 for name in $(env | sed -nE 's/^((PHUX|XDG)_[A-Z0-9_]*)=.*/\1/p'); do unset "$name"; done

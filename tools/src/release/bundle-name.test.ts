@@ -48,6 +48,11 @@ test("only the rehearsal builds a release without a tag, and it signs, publishes
   const release = workflow("release.yml");
   expect(table(job(release, "cli-build")["with"])["sign"] ?? true).toBe(true);
   expect(table(job(release, "desk-build")["with"])["sign"]).toBe(true);
+  expect(job(release, "desk-install")["with"]).toBeUndefined();
+  const asks = table(
+    table(table(table(workflow("release-install.yml")["on"])["workflow_call"])["inputs"])["signed"],
+  );
+  expect(asks["default"]).toBe(true);
   expect(rehearsal["permissions"]).toEqual({ actions: "read", contents: "read" });
   expect(workflowText("release-rehearsal.yml")).not.toMatch(
     /secrets\.\w|secrets: |gh release|: write/,
