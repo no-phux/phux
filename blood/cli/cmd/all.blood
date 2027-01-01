@@ -9,7 +9,7 @@ pub enum All {
     @Family(with: true) Scripting(Scripting),
 }
 
-pub fn All.run(c: All, mut out: Out) -> u8 needs { Io } fails { Refusal } {
+pub fn All.run(c: All, mut out: Out) -> u8 needs { Io, plugin.Carried } fails { Refusal } {
     match c {
         .Sessions(one) => one.run(mut out)?,
         .Panes(one) => one.run(mut out)?,

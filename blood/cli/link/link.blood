@@ -285,12 +285,27 @@ pub fn Link.became(mut l: Link, operation: wire.OperationId) -> Option<wire.Appl
 
 /// Lets a block do something.
 pub fn Link.call(mut l: Link, block: wire.BlockRef, method: str, args: wire.Opaque) -> wire.Opaque needs { phux.Io } fails { phux.Refusal } {
+    l.call_sure(block, method, args, false)?
+}
+
+/// The same. `sure` says that whoever asks has agreed to something dangerous.
+pub fn Link.call_sure(mut l: Link, block: wire.BlockRef, method: str, args: wire.Opaque, sure: bool) -> wire.Opaque needs { phux.Io } fails { phux.Refusal } {
+    match try l.calls(operation()?, .Block(block), method, args, sure) { .Ok(answer) => answer, .Err(why) => fail refusal(why) }
+}
+
+/// Lets the server itself do something. It is asked in JSON.
+pub fn Link.call_host(mut l: Link, method: str, args: str) -> Result<str, server.Failed> needs { phux.Io } fails { phux.Refusal } {
+    match try l.calls(operation()?, .Host, method, wire.Opaque { format: "host.json/1", bytes: std.bytes.of_str(args) }, false) {
+        .Ok(answer) => .Ok(std.text.from_utf8(answer.bytes) ?? { fail refusal(.Nonsense("it is not text")) }),
+        .Err(.Refused(no)) => .Err(no),
+        .Err(why) => fail refusal(why),
+    }
+}
+
+priv fn Link.calls(mut l: Link, operation: wire.OperationId, move to: wire.Target, method: str, args: wire.Opaque, sure: bool) -> wire.Opaque needs { phux.Io } fails { phux.line.Trouble } {
     let id = l.number()
-    let operation = operation()?
-    try {
-        l.line.send(client.BlockCall { request_id: id, to: .Block(block), method: method.clone(), args: args.clone(), operation })?
-        loop { if l.answer(id)? is .BlockResult(r) && r.request_id == id { return r.result } }
-    } catch { why => fail refusal(why) }
+    l.line.send(client.BlockCall { request_id: id, to, method: method.clone(), args: args.clone(), operation, confirm: if sure { .Some(true) } else { .None } })?
+    loop { if l.answer(id)? is .BlockResult(r) && r.request_id == id { return r.result } }
 }
 
 /// From now on no answer is waited for past `until`. Returns what `calm` takes to undo it.

@@ -31,11 +31,11 @@ pub fn main() -> u8 needs { Io } {
     std.sys.Process.ignore_sigpipe()
     let words = typed()
     let out = Out.of(words)
-    let code = started(words, mut out)
+    let code = provide { plugin.Carried } { started(words, mut out) }
     out.end(code)
 }
 
-priv fn started(typed: Vec<str>, mut out: Out) -> u8 needs { Io } {
+priv fn started(typed: Vec<str>, mut out: Out) -> u8 needs { Io, plugin.Carried } {
     let root = commands()
     if typed.len() > 0 && typed[0] == "__complete_word__" { return offered(root, typed, mut out) }
     if phux.help.asked(root, typed, mut out) is .Some(code) { return code }
@@ -45,7 +45,7 @@ priv fn started(typed: Vec<str>, mut out: Out) -> u8 needs { Io } {
     match try run(root, line, words, mut out) { .Ok(code) => code, .Err(no) => out.refuse(no) }
 }
 
-priv fn run(root: Node, move line: Line, words: Vec<str>, mut out: Out) -> u8 needs { Io } fails { Refusal } {
+priv fn run(root: Node, move line: Line, words: Vec<str>, mut out: Out) -> u8 needs { Io, plugin.Carried } fails { Refusal } {
     let given = line.given[0].clone()
     let asked = match try Root.take(mut given) {
         .Ok(a) => a,
