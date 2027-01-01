@@ -1,0 +1,110 @@
+namespace config.registry
+
+priv const MINE: str = "# my machines\n[[remote]]\nname = \"mini\" # the desk one\nendpoint = \"quic://mini:8788\"\n"
+priv const BELOW: str = "\n# away\n[[remote]]\nname = \"box\"\nendpoint = \"ssh://box\"\n\n[theme]\nname = \"dusk\"\n"
+priv const IN_LINE: str = "remote = [\n  { name = \"mini\", endpoint = \"quic://mini:8788\" }, # the desk one\n]\n"
+
+priv fn mini() -> Entry { Entry { role: .Remote, name: "mini", endpoint: "quic://mini:8788" } }
+
+priv fn word(key: str, value: str) -> (str, Option<toml.Value>) { (key.clone(), .Some(.Str(value.clone()))) }
+
+/// What was wrong.
+priv fn why(done: Result<str, config.Trouble>) -> str { match done { .Ok(_) => "", .Err(no) => no.message.clone() } }
+
+test "a change touches one field of one computer, and is undone without a trace" {
+    for text in ["${MINE}${BELOW}", IN_LINE] {
+        let blue = changed(text, mini(), [word("color", "blue")])?
+        assert blue != text && blue.contains("# the desk one")
+        assert entries(blue, .Remote)?[0].get("color") is .Some(.Str("blue"))
+        assert changed(blue, mini(), [("color", .None)])? == text
+    }
+    let named = changed(MINE, mini(), [word("name", "desk"), word("ssh", "mini")])?
+    assert named == "# my machines\n[[remote]]\nname = \"desk\" # the desk one\nendpoint = \"quic://mini:8788\"\nssh = \"mini\"\n"
+}
+
+test "only the one that is meant goes" {
+    let box = Entry { role: .Remote, name: "box", endpoint: "ssh://box" }
+    assert removed("${MINE}${BELOW}", box)? == "${MINE}\n[theme]\nname = \"dusk\"\n"
+    assert entries(removed(IN_LINE, mini())?, .Remote)?.is_empty()
+    assert why(try removed(MINE, box)) == "machine is ambiguous or inherited; edit its source configuration"
+    assert why(try removed("${MINE}${MINE}", mini())) == "machine is ambiguous or inherited; edit its source configuration"
+    assert why(try changed(MINE, box, [word("color", "blue")])) == "host is ambiguous or inherited; edit its source configuration"
+    assert why(try changed("${MINE}${BELOW}", mini(), [word("name", "box")])) == "new host name is already registered in this role"
+    assert why(try removed("remote = 3\n", mini())) == "`remote` must be an array of tables"
+}
+
+test "a new computer stands behind the others, as they do" {
+    let fields: Vec<(str, Option<toml.Value>)> = [word("endpoint", "ssh://new"), ("token-file", .None)]
+    assert put_in(MINE, .Remote, "new", fields)? == "${MINE}\n[[remote]]\nname = \"new\"\nendpoint = \"ssh://new\"\n"
+    assert put_in("", .Satellite, "new", fields)? == "[[satellites]]\nname = \"new\"\nendpoint = \"ssh://new\"\n"
+    let new = "{ name = \"new\", endpoint = \"ssh://new\" }"
+    for (from, to) in [
+        (IN_LINE, "${IN_LINE[..IN_LINE.len() - 2]}  ${new},\n]\n"),
+        ("remote = []\n", "remote = [${new}]\n"),
+        ("remote = [{ name = \"a\" }]\n", "remote = [{ name = \"a\" }, ${new}]\n"),
+        ("remote = [\n  { name = \"a\" } # last\n]\n", "remote = [\n  { name = \"a\" }, # last\n  ${new},\n]\n"),
+    ] {
+        assert put_in(from, .Remote, "new", fields)? == to
+        assert entries(to, .Remote)?.len() == entries(from, .Remote)?.len() + 1
+    }
+}
+
+test "one that is there is written anew, but for what nobody names" {
+    let was = "[[remote]]\nname = \"mini\"\nendpoint = \"ssh://mini\"\ntoken-file = \"/t\"\ncolor = \"blue\"\n"
+    assert put_in(was, .Remote, "mini", [word("endpoint", "ssh://other"), ("token-file", .None)])? == "[[remote]]\nname = \"mini\"\nendpoint = \"ssh://other\"\ncolor = \"blue\"\n"
+}
+
+test "a new key is written wherever the one before was shown" {
+    let (first, linked) = ("[[remote]]\nname = \"box\"\nendpoint = \"quic://box:1\"\nclient-cert = \"/a.pem\"\nclient-key = \"/a.key\"\n\n", "[[satellites]]\nname = \"box\"\nendpoint = \"quic://box:1\"\nclient-cert = \"/a.pem\"\nclient-key = \"/a.key\"\n")
+    let was = "${first}${linked}"
+    let of = Entry { role: .Remote, name: "box", endpoint: "quic://box:1" }
+    let pair = Pair { cert: "/b.pem", key: "/b.key" }
+    assert renewed(was, of, pair, ["box", "gone"])? == was.replace("/a.", "/b.")
+    assert renewed(was, of, pair, [])? == "${first.replace("/a.", "/b.")}${linked}"
+}
+
+test "a hub that is joined again keeps its place" {
+    let one = joined("", Hub { name: "box", at: "hub:1", by: "sha256:a" }, [word("client-key", "/a"), ("link", .None)])?
+    assert one == "[[uplink]]\nname = \"box\"\nhub = \"hub:1\"\nca-fingerprint = \"sha256:a\"\nclient-key = \"/a\"\n"
+    for (hub, by, count) in [("hub:1", "sha256:b", 1u64), ("hub:2", "sha256:a", 1), ("hub:2", "sha256:b", 2)] {
+        assert entries(joined(one, Hub { name: "box", at: hub.clone(), by: by.clone() }, [word("client-key", "/b")])?, .Uplink)?.len() == count
+    }
+}
+
+test "the colour of this computer leaves no empty table" {
+    let sky = with_color_here(MINE, .Some("sky"))?
+    assert config.held_at(config.parse(sky, "")?, ["host", "color"]) is .Some(.Str("sky"))
+    assert !with_color_here(sky, .None)?.contains("[host]")
+    let themed = "[host]\ntheme = \"dusk\"\n"
+    assert with_color_here(with_color_here(themed, .Some("sky"))?, .None)? == themed
+    assert why(try with_color_here("host = 3\n", .Some("sky"))) == "`host` must be a table"
+}
+
+test "a file keeps its rights, and a link to it stays one" {
+    provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Clock.Live, std.sys.SystemProcess } {
+        let dir = std.r#test.TempDir.with_prefix("registry")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = std.sys.Fs.resolve(std.r#test.TempDir.path(dir))?
+        let (path, link) = ("${root}/real.toml", "${root}/config.toml")
+        let file = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), .CreateNew, 0o640)?
+        defer std.sys.Fs.close_quiet(move file)
+        std.sys.Fs.write_all(file, MINE)?
+        std.sys.Fs.symlink(path, link)?
+        change(link, mini(), [word("color", "blue")])?
+        remove(link, mini())?
+        put(link, .Satellite, "box", [word("endpoint", "ssh://box")])?
+        assert std.sys.Fs.lstat(link)?.kind is .Symlink
+        assert std.sys.Fs.lstat(path)?.mode & 0o777 == 0o640
+        assert std.sys.Fs.read_text(path)?.ends_with("[[satellites]]\nname = \"box\"\nendpoint = \"ssh://box\"\n")
+        assert std.sys.Fs.exists("${path}.registry.lock")?
+    }
+}
+
+test "a relay is known by its address, and its entry is written over" {
+    let fields: Vec<(str, Option<toml.Value>)> = [word("token-file", "/t"), word("cert-fingerprint", "ab")]
+    let one = put_in("", .Connector, "r.example:7443", fields)?
+    assert one == "[[connector]]\nrelay = \"r.example:7443\"\ntoken-file = \"/t\"\ncert-fingerprint = \"ab\"\n"
+    let again = put_in(one, .Connector, "r.example:7443", [word("token-file", "/u"), ("cert-fingerprint", .None)])?
+    assert again == "[[connector]]\nrelay = \"r.example:7443\"\ntoken-file = \"/u\"\n"
+    assert entries(put_in(again, .Connector, "other:1", [])?, .Connector)?.len() == 2
+}

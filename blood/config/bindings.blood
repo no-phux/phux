@@ -1,0 +1,199 @@
+/// `[keybindings]`, when several files have a say: the newest spelling of a key wins, and `"none"` takes it away.
+namespace config
+
+priv const NO_ACTION: str = "none"
+/// What opens everything else. It stays when a person turns the shipped keys off, unless they bound it themselves.
+priv const WAY_OUT: str = "command-palette"
+
+/// Keys that a person took away, for who draws the keys that are left.
+pub struct Unbound {
+    /// After the prefix.
+    pub prefix: Vec<Vec<Chord>> = [],
+    /// Without one, or in the key mode that is named.
+    pub direct: Vec<(Option<str>, Vec<Chord>)> = [],
+}
+
+/// One line of a table of keys.
+priv struct Row { binding: str, chords: Option<Vec<Chord>>, layer: u64, does: str }
+
+/// The tables of keys: the two that are always there, then one for each key mode.
+priv fn key_tables(value: toml.Value) -> Vec<Vec<str>> {
+    let out: Vec<Vec<str>> = [["keybindings", "global"], ["keybindings", "prefix-table"]]
+    if held_at(value, ["keybindings", "modes"]) is .Some(.Table(modes)) {
+        for m in modes { out.push(["keybindings", "modes", m.key.clone()]) }
+    }
+    out
+}
+
+pub fn held_at(value: toml.Value, path: [str]) -> Option<toml.Value> {
+    let at = value.clone()
+    for key in path { at = at.get(key)?.clone() }
+    .Some(at)
+}
+
+priv fn dotted(path: [str]) -> str {
+    let out = ""
+    for key in path { out = child_path(out, key) }
+    out
+}
+
+/// The name of the action in the value of a key.
+priv fn named_action(value: toml.Value) -> str {
+    if value is .Str(name) { name.clone() } else { value.get_str("action") ?? "" }
+}
+
+priv fn Joined.rows(j: Joined, table: [str]) -> Vec<Row> {
+    let out: Vec<Row> = []
+    let base = dotted(table)
+    if held_at(j.value, table) is .Some(.Table(entries)) {
+        for e in entries {
+            let chords: Option<Vec<Chord>> = try { .Some(parse_chords(e.key)?) } catch { BadKey { .. } => .None }
+            out.push(Row { binding: e.key.clone(), chords, layer: j.newest_in(child_path(base, e.key)) ?? 0, does: named_action(e.value) })
+        }
+    }
+    out
+}
+
+/// The last layer that said something of `key` or in it.
+pub fn Joined.newest_in(j: Joined, key: str) -> Option<u64> {
+    let newest: Option<u64> = .None
+    for (name, origin) in j.keys {
+        if name == key || name.starts_with("${key}.") { newest = .Some(std.num.max(newest ?? 0, origin.layer)) }
+    }
+    newest
+}
+
+pub fn Joined.settle_keys(mut j: Joined) -> Unbound {
+    let out = Unbound {}
+    for table in key_tables(j.value) {
+        for chords in j.settle_table(table) {
+            if table.len() == 3 { out.direct.push((.Some(table[2].clone()), chords.clone())) } else if table[1] == "global" { out.direct.push((.None, chords.clone())) } else { out.prefix.push(chords.clone()) }
+        }
+    }
+    if held_at(j.value, ["keybindings", "defaults"]) is .Some(.Bool(false)) { j.drop_shipped_keys() }
+    out
+}
+
+priv fn Joined.settle_table(mut j: Joined, table: [str]) -> Vec<Vec<Chord>> {
+    let rows = j.rows(table)
+    let out: Vec<Vec<Chord>> = []
+    for row in rows {
+        // A `"none"` that a newer spelling replaced takes nothing away.
+        let is_old = row.chords is .Some(_) && rows.any({ r => r.chords == row.chords && r.layer > row.layer })
+        if !is_old && row.does != NO_ACTION { continue }
+        if !is_old && row.chords is .Some(chords) { out.push(chords.clone()) }
+        j.take_out(table, row.binding)
+    }
+    out
+}
+
+priv fn Joined.drop_shipped_keys(mut j: Joined) {
+    let tables = key_tables(j.value)
+    let has_way_out = false
+    for table in tables { if j.rows(table).any({ r => r.does == WAY_OUT && r.layer > 0 }) { has_way_out = true } }
+    for table in tables {
+        for row in j.rows(table) { if row.layer == 0 && (has_way_out || row.does != WAY_OUT) { j.take_out(table, row.binding) } }
+    }
+    for table in tables { if table.len() == 3 { j.drop_empty_mode(table) } }
+}
+
+priv fn Joined.drop_empty_mode(mut j: Joined, table: [str]) {
+    let .Some(.Table(left)) = held_at(j.value, table) else { return }
+    if !left.is_empty() { return }
+    j.take_out(["keybindings", "modes"], table[2])
+    if j.newest_in(child_path("keybindings.mode-options", table[2])) is .Some(0) { j.take_out(["keybindings", "mode-options"], table[2]) }
+}
+
+/// Without `key` in the table at `path`, and as if nobody had set it.
+priv fn Joined.take_out(mut j: Joined, path: [str], key: str) {
+    let full: Vec<str> = path.to_vec()
+    full.push(key.clone())
+    j.value = without_at(j.value, full) ?? { return }
+    let name = child_path(dotted(path), key)
+    j.keys.retain({ k => k.0 != name && !k.0.starts_with("${name}.") })
+}
+
+/// `value` without what stands at `path`, or nothing when there is no such thing.
+pub fn without_at(value: toml.Value, path: [str]) -> Option<toml.Value> {
+    let .Table(entries) = value else { return .None }
+    let i = at(entries, path[0])?
+    let out = entries.clone()
+    if path.len() > 1 { out[i].value = without_at(entries[i].value, path[1..])? } else { let gone = (out.remove(i) ?? { return .None }).key; let _ = gone }
+    .Some(.Table(out))
+}
+
+/// Why a key can not do what it is bound to.
+@derive(Copy, std.Eq)
+pub enum KeyFault { Ambiguous, Mode, NoMode }
+
+pub struct KeyTrouble { pub path: str, pub fault: KeyFault, pub message: str }
+
+/// What a reader of the keys would leave out, beside what can not be read by itself.
+pub fn key_troubles(k: KeybindingsConfig) -> Vec<KeyTrouble> {
+    let prefix = parse_chord(k.prefix) ?? Chord { mods: CTRL, code: 20 }
+    let modes: Vec<str> = [name.clone() for (name, _) in k.modes.all if is_mode_name(name)]
+    let out: Vec<KeyTrouble> = []
+    let taken: Vec<Vec<Chord>> = []
+    bind_table(k.global, "keybindings.global", "", [], modes, mut taken, mut out)
+    if !k.prefix_table.all.is_empty() {
+        let alone: Vec<Chord> = [prefix]
+        if taken.any({ t => t == alone }) {
+            taken.retain({ t => t != alone })
+            out.push(prefix_trouble(k, alone, out))
+        }
+        bind_table(k.prefix_table, "keybindings.prefix-table", "", alone, modes, mut taken, mut out)
+    }
+    for (name, table) in k.modes.all {
+        let path = child_path("keybindings.modes", name)
+        if !is_mode_name(name) {
+            out.push(KeyTrouble { path, fault: .Mode, message: bad_mode_name(name) })
+            continue
+        }
+        let own: Vec<Vec<Chord>> = []
+        bind_table(table, path, "mode:${name} ", [], modes, mut own, mut out)
+    }
+    out
+}
+
+priv fn prefix_trouble(k: KeybindingsConfig, prefix: Vec<Chord>, told: Vec<KeyTrouble>) -> KeyTrouble {
+    let key = k.prefix.clone()
+    for (binding, _) in k.global.all {
+        let path = child_path("keybindings.global", binding)
+        if (parse_chords(binding) ?? []) == prefix && !told.any({ t => t.path == path }) { key = binding.clone(); break }
+    }
+    KeyTrouble { path: child_path("keybindings.global", key), fault: .Ambiguous, message: ambiguous(key) }
+}
+
+priv fn ambiguous(binding: str) -> str { "ambiguous prefix: '${binding}' is both a binding and a prefix" }
+
+pub fn bad_mode_name(name: str) -> str { "invalid key mode name `${name}`: use lowercase letters, digits, `-`, and `_`" }
+
+pub fn is_mode_name(name: str) -> bool {
+    if name.is_empty() { return false }
+    for i in 0..name.len() { let c = name.byte(i); if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-' || c == '_') { return false } }
+    true
+}
+
+priv fn bind_table(table: Named<Action>, path: str, label: str, before: Vec<Chord>, modes: Vec<str>, mut taken: Vec<Vec<Chord>>, mut out: Vec<KeyTrouble>) {
+    for (binding, action) in table.all {
+        let chords = before.clone()
+        // What can not be read, and what does not exist, was told where each is looked at by itself.
+        for chord in parse_chords(binding) ?? { continue } { chords.push(chord) }
+        if !is_action(action.name) { continue }
+        let wrong = mode_trouble(action, modes)
+        if wrong is .None && taken.any({ t => begins(t, chords) || begins(chords, t) }) { wrong = .Some((.Ambiguous, ambiguous("${label}${binding}"))) }
+        if wrong is .Some((fault, message)) { out.push(KeyTrouble { path: child_path(path, binding), fault, message: message.clone() }) } else { taken.push(chords) }
+    }
+}
+
+priv fn begins(long: Vec<Chord>, short: Vec<Chord>) -> bool {
+    if short.len() > long.len() { return false }
+    for i in 0..short.len() { if long[i] != short[i] { return false } }
+    true
+}
+
+priv fn mode_trouble(action: Action, modes: Vec<str>) -> Option<(KeyFault, str)> {
+    if action.name != "enter-mode" { return .None }
+    let .Some(.Str(name)) = action.arg("name") else { return .Some((.Mode, "enter-mode needs a mode: add name = \"<mode>\"")) }
+    if modes.contains(name) { .None } else { .Some((.NoMode, "unknown key mode `${name}`${suggestion(name, modes)}")) }
+}

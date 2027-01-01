@@ -1,0 +1,47 @@
+/// The file that a person begins with: what phux ships, with every setting commented out, so that it changes nothing
+/// and a later default still counts.
+namespace config
+
+priv const HEAD_ALONE: str = """
+# phux configuration.
+#
+# This is YOUR override file. phux ships its defaults compiled into the
+# binary; everything below is the shipped default, commented out. While a
+# line stays commented, phux uses the built-in default (so upgrades that
+# change a default still reach you). Uncomment a line and edit it to
+# override that one setting — anything you leave commented keeps tracking
+# the default.
+#
+# Run `phux config show --default` to see the live annotated defaults, or
+# `phux config show` to see your effective config after overrides.
+
+"""
+
+priv const HEAD_DISTRO: str = """
+# phux configuration, scaffolded on top of a starter distribution.
+#
+# The `extends` line below layers the distro at
+#   {distro}
+# between phux's built-in defaults and this file (defaults <- distro <-
+# you; see docs/config.md). Every key you leave unset
+# tracks the distro, and every key the distro leaves unset tracks the
+# shipped default — so updates to either keep reaching you. Uncomment a
+# line below and edit it to override that one setting.
+#
+# Run `phux config show` to see the effective merged config.
+
+"""
+
+/// With `distro`, the path of a layer, that layer stands below the file.
+pub fn starter(distro: Option<str>) -> str {
+    let out = if distro is .Some(at) { "${HEAD_DISTRO.replace("{distro}", at)}extends = [${toml_text(.Str(at.clone()))}]\n\n" } else { HEAD_ALONE.clone() }
+    let begun = false
+    for line in shipped().trim_end().split("\n") {
+        let t = line.trim()
+        let is_prose = t.is_empty() || t.starts_with("#")
+        if !begun && is_prose { continue }
+        begun = true
+        out.push(if is_prose { "${line}\n" } else { "# ${line}\n" })
+    }
+    out
+}

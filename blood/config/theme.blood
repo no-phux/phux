@@ -1,0 +1,77 @@
+/// `[theme]`: the slots that have a color, and the file with a whole theme.
+namespace config
+
+pub struct Slot { pub name: str, pub summary: str, pub detail: str }
+
+/// A theme that a plugin brings: the folder with its `colors.toml`.
+pub struct PluginTheme { pub name: str, pub dir: str }
+
+priv const MOST_COLORS: u64 = 65536
+
+pub fn is_slot(name: str) -> bool {
+    for slot in SLOTS { if slot.name == name { return true } }
+    false
+}
+
+/// A name, a number from 0 to 255, or `#rrggbb`.
+pub fn is_color(text: str) -> bool { is_named_color(text) || is_number(text) || is_hex(text, 7) }
+
+priv fn is_number(text: str) -> bool {
+    let digits = if text.starts_with("+") { text[1..] } else { text[0..] }
+    (std.num.parse_u64(digits) ?? 256) < 256
+}
+
+priv fn is_named_color(text: str) -> bool {
+    let name = std.text.ascii_lower_str(text).replace(" ", "").replace("-", "").replace("_", "")
+    name = name.replace("bright", "light").replace("grey", "gray").replace("silver", "gray")
+    name = name.replace("lightblack", "darkgray").replace("lightwhite", "white").replace("lightgray", "white")
+    match name {
+        "reset" | "black" | "red" | "green" | "yellow" | "blue" | "magenta" | "cyan" | "gray" | "darkgray" | "white" => true,
+        "lightred" | "lightgreen" | "lightyellow" | "lightblue" | "lightmagenta" | "lightcyan" => true,
+        _ => false,
+    }
+}
+
+priv fn is_hex(text: str, len: u64) -> bool {
+    if text.len() != len || !text.starts_with("#") { return false }
+    for i in 1..len { let c = text.byte(i); if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F') { return false } }
+    true
+}
+
+pub fn is_theme_name(name: str) -> bool {
+    for i in 0..name.len() {
+        let c = name.byte(i)
+        let is_plain = c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '_'
+        if !is_plain && (i == 0 || c != '.' && c != '+' && c != '-') { return false }
+    }
+    !name.is_empty()
+}
+
+pub struct NoTheme { pub why: str, pub is_unknown: bool = false }
+
+/// The file with the colors that `[theme] name` or `file` chose, if one of them is there.
+pub fn theme_file(theme: ThemeConfig, of_plugins: Vec<PluginTheme>) -> Option<str> needs { std.sys.Fs, std.sys.Env } fails { NoTheme } {
+    if theme.rest.get("file") is .Some(file) { return .Some(expand_home(file)) }
+    let name = theme.rest.get("name") ?? { return .None }
+    if !is_theme_name(name) { fail NoTheme { why: "${quoted(name)} is not a usable theme name (lowercase letters, digits, `.`, `_`, `+`, `-`)" } }
+    if data_root() is .Some(root) {
+        let own = "${root}/themes/${name}/colors.toml"
+        if is_file(own) { return .Some(own) }
+    }
+    // The last plugin that has it wins.
+    for i in 0..of_plugins.len() {
+        let t = of_plugins[of_plugins.len() - 1 - i].clone()
+        if t.name == name { return .Some(std.path.join(t.dir, "colors.toml")) }
+    }
+    fail NoTheme { why: "no theme named ${quoted(name)}; `phux theme list` shows what is installed", is_unknown: true }
+}
+
+/// The colors in the file at `path`, or why it is not a theme that can be drawn.
+pub fn colors_at(path: str) -> Colors needs { std.sys.Fs } fails { NoTheme } {
+    let about = try { place.at_end(path)? } catch { e => fail NoTheme { why: "theme ${path}: ${io_reason(e)}" } }
+    if about.len > MOST_COLORS { fail NoTheme { why: "theme ${path}: larger than ${MOST_COLORS} bytes" } }
+    let text = try { read_file(path, .None)? } catch { Unread { why, .. } => fail NoTheme { why: "theme ${path}: ${why}" } }
+    let table = try { parse(text, path)? } catch { Trouble { message, .. } => fail NoTheme { why: "theme ${path}: ${message}" } }
+    let marker = is_file(beside(folder(path), "light.mode"))
+    colors_of(table, marker) catch { no => fail NoTheme { why: "theme ${path}: missing `${no.name}` (and nothing to derive it from)" } }
+}

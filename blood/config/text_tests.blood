@@ -1,0 +1,39 @@
+namespace config
+
+test "a mistyped name has one that is near" {
+    assert did_you_mean("widht", ["width", "view"]) == .Some("width")
+    assert did_you_mean("zzz", ["width", "view"]) is .None
+    assert suggestion("widht", ["width"]) == " (did you mean `width`?)"
+}
+
+test "a trouble says its place where it has one" {
+    assert Trouble { path: "a.toml", line: 2, col: 3, message: "no" }.text() == "a.toml: 2:3: no"
+    assert Trouble { path: "a.toml", message: "no" }.text() == "a.toml: no"
+    assert Trouble { path: "", message: "no" }.text() == "no"
+}
+
+test "the files are where the environment says" {
+    provide { std.sys.Env.Test } {
+        std.sys.Env.Test.set("HOME", "/home/a")
+        assert config_path() == "/home/a/.config/phux/config.toml"
+        assert data_root() == .Some("/home/a/.local/share/phux")
+        assert expand_home("~/x") == "/home/a/x"
+        std.sys.Env.Test.set("XDG_CONFIG_HOME", "/c")
+        std.sys.Env.Test.set("XDG_DATA_HOME", "/d")
+        assert config_path() == "/c/phux/config.toml"
+        assert bundle_root(false) == .Some("/d/phux")
+        assert bundle_root(true) == .Some("/d/phux-dev")
+    }
+    assert tidy("/a/./b/../c") == "/a/c"
+    assert tidy("../a/..") == ".."
+}
+
+test "a session without a name is called after its folder" {
+    for (template, cwd, want) in [
+        ("default", "/me/phux", "default"), ("phux-$${cwd-basename}", "/me/phux", "phux-phux"), ("$${cwd-basename}", "/tmp/a:b", "a_b"), ("$${cwd-basename}", "/", "default"),
+        ("$${cwd-basename}", "/me/@proj", "_proj"), ("$${what}", "/me", "$${what}"), ("$${cwd-basename}", "/me/$${random-name}", "$${random-name}"),
+    ] { assert session_name(template, cwd, [], 7) == want }
+    assert session_name("a", "/", ["a", "a-2"], 0) == "a-3"
+    let first = session_name("$${random-name}", "/", [], 99)
+    assert first.contains("-") && session_name("$${random-name}", "/", [first.clone()], 99) != first
+}

@@ -1,0 +1,60 @@
+/// Settings as a whole TOML file, each table below its name.
+namespace config
+
+/// Values come before the tables in the same table. A table that has only tables in it gets no line of its own.
+pub fn toml_page(value: toml.Value) -> str {
+    let out = ""
+    if value is .Table(entries) { print_table(entries, "", mut out) }
+    out
+}
+
+priv fn print_table(entries: Vec<toml.Entry>, path: str, mut out: str) {
+    for e in entries { if !is_below(e.value) { out.push("${page_key(e.key)} = ${page_value(e.value)}\n") } }
+    for e in entries {
+        let at = if path.is_empty() { page_key(e.key) } else { "${path}.${page_key(e.key)}" }
+        match e.value {
+            .Table(more) => {
+                if more.is_empty() || more.any({ m => !is_below(m.value) }) { head("[${at}]", mut out) }
+                print_table(more, at, mut out)
+            },
+            .Array(items) if is_below(e.value) => for i in items { head("[[${at}]]", mut out); if i is .Table(more) { print_table(more, at, mut out) } },
+            _ => {},
+        }
+    }
+}
+
+priv fn head(line: str, mut out: str) { out.push("${if out.is_empty() { "" } else { "\n" }}${line}\n") }
+
+/// What stands below a name of its own: a table, and a list of nothing but tables.
+priv fn is_below(v: toml.Value) -> bool {
+    match v {
+        .Table(_) => true,
+        .Array(items) => !items.is_empty() && items.all({ i => i is .Table(_) }),
+        _ => false,
+    }
+}
+
+/// A text of several lines keeps them.
+priv fn page_value(v: toml.Value) -> str {
+    let .Str(text) = v else { return toml_text(v) }
+    let both = text.contains("'") && (text.contains("\"") || text.contains("\\"))
+    if !text.contains("\n") && !both || text.contains("\"\"\"") || text.contains("\r") { return toml_text(v) }
+    let lines: Vec<str> = []
+    for line in text.split("\n") { lines.push(if line.contains("\\") || has_control(line) { escaped_line(line) } else { line.clone() }) }
+    "\"\"\"${if text.contains("\n") { "\n" } else { "" }}${std.text.join(lines, "\n")}\"\"\""
+}
+
+priv fn escaped_line(line: str) -> str {
+    let quoted = toml.format_toml_string(line)
+    quoted[1..quoted.len() - 1].clone().replace("\\\"", "\"").clone()
+}
+
+priv fn has_control(text: str) -> bool {
+    for i in 0..text.len() { let b = text.byte(i); if b < 0x20 || b == 0x7f { return true } }
+    false
+}
+
+priv fn page_key(key: str) -> str {
+    let plain = toml_key(key)
+    if plain.starts_with("\"") { toml_text(.Str(key.clone())) } else { plain }
+}
