@@ -18,6 +18,7 @@ pub enum Panes {
     Spawn(phux.spawn.Spawn),
     Paste(phux.paste.Paste),
     Resize(phux.resize.Resize),
+    Search(phux.search.Search),
 }
 
 pub fn Panes.run(c: Panes, mut out: Out) -> u8 needs { Io } fails { Refusal } {
@@ -37,5 +38,6 @@ pub fn Panes.run(c: Panes, mut out: Out) -> u8 needs { Io } fails { Refusal } {
         .Spawn(one) => phux.spawn.run(one, mut out)?,
         .Paste(one) => phux.paste.run(one, mut out)?,
         .Resize(one) => phux.resize.run(one, mut out)?,
+        .Search(one) => phux.search.run(one, mut out)?,
     }
 }

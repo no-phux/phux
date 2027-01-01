@@ -8,7 +8,7 @@ namespace phux.notify
 /// show`, where a note replaces the one with its `--id`. Inside a pane the note is about that pane; elsewhere, the focused
 /// pane.
 @derive(phux.Verb)
-@phux.Verb(name: "notify", heading: "Agents", order: 72, tool: "writes",
+@phux.Verb(name: "notify", heading: "Agents", order: 72,
     examples: "phux notify \"formatted 3 files\"\nphux notify --level error \"build failed\" \"3 errors in src/lib.rs\"\nphux notify --id deploy \"deploy 90%\"")
 pub struct Notify {
     /// What the note says, on one line.

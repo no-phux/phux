@@ -7,7 +7,7 @@ namespace phux.seen
 /// client shows it; `unseen` in `phux ls --json` counts those that finished or rang. A session, tab or tag target clears
 /// every pane it holds now.
 @derive(phux.Verb)
-@phux.Verb(name: "seen", heading: "Agents", order: 74, tool: "writes", examples: "phux seen @4\nphux seen work")
+@phux.Verb(name: "seen", heading: "Agents", order: 74, examples: "phux seen @4\nphux seen work")
 pub struct Seen {
     /// The pane, or the session, tab or tag whose panes to clear.
     @phux.Verb(complete: "targets")
