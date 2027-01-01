@@ -34,12 +34,14 @@ export const commands: Record<string, Command> = {
     },
   },
   "desk-plan": {
-    summary: "Decide whether blood.yml builds the desktop app for a commit (outputs).",
-    usage: "SHA",
+    summary: "Decide whether a channel needs a desktop app built of a commit (outputs).",
+    usage: "next|blood SHA",
     help: "It does when what the app is made of changed since the one that the channel offers. On another branch a changed proof counts too.",
-    run([sha, ...extra]) {
-      if (sha === undefined || extra.length > 0) throw new UsageError("expected one SHA");
-      return deskPlan(sha);
+    run([channel, sha, ...extra]) {
+      if (!isCommitChannel(channel) || sha === undefined || extra.length > 0) {
+        throw new UsageError("expected next or blood, then one SHA");
+      }
+      return deskPlan(channel, sha);
     },
   },
   "dispatch-integration-publishes": {

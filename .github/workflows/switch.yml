@@ -102,7 +102,7 @@ jobs:
     name: aarch64-apple-darwin
     if: inputs.mac
     concurrency:
-      group: mac-side-2
+      group: ${{ github.ref == 'refs/heads/main' && format('switch-mac-{0}', github.run_id) || 'mac-side-2' }}
       queue: max
     runs-on: macos-26
     timeout-minutes: 120

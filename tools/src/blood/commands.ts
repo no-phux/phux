@@ -158,8 +158,8 @@ export const commands: Record<string, Command> = {
   },
   "blood-lanes": {
     summary: "Choose blood.yml's jobs by what changed since its last green commit (CI).",
-    usage: "BRANCH [--everything] [--x86] [--released] [--only NAMES]",
-    help: "--x86: only phux's tests on x86_64, unless they have passed on these files. --released says that this run builds the release archives, which need the engine. NAMES are of pool, client, judge, desktop, rune and rest or a part of it, with spaces, and all of them run. With `changed` among them, those that the change needs.",
+    usage: "BRANCH [--everything] [--x86] [--released] [--beside] [--only NAMES]",
+    help: "--beside leaves out what ci.yml tries of the same push. --x86: only phux's tests on x86_64, unless they have passed on these files. --released says that this run builds the release archives, which need the engine. NAMES are of pool, client, judge, desktop, rune and rest or a part of it, with spaces, and all of them run. With `changed` among them, those that the change needs.",
     run(args) {
       const { values, positionals } = parseArgs({
         args,
@@ -168,12 +168,13 @@ export const commands: Record<string, Command> = {
           everything: { type: "boolean", default: false },
           x86: { type: "boolean", default: false },
           released: { type: "boolean", default: false },
+          beside: { type: "boolean", default: false },
           only: { type: "string", default: "" },
         },
       });
       const names = values.only.split(/[\s,]+/).filter((name) => name !== "");
-      const { everything, x86, released } = values;
-      const options = { everything, x86, released, names };
+      const { everything, x86, released, beside } = values;
+      const options = { everything, x86, released, beside, names };
       return chooseLanes(required(positionals[0], "BRANCH"), options);
     },
   },

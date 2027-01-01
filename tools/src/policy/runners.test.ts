@@ -124,6 +124,18 @@ test("pull request lanes never write to the shared cache budget", () => {
   expect(caches).toBeGreaterThanOrEqual(2);
 });
 
+test("what people get is compiled with nothing but what main stored", () => {
+  const all = ["build-cli.yml", "build-edge.yml"].flatMap((file) =>
+    Object.values(jobs(workflow(file))).flatMap(steps),
+  );
+  const caches = all.filter((step) => uses(step).startsWith("Swatinem/rust-cache@"));
+  expect(caches.length).toBe(3);
+  for (const step of caches) {
+    expect(withInput(step, "shared-key")).toBe("edge-${{ env.TARGET }}");
+    expect(withInput(step, "save-if")).toBe(`\${{ ${MAIN} }}`);
+  }
+});
+
 test("only main prunes the build cache", () => {
   const prune = job(workflow("ci.yml"), "prune-build-cache");
   expect(str(prune["if"])).toContain(`github.event_name == 'push' && ${MAIN}`);

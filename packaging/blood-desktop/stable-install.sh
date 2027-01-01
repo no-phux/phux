@@ -54,9 +54,7 @@ if [ "${UNSIGNED:-false}" = true ] && [ "$(uname -s)" = Darwin ]; then
   grep -qF "Apple has not notarized this Phux Blood as ours; nothing was installed" "$work/refused" || fail "refused for another reason: $(cat "$work/refused")"
   [ ! -e "$work/apps/$app" ] && [ ! -e "$work/bin/phux" ] || fail "something was installed all the same"
   echo "ok    the app without Apple's notarization is refused"
-  grep -v -- '--check-notarization' "$work/install.sh" >"$work/unsigned.sh"
-  [ "$(diff "$work/install.sh" "$work/unsigned.sh" | grep -c '^<')" -eq 1 ] || fail "the installer asks for Apple's certificate in another way"
-  mv "$work/unsigned.sh" "$work/install.sh"
+  without_certificate "$work/install.sh"
 fi
 installs "$work/install.sh"
 

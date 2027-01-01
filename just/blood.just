@@ -43,11 +43,6 @@ web-check: worktree-claim && (worktree-verify "web-check")
 blood-unpack:
     tar --zstd -xf "$PHUX_TEST_ARCHIVE" target/debug/phux
 
-# Clippy also as phux is built alone, with only the features that it asks for itself.
-[private]
-blood-lint: fmt-check lint
-    cargo clippy -p phux --all-targets -- -D warnings
-
 # Run phux with its terminal client: `just blood-tui attach`. It is a developer
 # build, so it has a server of its own.
 [group('build')]

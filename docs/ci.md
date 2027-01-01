@@ -31,6 +31,17 @@ changed paths → plan → selected jobs → ci (required)
 The `ci` job aggregates the lanes and is the required check; a skipped lane
 passes only where the plan allowed the skip.
 
+### One home for each check
+
+`blood.yml` runs beside `ci.yml` on each push to `main`. Native setup and the
+instruction counts are then `ci.yml`'s, and so are lint, the agent integrations
+and the phone client when it selects them. On a branch, and every four hours
+on `main`, `ci.yml` does not run and `blood.yml` does all of them itself. Both
+run phux's tests: `ci.yml` with libghostty, as somebody builds phux from
+source, and `blood.yml` with the engine that ships.
+
+A stable release needs both runs green for its commit.
+
 ## Drafts and automated arming
 
 A draft, release trains included, skips the plan and reports only
@@ -109,14 +120,21 @@ pull request never waits for a Mac, a release PR included: its merge commit is
 qualified once, on `main`, and nothing ships before that. The run is read-only,
 without signing secrets.
 
+Side branches have two of the five Mac runners between them: their Mac jobs wait
+for each other in the concurrency groups `mac-side-1` and `mac-side-2`, and a job
+of `main` waits for a Mac behind at most those two that already run.
+
 All workflows share five Mac runners, and a publish must always find one. So
-a Rune run holds at most two of them, and `nix-package` holds one, every six
-hours and when the Nix files change. One job builds both iOS apps, and one
-runs the four journeys one after the other, each with a simulator, server and
-evidence of its own. Two simulators at once are too much for these Macs.
+a Rune run starts on two of them, and `nix-package` holds one, every six
+hours and when the Nix files change. One Mac builds the simulator app, once for
+both journeys, and one the device app. Then each journey has a Mac, simulator,
+server and evidence of its own: two simulators at once are too much for one of
+these Macs.
 
 ```text
-ios-native (simulator and device apps) → ios-qualify (QUIC, WSS, with and without OpenCode)
+ios-native (simulator app) → ios-qualify (QUIC)
+                           → ios-qualify (WSS)
+ios-device (device app, tailnet tests)
 ```
 
 A push lints on the Mac what only a Mac compiles, in the build of the apps: `RUSTC_WORKSPACE_WRAPPER=clippy-driver` makes clippy the compiler
@@ -154,7 +172,8 @@ them. `rune-macos.yml` prefixes its groups `standalone:` or `dispatch:`.
 
 `just test-archive` compiles once. Unit and end-to-end jobs share the
 nextest archive and run in the `test-archive` Nix shell. It includes Bun
-for the native chat test.
+for the native chat test. In `blood.yml` the page tests have a job of their own
+beside the unit shards.
 
 A change under `blood/` alone compiles no Rust: its jobs take the archive and
 `phux-edge` that an earlier run made of the same sources. Only a run that
@@ -167,5 +186,10 @@ parallel, on x86_64. Use `just rune-check` for the local checks.
 Pull requests only restore caches. Pushes to `main` and the
 [cache warmer](../.github/workflows/cache-warm.yml) save them. GitHub keeps
 10 GB in all and drops what was not used longest, so only a job that pull
-requests or a release wait for keeps one. Rune caches omit Cargo's Git
-history and installed binaries.
+requests or a release wait for keeps one. Jobs share one only when they compile
+with the same flags. Rune caches omit Cargo's Git history and installed
+binaries.
+
+The simulator app and the command line for a commit start from the compiled
+dependencies that `main` stored. A stable release compiles everything, and
+the device app does too, as nothing waits for it.
