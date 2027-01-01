@@ -8,7 +8,11 @@ import { filterset, runTests } from "./suites.ts";
 
 const LIST = "tools/src/blood/server-judge.toml";
 /** One file would be too long for one list. */
-const LISTS = [LIST, "tools/src/blood/server-judge-agents.toml"];
+const LISTS = [
+  LIST,
+  "tools/src/blood/server-judge-agents.toml",
+  "tools/src/blood/server-judge-edge.toml",
+];
 
 /** The tests that have to pass, as `binary::module::test`. */
 export function readJudges(): readonly string[] {
