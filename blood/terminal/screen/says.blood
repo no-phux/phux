@@ -21,11 +21,17 @@ pub enum Said {
     /// The program's own word for how it is changed.
     Status,
     Reset,
+    /// The icon for its terminal, as it was sent (OSC 1337). An empty one takes it back.
+    Icon { icon: str },
     /// It says how to start it again (OSC 7577). Whether that is so is for who knows the terminal's token.
     Resumes { body: str },
     /// The same in the older way, and that it takes it back.
     Token(Option<Token>),
 }
+
+/// A variable as iTerm has them, in base64.
+priv const ICON: [u8] = b"SetUserVar=phux_icon="
+priv const ICON_BYTES: u64 = 64
 
 priv fn text_of(bytes: [u8]) -> str { std.text.from_utf8_lossy(bytes) }
 
@@ -39,10 +45,19 @@ pub fn Screen.osc(mut s: Screen, body: [u8]) {
         133 => s.prompt(rest),
         7577 => s.said.push(.Resumes { body: text_of(rest) }),
         777 => s.note(rest),
-        1337 => if std.bytes.starts_with(rest, b"CurrentDir=") { s.said.push(.Folder) },
+        1337 => if std.bytes.starts_with(rest, b"CurrentDir=") { s.said.push(.Folder) } else if std.bytes.starts_with(rest, ICON) { s.icon(rest[ICON.len()..]) },
         // The clipboard (OSC 52) is for who looks: they get what the program wrote, and find it in that.
         _ => {},
     }
+}
+
+/// It may come without the `=` at its end. One that is no text changes nothing.
+priv fn Screen.icon(mut s: Screen, sent: [u8]) {
+    if sent.len() > ICON_BYTES { return }
+    let whole = std.bytes.Bytes.from_vec(sent.to_vec())
+    while whole.len() % 4 != 0 { whole.push_str("=") }
+    let .Ok(icon) = (try std.enc.base64_decode_vec(whole.view_of(), .Standard)) else { return }
+    if (try std.text.from_utf8(icon)) is .Ok(icon) { s.said.push(.Icon { icon }) }
 }
 
 /// A notification, except for ConEmu's numbered commands.

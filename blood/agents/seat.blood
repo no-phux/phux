@@ -39,6 +39,8 @@ pub struct Seat {
     priv speaker: Option<Speaker> = .None,
     prompted: Prompted = .No,
     priv has_session: bool = false,
+    /// A command of the shell runs. Its prompt says too that one is over, with the code of whatever ran last.
+    priv has_command: bool = false,
     title: str = "",
     pub is_frozen: bool = false,
     pub is_over: bool = false,
@@ -46,6 +48,9 @@ pub struct Seat {
     /// What to pass on. Whoever has the terminal takes it out.
     pub tells: Vec<Tell> = [],
 }
+
+/// Room for an emoji of several parts.
+priv const ICON_BYTES: u64 = 32
 
 pub fn Seat.new(pace: Pace, now: Now) -> Seat { Seat { question: Question.new(now.at), finder: Finder.new(pace, now.ns) } }
 
@@ -97,7 +102,7 @@ priv fn Seat.heeds_words(mut s: Seat) {
 /// Who has the terminal is somebody else now, or reads in another way.
 pub fn Seat.is_there(mut s: Seat, o: Occupant) {
     let had = s.d.occupant.clone() ?? Occupant {}
-    let now = Occupant { command: had.command, exit: had.exit, branch: had.branch, ..o.clone() }
+    let now = Occupant { icon: had.icon, command: had.command, exit: had.exit, branch: had.branch, ..o.clone() }
     if s.d.occupant == Option.Some(now.clone()) { return }
     s.d.occupant = .Some(now)
     s.heeds_words()
@@ -113,9 +118,17 @@ pub fn Seat.branch(s: Seat) -> Option<str> { if s.d.occupant is .Some(o) { o.bra
 /// Its folder is in a checkout of this branch now, or in none.
 pub fn Seat.is_on(mut s: Seat, branch: Option<str>) { s.d.occupant = .Some(Occupant { branch: branch.clone(), ..s.d.occupant.clone() ?? Occupant {} }) }
 
+/// A program sets the icon of its terminal, or takes it back. One that could do something to the line it stands in is none.
+pub fn Seat.wears(mut s: Seat, icon: str) {
+    if icon.len() > ICON_BYTES || only(icon, is_drawn) != icon { return }
+    s.d.occupant = .Some(Occupant { icon: if icon.is_empty() { .None } else { .Some(icon.clone()) }, ..s.d.occupant.clone() ?? Occupant {} })
+    s.tells.push(.Status)
+}
+
 /// The shell runs this, or what it ran is over.
 pub fn Seat.runs(mut s: Seat, command: str) {
     let o = s.d.occupant.clone() ?? Occupant {}
+    s.has_command = true
     s.d.occupant = .Some(Occupant { command: as_line(command), exit: .None, ..o })
     s.tells.push(.Status)
 }
@@ -124,7 +137,7 @@ pub fn Seat.ran(mut s: Seat, code: Option<i32>) -> Commands {
     let had = s.d.commands ?? Commands {}
     let now = Commands { over: had.over + 1, exit_code: code }
     s.d.commands = .Some(now)
-    if s.d.occupant is .Some(o) { if o.command is .Some(_) { s.d.occupant = .Some(Occupant { exit: code, ..o.clone() }) } }
+    if std.mem.replace(mut s.has_command, false) { if s.d.occupant is .Some(o) { if o.command is .Some(_) { s.d.occupant = .Some(Occupant { exit: code, ..o.clone() }) } } }
     s.tells.push(.Status)
     now
 }

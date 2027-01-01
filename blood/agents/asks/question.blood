@@ -187,6 +187,13 @@ priv fn refused(why: str) -> Judged { .Says(.Refused, .Some(why.clone())) }
 priv fn is_plain(c: u32) -> bool { !is_control(c) }
 pub fn is_control(c: u32) -> bool { c < 0x20 || (c >= 0x7f && c < 0xa0) }
 
+/// No space, and nothing that turns the direction of a line.
+pub fn is_drawn(c: u32) -> bool {
+    let is_space = c <= 0x20 || c == 0xa0 || c == 0x1680 || (c >= 0x2000 && c <= 0x200a) || c == 0x205f || c == 0x3000
+    let turns = c == 0x61c || c == 0x200e || c == 0x200f || (c >= 0x2028 && c <= 0x202f) || (c >= 0x2066 && c <= 0x2069)
+    !is_space && !turns && !is_control(c)
+}
+
 /// The text without what `keeps` does not want.
 pub fn only(text: str, keeps: (u32) -> bool) -> str {
     let out = ""

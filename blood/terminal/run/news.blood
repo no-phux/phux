@@ -16,6 +16,8 @@ pub enum What {
     Note { title: str, body: str },
     Runs { line: str },
     Ran { code: Option<i32> },
+    /// The icon that it wants. An empty one takes it back.
+    Icon { icon: str },
     /// It says how to start it again, in two ways.
     Resumes { body: str },
     Token(Option<Token>),
@@ -62,6 +64,7 @@ pub fn Says.hear(mut s: Says, move said: Vec<Said>) -> bool {
             .Note { title, body } => { s.rings = true; s.note = .Some(.Note { title, body }) },
             .Runs { line } => s.command(.Runs { line }),
             .Ran { code } => s.command(.Ran { code }),
+            .Icon { icon } => s.command(.Icon { icon }),
             .Resumes { body } => s.command(.Resumes { body }),
             .Token(token) => s.command(.Token(token)),
             _ => { is_other = true },

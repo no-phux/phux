@@ -129,3 +129,24 @@ test "a conversation has two names" {
     assert (conversation_of(call("conversation", "{\"provider\":\"claude\",\"native_id\":\"x\"}"))?).native_id == "x"
     assert (try conversation_of(call("conversation", "{\"provider\":\"\",\"native_id\":\"x\"}"))).is_err()
 }
+
+test "an icon stays with the terminal until it is taken back" {
+    let s = Seat.new(Pace {}, at(0))
+    s.wears("X")
+    s.is_there(Occupant { foreground: "sleep" })
+    for none in ["a b", "a\u{202e}b", "a\nb", "x".repeat(33)] { s.wears(none) }
+    assert detail(s).contains("\"icon\":\"X\"") && detail(s).contains("sleep")
+    s.wears("")
+    assert !detail(s).contains("icon")
+}
+
+test "a command ends once, and not with the code that the prompt after it has" {
+    let s = Seat.new(Pace {}, at(0))
+    s.runs("make")
+    let _ = s.ran(.Some(3))
+    let over = s.ran(.Some(0))
+    assert detail(s).contains("\"exit\":3") && over.over == 2
+    s.runs("make")
+    let _ = s.ran(.Some(0))
+    assert detail(s).contains("\"exit\":0")
+}
