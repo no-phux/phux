@@ -60,4 +60,4 @@ It has two steps, each on its own word of the owner: `next` alone first, then `s
 
 ## Decided by the owner, not by a commit
 
-Whether an Intel Mac gets no phux any more, what becomes of missions, and the word to switch, for each of the two steps.
+Whether an Intel Mac gets no phux any more, and the word to switch, for each of the two steps.
