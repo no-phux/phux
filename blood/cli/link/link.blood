@@ -384,35 +384,3 @@ pub fn Link.send_input(mut l: Link, operation: wire.OperationId, block: wire.Blo
     l.line.send(client.SendInput { request_id: id, operation, block, act: .Program, input: input.clone(), quiet_ms: quiet, for_reader: if l.has(wire.FOR_READER) { reader.clone() } else { .None } })?
     loop { if l.answer(id)? is .Done(d) && d.request_id == id { return } }
 }
-
-/// What the creator of a block says of its kind. `.None` when it says nothing.
-pub fn Link.declared(mut l: Link, of: Found) -> Option<wire.Flavor> needs { phux.Io } fails { phux.Refusal } {
-    for c in l.creators()? {
-        if c.name != of.made_by.creator { continue }
-        let .Some(d) = c.declared else { return .None }
-        for f in d.flavors { if f.name == of.made_by.flavor || f.other_names.contains(of.made_by.flavor) { return .Some(f.clone()) } }
-    }
-    .None
-}
-
-/// Who makes blocks on this server, and what each can make and open.
-pub fn Link.creators(mut l: Link) -> Vec<wire.CreatorLine> needs { phux.Io } fails { phux.Refusal } { l.twice({ l => try l.read_creators() })? }
-
-/// What every creator says of each of its kinds.
-pub fn Link.flavors(mut l: Link) -> Vec<wire.Flavor> needs { phux.Io } fails { phux.Refusal } {
-    let all: Vec<wire.Flavor> = []
-    for c in l.creators()? { if c.declared is .Some(d) { all.append_cloned(d.flavors) } }
-    all
-}
-
-priv fn Link.read_creators(mut l: Link) -> Vec<wire.CreatorLine> needs { phux.Io } fails { phux.line.Trouble } {
-    let id = l.number()
-    l.line.send(client.CreatorsRead { request_id: id })?
-    let all: Vec<wire.CreatorLine> = []
-    loop {
-        let .Creators(part) = l.answer(id)? else { continue }
-        if part.request_id != id { continue }
-        all.append_cloned(part.list.creators)
-        if part.more != .Some(true) { return all }
-    }
-}

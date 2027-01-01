@@ -115,6 +115,16 @@ pub fn run(c: Launch, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Re
     0
 }
 
+/// The block of an agent for somebody who makes it together with others.
+pub fn opening(integration: str, cwd: str, env: Vec<phux.Assignment>) -> phux.link.Opening needs { phux.Io } fails { phux.Refusal } {
+    let found = try { plugin.launch_of(all()?, plugin.LaunchAsk { integration: integration.clone(), extra: [], cwd: cwd.clone() })? } catch { why => fail refusal(why) }
+    let talk = talk_for(found) catch { why => fail phux.failed("could not prepare agent session: ${why.message}") }
+    let own = env.clone()
+    let .Some(t) = talk else { return phux.link.terminal(found.argv, .Some(cwd.clone()), own)? }
+    own.push(t.variable.clone())
+    phux.link.terminal_of(t.argv, .Some(cwd.clone()), own, .Some(t.record.clone()))?
+}
+
 pub fn gone() -> phux.Refusal { phux.refused("cli_error", "the block was made and has already gone", "", 1) }
 
 /// The agents that can be started here, as the config says.

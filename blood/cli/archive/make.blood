@@ -52,7 +52,8 @@ priv fn in_a_row(all: [phux.link.Opening], from: u64) -> wire.LayoutNodeNewStack
     .Split(wire.SplitNewStack { axis: .Row, share: wire.Share { n: 5000 }, first: spot(all[from]), second: in_a_row(all, from + 1) })
 }
 
-priv fn laid_out(l: Layout, all: [phux.link.Opening], mut order: Vec<u64>) -> Option<wire.LayoutNodeNewStack> {
+/// `.None` when a pane is in it twice, or is not there.
+pub fn laid_out(l: Layout, all: [phux.link.Opening], mut order: Vec<u64>) -> Option<wire.LayoutNodeNewStack> {
     match l {
         .Pane { pane } => {
             if pane >= all.len() || order.contains(pane) { return .None }

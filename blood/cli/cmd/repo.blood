@@ -125,3 +125,6 @@ pub fn may_be_from(s: wire.Session, path: str) -> bool needs { std.sys.Fs, std.s
 }
 
 pub fn made_in(s: wire.Session) -> str { if made_at(s) is .Some(at) { "belongs to ${at}" } else { "recorded no checkout" } }
+
+/// Filled up to `least` characters.
+pub fn wide(text: str, least: u64) -> str { "${text}${" ".repeat(least - std.num.min(least, std.text.char_count(text)))}" }

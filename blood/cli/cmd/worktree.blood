@@ -160,13 +160,8 @@ priv fn list(c: List, mut out: phux.Out) needs { phux.Io } fails { phux.Refusal 
     if out.json { out.answer(Rows { worktrees: rows }); return }
     for r in rows {
         let bound = if r.bound is .Some(live) { if live { "live" } else { "-" } } else { "?" }
-        out.line("${if r.current { "*" } else { " " }} ${wide(r.session)} ${wide(r.branch ?? "(detached)")} ${r.path} [${bound}]")
+        out.line("${if r.current { "*" } else { " " }} ${phux.repo.wide(r.session, 24)} ${phux.repo.wide(r.branch ?? "(detached)", 24)} ${r.path} [${bound}]")
     }
-}
-
-priv fn wide(text: str) -> str {
-    let long = std.text.char_count(text)
-    "${text}${" ".repeat(24 - std.num.min(24, long))}"
 }
 
 /// The one worktree that a path, a branch or the name of its session means, and the checkout that it was asked from.

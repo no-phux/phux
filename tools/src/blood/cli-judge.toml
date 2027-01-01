@@ -42,7 +42,6 @@ rust = [
   "pair",
   "policy",
   "preview-upgrade",
-  "project",
   "relay",
   "resume-then-shell",
   "server restore",
@@ -53,7 +52,6 @@ rust = [
   "upload",
   "web",
   "workload",
-  "worktree",
 ]
 
 # The tests that do not pass yet, and why. Every other one has to.
