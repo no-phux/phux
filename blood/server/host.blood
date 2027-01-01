@@ -225,6 +225,7 @@ priv const RETURNS_WITHIN_NS: u64 = 10_000_000_000
 
 /// The server ends.
 pub fn Host.parts(mut h: Host) {
+    h.refuse_held()
     let returns = if h.returns is .Some(at) { h.now < at + RETURNS_WITHIN_NS } else { false }
     for i in 0..h.clients.len() {
         if returns { h.clients[i].go(.Restarting, "the server is restarting") } else { h.clients[i].go(.ServerShutdown, "the server is shutting down") }
