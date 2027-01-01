@@ -80,7 +80,7 @@ test "a server is of an installation by its folder, the one from before and its 
 
 /// On a Mac the command is in `~/.local/bin` or of Homebrew, and the server runs from its own app.
 test "an upgrade takes the app of the server along once there is a newer one" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.os.Libc } {
         let dir = std.r#test.TempDir.new_in("/tmp", "phux-up")?
         defer std.r#test.TempDir.close_quiet(move dir)
         let home = phux.update.real(dir.path())
