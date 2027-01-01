@@ -54,7 +54,7 @@ pub fn is_light(ask: wire.FromClient) -> bool {
 pub fn Host.ask(mut h: Host, client: u32, move ask: wire.FromClient) {
     let .Some(i) = h.at(client) else { return }
     let head = head_of(ask)
-    let done = if head.for_other { Result<(), edge.No>.Err(not_yet("requests for another caller")) } else { try h.carry_out_ask(i, ask) }
+    let done = if head.for_other { Result<(), edge.No>.Err(not_yet("requests for another caller")) } else { try h.do_or_hold(i, ask) }
     if done is .Err(no) { if head.request is .Some(request) { h.fails(client, request, head.operation, no) } }
 }
 

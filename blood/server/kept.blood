@@ -112,8 +112,8 @@ pub fn Host.change_or_note(mut h: Host, caller: state.Caller, ask: state.Ask, mo
     h.change(caller, ask, move beside) catch { why => h.notes.push("a change was refused: ${why.text()}") }
 }
 
-/// Changes the records, all of it or nothing. Who asked hears of it once the store has it.
-pub fn Host.change_as(mut h: Host, operation: wire.OperationId, caller: state.Caller, rights: state.Rights, ask: state.Ask, move beside: Beside, then: Then) fails { state.Refusal } {
+/// What the records need to know of this moment for a change that somebody asks for.
+pub fn Host.given_to(mut h: Host, caller: state.Caller, rights: state.Rights, ask: state.Ask, filled: Option<state.Filled> = .None) -> state.Given {
     let creators = std.BTreeMap.new<wire.CreatorName, Vec<wire.CreatorGeneration>>()
     // Whom a client asks for is there once it said what it has. A creator that speaks is there at once.
     for one in h.makers { if one.generation is .Some(g) { if one.has_listed() || caller.creator is .Some(_) {
@@ -122,11 +122,27 @@ pub fn Host.change_as(mut h: Host, operation: wire.OperationId, caller: state.Ca
         all.sort()
         creators.insert(one.name.clone(), all)
     } } }
-    let filled = [beside.filled.clone() ?? state.Filled { facts: h.facts_of(new), started_by: caller.attribution() } for new in ask.new_blocks()]
+    let all = [filled.clone() ?? state.Filled { facts: h.facts_of(new), started_by: caller.attribution() } for new in ask.new_blocks()]
     let whole_before = h.clients.any({ c => !c.viewer.sees_all() })
-    let given = state.Given { server: h.server, now: h.at, creators, filled, rights: rights.clone(), seed: h.fresh(), whole_before }
+    state.Given { server: h.server, now: h.at, creators, filled: all, rights: rights.clone(), seed: h.fresh(), whole_before }
+}
+
+/// Else whoever may arrange two sessions could give out more than the owner did, also to themselves.
+priv fn Host.gives_rights(h: Host, was: state.Model, deltas: Vec<store.Delta>) -> Option<state.Refusal> {
+    for delta in deltas {
+        let .PutBlock(now) = delta else { continue }
+        let .Some(old) = was.blocks.get_cloned(now.key) else { continue }
+        for one in h.clients { if !one.viewer.rights.is_owners { if one.viewer.rights.gains(old, now) is .Some(verb) { return .Some(.GivesRights { verb, block: now.key }) } } }
+    }
+    .None
+}
+
+/// Changes the records, all of it or nothing. Who asked hears of it once the store has it.
+pub fn Host.change_as(mut h: Host, operation: wire.OperationId, caller: state.Caller, rights: state.Rights, ask: state.Ask, move beside: Beside, then: Then) fails { state.Refusal } {
+    let given = h.given_to(caller, rights, ask, beside.filled)
     let was = h.m.clone()
     let done = h.m.apply(operation, ask, move given, caller)?
+    if !rights.is_owners { if h.gives_rights(was, done.deltas) is .Some(no) { h.m = was; fail no } }
     let pending = Pending { number: 0, done, ask: ask.clone(), was, then: then.clone(), at: h.at }
     if pending.done.deltas.is_empty() { h.landed(pending); return }
     let t = store.Transition { journal_seq: h.kept.journal + 1, now: h.at, deltas: pending.done.deltas.clone(), receipt: pending.done.receipt.clone() }

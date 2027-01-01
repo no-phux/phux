@@ -38,8 +38,8 @@ pub struct Client {
 
 /// Who connects, as far as the system says it.
 pub struct Peer {
-    /// The first processes of the sessions that it runs in, the nearest first.
-    pub leaders: Vec<i32> = [],
+    /// The first processes of the sessions that it runs in, the nearest first, and when each began.
+    pub leaders: Vec<(i32, u64)> = [],
     /// Whether all of its ancestors could be seen.
     pub is_certain: bool = true,
     pub has_left: bool = false,
@@ -82,6 +82,7 @@ pub struct Host {
     pub sent: Sent,
     pub calls: Calls,
     pub answers: agents.Answers,
+    pub approvals: Approvals = Approvals {},
     pub timers: Vec<Timer> = [],
     /// Closes that could not end are not tried before this.
     pub closes_again: u64 = 0,
@@ -145,9 +146,9 @@ pub fn Host.join(mut h: Host, hello: client.Hello, peer: Peer) -> u32 {
 }
 
 /// The block whose program leads one of these sessions.
-pub fn Host.led_by(h: Host, leaders: Vec<i32>) -> Option<wire.BlockRef> {
-    for pid in leaders {
-        let all = h.m.blocks_where { b => if b.run is .Some(run) { state.may_run(run.state) && (if run.proc is .Some(p) { p.pid == pid } else { false }) } else { false } }
+pub fn Host.led_by(h: Host, leaders: Vec<(i32, u64)>) -> Option<wire.BlockRef> {
+    for (pid, started) in leaders {
+        let all = h.m.blocks_where { b => if b.run is .Some(run) { state.may_run(run.state) && (if run.proc is .Some(p) { p.pid == pid && p.start_raw == started } else { false }) } else { false } }
         if !all.is_empty() { return .Some(wire.BlockRef { host: h.m.host, block: all[0] }) }
     }
     .None
@@ -158,6 +159,7 @@ pub fn Host.leave(mut h: Host, client: u32) {
     h.shows_no_more(i)
     for at in h.views.of_client(client) { h.end_view(at, .Asked, .None) }
     h.end_leases_of(client)
+    h.withdraw_approvals_of(client)
     let _ = h.clients.remove(i) ?? { return }
     let news = h.live.client_gone(client)
     h.announce(news)

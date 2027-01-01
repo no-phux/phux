@@ -138,6 +138,7 @@ pub fn Work.place_of(w: Work, record: Record) -> On {
 
 /// `bound_to` is there for a block that is only meant because of the one that it is bound to.
 pub fn Work.may(w: Work, verb: Verb, on: Record, bound_to: Option<wire.BlockKey> = .None) fails { Refusal } {
+    if w.given.rights.is_held(verb.wire(), w.place_of(on)) { fail .Held { verb, on: on.clone() } }
     if !w.given.rights.has(verb.wire(), w.place_of(on)) { fail .Unauthorized { verb, on: on.clone(), bound_to } }
 }
 
