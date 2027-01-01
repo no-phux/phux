@@ -22,6 +22,7 @@ pub fn main() -> u8 needs { Io } {
 priv fn started(typed: Vec<str>, mut out: Out) -> u8 needs { Io } {
     let root = commands()
     if typed.len() > 0 && typed[0] == "__complete_word__" { return offered(root, typed, mut out) }
+    if typed.len() > 0 && typed[0] == phux.ensure.WORKER { return phux.ensure.work(typed, mut out) }
     if phux.help.asked(root, typed, mut out) is .Some(code) { return code }
     let words = phux.help.turned(typed)
     let line = read(root, words)

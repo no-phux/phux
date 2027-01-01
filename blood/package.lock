@@ -1,3 +1,12 @@
 Lock {
-  deps: []
+  deps: [
+    LockedDep {
+      name: "toml"
+      url: "https://github.com/anomalyco/blood.git"
+      version: "0.1.0"
+      commit: "02d7dd3e91e50049a881107c8561d706500a8777"
+      hash: "blake3:e609907271f593f73a298009db1c7599a6af0f85f33134dc0a01f820fcc58b24"
+      path: "pkg/toml"
+    }
+  ]
 }
