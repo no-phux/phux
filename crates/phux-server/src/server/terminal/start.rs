@@ -61,10 +61,11 @@ pub(super) fn launch(flavor: &str, options: &Opaque) -> Result<TerminalLaunch, S
 /// converted has its last folder there, and how a program wanted to go on.
 /// Those of anything else stay as they are.
 pub(in crate::server) fn as_made(options: Opaque) -> Opaque {
-    let Ok(launch) = launch("", &options) else {
+    let Ok(mut launch) = launch("", &options) else {
         return options;
     };
-    if launch.last_cwd.is_none() && launch.resume.is_none() {
+    let had_program = forgets(&mut launch);
+    if launch.last_cwd.is_none() && launch.resume.is_none() && !had_program {
         return options;
     }
     let made = TerminalLaunch {
@@ -74,6 +75,25 @@ pub(in crate::server) fn as_made(options: Opaque) -> Opaque {
     };
     // What was read from text can be written as text.
     written(made).unwrap_or(options)
+}
+
+/// The options of a terminal that ran here already. A program that 1.x had on
+/// record may be long over, so it is not tried any more.
+pub(in crate::server) fn has_run(options: Opaque) -> Opaque {
+    let Ok(mut launch) = launch("", &options) else {
+        return options;
+    };
+    if !forgets(&mut launch) {
+        return options;
+    }
+    written(launch).unwrap_or(options)
+}
+
+/// Take out the program that 1.x had on record, unless it was tried: that one
+/// says that the shell is next. Whether there was one.
+fn forgets(launch: &mut TerminalLaunch) -> bool {
+    let record = &mut launch.program_resume;
+    record.take_if(|record| !record.tried).is_some()
 }
 
 fn written(launch: TerminalLaunch) -> Result<Opaque, serde_json::Error> {
