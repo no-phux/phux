@@ -18,12 +18,12 @@ pub(super) struct CertificatePaths {
 /// server itself reads.
 pub(super) fn resolve_certificate_paths(cert: Option<PathBuf>) -> CertificatePaths {
     let (env_cert, env_key) =
-        phux_server::transport::tls::operator_tls_paths(|var| std::env::var_os(var));
+        phux_edge::transport::tls::operator_tls_paths(|var| std::env::var_os(var));
     let operator_supplied = cert.is_some() || env_cert.is_some();
     let cert = cert
         .or(env_cert)
-        .unwrap_or_else(phux_server::transport::tls::default_cert_path);
-    let key = env_key.unwrap_or_else(phux_server::transport::tls::default_key_path);
+        .unwrap_or_else(phux_edge::transport::tls::default_cert_path);
+    let key = env_key.unwrap_or_else(phux_edge::transport::tls::default_key_path);
     CertificatePaths {
         operator_supplied,
         cert,
@@ -39,11 +39,11 @@ pub(super) fn provision_pairing_certificate(certificate: &CertificatePaths, adve
     if certificate.operator_supplied {
         return;
     }
-    if let Err(err) = phux_server::transport::tls::ensure_server_identity(
+    if let Err(err) = phux_edge::transport::tls::ensure_server_identity(
         &certificate.cert,
         &certificate.key,
         advertised,
-        &phux_server::workload::WorkloadPaths::from_env(),
+        &phux_edge::workload::WorkloadPaths::from_env(),
     ) {
         warn!("pair: could not provision certificate: {err}");
     }
@@ -57,7 +57,7 @@ pub(super) fn warn_on_uncovered_names(
     key: &std::path::Path,
     advertised: &[String],
 ) {
-    let Ok(uncovered) = phux_server::transport::tls::uncovered_names(cert, advertised) else {
+    let Ok(uncovered) = phux_edge::transport::tls::uncovered_names(cert, advertised) else {
         // Unreadable certificate: the fingerprint read alongside this already
         // reported it. Nothing to add.
         return;
@@ -83,7 +83,7 @@ pub(super) fn warn_on_uncovered_names(
 /// The certificate fingerprint the device pins; an unreadable certificate
 /// is reported on stderr and pins nothing.
 pub(super) fn read_pairing_fingerprint(cert: &std::path::Path) -> Option<String> {
-    phux_server::transport::tls::cert_fingerprint(cert)
+    phux_edge::transport::tls::cert_fingerprint(cert)
         .map_err(|err| warn!("pair: could not read certificate fingerprint: {err}"))
         .ok()
 }
@@ -91,7 +91,7 @@ pub(super) fn read_pairing_fingerprint(cert: &std::path::Path) -> Option<String>
 /// The workload CA the server's certificate chains to; `None` for
 /// a self-signed or operator-supplied leaf.
 pub(super) fn read_pairing_authority(cert: &std::path::Path) -> Option<String> {
-    phux_server::transport::tls::presented_authority(cert)
+    phux_edge::transport::tls::presented_authority(cert)
         .ok()
         .flatten()
 }

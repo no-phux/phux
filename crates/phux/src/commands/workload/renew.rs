@@ -1,6 +1,6 @@
 //! `phux workload renew`: a new key for a credential, which stays what it was.
 
-use phux_server::workload::{self, RenewalStep, WorkloadPaths};
+use phux_edge::workload::{self, RenewalStep, WorkloadPaths};
 use serde_json::json;
 
 use super::add_key::read_stdin;
