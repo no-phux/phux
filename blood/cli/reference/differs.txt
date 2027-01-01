@@ -53,6 +53,13 @@
 -   omarchy       Fit phux into an Omarchy desktop
   `phux agent explain`
 +                          (default: auto)
+  `phux ask`
+- running out 124; the question stays open then. A restart of the server drops the
+- question and its answer, and `--result` says so; an upgrade keeps both. With
+- `--for-program` it is told, and answered only in the pane, where the agent shows
+- its dialog.
++ running out 124; the question stays open then. With `--for-program` it is told,
++ and answered only in the pane, where the agent shows its dialog.
   `phux config distro use`
 -   <NAME_OR_PATH>
 +   <NAME_OR_PATH>  A bundled name, or a path to a layer file or its directory.
