@@ -5,7 +5,7 @@ Package {
     deps: [
         Dep {
             name: "toml"
-            source: .Git { url: "https://github.com/anomalyco/blood.git", rev: "02d7dd3e91e50049a881107c8561d706500a8777", path: "pkg/toml" }
+            source: .Git { url: "https://github.com/anomalyco/blood.git", rev: "0a00f37dae09dcbaa4d9b5da6c14d6d806f13b55", path: "pkg/toml" }
             caps: []
         }
     ]

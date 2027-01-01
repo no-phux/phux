@@ -62,10 +62,10 @@ index 40b94dfcb93765b827f2da4e54807a82fff01758..5f7d29eec312191fc692c655f5bb81ae
  }
  
 diff --git a/pkg/ui/linux/shell_linux.c b/pkg/ui/linux/shell_linux.c
-index 9d47cd362e5cdd6f920ad2f64b6e54c82d1e9cc4..9e5c2b4b6a7ba3be51c62e33e963b2767c052b1f 100644
+index b7dc5fcf470665241b8610600dd2aa4cabdb4703..135eb283922456a0d579961d61675d49826ef401 100644
 --- a/pkg/ui/linux/shell_linux.c
 +++ b/pkg/ui/linux/shell_linux.c
-@@ -2165,7 +2165,7 @@ uint64_t blood_linux_toggle_fullscreen(uint64_t host) {
+@@ -2166,7 +2166,7 @@ uint64_t blood_linux_toggle_fullscreen(uint64_t host) {
  uint64_t blood_linux_font(uint64_t host, uint64_t face, const uint8_t *spec, uint64_t spec_len, uint64_t weight) {
      BORROW_SHELL(s, host);
      if (!s || !s->gpu || face > 255u) return 0;
@@ -114,10 +114,10 @@ index 5d35dd705279c3559f98a4b58bf4f607029493a3..e10f85980041fc665a3b1c7cca0b3946
  // TextRun.align: bits 0..1 horizontal align (0..2), bit 2 trim cap, bit 3 banded (clip lane 1
  // holds draw band), bits 4..5 backdrop polarity, bit 6 clip-indexed, bit 7 overlay.
 diff --git a/pkg/ui/linux/wgpu_linux.c b/pkg/ui/linux/wgpu_linux.c
-index 01ac36e2468c54656456401ac8aa103dab38d665..b4c71e2654d6f4690f2b2b1c70cdd67d1300d09b 100644
+index bcc261d923c952588e515d686aa5c0e86ba91215..5ee15323c53f4142102914a268a7561121b59663 100644
 --- a/pkg/ui/linux/wgpu_linux.c
 +++ b/pkg/ui/linux/wgpu_linux.c
-@@ -2234,7 +2234,7 @@ static int ui_measure_fc_weight(uint32_t w) {
+@@ -2254,7 +2254,7 @@ static int ui_measure_fc_weight(uint32_t w) {
  
  static bool ui_measure_fc_find(const char *name, int weight, bool exact, MeasureFaceFile *out) {
      size_t n = 0u;
@@ -126,7 +126,7 @@ index 01ac36e2468c54656456401ac8aa103dab38d665..b4c71e2654d6f4690f2b2b1c70cdd67d
                             out->path, sizeof(out->path), &out->face_ix, &n)) {
          return false;
      }
-@@ -2262,7 +2262,7 @@ static bool ui_measure_resolve_spec(FT_Library ft, const char *name, size_t len,
+@@ -2282,7 +2282,7 @@ static bool ui_measure_resolve_spec(FT_Library ft, const char *name, size_t len,
      }
      int fw = ui_measure_fc_weight(weight == UI_FACE_LIGHT ? UI_FACE_LIGHT : (weight > 3u ? 3u : weight));
      size_t n = 0u;
@@ -135,7 +135,7 @@ index 01ac36e2468c54656456401ac8aa103dab38d665..b4c71e2654d6f4690f2b2b1c70cdd67d
          out->path_hash = ui_measure_fnv1a((const uint8_t *)out->path, n);
          out->set = true;
          return true;
-@@ -2423,7 +2423,7 @@ static void ui_measure_note_face(const UiText *t, uint32_t face, const uint8_t *
+@@ -2443,7 +2443,7 @@ static void ui_measure_note_face(const UiText *t, uint32_t face, const uint8_t *
          memcpy(name, spec, (size_t)spec_len);
          name[spec_len] = '\0';
          MeasureFaceFile ff;
@@ -206,7 +206,7 @@ index 088fc861018c24c1a484ea0dcc4060d9064ceb20..4393b66762f286bd5f42a10eba28427b
      return ok ? 1u : 0u;
  }
 diff --git a/pkg/ui/mac/ui_abi.h b/pkg/ui/mac/ui_abi.h
-index 221798d0596c8ba99de24b77ee9ee168326b86f1..424fc861e2d52a4d254ba57e894d1a8216e908db 100644
+index b49edfa65b712bfded19bcb55b814938db5eb92c..c7b10ff3d3e9a91f7c2701257e7a37acc663dab2 100644
 --- a/pkg/ui/mac/ui_abi.h
 +++ b/pkg/ui/mac/ui_abi.h
 @@ -103,6 +103,9 @@ uint64_t ui_metal_render_frame(
@@ -220,10 +220,10 @@ index 221798d0596c8ba99de24b77ee9ee168326b86f1..424fc861e2d52a4d254ba57e894d1a82
  bool     ui_metal_set_face_features(UiMetal *m, uint32_t face, const uint8_t *spec, uint64_t spec_len);
  uint64_t ui_metal_field_offsets(UiMetal *m, const uint8_t *text, uint64_t len, float size, uint64_t face, const uint64_t *bytes, uint64_t count, float *out, uint64_t cap);
 diff --git a/pkg/ui/window/shell.blood b/pkg/ui/window/shell.blood
-index 54ada33532973ce3bcb25676d9fbbf113f404967..42ce80e2ec80f115ca9aebaee1f5a9d74819ea79 100644
+index bd2bb7a4144a70ac07aaa7f0c5b8a1a5bb00f07f..f162200a181aa3dcb7937dbe192877192b1eca1f 100644
 --- a/pkg/ui/window/shell.blood
 +++ b/pkg/ui/window/shell.blood
-@@ -962,7 +962,10 @@ pub fn LiveRelayoutPool.unpark_last<Msg>(mut p: ui.LiveRelayoutPool, mut sh: ui.
+@@ -965,7 +965,10 @@ pub fn LiveRelayoutPool.unpark_last<Msg>(mut p: ui.LiveRelayoutPool, mut sh: ui.
  }
  
  /// Registers face slot `face` (`ui.FACE_USER` or above) with family or font path `spec`.
