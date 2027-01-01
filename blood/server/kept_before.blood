@@ -4,8 +4,6 @@ namespace phuxd
 
 /// Where it is kept, beside the new one.
 priv const UPDATED_FROM: str = ".phux-update-backup/phux"
-/// The server that a Mac has for it, in a folder for each release. `Current` is a link to the one that is installed.
-priv const APP: str = "phux Server.app/Contents/MacOS/phux"
 /// Each may take its time to say whether it can go on, and a Mac keeps old ones as long as something runs from them.
 priv const MOST_BEFORE: u64 = 3
 
@@ -51,13 +49,14 @@ pub fn kept_before(installed: str, started: str, said: str) -> WaysBack needs { 
     let now = std.sys.Fs.read_link("$all/Current") ?? { return found }
     // Who went back to this one has tried the others. They would send each other back for ever.
     if app_of(started) is .Some((_, name)) { if name != "Current" && name != now { return found } }
+    let ran = place.release_of(all, said)
     let when: std.Map<str, i64> = std.Map.new()
     for one in std.sys.Fs.list(all) ?? [] {
-        let program = "$all/${one.name}/$APP"
+        let program = "$all/${one.name}/${place.IN_RELEASE}"
         if one.name == "Current" || one.name == now || !(std.sys.Fs.exists(program) ?? false) { continue }
         if others_at(program, place.folder(place.folder(all))) is .Some(why) { if !found.not.contains(why) { found.not.push(why) }; continue }
         let installed_at = (std.sys.Fs.lstat("$all/${one.name}") ?? { continue }).modified.ns
-        when.insert(program.clone(), if store.is_same_file(said, program) { i64.MAX } else { installed_at })
+        when.insert(program.clone(), if ran == .Some(one.name.clone()) { i64.MAX } else { installed_at })
         found.programs.push(program)
     }
     // The one that ran, and then the one that was installed last.
@@ -98,7 +97,7 @@ priv fn open_to(path: str, others: u16) -> Option<str> needs { std.sys.Fs, std.o
 
 /// The folder with all releases, and the name of the one that a program is of.
 priv fn app_of(program: str) -> Option<(str, str)> {
-    if !program.ends_with("/$APP") { return .None }
-    let release = program[..program.len() - APP.len() - 1].clone()
+    if !program.ends_with("/${place.IN_RELEASE}") { return .None }
+    let release = program[..program.len() - place.IN_RELEASE.len() - 1].clone()
     .Some((place.folder(release), place.leaf(release)))
 }

@@ -138,6 +138,8 @@ struct Work {
     shell: String,
     editor: String,
     asker: String,
+    /// Where the shared folder is.
+    _place: tempfile::TempDir,
     /// What was done so far, one word for each time.
     so_far: Vec<&'static str>,
 }
@@ -156,7 +158,8 @@ impl Work {
         here.does(&["tag", "add", &editor, "mine"])?;
         here.does(&["rename", &editor, "the editor"])?;
         here.does(&["claim", "take", "/work", "--as", "ann", "--ttl", "5h"])?;
-        let folder = here.home.path().join("files");
+        let place = crate::share::place()?;
+        let folder = place.path().join("files");
         std::fs::create_dir(&folder)?;
         std::fs::write(folder.join("one"), "first\n")?;
         let folder = folder.to_str().ok_or("no text")?;
@@ -165,6 +168,7 @@ impl Work {
             shell,
             editor,
             asker,
+            _place: place,
             so_far: Vec::new(),
             host,
         })

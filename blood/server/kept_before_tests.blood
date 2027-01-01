@@ -1,6 +1,6 @@
 namespace phuxd
 
-priv fn at(all: str, name: str) -> str { "$all/$name/$APP" }
+priv fn at(all: str, name: str) -> str { "$all/$name/${place.IN_RELEASE}" }
 
 priv fn programs(installed: str, started: str, said: str) -> Vec<str> needs { std.sys.Fs, std.os.Libc } { kept_before(installed, started, said).programs }
 

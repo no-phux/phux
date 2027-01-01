@@ -107,9 +107,11 @@ fn what_was_there_before_a_crash_goes_along() -> Tested {
     let opens = ["agent", "session", "open", "--provider", "acme"];
     near.does(&[&opens[..], &["--native-id", "one", &agent]].concat())?;
 
-    std::fs::create_dir(home.join("plans"))?;
-    std::fs::write(home.join("plans/a.txt"), "shared")?;
-    near.does(&["share", "create", "plans"])?;
+    let place = crate::share::place()?;
+    let plans = place.path().join("plans");
+    std::fs::create_dir(&plans)?;
+    std::fs::write(plans.join("a.txt"), "shared")?;
+    near.does(&["share", "create", plans.to_str().ok_or("no text")?])?;
     std::fs::write(home.join("plan.md"), "# A plan\n")?;
     let tile = says(&near, &["show", "plan.md"])?.trim().to_owned();
 
@@ -120,7 +122,7 @@ fn what_was_there_before_a_crash_goes_along() -> Tested {
         has_run(ran);
         near.does(&["send-keys", &over_there, &word, "Enter"])?;
         shows(&near, &over_there, &word);
-        std::fs::write(home.join("plans/b.txt"), &word)?;
+        std::fs::write(plans.join("b.txt"), &word)?;
         assert_eq!(says(&near, &["share", "read", "plans", "a.txt"])?, "shared");
         assert_eq!(says(&near, &["share", "read", "plans", "b.txt"])?, word);
         until("the plan", || {
