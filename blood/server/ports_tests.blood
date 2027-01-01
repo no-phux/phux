@@ -23,9 +23,9 @@ priv fn Net.goes_round(mut n: Net) needs { OnNet } {
         for one in std.mem.take(mut n.b.h.ports) { n.p.asked(mut n.b.h, one, n.now) }
         for one in n.p.take_work() {
             n.p.did(mut n.b.h, match one {
-                .Dial(id, to) => .Dialed(id, match try to.dial("") { .Ok(fd) => .Ok(std.os.into_raw(move fd)), .Err(no) => .Err(no.why) }),
+                .Dial(id, to) => .Dialed(id, match try to.dial([]) { .Ok(fd) => .Ok(std.os.into_raw(move fd)), .Err(no) => .Err(no.why) }),
                 .Ask(id, _) => .Asked(id, if n.policy is .Some(why) { .Err(why.clone()) } else { .Ok(()) }),
-                .Listen(id, all, port) => .Bound(id, match try listens_at(all, port, "") { .Ok(at) => .Ok(at), .Err(no) => .Err(no.why) }),
+                .Listen(id, all, port) => .Bound(id, match try listens_at(all, port, []) { .Ok(at) => .Ok(at), .Err(no) => .Err(no.why) }),
             }, n.now)
         }
         let ready: Vec<std.sys.PollEvent> = []

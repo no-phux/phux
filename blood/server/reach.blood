@@ -69,11 +69,11 @@ pub fn ToReach.allowed(t: ToReach, allow: Vec<str>) -> ToDial fails { edge.No } 
 }
 
 /// Connects, if whoever manages this computer allows each address that is tried.
-pub fn ToDial.dial(d: ToDial, phux: str) -> std.os.Fd needs { Dials } fails { Refused } {
+pub fn ToDial.dial(d: ToDial, edge: Vec<str>) -> std.os.Fd needs { Dials } fails { Refused } {
     let until = std.sys.Clock.now() + DIALS_NS
     let addrs: Vec<std.sys.SocketAddr> = match d.target {
         .Unix(path) => {
-            let no = may_forward(phux, .None, .None, .Dials)?
+            let no = may_forward(edge, .None, .None, .Dials)?
             if no is .Some(why) { fail Refused { why } }
             return std.os.unix_connect(path) catch { e => fail Refused { why: e.message() } }
         },
@@ -81,7 +81,7 @@ pub fn ToDial.dial(d: ToDial, phux: str) -> std.os.Fd needs { Dials } fails { Re
         .Name(host, port) => looked_up(host, port)?,
     }
     // Of a name all of them have to be allowed: it is the one that the settings say.
-    for addr in addrs { if may_forward(phux, .Some(d.host.clone()), .Some(addr.ip()), .Dials)? is .Some(why) { fail Refused { why } } }
+    for addr in addrs { if may_forward(edge, .Some(d.host.clone()), .Some(addr.ip()), .Dials)? is .Some(why) { fail Refused { why } } }
     let last = "no address"
     for addr in addrs {
         let now = std.sys.Clock.now()
@@ -133,11 +133,11 @@ pub fn families(host: str) -> Vec<str> fails { edge.No } {
 }
 
 /// Listens there. The first decides the port when none is named.
-pub fn listens_at(all: Vec<str>, port: u16, phux: str) -> Bound needs { Dials } fails { Refused } {
+pub fn listens_at(all: Vec<str>, port: u16, edge: Vec<str>) -> Bound needs { Dials } fails { Refused } {
     let bound = Bound { sockets: [], port, host: all[0].clone() }
     for host in all {
         let ip = (std.sys.SocketAddr.parse_ip(host, port) ?? { fail Refused { why: "no address" } }).ip()
-        if may_forward(phux, .None, .Some(ip), .Listens)? is .Some(why) { if bound.sockets.is_empty() { fail Refused { why } }; continue }
+        if may_forward(edge, .None, .Some(ip), .Listens)? is .Some(why) { if bound.sockets.is_empty() { fail Refused { why } }; continue }
         match try listens_on(host, bound.port) {
             .Ok(fd) => {
                 if bound.port == 0 { bound.port = std.sys.Net.local_port(fd) ?? 0 }

@@ -21,7 +21,7 @@ pub fn command(given: Vec<str>, label: str) -> u8 needs { Io, std.sys.Random, ph
         return 2
     }
     // Before anything is opened.
-    asked.policy = match try read_policy(who_judges()) {
+    asked.policy = match try read_policy(named_in(asked)) {
         .Ok(says) => { for one in says.warnings { say_line("warning", one) }; says },
         // After an upgrade its programs would be lost with it.
         .Err(no) => {
@@ -44,7 +44,7 @@ priv const CALMS_NS: u64 = 1_000_000_000
 priv fn beside(asked: Asked) -> u8 needs { Io, std.sys.Random } {
     // Before there is another thread: one that does not know of it would let a signal end the process.
     let signals = std.sys.Signals.open([.Term, .Int, .Hup]) ?? { says_why("can not listen for signals", ""); return 1 }
-    let (files, around, code) = (Files.new(who_judges()), machine.Around.here(home_of()), 0u8)
+    let (files, around, code) = (Files.new(who_judges(named_in(asked))), machine.Around.here(home_of()), 0u8)
     scope {
         let reads = [fork { provide { std.sys.Env.Snapshot } { files.reads_files() } } for _ in 0..READERS]
         let (tries, rules) = (fork { provide { std.sys.Env.Snapshot } { files.tries_servers() } }, fork { provide { std.sys.Env.Snapshot } { files.reads_rules() } })
