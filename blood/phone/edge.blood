@@ -191,6 +191,7 @@ priv fn Edge.carry_out(mut e: Edge, x: desk.app.Effect, mut a: desk.app.App, mut
         .Dial { n, computer, target, .. } => {
             let l = desk.line.Line.open(n, computer, "", target.clone())
             l.server.handed = true
+            l.server.two_ways = a.has_two_ways(computer)
             // No server runs on a phone.
             if computer.is_empty() { l.server.leave() }
             a.lines.push(move l)

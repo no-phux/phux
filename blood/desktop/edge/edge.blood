@@ -114,6 +114,7 @@ pub fn Edge.turn(mut e: Edge, mut a: desk.app.App, now_ns: u64) -> Vec<desk.app.
             .Dial { n, computer, target, starts } => {
                 let l = desk.line.Line.open(n, computer, e.socket, target.clone())
                 l.server.starts = starts
+                l.server.two_ways = a.has_two_ways(computer)
                 l.core.near = e.near && computer.is_empty()
                 a.lines.push(move l)
             },

@@ -97,6 +97,8 @@ pub struct Server {
     priv pings: u64 = 0,
     /// Another way, tried while nobody knows whether this one is good, and after how long a silence.
     priv beside: Option<Beside> = .None,
+    /// Each way there is a connection of its own.
+    pub two_ways: bool = false,
     priv beside_ns: u64 = BESIDE_NS,
     /// How far the time of day is from the clock.
     priv apart_ns: Option<i64> = .None,

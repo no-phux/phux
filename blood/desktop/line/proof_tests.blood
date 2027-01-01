@@ -5,6 +5,7 @@ priv fn there() -> (Line, std.os.Fd) needs { std.os.Libc, std.sys.Host } fails {
     let (ours, theirs) = std.os.unix_pair_nonblocking()?
     let l = Line.open(1, "box", "", .Last)
     l.server.handed = true
+    l.server.two_ways = true
     l.server.fd = std.os.into_raw(move ours)
     l.server.answers = true
     l.core.placed = true
