@@ -95,7 +95,7 @@ impl Whom {
             "make a link with which whoever has it types into {called} and runs commands there as \
              you"
         );
-        crate::commands::confirm::confirmed_for(json, yes, &action)
+        crate::commands::consent::confirmed_for(json, yes, &action)
     }
 }
 

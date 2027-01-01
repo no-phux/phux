@@ -382,7 +382,7 @@ fn noting_failure(
     result: std::io::Result<EnsureDisposition>,
 ) -> std::io::Result<EnsureDisposition> {
     if let Err(err) = &result {
-        crate::commands::json_err::record_auto_start_failure(socket_path, err);
+        crate::commands::no_server::record_auto_start_failure(socket_path, err);
     }
     result
 }
