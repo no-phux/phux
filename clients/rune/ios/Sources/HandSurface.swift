@@ -36,7 +36,7 @@ final class HandSurface: UIView {
     /// The bottom inset the pane lays out with: the keyboard's room while it is up.
     var keyboardRoom: CGFloat { layout?.insets.bottom ?? 0 }
     private lazy var clock = HandClock(self)
-    private var active = UIApplication.shared.applicationState == .active
+    private(set) var active = UIApplication.shared.applicationState == .active
     private var turning = false
     private var asks: UInt32 = 0
     private var finger: UITouch?
@@ -258,31 +258,10 @@ final class HandSurface: UIView {
 
     // MARK: Events
 
-    func send(_ kind: UInt32, mods: UInt32 = 0, a: Int32 = 0, b: Int32 = 0) {
-        phux_native_event(handle, kind, mods, a, b, UInt64(CACurrentMediaTime() * 1e9))
-    }
-
-    func point(_ kind: UInt32, _ at: CGPoint, mods: UInt32 = 0) {
-        send(kind, mods: mods, a: Int32((at.x * 16).rounded()), b: Int32((at.y * 16).rounded()))
-    }
-
     func scroll(by step: CGVector, _ phase: UInt32) {
         let x = step.dx * 16 + rest.dx, y = step.dy * 16 + rest.dy
         rest = CGVector(dx: x - x.rounded(.towardZero), dy: y - y.rounded(.towardZero))
         send(6, mods: phase | UI_WHEEL_PRECISE, a: Int32(x), b: Int32(y))
-    }
-
-    func run(_ command: String) {
-        let bytes = Array(command.utf8)
-        phux_native_run(handle, bytes, bytes.count)
-        wake()
-    }
-
-    func act(_ action: UInt32, on node: UInt64) -> Bool {
-        guard active, handle != 0 else { return false }
-        send(UI_EV_A11Y_ACTION, mods: action, a: Int32(truncatingIfNeeded: node), b: Int32(truncatingIfNeeded: node >> 32))
-        wake()
-        return true
     }
 
     // MARK: Fingers
