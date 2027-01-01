@@ -239,6 +239,7 @@ platforms reject `--open` with exit 2.
 | --- | --- |
 | `action` | `checked`, `up-to-date`, `planned` (dry run), `installed`, `rolled-back` |
 | `channel`, `current_version`, `current_sha`, `current_label` | Selected feed and installed build; SHA nullable |
+| `channel_was` | `blood` while the install still has that name for the `next` in `channel`, which an update ends; else null |
 | `from`, `to` | `from` is `current_label`; `to` is `target_label` for `installed`/`rolled-back`, else `current_label` |
 | `latest_version`, `latest_sha`, `target_version`, `target_label` | Feed/target ids; no feed entry falls back to target tag for `latest_version`; `latest_sha` only for `next` with an entry |
 | `update_available` | True only for an upgrade (downgrade false) |
@@ -263,11 +264,11 @@ exit 1 for `update_fetch_failed`, `update_checksum_invalid`,
 `update_archive_rejected`, `update_install_failed`, `update_no_backup`,
 `internal_error`, `json_serialize`, or the downgrade refusal. A check gives up
 after 10 seconds when GitHub does not answer; the error's `message` then names
-the installed build and its channel. On `next`
-and `blood`, packaging writes the commit and up to 512 before it into the finished program; a
+the installed build and its channel. On `next`,
+packaging writes the commit and up to 512 before it into the finished program; a
 known ancestor gives `update_available: false` on check and
 `update_downgrade_refused` (exit 1) on install; another SHA is an upgrade.
-`--version` pins stable tags and cannot combine with `--channel next` or `blood`.
+`--version` pins stable tags and cannot combine with `--channel next`. `blood` is another word for `next`.
 
 ## Upgrade result
 
