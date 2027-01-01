@@ -264,6 +264,13 @@ fn words_that_are_not_known_end_it() -> Tested {
         &["run", "--ssh", "box", "--", "a", "b"],
         &["run", "--ssh", "-oProxyCommand=id", "--", "a"],
         &["probe", "--", "box"],
+        &["enroll", "--", "box"],
+        &["enroll", "--ssh", "box", "--", "a/b"],
+        // Nothing is on descriptor 3.
+        &["enroll-link", "--", "box"],
+        &["join"],
+        &["ticket", "--expires-in", "soon", "--", "box"],
+        &["settle", "--ssh", "box", "--fresh", "/a.pem", "--", "box"],
         &["pair", "more"],
         // Without a socket there is nobody to answer.
         &["pair"],

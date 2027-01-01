@@ -50,7 +50,8 @@ pub use pair::{
 };
 pub use provision::{channel_of_build, provision_remote_phux};
 pub(crate) use renewal::{
-    NotPlaced, Waiting, files_of, forget_replaced, is_unfinished, sign_renewal, take_place,
+    NotPlaced, Waiting, enrolled_pair, files_of, forget_replaced, is_replaced, is_unfinished,
+    names, sign_renewal, take_place,
 };
 pub use server::{PORT_TAKEN, start_remote_server};
 pub use ssh::{

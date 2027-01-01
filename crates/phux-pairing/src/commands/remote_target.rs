@@ -23,6 +23,7 @@ mod code;
 mod quic_upgrade;
 mod stopped;
 
+pub(crate) use code::enroll_from_code;
 pub use code::pair_from_code;
 
 use super::consent::{NOT_CONFIRMED, confirmed};
