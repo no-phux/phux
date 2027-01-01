@@ -3,7 +3,7 @@
 `phuxd` takes the arguments of `phux server` and listens where the one in `crates/phux-server` would. It keeps
 sessions, tabs and blocks in the [store](../store), runs terminals, lets other programs make blocks, and can be
 replaced by another build of itself while everything in it goes on. What it does not have yet: listeners beyond the
-Unix socket (`--quic` and its like are refused), devices and guests, questions that a block asks, plugins that talk with agents, and settings in Lua.
+Unix socket (`--quic` and its like are refused), devices and guests, questions that a block asks, and plugins that talk with agents. Settings in Lua need nothing here: no server runs Lua, `phux lua` does.
 
 One thread owns all state and waits for everything in one poll. `Host` is that state: every step of it takes what
 happened and never waits, and it touches no socket, disk or program. Work that blocks has a thread of its own and wakes

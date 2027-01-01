@@ -96,7 +96,7 @@ export const commands: Record<string, Command> = {
   "blood-store": {
     summary: "Build and test the server's store in Blood (blood/store)",
     usage: "build store.main -o FILE | check | test . | prove",
-    help: "First it fetches SQLite as .config/sqlite.json pins it. `prove` holds the store against the Rust one: each opens what the other wrote, whole, damaged, and after a kill. Everything else goes to the compiler, whose paths are relative to blood/store.",
+    help: "First it fetches SQLite and Lua as .config/sqlite.json and .config/lua.json pin them. `prove` holds the store against the Rust one: each opens what the other wrote, whole, damaged, and after a kill. Everything else goes to the compiler, whose paths are relative to blood/store.",
     run: (args) => store(args),
   },
   "desk-patches": {

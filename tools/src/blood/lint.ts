@@ -8,7 +8,7 @@ import { Failure } from "../lib/command.ts";
 import { status } from "../lib/output.ts";
 import { ROOT } from "../lib/repo.ts";
 import { compilerPath, exclusively, settle, WORK, workspace } from "./desk.ts";
-import { sqlite } from "./store.ts";
+import { SOURCES, sources } from "./sources.ts";
 import { VOICE_WORK, voiceWorkspace } from "./voice.ts";
 
 const KNOWN = join(ROOT, "blood/lint-known.json");
@@ -65,6 +65,7 @@ const MEMBERS = [
   "config",
   "edge",
   "engine",
+  "lua",
   "plugin",
   "server",
   "state",
@@ -93,7 +94,7 @@ const holds = ({ from, under = from, only }: Place, file: string) =>
 /** Whether a path from the root of the repository is Blood code that is linted. */
 export function isOurs(file: string): boolean {
   if (
-    !/^(?:blood\/(?:cli|client|config|desktop|dev|edge|engine|model|phone|plugin|server|state|store|terminal|voice|web|wire|words)|plugins\/claude-talk)\/.*\.blood$/.test(
+    !/^(?:blood\/(?:cli|client|config|desktop|dev|edge|engine|lua|model|phone|plugin|server|state|store|terminal|voice|web|wire|words)|plugins\/claude-talk)\/.*\.blood$/.test(
       file,
     )
   )
@@ -272,7 +273,7 @@ function findingsIn(files: readonly string[], depth: Depth, limit?: number): Fin
       voiceWorkspace();
       continue;
     }
-    if (place.under === STORE) sqlite();
+    sources(SOURCES.filter(({ to }) => to === place.under));
     const fetched = sh([compilerPath(), "pkg", "fetch"], { cwd: place.cwd });
     if (fetched.code !== 0) throw new Failure(`blood pkg fetch: ${fetched.stderr}`);
   }
