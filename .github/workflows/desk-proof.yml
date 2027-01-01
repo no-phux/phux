@@ -42,7 +42,7 @@ jobs:
         part: [install, scripts]
     # Side branches share two of the five Macs, so that main never waits for a queue of theirs.
     concurrency:
-      group: ${{ github.ref == 'refs/heads/main' && format('desk-proof-{0}-{1}', inputs.turn || github.run_id, matrix.part) || (matrix.part == 'install' && 'mac-side-1' || 'mac-side-2') }}
+      group: ${{ github.ref == 'refs/heads/main' && format('desk-proof-{0}-{1}', inputs.turn || github.run_id, matrix.part) || ((github.sha < '8') == (matrix.part == 'install') && 'mac-side-1' || 'mac-side-2') }}
       queue: ${{ github.ref == 'refs/heads/main' && 'single' || 'max' }}
     runs-on: macos-26
     timeout-minutes: 15
