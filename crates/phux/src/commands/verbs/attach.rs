@@ -99,6 +99,13 @@ impl Server {
         let place = match thing {
             Thing::Session(_) => None,
             Thing::Tab(key) => view.tabs().position(|tab| tab.key == key).map(Place::Tab),
+            // The client knows such a tile by its number there, and only once it has the link.
+            Thing::Block(key) if view.block(key).is_some_and(|block| block.borrowed) => {
+                let why =
+                    format!("{target} runs on another computer, and an attach can't begin there");
+                let how = format!("`phux attach {}` shows it", view.session().name);
+                return Err(Refusal::new(codes::USAGE_ERROR, why, how, EXIT_USAGE));
+            }
             Thing::Block(key) => view.block(key).map(|block| Place::Block(block.alias.0)),
         };
         if let Some(place) = place {
