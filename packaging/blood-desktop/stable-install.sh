@@ -6,6 +6,8 @@
 #
 # With PHUX, a program, DIST holds the app of a commit instead. Both are then packed here as a release would have
 # them. Not on a Mac, where the app would lose Apple's signature. Needs jq, minisign and perl.
+#
+# UNSIGNED=true is for a try without Apple's certificate: then the installer does not ask for it.
 set -euo pipefail
 [ "$#" -eq 1 ] || [ "$#" -eq 2 ] || { sed -n '5p' "$0" >&2; exit 2; }
 root="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -27,7 +29,7 @@ if [ "$#" -eq 2 ]; then
   version="$(sed -n 's/^version = "\(.*\)"$/\1/p' "$root/Cargo.toml" | head -1)"
   mkdir "$work/app" "$work/cli"
   tar -xzf "$(find "$dist" -name "phux-desktop-*-$target.tar.gz")" -C "$work/app" --strip-components 1
-  echo "v$version" >"$work/app/$app/$build"
+  bash "$root/packaging/blood-desktop/bundle.sh" name "v$version" "$work/app/$app/$build"
   bash "$root/packaging/blood-desktop/bundle.sh" pack "$work/app/$app" "v$version" "$target" "$SERVED" >/dev/null
   cp "$2" "$work/cli/phux"
   bash "$root/packaging/pack-release.sh" --id "v$version" --target "$target" --bin-dir "$work/cli" --out-dir "$SERVED" >/dev/null
@@ -68,6 +70,11 @@ source "$root/install/lib/test-install-host-cli.sh"
 installer_without_host_cli "$work/own.sh"
 KEY="$(tail -n 1 "$work/key.pub")" perl -pe "s/^RELEASE_KEYS='.*'\$/RELEASE_KEYS='\$ENV{KEY}'/" "$work/own.sh" >"$work/install.sh"
 grep -qF "$(tail -n 1 "$work/key.pub")" "$work/install.sh" || fail "the installer takes no key of ours"
+
+if [ "${UNSIGNED:-false}" = true ]; then
+  grep -v -- '--check-notarization' "$work/install.sh" >"$work/unsigned.sh"
+  mv "$work/unsigned.sh" "$work/install.sh"
+fi
 
 # Nothing of a phux that is here already.
 for name in $(env | sed -nE 's/^((PHUX|XDG)_[A-Z0-9_]*)=.*/\1/p'); do unset "$name"; done

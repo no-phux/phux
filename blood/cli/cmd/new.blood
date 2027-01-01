@@ -68,8 +68,10 @@ pub fn run(c: New, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refus
         if !out.asks || !out.screen { fail phux.no_terminal() }
         fail phux.not_here("showing a session")
     }
-    phux.name.check(name)?
+    let is_named = c.name is .Some(_) || c.session is .Some(_)
+    if is_named { phux.name.check(name)? }
     let l = phux.link.at(mut out, c.remote, true)?
+    if !is_named { name = phux.cfg.first_session([row.session.name.clone() for row in l.host()?.sessions]).0 }
     let is_far = c.remote.remote is .Some(_)
     let cwd: Option<str> = if c.cwd is .None && is_far { .None } else { .Some((c.cwd ?? (std.sys.cwd() ?? "")).clone()) }
     let attrs = wire.Attrs {}
@@ -87,8 +89,12 @@ pub fn run(c: New, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refus
     match try l.change_as(own, op, options) {
         .Ok(applied) => { out.answer(l.opened(applied)?); 0 },
         .Err(no) => {
-            if no.cause == "name_taken" { fail phux.refused("session_exists", "session '${name}' already exists", "attach it with `phux attach ${name}`, or pick another name", 1) }
+            if no.cause == "name_taken" { fail taken(name) }
             fail no
         },
     }
+}
+
+pub fn taken(name: str) -> phux.Refusal {
+    phux.refused("session_exists", "session '${name}' already exists", "attach it with `phux attach ${name}`, or pick another name", 1)
 }

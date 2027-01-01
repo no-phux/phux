@@ -28,7 +28,6 @@ fn two_free() -> Result<(SocketAddr, SocketAddr), Box<dyn Error>> {
 /// Its 2.0 server, with the port `own`.
 fn serves(hub: &Computer, own: &str) -> std::io::Result<Child> {
     hub.command(&["server", "--session", "work", "--quic", own])
-        .env("PHUX_NO_AUTO_LISTEN", "1")
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
@@ -119,7 +118,7 @@ fn a_joined_computer_comes_back_to_a_hub_that_restarts_beside_1x() -> Result<(),
     };
     let before = until("the port of 1.x", old_is);
 
-    let open = format!("quic {beside} for {own} while phux 1.x has that port");
+    let open = format!("quic {beside} for {own} while that port is kept for phux 1.x");
     let is_open = || {
         let said = hub.phux(&["status"]).ok()?;
         said.out.contains(&open).then_some(())
@@ -201,7 +200,7 @@ fn a_computer_that_joined_on_the_port_of_1x_finds_the_hub_beside_it() -> Result<
             .then_some(())
     });
     let mut server = serves(&hub, &own)?;
-    let open = format!("quic {beside} for {own} while phux 1.x has that port");
+    let open = format!("quic {beside} for {own} while that port is kept for phux 1.x");
     until("the port beside it", || {
         let said = hub.phux(&["status"]).ok()?;
         said.out.contains(&open).then_some(())

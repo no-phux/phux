@@ -1,0 +1,39 @@
+namespace phux.worktree
+
+test "git's list names each worktree once, and the first is the main one" {
+    let all = phux.repo.listed("worktree /r\0HEAD abc\0branch refs/heads/main\0\0worktree /r-x\0HEAD def\0detached\0locked because\0\0")
+    assert all.len() == 2
+    assert all[0].is_main && all[0].branch == .Some("main") && !all[0].locked
+    assert !all[1].is_main && all[1].detached && all[1].locked && all[1].branch is .None && all[1].head == .Some("def")
+}
+
+test "the name of a session is no other kind of target" {
+    for (path, name) in [("/a/repo-feat-x", "repo-feat-x"), ("/a/@@w  b", "w-b"), ("/a/x:y", "x-y"), ("/a/--", "worktree"), ("/a/a--b_c.d", "a-b_c.d"), ("/", "worktree"), ("/a/.é.", "worktree")] {
+        assert phux.repo.session_name(path) == name
+    }
+}
+
+test "what a removal would lose is counted" {
+    assert Left.read("").text() is .None
+    assert Left.read("?? a\0?? b\0").text() == .Some("2 untracked file(s)")
+    assert Left.read(" M a\0?? b\0").text() == .Some("1 modified and 1 untracked file(s)")
+    assert Left.read("R  new\0?? old\0").text() == .Some("1 modified file(s)")
+    assert Left.read("!! .env\0!! b c\0").text() == .Some("what git ignores and nothing makes again: '.env', 'b c'")
+    assert Left.read(" M a\0!! 1\0!! 2\0!! 3\0!! 4\0!! 5\0").text() == .Some("1 modified file(s), and what git ignores and nothing makes again: '1', '2', '3' and 2 more")
+}
+
+test "what a build makes again is no loss, and a file of settings is one" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let top = dir.path()
+        for folder in ["target", "a/node_modules", "dist", "mine"] { std.sys.Fs.make_dir_all("${top}/${folder}")? }
+        std.sys.Fs.write("${top}/target/CACHEDIR.TAG", std.bytes.of_str("${CACHE}\n# made by cargo\n"))?
+        assert is_made_again(top, "dist/")
+        std.sys.Fs.write("${top}/dist/x", std.bytes.of_str(""))?
+        std.sys.Fs.write("${top}/.env", std.bytes.of_str("KEY=1"))?
+        std.sys.Fs.write("${top}/mine/CACHEDIR.TAG", std.bytes.of_str("something else"))?
+        for name in ["target/", "a/node_modules/"] { assert is_made_again(top, name) }
+        for name in ["dist/", "mine/", ".env", "a/"] { assert !is_made_again(top, name) }
+    }
+}

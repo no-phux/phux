@@ -89,33 +89,10 @@ priv fn at_in(word: str, words: [str]) -> u64 {
 priv fn running(mut out: phux.Out) -> Vec<Alive> needs { phux.Io } fails { phux.Refusal } {
     let l = phux.link.here(mut out, false)?
     let found: Vec<Alive> = []
-    for s in l.host()?.sessions {
-        let here = l.session(s.session.key)?
-        for b in here.blocks { if !is_conversation(b) { if alive_in(here, b, l.address(b.block.alias).text()) is .Some(a) { found.push(a) } } }
+    for o in phux.agents.all(mut l)? {
+        if !o.is_agent { continue }
+        let r = o.record
+        found.push(Alive { terminal: o.at.text(), name: r.name.clone(), kind: r.kind.clone(), state: r.state.clone(), attention: r.attends(), asked: o.asks })
     }
     found
 }
-
-/// An agent's conversation is a block too, bound to the one that the agent runs in.
-priv fn is_conversation(b: wire.BlockView) -> bool { b.block.made_by.creator.text() == "phux.agent" && b.block.made_by.flavor.text() == "session" }
-
-priv fn alive_in(s: wire.SessionView, b: wire.BlockView, at: str) -> Option<Alive> {
-    let kind = phux.values.text(detail(b), "agent")
-    let said = word_of(if b.status is .Some(st) && st.activity is .Known(a) { a } else { wire.Activity.Unknown })
-    if said is .None {
-        let its = [x.clone() for x in s.blocks if is_conversation(x) && x.block.bound_to == .Some(b.block.key)]
-        if its.len() == 1 { said = word_in(phux.values.text(detail(its[0]), "activity") ?? "") }
-    }
-    if !b.block.facts.converses && said is .None && kind is .None { return .None }
-    let asked = !b.asks.is_empty()
-    let state = said ?? (if asked { "blocked" } else { "unknown" })
-    let attention = match state { "blocked" => "high", "working" => "normal", "idle" => "none", _ => "low" }
-    .Some(Alive { terminal: at.clone(), name: (b.block.name ?? (kind ?? "unknown")).clone(), kind, state, attention, asked })
-}
-
-priv fn detail(b: wire.BlockView) -> std.json.Value {
-    if b.status is .Some(st) && st.detail is .Some(raw) { std.json.Value.parse(raw.text()) ?? .Null } else { .Null }
-}
-
-priv fn word_of(a: wire.Activity) -> Option<str> { match a { .Idle => .Some("idle"), .Working => .Some("working"), .NeedsYou => .Some("blocked"), .Done => .Some("done"), .Unknown => .None } }
-priv fn word_in(text: str) -> Option<str> { match text { "idle" | "working" | "done" => .Some(text.clone()), "needs_you" => .Some("blocked"), _ => .None } }

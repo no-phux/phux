@@ -103,7 +103,7 @@ priv fn Writer.note(w: Writer, d: config.Document, text: str, before: LockFile, 
     }))?
 }
 
-pub fn recover(plugins: str, version: str) needs { std.sys.Fs, std.sys.Clock } fails { config.Trouble } {
+pub fn recover(plugins: str, version: str) needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock } fails { config.Trouble } {
     let path = std.path.join(plugins, JOURNAL)
     let text = text_or_empty(path)?
     if text.is_empty() { return }
@@ -118,7 +118,7 @@ pub fn recover(plugins: str, version: str) needs { std.sys.Fs, std.sys.Clock } f
         settle(plugins, dir, p.content_digest ?? "")?
         if load(dir, version)?.id != p.id { fail trouble("publication journal revision identity mismatch") }
     }
-    let d = config.Document.open(j.config, false)?
+    let d = config.Document.open(j.config, .ProductionState, false)?
     if d.text != j.config_before && d.text != j.config_after {
         d.close()
         fail trouble("config changed during interrupted plugin publication; preserve ${path} and reconcile it before retrying")

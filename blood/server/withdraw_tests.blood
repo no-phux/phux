@@ -114,3 +114,20 @@ test "a grant on a block goes with it" {
         assert missed && s.h.views.of_client(guest).len() == 1
     }
 }
+
+test "what was opened with a yes ends with it" {
+    provide { std.sys.Host } {
+        let s = site()?
+        s.puts(s.ours)
+        let guest = s.guest(["inventory@session:${s.ours.text()}"])
+        let i = s.h.at(guest) ?? { fail Misread { why: "no guest" } }
+        s.h.clients[i].viewer.rights = state.Rights { clauses: .Some([everywhere([.Inventory], [.Observe, .Input])]) }
+        assert s.opens(guest).n == 0
+        let own = s.h.lift(i)
+        assert s.opens(guest).n == 1
+        s.takes(guest, .None)
+        assert s.is_held()
+        s.h.lay_down(guest, own)
+        assert s.h.views.of_client(guest).is_empty() && !s.is_held()
+    }
+}

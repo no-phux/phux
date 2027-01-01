@@ -5,13 +5,13 @@ priv fn run_of_before(state: wire.RunState) -> wire.Run {
     wire.Run { id: wire.RunId { n: 1 }, server: wire.InstanceId { hi: 1, lo: 1 }, generation: wire.CreatorGeneration { n: 1 }, state, started: wire.Stamp { n: 1 }, ended: if state == .Ended { Option.Some(wire.Stamp { n: 2 }) } else { .None }, outcome: if state == .Ended { Option.Some(.Known(.Unobserved)) } else { .None } }
 }
 
-priv fn row_of(h: Host, key: wire.BlockKey) -> wire.Block fails { wire.Fault } {
+priv fn row_away(h: Host, key: wire.BlockKey) -> wire.Block fails { wire.Fault } {
     let row = h.m.blocks.get_cloned(key) ?? { fail .Damaged { what: "the test", why: "no block" } }
     wire.Block { detached: .Some(wire.Detached { why: .Known(.NotPlaced), since: wire.Stamp { n: 1 } }), ..row }
 }
 
 priv fn of_before(h: Host, like: wire.BlockKey, n: u32, flavor: str, state: wire.RunState) -> wire.Block fails { wire.Fault } {
-    let row = row_of(h, like)?
+    let row = row_away(h, like)?
     let made_by = wire.FlavorRef { creator: wire.CreatorName.new(ONCE)?, flavor: wire.FlavorName.new(flavor)? }
     wire.Block { key: wire.BlockKey { hi: 2, lo: n.to_u64() }, alias: wire.Alias { n }, made_by, run: .Some(run_of_before(state)), ..row }
 }
@@ -22,7 +22,7 @@ test "a block on record gets the name of its maker of today, in the store too, a
         let now = wire.Stamp { n: 50 }
         let rows = h.m.rows()
         rows.blocks = [
-            row_of(h, at.block)?,
+            row_away(h, at.block)?,
             of_before(h, at.block, 2, "document", .Ended)?, of_before(h, at.block, 3, "document", .Running)?, of_before(h, at.block, 4, "page", .Running)?,
         ]
         rows.next_alias = wire.Alias { n: 5 }

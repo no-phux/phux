@@ -76,6 +76,12 @@ jobs:
           cache-bin: "false"
           save-if: ${{ github.ref == 'refs/heads/main' }}
           cache-on-failure: "false"
+      # For the JVM test. Its script fetches the jar when it is not here, and checks it either way.
+      - id: android-json
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/android-json.jar
+          key: android-json-dfb7bae2f404cfe0b72b4d23944698cb716b7665171812a0a4d0f5926c0fac79
       - name: Build the Android kit
         working-directory: clients/rune
         run: |
@@ -83,9 +89,14 @@ jobs:
           test -s "$RUNNER_TEMP/android-kit/jniLibs/arm64-v8a/libphux_rune_android.so"
           test -s "$RUNNER_TEMP/android-kit/jniLibs/arm64-v8a/libphux_workspace.so"
           test -s "$RUNNER_TEMP/android-kit/java/org/bloodlang/ui/BloodView.java"
-          bash android/tests/computers.sh
+          ANDROID_JSON_JAR="$RUNNER_TEMP/android-json.jar" bash android/tests/computers.sh
           test -s "$RUNNER_TEMP/android-kit/java/dev/phux/phone/PhoneActivity.java"
           test -s "$RUNNER_TEMP/android-kit/assets/phone/paired.js"
+      - if: github.ref == 'refs/heads/main' && steps.android-json.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/android-json.jar
+          key: ${{ steps.android-json.outputs.cache-primary-key }}
       - name: Clippy for the device ABI
         working-directory: clients/rune
         run: |

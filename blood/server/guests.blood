@@ -134,10 +134,9 @@ pub fn Guest.rights(g: Guest, m: state.Model) -> state.Rights {
     r
 }
 
-/// What it may do at most on `computer`, in the words that the server there reads. None for the owner. It fails where
-/// nothing of its record reaches that one.
-pub fn Guest.within(g: Guest, m: state.Model, computer: str) -> Option<Vec<str>> fails { Misread } {
-    if g.rights(m).is_owners { return .None }
+/// What it may do at most on `computer`, in the words that the server there reads. It is never the owner there. It fails
+/// where nothing of its record reaches that one.
+pub fn Guest.within(g: Guest, computer: str) -> Vec<str> fails { Misread } {
     let out: Vec<str> = []
     for one in g.words {
         let at = one.find("@") ?? { continue }
@@ -147,7 +146,7 @@ pub fn Guest.within(g: Guest, m: state.Model, computer: str) -> Option<Vec<str>>
     }
     // Who only looks, or at one thing, was let in to this computer alone.
     if out.is_empty() || g.looks || g.shows is .Some(_) { fail Misread { why: "no computer called '$computer' is linked here" } }
-    .Some(out)
+    out
 }
 
 pub fn Guest.caller(g: Guest) -> state.Caller {
@@ -174,8 +173,8 @@ pub fn Host.may_not_stay(h: Host, g: Guest) -> Option<wire.DetachReason> {
 
 /// What everybody may do who is not the owner, here or paired. None while that can't be read.
 pub fn Host.who_else(h: Host) -> Option<Vec<state.Rights>> {
-    let .Some(paired) = h.paired else { return .None }
-    let all: Vec<state.Rights> = [one.rights(h.m) for one in paired]
+    let .Some(everybody) = h.everybody() else { return .None }
+    let all: Vec<state.Rights> = [one.rights(h.m) for one in everybody.paired]
     for one in h.clients { if !one.viewer.sees_all() { all.push(one.viewer.rights.clone()) } }
     .Some(all)
 }

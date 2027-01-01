@@ -3,7 +3,7 @@ namespace config
 
 /// `[defaults]` table. See `docs/reference/config.md` for shipped values.
 @derive(Setting)
-pub struct DefaultsCfg {
+pub struct DefaultsConfig {
     /// Shell for new panes. `None` resolves the passwd login shell, then
     /// `$SHELL`, then `/bin/sh`, once at server start; a wire `command`
     /// always wins.

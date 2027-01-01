@@ -15,9 +15,24 @@ pub linear struct Document {
     priv lock: std.os.Fd,
 }
 
+/// Whether a phux that was just built may write a file.
+@derive(Copy, Eq, Show)
+pub enum Guard {
+    /// Not that of the phux in use: the computers, the plugins and the distro say what that one connects to and which
+    /// code it runs.
+    ProductionState,
+    /// Plain settings. Every profile has the same file of them, so this one may write it too.
+    SharedSettings,
+}
+
+priv fn Guard.check(g: Guard, path: str) needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { Trouble } {
+    if g is .ProductionState && place.guard.forbidden(path) is .Some(why) { fail refused(why) }
+}
+
 /// Opens the file at `path`. What decides which code runs is not written through a link: then `follow` is false.
-pub fn Document.open(path: str, follow: bool = true) -> Document
-    needs { std.sys.Fs, std.sys.Clock } fails { Trouble } {
+pub fn Document.open(path: str, guard: Guard, follow: bool = true) -> Document
+    needs { std.sys.Fs, std.sys.Clock, std.sys.Env, std.sys.Process } fails { Trouble } {
+    guard.check(path)?
     let is_link = is_link(path)?
     if is_link && !follow { fail refused("${path} must not be a symlink") }
     let base = folder(path)
@@ -25,6 +40,7 @@ pub fn Document.open(path: str, follow: bool = true) -> Document
     let real = try { if is_link { std.sys.Fs.resolve(path)? } else { beside_real(base, path)? } } catch {
         error => fail refused("could not resolve ${path}: ${io_reason(error)}"),
     }
+    guard.check(real)?
     let lock = locked("${real}.registry.lock")?
     errdefer std.sys.Fs.close_quiet(move lock)
     let text = read_or_empty(real)?
@@ -47,8 +63,8 @@ pub fn Document.close(move d: Document) needs { std.sys.Fs } {
 
 /// Sets or takes away one key of the file at `path`. `themes` are those of the plugins, which `theme.name` may name.
 pub fn write_edit(path: str, key: str, edit: Edit, themes: Vec<PluginTheme> = []) -> Edited
-    needs { std.sys.Fs, std.sys.Env, std.sys.Clock } fails { Trouble } {
-    let d = Document.open(path) catch { error => fail unwritten(path, error) }
+    needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process } fails { Trouble } {
+    let d = Document.open(path, .SharedSettings) catch { error => fail unwritten(path, error) }
     let done = edited(d.text, path, key, edit, themes) catch {
         error => {
             d.close()
@@ -61,8 +77,8 @@ pub fn write_edit(path: str, key: str, edit: Edit, themes: Vec<PluginTheme> = []
 
 /// The same for several keys: all of them land, or none.
 pub fn write_edits(path: str, edits: Vec<(str, Edit)>, themes: Vec<PluginTheme> = [])
-    needs { std.sys.Fs, std.sys.Env, std.sys.Clock } fails { Trouble } {
-    let d = Document.open(path) catch { error => fail unwritten(path, error) }
+    needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process } fails { Trouble } {
+    let d = Document.open(path, .SharedSettings) catch { error => fail unwritten(path, error) }
     let text = edited_all(d.text, path, edits, themes) catch {
         error => {
             d.close()

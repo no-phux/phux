@@ -4,7 +4,7 @@ namespace config
 /// `[keybindings]` table: prefix key, prefix-table, global table, and key
 /// modes.
 @derive(Setting)
-pub struct KeybindingsCfg {
+pub struct KeybindingsConfig {
     /// Prefix chord (default `C-a`; some emulators swallow `C-Space`).
     @config.Setting(summary: "Prefix chord captured before everything else", detail: "After the prefix, the next keystroke is matched against the prefix-table. Chord syntax: modifier letters C, M, A, S joined to the key by a dash, e.g. C-a or M-Space. C-a is the default because some emulators swallow C-Space before it reaches the client.", applies: "LiveReload", kind: "chord")
     pub prefix: str = "C-a",

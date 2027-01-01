@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { repoPath } from "../lib/repo.ts";
-import { readJudges, verdict } from "./judge.ts";
+import { cliVerdict, readCliList, readJudges, verdict } from "./judge.ts";
 
 test("a listed test that fails or did not run is an error", () => {
   const all = new Map([
@@ -27,15 +28,48 @@ test("what passes and is not listed is named, unless it needs no server", () => 
   expect(lines.join("\n")).toContain("2 of 3 passed, and 1 more");
 });
 
-test("the list has tests that exist, each once and in order", () => {
-  const judges = readJudges();
-  expect(judges).toEqual([...new Set(judges)].toSorted());
-  for (const name of judges) {
+/** Each is a function of the file that its name says. */
+/** A file of tests, with those that it includes. */
+function withIncluded(path: string): string {
+  const text = readFileSync(repoPath(path), "utf8");
+  const more = [...text.matchAll(/^include!\("([^"]+)"\);/gm)];
+  return [text, ...more.map(([, name = ""]) => withIncluded(join(dirname(path), name)))].join("\n");
+}
+
+function exist(tests: readonly string[]): void {
+  for (const name of tests) {
     const parts = name.split("::");
     const base = `crates/phux/tests/${parts.slice(0, -1).join("/")}`;
     const at = [`${base}.rs`, `${base}/main.rs`].find((path) => Bun.file(repoPath(path)).size > 0);
-    expect(readFileSync(repoPath(at ?? `${base}.rs`), "utf8")).toContain(
-      `fn ${parts.at(-1) ?? ""}(`,
-    );
+    expect(withIncluded(at ?? `${base}.rs`)).toContain(`fn ${parts.at(-1) ?? ""}(`);
   }
+}
+
+test("the list has tests that exist, each once and in order", () => {
+  const judges = readJudges();
+  expect(judges).toEqual([...new Set(judges)].toSorted());
+  exist(judges);
+});
+
+test("with another command line every test has to pass but those named", () => {
+  const all = new Map([
+    ["a::x", true],
+    ["a::late", false],
+    ["a::fixed", true],
+  ]);
+  const named = new Map([["a::late", "attach"]]);
+  expect(cliVerdict(named, all)).toEqual({ lines: ["2 of 3 passed"], code: 0 });
+  expect(cliVerdict(new Map(), all).code).toBe(1);
+  const fixed = cliVerdict(new Map([...named, ["a::fixed", "x"]]), all);
+  expect(fixed.code).toBe(0);
+  expect(fixed.lines).toContain("  a::fixed");
+  const lacks = new Map([...named.keys()].map((test) => [test, "here: needs a screen"]));
+  expect(cliVerdict(lacks, all).lines[1]).toStartWith("1 that did not pass lack");
+});
+
+test("what the command line in Blood does not pass has a cause and exists", () => {
+  const { fails } = readCliList();
+  expect([...fails.keys()]).toEqual([...fails.keys()].toSorted());
+  expect([...fails.values()].filter((cause) => cause === "")).toEqual([]);
+  exist([...fails.keys()]);
 });

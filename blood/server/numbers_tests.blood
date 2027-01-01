@@ -39,7 +39,7 @@ test "no number in what the server before left ends this one" {
             let made: Option<(Host, wire.BlockRef)> = try host_with_block()
             let .Some((next, _)) = made else { return }
             next.knows_again(memory)
-            if next.sizes.wanted(at.block) is .Some(size) { assert size.width >= 1 && size.width <= 10_000 }
+            if next.sizes.wanted(at.block) is .Some(size) { assert size.size.width >= 1 && size.size.width <= 10_000 }
             let _ = next.until()
             tried += 1
         })

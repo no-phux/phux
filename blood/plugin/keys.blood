@@ -5,7 +5,7 @@ pub const RUNS_ACTION: str = "plugin-action"
 
 /// Adds the keys that the actions of plugins ask for. What a person bound, or took away, stays; between two plugins the
 /// first wins.
-pub fn add_keys(mut k: config.KeybindingsCfg, unbound: config.Unbound, all: Vec<Manifest>) {
+pub fn add_keys(mut k: config.KeybindingsConfig, unbound: config.Unbound, all: Vec<Manifest>) {
     for m in all {
         if !allowed_here(m.platforms) { continue }
         for a in m.actions {

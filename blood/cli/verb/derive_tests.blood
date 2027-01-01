@@ -54,8 +54,21 @@ priv struct Run {
 @phux.Family(name: "tag")
 priv enum Tags { Add(Add), Ls(Ls) }
 
+/// Be there
+@derive(phux.Verb, Copy)
+@phux.Verb(name: "serve")
+priv struct Serve {
+    /// At once.
+    @phux.Verb(flag: "--now")
+    pub now: bool,
+}
+
 @derive(phux.Family)
-priv enum All { Ls(Ls), @phux.Family(with: true) Tags(Tags), Run(Run) }
+@phux.Family(name: "serve")
+priv enum Serves { @phux.Family(itself: true) Serve(Serve), Add(Add) }
+
+@derive(phux.Family)
+priv enum All { Ls(Ls), @phux.Family(with: true) Tags(Tags), @phux.Family(with: true) Serves(Serves), Run(Run) }
 
 priv fn root() -> phux.Node {
     let spec = phux.Spec { said: phux.Said { name: "phux" } }
@@ -79,9 +92,16 @@ priv fn stop_of(words: [str]) -> str {
             .Both(a, b) => "both ${a.shown()} ${b.shown()}",
             .NoSubcommand => "subcommand",
             .NoChoice { typed, .. } => "choice ${typed}",
+            .NotAsked { take, typed } => "no value ${take.shown()} ${typed}",
             .Bad { typed, why, .. } => "bad ${typed} ${why}",
         },
     }
+}
+
+test "an option without a value refuses one, for its `no` would count as yes" {
+    assert stop_of(["ls", "--all=no"]) == "no value --all no" && stop_of(["ls", "--all="]) == "no value --all "
+    // As 1.x took it, which scripts count on.
+    assert read_of(["ls", "--json=false"]).stop is .None
 }
 
 priv fn made(words: [str]) -> All {
@@ -112,6 +132,14 @@ test "what was typed becomes the command" {
     assert c.target == "@7" && c.tags == ["a", "b"]
     let .Run(r) = made(["run", "--timeout=5s", "@7", "ls", "--json"]) else { assert false; return }
     assert r.command == ["ls", "--json"] && r.timeout == .Some("5s")
+}
+
+test "a command with others below it may run alone" {
+    let .Serves(.Serve(s)) = made(["serve", "--now"]) else { assert false; return }
+    assert s.now
+    let .Serves(.Add(a)) = made(["serve", "add", "@7", "x"]) else { assert false; return }
+    assert a.target == "@7"
+    assert root().usage([2]) == "phux serve [--now] [SUBCOMMAND]"
 }
 
 test "a shared option stands anywhere, and goes to who declared it" {

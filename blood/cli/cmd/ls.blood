@@ -15,7 +15,7 @@ namespace phux.ls
     after: "See also: `phux status` reports on the server itself.")
 pub struct Ls {
     /// List this session's panes.
-    @phux.Verb(conflicts: "--all")
+    @phux.Verb(names: true, conflicts: "--all")
     pub session: Option<str>,
     /// Show keys, lifetimes, tabs, and runs; never collapse.
     @phux.Verb(flag: "-l, --detail")
@@ -71,7 +71,7 @@ pub struct SessionRow {
 
 pub fn run(c: Ls, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
     if c.process {
-        fail phux.refused("unsupported_server", "`--process` does not work on a phux 2.0 server", "`phux ls --json` has the program of each block without it", 2)
+        fail phux.no_longer("--process", "`phux ls --json` has the program of each block without it")
     }
     let l = phux.link.at(mut out, c.remote, false)?
     let host = l.host()?
@@ -90,6 +90,7 @@ pub fn run(c: Ls, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusa
     let keys = if c.detail { short_keys(sessions, blocks, computers) } else { [] }
     if c.session is .None { out.table(sessions_table(sessions, computers, c.detail, keys)) }
     if !blocks.is_empty() { out.table(blocks_table(blocks, c.detail, keys)) }
+    phux.old.say(l.socket, mut out)
     0
 }
 
@@ -162,19 +163,11 @@ priv fn short_keys(sessions: Vec<SessionRow>, blocks: Vec<phux.link.BlockRow>, c
     keys
 }
 
-priv const SHORTEST: u64 = 6
-
-priv fn short(key: str, among: Vec<str>) -> str {
-    let n = SHORTEST
-    while n < key.len() && among.any({ k => k != key && k.starts_with(key[..n]) }) { n += 1 }
-    "^${key[..std.num.min(n, key.len())]}"
-}
-
 priv fn some(n: u64) -> str { if n == 0 { "" } else { "${n}" } }
 
 priv fn cells(s: SessionRow, name: str, detail: bool, keys: Vec<str>) -> Vec<str> {
     let c: Vec<str> = [name.clone(), "${s.windows}", "${s.members}", some(s.attached_clients), some(s.needs_you.to_u64())]
-    if detail { c.append_cloned([short(s.key, keys), s.lifetime.clone()]) }
+    if detail { c.append_cloned([phux.link.short_key(s.key, keys), s.lifetime.clone()]) }
     c
 }
 
@@ -202,7 +195,7 @@ priv fn blocks_table(blocks: Vec<phux.link.BlockRow>, detail: bool, keys: Vec<st
             (b.at ?? "").clone(), state(b), if b.program is .Some(p) { phux.name_cell(p) } else { "" },
             phux.name_cell(if only_its_kind { "" } else { b.title }), if b.directory is .Some(d) { phux.home_relative(d) } else { "" },
         ]
-        if detail { c.append_cloned([short(b.id, keys), if b.place is .Some(.Tab { tab, .. }) { short(tab, keys) } else { "" }]) }
+        if detail { c.append_cloned([phux.link.short_key(b.id, keys), if b.place is .Some(.Tab { tab, .. }) { phux.link.short_key(tab, keys) } else { "" }]) }
         t.row(c)
     }
     t

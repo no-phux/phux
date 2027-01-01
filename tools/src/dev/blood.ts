@@ -11,6 +11,7 @@ import {
 } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { Failure } from "../lib/command.ts";
+import { download } from "../lib/download.ts";
 import { status } from "../lib/output.ts";
 import { ROOT } from "../lib/repo.ts";
 import { list, str, table } from "../lib/value.ts";
@@ -242,7 +243,8 @@ export function compiler(directory: string, pin = readBloodPin(), patience = PAT
     const source = join(stage, "source");
     mkdirSync(source);
     step(["git", "init", "-q"], source);
-    step(["git", "fetch", "-q", "--depth", "1", `https://github.com/${REPO}`, pin.commit], source);
+    const url = `https://github.com/${REPO}`;
+    download(["git", "fetch", "-q", "--depth", "1", url, pin.commit], { cwd: source });
     step(["git", "checkout", "-q", "--detach", "FETCH_HEAD"], source);
     checkBloodNotice(source);
     const workspace = join(stage, "workspace");

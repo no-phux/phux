@@ -68,7 +68,7 @@ pub fn run(c: Tag, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refus
         .Rm(one) => Ask { action: "rm", target: one.target.clone(), add: [], remove: names(one.tags)? },
     }
     let (l, target) = phux.link.of(mut out, ask.target)?
-    let found = meant(mut l, target)?
+    let found = l.meant(target)?
     if !ask.add.is_empty() || !ask.remove.is_empty() {
         for one in found { let _ = l.change(.BlockTag(wire.OpBlockTag { block: one.block.block, add: ask.add.clone(), remove: ask.remove.clone() }), [])? }
     }
@@ -78,22 +78,6 @@ pub fn run(c: Tag, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refus
     for r in rows { t.row([r.terminal.clone(), std.text.join(r.tags, " ")]) }
     out.table(t)
     0
-}
-
-/// The blocks that a target stands for: all in a session or a tab, every one with a tag, or the one that is named.
-priv fn meant(mut l: phux.link.Link, target: str) -> Vec<phux.link.Found> needs { phux.Io } fails { phux.Refusal } {
-    if phux.link.read(target)? is .Tag(_) { return l.blocks(target)? }
-    let held = l.thing(target)?
-    let all = match held.thing {
-        .Session(_) => [b.clone() for b in held.view.blocks],
-        .Tab(tab) => {
-            let of = phux.link.blocks_of(held.view, tab)
-            [b.clone() for b in held.view.blocks if of.contains(b.block.key)]
-        },
-        .Block(_) => return [l.block(target)?],
-    }
-    if all.is_empty() { fail phux.refused("no_such_target", "there is nothing in `${target}`", "", 1) }
-    [l.found(held.view, b) for b in all]
 }
 
 priv fn read_back(mut l: phux.link.Link, found: Vec<phux.link.Found>) -> Vec<Row> needs { phux.Io } fails { phux.Refusal } {

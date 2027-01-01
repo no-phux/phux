@@ -11,7 +11,7 @@ use super::lifelike::desk;
 use super::world::{World, running, terminal};
 use super::*;
 use crate::migrate::preview::take::{take, take_with};
-use crate::migrate::preview::{Failure, Outcome, Places, Preview, Private, Server, UNCHECKED};
+use crate::migrate::preview::{Failure, Outcome, Places, Preview, Private, Server};
 use crate::runtime::connections::socket::SocketLock;
 
 const SOCKET: &str = "/tmp/preview test/phux.sock";
@@ -387,7 +387,9 @@ fn what_else_there_is_is_counted() -> Checked {
     assert_eq!(devices, "1 paired device");
     assert_eq!(scrollback, "saved scrollback of 1 pane, less than 1 MB");
     assert!(autosave.starts_with("the autosave file of "));
-    assert!(seen.rest.iter().all(|item| item.fate == UNCHECKED));
+    let fates = seen.rest.iter().map(|item| item.fate);
+    let stays = fates.map(|fate| fate.starts_with("stays where it is"));
+    assert_eq!(stays.collect::<Vec<_>>(), [false, false, true, true]);
     assert_eq!(seen.outcome, Outcome::Clear);
 
     // One that can't be read is something to look at, never left out.

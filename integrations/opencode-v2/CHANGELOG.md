@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.17.0](https://github.com/no-phux/phux/compare/opencode-plugin-v0.16.5...opencode-plugin-v0.17.0) (2027-01-01)
+
+
+### ⚠ BREAKING CHANGES
+
+* **plugins:** mail through `phux chat run` is gone.
+
+### Features
+
+* **plugins:** move agents, creators and plugins to 2.0 ([ec68809](https://github.com/no-phux/phux/commit/ec6880997ff04fad1350f3e723c9e9576e61efa8))
+
 ## [0.17.0-blood.1](https://github.com/no-phux/phux/compare/opencode-plugin-v0.16.5...opencode-plugin-v0.17.0-blood.1) (2026-12-31)
 
 For phux 2.0, under the npm tag `blood`. phux 1.x keeps 0.16.

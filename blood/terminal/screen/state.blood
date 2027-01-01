@@ -44,18 +44,27 @@ pub fn Screen.state(mut s: Screen, lines: u64, cells: bool) -> State {
 
 priv fn Screen.rows(mut s: Screen, from: u64, to: u64) -> Rows {
     let rows = Rows {}
-    let alternate = s.term.vt.is_alt_screen()
-    let end = s.size.cols.to_u64() - 1
     for row in from..to {
-        engine.open_rows(mut s.term, alternate, row - std.num.min(row, 1), row)
-        let all = engine.active_screen(s.term.vt)
-        let pen = engine.new_pen(engine.EMIT_PLAIN)
-        let span = engine.Span { from: vt.AbsPoint.new(row, 0), to: vt.AbsPoint.new(row, end), rectangle: false }
-        engine.put_row_of(mut pen, all, row, span, engine.Look { emit: engine.EMIT_PLAIN, unwrap: false, trim: false })
-        if all.row_meta(row).is_wrapped() { rows.wraps.push((row - from).to_u32()) }
-        rows.lines.push(std.text.trim_end(std.text.from_utf8_lossy(pen.out.view_of())))
+        let (text, goes_on) = s.row_text(row)
+        if goes_on { rows.wraps.push((row - from).to_u32()) }
+        rows.lines.push(std.text.trim_end(text))
     }
     rows
+}
+
+/// A row with the blanks at its end, and whether its line goes on in the next. `engine.close_rows` has to follow.
+pub fn Screen.row_text(mut s: Screen, row: u64) -> (str, bool) {
+    let goes_on = s.goes_on(row)
+    let all = engine.active_screen(s.term.vt)
+    let pen = engine.new_pen(engine.EMIT_PLAIN)
+    let span = engine.Span { from: vt.AbsPoint.new(row, 0), to: vt.AbsPoint.new(row, s.size.cols.to_u64() - 1), rectangle: false }
+    engine.put_row_of(mut pen, all, row, span, engine.Look { emit: engine.EMIT_PLAIN, unwrap: false, trim: false })
+    (std.text.from_utf8_lossy(pen.out.view_of()), goes_on)
+}
+
+pub fn Screen.goes_on(mut s: Screen, row: u64) -> bool {
+    engine.open_rows(mut s.term, s.term.vt.is_alt_screen(), row - std.num.min(row, 1), row)
+    engine.active_screen(s.term.vt).row_meta(row).is_wrapped()
 }
 
 priv fn Screen.looks(mut s: Screen, past: u64) -> Vec<CellLook> {

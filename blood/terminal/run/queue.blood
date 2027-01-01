@@ -40,6 +40,12 @@ pub fn Queue.put(mut q: Queue, move bytes: std.bytes.Bytes, ticket: Option<u64> 
     true
 }
 
+/// Whether something in it is only for one program.
+pub fn Queue.is_for_reader(q: Queue) -> bool {
+    for i in 0..q.waits.len() { if q.waits.get(i) is .Some(one) { if one.reader is .Some(_) { return true } } }
+    false
+}
+
 /// It waits no more.
 priv fn Queue.done(mut q: Queue, one: Waits, move verdict: Verdict, mut told: Vec<(u64, Verdict)>) {
     q.left += counts(one.bytes.len())

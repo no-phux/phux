@@ -11,6 +11,8 @@ pub enum Tell {
     /// They can't be read, and nothing changes.
     Unread(str),
     Heard(Heard),
+    /// Which of these programs this shell would run.
+    LookFor(str, Vec<str>),
     /// A creator is needed, or is no use as it is.
     Start(wire.CreatorName),
     End(wire.CreatorName),
@@ -34,6 +36,8 @@ pub enum Say {
     /// Everything has ended that had to. These go on.
     Rests(Vec<(wire.CreatorName, i32)>),
     Note(str),
+    /// The programs that were looked for and are there. None: the shell did not say.
+    Found(Option<Vec<str>>),
 }
 
 /// What a keeper knows of its server.
@@ -51,9 +55,10 @@ pub struct Around {
 
 /// So long what ends with the server has for it, when it ends and when another one waits to take over.
 priv const PAUSES_NS: u64 = 1_000_000_000
-priv const ROTATES_NS: u64 = 3_000_000_000
-/// While something writes a lot.
-priv const ROTATES_SOON_NS: u64 = 250_000_000
+/// How often the logs are looked at.
+priv const ROTATES_NS: u64 = 500_000_000
+/// At the least, while one fills its log between two looks.
+priv const ROTATES_SOON_NS: u64 = 20_000_000
 
 @derive(Copy, Eq)
 priv enum Mode { Goes, Pauses, Rests, Stops }
@@ -70,6 +75,7 @@ pub linear struct Keeper {
     hooks: Vec<HookRun> = [],
     heard: Vec<(Hook, Heard)> = [],
     creators: Vec<(wire.CreatorName, u64)> = [],
+    searches: Vec<Searching> = [],
     orphans: Orphans = Orphans {},
     has_orphans: bool = true,
     mode: Mode = .Goes,
@@ -77,6 +83,7 @@ pub linear struct Keeper {
     settles: Option<u64> = .Some(0),
     reports_at: u64 = 0,
     rotates_at: u64 = 0,
+    rotates_every: u64 = ROTATES_SOON_NS,
     says: Vec<Say> = [],
 }
 
@@ -97,7 +104,7 @@ pub fn bring_own(profile: str) needs { Keeps } fails { Refused } {
 pub fn Keeper.take_says(mut k: Keeper) -> Vec<Say> { std.mem.take(mut k.says) }
 pub fn Keeper.note(mut k: Keeper, text: str) { k.says.push(.Note(text.clone())) }
 /// Whether nothing is left of what ends with the server.
-pub fn Keeper.is_over(k: Keeper) -> bool { k.mode is .Stops && !k.is_ending() && k.hooks.is_empty() }
+pub fn Keeper.is_over(k: Keeper) -> bool { k.mode is .Stops && !k.is_ending() && k.hooks.is_empty() && k.searches.is_empty() }
 
 pub fn Keeper.told(mut k: Keeper, move what: Tell) needs { Keeps } {
     let now = std.sys.Clock.now()
@@ -106,6 +113,7 @@ pub fn Keeper.told(mut k: Keeper, move what: Tell) needs { Keeps } {
         .Follow(c) => k.follow(c, now),
         .Unread(why) => k.refuse(why, now),
         .Heard(e) => if k.mode is .Goes { k.hear(e) },
+        .LookFor(shell, names) => k.look_for(shell, names),
         .Start(name) => k.start_creator(name),
         .End(name) => if k.creators.find({ c => c.0 == name }) is .Some(c) { k.runs.stop(c.1, ENDS_NS, now) },
         .Had(name, pid) => if k.runs.take_up(pid) is .Some(n) { k.creators.push((name, n)) },
@@ -146,6 +154,7 @@ priv fn Keeper.end_all(mut k: Keeper, within: u64, now: u64) needs { Keeps } {
     for i in 0..k.slots.len() { k.end_slot(i, within, now) }
     k.heard = []
     for h in k.hooks { k.runs.stop(h.n, 0, now) }
+    for s in k.searches { k.runs.stop(s.n, 0, now) }
     for i in 0..k.hooks.len() { k.hooks[i].is_retired = true }
     k.reports_at = now
 }
@@ -158,7 +167,8 @@ pub fn Keeper.step(mut k: Keeper) needs { Keeps } {
     k.slots.retain { s => !s.ends || s.run is .Some(_) }
     if k.mode is .Goes && !k.has_orphans { k.start_lasting(now) }
     k.run_hooks()
-    if k.mode is .Pauses && !k.is_ending() && k.hooks.is_empty() { k.rests() }
+    k.hurry_searches(now)
+    if k.mode is .Pauses && !k.is_ending() && k.hooks.is_empty() && k.searches.is_empty() { k.rests() }
     if !k.is_ending() { if std.mem.take(mut k.settles) is .Some(n) { k.report.reconciled = n; k.reports_at = now } }
     if now >= k.rotates_at { k.rotate(now) }
     if now >= k.reports_at { k.write_report(now) }
@@ -174,6 +184,7 @@ priv fn Keeper.rests(mut k: Keeper) {
 priv fn Keeper.is_over_with(mut k: Keeper, move one: Over) needs { Keeps } {
     if k.slots.find_index({ s => s.run == Option.Some(one.n) }) is .Some(i) { return k.slot_over(i, one) }
     if k.hooks.find_index({ h => h.n == one.n }) is .Some(i) { return k.hook_over(i, move one) }
+    if k.searches.find_index({ s => s.n == one.n }) is .Some(i) { return k.searched(i, one) }
     if k.creators.find_index({ c => c.1 == one.n }) is .Some(i) {
         let (name, _) = k.creators.remove(i) ?? { return }
         k.says.push(.Ended(name.clone(), if one.how is .Err(no) { .Some("${name.text()} can't be started: ${reason_not(no)}") } else { .None }))
@@ -184,6 +195,7 @@ priv fn Keeper.is_over_with(mut k: Keeper, move one: Over) needs { Keeps } {
 pub fn Keeper.until(k: Keeper, now: u64) -> u64 {
     let at = k.reports_at
     if k.has_orphans { at = std.num.min(at, now + PEEKS_NS) }
+    for s in k.searches { at = std.num.min(at, std.num.max(s.until, now + PEEKS_NS)) }
     for s in k.slots { if s.run is .Some(_) { at = std.num.min(at, k.rotates_at) }; if s.rests_until is .Some(t) { at = std.num.min(at, t) } }
     at
 }

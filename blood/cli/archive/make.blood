@@ -1,0 +1,72 @@
+/// A session of an archive, made again in one step. Nothing in it is started.
+namespace phux.archive
+
+pub struct Made { pub op: wire.Op, pub options: Vec<wire.Opaque> }
+
+pub fn made(s: Session) -> Made fails { phux.Refusal } {
+    let windows = s.windows.clone()
+    let at = s.seed()
+    // What a session says of itself counts for the pane that it starts with.
+    let seed = (s.pane(at) ?? Pane {}).clone()
+    seed.active = true
+    seed.title = .None
+    if seed.cwd is .None { seed.cwd = s.cwd.clone() }
+    if s.command is .Some(own) { seed.command = .Some(own.clone()) }
+    if at is .Some((w, p)) { windows[w].panes[p] = seed } else if windows.is_empty() && seed.command is .Some(_) { windows.push(Window { name: "", active: true, panes: [seed] }) }
+    let tabs: Vec<wire.NewTab> = []
+    let options: Vec<wire.Opaque> = []
+    for w in windows { if tab(w, mut options)? is .Some(t) { tabs.push(t) } }
+    let attrs = wire.Attrs { project: s.project.clone(), directory: s.directory(), host_label: s.host.clone(), project_link: s.project_link.clone() }
+    Made { op: .SessionCreate(wire.OpSessionCreate { name: s.name.clone(), lifetime: .Persistent, attrs, tabs }), options }
+}
+
+/// What was there and is not made again.
+pub fn lost(s: Session) -> Option<str> {
+    let n: u64 = s.windows.fold(0, { sum, w => sum + w.panes.count({ p => p.agent_session is .Some(_) || p.native_launch is .Some(_) }) })
+    if n == 0 { return .None }
+    .Some("${n} pane(s) had an agent, which the server does not resume from an archive; what is left of them is their command, or a shell")
+}
+
+/// The options go to the server in the order that the blocks have in the layout.
+priv fn tab(w: Window, mut options: Vec<wire.Opaque>) -> Option<wire.NewTab> fails { phux.Refusal } {
+    if w.panes.is_empty() { return .None }
+    let all: Vec<phux.link.Opening> = []
+    for p in w.panes {
+        let env: Vec<phux.Assignment> = if p.env is .Some(m) { [phux.Assignment { key: k.clone(), value: v.clone() } for (k, v) in m.entries()] } else { [] }
+        let one = phux.link.terminal(p.command ?? [], p.cwd, env)?
+        one.block.start = .Later
+        all.push(one)
+    }
+    let order: Vec<u64> = []
+    let drawn: Option<wire.LayoutNodeNewStack> = if w.layout is .Some(l) { laid_out(l, all, mut order) } else { .None }
+    // One that does not have every pane once is not used.
+    if drawn is .None || order.len() != all.len() { order = [i for i in 0..all.len()]; drawn = .Some(in_a_row(all, 0)) }
+    for i in order { options.push(all[i].options.clone()) }
+    .Some(wire.NewTab { name: if w.name.is_empty() { .None } else { .Some(w.name.clone()) }, locked: false, layout: drawn ?? spot(all[0]) })
+}
+
+priv fn spot(o: phux.link.Opening) -> wire.LayoutNodeNewStack { .Leaf(wire.NewStack { blocks: [o.block.clone()], front: 0 }) }
+
+priv fn in_a_row(all: [phux.link.Opening], from: u64) -> wire.LayoutNodeNewStack {
+    if from + 1 == all.len() { return spot(all[from]) }
+    .Split(wire.SplitNewStack { axis: .Row, share: wire.Share { n: 5000 }, first: spot(all[from]), second: in_a_row(all, from + 1) })
+}
+
+/// `.None` when a pane is in it twice, or is not there.
+pub fn laid_out(l: Layout, all: [phux.link.Opening], mut order: Vec<u64>) -> Option<wire.LayoutNodeNewStack> {
+    match l {
+        .Pane { pane } => {
+            if pane >= all.len() || order.contains(pane) { return .None }
+            order.push(pane)
+            .Some(spot(all[pane]))
+        },
+        .Split { dir, ratio, left, right } => {
+            let first = laid_out(left, all, mut order) ?? { return .None }
+            let second = laid_out(right, all, mut order) ?? { return .None }
+            .Some(.Split(wire.SplitNewStack { axis: match dir { .Horizontal => .Row, .Vertical => .Column }, share: share(ratio), first, second }))
+        },
+    }
+}
+
+/// As near as a side could be to nothing in 1.x.
+pub fn share(ratio: f32) -> wire.Share { wire.Share { n: (std.num.clamp(ratio, 0.05, 0.95) * 10000.0).round().to_u16() } }

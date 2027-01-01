@@ -25,8 +25,7 @@ test("no 2.0 says that something will move and was not checked", () => {
 
 test("the check above would notice", () => {
   const at = (version: string): string => `[workspace.package]\nversion = "${version}"`;
-  // As it is today. When the last of them is gone, so is this line.
-  expect(faults(at("2.0.0"), read(REST))).toHaveLength(1);
+  expect(faults(at("2.0.0"), "will move, not checked yet")).toHaveLength(1);
   expect(faults(at("2.0.0"), "fate: MAIL_IS_LISTED,")).toEqual([]);
   expect(faults(at("1.9.0"), "will move, not checked yet")).toEqual([]);
   expect(faults(at("x"), "")).toHaveLength(1);

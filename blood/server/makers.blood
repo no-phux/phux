@@ -42,7 +42,7 @@ pub fn Host.maker_at(h: Host, name: wire.CreatorName, generation: wire.CreatorGe
 /// The registration that has the current run of this block.
 pub fn Host.maker_of(h: Host, block: wire.Block) -> Option<u64> {
     let run = block.run?
-    if run.state == .Ended && h.came_along.contains((block.key, run.id)) { return .Some(0) }
+    if run.state == .Ended && h.came_along.contains((block.key, run.id)) { return h.maker_named(block.made_by.creator) }
     h.maker_at(block.made_by.creator, run.generation)
 }
 
@@ -143,6 +143,7 @@ pub fn Host.need_to_open(h: Host, made_by: wire.FlavorRef) -> Option<wire.Need> 
 
 /// A run begins: its creator gets the options that came with the block.
 pub fn Host.start_with(mut h: Host, key: wire.BlockKey, run: wire.RunId, move answer: store.Answer) {
+    if h.asks_first(.Starts { block: key, run, stored: answer.clone() }) { return }
     let .Some(block) = h.m.blocks.get_cloned(key) else { return }
     let .Some(now) = block.run else { return }
     if now.id != run || now.state != .Starting { return }
@@ -151,9 +152,12 @@ pub fn Host.start_with(mut h: Host, key: wire.BlockKey, run: wire.RunId, move an
         let outcome: wire.Outcome = .NotStarted(wire.OutcomeNotStarted { stage: "options" })
         return h.later(.Own(.RunEnded { block: key, run, outcome, why: .Some("how to start it is not on record") }))
     }
+    let with = h.starts_with(key, payload)
+    let drawn = h.sizes.wanted(key)
+    let (size, scale): (Option<wire.Size>, Option<u16>) = if drawn is .Some(d) { (.Some(d.size.clone()), d.scale) } else { (.None, .None) }
     let start = creator.Start {
-        generation: now.generation, block: key, run, flavor: base_of(block.made_by), options: payload.options.clone(), saved: payload.saved.clone(),
-        size: h.sizes.wanted(key), contributed: contributed(block.made_by),
+        generation: now.generation, block: key, run, flavor: base_of(block.made_by), options: with.options.clone(), saved: with.saved.clone(),
+        size, scale, contributed: contributed(block.made_by),
     }
     // Before what waited for it.
     if h.maker_at(block.made_by.creator, now.generation) is .Some(i) { h.makers[i].told.insert(0, .Start(start)) ?? {} }
@@ -201,9 +205,9 @@ pub fn Host.hear_one(mut h: Host, i: u64, what: wire.FromCreator) {
             let digest = wire.Digest { bytes: std.crypto.sha256(s.state.bytes) }
             h.report(i, .RunSaved { block: s.block, run: s.run, digest: .Some(digest) }, Beside { saved: .Some((s.block, s.state.clone())) })
         },
-        .StatusChanged(s) => if h.holds(i, s.block, s.run) { let news = h.live.status(h.m, s.block, s.status, h.at); h.announce(news) },
-        .Asked(s) => if h.holds(i, s.block, s.run) { let news = h.live.ask(h.m, s.block, s.ask); h.announce(news) },
-        .Unasked(s) => if h.holds(i, s.block, s.run) { let news = h.live.ask_over(h.m, s.block, s.ask); h.announce(news) },
+        .StatusChanged(s) => if h.holds(i, s.block, s.run) { let news = h.live.status(h.m, s.block, s.status, h.at); h.announce(news); h.tell_host(s.block) },
+        .Asked(s) => if h.holds(i, s.block, s.run) { let news = h.live.ask(h.m, s.block, s.ask, h.at); h.announce(news) },
+        .Unasked(s) => if h.holds(i, s.block, s.run) { let news = h.live.ask_over(h.m, s.block, s.ask, h.at); h.announce(news) },
         .Reported(s) => if h.holds(i, s.block, s.run) { h.reported(s) },
         .StreamOutput(s) => if h.holds(i, s.block, s.run) { h.put_out(s); h.is_new(s.block) },
         .SnapshotOutput(s) => if h.holds(i, s.block, s.run) { h.newest_is(s); h.is_new(s.block) },
@@ -212,6 +216,7 @@ pub fn Host.hear_one(mut h: Host, i: u64, what: wire.FromCreator) {
         .MethodResult(s) => h.call_done(s.request_id, .Ok(s.result.clone())),
         .RequestFailed(s) => h.call_done(s.request_id, .Err((s.failure, s.why.clone()))),
         .Reviewed(s) => h.reviewed(s),
+        .AnswerTaken(s) => h.answer_taken(s),
         .Saved(_) | .NotKnown(_) => {},
         // The rest comes only from programs of their own.
         _ => {},

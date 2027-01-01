@@ -10,6 +10,7 @@ on:
         description: "Commit or tag to build."
         required: true
         type: string
+      id: { type: string }
       channel:
         description: "stable, next or blood, baked into the binary. ref is a tag on stable and a commit otherwise."
         required: true
@@ -48,7 +49,7 @@ on:
 
 env:
   # The archives' identity: vX.Y.Z, or <channel>.<sha>.
-  ID: ${{ inputs.channel == 'stable' && inputs.ref || format('{0}.{1}', inputs.channel, inputs.ref) }}
+  ID: ${{ inputs.id || inputs.channel == 'stable' && inputs.ref || format('{0}.{1}', inputs.channel, inputs.ref) }}
 
 permissions:
   contents: read

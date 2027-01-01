@@ -24,6 +24,17 @@
 - Preserve command exits, wait timeouts, delivery receipts/uncertainty, and
   output-only diagnostics without retrying mutations.
 
+## [0.14.0](https://github.com/no-phux/phux/compare/pi-extension-v0.13.2...pi-extension-v0.14.0) (2027-01-01)
+
+
+### ⚠ BREAKING CHANGES
+
+* **plugins:** mail through `phux chat run` is gone.
+
+### Features
+
+* **plugins:** move agents, creators and plugins to 2.0 ([ec68809](https://github.com/no-phux/phux/commit/ec6880997ff04fad1350f3e723c9e9576e61efa8))
+
 ## [0.13.2](https://github.com/no-phux/phux/compare/pi-extension-v0.13.1...pi-extension-v0.13.2) (2026-12-26)
 
 

@@ -1,0 +1,54 @@
+/// The kinds of agents that are told apart by their programs: those that phux knows, and those that a person added.
+namespace phux.agents
+
+pub struct Kind { pub kind: str, pub programs: Vec<str> }
+
+/// What is called differently from its kind.
+priv const KNOWN: [(str, str); 12] = [
+    ("aider", ""), ("amp", ""), ("claude", "claude-code"), ("codex", ""), ("cursor-agent", ""), ("fx", ""), ("gemini", ""), ("goose", ""),
+    ("grok", ""), ("omp", ""), ("opencode", "opencode2 @opencode-ai"), ("pi", ""),
+]
+
+@derive(config.Setting)
+priv struct Said {
+    kind: str = "",
+    binaries: Vec<str> = [],
+}
+
+/// Sorted. None while `PHUX_AGENT_DETECT=0`. A file with rules for screens that the server does not take counts here.
+pub fn kinds() -> Vec<Kind> needs { phux.Io } {
+    if std.sys.Env.var("PHUX_AGENT_DETECT") == .Some("0") { return [] }
+    let out: Vec<Kind> = []
+    for (kind, others) in KNOWN {
+        let programs: Vec<str> = [kind.clone()]
+        programs.append_cloned(others.split_whitespace())
+        out.push(Kind { kind: kind.clone(), programs })
+    }
+    for own in added() {
+        out.retain({ k => k.kind != own.kind })
+        out.push(own.clone())
+    }
+    out.sort_by { (a: Kind, b: Kind) -> std.Ordering => a.kind.cmp(b.kind) }
+    out
+}
+
+priv fn added() -> Vec<Kind> needs { phux.Io } {
+    let dir = std.sys.Env.var("PHUX_AGENT_RULES_DIR") ?? std.path.join(std.path.parent(config.config_path()) ?? "", "agent-rules")
+    if dir.is_empty() { return [] }
+    let files = [e.name.clone() for e in (std.sys.Fs.list(dir) ?? { return [] }) if e.name.ends_with(".toml")]
+    files.sort()
+    let out: Vec<Kind> = []
+    for name in files {
+        let at = std.path.join(dir, name)
+        let said = config.Setting.read<Said>(config.parse(std.sys.Fs.read_text(at) ?? { continue }, at) ?? { continue })
+        if !said.kind.is_empty() { out.push(Kind { kind: said.kind, programs: [b.lower() for b in said.binaries] }) }
+    }
+    out
+}
+
+/// The kind that `name` is, or that the program of that name is of.
+pub fn kind_of(all: Vec<Kind>, name: str) -> Option<str> {
+    for k in all { if k.kind == name { return .Some(name.clone()) } }
+    for k in all { if k.programs.contains(name.lower()) { return .Some(k.kind.clone()) } }
+    .None
+}

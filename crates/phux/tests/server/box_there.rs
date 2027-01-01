@@ -1,25 +1,23 @@
 //! A computer you added, from one 2.0 server to another. The way there is a
 //! stand-in for ssh, which runs what it is given as that computer would.
 
-use std::error::Error;
 use std::ffi::OsString;
 use std::io::{BufRead as _, BufReader, Read as _, Write as _};
 use std::os::unix::fs::PermissionsExt as _;
-use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Command, Stdio};
 
-use bytes::BytesMut;
 use phux_old_server::OldServer;
-use phux_protocol::v2::client::{FromClient, Hello};
 
 use crate::cli::Said;
 use crate::client::Client;
 use crate::common::PtyAttach;
 use crate::devices::dials;
 use crate::line::Computer;
-use crate::phone::{Paired, serves};
-use crate::server::{SOON, Server, built, until};
+use crate::phone::{Paired, Phone, serves};
+use crate::server::{SOON, Server, built, until, until_within};
+
+mod beside;
 
 /// A server of either protocol.
 pub enum Any {
@@ -145,13 +143,14 @@ fn command(home: &Path, socket: &Path) -> Command {
     command
 }
 
-fn command_env(home: &Path, socket: &Path) -> [(&'static str, PathBuf); 5] {
+fn command_env(home: &Path, socket: &Path) -> [(&'static str, PathBuf); 6] {
     [
         ("HOME", home.to_owned()),
         ("PATH", "/usr/bin:/bin:/run/current-system/sw/bin".into()),
         ("SHELL", "/bin/sh".into()),
         ("PHUX_SOCKET", socket.to_owned()),
         ("PHUX_SSH", home.join("ssh")),
+        ("PHUX_NO_AUTO_LISTEN", "1".into()),
     ]
 }
 
@@ -261,133 +260,6 @@ fn a_linked_computer_that_runs_1x_is_to_be_updated() {
         Any::links,
         "phux there has to be updated: run `phux update` there",
     );
-}
-
-/// Over QUIC it hangs up before its refusal is out.
-#[test]
-fn over_quic_a_computer_that_runs_1x_is_to_be_updated() -> Result<(), Box<dyn Error>> {
-    let far = Paired::at(Computer::old, |_| Ok("*@global".to_owned()))?;
-    refuses_all(&has_box(&far, &format!("quic://{}", far.quic))?);
-    ends_1x(far)
-}
-
-/// The one of 2.0 is two ports further, and nobody adds the computer again.
-#[test]
-fn a_2_0_server_beside_a_1x_one_is_reached() -> Result<(), Box<dyn Error>> {
-    let (far, mut second) = beside_1x()?;
-    for endpoint in endpoints(&far) {
-        let near = has_box(&far, &endpoint)?;
-        until("its door beside the other", || {
-            let said = near.says(&["ls", "--remote", "box"]);
-            said.out.contains("beside").then_some(())
-        });
-        assert!(near.does(&["ls", "box"]).contains("beside"), "{endpoint}");
-        near.does(&["snapshot", "box/beside"]);
-        near.does(&["doctor", "--remote", "box"]);
-        // It gets as far as to look for the session there.
-        near.at_a_terminal("attach", &["box/nothing"])
-            .await_painted(&["phux ls box"], SOON);
-    }
-    far.here.stops()?;
-    second.wait()?;
-    ends_1x(far)
-}
-
-/// The desktop app has its way there from `phux host-pipe`.
-#[test]
-fn a_pipe_reaches_a_2_0_server_beside_a_1x_one() -> Result<(), Box<dyn Error>> {
-    let (far, mut second) = beside_1x()?;
-    for endpoint in endpoints(&far) {
-        let near = has_box(&far, &endpoint)?;
-        until("its door beside the other", || {
-            let said = near.says(&["ls", "--remote", "box"]);
-            said.out.contains("beside").then_some(())
-        });
-        let (way, mut pipe) = pipes(&near)?;
-        let mut app = Client::over(way);
-        app.greet(Hello::new("a test"));
-        let mut sessions = app.host_view().sessions.into_iter();
-        assert!(
-            sessions.any(|line| line.session.name == "beside"),
-            "{endpoint}"
-        );
-        drop(app);
-        assert!(pipe.wait()?.success());
-    }
-    far.here.stops()?;
-    second.wait()?;
-    ends_1x(far)
-}
-
-/// Over QUIC the refusal is not out before it hangs up, and the pipe says that.
-#[test]
-fn a_pipe_to_1x_alone_says_why_it_ends() -> Result<(), Box<dyn Error>> {
-    let far = Paired::at(Computer::old, |_| Ok("*@global".to_owned()))?;
-    let whys = [
-        "lost attach loop io error: connection lost: ",
-        "client offered 2.0.0, server requires 1.x; update the phux server",
-    ];
-    for (endpoint, why) in endpoints(&far).iter().zip(whys) {
-        let near = has_box(&far, endpoint)?;
-        let (mut way, mut pipe) = pipes(&near)?;
-        let mut hello = BytesMut::new();
-        FromClient::from(Hello::new("a test")).encode(&mut hello)?;
-        way.write_all(&hello)?;
-        let mut said = Vec::new();
-        way.read_to_end(&mut said)?;
-        let said = String::from_utf8_lossy(&said);
-        assert!(said.contains(why), "{endpoint}: {said}");
-        assert!(pipe.wait()?.success());
-    }
-    ends_1x(far)
-}
-
-/// A computer where 1.x has the usual ports and 2.0 those two further, with a
-/// session `beside` in the 2.0 one.
-fn beside_1x() -> Result<(Paired, Child), Box<dyn Error>> {
-    let far = Paired::at(Computer::old, |_| Ok("*@global".to_owned()))?;
-    let second = serves(&far.here, &far.here.socket(), far.quic, far.web)?;
-    // Without it `phux new` would start one that has no ports.
-    until("the 2.0 server", || {
-        UnixStream::connect(far.here.socket()).ok()
-    });
-    far.here
-        .does(&["new", "--json", "-s", "beside", "--", "/bin/cat"])?;
-    Ok((far, second))
-}
-
-fn ends_1x(mut far: Paired) -> Result<(), Box<dyn Error>> {
-    let mut stop = far.here.in_1x(&["kill", "--server"]);
-    assert!(stop.status()?.success());
-    far.server.wait()?;
-    Ok(())
-}
-
-fn endpoints(far: &Paired) -> [String; 2] {
-    [format!("quic://{}", far.quic), format!("wss://{}", far.web)]
-}
-
-/// One that has `far` as its `box`, at `endpoint`.
-fn has_box(far: &Paired, endpoint: &str) -> std::io::Result<Any> {
-    let near = Any::start(2);
-    let config = near.home().join(".config/phux/config.toml");
-    std::fs::create_dir_all(near.home().join(".config/phux"))?;
-    std::fs::write(&config, "")?;
-    dials(&config, "box", endpoint, &far.trust)?;
-    Ok(near)
-}
-
-/// The way to `box` that `phux host-pipe` opened, and the pipe.
-fn pipes(near: &Any) -> std::io::Result<(UnixStream, Child)> {
-    let door = near.home().join("door");
-    let listener = UnixListener::bind(&door)?;
-    let mut pipe = near.command(&["host-pipe", "--", "box"]);
-    let pipe = pipe.arg(&door).spawn()?;
-    let (mut way, _) = listener.accept()?;
-    let mut first = [0];
-    way.read_exact(&mut first)?;
-    assert_eq!(first, *b"\n", "the way is open");
-    Ok((way, pipe))
 }
 
 /// Whatever is asked of a 1.x computer says what to do, and does nothing there.

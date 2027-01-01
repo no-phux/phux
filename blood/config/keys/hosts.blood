@@ -142,7 +142,7 @@ pub struct RemoteConfigEntry {
 
 /// `[host]`: settings for this machine as other clients see it.
 @derive(Setting)
-pub struct LocalHostCfg {
+pub struct LocalHostConfig {
     /// Theme a client on this machine wears for its own panes, named as
     /// that client lists themes; absent keeps the client's own theme.
     pub theme: Option<str> = .None,

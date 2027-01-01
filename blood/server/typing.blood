@@ -167,6 +167,12 @@ pub fn Host.not_taken(h: Host, block: wire.BlockKey) -> edge.No {
     edge.No.new(.PreconditionFailed, "not_taken", "there was no room for it, or someone had just typed")
 }
 
+/// For what the server sends by itself. No two are the same, and nobody has to guess them.
+pub fn Host.next_operation(mut h: Host) -> wire.OperationId {
+    h.sent.numbered += 1
+    wire.OperationId { hi: h.server.hi, lo: h.sent.numbered }
+}
+
 /// `INPUT`: typed into a view.
 pub fn Host.input(mut h: Host, at: At, ask: client.Input) {
     let .Some(v) = h.views.all.get_cloned(at) else { return }
@@ -176,9 +182,8 @@ pub fn Host.input(mut h: Host, at: At, ask: client.Input) {
     if h.may_type(i, v.block) is .Some(no) { return h.refuse_view(at, .Some(ask.seq), no) }
     if h.held_from(v.block, at.client) is .Some(no) { if is_typing(ask.act) { h.refuse_view(at, .Some(ask.seq), no) }; return }
     if is_typing(ask.act) { h.clients[i].out.typed = .Some(at.stream); h.typed_in(v.block, at) }
-    // No two are the same, and nobody has to guess them.
-    h.sent.numbered += 1
-    let operation = wire.OperationId { hi: h.server.hi, lo: h.sent.numbered }
+    h.holds_button(at, v.input[n], ask.bytes)
+    let operation = h.next_operation()
     let .Some(maker) = h.tell_input(v.block, ask.act, v.input[n], ask.bytes, operation, .None, .None) else {
         return h.refuse_view(at, .Some(ask.seq), edge.No.new(.InvalidCommand, "not_taken", "its creator is away"))
     }
@@ -199,5 +204,5 @@ pub fn Host.resize(mut h: Host, at: At, ask: client.Resize) {
     let .Some(flavor) = h.flavor_of(v.block) else { return h.refuse_view(at, .None, not_allowed(what)) }
     if h.lacks(i, needs(.Bind), v.block) is .Some(_) { return h.refuse_view(at, .None, not_allowed(what)) }
     if !fits(ask.size, ask.scale, flavor.size) { return h.refuse_view(at, .None, wrong_size()) }
-    h.sized(v.block, at, ask.size)
+    h.sized(v.block, at, ask.size, ask.scale)
 }

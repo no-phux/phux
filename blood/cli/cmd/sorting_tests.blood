@@ -1,0 +1,50 @@
+namespace phux.sorting
+
+priv fn repository(name: str) -> wire.Repository { wire.Repository { id: "example.org/${name}", name: name.clone(), checkout: "/src/${name}" } }
+
+/// A tab for each word, with a block for each letter: `-` is in none.
+priv fn place(key: u64, name: str, tabs: Vec<str>) -> Place {
+    let all: Vec<Tab> = []
+    for tab in tabs {
+        let blocks: Vec<Seen> = []
+        for i in 0..tab.len() {
+            let c = tab[i..i + 1].clone()
+            blocks.push(Seen { label: c.clone(), of: if c == "-" { .Err("nowhere") } else { .Ok(repository(c)) } })
+        }
+        all.push(Tab { key: wire.TabKey { hi: key, lo: all.len() }, is_held: false, blocks })
+    }
+    Place { key: wire.SessionKey { hi: key, lo: 0 }, name: name.clone(), is_intake: false, repository: .None, tabs: all }
+}
+
+priv fn moves(p: Plan) -> str { std.text.join(["${std.text.join(m.blocks, "")}>${m.to}" for m in p.moves], " ") }
+
+test "a tab goes whole where most of it belongs" {
+    let p = plan([place(1, "work", ["aa", "aab", "a-", "ab", "aabc", "a--", "ab-"])], .None)
+    assert moves(p) == "aa>a aab>a aabc>a"
+    assert std.text.join([std.text.join(s.blocks, "") for s in p.stays], " ") == "a- ab a-- ab-"
+}
+
+test "what is bound to another tab stays" {
+    let work = place(1, "work", ["a", "a"])
+    work.tabs[0].is_held = true
+    let p = plan([work], .None)
+    assert p.moves.len() == 1 && p.stays.len() == 1
+}
+
+test "what is at home counts for it" {
+    let p = plan([place(1, "a", ["ab", "abb", "a"]), place(2, "work", ["a"])], .None)
+    assert moves(p) == "abb>b a>a"
+    assert p.creates.len() == 1
+    assert p.moves[1].there == .Some(wire.SessionKey { hi: 1, lo: 0 })
+    assert moves(plan([place(1, "a", ["ab", "abb", "a"]), place(2, "work", ["a"])], .Some("work"))) == "a>a"
+}
+
+test "a name that is taken gets a number" {
+    assert moves(plan([place(1, "work", ["a"]), place(2, "a", ["-"])], .None)) == "a>a-2"
+}
+
+test "a number for a name gives way to the repository" {
+    let p = plan([place(1, "0", ["a", "aa"]), place(2, "1", ["a-"])], .None)
+    assert p.moves.is_empty() && p.creates.is_empty() && p.renames.len() == 1
+    assert p.renames[0].from == "0" && p.renames[0].to == "a"
+}

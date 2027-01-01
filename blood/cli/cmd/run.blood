@@ -60,9 +60,7 @@ pub fn go(c: Run, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusa
     let command = std.text.join(c.command, " ")
     let (l, target) = phux.link.of(mut out, c.target)?
     let of = l.block(target)?
-    if !phux.screen.has_one(mut l, of)? {
-        fail phux.misused("${of.at.text()} has no screen of text, so nothing can be run in it", "name a terminal; `phux ls --json` says of what kind each block is")
-    }
+    if !phux.screen.has_one(mut l, of)? { fail phux.screen.no_lines(of.at) }
     l.watch(of.session)?
     if phux.shell.ended(mut l, of)? is .Some(_) { fail phux.shell.has_ended(c.target) }
     let shell = if c.force { "" } else {

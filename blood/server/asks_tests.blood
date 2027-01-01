@@ -81,7 +81,7 @@ priv fn names(all: Vec<wire.FromClient>) -> u64 {
 }
 
 /// Why a client is refused, or an empty text.
-priv fn reason_for(mut h: Host, i: u64, ask: wire.FromClient) -> str { refused_as(mut h, i, ask).0 }
+pub fn reason_for(mut h: Host, i: u64, ask: wire.FromClient) -> str { refused_as(mut h, i, ask).0 }
 
 /// The reason, and what it is told.
 pub fn refused_as(mut h: Host, i: u64, ask: wire.FromClient) -> (str, str) {
@@ -153,9 +153,9 @@ test "no program is started for who may not have what it makes" {
         // Nor for a request that is wrong anyway.
         let owner = greets(mut h, "")
         std.test.assert_eq("without its options", reason_for(mut h, owner, .Apply(client.Apply { options: .None, ..opens.clone() })), "wrong_options")
-        assert h.starts.tells.is_empty() && h.clients[looks].calls == 0 && h.clients[owner].calls == 0
+        assert told_now(mut h).is_empty() && h.clients[looks].calls == 0 && h.clients[owner].calls == 0
         std.test.assert_eq("the owner waits", reason_for(mut h, owner, .Apply(opens)), "")
-        assert heads(h.starts.tells) == ["start sh.phux.document"] && h.clients[owner].calls == 1 && !h.is_busy()
+        assert told_now(mut h) == ["start sh.phux.document"] && h.clients[owner].calls == 1 && !h.is_busy()
         // The same for one that ran before.
         let row = h.m.blocks.get_cloned(at.block) ?? { fail wire.Fault.Short("the block") }
         let ended = wire.Run { state: .Ended, ..row.run ?? { fail wire.Fault.Short("its run") } }
@@ -163,8 +163,8 @@ test "no program is started for who may not have what it makes" {
         h.m.blocks.insert(at.block, wire.Block { made_by, run: .Some(ended), ..row.clone() })
         let again = client.Apply { request_id: 2, operation: wire.OperationId { hi: 3, lo: 9 }, op: .RunAgain(wire.OpRunAgain { block: at.block, expected: row.revision }) }
         std.test.assert_eq("who only looks runs it again", reason_for(mut h, looks, .Apply(again.clone())), "not_allowed")
-        assert heads(h.starts.tells) == ["start sh.phux.document"]
+        assert told_now(mut h).is_empty()
         std.test.assert_eq("the owner runs it again", reason_for(mut h, owner, .Apply(again)), "")
-        assert heads(h.starts.tells) == ["start sh.phux.document", "start sh.phux.window"]
+        assert told_now(mut h) == ["start sh.phux.window"]
     }
 }

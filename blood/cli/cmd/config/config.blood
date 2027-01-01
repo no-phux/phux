@@ -6,7 +6,7 @@ namespace phux.cfg
 /// Defaults ship in the binary and your `config.toml` is a sparse overlay on top. These subcommands never touch a
 /// running server, except `reload`, which signals attached clients to re-read their config.
 @derive(phux.Family)
-@phux.Family(name: "config", heading: "Maintain", order: 120,
+@phux.Family(name: "config", heading: "Maintain", order: 114,
     examples: "phux config check\nphux config show\nphux config reload\nphux config init")
 pub enum Cfg {
     Agents(Agents),
@@ -87,6 +87,12 @@ pub fn loaded() -> config.Loaded needs { phux.Io } fails { config.Trouble } {
 /// The same for a command that only needs a few of them.
 pub fn in_use() -> config.Config needs { phux.Io } fails { phux.Refusal } {
     try { loaded()?.config } catch { e => fail failed(e.text()) }
+}
+
+/// What a session is called that nobody named, and the program that it begins with. `taken` are the names in use.
+pub fn first_session(taken: Vec<str>) -> (str, Option<str>) needs { phux.Io } {
+    let d = match try loaded() { .Ok(l) => l.config.defaults, .Err(_) => config.DefaultsConfig { session_name_template: "default" } }
+    (config.session_name(d.session_name_template, std.sys.Fs.resolve(".") ?? "", taken, phux.link.chance()), d.spawn_on_attach.clone())
 }
 
 pub fn failed(message: str) -> phux.Refusal { phux.failed(message) }

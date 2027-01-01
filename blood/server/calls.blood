@@ -21,6 +21,8 @@ priv enum What {
     /// A client asked for it.
     Method { client: u32, request_id: u32, operation: Option<wire.OperationId>, to: wire.Target, spec: wire.MethodSpec },
     Review(Review),
+    /// The text of a block, for the search with this number.
+    Text(u32),
 }
 
 /// A question that a creator did not answer yet.
@@ -28,7 +30,7 @@ priv struct Call { number: u32, what: What, maker: u64 = 0, named: Option<Named>
 
 /// The other block that the arguments of a method name, where it declares one.
 @derive(Copy)
-priv struct Named { block: wire.BlockKey, alias: wire.Alias, ties: bool }
+pub struct Named { block: wire.BlockKey, alias: wire.Alias, ties: bool }
 
 pub struct Calls { priv all: Vec<Call> = [], priv last: u32 = 0 }
 
@@ -141,7 +143,7 @@ pub fn Host.asks_of(mut h: Host, number: u32, maker: u64, named: Option<Named> =
 }
 
 /// The block that the arguments name, if this client may do there what the method declares.
-priv fn Host.named_by(h: Host, i: u64, spec: wire.MethodSpec, args: wire.Opaque) -> Option<Named> fails { edge.No } {
+pub fn Host.named_by(h: Host, i: u64, spec: wire.MethodSpec, args: wire.Opaque) -> Option<Named> fails { edge.No } {
     let .Some(names) = spec.names else { return .None }
     let all = std.json.Value.parse(std.text.from_utf8_lossy(args.bytes)) catch { _ => fail failed_as(.Refused, "the arguments are not JSON") }
     let said = word(all, names.arg) ?? ""
@@ -180,11 +182,12 @@ pub fn Host.is_asked(h: Host, number: u32, maker: u64) -> bool { h.calls.all.any
 
 pub fn Host.answers_no_more(mut h: Host, maker: u64) {
     for number in [c.number for c in h.calls.all if c.maker == maker] { h.call_is_lost(number, "its creator went away") }
+    h.answers_are_lost()
 }
 
 pub fn Host.call_is_lost(mut h: Host, number: u32, why: str = "it took too long") {
     let .Some(i) = (h.calls.all.find_index { c => c.number == number }) else { return }
-    let only_reads = match h.calls.all[i].what { .Method { operation, .. } => operation is .None, .Review(_) => true }
+    let only_reads = match h.calls.all[i].what { .Method { operation, .. } => operation is .None, .Review(_) | .Text(_) => true }
     h.answered(number, .Err(lost(only_reads, why)))
 }
 
@@ -193,6 +196,7 @@ pub fn Host.answered(mut h: Host, number: u32, said: Result<wire.Opaque, edge.No
     let call = h.calls.all.remove(i) ?? { return }
     match call.what {
         .Review(review) => if said is .Err(no) { h.not_reviewed(review, no) },
+        .Text(search) => h.text_came(search, said),
         .Method { client, request_id, operation, to, spec } => {
             let .Some(at) = h.at(client) else { return }
             h.clients[at].calls -= 1
@@ -220,3 +224,6 @@ priv fn without_words(said: Result<wire.Opaque, edge.No>, is_call: bool, no: edg
         .Err(was) => .Err(edge.No { outcome: was.outcome, ..no.clone() }),
     }
 }
+
+/// Whether somebody still waits for it.
+pub fn Calls.has(c: Calls, number: u32) -> bool { c.all.any { one => one.number == number } }

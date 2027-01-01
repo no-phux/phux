@@ -1,7 +1,7 @@
 /// `phux plugin list` and `inspect`: what the config names, what the store has, and what the server says.
 namespace phux.plugins
 
-priv struct Seen { rows: Vec<plugin.Row>, all: Vec<plugin.Configured>, packages: Result<plugin.Packages, config.Trouble>, health: plugin.Health }
+pub struct Seen { rows: Vec<plugin.Row>, all: Vec<plugin.Configured>, packages: Result<plugin.Packages, config.Trouble>, health: plugin.Health }
 
 /// A server that is there answers at once.
 priv const LOOK: u64 = 2 * phux.SECOND
@@ -21,11 +21,20 @@ pub fn seen_on(socket: str, rows: Vec<plugin.Row>) -> plugin.Seen needs { phux.I
 }
 
 priv fn seen(out: phux.Out) -> Seen needs { phux.Io } fails { config.Trouble } {
+    judged(.Some(out.socket.clone()))?
+}
+
+/// The same without a word from any server.
+pub fn seen_alone() -> Seen needs { phux.Io } fails { config.Trouble } {
+    judged(.None)?
+}
+
+priv fn judged(socket: Option<str>) -> Seen needs { phux.Io } fails { config.Trouble } {
     let k = known()?
     let rows = plugin.catalog(k.all)
     let packages = try plugin.packages(rows, k.all, phux.VERSION)
     let store: Option<plugin.Packages> = if packages is .Ok(p) { .Some(p.clone()) } else { .None }
-    let server = seen_on(out.socket, rows)
+    let server = if socket is .Some(at) { seen_on(at, rows) } else { plugin.seen(place.state_dir(), .None, rows) }
     Seen { health: plugin.health(rows, store, server), rows, all: k.all, packages }
 }
 
@@ -42,7 +51,7 @@ priv fn list(mut out: phux.Out) needs { phux.Io } fails { config.Trouble } {
 }
 
 /// One line for a plugin, and below it only what is wrong with it.
-priv fn lines_of(p: plugin.PluginHealth, m: Option<plugin.Manifest>) -> Vec<str> {
+priv fn lines_of(p: plugin.OneHealth, m: Option<plugin.Manifest>) -> Vec<str> {
     let line = p.row.id ?? p.row.at.clone()
     if p.version.value is .Str { value } { line.push(" ${value}") }
     if m is .Some(found) { line.push("  ${found.name}") }
@@ -122,7 +131,7 @@ priv fn said_of(label: str, f: plugin.Fact) -> str {
     "  ${label}: ${if f.value is .Null { "unknown" } else { f.value.encode() }} [source=${f.source.encode()}, generation=${f.generation.encode()}]: ${in_json(f.reason)}"
 }
 
-priv fn facts_of(p: plugin.PluginHealth) -> Vec<str> {
+priv fn facts_of(p: plugin.OneHealth) -> Vec<str> {
     let version = if p.version.value is .Str { value } { value.clone() } else { "version unknown" }
     let out: Vec<str> = ["${in_json(p.row.id ?? "<unresolved>")} ${in_json(version)} (${if p.row.enabled { "enabled" } else { "disabled" }}; catalog=${in_json(p.row.standing.word())})"]
     out.append_move([

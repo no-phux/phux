@@ -35,9 +35,9 @@ pub fn Rules.first(path: str, before: Option<std.json.Value>) -> Rules needs { s
 /// it. What waits for the owner's yes is refused, as nobody knows how long it may wait. FROM-1X.md has the list.
 pub fn allows_least(shipped: config.Config) -> config.Config {
     config.Config {
-        forward: config.ForwardCfg { tcp: false, allow: [], agent: false },
-        restore: config.RestoreCfg { on_start: false, program_resume: false, program: [], trust: [], ..shipped.restore.clone() },
-        defaults: config.DefaultsCfg { approval_max_pending: 0, approval_max_pending_total: 0, ..shipped.defaults.clone() },
+        forward: config.ForwardConfig { tcp: false, allow: [], agent: false },
+        restore: config.RestoreConfig { on_start: false, program_resume: false, program: [], trust: [], ..shipped.restore.clone() },
+        defaults: config.DefaultsConfig { approval_max_pending: 0, approval_max_pending_total: 0, ..shipped.defaults.clone() },
         ..shipped.clone()
     }
 }
@@ -86,12 +86,39 @@ pub fn Host.took_rules(mut h: Host, read: Result<config.Config, Refused>) {
         .Ok(new) => {
             let is = config.reread(h.rules.boot, h.rules.now, new)
             h.rules = Rules { now: new.clone(), unread: .None, is_unknown: false, ..h.rules.clone() }
+            h.follows_rules()
             h.starts.tells.push(.Follow(new.clone()))
             let said = std.json.encode(Reloaded { changed: is.changed.clone(), waiting: is.waiting.clone() })
-            for number in calls { h.answered(number, .Ok(json_of(said))) }
+            for number in calls { h.rereads_edge(number, said) }
+            if calls.is_empty() { h.rereads_edge(NOBODY, said) }
             h.say_changed(.Host, RELOADED, .Some(h.at.n))
         },
     }
+}
+
+/// The number of no call.
+priv const NOBODY: u32 = 0xffff_ffff
+
+/// The edge has settings of its own, and reads them again before anybody hears that it is done.
+priv fn Host.rereads_edge(mut h: Host, number: u32, said: str) {
+    if !h.edge.is_there { return h.answered(number, .Ok(json_of(said))) }
+    h.reread.push((number, said.clone()))
+    h.edge.asks.push((number, .Config))
+}
+
+/// What the settings of this server became, for a call that waited for the edge.
+pub fn Host.was_reread(mut h: Host, number: u32) -> str {
+    let n = h.reread.find_index({ one => one.0 == number }) ?? { return NOTHING_CHANGED }
+    (h.reread.remove(n) ?? { return NOTHING_CHANGED }).1
+}
+
+priv const NOTHING_CHANGED: str = "{\"changed\":[],\"waiting\":[]}"
+
+/// What the host itself takes from them.
+pub fn Host.follows_rules(mut h: Host) {
+    let d = h.rules.now.defaults
+    h.starts_again = h.rules.now.restore.on_start
+    h.approvals.patience = Patience { waits_ms: d.approval_ttl_secs.to_u64() * 1000, of_one: d.approval_max_pending.to_u64(), of_all: d.approval_max_pending_total.to_u64() }
 }
 
 /// The clients of the owner hear by this value that they have to read their settings again too.

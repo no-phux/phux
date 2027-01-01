@@ -7,7 +7,7 @@ namespace phux.theme
 /// enabled plugins may contribute more. `set` edits `[theme] name` in your config and signals attached clients to
 /// repaint; everything else is local.
 @derive(phux.Family)
-@phux.Family(name: "theme", heading: "Maintain", order: 127, examples: "phux theme list\nphux theme set tokyo-night\nphux theme show")
+@phux.Family(name: "theme", heading: "Maintain", order: 120, examples: "phux theme list\nphux theme set tokyo-night\nphux theme show")
 pub enum Theme { Install(Install), List(List), Remove(Remove), Set(Set), Show(ShowOne) }
 
 /// Install a theme from a git URL or a local directory

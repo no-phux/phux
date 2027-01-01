@@ -1,0 +1,30 @@
+namespace phux.codes
+
+/// Every code that a command of this program fails with, as its source has it.
+priv fn used() -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    for dir in ["cmd", "link", "mcp", "say", "verb"] {
+        let here = "blood/cli/${dir}"
+        for _ in 0..6u64 { if std.sys.Fs.exists(here) ?? false { break }; here = "../${here}" }
+        for entry in std.sys.Fs.list(here) ?? [] {
+            let text = std.sys.Fs.read_text("${here}/${entry.name}") ?? ""
+            let parts = text.split("refused(\"")
+            for i in 1..parts.len() {
+                let code = (parts[i].split("\"")[0]).clone()
+                if !code.is_empty() && !code.contains("$$") { out.push(code) }
+            }
+        }
+    }
+    out
+}
+
+test "every code that is used is in the list, once, and the list is in order" {
+    let known = [c.code.clone() for c in all()]
+    let sorted = known.clone()
+    sorted.sort()
+    sorted.dedup()
+    assert known == sorted
+    let codes = provide { std.sys.Host } { used() }
+    assert codes.len() > 20
+    for code in codes { if !known.contains(code) { assert code == "in the list" } }
+}

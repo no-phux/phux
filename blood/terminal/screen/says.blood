@@ -21,6 +21,10 @@ pub enum Said {
     /// The program's own word for how it is changed.
     Status,
     Reset,
+    /// It says how to start it again (OSC 7577). Whether that is so is for who knows the terminal's token.
+    Resumes { body: str },
+    /// The same in the older way, and that it takes it back.
+    Token(Option<Token>),
 }
 
 priv fn text_of(bytes: [u8]) -> str { std.text.from_utf8_lossy(bytes) }
@@ -33,6 +37,7 @@ pub fn Screen.osc(mut s: Screen, body: [u8]) {
         7 => s.said.push(.Folder),
         9 => s.osc9(rest),
         133 => s.prompt(rest),
+        7577 => s.said.push(.Resumes { body: text_of(rest) }),
         777 => s.note(rest),
         1337 => if std.bytes.starts_with(rest, b"CurrentDir=") { s.said.push(.Folder) },
         // The clipboard (OSC 52) is for who looks: they get what the program wrote, and find it in that.
@@ -42,7 +47,11 @@ pub fn Screen.osc(mut s: Screen, body: [u8]) {
 
 /// A notification, except for ConEmu's numbered commands.
 priv fn Screen.osc9(mut s: Screen, rest: [u8]) {
-    if std.bytes.starts_with(rest, b"4;") { if progress_of(rest[2..]) is .Some(p) { s.said.push(p); return } }
+    if std.bytes.starts_with(rest, b"4;") { if progress_of(rest[2..]) is .Some(p) {
+        if p is .Progress { state, percent } { s.progress = "4;$state;${if percent is .Some(n) { "$n" } else { "" }}" }
+        s.said.push(p)
+        return
+    } }
     if std.bytes.starts_with(rest, b"9;") { s.said.push(.Folder); return }
     s.said.push(.Note { title: "", body: text_of(rest) })
 }
@@ -68,13 +77,27 @@ priv fn Screen.prompt(mut s: Screen, rest: [u8]) {
     if rest.is_empty() || (rest.len() > 1 && rest[1] != ';') { return }
     let options = if rest.len() > 2 { rest[2..] } else { rest[0..0] }
     match rest[0] {
-        'A' | 'N' | 'P' => s.said.push(.Prompt),
-        'B' | 'I' => s.said.push(.Reads),
-        'C' => s.said.push(.Runs { line: line_of(options) }),
+        'A' | 'N' | 'P' => { s.forgets_work(); s.said.push(.Prompt) },
+        'B' | 'I' => { s.reads_here(); s.said.push(.Reads) },
+        'C' => {
+            let line = line_of(options)
+            if line == "" { line = s.typed_line() }
+            s.typed_from = .None
+            s.said.push(.Runs { line })
+        },
         'D' => s.said.push(.Ran { code: engine.signed(options[0..std.bytes.find_byte(options, 0, options.len(), ';')]) }),
         _ => {},
     }
 }
+
+/// At a prompt, and after its end, nothing works or waits any more, whatever it said last.
+pub fn Screen.forgets_work(mut s: Screen) {
+    let was = s.statuses.len()
+    s.statuses = s.statuses.filter { one => !(has_state(one.1, "working") || has_state(one.1, "blocked")) }
+    if s.statuses.len() != was { s.said.push(.Status) }
+}
+
+priv fn has_state(said: std.bytes.Bytes, state: str) -> bool { std.bytes.starts_with(said.view_of(), std.bytes.of_str("\x1b]7501;state=$state")) }
 
 priv fn line_of(options: [u8]) -> str {
     if engine.option_of(options, "cmdline_url") is .Some((from, to)) { return text_of(engine.percent_decoded(options[from..to]).view_of()) }
@@ -82,9 +105,16 @@ priv fn line_of(options: [u8]) -> str {
     ""
 }
 
+/// An empty one takes it back.
+priv fn Screen.hears_token(mut s: Screen, app: str, token: str) {
+    let said = Token { app: app.clone(), token: token.clone() }
+    if token == "" { s.said.push(.Token(.None)) } else if said.is_valid() { s.said.push(.Token(.Some(said))) }
+}
+
 /// Keeps it as a sequence that says it again, to an engine that goes on from here.
 pub fn Screen.status(mut s: Screen, status: vt.ProgramStatus) {
     let .Report { state, fields } = status else { return }
+    if fields.any({ f => f.key == "resume" }) { s.hears_token(engine.field(fields, "app"), engine.field(fields, "resume")) }
     let id = engine.field(fields, "id")
     let clears = state is .Clear
     let gone = s.statuses.len()
@@ -94,7 +124,7 @@ pub fn Screen.status(mut s: Screen, status: vt.ProgramStatus) {
     if s.statuses.len() >= STATUSES { let _ = s.statuses.remove(0) ?? { return } }
     let again = std.bytes.Bytes.new()
     again.push_str("\x1b]7501;state=${match state { .Idle => "idle", .Working => "working", .Done => "done", .Waiting => "blocked", .Failed => "error", .Clear => "clear" }}")
-    for f in fields { if f.key != "state" { again.push_str(":${f.key}=${f.value}") } }
+    for f in fields { if f.key != "state" && f.key != "resume" { again.push_str(":${f.key}=${f.value}") } }
     again.push_str("\x1b\\")
     s.statuses.push((id, again))
     s.said.push(.Status)

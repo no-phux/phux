@@ -6,6 +6,7 @@ pub fn Rules.panes(r: Rules, mut s: terminal.Settings) needs { std.sys.Fs, std.s
     let d = r.now.defaults
     s.shell = shell_of(d.shell)
     s.term = place.terminfo.term(d.term, place.terminfo.installed() is .Some(_))
+    s.notes = r.now.notifications.from_programs == .Notes
     s.kept = terminal.Kept { lines: d.history_limit.to_u64(), bytes: d.history_bytes.to_u64() }
 }
 

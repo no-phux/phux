@@ -14,7 +14,7 @@ pub const NEW: str = "new"
 pub const ELSEWHERE: str = "elsewhere"
 
 /// The same as `steps`, for who has no other way.
-pub fn steps_anyhow(fd: i32, asked: Asked, told: std.sync.Channel<Told>) -> Begun needs { Io, std.sys.Random } fails { Refused } {
+pub fn steps_anyhow(fd: i32, asked: Asked, told: std.sync.Channel<News>) -> Begun needs { Io, std.sys.Random } fails { Refused } {
     let before = read_before(left_in(fd)?)?
     // That of the store stays open as long as this runs: no other server has the store meanwhile.
     let open = open_left(before, fd, lock_left(before, fd))
@@ -25,12 +25,12 @@ pub fn steps_anyhow(fd: i32, asked: Asked, told: std.sync.Channel<Told>) -> Begu
     for one in move left {
         let _ = told.send(.Went)
         if one.fd is .Some(n) { if !is_open(n) { notes.push("a terminal does not go on: it was not left open"); continue } }
-        if (try terminal.can_take_up(one.carried, one.engine)) is .Err(why) { notes.push("a terminal does not go on: ${why.why}"); continue }
+        if (try one.builds()) is .Err(no) { notes.push("a terminal or a log does not go on: ${no.why}"); continue }
         runs.push(move one)
     }
     let address = Address.anyhow(named_in(asked)) ?? { fail refused("no file can be opened") }
-    let edge = match try edge_beside(own_program(), address.path, asked) { .Ok(words) => words, .Err(no) => { notes.push(no.why.clone()); [] } }
-    match move (try beside(address.path, runs, asked.anyhow)) {
+    let edge = match try edge_beside(own_program(), address.path, asked, phux_beside(installed(started_as()))) { .Ok(words) => words, .Err(no) => { notes.push(no.why.clone()); [] } }
+    match move (try makes_beside(address.path, runs, asked.anyhow)) {
         .Ok((kept, host, path)) => {
             notes.push("the store of before can't be used now. This server goes on with $path, and the next start opens the one of before again")
             host.rules = Rules.first(config.config_path(), .Some(memory.clone())) ?? Rules {}
@@ -43,7 +43,7 @@ pub fn steps_anyhow(fd: i32, asked: Asked, told: std.sync.Channel<Told>) -> Begu
 }
 
 /// A store beside the one of this socket, or beside the socket if there is no room.
-priv fn beside(socket: str, runs: Vec<GoesOn>, how: str) -> (store.Store, Host, str) needs { Io, std.sys.Random } fails { Refused } {
+priv fn makes_beside(socket: str, runs: Vec<GoesOn>, how: str) -> (store.Store, Host, str) needs { Io, std.sys.Random } fails { Refused } {
     let ways: Vec<(str, bool)> = [("$socket.store/$STORE", false)]
     if how != ELSEWHERE { if (try store_at(socket)) is .Ok(usual) { ways = [(usual.clone(), how == COPY), (usual, false), ways[0].clone()] } }
     let name = "$BESIDE${wall().n}.sqlite3"
@@ -76,15 +76,16 @@ priv fn made_beside(old: str, path: str, runs: Vec<GoesOn>, copy: bool) -> (stor
 pub fn rows_of(runs: [GoesOn]) -> store.Rows needs { std.sys.Random, std.sys.Clock } fails { std.os.Errno, wire.Fault } {
     let now = wall()
     let rows = new_rows(now)?
-    let made = declaration()?
-    let (flavor, one) = (made.flavors[0].clone(), wire.Revision { n: 1 })
+    let (makers, one) = ([declaration()?, sessions_declared()?], wire.Revision { n: 1 })
     let session = wire.SessionKey { hi: random()?, lo: random()? }
     let tabs: Vec<wire.TabKey> = []
     for i in 0..runs.len() {
+        let m = if runs[i].creator == SESSIONS { 1 } else { 0 }
+        let (creator, flavor) = (makers[m].name.clone(), makers[m].flavors[0].clone())
         let (key, tab) = (runs[i].block, wire.TabKey { hi: random()?, lo: random()? })
         let run = wire.Run { id: runs[i].run, server: wire.InstanceId { hi: 0, lo: 0 }, generation: wire.CreatorGeneration { n: 0 }, state: .Running, started: now }
         rows.blocks.push(wire.Block {
-            key, alias: wire.Alias { n: i.to_u32() + 1 }, session, home: .Here, facts: flavor.facts.clone(), made_by: wire.FlavorRef { creator: made.name.clone(), flavor: flavor.name.clone() },
+            key, alias: wire.Alias { n: i.to_u32() + 1 }, session, home: .Here, facts: flavor.facts.clone(), made_by: wire.FlavorRef { creator, flavor: flavor.name.clone() },
             started_by: state.Caller { actor: store.Actor { principal: .Owner }, evidence: .Issued }.attribution(), acts_for: .Known(.Unknown), reach: .Granted,
             created: now, on_end: .Keep, revision: one, run: .Some(run),
         })

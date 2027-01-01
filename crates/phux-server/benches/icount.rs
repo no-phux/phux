@@ -43,6 +43,8 @@ use serde::de::DeserializeOwned;
 
 const WATCHERS: usize = 20;
 const BLOCKS: usize = 200;
+/// Most answers hold the version of the server, which is not as long in each release.
+const VERSION: usize = env!("CARGO_PKG_VERSION").len();
 
 #[derive(Clone, Copy)]
 enum Who {
@@ -256,7 +258,7 @@ fn setup_sessions(who: Who) -> Ready {
         caller: None,
         asked_by: None,
     });
-    ready.goes_with(12, who.of(6_818, 6_596));
+    ready.goes_with(12, who.of(6_811, 6_589) + VERSION);
     ready
 }
 
@@ -271,7 +273,7 @@ fn setup_session(who: Who) -> Ready {
         name: None,
         asked_by: None,
     });
-    ready.goes_with(31, who.of(249_965, 242_956));
+    ready.goes_with(31, who.of(249_958, 242_949) + VERSION);
     ready
 }
 
@@ -282,7 +284,7 @@ fn setup_commit(who: Who) -> Ready {
         let rename = Request::rename_session(session, name.to_owned());
         ready.message = change(&rename, BLOCKS + number);
         if number == 1 {
-            ready.goes_with(111, who.of(451, 442));
+            ready.goes_with(111, who.of(444, 435) + VERSION);
             let now = ready
                 .room
                 .look(|model| model.session(session).map(|it| it.name.clone()));

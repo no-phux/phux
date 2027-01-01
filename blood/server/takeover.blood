@@ -17,7 +17,7 @@ priv const F_GETFD: i32 = 1
 pub const ANYHOW: str = "--anyhow"
 
 /// What the thread hears that watches over it.
-priv enum Told {
+priv enum News {
     /// These stay open for whoever goes on.
     Open(Vec<i32>),
     /// This program can have it all again.
@@ -79,8 +79,8 @@ pub fn tries(left: [u8]) needs { Io, std.sys.Random } fails { Refused } {
 priv fn has_edge(asked: Asked) needs { std.sys.Fs, std.sys.Process, Bsd } fails { Refused } {
     let own = proc_of(std.sys.Process.pid().to_i32())
     let theirs = if own is .Some(p) { (started_with(p.up) ?? ("", [])).0 } else { "" }
-    if (try edge_beside(own_program(), "", asked)) is .Ok(_) { return }
-    let _ = edge_beside(theirs, "", asked)?
+    if (try edge_beside(own_program(), "", asked, "")) is .Ok(_) { return }
+    let _ = edge_beside(theirs, "", asked, "")?
 }
 
 /// The arguments of the server that started this process. None if that is no server. If the system does not say them,
@@ -118,14 +118,14 @@ pub fn open(socket: str) -> (store.Store, Host) needs { Io, std.sys.Random } fai
 /// Takes over what the program of before left in the open file `fd`, or what it can of that if `asked.anyhow`. When this
 /// fails, no program could have it.
 pub fn goes_on(fd: i32, asked: Asked) -> Begun needs { Io, std.sys.Random } fails { Refused } {
-    let told = std.sync.Channel.unbounded<Told>()
+    let told = std.sync.Channel.unbounded<News>()
     // Another thread has no way to ask for these.
     let way = Way { own: own_program(), args: std.os.args(), env: std.sys.Env.snapshot(), open: [fd], tried: asked.anyhow.clone() }
     let got = scope {
-        let watch = fork { watches(told, way) }
+        let watch = fork { leads_back(told, way) }
         let begun = try { if asked.anyhow.is_empty() { steps(fd, asked, told)? } else { (steps_anyhow(fd, asked, told)?, Option<i32>.None) } }
         // The other thread says whether there was time enough, and if not it never comes back.
-        let _ = told.send(if begun is .Err(no) { Told.Failed(no.why.clone()) } else { .Done })
+        let _ = told.send(if begun is .Err(no) { News.Failed(no.why.clone()) } else { .Done })
         watch.join()
         move begun
     }
@@ -156,7 +156,7 @@ pub fn open_left(before: Before, fd: i32, lock: Option<i32>) -> Vec<i32> {
     open
 }
 
-priv fn steps(fd: i32, asked: Asked, told: std.sync.Channel<Told>) -> (Begun, Option<i32>) needs { Io, std.sys.Random } fails { Refused } {
+priv fn steps(fd: i32, asked: Asked, told: std.sync.Channel<News>) -> (Begun, Option<i32>) needs { Io, std.sys.Random } fails { Refused } {
     let before = read_before(left_in(fd)?)?
     let named = absolute(named_in(asked))
     if before.lock is .Some(n) { if stops("lock closed", named) { std.os.close_quiet(std.os.from_raw(n)) } }
@@ -184,7 +184,7 @@ priv fn steps(fd: i32, asked: Asked, told: std.sync.Channel<Told>) -> (Begun, Op
         Address.claim(named)?
     }
     let address = match move rest { .Ok(a) => a, .Err(no) => { trial.failed(); fail no } }
-    let words = match try edge_beside(own_program(), named, asked) { .Ok(w) => w, .Err(no) => { trial.failed(); address.lets_go(); fail no } }
+    let words = match try edge_beside(own_program(), named, asked, phux_beside(installed(started_as()))) { .Ok(w) => w, .Err(no) => { trial.failed(); address.lets_go(); fail no } }
     let helper = match move (try greeted_edge(words, named, told)) { .Ok(h) => h, .Err(no) => { trial.failed(); address.lets_go(); fail no } }
     match move (try opens(path, lock, named)) {
         .Ok((kept, host)) => {
@@ -217,7 +217,7 @@ priv fn opens(path: str, lock: Option<i32>, named: str) -> (store.Store, Host) n
 }
 
 /// Starts the edge, and waits until it says that it is there.
-priv fn greeted_edge(words: Vec<str>, named: str, told: std.sync.Channel<Told>) -> Option<terminal.Helper> needs { Io } fails { Refused } {
+priv fn greeted_edge(words: Vec<str>, named: str, told: std.sync.Channel<News>) -> Option<terminal.Helper> needs { Io } fails { Refused } {
     if words.is_empty() { return .None }
     let helper = terminal.Helper.start(words) catch { why => fail refused("the edge can't be started (${why.errno})") }
     let _ = told.send(.Edge(helper.pid))
@@ -265,7 +265,7 @@ priv bundle Ways = { std.os.Libc, std.sys.Clock, std.sys.Stdio, std.sys.ProcSys,
 
 /// The thread that leads back when something failed, or when it took too long. It returns when all went well, or if no
 /// program at all can be started.
-priv fn watches(told: std.sync.Channel<Told>, from: Way) needs { Ways } {
+priv fn leads_back(told: std.sync.Channel<News>, from: Way) needs { Ways } {
     let way = from.clone()
     let until = std.sys.Clock.now() + GOES_ON_NS
     loop {

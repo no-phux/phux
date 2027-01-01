@@ -4,6 +4,7 @@ use std::fs::{self, File};
 use std::os::unix::fs::FileTypeExt as _;
 use std::path::Path;
 use std::process::{Command, Stdio};
+use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail, ensure};
 use nix::sys::signal::{Signal, kill};
@@ -12,7 +13,7 @@ use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::lane::{Env, Lane, strings, text, wait_until};
+use super::lane::{Env, Lane, STEP_SECS, strings, text, wait_until};
 use super::reports::SESSION;
 
 /// `urllib.parse.quote`'s safe set, which the app's link parser expects.
@@ -73,7 +74,7 @@ impl Lane {
         let phux = text(&self.phux);
         // Offline, so not --socket; HOME/config/state are this lane's own.
         let init = strings([&phux, "workload", "authority", "--init"]);
-        self.run(&init, 30, Some(&env))?;
+        self.run(&init, STEP_SECS, Some(&env))?;
         Ok(env)
     }
 
@@ -100,7 +101,7 @@ impl Lane {
             self.out.join("server-pid.txt"),
             format!("{}\n", server.id()),
         )?;
-        let deadline = self.host.clock.now() + 30.0;
+        let deadline = self.host.clock.now() + Duration::from_secs(STEP_SECS).as_secs_f64();
         while !fs::metadata(&socket).is_ok_and(|m| m.file_type().is_socket()) {
             if server.try_wait()?.is_some() {
                 bail!("isolated dev server exited; see server.log");
@@ -120,7 +121,7 @@ impl Lane {
         // Never log the pairing document: only the simulator's Documents see it.
         let phux = text(&self.phux);
         let pair = strings([&phux, "--socket", address, "pair", "--json", "--enroll"]);
-        let (paired, output) = self.quiet(&pair, Some(env), 30)?;
+        let (paired, output) = self.quiet(&pair, Some(env), STEP_SECS)?;
         ensure!(paired, "phux pair failed");
         let pair = serde_json::from_str(&output).context("unexpected phux pair output")?;
         self.connection(&pair)

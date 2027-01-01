@@ -136,10 +136,12 @@ pub fn is_of_share(name: str) -> bool { name == STATUS || name.starts_with("phux
 priv fn Calls.unconfirmed(c: Calls, name: str, args: std.json.Value) -> Option<Answer> {
     let tool = c.tools.find({ t => t.name == name && t.ends() })?
     if phux.values.at(args, "confirm") == phux.values.flag(true) || is_harmless(name, args) { return .None }
+    // One that is only a tool has the name of the command that it stands for.
+    let effect = std.text.join([w.clone() for w in tool.words if w != "tool"], " ")
     let message = phux.values.word("${name} is destructive; pass `confirm: true`")
     let retry = phux.values.record([("tool", phux.values.word(name)), ("arguments", phux.values.with(args, "confirm", phux.values.flag(true)))])
     let approval = phux.values.record([
-        ("kind", phux.values.word("explicit_confirmation")), ("required", phux.values.flag(true)), ("effect", phux.values.word(std.text.join(tool.words, " "))), ("retry", retry),
+        ("kind", phux.values.word("explicit_confirmation")), ("required", phux.values.flag(true)), ("effect", phux.values.word(effect)), ("retry", retry),
         ("policy", phux.values.word("An authorized caller must approve this exact effect before retrying. This is not server authorization.")),
     ])
     let error = phux.values.record([("code", phux.values.word("confirmation_required")), ("message", message)])

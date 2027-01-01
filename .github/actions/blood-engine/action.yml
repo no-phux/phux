@@ -51,7 +51,7 @@ runs:
         fi
     # Building the compiler takes minutes and depends only on the pin. It is kept as an artifact,
     # because the cache budget belongs to main. What it compiles is signed and published, so it has
-    # to come from this run, a green one of main's, or a push to main that tried it. Only a run that
+    # to come from this run, a green one of main's or BLOOD's, or a push to one that tried it. Only a run that
     # publishes nothing and leaves nothing for one that does, a pull request's or one with chosen jobs,
     # takes a branch's too.
     - name: Reuse a built compiler

@@ -5,6 +5,8 @@ namespace phux
 pub enum All {
     @Family(with: true) Sessions(Sessions),
     @Family(with: true) Panes(Panes),
+    @Family(with: true) Agents(Agents),
+    @Family(with: true) Recording(Recording),
     @Family(with: true) Maintain(Maintain),
     @Family(with: true) Scripting(Scripting),
 }
@@ -13,6 +15,8 @@ pub fn All.run(c: All, mut out: Out) -> u8 needs { Io, plugin.Carried } fails { 
     match c {
         .Sessions(one) => one.run(mut out)?,
         .Panes(one) => one.run(mut out)?,
+        .Agents(one) => one.run(mut out)?,
+        .Recording(one) => one.run(mut out)?,
         .Maintain(one) => one.run(mut out)?,
         .Scripting(one) => one.run(mut out)?,
     }
@@ -59,4 +63,4 @@ pub fn commands() -> Node {
 }
 
 /// Tools that are a command under another name. Each is a struct beside that command, whose `name` is the command's.
-pub fn more_tools() -> Vec<Spec> { [declared<phux.kill.AppClose>()] }
+pub fn more_tools() -> Vec<Spec> { [declared<phux.spawn.AppOpen>(), declared<phux.kill.AppClose>()] }

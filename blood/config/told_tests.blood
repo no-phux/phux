@@ -10,7 +10,7 @@ priv const FILES: [str; 22] = ["edits", "files1", "files2", "files3", "keys1", "
 
 /// A file of this folder, from wherever the tests run.
 priv fn text_of(name: str) -> str needs { std.sys.Fs } fails { Wrong } {
-    for at in ["told", "config/told", "blood/config/told"] {
+    for at in ["told", "../config/told", "config/told", "blood/config/told"] {
         let text: Option<str> = try std.sys.Fs.read_text("${at}/${name}")
         if text is .Some(found) { return found }
     }

@@ -3,6 +3,10 @@ namespace edge
 
 pub struct Now {
     run: Option<wire.RunId> = .None,
+    /// What it says that it does, whatever it asks.
+    says: Option<wire.Status> = .None,
+    /// It asked something after it last said to do something else.
+    asked_last: bool = false,
     pub down: Option<wire.Down> = .None,
     pub status: Option<wire.Status> = .None,
     pub size: Option<wire.SizeOwner> = .None,
@@ -39,10 +43,12 @@ pub fn Now.follow(mut n: Now, block: wire.BlockKey, run: Option<wire.Run>) -> Ve
     if is_over || n.run != id {
         for ask in n.asks { out.push(.AskOver(wire.ChangeAskOver { block, ask: ask.id.clone() })) }
         n.asks = []
+        n.asked_last = false
     }
     let blank = wire.Status {}
     if n.run != id && n.status is .Some(status) {
         if status != blank { out.push(.Status(wire.ChangeStatus { block, status: blank.clone() })); n.status = .Some(blank) }
+        n.says = .None
     }
     n.run = id
     out
@@ -52,8 +58,22 @@ pub fn Now.ask(mut n: Now, block: wire.BlockKey, ask: wire.Ask, mut out: Vec<wir
     if n.asks.find_index({ had => had.id == ask.id }) is .Some(at) {
         if n.asks[at] == ask { return }
         n.asks[at] = ask.clone()
-    } else { n.asks.push(ask.clone()) }
+    } else { n.asks.push(ask.clone()); n.asked_last = true }
     out.push(.Ask(wire.ChangeAsk { block, ask: ask.clone() }))
+}
+
+/// What it does now: it waits for a person while a question is open that came after what it says. True if it finished.
+pub fn Now.tells(mut n: Now, block: wire.BlockKey, at: wire.Stamp, mut out: Vec<wire.Change>) -> bool {
+    let does_wait = n.asked_last && !n.asks.is_empty()
+    if n.says is .None && n.status is .None && !does_wait { return false }
+    let status = n.says.clone() ?? wire.Status {}
+    if does_wait { status.activity = .Known(.NeedsYou) }
+    if n.status == Option.Some(status.clone()) { return false }
+    let finished = (n.works() || n.is_at(.NeedsYou)) && status.activity == .Known(.Done)
+    n.status = .Some(status.clone())
+    out.push(.Status(wire.ChangeStatus { block, status }))
+    if finished { n.finished = .Some(at); out.push(.Finished(wire.ChangeFinished { block, at })) }
+    finished
 }
 
 priv fn strength(what: wire.UnseenWhat) -> u8 { match what { .Output => 0, .Bell => 1, .Finished => 2 } }
@@ -89,16 +109,18 @@ pub fn Live.change_one(mut l: Live, m: state.Model, key: wire.BlockKey, edit: (m
 }
 
 pub fn Live.status(mut l: Live, m: state.Model, block: wire.BlockKey, status: wire.Status, at: wire.Stamp) -> News {
+    l.says(m, block, at, { now, _out =>
+        let did = now.says.clone() ?? wire.Status {}
+        if did.activity != status.activity { now.asked_last = false }
+        now.says = .Some(status.clone())
+    })
+}
+
+/// Changes what a block says or asks, and what it does by that.
+priv fn Live.says(mut l: Live, m: state.Model, block: wire.BlockKey, at: wire.Stamp, edit: (mut Now, mut Vec<wire.Change>) -> ()) -> News {
     let g = Gathered.new()
     let finished = false
-    l.change(m, block, mut g, { now, out =>
-        if now.status != Option.Some(status.clone()) {
-            finished = (now.works() || now.is_at(.NeedsYou)) && status.activity == .Known(.Done)
-            now.status = .Some(status.clone())
-            out.push(.Status(wire.ChangeStatus { block, status: status.clone() }))
-            if finished { now.finished = .Some(at); out.push(.Finished(wire.ChangeFinished { block, at })) }
-        }
-    })
+    l.change(m, block, mut g, { now, out => edit(mut now, mut out); finished = now.tells(block, at, mut out) })
     let whole = whole_of(m, block)
     if finished && !l.is_shown(whole) { l.change(m, whole, mut g, { now, out => now.mark(whole, .Finished, at, mut out) }) }
     l.publish(g)
@@ -118,19 +140,19 @@ pub fn Live.happened(mut l: Live, m: state.Model, block: wire.BlockKey, what: wi
     l.change_one(m, whole, { now, out => now.mark(whole, what, at, mut out) })
 }
 
-pub fn Live.ask(mut l: Live, m: state.Model, block: wire.BlockKey, ask: wire.Ask) -> News { l.change_one(m, block, { now, out => now.ask(block, ask, mut out) }) }
+pub fn Live.ask(mut l: Live, m: state.Model, block: wire.BlockKey, ask: wire.Ask, at: wire.Stamp) -> News { l.says(m, block, at, { now, out => now.ask(block, ask, mut out) }) }
 
 /// These are all that the block asks now.
-pub fn Live.asks(mut l: Live, m: state.Model, block: wire.BlockKey, asks: Vec<wire.Ask>) -> News {
-    l.change_one(m, block, { now, out =>
+pub fn Live.asks(mut l: Live, m: state.Model, block: wire.BlockKey, asks: Vec<wire.Ask>, at: wire.Stamp) -> News {
+    l.says(m, block, at, { now, out =>
         for had in now.asks { if !(asks.any { ask => ask.id == had.id }) { out.push(.AskOver(wire.ChangeAskOver { block, ask: had.id.clone() })) } }
         now.asks.retain { had => asks.any { ask => ask.id == had.id } }
         for ask in asks { now.ask(block, ask, mut out) }
     })
 }
 
-pub fn Live.ask_over(mut l: Live, m: state.Model, block: wire.BlockKey, ask: wire.AskId) -> News {
-    l.change_one(m, block, { now, out =>
+pub fn Live.ask_over(mut l: Live, m: state.Model, block: wire.BlockKey, ask: wire.AskId, at: wire.Stamp) -> News {
+    l.says(m, block, at, { now, out =>
         let before = now.asks.len()
         now.asks.retain { had => had.id != ask }
         if now.asks.len() < before { out.push(.AskOver(wire.ChangeAskOver { block, ask: ask.clone() })) }

@@ -95,7 +95,7 @@ pub fn Health.json(h: Health) -> std.json.Value {
     ])
 }
 
-priv fn PluginHealth.json(p: PluginHealth) -> std.json.Value {
+priv fn OneHealth.json(p: OneHealth) -> std.json.Value {
     let none = listed_json([])
     made([
         ("manifest_path", text(p.row.at)), ("plugin_id", text_or_null(p.row.id)), ("configured", flag(true)), ("enabled", flag(p.row.enabled)),

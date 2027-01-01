@@ -1,0 +1,112 @@
+/// The sessions of agents: whoever may bind a block adds to them, and the block hears what its agent does.
+namespace phuxd
+
+priv fn with_logs() -> Bench fails { wire.Fault, state.Refusal } {
+    let b = new_bench()?
+    let made = sessions_declared()?
+    b.h.is_up(Maker { id: LOGS, name: made.name.clone(), declaration: made, generation: .Some(wire.CreatorGeneration { n: 1 }), line: [0; 32] })
+    b
+}
+
+/// What the creators in this process do with what they were told.
+priv fn Bench.goes_round(mut b: Bench, mut s: Sessions) {
+    for what in std.mem.take(mut b.h.makers[1].told) {
+        // The store of these tests keeps no options.
+        if what is .Start(m) { s.told(.Start(creator.Start { options: wire.Opaque { format: ABOUT, bytes: std.bytes.of_str("{\"provider\":\"test\"}") }, ..m.clone() }), b.h.at) } else { s.told(what, b.h.at) }
+    }
+    for what in s.take_says() { b.h.heard(LOGS, what.clone()) }
+    b.settle()
+}
+
+priv fn Bench.opens_session(mut b: Bench, mut s: Sessions, host: wire.BlockKey) -> wire.BlockKey fails { wire.Fault, state.Refusal } {
+    let was = b.h.m.blocks.keys_cloned()
+    let made_by = wire.FlavorRef { creator: wire.CreatorName.new(SESSIONS)?, flavor: wire.FlavorName.new(SESSION)? }
+    let block = wire.NewBlock { made_by, options_digest: wire.Digest { bytes: std.crypto.sha256(std.bytes.of_str("{}")) }, on_end: .Remove, reach: .Granted, start: .Yes, borrow: false, bound_to: .Some(host) }
+    b.does(.Open(wire.OpOpen { block, at: .Detached(wire.PlaceAtDetached { session: b.ours, why: .NoView }) }))?
+    b.goes_round(mut s)
+    for key in b.h.m.blocks.keys_cloned() { if !was.contains(key) { return key } }
+    host
+}
+
+priv fn Bench.adds_record(mut b: Bench, mut s: Sessions, client: u32, session: wire.BlockKey, kind: str) {
+    b.calls(client, .Block(b.here(session)), "add", wire.Opaque { format: RECORDS, bytes: std.bytes.of_str("{\"type\":\"$kind\"}") })
+    b.goes_round(mut s)
+}
+
+/// What the block was told since the last time.
+priv fn Bench.reports(mut b: Bench, host: wire.BlockKey) -> str {
+    let out: Vec<str> = []
+    for what in std.mem.take(mut b.h.makers[0].told) {
+        if what is .MethodCall(m) { if m.method == REPORT && m.block == Option.Some(host) && m.by == state.Caller.server().attribution() { out.push(std.text.from_utf8_lossy(m.args.bytes)) } }
+    }
+    std.text.join(out, " ")
+}
+
+test "a block hears what its newest session says, and when there is none any more" {
+    let (b, s) = (with_logs()?, Sessions.new(1 << 20))
+    let host = b.block(b.ours)?
+    let owner = b.owner()
+    let first = b.opens_session(mut s, host)?
+    assert b.reports(host).contains("\"session\":true")
+    b.adds_record(mut s, owner, first, "prompt")
+    std.test.assert_eq("works", b.reports(host), "{\"activity\":\"working\",\"session\":true}")
+    b.adds_record(mut s, owner, first, "tool_start")
+    std.test.assert_eq("nothing new", b.reports(host), "")
+    let second = b.opens_session(mut s, host)?
+    let _ = b.reports(host)
+    b.adds_record(mut s, owner, first, "ask")
+    std.test.assert_eq("an older one", b.reports(host), "")
+    b.adds_record(mut s, owner, second, "session_end")
+    std.test.assert_eq("the older one again", b.reports(host), "{\"activity\":\"needs_you\",\"session\":true}")
+    b.adds_record(mut s, owner, first, "session_end")
+    std.test.assert_eq("none", b.reports(host), "{\"activity\":\"unknown\",\"session\":false}")
+    assert b.heard(owner)?.results.len() == 5
+}
+
+test "who may not bind a block adds nothing to its session, and no program speaks for another block" {
+    let (b, s) = (with_logs()?, Sessions.new(1 << 20))
+    let (host, other) = (b.block(b.ours)?, b.block(b.theirs)?)
+    let session = b.opens_session(mut s, host)?
+    let _ = b.reports(host)
+    let looks = b.guest([everywhere([.Observe, .Input, .Create])])
+    let elsewhere = b.guest([state.Clause { on: .Session(b.theirs), verbs: state.all_verbs() }])
+    b.sits_in(elsewhere, other)
+    for who in [looks, elsewhere] {
+        b.adds_record(mut s, who, session, "session_end")
+        let heard = b.heard(who)?
+        assert heard.results.is_empty() && !heard.fails.is_empty() && b.reports(host).is_empty()
+    }
+    assert s.all[0].log.ended is .None
+    // That a session says something is the server's to tell: whoever calls it is taken for a hook.
+    let owner = b.owner()
+    b.calls(owner, .Block(b.here(host)), REPORT, wire.Opaque { format: "terminal.report/1", bytes: std.bytes.of_str("{\"activity\":\"done\",\"session\":true}") })
+    std.test.assert_eq("as the server", b.reports(host), "")
+}
+
+priv fn adding(lo: u64, kind: str) -> wire.ToCreator {
+    .MethodCall(creator.MethodCall {
+        request_id: 1, generation: wire.CreatorGeneration { n: 1 }, block: .Some(wire.BlockKey { hi: 0, lo }), run: .Some(wire.RunId { n: 1 }), method: "add",
+        args: wire.Opaque { format: RECORDS, bytes: std.bytes.of_str("{\"type\":\"$kind\"}") }, by: state.Caller.server().attribution(), operation: wire.OperationId { hi: 1, lo },
+    })
+}
+
+test "the oldest that is over makes room, and what goes on is the same" {
+    let s = Sessions.new(1 << 20)
+    let generation = wire.CreatorGeneration { n: 1 }
+    let options = wire.Opaque { format: ABOUT, bytes: std.bytes.of_str("{\"provider\":\"test\"}") }
+    let (run, flavor) = (wire.RunId { n: 1 }, wire.FlavorName.new(SESSION)?)
+    for lo in 0..=MOST_SESSIONS { s.told(.Start(creator.Start { generation, block: wire.BlockKey { hi: 0, lo }, run, flavor: flavor.clone(), options: options.clone() }), wire.Stamp { n: lo }) }
+    assert s.all.len() == MOST_SESSIONS && s.take_says().any({ one => one is .StartFailed(_) })
+    s.told(adding(7, "session_end"), wire.Stamp { n: 9 })
+    s.told(adding(3, "session_end"), wire.Stamp { n: 8 })
+    s.told(adding(5, "prompt"), wire.Stamp { n: 8 })
+    s.told(adding(5, "prompt"), wire.Stamp { n: 99 })
+    assert !(s.take_says().any { one => one is .RequestFailed(_) })
+    s.told(.Start(creator.Start { generation, block: wire.BlockKey { hi: 9, lo: 9 }, run, flavor, options }), wire.Stamp { n: 10 })
+    let there = [one.block.lo for one in s.all]
+    assert !there.contains(3) && there.contains(7) && there.contains(5) && s.all[s.all.len() - 1].block.hi == 9
+    let next = Sessions.new(1 << 20)
+    for one in s.carry() { next.goes_on(one.block, one.run, generation, one.carried)? }
+    assert next.all.len() == s.all.len()
+    for i in 0..s.all.len() { assert next.all[i].log.written() == s.all[i].log.written() }
+}

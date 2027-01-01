@@ -47,6 +47,8 @@ pub struct AppClose {
     /// Required explicit destructive-operation confirmation.
     @phux.Verb(flag: "--yes", tool: "confirm", schema: r#"{"required":true,"const":true}"#)
     pub yes: bool,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Killed>,
 }
 
 @derive(std.Json, std.JsonSchema)
@@ -77,9 +79,8 @@ pub fn run(c: Kill, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refu
             fail no
         },
     }
-    let ends = held.ends()
-    let kind = if !target.starts_with("^") { "" } else { match held.thing { .Session(_) => "session ", .Tab(_) => "tab ", .Block(_) => "" } }
-    out.confirm(c.yes, "kill ${kind}${typed}${several(ends)}${c.remote.there()}")?
+    let ends = held.ends().len()
+    out.confirm(c.yes, "kill ${held.kind(target)}${typed}${several(ends)}${c.remote.there()}")?
     let op = held.thing.close()
     let done = match operation { .Some(o) => try l.change_as(o, op, []), .None => try l.change(op, []) }
     if done is .Err(no) { fail l.numbered(no, held.view) }
@@ -105,5 +106,5 @@ priv fn server(c: Kill, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.
         fail phux.misused("`kill --server` is local-socket only: no server is ended from another computer",
             "`ssh HOST phux kill --server` ends it there; `phux kill --remote HOST NAME` ends a session")
     }
-    phux.start.stopped(mut out)?
+    phux.stop.stopped(mut out)?
 }

@@ -1,0 +1,83 @@
+/// Who is paired, here or not, for what depends on that: what a block runs that a key starts, and what a move gives to
+/// others. The edge reads the files anew for each such decision, and what it said before counts for none. While it can't
+/// say, only the owner does such things.
+namespace phuxd
+
+/// Everybody with a record that counts, and the links that will start a block and were not used yet.
+pub struct Everybody { pub paired: Vec<Guest> = [], pub starts: Vec<(str, wire.BlockKey)> = [] }
+
+/// What goes on once the edge has said it.
+pub enum Decides {
+    Asks(u32, wire.FromClient),
+    Starts { block: wire.BlockKey, run: wire.RunId, stored: store.Answer },
+    Reviews { block: wire.BlockKey, review: Review, stored: store.Answer },
+    Reviewed(creator.Reviewed),
+}
+
+pub struct Who {
+    /// For the decision that is made right now. None: it did not ask. A none in it: that can't be read.
+    pub now: Option<Option<Everybody>> = .None,
+    priv waits: Vec<(u32, Decides)> = [],
+}
+
+/// So long the edge has, also to come.
+priv const WHO_NS: u64 = 5_000_000_000
+
+/// Whether somebody is asked first. Then this is done again when they said it.
+pub fn Host.asks_first(mut h: Host, what: Decides) -> bool {
+    if h.who.now is .Some(_) { return false }
+    if !h.has_edge { h.knowing(h.without_edge(), what); return true }
+    h.calls.last += 1
+    let number = h.calls.last
+    h.who.waits.push((number, what.clone()))
+    h.edge.asks.push((number, .Everybody))
+    h.timer(WHO_NS, .Who(number))
+    true
+}
+
+/// Nobody comes without an edge. But a key on disk comes to the next server.
+priv fn Host.without_edge(h: Host) -> Option<Everybody> { if h.may_have_keys { .None } else { .Some(Everybody {}) } }
+
+/// The edge said it, or it is not waited for any more.
+pub fn Host.everybody_is(mut h: Host, number: u32, all: Option<Everybody>) {
+    let n = h.who.waits.find_index({ one => one.0 == number }) ?? { return }
+    let (_, what) = h.who.waits.remove(n) ?? { return }
+    h.edge.asks.retain { one => one.0 != number }
+    h.later(.Decides(all.clone(), what))
+}
+
+pub fn Host.knowing(mut h: Host, all: Option<Everybody>, what: Decides) {
+    h.who.now = .Some(all.clone())
+    match what {
+        .Asks(client, ask) => h.ask(client, ask.clone()),
+        .Starts { block, run, stored } => h.start_with(block, run, stored.clone()),
+        .Reviews { block, review, stored } => h.review_with(block, review, stored),
+        .Reviewed(said) => h.reviewed(said),
+    }
+    h.who.now = .None
+}
+
+/// None while that can't be read, and for what did not ask.
+pub fn Host.everybody(h: Host) -> Option<Everybody> { h.who.now.clone() ?? .None }
+
+/// Whether this client is heard no further: an answer that it waits for depends on who is paired.
+pub fn Host.holds_up(h: Host, client: u32) -> bool { h.who.waits.any { one => if one.1 is .Asks(of, _) { of == client } else { false } } }
+
+/// Whether this run begins once that is known.
+pub fn Host.begins_later(h: Host, key: wire.BlockKey, id: wire.RunId) -> bool {
+    h.who.waits.any { one => if one.1 is .Starts { block, run, .. } { block == key && run == id } else { false } }
+}
+
+/// Whether nothing is still to be done that the next server would not know of.
+pub fn Host.is_done(h: Host) -> bool { !h.has_work() && h.who.waits.is_empty() }
+
+/// Whether what this client asks may depend on who is paired.
+pub fn Host.depends_on_who(h: Host, i: u64, ask: wire.FromClient) -> bool {
+    match ask {
+        .Apply(m) => !h.clients[i].viewer.rights.is_owners || (m.op is .RunAgain(_) && !(m.options.clone() ?? []).is_empty() && !h.clients[i].is_the_owner()),
+        // It does what somebody else asked, or says what a run would begin with.
+        .BlockCall(m) => m.to is .Host && m.method == "host.approve",
+        .BlockRead(m) => m.to is .Host && m.method == "host.review",
+        _ => false,
+    }
+}

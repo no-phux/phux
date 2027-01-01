@@ -82,7 +82,7 @@ test "while nobody knows what the settings say, they allow nobody else anything"
         let i = greets(mut h, who("may", "[\"observe@global\",\"?signal@global\"]"))
         let ask: wire.FromClient = .DetachClients(client.DetachClients { request_id: 1 })
         let usual = refused_as(mut h, i, ask)
-        assert usual.0 == "needs_approval" && !usual.1.contains("settings")
+        assert usual.0 == "" && h.approvals.all.len() == 1
         h.rules = Rules.first(path, .Some(.Null))?
         let now = h.rules.now.clone()
         assert !now.forward.tcp && now.forward.allow.is_empty() && !now.forward.agent
@@ -90,10 +90,10 @@ test "while nobody knows what the settings say, they allow nobody else anything"
         assert now.defaults.approval_max_pending == 0 && now.defaults.approval_max_pending_total == 0
         // The owner can't be asked, and whoever wanted it hears why.
         let (reason, why) = refused_as(mut h, i, ask)
-        assert reason == "needs_approval" && why.contains("the settings can't be read") && why.contains("config.toml")
+        assert h.approvals.all.len() == 1 && reason == "needs_approval" && why.contains("the settings can't be read") && why.contains("config.toml")
         std.sys.write_text(path, "[restore]\non-start = false\n")?
         h.took_rules(try read_rules(path))
         assert h.rules.why_not() is .None && h.rules.now.forward.tcp && !h.rules.now.restore.on_start && h.rules.now.defaults.approval_max_pending == 64
-        assert refused_as(mut h, i, ask) == usual
+        assert refused_as(mut h, i, ask) == usual && h.approvals.all.len() == 2
     }
 }

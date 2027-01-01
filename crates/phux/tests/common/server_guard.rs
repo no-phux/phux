@@ -367,6 +367,7 @@ impl ServerSpawn {
         let mut cmd = super::ambient::phux_cmd(crate::runner::phux_bin());
         if self.env_clear {
             cmd.env_clear();
+            super::ambient::listen_only_where_told(&mut cmd);
         }
         xdg.apply(&mut cmd);
         if let Some(home) = &self.home {

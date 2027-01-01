@@ -31,6 +31,7 @@ priv const PROGRAMS: u64 = 1 << 32
 
 /// What the first byte says that this is.
 pub fn Conn.is_program(mut c: Conn) -> bool {
+    if !(c.words is .Phux) { return false }
     if c.door is .None && c.client is .None && !c.rx.is_empty() { if c.rx.view_of()[0] == '{' { c.door = .Some(Door { speaker: Speaker.new() }) } }
     c.door is .Some(_)
 }
@@ -43,6 +44,9 @@ priv fn Conn.line_end(mut c: Conn) -> Option<u64> {
     c.looked(end)
     if end < c.rx.len() { .Some(end) } else { .None }
 }
+
+/// Nothing of what it said and was not heard counts.
+pub fn Conn.forgets_rest(mut c: Conn) { c.rx.clear(); c.looked(0) }
 
 priv fn Conn.looked(mut c: Conn, at: u64) { if c.door is .Some(d) { let d = d.clone(); d.looked = at; c.door = .Some(d) } }
 
@@ -70,7 +74,7 @@ pub fn Conn.hear_lines(mut c: Conn, mut host: Host, now_ns: u64) {
 /// Whether a line of it is there to be heard now.
 pub fn Conn.has_line(c: Conn, now_ns: u64) -> bool {
     let .Some(d) = c.door else { return false }
-    !(c.stage is .Leaves { .. }) && !d.holds && d.paid_until <= now_ns && c.has_unheard()
+    !c.has_to_wait && !(c.stage is .Leaves { .. }) && !d.holds && d.paid_until <= now_ns && c.has_unheard()
 }
 
 /// Whether there is a line that it has to wait with.

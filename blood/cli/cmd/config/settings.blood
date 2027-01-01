@@ -26,7 +26,7 @@ pub struct Set {
     pub key: str,
     /// The new value, after `--` when it starts with a dash. A command is one argument, quoted as a shell would read
     /// it.
-    @phux.Verb(value: "VALUE", negative: true)
+    @phux.Verb(value: "VALUE", signed: true)
     pub value: str,
     @phux.Verb(with: true)
     pub json: phux.Json<Written>,
@@ -129,7 +129,7 @@ priv fn one(j: config.Joined, r: config.SettingRow) -> One {
     let parts: Vec<str> = [p.clone() for p in r.key.split(".")]
     let start = default_of(r, parts[1])
     let held = config.held_at(j.value, parts)
-    let value: Option<str> = if held is .Some(v) { .Some(config.shown(.Some(v.clone()))) } else if r.kind is .Color { start.clone() } else { .None }
+    let value: Option<str> = if held is .Some(v) { .Some(config.shown(.Some(v.clone()))) } else { start.clone() }
     let (origin, layer): (str, Option<str>) = match j.layer_of(r.key) {
         .Some(i) if i > 0 => (if j.layers[i].from is .User { "user" } else { "extends" }, .Some(j.layers[i].path.clone())),
         _ => ("default", .None),
@@ -145,9 +145,9 @@ priv fn one(j: config.Joined, r: config.SettingRow) -> One {
 
 priv fn default_of(r: config.SettingRow, name: str) -> Option<str> {
     if r.kind is .Color { return .Some(house_colour(name)) }
-    let shipped = config.parse(config.shipped(), "") ?? { return .None }
-    let held = config.held_at(shipped, [p.clone() for p in r.key.split(".")])?
-    .Some(config.shown(.Some(held)))
+    // Not every default is in the shipped file.
+    if (try config.parse(config.shipped(), "")) is .Ok(shipped) && config.held_at(shipped, [p.clone() for p in r.key.split(".")]) is .Some(held) { return .Some(config.shown(.Some(held))) }
+    match r.default { .Null => .None, .Str { value } => .Some(value.clone()), other => .Some(other.encode()) }
 }
 
 /// What the slots of `[theme]` are on a dark screen when nobody set them.

@@ -86,18 +86,20 @@ pub fn Host.remember(mut h: Host, kept: store.Store) needs { store.Sqlite } {
 
 /// Registers this server, and notes that the store is its own now.
 pub fn Host.registers(mut h: Host, mut kept: store.Store) needs { store.Sqlite } fails { Refused } {
-    h.register_own(mut kept, declaration() catch { _ => fail refused("what it can make has a name that none can have") })?
+    let odd = refused("what it can make has a name that none can have")
+    h.register_own(mut kept, TERMINALS, declaration() catch { _ => fail odd })?
+    h.register_own(mut kept, LOGS, sessions_declared() catch { _ => fail odd })?
     let name = own_name()?
     kept.is_ours_now(name, h.at) catch { why => fail refused(why.text()) }
 }
 
 /// Registers what makes blocks in this process. The secret is only for who comes back from elsewhere.
-pub fn Host.register_own(mut h: Host, mut kept: store.Store, made: wire.Declaration) needs { store.Sqlite } fails { Refused } {
+pub fn Host.register_own(mut h: Host, mut kept: store.Store, id: u64, made: wire.Declaration) needs { store.Sqlite } fails { Refused } {
     let line = h.fresh()
     let declared = std.text.from_utf8_lossy(wire.to_json(made) ?? { fail refused("what it can make can not be written down") })
     let asked = store.Registration { creator: made.name.clone(), declaration: declared, proof_hash: line }
     let generation = kept.register(asked, h.at) catch { why => fail refused(why.text()) }
-    h.is_up(Maker { id: 1, name: made.name.clone(), declaration: made.clone(), generation: .Some(generation), line })
+    h.is_up(Maker { id, name: made.name.clone(), declaration: made.clone(), generation: .Some(generation), line })
 }
 
 /// What ran when an earlier server ended can't be reached by this one, except for what goes on here.

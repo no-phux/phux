@@ -1,0 +1,26 @@
+/// `phux runtime-info`: what installers ask a `phux` before they use it. It reads no config and asks no server.
+namespace phux.runtime_info
+
+/// Inspect this binary's protocol and capabilities
+@derive(phux.Verb, Copy)
+@phux.Verb(name: "runtime-info", heading: "Scripting", order: 147, alone: true,
+    examples: "phux runtime-info\nphux runtime-info --json")
+pub struct RuntimeInfo {
+    @phux.Verb(with: true)
+    pub json: phux.Json<Info>,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Info {
+    pub schema_version: u32 = 1,
+    pub binary: str = "phux",
+    pub version: str,
+    pub protocol: phux.version.Protocol,
+    pub capabilities: Vec<str>,
+}
+
+pub fn run(_c: RuntimeInfo, mut out: phux.Out) -> u8 needs { phux.Io } {
+    if !out.json { out.line("phux ${phux.VERSION} (runtime-info schema 1)"); return 0 }
+    out.line(std.json.encode(Info { version: phux.VERSION, protocol: phux.version.installers(), capabilities: ["server-ensure-v1", "server-ensure-json-v1", "structured-spawn-v1", "host-add-v1"] }))
+    0
+}
