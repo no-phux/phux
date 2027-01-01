@@ -1,0 +1,160 @@
+/// What a share remembers, and what each method does. It is plain data: whoever works on it has it alone, and gives it
+/// back.
+namespace share
+
+/// The most bytes of all files, for anything more to be written.
+priv const MOST_IN_ALL: u64 = 10 * 1024 * 1024 * 1024
+/// How much one guest may write in so long.
+priv const MOST_WRITTEN: u64 = 32 * 1024 * 1024
+pub const WINDOW_MS: u64 = 10_000
+/// So many operations are remembered, for so long.
+priv const MOST_REMEMBERED: u64 = 4096
+priv const REMEMBER_MS: u64 = 24 * 60 * 60 * 1000
+/// The most that is shown of one file.
+priv const MOST_PAGE: u64 = 4 * 1024 * 1024
+
+pub const TEXT: str = "text/plain"
+pub const MARKDOWN: str = "text/markdown"
+pub const PNG: str = "image/png"
+
+/// A call of a method that changes something, as it came.
+pub struct Call {
+    pub method: str,
+    pub args: Said,
+    pub operation: str,
+    /// Who that is, as the owner reads it, and as nobody else is.
+    pub by: str,
+    pub party: str,
+    pub is_owner: bool,
+}
+
+/// What is asked and by whom, so that a name for one request is no name for another.
+priv fn Call.digest(c: Call) -> str {
+    let hash = std.crypto.Sha256.new()
+    for part in [std.bytes.of_str(c.method), std.bytes.of_str(c.party), c.args.bytes.clone()] {
+        hash.update(std.bytes.of_str("${part.len()} "))
+        hash.update(part)
+    }
+    std.enc.hex_str(hash.finish())
+}
+
+/// An operation that is over.
+@derive(std.Json)
+priv struct Finished { pub operation: str, pub request: str, pub at: u64, pub done: std.json.Value }
+
+/// What goes on in the next server.
+@derive(std.Json)
+priv struct Kept { pub said: Told, pub finished: Vec<Finished> = [] }
+
+/// What a guest wrote, since when.
+priv struct Wrote { pub by: str, pub since: u64, pub bytes: u64 }
+
+pub struct State {
+    priv feed: Feed,
+    priv finished: Vec<Finished> = [],
+    priv wrote: Vec<Wrote> = [],
+    /// The last change that was drawn.
+    priv drawn: Option<u64> = .None,
+}
+
+/// `carried` is what the server before wrote.
+pub fn state_of(f: Folder, root: std.os.DirFd, carried: Option<str>, now: u64) -> State needs { Disk } fails { No } {
+    let .Some(text) = carried else { return State { feed: Feed.new(f, root, .None, now) } }
+    let kept = std.json.decode<Kept>(text) ?? { fail no("what the server before left can't be read") }
+    State { feed: Feed.new(f, root, .Some(kept.said), now), finished: kept.finished }
+}
+
+/// Whether `state_of` can go on from this.
+pub fn can_be_had(text: str) -> bool { (try std.json.decode<Kept>(text)) is .Ok(_) }
+
+pub fn State.written(s: State) -> str { std.json.encode(Kept { said: s.feed.told.clone(), finished: s.finished.clone() }) }
+
+/// The number of the last change.
+pub fn State.last(s: State) -> u64 { s.feed.told.last }
+
+pub fn State.since(s: State, after: u64, is_owner: bool) -> News { s.feed.since(after, is_owner) }
+
+/// Sees what others did. Whether there is anything.
+pub fn State.look(mut s: State, f: Folder, root: std.os.DirFd, now: u64) -> bool needs { Disk } { s.feed.look(f, root, .None, now) }
+
+/// What is asked for. The same operation is done once, and hears the same again.
+pub fn State.change(mut s: State, f: Folder, root: std.os.DirFd, call: Call, now: u64) -> str needs { Disk } fails { No } {
+    let ask = ask_of(call.method, call.args)?
+    let request = call.digest()
+    if s.finished.find({ one => one.operation == call.operation }) is .Some(had) {
+        if had.request != request { fail no("nothing was done: this idempotency key was used for another request, or by somebody else") }
+        return std.json.encode(had.done)
+    }
+    // What others did before this was not done by this one.
+    let _ = s.feed.look(f, root, .None, now)
+    s.has_room(ask, call, now)?
+    let done = ask.run(f, root, now)?
+    if done is .Done(version) { let _ = s.feed.look(f, root, .Some(Mine { paths: ask.paths(), version: version.clone(), by: call.by.clone() }), now) }
+    s.finished.retain { one => one.at + REMEMBER_MS > now }
+    if s.finished.len() >= MOST_REMEMBERED { s.finished = s.finished[s.finished.len() + 1 - MOST_REMEMBERED..].to_vec() }
+    let said = done.text()
+    s.finished.push(Finished { operation: call.operation.clone(), request, at: now, done: std.json.decode<std.json.Value>(said) ?? .Null })
+    said
+}
+
+pub fn Ask.run(a: Ask, f: Folder, root: std.os.DirFd, now: u64) -> Done needs { Disk } fails { No } {
+    match a {
+        .Write { path, base, bytes } => f.write(root, path, base, bytes)?,
+        .Edit { path, old, new, base } => f.edit(root, path, old, new, base)?,
+        .Move { from, to, base } => f.rename(root, from, to, base)?,
+        .Remove { path, base } => {
+            f.checks(path)?
+            if f.differs(root, path, base)? is .Some(other) { return other }
+            f.remove(root, path, Room {}, now)?
+            .Done(.None)
+        },
+        .Restore(path) => { f.restore(root, path, now)?; .Done(f.now(root, path) ?? .None) },
+    }
+}
+
+priv fn State.has_room(mut s: State, ask: Ask, call: Call, now: u64) fails { No } {
+    let bytes = ask.weight()
+    if bytes == 0 { return }
+    if s.feed.bytes() + bytes > MOST_IN_ALL { fail no("the folder has more than 10 GiB, so nothing is added") }
+    if call.is_owner { return }
+    s.wrote.retain { one => one.since + WINDOW_MS > now }
+    let i = (s.wrote.find_index { one => one.by == call.party }) ?? { s.wrote.push(Wrote { by: call.party.clone(), since: now, bytes: 0 }); s.wrote.len() - 1 }
+    if s.wrote[i].bytes + bytes > MOST_WRITTEN { fail no("that is over 32 MiB in 10 seconds; wait a little") }
+    s.wrote[i].bytes += bytes
+}
+
+/// What only reads.
+pub fn Folder.answer(f: Folder, root: std.os.DirFd, method: str, args: Said) -> Said needs { Disk } fails { No } {
+    match method {
+        "share.list" => json_said(f.list(root, args_of<ToPath>(args)?.path)?),
+        "share.read" => {
+            let bytes = f.read(root, args_of<ToPath>(args)?.path)?
+            let out = std.bytes.Bytes.new()
+            out.push_str("${std.json.encode(version_of(bytes))}\n")
+            out.push_bytes(bytes)
+            Said { format: WITH_BYTES, bytes: std.bytes.Bytes.into_vec(move out) }
+        },
+        "share.grep" => json_said(std.json.encode(f.grep(root, args_of<Grep>(args)?)?)),
+        _ => fail no("no method $method"),
+    }
+}
+
+pub fn State.is_undrawn(s: State) -> bool { s.drawn != Option.Some(s.last()) }
+
+/// The names of the files, or the one file. A page that is to be drawn again after a start is not drawn yet.
+pub fn State.draw(mut s: State, f: Folder, root: std.os.DirFd) -> Said needs { Disk } {
+    s.drawn = .Some(s.last())
+    if f.only.is_empty() { return Said { format: MARKDOWN, bytes: std.bytes.of_str(table([(one.0.clone(), one.1.size) for one in s.feed.files.entries_cloned()])) } }
+    match try f.read(root, f.only) { .Ok(bytes) => page_of(f.only, bytes), .Err(why) => Said { format: TEXT, bytes: std.bytes.of_str(why.why) } }
+}
+
+pub const PNG_START: [u8; 8] = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
+
+/// How a file is shown. HTML and the like are text: what is in a share is not to be trusted.
+pub fn page_of(name: str, bytes: Vec<u8>) -> Said {
+    if bytes.len() > MOST_PAGE { return Said { format: TEXT, bytes: std.bytes.of_str("$name is too large to show") } }
+    if bytes.len() > 8 && bytes[..8] == PNG_START[..] { return Said { format: PNG, bytes: bytes.clone() } }
+    let text = std.text.from_utf8(bytes) ?? "\0"
+    if text.contains("\0") { return Said { format: TEXT, bytes: std.bytes.of_str("$name is neither text nor a PNG") } }
+    Said { format: if std.text.ascii_lower_str(name).ends_with(".md") { MARKDOWN } else { TEXT }, bytes: bytes.clone() }
+}

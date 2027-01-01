@@ -1,0 +1,167 @@
+/// What a program is taken to do: a play with a made-up clock.
+namespace agents
+
+priv const PLAYED: str = r#"
+kind = "t"
+binaries = ["t"]
+rules = [
+  { id = "working", state = "working", priority = 50, region = "viewport", match = { contains = "WORKING" } },
+  { id = "busy-title", state = "working", priority = 100, region = "title", match = { contains = "BUSY" } },
+  { id = "busy-progress", state = "working", priority = 75, region = "osc-progress", match = { contains = "4;3;" } },
+  { id = "idle-progress", state = "idle", priority = 75, region = "osc-progress", visible-idle = true, match = { contains = "4;0;" } },
+  { id = "blocked", state = "blocked", priority = 80, region = "viewport", match = { contains = "BLOCKED" } },
+  { id = "done", state = "done", priority = 70, region = "viewport", match = { contains = "DONE" } },
+  { id = "idle-positive", state = "idle", priority = 40, region = "viewport", visible-idle = true, match = { contains = "IDLE" } },
+  { id = "pager", priority = 200, region = "viewport", skip-state-update = true, match = { contains = "PAGER" } },
+]
+"#
+priv const NOTHING: str = "Pick one"
+priv const SECOND: u64 = 1_000_000_000
+
+priv struct Play { f: Finder, book: Book, now: u64 = SECOND, front: str = "t", pgid: i32 = 100 }
+
+priv fn Play.new() -> Play {
+    let book = Book.new()
+    book.add(Manifest.read(PLAYED) ?? { assert false; none() })
+    book.add(Manifest.read("kind = \"u\"\nbinaries = [\"u\"]") ?? { assert false; none() })
+    Play { f: Finder.new(Pace {}, SECOND), book }
+}
+
+/// It was seen in front, and has begun.
+priv fn Play.there() -> Play { let p = Play.new(); let _ = p.meets(); p.now += 4 * SECOND; p }
+
+priv fn Play.meets(mut p: Play) -> News {
+    p.now += SECOND / 2
+    p.f.look(p.book, .Some(.Some(Group { pgid: p.pgid, started: .Some(1), argv: [p.front.clone()] })), .None, p.now)
+}
+
+priv fn Play.sees(mut p: Play, line: str, title: str = "", progress: str = "") -> News {
+    p.now += p.f.every()
+    p.f.look(p.book, .None, .Some(Shows { title: title.clone(), progress: progress.clone(), lines: [line.clone()] }), p.now)
+}
+priv fn Play.waits(mut p: Play) -> News { p.now += p.f.every(); p.f.look(p.book, .None, .None, p.now) }
+priv fn t(does: Does) -> News { .Does(Report { kind: "t", does }) }
+priv fn Play.told(p: Play) -> Option<Does> { .Some(p.f.told?.does) }
+
+/// Its hook said so.
+priv fn said(does: Does) -> Play { let p = Play.there(); assert p.f.hook(does, p.now) == t(does); p }
+
+test "what the screen shows is told once, after the program has begun" {
+    let p = Play.new()
+    assert p.meets() == .Nothing && p.sees("WORKING") == .Nothing
+    p.now += 3 * SECOND
+    assert p.sees("WORKING") == t(.Working) && p.sees("WORKING") == .Nothing && p.waits() == .Nothing
+    assert p.sees("BLOCKED") == t(.Blocked) && p.sees("PAGER") == .Nothing && p.sees("DONE") == t(.Done)
+}
+
+test "a busy program is idle when it looks so for a while, and at once when it says so" {
+    let p = Play.there()
+    assert p.sees("WORKING") == t(.Working)
+    assert p.sees(NOTHING) == .Nothing && p.sees(NOTHING) == .Nothing && p.sees(NOTHING) == t(.Idle)
+    assert p.sees("WORKING") == t(.Working) && p.sees("IDLE") == t(.Idle)
+    assert p.sees("WORKING") == t(.Working) && p.sees(NOTHING) == .Nothing && p.sees("WORKING") == .Nothing && p.sees(NOTHING) == .Nothing
+}
+
+test "a program that is gone for one look is not" {
+    let p = Play.there()
+    assert p.sees("WORKING") == t(.Working)
+    p.front = "make"
+    assert p.meets() == .Nothing && p.meets() == .Gone && p.meets() == .Nothing && p.f.kind() is .None
+    let q = Play.there()
+    assert q.sees("WORKING") == t(.Working)
+    assert q.f.look(q.book, .Some(.None), .None, q.now) == .Nothing && q.f.kind() == Option.Some("t")
+    q.front = "u"
+    assert q.meets() == .Another("u")
+}
+
+test "who is in front is read when another group is, or after a while" {
+    let p = Play.there()
+    assert !p.f.wants_group(.Some(100), p.now - SECOND) && p.f.wants_group(.Some(101), p.now - SECOND) && p.f.wants_group(.None, p.now + 2 * SECOND)
+    assert p.f.wants_screen(false) && p.sees("IDLE") == t(.Idle) && !p.f.wants_screen(false) && p.f.wants_screen(true)
+}
+
+// ---- Its hook ----
+
+test "a screen that says nothing does not replace what a hook said" {
+    for does in [Does.Blocked, .Done] {
+        let p = said(does)
+        for _n in 0..20 { assert p.sees(NOTHING) == .Nothing && p.waits() == .Nothing }
+        assert p.told() == Option.Some(does)
+    }
+}
+
+test "a state on the screen ends it" {
+    for (line, does) in [("WORKING", Does.Working), ("DONE", .Done), ("IDLE", .Idle)] { let p = said(.Blocked); assert p.sees(line) == t(does) }
+}
+
+test "a busy title is news only when it was quiet for a while" {
+    for (title, progress) in [("BUSY", ""), ("", "4;3;")] {
+        let p = said(.Blocked)
+        for _n in 0..20 { assert p.sees(NOTHING, title, progress) == .Nothing }
+        assert p.sees(NOTHING) == .Nothing
+        p.now += SECOND
+        assert p.sees(NOTHING, title, progress) == .Nothing && p.sees(NOTHING) == .Nothing
+        p.now += 3 * SECOND
+        assert p.sees(NOTHING, title, progress) == t(.Working)
+        let done = said(.Done)
+        assert done.sees(NOTHING, title, progress) == t(.Working)
+    }
+    let p = said(.Blocked)
+    assert p.sees("WORKING", "BUSY") == .Nothing && p.sees("WORKING") == t(.Working)
+    let done = said(.Done)
+    assert done.sees(NOTHING, "", "4;0;") == .Nothing
+}
+
+test "after somebody typed, it says that it goes on" {
+    let p = said(.Blocked)
+    assert p.sees(NOTHING) == .Nothing && p.f.is_answered() && !p.f.is_answered() && p.sees(NOTHING) == t(.Idle)
+    // Nothing was printed since the last look, and the screen is read all the same.
+    let r = said(.Blocked)
+    assert r.sees(NOTHING) == .Nothing && !r.f.wants_screen(false) && r.f.is_answered() && r.f.wants_screen(false)
+    let q = said(.Blocked)
+    q.f.may_be_answered()
+    assert q.sees(NOTHING) == .Nothing && q.sees(NOTHING, "BUSY") == t(.Working)
+}
+
+test "the same again is passed on, and the next one ends it" {
+    let p = said(.Done)
+    assert p.f.hook(.Done, p.now) == t(.Done) && p.f.hook(.Working, p.now) == t(.Working)
+}
+
+test "a hook ends with its program, and waits only for a while for one" {
+    let p = said(.Blocked)
+    p.front = "u"
+    assert p.meets() == .Another("u")
+    let early = Play.new()
+    assert early.f.hook(.Blocked, early.now) == .Nothing && early.meets() == t(.Blocked)
+    let late = Play.new()
+    assert late.f.hook(.Blocked, late.now) == .Nothing
+    late.now += 2 * SECOND
+    assert late.meets() == .Nothing
+    late.now += 3 * SECOND
+    assert late.sees(NOTHING) == t(.Idle)
+}
+
+// ---- Its session ----
+
+test "an open session is believed before the screen" {
+    let p = Play.there()
+    assert p.f.session(true, .None, p.now) == .Nothing && p.sees("BLOCKED") == .Nothing && p.told() is .None && p.sees(NOTHING) == t(.Idle)
+    for does in [Does.Done, .Working] {
+        let q = Play.there()
+        assert q.f.session(true, .Some(does), q.now) == t(does)
+        for _n in 0..5 { assert q.sees(NOTHING) == .Nothing }
+        assert q.sees("IDLE") == (if does == .Done { t(.Idle) } else { .Nothing })
+    }
+}
+
+test "a hook counts less than the session" {
+    let p = Play.there()
+    assert p.f.session(true, .Some(.Working), p.now) == t(.Working) && p.f.hook(.Blocked, p.now) == .Nothing && p.told() == Option.Some(.Working)
+}
+
+test "the screen is told again when the session is over" {
+    let p = Play.there()
+    assert p.sees("BLOCKED") == t(.Blocked) && p.f.session(true, .None, p.now) == .Nothing && p.sees("BLOCKED") == .Nothing
+    assert p.f.session(false, .None, p.now) == .Nothing && p.sees("BLOCKED") == t(.Blocked) && p.sees("BLOCKED") == .Nothing
+}

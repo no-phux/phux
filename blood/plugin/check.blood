@@ -1,0 +1,158 @@
+/// What a manifest has to keep to beyond the kinds of its values. Names and texts lose the blanks around them here.
+namespace plugin
+
+priv const MOST_ID: u64 = 120
+
+/// Letters, digits, `_`, `-` and `:`, and in the id of a plugin also dots.
+pub fn identity(text: str, dots: bool, label: str) -> str fails { config.Trouble } {
+    let id = text.trim()
+    let fits = id.skip_bytes(0, { b => std.text.is_ascii_alnum(b) || b == '_' || b == '-' || b == ':' || dots && b == '.' }) == id.len()
+    if id.is_empty() || id.len() > MOST_ID || !fits || names_a_folder(label) && is_taken(id) { fail trouble("invalid ${label}") }
+    id
+}
+
+/// These become folders of what the server keeps, where dots alone lead out and `server` is a file of its own.
+priv fn names_a_folder(label: str) -> bool { label == "plugin id" || label == "plugin startup id" || label == "plugin lua script name" }
+priv fn is_taken(id: str) -> bool { std.text.eq_ignore_ascii_case(id, "server") || id.replace(".", "").is_empty() }
+
+pub fn is_in(word: str, words: [str]) -> bool { words.any({ w => w == word }) }
+
+pub fn needed(text: str, label: str) -> str fails { config.Trouble } {
+    let out = text.trim()
+    if out.is_empty() { fail trouble("${label} is required") }
+    out
+}
+
+pub fn trimmed(text: Option<str>) -> Option<str> {
+    let out = text?.trim()
+    if out.is_empty() { .None } else { .Some(out) }
+}
+
+pub fn words(command: Vec<str>) -> Vec<str> fails { config.Trouble } {
+    if command.is_empty() { fail trouble("plugin command must not be empty") }
+    each(command, "plugin command part")?
+}
+
+priv fn each(all: Vec<str>, label: str) -> Vec<str> fails { config.Trouble } {
+    let out: Vec<str> = []
+    for one in all { out.push(needed(one, label)?) }
+    out
+}
+
+pub fn once(ids: Vec<str>, label: str) fails { config.Trouble } {
+    let seen: Set<str> = Set.new<str>()
+    for id in ids {
+        if id.len() > MOST_ID || seen.contains(id) { fail trouble("duplicate ${label} id '${id}'") }
+        seen.insert(id.clone())
+    }
+}
+
+/// What a person or an event runs.
+pub fn Manifest.check_runs(mut m: Manifest) fails { config.Trouble } {
+    for i in 0..m.build.len() { m.build[i].command = words(m.build[i].command)? }
+    for i in 0..m.agents.len() { m.agents[i].check()? }
+    once([a.id.clone() for a in m.agents], "plugin agent")?
+    for i in 0..m.actions.len() { m.actions[i].check()? }
+    once([a.id.clone() for a in m.actions], "plugin action")?
+    for i in 0..m.events.len() { m.events[i].check()? }
+    once([e.id.clone() for e in m.events], "plugin event")?
+    for i in 0..m.panes.len() { m.panes[i].check()? }
+    once([p.id.clone() for p in m.panes], "plugin pane")?
+    for i in 0..m.links.len() { m.links[i].check()? }
+    once([l.id.clone() for l in m.links], "plugin link handler")?
+}
+
+priv fn Agent.check(mut a: Agent) fails { config.Trouble } {
+    a.contexts = each(a.contexts, "plugin agent context")?
+    a.id = identity(a.id, false, "plugin agent id")?
+    a.label = needed(a.label, "plugin agent label")?
+    a.description = trimmed(a.description)
+}
+
+priv fn Action.check(mut a: Action) fails { config.Trouble } {
+    a.contexts = each(a.contexts, "plugin action context")?
+    if a.protocol is .Legacy && !a.capabilities.is_empty() { fail trouble("action capabilities require protocol = stdio-v1") }
+    for i in 0..a.capabilities.len() { for j in 0..i { if a.capabilities[i] == a.capabilities[j] { fail trouble("duplicate action capability") } } }
+    a.id = identity(a.id, false, "plugin action id")?
+    a.title = needed(a.title, "plugin action title")?
+    a.description = trimmed(a.description)
+    a.command = words(a.command)?
+    a.keys = trimmed(a.keys)
+    if a.shortcut is .Some(said) { a.shortcut = .Some(shortcut(said)?) }
+}
+
+priv const MODIFIERS: [str; 4] = ["ctrl", "alt", "shift", "super"]
+
+/// `Alt+Ctrl+F` as `ctrl+alt+f`.
+priv fn shortcut(text: str) -> str fails { config.Trouble } {
+    let no = trouble("shortcut must be a portable modifier chord such as ctrl+alt+f")
+    let parts = std.text.lower(text.trim()).split("+")
+    let key = parts.pop() ?? ""
+    if parts.is_empty() || key.len() != 1 || !std.text.is_ascii_alnum(key.byte(0)) { fail no }
+    for i in 0..parts.len() { if !is_in(parts[i], MODIFIERS) || is_in(parts[i], parts[..i]) { fail no } }
+    let out: Vec<str> = [m.clone() for m in MODIFIERS if parts.contains(m)]
+    out.push(key)
+    std.text.join(out, "+")
+}
+
+priv fn Event.check(mut e: Event) fails { config.Trouble } {
+    e.command = words(e.command)?
+    e.id = identity(e.id, false, "plugin event id")?
+    e.title = needed(e.title, "plugin event title")?
+    e.description = trimmed(e.description)
+    e.on = needed(e.on, "plugin event name")?
+}
+
+priv fn Pane.check(mut p: Pane) fails { config.Trouble } {
+    p.command = words(p.command)?
+    p.id = identity(p.id, false, "plugin pane id")?
+    p.title = needed(p.title, "plugin pane title")?
+    p.description = trimmed(p.description)
+}
+
+priv fn LinkHandler.check(mut l: LinkHandler) fails { config.Trouble } {
+    l.contexts = each(l.contexts, "plugin link handler context")?
+    l.schemes = each(l.schemes, "plugin link handler scheme")?
+    l.patterns = each(l.patterns, "plugin link handler pattern")?
+    if l.schemes.is_empty() && l.patterns.is_empty() { fail trouble("plugin link handler requires at least one scheme or pattern") }
+    l.command = words(l.command)?
+    l.id = identity(l.id, false, "plugin link handler id")?
+    l.title = needed(l.title, "plugin link handler title")?
+    l.description = trimmed(l.description)
+}
+
+pub fn Manifest.check_profiles(mut m: Manifest) fails { config.Trouble } {
+    let agents = [a.id.clone() for a in m.agents]
+    let actions = [a.id.clone() for a in m.actions]
+    let events = [e.id.clone() for e in m.events]
+    let panes = [p.id.clone() for p in m.panes]
+    for i in 0..m.profiles.len() {
+        m.profiles[i].id = identity(m.profiles[i].id, false, "plugin profile id")?
+        let id = m.profiles[i].id.clone()
+        m.profiles[i].contexts = each(m.profiles[i].contexts, "plugin profile context")?
+        m.profiles[i].agents = references(m.profiles[i].agents, agents, id, "agent")?
+        m.profiles[i].actions = references(m.profiles[i].actions, actions, id, "action")?
+        m.profiles[i].events = references(m.profiles[i].events, events, id, "event")?
+        for j in 0..m.profiles[i].panes.len() { m.profiles[i].panes[j].check(id, panes)? }
+        once([p.id.clone() for p in m.profiles[i].panes], "plugin profile pane")?
+        m.profiles[i].title = needed(m.profiles[i].title, "plugin profile title")?
+        m.profiles[i].description = trimmed(m.profiles[i].description)
+    }
+    once([p.id.clone() for p in m.profiles], "plugin profile")?
+}
+
+priv fn references(said: Vec<str>, known: Vec<str>, profile: str, label: str) -> Vec<str> fails { config.Trouble } {
+    let out: Vec<str> = []
+    for one in said { out.push(identity(one, false, "plugin profile reference")?) }
+    once(out, "plugin profile reference")?
+    for one in out { if !known.contains(one) { fail trouble("profile ${profile} references unknown ${label} '${one}'") } }
+    out
+}
+
+priv fn ProfilePane.check(mut p: ProfilePane, profile: str, panes: Vec<str>) fails { config.Trouble } {
+    p.pane = identity(p.pane, false, "plugin profile pane reference")?
+    if !panes.contains(p.pane) { fail trouble("profile ${profile} references unknown pane '${p.pane}'") }
+    p.id = identity(p.id, false, "plugin profile pane id")?
+    p.role = identity(p.role, false, "plugin profile pane role")?
+    p.description = trimmed(p.description)
+}

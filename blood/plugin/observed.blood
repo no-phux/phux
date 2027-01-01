@@ -1,0 +1,139 @@
+/// Looks at what is installed and changes nothing: whether the store really has what the config names.
+namespace plugin
+
+pub enum PackageState { Installed { root: str, digest: str }, Linked { root: str }, Missing, Failed }
+
+pub struct PackageFact { pub at: str, pub id: Option<str>, pub state: PackageState, pub version: Option<str>, pub reason: str }
+
+pub struct Packages {
+    pub facts: Vec<PackageFact>,
+    /// What can not be known of an installed plugin from before digests.
+    pub notes: Vec<str>,
+    pub manifests: Map<str, Manifest>,
+}
+
+/// The store as it is now. `owner` is the folder that it stands in.
+priv struct Shelf { owner: str, root: str, lock: LockFile, text: str }
+
+priv const PENDING: str = "package publication pending recovery; observation is unknown (no files were rewritten)"
+priv const TOO_LATE: str = "configured source changed during package observation; no later generation was adopted; retry"
+
+/// Fails when somebody is changing the store, or left it half changed: then nobody can say what is installed.
+pub fn packages(rows: Vec<Row>, all: Vec<Configured>, version: str) -> Packages needs { std.sys.Fs, std.sys.Env } fails { config.Trouble } {
+    let plugins = plugins_dir() ?? { fail trouble("package owner data directory is unavailable") }
+    if !plugins.starts_with("/") { fail trouble("package data directory is not absolute") }
+    let root = std.sys.Fs.resolve(plugins) ?? plugins.clone()
+    let fence = held_to_read(std.path.join(root, ".writer.lock"))?
+    defer if move fence is .Some(fd) { std.sys.Fs.close_quiet(move fd) }
+    let path = std.path.join(root, LOCK)
+    no_journal(root)?
+    let text = record(path)?
+    let shelf = Shelf { owner: std.path.parent(plugins) ?? "/", root, lock: parse_lock(text, path)?, text }
+    let out = Packages { facts: [], notes: [], manifests: Map.new() }
+    for r in rows { shelf.look(r, version, mut out) }
+    no_journal(shelf.root)?
+    if record(path)? != shelf.text { fail trouble("package store changed during observation; retry") }
+    let again = [Configured { at: p.at.clone(), enabled: p.enabled, manifest: try load(p.at, version) } for p in all]
+    if source_json(catalog(again)) != source_json(rows) { fail trouble(TOO_LATE) }
+    out
+}
+
+/// Keeps others from changing the store while it is read.
+priv fn held_to_read(path: str) -> Option<std.os.Fd> needs { std.sys.Fs } fails { config.Trouble } {
+    let about = std.sys.Fs.lstat(path) catch { e => if e.kind is .NotFound { return .None } else { fail trouble("package record unavailable at ${path}: ${config.io_reason(e)}") } }
+    if !(about.kind is .File) { fail trouble("package record is not a regular file: ${path}") }
+    let fd = std.sys.Fs.open(path, .Read) catch { e => fail trouble("package record unavailable at ${path}: ${config.io_reason(e)}") }
+    if (try std.sys.Fs.lock(fd, .SharedNonBlocking)) is .Err(e) {
+        std.sys.Fs.close_quiet(move fd)
+        fail trouble("package writer busy or unavailable: ${if e.kind is .WouldBlock { "lock acquisition failed because the operation would block" } else { config.io_reason(e) }}")
+    }
+    .Some(move fd)
+}
+
+/// A file of the store. Another kind could keep who reads it waiting for ever.
+priv fn record(path: str) -> str needs { std.sys.Fs } fails { config.Trouble } {
+    if (try std.sys.Fs.lstat(path)) is .Ok(about) && !(about.kind is .File) { fail trouble("package record is not a regular file: ${path}") }
+    text_or_empty(path)?
+}
+
+priv fn no_journal(root: str) needs { std.sys.Fs } fails { config.Trouble } {
+    if (try std.sys.Fs.lstat(std.path.join(root, JOURNAL))) is .Ok(_) { fail trouble(PENDING) }
+}
+
+priv fn Shelf.look(s: Shelf, r: Row, version: str, mut out: Packages) needs { std.sys.Fs } {
+    let m = match try load(r.at, version) {
+        .Ok(found) => found,
+        .Err(e) => {
+            let state: PackageState = if !(std.sys.Fs.exists(r.at) ?? false) { .Missing } else { .Failed }
+            out.facts.push(PackageFact { at: r.at.clone(), id: r.id.clone(), state, version: .None, reason: "package manifest ${r.at}: ${e.text()}" })
+            return
+        },
+    }
+    out.manifests.insert(r.at.clone(), m.clone())
+    match try s.kind_of(m) {
+        .Ok(.Some((state, reason))) => out.facts.push(PackageFact { at: r.at.clone(), id: .Some(m.id.clone()), state: state.clone(), version: .Some(m.version.clone()), reason: reason.clone() }),
+        .Ok(.None) => out.notes.push("${r.at}: legacy v1 content is not sealed; restore to adopt its exact snapshot"),
+        .Err(e) => out.facts.push(PackageFact { at: r.at.clone(), id: .Some(m.id.clone()), state: .Failed, version: .None, reason: e.text() }),
+    }
+}
+
+/// Where a plugin comes from. Nothing for an installed one whose folder has no digest.
+priv fn Shelf.kind_of(s: Shelf, m: Manifest) -> Option<(PackageState, str)> needs { std.sys.Fs } fails { config.Trouble } {
+    if s.lock.find(m.id) is .Some(entry) && (std.sys.Fs.resolve(entry.manifest_in(s.root)?) ?? "") == (std.sys.Fs.resolve(m.path) ?? m.path) {
+        let .Some(root) = entry.folder(s.root)? else { return .None }
+        let digest = entry.content_digest ?? ""
+        s.unchanged(root, digest)?
+        return .Some((.Installed { root: m.root.clone(), digest }, "plugins.lock exact revision and content digest verified"))
+    }
+    if !m.root.starts_with("${s.root}/") { return .Some((.Linked { root: m.root.clone() }, "explicit configured external mutable source; not an installed revision")) }
+    let (root, digest) = s.bundle(m.root)?
+    let chosen = snapshot(s.owner)? ?? { fail trouble("bundled owner selector is unavailable") }
+    chosen = std.sys.Fs.resolve(chosen) ?? chosen.clone()
+    let (now, its) = s.bundle(chosen)?
+    if now != chosen { fail trouble("bundled owner selector is not an exact snapshot root") }
+    s.unchanged(now, its)?
+    is_stamped(now)?
+    if root != now { s.unchanged(root, digest)? }
+    is_stamped(root)?
+    .Some((.Installed { root: m.root.clone(), digest }, "immutable built-in snapshot and content digest verified (current or retained)"))
+}
+
+/// Which folder of what phux brought along `path` is in, and its digest.
+priv fn Shelf.bundle(s: Shelf, path: str) -> (str, str) fails { config.Trouble } {
+    let below = if path.starts_with("${s.root}/") { path[s.root.len() + 1..].clone() } else { "" }
+    let parts = [p.clone() for p in below.split("/")]
+    if parts.len() < 3 { fail trouble("unrecorded managed package root") }
+    if parts[0] != "revisions" || parts[1] != component(BUNDLE) { fail trouble("configured managed root does not match an installed lock or bundled revision") }
+    if parts[2].len() != 64 || !is_hex(parts[2]) { fail trouble("invalid bundled content identity") }
+    (revision(s.root, BUNDLE, parts[2]), parts[2].clone())
+}
+
+/// Nothing on the way is a link, and the folder has what its digest says.
+priv fn Shelf.unchanged(s: Shelf, root: str, digest: str) needs { std.sys.Fs } fails { config.Trouble } {
+    let at = s.root.clone()
+    let below = root[s.root.len() + 1..].clone()
+    for part in below.split("/") {
+        at = std.path.join(at, part)
+        let about = std.sys.Fs.lstat(at) catch { e => { fail failed(e) } }
+        if about.kind is .Symlink { fail trouble("managed revision contains a symlink at ${at}") }
+    }
+    verify(root, digest)?
+}
+
+priv fn is_stamped(root: str) needs { std.sys.Fs } fails { config.Trouble } {
+    let bytes = std.sys.Fs.read_regular_bounded(std.path.join(root, MARKER), 512) catch { _ => { fail trouble("bundled revision lacks owner stamp") } }
+    let stamp = bytes.into_str() ?? ""
+    if !stamp.starts_with("Immutable built-in phux bundle ") || !stamp.ends_with("\n") { fail trouble("bundled revision has an invalid owner stamp") }
+}
+
+/// The manifest of an installed plugin. One from before digests is in a folder with its name.
+pub fn Locked.manifest_in(p: Locked, plugins: str) -> str fails { config.Trouble } {
+    let dir = p.folder(plugins)? ?? std.path.join(plugins, plain_name(p.id))
+    std.path.join(dir, FILE)
+}
+
+priv fn plain_name(id: str) -> str {
+    let out = ""
+    for c in id.chars() { out.push_scalar(if c < 128 && (std.text.is_ascii_alnum(c.to_u8()) || c == '.' || c == '-' || c == '_') { c } else { '-' }) }
+    out
+}

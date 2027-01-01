@@ -1,0 +1,164 @@
+/// The same for what clients draw, and for the programs that the server keeps or starts itself.
+namespace plugin
+
+/// What clients draw.
+pub fn Manifest.check_looks(mut m: Manifest) needs { std.sys.Fs } fails { config.Trouble } {
+    for i in 0..m.widgets.len() {
+        m.widgets[i].id = identity(m.widgets[i].id, false, "plugin widget id")?
+        m.widgets[i].kind = needed(m.widgets[i].kind, "plugin widget kind")?
+    }
+    once([w.id.clone() for w in m.widgets], "plugin widget")?
+    for i in 0..m.sidebar.len() { m.sidebar[i].check()? }
+    once([s.id.clone() for s in m.sidebar], "plugin sidebar section")?
+    let root = m.root.clone()
+    for i in 0..m.themes.len() { m.themes[i].check(root)? }
+    once([t.name.clone() for t in m.themes], "plugin theme")?
+}
+
+priv fn Sidebar.check(mut s: Sidebar) fails { config.Trouble } {
+    s.id = identity(s.id, false, "plugin sidebar section id")?
+    s.format = needed(s.format, "plugin sidebar section format")?
+    for token in tokens(s.format) {
+        if is_in(token, SIDEBAR_TOKENS) { continue }
+        let hint = if config.did_you_mean(token, SIDEBAR_TOKENS) is .Some(near) { " (did you mean `{${near}}`?)" } else { " (known: ${std.text.join([t.clone() for t in SIDEBAR_TOKENS], ", ")})" }
+        fail trouble("plugin sidebar section '${s.id}': unknown format token `{${token}}`${hint}")
+    }
+    let rows = s.rows ?? 3
+    if rows < 1 || rows > MOST_SIDEBAR_ROWS { fail trouble("plugin sidebar section '${s.id}': rows must be 1..=${MOST_SIDEBAR_ROWS}, got ${rows}") }
+    s.rows = .Some(rows)
+    s.title = needed(s.title, "plugin sidebar section title")?
+}
+
+/// The `{tokens}` of a format, without their braces.
+pub fn tokens(format: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let rest = format.clone()
+    loop {
+        let open = rest.find("{") ?? { return out }
+        let after = rest[open + 1..].clone()
+        let close = after.find("}") ?? { return out }
+        out.push(after[..close].clone())
+        rest = after[close + 1..].clone()
+    }
+}
+
+priv fn Theme.check(mut t: Theme, root: str) needs { std.sys.Fs } fails { config.Trouble } {
+    let name = t.name.trim()
+    if !config.is_theme_name(name) { fail trouble("plugin theme name ${config.quoted(t.name)} must match [a-z0-9_][a-z0-9._+-]*") }
+    if t.path.starts_with("/") || t.path.split("/").contains("..") { fail trouble("plugin theme '${name}': path must be relative to the plugin root and not climb out of it") }
+    let dir = std.path.join(root, t.path)
+    if !is_file(std.path.join(dir, "colors.toml")) { fail trouble("plugin theme '${name}': ${dir} has no colors.toml") }
+    t.name = name
+    t.path = dir
+}
+
+priv fn is_file(path: str) -> bool needs { std.sys.Fs } { if (try place.at_end(path)) is .Ok(s) { s.kind is .File } else { false } }
+
+/// What the server starts.
+pub fn Manifest.check_kept(mut m: Manifest) needs { std.sys.Fs } fails { config.Trouble } {
+    for i in 0..m.startup.len() {
+        m.startup[i].id = identity(m.startup[i].id, false, "plugin startup id")?
+        m.startup[i].command = words(m.startup[i].command)?
+    }
+    if m.lua is .Some(lua) { for script in lua.scripts { m.startup.push(lua.startup(script, m.root)?) } }
+    once([s.id.clone() for s in m.startup], "plugin startup")?
+    if m.startup.len() > MOST_STARTUP { fail trouble("plugin ${m.id} declares ${m.startup.len()} [[startup]] and [[lua.scripts]] entries; at most ${MOST_STARTUP} are allowed") }
+    for i in 0..m.creators.len() { m.creators[i].check()? }
+    once([c.name.clone() for c in m.creators], "plugin creator")?
+    for i in 0..m.talks.len() { m.talks[i].check()? }
+    once([t.provider.clone() for t in m.talks], "plugin talk")?
+    if m.ui is .Some(ui) { m.ui = .Some(ui.checked(m.root)?) }
+}
+
+/// A Lua script is a program like the others: `phux` runs it, with what it may reach.
+priv fn Lua.startup(l: Lua, script: LuaScript, root: str) -> Startup needs { std.sys.Fs } fails { config.Trouble } {
+    let id = identity(script.name, false, "plugin lua script name")?
+    let path = script.path.trim()
+    check_file(root, path, .Lua)?
+    Startup {
+        id, platforms: script.platforms.clone(),
+        command: ["phux", "lua", "script", std.path.join(root, path), "--capabilities", config.Setting.write(l.capabilities).encode()],
+    }
+}
+
+priv fn Creator.check(mut c: Creator) fails { config.Trouble } {
+    let wrong = "plugin creator name ${config.quoted(c.name)}"
+    let name = c.name.trim()
+    if (try wire.CreatorName.new(name)) is .Err(no) { fail trouble("${wrong}: ${no}") }
+    if name.starts_with("phux.") { fail trouble("${wrong}: names with `phux.` are for what is part of phux") }
+    for i in 0..c.opens.len() {
+        c.opens[i].schemes = [std.text.lower(s) for s in c.opens[i].schemes]
+        for scheme in c.opens[i].schemes { if !is_scheme(scheme) { fail trouble("${wrong}: ${config.quoted(scheme)} is no scheme; `https` is one, without `://`") } }
+        if (try wire.FlavorName.new(c.opens[i].flavor)) is .Err(no) { fail trouble("${wrong}: ${no}") }
+    }
+    c.name = name
+    c.command = words(c.command)?
+}
+
+priv fn is_scheme(text: str) -> bool {
+    !text.is_empty() && text.byte(0) >= 'a' && text.byte(0) <= 'z' && text.skip_bytes(0, { b => b >= 'a' && b <= 'z' || b >= '0' && b <= '9' || b == '+' || b == '-' || b == '.' }) == text.len()
+}
+
+priv const MOST_ENV: u64 = 8
+
+priv fn Talk.check(mut t: Talk) fails { config.Trouble } {
+    t.provider = identity(t.provider, false, "plugin talk provider")?
+    let wrong = "plugin talk ${t.provider}"
+    if shipped.is_read_here(t.provider) { fail trouble("${wrong}: phux reads these conversations itself") }
+    for one in t.can { if !TALK_CAN.any({ it => it == one }) { fail trouble("${wrong}: ${config.quoted(one)} is nothing that it can do; phux knows ${std.text.join(TALK_CAN.to_vec(), ", ")}") } }
+    if t.only_reads && !t.can.is_empty() { fail trouble("${wrong}: one that only reads can do nothing else: leave out can, or only_reads") }
+    if !t.only_reads && t.can.is_empty() { fail trouble("${wrong}: only_reads has to be true, or can has to say what else it does: the agent's terminal has the same session open") }
+    if t.env.len() > MOST_ENV { fail trouble("${wrong}: env has more than ${MOST_ENV} names") }
+    for name in t.env { if !is_variable(name) { fail trouble("${wrong}: ${config.quoted(name)} is no variable that it can get") } }
+    t.command = words(t.command)?
+}
+
+priv const TALK_CAN: [str; 3] = ["tell", "stop", "answer"]
+
+priv fn is_variable(name: str) -> bool { is_shell_name(name) && !name.starts_with("PHUX_") }
+
+/// `1.2` as two numbers.
+pub fn contract_of(text: str) -> Option<(u64, u64)> {
+    let parts = text.split(".")
+    if parts.len() != 2 || parts.any({ p => p.is_empty() || p.skip_bytes(0, { b => b >= '0' && b <= '9' }) != p.len() }) { return .None }
+    .Some((std.text.parse_u64(parts[0]) ?? { return .None }, std.text.parse_u64(parts[1]) ?? { return .None }))
+}
+
+/// Whether it was written for a later form than this phux has, which it loads all the same.
+pub fn Ui.is_newer(u: Ui) -> bool { (contract_of(u.contract) ?? (0, 0)) > (contract_of(UI_CONTRACT) ?? (0, 0)) }
+
+priv fn Ui.checked(u: Ui, root: str) -> Ui needs { std.sys.Fs } fails { config.Trouble } {
+    let entry = u.entry.trim()
+    check_file(root, entry, .Js)?
+    let contract = u.contract.trim()
+    let (major, _) = contract_of(contract) ?? { fail trouble("plugin [ui] contract ${config.quoted(contract)} must be MAJOR.MINOR, such as ${UI_CONTRACT}") }
+    if major != (contract_of(UI_CONTRACT) ?? (0, 0)).0 { fail trouble("plugin [ui] contract ${contract} is not supported: this phux implements ${UI_CONTRACT}") }
+    for c in u.capabilities {
+        if !is_in(c, UI_CAPABILITIES) { fail trouble("plugin [ui] capability ${std.json.encode(c)} is unknown (known: ${std.text.join([k.clone() for k in UI_CAPABILITIES], ", ")})") }
+    }
+    once(u.capabilities, "plugin [ui] capability")?
+    Ui { entry, contract, capabilities: [k.clone() for k in UI_CAPABILITIES if u.capabilities.contains(k)] }
+}
+
+@derive(Copy)
+priv enum Code { Lua, Js }
+
+/// `entry` is a file below `root`, and nothing on the way to it is a link.
+priv fn check_file(root: str, entry: str, kind: Code) needs { std.sys.Fs } fails { config.Trouble } {
+    let (extension, label) = match kind { .Lua => ("lua", "plugin [[lua.scripts]] path"), .Js => ("js", "plugin [ui] entry") }
+    let wrong = "${label} ${config.quoted(entry)}"
+    let steps = entry.split("/")
+    if entry.contains("\\") || steps.any({ s => s.is_empty() || s == "." || s == ".." }) { fail trouble("${wrong} must be a relative path under the plugin root") }
+    let name = steps[steps.len() - 1]
+    if !name.ends_with(".${extension}") || name.len() == extension.len() + 1 { fail trouble("${wrong} must be a .${extension} file") }
+    let at = root.clone()
+    for i in 0..steps.len() {
+        at = std.path.join(at, steps[i])
+        let is_last = i + 1 == steps.len()
+        let why = match try std.sys.Fs.lstat(at) {
+            .Err(_) => "does not exist",
+            .Ok(s) => if s.kind is .Symlink { "is a symlink" } else if is_last && !(s.kind is .File) { "is not a regular file" } else if !is_last && !(s.kind is .Dir) { "is not a directory" } else { "" },
+        }
+        if !why.is_empty() { fail trouble("${wrong}: ${at} ${why}") }
+    }
+}

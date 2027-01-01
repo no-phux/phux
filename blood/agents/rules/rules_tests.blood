@@ -1,0 +1,114 @@
+/// The rules themselves, with made-up programs.
+namespace agents
+
+priv const SAMPLE: str = r#"
+kind = "sample"
+name = "Sample"
+binaries = ["sample", "sample-cli"]
+scrub-env = ["SAMPLE_*", "SAMPLED", "*", ""]
+[[rules]]
+id = "title-working"
+state = "working"
+priority = 10
+region = "title"
+match = { line-regex = "^W " }
+[[rules]]
+id = "screen-blocked"
+state = "blocked"
+priority = 90
+region = "bottom-lines"
+match = { all = [ { contains = "Do you want" }, { line-regex = "^\\s*\\d+\\." } ] }
+[[rules]]
+id = "screen-idle"
+state = "idle"
+priority = 40
+region = "bottom-lines"
+visible-idle = true
+match = { contains = "ready" }
+[[rules]]
+id = "pager"
+priority = 200
+region = "bottom-lines"
+skip-state-update = true
+match = { contains = "-- pager --" }
+"#
+
+priv fn none() -> Manifest { Manifest { kind: "", name: "", binaries: [], scrubs: [], rules: [] } }
+priv fn sample() -> Manifest { Manifest.read(SAMPLE) ?? { assert false; none() } }
+priv fn is_bad(body: str) -> bool { (try Manifest.read("kind = \"k\"\nbinaries = [\"k\"]\n[[rules]]\nid = \"r\"\n$body\n")).is_err() }
+priv fn one(body: str) -> Manifest { Manifest.read("kind = \"k\"\nbinaries = [\"k\"]\n[[rules]]\nid = \"r\"\n$body\n") ?? { assert false; none() } }
+
+test "the title comes first, then the priority, and flags add up" {
+    let set = sample()
+    let (asks, one) = ("do you want to proceed?", " 1. Yes")
+    let busy = set.reads(Shows { title: "W busy", lines: [asks.clone(), one.clone()] })
+    assert busy.does == Option.Some(.Working) && busy.rule == Option.Some("title-working") && busy.is_aside
+    let both = set.reads(Shows { title: "idle", lines: ["ready", asks.clone(), one.clone()] })
+    assert both.does == Option.Some(.Blocked) && both.visible_idle && !both.freezes && !both.is_aside
+    assert set.reads(Shows { lines: [asks.clone()] }).does is .None
+    let pager = set.reads(Shows { lines: [asks.clone(), one.clone(), "-- pager --"] })
+    assert pager.freezes && pager.rule == Option.Some("screen-blocked")
+}
+
+test "a manifest is known by what it is called, and a later one of its kind takes its place" {
+    let book = Book.new()
+    assert book.is_empty()
+    book.add(sample())
+    assert book.kind_of("SAMPLE-CLI") == Option.Some("sample") && book.name_of("sample") == "Sample"
+    assert book.scrubs() == ["SAMPLE_*", "SAMPLED"].to_vec()
+    book.add(Manifest.read("kind = \"sample\"\nbinaries = [\"other\"]") ?? { assert false; return })
+    assert book.kind_of("sample") is .None && book.kind_of("other") == Option.Some("sample") && book.scrubs().is_empty()
+}
+
+test "a test can be that another one does not hold" {
+    let set = one("state = \"idle\"\nregion = \"viewport\"\nmatch = { all = [ { contains = \"prompt\" }, { not = { contains = \"pager\" } } ] }")
+    assert set.reads(Shows { lines: ["prompt", "pager"] }).does is .None
+    assert set.reads(Shows { lines: ["prompt"] }).does == Option.Some(.Idle)
+}
+
+test "a manifest with a slip in it is refused whole" {
+    for body in [
+        "state = \"idle\"\nregion = \"title\"\nmatch = { regex = \"(unclosed\" }",
+        "state = \"confused\"\nregion = \"title\"\nmatch = { contains = \"x\" }",
+        "state = \"idle\"\nregion = \"title\"\nvisible-blocker = true\nmatch = { contains = \"x\" }",
+        "state = \"idle\"\nregion = \"title\"\nvisible_idle = true\nmatch = { contains = \"x\" }",
+        "state = \"idle\"\nregion = \"title\"\nvisible-idle = 1\nmatch = { contains = \"x\" }",
+        "state = \"idle\"\nregion = \"title(3)\"\nmatch = { contains = \"x\" }",
+        "state = \"idle\"\nregion = \"bottom-lines(0)\"\nmatch = { contains = \"x\" }",
+        "state = \"idle\"\nregion = \"title\"\nmatch = { maybe = \"x\" }",
+        "state = \"idle\"\nregion = \"title\"",
+    ] { assert is_bad(body) }
+}
+
+priv fn nested(depth: u64) -> str {
+    let (before, after) = ("", "")
+    for _n in 0..depth { before = "$before{ not = "; after = "$after }" }
+    "state = \"idle\"\nregion = \"title\"\nmatch = $before{ contains = \"x\" }$after"
+}
+
+priv fn many(count: u64) -> str {
+    let all: Vec<str> = []
+    for n in 0..count { all.push("{ contains = \"x$n\" }") }
+    "state = \"idle\"\nregion = \"title\"\nmatch = { any = [${std.text.join(all, ", ")}] }"
+}
+
+test "a manifest has bounds" {
+    assert !is_bad(nested(MOST_DEPTH - 1)) && is_bad(nested(MOST_DEPTH))
+    assert !is_bad(many(MOST_IN_RULE)) && is_bad(many(MOST_IN_RULE + 1))
+    let long = ""
+    for _n in 0..MOST_CHARS { long = "$long─" }
+    assert !is_bad("state = \"idle\"\nregion = \"title\"\nmatch = { contains = \"$long\" }")
+    assert is_bad("state = \"idle\"\nregion = \"title\"\nmatch = { contains = \"x$long\" }")
+}
+
+test "a part of a screen is what it says" {
+    let screen = Shows { title: "t", progress: "4;3;", lines: ["", "  top", "────────────", "above", "╭──────────╮", "│ > words  │", "╰──────────╯", "  footer", ""] }
+    assert (Part.Title).lines(screen) == ["t"] && (Part.OscProgress).lines(screen) == ["4;3;"]
+    assert (Part.TopNonEmptyLines(1)).lines(screen) == ["  top"]
+    assert (Part.BottomLines(2)).lines(screen) == ["╰──────────╯", "  footer"]
+    assert (Part.PromptBox).lines(screen) == ["", "> words", ""]
+    assert (Part.AfterLastRule).lines(screen) == ["  footer", ""]
+    let fenced = Shows { lines: ["text", "────────────", "> words", "────────────", "footer"] }
+    assert (Part.PromptBox).lines(fenced) == ["> words"]
+    assert (Part.PromptBox).lines(Shows { lines: ["only", "text"] }).is_empty()
+}

@@ -1,0 +1,87 @@
+/// The log of a session, with the cases of the one in Rust.
+namespace agents
+
+priv fn ours(most: u64 = 1048576) -> Log { Log.new(SessionAbout { provider: "test" }, most) }
+priv fn nth(n: u64) -> wire.OperationId { wire.OperationId { hi: 3, lo: n } }
+priv fn adds(mut l: Log, n: u64, text: str) -> str {
+    match try l.add(nth(n), std.bytes.of_str(text), 1000 + n) { .Ok(all) => std.text.join(all.1, ""), .Err(no) => no.why }
+}
+priv fn why(text: str) -> str { let l = ours(); adds(mut l, 1, text) }
+
+test "only records of the closed list are taken, all or none" {
+    for blank in ["", "\n\n  \n"] { assert why(blank).contains("at least one record") }
+    for kind in KINDS { assert why("{\"type\":\"$kind\"}").starts_with("{\"seq\":1,") }
+    for (line, says) in [
+        ("{\"type\":\"tool_middle\"}", "`tool_middle` is not an"), ("[1,2]", "must be a JSON object"), ("not json", "must be a JSON object"), ("{\"kind\":\"prompt\"}", "a string `type`"),
+        ("{\"type\":7}", "a string `type`"), ("{\"type\":\"prompt\",\"data\":[]}", "must be an object"), ("{\"type\":\"session_end\"}\n{\"type\":\"prompt\"}", "already ended"),
+        ("{\"type\":\"stop\"}\n{\"type\":\"x\"}", "`x` is not an"),
+    ] { let said = why(line); assert said.starts_with("record_invalid: ") && said.contains(says) }
+    assert why("{\"type\":\"prompt\",\"data\":null}").contains("\"data\":{}") && why(" ".repeat(70_000)).starts_with("overflow: ")
+}
+
+test "a record is as long as its line, with the end of it" {
+    let line = "{\"type\":\"provider_raw\"}"
+    let full = "$line${" ".repeat(LONGEST_RECORD - 1 - line.len())}"
+    for end in ["", "\n"] { assert why("$full$end").starts_with("{\"seq\"") && why("$full $end").contains("a record of 16385 bytes") }
+}
+
+test "number and time are the server's" {
+    std.test.assert_eq("the line", why("{\"seq\":99,\"ts_ms\":1,\"type\":\"prompt\",\"data\":{\"len\":4,\"text\":\"say \\\"hi\\\"\\n\"}}"), "{\"seq\":1,\"ts_ms\":1001,\"type\":\"prompt\",\"data\":{\"len\":4,\"text\":\"say \\\"hi\\\"\\n\"}}\n")
+}
+
+test "what a record says of its agent" {
+    for (kind, data, does) in [
+        ("prompt", "{}", "working"), ("tool_start", "{}", "working"), ("tool_end", "{}", "idle"), ("ask", "{}", "needs_you"), ("notification", "{\"kind\":\"permission\"}", "needs_you"),
+        ("notification", "{\"kind\":\"elicitation\"}", "needs_you"), ("notification", "{\"kind\":\"progress\"}", "idle"), ("stop", "{}", "done"), ("session_end", "{}", "unknown"), ("session_start", "{}", "idle"),
+        ("state", "{\"state\":\"blocked\"}", "needs_you"), ("state", "{\"state\":\"idle\"}", "idle"), ("provider_raw", "{}", "idle"),
+    ] {
+        let l = ours()
+        l.does = .Idle
+        let _ = adds(mut l, 1, "{\"type\":\"$kind\",\"data\":$data}")
+        std.test.assert_eq("$kind $data", name_of(l.does), does)
+        assert says_in(l.status()) is .Some(_) == (kind != "session_end")
+    }
+}
+
+test "an addition is remembered for a while, and its question with its record" {
+    let l = ours()
+    let (first, _) = l.add(nth(0), std.bytes.of_str("{\"type\":\"ask\",\"data\":{\"question\":\"Go?\",\"suggestions\":[\"yes\",1]}}"), 5)?
+    assert first.asks == Option.Some(LogAsk { id: "record-1", question: "Go?", suggestions: ["yes"] }) && l.had(nth(0)) == Option.Some(first)
+    for n in 1..=REMEMBERED { let _ = adds(mut l, n, "{\"type\":\"prompt\"}") }
+    assert l.had(nth(0)) is .None
+    let .Some(oldest) = l.had(nth(1)) else { assert false; return }
+    assert oldest.seq == 2 && oldest.asks is .None
+}
+
+test "what is kept has a bound, and a page says where it begins" {
+    let l = ours(200)
+    for n in 1..=9 { let _ = adds(mut l, n, "{\"type\":\"prompt\",\"data\":{\"text\":\"some words\"}}") }
+    assert l.bytes <= 200 && l.records.len() == 2
+    assert l.page(LogRead {}).contains("\"before\":7,") && l.page(LogRead { after: .Some(8) }).contains("\"before\":8,\"records\":[{\"seq\":9,")
+    assert l.page(LogRead { after: .Some(99) }).contains("\"before\":9,\"records\":[],\"more\":false}") && l.page(LogRead { tail: .Some(1) }).contains("\"before\":8,")
+    let small = ours(4)
+    let _ = adds(mut small, 1, "{\"type\":\"prompt\"}\n{\"type\":\"stop\"}")
+    assert small.records.len() == 1 && small.forget() == 0
+}
+
+test "what begins has its id from the first record" {
+    let new = NewTalk { id: "n", directory: "/w", agent: "a", model: TalkModel { provider: "p", id: "m" } }
+    let l = Log.new(SessionAbout { provider: "test", fresh: .Some(new.clone()) }, 1000)
+    assert says_in(l.status()) == Option.Some(Option<wire.Activity>.None)
+    let _ = adds(mut l, 1, "{\"type\":\"prompt\"}")
+    assert l.about.native_id == Option.Some("n") && l.about.fresh is .None && says_in(l.status()) == Option.Some(Option.Some(wire.Activity.Working))
+    for bad in [
+        SessionAbout { provider: " " }, SessionAbout { provider: "p", native_id: .Some("x"), fresh: .Some(new.clone()) }, SessionAbout { provider: "p", fresh: .Some(NewTalk { directory: "w", ..new.clone() }) },
+        SessionAbout { provider: "p", fresh: .Some(NewTalk { id: "", ..new.clone() }) },
+    ] { assert (try bad.check()).is_err() }
+}
+
+test "a log goes on in the next server process as it was" {
+    let l = ours()
+    let _ = adds(mut l, 1, "{\"type\":\"ask\",\"data\":{\"id\":\"q\",\"question\":\"Go?\"}}")
+    let next = log_from(l.written(), 1 << 20)?
+    assert next.written() == l.written() && next.had(nth(1)) == l.had(nth(1)) && next.page(LogRead {}) == l.page(LogRead {}) && next.bytes == l.bytes
+    let _ = adds(mut l, 2, "{\"type\":\"session_end\"}")
+    let over = log_from(l.written(), 1 << 20)?
+    assert over.ended == l.ended && adds(mut over, 3, "{\"type\":\"prompt\"}").contains("already ended")
+}
