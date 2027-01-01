@@ -6,6 +6,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, Failure, UsageError } from "../lib/command.ts";
+import { download } from "../lib/download.ts";
 import { capture } from "../lib/process.ts";
 import { str, table } from "../lib/value.ts";
 
@@ -48,7 +49,8 @@ export function propose(
   remote = GITHUB,
 ): string {
   const root = join(directory, repository);
-  git(directory, "clone", "--quiet", "--depth", "1", remote(repository), root);
+  const clone = ["clone", "--quiet", "--depth", "1", remote(repository), root];
+  download(["git", ...CREDENTIALS, ...clone], { cwd: directory });
   const old = pinnedRev(root);
   run(["python3", "-B", "scripts/phux-design.py", "pin", revision], root);
   if (run(["git", "status", "--porcelain", "--", ".", ":!phux-design.lock.json"], root) === "") {
