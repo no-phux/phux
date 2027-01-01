@@ -85,6 +85,14 @@ pub fn way(socket: i32, patience: u64) -> Line needs { Io } fails { Trouble } {
     l
 }
 
+/// The same through the socket of an attach to another computer, with its server greeted.
+pub fn at_door(path: str, patience: u64) -> Line needs { Io } fails { Trouble } {
+    let fd = try { std.sys.Unix.connect(path)? } catch { e => fail .Unreached { kind: e.kind, why: in_words(e) } }
+    let l = way(std.os.into_raw(move fd), patience)?
+    l.enter()?
+    l
+}
+
 /// Greets the server at the end of it.
 pub fn Line.enter(mut l: Line) needs { Io } fails { Trouble } {
     l.greet()?

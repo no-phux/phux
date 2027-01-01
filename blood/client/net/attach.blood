@@ -18,11 +18,15 @@ priv const RAISE_NS: u64 = 60000000000
 priv const GONE: u8 = 69
 /// And that nothing is open there, which is said here.
 priv const NOTHING: u8 = 66
+/// And that the other computer lets nobody in with this key. Why is said here.
+priv const REFUSED: u8 = 77
 
 /// How long a server on another machine is waited for, and the most between two tries. Most
 /// often this machine changed networks or slept.
 priv const FAR_NS: u64 = 60000000000
 priv const FAR_RETRY_NS: u64 = 8000000000
+/// The same when a person has to sign in. Who tries that often is locked out in some places.
+priv const SIGN_IN_NS: u64 = 60000000000
 
 /// Why the loop over one connection stopped.
 priv enum Next {
@@ -140,6 +144,8 @@ priv fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, si
         std.os.set_nonblocking(server) ?? {}
         // Taking the wheel is one deliberate act, not repeated.
         let role = if core.role == bphux.TAKE { 0 } else { core.role }
+        ui.opening = opening(ui.far.says)
+        ui.astray = .None
         let next = try { run(.Some(server), input, output, signals, .None, mut core, mut ui)? } catch {
             std.sys.IoError { .. } => Next.Lost { why: "the connection failed" },
             std.os.Errno { .. } => Next.Lost { why: "the connection failed" },
@@ -165,6 +171,12 @@ priv fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, si
                 core.client.connection = .Lost { why: "${if core.restarts { "the server is starting again" } else { why }}${ui.typing.fate(core.left_behind())}", tries }
             },
         }
+        let asks = ui.astray is .Some((.SignIn, _))
+        if ui.astray is .Some((.Refused, why)) { ui.status = REFUSED; return why.clone() }
+        if asks {
+            lost_ns = std.sys.Clock.now()
+            core.client.connection = .Lost { why: "${ui.far.name} wants you to sign in again: leave, and `phux attach ${ui.far.name}` asks you${ui.typing.fate(core.left_behind())}", tries: 0 }
+        }
         // What is typed until then waits in the link.
         core.link = move link
         core.line_over()
@@ -186,13 +198,13 @@ priv fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, si
                     },
                 }
                 // The launcher's own socket takes every connection while there is a launcher.
-                if !ui.far.name.is_empty() { return "phux ended, and with it the link to ${ui.far.name}" }
+                if !ui.far.name.is_empty() { ui.sweep(); return "phux ended, and with it the link to ${ui.far.name}" }
             }
             at_once = true
-            let pause = if ui.far.name.is_empty() { RETRY_NS } else { std.num.min(RETRY_NS << std.num.min(tries, 4), FAR_RETRY_NS) }
+            let pause = if asks { SIGN_IN_NS } else if ui.far.name.is_empty() { RETRY_NS } else { std.num.min(RETRY_NS << std.num.min(tries, 4), FAR_RETRY_NS) }
             tries += 1
-            if core.client.connection is .Lost { why, .. } { let same = why.clone(); core.client.connection = .Lost { why: same, tries } }
-            if std.sys.Clock.now() >= lost_ns + patience { ui.status = GONE; return "the server ${if ui.far.name.is_empty() { "at ${path}" } else { "on ${ui.far.name}" }} went away" }
+            if core.client.connection is .Lost { why, .. } && !asks { let same = why.clone(); core.client.connection = .Lost { why: same, tries } }
+            if std.sys.Clock.now() >= lost_ns + patience && !asks { ui.status = GONE; return "the server ${if ui.far.name.is_empty() { "at ${path}" } else { "on ${ui.far.name}" }} went away" }
             core.go = .None
             ui.dirty = true
             let until = std.sys.Clock.now() + pause
@@ -223,6 +235,15 @@ priv fn sessions(move server: std.os.Fd, input: std.os.Fd, output: std.os.Fd, si
     }
 }
 
+/// Takes the folder of the launcher away, which ended before it could.
+priv fn Ui.sweep(ui: Ui) needs { std.sys.Fs } {
+    if !ui.far.says { return }
+    let folder = ui.path[..ui.path.rfind("/") ?? 0].clone()
+    // Only what the launcher made: an empty folder is all that goes with its socket.
+    std.sys.Fs.remove(ui.path) ?? {}
+    if (try std.sys.Fs.list(folder)) is .Ok(rest) && rest.is_empty() { std.sys.Fs.remove_tree(folder) ?? {} }
+}
+
 /// Serves the terminal, and `server` when there is one, until something ends it or `until` passes.
 priv fn run(server: Option<view std.os.Fd>, input: std.os.Fd, output: std.os.Fd, signals: std.sys.SignalWatcher, until: Option<u64>, mut core: bphux.state.Core, mut ui: Ui) -> Next needs { Io } fails { std.sys.IoError, std.os.Errno, std.Malformed } {
     let poll = std.sys.Poll.open()?
@@ -231,7 +252,7 @@ priv fn run(server: Option<view std.os.Fd>, input: std.os.Fd, output: std.os.Fd,
     std.sys.Poll.register_fd(mut poll, input.borrow(), std.sys.Token { raw: T_KEYS }, read)?
     if server is .Some(fd) { std.sys.Poll.register_fd(mut poll, fd.borrow(), std.sys.Token { raw: T_SERVER }, read)? }
     if std.sys.Signals.poll_fd(signals) is .Some(fd) { std.sys.Poll.register_fd(mut poll, fd, std.sys.Token { raw: T_SIGNAL }, read)? }
-    let far = FarWays.to(ui.path)
+    let far = FarWays.to(ui.path, ui.far.says)
     defer far.close()
     let rx = std.bytes.Bytes.with_capacity(READ)
     // What the server has not taken yet, and whether the poll says when it can take more.
@@ -288,7 +309,7 @@ priv fn run(server: Option<view std.os.Fd>, input: std.os.Fd, output: std.os.Fd,
         let _ = std.sys.Poll.wait(mut poll, mut ready, .Some(if wait > now { wait - now } else { 0 }))?
         core.now_ns = std.sys.Clock.now()
         // Killed, it left the terminal to the shell, which must not share it with this client.
-        if ParentSym.parent() != ui.parent { may_put_back(input); return .Over { why: "phux ended" } }
+        if ParentSym.parent() != ui.parent { may_put_back(input); ui.sweep(); return .Over { why: "phux ended" } }
         // Packing goes on a little each round.
         if ready.len() > 0 || core.loose { active_ns = core.now_ns }
 
@@ -320,6 +341,7 @@ priv fn run(server: Option<view std.os.Fd>, input: std.os.Fd, output: std.os.Fd,
                 if rx.read_from_fd_upto(fd, READ)? == 0 { return .Lost { why: "the server went away" } }
                 ui.typing.heard_ns = core.now_ns
                 ui.hear(mut rx, mut core)?
+                if ui.astray is .Some((_, why)) { return .Lost { why: why.clone() } }
             } }
         }
     }

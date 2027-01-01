@@ -88,18 +88,18 @@ pub fn run(c: Attach, mut out: phux.Out) -> u8 needs { phux.Shows } fails { phux
     out.needs_terminal()?
     c.check(out)?
     recorded(c.rec, c.rec_format)?
-    if c.goes_elsewhere(mut out)? { fail phux.not_here("attaching to another computer") }
-    let l = opened(mut out, !c.viewer)?
-    let (session, start) = l.place_in(c.session)?
     let role: phux.tui.Role = if c.viewer { .Viewer } else if c.take { .Take } else { .Usual }
-    l.present(phux.tui.What { session, start, role, locked: c.lock_size }, mut out)?
+    let what = phux.tui.What { role, locked: c.lock_size }
+    if c.goes_to(mut out)? is .Some(to) { return to.present(what, mut out)? }
+    let l = opened(mut out, !c.viewer)?
+    l.present_at(c.session, what, mut out)?
 }
 
 /// `phux` without a word: the session that was shown last.
 pub fn alone(asked: phux.Root, mut out: phux.Out) -> u8 needs { phux.Shows } fails { phux.Refusal } {
     out.needs_terminal()?
     recorded(asked.rec, asked.rec_format)?
-    if asked.remote is .Some(_) { fail phux.not_here("attaching to another computer") }
+    if asked.remote is .Some(name) { return phux.attach.there(name, .None)?.present(phux.tui.What {}, mut out)? }
     let l = opened(mut out, true)?
     l.present(phux.tui.What {}, mut out)?
 }
@@ -137,11 +137,16 @@ pub fn Attach.check(c: Attach, out: phux.Out) fails { phux.Refusal } {
 }
 
 /// A computer goes before a session here that is called the same.
-priv fn Attach.goes_elsewhere(c: Attach, mut out: phux.Out) -> bool needs { phux.Io } fails { phux.Refusal } {
-    if c.quic is .Some(_) || c.ws is .Some(_) || c.ssh is .Some(_) || c.remote is .Some(_) { return true }
-    let .Some(text) = c.session else { return false }
-    if !out.socket.is_empty() { return false }
-    !(phux.far.known(text) is .Here) || !(phux.far.split(mut out, text, .Reads)?.0 is .Here)
+priv fn Attach.goes_to(c: Attach, mut out: phux.Out) -> Option<There> needs { phux.Io } fails { phux.Refusal } {
+    if c.quic is .Some(_) || c.ws is .Some(_) { fail phux.not_here("attaching by an address") }
+    if c.ssh is .Some(_) { fail phux.not_here("`--ssh`") }
+    if c.code is .Some(_) { fail phux.not_here("`--code`") }
+    if c.remote is .Some(name) { return .Some(there(name, c.session)?) }
+    let .Some(text) = c.session else { return .None }
+    if !out.socket.is_empty() { return .None }
+    if !(phux.far.known(text) is .Here) { return .Some(there(text, .None)?) }
+    let (way, rest) = phux.far.split(mut out, text, .Reads)?
+    if way is .Here { .None } else { .Some(there(way.computer(), .Some(rest))?) }
 }
 
 /// The server of this computer. Who only looks starts none: it would have nothing to show.
@@ -175,14 +180,23 @@ pub fn phux.link.Link.check_outside(mut l: phux.link.Link) needs { phux.Io } fai
         "switch sessions with the switcher there, or run this elsewhere; PHUX_ALLOW_NESTED=1 shows it all the same", 2)
 }
 
+/// Shows the session that `typed` names, with the keyboard where it says.
+pub fn phux.link.Link.present_at(mut l: phux.link.Link, typed: Option<str>, what: phux.tui.What, mut out: phux.Out) -> u8 needs { phux.Shows } fails { phux.Refusal } {
+    let (session, start) = l.place_in(typed)?
+    let s = what.clone()
+    s.session = session
+    s.start = start
+    l.present(s, mut out)?
+}
+
 /// Shows a session until the person leaves.
 pub fn phux.link.Link.present(mut l: phux.link.Link, what: phux.tui.What, mut out: phux.Out) -> u8 needs { phux.Shows } fails { phux.Refusal } {
     l.check_outside()?
     let s = what.clone()
     s.socket = l.socket.clone()
-    s.card = phux.old.card(l.socket)
+    if s.far.name.is_empty() { s.card = phux.old.card(l.socket) }
     if !s.locked { let c: Option<config.Config> = try phux.cfg.in_use(); s.locked = c is .Some(had) && had.defaults.lock_size }
     // The client has a connection of its own.
     l.hang_up()
-    phux.tui.shown(s, mut out)
+    phux.tui.shown(s, mut out)?
 }

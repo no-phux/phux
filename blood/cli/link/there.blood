@@ -222,3 +222,18 @@ priv fn port_of(text: str, label: str) -> u16 fails { phux.Refusal } {
     if n == 0 || n > 65535 { fail no("${label} port ${named(text)} must be 1..=65535") }
     n.to_u16()
 }
+
+/// Lets ssh ask on this terminal what it has to. The way then stays open a while for whoever comes next.
+pub fn signed_in(computer: str) needs { phux.Io } fails { phux.Refusal } {
+    let edge = phux.place.edge() ?? { fail phux.refused("cli_error", "phux-edge, which reaches other computers, is not beside phux", "install phux again") }
+    let code = on_terminal([edge, "sign-in", computer.clone()])?
+    // It has said why.
+    if code != 0 { fail phux.refused("transport", "nobody is signed in to '${computer}'", repairs(entry_of(computer)), code) }
+}
+
+/// Runs a program that talks to the person, to its end.
+pub fn on_terminal(argv: Vec<str>) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let how = std.sys.SpawnOptions { stdin: .Inherit, stdout: .Inherit, stderr: .Inherit, own_group: false, reset_sigpipe: true }
+    let exit = try { let child = std.sys.spawn_io(std.sys.argv_command(argv), how)?; (move child).wait()? } catch { e => fail phux.failed("could not run ${argv[0]}: ${phux.line.in_words(e)}") }
+    match exit { .Code { code } => code, .Signal { number } => 128 + number, .Unknown => 1 }
+}
