@@ -8,7 +8,7 @@ priv const WITHIN: u64 = 300 * 1000000
 pub fn known(what: str, words: Vec<str>, mut out: phux.Out) -> Vec<phux.offer.Candidate> needs { phux.Io } {
     // `hosts`, `projects` and `themes` come from the configuration, which this does not read yet.
     if what != "targets" || words.any({ w => w == "--remote" || w.starts_with("--remote=") }) { return [] }
-    targets(said(words) ?? phux.place.socket()) ?? []
+    targets(said(words) ?? place.socket()) ?? []
 }
 
 /// The `--socket` of the line.

@@ -12,7 +12,7 @@ pub fn find(dir: str, host: str) -> Option<wire.Repository> needs { Io } {
             .Err(_) => {},
         }
         if at == "/" || !at.contains("/") { return .None }
-        let up = phux.place.folder(at)
+        let up = place.folder(at)
         at = if up.is_empty() { "/" } else { up }
     }
 }
@@ -35,7 +35,7 @@ priv fn git_dir(dir: str) -> Option<(str, str)> needs { Io } fails { Elsewhere }
     }
     let is_git = is_file(under(dir, "HEAD")) && (is_dir(under(dir, "objects")) || is_file(under(dir, "commondir")))
     if !is_git { fail .Not }
-    .Some((if phux.place.leaf(dir) == ".git" { phux.place.folder(dir) } else { dir.clone() }, dir.clone()))
+    .Some((if place.leaf(dir) == ".git" { place.folder(dir) } else { dir.clone() }, dir.clone()))
 }
 
 priv fn under(dir: str, name: str) -> str { if name.starts_with("/") { name.clone() } else if dir.ends_with("/") { "${dir}${name}" } else { "${dir}/${name}" } }

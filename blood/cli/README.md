@@ -26,6 +26,7 @@ The struct is the only declaration. Its comment is the help, each field is an op
 - `phux.link.of(mut out, target)` connects to the server that a TARGET means. `here(mut out, true)` starts one if none runs.
   Then `block`, `blocks`, `session`, `read`, `change`, `type_in`, and `watch` with `news` for what waits. What only reads is
   asked again after a lost connection. A change is not: `change_as` takes an operation id that `became` asks about later.
+- `place` (in `blood/config`) knows where the socket, the state and the log of this profile are. The server may ask it too.
 - `phux.address.Address` is the only thing that prints `@3`. It has the computer in it, and `local()` gives nothing for a
   block of another one. Never print `wire.Alias`.
 - `out` writes. `line`, `table` and `answer` go to stdout; `info`, `ok` and `warn` to stderr, and behind `--json` they wait.

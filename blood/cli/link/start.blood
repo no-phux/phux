@@ -10,7 +10,7 @@ priv const LOOK_AGAIN: u64 = 20 * phux.MS
 
 /// Greets the server at `socket`, and starts it first if it does not run.
 pub fn started(mut out: phux.Out, socket: str, wait: u64) -> phux.line.Line needs { phux.Io } fails { phux.Refusal } {
-    if phux.place.is_line_one(socket) { return phux.met.greeted(socket, "", wait)? }
+    if place.is_line_one(socket) { return phux.met.greeted(socket, "", wait)? }
     let begun = std.sys.Clock.now()
     loop {
         let is_new = ensure(mut out, socket)?
@@ -36,12 +36,12 @@ priv fn accepts(socket: str) -> bool needs { phux.Io } {
 
 /// Whether this started one. Several commands may come at once: a lock beside the socket lets one of them do it.
 priv fn ensure(mut out: phux.Out, socket: str) -> bool needs { phux.Io } fails { phux.Refusal } {
-    if phux.place.not_a_socket(socket) is .Some(what) {
+    if place.not_a_socket(socket) is .Some(what) {
         fail failed(socket, "${what}; phux leaves it as it is: name another path with `--socket` or PHUX_SOCKET")
     }
-    if phux.place.forbidden(socket) is .Some(why) { fail failed(socket, why) }
+    if place.forbidden(socket) is .Some(why) { fail failed(socket, why) }
     if accepts(socket) { return false }
-    let dir = phux.place.folder(socket)
+    let dir = place.folder(socket)
     if !(std.sys.Fs.exists(dir) ?? false) { std.sys.Fs.create_dir_mode(dir, 0o700) ?? {} }
     let lock = try std.sys.Fs.lock_path("${socket}.spawn.lock")
     let done = try spawned(mut out, socket)
@@ -59,8 +59,8 @@ priv struct NoServer { why: str }
 
 priv fn spawned(mut out: phux.Out, socket: str) -> bool needs { phux.Io } fails { NoServer } {
     if accepts(socket) { return false }
-    let log = phux.place.log()
-    std.sys.Fs.make_dir_all(phux.place.folder(log)) ?? {}
+    let log = place.log()
+    std.sys.Fs.make_dir_all(place.folder(log)) ?? {}
     if !out.json { out.info("starting the phux server at ${socket} (its log: ${log})") }
     let before = written(log)
     let own = program() ?? { fail NoServer { why: "phux does not know where its own program is" } }
@@ -134,8 +134,8 @@ priv const ENDS_WITHIN: u64 = 10
 
 /// Ends the server on this computer, and waits until it is gone.
 pub fn stopped(mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
-    let socket = if out.socket.is_empty() { phux.place.socket() } else { out.socket.clone() }
-    if phux.place.not_a_socket(socket) is .Some(what) { fail phux.refused("cli_error", "${what}; ${phux.met.ANOTHER_PATH}", "", 1) }
+    let socket = if out.socket.is_empty() { place.socket() } else { out.socket.clone() }
+    if place.not_a_socket(socket) is .Some(what) { fail phux.refused("cli_error", "${what}; ${phux.met.ANOTHER_PATH}", "", 1) }
     if !(std.sys.Fs.exists(socket) ?? false) { out.info("no server running at ${socket}"); return 0 }
     if !answers(socket) {
         std.sys.Fs.remove(socket) ?? {}
@@ -163,6 +163,6 @@ priv fn answers(socket: str) -> bool needs { phux.Io } {
 /// What is run with the word `server`: the server in Blood if it lies beside this program, else this program.
 priv fn program() -> str needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
     let own = std.sys.Process.self_path()?
-    let beside = "${phux.place.folder(own)}/phuxd"
+    let beside = "${place.folder(own)}/phuxd"
     if std.sys.Fs.exists(beside) ?? false { beside } else { own }
 }

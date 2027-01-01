@@ -44,7 +44,7 @@ pub fn to_change(mut out: phux.Out, target: str, remote: phux.Remote) -> (Link, 
 }
 
 priv fn to(mut out: phux.Out, computer: str, starts: bool) -> Link needs { phux.Io } fails { phux.Refusal } {
-    let socket = if out.socket.is_empty() { phux.place.socket() } else { out.socket.clone() }
+    let socket = if out.socket.is_empty() { place.socket() } else { out.socket.clone() }
     let wait = patience()?
     let line = if starts && computer.is_empty() { phux.start.started(mut out, socket, wait)? } else { phux.met.greeted(socket, computer, wait)? }
     Link { line, socket, home: if computer.is_empty() { .Here } else { .On(computer.clone()) }, through: computer.clone() }

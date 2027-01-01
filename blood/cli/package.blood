@@ -3,6 +3,9 @@ Package {
     name: "phux"
     version: "0.1.0"
     entry: "phux.main"
-    deps: [Dep { name: "wire", caps: [] }]
+    deps: [
+        Dep { name: "config", caps: [.Fs, .Env, .Process] },
+        Dep { name: "wire", caps: [] },
+    ]
     ffi: Ffi {},
 }

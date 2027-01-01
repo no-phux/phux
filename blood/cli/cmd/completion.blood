@@ -73,7 +73,7 @@ priv fn place(shell: Shell) -> Place needs { phux.Io } fails { phux.Refusal } {
             let (dir, _) = first("elvish", [("XDG_CONFIG_HOME", "/elvish/completions"), ("HOME", "/.config/elvish/completions")])?
             let path = "${dir}/phux.elv"
             Place { path, next: once("Elvish argument completers are registered by evaluating configuration, so its rc.elv must evaluate the generated file.",
-                "${phux.place.folder(dir)}/rc.elv", "eval (slurp <${doubled(path)})") }
+                "${place.folder(dir)}/rc.elv", "eval (slurp <${doubled(path)})") }
         },
         .Nu => {
             let home = if std.os.macos() { "/Library/Application Support/nushell/completions" } else { "/.config/nushell/completions" }
@@ -117,7 +117,7 @@ priv fn doubled(text: str) -> str { "'${text.replace("'", "''")}'" }
 
 /// Writes it whole or not at all. What somebody wrote by hand stays, without `--force`.
 priv fn written(path: str, script: str, force: bool) -> str needs { phux.Io } fails { phux.Refusal } {
-    let dir = phux.place.folder(path)
+    let dir = place.folder(path)
     std.sys.Fs.make_dir_all(dir) ?? { fail failed("creating", dir) }
     let did = "installed"
     if std.sys.Fs.exists(path) ?? false {
