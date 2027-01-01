@@ -18,6 +18,7 @@ the loop.
 | `finds`, `buttons`, `clipboards`, `awake` | search in folders, mouse buttons of who leaves, copy and paste of linked computers, and no sleep |
 | `away` | what a phone hears while it is away |
 | `shares` | folders that several work in ([`blood/share`](../share) does what is asked), on threads too |
+| `reach`, `ports`, `forwards` | ports for a client elsewhere: where it may get to, who listens, and the bytes of each connection |
 | `searches`, `hits` | text in what blocks hold, a part at a time |
 | `loop`, `conn`, `out` | the loop, one connection, and what waits to be written to it |
 | `host`, `asks`, `calls`, `asked`, `data` | who is connected, what they ask, and the methods of blocks and of the host |

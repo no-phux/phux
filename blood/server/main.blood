@@ -45,22 +45,24 @@ priv const CALMS_NS: u64 = 1_000_000_000
 priv fn beside(asked: Asked, policy: Policy) -> u8 needs { Io, std.sys.Random } {
     // Before there is another thread: one that does not know of it would let a signal end the process.
     let signals = std.sys.Signals.open([.Term, .Int, .Hup]) ?? { says_why("can not listen for signals"); return 1 }
-    let (files, around, code) = (Files.new(), machine.Around.here(home_of()), 0u8)
+    let (files, around, code) = (Files.new(phux_beside(own_program())), machine.Around.here(home_of()), 0u8)
     scope {
         let reads = [fork { files.reads_files() } for _ in 0..READERS]
         let (tries, rules) = (fork { files.tries_servers() }, fork { files.reads_rules() })
         let lookers = [fork { files.looks(around) } for _ in 0..LOOKERS]
         let turns = fork { files.in_turn(around) }
         let sharers = [fork { files.works_in_shares() } for _ in 0..SHARERS]
+        let dialers = [fork { files.dials() } for _ in 0..DIALERS]
         if (try run(asked, policy, signals, files)) is .Err(no) { says_why(no.why); code = 1 }
         files.finish()
-        if !files.calms(CALMS_NS) { std.sys.Process.exit(code) }
+        if !files.calms(CALMS_NS) || files.is_dialing() { std.sys.Process.exit(code) }
         for one in move reads { one.join() }
         tries.join()
         rules.join()
         for one in move lookers { one.join() }
         turns.join()
         for one in move sharers { one.join() }
+        for one in move dialers { one.join() }
     }
     files.release()
     std.sys.Signals.close(move signals) ?? {}
@@ -111,6 +113,7 @@ priv fn in_place(address: Address, signals: std.sys.SignalWatcher, asked: Asked,
     let ready = try {
         host.register_own(mut kept, TERMINALS, declaration() catch { _ => fail odd_name() })?
         host.register_own(mut kept, LOGS, sessions_declared() catch { _ => fail odd_name() })?
+        host.no_forward = policy.no_forward.clone()
         // Without it there is nothing that could be shared, whatever the settings say when they are read again.
         if policy.no_share is .Some(why) { notes.push("nothing is shared: $why") } else { host.register_own(mut kept, FOLDERS, shares_declared() catch { _ => fail odd_name() })? }
         if before is .Some(b) { std.os.from_raw(b.listener) } else { address.listen()? }

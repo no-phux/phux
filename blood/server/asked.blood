@@ -43,6 +43,16 @@ priv fn host_methods() -> Vec<wire.MethodSpec> {
         // Each block says by itself who may read it.
         spec_of("host.search", .Read, nothing()),
         spec_of("host.permissions", .Read, all_verbs()),
+        spec_of("host.forward.list", .Read, needs(.Inventory)),
+        spec_of("host.forward.next", .Read, needs(.Input)),
+        spec_of("host.forward.announce", .Write, needs(.Input)),
+        spec_of("host.forward.close", .Write, needs(.Input)),
+        spec_of("host.forward.listen", .Write, needs(.Input)),
+        spec_of("host.forward.open", .Write, needs(.Input)),
+        spec_of("host.forward.stop", .Write, needs(.Input)),
+        // Whoever is at the other end may take as long as it likes.
+        wire.MethodSpec { timeout_ms: 0xffff_ffff, ..spec_of(FORWARD_READ, .Read, needs(.Input)) },
+        wire.MethodSpec { timeout_ms: 0xffff_ffff, ..spec_of("host.forward.write", .Write, needs(.Input)) },
         // Who asks for the clipboard has to have the right to type into the block that it is about, and who answers was asked.
         spec_of("host.clipboard_copy", .Write, nothing()),
         spec_of("host.clipboard_paste", .Write, nothing()),
@@ -93,7 +103,7 @@ pub fn Host.host_method(mut h: Host, i: u64, ask: Use) fails { edge.No } {
         "host.search" => h.search(i, ask)?,
         "host.permissions" => h.looks_for(i, ask, .Permissions(h.own_phux(), h.program.clone(), h.allowed.clone()))?,
         "host.clipboard_copy" | "host.clipboard_paste" | "host.clipboard_next" | "host.clipboard_reply" => h.clipboard(i, ask)?,
-        _ => fail not_yet(ask.method),
+        _ => if ask.method.starts_with(FORWARDS) { h.forward(i, ask)? } else { fail not_yet(ask.method) },
     }
 }
 

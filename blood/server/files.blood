@@ -20,7 +20,7 @@ pub enum Chore {
 }
 
 /// What became of one.
-pub enum Fetched { Piece(u32, Result<wire.Opaque, edge.No>), Tried(Result<(), str>), Settings(Result<config.Config, Refused>), Found(For, Result<machine.Said, machine.Unsaid>), Shared(u64, share.Did) }
+pub enum Fetched { Piece(u32, Result<wire.Opaque, edge.No>), Tried(Result<(), str>), Settings(Result<config.Config, Refused>), Found(For, Result<machine.Said, machine.Unsaid>), Shared(u64, share.Did), Port(PortDid) }
 
 /// Who something is found out for.
 @derive(Copy, Eq)
@@ -45,6 +45,11 @@ pub struct Files {
     priv turns: std.sync.Channel<(For, machine.Look)>,
     /// What is done in the folders that are shared.
     priv shares: std.sync.Channel<ToShare>,
+    /// What waits for other computers. It holds up no upgrade: nothing keeps such a thread from ending.
+    priv ports: std.sync.Channel<PortWork>,
+    priv dialing: std.sync.Atomic<u64>,
+    /// The program that knows what whoever manages this computer allows.
+    priv phux: str,
     /// What was found in a folder serves the next search too.
     priv known: machine.Known,
     priv read: std.sync.Channel<Fetched>,
@@ -59,9 +64,9 @@ pub struct Files {
     priv rests: std.sync.Atomic<bool>,
 }
 
-pub fn Files.new() -> Files {
+pub fn Files.new(phux: str = "") -> Files {
     Files {
-        reads: std.sync.Channel.unbounded(), tries: std.sync.Channel.unbounded(), rules: std.sync.Channel.unbounded(), looks: std.sync.Channel.unbounded(), turns: std.sync.Channel.unbounded(), shares: std.sync.Channel.unbounded(), known: machine.Known.new(), read: std.sync.Channel.unbounded(),
+        reads: std.sync.Channel.unbounded(), tries: std.sync.Channel.unbounded(), rules: std.sync.Channel.unbounded(), looks: std.sync.Channel.unbounded(), turns: std.sync.Channel.unbounded(), shares: std.sync.Channel.unbounded(), ports: std.sync.Channel.unbounded(), dialing: std.sync.Atomic.new(0), phux: phux.clone(), known: machine.Known.new(), read: std.sync.Channel.unbounded(),
         wakes: std.sync.Mutex.new([]), writing: std.sync.Atomic.new(0), busy: std.sync.Atomic.new(0), rests: std.sync.Atomic.new(false), doing: std.sync.Mutex.new([]),
     }
 }
@@ -191,6 +196,29 @@ pub fn Files.works_in_shares(f: Files) needs { Chores, share.Renames } {
     }
 }
 
+/// So many connections are made at once. More wait, for ten seconds at most.
+pub const DIALERS: u64 = 16
+
+pub fn Files.forward(f: Files, move one: PortWork) {
+    let _ = f.dialing.fetch_add(1, .AcqRel)
+    if f.ports.send(move one).is_err() { f.did(f.dialing) }
+}
+
+/// One of these threads.
+pub fn Files.dials(f: Files) needs { Dials } {
+    loop {
+        let did: PortDid = match f.ports.recv() ?? { return } {
+            .Dial(id, to) => .Dialed(id, match try to.dial(f.phux) { .Ok(fd) => .Ok(std.os.into_raw(move fd)), .Err(no) => .Err(no.why) }),
+            .Listen(id, all, port) => .Bound(id, match try listens_at(all, port, f.phux) { .Ok(at) => .Ok(at), .Err(no) => .Err(no.why) }),
+        }
+        let _ = f.read.send(.Port(move did))
+        f.did(f.dialing)
+    }
+}
+
+/// Whether one still waits for another computer.
+pub fn Files.is_dialing(f: Files) -> bool { f.dialing.load(.Acquire) > 0 }
+
 /// From now on nothing is begun, also nothing of what waits, or everything again.
 pub fn Files.rest(f: Files, rests: bool) needs { machine.Helpers } { f.rests.store(rests, .Release); machine.Helpers.allows(!rests) }
 
@@ -203,10 +231,12 @@ pub fn Files.finish(f: Files) needs { machine.Helpers } {
     f.looks.close()
     f.turns.close()
     f.shares.close()
+    f.ports.close()
     while f.reads.try_recv() is .Ok(_) { f.did(f.busy) }
     while f.tries.try_recv() is .Ok(_) { f.did(f.busy) }
     while f.rules.try_recv() is .Ok(_) { f.did(f.busy) }
     while f.looks.try_recv() is .Ok(_) { f.did(f.busy) }
+    while f.ports.try_recv() is .Ok(_) { f.did(f.dialing) }
     while f.turns.try_recv() is .Ok(_) { f.did(f.writing) }
     while f.shares.try_recv() is .Ok(one) { f.did_share(one.work.writes()) }
 }
@@ -245,7 +275,7 @@ pub fn end_helpers() needs { Ending } {
 }
 
 pub fn Files.release(move f: Files) needs { std.os.Libc } {
-    let Files { reads, tries, rules, looks, turns, shares, known, read, wakes, writing: _, busy: _, rests: _, doing } = move f
+    let Files { reads, tries, rules, looks, turns, shares, ports, dialing: _, phux: _, known, read, wakes, writing: _, busy: _, rests: _, doing } = move f
     let _ = std.sync.Mutex.into_inner(move doing)
     reads.release()
     tries.release()
@@ -253,6 +283,7 @@ pub fn Files.release(move f: Files) needs { std.os.Libc } {
     looks.release()
     turns.release()
     shares.release()
+    ports.release()
     known.release()
     read.release()
     let all = std.sync.Mutex.into_inner(move wakes)
