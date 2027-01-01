@@ -83,6 +83,7 @@ pub(crate) mod host;
 #[path = "../../../../plugins/host-stats/native/mod.rs"]
 pub(crate) mod host_stats;
 pub(crate) mod json_err;
+pub(crate) mod link_error;
 pub(crate) mod kill;
 pub(crate) mod launch;
 pub(crate) mod listening;
