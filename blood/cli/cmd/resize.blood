@@ -8,7 +8,7 @@ namespace phux.resize
 /// "manual"` when an explicit size must hold. The verb reads the server's real size back and exits nonzero if it is not
 /// the one you asked for.
 @derive(phux.Verb)
-@phux.Verb(name: "resize", heading: "Tabs and panes", order: 37, tool: "writes",
+@phux.Verb(name: "resize", heading: "Tabs and panes", order: 37,
     examples: "phux resize demo 120x40\nphux resize --json @7 200x50")
 pub struct Resize {
     /// Target selector: session, session:tab, session:tab.pane, @id, or `.` (focused). `=` is unsupported by headless

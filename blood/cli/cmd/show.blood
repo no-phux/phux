@@ -10,38 +10,40 @@ namespace phux.show
 /// HTML from a file has no network unless `--network` is given. An address, HTML and SVG need a plugin that shows them
 /// where the server runs. The one that comes with phux needs Chrome or Chromium.
 @derive(phux.Verb)
-@phux.Verb(name: "show", heading: "Tabs and panes", order: 50,
+@phux.Verb(name: "show", heading: "Tabs and panes", order: 50, tool: "writes",
+    says: "Show a person a file or a web page as a tile beside this pane: Markdown, text, JSON, HTML, SVG, PNG, JPEG, GIF, WebP, or an http(s) address. Use it for a plan, a report or a picture that you made. The same `what` again shows its new content in the same tile. HTML from a file has no network unless `network` is true. The result's `resource_id` is the tile: a page is read with phux_tree_snapshot and phux_surface_snapshot.",
+    schema: r#"{"properties":{"socket":{"description":null},"target":{"type":null,"minLength":null,"maxLength":null}}}"#,
     examples: "phux show plan.md\nphux show localhost:3000\nmake-report | phux show - --name report --type md\nphux show --follow notes.md")
 pub struct Show {
     /// A file, `-` for standard input, or an address.
-    @phux.Verb(value: "FILE|ADDRESS", complete: "files")
+    @phux.Verb(value: "FILE|ADDRESS", complete: "files", tool: "what", schema: r#"{"required":false,"type":null,"minLength":null,"maxLength":null}"#, says: "The absolute path of a file, or an address.")
     pub what: str,
     /// What the tile is called instead of the file's name.
-    @phux.Verb(flag: "--name", value: "NAME")
+    @phux.Verb(flag: "--name", value: "NAME", tool: "name", schema: r#"{"type":null,"minLength":null,"maxLength":null,"description":null}"#)
     pub name: Option<str>,
     /// What it is, when its name does not say so: `md`, `html`, `text`, `json`, `svg`, `png`, `jpg`, `gif` or `webp`.
-    @phux.Verb(flag: "--type", value: "TYPE")
+    @phux.Verb(flag: "--type", value: "TYPE", tool: "type", schema: r#"{"type":null,"minLength":null,"maxLength":null,"description":null}"#)
     pub kind: Option<str>,
     /// Let shown HTML reach the network, which includes `localhost` and other devices near the server.
-    @phux.Verb(flag: "--network")
+    @phux.Verb(flag: "--network", tool: "network", schema: r#"{"type":null,"description":null}"#)
     pub network: bool,
     /// Show the file again whenever it changes, until Ctrl-C.
     @phux.Verb(flag: "--follow")
     pub follow: bool,
     /// Open another tile, also when one shows this already.
-    @phux.Verb(flag: "--new")
+    @phux.Verb(flag: "--new", tool: "new", schema: r#"{"type":null,"description":null}"#)
     pub new: bool,
     /// Open it beside this pane instead.
-    @phux.Verb(flag: "--target", value: "TARGET", complete: "targets")
+    @phux.Verb(flag: "--target", value: "TARGET", complete: "targets", tool: "target")
     pub target: Option<str>,
     /// Open it as a new tab in this session.
-    @phux.Verb(flag: "--session", value: "NAME", conflicts: "--target")
+    @phux.Verb(flag: "--session", value: "NAME", conflicts: "--target", tool: "session", schema: r#"{"type":null,"minLength":null,"maxLength":null,"description":null}"#)
     pub session: Option<str>,
     /// `vertical` places it at the side, `horizontal` below.
-    @phux.Verb(flag: "--split", value: "SPLIT", default: "vertical")
+    @phux.Verb(flag: "--split", value: "SPLIT", default: "vertical", tool: "split", schema: r#"{"type":null,"enum":null,"description":null}"#)
     pub split: phux.layout.Split,
     /// Fraction of the split that the other pane keeps.
-    @phux.Verb(flag: "--ratio", value: "RATIO", default: "0.5")
+    @phux.Verb(flag: "--ratio", value: "RATIO", default: "0.5", tool: "ratio", schema: r#"{"type":"number","exclusiveMinimum":0,"exclusiveMaximum":1,"description":null}"#)
     pub ratio: phux.layout.Ratio,
     @phux.Verb(with: true)
     pub json: phux.Json<Shown>,

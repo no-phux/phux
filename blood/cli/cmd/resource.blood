@@ -35,13 +35,14 @@ pub struct Execution {
 /// pane, or `null`. `ports` lists the TCP ports the pane's processes listen on; its `pid` may be seconds stale: never
 /// signal it.
 @derive(phux.Verb)
-@phux.Verb(name: "show", tool: "reads")
+@phux.Verb(name: "show", tool: "reads",
+    says: "Read one resource. A full ^KEY reads the durable current activation (schema 2), even after engine retirement or receipt eviction; removal or scope filtering means absence. Other selectors preserve live-engine inspection (schema 1): kind, parent, lifecycle, how a retained process exited, process facts (pid, foreground process group, cwd, prompt state), input-lease holder, tags, agent record, and OSC 7501 program status. Read-only; the document `phux resource show --json` prints.")
 pub struct Show {
     @phux.Verb(with: true)
     pub json: phux.Json<Shown>,
     /// Target selector. A direct id (`@N`, `host/@N`) is read as given. Omit it inside a pane to show that pane
     /// (`$PHUX_TERMINAL_ID`); elsewhere the default is the most-recently-focused pane.
-    @phux.Verb(complete: "targets")
+    @phux.Verb(complete: "targets", tool: "target", schema: r#"{"required":true}"#)
     pub target: Option<str>,
 }
 
@@ -50,20 +51,21 @@ pub struct Show {
 /// Exit 0 when it exited, 1 when it is gone (closed unretained, or never existed), 124 at `--timeout`, 2 for a bad
 /// argument. `--json` carries the exit status or signal and a `cursor` for `--after`.
 @derive(phux.Verb)
-@phux.Verb(name: "wait", tool: "reads")
+@phux.Verb(name: "wait", tool: "reads",
+    says: "Wait until a resource's process exits, race-free. Always bounded: `timeout_secs` is required (1..=3600). Returns `outcome` (exited, gone, or timed_out), the exit status or signal, whether the resource is still retained, and a `cursor`; pass the cursor back as `after` to resume without missing an exit. A timeout is a result, not a tool error. The document `phux resource wait --json` prints.")
 pub struct Wait {
     /// Give up after this long (exit 124), counted from the start of the command. A bare number is seconds. Default:
     /// wait forever.
-    @phux.Verb(flag: "--timeout", value: "DURATION")
+    @phux.Verb(flag: "--timeout", value: "DURATION", tool: "timeout_secs", schema: r#"{"required":true,"type":"integer","minimum":1,"maximum":3600}"#, says: "Give up after this many seconds, 1..=3600.")
     pub timeout: Option<phux.Seconds>,
     /// Resume from the cursor a previous `resource wait` or `watch` printed: a close the server still holds is replayed
     /// instead of read as gone. A cursor from another server run is ignored.
-    @phux.Verb(flag: "--after", value: "CURSOR")
+    @phux.Verb(flag: "--after", value: "CURSOR", tool: "after", schema: r#"{"minLength":3,"maxLength":4096}"#, says: "The `cursor` a previous `phux_resource_wait` (or `phux watch`) returned.")
     pub after: Option<str>,
     @phux.Verb(with: true)
     pub json: phux.Json<Waited>,
     /// Target selector. A direct id (`@N`) is used as given, so a resource that already exited can still be waited on.
-    @phux.Verb(complete: "targets")
+    @phux.Verb(complete: "targets", tool: "target")
     pub target: str,
 }
 
@@ -72,12 +74,13 @@ pub struct Wait {
 /// Each method's verb, whether it changes state, and whether it is available here, with the reason when it is not.
 /// Listing a method grants nothing.
 @derive(phux.Verb)
-@phux.Verb(name: "methods", tool: "reads")
+@phux.Verb(name: "methods", tool: "reads",
+    says: "List the methods a resource answers on this server: each method's verb, whether it changes state, and whether it is available here, or why not (feature_unadvertised, wrong_kind, transport, unimplemented). Listing grants nothing. The document `phux resource methods --json` prints.")
 pub struct Methods {
     @phux.Verb(with: true)
     pub json: phux.Json<Answers>,
     /// Target selector. A direct id (`@N`, `host/@N`) is read as given.
-    @phux.Verb(complete: "targets")
+    @phux.Verb(complete: "targets", tool: "target")
     pub target: str,
 }
 

@@ -6,7 +6,7 @@ namespace phux.lock
 /// `TAB` is `SESSION:NAME`, a key `^ab23cd`, or a pane in it. A locked tab refuses every close, from any client, until
 /// `phux unlock`. Killing the whole session still ends it.
 @derive(phux.Verb)
-@phux.Verb(name: "lock", heading: "Tabs and panes", order: 46, tool: "writes", examples: "phux lock @7\nphux lock work:editor")
+@phux.Verb(name: "lock", heading: "Tabs and panes", order: 46, examples: "phux lock @7\nphux lock work:editor")
 pub struct Lock {
     /// The tab: `SESSION:NAME`, a key, or a pane in it.
     @phux.Verb(value: "TAB", complete: "targets")
@@ -21,7 +21,7 @@ pub struct Lock {
 ///
 /// `TAB` is `SESSION:NAME`, a key `^ab23cd`, or a pane in it, as for `phux lock`.
 @derive(phux.Verb)
-@phux.Verb(name: "unlock", heading: "Tabs and panes", order: 47, tool: "writes", examples: "phux unlock @7\nphux unlock work:editor")
+@phux.Verb(name: "unlock", heading: "Tabs and panes", order: 47, examples: "phux unlock @7\nphux unlock work:editor")
 pub struct Unlock {
     /// The tab: `SESSION:NAME`, a key, or a pane in it.
     @phux.Verb(value: "TAB", complete: "targets")

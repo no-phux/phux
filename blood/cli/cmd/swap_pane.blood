@@ -6,11 +6,15 @@ namespace phux.swap_pane
 /// Both selectors must each resolve to exactly one local pane. Split geometry is preserved and attached clients retain
 /// their local focus.
 @derive(phux.Verb)
-@phux.Verb(name: "swap-pane", heading: "Tabs and panes", order: 43, tool: "writes", examples: "phux swap-pane @7 @9")
+@phux.Verb(name: "swap-pane", heading: "Tabs and panes", order: 43, tool: "writes",
+    says: "Swap two exact local pane leaves in the same session without changing focus.",
+    examples: "phux swap-pane @7 @9")
 pub struct SwapPane {
     /// First pane selector.
+    @phux.Verb(tool: "first")
     pub first: str,
     /// Second pane selector.
+    @phux.Verb(tool: "second")
     pub second: str,
     @phux.Verb(with: true)
     pub json: phux.Json<phux.layout.Placed>,

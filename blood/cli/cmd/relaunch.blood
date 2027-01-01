@@ -7,12 +7,13 @@ namespace phux.relaunch
 /// `--approve-raw`: print its exact recipe and explicitly confirm it on the local owner socket. Never replaces a
 /// running or uncertain execution.
 @derive(phux.Verb)
-@phux.Verb(name: "relaunch", heading: "Sessions", order: 20, tool: "acts",
+@phux.Verb(name: "relaunch", heading: "Sessions", order: 20, tool: "writes",
+    says: "Start a stopped pane again, with the command, directory, and environment it was launched with, in the same session. Refused while it runs.",
     examples: "phux relaunch @7\nphux relaunch --approve-raw ^3fga2c\nphux relaunch build/@7 --after 3 --json",
     after: "See also: `phux restore` relaunches every pane a server restart ended.")
 pub struct Relaunch {
     /// The pane to start again.
-    @phux.Verb(complete: "targets")
+    @phux.Verb(complete: "targets", tool: "target")
     pub target: str,
     /// Review the complete raw archived recipe and explicitly approve this one operation interactively. Local owner
     /// only; never implied by --json.

@@ -61,4 +61,4 @@ pub fn commands() -> Node {
 }
 
 /// Tools that are a command under another name. Each is a struct beside that command, whose `name` is the command's.
-pub fn more_tools() -> Vec<Spec> { [declared<phux.kill.AppClose>()] }
+pub fn more_tools() -> Vec<Spec> { [declared<phux.spawn.AppOpen>(), declared<phux.kill.AppClose>()] }

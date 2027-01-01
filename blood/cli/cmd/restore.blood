@@ -7,7 +7,7 @@ namespace phux.restore
 /// session and directory, through a current trusted host template. A saved raw command no template admits is refused;
 /// its line names `phux relaunch ^KEY --approve-raw`. Prints one summary line plus one line per refused pane.
 @derive(phux.Verb)
-@phux.Verb(name: "restore", heading: "Sessions", order: 17, tool: "acts",
+@phux.Verb(name: "restore", heading: "Sessions", order: 17,
     examples: "phux restore\nphux restore --dry-run work",
     after: "See also: `phux relaunch` starts one stopped pane.")
 pub struct Restore {

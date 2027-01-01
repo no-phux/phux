@@ -7,7 +7,7 @@ namespace phux.reopen
 /// limit. Until then this puts it back where it stood and prints a pane it brought back. Exits 1 when nothing is left
 /// to reopen.
 @derive(phux.Verb)
-@phux.Verb(name: "reopen", heading: "Tabs and panes", order: 52, tool: "writes", examples: "phux reopen")
+@phux.Verb(name: "reopen", heading: "Tabs and panes", order: 52, examples: "phux reopen")
 pub struct Reopen {
     @phux.Verb(with: true)
     pub json: phux.Json<Reopened>,
