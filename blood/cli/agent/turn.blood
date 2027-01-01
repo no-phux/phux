@@ -1,0 +1,91 @@
+/// Waiting for an agent to get to a state. Only a change counts: one that rests in a state may as well have crashed.
+namespace phux.agents
+
+@derive(cli.Value, Copy, Eq, std.Show)
+pub enum Until { Idle, Working, Blocked, Done }
+
+priv fn words_of(until: Vec<Until>) -> Vec<str> {
+    if until.is_empty() { return ["idle", "blocked", "done"] }
+    [match u { .Idle => "idle", .Working => "working", .Blocked => "blocked", .Done => "done" } for u in until]
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Transition { pub from: str, pub to: str, pub via: str }
+
+/// What was seen of one agent.
+pub struct Watched { baseline: str, last: str, again: u32, edges: u32 = 0 }
+
+@derive(Eq, std.Show)
+pub enum Verdict { Pending, There { from: str, to: str }, Away { from: str, why: str } }
+
+pub fn Watched.of(o: One) -> Watched { Watched { baseline: o.record.state.clone(), last: o.record.state.clone(), again: o.said_again } }
+
+/// What `now` changes. One that says the same once more has worked in between.
+pub fn Watched.sees(mut w: Watched, now: Option<One>, until: Vec<str>) -> Verdict {
+    let .Some(o) = now else { return .Away { from: w.last.clone(), why: "the phux.agent/v1 record was deleted" } }
+    let is_again = o.said_again > w.again
+    w.again = o.said_again
+    if is_again && o.record.state == w.last {
+        let worked = w.goes_to("working", until)
+        if worked != .Pending { return worked }
+    }
+    w.goes_to(o.record.state, until)
+}
+
+priv fn Watched.goes_to(mut w: Watched, next: str, until: Vec<str>) -> Verdict {
+    if next == w.last { return .Pending }
+    let from = w.last.clone()
+    w.last = next.clone()
+    w.edges += 1
+    if next == "unknown" { return .Away { from, why: "the record's state withdrew to unknown" } }
+    if until.contains(next) { .There { from, to: next.clone() } } else { .Pending }
+}
+
+priv struct Turned {
+    edge: Option<Transition> = .None,
+    baseline: str,
+    last: str,
+    record: Record,
+    edges: u32 = 0,
+    pushes: u32 = 0,
+}
+
+/// The agent in a block of the watched session, with what was said of it.
+priv fn agent_in(mut l: phux.link.Link, key: wire.BlockKey, said: Option<Declared>) -> Option<One> needs { phux.Io } fails { phux.Refusal } {
+    for o in in_session(l, l.current()?) {
+        if o.key != key { continue }
+        let one = o.clone()
+        if said is .Some(d) { one.tell(d) }
+        return if one.is_agent { .Some(one) } else { .None }
+    }
+    .None
+}
+
+/// Whether the agent of this kind reads in a block whose session is watched.
+pub fn reads(mut l: phux.link.Link, of: phux.link.Found, kind: str) -> bool needs { phux.Io } fails { phux.Refusal } {
+    let .Some(o) = agent_in(mut l, of.block.block, .None)? else { return false }
+    o.record.kind == .Some(kind.clone())
+}
+
+/// Waits until the agent, which was `before`, gets to one of these states.
+priv fn turned(mut l: phux.link.Link, before: One, until: Vec<str>, deadline: Option<u64>) -> Turned needs { phux.Io } fails { phux.Refusal } {
+    let seen = Watched.of(before)
+    let out = Turned { baseline: before.record.state.clone(), last: before.record.state.clone(), record: before.record.clone() }
+    let said = said_of(mut l, before.key)?
+    loop {
+        let now = agent_in(mut l, before.key, said)?
+        let verdict = seen.sees(now, until)
+        out.last = seen.last.clone()
+        out.edges = seen.edges
+        if verdict is .Away { from, why } { fail departed(out.record.name, from, why) }
+        if now is .Some(o) { out.record = o.record.clone() }
+        if verdict is .There { from, to } { out.edge = .Some(Transition { from: from.clone(), to: to.clone(), via: "push" }); return out }
+        if !l.news(deadline)? { return out }
+        out.pushes += 1
+    }
+}
+
+priv fn departed(who: str, from: str, why: str) -> phux.Refusal {
+    phux.refused("agent_departed", "'${who}' departed from '${from}' while waiting: ${why}",
+        "a departure is not a completion — the agent went away rather than settling; inspect the pane with `phux agent explain` or `phux snapshot`", 1)
+}

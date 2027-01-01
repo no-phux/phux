@@ -1,0 +1,250 @@
+/// `phux project`: checkouts that have a name, and the recipes that their sessions are made from. The server knows
+/// nothing of projects.
+namespace phux.project
+
+/// Open a project session from a trusted recipe
+///
+/// A project is a checkout. `open` attaches to its session, building it first from the checkout's `.phux/project.toml`
+/// recipe when it is not running. A recipe runs only after its exact bytes are approved on this machine (`trust`); a
+/// live session's recipe is never rerun. `[[projects]]` entries in config.toml name checkouts.
+@derive(phux.Family)
+@phux.Family(name: "project", also: "p", heading: "Sessions", order: 18, examples: "phux project open\nphux project open api\nphux project trust\nphux project list")
+pub enum Project { Init(Init), Link(Link), List(List), Open(Open), Status(Status), Trust(Trust), Unlink(Unlink), Untrust(Untrust) }
+
+/// Attach to a project's session, building it from its recipe if absent
+///
+/// TARGET is a `[[projects]]` name or a directory (default: the current one). An unapproved recipe must be approved at
+/// the terminal; without one, or with `--json`, it is refused (exit 2) until `phux project trust`. No recipe opens one
+/// shell at the root. With `--json`, the session is built without attaching and its document printed.
+@derive(phux.Verb)
+@phux.Verb(name: "open")
+pub struct Open {
+    /// Project name or directory.
+    @phux.Verb(complete: "projects")
+    pub target: Option<str>,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Opened>,
+}
+
+/// List the `[[projects]]` catalog and whether each session is open
+@derive(phux.Verb, Copy)
+@phux.Verb(name: "list", also: "ls")
+pub struct List {
+    @phux.Verb(with: true)
+    pub json: phux.Json<Rows>,
+}
+
+/// Write a starter `.phux/project.toml` into a checkout
+///
+/// Refuses to overwrite an existing recipe. The starter is approved as written; editing it makes it untrusted until
+/// `phux project trust`.
+@derive(phux.Verb)
+@phux.Verb(name: "init")
+pub struct Init {
+    /// Project name or directory (default: the current one).
+    @phux.Verb(complete: "projects")
+    pub target: Option<str>,
+    @phux.Verb(with: true)
+    pub json: phux.Json<phux.Lines>,
+}
+
+/// Validate a recipe and approve its exact bytes on this machine
+///
+/// The approval covers every worktree of the same repository and ends the moment one byte of the recipe changes.
+@derive(phux.Verb)
+@phux.Verb(name: "trust")
+pub struct Trust {
+    /// Project name or directory (default: the current one).
+    @phux.Verb(complete: "projects")
+    pub target: Option<str>,
+    @phux.Verb(with: true)
+    pub json: phux.Json<phux.Lines>,
+}
+
+/// Withdraw this machine's approval of a recipe
+@derive(phux.Verb)
+@phux.Verb(name: "untrust")
+pub struct Untrust {
+    /// Project name or directory (default: the current one).
+    @phux.Verb(complete: "projects")
+    pub target: Option<str>,
+    @phux.Verb(with: true)
+    pub json: phux.Json<phux.Lines>,
+}
+
+/// Report whether a recipe is approved: exit 0 trusted, 1 untrusted or absent, 2 undeterminable
+@derive(phux.Verb)
+@phux.Verb(name: "status")
+pub struct Status {
+    /// Project name or directory (default: the current one).
+    @phux.Verb(complete: "projects")
+    pub target: Option<str>,
+    @phux.Verb(with: true)
+    pub json: phux.Json<State>,
+}
+
+/// Link a session into a named project, on any machine
+///
+/// The link is stored on the server that owns SESSION and files sessions under their project name across hosts,
+/// outranking the session's git repository. Relinking replaces the link.
+@derive(phux.Verb)
+@phux.Verb(name: "link")
+pub struct Link {
+    /// Session name or key (`^ab23cd`).
+    @phux.Verb(complete: "targets")
+    pub session: str,
+    /// Project name (at most 256 bytes, no control characters).
+    pub name: str,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Linked>,
+    @phux.Verb(with: true)
+    pub remote: phux.Remote,
+}
+
+/// Clear a session's project link; it sorts by its repository again
+///
+/// Only the link is cleared, never the free-text project a recipe or archive recorded.
+@derive(phux.Verb)
+@phux.Verb(name: "unlink")
+pub struct Unlink {
+    /// Session name or key (`^ab23cd`).
+    @phux.Verb(complete: "targets")
+    pub session: str,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Linked>,
+    @phux.Verb(with: true)
+    pub remote: phux.Remote,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Opened {
+    pub schema_version: u32 = 1,
+    /// Its name in the config, if it has one.
+    pub project: Option<str>,
+    pub path: str,
+    pub session: str,
+    /// Whether the session was made now.
+    pub created: bool,
+    /// The first block of the session. A session that was emptied has none.
+    pub terminal_id: Option<u32>,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Rows { pub schema_version: u32 = 1, pub projects: Vec<Row> }
+
+@derive(std.Json, std.JsonSchema)
+pub struct Row {
+    pub name: str,
+    pub path: str,
+    /// The checkout that `path` is in. `null` when it is not there.
+    pub root: Option<str>,
+    pub recipe: Option<str>,
+    pub session: Option<str>,
+    /// `null` when no server runs, or the checkout is not there.
+    pub open: Option<bool>,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct State {
+    pub schema_version: u32 = 1,
+    pub path: str,
+    pub recipe: str,
+    pub present: bool,
+    /// The config names the recipe, so nobody has to approve it.
+    pub explicit: bool,
+    pub trusted: bool,
+    pub sha256: Option<str>,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Linked { pub schema_version: u32 = 1, pub session: str, pub session_id: str, pub project: Option<str> }
+
+pub fn run(c: Project, mut out: phux.Out) -> u8 needs { phux.Shows } fails { phux.Refusal } {
+    match c {
+        .Init(one) => { out.collect(); out.told("project init", try init(one.target, mut out))? },
+        .Trust(one) => { out.collect(); out.told("project trust", try trust(one.target, mut out))? },
+        .Untrust(one) => { out.collect(); out.told("project untrust", try untrust(one.target, mut out))? },
+        .Status(one) => status(one.target, mut out)?,
+        .List(_) => { list(mut out)?; 0 },
+        .Open(one) => open(one, mut out)?,
+        .Link(one) => { link(one.session, one.remote, .Some(one.name.trim().clone()), mut out)?; 0 },
+        .Unlink(one) => { link(one.session, one.remote, .None, mut out)?; 0 },
+    }
+}
+
+priv fn link(typed: str, remote: phux.Remote, project: Option<str>, mut out: phux.Out) needs { phux.Io } fails { phux.Refusal } {
+    let (l, session) = phux.link.to_change(mut out, typed, remote)?
+    let line = l.known_session(session)?
+    let _ = l.change(.SessionSetProject(wire.OpSessionSetProject { session: line.session.key, project: project.clone() }), [])?
+    let name = line.session.name.clone()
+    if out.json { out.answer(Linked { session: name, session_id: line.session.key.text(), project: project.clone() }); return }
+    out.line(if project is .Some(to) { "linked session ${phux.quoted(name)} to ${phux.quoted(to)}" } else { "unlinked session ${phux.quoted(name)}" })
+}
+
+priv fn list(mut out: phux.Out) needs { phux.Io } fails { phux.Refusal } {
+    let entries = catalog() catch { no => fail phux.refused("workspace", no.why, "run `phux config check`", 1) }
+    let live = phux.repo.sessions(mut out)
+    let rows: Vec<Row> = []
+    for e in entries {
+        let found: Option<Found> = match try found_at(e.path) { .Ok(p) => .Some(p), .Err(_) => .None }
+        let session: Option<str> = if found is .Some(p) { .Some(p.session()) } else { .None }
+        let open: Option<bool> = if session is .Some(name) && live is .Some(all) { .Some(all.any({ s => s.name == name })) } else { .None }
+        rows.push(Row { name: e.name.clone(), path: e.path.clone(), root: if found is .Some(p) { .Some(p.root.clone()) } else { .None }, recipe: e.recipe.clone(), session, open })
+    }
+    if out.json { out.answer(Rows { projects: rows }); return }
+    if rows.is_empty() { out.line("No projects. Add `[[projects]]` entries to config.toml (see `phux config path`)."); return }
+    for r in rows {
+        let state = if r.root is .None { "missing" } else if r.open is .Some(open) { if open { "open" } else { "-" } } else { "?" }
+        out.line("${phux.repo.wide(r.name, 20)} ${phux.repo.wide(state, 8)} ${r.path}")
+    }
+}
+
+priv fn init(target: Option<str>, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let p = meant(target) catch { no => fail phux.failed(no.why) }
+    if p.is_from_config { fail phux.failed("project '${p.name ?? ""}' uses the recipe ${p.recipe} from config.toml; edit that file instead") }
+    if std.sys.Fs.exists(p.recipe) ?? false { fail phux.failed("${p.recipe} already exists") }
+    let folder = place.folder(p.recipe)
+    std.sys.Fs.make_dir_all(folder) catch { e => fail phux.failed("could not create ${folder}: ${config.io_reason(e)}") }
+    written(p.recipe) catch { e => fail phux.failed("could not write ${p.recipe}: ${config.io_reason(e)}") }
+    // It is phux's own text, so nothing new is trusted. The first edit ends that.
+    approve(p.approval(digest(STARTER))) catch { no => out.say(.Warn, "could not approve the starter recipe: ${no.why}") }
+    out.line("Wrote ${p.recipe} (approved as written). After editing it, run `phux project trust`; `phux project open` builds the session.")
+    0
+}
+
+/// Nobody's file is replaced, also not one that came just now.
+priv fn written(path: str) needs { phux.Io } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(path, .CreateNew)?
+    defer std.sys.Fs.close_quiet(move fd)
+    std.sys.Fs.write_all(fd, std.bytes.of_str(STARTER))?
+}
+
+priv fn trust(target: Option<str>, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let p = meant(target) catch { no => fail phux.failed(no.why) }
+    if p.is_from_config { out.line("${p.recipe} comes from config.toml and is already trusted."); return 0 }
+    let .Some(r) = p.read() catch { no => fail phux.failed(no.why) } else { fail phux.failed("${p.recipe} does not exist") }
+    approve(p.approval(r.sha256)) catch { no => fail phux.failed(no.why) }
+    out.line("Trusted ${p.recipe} (sha256 ${r.sha256}).")
+    0
+}
+
+priv fn untrust(target: Option<str>, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let p = meant(target) catch { no => fail phux.failed(no.why) }
+    if p.is_from_config { fail phux.failed("${p.recipe} is trusted by config.toml; remove its `recipe` key to revoke it") }
+    let was = withdraw(p.approval("")) catch { no => fail phux.failed(no.why) }
+    out.line(if was { "Revoked approval of ${p.recipe}." } else { "${p.recipe} was not approved." })
+    0
+}
+
+priv fn status(target: Option<str>, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let (p, sha256, trusted) = try {
+        let p = meant(target)?
+        let sha256: Option<str> = if text_at(p.recipe)? is .Some(text) { .Some(digest(text)) } else { .None }
+        let trusted = if sha256 is .Some(sum) { p.is_from_config || is_approved(p.approval(sum))? } else { false }
+        (p, sha256, trusted)
+    } catch { no => fail phux.refused("workspace", no.why, "check the path and the trust store", 2) }
+    let present = sha256 is .Some(_)
+    if out.json { out.answer(State { path: p.root.clone(), recipe: p.recipe.clone(), present, explicit: p.is_from_config, trusted, sha256 }) }
+    else { out.line("${if !present { "absent" } else if trusted { "trusted" } else { "untrusted" }} ${p.recipe}") }
+    if trusted { 0 } else { 1 }
+}

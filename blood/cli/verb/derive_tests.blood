@@ -1,0 +1,182 @@
+namespace phux.sample
+
+@derive(std.Json, std.JsonSchema)
+priv struct Told { name: str }
+
+/// List sessions
+///
+/// Prints one
+/// line.
+@derive(phux.Verb)
+@phux.Verb(name: "ls", also: "list")
+priv struct Ls {
+    /// Of one
+    /// session.
+    @phux.Verb(conflicts: "--all")
+    pub session: Option<str>,
+    /// How many.
+    @phux.Verb(flag: "-n, --count", default: "3")
+    pub count: u16,
+    /// Everything.
+    @phux.Verb(flag: "-a, --all")
+    pub all: bool,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Told>,
+}
+
+/// Add tags
+@derive(phux.Verb)
+@phux.Verb(name: "add")
+priv struct Add {
+    /// Where.
+    pub target: str,
+    /// Which.
+    @phux.Verb(required: true)
+    pub tags: Vec<str>,
+}
+
+/// Run a command
+@derive(phux.Verb)
+@phux.Verb(name: "run")
+priv struct Run {
+    /// Where.
+    pub target: str,
+    /// What.
+    @phux.Verb(greedy: true, required: true)
+    pub command: Vec<str>,
+    /// How long.
+    @phux.Verb(flag: "--timeout", value: "DURATION")
+    pub timeout: Option<str>,
+}
+
+/// Tags
+@derive(phux.Family)
+@phux.Family(name: "tag")
+priv enum Tags { Add(Add), Ls(Ls) }
+
+/// Be there
+@derive(phux.Verb, Copy)
+@phux.Verb(name: "serve")
+priv struct Serve {
+    /// At once.
+    @phux.Verb(flag: "--now")
+    pub now: bool,
+}
+
+@derive(phux.Family)
+@phux.Family(name: "serve")
+priv enum Serves { @phux.Family(itself: true) Serve(Serve), Add(Add) }
+
+/// Lend
+@derive(phux.Verb)
+@phux.Verb(name: "lend", unmixed: true)
+priv struct Lend {
+    /// To whom.
+    @phux.Verb(flag: "--to", value: "NAME")
+    pub to: Option<str>,
+}
+
+@derive(phux.Family)
+@phux.Family(name: "lend")
+priv enum Lends { @phux.Family(itself: true) Lend(Lend), Add(Add) }
+
+@derive(phux.Family)
+priv enum All { Ls(Ls), @phux.Family(with: true) Tags(Tags), @phux.Family(with: true) Serves(Serves), Run(Run), @phux.Family(with: true) Lends(Lends) }
+
+priv fn root() -> phux.Node {
+    let spec = phux.Spec { said: phux.Said { name: "phux" } }
+    phux.one<Option<str>>(mut spec, "socket", "Server socket.", phux.Said { flag: "--socket", value: "PATH", shared: true })
+    phux.tree<All>(spec)
+}
+
+priv fn read_of(words: [str]) -> phux.Line { phux.read(root(), [w.clone() for w in words]) }
+
+priv fn stop_of(words: [str]) -> str {
+    match read_of(words).stop {
+        .None => "",
+        .Some(m) => match m {
+            .Help { long } => "help ${long}",
+            .Version => "version",
+            .UnknownOption(w) => "option ${w}",
+            .UnknownWord(w) => "word ${w}",
+            .AfterDashes(t) => "dashes ${t.shown()}",
+            .NoValue(t) => "value ${t.shown()}",
+            .Missing(t) => "missing ${t.shown()}",
+            .Both(a, b) => "both ${a.shown()} ${b.shown()}",
+            .NoSubcommand => "subcommand",
+            .Mixed(name) => "mixed ${name}",
+            .NoChoice { typed, .. } => "choice ${typed}",
+            .NotAsked { take, typed } => "no value ${take.shown()} ${typed}",
+            .Bad { typed, why, .. } => "bad ${typed} ${why}",
+        },
+    }
+}
+
+test "an option without a value refuses one, for its `no` would count as yes" {
+    assert stop_of(["ls", "--all=no"]) == "no value --all no" && stop_of(["ls", "--all="]) == "no value --all "
+    // As 1.x took it, which scripts count on.
+    assert read_of(["ls", "--json=false"]).stop is .None
+}
+
+priv fn made(words: [str]) -> All {
+    let line = read_of(words)
+    assert line.stop is .None
+    let .Some(before) = root().at(line.path).leaf else { assert false; return .Run(Run { target: "", command: [], timeout: .None }) }
+    let turn = phux.Turn { before }
+    try { All.take(mut turn, mut line.given[line.path.len()])? } catch { _ => { assert false; .Run(Run { target: "", command: [], timeout: .None }) } }
+}
+
+test "a struct says what it is" {
+    let s = root().under[0].spec
+    assert s.about == "List sessions"
+    assert s.long == "Prints one line."
+    assert s.said.also == "list"
+    assert [t.shown() for t in s.takes] == ["[SESSION]", "--count", "--all", "--json"]
+    assert s.takes[0].help == "Of one session."
+    assert s.answer is .Some(_)
+}
+
+test "what was typed becomes the command" {
+    let .Ls(a) = made(["ls", "work"]) else { assert false; return }
+    assert a.session == .Some("work") && a.count == 3 && !a.json.on
+    let .Ls(b) = made(["list", "-an7", "--json"]) else { assert false; return }
+    assert b.all && b.count == 7 && b.json.on
+    let .Tags(t) = made(["tag", "add", "@7", "a", "b"]) else { assert false; return }
+    let .Add(c) = t else { assert false; return }
+    assert c.target == "@7" && c.tags == ["a", "b"]
+    let .Run(r) = made(["run", "--timeout=5s", "@7", "ls", "--json"]) else { assert false; return }
+    assert r.command == ["ls", "--json"] && r.timeout == .Some("5s")
+}
+
+test "a command with others below it may run alone" {
+    let .Serves(.Serve(s)) = made(["serve", "--now"]) else { assert false; return }
+    assert s.now
+    let .Serves(.Add(a)) = made(["serve", "add", "@7", "x"]) else { assert false; return }
+    assert a.target == "@7"
+    assert root().usage([2]) == "phux serve [--now] [SUBCOMMAND]"
+}
+
+test "the options of a command may stop those below it" {
+    assert stop_of(["lend", "--to", "Ann", "add", "@7"]) == "mixed add"
+    assert stop_of(["lend", "add", "@7", "x"]) == ""
+    assert stop_of(["serve", "--now", "add", "@7", "x"]) == ""
+}
+
+test "a shared option stands anywhere, and goes to who declared it" {
+    let line = read_of(["tag", "ls", "--socket", "/x"])
+    assert line.stop is .None
+    assert line.given[0].slots[0].words == ["/x"]
+}
+
+test "what is wrong has a name" {
+    assert stop_of(["ls", "--al"]) == "option --al"
+    assert stop_of(["ls", "a", "b"]) == "word b"
+    assert stop_of(["lss"]) == "word lss"
+    assert stop_of(["ls", "--all", "work"]) == "both [SESSION] --all"
+    assert stop_of(["ls", "--all", "--all"]) == stop_of(["ls", "--all"])
+    assert stop_of(["ls", "--count"]) == "value --count"
+    assert stop_of(["tag"]) == "subcommand"
+    assert stop_of(["tag", "add", "@7"]) == "missing <TAGS>…"
+    assert stop_of(["help", "tag", "add"]) == "help true"
+    assert stop_of(["ls", "-h"]) == "help false"
+}

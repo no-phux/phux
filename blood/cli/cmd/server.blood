@@ -1,0 +1,201 @@
+/// `phux server` and what is below it.
+namespace phux.server
+
+/// Run a server in the foreground
+///
+/// Binds a Unix domain socket, pre-seeds a session whose first pane runs the user's `$SHELL`, and serves clients until
+/// Ctrl-C.
+///
+/// This is a phux 2.0 server, unless `--socket` or `PHUX_SOCKET` names a `phux.sock`: that is a 1.x one. A command of 1.x
+/// that is gone in 2.0 says what to do instead.
+@derive(phux.Family)
+@phux.Family(name: "server", heading: "Machines", order: 81)
+pub enum Servers { @phux.Family(itself: true) Serve(Serve), Permissions(Permissions), Restart(Restart), Restore(Restore), Stop(Stop) }
+
+/// Run a server in the foreground
+///
+/// Binds a Unix domain socket, pre-seeds a session whose first pane runs the user's `$SHELL`, and serves clients until
+/// Ctrl-C.
+///
+/// This is a phux 2.0 server, unless `--socket` or `PHUX_SOCKET` names a `phux.sock`: that is a 1.x one. A command of 1.x
+/// that is gone in 2.0 says what to do instead.
+@derive(phux.Verb)
+@phux.Verb(name: "server", heading: "Machines", order: 81,
+    examples: "phux server\nphux server --log-level debug\nphux server --ensure\nphux server --quic 0.0.0.0:8788",
+    after: "See also: `phux service` keeps a server running across logout and reboot.")
+pub struct Serve {
+    /// Ensure the selected local socket accepts, then exit without a TUI. Reuses a live server or starts one, within 10
+    /// seconds. Exits 0 only after a successful socket connection.
+    @phux.Verb(flag: "--ensure", conflicts: "--session, --listen, --quic, --webtransport, --connect, --hub, --exit-after-idle")
+    pub ensure: bool,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Ensured>,
+    /// Set the minimum server log level, overriding `RUST_LOG`.
+    @phux.Verb(flag: "--log-level", value: "LEVEL", conflicts: "--ensure")
+    pub log_level: Option<LogLevel>,
+    /// Name of the pre-seeded session. Matches what `phux attach <name>` will request. A 2.0 server seeds none when it
+    /// has sessions from before.
+    @phux.Verb(flag: "--session", names: true, default: "default")
+    pub session: str,
+    /// Start with no pre-seeded session.
+    @phux.Verb(flag: "--no-seed", hidden: true, conflicts: "--seed-command")
+    pub no_seed: bool,
+    /// Also accept WebSocket clients on this `HOST:PORT` (the UDS stays on). Needs `[policy] mode = "paired"`; a routable
+    /// address also requires a `phux pair` token. Overrides `$PHUX_WS_ADDR`.
+    @phux.Verb(flag: "--listen", value: "HOST:PORT")
+    pub listen: Option<phux.HostPort>,
+    /// Also accept QUIC clients on this `HOST:PORT` (the UDS stays on). Needs `[policy] mode = "paired"`; a routable
+    /// address also requires a `phux pair` token. Overrides `$PHUX_QUIC_ADDR`.
+    @phux.Verb(flag: "--quic", value: "HOST:PORT")
+    pub quic: Option<phux.HostPort>,
+    /// Removed. Still read, and ignored with a warning: a server from before gives it to the next one on an upgrade.
+    @phux.Verb(flag: "--webtransport", value: "HOST:PORT", hidden: true)
+    pub webtransport: Option<phux.HostPort>,
+    /// Dial one relay outbound on `HOST:PORT`, using a matching `[[connector]]` entry's token file and certificate pin.
+    /// Needs `[policy] mode = "paired"`. Without this flag, every configured connector is supervised.
+    @phux.Verb(flag: "--connect", value: "HOST:PORT")
+    pub connect: Option<str>,
+    /// Run as a hub: dial and keep one outbound link to each enabled `[[satellites]]` machine in `config.toml`. A malformed
+    /// endpoint or a duplicate machine name fails startup.
+    @phux.Verb(flag: "--hub")
+    pub hub: bool,
+    /// Exit once no client has been connected for this long (1s to 24h; a bare number is seconds), even if panes are still
+    /// running, counted from startup. For ephemeral test or CI servers. Without it the server lives until its last pane is
+    /// gone.
+    @phux.Verb(flag: "--exit-after-idle", value: "DURATION")
+    pub exit_after_idle: Option<Idle>,
+    /// Of phux 1.x: phux 2.0 keeps its sessions itself. Only a service that was installed before may still give it, and
+    /// nothing comes of it.
+    @phux.Verb(flag: "--autosave", value: "PATH", conflicts: "--ensure")
+    pub autosave: Option<str>,
+    /// Detach from the controlling terminal before binding. Set by who starts a server by itself.
+    @phux.Verb(flag: "--daemonize", hidden: true, conflicts: "--ensure")
+    pub daemonize: bool,
+    /// Run this command as the first program of the pre-seeded session.
+    @phux.Verb(flag: "--seed-command", hidden: true, conflicts: "--ensure")
+    pub seed_command: Option<str>,
+    /// Start the first pane of the pre-seeded session in this directory.
+    @phux.Verb(flag: "--seed-cwd", hidden: true, conflicts: "--ensure")
+    pub seed_cwd: Option<str>,
+    /// Go on from what a server left on this descriptor. An upgrade gives it, and never a person.
+    @phux.Verb(flag: "--resume", hidden: true, conflicts: "--ensure")
+    pub resume: Option<u32>,
+    /// What to do with the store when nobody could go on from that. Only a server gives it to itself.
+    @phux.Verb(flag: "--anyhow", hidden: true, conflicts: "--ensure")
+    pub anyhow: Option<str>,
+}
+
+@derive(cli.Value, Copy, Eq, Show)
+pub enum LogLevel { Off, Error, Warn, Info, Debug, Trace }
+
+pub fn LogLevel.word(l: LogLevel) -> str { match l { .Off => "off", .Error => "error", .Warn => "warn", .Info => "info", .Debug => "debug", .Trace => "trace" } }
+
+/// From a second to a day.
+@derive(Copy, Eq, Show)
+pub struct Idle { pub ms: u64 }
+
+impl cli.Value for Idle {
+    fn kind() -> cli.Kind { .One }
+    fn choices() -> Vec<str> { [] }
+    fn read(move texts: Vec<str>) -> Idle fails { cli.ValueError } {
+        let said = texts[texts.len() - 1].clone()
+        let ms = phux.duration(said, phux.SECOND)? / phux.MS
+        if ms < 1000 || ms > 86400000 { fail phux.unfit(said, "must be between 1s and 1d") }
+        Idle { ms }
+    }
+}
+
+/// The document of `phux server --ensure --json`.
+@derive(std.Json, std.JsonSchema)
+pub struct Ensured {
+    pub schema_version: u32 = 1,
+    pub running: bool = true,
+    pub socket: str,
+    /// `reused`, `joined`, `supervised_started` or `daemon_started`.
+    pub disposition: str,
+    /// It is a program of phux on this computer.
+    pub near: bool,
+    pub cli_version: str,
+    pub server_log: str,
+}
+
+/// Show the macOS privacy grants the running server holds
+///
+/// macOS charges every program in a pane to the server, so Full Disk Access, Screen Recording and Accessibility are the
+/// server's to hold. Lists each as `granted`, `denied`, `not_determined` or `unknown`, plus the program macOS charges them
+/// to. Probing never prompts and does not start a server.
+@derive(phux.Verb, Copy)
+@phux.Verb(name: "permissions")
+pub struct Permissions {
+    @phux.Verb(with: true)
+    pub json: phux.Json<std.json.Value>,
+    /// Open SERVICE's pane in System Settings and print the path to add there: the `phux Server` bundle through its
+    /// `Current` link, or the app macOS charges the server to. Works without a server.
+    @phux.Verb(flag: "--open", value: "SERVICE")
+    pub open: Option<phux.grants.Privacy>,
+    /// Print what macOS lets this very process do. The server starts it to ask.
+    @phux.Verb(flag: "--itself", hidden: true)
+    pub itself: bool,
+}
+
+/// Stop the server and start it again, then relaunch its panes
+///
+/// Restarts through the `phux service` unit when one supervises the server, so it keeps the unit's arguments (`--hub`,
+/// listeners); otherwise starts it the way any `phux` command would. The new server relaunches the panes the stop ended, as
+/// `phux restore` does: shells start again, and any other command waits until you press Enter in its pane. Programs that
+/// start again are what applies a macOS permission granted while the server ran.
+@derive(phux.Verb, Copy)
+@phux.Verb(name: "restart")
+pub struct Restart {
+    @phux.Verb(with: true)
+    pub json: phux.Json<phux.Lines>,
+}
+
+/// Put a backup in the place of a damaged store (phux 2.0)
+///
+/// A 2.0 server copies its sessions each day and keeps the last three copies. When its store is damaged it does not start,
+/// and this puts the newest copy back; what was done since is lost. The server must not run. The files it replaces stay
+/// beside the new ones, under a name with `replaced` in it.
+@derive(phux.Verb)
+@phux.Verb(name: "restore")
+pub struct Restore {
+    /// Take this backup, not the newest, whichever server it is of.
+    @phux.Verb(flag: "--from", value: "FILE")
+    pub from: Option<str>,
+    /// Begin with no sessions, not with a backup. Computers that are linked to this one see it as a new computer.
+    @phux.Verb(flag: "--empty", conflicts: "--from")
+    pub empty: bool,
+    /// Take the sessions of phux 1.x again, as the first start of a 2.0 server does.
+    @phux.Verb(flag: "--from-1x", conflicts: "--from, --empty")
+    pub from_1x: bool,
+    /// Replace the store without asking.
+    @phux.Verb(flag: "-y, --yes")
+    pub yes: bool,
+    @phux.Verb(with: true)
+    pub json: phux.Json<phux.Lines>,
+}
+
+/// Stop the server, which ends every program in it
+///
+/// Names the sessions and counts the programs that end, then asks; `--yes` stops at once. The sessions themselves stay in
+/// the server's store: the next start relaunches them (`restore.on-start`). A `phux service` unit does not start the server
+/// again by itself.
+@derive(phux.Verb, Copy)
+@phux.Verb(name: "stop")
+pub struct Stop {
+    /// Stop without asking.
+    @phux.Verb(flag: "-y, --yes")
+    pub yes: bool,
+    @phux.Verb(with: true)
+    pub json: phux.Json<phux.Lines>,
+}
+
+pub fn run(c: Servers, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    match c {
+        .Serve(s) => if s.ensure { ensure(!s.no_seed, mut out)? } else { serve(s, mut out)? },
+        .Permissions(p) => phux.grants.run(p.itself, p.open, mut out)?,
+        .Restart(_) => { out.collect(); out.told("server restart", try phux.restart.restarted(mut out))? },
+        .Restore(r) => restore(r, mut out)?,
+        .Stop(s) => stop(s.yes, mut out)?,
+    }
+}

@@ -1,0 +1,90 @@
+/// The `SessionStart` hook of `phux skill setup`, in the settings of Claude Code and the hooks of Codex. Everything else in
+/// those files stays.
+namespace phux.skill
+
+/// Every hook that has it in its command is ours.
+priv const MARK: str = "phux skill session-start"
+priv const CLAUDE: str = r#"{"type":"command","command":"/bin/sh -c 'phux skill session-start 2>/dev/null || true'","timeout":5}"#
+
+priv fn entry(a: Agent) -> std.json.Value {
+    let one = phux.values.of(CLAUDE)
+    if a is .Claude { one } else { phux.values.with(one, "statusMessage", phux.values.word("Loading phux pane context")) }
+}
+
+priv fn Places.hooks_of(p: Places, a: Agent) -> str {
+    if a is .Claude { "${p.base}/.claude/settings.json" } else if p.project { "${p.base}/.codex/hooks.json" } else { "${p.codex}/hooks.json" }
+}
+
+/// Something else that has phux hooks in Claude Code already.
+priv fn owner(p: Places) -> Option<str> needs { phux.Io } {
+    if std.sys.Fs.exists("${phux.shims.folder(p.home)}/claude") ?? false { return .Some("the claude-in-phux shim (`phux agent install-claude`) registers phux hooks") }
+    for base in [p.home.clone(), p.base.clone()] {
+        let settings = phux.values.of(phux.files.read("${base}/.claude/settings.json") ?? "")
+        if phux.values.at(phux.values.at(settings, "enabledPlugins"), "phux@phux") is .Bool { value } && value { return .Some("the phux Claude Code plugin (`phux@phux`) registers phux hooks") }
+    }
+    .None
+}
+
+pub fn hooked(p: Places, a: Agent, t: Task) -> (State, Option<str>) needs { phux.Io } fails { phux.Refusal } {
+    if !(t.does is .Remove) && a is .Claude && owner(p) is .Some(why) { return (.Skipped, .Some(why)) }
+    let path = p.hooks_of(a)
+    // What can not be read is not written over.
+    let was = match try settings_of(path) { .Ok(v) => v, .Err(no) => return (.Conflict, .Some(no.message.clone())) }
+    let had = ours(was)
+    let is_current = had.len() == 1 && phux.values.same(had[0], entry(a))
+    let next: State = match t.does {
+        .Setup { .. } => if had.is_empty() { .Installed } else if is_current { .UpToDate } else { .Updated },
+        .Status => if had.is_empty() { .Missing } else if is_current { .UpToDate } else { .Stale },
+        .Remove => if had.is_empty() { .Missing } else { .Removed },
+    }
+    if t.dry_run || !(next is .Installed | .Updated | .Removed) { return (next, .None) }
+    let now = if had.is_empty() { was } else { taken_out(was) }
+    if !(next is .Removed) { now = put_in(now, entry(a)) }
+    if next is .Removed && a is .Codex && phux.values.keys_of(now).is_empty() {
+        worked((try std.sys.Fs.remove(path)), "remove ${path}")?
+    } else { put(path, "${std.json.encode_pretty(now)}\n")? }
+    (next, .None)
+}
+
+priv fn settings_of(path: str) -> std.json.Value needs { phux.Io } fails { phux.Refusal } {
+    if !(std.sys.Fs.exists(path) ?? true) { return phux.values.record([]) }
+    let bytes = match try std.sys.Fs.read(path) { .Ok(b) => b, .Err(e) => fail phux.refused("io", "could not read ${path}: ${phux.line.in_words(e)}", MEND) }
+    let text = std.text.from_utf8(bytes) ?? { fail phux.refused("io", "could not parse ${path}: it is no text", MEND) }
+    let v = match try std.json.Value.parse(text) { .Ok(v) => v, .Err(_) => fail phux.refused("io", "could not parse ${path}: it is not valid JSON", MEND) }
+    if v is .Object { .. } { v } else { fail phux.refused("io", "${path} is not a JSON object", MEND) }
+}
+
+priv fn groups_of(settings: std.json.Value) -> Vec<std.json.Value> { phux.values.items_of(phux.values.at(phux.values.at(settings, "hooks"), "SessionStart")) }
+
+priv fn is_ours(hook: std.json.Value) -> bool { (phux.values.text(hook, "command") ?? "").contains(MARK) }
+
+priv fn ours(settings: std.json.Value) -> Vec<std.json.Value> {
+    let out: Vec<std.json.Value> = []
+    for g in groups_of(settings) { for h in phux.values.items_of(phux.values.at(g, "hooks")) { if is_ours(h) { out.push(h.clone()) } } }
+    out
+}
+
+/// Without our hooks, and without the groups and keys that only had them.
+pub fn taken_out(settings: std.json.Value) -> std.json.Value {
+    let groups: Vec<std.json.Value> = []
+    for g in groups_of(settings) {
+        let all = phux.values.at(g, "hooks")
+        if !(all is .List { .. }) { groups.push(g.clone()); continue }
+        let left = [h.clone() for h in phux.values.items_of(all) if !is_ours(h)]
+        if !left.is_empty() { groups.push(phux.values.with(g, "hooks", phux.values.list(left))) }
+    }
+    with_groups(settings, groups)
+}
+
+priv fn with_groups(settings: std.json.Value, groups: Vec<std.json.Value>) -> std.json.Value {
+    let had = phux.values.at(settings, "hooks")
+    if !(had is .Object { .. }) { had = phux.values.record([]) }
+    let hooks = if groups.is_empty() { phux.values.without(had, "SessionStart") } else { phux.values.with(had, "SessionStart", phux.values.list(groups)) }
+    if phux.values.keys_of(hooks).is_empty() { phux.values.without(settings, "hooks") } else { phux.values.with(settings, "hooks", hooks) }
+}
+
+pub fn put_in(settings: std.json.Value, hook: std.json.Value) -> std.json.Value {
+    let groups = groups_of(settings)
+    groups.push(phux.values.record([("matcher", phux.values.word("")), ("hooks", phux.values.list([hook.clone()]))]))
+    with_groups(settings, groups)
+}

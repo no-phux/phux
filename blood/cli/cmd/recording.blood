@@ -1,0 +1,15 @@
+/// The commands under `Recording`.
+namespace phux
+
+@derive(Family)
+pub enum Recording {
+    @Family(with: true) Rec(phux.rec.Rec),
+    Play(phux.play.Play),
+}
+
+pub fn Recording.run(c: Recording, mut out: Out) -> u8 needs { Io } fails { Refusal } {
+    match c {
+        .Rec(one) => phux.rec.run(one, mut out)?,
+        .Play(one) => phux.play.run(one, mut out)?,
+    }
+}

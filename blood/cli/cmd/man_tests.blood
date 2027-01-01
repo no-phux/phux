@@ -1,0 +1,16 @@
+namespace phux.man
+
+test "roff reads nothing in the text" {
+    assert literal("--json") == "\\-\\-json"
+    assert literal("a\\b") == "a\\eb"
+    assert literal(".hidden") == "\\&.hidden"
+    assert literal("'quoted") == "\\&'quoted"
+    for line in page(phux.commands()).lines() {
+        if !line.starts_with(".") { continue }
+        assert [".TH", ".SH", ".SS", ".TP", ".nf", ".fi"].any({ r => line == r || line.starts_with("${r} ") })
+    }
+}
+
+test "a topic is names and what they mean" {
+    assert phux.help.rows("TOP\n  A    one\n       two\n  LONG\n       three\n\n  no") == [("A", "one two"), ("LONG", "three")]
+}

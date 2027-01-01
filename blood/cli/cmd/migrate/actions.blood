@@ -1,0 +1,8 @@
+/// What each action of the terminal UI takes and does, for the agent that writes keys.
+namespace phux.migrate
+
+pub fn actions_text() -> str {
+    let out = ""
+    for (name, takes, does, _) in config.ACTIONS { out.push(if takes.is_empty() { "- `${name}`: ${does}\n" } else { "- `${name}` (${takes}): ${does}\n" }) }
+    out
+}

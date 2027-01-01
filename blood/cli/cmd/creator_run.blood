@@ -1,0 +1,132 @@
+/// `phux creator run`: a program behind the door for creators. Nothing in here reads what the program and the server say to
+/// each other, but for the last line of the server, which says why it let the program go.
+namespace phux.creator
+
+/// Join PROGRAM's stdin and stdout to the server's creator door
+///
+/// The connection carries bytes without interpreting them. PROGRAM's stderr stays here. If the server goes away, PROGRAM is
+/// stopped and started again when it returns. If the server lets the program go, this command stops. PROGRAM's own exit
+/// code is this command's exit code.
+@derive(phux.Verb)
+@phux.Verb(name: "run")
+pub struct Run {
+    /// Executable and its literal arguments, after an optional `--`.
+    @phux.Verb(value: "PROGRAM", required: true, greedy: true)
+    pub program: Vec<str>,
+}
+
+priv const HELLO_WITHIN: u64 = 10 * phux.SECOND
+/// After a connection was there, a hello this slow is the server being away.
+priv const HELLO_AGAIN: u64 = phux.SECOND
+priv const FIRST_RETRY: u64 = 250 * phux.MS
+priv const LONGEST_RETRY: u64 = 5 * phux.SECOND
+
+/// What ends the command from outside.
+priv linear struct Ends { watcher: std.sys.SignalWatcher }
+
+pub fn Ends.fd(e: Ends) -> i32 needs { Passes } { if std.sys.Signals.poll_fd(e.watcher) is .Some(fd) { fd.raw_fd() } else { -1 } }
+
+/// The code to end with, once it was told to.
+pub fn Ends.code(e: Ends) -> Option<u8> needs { Passes } { let s = (std.sys.Signals.try_recv(e.watcher) ?? .None)?; .Some((128 + s.number()).to_u8()) }
+
+/// The same after so long at most.
+pub fn Ends.within(e: Ends, time: u64) -> Option<u8> needs { Passes } {
+    let until = std.sys.Clock.now() + time
+    loop {
+        if e.code() is .Some(code) { return .Some(code) }
+        let now = std.sys.Clock.now()
+        if now >= until { return .None }
+        let _ = std.os.term_poll(e.fd(), std.os.POLLIN, ((until - now) / phux.MS + 1).to_i32())
+    }
+}
+
+/// A server of 2.0 that answered: which one it is.
+priv fn greeted(socket: str, within: u64) -> wire.InstanceId needs { Passes } fails { phux.line.Trouble } {
+    let l = phux.line.to(socket, "", within, "phux-creator-run")?
+    let server = l.hello.server
+    l.close()
+    server
+}
+
+/// A server that is replaced or started again keeps its folder. Where that is gone, no other comes.
+priv fn can_come_back(socket: str) -> bool needs { std.sys.Fs } {
+    let at: Option<u64> = try socket.rfind("/")
+    // `phux.sock` alone is in the folder that this runs in.
+    let folder = socket[..at ?? 0]
+    folder.is_empty() || (std.sys.Fs.exists(folder) ?? false)
+}
+
+/// Whether to try again after a pause, or with which code the command ends.
+priv fn away(e: Ends, why: phux.line.Trouble, waits: bool, pause: u64) -> Option<u8> needs { Passes } {
+    if why is .Old | .Newer { std.sys.Stdio.eprintln("phux: error: creators need a phux 2.0 server, and this one is 1.x"); return .Some(1) }
+    let said = if why is .Silent(_) { "the server did not answer hello" } else { why.text() }
+    if waits && (why.is_lost() || why is .Silent(_)) {
+        std.sys.Stdio.eprintln("phux: warning: creator run: $said; waiting for the server")
+        return e.within(pause)
+    }
+    std.sys.Stdio.eprintln("phux: error: creator run: connecting to the server: $said")
+    .Some(1)
+}
+
+pub fn run_program(program: Vec<str>, socket: str) -> u8 needs { Passes } {
+    let all: Vec<std.sys.Signal> = [.Int, .Term]
+    // Under `nohup` a terminal that is gone ends nothing.
+    if !terminal.ignores(std.sys.Signal.Hup.number()) { all.push(.Hup) }
+    let watcher = std.sys.Signals.open(all) catch { why => { std.sys.Stdio.eprintln("phux: error: creator run: watching for signals: $why"); return 1 } }
+    let e = Ends { watcher }
+    let code = supervise(e, program, socket)
+    let Ends { watcher } = move e
+    std.sys.Signals.close(move watcher) ?? {}
+    code
+}
+
+priv fn supervise(e: Ends, program: Vec<str>, socket: str) -> u8 needs { Passes } {
+    let (pause, was_connected) = (FIRST_RETRY, false)
+    // The server that ended the last connection, and what it said last. The same one still there after a pause has let this
+    // program go: one that is leaving may still answer once.
+    let let_go: Option<wire.InstanceId> = .None
+    let last: Vec<u8> = []
+    loop {
+        let server = match try greeted(socket, if was_connected { HELLO_AGAIN } else { HELLO_WITHIN }) {
+            .Ok(server) => server,
+            .Err(why) => {
+                if away(e, why, was_connected && can_come_back(socket), pause) is .Some(code) { return code }
+                pause = std.num.min(pause * 2, LONGEST_RETRY)
+                continue
+            },
+        }
+        if let_go == .Some(server) {
+            if e.within(pause) is .Some(code) { return code }
+            match try greeted(socket, HELLO_AGAIN) {
+                .Ok(again) => if again == server {
+                    let why = refusal(last)
+                    std.sys.Stdio.eprintln("phux: error: creator run: the server let this program go${if why is .Some(w) { ": $w" } else { "" }}")
+                    return 1
+                },
+                // It is looked at again from the top.
+                .Err(_) => {},
+            }
+            let_go = .None
+            continue
+        }
+        was_connected = true
+        let began = std.sys.Clock.now()
+        match carried(e, program, socket, mut last) {
+            .Code(code) => return code,
+            .Gone => let_go = .Some(server),
+        }
+        // A flicker must not start the wait over. Only a run that lasted does.
+        if std.sys.Clock.now() - began >= pause { pause = FIRST_RETRY }
+    }
+}
+
+/// Why the server refused, when that is the last it said.
+priv fn refusal(said: Vec<u8>) -> Option<str> {
+    let all = std.text.from_utf8_lossy(said).trim().clone()
+    let lines = all.split("\n")
+    let v: Option<std.json.Value> = try std.json.Value.parse(lines[lines.len() - 1])
+    let v = v?
+    if v.get_view("type")?.as_str()? != "creator_refused" { return .None }
+    let why = v.get_view("why")?
+    .Some(std.text.join([(why.at(i) ?? .Null).as_str() ?? "" for i in 0..why.len()], "; "))
+}

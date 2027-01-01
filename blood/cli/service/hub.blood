@@ -1,0 +1,114 @@
+/// Has the server of this computer's unit dial the computers that were added for its users (`--hub`). Every other byte of the
+/// unit stays, and nothing is stopped. crates/phux/src/commands/service.rs is the reference.
+namespace phux.service
+
+/// How that went. It never undoes the entry, which was written already.
+@derive(std.Eq, std.Show)
+pub enum Hub { Already, Patched, Installed, Skipped(str) }
+
+pub fn Hub.word(h: Hub) -> str { match h { .Already => "already", .Patched => "patched", .Installed => "installed", .Skipped(_) => "skipped" } }
+
+/// A unit that names no `--hub`, and what it needs.
+@derive(std.Eq, std.Show)
+priv enum Hubbed {
+    Current,
+    Patched(str),
+    /// The script at this path starts the server, so it has the words.
+    Script(str),
+    Strange(str),
+}
+
+pub fn be_hub(mut out: phux.Out) -> Hub needs { phux.Io } {
+    match try hub_in_unit(mut out) { .Ok(h) => h, .Err(why) => .Skipped(why.text.clone()) }
+}
+
+priv fn hub_in_unit(mut out: phux.Out) -> Hub needs { phux.Io } fails { phux.Why } {
+    let .Some(m) = place.unit.manager() else { return .Skipped("no unit generator for this platform") }
+    let path = writable_unit(m)?
+    if !(std.sys.Fs.exists(path) ?? true) { return installed_hub(m, path, mut out)? }
+    let body = std.sys.Fs.read_text(path) catch { _ => fail phux.Why { text: "could not read ${path}" } }
+    match (if m is .Launchd { launchd_hub(body) } else { systemd_hub(body) }) {
+        .Current => .Already,
+        .Strange(why) => .Skipped(why),
+        .Patched(new) => {
+            rewritten(path, new)?
+            // launchd keeps the words that it has until the next login.
+            if m is .Systemd && (try reload(m)) is .Err(why) { out.say(.Warn, "service: ${why.text}") }
+            .Patched
+        },
+        .Script(script) => hub_in_script(script)?,
+    }
+}
+
+priv fn hub_in_script(path: str) -> Hub needs { phux.Io } fails { phux.Why } {
+    let text = std.sys.Fs.read_text(path) catch { _ => fail phux.Why { text: "could not read restore wrapper ${path}" } }
+    match script_hub(text) {
+        .Current => .Already,
+        .Patched(new) => { rewritten(path, new)?; .Patched },
+        .Strange(why) => .Skipped(why),
+        .Script(_) => .Skipped(NO_SERVER),
+    }
+}
+
+/// Where it is a link, the file that it leads to is written, and the link stays.
+priv fn rewritten(path: str, text: str) needs { std.sys.Fs } fails { phux.Why } {
+    try {
+        let file = std.sys.Fs.resolve(path)?
+        std.sys.Fs.write(file, std.bytes.of_str(text))?
+    } catch { e => fail phux.Why { text: "could not write ${path}: ${phux.line.in_words(e)}" } }
+}
+
+/// It is not started, as it would want the socket of a server that runs. The next one that starts hands over to it.
+priv fn installed_hub(m: place.unit.Manager, path: str, mut out: phux.Out) -> Hub needs { phux.Io } fails { phux.Why } {
+    plan(Wanted { quic: .None, listen: .None, restore: false, hub: true, adopt: false, print: false }, place.own_socket())?.written(m, path)?
+    if m is .Systemd { enabled(m)? }
+    try { mark(path)? } catch { why => out.say(.Warn, "service: ${why.text}") }
+    .Installed
+}
+
+priv fn launchd_hub(body: str) -> Hubbed {
+    let lines: Vec<str> = body.split("\n")
+    let begins = array_of_words(lines) ?? { return .Strange("it has no ProgramArguments array") }
+    let ends = container_end(lines, begins) ?? { return .Strange("it has no ProgramArguments array") }
+    let words: Vec<(u64, str)> = []
+    for i in begins + 1..ends - 1 { if place.unit.string_of(lines[i]) is .Some(word) { words.push((i, word)) } }
+    if words.any({ w => w.1 == "--hub" }) { return .Current }
+    if !words.is_empty() && words[0].1 == SHELL { return if words.len() > 1 { .Script(words[1].1.clone()) } else { .Strange("ProgramArguments runs /bin/sh with no script") } }
+    let .Some(server) = words.find({ w => w.1 == "server" }) else { return .Strange("ProgramArguments does not run `phux server`") }
+    .Patched(std.text.join(put(lines, server.0 + 1, ["${indent(lines[server.0])}<string>--hub</string>"]), "\n"))
+}
+
+priv fn array_of_words(lines: Vec<str>) -> Option<u64> {
+    let seen = false
+    for i in 0..lines.len() {
+        if seen && lines[i].trim() == "<array>" { return .Some(i) }
+        if lines[i].trim() == "<key>ProgramArguments</key>" { seen = true }
+    }
+    .None
+}
+
+priv fn systemd_hub(body: str) -> Hubbed {
+    let lines: Vec<str> = body.split("\n")
+    for i in 0..lines.len() {
+        if !lines[i].trim().starts_with("ExecStart=") { continue }
+        let command = lines[i].trim()["ExecStart=".len()..].clone()
+        let words: Vec<str> = command.split(" ")
+        let said = [w.clone() for w in words if !w.is_empty()]
+        if said.contains("--hub") { return .Current }
+        if !said.is_empty() && said[0] == SHELL { return if said.len() > 1 { .Script(said[1].clone()) } else { .Strange("ExecStart runs /bin/sh with no script") } }
+        if !said.contains("server") { return .Strange("ExecStart does not run `phux server`") }
+        for k in 0..words.len() { if words[k] == "server" { words[k] = "server --hub"; break } }
+        lines[i] = "${indent(lines[i])}ExecStart=${std.text.join(words, " ")}"
+        return .Patched(std.text.join(lines, "\n"))
+    }
+    .Strange("it has no ExecStart")
+}
+
+priv const NO_SERVER: str = "restore wrapper does not start the server via \"$$phux\" server"
+
+priv fn script_hub(body: str) -> Hubbed {
+    let starts = "\"$$phux\" server"
+    if body.contains("${starts} --hub") { return .Current }
+    let at = body.find(starts) ?? { return .Strange(NO_SERVER) }
+    .Patched("${body[..at]}${starts} --hub${body[at + starts.len()..]}")
+}

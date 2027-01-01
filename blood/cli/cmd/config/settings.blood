@@ -1,0 +1,169 @@
+/// `phux config settings`, `set` and `unset`.
+namespace phux.cfg
+
+/// List every setting with its value and the file that set it
+///
+/// One row for each scalar setting and theme colour, as the terminal UI's Settings page shows them. `--json` adds what
+/// each one does, the values it accepts, its shipped default, and when a change applies. Tables and lists, such as key
+/// bindings, are not here: edit the file.
+@derive(phux.Verb, Copy)
+@phux.Verb(name: "settings", alone: true)
+pub struct Settings {
+    @phux.Verb(with: true)
+    pub json: phux.Json<All>,
+}
+
+/// Write one setting to your config file
+///
+/// Checks VALUE against the setting and changes nothing when it does not fit. Everything else in the file stays as it
+/// is, comments included. Your file is the top layer, so the new value wins over an `extends` layer. Run `phux config
+/// reload` for running clients to apply it.
+@derive(phux.Verb)
+@phux.Verb(name: "set", alone: true, examples: "phux config set sidebar.width 32\nphux config set defaults.shell /bin/zsh\nphux config set voice.transcriber 'whisper --stdin'")
+pub struct Set {
+    /// The setting, as `phux config settings` prints it.
+    @phux.Verb(value: "KEY")
+    pub key: str,
+    /// The new value, after `--` when it starts with a dash. A command is one argument, quoted as a shell would read
+    /// it.
+    @phux.Verb(value: "VALUE", signed: true)
+    pub value: str,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Written>,
+}
+
+/// Remove one setting from your config file
+///
+/// The value beneath shows through: an `extends` layer's, else the shipped default. The output names it. Layers are
+/// never edited.
+@derive(phux.Verb)
+@phux.Verb(name: "unset", alone: true, examples: "phux config unset sidebar.width")
+pub struct Unset {
+    /// The setting, as `phux config settings` prints it.
+    @phux.Verb(value: "KEY")
+    pub key: str,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Written>,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct All { pub schema_version: u32 = 1, pub config: str, pub settings: Vec<One> }
+
+@derive(std.Json, std.JsonSchema)
+pub struct One {
+    pub key: str,
+    pub section: str,
+    pub title: str,
+    pub kind: str,
+    pub optional: bool,
+    pub choices: Option<Vec<str>>,
+    pub min: Option<i64>,
+    pub max: Option<i64>,
+    pub summary: str,
+    pub detail: str,
+    pub applies: str,
+    /// As `phux config set` takes it back.
+    pub value: Option<str>,
+    pub default: Option<str>,
+    pub origin: str,
+    pub layer: Option<str>,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Written { pub schema_version: u32 = 1, pub config: str, pub setting: One, pub previous: Option<str>, pub line: Option<str>, pub message: str }
+
+priv const SEE: str = "`phux config settings` lists every setting; nothing was changed"
+priv const UNCHANGED: str = "run `phux config check`; nothing was changed"
+
+priv fn settings(_c: Settings, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let path = config.config_path()
+    let joined = read(path)?
+    let rows = [one(joined, r) for r in config.setting_rows()]
+    if out.json { out.answer(All { config: path, settings: rows }); return 0 }
+    let wide: u64 = 0
+    for r in rows { wide = std.num.max(wide, r.key.len()) }
+    out.line("KEY${" ".repeat(wide - 3)}  SET BY    VALUE")
+    for r in rows { out.line("${r.key}${" ".repeat(wide - r.key.len())}  ${r.origin}${" ".repeat(8 - r.origin.len())}  ${r.value ?? config.shown(.None)}") }
+    0
+}
+
+priv fn read(path: str) -> config.Joined needs { phux.Io } fails { phux.Refusal } {
+    try { config.load_text(own_text(path)?, path, config.Limits {})?.joined } catch { e => fail phux.refused("invalid_config", e.text(), UNCHANGED) }
+}
+
+priv fn set(c: Set, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let row = named(c.key)?
+    let value = c.value.trim()
+    if value.is_empty() && !row.is_optional { fail phux.refused("usage_error", "${c.key} cannot be empty; `phux config unset ${c.key}` takes your value away", SEE, 2) }
+    let edit = try { row.read(value)? } catch { e => fail phux.refused("usage_error", "${c.key}: ${e.message}", SEE, 2) }
+    write(row, edit, mut out)?
+}
+
+priv fn unset(c: Unset, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } { write(named(c.key)?, .Unset, mut out)? }
+
+priv fn named(key: str) -> config.SettingRow fails { phux.Refusal } {
+    try { config.setting_row(key)? } catch { e => fail phux.refused("usage_error", e.message, SEE, 2) }
+}
+
+priv fn write(row: config.SettingRow, edit: config.Edit, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let path = config.config_path()
+    let done = try { config.write_edit(path, row.key, edit, themes())? } catch {
+        // A file that is fine as it stands was refused for the new value.
+        e => fail if (try read(path)) is .Ok(_) { phux.refused("usage_error", e.text(), SEE, 2) } else { phux.refused("invalid_config", e.text(), UNCHANGED) },
+    }
+    let joined = read(path)?
+    let now = one(joined, row)
+    let when = row.applies.told()
+    if config.retired_at(row.key) is .Some(gone) && joined.set_retired(gone) is .Some(_) { when = "${when} It ${gone.message()}." }
+    if out.json {
+        let before: Option<str> = if done.previous is .Some(v) { .Some(config.shown(.Some(v.clone()))) } else { .None }
+        out.answer(Written { config: path, setting: now, previous: before, line: done.line.clone(), message: when })
+        return 0
+    }
+    out.line("${row.key} = ${now.value ?? config.shown(.None)} (${if now.layer is .Some(file) { "set by ${file}" } else { "shipped default" }})")
+    out.line(when)
+    0
+}
+
+priv fn one(j: config.Joined, r: config.SettingRow) -> One {
+    let parts: Vec<str> = [p.clone() for p in r.key.split(".")]
+    let start = default_of(r, parts[1])
+    let held = config.held_at(j.value, parts)
+    let value: Option<str> = if held is .Some(v) { .Some(config.shown(.Some(v.clone()))) } else { start.clone() }
+    let (origin, layer): (str, Option<str>) = match j.layer_of(r.key) {
+        .Some(i) if i > 0 => (if j.layers[i].from is .User { "user" } else { "extends" }, .Some(j.layers[i].path.clone())),
+        _ => ("default", .None),
+    }
+    let range: Option<(i64, i64)> = if r.kind is .Whole { low, high } { .Some((low, high)) } else { .None }
+    One {
+        key: r.key.clone(), section: parts[0].clone(), title: r.title.clone(), kind: r.kind.name(), optional: r.is_optional,
+        choices: if r.kind is .Choice { of } { .Some(of.clone()) } else { .None },
+        min: if range is .Some(x) { .Some(x.0) } else { .None }, max: if range is .Some(x) { .Some(x.1) } else { .None },
+        summary: r.summary.clone(), detail: r.detail.clone(), applies: r.applies.name(), value, default: start, origin, layer,
+    }
+}
+
+priv fn default_of(r: config.SettingRow, name: str) -> Option<str> {
+    if r.kind is .Color { return .Some(house_colour(name)) }
+    // Not every default is in the shipped file.
+    if (try config.parse(config.shipped(), "")) is .Ok(shipped) && config.held_at(shipped, [p.clone() for p in r.key.split(".")]) is .Some(held) { return .Some(config.shown(.Some(held))) }
+    match r.default { .Null => .None, .Str { value } => .Some(value.clone()), other => .Some(other.encode()) }
+}
+
+/// What the slots of `[theme]` are on a dark screen when nobody set them.
+priv fn house_colour(slot: str) -> str {
+    match slot {
+        "shadow" => "reset",
+        "accent" | "action" | "divider_focus" | "pane_title_focus" => "#5acfd0",
+        "text" | "title" | "chord" | "selection_fg" => "#ece9e2",
+        "dim" | "section_header" | "pane_title" => "#aeb5bd",
+        "border" | "divider" | "sidebar_section" => "#8e969f",
+        "surface" => "#111921",
+        "selection_bg" => "#0e4650",
+        "attention" | "agent_blocked" => "#efb656",
+        "error" | "agent_failed" => "#ff9a97",
+        "agent_idle" => "#aab1b9",
+        "agent_working" => "#8ebdfd",
+        _ => "#85d088",
+    }
+}

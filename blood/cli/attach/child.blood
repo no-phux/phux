@@ -1,0 +1,135 @@
+/// The client while it runs.
+namespace phux.tui
+
+/// How a client ended, and the last that it said.
+pub struct Ran { pub exit: std.sys.Exit, pub said: Vec<u8> }
+
+/// The most that is kept of it, from the end.
+priv const MOST: u64 = 65536
+/// How often a recording looks for marks and another size.
+priv const RECORDS_EVERY: u64 = 100 * 1000000
+/// What a client left behind may still hold its output, so its end is also looked for.
+priv const LOOKS_EVERY: u64 = phux.SECOND
+
+priv const T_SAID: u64 = 0
+priv const T_SIGNAL: u64 = 1
+priv const T_DOOR: u64 = 2
+priv const T_SHOWN: u64 = 3
+
+/// Runs `cmd` on this terminal, leads on who comes to `door` meanwhile, and records what it shows. If it fails, the terminal is put back.
+pub fn drive(cmd: std.sys.Command, mut door: phux.door.Door, mut rec: phux.cast.Live) -> Ran needs { phux.Shows } fails { std.sys.IoError } {
+    let before = bphux.net.mode_of(0) catch { e => fail std.sys.io_of(e.code, "") }
+    // Caught before the client has the terminal: this outlives it.
+    let signals = std.sys.Signals.open([.Term, .Hup, .Int])?
+    let ran = try watched(cmd, signals, mut door, mut rec)
+    std.sys.Signals.close(move signals) ?? {}
+    let fine = ran is .Ok(r) && r.exit == (std.sys.Exit.Code { code: 0 })
+    if !fine {
+        let _ = bphux.net.ModeSym.set(0, std.os.TCSAFLUSH, before) ?? 0
+        std.os.write_raw_all(1, std.bytes.of_str(RESET)) ?? {}
+    }
+    ran?
+}
+
+/// Its screen is up while it says something, so that is taken here and said after it.
+priv fn watched(cmd: std.sys.Command, signals: std.sys.SignalWatcher, mut door: phux.door.Door, mut rec: phux.cast.Live) -> Ran needs { phux.Io } fails { std.sys.IoError } {
+    let heard = Heard { said: std.bytes.Bytes.new() }
+    defer heard.close()
+    let child = heard.begin(cmd, rec.is_on())?
+    let done = try child.heard_out(mut heard, signals, mut door, mut rec)
+    // Nobody is left without a terminal because this could not listen.
+    let exit = (move child).wait()?
+    done?
+    Ran { exit, said: heard.said.view_of().to_vec() }
+}
+
+/// What the client's outputs lead to here.
+priv struct Heard {
+    /// Each with what it is.
+    ends: Vec<(i32, u64)> = [],
+    said: std.bytes.Bytes,
+}
+
+/// Starts the client. Without a recording it has the terminal itself.
+priv fn Heard.begin(mut h: Heard, cmd: std.sys.Command, is_recorded: bool) -> std.sys.IoChild needs { phux.Io } fails { std.sys.IoError } {
+    let own = h.lend(2, T_SAID)?
+    let begun = try h.begin_shown(cmd, is_recorded)
+    phux.spawned.give_back(2, own)
+    (move begun)?
+}
+
+priv fn Heard.begin_shown(mut h: Heard, cmd: std.sys.Command, is_recorded: bool) -> std.sys.IoChild needs { phux.Io } fails { std.sys.IoError } {
+    let how = std.sys.SpawnOptions { stdin: .Inherit, stdout: .Inherit, stderr: .Inherit, own_group: false, reset_sigpipe: true }
+    if !is_recorded { return std.sys.spawn_io(cmd, how)? }
+    let own = h.lend(1, T_SHOWN)?
+    let begun = try std.sys.spawn_io(cmd, how)
+    phux.spawned.give_back(1, own)
+    (move begun)?
+}
+
+/// The client gets an end of a pair as its `n`. What this program's own was is for `give_back`.
+priv fn Heard.lend(mut h: Heard, n: i32, token: u64) -> Option<i32> needs { phux.Io } fails { std.sys.IoError } {
+    let (near, far) = std.sys.Unix.pair()?
+    h.ends.push((std.os.into_raw(move near), token))
+    phux.spawned.lend(n, move far)
+}
+
+priv fn Heard.close(h: Heard) needs { phux.Io } { for (fd, _) in h.ends { std.sys.close_quiet(std.os.from_raw(fd)) } }
+
+/// Takes what came at one of them. One that is over goes, and the client hears of a terminal that is gone by that too.
+priv fn Heard.take(mut h: Heard, token: u64, mut poll: std.sys.Poller, mut rec: phux.cast.Live) needs { phux.Io } fails { std.sys.IoError } {
+    let (fd, _) = h.ends.find({ e => e.1 == token }) ?? { return }
+    let goes_on = if token == T_SHOWN { shown_on(fd, mut rec)? } else { h.say_on(fd)? }
+    if goes_on { return }
+    std.sys.Poll.deregister(mut poll, fd)?
+    h.ends.retain({ e => e.0 != fd })
+    std.sys.close_quiet(std.os.from_raw(fd))
+}
+
+priv fn Heard.say_on(mut h: Heard, fd: i32) -> bool needs { phux.Io } fails { std.sys.IoError } {
+    let n = some(fd, mut h.said, 8192)?
+    if h.said.len() > MOST { h.said.consume(h.said.len() - MOST) }
+    n > 0
+}
+
+/// First to the terminal, and then to the recording.
+priv fn shown_on(fd: i32, mut rec: phux.cast.Live) -> bool needs { phux.Io } fails { std.sys.IoError } {
+    let came = std.bytes.Bytes.new()
+    if some(fd, mut came, 65536)? == 0 { return false }
+    let bytes = came.view_of().to_vec()
+    if (try std.os.write_raw_all(1, bytes)) is .Err(_) { return false }
+    rec.output(bytes)
+    true
+}
+
+priv fn some(fd: i32, mut into: std.bytes.Bytes, most: u64) -> u64 needs { phux.Io } fails { std.sys.IoError } {
+    let from = std.os.from_raw(fd)
+    let n = try into.read_from_fd_upto(from, most)
+    let _ = std.os.into_raw(move from)
+    match n { .Ok(count) => count, .Err(e) => fail std.sys.io_of(e.code, "") }
+}
+
+/// Keeps what it says and passes signals on, until it has ended.
+priv fn std.sys.IoChild.heard_out(mut c: std.sys.IoChild, mut heard: Heard, signals: std.sys.SignalWatcher, mut door: phux.door.Door, mut rec: phux.cast.Live) needs { phux.Io } fails { std.sys.IoError } {
+    let poll = std.sys.Poll.open()?
+    defer std.sys.Poll.close(mut poll) ?? {}
+    let read = std.sys.Interest.of(.Readable)
+    for (fd, token) in heard.ends { std.sys.Poll.register(mut poll, fd, std.sys.Token { raw: token }, read)? }
+    if std.sys.Signals.poll_fd(signals) is .Some(fd) { std.sys.Poll.register_fd(mut poll, fd, std.sys.Token { raw: T_SIGNAL }, read)? }
+    if door.fd() >= 0 { std.sys.Poll.register(mut poll, door.fd(), std.sys.Token { raw: T_DOOR }, read)? }
+    let ready: Vec<std.sys.PollEvent> = []
+    // Only its own end closes both.
+    while !heard.ends.is_empty() {
+        let _ = std.sys.Poll.wait(mut poll, mut ready, .Some(if rec.is_on() { RECORDS_EVERY } else { LOOKS_EVERY }))?
+        for e in ready {
+            if e.token.raw == T_DOOR { door.lead() } else if e.token.raw != T_SIGNAL { heard.take(e.token.raw, mut poll, mut rec)? } else if std.sys.Signals.try_recv(signals)? is .Some(s) {
+                std.sys.Process.kill(c.pid().to_u64(), number(s)) ?? {}
+            }
+        }
+        door.reap()
+        rec.look()
+        if ready.is_empty() && c.try_wait()? is .Some(_) { return }
+    }
+}
+
+priv fn number(s: std.sys.Signal) -> i32 { match s { .Hup => 1, .Int => 2, _ => 15 } }

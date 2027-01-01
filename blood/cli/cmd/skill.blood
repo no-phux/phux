@@ -1,0 +1,133 @@
+/// `phux skill`: what an agent should know of phux. `setup` has agents ask for it.
+namespace phux.skill
+
+/// Print the agent skill this binary ships with
+///
+/// Prints it on stdout. The text is compiled into the executable, so it describes the verbs and flags this build has. It
+/// contacts no server and reads no config.
+///
+/// Scopes are `quick` (core loop and safety), `agent` (lifecycle and identity), `terminal` (screen and input mechanics),
+/// and `full` (everything, the default).
+///
+/// `phux skill setup` installs a small `phux` skill in each installed agent's skill directory that points the agent here,
+/// plus Claude Code and Codex session hooks; `status` reports them and `remove` takes them out.
+@derive(phux.Verb, Copy)
+@phux.Verb(name: "skill", heading: "Scripting", order: 142, alone: true,
+    examples: "phux skill\nphux skill agent\nphux skill quick | pbcopy\nphux skill setup --dry-run")
+pub struct Print {
+    /// Amount and subject of guidance to print.
+    @phux.Verb(default: "full")
+    pub scope: phux.Scope,
+}
+
+@derive(phux.Family)
+@phux.Family(name: "skill")
+pub enum Skill {
+    @phux.Family(itself: true) Print(Print),
+    Setup(Setup),
+    Status(Status),
+    Remove(Remove),
+    SessionStart(SessionStart),
+}
+
+/// Teach every installed agent about phux
+///
+/// Writes a stub skill named `phux` into each detected agent's user skill directory (`~/.claude/skills`, and the shared
+/// `~/.agents/skills`) that tells the agent to run `phux skill`. For Claude Code it also merges one `SessionStart` hook
+/// into `~/.claude/settings.json`, and for Codex into `~/.codex/hooks.json` (or `$CODEX_HOME/hooks.json`; Codex asks for
+/// `/hooks` approval). A `phux` skill phux did not install is left alone and reported as a conflict.
+@derive(phux.Verb)
+@phux.Verb(name: "setup")
+pub struct Setup {
+    /// Only this agent (repeatable). Default: every detected agent.
+    @phux.Verb(flag: "--agent")
+    pub agent: Vec<Agent>,
+    /// Install into this repository (`.claude/skills`, `.agents/skills`, `.claude/settings.json`, `.codex/hooks.json`)
+    /// instead of the home directory.
+    @phux.Verb(flag: "--project")
+    pub project: bool,
+    /// Report what would change and change nothing.
+    @phux.Verb(flag: "--dry-run")
+    pub dry_run: bool,
+    /// Write the stub over a `phux` skill phux did not install, or beside a `using-phux` one.
+    @phux.Verb(flag: "--force")
+    pub force: bool,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Report>,
+}
+
+/// Report each agent's skill stub and hook without changing anything
+@derive(phux.Verb)
+@phux.Verb(name: "status")
+pub struct Status {
+    /// Only this agent (repeatable). Default: all four.
+    @phux.Verb(flag: "--agent")
+    pub agent: Vec<Agent>,
+    /// Report the repository's skills instead of the home directory's.
+    @phux.Verb(flag: "--project")
+    pub project: bool,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Report>,
+}
+
+/// Remove the skill stubs and hooks `phux skill setup` installed
+///
+/// Only files carrying phux's stub marker and the hooks phux added are removed; any other skill or hook is left alone.
+@derive(phux.Verb)
+@phux.Verb(name: "remove")
+pub struct Remove {
+    /// Only this agent (repeatable). Default: all four.
+    @phux.Verb(flag: "--agent")
+    pub agent: Vec<Agent>,
+    /// Remove from this repository instead of the home directory.
+    @phux.Verb(flag: "--project")
+    pub project: bool,
+    /// Report what would change and change nothing.
+    @phux.Verb(flag: "--dry-run")
+    pub dry_run: bool,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Report>,
+}
+
+/// The hook that `setup` installs.
+@derive(phux.Verb, Copy)
+@phux.Verb(name: "session-start", hidden: true)
+pub struct SessionStart {}
+
+pub fn run(c: Skill, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    match c {
+        .Print(p) => { out.write(text(p.scope)); 0 },
+        .Setup(s) => apply(Task { does: .Setup { force: s.force }, dry_run: s.dry_run }, s.agent, s.project, mut out)?,
+        .Status(s) => apply(Task { does: .Status }, s.agent, s.project, mut out)?,
+        .Remove(r) => apply(Task { does: .Remove, dry_run: r.dry_run }, r.agent, r.project, mut out)?,
+        .SessionStart(_) => { out.line("${greeting()} Run `phux skill` for the guide to driving phux panes, sessions and agents."); 0 },
+    }
+}
+
+/// The guide without what is not for `scope`. A line of its own says for whom the next ones are.
+pub fn text(scope: phux.Scope) -> str {
+    let out = ""
+    let is_in = true
+    let own = match scope { .Agent => "agent", .Terminal => "terminal", _ => "" }
+    for line in guide().lines() {
+        if mark(line) is .Some(name) { is_in = scope is .Full || name == "quick" || name == own; continue }
+        if is_in { out.push(line); out.push("\n") }
+    }
+    out
+}
+
+priv const MARK_OPENS: str = "<!-- phux-skill-region: "
+
+priv fn mark(line: str) -> Option<str> {
+    let said = line.trim()
+    if said.starts_with(MARK_OPENS) && said.ends_with(" -->") { .Some(said[MARK_OPENS.len()..said.len() - 4].clone()) } else { .None }
+}
+
+/// One line for an agent that begins: whether it is in a pane, and in which.
+priv fn greeting() -> str needs { phux.Io } {
+    match phux.who.own() {
+        .Nowhere => "phux is installed, but this agent is not inside a phux pane.",
+        .In { pane, session } => "phux: this agent runs inside phux pane ${pane} in session ${phux.quoted(session)}.",
+        .Doubted(d) => if d.sure is .Not { "phux is installed, but this agent is not inside a phux pane: ${d.text()}." } else { "phux is installed. ${d.text()}." },
+    }
+}

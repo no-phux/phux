@@ -1,0 +1,20 @@
+namespace phux.far
+
+test "a target has a computer before it or none" {
+    for (text, computer, rest) in [("box/@7", "box", "@7"), ("box/work", "box", "work"), ("box/work:tab", "box", "work:tab"), ("box/^3fga2c", "box", "^3fga2c")] {
+        assert halves(text) == .Some((computer.clone(), rest.clone()))
+    }
+    for text in ["work", "@7", "/work", "box/", "#build", "box/#build", "self", ""] { assert halves(text) is .None }
+    assert is_exact("@7") && !is_exact("work") && !is_exact("work:tab")
+}
+
+test "a linked computer is one that is switched on and has its name alone" {
+    let on = config.SatelliteConfigEntry { name: "a", endpoint: "ssh://a" }
+    let off = config.SatelliteConfigEntry { name: "b", endpoint: "ssh://b", enabled: false }
+    let c = config.Config { satellites: [on, off], remote: [config.RemoteConfigEntry { name: "c", endpoint: "ssh://c" }] }
+    assert linked(c) == ["a"]
+    assert added(c, "c") is .Some(_) && added(c, "a") is .None
+    c.satellites.push(config.SatelliteConfigEntry { name: "b", endpoint: "ssh://c" })
+    c.remote.push(config.RemoteConfigEntry { name: "c", endpoint: "ssh://d" })
+    assert linked(c).is_empty() && added(c, "c") is .None
+}

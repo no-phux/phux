@@ -1,0 +1,46 @@
+/// What an update reaches outside of its own folder. A test replaces it, and everything else is the same code then.
+namespace phux.update
+
+/// A manifest and its signature.
+pub struct Reread { pub body: str, pub signature: str }
+
+pub service Outside {
+    /// The manifest of a channel as it is served, `.None` if there is no such file now, and what a key made over it.
+    fn manifest(c: Channel) -> Option<str> fails { phux.Refusal };
+    fn manifest_signature(c: Channel) -> str fails { phux.Refusal };
+    /// Both again, past the caches. A later `turn` waits first, and after the last one there is `.None`.
+    fn manifest_anew(c: Channel, turn: u64) -> Option<Result<Reread, phux.Refusal>>;
+    /// `line` is shown with how much has come. Nothing is shown without one.
+    fn download(url: str, path: str, line: str) fails { phux.Refusal };
+    /// Whether this system would open the app, which a Mac alone is asked.
+    fn vouch_app(app: str) fails { phux.Refusal };
+    /// What is being done now, for a person who waits.
+    fn shows(line: str);
+    /// Lets the servers go on as what is installed now.
+    fn hand_off(which: phux.upgrade.Which) -> Vec<phux.upgrade.Served>;
+}
+
+/// The installation that is updated.
+pub struct Here {
+    pub install: Install,
+    /// The public keys that may sign a release.
+    pub keys: Vec<str>,
+    /// Where the server of a Mac is, if it has one of its own.
+    pub server_root: Option<str> = .None,
+    /// The Phux Blood that came with it.
+    pub desktop: Option<str> = .None,
+}
+
+/// The digest that a release key signed for `from`. Without a signature nothing is installed.
+pub fn published_digest(from: Asset, dir: str, keys: Vec<str>) -> str needs { Outside, std.sys.Fs } fails { phux.Refusal } {
+    let (sidecar, minisig) = ("${dir}/${from.name}.sha256", "${dir}/${from.name}.sha256.minisig")
+    Outside.download(from.sidecar(), sidecar, "")?
+    try { Outside.download(from.signature(), minisig, "")? } catch {
+        no => fail refusal(.Unsigned, "no signature for ${from.name} could be fetched (${no.message}); an unsigned release is never installed"),
+    }
+    signed_digest(whole(sidecar)?, whole(minisig)?, from.name, keys)?
+}
+
+priv fn whole(path: str) -> Vec<u8> needs { std.sys.Fs } fails { phux.Refusal } {
+    try { std.sys.Fs.read(path)? } catch { e => fail refusal(.Checksum, "could not read ${path}: ${said(e)}") }
+}

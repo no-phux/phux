@@ -1,0 +1,213 @@
+/// `phux pair` and what is below it. crates/phux/src/commands/pair is the reference.
+///
+/// The words, the questions, the link and what is shown are here. What needs a key, a certificate or the store is
+/// `phux-edge pair`: see `edge.blood`.
+namespace phux.pair
+
+/// Mint, rotate, revoke, list, or prune remote credentials
+///
+/// With no subcommand, mint one credential and print its ID, one-time bearer secret, certificate fingerprint, and connect
+/// link (with a QR on a terminal). Minting needs a running server with a remote listener that would accept the credential,
+/// or `--relay-route`. `ls`, `prune`, `rotate`, and `revoke` edit the store directly, need no server, and take effect
+/// without a restart.
+@derive(phux.Family)
+@phux.Family(name: "pair", heading: "Machines", order: 83)
+pub enum Pair { @phux.Family(itself: true) Mint(Mint), Confirm(Confirm), Ls(Ls), Prune(Prune), Reject(Reject), Revoke(Revoke), Rotate(Rotate) }
+
+/// Mint, rotate, revoke, list, or prune remote credentials
+///
+/// With no subcommand, mint one credential and print its ID, one-time bearer secret, certificate fingerprint, and connect
+/// link (with a QR on a terminal). Minting needs a running server with a remote listener that would accept the credential,
+/// or `--relay-route`. `ls`, `prune`, `rotate`, and `revoke` edit the store directly, need no server, and take effect
+/// without a restart.
+@derive(phux.Verb)
+@phux.Verb(name: "pair", heading: "Machines", order: 83, unmixed: true,
+    examples: "phux pair\nphux pair --reusable --name studio\nphux pair --only plan --may type --as Ana\nphux pair --only plan --as Ana --browser\nphux pair --only @7 --may start --as nightly\nphux pair ls")
+pub struct Mint {
+    @phux.Verb(with: true, shared: true)
+    pub store: Store,
+    /// Server certificate PEM, used to print the pairing fingerprint. Defaults to `PHUX_WS_TLS_CERT`.
+    @phux.Verb(flag: "--cert", value: "PATH")
+    pub cert: Option<str>,
+    /// Show the link only as a large terminal QR; the bearer and the link are not printed. Includes phone enrollment, as
+    /// `--enroll` does, and is refused before minting if the phone could not dial or enroll.
+    @phux.Verb(flag: "--qr", conflicts: "--json, --no-qr")
+    pub qr: bool,
+    /// Write the bearer and connect link to a new mode-0600 file at PATH and do not print them. PATH must not already
+    /// exist.
+    @phux.Verb(flag: "--secret-file", value: "PATH", conflicts: "--json")
+    pub secret_file: Option<str>,
+    /// Absolute expiry (`30d`, `24h`, `15m`, `45s`, or seconds), from 1 second through 30 days. Omitted: a printed link is
+    /// single use and lapses unused after ten minutes; a plain `--json` mint never expires.
+    @phux.Verb(flag: "--expires", value: "DURATION")
+    pub expires: Option<Expiry>,
+    /// Mint a credential any device may use until it is revoked, instead of a single-use link.
+    @phux.Verb(flag: "--reusable", conflicts: "--expires")
+    pub reusable: bool,
+    /// Do not render the QR a terminal mint prints beneath the connect link by default. The link is still printed as text.
+    @phux.Verb(flag: "--no-qr")
+    pub no_qr: bool,
+    /// Server address (`host:port` or a `ws://`/`wss://` URL) to embed in the connect link. Omitted: the address the wss
+    /// listener is bound to.
+    @phux.Verb(flag: "--host", value: "HOST:PORT")
+    pub host: Option<Dialed>,
+    /// Human-readable server name to embed in the connect link, shown by the device in its server list. Omitted: this
+    /// machine's name, its `MagicDNS` short name when the link dials by it, else its host name.
+    @phux.Verb(flag: "--name", value: "NAME")
+    pub name: Option<str>,
+    @phux.Verb(with: true, shared: true)
+    pub json: phux.Json<std.json.Value>,
+    /// When minting, revoke any live credential whose bearer matches this hex token first. `phux host add` passes the
+    /// previously enrolled token so re-enrollment does not leave abandoned live credentials.
+    @phux.Verb(flag: "--replace-token", value: "HEX")
+    pub replace_token: Option<str>,
+    /// Mint for a relay route instead of a listener: the link dials the `[[connector]]` relay and names ROUTE, as `phux
+    /// relay pair --route` enrolled it. Needs a running server but no bound listener.
+    @phux.Verb(flag: "--relay-route", value: "ROUTE", conflicts: "--host")
+    pub relay_route: Option<str>,
+    /// The `[[connector]]` relay (its `relay = "HOST:PORT"`) a `--relay-route` link dials. Needed only when several are
+    /// configured.
+    @phux.Verb(flag: "--relay", value: "HOST:PORT", needs: "--relay-route")
+    pub relay: Option<str>,
+    /// Mint for this server's iroh endpoint instead of a listener: the device dials it by public key, directly when the
+    /// network allows, through n0's relays otherwise. Turns `[iroh]` on and restarts the server (panes kept) when it is
+    /// off.
+    @phux.Verb(flag: "--iroh", conflicts: "--relay-route, --host")
+    pub iroh: bool,
+    /// Also mint a single-use enrollment ticket (ten minutes) into the link, so a device without ssh can enroll a workload
+    /// certificate. A mint printed on a terminal implies it; `--json` needs it spelled out.
+    @phux.Verb(flag: "--enroll")
+    pub enroll: bool,
+    /// Leave the enrollment ticket out of the link, for a device that is already enrolled.
+    @phux.Verb(flag: "--no-enroll", conflicts: "--enroll")
+    pub no_enroll: bool,
+    /// Hold the device's claim until you approve it here: both screens show a six-digit code, and `phux pair` asks whether
+    /// they match (or `phux pair confirm CODE` / `phux pair reject CODE` answers). The link's bearer works only once
+    /// approved. Implies `--enroll`.
+    @phux.Verb(flag: "--confirm", conflicts: "--json, --no-enroll, --reusable, --expires")
+    pub confirm: bool,
+    /// Invite somebody to one block (`@7`, or what it is called) and to nothing else of this computer. The link works once,
+    /// and soon expires; who paired with it stays until `--expires`, a year without it, or until the block is closed. `phux
+    /// pair ls` lists them.
+    @phux.Verb(flag: "--only", value: "BLOCK", conflicts: "--reusable, --no-enroll, --confirm, --replace-token")
+    pub only: Option<str>,
+    /// What they may do there: `look`, or also `type`. `start` is for a program on another computer: it sees the block and
+    /// starts again what is in it now, for 30 days without `--expires`. Nobody who was invited answers a question that the
+    /// block asks.
+    @phux.Verb(flag: "--may", value: "WHAT", default: "look", needs: "--only")
+    pub may: May,
+    /// What others read of who they are. It is shown as `NAME (guest)`.
+    @phux.Verb(flag: "--as", value: "NAME", needs: "--only")
+    pub as_name: Option<str>,
+    /// Make a link that they open in a browser, with no phux of their own. It works once, within ten minutes, and in that
+    /// one tab they can come back for a day at most. Into a chat they only write. A link that types into anything else runs
+    /// commands as you, so it asks first, and nothing in a pane can make one.
+    @phux.Verb(flag: "--browser", needs: "--only", conflicts: "--qr, --secret-file, --relay-route, --iroh, --enroll, --name, --enable")
+    pub browser: bool,
+    /// Don't ask whether a link may type as you (`--browser`).
+    @phux.Verb(flag: "--yes", needs: "--browser")
+    pub yes: bool,
+    /// When no remote listener is bound because `[policy] mode` is unset, write `mode = "paired"` and restart the server
+    /// (panes kept) without asking. A mode that is already set is not rewritten.
+    @phux.Verb(flag: "--enable")
+    pub enable: bool,
+}
+
+/// List stored credentials: id, minted, last seen, status, and expiry
+@derive(phux.Verb)
+@phux.Verb(name: "ls", alone: true)
+pub struct Ls {
+    @phux.Verb(with: true, hidden: true)
+    pub store: Store,
+    @phux.Verb(with: true, hidden: true)
+    pub json: phux.Json<std.json.Value>,
+}
+
+/// Revoke credentials unused for at least DURATION
+@derive(phux.Verb)
+@phux.Verb(name: "prune", alone: true)
+pub struct Prune {
+    /// How long a credential may sit idle before prune revokes it (`30d`, `24h`, `90m`, or a bare number of seconds). Idle
+    /// time is `last_seen` when recorded, otherwise the mint time.
+    @phux.Verb(flag: "--unused-for", value: "DURATION", required: true)
+    pub unused_for: Idle,
+    @phux.Verb(with: true, hidden: true)
+    pub store: Store,
+    @phux.Verb(with: true, hidden: true)
+    pub json: phux.Json<std.json.Value>,
+}
+
+/// Replace a credential's bearer secret with a bounded overlap
+@derive(phux.Verb)
+@phux.Verb(name: "rotate", alone: true)
+pub struct Rotate {
+    /// Stable credential ID printed when the credential was minted.
+    @phux.Verb(value: "CREDENTIAL_ID")
+    pub credential_id: str,
+    /// How long the previous generation remains valid, at most 24h. A bare number is seconds. Its existing absolute expiry
+    /// still wins when it is sooner; an already-expired credential cannot be rotated. Live sessions still on the previous
+    /// generation are disconnected when the overlap ends.
+    @phux.Verb(flag: "--overlap-seconds", value: "DURATION", default: "5m")
+    pub overlap_seconds: Overlap,
+    @phux.Verb(with: true, hidden: true)
+    pub store: Store,
+    @phux.Verb(with: true, hidden: true)
+    pub json: phux.Json<std.json.Value>,
+}
+
+/// Revoke a credential: new connections are refused and live ones end
+///
+/// Every generation of it ends, and no restart is needed.
+///
+/// A `sha256:` id names an enrolled workload client certificate (the id `phux host add` and `phux workload add-key` print);
+/// it is revoked in the workload registry, exactly as `phux workload revoke` would.
+@derive(phux.Verb)
+@phux.Verb(name: "revoke", alone: true)
+pub struct Revoke {
+    /// Stable credential ID printed when the credential was minted, or an enrolled certificate's `sha256:` credential id,
+    /// or the `t-` id of a guest.
+    @phux.Verb(value: "CREDENTIAL_ID")
+    pub credential_id: str,
+    @phux.Verb(with: true, hidden: true)
+    pub store: Store,
+    @phux.Verb(with: true, hidden: true)
+    pub json: phux.Json<std.json.Value>,
+}
+
+/// Approve the `phux pair --confirm` claim whose device shows CODE
+@derive(phux.Verb)
+@phux.Verb(name: "confirm", alone: true)
+pub struct Confirm {
+    /// The six-digit code on the device's screen.
+    @phux.Verb(value: "CODE")
+    pub code: str,
+    @phux.Verb(with: true, hidden: true)
+    pub store: Store,
+    @phux.Verb(with: true, hidden: true)
+    pub json: phux.Json<std.json.Value>,
+}
+
+/// Refuse the `phux pair --confirm` claim whose device shows CODE
+@derive(phux.Verb)
+@phux.Verb(name: "reject", alone: true)
+pub struct Reject {
+    /// The six-digit code on the device's screen.
+    @phux.Verb(value: "CODE")
+    pub code: str,
+    @phux.Verb(with: true, hidden: true)
+    pub store: Store,
+    @phux.Verb(with: true, hidden: true)
+    pub json: phux.Json<std.json.Value>,
+}
+
+pub fn run(c: Pair, mut out: phux.Out) -> u8 needs { phux.Shows } fails { phux.Refusal } {
+    match c {
+        .Mint(one) => mint(one, mut out)?,
+        .Confirm(one) => decide(one.store, one.code, true, mut out)?,
+        .Ls(one) => list(one.store, mut out)?,
+        .Prune(one) => prune(one, mut out)?,
+        .Reject(one) => decide(one.store, one.code, false, mut out)?,
+        .Revoke(one) => revoke(one, mut out)?,
+        .Rotate(one) => rotate(one, mut out)?,
+    }
+}

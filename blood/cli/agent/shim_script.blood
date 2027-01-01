@@ -1,0 +1,39 @@
+/// Fills the scripts that stand for the agents.
+namespace phux.shims
+
+/// What a script names: the agent's own program, this one, the script itself, and the hooks of Claude Code.
+pub struct Paths { pub real: str, pub own: str, pub shim: str, pub settings: str }
+
+/// What an agent is started with when nobody wants to talk to it: first words, and flags. Those go to the agent itself.
+priv fn alone(a: phux.skill.Agent) -> (str, str) {
+    match a {
+        .Codex => ("exec|e|review|login|logout|mcp|plugin|app-server|remote-control|completion|update|doctor|sandbox|debug|apply|a|queue|archive|delete|unarchive|migrate-rollouts|migrate-nfs-db|cloud|exec-server|features|help", "-h|--help|-V|--version"),
+        .Opencode => ("upgrade|update|uninstall|acp|api|debug|auth|mcp|plugin|models|stats|run|session|service|reload|pair|serve", "-h|--help|-v|--version|--completions"),
+        .Pi => ("install|remove|uninstall|update|list|config|auth|mcp", "-h|--help|-v|--version|-p|--print|--mode"),
+        .Claude => ("", ""),
+    }
+}
+
+pub fn script(a: phux.skill.Agent, p: Paths) -> str {
+    let (words, flags) = alone(a)
+    filled(if a is .Claude { CLAUDE } else { LAUNCH }, [
+        ("marker", SCHEMA_MARK), ("schema", "${schema_for(a)}"), ("name", a.name()), ("subcommands", words), ("flags", flags),
+        ("real", phux.shell_quoted(p.real)), ("phux", phux.shell_quoted(p.own)), ("shim", phux.shell_quoted(p.shim)), ("settings", phux.shell_quoted(p.settings)),
+    ])
+}
+
+/// Puts each value where its `@name@` is. What was put in is not looked at again, whatever a path has in it.
+pub fn filled(text: str, values: [(str, str)]) -> str {
+    let out = ""
+    let at: u64 = 0
+    while at < text.len() {
+        let next = text.find_from("@", at) ?? text.len()
+        out.push(text[at..next])
+        at = next
+        if at == text.len() { break }
+        for (name, value) in values {
+            if text.matches_at(at, "@${name}@") { out.push(value); at += name.len() + 2; break }
+        } else { out.push("@"); at += 1 }
+    }
+    out
+}

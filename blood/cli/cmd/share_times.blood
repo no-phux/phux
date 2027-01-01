@@ -1,0 +1,22 @@
+/// How long somebody waits for a change, and how long a link lasts.
+namespace phux.shares
+
+@derive(Copy, Eq, Show)
+pub struct Waits { pub ns: u64 }
+
+@derive(Copy, Eq, Show)
+pub struct Lasts { pub ns: u64 }
+
+priv const DAY: u64 = 86400 * phux.SECOND
+
+impl cli.Value for Waits {
+    fn kind() -> cli.Kind { .One }
+    fn choices() -> Vec<str> { [] }
+    fn read(move texts: Vec<str>) -> Waits fails { cli.ValueError } { Waits { ns: phux.duration_within(texts[texts.len() - 1], phux.SECOND, 0, share.LONGEST_WAIT_SECS.to_u64() * phux.SECOND)? } }
+}
+
+impl cli.Value for Lasts {
+    fn kind() -> cli.Kind { .One }
+    fn choices() -> Vec<str> { [] }
+    fn read(move texts: Vec<str>) -> Lasts fails { cli.ValueError } { Lasts { ns: phux.duration_within(texts[texts.len() - 1], phux.SECOND, phux.SECOND, DAY)? } }
+}

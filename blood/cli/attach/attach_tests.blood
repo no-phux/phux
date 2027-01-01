@@ -1,0 +1,55 @@
+namespace phux.attach
+
+priv fn refusal(words: [str], socket: str) -> str {
+    let c = Attach { session: .None, quic: .None, ws: .None, token: .None, cert_fingerprint: .None, tls_server_name: .None, ca_fingerprint: .None, remote: .None, code: .None, no_enroll: false, ssh: .None, remote_phux: "phux", udp_ports: .None, viewer: false, take: false, lock_size: false, rec: .None, rec_format: .None }
+    for w in words {
+        match w { "quic" => c.quic = .Some("h:1"), "ws" => c.ws = .Some("ws://h"), "ssh" => c.ssh = .Some("h"), "token" => c.token = .Some("00"), "ca" => c.ca_fingerprint = .Some("sha256:00"), "name" => c.tls_server_name = .Some("h"), _ => {} }
+    }
+    let out = phux.Out.silent()
+    out.socket = socket.clone()
+    match try c.check(out) { .Ok(_) => "", .Err(no) => "${no.exit} ${no.message}" }
+}
+
+test "what belongs to another way to dial is refused and not ignored" {
+    assert refusal([], "/s") == ""
+    assert refusal(["quic", "token"], "") == ""
+    assert refusal(["token"], "") == "2 --token, --cert-fingerprint, and --tls-server-name need --quic or --ws"
+    assert refusal(["ssh"], "/s") == "2 --socket dials a local UDS and cannot combine with --quic/--ws/--ssh; drop one"
+    assert refusal(["ws", "name", "ca"], "") == "2 --ca-fingerprint needs --quic and --tls-server-name"
+    assert refusal(["quic", "name", "ca"], "") == ""
+}
+
+test "a comment in a recipe can not hide a command from who reads it" {
+    assert phux.project.for_review("a\n# \u{9b}8mno\n") == "    a\n    # \\u{9b}8mno\n"
+}
+
+test "a crash is called by what it was" {
+    assert phux.crash.first_line(std.bytes.of_str("  #1\nblood crash: SIGSEGV\nmore")) == ": blood crash: SIGSEGV"
+    assert phux.crash.first_line(std.bytes.of_str("killed")) == ""
+}
+
+test "the newest records stay, in whole lines" {
+    let all = std.bytes.Bytes.new()
+    for i in 0..30000 { all.push_str("line ${10000 + i}\n") }
+    phux.crash.newest(mut all)
+    let text = std.text.from_utf8_lossy(all.view_of())
+    assert all.len() <= 262144 && all.len() > 262100
+    assert text.starts_with("line ") && text.ends_with("line 39999\n")
+}
+
+priv fn name_of(typed: str) -> str {
+    let all: Vec<config.RemoteConfigEntry> = [config.RemoteConfigEntry { name: "box", endpoint: "quic://10.0.0.1:8788" }, config.RemoteConfigEntry { name: "box-99", endpoint: "quic://10.0.0.1:99" }, config.RemoteConfigEntry { name: "me@mini", endpoint: "ssh://me@mini" }]
+    let place = phux.there.read(typed, "--remote") ?? { return "?" }
+    if meant(all, place) is .Some(e) { e.name.clone() } else { "" }
+}
+
+test "the computer that is meant is the one of that name and port, and then the one at that address" {
+    assert name_of("box") == "box"
+    assert name_of("box:99") == "box-99"
+    assert name_of("you@box") == "box"
+    assert name_of("me@mini") == "me@mini"
+    assert name_of("10.0.0.1") == "box"
+    assert name_of("10.0.0.1:99") == "box-99"
+    assert name_of("10.0.0.1:7") == ""
+    assert name_of("other") == ""
+}

@@ -1,0 +1,12 @@
+namespace phux.source
+
+test "a file is no address and an address is no file" {
+    for said in ["plan.md", "./a", "/tmp/a.html", "report", "../b.png"] { assert looks_like_a_file(said) }
+    for said in ["localhost:3000", "localhost", "phux.sh", "phux.sh/docs/a.html", "127.0.0.1:80"] { assert !looks_like_a_file(said) }
+}
+
+test "a type is a name, the end of a file's name or a format" {
+    assert format("HTML") == .Some("text/html")
+    assert format("image/svg+xml") == .Some(SVG.clone())
+    assert format("exe") is .None
+}

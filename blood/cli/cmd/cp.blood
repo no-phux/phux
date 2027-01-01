@@ -1,0 +1,123 @@
+/// `phux cp`: a file of one computer for another one. Nothing has to run there, and one piece at a time is held here.
+namespace phux.cp
+
+/// Copy one file between hosts
+///
+/// The file goes from one computer in `phux host ls` to another. SRC is an absolute path on the server you connect to,
+/// or `HOST:/absolute/path` on another computer. DEST is `HOST:` with no path: the file lands in that host's upload
+/// sandbox and the command prints the path. A live pane on the destination selects the host; `--pane` names one.
+///
+/// The copy resumes after a dropped connection and is published only when the SHA-256 matches. A file over 67108864
+/// bytes is refused. cp never pairs over ssh.
+@derive(phux.Verb)
+@phux.Verb(name: "cp", heading: "Machines", order: 94,
+    examples: "phux cp /srv/logs/app.log mini:\nphux cp --pane @7 edge:/var/log/syslog mini:",
+    after: "See also: `phux upload` and `phux download` move a file between this machine and a server.")
+pub struct Cp {
+    /// Absolute path on the server, or `HOST:/absolute/path` on another computer in `phux host ls`.
+    pub src: str,
+    /// Destination host, written `HOST:` with no path.
+    pub dst: str,
+    /// Pane on the destination host. Without it, any live pane there.
+    @phux.Verb(flag: "--pane", value: "TARGET", complete: "targets")
+    pub pane: Option<str>,
+    /// Overall deadline, from 1s to 1h. A bare number is seconds.
+    @phux.Verb(flag: "--timeout", value: "DURATION", default: "60s")
+    pub timeout: phux.ToAnHour,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Copied>,
+    @phux.Verb(with: true)
+    pub remote: phux.Remote,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Copied { pub src: str, pub dst_host: str, pub dst_path: str, pub bytes: u64, pub sha256: str }
+
+pub fn run(c: Cp, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let (from, path) = split(c.src)
+    if !path.starts_with("/") { fail usage("SOURCE must be an absolute path, as PATH or HOST:PATH") }
+    let (to, rest) = split(c.dst)
+    let .Some(taker) = to else { fail usage(NO_PLACE) }
+    if !rest.is_empty() { fail usage(NO_PLACE) }
+    let l = phux.link.at(mut out, c.remote, false)?
+    let until = std.sys.Clock.now() + c.timeout.ns
+    let done = match try copied(mut out, mut l, from, path, taker, c.pane, until) {
+        .Ok(d) => d,
+        .Err(no) => if std.sys.Clock.now() >= until { fail phux.refused("timeout", "the copy took too long; the file may be there, or not", "give it more --timeout", 1) } else { fail no },
+    }
+    if out.json { out.line(std.json.encode(Copied { src: c.src.clone(), dst_host: taker.clone(), dst_path: done.path, bytes: done.bytes, sha256: done.sum })) } else { out.line(done.path) }
+    0
+}
+
+priv fn usage(why: str) -> phux.Refusal { phux.refused("usage_error", why, "", 2) }
+
+priv const NO_PLACE: str = "DEST must be HOST: with no path; the server chooses where the file lands"
+
+/// An absolute path is never taken for a computer.
+priv fn split(text: str) -> (Option<str>, str) {
+    let at = text.find(":") ?? { return (.None, text.clone()) }
+    if at == 0 || text[..at].contains("/") { (.None, text.clone()) } else { (.Some(text[..at].clone()), text[at + 1..].clone()) }
+}
+
+priv struct Done { path: str, bytes: u64, sum: str }
+
+/// Whoever takes it is asked first, and for the pane too: what is not there is said before anything is read.
+priv fn copied(mut out: phux.Out, mut l: phux.link.Link, from: Option<str>, path: str, to: str, pane: Option<str>, until: u64) -> Done needs { phux.Io } fails { phux.Refusal } {
+    l.ends_at(until)
+    let here = l.host()?.name.clone()
+    let taker = end(mut out, l, .Some(to.clone()), here, until)?
+    if pane is .Some(typed) {
+        let target = typed.clone()
+        if phux.far.halves(typed) is .Some((computer, there)) && computer == to { target = there.clone() }
+        let _ = taker.block(target)?
+    }
+    let giver = end(mut out, l, from, here, until)?
+    carried(mut giver, from, path, mut taker)?
+}
+
+/// The server of that computer. The one of `l` is called `here`; if it is not that of this computer, a name means what
+/// it means there.
+priv fn end(mut out: phux.Out, l: phux.link.Link, computer: Option<str>, here: str, until: u64) -> phux.link.Link needs { phux.Io } fails { phux.Refusal } {
+    let .Some(name) = computer else { return ending(l.beside()?, until) }
+    if l.is_own() {
+        let way = phux.far.dialed(mut out, name)?
+        if !(way is .Here) { return ending(phux.link.by(mut out, way, until)?, until) }
+        if name != here { return ending(phux.link.by(mut out, .Added(name.clone()), until)?, until) }
+    }
+    ending(if name == here { l.beside()? } else { l.beside(name)? }, until)
+}
+
+priv fn ending(move l: phux.link.Link, until: u64) -> phux.link.Link { l.ends_at(until); l }
+
+/// The server that takes it shows the file once the sum of the one that gives it fits.
+priv fn carried(mut giver: phux.link.Link, from: Option<str>, path: str, mut taker: phux.link.Link) -> Done needs { phux.Io } fails { phux.Refusal } {
+    let put = phux.link.Put { id: phux.link.operation()?, extension: phux.upload.extension_of(path) }
+    loop {
+        let p = match try piece(mut giver, from, path, put.offset) {
+            .Ok(p) => p,
+            .Err(no) => { if put.offset > 0 { taker.forgets(put) }; fail no },
+        }
+        let next = put.offset + p.data.len()
+        put.data = p.data.clone()
+        put.sum = p.sum.clone()
+        let a = match try taker.takes(put) { .Ok(a) => a, .Err(why) => fail phux.link.refusal(why) }
+        if a.next != next { fail phux.link.refusal(.Nonsense(phux.link.UNFIT)) }
+        if a.path is .Some(at) && p.sum is .Some(sum) { return Done { path: at.clone(), bytes: next, sum: std.enc.hex_str(sum) } }
+        put.offset = next
+    }
+}
+
+/// The next piece of a file that can be copied.
+priv fn piece(mut giver: phux.link.Link, from: Option<str>, path: str, offset: u64) -> phux.link.Piece needs { phux.Io } fails { phux.Refusal } {
+    let p = match try giver.gives(path, offset, phux.link.PIECE) {
+        .Ok(p) => p,
+        .Err(why) => {
+            let no = phux.link.refusal(why)
+            let (what, next) = phux.download.in_words(path, from, no.message)
+            fail phux.refused(no.code, what, next, 1)
+        },
+    }
+    if p.size > phux.link.MOST_SENT { fail phux.refused("cli_error", "the file is larger than the 64 MiB that can be copied", "", 1) }
+    if offset > p.size || p.data.is_empty() && p.sum is .None { fail phux.refused("cli_error", "the file became shorter while it was read; nothing was copied", "", 1) }
+    p
+}

@@ -1,0 +1,257 @@
+/// `phux ls`.
+namespace phux.ls
+
+/// List sessions
+///
+/// Prints one line per session: how many panes run, and only what needs you. Sessions that need you come first; on
+/// a terminal, past twenty lines the quiet ones collapse into a count (a pipe gets every line). `SESSION` lists
+/// that session's panes. Does not start a server: with none running it says so and exits non-zero. `--json`
+/// includes pane details when given `SESSION` or `--detail`.
+@derive(phux.Verb)
+@phux.Verb(name: "ls", also: "list", heading: "Sessions", order: 12, tool: "reads",
+    says: "List phux sessions on the running server (names, lifetimes, panes, attached-client counts).",
+    schema: r#"{"additionalProperties":null,"required":null,"properties":{"socket":{"minLength":null,"maxLength":null,"description":"Override the UDS path. Defaults to PHUX_SOCKET or the daemon default."}}}"#,
+    examples: "phux ls\nphux ls -l work\nphux ls --all\nphux ls -q",
+    after: "See also: `phux status` reports on the server itself.")
+pub struct Ls {
+    /// List this session's panes.
+    @phux.Verb(names: true, conflicts: "--all")
+    pub session: Option<str>,
+    /// Show keys, lifetimes, tabs, and runs; never collapse.
+    @phux.Verb(flag: "-l, --detail")
+    pub detail: bool,
+    /// Print only names, one per line: session names, a SESSION's pane ids (`@N`), or with `--all` `HOST<TAB>SESSION`.
+    @phux.Verb(flag: "-q, --quiet", conflicts: "--json, --detail")
+    pub quiet: bool,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Listing>,
+    @phux.Verb(with: true)
+    pub remote: phux.Remote,
+    /// List this machine and every registered host (`phux host ls`), grouped by machine. A host that does not answer is
+    /// listed as unreachable.
+    @phux.Verb(flag: "-a, --all", conflicts: "--remote")
+    pub all: bool,
+    /// Add each terminal's `process` to `--json`: the foreground process group's id, start time and name, as `phux
+    /// resource show` reports them. Reads every pane's state, so it costs one request per pane.
+    @phux.Verb(flag: "--process", conflicts: "--all", needs: "--json", tool: "process", says: "Add each terminal's `process` object to its `resources` row, as `phux ls --json --process`: the child, the foreground process group, cwd, prompt state, and exit. Costs one read per pane. Default false.")
+    pub process: bool,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Listing {
+    pub schema_version: u32,
+    pub sessions: Vec<SessionRow>,
+    pub blocks: Vec<phux.link.BlockRow>,
+    pub computers: Vec<ComputerRow>,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct ComputerRow {
+    pub name: str,
+    pub reachable: bool,
+    @std.Json(omit_empty: true)
+    pub error: Option<str>,
+    pub sessions: Vec<SessionRow>,
+}
+
+@derive(std.Json, std.JsonSchema, Copy, Eq)
+@std.Json(rename_all: "snake_case")
+pub enum Lifetime { Persistent, Ephemeral }
+
+@derive(std.Json, std.JsonSchema)
+pub struct SessionRow {
+    pub name: str,
+    pub key: str,
+    pub windows: u64,
+    pub members: u32,
+    pub empty: bool,
+    pub lifetime: Lifetime,
+    pub project_link: Option<str>,
+    pub attached: bool,
+    pub attached_clients: u64,
+    pub needs_you: u32,
+    pub unseen: u32,
+}
+
+pub fn run(c: Ls, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    if c.process {
+        fail phux.no_longer("--process", "`phux ls --json` has the program of each block without it")
+    }
+    let (l, session) = reached(c, mut out)?
+    let host = l.host()?
+    let lines: Vec<wire.SessionLine> = if session is .Some(name) { [l.known_session(name)?] } else { in_order(host) }
+    let sessions = [row(s, host) for s in lines]
+    let blocks: Vec<phux.link.BlockRow> = []
+    if out.json || c.detail || session is .Some(_) { for s in lines { blocks.append_cloned(rows(mut l, s.session.key)?) } }
+    let computers: Vec<ComputerRow> = if session is .None && !c.quiet { elsewhere(mut l, mut out)? } else { [] }
+    if c.all && !c.quiet && session is .None { computers.append_cloned(added(computers)?) }
+    if out.json { out.answer(Listing { schema_version: 5, sessions, blocks, computers }); return 0 }
+    if session is .None { sessions = without_empty_intake(sessions, host) }
+    if c.quiet {
+        if session is .Some(_) { for b in blocks { out.line(b.at ?? "") } } else { for s in sessions { out.line(s.name) } }
+        return 0
+    }
+    let keys = if c.detail { short_keys(sessions, blocks, computers) } else { [] }
+    if session is .None { out.table(sessions_table(sessions, computers, c.detail, keys)) }
+    if !blocks.is_empty() { out.table(blocks_table(blocks, c.detail, keys)) }
+    if l.home is .Here { phux.old.say(l.socket, mut out) }
+    0
+}
+
+priv fn reached(c: Ls, mut out: phux.Out) -> (phux.link.Link, Option<str>) needs { phux.Io } fails { phux.Refusal } {
+    let .Some(typed) = c.session else { return (phux.link.at(mut out, c.remote, false)?, .None) }
+    if c.remote.remote is .Some(_) { return (phux.link.at(mut out, c.remote, false)?, c.session.clone()) }
+    let (way, session) = phux.far.listed(mut out, typed)?
+    (phux.link.to(mut out, way, false)?, session)
+}
+
+/// Sessions as people have them in order. The one that new blocks fall into is last.
+pub fn in_order(host: wire.HostView) -> Vec<wire.SessionLine> {
+    let here: Vec<wire.SessionLine> = [s.clone() for s in host.sessions if s.host == host.host]
+    here.sort_by({ a, b => if comes_before(a, b, host.intake) { .Less } else { .Greater } })
+    here
+}
+
+priv const RANK_STEP: u64 = 4096
+
+priv fn comes_before(a: wire.SessionLine, b: wire.SessionLine, intake: wire.SessionKey) -> bool {
+    let (last_a, last_b) = (a.session.key == intake, b.session.key == intake)
+    if last_a != last_b { return last_b }
+    let (ra, rb) = (a.session.place ?? a.session.created.n * RANK_STEP, b.session.place ?? b.session.created.n * RANK_STEP)
+    if ra != rb { ra < rb } else { a.session.key.text() < b.session.key.text() }
+}
+
+priv fn row(s: wire.SessionLine, host: wire.HostView) -> SessionRow {
+    let clients: u64 = 0
+    for c in host.clients { if c.session == .Some(s.session.key) { clients += 1 } }
+    SessionRow {
+        name: s.session.name.clone(), key: s.session.key.text(), windows: s.session.tabs.len(), members: s.blocks, empty: s.blocks == 0,
+        lifetime: match s.session.lifetime { .Persistent => .Persistent, .Ephemeral => .Ephemeral },
+        project_link: s.session.attrs.project_link.clone(), attached: clients > 0, attached_clients: clients, needs_you: s.needs_you, unseen: s.unseen,
+    }
+}
+
+pub fn rows(mut l: phux.link.Link, key: wire.SessionKey) -> Vec<phux.link.BlockRow> needs { phux.Io } fails { phux.Refusal } {
+    let s = l.session(key)?
+    [l.row(s, b) for b in phux.link.in_order(s)]
+}
+
+priv fn without_empty_intake(rows: Vec<SessionRow>, host: wire.HostView) -> Vec<SessionRow> {
+    let intake = host.intake.text()
+    [r.clone() for r in rows if !r.empty || r.key != intake]
+}
+
+/// As the server answers about one linked computer.
+@derive(std.Json)
+priv struct Computer { name: str, r#view: Option<std.json.Value>, why: Option<str> }
+
+priv fn elsewhere(mut l: phux.link.Link, mut out: phux.Out) -> Vec<ComputerRow> needs { phux.Io } fails { phux.Refusal } {
+    let text = match l.read_host_json("host.computers")? {
+        .Ok(text) => text,
+        .Err(no) => {
+            if !(no.code is .PermissionDenied) && !(no.code is .NotFound) { out.say(.Warn, "the linked computers are not listed: ${no.message}") }
+            return []
+        },
+    }
+    let all = std.json.decode<Vec<Computer>>(text) ?? { fail phux.refused("transport", "the server does not make sense: its list of computers can't be read", "", 1) }
+    let out2: Vec<ComputerRow> = []
+    for c in all {
+        let sessions: Vec<SessionRow> = []
+        if c.r#view is .Some(v) {
+            let host = wire.from_json<wire.HostView>(std.bytes.of_str(std.json.encode(v))) ?? { fail phux.refused("transport", "the server does not make sense: what it says of ${c.name} can't be read", "", 1) }
+            sessions = without_empty_intake([row(s, host) for s in in_order(host)], host)
+        }
+        out2.push(ComputerRow { name: c.name.clone(), reachable: c.r#view is .Some(_), error: c.why.clone(), sessions })
+    }
+    out2
+}
+
+/// How long `--all` waits for a computer that was added.
+priv const WITHIN: u64 = 3 * phux.SECOND
+
+/// What runs on the computers that a person added. All are asked at once. One that is linked too is listed already.
+priv fn added(linked: Vec<ComputerRow>) -> Vec<ComputerRow> needs { phux.Io } fails { phux.Refusal } {
+    let fixes = "fix the config (`phux config check`), then retry"
+    let c = match try phux.cfg.in_use() { .Ok(c) => c, .Err(no) => fail phux.refused("remote_unresolved", "could not read which computers were added: ${no.message}", fixes, 1) }
+    if phux.far.twice([r.name.clone() for r in c.remote]) is .Some(name) {
+        fail phux.refused("remote_unresolved", "could not read which computers were added: duplicate remote name ${phux.quoted(name)}", fixes, 1)
+    }
+    let names = [r.name.clone() for r in c.remote if !linked.any({ l => l.name == r.name })]
+    let until = std.sys.Clock.now() + WITHIN
+    let ways = [try phux.there.opened(name, false) for name in names]
+    let rows: Vec<ComputerRow> = []
+    for i in 0..names.len() {
+        let way: Result<i32, phux.line.Trouble> = ways[i].clone()
+        rows.push(match try seen(names[i], way, until) {
+            .Ok(host) => ComputerRow { name: names[i].clone(), reachable: true, error: .None, sessions: without_empty_intake([row(s, host) for s in in_order(host)], host) },
+            .Err(no) => ComputerRow { name: names[i].clone(), reachable: false, error: .Some(why_not(names[i], no)), sessions: [] },
+        })
+    }
+    rows
+}
+
+priv fn seen(name: str, way: Result<i32, phux.line.Trouble>, until: u64) -> wire.HostView needs { phux.Io } fails { phux.Refusal } {
+    let fd = match way { .Ok(fd) => fd, .Err(why) => fail phux.there.judged(name, why) }
+    let l = phux.link.by_way(name, fd, until)?
+    l.host()?
+}
+
+priv fn why_not(name: str, no: phux.Refusal) -> str {
+    if no.code == "unsupported_server" { return "${no.message}: ${no.remedy}" }
+    if no.code == "timeout" { return "it did not answer within ${WITHIN / phux.SECOND} s" }
+    let why = phux.there.why_alone(name, no.message)
+    if phux.there.is_sign_in(no) { "${why}; ${no.remedy}" } else { why }
+}
+
+/// Every key that is shown, for the fewest letters that tell them apart.
+priv fn short_keys(sessions: Vec<SessionRow>, blocks: Vec<phux.link.BlockRow>, computers: Vec<ComputerRow>) -> Vec<str> {
+    let keys = [s.key.clone() for s in sessions]
+    for c in computers { for s in c.sessions { keys.push(s.key.clone()) } }
+    for b in blocks { keys.push(b.id.clone()); if b.place is .Some(.Tab { tab, .. }) && !keys.contains(tab.clone()) { keys.push(tab.clone()) } }
+    keys
+}
+
+priv fn some(n: u64) -> str { if n == 0 { "" } else { "${n}" } }
+
+priv fn cells(s: SessionRow, name: str, detail: bool, keys: Vec<str>) -> Vec<str> {
+    let c: Vec<str> = [name.clone(), "${s.windows}", "${s.members}", some(s.attached_clients), some(s.needs_you.to_u64())]
+    if detail { c.append_cloned([phux.link.short_key(s.key, keys), match s.lifetime { .Persistent => "persistent", .Ephemeral => "ephemeral" }]) }
+    c
+}
+
+priv fn sessions_table(sessions: Vec<SessionRow>, computers: Vec<ComputerRow>, detail: bool, keys: Vec<str>) -> phux.Table {
+    let heads: Vec<str> = ["SESSION", "TABS", "BLOCKS", "CLIENTS", "NEEDS YOU"]
+    if detail { heads.append_cloned(["KEY", "LIFETIME"]) }
+    let t = phux.Table { heads }
+    for s in sessions { t.row(cells(s, phux.name_cell(s.name), detail, keys)) }
+    for c in computers {
+        let name = phux.name_cell(c.name)
+        for s in c.sessions { t.row(cells(s, "${name}/${phux.name_cell(s.name)}", detail, keys)) }
+        if c.error is .Some(why) { t.line("${name} can't be listed: ${phux.printable(why)}") }
+        else if c.sessions.is_empty() { t.line("${name} has no sessions") }
+    }
+    t
+}
+
+priv fn blocks_table(blocks: Vec<phux.link.BlockRow>, detail: bool, keys: Vec<str>) -> phux.Table needs { std.sys.Env } {
+    let heads: Vec<str> = ["BLOCK", "STATE", "RUNS", "TITLE", "FOLDER"]
+    if detail { heads.append_cloned(["KEY", "TAB"]) }
+    let t = phux.Table { heads }
+    for b in blocks {
+        let only_its_kind = b.name is .None && b.title == (b.flavor ?? "") && b.program is .Some(_)
+        let c: Vec<str> = [
+            (b.at ?? "").clone(), state(b), if b.program is .Some(p) { phux.name_cell(p) } else { "" },
+            phux.name_cell(if only_its_kind { "" } else { b.title }), if b.directory is .Some(d) { phux.home_relative(d) } else { "" },
+        ]
+        if detail { c.append_cloned([phux.link.short_key(b.id, keys), if b.place is .Some(.Tab { tab, .. }) { phux.link.short_key(tab, keys) } else { "" }]) }
+        t.row(c)
+    }
+    t
+}
+
+priv fn state(b: phux.link.BlockRow) -> str {
+    let s = (b.activity ?? b.state).replace("_", " ")
+    if b.notices == "off" { s.push(", muted") } else if b.notices != "on" { s.push(", ${b.notices.replace("_", " ")}") }
+    if b.place is .Some(.Detached { reason, .. }) && reason == "hidden" { s.push(", hidden") }
+    s
+}

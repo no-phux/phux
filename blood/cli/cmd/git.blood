@@ -1,0 +1,197 @@
+/// `phux git`: what Git knows of the folder that a block is in. The server asks it, so the block may be anywhere.
+namespace phux.git
+
+/// Read the Git checkout a pane is in
+///
+/// The server that owns the pane resolves the checkout from the pane's live working directory and runs Git there, so a
+/// pane on another machine reads that machine's checkout. Nothing attaches. A typed refusal (`not_a_repository`,
+/// `git_unavailable`, `no_pull_request`, ...) exits 1 with the answer still printed under `--json`.
+@derive(phux.Family)
+@phux.Family(name: "git", heading: "Tabs and panes", order: 48, examples: "phux git status @7\nphux git diff @7 src/main.rs\nphux git log --limit 5 @7")
+pub enum Git { Branches(Branches), Diff(Diff), Log(Log), Pr(Pr), Show(Show), Status(Status) }
+
+/// Local and remote-tracking branches
+@derive(phux.Verb)
+@phux.Verb(name: "branches")
+pub struct Branches {
+    /// Target selector, as for `status`.
+    @phux.Verb(complete: "targets")
+    pub target: str,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Answered>,
+}
+
+/// One file's unified diff (unstaged unless --staged or --untracked)
+@derive(phux.Verb)
+@phux.Verb(name: "diff")
+pub struct Diff {
+    /// Target selector, as for `status`.
+    @phux.Verb(complete: "targets")
+    pub target: str,
+    /// Checkout-relative path.
+    pub path: str,
+    /// The index against `HEAD`.
+    @phux.Verb(flag: "--staged", conflicts: "--untracked")
+    pub staged: bool,
+    /// An untracked file, as a whole new file.
+    @phux.Verb(flag: "--untracked")
+    pub untracked: bool,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Answered>,
+}
+
+/// One page of history, newest first
+@derive(phux.Verb)
+@phux.Verb(name: "log")
+pub struct Log {
+    /// Target selector, as for `status`.
+    @phux.Verb(complete: "targets")
+    pub target: str,
+    /// Only commits touching this checkout-relative path.
+    pub path: Option<str>,
+    /// Commits to skip from `HEAD`.
+    @phux.Verb(flag: "--skip", value: "N", default: "0")
+    pub skip: u32,
+    /// Commits to return, 1 to 100.
+    @phux.Verb(flag: "--limit", value: "N", default: "20")
+    pub limit: u32,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Answered>,
+}
+
+/// The current branch's pull request and its checks, from the host's `gh`
+@derive(phux.Verb)
+@phux.Verb(name: "pr")
+pub struct Pr {
+    /// Target selector, as for `status`.
+    @phux.Verb(complete: "targets")
+    pub target: str,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Answered>,
+}
+
+/// One commit: message, files with line counts, and the patch
+@derive(phux.Verb)
+@phux.Verb(name: "show")
+pub struct Show {
+    /// Target selector, as for `status`.
+    @phux.Verb(complete: "targets")
+    pub target: str,
+    /// A commit id or a prefix of one (4 to 64 hex digits).
+    pub sha: str,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Answered>,
+}
+
+/// Branch, upstream, and every changed file with line counts
+@derive(phux.Verb)
+@phux.Verb(name: "status")
+pub struct Status {
+    /// Target selector: session, session:tab, session:tab.pane, @id, or `.` (focused).
+    @phux.Verb(complete: "targets")
+    pub target: str,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Answered>,
+}
+
+/// One of them by its name, as a tool asks
+@derive(phux.Verb)
+@phux.Verb(name: "git", tool: "acts", tool_name: "phux_git",
+    says: "Read the Git checkout a pane is in, resolved by the server from the pane's live working directory (a satellite pane reads that host's checkout). op: status (branch, upstream, changed files with line counts), diff (one file's patch; needs path, area defaults to unstaged), log (newest first; skip, limit, optional path), branches, pr (current branch's pull request and checks via the host's gh), show (one commit; needs sha). A typed refusal (not_a_repository, git_unavailable, no_pull_request, ...) is an error carrying the answer.")
+pub struct Ask {
+    /// The pane.
+    @phux.Verb(complete: "targets", tool: "target")
+    pub target: str,
+    /// Which read; the tool description says what each returns.
+    @phux.Verb(flag: "--op", value: "OP", tool: "op", schema: r#"{"enum":["status","diff","log","branches","pr","show"]}"#)
+    pub op: Op,
+    /// Checkout-relative path: the file for diff, an optional filter for log.
+    @phux.Verb(flag: "--path", value: "PATH", tool: "path")
+    pub path: Option<str>,
+    /// diff only. Default unstaged.
+    @phux.Verb(flag: "--area", value: "AREA", tool: "area", schema: r#"{"enum":["unstaged","staged","untracked"]}"#)
+    pub area: Option<Area>,
+    /// log only. Commits to skip from HEAD.
+    @phux.Verb(flag: "--skip", value: "N", tool: "skip", schema: r#"{"type":"integer","minimum":0}"#)
+    pub skip: Option<u32>,
+    /// log only. Default 20.
+    @phux.Verb(flag: "--limit", value: "N", tool: "limit", schema: r#"{"type":"integer","minimum":1,"maximum":100}"#)
+    pub limit: Option<u32>,
+    /// show only. A commit id or a 4-64 hex digit prefix.
+    @phux.Verb(flag: "--sha", value: "SHA", tool: "sha")
+    pub sha: Option<str>,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Answered>,
+}
+
+@derive(cli.Value, Copy, Eq, std.Show)
+pub enum Op { Status, Diff, Log, Branches, Pr, Show }
+
+@derive(cli.Value, Copy, Eq, std.Show)
+pub enum Area { Unstaged, Staged, Untracked }
+
+@derive(std.Json, std.JsonSchema)
+pub struct Answered { pub schema_version: u32 = 1, pub terminal_id: str, pub answer: std.json.Value }
+
+/// What the server is asked. Each question has a word and only what that one needs.
+@derive(std.Json)
+priv struct Asked {
+    op: str,
+    @std.Json(omit_empty: true)
+    path: Option<str> = .None,
+    @std.Json(omit_empty: true)
+    area: Option<str> = .None,
+    @std.Json(omit_empty: true)
+    skip: Option<u32> = .None,
+    @std.Json(omit_empty: true)
+    limit: Option<u32> = .None,
+    @std.Json(omit_empty: true)
+    sha: Option<str> = .None,
+}
+
+@derive(std.Json)
+priv struct InFolder { folder: str, request: Asked }
+
+priv fn area(a: Area) -> str { match a { .Unstaged => "unstaged", .Staged => "staged", .Untracked => "untracked" } }
+
+pub fn run(c: Git, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let (target, asked): (str, Asked) = match c {
+        .Branches(one) => (one.target.clone(), Asked { op: "branches" }),
+        .Status(one) => (one.target.clone(), Asked { op: "status" }),
+        .Pr(one) => (one.target.clone(), Asked { op: "pull_request" }),
+        .Show(one) => (one.target.clone(), Asked { op: "show", sha: .Some(one.sha.clone()) }),
+        .Diff(one) => (one.target.clone(), Asked { op: "diff", path: .Some(one.path.clone()), area: .Some(area(if one.staged { .Staged } else if one.untracked { .Untracked } else { .Unstaged })) }),
+        .Log(one) => (one.target.clone(), Asked { op: "log", path: one.path.clone(), skip: .Some(one.skip), limit: .Some(one.limit) }),
+    }
+    answer(target, move asked, mut out)?
+}
+
+pub fn by_tool(c: Ask, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let asked: Asked = match c.op {
+        .Branches => Asked { op: "branches" },
+        .Status => Asked { op: "status" },
+        .Pr => Asked { op: "pull_request" },
+        .Show => Asked { op: "show", sha: .Some(c.sha.clone() ?? { fail phux.refused("usage_error", "`op` show needs `sha`", "", 2) }) },
+        .Diff => Asked { op: "diff", path: .Some(c.path.clone() ?? { fail phux.refused("usage_error", "`op` diff needs `path`", "", 2) }), area: .Some(area(c.area ?? .Unstaged)) },
+        .Log => Asked { op: "log", path: c.path.clone(), skip: .Some(c.skip ?? 0), limit: .Some(c.limit ?? 20) },
+    }
+    answer(c.target, move asked, mut out)?
+}
+
+priv fn answer(target: str, move asked: Asked, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let (l, found) = phux.link.of_read(mut out, target)?
+    let of = l.block(found)?
+    let b = phux.link.view_of(l.session(of.session)?, of.block.block)
+    let folder = ""
+    if b is .Some(v) && v.status is .Some(st) && st.directory is .Some(dir) { folder = dir.clone() }
+    let said = if folder.is_empty() {
+        phux.values.record([("kind", phux.values.word("refused")), ("code", phux.values.word("cwd_unknown")), ("message", phux.values.word("this terminal's working directory is not known"))])
+    } else {
+        match l.read_host_json("host.checkout", std.json.encode(InFolder { folder, request: asked }))? {
+            .Ok(text) => std.json.Value.parse(text) ?? { fail phux.link.refusal(.Nonsense("the answer is no JSON")) },
+            .Err(no) => fail phux.link.refusal(.Refused(no)),
+        }
+    }
+    if out.json { out.line(std.json.encode(Answered { terminal_id: of.at.there(), answer: said.clone() })) } else { print(said, mut out)? }
+    if phux.values.text(said, "kind") == .Some("refused") { 1 } else { 0 }
+}

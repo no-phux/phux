@@ -1,0 +1,30 @@
+/// A letter to a chat is also said there, because nobody reads letters in one.
+namespace phux.chat
+
+/// Says `text` in those of `to` that are blocks here which converse. Without a server there are none.
+pub fn said_there(to: [str], text: str, letter: str) needs { phux.Io } fails { phux.Refusal } {
+    let blocks: Vec<str> = []
+    for one in to { if block_here(one) is .Some(at) { blocks.push(at) } }
+    if blocks.is_empty() { return }
+    let quiet = phux.Out.silent()
+    let .Ok(l) = try phux.link.here(mut quiet, false) else { return }
+    for at in blocks {
+        let .Ok(found) = try l.block(at) else { continue }
+        let .Some(b) = phux.link.view_of(l.session(found.session)?, found.block.block) else { continue }
+        if !b.block.facts.converses { continue }
+        let id = phux.work.chat_operation(letter, found.block.block.text())
+        let _ = l.call_as(id, found.block, "phux.tell/1", written("phux.tell/1", Tell { text: text.clone() }))?
+    }
+}
+
+/// The `@7` in `@7` and `pi@7`, which is a block of this server.
+priv fn block_here(address: str) -> Option<str> {
+    let at = address.rfind("@") ?? { return .None }
+    if address[..at].contains("/") || at + 1 == address.len() || !phux.is_digits(address[at + 1..]) { return .None }
+    .Some(address[at..].clone())
+}
+
+test "only an address of a pane here is one" {
+    assert block_here("@7") == .Some("@7") && block_here("pi@7") == .Some("@7")
+    assert block_here("box/@7") is .None && block_here("ana") is .None && block_here("@") is .None && block_here("a@7b") is .None
+}

@@ -1,0 +1,144 @@
+/// `phux mail wait`, `release` and `settle`: how the program around an agent takes its letters, to put them in the agent's
+/// conversation. A letter that can't be handed on is there again for the next one.
+namespace phux.letters
+
+/// How long a wait lasts when nobody says.
+priv const WAITS: u64 = 300 * phux.SECOND
+
+/// Wait for unread mail and take it for your agent's conversation
+///
+/// For harness integrations. Returns as soon as there is mail neither read nor taken before, or at the deadline with none.
+/// An ordinary take hides mail from later waits and hooks. A leased take reserves mail until settlement or expiry. Both
+/// leave the mail unread. `text` is the mail framed for the agent, or null when there is none.
+@derive(phux.Verb)
+@phux.Verb(name: "wait", alone: true)
+pub struct Wait {
+    /// How long to wait when there is no mail; 0 answers at once. Default 5m, at most 1h. A bare number is seconds.
+    @phux.Verb(flag: "--timeout", value: "DURATION")
+    pub timeout: Option<phux.Seconds>,
+    /// At most this many messages, oldest first. Default and most 16.
+    @phux.Verb(flag: "--limit", value: "N")
+    pub limit: Option<u32>,
+    /// Give up, taking nothing, once stdin closes. A harness holds stdin open for its whole life, so a wait never outlives it.
+    @phux.Verb(flag: "--until-stdin-closes")
+    pub until_stdin_closes: bool,
+    /// Reserve the batch for 60 seconds and return a receipt for `mail settle`.
+    @phux.Verb(flag: "--lease")
+    pub lease: bool,
+    @phux.Verb(with: true)
+    pub me: phux.speaker.As,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Taken>,
+}
+
+/// Return taken mail so the next wait takes it again
+///
+/// For harness integrations whose injection failed after `wait` took the mail. Ids this address did not take are ignored.
+@derive(phux.Verb)
+@phux.Verb(name: "release", alone: true)
+pub struct Release {
+    /// Message ids, as `wait` returned them.
+    @phux.Verb(value: "ID", required: true)
+    pub ids: Vec<str>,
+    @phux.Verb(with: true)
+    pub me: phux.speaker.As,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Released>,
+}
+
+/// Confirm a leased batch reached the conversation
+///
+/// A repeated or superseded receipt has no effect. A batch that is never settled becomes eligible for another wait when
+/// the lease expires.
+@derive(phux.Verb)
+@phux.Verb(name: "settle", alone: true)
+pub struct Settle {
+    /// Receipt returned by `mail wait --lease --json`.
+    @phux.Verb(value: "RECEIPT")
+    pub receipt: str,
+    /// Return the batch to the inbox after a failed delivery.
+    @phux.Verb(flag: "--release")
+    pub release: bool,
+    @phux.Verb(with: true)
+    pub me: phux.speaker.As,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Settled>,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Taken {
+    pub schema: str = phux.work.SCHEMA,
+    pub schema_version: u8 = 1,
+    pub reader: str,
+    pub mail: Vec<mail.Letter>,
+    /// The letters as the agent is to read them.
+    pub text: Option<str>,
+    /// What `settle` takes, when something was taken under it.
+    @std.Json(omit_empty: true)
+    pub receipt: Option<str> = .None,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Released { pub schema: str = phux.work.SCHEMA, pub reader: str, pub released: u64, pub schema_version: u8 = 1 }
+
+@derive(std.Json, std.JsonSchema)
+pub struct Settled { pub schema: str = phux.work.SCHEMA, pub reader: str, pub settled: u64, pub schema_version: u8 = 1 }
+
+priv fn wait(c: Wait, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let reader = c.me.speaks(phux.who.checked(c.me.name)?, mut out)
+    if c.lease && !out.json { fail phux.refused("usage_error", "a leased wait needs --json", "read the receipt field to settle the batch", 2) }
+    let secs = (c.timeout ?? phux.Seconds { ns: WAITS }).up()
+    let receipt: Option<str> = if c.lease { .Some(mail.new_id() catch { why => fail phux.work.of_fault(why).refusal }) } else { .None }
+    let lifeline: Option<i32> = if c.until_stdin_closes { .Some(0) } else { .None }
+    let all = taken(mail.Wait { reader: reader.clone(), timeout_ms: secs.saturating_mul(1000), limit: c.limit ?? 0 }, receipt, lifeline)?
+    let text = told(all)
+    let line = if out.json {
+        std.json.encode(Taken { reader: reader.clone(), mail: all.clone(), text, receipt: if all.is_empty() { .None } else { receipt.clone() } })
+    } else { text ?? "no mail for ${reader}" }
+    hands_over(mut out, reader, all, receipt, line)
+}
+
+priv fn taken(w: mail.Wait, receipt: Option<str>, lifeline: Option<i32>) -> Vec<mail.Letter> needs { phux.Io } fails { phux.Refusal } {
+    let request = match receipt {
+        .Some(r) => mail.Request.WaitLeasedMail { wait: w.clone(), receipt: r.clone() },
+        .None => mail.Request.WaitMail { reader: w.reader.clone(), timeout_ms: w.timeout_ms, limit: w.limit },
+    }
+    let .Mail(all) = phux.work.asks(request, phux.work.waits(w.timeout_ms, lifeline)) catch { wrong => fail wrong.refusal } else { fail unfit("letters") }
+    all
+}
+
+/// Says `line`, which is the only way out for these letters. If nobody reads it they are given back, and the next one
+/// takes them.
+priv fn hands_over(mut out: phux.Out, reader: str, all: [mail.Letter], receipt: Option<str>, line: str) -> u8 needs { phux.Io } {
+    out.line(line)
+    if !out.closed { return 0 }
+    if all.is_empty() { return 1 }
+    let back = match receipt {
+        .Some(r) => mail.Request.SettleMail { reader: reader.clone(), receipt: r.clone(), delivered: false },
+        .None => mail.Request.ReleaseMail { reader: reader.clone(), ids: [one.id.clone() for one in all] },
+    }
+    out.say(.Error, match try asked(back) {
+        .Ok(_) => "could not hand the mail over, as nobody reads it; released it for the next wait",
+        .Err(no) => "could not hand the mail over, as nobody reads it, or release it (${no.message}); it stays unread",
+    })
+    1
+}
+
+priv fn release(c: Release, mut out: phux.Out) needs { phux.Io } fails { phux.Refusal } {
+    let reader = c.me.speaks(phux.who.checked(c.me.name)?, mut out)
+    if !c.ids.all({ id => is_id(id) }) { fail phux.refused("usage_error", "not a message id", "use the 32 hex digits `phux mail wait` returns", 2) }
+    let n = counted(.ReleaseMail { reader: reader.clone(), ids: c.ids.clone() })?
+    if out.json { out.line(std.json.encode(Released { reader, released: n })) } else { out.line("released ${n}") }
+}
+
+priv fn settle(c: Settle, mut out: phux.Out) needs { phux.Io } fails { phux.Refusal } {
+    let reader = c.me.speaks(phux.who.checked(c.me.name)?, mut out)
+    let receipt = mail.operation(c.receipt) catch { why => fail phux.work.of_fault(why).refusal }
+    let n = counted(.SettleMail { reader: reader.clone(), receipt, delivered: !c.release })?
+    if out.json { out.line(std.json.encode(Settled { reader, settled: n })) } else { out.line("settled ${n}") }
+}
+
+pub fn counted(r: mail.Request) -> u64 needs { phux.Io } fails { phux.Refusal } {
+    let .Released(n) = asked(r)? else { fail unfit("a number") }
+    n
+}

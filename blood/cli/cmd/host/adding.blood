@@ -1,0 +1,301 @@
+/// A computer that is being added: `NAME.adding` beside the keys. Whoever adds, renews, renames or removes it holds the lock
+/// of that file from the first step to the last, so they come one after the other.
+///
+/// The file says what was there before the edge made a new key, and which keys the other computer may still let in though
+/// nothing here uses them. Such a key stays in it until the other computer said that it is taken back, so what breaks off
+/// is found by the next of these commands, and by `phux doctor`.
+namespace phux.host
+
+pub linear struct Adding { file: std.os.Fd, name: str }
+
+@derive(std.Json)
+pub struct Note { begun: Option<Begun> = .None, owed: Vec<Owed> = [] }
+
+/// A key that is to be taken back there. Its id is enough for that.
+@derive(std.Json)
+pub struct Owed { id: str, ssh: str, program: str }
+
+@derive(std.Json)
+pub struct Begun {
+    /// Where ssh went for it. A link needs none.
+    ssh: Option<str> = .None,
+    program: str = "phux",
+    /// The key that the entry had.
+    cert: Option<str> = .None,
+    key: Option<str> = .None,
+    /// The certificates that lay there, whoever they are for.
+    certs: Vec<str> = [],
+}
+
+priv fn added_at(name: str) -> str needs { phux.Io } { "${keys_dir()}/${name}.adding" }
+
+pub fn Adding.begin(name: str) -> Adding needs { phux.Io } fails { phux.Refusal } {
+    try {
+        if !std.sys.Fs.exists(keys_dir())? {
+            std.sys.Fs.make_dir_all(place.state_dir())?
+            std.sys.Fs.create_dir_mode(keys_dir(), 0o700)?
+        }
+        Adding { file: locked(added_at(name))?, name: name.clone() }
+    } catch { e => fail registry_failure("that ${phux.quoted(name)} is being added can't be noted: ${phux.line.in_words(e)}") }
+}
+
+/// Lets nobody add `name` for now. `.None` where nobody can: it is no name, or there is no key yet.
+priv fn hold_adding(name: str, mut out: phux.Out) -> Option<Adding> needs { phux.Io } fails { phux.Refusal } {
+    if !is_remote_name(name) || !(std.sys.Fs.exists(keys_dir()) ?? false) { return .None }
+    let a = Adding.begin(name)?
+    a.put_right(mut out)
+    .Some(a)
+}
+
+pub fn Adding.ends(move a: Adding) needs { phux.Io } {
+    let Adding { file, name } = move a
+    let_go(move file, added_at(name))
+}
+
+/// From here on the edge may make a key.
+pub fn Adding.notes(a: Adding, ssh: Option<str>, program: str, e: Option<config.RemoteConfigEntry>) needs { phux.Io } fails { phux.Refusal } {
+    let n = noted(a.name)
+    if n.begun is .Some(_) { fail registry_failure("what broke off before for ${phux.quoted(a.name)} can't be looked at, as the settings can't be read") }
+    let b = Begun { ssh: ssh.clone(), program: program.clone(), certs: certs_of(a.name) }
+    if e is .Some(had) { b.cert = had.client_cert.clone(); b.key = had.client_key.clone() }
+    n.begun = .Some(b)
+    a.writes(n)?
+}
+
+/// Each note is a line, and the last whole one counts: one that is cut off leaves the one before.
+priv fn Adding.writes(a: Adding, n: Note) needs { phux.Io } fails { phux.Refusal } {
+    try {
+        if n.begun is .None && n.owed.is_empty() { std.sys.Fs.truncate(a.file, 0)?; return }
+        let line = std.bytes.of_str("\n${std.json.encode(n)}\n")
+        let at = std.sys.Fs.stat_fd(a.file)?.len
+        let done: u64 = 0
+        while done < line.len() { done += std.sys.Fs.write_at(a.file, at + done, line.view_of()[done..])? }
+        std.sys.Fs.sync(a.file, .Stable)?
+    } catch { e => fail registry_failure("that ${phux.quoted(a.name)} is being added can't be noted: ${phux.line.in_words(e)}") }
+}
+
+pub fn Adding.is_done(a: Adding) needs { phux.Io } { std.sys.Fs.truncate(a.file, 0) ?? {} }
+
+priv fn noted(name: str) -> Note needs { phux.Io } { last_note(std.sys.Fs.read_text(added_at(name)) ?? "") }
+
+priv fn last_note(text: str) -> Note {
+    let last = Note {}
+    for line in text.split("\n") { if (try std.json.decode<Note>(line)) is .Ok(n) { last = n } }
+    last
+}
+
+/// The certificates here that the edge made for `name`.
+priv fn certs_of(name: str) -> Vec<str> needs { phux.Io } {
+    let all: Vec<str> = []
+    for file in std.sys.Fs.list(keys_dir()) ?? { return all } { if is_cert_of(file.name, name) { all.push("${keys_dir()}/${file.name}") } }
+    all
+}
+
+priv fn is_cert_of(file: str, name: str) -> bool {
+    let rest = file.strip_prefix("${name}.client.") ?? { return false }
+    let id = rest.strip_suffix(".pem") ?? { return false }
+    id.len() == 16 && id.skip_bytes(0, { b => b >= '0' && b <= '9' || b >= 'a' && b <= 'f' }) == 16
+}
+
+priv fn key_beside(cert: str) -> str { "${cert.strip_suffix(".pem") ?? cert}.key" }
+
+/// The certificate that the entry names.
+priv fn named_cert(name: str) -> Option<str> needs { phux.Io } { phux.there.entry_of(name)?.client_cert.clone() }
+
+/// Whether both are one file, also by another spelling or through a link.
+priv fn is_same(one: str, other: str) -> bool needs { phux.Io } {
+    if one == other { return true }
+    (std.sys.Fs.resolve(one) ?? { return false }) == (std.sys.Fs.resolve(other) ?? { return false })
+}
+
+priv fn is_cert(named: Option<str>, cert: str) -> bool needs { phux.Io } { if named is .Some(one) { is_same(one, cert) } else { false } }
+
+priv fn lists(all: Vec<str>, cert: str) -> bool needs { phux.Io } {
+    for one in all { if is_same(one, cert) { return true } }
+    false
+}
+
+/// Those that were made since, and that nothing names: no entry, no linked computer and no renewal that waits.
+priv fn Begun.unnamed(b: Begun, name: str) -> Vec<str> needs { phux.Io } {
+    let named = named_certs() ?? { return [] }
+    if waiting_ids(name) is .Some((_, new)) { named.push(files_of(name, new)[0].clone()) }
+    [cert.clone() for cert in certs_of(name) if !lists(b.certs, cert) && !lists(named, cert)]
+}
+
+priv fn named_certs() -> Vec<str> needs { phux.Io } fails { phux.Refusal } {
+    let c = phux.cfg.in_use()?
+    let named = [cert.clone() for e in c.remote if e.client_cert is .Some(cert)]
+    for e in c.satellites { if e.client_cert is .Some(cert) { named.push(cert.clone()) } }
+    named
+}
+
+/// The ids that an entry or a renewal needs, whatever the file is called. A file that is gone needs none. One that can't be
+/// read may be of any key, so then nobody knows.
+priv fn needed_ids(name: str) -> Vec<str> needs { phux.Io } fails { phux.Refusal } {
+    let all: Vec<str> = []
+    for cert in named_certs()? { if needed_id(cert)? is .Some(id) { all.push(id) } }
+    if waiting_ids(name) is .Some((_, new)) { all.push(new) }
+    all
+}
+
+priv fn needed_id(cert: str) -> Option<str> needs { phux.Io } fails { phux.Refusal } {
+    let pem = match try std.sys.Fs.read(cert) {
+        .Ok(bytes) => std.text.from_utf8_lossy(bytes),
+        .Err(e) => { if e.kind is .NotFound { return .None }; fail unread_cert(cert, phux.line.in_words(e)) },
+    }
+    .Some(phux.cert.credential(pem) ?? { fail unread_cert(cert, "it is no certificate") })
+}
+
+priv fn unread_cert(cert: str, why: str) -> phux.Refusal { registry_failure("the certificate ${cert}, which an entry names, can't be read: ${why}") }
+
+/// Whether the key before is still used by another entry. It goes when that is over.
+pub fn Begun.is_shared(b: Begun, name: str) -> bool needs { phux.Io } {
+    let .Some(cert) = b.cert else { return false }
+    !is_cert(named_cert(name), cert) && lists(named_certs() ?? [], cert)
+}
+
+/// The new key that the entry names, while the one before may still be let in there.
+pub fn Begun.unsettled(b: Begun, name: str) -> Option<str> needs { phux.Io } {
+    let now = named_cert(name)?
+    let had_one = b.cert is .Some(_) || b.key is .Some(_)
+    if !had_one || b.ssh is .None || is_cert(b.cert, now) || lists(b.certs, now) || !lists(certs_of(name), now) { .None } else { .Some(now) }
+}
+
+/// The keys of it that nothing is going to use, for who took them from `to`.
+priv fn Begun.owes(b: Begun, name: str, to: str) -> Vec<Owed> needs { phux.Io } {
+    let ids = [id for cert in b.unnamed(name) if phux.cert.credential_at(cert) is .Some(id)]
+    if b.unsettled(name) is .Some(_) { if phux.cert.credential_at(b.cert ?? "") is .Some(id) { ids.push(id) } }
+    [Owed { id: id.clone(), ssh: to.clone(), program: b.program.clone() } for id in ids]
+}
+
+/// Takes back what nothing uses, of this time and of those before.
+pub fn Adding.put_right(a: Adding, mut out: phux.Out) needs { phux.Io } {
+    let n = noted(a.name)
+    if n.begun is .None && n.owed.is_empty() { return }
+    // Without the settings and the certificates nobody knows which one is used.
+    let needed = needed_ids(a.name) catch { no => { out.say(.Warn, "${a.name}: no key is taken back now: ${no.message}"); return } }
+    if std.mem.take(mut n.begun) is .Some(b) {
+        if b.ssh is .Some(to) { n.adds(b.owes(a.name, to)) } else { for cert in b.unnamed(a.name) { drops(a.name, cert, mut out) } }
+        if (try a.writes(n)) is .Err(no) { out.say(.Warn, no.message); return }
+    }
+    let left: Vec<Owed> = []
+    // Each try takes as long as ssh waits for a computer that is gone.
+    let gone: Vec<str> = []
+    for one in n.owed {
+        if needed.contains(one.id) || gone.contains(one.ssh) { left.push(one.clone()); continue }
+        match one.pays(a.name, mut out) { .Paid => {}, .Refused => left.push(one.clone()), .Unreached => { left.push(one.clone()); gone.push(one.ssh.clone()) } }
+    }
+    if left.len() == n.owed.len() { return }
+    if (try a.writes(Note { owed: left })) is .Err(no) { out.say(.Warn, no.message) }
+}
+
+pub fn Note.adds(mut n: Note, more: Vec<Owed>) { for one in more { if !n.owed.any({ had => had.id == one.id && had.ssh == one.ssh }) { n.owed.push(one.clone()) } } }
+
+priv fn Owed.line(o: Owed) -> str { "ssh ${phux.shell_word(o.ssh)} ${o.program} workload revoke ${o.id}" }
+
+@derive(Copy)
+priv enum Payment { Paid, Refused, Unreached }
+
+/// Takes it back there, and then its files go here. Who never had it lets nobody in.
+priv fn Owed.pays(o: Owed, name: str, mut out: phux.Out) -> Payment needs { phux.Io } {
+    out.say(.Info, "${name}: taking back a key that is not used (${o.id})")
+    let (why, how) = match try phux.there.run_there(o.ssh, "${o.program} workload revoke ${o.id} --json", "") {
+        .Ok(ran) => {
+            let why = ran.why()
+            if why is .None || ran.stderr.contains("no workload credential") { forget_files(o.id); return .Paid }
+            // phux there never ends with that, so it is ssh itself.
+            (why ?? "", if ran.code == .Some(255) { Payment.Unreached } else { Payment.Refused })
+        },
+        .Err(no) => (no.message.clone(), Payment.Unreached),
+    }
+    out.say(.Warn, "${name}: the key ${o.id} is still let in there (${phux.plain(why)}); the next `phux host add` or `phux host renew` tries again, and `${o.line()}` ends it")
+    how
+}
+
+priv fn forget_files(id: str) needs { phux.Io } {
+    for file in std.sys.Fs.list(keys_dir()) ?? { return } {
+        let cert = "${keys_dir()}/${file.name}"
+        if !file.name.contains(".client.") || !file.name.ends_with(".pem") || phux.cert.credential_at(cert) != .Some(id.clone()) { continue }
+        for path in [cert.clone(), key_beside(cert)] { std.sys.Fs.remove(path) ?? {} }
+    }
+}
+
+/// The name goes, and a person is told how to end what is left.
+pub fn Adding.leaves(a: Adding, mut out: phux.Out) needs { phux.Io } {
+    for one in noted(a.name).owed { out.say(.Warn, "${a.name}: the key ${one.id} may still be let in there; once nothing uses it, `${one.line()}` ends that") }
+    a.is_done()
+}
+
+/// The computer is called `new` now.
+pub fn Adding.goes_along(a: Adding, new: str, mut out: phux.Out) needs { phux.Io } {
+    let n = noted(a.name)
+    if n.owed.is_empty() { return }
+    let other = match try Adding.begin(new) { .Ok(other) => other, .Err(_) => { a.leaves(mut out); return } }
+    let has = noted(new)
+    has.adds(n.owed)
+    let done = try other.writes(has)
+    other.ends()
+    if done is .Ok(_) { a.is_done() } else { a.leaves(mut out) }
+}
+
+/// What the edge did with the key before.
+@derive(std.Json)
+pub struct Settled { previous_credential_id: Option<str> = .None, previous_revoked: Option<bool> = .None, warnings: Vec<str> = [] }
+
+/// The entry names `fresh`, so the key before it goes. `.None` when it did not, which is said.
+pub fn Adding.settled(a: Adding, b: Begun, fresh: str, mut out: phux.Out) -> Option<Settled> needs { phux.Io } {
+    let to = b.ssh.clone()?
+    let n = noted(a.name)
+    n.begun = .None
+    n.adds(b.owes(a.name, to))
+    if (try a.writes(n)) is .Err(no) { out.say(.Warn, no.message); return .None }
+    let args: Vec<str> = ["settle", "--ssh", to.clone(), "--remote-phux", b.program.clone(), "--fresh", fresh.clone(), "--recorded"]
+    if out.json { args.push("--quiet") }
+    if b.cert is .Some(cert) { args.append_cloned(["--held", cert.clone()]) }
+    if b.key is .Some(key) { args.append_cloned(["--held-key", key.clone()]) }
+    args.append_cloned(["--", a.name.clone()])
+    match try phux.there.asked(args) {
+        .Ok(said) => {
+            let s = std.json.decode<Settled>(said) ?? Settled {}
+            if s.previous_revoked != .Some(false) { n.owed = [one.clone() for one in n.owed if s.previous_credential_id != .Some(one.id.clone())]; if (try a.writes(n)) is .Err(no) { out.say(.Warn, no.message) } }
+            .Some(s)
+        },
+        .Err(no) => { out.say(.Warn, "${a.name}: the key before this one is not taken back (${no.message}); the next `phux host add` or `phux host renew` tries again"); .None },
+    }
+}
+
+/// Nothing is going to name `cert`, which came with a link. Only a person can end it there.
+priv fn drops(name: str, cert: str, mut out: phux.Out) needs { phux.Io } {
+    // The settings may have changed since somebody looked.
+    if lists(named_certs() ?? { return }, cert) { return }
+    let id = phux.cert.credential_at(cert) ?? "its id can't be read"
+    for file in [cert.clone(), key_beside(cert)] { std.sys.Fs.remove(file) ?? {} }
+    out.say(.Warn, "${name}: a key that came with a link was never used; `phux workload revoke ${id}` on that computer takes it back")
+}
+
+/// For `phux doctor`: which ones were not added to the end, and what ends that.
+pub fn unfinished() -> Vec<(str, str)> needs { phux.Io } {
+    let all: Vec<(str, str)> = []
+    for file in std.sys.Fs.list(keys_dir()) ?? { return all } {
+        let name = file.name.strip_suffix(".adding") ?? { continue }
+        let n = noted(name)
+        if n.begun is .None && n.owed.is_empty() || is_going_on(name) { continue }
+        let needed = needed_ids(name) catch { no => { all.push(("${name}: a key may still be let in there, and is not taken back: ${no.message}", "make that file readable, or remove the entry that names it")); continue } }
+        let ids: Vec<str> = []
+        if n.begun is .Some(b) {
+            if b.ssh is .Some(to) { n.adds(b.owes(name, to)) } else { ids = [phux.cert.credential_at(cert) ?? cert.clone() for cert in b.unnamed(name)] }
+        }
+        let owed = [one.clone() for one in n.owed if !needed.contains(one.id)]
+        for one in owed { ids.push(one.id.clone()) }
+        if ids.is_empty() { continue }
+        let fix = if !owed.is_empty() { "phux host add ${phux.shell_word(owed[0].ssh)} --name ${phux.shell_word(name)}" } else { "phux host add ${phux.shell_word(name)} --code LINK" }
+        all.push(("${name}: to add it broke off, and a key that nothing here uses may be let in there (${std.text.join(ids, ", ")})", fix))
+    }
+    all
+}
+
+priv fn is_going_on(name: str) -> bool needs { phux.Io } {
+    let fd = open_private(added_at(name), .ReadWrite) ?? { return false }
+    defer std.sys.Fs.close_quiet(move fd)
+    (try std.sys.Fs.lock(fd, .ExclusiveNonBlocking)) is .Err(_)
+}

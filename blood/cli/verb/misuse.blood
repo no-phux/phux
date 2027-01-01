@@ -1,0 +1,197 @@
+/// What a person and a script read about a command line that is not right.
+namespace phux
+
+/// The words of a refusal.
+@derive(Show)
+pub struct Lesson {
+    pub message: str,
+    /// What is below it: a list, what was meant, how the command is used.
+    pub below: str = "",
+    /// One more line, when there is something to teach.
+    pub hint: str = "",
+}
+
+/// Words that other programs have for it.
+priv const KEYS: str = "run `phux config keys` for terminal bindings or `phux lua keymap` for Lua bindings"
+priv const SPLIT: str = "to split a pane, run `phux spawn --target PANE --split vertical` (side by side) or `--split horizontal` (stacked)"
+
+priv fn elsewhere(word: str) -> str { match word { "keys" | "keymap" => KEYS.clone(), "split" => SPLIT.clone(), _ => "" } }
+
+/// What `word` may have been below `here`: a command, one of its other names, or one of `more`.
+pub fn Node.meant(here: Node, word: str, more: Vec<str>, one: str, several: str) -> Option<str> {
+    let names: Vec<str> = more.clone()
+    for u in here.under { if !u.spec.said.hidden { names.append_cloned(u.names()) } }
+    let top = here.name() == "phux"
+    if top { names.append_cloned(["keys", "keymap", "split"]) }
+    let near = nearest(word, names)
+    if near.is_empty() { return .None }
+    if top && !elsewhere(near[0]).is_empty() { return .Some(elsewhere(near[0])) }
+    similar(one, several, [n.clone() for n in near if !top || elsewhere(n).is_empty()])
+}
+
+/// Whether a `phux workload` line has a key in it. Other commands may carry such text, for a pane or to look for it.
+pub fn has_key(words: Vec<str>) -> bool {
+    let mine = words.slice(0, words.find_index({ w => w == "--" }) ?? words.len())
+    if (mine.find({ w => !w.starts_with("-") }) ?? "") != "workload" { return false }
+    mine.any({ w => w.contains("-----BEGIN") || w.contains("PRIVATE KEY") })
+}
+
+/// Long words of letters and digits may be a secret, and an error repeats what was typed.
+pub fn without_secrets(text: str) -> str {
+    let out = ""
+    let run = ""
+    for c in text.chars() {
+        if c < 128 && is_secret_byte(c.to_u8()) { run.push_scalar(c); continue }
+        out.push(if run.len() >= 40 { "<redacted>" } else { run.clone() })
+        run.clear()
+        out.push_scalar(c)
+    }
+    out.push(if run.len() >= 40 { "<redacted>" } else { run })
+    out
+}
+
+priv fn is_secret_byte(b: u8) -> bool { b >= 48 && b <= 57 || b >= 65 && b <= 90 || b >= 97 && b <= 122 || b == 43 || b == 47 || b == 61 || b == 45 || b == 95 }
+
+priv fn usage_below(root: Node, line: Line) -> str { usage_of(root, line.path) }
+
+priv fn usage_of(root: Node, path: Vec<u64>) -> str { "Usage: ${root.usage(path)}\n\nFor more information, try '--help'.\n" }
+
+/// Why `line` is not run. `words` is what was typed after `phux`.
+pub fn explain(root: Node, line: Line, why: Misuse, words: Vec<str>) -> Lesson {
+    let usage = usage_below(root, line)
+    let more = "\nFor more information, try '--help'.\n"
+    let here = root.at(line.path)
+    let lesson = match why {
+        .Help { .. } | .Version => Lesson { message: "" },
+        .UnknownOption(word) => unknown_option(root, line, word, words),
+        .UnknownWord(word) => unknown_word(root, line, word, words),
+        .AfterDashes(t) => Lesson { message: "'${t.shown()}' can only be given after '--'", below: "\n${usage}" },
+        .NoValue(t) => Lesson { message: if t.said.joined { "equal sign is needed when assigning values to '--${t.long}=<${t.metavar()}>'" } else { "a value is required for '${t.shown()} <${t.metavar()}>' but none was supplied" }, below: more },
+        .NotAsked { take, typed } => Lesson { message: "'${take.shown()}' takes no value, and '${typed}' was given", below: "\n${usage}", hint: "leave '${take.shown()}' out to say no" },
+        .Missing(t) => Lesson { message: "the following required arguments were not provided:", below: "  ${t.shown()}\n\n${usage}", hint: needs_a_name(here, t, words) },
+        .Both(a, b) => Lesson { message: "the argument '${a.shown()}' cannot be used with '${b.shown()}'", below: "\n${usage}" },
+        .Mixed(name) => Lesson { message: "the subcommand '${name}' cannot be used with arguments on its parent command", below: "\n${usage_of(root, line.path.slice(0, line.path.len() - 1))}" },
+        .NoSubcommand => {
+            let page = Page {}.of(root, line.path, false)
+            let at = page.find("\n") ?? page.len()
+            let first = page[..at].clone()
+            let rest = page[at + 1..].clone()
+            Lesson { message: first, below: rest }
+        },
+        .NoChoice { take, typed } => {
+            let near = similar("value", "values", nearest(typed, take.choices)) ?? ""
+            Lesson {
+                message: "invalid value '${typed}' for '${take.shown()}'",
+                below: "  [possible values: ${std.text.join(take.choices, ", ")}]\n${if near.is_empty() { "" } else { "\n  hint: ${near}\n" }}${more}",
+            }
+        },
+        .Bad { take, typed, why: said } => Lesson { message: "invalid value '${typed}' for '${take.shown()}': ${said}", below: more },
+    }
+    Lesson { message: without_secrets(lesson.message), below: without_secrets(lesson.below), hint: without_secrets(lesson.hint) }
+}
+
+priv fn unknown_option(root: Node, line: Line, word: str, words: Vec<str>) -> Lesson {
+    let eq = word.find("=") ?? word.len()
+    let typed = if word.starts_with("--") && eq < word.len() { word[..eq].clone() } else { word.clone() }
+    let bare = std.text.trim_bytes(typed, { b => b == 45 })
+    let here = root.at(line.path)
+    let near = nearest(bare, [t.long.clone() for t in root.options(line.path) if !t.said.hidden && !t.long.is_empty()])
+    let below = ""
+    if similar("argument", "arguments", ["--${n}" for n in near]) is .Some(text) { below.push("\n  hint: ${text}\n") }
+    let args = [t.clone() for t in here.spec.takes if !t.is_option()]
+    let dashed = args.any({ t => t.said.dashed || t.said.greedy })
+    if !args.is_empty() && !words_before(words, word).contains("--") && (near.is_empty() || dashed) {
+        below.push("${if near.is_empty() { "\n" } else { "" }}  hint: to pass '${typed}' as a value, use '-- ${typed}'\n")
+    }
+    let hint = scrollback(root, words)
+    Lesson { message: "unexpected argument '${typed}' found", below: "${below}\n${usage_below(root, line)}", hint: if hint.is_empty() { misplaced(root, word, words) } else { hint } }
+}
+
+priv fn words_before(words: Vec<str>, word: str) -> Vec<str> { words.slice(0, words.index_of(word) ?? words.len()) }
+
+priv fn unknown_word(root: Node, line: Line, word: str, words: Vec<str>) -> Lesson {
+    let here = root.at(line.path)
+    let usage = usage_below(root, line)
+    if here.under.is_empty() { return Lesson { message: "unexpected argument '${word}' found", below: "\n${usage}", hint: scrollback(root, words) } }
+    let meant = here.meant(word, [], "subcommand", "subcommands") ?? ""
+    // `phux tag @7 build` is `phux tag add @7 build`.
+    if meant.is_empty() && here.name() == "tag" {
+        let rest = words.slice(words.index_of(word) ?? 0, words.len())
+        meant = "to tag a pane, run `phux tag add ${std.text.join(rest, " ")}`"
+    }
+    Lesson { message: "unrecognized subcommand '${word}'", below: "\n${if meant.is_empty() { "" } else { "  hint: ${meant}\n\n" }}${usage}" }
+}
+
+/// `phux snapshot --scrollback 20 @7` reads 20 as the target.
+priv fn scrollback(root: Node, words: Vec<str>) -> str {
+    let path = root.led(words)
+    if path.is_empty() || root.at(path).name() != "snapshot" { return "" }
+    for i in 1..words.len() {
+        if words[i - 1] != "--scrollback" || !is_digits(words[i]) { continue }
+        let fixed = words.slice(0, i - 1)
+        fixed.push("--scrollback=${words[i]}")
+        fixed.append_cloned(words.slice(i + 1, words.len()))
+        return "`--scrollback` takes its count only after `=`; run `phux ${std.text.join(fixed, " ")}`"
+    }
+    ""
+}
+
+/// `phux new --json work` wants `-s work`.
+priv fn needs_a_name(here: Node, t: Take, words: Vec<str>) -> str {
+    if here.name() != "new" || t.long != "session" { return "" }
+    let name = "NAME"
+    let skip = false
+    for w in words.slice((words.index_of("new") ?? 0) + 1, words.len()) {
+        if w == "--" { break }
+        if skip { skip = false; continue }
+        if w.starts_with("-") {
+            skip = here.spec.takes.any({ o => o.has_value() && (w == "--${o.long}" || w == "-${o.short}") }) || w == "--socket" || w == "--color"
+            continue
+        }
+        name = w.clone()
+        break
+    }
+    "with `--json`, name the session with `-s`: `phux new --json -s ${name}`"
+}
+
+/// An option that another command has: where it goes, or which one close by takes it.
+priv fn misplaced(root: Node, word: str, words: Vec<str>) -> str {
+    if !word.starts_with("--") || !root.anywhere(word[2..]) { return "" }
+    let path = root.led(words_before(words, word))
+    if path.is_empty() {
+        return "`${word}` is set per verb, not on `phux` itself; place it after the verb: `phux <verb> ${word} ...`"
+    }
+    let typed = root.words(path)
+    // Its siblings and what is above it, or what is below it when it stands at the top.
+    let anchor = path.slice(0, if path.len() > 1 { path.len() - 1 } else { 1 })
+    let near: Vec<str> = []
+    if anchor.len() < path.len() && root.at(anchor).takes_option(word[2..]) { near.push("`${root.words(anchor)}`") }
+    for i in 0..root.at(anchor).under.len() {
+        let u = anchor.clone()
+        u.push(i)
+        if u != path && root.at(u).takes_option(word[2..]) { near.push("`${root.words(u)}`") }
+    }
+    if near.is_empty() { return "`${typed}` does not take `${word}`; see `${typed} --help`" }
+    let shown = near.slice(0, std.num.min(near.len(), 3))
+    let rest = if near.len() > shown.len() { ", ..." } else { "" }
+    let takes = if near.len() == 1 { "takes" } else { "take" }
+    "`${typed}` does not take `${word}`; ${std.text.join(shown, ", ")}${rest} ${takes} it; see `${typed} --help`"
+}
+
+priv fn Node.takes_option(n: Node, long: str) -> bool { n.spec.takes.any({ t => t.long == long }) }
+
+priv fn Node.anywhere(n: Node, long: str) -> bool { n.takes_option(long) || n.under.any({ u => u.anywhere(long) }) }
+
+/// As one refusal, for `--json`. A message that ends in `:` has a list below it, which then belongs to it.
+pub fn Lesson.as_refusal(l: Lesson) -> Refusal {
+    let items: Vec<str> = []
+    let rest: Vec<str> = []
+    let listing = l.message.ends_with(":")
+    for line in l.below.split("\n") {
+        if listing && line.starts_with(" ") { items.push(line.trim()); continue }
+        listing = false
+        rest.push(line.clone())
+    }
+    let message = if items.is_empty() { l.message.clone() } else { "${l.message} ${std.text.join(items, ", ")}" }
+    refused("usage_error", message, if l.hint.is_empty() { std.text.join(rest, "\n").trim() } else { l.hint.clone() }, 2)
+}

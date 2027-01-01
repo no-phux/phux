@@ -1,0 +1,23 @@
+/// Hands the panes of an older server over to this program, as when a package manager has replaced it. A newer one is left
+/// alone, and one that will not goes on as it is. crates/phux/src/commands/server/spawn.rs is the reference.
+namespace phux.upgrade
+
+pub fn catches_up(socket: str, mut out: phux.Out) needs { phux.Io } {
+    let theirs = version_of(socket) ?? { return }
+    let ours = phux.update.own_label()
+    if !is_older(theirs, ours) { return }
+    // Nobody is asked: who waits for this is a program at the other end of ssh.
+    match provide { Live(socket, true) } { try asked() } {
+        .Ok(.Upgrading) => out.say(.Info, "the running server is ${theirs}, this binary is ${ours} — upgrading it in place"),
+        .Ok(.WentBack(why)) => out.say(.Warn, why),
+        .Ok(.Refused(why)) | .Ok(.Unexpected(why)) => out.say(.Warn, "the server declined the upgrade (${why}); continuing on ${theirs}"),
+        .Err(why) => out.say(.Warn, "could not upgrade the running server (${why.text()}); continuing on ${theirs}"),
+    }
+}
+
+/// Of two builds of one version neither is, or two people would take it from each other for ever.
+pub fn is_older(theirs: str, ours: str) -> bool {
+    if theirs == ours { return false }
+    let (a, b) = (phux.update.version_of(theirs.split("+")[0]), phux.update.version_of(ours.split("+")[0]))
+    if a is .Some(old) && b is .Some(new) { old < new } else { true }
+}

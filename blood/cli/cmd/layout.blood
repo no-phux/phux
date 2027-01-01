@@ -1,0 +1,51 @@
+/// Where a block goes: what `spawn`, `mv`, `insert-pane`, `swap-pane` and `slot` have in common.
+namespace phux.layout
+
+/// How a spot is divided.
+@derive(Copy, Eq, Show)
+pub enum Split { Horizontal, Vertical }
+
+impl cli.Value for Split {
+    fn kind() -> cli.Kind { .One }
+    fn choices() -> Vec<str> { ["horizontal", "h", "vertical", "v"] }
+    fn read(move texts: Vec<str>) -> Split fails { cli.ValueError } {
+        match texts[texts.len() - 1] {
+            "horizontal" | "h" => .Horizontal,
+            "vertical" | "v" => .Vertical,
+            other => fail phux.unfit(other, ""),
+        }
+    }
+}
+
+/// How much of a spot stays with what is there.
+@derive(Copy, Eq, Show)
+pub struct Ratio { pub n: f64 }
+
+impl cli.Value for Ratio {
+    fn kind() -> cli.Kind { .One }
+    fn choices() -> Vec<str> { [] }
+    fn read(move texts: Vec<str>) -> Ratio fails { cli.ValueError } {
+        let text = texts[texts.len() - 1].clone()
+        let n = std.num.parse_f64(text) ?? 0.0
+        if !(n > 0.0 && n < 1.0) { fail phux.unfit(text, "ratio must be finite and strictly between 0 and 1") }
+        Ratio { n }
+    }
+}
+
+/// Next to a block, divided so.
+pub fn beside(block: wire.BlockKey, split: Split, ratio: Ratio) -> wire.PlaceAt fails { phux.Refusal } {
+    let n = (ratio.n * 10000.0).round().to_u16()
+    if n == 0 || n > 9999 { fail phux.refused("usage_error", "--ratio: a share is 1 to 9999, got ${n}", "", 2) }
+    let side: wire.Side = match split { .Horizontal => .Below, .Vertical => .Right }
+    .Beside(wire.PlaceAtBeside { block, side, share: .Some(wire.Share { n }) })
+}
+
+/// The number of a block, and its key.
+pub fn named(f: phux.link.Found) -> (u32, str) { (f.at.parts().1, f.block.block.text()) }
+
+/// Does it and says so: one sentence, or `said` with `--json`.
+pub fn done<T: std.Json>(mut l: phux.link.Link, move op: wire.Op, near: phux.link.Found, said: T, sentence: str, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    match try l.change(op, []) { .Ok(_) => {}, .Err(no) => fail l.numbered(no, l.session(near.session)?) }
+    if out.json { out.answer(said) } else { out.line("${sentence}${l.there()}") }
+    0
+}

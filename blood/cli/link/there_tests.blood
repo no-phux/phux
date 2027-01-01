@@ -1,0 +1,45 @@
+namespace phux.there
+
+test "what the edge says is told without who passed it on" {
+    for (said, told) in [
+        ("io error: No route to host", "No route to host"), ("stdio bridge closed (exit status: 255): ssh: no", "ssh: no"), ("attach loop io error: x", "x"), ("it is away", "it is away"),
+    ] { assert plain(said) == told }
+}
+
+test "the command that repairs a computer is the one that added it" {
+    let e = config.RemoteConfigEntry { name: "box", endpoint: "quic://10.0.0.1:8788" }
+    assert repairs(.Some(e.clone())) == "`phux host add box --name box` checks the connection and repairs it"
+    e.endpoint = "quic://10.0.0.1:9000"
+    e.ssh = .Some("me@there")
+    assert repairs(.Some(e.clone())) == "`phux host add me@there --name box --quic-port 9000` checks the connection and repairs it"
+    e.endpoint = "ssh://me@there"
+    assert repairs(.Some(e.clone())) == "`ssh me@there` shows whether it answers; `phux host ls` lists it"
+    assert repairs(.None) == "`phux host ls` lists the computers"
+}
+
+test "a list that names the computer has only the reason" {
+    assert why_alone("box", "the computer 'box' is not reached: it is away") == "it is away"
+    assert why_alone("box", "something else") == "something else"
+}
+
+test "a name from the settings stays one word of a command to copy" {
+    let e = config.RemoteConfigEntry { name: "a;id", endpoint: "ssh://me@box" }
+    assert add_command(e) == "phux host add me@box --name 'a;id'"
+}
+
+test "a computer whose name ssh would take for an option is refused" {
+    for typed in ["-oProxyCommand=x", "-o@box", "me@-x"] {
+        let no = (try read(typed, "--remote")).err() ?? { assert false; return }
+        assert no.exit == 2 && no.message.starts_with("--remote needs [USER@]HOST[:PORT], got ")
+    }
+}
+
+priv fn why_of(text: str) -> Option<str> { let r: Option<Ran> = try std.json.decode<Ran>(text); if r is .Some(one) { one.why() } else { .Some("unread") } }
+
+test "a command on another computer says itself why it failed" {
+    assert why_of(r#"{"code": 0, "signal": null, "stdout": "", "stderr": "a banner"}"#) is .None
+    assert why_of(r#"{"code": 1, "stderr": " tic: not found\n"}"#) == .Some("tic: not found")
+    assert why_of(r#"{"code": 3, "stderr": ""}"#) == .Some("exit status: 3")
+    assert why_of(r#"{"code": null, "signal": 9}"#) == .Some("signal: 9")
+    assert exit_for("ssh: connect to host gone port 22: No route to host") == 4 && exit_for("tic: not found") == 1
+}

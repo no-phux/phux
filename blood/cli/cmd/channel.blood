@@ -1,0 +1,22 @@
+/// `phux channel`.
+namespace phux.channel
+
+/// Show or switch the release channel
+///
+/// Bare `phux channel` reports the rail this install follows and what is published there. `phux channel next` follows green
+/// `main`; `phux channel blood` has the newest of phux, with its desktop app; `phux channel latest` (also `stable`) the
+/// numbered releases. Switching persists the choice and updates as `phux update --channel` does.
+@derive(phux.Verb, Copy)
+@phux.Verb(name: "channel", heading: "Maintain", order: 118, examples: "phux channel\nphux channel next")
+pub struct Channel {
+    /// Channel to follow. Omit to report the current rail without changing it.
+    @phux.Verb(value: "CHANNEL")
+    pub channel: Option<phux.update.ChannelWord>,
+    @phux.Verb(with: true)
+    pub json: phux.Json<phux.update.Report>,
+}
+
+pub fn run(c: Channel, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let to: Option<phux.update.Channel> = if c.channel is .Some(word) { .Some(word.channel()) } else { .None }
+    phux.update.go(phux.update.Wish { check: to is .None, channel: to, quiet: out.json }, mut out)?
+}

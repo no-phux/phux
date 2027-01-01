@@ -1,0 +1,197 @@
+/// Changes some lines of a unit that is installed, and leaves every other byte: a new install would lose what somebody
+/// chose, and end the server. crates/phux/src/commands/service/reconcile.rs is the reference.
+namespace phux.service
+
+pub enum Reconciled {
+    /// There is nothing to change.
+    Current,
+    Patched(str),
+    /// It has a shape that nobody here writes. A unit that the system does not load is worse than an old one.
+    Strange(str),
+}
+
+priv fn settled(body: str, lines: Vec<str>) -> Reconciled {
+    let new = std.text.join(lines, "\n")
+    if new == body { .Current } else { .Patched(new) }
+}
+
+/// The unit with the restart policy of today.
+pub fn reconciled(m: place.unit.Manager, body: str) -> Reconciled { match m { .Launchd => launchd(body), .Systemd => systemd(body) } }
+
+priv fn opens(line: str) -> bool { line == "<dict>" || line == "<array>" }
+priv fn closes(line: str) -> bool { line == "</dict>" || line == "</array>" }
+
+priv fn launchd(body: str) -> Reconciled {
+    let lines: Vec<str> = body.split("\n")
+    let kept: Vec<str> = []
+    let at: Option<u64> = .None
+    // Deeper in there may be variables with such names.
+    let depth: u64 = 0
+    let i: u64 = 0
+    while i < lines.len() {
+        let t = lines[i].trim()
+        if depth == 1 && (t == "<key>KeepAlive</key>" || t == "<key>ThrottleInterval</key>" || t == "<key>ProcessType</key>") {
+            let .Some(end) = value_end(lines, i + 1) else { return .Strange("its KeepAlive/ThrottleInterval/ProcessType value is a shape this cannot rewrite safely") }
+            if at is .None { at = .Some(kept.len()) }
+            i = end
+            continue
+        }
+        if opens(t) { depth += 1 } else if closes(t) && depth > 0 { depth -= 1 }
+        kept.push(lines[i].clone())
+        i += 1
+    }
+    let here = at ?? {
+        let .Some(plist) = last(kept, kept.len(), "</plist>") else { return .Strange("it does not close a <plist> element") }
+        last(kept, plist, "</dict>") ?? { return .Strange("it has no top-level <dict> to carry the policy") }
+    }
+    settled(body, put(kept, here, launchd_policy()))
+}
+
+priv fn last(lines: Vec<str>, before: u64, text: str) -> Option<u64> {
+    for i in 0..before { if lines[before - 1 - i].trim() == text { return .Some(before - 1 - i) } }
+    .None
+}
+
+priv fn put(lines: Vec<str>, at: u64, new: Vec<str>) -> Vec<str> {
+    let out = lines.slice(0, at)
+    out.append_cloned(new)
+    out.append_cloned(lines.slice(at, lines.len()))
+    out
+}
+
+/// The line after the `<dict>` or `<array>` that begins at `start`.
+priv fn container_end(lines: Vec<str>, start: u64) -> Option<u64> {
+    let depth: u64 = 0
+    for i in start..lines.len() {
+        let t = lines[i].trim()
+        if opens(t) { depth += 1 }
+        if closes(t) {
+            if depth == 0 { return .None }
+            depth -= 1
+            if depth == 0 { return .Some(i + 1) }
+        }
+    }
+    .None
+}
+
+/// The line after the value that begins there.
+priv fn value_end(lines: Vec<str>, start: u64) -> Option<u64> {
+    let i = start
+    while i < lines.len() && lines[i].trim().is_empty() { i += 1 }
+    if i >= lines.len() { return .None }
+    let t = lines[i].trim()
+    if opens(t) { return container_end(lines, i) }
+    let tags = t.split("<").len() - 1
+    if t.starts_with("<") && (t.ends_with("/>") && tags == 1 || t.ends_with(">") && tags == 2) { .Some(i + 1) } else { .None }
+}
+
+/// Where the lines of a section go: for the first one of ours, else after the last that is there, else below its head.
+@derive(Copy)
+priv struct Section { first: Option<u64> = .None, tail: Option<u64> = .None, head: Option<u64> = .None }
+
+priv fn Section.at(s: Section) -> Option<u64> { if s.first is .Some(_) { s.first } else if s.tail is .Some(_) { s.tail } else { s.head } }
+
+priv fn systemd(body: str) -> Reconciled {
+    let policy = systemd_policy()
+    policy.push(OOM_POLICY.clone())
+    let kept: Vec<str> = []
+    let parts: Vec<Section> = [Section {}, Section {}]
+    let now: Option<u64> = .None
+    for line in body.split("\n") {
+        let t = line.trim()
+        if t.starts_with("[") && t.ends_with("]") {
+            now = match t { "[Unit]" => .Some(0), "[Service]" => .Some(1), _ => .None }
+            if now is .Some(n) {
+                if parts[n].head is .Some(_) { return .Strange("it repeats a [Unit] or [Service] header") }
+                parts[n].head = .Some(kept.len() + 1)
+            }
+        } else if now is .Some(n) {
+            let owner: Option<u64> = match t.split("=")[0].trim() { "StartLimitIntervalSec" | "StartLimitBurst" => .Some(0), "Restart" | "RestartSec" => .Some(1), _ => .None }
+            if t.contains("=") && owner is .Some(o) {
+                // Older installs wrote the limit where systemd does not read it. It goes, and comes back in its place.
+                if o == n && parts[n].first is .None { parts[n].first = .Some(kept.len()) }
+                continue
+            }
+            if n == 1 && t.split("=")[0].trim() == "OOMPolicy" { policy.retain { one => one != OOM_POLICY } }
+            if !t.is_empty() { parts[n].tail = .Some(kept.len() + 1) }
+        }
+        kept.push(line.clone())
+    }
+    let .Some(service) = parts[1].at() else { return .Strange("it has no [Service] section to carry the policy") }
+    let .Some(unit) = parts[0].at() else { return .Strange("it has no [Unit] section to carry the start limit") }
+    // The later one first, so that the other place stays right.
+    let new = if service > unit { put(put(kept, service, policy), unit, systemd_limit()) } else { put(put(kept, unit, systemd_limit()), service, policy) }
+    settled(body, new)
+}
+
+priv const SHELL: str = "/bin/sh"
+
+/// The unit with `binary` for its program. One that saves sessions runs the shell, and its script names phux.
+pub fn with_binary(m: place.unit.Manager, body: str, binary: str) -> Reconciled {
+    let lines: Vec<str> = body.split("\n")
+    if m is .Systemd {
+        let seen = false
+        for i in 0..lines.len() {
+            let .Ok(rest) = try lines[i].strip_prefix("ExecStart=") else { continue }
+            seen = true
+            let .Some(end) = first_word(rest) else { return .Strange("its ExecStart= line has no binary path to rewrite") }
+            let old = rest[..end].trim_start()
+            if old != exec_word(binary) && old != SHELL { lines[i] = "ExecStart=${exec_word(binary)}${rest[end..]}" }
+        }
+        return if seen { settled(body, lines) } else { .Strange("no ExecStart= line to rewrite") }
+    }
+    let inside = false
+    for i in 0..lines.len() {
+        let t = lines[i].trim()
+        if t == "<key>ProgramArguments</key>" { inside = true; continue }
+        if inside && t == "</array>" { break }
+        if !inside || !t.starts_with("<string>") || !t.ends_with("</string>") { continue }
+        let old = t[8..t.len() - 9]
+        if old != xml(binary) && old != SHELL { lines[i] = "${indent(lines[i])}<string>${xml(binary)}</string>" }
+        return settled(body, lines)
+    }
+    .Strange("its ProgramArguments has no first <string> to rewrite")
+}
+
+/// Where the first word of a command of systemd ends. It may stand in quotes.
+priv fn first_word(text: str) -> Option<u64> {
+    let i = text.len() - text.trim_start().len()
+    if i >= text.len() { return .None }
+    if text.byte(i) != '"' {
+        while i < text.len() && text.byte(i) != ' ' && text.byte(i) != '\t' { i += 1 }
+        return .Some(i)
+    }
+    i += 1
+    while i < text.len() {
+        if text.byte(i) == '\\' { i += 2; continue }
+        if text.byte(i) == '"' { return .Some(i + 1) }
+        i += 1
+    }
+    .None
+}
+
+pub fn indent(line: str) -> str { line[..line.len() - line.trim_start().len()].clone() }
+
+/// A plist with these addresses for its listeners. launchd keeps the words of a loaded job, so nothing else changes.
+pub fn with_listeners(body: str, p: Plan) -> str {
+    let lines: Vec<str> = body.split("\n")
+    for (key, said) in [("PHUX_WS_ADDR", p.listen.clone()), ("PHUX_QUIC_ADDR", p.quic.clone())] {
+        let .Some(addr) = said else { continue }
+        let value = "<string>${xml(addr)}</string>"
+        let at = line_of(lines, "<key>${key}</key>")
+        if at is .Some(i) {
+            if i + 1 < lines.len() { lines[i + 1] = "${indent(lines[i + 1])}${value}" }
+            continue
+        }
+        let .Some(env) = line_of(lines, "<key>EnvironmentVariables</key>") else { continue }
+        if env + 1 >= lines.len() || lines[env + 1].trim() != "<dict>" { continue }
+        let deep = "${indent(lines[env + 1])}  "
+        lines = put(lines, env + 2, ["${deep}<key>${key}</key>", "${deep}${value}"])
+    }
+    std.text.join(lines, "\n")
+}
+
+priv fn line_of(lines: Vec<str>, text: str) -> Option<u64> {
+    for i in 0..lines.len() { if lines[i].trim() == text { return .Some(i) } }
+    .None
+}

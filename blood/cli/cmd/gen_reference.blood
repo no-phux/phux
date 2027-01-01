@@ -1,0 +1,25 @@
+/// `phux gen-reference-docs`.
+namespace phux.gen_reference
+
+/// Write the generated reference pages
+///
+/// The schemas for editors go to `spec/` beside that folder.
+@derive(phux.Verb)
+@phux.Verb(name: "gen-reference-docs", heading: "Scripting", hidden: true, alone: true)
+pub struct GenReference {
+    /// The folder to write to.
+    @phux.Verb(flag: "--out", value: "DIR", default: "docs/reference")
+    pub out: str,
+}
+
+pub fn run(c: GenReference, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    for (name, text) in phux.reference.files() {
+        let path = std.path.normalize("${c.out}/${name}")
+        if (std.sys.Fs.read_text(path) ?? "") == text { out.line("unchanged ${path}"); continue }
+        let dir = std.path.parent(path) ?? "."
+        std.sys.Fs.make_dir_all(dir) ?? { fail phux.refused("cli_error", "cannot create ${dir}", "", 1) }
+        std.sys.Fs.write_atomic(path, std.bytes.of_str(text)) ?? { fail phux.refused("cli_error", "cannot write ${path}", "", 1) }
+        out.line("wrote ${path}")
+    }
+    0
+}

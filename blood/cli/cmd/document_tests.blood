@@ -1,0 +1,13 @@
+namespace phux.document
+
+test "a document can not drive the terminal of who reads it" {
+    assert safe("a\u{1b}[31mb\r\nc\rd\t\u{7f}\u{9b}x") == "a␛[31mb\nc␍d\t␡\u{fffd}x\n"
+    assert safe("a\r") == "a␍\n"
+    assert safe("a\n") == "a\n"
+    assert safe("") == ""
+}
+
+test "which types are text" {
+    for t in ["text/markdown", "Text/CSV; charset=utf-8", "application/json", "image/svg+xml"] { assert is_textual(t) }
+    for t in ["image/png", "application/pdf", ""] { assert !is_textual(t) }
+}

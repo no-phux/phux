@@ -1,0 +1,157 @@
+/// `phux restore`.
+namespace phux.restore
+
+/// Relaunch every pane a server restart ended
+///
+/// Starts each pane whose process ended because the server stopped, and each pane imported but never started, in its
+/// session and directory, through a current trusted host template. A saved raw command no template admits is refused;
+/// its line names `phux relaunch ^KEY --approve-raw`. Prints one summary line plus one line per refused pane.
+@derive(phux.Verb)
+@phux.Verb(name: "restore", heading: "Sessions", order: 17,
+    examples: "phux restore\nphux restore --dry-run work",
+    after: "See also: `phux relaunch` starts one stopped pane.")
+pub struct Restore {
+    /// Only this session's panes.
+    @phux.Verb(names: true)
+    pub session: Option<str>,
+    /// Print one line per pane, not a summary.
+    @phux.Verb(flag: "-v, --verbose")
+    pub verbose: bool,
+    /// Print what each pane would run, including an escaped OSC 7577 command, and change nothing.
+    @phux.Verb(flag: "--dry-run")
+    pub dry_run: bool,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Restored>,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Restored {
+    pub schema_version: u32 = 1,
+    @std.Json(omit_empty: true)
+    pub dry_run: Option<bool> = .None,
+    pub restored: Vec<Row>,
+}
+
+/// One pane. With `--dry-run` it has only what starting it would do.
+@derive(std.Json, std.JsonSchema)
+pub struct Row {
+    pub key: str,
+    @std.Json(omit_empty: true)
+    pub action: Option<str> = .None,
+    /// `relaunched` or `refused`.
+    @std.Json(omit_empty: true)
+    pub result: Option<str> = .None,
+    @std.Json(omit_empty: true)
+    pub terminal_id: Option<str> = .None,
+    @std.Json(omit_empty: true)
+    pub code: Option<str> = .None,
+    @std.Json(omit_empty: true)
+    pub message: Option<str> = .None,
+    /// What a person runs to read and approve it. Every refused one has this, if only as `null`.
+    @std.Json(omit_empty: true)
+    pub review: Option<Option<str>> = .None,
+}
+
+/// What starting a pane would do.
+priv struct Would { key: str, action: str }
+
+priv const NOTHING: str = "Nothing to restore: no pane was ended by a server restart."
+priv const REFUSED: str = "refused: "
+
+/// A block, and why it was not started if it was not.
+priv struct Tried { at: str, key: str, no: Option<phux.Refusal> }
+
+pub fn run(c: Restore, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    if c.session is .Some(typed) { phux.far.stays(mut out, typed, phux.far.OF_HERE)? }
+    let l = phux.link.here(mut out, false)?
+    let views: Vec<wire.SessionView> = []
+    if c.session is .Some(name) { views.push(l.session(l.known_session(name)?.session.key)?) } else { views = l.sessions()? }
+    let waiting: Vec<(wire.SessionView, wire.BlockView)> = []
+    for s in views { for b in phux.link.by_key(s) { if waits(b) { waiting.push((s.clone(), b.clone())) } } }
+    let keys = [b.block.key.text() for (_, b) in waiting]
+    if c.dry_run {
+        let would: Vec<Would> = []
+        for (_, b) in waiting { would.push(Would { key: phux.link.short_key(b.block.key.text(), keys), action: action(l.review(b)?) }) }
+        return tell(would, mut out)
+    }
+    let tried: Vec<Tried> = []
+    for (s, b) in waiting { tried.push(Tried { at: l.address(b.block.alias).text(), key: phux.link.short_key(b.block.key.text(), keys), no: start(mut l, s, b)? }) }
+    if out.json { out.answer(Restored { restored: [row(t) for t in tried] }) } else { print(c, tried, mut out) }
+    if tried.any({ t => t.no is .Some(_) }) { 2 } else { 0 }
+}
+
+/// Whether it never ran, or ended with a server.
+priv fn waits(b: wire.BlockView) -> bool {
+    let .Some(run) = b.block.run else { return true }
+    b.block.facts.can_run_again && run.outcome is .Some(.Known(.Unobserved))
+}
+
+/// What starting it would do, on one line.
+priv fn action(said: Result<phux.link.Reviewed, phux.Refusal>) -> str {
+    match said {
+        .Err(no) => "${REFUSED}${no.message}",
+        .Ok(read) => {
+            if read.argv.is_empty() { return "shell" }
+            let command = phux.command_line(read.argv)
+            if read.needs_owner { "${REFUSED}only a person has this run again: ${command}" } else { "run: ${command}" }
+        },
+    }
+}
+
+/// Starts a block again. The server that has just started may have done so.
+priv fn start(mut l: phux.link.Link, s: wire.SessionView, b: wire.BlockView) -> Option<phux.Refusal> needs { phux.Io } fails { phux.Refusal } {
+    let no = try_start(mut l, b)? ?? { return .None }
+    let now = phux.link.view_of(l.session(s.session.key)?, b.block.key) ?? { return .Some(no) }
+    if phux.link.may_run(now) { .None } else { .Some(no) }
+}
+
+/// The same, unless it is for a person to say so.
+priv fn try_start(mut l: phux.link.Link, b: wire.BlockView) -> Option<phux.Refusal> needs { phux.Io } fails { phux.Refusal } {
+    let read = match l.review(b)? { .Ok(read) => read, .Err(no) => return .Some(no) }
+    if read.needs_owner {
+        return .Some(phux.refused("confirmation_required", "only a person has ${l.address(b.block.alias).text()} run again: press Enter in it", "", 2))
+    }
+    match try l.change(.RunAgain(wire.OpRunAgain { block: b.block.key, expected: b.block.revision, options_digest: .Some(read.digest()?) }), []) {
+        .Ok(_) => .None,
+        .Err(no) => if no.code == "server_disconnected" { fail no } else { .Some(no) },
+    }
+}
+
+/// So many of these.
+priv fn panes(done: u64, all: u64) -> str {
+    let word = if all == 1 { "pane" } else { "panes" }
+    if done == all { "${all} ${word}" } else { "${done} of ${all} ${word}" }
+}
+
+priv fn tell(would: Vec<Would>, mut out: phux.Out) -> u8 needs { phux.Io } {
+    if out.json { out.answer(Restored { dry_run: .Some(true), restored: [Row { key: w.key.clone(), action: .Some(w.action.clone()) } for w in would] }); return 0 }
+    if would.is_empty() { out.line(NOTHING); return 0 }
+    let done = [w.key.clone() for w in would if !w.action.starts_with(REFUSED)].len()
+    out.line("would relaunch ${panes(done, would.len())}")
+    for w in would { out.line("  ${w.key}  ${w.action}") }
+    0
+}
+
+priv fn review(t: Tried, no: phux.Refusal) -> Option<str> { if no.code == "confirmation_required" { .Some(phux.link.how_to_agree(t.key)) } else { .None } }
+
+priv fn row(t: Tried) -> Row {
+    match t.no {
+        .None => Row { key: t.key.clone(), result: .Some("relaunched"), terminal_id: .Some(t.at.clone()) },
+        .Some(no) => Row { key: t.key.clone(), result: .Some("refused"), code: .Some(no.code.clone()), message: .Some(no.message.clone()), review: .Some(review(t, no)) },
+    }
+}
+
+priv fn print(c: Restore, tried: Vec<Tried>, mut out: phux.Out) needs { phux.Io } {
+    if tried.is_empty() { out.line(NOTHING); return }
+    let started = [t.key.clone() for t in tried if t.no is .None].len()
+    out.line("relaunched ${panes(started, tried.len())}${if c.session is .Some(name) { " in ${name}" } else { "" }}")
+    for t in tried {
+        match t.no {
+            .None => if c.verbose { out.line("  ${t.key}  relaunched as ${t.at}") },
+            .Some(no) => {
+                out.line("  ${t.key}  ${REFUSED}${no.message}")
+                if review(t, no) is .Some(how) { out.line("  ${t.key}  read what it runs and agree: ${how}") }
+            },
+        }
+    }
+}

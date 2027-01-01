@@ -1,0 +1,39 @@
+/// Where a recording goes, and as what.
+namespace phux.rec
+
+/// A picture is made from a recording that lies in the folder for such things until the picture is there.
+pub struct Plan { pub path: str, pub format: phux.RecFormat, pub cast: str }
+
+pub fn plan(path: str, asked: Option<phux.RecFormat>) -> Plan needs { phux.Io } fails { phux.Refusal } {
+    let (format, name) = match asked { .Some(f) => (f, path.clone()), .None => by_name(path)? }
+    let dir = if name.contains("/") { place.folder(name) } else { "" }
+    if !dir.is_empty() && !is_dir(dir) { fail plainly("rec: cannot write ${name}: ${dir} is not a directory") }
+    let cast = if format is .Cast { name.clone() } else { "${phux.cast.temp_dir()}/phux-rec-${std.os.current_pid()}.cast" }
+    Plan { path: name, format, cast }
+}
+
+priv fn is_dir(path: str) -> bool needs { std.sys.Fs } { match try place.at_end(path) { .Ok(s) => s.kind is .Dir, .Err(_) => false } }
+
+/// What its ending says.
+pub fn by_name(path: str) -> (phux.RecFormat, str) fails { phux.Refusal } {
+    let leaf = place.leaf(path)
+    // `.cast` is a hidden file without an ending.
+    let dot = leaf.rfind(".") ?? 0
+    if dot == 0 {
+        // `phux rec -o ls` is more likely a command that the option took.
+        if command_named(path) is .Some(name) { fail plainly("--rec wants an output path, not a subcommand; try `phux --rec demo.gif` or `phux ${name} --rec demo.gif`") }
+        return (.Gif, "${path}.gif")
+    }
+    let end = leaf[dot + 1..]
+    match end.lower() {
+        "cast" => (.Cast, path.clone()),
+        "gif" => (.Gif, path.clone()),
+        "png" | "apng" => (.Apng, path.clone()),
+        other => fail plainly("rec: unknown output extension ${phux.quoted(other)}; use .cast, .gif, .png, or .apng, or pass --format"),
+    }
+}
+
+priv fn command_named(path: str) -> Option<str> {
+    let all = phux.commands()
+    if all.child(path) is .Some(i) { .Some(all.under[i].name()) } else { .None }
+}

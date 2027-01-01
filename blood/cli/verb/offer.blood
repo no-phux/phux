@@ -1,0 +1,99 @@
+/// What a shell offers on Tab, from the same declaration that the line is read with.
+namespace phux.offer
+
+@derive(Eq, Show, Copy)
+pub enum Kind { Value, Command, Flag }
+
+@derive(Show)
+pub struct Candidate { pub value: str, pub about: str = "", pub kind: Kind = .Value }
+
+/// Files that the shell itself looks for.
+@derive(Eq, Show, Copy)
+pub enum Files { None, Any, Folders, Programs, Commands }
+
+pub struct Answer { pub candidates: Vec<Candidate>, pub files: Files }
+
+/// What fits at the cursor.
+///
+/// `live` is the word of a `complete:`, for names that only a server or the configuration knows.
+pub struct Wanted { pub answer: Answer, pub live: str, pub prefix: str, pub before: str }
+
+pub fn wanted(root: phux.Node, typed: Typed) -> Wanted {
+    let words: Vec<str> = [w.clone() for w in typed.words.slice(if typed.words.is_empty() { 0 } else { 1 }, typed.words.len())]
+    let w = Wanted { answer: Answer { candidates: [], files: .None }, live: "", prefix: typed.last.clone(), before: "" }
+    let asks_help = phux.help.place(words)
+    if asks_help is .Some(i) { words = phux.without(words, i) }
+    let r = phux.reached(root, words)
+    let here = root.at(r.path)
+    if asks_help is .Some(_) { w.answer.candidates = commands(here, typed.last); return w }
+    if r.waits is .Some(t) { w.take(t, t.metavar()); return w }
+    if r.may_be_option && typed.last.starts_with("-") {
+        let eq = typed.last.find("=") ?? 0
+        if eq > 0 {
+            for t in root.options(r.path) {
+                if !t.has_value() || t.long.is_empty() || typed.last[..eq] != "--${t.long}" { continue }
+                w.prefix = typed.last[eq + 1..].clone()
+                w.before = typed.last[..eq + 1].clone()
+                w.take(t, t.metavar())
+                return w
+            }
+        }
+        w.answer.candidates = options(root, r.path, typed.last)
+        return w
+    }
+    if r.next is .Some(t) {
+        if t.said.dashed && !r.dashes {
+            if typed.last.is_empty() { w.answer.candidates.push(Candidate { value: "--" }) }
+            return w
+        }
+        w.take(t, t.name)
+    }
+    if r.is_first { w.answer.candidates.append_cloned(commands(here, typed.last)) }
+    if w.answer.candidates.is_empty() && r.next is .None { w.answer.files = .Any }
+    w
+}
+
+/// Adds what is known now, if this place wants it.
+pub fn Wanted.with(mut w: Wanted, found: Vec<Candidate>) -> Answer {
+    for c in found { if c.value.starts_with(w.prefix) { w.answer.candidates.push(Candidate { value: "${w.before}${c.value}", about: c.about.clone(), kind: c.kind }) } }
+    if !w.live.is_empty() && !w.answer.candidates.is_empty() && !is_named(w.answer.files) { w.answer.files = .None }
+    w.answer.candidates.sort_by_key({ c => c.value.clone() })
+    let out: Vec<Candidate> = []
+    for c in w.answer.candidates { if out.is_empty() || out[out.len() - 1].value != c.value { out.push(c.clone()) } }
+    Answer { candidates: out, files: w.answer.files }
+}
+
+priv fn is_named(f: Files) -> bool { f is .Folders || f is .Programs || f is .Commands }
+
+priv fn Wanted.take(mut w: Wanted, t: phux.Take, called: str) {
+    w.live = t.said.complete.clone()
+    for c in t.choices { if c.starts_with(w.prefix) { w.answer.candidates.push(Candidate { value: "${w.before}${c}" }) } }
+    w.answer.files = match called.lower() {
+        "file" | "path" | "config_file" => .Any,
+        "dir" | "directory" => .Folders,
+        "executable" => .Programs,
+        "command" => .Commands,
+        _ => if t.choices.is_empty() { .Any } else { .None },
+    }
+}
+
+priv fn commands(here: phux.Node, start: str) -> Vec<Candidate> {
+    let out: Vec<Candidate> = []
+    for n in here.under {
+        if n.spec.said.hidden { continue }
+        for name in n.names() { if name.starts_with(start) { out.push(Candidate { value: name.clone(), about: n.spec.about.clone(), kind: .Command }) } }
+    }
+    out
+}
+
+priv fn options(root: phux.Node, path: Vec<u64>, start: str) -> Vec<Candidate> {
+    let out: Vec<Candidate> = []
+    let all: Vec<(str, str, str)> = [(t.short.clone(), t.long.clone(), t.about.clone()) for t in root.options(path) if !t.said.hidden]
+    all.push(("h", "help", "Print help"))
+    if path.is_empty() { all.push(("V", "version", "Print version")) }
+    for (short, long, about) in all {
+        if !short.is_empty() && (start == "-" || start == "-${short}") { out.push(Candidate { value: "-${short}", about: about.clone(), kind: .Flag }) }
+        if !long.is_empty() && "--${long}".starts_with(start) { out.push(Candidate { value: "--${long}", about: about.clone(), kind: .Flag }) }
+    }
+    out
+}

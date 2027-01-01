@@ -1,0 +1,279 @@
+/// Runs the terminal client, which is this same program under another word. It is a child and not in this one's place, so
+/// that whatever it ends with, somebody is there who gives the person a usable terminal.
+/// crates/phux/src/commands/attach/blood.rs is the reference.
+namespace phux.tui
+
+/// The word that makes this program the client.
+pub const CLIENT: str = "terminal-client"
+/// Names the program of another client, to try one.
+priv const OTHER: str = "PHUX_BLOOD_TUI"
+
+@derive(Copy, Eq, Show)
+pub enum Role { Usual, Viewer, Take }
+
+/// A server on another computer, as the client is told of it.
+@derive(Eq, Show)
+pub struct Far {
+    /// Empty for the server here. A port that was typed is part of it.
+    pub name: str = "",
+    pub transport: str = "",
+    /// The keys of this computer's ssh agent are for there too.
+    pub agent: bool = false,
+}
+
+/// The block with this number, or one of the session's tabs, from 0.
+@derive(Copy, Eq, Show)
+pub enum Start { Block(u32), Tab(u64) }
+
+/// What the client is to show, and how.
+pub struct What {
+    pub socket: str = "",
+    pub far: Far = Far {},
+    /// How it is reached, if not by its name.
+    pub to: Option<phux.there.Route> = .None,
+    /// Without one it is the session that was shown last.
+    pub session: Option<str> = .None,
+    /// What in it gets the keyboard.
+    pub start: Option<Start> = .None,
+    pub role: Role = .Usual,
+    pub locked: bool = false,
+    /// Said on the screen once. The first line is its title.
+    pub card: Option<str> = .None,
+    /// Where what the person sees is recorded.
+    pub rec: Option<phux.rec.Plan> = .None,
+    /// The client before this one crashed.
+    pub again: bool = false,
+}
+
+/// How an attach ended.
+priv enum End {
+    Left,
+    /// With this code, and everything is said.
+    Said(u8),
+    /// The server did not come back.
+    Gone,
+    /// The other computer lets nobody in any more with this key.
+    Refused(str),
+    Elsewhere { computer: str, session: str },
+    /// The client did not work, or a signal that nobody catches ended it.
+    Failed(str),
+    /// While it showed this session.
+    Crashed { why: str, session: Option<str> },
+}
+
+/// One that failed sooner than this never showed the session.
+priv const EARLY: u64 = 2 * phux.SECOND
+/// One that crashes again sooner than this after it was started anew would go on doing so.
+priv const STEADY: u64 = 30 * phux.SECOND
+
+/// What a client that died may have left on: the update that waits, paste, focus, colour and mouse reports, the Kitty
+/// keyboard, styles, the cursor's colour and hiding, the margins and the other screen. The cursor is kept just before the
+/// last two, which would otherwise move it for a client that never left the first screen.
+priv const RESET: str = "\x1b[?2026l\x1b[?2004l\x1b[?1004l\x1b[?2031l\x1b[?1003l\x1b[?1002l\x1b[?1000l\x1b[?1006l\x1b[<u\x1b[0m\x1b]112\x07\x1b[?25h\x1b7\x1b[?69l\x1b[r\x1b[?1049l"
+
+/// Shows the session until the person leaves. A client that crashed is started once more in the session that it showed,
+/// for everything else is on the server.
+pub fn shown(what: What, mut out: phux.Out) -> u8 needs { phux.Shows } fails { phux.Refusal } {
+    let s = what.clone()
+    let rec = match s.rec {
+        .Some(p) => try { phux.cast.live(p.cast)? } catch { why => fail phux.refused("cli_error", phux.line.in_words(why), "--rec names a file that can be written") },
+        .None => phux.cast.no_live(),
+    }
+    let door = if s.far.name.is_empty() { phux.door.none() } else { phux.door.open(s.to ?? phux.there.to_name(s.far.name))? }
+    if !s.far.name.is_empty() { s.socket = door.socket.clone() }
+    let end = ended(mut s, mut door, mut rec, mut out)
+    door.close()
+    let cut = rec.close()
+    if !cut.is_empty() { out.say(.Warn, "the recording is not complete: ${cut}") }
+    if s.rec is .Some(p) { p.finish(mut out) }
+    match end {
+        .Left => 0,
+        .Said(code) => code,
+        .Gone => { if s.far.name.is_empty() { lost(s.socket, mut out) } else { lost_there(s.far.name, mut out) }; 1 },
+        .Refused(why) => { turned_away(s.far.name, why, mut out); 1 },
+        .Elsewhere { computer, session } => go_to(computer, session, mut out),
+        .Failed(why) | .Crashed { why, .. } => failed(why, mut out),
+    }
+}
+
+priv fn ended(mut s: What, mut door: phux.door.Door, mut rec: phux.cast.Live, mut out: phux.Out) -> End needs { phux.Shows } {
+    let again_at: Option<u64> = .None
+    loop {
+        match once(s, mut door, mut rec) {
+            .Crashed { why, session } => {
+                if s.rec is .Some(_) { return .Failed(why) }
+                let now = std.sys.Clock.now()
+                if again_at is .Some(at) && now - at <= STEADY { return .Failed(why) }
+                out.say(.Warn, "the terminal UI failed and starts again: ${why}")
+                if session is .Some(name) { s.session = .Some(name.clone()) }
+                s.start = .None
+                s.card = .None
+                s.again = true
+                again_at = .Some(now)
+            },
+            end => return end,
+        }
+    }
+}
+
+priv fn failed(why: str, mut out: phux.Out) -> u8 needs { phux.Io } {
+    out.say(.Error, "the terminal UI failed: ${why}")
+    out.hint(if other() is .Some(_) { "the session is still on the server; unset ${OTHER} to attach with the one of this phux" } else { "the session is still on the server; attach again" })
+    1
+}
+
+/// A socket that is gone is a clean end, and one that nobody accepts at is a crash.
+priv fn lost(socket: str, mut out: phux.Out) needs { phux.Io } {
+    if std.sys.Fs.exists(socket) ?? false {
+        out.say(.Error, "the server did not come back within 10s — it may have crashed")
+        out.hint("server log: ${place.log()}")
+    } else {
+        out.say(.Error, "the server shut down (its socket is gone) and is not restarting")
+        out.hint("start a new one with `phux` (attaches, auto-starting a server) or `phux server --ensure`")
+    }
+    out.hint("run `phux doctor` for a health check")
+}
+
+priv fn lost_there(name: str, mut out: phux.Out) needs { phux.Io } {
+    out.say(.Error, "the server on ${name} did not come back within 60s")
+    out.hint("`phux host ls` says how each computer is; what ran there goes on if that computer does")
+}
+
+priv fn turned_away(name: str, why: str, mut out: phux.Out) needs { phux.Io } {
+    out.say(.Error, "the server on ${name} refused the reconnect: ${why}")
+    out.hint("its key for this computer is no longer accepted; add it again with `phux host add ${phux.shell_word(name)}`, and attach again")
+}
+
+/// What attaches there. A session is no option, whatever its name begins with.
+pub fn words_to(at: Vec<str>, session: str) -> Vec<str> {
+    let words: Vec<str> = ["phux", "attach"]
+    words.append_cloned(at)
+    if !session.is_empty() { words.append_cloned(["--", session.clone()]) }
+    words
+}
+
+/// Becomes the attach to where the person went from the client. `local` is this computer.
+priv fn go_to(computer: str, session: str, mut out: phux.Out) -> u8 needs { phux.Io } {
+    let words = words_to(if computer == "local" { ["--socket", place.socket()] } else { ["--remote", computer.clone()] }, session)
+    let own = program()
+    let gone = provide { std.sys.ProcSys } { try std.sys.exec_replace(own, words, std.sys.Env.snapshot()) }
+    out.say(.Error, "could not go to ${session} on ${computer}: ${match gone { .Err(e) => "${e}", .Ok(_) => "" }}")
+    1
+}
+
+priv fn other() -> Option<str> needs { std.sys.Env } { std.sys.Env.var_non_empty(OTHER) }
+
+/// This very program, also after an update has put another in its place.
+pub fn program() -> str needs { std.sys.Process } {
+    let own = std.sys.Process.self_path() ?? "phux"
+    if own.ends_with(" (deleted)") { "/proc/self/exe" } else { own }
+}
+
+/// Runs one client to its end, and reads from what it left how that was.
+priv fn once(s: What, mut door: phux.door.Door, mut rec: phux.cast.Live) -> End needs { phux.Shows } {
+    let handed = "${place.state_dir()}/switch-${std.sys.Process.pid()}-${phux.link.chance()}"
+    let begun = std.sys.Clock.now()
+    let ran = match try drive(s.command(handed), mut door, mut rec) { .Ok(r) => r, .Err(why) => return .Failed("could not run ${other() ?? program()}: ${phux.line.in_words(why)}") }
+    let (to, session) = (left(handed), left("${handed}.at"))
+    if to is .Some(where) {
+        let at = where.find("\n") ?? where.len()
+        return .Elsewhere { computer: where[..at].clone(), session: where[std.num.min(at + 1, where.len())..].clone() }
+    }
+    judged(ran, std.sys.Clock.now() - begun < EARLY, session)
+}
+
+/// What a file says that the client wrote for this. Then it is gone.
+priv fn left(path: str) -> Option<str> needs { std.sys.Fs } {
+    let all = std.sys.Fs.read(path) ?? { return .None }
+    std.sys.Fs.remove(path) ?? {}
+    .Some(std.text.from_utf8_lossy(all))
+}
+
+/// The status of a client whose server did not come back: that is said here.
+priv const SERVER_GONE: u8 = 69
+/// Nothing was open. The client has said so.
+priv const NOTHING_OPEN: u8 = 66
+/// The other computer lets nobody in with this key. The client has said why.
+priv const TURNED_AWAY: u8 = 77
+/// A trap.
+priv const TRAP: u8 = 101
+
+priv fn judged(ran: Ran, is_early: bool, session: Option<str>) -> End needs { phux.Io } {
+    let is_crash = match ran.exit { .Code { code } => code == TRAP, .Signal { number } => number != 1 && number != 2 && number != 15, .Unknown => false }
+    if !is_crash && !(ran.exit is .Code { code } && (code == SERVER_GONE || code == TURNED_AWAY)) { std.sys.Stdio.write_err_bytes(ran.said) ?? {} }
+    match ran.exit {
+        .Code { code: 0 } => return .Left,
+        .Code { code: SERVER_GONE } => return .Gone,
+        .Code { code: TURNED_AWAY } => { let said = std.text.from_utf8_lossy(ran.said).trim().clone(); return .Refused(said.strip_prefix("bphux: ") ?? said) },
+        .Code { code: NOTHING_OPEN } => return .Said(1),
+        // One of the signals that ask, as a shell calls it.
+        .Code { code } if code == 129 || code == 130 || code == 143 => return .Said(code),
+        _ => {},
+    }
+    let ended = ending(ran.exit)
+    if !is_crash { return .Failed("${other() ?? program()} ${ended}") }
+    let why = "it ${ended}${phux.crash.first_line(ran.said)}; ${phux.crash.kept(ended, ran.said)}"
+    if is_early || ran.exit == (std.sys.Exit.Signal { number: 9 }) { .Failed(why) } else { .Crashed { why, session: session.clone() } }
+}
+
+priv fn ending(exit: std.sys.Exit) -> str {
+    match exit { .Code { code } => "exited with status ${code}", .Signal { number } => "was stopped by signal ${number}", .Unknown => "ended" }
+}
+
+/// What starts the client. In `handed` it leaves where the person wants to go, and beside it the session it shows.
+priv fn What.command(s: What, handed: str) -> std.sys.Command needs { phux.Io } {
+    let words: Vec<str> = if other() is .Some(path) { [path.clone()] } else { [program(), CLIENT] }
+    words.append_cloned(["attach", s.socket.clone()])
+    if s.session is .Some(name) { words.append_cloned(["--name", name.clone()]) }
+    match s.start {
+        .Some(.Block(n)) => words.append_cloned(["--pane", "@${n}"]),
+        .Some(.Tab(n)) => words.append_cloned(["--tab", "${n}"]),
+        .None => {},
+    }
+    // To take the keyboard is one deliberate act.
+    if s.role is .Viewer { words.push("--viewer") } else if s.role is .Take && !s.again { words.push("--take") }
+    if s.locked { words.push("--lock-size") }
+    if s.rec is .Some(_) { words.push("--recorded") }
+    if s.again { words.push("--again") }
+    if !s.far.name.is_empty() {
+        words.append_cloned(["--host", s.far.name.clone(), "--transport", s.far.transport.clone(), "--says"])
+        if s.far.agent { words.push("--agent") }
+    } else if is_near(s.socket) { words.push("--near") }
+    if s.card is .Some(text) { words.append_cloned(["--card", text.clone()]) }
+    for name in s.others() { words.append_cloned(["--linked", name.clone()]) }
+    words.append_cloned(["--handoff", handed.clone()])
+    let cmd = std.sys.argv_command(words)
+    cmd.env = .Some(surroundings(s))
+    cmd
+}
+
+/// Where the person can go from there: to the computers that the server here has linked, and back to this one.
+priv fn What.others(s: What) -> Vec<str> needs { phux.Io } {
+    let c = phux.cfg.in_use() ?? { return [] }
+    let all = phux.far.linked(c)
+    if s.far.name.is_empty() || all.is_empty() { return all }
+    let out = [n.clone() for n in all if n != s.far.name]
+    out.push("local")
+    out
+}
+
+/// What the client has phux do is done by this program, and with the files of this one.
+priv fn surroundings(s: What) -> Vec<str> needs { phux.Io } {
+    let own: Vec<(str, str)> = [("PHUX_PROFILE", place.profile()), ("PHUX_BIN", phux.place.program() ?? "phux")]
+    // From how many bytes on glibc maps memory by itself. The client holds two pages of 256 KiB for each terminal, mostly
+    // untouched, and mapped ones take only what is used. glibc raises its own limit with use, unless it is told one.
+    if std.sys.Env.var("MALLOC_MMAP_THRESHOLD_") is .None { own.push(("MALLOC_MMAP_THRESHOLD_", "131072")) }
+    let all = ["${k}=${v}" for (k, v) in std.sys.Env.vars() if k != "PHUX_PROFILE" && k != "PHUX_BIN" && k != "PHUX_WAY" && !k.starts_with("PHUX_WORKLOAD_")]
+    // So phux knows that this socket leads to another computer.
+    if !s.far.name.is_empty() { own.push(("PHUX_WAY", s.socket.clone())) }
+    for (k, v) in own { all.push("${k}=${v}") }
+    all
+}
+
+/// Whether the server is on this computer: a phux answers there. A socket that ssh forwards leads to another one.
+priv fn is_near(socket: str) -> bool needs { phux.Io } {
+    if phux.link.is_way(socket) { return false }
+    let .Some(pid) = phux.upgrade.server_pid(socket) else { return false }
+    let .Some(program) = phux.upgrade.program_of(pid) else { return false }
+    place.leaf(program).starts_with("phux")
+}

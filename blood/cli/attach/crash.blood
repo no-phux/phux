@@ -1,0 +1,45 @@
+/// The record of a client that crashed: what it said as it ended, for `phux report` and who looks into it.
+namespace phux.crash
+
+/// `phux report` knows a record by it.
+priv const START: str = "blood client ended at "
+/// The most that is kept of them all. The oldest goes first.
+priv const MOST: u64 = 262144
+
+/// Writes it down, and answers where that is.
+pub fn kept(ended: str, said: [u8]) -> str needs { phux.Io } {
+    let path = "${place.state_dir()}/client-crash.log"
+    match try add(path, ended, said) { .Ok(_) => "the record is in ${path}", .Err(e) => "no record could be kept: ${phux.line.in_words(e)}" }
+}
+
+priv fn add(path: str, ended: str, said: [u8]) needs { phux.Io } fails { std.sys.IoError } {
+    phux.place.private_folder(place.folder(path))?
+    let now = std.sys.Clock.wall().ns
+    let millis = "${1000 + (now % 1000000000) / 1000000}"
+    let all = std.bytes.Bytes.new()
+    all.push_bytes(std.sys.Fs.read(path) ?? [])
+    all.push_str("${START}${now / 1000000000}.${millis[1..]}Z: ${ended} (phux ${phux.update.own_label()})\n")
+    all.push_str("${std.text.from_utf8_lossy(said).trim_end()}\n")
+    newest(mut all)
+    // Another client may be read or crash at the same time.
+    let new = "${place.folder(path)}/.client-crash.${std.sys.Process.pid()}"
+    let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(new), .Truncate, 0o600)?
+    let done = try std.sys.Fs.write_all(fd, all.view_of())
+    std.sys.Fs.close_quiet(move fd)
+    done?
+    std.sys.Fs.rename(new, path)?
+}
+
+/// Cuts whole lines from the start.
+pub fn newest(mut all: std.bytes.Bytes) {
+    if all.len() <= MOST { return }
+    let over = all.len() - MOST
+    let line: Option<u64> = all.view_of()[over..].find_index({ b => b == '\n' })
+    all.consume(if line is .Some(at) { over + at + 1 } else { over })
+}
+
+/// What kind of crash it was, behind a colon, if it said so.
+pub fn first_line(said: [u8]) -> str {
+    for line in std.text.from_utf8_lossy(said).split("\n") { if line.starts_with("blood ") { return ": ${line.trim_end()}" } }
+    ""
+}

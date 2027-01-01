@@ -1,0 +1,169 @@
+/// Every server of this person that runs from one installation. One of 1.x and one of 2.0 may run side by side, and each
+/// profile has its own.
+namespace phux.upgrade
+
+@derive(Copy, Eq, Show)
+pub enum Which {
+    /// None. Those that run another phux than this one are only told of.
+    Look,
+    /// Those that run another phux than this one.
+    Behind,
+    /// All, since what is installed is not this phux.
+    Every,
+}
+
+/// Whoever asks, and for which installation.
+pub struct Asking {
+    /// The `--socket` that was given, or nothing.
+    pub named: str = "",
+    /// Where the installed programs are, if that is known.
+    pub bin: str = "",
+    /// Say nothing on stderr.
+    pub quiet: bool = false,
+}
+
+/// Where the programs of this installation are.
+pub fn own_bin() -> str needs { phux.Io } {
+    match try phux.update.probed() { .Ok(p) => phux.update.detect(p).bin(), .Err(_) => "" }
+}
+
+/// What became of each. The first is the one that `phux` finds by itself or that was named, and is left out when it is
+/// not running and another one is.
+pub fn Asking.go(a: Asking, which: Which) -> Vec<Served> needs { phux.Io } {
+    let first = if a.named.is_empty() { place.socket() } else { a.named.clone() }
+    let sockets: Vec<str> = [first.clone()]
+    for s in kept_sockets() { if !place.same(s, first) { sockets.push(s.clone()) } }
+    let all: Vec<Served> = []
+    for socket in sockets {
+        let is_usual = a.named.is_empty() && socket == first
+        all.push(Served { went: a.ask(socket, is_usual, which), is_usual, socket: socket.clone() })
+    }
+    let running = [s.clone() for s in all if !(s.went is .NoServer)]
+    if which is .Every && running.is_empty() { return all.slice(0, 1) }
+    running
+}
+
+priv fn Asking.ask(a: Asking, socket: str, is_usual: bool, which: Which) -> Went needs { phux.Io } {
+    let .Some(pid) = server_pid(socket) else {
+        return if which is .Every { upgraded(socket, a.quiet) } else { .NoServer }
+    }
+    if runs_at(socket) is .Other(_) { return .LeftAlone }
+    let wanted = is_usual || !a.named.is_empty() && place.same(a.named, socket)
+    match program_of(pid) {
+        .Some(program) if !a.bin.is_empty() => if !is_from(program, a.bin, phux.update.server_root()) { return .Elsewhere(.Some(program)) },
+        // Before there were others it was asked, whatever it runs.
+        _ => if !wanted { return .Elsewhere(.None) },
+    }
+    if !(which is .Every) {
+        let version = version_of(socket)
+        if version == .Some(phux.update.own_label()) { return .Current }
+        if which is .Look { return .Behind(version ?? "a phux of unknown version") }
+    }
+    upgraded(socket, a.quiet)
+}
+
+priv fn upgraded(socket: str, quiet: bool) -> Went needs { phux.Io } {
+    let ack = try { provide { Live(socket.clone(), quiet) } { asked()? } } catch {
+        phux.line.Trouble.Unreached { kind, .. } if phux.line.is_nobody(kind) => return .NoServer,
+        why => return .Failed("attach loop io error: ${why.text()}"),
+    }
+    match ack { .Upgrading => .Upgrading, .WentBack(told) => .WentBack(told), .Refused(why) | .Unexpected(why) => .Refused(why) }
+}
+
+/// The one who listens there, if anybody does. Whoever listens in a folder of somebody else is not asked who it is, for
+/// what runs there may be started again as this person.
+pub fn server_pid(socket: str) -> Option<i32> needs { phux.Io } {
+    if place.shared(socket) is .Some(_) { return .None }
+    let fd = std.sys.Unix.connect(socket) ?? { return .None }
+    defer std.sys.close_quiet(move fd)
+    let peer = std.sys.Unix.peer(fd) ?? { return .None }
+    peer.pid()
+}
+
+@derive(Copy)
+pub enum Runs {
+    Nothing, Two,
+    /// This process, which is a 1.x server or none of phux.
+    Other(i32),
+}
+
+/// Of the two usual names each belongs to one kind. On any other socket the one who listens is asked, and whoever does
+/// not say that it is a 2.0 server is none.
+pub fn runs_at(socket: str) -> Runs needs { phux.Io } {
+    if place.leaf(phux.update.real(socket)) == place.LINE_TWO { return .Two }
+    let until = std.sys.Clock.now() + 5 * phux.SECOND
+    loop {
+        let .Some(pid) = server_pid(socket) else { return .Nothing }
+        if place.is_line_one(socket) { return .Other(pid) }
+        let now = std.sys.Clock.now()
+        if now >= until { return .Other(pid) }
+        match try phux.met.tried(socket, "", until - now) {
+            .Ok(_) | .Err(.Newer) | .Err(.Refused(_)) => return .Two,
+            .Err(why) => if !why.is_lost() { return .Other(pid) },
+        }
+        std.sys.Clock.sleep(std.time.Duration { ns: (50 * phux.MS).to_i64() })
+    }
+}
+
+/// In its own words. Nothing when it is not one of 2.0, or does not answer.
+pub fn version_of(socket: str) -> Option<str> needs { phux.Io } {
+    let l = phux.link.quick(socket, 5 * phux.SECOND) ?? { return .None }
+    .Some(l.version())
+}
+
+/// The sockets that there are in the folders of each profile.
+priv fn kept_sockets() -> Vec<str> needs { phux.Io } {
+    let own = place.runtime_dir()
+    let base = place.folder(own)
+    let profile = place.profile()
+    let leaf = place.leaf(own)
+    let stem = if profile == "default" { leaf } else { leaf.strip_suffix("-${profile}") ?? leaf }
+    let me = std.os.current_euid()
+    let all: Vec<str> = []
+    for entry in std.sys.Fs.list(base) ?? [] {
+        if entry.name != stem && !entry.name.starts_with("${stem}-") { continue }
+        let dir = "${base}/${entry.name}"
+        if !is_own_dir(dir, me) { continue }
+        for name in [place.LINE_ONE, place.LINE_TWO] { if phux.update.there("${dir}/${name}") { all.push("${dir}/${name}") } }
+    }
+    all
+}
+
+/// A folder of this person's, and no link to one.
+priv fn is_own_dir(dir: str, me: Option<u32>) -> bool needs { std.sys.Fs, std.sys.FsSys } {
+    let met: Option<std.sys.Stat> = try std.sys.Fs.lstat(dir)
+    let is_dir = met is .Some(s) && s.kind is .Dir
+    is_dir && me is .Some(uid) && owner(dir) == .Some(uid)
+}
+
+/// What a server was started as, which it starts again when it is upgraded. For one that somebody started by its name
+/// alone, the system says which that is.
+pub fn program_of(pid: i32) -> Option<str> needs { phux.Io } {
+    if phux.update.is_mac() {
+        let out = std.sys.Process.run_status(phux.update.reading(["/bin/ps", "-ww", "-o", "comm=", "-p", "${pid}"])) ?? { return .None }
+        let said = out.stdout.trim().clone()
+        return if said.starts_with("/") { .Some(said) } else { .None }
+    }
+    let line = std.text.from_utf8_lossy(std.sys.Fs.read("/proc/${pid}/cmdline") ?? [])
+    let first = line.split("\0")[0].clone()
+    if first.starts_with("/") { return .Some(first) }
+    let image = std.sys.Fs.read_link("/proc/${pid}/exe") ?? { return .None }
+    .Some(image.strip_suffix(" (deleted)") ?? image)
+}
+
+/// Whether `program` is one of those in `bin`, one that an update keeps there, or in the server that a Mac has for them.
+/// Links may lead to each. What else is below `bin` is not: that may be a home folder.
+pub fn is_from(program: str, bin: str, app: Option<str>) -> bool needs { std.sys.Fs } {
+    let (as_said, as_is) = (real(place.folder(program)), place.folder(real(program)))
+    for dir in [real(bin), real("${bin}/${phux.update.BACKUP}")] { if as_said == dir || real(as_is) == dir { return true } }
+    let .Some(root) = app else { return false }
+    phux.update.is_under(program, root) || phux.update.is_under(real(program), real(root))
+}
+
+priv fn real(path: str) -> str needs { std.sys.Fs } { phux.update.real(path) }
+
+priv fn owner(dir: str) -> Option<u32> needs { std.sys.FsSys } {
+    let st = std.sys.zero_stat()
+    let done = try std.sys.FsSys.lstat(dir, mut st)
+    if done is .Ok(_) { .Some(std.sys.stat_uid(st)) } else { .None }
+}

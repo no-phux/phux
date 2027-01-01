@@ -1,0 +1,35 @@
+namespace phux.service
+
+priv const LAUNCHD: str = "<dict>\n  <key>ProgramArguments</key>\n  <array>\n    <string>/p</string>\n    <string>server</string>\n    <string>--quic</string>\n  </array>\n</dict>\n"
+
+test "a unit gets the word and keeps all else" {
+    assert systemd_hub("[Service]\n  ExecStart=/p  server --quic 1:2\nX=server\n") == .Patched("[Service]\n  ExecStart=/p  server --hub --quic 1:2\nX=server\n")
+    let .Patched(new) = launchd_hub(LAUNCHD) else { assert false; return }
+    assert new == LAUNCHD.replace("<string>server</string>\n", "<string>server</string>\n    <string>--hub</string>\n")
+    assert launchd_hub(new) == .Current && systemd_hub("ExecStart=/p server --hub\n") == .Current
+}
+
+test "a unit that saves sessions has it in its script" {
+    assert systemd_hub("ExecStart=/bin/sh /s/w.sh\n") == .Script("/s/w.sh")
+    assert launchd_hub(LAUNCHD.replace("/p<", "/bin/sh<").replace(">server<", ">/s/w.sh<")) == .Script("/s/w.sh")
+    assert script_hub("a\n\"$$phux\" server --quic 1 &\n") == .Patched("a\n\"$$phux\" server --hub --quic 1 &\n") && script_hub("\"$$phux\" server --hub") == .Current
+}
+
+test "a unit of a shape that nobody here writes is left alone" {
+    for body in ["", "ExecStart=/p run\n", "ExecStart=/bin/sh\n"] { assert systemd_hub(body) is .Strange(_) }
+    for body in ["", LAUNCHD.replace(">server<", ">run<")] { assert launchd_hub(body) is .Strange(_) }
+    assert script_hub("phux server") is .Strange(_)
+}
+
+test "a unit that is a link stays one, and the file that it leads to has the word" {
+    provide { std.sys.Host } {
+        let root = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move root)
+        let (real, link) = ("${root.path()}/dotfiles.service", "${root.path()}/phux.service")
+        std.sys.Fs.write(real, std.bytes.of_str("ExecStart=/p server\n"))?
+        std.sys.Fs.symlink("dotfiles.service", link)?
+        rewritten(link, "ExecStart=/p server --hub\n")?
+        assert std.sys.Fs.read_link(link)? == "dotfiles.service"
+        assert std.sys.Fs.read_text(real)? == "ExecStart=/p server --hub\n"
+    }
+}

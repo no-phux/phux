@@ -1,0 +1,64 @@
+/// A session and views of its blocks over one connection: nothing that comes for a view is lost while the session is
+/// read.
+namespace phux.link
+
+/// Whether it is for a view, and somebody wants those.
+pub fn Link.put_aside(mut l: Link, m: wire.ToClient) -> bool {
+    let is_of_a_view = l.has_views && (m is .ViewOpened(_) | .CutBegin(_) | .CutChunk(_) | .CutReady(_) | .Output(_) | .ViewRefused(_) | .ViewEnd(_) | .Failed(_))
+    if is_of_a_view { l.aside.push(m.clone()) }
+    is_of_a_view
+}
+
+/// The session to begin with. From now on `told` has all that happens.
+pub fn Link.tells(mut l: Link, session: wire.SessionKey) -> wire.SessionView needs { phux.Io } fails { phux.Refusal } {
+    l.has_views = true
+    l.watch(session)?
+    l.current()?
+}
+
+/// The next message that is for a view, or `.EventSent` when the session may have changed. `.None` after `until` or a
+/// signal.
+pub fn Link.told(mut l: Link, until: Option<u64>) -> Option<wire.ToClient> needs { phux.Io } fails { phux.line.Trouble } {
+    if !l.aside.is_empty() {
+        let first = l.aside[0].clone()
+        l.aside.drop_front(1)
+        return .Some(first)
+    }
+    loop {
+        let m = l.line.next(until)? ?? { return .None }
+        if m is .EventSent(e) { l.heard(e); if !l.stale { continue } }
+        return .Some(m)
+    }
+}
+
+/// The watched session, if it is another than before.
+pub fn Link.changed(mut l: Link) -> Option<wire.SessionView> needs { phux.Io } fails { phux.line.Trouble } {
+    if !l.stale { return .None }
+    l.stale = false
+    .Some(l.read_session(l.watched?)?)
+}
+
+/// The session that a target means or is in, and the block to show it at. Without a target it is the one this was typed
+/// in, else what the client that came last shows, else the one that somebody was shown last.
+pub fn Link.session_or_shown(mut l: Link, target: str) -> (wire.SessionKey, Option<wire.BlockKey>) needs { phux.Io } fails { phux.Refusal } {
+    let host = l.host()?
+    let key = if target.is_empty() {
+        if l.own_session()? is .Some(own) { own } else if last_shown(host, .None) is .Some(b) { l.block("^${b.block.text()}")?.session } else { l.known_session(newest(host))?.session.key }
+    } else if l.session_called(target)? is .Some(line) { line.session.key } else {
+        let f = l.block(target)?
+        return (f.session, .Some(f.block.block))
+    }
+    (key, if last_shown(host, .Some(key)) is .Some(b) { .Some(b.block) } else { .None })
+}
+
+/// The one that somebody was shown last, or the oldest. The intake is there before anyone made a session.
+priv fn newest(host: wire.HostView) -> str {
+    let (name, when, made): (str, u64, u64) = ("main", 0, 0)
+    for s in host.sessions {
+        if s.host != host.host || host.intake == s.session.key && s.blocks == 0 { continue }
+        let at = if s.shown_at is .Some(t) { t.n + 1 } else { 0 }
+        let is_later = at > when || at == when && (made == 0 || s.session.created.n <= made)
+        if is_later { name = s.session.name.clone(); when = at; made = s.session.created.n }
+    }
+    name
+}

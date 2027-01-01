@@ -1,0 +1,56 @@
+/// Who makes blocks on a server, and of which kinds.
+namespace phux.link
+
+/// What the creator of a block says of its kind. `.None` when it says nothing.
+pub fn Link.declared(mut l: Link, of: Found) -> Option<wire.Flavor> needs { phux.Io } fails { phux.Refusal } {
+    for c in l.creators()? {
+        if c.name != of.made_by.creator { continue }
+        let .Some(d) = c.declared else { return .None }
+        for f in d.flavors { if f.name == of.made_by.flavor || f.other_names.contains(of.made_by.flavor) { return .Some(f.clone()) } }
+    }
+    .None
+}
+
+/// Who makes blocks on this server, and what each can make and open.
+pub fn Link.creators(mut l: Link) -> Vec<wire.CreatorLine> needs { phux.Io } fails { phux.Refusal } { l.reads({ l => try l.read_creators() })? }
+
+/// What every creator says of each of its kinds.
+pub fn Link.flavors(mut l: Link) -> Vec<wire.Flavor> needs { phux.Io } fails { phux.Refusal } {
+    let all: Vec<wire.Flavor> = []
+    for c in l.creators()? { if c.declared is .Some(d) { all.append_cloned(d.flavors) } }
+    all
+}
+
+priv fn Link.read_creators(mut l: Link) -> Vec<wire.CreatorLine> needs { phux.Io } fails { phux.line.Trouble } {
+    let id = l.number()
+    l.line.send(client.CreatorsRead { request_id: id })?
+    let all: Vec<wire.CreatorLine> = []
+    loop {
+        let .Creators(part) = l.answer(id)? else { continue }
+        if part.request_id != id { continue }
+        all.append_cloned(part.list.creators)
+        if part.more != .Some(true) { return all }
+    }
+}
+
+/// A kind of block that can be asked for, and the options that it has when nobody says others.
+pub struct Offered { pub line: wire.FlavorLine, pub options: wire.Opaque }
+
+/// What a name of a kind means on this server, or every kind.
+pub fn Link.kinds(mut l: Link, name: Option<str>, creator: Option<wire.CreatorName>) -> Vec<Offered> needs { phux.Io } fails { phux.Refusal } {
+    l.reads({ l => try l.read_kinds(name, creator) })?
+}
+
+priv fn Link.read_kinds(mut l: Link, name: Option<str>, creator: Option<wire.CreatorName>) -> Vec<Offered> needs { phux.Io } fails { phux.line.Trouble } {
+    let id = l.number()
+    l.line.send(client.FlavorsRead { request_id: id, name: name.clone(), creator: creator.clone() })?
+    let all: Vec<Offered> = []
+    loop {
+        let .Flavors(part) = l.answer(id)? else { continue }
+        if part.request_id != id { continue }
+        let lines = part.matches.flavors
+        if lines.len() != part.options.len() { fail .Nonsense("the options are not in the same order as the flavors") }
+        for i in 0..lines.len() { all.push(Offered { line: lines[i].clone(), options: part.options[i].clone() }) }
+        if part.more != .Some(true) { return all }
+    }
+}

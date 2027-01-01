@@ -1,0 +1,51 @@
+namespace phux.host
+
+test "the pin of a certificate is of the first one" {
+    let pem = "-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----\n-----BEGIN CERTIFICATE-----\nYW\nJj\n-----END CERTIFICATE-----\n"
+    let pin = "BA:78:16:BF:8F:01:CF:EA:41:41:40:DE:5D:AE:22:23:B0:03:61:A3:96:17:7A:9C:B4:10:FF:61:F2:00:15:AD"
+    assert pin_of(pem) == .Some(pin.clone())
+    assert pin_of("${pem}-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n") == .Some(pin)
+    for other in ["", "-----BEGIN CERTIFICATE-----\nYWJj", "-----BEGIN CERTIFICATE-----\n%\n-----END CERTIFICATE-----"] { assert pin_of(other) == .None }
+}
+
+test "a name is one that a target can begin with" {
+    for name in ["mini", "my mac", "a.b"] { assert is_remote_name(name) }
+    for name in ["", " mini", "a/b", "a:1"] { assert !is_name(name) }
+    for name in ["@1", "#x", ".x", "=x"] { assert is_name(name) && !is_remote_name(name) }
+}
+
+test "the id of a key is whole" {
+    assert is_id("sha256:${"0f".repeat(32)}")
+    for other in ["", "0f".repeat(32), "sha256:${"0F".repeat(32)}", "sha256:${"0f".repeat(31)}", "sha256:${"0f".repeat(32)}/../x"] { assert !is_id(other) }
+}
+
+test "an address is taken apart as far as it goes" {
+    for (at, name, port) in [("quic://mini:8788", "mini", Option<u16>.Some(8788)), ("wss://u@[fd7a::1]:8787/x", "fd7a::1", .Some(8787)), ("ssh://me@mini", "mini", .None), ("quic://a:0", "a", .None), ("quic://a:99999", "a", .None)] {
+        assert computer_in(at) == .Some(name.clone()) && port_in(at) == port
+    }
+    for at in ["mini", "quic://", "quic://[a:1"] { assert computer_in(at) is .None }
+    for (at, to) in [("ssh://me@mini/", "me@mini"), ("ssh://mini:22", "ssh://mini:22"), ("ssh://me@[::1]", "me@::1")] { assert for_ssh(at) == to }
+}
+
+test "a way that nobody can go is refused" {
+    assert is_paired_way("quic://a:1")? && is_paired_way("wss://a")? && !is_paired_way("ssh://a")? && !is_paired_way("iroh://${"AB".repeat(32)}/")?
+    for at in ["quic://a", "ssh://", "ssh://a/b", "ssh://[::1]:2", "iroh://ab", "http://a"] { assert (try is_paired_way(at)) is .Err(_) }
+    fits_tls("a-1.b")?
+    for name in ["1.2.3.4", "::1", "a_b", "-a", "a..b", "a".repeat(64)] { assert (try fits_tls(name)) is .Err(_) }
+}
+
+test "nobody is shown what a link lets in with" {
+    assert without_secret(" https://a/b?token=1#x ") == "https://a/b?…" && without_secret("quic://a") == "quic://a"
+    for text in ["https://phux.sh/connect?a", "'phux://connect#a'", "https://phux.phall.io/connect"] { assert is_link(text) }
+    for text in ["https://phux.sh/connected", "phux.sh/connect"] { assert !is_link(text) }
+}
+
+test "QUIC is looked for where its server could be" {
+    let of = Row { name: "a", role: .Remote, endpoint: "", enabled: .None, token_file: .None, cert_fingerprint: .None, color: config.host_color.of("a", .None) }
+    for (at, direct, way) in [
+        ("wss://mini:8787/x", Option<str>.None, Option<str>.Some("quic://mini:8788")), ("wss://[fd7a::1]:8787", .None, .Some("quic://[fd7a::1]:8788")), ("wss://mini:1", .None, .None), ("wss://mini:1", .Some("quic://b:2"), .Some("quic://b:2")),
+        ("wss://LocalHost:8787", .None, .None), ("wss://127.0.0.2:8787", .None, .None), ("wss://[::1]:8787", .None, .None), ("ws://mini:8787", .Some("quic://b:2"), .None),
+        ("ssh://mini", .None, .None), ("ssh://mini", .Some("wss://b:2"), .None), ("ssh://mini", .Some("quic://b:2"), .Some("quic://b:2")), ("iroh://ab", .Some("quic://b:2"), .None),
+    ] { assert quic_way(Row { endpoint: at.clone(), direct: direct.clone(), ..of.clone() }) == way }
+    assert quic_way(Row { endpoint: "wss://mini:8787", tls_server_name: .Some("r"), ..of.clone() }) is .None
+}
