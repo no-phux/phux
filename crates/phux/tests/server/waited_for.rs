@@ -3,7 +3,7 @@
 
 use std::error::Error;
 use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use crate::box_there::Any;
 use crate::cli::{phux, with};
@@ -44,15 +44,13 @@ fn has(server: &Server, program: &str) -> bool {
 
 /// Nothing that ended is left, looked at after all that ends with an upgrade did.
 fn none_is_left(server: &Server) {
-    let end = Instant::now() + SOON;
-    loop {
+    let end = Instant::now() + SOON / 2;
+    until("all that ended is gone", || {
         let all = children(server.pid());
-        if !all.iter().any(|(state, _)| state.starts_with('Z')) {
-            return;
-        }
-        assert!(Instant::now() < end, "one that ended is left: {all:#?}");
-        std::thread::sleep(Duration::from_millis(10));
-    }
+        let is_gone = !all.iter().any(|(state, _)| state.starts_with('Z'));
+        assert!(is_gone || Instant::now() < end, "left: {all:#?}");
+        is_gone.then_some(())
+    });
 }
 
 /// Each open connection to a linked computer is an ssh, and an upgrade ends it.

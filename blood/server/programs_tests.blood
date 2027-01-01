@@ -5,7 +5,7 @@ priv const HAS_IT: [u8; 32] = [6; 32]
 priv const ANOTHER: [u8; 32] = [5; 32]
 
 /// A host whose block the program 1 has, and the program 2, which began its run.
-priv struct Two { h: Host, at: wire.BlockRef, run: wire.RunId }
+pub struct Two { h: Host, at: wire.BlockRef, run: wire.RunId }
 
 priv fn wanted_by_two() -> Two needs { std.sys.Random } fails { std.os.Errno, wire.Fault, Misread } {
     let (h, at) = host_with_block()?
@@ -23,12 +23,12 @@ priv fn wanted_by_two() -> Two needs { std.sys.Random } fails { std.os.Errno, wi
     Two { h, at, run }
 }
 
-priv fn Two.index(t: Two, maker: u64) -> u64 { (t.h.makers.find_index { m => m.line == (if maker == 1 { ANOTHER } else { HAS_IT }) }) ?? 99 }
+pub fn Two.index(t: Two, maker: u64) -> u64 { (t.h.makers.find_index { m => m.line == (if maker == 1 { ANOTHER } else { HAS_IT }) }) ?? 99 }
 
-priv fn Two.resumes(mut t: Two) { t.h.hear_program(t.index(2), .RunResumed(creator.RunResumed { generation: wire.CreatorGeneration { n: 2 }, block: t.at.block, run: t.run, proc: .None }), 0) }
+pub fn Two.resumes(mut t: Two) { t.h.hear_program(t.index(2), .RunResumed(creator.RunResumed { generation: wire.CreatorGeneration { n: 2 }, block: t.at.block, run: t.run, proc: .None }), 0) }
 
 /// Has the store answer until nobody waits for it. How many changes it was asked for.
-priv fn Two.settles(mut t: Two, answer: store.Answer) -> u64 needs { std.test.Asserts } {
+pub fn Two.settles(mut t: Two, answer: store.Answer) -> u64 needs { std.test.Asserts } {
     let changes = 0u64
     while t.h.is_busy() {
         changes += 1
@@ -38,7 +38,7 @@ priv fn Two.settles(mut t: Two, answer: store.Answer) -> u64 needs { std.test.As
     changes
 }
 
-priv fn Two.was_told(t: Two, maker: u64, is_it: (wire.ToCreator) -> bool) -> bool { t.h.makers[t.index(maker)].told.any({ one => is_it(one) }) }
+pub fn Two.was_told(t: Two, maker: u64, is_it: (wire.ToCreator) -> bool) -> bool { t.h.makers[t.index(maker)].told.any({ one => is_it(one) }) }
 
 test "a program that began a run gets it back, once that is kept" {
     provide { std.sys.Host } {

@@ -2,8 +2,10 @@
 
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
 
-use super::super::start::{Asked, around};
+use super::super::start::{Asked, around, reaps, runtime};
 use super::Tested;
 
 #[test]
@@ -53,5 +55,40 @@ fn the_keeper_is_the_phux_that_it_is_told_of() -> Tested {
     assert!(store.claims(phux_work::ClaimFilter::default()).is_err());
     assert_eq!(std::fs::read_to_string(&started)?, "keeper\n");
     assert!(around(socket, None)?.work_store.is_none());
+    Ok(())
+}
+
+/// Nobody waits for a child that was dropped, as that of a way that ended. It has
+/// to go even when nothing else wakes the edge.
+#[test]
+fn a_dropped_child_is_gone_while_nothing_else_happens() -> Tested {
+    let (tell, told) = mpsc::channel();
+    let (done, ends) = tokio::sync::oneshot::channel();
+    let looks = std::thread::spawn(move || {
+        let child: u32 = told.recv().ok()?;
+        let end = Instant::now() + Duration::from_secs(10);
+        let of_child = format!("/proc/{child}");
+        let is_there = || Path::new(&of_child).exists();
+        while is_there() && Instant::now() < end {
+            if told.recv_timeout(Duration::from_millis(20)).is_ok() {
+                break;
+            }
+        }
+        let is_gone = !is_there();
+        done.send(()).ok()?;
+        Some(is_gone)
+    });
+    tokio::task::LocalSet::new().block_on(&runtime()?, async {
+        reaps()?;
+        let child = tokio::process::Command::new("sleep")
+            .arg("60")
+            .kill_on_drop(true)
+            .spawn()?;
+        tell.send(child.id().ok_or("it ended")?)?;
+        drop(child);
+        ends.await?;
+        Tested::Ok(())
+    })?;
+    assert_eq!(looks.join().map_err(|_| "the thread failed")?, Some(true));
     Ok(())
 }
