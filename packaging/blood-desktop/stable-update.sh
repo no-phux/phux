@@ -25,6 +25,8 @@ phux() { "$bin/phux" "$@"; }
 pid=
 trap 'phux server stop --yes >/dev/null 2>&1 || true; [ -z "$pid" ] || kill "$pid" 2>/dev/null || true; rm -rf "${work:?}"' EXIT
 export SERVED="$work/served" HOME="$work/home" XDG_RUNTIME_DIR="$work/run" SHELL=/bin/sh
+# By this phux knows a home that is for a try: a Mac has its temporary files elsewhere.
+export TMPDIR="$work"
 export PHUX_NO_SERVICE=1 PHUX_NO_UPDATE_CHECK=1 PHUX_NO_AUTO_LISTEN=1 PHUX_REQUIRE_SIGNATURE=1
 mkdir -p "$SERVED" "$work/tools" "$HOME/.config/phux" "$work/apps"
 mkdir -m 700 "$XDG_RUNTIME_DIR"
