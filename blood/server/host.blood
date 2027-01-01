@@ -332,7 +332,7 @@ pub fn Host.announce(mut h: Host, news: edge.News) {
 priv const RETURNS_WITHIN_NS: u64 = 10_000_000_000
 
 /// Whether everybody was told what became of what they asked for.
-pub fn Host.owes_nothing(h: Host) -> bool { h.calls.owes_nothing() && h.sent.is_told() }
+pub fn Host.owes_nothing(h: Host) -> bool { h.calls.owes_nothing() && h.sent.is_told() && !h.answers.is_waited_for() }
 
 /// The server ends.
 pub fn Host.parts(mut h: Host) {

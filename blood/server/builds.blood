@@ -16,8 +16,8 @@ priv fn own_build(all: str) -> str needs { std.sys.Fs, std.os.Libc, Bsd } {
     // A Mac goes back to a program that is there.
     if program.starts_with("$all/") { return place.folder(program) }
     // That of the file, and not of the link that leads to it.
-    let is = std.os.stat_bytes(std.bytes.of_str(own_file())) ?? { return "$all/unknown" }
-    "$all/${build_of(std.sys.stat_meta(is))}"
+    let is = seen(own_file()) ?? { return "$all/unknown" }
+    "$all/${build_of(is)}"
 }
 
 /// A link more or less is no other file.

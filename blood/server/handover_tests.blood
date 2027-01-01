@@ -7,7 +7,12 @@ priv fn left(text: str, fd: Option<i32>) -> GoesOn {
 }
 
 test "the next server reads what this one wrote" {
-    let file = written_for_next(5, 6, [left("one\n", .Some(9)), left("", .None)])
+    for drawn in [false, true] { is_read(drawn)? }
+}
+
+priv fn is_read(drawn: bool) fails { Refused } {
+    let file = written_for_next(5, 6, [left("one\n", .Some(9)), left("", .None)], drawn)
+    assert(std.text.from_utf8_lossy(file.view_of()[..17]) == (if drawn { PICTURES } else { ENGINES }))
     file.push_str("{\"typed\":[]}")
     let before = read_before(file.view_of())?
     assert(before.listener == 5 && before.lock == Option.Some(6) && before.runs.len() == 2)

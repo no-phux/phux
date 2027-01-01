@@ -100,9 +100,9 @@ test "what hangs holds up nothing of another kind" {
             // Nobody reads files, as when each thread for that hangs.
             files.give(.Read(1, Piece { path: "/etc/hosts", offset: 0, max: 10 }))
             let trying = fork { files.tries_servers() }
-            files.give(.Try { program: "/bin/true", left: "" })
+            files.give(.Try { program: "/bin/true", left: "", at: "" })
             tries = files.hears() is .Some(.Tried(.Ok(_)))
-            files.give(.Try { program: "$at/hangs", left: "" })
+            files.give(.Try { program: "$at/hangs", left: "", at: "" })
             let hangs = said_pid("$at/tries")
             let reading = fork { files.reads_files() }
             reads = files.hears() is .Some(.Piece(1, .Ok(_)))

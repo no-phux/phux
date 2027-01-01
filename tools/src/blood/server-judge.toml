@@ -219,6 +219,8 @@ judges = [
   "server::upgrade::a_key_that_meets_an_upgrade_is_sent_again",
   "server::upgrade::a_line_half_written_is_finished_after_it",
   "server::upgrade::a_program_that_counts_does_not_notice",
+  "server::upgrade::a_program_that_can_not_run_replaces_nothing",
+  "server::upgrade::a_program_with_another_engine_gets_pictures",
   "server::upgrade::an_editor_leaves_the_screen_that_was_beneath_it",
   "server::upgrade::an_ended_program_is_still_to_be_seen",
   "server::upgrade::an_open_question_stays_open",

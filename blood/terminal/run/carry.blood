@@ -34,14 +34,15 @@ priv struct Head {
 /// What [`Head`] has. All else is somebody's note, which is kept as it came.
 priv const OWN: [str; 8] = ["cols", "rows", "cell", "child", "copy", "whole", "picture", "reader"]
 
-/// Gives everything there is of it, and reads no more from now on. Only once it said that it can go.
-pub fn Terminal.carry(mut t: Terminal, now: u64, mut news: Vec<News>) -> Carried needs { Tty } fails { Refused } {
+/// Gives everything there is of it, and reads no more from now on. Only once it said that it can go. `drawn`: a picture of
+/// its screen, which a program with any engine can read.
+pub fn Terminal.carry(mut t: Terminal, now: u64, mut news: Vec<News>, drawn: bool = false) -> Carried needs { Tty } fails { Refused } {
     if t.is_over() { fail Refused { why: "its program just ended" } }
     if !t.can_go() { fail Refused { why: UNREAD } }
     t.fill()
-    let .Some(whole) = t.screen.whole() else { fail Refused { why: "its screen can't be copied now" } }
+    let .Some(whole) = (if drawn { t.screen.picture(ALL_LINES) } else { t.screen.whole() }) else { fail Refused { why: "its screen can't be copied now" } }
     let (size, child) = (t.screen.size, t.child.pid)
-    let head = Head { cols: size.cols, rows: size.rows, cell: .Some((size.cell_w, size.cell_h)), child, whole: whole.len(), reader: t.reader.clone() }
+    let head = Head { cols: size.cols, rows: size.rows, cell: .Some((size.cell_w, size.cell_h)), child, whole: if drawn { 0 } else { whole.len() }, picture: if drawn { whole.len() } else { 0 }, reader: t.reader.clone() }
     let line = std.json.encode(head)
     let all = std.bytes.Bytes.new()
     all.push_str(line[..line.len() - 1])
