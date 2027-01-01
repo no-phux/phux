@@ -1,4 +1,4 @@
-# The terminal client of the calling run, with the phux that the run compiled: every probe, and the end-to-end tests
+# The terminal client of the calling run, with phux in Blood: every probe, and the end-to-end tests
 # that can judge it. The second has a server.
 name: blood-terminal
 
@@ -28,7 +28,6 @@ jobs:
       - uses: ./.github/actions/blood-engine
         with:
           github-token: ${{ github.token }}
-          compiler: "false"
       - uses: ./.github/actions/setup-rust-lane
         with:
           cachix-auth-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
