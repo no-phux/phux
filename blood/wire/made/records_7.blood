@@ -1,0 +1,591 @@
+/// Made by `bun tools/main.ts blood-wire` from docs/spec/wire-schema-2.json. Do not change it by hand.
+namespace wire
+
+/// The only client that may type into a block now.
+@derive(Eq)
+pub struct InputLease {
+    /// That client.
+    pub holder: ClientRef,
+    /// Who it types for.
+    pub by: Attribution,
+    /// When it lapses unless taken again.
+    pub until: Option<Stamp> = .None,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for InputLease {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "InputLease")?
+        InputLease {
+            holder: o.must_kept("holder", mut r)?,
+            by: o.must_kept("by", mut r)?,
+            until: o.may("until", mut r)?,
+            extra: o.odd(["holder", "by", "until"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "holder", x.holder)
+        member(mut out, "by", x.by)
+        member(mut out, "until", x.until)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// A tab's layout, or part of it.
+@derive(Eq)
+pub enum LayoutNodeNewStack {
+    /// One spot.
+    Leaf(NewStack),
+    /// Two parts with a divider between them.
+    Split(SplitNewStack),
+}
+
+impl Part for LayoutNodeNewStack {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let t = tagged(n, "LayoutNodeNewStack")?
+        match t.tag {
+            "leaf" => .Leaf(t.inside(mut r)?),
+            "split" => .Split(t.inside(mut r)?),
+            _ => fail t.unknown(),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        match x {
+            .Leaf(v) => choice(mut out, "leaf", v),
+            .Split(v) => choice(mut out, "split", v),
+        }
+    }
+}
+
+/// A tab's layout, or part of it.
+@derive(Eq)
+pub enum LayoutNodeStack {
+    /// One spot.
+    Leaf(Stack),
+    /// Two parts with a divider between them.
+    Split(SplitStack),
+}
+
+impl Part for LayoutNodeStack {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let t = tagged(n, "LayoutNodeStack")?
+        match t.tag {
+            "leaf" => .Leaf(t.inside(mut r)?),
+            "split" => .Split(t.inside(mut r)?),
+            _ => fail t.unknown(),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        match x {
+            .Leaf(v) => choice(mut out, "leaf", v),
+            .Split(v) => choice(mut out, "split", v),
+        }
+    }
+}
+
+/// A block that left a session, and why. A client that was away finds out
+/// from it what it missed.
+///
+/// A viewer gets only those it could see when they left.
+@derive(Eq)
+pub struct Left {
+    /// The block.
+    pub block: BlockKey,
+    /// The name it had. Absent also when its creator no longer shares it,
+    /// said before or after it left: nothing may tell what that was called.
+    pub name: Option<str> = .None,
+    /// The creator and preset that made it.
+    pub made_by: FlavorRef,
+    /// Whether it could be told things (`Facts.converses`).
+    pub converses: bool,
+    /// When it left.
+    pub at: Stamp,
+    /// Why.
+    pub why: Open<LeftWhy>,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for Left {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "Left")?
+        Left {
+            block: o.must("block", mut r)?,
+            name: o.may("name", mut r)?,
+            made_by: o.must_kept("made_by", mut r)?,
+            converses: o.must("converses", mut r)?,
+            at: o.must("at", mut r)?,
+            why: o.must("why", mut r)?,
+            extra: o.odd(["block", "name", "made_by", "converses", "at", "why"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "block", x.block)
+        member(mut out, "name", x.name)
+        member(mut out, "made_by", x.made_by)
+        member(mut out, "converses", x.converses)
+        member(mut out, "at", x.at)
+        member(mut out, "why", x.why)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// Why a block left a session.
+@derive(Eq)
+pub enum LeftWhy {
+    /// Someone closed it, or what held it.
+    Closed,
+    /// Its run ended, and it was not to be kept.
+    Ended(LeftWhyEnded),
+    /// Its creator took it back.
+    Withdrawn,
+    /// It is in another session now.
+    Moved(LeftWhyMoved),
+    /// It is no longer shown here, and goes on where it runs.
+    Unshown,
+    /// Another block took its spot.
+    Replaced,
+}
+
+impl Part for LeftWhy {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let t = tagged(n, "LeftWhy")?
+        match t.tag {
+            "closed" => { t.alone()?; .Closed },
+            "ended" => .Ended(t.inside(mut r)?),
+            "withdrawn" => { t.alone()?; .Withdrawn },
+            "moved" => .Moved(t.inside(mut r)?),
+            "unshown" => { t.alone()?; .Unshown },
+            "replaced" => { t.alone()?; .Replaced },
+            _ => fail t.unknown(),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        match x {
+            .Closed => std.json.push_str(mut out, "closed"),
+            .Ended(v) => choice(mut out, "ended", v),
+            .Withdrawn => std.json.push_str(mut out, "withdrawn"),
+            .Moved(v) => choice(mut out, "moved", v),
+            .Unshown => std.json.push_str(mut out, "unshown"),
+            .Replaced => std.json.push_str(mut out, "replaced"),
+        }
+    }
+}
+
+impl Choice for LeftWhy {
+    fn knows(tag: str) -> bool {
+        match tag {
+            "closed" | "ended" | "withdrawn" | "moved" | "unshown" | "replaced" => true,
+            _ => false,
+        }
+    }
+}
+
+/// What is in `LeftWhy.Ended`.
+@derive(Eq)
+pub struct LeftWhyEnded {
+    /// How.
+    pub outcome: Open<Outcome>,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for LeftWhyEnded {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "LeftWhyEnded")?
+        LeftWhyEnded {
+            outcome: o.must("outcome", mut r)?,
+            extra: o.odd(["outcome"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "outcome", x.outcome)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// What is in `LeftWhy.Moved`.
+@derive(Eq)
+pub struct LeftWhyMoved {
+    /// That session. Absent when this viewer can't see it.
+    pub to: Option<SessionKey> = .None,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for LeftWhyMoved {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "LeftWhyMoved")?
+        LeftWhyMoved {
+            to: o.may("to", mut r)?,
+            extra: o.odd(["to"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "to", x.to)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// How much a creator may send. More of one of these at once is not taken,
+/// and more than `Self.credit` ends the connection.
+@derive(Eq)
+pub struct Limits {
+    /// Bytes in one log record.
+    pub record: u64,
+    /// Bytes in one snapshot.
+    pub snapshot: u64,
+    /// Bytes in the body of one event.
+    pub event: u64,
+    /// Questions one run may have open.
+    pub asks: u64,
+    /// Blocks it may have.
+    pub blocks: u64,
+    /// Bytes before it must wait for `CREDIT`.
+    pub credit: u64,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for Limits {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "Limits")?
+        Limits {
+            record: o.must("record", mut r)?,
+            snapshot: o.must("snapshot", mut r)?,
+            event: o.must("event", mut r)?,
+            asks: o.must("asks", mut r)?,
+            blocks: o.must("blocks", mut r)?,
+            credit: o.must("credit", mut r)?,
+            extra: o.odd(["record", "snapshot", "event", "asks", "blocks", "credit"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "record", x.record)
+        member(mut out, "snapshot", x.snapshot)
+        member(mut out, "event", x.event)
+        member(mut out, "asks", x.asks)
+        member(mut out, "blocks", x.blocks)
+        member(mut out, "credit", x.credit)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// How a link to another host is.
+@derive(Copy, Eq, Show)
+pub enum Link {
+    /// It works.
+    Up,
+    /// The host can't be reached. Its blocks stay where they are.
+    Unreachable,
+    /// It speaks another protocol version.
+    NeedsUpdate,
+    /// The machine at that address is not the one that was there before.
+    DifferentHost,
+}
+
+impl Part for Link {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let t = tagged(n, "Link")?
+        match t.tag {
+            "up" => { t.alone()?; .Up },
+            "unreachable" => { t.alone()?; .Unreachable },
+            "needs_update" => { t.alone()?; .NeedsUpdate },
+            "different_host" => { t.alone()?; .DifferentHost },
+            _ => fail t.unknown(),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        match x {
+            .Up => std.json.push_str(mut out, "up"),
+            .Unreachable => std.json.push_str(mut out, "unreachable"),
+            .NeedsUpdate => std.json.push_str(mut out, "needs_update"),
+            .DifferentHost => std.json.push_str(mut out, "different_host"),
+        }
+    }
+}
+
+impl Choice for Link {
+    fn knows(tag: str) -> bool {
+        match tag {
+            "up" | "unreachable" | "needs_update" | "different_host" => true,
+            _ => false,
+        }
+    }
+}
+
+/// What a person has looked at, elsewhere than on a screen that shows it.
+@derive(Eq)
+pub struct Looked {
+    /// Each block, and how far.
+    pub blocks: Vec<LookedAt>,
+}
+
+impl Part for Looked {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "Looked")?
+        o.closed(["blocks"])?
+        Looked {
+            blocks: o.must("blocks", mut r)?,
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "blocks", x.blocks)
+        out.push_byte('}')
+    }
+}
+
+impl Record for Looked {
+    fn name() -> str { "Looked" }
+    fn max_bytes() -> u64 { 262144 }
+    fn is_request() -> bool { true }
+}
+
+impl Value for Looked {
+    fn take(bytes: [u8], name: str) -> Self fails { Fault } { take_record<Looked, Looked>(bytes)? }
+    fn put(x: Self, mut out: std.bytes.Bytes) fails { Fault } { put_record<Looked, Looked>(x, mut out)? }
+}
+
+/// How far a person has seen one block.
+@derive(Copy, Eq)
+pub struct LookedAt {
+    /// The block.
+    pub block: BlockRef,
+    /// The `since` of what they saw. Anything later stays unseen.
+    pub up_to: Stamp,
+}
+
+impl Part for LookedAt {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "LookedAt")?
+        o.closed(["block", "up_to"])?
+        LookedAt {
+            block: o.must("block", mut r)?,
+            up_to: o.must("up_to", mut r)?,
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "block", x.block)
+        member(mut out, "up_to", x.up_to)
+        out.push_byte('}')
+    }
+}
+
+/// One block a request made.
+@derive(Eq)
+pub struct Made {
+    /// The block.
+    pub block: BlockRef,
+    /// Its short number.
+    pub alias: Alias,
+    /// Its run, if it was started.
+    pub run: Option<RunId> = .None,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for Made {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "Made")?
+        Made {
+            block: o.must("block", mut r)?,
+            alias: o.must("alias", mut r)?,
+            run: o.may("run", mut r)?,
+            extra: o.odd(["block", "alias", "run"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "block", x.block)
+        member(mut out, "alias", x.alias)
+        member(mut out, "run", x.run)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// One block in a list of matches.
+@derive(Eq)
+pub struct Match {
+    /// The block.
+    pub block: BlockRef,
+    /// Its short number on the host that was asked.
+    pub alias: Alias,
+    /// Its name.
+    pub name: Option<str> = .None,
+    /// Its session.
+    pub session: SessionKey,
+    /// The creator and preset that made it.
+    pub made_by: FlavorRef,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for Match {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "Match")?
+        Match {
+            block: o.must("block", mut r)?,
+            alias: o.must("alias", mut r)?,
+            name: o.may("name", mut r)?,
+            session: o.must("session", mut r)?,
+            made_by: o.must_kept("made_by", mut r)?,
+            extra: o.odd(["block", "alias", "name", "session", "made_by"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "block", x.block)
+        member(mut out, "alias", x.alias)
+        member(mut out, "name", x.name)
+        member(mut out, "session", x.session)
+        member(mut out, "made_by", x.made_by)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// What words such as `right`, `@7` or `%tests` mean now.
+@derive(Eq)
+pub struct Matches {
+    /// Every block they could mean. More than one, and nothing is guessed.
+    pub blocks: Vec<Match>,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for Matches {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "Matches")?
+        Matches {
+            blocks: o.must_kept("blocks", mut r)?,
+            extra: o.others(["blocks"]),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "blocks", x.blocks)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+impl Record for Matches {
+    fn name() -> str { "Matches" }
+    fn max_bytes() -> u64 { 1048576 }
+    fn is_request() -> bool { false }
+}
+
+impl Value for Matches {
+    fn take(bytes: [u8], name: str) -> Self fails { Fault } { take_record<Matches, Matches>(bytes)? }
+    fn put(x: Self, mut out: std.bytes.Bytes) fails { Fault } { put_record<Matches, Matches>(x, mut out)? }
+}
+
+/// One method.
+@derive(Eq)
+pub struct MethodSpec {
+    /// Its name.
+    pub name: str,
+    /// What it does. Left out, or not known to this build, it is
+    /// `Effect.Dangerous`.
+    pub effect: Open<Effect> = .Known(.Dangerous),
+    /// What a caller needs.
+    pub need: Need,
+    /// Whether it drives the block the way typing does. It is then refused
+    /// while someone else alone may type.
+    pub drives: bool = false,
+    /// Which argument names another block. The server looks that up before the
+    /// creator hears of the call.
+    pub names: Option<BlockArg> = .None,
+    /// Whether a caller needs that on the session the block is in, instead of
+    /// on the block.
+    pub on_session: bool = false,
+    /// JSON Schema text for the arguments.
+    pub args_schema: Option<str> = .None,
+    /// JSON Schema text for the result.
+    pub result_schema: Option<str> = .None,
+    /// Whether asking twice is harmless. Left out, it is not.
+    pub repeat: Open<Repeat> = .Known(.Once),
+    /// How long it may take.
+    pub timeout_ms: u32,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for MethodSpec {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "MethodSpec")?
+        MethodSpec {
+            name: o.must("name", mut r)?,
+            effect: o.or("effect", .Known(.Dangerous), mut r)?,
+            need: o.must_kept("need", mut r)?,
+            drives: o.or("drives", false, mut r)?,
+            names: o.may("names", mut r)?,
+            on_session: o.or("on_session", false, mut r)?,
+            args_schema: o.may("args_schema", mut r)?,
+            result_schema: o.may("result_schema", mut r)?,
+            repeat: o.or("repeat", .Known(.Once), mut r)?,
+            timeout_ms: o.must("timeout_ms", mut r)?,
+            extra: o.odd(["name", "effect", "need", "drives", "names", "on_session", "args_schema", "result_schema", "repeat", "timeout_ms"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "name", x.name)
+        member(mut out, "effect", x.effect)
+        member(mut out, "need", x.need)
+        member(mut out, "drives", x.drives)
+        member_if(mut out, "names", x.names)
+        if x.on_session { member(mut out, "on_session", x.on_session) }
+        member(mut out, "args_schema", x.args_schema)
+        member(mut out, "result_schema", x.result_schema)
+        member(mut out, "repeat", x.repeat)
+        member(mut out, "timeout_ms", x.timeout_ms)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// The permission a caller needs. Configuration may raise it, never lower
+/// it.
+@derive(Eq)
+pub struct Need {
+    /// Every one of these. One this build does not know can't be held.
+    pub verbs: Vec<Open<Verb>>,
+    /// The extra class for content that reaches past the block itself, such
+    /// as a whole display.
+    pub class: Option<Open<ControlClass>> = .None,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for Need {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "Need")?
+        Need {
+            verbs: o.must("verbs", mut r)?,
+            class: o.may("class", mut r)?,
+            extra: o.odd(["verbs", "class"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "verbs", x.verbs)
+        member(mut out, "class", x.class)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}

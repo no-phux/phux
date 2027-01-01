@@ -1,0 +1,557 @@
+/// Made by `bun tools/main.ts blood-wire` from docs/spec/wire-schema-2.json. Do not change it by hand.
+namespace wire
+
+/// What a block is doing.
+@derive(Copy, Eq, Show)
+pub enum Activity {
+    /// Nobody said.
+    Unknown,
+    /// Waiting for something to do.
+    Idle,
+    /// Working.
+    Working,
+    /// Waiting for a person.
+    NeedsYou,
+    /// Finished what it was asked.
+    Done,
+}
+
+impl Part for Activity {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let t = tagged(n, "Activity")?
+        match t.tag {
+            "unknown" => { t.alone()?; .Unknown },
+            "idle" => { t.alone()?; .Idle },
+            "working" => { t.alone()?; .Working },
+            "needs_you" => { t.alone()?; .NeedsYou },
+            "done" => { t.alone()?; .Done },
+            _ => fail t.unknown(),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        match x {
+            .Unknown => std.json.push_str(mut out, "unknown"),
+            .Idle => std.json.push_str(mut out, "idle"),
+            .Working => std.json.push_str(mut out, "working"),
+            .NeedsYou => std.json.push_str(mut out, "needs_you"),
+            .Done => std.json.push_str(mut out, "done"),
+        }
+    }
+}
+
+impl Choice for Activity {
+    fn knows(tag: str) -> bool {
+        match tag {
+            "unknown" | "idle" | "working" | "needs_you" | "done" => true,
+            _ => false,
+        }
+    }
+}
+
+/// Whose work a block is doing.
+@derive(Eq)
+pub enum ActsFor {
+    /// Nobody said.
+    Unknown,
+    /// One party.
+    One(Attribution),
+    /// Several people or agents direct it. Each message carries its own
+    /// sender; the block names none.
+    Shared,
+}
+
+impl Part for ActsFor {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let t = tagged(n, "ActsFor")?
+        match t.tag {
+            "unknown" => { t.alone()?; .Unknown },
+            "one" => .One(t.inside_kept(mut r)?),
+            "shared" => { t.alone()?; .Shared },
+            _ => fail t.unknown(),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        match x {
+            .Unknown => std.json.push_str(mut out, "unknown"),
+            .One(v) => choice(mut out, "one", v),
+            .Shared => std.json.push_str(mut out, "shared"),
+        }
+    }
+}
+
+impl Choice for ActsFor {
+    fn knows(tag: str) -> bool {
+        match tag {
+            "unknown" | "one" | "shared" => true,
+            _ => false,
+        }
+    }
+}
+
+/// Something a creator says exists. The same creator and `external` is
+/// always the same block.
+///
+/// Announcing it again changes only its name, status, whom it acts for and
+/// its reach. What is left out stays as it is; what has to go is named in
+/// `Self.clear`.
+@derive(Eq)
+pub struct Announce {
+    /// The creator's own id for it. phux keeps it for good and may log it, so
+    /// it must say nothing: never a title, a path or a person's name.
+    pub external: ExternalId,
+    /// Its preset.
+    pub flavor: FlavorName,
+    /// Its name.
+    pub name: Option<str> = .None,
+    /// The name of the session to put it in. Absent: the host's intake. Only
+    /// the first announcement decides, as with `Self.started_by`.
+    pub session: Option<str> = .None,
+    /// The block it lives and dies with.
+    pub bound_to: Option<BlockKey> = .None,
+    /// The block it can be seen running in.
+    pub runs_in: Option<BlockRef> = .None,
+    /// Who started it.
+    pub started_by: Option<CreatorClaim> = .None,
+    /// Whose work it does. Unknown until it is said.
+    pub acts_for: Option<Open<CreatorRole>> = .None,
+    /// Who may see that it exists. Only the owner until it is said.
+    pub reach: Option<Reach> = .None,
+    /// Its status. It replaces the last one whole.
+    pub status: Option<Status> = .None,
+    /// What to set back to how it is before anything is said. A word this
+    /// build does not know names something it does not have, and is ignored.
+    pub clear: Vec<Open<Clear>> = [],
+    /// The person who asked for it back after it was closed here. Absent:
+    /// nobody did, and it stays closed.
+    pub again: Option<CreatorClaim> = .None,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for Announce {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "Announce")?
+        Announce {
+            external: o.must("external", mut r)?,
+            flavor: o.must("flavor", mut r)?,
+            name: o.may("name", mut r)?,
+            session: o.may("session", mut r)?,
+            bound_to: o.may("bound_to", mut r)?,
+            runs_in: o.may("runs_in", mut r)?,
+            started_by: o.may_kept("started_by", mut r)?,
+            acts_for: o.may("acts_for", mut r)?,
+            reach: o.may("reach", mut r)?,
+            status: o.may_kept("status", mut r)?,
+            clear: o.or("clear", [], mut r)?,
+            again: o.may_kept("again", mut r)?,
+            extra: o.others(["external", "flavor", "name", "session", "bound_to", "runs_in", "started_by", "acts_for", "reach", "status", "clear", "again"]),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "external", x.external)
+        member(mut out, "flavor", x.flavor)
+        member(mut out, "name", x.name)
+        member(mut out, "session", x.session)
+        member(mut out, "bound_to", x.bound_to)
+        member(mut out, "runs_in", x.runs_in)
+        member(mut out, "started_by", x.started_by)
+        member(mut out, "acts_for", x.acts_for)
+        member(mut out, "reach", x.reach)
+        member(mut out, "status", x.status)
+        member(mut out, "clear", x.clear)
+        member(mut out, "again", x.again)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+impl Record for Announce {
+    fn name() -> str { "Announce" }
+    fn max_bytes() -> u64 { 65536 }
+    fn is_request() -> bool { false }
+}
+
+impl Value for Announce {
+    fn take(bytes: [u8], name: str) -> Self fails { Fault } { take_record<Announce, Announce>(bytes)? }
+    fn put(x: Self, mut out: std.bytes.Bytes) fails { Fault } { put_record<Announce, Announce>(x, mut out)? }
+}
+
+/// What an announcement came to.
+@derive(Eq)
+pub enum Announced {
+    /// It is a new block.
+    New(AnnouncedNew),
+    /// It was a block already.
+    Known(AnnouncedKnown),
+    /// Someone closed it here, and it stays closed.
+    ClosedHere(AnnouncedClosedHere),
+    /// Another live connection owns it.
+    HeldElsewhere(AnnouncedHeldElsewhere),
+}
+
+impl Part for Announced {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let t = tagged(n, "Announced")?
+        match t.tag {
+            "new" => .New(t.inside(mut r)?),
+            "known" => .Known(t.inside(mut r)?),
+            "closed_here" => .ClosedHere(t.inside(mut r)?),
+            "held_elsewhere" => .HeldElsewhere(t.inside(mut r)?),
+            _ => fail t.unknown(),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        match x {
+            .New(v) => choice(mut out, "new", v),
+            .Known(v) => choice(mut out, "known", v),
+            .ClosedHere(v) => choice(mut out, "closed_here", v),
+            .HeldElsewhere(v) => choice(mut out, "held_elsewhere", v),
+        }
+    }
+}
+
+impl Choice for Announced {
+    fn knows(tag: str) -> bool {
+        match tag {
+            "new" | "known" | "closed_here" | "held_elsewhere" => true,
+            _ => false,
+        }
+    }
+}
+
+impl Record for Announced {
+    fn name() -> str { "Announced" }
+    fn max_bytes() -> u64 { 65536 }
+    fn is_request() -> bool { false }
+}
+
+impl Value for Announced {
+    fn take(bytes: [u8], name: str) -> Self fails { Fault } { take_record<Announced, Announced>(bytes)? }
+    fn put(x: Self, mut out: std.bytes.Bytes) fails { Fault } { put_record<Announced, Announced>(x, mut out)? }
+}
+
+/// What is in `Announced.New`.
+@derive(Eq)
+pub struct AnnouncedNew {
+    /// The block.
+    pub block: BlockRef,
+    /// Its run.
+    pub run: RunId,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for AnnouncedNew {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "AnnouncedNew")?
+        AnnouncedNew {
+            block: o.must("block", mut r)?,
+            run: o.must("run", mut r)?,
+            extra: o.odd(["block", "run"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "block", x.block)
+        member(mut out, "run", x.run)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// What is in `Announced.Known`.
+@derive(Eq)
+pub struct AnnouncedKnown {
+    /// The block.
+    pub block: BlockRef,
+    /// Its run.
+    pub run: RunId,
+    /// What the server still has of its logs (`RunAnswer.Kept`).
+    pub logs: std.BTreeMap<str, u64> = std.BTreeMap.new(),
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for AnnouncedKnown {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "AnnouncedKnown")?
+        AnnouncedKnown {
+            block: o.must("block", mut r)?,
+            run: o.must("run", mut r)?,
+            logs: o.or("logs", std.BTreeMap.new(), mut r)?,
+            extra: o.odd(["block", "run", "logs"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "block", x.block)
+        member(mut out, "run", x.run)
+        member(mut out, "logs", x.logs)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// What is in `Announced.ClosedHere`.
+@derive(Eq)
+pub struct AnnouncedClosedHere {
+    /// The block it was.
+    pub block: BlockRef,
+    /// When.
+    pub closed: Stamp,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for AnnouncedClosedHere {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "AnnouncedClosedHere")?
+        AnnouncedClosedHere {
+            block: o.must("block", mut r)?,
+            closed: o.must("closed", mut r)?,
+            extra: o.odd(["block", "closed"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "block", x.block)
+        member(mut out, "closed", x.closed)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// What is in `Announced.HeldElsewhere`.
+@derive(Eq)
+pub struct AnnouncedHeldElsewhere {
+    /// The block.
+    pub block: BlockRef,
+    /// That connection's registration.
+    pub generation: CreatorGeneration,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for AnnouncedHeldElsewhere {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "AnnouncedHeldElsewhere")?
+        AnnouncedHeldElsewhere {
+            block: o.must("block", mut r)?,
+            generation: o.must("generation", mut r)?,
+            extra: o.odd(["block", "generation"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "block", x.block)
+        member(mut out, "generation", x.generation)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// Who may answer.
+@derive(Copy, Eq, Show)
+pub enum AnswerBy {
+    /// Only a person.
+    Person,
+    /// Anyone with permission, agents included.
+    Anyone,
+}
+
+impl Part for AnswerBy {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let t = tagged(n, "AnswerBy")?
+        match t.tag {
+            "person" => { t.alone()?; .Person },
+            "anyone" => { t.alone()?; .Anyone },
+            _ => fail t.unknown(),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        match x {
+            .Person => std.json.push_str(mut out, "person"),
+            .Anyone => std.json.push_str(mut out, "anyone"),
+        }
+    }
+}
+
+impl Choice for AnswerBy {
+    fn knows(tag: str) -> bool {
+        match tag {
+            "person" | "anyone" => true,
+            _ => false,
+        }
+    }
+}
+
+/// How a block gets a name that no other block has (`Op.BlockRename`):
+/// with `-2` or the next free number behind it. It keeps the one it has if
+/// that is one of these.
+@derive(Eq)
+pub struct Apart {
+    /// The name that the sender gave it before. A block with any other one
+    /// keeps it: somebody chose that.
+    pub had: Option<str> = .None,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for Apart {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "Apart")?
+        Apart {
+            had: o.may("had", mut r)?,
+            extra: o.odd(["had"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member_if(mut out, "had", x.had)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// What a request did.
+@derive(Eq)
+pub struct Applied {
+    /// The request.
+    pub operation: OperationId,
+    /// Whether it was done before, and this is the first answer again.
+    pub again: bool,
+    /// The blocks it made or found, in the order it named them.
+    pub blocks: Vec<Made>,
+    /// The tabs it made.
+    pub tabs: Vec<TabKey>,
+    /// The session it made or found.
+    pub session: Option<SessionKey> = .None,
+    /// The `view` of every session it changed, after it.
+    pub views: Vec<ViewAt>,
+    /// The close it asked for, while that can still be undone.
+    pub closing: Option<Closing> = .None,
+    /// Whether it was a close. Only `RECEIPT_READ` says so.
+    pub is_close: Option<bool> = .None,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for Applied {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "Applied")?
+        Applied {
+            operation: o.must("operation", mut r)?,
+            again: o.must("again", mut r)?,
+            blocks: o.must_kept("blocks", mut r)?,
+            tabs: o.must("tabs", mut r)?,
+            session: o.may("session", mut r)?,
+            views: o.must_kept("views", mut r)?,
+            closing: o.may_kept("closing", mut r)?,
+            is_close: o.may("is_close", mut r)?,
+            extra: o.others(["operation", "again", "blocks", "tabs", "session", "views", "closing", "is_close"]),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "operation", x.operation)
+        member(mut out, "again", x.again)
+        member(mut out, "blocks", x.blocks)
+        member(mut out, "tabs", x.tabs)
+        member(mut out, "session", x.session)
+        member(mut out, "views", x.views)
+        member(mut out, "closing", x.closing)
+        member_if(mut out, "is_close", x.is_close)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+impl Record for Applied {
+    fn name() -> str { "Applied" }
+    fn max_bytes() -> u64 { 1048576 }
+    fn is_request() -> bool { false }
+}
+
+impl Value for Applied {
+    fn take(bytes: [u8], name: str) -> Self fails { Fault } { take_record<Applied, Applied>(bytes)? }
+    fn put(x: Self, mut out: std.bytes.Bytes) fails { Fault } { put_record<Applied, Applied>(x, mut out)? }
+}
+
+/// An open question. A run's open ones may have 1 MiB together.
+///
+/// It belongs to the block's creator; phux shows it,
+/// checks who answers and carries one answer back.
+@derive(Eq)
+pub struct Ask {
+    /// Names it within its run.
+    pub id: AskId,
+    /// Rises if the question changes. An answer names the one it answers.
+    pub revision: u64,
+    /// The question.
+    pub title: str,
+    /// More about it.
+    pub body: Option<str> = .None,
+    /// How to answer. A form nobody here knows is shown as its title and
+    /// body, with `Self.open_in`.
+    pub form: Open<AskForm>,
+    /// Where to answer when that can't be done here. For
+    /// `AskForm.OpenLink`, the page to open.
+    pub open_in: Option<WebLink> = .None,
+    /// Whether an answer sent through phux is taken at all.
+    pub answerable: bool,
+    /// Who may answer. Left out, or not known to this build, only a person.
+    pub answer_by: Open<AnswerBy> = .Known(.Person),
+    /// When it stops waiting.
+    pub until: Option<Stamp> = .None,
+    /// Whether the agent itself said this. Otherwise it was read off a
+    /// screen.
+    pub exact: bool,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for Ask {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "Ask")?
+        Ask {
+            id: o.must("id", mut r)?,
+            revision: o.must("revision", mut r)?,
+            title: o.must("title", mut r)?,
+            body: o.may("body", mut r)?,
+            form: o.must("form", mut r)?,
+            open_in: o.may("open_in", mut r)?,
+            answerable: o.must("answerable", mut r)?,
+            answer_by: o.or("answer_by", .Known(.Person), mut r)?,
+            until: o.may("until", mut r)?,
+            exact: o.must("exact", mut r)?,
+            extra: o.others(["id", "revision", "title", "body", "form", "open_in", "answerable", "answer_by", "until", "exact"]),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "id", x.id)
+        member(mut out, "revision", x.revision)
+        member(mut out, "title", x.title)
+        member(mut out, "body", x.body)
+        member(mut out, "form", x.form)
+        member(mut out, "open_in", x.open_in)
+        member(mut out, "answerable", x.answerable)
+        member(mut out, "answer_by", x.answer_by)
+        member(mut out, "until", x.until)
+        member(mut out, "exact", x.exact)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+impl Record for Ask {
+    fn name() -> str { "Ask" }
+    fn max_bytes() -> u64 { 65536 }
+    fn is_request() -> bool { false }
+}
+
+impl Value for Ask {
+    fn take(bytes: [u8], name: str) -> Self fails { Fault } { take_record<Ask, Ask>(bytes)? }
+    fn put(x: Self, mut out: std.bytes.Bytes) fails { Fault } { put_record<Ask, Ask>(x, mut out)? }
+}

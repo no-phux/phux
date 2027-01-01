@@ -1,0 +1,65 @@
+/// The first message of a connection. Its version is read before anything else in it, since a peer of another major
+/// version may have changed every other field.
+namespace wire
+
+@derive(Copy, Eq, Show)
+pub struct Version { pub major: u16, pub minor: u16 = 0, pub patch: u16 = 0 }
+
+/// The protocol this package speaks.
+pub const VERSION: Version = Version { major: 2, minor: 0, patch: 0 }
+
+/// Of `HELLO_OK.features`: input `for_reader` goes in only while that program reads there.
+pub const FOR_READER: str = "for_reader"
+/// Of `HELLO_OK.features`: the same for the `run` that input is for.
+pub const FOR_RUN: str = "for_run"
+/// Of `HELLO_OK.features`: a question may have a link. Of `HELLO.features`: this client can open a web page for the
+/// person at it, and shows them the questions of every session it may see.
+pub const OPEN_LINK: str = "open_link"
+
+/// What a 1.x client that can do nothing special says of itself. Every `HELLO` has it, so that a 1.x server can read it.
+priv fn legacy_caps() -> Vec<u8> {
+    let caps: [u8; 28] = [
+        0, 1, 0, 0, 0, 0, 0, // display
+        0, // profiles
+        0, 0, 0, 0, 0, 0, 0, 0, // codecs
+        0, 0, 0, 0, // codec features
+        0, 4, 0, 0, // largest chunk
+        0, 0x10, 0, 0, // largest history page
+    ]
+    caps.to_vec()
+}
+
+/// A greeting with nothing optional.
+pub fn client.Hello.new(client_name: str) -> client.Hello {
+    client.Hello {
+        client_name: client_name.clone(), major: VERSION.major, minor: VERSION.minor, patch: VERSION.patch, legacy: legacy_caps(),
+    }
+}
+
+/// The version a `HELLO` offers. `.None` when `frame` is another message. Look at it first, and answer another major
+/// version with `refuse_version`.
+pub fn offered_version(frame: [u8]) -> Option<Version> fails { Fault } {
+    let (byte, body) = open_frame(frame)?
+    if byte != client.Hello.byte() { return .None }
+    let parts: [Option<u16>; 3] = [.None; 3]
+    let at: u64 = 0
+    while at < body.len() {
+        let (id, from, to) = next_field(body, mut at) ?? { fail .Short("HELLO") }
+        if id >= 2 && id <= 4 { parts[id - 2] = if to - from == 2 { .Some(std.bytes.load_u16_be(body, from)) } else { .None } }
+    }
+    let .Some(major) = parts[0] else { fail .Missing { message: "HELLO", field: "major" } }
+    .Some(Version { major, minor: parts[1] ?? 0, patch: parts[2] ?? 0 })
+}
+
+/// Appends the two messages that turn away a client of another major version, after which the connection ends. Every
+/// version can read them.
+pub fn refuse_version(offered: Version, mut out: std.bytes.Bytes) fails { Fault } {
+    let remedy = if offered.major < VERSION.major {
+        "update phux there; a program started before an update keeps the old version until it is started again"
+    } else { "update the phux server" }
+    encode(server.Failed {
+        code: .VersionIncompatible,
+        message: "incompatible protocol: client offered ${offered.major}.${offered.minor}.${offered.patch}, server requires ${VERSION.major}.x; $remedy",
+    }, mut out)?
+    encode(server.Detached { reason: .Some(DetachReason.ProtocolError.number()) }, mut out)?
+}

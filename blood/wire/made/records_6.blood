@@ -1,0 +1,515 @@
+/// Made by `bun tools/main.ts blood-wire` from docs/spec/wire-schema-2.json. Do not change it by hand.
+namespace wire
+
+/// What a creator declared about a flavor, saved on each block so the rules
+/// still work while the creator is away.
+///
+/// The server fills it from the registered creator; a client never can. A
+/// new entry is a change to the protocol, so the list stays short.
+@derive(Eq)
+pub struct Facts {
+    /// Whether a tab may hold it.
+    pub placeable: bool,
+    /// Whether it exists only bound to another block.
+    pub needs_binding: bool,
+    /// Whether another block may be bound to it.
+    pub can_be_bound_to: bool,
+    /// Whether it can be started again after it ended.
+    pub can_run_again: bool,
+    /// Whether there is anything to type into, so an input lease makes
+    /// sense.
+    pub controllable: bool,
+    /// What a missing creator or a server restart means for a running one.
+    pub ends_with: EndsWith,
+    /// Whether a running one stops an idle server from exiting.
+    pub holds_server: bool,
+    /// Whether it can be told things and can ask, as an agent can. This is
+    /// what a list of agents goes by. Absent from an older build, and false.
+    pub converses: bool = false,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for Facts {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "Facts")?
+        Facts {
+            placeable: o.must("placeable", mut r)?,
+            needs_binding: o.must("needs_binding", mut r)?,
+            can_be_bound_to: o.must("can_be_bound_to", mut r)?,
+            can_run_again: o.must("can_run_again", mut r)?,
+            controllable: o.must("controllable", mut r)?,
+            ends_with: o.must("ends_with", mut r)?,
+            holds_server: o.must("holds_server", mut r)?,
+            converses: o.or("converses", false, mut r)?,
+            extra: o.odd(["placeable", "needs_binding", "can_be_bound_to", "can_run_again", "controllable", "ends_with", "holds_server", "converses"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "placeable", x.placeable)
+        member(mut out, "needs_binding", x.needs_binding)
+        member(mut out, "can_be_bound_to", x.can_be_bound_to)
+        member(mut out, "can_run_again", x.can_run_again)
+        member(mut out, "controllable", x.controllable)
+        member(mut out, "ends_with", x.ends_with)
+        member(mut out, "holds_server", x.holds_server)
+        member(mut out, "converses", x.converses)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// One thing a creator can make.
+@derive(Eq)
+pub struct Flavor {
+    /// Its name.
+    pub name: FlavorName,
+    /// Other names people may use for it.
+    pub other_names: Vec<FlavorName> = [],
+    /// What a person reads.
+    pub title: str,
+    /// Whether a new one can be asked for. Not when they only ever begin on
+    /// the creator's side.
+    pub opens: bool = true,
+    /// What asking for a new one needs. `Verb.Create` is always part of
+    /// it.
+    pub open_need: Need = Need { class: .None, verbs: [.Known(.Create)] },
+    /// JSON Schema text for the options.
+    pub options_schema: Option<str> = .None,
+    /// The format its options are in.
+    pub options_format: str,
+    /// What can be watched.
+    pub outputs: Vec<OutputSpec> = [],
+    /// Input formats it takes. Empty: it can't be typed into.
+    pub input: Vec<str> = [],
+    /// What typing into it needs, and holding its keyboard. `Verb.Input`
+    /// is always part of it.
+    pub input_need: Need = Need { class: .None, verbs: [.Known(.Input)] },
+    /// What can be asked of a block of this flavor. The same name may need
+    /// more on another flavor.
+    pub methods: Vec<MethodSpec> = [],
+    /// What a block of this flavor reports.
+    pub events: Vec<EventSpec> = [],
+    /// What its size counts.
+    pub size: Open<SizeUnit> = .Known(.None),
+    /// Whether what is started may use the ssh keys that people lend.
+    pub uses_ssh_keys: bool = false,
+    /// Whether its creator sees which program reads the input, so that input
+    /// can be for that program alone.
+    pub knows_reader: bool = false,
+    /// What phux must know about its blocks.
+    pub facts: Facts,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for Flavor {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "Flavor")?
+        Flavor {
+            name: o.must("name", mut r)?,
+            other_names: o.or("other_names", [], mut r)?,
+            title: o.must("title", mut r)?,
+            opens: o.or("opens", true, mut r)?,
+            open_need: o.or_kept("open_need", Need { class: .None, verbs: [.Known(.Create)] }, mut r)?,
+            options_schema: o.may("options_schema", mut r)?,
+            options_format: o.must("options_format", mut r)?,
+            outputs: o.or_kept("outputs", [], mut r)?,
+            input: o.or("input", [], mut r)?,
+            input_need: o.or_kept("input_need", Need { class: .None, verbs: [.Known(.Input)] }, mut r)?,
+            methods: o.or_kept("methods", [], mut r)?,
+            events: o.or_kept("events", [], mut r)?,
+            size: o.or("size", .Known(.None), mut r)?,
+            uses_ssh_keys: o.or("uses_ssh_keys", false, mut r)?,
+            knows_reader: o.or("knows_reader", false, mut r)?,
+            facts: o.must_kept("facts", mut r)?,
+            extra: o.odd(["name", "other_names", "title", "opens", "open_need", "options_schema", "options_format", "outputs", "input", "input_need", "methods", "events", "size", "uses_ssh_keys", "knows_reader", "facts"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "name", x.name)
+        member(mut out, "other_names", x.other_names)
+        member(mut out, "title", x.title)
+        member(mut out, "opens", x.opens)
+        member(mut out, "open_need", x.open_need)
+        member(mut out, "options_schema", x.options_schema)
+        member(mut out, "options_format", x.options_format)
+        member(mut out, "outputs", x.outputs)
+        member(mut out, "input", x.input)
+        member(mut out, "input_need", x.input_need)
+        member(mut out, "methods", x.methods)
+        member(mut out, "events", x.events)
+        member(mut out, "size", x.size)
+        member(mut out, "uses_ssh_keys", x.uses_ssh_keys)
+        member(mut out, "knows_reader", x.knows_reader)
+        member(mut out, "facts", x.facts)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// One flavor, exactly enough to make a block with.
+@derive(Eq)
+pub struct FlavorLine {
+    /// Its exact name.
+    pub made_by: FlavorRef,
+    /// Other names people may use for it.
+    pub other_names: Vec<FlavorName>,
+    /// What a person reads.
+    pub title: str,
+    /// What phux must know about its blocks.
+    pub facts: Facts,
+    /// Whether it is the one meant when the name alone matches several.
+    pub default: bool,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for FlavorLine {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "FlavorLine")?
+        FlavorLine {
+            made_by: o.must_kept("made_by", mut r)?,
+            other_names: o.must("other_names", mut r)?,
+            title: o.must("title", mut r)?,
+            facts: o.must_kept("facts", mut r)?,
+            default: o.must("default", mut r)?,
+            extra: o.odd(["made_by", "other_names", "title", "facts", "default"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "made_by", x.made_by)
+        member(mut out, "other_names", x.other_names)
+        member(mut out, "title", x.title)
+        member(mut out, "facts", x.facts)
+        member(mut out, "default", x.default)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// What a flavor name can mean on this host. The message carries each one's
+/// options beside this, in the same order.
+@derive(Eq)
+pub struct FlavorList {
+    /// Every match.
+    pub flavors: Vec<FlavorLine>,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for FlavorList {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "FlavorList")?
+        FlavorList {
+            flavors: o.must_kept("flavors", mut r)?,
+            extra: o.others(["flavors"]),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "flavors", x.flavors)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+impl Record for FlavorList {
+    fn name() -> str { "FlavorList" }
+    fn max_bytes() -> u64 { 1048576 }
+    fn is_request() -> bool { false }
+}
+
+impl Value for FlavorList {
+    fn take(bytes: [u8], name: str) -> Self fails { Fault } { take_record<FlavorList, FlavorList>(bytes)? }
+    fn put(x: Self, mut out: std.bytes.Bytes) fails { Fault } { put_record<FlavorList, FlavorList>(x, mut out)? }
+}
+
+/// The exact preset that made a block, and who contributed it.
+@derive(Eq)
+pub struct FlavorRef {
+    /// The creator.
+    pub creator: CreatorName,
+    /// Its preset.
+    pub flavor: FlavorName,
+    /// The plugin that contributed the flavor, if not the creator itself.
+    pub from: Option<PluginId> = .None,
+    /// The flavor of the creator's own that a contributed one stands on: its
+    /// facts and outputs. Absent when `flavor` is the creator's own. It never
+    /// changes for a block.
+    pub base: Option<FlavorName> = .None,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for FlavorRef {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "FlavorRef")?
+        FlavorRef {
+            creator: o.must("creator", mut r)?,
+            flavor: o.must("flavor", mut r)?,
+            from: o.may("from", mut r)?,
+            base: o.may("base", mut r)?,
+            extra: o.odd(["creator", "flavor", "from", "base"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "creator", x.creator)
+        member(mut out, "flavor", x.flavor)
+        member(mut out, "from", x.from)
+        member(mut out, "base", x.base)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// Why a block that still has a run is gone.
+@derive(Eq)
+pub enum GoneWhy {
+    /// Someone closed it, or what it was in.
+    Closed,
+    /// It lived and died with another block.
+    With(GoneWhyWith),
+}
+
+impl Part for GoneWhy {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let t = tagged(n, "GoneWhy")?
+        match t.tag {
+            "closed" => { t.alone()?; .Closed },
+            "with" => .With(t.inside(mut r)?),
+            _ => fail t.unknown(),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        match x {
+            .Closed => std.json.push_str(mut out, "closed"),
+            .With(v) => choice(mut out, "with", v),
+        }
+    }
+}
+
+impl Choice for GoneWhy {
+    fn knows(tag: str) -> bool {
+        match tag {
+            "closed" | "with" => true,
+            _ => false,
+        }
+    }
+}
+
+impl Record for GoneWhy {
+    fn name() -> str { "GoneWhy" }
+    fn max_bytes() -> u64 { 4096 }
+    fn is_request() -> bool { false }
+}
+
+impl Value for GoneWhy {
+    fn take(bytes: [u8], name: str) -> Self fails { Fault } { take_record<GoneWhy, GoneWhy>(bytes)? }
+    fn put(x: Self, mut out: std.bytes.Bytes) fails { Fault } { put_record<GoneWhy, GoneWhy>(x, mut out)? }
+}
+
+/// What is in `GoneWhy.With`.
+@derive(Eq)
+pub struct GoneWhyWith {
+    /// That block.
+    pub block: BlockKey,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for GoneWhyWith {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "GoneWhyWith")?
+        GoneWhyWith {
+            block: o.must("block", mut r)?,
+            extra: o.odd(["block"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "block", x.block)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// Where a block runs.
+@derive(Eq)
+pub enum Home {
+    /// On this host.
+    Here,
+    /// On another host.
+    On(HostKey),
+    /// A 1.x remote entry. Its number may now mean another block, so it is
+    /// never matched automatically. A person reconnects or removes it.
+    Unmatched(HomeUnmatched),
+}
+
+impl Part for Home {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let t = tagged(n, "Home")?
+        match t.tag {
+            "here" => { t.alone()?; .Here },
+            "on" => .On(t.inside(mut r)?),
+            "unmatched" => .Unmatched(t.inside(mut r)?),
+            _ => fail t.unknown(),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        match x {
+            .Here => std.json.push_str(mut out, "here"),
+            .On(v) => choice(mut out, "on", v),
+            .Unmatched(v) => choice(mut out, "unmatched", v),
+        }
+    }
+}
+
+/// What is in `Home.Unmatched`.
+@derive(Eq)
+pub struct HomeUnmatched {
+    /// The 1.x host name.
+    pub host_name: str,
+    /// The number it had there.
+    pub old_id: u32,
+}
+
+impl Part for HomeUnmatched {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "HomeUnmatched")?
+        o.closed(["host_name", "old_id"])?
+        HomeUnmatched {
+            host_name: o.must("host_name", mut r)?,
+            old_id: o.must("old_id", mut r)?,
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "host_name", x.host_name)
+        member(mut out, "old_id", x.old_id)
+        out.push_byte('}')
+    }
+}
+
+/// One linked host.
+@derive(Eq)
+pub struct HostLine {
+    /// The host.
+    pub host: HostKey,
+    /// What it is called here. Only a label.
+    pub name: str,
+    /// How the link is.
+    pub link: Open<Link>,
+    /// More about that, for a person.
+    pub note: Option<str> = .None,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for HostLine {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "HostLine")?
+        HostLine {
+            host: o.must("host", mut r)?,
+            name: o.must("name", mut r)?,
+            link: o.must("link", mut r)?,
+            note: o.may("note", mut r)?,
+            extra: o.odd(["host", "name", "link", "note"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "host", x.host)
+        member(mut out, "name", x.name)
+        member(mut out, "link", x.link)
+        member(mut out, "note", x.note)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// A host: its sessions, the hosts it is linked to, who is connected and
+/// what has yet to end.
+///
+/// A client from which anything is hidden gets the sessions it may see. All
+/// the other lists are empty for it, and stay so.
+@derive(Eq)
+pub struct HostView {
+    /// The host.
+    pub host: HostKey,
+    /// Its server process. When it changes, `live` starts again.
+    pub server: InstanceId,
+    /// What the host is called.
+    pub name: str,
+    /// The session that takes in what names no other.
+    pub intake: SessionKey,
+    /// The name of the session for whoever names none, when the config there
+    /// names one. It may not be there yet: a `SESSION_ENSURE` without a name makes
+    /// it. Absent: the one shown last. Only the answer to `HOST_READ` says it.
+    pub opens: Option<str> = .None,
+    /// Rises with every change to anything here.
+    pub live: u64,
+    /// Every session, those of linked hosts included.
+    pub sessions: Vec<SessionLine>,
+    /// Every linked host.
+    pub hosts: Vec<HostLine>,
+    /// Every connected client.
+    pub clients: Vec<ClientLine>,
+    /// Closes another host has not confirmed.
+    pub owed: Vec<Owed>,
+    /// Runs here that must still end, though their blocks are gone.
+    pub stops: Vec<PendingStop>,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for HostView {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "HostView")?
+        HostView {
+            host: o.must("host", mut r)?,
+            server: o.must("server", mut r)?,
+            name: o.must("name", mut r)?,
+            intake: o.must("intake", mut r)?,
+            opens: o.may("opens", mut r)?,
+            live: o.must("live", mut r)?,
+            sessions: o.must_kept("sessions", mut r)?,
+            hosts: o.must_kept("hosts", mut r)?,
+            clients: o.must_kept("clients", mut r)?,
+            owed: o.must("owed", mut r)?,
+            stops: o.must("stops", mut r)?,
+            extra: o.others(["host", "server", "name", "intake", "opens", "live", "sessions", "hosts", "clients", "owed", "stops"]),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "host", x.host)
+        member(mut out, "server", x.server)
+        member(mut out, "name", x.name)
+        member(mut out, "intake", x.intake)
+        member_if(mut out, "opens", x.opens)
+        member(mut out, "live", x.live)
+        member(mut out, "sessions", x.sessions)
+        member(mut out, "hosts", x.hosts)
+        member(mut out, "clients", x.clients)
+        member(mut out, "owed", x.owed)
+        member(mut out, "stops", x.stops)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+impl Record for HostView {
+    fn name() -> str { "HostView" }
+    fn max_bytes() -> u64 { 1048576 }
+    fn is_request() -> bool { false }
+}
+
+impl Value for HostView {
+    fn take(bytes: [u8], name: str) -> Self fails { Fault } { take_record<HostView, HostView>(bytes)? }
+    fn put(x: Self, mut out: std.bytes.Bytes) fails { Fault } { put_record<HostView, HostView>(x, mut out)? }
+}
