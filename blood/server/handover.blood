@@ -134,7 +134,7 @@ pub fn GoesOn.builds(one: GoesOn) fails { Refused } {
     if one.creator == SHARES { let _ = share_carried(one) catch { why => fail damaged_file(why.why) }; return }
     // Any other has its records besides, as a chat of the server in Rust has its file, and starts again from them.
     if one.creator != terminal.NAME { return }
-    terminal.can_take_up(one.carried, one.engine) catch { why => fail damaged_file(why.why) }
+    let _ = terminal.can_take_up(one.carried, one.engine) catch { why => fail damaged_file(why.why) }
 }
 
 // ---- What is in no record ----
