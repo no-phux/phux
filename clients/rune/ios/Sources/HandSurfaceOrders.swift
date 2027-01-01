@@ -3,9 +3,15 @@ import UIKit
 extension HandSurface {
     // MARK: What the orders bring
 
-    /// The paperclip's place in the row of keys, from where the menu of photos and files opens.
+    /// From where the menu of photos and files opens: the paperclip's place in the row of keys, which is there with
+    /// the keyboard. Without it the order came from the More menu, and the keyboard may come back over the foot of
+    /// the screen while this menu is open, so it opens from the More button at the top.
     var attachFrom: CGRect {
-        CGRect(x: safeAreaInsets.left + 8, y: bounds.height - max(keyboardRoom, safeAreaInsets.bottom) - 52, width: 44, height: 44)
+        let side: CGFloat = 44
+        guard keyboardRoom > safeAreaInsets.bottom else {
+            return CGRect(x: bounds.width - safeAreaInsets.right - side - 8, y: safeAreaInsets.top, width: side, height: side)
+        }
+        return CGRect(x: safeAreaInsets.left + 8, y: bounds.height - keyboardRoom - 52, width: side, height: side)
     }
 
     func answer(_ n: UInt32, _ text: String?) {

@@ -298,12 +298,16 @@ async function returns(trial: Trial): Promise<void> {
   trial.server.kill();
   await trial.server.exited;
   await tab.says("the server is shutting down");
+  // Nobody sees this, so it never runs. What follows the click waits for the connection.
+  await tab.view.type("echo unseen-$((2+3))");
+  await tab.view.press("Enter");
   await trial.serve();
   await tab.view.click("#says button");
-  await tab.sees("$");
   await tab.view.type("echo here-$((2+3))");
   await tab.view.press("Enter");
   await tab.sees("here-5");
+  if ((await tab.text()).includes("unseen-"))
+    throw new Failure("what was typed while detached ran");
   door.kill("SIGINT");
   await door.exited;
 }

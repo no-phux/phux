@@ -6,6 +6,7 @@ pub struct State {
     pub held: Option<Held> = .None,
     /// Less than a row of the wheel, kept for the next turn of it.
     pub wheel: f32 = 0.0,
+    pub swipe: TerminalScroll = TerminalScroll {},
     /// The cell where a program last saw the pointer.
     pub told: Option<(desk.base.PaneRef, u64, u64)> = .None,
     /// Where the clipboard goes when it has been read.
@@ -15,6 +16,10 @@ pub struct State {
     /// A folder that a link names, and the session its shell would be in.
     pub folder: Option<(str, str)> = .None,
     pub link: Option<Link> = .None,
+    /// Counts the links, so that an answer about an earlier one is not taken for this one.
+    pub link_turn: u64 = 0,
+    /// A `file://` link that names a computer, until this one has said its own name.
+    pub named: Option<(desk.base.PaneRef, FileLink)> = .None,
     pub find: Option<Find> = .None,
     /// What an input method has put together so far.
     pub composing: str = "",
@@ -184,6 +189,8 @@ pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut ou
         return
     }
     if news is .Due { what } { if what == "pressed" { s.pressed = false } else { steer_on(mut s, f, what, mut out) } }
+    if news is .Checkout { turn, answer } { looked(mut s, f, turn, answer, mut out) }
+    if news is .Ran { what: "host", out: name, .. } { host_said(mut s, f, name.trim(), mut out) }
     if news is .Shut { what: "find" } { if std.mem.take(mut s.find) is .Some(x) { out.asks.push(.Touch { on: x.on, touch: .Found }) } }
     if news is .Loaded { what: "paste", text, .. } { if std.mem.take(mut s.into) is .Some(on) { paste(mut s, f, on, text ?? "", mut out) } }
 }

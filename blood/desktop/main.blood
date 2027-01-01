@@ -143,6 +143,7 @@ pub fn main() -> u8 needs { Io } {
             attached = tui_turn(move attached, mut a, edge.phux, served, mut changed)
             a.hear_programs()
             a.hear_bells()
+            if a.advance_slides(now) { changed = true }
             if a.tick() { changed = true }
             if a.catch_up(changed || (if due is .Some(t) { now >= t } else { false })) { changed = true }
             for id in [w.id for w in a.windows if r.is_open(w.id) && !takes.contains(w.id)] {
@@ -162,6 +163,7 @@ pub fn main() -> u8 needs { Io } {
             for l in a.lines { consider(mut wake, l.wake()) }
             consider(mut wake, pace.wake())
             if studio.busy { wake = sooner(wake, now + PAINT_NS) }
+            consider(mut wake, a.slides_wake(now))
             consider(mut wake, alone.wake())
             let open = open_files(a, system, alone.watch())
             if attached is .Some(p) {

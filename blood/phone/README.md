@@ -39,6 +39,12 @@ time. Swipe across the focused terminal to step through folded panes or
 compact tabs, also when a program handles the mouse: it gets taps and
 vertical scrolling, and no sideways movement.
 
+In a full-screen terminal app that handles the mouse, drag one row for
+the first wheel click, then three rows per click. Reversing direction
+starts fresh. A flick adds at most two clicks after lift. In a pager
+that uses arrow keys for scrolling, lifting your finger stops sending
+keys immediately. Ordinary terminal scrollback keeps its smooth glide.
+
 Run `bun tools/main.ts desk run blood/desktop/scripts/hand-resize.desk` with
 `PHUX` set to a phux 2 binary to exercise folding, typing and reopening.
 The [Android app](../../clients/rune/android) offers this layout as **Native

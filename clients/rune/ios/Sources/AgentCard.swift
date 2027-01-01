@@ -125,11 +125,11 @@ final class AgentCard {
 extension HandChoices {
     /// Keep prompts and question text off the Lock Screen.
     var presence: AgentPresence {
-        let waiting = panes.filter { $0.state == "needs_you" }
+        let asking = panes.filter { $0.state == "needs_you" }
         let working = panes.filter { $0.state == "working" }
-        let headline = waiting.isEmpty ? "\(working.count) working"
-            : waiting.count == 1 ? "1 needs you" : "\(waiting.count) need you"
-        let rows = (waiting + working).prefix(3).map { p in
+        let headline = waiting == 0 ? "\(working.count) working"
+            : waiting == 1 ? "1 needs you" : "\(waiting) need you"
+        let rows = (asking + working).prefix(3).map { p in
             var url = URLComponents()
             url.scheme = "phux"
             url.host = "pane"
@@ -139,7 +139,7 @@ extension HandChoices {
             return AgentPresence.Row(title: p.agent.isEmpty ? "Terminal" : p.agent, detail: "\(p.session) · \(p.host)",
                                      state: p.state, link: link ?? "phux://inbox")
         }
-        return AgentPresence(waiting: waiting.count, working: working.count, headline: headline,
+        return AgentPresence(waiting: waiting, working: working.count, headline: headline,
                              host: hosts.joined(separator: ", "), rows: rows, at: 0)
     }
 }

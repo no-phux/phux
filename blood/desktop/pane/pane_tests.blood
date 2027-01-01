@@ -90,6 +90,56 @@ test "a touchpad scrolls as far as the fingers move, and a wheel by whole rows" 
     assert moved(out.asks[1]) == 60.0
 }
 
+priv fn drag_rows(mut s: State, f: desk.base.Facts, dy: f32, mut out: desk.base.Out) {
+    update(mut s, f, event(.Wheel { dx: 0.0, dy, precise: true }, 25.0, 45.0, false), mut out)
+}
+
+test "a phone drag in a full-screen mouse program travels by clicks, then reverses without waiting for output" {
+    let s = State {}
+    let t = tile_of()
+    t.mouse = true
+    t.alternate = true
+    let f = facts(t)
+    f.hand = .Some(desk.base.Hand {})
+    let out = desk.base.Out {}
+    s.swipe.phase(ui.engine.WHEEL_PHASE_BEGAN << ui.engine.WHEEL_PHASE_SHIFT)
+    for _ in 0..24u64 { drag_rows(mut s, f, -10.0, mut out) }
+    assert out.asks.len() == 4
+    drag_rows(mut s, f, 20.0, mut out)
+    assert out.asks.len() == 5
+    assert out.asks[4] is .Input { act: .SendMouse { mouse, .. }, .. } && mouse.button == bphux.input.B_WHEEL_DOWN && mouse.col == 2 && mouse.row == 2
+    s.swipe.phase(ui.engine.WHEEL_PHASE_CHANGED << ui.engine.WHEEL_MOMENTUM_SHIFT)
+    drag_rows(mut s, f, -300.0, mut out)
+    assert out.asks.len() == 5
+    for _ in 0..60u64 { drag_rows(mut s, f, 80.0, mut out) }
+    assert out.asks.len() == 7
+    s.swipe.phase(ui.engine.WHEEL_PHASE_BEGAN << ui.engine.WHEEL_PHASE_SHIFT)
+    drag_rows(mut s, f, 10.0, mut out)
+    assert out.asks.len() == 7
+    drag_rows(mut s, f, 10.0, mut out)
+    assert out.asks.len() == 8
+}
+
+test "a phone pager gets no arrow keys from momentum or a different pane's fractional drag" {
+    let s = State {}
+    let t = tile_of()
+    t.alternate = true
+    t.arrows = true
+    let f = facts(t)
+    f.hand = .Some(desk.base.Hand {})
+    let out = desk.base.Out {}
+    drag_rows(mut s, f, -40.0, mut out)
+    assert out.asks.len() == 2 && out.asks[0] is .Input { act: .SendKey { .. }, .. }
+    s.swipe.phase(ui.engine.WHEEL_PHASE_CHANGED << ui.engine.WHEEL_MOMENTUM_SHIFT)
+    drag_rows(mut s, f, -400.0, mut out)
+    assert out.asks.len() == 2
+    s.swipe.phase(ui.engine.WHEEL_PHASE_BEGAN << ui.engine.WHEEL_PHASE_SHIFT)
+    assert s.swipe.turn(t, 15.0) == 0
+    t.pane.line.gen += 1
+    assert s.swipe.turn(t, 10.0) == 0
+    assert s.swipe.turn(t, 500.0) == 4
+}
+
 test "a finger that goes mostly up or down turns the wheel of a program that takes the mouse" {
     let s = State {}
     let t = tile_of()
@@ -163,13 +213,13 @@ priv fn followed(target: ui.terminal.LinkTarget) -> Link {
 test "only links of the web open, and a file is shown with its folder" {
     assert followed(.Url("https://example.com/a")).opens
     assert !followed(.Url("javascript:alert(1)")).opens
-    assert !followed(.Url("file:///etc/passwd")).opens
+    assert !followed(.Url("ftp://a.test/b")).opens
     let l = followed(.File { path: "src/a.rs", line: .Some(3), col: .None })
     assert l.shown == "/work/src/a.rs" && l.line == .Some(3)
 }
 
 test "a link that was shown in full opens at once, but not one that would open as another" {
-    for (url, asks) in [("https://example.com/a", false), ("https://example.com", false), ("https://example.com/a/../b", true), ("file:///etc/passwd", true)] {
+    for (url, asks) in [("https://example.com/a", false), ("https://example.com", false), ("https://example.com/a/../b", true), ("ftp://a.test/b", true)] {
         let s = State {}
         let out = desk.base.Out {}
         follow(mut s, facts(tile_of()), on(), .Url(url.clone()), true, mut out)

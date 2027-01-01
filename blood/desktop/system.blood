@@ -38,8 +38,8 @@ pub fn hear_system(mut a: desk.app.App, mut edge: desk.edge.Edge, win: u32) -> V
                 a.opened = .Some(win)
                 heard.push(.In { win, msg: .Run { name: command.clone() } })
             },
-            .Chosen { request, items } => if request == desk.app.CHOSEN { heard.push(desk.edge.chosen(items)) },
-            .Failed { id, message } => if id == desk.app.CHOSEN { heard.push(desk.edge.chosen_not(message)) },
+            .Chosen { request, items } => heard.push(if request == desk.app.CHOSEN { desk.edge.chosen(items) } else { edge.arrived(request, items) }),
+            .Failed { id, message } => heard.push(if id == desk.app.CHOSEN { desk.edge.chosen_not(message) } else { desk.edge.arrived_not(id, message) }),
         }
     }
 }

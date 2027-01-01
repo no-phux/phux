@@ -22,6 +22,9 @@ ui=$(bun -e 'import { androidUi, exclusively, workspace } from "../../../tools/s
 javac --release 17 -cp "$api" -d "$tmp" ./*.java native/*.java \
     "$ui"/java/org/bloodlang/ui/*.java tests/ComputersTest.java
 java -ea -cp "$tmp:$json:$api" dev.phux.phone.ComputersTest "$tmp"
+# The same Workspace on a Looper of the test's own.
+javac --release 17 -d "$tmp/looper" tests/looper/*.java
+java -ea -cp "$tmp/looper:$tmp:$api" dev.phux.phone.WatchTest
 
 # Link only the recognizer, without the Android renderer or a running JVM.
 jdk=${JAVA_HOME:-$(javac -J-XshowSettings:properties -version 2>&1 | sed -n 's/^ *java.home = //p')}

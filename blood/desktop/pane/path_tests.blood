@@ -1,0 +1,88 @@
+/// A click on a path or a `file://` link: whose file it is, and whether there is one.
+namespace desk.pane
+
+/// Panes of this computer, or with a name of that one.
+priv fn facts_on(computer: str) -> desk.base.Facts {
+    let t = tile_of()
+    t.cwd = "/work"
+    let f = facts(t)
+    f.frames[0].computer = computer.clone()
+    f
+}
+
+priv fn click(mut s: State, f: desk.base.Facts, target: ui.terminal.LinkTarget) -> desk.base.Out {
+    let out = desk.base.Out {}
+    follow(mut s, f, on(), target, true, mut out)
+    out
+}
+
+priv fn hear(mut s: State, f: desk.base.Facts, move news: desk.base.News) -> desk.base.Out {
+    let out = desk.base.Out {}
+    heard(mut s, f, move news, mut out)
+    out
+}
+
+priv fn asks_for(out: desk.base.Out, path: str) -> bool { out.asks.any({ a => a is .Checkout { of: .There { path: p }, .. } && p == path }) }
+
+priv fn my_name(name: str) -> desk.base.News { .Ran { what: "host", status: .Some(0), out: "${name}\n", err: "" } }
+
+priv fn shown(s: State) -> (str, bool) { if s.link is .Some(l) { (l.shown.clone(), l.opens) } else { ("", false) } }
+
+test "a path without a file says so, and neither opens nor is edited" {
+    let (s, f) = (State {}, facts_on(""))
+    assert asks_for(click(mut s, f, .File { path: "a.rs", line: .Some(3), col: .Some(7) }), "/work/a.rs")
+    assert s.link is .Some(l) && l.opens && l.line == .Some(3)
+    // The answer about an earlier link is not about this one.
+    let _ = hear(mut s, f, .Checkout { turn: s.link_turn - 1, answer: .Refused { why: bphux.state.NOT_THERE.clone() } })
+    assert shown(s) == ("/work/a.rs", true)
+    // What cannot be told is no answer.
+    let _ = hear(mut s, f, .Checkout { turn: s.link_turn, answer: .Refused { why: "The server is busy." } })
+    assert shown(s) == ("/work/a.rs", true)
+    let _ = hear(mut s, f, .Checkout { turn: s.link_turn, answer: .Refused { why: bphux.state.NOT_THERE.clone() } })
+    assert s.link is .Some(l) && l.missing && !l.opens && !edits(f, l) && !views(f, l)
+}
+
+test "a path from home is whole once the pane's computer has said where that is" {
+    for (computer, opens) in [("", true), ("far", false)] {
+        let (s, f) = (State {}, facts_on(computer))
+        let out = click(mut s, f, .File { path: "~/a.rs", line: .None, col: .None })
+        assert out.asks.any({ a => a is .Checkout { of: .Home, .. } }) && shown(s) == ("~/a.rs", false)
+        assert asks_for(hear(mut s, f, .Checkout { turn: s.link_turn, answer: .Home("/home/me") }), "/home/me/a.rs")
+        assert shown(s) == ("/home/me/a.rs", opens)
+    }
+}
+
+test "a file link of this computer is a path" {
+    let (s, f) = (State {}, facts_on(""))
+    for url in ["file:///tmp/a%20b#12", "FILE://localhost/tmp/a%20b#12"] {
+        assert asks_for(click(mut s, f, .Url(url.clone())), "/tmp/a b")
+        assert s.link is .Some(l) && l.opens && l.file && l.line == .Some(12)
+    }
+    // One with a name waits for this computer's own.
+    s.link = .None
+    let out = click(mut s, f, .Url("file://box.lan/tmp/a"))
+    assert out.asks.len() == 1 && out.asks[0] is .Exec { .. } && s.link is .None
+    assert asks_for(hear(mut s, f, my_name("Box")), "/tmp/a") && shown(s) == ("/tmp/a", true)
+}
+
+test "a file of another computer never opens here" {
+    let (s, f) = (State {}, facts_on(""))
+    // As `ls --hyperlink` writes it over ssh.
+    let _ = click(mut s, f, .Url("file://other/etc/passwd"))
+    let _ = hear(mut s, f, my_name("box"))
+    assert s.link is .Some(l) && !l.opens && !l.file && l.shown == "file://other/etc/passwd"
+    // The name is not asked for twice, and an answer that nobody waits for does nothing.
+    s.link = .None
+    let _ = hear(mut s, f, my_name("other"))
+    assert s.link is .None
+    let far = facts_on("far")
+    for target in [ui.terminal.LinkTarget.Url("file:///etc/passwd"), .Url("file://box/etc/passwd"), .File { path: "/etc/passwd", line: .None, col: .None }] {
+        let _ = click(mut s, far, target)
+        assert s.link is .Some(l) && !l.opens
+    }
+}
+
+test "only a name that is the same with or without its domain is this computer's" {
+    assert same_host("box", "BOX") && same_host("box.lan", "box") && same_host("box", "box.lan")
+    assert !same_host("box.lan", "box.net") && !same_host("box", "bo") && !same_host("box", "")
+}
