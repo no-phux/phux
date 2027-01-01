@@ -11,7 +11,7 @@
 #![deny(rustdoc::private_intra_doc_links)]
 
 pub use phux_edge::{
-    atomic, audit, auth, connector, hub, owner_dir, telemetry, transport, uplink, workload,
+    asked, atomic, audit, auth, connector, hub, owner_dir, telemetry, transport, uplink, workload,
 };
 pub(crate) use phux_edge::{policy, push};
 
