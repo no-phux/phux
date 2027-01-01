@@ -45,12 +45,18 @@ pub struct Source {
     pub credentials_retry_at_ms: i64 = 0,
 }
 
-pub fn State.ran_just_now(s: State, now: i64) -> bool { s.last_run_ms != 0 && now - s.last_run_ms < RUNS_APART }
+pub fn State.ran_just_now(s: State, now: i64) -> bool { just_now(s.last_run_ms, now, RUNS_APART) }
+
+/// A time later than now is from a clock that was ahead, and counts as none.
+priv fn just_now(at: i64, now: i64, apart: i64) -> bool { at != 0 && at <= now && now - at < apart }
 
 /// Whether it may be asked. A wish for a new reading never ends the wait after a 429.
 pub fn Source.is_due(s: Source, now: i64, eager: bool) -> bool {
-    now >= s.retry_at_ms && (eager || s.last_attempt_ms == 0 || now - s.last_attempt_ms >= APART)
+    !s.waits(now) && (eager || !just_now(s.last_attempt_ms, now, APART))
 }
+
+/// It had a 429, and asks nothing for now. Nobody waits longer than the longest wait.
+priv fn Source.waits(s: Source, now: i64) -> bool { now < s.retry_at_ms && s.retry_at_ms - now <= WAITS_MOST }
 
 pub fn Source.fails_with(mut s: Source, why: str, rejected: bool) { s.last_error = .Some(why.clone()); s.rejected = rejected }
 
@@ -80,7 +86,7 @@ pub fn Source.takes(mut s: Source, who: Plan, got: Result<Vec<Window>, Trouble>,
 
 /// What was last read, and how far it can be trusted.
 pub fn Source.last(s: Source, who: Plan, now: i64) -> Plan {
-    if now < s.retry_at_ms { return s.with_last(who, if s.last_good is .Some(_) { "stale" } else { "error" }, .Some("rate limited, retry in ${wait(s.retry_at_ms - now)}")) }
+    if s.waits(now) { return s.with_last(who, if s.last_good is .Some(_) { "stale" } else { "error" }, .Some("rate limited, retry in ${wait(s.retry_at_ms - now)}")) }
     if s.last_error is .Some(why) { return s.with_last(who, if s.rejected { "unavailable" } else { "error" }, .Some(why.clone())) }
     let .Some(good) = s.last_good else { return s.with_last(who, "error", .Some("no reading yet")) }
     let is_old = if good.fetched_at_ms is .Some(at) { now - at > STALE_AFTER } else { true }

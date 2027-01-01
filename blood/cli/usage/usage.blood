@@ -49,11 +49,16 @@ priv fn told(c: Usage, mut out: phux.Out, store: Store, mut state: State, dir: s
     let is_new = wish is .Some(_) && wish != state.refresh_seen
     if is_new { state.refresh_seen = wish.clone() }
     state.last_run_ms = now
+    // Kept before anybody is asked: a hook that can keep nothing would ask every vendor each time.
+    let can_keep = try store.save(state)
+    if c.publish && !c.refresh && can_keep is .Err(e) { out.say(.Warn, unsaved(dir, e)); return }
     let s = Snapshot { host: host_name(), observed_at_ms: now, plans: collected(Places.found(), mut state, now, c.refresh || is_new) }
-    if (try store.save(state)) is .Err(e) { out.say(.Warn, "usage: could not save state in ${dir}: ${phux.line.in_words(e)}") }
+    if (try store.save(state)) is .Err(e) { out.say(.Warn, unsaved(dir, e)) }
     if c.refresh || s.is_news(had) { for l in mut server { keeps(mut l, s)? } }
     if out.json { out.line(std.json.encode(s)) } else { out.write(s.text(now)) }
 }
+
+priv fn unsaved(dir: str, e: std.sys.IoError) -> str { "usage: could not save state in ${dir}: ${phux.line.in_words(e)}" }
 
 /// What is there now, and the last wish of a client.
 priv fn kept(mut l: phux.link.Link) -> (Option<Snapshot>, Option<str>) needs { phux.Io } fails { phux.Refusal } {
