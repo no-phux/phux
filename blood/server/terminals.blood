@@ -102,6 +102,8 @@ pub linear struct Shells {
     priv finds: Finds = Finds {},
     /// What is kept on the disk, if anything is.
     pub lines: Option<Lines> = .None,
+    /// Programs that have begun, for who gives each its place. The loop takes them out.
+    pub begun: Vec<wire.ProcIdentity> = [],
 }
 
 pub fn Shells.new(base: u64, move settings: terminal.Settings, clock: agents.Now, move book: agents.Book) -> Shells {
@@ -274,6 +276,7 @@ pub fn Shells.hear_one(mut s: Shells, i: u64, what: terminal.What) needs { Shell
     match what {
         .Started => {
             let proc: Option<wire.ProcIdentity> = if s.ts.processes(s.all[i].n) is .Some(p) { identity_of(p.0) } else { .None }
+            if proc is .Some(one) { s.begun.push(one.clone()) }
             s.says.push(.Started(creator.Started { generation, block, run, proc }))
             s.status(i)
         },

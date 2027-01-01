@@ -130,7 +130,7 @@ priv fn KeyLine.writes(mut l: KeyLine) -> bool needs { std.os.Libc } {
 
 /// It is always heard, so that its end is known while it waits.
 priv fn KeyLine.watch(mut l: KeyLine, mut poll: std.sys.Poller) needs { std.sys.Poll } {
-    let wants: Option<Wants> = if l.is_gone { .None } else if l.is_last { .Some(.Write) } else if l.is_full() { .Some(.Rests) } else if l.tx.is_empty() { .Some(.Read) } else { .Some(.Both) }
+    let wants: Option<Wants> = if l.is_gone { .None } else if l.is_last { .Some(.Write) } else if l.is_full() { .Some(if l.tx.is_empty() { .Rests } else { .Write }) } else if l.tx.is_empty() { .Some(.Read) } else { .Some(.Both) }
     if wants == l.watched { return }
     let token = Whose.Key(l.id).token()
     if wants is .Some(now) {

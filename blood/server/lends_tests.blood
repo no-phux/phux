@@ -212,3 +212,35 @@ test "what a program asks ahead is heard in its turn and not without end, and it
         assert all == "000000010500000001050000000105" && d.k.lines.len() == 1 && d.b.h.lends.until() is .None
     }
 }
+
+test "a program that is full of requests still gets the rest of a long answer once it reads" {
+    provide { std.sys.Host, std.os.Libc, Bsd } {
+        let at = std.r#test.TempDir.with_prefix("phux-keys")?
+        defer at.close() ?? {}
+        let d = new_desk(at.path())?
+        defer (move d).close()
+        let lender = d.b.owner()
+        let _ = d.offers(lender)
+        let _ = d.offers(lender)
+        let slow = d.comes()?
+        defer std.os.close_quiet(move slow)
+        std.os.set_nonblocking(slow) ?? {}
+        asks_agent(slow, [11])
+        asks_agent(slow, [11])
+        let more = Vec.zeroed_u8(65536)
+        for _ in 0..40 { let _ = std.os.send(slow, more) ?? 0; d.goes_round() }
+        let first = d.k.lines[0].waits.get()?
+        let list = Vec.zeroed_u8(255_000)
+        list[0] = 12
+        let no = d.replies(lender, first, list)?
+        d.goes_round()
+        let (left, watched) = (d.k.lines[0].tx.len(), d.k.lines[0].watched)
+        let (got, buf) = (0u64, Vec.zeroed_u8(65536))
+        for _ in 0..20 {
+            while (try std.os.recv(slow, mut buf)) is .Ok(n) { got += n }
+            d.goes_round()
+        }
+        assert no == "" && left > 0 && watched == Option.Some(Wants.Write)
+        assert got == 255_004 && d.k.lines.len() == 1
+    }
+}

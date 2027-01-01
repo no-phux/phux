@@ -111,6 +111,7 @@ pub fn Loop.rounds(mut l: Loop, mut host: Host, worker: store.Worker, files: Fil
         if host.rereads_now() is .Some(path) { files.give(.Reread(path)) }
         if std.mem.take(mut host.installed.is_due) { beside.tell(.LookFor(host.shell.clone(), host.installed.names.clone())) }
         for one in move std.mem.take(mut host.starts.tells) { beside.tell(move one) }
+        for one in std.mem.take(mut l.shells.begun) { beside.tell(.Scope(one.clone())) }
         // Behind the settings, which say who hears of it.
         for one in move std.mem.take(mut host.ears.heard) { beside.tell(.Heard(move one)) }
         l.edges(mut host, now)
