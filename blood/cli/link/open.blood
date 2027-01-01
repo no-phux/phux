@@ -56,6 +56,9 @@ pub struct Opened {
     pub session: Option<str>,
     /// Whether an earlier request under the same key did it.
     pub replayed: bool,
+    /// That phux's server was started for it on that computer.
+    @std.Json(omit_empty: true)
+    pub started_server: Option<bool>,
     pub block: Option<BlockRow>,
 }
 
@@ -135,7 +138,7 @@ pub fn Link.opened(mut l: Link, applied: wire.Applied) -> Opened needs { phux.Io
     }
     let name: Option<str> = .None
     for s in l.host()?.sessions { if session == .Some(s.session.key) { name = .Some(s.session.name.clone()) } }
-    Opened { terminal_id: number, satellite: computer, session: name, replayed: applied.again, block: row }
+    Opened { terminal_id: number, satellite: computer, session: name, replayed: applied.again, started_server: if l.started { .Some(true) } else { .None }, block: row }
 }
 
 /// The block once it is not starting any more.

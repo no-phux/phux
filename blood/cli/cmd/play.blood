@@ -105,7 +105,7 @@ pub fn run(c: Play, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refu
     let path = try { let _ = std.sys.Fs.stat(c.file)?; std.sys.Fs.resolve(c.file)? } catch { why => { out.error("play: cannot read ${c.file}: ${phux.line.in_words(why)}"); return 1 } }
     let cast = match try c.load(path) { .Ok(cast) => cast, .Err(no) => { out.error(no.message); return 1 } }
     let socket = if out.socket.is_empty() { place.socket() } else { out.socket.clone() }
-    let (l, target) = phux.link.of(mut out, c.target ?? "")?
+    let (l, target) = phux.link.of_here(mut out, c.target ?? "", "this shows a screen, an app or files of this computer")?
     let at: wire.PlaceAt = if c.target is .Some(_) { phux.layout.beside(l.block(target)?.block.block, c.split, c.ratio)? }
     else if l.own()? is .Some(own) { phux.layout.beside(own.block.block, c.split, c.ratio)? }
     else { .NewTab(wire.PlaceAtNewTab { session: l.for_a_new_one(.None)? }) }

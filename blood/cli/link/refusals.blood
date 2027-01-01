@@ -11,7 +11,7 @@ pub fn refusal(why: phux.line.Trouble) -> phux.Refusal {
         .NotLetIn(_) => phux.refused("permission_denied", text, "", 2),
         .Old => old(""),
         .Newer => phux.refused("unsupported_server", text, "", 1),
-        .Unreached { .. } | .Broke(_) | .Over(_) | .Dismissed =>
+        .Unreached { .. } | .Broke(_) | .Over(_) | .Away(_) | .Dismissed =>
             phux.refused("server_disconnected", text, "`phux status` says whether the server still runs", 1),
         .Silent(_) => phux.refused("timeout", text, "`phux doctor` looks for what is wrong", 4),
         .Nonsense(_) => phux.refused("transport", text, "", 1),
@@ -43,5 +43,6 @@ priv fn of_server(no: server.Failed) -> phux.Refusal {
     }
     let r = phux.refused(code, no.message, remedy, if gone { 1 } else { 2 })
     r.cause = reason
+    r.is_not_here = remedy == LIST
     r
 }

@@ -491,8 +491,8 @@ fn blocked_log_open_is_bounded_by_the_overall_deadline() {
         .custom_flags(libc::O_NONBLOCK)
         .open(&log)
         .expect("read the log");
-    let serves = || UnixStream::connect(&fixture.socket).ok();
-    if common::until(Duration::from_secs(2), serves).is_some() {
+    let connects = || UnixStream::connect(&fixture.socket).is_ok();
+    if common::eventually(Duration::from_secs(2), connects) {
         fixture.server.capture_pid();
         fixture.assert_cleaned_up();
     }

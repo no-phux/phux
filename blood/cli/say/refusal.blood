@@ -18,6 +18,8 @@ pub struct Refusal {
     pub recovery: Option<std.json.Value> = .None,
     /// It is only a sentence, so a script reads `ADVICE` where a person reads nothing more.
     pub is_plain: bool = false,
+    /// Nothing is called that here. Something on another computer may be: `Out.elsewhere` then goes before the remedy.
+    pub is_not_here: bool = false,
 }
 
 pub const ADVICE: str = "fix what the message names and retry; `phux doctor` checks the install"

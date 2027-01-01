@@ -38,7 +38,7 @@ pub struct Forked {
 priv struct Copied { launch: plugin.Launch, argv: Vec<str>, record: Option<str> = .None }
 
 pub fn fork(c: Fork, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
-    let (l, target) = phux.link.of(mut out, c.target)?
+    let (l, target) = phux.link.of_here(mut out, c.target, phux.agent.STARTS_HERE)?
     let of = l.block(target)?
     l.watch(of.session)?
     let s = l.current()?

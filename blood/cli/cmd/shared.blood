@@ -8,9 +8,6 @@ pub struct Remote {
     pub remote: Option<str>,
 }
 
-/// ` on 'box'`, for a sentence about what was done there.
-pub fn Remote.there(r: Remote) -> str { if r.remote is .Some(host) { " on ${quoted(host)}" } else { "" } }
-
 /// `KEY=VALUE`.
 @derive(Show)
 pub struct Assignment { pub key: str, pub value: str }

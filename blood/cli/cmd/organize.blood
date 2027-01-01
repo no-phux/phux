@@ -57,6 +57,7 @@ pub struct Undone {
 }
 
 pub fn run(c: Organize, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    if c.session is .Some(typed) { phux.far.stays(mut out, typed, phux.far.OF_HERE)? }
     let l = phux.link.here(mut out, false)?
     if c.undo { return undo(mut l, c.session, mut out)? }
     let places = look(mut l)?

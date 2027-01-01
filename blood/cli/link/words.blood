@@ -67,12 +67,6 @@ priv fn host_end(said: str) -> Option<u64> {
     .None
 }
 
-/// The computer that stands before a target, and the rest of it.
-pub fn computer(said: str) -> (str, str) {
-    let .Some(at) = host_end(said) else { return ("", said.clone()) }
-    (said[..at].clone(), said[at + 1..].clone())
-}
-
 priv fn marked(on: str, rest: str, said: str) -> Option<Target> fails { Wrong } {
     if rest.is_empty() { return .None }
     let more = rest.clone()

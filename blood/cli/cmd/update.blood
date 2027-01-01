@@ -97,7 +97,7 @@ pub fn go(w: Wish, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refus
         phux.service.after_update(tells, mut out)
         if !out.json { ask_after(here.install.program, mut out) }
     }
-    0
+    done.exit()
 }
 
 /// The first `phux` of `PATH`, when it is not the one that is updated. With an old one there, every update looks as if it

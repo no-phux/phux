@@ -21,6 +21,9 @@ pub struct Outcome {
     pub desktop: Option<Desktop> = .None,
 }
 
+/// What is installed is not what serves, if a server went back.
+pub fn Outcome.exit(o: Outcome) -> u8 { if o.servers.any({ s => s.went is .WentBack(_) }) { 2 } else { 0 } }
+
 /// What `--json` says. A new field is no new version of it.
 @derive(std.Json, std.JsonSchema)
 pub struct Report {

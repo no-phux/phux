@@ -15,6 +15,9 @@ test "a full update installs, checks and hands off, and tells each phase" {
         assert r.artifact is .Some(x) && x.archive == a.name && x.sha256 is .Some(_) && r.backup is .Some(_)
         assert noted(root, "log") == [a.url.clone(), a.sidecar(), a.signature()]
         assert noted(root, "said") == ["checking the stable channel...", "verifying the signature...", "installing...", "handing the server off..."]
+        assert o.exit() == 0
+        o.servers[0].went = .WentBack("the old one")
+        assert o.exit() == 2 && std.text.join(o.lines(), "\n").contains("nothing was lost")
         let lines = o.lines()
         assert lines.contains("updated ${r.from} -> v9.9.9: phux-mcp, phux")
     }
