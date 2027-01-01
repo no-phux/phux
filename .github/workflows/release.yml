@@ -52,7 +52,8 @@ permissions:
 
 concurrency:
   group: release
-  cancel-in-progress: false
+  # Each waits in line: one that gave way to the next took a rewrite of the release PR with it.
+  queue: max
 
 jobs:
   release-please:
