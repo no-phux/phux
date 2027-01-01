@@ -22,6 +22,6 @@ Package {
             caps: []
         }
     ]
-    ffi: Ffi { symbols: ["bphux_*", "cfmakeraw", "dup2", "getppid", "tcgetattr", "tcsetattr"] },
+    ffi: Ffi { symbols: ["bphux_*", "cfmakeraw", "dup2", "getppid", "setsockopt", "tcgetattr", "tcsetattr"] },
     test_caps: [.Fs]
 }

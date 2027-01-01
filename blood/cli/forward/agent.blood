@@ -1,0 +1,94 @@
+/// The ssh-agent of this computer, and what is in its words (draft-ietf-sshm-ssh-agent).
+namespace phux.forward
+
+pub const LISTS: u8 = 11
+priv const LISTED: u8 = 12
+pub const SIGNS: u8 = 13
+pub const REFUSED: u8 = 5
+priv const LONGEST: u64 = 262144
+
+/// One question to it and its answer. It may ask its user first, so nobody waits for it.
+pub struct Talk { fd: i32, out: std.bytes.Bytes, came: std.bytes.Bytes, watched: Wants = Wants {} }
+
+pub fn Talk.of(socket: str, message: [u8]) -> Talk needs { std.os.Libc } fails { Wrong } {
+    let fd = match dials_unix(socket) { .There(fd) => fd, .Waits(fd) => fd, .No(why) => fail Wrong { why } }
+    let out = std.bytes.Bytes.new()
+    out.push_u32_be(message.len().to_u32())
+    out.push_bytes(message)
+    Talk { fd, out, came: std.bytes.Bytes.new() }
+}
+
+/// Its whole answer once that is there.
+pub fn Talk.step(mut t: Talk) -> Option<Vec<u8>> needs { std.os.Libc } fails { Wrong } {
+    while !t.out.is_empty() {
+        match gives(t.fd, t.out) { .Bytes(n) => t.out.consume(n), .NotNow => return .None, .Broke(why) => fail Wrong { why } }
+    }
+    let buf: [u8; 4096] = [0; 4096]
+    loop {
+        if t.came.len() >= 4 {
+            let len = std.bytes.load_u32_be(t.came, 0).to_u64()
+            if len > LONGEST { fail Wrong { why: "the agent's answer is too long" } }
+            if t.came.len() >= 4 + len { return .Some(t.came.view_of()[4..4 + len].to_vec()) }
+        }
+        match takes(t.fd, mut buf) {
+            .Bytes(n) => { if n == 0 { fail Wrong { why: "the agent ended" } }; t.came.push_bytes(buf[..n]) },
+            .NotNow => return .None,
+            .Broke(why) => fail Wrong { why },
+        }
+    }
+}
+
+pub fn Talk.watch(mut t: Talk, mut poll: std.sys.Poller) needs { std.sys.Poll } { t.watched = watches(mut poll, t.fd, t.watched, if t.out.is_empty() { Wants { read: true } } else { Wants { write: true } }) }
+
+/// A closed socket is in no poll any more.
+pub fn Talk.close(t: Talk) needs { std.os.Libc } { std.os.close_quiet(std.os.from_raw(t.fd)) }
+
+/// The string at `at`, and where the next begins.
+priv fn string_at(bytes: [u8], at: u64) -> Option<(Vec<u8>, u64)> {
+    if bytes.len() < at + 4 { return .None }
+    let end = at + 4 + std.bytes.load_u32_be(bytes, at).to_u64()
+    if end > bytes.len() { .None } else { .Some((bytes[at + 4..end].to_vec(), end)) }
+}
+
+/// The key that a request wants a signature of.
+pub fn key_to_sign(message: [u8]) -> Option<Vec<u8>> {
+    if message.is_empty() || message[0] != SIGNS { return .None }
+    let (key, _) = string_at(message, 1)?
+    .Some(key)
+}
+
+/// Every key of a list, with its comment.
+pub fn keys_in(list: [u8]) -> Option<Vec<(Vec<u8>, Vec<u8>)>> {
+    if list.len() < 5 || list[0] != LISTED { return .None }
+    let (all, at): (Vec<(Vec<u8>, Vec<u8>)>, u64) = ([], 5)
+    for _ in 0..std.bytes.load_u32_be(list, 1).to_u64() {
+        let (key, next) = string_at(list, at)?
+        let (comment, end) = string_at(list, next)?
+        all.push((key, comment))
+        at = end
+    }
+    .Some(all)
+}
+
+/// The list without the keys that are not allowed.
+pub fn only(list: [u8], allowed: Option<Vec<str>>) -> Option<Vec<u8>> {
+    let .Some(some) = allowed else { return .Some(list.to_vec()) }
+    let kept = [one.clone() for one in keys_in(list)? if some.any({ f => f.trim() == fingerprint(one.0) })]
+    let out = std.bytes.Bytes.new()
+    out.push_byte(LISTED)
+    out.push_u32_be(kept.len().to_u32())
+    for (key, comment) in kept { for part in [key.clone(), comment.clone()] { out.push_u32_be(part.len().to_u32()); out.push_bytes(part) } }
+    .Some(std.bytes.Bytes.into_vec(move out))
+}
+
+/// As `ssh-add -l` prints it.
+pub fn fingerprint(key: [u8]) -> str {
+    let digest = std.enc.base64_str(std.crypto.sha256(key), .Standard)
+    "SHA256:${digest.strip_suffix("=") ?? digest}"
+}
+
+/// Of words that this program did not write, only these can not play tricks on a terminal.
+pub fn printable(text: [u8]) -> str {
+    let kept = [b for b in text if b >= 32 && b < 127]
+    std.text.from_utf8_lossy(kept[..std.num.min(kept.len(), 80)])
+}

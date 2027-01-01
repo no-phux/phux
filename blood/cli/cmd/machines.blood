@@ -3,11 +3,13 @@ namespace phux
 
 @derive(Family)
 pub enum Machines {
+    @Family(with: true) Forward(phux.forward.Forward),
     @Family(with: true) Share(phux.shares.Share),
 }
 
-pub fn Machines.run(c: Machines, mut out: Out) -> u8 needs { Io } fails { Refusal } {
+pub fn Machines.run(c: Machines, mut out: Out) -> u8 needs { Io, phux.forward.Resets } fails { Refusal } {
     match c {
+        .Forward(one) => phux.forward.run(one, mut out)?,
         .Share(one) => phux.shares.run(one, mut out)?,
     }
 }

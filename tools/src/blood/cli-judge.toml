@@ -16,7 +16,6 @@ rust = [
   "creator",
   "detach",
   "download",
-  "forward",
   "host",
   "host-pipe",
   "host-stats-worker",
@@ -113,6 +112,7 @@ rust = [
 "server::page::show::an_svg_is_a_picture_and_no_program" = "here: needs a browser that may make its sandbox"
 "server::page::show::html_is_a_page_without_network" = "here: needs a browser that may make its sandbox"
 "server::page::the_command_line_has_pages_by_the_same_words" = "here: needs a browser that may make its sandbox"
+"server::share::a_link_ends_with_its_share" = "edge: `phux-edge share-link`"
 "server::soak::nothing_rises" = "here: needs a variable that names what to run"
 "server::talks::claude::the_conversation_of_claude_code_is_the_one_in_front" = "here: needs a variable that names what to run"
 "server::window::a_program_with_windows_is_a_tile_like_any_other" = "here: needs a browser that may make its sandbox"
