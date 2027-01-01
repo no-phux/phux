@@ -1,0 +1,195 @@
+/// What the server knows, and who is connected. The main loop owns the one `Host`; everything that happens
+/// is a step of it that never waits.
+namespace phuxd
+
+priv const MIN_CHUNK: u64 = 1024
+priv const MAX_CHUNK: u64 = 262144
+
+/// A client that said hello.
+pub struct Client {
+    pub id: u32,
+    pub name: str,
+    pub platform: Option<str>,
+    pub features: Vec<str>,
+    /// It hears of changes to the host's own lists.
+    pub listens: bool = false,
+    /// What is to be written to it. The loop takes it out after each step.
+    pub out: std.bytes.Bytes,
+}
+
+pub struct Host {
+    /// This host. Until there is a store it is a new one with each start.
+    priv key: Key,
+    /// This process.
+    priv server: Key,
+    /// The session for what names no other.
+    priv intake: Key,
+    priv name: str,
+    /// Rises with every change to the host's lists.
+    priv live: u64 = 0,
+    /// When the intake was made, in milliseconds since 1970.
+    priv began_ms: u64,
+    pub clients: Vec<Client> = [],
+    /// Numbers are never given again.
+    priv last: u32 = 0,
+    priv makers: Vec<Maker>,
+}
+
+priv fn machine() -> str needs { std.sys.Env } {
+    let node = std.sys.Env.hostname() ?? ""
+    let short = node[..node.find(".") ?? node.len()]
+    if short.is_empty() { "local" } else { short.clone() }
+}
+
+pub fn Host.new() -> Host needs { std.sys.Random, std.sys.Clock, std.sys.Env } fails { std.os.Errno } {
+    Host {
+        key: Key.fresh()?,
+        server: Key.fresh()?,
+        intake: Key.fresh()?,
+        name: machine(),
+        began_ms: (std.sys.Clock.wall().ns / 1000000).to_u64(),
+        makers: makers(),
+    }
+}
+
+/// Lets the sender of this `HELLO` in and answers it. Its version fits.
+pub fn Host.join(mut h: Host, hello: Said) -> u32 fails { Refused } {
+    let .Some(name) = hello.text(1)? else { fail Refused { why: "HELLO has no client_name" } }
+    let chunk = std.num.clamp(hello.number(19, 4)? ?? MAX_CHUNK, MIN_CHUNK, MAX_CHUNK)
+    let only_looks = hello.number(20, 1)? == Option.Some(1)
+    let client = Client { id: h.last + 1, name, platform: hello.text(12)?, features: hello.texts(18)?, out: std.bytes.Bytes.new() }
+    h.last += 1
+    let s = say(HELLO_OK)
+    s.number(1, 2, MAJOR.to_u64())
+    s.number(2, 2, 0)
+    s.number(3, 2, 0)
+    s.bytes(5, h.server.bytes)
+    s.number(7, 4, chunk)
+    s.bytes(12, h.key.bytes)
+    s.number(13, 4, client.id.to_u64())
+    // The peer's user id is the proof, and it is the owner.
+    s.text(14, "{\"party\":{\"principal\":\"owner\"},\"evidence\":\"issued\",\"label\":null}")
+    s.text(16, "phux ${VERSION}")
+    let may: Vec<str> = ["inventory", "observe"]
+    if !only_looks { for verb in ["create", "bind", "input", "signal", "organize", "terminate"] { may.push(verb.clone()) } }
+    s.texts(18, may)
+    s.texts(19, [])
+    s.to(mut client.out)
+    h.changed("{\"client\":${client.json()}}")
+    let id = client.id
+    h.clients.push(client)
+    id
+}
+
+pub fn Host.leave(mut h: Host, client: u32) {
+    let .Some(i) = h.at(client) else { return }
+    let _ = h.clients.remove(i) ?? { return }
+    h.changed("{\"client_gone\":{\"client\":${client}}}")
+}
+
+priv fn Host.at(h: Host, client: u32) -> Option<u64> { h.clients.find_index { c => c.id == client } }
+
+/// Moves what waits for a client to the end of `to`.
+pub fn Host.take_out(mut h: Host, client: u32, mut to: std.bytes.Bytes) {
+    let .Some(i) = h.at(client) else { return }
+    if h.clients[i].out.is_empty() { return }
+    to.push_bytes(h.clients[i].out.view_of())
+    h.clients[i].out.clear()
+}
+
+/// Tells who listens that the host's lists are not as they were.
+priv fn Host.changed(mut h: Host, change: str) {
+    h.live += 1
+    let s = say(EVENT)
+    s.bytes(4, h.key.bytes)
+    s.number(7, 8, h.live)
+    s.text(8, "{\"change\":${change}}")
+    for c in mut h.clients { if c.listens { s.to(mut c.out) } }
+}
+
+/// The server ends.
+pub fn Host.parts(mut h: Host) {
+    for c in mut h.clients { part(mut c.out, .Some(ENDS), "the server is shutting down") }
+}
+
+/// Does what a client asks. It fails on a message that can not be one, and the connection ends.
+pub fn Host.ask(mut h: Host, client: u32, ask: Said) fails { Refused } {
+    let .Some(i) = h.at(client) else { return }
+    if ask.kind == PING {
+        let s = say(PONG)
+        s.number(1, 8, ask.number(1, 8)? ?? { fail Refused { why: "PING has no nonce" } })
+        s.to(mut h.clients[i].out)
+        return
+    }
+    let .Some(request) = ask.number(1, 4)? else {
+        if ask.kind == HOST_READ || ask.kind == SUBSCRIBE || ask.kind == CREATORS_READ { fail Refused { why: "a request has no request_id" } }
+        let s = say(NOT_KNOWN)
+        s.number(4, 1, ask.kind.to_u64())
+        s.to(mut h.clients[i].out)
+        return
+    }
+    match ask.kind {
+        HOST_READ => answer(mut h.clients[i].out, HOST_VIEW, request, .Some(h.json())),
+        CREATORS_READ => answer(mut h.clients[i].out, CREATORS, request, .Some(h.creators())),
+        SUBSCRIBE => h.subscribe(i, request, ask)?,
+        _ => {
+            let byte = std.bytes.Bytes.new()
+            byte.push_hex(ask.kind.to_u64(), 2, .Lower)
+            refuse(mut h.clients[i].out, request, ERROR_UNSUPPORTED, "this build does not know message 0x${std.text.from_utf8_lossy(byte.view_of())}", "")
+        },
+    }
+}
+
+priv fn answer(mut out: std.bytes.Bytes, kind: u8, request: u64, view: Option<str>) {
+    let s = say(kind)
+    s.number(1, 4, request)
+    if view is .Some(v) { s.text(4, v) }
+    s.to(mut out)
+}
+
+/// What a client wants to hear of.
+@derive(std.Json)
+priv struct Wanted { host: bool, sessions: Vec<WantedOn>, blocks: Vec<WantedOn> }
+@derive(std.Json)
+priv struct WantedOn { host: str }
+
+priv fn Host.subscribe(mut h: Host, i: u64, request: u64, ask: Said) fails { Refused } {
+    let text = ask.text(4)? ?? { fail Refused { why: "SUBSCRIBE has no to" } }
+    let to = std.json.decode<Wanted>(text) ?? { fail Refused { why: "SUBSCRIBE.to can not be read" } }
+    let here = h.key.text()
+    for on in to.sessions { if on.host != here { return refuse(mut h.clients[i].out, request, ERROR_REFUSED, "that host does not exist", NOT_FOUND) } }
+    if !to.blocks.is_empty() { return refuse(mut h.clients[i].out, request, ERROR_REFUSED, "that block does not exist", NOT_FOUND) }
+    h.clients[i].listens = to.host
+    answer(mut h.clients[i].out, DONE, request, .None)
+}
+
+priv fn quoted(text: str) -> str {
+    let out = std.bytes.Bytes.new()
+    std.json.push_str(mut out, text)
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+priv fn Client.json(c: Client) -> str {
+    let platform = if c.platform is .Some(p) { quoted(p) } else { "null" }
+    let features = if c.features.is_empty() { "" } else { ",\"features\":[${std.text.join(c.features.map { f => quoted(f) }, ",")}]" }
+    "{\"client\":{\"id\":${c.id},\"name\":${quoted(c.name)}},\"platform\":${platform},\"session\":null,\"tab\":null,\"block\":null,\"zoomed\":null${features}}"
+}
+
+/// The `HostView`: an intake with nothing in it, and who is connected.
+priv fn Host.json(h: Host) -> str {
+    let intake = "{\"key\":\"${h.intake.text()}\",\"name\":\"intake\",\"lifetime\":\"persistent\",\"awaiting\":false,\"tabs\":[],\"view\":0,\"attrs\":{\"project\":null,\"directory\":null,\"host_label\":null,\"repository\":null},\"created\":${h.began_ms},\"needs\":[],\"revision\":1}"
+    let host = "\"host\":\"${h.key.text()}\""
+    let sessions = "[{${host},\"session\":${intake},\"blocks\":0,\"needs_you\":0,\"unseen\":0}]"
+    let clients = std.text.join(h.clients.map { c => c.json() }, ",")
+    "{${host},\"server\":\"${h.server.text()}\",\"name\":${quoted(h.name)},\"intake\":\"${h.intake.text()}\",\"live\":${h.live},\"sessions\":${sessions},\"hosts\":[],\"clients\":[${clients}],\"owed\":[],\"stops\":[]}"
+}
+
+/// The `CreatorList`. One that is away says why, and has declared nothing.
+priv fn Host.creators(h: Host) -> str {
+    let all = h.makers.map { m =>
+        let away = m.away()
+        let down = if away is .Some(a) { quoted(a.why) } else { "null" }
+        "{\"name\":${quoted(m.name())},\"declared\":null,\"down\":${down},\"blocks\":0}"
+    }
+    "{\"creators\":[${std.text.join(all, ",")}]}"
+}

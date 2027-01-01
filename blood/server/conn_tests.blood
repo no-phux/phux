@@ -1,0 +1,135 @@
+namespace phuxd
+
+priv const NOW: u64 = 1000000000
+
+/// A `HELLO` of `major`.0.0 from `name`.
+priv fn hello(name: str, major: u64) -> std.bytes.Bytes {
+    let s = say(HELLO)
+    s.text(1, name)
+    s.number(2, 2, major)
+    s.number(3, 2, 0)
+    s.number(4, 2, 0)
+    let out = std.bytes.Bytes.new()
+    s.to(mut out)
+    out
+}
+
+priv fn ping(nonce: u64) -> std.bytes.Bytes {
+    let s = say(PING)
+    s.number(1, 8, nonce)
+    let out = std.bytes.Bytes.new()
+    s.to(mut out)
+    out
+}
+
+/// Takes the first message from `all`: its type byte and what it says.
+priv fn first(mut all: std.bytes.Bytes) -> (u8, std.bytes.Bytes) fails { Refused } {
+    let len = frame_len(all.view_of(), MAX_FRAME)? ?? { fail Refused { why: "nothing was said" } }
+    let body = std.bytes.Bytes.new()
+    body.push_bytes(all.view_of()[5..len])
+    let kind = all.view_of()[4]
+    all.consume(len)
+    (kind, body)
+}
+
+/// A host, and a connection to it that already said `sent`.
+priv fn heard(mut host: Host, sent: [u8]) -> Conn needs { std.os.Libc } fails { std.os.Errno } {
+    let (ours, theirs) = std.os.unix_pair_nonblocking()?
+    std.os.close_quiet(move theirs)
+    let c = Conn.new(1, move ours, .None, NOW)
+    c.rx.push_bytes(sent)
+    c.hear(mut host, NOW)
+    c
+}
+
+test "a client comes in, asks, and hears of another" {
+    provide { std.sys.Host, std.os.Libc } {
+        let host = Host.new()?
+        let sent = hello("one", 2)
+        sent.push_bytes(ping(7).view_of())
+        let c = heard(mut host, sent.view_of())?
+        defer { c.close() }
+        assert first(mut c.tx)?.0 == HELLO_OK
+        let (kind, body) = first(mut c.tx)?
+        assert kind == PONG
+        assert Said { kind, body: body.view_of() }.number(1, 8)? == .Some(7)
+        let ask = say(SUBSCRIBE)
+        ask.number(1, 4, 3)
+        ask.text(4, "{\"host\":true,\"every_session\":false,\"sessions\":[],\"blocks\":[]}")
+        ask.to(mut c.rx)
+        c.hear(mut host, NOW)
+        assert first(mut c.tx)?.0 == DONE
+        let other = heard(mut host, hello("two", 2).view_of())?
+        defer { other.close() }
+        host.take_out(1, mut c.tx)
+        assert first(mut c.tx)?.0 == EVENT
+    }
+}
+
+test "what it can not do is refused, and the connection goes on" {
+    provide { std.sys.Host, std.os.Libc } {
+        let host = Host.new()?
+        let c = heard(mut host, hello("one", 2).view_of())?
+        defer { c.close() }
+        let _ = first(mut c.tx)?
+        let ask = say(0x50)
+        ask.number(1, 4, 9)
+        ask.to(mut c.rx)
+        say(0x50).to(mut c.rx)
+        c.hear(mut host, NOW)
+        let (kind, body) = first(mut c.tx)?
+        assert kind == ERROR
+        assert Said { kind, body: body.view_of() }.number(2, 2)? == .Some(ERROR_UNSUPPORTED.to_u64())
+        assert first(mut c.tx)?.0 == NOT_KNOWN
+        assert c.stage == .In
+    }
+}
+
+test "another major version hears what to do, and who says no hello hears nothing" {
+    provide { std.sys.Host, std.os.Libc } {
+        let host = Host.new()?
+        let old = heard(mut host, hello("old", 1).view_of())?
+        defer { old.close() }
+        assert first(mut old.tx)?.0 == ERROR
+        assert first(mut old.tx)?.0 == DETACHED
+        for sent in [ping(1), { let b = std.bytes.Bytes.new(); b.push_str("{\"type\":\"creator_register\"}\n"); b }] {
+            let c = heard(mut host, sent.view_of())?
+            defer { c.close() }
+            assert c.tx.is_empty()
+            assert c.stage is .Leaves { .. }
+        }
+        assert host.clients.is_empty()
+    }
+}
+
+test "a flood is heard in turns, and not while its answers wait" {
+    provide { std.sys.Host, std.os.Libc } {
+        let host = Host.new()?
+        let sent = hello("one", 2)
+        for i in 0..100u64 { sent.push_bytes(ping(i).view_of()) }
+        let c = heard(mut host, sent.view_of())?
+        defer { c.close() }
+        assert c.has_more()
+        let few = c.tx.len()
+        c.hear(mut host, NOW)
+        assert c.tx.len() > few
+        c.tx.resize(BEHIND + 1, 0)
+        assert !c.has_more()
+        assert c.wants() == .Write
+    }
+}
+
+test "a message that is cut off or too long ends the connection" {
+    provide { std.sys.Host, std.os.Libc } {
+        let host = Host.new()?
+        for bad in [[0u8, 0, 0, 0, 0], [0xFF, 0, 0, 0, 0], [0, 0, 0, 1, HOST_READ]] {
+            let sent = hello("one", 2)
+            sent.push_bytes(bad)
+            let c = heard(mut host, sent.view_of())?
+            defer { c.close() }
+            let _ = first(mut c.tx)?
+            assert first(mut c.tx)?.0 == DETACHED
+            assert c.stage is .Leaves { .. }
+        }
+    }
+}

@@ -1,0 +1,7 @@
+/// `phuxd`: phux's server, written in Blood. It takes the arguments of `phux server`.
+Package {
+    name: "phuxd"
+    version: "0.1.0"
+    entry: "phuxd.main"
+    ffi: Ffi { symbols: ["setsid"] }
+}

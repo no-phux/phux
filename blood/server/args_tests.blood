@@ -1,0 +1,16 @@
+namespace phuxd
+
+test "what a test and an automatic start give" {
+    let asked = Asked.of(["--socket", "/a/b.sock", "server", "--no-seed"])?
+    assert asked == Asked { socket: "/a/b.sock" }
+    let auto = Asked.of(["server", "--socket", "/a", "--daemonize", "--session", "work", "--seed-cwd", "/", "--exit-after-idle=600"])?
+    assert auto.daemonize
+    assert auto.alone_ns == .Some(600 * SECOND_NS)
+    assert auto.without == ["--session work"]
+}
+
+test "what it can not do is not passed over" {
+    for bad in [["--quic", "127.0.0.1:1"], ["--hub", ""], ["--nonsense", ""], ["server", "--socket"], ["--exit-after-idle", "0"], ["--exit-after-idle", "25h"], ["--exit-after-idle", "s"]] {
+        assert (try Asked.of(bad)).is_err()
+    }
+}
