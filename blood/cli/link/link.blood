@@ -103,6 +103,7 @@ pub fn Link.reads<T>(mut l: Link, read: |mut Link| -> Result<T, phux.line.Troubl
             .Ok(t) => return t,
             .Err(why) => if !why.is_lost() || !l.comes_back() || std.sys.Clock.now() >= until { fail refusal(why) },
         }
+        std.sys.Clock.sleep(std.time.nanos(LOOK_AGAIN))
         l.again()?
     }
 }
