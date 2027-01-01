@@ -19,6 +19,8 @@
 //! A sandbox hides nothing here: the kernel gives the number that the process
 //! has for this server, also when it has another inside.
 
+mod placed;
+
 use std::path::Path;
 use std::time::Duration;
 
@@ -153,13 +155,14 @@ impl Server {
     /// The owner, and the block they ask from when the process is in one.
     /// Whether it is in none has to be seen too: it is
     /// [`Evidence::Unconfirmed`] when not all processes above it can be read,
-    /// it has no number for this server (0), or it was started for a block that
-    /// is gone. Ask [`Host::caller`] first: this does not wait for a start.
+    /// it has no number for this server (0), it was started for a block that is
+    /// gone, or nothing says where it was started. Ask [`Host::caller`] first:
+    /// this does not wait for a start.
     pub(super) fn caller(&self, pid: i32) -> Caller {
         let block = sessions(pid).find_map(|leader| self.led_by(leader));
         let evidence = match block {
             Some(_) => Evidence::SameSession,
-            None if ancestry(pid).complete && !is_of_a_run(pid, &self.at) => Evidence::Issued,
+            None if self.is_outside(pid) => Evidence::Issued,
             None => Evidence::Unconfirmed,
         };
         Caller {
@@ -167,6 +170,12 @@ impl Server {
             evidence,
             ..owner()
         }
+    }
+
+    /// Whether it is seen that this process, which is in no block, was started
+    /// outside of this server's blocks.
+    fn is_outside(&self, pid: i32) -> bool {
+        ancestry(pid).complete && !is_of_a_run(pid, &self.at) && placed::is_placed(pid)
     }
 
     /// Whether this process was started in a block of this server or by a
