@@ -78,7 +78,7 @@ priv fn lines_of(s: phux.screen.Screen, scope: Scope) -> Vec<str> {
 /// For each whole line, whether a cell of it is marked as input.
 priv fn typed_lines(s: phux.screen.Screen) -> Vec<bool> {
     let marks: Vec<str> = ["o" for _ in s.lines]
-    if s.cells is .Some(cells) { for c in cells { if c.semantic == .Some("input") && c.row.to_u64() < marks.len() { marks[c.row.to_u64()] = "i" } } }
+    if s.cells is .Some(cells) { for c in cells { if c.semantic == .Some(.Input) && c.row.to_u64() < marks.len() { marks[c.row.to_u64()] = "i" } } }
     let wrap: Option<phux.screen.Wrap> = if s.soft_wrap is .Some(w) { .Some(w.clone()) } else { .None }
     let shadow = phux.screen.Screen { lines: marks, scrollback: ["o" for _ in s.scrollback], soft_wrap: wrap }
     [t.contains("i") for t in shadow.text()]

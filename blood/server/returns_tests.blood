@@ -181,3 +181,32 @@ test "what was about to run again when the server was upgraded runs with the nex
         }
     }
 }
+
+test "a program that dies at every start keeps nobody waiting and is given up, after an upgrade too" {
+    provide { std.sys.Host } {
+        let name = wire.CreatorName.new("sh.phux.document")?
+        let (h, block) = with_document()?
+        // The first server is upgraded while it still tries.
+        for minutes in [1u64, 20, 20] {
+            h.begins_what_ended()
+            h.programs_come_back()
+            let b = Bench { h }
+            let owner = b.owner()
+            let (starts, last) = (0u64, 0u64)
+            for turn in 0..minutes * 6 {
+                b.signals(owner, block, "1")
+                for _ in 0..10u64 {
+                    for told in told_now(mut b.h) { if told == "start sh.phux.document" { starts += 1; last = turn; b.h.program_ended(name, .None) } }
+                    b.passes(1_000)
+                }
+                assert b.reason(owner)? != "" && b.h.returns_wait.is_empty()
+            }
+            assert starts > 1 && starts <= 6 && (minutes == 1 || last < 12)
+            let left = std.json.Value.parse(b.h.memory([]))?
+            let (next, _) = with_document()?
+            next.m = b.h.m.clone()
+            next.was = left
+            h = move next
+        }
+    }
+}

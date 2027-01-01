@@ -12,5 +12,5 @@ test "roff reads nothing in the text" {
 }
 
 test "a topic is names and what they mean" {
-    assert rows("TOP\n  A    one\n       two\n  LONG\n       three\n\n  no") == [("A", "one two"), ("LONG", "three")]
+    assert phux.help.rows("TOP\n  A    one\n       two\n  LONG\n       three\n\n  no") == [("A", "one two"), ("LONG", "three")]
 }

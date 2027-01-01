@@ -75,29 +75,25 @@ priv fn older_mcp() -> Option<str> needs { phux.Io } {
     if phux.place.is_program(path) { .Some(path) } else { .None }
 }
 
-/// The creators that come with phux.
+/// Creators that come with phux, and what they were called before.
 priv const OURS: [str; 8] = ["phux.agent", "phux.chat", "phux.mission", "phux.share", "phux.terminal", "sh.phux.document", "sh.phux.page", "sh.phux.window"]
 priv const SAYS_WITHIN: u64 = 2000 * phux.MS
 
-/// What the creators on the server declare: those of phux first, then those of others.
+/// What the creators declare: those of this phux, which takes no server, then those of others.
 priv fn kinds() -> Kinds needs { phux.Io } {
+    let creators = [told(d, true) for d in phux.reference.built_in()]
     let all: Option<Vec<wire.CreatorLine>> = try declared()
-    let .Some(lines) = all else { return Kinds { server_answered: false, creators: [] } }
-    let ours: Vec<(str, std.json.Value)> = []
-    let others: Vec<std.json.Value> = []
-    for line in lines {
-        let .Some(d) = line.declared else { continue }
-        let text = std.bytes.Bytes.new()
-        d.write(mut text)
+    for line in all ?? [] {
         let name = line.name.text()
-        let built_in = OURS.any({ o => o == name })
-        let said = phux.values.with(phux.values.of(text.to_str() ?? ""), "built_in", phux.values.flag(built_in))
-        if built_in { ours.push((name, said)) } else { others.push(said) }
+        if line.declared is .Some(d) && !OURS.any({ o => o == name }) { creators.push(told(d, false)) }
     }
-    ours.sort_by_key({ o => o.0.clone() })
-    let creators = [o.1.clone() for o in ours]
-    creators.append_cloned(others)
-    Kinds { server_answered: true, creators }
+    Kinds { server_answered: all is .Some(_), creators }
+}
+
+priv fn told(d: wire.Declaration, is_built_in: bool) -> std.json.Value {
+    let text = std.bytes.Bytes.new()
+    d.write(mut text)
+    phux.values.with(phux.values.of(text.to_str() ?? ""), "built_in", phux.values.flag(is_built_in))
 }
 
 priv fn declared() -> Vec<wire.CreatorLine> needs { phux.Io } fails { phux.Refusal } {

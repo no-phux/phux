@@ -3,19 +3,24 @@ namespace config
 
 /// As docs/spec/config.schema.json holds it: names in order, and two spaces for each step.
 pub fn json_schema() -> str {
-    let .Table { table } = Setting.shape<Config>() else { return "" }
+    schema_of<Config>("Config", [("extends", record([
+        ("description", text("Config layers merged under this file, in order: a path, or a name for `layers/<name>.toml` beside it.")),
+        ("items", record([("type", text("string"))])), ("type", text("array")),
+    ]))])
+}
+
+/// The schema of a file that a `T` is read from. `more` is what it may hold that `T` does not have.
+pub fn schema_of<T: Setting>(title: str, more: Vec<(str, std.json.Value)>) -> str {
+    let .Table { table } = Setting.shape<T>() else { return "" }
     let defs: Map<str, std.json.Value> = Map.new<str, std.json.Value>()
     let root = table_schema(table, mut defs)
     let props: Vec<(str, std.json.Value)> = fields_of(root.get("properties") ?? .Null)
-    props.push(("extends", record([
-        ("description", text("Config layers merged under this file, in order: a path, or a name for `layers/<name>.toml` beside it.")),
-        ("items", record([("type", text("string"))])), ("type", text("array")),
-    ])))
+    props.append_cloned(more)
     let named: Vec<(str, std.json.Value)> = []
     for (name, value) in defs.entries() { named.push((name.clone(), value.clone())) }
     let all: Vec<(str, std.json.Value)> = [(k.clone(), v.clone()) for (k, v) in fields_of(root) if k != "properties"]
     all.push(("$$schema", text("http://json-schema.org/draft-07/schema#")))
-    all.push(("title", text("Config")))
+    all.push(("title", text(title)))
     all.push(("definitions", in_order_of_names(named)))
     all.push(("properties", in_order_of_names(props)))
     "${std.json.encode_pretty(in_order_of_names(all))}\n"
@@ -23,7 +28,8 @@ pub fn json_schema() -> str {
 
 priv fn text(value: str) -> std.json.Value { .Str { value: value.clone() } }
 
-priv fn record(pairs: Vec<(str, std.json.Value)>) -> std.json.Value { in_order_of_names([(k.clone(), v.clone()) for (k, v) in pairs]) }
+/// Nothing is said of what has no text.
+priv fn record(pairs: Vec<(str, std.json.Value)>) -> std.json.Value { in_order_of_names([(k.clone(), v.clone()) for (k, v) in pairs if k != "description" || v.as_str() != .Some("")]) }
 
 priv fn list(move items: Vec<std.json.Value>) -> std.json.Value {
     let out: buf<std.json.Value> = std.buf.new()

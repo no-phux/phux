@@ -46,6 +46,10 @@ pub struct Tree {
     pub json: phux.Json<Waited>,
 }
 
+@derive(std.Json, std.JsonSchema, Copy, Eq)
+@std.Json(rename_all: "snake_case")
+pub enum TreeEnd { Matched, Closed, TimedOut }
+
 @derive(std.Json, std.JsonSchema)
 pub struct Waited {
     pub schema_version: u8 = 1,
@@ -53,8 +57,8 @@ pub struct Waited {
     pub seq: Option<u64> = .None,
     @std.Json(omit_empty: true)
     pub document: Option<std.json.Value> = .None,
-    /// `matched`, `closed` (the tree ended first) or `timed_out`.
-    pub outcome: str,
+    /// `closed`: the tree ended first.
+    pub outcome: TreeEnd,
 }
 
 /// See an application
@@ -86,9 +90,9 @@ pub fn run(c: Tools, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Ref
 
 priv fn tree(c: Tree, mut out: phux.Out) -> Waited needs { phux.Io } fails { phux.Refusal } {
     match try phux.agent.tree.wait(c.target, c.until, .Some(c.timeout), mut out) {
-        .Ok(found) => { let t = found.as_tree(); Waited { seq: .Some(t.seq), document: .Some(t.document), outcome: "matched" } },
-        .Err(no) if no.code == "timed_out" => Waited { outcome: "timed_out" },
-        .Err(no) if no.cause == "closed" => Waited { outcome: "closed" },
+        .Ok(found) => { let t = found.as_tree(); Waited { seq: .Some(t.seq), document: .Some(t.document), outcome: .Matched } },
+        .Err(no) if no.code == "timed_out" => Waited { outcome: .TimedOut },
+        .Err(no) if no.cause == "closed" => Waited { outcome: .Closed },
         .Err(no) => fail no,
     }
 }

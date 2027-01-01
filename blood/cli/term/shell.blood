@@ -53,7 +53,7 @@ priv fn occupant(mut l: phux.link.Link, of: phux.link.Found) -> Option<phux.link
 /// Whether the cursor is in a line that the shell marked as its own. `.None` without marks.
 priv fn at_prompt(s: phux.screen.Screen) -> Option<bool> {
     let .Some(cells) = s.cells else { return .None }
-    let rows = [c.row for c in cells if c.semantic == .Some("input") || c.semantic == .Some("prompt")]
+    let rows = [c.row for c in cells if c.semantic == .Some(.Input) || c.semantic == .Some(.Prompt)]
     let .Some(cursor) = s.cursor else { return .None }
     if rows.is_empty() { .None } else { .Some(rows.contains(cursor.y)) }
 }
