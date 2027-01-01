@@ -17,7 +17,7 @@ priv const AGAIN_NS: u64 = 15 * SECOND
 priv const BACKLOG: i32 = 1024
 priv const DOOR: u64 = 0
 
-@derive(Eq, Show)
+@derive(Copy, Eq, Show)
 pub enum Exit {
     Idle,
     /// Another keeper has the store.
@@ -181,7 +181,7 @@ pub fn Keeper.does(k: Keeper, request: Request) -> Reply needs { Io, Joined } {
 priv fn done(w: Work, request: Request) -> Reply needs { Io, Joined } fails { Fault } {
     match request {
         .SendMail { thread, from, to, body, operation_id } => { check_reach(to)?; .Sent(w.send(thread, from, to, body, operation_id)?) },
-        .ReadMail { reader, thread, all, mark_read, limit } => .Mail(w.read(reader, thread, all, mark_read, limit)?),
+        .ReadMail { reader, thread, all, mark_read, limit } => .Mail(w.read(reader, thread, Reading { all, marks: mark_read }, limit)?),
         .AckMail { reader, id } => .Acked(w.ack(reader, id)?),
         .WaitMail { reader, timeout_ms, limit } => .Mail(w.take(Wait { reader: reader.clone(), timeout_ms, limit }, .None)?),
         .WaitLeasedMail { wait, receipt } => .Mail(w.take(wait, .Some(receipt.clone()))?),

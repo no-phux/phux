@@ -48,7 +48,7 @@ priv fn Work.prepares(w: Work, path: str) needs { store.Io } fails { Fault } {
 
 /// Only phux heeds the lock. Another program that wrote during the copy stops this, and the next one that opens it tries again.
 priv fn Work.becomes(w: Work, unchanged: Option<i64>, first: [str]) needs { store.Io } fails { Fault } {
-    w.begin()?
+    w.script(BEGIN)?
     let done = try {
         if unchanged is .Some(seen) { if w.count("PRAGMA data_version", [])? != seen { fail Fault.Store { message: "work store not migrated: another program changed it during the backup" } } }
         for one in first { w.script(one)? }
@@ -75,7 +75,7 @@ pub fn Work.count(w: Work, sql: str, values: [store.Value]) -> i64 needs { store
 pub fn Work.run(w: Work, sql: str, values: [store.Value]) -> u64 needs { store.Sqlite } fails { Fault } { w.c.run(sql, values) catch { why => fail of_store(why) } }
 
 /// Everything until `ends` is there as a whole, or not at all.
-pub fn Work.begin(w: Work) needs { store.Sqlite } fails { Fault } { w.script("BEGIN IMMEDIATE")? }
+priv const BEGIN: str = "BEGIN IMMEDIATE"
 
 pub fn Work.ends(w: Work, keeps: bool) needs { store.Sqlite } fails { Fault } {
     if keeps { if (try w.script("COMMIT")) is .Err(why) { w.script("ROLLBACK") ?? {}; fail why } } else { w.script("ROLLBACK") ?? {} }

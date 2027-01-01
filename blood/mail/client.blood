@@ -25,6 +25,7 @@ pub struct Client {
 }
 
 /// How long a reply may take, and the open file whose end says that nobody wants it any more.
+@derive(Copy)
 pub struct Patience { pub reply: u64 = REPLY_NS, pub lifeline: Option<i32> = .None }
 
 /// Why there was no reply: the keeper is of another build and did nothing, it closed and may have done it, or the rest.
@@ -32,7 +33,7 @@ pub struct Patience { pub reply: u64 = REPLY_NS, pub lifeline: Option<i32> = .No
 priv enum NoReply { Stale(str), Unanswered(Fault), Other(Fault) }
 
 /// The next keeper makes a new file at the same path, and the number of one that is gone is used again.
-@derive(Eq)
+@derive(Copy, Eq)
 priv struct Door { file: (u64, u64), made: i64 }
 
 priv fn door_at(path: str) -> Option<Door> needs { std.os.Libc } {

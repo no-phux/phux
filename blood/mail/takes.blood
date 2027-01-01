@@ -12,7 +12,7 @@ pub fn Work.take(w: Work, wait: Wait, receipt: Option<str>) -> Vec<Letter> needs
     let reader: store.Value = .Text(Address.parse(wait.reader)?.key)
     let receipt: Option<store.Value> = if receipt is .Some(r) { .Some(in_store(r)?) } else { .None }
     let most = if wait.limit == 0 { MOST_TAKEN } else { std.num.min(wait.limit, MOST_TAKEN) }
-    w.begin()?
+    w.script(BEGIN)?
     let done = try {
         let rows = w.rows("SELECT $COLUMNS FROM mail_delivery d JOIN mail m ON m.id = d.mail_id
              LEFT JOIN mail_injected i ON i.mail_id = d.mail_id AND i.recipient_key = d.recipient_key
@@ -51,7 +51,7 @@ priv fn Work.takes(w: Work, letter: store.Value, reader: store.Value, receipt: O
 /// What was taken under this receipt was told, or it was not. A receipt whose letters somebody else has by now does nothing.
 pub fn Work.settle(w: Work, reader: str, receipt: str, delivered: bool) -> u64 needs { store.Io } fails { Fault } {
     let batch: Vec<store.Value> = [.Text(Address.parse(reader)?.key), in_store(receipt)?]
-    w.begin()?
+    w.script(BEGIN)?
     let done = try {
         if delivered {
             let _ = w.run("INSERT INTO mail_injected (mail_id, recipient_key, injected_at) SELECT mail_id, recipient_key, ?3 FROM mail_lease WHERE recipient_key = ?1 AND receipt = ?2",
@@ -67,7 +67,7 @@ pub fn Work.settle(w: Work, reader: str, receipt: str, delivered: bool) -> u64 n
 pub fn Work.release(w: Work, reader: str, ids: [str]) -> u64 needs { store.Io } fails { Fault } {
     let reader: store.Value = .Text(Address.parse(reader)?.key)
     let letters = [letter_in_store(id)? for id in ids]
-    w.begin()?
+    w.script(BEGIN)?
     let done = try {
         let n: u64 = 0
         for one in letters { n += w.run("DELETE FROM mail_injected WHERE mail_id = ?1 AND recipient_key = ?2", [one.clone(), reader.clone()])? }

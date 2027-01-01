@@ -41,7 +41,7 @@ pub fn Work.send(w: Work, thread: str, from: str, to: [str], body: str, operatio
     let key = in_store(operation)?
     let all = [one.display.clone() for one in to]
     let digest = Digest { body: Written { body: body.clone(), from: from.display.clone(), thread: thread.clone(), to: all.clone() }, kind: "mail_send" }
-    w.begin()?
+    w.script(BEGIN)?
     let done = try {
         let before = w.sent_before(key, operation, digest)?
         if before is .Some(mail) { Sent { mail: mail.clone(), idempotent_replay: true } } else {
@@ -92,20 +92,24 @@ pub fn Work.letters(w: Work, rows: [Vec<store.Value>]) -> Vec<Letter> needs { st
     all
 }
 
+/// Which letters are meant, and whether they are read now.
+@derive(Copy)
+pub struct Reading { pub all: bool = false, pub marks: bool = false }
+
 /// What was sent to this reader, the oldest first, and with a thread also what it sent there. Of too many the newest stay.
-pub fn Work.read(w: Work, reader: str, thread: Option<str>, all: bool, marks: bool, limit: u32) -> Vec<Letter> needs { store.Io } fails { Fault } {
+pub fn Work.read(w: Work, reader: str, thread: Option<str>, how: Reading, limit: u32) -> Vec<Letter> needs { store.Io } fails { Fault } {
     let reader = Address.parse(reader)?
     let thread: store.Value = if thread is .Some(t) { .Text(thread_of(t)?) } else { .Null }
     let most = if limit == 0 { MOST_READ } else { std.num.min(limit, MOST_READ) }
-    w.begin()?
+    w.script(BEGIN)?
     let done = try {
         let rows = w.rows("SELECT $COLUMNS FROM mail m LEFT JOIN mail_delivery d ON d.mail_id = m.id AND d.recipient_key = ?1
              WHERE (d.recipient_key IS NOT NULL OR (?2 IS NOT NULL AND m.sender_key = ?1)) AND (?2 IS NULL OR m.thread = ?2)
                AND (?3 OR d.recipient_key IS NULL OR d.read_at IS NULL) ORDER BY m.rowid DESC LIMIT ?4",
-            [.Text(reader.key.clone()), thread, .Integer(if all { 1 } else { 0 }), .Integer(most.to_i64())])?
+            [.Text(reader.key.clone()), thread, .Integer(if how.all { 1 } else { 0 }), .Integer(most.to_i64())])?
         let found = w.letters(rows)?
         found.reverse()
-        if marks { w.marks_read(mut found, reader)? }
+        if how.marks { w.marks_read(mut found, reader)? }
         found
     }
     w.ends(done.is_ok())?
@@ -124,7 +128,7 @@ priv fn Work.marks_read(w: Work, mut found: Vec<Letter>, reader: Address) needs 
 /// It is read then too. Once more changes nothing.
 pub fn Work.ack(w: Work, reader: str, id: str) -> Letter needs { store.Io } fails { Fault } {
     let (reader, letter) = (Address.parse(reader)?, letter_in_store(id)?)
-    w.begin()?
+    w.script(BEGIN)?
     let done = try {
         let changed = w.run("UPDATE mail_delivery SET read_at = COALESCE(read_at, ?3), acked_at = COALESCE(acked_at, ?3) WHERE mail_id = ?1 AND recipient_key = ?2",
             [letter.clone(), .Text(reader.key.clone()), .Text(now_text())])?

@@ -16,7 +16,7 @@ pub fn Work.take_claim(w: Work, holder: str, paths: [str], exclusive: bool, secs
     let paths = checked_paths(paths)?
     check_secs(secs)?
     if note.len() > MOST_NOTE || std.bytes.of_str(note).any({ b => b == 0 }) { fail misread("note", "is over 512 bytes or contains NUL") }
-    w.begin()?
+    w.script(BEGIN)?
     let done = try {
         let now = w.lapses()?
         let inside = [one.claim.clone() for one in w.held()? if in_the_way(one, paths, holder.key, exclusive)]
@@ -40,7 +40,7 @@ pub fn Work.renew_claim(w: Work, holder: str, fence: u64, secs: u64) -> Vec<Clai
     let holder = Address.parse(holder)?
     check_secs(secs)?
     let key = checked_fence(fence)?
-    w.begin()?
+    w.script(BEGIN)?
     let done = try {
         let until = w.lapses()? + secs
         let mine = [Claim { expires_at: until, ..one.claim.clone() } for one in w.held()? if one.key == holder.key && one.claim.fence == fence]
@@ -53,14 +53,14 @@ pub fn Work.renew_claim(w: Work, holder: str, fence: u64, secs: u64) -> Vec<Clai
     done?
 }
 
-@derive(std.Json)
+@derive(std.Json, Copy)
 priv struct GivenBack { pub fence: u64, pub released: u64 }
 
 /// How many paths it had. None once more is no failure.
 pub fn Work.release_claim(w: Work, holder: str, fence: u64) -> u64 needs { store.Io } fails { Fault } {
     let holder = Address.parse(holder)?
     let key = checked_fence(fence)?
-    w.begin()?
+    w.script(BEGIN)?
     let done = try {
         let _ = w.lapses()?
         let released = w.run("DELETE FROM claim WHERE holder_key = ?1 AND fence = ?2", [.Text(holder.key.clone()), key])?
@@ -74,7 +74,7 @@ pub fn Work.release_claim(w: Work, holder: str, fence: u64) -> u64 needs { store
 pub fn Work.claims(w: Work, path: Option<str>, holder: Option<str>) -> Vec<Claim> needs { store.Io } fails { Fault } {
     let path: Option<str> = if path is .Some(p) { .Some(checked_path(p)?) } else { .None }
     let holder: Option<str> = if holder is .Some(h) { .Some(Address.parse(h)?.key) } else { .None }
-    w.begin()?
+    w.script(BEGIN)?
     let done = try {
         let _ = w.lapses()?
         [one.claim.clone() for one in w.held()? if (if path is .Some(p) { overlaps(p, one.claim.path) } else { true }) && (if holder is .Some(h) { h == one.key } else { true })]

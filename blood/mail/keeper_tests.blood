@@ -1,7 +1,7 @@
 namespace mail
 
-layer NobodyJoined: Joined { fn names() -> Vec<str> fails { Fault } { [] } }
-layer BoxJoined: Joined { fn names() -> Vec<str> fails { Fault } { ["box"] } }
+priv layer NobodyJoined: Joined { fn names() -> Vec<str> fails { Fault } { [] } }
+priv layer BoxJoined: Joined { fn names() -> Vec<str> fails { Fault } { ["box"] } }
 
 priv const BUILD: str = "2.0.0/keeper-9"
 

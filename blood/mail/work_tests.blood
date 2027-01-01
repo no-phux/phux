@@ -1,7 +1,7 @@
 namespace mail
 
 /// A store of its own, and the folder that goes with it.
-priv fn a_store(dir: std.r#test.TempDir) -> (str, Work) needs { store.Io, std.sys.Fs } fails { Fault } {
+priv fn a_store(dir: std.r#test.TempDir) -> (str, Work) needs { store.Io } fails { Fault } {
     let path = "${dir.path()}/work-v1.sqlite"
     (path, Work.open(path)?)
 }
@@ -21,10 +21,10 @@ test "a letter is sent once by its id, read, and acknowledged" {
         let again = w.send("t", "pi@3", ["@7", "ana"], "hello", ONE)?
         assert again.idempotent_replay && again.mail == sent.mail
         assert (try w.send("t", "pi@3", ["@7"], "hello", ONE)) == Result.Err(.OperationConflict { operation_id: ONE })
-        assert w.read("@7", .None, false, false, 0)?.len() == 1 && w.read("@7", .None, false, true, 0)?[0].read_at is .Some(_)
-        assert w.read("@7", .None, false, true, 0)?.is_empty() && w.read("@7", .None, true, false, 0)?.len() == 1
+        assert w.read("@7", .None, Reading {}, 0)?.len() == 1 && w.read("@7", .None, Reading { marks: true }, 0)?[0].read_at is .Some(_)
+        assert w.read("@7", .None, Reading { marks: true }, 0)?.is_empty() && w.read("@7", .None, Reading { all: true }, 0)?.len() == 1
         // Who sent it finds it in its thread, and nowhere else.
-        assert w.read("@3", .Some("t"), false, true, 0)?[0].read_at is .None && w.read("@3", .None, true, true, 0)?.is_empty()
+        assert w.read("@3", .Some("t"), Reading { marks: true }, 0)?[0].read_at is .None && w.read("@3", .None, Reading { all: true, marks: true }, 0)?.is_empty()
         assert w.ack("ana", sent.mail.id)?.acked_at is .Some(_)
         assert (try w.ack("bob", sent.mail.id)) is .Err(.NoMail { .. })
         w.close()
