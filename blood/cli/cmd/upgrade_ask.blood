@@ -4,7 +4,13 @@
 /// and everything else is final.
 namespace phux.upgrade
 
-pub enum Ack { Upgrading, Refused(str), Unexpected(str) }
+pub enum Ack {
+    Upgrading,
+    /// The one before serves again with everything. What to tell of it.
+    WentBack(str),
+    Refused(str),
+    Unexpected(str),
+}
 
 /// The pauses before it is asked again: long enough for a pane to end or a tab to settle, short enough to wait for.
 pub const PAUSES: [u64; 3] = [500, 1500, 3000]
@@ -50,6 +56,7 @@ priv struct Ends { block: std.json.Value, name: str, why: str }
 /// Once. What would end with the server is named first, and ends only when somebody says so.
 priv fn sent(socket: str, quiet: bool, long: u64) -> Ack needs { phux.Io } fails { phux.line.Trouble } {
     let may_end: Vec<std.json.Value> = []
+    let log = log_now(place.log())
     loop {
         let l = phux.met.tried(socket, "", long)?
         let before = l.hello.server
@@ -58,7 +65,7 @@ priv fn sent(socket: str, quiet: bool, long: u64) -> Ack needs { phux.Io } fails
             .Err(.Refused(no)) => return .Refused(no.message),
             .Err(why) => fail why,
         }
-        if answer.began { return followed(socket, before)? }
+        if answer.began { return followed(socket, before, log)? }
         let names = std.text.join(["${e.name} (${e.why})" for e in answer.ends], ", ")
         if quiet || !agreed("end ${names} and upgrade") { return .Refused("it would end ${names}") }
         may_end = [e.block.clone() for e in answer.ends]
@@ -115,11 +122,11 @@ priv fn called(mut l: phux.line.Line, ask: Ask) -> Answer needs { phux.Io } fail
 /// all that time, so one that nobody has open has ended, and one that is slow has much to take over. After 5 s a person
 /// hears of it, and this goes on waiting. What ends a hang is the server's own limit, after which it goes on as it was
 /// (blood/server/FROM-1X.md).
-priv fn followed(socket: str, before: wire.InstanceId) -> Ack needs { phux.Io } fails { phux.line.Trouble } {
+priv fn followed(socket: str, before: wire.InstanceId, log: Log) -> Ack needs { phux.Io } fails { phux.line.Trouble } {
     let said = slow()
     loop {
         match try phux.met.tried(socket, "", LONG) {
-            .Ok(l) if l.hello.server != before => return .Upgrading,
+            .Ok(l) if l.hello.server != before => return if went_back(socket, log) is .Some(told) { .WentBack(told) } else { .Upgrading },
             .Ok(_) => return .Unexpected("upgrade: the new program did not start, and the server goes on as it was; its log says why"),
             .Err(.Unreached { kind, .. }) if phux.line.is_nobody(kind) => return .Unexpected("upgrade: the server stopped during the upgrade; ${log_of(socket)}"),
             .Err(why) => if !why.is_lost() && !(why is .Silent(_)) { fail why },
