@@ -1,13 +1,20 @@
 import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import { ProcessError } from "../lib/process.ts";
+import { repoPath } from "../lib/repo.ts";
 import type { Table } from "../lib/value.ts";
+import { workflowNames } from "../policy/workflows.ts";
 import { assetNamed, replaceAssets, type Assets } from "./replace-assets.ts";
 
 const PATHS = ["/tmp/x/blood.json", "/tmp/x/blood.json.minisig"];
 const NAMES = ["blood.json", "blood.json.minisig"];
 
 /** A release that holds `old` files, and refuses the calls that `refuse` says, before or after doing them. */
-function github(refuse: (call: number) => "no" | "before" | "after", stderr = "HTTP 500") {
+function github(
+  refuse: (call: number) => "no" | "before" | "after",
+  stderr = "HTTP 500",
+  same = false,
+) {
   let assets: Table[] = NAMES.map((name, id) => ({ id, name, bytes: "old" }));
   let calls = 0;
   let next = 10;
@@ -21,6 +28,7 @@ function github(refuse: (call: number) => "no" | "before" | "after", stderr = "H
   const named = (name: string) => assets.filter((each) => each["name"] === name);
   const api: Assets = {
     list: () => assets.map((each) => ({ ...each })),
+    same: () => same,
     upload: (_path, name) =>
       change(() => {
         assets = [
@@ -86,4 +94,18 @@ test("another error is not asked again", () => {
   const there = github(() => "before", "HTTP 403");
   expect(() => replaceAssets(there.api, PATHS)).toThrow("HTTP 403");
   expect(there.calls()).toBe(1);
+});
+
+test("a file that is out already is left alone", () => {
+  const there = github(() => "no", "", true);
+  replaceAssets(there.api, PATHS);
+  expect([there.calls(), there.has()]).toEqual([0, both("old")]);
+});
+
+// A public release's file is gone between the two halves of `gh release upload --clobber`.
+test("gh itself uploads only to a draft", () => {
+  const found = workflowNames().filter((name) =>
+    /^[^#\n]*gh release upload/m.test(readFileSync(repoPath(`.github/workflows/${name}`), "utf8")),
+  );
+  expect(found).toEqual(["agent-integration-release.yml", "release.yml"]);
 });
