@@ -1,0 +1,4 @@
+/// The agents that phux knows before anybody tells it of one.
+namespace shipped
+
+pub fn manifests() -> Vec<str> { [AIDER, AMP, CLAUDE, CODEX, CURSOR_AGENT, FX, GEMINI, GOOSE, GROK, OMP, OPENCODE, PI] }
