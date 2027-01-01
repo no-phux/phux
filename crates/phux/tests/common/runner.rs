@@ -141,7 +141,10 @@ fn fill(new: &Path, dir: &Path, phux: &Path, others: &Others) -> std::io::Result
         // Where a development build looks (`src/commands/server/stand_in.rs`).
         // The one that cargo built never has it, so no other run finds it there.
         let server = at.join("serves").join(STAND_IN);
-        script(&own.join(STAND_IN), &format!("exec '{}' \"$@\"\n", server.display()))?;
+        script(
+            &own.join(STAND_IN),
+            &format!("exec '{}' \"$@\"\n", server.display()),
+        )?;
     }
     if let Some(cli) = &others.cli {
         let (rust, blood) = (dir.join("rust/phux"), dir.join("cli/phux"));
