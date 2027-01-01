@@ -1,0 +1,180 @@
+/// A screen that is seen and used in a tile: its film, and who waits for a picture of it.
+namespace window
+
+/// Two pictures are this far apart at least: 30 a second.
+priv const APART: u64 = 33 * tile.MS
+/// Whoever asked is told that there is no picture after this long without one, and then it is tried only now and then: a screen
+/// may be asleep.
+priv const GIVES_UP: u64 = 2000 * tile.MS
+priv const TRIES_EVERY: u64 = 1000 * tile.MS
+/// And after this long without a word: Hyprland says nothing of a monitor that is off until it is on again.
+priv const SILENT: u64 = 5000 * tile.MS
+
+/// A shot on its way to the thread that makes pictures, and the picture on its way back. Typing waits for neither.
+/// The output without loss, which whoever asks for one picture gets too.
+priv const SHARP: u8 = 2
+
+pub struct Job { why: Why, asked: Vec<u64>, shape: Shape, pixels: Pixels, which: u8, every: u32 }
+pub struct Drawn { why: Why, asked: Vec<u64>, every: u32, pictures: Result<Vec<(u8, Vec<u8>)>, str> }
+
+/// The way there and back.
+pub struct Easel { jobs: std.sync.Channel<Job>, done: std.sync.Channel<Drawn>, wakes: i32 }
+
+/// The thread that makes pictures. Fork it.
+pub fn Easel.works(e: Easel) needs { std.os.Libc, Mac } {
+    loop {
+        let job = e.jobs.recv() ?? { return }
+        let (every, pictures): (u32, Result<Vec<(u8, Vec<u8>)>, str>) = match try job.draws() { .Ok((every, all)) => (every, .Ok(all)), .Err(no) => (job.every, .Err(no.why.clone())) }
+        let _ = e.done.send(Drawn { why: job.why, asked: job.asked, every, pictures })
+        let _ = std.os.Libc.write(e.wakes, [1]) ?? 0
+    }
+}
+
+pub fn Easel.close(move e: Easel) { let Easel { jobs, done, .. } = move e; jobs.release(); done.release() }
+
+/// One in each output that is wanted, by its place among them.
+priv fn Job.draws(j: Job) -> (u32, Vec<(u8, Vec<u8>)>) needs { std.os.Libc, Mac } fails { Gone } {
+    match j.pixels {
+        .File(raw) => { let (every, png) = j.shape.png(pixels_in(raw, j.shape)?, j.every)?; (every, [(0u8, png)]) },
+        .OfMac(one) => { let all = try files(one, j.which, j.every); j.pixels.drops(); all? },
+    }
+}
+
+pub linear struct View {
+    screen: Seen,
+    keys: Keyboard = Keyboard.new(),
+    size: Size,
+    title: str = "",
+    /// Why there is no picture.
+    note: Option<str> = .None,
+    /// It is one that somebody sits at. Its size is what it is, and not what whoever looks at it asks for.
+    is_theirs: bool = false,
+    /// What this program says to whoever holds all tiles.
+    out: std.bytes.Bytes = std.bytes.Bytes.new(),
+    /// The newest picture has one pixel of so many, in both directions.
+    every: u32 = 1,
+    /// The buttons of the mouse that are held, each since when.
+    held: Vec<(u32, u64)> = [],
+    is_watched: bool = false,
+    /// The next picture of the film is asked for, and due though nothing changed.
+    wants: bool = false,
+    is_new: bool = true,
+    is_drawing: bool = false,
+    /// Which of the outputs somebody looks at, a bit for each.
+    which: u8 = 1,
+    shot: u64 = 0,
+    /// Since when there is nothing to take a picture of.
+    dark: Option<u64> = .None,
+    /// Who waits for a picture of now, when to try again if there was none for them, and until when they wait.
+    looks: Vec<u64> = [],
+    looks_at: u64 = tile.NEVER,
+    looks_until: u64 = tile.NEVER,
+    copying: Vec<Copying> = [],
+}
+
+pub fn View.says(mut v: View, what: u8, body: [u8]) { put(mut v.out, what, body) }
+
+pub fn View.answers(mut v: View, what: u8, call: u64, body: [u8]) { put_of(mut v.out, what, call, body) }
+
+/// Says what is known of it.
+pub fn View.tells(mut v: View) {
+    let note = if v.note is .Some(note) { ",\"note\":${q(note)}" } else { "" }
+    put_text(mut v.out, STATUS, "{\"title\":${q(v.title)}$note}")
+}
+
+priv fn View.notes(mut v: View, note: Option<str>) { if v.note != note { v.note = note.clone(); v.tells() } }
+
+/// It has this size from now on.
+pub fn View.is_sized(mut v: View, size: Size) { v.size = size; v.every = 1; v.is_new = true }
+
+/// A picture of the film is asked for.
+pub fn View.films(mut v: View, is_new: bool, which: u8) { v.wants = true; v.is_new = v.is_new || is_new; v.which = which }
+
+/// Somebody asked for a picture of now.
+pub fn View.looks(mut v: View, call: u64) needs { Io } {
+    v.looks.push(call)
+    if v.looks_until == tile.NEVER { v.looks_until = std.sys.Clock.now() + SILENT }
+    v.screen.shoot(.Look, false)
+}
+
+/// When the next picture may be taken.
+priv fn View.next_at(v: View, now: u64) -> u64 {
+    let is_long = if v.dark is .Some(since) { now >= since + GIVES_UP } else { false }
+    v.shot + if is_long { TRIES_EVERY } else { APART }
+}
+
+pub fn View.due(v: View, now: u64) -> u64 {
+    let at = std.num.min(v.looks_at, v.looks_until)
+    for one in v.copying { at = std.num.min(at, one.by) }
+    // What was asked of the screen comes when it comes.
+    if v.wants && !v.is_drawing && v.next_at(now) > now { at = std.num.min(at, v.next_at(now)) }
+    at
+}
+
+/// Has the next picture of the film taken: at once when somebody new looks, and else as soon as something changes.
+pub fn View.steps(mut v: View, now: u64) needs { Io } {
+    if v.looks_at <= now { v.looks_at = tile.NEVER; v.screen.shoot(.Look, false) }
+    if v.looks_until <= now { v.shows_nothing() }
+    if !v.is_watched { v.screen.cut(); return }
+    if !v.wants || v.is_drawing || v.next_at(now) > now { return }
+    let is_new = std.mem.take(mut v.is_new)
+    if is_new { v.screen.cut() }
+    v.screen.shoot(.Film, !is_new)
+}
+
+/// Hands on what was taken.
+pub fn View.takes(mut v: View, easel: Easel) needs { Io } {
+    for one in v.screen.taken() { v.took(one, easel) }
+}
+
+priv fn View.took(mut v: View, one: Taken, easel: Easel) needs { Io } {
+    let now = std.sys.Clock.now()
+    let .Some((shape, pixels)) = one.shot else {
+        // It had another size by then, or shows nothing.
+        if one.why == .Film { v.is_new = true }
+        v.shot = now
+        let since = v.dark ?? now
+        v.dark = .Some(since)
+        if now >= since + GIVES_UP { v.shows_nothing(); if v.is_theirs { v.notes(.Some(v.screen.nothing())) } }
+        if !v.looks.is_empty() { v.looks_at = v.next_at(now) }
+        return
+    }
+    v.dark = .None
+    v.notes(.None)
+    if v.is_theirs && (v.size.width != shape.width || v.size.height != shape.height) { v.size = Size { width: shape.width, height: shape.height, ..v.size }; v.every = 1 }
+    if one.why == .Film { v.is_drawing = true; v.shot = now }
+    let asked = if one.why == .Look { v.lookers() } else { Vec<u64>.new() }
+    // While somebody looks it does not grow again: a click must not land elsewhere because the next picture is another size.
+    let _ = easel.jobs.send(Job { why: one.why, asked, shape, pixels, which: if one.why == .Look { SHARP } else { v.which }, every: if v.is_watched { v.every } else { 1 } })
+}
+
+/// Who waits for a picture, and waits no longer.
+priv fn View.lookers(mut v: View) -> Vec<u64> { v.looks_until = tile.NEVER; v.looks_at = tile.NEVER; std.mem.take(mut v.looks) }
+
+priv fn View.shows_nothing(mut v: View) { for call in v.lookers() { v.answers(FAILED, call, std.bytes.of_str("it shows nothing now")) } }
+
+/// A picture is ready. An error: it can't be made.
+pub fn View.drew(mut v: View, one: Drawn) fails { Gone } {
+    if one.why == .Look {
+        for call in one.asked { match one.pictures { .Ok(all) => v.answers(LOOK, call, all[0].1), .Err(why) => v.answers(FAILED, call, std.bytes.of_str(why)) } }
+        if one.pictures is .Ok(_) { v.every = one.every }
+        return
+    }
+    v.is_drawing = false
+    let all = match one.pictures { .Ok(all) => all.clone(), .Err(why) => fail gone(why) }
+    v.every = one.every
+    v.wants = false
+    for (output, picture) in all {
+        let body = std.bytes.Bytes.new()
+        body.push_byte(output)
+        for n in [v.size.width, v.size.height, if v.size.is_scaled { v.size.scale } else { 0 }] { number(mut body, n) }
+        body.push_bytes(picture)
+        v.says(PICTURE, body.view_of())
+    }
+}
+
+pub fn View.close(move v: View) needs { Io } {
+    let View { screen, copying, .. } = move v
+    for one in copying { shut(one.from) }
+    (move screen).close()
+}

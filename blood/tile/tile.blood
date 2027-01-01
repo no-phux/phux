@@ -1,0 +1,146 @@
+/// What a block hears and says. It touches nothing itself: a program that it needs is started for it, and what that
+/// says is told to it.
+namespace tile
+
+/// Which one: its block and its run.
+@derive(Copy, Eq)
+pub struct Key { pub block: wire.BlockKey, pub run: wire.RunId }
+
+/// No time at all.
+pub const NEVER: u64 = 0xffff_ffff_ffff_ffff
+pub const MS: u64 = 1_000_000
+
+/// How large it is seen. `json` is how the server said that.
+@derive(Eq)
+pub struct Size { pub width: u32, pub height: u32, pub scale: Option<u16> = .None, pub json: str }
+
+pub struct Input { pub bytes: Vec<u8>, pub operation: Option<wire.OperationId> = .None, pub quiet_ms: Option<u32> = .None }
+
+pub struct Call {
+    pub method: str,
+    pub args: wire.Opaque,
+    /// Who asks, as the server knows them, and how it knows.
+    pub from: Option<wire.Attribution> = .None,
+    /// The same one again is the same request. There is none for a method that only reads.
+    pub operation: Option<wire.OperationId> = .None,
+    /// The block that the arguments name, which the server found.
+    pub names: Option<Named> = .None,
+}
+
+@derive(Copy, Eq)
+pub struct Named { pub block: wire.BlockKey, pub alias: wire.Alias }
+
+/// Why something that was asked isn't done.
+pub enum No {
+    /// Nothing happened: it was not right.
+    Refused(str),
+    /// It was tried.
+    Failed(str),
+}
+
+/// What one begins with.
+pub struct Start {
+    pub key: Key = Key { block: wire.BlockKey {}, run: wire.RunId { n: 0 } },
+    /// What people call it: `@7`.
+    pub alias: Option<wire.Alias> = .None,
+    pub flavor: str = "",
+    pub options: wire.Opaque,
+    /// What an earlier run of it left.
+    pub saved: Option<wire.Opaque> = .None,
+    pub size: Option<Size> = .None,
+    /// Where it was opened, and where its programs find the ssh keys of whoever lends theirs.
+    pub directory: Option<str> = .None,
+    pub ssh_keys: Option<str> = .None,
+    /// A folder of its own, which is made when it starts a program, and removed when it is over.
+    pub home: str = "",
+    /// What `Setting` said just now.
+    pub setting: Result<Vec<str>, NotRun> = .Ok([]),
+}
+
+pub enum Order {
+    /// What a person did in it.
+    Input(Input),
+    Size(Size),
+    /// Whether anybody looks at this output.
+    Watched(str, bool),
+    /// A method, to be answered with the same number.
+    Call(u64, Call),
+    /// The server has the picture of this output that was given to it last.
+    Taken(str),
+    /// The server came back, and knows nothing of what was shown.
+    Again,
+    /// It is to end, within so many milliseconds or at once.
+    Stop(Option<u32>),
+    /// Its program ended, with this code unless a signal did it, or never began, and why not. `log` is what it
+    /// complained of.
+    Ended { code: Option<i32>, never: Option<str>, log: str },
+    /// What came of its file of lines. They come in the order in which it asked.
+    Lines(LinesDid),
+    /// An errand is done, or why not.
+    Did(Option<str>),
+    Clock(Clock),
+}
+
+pub enum Say {
+    Started,
+    /// It can't begin: what of it failed, and why. Nothing comes after it, as after `Over`.
+    CanNot { stage: str, why: str },
+    Status(wire.Status),
+    /// It ends with this block from now on.
+    With(wire.BlockKey),
+    /// What the next run begins with.
+    Keep(wire.Opaque),
+    /// What became of input that names an operation. Without `no` it is taken.
+    Taken { operation: wire.OperationId, no: Option<Untaken> },
+    /// The next one of that output waits for `Order.Taken`.
+    Picture(Picture),
+    Answer(u64, Result<wire.Opaque, No>),
+    Over(wire.Outcome),
+    /// Starts its program, with these files in its folder first. There is one for each run.
+    Run { argv: Vec<str>, files: Vec<(str, str)> },
+    /// For its program to read.
+    Write(std.bytes.Bytes),
+    /// All that its program started ends at this time.
+    Kill(u64),
+    /// Something happened that its declaration names.
+    Event { name: str, body: wire.Opaque },
+    /// The file of lines that it keeps. It has one.
+    Lines(Lines),
+    /// Runs this beside its own program, and gives it `input` to read. It has 30 seconds.
+    Errand { argv: Vec<str>, input: str },
+    /// Asks what time it is, and how the clock here stood at these times.
+    Clock(Vec<std.time.Timestamp>),
+    /// For the log of the server.
+    Note(str),
+}
+
+/// `zone` is how many seconds the clock here is ahead of UTC, now and at each of the times that were asked.
+pub struct Clock { pub now: std.time.Timestamp, pub zone: i64 = 0, pub zones: Vec<i64> = [] }
+
+pub enum Untaken { NotTaken, Refused(str) }
+
+pub struct Picture { pub output: str, pub format: str, pub size: Option<Size> = .None, pub body: Vec<u8> }
+
+/// A kind of block.
+pub trait Tile {
+    /// The folder that is this program's alone, beside the server's socket: `phux.pages` for `pages` and `phux.sock`.
+    fn folder() -> str;
+    fn declaration() -> str;
+    /// What links and files it opens, as the server has to know before this program runs.
+    fn opens() -> Vec<wire.Opens> { [] }
+    /// A flavor of another creator that this one has now, with the blocks that the other one made.
+    fn was() -> Option<wire.FlavorRef> { .None }
+    /// What starts when one is started from `saved`, and what a person should know of that first. `kept` is what an
+    /// earlier run left.
+    fn review(saved: wire.Opaque, kept: Option<wire.Opaque>) -> (wire.Opaque, wire.StartSummary);
+    /// It says `Started` or `CanNot` once, and `Over` last.
+    fn begin(start: Start, now: u64) -> Self;
+    fn does(mut t: Self, move order: Order, now: u64);
+    /// Its program wrote this. Nothing: it will write no more.
+    fn hears(mut t: Self, bytes: [u8], now: u64);
+    /// When there is something to do though nothing happens.
+    fn due(t: Self) -> u64;
+    /// That time has come.
+    fn wakes(mut t: Self, now: u64);
+    fn take_says(mut t: Self) -> Vec<Say>;
+}

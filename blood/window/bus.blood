@@ -1,0 +1,225 @@
+/// The bus on which the programs of a desktop know each other (D-Bus), as far as reading windows and a notice need it: calls and
+/// their answers. Linked to nothing.
+namespace window
+
+priv const BUS_WITHIN: u64 = 3000 * tile.MS
+/// More than any answer that is read here.
+priv const MOST_BUS: u64 = 16 * 1024 * 1024
+pub const DBUS: str = "org.freedesktop.DBus"
+
+/// What a thread of its own may have.
+pub bundle Talks = { std.os.Libc, std.sys.Clock, std.sys.Stdio, Mac }
+
+/// What a call gives, or what came back: its kinds of values, one letter for each, and the values.
+pub struct Values { kinds: str = "", bytes: std.bytes.Bytes = std.bytes.Bytes.new() }
+
+pub fn nothing() -> Values { Values {} }
+
+priv fn fits(mut out: std.bytes.Bytes, to: u64) { while out.len() % to != 0 { out.push_byte(0) } }
+
+pub fn Values.n(move v: Values, kind: str, n: u32) -> Values { fits(mut v.bytes, 4); number(mut v.bytes, n); v.kinds.push(kind); v }
+
+pub fn Values.text(move v: Values, text: str) -> Values { puts(mut v.bytes, text); v.kinds.push("s"); v }
+
+priv fn puts(mut out: std.bytes.Bytes, text: str) { fits(mut out, 4); number(mut out, text.len().to_u32()); out.push_bytes(std.bytes.of_str(text)); out.push_byte(0) }
+
+/// Of what it is, in fewer than 256 letters.
+priv fn kinds(mut out: std.bytes.Bytes, text: str) { out.push_byte((text.len() & 255).to_u8()); out.push_bytes(std.bytes.of_str(text)); out.push_byte(0) }
+
+/// A list of texts with nothing in it, and the hints of a notice that is of little weight.
+pub fn Values.lists(mut v: Values) {
+    fits(mut v.bytes, 4)
+    number(mut v.bytes, 0)
+    let hints = std.bytes.Bytes.new()
+    puts(mut hints, "urgency")
+    kinds(mut hints, "y")
+    hints.push_byte(0)
+    number(mut v.bytes, hints.len().to_u32())
+    fits(mut v.bytes, 8)
+    v.bytes.push_bytes(hints.view_of())
+    v.kinds.push("asa{sv}")
+}
+
+/// Something on the bus: who has it, and which of theirs it is.
+@derive(Eq, Show)
+pub struct At { who: str, path: str }
+
+pub struct Ask { at: At, of: str, method: str, with: Values = Values {} }
+
+/// Reads what came, and never past its end.
+pub struct Reader { bytes: Vec<u8>, at: u64 = 0 }
+
+pub fn Reader.fits(mut r: Reader, to: u64) { r.at = (r.at + to - 1) / to * to }
+
+pub fn Reader.n(mut r: Reader) -> Option<u32> { r.fits(4); let n = number_at(r.bytes, r.at)?; r.at += 4; .Some(n) }
+
+pub fn Reader.signed(mut r: Reader) -> Option<i64> { let n = r.n()?.to_i64(); .Some(if n >= 0x8000_0000 { n - 0x1_0000_0000 } else { n }) }
+
+priv fn Reader.part(mut r: Reader, len: u64) -> Option<str> {
+    if r.at > r.bytes.len() || len + 1 > r.bytes.len() - r.at { return .None }
+    let text = std.text.from_utf8_lossy(r.bytes[r.at..r.at + len])
+    r.at += len + 1
+    .Some(text)
+}
+
+pub fn Reader.text(mut r: Reader) -> Option<str> { let len = r.n()?.to_u64(); r.part(len) }
+
+/// Of what the next value is.
+pub fn Reader.kind(mut r: Reader) -> Option<str> { if r.at >= r.bytes.len() { return .None }; let len = r.bytes[r.at].to_u64(); r.at += 1; r.part(len) }
+
+pub fn Reader.thing(mut r: Reader) -> Option<At> { r.fits(8); let who = r.text()?; .Some(At { who, path: r.text()? }) }
+
+/// Where a list ends whose parts begin at such places.
+pub fn Reader.list(mut r: Reader, to: u64) -> Option<u64> {
+    let len = r.n()?.to_u64()
+    r.fits(to)
+    if r.at > r.bytes.len() || len > r.bytes.len() - r.at { return .None }
+    .Some(r.at + len)
+}
+
+pub fn Reader.things(mut r: Reader) -> Vec<At> { let (all, end): (Vec<At>, u64) = ([], r.list(8) ?? 0); while r.at < end { all.push(r.thing() ?? { break }) }; all }
+
+pub fn Reader.texts(mut r: Reader) -> Vec<str> { let (all, end): (Vec<str>, u64) = ([], r.list(4) ?? 0); while r.at < end { all.push(r.text() ?? { break }) }; all }
+
+pub linear struct Bus { sock: std.os.Fd, priv rx: std.bytes.Bytes = std.bytes.Bytes.new(), priv serial: u32 = 0 }
+
+/// Where such a bus listens. `address` may name more than one.
+priv fn sockets(address: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for one in address.split(";") {
+        for (kind, before) in [("path=", ""), ("abstract=", "\0")] {
+            for pair in one.replace("unix:", "").split(",") { if one.starts_with("unix:") && pair.starts_with(kind) { out.push("$before${unsaid(pair[kind.len()..])}") } }
+        }
+    }
+    out
+}
+
+priv fn digit(c: u8) -> u8 { if c >= 'a' && c <= 'f' { c - 87 } else if c >= 'A' && c <= 'F' { c - 55 } else if c >= '0' && c <= '9' { c - 48 } else { 0 } }
+
+/// Without the `%` that stands for what an address can't have.
+pub fn unsaid(text: str) -> str {
+    let (from, out, i) = (std.bytes.of_str(text), std.bytes.Bytes.new(), 0u64)
+    while i < from.len() {
+        if from[i] == '%' && i + 2 < from.len() {
+            out.push_byte(digit(from[i + 1]) * 16 + digit(from[i + 2]))
+            i += 3
+        } else { out.push_byte(from[i]); i += 1 }
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+pub fn Bus.to(address: str) -> Bus needs { Talks } fails { Gone } {
+    for path in sockets(address) {
+        let sock = std.os.unix_connect(path) ?? { continue }
+        let b = Bus { sock }
+        b.greets() catch { no => { (move b).close(); fail no } }
+        return b
+    }
+    fail gone("nothing answers at $address")
+}
+
+/// Says who this is, which the socket itself proves, and asks for a name.
+priv fn Bus.greets(mut b: Bus) needs { Talks } fails { Gone } {
+    b.sends(std.bytes.of_str("\0AUTH EXTERNAL\r\nDATA\r\n"))?
+    let by = std.sys.Clock.now() + BUS_WITHIN
+    while !std.text.from_utf8_lossy(b.rx.view_of()).contains("\r\nOK ") || !b.rx.view_of().ends_with(std.bytes.of_str("\r\n")) { b.reads(by)? }
+    b.rx.clear()
+    b.sends(std.bytes.of_str("BEGIN\r\n"))?
+    let _ = b.call(DBUS, "/org/freedesktop/DBus", "Hello", nothing())?
+}
+
+priv fn Bus.sends(mut b: Bus, bytes: [u8]) needs { Talks } fails { Gone } { std.os.write_all(b.sock, bytes) catch { e => fail gone("the bus is gone: $e") } }
+
+priv fn Bus.reads(mut b: Bus, by: u64) needs { Talks } fails { Gone } {
+    let now = std.sys.Clock.now()
+    if now >= by || !ready([(b.sock.borrow().raw_fd(), std.os.POLLIN)], (by - now) / tile.MS + 1)[0] { fail gone("no answer in time") }
+    let n = b.rx.read_from_fd_upto(b.sock, 65536) catch { e => fail gone("the bus is gone: $e") }
+    if n == 0 || b.rx.len() > 2 * MOST_BUS { fail gone("the bus is gone") }
+}
+
+pub fn Bus.close(move b: Bus) needs { Talks } { let Bus { sock, .. } = move b; std.os.close_quiet(move sock) }
+
+/// Calls a method of the one that `who` has at `path`, of an interface of the same name.
+pub fn Bus.call(mut b: Bus, who: str, path: str, method: str, with: Values) -> Reader needs { Talks } fails { Gone } {
+    b.ask(Ask { at: At { who: who.clone(), path: path.clone() }, of: who.clone(), method: method.clone(), with: with.clone() })?
+}
+
+pub fn Bus.ask(mut b: Bus, one: Ask) -> Reader needs { Talks } fails { Gone } {
+    let all = b.asks([one.clone()])?
+    match all[0] { .Ok(r) => r.clone(), .Err(why) => fail gone(why) }
+}
+
+/// Asks all at once, and waits for all answers. One that does not come in time is none; an error is that the bus is gone.
+pub fn Bus.asks(mut b: Bus, all: [Ask]) -> Vec<Result<Reader, str>> needs { Talks } fails { Gone } {
+    let (first, out) = (b.serial + 1, std.bytes.Bytes.new())
+    for one in all { b.serial += 1; message(mut out, one, b.serial) }
+    b.sends(out.view_of())?
+    let answers: Vec<Result<Reader, str>> = [.Err("no answer in time") for _ in all]
+    let (left, by) = (all.len(), std.sys.Clock.now() + BUS_WITHIN)
+    while left > 0 {
+        if b.next()? is .Some((to, answer)) {
+            if to < first || (to - first).to_u64() >= all.len() { continue }
+            answers[(to - first).to_u64()] = answer
+            left -= 1
+        } else if std.sys.Clock.now() >= by { break } else if !ready([(b.sock.borrow().raw_fd(), std.os.POLLIN)], 100)[0] { continue } else { b.reads(by + BUS_WITHIN)? }
+    }
+    answers
+}
+
+priv fn message(mut out: std.bytes.Bytes, one: Ask, serial: u32) {
+    let m = std.bytes.Bytes.new()
+    m.push_bytes(['l', 1, 0, 1])
+    number(mut m, one.with.bytes.len().to_u32())
+    number(mut m, serial)
+    let head = std.bytes.Bytes.new()
+    for (field, kind, text) in [(1u8, "o", one.at.path.clone()), (2, "s", one.of.clone()), (3, "s", one.method.clone()), (6, "s", one.at.who.clone())] {
+        fits(mut head, 8)
+        head.push_byte(field)
+        kinds(mut head, kind)
+        puts(mut head, text)
+    }
+    if !one.with.kinds.is_empty() { fits(mut head, 8); head.push_byte(8); kinds(mut head, "g"); kinds(mut head, one.with.kinds) }
+    number(mut m, head.len().to_u32())
+    m.push_bytes(head.view_of())
+    fits(mut m, 8)
+    out.push_bytes(m.view_of())
+    out.push_bytes(one.with.bytes.view_of())
+}
+
+/// The next answer that came whole, and to which call it is. What nobody asked for is left out.
+priv fn Bus.next(mut b: Bus) -> Option<(u32, Result<Reader, str>)> fails { Gone } {
+    loop {
+        if b.rx.len() < 16 { return .None }
+        // Each side writes its numbers as it likes, and all here run on one computer.
+        if b.rx.view_of()[0] != 'l' { fail gone("the bus speaks another way") }
+        let (body, fields) = ((number_at(b.rx.view_of(), 4) ?? 0).to_u64(), (number_at(b.rx.view_of(), 12) ?? 0).to_u64())
+        let start = (16 + fields + 7) / 8 * 8
+        if body > MOST_BUS || fields > MOST_BUS { fail gone("the bus says too much") }
+        if b.rx.len() < start + body { return .None }
+        let (what, head) = (b.rx.view_of()[1], Reader { bytes: b.rx.view_of()[..16 + fields].to_vec(), at: 16 })
+        let said = Reader { bytes: b.rx.view_of()[start..start + body].to_vec() }
+        b.rx.consume(start + body)
+        if what != 2 && what != 3 { continue }
+        let (to, name) = answers(head) ?? { continue }
+        if what == 2 { return .Some((to, .Ok(said))) }
+        return .Some((to, .Err(said.text() ?? name)))
+    }
+}
+
+/// To which call it is, and the name of what went wrong.
+priv fn answers(head: Reader) -> Option<(u32, str)> {
+    let (r, to, name): (Reader, Option<u32>, str) = (head.clone(), .None, "")
+    while r.at < r.bytes.len() {
+        r.fits(8)
+        if r.at >= r.bytes.len() { break }
+        let field = r.bytes[r.at]
+        r.at += 1
+        match r.kind()? {
+            "u" => { let n = r.n()?; if field == 5 { to = .Some(n) } },
+            "g" => { let _ = r.kind()? },
+            "s" | "o" => { let text = r.text()?; if field == 4 { name = text } },
+            _ => return .None,
+        }
+    }
+    .Some((to?, name))
+}

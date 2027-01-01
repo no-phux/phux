@@ -1,0 +1,230 @@
+/// Looking for text in all of a page, and marking it there. Each frame looks for itself (`SCRIPT`), in a world that the
+/// page's scripts do not see, and this counts them as one. The browser draws the marks by a style sheet of its debugging
+/// protocol, so nothing is added to the page. Frames count after the page itself, and one that the browser runs apart,
+/// as of another site, has a session of its own.
+namespace page
+
+/// Most bytes of what is looked for, as in a search of everything.
+pub const MOST_TEXT: u64 = 512
+/// Its world, which is not that of the title.
+priv const FIND_WORLD: str = "phux find"
+/// The desktop app's colours for a light theme, and letters that both can take.
+priv const STYLE: str = "::highlight(phux-find) { background: #ffeb96; color: #000 } ::highlight(phux-find-now) { background: #ffb020; color: #000 }"
+/// Most frames that are looked through, and most that have a session.
+priv const MOST_FRAMES: u64 = 32
+priv const MOST_APART: u64 = 16
+/// How long the page has to answer, and a frame in it.
+priv const ANSWERS_WITHIN: u64 = 10_000 * tile.MS
+priv const FRAME_WITHIN: u64 = 1000 * tile.MS
+/// A page that goes elsewhere meanwhile is asked again so much later.
+priv const AGAIN: u64 = 100 * tile.MS
+priv const SILENT: str = "the page does not answer"
+
+/// What one frame has.
+@derive(Copy)
+pub struct Seen {
+    pub of: u64 = 0,
+    pub more: bool = false,
+    /// The match to go to, unless there is none on that side.
+    pub next: Option<u64> = .None,
+    /// The current one is here.
+    pub has: bool = false,
+}
+
+/// One document.
+@derive(Eq)
+pub struct Frame {
+    /// The page's own when there is none.
+    pub session: Option<str>,
+    pub id: str,
+    /// Another one once the frame went elsewhere.
+    pub document: str,
+}
+
+/// What was left in the browser, to be taken away again.
+pub struct Marks {
+    /// The page's own target.
+    pub target: str,
+    /// The sessions of frames that run apart, by their targets.
+    priv apart: Vec<(str, str)> = [],
+    /// The style sheet of each document that has marks.
+    priv sheets: Vec<(Frame, Option<str>)> = [],
+}
+
+/// What is looked for.
+pub struct Asked { pub text: str, pub exact: bool, pub step: i64 }
+
+pub fn Asked.read(call: tile.Call) -> Asked fails { Stop } {
+    let v = given(call, ["text", "exact", "step"])?
+    let text = needed(v, "text")?
+    if text.len() > MOST_TEXT || text.contains("\n") { fail .Refused("look for one line of at most $MOST_TEXT bytes") }
+    let exact = tile.flag_of(v, "exact") catch { no => fail .Refused(no.why) }
+    let step = if v.get_view("step") is .Some(x) { x.as_i64() ?? 9 } else { 0 }
+    if step < -1 || step > 1 { fail .Refused("a step is -1, 0 or 1") }
+    Asked { text, exact, step }
+}
+
+priv fn match_at(at: u64, of: u64, more: bool) -> wire.Opaque { tile.answer("{\"at\":$at,\"of\":$of,\"more\":$more}") }
+
+/// Answers `find`: marks all that is there, and goes to the one that was asked for.
+pub fn Marks.finds(mut m: Marks, mut b: Browser, mut k: Talk, asked: Asked) -> wire.Opaque fails { Stop } {
+    if asked.text.is_empty() { m.ends(mut b, mut k)?; return match_at(0, 0, false) }
+    let first = try m.looks(mut b, mut k, asked)
+    if first is .Err(.Failed(_)) {
+        // It may just have gone elsewhere.
+        b.sleep(mut k, AGAIN)?
+        first = try m.looks(mut b, mut k, asked)
+    }
+    match first { .Ok(f) => f.clone(), .Err(why) => fail late(why) }
+}
+
+priv fn late(why: Stop) -> Stop { if why is .Late { .Failed(SILENT) } else { why.clone() } }
+
+priv fn Marks.looks(mut m: Marks, mut b: Browser, mut k: Talk, asked: Asked) -> wire.Opaque fails { Stop } {
+    let (frames, is_more) = m.frames(mut b, mut k)?
+    m.sheets.retain { s => frames.contains(s.0) }
+    let look = o([("what", q("look")), ("text", q(asked.text)), ("exact", if asked.exact { "true" } else { "false" }), ("step", "${asked.step}")])
+    let seen: Vec<Seen> = []
+    for i in 0..frames.len() {
+        m.colours(mut b, mut k, frames[i])?
+        seen.push(match try m.does(mut b, mut k, frames[i], look) {
+            .Ok(v) => Seen { of: under(v, "of").as_u64() ?? 0, more: under(v, "more").as_bool() ?? false, next: under(v, "next").as_u64(), has: under(v, "has").as_bool() ?? false },
+            .Err(.Waits) => fail .Waits,
+            .Err(why) => { if i == 0 { fail why }; Seen { more: true } },
+        })
+    }
+    let of: u64 = 0
+    for one in seen { of = of.saturating_add(one.of); is_more = is_more || one.more }
+    let to = choose(seen, asked.step)
+    for i in 0..frames.len() { if seen[i].has && !(to is .Some((at, _)) && at == i) { m.may(try m.does(mut b, mut k, frames[i], "{\"what\":\"leave\"}"))? } }
+    let .Some((at, index)) = to else { return match_at(0, of, is_more) }
+    m.goes(mut b, mut k, frames[at], index)?
+    let before: u64 = 1
+    for one in seen[..at] { before = before.saturating_add(one.of) }
+    match_at(before.saturating_add(index), of, is_more)
+}
+
+/// What is done though it may fail.
+priv fn Marks.may(m: Marks, did: Result<std.json.Value, Stop>) fails { Stop } { if did is .Err(.Waits) { fail .Waits } }
+
+/// Makes that match the current one, and brings it into view through all frames that it is in.
+priv fn Marks.goes(m: Marks, mut b: Browser, mut k: Talk, f: Frame, index: u64) fails { Stop } {
+    let place = m.does(mut b, mut k, f, "{\"what\":\"go\",\"index\":$index}")?
+    // It is not drawn, and so nowhere.
+    if place.is_null() { return }
+    let element = under(m.runs(mut b, mut k, f, "{\"what\":\"element\"}", false)?, "objectId").encode()
+    // It may be gone already, and is still the current one.
+    m.may(try m.asks(mut b, mut k, f, "DOM.scrollIntoViewIfNeeded", o([("objectId", element.clone()), ("rect", place.encode())])))?
+    m.may(try m.asks(mut b, mut k, f, "Runtime.releaseObject", o([("objectId", element)])))?
+}
+
+/// Leaves no trace in the browser.
+pub fn Marks.ends(mut m: Marks, mut b: Browser, mut k: Talk) fails { Stop } {
+    for (frame, sheet) in m.sheets.clone() {
+        m.may(try m.does(mut b, mut k, frame, "{\"what\":\"end\"}"))?
+        if sheet is .Some(s) { m.may(try m.asks(mut b, mut k, frame, "CSS.setStyleSheetText", o([("styleSheetId", q(s)), ("text", q(""))])))? }
+        if frame.id == m.target { for off in ["CSS.disable", "DOM.disable"] { m.may(try m.asks(mut b, mut k, frame, off, "{}"))? } }
+    }
+    for (_, session) in m.apart { b.tell(mut k, "Target.detachFromTarget", o([("sessionId", q(session))])) }
+    m.sheets = []
+    m.apart = []
+}
+
+/// The page and the frames in it, and whether there are more.
+priv fn Marks.frames(mut m: Marks, mut b: Browser, mut k: Talk) -> (Vec<Frame>, bool) fails { Stop } {
+    let targets = [text(t, "targetId") for t in listed(b.ask(mut k, "Target.getTargets", "{}")?, "targetInfos") if text(t, "type") == "iframe"]
+    m.apart.retain { one => targets.contains(one.0) }
+    let is_more = targets.len() > MOST_APART
+    let sessions: Vec<Option<str>> = [.None]
+    for target in targets[..std.num.min(MOST_APART, targets.len())] {
+        if !m.apart.any({ one => one.0 == target }) {
+            match try b.ask(mut k, "Target.attachToTarget", o([("targetId", q(target)), ("flatten", "true")])) {
+                .Ok(v) => { let session = text(v, "sessionId"); if session.is_empty() { continue }; m.apart.push((target.clone(), session)) },
+                .Err(.Waits) => fail .Waits,
+                // It went meanwhile.
+                .Err(_) => continue,
+            }
+        }
+        for (of, session) in m.apart { if of == target { sessions.push(.Some(session.clone())) } }
+    }
+    let frames: Vec<Frame> = []
+    for session in sessions {
+        let is_page = session is .None
+        match try b.ask_in(mut k, session, if is_page { ANSWERS_WITHIN } else { FRAME_WITHIN }, "Page.getFrameTree", "{}") {
+            .Ok(tree) => within(under(tree, "frameTree"), session, mut frames, 0),
+            .Err(.Waits) => fail .Waits,
+            .Err(why) => { if is_page { fail why }; is_more = true },
+        }
+    }
+    if frames.len() > MOST_FRAMES { is_more = true; frames.truncate(MOST_FRAMES) }
+    (frames, is_more)
+}
+
+/// The frame of this tree and those in it, in their order.
+priv fn within(tree: std.json.Value, session: Option<str>, mut all: Vec<Frame>, deep: u64) {
+    if deep > 64 || all.len() > MOST_FRAMES { return }
+    let frame = under(tree, "frame")
+    all.push(Frame { session: session.clone(), id: text(frame, "id"), document: text(frame, "loaderId") })
+    for one in listed(tree, "childFrames") { within(one, session, mut all, deep + 1) }
+}
+
+/// Has the browser draw the marks of this document. One that can have no style is still looked through.
+priv fn Marks.colours(mut m: Marks, mut b: Browser, mut k: Talk, f: Frame) fails { Stop } {
+    if m.sheets.any({ s => s.0 == f }) { return }
+    for on in ["DOM.enable", "CSS.enable"] { m.may(try m.asks(mut b, mut k, f, on, "{}"))? }
+    let sheet: Option<str> = match try m.asks(mut b, mut k, f, "CSS.createStyleSheet", o([("frameId", q(f.id))])) {
+        .Ok(v) => under(v, "styleSheetId").as_str(),
+        .Err(.Waits) => fail .Waits,
+        .Err(_) => .None,
+    }
+    if sheet is .Some(s) { m.may(try m.asks(mut b, mut k, f, "CSS.setStyleSheetText", o([("styleSheetId", q(s)), ("text", q(STYLE))])))? }
+    m.sheets.push((f.clone(), sheet))
+}
+
+priv fn Marks.asks(m: Marks, mut b: Browser, mut k: Talk, f: Frame, method: str, params: str) -> std.json.Value fails { Stop } {
+    b.ask_in(mut k, f.session, if f.id == m.target { ANSWERS_WITHIN } else { FRAME_WITHIN }, method, params)?
+}
+
+/// What the script says to that.
+priv fn Marks.does(m: Marks, mut b: Browser, mut k: Talk, f: Frame, asked: str) -> std.json.Value fails { Stop } { under(m.runs(mut b, mut k, f, asked, true)?, "value") }
+
+priv fn Marks.runs(m: Marks, mut b: Browser, mut k: Talk, f: Frame, asked: str, is_value: bool) -> std.json.Value fails { Stop } {
+    // The same one each time, until the frame goes elsewhere.
+    let world = m.asks(mut b, mut k, f, "Page.createIsolatedWorld", o([("frameId", q(f.id)), ("worldName", q(FIND_WORLD))]))?
+    let said = m.asks(mut b, mut k, f, "Runtime.callFunctionOn", o([
+        ("functionDeclaration", q(SCRIPT)), ("executionContextId", under(world, "executionContextId").encode()),
+        ("arguments", "[{\"value\":$asked}]"), ("returnByValue", if is_value { "true" } else { "false" }),
+    ]))?
+    if said.get_view("exceptionDetails") is .Some(_) { fail .Failed("this page cannot be looked through") }
+    under(said, "result")
+}
+
+/// All text of the page, a line for each block of it.
+pub fn Marks.reads(mut m: Marks, mut b: Browser, mut k: Talk) -> str fails { Stop } {
+    let all: Vec<str> = []
+    let (frames, _) = m.frames(mut b, mut k) catch { why => fail late(why) }
+    for i in 0..frames.len() {
+        match try m.does(mut b, mut k, frames[i], "{\"what\":\"text\"}") {
+            .Ok(text) => all.push(text.as_str() ?? ""),
+            .Err(.Waits) => fail .Waits,
+            .Err(.Late) => if i == 0 { fail .Failed(SILENT) },
+            .Err(why) => if i == 0 { fail why },
+        }
+    }
+    if m.sheets.is_empty() { m.ends(mut b, mut k)? }
+    std.text.join(all, "\n")
+}
+
+/// The frame to go to and the match there: the next one in the frame that has the current one, or else in those after it,
+/// and around.
+pub fn choose(seen: [Seen], step: i64) -> Option<(u64, u64)> {
+    if seen.is_empty() { return .None }
+    let here = seen.find_index({ one => one.has }) ?? 0
+    if seen[here].next is .Some(next) { return .Some((here, next)) }
+    let all = seen.len()
+    for by in 1..all + 1 {
+        let at = (here + (if step < 0 { all - by } else { by })) % all
+        if seen[at].of > 0 { return .Some((at, if step < 0 { seen[at].of - 1 } else { 0 })) }
+    }
+    .None
+}

@@ -1,0 +1,236 @@
+/// The loop of a program that makes blocks: its connection to the server, and the programs of its blocks.
+namespace tile
+
+pub shareable extern service Session { fn setsid() -> i32 = "setsid"; fn mkfifo(path: std.ffi.CStr, mode: u32) -> i32 fails { std.os.Errno } = "mkfifo" }
+
+/// What the person's settings say for each block that starts. It is asked anew every time.
+pub service Setting { fn says() -> Vec<str> fails { NotRun }; }
+
+/// For who has none.
+pub layer NoSetting: Setting { fn says() -> Vec<str> fails { NotRun } { [] } }
+
+/// It ends itself once there was no block for this long.
+priv const IDLE_NS: u64 = 60_000 * MS
+/// How long blocks wait for a server that went without a word, as every creator waits with what it has in hand.
+priv const AWAY_NS: u64 = 30_000 * MS
+priv const RETRY_NS: u64 = 250 * MS
+priv const TRIMS_NS: u64 = 1000 * MS
+/// When it ends itself its blocks have so long, and a little more for what they leave.
+priv const ENDS_MS: u32 = 2000
+priv const ENDS_NS: u64 = 10_000 * MS
+/// So much may be on its way to the server before another picture is.
+priv const DOOR: u64 = 0
+priv const SIGNAL: u64 = 1
+
+/// The connection. Lines go out in order, and never more than there is credit for. Pictures wait beside them, each only
+/// as the newest of its kind, so nothing that is typed or answered waits for more than one of them.
+priv linear struct Door { fd: Option<std.os.Fd> = .None, rx: std.bytes.Bytes, looked: u64 = 0, tx: std.bytes.Bytes, credit: u64 = 0, is_in: bool = false, wants: bool = false }
+
+priv linear struct Loop { poll: std.sys.Poller, folder: Folder, runs: Runs, files: Files, door: Door, proof: Option<str>, retry_at: u64 = 0, away_since: u64, why: str = "", ends_by: Option<u64> = .None }
+
+/// Why it stops.
+priv enum Stops { Done, Broken(str) }
+
+/// Holds the blocks of this kind for the server at `socket` until none is left. If another program does that already,
+/// there is nothing to do.
+pub fn run<T: Tile + std.Storable>(socket: str) needs { Io, Setting } fails { NotRun } {
+    // It goes on when the pane that a block was opened from is closed. One that a person started leads its group
+    // already, and ends with its terminal.
+    let _ = Session.setsid()
+    let signals = std.sys.Signals.open([.Term, .Int]) catch { why => fail NotRun { why: "$why" } }
+    let done = try holds<T>(socket, signals)
+    std.sys.Signals.close(move signals) ?? {}
+    done?
+}
+
+priv fn holds<T: Tile + std.Storable>(socket: str, signals: std.sys.SignalWatcher) needs { Io, Setting } fails { NotRun } {
+    let folder = Folder.take(socket, Tile.folder<T>())? ?? { return }
+    let poll = std.sys.Poll.open() catch { why => { folder.close(); fail NotRun { why: "$why" } } }
+    if std.sys.Signals.poll_fd(signals) is .Some(fd) { std.sys.Poll.register_fd(mut poll, fd, std.sys.Token { raw: SIGNAL }, std.sys.Interest.of(.Readable)) ?? {} }
+    let proof = folder.proof()
+    let l = Loop { poll, folder, runs: Runs {}, files: Files {}, door: Door { rx: std.bytes.Bytes.new(), tx: std.bytes.Bytes.new() }, proof, away_since: std.sys.Clock.now() }
+    let h: Host<T> = Host.new()
+    let why = l.rounds(mut h, socket, signals)
+    let Loop { poll, folder, runs, files, door, .. } = move l
+    let Door { fd, .. } = move door
+    terminal.shut(move fd)
+    runs.close()
+    files.over()
+    folder.close()
+    std.sys.Poll.close(mut poll) ?? {}
+    if why is .Broken(why) { fail NotRun { why } }
+}
+
+priv fn Loop.rounds<T: Tile + std.Storable>(mut l: Loop, mut h: Host<T>, socket: str, signals: std.sys.SignalWatcher) -> Stops needs { Io, Setting } {
+    let (ready, stops, idle_since, trims_at): (Vec<std.sys.PollEvent>, Option<Stops>, u64, u64) = ([], .None, std.sys.Clock.now(), 0)
+    loop {
+        let now = std.sys.Clock.now()
+        if stops is .None { if l.keeps_up(h, socket, now) is .Some(why) { stops = .Some(.Broken(why)) } }
+        if stops is .Some(_) && l.ends_by is .None {
+            // The server is not told that they end: to it the program is away, and it starts them again with the next one.
+            l.hangs_up(mut h, "it ends", now)
+            h.stops_all(ENDS_MS, now)
+            l.ends_by = .Some(now + ENDS_NS)
+        }
+        l.carries(mut h, now)
+        for why in std.mem.take(mut h.notes) { std.sys.Stdio.eprintln("phux: warning: $why") }
+        if !h.is_empty() { idle_since = now }
+        if l.ends_by is .Some(by) { if h.is_empty() || now >= by { return stops ?? .Done } }
+        if stops is .None && h.is_empty() && now >= idle_since + IDLE_NS && l.is_free(h) { return .Done }
+        if now >= trims_at { l.runs.trims(); trims_at = now + TRIMS_NS }
+        let until = std.num.min(l.due(h, now), if h.is_empty() { idle_since + IDLE_NS } else { trims_at })
+        let _ = std.sys.Poll.wait(mut l.poll, mut ready, .Some(until.saturating_sub(now))) ?? { std.sys.Clock.sleep(std.time.millis(50)); 0 }
+        now = std.sys.Clock.now()
+        for e in ready {
+            match e.token.raw {
+                DOOR => if l.reads(mut h, now) is .Some(why) { if stops is .None { stops = .Some(why) } },
+                SIGNAL => while (std.sys.Signals.try_recv(signals) ?? .None) is .Some(_) { if stops is .None { stops = .Some(.Done) } },
+                token => if l.runs.ready(mut l.poll, token) is .Some(news) { told(mut h, move news, now) },
+            }
+        }
+    }
+}
+
+priv fn Loop.due<T: Tile + std.Storable>(l: Loop, h: Host<T>, now: u64) -> u64 {
+    let at = std.num.min(h.due(), l.runs.due(now))
+    if l.door.fd is .None && l.ends_by is .None { at = std.num.min(at, l.retry_at) }
+    if l.ends_by is .Some(by) { std.num.min(at, by) } else { at }
+}
+
+priv fn told<T: Tile + std.Storable>(mut h: Host<T>, move news: News, now: u64) {
+    match move news {
+        .Wrote(n, bytes) => h.wrote(n, bytes.view_of(), now),
+        .Ended { n, code, never, log } => h.program_ended(n, code, never, log, now),
+        .Tidied(n) => h.tidied(n),
+    }
+}
+
+/// Does what the blocks want until they want nothing more, and sends what there is room for.
+priv fn Loop.carries<T: Tile + std.Storable>(mut l: Loop, mut h: Host<T>, now: u64) needs { Io } {
+    loop {
+        h.step(now)
+        let did = !h.to_do.is_empty()
+        for what in move std.mem.take(mut h.to_do) { l.does(mut h, move what, now) }
+        for news in move l.runs.look(mut l.poll, now) { did = true; told(mut h, move news, now) }
+        let sent = l.sends(mut h)
+        if l.is_free(h) { h.shows(now); if !h.lines.is_empty() { did = true } }
+        if !did && !sent { return }
+    }
+}
+
+priv fn Loop.does<T: Tile + std.Storable>(mut l: Loop, mut h: Host<T>, move what: Do, now: u64) needs { Io } {
+    if what is .Lines(n, lines) { let did = l.files.does(n, lines); h.lines_did(n, move did, now); return }
+    if what is .Clock(n, times) { h.tells_time(n, clock(times), now); return }
+    if what is .Tidy(n, _) { l.files.close(n) }
+    if l.runs.does(mut l.poll, move what, now) is .Some(news) { told(mut h, move news, now) }
+}
+
+priv fn clock(times: Vec<std.time.Timestamp>) -> Clock needs { std.sys.Clock } {
+    let now = std.sys.Clock.wall()
+    Clock { now, zone: std.sys.Clock.zone_offset(now) ?? 0, zones: [std.sys.Clock.zone_offset(t) ?? 0 for t in times] }
+}
+
+/// Whether everything said has gone out, so that there is room for a picture.
+priv fn Loop.is_free<T: Tile + std.Storable>(l: Loop, h: Host<T>) -> bool { h.lines.is_empty() && l.door.is_in && l.door.tx.is_empty() }
+
+/// Connects if there is no connection. Says why there is never one again.
+priv fn Loop.keeps_up<T: Tile + std.Storable>(mut l: Loop, h: Host<T>, socket: str, now: u64) -> Option<str> needs { Io } {
+    if l.door.fd is .Some(_) || now < l.retry_at { return .None }
+    match try std.os.unix_connect_nonblocking(socket) {
+        .Ok(fd) => {
+            std.sys.Poll.register_fd(mut l.poll, fd.borrow(), std.sys.Token { raw: DOOR }, std.sys.Interest.of(.Readable)) ?? {}
+            terminal.shut(std.mem.replace(mut l.door.fd, .Some(move fd)))
+            l.door.tx = registers(Tile.declaration<T>(), l.proof)
+            return .None
+        },
+        .Err(no) => l.why = "$no",
+    }
+    l.retry_at = now + RETRY_NS
+    // No server can come back where there is no place for one.
+    if !l.folder.is_there() || now > l.away_since + (if h.is_empty() { IDLE_NS / 6 } else { AWAY_NS }) { .Some(l.why.clone()) } else { .None }
+}
+
+/// The server hung up.
+priv fn Loop.hangs_up<T: Tile + std.Storable>(mut l: Loop, mut h: Host<T>, why: str, now: u64) needs { Io } {
+    if move std.mem.take(mut l.door.fd) is .Some(fd) {
+        std.sys.Poll.deregister_fd(mut l.poll, fd.borrow()) ?? {}
+        std.os.close_quiet(move fd)
+    }
+    if l.door.is_in { l.away_since = now }
+    l.door.is_in = false
+    l.door.wants = false
+    l.door.looked = 0
+    l.door.rx.clear()
+    l.door.tx.clear()
+    h.is_alone()
+    l.why = why.clone()
+    l.retry_at = now + RETRY_NS
+}
+
+/// Whether anything went out.
+priv fn Loop.sends<T: Tile + std.Storable>(mut l: Loop, mut h: Host<T>) -> bool needs { Io } {
+    let some = false
+    while l.door.is_in && l.door.tx.len() <= READS {
+        let cost = (h.lines.front() ?? { break }).len() - 1
+        if cost > l.door.credit { break }
+        l.door.credit -= cost
+        if h.lines.pop_front() is .Some(line) { l.door.tx.push_bytes(line.view_of()) }
+        some = true
+    }
+    let .Some(fd) = l.door.fd else { return some }
+    while !l.door.tx.is_empty() {
+        let n = match try std.os.send(fd, l.door.tx.view_of()) {
+            .Ok(n) => n,
+            .Err(e) => { if e.code == std.os.EINTR { continue }; if e.code != std.os.EAGAIN { l.door.tx.clear() }; break },
+        }
+        l.door.tx.consume(n)
+        some = true
+    }
+    if l.door.tx.is_empty() == l.door.wants {
+        l.door.wants = !l.door.wants
+        let read = std.sys.Interest.of(.Readable)
+        std.sys.Poll.modify_fd(mut l.poll, fd.borrow(), std.sys.Token { raw: DOOR }, if l.door.wants { read.with(.Writable) } else { read }) ?? {}
+    }
+    some
+}
+
+/// Hears all lines that are there. Says why it has to stop.
+priv fn Loop.reads<T: Tile + std.Storable>(mut l: Loop, mut h: Host<T>, now: u64) -> Option<Stops> needs { Io, Setting } {
+    let (lines, over): (Vec<Vec<u8>>, bool) = ([], false)
+    if l.door.fd is .Some(fd) {
+        match try l.door.rx.read_from_fd_upto(fd, READS) { .Ok(n) => over = n == 0, .Err(e) => over = e.code != std.os.EAGAIN && e.code != std.os.EINTR }
+    }
+    loop {
+        let end = std.bytes.find_byte(l.door.rx.view_of(), l.door.looked, l.door.rx.len(), '\n')
+        l.door.looked = end
+        if end == l.door.rx.len() { break }
+        lines.push(l.door.rx.view_of()[..end].to_vec())
+        l.door.rx.consume(end + 1)
+        l.door.looked = 0
+    }
+    if l.door.rx.len() > LONGEST_LINE { over = true }
+    for line in lines {
+        match hear(line) {
+            .Credit(bytes) => l.door.credit = l.door.credit.saturating_add(bytes),
+            .Replaced => return .Some(.Done),
+            .Refused { code, why } => {
+                l.hangs_up(mut h, why, now)
+                if code != "proof" || l.proof is .None { return .Some(.Broken(why)) }
+                // It keeps nothing of this one any more.
+                l.proof = .None
+                l.retry_at = now
+                return .None
+            },
+            .Ready(r) => {
+                l.folder.keeps(r.proof) catch { no => return .Some(.Broken(no.why)) }
+                l.proof = .Some(r.proof.clone())
+                l.door.is_in = true
+                l.door.credit = r.credit
+                h.comes_back(r, now)
+            },
+            what => { let setting: Result<Vec<str>, NotRun> = if what is .Start(_, _) { try Setting.says() } else { .Ok([]) }; h.hears(move what, l.folder.at, setting, now) },
+        }
+    }
+    if over { l.hangs_up(mut h, "the server hung up", now) }
+    .None
+}

@@ -1,0 +1,184 @@
+/// Keys, as a Wayland keyboard of our own has them. It is American, and what a person types is what counts: their layout was
+/// applied where they sit. A character that this keyboard does not have gets one of its spare keys.
+namespace window
+
+/// The first number of a key in a keymap is this much higher than that in the kernel (`KEY_A` is 30).
+priv const ABOVE: u32 = 8
+priv const CTRL_KEY: u32 = 29
+
+/// Keys with a character, and with the one that Shift gives, from that number up. 42 is the left Shift.
+priv const TYPES: [(u32, str); 4] = [(2, "1!2@3#4$5%6^7&8*9(0)-_=+"), (16, "qQwWeErRtTyYuUiIoOpP[{]}"), (30, "aAsSdDfFgGhHjJkKlL;:'\"`~"), (43, "\\|zZxXcCvVbBnNmM,<.>/?")]
+
+/// Every other key: its name at the W3C, its number, and what it is to a program.
+priv const NAMED: str = "Escape 1 Escape|Backspace 14 BackSpace|Tab 15 Tab, ISO_Left_Tab|Enter 28 Return|ControlLeft 29 Control_L|ShiftLeft 42 Shift_L|ShiftRight 54 Shift_R|NumpadMultiply 55 KP_Multiply|AltLeft 56 Alt_L|Space 57 space|CapsLock 58 Caps_Lock|F1 59 F1|F2 60 F2|F3 61 F3|F4 62 F4|F5 63 F5|F6 64 F6|F7 65 F7|F8 66 F8|F9 67 F9|F10 68 F10|NumLock 69 Num_Lock|ScrollLock 70 Scroll_Lock|Numpad7 71 KP_7|Numpad8 72 KP_8|Numpad9 73 KP_9|NumpadSubtract 74 KP_Subtract|Numpad4 75 KP_4|Numpad5 76 KP_5|Numpad6 77 KP_6|NumpadAdd 78 KP_Add|Numpad1 79 KP_1|Numpad2 80 KP_2|Numpad3 81 KP_3|Numpad0 82 KP_0|NumpadDecimal 83 KP_Decimal|F11 87 F11|F12 88 F12|NumpadEnter 96 KP_Enter|ControlRight 97 Control_R|NumpadDivide 98 KP_Divide|PrintScreen 99 Print|AltRight 100 Alt_R|Home 102 Home|ArrowUp 103 Up|PageUp 104 Prior|ArrowLeft 105 Left|ArrowRight 106 Right|End 107 End|ArrowDown 108 Down|PageDown 109 Next|Insert 110 Insert|Delete 111 Delete|NumpadEqual 117 KP_Equal|Pause 119 Pause|MetaLeft 125 Super_L|MetaRight 126 Super_R|ContextMenu 127 Menu|Copy 133 XF86Copy|Paste 135 XF86Paste|Cut 137 XF86Cut"
+
+/// F13 to F24 are unused here, and Chromium knows them: it drops numbers that it does not.
+priv const SPARE: u32 = 183
+priv const SPARES: u64 = 12
+
+/// What the keyboard is to do, in order.
+@derive(Eq, Show)
+pub enum Act {
+    /// It is another keyboard from now on.
+    Keymap(str),
+    /// These modifiers are held, as xkb counts them.
+    Mods(u32),
+    /// This key goes down, or comes up.
+    Key(u32, bool),
+    /// On a Mac: these are held, for what the pointer does.
+    Holds(u16),
+    /// On a Mac.
+    Types(MacKey),
+}
+
+/// The keyboard: which characters it has, and which keys are held, each with the number that went down for it.
+pub struct Keyboard { is_mac: bool = false, priv spare: Vec<u32> = [], priv held: Vec<(i32, u32)> = [] }
+
+pub fn Keyboard.new() -> Keyboard { Keyboard { is_mac: is_mac() } }
+
+priv fn named_keys() -> Vec<(str, u32, str)> {
+    let out: Vec<(str, u32, str)> = []
+    for one in NAMED.split("|") {
+        let parts = one.split(" ")
+        out.push((parts[0].clone(), (std.num.parse_u64(parts[1]) ?? 0).to_u32(), std.text.join(parts[2..].to_vec(), " ")))
+    }
+    out
+}
+
+/// The characters of `text`.
+priv fn numbers(text: str) -> Vec<u32> { [0u32 + c for c in text.chars()] }
+
+/// Each key with characters: its number, and what it types.
+priv fn typing() -> Vec<(u32, u32, u32)> {
+    let out: Vec<(u32, u32, u32)> = []
+    for (first, chars) in TYPES {
+        let all: Vec<u32> = numbers(chars)
+        for i in 0..all.len() / 2 { out.push((first + i.to_u32(), all[2 * i], all[2 * i + 1])) }
+    }
+    out
+}
+
+/// The modifiers as xkb counts them.
+priv fn mask(mods: u16) -> u32 {
+    let held = 0u32
+    for (of, bit) in [(tile.SHIFT, 1u32), (tile.CTRL, 4), (tile.ALT, 8), (tile.SUPER, 64)] { if mods & of != 0 { held += bit } }
+    held
+}
+
+/// The key of an American keyboard that has `c`, and whether with Shift.
+priv fn on_keyboard(c: u32) -> Option<(u32, bool)> {
+    if c == ' ' { return .Some((57, false)) }
+    if c == '\n' || c == '\r' { return .Some((28, false)) }
+    if c == '\t' { return .Some((15, false)) }
+    for (code, plain, shifted) in typing() { if c == plain || c == shifted { return .Some((code, c == shifted)) } }
+    .None
+}
+
+/// The key by its place.
+priv fn place_of(key: i32) -> Option<u32> {
+    let name = tile.code(key)
+    for (named, code, _) in named_keys() { if named == name { return .Some(code) } }
+    let typed = tile.typed(key)?
+    let chars: Vec<u32> = numbers(typed)
+    if chars.len() != 1 || name.starts_with("Numpad") { return .None }
+    .Some(on_keyboard(chars[0])?.0)
+}
+
+priv fn symbol(c: u32) -> str {
+    let digits = ""
+    let left = c
+    while left > 0 || digits.len() < 4 { digits = "${"0123456789ABCDEF"[(left % 16).to_u64()..(left % 16).to_u64() + 1]}$digits"; left /= 16 }
+    "U$digits"
+}
+
+/// By its letters, so that Caps Lock knows them.
+priv fn name_of(c: u32) -> str {
+    if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) { return symbol(c) }
+    let out = std.bytes.Bytes.new()
+    out.push_scalar(c)
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+/// The keymap as it is now.
+pub fn Keyboard.keymap(k: Keyboard) -> str {
+    let all = [(code, "${name_of(plain)}, ${name_of(shifted)}") for (code, plain, shifted) in typing()]
+    for (_, code, name) in named_keys() { all.push((code, name.clone())) }
+    for i in 0..k.spare.len() { all.push((SPARE + i.to_u32(), symbol(k.spare[i]))) }
+    let names = std.text.join(["<K$code> = ${code + ABOVE};" for (code, _) in all], "\n")
+    let keys = std.text.join(["key <K$code> { [ $types ] };" for (code, types) in all], "\n")
+    let mods = std.text.join(["modifier_map ${m.0} { ${m.1} };" for m in [("Shift", "<K42>, <K54>"), ("Lock", "<K58>"), ("Control", "<K29>, <K97>"), ("Mod1", "<K56>, <K100>"), ("Mod2", "<K69>"), ("Mod4", "<K125>, <K126>")]], "\n")
+    "xkb_keymap {\nxkb_keycodes \"phux\" {\nminimum = 8;\nmaximum = 255;\n$names\n};\nxkb_types \"phux\" { include \"complete\" };\nxkb_compatibility \"phux\" { include \"complete\" };\nxkb_symbols \"phux\" {\n$keys\n$mods\n};\n};\n"
+}
+
+/// The key that types `c`. One that this keyboard has not had is put on it.
+priv fn Keyboard.key_of(mut k: Keyboard, c: u32, mut acts: Vec<Act>) -> (u32, bool) {
+    if on_keyboard(c) is .Some(there) { return there }
+    if k.spare.find_index({ one => one == c }) is .Some(at) { return (SPARE + at.to_u32(), false) }
+    if k.spare.len() == SPARES { k.spare = [] }
+    k.spare.push(c)
+    acts.push(.Keymap(k.keymap()))
+    (SPARE + k.spare.len().to_u32() - 1, false)
+}
+
+/// Types `text`, whatever else is held.
+pub fn Keyboard.types(mut k: Keyboard, text: str) -> Vec<Act> {
+    if k.is_mac { return types_there(text) }
+    let acts: Vec<Act> = []
+    for n in numbers(text) {
+        if (n < 32 || (n >= 127 && n < 160)) && n != '\n' && n != '\r' && n != '\t' { continue }
+        let (code, shift) = k.key_of(n, mut acts)
+        for act in [Act.Mods(if shift { 1 } else { 0 }), Act.Key(code, true), Act.Key(code, false)] { acts.push(act.clone()) }
+    }
+    if !acts.is_empty() { acts.push(.Mods(0)) }
+    acts
+}
+
+/// A key that went down, stayed there or came up.
+pub fn Keyboard.did(mut k: Keyboard, event: engine.KeyEvent) -> Vec<Act> {
+    if k.is_mac { return k.did_there(event) }
+    let acts: Vec<Act> = []
+    // Whoever sees it repeats the key, so the program must not. One that never says that a key came up says it with the
+    // next press.
+    if k.held.find_index({ one => one.0 == event.key }) is .Some(at) { acts.push(.Key(k.held[at].1, false)); let _ = k.held.remove(at) ?? (0, 0u32) }
+    if event.action == engine.RELEASE { acts.push(.Mods(mask(event.mods))); return acts }
+    let holds = event.mods & ~event.consumed & (tile.CTRL | tile.ALT | tile.SUPER) != 0
+    let text = if holds { "" } else { std.text.from_utf8_lossy(event.text.view_of()) }
+    let chars: Vec<u32> = numbers(text)
+    if chars.len() > 1 { acts.append_move(k.types(text)); return acts }
+    let name = tile.code(event.key)
+    let is_named = named_keys().any({ one => one.0 == name })
+    let (code, mods) = (0u32, mask(event.mods))
+    if chars.len() == 1 && !is_named {
+        let (of, shift) = k.key_of(chars[0], mut acts)
+        code = of
+        mods = if shift { 1 } else { 0 }
+    } else if (if is_named { Option<(u32, bool)>.None } else { on_keyboard(event.unshifted) }) is .Some(plain) {
+        // What it is without modifiers, so that Ctrl+A is that of their layout.
+        code = plain.0
+    } else {
+        code = place_of(event.key) ?? { return acts }
+    }
+    k.held.push((event.key, code))
+    acts.push(.Mods(mods))
+    acts.push(.Key(code, true))
+    acts
+}
+
+/// These modifiers are held, for what the pointer does.
+pub fn modded(mods: u16) -> Act { if is_mac() { .Holds(mods) } else { .Mods(mask(mods)) } }
+
+/// What pastes, down and up.
+pub fn pastes() -> Vec<Act> {
+    if is_mac() { return pastes_there() }
+    [.Key(CTRL_KEY, true), .Mods(4), .Key(47, true), .Key(47, false), .Key(CTRL_KEY, false), .Mods(0)]
+}
+
+pub fn Keyboard.is_held(k: Keyboard) -> bool { !k.held.is_empty() }
+
+/// Lets go of all that is held.
+pub fn Keyboard.rest(mut k: Keyboard) -> Vec<Act> {
+    if k.is_mac { return k.rests_there() }
+    let acts: Vec<Act> = [.Key(code, false) for (_, code) in std.mem.take(mut k.held)]
+    acts.push(.Mods(0))
+    acts
+}

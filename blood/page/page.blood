@@ -1,0 +1,227 @@
+/// One page, from its browser's start to its end.
+namespace page
+
+/// One that has nothing left to show has this long to end.
+priv const ENDS_WITHIN: u64 = 2000 * tile.MS
+/// A browser that says nothing for so long is asked whether it is still there. That it answers by itself, whatever its
+/// page does. Then it has more time, also on a computer that is very busy.
+priv const SILENT_NS: u64 = 10_000 * tile.MS
+priv const ANSWERS_NS: u64 = 20_000 * tile.MS
+/// Whoever opens their view anew within that is still looking.
+priv const LEAVES_AFTER: u64 = 2000 * tile.MS
+/// A search of everything waits 50 ms for each part. A page that is slower answers with what it said last, if it is still
+/// the same page.
+priv const READS_WITHIN: u64 = 25 * tile.MS
+priv const GONE: str = "the browser is gone"
+
+pub struct Page {
+    b: Browser,
+    goes_to: str = "",
+    /// It began, and until then what it is told waits.
+    has_begun: bool = false,
+    by: u64 = tile.NEVER,
+    told: Vec<tile.Order> = [],
+    early: Vec<Said> = [],
+    jobs: Vec<Job> = [],
+    says: Vec<tile.Say> = [],
+    size: tile.Size,
+    pointer: Pointer = Pointer {},
+    hands: tile.Hands = tile.Hands.new(),
+    outlets: Vec<tile.Outlet> = [],
+    /// The picture is this many times smaller than it should be, since a whole one is too large to send.
+    shrunk: u32 = 1,
+    pace: Pace = Pace {},
+    /// The page's own target. All others are windows it opened.
+    target: str = "",
+    /// It has no address, but was given.
+    shown: Option<Shown> = .None,
+    status: wire.Status = wire.Status {},
+    url: str = "",
+    /// The address that another run of it begins at.
+    saved: str = "",
+    is_broken: bool = false,
+    is_asked: bool = false,
+    marks: Marks = Marks { target: "" },
+    /// What the page said last and when, for a search that reads on.
+    rows: Option<(u64, tile.Rows)> = .None,
+    /// When nobody looks for anything any more.
+    leaves_at: u64 = tile.NEVER,
+}
+
+/// A conversation with the browser that goes on beside all others.
+priv struct Job { what: What, talk: Talk = Talk {}, is_ready: bool = true }
+
+priv enum What {
+    Begin,
+    Film,
+    /// A picture that the film does not have: of this output, in this form.
+    Beside(str, str),
+    Call(u64, tile.Call),
+    /// One of the next three goes on at a time.
+    Find(u64, Asked),
+    Leave,
+    /// What is asked for from there up, unless it was answered already, and when it is at the latest.
+    Read { asked_at: u64, answers: Option<(u64, u32)>, by: u64 },
+}
+
+impl tile.Tile for Page {
+    fn folder() -> str { "pages" }
+    fn declaration() -> str { declaration() }
+    fn review(saved: wire.Opaque, kept: Option<wire.Opaque>) -> (wire.Opaque, wire.StartSummary) { review(saved, kept) }
+
+    fn begin(start: tile.Start, now: u64) -> Self {
+        match try starting(start, now) {
+            .Ok(t) => { t.b.now = now; t.goes_on(now); t },
+            .Err(no) => Page { b: Browser.new(), size: tile.Size { width: 1, height: 1, json: "{}" }, says: [.CanNot { stage: "browser", why: no.why }] },
+        }
+    }
+
+    fn does(mut t: Self, move order: tile.Order, now: u64) {
+        t.b.now = now
+        if order is .Ended { .. } { t.ended(move order); return }
+        if t.has_begun { t.carries(move order, now) } else { t.told.push(move order) }
+        t.goes_on(now)
+    }
+
+    fn hears(mut t: Self, bytes: [u8], now: u64) {
+        t.b.now = now
+        // One of its programs may be out of its group, and hold the pipe.
+        if bytes.is_empty() { t.says.push(.Kill(now + ENDS_WITHIN)); return }
+        for said in t.b.hears(bytes) {
+            match said {
+                .Answer(id, answer) => for i in 0..t.jobs.len() { if t.jobs[i].talk.hears(id, answer) { t.jobs[i].is_ready = true; break } },
+                .Event(name, about) => if t.has_begun { t.happened(name, about, now) } else { t.early.push(said.clone()) },
+            }
+            t.goes_on(now)
+        }
+    }
+
+    fn due(t: Self) -> u64 {
+        let at = std.num.min(t.by, std.num.min(t.leaves_at, t.silent_until()))
+        if t.has_begun { at = std.num.min(at, t.pace.due(t.takes_more())) }
+        for job in t.jobs { at = std.num.min(at, job.talk.due()); if job.what is .Read { by, .. } { at = std.num.min(at, by) } }
+        at
+    }
+
+    fn wakes(mut t: Self, now: u64) {
+        t.b.now = now
+        if t.by <= now { t.by = tile.NEVER; t.says.push(.CanNot { stage: "browser", why: "the browser does not answer" }); return }
+        if t.silent_until() <= now { t.doubts(now) }
+        if t.has_begun { t.films_if_due(now) }
+        if t.leaves_at <= now { t.leaves_at = tile.NEVER; t.jobs.push(Job { what: .Leave }) }
+        for i in 0..t.jobs.len() {
+            if t.jobs[i].talk.wakes(now) { t.jobs[i].is_ready = true }
+            if t.jobs[i].what is .Read { asked_at, answers, by } {
+                if by > now { continue }
+                // The next search gets what comes of this one.
+                let (left, answered) = if t.rows is .Some((_, rows)) { if answers is .Some((number, up)) { t.says.push(.Answer(number, .Ok(rows.part(up)))) }; (Option<(u64, u32)>.None, true) } else { (answers, false) }
+                let _ = answered
+                t.jobs[i].what = .Read { asked_at, answers: left, by: tile.NEVER }
+            }
+        }
+        t.goes_on(now)
+    }
+
+    fn take_says(mut t: Self) -> Vec<tile.Say> {
+        let words = t.b.take_words()
+        if !words.is_empty() { t.says.push(.Write(words)) }
+        std.mem.take(mut t.says)
+    }
+}
+
+// ---- Conversations ----
+
+/// Goes on with every conversation that can, and gives the server what it is ready for.
+pub fn Page.goes_on(mut t: Page, now: u64) {
+    let (i, is_looking) = (0u64, false)
+    while i < t.jobs.len() {
+        let is_finder = t.jobs[i].what is .Find(_, _) | .Leave | .Read { .. }
+        if !t.jobs[i].is_ready || (is_finder && is_looking) { is_looking = is_looking || is_finder; i += 1; continue }
+        let job = t.jobs.remove(i) ?? { break }
+        job.is_ready = false
+        job.talk.again()
+        if t.talks(mut job, now) { continue }
+        is_looking = is_looking || is_finder
+        let at = std.num.min(i, t.jobs.len())
+        t.jobs.insert(at, move job) ?? {}
+        i += 1
+    }
+    for i in 0..t.outlets.len() { t.outlets[i].show(.Some(t.size.clone()), mut t.says) }
+}
+
+/// Whether it came to its end.
+pub fn Page.talks(mut t: Page, mut job: Job, now: u64) -> bool {
+    match job.what {
+        .Begin => match try prepared(mut t.b, mut job.talk, t.shown) {
+            .Ok(target) => { t.by = tile.NEVER; t.begun(target, now) },
+            .Err(.Waits) => return false,
+            .Err(why) => { t.by = tile.NEVER; t.says.push(.CanNot { stage: "browser", why: why.said() }) },
+        },
+        .Film => match try t.begins_film(mut job.talk) { .Ok(_) => {}, .Err(.Waits) => return false, .Err(_) => t.pace.is_refused(now) },
+        // It may be over by now.
+        .Beside(output, kind) => match try draw(mut t.b, mut job.talk, kind) { .Ok(body) => t.drawn(output, body.clone()), .Err(.Waits) => return false, .Err(_) => {} },
+        .Call(number, call) => return t.answers(number, try carry_out(mut t.b, mut job.talk, t.size, call)),
+        .Find(number, asked) => {
+            // What it left in the browser counts once it came to its end.
+            let marks = t.marks.clone()
+            let found = try marks.finds(mut t.b, mut job.talk, asked)
+            if !(found is .Err(.Waits)) { t.marks = marks }
+            return t.answers(number, move found)
+        },
+        .Leave => { let marks = t.marks.clone(); if (try marks.ends(mut t.b, mut job.talk)) is .Err(.Waits) { return false }; t.marks = marks },
+        .Read { asked_at, answers, .. } => {
+            // Somebody else who waited had it read meanwhile.
+            let is_new = if t.rows is .Some((at, _)) { at > asked_at } else { false }
+            if !is_new {
+                let marks = t.marks.clone()
+                let read = try marks.reads(mut t.b, mut job.talk)
+                if read is .Err(.Waits) { return false }
+                t.marks = marks
+                match read {
+                    .Ok(all) => t.rows = .Some((now, tile.Rows.of(all))),
+                    .Err(why) => { if answers is .Some((number, _)) { t.says.push(.Answer(number, .Err(.Failed(why.said())))) }; return true },
+                }
+            }
+            if answers is .Some((number, up)) { if t.rows is .Some((_, rows)) { t.says.push(.Answer(number, .Ok(rows.part(up)))) } }
+        },
+    }
+    true
+}
+
+pub fn Page.answers(mut t: Page, number: u64, move answer: Result<wire.Opaque, Stop>) -> bool {
+    t.says.push(.Answer(number, match move answer { .Ok(x) => .Ok(x), .Err(.Waits) => return false, .Err(.Refused(why)) => .Err(.Refused(why)), .Err(why) => .Err(.Failed(why.said())) }))
+    true
+}
+
+pub fn Stop.said(s: Stop) -> str { match s { .Failed(why) => why.clone(), .Refused(why) => why.clone(), _ => "the browser does not answer" } }
+
+// ---- Its end ----
+
+/// Ends the browser, in its own way if it does so in time.
+pub fn Page.ends_within(mut t: Page, time: u64) {
+    t.b.say("Browser.close", "{}")
+    t.says.push(.Kill(t.b.now + time))
+}
+
+pub fn Page.ended(mut t: Page, move order: tile.Order) {
+    let .Ended { code, never, log } = move order else { return }
+    if !t.has_begun { t.says.push(.CanNot { stage: "browser", why: never ?? complaint(log) }); return }
+    for job in t.jobs {
+        let number: Option<u64> = match job.what { .Call(n, _) => .Some(n), .Find(n, _) => .Some(n), .Read { answers: .Some((n, _)), .. } => .Some(n), _ => .None }
+        if number is .Some(n) { t.says.push(.Answer(n, tile.failed(GONE))) }
+    }
+    t.says.push(.Over(if code is .Some(code) && !t.is_broken && !t.is_asked { .Exited(wire.OutcomeExited { code }) } else { .Finished(wire.OutcomeFinished { ok: t.is_asked && !t.is_broken }) }))
+}
+
+/// When a browser that owes a word has had its time.
+pub fn Page.silent_until(t: Page) -> u64 {
+    if !t.has_begun { return tile.NEVER }
+    if t.b.silent is .Some(since) { since + SILENT_NS + (if t.b.is_doubted { ANSWERS_NS } else { 0 }) } else { tile.NEVER }
+}
+
+/// Asks a silent browser whether it is there, and then gives it up.
+pub fn Page.doubts(mut t: Page, now: u64) {
+    if t.b.is_doubted { t.is_broken = true; t.b.is_doubted = false; t.b.silent = .None; t.says.push(.Kill(now)); return }
+    t.b.is_doubted = true
+    t.b.say("Browser.getVersion", "{}")
+}
