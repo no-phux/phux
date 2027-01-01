@@ -175,6 +175,19 @@ priv fn chips_of(look: Look, c: bphux.state.Client, w: u64) -> Chips {
     k
 }
 
+/// The column of a bar of `w` columns that the mark of what waits ends before.
+priv fn Chips.waiting_end(k: Chips, w: u64) -> u64 { if k.standing.is_empty() { w } else { w - std.num.min(w, width(k.standing) + 1) } }
+
+/// Whether the mark of what waits is what one sees at a column of the bar.
+priv fn Chips.shows_waiting(k: Chips, c: bphux.state.Client, w: u64, col: u64) -> bool {
+    if k.waiting.is_empty() || c.connection is .Lost { .. } || c.silent is .Some(_) { return false }
+    // A pending key and a notice lie over it.
+    let clear = if k.key.is_empty() { w } else { w - std.num.min(w, width(k.key) + 1) }
+    if c.notices.len() > 0 { clear -= std.num.min(clear, width(notice_text(c.notices[c.notices.len() - 1]))) }
+    let end = k.waiting_end(w)
+    col < std.num.min(end, clear) && col + width(k.waiting) >= end
+}
+
 priv fn notice_text(n: bphux.state.Notice) -> str { " ${n.text} " }
 
 priv fn draw_bar(mut f: Frame, look: Look, c: bphux.state.Client, r: bphux.state.Rect, local_secs: i64) {
@@ -198,7 +211,7 @@ priv fn draw_bar(mut f: Frame, look: Look, c: bphux.state.Client, r: bphux.state
     }
     let at = put_chip(mut f, r, end, k.standing, t, ACCENT)
     if !k.standing.is_empty() && !k.waiting.is_empty() && at > r.x { f.put(at - 1, r.y, ' ', bed) }
-    let _ = put_chip(mut f, r, if k.standing.is_empty() { end } else { at - std.num.min(at - r.x, 1) }, k.waiting, t, ATTENTION)
+    let _ = put_chip(mut f, r, r.x + k.waiting_end(r.w), k.waiting, t, ATTENTION)
     if c.notices.len() > 0 {
         let n: view bphux.state.Notice = c.notices[c.notices.len() - 1]
         let text = notice_text(n)
@@ -227,7 +240,14 @@ priv fn put_chip(mut f: Frame, r: bphux.state.Rect, end: u64, text: str, t: Them
 pub fn Screen.hit(s: Screen, c: bphux.state.Client, col: u64, row: u64) -> Hit {
     let a = s.areas(c)
     if c.overlay is .Some(o) {
-        if !(o is .PaneNumbers | .SidebarCursor { .. }) { return overlay_hit(s.look, s.keys, a.content, s.most_paths, o, col, row) }
+        if !(o is .PaneNumbers | .SidebarCursor { .. }) {
+            let hit = overlay_hit(s.look, s.keys, a.content, s.most_paths, o, col, row)
+            if !(hit is .Overlay) { return hit }
+            // Drawing it is what says where its keys stand.
+            let f = Frame.new(c.cols, c.rows)
+            draw_overlay(mut f, s.look, s.keys, c, s.tiling(c), a.content, s.most_paths, o)
+            return if f.key_at(col, row) is .Some(key) { .Key { key } } else { hit }
+        }
     }
     if a.strip is .Some(r) { if holds(r, col, row) { return side_hit(s.look, side_data(c), r, col, row) } }
     if a.bar is .Some(r) { if holds(r, col, row) { return bar_hit(s.look, c, r, col) } }
@@ -271,6 +291,7 @@ pub fn Screen.side_fits(s: Screen, c: bphux.state.Client) -> bool {
 priv fn bar_hit(look: Look, c: bphux.state.Client, r: bphux.state.Rect, col: u64) -> Hit {
     if !look.problem.is_empty() || c.copy is .Some(_) { return .Nothing }
     let k = chips_of(look, c, r.w)
+    if k.shows_waiting(c, r.w, col - r.x) { return .Button { action: "next-attention" } }
     for part in compose_bar(bar_of(look, c, 0), look, k.widgets) {
         let x = r.x + part.0
         for p in part.1 {
