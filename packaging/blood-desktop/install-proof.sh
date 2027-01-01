@@ -157,6 +157,8 @@ sessions() { phux ls 2>&1 | grep -q proof; }
 goes_on() { sessions || { [ "$mac" -eq 1 ] && kill -0 "$server" && { ! phux ls 2>&1; } | grep 'phux update --channel stable --version'; }; }
 
 installer="$kit/install.sh"
+# The installer takes next for blood. Here it puts the build there from which people come.
+[ "$channel" != blood ] || sed -i.now '/^if \[ "$channel" = blood \]/,/^fi$/d' "$kit"/install{,-unsigned}.sh
 if [ "$mac" -eq 1 ]; then
   publish "$old" "$old"
   if env PATH="$work/tools:$bin:$tools:/usr/bin:/bin:/usr/sbin:/sbin" sh "$kit/install.sh" --app --channel "$channel" >"$out/ad-hoc.txt" 2>&1; then
@@ -238,12 +240,21 @@ updates() { # FILE ARGUMENT...
   shift
   phux update "$@" >"$file" 2>&1 || say "FAIL  phux update $*: $(tail -3 "$file" | tr '\n' ' ')"
 }
-# A release has the app some minutes after phux.
-publish "$new" "$old_app"
-updates update-phux.txt
-two_goes_on "after phux update"
-check "phux alone is new until the app is there too" is "$new" "$old_app"
-check "it knows which build it put aside" jq -e --arg sha "$old" ".sha == \$sha" "$bin/.phux-update-backup/manifest.json"
+# What is called blood now goes on to next by itself, so there is no way to this build from such a one.
+if [ "$channel" = blood ] && ! phux update --help | grep -q 'next, blood, lts'; then
+  say "      not shown here: an update from the build of blood that is out, as that one follows next"
+  use installed
+  if grep -q '^FAIL' "$results"; then exit 1; fi
+  exit 0
+fi
+if [ "$channel" != blood ]; then
+  # A release has the app some minutes after phux.
+  publish "$new" "$old_app"
+  updates update-phux.txt
+  two_goes_on "after phux update"
+  check "phux alone is new until the app is there too" is "$new" "$old_app"
+  check "it knows which build it put aside" jq -e --arg sha "$old" ".sha == \$sha" "$bin/.phux-update-backup/manifest.json"
+fi
 publish "$new" "$new"
 updates check.txt --check
 check "phux update --check says that there is a newer app" grep -q 'a newer Phux Blood is ready' "$out/check.txt"
@@ -311,6 +322,18 @@ two_pid >/dev/null 2>&1 || two=
 )
 check "neither the app nor an update started one of 1.x" bash -c '! find "$1" -name phux.sock | grep .' _ "$work/unnamed"
 check "and both are the new build" is "$new"
+if [ "$channel" = blood ]; then
+  # This phux follows next. The commit before its own stands there, as when next comes later.
+  parent="$(OWN=$new LC_ALL=C perl -0777 -ne 'print $1 if /blood\n$ENV{OWN}\n([0-9a-f]{40})\n/' "$work/new/phux")"
+  check "phux knows the commit before its own" test "${#parent}" -eq 40
+  jq --arg sha "$parent" '.products.phux.sha = $sha | .products["phux-blood"].sha = $sha' "$root/packaging/release-manifest/next.json" >"$SERVED/next.json"
+  minisign -S -s "$kit/key" -m "$SERVED/next.json" -x "$SERVED/next.json.minisig" </dev/null >/dev/null
+  check "it does not go back to an older build on next" bash -c '! "$1" update' _ "$bin/phux"
+  check "and leaves both as they are" is "$new"
+  check "it follows next" grep -qx next "$bin/.phux-channel"
+  if grep -q '^FAIL' "$results"; then exit 1; fi
+  exit 0
+fi
 publish "$new"
 updates taken-back.txt
 check "phux update says when the channel has no app any more" grep -q 'has no Phux Blood now' "$out/taken-back.txt"
