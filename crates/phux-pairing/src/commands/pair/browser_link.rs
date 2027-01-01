@@ -7,6 +7,7 @@ use phux_config::BrowserCfg;
 use super::Advertised;
 use super::certificate::{self, State};
 use super::opens::{Opens, opens};
+use crate::output::Severity;
 
 /// The page that shows what a link gives. `https://phux.sh/connect` is another
 /// one, for pairing a device, and the phone app takes its links.
@@ -18,30 +19,41 @@ const WHOLE_CHAIN: &str = "if a public authority issued it, its file lacks the r
 /// Say what keeps a browser from opening a link to there, and what helps. `again`
 /// says how to make it with another address.
 pub fn says_how_it_opens(at: &Advertised, is_own: bool, again: impl Fn(&str) -> String) {
+    for (severity, line) in how_it_opens(at, is_own, again) {
+        crate::output::diagnostic(severity, format_args!("{line}"));
+    }
+}
+
+/// The lines of [`says_how_it_opens`], for who shows them another way.
+pub(crate) fn how_it_opens(
+    at: &Advertised,
+    is_own: bool,
+    again: impl Fn(&str) -> String,
+) -> Vec<(Severity, String)> {
     let bound = at.bound;
     let config = phux_config::loader::load_from(&phux_config::loader::config_path());
     let browser = config.map_or_default(|config| config.browser);
     let opens = opens(&at.url, certificate::pin(&browser));
+    let mut lines = Vec::new();
     if let Some(why) = opens.why_not() {
-        warn!("{why}");
+        lines.push((Severity::Warn, why));
         let helps = match opens {
             Opens::WhereKnown => vec![WHOLE_CHAIN.to_owned()],
             _ => helps(&browser, at, is_own, &again),
         };
-        for help in helps {
-            info!("{help}");
-        }
+        lines.extend(helps.into_iter().map(|help| (Severity::Info, help)));
     }
     if !is_own && bound.ip().is_loopback() {
-        warn!(
+        let why = format!(
             "phux listens on {bound} alone, where it may let in whoever comes, without a link: \
              let nothing pass others on to it, but have phux listen on another address"
         );
+        lines.push((Severity::Warn, why));
     }
-    info!(
-        "their browser may ask whether link.phux.computer may reach devices on their network: without a yes \
-         it does not get here"
-    );
+    let asks = "their browser may ask whether link.phux.computer may reach devices on their \
+                network: without a yes it does not get here";
+    lines.push((Severity::Info, asks.to_owned()));
+    lines
 }
 
 /// What to do for a link that opens. Who named another address has something of
