@@ -90,6 +90,7 @@ judges = [
   "server::guests::others_are_listed_and_revoked_when_the_guests_can_not_be_read",
   "server::held::it_waits_for_the_word_of_the_owner",
   "server::joined::it_has_its_mail_and_claims_at_its_hub",
+  "server::keys::signatures_are_in_the_audit_log",
   "server::line::it_starts_again_with_what_was_there",
   "server::line::kill_server_waits_for_the_end",
   "server::page::guest::a_document_is_for_whoever_may_open_and_type",

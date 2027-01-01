@@ -111,6 +111,13 @@ pub fn from_where(fd: std.os.Fd) -> std.sys.IpAddr needs { std.os.Libc } {
     match try std.os.peer_addr(fd) { .Ok(addr) => .V4(std.sys.Ipv4Addr { addr }), .Err(_) => std.sys.SocketAddr.localhost_v6(1).ip() }
 }
 
+/// Only for the log. Nothing else tells two connections of one program apart.
+pub fn port_of_peer(fd: std.os.Fd) -> u16 needs { std.os.Libc } {
+    let (at, len) = (std.os.SockAddrIn { len: 0, family: 0, port: 0, addr: 0, zero: [0; 120] }, std.os.SockLen { len: 128 })
+    let _ = std.os.Libc.getpeername(fd.borrow().raw_fd(), mut at, mut len) ?? { return 0 }
+    (std.os.sockaddr_decode(at, len.len) ?? { return 0 }).port()
+}
+
 // ---- Listening ----
 
 /// What listens, as raw descriptors, and where that is.
