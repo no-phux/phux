@@ -373,6 +373,18 @@ fn server_pid_receipt_failure_still_stops_owned_server() {
     assert!(fixture.simctl().is_empty());
 }
 
+/// On a loaded runner the server was up after 42 s.
+#[test]
+fn a_server_that_starts_slowly_has_the_time_of_a_step() {
+    let mut fixture = Fixture::new(|_| |_: &[String]| ok());
+    crate::script::script(&fixture.lane.phux, "#!/bin/sh\nexec /bin/sleep 30\n");
+    let began = fixture.now.get();
+    let result = fixture.lane.start_server();
+    assert!(error(result.map(|_| ())).contains("never listened"));
+    assert!(fixture.now.get() - began >= 120.0);
+    fixture.lane.stop_server().unwrap();
+}
+
 #[test]
 fn a_server_must_be_the_one_that_was_asked_for() {
     let one = "phux: info: server: listening on /tmp/s (Ctrl-C to stop)\n";
