@@ -53,7 +53,7 @@ test "what can not be started says why" {
         defer { (move at).close() ?? {} }
         let withheld = "${at.path()}/withheld"
         std.sys.Fs.create_dir_mode(withheld, 0o600)?
-        for (folder, strict, why) in [(withheld.clone(), true, "cwd 13"), ("/nowhere", true, "/\r\n"), (withheld.clone(), false, "not here: Permission denied\r\n/\r\n"), ("/nowhere", false, "not here: No such file or directory\r\n/\r\n")] {
+        for (folder, strict, why) in [(withheld.clone(), true, "cwd 13"), ("/nowhere", true, "cwd 2"), (withheld.clone(), false, "not here: Permission denied\r\n/\r\n"), ("/nowhere", false, "not here: No such file or directory\r\n/\r\n")] {
             let c = Child.start(Command { folders: [folder.clone(), "/"], strict, own: 1, note: if strict { "" } else { "not here: " }, ..run_of(["pwd"]) }, Size { cols: 80, rows: 24 })?
             let (said, _) = all_of(mut c)
             c.close()

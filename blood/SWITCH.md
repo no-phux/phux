@@ -13,8 +13,7 @@ It has two steps, each on its own word of the owner: `next` alone first, then `s
 - On a Mac: who hung up looks like who only ended what it says, and a question with much in the answer fails (`port/mac-mends`).
 - `phux agent app run --pane` offers no panes when somebody completes it.
 - The way back to phux in Rust from within the Mac's app (`port/way-back`).
-- What #4407 changed in Rust, in Blood too (`port/batch-2`).
-- What #4420 and #4454 changed in Rust, in Blood too. `tools/src/blood/cli-judge.toml` names the tests.
+- What #4420 changed in Rust, in Blood too. `tools/src/blood/cli-judge.toml` names the tests.
 
 ## To be seen
 
