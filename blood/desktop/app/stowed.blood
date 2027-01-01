@@ -44,6 +44,12 @@ pub fn App.bring_back(mut a: App) -> bool {
 /// Nobody could reach a hidden window once nothing is left that the app stays for.
 pub fn App.tend_stowed(mut a: App) { if !a.stays() { let _ = a.bring_back() } }
 
+/// The window with the focus, or the last one.
+pub fn App.front(a: App) -> Option<u64> {
+    if a.windows.is_empty() { return .None }
+    .Some(a.windows.find_index({ w => w.facts.window.focused }) ?? a.windows.len() - 1)
+}
+
 /// Where something opens that did not come from a window: the one with the keyboard, else the newest, and never the
 /// quick terminal.
 pub fn App.main_window(a: App) -> Option<u64> {
