@@ -13,7 +13,7 @@ authors.workspace = true
 workspace = true
 
 [features]
-testing = []
+testing = ["dep:tempfile"]
 
 [dependencies]
 phux-protocol.workspace = true
@@ -24,6 +24,7 @@ phux-perf.workspace = true
 phux-plugin.workspace = true
 phux-agent-rules.workspace = true
 phux-dial = { workspace = true, features = ["provision", "iroh"] }
+tempfile = { workspace = true, optional = true }
 base64.workspace = true
 jiff.workspace = true
 serde.workspace = true
@@ -57,10 +58,10 @@ x509-parser = { version = "0.18", features = ["verify-aws"] }
 aws-lc-rs = { version = "1.18", default-features = false, features = ["aws-lc-sys"] }
 quinn.workspace = true
 iroh.workspace = true
-rustix = { version = "1.1", default-features = false, features = ["std", "fs", "net", "process"] }
-tempfile.workspace = true
+rustix = { version = "1.1", default-features = false, features = ["std", "event", "fs", "net", "process"] }
 
 [dev-dependencies]
+tempfile.workspace = true
 nix = { version = "0.31", default-features = false, features = ["socket"] }
 phux-frozen = { workspace = true, features = ["sqlite"] }
 proptest.workspace = true

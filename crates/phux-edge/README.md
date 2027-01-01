@@ -34,11 +34,14 @@ does the edge make a socket pair, keep one end, and hand over the other with
 ```json
 {"comes": 7, "fd": 7, "who": {"id": "sha256:…", "kind": "human", "for": null, "label": "phone",
  "may": ["observe,input@global"], "looks": false, "until": 1767225600, "shows": null,
- "transport": "quic", "from": "100.64.0.7:50123"}}
+ "transport": "quic", "from": "100.64.0.7"}}
 ```
 
-`may` has the words of a record, worked out here by the same code as today. `looks` and `shows` are for browser
-links: it only looks, and at that session or block, if it is older than the link.
+`may` has the words of a record, as [scopes](../../docs/remote.md#who-can-do-what) are written, also those that the
+owner is asked about each time. They read back as exactly the same rights. `looks` and `shows` are for browser links:
+it only looks, and at one thing, `{"only": "session:KEY" | "resource:KEY", "made": MS}`. `made` is when the link was
+made. What is newer than that is not shown, as it is something else under the same key. `from` has no port, and is
+`null` where a relay hides the address.
 
 Every field is always there. One that means more rights when it is empty says so in words: `"until": null` has no end,
 `"shows": null` is not held to one thing, `"for": null` acts for nobody else, `"looks": false` may do more than look.
@@ -61,7 +64,9 @@ already reach the public socket as the user, so it gains little. The exception i
 process and gives less, as one in a block. Today's server has the same limit. On Linux the edge makes itself not
 dumpable, which closes this way there.
 
-**Taking back.** The edge watches the records. `{"gone": 7, "why": "revoked" | "expired"}` ends a client at once,
+**Taking back.** The edge watches the records while somebody is here. Somebody who left may still have something here on
+the word of a record; for that `phuxd` says `{"watch": true}`, and `false` when nobody has. A record that was renewed
+gives `{"stays": 7, "until": …}`. `{"gone": 7, "why": "revoked" | "expired"}` ends a client at once,
 whatever it has sent already; one whose record now gives less has to come again. `phuxd` keeps `until` by its own
 clock, so an edge that hangs extends nothing. `{"paired": [who, …]}` lists what everybody who is paired may do, here
 or not, after each change, and `null` while that can't be read. `phuxd` needs it before it lets someone move a block
@@ -116,11 +121,27 @@ Each new try is a new pipe. Keys and tokens never come into the command's own pr
 **Pairing and records** (`phux pair`, `host`, `workload`) are commands of `phux-edge` that work on the files, as they
 do now. The command line passes them on.
 
+## The log
+
+The [audit log](../../docs/security.md#audit-log) is a chain that one writer signs, and holds its folder locked while it
+runs. That is `phuxd`, and only it has the key. The edge says what it saw, `{"audit": {"kind": …, "actor": …, "action":
+…, "target": …, "outcome": …, "detail": {…}}}`: who was refused, where it listens, which records came and went. `phuxd`
+puts its own time to it, and says that it is the edge's word.
+
+- Anybody can be refused as often as they like. The same refusal, by address and reason, is told once; then it is only
+  counted for a minute, and told once more with `"times"`. After 64 different ones in that minute the rest are counted
+  as one, with no address. So no stranger can fill the words or the log. This is new: today each is a record.
+- What was on its way when the edge dies is lost. `phuxd` then writes a record that the edge ended, so the gap shows.
+- Commands that pair or take back write the records and nothing in the log, as today. A server that runs sees the
+  change when it reads them next, within 250 ms while a device is here and else when one comes, and logs that. What was
+  changed while none ran is where the next one starts from, and is not in the log.
+
 ## The other words
 
 To the edge: `{"config": true}` (read it again), `{"door": {…}}` (a QUIC door for one attach), `{"links_end": KEY}`
 (the block of these browser links is gone). To the server: `{"listeners": […]}`, as `phux status` shows them, after
-each change, and `{"computers": […]}`. What needs an answer has a number, `"ask": N`, which comes back with it.
+each change. `{"listeners": null, "ask": 3}` asks for them, which also has the replies that lately could not leave this
+computer: those change all the time and are not told by themselves. And `{"computers": […]}`. What needs an answer has a number, `"ask": N`, which comes back with it.
 
 ## What stays fixed
 

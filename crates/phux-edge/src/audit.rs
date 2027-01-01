@@ -37,7 +37,7 @@ pub use sink::release_test_capture;
 pub use sink::write_out;
 pub use sink::{
     Recording, default_dir, dir_of, emit, enabled, init, record, refused, run_summary_flush_task,
-    shutdown,
+    shutdown, tell,
 };
 pub use sink::{record_with_client, registry_loaded, write_failures};
 pub(crate) use writer::AuditLog;

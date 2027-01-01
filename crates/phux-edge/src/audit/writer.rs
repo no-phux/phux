@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use base64::Engine as _;
 use phux_config::AuditReads;
 use ring::signature::{Ed25519KeyPair, KeyPair};
+use serde::Serialize;
 use serde_json::Value;
 
 use super::fold::{ReadFolder, format_ts};
@@ -223,7 +224,7 @@ impl Drop for AuditLog {
 }
 
 /// One record's caller-supplied fields.
-#[derive(Debug)]
+#[derive(Debug, Clone, Serialize)]
 pub struct Entry {
     /// What it is about.
     pub kind: Kind,
