@@ -45,6 +45,7 @@ priv const NO_CHECKPOINT_ON_CLOSE: i32 = 1006
 
 /// The first byte of a code says what kind it is.
 pub const SQLITE_BUSY: i32 = 5
+pub const SQLITE_LOCKED: i32 = 6
 pub const SQLITE_IOERR: i32 = 10
 pub const SQLITE_CORRUPT: i32 = 11
 pub const SQLITE_FULL: i32 = 13
