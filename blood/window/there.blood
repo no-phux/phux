@@ -2,13 +2,13 @@
 /// shows its window.
 namespace window
 
-/// Ends a program once whoever started it is gone, however that went: then its end of the pipe closes. It has a group of its
-/// own, as all else here is ended with this program.
-priv const ENDS_WITH_US: str = "read -r _; kill -KILL \"$1\""
+/// How long a tile waits for its program, and how long the one that starts it does. macOS may start one late.
+priv const WAITS: u64 = 20_000 * tile.MS
+priv const STARTS_LATE_S: i32 = 300
 /// A program that is asked to quit is looked at so often.
 pub const ENDS_EVERY: u64 = 50 * tile.MS
 
-/// The program that was started for a tile.
+/// The program that was started for a tile, and the one of phux that started it and ends it.
 pub linear struct Started { pid: i32, priv end: std.sys.IoChild }
 
 pub fn Started.close(move s: Started) needs { Io } {
@@ -18,9 +18,10 @@ pub fn Started.close(move s: Started) needs { Io } {
 }
 
 /// Asks it to quit. It may ask the person first whether to save.
-pub fn Started.quits(s: Started) needs { Mac } {
+pub fn Started.quits(s: Started) needs { Mac, std.sys.Stdio } {
     if !(std.os.target() is .MacOs) { return }
-    let _ = Mac.quits(s.pid)
+    let said = Mac.quits(s.pid)
+    if said <= 0 { std.sys.Stdio.eprintln("it is not asked to quit: $said") }
 }
 
 /// Starts another one of that program. What is a file is opened in it, and all else is for the program.
@@ -31,14 +32,72 @@ priv fn starts_there(argv: [str], cwd: Option<str>, home: str) -> Started needs 
         let path = if arg.starts_with("/") { arg.clone() } else { "${cwd ?? ""}/$arg" }
         if !arg.starts_with("-") && (std.sys.Fs.exists(path) ?? false) { files.push(path) } else { rest.push(arg.clone()) }
     }
-    let said = Mac.starts(std.bytes.of_str("{\"name\":${q(argv[0])},\"files\":${texts(files)},\"args\":${texts(rest)}}"))
-    let pid = (if done(said)? { said } else { 0 }).to_i32()
-    let cmd = std.sys.argv_command(["/bin/sh", "-c", ENDS_WITH_US, "sh", "$pid"])
+    let said = "{\"name\":${q(argv[0])},\"files\":${texts(files)},\"args\":${texts(rest)}}"
+    let own = std.sys.Process.self_path() catch { why => fail gone("phux does not know where its own program is: $why") }
     let log: std.sys.Stream = .File { path: "$home/${tile.LOG}", append: true }
-    match move (try std.sys.spawn_io(cmd, std.sys.SpawnOptions { stdin: .Pipe, stdout: log.clone(), stderr: log, own_group: true, reset_sigpipe: true })) {
-        .Ok(end) => Started { pid, end: move end },
-        // It would outlast its tile.
-        .Err(why) => { terminal.signal(pid, std.sys.SIGKILL); fail gone("nothing would end it: $why") },
+    let options = std.sys.SpawnOptions { stdin: .Pipe, stdout: .Capture, stderr: log, own_group: true, reset_sigpipe: true, detached: true }
+    let end = std.sys.spawn_io(std.sys.argv_command([own, "creator", "window", "--starts"]), options) catch { why => fail gone("nothing would start it: $why") }
+    match try started_by(mut end, said) {
+        .Ok(pid) => Started { pid, end: move end },
+        .Err(no) => { lets_go(move end); fail no },
+    }
+}
+
+/// It goes on alone: what macOS starts after this it ends at once.
+priv fn lets_go(move end: std.sys.IoChild) needs { Io } {
+    match move (move end).detach() { .Ok(_) => {}, .Err(no) => { let std.sys.IoDetachError { child, .. } = move no; (move child).abort() } }
+}
+
+/// The pid that it says, or why there is none.
+priv fn started_by(mut end: std.sys.IoChild, said: str) -> i32 needs { Io } fails { Gone } {
+    end.write_all(std.bytes.of_str("$said\n")) catch { why => fail gone("nothing would start it: $why") }
+    let (heard, by) = (std.bytes.Bytes.new(), std.sys.Clock.now() + WAITS)
+    while !is_line(heard.view_of()) {
+        let now = std.sys.Clock.now()
+        if now >= by || heard.len() > tile.LARGEST { fail gone("it did not start in time") }
+        if (end.read_stdout_within(mut heard, by - now) catch { _ => fail gone("it did not start in time") }) == 0 { fail gone("what starts it ended") }
+    }
+    pid_in(std.text.from_utf8_lossy(heard.view_of()).trim())?
+}
+
+priv fn is_line(said: [u8]) -> bool { !said.is_empty() && said[said.len() - 1] == '\n' }
+
+/// What is no number is why there is none.
+priv fn pid_in(line: str) -> i32 fails { Gone } {
+    let pid = std.num.parse_u64(line) ?? { fail gone(line) }
+    if pid < 2 || pid > 0x7fff_ffff { fail gone("it has no number") }
+    pid.to_i32()
+}
+
+/// Starts one program of this Mac, says its pid, and ends it once whoever asked is gone, however that went: then their end of
+/// the pipe closes. That may be before macOS started it. It is a process of its own, as all else is ended with the tile.
+pub fn starts_one() needs { Io } {
+    terminal.ignores(std.os.SIGPIPE)
+    let pid = started_here() catch { no => { says_line(no.why.replace("\n", " ")); return } }
+    says_line("$pid")
+    let _ = hears_line(0)
+    if terminal.runs(pid) { terminal.signal(pid, std.sys.SIGKILL) }
+}
+
+priv fn started_here() -> i32 needs { Io } fails { Gone } {
+    let said = hears_line(2 * tile.LARGEST)
+    if !(std.os.target() is .MacOs) { fail gone("that is no Mac") }
+    if !loads() { fail gone("this macOS lacks what phux needs") }
+    let pid = Mac.starts(said, STARTS_LATE_S)
+    if done(pid)? { pid.to_i32() } else { fail gone("macOS does not say what it started") }
+}
+
+priv fn says_line(text: str) needs { Io } { let _ = std.os.Libc.write(1, std.bytes.of_str("$text\n")) ?? 0 }
+
+/// What comes in until the line or the input ends, and at most so much. With 0 nothing is kept, and it is until the input ends.
+priv fn hears_line(most: u64) -> Vec<u8> needs { Io } {
+    let (all, room): (Vec<u8>, Vec<u8>) = ([], Vec.filled(65536, 0))
+    loop {
+        let n = match try std.os.Libc.read(0, mut room) { .Ok(n) => n, .Err(e) => if e.code == std.os.EINTR { continue } else { 0 } }
+        if n <= 0 { return all }
+        if most == 0 { continue }
+        all.append_cloned(room[..n.to_u64()].to_vec())
+        if all.len() >= most || is_line(all) { return all }
     }
 }
 
