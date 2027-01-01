@@ -85,6 +85,40 @@ pub struct RelayHop {
     /// The server's CA, `sha256:` form. `None` is refused at planning.
     pub ca: Option<String>,
 }
+/// The relay hop a one-off `--quic` dial names: `--tls-server-name`
+/// is the route and `--ca-fingerprint` the server behind it. `None` for a
+/// direct dial or a WebSocket one, whose server name is only SNI.
+///
+/// # Errors
+///
+/// `--ca-fingerprint` without a relay route, or not a `sha256:` CA pin.
+pub fn relay_hop(
+    quic: Option<&str>,
+    tls_server_name: Option<&str>,
+    ca_fingerprint: Option<String>,
+) -> Result<Option<RelayHop>, String> {
+    let ca = ca_fingerprint
+        .map(|pin| {
+            phux_config::known_authorities::canonical_authority(&pin).ok_or_else(|| {
+                format!(
+                    "--ca-fingerprint {pin} is not a CA pin: expected sha256: and 64 hex digits",
+                    pin = crate::output::quoted(&pin)
+                )
+            })
+        })
+        .transpose()?;
+    match (quic, tls_server_name) {
+        (Some(_), Some(route)) => Ok(Some(RelayHop {
+            route: route.to_owned(),
+            ca,
+        })),
+        _ if ca.is_some() => {
+            Err("--ca-fingerprint names the server behind a relay route: it needs --quic and --tls-server-name".to_owned())
+        }
+        _ => Ok(None),
+    }
+}
+
 /// What a remote dial authenticates with: the bearer token, the server pin,
 /// and the workload client identity (`None` reads the environment).
 pub struct RemoteCredentials {
