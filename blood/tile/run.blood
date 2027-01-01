@@ -26,7 +26,7 @@ priv const SIGNAL: u64 = 1
 /// as the newest of its kind, so nothing that is typed or answered waits for more than one of them.
 priv linear struct Door { fd: Option<std.os.Fd> = .None, rx: std.bytes.Bytes, looked: u64 = 0, tx: std.bytes.Bytes, credit: u64 = 0, is_in: bool = false, wants: bool = false }
 
-priv linear struct Loop { poll: std.sys.Poller, folder: Folder, runs: Runs, door: Door, proof: Option<str>, retry_at: u64 = 0, away_since: u64, why: str = "", ends_by: Option<u64> = .None }
+priv linear struct Loop { poll: std.sys.Poller, folder: Folder, runs: Runs, files: Files, door: Door, proof: Option<str>, retry_at: u64 = 0, away_since: u64, why: str = "", ends_by: Option<u64> = .None }
 
 /// Why it stops.
 priv enum Stops { Done, Broken(str) }
@@ -48,13 +48,14 @@ priv fn holds<T: Tile + std.Storable>(socket: str, signals: std.sys.SignalWatche
     let poll = std.sys.Poll.open() catch { why => { folder.close(); fail NotRun { why: "$why" } } }
     if std.sys.Signals.poll_fd(signals) is .Some(fd) { std.sys.Poll.register_fd(mut poll, fd, std.sys.Token { raw: SIGNAL }, std.sys.Interest.of(.Readable)) ?? {} }
     let proof = folder.proof()
-    let l = Loop { poll, folder, runs: Runs {}, door: Door { rx: std.bytes.Bytes.new(), tx: std.bytes.Bytes.new() }, proof, away_since: std.sys.Clock.now() }
+    let l = Loop { poll, folder, runs: Runs {}, files: Files {}, door: Door { rx: std.bytes.Bytes.new(), tx: std.bytes.Bytes.new() }, proof, away_since: std.sys.Clock.now() }
     let h: Host<T> = Host.new()
     let why = l.rounds(mut h, socket, signals)
-    let Loop { poll, folder, runs, door, .. } = move l
+    let Loop { poll, folder, runs, files, door, .. } = move l
     let Door { fd, .. } = move door
     terminal.shut(move fd)
     runs.close()
+    files.over()
     folder.close()
     std.sys.Poll.close(mut poll) ?? {}
     if why is .Broken(why) { fail NotRun { why } }
@@ -104,12 +105,18 @@ priv fn Loop.carries<T: Tile + std.Storable>(mut l: Loop, mut h: Host<T>, now: u
     loop {
         h.step(now)
         let did = !h.to_do.is_empty()
-        for what in move std.mem.take(mut h.to_do) { if l.runs.does(mut l.poll, move what, now) is .Some(news) { told(mut h, move news, now) } }
+        for what in move std.mem.take(mut h.to_do) { l.does(mut h, move what, now) }
         for news in move l.runs.look(mut l.poll, now) { did = true; told(mut h, move news, now) }
         let sent = l.sends(mut h)
         if l.is_free(h) { h.shows(now); if !h.lines.is_empty() { did = true } }
         if !did && !sent { return }
     }
+}
+
+priv fn Loop.does<T: Tile + std.Storable>(mut l: Loop, mut h: Host<T>, move what: Do, now: u64) needs { Io } {
+    if what is .Lines(n, lines) { let did = l.files.does(n, lines); h.lines_did(n, move did, now); return }
+    if what is .Tidy(n, _) { l.files.close(n) }
+    if l.runs.does(mut l.poll, move what, now) is .Some(news) { told(mut h, move news, now) }
 }
 
 /// Whether everything said has gone out, so that there is room for a picture.

@@ -10,7 +10,13 @@ impl Tile for Echo {
     fn begin(start: Start, now: u64) -> Self { Echo { says: [.Started] } }
     fn does(mut t: Self, move order: Order, now: u64) {
         match move order {
+            .Call(_, call) if call.method == "errand" => t.says.push(.Errand { argv: ["cat"], input: "hi" }),
+            .Call(n, call) if call.method == "who" => {
+                let who = "${call.from is .Some(_)} ${call.operation is .Some(_)} ${if call.names is .Some(one) { "@${one.alias.n}" } else { "nobody" }}"
+                t.says.push(.Answer(n, .Ok(answer(who))))
+            },
             .Call(n, call) => t.says.push(.Answer(n, .Ok(call.args))),
+            .Did(why) => t.says.push(.Event { name: "did", body: answer(why ?? "well") }),
             .Input(_) => for body in [1u8, 2] { t.says.push(.Picture(Picture { output: "a", format: "x", body: [body] })) },
             .Again => t.says.push(.Status(wire.Status { title: .Some("again") })),
             .Stop(_) => t.says.push(.Over(.Finished(wire.OutcomeFinished { ok: true }))),
@@ -94,5 +100,32 @@ test "a line that is none asks for nothing" {
     for line in ["", "[", "{}", "{\"type\":\"block_start\"}", "{\"type\":\"block_input\",\"block\":1}", "{\"type\":\"creator_ready\"}"] {
         let heard = hear(std.bytes.of_str(line))
         assert heard is .Note(_) || heard is .Nothing
+    }
+}
+
+test "a call says who asks, and which block the server found" {
+    let h: Host<Echo> = Host.new()
+    let _ = greeted(mut h, "")
+    let _ = tells(mut h, START)
+    let call = "\"method\":\"who\",\"args\":{\"format\":\"y\",\"bytes\":\"\"}"
+    let of = "{\"type\":\"block_call\",\"request\":7,\"of\":{$KEY},\"call\":{$call"
+    let from = r#","from":{"party":{"principal":"owner"},"evidence":"issued","label":null},"operation":"aaaaaaaaaaaaaaaaaaaaaaaaaa""#
+    assert tells(mut h, "$of}}").contains(std.enc.base64_str(std.bytes.of_str("false false nobody"), .Standard))
+    assert tells(mut h, "$of$from,\"names\":{\"block\":\"aaaaaaaaaaaaaaaaaaaaaaaaaa\",\"alias\":12}}}").contains(std.enc.base64_str(std.bytes.of_str("true true @12"), .Standard))
+}
+
+test "an errand has a folder of its own, and who sent it hears how it went" {
+    for (code, how) in [(0i32, "well"), (1, "no mail")] {
+        let h: Host<Echo> = Host.new()
+        let _ = greeted(mut h, "")
+        let _ = tells(mut h, START)
+        h.hears(hear(std.bytes.of_str("{\"type\":\"block_call\",\"request\":7,\"of\":{$KEY},\"call\":{\"method\":\"errand\",\"args\":{\"format\":\"y\",\"bytes\":\"\"}}}")), "/f", .Ok([]), 0)
+        h.step(0)
+        let (n, home) = (0u64, "")
+        for what in move std.mem.take(mut h.to_do) { if what is .Run { n: one, home: at, .. } { n = one; home = at.clone() } }
+        assert home == "/f/errand-$n"
+        h.program_ended(n, .Some(code), .None, "no mail\n", 0)
+        let event = said(mut h)
+        assert event.contains(r#""type":"block_event""#) && event.contains(std.enc.base64_str(std.bytes.of_str(how), .Standard))
     }
 }

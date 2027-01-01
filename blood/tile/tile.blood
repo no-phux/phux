@@ -16,7 +16,19 @@ pub struct Size { pub width: u32, pub height: u32, pub scale: Option<u16> = .Non
 
 pub struct Input { pub bytes: Vec<u8>, pub operation: Option<wire.OperationId> = .None, pub quiet_ms: Option<u32> = .None }
 
-pub struct Call { pub method: str, pub args: wire.Opaque }
+pub struct Call {
+    pub method: str,
+    pub args: wire.Opaque,
+    /// Who asks, as the server knows them, and how it knows.
+    pub from: Option<wire.Attribution> = .None,
+    /// The same one again is the same request. There is none for a method that only reads.
+    pub operation: Option<wire.OperationId> = .None,
+    /// The block that the arguments name, which the server found.
+    pub names: Option<Named> = .None,
+}
+
+@derive(Copy, Eq)
+pub struct Named { pub block: wire.BlockKey, pub alias: wire.Alias }
 
 /// Why something that was asked isn't done.
 pub enum No {
@@ -28,6 +40,9 @@ pub enum No {
 
 /// What one begins with.
 pub struct Start {
+    pub key: Key = Key { block: wire.BlockKey {}, run: wire.RunId { n: 0 } },
+    /// What people call it: `@7`.
+    pub alias: Option<wire.Alias> = .None,
     pub flavor: str = "",
     pub options: wire.Opaque,
     /// What an earlier run of it left.
@@ -56,6 +71,10 @@ pub enum Order {
     /// Its program ended, with this code unless a signal did it, or never began, and why not. `log` is what it
     /// complained of.
     Ended { code: Option<i32>, never: Option<str>, log: str },
+    /// What came of its file of lines. They come in the order in which it asked.
+    Lines(LinesDid),
+    /// An errand is done, or why not.
+    Did(Option<str>),
 }
 
 pub enum Say {
@@ -77,6 +96,12 @@ pub enum Say {
     Write(std.bytes.Bytes),
     /// All that its program started ends at this time.
     Kill(u64),
+    /// Something happened that its declaration names.
+    Event { name: str, body: wire.Opaque },
+    /// The file of lines that it keeps. It has one.
+    Lines(Lines),
+    /// Runs this beside its own program, and gives it `input` to read. It has 30 seconds.
+    Errand { argv: Vec<str>, input: str },
 }
 
 pub enum Untaken { NotTaken, Refused(str) }
