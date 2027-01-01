@@ -14,10 +14,23 @@ pub enum Lines {
     Add(Vec<u8>),
 }
 
-/// What came of each, in the order in which they were asked.
+/// What came of each, in the order in which they were asked. Why one failed is said without the name of the file, which
+/// not everybody may know who reads it.
 pub enum LinesDid { Opened(Result<Vec<u8>, str>), Part(Result<Vec<u8>, str>), Added(Option<str>) }
 
 priv linear struct File { n: u64, fd: std.os.Fd, ends: u64 }
+
+/// Without the name of the file, which the error has.
+priv fn reason(e: std.sys.IoError) -> str {
+    match e.kind {
+        .NotFound => "its folder is not there",
+        .Denied | .NotPermitted => "it can't be opened by you",
+        .Exists | .IsDir | .NotDir | .Invalid => "there is something else in its place",
+        .UnexpectedEof => "it became shorter",
+        .Other { code } => std.os.Errno { code }.message(),
+        _ => "it can't be used now",
+    }
+}
 
 /// Those of all blocks here, by the number of each.
 pub linear struct Files { priv all: Vec<File> = [] }
@@ -30,7 +43,7 @@ pub fn Files.does(mut f: Files, n: u64, what: Lines) -> LinesDid needs { std.sys
             f.close(n)
             match move (try opened(n, path, before)) {
                 .Ok(found) => { let (file, bytes) = move found; f.all.push(move file); .Opened(.Ok(bytes)) },
-                .Err(no) => .Opened(.Err("$path: ${no.why}")),
+                .Err(no) => .Opened(.Err(no.why)),
             }
         },
         .Part { at, len } => if f.at(n) is .Some(i) { .Part(f.all[i].part(at, len)) } else { .Part(.Err("it has no file")) },
@@ -40,8 +53,8 @@ pub fn Files.does(mut f: Files, n: u64, what: Lines) -> LinesDid needs { std.sys
 
 priv fn opened(n: u64, path: str, before: Option<str>) -> (File, Vec<u8>) needs { std.sys.Fs, std.os.Libc } fails { NotRun } {
     std.sys.Fs.create_dir_mode(path[..path.rfind("/") ?? 0], 0o700) ?? {}
-    if before is .Some(old) { copy(old, path) catch { why => fail NotRun { why: "$why" } } }
-    let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), .ReadWriteCreateNoFollow, 0o600) catch { why => fail NotRun { why: "$why" } }
+    if before is .Some(old) { copy(old, path) catch { why => fail NotRun { why: reason(why) } } }
+    let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), .ReadWriteCreateNoFollow, 0o600) catch { why => fail NotRun { why: reason(why) } }
     let file = File { n, fd, ends: 0 }
     match try file.whole() {
         .Ok(bytes) => (file, bytes),
@@ -70,10 +83,10 @@ priv fn fill(fd: std.os.Fd, at: u64, bytes: [u8]) needs { std.sys.Fs } fails { s
 
 /// All of it up to its last whole line, which is its end from now on.
 priv fn File.whole(mut f: File) -> Vec<u8> needs { std.sys.Fs, std.os.Libc } fails { NotRun } {
-    let len = (std.sys.Fs.stat_fd(f.fd) catch { why => fail NotRun { why: "$why" } }).len
+    let len = (std.sys.Fs.stat_fd(f.fd) catch { why => fail NotRun { why: reason(why) } }).len
     // To read only some of it would cut off the rest.
     if len > MOST { fail NotRun { why: "it is larger than ${MOST / (1024 * 1024)} MiB" } }
-    let bytes = f.read(0, len) catch { why => fail NotRun { why: "$why" } }
+    let bytes = f.read(0, len) catch { why => fail NotRun { why: reason(why) } }
     let ends = bytes.len()
     while ends > 0 && bytes[ends - 1] != '\n' { ends -= 1 }
     f.ends = ends
@@ -95,15 +108,15 @@ priv fn File.read(f: File, at: u64, len: u64) -> Vec<u8> needs { std.sys.Fs } fa
 
 priv fn File.part(f: File, at: u64, len: u64) -> Result<Vec<u8>, str> needs { std.sys.Fs } {
     if at > f.ends || len > f.ends - at { return .Err("it is not that long") }
-    match try f.read(at, len) { .Ok(bytes) => .Ok(bytes), .Err(why) => .Err("$why") }
+    match try f.read(at, len) { .Ok(bytes) => .Ok(bytes), .Err(why) => .Err(reason(why)) }
 }
 
 /// Why not, if it isn't there.
 priv fn File.add(mut f: File, bytes: Vec<u8>) -> Option<str> needs { std.sys.Fs, std.os.Libc } {
     if bytes.len() > MOST - f.ends { return .Some("its file is full") }
     if (try fill(f.fd, f.ends, bytes)) is .Err(why) {
-        if !f.cut() { return .Some("$why, and it can't be said whether it is kept") }
-        return .Some("$why")
+        if !f.cut() { return .Some("${reason(why)}, and it can't be said whether it is kept") }
+        return .Some(reason(why))
     }
     f.ends += bytes.len()
     .None

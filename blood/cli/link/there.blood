@@ -78,7 +78,7 @@ priv fn away(computer: str, said: str) -> phux.Refusal needs { phux.Io } {
     let why = plain(said[at..].trim())
     let r = lost(computer, why, "`phux attach ${computer}` starts it")
     // ssh asks nobody on this way.
-    if r.code == "transport" && said[..at] == SIGN_IN { r.remedy = "${SIGNS_IN}`phux attach ${phux.shell_word(computer)}`" }
+    if r.code == "transport" && said[..at] == SIGN_IN && !is_other_key(why) { r.remedy = "${SIGNS_IN}`phux attach ${phux.shell_word(computer)}`" }
     if r.code == "transport" && said[..at] == "refused" && is_unresolved(computer, why) { r.code = "remote_unresolved" }
     r
 }
@@ -87,6 +87,8 @@ priv fn away(computer: str, said: str) -> phux.Refusal needs { phux.Io } {
 pub const SIGN_IN: str = "sign-in"
 priv const SIGNS_IN: str = "sign in with "
 pub fn is_sign_in(no: phux.Refusal) -> bool { no.remedy.starts_with(SIGNS_IN) }
+/// Somebody else may answer there, as the edge words it. Signing in would not help, and nothing more is tried.
+priv fn is_other_key(why: str) -> bool { ["a different host key than", "host key has been revoked"].any({ said => why.contains(said) }) }
 
 /// The server here is the way to `computer`, and does not get there.
 pub fn cut_off(computer: str, why: str) -> phux.Refusal needs { phux.Io } {
@@ -116,6 +118,9 @@ priv const NONE_RUNS: str = "no phux server runs on "
 priv const REFUSED_KEY: [str; 3] = ["HTTP error: 401", "pairing token refused", "refused the pairing token"]
 /// crates/phux/src/exit_codes.rs, and the edge's own word for it.
 priv const UNANSWERED: [str; 5] = ["timed out", "No route to host", "Network is unreachable", "Host is down", "no answer within"]
+
+/// 4 when nobody answers there, as for every way to another computer.
+pub fn exit_for(why: str) -> u8 { if UNANSWERED.any({ words => why.contains(words) }) { 4 } else { 1 } }
 
 /// Only what is said, without who passed it on.
 priv fn plain(why: str) -> str {

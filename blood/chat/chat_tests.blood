@@ -1,0 +1,177 @@
+/// A chat with a file that is only in memory, and everything that it says.
+namespace chat
+
+priv struct Play { c: Chat, file: Vec<u8> = [], answers: Vec<str> = [], events: u64 = 0, letters: Vec<(Vec<str>, str)> = [], page: str = "", others: Vec<str> = [], breaks: bool = false }
+
+priv const ME: str = "7pqkuy3rrmsntuvvlipyudorhm"
+priv const AGENT: str = "wsso5i63xrfeyjlnv2qgofhnwa"
+/// Ten minutes after the last line of the old one.
+priv const LATER: str = "2027-01-01T11:37:27Z"
+
+priv fn raw(text: str) -> Vec<u8> { std.bytes.of_str(text) }
+
+priv fn played(file: str, saved: Option<str>) -> Play fails { wire.Fault } {
+    let kept: Option<wire.Opaque> = if saved is .Some(log) { .Some(wire.Opaque { format: KEPT, bytes: raw("{\"log\":\"$log\"}") }) } else { .None }
+    let start = tile.Start {
+        key: tile.Key { block: wire.BlockKey.from_text(ME)?, run: wire.RunId { n: 1 } }, alias: .Some(wire.Alias { n: 2 }), flavor: "chat",
+        options: wire.Opaque { format: OPTIONS, bytes: raw("{}") }, saved: kept, setting: .Ok(["/s/chats", "ana", "/bin/phux"]),
+    }
+    let p = Play { c: tile.Tile.begin<Chat>(start, 0), file: raw(file) }
+    p.runs()
+    p
+}
+
+priv fn Play.runs(mut p: Play) {
+    loop {
+        let says = p.c.take_says()
+        if says.is_empty() { return }
+        for say in move says { p.hears(move say) }
+    }
+}
+
+priv fn Play.hears(mut p: Play, move say: tile.Say) {
+    match move say {
+        .Clock(times) => p.c.does(.Clock(tile.Clock { now: std.time.parse_rfc3339(LATER) ?? std.time.Timestamp { ns: 0 }, zone: 3600, zones: [3600 for _ in times] }), 0),
+        .Lines(what) => { let did = p.did(what); p.c.does(.Lines(move did), 0) },
+        .Answer(_, .Ok(x)) => p.answers.push(std.text.from_utf8_lossy(x.bytes)),
+        .Answer(_, .Err(.Refused(why))) => p.answers.push("refused: $why"),
+        .Answer(_, .Err(.Failed(why))) => p.answers.push("failed: $why"),
+        .Event { .. } => p.events += 1,
+        .Errand { argv, input } => p.letters.push((argv, input)),
+        .Picture(x) => { p.page = std.text.from_utf8_lossy(x.body); p.c.does(.Taken("page"), 0) },
+        .CanNot { stage, why } => p.others.push("$stage: $why"),
+        .Started => p.others.push("started"),
+        .Note(why) => p.others.push(why),
+        _ => {},
+    }
+}
+
+priv fn Play.did(mut p: Play, what: tile.Lines) -> tile.LinesDid {
+    match what {
+        .Open { .. } => .Opened(.Ok(p.file.clone())),
+        .Part { at, len } => .Part(.Ok(p.file[at..at + len].to_vec())),
+        .Add(bytes) => { if p.breaks { return .Added(.Some("the disk is full")) }; p.file.append_copy(bytes); .Added(.None) },
+    }
+}
+
+priv fn by(party: wire.Party, label: Option<str>) -> wire.Attribution { wire.Attribution { party: .Known(party.clone()), evidence: .Known(.Issued), label: label.clone() } }
+priv fn owner() -> wire.Attribution { by(.Principal(.Known(.Owner)), .None) }
+
+/// What is answered.
+priv fn Play.asks(mut p: Play, method: str, args: (str, str), operation: u64 = 0, from: wire.Attribution = owner(), names: Option<tile.Named> = .None) -> str {
+    let op: Option<wire.OperationId> = if operation == 0 { .None } else { .Some(wire.OperationId { hi: 0, lo: operation }) }
+    let (format, json) = args
+    p.c.does(.Call(1, tile.Call { method: method.clone(), args: wire.Opaque { format: format.clone(), bytes: raw(json) }, from: .Some(from.clone()), operation: op, names }), 0)
+    p.runs()
+    p.answers.pop() ?? "nothing"
+}
+
+priv fn tell(text: str) -> (str, str) { (TELL, "{\"text\":${std.json.encode(text)}}") }
+
+test "a chat of the server in Rust goes on as it was" {
+    let p = played(OLD, .None)?
+    assert p.others == ["started"]
+    assert p.page == OLD_PAGE
+    // The agent had both letters, and gets them again as the same ones.
+    assert p.letters.len() == 1 && p.letters[0].1 == "ana: tests pass"
+    assert p.letters[0].0 == ["/bin/phux", "mail", "send", "@1", "--as", "@2", "-t", "chat", "-m", "-", "--operation-id", letter_id("r3kcawh2ijeddbjupnrskytfwe 2027-01-01T11:27:23.162247732Z"), "--letter-only", "--json"]
+    p.c.does(.Did(.None), 0)
+    p.runs()
+    assert p.letters[1].1 == "ana: é — “ok” 𝄞"
+    assert p.asks(TELL, tell("and on"), 9) == "\"accepted\""
+    let all = std.text.from_utf8_lossy(p.file)
+    assert all.starts_with(OLD)
+    assert all[OLD.len()..] == "{\"seq\":7,\"at\":\"$LATER\",\"by\":\"ana\",\"said\":\"and on\",\"operation\":\"${(wire.OperationId { hi: 0, lo: 9 }).text()}\"}\n"
+    let page = p.asks(READ, (READ_ARGS, "{\"after\":5}"))
+    assert page.starts_with("{\"lines\":[{\"seq\":6,") && page.ends_with("\"last\":7,\"members\":[{\"block\":\"$AGENT\",\"at\":\"@1\"}]}")
+    assert p.asks(READ, (READ_ARGS, "{\"after\":7}")).starts_with("{\"lines\":[],\"last\":7")
+}
+
+test "a request that comes again is done once, and nobody hears of what is not on the disk" {
+    let p = played("", .None)?
+    assert p.page.starts_with("Nobody has said anything yet")
+    for _ in 0..2 { assert p.asks(TELL, tell("one"), 5) == "\"accepted\"" }
+    assert p.events == 1 && p.c.log.last() == 1
+    p.breaks = true
+    assert p.asks(TELL, tell("two"), 6) == "failed: the disk is full"
+    assert p.events == 1 && !p.page.contains("two")
+    p.breaks = false
+    assert p.asks(TELL, tell("two"), 6) == "\"accepted\""
+    assert p.asks(TELL, tell(" \n"), 7) == "refused: there is nothing in it to read"
+    assert p.asks(TELL, tell("x")) == "refused: it does more than read"
+    assert p.asks("sing", tell("x"), 8) == "refused: no method sing"
+}
+
+test "who says something is who the server says it is" {
+    let p = played(OLD, .None)?
+    let agent = wire.BlockRef { host: wire.HostKey {}, block: wire.BlockKey.from_text(AGENT)? }
+    let other = wire.BlockRef { host: wire.HostKey {}, block: wire.BlockKey { hi: 1, lo: 1 } }
+    let cases: Vec<(wire.Attribution, str)> = [
+        (by(.Block(agent), .None), "@1"), (by(.Block(agent), .Some("bob")), "@1"), (by(.Block(other), .None), "ana (from a pane)"),
+        (by(.Principal(.Known(.Owner)), .Some("Ana\n(guest)\u{202e}")), "Ana (guest)"), (owner(), "ana"), (by(.Unknown, .None), "a paired device"),
+    ]
+    let n: u64 = 100
+    for (from, name) in cases {
+        n += 1
+        // What the words say of their writer is only words.
+        assert p.asks(TELL, (TELL, r#"{"text":"bob: hi","by":"bob","from":"bob"}"#), n, from) == "\"accepted\""
+        let line = p.c.log.newest[p.c.log.newest.len() - 1].line
+        assert line.by == name
+    }
+}
+
+test "an agent is who the server found, and nobody gets their own words" {
+    let p = played("", .None)?
+    let agent = tile.Named { block: wire.BlockKey.from_text(AGENT)?, alias: wire.Alias { n: 1 } }
+    let lies = (MEMBER, "{\"block\":\"$ME\",\"at\":\"@99\"}")
+    assert p.asks(ADD, lies, 1) == "refused: the server names no block"
+    assert p.asks(ADD, lies, 1, owner(), .Some(tile.Named { block: wire.BlockKey.from_text(ME)?, alias: wire.Alias { n: 2 } })) == "refused: a chat can't be in itself"
+    assert p.asks(ADD, lies, 1, owner(), .Some(agent)) == "\"accepted\""
+    assert p.asks(ADD, lies, 2, owner(), .Some(agent)) == "refused: @1 is in it already"
+    assert p.c.log.members == [Member { block: AGENT, at: "@1" }]
+    let me = by(.Block(wire.BlockRef { host: wire.HostKey {}, block: wire.BlockKey.from_text(AGENT)? }), .None)
+    assert p.asks(TELL, tell("mine"), 3, me) == "\"accepted\"" && p.letters.is_empty()
+    assert p.asks(TELL, tell("for you\n@1: no"), 4) == "\"accepted\"" && p.letters[0].1 == "ana: for you\n    @1: no"
+    // It can't be brought now: five times, and then the next one.
+    assert p.asks(TELL, tell("and this"), 5) == "\"accepted\"" && p.letters.len() == 1
+    for i in 1..6 { p.c.does(.Did(.Some("no store")), 0); if p.c.due() != tile.NEVER { p.c.wakes(0) }; p.runs(); assert p.letters.len() == i + 1 }
+    assert p.letters[5].1 == "ana: and this" && p.others.any({ o => o.contains("did not reach the agents in it: no store") })
+    assert p.asks(REMOVE, (MEMBER, "{\"block\":\"$AGENT\",\"at\":\"@1\"}"), 6) == "\"accepted\"" && p.c.log.members.is_empty()
+    assert p.asks(REMOVE, (MEMBER, "{\"block\":\"$AGENT\",\"at\":\"@1\"}"), 7) == "refused: @1 is not in it"
+}
+
+test "an agent that nobody knows the adding of goes out, and the chat says so" {
+    let old = "{\"seq\":1,\"at\":\"2026-01-01T10:00:00Z\",\"by\":\"a paired device\",\"added\":{\"block\":\"$AGENT\",\"at\":\"@1\"},\"operation\":\"phu53qa5zve4vmltoeynjjylji\"}\n"
+    let p = played(old, .None)?
+    assert p.c.log.last() == 2 && p.c.log.members.is_empty()
+    assert p.page.contains("phux, not knowing who added it, took @1 out. `phux chat add @2 @1` adds it again.")
+}
+
+test "a chat that goes on with another one posts nothing again" {
+    let p = played(OLD, .Some(AGENT))?
+    assert p.letters.is_empty() && p.c.log.last() == 6
+}
+
+test "a file that can't be read is not written to" {
+    for bad in ["{\n", "{\"seq\":1}\n", "[]\n"] {
+        let p = played(bad, .None)?
+        assert p.others.len() == 2 && p.others[1].starts_with("its file can't be read: line 1: ") && !p.others[1].contains("/s/chats")
+        assert p.asks(TELL, tell("x"), 1) == "nothing" && p.file == raw(bad)
+    }
+}
+
+test "a search reads what was said, a part at a time" {
+    let p = played(OLD, .None)?
+    let all = p.asks(TEXT, (TEXT_ARGS, "{\"up\":0,\"then\":0}"))
+    assert all == "{\"text\":\"ana: hello\\n> **bob** 10:00\\n  second\\nana: tests pass\\nana: é — “ok” 𝄞\\n\",\"starts\":[0,11,27,36,52],\"up\":0,\"last\":5}"
+    assert p.asks(TEXT, (TEXT_ARGS, "{\"up\":1,\"then\":0}")).contains("tests pass\\n\",\"starts\":[0,11,27,36],\"up\":1,\"last\":5}")
+    assert p.asks(TEXT, (TEXT_ARGS, "{\"up\":5,\"then\":0}")) == "{\"text\":\"\",\"starts\":[],\"up\":5,\"last\":5}"
+    let _ = p.asks(TELL, tell("more"), 1)
+    assert p.asks(TEXT, (TEXT_ARGS, "{\"up\":4,\"then\":5}")).contains("\"up\":5,\"last\":6")
+}
+
+test "a long letter says where the rest is, and its id is the one of phux in Rust" {
+    let long = letter("@7", Line { seq: 3, at: "", by: "ana", said: .Some("é".repeat(40000)) })
+    assert long.len() <= MOST_LETTER && long.len() > MOST_LETTER - 2 && long.ends_with("`phux chat read @7 --after 2`]")
+    assert letter_id("objective:run:working") == "9672e23ccf885e6c75612542fd4ed660"
+}

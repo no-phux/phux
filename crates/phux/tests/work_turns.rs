@@ -1,4 +1,3 @@
-        true
 //! Two phux programs take turns on one work store while keepers are killed: the
 //! Rust one, and the one that is judged (`just cli-judge`), which is else the same.
 #![cfg(unix)]
@@ -187,6 +186,7 @@ impl Turns {
             BufReader::new(keeper).read_line(&mut said).ok();
         }
         assert!(said.is_empty() || said.contains("stale"), "{said}");
+        true
     }
 }
 

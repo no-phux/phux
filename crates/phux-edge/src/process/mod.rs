@@ -23,7 +23,7 @@ pub use edge::{Around, Edge, Ended, serve};
 pub use hear::Deaf;
 pub use log::keep;
 pub use seen::Seen;
-pub use start::{hide, main, near, out_of_environment};
+pub use start::{handed, hide, main, near, out_of_environment};
 
 #[cfg(test)]
 mod tests;

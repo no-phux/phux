@@ -44,6 +44,8 @@ pub struct Client {
 pub struct Peer {
     /// The first processes of the sessions that it runs in, the nearest first.
     pub leaders: Vec<wire.ProcIdentity> = [],
+    /// Itself and the processes that it was started by, the nearest first.
+    pub above: Vec<wire.ProcIdentity> = [],
     /// Whether all of its ancestors could be seen.
     pub is_certain: bool = true,
     pub has_left: bool = false,
@@ -100,6 +102,8 @@ pub struct Host {
     /// The proofs that each program was given and can still show.
     pub proofs: std.BTreeMap<wire.CreatorName, Vec<[u8; 32]>>,
     pub starts: Starts = Starts {},
+    /// What was asked of programs that are on their way back.
+    pub returns_wait: Returns = Returns {},
     /// What each creator declared that was ever here.
     pub declared: std.BTreeMap<wire.CreatorName, wire.Declaration>,
     /// Runs that end with this server, and whose programs were asked to stop.
@@ -281,6 +285,7 @@ pub fn Host.leave(mut h: Host, client: u32) {
     for at in h.views.of_client(client) { h.end_view(at, .Asked, .None) }
     h.end_leases_of(client)
     h.withdraw_approvals_of(client)
+    h.returns_wait.forget(client)
     let _ = h.clients.remove(i) ?? { return }
     let _ = h.clipboards.offers.remove(client)
     let news = h.live.client_gone(client)
@@ -355,11 +360,12 @@ pub fn Host.announce(mut h: Host, news: edge.News) {
 priv const RETURNS_WITHIN_NS: u64 = 10_000_000_000
 
 /// Whether everybody was told what became of what they asked for.
-pub fn Host.owes_nothing(h: Host) -> bool { h.calls.owes_nothing() && h.sent.is_told() && !h.answers.is_waited_for() }
+pub fn Host.owes_nothing(h: Host) -> bool { h.calls.owes_nothing() && h.sent.is_told() && h.returns_wait.is_empty() && !h.answers.is_waited_for() }
 
 /// The server ends.
 pub fn Host.parts(mut h: Host) {
     h.refuse_held()
+    h.nobody_returns()
     let returns = if h.returns is .Some(at) { h.now < at + RETURNS_WITHIN_NS } else { false }
     for i in 0..h.clients.len() {
         if returns { h.clients[i].go(.Restarting, "the server is starting again") } else { h.clients[i].go(.ServerShutdown, "the server is shutting down") }

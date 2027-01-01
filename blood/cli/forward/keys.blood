@@ -164,16 +164,9 @@ priv fn Lends.shows(mut f: Lends) needs { phux.Io } {
     if f.is_shown { return }
     f.is_shown = true
     f.typed = ""
-    drops_typed()
+    phux.drops_typed()
     let who = if f.who.find({ one => one.0 == id }) is .Some(one) { one.1.clone() } else { "a process on ${f.host}" }
     std.sys.Stdio.write_err_bytes("phux: let ${who} sign with ${key}? [y/N] ") ?? {}
-}
-
-/// Each change of how the terminal reads drops what it holds.
-priv fn drops_typed() needs { phux.Io } {
-    let tty = std.os.from_raw(0)
-    if (try std.sys.Tty.raw_mode(tty)) is .Ok(before) { std.sys.Tty.restore(tty, before) ?? {} }
-    let _ = std.os.into_raw(move tty)
 }
 
 priv fn Lends.reads(mut f: Lends, now: u64, mut out: phux.Out) needs { std.os.Libc, std.sys.Stdio } {

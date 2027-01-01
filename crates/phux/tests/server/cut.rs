@@ -180,8 +180,12 @@ fn a_computer_with_another_key_is_not_shown() -> Tested {
     let (near, _far) = over_ssh()?;
     std::fs::write(near.home().join("refusal"), CHANGED)?;
     let mut person = near.at_a_terminal("attach", &["box/work"]);
-    person.await_painted(&["IDENTIFICATION HAS CHANGED"], SOON);
     assert!(!person.wait_exit(SOON).success());
+    // As ssh says it, or as phux does, which says what to do too.
+    let said = ["IDENTIFICATION HAS CHANGED", "a different host key than"];
+    until("why", || {
+        (said.iter().any(|said| was_written(&person, said))).then_some(())
+    });
     assert!(person.terminal_is_cooked() && !was_written(&person, ENTERS));
     Ok(())
 }
