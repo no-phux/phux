@@ -40,7 +40,7 @@ pub fn Host.stamps(mut h: Host) {
 }
 
 /// Whether this was a look for somebody who waits. It is news if it is not as it was.
-pub fn Host.stamped(mut h: Host, number: u32, said: Result<machine.Said, str>) -> bool {
+pub fn Host.stamped(mut h: Host, number: u32, said: Result<machine.Said, machine.Unsaid>) -> bool {
     let n = h.lookups.waits.find_index({ one => one.number == number }) ?? { h.stamps(); return false }
     let one = h.lookups.waits[n].clone()
     let is_news = said != Result.Ok(machine.said_stamp(one.seen))
@@ -58,6 +58,6 @@ pub fn Host.stamped(mut h: Host, number: u32, said: Result<machine.Said, str>) -
 
 pub fn Host.no_stamp(mut h: Host, number: u32) {
     let one = h.lookups.waits.find({ one => one.number == number }) ?? { return }
-    h.answered(number, of_found(one.look.unfound(.Late)))
+    h.answered(number, of_found(try one.look.unfound(.Late)))
     h.stamps()
 }

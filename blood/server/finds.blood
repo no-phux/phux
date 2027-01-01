@@ -26,12 +26,12 @@ pub fn Shells.looks_for_ports(mut s: Shells, i: u64, request_id: u32) needs { Sh
     let generation = s.all[i].generation
     let pid = if s.all[i].is_over { 0i32 } else if s.ts.processes(s.all[i].n) is .Some(p) { p.0 } else { 0 }
     let look = machine.Look.Ports(pid)
-    if s.finds.ports.len() >= look.rules().at_once { return s.failed(.Some(request_id), generation, .Refused, said_why(look.unfound(.Busy))) }
+    if s.finds.ports.len() >= look.rules().at_once { return s.failed(.Some(request_id), generation, .Refused, said_why(try look.unfound(.Busy))) }
     s.finds.ports.push((request_id, generation))
     s.finds.next.push((.Method(request_id), look))
 }
 
-priv fn said_why(said: Result<machine.Said, str>) -> str { if said is .Err(why) { why.clone() } else { "" } }
+priv fn said_why(said: Result<machine.Said, machine.Unsaid>) -> str { if said is .Err(no) { no.why.clone() } else { "" } }
 
 /// What is to be found out now. Only so many branches are read at once, as a disk may not answer.
 pub fn Shells.looks(mut s: Shells) -> Vec<(For, machine.Look)> {
@@ -48,7 +48,7 @@ pub fn Shells.looks(mut s: Shells) -> Vec<(For, machine.Look)> {
     std.mem.take(mut s.finds.next)
 }
 
-pub fn Shells.found(mut s: Shells, whom: For, said: Result<machine.Said, str>) {
+pub fn Shells.found(mut s: Shells, whom: For, said: Result<machine.Said, machine.Unsaid>) {
     match whom {
         .Method(number) => s.found_ports(number, said),
         .Branch(n) => s.found_branch(n, said),
@@ -56,17 +56,17 @@ pub fn Shells.found(mut s: Shells, whom: For, said: Result<machine.Said, str>) {
     }
 }
 
-priv fn Shells.found_ports(mut s: Shells, number: u32, said: Result<machine.Said, str>) {
+priv fn Shells.found_ports(mut s: Shells, number: u32, said: Result<machine.Said, machine.Unsaid>) {
     let at = s.finds.ports.find_index({ one => one.0 == number }) ?? { return }
     let (request_id, generation) = s.finds.ports[at]
     s.finds.ports.retain { one => one.0 != number }
     match said {
         .Ok(found) => s.says.push(.MethodResult(creator.MethodResult { request_id, generation, result: wire.Opaque { format: found.format.clone(), bytes: found.bytes.clone() } })),
-        .Err(why) => s.failed(.Some(request_id), generation, .Refused, why),
+        .Err(no) => s.failed(.Some(request_id), generation, .Refused, no.why),
     }
 }
 
-priv fn Shells.found_branch(mut s: Shells, n: u64, said: Result<machine.Said, str>) {
+priv fn Shells.found_branch(mut s: Shells, n: u64, said: Result<machine.Said, machine.Unsaid>) {
     let i = s.all.find_index({ one => one.n == n }) ?? { s.finds.lost = s.finds.lost.saturating_sub(1); return }
     s.all[i].branch_is = if s.all[i].branch_is == .ReadAndWanted { .Wanted } else { .Known }
     let name = if said is .Ok(found) { std.text.from_utf8_lossy(found.bytes) } else { "" }

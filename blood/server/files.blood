@@ -20,7 +20,7 @@ pub enum Chore {
 }
 
 /// What became of one.
-pub enum Fetched { Piece(u32, Result<wire.Opaque, edge.No>), Tried(Result<(), str>), Settings(Result<config.Config, Refused>), Found(For, Result<machine.Said, str>) }
+pub enum Fetched { Piece(u32, Result<wire.Opaque, edge.No>), Tried(Result<(), str>), Settings(Result<config.Config, Refused>), Found(For, Result<machine.Said, machine.Unsaid>) }
 
 /// Who something is found out for.
 @derive(Copy, Eq)
@@ -148,7 +148,7 @@ pub fn Files.in_turn(f: Files, around: machine.Around) needs { machine.Sight } {
 priv fn Files.finds(f: Files, from: std.sync.Channel<(For, machine.Look)>, count: std.sync.Atomic<u64>, around: machine.Around) needs { machine.Sight } {
     loop {
         let (whom, look) = from.recv() ?? { return }
-        let _ = f.read.send(.Found(whom, if f.rests.load(.Acquire) { .Err(NOT_NOW) } else { f.at(look.place(), std.num.max(look.rules().within_ms, 5_000) * 1_000_000, { => look.find(around, f.known) }) }))
+        let _ = f.read.send(.Found(whom, if f.rests.load(.Acquire) { .Err(machine.unsaid(NOT_NOW)) } else { f.at(look.place(), std.num.max(look.rules().within_ms, 5_000) * 1_000_000, { => try look.find(around, f.known) }) }))
         f.did(count)
     }
 }
