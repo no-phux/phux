@@ -1,0 +1,33 @@
+namespace phuxd
+
+priv fn review_of(number: u32) -> creator.Review fails { wire.Fault } {
+    let launch = terminal.Launch { argv: ["/bin/acme", "--go"], cwd: .Some("/") }
+    creator.Review {
+        request_id: number, generation: wire.CreatorGeneration { n: 1 }, flavor: wire.FlavorName.new("terminal")?,
+        options: wire.Opaque { format: terminal.OPTIONS, bytes: std.bytes.of_str(terminal.options_of(launch)) }, saved: .None,
+    }
+}
+
+test "an agent waits to be read up on, and not for long" {
+    let (one, two) = (review_of(1)?, review_of(2)?)
+    provide { std.sys.Host, std.os.Libc, terminal.Sys, Bsd } { with_shells { mut s =>
+        s.clock.ns = 1_000
+        s.review(one)
+        s.review(two)
+        // Nothing is said before it was read, and each is read once.
+        let (first, again, early) = (s.to_talk().len(), s.to_talk().len(), s.take_says().len())
+        let due = s.looks_next()
+        s.talks_on(1, TakenUp { with: .Some(terminal.Launch { argv: ["/bin/acme", "--resume", "one"] }), is_agent: true })
+        let goes = s.take_says()
+        s.clock.ns += TALKS_NS
+        let _ = s.to_talk()
+        let late = s.take_says()
+        // It is too late for that one.
+        s.talks_on(2, TakenUp { with: .Some(terminal.Launch { argv: ["/bin/acme", "--resume", "two"] }), is_agent: true })
+        let after = s.take_says().len()
+        assert first == 2 && again == 0 && early == 0 && due == Option.Some(1_000 + TALKS_NS) && after == 0
+        assert goes.len() == 1 && late.len() == 1
+        assert if goes[0] is .Reviewed(said) { said.request_id == 1 && !said.needs_owner && said.summary.argv == ["/bin/acme", "--resume", "one"].to_vec() } else { false }
+        assert if late[0] is .Reviewed(said) { said.request_id == 2 && said.needs_owner && said.options == two.options } else { false }
+    }? }
+}

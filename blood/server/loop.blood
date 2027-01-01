@@ -76,6 +76,7 @@ pub fn Loop.rounds(mut l: Loop, mut host: Host, worker: store.Worker, files: Fil
         for one in std.mem.take(mut host.reads) { files.give(.Read(one.0, one.1.clone())) }
         for one in std.mem.take(mut host.lookups.asked) { files.look(.Host(one.0), one.1.clone()) }
         for one in l.shells.looks() { files.look(one.0, one.1.clone()) }
+        for one in l.shells.to_talk() { files.give(.Talk(one.0, one.1.clone())) }
         if host.rereads_now() is .Some(path) { files.give(.Reread(path)) }
         if std.mem.take(mut host.installed.is_due) { beside.tell(.LookFor(host.shell.clone(), host.installed.names.clone())) }
         for one in move std.mem.take(mut host.starts.tells) { beside.tell(move one) }
@@ -113,6 +114,7 @@ pub fn Loop.rounds(mut l: Loop, mut host: Host, worker: store.Worker, files: Fil
                 .Old(_) => {},
                 .Tried(said) => l.was_tried(mut host, said, now),
                 .Settings(read) => { host.took_rules(read); l.shells.follows(host.rules); host.shell = l.shells.shell() },
+                .Talk(number, goes) => l.shells.talks_on(number, goes),
                 .Note(why) => host.notes.push(why),
                 .Port(did) => l.ports.did(mut host, did, now),
                 .Shared(id, did) => l.shares.did(id, did, now),

@@ -1,0 +1,45 @@
+/// Agents that go on once it was read how. A thread reads that (`files.blood`): the folder of a plugin may be huge, or on a
+/// computer that is gone.
+namespace phuxd
+
+/// What ran in such a block.
+pub struct Talked { pub launch: terminal.Launch, pub saved: Saved, pub hears: bool }
+
+/// What goes on with its conversation, if anything does, and whether it is an agent at all.
+pub struct TakenUp { pub with: Option<terminal.Launch> = .None, pub is_agent: bool = false }
+
+priv struct Talk { review: creator.Review, of: Talked, until: u64 }
+
+priv struct Talks {
+    /// To be read. The loop takes it.
+    priv next: Vec<(u32, Talked)> = [],
+    priv waits: Vec<Talk> = [],
+}
+
+/// Who asked waits longer. Then a person has to say that it runs, as if it could not go on.
+priv const TALKS_NS: u64 = 3_000_000_000
+
+pub fn goes_on_with(one: Talked) -> TakenUp needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    let with = talk_again(one.launch, one.saved, one.hears)
+    TakenUp { is_agent: with is .Some(_) || starts_agent(one.launch.argv), with }
+}
+
+pub fn Talks.asks(mut t: Talks, review: creator.Review, of: Talked, now: u64) {
+    t.next.push((review.request_id, of.clone()))
+    t.waits.push(Talk { review: review.clone(), of: of.clone(), until: now + TALKS_NS })
+}
+
+/// One that was given up, or answered already, is there no more.
+pub fn Talks.answered(mut t: Talks, number: u32) -> Option<Talk> {
+    let i = t.waits.find_index({ one => one.review.request_id == number })?
+    .Some(t.waits.remove(i) ?? { return .None })
+}
+
+pub fn Talks.until(t: Talks) -> Option<u64> { if t.waits.is_empty() { .None } else { .Some(t.waits[0].until) } }
+
+/// What is to be read now. Who waited too long is answered without.
+pub fn Shells.to_talk(mut s: Shells) -> Vec<(u32, Talked)> {
+    let late: Vec<u32> = [one.review.request_id for one in s.talks.waits if s.clock.ns >= one.until]
+    for number in late { s.talks_on(number, TakenUp {}) }
+    std.mem.take(mut s.talks.next)
+}

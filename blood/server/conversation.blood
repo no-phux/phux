@@ -28,11 +28,13 @@ pub fn starts_agent(argv: Vec<str>) -> bool needs { std.sys.Fs, std.sys.Env, std
     false
 }
 
+priv const MOST_SETTINGS: u64 = 8 * 1024 * 1024
+
 /// The integrations of the plugins that are on.
 priv fn installed_agents() -> Vec<plugin.Found> needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
     let path = config.config_path()
     let text = std.sys.Fs.read_text(path) ?? ""
-    let read = config.load_text(text, path, config.Limits {}) ?? { return [] }
+    let read = config.load_text(text, path, config.Limits { all: MOST_SETTINGS }) ?? { return [] }
     plugin.integrations(plugin.configured(read.config, path, VERSION)) ?? []
 }
 
