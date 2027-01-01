@@ -18,12 +18,14 @@ use tracing::{debug, info, warn};
 mod addr_events;
 mod discover;
 pub mod listening;
+mod one;
 pub mod one_attach;
 pub(super) mod remote;
 mod report;
 mod retry;
 mod stand_in;
 
+pub use one::one_is_beside;
 pub use report::ListenerReport;
 
 /// The server that whoever comes in on these listeners is for.
