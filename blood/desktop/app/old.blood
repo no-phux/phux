@@ -5,10 +5,21 @@ namespace desk.app
 /// Who asks for it. No area has this name.
 pub const OLD: str = "old"
 
-pub fn App.ask_old(mut a: App) { a.effects.push(.Exec { to: Asker { win: 0, area: OLD, what: "" }, args: ["phux", "status", "--json"], cwd: "" }) }
+/// How often it is asked for. phux gives up on a server that is slow to answer, as on a computer with too much to do
+/// after an update, and who has programs in the old one must hear of it all the same.
+priv const ASKS: u64 = 3
+
+pub fn App.ask_old(mut a: App) { a.ask_old_for(1) }
+
+priv fn App.ask_old_for(mut a: App, time: u64) { a.effects.push(.Exec { to: Asker { win: 0, area: OLD, what: "${time}" }, args: ["phux", "status", "--json"], cwd: "" }) }
 
 pub fn App.heard_old(mut a: App, news: desk.base.News) {
-    let .Ran { status: .Some(0), out, .. } = news else { return }
+    let .Ran { what, status: .Some(status), out, .. } = news else { return }
+    if status != 0 {
+        let time = std.num.parse_u64(what) ?? ASKS
+        if time < ASKS { a.ask_old_for(time + 1) }
+        return
+    }
     let socket = word_in(out, ["old_server", "socket"])
     let id = "phux 1.x ${word_in(out, ["old_server", "pid"])}"
     let many = word_in(out, ["old_server", "panes"])

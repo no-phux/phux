@@ -68,13 +68,15 @@ priv const OPEN_LINK: str = "open_link"
 @derive(Copy, Eq)
 pub enum Person { Looks, Acts, OpensPages }
 
-pub fn hello(mut out: std.bytes.Bytes, name: str, who: Person) {
+/// `before` names the connection whose place this one takes.
+pub fn hello(mut out: std.bytes.Bytes, name: str, who: Person, before: [u8] = b"") {
     let body = std.bytes.Bytes.new()
     bphux.put_field(mut body, 1, std.bytes.of_str(name))
     put_uint(mut body, 2, 2, 2)
     put_uint(mut body, 3, 0, 2)
     put_uint(mut body, 4, 0, 2)
     bphux.put_field(mut body, 5, CAPS_1X)
+    if !before.is_empty() { bphux.put_field(mut body, 16, before) }
     if who is .OpensPages {
         let words = std.bytes.Bytes.new()
         words.push_u16_be(OPEN_LINK.len().to_u16())

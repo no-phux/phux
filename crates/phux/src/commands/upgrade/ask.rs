@@ -6,6 +6,7 @@ use phux_client::attach::AttachError;
 use phux_client::blocks::{Link, LinkError, Upgraded, upgrade};
 use phux_protocol::v2::host::Ends;
 
+use super::back::{Log, went_back};
 use super::{LiveUpgrade, UpgradeAck};
 
 /// How long a server has for its welcome.
@@ -17,11 +18,15 @@ const LONG: Duration = Duration::from_secs(5);
 impl LiveUpgrade<'_> {
     /// What can't go on is named first, and ends only with the person's word.
     pub(super) fn send(&self) -> Result<UpgradeAck, AttachError> {
+        let log = Log::now();
         let mut may_end = Vec::new();
         loop {
             let asked = told(upgrade(self.socket, &may_end));
             let ends = match self.runtime.block_on(asked) {
-                Ok(Upgraded::Done) => return Ok(UpgradeAck::Upgrading),
+                Ok(Upgraded::Done) => {
+                    let back = went_back(self.socket, &log);
+                    return Ok(back.map_or(UpgradeAck::Upgrading, UpgradeAck::WentBack));
+                }
                 Ok(Upgraded::Ends(ends)) => ends,
                 Ok(Upgraded::Failed) => {
                     let why = "upgrade: the new program did not start, and the server goes on \

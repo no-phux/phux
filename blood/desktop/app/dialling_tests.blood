@@ -1,0 +1,100 @@
+namespace desk.app
+
+/// The server answers on the connection of the first line.
+priv fn greets(mut a: App) {
+    a.lines[0].core.serves_again(a.lines[0].core.client.session.name.clone(), [1, 2])
+    let _ = a.settle()
+}
+
+/// The connection of the first line, with a way that is really open, and the server's end of it.
+priv fn meets(mut a: App) -> std.os.Fd needs { desk.line.Io } fails { std.os.Errno } {
+    let (ours, theirs) = std.os.unix_pair_nonblocking()?
+    a.lines[0].server.fd = std.os.into_raw(move ours)
+    let _ = a.lines[0].server.greet(mut a.lines[0].core)
+    move theirs
+}
+
+/// Two panes on another computer. The connection to it breaks, and the app dials again.
+priv fn cut_app(on_phone: bool) -> App needs { desk.line.Io } fails { std.os.Errno } {
+    let a = typing_app()
+    a.lines[0].server.host = "box"
+    a.lines[0].server.handed = true
+    if on_phone { a.hand = .Some(desk.base.Hand {}) }
+    let theirs = meets(mut a)?
+    greets(mut a)
+    assert a.lines[0].is_up()
+    let _ = a.lines[0].server.lose(mut a.lines[0].core, "box is not reached")
+    std.os.close_quiet(move theirs)
+    let _ = a.lines[0].server.dial(mut a.lines[0].core)
+    let _ = a.settle()
+    move a
+}
+
+priv fn on_pane(a: App, id: u32) -> desk.base.PaneRef { desk.base.PaneRef { line: a.lines[0].id, pane: pane_no(id) } }
+
+test "what is done to the panes during a dial keeps what was typed, before it and after it" {
+    provide { std.os.Libc } { provide { std.sys.Host } {
+        for on_phone in [false, true] { for what in ["", "click", "zoom", "divider", "other", "marked"] {
+            let a = cut_app(on_phone)?
+            tap(mut a, "a")
+            let _ = a.settle()
+            match what {
+                "click" => a.focus(0, on_pane(a, 1)),
+                "zoom" => a.lines[0].core.act(.ToggleZoom),
+                "divider" => a.lines[0].core.act(.SetRatio { path: [], ratio: 0.3 }),
+                "other" => a.focus(0, on_pane(a, 2)),
+                // Whatever says so, there is no way.
+                "marked" => a.lines[0].core.client.connection = .Attached,
+                _ => {},
+            }
+            let _ = a.settle()
+            assert !a.lines[0].is_up() && (what == "marked" || a.lines[0].notice() is .Some(_))
+            tap(mut a, "b")
+            let _ = a.settle()
+            assert left(mut a, 0) == "" && a.early.len() == 2
+            let theirs = meets(mut a)?
+            let _ = a.settle()
+            assert left(mut a, 0) == "" && a.early.len() == 2
+            greets(mut a)
+            let _ = a.settle()
+            tap(mut a, "c")
+            std.test.assert_eq("${what}", left(mut a, 0), if what == "other" { "1:a 2:b 2:c " } else { "1:a 1:b 1:c " })
+            assert a.early.is_empty() && a.lines[0].note().is_empty()
+            a.lines[0].server.close()
+            std.os.close_quiet(move theirs)
+        } }
+    } }
+}
+
+test "who goes to another session during a dial finds what they typed in both" {
+    provide { std.os.Libc } { provide { std.sys.Host } {
+        let a = cut_app(false)?
+        tap(mut a, "a")
+        a.show(0, place_of(a, "b"), .Here)
+        dialled(mut a)
+        tap(mut a, "b")
+        let _ = a.settle()
+        with_panes(mut a, 1, [3])
+        tap(mut a, "c")
+        let theirs = meets(mut a)?
+        greets(mut a)
+        std.test.assert_eq("there", left(mut a, 1), "3:b 3:c ")
+        std.test.assert_eq("where it was typed", left(mut a, 0), "1:a ")
+        assert a.early.is_empty() && a.lines[0].note().is_empty()
+        a.lines[0].server.close()
+        std.os.close_quiet(move theirs)
+    } }
+}
+
+test "a dial that fails for good says what it left out, also after a click" {
+    provide { std.os.Libc } { provide { std.sys.Host } {
+        let a = cut_app(false)?
+        tap(mut a, "a")
+        a.focus(0, on_pane(a, 1))
+        tap(mut a, "b")
+        let _ = a.lines[0].server.no_way(mut a.lines[0].core, .Refused, "box refused this computer")
+        let _ = a.settle()
+        assert a.early.is_empty() && a.lines[0].note() == bphux.state.LEFT_OUT && left(mut a, 0) == ""
+        assert a.lines[0].notice() == .Some("box refused this computer")
+    } }
+}

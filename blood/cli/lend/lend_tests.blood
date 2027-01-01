@@ -181,7 +181,7 @@ priv fn agent_answers(fd: std.os.Fd) -> Vec<u8> needs { std.os.Libc } {
 }
 
 test "each question to the agent has its own connection, and one that hangs up signs nothing" {
-    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys } {
+    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys, inside.Place, inside.Own } {
         let dir = std.r#test.TempDir.with_prefix("phux-lend")?
         defer std.r#test.TempDir.close_quiet(move dir)
         let poll = std.sys.Poll.open()?

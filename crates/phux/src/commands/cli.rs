@@ -6,14 +6,12 @@ mod attach;
 mod clipboard;
 mod creator;
 mod git;
-mod json;
 mod machines;
 mod maintain;
 mod mission;
 mod more;
 mod open_url;
 mod options;
-mod pairing;
 mod pane_input;
 mod pane_read;
 mod panes;
@@ -34,14 +32,12 @@ pub(crate) use self::attach::*;
 pub(crate) use self::clipboard::*;
 pub(crate) use self::creator::*;
 pub(crate) use self::git::*;
-pub(crate) use self::json::*;
 pub(crate) use self::machines::*;
 pub(crate) use self::maintain::*;
 pub(crate) use self::mission::*;
 pub(crate) use self::more::*;
 pub(crate) use self::open_url::*;
 pub(crate) use self::options::*;
-pub(crate) use self::pairing::*;
 pub(crate) use self::pane_input::*;
 pub(crate) use self::pane_read::*;
 pub(crate) use self::panes::*;
@@ -56,6 +52,8 @@ pub(crate) use self::slot::*;
 pub(crate) use self::terminfo::*;
 pub(crate) use self::web::*;
 pub(crate) use self::worktree::*;
+
+pub(crate) use phux_pairing::commands::cli::*;
 
 use usage::Subcommands;
 

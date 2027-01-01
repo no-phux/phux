@@ -41,10 +41,9 @@ pub fn link(c: ToLink, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.R
 }
 
 priv fn from_edge(socket: str, shows: ToShow, c: ToLink) -> FromEdge needs { phux.Io } fails { phux.Refusal } {
-    let edge = phux.place.edge() ?? { fail phux.refused("cli_error", "phux-edge, which makes links, is not beside phux", "install phux again", 1) }
-    let argv: Vec<str> = [edge, "share-link", "--socket", socket.clone(), shows.flag.clone(), shows.key.clone(), "--secs", "${c.ttl.ns / phux.SECOND}", "--called=${c.name}"]
-    if c.host is .Some(host) { argv.push("--host=${host}") }
-    let cmd = std.sys.argv_command(argv)
+    let args: Vec<str> = ["share-link", "--socket", socket.clone(), shows.flag.clone(), shows.key.clone(), "--secs", "${c.ttl.ns / phux.SECOND}", "--called=${c.name}"]
+    if c.host is .Some(host) { args.push("--host=${host}") }
+    let cmd = std.sys.argv_command(phux.there.edge_to(args)?)
     cmd.stdout = .Capture
     let done = std.sys.Process.run(cmd) ?? { fail phux.failed("could not run phux-edge") }
     let said = std.json.decode<FromEdge>(done.stdout.trim()) ?? FromEdge {}

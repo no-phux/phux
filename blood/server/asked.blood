@@ -124,7 +124,10 @@ priv struct FolderAsked { path: str }
 @derive(std.Json)
 priv struct PathsAsked { root: str, query: str, recursive: bool }
 
-pub fn Host.listeners_text(h: Host) -> str { "{\"schema_version\":1,\"listeners\":${h.edge.listeners}}" }
+pub fn Host.listeners_text(h: Host) -> str {
+    let why = if h.no_edge.is_empty() { "" } else { ",\"unavailable\":${std.json.encode(h.no_edge)}" }
+    "{\"schema_version\":1,\"listeners\":${h.edge.listeners}$why}"
+}
 
 priv fn Host.asks_edge(mut h: Host, i: u64, ask: Use, what: EdgeAsk) fails { edge.No } {
     let number = h.waits_for(i, ask, h.method_of(ask.to, ask.method)?)

@@ -25,14 +25,25 @@ pub(super) fn mail_address(action: &MailAction) -> Result<String, ExitCode> {
     crate::environment::caller_address(caller).map_err(|refusal| refusal.emit(json))
 }
 
-pub(super) fn send(
-    to: &[String],
-    message: &str,
-    thread: &str,
-    me: &str,
-    json: bool,
-    operation: Option<&str>,
-) -> ExitCode {
+/// What `mail send` was given.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Letter<'a> {
+    pub(super) to: &'a [String],
+    pub(super) message: &'a str,
+    pub(super) thread: &'a str,
+    pub(super) operation: Option<&'a str>,
+    /// It is said in none of `to`, as a chat does that sends what was said in it.
+    pub(super) is_only_stored: bool,
+}
+
+pub(super) fn send(letter: Letter<'_>, me: &str, json: bool) -> ExitCode {
+    let Letter {
+        to,
+        message,
+        thread,
+        operation,
+        is_only_stored,
+    } = letter;
     let operation_id = match operation.map_or_else(
         phux_work::OperationId::generate,
         phux_work::OperationId::parse,
@@ -50,7 +61,8 @@ pub(super) fn send(
         message.to_owned()
     };
     // The letter is kept all the same, and a repeated one is said only once.
-    if let Err(why) = crate::commands::verbs::said_there(to, &body, operation_id) {
+    if !is_only_stored && let Err(why) = crate::commands::verbs::said_there(to, &body, operation_id)
+    {
         return why.emit(json);
     }
     let client = match store(json) {

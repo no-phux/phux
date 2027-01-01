@@ -164,7 +164,8 @@ pub fn Loop.upgrades(mut l: Loop, mut host: Host, files: Files, now: u64) needs 
     let up = std.mem.take(mut l.upgrade) ?? { return }
     if l.ends is .Some(_) { return l.goes_on(mut host, move up, .Some(failed_as(.Refused, "the server is ending")), now) }
     match up.step {
-        .Calms => if host.is_done() {
+        // An agent that is asked about now would be forgotten.
+        .Calms => if host.is_done() && !l.shells.talks.has_any() {
             l.shells.leaves(now)
             l.shares.leave()
             // With nothing typed that waits, nothing else would wake the loop.

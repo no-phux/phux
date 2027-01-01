@@ -15,6 +15,12 @@ priv fn mac_facts() -> desk.base.Facts {
     f
 }
 
+test "About shows which build this is" {
+    let f = mac_facts()
+    f.build = "1.2.3+blood.0123456"
+    assert menus(f)[0].items[0] == .About { build: "1.2.3+blood.0123456" }
+}
+
 test "every name in the menu bar is a command" {
     let f = mac_facts()
     for (_, names) in MENUS { for name in names.split(" ") { assert name == "-" || desk.base.find_command(f.commands, name) is .Some(_) } }

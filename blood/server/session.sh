@@ -1,8 +1,8 @@
 #!/bin/sh
-# A shell in a session of this server, with a command line from elsewhere: sh session.sh PHUXD PHUX. It wants a
+# A shell in a session of this server, with a command line from elsewhere: sh session.sh SERVER PHUX. It wants a
 # PHUX_PROFILE of its own, and finds the server where nobody said that it is.
 set -eu
-phuxd=$1 phux=$2
+server_program=$1 phux=$2
 : "${PHUX_PROFILE:?}"
 unset PHUX_SOCKET PHUX_TERMINAL_ID PHUX_TERMINAL_SERVER PHUX_CREATOR_SERVER
 HOME=$(mktemp -d)
@@ -16,7 +16,7 @@ git init -q "$HOME/repo"
 # Nobody reads what it says after the first line, which must not end it.
 mkfifo "$HOME/said"
 head -n 1 <"$HOME/said" &
-"$phuxd" server 2>"$HOME/said" &
+"$server_program" server 2>"$HOME/said" &
 server=$!
 trap 'kill "$server" 2>/dev/null || true' EXIT
 
@@ -53,7 +53,7 @@ runs_gh
 # The program that shows a document goes along, with the same number.
 echo 'A note' >"$HOME/note.md"
 "$phux" show "$HOME/note.md" >/dev/null
-shows() { ps -eo pid=,args= | awk -v program="$(dirname "$phuxd")/phux" '$2 == program && $3 == "creator" && $4 == "document" { print $1 }'; }
+shows() { ps -eo pid=,args= | awk -v program="$(dirname "$server_program")/phux" '$2 == program && $3 == "creator" && $4 == "document" { print $1 }'; }
 shows=$(shows)
 "$phux" upgrade
 if kill -0 "$(cat "$HOME/gh")" 2>/dev/null; then echo "gh runs on after the upgrade"; exit 1; fi
