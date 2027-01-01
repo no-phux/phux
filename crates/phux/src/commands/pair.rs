@@ -19,7 +19,9 @@ use phux_client_runtime::pairing::{CONNECT_URI_PREFIX, LEGACY_CONNECT_URI_PREFIX
 pub(crate) use phux_client_runtime::pairing::{ConnectLink, parse_connect_link};
 
 mod browser;
+mod browser_link;
 mod card;
+mod certificate;
 mod confirm;
 mod connector;
 mod door;
@@ -29,6 +31,10 @@ mod guest;
 mod iroh_door;
 mod link_name;
 mod mint;
+mod opens;
+mod reviewed;
+pub(crate) use browser_link::{link_to, says_how_it_opens};
+pub(crate) use certificate::{State as CertificateState, state as certificate_state};
 pub(crate) use confirm::spaced_code;
 use door::LINK_SECONDS;
 pub(crate) use door::{Door, Lifetime, RelayRoute};
@@ -45,9 +51,11 @@ mod manage;
 mod paired_mode;
 mod rebind;
 use manage::run_credential_action;
+pub(crate) use paired_mode::write_paired_mode;
 use paired_mode::{bound_or_refusal, bound_remote_listener};
 use phux_config::overlay::MagicDns;
 pub(crate) use rebind::rebind_server;
+pub(crate) use reviewed::what_it_runs;
 
 use usage::Subcommands;
 
@@ -1756,7 +1764,7 @@ width = 30 # keep
 # chosen later
 ";
         std::fs::write(&config, original).expect("seed config");
-        crate::commands::service::write_paired_mode(&config).expect("set paired");
+        super::write_paired_mode(&config).expect("set paired");
         let written = std::fs::read_to_string(&config).expect("read config");
         assert!(written.contains("# header stays"), "{written}");
         assert!(written.contains("width = 30 # keep"), "{written}");
@@ -1767,7 +1775,7 @@ width = 30 # keep
         assert_eq!(loaded.sidebar.width, 30);
 
         let missing = dir.path().join("nested").join("config.toml");
-        crate::commands::service::write_paired_mode(&missing).expect("create");
+        super::write_paired_mode(&missing).expect("create");
         let created = std::fs::read_to_string(&missing).expect("created");
         assert!(created.contains("[policy]"), "{created}");
         assert!(created.contains("mode = \"paired\""), "{created}");

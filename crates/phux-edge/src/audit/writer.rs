@@ -139,14 +139,10 @@ impl AuditLog {
         self.reads = reads;
     }
 
-    /// Whether something is only counted, and not written yet.
-    pub(crate) fn only_counts(&self) -> bool {
-        !self.folder.is_drained().0
-    }
-
-    /// How often all that was counted has been written.
-    pub(crate) fn times_settled(&self) -> u64 {
-        self.folder.is_drained().1
+    /// How often all that was counted has been written, and how often something
+    /// was only counted.
+    pub(crate) const fn times(&self) -> (u64, u64) {
+        self.folder.times()
     }
 
     /// Flush any folded summaries whose minute window has ended by `now`.
