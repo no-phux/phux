@@ -1,0 +1,108 @@
+/// What was removed, in `.phux-share/trash/TIME-N/PATH` of the folder. It stays there for seven days. While the trash has
+/// no room nothing more is removed: what is in it is never deleted to make some.
+namespace share
+
+priv const TRASH: str = "trash"
+priv const KEPT_DAYS: u64 = 7
+pub const DAY_MS: u64 = 86_400_000
+/// How deep it is looked through, which is as deep as a path can be.
+priv const DEEPEST_TRASH: u64 = 2048
+
+/// How much there may be.
+@derive(Copy)
+pub struct Room { pub bytes: u64 = 1_073_741_824, pub files: u64 = 10_000 }
+
+/// Its folder. It is only the owner's to read, and git leaves it out.
+priv fn open_trash(root: std.os.DirFd) -> std.os.DirFd needs { Disk } fails { No } {
+    let here = child_or_made(root, HERE, HERE, 0o700)?
+    defer std.os.DirFd.close_quiet(move here)
+    if about(here, ".gitignore", HERE)? is .None { write_in(here, ".gitignore", HERE, std.bytes.of_str("*\n"), true)? }
+    child_or_made(here, TRASH, HERE, 0o700)?
+}
+
+/// When what is in the folder `name` was removed, and which one of that moment it is.
+priv fn place_of(name: str) -> Option<(u64, u64)> {
+    let at = name.find("-") ?? { return .None }
+    .Some((std.num.parse_u64(name[..at]) ?? { return .None }, std.num.parse_u64(name[at + 1..]) ?? { return .None }))
+}
+
+priv fn weigh(dir: std.os.DirFd, deep: u64, mut used: Room) needs { Disk } {
+    for one in (names_in(dir) ?? { return }).0 {
+        if one.about.kind != .Dir { used.files += 1; used.bytes += one.about.len; continue }
+        if deep >= DEEPEST_TRASH { continue }
+        let child = dir.open_dir_at_nofollow(one.name) ?? { continue }
+        weigh(child, deep + 1, mut used)
+        std.os.DirFd.close_quiet(move child)
+    }
+}
+
+/// One with something in it that was not deleted stays.
+priv fn delete(dir: std.os.DirFd, name: str, deep: u64) needs { Disk } {
+    let child = dir.open_dir_at_nofollow(name) ?? { return }
+    let inside: (Vec<Found>, bool) = names_in(child) ?? ([], false)
+    for one in inside.0 {
+        if one.about.kind != .Dir { child.unlink_at(one.name, 0) ?? {} } else if deep < DEEPEST_TRASH { delete(child, one.name, deep + 1) }
+    }
+    std.os.DirFd.close_quiet(move child)
+    dir.unlink_at(name, std.os.AT_REMOVEDIR) ?? {}
+}
+
+/// Deletes what has been there for too long.
+priv fn sweep(trash: std.os.DirFd, now: u64) needs { Disk } {
+    for one in (names_in(trash) ?? { return }).0 {
+        if one.about.kind != .Dir { continue }
+        if place_of(one.name) is .Some(at) { if at.0 + KEPT_DAYS * DAY_MS < now { delete(trash, one.name, 0) } }
+    }
+}
+
+/// Takes the file out of the folder.
+pub fn Folder.remove(f: Folder, root: std.os.DirFd, path: str, room: Room, now: u64) needs { Disk } fails { No } {
+    f.checks(path)?
+    let from = parent(root, path)?
+    defer std.os.DirFd.close_quiet(move from)
+    let size = plain_in(from, path)?.len
+    let trash = open_trash(root)?
+    defer std.os.DirFd.close_quiet(move trash)
+    sweep(trash, now)
+    let used = Room { bytes: 0, files: 0 }
+    weigh(trash, 0, mut used)
+    if used.files >= room.files || used.bytes + size > room.bytes {
+        fail no("nothing was removed, for the trash is full. The owner of the folder can empty $HERE/$TRASH in it. What is there goes by itself after $KEPT_DAYS days")
+    }
+    let n: u64 = 0
+    while about(trash, "$now-$n", path)? is .Some(_) { n += 1 }
+    let place = child_or_made(trash, "$now-$n", path, 0o700)?
+    defer std.os.DirFd.close_quiet(move place)
+    let to = made_parent(place, path)?
+    defer std.os.DirFd.close_quiet(move to)
+    rename_new(from, name_of(path), to, name_of(path), path)?
+}
+
+/// Puts back the one that was removed last.
+pub fn Folder.restore(f: Folder, root: std.os.DirFd, path: str, now: u64) needs { Disk } fails { No } {
+    f.checks(path)?
+    let trash = open_trash(root)?
+    defer std.os.DirFd.close_quiet(move trash)
+    sweep(trash, now)
+    let places: Vec<(u64, u64)> = []
+    for one in names_in(trash)?.0 { if place_of(one.name) is .Some(at) { places.push(at) } }
+    std.sort.sort_by_key(mut places, { one => one })
+    for i in 0..places.len() {
+        let at = places[places.len() - 1 - i]
+        if puts_back(root, trash, "${at.0}-${at.1}", path)? { return }
+    }
+    fail no("$path is not in the trash")
+}
+
+/// Whether it was there.
+priv fn puts_back(root: std.os.DirFd, trash: std.os.DirFd, place: str, path: str) -> bool needs { Disk } fails { No } {
+    let up = up_of(path)
+    let from = folder_for(trash, if up.is_empty() { place.clone() } else { "$place/$up" }, path) ?? { return false }
+    defer std.os.DirFd.close_quiet(move from)
+    let .Some(it) = about(from, name_of(path), path) ?? .None else { return false }
+    if it.kind != .File { return false }
+    let to = made_parent(root, path)?
+    defer std.os.DirFd.close_quiet(move to)
+    rename_new(from, name_of(path), to, name_of(path), path)?
+    true
+}

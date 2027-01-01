@@ -1,0 +1,132 @@
+/// Runs an action of a plugin on this computer. It gets what it has to know in the environment, and nothing that
+/// would let it reach a server by accident.
+namespace plugin
+
+pub struct ActionAsk {
+    pub plugin: str,
+    pub action: str,
+    /// Nanoseconds, 0 for without end.
+    pub within: u64 = 0,
+    pub cwd: Option<str> = .None,
+    /// JSON for `PHUX_ACTION_CONTEXT`.
+    pub context: str,
+    /// What was typed behind the action, one word each.
+    pub args: Vec<str> = [],
+}
+
+/// What a person runs in their own terminal, and what it is told beside all that they have set there.
+pub struct Typed { pub program: str, pub argv: Vec<str>, pub said: Vec<str>, pub cwd: str, pub env: Vec<(str, str)> }
+
+/// What is run when somebody types the word of a plugin. Whoever calls this becomes that program, so its output, its
+/// exit code and the terminal are its own, and it may do what they may: no more, and as an agent no more than that agent.
+pub fn typed_action(move p: Configured, ask: ActionAsk, state: str) -> Typed needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { NoAction } {
+    let s = start_of([p], ask, state)?
+    let program = typed_path(s.command[0]) ?? { fail broken("${s.command[0]} is not here or can not be run") }
+    Typed { program, argv: s.command, said: s.said, cwd: s.cwd, env: s.env }
+}
+
+/// Writes down that it starts, without what was typed behind the action: that may be a secret.
+pub fn note_typed(t: Typed, ask: ActionAsk, state: str) needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock } {
+    let r = ask.record()
+    r.command = t.said.clone()
+    r.outcome = .Some("started")
+    note_run(state, r) ?? {}
+}
+
+/// And that it did not start after all.
+pub fn note_untyped(why: str, ask: ActionAsk, state: str) needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock } {
+    let r = ask.record()
+    r.error = .Some(why.clone())
+    note_run(state, r) ?? {}
+}
+
+priv fn ActionAsk.record(ask: ActionAsk) -> RunRecord needs { std.sys.Clock } {
+    RunRecord { at_unix_ms: (std.sys.Clock.wall().ns / 1000000).to_u64(), kind: "action", plugin_id: .Some(ask.plugin.clone()), name: ask.action.clone() }
+}
+
+pub struct ActionRan { pub command: Vec<str>, pub cwd: str, pub ran: Ran }
+
+/// Why it did not run. `is_elsewhere` says that another computer or client could do it.
+pub struct NoAction { pub why: str, pub is_elsewhere: bool = false }
+
+priv const MOST_CONTEXT: u64 = 16384
+priv const ROOM: Room = Room { out: 1048576, err: 65536 }
+priv const KEPT: [str; 9] = ["PATH", "HOME", "LANG", "LC_ALL", "TMPDIR", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "PHUX_BIN"]
+
+/// Runs it, and writes down in `state` how it went.
+pub fn run_action(all: Vec<Configured>, ask: ActionAsk, state: str) -> ActionRan needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock } fails { NoAction } {
+    let done = try act(all, ask, state)
+    let r = ask.record()
+    match done {
+        .Err(no) => { r.error = .Some(no.why.clone()) },
+        .Ok(a) => {
+            r.command = a.command.clone()
+            r.outcome = .Some(if a.ran.how is .TooSlow { "timed_out" } else { "completed" })
+            if a.ran.how is .Ended(.Some(code)) { r.exit_code = .Some(code.to_i32()) }
+            r.duration_ms = a.ran.ms
+            r.stdout = end_of(a.ran.out)
+            r.stderr = end_of(a.ran.err)
+        },
+    }
+    note_run(state, r) ?? {}
+    match done { .Ok(a) => a, .Err(no) => fail no }
+}
+
+priv struct Start { said: Vec<str>, command: Vec<str>, cwd: str, env: Vec<(str, str)> }
+
+/// What an action runs, when it may run here.
+priv fn start_of(all: Vec<Configured>, ask: ActionAsk, state: str) -> Start needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { NoAction } {
+    let (m, a) = offered(all, ask)?
+    if !(a.protocol is .Legacy) { fail NoAction { why: "stdio-v1 requires an invoking client adapter; client-only effects are unsupported headlessly", is_elsewhere: true } }
+    if ask.context.len() > MOST_CONTEXT { fail NoAction { why: "plugin action context exceeds ${MOST_CONTEXT} bytes" } }
+    let own = state_of(state, m.id)
+    if place.guard.forbidden(own) is .Some(no) { fail broken(no) }
+    let _ = private_folder(own) catch { e => { fail broken(e.message) } }
+    let cwd = if ask.cwd is .Some(dir) { if dir.starts_with("/") { dir.clone() } else { std.path.join(m.root, dir) } } else { m.root.clone() }
+    let command = below(m.root, a.command)
+    command.append_cloned(ask.args)
+    Start { said: a.command.clone(), command, cwd, env: [
+        ("PHUX_PLUGIN_ID", m.id.clone()), ("PHUX_PLUGIN_ACTION_ID", a.id.clone()), ("PHUX_PLUGIN_ROOT", m.root.clone()), ("PHUX_PLUGIN_STATE", own), ("PHUX_ACTION_CONTEXT", ask.context.clone()),
+    ] }
+}
+
+priv fn act(all: Vec<Configured>, ask: ActionAsk, state: str) -> ActionRan needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock } fails { NoAction } {
+    let s = start_of(all, ask, state)?
+    let env: Vec<str> = []
+    for key in KEPT { if std.sys.Env.var(key) is .Some(value) { env.push("${key}=${value}") } }
+    // A script that calls phux without saying where must not reach whatever server is the usual one.
+    env.push("PHUX_SOCKET=/dev/null/phux-action.sock")
+    for (key, value) in s.env { env.push("${key}=${value}") }
+    let cmd = std.sys.argv_command(s.command)
+    cmd.env = .Some(env)
+    cmd.cwd = s.cwd.clone()
+    let ran = run_to_end(cmd, ask.within, ROOM) catch { e => { fail broken(config.io_reason(e)) } }
+    if ran.how is .TooMuch { errors } { fail broken(if errors { "legacy stderr exceeds ${ROOM.err} byte limit" } else { "legacy stdout exceeds ${ROOM.out} byte limit" }) }
+    ActionRan { command: s.said, cwd: s.cwd, ran }
+}
+
+priv fn broken(why: str) -> NoAction { NoAction { why: "plugin action process failed: ${why}" } }
+
+/// A program in the plugin is named from its folder. One without a folder is looked for as always.
+pub fn below(root: str, command: Vec<str>) -> Vec<str> {
+    let out = [w.clone() for w in command]
+    if !out.is_empty() && !out[0].starts_with("/") && out[0].contains("/") { out[0] = std.path.join(root, out[0]) }
+    out
+}
+
+priv fn offered(all: Vec<Configured>, ask: ActionAsk) -> (Manifest, Action) fails { NoAction } {
+    let (found, on): (Option<Manifest>, u64) = (.None, 0)
+    for p in all {
+        let .Ok(m) = p.manifest else { continue }
+        if m.id != ask.plugin { continue }
+        if p.enabled { on += 1 }
+        if p.enabled || found is .None { found = .Some(m.clone()) }
+    }
+    let m = found ?? { fail NoAction { why: "plugin ${std.json.encode(ask.plugin)} is not configured" } }
+    if on > 1 { fail NoAction { why: "plugin ${std.json.encode(ask.plugin)} has conflicting enabled manifest identities" } }
+    if on == 0 { fail NoAction { why: "plugin ${std.json.encode(ask.plugin)} is disabled" } }
+    let elsewhere = NoAction { why: "plugin action is unavailable on this platform", is_elsewhere: true }
+    if !allowed_here(m.platforms) { fail elsewhere }
+    for a in m.actions { if a.id == ask.action { if !allowed_here(a.platforms) { fail elsewhere }; return (m.clone(), a.clone()) } }
+    fail NoAction { why: "plugin ${std.json.encode(ask.plugin)} has no action ${std.json.encode(ask.action)}" }
+}

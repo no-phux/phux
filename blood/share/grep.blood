@@ -1,0 +1,113 @@
+/// Looking for text in all files of a share.
+namespace share
+
+priv const MOST_HITS: u64 = 10_000
+priv const MOST_TEXT: u64 = 1024 * 1024
+priv const MOST_CONTEXT: u32 = 32
+priv const LONGEST_PATTERN: u64 = 4096
+pub const DEEPEST: u64 = 64
+
+/// A hit that waits for the lines after it.
+pub struct Open { pub hit: Hit, pub wants: u64 }
+
+priv enum Pattern { Text(Vec<u8>), Regex(regex.Matcher) }
+
+priv struct Search { pub pattern: Pattern, pub context: u64, pub text: u64 = 0, pub found: Hits = Hits {} }
+
+pub fn Folder.grep(f: Folder, root: std.os.DirFd, ask: Grep) -> Hits needs { Disk } fails { No } {
+    if ask.pattern.is_empty() || ask.pattern.len() > LONGEST_PATTERN { fail no("a pattern has 1 to $LONGEST_PATTERN bytes") }
+    let pattern: Pattern = if ask.fixed { .Text(std.bytes.of_str(ask.pattern)) } else {
+        .Regex(regex.Matcher.compile(ask.pattern, regex.CompileOptions { budget: .Runtime }) catch { why => fail no(why.why) })
+    }
+    let s = Search { pattern, context: std.num.min(ask.context, MOST_CONTEXT).to_u64() }
+    let path = if f.only.is_empty() { ask.path.clone() } else { f.only.clone() }
+    if path.is_empty() { s.folder(f, root, "", 0); return s.found }
+    f.checks(path)?
+    let dir = parent(root, path)?
+    defer std.os.DirFd.close_quiet(move dir)
+    let .Some(it) = about(dir, name_of(path), path)? else { fail no("$path does not exist") }
+    if it.kind == .File { s.file(dir, name_of(path), path); return s.found }
+    let inside = f.folder(root, path)?
+    defer std.os.DirFd.close_quiet(move inside)
+    s.folder(f, inside, path, 0)
+    s.found
+}
+
+pub fn join(at: str, name: str) -> str { if at.is_empty() { name.clone() } else { "$at/$name" } }
+
+priv fn Search.is_full(s: Search) -> bool { s.found.hits.len() >= MOST_HITS || s.text >= MOST_TEXT }
+
+pub fn Search.folder(mut s: Search, f: Folder, dir: std.os.DirFd, at: str, deep: u64) needs { Disk } {
+    if deep > DEEPEST { s.found.more = true; return }
+    let (names, more) = names_in(dir) ?? { return }
+    if more { s.found.more = true }
+    std.sort.sort_by_key(mut names, { one => one.name.clone() })
+    for one in names {
+        if s.is_full() { s.found.more = true; return }
+        if one.about.kind == .Symlink || f.leaves_out(one.name) { continue }
+        let path = join(at, one.name)
+        if one.about.kind != .Dir { s.file(dir, one.name, path); continue }
+        let child = dir.open_dir_at_nofollow(one.name) ?? { continue }
+        s.folder(f, child, path, deep + 1)
+        std.os.DirFd.close_quiet(move child)
+    }
+}
+
+/// What is no text, is too large, or has another name is left out, as it is from reading.
+pub fn Search.file(mut s: Search, dir: std.os.DirFd, name: str, path: str) needs { Disk } {
+    let fd = file_in(dir, name, path) ?? { return }
+    defer std.os.close_quiet(move fd)
+    let it = std.sys.Fs.stat_fd(fd) ?? { return }
+    if it.kind != .File || it.nlink != 1 || it.len > MOST_BYTES { return }
+    s.lines(all_of(fd, path, MOST_BYTES) ?? { return }, path)
+}
+
+pub fn Search.fits(s: Search, line: [u8]) -> bool {
+    match s.pattern {
+        .Text(text) => std.bytes.find(line, 0, line.len(), text) < line.len(),
+        .Regex(m) => m.is_match_bytes_at(line, 0),
+    }
+}
+
+pub fn Search.lines(mut s: Search, all: [u8], path: str) {
+    let (open, before): (Vec<Open>, Vec<str>) = ([], [])
+    let (at, number, feed) = (0u64, 0u64, std.bytes.of_str("\n"))
+    while at < all.len() {
+        let end = std.bytes.find(all, at, all.len(), feed)
+        let last = if end > at && end < all.len() && all[end - 1] == '\r' { end - 1 } else { end }
+        // Whatever follows is no text.
+        let line = std.text.from_utf8(all[at..last].to_vec()) ?? { break }
+        if line.contains("\0") { break }
+        at = end + 1
+        number += 1
+        s.follows(mut open, line)
+        if s.is_full() { s.found.more = true; return }
+        if s.fits(std.bytes.of_str(line)) {
+            let text = ""
+            for one in before { text.push("$one\n") }
+            open.push(Open { hit: Hit { path: path.clone(), line: number, text: "$text$line" }, wants: s.context })
+            if s.context == 0 { s.keeps(mut open) }
+        }
+        if s.context == 0 { continue }
+        before.push(line)
+        if before.len() > s.context { before = before[1..].to_vec() }
+    }
+    for one in open { s.keep(one.hit) }
+}
+
+/// The line stands after each hit that waits for one.
+priv fn Search.follows(mut s: Search, mut open: Vec<Open>, line: str) {
+    for i in 0..open.len() { open[i].hit.text.push("\n$line"); open[i].wants -= 1 }
+    s.keeps(mut open)
+}
+
+priv fn Search.keeps(mut s: Search, mut open: Vec<Open>) {
+    for one in open { if one.wants == 0 { s.keep(one.hit) } }
+    open.retain { one => one.wants > 0 }
+}
+
+priv fn Search.keep(mut s: Search, hit: Hit) {
+    if s.is_full() { s.found.more = true; return }
+    s.text += hit.path.len() + hit.text.len()
+    s.found.hits.push(hit.clone())
+}

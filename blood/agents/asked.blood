@@ -1,0 +1,172 @@
+/// The methods with which others ask somebody in front of a block, post a note there, and say what its agent does.
+namespace agents
+
+pub const ASK: str = "ask"
+pub const ANSWER: str = "answer"
+pub const UNASK: str = "unask"
+pub const NOTIFY: str = "notify"
+pub const REPORT: str = "report"
+pub const CONVERSATION: str = "conversation"
+priv const ASK_ARGS: str = "terminal.ask/1"
+priv const ANSWER_ARGS: str = "terminal.answer/1"
+priv const NOTE: str = "terminal.notify/1"
+/// So many calls are remembered, so that the same one twice is done once.
+priv const MOST_CALLS: u64 = 256
+priv const LONGEST_LINK: u64 = 8192
+
+@derive(std.Json)
+priv struct Asked { id: str, question: str, suggestions: Vec<str> = [], for_program: bool = false, link: Option<str> = .None }
+@derive(Eq, std.Json)
+pub struct AskRef { id: str, @std.Json(omit_empty) revision: Option<u64> = .None }
+@derive(std.Json)
+priv struct AskState { state: str, @std.Json(omit_empty) answer: Option<str> = .None }
+@derive(std.Json)
+pub struct Note { pub title: str = "", @std.Json(omit_empty) pub body: Option<str> = .None, @std.Json(omit_empty) pub level: Option<str> = .None }
+@derive(std.Json)
+priv struct Reported { activity: str = "", session: Option<bool> = .None }
+/// A conversation, as the agent itself names it.
+@derive(Eq, std.Json)
+pub struct Conversation { pub provider: str, pub native_id: str, @std.Json(omit_empty) pub closed: Option<bool> = .None }
+
+/// What became of one call, and the question that it asked.
+pub struct Done { operation: wire.OperationId, result: Result<Option<AskRef>, str> }
+
+/// A call of a method, as somebody made it.
+pub struct Call {
+    pub method: str,
+    pub args: wire.Opaque,
+    pub operation: Option<wire.OperationId> = .None,
+    /// The server itself says it, and no client.
+    pub by_server: bool = false,
+}
+
+/// Whether this method is for who asks, and works without a program as well.
+pub fn is_of_asking(method: str) -> bool { method == ASK || method == ANSWER || method == UNASK || method == NOTIFY }
+
+priv fn has_format(c: Call, format: str) fails { Bad } { if c.args.format != format { fail bad("its arguments are $format") } }
+priv fn unread() -> Bad { bad("its arguments can't be read") }
+
+priv fn opaque(format: str, text: str) -> wire.Opaque { wire.Opaque { format: format.clone(), bytes: std.bytes.of_str(text) } }
+pub fn sent() -> wire.Opaque { opaque("terminal.sent/1", "") }
+
+priv fn as_said(asked: Option<AskRef>) -> wire.Opaque { if asked is .Some(at) { opaque(ANSWER_ARGS, std.json.encode(at)) } else { sent() } }
+
+/// Whether who has the terminal has to be read first: the call is about a dialog of it.
+pub fn Call.wants_front(c: Call) -> bool {
+    if c.method != ASK { return false }
+    (std.json.decode_bytes<Asked>(c.args.bytes) ?? { return false }).for_program
+}
+
+/// `ask`, `answer`, `unask` and `notify`. The same operation again answers what the first one did.
+pub fn Seat.call(mut s: Seat, c: Call, front: Option<Front>, now: Now) -> wire.Opaque fails { Bad } {
+    if c.method == ANSWER {
+        // It is never kept as a call is, since it may be a secret.
+        has_format(c, ANSWER_ARGS)?
+        let of = std.json.decode_bytes<AskRef>(c.args.bytes) ?? { fail unread() }
+        let became = s.question.became(of.id, of.revision, now.at) ?? { fail bad("no such question is known here") }
+        return opaque(ANSWER_ARGS, std.json.encode(match became {
+            .Open => AskState { state: "open" },
+            .Answered(answer) => AskState { state: "answered", answer: .Some(answer) },
+            .Withdrawn => AskState { state: "withdrawn" },
+        }))
+    }
+    let operation = c.operation ?? { fail bad("it does more than read") }
+    if (s.done.find { d => d.operation == operation }) is .Some(done) {
+        match done.result { .Ok(at) => return as_said(at), .Err(why) => fail Bad { why } }
+    }
+    let result: Result<Option<AskRef>, str> = match try s.does_call(c, front, now) { .Ok(at) => .Ok(at), .Err(no) => .Err(no.why) }
+    if s.done.len() == MOST_CALLS { let _ = s.done.remove(0) ?? { fail unread() } }
+    s.done.push(Done { operation, result: result.clone() })
+    match result { .Ok(at) => as_said(at), .Err(why) => fail Bad { why } }
+}
+
+priv fn Seat.does_call(mut s: Seat, c: Call, front: Option<Front>, now: Now) -> Option<AskRef> fails { Bad } {
+    match c.method {
+        "ask" => return .Some(s.asks(c, front, now)?),
+        "unask" => {
+            has_format(c, ANSWER_ARGS)?
+            let of = std.json.decode_bytes<AskRef>(c.args.bytes) ?? { fail unread() }
+            s.over(s.question.take_back(of.id, of.revision, now.at))
+        },
+        "notify" => {
+            has_format(c, NOTE)?
+            let note = plain_note(std.json.decode_bytes<Note>(c.args.bytes) ?? { fail unread() }) ?? { fail bad("the note needs a title") }
+            s.tells.push(.Note(std.json.encode(note)))
+        },
+        _ => fail Bad { why: "no method ${c.method}" },
+    }
+    .None
+}
+
+priv fn Seat.asks(mut s: Seat, c: Call, front: Option<Front>, now: Now) -> AskRef fails { Bad } {
+    has_format(c, ASK_ARGS)?
+    let asked = std.json.decode_bytes<Asked>(c.args.bytes) ?? { fail unread() }
+    if asked.for_program && front is .None && !s.has_session { fail bad("no agent that phux knows has this terminal, so nobody shows a dialog there") }
+    let link: Option<wire.WebLink> = .None
+    if asked.link is .Some(raw) {
+        link = .Some(link_of(raw)?)
+        if asked.for_program || !asked.suggestions.is_empty() { fail bad("a question about a link is answered with yes or no, and not by an agent") }
+    }
+    let by: By = if asked.for_program { .Dialog { front, waits: s.waits() } } else { .Command }
+    let t = s.question.ask(asked.id, Asks { question: asked.question, suggestions: asked.suggestions, link }, by, now.at)?
+    s.turn(t)
+    AskRef { id: asked.id, revision: .Some(t.revision) }
+}
+
+/// What a person may be asked to open, as it reads when it is opened: no host that only looks like another, and no
+/// user name in front of it.
+pub fn link_of(raw: str) -> wire.WebLink fails { Bad } {
+    if raw.len() > LONGEST_LINK { fail bad("the link is longer than 8 KiB") }
+    for c in std.text.chars(raw) { if is_control(c) { fail bad("the link holds a control character") } }
+    let url = std.url.parse(raw) ?? { fail bad("not an absolute link") }
+    if url.scheme != "http" && url.scheme != "https" { fail bad("only http and https links can be opened") }
+    if !url.username().is_empty() || !url.password().is_empty() { fail bad("the link holds a user name or password") }
+    let text = url.href()
+    for b in std.bytes.of_str(text) { if b <= ' ' || b >= 127 { fail bad("the link has no readable host") } }
+    if url.host.is_empty() { fail bad("the link has no readable host") }
+    wire.WebLink.new(text) ?? { fail bad("the link is over 2048 bytes") }
+}
+
+priv fn plain(text: str, most: u64) -> str {
+    let (out, count) = ("", 0u64)
+    for c in std.text.chars(text) {
+        if count == most { break }
+        std.text.push_char(mut out, if is_control(c) { std.text.Char(0x20) } else { c })
+        count += 1
+    }
+    out.trim().clone()
+}
+
+/// The note as it is shown. None if it says nothing.
+pub fn plain_note(n: Note) -> Option<Note> {
+    let (title, body) = (plain(n.title, 120), plain(n.body ?? "", 480))
+    if title.is_empty() { title = plain(body, 120); body = "" }
+    if title.is_empty() { return .None }
+    .Some(Note { title, body: if body.is_empty() { .None } else { .Some(body) }, level: n.level.clone() })
+}
+
+/// `report`: what a hook says that the agent does, or the server of its session.
+pub fn Seat.reports(mut s: Seat, book: Book, c: Call, now: Now) fails { Bad } {
+    has_format(c, "terminal.report/1")?
+    if book.is_empty() { fail bad("nothing looks for an agent there") }
+    let r = std.json.decode_bytes<Reported>(c.args.bytes) ?? { fail unread() }
+    if r.session is .Some(_) && !c.by_server { fail bad("only the server says that it has a session") }
+    let does: Option<Does> = match r.activity { "working" => .Some(.Working), "needs_you" => .Some(.Blocked), "done" => .Some(.Done), _ => .None }
+    if does is .None && r.session is .None { fail bad("a hook says working, needs_you or done") }
+    if s.prompted == .Yes { s.prompted = .Answered }
+    if (does is .Some(_) && does != Option.Some(.Blocked)) || r.session == Option.Some(false) { s.over(s.question.went_on()) }
+    // Which of its own words count depends on that, also where no agent is known.
+    if r.session is .Some(is_open) { if s.has_session != is_open { s.has_session = is_open; s.tells.push(.Status) } }
+    let news = if r.session is .Some(is_open) { s.finder.session(is_open, does, now.ns) } else { s.finder.hook(does ?? .Done, now.ns) }
+    s.hears(book, news)
+}
+
+/// Which conversation the agent has, so that its next run goes on with it.
+pub fn conversation_of(c: Call) -> Conversation fails { Bad } {
+    has_format(c, "terminal.conversation/1")?
+    let said = std.json.decode_bytes<Conversation>(c.args.bytes) ?? { fail unread() }
+    for name in [said.provider.clone(), said.native_id.clone()] {
+        if name.is_empty() || name.len() > LONGEST_LINE || only(name, is_plain) != name { fail bad("both names have 1 to $LONGEST_LINE bytes, on one line") }
+    }
+    said
+}

@@ -1,0 +1,143 @@
+/// The folder: which paths there are in it, and reading and writing one.
+namespace share
+
+pub struct Folder {
+    /// The one file that is shared, or empty.
+    pub only: str = "",
+    /// The keys of the names that are not.
+    pub leave_out: Vec<str> = [],
+}
+
+/// Opens what `options` name. It is held from then on: another folder at the same path is not this one.
+pub fn open_folder(options: Options, home: str) -> (Folder, std.os.DirFd) needs { Disk } fails { No } {
+    if !options.folder.starts_with("/") { fail no("this folder can't be shared: it is not an absolute path") }
+    let path = std.sys.Fs.resolve(options.folder) ?? { fail no("the folder is not there") }
+    let why = root_fault(path, if home.is_empty() { "" } else { std.sys.Fs.resolve(home) ?? home.clone() })
+    if !why.is_empty() { fail no("this folder can't be shared: it $why") }
+    let names = options.leave_out.clone() ?? LEFT_OUT.to_vec()
+    for name in names { let fault = left_out_fault(name); if !fault.is_empty() { fail no(fault) } }
+    let folder = Folder { leave_out: [key_of(std.text.trim(name)) for name in names] }
+    if options.only is .Some(only) {
+        folder.checks(only)?
+        if only.contains("/") { fail no("the one file is in the folder itself") }
+        folder.only = only.clone()
+    }
+    (folder, opened(path)?)
+}
+
+/// From the root of all files, so that a name that became a link meanwhile is not followed.
+pub fn opened(path: str) -> std.os.DirFd needs { Disk } fails { No } {
+    let root = std.os.DirFd.open_dir("/") catch { _ => fail no("it can't be opened") }
+    defer std.os.DirFd.close_quiet(move root)
+    folder_for(root, path[1..], path) catch { _ => fail no("it can't be opened") }
+}
+
+/// Whether a name in any folder of it is not shared. Nobody is told of one.
+pub fn Folder.leaves_out(f: Folder, name: str) -> bool { !fault_of(name).is_empty() || f.leave_out.contains(key_of(name)) }
+
+/// Fails unless `path` is one of the share.
+pub fn Folder.checks(f: Folder, path: str) fails { No } {
+    let fault = fault_of(path)
+    if !fault.is_empty() { fail no("${std.json.encode(path)} $fault") }
+    if !f.only.is_empty() && f.only != path { fail no("$path is not shared") }
+    for name in path.split("/") { if f.leave_out.contains(key_of(name)) { fail no("$path is not shared") } }
+}
+
+/// A folder of it. Empty is the share itself.
+pub fn Folder.folder(f: Folder, root: std.os.DirFd, path: str) -> std.os.DirFd needs { Disk } fails { No } {
+    if !path.is_empty() { f.checks(path)? }
+    folder_for(root, path, path)?
+}
+
+pub fn Folder.list(f: Folder, root: std.os.DirFd, path: str) -> str needs { Disk } fails { No } {
+    let dir = f.folder(root, path)?
+    defer std.os.DirFd.close_quiet(move dir)
+    let entries: Vec<Entry> = []
+    for one in names_in(dir)?.0 {
+        if f.leaves_out(one.name) || !f.only.is_empty() && f.only != one.name { continue }
+        let kind = match one.about.kind { .Symlink => "link", .Dir => "folder", _ => "file" }
+        let size = if kind == "file" { one.about.len } else { 0 }
+        entries.push(Entry { name: one.name.clone(), kind, size })
+    }
+    std.sort.sort_by_key(mut entries, { one => one.name.clone() })
+    let more = entries.len() > MOST_NAMES
+    entries.truncate(MOST_NAMES)
+    std.json.encode(Listing { entries, more })
+}
+
+priv fn too_large(path: str) -> No { no("$path is over ${MOST_BYTES / 1024 / 1024} MiB; `phux download` and `phux upload` take larger files") }
+
+pub fn Folder.read(f: Folder, root: std.os.DirFd, path: str) -> Vec<u8> needs { Disk } fails { No } {
+    f.checks(path)?
+    let dir = parent(root, path)?
+    defer std.os.DirFd.close_quiet(move dir)
+    let fd = file_in(dir, name_of(path), path)?
+    defer std.os.close_quiet(move fd)
+    let it = std.sys.Fs.stat_fd(fd) catch { why => fail no("$path: ${why}") }
+    check_plain(it, path)?
+    if it.len > MOST_BYTES { fail too_large(path) }
+    // It may grow while it is read.
+    let bytes = all_of(fd, path, MOST_BYTES)?
+    if bytes.len() > MOST_BYTES { fail too_large(path) }
+    bytes
+}
+
+/// The file as it is. None: there is none.
+pub fn Folder.now(f: Folder, root: std.os.DirFd, path: str) -> Option<Version> needs { Disk } fails { No } {
+    let bytes = f.read(root, path) catch { why => { if why.fault == .Missing { return .None }; fail why } }
+    .Some(version_of(bytes))
+}
+
+/// The answer to a change whose base is not what there is.
+pub fn Folder.differs(f: Folder, root: std.os.DirFd, path: str, base: Base) -> Option<Done> needs { Disk } fails { No } {
+    if base is .Any { return .None }
+    let now = f.now(root, path)?
+    let fits = match base { .Is(version) => if now is .Some(it) { it.version == version } else { false }, _ => now is .None }
+    if fits { .None } else { .Some(.Changed(now)) }
+}
+
+pub fn Folder.write(f: Folder, root: std.os.DirFd, path: str, base: Base, bytes: [u8]) -> Done needs { Disk } fails { No } {
+    f.checks(path)?
+    if bytes.len() > MOST_BYTES { fail too_large(path) }
+    if f.differs(root, path, base)? is .Some(other) { return other }
+    write_file(root, path, bytes, base is .Absent) catch { why => {
+        // Somebody made it since.
+        if why.fault == .Taken { return .Changed(f.now(root, path)?) }
+        fail why
+    } }
+    .Done(.Some(version_of(bytes)))
+}
+
+pub fn Folder.edit(f: Folder, root: std.os.DirFd, path: str, old: str, new: str, base: Base) -> Done needs { Disk } fails { No } {
+    f.checks(path)?
+    if old.is_empty() { fail no("the text to replace is empty") }
+    let bytes = f.read(root, path)?
+    let was = version_of(bytes)
+    if !(base is .Any) && base != Base.Is(was.version.clone()) { return .Changed(.Some(was)) }
+    let text = std.text.from_utf8(bytes) ?? { fail no("$path is not text") }
+    let at = text.find(old) ?? { fail no("the text is not in $path") }
+    if text[at + old.len()..].contains(old) { fail no("the text is in $path more than once") }
+    // Another program may have written it since it was read.
+    f.write(root, path, .Is(was.version), std.bytes.of_str("${text[..at]}$new${text[at + old.len()..]}"))?
+}
+
+pub fn Folder.rename(f: Folder, root: std.os.DirFd, from: str, to: str, base: Base) -> Done needs { Disk } fails { No } {
+    f.checks(from)?
+    f.checks(to)?
+    if f.differs(root, from, base)? is .Some(other) { return other }
+    let from_dir = parent(root, from)?
+    defer std.os.DirFd.close_quiet(move from_dir)
+    let _ = plain_in(from_dir, from)?
+    let to_dir = made_parent(root, to)?
+    defer std.os.DirFd.close_quiet(move to_dir)
+    rename_new(from_dir, name_of(from), to_dir, name_of(to), to)?
+    // One that is too large to be read can be moved.
+    .Done(f.now(root, to) ?? .None)
+}
+
+/// A file that may be moved, in the folder it is in.
+pub fn plain_in(dir: std.os.DirFd, path: str) -> std.sys.Stat needs { Disk } fails { No } {
+    let it = about(dir, name_of(path), path)? ?? { fail No { why: "$path does not exist", fault: .Missing } }
+    check_plain(it, path)?
+    it
+}
