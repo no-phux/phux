@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use serde_json::{Value, json};
 
-use super::{Capabilities, Grant};
+use super::{CREATOR, Capabilities, Grant, makes};
 use crate::host::{ApiError, Args, Host, Level, Origin, Scope};
 use crate::runtime::{Kind, Options, Runtime};
 
@@ -396,4 +396,41 @@ fn capabilities_parse_from_a_manifest() {
         "unknown names are refused"
     );
     assert!(parse(json!({"exec": "git"})).is_err());
+}
+
+#[test]
+fn what_only_a_creator_knows_needs_every_capability() {
+    let code = r#"
+local _, e1 = rex.call("block.call", { block_id = "block:1", method = "go" })
+local _, e2 = rex.call("session.new_block", { flavor = "acme.page/page", options = { at = "x" } })
+local _, e3 = rex.call("session.new_split", { layout = { block = { flavor = "acme.page/page" } } })
+rex.call("session.new_block", { flavor = "com.superlogical.terminal.shell" })
+return { e1, e2, e3 }
+"#;
+    let but_network = Capabilities {
+        network: false,
+        ..Capabilities::ALL
+    };
+    let (value, host) = script(but_network, code);
+    let Value::Array(denied) = value else {
+        panic!("{value}")
+    };
+    assert_eq!(denied.len(), 3);
+    for denied in &denied {
+        assert_denied(denied, "exec");
+    }
+    assert_eq!(*host.calls.borrow(), ["session.new_block"]);
+
+    let (_, host) = script(Capabilities::ALL, code);
+    assert_eq!(host.calls.borrow().len(), 4);
+}
+
+#[test]
+fn a_flavor_of_another_creator_is_no_terminal() {
+    for one in ["", ".shell", "/shell"] {
+        assert!(makes(&format!("{CREATOR}{one}")), "{one}");
+    }
+    for other in ["box/shell", ".app/x", "box"] {
+        assert!(!makes(&format!("{CREATOR}{other}")), "{other}");
+    }
 }

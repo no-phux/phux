@@ -1,0 +1,9 @@
+namespace bphux.net
+
+test "folded groups are read from the record the Rust client writes" {
+    assert folded_of("{\"version\":1,\"collapsed\":[\"github.com/a/b\",\"label:api\"]}") == ["github.com/a/b", "label:api"]
+    assert folded_of("{\"version\":2,\"collapsed\":[\"x\"]}").is_empty() && folded_of("{\"collapsed\":[\"x\"]}").is_empty()
+    assert folded_of("not json").is_empty() && folded_of("").is_empty() && folded_of("{\"version\":1}").is_empty()
+    let odd: Vec<str> = ["a\"b", "ü"]
+    assert folded_of(folded_text(odd)) == odd
+}

@@ -1,0 +1,169 @@
+/// The line at the end of a tile that converses and takes no keys, such as a chat: Enter tells it what was typed there.
+namespace bphux.state
+
+/// What was told to a block and has no answer yet. It is sent again on a new connection, and counts once.
+pub struct Telling {
+    pub text: str,
+    priv operation: bphux.server.Key,
+    /// 0 while it is not sent.
+    priv request: u32 = 0,
+}
+
+/// Whether the person here types on such a line there.
+pub fn Core.has_line(c: Core, id: PaneId) -> bool { !c.only_looks() && (if c.client.pane(id) is .Some(p) { p.has_line() } else { false }) }
+
+priv fn Pane.has_line(p: Pane) -> bool { p.is_content && p.converses && !p.takes && p.stopped.is_empty() }
+
+/// Does what a key, a paste or the pointer does on that line. False when it is nothing for it.
+pub fn Core.types_line(mut c: Core, i: u64, a: Action) -> bool {
+    if !c.has_line(c.client.panes[i].id) { return false }
+    let k = c.content_at(c.client.panes[i].id) ?? { return false }
+    let used = match a {
+        .Paste { text } => { c.contents[k].draft.does(.Insert { text: std.text.from_utf8_lossy(text) }); true },
+        .SendKey { key } => {
+            if key.press is .Release { return true }
+            if key.code == bphux.KEY_ENTER && bphux.input.is_bare(key) {
+                // With nothing to say it follows what keys chose above.
+                if c.contents[k].draft.line.text.is_empty() && c.client.panes[i].chosen > 0 { return false }
+                c.tells(k)
+                true
+            } else if key.code == bphux.KEY_ENTER && key.mods == bphux.input.SHIFT { c.edits(k, .Insert { text: "\n" }) } else { c.edits(k, bphux.input.edit_of(key) ?? { return false }) }
+        },
+        .EditLine { edit, .. } => return c.edits(k, edit),
+        .PointLine { row, col, clicks, .. } => { c.points_line(i, k, (row, col), clicks); return true },
+        _ => false,
+    }
+    if used { c.scroll_pane(i, .Bottom) }
+    used
+}
+
+/// False when there is nothing to do it to. An empty line leaves the keys that also move a page to the page.
+priv fn Core.edits(mut c: Core, k: u64, e: bphux.input.Edit) -> bool {
+    let line: view bphux.input.Line = c.contents[k].draft.line
+    if line.text.is_empty() && e is .Move { unit: .Line, extend: false, .. } { return false }
+    if e is .Copy | .Cut {
+        let text = line.selected()
+        if text.is_empty() { return false }
+        if c.kind is .App { c.content_copy = .Some(text) } else { c.act(.CopyText { text }) }
+    }
+    c.contents[k].draft.does(e)
+    true
+}
+
+priv fn Core.points_line(mut c: Core, i: u64, k: u64, at: (u64, u64), clicks: u64) {
+    let line: view bphux.input.Line = c.contents[k].draft.line
+    let (cols, rows) = (c.client.panes[i].cols, c.client.panes[i].rows)
+    let all = laid(line.text, cols)
+    let first = rows.saturating_sub(all[all.len() - 1].row + 1)
+    let row = at.0.saturating_sub(first)
+    let to = line.text.len()
+    // The nearer edge of the letter there, or the end of its row.
+    for x in all { if x.row == row && (at.1 < x.col + (x.wide + 1) / 2 || x.byte < to && line.text.byte(x.byte) == '\n') || x.row > row { to = x.byte; break } }
+    let does = line.pointed(to, clicks)
+    c.contents[k].draft.does(does)
+}
+
+priv fn Core.tells(mut c: Core, k: u64) {
+    let text = std.mem.replace(mut c.contents[k].draft, bphux.input.Draft.new()).line.text.trim().clone()
+    if text.is_empty() { return }
+    let operation = bphux.server.operation(c.seed, c.number())
+    c.contents[k].tells.push(Telling { text, operation })
+}
+
+/// Sends what waits, where the block is shown.
+pub fn Core.settle_telling(mut c: Core) {
+    for k in 0..c.contents.len() {
+        if !c.contents[k].tells.any({ t => t.request == 0 }) { continue }
+        let block = c.block_of(c.contents[k].id) ?? { continue }
+        if !(if c.link_of(block) is .Some(l) { l.knows(block) } else { false }) { continue }
+        let tells = std.mem.take(mut c.contents[k].tells)
+        c.on_link(block) { mut l, mut out => for t in mut tells { if t.request == 0 { t.request = l.tell_block(mut out, t.operation, block, t.text) } } }
+        c.contents[k].tells = move tells
+    }
+}
+
+/// The connection that it was sent on is gone.
+pub fn Content.tells_again(mut m: Content) { for t in mut m.tells { t.request = 0 } }
+
+/// Takes the answer to one of them, from the computer `far` or from the server here. What was refused is on the line again.
+pub fn Core.told(mut c: Core, far: Option<u64>, kind: u8, body: [u8]) -> bool {
+    if kind != bphux.ERROR && kind != bphux.server.BLOCK_RESULT { return false }
+    let request = bphux.uint(body, 1).to_u32()
+    for k in 0..c.contents.len() {
+        let i = c.contents[k].tells.find_index({ t => t.request == request && request != 0 }) ?? { continue }
+        let of: Option<u64> = if c.block_of(c.contents[k].id) is .Some(b) { c.far_of(b) } else { .None }
+        if of != far { continue }
+        let t = c.contents[k].tells.remove(i) ?? { return true }
+        if kind == bphux.ERROR {
+            let more = !c.contents[k].draft.line.text.is_empty()
+            c.contents[k].draft.does(.Select { from: 0, to: 0 })
+            c.contents[k].draft.does(.Insert { text: if more { "${t.text} " } else { t.text.clone() } })
+            c.contents[k].draft.does(.Move { unit: .Line, right: true, extend: false })
+            c.say(.Warning, "That was not said: ${one_line(text_of(body, 3))}")
+        }
+        return true
+    }
+    false
+}
+
+/// How many rows its line has. Writes under a text what was told and has no answer, and the line with its cursor. They end on the last row of the
+/// pane, however little there is above.
+pub fn Content.put_line(m: Content, mut s: bphux.paper.Sheet, cols: u64, rows: u64) -> u64 {
+    let line = line_rows(m.draft.line, cols)
+    let tells = [line_rows(bphux.input.Line.of(t.text, 0), cols).rows.clone() for t in m.tells]
+    let high = line.rows.len() + 1
+    for t in tells { high += t.len() }
+    s.lower(rows.saturating_sub(high))
+    let out = std.mem.take(mut s.sent)
+    out.push_str("\r\n")
+    for t in tells { out.push_str("\r\n\x1b[2m${std.text.join(t, "\r\n")}\x1b[0m") }
+    out.push_str("\r\n${std.text.join(line.rows, "\r\n")}")
+    let up = line.rows.len() - 1 - line.row
+    if up > 0 { out.push_str("\x1b[${up}A") }
+    out.push_str("\x1b[${line.col + 1}G\x1b[?25h")
+    s.sent = move out
+    line.rows.len()
+}
+
+priv const PROMPT: str = "> "
+
+/// The line as rows, and the cell of its cursor.
+pub struct LineRows { pub rows: Vec<str>, pub row: u64, pub col: u64 }
+
+/// Where a letter is, and how many cells it takes: none when it belongs to the one before. The last one is the end.
+@derive(Copy)
+priv struct Set { byte: u64, row: u64, col: u64, wide: u64 }
+
+/// In rows of `cols` cells, after the prompt.
+priv fn laid(text: str, cols: u64) -> Vec<Set> {
+    let out: Vec<Set> = []
+    let run = bphux.screen.Joining.new()
+    let (row, col): (u64, u64) = (0, std.text.str_width(PROMPT))
+    let byte: u64 = 0
+    // The blank only makes room for the cursor.
+    for ch in "$text ".chars() {
+        if ch == '\n' { out.push(Set { byte, row, col, wide: 0 }); row += 1; col = 0; byte += 1; run = bphux.screen.Joining.new(); continue }
+        let wide = run.take(ch) ?? 0
+        if col + wide > cols && col > 0 && wide > 0 { row += 1; col = 0 }
+        out.push(Set { byte, row, col, wide })
+        col += wide
+        byte += std.text.from_scalar(ch).len()
+    }
+    out
+}
+
+/// In rows of `cols` cells. What is selected is the other way round.
+pub fn line_rows(line: bphux.input.Line, cols: u64) -> LineRows {
+    let out = LineRows { rows: [PROMPT.clone()], row: 0, col: 0 }
+    let s = line.span()
+    let all = laid(line.text, cols)
+    for k in 0..all.len() {
+        let x = all[k]
+        if x.row >= out.rows.len() { out.rows.push("") }
+        if x.byte == line.at { out.row = x.row; out.col = x.col }
+        if s.0 < s.1 && x.byte == s.0 { out.rows[x.row].push("\x1b[7m") }
+        if s.0 < s.1 && x.byte == s.1 { out.rows[x.row].push("\x1b[27m") }
+        if k + 1 < all.len() && line.text.byte(x.byte) != '\n' { out.rows[x.row].push(line.text[x.byte..all[k + 1].byte]) }
+    }
+    out
+}

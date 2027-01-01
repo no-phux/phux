@@ -1,0 +1,239 @@
+/// Keys, from bytes to what the client then is.
+namespace bphux.input
+
+test "typing goes to the program and a bound key does not" {
+    let r = Rig.new("")
+    r.send("ls\r")
+    std.test.assert_eq("typed", r.typed(), "ls<58>")
+    r.send("a\x01ob")
+    assert r.typed() == "ab" && r.core.client.focus() is .Some(p) && p == pid(2)
+    r.send("\x01")
+    assert r.typed() == "" && r.core.client.pending == "C-a"
+    r.send("~x")
+    assert r.typed() == "~x" && r.core.client.pending == ""
+}
+
+test "one read asks about the pane the keys before it chose" {
+    let r = Rig.new("")
+    r.send("\x01o\x01xy")
+    assert r.did.any({ a => if a is .ClosePane { pane } { pane == pid(2) } else { false } })
+    assert r.core.client.overlay is .None
+    r.send("\x01x\r")
+    assert !r.did.any({ a => a is .ClosePane { .. } }) && r.core.client.overlay is .None
+}
+
+test "what was typed for a program that is gone is left out up to the next pause" {
+    let r = Rig.new("")
+    assert !r.input.leave_out(false, r.now)
+    r.send("a")
+    assert r.typed() == "a"
+    r.input.feed(b"rm -rf ", r.now)
+    assert r.input.leave_out(false, r.now)
+    for word in ["old", "/new", "\r"] { r.wait(500); r.send(word); std.test.assert_eq(word, r.typed(), "") }
+    r.wait(800)
+    r.send("ls")
+    assert r.typed() == "ls"
+    assert r.input.leave_out(true, r.now)
+    // Enter would run what follows behind the half line that is there. Ctrl-U clears it.
+    r.send("x\r")
+    assert r.typed() == ""
+    r.send("\x15ls")
+    std.test.assert_eq("cleared", r.typed(), "<${K_U}>ls")
+}
+
+test "a lone escape waits for silence, then is the program's" {
+    let r = Rig.new("")
+    r.send("\x1b")
+    assert r.typed() == "" && r.input.wake(r.core.client) is .Some(at) && at == r.now + 10000000
+    r.wait(10)
+    std.test.assert_eq("escape", r.typed(), "<120>")
+    assert r.input.wake(r.core.client) is .None
+}
+
+test "the which-key list opens after a pause and a key both closes it and counts" {
+    let r = Rig.new("")
+    r.send("\x01")
+    r.wait(399)
+    assert r.core.client.overlay is .None
+    r.wait(1)
+    assert r.core.client.overlay is .Some(o) && o is .WhichKey
+    r.send("o")
+    assert r.core.client.overlay is .None && r.core.client.focus() is .Some(p) && p == pid(2)
+    r.send("\x01")
+    r.wait(400)
+    r.send("\x1b")
+    r.wait(10)
+    assert r.core.client.overlay is .None && r.core.client.pending == "" && r.typed() == ""
+    let off = Rig.new("[keybindings]\nwhich-key = false")
+    off.send("\x01")
+    assert off.input.wake(off.core.client) is .None
+}
+
+test "a key mode shows its name and leaves on escape" {
+    let r = Rig.new("")
+    r.send("\x01R")
+    assert r.core.client.mode == "resize"
+    r.send("lq")
+    assert r.typed() == "" && r.did.any({ a => if a is .ResizePane { cells, .. } { cells == 1 } else { false } })
+    r.send("\x1b")
+    r.wait(10)
+    assert r.core.client.mode == ""
+}
+
+test "another machine is a host to switch to, and this one is not" {
+    for (away, here) in [("", true), ("mini", false)] {
+        let r = Rig.new("[keybindings.global]\nF5 = { action = \"switch-host\", host = \"local\", name = \"work\" }")
+        r.core.client.away = away.clone()
+        r.send("\x1b[15~")
+        assert r.did.any({ a => if here { if a is .SwitchSession { name } { name == "work" } else { false } } else { if a is .SwitchHost { host, name } { host == "local" && name == "work" } else { false } } })
+    }
+}
+
+test "an action this client lacks is named" {
+    let r = Rig.new("[keybindings.global]\nF5 = { action = \"switch-host\" }")
+    r.send("\x1b[15~")
+    assert r.did.any({ a => if a is .Unsupported { name } { name == "switch-host without a host" } else { false } })
+    assert r.core.client.notices.len() == 1 && r.core.client.notices[0].text.contains("switch-host")
+}
+
+test "a menu filters, moves and runs" {
+    let r = Rig.new("")
+    r.send("\x01:")
+    assert r.core.client.overlay is .Some(o) && o is .Menu { rows, .. } && rows.len() > 30
+    r.send("zoom")
+    assert r.core.client.overlay is .Some(o) && o is .Menu { filter, .. } && filter == "zoom"
+    r.send("\r")
+    assert r.core.client.overlay is .None && r.core.client.tabs[0].zoomed
+    r.send("\x01w\x1b[B\r")
+    assert r.core.client.active == 1
+}
+
+test "a prompt starts with the name and edits it" {
+    let r = Rig.new("")
+    r.core.client.tabs[0].name = "old"
+    r.send("\x01,")
+    assert r.core.client.overlay is .Some(o) && o is .Prompt { text, cursor, .. } && text == "old" && cursor == 3
+    r.send("\x15new\x1b[200~er\n\x1b[201~\r")
+    assert r.did.any({ a => if a is .RenameTab { name } { name == "newer" } else { false } })
+    // An empty name is asked for again, and Escape gives up.
+    r.send("\x01,\x15\r")
+    assert !r.did.any({ a => a is .RenameTab { .. } }) && r.core.client.overlay is .Some(.Prompt { .. })
+    assert r.core.client.overlay is .Some(.Prompt { note, .. }) && note == "Enter a name."
+    r.send("x")
+    assert r.core.client.overlay is .Some(.Prompt { note, .. }) && note.is_empty()
+    r.send("\x1b")
+    r.wait(100)
+    assert r.core.client.overlay is .None
+}
+
+test "typing replaces the name a prompt opened with, and any other key keeps it" {
+    let cases = [
+        ("a letter", "n", "n", 1u64), ("a paste", "\x1b[200~new\x1b[201~", "new", 3), ("two letters", "ab", "ab", 2),
+        ("Backspace", "\x7f", "ol", 2), ("Left", "\x1b[D", "old", 2), ("Left, then a letter", "\x1b[Dx", "olxd", 3),
+        ("Home", "\x1b[H", "old", 0), ("Ctrl-U", "\x15", "", 0), ("Up", "\x1b[A", "old", 3), ("Up, then a letter", "\x1b[Ax", "oldx", 4),
+    ]
+    let bad: Vec<str> = []
+    for (name, keys, want, at) in cases {
+        let r = Rig.new("")
+        r.core.client.tabs[0].name = "old"
+        r.send("\x01,")
+        if r.core.client.overlay is .Some(.Prompt { selected, .. }) && !selected { bad.push("${name}: not selected at first") }
+        r.send(keys)
+        let got = if r.core.client.overlay is .Some(.Prompt { text, cursor, selected, .. }) { "${text} at ${cursor}, ${selected}" } else { "no prompt" }
+        if got != "${want} at ${at}, false" { bad.push("${name}: ${got}") }
+    }
+    std.test.assert_eq(std.text.join(bad, "; "), bad.len(), 0)
+}
+
+test "a paste that would run asks first" {
+    let r = Rig.new("")
+    r.send("\x1b[200~plain\x1b[201~")
+    assert r.did.len() == 1 && r.did[0] is .Paste { text } && text == b"plain".to_vec()
+    r.send("\x1b[200~rm x\n\x1b[201~")
+    assert r.core.client.overlay is .Some(o) && o is .Confirm { text, .. } && text.contains("press Enter")
+    r.send("\r")
+    assert r.core.client.overlay is .None && !r.did.any({ a => a is .Paste { .. } })
+    r.send("\x1b[200~rm x\n\x1b[201~y")
+    assert r.did.any({ a => if a is .Paste { text } { text == b"rm x\n".to_vec() } else { false } })
+    r.print(1, "\x1b[?2004h")
+    r.send("\x1b[200~a\nb\x1b[201~")
+    assert r.did.len() == 1 && r.did[0] is .Paste { .. }
+    // Pane 2 is typed into as well, and has not asked for whole pastes.
+    r.core.client.sync_panes = true
+    r.send("\x1b[200~a\nb\x1b[201~")
+    assert r.core.client.overlay is .Some(o) && o is .Confirm { .. }
+}
+
+test "a pane whose program ended takes only the key that closes it" {
+    let r = Rig.new("")
+    r.core.client.panes[0].ended = .Some(bphux.state.Ended { status: .Some(1) })
+    r.send("abc\x1b[200~x\x1b[201~")
+    assert r.did.is_empty()
+    r.send("\r")
+    assert r.did.len() == 1 && r.did[0] is .ClosePane { pane } && pane == pid(1)
+}
+
+test "one that Enter starts again takes what is typed and pasted" {
+    let r = Rig.new("")
+    r.print(1, "\x1b[?2004h")
+    r.core.client.panes[0].ended = .Some(bphux.state.Ended { status: .Some(1) })
+    r.core.client.panes[0].stopped = "Press Enter to start it again."
+    r.send("a\x1b[200~x\x1b[201~")
+    assert r.did.len() == 2 && r.did[0] is .SendKey { .. } && r.did[1] is .Paste { .. }
+    // The program that ended wanted whole pastes. The next one may not.
+    r.send("\x1b[200~a\nb\x1b[201~")
+    assert r.core.client.overlay is .Some(o) && o is .Confirm { .. }
+}
+
+test "pane numbers take a digit" {
+    let r = Rig.new("")
+    r.send("\x01i2")
+    assert r.core.client.overlay is .None && r.core.client.focus() is .Some(p) && p == pid(2)
+    r.send("\x01i9")
+    assert r.core.client.overlay is .None && r.core.client.focus() is .Some(p) && p == pid(2)
+}
+
+test "any bytes, in any pieces, over the whole client" (seed: u64) {
+    let t = std.tape.fresh(seed)
+    let parts = ["\x01", "\x1b", "[", ":", "x", "y", "\r", "v", "/", "l", "\x1b[A", "\x1b[200~", "\x1b[201~", "a\nb", "\x1b[<0;5;5M", "\x1b[<32;60;9M", "\x1b[<0;60;9m",
+        "\x1b[<64;9;9M", "\x1b[<2;50;3M", "R", "w", "i", "2", "G", "g", "$", "%", "y", "q", "é", "\x1b[41;5M", "\x01[", "\x1b[<0;41;5M", "\x1b[<0;20;25M"]
+    let r = Rig.new("")
+    for n in [1u64, 2, 3] { r.print(n, "\x1b[Hone (two)\r\n\r\nthree\r\nfour\r\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\nlast line") }
+    for _ in 0..400 {
+        let text = ""
+        for _ in 0..t.pick(4) + 1 { text.push(parts[t.pick(parts.len())]) }
+        r.send(text)
+        if t.pick(6) == 0 { r.wait(500) }
+        assert r.cursor_is_inside()
+    }
+}
+
+/// Whether copy mode's cursor, if there is one, is on a cell its pane has.
+priv fn Rig.cursor_is_inside(r: Rig) -> bool {
+    let .Some(c) = r.core.client.copy else { return true }
+    let .Some(p) = r.core.client.pane(c.pane) else { return true }
+    c.cursor.row < p.replica.screen.total_rows() && c.cursor.col < p.replica.screen.cols()
+}
+
+test "a plugin's question takes the line as it is typed, and nothing too" {
+    for (keys, want) in [(" a \r", "= a "), ("\r", "="), ("a\x1b", "none")] {
+        let r = Rig.new("")
+        r.core.client.overlay = .Some(.Prompt { ask: .Plugin, text: "", cursor: 0, title: "Which" })
+        r.send(keys)
+        if want == "none" { r.wait(20000000) }
+        let got = "none"
+        for a in r.did { if a is .TellPlugin { text } { got = "=${text}" } }
+        assert got == want && r.core.client.overlay is .None
+    }
+}
+
+test "a key whose bytes come apart is one key for as long as the terminal needs" {
+    for (link, answer, gap, whole) in [(false, "", 9u64, true), (false, "", 10, false), (true, "", 49, true), (true, "", 50, false), (false, "\x1b[?5u", 99, true), (true, "\x1b[?5u", 99, true), (false, "\x1b[?5u", 100, false)] {
+        let r = Rig.new("")
+        r.input.over_link(link)
+        r.send("${answer}\x1b")
+        r.wait(gap)
+        r.send("[A")
+        std.test.assert_eq("${link} ${answer.len()} ${gap}", r.typed() == "<78>", whole)
+    }
+}

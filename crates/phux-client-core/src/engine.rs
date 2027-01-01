@@ -1,89 +1,12 @@
-//! Frontend-neutral terminal-engine boundary used by the session kernel.
+//! What a client sets in libghostty for a [`crate::shown::Picture`]: the
+//! colours of its theme, and what a program copies.
 
-use crate::history::DocumentAnchorId;
-use phux_protocol::BootstrapStreamProfile;
+use libghostty_vt::Terminal;
+use libghostty_vt::color::{Palette, PaletteIndex, Rgb as RgbColor};
+use libghostty_vt::effect::ClipboardWrite;
 
-#[cfg(all(feature = "native-engine", not(target_arch = "wasm32")))]
-pub mod ghostty;
-pub mod osc52_read;
-
-pub use osc52_read::ClipboardSelection;
-
-/// The canonical live PTY geometry selected by the server.
-///
-/// Frontends may project historical content at another width, but must never
-/// resize a live replica independently of this geometry.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct CanonicalGeometry {
-    /// Live grid width in terminal cells.
-    pub cols: u16,
-    /// Live grid height in terminal cells.
-    pub rows: u16,
-}
-
-impl CanonicalGeometry {
-    /// Construct a non-empty canonical geometry.
-    #[must_use]
-    pub const fn new(cols: u16, rows: u16) -> Option<Self> {
-        if cols == 0 || rows == 0 {
-            None
-        } else {
-            Some(Self { cols, rows })
-        }
-    }
-}
-
-/// Progress reported by an engine while consuming a bootstrap transcript.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum BootstrapProgress {
-    /// The engine has not reached its internal READY boundary.
-    Pending,
-    /// The engine reached its internal READY boundary.
-    Ready,
-    /// The engine finished the bootstrap transcript and is READY.
-    Finished,
-}
-
-impl BootstrapProgress {
-    pub(crate) const fn is_ready(self) -> bool {
-        matches!(self, Self::Ready | Self::Finished)
-    }
-}
-
-/// Outcome of one authenticated post-READY history unit.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct HistoryApplyOutcome {
-    /// Decoder continuation state after consuming the unit.
-    pub progress: BootstrapProgress,
-    /// Rows from this unit retained by the engine under its local limits.
-    pub retained_rows: usize,
-    /// Engine-authenticated rows represented by this unit.
-    pub authenticated_rows: usize,
-}
-
-/// Engine-reported render damage.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum EngineDamage {
-    /// The complete canonical grid changed.
-    Full,
-    /// An inclusive range of canonical grid rows changed.
-    Rows { first: u16, last: u16 },
-}
-
-/// Engine status that a frontend may present without interpreting terminal data.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum EngineStatus {
-    Bell,
-    /// The engine observed a terminal title change.
-    Title(String),
-    /// A program asked to set the clipboard (OSC 52) in live output. The
-    /// frontend applies its `clipboard-write` policy.
-    ClipboardWrite(ClipboardText),
-    /// A program asked to read the clipboard (OSC 52 `?`) in live output.
-    /// The frontend applies its `clipboard-read` policy and may answer with
-    /// `CLIPBOARD_REPLY`.
-    ClipboardRead(ClipboardSelection),
-}
+/// The largest text that a program may copy.
+const MAX_CLIPBOARD_BYTES: usize = 1 << 20;
 
 /// Text a program asked to place on the clipboard. `Debug` reports only its
 /// length: clipboards carry secrets.
@@ -98,265 +21,132 @@ impl core::fmt::Debug for ClipboardText {
     }
 }
 
-/// Cooperative engine work that a host may schedule outside the kernel.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum EngineJob {
-    /// Wake the engine again on the owning frontend thread.
-    Wakeup,
-}
-
-/// A synchronous engine effect captured during an adapter call.
+/// Client-side terminal colours: the default ANSI-16
+/// palette plus default foreground, background, and cursor.
 ///
-/// Adapters append effects here rather than invoking callbacks. The kernel
-/// drains the queue only after the adapter call returns, preventing re-entry.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum EngineEffect {
-    Damage(EngineDamage),
-    Status(EngineStatus),
-    Job(EngineJob),
+/// They are installed as libghostty *defaults*, so an application's OSC 4 /
+/// 10 / 11 / 12 overrides still win and OSC 104 / 110 / 111 / 112 revert to
+/// the theme rather than to libghostty's built-ins.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TerminalTheme {
+    /// Palette entries 0..=15.
+    pub ansi16: [RgbColor; 16],
+    /// Palette entries 16..=255, generated from the theme; libghostty's
+    /// xterm cube and grey ramp when `None`.
+    pub extended: Option<[RgbColor; 240]>,
+    pub foreground: RgbColor,
+    pub background: RgbColor,
+    pub cursor: RgbColor,
 }
 
-/// Reusable queue supplied to every engine adapter operation.
-#[derive(Debug, Default)]
-pub struct EngineEffectBuffer {
-    effects: Vec<EngineEffect>,
+/// Install `theme` as `terminal`'s defaults, or clear them back to
+/// libghostty's built-ins (the renderer's own fallback) with `None`.
+pub(crate) fn apply_terminal_theme(
+    terminal: &mut Terminal<'_>,
+    theme: Option<&TerminalTheme>,
+) -> Result<(), libghostty_vt::Error> {
+    let palette = theme.map(|theme| {
+        let mut palette = Palette::default();
+        for (index, color) in (0u8..).zip(theme.ansi16) {
+            palette.set(PaletteIndex(index), color);
+        }
+        for (index, color) in (16..=u8::MAX).zip(theme.extended.iter().flatten()) {
+            palette.set(PaletteIndex(index), *color);
+        }
+        palette
+    });
+    terminal.set_default_color_palette(palette)?;
+    terminal.set_default_fg_color(theme.map(|theme| theme.foreground))?;
+    terminal.set_default_bg_color(theme.map(|theme| theme.background))?;
+    terminal.set_default_cursor_color(theme.map(|theme| theme.cursor))?;
+    Ok(())
 }
 
-impl EngineEffectBuffer {
-    /// Construct an empty queue with no allocation.
-    #[must_use]
-    pub const fn new() -> Self {
-        Self {
-            effects: Vec::new(),
+/// The UTF-8 `text/plain` representation of a clipboard write.
+///
+/// `None` for a clear, a non-text write, or one over the limit for a copy.
+/// Every destination (standard, selection, primary) means the host clipboard.
+#[must_use]
+pub(crate) fn clipboard_text(write: &ClipboardWrite<'_>) -> Option<String> {
+    let content = write
+        .contents()
+        .find(|content| content.mime.starts_with(b"text/plain"))?;
+    if content.data.len() > MAX_CLIPBOARD_BYTES {
+        return None;
+    }
+    String::from_utf8(content.data.to_vec()).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const fn grey(v: u8) -> RgbColor {
+        RgbColor { r: v, g: v, b: v }
+    }
+
+    fn theme() -> TerminalTheme {
+        TerminalTheme {
+            ansi16: std::array::from_fn(|i| grey(100 + u8::try_from(i).expect("16 entries"))),
+            extended: None,
+            foreground: grey(250),
+            background: grey(10),
+            cursor: grey(200),
         }
     }
 
-    pub fn push(&mut self, effect: EngineEffect) {
-        self.effects.push(effect);
+    fn entry(terminal: &Terminal<'_>, index: u8) -> RgbColor {
+        terminal
+            .color_palette()
+            .expect("palette")
+            .get(PaletteIndex(index))
     }
 
-    pub(crate) fn clear(&mut self) {
-        self.effects.clear();
+    /// The theme is a default, not an override: an app's OSC 4 survives the
+    /// theme being (re)applied, OSC 104 reverts to the theme, RIS keeps it,
+    /// and clearing restores libghostty's built-ins.
+    #[test]
+    fn the_theme_is_a_default_apps_still_override() {
+        let mut terminal = Terminal::new(10, 3).expect("terminal");
+        let builtin_red = entry(&terminal, 1);
+        terminal.vt_write(b"\x1b]4;1;rgb:01/01/01\x1b\\");
+        apply_terminal_theme(&mut terminal, Some(&theme())).expect("theme");
+        assert_eq!(entry(&terminal, 1), grey(1), "OSC 4 override survives");
+        assert_eq!(entry(&terminal, 2), grey(102));
+        assert_eq!(terminal.fg_color().expect("fg"), Some(grey(250)));
+        assert_eq!(terminal.bg_color().expect("bg"), Some(grey(10)));
+        terminal.vt_write(b"\x1b]104;1\x1b\\");
+        assert_eq!(
+            entry(&terminal, 1),
+            grey(101),
+            "OSC 104 reverts to the theme"
+        );
+        terminal.vt_write(b"\x1bc");
+        assert_eq!(entry(&terminal, 2), grey(102), "RIS keeps the theme");
+        apply_terminal_theme(&mut terminal, None).expect("clear");
+        assert_eq!(entry(&terminal, 1), builtin_red);
+        assert_eq!(terminal.fg_color().expect("fg"), None);
     }
 
-    pub(crate) fn drain(&mut self) -> std::vec::Drain<'_, EngineEffect> {
-        self.effects.drain(..)
-    }
-
-    #[cfg(all(test, feature = "native-engine"))]
-    pub(crate) fn as_slice(&self) -> &[EngineEffect] {
-        &self.effects
-    }
-}
-
-/// Synchronous terminal-engine operations required by [`SessionKernel`].
-///
-/// Bootstrap and live payloads are borrowed directly from decoded protocol
-/// frames. Implementations own their replica allocation and must append all
-/// synchronous side effects to the supplied reusable buffer. Bootstrap
-/// `Send` and `Damage` effects are suppressed because replay is not live PTY
-/// input and publication emits one full damage; bootstrap `Status` and `Job`
-/// effects are generation-bound and buffered until atomic publication. They
-/// are discarded if staging is retired. All successful live effects are
-/// forwarded with the published replica key.
-///
-/// Except where an operation documents a stronger guarantee, an error may
-/// have partially mutated the replica. The kernel retires that exact
-/// generation immediately and never calls the adapter with the same object
-/// again; adapters need not provide transactional rollback.
-///
-/// [`SessionKernel`]: crate::session::SessionKernel
-pub trait EngineAdapter {
-    /// One engine-owned live terminal replica.
-    type Replica;
-    /// Adapter failure surfaced by the kernel.
-    type Error: std::error::Error + 'static;
-
-    /// Allocate a staging replica for the explicit negotiated stream profile.
-    fn start_replica(
-        &mut self,
-        profile: BootstrapStreamProfile,
-        geometry: CanonicalGeometry,
-    ) -> Result<Self::Replica, Self::Error>;
-
-    /// Apply one borrowed, contiguous bootstrap fragment.
-    fn apply_bootstrap_chunk(
-        &mut self,
-        replica: &mut Self::Replica,
-        payload: &[u8],
-        effects: &mut EngineEffectBuffer,
-    ) -> Result<BootstrapProgress, Self::Error>;
-
-    /// Heap bytes retained by an incomplete engine bootstrap.
-    ///
-    /// The connection-wide staging ceiling counts this in addition to accepted
-    /// wire payload and generation-bound effects. Adapters that retain bootstrap
-    /// input must report allocation capacity, not only logical length.
-    fn bootstrap_staging_bytes(&self, _replica: &Self::Replica) -> usize {
-        0
-    }
-
-    /// Apply the client-local decoded scrollback memory budget.
-    fn configure_history_budget(
-        &mut self,
-        _replica: &mut Self::Replica,
-        _max_bytes: usize,
-        _max_rows: usize,
-    ) -> Result<(), Self::Error> {
-        Ok(())
-    }
-
-    /// Release all engine-owned tracked document state.
-    fn clear_document_state(&mut self, _replica: &mut Self::Replica) {}
-
-    /// Resolve an engine-owned history anchor to its current distance from tail.
-    ///
-    /// `None` means the anchor was pruned or otherwise became invalid.
-    fn history_anchor_tail_distance(
-        &self,
-        _replica: &Self::Replica,
-        _anchor: DocumentAnchorId,
-    ) -> Result<Option<u64>, Self::Error> {
-        Ok(None)
-    }
-
-    /// Finish the bootstrap transcript at the protocol READY boundary.
-    fn finish_bootstrap(
-        &mut self,
-        replica: &mut Self::Replica,
-        effects: &mut EngineEffectBuffer,
-    ) -> Result<BootstrapProgress, Self::Error>;
-
-    /// Apply one borrowed opaque history page after the replica is published.
-    ///
-    /// History delivery is generation-bound but independent of live output
-    /// sequencing. On error, the replica MUST remain renderable at its last
-    /// successfully imported state: the kernel freezes and retains it while
-    /// requesting a replacement. Native adapters retain their post-READY
-    /// decoder across successful calls; compatibility adapters reject history.
-    fn apply_history_page(
-        &mut self,
-        replica: &mut Self::Replica,
-        payload: &[u8],
-        declared_rows: u32,
-        effects: &mut EngineEffectBuffer,
-    ) -> Result<HistoryApplyOutcome, Self::Error>;
-
-    /// Apply one borrowed, exactly sequenced live payload.
-    fn apply_output(
-        &mut self,
-        replica: &mut Self::Replica,
-        payload: &[u8],
-        effects: &mut EngineEffectBuffer,
-    ) -> Result<(), Self::Error>;
-}
-
-/// Coordinate space for engine-owned document anchors.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DocumentSpace {
-    /// Scrollback history before the active area.
-    History,
-    Viewport,
-    Active,
-}
-
-/// A point interpreted only by the selected terminal engine.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct DocumentPoint {
-    pub space: DocumentSpace,
-    pub x: u16,
-    /// Physical row in the selected space.
-    pub y: u32,
-}
-
-/// Engine-owned selection endpoints.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct EngineDocumentSelection {
-    /// Inclusive start anchor.
-    pub start: DocumentAnchorId,
-    /// Inclusive end anchor.
-    pub end: DocumentAnchorId,
-    /// Rectangular rather than linear selection.
-    pub rectangle: bool,
-}
-
-/// One engine search result represented by stable tracked anchors.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct EngineSearchMatch {
-    /// Inclusive first match scalar.
-    pub start: DocumentAnchorId,
-    /// Inclusive last match scalar.
-    pub end: DocumentAnchorId,
-}
-
-/// Optional client-only presentation mutation for adapters with a live engine.
-pub trait EnginePresentationAdapter: EngineAdapter {
-    /// Home the cursor and erase the active display and scrollback, preserving
-    /// terminal modes and decoder ownership. Invalidate document anchors and
-    /// selection. This operation must never produce execution input.
-    /// Errors must leave the live replica usable and its history unchanged.
-    fn clear_presentation(&mut self, replica: &mut Self::Replica) -> Result<(), Self::Error>;
-}
-
-/// Complete bounded copy or an explicit refusal, never a truncated selection.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum BoundedSelectionText {
-    /// Complete UTF-8, with the same trim/unwrap semantics as ordinary copy.
-    Text(Vec<u8>),
-    /// The selection or one of its anchors is no longer available.
-    Unavailable,
-    /// Complete output would exceed the caller's byte budget. No partial text.
-    ByteLimitExceeded,
-    /// The range exceeds the adapter's documented formatting-work budget.
-    /// This is conservative: trimming could have produced fewer output bytes.
-    WorkLimitExceeded,
-    /// This adapter does not implement bounded copy. No allocating fallback.
-    Unsupported,
-}
-
-/// Optional semantic document operations for adapters with an engine-owned grid.
-pub trait EngineDocumentAdapter: EngineAdapter {
-    /// Create one tracked anchor owned by the replica.
-    fn track_document_anchor(
-        &mut self,
-        replica: &mut Self::Replica,
-        point: DocumentPoint,
-    ) -> Result<DocumentAnchorId, Self::Error>;
-
-    fn release_document_anchor(&mut self, replica: &mut Self::Replica, anchor: DocumentAnchorId);
-
-    /// Resolve an anchor immediately before projection.
-    fn document_anchor_point(
-        &self,
-        replica: &Self::Replica,
-        anchor: DocumentAnchorId,
-        space: DocumentSpace,
-    ) -> Result<Option<DocumentPoint>, Self::Error>;
-
-    /// Search only engine state already imported into this replica.
-    fn search_loaded(
-        &mut self,
-        replica: &mut Self::Replica,
-        needle: &str,
-        max_matches: usize,
-    ) -> Result<Vec<EngineSearchMatch>, Self::Error>;
-
-    /// Format a selection with engine wrap and grapheme semantics.
-    fn format_selection(
-        &self,
-        replica: &Self::Replica,
-        selection: EngineDocumentSelection,
-    ) -> Result<Option<String>, Self::Error>;
-
-    /// Copy complete UTF-8 within `max_bytes`, without materializing an
-    /// unbounded selection first. Adapters must document their work bound;
-    /// adapters without a bounded implementation return `Unsupported`.
-    fn format_selection_bounded(
-        &self,
-        _replica: &Self::Replica,
-        _selection: EngineDocumentSelection,
-        _max_bytes: usize,
-    ) -> Result<BoundedSelectionText, Self::Error> {
-        Ok(BoundedSelectionText::Unsupported)
+    /// Generated entries 16..=255 replace libghostty's cube and ramp as
+    /// defaults; an app's OSC 4 still wins over one.
+    #[test]
+    fn an_extended_palette_is_a_default_too() {
+        let mut terminal = Terminal::new(10, 3).expect("terminal");
+        let stock = entry(&terminal, 197);
+        let extended = TerminalTheme {
+            extended: Some(std::array::from_fn(|i| {
+                grey(u8::try_from(i).expect("240 entries"))
+            })),
+            ..theme()
+        };
+        apply_terminal_theme(&mut terminal, Some(&extended)).expect("theme");
+        assert_eq!(entry(&terminal, 16), grey(0));
+        assert_eq!(entry(&terminal, 196), grey(180));
+        assert_eq!(entry(&terminal, 255), grey(239));
+        terminal.vt_write(b"\x1b]4;196;rgb:07/07/07\x1b\\");
+        assert_eq!(entry(&terminal, 196), grey(7), "OSC 4 wins");
+        apply_terminal_theme(&mut terminal, Some(&theme())).expect("theme");
+        assert_eq!(entry(&terminal, 197), stock, "none keeps xterm's");
     }
 }

@@ -1,0 +1,95 @@
+namespace bphux.screen
+
+priv fn named(title: str, program_title: str, agent: str, cwd: str) -> str {
+    pane_name(bphux.state.Pane {
+        id: bphux.state.PaneId { id: 1 }, title: title.clone(), program_title: program_title.clone(),
+        agent: agent.clone(), cwd: cwd.clone(), replica: bphux.Replica.new(2, 1),
+    })
+}
+
+test "a pane is named after its task, else what runs and where" {
+    let at = "/Users/me/src/phux"
+    assert named("", "✳ Phux UI polish pass", "claude", at) == "Phux UI polish pass"
+    assert named("", "⠂ Fix the login bug", "claude", at) == "Fix the login bug"
+    assert named("", "OC | Reduce unnecessary code and docs", "opencode", at) == "Reduce unnecessary code and docs"
+    assert named("api", "✳ Fix it", "claude", at) == "api"
+    assert named("", "✳ Claude Code", "claude", at) == "claude · phux"
+    assert named("", "admin@mini: ~", "zsh", at) == "phux"
+    assert named("", "cargo test", "-zsh", at) == "phux"
+    assert named("", "~/src/phux", "vim", at) == "vim · phux"
+    assert named("", "phux", "node", at) == "node · phux"
+    assert named("", "admin@mini: ~", "", at) == "admin@mini: ~"
+    assert named(" ", "", "zsh", "/Users/me") == "~"
+    assert named("", "", "", "/srv/app") == "app"
+}
+
+test "an agent is found by its tab's given name, else by its pane's folder" {
+    assert found("logs", "/srv/app") == "logs"
+    assert found("0", "/srv/app/") == "app"
+    assert found("0", "/home/me/") == "~" && found("0", "/home/you") == "you"
+    assert found("0", "/") == "0" && found("0", "") == "0"
+    assert found("", "/srv/app") == "app"
+}
+
+priv fn found(name: str, cwd: str) -> str {
+    let p = pane_with(1, 1, 1, "")
+    p.cwd = cwd.clone()
+    whereabouts(tab_of(name, leaf_of(1), 1), p, "/home/me")
+}
+
+test "a tab nobody named is called by what runs in it" {
+    let c = bphux.state.Client.new(80, 24)
+    let p = pane_with(1, 80, 22, "")
+    p.foreground = "sh"
+    c.panes.push(p)
+    for name in ["", "0", "12"] {
+        c.tabs = [tab_of(name, leaf_of(1), 1)]
+        assert tab_name(c, c.tabs[0]) == "app"
+    }
+    c.tabs = [tab_of("logs", leaf_of(1), 1)]
+    assert tab_name(c, c.tabs[0]) == "logs"
+    c.panes[0].foreground = ""
+    c.panes[0].cwd = ""
+    c.tabs = [tab_of("logs", leaf_of(1), 1), tab_of("", leaf_of(1), 1), tab_of("7", leaf_of(1), 1), tab_of("", leaf_of(9), 9)]
+    for i in 0..4 { c.tabs[i].id = [i.to_u8()] }
+    assert tab_name(c, c.tabs[1]) == "2" && tab_name(c, c.tabs[2]) == "7" && tab_name(c, c.tabs[3]) == "4"
+}
+
+test "an unnamed tab follows the agent task until a person names it" {
+    let c = bphux.state.Client.new(80, 24)
+    c.tabs = [tab_of("1", leaf_of(1), 1)]
+    c.panes = [pane_with(1, 80, 22, "")]
+    c.panes[0].agent = "claude"
+    c.panes[0].program_title = "✳ Claude Code"
+    assert tab_name(c, c.tabs[0]) == "claude"
+    c.panes[0].program_title = "✳ Fix login"
+    assert tab_name(c, c.tabs[0]) == "Fix login"
+    c.panes[0].title = "backend"
+    assert tab_name(c, c.tabs[0]) == "backend"
+    c.tabs[0].name = "release"
+    assert tab_name(c, c.tabs[0]) == "release"
+}
+
+test "a pane's title marks its end or its question, not its agent's work" {
+    let p = pane_with(1, 1, 1, "")
+    p.agent = "claude"
+    p.agent_state = "working"
+    assert title_state(p) == .None
+    p.ask = .Some(bphux.state.Question { id: "1", text: "Go on?" })
+    assert title_state(p) == .Some(.NeedsYou)
+    p.ended = .Some(bphux.state.Ended { status: .Some(1) })
+    assert title_state(p) == .Some(.Failed)
+    p.ended = .Some(bphux.state.Ended { status: .Some(0) })
+    assert title_state(p) == .Some(.Ended)
+}
+
+test "a tab's name has its focused pane's icon in front, whoever named the tab" {
+    let c = two_panes(80, 24)
+    let t = c.tabs[0].clone()
+    let plain = tab_name(c, t)
+    let i = c.panes.find_index({ p => p.id == t.focus }) ?? { assert false; return }
+    c.panes[i].icon = "\u{1f4e6}"
+    assert tab_name(c, t) == "\u{1f4e6} ${plain}"
+    t.name = "logs"
+    assert tab_name(c, t) == "\u{1f4e6} logs"
+}

@@ -1,4 +1,4 @@
-//! What the 2.0 commands share.
+//! What the commands share.
 
 #![allow(
     clippy::expect_used,
@@ -8,5 +8,7 @@
 )]
 
 mod asker;
+mod news;
 mod only;
 mod row;
+mod upgrade;

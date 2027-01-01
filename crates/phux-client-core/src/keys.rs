@@ -1,66 +1,6 @@
-//! Typed text as key events: the raw-passthrough path every consumer uses
-//! to type a string (the line-compose commit, an accessory bar, a browser
-//! IME commit, a test).
-//!
-//! Control characters become named keys or Ctrl+letter chords, because the
-//! wire forbids C0 bytes in a key's `text` (`docs/protocol.md#input`).
-//! Unmappable C0 and platform PUA function codes are dropped.
+//! Which key types a character, on a US keyboard.
 
-use phux_protocol::input::key::{KeyAction, KeyEvent, ModSet, PhysicalKey};
-
-/// The key events that type `text`, one per scalar.
-#[must_use]
-pub fn key_events_for_text(text: &str) -> Vec<KeyEvent> {
-    text.chars().filter_map(key_event_for_char).collect()
-}
-
-/// The key event that types one scalar, or `None` for an unmappable one.
-#[must_use]
-pub fn key_event_for_char(ch: char) -> Option<KeyEvent> {
-    match ch {
-        '\r' | '\n' => Some(named(PhysicalKey::Enter)),
-        '\t' => Some(named(PhysicalKey::Tab)),
-        '\u{8}' | '\u{7f}' => Some(named(PhysicalKey::Backspace)),
-        '\u{1b}' => Some(named(PhysicalKey::Escape)),
-        // Remaining C0 controls 0x01..=0x1A are Ctrl+letter (0x03 = Ctrl-C).
-        '\u{1}'..='\u{1a}' => {
-            let letter = char::from(b'a' + (ch as u8 - 1));
-            Some(press(
-                physical_key_for_char(letter),
-                ModSet::CTRL,
-                // The server's encoder derives the control byte from key
-                // plus mods; carrying the letter would type it.
-                None,
-            ))
-        }
-        // Other C0 (0x00, 0x1C..=0x1F) and PUA function codes: drop.
-        c if (c as u32) < 0x20 || (0xF700..=0xF8FF).contains(&(c as u32)) => None,
-        c => Some(press(
-            physical_key_for_char(c),
-            ModSet::empty(),
-            Some(c.to_string()),
-        )),
-    }
-}
-
-/// A key press with no text, as a named key is sent.
-#[must_use]
-pub const fn named(key: PhysicalKey) -> KeyEvent {
-    press(key, ModSet::empty(), None)
-}
-
-#[must_use]
-pub const fn press(key: PhysicalKey, mods: ModSet, text: Option<String>) -> KeyEvent {
-    KeyEvent {
-        action: KeyAction::Press,
-        key,
-        mods,
-        consumed_mods: ModSet::empty(),
-        composing: false,
-        text,
-        unshifted_codepoint: None,
-    }
-}
+use phux_protocol::input::key::PhysicalKey;
 
 /// Physical key for a layout-resolved character, US-layout best effort.
 ///
@@ -116,25 +56,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn text_becomes_one_press_per_scalar_with_controls_named() {
-        let events = key_events_for_text("a\n\x03\t");
-        assert_eq!(events.len(), 4);
-        assert_eq!(events[0].key, PhysicalKey::A);
-        assert_eq!(events[0].text.as_deref(), Some("a"));
-        assert_eq!(events[1].key, PhysicalKey::Enter);
-        assert_eq!(events[1].text, None);
-        assert_eq!(events[2].key, PhysicalKey::C);
-        assert_eq!(events[2].mods, ModSet::CTRL);
-        assert_eq!(events[2].text, None, "a control chord carries no text");
-        assert_eq!(events[3].key, PhysicalKey::Tab);
-    }
-
-    #[test]
-    fn unmappable_controls_are_dropped_and_symbols_keep_their_text() {
-        assert!(key_events_for_text("\u{0}\u{1c}\u{f700}").is_empty());
-        let bang = key_event_for_char('!').expect("mapped");
-        assert_eq!(bang.key, PhysicalKey::Digit1);
-        assert_eq!(bang.text.as_deref(), Some("!"));
+    fn a_shifted_symbol_is_the_key_below_it() {
+        assert_eq!(physical_key_for_char('!'), PhysicalKey::Digit1);
         assert_eq!(physical_key_for_char('9'), PhysicalKey::Digit9);
         assert_eq!(physical_key_for_char('\u{6f22}'), PhysicalKey::Unidentified);
     }

@@ -1,0 +1,127 @@
+/// Shares a room among the columns of a table, and puts its rows there. The clients have it in common: one measures in
+/// cells, the others in points.
+namespace bphux.paper
+
+/// What a column asks for: all its widest cell says in one line, its widest word, and the widest piece of one that may
+/// be broken, as a path at its `/`.
+@derive(Copy)
+pub struct Want { pub whole: f32 = 1.0, pub word: f32 = 1.0, pub piece: f32 = 1.0 }
+
+/// What there is for a table. `apart` is between two columns, and `close` when not all is in one line. A cell that is
+/// no wider than `short` stays whole while the words of the others have room. Widths are multiples of `step`, if any.
+@derive(Copy)
+pub struct Room { pub wide: f32, pub apart: f32, pub close: f32, pub short: f32, pub step: f32 = 0.0 }
+
+/// No widths: a row has no columns there, and runs on as a text does.
+/// `buttons` is the widest of each column, for who has them all alike.
+pub struct Columns { pub widths: Vec<f32> = [], pub buttons: Vec<u64> = [], pub apart: f32 = 0.0, pub wide: f32 = 0.0 }
+
+/// Part of a cell, by its letters, and how far from the left of the table it begins.
+@derive(Copy)
+pub struct Piece { pub cell: u64, pub from: u64, pub to: u64, pub at: f32 }
+
+pub fn Want.hears(mut w: Want, cell: [Glyph]) {
+    w.whole = std.num.max(w.whole, wide_in(cell))
+    w.word = std.num.max(w.word, widest(cell, false))
+    w.piece = std.num.max(w.piece, widest(cell, true))
+}
+
+/// The widest word, or the widest `piece` of one.
+priv fn widest(all: [Glyph], piece: bool) -> f32 {
+    let (most, now): (f32, f32) = (0.0, 0.0)
+    for g in all {
+        now = if g.end is .Blank || piece && g.end is .Before { 0.0 } else { now }
+        if !(g.end is .Blank) { now += g.wide }
+        most = std.num.max(most, now)
+        if piece && g.end is .After { now = 0.0 }
+    }
+    most
+}
+
+/// All of it in one line where there is room for that. Else the words have theirs, and the rest goes to the long texts,
+/// each by its length, so that they come out about as high as each other.
+pub fn columns_in(wants: [Want], r: Room) -> Columns {
+    let gaps = wants.len.saturating_sub(1).to_f32()
+    let whole = [w.whole for w in wants]
+    if sum_of(whole) + gaps * r.apart <= r.wide { return Columns { widths: whole, apart: r.apart, wide: r.wide } }
+    let room = r.wide - gaps * r.close
+    for least in [[if w.whole <= r.short { w.whole } else { w.word } for w in wants], [w.word for w in wants], [w.piece for w in wants]] {
+        if sum_of(least) <= room { return Columns { widths: in_steps(by_length(whole, least, room), r.step), apart: r.close, wide: r.wide } }
+    }
+    Columns { apart: r.apart, wide: r.wide }
+}
+
+priv fn sum_of(all: [f32]) -> f32 {
+    let n: f32 = 0.0
+    for x in all { n += x }
+    n
+}
+
+/// Each gets the same part of its whole length, but no less than the least, for which there is room.
+priv fn by_length(whole: [f32], least: [f32], room: f32) -> Vec<f32> {
+    let (low, high): (f32, f32) = (0.0, 1.0)
+    // Halved until it is exact to the hundredth of a point.
+    for _ in 0..20 {
+        let part = (low + high) / 2.0
+        if sum_of([std.num.max(least[i], whole[i] * part) for i in 0..whole.len]) > room { high = part } else { low = part }
+    }
+    [std.num.max(least[i], whole[i] * low) for i in 0..whole.len]
+}
+
+/// What is less than a step goes to the next one that has a part of one.
+priv fn in_steps(widths: [f32], step: f32) -> Vec<f32> {
+    if step <= 0.0 { return widths.to_vec() }
+    let over: f32 = 0.0
+    let out: Vec<f32> = []
+    for w in widths {
+        let whole = (w / step).floor() * step
+        if whole == w { out.push(w); continue }
+        over += w - whole
+        // The halves of `by_length` are a little below what they stand for.
+        let more = if over > step * 0.99 { step } else { 0.0 }
+        over -= more
+        out.push(whole + more)
+    }
+    out
+}
+
+/// How far a row goes.
+pub fn Columns.across(c: Columns) -> f32 { if c.widths.is_empty() { c.wide } else { sum_of(c.widths) + c.widths.len().saturating_sub(1).to_f32() * c.apart } }
+
+/// The lines of a row, each with its pieces from left to right.
+pub fn Columns.lines_of(c: Columns, cells: [Vec<Glyph>], aligns: [md.Align]) -> Vec<Vec<Piece>> {
+    if c.widths.is_empty() { return c.running(cells) }
+    let out: Vec<Vec<Piece>> = [[]]
+    let left: f32 = 0.0
+    for i in 0..cells.len {
+        let of = broken(cells[i], c.widths[i], .AtBlanks)
+        for k in 0..of.len() {
+            if k >= out.len() { out.push([]) }
+            let blank = std.num.max(c.widths[i] - wide_in(trimmed(cells[i][of[k].0..of[k].1])), 0.0)
+            let before = match aligns[i] { .Right => blank, .Center => (blank / 2.0).floor(), .None | .Left => 0.0 }
+            out[k].push(Piece { cell: i, from: of[k].0, to: of[k].1, at: left + before })
+        }
+        left += c.widths[i] + c.apart
+    }
+    out
+}
+
+/// One cell after the other. What goes on in the next line begins below the second one, after a mark or a number.
+priv fn Columns.running(c: Columns, cells: [Vec<Glyph>]) -> Vec<Vec<Piece>> {
+    let out: Vec<Vec<Piece>> = [[]]
+    let (at, begin): (f32, f32) = (0.0, 0.0)
+    for i in 0..cells.len {
+        if cells[i].is_empty() { continue }
+        if at > begin && at + wide_in(cells[i]) > c.wide { out.push([]); at = begin }
+        let of = broken(cells[i], std.num.max(c.wide - at, 1.0), .AtBlanks)
+        for k in 0..of.len() {
+            if k > 0 { out.push([]) }
+            let last = out.len() - 1
+            out[last].push(Piece { cell: i, from: of[k].0, to: of[k].1, at })
+        }
+        let end = of[of.len() - 1]
+        at += wide_in(trimmed(cells[i][end.0..end.1])) + c.apart
+        if begin == 0.0 { begin = if at < c.wide / 4.0 { at } else { c.apart } }
+    }
+    out
+}

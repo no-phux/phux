@@ -1,0 +1,63 @@
+/// Breaks words into lines. Widths are cells or points, as whoever lays out a document measures them.
+namespace bphux.paper
+
+/// Whether a line may end at a letter.
+@derive(Copy, Eq)
+pub enum End {
+    No,
+    /// It is a blank, which may stick out.
+    Blank,
+    /// After it or before it, in a word that is longer than a line, as `/` and `.` in a path.
+    After, Before,
+}
+
+/// A letter: where it is, its bytes, how wide it is, and its run.
+@derive(Copy)
+pub struct Glyph { pub at: u64, pub len: u64, pub wide: f32, pub run: u64 = 0, pub end: End = .No }
+
+pub fn end_at(letter: u32) -> End { match letter { ' ' => .Blank, '/' => .After, '.' => .Before, _ => .No } }
+
+/// Where a line may be broken.
+@derive(Copy, Eq)
+pub enum Breaks { AtBlanks, Anywhere }
+
+pub fn wide_in(all: [Glyph]) -> f32 {
+    let n: f32 = 0.0
+    for g in all { n += g.wide }
+    n
+}
+
+/// The lines, each from one letter to another. An empty text is one empty line.
+pub fn broken(all: [Glyph], room: f32, how: Breaks) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = []
+    let from: u64 = 0
+    let col: f32 = 0.0
+    // Where the next line would begin: after a blank, and within a word.
+    let (blank, joint): (Option<u64>, Option<u64>) = (.None, .None)
+    let i: u64 = 0
+    while i < all.len {
+        let end: End = if how is .AtBlanks { all[i].end } else { .No }
+        if col + all[i].wide > room && i > from && !(end is .Blank) {
+            let next = blank ?? (joint ?? i)
+            out.push((from, next))
+            from = next
+            blank = .None
+            joint = .None
+            col = wide_in(all[from..i])
+            continue
+        }
+        match end {
+            .Blank => { blank = .Some(i + 1); joint = .None },
+            .After => joint = .Some(i + 1),
+            .Before => if i > from { joint = .Some(i) },
+            .No => {},
+        }
+        col += all[i].wide
+        i += 1
+    }
+    out.push((from, all.len))
+    out
+}
+
+/// Without the blank that a line ends with.
+pub fn trimmed(all: [Glyph]) -> [Glyph] { if all.len > 0 && all[all.len - 1].end is .Blank { all[..all.len - 1] } else { all } }

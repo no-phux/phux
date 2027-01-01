@@ -1,7 +1,5 @@
 //! How an `APPLY_INPUT` reply reads: delivery, refusal, and verdict.
 
-use phux_protocol::wire::frame::{CommandResult, ErrorCode};
-
 /// How the batch ended up, as reported in `--json`'s `delivery` field.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Delivery {
@@ -27,8 +25,7 @@ impl Delivery {
 }
 
 /// A refusal in which nothing was written and which resubmitting the
-/// identical batch cannot fix (exit 2). `RESOURCE_EXHAUSTED` is
-/// [`ApplyVerdict::Busy`] instead: it can succeed unchanged.
+/// identical batch cannot fix (exit 2).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Refusal {
     /// The prompt text is empty; there is nothing to submit.
@@ -132,66 +129,5 @@ impl std::fmt::Display for Refusal {
             }
             Self::NotQuiet(_) => f.write_str("someone kept typing into the pane until the timeout"),
         }
-    }
-}
-
-/// The one reading an `APPLY_INPUT` reply has.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ApplyVerdict {
-    /// Every byte was accepted into the tty input queue and flushed.
-    Acked,
-    /// The server-wide lane was busy; nothing written, retried under the
-    /// same operation id.
-    Busy(String),
-    /// Nothing was written for another proven reason (no PTY, writer queue
-    /// full or closed). Not auto-retried, but safe to resubmit.
-    NotWritten(String),
-    /// Nothing was written and the identical batch cannot succeed.
-    Refused(Refusal),
-    /// The Terminal is gone or was never here.
-    NotFound(String),
-    /// Delivery is indeterminate. Terminal: a same-id retry replays it and a
-    /// new-id retry duplicates.
-    Unknown(String),
-}
-
-/// Map one `APPLY_INPUT` reply onto its single reading.
-///
-/// `INTERNAL_ERROR`, `INPUT_DELIVERY_UNKNOWN`, and any code or shape this
-/// build cannot name pessimize to [`ApplyVerdict::Unknown`]: an optimistic
-/// default is how a duplicate gets written.
-#[must_use]
-pub fn classify(result: &CommandResult) -> ApplyVerdict {
-    let (code, message) = match result {
-        CommandResult::Ok | CommandResult::OkWith(_) => return ApplyVerdict::Acked,
-        CommandResult::Error { code, message } => (*code, message.clone()),
-        _ => {
-            return ApplyVerdict::Unknown(
-                "the server answered APPLY_INPUT with a result this build cannot read".to_owned(),
-            );
-        }
-    };
-    match code {
-        ErrorCode::ResourceExhausted => ApplyVerdict::Busy(message),
-        ErrorCode::InputNotWritten => ApplyVerdict::NotWritten(message),
-        ErrorCode::PreconditionFailed => ApplyVerdict::Refused(Refusal::NotQuiet(message)),
-        ErrorCode::InputLeaseHeld => ApplyVerdict::Refused(Refusal::InputLeaseHeld(message)),
-        ErrorCode::CanonicalLimitExceeded => {
-            ApplyVerdict::Refused(Refusal::CanonicalLimitExceeded(message))
-        }
-        ErrorCode::UnsafePaste => ApplyVerdict::Refused(Refusal::UnsafePaste(message)),
-        // `UNSUPPORTED`: the server did not understand the batch, so nothing
-        // was written and the identical batch cannot succeed there, as with
-        // the acknowledged-input journal.
-        ErrorCode::InvalidCommand
-        | ErrorCode::MalformedMessage
-        | ErrorCode::UnknownMessageType
-        | ErrorCode::Unsupported => ApplyVerdict::Refused(Refusal::InvalidBatch(message)),
-        ErrorCode::PermissionDenied => ApplyVerdict::Refused(Refusal::PermissionDenied(message)),
-        ErrorCode::UnsupportedSatelliteRoute | ErrorCode::SatelliteUnreachable => {
-            ApplyVerdict::Refused(Refusal::SatelliteTarget { host: message })
-        }
-        ErrorCode::TerminalNotFound => ApplyVerdict::NotFound(message),
-        _ => ApplyVerdict::Unknown(message),
     }
 }

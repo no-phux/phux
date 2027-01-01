@@ -19,14 +19,16 @@ static INSTALLED: Mutex<Option<Duration>> = Mutex::new(None);
 ///
 /// Process-wide; `None` waits forever. A deadline that fires is an
 /// [`AttachError::Io`] of kind `TimedOut` naming the server and the
-/// duration (see [`AttachError::is_timeout`]).
+/// duration.
 pub fn install_deadline(deadline: Option<Duration>) {
     *INSTALLED
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner) = deadline;
 }
 
-pub(super) fn installed() -> Option<Duration> {
+/// What [`install_deadline`] said last. `None` waits forever.
+#[must_use]
+pub fn installed() -> Option<Duration> {
     *INSTALLED
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)

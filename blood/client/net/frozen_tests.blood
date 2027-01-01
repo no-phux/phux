@@ -1,0 +1,18 @@
+/// The records released clients left on people's computers, over the files in golden/frozen. Never edit one.
+namespace bphux.net
+
+priv fn frozen(name: str) -> str needs { std.sys.Fs } {
+    std.sys.Fs.read_text(bphux.in_repo("blood/client/net/golden/frozen/${name}/0001.json")) ?? ""
+}
+
+test "what a released client remembered is still read" {
+    provide { std.sys.Host } {
+        assert folded_of(frozen("collapsed-projects")) == ["github.com/no-phux/phux"]
+        let kept = filter_of(frozen("agents-filter"))
+        assert kept.scope == .All && kept.on == "mini"
+        let stages = std.json.decode<Vec<std.json.Value>>(frozen("onboarding"))?
+        let said: Vec<Moment> = []
+        for stage in stages { said.push(moment_at(stage_in(std.json.encode(stage)))) }
+        assert said == [Moment.First, .None, .Return, .Return, .None]
+    }
+}

@@ -200,6 +200,7 @@ impl Own {
         };
         self.alone = None;
         self.keep(view, &now);
+        self.keep_in_front(view);
         self.use_block(self.drawn(view, now.focus));
         true
     }
@@ -236,17 +237,6 @@ impl Own {
         let now = self.now(view)?;
         let stack = nearest(&now.layout, now.focus, side)?;
         Some(self.drawn(view, self.in_front(stack, None)))
-    }
-
-    /// The block that had the keyboard before this one and can have it again.
-    #[must_use]
-    pub fn last_block(&self, view: &SessionView) -> Option<BlockKey> {
-        let focused = self.under(view);
-        let mut used = self.used.iter().rev().copied();
-        used.find(|block| {
-            let here = view.block(*block).is_some() || view.tab_of(*block).is_some();
-            Some(*block) != focused && here && view.closing(*block).is_none()
-        })
     }
 
     /// The tab that was used before this one and is still here.

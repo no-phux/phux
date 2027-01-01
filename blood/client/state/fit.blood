@@ -1,0 +1,14 @@
+/// The size of each pane, as the server is told it.
+namespace bphux.state
+
+/// Tells the server the size of every pane on screen that changed. Nothing is said while the window
+/// is too small for the tab: the sizes are leftovers then.
+pub fn Core.fit(mut c: Core, spots: [Spot]) {
+    if fits(spots) && c.client.connection is .Attached { c.fit_views(spots) }
+}
+
+pub fn Core.resize_window(mut c: Core, cols: u64, rows: u64) {
+    if c.client.cols == cols && c.client.rows == rows { return }
+    c.client.cols = cols
+    c.client.rows = rows
+}

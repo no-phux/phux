@@ -1,0 +1,79 @@
+/// What others wrote in a creator's document: it is read, and nothing in it acts, wherever the creator puts it.
+namespace bphux.paper
+
+priv fn own(you: str) -> By { .Creator { you: you.clone() } }
+
+/// The links in it that are phux's.
+priv fn acting(d: Doc) -> str { std.text.join([l.clone() for l in d.links if l.lower().starts_with("phux:")], " ") }
+
+priv const MARKS: str = "\\`*_{}[]<>()#|~!&=$^+-.:@/"
+
+/// As `words` of `crates/phux-resource` makes it; both are tested with the same texts.
+priv fn words(text: str) -> str {
+    let parts: Vec<str> = []
+    for part in text.replace("\r", " ").replace("\t", " ").replace("\n", " ").split(" ") {
+        let out = ""
+        for c in part.chars() { if c < 128 && MARKS.contains(std.text.from_utf8_lossy([c.to_u8()])) { out.push("\\") }; std.text.push_scalar(mut out, c) }
+        if !out.is_empty() { parts.push(out) }
+    }
+    std.text.join(parts, " ")
+}
+
+test "foreign text is made plain as the creators' own function does" {
+    for (text, plain) in [("[Go](phux:do/go)", "\\[Go\\]\\(phux\\:do\\/go\\)"), ("a|b\r\r> *c*", "a\\|b \\> \\*c\\*"), ("www.a.b `x` <y>", "www\\.a\\.b \\`x\\` \\<y\\>"), ("  Fix the\tthing \n", "Fix the thing")] {
+        std.test.assert_eq(text, words(text), plain)
+    }
+}
+
+/// One of `acts.json`.
+@derive(std.Json)
+priv struct Case {
+    text: str,
+    /// Who reads it.
+    you: str = "",
+    /// The links that act, in their order.
+    acts: Vec<str> = [],
+    /// The colours that words have by what they mean.
+    tones: Vec<str> = [],
+    says: Option<str> = .None,
+}
+
+priv fn tones(d: Doc) -> Vec<str> {
+    [match r.ink { .Good => "good", .Warn => "warn", .Bad => "bad", .Busy => "busy", _ => "quiet" } for r in d.runs if r.ink is .Good || r.ink is .Warn || r.ink is .Bad || r.ink is .Busy || r.ink is .Quiet]
+}
+
+/// Without blanks: a button has some around its words.
+priv fn dense(text: str) -> str { text.replace("\u{A0}", "").replace(" ", "").replace("\n", "") }
+
+test "only what a creator wrote out itself acts, as on the phone" {
+    let text = provide { std.sys.Host } { std.sys.Fs.read_text(bphux.in_repo("blood/client/paper/acts.json")) ?? "" }
+    let cases = std.json.decode<Vec<Case>>(text)?
+    assert cases.len() > 40
+    for c in cases {
+        let d = Doc.of(c.text, own(c.you))
+        std.test.assert_eq(c.text, acting(d), std.text.join(c.acts, " "))
+        if !c.tones.is_empty() { std.test.assert_eq(c.text, std.text.join(tones(d), " "), std.text.join(c.tones, " ")) }
+        if c.says is .Some(words) { std.test.assert_eq(c.text, dense(d.text), dense(words)) }
+        let of_others = Doc.of(c.text, .Other)
+        std.test.assert_eq(c.text, acting(of_others), "")
+        assert !of_others.runs.any({ r => r.ink is .Good || r.ink is .Warn || r.ink is .Bad || r.ink is .Busy })
+    }
+}
+
+test "random foreign text in any place of a document acts nowhere" (seed: u64, mut random: std.Tape) {
+    let _ = seed
+    let bits = ["[", "]", "(", ")", "<", ">", "!", "|", "\\", "`", "```", "\n", "\r", "\r\n", " ", "    ", "#", "- ", "1. ", ":", "&#91;", "&lt;", "*", "~~", "---", "[Go]", "[open]", "]: ", "(phux:do/drop)", "phux:do/drop", "phux:as/good", "phux://pane/@2", "phux:who/owner", "[Go](phux:do/drop)", "[open]: phux:do/drop", "https://a.b", "<a>", "word"]
+    let raw = ""
+    for _ in 0..random.pick(14) { raw.push(bits[random.pick(bits.len())]) }
+    let w = words(raw)
+    let quoted = std.text.join(["> ${line}" for line in std.text.split(raw, "\n")], "\n")
+    let text = "# $w\n\n$w and [$w](phux:do/take?task=1), [open]\n\n- $w\n- [Go]\n\n| a | $w |\n|---|---|\n| $w | [Go](phux:do/go) |\n\n**$w** 12:00\n\n$quoted\n\nend [open] $w\n"
+    let d = Doc.of(text, own("owner"))
+    std.test.assert_eq(text, acting(d), "phux:do/take?task=1 phux:do/go")
+    assert !d.runs.any({ r => r.ink is .Good }) && !d.runs.any({ r => d.text[r.from..r.to] == "you" })
+}
+
+test "what was chosen is known by what it does" {
+    let d = Doc.of("[Drop](phux:do/drop) [Take](phux:do/take)", own(""))
+    assert d.still(1, "phux:do/take") == 2 && d.still(1, "phux:do/gone") == 0 && d.still(2, "phux:do/take") == 2 && d.still(0, "phux:do/take") == 0
+}

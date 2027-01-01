@@ -1,0 +1,58 @@
+namespace bphux.state
+
+/// A client in which the plugin of `LIST` talks about pane 1.
+priv fn talking() -> Core {
+    let c = plugged()
+    c.act(.RunPlugin { plugin: "e2e.surfaces", action: "live", from: .Key })
+    c.talking.cwd = "/w"
+    c
+}
+
+priv fn asks(mut c: Core, e: Effect) -> str {
+    c.effect(e)
+    match c.talk_reply() { .Some(r) => if r.1 { "last ${r.0}" } else { r.0 }, .None => "waits" }
+}
+
+test "an action that talks is about the pane it began at" {
+    let c = talking()
+    assert c.running.len() == 1 && c.running[0].talk == .Some(1) && c.talking.anchor == .Some(at(1))
+    let _ = c.focus_pane(at(2))
+    let v = std.json.decode<std.json.Value>(asks(mut c, .ReadPanes)) ?? { assert false; return }
+    let all = v.get_view("value") ?? { assert false; return }
+    let one = all.get_view("captured") ?? { assert false; return }
+    let panes = all.get_view("panes") ?? { assert false; return }
+    assert word(one, "pane") == "@1" && panes.len() == 4
+    // Another takes its place, and what the first asked comes to nothing.
+    c.act(.RunPlugin { plugin: "e2e.surfaces", action: "live", from: .Key })
+    assert c.talking.number == 2 && c.talking.anchor == .Some(at(2))
+}
+
+test "a list and a line are answered, or put away" {
+    let c = talking()
+    let pick: Effect = .Pick { title: "Which\x1b[2J", items: [PickItem { id: "a b", label: "One" }, PickItem { id: "c", label: "Two" }] }
+    assert asks(mut c, pick) == "waits"
+    assert c.client.overlay is .Some(.Menu { title, rows, .. }) && title == "Which [2J" && rows.len() == 2
+    c.act(.Dismiss)
+    c.act(.TellPlugin { text: "a b" })
+    c.settle()
+    assert c.talk_reply() is .Some { value } && value.0 == "{\"status\":\"success\",\"value\":{\"kind\":\"pick\",\"id\":\"a b\"}}" && !value.1
+    assert asks(mut c, .Input { title: "Name", initial: "x" }) == "waits"
+    c.settle()
+    assert c.talk_reply() is .None && asks(mut c, .Input { title: "", initial: "" }).contains("another question")
+    assert clean("echo ", 9) == "echo "
+    c.client.overlay = .None
+    c.effect(.Input { title: "Name", initial: "x" })
+    assert c.talk_reply() is .None
+    c.act(.Dismiss)
+    c.settle()
+    assert c.talk_reply() is .Some { value } && value.0.contains("cancelled")
+    // An answer to nothing is none.
+    c.act(.TellPlugin { text: "late" })
+    assert c.talk_reply() is .None
+}
+
+test "keys are written as the server's tools write them" {
+    assert bphux.key_text([255, 255, 255, 255, 255]) == "77777777" && bphux.key_text([1]) == "ae"
+    assert clean("a\x1bbc", 2) == "a "
+    assert head("aé", 2) == "a" && head("aé", 3) == "aé"
+}

@@ -8,19 +8,8 @@
 //! reply is the outcome.
 
 mod checkout;
-mod create;
-mod empty;
-mod rename;
 
 pub use checkout::{DIRECTORY, recorded_checkout, same_place, sessions_at_checkout};
-pub use create::{
-    CreateOutcome, CreateSessionError, CreateSessionRequest, create_session, launch_failure_reason,
-};
-pub use empty::{
-    CreateEmptyOutcome, check_session_directory, create_empty_session,
-    create_empty_session_with_attrs,
-};
-pub use rename::{RenameError, rename_checked};
 
 /// The `phux new --json` document for a session started with a seed pane,
 /// and `phux_new`'s output. `phux ls --json` reports the lifetime.
@@ -36,7 +25,7 @@ pub struct NewSessionDocument<'a> {
 
 /// The `phux rename --json` document for a session, which MCP `phux_rename`
 /// also returns.
-#[derive(Debug, serde::Serialize, schemars::JsonSchema)]
+#[derive(Debug, serde::Serialize)]
 pub struct RenameDocument<'a> {
     /// Document version.
     pub schema_version: crate::agent::document::V1,
@@ -49,7 +38,7 @@ pub struct RenameDocument<'a> {
 }
 
 /// A session's old and new name.
-#[derive(Debug, serde::Serialize, schemars::JsonSchema)]
+#[derive(Debug, serde::Serialize)]
 pub struct Renamed<'a> {
     /// The old name.
     pub from: &'a str,

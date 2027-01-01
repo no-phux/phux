@@ -1,0 +1,109 @@
+/// This machine's ssh-agent for the panes of the server's: `phux agent-pipe` runs beside the loop
+/// for as long as this client does, a line for each thing said (`commands/agent_pipe.rs`). The desktop
+/// app serves one for each computer that its person chose.
+namespace bphux.net
+
+priv const AGENT: u64 = 3
+/// How long phux may take to start. What was asked by then is refused.
+priv const READY_NS: u64 = 10000000000
+
+pub struct Serving {
+    /// The computer whose panes use the agent, or empty when none does.
+    priv host: str = "",
+    /// Where phux is, and the job it is.
+    priv phux: str = "",
+    priv tag: u64 = 0,
+    /// phux has found the agent.
+    priv ready: bool = false,
+    /// There is an agent for phux to find, and since when phux is looking.
+    priv here: bool = false,
+    priv since_ns: u64 = 0,
+    /// The part of a line that has come.
+    priv heard: std.bytes.Bytes = std.bytes.Bytes.new(),
+    /// The last refusal said: a reconnect meets the same again.
+    priv said: str = "",
+}
+
+pub fn Serving.to(host: str, phux: str, tag: u64) -> Serving { Serving { host: host.clone(), phux: phux.clone(), tag } }
+
+/// Offers the agent once for each connection, and passes on what is asked and answered. The offer does not
+/// wait for phux, so that what a pane asks first waits here and is not refused by the server. With no agent
+/// here nothing is offered: it would take the place of another client's. True when something was said that
+/// can be seen.
+pub fn Serving.tend(mut s: Serving, mut jobs: Jobs, mut core: bphux.state.Core) -> bool needs { std.sys.Env, std.sys.Process, std.os.Libc } {
+    if s.host.is_empty() || !(core.client.connection is .Attached) { return false }
+    if !core.signing.settled && !s.offer(mut jobs, mut core) { return false }
+    if !jobs.busy(s.tag) { core.agent_gone(); return false }
+    for l in std.mem.take(mut core.signing.lines) {
+        let line = match l { .Request { id, message } => "request ${id} ${std.enc.hex_str(message)}\n", .Answer { id, yes } => "${if yes { "yes" } else { "no" }} ${id}\n" }
+        jobs.tell(s.tag, line, false)
+    }
+    let seen = s.hear(jobs.hear(s.tag), mut core)
+    if !s.ready && core.now_ns >= s.since_ns + READY_NS {
+        jobs.stop(s.tag)
+        core.signing.settled = true
+        core.agent_gone()
+        s.cannot("phux did not start in time", mut core)
+        return true
+    }
+    // Nothing comes from it unasked.
+    jobs.rest(s.tag, s.ready && !core.agent_busy())
+    seen
+}
+
+/// Starts phux when it does not run, and makes the offer when there is an agent. False when there is nothing
+/// to wait for.
+priv fn Serving.offer(mut s: Serving, mut jobs: Jobs, mut core: bphux.state.Core) -> bool needs { std.sys.Env, std.sys.Process, std.os.Libc } {
+    let why = core.no_agent()
+    if why.is_empty() && !jobs.busy(s.tag) {
+        s.ready = false
+        s.heard.clear()
+        s.here = agent_answers()
+        s.since_ns = core.now_ns
+        if !jobs.start(Task { tag: s.tag, argv: [s.phux.clone(), "agent-pipe", s.host.clone()], limit_ns: 1 << 62, errors: true, listens: true }, core.now_ns) { why = "phux could not be started" }
+    }
+    if !why.is_empty() { core.signing.settled = true; s.cannot(why, mut core); return false }
+    if s.ready || s.here { core.signing.settled = true; core.offer_agent() }
+    true
+}
+
+priv fn agent_answers() -> bool needs { std.sys.Env, std.os.Libc } {
+    let path = var("SSH_AUTH_SOCK")
+    if path.is_empty() { return false }
+    match dial(path) { .Ok(fd) => { std.os.close_quiet(move fd); true }, .Err(_) => false }
+}
+
+/// True when a question came or went.
+priv fn Serving.hear(mut s: Serving, more: std.bytes.Bytes, mut core: bphux.state.Core) -> bool {
+    let seen = false
+    for line in lines_of(mut s.heard, more) { if s.take(line, mut core) { seen = true } }
+    seen
+}
+
+priv fn Serving.take(mut s: Serving, line: str, mut core: bphux.state.Core) -> bool {
+    let words = line.split(" ")
+    if words[0] == "ready" {
+        s.ready = true
+        if !core.signing.settled { core.signing.settled = true; core.offer_agent() }
+        return false
+    }
+    if words.len() < 3 { return false }
+    let id = std.num.parse_u64(words[1]) ?? { return false }
+    if words[0] == "ask" { core.asks_signature(id, line[words[0].len() + words[1].len() + 2..].clone()) }
+    else if words[0] == "reply" { if (try std.enc.hex_decode_vec(words[2])) is .Ok(message) { core.agent_replied(id, message) } }
+    true
+}
+
+priv fn Serving.cannot(mut s: Serving, why: str, mut core: bphux.state.Core) {
+    if s.said == why { return }
+    s.said = why.clone()
+    core.say(.Warning, "ssh-agent not forwarded: ${why}")
+}
+
+/// Without phux nothing answers, until the next connection tries again.
+pub fn Serving.ended(mut s: Serving, d: Done, mut core: bphux.state.Core) {
+    s.ready = false
+    core.signing.settled = true
+    core.agent_gone()
+    s.cannot(failure(d, true), mut core)
+}

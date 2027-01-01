@@ -1,0 +1,198 @@
+/// The dialogue with a plugin's action, `stdio-v1`: JSON lines, one request at a time, and a reply to
+/// each. No I/O; whoever runs the action feeds it what the action printed, and carries out what it asks.
+namespace bphux.state
+
+priv const MOST_FRAME: u64 = 65536
+priv const MOST_TALK: u64 = 1048576
+priv const MOST_REQUESTS: u64 = 128
+priv const MOST_ITEMS: u64 = 256
+
+priv struct PickItem { id: str, label: str, detail: str = "" }
+
+/// What an action asks of the client.
+pub enum Effect {
+    Pick { title: str, items: Vec<PickItem> },
+    Input { title: str, initial: str },
+    ReadPanes,
+    ReadScreen,
+    ListPaths { query: str },
+    FocusPane { pane: str },
+    ResizePane { to: Direction, cells: u64 },
+    OpenPane { pane: str, place: PluginPlace },
+    ClosePane { handle: str },
+    Paste { text: str },
+    Notify { text: str, failure: bool },
+}
+
+/// What the manifest must name for the client to do it.
+pub fn Effect.needs_word(e: Effect) -> str {
+    match e {
+        .Pick { .. } => "client.pick", .Input { .. } => "client.input", .ReadPanes | .ReadScreen => "panes.read",
+        .ListPaths { .. } => "paths.read", .FocusPane { .. } => "panes.focus", .ResizePane { .. } => "panes.resize",
+        .OpenPane { .. } => "panes.open", .ClosePane { .. } => "panes.close", .Paste { .. } => "panes.paste", .Notify { .. } => "client.notify",
+    }
+}
+
+/// How a request ended, when not well.
+@derive(Copy, Eq, Show)
+priv enum Unmet { Cancelled, Unsupported, Refused, Stale, UnknownDelivery }
+
+pub struct Talk {
+    /// The capabilities the manifest names and this client has.
+    pub can: Vec<str> = [],
+    pub partial: Vec<u8> = [],
+    pub total: u64 = 0,
+    /// The last request's id, and whether it is still to be answered.
+    pub id: u64 = 0,
+    pub open: bool = false,
+    /// It said that it is done, and what it said of that.
+    pub complete: Option<str> = .None,
+}
+
+/// What an action sent.
+priv enum Heard { Nothing, Asks { effect: Effect }, Broken { why: str } }
+
+priv fn broken(why: str) -> Heard { .Broken { why: why.clone() } }
+
+/// Takes in what it printed. It may say nothing more until its request is answered, so there is at
+/// most one.
+pub fn Talk.feed(mut t: Talk, bytes: [u8]) -> Heard {
+    if bytes.len() == 0 { return .Nothing }
+    t.total += bytes.len()
+    if t.total > MOST_TALK { return broken("stdio-v1 output/frame limit exceeded") }
+    if t.open { return broken("child pipelined a frame or exited with an effect pending") }
+    if t.complete is .Some(_) { return broken("unexpected frame after complete") }
+    let end = bytes.len()
+    for i in 0..bytes.len() { if bytes[i] == '\n' { end = i; break } }
+    for i in 0..end { t.partial.push(bytes[i]) }
+    if t.partial.len() > MOST_FRAME { return broken("stdio-v1 output/frame limit exceeded") }
+    if end == bytes.len() { return .Nothing }
+    let line = std.mem.take(mut t.partial)
+    if line.is_empty() { return broken("empty JSON line") }
+    if end + 1 < bytes.len() { return broken("child pipelined a frame or exited with an effect pending") }
+    let v = std.json.decode_bytes<std.json.Value>(line) ?? { return broken("invalid stdio-v1 frame: not JSON") }
+    t.take(v)
+}
+
+/// Its output is over. Says what is wrong with that, if anything is.
+pub fn Talk.ended(t: Talk) -> str {
+    if !t.partial.is_empty() { return "unterminated JSON line" }
+    if t.open { return "child pipelined a frame or exited with an effect pending" }
+    if t.complete is .None { "child exited without complete" } else { "" }
+}
+
+pub fn Talk.take(mut t: Talk, v: std.json.Value) -> Heard {
+    let kind = text_at(v, "type") ?? ""
+    if kind == "complete" {
+        if !only(v, ["type", "message"]) || !right(v, "message", false) { return broken("invalid stdio-v1 frame: complete") }
+        t.complete = .Some(text_at(v, "message") ?? "")
+        return .Nothing
+    }
+    if kind != "request" || !only(v, ["type", "id", "effect"]) { return broken("invalid stdio-v1 frame: unknown type or field") }
+    let id: u64 = match v.get_view("id") { .Some(n) => n.as_u64() ?? 0, .None => 0 }
+    if id != t.id + 1 || id > MOST_REQUESTS { return broken("request IDs must be sequential, starting at 1, at most 128") }
+    let .Some(e) = v.get_view("effect") else { return broken("invalid stdio-v1 frame: no effect") }
+    let .Some(effect) = effect_of(e) else { return broken("invalid stdio-v1 frame: effect") }
+    if wrong(effect) is .Some(why) { return .Broken { why } }
+    t.id = id
+    t.open = true
+    .Asks { effect }
+}
+
+/// The words of the shape: an object of no more than `keys`.
+priv fn only(v: std.json.Value, keys: [str]) -> bool {
+    if !v.is_object() { return false }
+    let n: u64 = 0
+    for k in keys { if v.get_view(k) is .Some(_) { n += 1 } }
+    n == v.len()
+}
+
+priv fn text_at(v: std.json.Value, key: str) -> Option<str> {
+    let .Some(x) = v.get_view(key) else { return .None }
+    x.as_str()
+}
+
+/// Whether `key` holds text, or is left out where that is allowed.
+priv fn right(v: std.json.Value, key: str, needed: bool) -> bool {
+    match v.get_view(key) { .Some(x) => x.is_str(), .None => !needed }
+}
+
+/// `.None` for anything that is not exactly an effect: nothing of a request is guessed.
+priv fn effect_of(e: std.json.Value) -> Option<Effect> {
+    let word = text_at(e, "effect")?
+    match word {
+        "pick" => {
+            if !only(e, ["effect", "title", "items"]) { return .None }
+            let title = text_at(e, "title")?
+            let list = e.get_view("items")?
+            if !list.is_array() { return .None }
+            let items: Vec<PickItem> = []
+            let n: u64 = 0
+            while list.at_view(n) is .Some(x) {
+                n += 1
+                if !only(x, ["id", "label", "detail"]) || !right(x, "detail", false) { return .None }
+                items.push(PickItem { id: text_at(x, "id")?, label: text_at(x, "label")?, detail: text_at(x, "detail") ?? "" })
+            }
+            .Some(.Pick { title, items })
+        },
+        "input" => {
+            if !only(e, ["effect", "title", "initial"]) || !right(e, "initial", false) { return .None }
+            .Some(.Input { title: text_at(e, "title")?, initial: text_at(e, "initial") ?? "" })
+        },
+        "read_panes" => if only(e, ["effect"]) { .Some(.ReadPanes) } else { .None },
+        "read_screen" => if only(e, ["effect"]) { .Some(.ReadScreen) } else { .None },
+        "list_paths" => { if !only(e, ["effect", "query"]) { return .None }; .Some(.ListPaths { query: text_at(e, "query")? }) },
+        "focus_pane" => { if !only(e, ["effect", "pane"]) { return .None }; .Some(.FocusPane { pane: text_at(e, "pane")? }) },
+        "resize_pane" => {
+            if !only(e, ["effect", "direction", "amount"]) { return .None }
+            let to: Direction = match text_at(e, "direction")? { "left" => .Left, "right" => .Right, "up" => .Up, "down" => .Down, _ => { return .None } }
+            .Some(.ResizePane { to, cells: e.get_view("amount")?.as_u64()? })
+        },
+        "open_pane" => {
+            if !only(e, ["effect", "pane", "placement"]) { return .None }
+            let place: PluginPlace = match text_at(e, "placement")? { "overlay" => .Overlay, "split" => .Split, "tab" => .Tab, "zoomed" => .Zoomed, _ => { return .None } }
+            .Some(.OpenPane { pane: text_at(e, "pane")?, place })
+        },
+        "close_pane" => { if !only(e, ["effect", "handle"]) { return .None }; .Some(.ClosePane { handle: text_at(e, "handle")? }) },
+        "paste" => { if !only(e, ["effect", "text"]) { return .None }; .Some(.Paste { text: text_at(e, "text")? }) },
+        "notify" => {
+            if !only(e, ["effect", "message", "error"]) { return .None }
+            let failure = match e.get_view("error") { .Some(x) => x.as_bool()?, .None => false }
+            .Some(.Notify { text: text_at(e, "message")?, failure })
+        },
+        _ => .None,
+    }
+}
+
+/// Why an effect of the right shape is out of bounds.
+priv fn wrong(e: Effect) -> Option<str> {
+    match e {
+        .Pick { items, .. } => {
+            if items.len() > MOST_ITEMS { return .Some("too many picker items") }
+            for i in 0..items.len() {
+                if items[i].id.is_empty() { return .Some("empty or duplicate picker item ID") }
+                for j in 0..i { if items[j].id == items[i].id { return .Some("empty or duplicate picker item ID") } }
+            }
+            .None
+        },
+        .ListPaths { query } => if query.len() > 1024 || query.contains("\0") { .Some("path query exceeds limit or contains NUL") } else { .None },
+        .ResizePane { cells, .. } => if cells < 1 || cells > 100 { .Some("resize amount must be 1..=100") } else { .None },
+        .Input | .ReadPanes | .ReadScreen | .FocusPane | .OpenPane | .ClosePane | .Paste | .Notify => .None,
+    }
+}
+
+/// The result that says why not, for the reply and for the log.
+priv fn unmet(how: Unmet, why: str) -> str {
+    let word = match how { .Cancelled => "cancelled", .Unsupported => "unsupported", .Refused => "refused", .Stale => "stale", .UnknownDelivery => "unknown_delivery" }
+    "{\"status\":\"${word}\",\"reason\":${std.json.encode(why)}}"
+}
+
+pub fn Talk.answer(mut t: Talk, result: str) -> str {
+    t.open = false
+    "{\"type\":\"reply\",\"id\":${t.id},\"result\":${result}}\n"
+}
+
+/// The client's first line. `context` is JSON already.
+pub fn hello_line(context: str, can: [str], state: str, own: str) -> str {
+    "{\"type\":\"hello\",\"protocol\":\"stdio-v1\",\"context\":${context},\"capabilities\":${std.json.encode(can.to_vec())},\"state_path\":${std.json.encode(state)},\"invocation_path\":${std.json.encode(own)}}\n"
+}

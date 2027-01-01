@@ -1,0 +1,58 @@
+/// Which rows of a list what was typed finds, best first, by Blood's `fuzzy`. Every word must be in the row:
+/// in its label, or for less in its detail, where it stands as it was typed. A word with a capital is read exactly.
+namespace bphux.input
+
+/// What a letter in the detail is worth. One in the label is worth 16, and more at the start of a word or after the
+/// letter before it.
+priv const IN_DETAIL: i64 = 10
+
+/// What was typed, word by word. A word is no `fzf` query: a session may be called `!main`.
+pub struct Wanted { priv m: fuzzy.Matcher, priv words: Vec<Word> }
+
+/// `slot` is what `fuzzy` prepares once to find the word as it stands.
+priv struct Word { text: str, slot: fuzzy.AnchorSlot }
+
+pub fn Wanted.new(typed: str) -> Wanted {
+    Wanted { m: fuzzy.Matcher.new(.Smart), words: [Word { text: w.clone(), slot: fuzzy.AnchorSlot.new(w, fuzzy.fold_of(.Smart, w)) } for w in typed.split_whitespace()] }
+}
+
+pub fn Wanted.is_empty(w: Wanted) -> bool { w.words.is_empty() }
+
+/// How well a row has the words, or nothing when one is missing. Of two that are as good the shorter label wins.
+pub fn Wanted.score(mut w: Wanted, label: str, detail: str) -> Option<i64> {
+    let total = 0 - std.num.min(label.len() / 4, 16).to_i64()
+    for word in w.words {
+        if w.m.score_only(word.text, label) is .Some(n) { total += n; continue }
+        let _ = w.m.anchored_span(word.slot, detail, .Exact)?
+        total += word.text.len().to_i64() * IN_DETAIL
+    }
+    .Some(total)
+}
+
+/// The parts of a label that the words are found by, as where each begins and how long it is.
+pub fn Wanted.marks(mut w: Wanted, label: str) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = []
+    for word in w.words {
+        let hit = w.m.match_indices(word.text, label) ?? { continue }
+        for at in hit.positions {
+            let last = out.len()
+            if last > 0 && out[last - 1].0 + out[last - 1].1 == at { out[last - 1].1 += 1 } else { out.push((at, 1)) }
+        }
+    }
+    out
+}
+
+/// The best first, and what is as good in the order it came.
+pub fn by_score(mut found: Vec<(i64, u64)>) {
+    found.sort_by { (a: (i64, u64), b: (i64, u64)) -> std.Ordering => if a.0 == b.0 { a.1.cmp(b.1) } else { b.0.cmp(a.0) } }
+}
+
+/// The rows a filter leaves, best first, as indexes into `rows`.
+pub fn matching(rows: Vec<bphux.state.Choice>, filter: str) -> Vec<u64> {
+    let wanted = Wanted.new(filter)
+    if wanted.is_empty() { return [i for i in 0..rows.len()] }
+    let found: Vec<(i64, u64)> = []
+    for i in 0..rows.len() { if wanted.score(rows[i].label, rows[i].detail) is .Some(n) { found.push((n, i)) } }
+    by_score(mut found)
+    [f.1 for f in found]
+}

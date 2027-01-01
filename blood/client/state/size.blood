@@ -1,0 +1,64 @@
+/// The size of the terminals in a session.
+namespace bphux.state
+
+pub fn Core.lock_size(mut c: Core, locked: bool) {
+    if c.only_looks() { c.say(.Warning, "You only watch here, so the sizes stay as they are"); return }
+    let .Some(l) = std.mem.take(mut c.link) else { return }
+    l.lock_size(mut c.out, locked)
+    c.link = .Some(move l)
+    for i in 0..c.far.len() { c.on_far(i) { mut l, mut out => l.lock_size(mut out, locked) } }
+    c.locked = locked
+    c.say(.Info, if locked { "view size locked; other clients see these panes letterboxed or cropped" } else { "view size unlocked; whoever types in a pane sizes it" })
+}
+
+/// Every screen is to show the pane at the size it has here, or that is over.
+pub fn Core.want_size(mut c: Core, pane: PaneId, wanted: bool) {
+    let block = c.block_of(pane) ?? { return }
+    c.on_link(block) { mut l, mut out => l.want_size(mut out, block, wanted) }
+}
+
+/// Whether the size of the pane is that of another screen.
+pub fn Core.sized_elsewhere(mut c: Core, pane: PaneId) -> bool {
+    let block = c.block_of(pane) ?? { return false }
+    let so = false
+    c.on_link(block) { mut l, _ => so = l.sized_elsewhere(block) }
+    so
+}
+
+/// How a pane came to its size and what was typed into it, in a line for a check that failed.
+pub fn Core.size_facts(mut c: Core, pane: PaneId) -> str {
+    let block = c.block_of(pane) ?? { return "no block" }
+    let said = ""
+    c.on_link(block) { mut l, _ => said = l.size_facts(block) }
+    let shown = match c.client.pane(pane) { .Some(p) => "${p.replica.screen.cols()}x${p.replica.screen.rows()}", .None => "nothing" }
+    "shown ${shown} ${said}"
+}
+
+/// Opens, sizes and closes views as the screen now is.
+pub fn Core.fit_views(mut c: Core, spots: [Spot]) {
+    let at: Vec<(bphux.server.Key, u64, u64)> = []
+    for s in spots { if c.block_of(s.pane) is .Some(k) { at.push((k, s.rect.w, s.rect.h)) } }
+    // Their pictures are the last to go.
+    c.in_view.clear()
+    for s in spots {
+        let _ = c.keep_room(s)
+        c.in_view.push(s.pane.clone())
+        if c.cell is .Some(cell) { if c.pane_at(s.pane) is .Some(i) { c.client.panes[i].replica.set_cell(cell) } }
+    }
+    c.fit_far(at)
+    let .Some(l) = std.mem.take(mut c.link) else { return }
+    l.cell = c.cell
+    l.gives_way = c.gives_way
+    l.display = c.display
+    l.trim(mut c.out)
+    for s in at { if c.far_of(s.0) is .None { l.fit(mut c.out, s.0, s.1, s.2) } }
+    c.link = .Some(move l)
+}
+
+pub fn Core.zoom(mut c: Core) {
+    let on = match c.client.tab() { .Some(t) => !t.zoomed, .None => return }
+    let .Some(l) = std.mem.take(mut c.link) else { return }
+    if l.mirror.view is .Some(v) { let _ = l.own.zoom(v, on) }
+    c.link = .Some(move l)
+    c.show_session()
+}

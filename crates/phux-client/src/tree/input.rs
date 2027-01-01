@@ -3,10 +3,10 @@
 //! receives it as a `document_input` event alongside its publishes.
 
 use phux_protocol::ids::ResourceId;
-use phux_protocol::wire::frame::{AgentEvent, Command, CommandResult, ErrorCode, FrameKind};
+use phux_protocol::wire::frame::{
+    AgentEvent, Command, CommandResult, CommandValue, ErrorCode, FrameKind,
+};
 pub use phux_protocol::wire::frame::{DocumentInput, DocumentKey};
-
-use phux_client_core::document_input::copied_text;
 
 use super::{TreeError, map_refusal, require_support};
 use crate::attach::AttachError;
@@ -51,36 +51,6 @@ pub fn activity<'a>(frame: &'a FrameKind, resource: &ResourceId) -> Option<&'a s
         } if at == resource => Some(origin),
         _ => None,
     }
-}
-
-/// Send `input` to the producer of `resource`.
-///
-/// # Errors
-///
-/// [`TreeError::NoProducer`] when nothing produces the document now, the
-/// server's other refusals, or a connection failure.
-pub async fn send_input(
-    conn: &mut Connection,
-    resource: &ResourceId,
-    input: DocumentInput,
-) -> Result<(), TreeError> {
-    send(conn, resource, input, &mut Vec::new()).await.map(drop)
-}
-
-/// The host clipboard's text, from the producer of `resource`.
-///
-/// # Errors
-///
-/// As [`send_input`], and the producer's reason when it could not read
-/// the clipboard.
-pub async fn copy_clipboard(
-    conn: &mut Connection,
-    resource: &ResourceId,
-) -> Result<String, TreeError> {
-    let input = DocumentInput::CopyClipboard { reply: 0 };
-    send(conn, resource, input, &mut Vec::new())
-        .await?
-        .ok_or_else(|| AttachError::Protocol("the copy answered without text".to_owned()).into())
 }
 
 /// Answer copy `reply` on `resource`, which this connection produces, with
@@ -133,6 +103,17 @@ async fn send(
             "SEND_DOCUMENT_INPUT answered with an unrecognised result: {other:?}"
         ))
         .into()),
+    }
+}
+
+/// The text of the host's clipboard in the reply to a copy; `None` when
+/// nothing was copied.
+fn copied_text(result: &CommandResult) -> Option<String> {
+    match result {
+        CommandResult::OkWith(CommandValue::Bytes(bytes)) if !bytes.is_empty() => {
+            Some(String::from_utf8_lossy(bytes).into_owned())
+        }
+        _ => None,
     }
 }
 

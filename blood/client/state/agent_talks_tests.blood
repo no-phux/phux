@@ -1,0 +1,215 @@
+/// An agent runs in the first pane, and its session offers its conversation.
+namespace bphux.state
+
+priv const G: bphux.server.Key = bphux.server.Key { hi: 1, lo: 9 }
+priv const H: bphux.server.Key = bphux.server.Key { hi: 1, lo: 10 }
+priv const TALKS: str = "\"talk\":{}"
+/// The stream of the conversation.
+priv const STREAM: u64 = 77
+
+/// The session `k` of an agent in the first pane. `more` is said beside its provider, and `rest` beside its status.
+priv fn agent_json(k: bphux.server.Key, created: u64, more: str, rest: str) -> str {
+    "{\"block\":{\"key\":\"${k.text()}\",\"alias\":0,\"session\":\"${S.text()}\",\"home\":\"here\",\"facts\":{},\"made_by\":{\"creator\":\"phux.agent\",\"flavor\":\"session\"},\"bound_to\":\"${A.text()}\",\"created\":${created},\"run\":{\"id\":1,\"state\":\"running\"}},\"status\":{\"activity\":\"unknown\",\"detail\":{\"provider\":\"opencode\",${more}}}${rest}}"
+}
+
+/// The session is read again, with those agents in it.
+priv fn reread(mut c: Core, revision: u64, agents: str) fails { std.Malformed } {
+    let json = session_of(4, leaf_json(B), agents).replace("\"view\":4", "\"view\":${revision}")
+    c.apply(bphux.server.SESSION_VIEW, frame([(1, num(3, 4)), (4, std.bytes.of_str(json))]))?
+    c.settle()
+}
+
+priv fn bytes_of(k: bphux.server.Key) -> Vec<u8> { k.bytes().view_of().to_vec() }
+
+priv fn first() -> PaneId { PaneId.local(1) }
+
+/// Nothing is shown as a conversation yet.
+priv fn with_agent(more: str) -> Core fails { std.Malformed } {
+    let c = Core.new(81, 24, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])
+    c.meet(bphux.server.Link.new("work", .Makes { what: bphux.Launch {} }))
+    c.apply(bphux.HELLO_OK, frame([(5, bytes_of(S)), (12, bytes_of(S)), (13, num(4, 4))]))?
+    c.apply(bphux.server.APPLIED, frame([(1, num(1, 4)), (4, std.bytes.of_str("{\"session\":\"${S.text()}\",\"tabs\":[],\"blocks\":[],\"views\":[]}"))]))?
+    reread(mut c, 4, ",${agent_json(G, 5, more, "")}")?
+    let _ = gone_out(mut c)
+    c
+}
+
+priv fn shows(mut c: Core, on: bool) { c.act(.ShowTalk { pane: first(), on }); c.settle() }
+
+/// The views of a conversation that were asked for: the request and the session.
+priv fn asked_views(all: [(u8, Vec<u8>)]) -> Vec<(Vec<u8>, Vec<u8>)> {
+    [((bphux.field(f.1, 1) ?? b"").to_vec(), (bphux.field(f.1, 4) ?? b"")[16..].to_vec()) for f in all if f.0 == bphux.server.VIEW_OPEN && bphux.field(f.1, 5) == .Some(std.bytes.of_str("conversation"))]
+}
+
+priv fn closed_views(all: [(u8, Vec<u8>)]) -> Vec<u64> { [bphux.uint(f.1, 2) for f in all if f.0 == bphux.server.VIEW_CLOSE] }
+
+priv fn opens(mut c: Core, request: [u8], stream: u64) fails { std.Malformed } {
+    c.apply(bphux.server.VIEW_OPENED, frame([(1, request.to_vec()), (2, num(stream, 8)), (5, std.bytes.of_str("talk/1"))]))?
+    c.settle()
+}
+
+/// A whole picture, in two parts.
+priv fn cuts(mut c: Core, stream: u64, cut: u64, after: u64, json: [u8]) fails { std.Malformed } {
+    c.apply(bphux.server.CUT_BEGIN, frame([(2, num(stream, 8)), (4, num(cut, 4)), (5, num(after, 8)), (7, std.bytes.of_str("talk/1"))]))?
+    let half = json.len / 2
+    c.apply(bphux.server.CUT_CHUNK, frame([(2, num(stream, 8)), (4, num(cut, 4)), (5, num(0, 4)), (6, json[..half].to_vec())]))?
+    c.apply(bphux.server.CUT_CHUNK, frame([(2, num(stream, 8)), (4, num(cut, 4)), (5, num(1, 4)), (6, json[half..].to_vec())]))?
+    c.apply(bphux.server.CUT_READY, frame([(2, num(stream, 8)), (4, num(cut, 4))]))?
+    c.settle()
+}
+
+priv fn changes(mut c: Core, stream: u64, cut: u64, seq: u64, json: [u8]) fails { std.Malformed } {
+    c.apply(bphux.server.OUTPUT, frame([(2, num(stream, 8)), (4, num(cut, 4)), (5, num(seq, 8)), (6, json.to_vec())]))?
+    c.settle()
+}
+
+/// The conversation of the file that the Rust side reads too is open.
+priv fn reading() -> Core needs { std.sys.Fs } fails { std.Malformed } {
+    let c = with_agent(TALKS)?
+    shows(mut c, true)
+    let asked = asked_views(gone_out(mut c))
+    assert asked.len() == 1 && asked[0].1 == bytes_of(G)
+    opens(mut c, asked[0].0, STREAM)?
+    cuts(mut c, STREAM, 0, 0, bphux.server.talk_json("cut"))?
+    c
+}
+
+priv fn texts(c: Core) -> Vec<str> { [s.text.clone() for s in c.agent_talks[0].talk.said] }
+
+priv fn says(id: str, text: str) -> Vec<u8> { std.bytes.of_str("{\"changes\":[{\"put\":{\"id\":\"${id}\",\"role\":\"user\",\"text\":${std.json.encode(text)},\"final\":true}}]}").view_of().to_vec() }
+
+priv fn state(rest: str) -> Vec<u8> { std.bytes.of_str("{\"changes\":[{\"state\":{${rest}}}]}").view_of().to_vec() }
+
+test "a conversation is one view, and its changes make what they make on the server" {
+    provide { std.sys.Host } {
+        let c = reading()?
+        assert c.agent_talks[0].known && c.agent_talks[0].is_busy() && c.agent_talks[0].talk.state.agent == "build"
+        let json = bphux.server.talk_json("chunks")
+        let all = std.json.Cursor.new(json)
+        let seq: u64 = 0
+        while all.next_elem()? is .Some(x) { seq += 1; changes(mut c, STREAM, 0, seq, x.raw()?)? }
+        assert c.agent_talks[0].talk == bphux.server.read_talk(bphux.server.talk_json("after"))?
+        assert c.agent_talks[0].stands() == "It restarts" && !c.agent_talks[0].is_busy() && asked_views(gone_out(mut c)).is_empty()
+    }
+}
+
+test "only an agent that offers it can be shown so, and the others say why" {
+    let c = with_agent(TALKS)?
+    assert c.has_agent(first()) && !c.has_agent(PaneId.local(2)) && !c.shows_talk(first())
+    let no = with_agent("\"talk\":{\"why\":\"It runs a server of its own\"}")?
+    assert !no.has_agent(first()) && no.why_no_talk(first()) == "It runs a server of its own"
+    let only = with_agent("\"over\":false")?
+    assert !only.has_agent(first()) && only.why_no_talk(first()).contains("terminal")
+    let over = with_agent("\"over\":true,${TALKS}")?
+    assert !over.has_agent(first()) && over.why_no_talk(first()).is_empty()
+    // Its session is no pane beside the one that it runs in.
+    assert c.client.panes.len() == 2
+    // OpenCode without phux's newest plugin.
+    reread(mut c, 5, "")?
+    c.client.panes[0].agent = "opencode"
+    assert c.why_no_talk(first()).contains("plugin add @phux/opencode@blood")
+}
+
+test "after a change that was lost all of it is asked for again, and what was read stays meanwhile" {
+    provide { std.sys.Host } {
+        let c = reading()?
+        let _ = gone_out(mut c)
+        changes(mut c, STREAM, 0, 2, says("late", "late"))?
+        let out = gone_out(mut c)
+        let asked = asked_views(out)
+        assert closed_views(out) == [STREAM] && asked.len() == 1 && texts(c).len() == 4
+        opens(mut c, asked[0].0, STREAM + 1)?
+        // The server has nothing but its own first picture yet.
+        cuts(mut c, STREAM + 1, 0, 0, bphux.server.talk_json("joining"))?
+        assert texts(c).len() == 4 && !c.agent_talks[0].is_live() && c.agent_talks[0].stands().is_empty()
+        cuts(mut c, STREAM + 1, 1, 3, bphux.server.talk_json("cut"))?
+        changes(mut c, STREAM + 1, 1, 4, says("u9", "new"))?
+        assert texts(c).contains("new") && !texts(c).contains("late")
+    }
+}
+
+test "with the terminal shown again nothing is followed, keys go there, and the draft waits" {
+    provide { std.sys.Host } {
+        let c = reading()?
+        types(mut c, "later")
+        let _ = gone_out(mut c)
+        shows(mut c, false)
+        assert closed_views(gone_out(mut c)) == [STREAM] && !c.shows_talk(first()) && texts(c).len() == 4
+        types(mut c, "ls")
+        assert c.agent_talks[0].draft.line.text == "later"
+        // Back again, and away before it is open: it is closed when it opens, whatever is asked for meanwhile.
+        shows(mut c, true)
+        let asked = asked_views(gone_out(mut c))
+        shows(mut c, false)
+        opens(mut c, asked[0].0, 80)?
+        assert closed_views(gone_out(mut c)) == [80] && texts(c).len() == 4
+    }
+}
+
+test "the next session of the pane goes on where the last one was, with its draft" {
+    provide { std.sys.Host } {
+        let c = reading()?
+        types(mut c, "and then")
+        let _ = gone_out(mut c)
+        c.apply(bphux.server.VIEW_END, frame([(2, num(STREAM, 8)), (4, num(3, 1))]))?
+        reread(mut c, 5, "")?
+        assert asked_views(gone_out(mut c)).is_empty() && texts(c).len() == 4 && c.shows_talk(first()) && c.agent_talks[0].stands().contains("No agent runs here")
+        c.client.panes[0].agent = "opencode"
+        c.settle()
+        assert c.agent_talks[0].stands().contains("Begin it in the terminal")
+        reread(mut c, 6, ",${agent_json(H, 9, TALKS, "")}")?
+        let asked = asked_views(gone_out(mut c))
+        assert asked.len() == 1 && asked[0].1 == bytes_of(H) && texts(c).len() == 4
+        opens(mut c, asked[0].0, 90)?
+        cuts(mut c, 90, 0, 0, b"{\"entries\":[],\"state\":{\"phase\":\"live\"}}")?
+        assert texts(c).is_empty() && c.agent_talks[0].draft.line.text == "and then"
+    }
+}
+
+test "a view that is not allowed goes back to the terminal and says why" {
+    let c = with_agent(TALKS)?
+    shows(mut c, true)
+    let asked = asked_views(gone_out(mut c))
+    c.apply(bphux.ERROR, frame([(1, asked[0].0.clone()), (2, num(1, 2)), (3, b"You may only watch".to_vec()), (4, b"{\"reason\":\"not_allowed\"}".to_vec())]))?
+    c.settle()
+    assert !c.shows_talk(first()) && c.client.notices.any({ n => n.text.contains("You may only watch") }) && asked_views(gone_out(mut c)).is_empty()
+}
+
+test "the newest session that is not over is the one that is read" {
+    let more = ",${agent_json(G, 5, "\"over\":true", "")},${agent_json(H, 9, TALKS, "")},${agent_json(bphux.server.Key { hi: 1, lo: 11 }, 12, "\"over\":true", "")}"
+    let v = bphux.server.View.of(bphux.server.read_view(std.bytes.of_str(session_of(4, leaf_json(B), more))) ?? { assert false; return })
+    assert (if v.agent_of(A) is .Some(r) { r.block.key == H } else { false }) && v.agent_of(B) is .None
+}
+
+test "why a conversation could not be shown is said until it is shown" {
+    let c = with_agent(TALKS)?
+    shows(mut c, true)
+    let asked = asked_views(gone_out(mut c))
+    c.apply(bphux.ERROR, frame([(1, asked[0].0.clone()), (2, num(1, 2)), (3, b"Too many wait there".to_vec()), (4, b"{\"reason\":\"busy\"}".to_vec())]))?
+    c.settle()
+    assert c.agent_talks[0].says == "Too many wait there"
+    shows(mut c, false)
+    shows(mut c, true)
+    opens(mut c, asked_views(gone_out(mut c))[0].0, STREAM)?
+    assert c.agent_talks[0].says == "Too many wait there"
+    cuts(mut c, STREAM, 0, 0, b"{\"entries\":[],\"state\":{\"phase\":\"live\"}}")?
+    assert c.agent_talks[0].says.is_empty()
+}
+
+test "one that is only read is shown, and nothing goes to it from here" {
+    provide { std.sys.Host } {
+        let c = with_agent("\"talk\":{\"can\":[]}")?
+        assert c.has_agent(first())
+        shows(mut c, true)
+        opens(mut c, asked_views(gone_out(mut c))[0].0, STREAM)?
+        cuts(mut c, STREAM, 0, 0, bphux.server.talk_json("cut"))?
+        changes(mut c, STREAM, 0, 1, state("\"phase\":\"live\",\"busy\":true"))?
+        assert c.agent_talks[0].is_busy() && c.agent_talks[0].only_reads() && !c.is_told_by_agent(A)
+        types(mut c, "Hi")
+        c.says_to_agent(0)
+        c.stop_agent(first())
+        c.settle()
+        assert c.agent_talks[0].draft.line.text.is_empty() && !c.agent_talks[0].is_stopping()
+        assert ![f.0 for f in gone_out(mut c)].contains(bphux.server.BLOCK_CALL)
+    }
+}

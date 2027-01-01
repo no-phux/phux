@@ -1,0 +1,251 @@
+/// Where a read may end, what is kept that phux's own decoder drops, and random bytes.
+namespace bphux.input
+
+priv fn feed_split(bytes: [u8], cut: u64) -> str {
+    let d = Decoder.new()
+    let out: Vec<Event> = []
+    d.feed(bytes[0..cut], mut out)
+    d.feed(bytes[cut..], mut out)
+    d.flush(mut out)
+    show_events(out)
+}
+
+/// The text that typing alone would leave: what plain keys carry, in order.
+priv fn typed_text(bytes: [u8]) -> str {
+    let d = Decoder.new()
+    let out: Vec<Event> = []
+    d.feed(bytes, mut out)
+    d.flush(mut out)
+    let text = ""
+    for e in out { if e is .Key { key } && key.mods & (CTRL | ALT) == 0 { text.push(key.text) } }
+    text
+}
+
+test "a read may end inside any golden sequence" {
+    for line in DECODE_GOLDEN.lines() {
+        if line.is_empty() { continue }
+        let bytes = unhex(line[0..line.find(" ")?])
+        let whole = read_all(bytes)
+        for cut in 0..=bytes.len() { std.test.assert_eq(line, feed_split(bytes, cut), whole) }
+    }
+}
+
+test "an answer from the terminal is not typed" {
+    let d = Decoder.new()
+    let out: Vec<Event> = []
+    d.feed(b"a\x1b]52;c;aGk", mut out)
+    d.feed(b"=\x1b\\\x1b]10;rgb:ffff/8080/0000\x07\x1b]11;#102030\x1b\\\x1b[?997;1nb", mut out)
+    assert out.len() == 6
+    assert out[1] is .Clipboard { base64 } && base64.view_of() == b"aGk="
+    assert out[2] is .HostColor { background, value } && !background && value.view_of() == b"rgb:ffff/8080/0000"
+    assert out[3] is .HostColor { background: b2, value: v2 } && b2 && v2.view_of() == b"#102030"
+    assert out[4] is .SchemeChanged
+    assert show_events(out) == "k20,0,0,61,97 k21,0,0,62,98"
+}
+
+test "silence settles a lone Escape and an Alt chord that looks like a sequence" {
+    let d = Decoder.new()
+    let out: Vec<Event> = []
+    assert d.wait() is .None
+    d.feed(b"\x1b", mut out)
+    assert d.wait() is .Some(_) && out.is_empty()
+    d.flush(mut out)
+    assert d.wait() is .None && show_events(out) == "k120,0,0,,-"
+    // phux's own decoder waits for ever here, and then eats the next key.
+    for c in b"[O]P_" {
+        out.clear()
+        d.feed([27, c], mut out)
+        assert d.wait() is .Some(_)
+        d.flush(mut out)
+        assert out.len() == 1 && out[0] is .Key { key } && key.mods & ALT != 0
+    }
+    // Once more of a sequence has come, silence means a slow line.
+    out.clear()
+    d.feed(b"\x1b[1;", mut out)
+    assert d.wait() is .None
+    d.flush(mut out)
+    d.feed(b"5A", mut out)
+    assert show_events(out) == "k78,2,0,,-"
+}
+
+test "what breaks a sequence off is kept" {
+    // phux's own decoder loses the second key, or types the rest of its sequence, in all of these.
+    std.test.assert_eq("csi", read_all(b"\x1b[1\x1b[A"), "k78,0,0,,-")
+    std.test.assert_eq("return", read_all(b"\x1b[1;\r"), "k58,0,0,,-")
+    std.test.assert_eq("letter", read_all("\x1b[1é"), "k0,0,0,c3a9,233")
+    std.test.assert_eq("ss3", read_all(b"\x1bOx"), "k34,5,1,4f,111 k43,0,0,78,120")
+    std.test.assert_eq("string", read_all(b"\x1b]0;t\x1b[A"), "k78,0,0,,-")
+    std.test.assert_eq("alt", read_all("\x1bé"), "k0,4,0,c3a9,233")
+    std.test.assert_eq("paste", read_all(b"\x1b[200~a\x1b\x1b[201~b"), "p611b k21,0,0,62,98")
+}
+
+test "a paste may be large and arrive in pieces" {
+    let d = Decoder.new()
+    let out: Vec<Event> = []
+    d.feed(b"\x1b[200~", mut out)
+    for _ in 0..5000 { d.feed(b"0123456789", mut out) }
+    assert out.is_empty() && d.wait() is .None
+    d.feed(b"\x1b[201~", mut out)
+    assert out.len() == 1 && out[0] is .Paste { data } && data.len() == 50000
+}
+
+/// Bytes that are mostly the ones sequences are made of.
+priv fn noise(mut t: std.Tape, max: u64) -> Vec<u8> {
+    let likely = b"\x1b\x1b\x1b[[]OPM<;:~u0123459A\x07\\\r a\xc3\xa9\xf0?"
+    let out: Vec<u8> = []
+    for _ in 0..t.pick(max) + 1 {
+        out.push(if t.pick(10) == 0 { t.pick(256).to_u8() } else { likely[t.pick(likely.len())] })
+    }
+    out
+}
+
+test "any bytes with any split give the same events" (seed: u64) {
+    let t = std.tape.fresh(seed)
+    for _ in 0..2000 {
+        let bytes = noise(mut t, 40)
+        let whole = read_all(bytes)
+        std.test.assert_eq("split", feed_split(bytes, t.pick(bytes.len() + 1)), whole)
+        let d = Decoder.new()
+        let out: Vec<Event> = []
+        for b in bytes { d.feed([b], mut out) }
+        d.flush(mut out)
+        std.test.assert_eq("one by one", show_events(out), whole)
+    }
+}
+
+test "text typed after any noise arrives whole" (seed: u64) {
+    let t = std.tape.fresh(seed)
+    for _ in 0..2000 {
+        let d = Decoder.new()
+        let out: Vec<Event> = []
+        d.feed(noise(mut t, 40), mut out)
+        // Ends whatever was open: a mouse report's raw bytes, a paste, then a string.
+        d.feed(b"\x07\x07\x07\x1b[201~\x07", mut out)
+        d.flush(mut out)
+        out.clear()
+        d.feed("ordinary été 日本 \u{1f600}", mut out)
+        let text = ""
+        for e in out { if e is .Key { key } { text.push(key.text) } }
+        std.test.assert_eq("text", text, "ordinary été 日本 \u{1f600}")
+    }
+}
+
+test "text between whole sequences is never lost" (seed: u64) {
+    let t = std.tape.fresh(seed)
+    let words: [str; 6] = ["a", "Z ~", "é", "日本", "\u{1f600}", "[1;5A"]
+    let between: [str; 8] = ["\x1b[A", "\x1b[<0;5;3M", "\x1b[200~pasted\x1b[201~", "\x1b[I", "\x1bOP", "\x1b]0;t\x07", "\x1b[99~", "\x1b[13;2u"]
+    for _ in 0..2000 {
+        let sent = ""
+        let want = ""
+        for _ in 0..t.pick(12) + 1 {
+            let w = words[t.pick(words.len())]
+            sent.push(w)
+            want.push(w)
+            sent.push(between[t.pick(between.len())])
+        }
+        std.test.assert_eq("text", typed_text(sent), want)
+    }
+}
+
+test "the answer about the cursor's shape is heard, and no other of its kind" {
+    for (bytes, codes) in [("\x1bP1$$r2 q\x1b\\", "2"), ("\x1bP1$$r0 q\x1b\\", "0"), ("\x1bP0$$r\x1b\\", ""), ("\x1bP1$$r0m\x1b\\", ""), ("\x1bP1$$r9 q\x1b\\", ""), ("\x1bP>|foot(1.29)\x1b\\", "")] {
+        let d = Decoder.new()
+        let out: Vec<Event> = []
+        d.feed(std.bytes.of_str(bytes), mut out)
+        let got = ""
+        for e in out { got.push(if e is .CursorShape { code } { "${code}" } else { "other" }) }
+        std.test.assert_eq(bytes[2..], got, codes)
+    }
+}
+
+test "a terminal that can show pictures says so" {
+    for (bytes, can) in [("\x1b_Gi=31;OK\x1b\\", true), ("\x1b_Gi=31;ENOTSUPPORTED\x1b\\", false), ("\x1b_Gi=7;OK\x1b\\", false)] {
+        let d = Decoder.new()
+        let out: Vec<Event> = []
+        d.feed(std.bytes.of_str(bytes), mut out)
+        assert out.any({ e => e is .ShowsPictures }) == can && out.len() <= 1
+    }
+}
+
+test "an old release is of the button that was pressed" {
+    for (bytes, want) in [
+        ("\x1b[M !!\x1b[M#!!", "1 1"), ("\x1b[M\"!!\x1b[M`!!\x1b[M#!!", "2 4 2"), ("\x1b[32;1;1M\x1b[64;2;1M\x1b[35;2;1M", "1 1 1"),
+        // Let go outside the window: motion without a button says so.
+        ("\x1b[M !!\x1b[MC!!\x1b[M#!!", "1 0 0"), ("\x1b[M#!!", "0"), ("\x1b[<0;1;1M\x1b[<0;1;1m\x1b[M#!!", "1 1 0"),
+    ] {
+        let d = Decoder.new()
+        let out: Vec<Event> = []
+        d.feed(std.bytes.of_str(bytes), mut out)
+        let got = ""
+        for e in out { if e is .Mouse { mouse } { got.push("${if got.is_empty() { "" } else { " " }}${mouse.button}") } }
+        std.test.assert_eq("${got} is not ${want}", got, want)
+    }
+}
+
+test "a key close behind an Alt chord that could open a string is typed" {
+    for opener in b"OPX]^_" {
+        let d = Decoder.new()
+        let out: Vec<Event> = []
+        d.feed([27, opener, ','], mut out)
+        std.test.assert_eq("events", out.len(), 2)
+        assert out[0] is .Key { key } && key.mods & ALT != 0
+        assert out[1] is .Key { key } && key.text == ","
+        assert d.wait() is .None
+    }
+    // A digit is taken for an answer, unless a pause came first.
+    let d = Decoder.new()
+    let out: Vec<Event> = []
+    d.feed(b"\x1bP1", mut out)
+    assert out.is_empty() && d.wait() is .None
+    d.feed(b"\x1b\\1", mut out)
+    std.test.assert_eq("after it", out.len(), 1)
+    d.feed(b"\x1bP", mut out)
+    d.flush(mut out)
+    d.feed(b"1", mut out)
+    std.test.assert_eq("after a pause", out.len(), 3)
+}
+
+test "the answers of a terminal type nothing" {
+    for body in ["P1$$r0m", "P0$$r", "P1+r544e=787465726d", "P0+r", "P1$$u1;1;1;@;@;@;0;2;@;BB%5%5", "P2$$u9/17/25", "P1$$s0", "P0!u%5", "P1!~0000",
+        "P>|foot(1.29)", "P!|00000000", "P@kitty-cmd{}", "P$$r0m", "P+r", "P", "]4;1;rgb:cccc/0000/0000", "]12;rgb:ffff/ffff/ffff", "]21;foreground=rgb:ff/ff/ff",
+        "]99;i=1:p=?;a=report", "]1337;ReportCellSize=17.0;8.0", "]5522;type=read:status=OK", "]LIcon", "]lwindow title", "_Gi=1;OK", "_25a1;s;fmt=glyf"] {
+        for end in ["\x07", "\x1b\\"] {
+            let d = Decoder.new()
+            let out: Vec<Event> = []
+            d.feed(std.bytes.of_str("\x1b${body}${end}"), mut out)
+            std.test.assert_eq(body, out.len(), 0)
+            assert d.wait() is .None
+        }
+    }
+}
+
+test "a plain Escape is one after a pause, also in a terminal that has another for its key" {
+    let d = Decoder.new()
+    let out: Vec<Event> = []
+    d.feed(b"\x1b[?5u\x1b", mut out)
+    assert out.is_empty() && d.wait() == .Some(RARELY_NS)
+    d.flush(mut out)
+    d.feed(b"j", mut out)
+    std.test.assert_eq("events", out.len(), 2)
+    assert out[0] is .Key { key } && key.code == K_ESCAPE && key.mods == 0
+    assert out[1] is .Key { key } && key.text == "j" && key.mods == 0
+}
+
+test "how long an Escape waits depends on the terminal and the way to it" {
+    for link in [false, true] {
+        let escape: u64 = if link { 50000000 } else { 10000000 }
+        for (answer, first, opener) in [("", escape, 100000000u64), ("\x1b[?0u", escape, 100000000), ("\x1b[?4u", escape, 100000000), ("\x1b[?5u", 100000000, 100000000)] {
+            for next in b"[OPX" {
+                let d = Decoder.new()
+                d.link = link
+                let out: Vec<Event> = []
+                d.feed(std.bytes.of_str(answer), mut out)
+                assert out.is_empty()
+                d.feed(b"\x1b", mut out)
+                std.test.assert_eq("escape ${answer}", d.wait() ?? 0, first)
+                d.feed([next], mut out)
+                std.test.assert_eq("opener ${answer}", d.wait() ?? 0, opener)
+            }
+        }
+    }
+}

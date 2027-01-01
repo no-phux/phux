@@ -1,0 +1,114 @@
+namespace bphux.screen
+
+priv fn listed(scope: bphux.state.AgentScope) -> str {
+    let c = bphux.state.Client.new(80, 24)
+    c.session = bphux.state.SessionRow { id: 2, name: "here" }
+    c.sessions = [bphux.state.SessionRow { id: 1, name: "before" }, c.session.clone(), bphux.state.SessionRow { id: 3, name: "after" }]
+    let p = pane_with(1, 40, 10, "")
+    p.agent = "own"
+    p.agent_state = "working"
+    c.panes.push(p)
+    c.tabs = [tab_of("edit", leaf_of(1), 1)]
+    c.far_agents = [far_agent(1, "before", "", "early", "blocked"), far_agent(3, "after", "", "late", "done")]
+    c.agents_shown = scope
+    let said: Vec<str> = []
+    let d = side_data(c)
+    for a in d.agents { said.push("${a.name}:${a.session}") }
+    "${std.text.join(said, " ")} ${d.waiting}"
+}
+
+test "agents of other sessions stand where their session does, and count for theirs" {
+    assert listed(.All) == "early:before own: late:after 0"
+    assert listed(.Session) == "own: 0"
+    assert listed(.NeedsYou) == "early:before 0"
+}
+
+test "a muted agent has a sign, and is not among those that need somebody" {
+    let c = bphux.state.Client.new(80, 24)
+    c.session = bphux.state.SessionRow { id: 1, name: "here" }
+    c.sessions = [c.session.clone(), bphux.state.SessionRow { id: 2, name: "there" }]
+    let p = pane_with(1, 40, 10, "")
+    p.agent = "own"
+    p.agent_state = "blocked"
+    p.notices = .Off
+    c.panes = [p]
+    c.tabs = [tab_of("edit", leaf_of(1), 1)]
+    c.far_agents = [bphux.state.FarAgent { notices: .UnreadOnly, ..far_agent(2, "there", "", "far", "blocked") }]
+    assert side_data(c).waiting == 0 && [a.name.clone() for a in side_data(c).agents] == ["own", "far"]
+    let s = Screen.new([], Outer {})
+    assert chips_of(s.look, c, 80).waiting.is_empty() && tab_infos(c)[0].muted
+    c.agents_shown = .NeedsYou
+    assert [a.name.clone() for a in side_data(c).agents] == ["far"]
+    c.panes[0].notices = .On
+    assert side_data(c).waiting == 1 && !tab_infos(c)[0].muted && chips_of(s.look, c, 80).waiting.contains("1")
+}
+
+test "an agent is listed by its work once it names it, and what asks by its question" {
+    let c = bphux.state.Client.new(80, 24)
+    c.session = bphux.state.SessionRow { id: 1, name: "here" }
+    c.sessions = [c.session.clone(), bphux.state.SessionRow { id: 2, name: "there" }]
+    let busy = pane_with(1, 40, 10, "")
+    busy.agent = "claude"
+    busy.program_title = "Fix the login"
+    let script = pane_with(2, 40, 10, "")
+    script.ask = .Some(bphux.state.Question { id: "q", text: "Deploy?" })
+    c.panes = [busy, script]
+    c.tabs = [tab_of("a", leaf_of(1), 1), tab_of("b", leaf_of(2), 2)]
+    c.far_agents = [bphux.state.FarAgent { title: "Cart totals", ..far_agent(2, "there", "", "claude", "working") }, far_agent(2, "there", "", "pi", "working")]
+    let names = std.text.join([a.name.clone() for a in side_data(c).agents], ", ")
+    std.test.assert_eq("names ${names}", names, "Fix the login, Deploy?, Cart totals, pi")
+}
+
+test "all that waits is counted in the bar, in this session and the others" {
+    let c = bphux.state.Client.new(80, 24)
+    let blocked = pane_with(1, 40, 10, "")
+    blocked.agent = "claude"
+    blocked.agent_state = "blocked"
+    c.panes = [blocked]
+    c.waiting = [(bphux.state.PaneId.local(8), "two"), (bphux.state.PaneId.local(9), "three")]
+    let s = Screen.new([], Outer {})
+    let chip = chips_of(s.look, c, 80).waiting
+    std.test.assert_eq("chip ${chip}", chip.contains("3"), true)
+}
+
+priv fn on_machines(on: str) -> SideData {
+    let c = bphux.state.Client.new(80, 24)
+    c.session = bphux.state.SessionRow { id: 2, name: "here" }
+    c.far_agents = [far_agent(0, "x", "farm", "zed", "done"), far_agent(0, "y", "edge", "zed", "asks"), far_agent(0, "z", "farm", "abe", "working"), far_agent(3, "after", "", "late", "done")]
+    c.sessions = [c.session.clone(), bphux.state.SessionRow { id: 3, name: "after" }]
+    c.agents_on = on.clone()
+    side_data(c)
+}
+
+priv fn places_on(on: str) -> str {
+    let out = ""
+    for a in on_machines(on).agents { out.push("${a.place}@${a.pane.host} ") }
+    out
+}
+
+test "agents of linked machines come last, by name, and one machine's can be listed alone" {
+    assert places_on("") == "after@ abe@farm zed@edge zed@farm "
+    assert places_on("here") == "after@ "
+    assert places_on("farm") == "abe@farm zed@farm "
+    assert places_on("gone") == ""
+}
+
+test "the machine's button goes round all machines that have agents" {
+    let on = ""
+    let seen: Vec<str> = []
+    for _ in 0..5 {
+        let next = on_machines(on).next_machine()
+        seen.push(next.clone())
+        on = if next == "all" { "" } else { next }
+    }
+    assert seen == ["here", "farm", "edge", "all", "here"]
+    assert on_machines("gone").next_machine() == "all"
+}
+
+test "an agent on another machine is led by the machine's name" {
+    let a = Agent { pane: bphux.state.PaneId { host: "edge", id: 4 }, place: "site", name: "druid", state: .Working }
+    let s = Screen.new([], Outer {})
+    let f = Frame.new(24, 1)
+    draw_agent(mut f, s.look.theme, a, 0, 0, 24, vt.Style.default())
+    assert f.row_text(0) == "◔ edge site        druid"
+}

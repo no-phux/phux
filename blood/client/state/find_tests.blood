@@ -1,0 +1,25 @@
+namespace bphux.state
+
+priv fn answer_with(pane: u64, next: str) -> str { "{\"hits\":[{\"pane\":${pane},\"up\":4,\"text\":\"a x\",\"at\":2,\"count\":1}],\"rows\":9,\"next\":${next}}" }
+
+test "a search goes on where the server stopped, machine by machine, and a newer one drops it" {
+    let c = a_core()
+    c.hunt_in(Hunt { text: "x", each: 20, most: 500 }, [at(1), PaneId { host: "box", id: 3 }, at(2)])
+    let old = c.hunting
+    c.hunted(old, answer_with(1, "{\"pane\":1,\"up\":9,\"rows\":50,\"hits\":1}"), "")
+    assert c.hunt is .Some(h) && !h.done() && h.lines[0].pane == at(2) && h.after is .Some(_)
+    // A place that was not asked about, and the end of this machine.
+    c.hunted(old, answer_with(7, "null"), "")
+    assert c.hunt is .Some(h) && !h.done() && h.lines.len() == 1 && h.after is .None
+    c.hunted(old, "{\"skipped\":[{\"pane\":0,\"why\":\"silent\"}],\"next\":{\"pane\":1,\"up\":0,\"rows\":0,\"hits\":0}}", "")
+    assert c.hunt is .Some(h) && !h.done() && !h.refused.is_empty()
+    c.hunted(old, "", "no")
+    assert c.hunt is .Some(h) && h.done() && h.refused == "no"
+    c.find("y")
+    c.hunted(old, answer_with(0, "null"), "")
+    assert c.hunt is .None
+}
+
+test "capitals count only when some are typed" {
+    assert !is_exact("error 3") && is_exact("Error") && !is_exact("日本")
+}

@@ -1,0 +1,51 @@
+namespace bphux.state
+
+test "focus moves across splits and keeps the row" {
+    let r = a_core().client.tabs[0].root.clone()
+    assert neighbour(r, at(1), .Right) == .Some(at(2))
+    assert neighbour(r, at(3), .Left) == .Some(at(1))
+    assert neighbour(r, at(3), .Up) == .Some(at(2))
+    assert neighbour(r, at(1), .Left) is .None && neighbour(r, at(1), .Down) is .None
+}
+
+test "a pane that went leaves its room to its neighbour" {
+    let c = a_core()
+    second_goes(mut c)
+    let spots = lay(c.client.tabs[0].root, Rect { w: 81, h: 24 })
+    assert spots == [Spot { pane: at(1), rect: Rect { w: 40, h: 24 } }, Spot { pane: at(3), rect: Rect { x: 41, w: 40, h: 24 } }]
+}
+
+test "this client's focus and zoom outlive a new layout, and end with their pane" {
+    let c = a_core()
+    let _ = c.focus_pane(at(3))
+    c.act(.ToggleZoom)
+    second_goes(mut c)
+    assert c.client.tabs[0].focus == at(3) && c.client.tabs[0].zoomed
+    becomes(mut c, 6, [(T, leaf_json(block(1)))], [1])
+    assert c.client.tabs.len() == 1 && c.client.tabs[0].focus == at(1) && !c.client.tabs[0].zoomed
+}
+
+test "a divider moves by cells" {
+    let c = a_core()
+    let _ = c.focus_pane(at(2))
+    c.act(.ResizePane { to: .Left, cells: 8 })
+    assert asked(mut c).len() == 1 && c.client.tabs[0].root is .Split { ratio, .. } && ratio < 0.41 && ratio > 0.39
+}
+
+test "a person's paste is trusted, and a path from a list is not" {
+    let c = a_typed_core()
+    c.act(.Paste { text: b"one\ntwo\n".to_vec() })
+    c.act(.PasteTo { pane: at(1), text: "'a file'" })
+    let sent = gone_out(mut c)
+    assert sent.len() == 2
+    // The byte after the tag of a paste says whether it is trusted.
+    assert (bphux.field(sent[0].1, 7) ?? b"")[..2] != (bphux.field(sent[1].1, 7) ?? b"")[..2]
+}
+
+test "a client that has lost its server does not wake to pack history" {
+    let c = a_core()
+    c.packs_ns = .Some(1)
+    c.client.connection = .Lost { why: "gone", tries: 1 }
+    c.settle()
+    assert c.packs_ns is .None
+}

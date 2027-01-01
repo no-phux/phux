@@ -69,8 +69,12 @@ impl Own {
                 self.fronts.remove(&block);
             }
         }
-        // The keyboard keeps its block in front, also of a stack it was moved
-        // into.
+        self.keep_in_front(view);
+    }
+
+    /// The keyboard keeps its block in front, also of a stack it was moved
+    /// into, and when it goes elsewhere later.
+    pub(super) fn keep_in_front(&mut self, view: &SessionView) {
         let focused = self
             .tab
             .and_then(|tab| Some((tab, self.tabs.get(&tab)?.focus)));

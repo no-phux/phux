@@ -1,0 +1,52 @@
+/// Keys that plugins ask for: after the prefix (crates/phux-config/src/plugin/actions.rs,
+/// merge_plugin_bindings), and one chord for everywhere. The config wins over them, and an earlier
+/// plugin over a later one.
+namespace bphux.input
+
+/// An action of a plugin and the keys it would like, as a config writes them.
+priv struct Wish { plugin: str, action: str, keys: str, everywhere: bool = false }
+
+/// `ctrl+alt+f` as a config writes it, `C-M-f`.
+priv fn shortcut_keys(shortcut: str) -> str {
+    std.text.join([if p == "ctrl" { "C" } else if p == "alt" { "M" } else if p == "shift" { "S" } else if p == "super" { "D" } else { p.clone() } for p in shortcut.split("+")], "-")
+}
+
+priv fn text_args(pairs: [(str, str)]) -> Vec<toml.Entry> { [toml.Entry { key: p.0.clone(), value: toml.Value.Str(p.1.clone()) } for p in pairs] }
+
+priv fn plugin_action(plugin: str, action: str) -> Named { Named { name: "plugin-action", args: text_args([("id", action.clone()), ("plugin", plugin.clone())]) } }
+
+/// Binds what can be bound, in place of all that an earlier call bound.
+pub fn Keymap.bind_plugins(mut k: Keymap, wishes: [Wish]) {
+    k.root.retain { b => !b.plugin }
+    for w in wishes {
+        let after = try { parse_chords(w.keys)? } catch { BadBinding { .. } => { continue } }
+        if after.is_empty() || (if w.everywhere { k.unbound_everywhere.contains(after) } else { k.unbound.contains(after) }) { continue }
+        let keys: Vec<Chord> = if w.everywhere { [] } else { [k.prefix].to_vec() }
+        for c in after { keys.push(c) }
+        if k.root.any({ b => starts_with(b.keys, keys) || starts_with(keys, b.keys) }) { continue }
+        k.root.push(Binding { keys: move keys, act: plugin_action(w.plugin, w.action), plugin: true })
+    }
+}
+
+/// Binds the keys of these plugins' actions, in place of those of an earlier list. Call it when the
+/// list changes and after `reload`.
+pub fn Input.plugin_keys(mut i: Input, plugins: [bphux.state.Plugin]) {
+    let wishes: Vec<Wish> = []
+    for p in plugins { for a in p.actions { if !a.keys.is_empty() { wishes.push(Wish { plugin: p.id.clone(), action: a.id.clone(), keys: a.keys.clone() }) } } }
+    for p in plugins { for a in p.actions { if !a.shortcut.is_empty() { wishes.push(Wish { plugin: p.id.clone(), action: a.id.clone(), keys: shortcut_keys(a.shortcut), everywhere: true }) } } }
+    i.map.bind_plugins(wishes)
+}
+
+/// The palette's rows for what plugins do and open.
+priv fn plugin_choices(plugins: [bphux.state.Plugin], map: Keymap) -> Vec<bphux.state.Choice> {
+    let out: Vec<bphux.state.Choice> = []
+    for p in plugins { for a in p.actions {
+        let keys = map.keys_for("plugin-action", plugin_action(p.id, a.id).args_text())
+        out.push(bphux.state.Choice { label: "plugin: ${p.name}: ${a.title}", detail: keys, action: .RunPlugin { plugin: p.id.clone(), action: a.id.clone(), from: .Palette } })
+    } }
+    for p in plugins { for w in p.panes {
+        let keys = map.keys_for("plugin-pane", Named { name: "plugin-pane", args: text_args([("pane", w.id.clone()), ("plugin", p.id.clone())]) }.args_text())
+        out.push(bphux.state.Choice { label: "plugin pane: ${p.name}: ${w.title}", detail: keys, action: .OpenPluginPane { plugin: p.id.clone(), pane: w.id.clone() } })
+    } }
+    out
+}

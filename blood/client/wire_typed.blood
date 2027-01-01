@@ -1,0 +1,44 @@
+/// What goes to a program: keys, pastes, the mouse and the focus.
+namespace bphux
+
+priv fn key_event(k: bphux.state.Key) -> std.bytes.Bytes {
+    let ev = std.bytes.Bytes.new()
+    ev.push_u32_be(match k.press { .Release => 0u32, .Down => 1u32, .Repeat => 2u32 })
+    ev.push_u32_be(k.code)
+    ev.push_u16_be(k.mods)
+    ev.push_u16_be(k.consumed)
+    ev.push_byte(0)
+    if k.text.is_empty() { ev.push_byte(0) } else {
+        ev.push_byte(1)
+        put_text(mut ev, k.text)
+    }
+    match k.unshifted {
+        .None => ev.push_byte(0),
+        .Some(c) => { ev.push_byte(1); ev.push_u32_be(c) },
+    }
+    ev
+}
+
+priv fn paste_event(text: [u8], trusted: bool) -> std.bytes.Bytes {
+    let ev = std.bytes.Bytes.new()
+    ev.push_byte(if trusted { 0 } else { 1 })
+    ev.push_u32_be(text.len().to_u32())
+    ev.push_bytes(text)
+    ev
+}
+
+/// A cell has the pixels that the server was told, or those it takes when no client says.
+priv fn middle(m: bphux.state.Mouse, cell: Option<(u64, u64)>) -> (f64, f64) {
+    let (w, h) = cell ?? default_cell()
+    ((m.col.to_f64() + 0.5) * w.to_f64(), (m.row.to_f64() + 0.5) * h.to_f64())
+}
+
+priv fn mouse_event(m: bphux.state.Mouse, x: f64, y: f64) -> std.bytes.Bytes {
+    let ev = std.bytes.Bytes.new()
+    ev.push_u32_be(match m.kind { .Down => 0u32, .Up => 1u32, .Move => 2u32 })
+    ev.push_u32_be(m.button)
+    ev.push_u16_be(m.mods)
+    ev.push_u64_be(x.to_bits())
+    ev.push_u64_be(y.to_bits())
+    ev
+}

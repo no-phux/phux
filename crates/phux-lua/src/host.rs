@@ -281,17 +281,49 @@ pub struct HostEvent {
     pub fields: Args,
 }
 
+/// The event of a value that changed.
+pub(crate) const DATA_CHANGED: &str = "phux.data_changed";
+
 /// Where a host sends the events a script hears. Cheap to clone; sending
 /// after the script ends does nothing.
 #[derive(Debug, Clone)]
-pub struct EventSink(pub(crate) Sender<crate::runtime::Inbox>);
+pub struct EventSink {
+    to: Sender<crate::runtime::Inbox>,
+    /// How the keys of the values begin that the script may hear of. `None`
+    /// is all.
+    values: Option<String>,
+}
 
 impl EventSink {
+    pub(crate) const fn new(to: Sender<crate::runtime::Inbox>) -> Self {
+        Self { to, values: None }
+    }
+
+    /// The same, for a script that may only know of values whose keys begin
+    /// with `prefix`.
+    #[must_use]
+    pub fn with_values(self, prefix: &str) -> Self {
+        Self {
+            values: Some(prefix.to_owned()),
+            ..self
+        }
+    }
+
+    /// Whether the script may hear of it. That any value may have changed names
+    /// none.
+    fn may_hear(&self, event: &HostEvent) -> bool {
+        let Some(prefix) = self.values.as_ref().filter(|_| event.name == DATA_CHANGED) else {
+            return true;
+        };
+        let key = event.fields.get("key").and_then(serde_json::Value::as_str);
+        key.is_none_or(|key| key.starts_with(prefix.as_str()))
+    }
+
     /// Delivers an event. Returns `false` once the script is gone, so the
     /// host can stop following events.
     #[must_use]
     pub fn send(&self, event: HostEvent) -> bool {
-        self.0.send(crate::runtime::Inbox::Event(event)).is_ok()
+        !self.may_hear(&event) || self.to.send(crate::runtime::Inbox::Event(event)).is_ok()
     }
 }
 

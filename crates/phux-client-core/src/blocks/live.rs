@@ -109,6 +109,9 @@ pub struct Status {
     pub progress: Option<Progress>,
     /// One plain line.
     pub note: Option<String>,
+    /// More about it, as its creator writes that.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<serde_json::Value>,
 }
 
 const fn unknown() -> Open<Activity> {

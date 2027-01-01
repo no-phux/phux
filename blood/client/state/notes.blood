@@ -1,0 +1,36 @@
+/// What programs post for the person with `phux notify` or OSC 9, and which panes are kept quiet.
+/// Any local program can write these, so their size is bounded and nothing in them reaches the
+/// terminal as more than text.
+namespace bphux.state
+
+/// A note that is also for whoever does not see its pane.
+/// `from` is how its pane is called in a command, or empty for a note of 2.0.
+/// One that is not `loud` is only for whoever looks at the window.
+pub struct PaneNote { pub pane: PaneId, pub from: str = "", pub title: str, pub body: str = "", pub loud: bool = true }
+
+/// `text` on one line, without control characters and without those that reorder what follows.
+pub fn one_line(text: str) -> str { harmless_line(text).trim().clone() }
+
+/// The same with the blanks around it.
+priv fn harmless_line(text: str) -> str {
+    let out = ""
+    for ch in text.chars() {
+        if ch < 32 || (ch >= 127 && ch < 160) { std.text.push_scalar(mut out, 32); continue }
+        if ch == 0x061C || ch == 0x200E || ch == 0x200F || (ch >= 0x2028 && ch <= 0x202E) || (ch >= 0x2066 && ch <= 0x2069) { continue }
+        std.text.push_scalar(mut out, ch)
+    }
+    out
+}
+
+/// How a pane is called in a command: `@7`, or `edge/@7` on another machine.
+priv fn selector(id: PaneId) -> str { if id.host.is_empty() { "@${id.id}" } else { "${one_line(id.host)}/@${id.id}" } }
+
+/// Shows it here, and hands a loud one on for whoever does not see the pane.
+pub fn Core.tell_note(mut c: Core, move n: PaneNote) {
+    if c.gives_notes { c.notes.push(n); return }
+    let from = selector(n.pane)
+    // Never a box: it comes unasked, and would take the next key from the program that it was for.
+    let text = if n.body.is_empty() { "${n.title} · from ${from}" } else { "${n.title} · ${n.body} · from ${from}" }
+    c.say(if n.loud { .Warning } else { .Info }, text)
+    if n.loud { c.notes.push(n) }
+}

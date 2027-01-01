@@ -1,0 +1,20 @@
+/// What this connection may do, as far as it matters for what is offered here. The server refuses the rest by itself.
+namespace bphux.state
+
+/// Whether the server has greeted, and whether it said what this connection may do. An older one does not.
+@derive(Copy, Eq)
+pub enum Told { Nothing, Greeted, Rights }
+
+/// Nothing is typed, changed or answered from here: the person asked for that (`role`), or the server gives no more.
+pub fn Core.only_looks(c: Core) -> bool { c.role == bphux.VIEWER || c.client.watches }
+
+/// Each greeting says it anew. `role` stays the person's own word: a next connection says that again, and not what a
+/// server said of this one, so that a grant which grew is seen.
+pub fn Core.learn_rights(mut c: Core, body: [u8]) fails { std.Malformed } {
+    let .Some(may) = bphux.server.may(body)? else { c.greeting = .Greeted; return }
+    c.greeting = .Rights
+    c.client.watches = c.role == bphux.VIEWER || !may.acts
+    c.client.arranges = may.arranges && !c.client.watches
+    let watches = c.client.watches
+    if std.mem.take(mut c.link) is .Some(l) { l.watches = watches; c.link = .Some(move l) }
+}

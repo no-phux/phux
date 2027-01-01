@@ -107,7 +107,7 @@ pub fn card(view: &SessionView, key: BlockKey) -> Card {
         title: title_of(block, live),
         made_by: format!("{} / {}", made_by.creator, made_by.flavor),
         number: Some(block.alias.to_string()),
-        note: note(live),
+        note: note(live, &state),
         started_by: name_of(view, &block.started_by),
         actions: actions(block, live, &state),
         state,
@@ -132,10 +132,15 @@ fn title_of(block: &Block, live: &Live) -> String {
     given(&block.name).or(says).unwrap_or_else(made)
 }
 
-/// Why it is down matters more than what it last said.
-fn note(live: &Live) -> Option<String> {
-    let down = live.down.as_ref().and_then(|down| down.note.clone());
-    down.or_else(|| live.status.as_ref()?.note.clone())
+/// Why it is down matters more than what it last said. But one that is over
+/// needs no creator, and what it said is why it ended.
+fn note(live: &Live, state: &State) -> Option<String> {
+    let said = || live.status.as_ref()?.note.clone();
+    let down = live.down.as_ref();
+    let is_over = matches!(state, State::Ended(_));
+    let away = Open::Known(DownWhy::CreatorAway);
+    let first = said().filter(|_| is_over && down.is_some_and(|down| down.why == away));
+    first.or_else(|| down?.note.clone()).or_else(said)
 }
 
 fn state(view: &SessionView, block: &Block, live: &Live) -> State {
@@ -186,7 +191,10 @@ fn actions(block: &Block, live: &Live, state: &State) -> Vec<Action> {
         out.push(Action::Type);
     }
     let idle = matches!(state, State::Ended(_) | State::NotStarted);
-    if up && block.facts.can_run_again && idle {
+    // The server starts a creator that is away, or says that a person has to.
+    let away = Open::Known(DownWhy::CreatorAway);
+    let may_come = live.down.as_ref().is_none_or(|down| down.why == away);
+    if may_come && block.facts.can_run_again && idle {
         out.push(Action::RunAgain);
     }
     if matches!(state, State::Unmatched { .. }) {

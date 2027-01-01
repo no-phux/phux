@@ -1,0 +1,55 @@
+/// `talk/1` as the Rust side writes it, from the file that both read.
+namespace bphux.server
+
+/// One part of that file, as JSON.
+pub fn talk_json(name: str) -> Vec<u8> needs { std.sys.Fs } {
+    let text = std.sys.Fs.read_text(bphux.in_repo("crates/phux-protocol/tests/v2/talk.json")) ?? ""
+    try { std.json.Cursor.new(std.bytes.of_str(text)).field(name)?.raw()?.to_vec() } catch { std.json.Bad { .. } => { assert false; [] } }
+}
+
+test "the changes make of the first picture what they make of it on the server" {
+    provide { std.sys.Host } {
+        let t = read_talk(talk_json("cut"))?
+        assert [s.id.clone() for s in t.said] == ["u1", "a1/think", "a1/call", "u2"]
+        assert t.state.phase is .Live && t.state.busy && t.said[2].call is .Some(call) && call.went is .Running
+        let json = talk_json("chunks")
+        let all = std.json.Cursor.new(json)
+        while all.next_elem()? is .Some(c) { t.hear(c.raw()?)? }
+        std.test.assert_eq("after", t, read_talk(talk_json("after"))?)
+    }
+}
+
+test "what is left out is empty, and what is not known is passed over" {
+    provide { std.sys.Host } {
+        std.test.assert_eq("short", read_talk(talk_json("short"))?, read_talk(talk_json("short_means"))?)
+        assert read_talk(talk_json("joining"))? == Talk {}
+        assert read_talk(talk_json("refused"))?.state == TalkState { phase: .Refused, why: "The session was deleted" }
+    }
+}
+
+test "a chunk that can't be read changes nothing" {
+    provide { std.sys.Host } {
+        let t = read_talk(talk_json("cut"))?
+        let was = t.clone()
+        let read = try { t.hear(b"{\"changes\":[{\"drop\":\"u1\"},{\"put\":{\"id\":\"x\",\"role\":\"robot\",\"final\":true}}]}")?; true } catch { std.json.Bad => false, std.Malformed { .. } => false }
+        assert !read && t == was
+    }
+}
+
+test "a call says what the server reads" {
+    let pane = Key.parse("aeaqcaibaeaqcaibaeaqcaibae") ?? Key {}
+    provide { std.sys.Host } { assert tell_args(pane, "Go on") == flat(talk_json("tell")) && stop_args(pane) == flat(talk_json("stop")) }
+}
+
+/// Without the blanks between its parts.
+priv fn flat(json: [u8]) -> str { std.text.from_utf8_lossy(json).replace(": ", ":").replace(", ", ",").replace("{ ", "{").replace(" }", "}") }
+
+test "the status of a session says whether it can be shown as a conversation" {
+    provide { std.sys.Host } {
+        let json = talk_json("details")
+        let c = std.json.Cursor.new(json)
+        assert read_detail(c.field("terminal_only")?)?.talk is .None && read_detail(c.field("talks")?)?.talk is .Talks
+        assert read_detail(c.field("reads_only")?)?.talk is .Reads
+        assert read_detail(c.field("says_why")?)?.talk == Offer.Not { why: "This OpenCode runs a server of its own" }
+    }
+}

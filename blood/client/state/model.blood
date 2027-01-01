@@ -1,0 +1,304 @@
+/// What an attached client knows, as plain data. `net` fills it from server frames, `state` changes
+/// it, `screen` draws it and `input` reads it to turn keys into `Action`s. No I/O and no wire
+/// encodings here.
+namespace bphux.state
+
+/// A terminal's live handle. `host` is empty for the server this client is attached to, else the
+/// linked machine's name.
+@derive(Eq, Show)
+pub struct PaneId { pub host: str = "", pub id: u32 }
+
+@derive(Copy, Eq, Show)
+pub enum SplitDir {
+    /// Side by side, with a vertical divider.
+    Horizontal,
+    /// Stacked.
+    Vertical,
+}
+
+@derive(Copy, Eq, Show)
+pub enum Direction { Left, Right, Up, Down }
+
+/// One terminal placed in a tab. `entry` is its 16-byte id in the server's record of the layout.
+@derive(Eq)
+pub struct Entry { pub entry: Vec<u8>, pub pane: PaneId }
+
+/// One place in a tab. It usually holds one terminal; with split tabs it holds more, one shown.
+@derive(Eq)
+pub struct Slot {
+    /// In strip order, never empty.
+    pub entries: Vec<Entry>,
+    /// The entry this client shows.
+    pub shown: u64 = 0,
+}
+
+/// A tab's panes: a binary tree. `ratio` is the share of the left or top child, 0 to 1.
+pub enum Node {
+    Leaf { slot: Slot },
+    Split { dir: SplitDir, ratio: f64, first: Node, second: Node },
+}
+
+pub struct Tab {
+    /// 16 bytes, the server's id for this tab.
+    pub id: Vec<u8>,
+    /// Empty for a tab that is shown by its position.
+    pub name: str = "",
+    pub root: Node,
+    pub locked: bool = false,
+    pub focus: PaneId,
+    /// The focused pane fills the tab.
+    pub zoomed: bool = false,
+    /// The git branch of the focused pane's directory.
+    pub branch: str = "",
+}
+
+/// How a pane's program ended.
+@derive(Copy, Eq, Show)
+pub struct Ended { pub status: Option<i64> = .None, pub signal: Option<i64> = .None, pub ran_ms: Option<u64> = .None, pub never_ran: bool = false }
+
+pub struct Pane {
+    pub id: PaneId,
+    /// The server's durable key, 16 bytes; empty until the layout has been read.
+    pub key: Vec<u8> = [],
+    /// The name a person gave it.
+    pub title: str = "",
+    /// What its program calls itself.
+    pub program_title: str = "",
+    pub cwd: str = "",
+    /// The program running in it, such as `vim`, when the server knows.
+    pub foreground: str = "",
+    /// The icon its program asked for, as sent.
+    pub icon: str = "",
+    /// An agent in this pane, such as `claude`, and its state (`working`, `blocked`, `idle`, `done`).
+    pub agent: str = "",
+    pub agent_state: str = "",
+    /// The terminal itself. Draw `replica.screen` when `replica.drawable()`.
+    pub replica: bphux.Replica,
+    /// It is no terminal: `Core.contents` has what it is, and `replica` shows that as well as a terminal can.
+    pub is_content: bool = false,
+    pub made: Shown = .Terminal,
+    /// It takes keys and the pointer all the same.
+    pub takes: bool = false,
+    /// It is told things, as an agent or a chat is.
+    pub converses: bool = false,
+    /// The ways out of the document in it, the headings with their rows, and the way that keys chose, from 1.
+    pub ways: Vec<bphux.paper.Way> = [],
+    pub heads: Vec<(str, u64)> = [],
+    pub chosen: u64 = 0,
+    /// The way of a button under the pointer.
+    pub under: u64 = 0,
+    /// How many of its last rows are a line that is typed on.
+    pub line_rows: u64 = 0,
+    /// How large it is drawn here.
+    pub cols: u64 = 80,
+    pub rows: u64 = 24,
+    /// What `replica` shows of it, in short.
+    pub drawn: str = "",
+    /// Rows scrolled back from the live screen.
+    pub scroll: u64 = 0,
+    /// The same in the terminal that the last one replaced.
+    pub scroll_before: Option<u64> = .None,
+    pub read_before: Option<LookingBack> = .None,
+    pub goal: Goal = .Nowhere,
+    /// Someone searches it or selects all of it, and so wants every older row.
+    pub searched: bool = false,
+    pub bell: bool = false,
+    pub notices: bphux.server.Notices = .On,
+    /// Its program reads a password: the terminal does not show what is typed.
+    pub password: bool = false,
+    /// What a program in it is asking the person.
+    pub ask: Option<Question> = .None,
+    /// Its own shell is at its prompt, so whatever asked is gone.
+    pub asker_gone: bool = false,
+    /// Nothing but its own shell is in front, at a prompt or reading a line.
+    pub own_shell: bool = false,
+    /// The last command of a shell that marks its commands.
+    pub command: str = "",
+    /// What Git has checked out in its folder.
+    pub branch: str = "",
+    /// The file that an interpreter runs, as "build.sh" for a `bash`.
+    pub script: str = "",
+    pub scan: CopyScan = CopyScan {},
+    pub ended: Option<Ended> = .None,
+    /// No tab shows it, and one can.
+    pub hidden: bool = false,
+    /// The requests that are to take it away and that the server has not carried out, or `ENDED`. No key goes to it.
+    pub going: Vec<u32> = [],
+    /// Its programs are stopped.
+    pub frozen: bool = false,
+    /// Someone keeps its input to themselves: this client (true) or another.
+    pub holder: Option<bool> = .None,
+    /// The machine it is on does not answer.
+    pub down: bool = false,
+    /// `shell` or `command`.
+    pub flavor: str = "",
+    /// Why its program does not run, written under what it showed last. Empty while it runs.
+    pub stopped: str = "",
+    /// That is written there.
+    pub noted: bool = false,
+    /// It had the focus since its agent last changed.
+    pub seen: bool = false,
+    /// What the last command in it exited with, when its shell says.
+    pub last_exit: Option<i64> = .None,
+    /// When it last printed.
+    pub printed_ns: u64 = 0,
+}
+
+/// A question and the answers it suggests, which may be none.
+/// `choices` are rows for a question that is not answered by typing. They say all that `answers` say. `more` is to be read
+/// before it is answered: the rest of the question, and what an answer does beyond this once.
+pub struct Question { pub id: str, pub text: str, pub more: More = More {}, pub at: AnswerAt = .Here, pub answers: Vec<str> = [], pub choices: Vec<Choice> = [] }
+
+/// What there is to read and to know beside a question and its answers.
+@derive(Eq)
+pub struct More {
+    /// Its lines, with the blanks before them.
+    pub body: str = "",
+    /// The body is a command or a change that waits for a yes, and no prose.
+    pub code: bool = false,
+    /// What the answers do beyond this once.
+    pub notes: Vec<str> = [],
+    /// The answer that lets nothing happen, or empty.
+    pub no: str = "",
+    /// The person's own words are an answer too.
+    pub words: bool = false,
+}
+
+/// Where it is answered: here, only in the program that asks, or it was and nobody has confirmed that yet.
+@derive(Copy, Eq)
+pub enum AnswerAt { Here, Program, Sent }
+
+/// A session this client could switch to.
+pub struct SessionRow {
+    pub id: u32,
+    pub name: str,
+    pub tabs: u64 = 0,
+    pub clients: u64 = 0,
+    /// Its agents that wait for the person, and those that finished unseen, while it is another session.
+    pub blocked: u64 = 0,
+    pub finished: u64 = 0,
+    pub project: Option<Project> = .None,
+    /// Higher for one used more recently, 0 when never or not known.
+    pub used: u64 = 0,
+    /// Where the stored order has it.
+    pub place: u64 = NO_PLACE,
+    /// It takes in what names no other session, and has no place of its own.
+    pub intake: bool = false,
+}
+
+@derive(Eq, Show)
+pub enum Connection {
+    Connecting,
+    Attached,
+    /// The server went away; the client is trying again.
+    Lost { why: str, tries: u64 },
+    /// Over: the process ends after saying why. Empty when the person asked for it.
+    Ended { why: str },
+}
+
+@derive(Copy, Eq, Show)
+pub enum Level { Info, Warning, Failure }
+
+/// `from`: the plugin that says it.
+pub struct Notice { pub level: Level, pub text: str, pub until_ns: u64, pub from: Option<str> = .None }
+
+/// Zero-based cells of the whole terminal.
+@derive(Copy, Eq, Show)
+pub struct Rect { pub x: u64 = 0, pub y: u64 = 0, pub w: u64 = 0, pub h: u64 = 0 }
+
+/// What becomes of what phux printed: its last line is said, alone or after `before`, or a card of it
+/// all, or the session its JSON names is gone to. Three are about approvals: their list is shown, or
+/// one of them in full, or what came of deciding one. The last two are about settings: all of them
+/// are shown, or `key` was written, `back` to what it was.
+@derive(Eq, Show)
+pub enum Then { Nothing, Reported, SayLast, SayAfter { before: str }, ShowAll, GoToSession, Approvals, Review { id: str }, Decided { id: str, approve: bool }, Settings, SettingSaved { key: str, back: bool } }
+
+pub struct Client {
+    pub connection: Connection = .Connecting,
+    pub session: SessionRow,
+    /// This one included.
+    pub sessions: Vec<SessionRow> = [],
+    pub tabs: Vec<Tab> = [],
+    pub active: u64 = 0,
+    pub last_tab: u64 = 0,
+    pub panes: Vec<Pane> = [],
+    pub cols: u64,
+    pub rows: u64,
+    pub overlay: Option<Overlay> = .None,
+    pub copy: Option<Copy> = .None,
+    /// The active key mode's name, empty for none.
+    pub mode: str = "",
+    /// Keys pressed so far in an unfinished binding, as the config writes them.
+    pub pending: str = "",
+    pub sidebar: bool = false,
+    /// The columns it takes for the sidebar to open by itself, 0 once a person has said open or closed.
+    pub sidebar_from: u64 = 0,
+    pub agents_shown: AgentScope = .All,
+    /// The machine whose agents are listed: empty for all, `here`, or a linked one's name.
+    pub agents_on: str = "",
+    /// The server's own machine as it names itself, without its domain. Empty until it has said so.
+    pub here: str = "",
+    /// The machine the server is on, as the person's config calls it. Empty for this one: only then are
+    /// the panes' directories and programs here too.
+    pub away: str = "",
+    /// This connection only looks, as it said itself or as the server says. Who may type somewhere is not one of these.
+    pub watches: bool = false,
+    /// It may open, move or end something. True until the server says other.
+    pub arranges: bool = true,
+    /// The launcher records this attach (`--rec`).
+    pub recorded: bool = false,
+    /// The machine that has said nothing to what was typed there, and for how many seconds.
+    pub silent: Option<(str, u64)> = .None,
+    /// How it is reached, in the words of a plugin's context.
+    pub transport: str = "uds",
+    /// Keys of the projects whose group is folded in the sidebar, sorted.
+    pub collapsed: Vec<str> = [],
+    pub sync_panes: bool = false,
+    /// Where a link in a document leads, when that is not in this session.
+    pub heading: Option<Heading> = .None,
+    /// The terminal window has the focus.
+    pub focused: bool = true,
+    pub notices: Vec<Notice> = [],
+    pub unseen: Vec<Unseen> = [],
+    /// The plugins that are on, in the config's order.
+    pub plugins: Vec<Plugin> = [],
+    pub sections: Vec<SideSection> = [],
+    /// What each of the bar's commands last printed, in the order the bar names them.
+    pub outputs: Vec<str> = [],
+    /// The box over the panes. Its terminal is in `panes`, and has the focus.
+    pub popup: Option<Popup> = .None,
+    /// The person's home directory.
+    pub home: str = "",
+    /// Panes of other sessions whose agent waits for the person, and their session.
+    pub waiting: Vec<(PaneId, str)> = [],
+    pub far_agents: Vec<FarAgent> = [],
+    /// `[sidebar] recent-first`: the sidebar lists the session used last on top.
+    pub recent_first: bool = false,
+    /// The config's `[[icons]]`.
+    pub icons: Vec<IconRule> = [],
+    /// The computers one can attach to.
+    pub linked: Vec<str> = [],
+}
+
+pub fn PaneId.local(id: u32) -> PaneId { PaneId { id } }
+
+pub fn Client.new(cols: u64, rows: u64) -> Client {
+    Client { session: SessionRow { id: 0, name: "" }, cols, rows }
+}
+
+pub fn Client.pane(c: Client, id: PaneId) -> Option<view Pane> {
+    for p in c.panes { if p.id == id { return .Some(p) } }
+    .None
+}
+
+/// Whether the sidebar is to show, room allowing.
+pub fn Client.sidebar_open(c: Client) -> bool { c.sidebar && c.cols >= c.sidebar_from }
+
+pub fn Client.tab(c: Client) -> Option<view Tab> { c.tabs.get_view(c.active) }
+
+/// Where the keyboard goes: the box over the panes, else the tab's focused pane.
+pub fn Client.focus(c: Client) -> Option<view PaneId> {
+    if c.popup is .Some(p) { return .Some(p.pane) }
+    let .Some(t) = c.tabs.get_view(c.active) else { return .None }
+    .Some(t.focus)
+}

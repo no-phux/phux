@@ -86,6 +86,26 @@ fn the_keyboard_goes_with_a_conversation_that_gets_its_own_spot() {
 }
 
 #[test]
+fn a_conversation_that_gets_its_own_spot_leaves_its_terminal_in_front() {
+    let (mut host, session, terminal) = Host::with_shell();
+    let other = host.open(SHELL, new_tab(session));
+    let talk = host.open_block(agent("talk"), shown_with(session, terminal));
+    let mut client = Client::new(&host, session);
+    client.focus(talk);
+    client.focus(other);
+    // Someone puts another in front of the terminal, in a tab not on screen.
+    let mate = host.open(SHELL, with(terminal));
+    host.does(Request::bring_forward(mate));
+    client.listen(&host);
+    let view = client.mirror.view().unwrap();
+    assert!(client.own.show_tab(view, host.tab(terminal)));
+    assert_eq!(client.screen().drawn(), [talk]);
+    host.does(Request::place(talk, at(terminal, Side::Right)));
+    client.listen(&host);
+    assert_eq!(client.screen().drawn(), [terminal, talk]);
+}
+
+#[test]
 fn a_block_that_was_shown_by_itself_leaves_the_zoom_under_it() {
     let (mut host, session, left) = Host::with_shell();
     let other = host.open(SHELL, new_tab(session));
@@ -233,7 +253,6 @@ fn a_popup_that_gets_a_spot_keeps_the_keyboard() {
     client.listen(&host);
     let screen = client.screen();
     assert_eq!((screen.tab, screen.focus), (Some(host.tab(other)), ours));
-    assert!(client.own.last_block(client.view()).is_some());
 }
 
 #[test]
@@ -295,23 +314,20 @@ fn any_tab_can_be_drawn_without_going_there() {
 }
 
 #[test]
-fn the_last_tab_and_block_are_the_ones_used_before() {
+fn the_last_tab_is_the_one_used_before() {
     let (mut host, session, one) = Host::with_shell();
     let beside = host.open(SHELL, at(one, Side::Right));
     let two = host.open(SHELL, new_tab(session));
     let three = host.open(SHELL, new_tab(session));
     let mut client = Client::new(&host, session);
-    let last = |client: &Client| {
-        let view = client.view();
-        (client.own.last_tab(view), client.own.last_block(view))
-    };
-    assert_eq!(last(&client), (None, None));
+    let last = |client: &Client| client.own.last_tab(client.view());
+    assert_eq!(last(&client), None);
     client.focus(three);
     client.focus(one);
     client.focus(beside);
-    assert_eq!(last(&client), (Some(host.tab(three)), Some(one)));
+    assert_eq!(last(&client), Some(host.tab(three)));
     client.focus(two);
-    assert_eq!(last(&client), (Some(host.tab(one)), Some(beside)));
+    assert_eq!(last(&client), Some(host.tab(one)));
     host.does(Request::close(CloseTarget::Tab(host.tab(one)), 5000));
     client.listen(&host);
     assert_eq!(client.own.last_tab(client.view()), Some(host.tab(three)));
@@ -335,7 +351,7 @@ fn the_last_tab_and_block_are_the_ones_used_before() {
     // What is gone was not the last one any more.
     host.does(Request::close(CloseTarget::Block(beside), 5000));
     client.listen(&host);
-    assert_eq!(last(&client), (Some(host.tab(one)), Some(one)));
+    assert_eq!(last(&client), Some(host.tab(one)));
     // A tab that closes gives way to the last one used, not to its neighbor.
     host.does(Request::close(CloseTarget::Tab(host.tab(two)), 0));
     client.listen(&host);
