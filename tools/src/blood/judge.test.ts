@@ -164,13 +164,25 @@ test("where there is to be no Rust, the folders with a phux leave PATH", () => {
 /** Only phux itself runs these, so nobody is told that they are not there yet. */
 const WITHIN = ["host-pipe", "keeper", "resume-then-shell", "stdio-bridge", "target-pipe"];
 
+/** It has these, and they refuse some of what they are asked, in the file beside each. */
+const REFUSE = {
+  "chat invite": "blood/cli/cmd/chat.blood",
+  "chat join": "blood/cli/cmd/chat.blood",
+  "host add": "blood/cli/cmd/host/add.blood",
+};
+
 test("what goes to Rust is what the command line in Blood says that it lacks", () => {
-  const names = lacksItself();
-  expect(names.length).toBeGreaterThan(0);
+  const own = lacksItself();
+  expect(own.length).toBeGreaterThan(0);
+  for (const [name, file] of Object.entries(REFUSE))
+    expect([name, readFileSync(repoPath(file), "utf8").includes("phux.not_here(")]).toEqual([
+      name,
+      true,
+    ]);
+  const names = [...own, ...Object.keys(REFUSE)];
   // The same command by its other name.
   const other = names.filter((name) => name.startsWith("host "));
   const both = [...names, ...other.map((name) => name.replace("host ", "machine "))];
   const { rust } = readCliList();
-  const within = rust.filter((name) => WITHIN.includes(name));
-  expect(rust).toEqual([...both, ...within].toSorted());
+  expect(rust).toEqual([...both, ...WITHIN.filter((name) => rust.includes(name))].toSorted());
 });

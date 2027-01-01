@@ -33,6 +33,7 @@ import { exitCheck } from "./outer-exits.ts";
 import { packedServerCheck } from "./packed-server.ts";
 import { sizeCheck } from "./size.ts";
 import { packedCheck } from "./packed.ts";
+import { screensCheck } from "./screens.ts";
 import { allCheck, upgradesCheck } from "./upgrades.ts";
 import { check } from "./run.ts";
 import { judges } from "./judge-commands.ts";
@@ -243,6 +244,20 @@ export const commands: Record<string, Command> = {
       if (verb !== "take" && verb !== "put") throw new UsageError(`unknown verb ${verb ?? ""}`);
       if (!isCarried(what)) throw new UsageError("client, page or edge");
       return (verb === "take" ? take : put)(what, required(phux, "PHUX"), required(file, "FILE"));
+    },
+  },
+  "blood-screens": {
+    summary:
+      "End the programs behind a program's own screen at a bad moment, and look at what is left",
+    usage: "PHUX [SERVER]",
+    help: "Needs sway and dbus-daemon. SERVER is phuxd, where phux does not have it in itself.",
+    async run(args) {
+      const [phux, server, ...rest] = args;
+      if (rest.length > 0) throw new UsageError(`unexpected ${rest.join(" ")}`);
+      await screensCheck(required(phux, "PHUX"), server, (line) => {
+        console.log(line);
+      });
+      return 0;
     },
   },
   "blood-packed": {
