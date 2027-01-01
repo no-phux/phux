@@ -7,13 +7,14 @@ use std::process::ExitCode;
 use phux_config::machine_policy::{Feature, MachinePolicy, Source, Store};
 use serde_json::{Value, json};
 
-mod explain;
+use crate::commands::PolicyArgs;
 
-pub(crate) use super::locked::locked;
+mod explain;
 
 /// Who manages this machine and what its policy turns off, for `phux
 /// status` and `phux doctor`; `None` when no policy is set.
-pub(crate) fn summary(policy: &MachinePolicy) -> Option<String> {
+#[must_use]
+pub fn summary(policy: &MachinePolicy) -> Option<String> {
     if policy
         .sources()
         .all(|source| matches!(source.store, Store::Absent))
@@ -43,7 +44,8 @@ pub(crate) fn summary(policy: &MachinePolicy) -> Option<String> {
 
 /// The refusal for the command `fix` suggests, when the machine policy
 /// locks the feature it needs, so no hint offers a command that refuses.
-pub(crate) fn refuses(policy: &MachinePolicy, fix: &str) -> Option<String> {
+#[must_use]
+pub fn refuses(policy: &MachinePolicy, fix: &str) -> Option<String> {
     [
         (Feature::Pairing, "phux pair"),
         (Feature::Relay, "phux relay"),
@@ -54,28 +56,50 @@ pub(crate) fn refuses(policy: &MachinePolicy, fix: &str) -> Option<String> {
     .find_map(|(feature, _)| policy.refusal(feature))
 }
 
-pub(crate) fn run(args: &crate::commands::PolicyArgs) -> ExitCode {
-    if !explain::valid(args) {
+/// What there is to say of a policy.
+pub(crate) struct Said {
+    /// For `--json`.
+    pub(crate) document: Value,
+    pub(crate) lines: Vec<String>,
+    /// Of what was asked about, and none where nothing was.
+    pub(crate) explained: Vec<String>,
+}
+
+impl Said {
+    /// `None` for a transport that is not known.
+    pub(crate) fn of(policy: &MachinePolicy, args: &PolicyArgs) -> Option<Self> {
+        if !explain::valid(args) {
+            return None;
+        }
+        let mut document = document(policy);
+        let mut explained = Vec::new();
+        if explain::requested(args) {
+            let detail = explain::report(policy, args);
+            explained = explain::lines(&detail);
+            document["explain"] = detail;
+        }
+        Some(Self {
+            document,
+            lines: lines(policy),
+            explained,
+        })
+    }
+}
+
+pub fn run(args: &PolicyArgs) -> ExitCode {
+    let policy = MachinePolicy::read();
+    let Some(said) = Said::of(&policy, args) else {
         error!("expected policy show and a known transport or share");
         return ExitCode::from(2);
-    }
-    let policy = MachinePolicy::read();
+    };
     for warning in policy.warnings() {
         warn!("{warning}");
     }
-    let explain = explain::requested(args).then(|| explain::report(&policy, args));
     if args.json.json {
-        let mut report = document(&policy);
-        if let Some(detail) = explain {
-            report["explain"] = detail;
-        }
-        outln!("{report:#}");
+        outln!("{:#}", said.document);
     } else {
-        for line in lines(&policy) {
+        for line in said.lines.iter().chain(&said.explained) {
             outln!("{line}");
-        }
-        if let Some(detail) = explain {
-            explain::print(&detail);
         }
     }
     // An install script can check its work: only a source that cannot be
@@ -163,7 +187,8 @@ fn source_document(source: &Source) -> Value {
 /// `phux policy --json`. The top-level `path`/`store`/`reason`/`fix` are
 /// the file's; `profile` is the macOS configuration profile (null
 /// elsewhere).
-pub(crate) fn document(policy: &MachinePolicy) -> Value {
+#[must_use]
+pub fn document(policy: &MachinePolicy) -> Value {
     let features: serde_json::Map<String, Value> = Feature::ALL
         .into_iter()
         .map(|feature| {
@@ -203,8 +228,8 @@ pub(crate) fn document(policy: &MachinePolicy) -> Value {
 }
 
 /// A policy read from `text` in a trusted temporary file, for tests.
-#[cfg(test)]
-pub(crate) fn policy_from(text: &str) -> std::io::Result<MachinePolicy> {
+#[cfg(any(test, feature = "testing"))]
+pub fn policy_from(text: &str) -> std::io::Result<MachinePolicy> {
     use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
     let dir = tempfile::tempdir()?;
     std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o755))?;
