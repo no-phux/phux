@@ -70,8 +70,10 @@ priv fn upgraded(socket: str, quiet: bool) -> Went needs { phux.Io } {
     match ack { .Upgrading => .Upgrading, .Refused(why) | .Unexpected(why) => .Refused(why) }
 }
 
-/// The one who listens there, if anybody does.
+/// The one who listens there, if anybody does. Whoever listens in a folder of somebody else is not asked who it is, for
+/// what runs there may be started again as this person.
 pub fn server_pid(socket: str) -> Option<i32> needs { phux.Io } {
+    if place.shared(socket) is .Some(_) { return .None }
     let fd = std.sys.Unix.connect(socket) ?? { return .None }
     defer std.sys.close_quiet(move fd)
     let peer = std.sys.Unix.peer(fd) ?? { return .None }
@@ -95,7 +97,7 @@ pub fn runs_at(socket: str) -> Runs needs { phux.Io } {
         if place.is_line_one(socket) { return .Other(pid) }
         let now = std.sys.Clock.now()
         if now >= until { return .Other(pid) }
-        match try phux.line.to(socket, "", until - now) {
+        match try phux.met.tried(socket, "", until - now) {
             .Ok(_) | .Err(.Newer) | .Err(.Refused(_)) => return .Two,
             .Err(why) => if !why.is_lost() { return .Other(pid) },
         }

@@ -65,6 +65,7 @@ pub fn ensure(mut out: phux.Out, socket: str, seeds: bool) -> How needs { phux.I
     if phux.link.is_way(socket) { return .Reused }
     if place.not_a_socket(socket) is .Some(what) { fail NoServer { why: "${what}; ${phux.met.ANOTHER_PATH}" } }
     if place.forbidden(socket) is .Some(why) { fail NoServer { why } }
+    if place.shared(socket) is .Some(why) { fail NoServer { why } }
     if phux.probe.settled(socket) is .Live { phux.service.sweep(socket); return .Reused }
     // Reading the settings may take long, and nobody waits for that.
     let first: Option<Seed> = if seeds { .Some(seed()) } else { .None }
