@@ -69,6 +69,8 @@ priv fn Carried.goes_on(mut c: Carried, move first: Dialed) needs { Sockets } fa
             .Waits(fd) => { c.fd = fd; return },
             .No(why) => {
                 c.fd = -1
+                // It went with its descriptor, and the next may get the same number.
+                c.watched = Wants {}
                 let d = c.dialing ?? { fail Wrong { why: "cannot connect: $why" } }
                 let next = d.clone()
                 if next.no.is_empty() && why != "no address" { next.no = why.clone() }
