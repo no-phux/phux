@@ -32,17 +32,23 @@ fn program(home: &tempfile::TempDir) -> Command {
 struct Edge {
     child: Child,
     words: BufReader<UnixStream>,
-    _hands: UnixStream,
+    hands: Option<UnixStream>,
 }
 
 impl Edge {
     fn start(program: &mut Command) -> Tested<Self> {
-        let (words, its_words) = UnixStream::pair()?;
         let (hands, its_hands) = UnixStream::pair()?;
+        let mut edge = Self::log(program.stdout(Stdio::from(OwnedFd::from(its_hands))))?;
+        edge.hands = Some(hands);
+        Ok(edge)
+    }
+
+    /// With words alone, as the log is started.
+    fn log(program: &mut Command) -> Tested<Self> {
+        let (words, its_words) = UnixStream::pair()?;
         words.set_read_timeout(Some(SOON))?;
         let child = program
             .stdin(Stdio::from(OwnedFd::from(its_words)))
-            .stdout(Stdio::from(OwnedFd::from(its_hands)))
             .stderr(Stdio::piped())
             .spawn()?;
         // The command has the other ends too, until it starts another.
@@ -50,7 +56,7 @@ impl Edge {
         Ok(Self {
             child,
             words: BufReader::new(words),
-            _hands: hands,
+            hands: None,
         })
     }
 
@@ -117,6 +123,33 @@ fn without_its_server_it_is_gone() -> Tested {
     Ok(())
 }
 
+/// Nothing says who may come in, as on most computers.
+#[test]
+fn without_a_policy_it_still_says_who_is_paired() -> Tested {
+    let home = tempfile::tempdir()?;
+    let mut edge = Edge::start(program(&home).env("PHUX_PROFILE", "default"))?;
+    edge.hears()?;
+    edge.says(&json!({ "server": env!("CARGO_PKG_VERSION") }))?;
+    let mut says = || loop {
+        edge.says(&json!({ "paired": null, "ask": 6 }))?;
+        let heard = edge.hears()?;
+        if heard["ask"] == json!(6) {
+            return Tested::Ok(heard);
+        }
+    };
+    let none = json!({ "paired": [], "starts": [], "why": null, "ask": 6 });
+    assert_eq!(says()?, none);
+    let state = home.path().join("state/phux");
+    std::fs::create_dir_all(&state)?;
+    std::fs::write(state.join("workload-keys"), "{")?;
+    let said = says()?;
+    assert!(
+        said["paired"].is_null() && said["why"].is_string(),
+        "{said}"
+    );
+    Ok(())
+}
+
 #[test]
 fn of_another_build_it_is_of_no_use() -> Tested {
     let home = tempfile::tempdir()?;
@@ -124,6 +157,82 @@ fn of_another_build_it_is_of_no_use() -> Tested {
     edge.hears()?;
     edge.says(&json!({ "server": "0.0.0" }))?;
     assert_eq!(edge.ends()?.status.code(), Some(1));
+    Ok(())
+}
+
+#[test]
+fn with_a_folder_it_keeps_the_log_there() -> Tested {
+    let home = tempfile::tempdir()?;
+    let mut alone = program(&home);
+    let output = alone.arg("--log").stdin(Stdio::null()).output()?;
+    // It has other words before that one here.
+    assert_eq!(output.status.code(), Some(2));
+
+    let dir = home.path().join("audit");
+    let mut log = Command::new(edge_bin());
+    log.env_clear()
+        .env("HOME", home.path())
+        .stdout(Stdio::null());
+    let mut log = Edge::log(log.arg("--log").arg(&dir))?;
+    assert_eq!(log.hears()?, json!({ "log": env!("CARGO_PKG_VERSION") }));
+    let missing = json!({ "n": 1, "count": 2, "from": 0, "to": 1 });
+    log.says(&json!({ "missing": missing }))?;
+    assert_eq!(log.hears()?, json!({ "wrote": 1 }));
+    log.says(&json!({ "ends": true }))?;
+    assert!(log.ends()?.status.success());
+    let written = std::fs::read_to_string(dir.join("audit.jsonl"))?;
+    assert_eq!(written.lines().count(), 1, "{written}");
+    Ok(())
+}
+
+/// The system writes a part of a record and then no more, as on a full disk.
+#[test]
+fn a_log_on_a_full_disk_says_what_is_in_it_and_the_next_goes_on() -> Tested {
+    let home = tempfile::tempdir()?;
+    let dir = home.path().join("audit");
+    let starts = |script: &str| {
+        let mut log = Command::new("/bin/sh");
+        log.env_clear()
+            .env("HOME", home.path())
+            .stdout(Stdio::null())
+            .args(["-c", script])
+            .arg(edge_bin())
+            .arg("--log")
+            .arg(&dir);
+        Edge::log(&mut log)
+    };
+    let lines = |from: u64| {
+        (from..=100)
+            .map(|n| json!({ "missing": { "n": n, "count": n, "from": 0, "to": 1 } }).to_string())
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    let mut log = starts("trap '' XFSZ; ulimit -f 8; exec \"$0\" \"$@\"")?;
+    writeln!(log.words.get_mut(), "{}", lines(1))?;
+    assert!(log.hears()?["log"].is_string());
+    let mut wrote = 0;
+    loop {
+        let said = log.hears()?;
+        let Some(further) = said["wrote"].as_u64() else {
+            assert!(said["failed"].is_string(), "{said}");
+            break;
+        };
+        wrote = further;
+    }
+    assert!((1..100).contains(&wrote), "{wrote}");
+    assert!(!log.ends()?.status.success());
+
+    let mut log = starts("exec \"$0\" \"$@\"")?;
+    writeln!(log.words.get_mut(), "{}", lines(wrote + 1))?;
+    log.says(&json!({ "ends": true }))?;
+    assert!(log.ends()?.status.success());
+    // Each once, in one chain.
+    assert_eq!(phux_edge::audit::verify_dir(&dir)?.failure, None);
+    let counts: Vec<_> = phux_edge::audit::tail(&dir, 200, None)?
+        .iter()
+        .map(|one| one.detail["count"].as_u64())
+        .collect();
+    assert_eq!(counts, (1..=100).map(Some).collect::<Vec<_>>());
     Ok(())
 }
 

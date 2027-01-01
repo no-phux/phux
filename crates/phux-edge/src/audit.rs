@@ -26,6 +26,7 @@ mod writer;
 
 #[cfg(any(test, feature = "testing"))]
 pub use crate::test_support::{capture_for_test, capture_for_test_with_reads};
+pub(crate) use fold::format_ts;
 pub use phux_config::AuditReads;
 pub use reader::{Unreadable, tail, verify_dir};
 #[cfg(test)]

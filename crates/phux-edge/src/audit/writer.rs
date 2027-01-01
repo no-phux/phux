@@ -117,7 +117,8 @@ impl AuditLog {
         self.append_at(entry, client, foldable, jiff::Timestamp::now())
     }
 
-    pub(super) fn append_at(
+    /// The same at a time that somebody else saw.
+    pub(crate) fn append_at(
         &mut self,
         entry: Entry,
         client: Option<String>,
@@ -131,6 +132,21 @@ impl AuditLog {
             return self.write_entries(overflow, now);
         }
         self.write_record(entry, now)
+    }
+
+    /// Keep the owner's reads like this from now on.
+    pub(crate) const fn keeps_reads(&mut self, reads: AuditReads) {
+        self.reads = reads;
+    }
+
+    /// Whether something is only counted, and not written yet.
+    pub(crate) fn only_counts(&self) -> bool {
+        !self.folder.is_drained().0
+    }
+
+    /// How often all that was counted has been written.
+    pub(crate) fn times_settled(&self) -> u64 {
+        self.folder.is_drained().1
     }
 
     /// Flush any folded summaries whose minute window has ended by `now`.
@@ -185,7 +201,11 @@ impl AuditLog {
         }
         // One write per record, no fsync: the page cache survives a server
         // crash, and rotation and shutdown sync.
-        self.file.write_all(&line)?;
+        if let Err(why) = self.file.write_all(&line) {
+            // No part of it stays, or the next one would not stand alone.
+            drop(self.file.set_len(self.size));
+            return Err(why);
+        }
         self.size += len;
         self.next_seq += 1;
         self.prev = record.hash;

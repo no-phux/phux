@@ -8,6 +8,7 @@ use std::path::Path;
 
 use bytes::{BufMut as _, BytesMut};
 use phux_config::{PolicyCfg, PolicyMode, SatelliteConfigEntry};
+use phux_core::block::{BlockKey, HostKey};
 use phux_dial::quic::{QuicDial, dial};
 use phux_dial::{CertTrust, TlsClientIdentity};
 use phux_protocol::wire::frame::{MAX_FRAME_LEN, MAX_PRE_HELLO_FRAME_LEN};
@@ -27,6 +28,7 @@ use crate::runtime::listeners::listening::{Listen, Listening};
 use crate::test_support::{private_tempdir, write_test_credential};
 use crate::transport::FrameReader as _;
 use crate::transport::quic::QuicReader;
+use crate::workload::tickets::{Invite, May, invite};
 use crate::workload::{EnrolledFor, WorkloadPaths, init_authority};
 
 mod out;
@@ -299,6 +301,46 @@ async fn bytes_go_both_ways_whatever_they_are() -> Tested {
         drop((from, to));
         assert_eq!(far.hears().await?, Some(frame(5)));
         assert_eq!(far.hears().await?, None);
+        Ok(())
+    })
+    .await
+}
+
+/// Nobody is here, and the server asked for nothing to be watched.
+#[tokio::test]
+async fn who_is_paired_is_said_whenever_it_is_asked() -> Tested {
+    local(async {
+        let mut server = Server::new().await?;
+        let who = json!({ "paired": null, "ask": 6 });
+        server.says(&who).await?;
+        let none = json!({ "paired": [], "starts": [], "why": null, "ask": 6 });
+        assert_eq!(server.hears("ask").await?, none);
+
+        let (_, id) = server.pair("phone", &["observe,input@global"])?;
+        let whom = Invite {
+            host: HostKey::from_bytes([7; 16]),
+            block: BlockKey::from_bytes([1; 16]),
+            called: "plan (@7)".to_owned(),
+            may: May::Start,
+            name: None,
+        };
+        invite(&server.paths.registry, &whom, 3600, 600)?;
+        server.says(&who).await?;
+        let said = server.hears("ask").await?;
+        let may = json!(["observe,input@global"]);
+        let phone = json!({ "id": id, "kind": "human", "for": null, "may": may });
+        assert_eq!(said["paired"], json!([phone]));
+        assert_eq!(said["starts"][0]["block"], json!(whom.block));
+        assert_eq!(said["starts"].as_array().map(Vec::len), Some(1));
+
+        std::fs::write(&server.paths.registry, "{")?;
+        server.says(&who).await?;
+        let said = server.hears("ask").await?;
+        assert_eq!(
+            (&said["paired"], &said["starts"]),
+            (&json!(null), &json!(null))
+        );
+        assert!(said["why"].is_string(), "{said}");
         Ok(())
     })
     .await

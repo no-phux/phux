@@ -30,7 +30,8 @@ exception. Where a line hands over a connection, and that connection's number (`
 read, anything else wrong with it refuses that connection alone: its descriptor is taken and closed, and the others go on.
 
 [`words/`](words) has examples for both directions, good and bad, and what becomes of each: `taken`, `refused` (that
-connection) or `ends` (the edge). The tests of both sides read them. A new word goes in there first.
+connection) or `ends` (the edge). The log has its own two, where a line that is `refused` is only left out. The tests of
+both sides read them. A new word goes in there first.
 
 `phuxd` starts it as `phux-edge --socket PATH [--listen ADDR] [--quic ADDR] [--connect RELAY] [--phux PROGRAM]
 [--resume]`. `PATH` is its own socket, from which the edge knows whether phux 1.x has the ports. `PROGRAM` is `phux`,
@@ -86,11 +87,15 @@ dumpable, which closes this way there.
 the word of a record; for that `phuxd` says `{"watch": true}`, and `false` when nobody has. A record that was renewed
 gives `{"stays": 7, "until": …}`. `{"gone": 7, "why": "revoked" | "expired"}` ends a client at once,
 whatever it has sent already; one whose record now gives less has to come again. `phuxd` keeps `until` by its own
-clock, so an edge that hangs extends nothing. `{"paired": [{"id": …, "kind": …, "for": …, "may": […]}, …]}` lists
-what everybody who is paired may do, here or not, after each change, with just these four fields. It is `null` while
-that can't be read. `phuxd` needs it before it lets someone move a block
-to where others gain by it; with `null` only the owner does. If this list does not fit in a line, it is `null` too,
-which gives less.
+clock, so an edge that hangs extends nothing. While it watches, `{"paired": [{"id": …, "kind": …, "for": …, "may": […]}, …]}`
+lists what everybody who is paired may do, here or not, after each change, with just these four fields. It is `null`
+when nothing is watched, when that can't be read, and when it does not fit in a line.
+
+**Who is paired.** Before `phuxd` lets someone move a block to where others gain by it, or put something else in a block
+that a key starts, it asks `{"paired": null, "ask": 6}`. The answer is from the files at that moment: everybody with a
+record that counts, also where no listener lets them in now. Nobody was ever paired: that is `[]`. `starts` has the
+links that will start a block and were not used yet. Both are `null`, with `why`, when only one of them can't be read or
+they do not fit in a line. Then only the owner does such things.
 
 **When the records can't be read.** As today. Nobody new comes in on a record that can't be read. Those who are
 connected stay while it is only for a moment, and for 5 s (`REGISTRY_GRACE`) when the file is missing, broken or open
@@ -145,14 +150,42 @@ do now. The command line passes them on.
 ## The log
 
 The [audit log](../../docs/security.md#audit-log) is a chain that one writer signs, and holds its folder locked while it
-runs. That is `phuxd`, and only it has the key. The edge says what it saw, `{"audit": {"kind": …, "actor": …, "action":
-…, "target": …, "outcome": …, "detail": {…}}}`: who was refused, where it listens, which records came and went. `phuxd`
-puts its own time to it, and says that it is the edge's word.
+runs. That writer is a process of its own, `phux-edge --log DIR`. `phuxd` starts it. It listens nowhere, dials nobody,
+and hears only `phuxd`, though nothing would hold it back from a network. `DIR` is the folder that has `audit.jsonl`.
+So the key is not in the process that strangers talk to. This is no wall against somebody who already runs programs as the same user: they can read the key's file.
+
+It has one socket, as descriptor 0, with a JSON object in each line, 128 KiB at most.
+
+| `phuxd` says | Then |
+| --- | --- |
+| `{"reads": "summary"}` | First of all, and when the setting changes: how the owner's reads are kept. |
+| `{"record": {"n": 12, "at": MS, "client": "laptop", "folds": true, "entry": {…}}}` | It is signed and written. `n` rises with each line, also over an upgrade. `at` is when it was seen. Where `folds` is true and it is a read of the owner's, it is only counted, with the others of that `client`, and a summary is written for each minute. |
+| `{"missing": {"n": 13, "count": 40, "from": MS, "to": MS}}` | `phuxd` had no room for so many. The log says so, as a summary with the action `missing`. |
+| `{"ends": true}` | It writes what is only counted, lets go of the folder, and ends. It does the same when `phuxd` is gone. |
+
+| It says | That means |
+| --- | --- |
+| `{"log": BUILD}` | Its first line. |
+| `{"wrote": 12}` | Nothing up to that number is needed again: it is written, or it was no good and that is written. What is only counted is not written yet, so this can be a minute behind. |
+| `{"failed": "…"}` | It can't write, and ends. It has said `wrote` for what it did write. `phuxd` starts the next one after a pause that grows, and says again what was not written. |
+
+- Nothing that happens waits for the log, and a server without one goes on. `phuxd` keeps lines until they are written, as
+  many as it has room for, and `phux doctor` says when there are gaps.
+- A line that can't be read is left out, and so is one whose number is not above the last one. How many that were is in
+  a summary with the action `unread` or `old`, before the log says `wrote` for any of them.
+- The number of a line that can't be read counts only when it is the next one.
+- When the log dies between writing and saying so, a line can be there twice. A record has no place for `n`, and its
+  format does not change for this.
+- Two processes see things, so times can go back a little from one record to the next. The chain goes by the number.
+
+The edge says to `phuxd` what it saw, `{"audit": {"kind": …, "actor": …, "action": …, "target": …, "outcome": …,
+"detail": {…}}}`: who was refused, where it listens, which records came and went. `phuxd` puts its own time to it, and
+passes it on with its own.
 
 - Anybody can be refused as often as they like. The same refusal, by address and reason, is told once; then it is only
   counted for a minute, and told once more with `"times"`. After 64 different ones in that minute the rest are counted
   as one, with no address. So no stranger can fill the words or the log. This is new: today each is a record.
-- What was on its way when the edge dies is lost. `phuxd` then writes a record that the edge ended, so the gap shows.
+- What was on its way when the edge dies is lost. `phuxd` then has a record written that the edge ended, so the gap shows.
 - Commands that pair or take back write the records and nothing in the log, as today. A server that runs sees the
   change when it reads them next, within 250 ms while a device is here and else when one comes, and logs that. What was
   changed while none ran is where the next one starts from, and is not in the log.
@@ -167,6 +200,7 @@ which is `null` when it did not.
 | `{"blocks": {"host": KEY, "there": [KEY, …]}}` | Right behind the greeting: every block that this host has, with those that were closed and can still come back. Whoever was invited to one that is not there has nothing left, and nobody has who was invited by a store that was here before. Where they do not fit in a line, `there` is `null` and never a part of them: then nobody is ended by it, but the rest holds. |
 | `{"links_end": KEY}` | The block is gone for good. So are the browser links to it, and whoever was invited to nothing else. |
 | `{"listeners": null, "ask": 3}` | `{"listeners": […], "ask": 3}`, as `phux status` shows them. Without a number the edge says it after each change. Only the answer has the replies that lately could not leave this computer: those change all the time. |
+| `{"paired": null, "ask": 6}` | `{"paired": [{…}], "starts": [{"id": …, "block": KEY}], "why": null, "ask": 6}`: who is paired, here or not. |
 | `{"computers": null, "ask": 3}` | `{"computers": […], "why": null, "ask": 3}`: what runs on each computer that is linked, or why it is away. It takes 3 s at most. Where there is too much for a line, the computers with the most are named without it, and `why` in each says so. |
 | `{"config": null, "ask": 4}` | It reads the config again, and links the computers that it names now: `{"config": true, "why": null, "ask": 4}`. |
 | `{"door": {"port_range": null, "linger_secs": 0}, "ask": 5}` | It opens a way in over QUIC for one `phux attach --ssh`, for paired devices that have its token: `{"door": {…}, "why": null, "ask": 5}`. Who may ask for it is up to `phuxd`. The token is for who asked alone, and never in a log. |
