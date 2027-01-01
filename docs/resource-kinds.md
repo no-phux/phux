@@ -106,8 +106,8 @@ Gone in phux 2.0: a program runs in a terminal, as `phux spawn -- COMMAND` start
 ## Watch events
 
 [`phux watch --json`](./reference/cli.md#phux-watch) prints one object per line.
-Dispatch on `event`. `terminal` names the block, as `@N`, of whichever kind it
-is.
+Dispatch on `event`. `terminal` names the block, as `@N`, or `HOST/@N` on another
+computer, of whichever kind it is.
 
 | `event` | Additional fields |
 | --- | --- |
