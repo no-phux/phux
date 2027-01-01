@@ -12,6 +12,7 @@ priv const ASKS_EVERY: u64 = 200
 priv const ONE_ASK: u64 = 2 * phux.SECOND
 
 priv fn connect(c: Connect, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    may_wait_at(c)?
     let args: Vec<str> = ["relay", "connect"]
     if c.cert_fingerprint is .Some(pin) { args.append_cloned(["--cert-fingerprint", pin.clone()]) }
     args.append_cloned(["--", c.relay.clone()])
@@ -34,6 +35,17 @@ priv fn Connected.document(c: Connected) -> std.json.Value {
         ("cert_fingerprint", phux.pair.maybe(c.cert_fingerprint)), ("config_path", phux.values.word(c.config_path)),
         ("policy_set", phux.values.flag(c.policy_set)), ("tunnel", phux.values.record(tunnel)),
     ])
+}
+
+/// What can be refused before somebody types the token is. The edge looks at all of it again.
+priv fn may_wait_at(c: Connect) needs { phux.Io } fails { phux.Refusal } {
+    if phux.doctor.rules() is .Some(read) {
+        match read {
+            .Ok(r) => if r.refuses("phux relay") is .Some(no) { fail phux.refused("permission_denied", no, phux.doctor.ASK_THEM, 2) },
+            .Err(why) => fail phux.refused("permission_denied", "what the policy of this machine allows could not be read: ${why}", phux.doctor.ASK_THEM, 2),
+        }
+    }
+    may_dial(c.relay, c.cert_fingerprint)?
 }
 
 /// One line. The edge looks whether it is a token.

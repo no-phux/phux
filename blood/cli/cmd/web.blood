@@ -39,5 +39,5 @@ pub fn run(c: Web, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refus
 /// The directory that somebody named, or the one file in this program.
 priv fn page() -> str needs { phux.Io } fails { phux.Refusal } {
     if std.sys.Env.var_non_empty(NAMED) is .Some(dir) { return dir }
-    inside.page() catch { no => fail phux.refused("cli_error", no.why, "a released phux has it; in a checkout, `bun tools/main.ts web-app build DIR` makes one, and ${NAMED}=DIR names it", 1) }
+    inside.page() catch { no => fail phux.refused("cli_error", if inside.hash_of(.Page) is .None { "this phux was built without its page for a browser" } else { no.why }, "a released phux has it; in a checkout, `bun tools/main.ts web-app build DIR` makes one, and ${NAMED}=DIR names it", 1) }
 }

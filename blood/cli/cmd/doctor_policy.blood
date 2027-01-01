@@ -2,7 +2,7 @@
 /// crates/phux/src/commands/doctor/policy.rs is the reference.
 namespace phux.doctor
 
-priv const ASK_THEM: str = "only an administrator of this machine can change its policy, so ask whoever manages it; `phux policy` shows it"
+pub const ASK_THEM: str = "only an administrator of this machine can change its policy, so ask whoever manages it; `phux policy` shows it"
 
 pub struct Rules { priv said: std.json.Value }
 
