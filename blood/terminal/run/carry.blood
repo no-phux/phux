@@ -85,7 +85,7 @@ pub fn Carried.stored(c: Carried) -> Option<(u64, u64)> {
     let head: Head = std.json.decode_bytes<Head>(bytes[..std.bytes.find_byte(bytes, 0, bytes.len(), '\n')]) ?? { return .None }
     let place = head.copy?
     let len: u64 = 0
-    for one in place.parts { len += one }
+    for one in place.parts { len = len.saturating_add(one) }
     .Some((place.at, len))
 }
 
