@@ -42,3 +42,10 @@ test "what is left for the next server is nobody else's, and is written into no 
         }
     }
 }
+
+test "of what an upgrade names only the copy of a program is taken away" {
+    for (copy, temp, is_one) in [
+        ("/tmp/phux-upgrade-a1", "/tmp", true), ("/var/x/phux-upgrade-a1", "/var/x/", true), ("/tmp/phux-upgrade-", "/tmp", false),
+        ("/tmp/phux-upgrade-a/../../home", "/tmp", false), ("/home/me", "/tmp", false), ("/tmp/other", "/tmp", false), ("/home/phux-upgrade-a1", "/tmp", false),
+    ] { assert is_program_copy(copy, temp) == is_one }
+}

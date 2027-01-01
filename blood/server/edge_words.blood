@@ -22,7 +22,11 @@ pub enum EdgeWord {
 }
 
 /// What this server says to it. Who is handed over comes with `carry_words`.
-pub enum ToEdge { Server, Hold(bool), Watch(bool), Listeners(u64), LinksEnd(wire.BlockKey), Ends(str) }
+pub enum ToEdge { Server, Hold(bool), Watch(bool), Listeners(u64), LinksEnd(wire.BlockKey), Ends(str),
+    /// Every block that there is. Who was invited to another one of this host, or to a host that was here before, has
+    /// nothing left.
+    Blocks { host: wire.HostKey, there: Vec<wire.BlockKey> },
+}
 
 pub fn ToEdge.line(w: ToEdge) -> str {
     match w {
@@ -31,6 +35,7 @@ pub fn ToEdge.line(w: ToEdge) -> str {
         .Watch(on) => "{\"watch\":$on}",
         .Listeners(ask) => "{\"listeners\":null,\"ask\":$ask}",
         .LinksEnd(block) => "{\"links_end\":\"${block.text()}\"}",
+        .Blocks { host, there } => "{\"blocks\":{\"host\":\"${host.text()}\",\"there\":${std.json.encode([one.text() for one in there])}}}",
         .Ends(why) => "{\"ends\":${std.json.encode(why)}}",
     }
 }
