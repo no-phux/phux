@@ -35,8 +35,16 @@ priv fn host_methods() -> Vec<wire.MethodSpec> {
         // Each block says by itself who may read it.
         spec_of("host.search", .Read, nothing()),
         spec_of("host.permissions", .Read, all_verbs()),
+        // Who asks for the clipboard has to have the right to type into the block that it is about, and who answers was asked.
+        spec_of("host.clipboard_copy", .Write, nothing()),
+        spec_of("host.clipboard_paste", .Write, nothing()),
+        spec_of("host.clipboard_next", .Read, nothing()),
+        spec_of("host.clipboard_reply", .Write, nothing()),
     ]
 }
+
+/// Whether it waits for what may never come. A server that ends owes no answer to it.
+pub fn waits_for_news(method: str) -> bool { method == "host.clipboard_next" }
 
 @derive(std.Json)
 priv struct ReviewAsked { block: str }
@@ -72,6 +80,7 @@ pub fn Host.host_method(mut h: Host, i: u64, ask: Use) fails { edge.No } {
         "host.put" => h.looks_for(i, ask, .Put(whose(h.clients[i].caller), put_in(ask)?))?,
         "host.search" => h.search(i, ask)?,
         "host.permissions" => h.looks_for(i, ask, .Permissions(h.own_phux(), h.program.clone(), h.allowed.clone()))?,
+        "host.clipboard_copy" | "host.clipboard_paste" | "host.clipboard_next" | "host.clipboard_reply" => h.clipboard(i, ask)?,
         _ => fail not_yet(ask.method),
     }
 }

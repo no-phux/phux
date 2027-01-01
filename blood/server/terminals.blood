@@ -28,7 +28,7 @@ priv fn flavor(name: str, title: str) -> wire.Flavor fails { wire.Fault } {
         name: wire.FlavorName.new(name)?, title: title.clone(), options_format: terminal.OPTIONS,
         outputs: [wire.OutputSpec { name: SCREEN, delivery: .Known(.Stream), formats: [terminal.OUTPUT], watch: needs(.Observe) }],
         input: ["terminal.bytes/1", "terminal.event/1", "terminal.events/1", "terminal.colors/1"],
-        methods: [method("signal", .Write, .Signal, 10_000), method("end", .Dangerous, .Signal, 10_000), method("GET_SCREEN", .Read, .Observe, 10_000), method("text", .Read, .Observe, 1_000), method(PORTS, .Read, .Observe, 10_000)],
+        methods: [method("signal", .Write, .Signal, 10_000), method("end", .Dangerous, .Signal, 10_000), method("GET_SCREEN", .Read, .Observe, 10_000), method("text", .Read, .Observe, 1_000), wire.MethodSpec { drives: true, ..method("clipboard", .Write, .Input, 10_000) }, method(PORTS, .Read, .Observe, 10_000)],
         events: [wire.EventSpec { name: name.clone(), need: needs(.Observe) } for name in [BELL, NOTIFY, COMMAND_STARTED, COMMAND_FINISHED]],
         size: .Known(.Cells), uses_ssh_keys: true, knows_reader: true,
         facts: wire.Facts { placeable: true, needs_binding: false, can_be_bound_to: true, can_run_again: true, controllable: true, ends_with: .Server, holds_server: true },

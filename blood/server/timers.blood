@@ -12,6 +12,8 @@ pub enum Due {
     Sent(wire.OperationId),
     /// A creator did not answer.
     Call(u32),
+    /// Nobody asked for a clipboard, or the person's client did not answer.
+    Clipboard(u32),
     /// What this computer was asked for was not found in time.
     Look(u32),
     /// A checkout that somebody waits for is looked at again, or does not answer.
@@ -61,6 +63,7 @@ pub fn Host.step(mut h: Host) {
     h.timers = rest
     h.sends_away()
     h.judges_who_left()
+    h.settles_clipboards()
     for one in due {
         match one {
             .Drawn { at, asked } => h.not_drawn(at, asked, "it was not drawn"),
@@ -68,6 +71,7 @@ pub fn Host.step(mut h: Host) {
             .Lease { block, number } => h.lease_is_over(block, number),
             .Sent(operation) => h.input_became(operation, .None, .Unknown, .None),
             .Call(number) => h.call_is_lost(number),
+            .Clipboard(number) => h.clipboard_late(number),
             .Look(number) => h.looks_too_long(number),
             .Stamps => h.stamps(),
             .Unanswered(number) => h.no_stamp(number),

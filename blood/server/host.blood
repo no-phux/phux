@@ -110,6 +110,7 @@ pub struct Host {
     pub reads: Vec<(u32, Piece)> = [],
     pub lookups: Lookups = Lookups {},
     pub searches: Searches = Searches {},
+    pub clipboards: Clipboards,
     /// What macOS allowed when this server began, over all upgrades.
     pub allowed: Option<str> = .None,
     /// For the log, which the loop writes.
@@ -121,7 +122,7 @@ pub struct Host {
 pub fn Host.new(move m: state.Model, server: wire.InstanceId, name: str, home: str, seed: [u8; 32], journal: u64) -> Host {
     Host {
         m, live: edge.Live.new(), server, name: name.clone(), home: home.clone(), at: wire.Stamp { n: 0 }, now: 0, seed,
-        kept: Kept.new(journal), views: Views.new(), sizes: Sizes.new(), leases: Leases.new(), sent: Sent.new(), calls: Calls.new(), homes: std.BTreeMap.new(), proofs: std.BTreeMap.new(), declared: std.BTreeMap.new(), places: Places.new(),
+        kept: Kept.new(journal), views: Views.new(), sizes: Sizes.new(), leases: Leases.new(), sent: Sent.new(), calls: Calls.new(), clipboards: Clipboards.new(), homes: std.BTreeMap.new(), proofs: std.BTreeMap.new(), declared: std.BTreeMap.new(), places: Places.new(),
     }
 }
 
@@ -198,6 +199,7 @@ pub fn Host.leave(mut h: Host, client: u32) {
     for at in h.views.of_client(client) { h.end_view(at, .Asked, .None) }
     h.end_leases_of(client)
     let _ = h.clients.remove(i) ?? { return }
+    let _ = h.clipboards.offers.remove(client)
     let news = h.live.client_gone(client)
     h.announce(news)
 }
@@ -264,7 +266,7 @@ pub fn Host.announce(mut h: Host, news: edge.News) {
 priv const RETURNS_WITHIN_NS: u64 = 10_000_000_000
 
 /// Whether everybody was told what became of what they asked for.
-pub fn Host.owes_nothing(h: Host) -> bool { h.calls.is_empty() && h.sent.is_told() }
+pub fn Host.owes_nothing(h: Host) -> bool { h.calls.owes_nothing() && h.sent.is_told() }
 
 /// The server ends.
 pub fn Host.parts(mut h: Host) {
