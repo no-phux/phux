@@ -101,10 +101,9 @@ jobs:
         working-directory: blood/client
         run: |
           "$BLOOD" pkg fetch
-          "$BLOOD" build bphux.main --release -o "$RUNNER_TEMP/bphux"
           "$BLOOD" test
-          cd ../engine
-          "$BLOOD" test
+          cd ../tui
+          "$BLOOD" build tui.main --release -o "$RUNNER_TEMP/bphux"
           cd ../model
           "$BLOOD" pkg fetch
           "$BLOOD" test
