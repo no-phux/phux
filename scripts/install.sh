@@ -1170,7 +1170,8 @@ case "${os:-$(uname -s)}/${arch:-$(uname -m)}" in
   [Dd]arwin/arm64 | [Dd]arwin/aarch64) target=aarch64-apple-darwin ;;
   [Ll]inux/x86_64 | [Ll]inux/amd64) target=x86_64-unknown-linux-gnu ;;
   [Ll]inux/arm64 | [Ll]inux/aarch64) target=aarch64-unknown-linux-gnu ;;
-  *) die "no phux release for ${os:-$(uname -s)}/${arch:-$(uname -m)}; build from source" ;;
+  [Dd]arwin/x86_64) die "there is no phux for an Intel Mac" ;;
+  *) die "no phux release for ${os:-$(uname -s)}/${arch:-$(uname -m)}" ;;
 esac
 
 work="$(mktemp -d)"

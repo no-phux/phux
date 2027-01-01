@@ -1,5 +1,5 @@
-# The phux in Rust, which Nix still gives an Intel Mac. phux (nix/phux-blood.nix)
-# takes its engine and its phux-edge from here.
+# The phux in Rust, which Nix gives nobody. phux (nix/phux-blood.nix) takes its
+# engine and its phux-edge from here.
 #
 # libghostty-vt-sys would download a prebuilt engine or clone Ghostty, and the
 # Nix sandbox allows neither. So phux's own engine, in Blood, is built first

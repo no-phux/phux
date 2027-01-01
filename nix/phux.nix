@@ -15,6 +15,6 @@ in
 {
   aarch64-darwin = callPackage ./phux-mac.nix { inherit (rust) meta; };
   # Blood publishes no compiler that runs on an Intel Mac.
-  x86_64-darwin = rust;
+  x86_64-darwin = throw "there is no phux for an Intel Mac any more. The last one is 2.2.2: nix profile install github:no-phux/phux/v2.2.2";
 }
 .${stdenv.hostPlatform.system} or blood
