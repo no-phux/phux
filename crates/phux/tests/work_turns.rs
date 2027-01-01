@@ -9,12 +9,13 @@ mod common;
 mod runner;
 
 use std::collections::{HashMap, HashSet};
-use std::io::{BufRead as _, BufReader, Write as _};
+use std::io::{BufRead as _, BufReader, ErrorKind, Read as _, Write as _};
+use std::os::fd::OwnedFd;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Command};
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use phux_work::{Endpoint, ReadMail, Store};
@@ -28,7 +29,7 @@ struct Turns {
     root: tempfile::TempDir,
     at: Endpoint,
     programs: [PathBuf; 2],
-    over: AtomicBool,
+    ends: Instant,
     /// The last fence that somebody was told.
     fence: AtomicU64,
     taken: Mutex<HashSet<String>>,
@@ -48,7 +49,7 @@ impl Turns {
             ),
             root,
             programs: [runner::serving(&judged), judged],
-            over: AtomicBool::new(false),
+            ends: Instant::now() + LASTS,
             fence: AtomicU64::new(0),
             taken: Mutex::default(),
         }
@@ -137,7 +138,7 @@ impl Turns {
         let mut sent = HashMap::new();
         // From 1, since all zeros are no id.
         for round in 1_usize.. {
-            if self.over.load(Ordering::SeqCst) {
+            if Instant::now() > self.ends {
                 break;
             }
             let operation = format!("{worker:016x}{round:016x}");
@@ -155,16 +156,14 @@ impl Turns {
     fn disturbs(&self) -> [usize; 2] {
         let mut had_it = [0, 0];
         for round in 0_usize.. {
-            if self.over.load(Ordering::SeqCst) {
+            if Instant::now() > self.ends {
                 break;
             }
             let program = round / 2;
             self.dismisses();
-            let mut keeper = self.command(program, "nobody");
-            let keeper = keeper.arg("keeper").stdout(Stdio::null());
-            let mut keeper = Kept(keeper.spawn().unwrap());
-            std::thread::sleep(Duration::from_millis(40 + 37 * (round as u64 % 7)));
-            if keeper.0.try_wait().unwrap().is_none() {
+            let keeper = Kept::starts(self.command(program, "nobody"));
+            let lives = Duration::from_millis(40 + 37 * (round as u64 % 7));
+            if keeper.outlives(lives) {
                 had_it[program % 2] += 1;
             }
             // What was kept is killed here, whatever it does just now.
@@ -192,12 +191,32 @@ impl Turns {
 }
 
 /// A keeper that this test started, which ends with it.
-struct Kept(Child);
+struct Kept {
+    child: Child,
+    /// The other end of its output, which ends with it.
+    says: UnixStream,
+}
+
+impl Kept {
+    fn starts(mut keeper: Command) -> Self {
+        let (says, output) = UnixStream::pair().unwrap();
+        keeper.arg("keeper").stdout(OwnedFd::from(output));
+        let child = keeper.spawn().unwrap();
+        Self { child, says }
+    }
+
+    /// Whether it still runs after this time.
+    fn outlives(&self, time: Duration) -> bool {
+        self.says.set_read_timeout(Some(time)).unwrap();
+        let read = (&self.says).read(&mut [0]);
+        read.is_err_and(|why| why.kind() == ErrorKind::WouldBlock)
+    }
+}
 
 impl Drop for Kept {
     fn drop(&mut self) {
-        self.0.kill().ok();
-        self.0.wait().ok();
+        self.child.kill().ok();
+        self.child.wait().ok();
     }
 }
 
@@ -206,7 +225,7 @@ fn holds_what_was_said(turns: &Turns, sent: &HashMap<String, String>) {
     let until = Instant::now() + Duration::from_secs(20);
     while turns.dismisses() {
         assert!(Instant::now() < until, "a keeper does not go");
-        std::thread::sleep(Duration::from_millis(50));
+        std::thread::yield_now();
     }
     let mut store = Store::open(&turns.at.store).unwrap();
     let mut there = HashMap::new();
@@ -247,8 +266,6 @@ fn two_programs_take_turns_and_nothing_is_lost_or_done_twice() {
             })
             .collect();
         let disturbed = all.spawn(|| turns.disturbs());
-        std::thread::sleep(LASTS);
-        turns.over.store(true, Ordering::SeqCst);
         let sent: HashMap<_, _> = workers
             .into_iter()
             .flat_map(|worker| worker.join().unwrap())
