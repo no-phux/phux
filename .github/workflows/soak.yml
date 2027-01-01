@@ -15,6 +15,9 @@
 # Blood of the branch that the run is on, as server and as command line. It opens
 # an issue when it is red at night. By hand:
 # `gh workflow run soak.yml --ref BRANCH -f what=blood`.
+#
+# Before phux in Blood takes the place of the Rust one, `-f what=switch -f run=RUN` tries the archives of that run,
+# which a run of blood.yml with `package` has (switch.yml). `-f mac=true` has a Mac do it too.
 name: soak
 
 on:
@@ -28,26 +31,34 @@ on:
         type: string
         default: ""
       what:
-        description: The release, or only the phux in Blood of this branch.
+        description: The release, or only the phux in Blood of this branch, for a long time or as it will be out.
         type: choice
-        options: [release, blood]
+        options: [release, blood, switch]
         default: release
       minutes:
         description: How long the one in Blood runs.
         type: number
         default: 60
+      run:
+        description: For switch, the run that has the release archives of this commit.
+        type: string
+        default: ""
+      mac:
+        description: For switch, on a Mac too.
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: soak-${{ inputs.what == 'blood' && github.ref || inputs.ref || 'latest' }}
+  group: soak-${{ (inputs.what == 'blood' || inputs.what == 'switch') && format('{0}-{1}', inputs.what, github.ref) || inputs.ref || 'latest' }}
   cancel-in-progress: false
 
 jobs:
   soak:
     name: soak ${{ inputs.ref || 'latest stable' }}
-    if: inputs.what != 'blood'
+    if: inputs.what != 'blood' && inputs.what != 'switch'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 150
     permissions:
@@ -194,6 +205,18 @@ jobs:
           # A phone is paired by it, which the one in Blood can't yet: the Rust phux does that alone.
           export PHUX_TEST_CLI_LACKS=workload PHUX_TEST_EDGE="$RUNNER_TEMP/phux-edge"
           nix develop .#browser -c just soak-server "$MINUTES"
+
+  switch:
+    if: inputs.what == 'switch'
+    permissions:
+      actions: read
+      contents: read
+    uses: ./.github/workflows/switch.yml
+    with:
+      run: ${{ inputs.run }}
+      mac: ${{ inputs.mac }}
+    secrets:
+      CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
 
   # Nobody looks at a run that nobody started.
   blood-soak-report:
