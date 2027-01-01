@@ -95,7 +95,7 @@ test "events become what the program asked for" {
     std.test.assert_eq("clipboard", std.text.from_utf8_lossy(clipboard_answer(b"hi").view_of()), "\x1b]52;c;aGk=\x1b\\")
 }
 
-pub fn shown(mut s: Screen) -> str { std.text.from_utf8_lossy((s.drawn(1000, true, PICTURE_BYTES) ?? { return "too large" }).view_of()) }
+pub fn shown(mut s: Screen) -> str { std.text.from_utf8_lossy((s.drawn(1000, true, PICTURE_BYTES) ?? { return "too large" }).bytes.view_of()) }
 
 /// A sequence cut anywhere goes on in the next engine, from a picture and from a whole copy.
 test "a cut sequence goes on" {
@@ -107,10 +107,10 @@ test "a cut sequence goes on" {
     for at in 0..all.len() {
         let before = small_screen(20, 4)
         before.write(all.view_of()[..at])
-        let picture = before.drawn(9, true, PICTURE_BYTES) ?? { std.bytes.Bytes.new() }
+        let picture = before.drawn(9, true, PICTURE_BYTES) ?? { fail std.NotFound {} }
         // A picture has no colour for what is written next, as the cursor has none either.
         let next = small_screen(20, 4)
-        next.write(picture.view_of())
+        next.write(picture.bytes.view_of())
         next.write(all.view_of()[at..])
         std.test.assert_eq("cut at $at", next.text(0), want.text(0))
         let whole = before.whole() ?? { std.bytes.Bytes.new() }
@@ -164,4 +164,12 @@ test "a program sets its icon in base64, with or without the end of that" {
     for (sent, icon) in [("8J+mgA==", "\u{1f980}"), ("8J+mgA", "\u{1f980}"), ("", "")] { std.test.assert_eq(sent, said_by("\x1b]1337;SetUserVar=phux_icon=$sent\x07"), [Said.Icon { icon: icon.clone() }]) }
     let long = "QUJD".repeat(20)
     for other in ["phux_icon=!!", "phux_icon=/w==", "phux_icon=$long", "other=8J+mgA=="] { assert said_by("\x1b]1337;SetUserVar=$other\x07").is_empty() }
+}
+
+test "a picture says whether it leaves older lines out" {
+    let s = Screen.new(Size { cols: 20, rows: 4 }, Kept { lines: 10_000 })
+    for n in 0..USUAL_HISTORY + 500 { s.write(std.bytes.of_str("row $n\r\n").view_of()) }
+    assert (s.picture(USUAL_HISTORY) ?? { fail std.NotFound {} }).leaves_out
+    let all = s.picture(0) ?? { fail std.NotFound {} }
+    assert !all.leaves_out && std.text.from_utf8_lossy(all.bytes.view_of()).contains("row 0\r\n")
 }
