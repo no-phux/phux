@@ -1,134 +1,76 @@
-/// Lending the ssh-agent, with one of the test at a socket of its own.
+/// The terminal of a lent ssh-agent. `phux.lend` has the tests of what gets to the agent.
 namespace phux.forward
 
-priv const MINE: str = "the-key-blob"
-priv const OTHER: str = "another-key"
-
-priv fn joined(first: [u8], parts: Vec<str>) -> Vec<u8> {
+priv fn key(name: str) -> phux.lend.Key { phux.lend.Key { blob: std.bytes.of_str(name), comment: std.bytes.of_str("me@here") } }
+priv fn to_sign(name: str) -> Vec<u8> {
     let out = std.bytes.Bytes.new()
-    out.push_bytes(first)
-    for p in parts { out.push_u32_be(p.len().to_u32()); out.push_bytes(std.bytes.of_str(p)) }
+    out.push_bytes([phux.lend.SIGN])
+    for text in [name.clone(), "data"] { out.push_u32_be(text.len().to_u32()); out.push_str(text) }
     std.bytes.Bytes.into_vec(move out)
 }
 
-priv fn listing() -> Vec<u8> { joined([12, 0, 0, 0, 2], [OTHER, "other", MINE, "me@here"]) }
-priv fn to_sign(key: str) -> Vec<u8> { joined([13], [key.clone(), "data"]) }
-priv fn print(key: str) -> str { fingerprint(std.bytes.of_str(key)) }
-
-priv linear struct Desk { f: Lends, out: phux.Out, fd: std.os.Fd, seen: Vec<u8> = [] }
-
-priv fn desk(at: str, consent: Consent, allowed: Option<Vec<str>> = .None) -> Desk needs { std.os.Libc } fails { std.sys.IoError } {
-    let fd = std.os.unix_listen("$at/agent", 8) catch { e => fail std.sys.io_of(e.code, "") }
-    std.os.set_nonblocking(fd) ?? {}
-    Desk { f: lends("$at/agent", "mini", allowed, consent), out: phux.Out.silent(), fd }
-}
-
-priv fn Desk.close(move d: Desk) needs { std.os.Libc } { let Desk { fd, .. } = move d; std.os.close_quiet(move fd) }
-
-/// The agent answers whoever asked, and what it said is taken, until nobody asks any more.
-priv fn Desk.goes_round(mut d: Desk, now: u64) needs { std.os.Libc, std.sys.Stdio } {
-    for _ in 0..3 {
-        d.f.goes_on(now, mut d.out)
-        while (try std.os.accept_nonblocking(d.fd)) is .Ok(one) {
-            let buf: [u8; 256] = [0; 256]
-            let n = std.os.recv(one, mut buf) ?? 0
-            if n > 4 {
-                d.seen.push(buf[4])
-                let answer: Vec<u8> = if buf[4] == 11 { listing() } else { [14, 115] }
-                let _ = std.os.send(one, joined([], [std.text.from_utf8(answer) ?? ""])) ?? 0
-            }
-            std.os.close_quiet(move one)
+/// Does what there is to do, with an agent that has one key and signs at once. Returns the first byte of each answer.
+priv fn goes_on(mut f: Lends, now: u64) -> Vec<(u64, u8)> needs { std.sys.Stdio } {
+    let out = phux.Out.silent()
+    let said: Vec<(u64, u8)> = []
+    loop {
+        let _ = f.lent.asks.late(now)
+        if f.lent.asks.todo.is_empty() { return said }
+        for what in std.mem.take(mut f.lent.asks.todo) {
+            if what is .Send { id, message } { f.lent.asks.answered(id, .Some(if message[0] == phux.lend.LIST { phux.lend.list_of([key("mine")]) } else { [14] })) }
+            if f.does(what, now, mut out) is .Some((id, message)) { said.push((id, message[0])) }
         }
-        d.f.goes_on(now, mut d.out)
-    }
-    d.f.asks_one()
-}
-
-priv fn Desk.said(mut d: Desk) -> Vec<(u64, Vec<u8>)> { std.mem.take(mut d.f.says) }
-
-test "a list passes unasked, with the keys that this server may use and no other" {
-    provide { std.sys.Host, std.os.Libc } {
-        let at = std.r#test.TempDir.with_prefix("phux-lend")?
-        defer at.close() ?? {}
-        let d = desk(at.path(), .Never)?
-        defer (move d).close()
-        d.f.takes(1, "", [11], 0)
-        d.goes_round(0)
-        let all = d.said()
-        d.f.allowed = .Some([print(MINE)])
-        d.f.takes(2, "", [11], 0)
-        d.f.takes(3, "", to_sign(OTHER), 0)
-        d.goes_round(0)
-        let some = d.said()
-        d.f.allowed = .Some([])
-        d.f.takes(4, "", [11], 0)
-        d.goes_round(0)
-        assert all == [(1, listing())]
-        assert some == [(2, joined([12, 0, 0, 0, 1], [MINE, "me@here"])), (3, [5])] || some == [(3, [5]), (2, joined([12, 0, 0, 0, 1], [MINE, "me@here"]))]
-        assert d.said() == [(4, [12, 0, 0, 0, 0])] && d.seen == [11, 11, 11, 11]
     }
 }
+
+priv fn types(mut f: Lends, text: str, now: u64) needs { std.sys.Stdio } {
+    let out = phux.Out.silent()
+    f.typed.push(text)
+    f.is_told(now, mut out)
+}
+
+priv fn number(f: Lends) -> u64 { if f.asked is .Some((id, _)) { id } else { 0 } }
 
 test "only a yes signs, one question is asked at a time, and what was typed before is no answer" {
-    provide { std.sys.Host, std.os.Libc } {
-        let at = std.r#test.TempDir.with_prefix("phux-lend")?
-        defer at.close() ?? {}
-        let d = desk(at.path(), .Ask)?
-        defer (move d).close()
-        d.f.typed = "yes\n"
-        d.f.is_told(0, mut d.out)
-        for id in [1u64, 2] { d.f.takes(id, "pane @3 on mini", to_sign(MINE), 0) }
-        d.goes_round(0)
-        let asked = [one.key.clone() for one in d.f.asked if one.step == .Asked]
-        let before = d.said()
-        d.f.typed = "y\n"
-        d.f.is_told(0, mut d.out)
-        d.goes_round(0)
-        let signed = d.said()
-        d.f.typed = "no\n"
-        d.f.is_told(0, mut d.out)
-        d.goes_round(0)
-        assert asked == ["${print(MINE)} (me@here)"] && before.is_empty()
-        assert signed == [(1, [14, 115])] && d.said() == [(2, [5])] && d.seen == [11, 11, 13]
+    provide { std.sys.Host } {
+        let f = lends("", "mini", .None, .Ask)
+        types(mut f, "yes\n", 0)
+        for id in [1u64, 2] { f.lent.asks.takes(id, to_sign("mine"), 0) }
+        assert goes_on(mut f, 0) == [] && number(f) == 1
+        types(mut f, "y", 0)
+        assert number(f) == 1
+        types(mut f, "\n", 0)
+        assert goes_on(mut f, 0) == [(1, 14)] && number(f) == 2
+        types(mut f, "no\n", 0)
+        assert goes_on(mut f, 0) == [(2, 5)] && number(f) == 0
+    }
+}
+
+test "a yes for a question that ran out is not one for the next" {
+    provide { std.sys.Host } {
+        let f = lends("", "mini", .None, .Ask)
+        f.lent.asks.takes(1, to_sign("mine"), 0)
+        f.lent.asks.takes(2, to_sign("mine"), 30 * phux.SECOND)
+        let _ = goes_on(mut f, 30 * phux.SECOND)
+        types(mut f, "y", 30 * phux.SECOND)
+        let end = phux.lend.WAITS
+        assert goes_on(mut f, end) == [(1, 5)] && number(f) == 0
+        // The rest of the line, and another one.
+        types(mut f, "\n", end + 1)
+        types(mut f, "y\n", end + 2)
+        assert goes_on(mut f, end + 2) == [] && number(f) == 0
+        assert goes_on(mut f, end + phux.lend.PAUSE) == [] && number(f) == 2
     }
 }
 
 test "without somebody to ask nothing is signed, and with --yes it is at once" {
-    provide { std.sys.Host, std.os.Libc } {
-        let at = std.r#test.TempDir.with_prefix("phux-lend")?
-        defer at.close() ?? {}
-        let d = desk(at.path(), .Never)?
-        defer (move d).close()
-        d.f.takes(1, "", to_sign(MINE), 0)
-        d.goes_round(0)
-        let never = d.said()
-        d.f.consent = .Always
-        d.f.takes(2, "", to_sign(MINE), 0)
-        d.goes_round(0)
-        assert never == [(1, [5])] && d.said() == [(2, [14, 115])] && d.seen == [11, 11, 13]
+    provide { std.sys.Host } {
+        for (consent, said) in [(Consent.Never, 5u8), (Consent.Always, 14u8)] {
+            let f = lends("", "mini", .None, consent)
+            f.lent.asks.takes(1, to_sign("mine"), 0)
+            f.lent.asks.takes(2, to_sign("another"), 0)
+            let all = goes_on(mut f, 0)
+            assert all.contains((1, said)) && all.contains((2, 5)) && all.len() == 2
+        }
     }
-}
-
-test "nothing but a list and a signature reaches the agent, and a yes that comes late signs nothing" {
-    provide { std.sys.Host, std.os.Libc } {
-        let at = std.r#test.TempDir.with_prefix("phux-lend")?
-        defer at.close() ?? {}
-        let d = desk(at.path(), .Ask)?
-        defer (move d).close()
-        for bad in [std.bytes.of_str(""), [17, 0, 0, 0, 0], [13, 0, 0], [25]] { d.f.takes(1, "", bad, 0) }
-        let refused = d.said()
-        d.f.takes(2, "", to_sign(MINE), 0)
-        d.goes_round(0)
-        d.f.typed = "y\n"
-        d.f.is_told(LENDS_NS, mut d.out)
-        d.goes_round(LENDS_NS)
-        assert refused == [(1, [5]), (1, [5]), (1, [5]), (1, [5])] && d.said() == [(2, [5])] && d.seen == [11] && d.f.asked.is_empty()
-    }
-}
-
-test "what is cut short names no key, and no comment plays tricks" {
-    let whole = listing()
-    assert keys_in(whole[..whole.len() - 3]) is .None && keys_in([5]) is .None && keys_in([12, 255, 255, 255, 255]) is .None
-    assert printable(std.bytes.of_str("me\u{1b}[2J@here\n")) == "me[2J@here"
-    assert fingerprint([]) == "SHA256:47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU"
 }

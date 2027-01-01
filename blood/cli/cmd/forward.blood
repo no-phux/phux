@@ -93,15 +93,15 @@ pub fn run(c: Forward, mut out: phux.Out) -> u8 needs { phux.Io, Resets } fails 
 }
 
 priv fn begin(c: Begin, mut out: phux.Out) -> u8 needs { Runs } fails { phux.Refusal } {
-    let (l, pane) = if c.pane is .Some(typed) && c.remote.remote is .None { phux.link.of_read(mut out, typed)? } else { (phux.link.at(mut out, c.remote, false)?, (c.pane ?? "").clone()) }
     if place.machine_policy() is .Some(rules) {
         fail phux.refused("permission_denied", "this phux does not read ${rules} yet, which may forbid forwarding; the phux of the stable channel does", "`phux policy` there shows it", 2)
     }
+    if c.agent { return lend(c, mut out)? }
+    let (l, pane) = if c.pane is .Some(typed) && c.remote.remote is .None { phux.link.of_read(mut out, typed)? } else { (phux.link.at(mut out, c.remote, false)?, (c.pane ?? "").clone()) }
     let here = read_all("-L", c.local)?
     let there = read_all("-R", c.reverse)?
     for i in 0..there.len() { there[i].for_server() catch { no => fail wrong("-R ${c.reverse[i]}: ${no.why}", 2) } }
     let of: Option<OfPane> = if c.pane is .Some(typed) { .Some(OfPane.read(pane) catch { no => fail wrong("forward $typed: ${no.why}", 2) }) } else { .None }
-    if c.agent { return lend(c, mut l, mut out)? }
     if here.is_empty() && there.is_empty() && of is .None { fail wrong("nothing to forward: give -L, -R, a pane (@N), or --agent", 2) }
     let ports: Vec<u16> = if of is .Some(one) { of_pane(mut l, one)? } else { [] }
     let all = Forwards.new(all_here(here, ports)?, [There.of(s) for s in there])
@@ -138,15 +138,13 @@ priv fn all_here(specs: Vec<Spec>, ports: Vec<u16>) -> Vec<Here> needs { Sockets
     all
 }
 
-priv fn lend(c: Begin, mut l: phux.link.Link, mut out: phux.Out) -> u8 needs { Runs } fails { phux.Refusal } {
-    let agent = std.sys.Env.var("SSH_AUTH_SOCK") ?? ""
-    if agent.is_empty() { fail wrong("SSH_AUTH_SOCK is not set: there is no ssh-agent here to serve") }
-    match dials_unix(agent) { .No(why) => fail wrong("no ssh-agent answers at $agent: $why"), .There(fd) => std.os.close_quiet(std.os.from_raw(fd)), .Waits(fd) => std.os.close_quiet(std.os.from_raw(fd)) }
+/// All that decides which keys are lent is known before anything goes to the server.
+priv fn lend(c: Begin, mut out: phux.Out) -> u8 needs { Runs } fails { phux.Refusal } {
+    let agent = phux.lend.agent_here()?
     let name = (c.remote.remote ?? "").trim().clone()
-    // What the config allows this server has to be known: without it every key would be shown.
-    let entry = if name.is_empty() { Option<config.RemoteConfigEntry>.None } else { phux.far.added(phux.cfg.in_use()?, name) }
-    let allowed = if entry is .Some(one) { one.forward_agent_keys.clone() } else { Option<Vec<str>>.None }
+    let allowed = if c.remote.remote is .None { Option<Vec<str>>.None } else { phux.lend.keys_for(phux.cfg.in_use()?, name)? }
     let consent: Consent = if c.yes { .Always } else if out.asks { .Ask } else { .Never }
+    let l = phux.link.at(mut out, c.remote, false)?
     let looks = phux.link.at(mut out, c.remote, false)?
     let f = lends(agent, if name.is_empty() { "the local phux server" } else { name }, allowed, consent)
     f.run(mut l, mut looks, mut out)?
