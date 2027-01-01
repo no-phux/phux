@@ -4,8 +4,9 @@
 #   bundle.sh mac PROGRAM VERSION BUILD OUT_DIR          OUT_DIR/Phux Blood.app, sealed ad hoc
 #   bundle.sh linux PROGRAM WGPU BUILD OUT_DIR           OUT_DIR/phux-blood
 #   bundle.sh pack APP_OR_DIRECTORY ID TARGET OUT_DIR    phux-desktop-ID-TARGET.tar.gz and its .sha256
+#   bundle.sh name BUILD FILE                            FILE says which build it is, as in the two above
 #
-# VERSION is phux's (X.Y.Z). WGPU is the folder that .github/actions/wgpu-native filled. BUILD says which build this is, such as blood.<commit>; it is written into
+# VERSION is phux's (X.Y.Z). WGPU is the folder that .github/actions/wgpu-native filled. BUILD says which build this is, blood.<commit> or vX.Y.Z; it is written into
 # the bundle, where `phux update` reads it. The installer and `phux update` take the archives, which
 # hold one directory named like the archive.
 set -euo pipefail
@@ -13,7 +14,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "$here/../.." && pwd)"
 APP="Phux Blood.app"
 die() { echo "bundle.sh: $*" >&2; exit 1; }
-usage() { sed -n '4,6p' "$0" >&2; exit 2; }
+usage() { sed -n '4,7p' "$0" >&2; exit 2; }
 
 # PROGRAM INTO PART...: what the licences of its parts ask for. build.sh wrote the program's own list.
 legal() {
@@ -159,9 +160,11 @@ linux() {
 # Its time is the commit's: `phux update` never replaces an app by one with an older time, and an older commit
 # may be packed later than a newer one.
 name_build() { # BUILD FILE
-  local at
+  local at commit="${1##*.}"
+  # A release is built of the commit that is checked out, before its tag is anywhere else.
+  [[ "$1" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] && commit=HEAD
   echo "$1" >"$2"
-  at="$(TZ=UTC0 git -C "$root" log -1 --date=format-local:%Y%m%d%H%M.%S --format=%cd "${1##*.}")" ||
+  at="$(TZ=UTC0 git -C "$root" log -1 --date=format-local:%Y%m%d%H%M.%S --format=%cd "$commit" --)" ||
     die "$1 names no commit that is here"
   TZ=UTC0 touch -t "$at" "$2"
 }
@@ -183,7 +186,8 @@ pack() {
   echo "$out/$stem.tar.gz"
 }
 
-[ "$#" -eq 5 ] || usage
-command=$1
-shift
-case "$command" in mac | linux | pack) "$command" "$@" ;; *) usage ;; esac
+case "${1:-} $#" in
+  "mac 5" | "linux 5" | "pack 5") "$@" ;;
+  "name 3") name_build "$2" "$3" ;;
+  *) usage ;;
+esac

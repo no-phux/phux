@@ -27,7 +27,7 @@ if [ "$#" -eq 2 ]; then
   version="$(sed -n 's/^version = "\(.*\)"$/\1/p' "$root/Cargo.toml" | head -1)"
   mkdir "$work/app" "$work/cli"
   tar -xzf "$(find "$dist" -name "phux-desktop-*-$target.tar.gz")" -C "$work/app" --strip-components 1
-  echo "v$version" >"$work/app/$app/$build"
+  bash "$root/packaging/blood-desktop/bundle.sh" name "v$version" "$work/app/$app/$build"
   bash "$root/packaging/blood-desktop/bundle.sh" pack "$work/app/$app" "v$version" "$target" "$SERVED" >/dev/null
   cp "$2" "$work/cli/phux"
   bash "$root/packaging/pack-release.sh" --id "v$version" --target "$target" --bin-dir "$work/cli" --out-dir "$SERVED" >/dev/null
