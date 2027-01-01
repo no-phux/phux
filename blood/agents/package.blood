@@ -1,0 +1,8 @@
+/// What programs in blocks say of themselves, ask and may do. Plain values: no sockets, no disk and no clock. Nothing
+/// in here is about one program by name: what is known of one comes as data.
+Package {
+    name: "agents"
+    version: "0.1.0"
+    caps: []
+    deps: [Dep { name: "wire", caps: [] }]
+}
