@@ -23,7 +23,9 @@ const STEP = 1536;
 /** What `ulimit -f` of `sh` counts in. */
 const UNIT = 512;
 const AT_ONCE = 8;
-const NAMES = ["one", "two", "three", "four"];
+/** An empty one is answered after a single commit: nothing that comes later could hide that it was said too early. */
+const NAMES = ["empty-1", "one", "empty-2", "two", "empty-3", "empty-4"];
+const isEmpty = (name: string): boolean => name.startsWith("empty");
 
 interface Run {
   readonly folder: string;
@@ -82,6 +84,9 @@ const sizes = (folder: string): number =>
   );
 
 class Tried {
+  /** They would look for a server that is gone for a while. */
+  private readonly asking = new Set<Bun.Subprocess>();
+
   private constructor(
     private readonly phux: string,
     private readonly at: Run,
@@ -111,15 +116,21 @@ class Tried {
 
   async phuxSays(...args: string[]): Promise<string | undefined> {
     const { env, folder } = this.at;
-    const ran = Bun.spawn([this.phux, ...args], {
-      env,
-      cwd: folder,
-      stdin: "ignore",
-      stdout: "pipe",
-      stderr: "ignore",
-      timeout: 20_000,
-    });
+    // It starts a server where it finds none. That one may write nothing, and ends before it is one.
+    const ran = Bun.spawn(
+      ["/bin/sh", "-c", 'ulimit -c 0; ulimit -f 0; exec "$0" "$@"', this.phux, ...args],
+      {
+        env,
+        cwd: folder,
+        stdin: "ignore",
+        stdout: "pipe",
+        stderr: "ignore",
+        timeout: 20_000,
+      },
+    );
+    this.asking.add(ran);
     const text = await ran.stdout.text();
+    this.asking.delete(ran);
     return (await ran.exited) === 0 ? text : undefined;
   }
 
@@ -139,15 +150,29 @@ class Tried {
     const made: string[] = [];
     for (const name of names) {
       if (this.isGone) break;
-      if ((await this.phuxSays("new", "--json", "-s", name)) !== undefined) made.push(name);
+      if (
+        (await this.phuxSays(
+          "new",
+          "--json",
+          "-s",
+          name,
+          ...(isEmpty(name) ? ["--empty"] : []),
+        )) !== undefined
+      )
+        made.push(name);
     }
     return made;
+  }
+
+  async ended(): Promise<void> {
+    await this.server.exited;
   }
 
   async kill(): Promise<boolean> {
     const byItself = this.isGone;
     if (!byItself) this.server.kill("SIGKILL");
     await this.server.exited;
+    for (const one of this.asking) one.kill();
     return byItself;
   }
 }
@@ -170,7 +195,7 @@ async function look(phux: string, at: Run, wanted: readonly string[], when: stri
       const list = JSON.parse((await server.phuxSays("ls", name, "--json")) ?? "{}") as {
         blocks?: unknown[];
       };
-      if (list.blocks?.length !== 1)
+      if (list.blocks?.length !== (isEmpty(name) ? 0 : 1))
         throw new Missed(`${when}: half of ${name} is there (${at.folder})`);
     }
     const broken = files(at.folder).filter((name) => name.includes("damaged-"));
@@ -214,18 +239,48 @@ async function once(
   rmSync(folder, { recursive: true });
 }
 
-/** Each of `all`, a few at a time. */
+/** Each of `all`, a few at a time. After a failure the others end first, so that no server is left. */
 async function each<T>(all: readonly T[], run: (one: T) => Promise<void>): Promise<void> {
   const left = [...all];
-  await Promise.all(
+  const ran = await Promise.allSettled(
     Array.from({ length: AT_ONCE }, async () => {
       for (let one = left.shift(); one !== undefined; one = left.shift()) await run(one);
     }),
   );
+  for (const one of ran) if (one.status === "rejected") throw one.reason;
 }
 
 const upTo = (bytes: number): number[] =>
   Array.from({ length: Math.ceil(bytes / STEP) + 1 }, (_, n) => (n * STEP) / UNIT);
+
+/**
+ * Kills a server while it starts programs, and starts the next one at once. What was just being started has a copy of the
+ * open lock until it runs its own program, and must not keep the next server out.
+ */
+async function again(phux: string, root: string, times: number): Promise<void> {
+  const at = place(mkdtempSync(join(root, "a")));
+  let server = Tried.start(phux, at);
+  try {
+    if (!(await server.answers())) throw new Missed("the server to start");
+    const second = Tried.start(phux, at);
+    await Promise.race([second.ended(), Bun.sleep(8000)]);
+    if (!(await second.kill())) throw new Missed("a second server at the same socket to end");
+    for (let n = 0; n < times; n += 1) {
+      if (!(await server.answers()))
+        throw new Missed(`the server to start again, time ${String(n)} (${at.folder})`);
+      const begins = Array.from({ length: 6 }, (_, i) =>
+        server.makes([`s${String(n)}-${String(i)}`]),
+      );
+      await Bun.sleep((n * 7) % 60);
+      await server.kill();
+      server = Tried.start(phux, at);
+      await Promise.all(begins);
+    }
+  } finally {
+    await server.kill();
+  }
+  console.log(`killed ${String(times)} times while programs began: the next one came`);
+}
 
 /** Answers 0 when nothing that was said to be there is ever lost. */
 export async function stopped(given: string): Promise<number> {
@@ -270,6 +325,7 @@ export async function stopped(given: string): Promise<number> {
     if (ended < 20 || partly < 5 || tally.whole === 0)
       throw new Missed(`stops at all kinds of writes of ${what}`);
   }
+  await again(phux, root, 60);
   rmSync(root, { recursive: true });
   return 0;
 }
