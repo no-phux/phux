@@ -28,8 +28,8 @@ pub fn serve(c: Serve, mut out: phux.Out) -> u8 needs { Io } {
     let inbox = phux.mcp.Inbox.new()
     let calls = phux.calls.Calls { socket: phux.place.chosen(out), computer: (c.host ?? "").clone() }
     let poll = std.sys.Poll.open() ?? { out.error("lua serve: nothing can be waited for"); return 1 }
-    // A file can not be waited for, and is always ready.
-    let may_wait = try { std.sys.Poll.register(mut poll, 0, std.sys.Token { raw: 0 }, std.sys.Interest.of(.Readable))?; true } catch { std.sys.IoError { .. } => false }
+    // A file can not be waited for, and is always ready. To dial takes 0 away for a moment, which ends a wait for it on a Mac.
+    let may_wait = try { std.sys.Poll.register(mut poll, phux.spawned.input_aside() ?? 0, std.sys.Token { raw: 0 }, std.sys.Interest.of(.Readable))?; true } catch { std.sys.IoError { .. } => false }
     let ready: Vec<std.sys.PollEvent> = []
     let s = Serving { calls, rt: Vec.new_linear<lua.Runtime>(), fresh: Vec.new_linear<lua.Runtime>(), waits: std.VecDeque.new() }
     while !inbox.over && !out.closed && inbox.held.len() <= MOST_LINE {

@@ -9,7 +9,7 @@ priv fn copy_aside() -> i32 { if std.os.target() is .MacOs { 67 } else { 1030 } 
 /// a program with its own pipe or the input of this one, so the end is that for a moment. Nobody reads it meanwhile.
 pub fn with_socket(argv: Vec<str>) -> i32 needs { phux.Io } fails { std.sys.IoError } {
     let (near, far) = std.sys.Unix.pair()?
-    let own: Option<i32> = match try std.os.Libc.fcntl(0, copy_aside(), 3) { .Ok(n) => .Some(n), .Err(_) => .None }
+    let own = input_aside()
     become_input(far.borrow().raw_fd())
     std.sys.close_quiet(move far)
     let begun = try started(argv)
@@ -17,6 +17,10 @@ pub fn with_socket(argv: Vec<str>) -> i32 needs { phux.Io } fails { std.sys.IoEr
     if begun is .Err(e) { std.sys.close_quiet(move near); fail e }
     std.os.into_raw(move near)
 }
+
+/// The standard input under a number that `with_socket` leaves alone. Who waits for it while it starts something has to
+/// wait for this one.
+pub fn input_aside() -> Option<i32> needs { phux.Io } { match try std.os.Libc.fcntl(0, copy_aside(), 3) { .Ok(n) => .Some(n), .Err(_) => .None } }
 
 /// 0 is the first free number once it is closed.
 priv fn become_input(fd: i32) needs { phux.Io } {

@@ -43,6 +43,9 @@ pub fn Link.address(l: Link, alias: wire.Alias) -> phux.address.Address { phux.a
 /// ` on 'box'`, for a sentence.
 pub fn Link.there(l: Link) -> str { if l.home is .On(computer) { " on '${computer}'" } else { "" } }
 
+/// Nothing may be asked of it after this.
+pub fn Link.close(mut l: Link) needs { phux.Io } { l.line.close() }
+
 /// For what `Link` has no method for: a number for the question, `send`, and `answer` until the answer is there.
 pub fn Link.number(mut l: Link) -> u32 { l.asked += 1; l.asked }
 
@@ -64,8 +67,16 @@ pub fn Link.heard(mut l: Link, e: server.EventSent) {
     if e.session is .Some(_) && e.session == l.watched { l.stale = true }
 }
 
+/// The one place where a connection takes the place of another. A `Link` and its `Line` have one owner and are handed on,
+/// never copied: a second close could hit what got the number since.
+pub fn Link.goes_on(mut l: Link, move line: phux.line.Line) needs { phux.Io } {
+    line.stop = l.line.stop
+    l.line.close()
+    l.line = line
+}
+
 pub fn Link.again(mut l: Link) needs { phux.Io } fails { phux.Refusal } {
-    l.line = l.dialed()?
+    l.goes_on(l.dialed()?)
     l.seen = .None
     if l.watched is .Some(session) { try { l.subscribe(session)? } catch { why => fail refusal(why) } }
 }
