@@ -265,6 +265,8 @@ priv fn Loop.carries(mut l: Loop, mut host: Host, move up: Upgrade, files: Files
     let (folders, hang) = l.shares.carry()
     runs.append_move(folders)
     stays.append_move(hang)
+    let (chats, lost) = host.chats_go()
+    stays.append_move(lost)
     let ends: Vec<WouldEnd> = []
     for one in stays {
         let row = host.m.blocks.get_cloned(one.0) ?? { continue }
@@ -275,7 +277,7 @@ priv fn Loop.carries(mut l: Loop, mut host: Host, move up: Upgrade, files: Files
         return l.goes_on(mut host, move up, .None, now)
     }
     for i in 0..runs.len() { if host.begun.get_cloned(runs[i].block) is .Some(begun) { if begun.0 == runs[i].run { runs[i].start = .Some(begun.1.clone()) } } }
-    runs.append_move(host.chats_go())
+    runs.append_move(chats)
     let blob = written_for_next(l.doors.phux.borrow().raw_fd(), l.lock, runs, up.drawn)
     up.written = blob.len()
     // What it is given at the end is of this shape, and a server in Rust that could not read that would lose everything.
