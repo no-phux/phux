@@ -24,15 +24,27 @@ priv fn stands_in(path: str, dir: str) -> bool { path == dir || path.starts_with
 /// It is `dir`, or in it, whatever links lead there.
 pub fn is_inside(path: str, dir: str) -> bool needs { std.sys.Fs } { stands_in(path, dir) || stands_in(real(path), real(dir)) }
 
-/// The person's folder as the system knows it, whatever `HOME` says.
-priv fn account_home() -> Option<str> needs { std.sys.Env, std.sys.Fs } {
-    if std.os.target() is .MacOs { return if std.sys.Env.var_non_empty("USER") is .Some(u) { .Some("/Users/${u}") } else { .None } }
-    let me = "${std.os.current_euid() ?? 0}"
+/// The person's folder as the system knows it, whatever `HOME` and `USER` say: a service has no `USER`. A Mac has its
+/// people in no file that can be read, and its `id` asks for them.
+priv fn account_home() -> Option<str> needs { std.sys.Fs, std.sys.Process } {
+    let me = "${std.os.current_euid()?}"
+    if std.os.target() is .MacOs {
+        let asks = std.sys.argv_command(["/usr/bin/id", "-P", me])
+        asks.stdout = .Capture
+        return home_in((std.sys.Process.run(asks) ?? { return .None }).stdout)
+    }
     for line in (std.sys.Fs.read_text("/etc/passwd") ?? "").split("\n") {
         let parts = line.split(":")
-        if parts.len() > 5 && parts[2] == me && parts[5].starts_with("/") { return .Some(parts[5].clone()) }
+        if parts.len() > 2 && parts[2] == me { return home_in(line) }
     }
     .None
+}
+
+/// Of one line about a person, which ends with the folder and the shell on every system.
+priv fn home_in(line: str) -> Option<str> {
+    let parts = line.trim().split(":")
+    if parts.len() < 7 || !parts[parts.len() - 2].starts_with("/") { return .None }
+    .Some(parts[parts.len() - 2].clone())
 }
 
 /// Where a system has what is only for a while. Not what `TMPDIR` says: anybody may have set that, above their own files.
@@ -40,31 +52,30 @@ priv const TEMPORARY: [str; 3] = ["/tmp", "/private/tmp", "/private/var/folders"
 
 pub fn is_temporary(path: str) -> bool needs { std.sys.Fs } { TEMPORARY.any { dir => is_inside(path, dir) } }
 
-/// A folder that a variable names, unless it is a scratch one. `serves`: a server asks, and no variable tells it that.
-priv fn in_use(name: str, serves: bool) -> Option<str> needs { std.sys.Env, std.sys.Fs } {
+/// A folder that a variable names, unless it is a scratch one.
+priv fn in_use(name: str) -> Option<str> needs { std.sys.Env, std.sys.Fs } {
     let .Some(dir) = std.sys.Env.var_non_empty(name) else { return .None }
-    let is_scratch = if serves { is_temporary(dir) } else { is_inside(dir, std.sys.temp_dir()) }
-    if !dir.starts_with("/") || is_scratch { .None } else { .Some(dir) }
+    if !dir.starts_with("/") || is_temporary(dir) { .None } else { .Some(dir) }
 }
 
 /// Where the phux in use keeps its state, its settings, its data and its service.
-priv fn kept(serves: bool) -> Vec<str> needs { std.sys.Env, std.sys.Fs } {
+priv fn kept() -> Vec<str> needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
     let homes: Vec<str> = []
     if account_home() is .Some(h) { homes.push(h) }
-    if in_use("HOME", serves) is .Some(h) { if !homes.contains(h) { homes.push(h) } }
+    if in_use("HOME") is .Some(h) { if !homes.contains(h) { homes.push(h) } }
     let all: Vec<str> = []
     for h in homes {
         for part in [".local/state/phux", ".config/phux", ".local/share/phux", ".config/systemd/user/phux.service", "Library/LaunchAgents/com.phux.server.plist"] { all.push("${h}/${part}") }
     }
-    if in_use("XDG_STATE_HOME", serves) is .Some(d) { all.push("${d}/phux") }
-    if in_use("XDG_CONFIG_HOME", serves) is .Some(d) { all.push("${d}/phux"); all.push("${d}/systemd/user/phux.service") }
-    if in_use("XDG_DATA_HOME", serves) is .Some(d) { all.push("${d}/phux") }
+    if in_use("XDG_STATE_HOME") is .Some(d) { all.push("${d}/phux") }
+    if in_use("XDG_CONFIG_HOME") is .Some(d) { all.push("${d}/phux"); all.push("${d}/systemd/user/phux.service") }
+    if in_use("XDG_DATA_HOME") is .Some(d) { all.push("${d}/phux") }
     all
 }
 
 /// What of the phux in use `path` is, or is in.
-pub fn in_use_at(path: str, serves: bool = false) -> Option<str> needs { std.sys.Env, std.sys.Fs } {
-    for root in kept(serves) { if is_inside(path, root) { return .Some(root.clone()) } }
+priv fn in_use_at(path: str) -> Option<str> needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    for root in kept() { if is_inside(path, root) { return .Some(root.clone()) } }
     .None
 }
 
@@ -75,7 +86,7 @@ priv fn may_take_over(kind: place.BuildKind) -> bool { match kind { .Release => 
 /// same for one that starts and for one that would take over what runs.
 pub fn kept_from(path: str, socket: str = "") -> Option<str> needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
     if may_take_over(place.build_kind()) { return .None }
-    if in_use_at(path, true) is .Some(root) { return .Some(root) }
+    if in_use_at(path) is .Some(root) { return .Some(root) }
     if !socket.is_empty() && place.is_in_use(socket) { .Some(socket.clone()) } else { .None }
 }
 
@@ -87,7 +98,7 @@ pub fn forbidden(path: str) -> Option<str> needs { std.sys.Env, std.sys.Fs, std.
             "refusing to touch production phux state ${path} (inside ${root}) from a development build",
             "hint: dev builds keep their own state under the `dev` profile",
             "hint: an inherited path is the usual cause: a production pane exports PHUX_WS_TOKENS, PHUX_WS_TLS_CERT and PHUX_WS_TLS_KEY, and PHUX_PROFILE=default aims every default at production",
-            "hint: unset them, or point HOME and XDG_STATE_HOME/XDG_CONFIG_HOME/XDG_DATA_HOME at a scratch directory inside ${std.sys.temp_dir()} (set TMPDIR to move it)",
+            "hint: unset them, or point HOME and XDG_STATE_HOME/XDG_CONFIG_HOME/XDG_DATA_HOME at a scratch directory inside /tmp",
             "hint: change production state only with the installed release `phux`",
         ]
         return .Some(std.text.join(hints, "\n"))
