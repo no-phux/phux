@@ -1,0 +1,50 @@
+/// A remote program receives discrete wheel clicks or keys. Keep the phone's
+/// fractional movement with the gesture that made it, separate from scrollback.
+namespace desk.pane
+
+pub struct TerminalScroll {
+    priv target: Option<(desk.base.PaneRef, bool)> = .None,
+    priv rest: f32 = 0.0,
+    priv direction: i64 = 0,
+    priv coasting: bool = false,
+    priv left: u64 = 2,
+}
+
+/// InputEvent keeps the distance but not the host's gesture phases.
+pub fn TerminalScroll.phase(mut s: TerminalScroll, mods: u32) {
+    if ui.engine.wheel_phase(mods) is .Began { s = TerminalScroll {} }
+    s.coasting = !(ui.engine.wheel_momentum_phase(mods) is .None)
+}
+
+pub fn TerminalScroll.owns_coast(s: TerminalScroll) -> bool { s.coasting && s.target is .Some(_) }
+
+/// A first click after one row makes small corrections possible. Full-screen
+/// mouse programs commonly move three rows per click; a pager takes one key.
+priv fn TerminalScroll.direct(mut s: TerminalScroll, t: desk.base.Tile, direction: i64) {
+    let target = (t.pane.clone(), t.mouse)
+    if s.target == .Some(target.clone()) && s.direction == direction { return }
+    s.target = .Some(target)
+    s.direction = direction
+    s.rest = if t.mouse { 2.0 } else { 0.0 }
+    s.left = 2
+}
+
+priv fn TerminalScroll.continues(s: TerminalScroll, t: desk.base.Tile, direction: i64) -> bool {
+    s.left > 0 && t.mouse && s.direction == direction && s.target == .Some((t.pane.clone(), true))
+}
+
+/// Never leave a queue of arrow keys after lift. A short wheel coast may
+/// continue the same gesture, but cannot start scrolling another pane.
+pub fn TerminalScroll.turn(mut s: TerminalScroll, t: desk.base.Tile, dy: f32) -> i64 {
+    if dy == 0.0 || t.at.h <= 0.0 || t.rows == 0 { return 0 }
+    let direction: i64 = if dy < 0.0 { -1 } else { 1 }
+    if !s.coasting { s.direct(t, direction) }
+    else if !s.continues(t, direction) { return 0 }
+    let stride: f32 = if t.mouse { 3.0 } else { 1.0 }
+    s.rest += dy.abs() * t.rows.to_f32() / t.at.h
+    let whole = (s.rest / stride).to_u64()
+    s.rest -= whole.to_f32() * stride
+    let count = std.num.min(whole, if s.coasting { s.left } else { 4 })
+    if s.coasting { s.left -= count }
+    direction * count.to_i64()
+}
