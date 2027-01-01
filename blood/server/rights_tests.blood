@@ -159,3 +159,15 @@ test "what a program says changes something takes the right to type, whatever it
         }
     }
 }
+
+test "what can't be undone is done only when that is confirmed" {
+    let b = new_bench()?
+    let block = b.block(b.ours)?
+    let owner = b.owner()
+    for (confirm, says) in [(Option<bool>.None, "not_confirmed"), (.Some(false), "not_confirmed"), (.Some(true), "")] {
+        let (operation, request_id) = b.next()
+        b.asks(owner, .BlockCall(client.BlockCall { request_id, to: .Block(b.here(block)), method: "end", args: wire.Opaque { format: "text/plain", bytes: [] }, operation, confirm }))
+        std.test.assert_eq("confirmed", b.reason(owner)?, says)
+        assert b.h.makers[0].told.any({ t => t is .MethodCall(_) }) == (says == "")
+    }
+}
