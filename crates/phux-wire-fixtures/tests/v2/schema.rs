@@ -17,9 +17,10 @@ use phux_protocol::v2::{
     ProcIdentity, Record, Refusal, Reply, SessionView, Status, Subscription, TYPES, Target, Tell,
     TellResult, Verdict,
 };
-use phux_protocol::wire::frame::FrameKind;
+use phux_protocol::wire::frame::{DetachReason, ErrorCode, FrameKind};
 use phux_wire_fixtures::v2::messages;
 use schemars::SchemaGenerator;
+use schemars::generate::SchemaSettings;
 use serde_json::{Map, Value, json};
 
 use crate::formats;
@@ -86,13 +87,56 @@ pub fn records() -> &'static Map<String, Value> {
     ALL.get_or_init(generate)
 }
 
+/// What is read, with what a writer has to know beside it.
 fn generate() -> Map<String, Value> {
-    let mut all = SchemaGenerator::default();
+    let mut read = json!(definitions(SchemaGenerator::default()));
+    let written = SchemaSettings::default().for_serialize().into_generator();
+    say_how_written(&mut read, &json!(definitions(written)));
+    let Value::Object(read) = read else {
+        unreachable!("it was made of a map")
+    };
+    read
+}
+
+fn definitions(mut all: SchemaGenerator) -> Map<String, Value> {
     macro_rules! add {
         ($($record:ty),* $(,)?) => {$( add::<$record>(&mut all); )*};
     }
     each_record!(add);
     all.take_definitions(true)
+}
+
+/// Add the order that the fields of each object are written in, and which of
+/// them are left out while they say nothing: an absent one, or its default.
+fn say_how_written(read: &mut Value, written: &Value) {
+    match (&mut *read, written) {
+        (Value::Object(read), Value::Object(written)) => {
+            for (name, read) in read.iter_mut() {
+                if let Some(written) = written.get(name) {
+                    say_how_written(read, written);
+                }
+            }
+        }
+        (Value::Array(read), Value::Array(written)) => {
+            let both = read.iter_mut().zip(written);
+            both.for_each(|(read, written)| say_how_written(read, written));
+        }
+        _ => {}
+    }
+    let Some(Value::Object(fields)) = read.get("properties") else {
+        return;
+    };
+    let order: Vec<_> = fields.keys().cloned().collect();
+    let always = written["required"].as_array();
+    let is_always = |name: &String| always.is_some_and(|all| all.contains(&json!(name)));
+    let skipped: Vec<_> = order.iter().filter(|name| !is_always(name)).collect();
+    let skipped = json!(skipped);
+    if skipped != json!([]) {
+        read["x-left-out"] = skipped;
+    }
+    if order.len() > 1 {
+        read["x-order"] = json!(order);
+    }
 }
 
 /// Most bytes the record called `name` may have; 0 when it is not one.
@@ -109,12 +153,12 @@ pub fn limit_of(name: &str) -> usize {
 fn message(from: &str, spec: &MessageSpec) -> Value {
     let fields = spec.fields.iter().map(|field| {
         json!({
-            "id": field.id, "name": field.name, "type": field.ty, "required": field.required,
-            "doc": field.doc.trim(),
+            "id": field.id, "name": field.name, "type": field.ty, "rust": field.rust,
+            "required": field.required, "doc": field.doc.trim(),
         })
     });
     let mut row = json!({
-        "name": spec.name, "type_byte": format!("{:#04x}", spec.byte), "from": from,
+        "name": spec.name, "rust": spec.rust, "type_byte": format!("{:#04x}", spec.byte), "from": from,
         "doc": spec.doc.trim(), "fields": fields.collect::<Vec<_>>(),
     });
     if !spec.answer.is_empty() {
@@ -123,10 +167,22 @@ fn message(from: &str, spec: &MessageSpec) -> Value {
     row
 }
 
-/// Whether a message has a field that is this record.
-fn is_field(name: &str) -> bool {
-    let mut specs = SETS.iter().flat_map(|(_, specs)| specs.iter());
-    specs.any(|spec| spec.fields.iter().any(|field| field.ty == name))
+/// Every record that asks for something.
+fn requests() -> Vec<&'static str> {
+    macro_rules! requests {
+        ($($record:ty),* $(,)?) => { [$((<$record as Record>::NAME, <$record as Record>::IS_REQUEST)),*] };
+    }
+    let all = each_record!(requests).into_iter();
+    all.filter_map(|(name, is)| is.then_some(name)).collect()
+}
+
+/// Every number that has a name, by that name.
+fn named<T: std::fmt::Debug>(
+    all: std::ops::RangeInclusive<u16>,
+    read: impl Fn(u16) -> Option<T>,
+) -> Value {
+    let all = all.filter_map(|n| Some((format!("{:?}", read(n)?), json!(n))));
+    Value::Object(all.collect())
 }
 
 fn schema() -> Value {
@@ -147,17 +203,16 @@ fn schema() -> Value {
         (spec.name.to_owned(), json!(choices.collect::<Vec<_>>()))
     });
     let records = records();
-    let kept: Vec<_> = records.keys().filter(|name| is_field(name)).collect();
-    let limits: Map<_, _> = kept
-        .iter()
-        .map(|name| ((*name).clone(), json!(limit_of(name))))
-        .collect();
+    let limits = records.keys().map(|name| (name.clone(), limit_of(name)));
+    let limits = limits.filter(|(_, limit)| *limit > 0);
+    let limits: Map<_, _> = limits.map(|(name, limit)| (name, json!(limit))).collect();
     json!({
         "description": [
             "Protocol 2.0, unfinished: no released phux speaks it. docs/spec/wire-schema.json is the protocol in use.",
             "Generated from crates/phux-protocol/src/v2 by `PHUX_UPDATE_WIRE_SCHEMA=1 cargo test -p phux-wire-fixtures --test v2 schema`. A test fails when the two differ.",
             "A frame is `length: u32 || type byte || fields`. A field is `id: varint || 4 || length: varint || value`, in any order. A field a reader does not know is skipped. All numbers are big-endian.",
-            "`types` says how each value is written, `choices` lists the one-byte ones, and `records` holds the JSON Schema of the rest. A record keeps fields and choices its reader does not know; a request (Op, Subscription, DataAt, Target, Looked) that holds one is refused, unless it is in a part that is stored as it is: a split, or whom a block acts for. `record_limits` is the most bytes each may have as text.",
+            "`types` says how each value is written, `choices` lists the one-byte ones, and `records` holds the JSON Schema of the rest. A record keeps fields and choices its reader does not know; a request (one of `requests`) that holds one is refused, unless it is in a part that is stored as it is: a split, or whom a block acts for. `record_limits` is the most bytes each may have as text.",
+            "`rust` is what the Rust code calls a message, or holds a field in. `x-order` is how the fields of a record are written, and `x-left-out` names those that are not written while they are absent or have their default. What is `x-open` may be a choice nobody knows, and what is `x-kept` keeps fields nobody knows.",
             "The first five fields of HELLO, all of PING, PONG, DETACH and DETACHED, and the first three of ERROR are what 1.x sends.",
             "`formats` are bytes that this protocol only carries: the ones a client of a terminal reads and writes. A creator may have others."
         ],
@@ -167,6 +222,9 @@ fn schema() -> Value {
         "choices": choices.collect::<Map<_, _>>(),
         "messages": all.into_iter().map(|(_, row)| row).collect::<Vec<_>>(),
         "record_limits": limits,
+        "requests": requests(),
+        "error_codes": named(0..=u16::MAX, ErrorCode::from_wire),
+        "detach_reasons": named(0..=255, |n| DetachReason::from_wire(u8::try_from(n).ok()?)),
         "records": records,
     })
 }
@@ -186,7 +244,7 @@ fn sorted(value: Value) -> Value {
 }
 
 /// Compare `text` with a file, or write it when asked to.
-fn matches_file(path: &str, text: &str) {
+pub fn matches_file(path: &str, text: &str) {
     let root = PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap());
     let path = root.join(path);
     if std::env::var_os("PHUX_UPDATE_WIRE_SCHEMA").is_some() {
