@@ -1,0 +1,129 @@
+/// Which question an answer of a phone goes to, when that one changes or is over meanwhile.
+namespace desk.app
+
+/// The question `q` of the first pane, which takes a yes or a no.
+priv fn confirms(revision: u64, title: str) -> str { asks_of(BLOCKS[0], revision, title) }
+
+priv fn asks_of(block: bphux.server.Key, revision: u64, title: str) -> str { "{\"ask\":{\"block\":\"${block.text()}\",\"ask\":{\"id\":\"q\",\"revision\":${revision},\"title\":\"${title}\",\"answerable\":true,\"form\":\"confirm\"}}}" }
+
+/// The revisions that answers went out for since the last look.
+priv fn answers_sent(mut c: bphux.state.Core) -> Vec<u64> {
+    let all: Vec<u64> = []
+    let out = std.mem.take(mut c.out)
+    let at: u64 = 0
+    while (bphux.frame_len(out, at) ?? .None) is .Some(n) {
+        if out.view_of()[at + 4] == bphux.server.ASK_ANSWER { all.push(bphux.uint(out.view_of()[at + 5..at + 4 + n].to_vec(), 6)) }
+        at += 4 + n
+    }
+    all
+}
+
+/// Presses Yes on the card of that question in the open list, and says which revisions an answer went out for.
+priv fn Fake.says_yes(mut s: Fake, id: str) -> Vec<u64> {
+    assert s.app.windows[0].top() is .Some(_)
+    let _ = answers_sent(mut s.app.lines[0].core)
+    s.app.told(0, .Waiting(.Choice { id: id.clone(), text: "Yes" }))
+    let _ = s.app.settle()
+    answers_sent(mut s.app.lines[0].core)
+}
+
+test "a phone answers the question that it showed, and one that changed or whose time is over gets no answer" {
+    for then in ["stands", "changes", "over"] {
+        let s = held(393.0, 852.0)?
+        s.tell(confirms(1, "Delete the cache?"))?
+        let _ = s.turn(1)?
+        s.app.command("waiting")
+        s.did = true
+        let _ = s.turn(2)?
+        assert s.has("Delete the cache?")
+        let shown = s.app.windows[0].areas.waiting.chosen.clone()
+        // The window still shows the first when the press comes.
+        if then == "changes" { s.tell(confirms(2, "Delete everything?"))? }
+        if then == "over" { s.tell("{\"ask_over\":{\"block\":\"${BLOCKS[0].text()}\",\"ask\":\"q\"}}")? }
+        let want: Vec<u64> = if then == "stands" { [1] } else { [] }
+        std.test.assert_eq(then, s.says_yes(shown), want)
+        if then == "stands" { continue }
+        let _ = s.turn(3)?
+        assert !s.has("Delete the cache?") && s.has("Delete everything?") == (then == "changes")
+        std.test.assert_eq(then, s.app.windows[0].facts.waiting.len(), if then == "changes" { 1 } else { 0 })
+    }
+}
+
+test "a question whose time is over leaves the open list of a phone" {
+    let s = held(393.0, 852.0)?
+    s.tell(confirms(1, "Delete the cache?"))?
+    let _ = s.turn(1)?
+    s.app.command("waiting")
+    s.did = true
+    let _ = s.turn(2)?
+    assert s.has("Delete the cache?")
+    s.tell("{\"ask_over\":{\"block\":\"${BLOCKS[0].text()}\",\"ask\":\"q\"}}")?
+    let _ = s.turn(3)?
+    assert !s.has("Delete the cache?") && s.app.windows[0].facts.waiting.is_empty()
+}
+
+/// The first answer of the only question in the list.
+priv fn yes_at(d: Desk) -> Option<ui.Rect> {
+    let box = ui.Id.root().child("w").child("window").child("over").child("low").child("card").child("area").child("keys").child("box")
+    for rows in ["rows", "rows ${d.app.windows[0].areas.waiting.turns}"] {
+        if d.scene.rect_of(box.child(rows).child("c0").child("choices").child("pick0")) is .Some(r) { return .Some(r) }
+    }
+    .None
+}
+
+/// A finger goes down there and up again, and meanwhile the agent asks something else if `changes`. Says which
+/// revisions an answer went out for.
+priv fn rests(live: u64, move d: Desk, block: bphux.server.Key, at: (f32, f32), changes: bool) -> Vec<u64> fails { std.Malformed } {
+    let _ = answers_sent(mut d.app.lines[0].core)
+    d.put(.Down { x: at.0, y: at.1 })
+    let s = Fake { app: move d.app, live }
+    if changes { s.tell(asks_of(block, 2, "Delete everything?"))?; let _ = s.turn(4)?; assert s.has("Delete everything?") }
+    d = Desk { app: move s.app, scene: move d.scene, shell: move d.shell }
+    d.shows()
+    d.put(.Up { x: at.0, y: at.1 })
+    answers_sent(mut d.app.lines[0].core)
+}
+
+test "a finger that is down when the question changes answers neither" {
+    for changes in [false, true] {
+        let s = held(393.0, 852.0)?
+        s.tell(confirms(1, "Delete the cache?"))?
+        let _ = s.turn(1)?
+        s.app.command("waiting")
+        s.did = true
+        let _ = s.turn(2)?
+        let d = desk_of(move s.app)
+        let yes = yes_at(d) ?? { assert false; return }
+        assert yes.h >= desk.base.TOUCH
+        let want: Vec<u64> = if changes { [] } else { [1] }
+        std.test.assert_eq("changes ${changes}", rests(s.live, move d, BLOCKS[0], (yes.x + 0.5 * yes.w, yes.y + 0.5 * yes.h), changes)?, want)
+    }
+}
+
+/// A conversation on a phone whose agent asks.
+priv fn talk_that_asks() -> Fake fails { std.Malformed } {
+    let s = held(393.0, 852.0)?
+    s.app.windows[0].to_front()
+    s.has_agent(",\"talk\":{}")?
+    s.flips()?
+    s.tell(asks_of(AGENT, 1, "Delete the cache?"))?
+    let _ = s.turn(3)?
+    s
+}
+
+test "a finger that is down in a conversation when its question changes answers neither" {
+    let at: Option<(f32, f32)> = .None
+    for i in 0..100u64 {
+        let y = 845.0 - 8.0 * i.to_f32()
+        let s = talk_that_asks()?
+        let d = desk_of(move s.app)
+        if rests(s.live, move d, AGENT, (50.0, y), false)? == [1] { at = .Some((50.0, y - 12.0)); break }
+    }
+    let .Some(yes) = at else { assert false; return }
+    for changes in [false, true] {
+        let s = talk_that_asks()?
+        let d = desk_of(move s.app)
+        let want: Vec<u64> = if changes { [] } else { [1] }
+        std.test.assert_eq("changes ${changes}", rests(s.live, move d, AGENT, yes, changes)?, want)
+    }
+}
