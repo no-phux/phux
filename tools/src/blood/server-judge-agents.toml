@@ -57,6 +57,7 @@ judges = [
   "server::cli_asks::an_answer_is_for_the_question_that_was_read",
   "server::cli_asks::an_answer_is_no_command_for_a_shell",
   "server::cli_asks::approvals_are_listed_and_an_unknown_id_is_refused",
+  "server::cli_asks::who_asks_is_blocked",
   "server::cli_watch::a_block_that_closes_during_an_upgrade_ends_its_watch",
   "server::cli_watch::a_move_during_an_upgrade_is_no_end",
   "server::cli_watch::a_watch_ends_with_its_block",
