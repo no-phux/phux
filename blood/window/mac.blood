@@ -168,6 +168,7 @@ pub fn Place.film(p: Place) -> i64 needs { Mac } fails { Gone } {
 
 /// The picture in each output that `which` has a bit for, or of fewer pixels: one that phux would not take is made smaller.
 pub fn files(picture: i64, which: u8, every: u32) -> (u32, Vec<(u8, Vec<u8>)>) needs { Mac } fails { Gone } {
+    if !(std.os.target() is .MacOs) { fail gone("that is no Mac") }
     let every = std.num.max(every, 1)
     loop {
         let out: Vec<(u8, Vec<u8>)> = []
@@ -178,11 +179,12 @@ pub fn files(picture: i64, which: u8, every: u32) -> (u32, Vec<(u8, Vec<u8>)>) n
 }
 
 /// What it copied last.
-pub fn copied_there() -> str needs { Mac } { std.text.from_utf8_lossy(kept(Mac.copied()) ?? []) }
+pub fn copied_there() -> str needs { Mac } { if !(std.os.target() is .MacOs) { "" } else { std.text.from_utf8_lossy(kept(Mac.copied()) ?? []) } }
 
 /// What of a program is read and pressed: all of it if it was started for the tile, and else that window alone. Frames are in
 /// pixels of the picture, which is `width` of them wide.
 pub fn Target.reads(t: Target, width: u32) -> str needs { Mac } fails { Gone } {
+    if !(std.os.target() is .MacOs) { fail gone("that is no Mac") }
     may_act()?
     let shown = t.shown() ?? { fail gone("it shows no window") }
     let (o, seen) = (shown.meant, shown.seen)
@@ -192,6 +194,7 @@ pub fn Target.reads(t: Target, width: u32) -> str needs { Mac } fails { Gone } {
 
 /// Presses what has this id, or says where on the desktop its middle is.
 pub fn Target.presses(t: Target, id: str) -> Option<(f64, f64)> needs { Mac } fails { Gone } {
+    if !(std.os.target() is .MacOs) { fail gone("that is no Mac") }
     may_act()?
     let o = (t.shown() ?? { fail gone("it shows no window") }).meant
     let (x, y) = (o.x, o.y)
@@ -206,10 +209,14 @@ priv const ACT: str = "this Mac does not let phux type and click yet. Switch on 
 pub fn may_see() needs { Mac } fails { Gone } { if Mac.sees() == 0 { fail gone(SEE) } }
 
 /// Whether phux may type and click, and read what is in a window. What it does without that is lost, and nothing says so.
-pub fn may_act() needs { Mac } fails { Gone } { if Mac.acts() == 0 { fail gone(ACT) } }
+pub fn may_act() needs { Mac } fails { Gone } {
+    if !(std.os.target() is .MacOs) { return }
+    if Mac.acts() == 0 { fail gone(ACT) }
+}
 
 /// Why there is no picture. macOS says of a screen that is asleep that it is locked too, whether or not it asks for a password.
 pub fn nothing_there() -> str needs { Mac } {
+    if !(std.os.target() is .MacOs) { return "" }
     match Mac.dark() {
         1 => "The screen of that Mac is asleep. Wake it, and unlock it if it asks.",
         2 => "That Mac is locked. Unlock it to see this.",

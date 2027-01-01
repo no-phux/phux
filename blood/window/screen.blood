@@ -33,7 +33,10 @@ pub struct Taken { why: Why, shot: Option<(Shape, Pixels)> }
 pub enum Pixels { File(i32), OfMac(i64) }
 
 /// Nobody wants them.
-pub fn Pixels.drops(p: Pixels) needs { Mac } { if p is .OfMac(one) { Mac.picture_ends(one) } }
+pub fn Pixels.drops(p: Pixels) needs { Mac } {
+    if !(std.os.target() is .MacOs) { return }
+    if p is .OfMac(one) { Mac.picture_ends(one) }
+}
 
 /// One that was asked for.
 @derive(Copy)

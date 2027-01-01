@@ -83,7 +83,7 @@ pub fn Seen.notch(mut s: Seen, axis: Axis, is_back: bool) needs { Io } {
 
 pub fn Seen.acts(mut s: Seen, acts: [Act]) needs { Io } fails { Gone } { if s.is_mac() { s.mac[0].reaches(.Acts(acts.to_vec())) } else { s.wayland[0].acts(acts)? } }
 
-pub fn Seen.copies(mut s: Seen, text: str) needs { Mac } { if s.is_mac() { Mac.copies(std.bytes.of_str(text)) } else { s.wayland[0].copies(text) } }
+pub fn Seen.copies(mut s: Seen, text: str) needs { Mac } { if std.os.target() is .MacOs { Mac.copies(std.bytes.of_str(text)) } else { s.wayland[0].copies(text) } }
 
 /// Why there is no picture of it.
 pub fn Seen.nothing(s: Seen) -> str needs { Mac } { if s.is_mac() { nothing_there() } else { "That screen shows nothing now. It may be asleep." } }

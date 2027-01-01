@@ -17,6 +17,12 @@ pub fn Started.close(move s: Started) needs { Io } {
     ends(move end)
 }
 
+/// Asks it to quit. It may ask the person first whether to save.
+pub fn Started.quits(s: Started) needs { Mac } {
+    if !(std.os.target() is .MacOs) { return }
+    let _ = Mac.quits(s.pid)
+}
+
 /// Starts another one of that program. What is a file is opened in it, and all else is for the program.
 priv fn starts_there(argv: [str], cwd: Option<str>, home: str) -> Started needs { Io } fails { Gone } {
     if argv.is_empty() { fail gone("only Linux has a screen of its own for a terminal") }
@@ -50,6 +56,7 @@ priv fn window_of(all: [Open], program: str, title: str) -> Open fails { Gone } 
 /// Joins what was asked for. Nobody is asked for a permission that would not help, and nothing is started that could not be
 /// shown.
 pub fn joins_mac(home: str, told: Told, a: Around) -> Holder needs { Io } fails { Gone } {
+    if !(std.os.target() is .MacOs) { fail gone("that is no Mac") }
     let given = wire.Opaque { format: FORMAT, bytes: std.bytes.of_str(told.options) }
     if told.flavor != APP {
         let one = if told.flavor == WINDOW { its_window(given)? } else { its_screen(given)? }

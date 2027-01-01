@@ -250,7 +250,7 @@ priv fn Holder.is_sized(mut h: Holder, body: [u8]) needs { Io } fails { Gone } {
 priv fn Holder.is_ending(mut h: Holder, within_ms: u64) needs { Io } fails { Gone } {
     let now = std.sys.Clock.now()
     h.ends_at = std.num.min(h.ends_at, now + within_ms * tile.MS)
-    if !h.started.is_empty() { if h.ends_at > now { let _ = Mac.quits(h.started[0].pid) }; return }
+    if !h.started.is_empty() { h.started[0].quits(); return }
     if h.app.is_empty() { h.ends_at = now; return }
     // Nobody there to be asked.
     if h.app[0].windows == 0 { h.ends_at = now }

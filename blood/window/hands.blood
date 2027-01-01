@@ -38,6 +38,7 @@ priv struct Doing {
 
 /// The thread. Fork it.
 pub fn Hands.works(h: Hands) needs { OnMac } {
+    if !(std.os.target() is .MacOs) { return }
     let target = match h.does.recv() ?? { return } { .Begins(target) => target, _ => return }
     let d = Doing { target }
     loop {

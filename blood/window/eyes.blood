@@ -49,6 +49,7 @@ priv struct Looking {
 
 /// The thread. Fork it.
 pub fn Eyes.works(e: Eyes) needs { OnMac } {
+    if !(std.os.target() is .MacOs) { return }
     let (target, held): (Target, i64) = match e.wishes.recv() ?? { return } { .Shows(target, held) => (target, held), _ => return }
     let l = Looking { target, held, there_at: std.sys.Clock.now() + THERE_EVERY }
     let how = try l.goes_on(e)

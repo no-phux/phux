@@ -20,6 +20,7 @@ static NSArray *list(AXUIElementRef of, NSString *name) {
 static NSString *text(AXUIElementRef of, NSString *name) {
     id value = asked(of, name);
     if ([value isKindOfClass:NSString.class]) return value;
+    if (value != nil && CFGetTypeID((CFTypeRef)value) == CFBooleanGetTypeID()) return [value boolValue] ? @"true" : @"false";
     return [value isKindOfClass:NSNumber.class] ? [value stringValue] : nil;
 }
 
