@@ -60,6 +60,7 @@ pub fn to(mut out: phux.Out, way: phux.far.Way, starts: bool) -> Link needs { ph
 }
 
 priv fn there(mut out: phux.Out, name: str, starts: bool) -> Link needs { phux.Io } fails { phux.Refusal } {
+    phux.there.warn_of_end(name, mut out)
     let wait = patience()?
     let (line, started) = if starts { phux.there.entered(name, wait)? } else { (phux.there.greeted(name, false, wait)?, false) }
     if started { out.say(.Info, "started phux on ${name}") }

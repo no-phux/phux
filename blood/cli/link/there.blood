@@ -149,10 +149,36 @@ priv fn new_key(computer: str) -> phux.Refusal needs { phux.Io } {
     let entry = entry_of(computer)
     let remedy = match entry {
         .None => repairs(.None),
-        .Some(e) => if e.ssh is .None && !e.endpoint.starts_with("ssh://") { "ask there for a new link, then `phux host add ${phux.shell_word(e.name)} --code LINK`" }
-            else if is_unfinished(e.name) { "renew it with `phux host renew ${phux.shell_word(e.name)}`" } else { "`${add_command(e)}` adds this computer anew" },
+        .Some(e) => how_anew(e),
     }
     phux.refused("transport", "${away_words(computer)}it doesn't take this computer's key, which was taken back, has run out or was never right", remedy, 1)
+}
+
+/// How a person gets another key there. Who came with a link has no ssh to do it over.
+priv fn how_anew(e: config.RemoteConfigEntry) -> str needs { phux.Io } {
+    let command = anew(e)
+    if !is_by_ssh(e) { "ask there for a new link, then `${command}`" } else if is_to_renew(e) { "renew it with `${command}`" } else { "`${command}` adds this computer anew" }
+}
+
+pub fn anew(e: config.RemoteConfigEntry) -> str needs { phux.Io } {
+    let name = phux.shell_word(e.name)
+    if !is_by_ssh(e) { "phux host add ${name} --code LINK" } else if is_to_renew(e) { "phux host renew ${name}" } else { add_command(e) }
+}
+
+priv fn is_by_ssh(e: config.RemoteConfigEntry) -> bool { e.ssh is .Some(_) || e.endpoint.starts_with("ssh://") }
+
+/// One that was taken back has nothing to pass on. One that runs out has, and one whose renewal broke off.
+priv fn is_to_renew(e: config.RemoteConfigEntry) -> bool needs { phux.Io } {
+    if is_unfinished(e.name) { return true }
+    let .Some(s) = phux.cert.span_at(e.client_cert ?? "") else { return false }
+    s.due(phux.cert.now()) is .Some(_)
+}
+
+/// Says that the key for it runs out soon. It is dialed all the same: whoever is there decides.
+pub fn warn_of_end(computer: str, mut out: phux.Out) needs { phux.Io } {
+    let .Some(e) = entry_of(computer) else { return }
+    let .Some(path) = e.client_cert else { return }
+    if phux.cert.due_at(path) is .Some(why) { out.say_once(.Warn, "${e.name}: the workload client certificate ${why}; ${how_anew(e)}") }
 }
 
 /// Whether a renewal of its key broke off, which the next one finishes.
