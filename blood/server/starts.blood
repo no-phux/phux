@@ -29,6 +29,8 @@ pub struct Starts {
     priv running: Vec<wire.CreatorName> = [],
     priv all: Vec<Coming> = [],
     priv last: u32 = 0,
+    /// What ran when an earlier server ended, of programs that were started for it.
+    priv runs: Vec<(wire.BlockKey, wire.RunId)> = [],
 }
 
 pub fn Host.can_start(_h: Host, name: wire.CreatorName) -> bool { own_programs().any { o => o.name == name.text() } }
@@ -124,7 +126,34 @@ priv fn renamed(block: wire.NewBlock) -> wire.NewBlock {
 
 /// Programs that were here before, and what of theirs went on, are started again if they do not come by themselves.
 pub fn Host.programs_come_back(mut h: Host) {
-    for name in h.away() { h.starts_program(name) }
+    for name in h.away() {
+        h.starts.runs.append_move(h.runs_of(name))
+        h.starts_program(name)
+    }
+}
+
+priv fn Host.runs_of(h: Host, name: wire.CreatorName) -> Vec<(wire.BlockKey, wire.RunId)> {
+    let out: Vec<(wire.BlockKey, wire.RunId)> = []
+    h.m.blocks.for_each { key, row =>
+        if row.made_by.creator != name { return }
+        if row.run is .Some(run) { if state.may_run(run.state) { out.push((key, run.id)) } }
+    }
+    out
+}
+
+/// A program said everything that it has. What it was started for and does not have runs again.
+pub fn Host.runs_it_again(mut h: Host, name: wire.CreatorName) {
+    for one in h.runs_of(name) {
+        if !h.starts.runs.contains(one) { continue }
+        h.starts.runs.retain { it => it != one }
+        h.later(.AgainIfOver(one.0, one.1))
+    }
+}
+
+pub fn Host.run_is_over(h: Host, block: wire.BlockKey, run: wire.RunId) -> bool {
+    let .Some(row) = h.m.blocks.get_cloned(block) else { return false }
+    let .Some(now) = row.run else { return false }
+    now.id == run && !state.is_open(now.state)
 }
 
 /// Those that the server can start and that had a run when it ended.

@@ -199,5 +199,5 @@ pub fn Host.resize(mut h: Host, at: At, ask: client.Resize) {
     let .Some(flavor) = h.flavor_of(v.block) else { return h.refuse_view(at, .None, not_allowed(what)) }
     if h.lacks(i, needs(.Bind), v.block) is .Some(_) { return h.refuse_view(at, .None, not_allowed(what)) }
     if !fits(ask.size, ask.scale, flavor.size) { return h.refuse_view(at, .None, wrong_size()) }
-    h.sized(v.block, at, ask.size)
+    h.sized(v.block, at, ask.size, ask.scale)
 }

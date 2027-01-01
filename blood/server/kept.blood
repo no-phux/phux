@@ -26,6 +26,8 @@ pub enum Then {
     Announced { maker: u64, what: creator.AnnounceBlock, is_new: bool },
     /// What a program said is heard again, before anything else.
     Again { maker: u64, what: wire.FromCreator },
+    /// The same, and the program that had the block under `held` hears that it is another's.
+    TakenOver { maker: u64, what: wire.FromCreator, block: wire.BlockKey, held: wire.CreatorGeneration },
 }
 
 /// What came with a request and is not in it.
@@ -47,6 +49,8 @@ pub enum Later {
     NotTakenBack { block: wire.BlockKey, run: wire.RunId, generation: wire.CreatorGeneration },
     /// To run it again, as it ran when an earlier server ended.
     Again(wire.BlockKey),
+    /// The same for a run that its program, which was started for it, may have taken back.
+    AgainIfOver(wire.BlockKey, wire.RunId),
 }
 
 pub struct Kept {
@@ -126,6 +130,7 @@ pub fn Host.go_on(mut h: Host) {
             .Asks(client, ask) => h.ask(client, ask),
             .NotTakenBack { block, run, generation } => h.not_taken_back(block, run, generation),
             .Again(block) => h.review_for_itself(block),
+            .AgainIfOver(block, run) => if h.run_is_over(block, run) { h.review_for_itself(block) },
         }
     }
 }
@@ -260,7 +265,11 @@ pub fn Host.acts_on(mut h: Host, what: state.Happened, ask: state.Ask) {
             match state {
                 .Ended | .Failed => h.end_views(block, .Some(run), .RunEnded),
                 .Lost => h.end_views(block, .Some(run), .CreatorAway),
-                .Running => if !(ask is .RunResumed { .. }) { h.size_again(block) },
+                // Who has it again hears that with the answer.
+                .Running => if !(ask is .RunResumed { .. } || ask is .Op(.Open(_))) {
+                    h.tell_watched(block)
+                    h.size_again(block)
+                },
                 _ => {},
             }
             h.says_who_is_away([block])
