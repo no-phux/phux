@@ -84,8 +84,10 @@ PATH="$work/tools:$PATH" PHUX_NO_SERVICE=1 PHUX_REQUIRE_SIGNATURE=1 sh "$work/in
 
 [ "$(cat "$work/apps/$app/$build")" = "v$version" ] || fail "the app is of another release"
 [ "$(cat "$work/bin/.phux-blood-app")" = "$work/apps" ] || fail "phux update cannot find the app"
-"$work/apps/$app/$program" --version
+app_said="$("$work/apps/$app/$program" --version)"
 said="$("$work/bin/phux" --version)"
+echo "$app_said"
 echo "$said"
 [ "$#" -eq 2 ] || [ "$said" = "phux $version" ] || fail "phux is not $version"
+[ "$#" -eq 2 ] || [ "$app_said" = "phux-blood $version" ] || fail "the app is not $version"
 echo "ok    phux $version and its app are installed from a release's archives"

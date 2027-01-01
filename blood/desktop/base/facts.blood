@@ -70,6 +70,8 @@ pub struct Facts {
     /// Whether the system is dark, which the look follows unless the person chose one.
     pub system: ui.terminal.ThemeKind = .Dark,
     pub mac: bool = false,
+    /// What this app is, as `phux --version` says it.
+    pub build: str = VERSION,
     pub window: ui.WindowInfo = ui.WindowInfo {},
     /// None until `Search` was asked for.
     pub search: Option<Search> = .None,
