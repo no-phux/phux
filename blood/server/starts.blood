@@ -53,6 +53,8 @@ pub struct Starts {
     priv running: Vec<wire.CreatorName> = [],
     /// Those that were started for who waits now.
     priv fresh: Vec<wire.CreatorName> = [],
+    /// Those that were told to end as no plugin names them any more.
+    priv unnamed: Vec<wire.CreatorName> = [],
     priv all: Vec<Coming> = [],
     priv last: u32 = 0,
 }
@@ -70,7 +72,7 @@ pub fn Host.took_offers(mut h: Host, offers: Vec<Offer>) {
     let all = offers.clone()
     all.append_move(own_offers())
     let before = std.mem.replace(mut h.starts.offers, offers_by_name(all))
-    for name in h.starts.running.clone() { if h.offer_of(name) is .None { h.starts.tells.push(.End(name.clone())) } }
+    for name in h.starts.running.clone() { if h.offer_of(name) is .None { h.starts.tells.push(.End(name.clone())); h.starts.unnamed.push(name.clone()) } }
     let was_known = std.mem.replace(mut h.starts.is_known, true)
     // These wait for somebody who does not exist.
     for number in [one.number for one in h.starts.all if !one.creators.all({ name => h.is_ready(name) || h.can_start(name) })] {
@@ -102,11 +104,13 @@ pub fn Host.knows_running(mut h: Host, name: wire.CreatorName, pid: i32) {
 /// that had just ended: then another is started for them.
 pub fn Host.program_ended(mut h: Host, name: wire.CreatorName, why: Option<str>) {
     h.starts.running.retain { one => one != name }
-    let was_fresh = h.starts.fresh.contains(name)
+    let (was_fresh, was_unnamed) = (h.starts.fresh.contains(name), h.starts.unnamed.contains(name))
+    h.starts.unnamed.retain { one => one != name }
     h.starts.fresh.retain { one => one != name }
     if h.is_ready(name) { return }
     let waits = [one.number for one in h.starts.all if one.creators.contains(name)]
-    if waits.is_empty() { return }
+    // A plugin that was put back before its program had ended: what ran there goes on.
+    if waits.is_empty() { if was_unnamed && h.away().contains(name) { h.starts_program(name) }; return }
     if !was_fresh && why is .None { return h.starts_program(name) }
     for number in waits { h.fails_to_come(number, why ?? "${name.text()} was started and ended at once") }
 }
