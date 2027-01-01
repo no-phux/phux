@@ -25,3 +25,34 @@ test "a browser stands in only where nothing reaches a screen" {
     assert has_no_screen(none) == !(std.os.target() is .MacOs)
     assert !has_no_screen((move none).set("DISPLAY", ":0")?)
 }
+
+priv fn heads(all: Vec<Tell>) -> Vec<str> {
+    [match t { .Follow(c) => "follow ${c.defaults.attach_session ?? "-"}", .Unread(_) => "unread", .Asked => "asked", .Start(name) => "start ${name.text()}", .End(name) => "end ${name.text()}", _ => "else" } for t in all]
+}
+
+test "after an upgrade with a broken file the settings of before count until it is mended" {
+    provide { std.sys.Host } {
+        let dir = short_dir()?
+        defer { dir.close_quiet() }
+        let path = "${dir.path()}/config.toml"
+        std.sys.write_text(path, "[defaults]\nattach-session = \"work\"\n")?
+        let had = Rules.first(path, .None)?
+        assert had.unread is .None && heads(had.first_tells()) == ["follow work"]
+        std.sys.write_text(path, "nonsense = ")?
+        assert (try Rules.first(path, .None)).is_err()
+        let h = bare_host()?
+        h.rules = had.clone()
+        let now = Rules.first(path, .Some(std.json.Value.parse(h.memory([]))?))?
+        assert now.always() == Option.Some("work") && now.unread is .Some(_) && heads(now.first_tells()) == ["follow work", "unread"]
+        // So they do after one more.
+        h.rules = now.clone()
+        assert Rules.first(path, .Some(std.json.Value.parse(h.memory([]))?))?.always() == Option.Some("work")
+        // The server in Rust leaves none: then nobody is told that there are no plugins.
+        let none = Rules.first(path, .Some(.Null))?
+        assert none.is_unknown && heads(none.first_tells()) == ["unread"]
+        h.rules = none
+        assert Rules.first(path, .Some(std.json.Value.parse(h.memory([]))?))?.is_unknown
+        h.took_rules(.Ok(had.now.clone()))
+        assert !h.rules.is_unknown && h.rules.unread is .None
+    }
+}

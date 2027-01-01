@@ -89,7 +89,7 @@ pub fn serve(mut host: Host, move kept: store.Store, move settings: terminal.Set
     let worker = store.Worker.new(move kept, waker)
     let files = Files.new(waker)
     let around = host.around(settings)
-    host.starts.tells.push(.Follow(host.rules.now.clone()))
+    host.starts.tells.append_move(host.rules.first_tells())
     let socket = settings.socket.clone()
     let shells = Shells.new(Whose.Maker(0).token().raw, move settings)
     let l = Loop { poll, door, conns: [], next: 1, shut_until: .None, alone_since: .Some(std.sys.Clock.now()), ends: .None, shells, outside: Outside.new(edge), upgrade: .None, lock, socket }
@@ -134,7 +134,7 @@ priv fn Loop.rounds(mut l: Loop, mut host: Host, worker: store.Worker, files: Fi
         l.carry(mut host, worker, now)?
         for why in std.mem.take(mut host.notes) { std.sys.Stdio.eprintln("phux: warning: server: $why") }
         for one in std.mem.take(mut host.reads) { files.give(.Read(one.0, one.1.clone())) }
-        if std.mem.take(mut host.rereads) { host.starts.tells.push(.Asked); files.give(.Reread(host.rules.clone())) }
+        if std.mem.take(mut host.rereads) { host.starts.tells.push(.Asked); files.give(.Reread(host.rules.path.clone())) }
         for one in move std.mem.take(mut host.ears.heard) { beside.tell(.Heard(move one)) }
         for one in move std.mem.take(mut host.starts.tells) { beside.tell(move one) }
         l.edges(mut host, now)

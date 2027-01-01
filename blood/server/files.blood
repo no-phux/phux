@@ -14,12 +14,12 @@ pub enum Chore {
     Read(u32, Piece),
     /// Whether this program can be run, and go on with what is in that file, if one is named.
     Try { program: str, left: str },
-    /// Reads the settings again.
-    Reread(Rules),
+    /// Reads the settings of this file again.
+    Reread(str),
 }
 
 /// What became of one.
-pub enum Fetched { Piece(u32, Result<wire.Opaque, edge.No>), Tried(Result<(), str>), Settings(Result<Reread, Refused>) }
+pub enum Fetched { Piece(u32, Result<wire.Opaque, edge.No>), Tried(Result<(), str>), Settings(Result<config.Config, Refused>) }
 
 pub struct Files {
     priv asked: std.sync.Channel<Chore>,
@@ -41,7 +41,7 @@ pub fn Files.keep(f: Files) needs { std.sys.Fs, std.os.Libc, std.sys.Process } {
         match f.asked.recv() ?? { return } {
             .Read(number, piece) => { let _ = f.read.send(.Piece(number, try piece_of(piece))) },
             .Try { program, left } => { let _ = f.read.send(.Tried(tried(program, left))) },
-            .Reread(rules) => { let _ = f.read.send(.Settings(try rules.again())) },
+            .Reread(path) => { let _ = f.read.send(.Settings(try read_rules(path))) },
         }
         f.waker.wake()
     }

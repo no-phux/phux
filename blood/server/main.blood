@@ -66,7 +66,8 @@ priv fn in_place(address: Address, signals: std.sys.SignalWatcher, asked: Asked)
     let before: Option<Before> = if asked.resume is .Some(fd) { .Some(inherited(fd)?) } else { .None }
     let lock: Option<i32> = if before is .Some(b) { either(b.lock, said_lock()) } else { .None }
     let notes: Vec<str> = []
-    let rules = Rules.first(before is .Some(_), mut notes)?
+    let rules = Rules.first(config.config_path(), if before is .Some(b) { .Some(b.memory.clone()) } else { .None })?
+    if rules.unread is .Some(why) { notes.push(if rules.is_unknown { "the settings are left out: $why" } else { "the settings stay as they were before the upgrade: $why" }) }
     let edge = edge_beside(own_program(), address.path, asked)?
     let (kept, host) = open(address.path, lock)?
     let ready = try { host.register_own(mut kept, declaration() catch { _ => fail Refused { why: "what it can make has a name that none can have" } })?; if before is .Some(b) { std.os.from_raw(b.listener) } else { address.listen()? } }
