@@ -57,8 +57,9 @@ Those in `server-judge-browser.toml` count only where `CHROME` names a browser, 
 
 A run of a judge needs `PHUX_TEST_BLOOD_TUI` (the terminal client, `target/blood/bphux` from `just blood-tui-build`; without
 it 26 tests that attach fail) and `CHROME` (a Chromium; `CHROME_ARGS=--no-sandbox` too where the system forbids one its
-sandbox), and has to have `PHUX_PROFILE`, `PHUX_SOCKET` and `PHUX_TERMINAL_ID` unset. `PHUX_TEST_CLI` has to lie below
-`target/`: elsewhere a program takes itself for an installed one and heeds no variable of a test.
+sandbox), and has to have `PHUX_PROFILE`, `PHUX_SOCKET` and `PHUX_TERMINAL_ID` unset. With a release build of
+`phux-edge` inside, `shared_home::each_computer_keeps_its_own` fails: only a debug build heeds the name that a test gives a
+computer.
 
 A judge ends with the commands that the server started and only the Rust phux has: a `phux` without them can't ship, however
 many tests pass. `sh blood/server/alone.sh PHUX` tries the one file where no other phux is, and opens each kind of tile.
