@@ -190,7 +190,9 @@ jobs:
       - env:
           MINUTES: ${{ inputs.minutes || 60 }}
         run: |
-          export BPHUX="$GHOSTTY_DIR/bin/bphux" SOAK_SERVER="$RUNNER_TEMP/phux" SOAK_CLIENTS="$RUNNER_TEMP/phux"
+          export BPHUX="$GHOSTTY_DIR/bin/bphux" PHUX_TEST_SERVER="$RUNNER_TEMP/phux" PHUX_TEST_CLI="$RUNNER_TEMP/phux"
+          # A phone is paired by it, which the one in Blood can't yet: the Rust phux does that alone.
+          export PHUX_TEST_CLI_LACKS=workload PHUX_TEST_EDGE="$RUNNER_TEMP/phux-edge"
           nix develop .#browser -c just soak-server "$MINUTES"
 
   # Nobody looks at a run that nobody started.
@@ -204,4 +206,4 @@ jobs:
       title: The nightly soak of phux in Blood failed
       passed: ${{ needs.blood-soak.result == 'success' }}
       what: ${{ github.sha }}
-      about: Memory, open files, threads, files on disk or the time of a key rose in an hour, or the hour did not go through. `just soak-server` with SOAK_SERVER and SOAK_CLIENTS does the same here. This issue closes itself after the next green night.
+      about: Memory, open files, threads, files on disk or the time of a key rose in an hour, or the hour did not go through. How to run it by hand is at the top of soak.yml. This issue closes itself after the next green night.
