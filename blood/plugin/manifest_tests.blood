@@ -1,0 +1,76 @@
+namespace plugin
+
+priv const HEAD: str = "id = \"example.a\"\nname = \"A\"\nversion = \"1\"\nmin_phux_version = \"0.1\"\n"
+
+priv fn said(text: str, root: str) -> str needs { std.sys.Fs } {
+    try { let m = read("${HEAD}${text}", Place { shown: "m.toml", real: "${root}/${FILE}" }, "0.194.0")?; "ok ${std.text.join(m.skipped, ", ")}".trim() } catch { e => e.text() }
+}
+
+test "what a manifest may not say" {
+    provide { std.sys.Host } {
+        let dir = std.test.TempDir.new()?
+        defer { dir.close_quiet() }
+        std.sys.write_text(std.path.join(dir.path(), "a.js"), "")?
+        let cases: [(str, str)] = [
+            ("", "ok"),
+            ("nope = 1", "m.toml: unknown field `nope`"),
+            ("[[actions]]\nid = \"a\"", "missing field `title`"),
+            ("[[actions]]\nid = \"a b\"\ntitle = \"T\"\ncommand = [\"x\"]", "invalid plugin action id"),
+            ("[[actions]]\nid = \"a\"\ntitle = \"T\"\ncommand = []", "plugin command must not be empty"),
+            ("[[actions]]\nid = \"a\"\ntitle = \" \"\ncommand = [\"x\"]", "plugin action title is required"),
+            ("[[actions]]\nid = \"a\"\ntitle = \"T\"\ncommand = [\"x\"]\nshortcut = \"f\"", "shortcut must be a portable modifier chord"),
+            ("[[actions]]\nid = \"a\"\ntitle = \"T\"\ncommand = [\"x\"]\ncapabilities = [\"panes.read\"]", "require protocol = stdio-v1"),
+            ("[[profiles]]\nid = \"p\"\ntitle = \"P\"\nactions = [\"x\"]", "profile p references unknown action 'x'"),
+            ("[[workspaces]]\nid = \"p\"\ntitle = \"P\"\nactions = [\"x\"]", "profile p references unknown action 'x'"),
+            ("[[sidebar]]\nid = \"s\"\ntitle = \"S\"\nformat = \"{stat}\"", "unknown format token `{stat}` (did you mean `{state}`?)"),
+            ("[[sidebar]]\nid = \"s\"\ntitle = \"S\"\nformat = \"x\"\nrows = 9", "rows must be 1..=8, got 9"),
+            ("[[themes]]\nname = \"t\"\npath = \"../t\"", "not climb out of it"),
+            ("[[themes]]\nname = \"t\"\npath = \"t\"", "has no colors.toml"),
+            ("[[startup]]\nid = \"server\"\ncommand = [\"x\"]", "invalid plugin startup id"),
+            ("[[creators]]\nname = \"phux.terminal\"\ncommand = [\"x\"]", "are for what is part of phux"),
+            ("[[creators]]\nname = \"com.example.a\"\ncommand = [\"x\"]\nopens = [{ flavor = \"a\", schemes = [\"https://\"] }]", "is no scheme"),
+            ("[[talks]]\nprovider = \"opencode\"\ncommand = [\"x\"]\nonly_reads = true", "reads these conversations itself"),
+            ("[[talks]]\nprovider = \"claude\"\ncommand = [\"x\"]\nonly_reads = true", "ok"),
+            ("[[talks]]\nprovider = \"a\"\ncommand = [\"x\"]\nonly_reads = false", "same session open"),
+            ("[[talks]]\nprovider = \"a\"\ncommand = [\"x\"]\nonly_reads = true\nenv = [\"PHUX_SOCKET\"]", "no variable"),
+            ("[ui]\nentry = \"a.js\"\ncontract = \"0.1\"", "ok"),
+            ("[ui]\nentry = \"a.js\"\ncontract = \"1.0\"", "is not supported"),
+            ("[ui]\nentry = \"b.js\"\ncontract = \"0.1\"", "does not exist"),
+            ("[ui]\nentry = \"../a.js\"\ncontract = \"0.1\"", "relative path under the plugin root"),
+            ("[[widgets]]\nid = \"w\"\nkind = \"exec\"\nanything = 3", "ok"),
+            ("manifest = 2\nnope = 1\n[[panes]]\nid = \"b\"\ntitle = \"B\"\ncommand = [\"x\"]\nplacement = \"moon\"", "ok nope, panes[b] (unknown variant `moon`"),
+        ]
+        for (text, want) in cases { std.test.assert_eq("${text}: ${said(text, dir.path())}", said(text, dir.path()).contains(want), true) }
+        assert said("rex_api = 2", "/").contains("upgrade phux")
+    }
+}
+
+test "a manifest for a newer phux is refused" {
+    provide { std.sys.SystemFs } {
+        assert (try read("${HEAD.replace("0.1", "9.0")}", Place { shown: "m", real: "/m" }, "0.194.0")) is .Err(e) && e.message == "plugin example.a requires phux >= 9.0, but this is phux 0.194.0"
+        for bad in ["", ".", "1.", "1.2.3.4", "1.x"] { assert version_of(bad) is .None }
+        assert version_of(" 0.2 ") == .Some((0, 2, 0))
+    }
+}
+
+test "the plugins of this repository can be read, and a Lua script becomes a program" {
+    provide { std.sys.Host } {
+        for name in config.OWN_PLUGINS { assert load("../../plugins/${name}", "2.0.1")?.path.ends_with("plugins/${name}/${FILE}") }
+        let dir = std.test.TempDir.new()?
+        defer { dir.close_quiet() }
+        std.sys.write_text(std.path.join(dir.path(), "a.lua"), "")?
+        let m = read("${HEAD}[[lua.scripts]]\nname = \"s\"\npath = \"a.lua\"\n[lua.capabilities]\nexec = true\nread = [\"~/x\"]\n", Place { shown: "m", real: "${dir.path()}/m" }, "0.194.0")?
+        assert m.startup[0].command == ["phux", "lua", "script", "${dir.path()}/a.lua", "--capabilities", "{\"exec\":true,\"read\":[\"~/x\"],\"write\":false,\"network\":false}"]
+    }
+}
+
+test "the colors of a theme may be a link" {
+    provide { std.sys.Host } {
+        let dir = std.test.TempDir.new()?
+        defer { dir.close_quiet() }
+        std.sys.write_text(std.path.join(dir.path(), "kept"), "")?
+        std.sys.Fs.make_dir_all(std.path.join(dir.path(), "t"))?
+        std.sys.Fs.symlink("../kept", std.path.join(dir.path(), "t/colors.toml"))?
+        assert said("[[themes]]\nname = \"t\"\npath = \"t\"", dir.path()) == "ok"
+    }
+}

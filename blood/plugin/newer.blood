@@ -1,0 +1,52 @@
+/// A manifest that also has parts for a newer phux. It says so with `manifest = 2`, and then what this one does not
+/// know is left out and named, so that one package serves both. Without that line an unknown key is a mistake.
+namespace plugin
+
+pub fn without_newer(value: toml.Value, mut skipped: Vec<str>) -> toml.Value {
+    readable(pruned(value, config.Setting.shape<Package>(), "", mut skipped), mut skipped)
+}
+
+/// Without the keys that no one here knows. `at` is where `value` stands.
+priv fn pruned(value: toml.Value, shape: config.Shape, at: str, mut skipped: Vec<str>) -> toml.Value {
+    match shape {
+        .Maybe { of } => pruned(value, of[0], at, mut skipped),
+        .Many { of } => if value is .Array(items) {
+            let out: Vec<toml.Value> = []
+            for i in 0..items.len() { out.push(pruned(items[i], of[0], named(at, i, items[i]), mut skipped)) }
+            .Array(out)
+        } else { value.clone() },
+        .Table { table } => if value is .Table(entries) && table.others.is_empty() {
+            let out: Vec<toml.Entry> = []
+            for e in entries {
+                let here = if at.is_empty() { e.key.clone() } else { "${at}.${e.key}" }
+                let .Some(key) = table.key(e.key) else { skipped.push(here); continue }
+                out.push(toml.Entry { key: e.key.clone(), value: pruned(e.value, key.shape, here, mut skipped) })
+            }
+            .Table(out)
+        } else { value.clone() },
+        _ => value.clone(),
+    }
+}
+
+/// `panes[board]`, or by its number where the entry has no name.
+priv fn named(key: str, i: u64, entry: toml.Value) -> str { "${key}[${entry.get_str("id") ?? (entry.get_str("name") ?? "${i}")}]" }
+
+/// Without each entry that says something that this phux can not read, such as a place for a pane that it never
+/// heard of.
+priv fn readable(value: toml.Value, mut skipped: Vec<str>) -> toml.Value {
+    let .Table(entries) = value else { return value.clone() }
+    let .Table { table } = config.Setting.shape<Package>() else { return value.clone() }
+    let out: Vec<toml.Entry> = []
+    for e in entries {
+        let .Some(key) = table.key(e.key) else { continue }
+        if key.needed { out.push(e.clone()); continue }
+        if e.value is .Array(items) && key.shape is .Many { of } {
+            let kept: Vec<toml.Value> = []
+            for i in 0..items.len() {
+                if config.first_misfit(items[i], of[0], [.Key(e.key.clone())]) is .Some(wrong) { skipped.push("${named(e.key, i, items[i])} (${wrong.message})") } else { kept.push(items[i].clone()) }
+            }
+            out.push(toml.Entry { key: e.key.clone(), value: .Array(kept) })
+        } else if config.first_misfit(e.value, key.shape, [.Key(e.key.clone())]) is .Some(wrong) { skipped.push("${e.key} (${wrong.message})") } else { out.push(e.clone()) }
+    }
+    .Table(out)
+}

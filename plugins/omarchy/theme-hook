@@ -1,0 +1,6 @@
+#!/bin/bash
+# Written by `phux omarchy setup` to repaint phux in the new Omarchy theme.
+# `phux omarchy remove` deletes it.
+phux='{PHUX}'
+[[ -x $phux ]] || phux=$(command -v phux) || exit 0
+"$phux" config reload >/dev/null 2>&1 || true

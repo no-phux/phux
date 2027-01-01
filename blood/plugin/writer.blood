@@ -1,0 +1,131 @@
+/// One at a time changes the plugins. The config says which plugin runs and `plugins.lock` where it came from: both
+/// change together or, after a program was cut short, the next one finishes what a journal says.
+namespace plugin
+
+pub const JOURNAL: str = ".publication.json"
+
+/// The right to change the plugins, and the entry of the config.
+pub linear struct Writer { priv config: std.os.Fd, priv store: Option<std.os.Fd>, pub plugins: str }
+
+/// Waits until nobody else changes them. Without `is_store` only the config is to change, which a phux that was just
+/// built may do where it may not touch the store.
+pub fn Writer.open(config_path: str, is_store: bool, version: str) -> Writer
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock } fails { config.Trouble } {
+    if place.guard.forbidden(config_path) is .Some(no) { fail trouble(no) }
+    let base = std.path.parent(config_path) ?? "/"
+    private_folder(base)?
+    let plugins = plugins_dir() ?? { fail trouble("cannot resolve plugins directory") }
+    let held = lock_file(std.path.join(base, ".plugin-writer.lock"))?
+    errdefer std.sys.Fs.close_quiet(move held)
+    if place.guard.forbidden(plugins) is .Some(no) {
+        if is_store { fail trouble(no) }
+        return Writer { config: move held, store: .None, plugins }
+    }
+    let store = open_store(plugins, version)?
+    Writer { config: move held, store: .Some(move store), plugins }
+}
+
+pub fn Writer.close(move w: Writer) needs { std.sys.Fs } {
+    let Writer { config, store, .. } = move w
+    if move store is .Some(fd) { std.sys.Fs.close_quiet(move fd) }
+    std.sys.Fs.close_quiet(move config)
+}
+
+/// The right to change the store alone.
+pub fn open_store(plugins: str, version: str) -> std.os.Fd needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock } fails { config.Trouble } {
+    if place.guard.forbidden(plugins) is .Some(no) { fail trouble(no) }
+    private_folder(plugins)?
+    let held = lock_file(std.path.join(plugins, ".writer.lock"))?
+    errdefer std.sys.Fs.close_quiet(move held)
+    let _ = read_lock(plugins)?
+    recover(plugins, version)?
+    held
+}
+
+priv fn lock_file(path: str) -> std.os.Fd needs { std.sys.Fs } fails { config.Trouble } {
+    let fd = std.sys.Fs.open(path, .ReadWriteCreate) catch { e => { fail failed(e) } }
+    errdefer std.sys.Fs.close_quiet(move fd)
+    std.sys.Fs.lock(fd, .Exclusive) catch { e => { fail trouble("could not lock plugin writer: ${config.io_reason(e)}") } }
+    fd
+}
+
+@derive(std.Json)
+priv struct Journal {
+    version: u16, config: str, config_before: str, config_after: str,
+    /// Lock files as JSON, as the Rust program has them here.
+    lock_before: std.json.Value, lock_after: std.json.Value,
+}
+
+pub fn LockFile.json(l: LockFile) -> std.json.Value { said_only(config.Setting.write(l)) }
+
+/// Without what nobody said.
+priv fn said_only(value: std.json.Value) -> std.json.Value {
+    match value {
+        .Object { keys, values } => {
+            let o = std.json.object()
+            for i in 0..keys.len() { if !(values[i] is .Null) && !(values[i] is .Bool { value: false }) { o.push(keys[i].clone(), said_only(values[i])) } }
+            o.finish()
+        },
+        .List { items } => {
+            let out: buf<std.json.Value> = std.buf.new()
+            for i in 0..items.len() { std.buf.push(mut out, said_only(items[i])) }
+            .List { items: out }
+        },
+        _ => value.clone(),
+    }
+}
+
+/// The same value as TOML has it.
+priv fn in_toml(value: std.json.Value) -> toml.Value {
+    match value {
+        .Object { keys, values } => .Table([toml.Entry { key: keys[i].clone(), value: in_toml(values[i]) } for i in 0..keys.len()]),
+        .List { items } => .Array([in_toml(items[i]) for i in 0..items.len()]),
+        .Str { value: text } => .Str(text.clone()),
+        .Bool { value: on } => .Bool(on),
+        _ => .Int(value.as_i64() ?? 0),
+    }
+}
+
+/// Puts the new config and the new lock file in their places.
+pub fn Writer.publish(w: Writer, move d: config.Document, text: str, before: LockFile, after: LockFile)
+    needs { std.sys.Fs } fails { config.Trouble } {
+    if (try w.note(d, text, before, after)) is .Err(e) { d.close(); fail e }
+    // When this fails the journal stays, and says to the next one what was meant.
+    d.save(text)?
+    write_lock(w.plugins, after)?
+    std.sys.Fs.remove(std.path.join(w.plugins, JOURNAL)) catch { e => { fail failed(e) } }
+}
+
+priv fn Writer.note(w: Writer, d: config.Document, text: str, before: LockFile, after: LockFile) needs { std.sys.Fs } fails { config.Trouble } {
+    if read_lock(w.plugins)?.text() != before.text() { fail trouble("plugins.lock changed during package preparation; retry without overwriting it") }
+    write_whole(std.path.join(w.plugins, JOURNAL), std.json.encode(Journal {
+        version: 1, config: d.path.clone(), config_before: d.text.clone(), config_after: text.clone(), lock_before: before.json(), lock_after: after.json(),
+    }))?
+}
+
+pub fn recover(plugins: str, version: str) needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock } fails { config.Trouble } {
+    let path = std.path.join(plugins, JOURNAL)
+    let text = text_or_empty(path)?
+    if text.is_empty() { return }
+    let j = std.json.decode<Journal>(text) catch { _ => { fail trouble("invalid publication journal ${path}") } }
+    if j.version != 1 { fail trouble("unsupported plugin publication journal version") }
+    let (before, after) = (lock_of(j.lock_before, path)?, lock_of(j.lock_after, path)?)
+    let now = read_lock(plugins)?.text()
+    if now != before.text() && now != after.text() { fail trouble("plugin lock changed during interrupted publication; preserve ${path} and reconcile it before retrying") }
+    for p in after.plugins {
+        if before.find(p.id) is .Some(old) && old == p { continue }
+        let dir = p.folder(plugins)? ?? { fail trouble("publication journal lacks immutable revision identity") }
+        settle(plugins, dir, p.content_digest ?? "")?
+        if load(dir, version)?.id != p.id { fail trouble("publication journal revision identity mismatch") }
+    }
+    let d = config.Document.open(j.config, .ProductionState, false)?
+    if d.text != j.config_before && d.text != j.config_after {
+        d.close()
+        fail trouble("config changed during interrupted plugin publication; preserve ${path} and reconcile it before retrying")
+    }
+    d.save(j.config_after)?
+    write_lock(plugins, after)?
+    std.sys.Fs.remove(path) catch { e => { fail failed(e) } }
+}
+
+priv fn lock_of(said: std.json.Value, path: str) -> LockFile fails { config.Trouble } { lock_in(in_toml(said), path)? }
