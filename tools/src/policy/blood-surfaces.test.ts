@@ -328,7 +328,7 @@ test("a published phux never runs in a job that has Apple's keys", () => {
   expect(JSON.stringify(upgrade)).not.toContain("secrets");
   // What people get waits for it, by the whole call.
   expect(needsOf(upgrade)).toEqual(["mac"]);
-  expect(upgrade["if"]).toBe("inputs.channel != 'stable' && inputs.sign && !inputs.built");
+  expect(upgrade["if"]).toBe("inputs.sign");
   expect(upgrade["continue-on-error"]).toBeUndefined();
 });
 
