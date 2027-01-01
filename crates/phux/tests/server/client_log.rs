@@ -75,7 +75,12 @@ fn who_asks_for_it_has_a_log_of_the_client() -> Tested {
 
     // Or where `phux logs` looks.
     attached(&here, &[("RUST_LOG", "phux=debug")]);
-    assert_eq!(own_logs(&here)?.len(), 1);
+    // The command in Rust starts the client in Blood, and then has a log beside it.
+    let logs = own_logs(&here)?;
+    let texts = logs.iter().map(std::fs::read_to_string);
+    let texts = texts.collect::<std::io::Result<Vec<_>>>()?;
+    let tells = |text: &&String| text.contains(" INFO phux: attached to work");
+    assert_eq!(texts.iter().filter(tells).count(), 1, "{texts:?}");
     let told = here.phux(&["logs", "--client"])?;
     assert!(
         told.out.contains(" INFO phux: attached to work"),
