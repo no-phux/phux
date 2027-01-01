@@ -5,8 +5,14 @@ use std::io::{Read as _, Write as _};
 use std::net::TcpStream;
 use std::path::Path;
 
+use phux_core::SessionKey;
+use phux_core::block::BlockKey;
+use phux_protocol::v2::{Hello, Open, Party, ToClient};
 use portable_pty::{Child, CommandBuilder, MasterPty, PtySize};
 
+use crate::browsers::opens;
+use crate::cli::{phux, with};
+use crate::client::{Client, same};
 use crate::server::{Server, built, until};
 
 type Tested = Result<(), Box<dyn Error>>;
@@ -117,6 +123,44 @@ fn a_door_in_the_background_ends_with_its_shell() -> Tested {
     writeln!(terminal.master.take_writer()?, "over")?;
     terminal.shell.wait()?;
     terminal.door_closes("the door ends with the shell");
+    Ok(())
+}
+
+/// In a pane the page is that pane to the server, and not its owner: so phux
+/// web has to be the one that connects, whatever program it becomes.
+#[test]
+fn a_page_that_a_pane_opened_speaks_as_that_pane() -> Tested {
+    let (server, page) = (Server::new(), page()?);
+    let line = format!(
+        "stty cols 200; PHUX_WEB_PAGE='{}' '{}' web --no-open",
+        page.path().display(),
+        Path::new(&built("phux")).display(),
+    );
+    let at = with(&server, "work", &["/bin/sh", "-c", &line]);
+    let address = until("the address", || {
+        let said = phux(&server, &["snapshot", &at]).out;
+        let shown: String = said.lines().map(str::trim_end).collect();
+        let (_, rest) = shown.split_once("http://")?;
+        let (host, token) = rest.split_once("/#token=")?;
+        Some((host.to_owned(), token.get(..64)?.to_owned()))
+    });
+    let mut owner = Client::new(&server.socket());
+    let sessions = owner.host_view().sessions;
+    owner.watch(same::<SessionKey>(&sessions[0].session.key));
+    let blocks = owner.session_view().blocks;
+    let mut tab = opens(&address.0, &address.1)?;
+    tab.send(Hello::new("a page"));
+    let ToClient::HelloOk(hello) = tab.hear() else {
+        return Err("no welcome".into());
+    };
+    let you = hello.you.ok_or("it is nobody")?;
+    let Open::Known(Party::Block(you)) = &you.party else {
+        return Err(format!("it is no block: {you:?}").into());
+    };
+    assert_eq!(
+        same::<BlockKey>(&you.block),
+        same::<BlockKey>(&blocks[0].block.key)
+    );
     Ok(())
 }
 

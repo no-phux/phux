@@ -44,6 +44,7 @@ pub fn main() -> u8 {
         if words.len() > 0 && words[0] == phux.tui.CLIENT {
             return provide { std.os.ExitCleanup, bphux.net.ResizeSym, bphux.net.ParentSym } { bphux.attach_command(words[1..]) }
         }
+        if words.len() > 0 && words[0] == phux.keeper.WORD { return provide { store.Sqlite, store.Disk } { phux.keeper.run(words) } }
         if words.len() > 0 && words[0] == phux.again.THEN_SHELL { return phux.again.then_shell(words) }
         let (code, args) = match of_server(words) { .Some(args) => (0u8, Option.Some(args)), .None => provide { phux.old.Stdin, phux.words.Turns, lua.Library, terminal.Sys, tile.Session, std.tasks.PoolTasks, phux.forward.Resets } { answered() } }
         let .Some(given) = args else { return code }
@@ -81,6 +82,10 @@ priv fn started(w: phux.old.Words, mut out: Out) -> u8 needs { Shows, phux.old.S
     let root = commands()
     let typed = w.all.clone()
     if typed.len() > 0 && typed[0] == "__complete_word__" { return offered(root, typed, mut out) }
+    if has_key(typed) {
+        return out.refuse(refused("workload", "the command line was refused and is not echoed, because it appears to contain key material",
+            "pass certificates and CSRs on stdin or with --file, and keep private keys out of arguments entirely", 2))
+    }
     if phux.capabilities.wanted(typed) {
         if typed.len() == 2 { return phux.capabilities.run(root, mut out) }
         return out.refuse(refused("usage_error", "--capabilities --json is a standalone endpoint and cannot be combined with other arguments", "run `phux --help` for usage", 2))

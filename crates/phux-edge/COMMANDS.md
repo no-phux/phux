@@ -53,6 +53,7 @@ not known ends it with 2, and nothing was done.
 
 **`phux-edge pair`** is for all that gives somebody a way in or takes one back, one line after the other:
 [pair.md](pair.md).
+Mail and claims for another computer: [mail.md](mail.md).
 
 **The key of a computer.** These write the files of keys and tokens (0600) and who vouches for a server
 (`known-authorities`), and never `config.toml`: who asks writes the entry from the answer. An answer has paths, and never
