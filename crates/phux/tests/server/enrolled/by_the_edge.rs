@@ -9,7 +9,7 @@ use super::*;
 
 /// `phux-edge`, in the place of `of`.
 fn edge(of: &Computer, args: &[&str]) -> Tested<Command> {
-    let edge = crate::runner::edge_bin(from_cargo("phux").as_ref());
+    let edge = crate::runner::edge_bin();
     if !edge.exists() {
         return Err(format!("{} is not built", edge.display()).into());
     }
@@ -238,6 +238,52 @@ fn a_key_that_any_entry_names_stays() -> Tested {
     // Nobody names it now.
     let settled = both.settles(&new, Some(old_cert), "--recorded")?;
     assert_eq!(settled.0["previous_revoked"], true, "{settled:?}");
+    both.ends()
+}
+
+/// A renewal that broke off left a key, which settling takes back as well.
+#[test]
+fn a_key_that_waits_and_that_an_entry_names_stays() -> Tested {
+    let both = Enrolled::new()?;
+    let old = both.enrolls()?;
+    records(&both.near, &old)?;
+    let cut = both.near.home.path().join("cut");
+    fs::write(&cut, "")?;
+    assert_ne!(asks(&both.near, &["renew", "--", "box"])?.1, Some(0));
+    fs::remove_file(cut)?;
+    let remotes = Path::new(text(&old["client_cert"])?)
+        .parent()
+        .ok_or("no folder")?;
+    let note = fs::read_to_string(remotes.join("box.renewal"))?;
+    let id = note.lines().nth(1).ok_or("no key waits")?;
+    let id = id.trim_start_matches("sha256:");
+    let mut waits = fs::read_dir(remotes)?.filter_map(|file| Some(file.ok()?.path()));
+    let waits = waits.find(|file| {
+        let name = file.file_stem().and_then(|name| name.to_str());
+        let digest = name.and_then(|name| name.strip_prefix("box.client."));
+        digest.is_some_and(|digest| id.starts_with(digest))
+    });
+    let waits = waits.ok_or("no file of the key that waits")?;
+    let (cert, key) = (waits.with_extension("pem"), waits.with_extension("key"));
+
+    both.loses("token-file")?;
+    let new = both.enrolls()?;
+    records(&both.near, &new)?;
+    let entry = format!(
+        "[[remote]]\nname = \"two\"\nendpoint = \"quic://127.0.0.1:1\"\n\
+         client-cert = \"{}\"\nclient-key = \"{}\"\n",
+        cert.display(),
+        key.display()
+    );
+    let undo = also(&both.near, &entry)?;
+    let held = Some(text(&old["client_cert"])?);
+    let (refused, code) = both.settles(&new, held, "--recorded")?;
+    assert_eq!(code, Some(1), "{refused}");
+    assert!(cert.exists() && key.exists());
+    undo()?;
+    let (settled, code) = both.settles(&new, held, "--recorded")?;
+    assert_eq!(code, Some(0), "{settled}");
+    assert!(!cert.exists() && !key.exists());
     both.ends()
 }
 
