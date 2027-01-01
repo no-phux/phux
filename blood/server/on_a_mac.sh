@@ -92,15 +92,16 @@ said $? "an upgrade to a program that is new at its place"
 
 # What a program copies goes to who looks at it.
 attach() {
-    if [ "$mac" = 1 ]; then script -q -F "$here/seen" "$phux" attach one; else script -qfc "'$phux' attach one" "$here/seen"; fi
+    # A new terminal has no size on a Mac.
+    if [ "$mac" = 1 ]; then TERM=xterm-256color script -q -F "$here/seen" /bin/sh -c "stty rows 24 cols 80; exec '$phux' attach one"; else script -qfc "'$phux' attach one" "$here/seen"; fi
 }
 mkfifo "$here/keys"
-attach <"$here/keys" >/dev/null 2>&1 &
+attach <"$here/keys" >/dev/null 2>"$here/attach" &
 exec 3>"$here/keys"
 sleep 2
 "$phux" send-keys one "printf from-pane | '$phux' clipboard copy" Enter
 if grep -q "without its terminal UI" "$here/seen"; then echo "not tried: what a program copies, as this phux can't attach"; else check "what a program copies comes to who is attached" grep -q "52;c;$(printf from-pane | base64)" "$here/seen"; fi
-tail -c 3000 "$here/seen" | cat -v | tail -30; "$phux" resource show one --json | head -40; "$phux" snapshot one 2>&1 | tail -12
+echo "it got $(wc -c <"$here/seen") bytes"; cat "$here/attach"; tail -c 2000 "$here/seen" | cat -v | tail -20; "$phux" snapshot one 2>&1 | head -12
 exec 3>&-
 kill "$behind" 2>/dev/null
 was=$server

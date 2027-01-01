@@ -128,6 +128,8 @@ jobs:
           PHUX_PROFILE: mac-proof
           SHELL: /bin/sh
         run: sh blood/server/session.sh "$RUNNER_TEMP/own/phux" "$RUNNER_TEMP/own/phux"
+      - name: A job that stops itself
+        run: sh blood/server/stops_on_a_mac.sh
       - name: What only a Mac has
         if: ${{ !cancelled() }}
         env:
@@ -159,15 +161,16 @@ jobs:
           echo "$RUNNER_TEMP/tools" >>"$GITHUB_PATH"
           bun tools/main.ts blood-client "${XDG_CACHE_HOME:-$HOME/.cache}/phux/blood" "$PWD/target/blood/bphux"
           PATH="$RUNNER_TEMP/tools:$PATH" cargo nextest list --locked -p phux --tests --message-format json >/dev/null
-      # There and back between this phux and 2.0.2. Left out: what needs a browser.
+      # There and back between this phux and 2.0.2.
       - name: The way back
         if: ${{ !cancelled() }}
         timeout-minutes: 12
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          export CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
           bun tools/main.ts server-judge --server "$RUNNER_TEMP/own/phux" \
-            'binary(=server) & test(/^way_back::|^phone::there_and_back::/) - test(/^way_back::pages::/)'
+            'binary(=server) & test(/^way_back::|^phone::there_and_back::/)'
       # Who counts as the person, with each server as a service that launchd runs.
       - name: As a service
         if: ${{ !cancelled() }}
@@ -183,6 +186,7 @@ jobs:
         run: |
           cp "$RUNNER_TEMP/phux-edge" "$RUNNER_TEMP/own/phux-edge"
           export PHUX_TEST_BLOOD_TUI="$PWD/target/blood/bphux" PHUX_TEST_EDGE="$RUNNER_TEMP/own/phux-edge"
+          export CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
           bun tools/main.ts old-phux || true
           # What takes the place of another program first, as it is the newest here.
           bun tools/main.ts switch-judge --phux "$RUNNER_TEMP/own/phux" 'test(takes_over::)' || failed=1
