@@ -54,7 +54,7 @@ priv fn Report.source_json(r: Report) -> std.json.Value {
 }
 
 priv fn Report.json(r: Report, reload: str, entries: Vec<Entry>) -> std.json.Value needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
-    let id = (std.sys.Fs.stat(r.socket) ?? { return .Null }).file_id() ?? { return .Null }
+    let id = (place.at_end(r.socket) ?? { return .Null }).file_id() ?? { return .Null }
     let name = [number_json((if i < 8 { r.server.hi } else { r.server.lo }) >> (56 - 8 * (i % 8)) & 0xff) for i in 0..16u64]
     let o = std.json.object()
     o.push("schema_version", number_json(1))

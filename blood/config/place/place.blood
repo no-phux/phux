@@ -184,8 +184,8 @@ pub fn real(path: str) -> str needs { std.sys.Fs } {
 
 pub fn log() -> str needs { std.sys.Env, std.sys.Process, std.sys.Fs } { "${state_dir()}/server.log" }
 
-/// What a path leads to. `Fs.stat` tells of a link itself.
-pub fn at_end(path: str) -> std.sys.Stat needs { std.sys.Fs } fails { std.sys.IoError } { std.sys.Fs.stat(std.sys.Fs.resolve(path)?)? }
+/// What a path leads to. `Fs.lstat` tells of a link itself.
+pub fn at_end(path: str) -> std.sys.Stat needs { std.sys.Fs } fails { std.sys.IoError } { std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path))? }
 
 /// What is at a path that should be a socket, when it is something else.
 pub fn not_a_socket(path: str) -> Option<str> needs { std.sys.Fs } {

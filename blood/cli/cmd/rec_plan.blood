@@ -12,7 +12,7 @@ pub fn plan(path: str, asked: Option<phux.RecFormat>) -> Plan needs { phux.Io } 
     Plan { path: name, format, cast }
 }
 
-priv fn is_dir(path: str) -> bool needs { std.sys.Fs } { match try std.sys.Fs.stat(path) { .Ok(s) => s.kind is .Dir, .Err(_) => false } }
+priv fn is_dir(path: str) -> bool needs { std.sys.Fs } { match try place.at_end(path) { .Ok(s) => s.kind is .Dir, .Err(_) => false } }
 
 /// What its ending says.
 pub fn by_name(path: str) -> (phux.RecFormat, str) fails { phux.Refusal } {
