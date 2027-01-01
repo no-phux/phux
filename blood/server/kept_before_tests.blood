@@ -30,6 +30,9 @@ test "a Mac has the program of before in the other releases" {
         let now = at(all, "Current")
         for installed in [now.clone(), at(all, "v3")] { assert programs(installed, installed, "") == [at(all, "v2"), at(all, "v1"), at(all, "v0")] }
         assert programs(now, now, at(all, "v0")) == [at(all, "v0"), at(all, "v2"), at(all, "v1")]
+        // By the other name that a server in Blood gives its file.
+        std.os.link(at(all, "v0"), "${dir.path()}/phux")?
+        assert programs(now, now, "${dir.path()}/phux") == [at(all, "v0"), at(all, "v2"), at(all, "v1")]
         // What is installed just failed, also if it ran before.
         assert programs(now, now, at(all, "v3")) == [at(all, "v2"), at(all, "v1"), at(all, "v0")]
         assert programs(now, at(all, "v2"), "").is_empty()
