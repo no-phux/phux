@@ -28,12 +28,12 @@ priv fn page(root: phux.Node) -> str {
         block(mut out, s.help, "")
     }
     for topic in [phux.help.TARGETS, phux.help.JSON] {
-        let (heading, body) = cut(topic, "\n")
+        let (heading, body) = phux.help.cut(topic, "\n")
         out.push(".SH ${literal(heading)}\n")
         block(mut out, body, "  ")
     }
-    tagged(mut out, "ENVIRONMENT", rows(phux.help.ENVIRONMENT))
-    tagged(mut out, "EXIT STATUS", rows(phux.help.EXIT_CODES))
+    tagged(mut out, "ENVIRONMENT", phux.help.rows(phux.help.ENVIRONMENT))
+    tagged(mut out, "EXIT STATUS", phux.help.rows(phux.help.EXIT_CODES))
     tagged(mut out, "FILES", [(f.0.clone(), f.1.clone()) for f in FILES])
     out.push(".SH SEE ALSO\nhttps://phux.sh/docs\n")
     out
@@ -49,24 +49,6 @@ priv fn block(mut out: str, text: str, indent: str) {
 priv fn tagged(mut out: str, heading: str, all: Vec<(str, str)>) {
     out.push(".SH ${heading}\n")
     for (tag, text) in all { out.push(".TP\n${literal(tag)}\n${literal(text)}\n") }
-}
-
-/// The names of a topic with what is said of each. A name stands after two spaces; what stands further in belongs to it.
-priv fn rows(topic: str) -> Vec<(str, str)> {
-    let out: Vec<(str, str)> = []
-    let (_, body) = cut(topic, "\n")
-    for line in body.lines() {
-        if line.trim().is_empty() { break }
-        let said = line.trim().clone()
-        if line.starts_with("   ") { out[out.len() - 1].1.push(" ${said}"); continue }
-        let (name, rest) = cut(said, " ")
-        out.push((name, rest.trim().clone()))
-    }
-    [(o.0.clone(), o.1.trim().clone()) for o in out]
-}
-
-priv fn cut(text: str, at: str) -> (str, str) {
-    match try text.split_once(at) { .Ok(two) => (two.before.clone(), two.after.clone()), .Err(_) => (text.clone(), "") }
 }
 
 /// Text that roff takes as it stands: no request, and a hyphen that can be copied.

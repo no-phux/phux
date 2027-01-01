@@ -60,6 +60,36 @@ pub fn with_place(answer: std.json.Value, has_target: bool) -> std.json.Value {
     phux.values.with(answer, "properties", fields)
 }
 
+/// What has a value of its own is in every answer, so a reader may count on it. An empty list may be left out.
+pub fn always(schema: std.json.Value) -> std.json.Value {
+    match schema {
+        .List { items } => phux.values.list([always(items[i]) for i in 0..items.len()]),
+        .Object { keys, values } => {
+            let out = phux.values.record([(keys[i].clone(), always(values[i])) for i in 0..keys.len()])
+            let fields = phux.values.at(schema, "properties")
+            let must = phux.values.items_of(phux.values.at(schema, "required"))
+            for key in phux.values.keys_of(fields) {
+                let given = phux.values.at(fields, key)
+                let is_told = phux.values.has(given, "default") && phux.values.at(given, "default").encode() != "[]"
+                if is_told && !must.contains(phux.values.word(key)) { must.push(phux.values.word(key)) }
+            }
+            if fields is .Object { .. } { out = phux.values.with(out, "properties", phux.values.record([(key.clone(), fixed(key, always(phux.values.at(fields, key)))) for key in phux.values.keys_of(fields)])) }
+            if must.is_empty() { out } else { phux.values.with(out, "required", phux.values.list(must)) }
+        },
+        _ => schema.clone(),
+    }
+}
+
+/// The version of a document is part of what it is. That of a screen comes from the server, which may be a newer one.
+priv fn fixed(key: str, given: std.json.Value) -> std.json.Value {
+    let value = phux.values.at(given, "default")
+    // The schema of a type has no default that is a constant, and the tools have this one.
+    if key == "schema" && value is .Null { value = phux.values.word(phux.work.SCHEMA) }
+    let is_ours = key == "schema" || key == "schema_version" && value.encode() == "1"
+    if !is_ours { return given.clone() }
+    phux.values.record([("type", phux.values.at(given, "type")), ("const", value)])
+}
+
 /// What a tool answers, or the receipt of a call in the background.
 pub fn or_receipt(answer: std.json.Value) -> std.json.Value {
     let either = phux.values.record([("type", phux.values.word("object")), ("anyOf", phux.values.list([phux.values.without(answer, "$$defs"), phux.values.of(RECEIPT)]))])
