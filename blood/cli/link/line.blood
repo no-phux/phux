@@ -55,14 +55,14 @@ pub struct Line {
 }
 
 /// Connects to a server on this computer, or through it to a linked one.
-pub fn to(socket: str, through: str, patience: u64) -> Line needs { Io } fails { Trouble } {
+pub fn to(socket: str, through: str, patience: u64, name: str = "phux") -> Line needs { Io } fails { Trouble } {
     let fd = try { std.sys.Unix.connect(socket)? } catch { e => fail .Unreached { kind: e.kind, why: in_words(e) } }
     let pid: Option<i32> = match try std.sys.Unix.peer(fd) { .Ok(p) => p.pid(), .Err(_) => .None }
-    over(std.os.into_raw(move fd), pid, through, patience)?
+    over(std.os.into_raw(move fd), pid, through, patience, name)?
 }
 
-/// Greets on a connected socket, however it was made.
-pub fn over(socket: i32, pid: Option<i32>, through: str, patience: u64) -> Line needs { Io } fails { Trouble } {
+/// Greets on a connected socket, however it was made. Others see that `name` is connected.
+pub fn over(socket: i32, pid: Option<i32>, through: str, patience: u64, name: str = "phux") -> Line needs { Io } fails { Trouble } {
     let host = wire.HostKey { hi: 0, lo: 0 }
     let nobody = server.HelloOk { major: 0, minor: 0, patch: 0, server: wire.InstanceId { hi: 0, lo: 0 }, max_chunk_bytes: 0, host, client: 0, program: "" }
     let l = Line { socket, came: std.bytes.Bytes.new(), hello: nobody, pid, patience }
@@ -74,7 +74,7 @@ pub fn over(socket: i32, pid: Option<i32>, through: str, patience: u64) -> Line 
             _ => fail .Nonsense("no way"),
         }
     }
-    l.send(client.Hello.new("phux"))?
+    l.send(client.Hello.new(name))?
     let first = l.soon()?
     match first {
         .HelloOk(hello) => { l.hello = hello.clone() },

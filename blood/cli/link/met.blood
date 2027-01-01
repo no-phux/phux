@@ -4,22 +4,22 @@ namespace phux.met
 pub const ANOTHER_PATH: str = "phux leaves it as it is: name another path with `--socket` or PHUX_SOCKET"
 
 /// Connects to the server at `socket`, and through it to `computer` if that is not empty.
-pub fn greeted(socket: str, computer: str, wait: u64) -> phux.line.Line needs { phux.Io } fails { phux.Refusal } {
+pub fn greeted(socket: str, computer: str, wait: u64, name: str = "phux") -> phux.line.Line needs { phux.Io } fails { phux.Refusal } {
     if place.is_line_one(socket) {
         fail phux.refused("no_server", "no server running at ${socket}", "a socket called `${place.LINE_ONE}` is one of phux 1.x; leave it out, or name another", 1)
     }
-    try { tried(socket, computer, wait)? } catch { why => fail judged(socket, computer, wait, why) }
+    try { tried(socket, computer, wait, name)? } catch { why => fail judged(socket, computer, wait, why) }
 }
 
 /// A server that is just being replaced ends the first connection, and takes the next one.
-pub fn tried(socket: str, computer: str, wait: u64) -> phux.line.Line needs { phux.Io } fails { phux.line.Trouble } {
+pub fn tried(socket: str, computer: str, wait: u64, name: str = "phux") -> phux.line.Line needs { phux.Io } fails { phux.line.Trouble } {
     if place.forbidden(socket) is .Some(why) { fail .Unreached { kind: .Denied, why } }
     if place.shared(socket) is .Some(why) { fail .Unreached { kind: .Denied, why } }
-    match try phux.line.to(socket, computer, wait) {
+    match try phux.line.to(socket, computer, wait, name) {
         .Ok(l) => return l,
         .Err(why) => if !(why is .Over(_)) { fail why },
     }
-    phux.line.to(socket, computer, wait)?
+    phux.line.to(socket, computer, wait, name)?
 }
 
 pub fn judged(socket: str, computer: str, wait: u64, why: phux.line.Trouble) -> phux.Refusal needs { phux.Io } {
