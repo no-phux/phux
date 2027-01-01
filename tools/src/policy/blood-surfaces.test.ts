@@ -291,7 +291,7 @@ test("a phux with the same Rust is taken in the place of compiling, and all else
     };
     const taking = at("blood-same-rust take");
     expect(all[taking]?.["if"]).toBe(
-      "inputs.channel == 'blood' && !inputs.built && hashFiles('tools/src/blood/same-rust.ts') != ''",
+      "inputs.channel != 'stable' && !inputs.built && hashFiles('tools/src/blood/same-rust.ts') != ''",
     );
     const compiling = at("build-release-binaries.sh");
     expect(all[compiling]?.["if"]).toBe("${{ !inputs.built && !env.SAME_RUST }}");
@@ -318,7 +318,7 @@ test("a published phux never runs in a job that has Apple's keys", () => {
       .map((step) => [name, step["if"]]),
   );
   const condition =
-    "inputs.channel == 'blood' && env.TARGET != 'aarch64-unknown-linux-gnu' && " +
+    "inputs.channel != 'stable' && env.TARGET != 'aarch64-unknown-linux-gnu' && " +
     "(!inputs.sign || runner.os != 'macOS' || env.KEYLESS) && hashFiles('tools/src/blood/upgrades.ts') != ''";
   expect(upgrades).toEqual(["build", "mac", "mac-upgrade"].map((name) => [name, condition]));
   // Neither the file, a step nor another job says that it has no keys.
@@ -328,7 +328,7 @@ test("a published phux never runs in a job that has Apple's keys", () => {
   expect(JSON.stringify(upgrade)).not.toContain("secrets");
   // What people get waits for it, by the whole call.
   expect(needsOf(upgrade)).toEqual(["mac"]);
-  expect(upgrade["if"]).toBe("inputs.channel == 'blood' && inputs.sign && !inputs.built");
+  expect(upgrade["if"]).toBe("inputs.channel != 'stable' && inputs.sign && !inputs.built");
   expect(upgrade["continue-on-error"]).toBeUndefined();
 });
 
@@ -342,6 +342,20 @@ test("only main signs and publishes", () => {
       expect(value).toBe(`\${{ github.ref == 'refs/heads/main' && secrets.${name} || '' }}`);
     }
     expect(table(job(blood, id)["with"])["sign"]).toBe("${{ github.ref == 'refs/heads/main' }}");
+  }
+  // Everything in next.yml waits for its clock, which a branch does not get past.
+  const next = workflow("next.yml");
+  expect(str(job(next, "clock")["if"])).toBe("github.ref == 'refs/heads/main'");
+  for (const id of ["blood", "plan"]) {
+    expect(needsOf(job(next, id))).toEqual(["clock"]);
+    expect(job(next, id)["if"]).toContain("needs.clock.outputs.go == 'true'");
+  }
+  for (const id of ["cli", "publish", "desk", "desk-proof", "publish-desk"]) {
+    expect(needsOf(job(next, id))).toContain("plan");
+  }
+  // The switch may go off while the app is built.
+  for (const file of [blood, next]) {
+    expect(job(file, "publish-desk")["if"]).toContain("vars.BLOOD_DESKTOP == 'on'");
   }
   // Nothing for Linux is signed by Apple, and what tries the app has no secrets.
   expect(job(blood, "cli")["secrets"]).toBeUndefined();

@@ -186,15 +186,16 @@ export const commands: Record<string, Command> = {
   },
   "blood-same-rust": {
     summary: "Make phux of one that an earlier commit compiled from the same Rust (CI).",
-    usage: "take TARGET PHUX CLIENT PAGE | keep TARGET | tests CPU FILE [TARGETS E2E]",
-    help: "take looks for a green package run whose commit is on origin/main, and puts CLIENT, PAGE (`phux.page` of `web-app build`) and this commit's name into its phux. Output `run` names it, and is empty when phux is to be compiled. keep says in output `name` what the artifact of a compiled one has to be called. tests takes the archive of all compiled tests to FILE in the same way, if TARGETS (as PHUX_UNIT_TARGETS) and with E2E `true` the end-to-end tests are in it.",
-    run([action, target, phux, client = "", last]) {
+    usage: "take TARGET PHUX CLIENT PAGE CHANNEL | keep TARGET | tests CPU FILE [TARGETS E2E]",
+    help: "take looks for a green package run whose commit is on origin/main, and puts CLIENT, PAGE (`phux.page` of `web-app build`) and the name of this commit on CHANNEL into its phux. Output `run` names it, and is empty when phux is to be compiled. keep says in output `name` what the artifact of a compiled one has to be called. tests takes the archive of all compiled tests to FILE in the same way, if TARGETS (as PHUX_UNIT_TARGETS) and with E2E `true` the end-to-end tests are in it.",
+    run([action, target, phux, client = "", last, channel]) {
       const cpu = required(target, "TARGET");
       if (action === "keep") return keepPhux(cpu);
       if (action === "tests")
         return takeTests(cpu, required(phux, "FILE"), client, last === "true");
       if (action === "take")
         return takePhux(
+          required(channel, "CHANNEL"),
           cpu,
           required(phux, "PHUX"),
           required(client, "CLIENT"),
