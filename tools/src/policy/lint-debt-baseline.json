@@ -85,8 +85,8 @@
   },
   "phux-edge": {
     "allow": 10,
-    "unwrap": 831,
-    "expect": 123,
+    "unwrap": 835,
+    "expect": 129,
     "sleep": 10
   },
   "phux-frozen": {
@@ -229,8 +229,8 @@
   },
   "phux": {
     "allow": 45,
-    "unwrap": 668,
-    "expect": 574,
+    "unwrap": 664,
+    "expect": 568,
     "sleep": 56
   }
 }
