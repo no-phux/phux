@@ -1,0 +1,33 @@
+namespace phux.shims
+
+priv const MARKS: [str; 9] = ["shim", "marker", "schema", "name", "real", "phux", "settings", "subcommands", "flags"]
+
+/// The script in a file of the Rust program, with its placeholders as they are here.
+priv fn rust(name: str) -> str needs { std.sys.Fs } {
+    let all = phux.tool.repo_text("crates/phux/src/commands/agent/shim/${name}.rs")
+    let from = (all.find("r#\"#!/bin/sh") ?? { return "" }) + 3
+    let to = all.find_from("\"#", from) ?? all.len()
+    let script = all[from..to].clone()
+    for one in MARKS { script = script.replace("{${one}}", "@${one}@") }
+    script.replace("{{", "{").replace("}}", "}")
+}
+
+test "the scripts are those of the Rust program" {
+    provide { std.sys.Host } { assert CLAUDE == rust("wrapper") && LAUNCH == rust("agents") }
+}
+
+test "a path with a mark in it is put in once" {
+    assert filled("x @a@ @b@ @ @c@", [("a", "@b@"), ("b", "B")]) == "x @b@ B @ @c@"
+    let p = Paths { real: "/it's/@shim@", own: "/phux", shim: "/s", settings: "/j" }
+    for a in phux.skill.ALL {
+        let text = script(a, p)
+        assert schema_of(text) == schema_for(a) && text.contains("'/it'\\''s/@shim@'")
+        for name in MARKS { assert name == "shim" || !text.contains("@${name}@") }
+    }
+}
+
+test "only the block of the shims leaves a startup file" {
+    let block = "${BEGINS}\nexport PATH\n${ENDS}\n"
+    assert without_block("a\n${block}b\n")? == "a\nb\n" && without_block("a\n")? == "a\n"
+    assert (try without_block("a\n${BEGINS}\nb")) is .Err(_)
+}

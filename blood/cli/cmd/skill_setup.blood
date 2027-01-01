@@ -6,7 +6,7 @@ namespace phux.skill
 @derive(cli.Value, Copy, Eq, Show)
 pub enum Agent { Claude, Codex, Opencode, Pi }
 
-priv const ALL: [Agent; 4] = [.Claude, .Codex, .Opencode, .Pi]
+pub const ALL: [Agent; 4] = [.Claude, .Codex, .Opencode, .Pi]
 
 pub fn Agent.name(a: Agent) -> str { match a { .Claude => "claude", .Codex => "codex", .Opencode => "opencode", .Pi => "pi" } }
 

@@ -17,8 +17,7 @@ priv fn Places.hooks_of(p: Places, a: Agent) -> str {
 
 /// Something else that has phux hooks in Claude Code already.
 priv fn owner(p: Places) -> Option<str> needs { phux.Io } {
-    let data = std.sys.Env.var_non_empty("XDG_DATA_HOME") ?? "${p.home}/.local/share"
-    if std.sys.Fs.exists("${data}/phux/shims/claude") ?? false { return .Some("the claude-in-phux shim (`phux agent install-claude`) registers phux hooks") }
+    if std.sys.Fs.exists("${phux.shims.folder(p.home)}/claude") ?? false { return .Some("the claude-in-phux shim (`phux agent install-claude`) registers phux hooks") }
     for base in [p.home.clone(), p.base.clone()] {
         let settings = phux.values.of(phux.files.read("${base}/.claude/settings.json") ?? "")
         if phux.values.at(phux.values.at(settings, "enabledPlugins"), "phux@phux") is .Bool { value } && value { return .Some("the phux Claude Code plugin (`phux@phux`) registers phux hooks") }

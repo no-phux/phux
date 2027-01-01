@@ -1,13 +1,9 @@
 /// The checks of what coding agents know of phux.
 namespace phux.doctor
 
-/// What `phux agent install-claude` writes today. A newer phux does not write it anew by itself.
-pub const SHIM_SCHEMA: u32 = 11
-priv const SCHEMA_MARK: str = "# phux-shim-schema: "
-
 priv fn home() -> Option<str> needs { std.sys.Env } { std.sys.Env.var_non_empty("HOME") }
 
-priv fn shim_path(home: str) -> str needs { std.sys.Env } { "${std.sys.Env.var_non_empty("XDG_DATA_HOME") ?? "${home}/.local/share"}/phux/shims/claude" }
+priv fn shim_path(home: str) -> str needs { std.sys.Env } { "${phux.shims.folder(home)}/claude" }
 
 priv fn shim() -> Check needs { std.sys.Env, std.sys.Fs } {
     let .Some(home) = home() else {
@@ -15,15 +11,7 @@ priv fn shim() -> Check needs { std.sys.Env, std.sys.Fs } {
     }
     let path = shim_path(home)
     let text: Option<str> = try std.sys.Fs.read_text(path)
-    shim_check(if text is .Some(t) { .Some(schema_of(t)) } else { .None }, SHIM_SCHEMA, path)
-}
-
-/// The first ones had no mark.
-priv fn schema_of(text: str) -> u32 {
-    for line in text.split("\n") {
-        if line.starts_with(SCHEMA_MARK) { return (std.text.parse_u64(line[SCHEMA_MARK.len()..].trim()) ?? 1).to_u32() }
-    }
-    1
+    shim_check(if text is .Some(t) { .Some(phux.shims.schema_of(t)) } else { .None }, phux.shims.CLAUDE_SCHEMA, path)
 }
 
 /// A warning at most: scripts go by the exit code, and most have nothing to do with Claude.

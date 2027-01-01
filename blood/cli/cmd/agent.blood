@@ -13,6 +13,10 @@ pub enum Agent {
     @phux.Family(with: true) Page(phux.agent.page.Page),
     @phux.Family(with: true) Surface(phux.agent.surface.Surface),
     @phux.Family(with: true) Tree(phux.agent.tree.Trees),
+    @phux.Family(with: true) Shims(phux.shims.Shims),
+    @phux.Family(with: true) App(phux.agent.app.App),
+    NativeCommand(phux.agent.app.NativeCommand),
+    @phux.Family(with: true) Hooks(phux.hook.Hooks),
     @phux.Family(with: true) Gone(phux.gone.Agents),
 }
 
@@ -22,6 +26,10 @@ pub fn run(c: Agent, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Ref
         .Page(one) => phux.agent.page.run(one, mut out)?,
         .Surface(one) => phux.agent.surface.run(one, mut out)?,
         .Tree(one) => phux.agent.tree.run(one, mut out)?,
+        .Shims(one) => phux.shims.run(one, mut out)?,
+        .App(one) => phux.agent.app.run(one, mut out)?,
+        .NativeCommand(one) => fail phux.agent.app.native(one),
+        .Hooks(one) => phux.hook.run(one, mut out),
         .Gone(one) => phux.gone.agents(one)?,
     }
 }

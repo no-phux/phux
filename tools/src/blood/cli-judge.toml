@@ -6,16 +6,7 @@
 # is that option of any command.
 rust = [
   "--remote",
-  "agent app",
-  "agent hook-payload",
-  "agent hook-recap",
-  "agent hook-transcript",
-  "agent install-claude",
-  "agent install-shim",
-  "agent native-command",
   "agent stats",
-  "agent uninstall-claude",
-  "agent uninstall-shim",
   "agent usage",
   "agent-pipe",
   "agent-stats-worker",
