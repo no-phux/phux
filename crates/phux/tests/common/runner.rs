@@ -119,13 +119,13 @@ pub fn judged(phux: &Path) -> Option<PathBuf> {
 }
 
 /// The `phux-edge` under test: the one that is judged, else the one that cargo
-/// built beside this `phux` (`cargo build -p phux-pairing`).
-pub fn edge_bin(phux: &Path) -> PathBuf {
+/// built beside `phux` (`cargo build -p phux-pairing`).
+pub fn edge_bin() -> PathBuf {
     let beside = |of: PathBuf| of.with_file_name("phux-edge");
     let named = |key: &str| std::env::var_os(key).map(PathBuf::from);
     named("PHUX_TEST_EDGE")
         .or_else(|| named("PHUX_TEST_SERVER").map(beside))
-        .unwrap_or_else(|| beside(phux.to_path_buf()))
+        .unwrap_or_else(|| beside(cargos()))
 }
 
 /// A folder with what is judged. Each test has its own, which says who asked.

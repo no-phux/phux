@@ -12,7 +12,7 @@ pub enum All {
     @Family(with: true) Scripting(Scripting),
 }
 
-pub fn All.run(c: All, mut out: Out) -> u8 needs { Shows, plugin.Carried, lua.Library, phux.creator.Starts, phux.forward.Resets } fails { Refusal } {
+pub fn All.run(c: All, mut out: Out) -> u8 needs { Shows, plugin.Carried, lua.Library, phux.creator.Starts, phux.old.Stdin, phux.forward.Resets } fails { Refusal } {
     match c {
         .Sessions(one) => one.run(mut out)?,
         .Panes(one) => one.run(mut out)?,

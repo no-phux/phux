@@ -85,10 +85,16 @@ pub fn Shells.review(mut s: Shells, m: creator.Review) needs { Shelled } {
     let saved = saved_from(m.saved)
     match s.settings.next(launch, saved.program, saved.token) {
         .Same => s.says_it_runs(m, launch, m.options),
-        .This(other) => s.says_it_runs(m, other, said_by(other)),
+        .This(other) => s.says_it_runs(m, other, said_by(other), if is_long_ago(other, m.saved) { .Some(false) } else { .None }),
         // Only its integration may know how, and that is on the disk.
         .Asks => s.talks.asks(m, Talked { launch, saved, hears: s.settings.again.hears }, s.clock.ns),
     }
+}
+
+/// Whether the program that `next` tries again is one that 1.x had on record, and its shell ran here since: it may be long
+/// over.
+priv fn is_long_ago(next: terminal.Launch, left: Option<wire.Opaque>) -> bool {
+    left is .Some(_) && saved_from(left).program is .None && terminal.tried(next) is .Some(_)
 }
 
 /// What was found out of an agent that waited for it.

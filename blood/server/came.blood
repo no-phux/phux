@@ -71,9 +71,15 @@ pub fn brings(path: str, files: Files) -> Option<store.Seed> needs { Io } {
     match try files.reads_old(OldPlace { store: "${place.state_dir()}/org/v1.sqlite3", temp: std.sys.temp_dir(), standing: standing() }, OLD_READ_NS) {
         .Ok(.None) => .None,
         // The words first: once there is a store, nobody else would say what may still run in the old server.
-        .Ok(.Some(old)) => { Came { along: old.along, panes: old.panes.clone() }.write(path); .Some(old.seed.clone()) },
+        .Ok(.Some(old)) => { says_what_came(old.along); Came { along: old.along, panes: old.panes.clone() }.write(path); .Some(old.seed.clone()) },
         .Err(why) => { nothing_came(path, why.why); .None },
     }
+}
+
+/// Also what did not.
+priv fn says_what_came(a: Along) needs { std.sys.Stdio } {
+    let left = if a.left() is .Some(what) { "$what, " } else { "" }
+    std.sys.Stdio.eprintln("phux: info: server: ${a.sessions} sessions, ${a.tabs} tabs and ${a.panes} panes came along from the 1.x server. These stay there: $left$STAYS_THERE")
 }
 
 /// Writes down why, and says it.

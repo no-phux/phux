@@ -14,12 +14,16 @@ pub enum Scripting {
     Man(phux.man.Man),
     @Family(with: true) Skill(phux.skill.Skill),
     LendPipe(phux.lend.Pipe),
+    StdioBridge(phux.bridge.Stdio),
+    HostPipe(phux.bridge.HostPipe),
+    TargetPipe(phux.bridge.TargetPipe),
+    Bootstrap(phux.bridge.Bootstrap),
     AgentsWorker(phux.stats.AgentsWorker),
     HostWorker(phux.stats.host.Worker),
     @Family(with: true) Gone(phux.gone.Alone),
 }
 
-pub fn Scripting.run(c: Scripting, mut out: Out) -> u8 needs { Io, phux.creator.Starts } fails { Refusal } {
+pub fn Scripting.run(c: Scripting, mut out: Out) -> u8 needs { Io, phux.old.Stdin, phux.creator.Starts } fails { Refusal } {
     match c {
         .Mcp(one) => phux.mcp.run(one, mut out),
         .Tools(one) => phux.tools.run(one, mut out)?,
@@ -32,6 +36,10 @@ pub fn Scripting.run(c: Scripting, mut out: Out) -> u8 needs { Io, phux.creator.
         .Man(one) => phux.man.run(one, mut out),
         .Skill(one) => phux.skill.run(one, mut out)?,
         .LendPipe(one) => phux.lend.run(one, mut out)?,
+        .StdioBridge(_) => phux.bridge.stdio(out)?,
+        .HostPipe(one) => phux.bridge.host_pipe(one)?,
+        .TargetPipe(one) => phux.bridge.target_pipe(one, mut out)?,
+        .Bootstrap(one) => phux.bridge.bootstrap(one, mut out)?,
         .AgentsWorker(one) => phux.stats.run(one.publish, mut out)?,
         .HostWorker(one) => phux.stats.host.run(one, mut out)?,
         .Gone(one) => phux.gone.alone(one)?,

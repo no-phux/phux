@@ -2,7 +2,7 @@
 namespace phux
 
 /// What people read, and the number that it is built with.
-pub const VERSION: str = "2.0.1" // x-release-please-version
+pub const VERSION: str = "2.0.2" // x-release-please-version
 
 /// What a command may use.
 pub bundle Io = {
@@ -44,9 +44,12 @@ pub fn main() -> u8 {
         if words.len() > 0 && words[0] == phux.tui.CLIENT {
             return provide { std.os.ExitCleanup, bphux.net.ResizeSym, bphux.net.ParentSym } { bphux.attach_command(words[1..]) }
         }
+        if words.len() > 0 && words[0] == phux.again.THEN_SHELL { return phux.again.then_shell(words) }
         let (code, args) = match of_server(words) { .Some(args) => (0u8, Option.Some(args)), .None => provide { phux.old.Stdin, phux.words.Turns, lua.Library, terminal.Sys, tile.Session, std.tasks.PoolTasks, phux.forward.Resets } { answered() } }
         let .Some(given) = args else { return code }
-        provide { store.Sqlite, store.Disk, std.tasks.PoolTasks, terminal.Sys, phuxd.Session, phuxd.Limits, machine.Libproc, machine.OneList, share.Renames, phuxd.Bsd } { phuxd.command(given, phux.update.own_label()) }
+        provide { store.Sqlite, store.Disk, std.tasks.PoolTasks, terminal.Sys, phuxd.Session, phuxd.Limits, machine.Libproc, machine.OneList, share.Renames, phuxd.Bsd } {
+            if given[0] == phux.preview.LOOKS { phux.preview.looks(given) } else { phuxd.command(given, phux.update.own_label()) }
+        }
     }
 }
 
@@ -56,6 +59,7 @@ priv fn of_server(words: Vec<str>) -> Option<Vec<str>> needs { std.sys.Env } {
     if words.contains("--version") {
         for asks in ["PHUX_PROBE_BUILD_KIND", "PHUX_PROBE_UPGRADE_BLOB"] { if std.sys.Env.var(asks).is_some() { return .Some(["--version"]) } }
     }
+    if words.len() > 0 && words[0] == phuxd.ASKS_OLD { return .Some(words.clone()) }
     if words.is_empty() || words[0] != phux.server.RESTORES { return .None }
     let out: Vec<str> = ["restore"]
     out.append_move(words.slice(1, words.len()))
