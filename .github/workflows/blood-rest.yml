@@ -121,5 +121,4 @@ jobs:
         if: ${{ !cancelled() }}
         env:
           PHUX_PROFILE: mac-windows
-          PHUX_MAC_IS_THROWAWAY: "1"
-        run: sh blood/window/on_a_mac.sh "$RUNNER_TEMP/own/phux"
+        run: sh blood/window/on_a_mac.sh --throwaway "$RUNNER_TEMP/own/phux"

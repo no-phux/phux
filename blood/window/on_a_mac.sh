@@ -1,10 +1,12 @@
 #!/bin/sh
-# What only a Mac can show of its windows: sh blood/window/on_a_mac.sh PHUX. It wants a
+# What only a Mac can show of its windows: sh blood/window/on_a_mac.sh [--throwaway] PHUX. It wants a
 # PHUX_PROFILE of its own, and opens TextEdit on the screen. macOS gives Screen Recording and Accessibility to the program that is
 # responsible for a process, and that has to be phux Server.app, as it is today, or everybody is asked again.
 set -u
 umask 022
 : "${PHUX_PROFILE:?}"
+throwaway=
+if [ "$1" = --throwaway ]; then throwaway=1; shift; fi
 root=$(cd "$(dirname "$0")/../.." && pwd)
 here=$(mktemp -d /tmp/pw.XXXX)
 echo "in $here"
@@ -58,7 +60,7 @@ counted() { sudo -n launchctl procinfo "$1" 2>/dev/null | grep -i responsible; }
 at=$("$phux" spawn --app TextEdit 2>"$here/refused")
 if ! "$phux" server permissions >"$here/allowed" 2>&1; then cat "$here/allowed"; fi
 cat "$here/allowed"
-if [ "${PHUX_MAC_IS_THROWAWAY:-}" = 1 ]; then
+if [ "$throwaway" = 1 ]; then
     check "without a permission the tile says which" has "Screen & System Audio Recording" cat "$here/refused" "$here/log"
     # Only on a machine that is thrown away. Nobody is there to switch it on, and it is given to phux Server.app alone: what is
     # counted as another program stays without.
