@@ -106,6 +106,7 @@ jobs:
     needs: mac
     if: ${{ !cancelled() && github.ref_name == 'main' && inputs.only == '' }}
     permissions:
+      actions: read
       issues: write
     uses: ./.github/workflows/blood-report.yml
     with:
