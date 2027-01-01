@@ -94,6 +94,30 @@ extension HandSurface {
         keyboard.qualify("")
     }
 
+    /// That step again and again, with the app left and entered in between. Only a run that looks for a rare failure asks
+    /// for it. After a failure it also tries whether leaving and entering the app helps.
+    func reopens(_ probe: QualificationProbe) async throws {
+        for round in 0..<probe.reopens {
+            do { try await reopenKeepsTyping(probe) } catch {
+                probe.note("reopen \(round + 1) of \(probe.reopens) failed: \(standing)")
+                try? await leaveAndEnter()
+                try? await Task.sleep(for: .seconds(5))
+                let read = (try? await wordAboveCaret()) ?? "nothing"
+                probe.note("after leaving and entering, read \(screenLine(read)): \(standing)")
+                throw error
+            }
+            try await leaveAndEnter()
+        }
+        if probe.reopens > 0 { probe.note("reopened \(probe.reopens) times: \(standing)") }
+    }
+
+    private func leaveAndEnter() async throws {
+        NotificationCenter.default.post(name: UIApplication.willResignActiveNotification, object: nil)
+        try await Task.sleep(for: .milliseconds(300))
+        NotificationCenter.default.post(name: UIApplication.didBecomeActiveNotification, object: nil)
+        try await wait("the keyboard after leaving and entering") { self.keyboard.isUp && self.keyboard.input.context != nil }
+    }
+
     /// Whether the app's own warning for keys typed as the link dropped is on screen.
     var lostKeysNoticeShown: Bool {
         reader.elements.contains { $0.accessibilityLabel?.contains("Keys typed as the link dropped") == true }

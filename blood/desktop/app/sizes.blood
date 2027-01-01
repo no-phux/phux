@@ -125,6 +125,13 @@ pub fn App.size_facts(mut a: App, w: u64) -> str {
     a.lines[n].core.size_facts(on.pane)
 }
 
+/// How each connection stands, in a line for a check that failed: counts and states only.
+pub fn App.stand_facts(a: App) -> str {
+    let all = "waiting ${a.early.len()}"
+    for l in a.lines { all = "${all}, line ${l.id.n}: up ${l.is_up()} notes ${l.notes.len()} ${l.server.facts(l.core)}" }
+    all
+}
+
 /// The same by hand, for the pane with the keyboard. It stays so until the pane is left.
 pub fn App.size_by_hand(mut a: App, w: u64, wanted: bool) {
     let on = a.windows[w].facts.focus.clone() ?? { return }

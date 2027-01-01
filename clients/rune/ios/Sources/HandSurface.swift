@@ -36,7 +36,7 @@ final class HandSurface: UIView {
     /// The bottom inset the pane lays out with: the keyboard's room while it is up.
     var keyboardRoom: CGFloat { layout?.insets.bottom ?? 0 }
     private lazy var clock = HandClock(self)
-    private var active = UIApplication.shared.applicationState == .active
+    private(set) var active = UIApplication.shared.applicationState == .active
     private var turning = false
     private var asks: UInt32 = 0
     private var finger: UITouch?
@@ -206,7 +206,12 @@ final class HandSurface: UIView {
     }
 
     func turn() {
-        guard active, !turning, handle != 0, renderer != nil else { return }
+        guard active, !turning, handle != 0, renderer != nil else {
+            #if targetEnvironment(simulator)
+            HandSurface.turns.refused += 1
+            #endif
+            return
+        }
         turning = true
         var marks = LandingClock()
         #if targetEnvironment(simulator)
@@ -234,6 +239,9 @@ final class HandSurface: UIView {
     }
 
     func ticked(_ link: CADisplayLink) {
+        #if targetEnvironment(simulator)
+        HandSurface.turns.ticked = CACurrentMediaTime()
+        #endif
         if let step = coast?.next(at: link.targetTimestamp) {
             scroll(by: step, UI_WHEEL_PHASE_CHANGED << UI_WHEEL_MOMENTUM_SHIFT)
         } else if coast != nil {
