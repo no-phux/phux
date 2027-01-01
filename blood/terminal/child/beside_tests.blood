@@ -4,7 +4,7 @@ namespace terminal
 priv fn run_beside(argv: Vec<str>, folder: str) -> (Result<Outcome, NotStarted>, str, bool) needs { Tty, std.sys.Clock } fails { std.os.Errno, NotStarted } {
     let env = std.sys.EnvMap.empty().set("PATH", "/usr/bin:/bin") ?? std.sys.EnvMap.empty()
     let (source, writes) = pipe()?
-    let started = try Program.start(Errand { argv: argv.clone(), env, folder: folder.clone(), is_bound: true }, .Some(writes.borrow()))
+    let started = try Program.start(Errand { argv: argv.clone(), env, folder: folder.clone(), is_bound: true, is_private: true }, .Some(writes.borrow()))
     std.os.close_quiet(move writes)
     let p = match move started { .Ok(p) => p, .Err(no) => { std.os.close_quiet(move source); fail no } }
     std.sys.Clock.sleep(std.time.millis(50))

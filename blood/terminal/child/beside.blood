@@ -8,8 +8,10 @@ pub struct Errand {
     pub env: std.sys.EnvMap,
     /// Empty for the one that the server is in.
     pub folder: str = "",
-    /// It ends with the thread that starts it, where the system can do that, and its files are private.
+    /// It ends with the thread that starts it, where the system can do that.
     pub is_bound: bool = false,
+    /// Nobody else can read the files that it makes.
+    pub is_private: bool = false,
 }
 
 pub linear struct Program {
@@ -26,7 +28,7 @@ pub fn Program.start(e: Errand, out: Option<std.os.BorrowedFd> = .None, err: Opt
     let folder: Vec<str> = if e.folder.is_empty() { [] } else { [e.folder.clone()] }
     let (pid, go, said): (i32, i32, i32) = (-1, -1, -1)
     let (to, wrong) = (raw_or_none(out), raw_or_none(err))
-    let started = try Sys.beside(listed(e.argv)?.view_of(), env_listed(e.env).view_of(), listed(folder)?.view_of(), to, wrong, if e.is_bound { 1 } else { 0 }, mut pid, mut go, mut said)
+    let started = try Sys.beside(listed(e.argv)?.view_of(), env_listed(e.env).view_of(), listed(folder)?.view_of(), to, wrong, if e.is_bound { 1 } else { 0 }, if e.is_private { 1 } else { 0 }, mut pid, mut go, mut said)
     if started is .Err(no) { fail NotStarted { stage: "spawn", errno: no.code } }
     Program { pid, ends: watched(pid), said: .Some(std.os.from_raw(said)), go: .Some(std.os.from_raw(go)) }
 }
@@ -60,4 +62,15 @@ pub fn pipe() -> (std.os.Fd, std.os.Fd) needs { Tty } fails { std.os.Errno } {
     let (source, to): (i32, i32) = (-1, -1)
     let _ = Sys.pipe(mut source, mut to)?
     (std.os.from_raw(source), std.os.from_raw(to))
+}
+
+/// Goes on with one that this process started before it became another program.
+pub fn Program.of(pid: i32) -> Option<Program> needs { Tty } {
+    if pid <= 1 || !exists(pid) { return .None }
+    .Some(Program { pid, ends: watched(pid), said: .None, go: .None })
+}
+
+/// Whether something of its group is still there. When it has ended itself and nothing is, its number can be anybody's.
+pub fn Program.has_group(p: Program) -> bool needs { Tty } {
+    match try signal_group(p.pid, 0) { .Ok(_) => true, .Err(e) => e.code == std.os.EPERM }
 }
