@@ -1,5 +1,5 @@
-/// The way back from a `phuxd` to the one that ran before in the same process. Only that one knows all that it left: an
-/// older phux in Rust would refuse the file. So each takes itself along, and nobody has to have kept a copy of it.
+/// The way back from a `phuxd` to the one that ran before in the same process. Only that one surely knows all that it
+/// left. So each takes itself along, and nobody has to have kept a copy of it.
 namespace phuxd
 
 /// What a person hears before such an upgrade.
