@@ -2,6 +2,7 @@
 # not there yet. It has no signature, and no secrets come in here: build-cli.yml signs it and puts it into phux.
 #
 # The whole file counts in the edge's name (tools/src/blood/edge-build.ts), so a changed system or step compiles anew.
+# So does each release, as Cargo.toml has the version: phux takes only an edge of its own.
 name: build-edge
 
 on:
