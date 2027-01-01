@@ -24,17 +24,21 @@ mod reader;
 mod sink;
 mod writer;
 
+#[cfg(any(test, feature = "testing"))]
+pub use crate::test_support::{capture_for_test, capture_for_test_with_reads};
 pub use phux_config::AuditReads;
 pub use reader::{Unreadable, tail, verify_dir};
 #[cfg(test)]
 pub(crate) use reader::{log_files, read_records};
+#[cfg(any(test, feature = "testing"))]
+pub(crate) use sink::capture;
+#[cfg(any(test, feature = "testing"))]
+pub use sink::release_test_capture;
 pub use sink::write_out;
 pub use sink::{
     Recording, default_dir, dir_of, emit, enabled, init, record, refused, run_summary_flush_task,
     shutdown,
 };
-#[cfg(any(test, feature = "testing"))]
-pub use sink::{capture_for_test, capture_for_test_with_reads, release_test_capture};
 pub use sink::{record_with_client, registry_loaded, write_failures};
 pub(crate) use writer::AuditLog;
 pub use writer::Entry;

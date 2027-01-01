@@ -38,6 +38,9 @@ pub(crate) use crate::secure_file::CommitOutcome;
 #[cfg(test)]
 mod tests;
 
+#[cfg(any(test, feature = "testing"))]
+pub use crate::test_support::write_test_credential;
+
 /// The bearer secret an on-demand listener admits (ADR-0120): in memory only, as a SHA-256 verifier compared in constant
 /// time, and revoked by closing the listener.
 pub struct ListenerToken {
@@ -162,13 +165,11 @@ pub enum AuthError {
 }
 
 /// Write a store at `path` where `secret` is the owner's (tests only).
-///
-/// # Panics
-///
-/// When it can't be written.
 #[cfg(any(test, feature = "testing"))]
-#[allow(clippy::unwrap_used, reason = "tests only")]
-pub fn write_test_credential(path: &Path, secret: &[u8; TOKEN_LEN]) {
+pub(crate) fn write_owner_credential(
+    path: &Path,
+    secret: &[u8; TOKEN_LEN],
+) -> Result<(), AuthError> {
     let file = CredentialFile {
         version: STORE_VERSION,
         credentials: vec![CredentialRecord {
@@ -184,5 +185,6 @@ pub fn write_test_credential(path: &Path, secret: &[u8; TOKEN_LEN]) {
             first_use_by: None,
         }],
     };
-    crate::secure_file::with_lock(path, |held| commit(path, &file, held)).unwrap();
+    crate::secure_file::with_lock(path, |held| commit(path, &file, held))?;
+    Ok(())
 }
