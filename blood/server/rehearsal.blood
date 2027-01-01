@@ -85,15 +85,30 @@ priv const ASKS_WITH: str = ".back"
 pub fn clears_asked(named: str) needs { std.sys.Fs } { std.sys.Fs.remove("$named$ASKS_WITH") ?? {} }
 
 /// Asks a program whether it can go on with what was left in `fd`.
-pub fn asks_with(named: str, fd: i32, next: Next) needs { Io } fails { Refused } {
+pub fn asks_with(named: str, fd: i32, next: Next, within: u64 = TRIES_NS) needs { std.sys.Fs, std.os.Libc, std.sys.Process, std.sys.Clock, machine.Helpers } fails { Refused } {
     let path = "$named$ASKS_WITH"
     let _ = std.sys.Fs.remove(path) ?? {}
     let file = made_for_us(path) catch { why => fail refused("what it is asked can't be written: ${why.message()}") }
     let wrote = try std.sys.Fs.write_at(file, 0, left_in(fd) ?? [])
     std.os.close_quiet(move file)
-    let can: Result<(), Refused> = if wrote is .Ok(_) { try tried(Next { left: path.clone(), ..next.clone() }) } else { .Err(refused("what it is asked can't be written")) }
+    let can: Result<(), Refused> = if wrote is .Ok(_) { try tried(Next { left: path.clone(), ..next.clone() }, within) } else { .Err(refused("what it is asked can't be written")) }
     let _ = std.sys.Fs.remove(path) ?? {}
     can?
+}
+
+/// All of them together have the time that one has: meanwhile nobody reads the terminals, and nobody can type.
+pub fn first_that_can(programs: Vec<str>, next: Next, fd: i32, told: std.sync.Channel<News>, within: u64 = TRIES_NS) -> Option<Back> needs { std.sys.Fs, std.os.Libc, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Env, machine.Helpers } {
+    let until = std.sys.Clock.now() + within
+    for program in programs {
+        let rest = until.saturating_sub(std.sys.Clock.now())
+        if rest == 0 { say_line("warning", "server: $program is not asked for a way back: the time for that is over"); continue }
+        let _ = told.send(.Waits(rest))
+        match try asks_with(next.socket, fd, Next { program: program.clone(), ..next.clone() }, rest) {
+            .Ok(_) => return .Some(Back { program: program.clone(), name: program.clone() }),
+            .Err(no) => say_line("warning", "server: no way back to ${program}: ${no.why}"),
+        }
+    }
+    .None
 }
 
 // ---- One that hangs ----
