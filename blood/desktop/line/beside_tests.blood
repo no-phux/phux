@@ -146,21 +146,50 @@ test "a second way that is still dialled when the old one is given up goes on, a
     } }
 }
 
-test "keys that the old connection may have lost are asked about once, and are not sent again" {
+test "with keys on their way the old one has its full time, so they are asked about no more often than before" {
+    provide { std.os.Libc } { provide { std.sys.Host } {
+        for answered in [true, false] {
+            let (l, old) = there()?
+            l.server.typing.greeted = true
+            l.server.typing.sent = 3
+            l.server.typing.sure = 1
+            l.server.typing.probe = .Some(3)
+            assert asks(mut l, BESIDE_NS)
+            let new = hands(mut l, "\n")
+            let _ = l.turn()
+            assert !l.turn() && l.server.is_open() && l.server.beside is .Some(_) && (kinds(new) ?? [1]).is_empty()
+            if answered {
+                // Slow, but it had them all.
+                answers(old, 3)
+                let _ = l.turn()
+                assert !l.server.typing.broke_off() && l.server.typing.sure == 3 && kinds(new) is .None && l.is_up()
+            } else {
+                quiet_for(mut l, PROOF_NS)
+                let _ = l.turn()
+                let _ = l.turn()
+                assert l.server.is_open() && l.server.typing.broken && l.server.typing.before == 3 && l.server.typing.sent == 0
+                let came = kinds(new) ?? []
+                assert !came.is_empty() && !came.any({ k => k == bphux.server.INPUT })
+            }
+            l.server.close()
+            std.os.close_quiet(move old)
+            std.os.close_quiet(move new)
+        }
+    } }
+}
+
+test "a second way that breaks while it has to wait is not taken" {
     provide { std.os.Libc } { provide { std.sys.Host } {
         let (l, old) = there()?
-        l.server.typing.greeted = true
-        l.server.typing.sent = 3
-        l.server.typing.sure = 1
+        l.server.typing.sent = 1
         assert asks(mut l, BESIDE_NS)
         let new = hands(mut l, "\n")
         let _ = l.turn()
-        let _ = l.turn()
-        assert l.server.is_open() && l.server.typing.broken && l.server.typing.before == 3 && l.server.typing.sent == 0
-        assert !(kinds(new) ?? []).any({ k => k == bphux.server.INPUT })
+        assert l.server.beside is .Some(_)
+        std.os.close_quiet(move new)
+        assert !l.turn() && l.server.beside is .None && l.server.is_open()
         l.server.close()
         std.os.close_quiet(move old)
-        std.os.close_quiet(move new)
     } }
 }
 

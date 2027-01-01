@@ -35,6 +35,9 @@ pub fn Core.drop_typed(mut c: Core) -> u64 {
     n
 }
 
+/// Whether the end of this connection would leave out something that was typed.
+pub fn Core.holds_typed(c: Core) -> bool { c.left_behind() > 0 || (if c.link is .Some(l) { l.holds_typed() } else { false }) }
+
 /// The number a pane goes by here. A block that this client may not see has none of its own.
 priv fn number_of(v: bphux.server.View, block: bphux.server.Key) -> u32 {
     if v.row(block) is .Some(r) { if r.block.alias > 0 && r.block.alias < 0x80000000 { return r.block.alias.to_u32() } }

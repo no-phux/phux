@@ -114,6 +114,9 @@ pub fn Link.drop_typed(mut l: Link) -> u64 {
     n
 }
 
+/// Whether `drop_typed` would leave any out.
+pub fn Link.holds_typed(l: Link) -> bool { l.looks.any({ x => x.held.any({ h => h.0 == TYPED || h.0 == PASTED }) }) }
+
 /// The connection is over. The keys and pastes that did not go out wait for the same program on the next one.
 pub fn Link.close_looks(mut l: Link) {
     let looks = std.mem.take(mut l.looks)

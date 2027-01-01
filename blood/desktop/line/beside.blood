@@ -36,12 +36,9 @@ priv fn Beside.hear(mut b: Beside) -> Says needs { std.os.Libc } {
         shut(mut b.door, b.door_path)
     }
     if b.fd < 0 { return .Nothing }
-    let over = read_way(b.fd, mut b.rx)
-    match first_break(b.rx.view_of()) {
-        .Some(0) => .Open,
-        .Some(_) => .Failed,
-        .None => if over { .Failed } else { .Nothing },
-    }
+    // One that has to wait until the first is given up can break meanwhile.
+    if read_way(b.fd, mut b.rx) { return .Failed }
+    match first_break(b.rx.view_of()) { .Some(0) => .Open, .Some(_) => .Failed, .None => .Nothing }
 }
 
 /// What wakes the window for it.
@@ -65,9 +62,13 @@ pub fn Server.tend_beside(mut s: Server, mut core: bphux.state.Core) -> bool nee
     match says {
         .Nothing => false,
         .Failed => { s.drop_beside(); false },
-        .Open => s.give_up(mut core),
+        // Its full time: to give it up sooner would say more often that keys may be lost, and a slow one may have them.
+        .Open => !s.has_keys(core) && s.give_up(mut core),
     }
 }
+
+/// Keys that nobody knows the fate of when the old connection ends.
+priv fn Server.has_keys(s: Server, core: bphux.state.Core) -> bool { s.typing.sent > s.typing.sure || core.holds_typed() }
 
 /// It was for nothing, so the next one waits for longer: a slow network is not dialled again and again.
 priv fn Server.drop_beside(mut s: Server) needs { std.os.Libc } {
