@@ -68,6 +68,7 @@ pub(crate) fn execute(opts: &UpdateOpts, env: &UpdateEnv<'_>) -> Result<Outcome,
     outcome.desktop = match outcome.action {
         Action::Planned => None,
         Action::Checked => desktop::check(env, &outcome.plan),
+        Action::UpToDate if opts.dry_run => desktop::check(env, &outcome.plan),
         Action::RolledBack => desktop::go_back(env, &outcome.plan),
         Action::UpToDate | Action::Installed => desktop::follow(env, &outcome.plan),
     };
@@ -427,8 +428,8 @@ pub(crate) fn run_update(opts: &UpdateOpts, socket: Option<&Path>) -> ExitCode {
             terminal.report(phase);
         }
     };
-    if !opts.check && !phux_config::instance::is_dev_build() {
-        desktop::mend(install.bin_dir());
+    if !phux_config::instance::is_dev_build() {
+        desktop::mend(install.bin_dir(), opts);
     }
     let desktop =
         desktop::installed(install.bin_dir()).filter(|_| !phux_config::instance::is_dev_build());
