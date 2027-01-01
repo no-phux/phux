@@ -71,5 +71,15 @@ pub fn tried(next: Next, within: u64 = TRIES_NS) needs { std.sys.Process, std.sy
     let is_named = !next.socket.is_empty() && !place.is_line_two(next.socket)
     if is_named && !says.contains(ANY_NAME) { fail Refused { why: "$program serves no socket but one called `${place.LINE_TWO}`, and this server is on ${next.socket}" } }
     if next.lock && !says.contains(TAKES_LOCK) { fail Refused { why: "$program is too old to have the records of this server" } }
+    // It said so beside its kind.
+    if left.is_empty() && out.err.contains(IN_USE) { fail Refused { why: "$program can't take over: ${no_from(out)}" } }
     if left.is_empty() { if place.build_kind().refuses(place.BuildKind.of(says)) is .Some(why) { fail Refused { why: "$why: $program. To switch deliberately, stop this server and start the other build" } } }
+}
+
+/// A program that may not start where the server that asks is does not take it over either. None of that is for the way
+/// back, which starts the program of before without asking.
+pub fn stays_away() needs { std.sys.Env, std.sys.Fs, std.sys.Process, Bsd } fails { Refused } {
+    let asked = asked_of_parent()? ?? { return }
+    let root = place.guard.kept_from(place.state_dir(), absolute(named_in(asked))) ?? { return }
+    fail refused("${root} $IN_USE, and this program is in no release, so the server of before goes on. Put that phux back with `phux update --rollback`, or try this one beside it with PHUX_PROFILE=dev")
 }

@@ -61,6 +61,7 @@ priv fn Host.has_run(h: Host, block: wire.BlockKey, id: wire.RunId) -> bool {
 /// Whether this program could go on with all that is in there. Who asks is a server, which still runs and started this
 /// process.
 pub fn tries(left: [u8]) needs { Io, std.sys.Random } fails { Refused } {
+    stays_away()?
     let before = can_go_on(left)?
     // It would go on with less than what the person wants, so first they mend the file.
     let rules = Rules.first(config.config_path(), .Some(before.memory.clone()))?

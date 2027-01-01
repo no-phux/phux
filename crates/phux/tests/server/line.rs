@@ -39,7 +39,11 @@ impl Computer {
     }
 
     pub fn with(program: PathBuf) -> Result<Self, Box<dyn Error>> {
-        let home = tempfile::tempdir()?;
+        Self::at(tempfile::tempdir()?, program)
+    }
+
+    /// The same with a home that is anywhere.
+    pub fn at(home: tempfile::TempDir, program: PathBuf) -> Result<Self, Box<dyn Error>> {
         std::fs::create_dir(home.path().join("run"))?;
         // No server puts its socket where others may look.
         let own = home.path().join("own");
