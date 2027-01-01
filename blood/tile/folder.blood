@@ -1,0 +1,100 @@
+/// What a program keeps on disk, beside the socket of its server and named after that: the proof, and a folder for each
+/// block while its program runs.
+namespace tile
+
+/// How long a program that is just ending may still have a file.
+pub const LEAVES_NS: u64 = 5_000_000_000
+priv const LOOKS_MS: i64 = 50
+/// The file in the folder of a block that has what its program complains of.
+pub const LOG: str = "log"
+/// More than this is not kept of it. The folder is in memory on Linux, and the server needs room there too.
+priv const MOST_LOG: u64 = 1024 * 1024
+
+pub struct NotRun { pub why: str }
+
+/// Held by one program at a time: a second would take the first one's place at the server, and that ends its blocks.
+pub linear struct Folder { pub at: str, priv lock: std.os.Fd }
+
+/// `phux.pages` for `phux.sock`. It is short, as there are sockets in it.
+pub fn beside(socket: str, name: str) -> str {
+    let cut = (socket.rfind("/") ?? { return beside("./$socket", name) }) + 1
+    let leaf = socket[cut..].clone()
+    "${socket[..cut]}${if leaf.ends_with(".sock") { leaf[..leaf.len() - 5].clone() } else { leaf }}.$name"
+}
+
+/// Takes the folder, without what one that was killed left of its blocks there. `.None` when another program has it.
+pub fn Folder.take(socket: str, name: str) -> Option<Folder> needs { std.sys.Fs, std.sys.Clock, std.os.Libc } fails { NotRun } {
+    let at = beside(socket, name)
+    std.sys.Fs.create_dir_mode(at, 0o700) ?? {}
+    if !is_ours(at) { fail NotRun { why: "$at has to be a folder that only you can open" } }
+    let lock = std.sys.Fs.open("$at/lock", .ReadWriteCreateNoFollow) catch { why => fail NotRun { why: "$at/lock: $why" } }
+    let until = std.sys.Clock.now() + LEAVES_NS
+    while !locks(lock) {
+        if std.sys.Clock.now() >= until { std.os.close_quiet(move lock); return .None }
+        std.sys.Clock.sleep(std.time.millis(LOOKS_MS))
+    }
+    for left in std.sys.Fs.list(at) ?? [] {
+        if !(left.kind is .Dir) || !is_of_a_block(left.name) { continue }
+        while !is_left("$at/${left.name}") && std.sys.Clock.now() < until { std.sys.Clock.sleep(std.time.millis(LOOKS_MS)) }
+        std.sys.Fs.remove_tree("$at/${left.name}") ?? {}
+    }
+    .Some(Folder { at, lock: move lock })
+}
+
+pub fn Folder.close(move f: Folder) needs { std.os.Libc } { let Folder { lock, .. } = move f; std.os.close_quiet(move lock) }
+
+priv fn locks(fd: std.os.Fd) -> bool needs { std.os.Libc } { (try std.os.flock(fd, .ExclusiveNonBlocking)).is_ok() }
+
+/// Somebody else could have put something into any other.
+priv fn is_ours(at: str) -> bool needs { std.os.Libc } {
+    let is = std.os.lstat(at) ?? { return false }
+    let meta = std.sys.stat_meta(is)
+    meta.kind is .Dir && std.os.current_euid() == Option.Some(std.sys.stat_uid(is)) && meta.mode & 0o077 == 0
+}
+
+/// The folder of an errand, beside that of the block that sent it.
+pub fn errand_home(home: str, n: u64) -> str { "${home[..(home.rfind("/") ?? { return "" }) + 1]}$ERRAND-$n" }
+priv const ERRAND: str = "errand"
+
+/// Whether the folder of a block, or of an errand, can have that name.
+priv fn is_of_a_block(name: str) -> bool {
+    let cut = name.rfind("-") ?? { return false }
+    (name[..cut] == ERRAND || (try wire.BlockKey.from_text(name[..cut])).is_ok()) && (std.num.parse_u64(name[cut + 1..]) ?? 0) > 0
+}
+
+/// Whether there is still a place for a server.
+pub fn Folder.is_there(f: Folder) -> bool needs { std.sys.Fs } { std.sys.Fs.exists(f.at) ?? false }
+
+pub fn Folder.proof(f: Folder) -> Option<str> needs { std.sys.Fs } {
+    let said = std.sys.Fs.read_text("${f.at}/proof") ?? { return .None }
+    .Some(std.json.decode<str>(said) ?? { return .None })
+}
+
+/// Whoever has it has every block. A half-written one must never be read.
+pub fn Folder.keeps(f: Folder, proof: str) needs { std.sys.Fs } fails { NotRun } {
+    std.sys.Fs.write("${f.at}/proof", std.bytes.of_str(std.json.encode(proof))) catch { why => fail NotRun { why: "the proof cannot be kept: $why" } }
+}
+
+/// The file for what the program of a block complains of. It is locked for as long as anything runs that has it as its
+/// output, so what is left is seen. Who writes goes on at its end, also after it was trimmed.
+pub fn log_in(home: str) -> std.os.Fd needs { std.sys.Fs, std.os.Libc } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open("$home/$LOG", .Append)?
+    let _ = locks(fd)
+    fd
+}
+
+pub fn complaints(home: str) -> str needs { std.sys.Fs } { std.text.from_utf8_lossy((std.sys.Fs.read_regular_bounded("$home/$LOG", 2 * MOST_LOG) ?? { return "" }).view_of()) }
+
+pub fn trim(home: str) needs { std.sys.Fs, std.os.Libc } {
+    let fd = std.sys.Fs.open("$home/$LOG", .WriteOnlyNoFollow) ?? { return }
+    if (std.sys.Fs.stat_fd(fd) ?? { std.os.close_quiet(move fd); return }).len > MOST_LOG { std.os.ftruncate(mut fd, 0) ?? {} }
+    std.os.close_quiet(move fd)
+}
+
+/// Whether nothing writes there any more.
+pub fn is_left(home: str) -> bool needs { std.sys.Fs, std.os.Libc } {
+    let fd = std.sys.Fs.open("$home/$LOG", .WriteOnlyNoFollow) ?? { return true }
+    let free = locks(fd)
+    std.os.close_quiet(move fd)
+    free
+}

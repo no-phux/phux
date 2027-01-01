@@ -1,0 +1,39 @@
+namespace window
+
+test "an id names the same one again and nothing else does" {
+    let id = ":1.4/org/a11y/atspi/accessible/7"
+    let at = named(id)?
+    assert "${at.who}${at.path}" == id
+    for no in ["", "screen", ":1.4", ":1.4/a b"] { assert (try named(no)) is .Err(_) }
+}
+
+priv fn window(x: i64, y: i64, width: i64, height: i64) -> Option<Shown> { .Some(Shown { id: 1, pid: 2, title: "", x, y, width, height, is_focused: true }) }
+
+priv fn f(x: i64, y: i64, width: i64, height: i64) -> Frame { Frame { x, y, width, height } }
+
+priv const PLAIN: Dense = Dense { scale: 100, every: 1 }
+
+test "a frame is in pixels of the picture" {
+    let offset = Offset.of(window(100, 50, 900, 600), Frames {})
+    let both = Frames { inside: f(10, 5, 20, 8), on: f(10, 5, 20, 8) }
+    std.test.assert_eq("twice", offset.in_picture(both, Dense { scale: 200, every: 1 }), .Some(f(220, 110, 40, 16)))
+    std.test.assert_eq("half", offset.in_picture(both, Dense { scale: 100, every: 2 }), .Some(f(55, 27, 10, 4)))
+}
+
+test "a shadow around a window is not in the picture" {
+    let all = f(0, 0, 1320, 840)
+    let offset = Offset.of(window(0, 0, 1280, 800), Frames { inside: all, on: all })
+    let row = f(20, 187, 270, 39)
+    std.test.assert_eq("row", offset.in_picture(Frames { inside: row, on: row }, PLAIN), .Some(f(0, 167, 270, 39)))
+    // This program knows of no screen.
+    std.test.assert_eq("no screen", offset.in_picture(Frames { inside: row, on: f(0, 0, 270, 39) }, PLAIN), .Some(f(0, 167, 270, 39)))
+}
+
+test "what is in an open menu is where the menu is" {
+    let item = f(6, 5, 301, 24)
+    // The window begins at 40, 30 of the screen.
+    let offset = Offset.of(.None, Frames { inside: f(0, 0, 900, 600), on: f(40, 30, 900, 600) })
+    std.test.assert_eq("menu", offset.in_picture(Frames { inside: item, on: f(46, 59, 301, 24) }, PLAIN), .Some(f(6, 29, 301, 24)))
+    std.test.assert_eq("no screen", offset.in_picture(Frames { inside: item, on: f(0, 0, 301, 24) }, PLAIN), .Some(f(6, 5, 301, 24)))
+    assert offset.in_picture(Frames { inside: item, on: f(NOWHERE, NOWHERE, 1, 1) }, PLAIN) is .None
+}

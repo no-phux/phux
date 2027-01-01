@@ -1,0 +1,95 @@
+/// The pictures of a page: when the browser draws one, and when the server gets it.
+namespace page
+
+/// Two pictures are this far apart at least: 30 a second.
+priv const APART: u64 = 33 * tile.MS
+/// A page that is between two addresses cannot be filmed.
+priv const FILMS_AGAIN: u64 = 50 * tile.MS
+/// A page that has shown nothing new for so long stands still.
+priv const STILL: u64 = 100 * tile.MS
+
+/// When the browser is told to go on, and when to begin again.
+///
+/// Three pictures may be on their way. What the page shows meanwhile the browser leaves out and never sends, so the last
+/// picture of something that moved may be old. It does not say so. Beginning again gives the picture that is there now.
+pub struct Pace {
+    /// Pictures that the browser wants to hear about before it draws the next, as it names them.
+    priv unanswered: Vec<str> = [],
+    priv answered: u64 = 0,
+    /// Since it began.
+    priv pictures: u32 = 0,
+    priv again: u64 = tile.NEVER,
+    /// The same after the browser refused. A late picture of the film before changes nothing about that.
+    priv retry: u64 = tile.NEVER,
+}
+
+pub fn Pace.begins(mut p: Pace) { p.unanswered = []; p.pictures = 0; p.again = tile.NEVER; p.retry = tile.NEVER }
+
+/// The browser would not begin, as a page between two addresses cannot be filmed.
+pub fn Pace.is_refused(mut p: Pace, now: u64) { p.retry = now + FILMS_AGAIN }
+
+pub fn Pace.came(mut p: Pace, picture: str) {
+    p.pictures = p.pictures.saturating_add(1)
+    p.again = tile.NEVER
+    p.unanswered.push(picture.clone())
+}
+
+/// When there is something to do though nothing happens.
+pub fn Pace.due(p: Pace, takes_more: bool) -> u64 {
+    std.num.min(if takes_more && !p.unanswered.is_empty() { p.answered + APART } else { tile.NEVER }, std.num.min(p.again, p.retry))
+}
+
+pub fn Pace.is_to_begin(p: Pace, now: u64) -> bool { p.again <= now || p.retry <= now }
+
+/// The pictures to answer now.
+pub fn Pace.answers(mut p: Pace, now: u64) -> Vec<str> {
+    if p.unanswered.is_empty() || p.answered + APART > now { return [] }
+    p.answered = now
+    p.again = if p.pictures > 1 { now + STILL } else { tile.NEVER }
+    std.mem.take(mut p.unanswered)
+}
+
+/// The browser's word for a format.
+priv fn kind(one: tile.Outlet) -> str { if one.format.starts_with("image/") { one.format[6..].clone() } else { one.format.clone() } }
+
+pub fn Page.takes_more(t: Page) -> bool { !t.outlets.any({ one => one.is_busy }) }
+
+pub fn Page.films_if_due(mut t: Page, now: u64) {
+    if t.pace.is_to_begin(now) { t.film() }
+    if !t.takes_more() { return }
+    for picture in t.pace.answers(now) { t.b.say("Page.screencastFrameAck", o([("sessionId", picture.clone())])) }
+}
+
+pub fn Page.drawn(mut t: Page, output: str, move body: Vec<u8>) {
+    if t.outlets.find_index({ one => one.output == output }) is .Some(i) { t.outlets[i].draw(move body) }
+}
+
+/// Has the browser draw for whoever looks, or for nobody.
+pub fn Page.film(mut t: Page) {
+    t.pace.begins()
+    t.b.say("Page.stopScreencast", "{}")
+    // A page that is busy answers late, and may be stopped meanwhile.
+    if t.films() is .Some(_) { t.jobs.push(Job { what: .Film }) }
+}
+
+pub fn Page.begins_film(mut t: Page, mut k: Talk) fails { Stop } {
+    let kind = t.films() ?? { return }
+    let _ = t.b.ask(mut k, "Page.startScreencast", o([("format", q(kind)), ("quality", "80"), ("maxWidth", "${t.size.width / t.shrunk}"), ("maxHeight", "${t.size.height / t.shrunk}")]))?
+}
+
+/// The form it is filmed in. When both are wanted, the other one is drawn beside each picture of the film.
+pub fn Page.films(t: Page) -> Option<str> { for one in t.outlets { if one.is_watched { return .Some(kind(one)) } }; .None }
+
+pub fn Page.filmed(mut t: Page, about: std.json.Value) {
+    t.pace.came(under(about, "sessionId").encode())
+    let filmed = t.films() ?? { return }
+    let body = std.enc.base64_decode_vec(std.bytes.of_str(text(about, "data")), .Standard) ?? { return }
+    if body.len() > tile.LARGEST {
+        if t.shrunk < 64 { t.shrunk *= 2; t.film() }
+        return
+    }
+    for i in 0..t.outlets.len() {
+        let of = kind(t.outlets[i])
+        if of == filmed { t.outlets[i].draw(body.clone()) } else if t.outlets[i].is_watched { t.jobs.push(Job { what: .Beside(t.outlets[i].output.clone(), of) }) }
+    }
+}

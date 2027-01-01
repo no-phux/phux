@@ -1,0 +1,172 @@
+/// What is done on a screen: by whoever sees it, and by name.
+namespace window
+
+/// How long a button or a key is down at least: a game looks at them some 35 times a second, and never sees one that comes up
+/// at once.
+priv const TAP_MS: u64 = 40
+/// Places that a drag goes through, and how long it stays at each: a program sees movement only over time.
+priv const STEPS: u32 = 8
+priv const STAYS_MS: u64 = 8
+/// How long a program has to say what it copied, and how much that may be.
+priv const SAYS_WITHIN: u64 = 5000 * tile.MS
+priv const MOST_COPIED: u64 = 4 * 1024 * 1024
+
+/// What a pointer did, beside pressing.
+priv const LIFTS: i32 = 1
+priv const MOVES: i32 = 2
+
+/// What a program says of what it copied, as far as it came.
+pub struct Copying { call: u64, from: i32, text: std.bytes.Bytes = std.bytes.Bytes.new(), by: u64 }
+
+/// Why nothing was done: nothing may be, or it did not go.
+pub enum Not { Refused(str), Failed(str) }
+
+/// Waits. If whoever holds all tiles is gone, all that was started here ends.
+pub fn naps(ms: u64) needs { Io } {
+    let batch = std.os.poll_batch(0, 0)
+    let _ = std.os.Libc.poll(mut batch, std.ffi.CNfds.from_u64(1), ms.to_i32()) ?? 0
+    if batch.items[0].revents & std.os.POLLHUP != 0 { ends_all() }
+}
+
+/// Ends this program and all that it started.
+pub fn ends_all() needs { Io } {
+    terminal.signal_group(std.sys.Process.pid().to_i32(), std.sys.SIGKILL) ?? {}
+    std.sys.Process.exit(1)
+}
+
+/// Whoever held a key or a button here cannot let go of it any more.
+pub fn View.lets_go(mut v: View) needs { Io } fails { Gone } {
+    for (which, _) in std.mem.take(mut v.held) { v.screen.button(which, false) }
+    if v.keys.is_held() { v.screen.acts(v.keys.rest())? }
+}
+
+/// Does what came of whoever sees it.
+pub fn View.input(mut v: View, given: [u8]) needs { Io } fails { Gone } {
+    match terminal.read_act(given) ?? { return } {
+        .Key(key) => {
+            let acts = v.keys.did(key)
+            // Their screen repeats a key that is held, and not every viewer says that it came up.
+            if v.is_theirs { acts.append_move(v.keys.rest()) }
+            v.screen.acts(acts)?
+        },
+        .Pointer(mouse) => v.mouse(mouse)?,
+        .Paste { bytes, .. } => v.pastes(std.text.from_utf8_lossy(bytes.view_of()))?,
+        .Focus(_) => v.lets_go()?,
+    }
+}
+
+pub fn View.pastes(mut v: View, text: str) needs { Io } fails { Gone } { v.screen.copies(text); v.screen.acts(pastes())? }
+
+/// Puts the pointer at this place of the picture. One outside is the nearest inside.
+pub fn View.at(mut v: View, x: f64, y: f64) needs { Io } { v.screen.points(pixel(x), pixel(y), part(v.size.width, v.every), part(v.size.height, v.every)) }
+
+priv fn pixel(at: f64) -> u32 { if at > 0.0 { std.num.min(at, 8192.0).to_u32() } else { 0 } }
+
+priv fn View.mouse(mut v: View, e: engine.MouseEvent) needs { Io } fails { Gone } {
+    // Whoever held a button has left: it comes up where the pointer is now.
+    if !(e.action == LIFTS && e.at.x < 0.0) { v.at(e.at.x.to_f64(), e.at.y.to_f64()) }
+    if e.action == MOVES { return }
+    let is_down = e.action != LIFTS
+    // A terminal's wheel is four buttons.
+    if e.button >= 4 && e.button <= 7 { if is_down { v.screen.notch(if e.button >= 6 { .Level } else { .Upright }, e.button % 2 == 0) }; return }
+    let which = match e.button { 1 => 0u32, 2 => 1, 3 => 2, 8 => 3, 9 => 4, _ => return }
+    // A viewer may send a whole click at once.
+    if v.held.find_index({ h => h.0 == which }) is .Some(i) {
+        let (_, since) = v.held.remove(i) ?? (0u32, 0u64)
+        let down_for = (std.sys.Clock.now() - since) / tile.MS
+        if down_for < TAP_MS { v.waits(TAP_MS - down_for)? }
+    }
+    v.screen.acts([modded(e.mods)])?
+    v.screen.button(which, is_down)
+    if is_down { v.held.push((which, std.sys.Clock.now())) } else { v.screen.acts([modded(0)])? }
+}
+
+/// Lets so much time pass on the screen.
+priv fn View.waits(mut v: View, ms: u64) needs { Io } fails { Gone } { v.screen.flush()?; naps(ms) }
+
+pub fn View.clicks(mut v: View, x: f64, y: f64) needs { Io } fails { Gone } {
+    v.at(x, y)
+    v.screen.button(0, true)
+    v.waits(TAP_MS)?
+    v.screen.button(0, false)
+}
+
+/// Clicks where the tree says that something is. On a Mac that is a place on the desktop.
+pub fn View.clicks_on(mut v: View, x: f64, y: f64) needs { Io } fails { Gone } { if v.screen.is_mac() { v.screen.mac[0].reaches(.Clicks(x, y)) } else { v.clicks(x, y)? } }
+
+priv fn View.drags(mut v: View, x1: f64, y1: f64, x2: f64, y2: f64) needs { Io } fails { Gone } {
+    v.at(x1, y1)
+    v.screen.button(0, true)
+    for step in 1..STEPS + 1 {
+        v.waits(STAYS_MS)?
+        let part = step.to_f64() / STEPS.to_f64()
+        v.at(x1 + (x2 - x1) * part, y1 + (y2 - y1) * part)
+    }
+    v.screen.button(0, false)
+}
+
+pub fn place(args: std.json.Value, name: str) -> f64 fails { Not } {
+    if args.get_view(name) is .Some(n) { if n.as_f64() is .Some(n) { return n } }
+    fail .Refused("`$name` has to be a number")
+}
+
+priv fn text_in(args: std.json.Value, name: str) -> str fails { Not } { tile.needed(args, name) catch { no => fail .Refused(no.why) } }
+
+/// Does what `method` names, and answers once it is done. Its places are in pixels of the picture.
+pub fn View.called(mut v: View, call: u64, method: str, args: std.json.Value) needs { Io } fails { Not } {
+    match method {
+        "look" => { v.looks(call); return },
+        "copy" => return v.reads_copied(call)?,
+        "click" => gives(try v.clicks(place(args, "x")?, place(args, "y")?))?,
+        "drag" => gives(try v.drags(place(args, "x1")?, place(args, "y1")?, place(args, "x2")?, place(args, "y2")?))?,
+        "type" => { let acts = v.keys.types(text_in(args, "text")?); gives(try v.screen.acts(acts))? },
+        "paste" => gives(try v.pastes(text_in(args, "text")?))?,
+        "key" => {
+            let named = text_in(args, "key")?
+            let events = tile.named(named) catch { no => fail .Refused(no.why) }
+            for event in events { gives(try v.screen.acts(v.keys.did(event)))? }
+            gives(try v.waits(TAP_MS))?
+            gives(try v.screen.acts(v.keys.rest()))?
+        },
+        "scroll" => {
+            let (dx, dy) = (place(args, "dx")?, place(args, "dy")?)
+            let x = place(args, "x") ?? part(v.size.width, v.every).to_f64() / 2.0
+            let y = place(args, "y") ?? part(v.size.height, v.every).to_f64() / 2.0
+            v.at(x, y)
+            let dense = v.size.scale.to_f64() / 100.0
+            v.screen.wheel(dx / dense, dy / dense)
+        },
+        _ => fail .Refused("a screen has no $method"),
+    }
+    v.answers(ANSWER, call, std.bytes.of_str("{}"))
+}
+
+/// Of a screen that is gone.
+priv fn gives(how: Result<(), Gone>) fails { Not } { if how is .Err(no) { fail .Failed(no.why.clone()) } }
+
+/// Says what is marked there, or was copied last, once its program said it.
+priv fn View.reads_copied(mut v: View, call: u64) needs { Io } fails { Not } {
+    if v.screen.is_mac() { v.answers(ANSWER, call, std.bytes.of_str("{\"text\":${q(copied_there())}}")); return }
+    if v.copying.len() >= 4 { fail .Failed("others wait for what is copied there") }
+    let from = v.screen.wayland[0].copied() catch { no => fail .Failed(no.why) }
+    let .Some(fd) = move from else { fail .Failed("nothing is marked or copied there") }
+    std.os.set_nonblocking(fd) ?? {}
+    v.copying.push(Copying { call, from: std.os.into_raw(move fd), by: std.sys.Clock.now() + SAYS_WITHIN })
+}
+
+/// Goes on with what programs say of what they copied.
+pub fn View.copies_on(mut v: View, now: u64) needs { Io } {
+    let i = 0u64
+    while i < v.copying.len() {
+        let room: Vec<u8> = Vec.filled(65536, 0)
+        let (is_over, is_said) = match try std.os.Libc.read(v.copying[i].from, mut room) {
+            .Ok(0) => (true, true),
+            .Ok(n) => { v.copying[i].text.push_bytes(room[..n.to_u64()]); let is_all = v.copying[i].text.len() >= MOST_COPIED; (is_all, is_all) },
+            .Err(e) => (e.code != std.os.EAGAIN && e.code != std.os.EINTR || v.copying[i].by <= now, false),
+        }
+        if !is_over { i += 1; continue }
+        let one = v.copying.remove(i) ?? { return }
+        shut(one.from)
+        if is_said { v.answers(ANSWER, one.call, std.bytes.of_str("{\"text\":${q(std.text.from_utf8_lossy(one.text.view_of()))}}")) } else { v.answers(FAILED, one.call, std.bytes.of_str("the program does not say it")) }
+    }
+}

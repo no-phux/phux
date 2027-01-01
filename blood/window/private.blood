@@ -1,0 +1,158 @@
+/// A screen that nobody sits at, and what a program needs to be on it. It is another screen and not a sandbox: what runs there
+/// is the person's, and reads their files. But nothing there finds the way to their own screen: not by Wayland, X11, or the
+/// bus on which programs of one session know each other.
+namespace window
+
+/// How sway says that it is there.
+priv const READY: str = "ready"
+/// Its first input is a pipe from this program. When that breaks, whatever ended this program, all that belongs to the screen
+/// ends.
+priv const UNLESS_ALONE: str = "exec 3<&0 </dev/null; (read -r _ <&3; kill -KILL 0) & exec 3<&-; exec \"$$@\""
+priv const STARTS_WITHIN_NS: u64 = 20_000 * tile.MS
+
+/// A screen that runs.
+pub linear struct Private {
+    sway: std.sys.IoChild,
+    /// One or none.
+    bus: Vec<std.sys.IoChild> = [],
+    /// Where sway and the compositor listen, and where programs there know each other.
+    socket: str,
+    wayland: str,
+    address: str,
+    /// What a program is given to be on it.
+    env: Vec<(str, str)>,
+}
+
+priv fn sway_config(home: str) -> str {
+    // Whoever sees the screen repeats a key that is held. No key is sway's own.
+    "default_border none\ndefault_floating_border none\nfocus_on_window_activation focus\ninput * repeat_rate 0\nxwayland enable\nexec printf '%s\\n%s\\n' \"$$WAYLAND_DISPLAY\" \"$$DISPLAY\" > '$home/$READY.new' && mv '$home/$READY.new' '$home/$READY'\n"
+}
+
+/// A path as the address of a bus, which has its own way to say most characters.
+pub fn address_of(path: str) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_bytes(std.bytes.of_str("unix:path="))
+    for byte in std.bytes.of_str(path) {
+        if (byte >= 'a' && byte <= 'z') || (byte >= 'A' && byte <= 'Z') || (byte >= '0' && byte <= '9') || byte == '-' || byte == '_' || byte == '/' || byte == '.' { out.push_byte(byte); continue }
+        let digits = std.bytes.of_str("0123456789abcdef")
+        for one in [37u8, digits[(byte >> 4).to_u64()], digits[(byte & 15).to_u64()]] { out.push_byte(one) }
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+/// A bus for the programs of one screen. It starts none of the services of a person's desktop but the one by which programs say
+/// what is in their windows: a portal, a keyring or a notification belongs on their own screen.
+priv fn bus_config(home: str, address: str) -> str needs { Io } {
+    let services = "$home/services"
+    std.sys.Fs.create_dir_mode(services, 0o700) ?? {}
+    for folder in (std.sys.Env.var_non_empty("XDG_DATA_DIRS") ?? "/usr/local/share:/usr/share").split(":") {
+        let _ = std.sys.Fs.copy_file("$folder/dbus-1/services/org.a11y.Bus.service", "$services/org.a11y.Bus.service") ?? { continue }
+        break
+    }
+    "<busconfig><type>session</type><listen>$address</listen><auth>EXTERNAL</auth>\n<servicedir>${services.replace("&", "&amp;").replace("<", "&lt;")}</servicedir>\n<policy context=\"default\"><allow send_destination=\"*\" eavesdrop=\"true\"/>\n<allow eavesdrop=\"true\"/><allow own=\"*\"/></policy></busconfig>\n"
+}
+
+/// `shown` is where Wayland and X11 are.
+priv fn on(home: str, address: str, shown: (str, str)) -> Vec<(str, str)> {
+    let (wayland, x11) = shown.clone()
+    [
+        ("WAYLAND_DISPLAY", wayland), ("DISPLAY", x11), ("DBUS_SESSION_BUS_ADDRESS", address.clone()),
+        ("SWAYSOCK", "$home/sway"), ("I3SOCK", "$home/sway"),
+        // An empty one is none. Those of the person's screen may be there.
+        ("XAUTHORITY", ""), ("AT_SPI_BUS_ADDRESS", ""), ("HYPRLAND_INSTANCE_SIGNATURE", ""), ("DESKTOP_STARTUP_ID", ""), ("XDG_ACTIVATION_TOKEN", ""),
+        ("XDG_SESSION_TYPE", "wayland"), ("XDG_CURRENT_DESKTOP", "sway"), ("ELECTRON_OZONE_PLATFORM_HINT", "wayland"),
+        // These two say what they show only when told to.
+        ("QT_LINUX_ACCESSIBILITY_ALWAYS_ON", "1"), ("ACCESSIBILITY_ENABLED", "1"),
+        // Where dbus-broker is there, their bus would be one. That starts its services by way of systemd, which is not in this
+        // runtime folder.
+        ("ATSPI_DBUS_IMPLEMENTATION", "dbus-daemon"),
+    ]
+}
+
+/// The environment of this program without phux's own, which belongs to another terminal, and with `more`. Where two have a
+/// name, the later one counts.
+pub fn with(more: [(str, str)], without: [str]) -> Vec<str> needs { Io } {
+    let all: std.BTreeMap<str, str> = std.BTreeMap.new()
+    for (name, value) in std.sys.Env.vars() { if !name.starts_with("PHUX_") { all.insert(name.clone(), value.clone()) } }
+    for (name, value) in more { all.insert(name.clone(), value.clone()) }
+    for name in without { all.remove(name) }
+    ["$name=$value" for (name, value) in all.entries_cloned()]
+}
+
+/// Starts `argv` beside this program. It ends with the group of this program. What it complains of goes into `home`.
+pub fn starts(argv: Vec<str>, move env: Vec<str>, cwd: Option<str>, home: str, is_held: bool) -> std.sys.IoChild needs { Io } fails { Gone } {
+    let cmd = std.sys.argv_command(argv)
+    cmd.env = .Some(env)
+    if cwd is .Some(at) { std.sys.in_dir(mut cmd, at) }
+    let log: std.sys.Stream = .File { path: "$home/${tile.LOG}", append: true }
+    std.sys.spawn_io(cmd, std.sys.SpawnOptions { stdin: if is_held { .Pipe } else { .Null }, stdout: log.clone(), stderr: log, own_group: false, reset_sigpipe: true }) catch { why => fail gone("${argv[0]} does not start: $why") }
+}
+
+/// Starts a screen that keeps its files in `home`. It is there when this returns.
+pub fn Private.start(home: str) -> Private needs { Io } fails { Gone } {
+    put_file("$home/config", sway_config(home))?
+    let address = address_of("$home/bus")
+    // What is started by way of sway is on this screen too. Its sockets have no room in the person's folder for them, and sway
+    // wants the way there to be short. A computer without a graphics card has a screen too.
+    let more = on(home, address, ("", ""))
+    for pair in [("XDG_RUNTIME_DIR", home.clone()), ("WLR_BACKENDS", "headless"), ("WLR_HEADLESS_OUTPUTS", "1"), ("WLR_RENDERER", "pixman")] { more.push(pair.clone()) }
+    // It names these two itself.
+    let env = with(more, ["WAYLAND_DISPLAY", "DISPLAY", "WAYLAND_SOCKET"])
+    let p = Private { sway: starts(["/bin/sh", "-c", UNLESS_ALONE, "sh", "sway", "--config", "$home/config"], move env, .None, home, true)?, socket: "$home/sway", wayland: "", address, env: [] }
+    p.comes(home) catch { no => { cannot(no.why); (move p).close(); fail no } }
+    p
+}
+
+priv fn put_file(path: str, text: str) needs { Io } fails { Gone } { std.sys.Fs.write(path, std.bytes.of_str(text)) catch { why => fail gone("no folder for its screen: $why") } }
+
+priv fn Private.comes(mut p: Private, home: str) needs { Io } fails { Gone } {
+    let by = std.sys.Clock.now() + STARTS_WITHIN_NS
+    p.until("$home/$READY", home, by)?
+    let lines = (std.sys.Fs.read_text("$home/$READY") ?? "").split("\n")
+    p.wayland = "$home/${if lines.is_empty() { "" } else { lines[0].clone() }}"
+    p.env = on(home, p.address, (p.wayland.clone(), if lines.len() > 1 { lines[1].clone() } else { "" }))
+    put_file("$home/bus.conf", bus_config(home, p.address))?
+    let more = p.env.clone()
+    more.push(("XDG_RUNTIME_DIR", home.clone()))
+    // Programs run without one, and do not find another's.
+    match move (try starts(["dbus-daemon", "--nofork", "--nopidfile", "--nosyslog", "--config-file", "$home/bus.conf"], with(more, []), .None, home, false)) {
+        .Ok(bus) => { p.bus.push(move bus); p.until("$home/bus", home, by)? },
+        .Err(no) => std.sys.Stdio.eprintln("a screen has no bus of its own: ${no.why}"),
+    }
+}
+
+priv fn Private.until(mut p: Private, path: str, home: str, by: u64) needs { Io } fails { Gone } {
+    while !(std.sys.Fs.exists(path) ?? false) {
+        if (p.sway.try_wait() ?? .None) is .Some(_) { fail gone(why_ended(home)) }
+        if std.sys.Clock.now() > by { fail gone("its screen does not start") }
+        naps(10)
+    }
+}
+
+/// Why sway went away, in its own words.
+priv fn why_ended(home: str) -> str needs { Io } {
+    let said = tile.complaints(home)
+    if said.contains("sway: not found") { return "a program with windows needs sway, which is not on this computer" }
+    let last = "sway did not say why"
+    for line in said.split("\n") { if line.contains("[ERROR]") { last = line[(line.rfind("] ") ?? 0)..].clone() } }
+    "its screen ended: ${if last.starts_with("] ") { last[2..].clone() } else { last }}"
+}
+
+/// Has sway end, and take away what it has in the folder of all X11 screens. The rest ends with the group of this program.
+pub fn Private.leaves(mut p: Private) needs { Io } {
+    terminal.signal(p.sway.pid().to_i32(), std.os.SIGTERM)
+    let _ = p.sway.wait_within(1000 * tile.MS) ?? .None
+}
+
+/// Ends one that was started here. It has no group of its own, so this says so itself.
+pub fn ends(move child: std.sys.IoChild) needs { Io } {
+    terminal.signal(child.pid().to_i32(), std.sys.SIGKILL)
+    (move child).abort()
+}
+
+/// Without this program all that is on the screen ends, and so does this, so it comes last.
+pub fn Private.close(move p: Private) needs { Io } {
+    let Private { sway, bus, .. } = move p
+    ends(move sway)
+    for one in move bus { ends(move one) }
+}
