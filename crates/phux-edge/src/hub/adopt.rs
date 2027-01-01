@@ -78,6 +78,17 @@ impl SatelliteAdopter {
         self.work_store.clone()
     }
 
+    /// The links that are up.
+    pub(crate) fn connections(&self) -> Vec<quinn::Connection> {
+        let mut all = Vec::new();
+        for slot in self.lock().values() {
+            let waiting = slot.waiting.as_ref().map(|adopted| &adopted.connection);
+            let both = [waiting, slot.handed.as_ref()].into_iter().flatten();
+            all.extend(both.filter(|link| link.close_reason().is_none()).cloned());
+        }
+        all
+    }
+
     /// Accept exactly `hosts` from now on. One that was accepted already keeps
     /// its connection.
     pub fn accept_only(&self, hosts: &[SatelliteHost]) {
@@ -154,6 +165,14 @@ impl SatelliteAdopter {
     /// Run `f` on `host`'s slot under the lock; `None` when it has none.
     fn with_slot<R>(&self, host: &SatelliteHost, f: impl FnOnce(&mut Slot) -> R) -> Option<R> {
         self.lock().get_mut(host).map(f)
+    }
+}
+
+/// Wait until the other end of `link`, which is closed here, has heard of it:
+/// QUIC answers that word with one of its own. Whoever is gone never does.
+pub(crate) async fn heard(link: &quinn::Connection) {
+    while link.stats().frame_rx.connection_close == 0 {
+        tokio::time::sleep(Duration::from_millis(1)).await;
     }
 }
 
