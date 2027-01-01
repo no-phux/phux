@@ -39,20 +39,26 @@ until_says '"evidence": "issued"' cat "$HOME/one"
 "$phux" send-keys one 'echo from-$((40+2))' Enter
 until_says from-42 "$phux" snapshot one
 # And this came from the program in that block.
-"$phux" send-keys one "'$phux' new --json -s two >'$HOME/two'" Enter
+"$phux" send-keys one "cd '$HOME/repo'; '$phux' new --json -s two >'$HOME/two'" Enter
 until_says '"evidence": "same_session"' cat "$HOME/two"
 "$phux" send-keys one 'exit' Enter
 until_says '^one  *0  *0' "$phux" ls
 # What the server runs for somebody ends with it, and before another program takes its place.
-"$phux" send-keys two "cd '$HOME/repo'" Enter
 runs_gh() {
     rm -f "$HOME/gh"
     "$phux" git pr two >/dev/null 2>&1 &
     until_says '^[0-9]' cat "$HOME/gh"
 }
 runs_gh
+# The program that shows a document goes along, with the same number.
+echo 'A note' >"$HOME/note.md"
+"$phux" show "$HOME/note.md" >/dev/null
+shows() { ps -eo pid=,args= | awk -v program="$(dirname "$phuxd")/phux" '$2 == program && $3 == "creator" && $4 == "document" { print $1 }'; }
+shows=$(shows)
 "$phux" upgrade
 if kill -0 "$(cat "$HOME/gh")" 2>/dev/null; then echo "gh runs on after the upgrade"; exit 1; fi
+if [ -z "$shows" ] || [ "$(shows)" != "$shows" ]; then echo "the document had $shows and has $(shows)"; exit 1; fi
+echo "ok: the document goes along"
 runs_gh
 kill -TERM "$server"
 trap - EXIT

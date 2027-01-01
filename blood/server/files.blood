@@ -37,6 +37,7 @@ pub enum For {
 pub struct Files {
     priv reads: std.sync.Channel<Chore>,
     priv tries: std.sync.Channel<Chore>,
+    priv rules: std.sync.Channel<Chore>,
     priv looks: std.sync.Channel<(For, machine.Look)>,
     /// What is done one after the other.
     priv turns: std.sync.Channel<(For, machine.Look)>,
@@ -54,7 +55,7 @@ pub struct Files {
 
 pub fn Files.new() -> Files {
     Files {
-        reads: std.sync.Channel.unbounded(), tries: std.sync.Channel.unbounded(), looks: std.sync.Channel.unbounded(), turns: std.sync.Channel.unbounded(), known: machine.Known.new(), read: std.sync.Channel.unbounded(),
+        reads: std.sync.Channel.unbounded(), tries: std.sync.Channel.unbounded(), rules: std.sync.Channel.unbounded(), looks: std.sync.Channel.unbounded(), turns: std.sync.Channel.unbounded(), known: machine.Known.new(), read: std.sync.Channel.unbounded(),
         wakes: std.sync.Mutex.new([]), writing: std.sync.Atomic.new(0), busy: std.sync.Atomic.new(0), rests: std.sync.Atomic.new(false),
     }
 }
@@ -73,7 +74,7 @@ pub fn Files.did(f: Files, of: std.sync.Atomic<u64>) {
 
 pub fn Files.give(f: Files, move chore: Chore) {
     let _ = f.busy.fetch_add(1, .AcqRel)
-    let sent = match chore { .Read(_, _) | .Reread(_) => f.reads.send(move chore), .Try { .. } => f.tries.send(move chore) }
+    let sent = match chore { .Read(_, _) => f.reads.send(move chore), .Try { .. } => f.tries.send(move chore), .Reread(_) => f.rules.send(move chore) }
     if sent.is_err() { f.did(f.busy) }
 }
 
@@ -87,6 +88,7 @@ pub const READERS: u64 = 8
 /// One of these threads, and those of which there is one each. Fork them.
 pub fn Files.reads_files(f: Files) needs { Chores } { f.does(f.reads) }
 pub fn Files.tries_servers(f: Files) needs { Chores } { f.does(f.tries) }
+pub fn Files.reads_rules(f: Files) needs { Chores } { f.does(f.rules) }
 
 priv fn Files.does(f: Files, from: std.sync.Channel<Chore>) needs { Chores } {
     loop {
@@ -137,10 +139,12 @@ pub fn Files.finish(f: Files) needs { machine.Helpers } {
     f.rest(true)
     f.reads.close()
     f.tries.close()
+    f.rules.close()
     f.looks.close()
     f.turns.close()
     while f.reads.try_recv() is .Ok(_) { f.did(f.busy) }
     while f.tries.try_recv() is .Ok(_) { f.did(f.busy) }
+    while f.rules.try_recv() is .Ok(_) { f.did(f.busy) }
     while f.looks.try_recv() is .Ok(_) { f.did(f.busy) }
     while f.turns.try_recv() is .Ok(_) { f.did(f.writing) }
 }
@@ -179,9 +183,10 @@ pub fn end_helpers() needs { Ending } {
 }
 
 pub fn Files.release(move f: Files) needs { std.os.Libc } {
-    let Files { reads, tries, looks, turns, known, read, wakes, writing: _, busy: _, rests: _ } = move f
+    let Files { reads, tries, rules, looks, turns, known, read, wakes, writing: _, busy: _, rests: _ } = move f
     reads.release()
     tries.release()
+    rules.release()
     looks.release()
     turns.release()
     known.release()
