@@ -77,17 +77,18 @@ fn peer(policy: &MachinePolicy, args: &PolicyArgs, name: &str) -> io::Result<()>
     policy.address(args.listen, args.peer.map(|addr| addr.ip()))
 }
 
-pub(super) fn print(report: &Value) {
-    if let Some(rows) = report["decisions"].as_array() {
-        for row in rows {
+pub(super) fn lines(report: &Value) -> Vec<String> {
+    let rows = report["decisions"].as_array().into_iter().flatten();
+    let mut lines: Vec<String> = rows
+        .map(|row| {
             let name = row["transport"].as_str().unwrap_or_default();
             let reason = row["reason"].as_str().unwrap_or("allowed");
             let path = row["plugin"]["path"].as_str().unwrap_or_default();
-            let line = format!("{name:<15}{reason} {path}");
-            outln!("{}", line.trim_end());
-        }
-    }
-    outln!("sources: {:#}", report["sources"]);
+            format!("{name:<15}{reason} {path}").trim_end().to_owned()
+        })
+        .collect();
+    lines.push(format!("sources: {:#}", report["sources"]));
+    lines
 }
 
 #[cfg(all(test, unix))]

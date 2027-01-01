@@ -1,4 +1,6 @@
-//! `phux relay` (ADR-0051/ADR-0052): `run` serves the reference relay in the
+//! `phux relay` (ADR-0051/ADR-0052).
+//!
+//! `run` serves the reference relay in the
 //! foreground; `pair` enrolls a route and mints or rotates its tunnel token;
 //! `connect` points this machine's server at a relay with that token. `run`
 //! and `pair` use fixed paths under the state directory.
@@ -21,7 +23,7 @@ use super::json_err::{self, CliError, codes};
 
 /// `phux relay <action>` — serve the relay, enroll a route, or dial one.
 #[derive(Debug, Subcommands)]
-pub(crate) enum RelayAction {
+pub enum RelayAction {
     /// Run the relay in the foreground
     ///
     /// Binds one QUIC endpoint on LISTEN and serves both relay legs on
@@ -100,18 +102,16 @@ pub(crate) enum RelayAction {
 }
 
 /// Dispatch a `phux relay` action.
-pub(crate) fn run_relay(action: RelayAction, socket: Option<PathBuf>) -> ExitCode {
+pub fn run_relay(action: RelayAction, socket: Option<PathBuf>) -> ExitCode {
     let json = match &action {
         RelayAction::Run { .. } => false,
         RelayAction::Pair { json, .. } | RelayAction::Connect { json, .. } => json.json,
     };
-    if let Some(err) = super::policy::locked(phux_config::machine_policy::Feature::Relay) {
+    if let Some(err) = super::locked::locked(phux_config::machine_policy::Feature::Relay) {
         return json_err::emit(json, &err, 2);
     }
     match action {
-        RelayAction::Run { listen, max_conns } => {
-            guarded(false, || run_relay_run(listen, max_conns))
-        }
+        RelayAction::Run { listen, max_conns } => guarded(false, || serve(listen, max_conns)),
         RelayAction::Pair { route, json } => {
             guarded(json.json, || run_relay_pair(&route, json.json))
         }
@@ -123,27 +123,33 @@ pub(crate) fn run_relay(action: RelayAction, socket: Option<PathBuf>) -> ExitCod
     }
 }
 
-/// Run `body` unless a dev build would touch the relay's state, which is not
+/// Refuse where a dev build would touch the relay's state, which is not
 /// profile-scoped (`phux_dial::relay` cannot see the profile): a dev
 /// build's relay would otherwise serve, and mint into, the production
 /// relay's certificate and route tokens.
-fn guarded(json: bool, body: impl FnOnce() -> ExitCode) -> ExitCode {
+pub(crate) fn is_allowed_here() -> Result<(), CliError> {
     for path in [
         phux_dial::relay::default_relay_cert_path(),
         phux_dial::relay::default_relay_key_path(),
         phux_dial::relay::default_relay_tokens_path(),
     ] {
         if let Err(refusal) = phux_config::production::refuse_dev_on_production_state(&path) {
-            let err = CliError::new(
+            return Err(CliError::new(
                 codes::USAGE_ERROR,
                 format!("relay: {refusal}"),
                 // The refusal carries its own remedies as hint lines.
                 String::new(),
-            );
-            return json_err::emit(json, &err, 1);
+            ));
         }
     }
-    body()
+    Ok(())
+}
+
+fn guarded(json: bool, body: impl FnOnce() -> ExitCode) -> ExitCode {
+    match is_allowed_here() {
+        Ok(()) => body(),
+        Err(why) => json_err::emit(json, &why, 1),
+    }
 }
 
 /// The listening banner: where the relay listens, then the enrolled routes
@@ -164,16 +170,16 @@ fn banner(listen: SocketAddr, routes: &[String], fingerprint: &str) -> String {
 /// the banner (with the resolved listen address), then serve on a
 /// current-thread runtime until Ctrl-C — the same wiring shape as
 /// `phux server`.
-fn run_relay_run(listen: SocketAddr, max_conns: usize) -> ExitCode {
+pub(crate) fn serve(listen: SocketAddr, max_conns: usize) -> ExitCode {
     if let Err(err) = phux_config::machine_policy::MachinePolicy::read().opaque("relay", true) {
         error!("relay: {err}");
         return ExitCode::FAILURE;
     }
     // A long-running foreground process arms the durable panic hook itself,
     // like `phux server`.
-    phux_server::telemetry::install_server_panic_hook();
+    phux_edge::telemetry::install_server_panic_hook();
 
-    crate::print_banner();
+    eprintln!("phux {}", phux_config::build_name::label());
 
     let mut config = phux_dial::relay::config(listen);
     config.max_conns = max_conns;
@@ -256,6 +262,11 @@ fn run_relay_pair(route: &str, json: bool) -> ExitCode {
     }
 }
 
+/// The same as the document of `--json`.
+pub(crate) fn enrolled(route: &str) -> Result<serde_json::Value, CliError> {
+    enroll_route(route).map(|enrolled| serde_json::json!(enrolled))
+}
+
 fn enroll_route(route: &str) -> Result<Enrolled, CliError> {
     // Reject — never normalize — before any file is touched.
     phux_dial::relay::validate_route_name(route).map_err(|err| {
@@ -321,11 +332,13 @@ fn print_enrolled(enrolled: &Enrolled) {
 }
 
 /// Run `phux relay` as parsed.
-pub(crate) fn run(args: crate::commands::RelayArgs, socket: Option<PathBuf>) -> ExitCode {
+pub fn run(args: crate::commands::RelayArgs, socket: Option<PathBuf>) -> ExitCode {
     run_relay(args.action, socket)
 }
 
 mod connect;
+
+pub(crate) use connect::stored;
 
 #[cfg(test)]
 mod tests {

@@ -1,6 +1,6 @@
 //! The `Machines` verbs that pair, enroll, and reach other machines.
 
-use crate::commands::{JsonOpt, RemoteOpt};
+use crate::commands::RemoteOpt;
 use usage::Args;
 
 /// Copy one file from one host to another host's upload sandbox.
@@ -62,43 +62,6 @@ pub(crate) struct DownloadArgs {
     pub(crate) json: bool,
     #[usage(flatten)]
     pub(crate) remote: RemoteOpt,
-}
-
-/// Show what this machine's administrator turned off
-///
-/// Reads the machine policy at `/etc/phux/policy.toml`, which only root
-/// can write and no user config overrides, and prints each feature it
-/// covers as allowed or locked, with the key that locked it and who
-/// manages the machine. Exits 1 when the file cannot be trusted (not owned
-/// by root, or writable by other users), which locks every feature, and
-/// prints the command that fixes it. Needs no server.
-#[derive(Debug, Args)]
-#[usage(
-    example = "phux policy",
-    example = "phux policy --json",
-    example = "phux policy show --explain --transport ws --host build.corp.example"
-)]
-pub(crate) struct PolicyArgs {
-    /// Show the effective policy (default).
-    #[usage(value_name = "show")]
-    pub(crate) action: Option<String>,
-    /// Explain each source and decisions for this destination without connecting.
-    #[usage(long)]
-    pub(crate) explain: bool,
-    /// Limit the decision to one transport or share.
-    #[usage(long, value_name = "NAME")]
-    pub(crate) transport: Option<String>,
-    /// Evaluate incoming traffic instead of a dial.
-    #[usage(long)]
-    pub(crate) listen: bool,
-    /// Original destination before DNS resolution.
-    #[usage(long, value_name = "NAME")]
-    pub(crate) host: Option<String>,
-    /// Peer address for CIDR and relay checks.
-    #[usage(long, value_name = "IP:PORT")]
-    pub(crate) peer: Option<std::net::SocketAddr>,
-    #[usage(flatten)]
-    pub(crate) json: JsonOpt,
 }
 
 /// Forward ports or your ssh-agent to or from the server

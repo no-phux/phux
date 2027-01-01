@@ -38,7 +38,7 @@ fn bundle_blood_client() {
     }
 }
 
-/// The page that `phux web` gives out (`commands/verbs/web/page.rs`), in the directory that
+/// The page that `phux web` gives out (`commands/verbs/web.rs`), in the directory that
 /// `web-app build` (tools/src/blood) wrote.
 fn bundle_web_page() {
     println!("cargo::rustc-check-cfg=cfg(web_page)");
