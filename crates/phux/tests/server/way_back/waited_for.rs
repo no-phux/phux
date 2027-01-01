@@ -73,6 +73,8 @@ fn nothing_that_ended_is_left() -> Tested {
             },
         );
     }
+    // It is still linked there.
+    near.does(&["snapshot", "box/@1"])?;
     near.stops()?;
     server.wait()?;
     far.stops()?;

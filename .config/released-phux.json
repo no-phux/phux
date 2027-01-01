@@ -1,6 +1,16 @@
 {
-  "about": "The phux that people have while the server in Rust is replaced: the tests of the way there and back start it (crates/phux/tests/server/way_back.rs).",
+  "about": "The phux that people have while the server in Rust is replaced: the tests of the way there and back start it (crates/phux/tests/server/way_back.rs). `memory` is what it knows at the end of the file of an upgrade: struct Memory in crates/phux-server/src/server/handover/memory.rs of that version. It passes over any other field without a word.",
   "version": "2.0.2",
+  "memory": [
+    "awake",
+    "judged",
+    "leases",
+    "makers",
+    "sent",
+    "sizes",
+    "typed",
+    "typing"
+  ],
   "archives": {
     "aarch64-apple-darwin": {
       "archive": "708065beaff317a8199d4dc6d2486ccd6cfa8c3dfe14604f7b4b54050816d5cb",

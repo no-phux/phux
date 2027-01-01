@@ -6,6 +6,7 @@
 
 use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
+use std::process::Stdio;
 use std::time::Duration;
 
 use serde_json::Value;
@@ -17,6 +18,7 @@ use crate::line::Computer;
 use crate::server::{until, until_within};
 
 mod cut_off;
+mod memory;
 mod missions;
 mod side_by_side;
 mod waited_for;
@@ -65,6 +67,18 @@ pub fn installs(here: &Computer, program: &Path) -> Tested {
 }
 
 /// Whether the process is this program, whatever lies in its place by now.
+#[cfg(target_os = "macos")]
+pub fn is(pid: u32, program: &Path) -> Tested<bool> {
+    let args = ["-a", "-p", &pid.to_string(), "-d", "txt", "-F", "s"];
+    let said = std::process::Command::new("lsof").args(args).output()?;
+    let said = String::from_utf8(said.stdout)?;
+    // The program itself is the first file, and its libraries follow.
+    let size = said.lines().find_map(|line| line.strip_prefix('s'));
+    Ok(size.ok_or("no program")?.parse::<u64>()? == std::fs::metadata(program)?.size())
+}
+
+/// Whether the process is this program, whatever lies in its place by now.
+#[cfg(not(target_os = "macos"))]
 pub fn is(pid: u32, program: &Path) -> Tested<bool> {
     let runs = std::fs::metadata(format!("/proc/{pid}/exe"))?;
     Ok(runs.size() == std::fs::metadata(program)?.size())
@@ -258,6 +272,34 @@ fn what_a_person_has_goes_there_and_back() -> Tested {
         assert!(listed.contains(&format!("made-{when}")), "{listed}");
     }
     sees(&bea, "after another start");
+    Ok(())
+}
+
+/// An agent asks and waits for it, and the answer comes from the other server.
+#[test]
+fn who_waits_for_an_answer_gets_it_after_the_way() -> Tested {
+    let Some(programs) = Programs::new() else {
+        return Ok(());
+    };
+    let here = programs.computer()?;
+    let mut server = here.starts(&["--session", "work"])?;
+    let asker = makes(&here, "asker", &["/bin/cat"])?;
+    for (n, next) in [&programs.blood, &programs.rust].into_iter().enumerate() {
+        let id = format!("q{n}");
+        let mut asks = here.command(&["ask", "--wait", "--id", &id, &asker, "Go on?"]);
+        let asks = asks.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
+        until("the question", || {
+            let open = here.phux(&["agent", "questions", &asker]).ok()?;
+            open.out.contains("Go on?").then_some(())
+        });
+        crosses(&here, server.id(), next)?;
+        let answer = ["agent", "answer", "--allow-unlisted", "--id", &id];
+        here.does(&[&answer[..], &["--text", "go", &asker]].concat())?;
+        let said = Said::of(asks.wait_with_output()?);
+        assert_eq!((said.code, said.out.trim()), (Some(0), "go"), "{said:?}");
+    }
+    here.stops()?;
+    server.wait()?;
     Ok(())
 }
 

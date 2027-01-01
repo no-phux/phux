@@ -10,6 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { ROOT } from "../lib/repo.ts";
 import { sha256 } from "./blood.ts";
 import {
   oldPhux,
@@ -111,4 +112,9 @@ test("the pins in the tree are whole", () => {
     expect(Object.keys(readPin(pin).archives)).toHaveLength(3);
   expect(Object.keys(readPin(TYPING_PIN).archives)).toEqual([HOST]);
   expect(typingCommit()).toMatch(/^[0-9a-f]{40}$/);
+});
+
+test("phux in Blood names the release that the way back is tried with", () => {
+  const says = readFileSync(join(ROOT, "blood/cli/say/refusal.blood"), "utf8");
+  expect(says).toContain(`LAST_IN_RUST: str = "v${readPin(RELEASED_PIN).version}"`);
 });
