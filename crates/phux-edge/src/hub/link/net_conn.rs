@@ -72,6 +72,7 @@ impl NetLinkTransport {
                 let (endpoint, connection, send, recv) = phux_dial::quic::dial(&dial).await?;
                 Ok(NetLinkConn::Quic {
                     _endpoint: endpoint,
+                    ended: phux_dial::quic::Ended::of(&connection),
                     _connection: connection,
                     send,
                     recv,
@@ -140,14 +141,14 @@ impl NetLinkConn {
             Self::Quic {
                 _endpoint: endpoint,
                 _connection: connection,
+                ended,
                 send,
                 recv,
                 buf,
-                ..
             } => (
                 NetLinkReader::Quic {
                     _endpoint: endpoint,
-                    connection: connection.clone(),
+                    ended,
                     recv,
                     buf,
                 },

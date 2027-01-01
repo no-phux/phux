@@ -55,10 +55,10 @@ impl NetLinkReader {
     /// That the server there took this one's key or token for none of its own,
     /// once it hung up for that.
     pub(super) fn refusal(&self) -> Option<String> {
-        let Self::Quic { connection, .. } = self else {
+        let Self::Quic { ended, .. } = self else {
             return None;
         };
-        let why = phux_dial::quic::close_error(&connection.close_reason()?);
+        let why = ended.why()?;
         matches!(why, phux_dial::DialError::AuthRefused(_)).then(|| why.to_string())
     }
 

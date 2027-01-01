@@ -104,13 +104,12 @@ async fn enroll_direct(
         connect_one(d, addr)
     })
     .await?;
+    let ended = crate::quic::Ended::of(&conn);
     let exchanged = direct_request(&conn, encoded, observe).await;
     let reply = match exchanged {
         Ok(bytes) => bytes,
         Err(err) => {
-            return Err(conn
-                .close_reason()
-                .map_or(err, |close| crate::quic::close_error(&close)));
+            return Err(ended.why().unwrap_or(err));
         }
     };
     observe(EnrollPhase::Drain);
