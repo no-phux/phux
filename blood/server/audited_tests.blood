@@ -1,0 +1,330 @@
+/// The signed log: what gets into it, and that nothing is lost or said twice on the way.
+namespace phuxd
+
+/// The numbers of the lines that a writer is told now, and what each says that is missing.
+priv fn LogBook.tells(mut b: LogBook) -> Vec<str> {
+    let all: Vec<str> = []
+    while b.next() is .Some(line) {
+        let v = std.json.Value.parse(line) ?? { all.push("no JSON"); continue }
+        if v.get_view("missing") is .Some(gap) { all.push("${(gap.get_view("n") ?? std.json.Value.Null).encode()}-${(gap.get_view("count") ?? std.json.Value.Null).encode()}") }
+        if v.get_view("record") is .Some(one) { all.push((one.get_view("n") ?? std.json.Value.Null).encode()) }
+    }
+    all
+}
+
+priv fn a_book() -> LogBook { LogBook { has_writer: true, ..LogBook.new() } }
+
+/// So large that seven have room and eight have not.
+priv fn large() -> str { "{\"detail\":\"${std.text.repeat("x", 120000)}\"}" }
+
+test "a writer is told each line once, and the next one what was not confirmed" {
+    let b = a_book()
+    for _ in 0..4 { b.add(5, .None, false, "{}") }
+    assert b.tells() == ["1", "2", "3", "4"] && b.tells().is_empty()
+    b.wrote(2)
+    b.add(6, .None, false, "{}")
+    assert b.failures() == 0 && !b.is_written()
+    b.begins_again()
+    // Who asks now hears that these are not written.
+    assert b.failures() == 3 && b.tells() == ["3", "4", "5"]
+    b.wrote(5)
+    assert b.failures() == 0 && b.is_written()
+}
+
+test "without room what happened is counted, and that comes where it was" {
+    let b = a_book()
+    for _ in 0..75 { b.add(7, .None, false, large()) }
+    // Nobody is told, so nothing makes room.
+    let had = b.waits.len()
+    assert had < 75 && b.failures() == 75 - had && b.bytes <= MOST_LOGGED
+    let first = b.tells()
+    assert first.len() == had + 1 && first[had] == "${had + 1}-${75 - had}"
+    b.wrote(had + 1)
+    assert b.bytes == 0 && b.failures() == 75 - had
+}
+
+test "what the writer was told makes room, and counts as missing only if it ends first" {
+    for ends in [false, true] {
+        let b = a_book()
+        for _ in 0..75 { b.add(7, .None, false, large()); let _ = b.next() }
+        let gone = b.forgotten.len()
+        assert gone > 0 && b.failures() == 0
+        if ends {
+            b.begins_again()
+            let again = b.tells()
+            assert again[0] == "$gone-$gone" && again[1] == "${gone + 1}" && again.len() == 76 - gone
+        }
+        b.wrote(75)
+        assert b.is_written() && b.bytes == 0 && b.failures() == if ends { gone } else { 0 }
+    }
+}
+
+test "a line that is too long is counted, and without a writer all are" {
+    let b = a_book()
+    b.add(1, .None, false, std.text.repeat("x", LONGEST_LOGGED))
+    b.add(2, .None, false, "{}")
+    assert b.tells() == ["1-1", "2"] && b.failures() == 1
+    let none = LogBook.new()
+    none.add(1, .None, false, "{}")
+    assert none.next() is .None && none.failures() == 1 && none.is_written()
+}
+
+test "the next server goes on with the numbers and with what is left" {
+    let b = a_book()
+    for _ in 0..3 { b.add(5, .Some("a \"b\""), true, "{\"x\":1}") }
+    let _ = b.tells()
+    b.wrote(1)
+    b.begins_again()
+    let next = a_book()
+    next.add(1, .None, false, "{}")
+    let fresh = a_book()
+    fresh.goes_on(std.json.Value.parse(b.left())?)
+    fresh.add(9, .None, false, "{}")
+    assert fresh.tells() == ["2", "3", "4"] && fresh.bytes > 0
+    fresh.wrote(4)
+    assert fresh.bytes == 0
+    // Whatever is there, it starts.
+    next.goes_on(std.json.Value.parse("{\"last\":\"x\"}")?)
+    assert next.tells() == ["1"]
+}
+
+// ---- What is in it ----
+
+/// What the log was told since the last time: kind, action, target and outcome, and whether it may only count it.
+priv fn Bench.logged(mut b: Bench) -> Vec<str> {
+    b.h.log.has_writer = true
+    let all: Vec<str> = []
+    while b.h.log.next() is .Some(line) {
+        let v = std.json.Value.parse(line) ?? { all.push("no JSON"); continue }
+        let one = v.get_view("record").cloned() ?? { all.push("missing"); continue }
+        let e = one.get_view("entry").cloned() ?? { all.push("no entry"); continue }
+        let target = if (word(e, "target") ?? "").is_empty() { "" } else { " on ${word(e, "target") ?? ""}" }
+        all.push("${word(e, "kind") ?? ""} ${word(e, "action") ?? ""}$target ${word(e, "outcome") ?? ""}${if (one.get_view("folds") ?? std.json.Value.Null).as_bool() == Option.Some(true) { " folds" } else { "" }}")
+    }
+    all
+}
+
+test "the log has what each client did, and who it was" {
+    let b = new_bench()?
+    b.h.log.has_writer = true
+    let owner = b.owner()
+    assert b.logged() == ["connection.open open allowed folds"]
+    b.asks(owner, .HostRead(client.HostRead { request_id: 1 }))
+    b.changes(owner, .SessionRename(wire.OpSessionRename { session: b.ours, name: "new" }))
+    b.h.leave(owner)
+    std.test.assert_eq("all", b.logged(), [
+        "command HOST_READ allowed folds", "command APPLY session_rename on session:${b.ours.text()} allowed", "connection.close close allowed folds",
+    ])
+}
+
+test "a change is in the log also when who asked for it is gone" {
+    let b = new_bench()?
+    b.h.log.has_writer = true
+    let owner = b.owner()
+    let (operation, request_id) = b.next()
+    b.h.ask(owner, .Apply(client.Apply { request_id, operation, op: .SessionRename(wire.OpSessionRename { session: b.ours, name: "new" }) }))
+    b.h.leave(owner)
+    b.settle()
+    assert b.logged().contains("command APPLY session_rename on session:${b.ours.text()} allowed")
+}
+
+test "a refusal and each end of an approval are in the log, and nothing of what was typed" {
+    let b = new_bench()?
+    b.h.log.has_writer = true
+    let block = b.block(b.ours)?
+    let (owner, agent) = (b.owner(), b.guest([everywhere([.Inventory, .Observe, .Input], [.Input])]))
+    let looks = b.guest([everywhere([.Inventory, .Observe])])
+    let _ = b.logged()
+    let types: wire.FromClient = .SendInput(client.SendInput { request_id: 9, operation: b.next().0, block: b.here(block), act: .Program, input: wire.Opaque { format: "terminal.text/1", bytes: std.bytes.of_str("secret") } })
+    b.h.ask(looks, types.clone())
+    assert b.logged() == ["command.refused SEND_INPUT denied"]
+    for approve in [true, false] {
+        let (operation, request_id) = b.next()
+        b.asks(agent, .SendInput(client.SendInput { request_id, operation, block: b.here(block), act: .Program, input: wire.Opaque { format: "terminal.text/1", bytes: std.bytes.of_str("secret") } }))
+        assert !b.h.log.left().contains("secret") && b.h.log.left().contains("approval.held")
+        let on = "SEND_INPUT on resource:${block.text()}"
+        std.test.assert_eq("held", b.logged(), ["approval.held $on held"])
+        b.decide(owner, b.waiting()[0].id, approve)
+        let call = "command host.approve on host allowed"
+        let ends: Vec<str> = if approve { [call, "approval.decided $on approved"] } else { [call, "approval.decided $on rejected", "command.refused SEND_INPUT denied"] }
+        std.test.assert_eq("ends", b.logged(), ends)
+    }
+    b.asks(agent, types)
+    b.h.leave(agent)
+    let ends = b.logged()
+    assert ends.len() == 3 && ends.any({ one => one.starts_with("approval.decided SEND_INPUT") && one.ends_with(" rejected") })
+}
+
+test "somebody from outside is in the log by their record" {
+    let b = new_bench()?
+    b.h.log.has_writer = true
+    let guest = Guest.of(std.json.Value.parse("{\"id\":\"sha256:1\",\"kind\":\"agent\",\"for\":\"me\",\"label\":\"bot\",\"may\":[\"observe@global\"],\"looks\":false,\"until\":null,\"shows\":null,\"transport\":\"quic\",\"from\":\"192.0.2.1\"}")?) ?? { assert false; return }
+    let _ = b.joins("x", Peer { guest: .Some(guest) })
+    let line = b.h.log.next() ?? ""
+    assert line.contains("\"actor\":{\"credential\":\"sha256:1\",\"principal\":\"agent\",\"subject\":\"bot\",\"on_behalf_of\":\"me\",\"transport\":\"quic\"}")
+    assert line.contains("\"source\":\"192.0.2.1\"") && line.contains("\"folds\":false")
+}
+
+// ---- Who writes it ----
+
+test "what is only counted is kept until it is settled, and told again in its place" {
+    let b = a_book()
+    for _ in 0..6 { b.add(5, .None, true, "{}") }
+    let _ = b.tells()
+    b.wrote(4, [2, 4])
+    assert !b.is_written() && b.failures() == 0
+    b.begins_again()
+    assert b.tells() == ["2", "4", "5", "6"]
+    b.wrote(5, [2, 4, 5])
+    // Those before are written, and one is counted anew.
+    b.wrote(6, [6], true)
+    b.begins_again()
+    assert b.tells() == ["6"]
+    b.wrote(6, [], true)
+    assert b.is_written() && b.bytes == 0
+}
+
+test "what is counted makes room first, and is missing only if its writer ends" {
+    for ends in [false, true] {
+        let b = a_book()
+        for n in 1..=75 { b.add(7, .None, true, large()); let _ = b.next(); b.wrote(n, [n]) }
+        assert b.bytes <= MOST_LOGGED && b.failures() == 0 && !b.is_written()
+        if ends {
+            b.begins_again()
+            assert b.failures() == 75
+            let again = b.tells()
+            let kept = again.len() - 1
+            assert again[0] == "1-${75 - kept}" && again[1] == "${76 - kept}"
+            b.wrote(75)
+            assert b.failures() == 75 - kept
+        } else { b.wrote(75, [], true); assert b.failures() == 0 }
+        assert b.is_written() && b.bytes == 0
+    }
+}
+
+test "the server reads each line of the log as the log means it" {
+    provide { std.sys.Host, std.os.Libc, terminal.Sys } {
+        for one in examples("from-log")? {
+            let b = new_bench()?
+            let (w, its) = writer_pair()?
+            defer { let _ = (move w).close(); std.os.close_quiet(move its) }
+            let is_first = one.line.contains("\"log\"")
+            if !is_first { says_to(its, "{\"log\":${std.json.encode(VERSION)}}") }
+            says_to(its, one.line.replace("BUILD", VERSION))
+            let heard = try w.hear(mut b.h, false, 1)
+            // It is taken also where it says that it ends.
+            let is_taken = if heard is .Err(no) { one.line.contains("\"failed\"") && no.why.contains("space") } else { true }
+            std.test.assert_eq(one.line, is_taken, one.then == "taken")
+        }
+    }
+}
+
+/// The server's end is in the writer; the other is the test's.
+priv fn writer_pair() -> (Writer, std.os.Fd) needs { std.os.Libc } fails { std.os.Errno } {
+    let (words, its) = std.os.unix_pair_nonblocking()?
+    (Writer.of(0, move words, 0), its)
+}
+
+priv fn says_to(at: std.os.Fd, line: str) needs { std.os.Libc } { let _ = std.os.send(at, std.bytes.of_str("$line\n")) ?? 0 }
+
+priv fn hears_at(at: std.os.Fd) -> str needs { std.os.Libc } {
+    let all = std.bytes.Bytes.new()
+    let _ = all.read_from_fd_upto(at, 65536) ?? 0
+    std.text.from_utf8_lossy(all.view_of())
+}
+
+test "a writer hears how reads are kept, then what happened, and says what it has" {
+    provide { std.sys.Host, std.os.Libc, terminal.Sys } {
+        let b = new_bench()?
+        b.h.log = a_book()
+        b.h.log.add(5, .None, false, "{}")
+        let (w, its) = writer_pair()?
+        defer { let _ = (move w).close(); std.os.close_quiet(move its) }
+        w.hear(mut b.h, false, 1)?
+        w.write()
+        assert hears_at(its) == ""
+        says_to(its, "{\"log\":${std.json.encode(VERSION)}}")
+        w.hear(mut b.h, false, 1)?
+        w.write()
+        assert hears_at(its) == "{\"reads\":\"summary\"}\n{\"record\":{\"n\":1,\"at\":5,\"client\":null,\"folds\":false,\"entry\":{}}}\n"
+        b.h.has_full_log = true
+        says_to(its, "{\"wrote\":1,\"counted\":[],\"settled\":false}")
+        w.hear(mut b.h, true, 1)?
+        w.write()
+        assert b.h.log.is_written() && hears_at(its) == "{\"reads\":\"full\"}\n{\"ends\":true}\n"
+        says_to(its, "{\"failed\":\"no room\"}")
+        let heard = try w.hear(mut b.h, true, 1)
+        assert if heard is .Err(no) { no.why == "no room" } else { false }
+    }
+}
+
+test "the log reads each line that this server says" {
+    provide { std.sys.Host } {
+        let b = a_book()
+        b.last = 11
+        let entry = LogEntry { kind: "command", action: "HOST_READ", detail: "{\"client\":3,\"name\":\"phone\"}" }.text()
+        b.add(1767225600123, .Some("phone"), true, entry)
+        b.gap = .Some(LogGap { count: 40, from: 1767225600123, to: 1767225660123 })
+        let said: Vec<str> = []
+        while b.next() is .Some(line) { said.push(line) }
+        let all = [one.line.clone() for one in examples("to-log")? if one.then == "taken"]
+        for line in said { std.test.assert_eq("line", all.contains(line), true) }
+        assert said.len() == 2
+    }
+}
+
+test "one of another build, or that says what nobody knows, is not told anything" {
+    provide { std.sys.Host, std.os.Libc, terminal.Sys } {
+        for said in ["{\"log\":\"other\"}", "{\"wrote\":1}", "no", "{\"wrote\":null}"] {
+            let b = new_bench()?
+            b.h.log = a_book()
+            let (w, its) = writer_pair()?
+            defer { let _ = (move w).close(); std.os.close_quiet(move its) }
+            says_to(its, said)
+            assert (try w.hear(mut b.h, false, 1)).is_err()
+            w.write()
+            assert hears_at(its) == ""
+        }
+    }
+}
+
+test "who did something hears of it once it is written, or once nobody writes" {
+    for how in ["it is written", "its writer could not", "its writer only ended"] {
+        let b = new_bench()?
+        b.h.log.has_writer = true
+        let (owner, other) = (b.owner(), b.owner())
+        let _ = (b.heard(owner)?, b.heard(other)?)
+        b.changes(owner, .SessionRename(wire.OpSessionRename { session: b.ours, name: "new" }))
+        // What is only counted holds nothing back.
+        b.asks(other, .HostRead(client.HostRead { request_id: 1 }))
+        assert b.heard(owner)?.done == 0 && b.h.holds_answer(owner) && !b.h.holds_answer(other) && !b.h.owes_nothing()
+        // One line less is not enough.
+        b.h.log.wrote(b.h.log.last - 2)
+        assert b.heard(owner)?.done == 0
+        match how {
+            "it is written" => b.h.log.wrote(b.h.log.last),
+            "its writer could not" => b.h.log.holds_nobody(),
+            _ => b.h.log.begins_again(),
+        }
+        assert b.heard(owner)?.done == if how == "its writer only ended" { 0 } else { 1 }
+        // The next writer says it with the same number.
+        b.h.log.wrote(b.h.log.last)
+        assert b.heard(owner)?.done == if how == "its writer only ended" { 1 } else { 0 } && !b.h.log.is_waited_for()
+    }
+}
+
+test "the no to an approval waits too, for both" {
+    let b = new_bench()?
+    b.h.log.has_writer = true
+    let block = b.block(b.ours)?
+    let (owner, agent) = (b.owner(), b.guest([everywhere([.Inventory, .Observe, .Input], [.Input])]))
+    b.h.log.wrote(b.h.log.last)
+    let (operation, request_id) = b.next()
+    b.asks(agent, .SendInput(client.SendInput { request_id, operation, block: b.here(block), act: .Program, input: wire.Opaque { format: "terminal.text/1", bytes: std.bytes.of_str("x") } }))
+    b.h.log.wrote(b.h.log.last)
+    let _ = (b.heard(owner)?, b.heard(agent)?)
+    b.decide(owner, b.waiting()[0].id, false)
+    assert b.heard(agent)?.fails.is_empty() && b.heard(owner)?.results.is_empty()
+    b.h.log.wrote(b.h.log.last)
+    assert b.heard(agent)?.fails.len() == 1 && b.heard(owner)?.results.len() == 1
+}

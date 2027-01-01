@@ -1,0 +1,128 @@
+/// What one server process leaves for the next.
+namespace phuxd
+
+priv fn left(text: str, fd: Option<i32>) -> GoesOn {
+    let block = wire.BlockKey { hi: 1, lo: text.len() }
+    GoesOn { creator: "phux.terminal", block, run: wire.RunId { n: 7 }, carried: terminal.Carried { format: "x/1", bytes: terminal.owned(std.bytes.of_str(text)) }, fd }
+}
+
+test "the next server reads what this one wrote" {
+    for drawn in [false, true] { is_read(drawn)? }
+}
+
+priv fn is_read(drawn: bool) fails { Refused } {
+    let file = written_for_next(5, 6, [left("one\n", .Some(9)), left("", .None)], drawn)
+    assert(std.text.from_utf8_lossy(file.view_of()[..17]) == (if drawn { PICTURES } else { ENGINES }))
+    file.push_str("{\"typed\":[]}")
+    let before = read_before(file.view_of())?
+    assert(before.listener == 5 && before.lock == Option.Some(6) && before.runs.len() == 2)
+    assert(before.runs[0].block == wire.BlockKey { hi: 1, lo: 4 } && before.runs[0].run.n == 7 && before.runs[0].fd == Option.Some(9))
+    assert(std.text.from_utf8_lossy(before.runs[0].carried.bytes.view_of()) == "one\n")
+    assert(before.runs[1].fd is .None && before.memory.get_view("typed") is .Some(_))
+}
+
+test "a file that is cut short anywhere is refused" {
+    let file = written_for_next(5, 6, [left("one", .Some(9))])
+    for n in 0..file.len() { assert((try read_before(file.view_of()[..n])).is_err()) }
+    assert((try read_before(file.view_of())).is_ok())
+}
+
+test "the next program gets the same arguments and the file" {
+    assert(again_args(["server", "--resume", "4", "--daemonize"], "/s", 8) == ["server", "--daemonize", "--socket", "/s", "--resume", "8"])
+    assert(again_args(["--socket=/t"], "/s", 8) == ["--socket=/t", "--resume", "8"])
+}
+
+test "what is left for the next server is nobody else's, and is written into no file that is there" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = short_dir()?
+        defer { dir.close_quiet() }
+        let path = std.path.join(dir.path(), "left")
+        let fd = made_for_us(path)?
+        defer std.os.close_quiet(move fd)
+        assert std.sys.Fs.lstat(path)?.mode & 0o777 == 0o600
+        std.os.symlink(std.path.join(dir.path(), "nowhere"), std.path.join(dir.path(), "link"))?
+        for taken in ["left", "link"] {
+            let why = match try made_for_us(std.path.join(dir.path(), taken)) { .Ok(other) => { std.os.close_quiet(move other); 0i32 }, .Err(e) => e.code }
+            assert why == std.os.EEXIST
+        }
+    }
+}
+
+test "of what an upgrade names only the copy of a program is taken away" {
+    for (copy, temp, is_one) in [
+        ("/tmp/phux-upgrade-a1", "/tmp", true), ("/var/x/phux-upgrade-a1", "/var/x/", true), ("/tmp/phux-upgrade-", "/tmp", false),
+        ("/tmp/phux-upgrade-a/../../home", "/tmp", false), ("/home/me", "/tmp", false), ("/tmp/other", "/tmp", false), ("/home/phux-upgrade-a1", "/tmp", false),
+    ] { assert is_program_copy(copy, temp) == is_one }
+}
+
+test "a run whose number is something else by now is not taken for a terminal" {
+    let all: Vec<(Vec<i32>, Vec<i32>)> = [([9, 10], []), ([9, 9], [0, 1]), ([5, 9], [0]), ([9, 6], [1]), ([4, 9], [0])]
+    for (fds, bad) in all {
+        let file = written_for_next(5, 6, [left("one", .Some(fds[0])), left("four", .Some(fds[1]))])
+        file.push_str("{}")
+        let before = read_before(file.view_of())?
+        let found: Vec<i32> = []
+        for i in 0..2i32 { if is_another(before, 4, before.runs[i.to_u64()]) { found.push(i) } }
+        assert found == bad
+    }
+}
+
+test "only what nobody goes on with is left over of the children" {
+    let goes = terminal.owned(std.bytes.of_str("{\"cols\":80,\"rows\":24,\"child\":7,\"whole\":0}\n"))
+    let run = left("phux.terminal", .Some(9))
+    let runs: Vec<GoesOn> = [GoesOn { carried: terminal.Carried { format: "terminal.carried/1", bytes: move goes }, ..move run }, left("ended", .None)]
+    let before = Before { listener: 5, runs: move runs, memory: std.json.Value.parse("{\"makers\":[[\"phux.page\",8],[\"phux.page\"],7]}")? }
+    assert before.left_over([6, 7, 8, 10]) == [6, 10]
+}
+
+test "a close that runs out while the next server is tried is done once that is given up" {
+    let b = new_bench()?
+    let block = b.block(b.ours)?
+    b.does(closes(.Block(block), 60_000))?
+    b.h.upgrading.withholds = true
+    b.h.at = wire.Stamp { n: b.h.at.n + 60_001 }
+    b.h.step()
+    b.settle()
+    assert b.h.m.closes.len() == 1 && b.h.m.blocks.contains(block)
+    b.h.hears_withheld()
+    // The loop wakes up for it at once.
+    assert b.h.until() is .Some(at) && at <= b.h.now
+    b.h.step()
+    b.settle()
+    assert b.h.m.closes.is_empty() && !b.h.m.blocks.contains(block)
+}
+
+/// Each word as the server in Rust reads and writes it (`InputAct`, `InputVerdict` in crates/phux-resource). One that it
+/// does not know ends the way back to it.
+test "what was typed and what became of it is written in the words of the server in Rust" {
+    for (act, said) in [(wire.Act.Typed, "typed"), (.Pasted, "pasted"), (.Pointer, "pointer"), (.Focus, "focus"), (.Program, "program")] {
+        let one = TypedInput { block: wire.BlockKey { hi: 1, lo: 2 }, act, format: "terminal.input/1", bytes: [97, 255] }
+        let text = one.text()
+        assert text.contains("\"act\":\"$said\"")
+        let .Some(back) = typed_of(std.json.Value.parse(text)?) else { fail Misread { why: "$said was not read" } }
+        assert back.act == act && back.block == one.block && back.format == one.format && back.bytes == one.bytes
+    }
+    for (said, text) in [
+        (Said { verdict: .Taken }, "\"taken\""), (Said { verdict: .NotTaken }, "\"not_taken\""), (Said { verdict: .Unknown }, "\"unknown\""),
+        (Said { verdict: .Refused, why: .Some("no \"room\"") }, "{\"refused\":{\"why\":\"no \\\"room\\\"\"}}"),
+        (Said { verdict: .NoReader, why: .Some("vim") }, "{\"no_reader\":{\"name\":\"vim\"}}"),
+    ] {
+        assert said.for_next() == text
+        assert said_before(std.json.Value.parse(text)?) == Option.Some(said.clone())
+    }
+    assert Said { verdict: .Held }.for_next() == "\"not_taken\"" && said_before(std.json.Value.parse("\"later\"")?) is .None
+}
+
+/// Its options are there as they were given, also when this server had the run from another one.
+test "how a run was started goes along" {
+    provide { std.sys.Host } {
+        let (h, at) = host_with_block()?
+        let .Some(row) = h.m.blocks.get_cloned(at.block) else { fail Misread { why: "there is no block" } }
+        let start = started_so(at, row.alias, wire.RunId { n: 7 }, row.made_by, wire.Opaque { format: terminal.OPTIONS, bytes: std.bytes.of_str("{}") })
+        for part in ["\"host\":", "\"alias\":${row.alias.n}", "\"run\":7", "\"flavor\":", "\"options\":{\"format\":\"${terminal.OPTIONS}\",\"bytes\":\"e30=\"}"] { assert start.contains(part) }
+        let one = left("one", .Some(9))
+        one.start = .Some(start.clone())
+        let before = read_before(written_for_next(5, 6, [one]).view_of())?
+        assert before.runs[0].block == at.block && before.runs[0].start == Option.Some(std.json.Value.parse(start)?.encode())
+    }
+}

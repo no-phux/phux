@@ -1,0 +1,236 @@
+/// `[restore] scrollback`: the last lines of each terminal in files that only the owner can read, so that a cold start
+/// shows them again (docs/security.md, "Kept scrollback"). The loop says what is written, and a thread writes it.
+namespace phuxd
+
+/// Output is kept once there was none for so long, and after so long anyway.
+priv const QUIET_NS: u64 = 2_000_000_000
+priv const FLOODS_NS: u64 = 10_000_000_000
+/// So many rows of a terminal are read before the loop goes on, which takes a millisecond or two. One whose output comes
+/// in between is begun again so often, and then read at once.
+priv const ROWS_AT_ONCE: u64 = 500
+priv const TRIES: u64 = 3
+/// How often is looked whether all that is kept may still be.
+priv const SWEEP_NS: u64 = 1_000_000_000
+
+pub struct Lines {
+    priv dir: str,
+    priv most: u64,
+    /// The sessions, blocks and programs that it is off for.
+    priv excluded: Vec<str>,
+    /// What each terminal runs, by its name alone, if any are excluded. One that is missing can't be read.
+    priv programs: Map<wire.BlockKey, str> = Map.new(),
+    /// The blocks that have a file, or are about to.
+    priv known: Vec<wire.BlockKey>,
+    priv swept: u64 = 0,
+    /// As many changes had come into the model then.
+    priv saw: u64 = 0,
+    priv is_due: bool = true,
+    /// The terminal that is read now.
+    priv reads: Option<TextRead> = .None,
+}
+
+priv struct TextRead { n: u64, tried: u64 = 0, copy: terminal.Copying }
+
+/// What of a terminal is not kept yet.
+@derive(Copy)
+pub struct Owed {
+    /// The first and the last output of that.
+    pub since: Option<(u64, u64)> = .None,
+}
+
+pub fn Owed.touch(mut o: Owed, now: u64) { o.since = .Some((if o.since is .Some(s) { s.0 } else { now }, now)) }
+
+/// Its program is gone, and nothing more comes.
+pub fn Owed.at_once(mut o: Owed) { if o.since is .Some(_) { o.since = .Some((0, 0)) } }
+
+pub fn Owed.until(o: Owed) -> Option<u64> { let s = o.since?; .Some(std.num.min(s.1 + QUIET_NS, s.0 + FLOODS_NS)) }
+
+/// One file: the text that it gets, or none if it goes.
+pub struct LinesFile { pub path: str, priv most: u64, priv text: Option<std.bytes.Bytes> }
+
+/// In the folder of the store, if the person wants it. What an earlier server kept goes if they don't any more, and
+/// stays while nobody knows what they want. `options` are those that a block is on record with.
+pub fn Lines.open(rules: Rules, store: str, m: state.Model, options: (wire.BlockKey) -> Option<wire.Opaque>, mut notes: Vec<str>) -> Option<Lines> needs { std.sys.Fs, std.os.Libc } {
+    if rules.is_unknown { return .None }
+    let (dir, wants) = ("$store/scrollback", rules.now.restore.clone())
+    if wants.scrollback == 0 {
+        if (try std.sys.Fs.lstat(dir)) is .Err(_) { return .None }
+        std.os.remove_all(dir) catch { why => notes.push("what was kept of terminals is not deleted from $dir: ${why.message()}") }
+        return .None
+    }
+    match try files_in(dir) {
+        .Ok(known) => {
+            let l = Lines { dir, most: wants.scrollback.to_u64(), excluded: wants.scrollback_exclude.clone(), known }
+            if !l.excluded.is_empty() { m.blocks.for_each { block, _row => if options(block) is .Some(all) { l.runs(block, all) } } }
+            // Before anything shows them.
+            for one in move l.barred(m) { (move one).write() catch { no => notes.push(no.why.clone()) } }
+            .Some(l)
+        },
+        .Err(no) => { notes.push("the last lines of terminals are not kept: ${no.why}"); .None },
+    }
+}
+
+/// The blocks that it has files for. Anything else in it was not finished, and goes.
+priv fn files_in(dir: str) -> Vec<wire.BlockKey> needs { std.sys.Fs, std.os.Libc } fails { Refused } {
+    std.sys.Fs.create_dir_mode(dir, 0o700) ?? {}
+    let is = std.os.lstat(dir) catch { why => fail refused("$dir: ${why.message()}") }
+    if std.sys.stat_meta(is).kind != .Dir || std.os.current_euid() != Option.Some(std.sys.stat_uid(is)) { fail refused("$dir is no folder of this user") }
+    if std.sys.stat_meta(is).mode & 0o077 != 0 { plugin.with_mode(dir, 0o700) }
+    let known: Vec<wire.BlockKey> = []
+    for one in std.sys.Fs.list(dir) catch { why => fail refused("$dir: ${reason_of(why)}") } {
+        match try wire.BlockKey.from_text(one.name) { .Ok(key) => known.push(key), .Err(_) => std.sys.Fs.remove("$dir/${one.name}") ?? {} }
+    }
+    known
+}
+
+pub fn Lines.file(l: Lines, block: wire.BlockKey, move text: Option<std.bytes.Bytes>) -> LinesFile { LinesFile { path: "${l.dir}/${block.text()}", most: l.most, text } }
+
+/// A terminal is started with these.
+pub fn Lines.runs(mut l: Lines, block: wire.BlockKey, options: wire.Opaque) {
+    if l.excluded.is_empty() { return }
+    let _ = l.programs.remove(block)
+    let launch = terminal.read_options(options.bytes) ?? { return }
+    let _ = l.programs.insert(block, if launch.argv.is_empty() { "" } else { place.leaf(launch.argv[0]).clone() })
+}
+
+/// Whether it is gone, or the person named it, its session or its program.
+pub fn Lines.is_barred(l: Lines, m: state.Model, block: wire.BlockKey) -> bool {
+    let row = m.blocks.get_cloned(block) ?? { return true }
+    let session: Option<str> = if m.sessions.get_cloned(row.session) is .Some(s) { .Some(s.name.clone()) } else { .None }
+    let names: Vec<Option<str>> = [session, row.name.clone(), l.programs.get_cloned(block)]
+    l.excluded.any { one => names.contains(Option.Some(one.clone())) }
+}
+
+/// Whether it is known that its program is none of those that the person named.
+pub fn Lines.is_open(l: Lines, block: wire.BlockKey) -> bool {
+    if l.excluded.is_empty() { return true }
+    if l.programs.get_view(block) is .Some(program) { !l.excluded.contains(program.clone()) } else { false }
+}
+
+/// What may not be kept any more goes.
+priv fn Lines.barred(mut l: Lines, m: state.Model) -> Vec<LinesFile> {
+    let goes = l.known.filter { block => l.is_barred(m, block) }
+    l.known.retain { block => !goes.contains(block) }
+    [l.file(block, .None) for block in goes]
+}
+
+/// What this terminal shows first: what it showed before the server went.
+pub fn Lines.seed(l: Lines, block: wire.BlockKey, rows: u64) -> str needs { std.sys.Fs, std.os.Libc, std.sys.Clock } {
+    if !l.known.contains(block) || !l.is_open(block) { return "" }
+    above(read_lines(l.file(block, .None).path) ?? { return "" }, l.most, rows, here_now())
+}
+
+/// As the clock on the wall has it.
+priv fn here_now() -> str needs { std.sys.Clock } {
+    let now = std.sys.Clock.wall()
+    std.time.format_civil(std.time.at_offset(now, std.sys.Clock.zone_offset(now) ?? 0), "%Y-%m-%d %H:%M")
+}
+
+/// A file that phux wrote, and nothing that somebody put in its place.
+priv fn read_lines(path: str) -> Option<str> needs { std.sys.Fs, std.os.Libc } {
+    let fd = std.os.open(path, std.os.O_RDONLY | std.os.o_nofollow() | std.os.O_NONBLOCK | std.os.O_CLOEXEC, 0) ?? { return .None }
+    defer std.os.close_quiet(move fd)
+    let is = fd.fstat() ?? { return .None }
+    let about = std.sys.stat_meta(is)
+    if about.kind != .File || std.os.current_euid() != Option.Some(std.sys.stat_uid(is)) || about.len > KEPT_BYTES { return .None }
+    let all = std.bytes.Bytes.new()
+    let _ = std.sys.Fs.read_at(fd, 0, KEPT_BYTES, mut all) ?? { return .None }
+    .Some(std.text.from_utf8_lossy(all.view_of()))
+}
+
+/// The thread of these files. Each is whole at any time, and the folder is the owner's alone.
+pub fn LinesFile.write(move f: LinesFile) needs { std.sys.Fs } fails { Refused } {
+    let LinesFile { path, most, text } = move f
+    let kept = if text is .Some(bytes) { clean(std.text.from_utf8_lossy(bytes.view_of()), most) } else { "" }
+    if kept.is_empty() {
+        std.sys.Fs.remove(path) catch { why => if why.kind != .NotFound { fail refused("the last lines of a terminal are not deleted from $path: ${reason_of(why)}") } }
+        return
+    }
+    plugin.write_whole(path, kept) catch { no => fail refused("the last lines of a terminal are not kept: ${no.text()}") }
+}
+
+// ---- What the loop does ----
+
+/// The files that change now. With `all` the server ends, and what it shows is the last of it. `landed` is how many changes
+/// came into the model.
+pub fn Shells.keeps_lines(mut s: Shells, m: state.Model, landed: u64, all: bool = false) -> Vec<LinesFile> {
+    let out: Vec<LinesFile> = []
+    // It may have been that one is not to be kept any more.
+    if std.mem.take(mut s.lines) is .Some(l) { l.is_due = l.is_due || l.saw != landed; l.saw = landed; s.lines = .Some(l) }
+    if !all && (s.lines_until() ?? { return out }) > s.clock.ns { return out }
+    let .Some(l) = std.mem.take(mut s.lines) else { return out }
+    if all { s.reads_all(mut l, m, mut out) } else if s.reads_on(mut l, m) is .Some(file) { out.push(move file) }
+    if l.is_due && s.clock.ns >= l.swept + SWEEP_NS {
+        l.is_due = false
+        l.swept = s.clock.ns
+        out.append_move(l.barred(m))
+    }
+    s.lines = .Some(l)
+    out
+}
+
+/// Everything that is not kept yet, at once.
+priv fn Shells.reads_all(mut s: Shells, mut l: Lines, m: state.Model, mut out: Vec<LinesFile>) {
+    if std.mem.take(mut l.reads) is .Some(was) { if (s.all.find_index { one => one.n == was.n }) is .Some(i) { s.all[i].owed.touch(0) } }
+    for i in 0..s.all.len() {
+        if s.all[i].owed.since is .None { continue }
+        if s.begins_reading(l, m, i) is .Some(reads) {
+            reads.tried = TRIES
+            l.reads = .Some(move reads)
+            while l.reads is .Some(_) { if s.reads_on(mut l, m) is .Some(file) { out.push(move file) } }
+        }
+    }
+}
+
+/// None if nothing of it is to be kept. What fills the screen for a while, as an editor does, leaves what was kept
+/// before it.
+priv fn Shells.begins_reading(mut s: Shells, l: Lines, m: state.Model, i: u64) -> Option<TextRead> {
+    s.all[i].owed.since = .None
+    let (n, block) = (s.all[i].n, s.all[i].block)
+    if !l.is_open(block) || l.is_barred(m, block) { return .None }
+    .Some(TextRead { n, copy: s.ts.begins_copy(n, l.most, KEPT_BYTES)? })
+}
+
+priv fn Shells.next_reading(mut s: Shells, l: Lines, m: state.Model) -> Option<TextRead> {
+    for i in 0..s.all.len() {
+        if (s.all[i].owed.until() ?? { continue }) > s.clock.ns { continue }
+        if s.begins_reading(l, m, i) is .Some(reads) { return .Some(reads) }
+    }
+    .None
+}
+
+/// Some rows more of the terminal that is read, or the first of the next one. Gives the file once that is all.
+priv fn Shells.reads_on(mut s: Shells, mut l: Lines, m: state.Model) -> Option<LinesFile> {
+    let was = std.mem.take(mut l.reads)
+    let now = if was is .Some(_) { move was } else { s.next_reading(l, m) }
+    let .Some(reads) = move now else { return .None }
+    let i = (s.all.find_index { one => one.n == reads.n })?
+    if s.all[i].owed.since is .Some(_) { reads = TextRead { tried: reads.tried + 1, ..s.begins_reading(l, m, i)? } }
+    let block = s.all[i].block
+    let at_once = reads.tried >= TRIES
+    let did = s.ts.copies(reads.n, mut reads.copy, if at_once { NEVER } else { ROWS_AT_ONCE })
+    // It was too much, and is read again with less of it.
+    while at_once && did is .Partly { did = s.ts.copies(reads.n, mut reads.copy, NEVER) }
+    match move did {
+        .Wholly(text) => {
+            if l.is_barred(m, block) { return .None }
+            if !l.known.contains(block) { l.known.push(block) }
+            return .Some(l.file(block, .Some(move text)))
+        },
+        .Partly => l.reads = .Some(move reads),
+        // It is begun again, as if there was output.
+        .Moved => { s.all[i].owed.touch(s.clock.ns); l.reads = .Some(move reads) },
+    }
+    .None
+}
+
+/// When there is something to do with them.
+pub fn Shells.lines_until(s: Shells) -> Option<u64> {
+    let l = s.lines?
+    if l.reads is .Some(_) { return .Some(0) }
+    let at: Option<u64> = if l.is_due && !l.known.is_empty() { .Some(l.swept + SWEEP_NS) } else { .None }
+    for one in s.all { if one.owed.until() is .Some(t) { at = .Some(std.num.min(at ?? t, t)) } }
+    at
+}
+
+pub fn Loop.keeps(mut l: Loop, host: Host, files: Files, all: bool = false) { files.keep_lines(l.shells.keeps_lines(host.m, host.kept.landed, all)) }

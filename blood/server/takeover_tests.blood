@@ -1,0 +1,18 @@
+/// What the edge hears of a store that only stands in for another.
+namespace phuxd
+
+test "with a store beside the one of before nobody loses what they were invited to" {
+    provide { std.sys.Host, std.os.Libc, terminal.Sys } {
+        for beside in [Option<str>.None, .Some("/v2-1.sqlite3")] {
+            let h = bare_host()?
+            h.beside = beside.clone()
+            let key = wire.BlockKey { hi: 1, lo: 2 }
+            h.edge.gone.push(key)
+            let p = pairs(mut h)?
+            defer { p.close() }
+            let (told, over) = (p.told(), h.links_over())
+            if beside is .None { assert told == greeting(h) && over == [key] } else { assert told == "{\"server\":\"$VERSION\"}\n" && over.is_empty() }
+            assert h.edge.gone.is_empty()
+        }
+    }
+}

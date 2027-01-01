@@ -1,0 +1,222 @@
+/// Ports for a client elsewhere (docs/ssh.md#forwarding-a-port). A connection is the client's that asked for it, and ends
+/// with it, or once it may not type into this computer any more. The loop reads and writes; what waits is done beside it.
+namespace phuxd
+
+pub const FORWARDS: str = "host.forward."
+pub const FORWARD_READ: str = "host.forward.read"
+/// How bytes are read and written.
+priv const PIECES: str = "host.forward/1"
+priv const MOST_PIECE: u64 = 65536
+/// Of one client, and of each way of one connection.
+pub const MOST_OPEN: u64 = 32
+priv const MOST_PIECES: u64 = 4
+/// How long a client waits before it has to ask again.
+pub const ASKS_AGAIN_NS: u64 = 20_000_000_000
+/// When one that was never used is closed, and when any other.
+priv const NEVER_USED_NS: u64 = 60_000_000_000
+priv const UNUSED_NS: u64 = 300_000_000_000
+
+/// What a client asks, once it is known that it may.
+pub enum PortAsk { Open(str, ToDial), Read(u64), Write(u64, ToSend), Close(u64), Listen(ListenSpec, Vec<str>), Announce(ListenSpec), List, Stop(u64), Next }
+
+/// Bytes on their way out. `at` is how many go before them.
+pub struct ToSend { pub at: u64, pub is_last: bool, pub bytes: Vec<u8> }
+
+/// The call, whose it is, and what.
+pub struct PortCall { pub call: u32, pub client: u32, pub ask: PortAsk }
+
+@derive(std.Json, Copy)
+priv struct NamedPort { id: u64 }
+
+/// Whether it has a bound of its own, and so takes none of the client's other calls away.
+pub fn is_apart(method: str) -> bool { [FORWARD_READ, "host.forward.write", "host.forward.open", "host.forward.next"].any({ one => one == method }) }
+
+pub fn Host.forward(mut h: Host, i: u64, ask: Use) fails { edge.No } {
+    let what: PortAsk = match ask.method[FORWARDS.len()..] {
+        "open" => {
+            h.lets_forward()?
+            let to = reach_in(json_args(ask)?)?
+            let shown = shown_to(to.text())
+            let dial = to.allowed(h.rules.now.forward.allow) catch { no => { h.logs_not_opened(h.clients[i].doer(), shown); fail no } }
+            .Open(shown, dial)
+        },
+        "read" => .Read(asked_in<NamedPort>(ask)?.id),
+        "write" => { let (id, piece) = piece_in(ask.args)?; .Write(id, piece) },
+        "close" => .Close(asked_in<NamedPort>(ask)?.id),
+        "listen" => { h.lets_forward()?; let spec = spec_in(ask)?; .Listen(spec, spec.to_listen()?) },
+        "announce" => { h.lets_forward()?; .Announce(spec_in(ask)?) },
+        "list" => .List,
+        "stop" => .Stop(asked_in<NamedPort>(ask)?.id),
+        "next" => .Next,
+        _ => fail misasked("no method ${ask.method}"),
+    }
+    h.ports.push(PortCall { call: h.waits_for(i, ask, h.method_of(ask.to, ask.method)?), client: h.clients[i].id, ask: what })
+}
+
+/// Whether the person's settings, and whoever manages this computer, let clients forward ports.
+priv fn Host.lets_forward(h: Host) fails { edge.No } {
+    if h.no_forward is .Some(why) { fail misasked(why) }
+    if !h.rules.now.forward.tcp { fail misasked("TCP forwarding is turned off on this server (`[forward] tcp = false`)") }
+}
+
+priv fn json_args(ask: Use) -> str fails { edge.No } {
+    if ask.args.format != JSON { fail misasked("${ask.method} is asked in $JSON") }
+    std.text.from_utf8_lossy(ask.args.bytes)
+}
+
+/// As it stands in the log and in what people read.
+pub fn shown_to(at: str) -> str { let whole = std.json.encode(at); whole[1..whole.len() - 1].clone() }
+
+priv fn piece_in(args: wire.Opaque) -> (u64, ToSend) fails { edge.No } {
+    let (all, no) = (args.bytes.clone(), misasked("that is no piece of a connection"))
+    if args.format != PIECES || all.len() < 17 || all.len() > 17 + MOST_PIECE || all[16] > 1 { fail no }
+    (std.bytes.load_u64_be(all, 0), ToSend { at: std.bytes.load_u64_be(all, 8), is_last: all[16] == 1, bytes: all[17..].to_vec() })
+}
+
+priv fn came_as(at: u64, is_last: bool, bytes: [u8]) -> wire.Opaque {
+    let out = std.bytes.Bytes.new()
+    out.push_u64_be(at)
+    out.push_byte(if is_last { 1 } else { 0 })
+    out.push_bytes(bytes)
+    wire.Opaque { format: PIECES, bytes: std.bytes.Bytes.into_vec(move out) }
+}
+
+// ---- A connection ----
+
+priv struct Sending { call: u32, piece: ToSend, done: u64 = 0 }
+
+/// A connection that a client has.
+pub linear struct Link {
+    pub id: u64,
+    pub client: u32,
+    fd: std.os.Fd,
+    /// For the log: whose it is, and what it reaches or where it came in.
+    pub by: Doer,
+    pub to: str,
+    /// Of one that a listener took: the port at its other end.
+    pub peer_port: u16 = 0,
+    /// Why it is over.
+    pub why: str = "",
+    /// The listener that took it.
+    pub listener: Option<u64> = .None,
+    reads: Vec<u32> = [],
+    /// When the first of them is answered with nothing.
+    reads_until: u64 = 0,
+    sends: Vec<Sending> = [],
+    came: u64 = 0,
+    went: u64 = 0,
+    /// Nothing comes after what came, or goes after what went.
+    has_all: bool = false,
+    is_shut: bool = false,
+    since: u64,
+    used: Option<u64> = .None,
+    /// What the poll knows of it.
+    watched: Option<Wants> = .None,
+    /// It is not known yet whether it may come in, so its client does not hear of it.
+    pub is_held: bool = false,
+    /// It is over, and closed with the next step.
+    pub is_over: bool = false,
+}
+
+pub fn Link.new(id: u64, by: Doer, to: str, move fd: std.os.Fd, now: u64, listener: Option<u64> = .None, peer_port: u16 = 0) -> Link { Link { id, client: by.client, by: by.clone(), to: to.clone(), peer_port, fd, listener, is_held: listener is .Some(_), since: now } }
+
+pub fn Link.never_waits(l: Link) needs { std.os.Libc } { std.os.set_nonblocking(l.fd) ?? {} }
+
+pub fn Link.carried(l: Link) -> (u64, u64) { (l.came, l.went) }
+
+pub fn Link.read(mut l: Link, mut host: Host, call: u32, now: u64) {
+    if l.reads.len() >= MOST_PIECES { return host.answered(call, .Err(too_many_pieces(l.id))) }
+    if l.reads.is_empty() { l.reads_until = now + ASKS_AGAIN_NS }
+    l.reads.push(call)
+}
+
+pub fn Link.send(mut l: Link, mut host: Host, call: u32, piece: ToSend) {
+    if l.sends.len() >= MOST_PIECES { return host.answered(call, .Err(too_many_pieces(l.id))) }
+    l.sends.push(Sending { call, piece: piece.clone() })
+}
+
+priv fn too_many_pieces(id: u64) -> edge.No { misasked("$MOST_PIECES pieces of $id wait already") }
+pub fn not_open(id: u64) -> edge.No { misasked("no connection $id is open") }
+
+/// Does what can be done without waiting, and closes it when nobody uses it.
+pub fn Link.step(mut l: Link, mut host: Host, now: u64) needs { std.os.Libc } {
+    if l.is_over { return }
+    l.takes_in(mut host, now)
+    l.gives_out(mut host, now)
+    if !l.is_over && now >= l.ends_at() && l.sends.is_empty() { l.ends(mut host, "idle") }
+}
+
+priv fn Link.takes_in(mut l: Link, mut host: Host, now: u64) needs { std.os.Libc } {
+    for call in l.reads.clone() {
+        let buf = std.Vec.filled<u8>(if l.has_all { 0 } else { MOST_PIECE }, 0)
+        let n: u64 = 0
+        if !l.has_all {
+            match try std.os.recv(l.fd, mut buf) {
+                .Ok(got) => { n = got; l.has_all = got == 0 },
+                .Err(e) => {
+                    if e.code == std.os.EINTR || e.code == std.os.EAGAIN && now < l.reads_until { return }
+                    if e.code != std.os.EAGAIN { return l.fails(mut host, call, e.message()) }
+                },
+            }
+        }
+        host.answered(call, .Ok(came_as(l.came, l.has_all, buf[..n])))
+        l.came += n
+        l.reads = l.reads[1..].to_vec()
+        l.reads_until = now + ASKS_AGAIN_NS
+        l.used = .Some(now)
+    }
+}
+
+priv fn Link.gives_out(mut l: Link, mut host: Host, now: u64) needs { std.os.Libc } {
+    while !l.is_over && l.sends.len() > 0 {
+        let (call, at, all, is_last) = (l.sends[0].call, l.sends[0].piece.at, l.sends[0].piece.bytes.len(), l.sends[0].piece.is_last)
+        if l.is_shut || at != l.went { return l.fails(mut host, call, "its bytes came out of order") }
+        while l.sends[0].done < all {
+            match try std.os.send(l.fd, l.sends[0].piece.bytes[l.sends[0].done..]) {
+                .Ok(n) => l.sends[0].done += n,
+                .Err(e) => { if e.code == std.os.EINTR { continue }; if e.code != std.os.EAGAIN { l.fails(mut host, call, e.message()) }; return },
+            }
+        }
+        if is_last { l.is_shut = true; std.os.shutdown_write(l.fd) catch { e => return l.fails(mut host, call, e.message()) } }
+        l.went += all
+        l.sends = l.sends[1..].to_vec()
+        l.used = .Some(now)
+        host.answered(call, .Ok(json_of("null")))
+    }
+}
+
+/// Who asked last hears why it is over, and the others that it is.
+priv fn Link.fails(mut l: Link, mut host: Host, call: u32, why: str) {
+    host.answered(call, .Err(misasked("connection ${l.id} ended: $why")))
+    l.ends(mut host, "error")
+}
+
+pub fn Link.ends(mut l: Link, mut host: Host, why: str) {
+    if !l.is_over { l.why = why.clone() }
+    l.is_over = true
+    for call in std.mem.take(mut l.reads) { host.answered(call, .Err(not_open(l.id))) }
+    for one in std.mem.take(mut l.sends) { host.answered(one.call, .Err(not_open(l.id))) }
+}
+
+priv fn Link.ends_at(l: Link) -> u64 { if l.used is .Some(at) { at + UNUSED_NS } else { l.since + NEVER_USED_NS } }
+
+pub fn Link.until(l: Link) -> u64 {
+    let ends = if l.sends.is_empty() { l.ends_at() } else { NEVER }
+    if l.reads.is_empty() { ends } else { std.num.min(ends, l.reads_until) }
+}
+
+/// Tells the poll what it waits for: nothing while nobody asks for bytes or sends any, as an end that is known would
+/// wake the loop without rest.
+pub fn Link.watch(mut l: Link, mut host: Host, mut poll: std.sys.Poller) needs { std.sys.Poll } {
+    let wants: Option<Wants> = if l.is_over { .None } else if !l.sends.is_empty() { .Some(if l.reads.is_empty() { .Write } else { .Both }) } else if l.reads.is_empty() { .None } else { .Some(.Read) }
+    if wants == l.watched { return }
+    let token = Whose.Port(l.id).token()
+    if wants is .Some(now) {
+        let done = if l.watched is .Some(_) { try std.sys.Poll.modify_fd(mut poll, l.fd.borrow(), token, interest(now)) } else { try std.sys.Poll.register_fd(mut poll, l.fd.borrow(), token, interest(now)) }
+        // Nobody would hear of its bytes.
+        if done.is_err() { l.ends(mut host, "error") }
+    } else { std.sys.Poll.deregister_fd(mut poll, l.fd.borrow()) ?? {} }
+    l.watched = wants
+}
+
+pub fn Link.close(move l: Link) needs { std.os.Libc } { let Link { fd, .. } = move l; std.os.close_quiet(move fd) }

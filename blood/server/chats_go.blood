@@ -1,0 +1,42 @@
+/// The server in Rust has the program of chats within itself, and here one beside the server has them. So what that one
+/// would leave is written for the next server, or the server in Rust would find a chat without the one that shows it.
+namespace phuxd
+
+priv const CHATS: str = "phux.chat"
+priv const KEPT_CHAT: str = "chat.kept/1"
+
+/// The chats that run.
+priv fn Host.chats(h: Host) -> Vec<(wire.BlockKey, wire.RunId)> {
+    let out: Vec<(wire.BlockKey, wire.RunId)> = []
+    h.m.blocks.for_each { block, row =>
+        if row.run is .Some(run) { if row.made_by.creator.text() == CHATS && state.may_run(run.state) { out.push((block, run.id)) } }
+    }
+    out
+}
+
+priv fn Host.start_of(h: Host, block: wire.BlockKey, run: wire.RunId) -> Option<str> {
+    let (of, how) = h.begun.get_cloned(block)?
+    if of == run { .Some(how) } else { .None }
+}
+
+/// A chat outlives a server that crashed, and the one after it did not start it. So that is looked up before an upgrade.
+pub fn Host.asks_how_chats_began(mut h: Host) {
+    for (block, run) in h.chats() { if h.start_of(block, run) is .None { h.give_then(.Payload(block), .Began { block, run }) } }
+}
+
+/// The chats, and those that can't go to a server in Rust, with why. All that one says of itself is which file it has.
+pub fn Host.chats_go(h: Host) -> (Vec<GoesOn>, Vec<(wire.BlockKey, str)>) {
+    let (out, stays): (Vec<GoesOn>, Vec<(wire.BlockKey, str)>) = ([], [])
+    let later = h.begins_next()
+    for (block, run) in h.chats() {
+        // Without how it was started the server in Rust refuses it all.
+        let Option.Some(start) = h.start_of(block, run) else {
+            // One that did not begin yet has nothing that could end.
+            if !later.contains((block, run)) { stays.push((block, "nobody knows how this chat was started")) }
+            continue
+        }
+        let bytes = terminal.owned(std.bytes.of_str("{\"log\":${text_of(block)}}"))
+        out.push(GoesOn { creator: CHATS, block, run, carried: terminal.Carried { format: KEPT_CHAT, bytes }, start: .Some(start) })
+    }
+    (out, stays)
+}

@@ -78,6 +78,10 @@
         },
         {
           "type": "generic",
+          "path": "blood/server/host.blood"
+        },
+        {
+          "type": "generic",
           "path": ".agents/skills/using-phux-mcp/SKILL.md"
         },
         {

@@ -1,0 +1,141 @@
+/// For whom a program is started that makes what they ask for, and in which order.
+namespace phuxd
+
+/// Nobody makes terminals any more. Who asks for one has the program started.
+priv fn Bench.maker_leaves(mut b: Bench) {
+    b.h.makers[0].generation = .None
+    b.h.took_offers([Offer { name: b.h.makers[0].name.clone(), argv: ["terminals"] }])
+    b.h.starts.tells = []
+}
+
+priv fn Bench.maker_comes(mut b: Bench) {
+    b.h.makers[0].told = []
+    b.h.makers[0].generation = .Some(wire.CreatorGeneration { n: 1 })
+    let name = b.h.makers[0].name.clone()
+    b.h.goes_on_with(name)
+    b.settle()
+}
+
+priv fn Bench.started(mut b: Bench) -> Vec<str> { told_now(mut b.h) }
+
+priv fn Bench.asked_to_read(b: Bench) -> Option<creator.Review> {
+    for t in b.h.makers[0].told { if t is .Review(r) { return .Some(r.clone()) } }
+    .None
+}
+
+test "what runs again with a yes is shown, also when its creator was away" {
+    let b = new_bench()?
+    let block = b.ended()?
+    let (owner, guest) = (b.owner(), b.guest([everywhere([.Inventory, .Observe], [.Create])]))
+    b.maker_leaves()
+    let .Some(row) = b.h.m.blocks.get_cloned(block) else { assert false; return }
+    b.changes(guest, .RunAgain(wire.OpRunAgain { block, expected: row.revision }))
+    assert b.started() == ["start phux.terminal"] && b.waiting().is_empty() && b.reason(guest)? == ""
+    b.maker_comes()
+    let .Some(r) = b.asked_to_read() else { assert false; return }
+    assert b.waiting().is_empty()
+    b.h.reviewed(creator.Reviewed { request_id: r.request_id, generation: r.generation, options: r.options.clone(), summary: wire.StartSummary { argv: ["vi", "a b"] }, needs_owner: false })
+    b.settle()
+    assert b.waiting().len() == 1 && b.waiting()[0].sent == Option.Some("vi 'a b'") && !b.is_running(block)
+    b.decide(owner, b.waiting()[0].id, true)
+    b.settle()
+    assert b.is_running(block) && b.reason(guest)? == ""
+}
+
+test "something new is shown to the owner once its creator is there" {
+    let b = new_bench()?
+    let (owner, guest) = (b.owner(), b.guest([everywhere([.Inventory, .Observe], [.Create])]))
+    b.maker_leaves()
+    let options = json_of("{\"argv\":[\"vi\"]}")
+    let new = wire.NewBlock { made_by: shell_flavor()?, options_digest: wire.Digest { bytes: std.crypto.sha256(options.bytes) }, on_end: .Keep, reach: .Granted, start: .Yes, borrow: false }
+    let (operation, request_id) = b.next()
+    let op: wire.Op = .TabOpen(wire.OpTabOpen { session: b.ours, tab: wire.NewTab { locked: false, layout: .Leaf(wire.NewStack { blocks: [new], front: 0 }) } })
+    b.asks(guest, .Apply(client.Apply { request_id, operation, op, options: .Some([options]) }))
+    assert b.started() == ["start phux.terminal"] && b.waiting().is_empty() && b.reason(guest)? == ""
+    b.maker_comes()
+    std.test.assert_eq("heard", b.reason(guest)?, "")
+    assert b.waiting().len() == 1 && b.h.m.blocks.len() == 0
+    b.decide(owner, b.waiting()[0].id, true)
+    b.settle()
+    assert b.h.m.blocks.len() == 1 && b.reason(guest)? == ""
+}
+
+test "before a yes its creator hears nothing of what the request brought, and after a no never" {
+    for yes in [true, false] {
+        let b = new_bench()?
+        let (owner, guest) = (b.owner(), b.guest([everywhere([.Inventory, .Observe], [.Create])]))
+        b.maker_leaves()
+        let options = json_of("{\"argv\":[\"a secret\"]}")
+        let new = wire.NewBlock { made_by: shell_flavor()?, options_digest: wire.Digest { bytes: std.crypto.sha256(options.bytes) }, on_end: .Keep, reach: .Granted, start: .Yes, borrow: false }
+        let (operation, request_id) = b.next()
+        let op: wire.Op = .TabOpen(wire.OpTabOpen { session: b.ours, tab: wire.NewTab { locked: false, layout: .Leaf(wire.NewStack { blocks: [new], front: 0 }) } })
+        b.asks(guest, .Apply(client.Apply { request_id, operation, op, options: .Some([options]) }))
+        b.maker_comes()
+        assert b.waiting().len() == 1 && b.h.makers[0].told.is_empty() && b.h.m.blocks.len() == 0
+        b.decide(owner, b.waiting()[0].id, yes)
+        b.settle()
+        let starts = b.h.makers[0].told.count({ t => t is .Start(_) })
+        assert starts == (if yes { 1u64 } else { 0 }) && b.h.makers[0].told.len() == starts && b.waiting().is_empty()
+        if !yes { assert b.h.m.blocks.len() == 0 && b.reason(guest)? == "denied" }
+    }
+}
+
+test "no program is started for what a key keeps from others, or for who has no right" {
+    let b = new_bench()?
+    let block = b.ended()?
+    b.says_paired(.Some([key_to(block)?]))
+    let agent = b.owner()
+    b.sits_in(agent, block)
+    let (held, looks) = (b.guest([everywhere([.Inventory, .Observe], [.Create])]), b.guest([on_block(block, [.Observe, .Inventory])]))
+    b.maker_leaves()
+    for who in [agent, held] {
+        b.brings(who, block)
+        assert b.reason(who)? == "a_key_starts_it"
+    }
+    b.brings(looks, block)
+    assert b.reason(looks)? == "not_allowed"
+    assert b.again(looks, block) is .None && b.reason(looks)? == "not_allowed"
+    assert b.started().is_empty() && b.waiting().is_empty()
+}
+
+priv fn Bench.reads_start(mut b: Bench, client: u32, block: wire.BlockKey) {
+    let (_, request_id) = b.next()
+    b.asks(client, .BlockRead(client.BlockRead { request_id, to: .Host, method: "host.review", args: wire.Opaque { format: "host.json/1", bytes: std.bytes.of_str("{\"block\":\"${block.text()}\"}") } }))
+}
+
+test "who may be in a terminal that nobody can look into reads which, when they ask what would run" {
+    let b = new_bench()?
+    let (block, hides) = (b.ended()?, b.block(b.ours)?)
+    b.h.server = wire.InstanceId { hi: 6, lo: 6 }
+    let at = "@${(b.h.m.blocks.get_cloned(hides).get()?).alias.n}"
+    for told in [Option.Some("inside of $at"), .None] {
+        let person = b.joins("person", Peer { unread: if told is .Some(_) { [72] } else { [] } })
+        b.h.makers[0].told = []
+        b.reads_start(person, block)
+        let .Some(r) = b.asked_to_read() else { assert false; return }
+        b.h.reviewed(creator.Reviewed { request_id: r.request_id, generation: r.generation, options: r.options.clone(), summary: wire.StartSummary { argv: ["vi"] }, needs_owner: true })
+        b.settle()
+        let read = b.heard(person)?.results[0].clone()
+        if told is .Some(why) { assert read.contains(why) && read.contains("\"may_agree\":false") } else { assert !read.contains("why_not") && read.contains("\"may_agree\":true") }
+    }
+}
+
+test "a program comes to say what would run" {
+    let b = new_bench()?
+    let block = b.ended()?
+    let owner = b.owner()
+    b.maker_leaves()
+    b.reads_start(owner, block)
+    assert b.started() == ["start phux.terminal"] && b.reason(owner)? == ""
+    b.maker_comes()
+    assert b.asked_to_read() is .Some(_)
+}
+
+test "no program comes for who may not read what would run" {
+    let b = new_bench()?
+    let block = b.ended()?
+    let looks = b.guest([everywhere([.Inventory, .Observe], [])])
+    b.maker_leaves()
+    b.reads_start(looks, block)
+    assert b.reason(looks)? == "not_allowed" && b.started().is_empty()
+}

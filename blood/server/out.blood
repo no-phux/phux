@@ -1,0 +1,163 @@
+/// What waits to be written to one client, and the order in which it goes. A large picture lets all that is not about
+/// its own view pass, so that typing shows at once while one is on its way. An answer whose line is not in the signed log
+/// yet lets what views show pass, and nothing else.
+namespace phuxd
+
+/// A client is behind once so much waits for it.
+pub const BEHIND: u64 = 1048576
+/// It is given up when so much waits.
+pub const MOST_WAITS: u64 = 33554432
+/// Handed to the connection in one go.
+priv const AT_A_TIME: u64 = 65536
+
+/// With the view that it is part of, if it is.
+priv struct Queued {
+    frame: Vec<u8>,
+    view: Option<wire.StreamId>,
+    is_picture: bool,
+    /// The number of the line that has to be in the log before, if it is no output.
+    after: u64 = 0,
+    /// The view that exists for the client from here on.
+    opens: Option<wire.StreamId> = .None,
+}
+
+pub struct Out {
+    priv all: std.VecDeque<Queued>,
+    /// What goes when there is nothing else. Who asked for it says how much that can be.
+    priv behind: std.VecDeque<Vec<u8>>,
+    /// The last line in the log of what this client did, and what was said before it did that.
+    priv logged: u64 = 0,
+    priv before: u64 = 0,
+    /// Bytes in here, and of them in pictures.
+    priv waits: u64 = 0,
+    priv pictures: u64 = 0,
+    /// Bytes that the connection has and the other side does not.
+    pub on_way: u64 = 0,
+    /// What waits for each view, without pictures.
+    priv views: std.BTreeMap<wire.StreamId, u64>,
+    /// The view that the client typed into last.
+    pub typed: Option<wire.StreamId> = .None,
+    /// Something for it could not be written, or too much waits. It would wait forever, so it has to go.
+    pub is_lost: bool = false,
+}
+
+pub fn Out.new() -> Out { Out { all: std.VecDeque.new(), behind: std.VecDeque.new(), views: std.BTreeMap.new() } }
+
+pub fn Out.say<M: wire.Message>(mut o: Out, message: M, view: Option<wire.StreamId> = .None, is_picture: bool = false, opens: Option<wire.StreamId> = .None) {
+    if o.is_lost { return }
+    let frame = std.bytes.Bytes.new()
+    wire.encode(message, mut frame) ?? { o.is_lost = true; return }
+    let len = frame.len()
+    o.waits += len
+    if is_picture { o.pictures += len } else if view is .Some(v) { o.views.insert(v, (o.views.get_cloned(v) ?? 0) + len) }
+    o.all.push_back(Queued { frame: frame.view_of().to_vec(), view, is_picture, after: if view is .None { o.logged } else { 0 }, opens })
+    if o.total() > MOST_WAITS { o.is_lost = true }
+}
+
+/// The client asks for something: what is said to it from here on can be the answer.
+pub fn Out.is_asked(mut o: Out) { o.before = o.all.len() }
+
+/// What it asked for has this line in the log. Its answer may be here already.
+pub fn Out.waits_for_line(mut o: Out, n: u64) {
+    o.logged = n
+    if o.before >= o.all.len() { return }
+    for i in 0..o.all.len() {
+        let one = o.all.pop_front() ?? { return }
+        if i >= o.before && one.view is .None { one.after = n }
+        o.all.push_back(one)
+    }
+}
+
+/// Whether the log does not have yet what it did, with all lines up to `passed` in it.
+pub fn Out.is_held(o: Out, passed: u64) -> bool { o.logged > passed }
+
+/// What waits for its line is never said. What comes now waits for nothing.
+pub fn Out.drops_held(mut o: Out, passed: u64) {
+    for _ in 0..o.all.len() {
+        let one = o.all.pop_front() ?? { break }
+        if one.after > passed { o.waits -= one.frame.len() } else { o.all.push_back(one) }
+    }
+    o.logged = 0
+}
+
+/// Whether anything can go now.
+pub fn Out.has_next(o: Out, passed: u64) -> bool { !o.behind.is_empty() || o.has_first(passed) }
+
+priv fn Out.has_first(o: Out, passed: u64) -> bool {
+    if o.logged <= passed { return !o.all.is_empty() }
+    let shut: Vec<wire.StreamId> = []
+    for i in 0..o.all.len() {
+        let .Some(one) = o.all.get(i) else { break }
+        if one.after <= passed && !is_in(shut, one.view) { return true }
+        if one.opens is .Some(v) { shut.push(v) }
+    }
+    false
+}
+
+priv fn is_in(views: [wire.StreamId], view: Option<wire.StreamId>) -> bool { if view is .Some(v) { views.any({ one => one == v }) } else { false } }
+
+/// Behind everything else, for bytes that are no answer a person waits for.
+pub fn Out.say_behind<M: wire.Message>(mut o: Out, message: M) {
+    if o.is_lost { return }
+    let frame = std.bytes.Bytes.new()
+    wire.encode(message, mut frame) ?? { o.is_lost = true; return }
+    o.behind.push_back(frame.view_of().to_vec())
+}
+
+pub fn Out.total(o: Out) -> u64 { o.waits + o.on_way }
+pub fn Out.is_empty(o: Out) -> bool { o.all.is_empty() && o.behind.is_empty() }
+/// No picture goes to it now.
+pub fn Out.is_full(o: Out) -> bool { o.total() > BEHIND }
+pub fn Out.has_picture(o: Out) -> bool { o.pictures > 0 }
+
+/// Whether a view has to skip output. The one that is typed into has more room, so others can't hold it up.
+pub fn Out.is_behind(o: Out, view: wire.StreamId) -> bool {
+    let all = o.total() - o.pictures
+    if all <= BEHIND { return false }
+    let room = if o.typed == Option.Some(view) { BEHIND } else { BEHIND / 16 }
+    all > 2 * BEHIND || (o.views.get_cloned(view) ?? 0) > room
+}
+
+/// Enough went that views which skipped something can go on.
+pub fn Out.has_room(o: Out) -> bool { o.total() < BEHIND / 4 }
+
+priv fn Out.took(mut o: Out, one: Queued, mut to: std.bytes.Bytes) {
+    let len = one.frame.len()
+    to.push_bytes(one.frame)
+    o.waits -= len
+    if one.is_picture { o.pictures -= len; return }
+    let .Some(view) = one.view else { return }
+    let left = (o.views.get_cloned(view) ?? len) - len
+    if left == 0 { let _ = o.views.remove(view) } else { o.views.insert(view, left) }
+}
+
+/// Moves what goes next to the end of `to`, up to a limit. All lines up to `passed` are in the log, or never get there.
+pub fn Out.take(mut o: Out, mut to: std.bytes.Bytes, passed: u64) {
+    let most = to.len() + AT_A_TIME
+    o.takes_first(mut to, most, passed)
+    o.before = o.all.len()
+    while !o.has_first(passed) && to.len() < most { to.push_bytes(o.behind.pop_front() ?? { return }) }
+}
+
+priv fn Out.takes_first(mut o: Out, mut to: std.bytes.Bytes, most: u64, passed: u64) {
+    if o.pictures == 0 && o.logged <= passed {
+        while to.len() < most { o.took(o.all.pop_front() ?? { return }, mut to) }
+        return
+    }
+    // What comes after a picture in its view stays behind it. All else overtakes that, answers and news of its block too.
+    let (rest, held): (std.VecDeque<Queued>, Vec<wire.StreamId>) = (std.VecDeque.new(), [])
+    // A view whose opening waits for the log shows nothing.
+    let shut: Vec<wire.StreamId> = []
+    // One part goes each time, behind the rest: it alone can be more than the limit.
+    let (part, is_short): (Option<Queued>, bool) = (.None, false)
+    while o.all.pop_front() is .Some(one) {
+        if one.after > passed || is_in(shut, one.view) { if one.opens is .Some(v) { shut.push(v) }; rest.push_back(one); continue }
+        let is_next = one.is_picture && part is .None && !is_short
+        let is_held = is_in(held, one.view)
+        if !one.is_picture && !is_held && to.len() < most { o.took(one, mut to); continue }
+        if one.is_picture && !is_held { if one.view is .Some(v) { held.push(v) } }
+        if is_next { part = .Some(move one) } else { is_short = true; rest.push_back(one) }
+    }
+    if part is .Some(one) { o.took(one, mut to) }
+    o.all = move rest
+}

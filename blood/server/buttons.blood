@@ -1,0 +1,42 @@
+/// The buttons of a mouse that viewers hold. Whoever leaves can't let go of one any more, so the server does it for
+/// them, outside of what they saw: in it that would be a click, and nobody clicked.
+namespace phuxd
+
+priv const EVENT: str = "terminal.event/1"
+priv const PRESS: i32 = 0
+priv const RELEASE: i32 = 1
+
+/// Left, right, middle and the two at the side. A wheel is four buttons too, and nobody holds those.
+priv fn is_held_down(button: i32) -> bool { (button >= 1 && button <= 3) || button == 8 || button == 9 }
+
+/// Remembers what this input holds, or lets go of.
+pub fn Host.holds_button(mut h: Host, at: At, format: str, bytes: [u8]) {
+    if format != EVENT { return }
+    let act = terminal.read_act(bytes) ?? { return }
+    let .Pointer(mouse) = act else { return }
+    if mouse.action > RELEASE || !is_held_down(mouse.button) { return }
+    let held = h.views.pressed.remove(at) ?? { [] }
+    held.retain({ button => button != mouse.button })
+    if mouse.action == PRESS { held.push(mouse.button) }
+    if !held.is_empty() { h.views.pressed.insert(at, held) }
+}
+
+/// This view is over: lets go of what it held and no other one does.
+pub fn Host.lets_go(mut h: Host, at: At, block: wire.BlockKey) {
+    let held = h.views.pressed.remove(at) ?? { return }
+    for other in h.views.of_block(block, .None) {
+        if h.views.pressed.get_cloned(other) is .Some(theirs) { held.retain({ button => !theirs.contains(button) }) }
+    }
+    for button in held { let _ = h.tell_input(block, .Pointer, EVENT, outside(RELEASE, button), h.next_operation(), .None, .None) }
+}
+
+/// That with this button, left of and above all that is seen, as `terminal.event/1` has it.
+priv fn outside(action: i32, button: i32) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    out.push_byte(terminal.EVENT_POINTER)
+    out.push_u32_be(action.to_u32())
+    out.push_u32_be(button.to_u32())
+    out.push_u16_be(0)
+    for _ in 0..2 { out.push_u64_be((-1.0f64).to_bits()) }
+    out.view_of().to_vec()
+}

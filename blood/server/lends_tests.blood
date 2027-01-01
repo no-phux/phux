@@ -1,0 +1,271 @@
+/// The ssh keys that a client lends, asked for at a real socket.
+namespace phuxd
+
+priv linear struct Lending { b: Bench, k: Keys, poll: std.sys.Poller, socket: str }
+
+priv bundle AtKeys = { std.os.Libc, std.sys.Poll, std.sys.Fs, std.sys.Process, Bsd }
+
+priv fn new_desk(at: str) -> Lending needs { AtKeys } fails { std.sys.IoError, wire.Fault, state.Refusal } {
+    let b = new_bench()?
+    b.h.lends.at = .Some("/run/keys")
+    b.h.now = 1
+    let notes: Vec<str> = []
+    Lending { b, k: Keys.open("$at/s", true, mut notes), poll: std.sys.Poll.open()?, socket: "$at/s" }
+}
+
+priv fn Lending.close(move d: Lending) needs { AtKeys } {
+    let Lending { k, poll, .. } = move d
+    (move k).close()
+    std.sys.Poll.close(mut poll) ?? {}
+}
+
+priv fn Lending.goes_round(mut d: Lending) needs { AtKeys } {
+    for _ in 0..3 {
+        d.k.step(mut d.b.h, mut d.poll)
+        let ready: Vec<std.sys.PollEvent> = []
+        let _ = std.sys.Poll.wait(mut d.poll, mut ready, .Some(10_000_000)) ?? 0
+        for e in ready { if Whose.of(e.token) is .Key(id) { d.k.ready(mut d.b.h, id, d.socket, e.hangup) } }
+    }
+    d.k.step(mut d.b.h, mut d.poll)
+}
+
+priv fn Lending.comes(d: Lending) -> std.os.Fd needs { AtKeys } fails { std.sys.IoError } {
+    std.os.unix_connect("${d.socket}.ssh-agent") catch { e => fail std.sys.io_of(e.code, "") }
+}
+
+/// Says this message, with its length unless another is named.
+priv fn asks_agent(fd: std.os.Fd, message: [u8], len: Option<u32> = .None) needs { AtKeys } {
+    let out = std.bytes.Bytes.new()
+    out.push_u32_be(len ?? message.len().to_u32())
+    out.push_bytes(message)
+    let _ = std.os.send(fd, out.view_of()) ?? 0
+}
+
+/// What there is for a program, in hex; `over` once that is the end.
+priv fn says_agent(fd: std.os.Fd) -> str needs { AtKeys } {
+    std.os.set_nonblocking(fd) ?? {}
+    let buf = [0u8; 64]
+    match try std.os.recv(fd, mut buf) { .Ok(n) => if n == 0 { "over" } else { std.enc.hex_str(buf[..n]) }, .Err(_) => "waits" }
+}
+
+priv fn Lending.offers(mut d: Lending, client: u32) -> u32 {
+    let (_, request_id) = d.b.next()
+    d.b.asks(client, .BlockRead(client.BlockRead { request_id, to: .Host, method: "host.ssh_next", args: json_of("{}") }))
+    request_id
+}
+
+priv fn Lending.replies(mut d: Lending, client: u32, id: u64, message: [u8]) -> str fails { wire.Fault } {
+    let out = std.bytes.Bytes.new()
+    out.push_u64_be(id)
+    out.push_bytes(message)
+    d.b.calls(client, .Host, "host.ssh_reply", wire.Opaque { format: SSH_AGENT, bytes: std.bytes.Bytes.into_vec(move out) })
+    let told = d.b.heard(client)?.fails
+    if told.is_empty() { "" } else { told[0].message.clone() }
+}
+
+test "a request to list or sign goes to who offered last, and only that client answers it" {
+    provide { std.sys.Host, std.os.Libc, Bsd } {
+        let at = short_dir()?
+        defer at.close() ?? {}
+        let d = new_desk(at.path())?
+        defer (move d).close()
+        let (first, lender) = (d.b.owner(), d.b.owner())
+        let _ = d.offers(first)
+        let _ = d.offers(lender)
+        let fd = d.comes()?
+        defer std.os.close_quiet(move fd)
+        asks_agent(fd, [11])
+        d.goes_round()
+        let (waits, got, other) = (says_agent(fd), d.b.heard(lender)?.answered, d.b.heard(first)?.results.len())
+        let wrong = d.replies(first, 1, [12, 1])?
+        let right = d.replies(lender, 1, [12, 0])?
+        d.goes_round()
+        let list = says_agent(fd)
+        // What comes while it does not wait is there when it asks again. An answer to something else is a no.
+        asks_agent(fd, [13, 0])
+        d.goes_round()
+        let _ = d.offers(lender)
+        let signs = d.b.heard(lender)?.results.len()
+        let _ = d.replies(lender, 2, [12, 0])?
+        d.goes_round()
+        let no = says_agent(fd)
+        let again = d.replies(lender, 2, [14, 0])?
+        assert waits == "waits" && other == 0 && got.len() <= 1
+        assert wrong.contains("no ssh-agent request 1 waits for you")
+        assert right == ""
+        assert list == "000000020c00"
+        assert signs == 1 && no == "0000000105" && again.contains("no ssh-agent request 2")
+    }
+}
+
+test "a program hears a no at once when nobody lends, and nothing but lists and signatures is passed on" {
+    provide { std.sys.Host, std.os.Libc, Bsd } {
+        let at = short_dir()?
+        defer at.close() ?? {}
+        let d = new_desk(at.path())?
+        defer (move d).close()
+        let fd = d.comes()?
+        defer std.os.close_quiet(move fd)
+        asks_agent(fd, [11])
+        d.goes_round()
+        let nobody = says_agent(fd)
+        let looks = d.b.guest([everywhere([.Inventory, .Observe])])
+        let _ = d.offers(looks)
+        let may_not = d.b.reason(looks)?
+        let lender = d.b.guest([everywhere([.Input])])
+        let _ = d.offers(lender)
+        // Add a key, take all away, lock.
+        for kind in [17u8, 19, 22] { asks_agent(fd, [kind, 0]) }
+        d.goes_round()
+        let (others, heard) = (says_agent(fd), d.b.heard(lender)?.results.len())
+        asks_agent(fd, [11])
+        d.goes_round()
+        let _ = d.b.heard(lender)?
+        if d.b.h.at(lender) is .Some(i) { d.b.h.clients[i].viewer.rights.clauses = .Some([]) }
+        d.goes_round()
+        let withdrawn = says_agent(fd)
+        asks_agent(fd, [11], .Some(300_000))
+        d.goes_round()
+        let (long, over) = (says_agent(fd), says_agent(fd))
+        assert nobody == "0000000105" && may_not != "" && others == "000000010500000001050000000105" && heard == 0
+        assert withdrawn == "0000000105" && long == "0000000105" && over == "over" && d.k.lines.is_empty()
+    }
+}
+
+test "who lends and does not answer is not waited for, and the block hears of it once" {
+    let b = new_bench()?
+    let block = b.block(b.ours)?
+    b.h.lends.at = .Some("/run/keys")
+    let client = b.owner()
+    b.h.now = 1
+    let (_, request_id) = b.next()
+    b.asks(client, .BlockRead(client.BlockRead { request_id, to: .Host, method: "host.ssh_next", args: json_of("{}") }))
+    let id = b.h.asks_keys(.Some(block), [11]) ?? 0
+    let due = b.h.lends.until() ?? 0
+    b.h.now += LENDS_NS
+    b.h.settles_lends()
+    let answers = b.h.takes_key_answers()
+    let noted = b.h.lends.noted.len()
+    let _ = b.h.asks_keys(.Some(block), [11])
+    b.h.now += LENDS_NS
+    b.h.settles_lends()
+    assert id == 1 && due == 1 + LENDS_NS && answers.len() == 1 && answers[0].1 == [5u8] && noted == 1 && b.h.lends.noted.len() == 1
+}
+
+test "no socket is there unless the settings want it, and a file with its name stays" {
+    provide { std.sys.Host, std.os.Libc } {
+        let at = short_dir()?
+        defer at.close() ?? {}
+        let notes: Vec<str> = []
+        let on = Keys.open("${at.path()}/s", true, mut notes)
+        let path = on.at() ?? ""
+        // One that a server left is taken away, also when it is off now.
+        let off = Keys.open("${at.path()}/s", false, mut notes)
+        let is_left = (try std.sys.Fs.lstat(path)).is_ok()
+        (move on).close()
+        std.sys.Fs.write(path, std.bytes.of_str("mine")) ?? {}
+        let blocked = Keys.open("${at.path()}/s", true, mut notes)
+        let (is_off, is_blocked) = (off.at() is .None, blocked.at() is .None)
+        (move off).close()
+        (move blocked).close()
+        assert path.ends_with("/s.ssh-agent") && !is_left && is_off && is_blocked && (std.sys.Fs.read_text(path) ?? "") == "mine"
+    }
+}
+
+test "whoever asked is told when its lender went, also if another program asks at that time" {
+    let b = new_bench()?
+    b.h.lends.at = .Some("/run/keys")
+    b.h.now = 1
+    let client = b.owner()
+    let (_, request_id) = b.next()
+    b.asks(client, .BlockRead(client.BlockRead { request_id, to: .Host, method: "host.ssh_next", args: json_of("{}") }))
+    let first = b.h.asks_keys(.None, [11]) ?? 0
+    b.h.leave(client)
+    let second = b.h.asks_keys(.None, [11])
+    b.h.settles_lends()
+    let answers = b.h.takes_key_answers()
+    assert first == 1 && second is .None && answers.len() == 1 && answers[0].0 == 1 && b.h.lends.until() is .None
+}
+
+test "what a program asks ahead is heard in its turn and not without end, and its end is noticed" {
+    provide { std.sys.Host, std.os.Libc, Bsd } {
+        let at = short_dir()?
+        defer at.close() ?? {}
+        let d = new_desk(at.path())?
+        defer (move d).close()
+        let lender = d.b.owner()
+        let _ = d.offers(lender)
+        let (many, ahead) = (d.comes()?, d.comes()?)
+        defer std.os.close_quiet(move ahead)
+        std.os.set_nonblocking(many) ?? {}
+        // A list, and behind it more than one request can be.
+        asks_agent(many, [11])
+        let more = Vec.zeroed_u8(65536)
+        for _ in 0..40 { let _ = std.os.send(many, more) ?? 0; d.goes_round() }
+        let (waits, heard) = (d.k.lines.count({ one => one.waits is .Some(_) }), d.k.lines[0].rx.len())
+        for _ in 0..3 { asks_agent(ahead, [19]) }
+        d.goes_round()
+        let all = says_agent(ahead)
+        std.os.close_quiet(move many)
+        d.goes_round()
+        assert waits == 1 && heard <= 4 + LONGEST_KEY_MESSAGE + READS_KEYS
+        assert all == "000000010500000001050000000105" && d.k.lines.len() == 1 && d.b.h.lends.until() is .None
+    }
+}
+
+test "a program that is full of requests still gets the rest of a long answer once it reads" {
+    provide { std.sys.Host, std.os.Libc, Bsd } {
+        let at = short_dir()?
+        defer at.close() ?? {}
+        let d = new_desk(at.path())?
+        defer (move d).close()
+        let lender = d.b.owner()
+        let _ = d.offers(lender)
+        let _ = d.offers(lender)
+        let slow = d.comes()?
+        defer std.os.close_quiet(move slow)
+        std.os.set_nonblocking(slow) ?? {}
+        asks_agent(slow, [11])
+        asks_agent(slow, [11])
+        let more = Vec.zeroed_u8(65536)
+        for _ in 0..40 { let _ = std.os.send(slow, more) ?? 0; d.goes_round() }
+        let first = d.k.lines[0].waits.get()?
+        let list = Vec.zeroed_u8(255_000)
+        list[0] = 12
+        let no = d.replies(lender, first, list)?
+        d.goes_round()
+        let (left, watched) = (d.k.lines[0].tx.len(), d.k.lines[0].watched)
+        let (got, buf) = (0u64, Vec.zeroed_u8(65536))
+        for _ in 0..20 {
+            while (try std.os.recv(slow, mut buf)) is .Ok(n) { got += n }
+            d.goes_round()
+        }
+        assert no == "" && left > 0 && watched == Option.Some(Wants.Write)
+        assert got == 255_004 && d.k.lines.len() == 1
+    }
+}
+
+test "who asks before the store has its block waits for that, and is then known by it" {
+    provide { std.sys.Host, std.os.Libc, Bsd } {
+        let at = short_dir()?
+        defer at.close() ?? {}
+        let d = new_desk(at.path())?
+        defer (move d).close()
+        let block = d.b.opens(d.b.session("work")?)?
+        let fd = d.comes()?
+        defer std.os.close_quiet(move fd)
+        d.goes_round()
+        // Whoever asks in this test is who leads the block.
+        let me = d.k.lines[0].leaders[0].clone()
+        d.b.h.change_or_note(state.Caller.server(), .Op(.SessionCreate(wire.OpSessionCreate { name: "other", lifetime: .Persistent, attrs: wire.Attrs {}, tabs: [] })), Beside {})
+        d.b.h.heard(1, .Started(creator.Started { generation: wire.CreatorGeneration { n: 1 }, block, run: d.b.run_of(block), proc: .Some(me) }))
+        asks_agent(fd, [11])
+        for _ in 0..2 {
+            d.goes_round()
+            assert says_agent(fd) == "waits" && d.b.h.lends.noted.is_empty()
+            d.b.store_says(true)
+        }
+        d.goes_round()
+        assert says_agent(fd) == "0000000105" && d.b.h.lends.noted.len() == 1 && d.b.h.lends.noted[0].0 == block
+    }
+}

@@ -1,0 +1,211 @@
+/// What terminal-browser asks of the terminal that it runs in, in its protocol 1: a line of JSON, and one for the
+/// answer. Which tiles there are, one more beside another, and text for one of them.
+namespace phuxd
+
+priv const SPEAKS: u64 = 1
+/// Its `focusPane` is not among them: each client has a focus of its own.
+priv const METHODS: str = "[\"getCurrentPane\",\"listPanes\",\"neighbor\",\"split\",\"sendText\",\"pasteKey\"]"
+/// The only request of its client.
+priv const ONLY: u32 = 1
+
+/// The program says its number too, which the kernel knows better.
+@derive(std.Json)
+priv struct BrowserCaller { cwd: str }
+
+@derive(std.Json)
+pub struct BrowserAsk { pub id: str, method: str, params: std.json.Value = std.json.Value.Null, caller: BrowserCaller }
+
+/// Why nothing was done.
+pub struct Refusing { id: str = "", pub why: str }
+
+@derive(std.Json)
+priv struct Pane { id: str, tab: str }
+@derive(std.Json)
+priv struct ListedPane { id: str, tab: str, tty: Option<str>, command: Option<str> }
+
+@derive(Copy, std.Json)
+priv struct SaysHello { protocol: u64 }
+@derive(std.Json)
+priv struct AsksCurrent { tty: Option<str> = .None }
+@derive(std.Json)
+priv struct AsksNeighbor { from: Pane, direction: str }
+@derive(std.Json)
+priv struct AsksSplit { from: Pane, direction: str, command: Vec<str>, size: Option<f64> = .None }
+@derive(std.Json)
+priv struct AsksText { pane: str, text: str }
+@derive(std.Json)
+priv struct AsksPaste { pane: str }
+
+/// A tile on a screen of this computer.
+priv struct Tile { tab: wire.TabKey, row: wire.Block }
+
+pub fn answer_of(id: str, result: str) -> str { "{\"id\":${std.json.encode(id)},\"result\":$result}" }
+pub fn refusal_of(id: str, why: str) -> str { "{\"id\":${std.json.encode(id)},\"error\":{\"message\":${std.json.encode(why)}}}" }
+pub fn Refusing.answer(r: Refusing) -> str { refusal_of(r.id, r.why) }
+pub fn BrowserAsk.answered(a: BrowserAsk, result: str) -> str { answer_of(a.id, result) }
+pub fn BrowserAsk.refused(a: BrowserAsk, why: str) -> str { refusal_of(a.id, why) }
+
+pub fn BrowserAsk.of(line: [u8]) -> BrowserAsk fails { Refusing } {
+    match try std.json.decode_bytes<BrowserAsk>(line) {
+        .Ok(ask) => ask,
+        .Err(why) => {
+            let id = match try std.json.decode_bytes<std.json.Value>(line) { .Ok(all) => word(all, "id") ?? "", .Err(_) => "" }
+            fail Refusing { id, why: "that is no request: ${why.format()}" }
+        },
+    }
+}
+
+priv fn BrowserAsk.read<T: std.Json>(a: BrowserAsk) -> T fails { Refusing } {
+    std.json.decode<T>(a.params.encode()) catch { why => fail no_way("`${a.method}` takes something else: ${why.format()}") }
+}
+
+priv fn no_way(why: str) -> Refusing { Refusing { why: why.clone() } }
+
+/// The result, unless the answer comes as a message to this client.
+pub fn Host.hears_browser(mut h: Host, client: u32, ask: BrowserAsk) -> Option<str> needs { std.sys.Fs, Bsd } fails { Refusing } {
+    let .Some(i) = h.at(client) else { fail no_way("it is gone") }
+    match ask.method {
+        "hello" => {
+            if ask.read<SaysHello>()?.protocol != SPEAKS { fail no_way("phux speaks protocol $SPEAKS of terminal-browser") }
+            return .Some("{\"name\":\"phux\",\"methods\":$METHODS}")
+        },
+        "getCurrentPane" => return .Some(pane_of(h.current(i, ask.read<AsksCurrent>()?.tty))),
+        "listPanes" => {
+            let all = [ListedPane { id: t.id(), tab: t.tab.text(), tty: t.tty(), command: h.runs(t) } for t in h.tiles(i)]
+            return .Some("{\"panes\":${std.json.encode(all)}}")
+        },
+        "neighbor" => return .Some(pane_of(h.neighbor(i, ask.read<AsksNeighbor>()?)?)),
+        "split" => h.splits(i, ask.read<AsksSplit>()?, ask.caller.cwd)?,
+        "sendText" => { let said = ask.read<AsksText>()?; h.types_in(i, said.pane, pasted(said.text))? },
+        "pasteKey" => h.types_in(i, ask.read<AsksPaste>()?.pane, PASTE_KEY.to_vec())?,
+        _ => fail no_way("phux has no `${ask.method}` for terminal-browser"),
+    }
+    .None
+}
+
+// ---- Tiles ----
+
+priv fn Tile.id(t: Tile) -> str { "@${t.row.alias.n}" }
+
+priv fn pane_of(t: Option<Tile>) -> str {
+    let pane: Option<Pane> = if t is .Some(t) { .Some(Pane { id: t.id(), tab: t.tab.text() }) } else { .None }
+    "{\"pane\":${std.json.encode(pane)}}"
+}
+
+/// The terminal of the program in it, whoever made the block.
+priv fn Tile.tty(t: Tile) -> Option<str> needs { std.sys.Fs, Bsd } {
+    let run = t.row.run.clone()?
+    if !state.may_run(run.state) { return .None }
+    tty_of(run.proc?.pid)
+}
+
+@derive(std.Json)
+priv struct InFront { foreground: str = "", script: Option<str> = .None }
+@derive(std.Json)
+priv struct TellsFront { occupant: Option<InFront> = .None }
+
+/// The program in front, if its creator says so in the words of a terminal.
+priv fn Host.runs(h: Host, t: Tile) -> Option<str> {
+    let detail = h.live.blocks.get_cloned(t.row.key)?.status?.detail?
+    let front = (std.json.decode<TellsFront>(detail.text()) ?? { return .None }).occupant?
+    .Some(front.script ?? front.foreground)
+}
+
+/// Every tile that this client can see, in the order of sessions and tabs.
+priv fn Host.tiles(h: Host, i: u64) -> Vec<Tile> {
+    let v = h.clients[i].viewer
+    let all: Vec<Tile> = []
+    h.m.sessions.for_each { key, _row =>
+        let .Some(session) = v.session(h.m, key) else { return }
+        for at in session.tabs {
+            let .Some(tab) = v.tab(h.m, at, key) else { continue }
+            for block in state.blocks_of(tab.layout) {
+                if v.block(h.m, block, key) is .Some(row) { if row.home is .Here { all.push(Tile { tab: at, row }) } }
+            }
+        }
+    }
+    all
+}
+
+priv fn Host.called(h: Host, i: u64, id: str) -> Tile fails { Refusing } {
+    h.tiles(i).find({ t => t.id() == id }) ?? { fail no_way("there is no tile $id") }
+}
+
+/// The one that is meant, if it is still in that tab.
+priv fn Host.still(h: Host, i: u64, named: Pane) -> Tile fails { Refusing } {
+    let t = h.called(i, named.id)?
+    if t.tab.text() != named.tab { fail no_way("${named.id} is in another tab now") }
+    t
+}
+
+/// The one with this terminal, else the one that the program runs in. One terminal-browser draws in several and says
+/// which it means.
+priv fn Host.current(h: Host, i: u64, tty: Option<str>) -> Option<Tile> needs { std.sys.Fs, Bsd } {
+    let all = h.tiles(i)
+    if tty is .Some(_) { for t in all { if t.tty() == tty { return .Some(t.clone()) } } }
+    let own = h.clients[i].caller.block?
+    all.find({ t => t.row.key == own.block })
+}
+
+priv fn side_of(direction: str) -> wire.Side fails { Refusing } {
+    match direction { "right" => .Right, "left" => .Left, "down" => .Below, "up" => .Above, _ => fail no_way("`$direction` is no direction") }
+}
+
+/// The first of those on that side.
+priv fn Host.neighbor(h: Host, i: u64, ask: AsksNeighbor) -> Option<Tile> fails { Refusing } {
+    let from = h.still(i, ask.from)?
+    let side = match side_of(ask.direction)? { .Left => "left", .Right => "right", .Above => "above", .Below => "below" }
+    let found = match try edge.resolve(side, .Some(h.m.reference(from.row)), .None, h.name, h.clients[i].viewer, h.m) {
+        .Ok(.Blocks(all)) => all.blocks.clone(),
+        .Ok(.Elsewhere { .. }) => [],
+        .Err(no) => if no.refusal.reason == "nothing_there" { return .None } else { fail no_way(no.message) },
+    }
+    if found.is_empty() { return .None }
+    h.tiles(i).find({ t => t.row.key == found[0].block.block })
+}
+
+// ---- What it changes ----
+
+/// Where the divider is, for a new tile on `side` that gets `part` of the room.
+pub fn share_for(side: wire.Side, part: f64) -> wire.Share fails { Refusing } {
+    let n = if part > 0.0 && part < 1.0 { (part * 10_000.0 + 0.5).to_u64() } else { 0 }
+    if n == 0 || n >= wire.Share.WHOLE.to_u64() { fail no_way("the size of a split is between 0 and 1") }
+    let first = match side { .Left | .Above => n.to_u16(), .Right | .Below => wire.Share.WHOLE - n.to_u16() }
+    wire.Share { n: first }
+}
+
+priv fn Host.splits(mut h: Host, i: u64, ask: AsksSplit, cwd: str) fails { Refusing } {
+    let (from, side) = (h.still(i, ask.from)?, side_of(ask.direction)?)
+    let share: Option<wire.Share> = if ask.size is .Some(part) { .Some(share_for(side, part)?) } else { .None }
+    if ask.command.is_empty() || ask.command[0] == "" { fail no_way("there is no command to run") }
+    let made_by = command_flavor() catch { _ => fail no_way("nothing here runs commands") }
+    let bytes = std.bytes.of_str(terminal.options_for(terminal.Launch { argv: ask.command.clone(), cwd: .Some(cwd.clone()) }))
+    let block = wire.NewBlock { made_by, options_digest: wire.Digest { bytes: std.crypto.sha256(bytes) }, on_end: .Remove, reach: .Granted, start: .Yes, borrow: false }
+    let op: wire.Op = .Open(wire.OpOpen { block, at: .Beside(wire.PlaceAtBeside { block: from.row.key, side, share }) })
+    h.asks_as(i, .Apply(client.Apply { request_id: ONLY, operation: h.fresh_operation(), op, options: .Some([wire.Opaque { format: terminal.OPTIONS, bytes }]) }))
+}
+
+priv fn command_flavor() -> wire.FlavorRef fails { wire.Fault } {
+    wire.FlavorRef { creator: wire.CreatorName.new(terminal.NAME)?, flavor: wire.FlavorName.new(terminal.COMMAND)? }
+}
+
+/// Control and V, pressed.
+pub const PASTE_KEY: [u8; 20] = [0, 0, 0, 0, 1, 0, 0, 0, 41, 0, 2, 0, 2, 0, 0, 1, 0, 0, 0, 118]
+
+/// Somebody vouches for it: the person pasted it there.
+pub fn pasted(text: str) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    out.push_byte(terminal.EVENT_PASTE)
+    out.push_byte(0)
+    out.push_u32_be(text.len().to_u32())
+    out.push_str(text)
+    out.view_of().to_vec()
+}
+
+priv fn Host.types_in(mut h: Host, i: u64, id: str, event: Vec<u8>) fails { Refusing } {
+    let block = h.m.reference(h.called(i, id)?.row)
+    let input = wire.Opaque { format: "terminal.event/1", bytes: event.clone() }
+    h.asks_as(i, .SendInput(client.SendInput { request_id: ONLY, operation: h.fresh_operation(), block, act: .Program, input }))
+}
+
+priv fn Host.asks_as(mut h: Host, i: u64, move ask: wire.FromClient) { h.ask(h.clients[i].id, move ask) }

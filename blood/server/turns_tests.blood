@@ -1,0 +1,44 @@
+namespace phuxd
+
+test "what somebody types and its echo go before a flood" {
+    let t = Turns {}
+    assert !t.next([.Output])
+    // The key, in a round of its own, and then the flood.
+    assert t.next([.Output, .Typing])
+    assert !t.next([.Output])
+    // Its echo.
+    assert t.next([.Typing, .Output, .Output])
+    assert !t.next([.Output])
+}
+
+test "a flood has every other round whatever is typed" {
+    let (t, rounds) = (Turns {}, 0u64)
+    for _ in 0..100 { if !t.next([.Typing, .Output]) { rounds += 1 } }
+    assert rounds == 50
+}
+
+test "nothing waits where nobody types, and who types waits for nothing" {
+    let t = Turns {}
+    for _ in 0..3 { assert !t.next([.Output, .Other, .Output]) }
+    for _ in 0..3 { assert !t.next([.Typing, .Other]) }
+}
+
+test "what a program wrote last comes though it waited and nothing else happens" {
+    provide { std.os.Libc } { provide { std.sys.Host } {
+        let poll = std.sys.Poll.open()?
+        let ready: Vec<std.sys.PollEvent> = []
+        let (ours, theirs) = std.os.unix_pair_nonblocking()?
+        let _ = try std.sys.Poll.register_fd(mut poll, ours.borrow(), std.sys.Token { raw: 7 }, std.sys.Interest.of(.Readable))
+        // The flood ends in the very moment in which somebody types.
+        let _ = std.os.send(theirs, b"the end") ?? 0
+        let t = Turns {}
+        let first = std.sys.Poll.wait(mut poll, mut ready, .Some(1_000_000_000)) ?? 0
+        let waits = t.next([.Typing, .Output])
+        // No key and no output is to come, and no time has to pass.
+        let then = std.sys.Poll.wait(mut poll, mut ready, .Some(1_000_000_000)) ?? 0
+        std.sys.Poll.close(mut poll) ?? {}
+        std.os.close_quiet(move ours)
+        std.os.close_quiet(move theirs)
+        assert first == 1 && waits && then == 1 && !t.next([.Output])
+    } }
+}
