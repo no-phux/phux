@@ -162,7 +162,7 @@ pub fn Edge.hear(mut e: Edge, mut host: Host, mut conns: Vec<Conn>, mut next: u6
                 if ask is .Some(number) { host.says_listeners(number) }
             },
             // There is no signed log yet. Here it is at least to be read.
-            .Saw(what) => host.notes.push("the edge says: $what"),
+            .Saw(what) => host.notes.push("at ${host.at.n} the edge says: $what"),
             .Computers(all) => host.edge.computers = all.clone(),
         }
     }
