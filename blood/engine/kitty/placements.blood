@@ -1,37 +1,6 @@
 /// Kitty placements: walking them, reading one, and following a relative one to its root.
 namespace engine
 
-@export("ghostty_kitty_graphics_get")
-pub fn kitty_graphics_get(graphics: Option<Addr>, data: i32, out: Option<Addr>) -> i32 {
-    provide { std.Unsafe, Heap } {
-        let (.Some(graphics), .Some(out)) = (graphics, out) else { return INVALID }
-        if data < 0 || data > 3 { return UNSUPPORTED }
-        if data == 0 { return INVALID }
-        let .Some(term) = take(graphics) else { return INVALID }
-        defer { give(graphics, move term) }
-        if data == 2 { return store<u64>(out, storage_generation(term[0])) }
-        let .Some(walk) = load<Slot>(out).get() else { return INVALID }
-        if data == 1 { start_placement_walk(term[0], walk) } else { start_image_walk(mut term[0], walk) }
-    }
-}
-
-/// 0 until the first change.
-priv fn storage_generation(term: Term) -> u64 {
-    let changes = term.vt.sink.kitty.revision()
-    if changes == 0 { return 0 }
-    unique_generation(term, changes)
-}
-
-priv fn start_placement_walk(term: Term, walk: Addr) -> i32 needs { std.Unsafe, Heap } {
-    let all = screen_placements(term)
-    let bytes = std.mem.size_of<Placed>()
-    let .Some(items) = c_malloc(all.len() * bytes + 8) else { return OUT_OF_MEMORY }
-    for i in 0..all.len() { let _ = store<Placed>(items.at(i * bytes), all[i]) }
-    let old = load<PlacementWalk>(walk)
-    c_release(old.items)
-    store<PlacementWalk>(walk, PlacementWalk { items: items.slot(), count: all.len(), at: -1, ..old })
-}
-
 /// Every placement of the active screen, oldest first.
 pub fn screen_placements(term: Term) -> Vec<Placed> {
     let alternate = term.vt.is_alt_screen()
@@ -98,19 +67,12 @@ pub fn find_placement(st: vt.KittyGraphicsStore, alternate: bool, image: u32, id
     st.placements.find_index { p => p.alt_screen == alternate && p.image_id == image && p.placement_id == id }
 }
 
-/// The same of those that placeholder characters draw.
-pub fn find_virtual(st: vt.KittyGraphicsStore, alternate: bool, image: u32, id: u32) -> Option<u64> {
-    if id == 0 { return preferred_placement(st, alternate, image, .Virtual) }
-    let i = find_placement(st, alternate, image, id)?
-    if st.placements[i].anchor is .Virtual { .Some(i) } else { .None }
-}
-
 /// Which placements are looked at.
 @derive(Copy, Eq)
 priv enum Among { Any, Virtual }
 
 /// The lowest id a program gave, or else the oldest placement without one.
-priv fn preferred_placement(st: vt.KittyGraphicsStore, alternate: bool, image: u32, among: Among) -> Option<u64> {
+pub fn preferred_placement(st: vt.KittyGraphicsStore, alternate: bool, image: u32, among: Among) -> Option<u64> {
     let best: Option<u64> = .None
     for i in 0..st.placements.len() {
         let p = st.placements[i]
@@ -122,78 +84,4 @@ priv fn preferred_placement(st: vt.KittyGraphicsStore, alternate: bool, image: u
         if better { best = .Some(i) }
     }
     best
-}
-
-@export("ghostty_kitty_graphics_placement_iterator_new")
-pub fn placement_iterator_new(allocator: Option<Addr>, out: Option<Addr>) -> i32 {
-    provide { std.Unsafe } { provide { Heap, Call } {
-        let .Some(out) = out else { return INVALID }
-        handle_new<PlacementWalk>(allocator, out, PlacementWalk { items: null(), count: 0, at: -1, mask: 0, reserved: 0 })
-    } }
-}
-
-@export("ghostty_kitty_graphics_placement_iterator_free")
-pub fn placement_iterator_free(walk: Option<Addr>) {
-    provide { std.Unsafe } { provide { Heap, Call } {
-        let .Some(walk) = walk else { return }
-        c_release(load<PlacementWalk>(walk).items)
-        handle_free(.Some(walk))
-    } }
-}
-
-/// 0 below the background, 1 below the text, 2 above it.
-pub fn layer_of(z: i32) -> i32 { if z < -1073741824 { 0 } else if z < 0 { 1 } else { 2 } }
-
-@export("ghostty_kitty_graphics_placement_next")
-pub fn placement_next(walk: Option<Addr>) -> bool {
-    provide { std.Unsafe } {
-        let .Some(walk) = walk else { return false }
-        let w = load<PlacementWalk>(walk)
-        let at = w.at + 1
-        while at < w.count.to_i64() && !wanted(w, at) { at += 1 }
-        let _ = store<PlacementWalk>(walk, PlacementWalk { at: std.num.min(at, w.count.to_i64()), ..w })
-        at < w.count.to_i64()
-    }
-}
-
-priv fn wanted(w: PlacementWalk, at: i64) -> bool needs { std.Unsafe } {
-    if w.mask == 0 { return true }
-    let p = load<Placed>(w.items.at(at.to_u64() * std.mem.size_of<Placed>()))
-    ((w.mask >> layer_of(p.z).to_u32()) & 1) == 1
-}
-
-priv fn current(walk: Addr) -> Option<Placed> needs { std.Unsafe } {
-    let w = load<PlacementWalk>(walk)
-    if w.at < 0 || w.at >= w.count.to_i64() { return .None }
-    .Some(load<Placed>(w.items.at(w.at.to_u64() * std.mem.size_of<Placed>())))
-}
-
-@export("ghostty_kitty_graphics_placement_get")
-pub fn placement_get(walk: Option<Addr>, data: i32, out: Option<Addr>) -> i32 {
-    let (.Some(walk), .Some(out)) = (walk, out) else { return INVALID }
-    provide { std.Unsafe } {
-        let .Some(p) = current(walk) else { return INVALID }
-        placement_data(p, data, out)
-    }
-}
-
-priv fn placement_data(p: Placed, data: i32, out: Addr) -> i32 needs { std.Unsafe } {
-    if data < 0 || data > 14 { return UNSUPPORTED }
-    if data == 0 { return INVALID }
-    match data {
-        1 => store<u32>(out, p.image_id),
-        2 => store<u32>(out, p.placement_id),
-        3 => store<bool>(out, p.kind == VIRTUAL),
-        4 => store<u32>(out, p.x_off),
-        5 => store<u32>(out, p.y_off),
-        6 => store<u32>(out, p.src_x),
-        7 => store<u32>(out, p.src_y),
-        8 => store<u32>(out, p.src_w),
-        9 => store<u32>(out, p.src_h),
-        10 => store<u32>(out, p.cols),
-        11 => store<u32>(out, p.rows),
-        12 => store<i32>(out, p.z),
-        13 => store<bool>(out, p.preferred),
-        _ => store<bool>(out, p.external),
-    }
 }

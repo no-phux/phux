@@ -93,17 +93,16 @@ stdenv.mkDerivation (
       cp -R ${source}/pkg/ui/tokens "$workspace/pkg/ui/tokens"
       chmod -R u+w "$workspace"
       cd "$workspace"
-      echo 'Workspace { members: ["engine", "pkg/vt", "pkg/ui/tokens"] }' > workspace.blood
-      # It names the sources to fetch.
-      rm engine/package.lock
+      echo 'Workspace { members: ["engine", "engine/c", "pkg/vt", "pkg/ui/tokens"] }' > workspace.blood
       # What only their own tests use is not here.
       sed -i '/^ *test_deps:/d' pkg/vt/package.blood pkg/ui/tokens/package.blood
       sed -i -E 's|source: \.Git \{.*path: "([^"]+)" \}|source: .Path { path: "../\1" }|' engine/package.blood
-      ! grep -F .Git engine/package.blood
-      cd engine
+      sed -i -E 's|source: \.Git \{.*path: "([^"]+)" \}|source: .Path { path: "../../\1" }|' engine/c/package.blood
+      ! grep -F .Git engine/package.blood engine/c/package.blood
+      cd engine/c
       mkdir -p "$out/lib" "$out/include/ghostty"
       # The Rust bindings check for the header.
-      ${compiler}/blood build engine --rt-prefix engine --emit staticlib \
+      ${compiler}/blood build . --rt-prefix engine --emit staticlib \
         --emit-header "$out/include/ghostty/vt.h" -o "$out/lib/libghostty-vt.a" < /dev/null
       sh ${../packaging/check-engine-baseline.sh} "$out"
       runHook postBuild
