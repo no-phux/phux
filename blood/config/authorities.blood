@@ -1,0 +1,34 @@
+/// Who vouches for the servers that this computer paired with: `known-authorities` beside the settings. Pairing writes it.
+/// crates/phux-config-core/src/known_authorities.rs is the reference.
+namespace config.authorities
+
+/// Whether somebody is pinned there for the server with this key: 64 hex digits, in any case.
+pub fn has(text: str, key: str) -> bool {
+    let wanted = digits(key)
+    std.text.lines(text).any({ line => named(line) == .Some(wanted.clone()) })
+}
+
+pub fn store() -> str needs { std.sys.Env } {
+    let path = config.config_path()
+    "${path[..path.rfind("/") ?? 0]}/known-authorities"
+}
+
+/// Whom a line is for, when nothing is wrong with it.
+priv fn named(line: str) -> Option<str> {
+    let parts = [p.clone() for p in line.trim().split(" ") if !p.is_empty()]
+    if parts.len() != 2 || parts[0].starts_with("#") || digits(parts[1].strip_prefix("sha256:") ?? parts[1].clone()).len() != 64 { return .None }
+    let key = digits(parts[0])
+    if key.len() == 64 && !parts[0].contains("@") { .Some(key) } else { .None }
+}
+
+priv fn digits(text: str) -> str {
+    let out = ""
+    for c in std.text.lower(text).chars() { if c >= '0' && c <= '9' || c >= 'a' && c <= 'f' { out.push_scalar(c) } }
+    out
+}
+
+test "only a whole line for that very key pins somebody" {
+    let (key, by) = ("ab".repeat(32), "cd".repeat(32))
+    assert has("# who\n${std.text.upper(key)} sha256:${by}\n", key)
+    for text in ["", "${key}\n", "# ${key} sha256:${by}", "${key}@route sha256:${by}", "${key} sha256:${by} more", "${by} sha256:${key}", "${key} sha256:12"] { assert !has(text, key) }
+}
