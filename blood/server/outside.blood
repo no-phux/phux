@@ -254,7 +254,8 @@ pub fn Outside.sees_it_end(mut o: Outside, now: u64) needs { terminal.Tty } {
 priv fn Loop.starts_edge(mut l: Loop, mut host: Host, now: u64) needs { Io } {
     if l.outside.argv.is_empty() || !l.outside.is_gone() || l.outside.ends is .Some(_) || now < l.outside.again_at { return }
     if (try puts_edge(l.outside.argv[0])) is .Err(no) {
-        host.notes.push("nobody can connect from outside: ${no.why}")
+        // A disk can be full for days.
+        if host.no_edge != no.why { host.notes.push("nobody can connect from outside: ${no.why}") }
         host.no_edge = no.why
         l.outside.again_at = now + MOST_PAUSE_NS
         return

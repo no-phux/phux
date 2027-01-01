@@ -60,10 +60,15 @@ pub fn puts_edge(path: str) -> bool needs { inside.Writes } fails { Refused } {
     inside.edge_at(path) catch { no => fail refused(no.why) }
 }
 
-/// Whether the edge from inside could be there, for a server that asks before it ends. What this writes does not stay.
-pub fn could_keep_edge(socket: str) needs { inside.Writes, std.sys.Env, Bsd } fails { Refused } {
-    let path = own_edge(socket)
-    if puts_edge(path)? { std.sys.Fs.remove_tree(place.folder(path)) ?? {} }
+/// Whether the edge from inside could be there, for a server that asks before it ends.
+pub fn could_keep_edge(socket: str) needs { inside.Writes, std.sys.Env, Bsd } fails { Refused } { tries_edge(own_edge(socket))? }
+
+/// What this writes does not stay, and all else does: the folder of the build that runs has its program too, on a Mac.
+pub fn tries_edge(path: str) needs { inside.Writes } fails { Refused } {
+    if !puts_edge(path)? { return }
+    std.sys.Fs.remove(path) ?? {}
+    let dir = place.folder(path)
+    if (std.sys.Fs.list(dir) ?? { return }).is_empty() { std.sys.Fs.remove_tree(dir) ?? {} }
 }
 
 priv fn keeps(from: str, to: str) -> bool needs { std.sys.Fs, std.os.Libc } {
