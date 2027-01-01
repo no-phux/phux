@@ -56,18 +56,19 @@ impl Both {
         let text = "#!/bin/sh\nPATH=\"$HOME/tools:$PATH\" exec /bin/sh \"$@\"\n";
         fs::write(&shell, text)?;
         fs::set_permissions(&shell, fs::Permissions::from_mode(0o755))?;
+        let shell = shell.to_str().ok_or("no text")?;
         configure(home, &format!("[defaults]\nshell = {shell:?}\n"))?;
         fs::write(home.join("asks"), ASKS)?;
 
         let far = Paired::on(there, Computer::socket, |_| Ok(scope.to_owned()))?;
         let line = Between::udp(far.quic)?;
         let near = Computer::new()?;
-        let link = format!(
+        let settings = format!(
             "[defaults]\nshell = \"/bin/sh\"\n\n[[satellites]]\nname = \"box\"\n\
              endpoint = \"quic://{}\"\n{}",
             line.at, far.trust
         );
-        configure(near.home.path(), &link)?;
+        configure(near.home.path(), &settings)?;
         let server = near.starts(&["--session", "ours"])?;
         Ok(Self {
             near,

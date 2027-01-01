@@ -8,7 +8,7 @@ use phux_protocol::v2::terminal::Conversation;
 use tempfile::TempDir;
 
 use super::{Saved, Ways, folder, is_shell, then_shell};
-use crate::server::terminal::as_made;
+use crate::server::terminal::{as_made, has_run};
 
 const AGENT: &str = r#"schema_version = 1
 id = "acme"
@@ -295,6 +295,21 @@ fn as_it_was_made_it_has_nothing_of_a_run() -> Result<(), Box<dyn std::error::Er
     assert_eq!(folder(&left, &Saved::default()), Some("/usr".into()));
     let clean = as_made(options(&left)?);
     assert_eq!(clean, options(&made)?);
+    let ran = options(&TerminalLaunch {
+        program_resume: None,
+        ..left.clone()
+    })?;
+    assert_eq!(has_run(options(&left)?), ran);
+    assert_eq!(has_run(ran.clone()), ran);
+    let tried = options(&TerminalLaunch {
+        program_resume: Some(Box::new(ProgramResume {
+            tried: true,
+            ..record()
+        })),
+        ..made
+    })?;
+    assert_eq!(has_run(tried.clone()), tried);
+    assert_eq!(as_made(tried.clone()), tried);
     // One without either, and that of something else, stay to the byte.
     assert_eq!(as_made(clean.clone()), clean);
     let other = Opaque {

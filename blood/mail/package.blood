@@ -1,0 +1,10 @@
+/// `mail`: letters between agents and claims on paths, in the store that the Rust program has too. One process, the keeper,
+/// writes it, and everybody else asks that one over a socket. Keepers of both programs take turns on one store, so the
+/// file, the lock, the socket and the lines are those of `crates/phux-work`.
+Package {
+    name: "mail"
+    version: "0.1.0"
+    deps: [Dep { name: "store", source: .Path { path: "../store" }, caps: [.Fs, .Clock, .Random], allow_ffi: true }]
+    ffi: Ffi {}
+    test_caps: [.Fs, .Env, .Process, .Clock, .Random]
+}

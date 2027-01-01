@@ -1,0 +1,208 @@
+/// A computer that this one can't dial, and that connects by itself: `phux host ticket` on this side, `phux host join` on
+/// the other. The edge has the keys; the entries are written here.
+/// crates/phux-pairing/src/commands/host/inbound.rs is the reference.
+namespace phux.host
+
+/// Mint a one-time code a machine this hub cannot reach joins with
+///
+/// For a sandbox or VM behind NAT. Registers NAME as an `inbound://` linked machine and prints a single-use join code;
+/// `phux host join CODE` on that machine enrolls a key and dials out to this hub. The hub must run
+/// `[policy] mode = "paired"`. Revoke an unused code with `phux workload revoke t-…`, and the joined machine with
+/// `phux host rm NAME`.
+@derive(phux.Verb)
+@phux.Verb(name: "ticket")
+pub struct Ticket {
+    /// The machine's name: how this hub addresses its panes.
+    @phux.Verb(value: "NAME")
+    pub name: str,
+    /// `HOST:PORT` the machine dials. Omitted: this server's live QUIC listener, as `phux pair` advertises it.
+    @phux.Verb(flag: "--hub", value: "HOST:PORT")
+    pub hub: Option<str>,
+    /// How long the code stays redeemable, from 1m to 24h. A bare number is minutes.
+    @phux.Verb(flag: "--expires-in", value: "DURATION", default: "10m")
+    pub expires_in: Redeems,
+    /// For mail and claims only: register no `inbound://` entry, so this hub never reaches the machine's panes.
+    @phux.Verb(flag: "--mail-only")
+    pub mail_only: bool,
+    /// Refused: `phux pair --only` gives somebody one share.
+    @phux.Verb(flag: "--share-only", hidden: true)
+    pub share_only: bool,
+    @phux.Verb(with: true)
+    pub json: phux.Json<std.json.Value>,
+}
+
+/// Join a hub as a linked machine with the code `phux host ticket` printed
+///
+/// Generates a key here, enrolls it with the code's single-use ticket, records an `[[uplink]]` entry, and asks the running
+/// server to dial the hub and keep that connection up. The hub reaches this machine's panes through it.
+@derive(phux.Verb)
+@phux.Verb(name: "join")
+pub struct Join {
+    /// The `phux://satellite?...` code from the hub, or `-` to read it from stdin and keep it out of `ps` and shell history.
+    @phux.Verb(value: "CODE")
+    pub code: str,
+    /// For mail and claims only: `phux mail` and `phux claim` here use the hub's store, and the hub reaches no pane here.
+    @phux.Verb(flag: "--mail-only")
+    pub mail_only: bool,
+    /// Refused: `phux pair --only` gives somebody one share.
+    @phux.Verb(flag: "--share-only", hidden: true)
+    pub share_only: bool,
+    @phux.Verb(with: true)
+    pub json: phux.Json<std.json.Value>,
+}
+
+/// So long a code can be used.
+@derive(Copy, std.Eq, std.Show)
+pub struct Redeems { pub ns: u64 }
+
+priv const MINUTE: u64 = 60 * phux.SECOND
+
+impl cli.Value for Redeems {
+    fn kind() -> cli.Kind { .One }
+    fn choices() -> Vec<str> { [] }
+    fn read(move texts: Vec<str>) -> Redeems fails { cli.ValueError } { Redeems { ns: phux.duration_within(texts[texts.len() - 1], MINUTE, MINUTE, 24 * 60 * MINUTE)? } }
+}
+
+priv fn no_shares() -> phux.Refusal {
+    phux.refused("unsupported_server", "`--share-only` is gone in phux 2.0",
+        "`phux pair --only SHARE` on the computer that has the share prints a link to it alone, and `phux host add NAME --code LINK` on the other takes it", 2)
+}
+
+/// A code that nothing points to yet.
+@derive(std.Json)
+priv struct Ticketed { name: str, ticket_id: str, expires_at: str, hub: str, ca_fingerprint: str, join_code: str, link: str, enabled: bool }
+
+priv fn ticket(c: Ticket, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    if c.share_only { fail no_shares() }
+    let args: Vec<str> = ["ticket", "--expires-in", "${c.expires_in.ns / MINUTE * 60}"]
+    if c.hub is .Some(hub) { args.append_cloned(["--hub", hub.clone()]) }
+    if c.mail_only { args.push("--mail-only") }
+    args.append_cloned(["--", c.name.clone()])
+    let t = std.json.decode<Ticketed>(phux.there.asked(args)?) ?? { fail unread() }
+    if (try t.registered()) is .Err(no) { t.withdrawn(mut out); fail no }
+    let told = tell_server()
+    if out.json {
+        out.answer(with_told([
+            ("satellite", phux.values.word(t.name)), ("ticket_id", phux.values.word(t.ticket_id)), ("expires_at", phux.values.word(t.expires_at)), ("hub", phux.values.word(t.hub)),
+            ("ca_fingerprint", phux.values.word(t.ca_fingerprint)), ("join_code", phux.values.word(t.join_code)), ("enabled", phux.values.flag(t.enabled)), ("link", phux.values.word(t.link)),
+        ], .Some(told), false))
+        return 0
+    }
+    t.shows(told, mut out)
+    0
+}
+
+priv fn Ticketed.registered(t: Ticketed) needs { phux.Io } fails { phux.Refusal } {
+    if t.link == "full" {
+        put(.Satellite, t.name, [
+            ("endpoint", .Some(.Str(INBOUND))), ("enabled", .Some(.Bool(t.enabled))), ("token-file", .None), ("cert-fingerprint", .None), ("link", .Some(.Str("full"))), ("mail-only", .None),
+        ])?
+        return
+    }
+    // It had more before.
+    let old = rows()?.find({ r => r.name == t.name && r.role is .Satellite }) ?? { return }
+    change(old, [("link", .None)])?
+}
+
+/// Nothing points to it, so it is no secret that should stay good.
+priv fn Ticketed.withdrawn(t: Ticketed, mut out: phux.Out) needs { phux.Io } {
+    let done = try {
+        let e = phux.pair.edge(phux.pair.Store { tokens: .None }.path())?
+        let said = try e.ask_store("revoke", [("id", phux.values.word(t.ticket_id))])
+        e.close()
+        said?
+    }
+    if done is .Err(no) { out.say(.Warn, "could not withdraw ticket ${t.ticket_id} (${no.message}); revoke it with `phux workload revoke ${t.ticket_id}`") }
+}
+
+priv fn Ticketed.shows(t: Ticketed, told: Told, mut out: phux.Out) needs { phux.Io } {
+    let name = phux.quoted(t.name)
+    let code = "ticket ${t.ticket_id} (single use) expires ${t.expires_at}"
+    if t.link == "full" {
+        out.line("Satellite ${name} registered as inbound:// (link = \"full\"); ${code}.\n  ${told.words()}")
+    } else {
+        out.line("Mail-only satellite ${name}: ${code}. It reaches this hub's mail and claims, and this hub reaches none of its terminals.")
+    }
+    if !t.enabled { out.line("  ${name} is disabled here; run `phux host enable ${phux.shell_word(t.name)}` before it joins.") }
+    out.line("\nOn the machine, run `phux host join${if t.link == "full" { "" } else { " --mail-only" }} -` and paste this code:\n  ${t.join_code}")
+    out.line("(Passing the code as an argument also works, but leaves it in `ps` and shell history.)\n")
+    out.line("The code is a secret until it is used. Withdraw it with `phux workload revoke ${t.ticket_id}`.")
+}
+
+/// The hub has the key of this computer, and no entry here names it yet.
+@derive(std.Json)
+priv struct Joined {
+    name: str, hub: str, server_name: Option<str> = .None, ca_fingerprint: str, client_cert: str, client_key: str, credential_id: str, link: str,
+}
+
+priv fn join(c: Join, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    if c.share_only { fail no_shares() }
+    if c.code == "-" && out.asks { out.say(.Info, "Paste the join code from `phux host ticket`:") }
+    let code = if c.code == "-" { from_input()? } else { c.code.clone() }
+    let args: Vec<str> = ["join"]
+    if c.mail_only { args.push("--mail-only") }
+    let j = std.json.decode<Joined>(phux.there.asked(args, .Some(code))?) ?? { fail unread() }
+    j.recorded()?
+    let told = tell_server()
+    if out.json {
+        out.answer(phux.values.record([
+            ("schema_version", phux.values.of("1")), ("satellite", phux.values.word(j.name)), ("hub", phux.values.word(j.hub)), ("credential_id", phux.values.word(j.credential_id)),
+            ("client_cert", phux.values.word(j.client_cert)), ("client_key", phux.values.word(j.client_key)), ("link", phux.values.word(j.link)), ("server_reload", phux.values.word(told.token())),
+        ]))
+        return 0
+    }
+    out.line("Joined the hub at ${j.hub} as satellite ${phux.quoted(j.name)} (credential ${j.credential_id}).\n  identity: ${j.client_cert}")
+    out.line("  ${if j.link == "full" { dials(told) } else { "mail only: `phux mail` and `phux claim` here use the hub's store; the hub reaches no terminal here" }}")
+    0
+}
+
+/// The key of the time before has no use then.
+priv fn Joined.recorded(j: Joined) needs { phux.Io } fails { phux.Refusal } {
+    let before = [u.clone() for u in settings()?.config.uplink if u.name == j.name && (u.hub == j.hub || u.ca_fingerprint == j.ca_fingerprint)]
+    try { config.registry.join(config.config_path(), config.registry.Hub { name: j.name.clone(), at: j.hub.clone(), by: j.ca_fingerprint.clone() }, j.fields())? } catch { no => fail j.unrecorded(no.message) }
+    for old in before { if old.client_key != j.client_key { forget_uplink(old) } }
+}
+
+/// Besides its name, the address of the hub and who vouches for that.
+priv fn Joined.fields(j: Joined) -> Vec<(str, Option<toml.Value>)> {
+    let is_mail = j.link == "mail-only"
+    [
+        ("server-name", word_of(j.server_name)), ("client-cert", word_of(.Some(j.client_cert.clone()))), ("client-key", word_of(.Some(j.client_key.clone()))), ("enabled", .Some(.Bool(true))),
+        // phux 1.x reads only the older word.
+        ("mail-only", if is_mail { .Some(.Bool(true)) } else { .None }), ("link", if is_mail || j.link == "full" { .None } else { word_of(.Some(j.link.clone())) }),
+    ]
+}
+
+/// The code is used up, so the person gets all that an entry needs.
+priv fn Joined.unrecorded(j: Joined, why: str) -> phux.Refusal {
+    let lines: Vec<str> = ["name = ${config.toml_text(.Str(j.name.clone()))}", "hub = ${config.toml_text(.Str(j.hub.clone()))}", "ca-fingerprint = ${config.toml_text(.Str(j.ca_fingerprint.clone()))}"]
+    for (key, value) in j.fields() { if value is .Some(v) { lines.push("${key} = ${config.toml_text(v)}") } }
+    phux.refused("registry", "enrolled as credential ${j.credential_id}, but could not record the uplink in config.toml: ${why}",
+        "add this entry to config.toml and run `phux config reload`:\n[[uplink]]\n${std.text.join(lines, "\n")}", 1)
+}
+
+/// A file that a person put elsewhere stays.
+priv fn forget_uplink(old: config.UplinkConfigEntry) needs { phux.Io } {
+    let dir = "${place.state_dir()}/uplinks/"
+    for path in [old.client_key.clone(), old.client_cert.clone()] { if path.starts_with(dir) && !path[dir.len()..].contains("/") { std.sys.Fs.remove(path) ?? {} } }
+}
+
+priv fn dials(t: Told) -> str {
+    match t {
+        .Taken => "the running server is dialing the hub now",
+        .NoServer => "no server is running here; start one (`phux server`, or `phux service install`) and it dials the hub",
+        .Failed(why) => "could not signal the running server (${why}); run `phux config reload` or restart it",
+    }
+}
+
+/// A link or a code from the input, of which a person types one line.
+priv fn from_input() -> str needs { phux.Io } fails { phux.Refusal } {
+    let said = std.bytes.Bytes.new()
+    loop {
+        let n = std.sys.Stdio.read_in(mut said) catch { e => fail phux.refused("usage_error", "nothing can be read from the input: ${phux.line.in_words(e)}", "", 2) }
+        if n == 0 || said.len() > phux.there.LONGEST_SECRET || said.view_of().to_vec().contains('\n') { break }
+    }
+    let text = std.text.from_utf8(said.view_of().to_vec()) ?? { fail phux.refused("usage_error", "the input is no text", "", 2) }
+    let all = text.trim()
+    (match try all.find("\n") { .Ok(at) => all[..at].trim(), .Err(_) => all }).clone()
+}

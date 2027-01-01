@@ -2,7 +2,7 @@
 # Build distributable CLI binaries on phux's Blood engine (blood/engine/README.md), with an explicit
 # Rust CPU floor. tools/src/dev/blood.ts sets the engine's, and packaging/check-engine-baseline.sh checks it.
 # GHOSTTY_DIR names an engine already built, for a system whose clang is too old to build it.
-# With phux-edge it builds only that (crates/phux-edge), which has no engine in it.
+# With phux-edge it builds only that (crates/phux-pairing), which has no engine in it.
 set -euo pipefail
 # shellcheck source=dev/lib/output.sh
 source "$(dirname "${BASH_SOURCE[0]}")/../dev/lib/output.sh"
@@ -52,7 +52,7 @@ case "$program" in
   phux-edge)
     phux_info "release CPU baseline: target=$target rust=$rust_cpu program=phux-edge"
     # No default member of the workspace.
-    compile phux-edge --package phux-edge
+    compile phux-edge --package phux-pairing
     bash "$(dirname "${BASH_SOURCE[0]}")/check-binary-portability.sh" target/release/phux-edge
     exit
     ;;

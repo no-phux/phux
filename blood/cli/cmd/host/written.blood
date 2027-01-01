@@ -14,8 +14,7 @@ priv fn write_down(c: Add, name: str, endpoint: str, by: Option<str>, mut out: p
 
 priv fn over_ssh(c: Add, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
     let there = phux.there.read(c.target, "host add") catch { no => fail phux.refused("registry", no.message, "name the machine as you would after `ssh`: `phux host add me@mini`", 2) }
-    if !c.ssh_only { fail phux.not_here("adding a computer over ssh") }
-    over_ssh_only(c, there, mut out)?
+    if c.ssh_only { over_ssh_only(c, there, mut out)? } else { set_up(c, there, mut out)? }
 }
 
 /// Only ssh is asked who may come in. Nobody is on that computer for it.
@@ -27,7 +26,7 @@ priv fn over_ssh_only(c: Add, there: phux.there.Place, mut out: phux.Out) -> u8 
     if c.role is .Satellite {
         put(.Satellite, name, Add { disabled: false, token_file: .None, cert_fingerprint: .None, ..c.clone() }.as_linked(name, endpoint)?)?
         let hub = phux.service.be_hub(mut out)
-        return registered(found(name.trim(), .Some(.Satellite), "show")?, how, mut out, .Some(hub))
+        return registered(found(name.trim(), .Some(.Satellite), "show")?, how, mut out, Registered { hub: .Some(hub) })
     }
     let _ = is_paired_way(endpoint)?
     if !is_remote_name(name.trim()) { fail misfit(BAD_REMOTE_NAME, 1) }
@@ -103,25 +102,29 @@ priv fn vouched(name: str, pin: str, route: Option<str>, by: str, mut out: phux.
     try { config.authorities.keep(config.authorities.store(), pin, route, by)? } catch { e => out.say(.Warn, "${name}: could not pin its certificate authority (${e.message}); pair it again to pin it") }
 }
 
-/// Of a key that is made here. None was.
+/// Of the key that this computer has there.
 @derive(std.Json)
-priv struct Enrollment {
-    status: str, error: Option<str> = .None, credential_id: Option<str> = .None, expires_at: Option<str> = .None, previous_credential_id: Option<str> = .None,
+pub struct Enrollment {
+    status: str, error: Option<str> = .None, credential_id: Option<str> = .None, expires_at: Option<i64> = .None, previous_credential_id: Option<str> = .None,
     previous_revoked: Option<bool> = .None, warnings: Vec<str> = [],
 }
 
-priv fn registered(r: Row, how: str, mut out: phux.Out, hub: Option<phux.service.Hub> = .None) -> u8 needs { phux.Io } {
+/// What else there is to say of one that was added.
+pub struct Registered { key: Enrollment = Enrollment { status: "skipped" }, notes: Vec<str> = [], hub: Option<phux.service.Hub> = .None }
+
+priv fn registered(r: Row, how: str, mut out: phux.Out, more: Registered = Registered {}) -> u8 needs { phux.Io } {
     let told: Option<Told> = if r.role is .Satellite { .Some(tell_server()) } else { .None }
     if out.json {
-        let all: Vec<(str, std.json.Value)> = [("host", phux.values.of(std.json.encode(r))), ("enrollment", phux.values.of(std.json.encode(Enrollment { status: "skipped" })))]
-        if hub is .Some(h) { all.push(("hub_service", phux.values.word(h.word()))) }
+        let all: Vec<(str, std.json.Value)> = [("host", phux.values.of(std.json.encode(r))), ("enrollment", phux.values.of(std.json.encode(more.key)))]
+        if more.hub is .Some(h) { all.push(("hub_service", phux.values.word(h.word()))) }
         out.answer(with_told(all, told, false))
         return 0
     }
     out.line("Registered ${if r.role is .Satellite { "satellite " } else { "" }}${r.name} -> ${r.endpoint}  (${how})")
+    for note in more.notes { out.line("  ${note}") }
     if told is .Some(t) {
         out.line("  ${t.words()}")
-        tell_hub(hub, mut out)
+        tell_hub(more.hub, mut out)
         return 0
     }
     out.write(next_steps(r, program_there(r.name), missing_there(r, mut out)))

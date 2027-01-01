@@ -54,6 +54,23 @@ test "one that is there is written anew, but for what nobody names" {
     assert put_in(was, .Remote, "mini", [word("endpoint", "ssh://other"), ("token-file", .None)])? == "[[remote]]\nname = \"mini\"\nendpoint = \"ssh://other\"\ncolor = \"blue\"\n"
 }
 
+test "a new key is written wherever the one before was shown" {
+    let (first, linked) = ("[[remote]]\nname = \"box\"\nendpoint = \"quic://box:1\"\nclient-cert = \"/a.pem\"\nclient-key = \"/a.key\"\n\n", "[[satellites]]\nname = \"box\"\nendpoint = \"quic://box:1\"\nclient-cert = \"/a.pem\"\nclient-key = \"/a.key\"\n")
+    let was = "${first}${linked}"
+    let of = Entry { role: .Remote, name: "box", endpoint: "quic://box:1" }
+    let pair = Pair { cert: "/b.pem", key: "/b.key" }
+    assert renewed(was, of, pair, ["box", "gone"])? == was.replace("/a.", "/b.")
+    assert renewed(was, of, pair, [])? == "${first.replace("/a.", "/b.")}${linked}"
+}
+
+test "a hub that is joined again keeps its place" {
+    let one = joined("", Hub { name: "box", at: "hub:1", by: "sha256:a" }, [word("client-key", "/a"), ("link", .None)])?
+    assert one == "[[uplink]]\nname = \"box\"\nhub = \"hub:1\"\nca-fingerprint = \"sha256:a\"\nclient-key = \"/a\"\n"
+    for (hub, by, count) in [("hub:1", "sha256:b", 1u64), ("hub:2", "sha256:a", 1), ("hub:2", "sha256:b", 2)] {
+        assert entries(joined(one, Hub { name: "box", at: hub.clone(), by: by.clone() }, [word("client-key", "/b")])?, .Uplink)?.len() == count
+    }
+}
+
 test "the colour of this computer leaves no empty table" {
     let sky = with_color_here(MINE, .Some("sky"))?
     assert config.held_at(config.parse(sky, "")?, ["host", "color"]) is .Some(.Str("sky"))
@@ -81,4 +98,13 @@ test "a file keeps its rights, and a link to it stays one" {
         assert std.sys.Fs.read_text(path)?.ends_with("[[satellites]]\nname = \"box\"\nendpoint = \"ssh://box\"\n")
         assert std.sys.Fs.exists("${path}.registry.lock")?
     }
+}
+
+test "a relay is known by its address, and its entry is written over" {
+    let fields: Vec<(str, Option<toml.Value>)> = [word("token-file", "/t"), word("cert-fingerprint", "ab")]
+    let one = put_in("", .Connector, "r.example:7443", fields)?
+    assert one == "[[connector]]\nrelay = \"r.example:7443\"\ntoken-file = \"/t\"\ncert-fingerprint = \"ab\"\n"
+    let again = put_in(one, .Connector, "r.example:7443", [word("token-file", "/u"), ("cert-fingerprint", .None)])?
+    assert again == "[[connector]]\nrelay = \"r.example:7443\"\ntoken-file = \"/u\"\n"
+    assert entries(put_in(again, .Connector, "other:1", [])?, .Connector)?.len() == 2
 }

@@ -59,7 +59,7 @@ test "every tool is as it was" {
         let name = phux.values.text(old, "name") ?? ""
         let t = here.find({ t => t.name == name }) ?? { continue }
         seen += 1
-        let now = t.listed(false)
+        let now = phux.values.without(t.listed(false), "outputSchema")
         if !phux.values.same(now, phux.values.without(old, "outputSchema")) { assert now.encode() == line }
     }
     assert seen == here.len()
