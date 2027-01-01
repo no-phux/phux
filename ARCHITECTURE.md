@@ -14,7 +14,7 @@ layers, with higher crates allowed as dev dependencies for integration tests.
 | --- | --- |
 | Model and wire | `phux-core`, `phux-protocol` |
 | Shared libraries | `phux-agent-rules`, `phux-agent-session`, `phux-beneath`, `phux-chat`, `phux-config`, `phux-config-core`, `phux-creator-kit`, `phux-design`, `phux-dial`, `phux-frozen`, `phux-git`, `phux-perf`, `phux-plugin`, `phux-record`, `phux-resource`, `phux-screen`, `phux-share`, `phux-talk`, `phux-terminal-api`, `phux-tile`, `phux-usage`, `phux-vt`, `phux-wire-fixtures`, `phux-work` |
-| Runtimes | `phux-client`, `phux-client-core`, `phux-client-runtime`, `phux-old-server`, `phux-server`, `phux-terminal` |
+| Runtimes | `phux-client`, `phux-client-core`, `phux-client-runtime`, `phux-edge`, `phux-old-server`, `phux-server`, `phux-terminal` |
 | Adapters | `phux-document`, `phux-lua`, `phux-mcp`, `phux-page`, `phux-window` |
 | Composition | `phux` |
 
