@@ -21,6 +21,8 @@ use phux_dial::{CertTrust, DialError, QuicDial, TlsClientIdentity};
 use phux_protocol::policy::COORD_ALPN;
 use phux_work::Error;
 
+use crate::attach::connection::installed_deadline;
+
 /// How long dialing the hub may take.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -134,9 +136,11 @@ impl HubLink {
             )
         };
         let not_asked = |why| Error::NotAsked(unreached(why));
-        let (endpoint, connection) = tokio::time::timeout(CONNECT_TIMEOUT, self.connect())
+        // A hook that says `PHUX_TIMEOUT=2` holds up its agent for as long as this takes.
+        let within = installed_deadline().map_or(CONNECT_TIMEOUT, |most| most.min(CONNECT_TIMEOUT));
+        let (endpoint, connection) = tokio::time::timeout(within, self.connect())
             .await
-            .map_err(|_| not_asked("no answer within 5s".to_owned()))?
+            .map_err(|_| not_asked(format!("no answer within {within:?}")))?
             .map_err(not_asked)?;
         let exchange = async {
             let (mut send, mut recv) = connection.open_bi().await?;
