@@ -1,0 +1,6 @@
+/// Functions that need no terminal.
+namespace ghostty
+
+/// Columns one codepoint takes when it is printed on its own.
+@export("ghostty_unicode_codepoint_width")
+pub fn unicode_codepoint_width(cp: u32) -> u8 { engine.scalar_width(cp) }

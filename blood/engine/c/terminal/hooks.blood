@@ -1,6 +1,6 @@
 /// Operating system commands the host hears about: prompts, clipboard, notifications, progress
 /// and program status. The engine has already applied the command when these run.
-namespace engine
+namespace ghostty
 
 @repr(C) @derive(Copy)
 priv struct CPrompt { kind: i32, prompt_kind: i32, has_exit_code: bool, exit_code: i32, command: CStrView, error: CStrView }
@@ -43,14 +43,8 @@ priv fn call_with<T: std.Copy>(t: Addr, option: u64, move l: Lent, move value: T
     for b in l.blocks { c_release(b) }
 }
 
-/// Splits `NNN;rest` into the command number and the rest.
-pub fn command_of(body: [u8]) -> Option<(u64, u64)> {
-    let semi = std.bytes.find_byte(body, 0, body.len(), 0x3Bu8)
-    if number(body[0..semi]) is .Some(v) { .Some((v, std.num.min(semi + 1, body.len()))) } else { .None }
-}
-
 pub fn osc(t: Addr, body: [u8]) needs { std.Unsafe, Heap, Call } {
-    let .Some((command, at)) = command_of(body) else { return }
+    let .Some((command, at)) = engine.command_of(body) else { return }
     let rest = body[at..body.len()]
     match command {
         0 | 2 => notify(t, OPT_TITLE_CHANGED),
@@ -83,7 +77,7 @@ priv fn progress(t: Addr, rest: [u8]) -> bool needs { std.Unsafe, Heap, Call } {
     let state = (rest[0] - '0').to_i32()
     let value: i8 = -1
     if semi < rest.len() {
-        if number(rest[semi + 1..rest.len()]) is .Some(v) { value = std.num.min(v, 100).to_i8() }
+        if engine.number(rest[semi + 1..rest.len()]) is .Some(v) { value = std.num.min(v, 100).to_i8() }
     }
     if state == 1 && value < 0 { value = 0 }
     if state == 0 || state == 3 { value = -1 }
@@ -96,27 +90,13 @@ priv fn progress(t: Addr, rest: [u8]) -> bool needs { std.Unsafe, Heap, Call } {
 priv fn notification777(t: Addr, rest: [u8]) needs { std.Unsafe, Heap, Call } {
     if hook(t, OPT_DESKTOP_NOTIFICATION) == 0 { return }
     let verb = std.bytes.find_byte(rest, 0, rest.len(), 0x3Bu8)
-    if !is_text(rest[0..verb], "notify") || verb == rest.len() { return }
+    if !engine.is_text(rest[0..verb], "notify") || verb == rest.len() { return }
     let title_end = std.bytes.find_byte(rest, verb + 1, rest.len(), 0x3Bu8)
     if title_end == rest.len() { return }
     let l = Lent { blocks: [] }
     let title = lend(mut l, rest[verb + 1..title_end])
     let body = lend(mut l, rest[title_end + 1..rest.len()])
     call_with<CNotification>(t, OPT_DESKTOP_NOTIFICATION, move l, CNotification { title, body })
-}
-
-/// The value of `key=` among `;`-separated options.
-priv fn option_of(rest: [u8], key: str) -> Option<(u64, u64)> {
-    let k = std.bytes.of_str(key)
-    let at: u64 = 0
-    while at < rest.len() {
-        let stop = std.bytes.find_byte(rest, at, rest.len(), 0x3Bu8)
-        if stop > at + k.len() && std.bytes.starts_with(rest[at..stop], k) && rest[at + k.len()] == '=' {
-            return .Some((at + k.len() + 1, stop))
-        }
-        at = stop + 1
-    }
-    .None
 }
 
 priv fn prompt(t: Addr, rest: [u8]) needs { std.Unsafe, Heap, Call } {
@@ -133,69 +113,22 @@ priv fn prompt(t: Addr, rest: [u8]) needs { std.Unsafe, Heap, Call } {
     let l = Lent { blocks: [] }
     let empty = lend(mut l, [])
     let p = CPrompt { kind, prompt_kind: 0, has_exit_code: false, exit_code: 0, command: empty, error: empty }
-    if kind == 1 && option_of(options, "k") is .Some((from, to)) {
+    if kind == 1 && engine.option_of(options, "k") is .Some((from, to)) {
         p.prompt_kind = match if to > from { options[from] } else { 'i' } { 'r' => 1, 'c' => 2, 's' => 3, _ => 0 }
     }
     if kind == 3 {
-        if option_of(options, "cmdline_url") is .Some((from, to)) {
-            p.command = lend(mut l, percent_decoded(options[from..to]).view_of())
-        } else if option_of(options, "cmdline") is .Some((from, to)) {
-            p.command = lend(mut l, shell_unquoted(options[from..to]).view_of())
+        if engine.option_of(options, "cmdline_url") is .Some((from, to)) {
+            p.command = lend(mut l, engine.percent_decoded(options[from..to]).view_of())
+        } else if engine.option_of(options, "cmdline") is .Some((from, to)) {
+            p.command = lend(mut l, engine.shell_unquoted(options[from..to]).view_of())
         }
     }
     if kind == 4 {
         let stop = std.bytes.find_byte(options, 0, options.len(), 0x3Bu8)
-        if signed(options[0..stop]) is .Some(code) { p.has_exit_code = true; p.exit_code = code }
-        if option_of(options, "err") is .Some((from, to)) { p.error = lend(mut l, options[from..to]) }
+        if engine.signed(options[0..stop]) is .Some(code) { p.has_exit_code = true; p.exit_code = code }
+        if engine.option_of(options, "err") is .Some((from, to)) { p.error = lend(mut l, options[from..to]) }
     }
     call_with<CPrompt>(t, OPT_SEMANTIC_PROMPT, move l, p)
-}
-
-priv fn signed(b: [u8]) -> Option<i32> {
-    let negative = b.len() > 0 && b[0] == '-'
-    let from: u64 = if negative { 1 } else { 0 }
-    let .Some(v) = number(b[from..b.len()]) else { return .None }
-    .Some(if negative { 0 - v.to_i32() } else { v.to_i32() })
-}
-
-priv fn hex(b: u8) -> Option<u8> {
-    if b >= '0' && b <= '9' { return .Some(b - '0') }
-    if b >= 'a' && b <= 'f' { return .Some(b - 'a' + 10) }
-    if b >= 'A' && b <= 'F' { return .Some(b - 'A' + 10) }
-    .None
-}
-
-priv fn percent_decoded(src: [u8]) -> std.bytes.Bytes {
-    let out = std.bytes.Bytes.new()
-    let at: u64 = 0
-    while at < src.len() {
-        if src[at] == '%' && at + 2 < src.len() {
-            if hex(src[at + 1]) is .Some(hi) { if hex(src[at + 2]) is .Some(lo) {
-                out.push_byte(hi * 16 + lo)
-                at += 3
-                continue
-            } }
-        }
-        out.push_byte(src[at])
-        at += 1
-    }
-    out
-}
-
-/// Undoes `printf %q`: backslash escapes, and `$'...'` quoting with C escapes.
-priv fn shell_unquoted(src: [u8]) -> std.bytes.Bytes {
-    let out = std.bytes.Bytes.new()
-    if src.len() > 0 && src[0] == 0x27u8 && src[src.len() - 1] != 0x27u8 { return out }
-    let quoted = src.len() >= 3 && src[0] == '$' && src[1] == 0x27u8 && src[src.len() - 1] == 0x27u8
-    let at: u64 = if quoted { 2 } else { 0 }
-    let end = if quoted { src.len() - 1 } else { src.len() }
-    while at < end {
-        if src[at] != '\\' || at + 1 >= end { out.push_byte(src[at]); at += 1; continue }
-        let c = src[at + 1]
-        out.push_byte(if !quoted { c } else { match c { 'n' => 10, 't' => 9, 'r' => 13, 'a' => 7, 'b' => 8, 'e' | 'E' => 27, _ => c } })
-        at += 2
-    }
-    out
 }
 
 priv fn iterm(t: Addr, rest: [u8]) needs { std.Unsafe, Heap, Call } {
@@ -211,7 +144,7 @@ priv fn clipboard(t: Addr, rest: [u8]) needs { std.Unsafe, Heap, Call } {
     let semi = std.bytes.find_byte(rest, 0, rest.len(), 0x3Bu8)
     if semi == rest.len() { return }
     let data = rest[semi + 1..rest.len()]
-    if is_text(data, "?") { return }
+    if engine.is_text(data, "?") { return }
     let location: i32 = match if semi > 0 { rest[0] } else { 'c' } { 's' => 1, 'p' => 2, _ => 0 }
     offer_clipboard(t, location, data)
 }
@@ -240,35 +173,22 @@ priv fn offer_clipboard(t: Addr, location: i32, encoded: [u8]) needs { std.Unsaf
     })
 }
 
-priv fn field(fields: Vec<vt.KittyKv>, key: str) -> str {
-    for f in fields { if f.key == key { return f.value.clone() } }
-    ""
-}
-
-/// A program may leave out the padding.
-priv fn decoded_text(encoded: str) -> Vec<u8> {
-    let whole = std.bytes.Bytes.new()
-    whole.push_str(encoded)
-    while whole.len() % 4 != 0 { whole.push_byte(0x3Du8) }
-    std.enc.base64_decode_vec(whole.view_of(), .Standard) ?? []
-}
-
 pub fn program_status(t: Addr, status: vt.ProgramStatus) needs { std.Unsafe, Heap, Call } {
     if hook(t, OPT_PROGRAM_STATUS) == 0 { return }
     let .Report { state, fields } = status else { return }
     let code: i32 = match state { .Idle => 0, .Working => 1, .Done => 2, .Waiting => 3, .Failed => 4, .Clear => 5 }
     let kind: i32 = if code != 3 { 0 } else {
-        match field(fields, "kind") { "permission" => 1, "question" => 2, "auth" => 3, _ => 0 }
+        match engine.field(fields, "kind") { "permission" => 1, "question" => 2, "auth" => 3, _ => 0 }
     }
     let progress: i8 = -1
     if code == 1 || code == 3 {
-        if number(std.bytes.of_str(field(fields, "progress"))) is .Some(v) { if v <= 100 { progress = v.to_i8() } }
+        if engine.number(std.bytes.of_str(engine.field(fields, "progress"))) is .Some(v) { if v <= 100 { progress = v.to_i8() } }
     }
     let l = Lent { blocks: [] }
-    let id = lend(mut l, std.bytes.of_str(field(fields, "id")))
-    let app = lend(mut l, std.bytes.of_str(field(fields, "app")))
-    let title = lend(mut l, decoded_text(field(fields, "title")).view_of())
-    let message = lend(mut l, decoded_text(field(fields, "msg")).view_of())
+    let id = lend(mut l, std.bytes.of_str(engine.field(fields, "id")))
+    let app = lend(mut l, std.bytes.of_str(engine.field(fields, "app")))
+    let title = lend(mut l, engine.decoded_text(engine.field(fields, "title")).view_of())
+    let message = lend(mut l, engine.decoded_text(engine.field(fields, "msg")).view_of())
     call_with<CStatus>(t, OPT_PROGRAM_STATUS, move l, CStatus { state: code, kind, progress, id, app, title, message })
 }
 

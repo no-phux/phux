@@ -1,10 +1,10 @@
 /// `ghostty_snapshot_*`: a terminal as bytes, and back.
-namespace engine
+namespace ghostty
 
 /// The terminal's snapshot, with the terminal back in place.
 priv fn snapshot_of(t: Addr) -> Option<std.bytes.Bytes> needs { std.Unsafe } {
     let .Some(term) = take(t) else { return .None }
-    let bytes = encode_snapshot(mut term[0])
+    let bytes = engine.encode_snapshot(mut term[0])
     give(t, move term)
     bytes
 }
@@ -49,8 +49,8 @@ priv struct Decoder {
     /// The terminal READY returned. The caller owns it.
     terminal: Option<Addr>,
     /// Known from READY on, even after a later failure.
-    history: Option<History>,
-    progress: Option<Progress>,
+    history: Option<engine.History>,
+    progress: Option<engine.Progress>,
 }
 
 priv fn decoder_create(allocator: Option<Addr>, out: Addr, reader: CReader, memory: Slot, len: u64) -> i32 needs { std.Unsafe, Heap, Call } {
@@ -145,7 +145,7 @@ priv fn setting_value(v: Decoder, data: i32, out: Addr) -> i32 needs { std.Unsaf
         2 => store<u64>(out, v.source.offset),
         8 => store<bool>(out, v.retain),
         9 => store<bool>(out, v.compress),
-        _ => store<u64>(out, v.kitty_limit ?? DEFAULT_KITTY_LIMIT),
+        _ => store<u64>(out, v.kitty_limit ?? engine.KITTY_LIMIT),
     }
 }
 
@@ -185,23 +185,25 @@ priv fn progress_value(v: Decoder, data: i32, out: Addr) -> i32 needs { std.Unsa
 }
 
 /// Reads through READY and publishes the terminal.
-priv fn make_ready(mut v: Decoder) needs { std.Unsafe, Heap, Call, std.os.Libc, Media } fails { Error } {
-    let limits = Checkpoint { continuation_max: v.continuation_max, kitty_limit: v.kitty_limit ?? DEFAULT_KITTY_LIMIT }
-    let ready = read_checkpoint(mut v.source, limits)?
-    let Ready { term, continuation, screens, pixels } = move ready
+priv fn make_ready(mut v: Decoder) needs { std.Unsafe, Heap, Call, std.os.Libc, Media } fails { engine.Error } {
+    let limits = engine.Checkpoint { continuation_max: v.continuation_max, kitty_limit: v.kitty_limit ?? engine.KITTY_LIMIT }
+    let ready = engine.read_checkpoint(limits) { n => try pull(mut v.source, n) }?
+    let engine.Ready { term, continuation, screens, pixels } = move ready
     term.continuation_max = if v.retain { v.continuation_max } else { 0 }
-    let .Some(terminal) = publish(move term) else { fail Error.NoMemory }
+    let .Some(terminal) = publish(move term) else { fail engine.Error.NoMemory }
     v.terminal = .Some(terminal)
     write(terminal, continuation.view_of())
-    v.history = .Some(History.new(move screens, move pixels))
+    v.history = .Some(engine.History.new(move screens, move pixels))
 }
 
 /// Reads one more record. `v.progress` says what it was, and is empty at the end.
-priv fn advance_decoder(mut v: Decoder) needs { std.Unsafe, Heap, Call } fails { Error } {
+priv fn advance_decoder(mut v: Decoder) needs { std.Unsafe, Heap, Call } fails { engine.Error } {
     v.progress = .None
-    let .Some(terminal) = v.terminal else { fail Error.Corrupt }
-    let .Some(h) = std.mem.take(mut v.history) else { fail Error.Corrupt }
-    let result = try next_progress(mut v.source, mut h, terminal)
+    let .Some(terminal) = v.terminal else { fail engine.Error.Corrupt }
+    let .Some(h) = std.mem.take(mut v.history) else { fail engine.Error.Corrupt }
+    let .Some(term) = take(terminal) else { fail engine.Error.Corrupt }
+    let result = try engine.next_progress(mut h, mut term[0]) { n => try pull(mut v.source, n) }
+    give(terminal, move term)
     v.history = .Some(move h)
     v.progress = (move result)?
 }
@@ -254,7 +256,7 @@ pub fn snapshot_decoder_decode(d: Option<Addr>, out: Option<Addr>) -> i32 {
     } }
 }
 
-priv fn decode_all(mut v: Decoder) needs { std.Unsafe, Heap, Call, std.os.Libc, Media } fails { Error } {
+priv fn decode_all(mut v: Decoder) needs { std.Unsafe, Heap, Call, std.os.Libc, Media } fails { engine.Error } {
     make_ready(mut v)?
     advance_decoder(mut v)?
     while v.progress is .Some(_) { advance_decoder(mut v)? }
