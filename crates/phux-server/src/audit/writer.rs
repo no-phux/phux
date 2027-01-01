@@ -184,7 +184,11 @@ impl AuditLog {
         }
         // One write per record, no fsync: the page cache survives a server
         // crash, and rotation and shutdown sync.
-        self.file.write_all(&line)?;
+        if let Err(why) = self.file.write_all(&line) {
+            // No part of it stays, or the next one would not stand alone.
+            drop(self.file.set_len(self.size));
+            return Err(why);
+        }
         self.size += len;
         self.next_seq += 1;
         self.prev = record.hash;
