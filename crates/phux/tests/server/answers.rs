@@ -107,9 +107,13 @@ fn every_answer_has_the_fields_that_scripts_read() -> Result<(), Box<dyn std::er
     )?;
 
     let at = Path::new(&std::env::var("CARGO_MANIFEST_DIR")?).join("tests/server/answers.txt");
-    if std::env::var_os("PHUX_UPDATE_ANSWERS").is_some() {
-        return Ok(fs::write(at, all)?);
-    }
-    assert_eq!(all, fs::read_to_string(at)?);
+    let known = fs::read_to_string(at)?;
+    let (now, was): (Vec<_>, Vec<_>) = (all.lines().collect(), known.lines().collect());
+    let gone: Vec<_> = was.iter().filter(|line| !now.contains(line)).collect();
+    let new: Vec<_> = now.iter().filter(|line| !was.contains(line)).collect();
+    assert!(
+        all == known,
+        "gone: {gone:#?}\nnew: {new:#?}\nall of it:\n{all}"
+    );
     Ok(())
 }
