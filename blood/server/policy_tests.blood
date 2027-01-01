@@ -1,0 +1,31 @@
+namespace phuxd
+
+priv fn policy_answer(allowed: bool, reason: str) -> str {
+    "{\"store\":\"valid\",\"warnings\":[\"odd\"],\"explain\":{\"sources\":[],\"decisions\":[{\"transport\":\"unix\",\"allowed\":$allowed$reason}]}}"
+}
+
+/// What a server hears of the policy from a command line that says this.
+priv fn said_with(root: str, script: str) -> str needs { std.sys.Fs, std.sys.Process, std.os.Libc } fails { std.sys.IoError } {
+    let phux = "$root/phux"
+    std.sys.Fs.write(phux, std.bytes.of_str("#!/bin/sh\n$script\n"))?
+    set_mode(phux, 0o755)?
+    match try judged_by(phux) { .Ok(warnings) => "goes on, ${std.text.join(warnings, ", ")}", .Err(no) => no.why }
+}
+
+test "a server does not start against the machine policy, nor against one that nobody can read" {
+    provide { std.sys.Host, std.os.Libc } {
+        let root = std.r#test.TempDir.with_prefix("phux-policy")?
+        let at = root.path().clone()
+        let all = try { [said_with(at, script)? for script in [
+            "echo '${policy_answer(true, "")}'", "echo '${policy_answer(false, ",\"reason\":\"network.deny-transports\"")}'", "echo '${policy_answer(true, "")}'; exit 1", "echo no", "echo '{\"warnings\":[],\"explain\":{\"decisions\":[]}}'",
+            "[ \"$*\" = 'policy show --transport unix --json' ] && echo '${policy_answer(true, "")}'",
+        ]] }
+        let (here, gone) = (may_be_there("$at/policy.toml"), may_be_there("$at/none/policy.toml"))
+        root.close()?
+        let all = all?
+        assert all[0] == "goes on, odd" && all[1] == "network.deny-transports" && all[2] == "the machine policy can not be trusted"
+        assert all[3].starts_with("the machine policy can not be read") && all[4].ends_with("says nothing of this server") && all[5] == all[0]
+        assert here && !gone
+        assert (try judged_by("$at/none/phux")).is_err()
+    }
+}

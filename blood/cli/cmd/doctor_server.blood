@@ -82,7 +82,7 @@ priv fn server(socket: str, h: Heard) -> Check needs { phux.Io } {
 priv fn supervised(socket: str, h: Heard) -> Option<Check> needs { phux.Io } {
     if !(std.os.target() is .Linux) || h.absent || !(phux.probe.look(socket) is .Live) || phux.service.armed_unit(socket) is .Some(_) { return .None }
     let group: Option<str> = if h.pid is .Some(pid) { try std.sys.Fs.read_text("/proc/${pid}/cgroup") } else { .None }
-    .Some(supervision(h.pid, group, phux.service.systemd_unit(), { => phux.service.lingers() }))
+    .Some(supervision(h.pid, group, place.unit.systemd_unit(), { => phux.service.lingers() }))
 }
 
 /// `group` is `/proc/PID/cgroup`, and `unit` the one that the server has to run in.

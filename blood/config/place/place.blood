@@ -30,7 +30,8 @@ priv fn suffixed(stem: str) -> str needs { std.sys.Env, std.sys.Process } {
     if p == "default" { stem.clone() } else { "${stem}-${p}" }
 }
 
-priv fn user() -> str needs { std.sys.Env } { std.sys.Env.var("UID") ?? std.sys.Env.var("USER") ?? "default" }
+/// The name of this user in folders that everybody shares.
+pub fn user() -> str needs { std.sys.Env } { std.sys.Env.var("UID") ?? std.sys.Env.var("USER") ?? "default" }
 
 /// For sockets, which end with the login.
 pub fn runtime_dir() -> str needs { std.sys.Env, std.sys.Process, std.sys.Fs } {

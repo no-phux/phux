@@ -3,7 +3,7 @@ namespace config
 
 /// `[status]` table: three widget slots plus the row the bar reserves.
 @derive(Setting)
-pub struct StatusCfg {
+pub struct StatusConfig {
     /// Left slot.
     pub left: Vec<Widget> = [],
     /// Center slot.
@@ -26,7 +26,7 @@ pub enum StatusPosition {
 
 /// `[sidebar]`: the vertical window list.
 @derive(Copy, Setting)
-pub struct SidebarCfg {
+pub struct SidebarConfig {
     /// Show the sidebar (default `true`).
     @config.Setting(summary: "Show the window sidebar", detail: "On by default because the strip is the product's answer to which agent needs you. prefix-b toggles it for the life of the attach without touching this key. Below sidebar.width + chrome.min-pane-cols columns the full strip is not reserved; sidebar.rail decides what remains.", applies: "NextAttach")
     pub enabled: bool = true,
@@ -72,7 +72,7 @@ pub enum SidebarPosition {
 /// `[chrome]`: responsive-chrome breakpoints (`docs/status-bar.md#breakpoints`).
 /// `0` disables a threshold; a very large value pins the opposite.
 @derive(Setting)
-pub struct ChromeCfg {
+pub struct ChromeConfig {
     /// Width at or below which overlays go full-bleed horizontally.
     @config.Setting(summary: "Viewport width at or below which overlays go full-bleed", detail: "At or below this many columns the viewport is column-starved and overlays go full-bleed horizontally instead of floating. 0 disables the threshold; a very large value pins everything compact. Both are legitimate.", applies: "LiveReload")
     pub compact_cols: u16 = 64,
@@ -99,7 +99,7 @@ pub struct ChromeCfg {
 /// (`docs/status-bar.md#notifications`). Read by the client, live on
 /// reload.
 @derive(Copy, Setting)
-pub struct NotificationsCfg {
+pub struct NotificationsConfig {
     /// Where a notification goes.
     @config.Setting(summary: "Where agent notifications go", detail: "terminal writes an OSC notification to the outer terminal, so it works over SSH. system uses the desktop notifier of the machine the TUI runs on (osascript on macOS, notify-send elsewhere). bell rings the terminal bell. off posts nothing.", applies: "LiveReload")
     pub mode: NotifyMode = .Terminal,

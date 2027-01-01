@@ -1,0 +1,145 @@
+/// What a program declares that it can make. What this phux does not know is left out, and the rest has to fit together.
+namespace phuxd
+
+/// Why a program is turned away: a word for it, and what is wrong.
+pub struct Turned { pub code: str, pub why: Vec<str> }
+
+pub fn turned(code: str, why: str) -> Turned { Turned { code: code.clone(), why: [why.clone()] } }
+
+priv const LONGEST_CALL_MS: u32 = 600_000
+priv const LONGEST_SCHEMA: u64 = 65536
+
+pub fn read_declaration(declared: str) -> wire.Declaration fails { Turned } {
+    let given = std.json.Value.parse(declared) ?? { fail turned("declaration", "it is no JSON") }
+    if !(given is .Object { .. }) { fail turned("declaration", ": not an object") }
+    let name = word(given, "name") ?? { fail turned("name", "creator_register has no string declaration.name") }
+    let _ = wire.CreatorName.new(name) ?? { fail turned("name", "the creator name '$name' can not be one") }
+    let (flavors, methods): (Vec<wire.Flavor>, Vec<wire.MethodSpec>) = ([], usable_methods(given))
+    for one in entries(given, "flavors") {
+        let (outputs, events): (Vec<wire.OutputSpec>, Vec<wire.EventSpec>) = ([], [])
+        let own = usable_methods(one)
+        for o in usable<wire.OutputSpec>(one, "outputs") { if o.delivery is .Known(_) && is_known(o.watch) { outputs.push(o.clone()) } }
+        for e in usable<wire.EventSpec>(one, "events") { if is_known(e.need) { events.push(e.clone()) } }
+        let f = wire.part_from<wire.Flavor>(without(one)) ?? { continue }
+        if !(is_known(f.open_need) && is_known(f.input_need)) { continue }
+        let lacks = outputs.len() + own.len() + events.len() < entries(one, "outputs").len() + entries(one, "methods").len() + entries(one, "events").len()
+        let now = wire.Flavor { outputs, methods: own, events, ..f }
+        if lacks { now.facts.controllable = is_driven(now) }
+        flavors.push(now)
+    }
+    let d = wire.part_from<wire.Declaration>(without(given)) catch { why => fail turned("declaration", ": ${why.text()}") }
+    let all = wire.Declaration { flavors, methods, ..d }
+    let faults = faults_of(all)
+    if !faults.is_empty() { fail Turned { code: "declaration", why: faults } }
+    all
+}
+
+priv fn entries(v: std.json.Value, key: str) -> Vec<std.json.Value> {
+    let out: Vec<std.json.Value> = []
+    if v.get_view(key) is .Some(list) { if list is .List { items } { for i in 0..items.len() { out.push(items[i].clone()) } } }
+    out
+}
+
+/// Without the lists that are read one by one.
+priv fn without(v: std.json.Value) -> str {
+    let .Object { keys, values } = v else { return v.encode() }
+    let parts: Vec<str> = []
+    for i in 0..keys.len() { if !one_of(["flavors", "methods", "outputs", "events"], keys[i]) { parts.push("${std.json.Value.Str { value: keys[i].clone() }.encode()}:${values[i].encode()}") } }
+    "{${std.text.join(parts, ",")}}"
+}
+
+priv fn usable<T: wire.Part>(v: std.json.Value, key: str) -> Vec<T> {
+    let out: Vec<T> = []
+    for one in entries(v, key) { out.push(wire.part_from<T>(one.encode()) ?? { continue }) }
+    out
+}
+
+priv fn usable_methods(v: std.json.Value) -> Vec<wire.MethodSpec> {
+    let out: Vec<wire.MethodSpec> = []
+    for m in usable<wire.MethodSpec>(v, "methods") {
+        let names = if m.names is .Some(arg) { is_known(arg.need) } else { true }
+        if m.effect is .Known(_) && m.repeat is .Known(_) && is_known(m.need) && names { out.push(m.clone()) }
+    }
+    out
+}
+
+priv fn is_known(need: wire.Need) -> bool { need.verbs.all({ v => v is .Known(_) }) && !(need.class is .Some(.Unknown(_))) }
+priv fn asks_for_verb(need: wire.Need, verb: wire.Verb) -> bool { need.verbs.any { v => v == .Known(verb) } }
+
+/// Whether anything drives a block of this flavor. The methods of a part drive what it is a part of.
+pub fn is_driven(f: wire.Flavor) -> bool {
+    let is_part = f.facts.needs_binding && !f.facts.placeable
+    !f.input.is_empty() || (!is_part && f.methods.any { m => m.drives })
+}
+
+// ---- What does not fit together ----
+
+priv struct Faults { all: Vec<str> }
+
+priv fn Faults.when(mut f: Faults, is_broken: bool, at: str, why: str) { if is_broken { f.all.push("$at: $why") } }
+
+priv fn Faults.unique(mut f: Faults, at: str, names: Vec<str>) {
+    for i in 0..names.len() { for j in 0..i { if names[j] == names[i] { f.all.push("$at: ${names[i]} is declared twice"); break } } }
+}
+
+priv fn Faults.need(mut f: Faults, need: wire.Need, at: str) { f.when(need.verbs.is_empty(), at, "names no permission") }
+
+priv fn Faults.schema(mut f: Faults, schema: Option<str>, at: str) {
+    if schema is .Some(text) { f.when(text.len() > LONGEST_SCHEMA || (try std.json.Value.parse(text)).is_err(), at, "not JSON of at most $LONGEST_SCHEMA bytes") }
+}
+
+priv fn faults_of(d: wire.Declaration) -> Vec<str> {
+    let f = Faults { all: [] }
+    f.when(d.contract != CONTRACT, "contract", "this phux speaks contract $CONTRACT")
+    for feature in d.r#requires { f.when(true, "requires", "this phux has no \"$feature\"") }
+    let names: Vec<str> = []
+    for one in d.flavors { names.push(one.name.text()); for other in one.other_names { names.push(other.text()) } }
+    f.unique("flavors", names)
+    f.unique("methods", [m.name.clone() for m in d.methods])
+    for n in 0..d.flavors.len() { f.flavor(d.flavors[n], "flavors.$n") }
+    for n in 0..d.methods.len() {
+        f.method(d.methods[n], "methods.$n")
+        f.when(d.methods[n].drives, "methods.$n.drives", "only a method of a block can drive one")
+        f.when(d.methods[n].on_session, "methods.$n.on_session", "only a block is in a session")
+    }
+    f.all
+}
+
+priv fn Faults.flavor(mut f: Faults, one: wire.Flavor, at: str) {
+    f.unique("$at.outputs", [o.name.clone() for o in one.outputs])
+    for n in 0..one.outputs.len() {
+        f.need(one.outputs[n].watch, "$at.outputs.$n.watch")
+        f.when(one.outputs[n].formats.is_empty(), "$at.outputs.$n.formats", "an output needs a format")
+    }
+    f.unique("$at.methods", [m.name.clone() for m in one.methods])
+    for n in 0..one.methods.len() { f.method(one.methods[n], "$at.methods.$n") }
+    f.unique("$at.events", [e.name.clone() for e in one.events])
+    for n in 0..one.events.len() {
+        f.need(one.events[n].need, "$at.events.$n.need")
+        f.schema(one.events[n].schema, "$at.events.$n.schema")
+    }
+    f.schema(one.options_schema, "$at.options_schema")
+    f.when(!asks_for_verb(one.open_need, .Create), "$at.open_need", "opening needs at least the permission to create")
+    f.when(!asks_for_verb(one.input_need, .Input), "$at.input_need", "typing needs at least the permission to type")
+    f.when(one.methods.any({ m => m.name == TELL }) && !one.facts.converses, "$at.facts.converses", "true for a flavor with $TELL: it can be told things")
+    f.when(one.facts.controllable != is_driven(one), "$at.facts.controllable", "true exactly when it takes input or a method drives it")
+}
+
+/// What a block that can be spoken with is told things by.
+pub const TELL: str = "phux.tell/1"
+
+/// A class is asked for in place of the block.
+priv fn organizes(need: wire.Need) -> bool { asks_for_verb(need, .Organize) && need.class is .None }
+
+priv fn Faults.method(mut f: Faults, m: wire.MethodSpec, at: str) {
+    let reads = m.effect == .Known(.Read)
+    f.need(m.need, "$at.need")
+    if m.names is .Some(arg) {
+        f.need(arg.need, "$at.names.need")
+        f.when(arg.ties && (reads || !organizes(m.need) || !organizes(arg.need)), "$at.names.ties", "only a method that needs organize on both, of no class, and is no read, ties them")
+    }
+    f.when(reads && m.drives, "$at.drives", "a read drives nothing")
+    f.when(m.timeout_ms == 0 || m.timeout_ms > LONGEST_CALL_MS, "$at.timeout_ms", "must be 1 to $LONGEST_CALL_MS")
+    f.schema(m.args_schema, "$at.args_schema")
+    f.schema(m.result_schema, "$at.result_schema")
+}

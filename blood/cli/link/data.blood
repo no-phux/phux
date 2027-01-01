@@ -26,8 +26,34 @@ pub fn Link.data_set(mut l: Link, at: wire.DataAt, key: str, value: Option<Vec<u
     if did is .Err(why) { fail refusal(why) }
 }
 
-priv fn Link.keep_value(mut l: Link, at: wire.DataAt, key: str, value: Option<Vec<u8>>) needs { phux.Io } fails { phux.line.Trouble } {
+priv fn Link.keep_value(mut l: Link, at: wire.DataAt, key: str, value: Option<Vec<u8>>, expected: Option<u64> = .None) needs { phux.Io } fails { phux.line.Trouble } {
     let id = l.number()
-    l.send(client.DataWrite { request_id: id, at, key: key.clone(), value: value.clone() })?
+    l.send(client.DataWrite { request_id: id, at, key: key.clone(), value: value.clone(), expected })?
     loop { if l.answer(id)? is .Done(d) && d.request_id == id { return } }
+}
+
+/// A value with its name, and how often it was written.
+pub struct Row { pub key: str, pub value: Vec<u8>, pub revision: u64 }
+
+/// The value called `key`, or with `is_start` all whose names begin so.
+pub fn Link.data_rows(mut l: Link, at: wire.DataAt, key: str, is_start: bool) -> Vec<Row> needs { phux.Io } fails { phux.Refusal } {
+    l.twice({ l => try l.rows_of(at, key, is_start) })?
+}
+
+priv fn Link.rows_of(mut l: Link, at: wire.DataAt, key: str, is_start: bool) -> Vec<Row> needs { phux.Io } fails { phux.line.Trouble } {
+    let id = l.number()
+    l.send(client.DataRead { request_id: id, at, key: key.clone(), prefix: if is_start { .Some(true) } else { .None } })?
+    let all: Vec<Row> = []
+    loop {
+        let .DataValue(v) = l.answer(id)? else { continue }
+        if v.request_id != id { continue }
+        if v.value is .Some(value) { all.push(Row { key: v.key ?? key.clone(), value: value.clone(), revision: v.revision ?? 0 }) }
+        if v.more != .Some(true) { return all }
+    }
+}
+
+/// Writes or takes away a value that was written `expected` times and no more.
+pub fn Link.data_change(mut l: Link, at: wire.DataAt, key: str, value: Option<Vec<u8>>, expected: Option<u64>) needs { phux.Io } fails { phux.Refusal } {
+    let did = try l.keep_value(at, key, value, expected)
+    if did is .Err(why) { fail refusal(why) }
 }

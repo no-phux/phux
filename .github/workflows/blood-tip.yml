@@ -102,6 +102,8 @@ jobs:
         run: |
           "$BLOOD" pkg fetch
           "$BLOOD" test
+          cd ../terminal
+          "$BLOOD" test
           cd ../tui
           "$BLOOD" build tui.main --release -o "$RUNNER_TEMP/bphux"
           cd ../engine

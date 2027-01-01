@@ -12,6 +12,7 @@ mod log;
 pub mod log_words;
 mod out;
 mod paired;
+mod push;
 mod seen;
 mod start;
 mod watch;

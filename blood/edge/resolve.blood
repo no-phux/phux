@@ -1,0 +1,117 @@
+/// Which blocks some words mean now. It never guesses: what fits several blocks gives them all.
+namespace edge
+
+pub enum Meant {
+    Blocks(wire.Matches),
+    /// On another host, which has to be asked with what is left of the words.
+    Elsewhere { host: str, words: str },
+}
+
+priv struct Look { said: str, block: Option<wire.BlockRef>, v: Viewer, m: view state.Model }
+
+/// `block` is the one that asks, if the server confirmed it, and `here` what this host is called.
+pub fn resolve(said: str, of: Option<wire.BlockRef>, block: Option<wire.BlockRef>, here: str, v: Viewer, m: state.Model) -> Meant fails { No } {
+    let target = words.read(said) catch { why => fail unread(why) }
+    let side: Option<wire.Side> = if target is .Beside(s) { .Some(match s { .Left => .Left, .Right => .Right, .Above => .Above, .Below => .Below }) } else { .None }
+    if of is .Some(_) && side is .None { fail unread(target.no_start()) }
+    if target.elsewhere() is .Some(there) { if there.0 != here { return .Elsewhere { host: there.0.clone(), words: there.1.clone() } } }
+    let look = Look { said: said.clone(), block, v: v.asking_as(block, m), m }
+    let found: Vec<wire.Block> = match target {
+        .Asker => [look.asker()?],
+        .Starter => [look.starter()?],
+        .Beside(_) => look.beside(side ?? .Right, of)?,
+        .Number { number, .. } => look.blocks({ b => b.alias.n == number }),
+        .Key { start, .. } => {
+            let (sessions, tabs) = (look.sessions({ s => s.key.text().starts_with(start) }), look.tabs(start))
+            look.only_blocks(look.blocks({ b => b.key.text().starts_with(start) }), sessions, tabs)?
+        },
+        .Block { name, .. } => look.blocks({ b => b.name == Option.Some(name.clone()) }),
+        .Named(name) => look.only_blocks(look.blocks({ b => b.name == Option.Some(name.clone()) }), look.sessions({ s => s.name == name }), 0)?,
+        .Tab { session, tab } => fail look.tab(session, tab, target.hint()),
+        // A miss says nothing of blocks that do not have the tag.
+        .Tag(tag) => look.blocks({ b => b.tags.any { t => t.text() == tag } }),
+    }
+    if found.is_empty() { fail look.nothing(target.hint()) }
+    let all: Vec<wire.Match> = []
+    for b in found { all.push(wire.Match { block: m.reference(b), alias: b.alias, name: b.name.clone(), session: b.session, made_by: b.made_by.clone() }) }
+    .Blocks(wire.Matches { blocks: all })
+}
+
+priv fn unread(why: words.Wrong) -> No { No.new(.InvalidCommand, why.reason, why.why) }
+
+pub fn Look.no(l: Look, reason: str, message: str) -> No { No.new(.NotFound, reason, "`${l.said}`: $message") }
+pub fn Look.nothing(l: Look, hint: str) -> No { l.no("not_found", "nothing here is called that$hint") }
+
+pub fn Look.asker(l: Look) -> wire.Block fails { No } {
+    let .Some(at) = l.block else { fail No { code: .PermissionDenied, ..l.no("caller_unconfirmed", "phux can't tell which block you are; name one, such as `@7`") } }
+    l.v.by_reference(l.m, at) ?? { fail l.no("not_found", "your own block is not on this host") }
+}
+
+pub fn Look.starter(l: Look) -> wire.Block fails { No } {
+    let asker = l.asker()?
+    let .Known(.Block(at)) = asker.started_by.party else { fail l.no("not_found", "no block opened yours") }
+    l.v.by_reference(l.m, at) ?? { fail l.no("not_found", "the block that opened yours is not here") }
+}
+
+/// Every block that touches one side of where a block is, in the tab as this viewer sees it.
+pub fn Look.beside(l: Look, side: wire.Side, of: Option<wire.BlockRef>) -> Vec<wire.Block> fails { No } {
+    let from = if of is .Some(at) { l.v.by_reference(l.m, at) ?? { fail l.no("not_found", "there is no such block to start from") } } else { l.asker()? }
+    let place = l.m.position(from.key)
+    // What it stands by may be hidden from this viewer, for whom it then has no place.
+    if place is .Some(p) { if !l.v.knows(l.m, p.1) { place = .None } }
+    let .Some((tab, stands_for)) = place else {
+        fail l.no(if of is .None { "self_has_no_place" } else { "no_place" }, "block ${from.key.text()} has no place; say which block to start from")
+    }
+    let around: Option<Vec<wire.Stack>> = .None
+    if l.m.drawn(tab) is .Some(drawn) {
+        let out = std.BTreeSet.new<wire.BlockKey>()
+        for key in state.blocks_of(drawn) { if key != stands_for && !l.v.knows(l.m, key) { out.insert(key) } }
+        if state.without_all(drawn, out) is .Some(layout) { around = state.neighbors(layout, stands_for, side) }
+    }
+    let .Some(stacks) = around else { fail l.no("closing", "block ${stands_for.text()} is closing") }
+    let found: Vec<wire.Block> = []
+    for stack in stacks { for key in stack.blocks { if l.m.blocks.get_cloned(key) is .Some(b) { found.push(b) } } }
+    if found.is_empty() { fail l.no("nothing_there", "there is nothing on that side") }
+    found
+}
+
+pub fn Look.blocks(l: Look, fits: wire.Block -> bool) -> Vec<wire.Block> {
+    let out: Vec<wire.Block> = []
+    l.m.blocks.for_each { _k, b => if l.v.sees_row(b) && fits(b) { out.push(b.clone()) } }
+    out
+}
+
+pub fn Look.sessions(l: Look, fits: wire.Session -> bool) -> u64 {
+    let n: u64 = 0
+    l.m.sessions.for_each { key, s => if l.v.sees_session(key) && fits(s) { n += 1 } }
+    n
+}
+
+pub fn Look.tabs(l: Look, start: str) -> u64 {
+    let n: u64 = 0
+    l.m.tabs.for_each { key, _t => if key.text().starts_with(start) && !l.v.hides(l.m, .Tab(key)) { n += 1 } }
+    n
+}
+
+/// The answer can only hold blocks, so it says what else there was.
+pub fn Look.only_blocks(l: Look, blocks: Vec<wire.Block>, sessions: u64, tabs: u64) -> Vec<wire.Block> fails { No } {
+    if sessions + tabs == 0 { return blocks.clone() }
+    let no = if !blocks.is_empty() || sessions + tabs > 1 { l.no("several_match", "several things are called that, and not all are blocks") }
+        else if tabs == 0 { l.no("not_one_block", "that is a session, and not a block") }
+        else { l.no("not_one_block", "that is a tab, and not a block") }
+    no.code = .InvalidCommand
+    for i in 0..std.num.min(blocks.len(), wire.MAX_LIST) { no.refusal.blocks.push(l.m.reference(blocks[i])) }
+    fail no
+}
+
+/// A tab is never a block, so this only tells whether there is one.
+pub fn Look.tab(l: Look, session: str, tab: str, hint: str) -> No {
+    let found = false
+    l.m.tabs.for_each { key, row =>
+        if row.name == Option.Some(tab.clone()) && l.v.sees_session(row.session) && !l.v.hides(l.m, .Tab(key)) {
+            if l.m.sessions.get_view(row.session) is .Some(s) { if s.name == session { found = true } }
+        }
+    }
+    if !found { return l.nothing(hint) }
+    No { code: .InvalidCommand, ..l.no("not_one_block", "that is a tab, and not a block") }
+}

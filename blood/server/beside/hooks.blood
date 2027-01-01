@@ -1,0 +1,73 @@
+/// Commands that run because something happened. They are short: one that takes too long is ended, and what it leaves
+/// behind ends with it.
+namespace phuxd
+
+priv const LONGEST_NS: u64 = 30_000_000_000
+priv const HOOKS_AT_ONCE: u64 = 8
+/// More than that are not run at all.
+priv const MOST_WAITING: u64 = 64
+
+pub struct HookRun { pub n: u64, hook: Hook, argv: Vec<str>, until: u64, pub is_retired: bool = false, is_late: bool = false }
+
+priv fn Hook.label(h: Hook) -> str { if h.owner is .Some(o) { "plugin.${o.id}.${h.id}" } else { h.id.clone() } }
+
+/// Every one that is for it waits for its turn.
+pub fn Keeper.hear(mut k: Keeper, e: Heard) {
+    for hook in k.plan.hooks_for(e) {
+        // `phux config check` names those that a server can do nothing for, and `noop` is meant to be nothing.
+        if hook.argv is .None { continue }
+        if k.heard.len() >= MOST_WAITING { k.note("${hook.label()} did not run: too many are running"); continue }
+        k.heard.push((hook.clone(), Heard { name: e.name.clone(), facts: e.facts.clone() }))
+    }
+}
+
+priv fn variable(key: str) -> str { "PHUX_${std.text.ascii_upper_str(key.replace("-", "_"))}" }
+
+pub fn Keeper.run_hooks(mut k: Keeper) needs { Keeps } {
+    let now = std.sys.Clock.now()
+    for i in 0..k.hooks.len() { if now >= k.hooks[i].until && !k.hooks[i].is_late { k.hooks[i].is_late = true; k.runs.stop(k.hooks[i].n, 0, now) } }
+    if k.hooks.len() >= HOOKS_AT_ONCE || k.heard.is_empty() { return }
+    for (hook, e) in move std.mem.take(mut k.heard) {
+        if k.hooks.len() >= HOOKS_AT_ONCE { k.heard.push((hook, e)); continue }
+        let argv = hook.argv.clone() ?? { continue }
+        match try k.begin_hook(hook, argv, e) {
+            .Ok(n) => k.hooks.push(HookRun { n, hook, argv, until: now + LONGEST_NS }),
+            .Err(no) => k.write_hook(hook, argv, .None, no.why),
+        }
+    }
+}
+
+priv fn Keeper.begin_hook(mut k: Keeper, hook: Hook, argv: Vec<str>, e: Heard) -> u64 needs { Keeps } fails { Refused } {
+    let more: Vec<(str, str)> = [("PHUX_EVENT", e.name.clone())]
+    for (key, value) in e.facts { more.push((variable(key), value.clone())) }
+    if e.fact("terminal-id") is .Some(_) { more.push(("PHUX_TERMINAL_SERVER", k.a.socket.clone())) }
+    if hook.owner is .Some(_) { more.push(("PHUX_PLUGIN_EVENT_ID", hook.id.clone())) }
+    let errand = k.errand(hook.owner, argv, more)?
+    let (n, _) = k.runs.start(errand, .Heard, true) catch { no => fail refused(reason_not(no)) }
+    k.runs.goes(n)
+    n
+}
+
+pub fn Keeper.hook_over(mut k: Keeper, i: u64, move one: Over) needs { Keeps } {
+    let h = k.hooks.remove(i) ?? { return }
+    let error = match one.how { .Err(no) => reason_not(no), _ => if h.is_retired { "hook retired by activation replacement" } else { "" } }
+    k.write_hook(h.hook, h.argv, .Some((one, h.is_late)), error)
+}
+
+/// The run as `phux plugin log` shows it: how it ended, or why it did not.
+priv fn Keeper.write_hook(mut k: Keeper, hook: Hook, argv: Vec<str>, over: Option<(Over, bool)>, error: str) needs { Keeps } {
+    let r = plugin.RunRecord { at_unix_ms: plugin.now_ms().to_u64(), kind: "hook", plugin_id: if hook.owner is .Some(o) { .Some(o.id.clone()) } else { .None }, name: hook.label(), command: argv.clone() }
+    if over is .Some(both) {
+        let (one, is_late) = both
+        r.duration_ms = one.took_ns / 1_000_000
+        r.stdout = plugin.end_of(one.out)
+        r.stderr = plugin.end_of(one.err)
+        if error.is_empty() {
+            r.outcome = .Some(if is_late { "timed_out" } else { "completed" })
+            if one.how is .Ok(.Exited(code)) { r.exit_code = .Some(code) }
+        }
+    }
+    if !error.is_empty() { r.error = .Some(error.clone()) }
+    if !r.is_good() && !error.starts_with("hook retired") { k.note("${hook.label()} ${if error.is_empty() { if r.outcome == Option.Some("timed_out") { "took too long and was ended" } else { "failed: ${std.text.trim(r.stderr)}" } } else { "did not run: $error" }}") }
+    plugin.note_run(k.a.profile, r) ?? {}
+}

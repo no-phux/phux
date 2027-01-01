@@ -6,22 +6,22 @@ namespace config
 pub struct Config {
     /// Server-wide defaults: shell, `TERM`, scrollback, spawn policy.
     @config.Setting(summary: "Server-wide defaults: shell, `TERM`, scrollback depth, mouse tracking, spawn-time cwd policy, session naming, multi-view window sizing.")
-    pub defaults: DefaultsCfg = DefaultsCfg {},
+    pub defaults: DefaultsConfig = DefaultsConfig {},
     /// Prefix, prefix-table, and global keybindings.
     @config.Setting(summary: "Prefix chord, the prefix-table and global binding maps, and the which-key popup knobs.")
-    pub keybindings: KeybindingsCfg = KeybindingsCfg {},
+    pub keybindings: KeybindingsConfig = KeybindingsConfig {},
     /// Status-bar slot composition.
     @config.Setting(summary: "Status-bar composition: widget lists for the left, center, and right slots, plus which outer-terminal row the bar reserves.")
-    pub status: StatusCfg = StatusCfg {},
+    pub status: StatusConfig = StatusConfig {},
     /// Window sidebar (`[sidebar]`).
     @config.Setting(summary: "The window sidebar: enabled by default; width defaults to 20 columns, 0 adapts to 28–40; position chooses the docking edge.")
-    pub sidebar: SidebarCfg = SidebarCfg {},
+    pub sidebar: SidebarConfig = SidebarConfig {},
     /// Responsive-chrome breakpoints (`[chrome]`).
     @config.Setting(summary: "Responsive-chrome breakpoints: the column and row counts at which overlays go full-bleed and the sidebar yields its columns back to the panes.")
-    pub chrome: ChromeCfg = ChromeCfg {},
+    pub chrome: ChromeConfig = ChromeConfig {},
     /// Agent notifications the TUI posts (`[notifications]`).
     @config.Setting(summary: "Agent notifications the TUI posts when an agent blocks or finishes: delivery mode (terminal OSC, system, bell, off), the OSC dialect, per-event toggles, focus suppression, and sound.")
-    pub notifications: NotificationsCfg = NotificationsCfg {},
+    pub notifications: NotificationsConfig = NotificationsConfig {},
     /// Event hooks (`[[hooks.<event>]]`), keyed by event name.
     @config.Setting(summary: "Event hooks: per event name, an array of `when` predicates each paired with an action to run on match.")
     pub hooks: Named<Vec<HookEntry>> = Named { all: [] },
@@ -53,7 +53,7 @@ pub struct Config {
     pub remote: Vec<RemoteConfigEntry> = [],
     /// `[host]`: this machine as clients draw it (its colour override).
     @config.Setting(summary: "This machine as clients draw it: `color` overrides its automatic colour (`phux host color --local`).")
-    pub host: LocalHostCfg = LocalHostCfg {},
+    pub host: LocalHostConfig = LocalHostConfig {},
     /// Named projects `phux project open NAME` resolves.
     @config.Setting(summary: "Named projects `phux project open <name>` resolves: a checkout path and an optional out-of-repo recipe.")
     pub projects: Vec<ProjectConfigEntry> = [],
@@ -62,44 +62,44 @@ pub struct Config {
     pub icons: Vec<IconConfigEntry> = [],
     /// Color slots: free-form `slot -> color` strings.
     @config.Setting(summary: "Free-form color slots (`slot = \"color\"`) consumed by the renderer.")
-    pub theme: ThemeCfg = ThemeCfg {},
+    pub theme: ThemeConfig = ThemeConfig {},
     /// Superseded by `[labs]`; its one key is still honored.
     @config.Setting(summary: "Superseded by `[labs]`; `predictive-echo` here is still read when `[labs]` leaves it unset.")
-    pub experimental: ExperimentalCfg = ExperimentalCfg {},
+    pub experimental: ExperimentalConfig = ExperimentalConfig {},
     /// `[developer]`: developer mode, observability for working on phux.
     @config.Setting(summary: "Developer mode: `mode = true` turns on observability for working on phux, such as the desktop app's performance overlay. Labs never depend on it.")
-    pub developer: DeveloperCfg = DeveloperCfg {},
+    pub developer: DeveloperConfig = DeveloperConfig {},
     /// `[labs]`: feature flags by id (`phux_config_core::labs::LABS`).
     @config.Setting(summary: "Feature flags by lab id (`phux config labs list`), read by the server and every client; an absent id is the lab's default, and a retired id still loads.")
-    pub labs: LabsCfg = LabsCfg {},
+    pub labs: LabsConfig = LabsConfig {},
     /// `[policy]`: the server's authorization posture
     /// (`docs/remote.md#who-can-connect`).
     @config.Setting(summary: "The authorization posture read at server start: `local` (owner socket only) or `paired` (workload mTLS, scope ceilings enforced at dispatch).", at_start: true)
-    pub policy: PolicyCfg = PolicyCfg {},
+    pub policy: PolicyConfig = PolicyConfig {},
     /// `[browser]`: the certificate that browsers get.
     @config.Setting(summary: "A certificate that browsers trust, beside the one that paired devices know: `certificate = \"tailscale\"`, or the paths of two PEM files as `certificate` and `key`.")
-    pub browser: BrowserCfg = BrowserCfg {},
+    pub browser: BrowserConfig = BrowserConfig {},
     /// `[audit]`: the server's signed audit log (`docs/security.md#audit-log`).
     @config.Setting(summary: "How the server writes its signed audit log: `reads` is `summary` (default, folds local owner reads into one `command.summary` record per minute) or `full` (one record per read).")
-    pub audit: AuditCfg = AuditCfg {},
+    pub audit: AuditConfig = AuditConfig {},
     /// `[iroh]`: direct device-to-device connections dialed by this
     /// server's endpoint id (`docs/remote.md#direct-device-connections`).
     @config.Setting(summary: "Direct device-to-device connections: `enabled` lets paired devices dial this server by its iroh endpoint id (`phux pair --iroh`); `relays` names your own iroh relays in place of n0's.")
-    pub iroh: IrohCfg = IrohCfg {},
+    pub iroh: IrohConfig = IrohConfig {},
     /// `[update]`: the terminal UI's background release check.
     @config.Setting(summary: "The terminal UI's background release check: `check = false` stops it looking for a newer phux while a client is attached, and the Blood desktop app from looking once a day.")
-    pub update: UpdateCfg = UpdateCfg {},
+    pub update: UpdateConfig = UpdateConfig {},
     /// `[rune]`: settings the desktop app reads; ignored elsewhere.
     @config.Setting(summary: "Settings the desktop app reads at launch; a key set here wins over the choice saved in the app.")
-    pub rune: RuneCfg = RuneCfg {},
+    pub rune: RuneConfig = RuneConfig {},
     /// `[restore]`: whether a starting server relaunches what the last one
     /// ended.
     @config.Setting(summary: "Whether a starting server relaunches the panes the last server stop ended, as `phux restore` does by hand, and the `[[restore.program]]` commands a relaunch may resume a program with.", at_start: true)
-    pub restore: RestoreCfg = RestoreCfg {},
+    pub restore: RestoreConfig = RestoreConfig {},
     /// `[forward]`: what `phux forward` may reach from this server.
     @config.Setting(summary: "What `phux forward` may reach from this server: whether it serves TCP forwarding at all, the targets a client may reach besides the server's own loopback, and whether it brokers ssh-agent requests from its panes.", at_start: true)
-    pub forward: ForwardCfg = ForwardCfg {},
+    pub forward: ForwardConfig = ForwardConfig {},
     /// `[lua]`: the Rex-compatible Lua configuration clients load.
     @config.Setting(summary: "The Rex-compatible Lua file whose actions and keys the terminal client loads, and which `phux lua` checks and runs; see docs/lua.md.")
-    pub lua: LuaCfg = LuaCfg {},
+    pub lua: LuaConfig = LuaConfig {},
 }

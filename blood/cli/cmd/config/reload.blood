@@ -30,7 +30,7 @@ pub struct Reloaded {
 @derive(std.Json)
 priv struct Reread { changed: Vec<str> = [], waiting: Vec<str> = [] }
 
-priv fn reload(c: Reload, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+priv fn reload(c: Reload, mut out: phux.Out) -> u8 needs { phux.Io, lua.Library } fails { phux.Refusal } {
     let _ = c
     if wrong_here() is .Some(why) {
         out.error("config invalid, not signalling reload: ${why}")
@@ -59,10 +59,10 @@ pub fn ring_quietly(socket: str) -> Result<bool, str> needs { phux.Io } {
 }
 
 /// What a check has against the file of this computer. Such a file is handed to nobody.
-priv fn wrong_here() -> Option<str> needs { phux.Io } {
+priv fn wrong_here() -> Option<str> needs { phux.Io, lua.Library } {
     let path = config.config_path()
     let text = match try own_text(path) { .Ok(t) => t, .Err(e) => return .Some(e.message) }
-    match try config.check(text, path, themes()) { .Ok(r) => if r.is_ok() { .None } else { .Some(faults_of(r)) }, .Err(e) => .Some(e.text()) }
+    match try config.check(text, path, themes()) { .Ok(r) => if r.is_ok() { phux.rex.wrong_in(path) } else { .Some(faults_of(r)) }, .Err(e) => .Some(e.text()) }
 }
 
 /// The findings on one line.

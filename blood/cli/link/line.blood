@@ -60,7 +60,7 @@ pub struct Line {
 }
 
 /// Connects to a server on this computer, or through it to a linked one.
-pub fn to(socket: str, through: str, patience: u64) -> Line needs { Io } fails { Trouble } {
+pub fn to(socket: str, through: str, patience: u64, name: str = "phux") -> Line needs { Io } fails { Trouble } {
     let fd = try { std.sys.Unix.connect(socket)? } catch { e => fail .Unreached { kind: e.kind, why: in_words(e) } }
     let pid: Option<i32> = match try std.sys.Unix.peer(fd) { .Ok(p) => p.pid(), .Err(_) => .None }
     let l = fresh(std.os.into_raw(move fd), pid, patience)
@@ -72,7 +72,7 @@ pub fn to(socket: str, through: str, patience: u64) -> Line needs { Io } fails {
             _ => fail .Nonsense("no way"),
         }
     }
-    l.greet()?
+    l.greet(name)?
     l
 }
 
@@ -117,8 +117,9 @@ priv fn Line.words(mut l: Line) -> str needs { Io } fails { Trouble } {
 
 priv const LONGEST_WORDS: u64 = 65536
 
-priv fn Line.greet(mut l: Line) needs { Io } fails { Trouble } {
-    if (try l.send(client.Hello.new("phux"))) is .Err(why) {
+/// Others see that `name` is connected.
+priv fn Line.greet(mut l: Line, name: str = "phux") needs { Io } fails { Trouble } {
+    if (try l.send(client.Hello.new(name))) is .Err(why) {
         // What the edge said before it ended is still to be read.
         if l.is_way { let _ = l.soon()? }
         fail why

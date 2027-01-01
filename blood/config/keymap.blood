@@ -6,11 +6,11 @@ pub struct Skipped { pub binding: str, pub why: str }
 pub fn Skipped.text(s: Skipped) -> str { "keybinding \"${s.binding}\": ${s.why}" }
 
 /// Takes out every key that can not work, and tells which and why. A prefix that is none becomes the one of phux.
-pub fn KeybindingsCfg.settle(mut k: KeybindingsCfg) -> Vec<Skipped> {
+pub fn KeybindingsConfig.settle(mut k: KeybindingsConfig) -> Vec<Skipped> {
     let out: Vec<Skipped> = []
     if unreadable(k.prefix) is .Some(why) {
         out.push(Skipped { binding: k.prefix.clone(), why })
-        k.prefix = (KeybindingsCfg {}).prefix
+        k.prefix = (KeybindingsConfig {}).prefix
     }
     let troubles = key_troubles(k)
     k.global.all = working(k.global, "keybindings.global", "", troubles, mut out)

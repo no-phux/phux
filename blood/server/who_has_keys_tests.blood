@@ -1,0 +1,106 @@
+/// What waits until the edge has said who is paired.
+namespace phuxd
+
+/// The questions that the edge is asked now.
+priv fn Bench.questions(mut b: Bench) -> Vec<u32> { [one.0 for one in std.mem.take(mut b.h.edge.asks) if one.1 is .Everybody] }
+
+test "each time the edge is asked anew, and the client waits for that" {
+    let b = new_bench()?
+    b.says_paired(.Some([]))
+    let block = b.ended()?
+    let guest = b.guest([everywhere(state.all_verbs())])
+    for (all, says) in [
+        (Option.Some(Everybody { paired: [key_to(block)?] }), "a_key_starts_it"), (.Some(Everybody { starts: [("tkt-1", block)] }), "a_key_starts_it"),
+        (.None, "a_key_starts_it"), (.Some(Everybody {}), ""),
+    ] {
+        b.h.has_edge = true
+        let was = b.h.m.blocks.get_cloned(block)
+        let options = json_of("{\"mine\":1}")
+        let (operation, request_id) = b.next()
+        let op: wire.Op = .RunAgain(wire.OpRunAgain { block, expected: (was ?? { assert false; return }).revision, options_digest: .Some(wire.Digest { bytes: std.crypto.sha256(options.bytes) }) })
+        b.h.ask(guest, .Apply(client.Apply { request_id, operation, op, options: .Some([options]) }))
+        let asked = b.questions()
+        assert asked.len() == 1 && b.h.holds_up(guest) && !b.h.is_done() && b.h.m.blocks.get_cloned(block) == was && !b.h.is_busy()
+        // Nobody asked that.
+        b.h.everybody_is(asked[0] + 1, WhoIsPaired { all: .Some(Everybody {}) })
+        assert b.h.holds_up(guest)
+        b.h.everybody_is(asked[0], WhoIsPaired { all: all.clone() })
+        assert !b.h.holds_up(guest) && b.h.is_busy() == (says == "")
+        if says == "" { b.settle() }
+        std.test.assert_eq("why", b.reason(guest)?, says)
+    }
+}
+
+test "an edge that does not answer, or is gone, is as one that can't say it" {
+    let b = new_bench()?
+    b.says_paired(.Some([]))
+    let (block, guest) = (b.block(b.theirs)?, b.guest([everywhere(state.all_verbs())]))
+    for is_late in [true, false] {
+        let row = b.h.m.blocks.get_cloned(block) ?? { assert false; return }
+        let tab = b.h.m.tabs.keys_cloned().find({ key => if b.h.m.tabs.get_cloned(key) is .Some(t) { t.session == b.theirs } else { false } }) ?? { assert false; return }
+        let (operation, request_id) = b.next()
+        b.h.ask(guest, .Apply(client.Apply { request_id, operation, op: .TabMove(wire.OpTabMove { tab, to: b.ours, index: 0 }) }))
+        let asked = b.questions()
+        assert asked.len() == 1 && b.h.holds_up(guest)
+        if is_late { b.h.now += WHO_NS; b.h.step() } else { b.h.edge_is_silent(asked[0], .Everybody) }
+        assert !b.h.holds_up(guest)
+        std.test.assert_eq("why", b.reason(guest)?, "gives_rights")
+        assert b.h.m.blocks.get_cloned(block) == Option.Some(row)
+    }
+}
+
+test "a run begins once it is known whether a key starts its block" {
+    let b = new_bench()?
+    b.says_paired(.Some([]))
+    b.h.makers[0].told = []
+    b.h.change(state.Caller { actor: store.Actor { principal: .Owner }, evidence: .Issued }, .Op(.TabOpen(wire.OpTabOpen { session: b.ours, tab: wire.NewTab { locked: false, layout: .Leaf(wire.NewStack { blocks: [new_shell()?], front: 0 }) } })), Beside {})?
+    for _ in 0..3 { for one in b.h.take_jobs() { b.h.stored(one.number, if one.job is .Payload(_) { .Payload(.Some(store.Payload { options: json_of("{}") })) } else { .Done }) } }
+    let asked = b.questions()
+    assert asked.len() == 1 && !b.h.makers[0].told.any({ t => t is .Start(_) }) && !b.h.has_work() && !b.h.is_done()
+    b.h.everybody_is(asked[0], WhoIsPaired {})
+    assert b.h.makers[0].told.any({ t => t is .Start(_) }) && b.h.is_done()
+}
+
+test "nobody is let in before it is known what runs again, unless no edge can say who is paired" {
+    let b = new_bench()?
+    b.says_paired(.Some([]))
+    let block = b.block(b.ours)?
+    b.h.edge.comes = true
+    assert b.h.is_back()
+    b.h.review_for_itself(block)
+    assert !b.h.is_back()
+    for one in b.h.take_jobs() { b.h.stored(one.number, .Payload(.Some(store.Payload { options: json_of("{}") }))) }
+    assert !b.h.has_work() && !b.h.is_back()
+    b.h.edge.comes = false
+    assert b.h.is_back()
+    b.h.edge.comes = true
+    b.h.everybody_is(b.questions()[0], WhoIsPaired { all: .Some(Everybody {}) })
+    // Its creator is asked now.
+    assert !b.h.asks_who() && !b.h.has_work() && !b.h.is_back()
+}
+
+test "the whole answer is there for what asked, and only for that" {
+    let b = new_bench()?
+    b.says_paired(.Some([]))
+    let line = "{\"paired\":null,\"starts\":null,\"tailnet_owner\":true,\"why\":\"no\",\"ask\":6}"
+    let .Answers { what: .Everybody { all, tailnet_owner }, .. } = EdgeWord.of(std.bytes.of_str(line))? else { assert false; return }
+    assert all is .Err(_) && tailnet_owner
+    assert b.h.who_is_paired().tailnet_owner is .None && b.h.who_is_paired().all is .None
+    b.h.who.now = .Some(WhoIsPaired { tailnet_owner: .Some(tailnet_owner) })
+    assert b.h.who_is_paired().tailnet_owner == Option.Some(true) && b.h.everybody() is .None
+}
+
+test "who asks before the edge has said a word waits for it" {
+    provide { std.sys.Host, std.os.Libc, terminal.Sys } {
+        let h = bare_host()?
+        h.edge.comes = true
+        let id = h.join(client.Hello.new("here"), Peer {})
+        h.clients[0].out = Out.new()
+        h.ask(id, .BlockRead(client.BlockRead { request_id: 9, to: .Host, method: "host.listeners", args: json_of("null") }))
+        assert h.clients[0].out.is_empty() && h.edge.asks.len() == 1
+        // One that ended without a word answers nothing more.
+        h.edge = EdgeSeen {}
+        h.ask(id, .BlockRead(client.BlockRead { request_id: 10, to: .Host, method: "host.listeners", args: json_of("null") }))
+        assert said_to(mut h, id)? == .BlockResult(server.BlockResult { request_id: 10, result: json_of("{\"schema_version\":1,\"listeners\":[]}"), operation: .None })
+    }
+}

@@ -82,14 +82,20 @@ test("the client's jobs get their programs without the whole workspace", () => {
 
 test("what only main tried is tried for the files that it reads", () => {
   const rest = (...paths: string[]): string => lanes(paths, false).rest;
-  expect(lanes(undefined, false).rest).toBe("integrations native");
+  expect(lanes(undefined, false).rest).toBe("integrations native server-mac");
   expect(rest("blood/client/src/app.blood", "docs/install.md")).toBe("");
   expect(rest("integrations/pi/package.json")).toContain("integrations");
   expect(rest("plugins/nvim/tests/attached.py")).toContain("native");
   expect(rest("rust-toolchain.toml")).toContain("native");
   expect(rest("crates/phux-mcp/src/lib.rs")).toBe("");
   // Whoever changes the list tries all of it.
-  expect(rest(".github/workflows/blood-rest.yml")).toBe("integrations native");
+  expect(rest(".github/workflows/blood-rest.yml")).toBe("integrations native server-mac");
+  expect(rest("blood/store/file.blood")).toBe("server-mac");
+  expect(only(lanes(undefined, false), ["server-mac"])).toMatchObject({
+    client: false,
+    engine: true,
+    rest: "server-mac",
+  });
   const jobs = readFileSync(repoPath(".github/workflows/blood-rest.yml"), "utf8");
   for (const part of lanes(undefined, false).rest.split(" ")) {
     expect(jobs).toContain(`if: contains(inputs.parts, '${part}')`);
@@ -314,7 +320,7 @@ test("what changed since a proof reruns every lane it can affect, and any doubt 
     value.windows &&
     value.rune &&
     value.counts &&
-    value.rest === "integrations native" &&
+    value.rest === "integrations native server-mac" &&
     value.e2e &&
     value.engine;
   for (const lookup of [
@@ -353,7 +359,7 @@ test("the real failed lint run reuses its unaffected lanes for the doc-comment f
     ...lanes(undefined, false),
     windows: false,
     counts: false,
-    rest: "integrations native",
+    rest: "integrations native server-mac",
   };
   expect(needed).toMatchObject({
     pool: true,
@@ -362,7 +368,7 @@ test("the real failed lint run reuses its unaffected lanes for the doc-comment f
     desktop: true,
     windows: false,
     rune: true,
-    rest: "integrations native",
+    rest: "integrations native server-mac",
     counts: false,
     e2e: true,
     engine: true,
@@ -378,7 +384,7 @@ test("the real failed lint run reuses its unaffected lanes for the doc-comment f
           unit_mode: "workspace",
           unit_targets: "",
           e2e: "true",
-          rest: "integrations native",
+          rest: "integrations native server-mac",
         },
       },
       engine: green,

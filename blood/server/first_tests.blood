@@ -1,0 +1,44 @@
+namespace phuxd
+
+/// A host where terminals can be made, and nothing was made yet.
+priv fn new_host() -> Host needs { std.sys.Random } fails { std.os.Errno, wire.Fault } {
+    let h = bare_host()?
+    h.is_up(Maker { id: 1, name: wire.CreatorName.new(terminal.NAME)?, declaration: declaration()?, generation: .Some(wire.CreatorGeneration { n: 1 }), line: [0; 32] })
+    h
+}
+
+/// Its sessions, without the one for what is nowhere else, and what runs in them.
+priv fn names_in(h: Host) -> Vec<str> {
+    let out: Vec<str> = []
+    h.m.sessions.for_each { key, s => if key != h.m.intake { out.push(s.name.clone()) } }
+    h.m.blocks.for_each { _, b => if b.run is .Some(_) { out.push(b.made_by.flavor.text().clone()) } }
+    out
+}
+
+test "a new server begins with the session that it was given, and with the command in it" {
+    provide { std.sys.Host } {
+        let h = new_host()?
+        h.begins_with(First { session: "work", command: .Some("exec cat"), cwd: .Some("/") }, "/bin/zsh")
+        assert h.notes.is_empty()
+        // Nobody is answered before the store has it.
+        assert h.is_busy() && h.m.sessions.len() == 1
+        let jobs = h.take_jobs()
+        assert jobs.len() == 1
+        let launch = if jobs[0].job is .Commit(change) { terminal.read_options(change.options[0].1.bytes)? } else { terminal.Launch {} }
+        assert launch.argv == ["/bin/zsh", "-c", "exec cat"] && launch.cwd == Option.Some("/")
+        h.stored(h.kept.numbered(), .Done)
+        assert names_in(h) == ["work", "command"]
+        // The next server has it from before.
+        h.begins_with(First {}, "/bin/sh")
+        assert h.m.sessions.len() == 2 && !h.is_busy()
+    }
+}
+
+test "without a command it is the shell" {
+    provide { std.sys.Host } {
+        let h = new_host()?
+        h.begins_with(First {}, "/bin/sh")
+        h.stored(h.kept.numbered(), .Done)
+        assert names_in(h) == ["default", "shell"]
+    }
+}

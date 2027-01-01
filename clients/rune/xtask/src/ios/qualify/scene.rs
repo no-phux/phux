@@ -7,7 +7,7 @@ use anyhow::{Context as _, Result, bail, ensure};
 use serde_json::{Value, json};
 
 use super::capture::{directory, original_bytes};
-use super::lane::{Lane, QUERY_ATTEMPTS, copy_private, remove};
+use super::lane::{Lane, QUERY_ATTEMPTS, STEP_SECS, copy_private, remove};
 use super::reports::validate_report;
 
 pub(super) const HAND_PICTURES: &[&str] = &[
@@ -132,7 +132,7 @@ impl Lane {
         let udid = self.owned()?;
         self.simctl_with(
             &["launch", &udid, "com.apple.springboard"],
-            30,
+            STEP_SECS,
             QUERY_ATTEMPTS,
         )?;
         Ok(())

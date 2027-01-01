@@ -1,0 +1,287 @@
+/// What can take long and the loop does not wait for, on threads of their own: reading files for clients and the
+/// settings, trying the next server, and looking at the computer. Each has its own way, so that a folder on a computer
+/// that is gone holds up nothing else.
+namespace phuxd
+
+/// The most of a file in one answer.
+priv const MOST_OF_FILE: u32 = 8 * 1024 * 1024
+priv const BLOCK: u64 = 256 * 1024
+
+pub struct Piece { path: str, offset: u64, max: u32 }
+
+/// What is done there.
+pub enum Chore {
+    /// For the call with this number.
+    Read(u32, Piece),
+    /// Whether this program can be run, and go on with what is in that file, if one is named.
+    Try { program: str, left: str },
+    /// Reads the settings of this file again.
+    Reread(str),
+}
+
+/// What became of one.
+pub enum Fetched { Piece(u32, Result<wire.Opaque, edge.No>), Tried(Result<(), str>), Settings(Result<config.Config, Refused>), Found(For, Result<machine.Said, machine.Unsaid>) }
+
+/// Who something is found out for.
+@derive(Copy, Eq)
+pub enum For {
+    /// The call to the host with this number.
+    Host(u32),
+    /// The method of a terminal that was asked with this number.
+    Method(u32),
+    /// The terminal with this number, which wants to know its branch.
+    Branch(u64),
+}
+
+/// A file or folder that a thread is at, and when nobody waits for that any more.
+priv struct Visit { place: str, since: u64, late_at: u64 }
+
+pub struct Files {
+    priv reads: std.sync.Channel<Chore>,
+    priv tries: std.sync.Channel<Chore>,
+    priv rules: std.sync.Channel<Chore>,
+    priv looks: std.sync.Channel<(For, machine.Look)>,
+    /// What is done one after the other.
+    priv turns: std.sync.Channel<(For, machine.Look)>,
+    /// What was found in a folder serves the next search too.
+    priv known: machine.Known,
+    priv read: std.sync.Channel<Fetched>,
+    /// The loop, while there is one.
+    priv wakes: std.sync.Mutex<Vec<std.sys.Waker>>,
+    /// How many wait or are done now: what is written, and everything else.
+    priv writing: std.sync.Atomic<u64>,
+    priv busy: std.sync.Atomic<u64>,
+    /// What is looked at now.
+    priv doing: std.sync.Mutex<Vec<Visit>>,
+    /// Nothing is begun now.
+    priv rests: std.sync.Atomic<bool>,
+}
+
+pub fn Files.new() -> Files {
+    Files {
+        reads: std.sync.Channel.unbounded(), tries: std.sync.Channel.unbounded(), rules: std.sync.Channel.unbounded(), looks: std.sync.Channel.unbounded(), turns: std.sync.Channel.unbounded(), known: machine.Known.new(), read: std.sync.Channel.unbounded(),
+        wakes: std.sync.Mutex.new([]), writing: std.sync.Atomic.new(0), busy: std.sync.Atomic.new(0), rests: std.sync.Atomic.new(false), doing: std.sync.Mutex.new([]),
+    }
+}
+
+/// From now on this is woken for what was done.
+pub fn Files.serves(f: Files, waker: std.sys.Waker) needs { std.os.Libc } { let one = waker.share(); f.wakes.with { all => all.push(move one) } }
+
+/// Nobody is there any more who takes what was done.
+pub fn Files.serves_nobody(f: Files) needs { std.os.Libc } { let all = f.wakes.with({ all => std.mem.take(mut all) }); for one in move all { one.release() } }
+
+/// One of them is done.
+pub fn Files.did(f: Files, of: std.sync.Atomic<u64>) {
+    let _ = of.fetch_sub(1, .AcqRel)
+    f.wakes.with { all => for one in all { one.wake() } }
+}
+
+pub fn Files.give(f: Files, move chore: Chore) {
+    let _ = f.busy.fetch_add(1, .AcqRel)
+    let sent = match chore { .Read(_, _) => f.reads.send(move chore), .Try { .. } => f.tries.send(move chore), .Reread(_) => f.rules.send(move chore) }
+    if sent.is_err() { f.did(f.busy) }
+}
+
+pub fn Files.take(f: Files) -> Option<Fetched> { if f.read.try_recv() is .Ok(one) { .Some(one) } else { .None } }
+
+pub bundle Chores = { std.sys.Clock, std.sys.Fs, std.os.Libc, std.sys.Process, machine.Helpers }
+
+/// So many files are read at once, as in Rust. More wait until one is done.
+pub const READERS: u64 = 8
+
+/// One of these threads, and those of which there is one each. Fork them.
+pub fn Files.reads_files(f: Files) needs { Chores } { f.does(f.reads) }
+pub fn Files.tries_servers(f: Files) needs { Chores } { f.does(f.tries) }
+pub fn Files.reads_rules(f: Files) needs { Chores } { f.does(f.rules) }
+
+priv fn Files.does(f: Files, from: std.sync.Channel<Chore>) needs { Chores } {
+    loop {
+        let chore = from.recv() ?? { return }
+        let rests = f.rests.load(.Acquire)
+        match chore {
+            .Read(number, piece) => { let _ = f.read.send(.Piece(number, if rests { .Err(failed_as(.Failed, NOT_NOW)) } else { f.at(piece.path, READ_NS, { => try piece_of(piece) }) })) },
+            .Try { program, left } => { let _ = f.read.send(.Tried(if rests { .Err(NOT_NOW) } else { tried(program, left) })) },
+            .Reread(path) => { let _ = f.read.send(.Settings(f.at(path, READ_NS, { => try read_rules(path) }))) },
+        }
+        f.did(f.busy)
+    }
+}
+
+/// So long a client waits for a piece of a file.
+priv const READ_NS: u64 = 20_000_000_000
+
+/// Does it, and has it known meanwhile where.
+pub fn Files.at<T>(f: Files, place: str, within_ns: u64, does: || -> T) -> T needs { std.sys.Clock } {
+    let since = std.sys.Clock.now()
+    f.doing.with { all => all.push(Visit { place: place.clone(), since, late_at: since + within_ns }) }
+    let out = does()
+    f.doing.with { all => if (all.find_index { one => one.since == since && one.place == place }) is .Some(i) { let _ = all.remove(i) ?? { return } } }
+    out
+}
+
+/// The file or folder where a thread hangs: one that took longer than anybody waits for it, or `.None`. With `any` the
+/// one where a thread is for the longest time.
+pub fn Files.hangs_at(f: Files, now: u64, any: bool = false) -> Option<str> {
+    f.doing.with { all => if all.find({ one => any || now >= one.late_at }) is .Some(one) { .Some(one.place.clone()) } else { .None } }
+}
+
+priv const NOT_NOW: str = "the server is ending"
+
+/// So many threads look. More than one kind may ask for, so that a folder that hangs holds up no other kind.
+pub const LOOKERS: u64 = 40
+
+pub fn Files.look(f: Files, whom: For, move look: machine.Look) {
+    if look.is_in_turn() { f.adds(f.turns, f.writing, whom, move look) } else { f.adds(f.looks, f.busy, whom, move look) }
+}
+
+priv fn Files.adds(f: Files, to: std.sync.Channel<(For, machine.Look)>, count: std.sync.Atomic<u64>, whom: For, move look: machine.Look) {
+    let _ = count.fetch_add(1, .AcqRel)
+    if to.send((whom, move look)).is_err() { f.did(count) }
+}
+
+/// One of these threads.
+pub fn Files.looks(f: Files, around: machine.Around) needs { machine.Sight } { f.finds(f.looks, f.busy, around) }
+
+/// The one thread for the others.
+pub fn Files.in_turn(f: Files, around: machine.Around) needs { machine.Sight } { f.finds(f.turns, f.writing, around) }
+
+priv fn Files.finds(f: Files, from: std.sync.Channel<(For, machine.Look)>, count: std.sync.Atomic<u64>, around: machine.Around) needs { machine.Sight } {
+    loop {
+        let (whom, look) = from.recv() ?? { return }
+        let _ = f.read.send(.Found(whom, if f.rests.load(.Acquire) { .Err(machine.unsaid(NOT_NOW)) } else { f.at(look.place(), std.num.max(look.rules().within_ms, 5_000) * 1_000_000, { => try look.find(around, f.known) }) }))
+        f.did(count)
+    }
+}
+
+/// From now on nothing is begun, also nothing of what waits, or everything again.
+pub fn Files.rest(f: Files, rests: bool) needs { machine.Helpers } { f.rests.store(rests, .Release); machine.Helpers.allows(!rests) }
+
+/// Nothing more is begun, and what waits is not done any more: nobody will hear of it.
+pub fn Files.finish(f: Files) needs { machine.Helpers } {
+    f.rest(true)
+    f.reads.close()
+    f.tries.close()
+    f.rules.close()
+    f.looks.close()
+    f.turns.close()
+    while f.reads.try_recv() is .Ok(_) { f.did(f.busy) }
+    while f.tries.try_recv() is .Ok(_) { f.did(f.busy) }
+    while f.rules.try_recv() is .Ok(_) { f.did(f.busy) }
+    while f.looks.try_recv() is .Ok(_) { f.did(f.busy) }
+    while f.turns.try_recv() is .Ok(_) { f.did(f.writing) }
+}
+
+priv const CALMS_AGAIN_NS: u64 = 10_000_000
+
+/// Waits for what is being written to a file, so that no other server writes there meanwhile.
+pub fn Files.wrote(f: Files, within_ns: u64) -> bool needs { std.sys.Clock } { calms(f.writing, within_ns, { => }) }
+
+pub bundle Ending = { std.sys.Fs, std.sys.Process, machine.Helpers, Bsd, terminal.Tty }
+
+/// Waits for the rest, and ends the programs that they run. Not all do end: a folder on a computer that is gone never
+/// answers, and nothing gets its thread back.
+pub fn Files.calms(f: Files, within_ns: u64) -> bool needs { Ending, std.sys.Clock } { calms(f.busy, within_ns, { => end_helpers() }) }
+
+pub fn Files.is_calm(f: Files) -> bool { f.busy.load(.Acquire) == 0 && f.writing.load(.Acquire) == 0 }
+
+priv fn calms(count: std.sync.Atomic<u64>, within_ns: u64, meanwhile: || -> ()) -> bool needs { std.sys.Clock } {
+    let until = std.sys.Clock.now() + within_ns
+    while count.load(.Acquire) > 0 {
+        if std.sys.Clock.now() >= until { return false }
+        meanwhile()
+        std.time.sleep(std.time.millis(10))
+    }
+    true
+}
+
+/// Ends the programs that these threads run now, each with what it started. Each leads a group of its own. The programs
+/// of plugins are children of this process too, and no matter of this.
+pub fn end_helpers() needs { Ending } {
+    let own = std.sys.Process.pid().to_i32()
+    for pid in machine.Helpers.all() {
+        // One that was waited for just now is not in the list for long.
+        if proc_of(pid) is .Some(one) { if one.up == own { terminal.signal_group(pid, std.sys.SIGKILL) ?? {} } }
+    }
+}
+
+pub fn Files.release(move f: Files) needs { std.os.Libc } {
+    let Files { reads, tries, rules, looks, turns, known, read, wakes, writing: _, busy: _, rests: _, doing } = move f
+    let _ = std.sync.Mutex.into_inner(move doing)
+    reads.release()
+    tries.release()
+    rules.release()
+    looks.release()
+    turns.release()
+    known.release()
+    read.release()
+    let all = std.sync.Mutex.into_inner(move wakes)
+    for one in move all { one.release() }
+}
+
+priv fn piece_of(p: Piece) -> wire.Opaque needs { std.sys.Fs, std.os.Libc } fails { edge.No } {
+    if !p.path.starts_with("/") { fail unreadable("file download path must be absolute") }
+    if p.max == 0 || p.max > MOST_OF_FILE { fail unreadable("file download chunk must be 1..=$MOST_OF_FILE bytes") }
+    // A pipe that nobody writes to must not hold up everybody else.
+    let fd = std.sys.Fs.open(p.path, .ReadNonBlock) catch { why => fail unreadable(reason_of(why)) }
+    defer std.os.close_quiet(move fd)
+    from_open(fd, p)?
+}
+
+/// Its size, the bytes, and with the last of them the digest of all.
+priv fn from_open(fd: std.os.Fd, p: Piece) -> wire.Opaque needs { std.sys.Fs } fails { edge.No } {
+    let about = std.sys.Fs.stat_fd(fd) catch { why => fail unreadable(reason_of(why)) }
+    if about.kind != .File { fail unreadable("file download source is not a regular file") }
+    let data = std.bytes.Bytes.new()
+    if p.offset < about.len { let _ = std.sys.Fs.read_at(fd, p.offset, p.max.to_u64(), mut data) catch { why => fail unreadable(reason_of(why)) } }
+    let out = std.bytes.Bytes.new()
+    out.push_u64_be(about.len)
+    out.push_u32_be(data.len().to_u32())
+    out.push_bytes(data.view_of())
+    let is_last = p.offset + data.len() >= about.len
+    out.push_byte(if is_last { 1 } else { 0 })
+    if is_last { out.push_bytes(digest_of(fd)?) }
+    wire.Opaque { format: "host.piece/1", bytes: std.bytes.Bytes.into_vec(move out) }
+}
+
+priv fn digest_of(fd: std.os.Fd) -> [u8; 32] needs { std.sys.Fs } fails { edge.No } {
+    let hash = std.crypto.Sha256.new()
+    let (at, block) = (0u64, std.bytes.Bytes.new())
+    loop {
+        block.clear()
+        let n = std.sys.Fs.read_at(fd, at, BLOCK, mut block) catch { why => fail unreadable(reason_of(why)) }
+        if n == 0 { return hash.finish() }
+        hash.update(block.view_of())
+        at += n
+    }
+}
+
+/// It has `--version`, and says there whether it can go on with what it reads.
+priv const TRY: str = "exec \"$$1\" --version </dev/null"
+priv const TRY_WITH: str = "PHUX_PROBE_UPGRADE_BLOB=1 exec \"$$1\" --version <\"$$2\""
+pub const CAN_GO_ON: str = "upgrade-blob-readable"
+/// So long a program has to answer.
+pub const TRIES_NS: u64 = 30_000_000_000
+priv const MOST_TRIED: u64 = 64 * 1024
+
+priv fn tried(program: str, left: str) -> Result<(), str> needs { std.sys.Process, machine.Helpers } {
+    let c = std.sys.command("/bin/sh")
+    c.args = ["-c", if left.is_empty() { TRY.clone() } else { TRY_WITH.clone() }, "sh", program.clone(), left.clone()]
+    c.timeout_ns = TRIES_NS
+    let out = machine.run_helper(c, MOST_TRIED) catch { why => return .Err("$program can't be run: ${why}") }
+    if !out.ok { return .Err("$program can't take over: ${std.text.trim(out.err)}") }
+    if !left.is_empty() && !std.text.from_utf8_lossy(out.out).contains(CAN_GO_ON) { return .Err("$program does not say that it can take over") }
+    .Ok(())
+}
+
+/// The `phux` in the folder of this program.
+pub fn phux_beside(program: str) -> str { "${program[..program.rfind("/") ?? 0]}/phux" }
+
+priv fn unreadable(why: str) -> edge.No { edge.No { outcome: .Failed, ..edge.No.new(.InternalError, "failed", why) } }
+
+priv fn reason_of(why: std.sys.IoError) -> str {
+    match why.kind {
+        .NotFound => "file download source does not exist",
+        .Denied | .NotPermitted => "file download source is not readable by the serving user",
+        _ => "file download I/O failed",
+    }
+}

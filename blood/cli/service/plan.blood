@@ -16,7 +16,7 @@ pub fn plan(w: Wanted, socket: str) -> Result<Plan, str> needs { phux.Io } {
         socket: if place.same(socket, place.own_socket()) { .None } else { .Some(socket.clone()) },
         hub: w.hub,
         at: socket.clone(),
-        profile: profile(),
+        profile: place.unit.profile(),
         log: place.log(),
         restore: if w.restore { .Some("${state}/workspace.json") } else { .None },
         wrapper: "${state}/service-wrapper.sh",
@@ -34,9 +34,9 @@ priv fn given_tls(state: str) -> (Option<str>, Option<str>) needs { std.sys.Env 
 /// A shell that does not name the pair does not take it from the unit that has one.
 priv fn with_tls_of_unit(move p: Plan) -> Plan needs { std.sys.Env, std.sys.Process, std.sys.Fs } {
     if p.cert is .Some(_) || p.key is .Some(_) { return p }
-    let .Some(m) = manager() else { return p }
-    let .Some(body) = unit_text(m) else { return p }
-    if unit_env(m, body, "PHUX_WS_TLS_CERT") is .Some(cert) && unit_env(m, body, "PHUX_WS_TLS_KEY") is .Some(key) {
+    let .Some(m) = place.unit.manager() else { return p }
+    let .Some(body) = place.unit.text(m) else { return p }
+    if place.unit.value(m, body, "PHUX_WS_TLS_CERT") is .Some(cert) && place.unit.value(m, body, "PHUX_WS_TLS_KEY") is .Some(key) {
         p.cert = .Some(cert)
         p.key = .Some(key)
     }
@@ -44,13 +44,13 @@ priv fn with_tls_of_unit(move p: Plan) -> Plan needs { std.sys.Env, std.sys.Proc
 }
 
 /// The unit as `--print` shows it, with its script.
-pub fn Plan.shown(p: Plan, m: Option<Manager>) -> str {
+pub fn Plan.shown(p: Plan, m: Option<place.unit.Manager>) -> str {
     let unit = p.unit(m ?? .Systemd)
     if p.restore is .Some(_) { "${unit}\n${p.script()}" } else { unit }
 }
 
 /// Writes the unit, and its script when sessions are saved.
-pub fn Plan.written(p: Plan, m: Manager, path: str) -> Result<(), str> needs { phux.Io } {
+pub fn Plan.written(p: Plan, m: place.unit.Manager, path: str) -> Result<(), str> needs { phux.Io } {
     // A pane of the phux in use has its keys in the environment.
     let secrets: Vec<Option<str>> = [.Some(p.tokens.clone()), p.cert.clone(), p.key.clone()]
     for secret in secrets {

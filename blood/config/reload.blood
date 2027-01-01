@@ -42,10 +42,10 @@ priv fn said_at(value: std.json.Value, key: str) -> str {
 }
 
 /// The command that starts a program again in its session `token`, where the person listed one for it.
-pub fn RestoreCfg.resume_argv(r: RestoreCfg, app: str, token: str) -> Option<Vec<str>> {
+pub fn RestoreConfig.resume_argv(r: RestoreConfig, app: str, token: str) -> Option<Vec<str>> {
     for p in r.program { if p.app == app { return .Some([if word == RESUME_TOKEN { token.clone() } else { word.clone() } for word in p.command]) } }
     .None
 }
 
 /// Whether what a program asks to be started again with is one that the person trusts.
-pub fn RestoreCfg.trusts(r: RestoreCfg, argv: Vec<str>) -> bool { !argv.is_empty() && r.trust.any({ t => t.command == argv[0] }) }
+pub fn RestoreConfig.trusts(r: RestoreConfig, argv: Vec<str>) -> bool { !argv.is_empty() && r.trust.any({ t => t.command == argv[0] }) }

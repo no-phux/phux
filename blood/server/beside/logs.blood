@@ -1,0 +1,48 @@
+/// The files of plugins' programs in the server's own folder: `plugin-startup/<plugin>/<startup>.log` with the three
+/// before it, and the numbers of those that run.
+namespace phuxd
+
+priv const MOST_LOG: u64 = 1024 * 1024
+priv const OLD_LOGS: u64 = 3
+
+pub fn startup_dir(store: str) -> str { "$store/plugin-startup" }
+pub fn Lasting.dir(l: Lasting, store: str) -> str { "${startup_dir(store)}/${l.owner.id}" }
+pub fn Lasting.log(l: Lasting, store: str) -> str { "${l.dir(store)}/${l.id}.log" }
+
+/// What is written there comes at the end, also after it was made short.
+pub fn open_log(path: str) -> std.os.Fd needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(path, .Append)?
+    std.sys.set_file_mode(fd, 0o600) ?? {}
+    fd
+}
+
+/// Puts a long log away and goes on with an empty one, which the program still has open. Of one that grew past all
+/// measure only the end is kept. Answers how long it was.
+pub fn rotate(path: str) -> u64 needs { std.sys.Fs } {
+    let fd = std.sys.Fs.open(path, .ReadWrite) ?? { return 0 }
+    defer std.sys.Fs.close_quiet(move fd)
+    let size = (std.sys.Fs.stat_fd(fd) ?? { return 0 }).len
+    if size < MOST_LOG { return size }
+    let end = std.bytes.Bytes.new()
+    while end.len() < MOST_LOG {
+        let n = std.sys.Fs.read_at(fd, size - MOST_LOG + end.len(), MOST_LOG - end.len(), mut end) ?? { break }
+        if n == 0 { break }
+    }
+    for i in 1..OLD_LOGS { let n = OLD_LOGS - i; std.sys.Fs.rename("$path.$n", "$path.${n + 1}") ?? {} }
+    std.sys.Fs.write("$path.1", std.bytes.Bytes.into_vec(move end)) ?? {}
+    plugin.with_mode("$path.1", 0o600)
+    std.sys.Fs.truncate(fd, 0) ?? {}
+    size
+}
+
+/// How often the logs are looked at: seldom while nobody writes, as each look wakes the computer, and sooner each time
+/// while one fills its log between two looks.
+priv const IDLE_NS: u64 = 3_000_000_000
+priv const WRITTEN_NS: u64 = 500_000_000
+priv const SOONEST_NS: u64 = 20_000_000
+
+/// The time to the next look. `was` and `size` are how long a log was at the last look and is at this one.
+pub fn next_look(every: u64, was: u64, size: u64) -> u64 {
+    if size >= MOST_LOG { return std.num.max(std.num.min(every, WRITTEN_NS) / 8, SOONEST_NS) }
+    if size == was { IDLE_NS } else { std.num.clamp(every * 2, SOONEST_NS, WRITTEN_NS) }
+}

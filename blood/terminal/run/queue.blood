@@ -1,0 +1,83 @@
+/// What waits until a program reads it, in the order it came.
+namespace terminal
+
+/// The most bytes that wait. An input counts for at least a few, so that there are not too many.
+pub const ROOM: u64 = 4 * 1024 * 1024
+priv const LEAST: u64 = 64
+
+/// What became of something that was typed.
+@derive(Eq, Show)
+pub enum Verdict {
+    /// The program can read all of it.
+    Taken,
+    NotTaken,
+    /// The program went while it read, so nobody can tell.
+    Unknown,
+    Refused { why: str },
+    /// The program that it was meant for does not read there.
+    NoReader { name: str },
+}
+
+priv struct Waits { bytes: std.bytes.Bytes, at: u64 = 0, ticket: Option<u64>, reader: Option<str> }
+
+pub struct Queue {
+    waits: std.VecDeque<Waits>,
+    left: u64,
+}
+
+pub fn Queue.new() -> Queue { Queue { waits: std.VecDeque.new(), left: ROOM } }
+pub fn Queue.is_empty(q: Queue) -> bool { q.waits.is_empty() }
+
+priv fn counts(bytes: u64) -> u64 { std.num.clamp(bytes, LEAST, ROOM) }
+
+/// Whether there is room for it. Who has a ticket hears what becomes of it. With a reader, it is only for the
+/// program of this name.
+pub fn Queue.put(mut q: Queue, move bytes: std.bytes.Bytes, ticket: Option<u64> = .None, move reader: Option<str> = .None) -> bool {
+    let size = counts(bytes.len())
+    if size > q.left { return false }
+    q.left -= size
+    q.waits.push_back(Waits { bytes, ticket, reader })
+    true
+}
+
+/// Whether something in it is only for one program.
+pub fn Queue.is_for_reader(q: Queue) -> bool {
+    for i in 0..q.waits.len() { if q.waits.get(i) is .Some(one) { if one.reader is .Some(_) { return true } } }
+    false
+}
+
+/// It waits no more.
+priv fn Queue.done(mut q: Queue, one: Waits, move verdict: Verdict, mut told: Vec<(u64, Verdict)>) {
+    q.left += counts(one.bytes.len())
+    if one.ticket is .Some(ticket) { told.push((ticket, verdict)) }
+}
+
+/// Why not even its first byte can go to the program.
+priv fn Waits.refused(one: Waits, c: Child, reads: Option<str>) -> Option<Verdict> needs { Tty } {
+    if one.at > 0 { return .None }
+    if one.reader is .Some(name) { if reads != Option.Some(name.clone()) { return .Some(.NoReader { name: name.clone() }) } }
+    if c.refuses(one.bytes.view_of()) is .Some(why) { .Some(.Refused { why }) } else { .None }
+}
+
+/// Writes what the terminal takes now. `reads` is the name of the program that reads
+/// there, if it has said one.
+pub fn Queue.write(mut q: Queue, c: Child, reads: Option<str>, mut told: Vec<(u64, Verdict)>) needs { Tty } {
+    loop {
+        let .Some(one) = q.waits.pop_front() else { return }
+        if one.refused(c, reads) is .Some(verdict) { q.done(one, move verdict, mut told); continue }
+        let moved = if one.bytes.is_empty() { Moved.Some(0) } else { c.write(one.bytes.view_of()[one.at..]) }
+        if moved is .Some(n) { one.at += n }
+        if one.at == one.bytes.len() { q.done(one, .Taken, mut told); continue }
+        q.waits.push_front(move one)
+        if moved is .Nothing { return }
+        if moved is .End { q.drop_all(mut told); return }
+    }
+}
+
+/// Nobody reads there any more.
+pub fn Queue.drop_all(mut q: Queue, mut told: Vec<(u64, Verdict)>) {
+    loop {
+        let .Some(one) = q.waits.pop_front() else { return }
+        q.done(one, if one.at > 0 { .Unknown } else { .NotTaken }, mut told)
+    }
+}

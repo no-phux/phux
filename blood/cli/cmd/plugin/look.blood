@@ -51,7 +51,7 @@ priv fn list(mut out: phux.Out) needs { phux.Io } fails { config.Trouble } {
 }
 
 /// One line for a plugin, and below it only what is wrong with it.
-priv fn lines_of(p: plugin.PluginHealth, m: Option<plugin.Manifest>) -> Vec<str> {
+priv fn lines_of(p: plugin.OneHealth, m: Option<plugin.Manifest>) -> Vec<str> {
     let line = p.row.id ?? p.row.at.clone()
     if p.version.value is .Str { value } { line.push(" ${value}") }
     if m is .Some(found) { line.push("  ${found.name}") }
@@ -131,7 +131,7 @@ priv fn said_of(label: str, f: plugin.Fact) -> str {
     "  ${label}: ${if f.value is .Null { "unknown" } else { f.value.encode() }} [source=${f.source.encode()}, generation=${f.generation.encode()}]: ${in_json(f.reason)}"
 }
 
-priv fn facts_of(p: plugin.PluginHealth) -> Vec<str> {
+priv fn facts_of(p: plugin.OneHealth) -> Vec<str> {
     let version = if p.version.value is .Str { value } { value.clone() } else { "version unknown" }
     let out: Vec<str> = ["${in_json(p.row.id ?? "<unresolved>")} ${in_json(version)} (${if p.row.enabled { "enabled" } else { "disabled" }}; catalog=${in_json(p.row.standing.word())})"]
     out.append_move([

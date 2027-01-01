@@ -212,7 +212,9 @@ impl Server {
                     Some(found) => self.started(found).await.map(Some).or_else(or_gone)?,
                     None => None,
                 };
-                (found.map(|found| found.session), Some((made.alias, row)))
+                // One that ended already is in no session, but it was made in one.
+                let session = found.map(|found| found.session).or(applied.session);
+                (session, Some((made.alias, row)))
             }
         };
         let host = self.host().await?;

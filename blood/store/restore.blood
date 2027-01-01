@@ -1,0 +1,254 @@
+/// Putting a backup in the store's place. Copying one over the store does not work: the old store's write-ahead file is
+/// still beside it, and belongs to that one.
+namespace store
+
+/// What stands beside a store and is part of it.
+priv const PARTS: [str; 4] = ["", "-wal", "-shm", "-journal"]
+
+/// Whose store a backup may be of.
+@derive(Copy, Eq)
+pub enum Whose {
+    /// This host's. Another's is refused, as far as the store that it replaces can still tell.
+    ThisHost,
+    /// Anyone's: a person said so.
+    Any,
+}
+
+/// What a restore did.
+pub struct Restored {
+    /// Where the files of the replaced store are now. Nothing deletes them, and the first one, given to `restore`, undoes
+    /// it.
+    pub kept: Vec<str>,
+    /// Whether the replaced store could be read whole. Then no number and no generation that it gave out is ever given out
+    /// again. Otherwise the store skips a million numbers and 2^44 generations past the highest known. Tell the person: an
+    /// old link could in the end mean another block.
+    pub is_certain: bool,
+}
+
+/// How far to go on past the last known number when a store that nobody can read is replaced.
+priv const UNREAD_ALIASES: u32 = 1_000_000
+priv const UNREAD_GENERATIONS: u64 = 1 << 44
+
+/// What takes a store's place.
+priv enum With { Backup(str, Whose), New(Seed) }
+
+/// Puts `backup` in the place of whatever is at `path`, damaged or not. No server may be using it.
+///
+/// The backup is copied and opened first, and is itself left alone. Then every file of the old store is copied to a name
+/// with `.replaced-` and a number, before anything is taken away. Stopped at any moment, `path` has the old store, says
+/// that it is damaged or lost its log, or has the backup; it is never empty where a store was.
+pub fn restore(path: str, backup: str, whose: Whose, now: wire.Stamp) -> Restored needs { Io } fails { Error } {
+    put_in_place(path, .Backup(backup.clone(), whose), now) catch { why => fail why.at(path) }
+}
+
+/// Puts a new store in the place of whatever is at `path`, in the same way. It is another host's. Where the files of the
+/// old one are now.
+pub fn begin_anew(path: str, seed: Seed, now: wire.Stamp) -> Vec<str> needs { Io } fails { Error } {
+    let done = put_in_place(path, .New(seed.clone()), now) catch { why => fail why.at(path) }
+    done.kept
+}
+
+priv fn put_in_place(path: str, with: With, now: wire.Stamp) -> Restored needs { Io } fails { Error } {
+    check_place(path)?
+    let lock = Lock.take(path)?
+    let done = try place_locked(path, with, now)
+    lock.release()
+    done?
+}
+
+priv fn place_locked(path: str, with: With, now: wire.Stamp) -> Restored needs { Io } fails { Error } {
+    let ready = "$path-restoring"
+    if with is .Backup(backup, _) {
+        if is_left_over(backup, ready) {
+            fail .BadBackup { backup: backup.clone(), why: "it is what a restore that was cut short left, and may be half of one" }
+        }
+    }
+    clear_all(ready)?
+    // The backup twice, because folding its log in writes that again, and the old store once more.
+    let new: u64 = if with is .Backup(backup, _) { size_of_store(backup) * 2 } else { 0 }
+    if space_left(path) is .Some(left) { if left < new + size_of_store(path) + NEEDS { fail .Full(path.clone()) } }
+    let old = what_was(path)
+    let made = try match_up(path, with, old, ready, now)
+    if made is .Err(why) {
+        clear_all(ready)?
+        fail if why is .Full(_) { .Full(path.clone()) } else { why.clone() }
+    }
+    let kept = put_aside(path, ready, now)?
+    // The log goes before the store that it belongs to: beside the backup SQLite would read it into that.
+    for part in PARTS { if !part.is_empty() { remove("$path$part")? } }
+    let (dir, _) = split(path)
+    sync_dir(dir)?
+    rename(ready, path)?
+    sync_dir(dir)?
+    for part in PARTS { remove("$ready$part")? }
+    remove("$ready.lock")?
+    Restored { kept, is_certain: if old is .Some(o) { o.is_whole } else { false } }
+}
+
+priv fn match_up(path: str, with: With, old: Option<Old>, ready: str, now: wire.Stamp) needs { Io } fails { Error } {
+    match with {
+        .Backup(backup, whose) => from_backup(path, backup, whose, old, ready, now)?,
+        .New(seed) => make_store(ready, seed, now)?.close(),
+    }
+}
+
+/// Every file of the old store, copied under another name. All of them are there, or none.
+priv fn put_aside(path: str, ready: str, now: wire.Stamp) -> Vec<str> needs { std.os.Libc } fails { Error } {
+    let aside = free_name(path, now)
+    let kept: Vec<str> = []
+    for part in PARTS {
+        let to = "$aside$part"
+        match try copy_new("$path$part", to) {
+            .Ok(was_there) => { if was_there { kept.push(to) } },
+            .Err(why) => {
+                kept.push(to)
+                for half in kept { remove(half)? }
+                clear_all(ready)?
+                fail why
+            },
+        }
+    }
+    sync_dir(split(path).0)?
+    kept
+}
+
+/// Makes `ready` from the backup, if it may take the place of `old`.
+priv fn from_backup(path: str, backup: str, whose: Whose, old: Option<Old>, ready: str, now: wire.Stamp) needs { Io } fails { Error } {
+    let host = prepare(path, backup, ready, go_on_from(path, old), now) catch { why => {
+        let why = why.at(ready)
+        fail if why is .Full(_) { why } else { .BadBackup { backup: backup.clone(), why: plainly(why) } }
+    } }
+    if whose == .ThisHost { if old is .Some(o) { if o.host != host { fail .OtherHost(backup.clone()) } } }
+}
+
+/// A copy of the backup that is known to open, in one file. Whose it is.
+priv fn prepare(path: str, backup: str, ready: str, behind: Behind, now: wire.Stamp) -> wire.HostKey needs { Io } fails { Error } {
+    if is_same_file(path, backup) { fail .Exists(path.clone()) }
+    if !copy_new(backup, ready)? { fail .Missing(backup.clone()) }
+    // A snapshot has none. A store that was put aside may have all it did last in there.
+    let _ = copy_new("$backup-wal", "$ready-wal")?
+    let Opened { store, rows, .. } = move open_store(ready, now, .Some(behind), .None)?
+    store.close()
+    // Closing folded its log in.
+    if is_there("$ready-wal") { fail damaged("its log could not be folded in") }
+    sync_file(ready)?
+    rows.host
+}
+
+/// Through links too.
+pub fn is_same_file(a: str, b: str) -> bool needs { std.os.Libc } {
+    match (seen_through(a), seen_through(b)) {
+        (.Some(x), .Some(y)) => x.inode == y.inode && x.dev == y.dev,
+        _ => false,
+    }
+}
+
+priv fn seen_through(path: str) -> Option<std.sys.Stat> needs { std.os.Libc } {
+    let found = try std.os.stat_bytes(std.bytes.of_str(path))
+    if found is .Ok(stat) { .Some(std.sys.stat_meta(stat)) } else { .None }
+}
+
+/// What a store can still say of itself.
+@derive(Copy)
+priv struct Old {
+    host: wire.HostKey,
+    next_alias: u32,
+    generation: u64,
+    /// Whether nothing that it may have given out is missing here.
+    is_whole: bool,
+}
+
+/// Looks at the store at `path`, and leaves no trace.
+priv fn what_was(path: str) -> Option<Old> needs { std.os.Libc, Sqlite } {
+    if (find(path) ?? .Other) != .Ours { return .None }
+    let made: Vec<str> = ["$path-wal", "$path-shm"]
+    made.retain { file => !is_there(file) }
+    let old: Option<Old> = try read_old(path)
+    for file in made { remove(file) ?? {} }
+    old
+}
+
+priv fn read_old(path: str) -> Old needs { std.os.Libc, Sqlite } fails { Error } {
+    let log = read_log(path)?
+    let c = connect(path)?
+    let read = try {
+        let db = Db { conn: c, shape: Shape.read(c, all_tables())?, now: wire.Stamp { n: 0 } }
+        let meta = db.meta()?
+        let (generation, are_whole) = db.given_out()?
+        Old {
+            host: meta.host()?, next_alias: meta.number32("next_alias")?, is_whole: are_whole && !is_log_lost(log, meta),
+            generation: std.num.max(generation, meta.number64(FLOOR) ?? 0),
+        }
+    }
+    c.close()
+    read?
+}
+
+/// Where the restored store goes on: past what the store that it replaces gave out, and past all that were replaced
+/// before.
+priv fn go_on_from(path: str, old: Option<Old>) -> Behind needs { std.os.Libc, Sqlite } {
+    let behind = Behind {}
+    let is_whole = if old is .Some(o) { o.is_whole } else { false }
+    if !is_whole {
+        // It may itself be one that skipped ahead, after its backup and before anyone kept a copy. So this skips further
+        // than several of those together.
+        behind.skip_aliases = UNREAD_ALIASES
+        behind.skip_generations = UNREAD_GENERATIONS
+    }
+    let all: Vec<Old> = []
+    if old is .Some(o) { all.push(o) }
+    for at in replaced(path) { if what_was(at) is .Some(o) { all.push(o) } }
+    for one in all {
+        behind.next_alias = std.num.max(behind.next_alias, one.next_alias)
+        behind.generation = std.num.max(behind.generation, one.generation)
+    }
+    behind
+}
+
+/// The stores that earlier restores put aside.
+priv fn replaced(path: str) -> Vec<str> needs { std.os.Libc } {
+    let (dir, name) = split(path)
+    let start = "$name.replaced-"
+    let names = names_in(dir) ?? []
+    names.retain { one => one.starts_with(start) && std.bytes.of_str(one[start.len()..one.len()]).all({ b => b >= '0' && b <= '9' }) }
+    names.map { one => "$dir/$one" }
+}
+
+/// Whether `file` is a copy that a restore is made in, which is cleared before anything else happens.
+priv fn is_left_over(file: str, ready: str) -> bool needs { std.os.Libc } {
+    let ((dir, name), (own, start)) = (split(file), split(ready))
+    name.starts_with(start) && is_same_file(dir, own)
+}
+
+/// What a store takes, its log included.
+priv fn size_of_store(path: str) -> u64 needs { std.os.Libc } {
+    let all: u64 = 0
+    for part in PARTS { all += size_of("$path$part") }
+    all
+}
+
+/// The reason without what is said about the copy's own backups.
+priv fn plainly(why: Error) -> str {
+    match why {
+        .Damaged { why: said, .. } => "it is damaged: $said",
+        .NotOurs(_) | .Missing(_) => "it is not a 2.0 store",
+        .Exists(_) => "it is the store itself",
+        other => other.text(),
+    }
+}
+
+/// `path` with an end that no file here has yet.
+priv fn free_name(path: str, now: wire.Stamp) -> str needs { std.os.Libc } {
+    let number = now.n
+    loop {
+        let name = "$path.replaced-$number"
+        if !PARTS.to_vec().any({ part => is_there("$name$part") }) { return name }
+        number += 1
+    }
+}
+
+/// Removes everything that an earlier try left of its copy, a damaged log that it set aside too.
+priv fn clear_all(ready: str) needs { std.os.Libc } fails { Error } {
+    let (dir, name) = split(ready)
+    for one in names_in(dir)? { if one.starts_with(name) { remove("$dir/$one")? } }
+}

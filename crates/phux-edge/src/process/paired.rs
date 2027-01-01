@@ -14,11 +14,12 @@ impl Edge {
     /// the next start may do that.
     pub(super) fn says_paired(&self, ask: u64) {
         let edge = self.clone();
+        let tailnet_owner = self.0.listening.tailnet_owner;
         let registry = self.0.listening.env.workload_paths().registry;
         tokio::task::spawn_local(async move {
             let read = tokio::task::spawn_blocking(move || read(&registry)).await;
             let read = read.unwrap_or_else(|why| Err(why.to_string()));
-            edge.say(&answer(ask, read)).await;
+            edge.say(&answer(ask, tailnet_owner, read)).await;
         });
     }
 }
@@ -39,11 +40,12 @@ fn read(registry: &Path) -> Result<Everybody, String> {
 }
 
 /// In a line. Nobody is left out for room: that could give more.
-pub(super) fn answer(ask: u64, read: Result<Everybody, String>) -> ToServer {
+fn answer(ask: u64, tailnet_owner: bool, read: Result<Everybody, String>) -> ToServer {
     let none = |why| ToServer::Everybody {
         ask,
         paired: None,
         starts: None,
+        tailnet_owner,
         why: Some(why),
     };
     let (paired, starts) = match read {
@@ -54,6 +56,7 @@ pub(super) fn answer(ask: u64, read: Result<Everybody, String>) -> ToServer {
         ask,
         paired: Some(paired),
         starts: Some(starts),
+        tailnet_owner,
         why: None,
     };
     if answer.line().is_none() {

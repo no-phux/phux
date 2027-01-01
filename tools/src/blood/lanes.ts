@@ -21,14 +21,18 @@ const ENGINE = [
   ".github/actions/{blood-engine,setup-rust-lane,test-build}/**",
   ".config/blood-toolchain.json",
   "blood/{ghostty,engine}/**",
+  "blood/{workspace.blood,package.lock}",
   "tools/src/dev/blood.ts",
 ];
 /** The Rust side of the engine's C calls. C passes structs differently on each processor. */
 const CALLS = ["crates/phux-vt/**", "Cargo.lock", "rust-toolchain.toml", ".cargo/**"];
 const CLIENT = [
   ".github/workflows/blood-client.yml",
-  "blood/{client,tui,web,config,dev,model,server,wire}/**",
+  "blood/{agents,cli,client,config,web,dev,edge,lua,machine,model,plugin,server,shipped,state,store,terminal,tui,wire,words}/**",
+  "blood/workspace.blood",
+  ".config/{lua,sqlite}.json",
   "crates/phux-wire-fixtures/tests/v2/*.txt",
+  "crates/phux-agent-rules/{rules,src/fixtures}/**",
   "docs/spec/{wire-schema-2,config.schema}.json",
   "docs/reference/config.md",
   "crates/phux-config/src/default/**",
@@ -54,6 +58,13 @@ const WINDOWS = [
 ];
 /** What a new machine is set up with, and Neovim's plugin, which is tried there. */
 const NATIVE = NATIVE_SETUP_PATHS.filter((path) => path !== ".github/workflows/ci.yml");
+/** The server in Blood, which is tried on a Mac too. */
+const SERVER = [
+  ".config/{blood-toolchain,sqlite}.json",
+  "blood/{edge,engine,server,state,store,terminal,wire,words}/**",
+  "blood/workspace.blood",
+  "tools/src/blood/store.ts",
+];
 /** Values alone. The app has a copy of its own of them, and phux's tests try them. */
 const COLOURS = ["crates/phux-design/{tokens,src/generated,tests}/**"];
 /** What a push may hold and still have its app out before the whole list is over. clients/rune is in neither. */
@@ -112,6 +123,7 @@ export function lanes(paths: readonly string[] | undefined, released: boolean): 
   const rest = Object.entries({
     integrations: isWhole || needed.has("integrations"),
     native: isWhole || paths.some((path) => matchesAny(path, NATIVE)),
+    "server-mac": isWhole || paths.some((path) => matchesAny(path, SERVER)),
   })
     .flatMap(([part, isNeeded]) => (isNeeded ? [part] : []))
     .join(" ");
@@ -150,7 +162,7 @@ export function isQuick(paths: readonly string[], runs: readonly unknown[], base
   return !isRed && paths.every(isApp);
 }
 
-/** Of what a change needs, or of everything, no more than the jobs in ONLY. */
+/** Of what a change needs, or of everything, no more than the jobs in ONLY. A part of `rest` is one too. */
 export function only(chosen: Lanes, names: readonly string[]): Lanes {
   const wants = (name: string): boolean => names.includes(name);
   const some = {
@@ -160,7 +172,7 @@ export function only(chosen: Lanes, names: readonly string[]): Lanes {
     desktop: chosen.desktop && wants("desktop"),
     windows: chosen.windows && wants("windows"),
     rune: chosen.rune && wants("rune"),
-    rest: wants("rest") ? chosen.rest : "",
+    rest: wants("rest") ? chosen.rest : chosen.rest.split(" ").filter(wants).join(" "),
     counts: chosen.counts && wants("counts"),
   };
   const narrow = { unit_mode: "narrow", unit_targets: CLIENT_TARGETS } as const;
@@ -389,7 +401,7 @@ export interface Options {
   /** phux's tests on x86_64 and no more, tried once for a commit though its push did not need them. */
   readonly x86: boolean;
   readonly released: boolean;
-  /** Not chosen by what changed, but these: pool, client, desktop, windows, rune, rest. */
+  /** Not chosen by what changed, but these: pool, client, desktop, windows, rune, rest or a part of it. */
   readonly names: readonly string[];
 }
 

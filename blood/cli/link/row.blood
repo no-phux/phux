@@ -136,8 +136,9 @@ pub struct Occupant {
     pub script: Option<str>,
 }
 
-pub fn occupant(b: wire.BlockView) -> Option<Occupant> {
-    let .Some(st) = b.status else { return .None }
+pub fn occupant(b: wire.BlockView) -> Option<Occupant> { if b.status is .Some(st) { in_front(st) } else { .None } }
+
+pub fn in_front(st: wire.Status) -> Option<Occupant> {
     let .Some(raw) = st.detail else { return .None }
     match try std.json.decode<Detail>(raw.text()) { .Ok(d) => d.occupant.clone(), .Err(_) => .None }
 }

@@ -27,6 +27,7 @@ use super::guest;
 use super::hands::{self, Astray};
 use super::hear::{Deaf, Heard, Lines};
 use super::out::Whose;
+use super::push::Posts;
 use super::seen::Seen;
 use super::words::{ToEdge, ToServer, Who};
 use crate::audit::{self, Transport};
@@ -113,6 +114,7 @@ pub(super) struct Inner {
     is_open: watch::Sender<bool>,
     pub(super) ways: Rc<Ways>,
     pub(super) links: Rc<Links>,
+    pub(super) posts: Posts,
     pub(super) dir: PathBuf,
     /// Which host the server is, once it said so.
     pub(super) host: Cell<Option<HostKey>>,
@@ -192,6 +194,7 @@ pub async fn serve(
             is_open: watch::Sender::new(true),
             links: Links::start(&ways, around.uplinks, &around.socket),
             ways,
+            posts: Posts::default(),
             dir: around.dir,
             host: Cell::new(None),
         }),
@@ -305,6 +308,8 @@ impl Edge {
                 ToEdge::Paired { ask, .. } => self.says_paired(ask),
                 ToEdge::Computers { ask, .. } => self.says_computers(ask),
                 ToEdge::Door { ask, door } => self.opens(ask, &door).await,
+                ToEdge::Grant { ask, grant } => self.says_grant(ask, &grant).await,
+                ToEdge::Push { push } => self.pushes(&push),
                 ToEdge::Config { ask, .. } => self.follows(ask).await,
                 // It always comes with a descriptor.
                 ToEdge::Carry(_) => {}

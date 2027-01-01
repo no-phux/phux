@@ -21,7 +21,9 @@ jobs:
         with:
           github-token: ${{ github.token }}
       - run: |
-          for part in engine client model wire config plugin cli server dev; do
+          # First: it fetches SQLite and Lua, which the server and the command line are built with.
+          bun tools/main.ts blood-store test .
+          for part in engine terminal client model wire config lua plugin cli server dev; do
             (cd "blood/$part" && "$BLOOD" pkg fetch && "$BLOOD" test)
           done
           cd blood/dev && "$BLOOD" build --dev pdev.main -o "$RUNNER_TEMP/pdev"

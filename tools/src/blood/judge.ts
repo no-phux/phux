@@ -7,10 +7,19 @@ import { str, strings, table } from "../lib/value.ts";
 import { filterset, runTests } from "./suites.ts";
 
 const LIST = "tools/src/blood/server-judge.toml";
+/** One file would be too long for one list. */
+const LISTS = [
+  LIST,
+  "tools/src/blood/server-judge-agents.toml",
+  "tools/src/blood/server-judge-plugins.toml",
+  "tools/src/blood/server-judge-edge.toml",
+];
 
 /** The tests that have to pass, as `binary::module::test`. */
 export function readJudges(): readonly string[] {
-  return strings(table(Bun.TOML.parse(readFileSync(repoPath(LIST), "utf8")))["judges"]);
+  return LISTS.flatMap((list) =>
+    strings(table(Bun.TOML.parse(readFileSync(repoPath(list), "utf8")))["judges"]),
+  ).toSorted();
 }
 
 /** A server that is none: whatever passes with it says nothing about a server. */
@@ -39,7 +48,7 @@ export function verdict(
   const lines = passed.toSorted().map((test) => `pass ${test}`);
   lines.push(`\n${passed.length} of ${all.size} passed, and ${idle.size} more need no server`);
   if (fresh.length > 0) {
-    lines.push(`\nnot listed yet: add to ${LIST}`);
+    lines.push(`\nnot listed yet: add to ${LISTS.join(" or ")}`);
     lines.push(...fresh.map((test) => `  "${test}",`));
   }
   if (broken.length > 0) lines.push("\nlisted, and did not pass:", ...broken.map((t) => `  ${t}`));

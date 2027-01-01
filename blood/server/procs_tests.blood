@@ -1,0 +1,84 @@
+namespace phuxd
+
+test "the system says who a process is, and where it came from" {
+    provide { std.sys.Host, std.os.Libc, Bsd } {
+        let me = std.sys.Process.pid().to_i32()
+        let p = proc_of(me).get()?
+        assert p.up > 0 && p.group > 0 && p.session > 0 && p.started > 0
+        let is = identity_of(me).get()?
+        assert is.pid == me && is.boot_id != [0; 16] && Option.Some(is) == identity_of(me)
+        // All the way up to the first one.
+        let peer = peer_of(.Some(me), "/no/socket", 0)
+        assert peer.leaders.any({ one => Option.Some(one.clone()) == identity_of(p.session) })
+        assert identity_of(2147483646) is .None
+    }
+}
+
+test "the program and the arguments of a process are read, and none if they are cut short" {
+    provide { std.sys.Host, std.os.Libc, Bsd } {
+        let (program, words) = started_with(std.sys.Process.pid().to_i32()).get()?
+        assert program == own_program() && !words.is_empty()
+        assert started_with(2147483646) is .None
+    }
+    let all = b"\x04\0\0\0/Applications/a b/phux\0\0\0\0phux\0server\0\0--daemonize\0A=1\0\0"
+    let (program, words) = mac_started(all).get()?
+    assert program == "/Applications/a b/phux" && words == ["phux", "server", "", "--daemonize"]
+    for cut in 0..all.len() - 6 { assert mac_started(all[..cut]) is .None }
+}
+
+test "the variables that a process was started with are read" {
+    provide { std.sys.Host, std.os.Libc, Bsd } {
+        let me = std.sys.Process.pid().to_i32()
+        assert var_of(me, "PATH") == std.sys.Env.var("PATH")
+        assert var_of(me, "NO_SUCH_VARIABLE") is .None
+    }
+}
+
+test "the variables come after the arguments, also empty ones, and end at an empty string" {
+    let all = b"\x03\0\0\0/bin/sh\0\0\0\0sh\0\0-c\0A=1\0B=2\0\0stack=no\0"
+    std.test.assert_eq("variables", mac_vars(all), "A=1\0B=2\0")
+    assert mac_args(all) == ["sh", "", "-c"]
+    for cut in 0..all.len() { let _ = mac_vars(all[..cut]); let _ = mac_args(all[..cut]) }
+}
+
+test "a program knows where it is" {
+    provide { std.sys.Host, Bsd } { assert(std.sys.Fs.exists(own_program())? && own_program().starts_with("/")) }
+}
+
+/// Whether a process with these variables has left a block, when this process is the server and when another one is.
+priv fn has_left(vars: Vec<str>) -> (bool, bool) needs { terminal.Tty, std.sys.Fs, std.sys.Process, std.sys.Clock, Bsd } fails { terminal.NotStarted } {
+    let argv: Vec<str> = ["/usr/bin/env", "-u", "PHUX_TERMINAL_ID", "-u", "PHUX_CREATOR_SERVER"]
+    argv.append_move(vars.clone())
+    argv.append_move(["/bin/sh", "-c", "echo >&0; read line"])
+    let h = terminal.Helper.start(argv)?
+    let said = std.bytes.Bytes.new()
+    for _ in 0..5000 { if (said.read_from_fd_upto(h.words, 9) ?? 0) > 0 { break }; std.time.sleep(std.time.millis(1)) }
+    let (ours, another) = (peer_of(.Some(h.pid), "/s", std.sys.Process.pid().to_i32()).has_left, peer_of(.Some(h.pid), "/s", 2147483646).has_left)
+    let pid = (move h).close()
+    while !terminal.is_over(pid) { std.time.sleep(std.time.millis(1)) }
+    (ours, another)
+}
+
+test "what the server runs itself never was in a block, whatever its variables say" {
+    provide { std.sys.Host, std.os.Libc, terminal.Sys, Bsd } {
+        assert has_left(["PHUX_TERMINAL_SERVER=/s", "PHUX_TERMINAL_ID=3"])? == (false, true)
+        assert has_left(["PHUX_CREATOR_SERVER=/s"])? == (true, true)
+        assert has_left(["PHUX_TERMINAL_SERVER=/s"])? == (false, false) && has_left(["PHUX_TERMINAL_SERVER=/t", "PHUX_TERMINAL_ID=3"])? == (false, false)
+    }
+}
+
+test "who comes before the records say that its block runs is known to come" {
+    let b = new_bench()?
+    let block = b.opens(b.session("work")?)?
+    let one = wire.ProcIdentity { pid: 70, pgid: 70, start_raw: 5, boot_id: [9; 16] }
+    let later = wire.ProcIdentity { start_raw: 6, ..one.clone() }
+    assert !b.h.is_about_to_know([one.clone()])
+    // Behind another change it waits, and then it is on its way to the disk itself.
+    b.h.change_or_note(state.Caller.server(), .Op(.SessionCreate(wire.OpSessionCreate { name: "other", lifetime: .Persistent, attrs: wire.Attrs {}, tabs: [] })), Beside {})
+    b.h.heard(1, .Started(creator.Started { generation: wire.CreatorGeneration { n: 1 }, block, run: b.run_of(block), proc: .Some(one.clone()) }))
+    for _ in 0..2 {
+        assert b.h.led_by([one.clone()]) is .None && b.h.is_about_to_know([one.clone()]) && !b.h.is_about_to_know([later.clone()])
+        b.store_says(true)
+    }
+    assert b.h.led_by([one.clone()]) == Option.Some(b.here(block)) && !b.h.is_about_to_know([one])
+}

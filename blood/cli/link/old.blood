@@ -83,7 +83,7 @@ priv fn over(w: Words, socket: str, pid: i32, is_stop: Option<bool>, is_mcp: boo
         words.push(phux.ON_STDIN.clone())
         try { all_on_stdin(w)? } catch {
             std.sys.IoError { kind, path } => fail does_not_start(phux.line.in_words(std.sys.IoError { kind, path })),
-            std.os.Errno { code } => fail does_not_start("os error ${code}"),
+            std.os.Errno { code } => fail does_not_start(config.errno_reason(code)),
         }
     } else { words.append_cloned(w.all) }
     env = with(move env, HANDED_BY, "is-${std.sys.Process.pid()}")

@@ -2,7 +2,7 @@
 namespace phux
 
 /// What people read, and the number that it is built with.
-pub const VERSION: str = "0.194.0" // x-release-please-version
+pub const VERSION: str = "2.0.0" // x-release-please-version
 
 /// What a command may use.
 pub bundle Io = {
@@ -41,10 +41,10 @@ pub fn main() -> u8 needs { Io } {
     if words.len() > 0 && words[0] == phux.tui.CLIENT {
         return provide { std.os.ExitCleanup, std.sys.ProcSys, bphux.net.ResizeSym, bphux.net.ParentSym, bphux.net.ModeSym } { bphux.attach_command(words[1..]) }
     }
-    provide { phux.old.Stdin, plugin.Carried, bphux.net.ModeSym } { answered() }
+    provide { phux.old.Stdin, plugin.Carried, bphux.net.ModeSym, lua.Library } { answered() }
 }
 
-priv fn answered() -> u8 needs { Shows, phux.old.Stdin, plugin.Carried } {
+priv fn answered() -> u8 needs { Shows, phux.old.Stdin, plugin.Carried, lua.Library } {
     // A reader that goes away, such as `head`, ends the output and is no failure.
     std.sys.Process.ignore_sigpipe()
     let words = typed()
@@ -53,13 +53,13 @@ priv fn answered() -> u8 needs { Shows, phux.old.Stdin, plugin.Carried } {
     out.end(code)
 }
 
-priv fn started(w: phux.old.Words, mut out: Out) -> u8 needs { Shows, phux.old.Stdin, plugin.Carried } {
+priv fn started(w: phux.old.Words, mut out: Out) -> u8 needs { Shows, phux.old.Stdin, plugin.Carried, lua.Library } {
     let root = commands()
     let typed = w.all.clone()
     if typed.len() > 0 && typed[0] == "__complete_word__" { return offered(root, typed, mut out) }
     if phux.capabilities.wanted(typed) {
         if typed.len() == 2 { return phux.capabilities.run(root, mut out) }
-        return out.refuse(misused("--capabilities --json is a standalone endpoint and cannot be combined with other arguments", "run `phux --help` for usage"))
+        return out.refuse(refused("usage_error", "--capabilities --json is a standalone endpoint and cannot be combined with other arguments", "run `phux --help` for usage", 2))
     }
     if typed.len() > 0 && typed[0] == phux.ensure.WORKER { return phux.ensure.work(typed, mut out) }
     if phux.help.asked(root, typed, mut out) is .Some(code) { return code }
@@ -74,7 +74,7 @@ priv fn started(w: phux.old.Words, mut out: Out) -> u8 needs { Shows, phux.old.S
     match try run(root, line, words, w, mut out) { .Ok(code) => code, .Err(no) => out.refuse(no) }
 }
 
-priv fn run(root: Node, move line: Line, words: Vec<str>, w: phux.old.Words, mut out: Out) -> u8 needs { Shows, phux.old.Stdin, plugin.Carried } fails { Refusal } {
+priv fn run(root: Node, move line: Line, words: Vec<str>, w: phux.old.Words, mut out: Out) -> u8 needs { Shows, phux.old.Stdin, plugin.Carried, lua.Library } fails { Refusal } {
     let given = line.given[0].clone()
     let asked = match try Root.take(mut given) {
         .Ok(a) => a,
@@ -118,25 +118,25 @@ priv fn of_old(w: phux.old.Words, root: Node, line: Option<Line>, mut out: Out) 
 priv fn may(asked: Root, root: Node, line: Line) fails { Refusal } {
     let usage = "run `phux --help` for usage"
     if asked.color is .Some(when) && when != "auto" && when != "always" && when != "never" {
-        fail misused("--color takes auto, always, or never, not ${quoted(when)}", "pass `--color auto`, `--color always`, or `--color never`")
+        fail refused("usage_error", "--color takes auto, always, or never, not ${quoted(when)}", "pass `--color auto`, `--color always`, or `--color never`", 2)
     }
-    if asked.skill is .Some(_) && !line.path.is_empty() { fail misused("--skill is a standalone endpoint and cannot be combined with a command", usage) }
-    if asked.capabilities { fail misused("--capabilities requires --json", "run `phux --capabilities --json`") }
+    if asked.skill is .Some(_) && !line.path.is_empty() { fail refused("usage_error", "--skill is a standalone endpoint and cannot be combined with a command", usage, 2) }
+    if asked.capabilities { fail refused("usage_error", "--capabilities requires --json", "run `phux --capabilities --json`", 2) }
     if line.path.is_empty() {
         let .Some(to) = asked.remote else { return }
-        if asked.socket is .Some(_) { fail misused("--socket dials a local UDS and cannot combine with --remote; drop one", usage) }
+        if asked.socket is .Some(_) { fail refused("usage_error", "--socket dials a local UDS and cannot combine with --remote; drop one", usage, 2) }
         let _ = phux.there.read(to, "--remote")?
         return
     }
-    if asked.rec is .Some(_) { fail misused("a root `--rec` belongs to the naked `phux` attach alone; use `phux attach --rec PATH` to record an attach, or `phux rec TARGET -o PATH` for headless capture", usage) }
-    if asked.remote is .Some(_) { fail misused("a root `--remote` belongs to the naked `phux` attach alone; place it after the verb instead (`phux ls --remote HOST`; `ls`, `new`, `kill`, `rename`, and `detach` take it), or use `phux attach --remote HOST` to name a session, a `--code`, or `--no-enroll`", usage) }
+    if asked.rec is .Some(_) { fail refused("usage_error", "a root `--rec` belongs to the naked `phux` attach alone; use `phux attach --rec PATH` to record an attach, or `phux rec TARGET -o PATH` for headless capture", usage, 2) }
+    if asked.remote is .Some(_) { fail refused("usage_error", "a root `--remote` belongs to the naked `phux` attach alone; place it after the verb instead (`phux ls --remote HOST`; `ls`, `new`, `kill`, `rename`, and `detach` take it), or use `phux attach --remote HOST` to name a session, a `--code`, or `--no-enroll`", usage, 2) }
     for slot in line.given[line.given.len() - 1].slots {
         if slot.take.name != "remote" || slot.words.is_empty() { continue }
-        if asked.socket is .Some(_) { fail misused("--socket dials a local UDS and cannot combine with --remote; drop one", usage) }
+        if asked.socket is .Some(_) { fail refused("usage_error", "--socket dials a local UDS and cannot combine with --remote; drop one", usage, 2) }
         let _ = phux.there.read(slot.words[slot.words.len() - 1], "--remote")?
     }
     if asked.socket is .Some(_) && root.alone(line.path) is .Some(words) {
-        fail misused("`${words}` never dials a server, so --socket has no effect here; drop it", usage)
+        fail refused("usage_error", "`${words}` never dials a server, so --socket has no effect here; drop it", usage, 2)
     }
 }
 

@@ -53,8 +53,8 @@ pub fn fork(c: Fork, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Ref
 
     let is_beside = !c.tab && !is_hidden
     let place: wire.PlaceAt = if is_beside { phux.layout.beside(of.block.block, .Vertical, phux.layout.Ratio { n: 0.5 })? } else { .NewTab(wire.PlaceAtNewTab { session: of.session }) }
-    let made = l.put(phux.link.terminal_of(copy.argv, .Some(copy.launch.cwd.clone()), [], copy.record)?, .None, .Ok(place))?
-    let id = made.terminal_id ?? { fail phux.launch.gone() }
+    let made = l.put(phux.link.terminal(copy.argv, .Some(copy.launch.cwd.clone()), [], copy.record)?, .None, .Ok(place))?
+    let id = made.number()?
     if out.json {
         out.answer(Forked { terminal_id: id, parent: at, placement: if is_beside { "split" } else { "tab" }, integration: copy.launch.integration.clone(), plugin: copy.launch.plugin.clone(), argv: copy.argv })
         return 0

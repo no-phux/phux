@@ -1,0 +1,101 @@
+/// Files beneath a folder, by paths that somebody else names: none leads out, goes through a link, or into `.git`.
+namespace machine
+
+/// Why an answer about a checkout has nothing in it, by the word that clients know.
+@derive(Eq, Show)
+pub struct Trouble { pub code: str, pub message: str }
+
+priv fn trouble(code: str, message: str) -> Trouble { Trouble { code: code.clone(), message: message.clone() } }
+
+/// A name that some file system takes for `.git`: case, a dot or a space at the end, and characters that are not seen
+/// make no difference to them.
+pub fn is_dotgit(name: str) -> bool {
+    let key = ""
+    for c in name.chars() { if !is_ignored(c) { key.push_char(c) } }
+    key = std.text.ascii_lower_str(key)
+    let end = key.len()
+    while end > 0 && (key.byte(end - 1) == '.' || key.byte(end - 1) == ' ') { end -= 1 }
+    key[..end] == ".git" || key[..end] == "git~1"
+}
+
+/// What HFS+ leaves out of a name.
+priv fn is_ignored(c: std.text.Char) -> bool { (c >= 0x200c && c <= 0x200f) || (c >= 0x202a && c <= 0x202e) || (c >= 0x206a && c <= 0x206f) || c == 0xfeff }
+
+/// `path` with one slash where it has more, and none at its end.
+priv fn collapsed(path: str) -> str {
+    let out = path.clone()
+    loop {
+        let next = std.text.replace(std.text.replace(out, "//", "/"), "/./", "/")
+        if next == out { break }
+        out = next
+    }
+    if out.len() > 1 && out.ends_with("/") { out[..out.len() - 1].clone() } else { out }
+}
+
+pub fn within(path: str) -> str fails { Trouble } {
+    let plain = collapsed(path)
+    let why = if plain.is_empty() || plain.len() > LONGEST_PATH || plain.contains("\0") { "is not a path inside this directory" } else { why_not(plain) }
+    if !why.is_empty() { fail trouble("invalid_path", "${std.json.encode(path)} $why") }
+    plain
+}
+
+priv fn why_not(path: str) -> str {
+    for name in path.split("/") {
+        if name.is_empty() || name == "." || name == ".." { return "is not a plain path inside this directory" }
+        if is_dotgit(name) { return "is inside .git" }
+    }
+    ""
+}
+
+priv fn not_read(what: str, e: std.os.Errno) -> Trouble { trouble(if e.code == std.os.ENOENT { "not_found" } else { "read_failed" }, "$what: ${e.message()}") }
+
+/// The folder `path` in `root`. An empty path is `root` itself.
+priv fn folder_in(root: str, path: str) -> std.os.DirFd needs { std.os.Libc } fails { Trouble } {
+    let dir = std.os.DirFd.open_dir(root) catch { e => fail trouble("read_failed", "Could not open $path: ${e.message()}") }
+    if path.is_empty() { return dir }
+    for name in path.split("/") {
+        let next = dir.open_dir_at_nofollow(name) catch { e => {
+            let why = why_closed(dir, name, path, e)
+            std.os.DirFd.close_quiet(move dir)
+            fail why
+        } }
+        std.os.DirFd.close_quiet(std.mem.replace(mut dir, move next))
+    }
+    dir
+}
+
+priv fn why_closed(dir: std.os.DirFd, name: str, path: str, e: std.os.Errno) -> Trouble needs { std.os.Libc } {
+    match is_there(dir, name, std.os.AT_SYMLINK_NOFOLLOW) {
+        .Some(.Symlink) => trouble("invalid_path", "$path crosses a symbolic link"),
+        .None => trouble("not_found", "$path does not exist"),
+        _ => if e.code == std.os.ENOENT { trouble("not_found", "$path does not exist") } else { trouble("read_failed", "Could not open $path: ${e.message()}") },
+    }
+}
+
+/// A path's folder and the name in it.
+priv fn cut(path: str) -> (str, str) {
+    let at = path.rfind("/") ?? { return ("", path.clone()) }
+    (path[..at].clone(), path[at + 1..].clone())
+}
+
+/// What is in a file beneath a folder.
+pub struct Part { pub kind: std.sys.FileKind, pub len: u64, pub is_program: bool, pub bytes: Vec<u8> }
+
+/// The start of the file `path` in `root`. A link is not followed: with `of_link` its bytes are where it leads.
+pub fn part_of(root: str, path: str, most: u64, of_link: bool = false) -> Part needs { std.os.Libc, std.sys.Fs } fails { Trouble } {
+    let (up, name) = cut(path)
+    let dir = folder_in(root, up)?
+    defer std.os.DirFd.close_quiet(move dir)
+    if of_link && is_there(dir, name, std.os.AT_SYMLINK_NOFOLLOW) == Option.Some(std.sys.FileKind.Symlink) {
+        let to: [u8; 4096] = [0; 4096]
+        let n = std.os.readlinkat(dir, name, mut to) catch { e => fail not_read("Could not open $path", e) }
+        return Part { kind: .Symlink, len: n, is_program: false, bytes: to[..n].to_vec() }
+    }
+    // A pipe that nobody writes to must not hold this up.
+    let fd = dir.open_at_bytes(std.bytes.of_str(name), std.os.o_nofollow() | std.os.O_NONBLOCK, 0) catch { e => fail why_closed(dir, name, path, e) }
+    defer std.os.close_quiet(move fd)
+    let about = std.sys.Fs.stat_fd(fd) catch { _ => fail trouble("read_failed", "Could not read $path") }
+    let bytes = std.bytes.Bytes.new()
+    if about.kind == .File { let _ = std.sys.Fs.read_at(fd, 0, most, mut bytes) catch { why => fail trouble("read_failed", "Could not read $path: ${why.kind}") } }
+    Part { kind: about.kind, len: about.len, is_program: about.mode & 0o100 != 0, bytes: std.bytes.Bytes.into_vec(move bytes) }
+}

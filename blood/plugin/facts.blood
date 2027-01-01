@@ -39,10 +39,10 @@ pub fn listed_json(all: Vec<std.json.Value>) -> std.json.Value {
 
 /// Its options stand in a record of their own, sorted.
 pub fn Widget.json(w: Widget) -> std.json.Value {
-    let names = [key.clone() for (key, _) in w.opts.all]
+    let names = [key.clone() for (key, _) in w.options.all]
     names.sort()
     let opts = std.json.object()
-    for name in names { if w.opts.get(name) is .Some(value) { opts.push(name, config.Setting.write(value)) } }
+    for name in names { if w.options.get(name) is .Some(value) { opts.push(name, config.Setting.write(value)) } }
     let o = std.json.object()
     o.push("id", text(w.id))
     o.push("slot", config.Setting.write(w.slot))

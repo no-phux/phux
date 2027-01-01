@@ -351,7 +351,7 @@ pub struct AttemptTrace {
 }
 mod wsl;
 
-pub(crate) use establish::{DialFailure, establish, sign_in};
+pub(crate) use establish::{DialFailure, establish, establish_or_beside, sign_in};
 pub use last::{Final, none_runs};
 pub use ssh::{
     AGENT_REFUSED as SSH_AGENT_REFUSED, ASKPASS_ENV, NO_SERVER, OLD_SERVER, agent as ssh_agent,

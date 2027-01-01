@@ -139,11 +139,11 @@ impl Held {
     /// copy is in what a program says, never in a picture. One that missed
     /// something gets only the picture.
     fn before(&mut self, after: u64) -> Vec<(u64, Body)> {
-        let mut next = self.from.map(|from| from + 1);
+        let mut next = self.from.and_then(|from| from.checked_add(1));
         let mut before = Vec::new();
         while let Some((seq, body)) = self.chunks.pop_front_if(|(seq, _)| *seq <= after) {
             if Some(seq) == next {
-                next = Some(seq + 1);
+                next = seq.checked_add(1);
                 before.push((seq, body));
             }
         }

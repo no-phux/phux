@@ -85,10 +85,12 @@ pub fn Link.comes_back(l: Link) -> bool { !l.socket.is_empty() || !l.far.is_empt
 /// The client of an attach says so of a socket that leads to another computer. Nobody starts a server there.
 pub fn is_way(socket: str) -> bool needs { std.sys.Env } { std.sys.Env.var("PHUX_WAY") == .Some(socket.clone()) }
 
-/// The one at `socket` if it answers at once.
-pub fn quick(socket: str, within: u64) -> Link needs { phux.Io } fails { phux.Refusal } {
-    let line = phux.met.greeted(socket, "", within)?
-    Link { line, socket: "", home: .Here, through: "" }
+/// The one at `socket`, or that of a `computer`, if it answers at once. What broke stays broken: nobody connects again.
+/// Others here see that `name` is connected.
+pub fn quick(socket: str, within: u64, name: str = "phux", computer: str = "") -> Link needs { phux.Io } fails { phux.Refusal } {
+    if computer.is_empty() { return Link { line: phux.met.greeted(socket, "", within, name)?, socket: "", home: .Here, through: "" } }
+    let line = if phux.far.known(computer) is .Added(_) { phux.there.greeted(computer, false, within)? } else { phux.met.greeted(socket, computer, within, name)? }
+    Link { line, socket: "", home: .On(computer.clone()), through: computer.clone() }
 }
 
 /// From `PHUX_TIMEOUT`: nanoseconds, 0 for without end.

@@ -21,7 +21,6 @@ rust = [
   "host-pipe",
   "host-stats-worker",
   "keeper",
-  "lua",
   "machine",
   "mail",
   "migrate",

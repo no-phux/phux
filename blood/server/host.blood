@@ -1,9 +1,10 @@
-/// What the server knows, and who is connected. The main loop owns the one `Host`; everything that happens
-/// is a step of it that never waits.
+/// What the server knows, and who is connected. The main loop owns the one `Host`; everything that happens is a step of
+/// it that never waits. It touches no socket, disk or program: what has to be done there is in `jobs` and in what each
+/// creator is told.
 namespace phuxd
 
 /// The phux that this is part of. A command compares it with its own.
-pub const VERSION: str = "0.194.0" // x-release-please-version
+pub const VERSION: str = "2.0.0" // x-release-please-version
 
 priv const MIN_CHUNK: u32 = 1024
 priv const MAX_CHUNK: u32 = 262144
@@ -14,197 +15,339 @@ pub struct Client {
     pub name: str,
     pub platform: Option<str>,
     pub features: Vec<str>,
-    /// It hears of changes to the host's own lists.
-    pub listens: bool = false,
+    /// Who it is, and what it may do and see.
+    pub caller: state.Caller,
+    pub viewer: edge.Viewer,
+    /// It was started in or for a block that it is not in, so nobody can say that a person asks.
+    pub has_left: bool = false,
+    /// What it hears of.
+    pub wants: wire.Subscription = wire.Subscription { host: false, every_session: false, sessions: [], blocks: [] },
+    /// What it has on its screen.
+    pub shown: client.Showing = client.Showing {},
+    /// The most of a picture in one message.
+    pub chunk: u64,
+    /// How many views it opened.
+    pub streams: u32 = 0,
+    /// How many answers of creators it waits for.
+    pub calls: u64 = 0,
     /// What is to be written to it. The loop takes it out after each step.
-    pub out: std.bytes.Bytes,
-    /// Something for it could not be written. It would wait for that forever, so it has to go.
-    priv is_lost: bool = false,
+    pub out: Out,
+    /// It is asked to leave.
+    pub has_to_go: bool = false,
+    /// Nothing that it says counts any more.
+    pub is_cut: bool = false,
+    /// Set if it comes from another computer.
+    pub guest: Option<Guest> = .None,
+}
+
+/// Who connects, as far as the system says it.
+pub struct Peer {
+    /// The first processes of the sessions that it runs in, the nearest first.
+    pub leaders: Vec<wire.ProcIdentity> = [],
+    /// Whether all of its ancestors could be seen.
+    pub is_certain: bool = true,
+    pub has_left: bool = false,
+    /// Set if it comes from another computer. Then nothing else here is about it.
+    pub guest: Option<Guest> = .None,
 }
 
 pub struct Host {
-    /// This host. Until there is a store it is a new one with each start.
-    priv key: wire.HostKey,
+    pub m: state.Model,
+    pub live: edge.Live,
     /// This process.
-    priv server: wire.InstanceId,
-    /// The session for what names no other.
-    priv intake: wire.SessionKey,
-    priv name: str,
-    /// Rises with every change to the host's lists.
-    priv live: u64 = 0,
-    /// When the intake was made.
-    priv began: wire.Stamp,
+    pub server: wire.InstanceId,
+    pub name: str,
+    /// The home folder of who runs it.
+    pub home: str,
+    /// The time now, for what is written down and for how long something takes.
+    pub at: wire.Stamp,
+    pub now: u64,
+    /// Where it is found.
+    pub socket: str = "",
+    /// The store that it has instead of its own, which it could not use (`steps_anyhow`).
+    pub beside: Option<str> = .None,
+    /// Where this program is installed.
+    /// The file of the program that runs here, as it was when this began.
+    pub began_as: Option<std.sys.Stat> = .None,
+    pub program: str = "",
+    /// The program that phux is for everything else.
+    pub phux: str = "phux",
+    priv seed: [u8; 32],
+    priv keys: u64 = 0,
     pub clients: Vec<Client> = [],
     /// Numbers are never given again.
     priv last: u32 = 0,
-    priv makers: Vec<Maker>,
+    pub who: Who = Who {},
+    /// Everybody who is paired, here or not, as the edge said when that changed last: only for what somebody who left
+    /// still has here. None while that can't be read.
+    pub paired: Option<Vec<Guest>> = .None,
+    /// Whether anybody can come from another computer at all.
+    pub has_edge: bool = false,
+    /// Without an edge: the files that could name a key, and whether one of them is there.
+    pub key_files: Vec<str> = [],
+    pub may_have_keys: bool = false,
+    /// The edge, as far as others ask for it.
+    pub edge: EdgeSeen = EdgeSeen {},
+    pub makers: Vec<Maker> = [],
+    /// The registrations that each run began with and was had by last, each by the hash of its proof.
+    pub homes: std.BTreeMap<(wire.BlockKey, wire.RunId), store.Lines>,
+    /// The proofs that each program was given and can still show.
+    pub proofs: std.BTreeMap<wire.CreatorName, Vec<[u8; 32]>>,
+    pub starts: Starts = Starts {},
+    /// What each creator declared that was ever here.
+    pub declared: std.BTreeMap<wire.CreatorName, wire.Declaration>,
+    /// Runs that end with this server, and whose programs were asked to stop.
+    pub leaves: Vec<(wire.BlockKey, wire.RunId)> = [],
+    pub kept: Kept,
+    pub views: Views,
+    pub sizes: Sizes,
+    pub leases: Leases,
+    pub sent: Sent,
+    pub calls: Calls,
+    pub answers: agents.Answers,
+    pub approvals: Approvals = Approvals {},
+    /// Whether what ran begins again after a restart (`[restore] on-start`).
+    pub starts_again: bool = true,
+    /// Which agents this computer has.
+    pub installed: Installed = Installed {},
+    /// What blocks were told of the agents in them.
+    pub agents_told: std.BTreeMap<wire.BlockKey, ToldAgent> = std.BTreeMap.new(),
+    pub timers: Vec<Timer> = [],
+    /// Closes that could not end are not tried before this.
+    pub closes_again: u64 = 0,
+    pub places: Places,
+    /// What the server before this one knew, until the runs that it is about are there.
+    pub was: std.json.Value = std.json.Value.Null,
+    /// The runs of this process' own creator that the server before gave it. One that had ended keeps its old generation.
+    pub came_along: Vec<(wire.BlockKey, wire.RunId)> = [],
+    pub upgrading: Upgrading = Upgrading {},
+    /// Somebody asked for one and was not answered yet.
+    pub is_upgraded: bool = false,
+    /// Programs that no creator holds and that this server ends, or waits for.
+    pub unheld: Vec<Unheld> = [],
+    /// What is read of files, and for which call. The loop takes it out after each step.
+    pub reads: Vec<(u32, Piece)> = [],
+    pub lookups: Lookups = Lookups {},
+    pub searches: Searches = Searches {},
+    pub clipboards: Clipboards,
+    pub phones: Phones = Phones {},
+    /// Whether this computer stays awake.
+    pub awake: Awake = Awake {},
+    /// What macOS allowed when this server began, over all upgrades.
+    pub allowed: Option<str> = .None,
+    /// For the log, which the loop writes.
+    pub notes: Vec<str> = [],
+    pub ears: Ears,
+    /// The programs that make blocks and stay when this process is another one, with their numbers.
+    pub goes_along: Vec<(wire.CreatorName, i32)> = [],
+    pub rules: Rules = Rules {},
+    /// The shell of the person.
+    pub shell: str = "/bin/sh",
+    /// The settings are to be read again, and the calls that wait for that.
+    pub rereads: bool = false,
+    pub reloads: Vec<u32> = [],
+    /// What they became, for the calls that still wait for the edge.
+    pub reread: Vec<(u32, str)> = [],
+    /// The calls that the reading under way is for.
+    pub read_for: Option<Vec<u32>> = .None,
+    /// When somebody said that it is ended now and started again right after.
+    pub returns: Option<u64> = .None,
 }
 
-priv fn machine() -> str needs { std.sys.Env } {
-    let node = std.sys.Env.hostname() ?? ""
-    let short = node[..node.find(".") ?? node.len()]
-    if short.is_empty() { "local" } else { short.clone() }
-}
-
-priv fn random() -> u64 needs { std.sys.Random } fails { std.os.Errno } { std.bytes.load_u64_be(std.sys.Random.bytes(8)?, 0) }
-
-pub fn Host.new() -> Host needs { std.sys.Random, std.sys.Clock, std.sys.Env } fails { std.os.Errno } {
+pub fn Host.new(move m: state.Model, server: wire.InstanceId, name: str, home: str, seed: [u8; 32], journal: u64) -> Host {
+    let ears = Ears.new(m)
     Host {
-        key: wire.HostKey { hi: random()?, lo: random()? },
-        server: wire.InstanceId { hi: random()?, lo: random()? },
-        intake: wire.SessionKey { hi: random()?, lo: random()? },
-        name: machine(),
-        began: wire.Stamp { n: (std.sys.Clock.wall().ns / 1000000).to_u64() },
-        makers: makers(),
+        ears, m, live: edge.Live.new(), server, name: name.clone(), home: home.clone(), at: wire.Stamp { n: 0 }, now: 0, seed,
+        kept: Kept.new(journal), views: Views.new(), sizes: Sizes.new(), leases: Leases.new(), sent: Sent.new(), calls: Calls.new(), clipboards: Clipboards.new(), answers: agents.Answers.new(), homes: std.BTreeMap.new(), proofs: std.BTreeMap.new(), declared: std.BTreeMap.new(), places: Places.new(),
     }
 }
+
+/// Bytes that nobody can guess.
+pub fn Host.fresh(mut h: Host) -> [u8; 32] {
+    h.keys += 1
+    let all = std.bytes.Bytes.new()
+    all.push_bytes(h.seed)
+    all.push_bytes(std.bytes.of_str("${h.keys}"))
+    std.crypto.sha256(all.view_of())
+}
+
+pub fn Host.fresh_operation(mut h: Host) -> wire.OperationId {
+    let bytes = h.fresh()
+    wire.OperationId { hi: std.bytes.load_u64_be(bytes, 0), lo: std.bytes.load_u64_be(bytes, 8) }
+}
+
+/// A client whose person can open a link where they are.
+priv const OPEN_LINK: str = "open_link"
 
 /// Lets the sender of this `HELLO` in and answers it. Its version fits.
-pub fn Host.join(mut h: Host, hello: client.Hello) -> u32 {
+pub fn Host.join(mut h: Host, hello: client.Hello, peer: Peer) -> u32 {
     h.last += 1
     let id = h.last
+    let only_looks = hello.only_looks == Option.Some(true)
+    let block = h.led_by(peer.leaders)
+    let evidence: wire.Evidence = if block is .Some(_) { .SameSession } else if peer.is_certain { .Issued } else { .Unconfirmed }
+    let caller = state.Caller { actor: store.Actor { principal: .Owner }, block, evidence }
+    let (rights, is_person) = (state.Rights { only_looks, ..state.Rights.owner() }, true)
+    if peer.guest is .Some(guest) {
+        caller = guest.caller()
+        rights = guest.rights(h.m)
+        rights.only_looks = rights.only_looks || only_looks
+        is_person = guest.is_person()
+    }
+    if hello.within is .Some(words) {
+        // Nobody knows here who it is, only that it is not the owner.
+        caller = state.Caller { actor: store.Actor { principal: .Credential("another computer") }, evidence: .Unconfirmed }
+        rights.hold_to(words)
+        is_person = false
+    }
+    let chunk = std.num.clamp(hello.max_chunk_bytes ?? MAX_CHUNK, MIN_CHUNK, MAX_CHUNK)
     let client = Client {
-        id, name: hello.client_name.clone(), platform: hello.platform.clone(), features: hello.features.clone() ?? [], out: std.bytes.Bytes.new(),
+        id, name: hello.client_name.clone(), platform: hello.platform.clone(), features: if (hello.features ?? []).contains(OPEN_LINK) { [OPEN_LINK] } else { [] }, has_left: peer.has_left,
+        viewer: edge.Viewer { rights: rights.clone(), is_person }, guest: peer.guest.clone(), chunk: chunk.to_u64(), out: Out.new(), caller: caller.clone(),
     }
-    let may: Vec<str> = ["inventory", "observe"]
-    if hello.only_looks != Option.Some(true) {
-        for verb in ["create", "bind", "input", "signal", "organize", "terminate"] { may.push(verb.clone()) }
-    }
-    client.say(server.HelloOk {
+    let (may, held) = rights.somewhere(h.m)
+    client.out.say(server.HelloOk {
         major: wire.VERSION.major, minor: wire.VERSION.minor, patch: wire.VERSION.patch,
-        server: h.server, host: h.key, client: id,
-        max_chunk_bytes: std.num.clamp(hello.max_chunk_bytes ?? MAX_CHUNK, MIN_CHUNK, MAX_CHUNK),
-        // The peer's user id is the proof, and it is the owner.
-        you: .Some(wire.Attribution { party: .Known(.Principal(.Known(.Owner))), evidence: .Known(.Issued) }),
-        program: "phux ${VERSION}",
-        may: .Some(move may),
-        held: .Some([]),
+        server: h.server, host: h.m.host, client: id, max_chunk_bytes: chunk,
+        you: .Some(caller.attribution()), program: "phux ${VERSION}", may: .Some(move may), held: .Some(move held), within: hello.within.clone(),
+        // Input goes in only for the reader and the run that it names.
+        features: .Some(["for_reader", "for_run", OPEN_LINK]),
     })
-    h.changed(.Client(client.line()))
+    let line = client.line()
     h.clients.push(client)
+    let news = h.live.client(line)
+    h.announce(news)
     id
 }
 
-/// Queues a message.
-priv fn Client.say<M: wire.Message>(mut c: Client, message: M) {
-    wire.encode(message, mut c.out) ?? { c.is_lost = true }
+/// Whether both are one process.
+priv fn is_same(one: wire.ProcIdentity, other: wire.ProcIdentity) -> bool {
+    one.pid == other.pid && one.pgid == other.pgid && one.start_raw == other.start_raw && one.boot_id == other.boot_id
+}
+
+/// The block whose program leads one of these sessions. Its number alone says nothing: once it is free another gets it.
+pub fn Host.led_by(h: Host, leaders: Vec<wire.ProcIdentity>) -> Option<wire.BlockRef> {
+    for leader in leaders {
+        let all = h.m.blocks_where { b => is_led_by(b, leader) }
+        if !all.is_empty() { return .Some(wire.BlockRef { host: h.m.host, block: all[0] }) }
+    }
+    .None
+}
+
+priv fn is_led_by(b: wire.Block, leader: wire.ProcIdentity) -> bool {
+    let .Some(run) = b.run else { return false }
+    state.may_run(run.state) && (if run.proc is .Some(p) { is_same(p, leader) } else { false })
+}
+
+/// Whether one of these leads a block that the records do not say runs yet. Its first program can come before the store
+/// has that, and would be taken for somebody outside of it.
+pub fn Host.is_about_to_know(h: Host, leaders: Vec<wire.ProcIdentity>) -> bool {
+    if leaders.is_empty() || h.led_by(leaders) is .Some(_) { return false }
+    h.kept.is_started_by(leaders) || h.kept.changes_to().any({ b => leaders.any { one => is_led_by(b, one) } })
 }
 
 pub fn Host.leave(mut h: Host, client: u32) {
     let .Some(i) = h.at(client) else { return }
+    h.shows_no_more(i)
+    for at in h.views.of_client(client) { h.end_view(at, .Asked, .None) }
+    h.end_leases_of(client)
+    h.withdraw_approvals_of(client)
     let _ = h.clients.remove(i) ?? { return }
-    h.changed(.ClientGone(wire.ChangeClientGone { client }))
+    let _ = h.clipboards.offers.remove(client)
+    let news = h.live.client_gone(client)
+    h.announce(news)
 }
 
-priv fn Host.at(h: Host, client: u32) -> Option<u64> { h.clients.find_index { c => c.id == client } }
+pub fn Host.at(h: Host, client: u32) -> Option<u64> { h.clients.find_index { c => c.id == client } }
 
-/// Moves what waits for a client to the end of `to`. False when it can not stay.
-pub fn Host.take_out(mut h: Host, client: u32, mut to: std.bytes.Bytes) -> bool {
+/// Moves what goes next to a client to the end of `to`. `on_way` is what was there and is not written yet.
+pub fn Host.take_out(mut h: Host, client: u32, mut to: std.bytes.Bytes, on_way: u64) {
+    let .Some(i) = h.at(client) else { return }
+    let was = to.len()
+    h.clients[i].out.on_way = on_way
+    h.clients[i].out.take(mut to)
+    h.clients[i].out.on_way = on_way + to.len() - was
+    if h.clients[i].out.has_room() && h.views.waits_for(client) { h.caught_up(client) }
+}
+
+/// Whether more goes to a client that has read all it was sent. `take_out` has to be asked, as nothing else may happen.
+pub fn Host.has_for(h: Host, client: u32) -> bool {
+    let .Some(i) = h.at(client) else { return false }
+    !h.clients[i].out.is_empty() || h.clients[i].out.on_way > 0 && h.views.waits_for(client)
+}
+
+/// Whether it can not stay: it reads nothing, or somebody asked it to go and it heard of that.
+pub fn Host.is_over(h: Host, client: u32) -> bool {
     let .Some(i) = h.at(client) else { return true }
-    to.push_bytes(h.clients[i].out.view_of())
-    h.clients[i].out.clear()
-    !h.clients[i].is_lost
+    h.clients[i].out.is_lost || h.clients[i].has_to_go && h.clients[i].out.is_empty()
 }
 
-/// Tells who listens that the host's lists are not as they were.
-priv fn Host.changed(mut h: Host, move change: wire.Change) {
-    h.live += 1
-    let event = server.EventSent { host: h.key, live: .Some(h.live), event: wire.Event { change: .Known(move change) } }
-    for c in mut h.clients { if c.listens { c.say(event) } }
+/// Whether it may not be here any more, whatever it still says.
+pub fn Host.is_cut(h: Host, client: u32) -> bool { if h.at(client) is .Some(i) { h.clients[i].is_cut } else { true } }
+
+pub fn Host.say<M: wire.Message>(mut h: Host, client: u32, message: M) { if h.at(client) is .Some(i) { h.clients[i].out.say(message) } }
+
+pub fn Host.done(mut h: Host, client: u32, request_id: u32) { h.say(client, server.Done { request_id }) }
+
+pub fn Host.fails(mut h: Host, client: u32, request_id: u32, operation: Option<wire.OperationId>, no: edge.No) {
+    let said = no.clone()
+    // The owner can't be asked then, and hears why from whoever wanted it.
+    if no.refusal.reason == "needs_approval" { if h.rules.why_not() is .Some(why) { said.message = why.clone() } }
+    h.say(client, said.failed(.Some(request_id), operation))
 }
+
+/// Nobody is told who did not ask for it.
+pub fn Client.tell(mut c: Client, events: Vec<server.EventSent>) {
+    for event in events {
+        let wanted = match event.session {
+            .None => c.wants.host,
+            .Some(session) => c.wants.every_session || c.wants.sessions.contains(wire.SessionOn { host: event.host, session }),
+        }
+        if !wanted { continue }
+        let block: Option<wire.BlockKey> = match event.event.change {
+            .Known(.Status(c)) => .Some(c.block),
+            .Known(.Unseen(c)) => .Some(c.block),
+            .Known(.Finished(c)) => .Some(c.block),
+            .Known(.Custom(c)) => .Some(c.block),
+            _ => .None,
+        }
+        c.out.say(event, About { block }, false)
+    }
+}
+
+/// Whether it hears of anything.
+pub fn Client.listens(c: Client) -> bool { c.wants.host || c.wants.every_session || !c.wants.sessions.is_empty() }
+
+pub fn Host.announce(mut h: Host, news: edge.News) {
+    if news.is_none() { return }
+    if h.ears.is_wanted { h.ears.hear_all(news.events(h.m, h.live, edge.Viewer.owner(), .None)) }
+    for i in 0..h.clients.len() {
+        if h.clients[i].listens() { h.clients[i].tell(news.events(h.m, h.live, h.clients[i].viewer, .None)) }
+    }
+}
+
+/// So long after `host.returns` an end is one that the next server follows.
+priv const RETURNS_WITHIN_NS: u64 = 10_000_000_000
+
+/// Whether everybody was told what became of what they asked for.
+pub fn Host.owes_nothing(h: Host) -> bool { h.calls.owes_nothing() && h.sent.is_told() }
 
 /// The server ends.
 pub fn Host.parts(mut h: Host) {
-    let last = server.Detached { reason: .Some(wire.DetachReason.ServerShutdown.number()), message: .Some("the server is shutting down") }
-    for c in mut h.clients { c.say(last) }
-}
-
-/// Answers one message of a client.
-pub fn Host.ask(mut h: Host, client: u32, move ask: wire.FromClient) {
-    let .Some(i) = h.at(client) else { return }
-    match ask {
-        .Ping(m) => h.clients[i].say(server.Pong { nonce: m.nonce }),
-        .HostRead(m) => { let all = h.view_of(); h.clients[i].say(server.HostViewed { request_id: m.request_id, r#view: all }) },
-        .CreatorsRead(m) => { let list = h.creators(); h.clients[i].say(server.Creators { request_id: m.request_id, list }) },
-        .Subscribe(m) => h.subscribe(i, m),
-        _ => if request_of(ask) is .Some(request) {
-            h.clients[i].refuse(request, .Unsupported, "this server can not do ${ask.name()} yet", .None)
-        },
+    h.refuse_held()
+    let returns = if h.returns is .Some(at) { h.now < at + RETURNS_WITHIN_NS } else { false }
+    for i in 0..h.clients.len() {
+        if returns { h.clients[i].go(.Restarting, "the server is restarting") } else { h.clients[i].go(.ServerShutdown, "the server is shutting down") }
     }
 }
 
-/// The request in a message that this server does not do yet. The others tell of views, and there is none.
-priv fn request_of(ask: wire.FromClient) -> Option<u32> {
-    match ask {
-        .Apply(m) => .Some(m.request_id),
-        .ReceiptRead(m) => .Some(m.request_id),
-        .SessionRead(m) => .Some(m.request_id),
-        .Resolve(m) => .Some(m.request_id),
-        .FlavorsRead(m) => .Some(m.request_id),
-        .ViewOpen(m) => .Some(m.request_id),
-        .SendInput(m) => .Some(m.request_id),
-        .SizeClaim(m) => .Some(m.request_id),
-        .LeaseClaim(m) => .Some(m.request_id),
-        .Show(m) => .Some(m.request_id),
-        .BlockRead(m) => .Some(m.request_id),
-        .BlockCall(m) => .Some(m.request_id),
-        .AskAnswer(m) => .Some(m.request_id),
-        .CallerAttach(m) => .Some(m.request_id),
-        .CallerDetach(m) => .Some(m.request_id),
-        .AgentRegister(m) => .Some(m.request_id),
-        .DataRead(m) => .Some(m.request_id),
-        .DataWrite(m) => .Some(m.request_id),
-        .Seen(m) => .Some(m.request_id),
-        .DetachClients(m) => .Some(m.request_id),
-        .To(m) => .Some(m.request_id),
-        _ => .None,
-    }
+pub fn Client.go(mut c: Client, reason: wire.DetachReason, message: str) {
+    c.out.say(server.Detached { reason: .Some(reason.number()), message: .Some(message.clone()) })
+    c.has_to_go = true
 }
 
-/// Nothing was done, and the connection goes on.
-priv fn Client.refuse(mut c: Client, request: u32, code: wire.ErrorCode, message: str, move refusal: Option<wire.Refusal>) {
-    c.say(server.Failed { request_id: .Some(request), code, message: message.clone(), refusal: move refusal, outcome: .Some(.Refused) })
-}
+pub fn Client.reference(c: Client) -> wire.ClientRef { wire.ClientRef { id: c.id, name: c.name.clone() } }
 
-priv fn Client.not_found(mut c: Client, request: u32, what: str) {
-    let refusal = wire.Refusal { reason: "not_found", why: [], blocks: [], tabs: [] }
-    c.refuse(request, .NotFound, "${what} does not exist", .Some(move refusal))
-}
-
-priv fn Host.subscribe(mut h: Host, i: u64, ask: client.Subscribe) {
-    for on in ask.to.sessions { if on.host != h.key { return h.clients[i].not_found(ask.request_id, "that host") } }
-    if !ask.to.blocks.is_empty() { return h.clients[i].not_found(ask.request_id, "that block") }
-    h.clients[i].listens = ask.to.host
-    h.clients[i].say(server.Done { request_id: ask.request_id })
-}
-
-priv fn Client.line(c: Client) -> wire.ClientLine {
-    wire.ClientLine { client: wire.ClientRef { id: c.id, name: c.name.clone() }, platform: c.platform.clone(), features: c.features.clone() }
-}
-
-/// An intake with nothing in it, and who is connected.
-priv fn Host.view_of(h: Host) -> wire.HostView {
-    let intake = wire.Session {
-        key: h.intake, name: "intake", lifetime: .Persistent, tabs: [], r#view: 0, attrs: wire.Attrs {}, created: h.began, revision: wire.Revision { n: 1 },
-    }
-    wire.HostView {
-        host: h.key, server: h.server, name: h.name.clone(), intake: h.intake, live: h.live,
-        sessions: [wire.SessionLine { host: h.key, session: intake, blocks: 0, needs_you: 0 }],
-        hosts: [],
-        clients: h.clients.map { c => c.line() },
-        owed: [],
-        stops: [],
-    }
-}
-
-/// One that is away says why, and has declared nothing.
-priv fn Host.creators(h: Host) -> wire.CreatorList {
-    let all: Vec<wire.CreatorLine> = []
-    for m in h.makers {
-        let name = wire.CreatorName.new(m.name()) ?? { continue }
-        let down: Option<wire.Down> = .None
-        if m.away() is .Some(a) { down = .Some(wire.Down { why: .Known(.CreatorAway), note: .Some(a.why.clone()) }) }
-        all.push(wire.CreatorLine { name, down, blocks: 0 })
-    }
-    wire.CreatorList { creators: all }
+pub fn Client.line(c: Client) -> wire.ClientLine {
+    wire.ClientLine { client: c.reference(), platform: c.platform.clone(), features: c.features.clone() }
 }

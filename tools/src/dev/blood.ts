@@ -11,6 +11,7 @@ import {
 } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { Failure } from "../lib/command.ts";
+import { download } from "../lib/download.ts";
 import { status } from "../lib/output.ts";
 import { ROOT } from "../lib/repo.ts";
 import { list, str, table } from "../lib/value.ts";
@@ -26,7 +27,7 @@ const PIN = ".config/blood-toolchain.json";
 const PATIENCE = { seconds: 30, limit: 1800 };
 const ENGINE = "blood/engine";
 /** Those that take packages of Blood from the same commit as the compiler. */
-const PACKAGES = ["engine", "cli", "client", "config", "plugin"].map(
+const PACKAGES = ["engine", "engine/c", "terminal", "cli", "client", "config", "plugin"].map(
   (name) => `blood/${name}/package.blood`,
 );
 /** In a built engine: it is all there when this is. */
@@ -242,7 +243,8 @@ export function compiler(directory: string, pin = readBloodPin(), patience = PAT
     const source = join(stage, "source");
     mkdirSync(source);
     step(["git", "init", "-q"], source);
-    step(["git", "fetch", "-q", "--depth", "1", `https://github.com/${REPO}`, pin.commit], source);
+    const url = `https://github.com/${REPO}`;
+    download(["git", "fetch", "-q", "--depth", "1", url, pin.commit], { cwd: source });
     step(["git", "checkout", "-q", "--detach", "FETCH_HEAD"], source);
     checkBloodNotice(source);
     const workspace = join(stage, "workspace");
@@ -278,9 +280,10 @@ export function compiler(directory: string, pin = readBloodPin(), patience = PAT
 export function engineName(root: string, target: string | undefined): string {
   const hash = new Bun.CryptoHasher("sha256").update(readFileSync(join(root, PIN)));
   hash.update(JSON.stringify(oldest(target)));
-  const files = [...new Bun.Glob("**/*.{blood,lock}").scanSync({ cwd: join(root, ENGINE) })];
-  for (const file of files.toSorted()) {
-    hash.update(`\0${file}\0`).update(readFileSync(join(root, ENGINE, file)));
+  const files = [...new Bun.Glob("**/*.blood").scanSync({ cwd: join(root, ENGINE) })];
+  const own = files.toSorted().map((file) => join(ENGINE, file));
+  for (const file of ["blood/package.lock", ...own]) {
+    hash.update(`\0${file}\0`).update(readFileSync(join(root, file)));
   }
   return `engine-${target ?? "host"}-${hash.digest("hex").slice(0, 16)}`;
 }
@@ -298,7 +301,7 @@ export function bloodEngine(directory: string, target: string | undefined, root 
     const stage = mkdtempSync(join(base, ".engine-build."));
     try {
       status("info", `building phux's engine for ${target ?? "this host"}`);
-      const source = join(root, ENGINE);
+      const source = join(root, ENGINE, "c");
       const env = { ...oldest(target), ...jobs() };
       step([blood, "pkg", "fetch"], source, env);
       const built = join(stage, "engine");

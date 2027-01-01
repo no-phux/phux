@@ -83,7 +83,11 @@ pub fn bring(root: str, files: Vec<File>, label: str, version: str) -> str needs
     let stamp = "Immutable built-in phux bundle ${label}\n"
     if snapshot(root)? is .Some(now) {
         let marked: Option<str> = try std.sys.Fs.read_text(std.path.join(now, MARKER))
-        if (marked ?? "") == stamp { settle(plugins, now, std.path.file_name(now) ?? "")?; return now }
+        if (marked ?? "") == stamp {
+            // The pointer was only written once all of it was on the disk.
+            verify(now, std.path.file_name(now) ?? "")?
+            return now
+        }
     }
     let dir = staging(plugins)
     errdefer clear(dir)

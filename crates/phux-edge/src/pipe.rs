@@ -198,8 +198,9 @@ async fn reach(host: &str, no_server: NoServer) -> Result<(Dial, Option<Target>,
     let target = resolve(host).map_err(|why| line("refused", &why))?;
     let dial = plan(&target).await.map_err(|why| line("lost", &why))?;
     let dial = dial.without_a_server(no_server);
-    match Box::pin(Session::dial(&dial)).await {
-        Ok(session) => Ok((dial, target.beside_old(), session)),
+    let beside = target.beside_old();
+    match Box::pin(Session::dial_or_beside(&dial, beside.as_ref())).await {
+        Ok(session) => Ok((dial, beside, session)),
         Err(failure) => Err(told(host, &dial, &failure)),
     }
 }
