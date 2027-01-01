@@ -17,23 +17,23 @@ extension HandSurface {
             return Int(line.dropFirst(5)) ?? 0
         }
         // The new size goes to the computer and from there to the shell, so the first answer can still be the old one.
-        func columns(_ what: String, other than: Int) async throws -> Int {
+        func changed(_ what: String, from old: Int) async throws -> Int {
             for _ in 0..<4 {
                 let now = try await columns(what)
-                if now != than { return now }
+                if now != old { return now }
                 try await Task.sleep(for: .seconds(1))
             }
-            return than
+            return old
         }
         try probe.checkpoint("pinch: the columns before")
         let before = try await columns("before two fingers")
         try probe.checkpoint("pinch: two fingers apart, moved down")
         guard await twoFingers(to: 1.5, down: 60) else { throw NativeFailure.message("Two fingers over a terminal did nothing") }
-        let larger = try await columns("after two fingers went apart", other: before)
+        let larger = try await changed("after two fingers went apart", from: before)
         guard larger < before else { throw NativeFailure.message("Two fingers apart left \(larger) columns of \(before)") }
         try probe.checkpoint("pinch: two fingers together")
         _ = await twoFingers(to: CGFloat(larger) / CGFloat(before), down: 0)
-        let after = try await columns("after two fingers came together", other: larger)
+        let after = try await changed("after two fingers came together", from: larger)
         guard after > larger else { throw NativeFailure.message("Two fingers together left \(after) columns of \(larger)") }
     }
 
