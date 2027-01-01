@@ -1,9 +1,10 @@
 // The Mac's files that a channel gives out are the ones that took over the servers people have.
 import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { runsFrom } from "../blood/runs-from.ts";
 import { ROOT } from "../lib/repo.ts";
 import { table } from "../lib/value.ts";
 import { job, run, steps, workflow } from "./workflows.ts";
@@ -55,5 +56,24 @@ test("nothing is published without the sums of what was tried, or with others", 
     }
   } finally {
     rmSync(dist, { recursive: true });
+  }
+});
+
+test("a server that still runs the program of before counts as no upgrade", async () => {
+  const folder = mkdtempSync(join(tmpdir(), "runs-"));
+  const program = join(folder, "phux");
+  copyFileSync(process.execPath, program);
+  const server = Bun.spawn([program, "-e", "setInterval(() => {}, 1000)"], {
+    env: { ...process.env, BUN_BE_BUN: "1" },
+  });
+  try {
+    await runsFrom(server.pid, program);
+    copyFileSync(process.execPath, `${program}.next`);
+    renameSync(`${program}.next`, program);
+    await expect(runsFrom(server.pid, program)).rejects.toThrow(`not ${program}`);
+  } finally {
+    server.kill();
+    await server.exited;
+    rmSync(folder, { recursive: true });
   }
 });
