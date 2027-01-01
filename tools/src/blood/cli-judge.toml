@@ -5,7 +5,6 @@
 # and the next one only shrink. `phux` alone is `attach`.
 rust = [
   "agent stats",
-  "agent usage",
   "agent-pipe",
   "agent-stats-worker",
   "bootstrap",
