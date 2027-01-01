@@ -34,6 +34,17 @@ test "a hook that comes late counts its task and not its state" {
     assert a.updated_ms == 5000
 }
 
+test "a clock that was ahead and is right again stops no counting" {
+    let c = Counted {}
+    c.takes(says("@1", "idle", "working"), 90000)
+    c.rights(5000)
+    c.takes(says("@1", "working", "done"), 6000)
+    let a = c.agents[0].1
+    assert a.state == "done"
+    assert a.updated_ms == 6000
+    assert a.working_ms == 1000
+}
+
 test "a pane that ended is forgotten, and one that says nothing of itself is not taken" {
     let c = Counted {}
     c.takes(says("@1", "", "working"), 1000)
