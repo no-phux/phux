@@ -36,7 +36,7 @@ export RUSTFLAGS="$rustflags"
 # stamped server only hot-swaps into another stamped build, so a dev or
 # local build copied over the installed binary can never replace it.
 export PHUX_RELEASE_ARTIFACT=1
-# next and blood ship commits. A numbered release takes the time for whole-program optimization. Without
+# next ships commits. A numbered release takes the time for whole-program optimization. Without
 # it a flood took the same processor time on both servers, and a typed key the same delay, within the noise.
 # The edge always takes it: without, it has 44 MB instead of 33.8, and phux has room for 48 MiB.
 [[ $channel == stable || $program == phux-edge ]] || export CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16

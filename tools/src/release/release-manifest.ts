@@ -1,7 +1,7 @@
 // Build and publish the channel manifests (ADR-0176) from git and GitHub.
 //
 // `stable` derives channels/stable.json from the newest published releases.
-// `next` and `blood` publish a CLI build onto the moving prerelease of that
+// `next` publishes a CLI build onto the moving prerelease of that
 // name and record it in channels/<name>.json. `lts` points channels/lts.json at one
 // promoted stable release that is signed and passed the soak gate.
 // Every published manifest gets a `.minisig` from the release key.
@@ -104,7 +104,7 @@ function ensurePrerelease(tag: string, notes: string, target?: string): void {
   try {
     ghRelease(...args, ...(target ? ["--target", target] : []));
   } catch (error) {
-    // release.yml and next.yml can race to create `channels`.
+    // release.yml and blood.yml can race to create `channels`.
     if (release(tag) === undefined) throw error;
   }
 }
@@ -273,7 +273,7 @@ function lts(tag: string, out: string, publish: boolean): number {
   return 0;
 }
 
-// --- next and blood ----------------------------------------------------------
+// --- next --------------------------------------------------------------------
 
 /** `{target: digest}` for each built CLI asset, verified as {@link verifiedAsset} does. */
 export function verifiedDist(
@@ -403,14 +403,13 @@ function publishCommit(
 
 export const releaseManifest: Command = {
   summary: "Build or publish the channel manifests, or check their fixtures.",
-  usage: "stable|next|next-desktop|blood|blood-desktop|lts|fixtures [args]",
+  usage: "stable|next|next-desktop|lts|fixtures [args]",
   help: `  stable --out PATH [--publish]            build stable.json from the published releases
   lts --tag vX.Y.Z --out PATH [--publish]  point lts.json at a signed, soaked stable release
-  next|blood --sha SHA --dist DIR          publish the CLI built at SHA to that channel;
+  next --sha SHA --dist DIR                publish the CLI built at SHA to next;
                                            with --no-desktop the channel has no Phux Blood after it;
                                            --built-by RUN names the run that built it in the notes
-  next-desktop|blood-desktop --sha SHA --dist DIR
-                                           publish Phux Blood built at SHA to that channel
+  next-desktop --sha SHA --dist DIR        publish Phux Blood built at SHA to next
   fixtures [--check]                       rewrite or check the golden fixtures`,
   run(args) {
     const flag = { type: "string" } as const;
@@ -441,12 +440,7 @@ export const releaseManifest: Command = {
     }
     switch (command) {
       case "next-desktop":
-      case "blood-desktop":
-        publishDesktop(
-          command === "next-desktop" ? "next" : "blood",
-          required(values.sha, "--sha"),
-          required(values.dist, "--dist"),
-        );
+        publishDesktop("next", required(values.sha, "--sha"), required(values.dist, "--dist"));
         return 0;
       case "stable":
         return stable(required(values.out, "--out"), values.publish === true);

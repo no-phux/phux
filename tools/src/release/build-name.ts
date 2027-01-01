@@ -46,8 +46,7 @@ export function name(
   sha: string,
   ancestors: readonly string[],
 ): void {
-  if (channel !== "next" && channel !== "blood")
-    throw new Failure(`no build of ${channel} has a name`);
+  if (channel !== "next") throw new Failure(`no build of ${channel} has a name`);
   const commits = [sha, ...ancestors];
   const odd = commits.find((commit) => !/^[0-9a-f]{40}$/.test(commit));
   if (odd !== undefined) throw new Failure(`not a commit: ${odd}`);
