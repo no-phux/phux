@@ -22,7 +22,10 @@ pub fn Edge.close(e: Edge) needs { phux.Io } { std.sys.close_quiet(std.os.from_r
 
 /// What it says to `word`, or why not.
 pub fn Edge.ask(mut e: Edge, word: str, about: std.json.Value) -> std.json.Value needs { phux.Io } fails { phux.Refusal } {
-    std.os.write_raw_all(e.fd, std.bytes.of_str("${std.json.encode(phux.values.record([(word.clone(), about.clone())]))}\n")) catch { _ => fail gone() }
+    let fd = std.os.from_raw(e.fd)
+    let sent = try std.sys.Net.send(fd, std.bytes.of_str("${std.json.encode(phux.values.record([(word.clone(), about.clone())]))}\n"))
+    let _ = std.os.into_raw(move fd)
+    if sent is .Err(_) { fail gone() }
     let said = std.json.Value.parse(e.line()?) ?? { fail gone() }
     let no = said.get("error") ?? { return said }
     fail phux.refused(phux.values.text(no, "code") ?? "cli_error", phux.values.text(no, "message") ?? "", phux.values.text(no, "hint") ?? "", 1)
