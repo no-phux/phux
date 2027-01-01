@@ -138,8 +138,22 @@ pub fn Work.place_of(w: Work, record: Record) -> On {
 
 /// `bound_to` is there for a block that is only meant because of the one that it is bound to.
 pub fn Work.may(w: Work, verb: Verb, on: Record, bound_to: Option<wire.BlockKey> = .None) fails { Refusal } {
-    if w.given.rights.is_held(verb.wire(), w.place_of(on)) { fail .Held { verb, on: on.clone() } }
-    if !w.given.rights.has(verb.wire(), w.place_of(on)) { fail .Unauthorized { verb, on: on.clone(), bound_to } }
+    match w.given.rights.may(verb.wire(), w.place_of(on)) {
+        .Yes => {},
+        .Held => fail .NeedsApproval,
+        .No => fail .Unauthorized { verb, on: on.clone(), bound_to },
+    }
+}
+
+/// Whether the caller has what opening this block takes. What this build does not know is nobody's but the owner's.
+pub fn Work.may_open(w: Work, need: wire.Need, block: wire.Block) fails { Refusal } {
+    if w.given.rights.is_owners && !w.given.rights.only_looks { return }
+    let class: Option<wire.ControlClass> = .None
+    if need.class is .Some(named) { let .Known(known) = named else { fail .MayNotOpen }; class = .Some(known) }
+    for verb in need.verbs {
+        let .Known(known) = verb else { fail .MayNotOpen }
+        match w.given.rights.may(known, On.block(block, true), class) { .Yes => {}, .Held => fail .NeedsApproval, .No => fail .MayNotOpen }
+    }
 }
 
 pub fn Work.may_edit(w: Work, record: Record) fails { Refusal } {

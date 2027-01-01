@@ -157,7 +157,7 @@ priv fn Loop.carry(mut l: Loop, mut host: Host, worker: store.Worker, now: u64) 
             // Who has a door takes it there.
             if host.makers[i].has_door { continue }
             let for_logs = host.makers[i].id == LOGS
-            for what in host.mail_for(i) { if for_logs { l.sessions.told(what, host.at) } else { l.shells.told(what, host.alias_for(what), now) } }
+            for what in host.mail_for(i) { if for_logs { l.sessions.told(what, host.at) } else { l.shells.told(what, host.alias_for(what), now, host.up_for(what)) } }
         }
         l.shells.hear()
         let (terminals, logs) = (l.shells.take_says(), l.sessions.take_says())

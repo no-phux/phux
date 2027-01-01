@@ -34,6 +34,10 @@ pub struct Client {
     pub out: Out,
     /// It is asked to leave.
     pub has_to_go: bool = false,
+    /// Nothing that it says counts any more.
+    pub is_cut: bool = false,
+    /// Set if it comes from another computer.
+    pub guest: Option<Guest> = .None,
 }
 
 /// Who connects, as far as the system says it.
@@ -43,6 +47,8 @@ pub struct Peer {
     /// Whether all of its ancestors could be seen.
     pub is_certain: bool = true,
     pub has_left: bool = false,
+    /// Set if it comes from another computer. Then nothing else here is about it.
+    pub guest: Option<Guest> = .None,
 }
 
 pub struct Host {
@@ -67,6 +73,8 @@ pub struct Host {
     pub clients: Vec<Client> = [],
     /// Numbers are never given again.
     priv last: u32 = 0,
+    /// Everybody who is paired, here or not. None while that can't be read.
+    pub paired: Option<Vec<Guest>> = .None,
     pub makers: Vec<Maker> = [],
     /// The registrations that each run began with and was had by last, each by the hash of its proof.
     pub homes: std.BTreeMap<(wire.BlockKey, wire.RunId), store.Lines>,
@@ -141,20 +149,30 @@ pub fn Host.join(mut h: Host, hello: client.Hello, peer: Peer) -> u32 {
     let block = h.led_by(peer.leaders)
     let evidence: wire.Evidence = if block is .Some(_) { .SameSession } else if peer.is_certain { .Issued } else { .Unconfirmed }
     let caller = state.Caller { actor: store.Actor { principal: .Owner }, block, evidence }
-    let rights = state.Rights { only_looks, ..state.Rights.owner() }
+    let (rights, is_person) = (state.Rights { only_looks, ..state.Rights.owner() }, true)
+    if peer.guest is .Some(guest) {
+        caller = guest.caller()
+        rights = guest.rights(h.m)
+        rights.only_looks = rights.only_looks || only_looks
+        is_person = guest.is_person()
+    }
+    if hello.within is .Some(words) {
+        // Nobody knows here who it is, only that it is not the owner.
+        caller = state.Caller { actor: store.Actor { principal: .Credential("another computer") }, evidence: .Unconfirmed }
+        rights.hold_to(words)
+        is_person = false
+    }
     let chunk = std.num.clamp(hello.max_chunk_bytes ?? MAX_CHUNK, MIN_CHUNK, MAX_CHUNK)
     let client = Client {
         id, name: hello.client_name.clone(), platform: hello.platform.clone(), features: if (hello.features ?? []).contains(OPEN_LINK) { [OPEN_LINK] } else { [] }, has_left: peer.has_left,
-        viewer: edge.Viewer { rights, is_person: true }, chunk: chunk.to_u64(), out: Out.new(), caller: caller.clone(),
+        viewer: edge.Viewer { rights: rights.clone(), is_person }, guest: peer.guest.clone(), chunk: chunk.to_u64(), out: Out.new(), caller: caller.clone(),
     }
-    let may: Vec<str> = ["inventory", "observe"]
-    if !only_looks { for verb in ["create", "bind", "input", "signal", "organize", "terminate"] { may.push(verb.clone()) } }
+    let (may, held) = rights.somewhere(h.m)
     client.out.say(server.HelloOk {
         major: wire.VERSION.major, minor: wire.VERSION.minor, patch: wire.VERSION.patch,
         server: h.server, host: h.m.host, client: id, max_chunk_bytes: chunk,
-        // The peer's user id is the proof, and it is the owner.
-        you: .Some(caller.attribution()), program: "phux ${VERSION}", may: .Some(move may), held: .Some([]),
-        features: .Some(["for_reader", "for_run", OPEN_LINK]),
+        you: .Some(caller.attribution()), program: "phux ${VERSION}", may: .Some(move may), held: .Some(move held), within: hello.within.clone(),
+            features: .Some(["for_reader", "for_run", OPEN_LINK]),
     })
     let line = client.line()
     h.clients.push(client)
@@ -200,6 +218,9 @@ pub fn Host.is_over(h: Host, client: u32) -> bool {
     let .Some(i) = h.at(client) else { return true }
     h.clients[i].out.is_lost || h.clients[i].has_to_go && h.clients[i].out.is_empty()
 }
+
+/// Whether it may not be here any more, whatever it still says.
+pub fn Host.is_cut(h: Host, client: u32) -> bool { if h.at(client) is .Some(i) { h.clients[i].is_cut } else { true } }
 
 pub fn Host.say<M: wire.Message>(mut h: Host, client: u32, message: M) { if h.at(client) is .Some(i) { h.clients[i].out.say(message) } }
 

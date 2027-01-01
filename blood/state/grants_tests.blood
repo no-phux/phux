@@ -1,0 +1,42 @@
+namespace state
+
+priv fn word(text: str) -> str {
+    match try Clause.of(text) { .Ok(_) => "read", .Err(no) => no.why }
+}
+
+test "the words of a record are read whole or not at all" {
+    let key = "aeaqcaibaeaqcaibaeaqcaibae"
+    for good in ["observe,input@global", "*@global", "?signal@session:$key", "?input@page", "create@resource:$key", "observe@host:box", "observe@terminal:box/3", "observe@group:7", "input@display:box"] { std.test.assert_eq(good, word(good), "read") }
+    for bad in ["", "@", "observe", "observe@", "fly@global", "observe,observe@global", "*,observe@global", "?*@global", "?observe@global", "?input@global", "observe@globe", "observe@session:x", "observe@resource:", "observe@host:", "observe@terminal:x", "observe @global", "Observe@global", "observe@global ", ",@global"] { assert word(bad) != "read" }
+    assert (try clauses_of(["observe@global", "fly@global"])) is .Err(_)
+    assert (try clauses_of(["observe@global" for _ in 0..65])) is .Err(_)
+    // Words that only take away give nothing where they can't be read.
+    assert clauses_within(["fly@global"]).is_empty()
+}
+
+priv fn rights(words: Vec<str>) -> Rights fails { Unreadable } { Rights { clauses: .Some(clauses_of(words)?) } }
+
+test "what somebody may do is what both the record and the way allow" {
+    let r = rights(["observe,input,?signal@global"])?
+    assert r.may(.Input, .Host) == .Yes && r.may(.Signal, .Host) == .Held && r.may(.Create, .Host) == .No
+    // No grant gives a class that does not name it.
+    assert r.may(.Input, .Host, .Some(.Display)) == .No
+    assert rights(["input@display"])?.may(.Input, .Host, .Some(.Display)) == .Yes && rights(["input@display"])?.may(.Input, .Host) == .No
+    r.hold_to(["observe,?terminate,signal@global", "input@display"])
+    assert r.may(.Observe, .Host) == .Yes && r.may(.Signal, .Host) == .Held && r.may(.Terminate, .Host) == .No && r.may(.Input, .Host) == .No
+    let all = rights(["*@global"])?
+    all.hold_to(["observe,?signal@global"])
+    assert all.may(.Signal, .Host) == .Held
+    all.hold_to(["signal@global"])
+    assert all.may(.Signal, .Host) == .Held && all.may(.Observe, .Host) == .No
+    let looks = Rights { only_looks: true, ..Rights.owner() }
+    assert looks.may(.Observe, .Host) == .Yes && looks.may(.Input, .Host) == .No
+    let owner = Rights.owner()
+    owner.hold_to(["fly@global"])
+    assert !owner.is_owners && all_verbs().all { verb => owner.may(verb, .Host) == .No }
+}
+
+test "only all of everything is the owner's own device" {
+    assert is_whole(clauses_of(["*@global"])?)
+    for less in ["*@host", "inventory,observe,create,bind,input,signal,organize@global", "inventory,observe,create,bind,input,?signal,organize,terminate@global"] { assert !is_whole(clauses_of([less.clone()])?) }
+}

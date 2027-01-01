@@ -109,7 +109,7 @@ pub fn Work.undo_close(mut w: Work, close: Option<wire.OperationId>) fails { Ref
     for id in w.m.closes.keys_cloned() {
         let .Some(close) = w.m.closes.get_cloned(id) else { continue }
         let blocks = w.taken_by(close.target) catch { Refusal.Intake | Refusal.NotFound(_) => continue, why => fail why }
-        w.may_close(close.target, blocks) catch { Refusal.Unauthorized { .. } | Refusal.NotFound(_) => continue, why => fail why }
+        w.may_close(close.target, blocks) catch { Refusal.Unauthorized { .. } | Refusal.NeedsApproval | Refusal.NotFound(_) => continue, why => fail why }
         if newest is .Some(n) { if (close.asked.n, id) < n { continue } }
         newest = .Some((close.asked.n, id))
     }

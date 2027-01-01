@@ -11,7 +11,7 @@ priv fn takes(ask: wire.FromClient) -> Option<Takes> {
         .SizeClaim(m) => .Some(Takes { verb: .Bind, what: "say how large it is", block: .Some(m.block) }),
         .DetachClients(_) => .Some(Takes { verb: .Signal, what: "make other clients leave" }),
         .Seen(_) => .Some(Takes { verb: .Bind, what: "say what was seen" }),
-        .Ping(_) | .Apply(_) | .ReceiptRead(_) | .HostRead(_) | .SessionRead(_) | .Resolve(_) | .FlavorsRead(_) | .CreatorsRead(_) | .Subscribe(_) => .None,
+        .Hello(_) | .To(_) | .Detach(_) | .Ping(_) | .Apply(_) | .ReceiptRead(_) | .HostRead(_) | .SessionRead(_) | .Resolve(_) | .FlavorsRead(_) | .CreatorsRead(_) | .Subscribe(_) => .None,
         .ViewOpen(_) | .ViewClose(_) | .ViewUp(_) | .ViewShown(_) | .Input(_) | .Resize(_) | .Showing(_) => .None,
         .BlockRead(_) | .BlockCall(_) | .DataRead(_) | .DataWrite(_) => .None,
         // Anything new is not for who only looks until it is put here.
@@ -37,12 +37,14 @@ pub fn Host.may_send(h: Host, i: u64, ask: wire.FromClient) fails { edge.No } {
 /// Who was given just this block may type into it, and answers nothing that is asked there.
 priv fn Host.may_answer(h: Host, i: u64, row: wire.Block, need: wire.Need) fails { edge.No } {
     let (rights, on) = (h.clients[i].viewer.rights.to_answer(), state.On.block(row))
+    let class: Option<wire.ControlClass> = .None
+    if need.class is .Some(named) { let .Known(known) = named else { fail not_allowed("answer it") }; class = .Some(known) }
+    let is_held = false
     for verb in need.verbs {
         let .Known(verb) = verb else { fail not_allowed("answer it") }
-        if rights.has(verb, on) { continue }
-        if rights.is_held(verb, on) { fail needs_yes("answer it") }
-        fail not_allowed("answer it")
+        match rights.may(verb, on, class) { .Yes => {}, .Held => is_held = true, .No => fail not_allowed("answer it") }
     }
+    if is_held { fail needs_yes("answer it") }
 }
 
 pub fn needs_yes(what: str) -> edge.No { edge.No.new(.PermissionDenied, "needs_approval", "the owner has to approve that you $what") }

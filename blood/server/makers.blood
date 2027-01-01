@@ -134,6 +134,13 @@ pub fn Host.facts_of(h: Host, new: wire.NewBlock) -> wire.Facts {
     wire.Facts { placeable: true, needs_binding: false, can_be_bound_to: false, can_run_again: false, controllable: false, ends_with: .Itself, holds_server: false }
 }
 
+/// What its creator says that opening it takes.
+pub fn Host.need_to_open(h: Host, made_by: wire.FlavorRef) -> Option<wire.Need> {
+    let i = h.maker_named(made_by.creator)?
+    let base = base_of(made_by)
+    .Some(h.makers[i].declaration.flavors.find({ f => f.name == base })?.open_need.clone())
+}
+
 /// A run begins: its creator gets the options that came with the block.
 pub fn Host.start_with(mut h: Host, key: wire.BlockKey, run: wire.RunId, move answer: store.Answer) {
     let .Some(block) = h.m.blocks.get_cloned(key) else { return }

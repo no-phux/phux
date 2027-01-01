@@ -26,7 +26,7 @@ test "an agent does not answer what only a person may" {
     b.sits_in(agent, block)
     b.sits_in(beside, other)
     let (left, hidden) = (b.joins("left", Peer { has_left: true }), b.joins("hidden", Peer { is_certain: false }))
-    let all = b.guest([everywhere(state.ALL_VERBS.to_vec())])
+    let all = b.guest([everywhere(state.all_verbs())])
     for who in [agent, beside, left, hidden, all] {
         let _ = b.answers(who, block)?
         let heard = b.heard(who)?.answered
@@ -63,7 +63,7 @@ test "a grant of one block is for that one, and answers nothing in it" {
     let b = new_bench()?
     let (own, other) = (b.block(b.ours)?, b.block(b.ours)?)
     b.is_asked(own, .Anyone)?
-    let guest = b.guest([state.Clause { on: .Block(own), verbs: state.ALL_VERBS.to_vec() }])
+    let guest = b.guest([state.Clause { on: .Block(own), verbs: state.all_verbs() }])
     b.sits_in(guest, own)
     let _ = b.answers(guest, own)?
     assert b.reason(guest)? == "not_allowed" && !b.is_told_an_answer()

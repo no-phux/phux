@@ -35,11 +35,11 @@ pub fn Record.text(r: Record) -> str {
 
 pub enum Refusal {
     Unauthorized { verb: Verb, on: Record, bound_to: Option<wire.BlockKey> },
-    /// The owner has to say yes to it first.
-    Held { verb: Verb, on: Record },
-    /// Somebody would have a right on this block there that they do not have now.
-    GivesRights { verb: wire.Verb, block: wire.BlockKey },
     /// Only the server or the block's own creator, as it is registered now, may report this.
+    /// It may, once the owner said yes.
+    NeedsApproval,
+    /// What its creator says that opening it takes.
+    MayNotOpen,
     NotTheOwner,
     /// Another live registration of the same creator has the run. It is never taken over silently.
     HeldElsewhere { block: wire.BlockKey, generation: wire.CreatorGeneration },
@@ -67,6 +67,10 @@ pub enum Refusal {
     TooNew { record: Record, need: str },
     ChangedSince(Record),
     NothingToUndo,
+    /// Somebody else could do more with it there than now.
+    GivesRights { block: wire.BlockKey, verb: wire.Verb },
+    /// It can't be read who else would gain by it.
+    NobodyKnowsWho,
     TooEarly(wire.Stamp),
     Breaks(store.Broken),
     Unwritable { record: Record, why: str },
@@ -83,8 +87,8 @@ pub fn Refusal.text(r: Refusal) -> str {
             let because = if bound_to is .Some(to) { ", which is bound to block ${to.text()} and goes with it" } else { "" }
             "not allowed to ${doing(verb)} ${on.text()}$because"
         },
-        .Held { verb, on } => "the owner has to approve that you ${doing(verb)} ${on.text()}",
-        .GivesRights { verb, block } => "there somebody would have ${wire.as_json(verb).replace("\"", "")} on block ${block.text()}, who has not now; ask the owner to move it",
+        .NeedsApproval => "the owner has to approve that you do that",
+        .MayNotOpen => "you may not open that",
         .NotTheOwner => "only the server or the block's own creator, as registered now, may say this",
         .HeldElsewhere { block, generation } => "block ${block.text()} is held by another connection of its creator, registration ${generation.n}",
         .NotFound(record) => "${record.text()} does not exist",
@@ -111,6 +115,8 @@ pub fn Refusal.text(r: Refusal) -> str {
         .TooNew { record, need } => "${record.text()} needs \"$need\", which this build does not know",
         .ChangedSince(record) => "${record.text()} changed since",
         .NothingToUndo => "nothing to undo",
+        .GivesRights { block, verb } => "there somebody would have ${verb_name(verb)} on ${block.text()}, who has not now; ask the owner to move it",
+        .NobodyKnowsWho => "it can't be read who is paired, so only the owner moves it now",
         .TooEarly(_) => "the close can still be undone",
         .Breaks(broken) => broken.text(),
         .Unwritable { record, why } => "${record.text()} can't be written: $why",
@@ -122,8 +128,8 @@ pub fn Refusal.text(r: Refusal) -> str {
 pub fn Refusal.word(r: Refusal) -> (wire.ErrorCode, str) {
     match r {
         .Unauthorized { .. } => (.PermissionDenied, "not_allowed"),
-        .Held { .. } => (.PermissionDenied, "needs_approval"),
-        .GivesRights { .. } => (.PermissionDenied, "gives_rights"),
+        .NeedsApproval => (.PermissionDenied, "needs_approval"),
+        .MayNotOpen => (.PermissionDenied, "not_allowed"),
         .NotTheOwner => (.PermissionDenied, "not_the_owner"),
         .HeldElsewhere { .. } => (.PreconditionFailed, "held_elsewhere"),
         .NotFound(_) => (.NotFound, "not_found"),
@@ -150,6 +156,7 @@ pub fn Refusal.word(r: Refusal) -> (wire.ErrorCode, str) {
         .TooNew { .. } => (.Unsupported, "too_new"),
         .ChangedSince(_) => (.PreconditionFailed, "changed_since"),
         .NothingToUndo => (.PreconditionFailed, "nothing_to_undo"),
+        .GivesRights { .. } | .NobodyKnowsWho => (.PermissionDenied, "gives_rights"),
         .TooEarly(_) => (.PreconditionFailed, "too_early"),
         .Breaks(_) => (.PreconditionFailed, "breaks_a_rule"),
         .Unwritable { .. } => (.RecordInvalid, "too_large"),

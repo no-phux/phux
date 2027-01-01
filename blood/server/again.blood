@@ -98,6 +98,9 @@ pub fn Host.start_reviewed(mut h: Host, review: Review, said: creator.Reviewed) 
     let .Some(i) = h.at(client) else { return }
     let _ = h.seen_block(i, wire.BlockRef { host: h.m.host, block: review.block })?
     if said.needs_owner { h.clients[i].may_start(row)? }
+    // Other options make it a new one: a right on what it was says nothing of what it will be.
+    let on = state.On.block(row, review.op.options_digest is .Some(_))
+    if h.need_to_open(row.made_by) is .Some(need) { if h.lacks_on(i, need, on, "open that") is .Some(no) { fail no } }
     let (caller, viewer) = (h.clients[i].caller.clone(), h.clients[i].viewer.clone())
     let then: Then = .Client { client, request_id: ask.request_id }
     h.change_as(ask.operation, caller, viewer.rights, .Op(op), beside, then) catch { why => fail edge.No.refused(why, h.m, viewer, h.at) }

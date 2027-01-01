@@ -69,7 +69,7 @@ test "who may not bind a block adds nothing to its session, and no program speak
     let session = b.opens_session(mut s, host)?
     let _ = b.reports(host)
     let looks = b.guest([everywhere([.Observe, .Input, .Create])])
-    let elsewhere = b.guest([state.Clause { on: .Session(b.theirs), verbs: state.ALL_VERBS.to_vec() }])
+    let elsewhere = b.guest([state.Clause { on: .Session(b.theirs), verbs: state.all_verbs() }])
     b.sits_in(elsewhere, other)
     for who in [looks, elsewhere] {
         b.adds_record(mut s, who, session, "session_end")

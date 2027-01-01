@@ -70,7 +70,7 @@ test "only the owner decides or sees what waits" {
     b.changes(guest, closes(.Block(block)))
     let id = b.waiting()[0].id.clone()
     // Not even a program that may do all of it itself, nor the owner's own that says it only looks.
-    let all = b.guest([everywhere(state.ALL_VERBS.to_vec())])
+    let all = b.guest([everywhere(state.all_verbs())])
     let looks = b.owner()
     if b.h.at(looks) is .Some(i) { b.h.clients[i].viewer.rights.only_looks = true }
     for other in [all, looks, guest] {

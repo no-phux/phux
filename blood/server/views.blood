@@ -6,6 +6,8 @@ namespace phuxd
 priv const DRAWS_NS: u64 = 10_000_000_000
 /// So long a picture waits for the output that it already has in it.
 priv const COMES_NS: u64 = 250_000_000
+/// Most bytes of what a client sends up that are kept.
+pub const UP_BYTES: u64 = 4096
 
 /// What a view asks has its numbers above those of the other questions.
 pub const VIEWS: u64 = 0x8000_0000
@@ -54,6 +56,8 @@ pub struct View {
     /// How large the last picture was, and whether something was left out of it.
     pub size: Option<wire.Size> = .None,
     pub lacks: bool = false,
+    /// What its client sent up, until it was sent the picture for that.
+    pub up: Option<Vec<u8>> = .None,
     /// Since when it waits, compared with others.
     pub turn: u64 = 0,
     pub missed: bool = false,
@@ -211,11 +215,28 @@ pub fn Host.cut(mut h: Host, at: At, p: Picture, own: bool) {
         }
     }
     let cut = v.cuts + 1
-    h.views.put(at, { one => one.cuts = cut; one.goes = .Follows(p.after); one.size = p.size.clone(); one.lacks = p.leaves_out })
+    h.views.put(at, { one => one.cuts = cut; one.goes = .Follows(p.after); one.size = p.size.clone(); one.lacks = p.leaves_out; if own { one.up = .None } })
     h.clients[i].send_picture(at, v.block, cut, p, !is_small)
     h.views.took_turn(at)
     for one in chunks { h.chunk(at, v.output, one.0, one.1) }
-    h.end_if_done(at)
+    let is_owed = if h.views.all.get_cloned(at) is .Some(now) { now.up is .Some(_) && now.goes is .Follows(_) } else { false }
+    if is_owed { h.draw(at) } else { h.end_if_done(at) }
+}
+
+/// What the client sent up whose view this picture is for. Only creators in this process get it.
+pub fn Host.up_for(h: Host, what: wire.ToCreator) -> Option<Vec<u8>> {
+    let .View(m) = what else { return .None }
+    let up: Option<Vec<u8>> = .None
+    h.views.all.for_each { _, v => if v.goes is .Waits(held) { if held.asked == m.request_id.to_u64() { up = v.up.clone() } } }
+    up
+}
+
+/// Something for whoever serves a view. It is asked for a new picture with that in hand.
+pub fn Host.view_up(mut h: Host, at: At, up: [u8]) {
+    let goes: Option<Goes> = .None
+    h.views.put(at, { v => if !(v.goes is .Shows(_)) && up.len() <= UP_BYTES { v.up = .Some(up.to_vec()); goes = .Some(v.goes.clone()) } })
+    // One that is behind gets its picture once it has caught up.
+    if goes is .Some(now) { if !(now is .Behind) { h.draw(at) } }
 }
 
 pub fn Client.send_picture(mut c: Client, at: At, block: wire.BlockKey, cut: u32, p: Picture, is_picture: bool) {

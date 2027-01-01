@@ -3,7 +3,7 @@ namespace terminal
 
 /// How much history a terminal keeps, whichever is less.
 @derive(Copy)
-pub struct Kept { pub lines: u64 = 10_000, pub bytes: u64 = 10_000_000 }
+pub struct Kept { pub lines: u64 = 50_000, pub bytes: u64 = 10_485_760 }
 
 /// So much of a sequence that is not over yet is kept, for who goes on from here.
 pub const OPEN_BYTES: u64 = 64 * 1024 * 1024

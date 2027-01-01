@@ -56,7 +56,12 @@ pub fn Caller.made(c: Caller, block: wire.Block) -> bool {
 pub fn Caller.via(c: Caller) -> Option<wire.HostKey> { if c.evidence is .Relayed(by) { .Some(by.by) } else { .None } }
 
 /// What the server adds to a new block, since its creator declared it and a client can not say it.
-pub struct Filled { pub facts: wire.Facts, pub started_by: wire.Attribution }
+pub struct Filled {
+    pub facts: wire.Facts,
+    pub started_by: wire.Attribution,
+    /// What its creator says that opening it takes.
+    pub need: Option<wire.Need> = .None,
+}
 
 /// What of this moment a request depends on, and the records do not have.
 pub struct Given {
@@ -69,6 +74,8 @@ pub struct Given {
     pub filled: Vec<Filled> = [],
     /// What the caller may do.
     pub rights: Rights,
+    /// What everybody else may do who is not the owner. None while that can't be read.
+    pub others: Option<Vec<Rights>> = .Some([]),
     /// Where new keys come from: as random as the caller made this.
     pub seed: [u8; 32],
     /// Whether somebody listens who does not see everything, for whom also what did not change decides what can be told.

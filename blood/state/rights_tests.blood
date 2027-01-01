@@ -4,28 +4,28 @@ namespace state
 priv const OURS: wire.SessionKey = wire.SessionKey { hi: 1, lo: 1 }
 priv const THEIRS: wire.SessionKey = wire.SessionKey { hi: 2, lo: 2 }
 
-priv fn block_in(session: wire.SessionKey, n: u64 = 1, reach: wire.Reach = .Granted) -> On { .Block { key: wire.BlockKey { hi: 7, lo: n }, session, is_here: true, reach } }
+priv fn block_in(session: wire.SessionKey, n: u64 = 1, reach: wire.Reach = .Granted) -> On { .Block { key: wire.BlockKey { hi: 7, lo: n }, session, is_here: true, reach, is_new: false } }
 priv fn given(clauses: Vec<Clause>) -> Rights { Rights { clauses: .Some(clauses.clone()) } }
 priv fn in_ours(verbs: Vec<wire.Verb>, held: Vec<wire.Verb> = []) -> Clause { Clause { on: .Session(OURS), verbs: verbs.clone(), held: held.clone() } }
 
 test "each right is given where it was granted and nowhere else" {
-    for verb in ALL_VERBS {
+    for verb in all_verbs() {
         let r = given([in_ours([verb])])
-        for other in ALL_VERBS { assert r.has(other, block_in(OURS)) == (other == verb) }
+        for other in all_verbs() { assert r.has(other, block_in(OURS)) == (other == verb) }
         assert !r.has(verb, block_in(THEIRS)) && !r.has(verb, .Session(THEIRS)) && !r.has(verb, .Host)
     }
     assert !given([]).has(.Observe, block_in(OURS))
 }
 
 test "what the owner has to approve is not done before" {
-    let r = given([in_ours([.Observe, .Input], [.Input, .Signal])])
-    assert !r.has(.Input, block_in(OURS)) && r.is_held(.Input, block_in(OURS))
-    assert !r.has(.Signal, block_in(OURS)) && r.is_held(.Signal, block_in(OURS))
-    assert r.has(.Observe, block_in(OURS)) && !r.is_held(.Observe, block_in(OURS))
-    assert !r.is_held(.Signal, block_in(THEIRS))
+    let r = given([in_ours([.Observe, .Input, .Signal], [.Input, .Signal])])
+    assert !r.has(.Input, block_in(OURS)) && (r.may(.Input, block_in(OURS)) == .Held)
+    assert !r.has(.Signal, block_in(OURS)) && (r.may(.Signal, block_in(OURS)) == .Held)
+    assert r.has(.Observe, block_in(OURS)) && !(r.may(.Observe, block_in(OURS)) == .Held)
+    assert !(r.may(.Signal, block_in(THEIRS)) == .Held)
     // Another grant that says it without that is enough.
     let both = given([in_ours([.Input], [.Input]), in_ours([.Input])])
-    assert both.has(.Input, block_in(OURS)) && !both.is_held(.Input, block_in(OURS))
+    assert both.has(.Input, block_in(OURS)) && !(both.may(.Input, block_in(OURS)) == .Held)
 }
 
 test "what was approved is no more than what was held" {
@@ -39,37 +39,30 @@ test "what was approved is no more than what was held" {
 test "only the owner says yes, and not one who only looks or asks for somebody else" {
     assert Rights.owner().approves()
     assert !(Rights { only_looks: true, ..Rights.owner() }).approves()
-    assert !(Rights { within: .Some([Clause { on: .Everything, verbs: ALL_VERBS.to_vec() }]), ..Rights.owner() }).approves()
+    assert !(Rights { within: [[Clause { on: .Everything, verbs: all_verbs() }]], ..Rights.owner() }).approves()
     // All verbs everywhere are not the owner's own hands.
-    assert !given([Clause { on: .Everything, verbs: ALL_VERBS.to_vec() }]).approves()
+    assert !given([Clause { on: .Everything, verbs: all_verbs() }]).approves()
 }
 
 test "what is hidden is there for its owner alone" {
-    let all = given([Clause { on: .Everything, verbs: ALL_VERBS.to_vec() }])
+    let all = given([Clause { on: .Everything, verbs: all_verbs() }])
     assert !all.has(.Observe, block_in(OURS, 1, .OwnerOnly)) && Rights.owner().has(.Observe, block_in(OURS, 1, .OwnerOnly))
 }
 
 test "who asks through somebody has what both may do" {
-    let r = Rights { within: .Some([in_ours([.Observe, .Input], [.Input])]), is_owners: false, ..Rights.owner() }
+    let r = Rights { within: [[in_ours([.Observe, .Input], [.Input])]], is_owners: false, ..Rights.owner() }
     assert r.has(.Observe, block_in(OURS)) && !r.has(.Observe, block_in(THEIRS))
-    assert r.is_held(.Input, block_in(OURS)) && !r.has(.Signal, block_in(OURS)) && !r.is_held(.Signal, block_in(OURS))
+    assert (r.may(.Input, block_in(OURS)) == .Held) && !r.has(.Signal, block_in(OURS)) && !(r.may(.Signal, block_in(OURS)) == .Held)
     let narrow = Rights { clauses: .Some([in_ours([.Observe])]), ..r.clone() }
-    assert !narrow.is_held(.Input, block_in(OURS)) && !narrow.has(.Input, block_in(OURS))
+    assert !(narrow.may(.Input, block_in(OURS)) == .Held) && !narrow.has(.Input, block_in(OURS))
 }
 
-test "a class is given by its name" {
-    let all = given([Clause { on: .Everything, verbs: ALL_VERBS.to_vec() }])
-    assert all.on(block_in(OURS), .Some(.Display)).may.is_empty()
+test "a class is given by its name, or with the block itself" {
+    let all = given([Clause { on: .Everything, verbs: all_verbs() }])
     let named = given([Clause { on: .Class(.Display), verbs: [.Input] }])
-    assert named.on(block_in(OURS), .Some(.Display)).may == [wire.Verb.Input]
-    assert named.on(block_in(OURS), .Some(.Window)).may.is_empty() && named.on(block_in(OURS)).may.is_empty()
     let one = given([Clause { on: .Block(wire.BlockKey { hi: 7, lo: 1 }), verbs: [.Input] }])
-    assert one.on(block_in(OURS), .Some(.Display)).may == [wire.Verb.Input]
-}
-
-test "what was asked for and what was given both count" {
-    let r = given([Clause { on: .Everything, asked: .Session(OURS), verbs: [.Input] }])
-    assert r.has(.Input, block_in(OURS)) && !r.has(.Input, block_in(THEIRS))
+    for (r, class, may) in [(all, wire.ControlClass.Display, May.No), (named.clone(), .Display, .Yes), (named.clone(), .Window, .No), (one, .Display, .Yes)] { assert r.may(.Input, block_in(OURS), .Some(class)) == may }
+    assert !named.has(.Input, block_in(OURS))
 }
 
 /// Who was invited to one block may type there. A question in it is for those who have more.
@@ -98,7 +91,7 @@ priv fn moved(to: wire.SessionKey) -> wire.Block fails { Refusal } {
 /// A move is no way to more than the owner gave, nor round what the owner is asked for.
 test "nobody gains a right by moving" {
     let (here, there) = (moved(OURS)?, moved(THEIRS)?)
-    let all = Clause { on: .Session(OURS), verbs: ALL_VERBS.to_vec() }
+    let all = Clause { on: .Session(OURS), verbs: all_verbs() }
     let less = Clause { on: .Session(THEIRS), verbs: [.Observe, .Organize] }
     let mover = given([all.clone(), less.clone()])
     assert mover.gains(there, here) is .Some(_) && mover.gains(here, there) is .None
