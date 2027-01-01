@@ -49,12 +49,12 @@ rust = [
 # - ffmpeg and `talks::claude` (Claude Code in CLAUDE): no CI job runs them.
 # - `soak::nothing_rises` (SOAK_MINUTES): soak.yml runs it each night.
 # That CI has the Rust command line. Before `phux` is the one in Blood, it has
-# to run them with this one: till then nobody has seen them pass with it.
+# to run them with this one. With CHROME and CHROME_ARGS=--no-sandbox those with
+# the browser passed with it on 2027-01-01.
 [fails]
 "lifecycle_e2e::host_add_e2e::a_new_session_starts_the_stopped_server_and_a_scripts_does_not" = "edge: sign-in, start and ways by address"
 "lifecycle_e2e::host_add_e2e::a_stopped_server_comes_back_with_its_websocket" = "edge: sign-in, start and ways by address"
 "lifecycle_e2e::host_add_e2e::host_add_registers_a_direct_route_and_attach_restarts_a_stopped_server" = "edge: sign-in, start and ways by address"
-"lifecycle_e2e::host_add_e2e::live_server::a_server_listens_where_its_unit_says_now_and_not_where_it_was_started" = "the server in Rust: it refuses an address without a [policy] mode"
 "lifecycle_e2e::remote_target_e2e::a_bad_code_registers_nothing" = "edge: sign-in, start and ways by address"
 "lifecycle_e2e::remote_target_e2e::a_computer_that_ssh_does_not_reach_either_is_refused_with_both_reasons" = "edge: sign-in, start and ways by address"
 "lifecycle_e2e::remote_target_e2e::an_older_phux_there_is_named_with_the_way_out" = "edge: sign-in, start and ways by address"
@@ -84,6 +84,7 @@ rust = [
 "server::came::what_the_stable_1x_had_comes_along" = "old store: what a 1.x server had"
 "server::came::what_was_made_in_the_old_server_since_is_named" = "old store: what a 1.x server had"
 "server::cut::a_server_is_shown_by_its_address" = "edge: sign-in, start and ways by address"
+"server::devices::who_joined_is_out_when_it_is_removed" = "edge: revoke-satellite"
 "server::enrolled::one_that_is_over_soon_is_renewed" = "doctor: when certificates end"
 "server::goes_on::pages::a_page_comes_back_with_the_next_server" = "here: needs a browser that may make its sandbox"
 "server::line::old::a_1x_server_is_left_alone_and_named" = "old store: what a 1.x server had"
@@ -93,6 +94,7 @@ rust = [
 "server::no_server::a_computer_nobody_added_is_not_set_up_without_a_word" = "edge: sign-in, start and ways by address"
 "server::page::a_page_goes_where_it_is_told" = "here: needs a browser that may make its sandbox"
 "server::page::a_page_is_a_tile_like_any_other" = "here: needs a browser that may make its sandbox"
+"server::page::ends::a_page_opens_on_another_computer" = "page: opening one on another computer, which port/creators has"
 "server::page::ends::a_page_starts_where_its_owner_read" = "here: needs a browser that may make its sandbox"
 "server::page::ends::a_page_that_ended_runs_again_when_its_program_is_gone" = "here: needs a browser that may make its sandbox"
 "server::page::ends::pages_end_with_what_holds_them" = "here: needs a browser that may make its sandbox"
