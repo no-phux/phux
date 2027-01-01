@@ -128,8 +128,11 @@ impl From<Error> for Fault {
             Error::NotJoined { address } => Self::NotJoined { address },
             Error::Busy => Self::Busy,
             Error::OtherBuild { keeper } => Self::Stale { keeper },
+            #[cfg(feature = "store")]
+            Error::Sqlite(_) => Self::Store {
+                message: err.to_string(),
+            },
             other @ (Error::Io(_)
-            | Error::Sqlite(_)
             | Error::Json(_)
             | Error::Random(_)
             | Error::Corrupt(_)
