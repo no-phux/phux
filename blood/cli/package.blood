@@ -5,4 +5,5 @@ Package {
     entry: "phux.main"
     deps: [Dep { name: "wire", caps: [] }]
     ffi: Ffi {},
+    test_caps: [.Fs]
 }

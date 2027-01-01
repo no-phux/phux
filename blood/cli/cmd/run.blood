@@ -11,22 +11,25 @@ namespace phux.run
 /// Flags (`--timeout`, `--force`, `--json`, `--socket`) MUST precede TARGET, or they are swallowed into the
 /// trailing command.
 @derive(phux.Verb)
-@phux.Verb(name: "run", heading: "Tabs and panes", order: 34, tool: "acts",
+@phux.Verb(name: "run", heading: "Tabs and panes", order: 34, tool: "acts", any_exit: true,
+    says: "Run a command in a pane and report its exit code, output, and duration. Assumes a POSIX shell, and refuses when a shell is not in the pane's foreground — against vim, less, or another agent the command line would land as keystrokes, not as a command.",
+    schema: r#"{"properties":{"socket":{"description":null}}}"#,
     examples: "phux run build \"cargo test\"\nphux run --timeout 30 @7 \"cargo test\"")
 pub struct Run {
     /// Target selector: session, session:tab, session:tab.pane, @id, or `.` (focused). `=` is unsupported by headless
     /// commands.
-    @phux.Verb(complete: "targets")
+    @phux.Verb(complete: "targets", tool: "target")
     pub target: str,
     /// The command line: all trailing args, joined with spaces.
-    @phux.Verb(greedy: true, required: true)
+    @phux.Verb(greedy: true, required: true, tool: "command", schema: r#"{"type":"string","items":null,"description":null}"#)
     pub command: Vec<str>,
     /// Give up after this long (exit 125), counted from the start of the command. A bare number is seconds. Default:
     /// 10m. Pass 0 to wait indefinitely.
-    @phux.Verb(flag: "--timeout", value: "DURATION")
+    @phux.Verb(flag: "--timeout", value: "DURATION", tool: "timeout_secs", schema: r#"{"type":"integer","minimum":1,"maximum":3600}"#,
+        says: "Give up after this many seconds. Default 600; bounded to 1..=3600.")
     pub timeout: Option<phux.Seconds>,
     /// Skip the available-shell precondition. Types the command line into the pane whatever is running there.
-    @phux.Verb(flag: "--force")
+    @phux.Verb(flag: "--force", tool: "force")
     pub force: bool,
     @phux.Verb(with: true)
     pub json: phux.Json<Ran>,

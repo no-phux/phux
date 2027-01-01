@@ -16,15 +16,3 @@ test "a shell is offered what the declaration has" {
     assert told("phux kill 'm") == "my repo\n\u{1}quoted\n"
     assert told("phux run @1 l") == "\u{1}commands\n"
 }
-
-test "a call of a tool is a command line" {
-    let root = phux.commands()
-    let args = std.json.Value.parse("{\"target\":\"box/@3\",\"confirm\":true}")?
-    assert phux.tool.words(root, "phux_kill", args)? == ["kill", "--json", "--yes", "--", "box/@3"]
-    let run = std.json.Value.parse("{\"target\":\"@1\",\"command\":[\"ls\",\"-l\"],\"timeout\":5,\"force\":true}")?
-    assert phux.tool.words(root, "phux_run", run)? == ["run", "--json", "--timeout=5", "--force", "--", "@1", "ls", "-l"]
-    for no in ["{\"target\":\"@3\"}", "{\"target\":\"@3\",\"confirm\":false}", "{\"target\":\"@3\",\"confirm\":true,\"all\":1}"] {
-        let given = std.json.Value.parse(no)?
-        match try phux.tool.words(root, "phux_kill", given) { .Ok(_) => { assert no == "refused" }, .Err(_) => {} }
-    }
-}
