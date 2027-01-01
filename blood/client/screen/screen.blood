@@ -176,8 +176,8 @@ priv fn chips_of(look: Look, c: bphux.state.Client, w: u64) -> Chips {
     if !k.standing.is_empty() { badges += width(k.standing) + 1 }
     if !k.waiting.is_empty() { badges += width(k.waiting) + 1 }
     reserve = std.num.max(reserve, badges)
-    if c.notices.len() > 0 {
-        let text = notice_text(c.notices[c.notices.len() - 1])
+    if shown_notice(c) is .Some(n) {
+        let text = notice_text(c.notices[n])
         reserve = std.num.max(reserve, w - k.notices + std.num.min(width(text), k.notices) + 1)
     }
     if reserve < w { k.widgets = w - reserve }
@@ -192,9 +192,16 @@ priv fn Chips.shows_waiting(k: Chips, c: bphux.state.Client, w: u64, col: u64) -
     if k.waiting.is_empty() || c.connection is .Lost { .. } || c.silent is .Some(_) { return false }
     // A pending key and a notice lie over it.
     let clear = if k.key.is_empty() { w } else { w - std.num.min(w, width(k.key) + 1) }
-    if c.notices.len() > 0 { clear -= std.num.min(clear, width(notice_text(c.notices[c.notices.len() - 1]))) }
+    if shown_notice(c) is .Some(n) { clear -= std.num.min(clear, width(notice_text(c.notices[n]))) }
     let end = k.waiting_end(w)
     col < std.num.min(end, clear) && col + width(k.waiting) >= end
+}
+
+/// The notice that the bar has room for: the newest, but none that only informs covers one of something wrong.
+priv fn shown_notice(c: bphux.state.Client) -> Option<u64> {
+    let shown: u64 = 0
+    for i in 0..c.notices.len() { if c.notices[i].level != .Info || c.notices[shown].level == .Info { shown = i } }
+    if c.notices.is_empty() { .None } else { .Some(shown) }
 }
 
 priv fn notice_text(n: bphux.state.Notice) -> str { " ${n.text} " }
@@ -226,8 +233,8 @@ priv fn draw_bar(mut f: Frame, look: Look, c: bphux.state.Client, r: bphux.state
     let at = put_chip(mut f, r, end, k.standing, t, ACCENT)
     if !k.standing.is_empty() && !k.waiting.is_empty() && at > r.x { f.put(at - 1, r.y, ' ', bed) }
     let _ = put_chip(mut f, r, r.x + k.waiting_end(r.w), k.waiting, t, ATTENTION)
-    if c.notices.len() > 0 {
-        let n: view bphux.state.Notice = c.notices[c.notices.len() - 1]
+    if shown_notice(c) is .Some(which) {
+        let n: view bphux.state.Notice = c.notices[which]
         let text = notice_text(n)
         let w = std.num.min(width(text), k.notices)
         let style = if n.level == .Info { t.selected(t.fg(SELECTION_FG)) } else { t.chip(ERROR) }
