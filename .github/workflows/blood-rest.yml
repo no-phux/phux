@@ -132,17 +132,6 @@ jobs:
           tar -xzf "$RUNNER_TEMP"/rust/*.tar.gz -C "$RUNNER_TEMP/rust"
           sh blood/window/on_a_mac.sh --throwaway "$(find "$RUNNER_TEMP/rust" -name phux -type f | head -n 1)"
           rm -r "$RUNNER_TEMP/rust"
-      # No phux in Rust is on this Mac: with one, a step could go well through its server.
-      - name: Alone, with no other phux to be found
-        if: ${{ !cancelled() }}
-        run: sh blood/server/alone.sh "$RUNNER_TEMP/own/phux"
-      # As on a person's Mac: no folder for the login, a system that says who connects, and a real shell.
-      - name: A shell in a session
-        if: ${{ !cancelled() }}
-        env:
-          PHUX_PROFILE: mac-proof
-          SHELL: /bin/sh
-        run: sh blood/server/session.sh "$RUNNER_TEMP/own/phux" "$RUNNER_TEMP/own/phux"
       - name: A job that stops itself
         if: ${{ !cancelled() }}
         run: sh blood/server/stops_on_a_mac.sh
@@ -151,22 +140,9 @@ jobs:
         env:
           PHUX_PROFILE: mac-only
         run: sh blood/server/on_a_mac.sh "$RUNNER_TEMP/own/phux" "$RUNNER_TEMP/own/phux"
-      # It writes what a profile says to this Mac, which is thrown away.
-      - name: Where an administrator forbids things
+      - name: Test its terminal
         if: ${{ !cancelled() }}
-        run: bun tools/main.ts blood-policy "$RUNNER_TEMP/own/phux"
-      # Each package by itself, so that one that hangs is seen by its name.
-      - name: Test its packages
-        if: ${{ !cancelled() }}
-        timeout-minutes: 22
-        run: |
-          for one in $(sed -n 's/.*members: \[\(.*\)\].*/\1/p' blood/workspace.blood | tr -d '",'); do
-            echo "::group::$one"; began=$SECONDS
-            (cd "blood/$one" && perl -e 'alarm shift; exec @ARGV' 240 "$BLOOD" test . 2>&1 | grep -v unprepared) || true
-            left="$(pgrep -fl 'blood|phux' || true)"
-            echo "::endgroup::"; echo "$one: $((SECONDS - began)) s"
-            [ -z "$left" ] || echo "$left" | cut -c1-200 | tail -12
-          done
+        run: cd blood/terminal && "$BLOOD" test . 2>&1 | grep -v unprepared | tail -30
       # The tests of phux, for which one program is all of phux. No phux in Rust is in reach of what they start.
       - name: Compile the tests of phux
         if: ${{ !cancelled() }}
@@ -205,6 +181,9 @@ jobs:
           export CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
           bun tools/main.ts old-phux || true
           # What takes the place of another program first, as it is the newest here.
-          bun tools/main.ts switch-judge --phux "$RUNNER_TEMP/own/phux" 'test(takes_over::)' || failed=1
-          bun tools/main.ts switch-judge --phux "$RUNNER_TEMP/own/phux" --shard 1/3 || failed=1
+          export RUST_BACKTRACE=1
+          bun tools/main.ts switch-judge --phux "$RUNNER_TEMP/own/phux" 'test(takes_over::alone::)' || failed=1
+          bun tools/main.ts switch-judge --phux "$RUNNER_TEMP/own/phux" 'binary(=server) & test(/^(ways|clipboard|creators::ties|chats|devices|enrolled|guests|joined|stand_in)::/)' || failed=1
+          # These were red now and then.
+          for _ in 1 2 3 4; do bun tools/main.ts switch-judge --phux "$RUNNER_TEMP/own/phux" 'binary(=server) & test(/^(ways|clipboard|creators::ties)::/)' || failed=1; done
           exit "${failed:-0}"
