@@ -61,7 +61,7 @@ test "an older commit is known by its place on the branch" {
 
 test "the manifests that are published are read, each for its own channel" {
     provide { std.sys.Host } {
-        for (c, built_for) in [(Channel.Stable, Channel.Stable), (.Next, .Next), (.Blood, .Blood), (.Lts, .Stable)] {
+        for (c, built_for) in [(Channel.Stable, Channel.Stable), (.Next, .Next), (.Lts, .Stable)] {
             let body = example(c.name())
             let e = published(body, c, LINUX)?
             assert e.version == v("9.8.7") && e.protocol == "0.9" && e.sha256 == "2".repeat(64) && e.build.channel() == built_for

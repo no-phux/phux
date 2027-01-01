@@ -29,8 +29,8 @@ main commits ──► Release Please draft PR ──► ready + pr-ready-ci
 | `phux-protocol` on crates.io | `vX.Y.Z` | `just publish-protocol`, by hand |
 | The desktop app (code name Rune) and its feed `rune.json` | `rune-vX.Y.Z` | built from `main` |
 | Phux Blood, the desktop app | `vX.Y.Z`, beside `phux` | `release.yml` → `desk-build.yml` |
-| `next` and `blood` prereleases | moving `next` and `blood` tags | `next.yml`, `blood.yml` |
-| channel manifests `stable.json`, `next.json`, `blood.json`, `lts.json` (each `.minisig`) | the `channels` release | `bun tools/main.ts release-manifest` |
+| `next` prerelease | moving `next` tag | `blood.yml` |
+| channel manifests `stable.json`, `next.json`, `lts.json` (each `.minisig`) | the `channels` release | `bun tools/main.ts release-manifest` |
 
 Linux CLI builds link glibc 2.35 (an `ubuntu:22.04` container). Only CLI
 releases are GitHub's "Latest". The [Homebrew tap](https://github.com/no-phux/homebrew-tap)
@@ -93,26 +93,20 @@ a successful upload to one does not establish availability on the other.
 
 ## Next
 
-`next.yml` runs every four hours and by dispatch, one at a time. It publishes
-the newest `main` commit whose push `ci` is green, and rebuilds the CLI only
-when its inputs changed since the commit `next.json` names. The desktop app
-follows when it changed and that commit's push `blood` is green too.
-
-## Blood
-
-`blood` is every push to `main`, hours before `next`. The push starts
+`next` is every push to `main`. The push starts
 `blood.yml`, which builds the archives beside the tests and publishes them to
-`blood.json` when phux's own tests are green. The desktop app follows when it
+`next.json` when phux's own tests are green. The desktop app follows when it
 changed. What else `ci.yml` tries goes on after that, and opens an issue when it
-fails. A run leaves out what the change cannot affect. `next` and `blood` are
+fails. A run leaves out what the change cannot affect. `next` is
 built without LTO; stable takes the time for it.
 
 `next.yml` starts all of `blood.yml` every four hours, with Blood's newest
 compiler. When everything passes with that one, a pull request moves the pin.
 By hand: `gh workflow run blood.yml --ref main`.
 
-Builds of the former `BLOOD` branch count as older than all of `main`'s
-(`isEarlier` in [`git.ts`](../tools/src/lib/git.ts)), so the channel goes on from them.
+`next` was called `blood` while phux 2.0 was made. `blood.json` and the files it
+names stay as they are for good: they have the last phux of that name, which
+follows `next`, for whoever updates late. Never delete or replace them.
 
 ## LTS
 
@@ -188,7 +182,7 @@ runbook](./runbooks/bad-rune-release.md) from a checkout of `main`.
 gh workflow run phux-auto-release.yml      # arm the release PR now
 gh workflow run release.yml -f tag=<tag>   # finish a stuck draft (no tag: all ready drafts)
 just release-drift                         # list stuck drafts and releases
-gh workflow run next.yml
+gh workflow run blood.yml --ref main       # all tests, and next when main has more than it
 gh workflow run agent-integration-release.yml -f tag=<tag> -f dry_run=true
 ```
 
@@ -211,7 +205,7 @@ until you do.
 ## Signing and verification
 
 `packaging/sign-release.sh` minisigns every CLI and Rune checksum and each
-CLI channel manifest (`stable.json`, `next.json`, `blood.json`, `lts.json`; `rune.json` is
+CLI channel manifest (`stable.json`, `next.json`, `lts.json`; `rune.json` is
 uploaded unsigned) with `PHUX_MINISIGN_SECRET_KEY`, and checks the signature
 against the public keys compiled into `scripts/install.sh` and `phux update`.
 A missing secret fails the release. On `lts`, an invalid or missing manifest
@@ -226,7 +220,7 @@ Release binaries use rustup and pinned Zig, never Nix. Only
 Rune's macOS app, the CLI's macOS binaries and `phux Server.app` are
 Developer ID signed with the hardened runtime and notarized, on `stable` and
 `next` alike, so an install keeps one privacy identity across channels;
-pull-request and local builds are ad hoc. `next.yml` publishes
+pull-request and local builds are ad hoc. `blood.yml` publishes
 `phux-server-next.<sha>-aarch64-apple-darwin.tar.gz` with its `.sha256` and
 `.minisig` beside the CLI archives and refuses a build without it. The
 secrets are `APPLE_DEVELOPER_ID_P12` (base64 Developer ID **Application**
