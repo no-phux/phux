@@ -48,4 +48,6 @@ test "an option of a subcommand may stand before it" {
     assert line.stop is .None && line.given[2].has("remote") && !line.given[1].has("remote")
     let other = phux.read(root, ["forward", "-L", "80", "ls"])
     assert other.given[1].has("local")
+    let first = phux.read(root, ["--remote", "box", "forward", "ls"])
+    assert first.given[0].has("remote") && !first.given[2].has("remote")
 }
