@@ -23,6 +23,9 @@ pub struct Saved {
     pub program: Option<terminal.ProgramRun> = .None,
     @std.Json(omit_empty)
     pub token: Option<terminal.Token> = .None,
+    /// The questions of `phux ask` there, the newest last.
+    @std.Json(omit_empty: true)
+    pub asked: Vec<agents.Name> = [],
 }
 
 /// One that can't be read is nothing.
@@ -53,7 +56,9 @@ pub struct Leaves {
 /// A run that starts with this. What the program before wanted is spent, and this one says it anew. Its conversation
 /// is only known from there until it does.
 pub fn Leaves.of(had: Saved, secret: str) -> Leaves {
-    Leaves { now: Saved { program: .None, token: .None, ..had.clone() }, written: had.clone(), secret: secret.clone() }
+    // That one was open is told once.
+    let asked = [agents.Name { is_open: .None, ..one.clone() } for one in had.asked]
+    Leaves { now: Saved { program: .None, token: .None, asked, ..had.clone() }, written: had.clone(), secret: secret.clone() }
 }
 
 /// One that goes on.
