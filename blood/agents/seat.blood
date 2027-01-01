@@ -197,6 +197,9 @@ pub fn Seat.title_asks(mut s: Seat, front: Option<Front>, now: Now) {
     s.turn(s.question.asks(asks, front, now.at))
 }
 
+/// Whoever waited for an answer was not heard from for too long.
+pub fn Seat.looks_who_waits(mut s: Seat, now: u64) { s.over(s.question.lapse(now)) }
+
 /// Who asked is gone, and nobody would read the answer.
 pub fn Seat.asker_is_gone(mut s: Seat) { s.over(s.question.close()) }
 
