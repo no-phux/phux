@@ -1,6 +1,6 @@
+        true
 //! Two phux programs take turns on one work store while keepers are killed: the
-//! Rust one, and the one that is judged (`just cli-judge`). Alone, it is the
-//! Rust one twice.
+//! Rust one, and the one that is judged (`just cli-judge`), which is else the same.
 #![cfg(unix)]
 #![allow(clippy::unwrap_used, clippy::panic, reason = "test assertions")]
 #[path = "common/ambient.rs"]
@@ -135,12 +135,12 @@ impl Turns {
     fn works(&self, worker: usize) -> HashMap<String, String> {
         let who = format!("worker-{worker}");
         let mut sent = HashMap::new();
+        // From 1, since all zeros are no id.
         for round in 1_usize.. {
             if self.over.load(Ordering::SeqCst) {
                 break;
             }
             let operation = format!("{worker:016x}{round:016x}");
-            // Not worker 0 and round 0, which is no id.
             sent.insert(
                 operation.clone(),
                 self.sends(worker + round, &who, &operation),
@@ -173,9 +173,10 @@ impl Turns {
     }
 
     /// A caller of another build sends the keeper away, and has nothing done.
-    fn dismisses(&self) {
+    /// Says whether there was one.
+    fn dismisses(&self) -> bool {
         let Ok(mut keeper) = UnixStream::connect(&self.at.socket) else {
-            return;
+            return false;
         };
         let wait = Some(Duration::from_secs(5));
         keeper.set_read_timeout(wait).unwrap();
@@ -200,12 +201,13 @@ impl Drop for Kept {
 }
 
 /// What the store has once nobody uses it any more, as the Rust program reads it.
-fn holds_what_was_said(at: &Endpoint, sent: &HashMap<String, String>) {
+fn holds_what_was_said(turns: &Turns, sent: &HashMap<String, String>) {
     let until = Instant::now() + Duration::from_secs(20);
-    while at.socket.exists() && Instant::now() < until {
+    while turns.dismisses() {
+        assert!(Instant::now() < until, "a keeper does not go");
         std::thread::sleep(Duration::from_millis(50));
     }
-    let mut store = Store::open(&at.store).unwrap();
+    let mut store = Store::open(&turns.at.store).unwrap();
     let mut there = HashMap::new();
     for worker in 0..WORKERS {
         let asked = ReadMail {
@@ -222,7 +224,7 @@ fn holds_what_was_said(at: &Endpoint, sent: &HashMap<String, String>) {
     }
     assert_eq!(&there, sent);
     drop(store);
-    assert!(is_whole(&at.store), "the file is damaged");
+    assert!(is_whole(&turns.at.store), "the file is damaged");
 }
 
 fn is_whole(store: &Path) -> bool {
@@ -259,5 +261,5 @@ fn two_programs_take_turns_and_nothing_is_lost_or_done_twice() {
     );
     assert!(sent.len() > WORKERS, "only {} letters", sent.len());
     assert!(had_it.iter().all(|times| *times > 0), "{had_it:?}");
-    holds_what_was_said(&turns.at, &sent);
+    holds_what_was_said(&turns, &sent);
 }
