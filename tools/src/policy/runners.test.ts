@@ -124,6 +124,17 @@ test("pull request lanes never write to the shared cache budget", () => {
   expect(caches).toBeGreaterThanOrEqual(2);
 });
 
+test("a numbered release compiles everything, and a commit's build takes only what main stored", () => {
+  const all = Object.values(jobs(workflow("build-cli.yml"))).flatMap(steps);
+  const caches = all.filter((step) => uses(step).startsWith("Swatinem/rust-cache@"));
+  expect(caches.length).toBe(2);
+  for (const step of caches) {
+    expect(withInput(step, "cache-targets")).toBe("${{ inputs.channel != 'stable' }}");
+    expect(withInput(step, "shared-key")).toBe("${{ inputs.channel }}-deps");
+    expect(withInput(step, "save-if")).toBe(`\${{ ${MAIN} }}`);
+  }
+});
+
 test("only main prunes the build cache", () => {
   const prune = job(workflow("ci.yml"), "prune-build-cache");
   expect(str(prune["if"])).toContain(`github.event_name == 'push' && ${MAIN}`);

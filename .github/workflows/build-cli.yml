@@ -228,14 +228,14 @@ jobs:
         if: steps.same.outputs.run != ''
         run: echo "SAME_RUST=true" >> "$GITHUB_ENV"
 
-      # Registry only: release binaries always build target/ from scratch.
+      # A numbered release compiles everything, a commit's build not the crates that main has stored.
       - &registry
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         if: ${{ !inputs.built && !env.SAME_RUST }}
         with:
-          shared-key: release-deps
-          cache-targets: "false"
-          # A branch's own copy would serve only a second run on that branch, and takes the Mac 24 s.
+          shared-key: ${{ inputs.channel }}-deps
+          cache-targets: ${{ inputs.channel != 'stable' }}
+          # A branch's copy would serve that branch alone.
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - &compile

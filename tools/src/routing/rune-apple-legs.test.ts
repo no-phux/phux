@@ -135,7 +135,13 @@ test("simulator and device are built side by side, and both are required", () =>
   const lints = { RUSTC_WORKSPACE_WRAPPER: "clippy-driver", CARGO_BUILD_WARNINGS: "deny" };
   const builds = nativeSteps.filter((step) => run(step).includes("cargo xtask ios build --out"));
   expect(builds.map((step) => step["env"])).toEqual([lints, lints]);
-  expect(nativeSteps.some((step) => uses(step).startsWith("Swatinem/rust-cache@"))).toBe(false);
+  // The journeys wait for the simulator app alone, so only its job spends cache.
+  const caches = (lane: Table) =>
+    steps(lane).filter((step) => uses(step).startsWith("Swatinem/rust-cache@"));
+  expect(caches(simulator).map((step) => withInput(step, "shared-key"))).toEqual([
+    "rune-ios-native",
+  ]);
+  expect(caches(device)).toEqual([]);
   const uploadByName = (lane: Table, artifactName: string) =>
     steps(lane).find(
       (step) =>
