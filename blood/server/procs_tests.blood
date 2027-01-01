@@ -18,7 +18,7 @@ test "the variables that a process was started with are read" {
     provide { std.sys.Host, std.os.Libc, Bsd } {
         let me = std.sys.Process.pid().to_i32()
         assert var_of(me, "PATH") == std.sys.Env.var("PATH")
-        assert var_of(me, "PHUX_NO_SUCH_VARIABLE") is .None
+        assert var_of(me, "NO_SUCH_VARIABLE") is .None
     }
 }
 
