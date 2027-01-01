@@ -7,6 +7,9 @@
 # server::{agreed,asks,moving,page::ends,renamed,resource,tiles} and one in
 # server::line. Those that copy `phux` elsewhere, or start one of 1.x, get the
 # server in that copy.
+#
+# All but one of server::chats are not here either: the server starts the phux beside it as `phux creator chat`, and the command
+# line in Rust lacks that command. `switch-judge` holds them all.
 
 judges = [
   "automation_e2e::resource_e2e::new_with_a_key_reused_for_another_request_registers_nothing",
