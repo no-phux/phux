@@ -11,9 +11,6 @@ priv fn own_programs() -> Vec<Own> {
     ]
 }
 
-/// One program had web pages and documents once. An older client still asks that one for a document.
-priv const ONCE: str = "sh.phux.page"
-
 /// So long one has to register.
 priv const REGISTERS_NS: u64 = 10_000_000_000
 /// What it says when one does not.
@@ -97,29 +94,6 @@ pub fn Host.did_not_come(mut h: Host, number: u32) {
     let name = one.creators.find({ name => !h.is_ready(name) }) ?? { return }
     h.program_ended(name)
     h.fails(one.client, one.ask.request_id, .Some(one.ask.operation), edge.No.new(.Unavailable, AWAY, "${name.text()} was started and does not answer"))
-}
-
-/// What an older client asks for by the name that it had.
-pub fn under_its_name(op: wire.Op) -> wire.Op {
-    match op {
-        .Open(open) => .Open(wire.OpOpen { block: renamed(open.block), ..open.clone() }),
-        .TabOpen(open) => .TabOpen(wire.OpTabOpen { tab: renamed_in(open.tab), ..open.clone() }),
-        _ => op.clone(),
-    }
-}
-
-priv fn renamed_in(tab: wire.NewTab) -> wire.NewTab {
-    let .Leaf(stack) = tab.layout else { return tab.clone() }
-    if stack.blocks.len() != 1 { return tab.clone() }
-    wire.NewTab { layout: .Leaf(wire.NewStack { blocks: [renamed(stack.blocks[0])], ..stack.clone() }), ..tab.clone() }
-}
-
-priv fn renamed(block: wire.NewBlock) -> wire.NewBlock {
-    let own = own_programs()[0].clone()
-    let made_by = block.made_by.clone()
-    if made_by.creator.text() != ONCE || base_of(made_by).text() != own.flavor { return block.clone() }
-    made_by.creator = wire.CreatorName.new(own.name) ?? { return block.clone() }
-    wire.NewBlock { made_by, ..block.clone() }
 }
 
 /// Programs that were here before, and what of theirs went on, are started again if they do not come by themselves.

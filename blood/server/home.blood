@@ -80,6 +80,8 @@ pub fn open(socket: str, held: Option<i32>) -> (store.Store, Host) needs { store
     let at = wall()
     let path = prepare(folder_for(socket))?
     let (kept, read) = open_or_make(path, held, at)?
+    let named = try names_of_today(mut kept, mut read, held is .Some(_), at)
+    if named is .Err(why) { kept.close(); fail refused(why.text()) }
     let host = try {
         let server = wire.InstanceId { hi: random()?, lo: random()? }
         let seed: [u8; 32] = [0; 32]
