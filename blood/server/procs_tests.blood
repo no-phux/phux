@@ -114,11 +114,24 @@ priv fn Bench.lets_in_below(mut b: Bench, unread: Vec<i32>) -> bool {
 
 test "a terminal of an earlier server whose program nobody knows can be above a program of another user" {
     let b = new_bench()?
-    let _ = b.block(b.session("work")?)?
+    let block = b.block(b.session("work")?)?
     // Of its own it knows which they are.
     assert b.lets_in_below([72])
     b.h.server = wire.InstanceId { hi: 6, lo: 6 }
     assert !b.lets_in_below([72]) && b.lets_in_below([])
+    // Nor is one that it took over from before an upgrade, also until that is on record.
+    b.h.came_along = [(block, b.run_of(block))]
+    assert b.lets_in_below([72])
+    b.h.came_along = []
+    // They are told which it is, and can close it themselves.
+    let person = b.joins("person", Peer { unread: [72] })
+    let .Some(i) = b.h.at(person) else { assert false; return }
+    let at = "@${(b.h.m.blocks.get_cloned(block).get()?).alias.n}"
+    assert (b.h.clients[i].doubt() ?? "").contains("inside of $at: close it with `phux kill $at`, or")
+    // `phux kill` takes one.
+    assert is_hidden_by(["@1", "@2"]).contains("with `phux kill @1`, `phux kill @2`, or")
+    b.changes(person, closes(.Block(block)))
+    assert b.reason(person)? == "" && !b.h.m.blocks.contains(block) && b.lets_in_below([72])
 }
 
 test "only a Mac lets a program be looked past that can not be told from a later one" {

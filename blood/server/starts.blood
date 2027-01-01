@@ -259,6 +259,7 @@ pub fn Host.own_go_on(mut h: Host) {
 
 /// Whether something of its goes on that nobody asked to stop.
 priv fn Host.was_left_by(h: Host, name: wire.CreatorName) -> bool {
+    if h.starts.runs.any({ at => h.is_made_by(at.0, name) }) { return true }
     h.runs_of(name).any { at => if h.m.blocks.get_view(at.0) is .Some(row) { if row.run is .Some(run) { run.stop is .None } else { false } } else { false } }
 }
 
@@ -283,13 +284,43 @@ pub fn ended_with_a_server(row: wire.Block) -> bool {
     row.home is .Here && row.facts.can_run_again && run.stop is .None && run.outcome == Option.Some(.Known(.Unobserved))
 }
 
-/// Starts that again in a server that begins. What had ended before an upgrade did not end with a server.
+/// Starts that again in a server that begins. What had ended before an upgrade did not end with a server, but for what was
+/// about to run again.
 pub fn Host.begins_what_ended(mut h: Host) {
-    if !h.starts_again || !(h.was is .Null) { return }
+    if !h.starts_again { return }
+    for (key, run) in runs_in(h.was, "begins") {
+        let row = h.m.blocks.get_cloned(key) ?? { continue }
+        let now = row.run ?? { continue }
+        if now.id == run && now.stop is .None { h.again_by(row.made_by.creator, key, run) }
+    }
+    if !(h.was is .Null) { return }
     for key in h.m.blocks_where(ended_with_a_server) {
         let row = h.m.blocks.get_cloned(key) ?? { continue }
         h.again_by(row.made_by.creator, key, (row.run ?? { continue }).id)
     }
+}
+
+/// What the next server has to begin: its program rests or has just come, or what it would run is being read.
+pub fn Host.begins_next(h: Host) -> Vec<(wire.BlockKey, wire.RunId)> {
+    let all = h.starts.runs.clone()
+    for name in h.away() { if h.was_left_by(name) { for one in h.runs_of(name) { if !all.contains(one) { all.push(one) } } } }
+    for call in h.calls.all {
+        if call.what is .Review(review) { if review.begins() { if h.run_of(review.block) is .Some(run) { all.push((review.block, run)) } } }
+    }
+    all
+}
+
+priv fn Host.run_of(h: Host, block: wire.BlockKey) -> Option<wire.RunId> { .Some(((h.m.blocks.get_cloned(block)?).run?).id) }
+
+priv fn runs_in(was: std.json.Value, key: str) -> Vec<(wire.BlockKey, wire.RunId)> {
+    let all: Vec<(wire.BlockKey, wire.RunId)> = []
+    for one in entries(was, key) {
+        let .List { items } = one else { continue }
+        if items.len() != 2 { continue }
+        let at = (wire.part_from<wire.BlockKey>(items[0].encode()) ?? { continue }, wire.part_from<wire.RunId>(items[1].encode()) ?? { continue })
+        if !all.contains(at) { all.push(at) }
+    }
+    all
 }
 
 /// Runs it again, once the program that can is there.
@@ -299,6 +330,15 @@ pub fn Host.again_by(mut h: Host, name: wire.CreatorName, block: wire.BlockKey, 
     h.starts.runs.push((block, run))
     h.starts_program(name)
 }
+
+/// Its program went before it had said what would run, so the one after it is asked.
+pub fn Host.begins_with_next(mut h: Host, block: wire.BlockKey) {
+    let row = h.m.blocks.get_cloned(block) ?? { return }
+    let at = (block, (row.run ?? { return }).id)
+    if !h.has_one(row.made_by.creator) && !h.starts.runs.contains(at) { h.starts.runs.push(at) }
+}
+
+priv fn Host.is_made_by(h: Host, block: wire.BlockKey, name: wire.CreatorName) -> bool { if h.m.blocks.get_view(block) is .Some(row) { row.made_by.creator == name } else { false } }
 
 /// A program said everything that it has. What it was started for and does not have runs again.
 pub fn Host.runs_it_again(mut h: Host, name: wire.CreatorName) {
@@ -320,7 +360,7 @@ pub fn Host.run_is_over(h: Host, block: wire.BlockKey, run: wire.RunId) -> bool 
 /// Those that the server can start and that had a run when it ended.
 priv fn Host.away(h: Host) -> Vec<wire.CreatorName> {
     let out: Vec<wire.CreatorName> = []
-    for key in h.m.blocks_where({ b => if b.run is .Some(run) { state.may_run(run.state) } else { false } }) {
+    for key in h.m.blocks_where({ b => (if b.run is .Some(run) { state.may_run(run.state) } else { false }) || h.starts.runs.any({ at => at.0 == b.key }) }) {
         let name = (h.m.blocks.get_cloned(key) ?? { continue }).made_by.creator
         if h.can_start(name) && !h.is_ready(name) && !out.contains(name) { out.push(name) }
     }

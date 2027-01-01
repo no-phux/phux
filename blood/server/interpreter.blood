@@ -62,7 +62,10 @@ pub fn Conn.hear_ask(mut c: Conn, mut host: Host, now_ns: u64) needs { std.sys.F
     let line = c.rx.view_of()[..end].to_vec()
     c.rx.clear()
     let ask = match try BrowserAsk.of(line) { .Ok(ask) => ask, .Err(no) => return c.says_last(no.answer(), now_ns) }
-    if !host.is_placed(c.peer) { return c.says_last(ask.refused("phux can't tell which program asks, so it does nothing for it"), now_ns) }
+    if !host.is_placed(c.peer) {
+        let hides = host.may_be_led_by(c.peer.unread)
+        return c.says_last(ask.refused(if hides.is_empty() { "phux can't tell which program asks, so it does nothing for it" } else { is_hidden_by(hides) }), now_ns)
+    }
     let client = host.join(client.Hello.new("terminal-browser"), c.peer)
     c.client = .Some(client)
     c.asked = .Some(ask.id.clone())

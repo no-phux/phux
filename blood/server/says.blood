@@ -11,13 +11,48 @@ pub fn opens_log() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
     std.sys.Fs.close_quiet(move fd)
 }
 
-/// A pipe that nobody reads any longer loses it, and the server goes on.
-pub fn says(line: str) needs { std.sys.Env, std.sys.Stdio, std.os.Libc } {
+priv const LEVELS: [str; 6] = ["off", "error", "warning", "info", "debug", "trace"]
+
+priv fn rank(level: str) -> Option<u64> {
+    let it = std.text.ascii_lower_str(level.trim())
+    LEVELS.find_index({ one => one == it || one == "warning" && it == "warn" })
+}
+
+/// Whether the log gets what has this level: `--log-level` says it, or else `RUST_LOG`, as for the edge.
+priv fn is_logged(level: str, filter: str) -> bool {
+    if filter.trim().is_empty() { return (rank(level) ?? 0) <= (rank("info") ?? 0) }
+    // A part of it is a level, or `phux=level`. The others are about something else.
+    let most: u64 = 0
+    for one in filter.split(",") {
+        if (try one.trim().strip_prefix("phux=")) is .Ok(own) { most = rank(own) ?? 0; break }
+        most = if one.trim() == "phux" { LEVELS.len() } else { rank(one) ?? most }
+    }
+    (rank(level) ?? 0) <= most
+}
+
+priv fn filter() -> str needs { std.sys.Env } {
+    for i in 1u64..64 {
+        let word = std.sys.Env.arg(i) ?? { break }
+        if word == "--log-level" { return std.sys.Env.arg(i + 1) ?? "" }
+        if (try word.strip_prefix("--log-level=")) is .Ok(level) { return level.clone() }
+    }
+    std.sys.Env.var("RUST_LOG") ?? ""
+}
+
+/// A pipe that nobody reads any longer loses it, and the server goes on. On its stderr all of it is said.
+pub fn says(line: str, level: str = "error") needs { std.sys.Env, std.sys.Stdio, std.os.Libc } {
     std.sys.Stdio.eprintln(line)
+    if !is_logged(level, filter()) { return }
     let path = named_log() ?? { return }
     let fd = std.os.open(path, std.os.O_WRONLY | std.os.O_APPEND | std.os.O_NONBLOCK | std.os.O_CLOEXEC, 0) ?? { return }
     std.os.write_all(fd, std.bytes.of_str("$line\n")) ?? {}
     std.os.close_quiet(move fd)
 }
 
-pub fn say_line(level: str, text: str) needs { std.sys.Env, std.sys.Stdio, std.os.Libc } { says("phux: ${level}: ${text}") }
+pub fn say_line(level: str, text: str) needs { std.sys.Env, std.sys.Stdio, std.os.Libc } { says("phux: ${level}: ${text}", level) }
+
+test "the log heeds the level that somebody asked for, and has all but the smallest things without one" {
+    for (filter, warns, informs) in [("", true, true), ("off", false, false), ("OFF", false, false), ("error", false, false), ("warn", true, false), ("info", true, true), ("phux=debug", true, true), ("warn,phux=off", false, false), ("phux=warn,trace", true, false), ("quinn=trace", false, false), ("info,quinn=off", true, true)] {
+        std.test.assert_eq(filter, (is_logged("warning", filter), is_logged("info", filter)), (warns, informs))
+    }
+}
