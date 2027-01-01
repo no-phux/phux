@@ -17,7 +17,7 @@ pub type Tested<T = ()> = Result<T, Box<dyn Error>>;
 pub struct Host {
     pub here: Computer,
     pub server: Child,
-    quic: String,
+    pub quic: String,
     pub web: String,
 }
 
@@ -31,7 +31,11 @@ impl Drop for Host {
 
 impl Host {
     pub fn new() -> Tested<Self> {
-        let here = Computer::new()?;
+        Self::on(Computer::new()?)
+    }
+
+    /// The same there, with its phux.
+    pub fn on(here: Computer) -> Tested<Self> {
         paired::write_paired_policy(&here.home.path().join(".config/phux/config.toml"));
         here.does(&["workload", "authority", "--init"])?;
         let (quic, web) = doors().ok_or("no free ports")?;
@@ -79,7 +83,7 @@ impl Host {
         Ok(())
     }
 
-    fn status(&self, id: &str) -> Option<String> {
+    pub fn status(&self, id: &str) -> Option<String> {
         Some(self.guest(id).ok()?["status"].as_str()?.to_owned())
     }
 
