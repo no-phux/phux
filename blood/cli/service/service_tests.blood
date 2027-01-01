@@ -33,6 +33,8 @@ test "an old policy is replaced where it stands, and nothing else changes" {
     let new = patched(reconciled(.Systemd, old))
     assert new == "[Unit]\nDescription=mine\nStartLimitIntervalSec=180s\nStartLimitBurst=5\n\n[Service]\nExecStart=/p server --hub\nRestart=on-failure\nRestartSec=30s\nOOMPolicy=continue\n# kept\n\n[Install]\nWantedBy=x\n"
     assert patched(reconciled(.Systemd, new)) == "current"
+    // What a person wrote there stays.
+    assert patched(reconciled(.Systemd, new.replace("=continue", "=kill"))) == "current"
     let plist = "<plist version=\"1.0\">\n<dict>\n  <key>KeepAlive</key>\n  <true/>\n  <key>Env</key>\n  <dict>\n    <key>KeepAlive</key>\n    <string>mine</string>\n  </dict>\n</dict>\n</plist>"
     let fixed = patched(reconciled(.Launchd, plist))
     assert fixed.contains("<key>SuccessfulExit</key>") && fixed.contains("<string>mine</string>") && !fixed.contains("  <true/>")
