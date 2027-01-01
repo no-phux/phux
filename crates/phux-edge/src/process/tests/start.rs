@@ -70,10 +70,12 @@ fn a_dropped_child_is_gone_while_nothing_else_happens() -> Tested {
         let of_child = format!("/proc/{child}");
         let is_there = || Path::new(&of_child).exists();
         while is_there() && Instant::now() < end {
-            drop(told.recv_timeout(Duration::from_millis(20)));
+            if told.recv_timeout(Duration::from_millis(20)).is_ok() {
+                break;
+            }
         }
         let is_gone = !is_there();
-        drop(done.send(()));
+        done.send(()).ok()?;
         Some(is_gone)
     });
     tokio::task::LocalSet::new().block_on(&runtime()?, async {
@@ -82,7 +84,7 @@ fn a_dropped_child_is_gone_while_nothing_else_happens() -> Tested {
             .arg("60")
             .kill_on_drop(true)
             .spawn()?;
-        drop(tell.send(child.id().ok_or("it ended")?));
+        tell.send(child.id().ok_or("it ended")?)?;
         drop(child);
         ends.await?;
         Tested::Ok(())
