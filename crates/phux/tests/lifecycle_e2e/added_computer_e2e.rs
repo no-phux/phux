@@ -281,12 +281,14 @@ fn a_copy_that_is_stopped_takes_its_way_along() {
         .env("PHUX_TIMEOUT", "60")
         .spawn()
         .unwrap();
-    let open = eventually(SOON, || sockets_in(&tmp) == 1);
+    let open = eventually(SOON, || !two.ways().is_empty());
     signal(copy.id(), libc::SIGTERM).unwrap();
     let code = copy.wait().unwrap().code();
     signal(two.far.pid(), libc::SIGCONT).unwrap();
     assert!(open, "the copy opened a way");
     assert_eq!((code, sockets_in(&tmp)), (Some(143), 0));
+    let gone = || !two.ways().into_iter().any(process_exists);
+    assert!(eventually(SOON, gone), "a way outlived its copy");
 }
 
 #[test]

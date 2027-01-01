@@ -54,7 +54,6 @@ rust = [
 # That CI has the Rust command line. Before `phux` is the one in Blood, it has
 # to run them with this one: till then nobody has seen them pass with it.
 [fails]
-"lifecycle_e2e::added_computer_e2e::a_copy_that_is_stopped_takes_its_way_along" = "the way in Rust: it looks for the socket of the bridge, and Blood has none"
 "lifecycle_e2e::host_add_e2e::a_new_session_starts_the_stopped_server_and_a_scripts_does_not" = "edge: sign-in, start and ways by address"
 "lifecycle_e2e::host_add_e2e::a_stopped_server_comes_back_with_its_websocket" = "edge: sign-in, start and ways by address"
 "lifecycle_e2e::host_add_e2e::host_add_registers_a_direct_route_and_attach_restarts_a_stopped_server" = "edge: sign-in, start and ways by address"
