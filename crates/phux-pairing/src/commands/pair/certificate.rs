@@ -35,7 +35,7 @@ pub fn state(browser: &BrowserCfg) -> State {
 }
 
 /// The fingerprint of the certificate, when somebody else writes its file.
-pub(super) fn pin(browser: &BrowserCfg) -> Option<String> {
+pub(crate) fn pin(browser: &BrowserCfg) -> Option<String> {
     match browser.source() {
         Ok(Some(BrowserCertificate::Files { cert, .. })) => cert::cert_fingerprint(&cert).ok(),
         _ => None,
