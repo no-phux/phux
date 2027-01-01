@@ -77,6 +77,8 @@ pub(crate) struct Lane {
     pub phux: PathBuf,
     /// Serve with a 2.0 server.
     pub line_two: bool,
+    /// How often the resumed app reopens its connection before the journey's own time.
+    pub reopens: u32,
     pub out: PathBuf,
     pub scratch: PathBuf,
     pub bundle_id: String,

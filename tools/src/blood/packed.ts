@@ -25,7 +25,7 @@ const LEFT = "\x1b[?1049l";
  */
 const KERNELS = process.platform === "darwin" ? 0x2000_0000 : 0;
 
-type Env = Record<string, string>;
+export type Env = Record<string, string>;
 
 export async function until(
   done: () => boolean | Promise<boolean>,
@@ -199,6 +199,8 @@ export class Home {
     this.phux = join(folder, "bin/phux");
     this.env = {
       HOME: folder,
+      // By this phux knows a home that is for a try, and a Mac's is not /tmp.
+      TMPDIR: tmpdir(),
       PATH: "/usr/bin:/bin",
       SHELL: "/bin/sh",
       PS1: "ready>",
@@ -366,6 +368,7 @@ export async function packedCheck(archive: string, say: (line: string) => void):
   // Short: a socket's path has a limit of about a hundred bytes.
   const home = new Home(mkdtempSync(join(tmpdir(), "bp.")));
   let server: Bun.Subprocess | undefined;
+  const log = join(home.folder, "server.err");
   try {
     await home.install(resolve(archive));
     home.configure();
@@ -374,12 +377,16 @@ export async function packedCheck(archive: string, say: (line: string) => void):
       cwd: home.folder,
       stdin: "ignore",
       stdout: "ignore",
-      stderr: "ignore",
+      stderr: Bun.file(log),
     });
     await until(
-      () => existsSync(join(home.folder, "run/s")),
-      () => "the server",
+      () => existsSync(join(home.folder, "run/s")) || server?.exitCode !== null,
+      () => `the server:\n${readFileSync(log, "utf8")}`,
     );
+    if (server.exitCode !== null)
+      throw new Failure(
+        `the server ended with ${String(server.exitCode)}:\n${readFileSync(log, "utf8")}`,
+      );
     await run([home.phux, "new", "--json", "-s", SESSION, "--", "/bin/sh"], home.env);
     const failed = await cases(home, say);
     if (failed > 0) throw new Failure(`${String(failed)} cases failed`);

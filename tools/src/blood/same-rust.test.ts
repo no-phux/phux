@@ -8,6 +8,7 @@ import { table } from "../lib/value.ts";
 import {
   APART_OF_TESTS,
   compilerFrom,
+  isOfHistory,
   find,
   keyOf,
   TRIED_COMPILER,
@@ -153,6 +154,40 @@ test("a note does not stand for an archive that came after it", () => {
   expect(() => from(31)).toThrow("not exactly one tests");
 });
 
+test("a program of a branch gets only to who has that branch", () => {
+  const of = (sha: string, from = 1): object => ({
+    id: 8,
+    head_sha: sha,
+    head_repository: { id: from },
+    repository: { id: 1 },
+  });
+  const known = (sha: string): boolean => sha === "a";
+  expect([of("a"), of("b"), of("a", 2), {}].map((run) => isOfHistory(table(run), known))).toEqual([
+    true,
+    false,
+    false,
+    false,
+  ]);
+  // As it asks git, of this checkout.
+  const head = git(["rev-parse", "HEAD"]).trim();
+  const other = git([
+    "-c",
+    "user.name=a",
+    "-c",
+    "user.email=a@b",
+    "commit-tree",
+    "HEAD^{tree}",
+    "-m",
+    "another branch",
+  ]).trim();
+  expect([head, other, "", "HEAD"].map((sha) => isOfHistory(table(of(sha))))).toEqual([
+    true,
+    false,
+    false,
+    false,
+  ]);
+});
+
 test("only a trial takes a compiler that a branch made", () => {
   const of = (id: number, from = 1): object => ({
     id,
@@ -172,13 +207,16 @@ test("only a trial takes a compiler that a branch made", () => {
     false,
     false,
   ]);
-  const action = readFileSync(repoPath(".github/actions/blood-engine/action.yml"), "utf8");
-  // Nothing is published of a run for which this is true, and refusal() and enginesOf() hold it away from the others.
-  expect(action.replace(/\s+/g, " ")).toContain(
-    "TRIAL: >- ${{ github.ref != 'refs/heads/main' && " +
-      "(github.event_name == 'pull_request' || github.event.inputs.only != '') }}",
-  );
-  expect(action).not.toContain("actions/artifacts");
+  for (const name of ["blood-engine", "test-build"]) {
+    const action = readFileSync(repoPath(`.github/actions/${name}/action.yml`), "utf8");
+    // Nothing is published of a run for which this is true, and refusal() and enginesOf() hold it away from the others.
+    expect(action.replace(/\s+/g, " ")).toContain(
+      "TRIAL: >- ${{ github.ref != 'refs/heads/main' && " +
+        "(github.event_name == 'pull_request' || github.event.inputs.only != '') }}",
+    );
+    expect(action.match(/--trial/g)).toHaveLength(1);
+    expect(action).not.toContain("actions/artifacts");
+  }
 });
 
 test("a push that is red elsewhere gives its compiler on, if that was tried", () => {
