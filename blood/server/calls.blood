@@ -41,9 +41,11 @@ pub struct Calls {
     pub late: Vec<(u32, bool)> = [],
     /// What the server itself would have begun, had it been read in time: the number, the block and how that was.
     priv left: Vec<(u32, wire.BlockKey, wire.Revision)> = [],
+    /// What was last read of what each block would run. A yes starts exactly that.
+    pub read: std.BTreeMap<wire.BlockKey, WasRead>,
 }
 
-pub fn Calls.new() -> Calls { Calls {} }
+pub fn Calls.new() -> Calls { Calls { read: std.BTreeMap.new() } }
 /// But for who waits for something that may never come.
 pub fn Calls.owes_nothing(c: Calls) -> bool { c.all.all { one => if one.what is .Method { to, spec, .. } { to is .Host && waits_for_news(spec.name) } else { false } } }
 
