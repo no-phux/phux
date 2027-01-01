@@ -3,9 +3,10 @@
 use std::net::SocketAddr;
 use std::path::Path;
 
-use super::{
-    PairHost, bound_or_refusal, query_live_listeners, resolve_quic_endpoint, resolve_server_url,
-};
+use super::PairHost;
+use super::addresses::{resolve_quic_endpoint, resolve_server_url};
+use super::live::query_live_listeners;
+use super::paired_mode::bound_or_refusal;
 
 /// The `HOST:PORT` another machine dials this server's live QUIC listener at,
 /// resolved as a pairing link's `quic` is (overlay address, `MagicDNS`

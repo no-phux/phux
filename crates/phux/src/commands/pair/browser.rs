@@ -12,7 +12,8 @@ use serde_json::json;
 use super::browser_link::{link_to, says_how_it_opens};
 use super::guest::{self, Whom};
 use super::paired_mode::refuse;
-use super::{Advertised, Expiry, PairHost, advertised_wss_url, format_rfc3339};
+use super::present::format_rfc3339;
+use super::{Advertised, Expiry, PairHost, advertised_wss_url};
 
 /// What the command was given.
 pub(super) struct Asked<'a> {
