@@ -21,6 +21,11 @@ priv fn listed_words(parts: Vec<str>) -> str { std.text.join([p.clone() for p in
 
 priv fn waits_here(p: bphux.state.Pane) -> bool { p.ask is .Some(_) }
 
+/// Whether `pane` asks a person something, in this session or another.
+priv fn asks_there(c: bphux.state.Client, pane: bphux.state.PaneId) -> bool {
+    (if c.pane(pane) is .Some(p) { waits_here(p) } else { false }) || c.far_agents.any({ a => a.pane == pane && a.asks })
+}
+
 /// Opens on the first pane that waits for the person.
 priv fn agent_fleet(c: bphux.state.Client) -> bphux.state.Action {
     let rows: Vec<bphux.state.Choice> = []
@@ -40,7 +45,9 @@ priv fn agent_fleet(c: bphux.state.Client) -> bphux.state.Action {
             let who = if p.ask is .Some(q) { q.text.clone() } else if !p.agent.is_empty() { p.agent.clone() } else if title.is_empty() { "no agent" } else { title }
             // What an agent does not say, a name of ours does.
             let folder = if p.cwd.is_empty() || p.agent.is_empty() { "" } else { bphux.screen.folder(p.cwd) }
-            rows.push(bphux.state.Choice { label: "${mark.0} ${place} ${who}", detail: listed_words([id.host.clone(), mark.1.clone(), p.notices.word(), folder]), action: .FocusPane { pane: id.to_owned() } })
+            // Picking one that asks shows its question.
+            let act: bphux.state.Action = if waits_here(p) { .FindJump { pane: id.to_owned(), session: c.session.name.clone(), text: "", nth: 0 } } else { .FocusPane { pane: id.to_owned() } }
+            rows.push(bphux.state.Choice { label: "${mark.0} ${place} ${who}", detail: listed_words([id.host.clone(), mark.1.clone(), p.notices.word(), folder]), action: act })
         }
     }
     for s in bphux.state.picker_order(c, false) {

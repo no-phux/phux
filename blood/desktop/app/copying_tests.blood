@@ -145,6 +145,31 @@ test "a copy takes what is there when the older lines never come, and says so" {
     assert a.lines[0].note() == "4 lines copied, older ones were still coming" && a.late_wake() is .None
 }
 
+test "in a hand a copy lets go of what was selected, and on a computer it stays" {
+    for hand in [true, false] {
+        let a = reading("one two")
+        if hand { a.hand = .Some(desk.base.Hand {}) }
+        does(mut a, .Word { col: 5, row: 0 })
+        assert a.windows[0].facts.selection is .Some(_)
+        a.command("copy")
+        let _ = a.settle()
+        std.test.assert_eq("copied", copied(a), "two")
+        assert a.windows[0].facts.selection is .None == hand
+    }
+}
+
+test "in a hand a copy that waits keeps what is selected until it is made" {
+    let a = reading("c\r\nd\r\ne\r\nf")
+    a.hand = .Some(desk.base.Hand {})
+    older(mut a, .None)
+    does(mut a, .SelectAll)
+    does(mut a, .Input { input: .Copy })
+    assert copied(a).is_empty() && a.windows[0].facts.selection is .Some(_)
+    older(mut a, .Some("a\r\nb\r\nc\r\nd\r\ne\r\nf"))
+    std.test.assert_eq("all of it", copied(a), "a\nb\nc\nd\ne\nf")
+    assert a.windows[0].facts.selection is .None && a.lines[0].note() == "6 lines copied"
+}
+
 test "a pane too wide for its room follows the cursor, and shows the start of its lines once it ended" {
     let a = reading("")
     for p in mut a.lines[0].core.client.panes { if p.id == pane_no(1) { p.replica.screen = vt.Terminal.new(4, 300) } }

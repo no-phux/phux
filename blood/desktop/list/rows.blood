@@ -111,7 +111,8 @@ priv fn summarize_session(f: desk.base.Facts, s: desk.base.Session, expanded: Op
     sum_up(f, s, mut head)
     if head.mark is .Quiet && !s.folder.is_empty() { head.also = "${s.folder}  ·  ${head.also}" }
     if s.tabs.is_empty() { return }
-    let i = s.tabs.find_index({ t => t.in_view }) ?? 0
+    // The tab that the map shows. Under the list of a phone none is in view.
+    let i = s.tabs.find_index({ t => t.panes.any({ p => s.plan.any({ x => x.pane == p.pane.pane }) }) }) ?? 0
     let t: view desk.base.Tab = s.tabs[i]
     head.program = tab_program(t)
     if t.used < t.panes.len() {

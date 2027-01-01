@@ -1,5 +1,6 @@
 //! Why the 2.0 store refused.
 
+use std::io::{self, Read as _};
 use std::path::{Path, PathBuf};
 
 use phux_core::block::BlockKey;
@@ -161,6 +162,33 @@ impl Error {
 /// SQLite needs room for its shared-memory file and for a commit.
 pub(super) const NEEDS: u64 = 1024 * 1024;
 
+/// Whether another program could open the store at `path`.
+///
+/// It can do that only once the server before is gone, and with it every other
+/// way. So this writes many times what a start does, beside the store: a quota
+/// counts there too. It is enough as long as opening one makes no copy of it.
+///
+/// # Errors
+///
+/// [`Error::Full`], or [`Error::Io`] when nothing can be written there any more.
+pub fn has_room(path: &Path) -> Result<(), Error> {
+    // For tests, which can't fill a disk.
+    if cfg!(debug_assertions) && path.with_extension("full").exists() {
+        return Err(Error::Full(path.to_path_buf()));
+    }
+    let writes = |dir| {
+        let mut file = tempfile::tempfile_in(dir)?;
+        io::copy(&mut io::repeat(0).take(8 * NEEDS), &mut file)
+    };
+    match path.parent().map(writes) {
+        Some(Err(why)) => match Error::Io(why).at(path) {
+            Error::Io(why) if why.kind() != io::ErrorKind::ReadOnlyFilesystem => Ok(()),
+            no => Err(no),
+        },
+        _ => Ok(()),
+    }
+}
+
 /// Free bytes for this user where the store is.
 pub(super) fn space_left(path: &Path) -> Option<u64> {
     let disk = rustix::fs::statvfs(path.parent()?).ok()?;
@@ -204,6 +232,17 @@ mod tests {
 
     fn sqlite(code: i32) -> Error {
         rusqlite::Error::SqliteFailure(rusqlite::ffi::Error::new(code), None).into()
+    }
+
+    #[test]
+    fn who_looks_for_room_leaves_nothing() -> std::io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let store = dir.path().join("v2.sqlite3");
+        assert!(super::has_room(&store).is_ok());
+        assert_eq!(std::fs::read_dir(&dir)?.count(), 0);
+        std::fs::write(dir.path().join("v2.full"), "")?;
+        assert!(matches!(super::has_room(&store), Err(Error::Full(_))));
+        Ok(())
     }
 
     #[test]
