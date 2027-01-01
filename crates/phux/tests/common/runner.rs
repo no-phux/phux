@@ -47,6 +47,13 @@ pub fn with_server(phux: &Path) -> Option<PathBuf> {
     judged.clone()
 }
 
+fn put(file: &Path, at: &Path) -> std::io::Result<()> {
+    if std::fs::hard_link(file, at).is_err() {
+        std::fs::copy(file, at)?;
+    }
+    Ok(())
+}
+
 fn side_by_side(phux: &Path, server: &Path) -> std::io::Result<PathBuf> {
     let parent = phux.with_file_name("judged");
     std::fs::create_dir_all(&parent)?;
@@ -65,9 +72,11 @@ fn side_by_side(phux: &Path, server: &Path) -> std::io::Result<PathBuf> {
         let pair = new.path().join("target");
         std::fs::create_dir(&pair)?;
         std::fs::hard_link(phux, pair.join("phux"))?;
-        let beside = pair.join("phux-test-server");
-        if std::fs::hard_link(server, &beside).is_err() {
-            std::fs::copy(server, &beside)?;
+        put(server, &pair.join("phux-test-server"))?;
+        // The server looks for the edge in its own folder.
+        let edge = server.with_file_name("phux-edge");
+        if edge.exists() {
+            put(&edge.canonicalize()?, &pair.join("phux-edge"))?;
         }
         // Another process may have been first.
         if let Err(why) = std::fs::rename(new.path(), &dir)
