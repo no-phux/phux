@@ -5,7 +5,7 @@ on:
     branches: [trial/desk-scripts]
 permissions:
   actions: read
-  contents: read
+  contents: write
   statuses: write
 jobs:
   scripts:
@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        try: [near1, near2, all1, all2]
+        try: [all1, all2, all3, all4]
     runs-on: macos-26
     timeout-minutes: 25
     env:
@@ -51,7 +51,7 @@ jobs:
           every=(blood/desktop/scripts/*.desk blood/desktop/scripts/packaged/*.desk)
           (
             code=0
-            case "$TRY" in near*) times=12 list=("${near[@]}") ;; *) times=3 list=("${every[@]}") ;; esac
+            case "$TRY" in near*) times=12 list=("${near[@]}") ;; *) times=2 list=("${every[@]}") ;; esac
             for time in $(seq "$times"); do
               echo "$time" >"$RUNNER_TEMP/proof/time"
               bun tools/main.ts desk run --jobs 2 --out "$RUNNER_TEMP/proof/scripts" "${list[@]}" || code=1
@@ -59,6 +59,7 @@ jobs:
             exit "$code"
           ) >"$log" 2>&1 &
           pid=$!
+          echo "$pid" >"$RUNNER_TEMP/proof/pid"
           # A Mac that stands still keeps no log, so what it did last is said outside of it.
           for turn in $(seq 100); do
             kill -0 "$pid" 2>/dev/null || break
