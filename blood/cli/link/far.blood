@@ -108,8 +108,17 @@ pub fn twice(names: Vec<str>) -> Option<str> {
     .None
 }
 
+/// How a command that names a computer reaches it, and what stands behind its `:`. Nothing is looked up with `--socket`.
+pub fn path(mut out: phux.Out, text: str) -> (Way, str) needs { phux.Io } fails { phux.Refusal } {
+    let here: (Way, str) = (.Here, text.clone())
+    let at = text.find(":") ?? { return here }
+    if !out.socket.is_empty() || text[..at].contains("/") { return here }
+    let way = dialed(mut out, text[..at].clone())?
+    if way is .Here { here } else { (way, text[at + 1..].clone()) }
+}
+
 /// The same for a target. It never goes to another computer because one is switched off.
-priv fn dialed(mut out: phux.Out, computer: str) -> Way needs { phux.Io } fails { phux.Refusal } {
+pub fn dialed(mut out: phux.Out, computer: str) -> Way needs { phux.Io } fails { phux.Refusal } {
     let c = phux.cfg.in_use() ?? { return .Here }
     let is_linked = linked(c).contains(computer.clone())
     if added(c, computer) is .None { return if is_linked { .Linked(computer.clone()) } else { .Here } }

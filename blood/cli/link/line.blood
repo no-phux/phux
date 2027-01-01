@@ -58,6 +58,8 @@ pub struct Line {
     priv name: str,
     /// How long the server may say nothing when something was asked; 0 for as long as it likes.
     pub patience: u64 = 0,
+    /// No answer is waited for past this, on the clock of `std.sys.Clock.now`, and nothing is sent; 0 for no end.
+    pub until: u64 = 0,
     /// `next` ends when something comes here. From `phux.stop`.
     pub stop: i32 = -1,
 }
@@ -67,14 +69,7 @@ pub fn to(socket: str, through: str, patience: u64, name: str = "phux") -> Line 
     let fd = try { std.sys.Unix.connect(socket)? } catch { e => fail .Unreached { kind: e.kind, why: in_words(e) } }
     let pid: Option<i32> = match try std.sys.Unix.peer(fd) { .Ok(p) => p.pid(), .Err(_) => .None }
     let l = fresh(std.os.into_raw(move fd), pid, patience, name)
-    if !through.is_empty() {
-        l.send(client.To { request_id: 1, computer: through.clone() })?
-        match l.soon()? {
-            .Done(_) => {},
-            .Failed(no) => fail .Refused(no),
-            _ => fail .Nonsense("no way"),
-        }
-    }
+    if !through.is_empty() { l.on_to(through)? }
     l.greet()?
     l
 }
@@ -94,6 +89,16 @@ pub fn at_door(path: str, patience: u64) -> Line needs { Io } fails { Trouble } 
     let l = way(std.os.into_raw(move fd), patience)?
     l.enter()?
     l
+}
+
+/// Goes on to a computer that the server at the end of it has linked. Before it is greeted.
+pub fn Line.on_to(mut l: Line, computer: str) needs { Io } fails { Trouble } {
+    l.send(client.To { request_id: 1, computer: computer.clone() })?
+    match l.soon()? {
+        .Done(_) => {},
+        .Failed(no) => fail .Refused(no),
+        _ => fail .Nonsense("no way"),
+    }
 }
 
 /// Greets the server at the end of it.
@@ -179,6 +184,7 @@ pub fn is_nobody(kind: std.sys.IoKind) -> bool {
 pub fn Line.send<M: wire.Message>(mut l: Line, m: M) needs { Io } fails { Trouble } {
     let out = std.bytes.Bytes.new()
     match try wire.encode(m, mut out) { .Ok(_) => {}, .Err(why) => fail .Nonsense(why.text()) }
+    if l.until > 0 { return l.push(out)? }
     let fd = std.os.from_raw(l.socket)
     let sent = try std.sys.Net.send(fd, out)
     let _ = std.os.into_raw(move fd)
@@ -189,6 +195,43 @@ pub fn Line.send<M: wire.Message>(mut l: Line, m: M) needs { Io } fails { Troubl
 pub fn Line.close(mut l: Line) needs { Io } {
     if l.socket >= 0 { std.sys.close_quiet(std.os.from_raw(l.socket)) }
     l.socket = -1
+}
+
+/// Sends as `until` allows: the other side may not take it.
+priv fn Line.push(l: Line, out: std.bytes.Bytes) needs { Io } fails { Trouble } {
+    let fd = std.os.from_raw(l.socket)
+    let sent = try l.pushed(fd, out)
+    let _ = std.os.into_raw(move fd)
+    if sent is .Err(why) { fail why }
+}
+
+priv fn Line.pushed(l: Line, fd: std.os.Fd, out: std.bytes.Bytes) needs { Io } fails { Trouble } {
+    std.sys.Net.set_nonblocking(fd, true) catch { e => fail .Broke(in_words(e)) }
+    let at: u64 = 0
+    while at < out.len() {
+        match try std.sys.Net.send_from(fd, out, at) {
+            .Ok(n) => at += n,
+            .Err(e) if e.kind is .WouldBlock => {
+                let now = std.sys.Clock.now()
+                if now >= l.until { fail late() }
+                let _ = std.os.term_poll(l.socket, std.os.POLLOUT, std.num.min((l.until - now) / phux.MS + 1, 1000000).to_i32())
+            },
+            .Err(e) if e.is_interrupted() => {},
+            .Err(e) => fail .Broke(in_words(e)),
+        }
+    }
+    std.sys.Net.set_nonblocking(fd, false) catch { e => fail .Broke(in_words(e)) }
+}
+
+priv fn late() -> Trouble { .Nonsense("it took too long") }
+
+/// Waits for so many nanoseconds, or without end, and never past `until`.
+priv fn Line.within(mut l: Line, long: Option<u64>) -> Option<wire.ToClient> needs { Io } fails { Trouble } {
+    let at: Option<u64> = if long is .Some(ns) { .Some(std.sys.Clock.now() + ns) } else { .None }
+    if l.until == 0 { return l.next(at)? }
+    let got = l.next(.Some(std.num.min(at ?? l.until, l.until)))?
+    if got is .None && std.sys.Clock.now() >= l.until { fail late() }
+    got
 }
 
 /// The next message. `.None` when none has come whole until `until`, on the clock of `std.sys.Clock.now`, or when `stop` is
@@ -258,14 +301,14 @@ priv fn farewell(bye: server.Detached) -> Trouble {
 /// An answer that should come at once. A server that is only slow answers a `Ping` between.
 pub fn Line.soon(mut l: Line) -> wire.ToClient needs { Io } fails { Trouble } {
     if l.patience == 0 {
-        loop { if l.next(.None)? is .Some(m) { return m } }
+        loop { if l.within(.None)? is .Some(m) { return m } }
     }
     let had = l.came.len()
     let asked = false
     // Before the greeting it can't be asked whether it is there.
     let each = if l.hello.major == 0 { l.patience } else { l.patience / 2 }
     loop {
-        if l.next(.Some(std.sys.Clock.now() + each))? is .Some(m) { return m }
+        if l.within(.Some(each))? is .Some(m) { return m }
         if l.came.len() != had { had = l.came.len(); asked = false; continue }
         if asked || l.hello.major == 0 { fail .Silent(l.patience) }
         l.send(client.Ping { nonce: 0 })?
