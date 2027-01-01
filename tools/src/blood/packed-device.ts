@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Failure } from "../lib/command.ts";
 import { table } from "../lib/value.ts";
-import { Attach, Home, run, until } from "./packed.ts";
+import { Attach, Home, run, serves, until } from "./packed.ts";
 
 /** What the device asks for on the way `way`, none of which it may do. */
 const DEEDS: Record<string, (way: string) => string[]> = {
@@ -129,16 +129,9 @@ async function looks(home: Home, program: string, say: (line: string) => void): 
   const phux = (...args: string[]) => run([home.phux, ...args], home.env);
   const looker = await enrolled(home, "looker", "inventory,observe@global");
   const [quic, web] = [`127.0.0.1:${await port()}`, `127.0.0.1:${await port()}`];
-  const server = Bun.spawn(
-    [home.phux, "server", "--session", "ours", "--quic", quic, "--listen", web],
-    {
-      // As on an address that others reach: here a token would not be asked for.
-      env: { ...home.env, PHUX_WS_SECURE: "1" },
-      stdin: "ignore",
-      stdout: "ignore",
-      stderr: "ignore",
-    },
-  );
+  const args = ["--session", "ours", "--quic", quic, "--listen", web];
+  // As on an address that others reach: here a token would not be asked for.
+  const { server, said } = serves(home, args, { ...home.env, PHUX_WS_SECURE: "1" });
   try {
     let pair: Record<string, unknown> = {};
     await until(
@@ -147,7 +140,7 @@ async function looks(home: Home, program: string, say: (line: string) => void): 
         if (said !== undefined) pair = table(JSON.parse(said));
         return said !== undefined;
       },
-      () => "a server to pair with",
+      () => `a server to pair with: ${said()}`,
     );
     const token = join(home.folder, "token");
     writeFileSync(token, String(pair["token"]), { mode: 0o600 });
