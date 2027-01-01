@@ -11,7 +11,7 @@ const sha = (digit: string): string => digit.repeat(40);
 
 test("a later name takes the whole place of an earlier one", () => {
   const phux = program();
-  name(phux, "blood", sha("a"), [sha("b"), sha("c")]);
+  name(phux, "next", sha("a"), [sha("b"), sha("c")]);
   name(phux, "next", sha("d"), [sha("e")]);
   const said = phux.toString("latin1");
   expect(said.slice(6 + MARK.length).split("\0")[0]).toBe(`next\n${sha("d")}\n${sha("e")}\n`);
@@ -21,13 +21,13 @@ test("a later name takes the whole place of an earlier one", () => {
 });
 
 test("512 commits fit, and what is no name is refused", () => {
-  name(program(), "blood", sha("a"), Array<string>(512).fill(sha("b")));
+  name(program(), "next", sha("a"), Array<string>(512).fill(sha("b")));
   expect(() => name(program(), "stable", sha("a"), [])).toThrow("stable");
-  expect(() => name(program(), "blood", "HEAD", [])).toThrow("not a commit");
-  expect(() => name(Buffer.from("phux"), "blood", sha("a"), [])).toThrow("no one place");
+  expect(() => name(program(), "next", "HEAD", [])).toThrow("not a commit");
+  expect(() => name(Buffer.from("phux"), "next", sha("a"), [])).toThrow("no one place");
   const twice = Buffer.concat([program(), program()]);
-  expect(() => name(twice, "blood", sha("a"), [])).toThrow("no one place");
-  expect(() => name(program().subarray(0, 900), "blood", sha("a"), [])).toThrow("cut short");
+  expect(() => name(twice, "next", sha("a"), [])).toThrow("no one place");
+  expect(() => name(program().subarray(0, 900), "next", sha("a"), [])).toThrow("cut short");
 });
 
 test("a program in Blood says that it was handed out", () => {

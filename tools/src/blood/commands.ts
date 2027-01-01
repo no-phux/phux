@@ -216,7 +216,7 @@ export const commands: Record<string, Command> = {
   },
   "blood-packed": {
     summary:
-      "Install a packed archive of the blood channel into a temporary HOME and attach with it",
+      "Install a packed archive of the next channel into a temporary HOME and attach with it",
     usage: "ARCHIVE",
     help: "ARCHIVE is what packaging/pack-release.sh makes for this machine, named by its commit.",
     async run(args) {
@@ -244,7 +244,7 @@ export const commands: Record<string, Command> = {
     summary: "Upgrade a server from one phux to a later one, and that one nine times to itself",
     usage: "2.0|all|back OLDER NEWER",
     help:
-      "OLDER and NEWER are programs of the blood channel, as its archives have them.\n" +
+      "OLDER and NEWER are programs of the next channel, as its archives have them.\n" +
       "`all` upgrades a 2.0 server beside one of the last 1.x (.config/old-phux.json), which goes on with\n" +
       "its own program. `back`: NEWER fails to take over.",
     async run(args) {

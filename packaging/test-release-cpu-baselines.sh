@@ -22,9 +22,9 @@ printf '#!/bin/sh\necho "strip $CARGO_PROFILE_RELEASE_STRIP $*"\n' > "$tmp/bin/s
 # Says what the build is called with.
 printf '#!/bin/sh\nshift; echo "bun $*"\n' > "$tmp/bin/bun"
 chmod +x "$tmp/bin/cargo" "$tmp/bin/strip" "$tmp/bin/bun"
-# As the blood channel builds, with a terminal client that needs nothing.
+# As the next channel builds, with a terminal client that needs nothing.
 GIT_DIR="$(git rev-parse --absolute-git-dir)"
-export GIT_DIR PHUX_BUILD_CHANNEL=blood PHUX_BUILD_SHA=HEAD
+export GIT_DIR PHUX_BUILD_CHANNEL=next PHUX_BUILD_SHA=HEAD
 mkdir -p "$tmp/engine/bin"
 touch "$tmp/engine/bin/bphux"
 printf '#!/bin/sh\n' > "$tmp/bin/readelf"
@@ -41,7 +41,7 @@ check_target() {
   grep -Fxq -- "$2" <<<"$output"
   grep -Fxq -- "$tmp/engine" <<<"$output"
   grep -Fq -- 'build --locked --release --bin phux' <<<"$output"
-  grep -Fxq 'bun build-name target/release/phux blood HEAD' <<<"$output"
+  grep -Fxq 'bun build-name target/release/phux next HEAD' <<<"$output"
   grep -Fxq -- "$1 rust=$3 engine=blood" "$tmp/work/target/release/.phux-cpu-baseline"
 }
 check_target x86_64-unknown-linux-gnu '-C target-cpu=x86-64 -C link-arg=-fuse-ld=mold' x86-64
@@ -74,9 +74,8 @@ fi
 # The rest is as on Linux, wherever this runs.
 printf '#!/bin/sh\necho Linux\n' > "$tmp/bin/uname"
 
-# A numbered release goes by its version alone, and next by its commit as blood does.
-if grep -Fq build-name <<<"$(PHUX_BUILD_CHANNEL=stable PHUX_BUILD_SHA='' build x86_64-unknown-linux-gnu)" ||
-  ! grep -Fxq 'bun build-name target/release/phux next HEAD' <<<"$(PHUX_BUILD_CHANNEL=next build x86_64-unknown-linux-gnu)"; then
+# A numbered release goes by its version alone.
+if grep -Fq build-name <<<"$(PHUX_BUILD_CHANNEL=stable PHUX_BUILD_SHA='' build x86_64-unknown-linux-gnu)"; then
   phux_error 'a build has the wrong name for its channel'
   exit 1
 fi

@@ -25,9 +25,9 @@ const folderOf = (product: Product, target: string): string =>
 
 /** The files of one target's artifact. Only the Mac has a server app. */
 function filesOf(product: Product, target: string, sha: string): string[] {
-  const phux = assetName("blood", sha, target);
+  const phux = assetName("next", sha, target);
   const names = product === "cli" ? [phux] : [phux.replace("phux-", "phux-desktop-")];
-  if (product === "cli" && isMac(target)) names.push(serverAssetName("blood", sha));
+  if (product === "cli" && isMac(target)) names.push(serverAssetName("next", sha));
   return names.flatMap((name) => [name, `${name}.sha256`]).toSorted();
 }
 

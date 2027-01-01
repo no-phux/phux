@@ -1,10 +1,10 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import {
   chmodSync,
+  cpSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
-  renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -90,10 +90,10 @@ test("another archive, another program and an unknown machine are refused", () =
   expect(() => oldPhux(pin, cache, "x86_64-apple-darwin")).toThrow("was not released for");
 });
 
-test("a build of the blood channel comes from the channel", () => {
-  const version = `blood.${"a".repeat(40)}`;
+test.each(["next", "blood"])("a build of %s comes from that channel", (channel) => {
+  const version = `${channel}.${"a".repeat(40)}`;
   const name = `phux-${version}-${HOST}`;
-  renameSync(join(scratch, NAME), join(scratch, name));
+  cpSync(join(scratch, NAME), join(scratch, name), { recursive: true });
   const archive = join(scratch, `${NAME}.tar.gz`);
   Bun.spawnSync(["tar", "-czf", archive, "-C", scratch, name]);
   const sums = pin.archives[HOST];
@@ -101,10 +101,17 @@ test("a build of the blood channel comes from the channel", () => {
   const archives = { [HOST]: { ...sums, archive: sha256(archive) } };
   writeFileSync(
     join(scratch, "bin/gh"),
-    `#!/bin/sh\n[ "$1 $2 $3" = "release download blood" ] || exit 1\nwhile [ "$1" != -D ]; do shift; done\ncp "${archive}" "$2/${name}.tar.gz"\n`,
+    `#!/bin/sh\n[ "$1 $2 $3" = "release download ${channel}" ] || exit 1\nwhile [ "$1" != -D ]; do shift; done\ncp "${archive}" "$2/${name}.tar.gz"\n`,
   );
-  const program = oldPhux({ version, archives }, join(scratch, "blood"), HOST);
+  const program = oldPhux({ version, archives }, join(scratch, channel), HOST);
   expect(Bun.spawnSync([program]).stdout.toString()).toBe("old\n");
+});
+
+test("the build that a letter is timed against is kept by its commit, whatever its channel", () => {
+  const commit = "b".repeat(40);
+  for (const channel of ["next", "blood"]) {
+    expect(typingCommit({ ...pin, version: `${channel}.${commit}` })).toBe(commit);
+  }
 });
 
 test("the pins in the tree are whole", () => {

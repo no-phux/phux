@@ -179,7 +179,7 @@ exit 1
 /** What the name of an archive says: phux-vX.Y.Z-TARGET.tar.gz, or phux-CHANNEL.COMMIT-TARGET.tar.gz. */
 export function build(name: string): { channel: string; id: string; target: string } {
   const [, version, moving, sha, target = ""] =
-    /^phux-(?:v(\d+\.\d+\.\d+)|(next|blood)\.([0-9a-f]{40}))-(.*)\.tar\.gz$/.exec(name) ?? [];
+    /^phux-(?:v(\d+\.\d+\.\d+)|(next)\.([0-9a-f]{40}))-(.*)\.tar\.gz$/.exec(name) ?? [];
   const id = version ?? sha;
   if (id === undefined) throw new Failure(`${name} is not named like an archive of phux`);
   return { channel: moving ?? "stable", id, target };
@@ -233,16 +233,15 @@ export class Home {
     const product = table(table(manifest["products"])["phux"]);
     if (channel === "stable") product["version"] = id;
     else product["sha"] = id;
-    const digest = new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
-    table(table(product["artifacts"])[target])["sha256"] = digest;
+    table(table(product["artifacts"])[target])["sha256"] = new Bun.CryptoHasher("sha256")
+      .update(bytes)
+      .digest("hex");
     writeFileSync(join(served, `${channel}.json`), `${JSON.stringify(manifest, null, 2)}\n`);
     writeFileSync(join(tools, "curl"), CURL);
     chmodSync(join(tools, "curl"), 0o755);
     const [cpu = "", , system] = target.split("-");
     const host = system === "darwin" ? ["darwin", "arm64"] : ["linux", cpu];
     const installer = ["sh", repoPath("scripts/install.sh"), "--channel", channel];
-    // The installer takes next for blood, unless a build is named.
-    if (channel === "blood") installer.push("--revision", id, "--sha256", digest);
     installer.push("--os", host[0] ?? "", "--arch", host[1] ?? "");
     installer.push("--install-dir", join(this.folder, "bin"));
     await run(installer, {
