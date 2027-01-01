@@ -94,7 +94,7 @@ for bad in v1.2.3/evil 1.2.3.4 01.2.3 1.2.3-alpha.1 $'1.2.3\nx'; do
 done
 refused 'pin a release with --version' --dry-run --revision "$sha_a"
 refused '--sha256 needs' --dry-run --sha256 "$(printf 'd%.0s' {1..64})"
-refused 'no phux release for darwin/x86_64' --dry-run --os darwin --arch x86_64
+refused 'there is no phux for an Intel Mac' --dry-run --os darwin --arch x86_64
 
 # A manifest that cannot be trusted is refused, not interpreted.
 refuse_manifest() {
