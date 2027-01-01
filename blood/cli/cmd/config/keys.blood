@@ -12,6 +12,9 @@ pub struct Keys {
     /// Only show bindings for this action, such as `split-pane`. An older name finds the action it stands for
     /// (`new-window` finds `new-tab`).
     pub action: Option<str>,
+    /// Print `KEYS → what it does`, one line for each thing, in the words of the which-key popup. A menu can show that.
+    @phux.Verb(flag: "--titles", conflicts: "--json")
+    pub titles: bool,
     @phux.Verb(with: true)
     pub json: phux.Json<KeyRows>,
 }
@@ -35,6 +38,11 @@ priv fn keys(c: Keys, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Re
     let l = try { loaded()? } catch { e => fail phux.failed(e.text()) }
     let k = l.config.keybindings.clone()
     plugin.add_keys(mut k, l.unbound, plugin.running(l.config, config.config_path(), phux.VERSION))
+    if c.titles {
+        if c.action is .Some(_) { fail phux.refused("usage_error", "--titles lists every key; it cannot combine with an ACTION", "run `phux config keys ACTION` for the keys of one", 2) }
+        for line in titles(k) { out.line(line) }
+        return 0
+    }
     let prefix = k.prefix.clone()
     let skipped = k.settle()
     let (source, at) = if k.prefix == prefix { set_by(l.joined, ["keybindings", "prefix"], .None) } else { ("defaults", "defaults") }
@@ -59,6 +67,24 @@ priv fn keys(c: Keys, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Re
     } else { out.line("no key bindings") }
     for s in skipped { out.say(.Warn, "skipped ${s.text()}") }
     0
+}
+
+/// Those that need no prefix first, as the ones that a hand reaches for most. People have the form of these lines in the
+/// config of their desktop, behind `phux omarchy keys`.
+priv fn titles(k: config.KeybindingsConfig) -> Vec<str> {
+    let out: Vec<str> = [titled("PREFIX", k.prefix)]
+    for (keys, label) in bphux.input.titled(table_named(k.global)) { out.push(titled(std.text.join(keys, " / "), label)) }
+    for (keys, label) in bphux.input.titled(table_named(k.prefix_table)) { out.push(titled(std.text.join(["${k.prefix} ${key}" for key in keys], " / "), label)) }
+    out
+}
+
+priv fn titled(keys: str, label: str) -> str {
+    let wide = [1u32 for _ in keys.chars()].len()
+    "$keys${" ".repeat(32 - std.num.min(wide, 32))} → $label"
+}
+
+priv fn table_named(t: config.Named<config.Action>) -> Vec<(str, bphux.input.Named)> {
+    [(key.clone(), bphux.input.Named { name: a.name.clone(), args: (a.args ?? []).clone() }) for (key, a) in t.all]
 }
 
 /// Those that work at any time, then those after the prefix, then those of each key mode.

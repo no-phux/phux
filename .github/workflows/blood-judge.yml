@@ -91,3 +91,6 @@ jobs:
           else export PHUX_TEST_CLI="$programs/phux" PHUX_TEST_EDGE="$programs/phux-edge"; fi
           # shellcheck disable=SC2016
           nix develop .#browser -c bash -c 'CHROME="$(command -v chromium)" just "$@"' judge "$JUDGE" ${LISTED:+"$LISTED"} --shard "$SHARD"
+      # Plugins bring words to phux, `phux omarchy` among them.
+      - if: ${{ !cancelled() && matrix.judge == 'server-judge' && matrix.shard == '1/3' }}
+        run: bun tools/main.ts blood-words "$RUNNER_TEMP/programs/phux"

@@ -36,6 +36,7 @@ import { packedCheck } from "./packed.ts";
 import { allCheck, upgradesCheck } from "./upgrades.ts";
 import { check } from "./run.ts";
 import { judges } from "./judge-commands.ts";
+import { wordsCheck } from "./words.ts";
 import { store } from "./store.ts";
 import { wire } from "./wire.ts";
 
@@ -243,6 +244,18 @@ export const commands: Record<string, Command> = {
       if (verb !== "take" && verb !== "put") throw new UsageError(`unknown verb ${verb ?? ""}`);
       if (!isCarried(what)) throw new UsageError("client, page or edge");
       return (verb === "take" ? take : put)(what, required(phux, "PHUX"), required(file, "FILE"));
+    },
+  },
+  "blood-words": {
+    summary: "Type the words that plugins bring to phux, `phux omarchy` among them",
+    usage: "PHUX",
+    async run(args) {
+      const [phux, ...rest] = args;
+      if (rest.length > 0) throw new UsageError(`unexpected ${rest.join(" ")}`);
+      await wordsCheck(required(phux, "PHUX"), (line) => {
+        console.log(line);
+      });
+      return 0;
     },
   },
   "blood-packed": {

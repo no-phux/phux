@@ -80,7 +80,7 @@ priv fn run_action(c: Run, mut out: phux.Out) -> u8 needs { phux.Io } fails { ph
     if late { TOO_LATE } else { code ?? 1 }
 }
 
-priv fn no_action(no: plugin.NoAction) -> phux.Refusal {
+pub fn no_action(no: plugin.NoAction) -> phux.Refusal {
     phux.refused(if no.is_elsewhere { "format_unsupported" } else { "registry" }, no.why, "invoke stdio-v1 through a supported invoking client; validate the configured plugin and action", 1)
 }
 
