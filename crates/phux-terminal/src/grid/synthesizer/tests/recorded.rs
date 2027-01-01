@@ -22,6 +22,8 @@ fn cases() -> Vec<(String, u32)> {
         ("12345678901\u{6f22}\u{5b57}\u{6f22}\u{5b57}\u{6f22}\u{5b57}\u{6f22}\u{5b57}\u{6f22}1\r\n2\r\n3\r\n4\r\n5", 9),
         ("shell\x1b[?1049h\x1b[2;3Heditor\x1b[?1000h\x1b[?1006h\x1b[?25l\x1b[5 q", 9),
         ("\x1b[?2004h\x1b[?1004h\x1b[?1007l\x1b[3 q\x1b[44m\x1b[K", 9),
+        ("\x1b]4;1;#123456;200;#0a0b0c\x07\x1b]11;#010203\x07\x1b[31mred", 9),
+        ("\x1b[?1049h\x1b]10;#040506\x07\x1b]12;#070809\x07\x1b]4;3;#010203\x07\x1b]104;3\x07text", 9),
         ("\x1b]8;;https://example.invalid\x1b\\link\x1b]8;;\x1b\\ \x1b[4:3;58:5:9mcurly", 9),
     ]
     .map(|(wrote, lines)| (wrote.to_owned(), lines))
