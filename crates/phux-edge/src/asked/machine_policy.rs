@@ -6,8 +6,10 @@ use std::net::SocketAddr;
 
 use phux_config::machine_policy::{Feature, MachinePolicy};
 
+use crate::runtime::ServerEnv;
+
 /// The `--listen` and `--quic` addresses.
-pub(in crate::commands::server) type Listeners = [Option<SocketAddr>; 2];
+pub(super) type Listeners = [Option<SocketAddr>; 2];
 
 fn refused(policy: &MachinePolicy, feature: Feature, what: &str) {
     if let Some(refusal) = policy.refusal(feature) {
@@ -19,7 +21,7 @@ fn refused(policy: &MachinePolicy, feature: Feature, what: &str) {
 /// policy locks, and return what is left of the flags. With remote access
 /// locked the server runs `[policy] mode = "local"`, which also keeps the
 /// overlay listener and `phux pair`'s on-demand listener shut.
-pub(in crate::commands::server) fn apply(
+pub(super) fn apply(
     policy: &MachinePolicy,
     config: &mut phux_config::Config,
     mut listeners: Listeners,
@@ -77,10 +79,7 @@ fn restrict_services(policy: &MachinePolicy, config: &mut phux_config::Config) {
 /// Pin the browser origins the policy names, and clear the listener
 /// addresses the server would read from `PHUX_*_ADDR` when remote access is
 /// locked.
-pub(in crate::commands::server) fn apply_env(
-    policy: &MachinePolicy,
-    env: &mut phux_server::ServerEnv,
-) {
+pub(super) fn apply_env(policy: &MachinePolicy, env: &mut ServerEnv) {
     env.ws_origins_pinned = policy.websocket_origins();
     if env.ws_origins_pinned.is_some()
         && let Some(extra) = env.ws_allowed_origins.take()
@@ -104,8 +103,9 @@ pub(in crate::commands::server) fn apply_env(
 }
 
 /// Reads `[[uplink]]` anew each time, as far as the policy leaves it.
-pub(in super::super) fn uplink_source() -> phux_server::uplink::UplinkSource {
-    phux_server::uplink::UplinkSource::new(|| {
+#[must_use]
+pub fn uplink_source() -> crate::uplink::UplinkSource {
+    crate::uplink::UplinkSource::new(|| {
         let config = phux_config::loader::load().map_err(|err| err.to_string())?;
         Ok(uplinks(&MachinePolicy::read(), config.uplink))
     })
@@ -135,6 +135,7 @@ mod tests {
     use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
 
     use super::{Listeners, MachinePolicy, apply, apply_env};
+    use crate::runtime::ServerEnv;
 
     /// The policy `text` would give, read through the real trust check
     /// with this test's user standing in for root.
@@ -205,10 +206,10 @@ client-key = "/k.pem"
         // Forwarding has its own key.
         assert!(config.forward.tcp && config.forward.agent);
 
-        let mut env = phux_server::ServerEnv {
+        let mut env = ServerEnv {
             ws_addr: Some("127.0.0.1:1".parse().unwrap()),
             quic_addr: Some("127.0.0.1:2".parse().unwrap()),
-            ..phux_server::ServerEnv::default()
+            ..ServerEnv::default()
         };
         apply_env(&policy, &mut env);
         assert_eq!((env.ws_addr, env.quic_addr), (None, None));
@@ -255,17 +256,17 @@ client-key = "/k.pem"
 
     #[test]
     fn pinned_origins_replace_the_environment_list() {
-        let mut env = phux_server::ServerEnv {
+        let mut env = ServerEnv {
             ws_allowed_origins: Some("*".to_owned()),
-            ..phux_server::ServerEnv::default()
+            ..ServerEnv::default()
         };
         apply_env(&policy("websocket-origins = []\n"), &mut env);
         assert_eq!(env.ws_origins_pinned, Some(Vec::new()));
         assert_eq!(env.ws_allowed_origins, None, "the policy can't be widened");
 
-        let mut env = phux_server::ServerEnv {
+        let mut env = ServerEnv {
             ws_allowed_origins: Some("https://a.example".to_owned()),
-            ..phux_server::ServerEnv::default()
+            ..ServerEnv::default()
         };
         apply_env(&policy(""), &mut env);
         assert_eq!(env.ws_origins_pinned, None);
