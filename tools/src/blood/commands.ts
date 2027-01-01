@@ -1,9 +1,8 @@
 import { resolve } from "node:path";
-import { check as checkEdge, plan as planEdge, take as takeEdge } from "./edge-build.ts";
 import { judges } from "./judge-commands.ts";
 import { parseArgs } from "node:util";
 import { required, UsageError, type Command } from "../lib/command.ts";
-import { pageCheck, webBuild } from "./web-app.ts";
+import { pageCheck, webBuild, webPage } from "./web-app.ts";
 import { webTry } from "./web-try.ts";
 import { desk, patchCheck, patchSpare } from "./desk.ts";
 import { deskPage } from "./desk-page.ts";
@@ -13,22 +12,11 @@ import { voice } from "./voice.ts";
 import { main as chooseLanes } from "./lanes.ts";
 import { busy, sum, write } from "./proof.ts";
 import { built } from "./built.ts";
-import { isCarried, put, take } from "./carried.ts";
+import { edges } from "./edge-commands.ts";
 import { keep as keepPhux, take as takePhux, takeCompiler, takeTests } from "./same-rust.ts";
 import { check as checkArchive } from "./test-archive.ts";
-import { liveCheck } from "./live.ts";
-import { pointerCheck } from "./live-pointer.ts";
-import { besideCheck } from "./live-beside.ts";
-import { olderCheck } from "./live-older.ts";
-import { idleCheck } from "./live-idle.ts";
-import { luaCheck, luaServerCheck } from "./live-lua.ts";
-import { showsCheck } from "./live-shows.ts";
-import { talkCheck } from "./live-talk.ts";
+import { CLIENT_CHECKS, LIVE_CHECKS } from "./live-checks.ts";
 import { filesToJudge, hookFile, lint, lintGiven, lintWritten, warmFor } from "./lint.ts";
-import { serverCheck } from "./live-server.ts";
-import { serverChatCheck } from "./live-server-chat.ts";
-import { serverFarCheck } from "./live-server-far.ts";
-import { serverTilesCheck } from "./live-server-tiles.ts";
 import { echoCheck, echoGate, parseSide } from "./echo.ts";
 import { oldPhux, readPin, TYPING_PIN } from "../dev/old-phux.ts";
 import { exitCheck } from "./outer-exits.ts";
@@ -63,10 +51,11 @@ export const commands: Record<string, Command> = {
   },
   "web-app": {
     summary: "Build the client for a browser (blood/web)",
-    usage: "build DIRECTORY | check | test . | try PHUX",
-    help: "`build` writes the page, its script and the module to DIRECTORY, and fails when the module is too large. `check` checks the module, then the page. `try` uses `phux web` of the program PHUX in Chromium, on a server of its own. Everything else goes to the compiler.",
+    usage: "build DIRECTORY | page DIRECTORY | check | test . | try PHUX",
+    help: "`build` writes the page, its script and the module to DIRECTORY, and fails when the module is too large. `page` does the same for a phux.wasm that is there already. `check` checks the module, then the page. `try` uses `phux web` of the program PHUX in Chromium, on a server of its own. Everything else goes to the compiler.",
     run(args) {
       if (args[0] === "build") return webBuild(required(args[1], "DIRECTORY"));
+      if (args[0] === "page") return webPage(resolve(required(args[1], "DIRECTORY")));
       if (args[0] === "try") return webTry(required(args[1], "PHUX"));
       const code = desk(args, "web");
       return code === 0 && args[0] === "check" ? pageCheck() : code;
@@ -116,17 +105,7 @@ export const commands: Record<string, Command> = {
     async run(args) {
       const [client, phux, ...rest] = args;
       if (rest.length > 0) throw new UsageError(`unexpected ${rest.join(" ")}`);
-      const checks = [
-        showsCheck,
-        besideCheck,
-        talkCheck,
-        luaCheck,
-        olderCheck,
-        idleCheck,
-        pointerCheck,
-        liveCheck,
-      ];
-      for (const one of checks) {
+      for (const one of Object.values(LIVE_CHECKS)) {
         await one(required(client, "CLIENT"), required(phux, "PHUX"), (line) => {
           console.log(line);
         });
@@ -140,13 +119,7 @@ export const commands: Record<string, Command> = {
     async run(args) {
       const [client, phux, ...rest] = args;
       if (rest.length > 0) throw new UsageError(`unexpected ${rest.join(" ")}`);
-      for (const one of [
-        serverCheck,
-        serverFarCheck,
-        serverTilesCheck,
-        serverChatCheck,
-        luaServerCheck,
-      ]) {
+      for (const one of Object.values(CLIENT_CHECKS)) {
         await one(required(client, "CLIENT"), required(phux, "PHUX"), (line) => {
           console.log(line);
         });
@@ -226,23 +199,6 @@ export const commands: Record<string, Command> = {
       throw new UsageError("take, keep or tests");
     },
   },
-  "blood-edge": {
-    summary:
-      "Find the phux-edge that a build of phux carries, or say which are to be compiled (CI).",
-    usage: "plan all|linux|macos CHANNEL | take TARGET FILE CHANNEL | check PROGRAM",
-    help: "An edge is the same as long as nothing changed of what goes into it: its crates, the lock file, the compiler and what builds it. It comes from this run, or from a green package run whose commit is on origin/main; for CHANNEL stable only from this run. plan says in output `missing` which systems have none, each with the name that its artifact has to get. take fails when there is none. check reads what cargo wrote beside a compiled one, and fails if it was made of a file that does not count.",
-    run([action, what, file, channel]) {
-      if (action === "plan") return planEdge(required(what, "HOSTS"), required(file, "CHANNEL"));
-      if (action === "take")
-        return takeEdge(
-          required(what, "TARGET"),
-          required(file, "FILE"),
-          required(channel, "CHANNEL"),
-        );
-      if (action === "check") return checkEdge(required(what, "PROGRAM"));
-      throw new UsageError("plan, take or check");
-    },
-  },
   "blood-test-archive": {
     summary: "Fail unless an archive of compiled tests has every program that is to run (CI).",
     usage: "FILE TARGETS E2E",
@@ -256,16 +212,6 @@ export const commands: Record<string, Command> = {
     help: "NAME is the artifact, and FILE gets the tar in it. It comes from this run, from a green package run whose commit is on origin/main or origin/BLOOD, or from a push to one of them in which the jobs that try the compiler were green. With --trial it may be of any run of this repository: never where something is published, or kept for that. Output `run` is empty when there is none.",
     run([name, file, trial]) {
       return takeCompiler(required(name, "NAME"), required(file, "FILE"), trial === "--trial");
-    },
-  },
-  "blood-carried": {
-    summary:
-      "Take the terminal client, the edge or the page of phux web out of a built phux, or put one in",
-    usage: "take|put client|edge|page PHUX FILE",
-    run([verb, what = "", phux, file]) {
-      if (verb !== "take" && verb !== "put") throw new UsageError(`unknown verb ${verb ?? ""}`);
-      if (!isCarried(what)) throw new UsageError("client, edge or page");
-      return (verb === "take" ? take : put)(what, required(phux, "PHUX"), required(file, "FILE"));
     },
   },
   "blood-packed": {
@@ -385,4 +331,5 @@ export const commands: Record<string, Command> = {
     },
   },
   ...judges,
+  ...edges,
 };
