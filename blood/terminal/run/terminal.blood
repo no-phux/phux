@@ -72,6 +72,8 @@ pub linear struct Terminal {
     /// The poll said so, and it is not looked at yet.
     pub may_have_started: bool = false,
     pub may_have_ended: bool = false,
+    /// The server ends too.
+    pub server_ends: bool = false,
 }
 
 priv fn Terminal.new(n: u64, move screen: Screen, move child: Child) -> Terminal {
@@ -236,6 +238,8 @@ priv fn Terminal.close(mut t: Terminal, now: u64, mut news: Vec<News>) needs { T
     groups.push(t.child.pid)
     let heard = false
     for group in groups { if (try signal_group(group, std.os.SIGHUP)).is_ok() { heard = true } }
+    // One that is frozen hears nothing before it goes on.
+    for group in groups { signal_group(group, std.os.SIGCONT) ?? {} }
     if !heard { signal_group(t.child.pid, std.sys.SIGKILL) ?? {} }
     t.stage = .Closes { until: now + GRACE_NS, groups, killed: false }
     let told: Vec<(u64, Verdict)> = []
@@ -266,11 +270,19 @@ pub fn Terminal.step(mut t: Terminal, now: u64, mut news: Vec<News>) needs { Tty
     t.says.tell(t.n, now, false, mut news)
     t.step_leave(now, mut news)
     let due: Option<(Outcome, bool)> = .None
-    if t.stage is .Gone { how, tells: .Some(at) } { if now >= at { due = .Some((how, t.was_asked(now))) } }
+    if t.stage is .Gone { how, tells: .Some(at) } { if now >= at && !t.ends_with_server(how, now) { due = .Some((how, t.was_asked(now))) } }
     let .Some((how, asked)) = due else { return }
     t.stage = .Gone { how, tells: .None }
     t.tell(.Ended { how, asked }, mut news)
 }
+
+/// It may have been the system that ended it, and nobody here.
+priv fn Terminal.is_in_doubt(t: Terminal, how: Outcome, now: u64) -> bool {
+    let by = match how { .Exited(n) => n - 128, .Signaled(n) => n, .Unobserved => 0 }
+    (by == std.os.SIGHUP || by == std.os.SIGTERM) && !t.was_asked(now)
+}
+
+priv fn Terminal.ends_with_server(t: Terminal, how: Outcome, now: u64) -> bool { t.server_ends && t.is_in_doubt(how, now) }
 
 priv fn Terminal.was_asked(t: Terminal, now: u64) -> bool { match t.asked { .Some(at) => now < at + ASKED_NS, .None => false } }
 
@@ -334,9 +346,7 @@ priv fn Terminal.gone(mut t: Terminal, now: u64, mut news: Vec<News>) needs { Tt
     t.screen.forgets_work()
     t.says.tell(t.n, now, true, mut news)
     let how = t.child.outcome ?? Outcome.Unobserved
-    let by = match how { .Exited(n) => n - 128, .Signaled(n) => n, .Unobserved => 0 }
-    let in_doubt = (by == std.os.SIGHUP || by == std.os.SIGTERM) && !t.was_asked(now)
-    t.stage = .Gone { how, tells: .Some(if in_doubt { now + DOUBT_NS } else { now }) }
+    t.stage = .Gone { how, tells: .Some(if t.is_in_doubt(how, now) { now + DOUBT_NS } else { now }) }
 }
 
 /// Whether what its program writes is read here.
@@ -368,7 +378,7 @@ pub fn Terminal.until(t: Terminal, now: u64) -> Option<u64> {
     match t.stage {
         .Leaves { until, told } => if !told { at = sooner(at, if t.queue.is_empty() && t.starts is .None { now } else { until }) },
         .Closes { .. } => { at = sooner(at, now + LOOK_NS) },
-        .Gone { tells: .Some(tells), .. } => { at = sooner(at, tells) },
+        .Gone { how, tells: .Some(tells) } => if !t.ends_with_server(how, now) { at = sooner(at, tells) },
         _ => {},
     }
     at

@@ -1,0 +1,18 @@
+namespace phuxd
+
+test "a terminal's place has its one program, and stops after the server" {
+    let with = scope_call(4242, .Some("phux.service"))
+    let tail = with[8..].to_vec()
+    assert tail[..7].to_vec() == ["app-phux-pane-4242.scope", "fail", "4", "PIDs", "au", "1", "4242"]
+    assert with[with.len() - 5..].to_vec() == ["Before", "as", "1", "phux.service", "0"]
+    let alone = scope_call(4242, .None)
+    assert alone[10] == "3" && !alone.contains("Before") && alone[alone.len() - 1] == "0"
+}
+
+priv fn unit_in(rest: str) -> Option<str> { unit_of("0::/user.slice/user-1.slice/$rest\n") }
+
+test "the unit of the server is one of this person's systemd" {
+    assert unit_in("user@1.service/app.slice/phux.service") == Option.Some("phux.service")
+    assert unit_in("user@1.service/app.slice/app-x.slice/w.scope/sub") == Option.Some("w.scope")
+    assert unit_in("user@1.service") is .None && unit_in("session-4.scope") is .None && unit_of("") is .None
+}

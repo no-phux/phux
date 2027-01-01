@@ -228,6 +228,8 @@ pub async fn serve(
             _ = tokio::time::timeout(LAST_WITHIN, empties) => {}
         }
         edge.0.links.part();
+        // The word goes out only while this rests, and nothing runs here after it.
+        tokio::time::sleep(LOOKS_AGAIN).await;
     }
     ended
 }

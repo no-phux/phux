@@ -187,10 +187,33 @@ priv fn Host.runs_of(h: Host, name: wire.CreatorName) -> Vec<(wire.BlockKey, wir
     out
 }
 
+/// What ended with a server: nobody saw how, and nobody had asked it to stop. It may be an earlier server than the last
+/// one, if nothing was to begin by itself then.
+priv fn ended_with_a_server(row: wire.Block) -> bool {
+    let .Some(run) = row.run else { return false }
+    row.home is .Here && row.facts.can_run_again && run.stop is .None && run.outcome == Option.Some(.Known(.Unobserved))
+}
+
+/// Starts that again in a server that begins. What had ended before an upgrade did not end with a server.
+pub fn Host.begins_what_ended(mut h: Host) {
+    if !h.starts_again || !(h.was is .Null) { return }
+    for key in h.m.blocks_where(ended_with_a_server) {
+        let row = h.m.blocks.get_cloned(key) ?? { continue }
+        let name = row.made_by.creator
+        let run = (row.run ?? { continue }).id
+        if h.has_come(name) { h.later(.AgainIfOver(key, run)); continue }
+        // A program that is somebody's own is there when they start it, however late.
+        h.starts.runs.push((key, run))
+        h.starts_program(name)
+    }
+}
+
 /// A program said everything that it has. What it was started for and does not have runs again.
 pub fn Host.runs_it_again(mut h: Host, name: wire.CreatorName) {
-    for one in h.runs_of(name) {
-        if !h.starts.runs.contains(one) { continue }
+    for one in h.starts.runs.clone() {
+        let row = h.m.blocks.get_cloned(one.0) ?? { continue }
+        let goes_on = if row.run is .Some(run) { state.may_run(run.state) } else { false }
+        if row.made_by.creator != name || !(goes_on || ended_with_a_server(row)) { continue }
         h.starts.runs.retain { it => it != one }
         h.later(.AgainIfOver(one.0, one.1))
     }

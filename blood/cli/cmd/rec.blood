@@ -129,17 +129,34 @@ priv fn record(c: Record, mut out: phux.Out) -> u8 needs { phux.Io } fails { phu
     if plan.format is .Cast && !out.json && (c.speed_marked is .Some(_) || c.marker_labels) {
         out.say(.Info, "rec: --speed-marked and --marker-labels apply when rendering a GIF or APNG; ${plan.cast} keeps the original timing and marker events. Re-render with `phux rec --from ${plan.cast} -o demo.gif --speed-marked 2`")
     }
-    match try exported(c, plan, cast) {
+    match try exported(Look { fps: c.fps.n, names: c.marker_labels, most: c.max_bytes, speed: c.speed_marked }, plan, cast) {
         .Ok(one) => { told(one, mut out); 0 },
-        .Err(no) => {
-            out.say(.Error, no.message)
-            if plan.cast != plan.path && is_there(plan.cast) { out.hint("the capture is intact at ${plan.cast}; re-render it with `phux rec --from ${plan.cast} -o ${plan.path}`") }
-            1
-        },
+        .Err(no) => { plan.kept(no, mut out); 1 },
     }
 }
 
 priv fn is_there(path: str) -> bool needs { std.sys.Fs } { match try std.sys.Fs.stat(path) { .Ok(_) => true, .Err(_) => false } }
+
+/// Ends what was recorded of an attach: as a picture if the person wanted one, with how `rec` draws it unasked.
+pub fn Plan.finish(p: Plan, mut out: phux.Out) needs { phux.Io } {
+    let cast = phux.cast.load(p.cast) catch { no => { out.say(.Error, "recording at ${p.cast} could not be read back: ${no.why}"); return } }
+    if cast.events.is_empty() {
+        out.say(.Warn, "--rec captured no output; nothing was exported")
+        if p.cast != p.path { std.sys.Fs.remove(p.cast) ?? {} }
+        return
+    }
+    match try exported(Look {}, p, cast) { .Ok(one) => told(one, mut out), .Err(no) => p.kept(no, mut out) }
+}
+
+/// What was recorded stays when no picture comes of it.
+priv fn Plan.kept(p: Plan, no: phux.Refusal, mut out: phux.Out) needs { phux.Io } {
+    out.say(.Error, no.message)
+    if p.cast != p.path && is_there(p.cast) { out.hint("the capture is intact at ${p.cast}; re-render it with `phux rec --from ${p.cast} -o ${p.path}`") }
+}
+
+/// How a picture is drawn.
+@derive(Copy)
+priv struct Look { fps: u8 = 10, names: bool = false, most: u64 = 8388608, speed: Option<f64> = .None }
 
 /// One that is only a sentence.
 priv fn plainly(why: str) -> phux.Refusal { phux.refused("", why, "", 1) }
@@ -149,17 +166,17 @@ priv fn written(path: str, cast: phux.cast.Cast, version: u8) needs { phux.Io } 
     try { phux.cast.put(path, std.bytes.of_str(text))? } catch { why => fail phux.cast.Bad { why: "io: ${phux.line.in_words(why)}" } }
 }
 
-priv fn exported(c: Record, plan: Plan, cast: phux.cast.Cast) -> Recorded needs { phux.Io } fails { phux.Refusal } {
-    if !(plan.format is .Cast) { return drawn(c, plan, cast)? }
+priv fn exported(l: Look, plan: Plan, cast: phux.cast.Cast) -> Recorded needs { phux.Io } fails { phux.Refusal } {
+    if !(plan.format is .Cast) { return drawn(l, plan, cast)? }
     let size = try { std.sys.Fs.stat(plan.cast)? } catch { why => fail plainly("rec failed: io: ${phux.line.in_words(why)}") }
     Recorded { bytes: size.len, cols: cast.header.cols, duration_ms: cast.lasts(), format: "cast", frames: cast.events.len(), path: plan.path.clone(), rows: cast.header.rows }
 }
 
 /// The recording is taken away when the picture is there, and not before.
-priv fn drawn(c: Record, plan: Plan, cast: phux.cast.Cast) -> Recorded needs { phux.Io } fails { phux.Refusal } {
+priv fn drawn(l: Look, plan: Plan, cast: phux.cast.Cast) -> Recorded needs { phux.Io } fails { phux.Refusal } {
     let fast = phux.cast.Cast { header: cast.header.clone(), events: cast.events.clone() }
-    if c.speed_marked is .Some(speed) { fast.hurry(speed) }
-    let one = try { phux.draw.made(fast, phux.draw.Wanted { is_gif: plan.format is .Gif, fps: c.fps.n, names: c.marker_labels, most: c.max_bytes })? } catch { no => fail plainly("rec failed: ${no.why}") }
+    if l.speed is .Some(speed) { fast.hurry(speed) }
+    let one = try { phux.draw.made(fast, phux.draw.Wanted { is_gif: plan.format is .Gif, fps: l.fps, names: l.names, most: l.most })? } catch { no => fail plainly("rec failed: ${no.why}") }
     try { phux.cast.put(plan.path, one.bytes)? } catch { why => fail plainly("rec failed: io: ${phux.line.in_words(why)}") }
     std.sys.Fs.remove(plan.cast) ?? {}
     Recorded { bytes: one.bytes.len(), cols: cast.header.cols, duration_ms: fast.lasts(), format: if plan.format is .Gif { "gif" } else { "apng" }, frames: one.frames.to_u64(), path: plan.path.clone(), rows: cast.header.rows, truncated: one.is_short }

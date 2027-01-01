@@ -12,17 +12,17 @@ priv const MOST_CHARS: u64 = 512
 @derive(Copy, Eq, Show)
 pub enum Does { Idle, Working, Blocked, Done }
 
-priv enum When {
+pub enum When {
     Contains(str),
-    Regex(regex.Matcher),
-    LineRegex(regex.Matcher),
+    Regex { m: regex.Matcher, pattern: str },
+    LineRegex { m: regex.Matcher, pattern: str },
     All(Vec<When>),
     Any(Vec<When>),
     /// One test that must not hold.
     Not(Vec<When>),
 }
 
-priv struct Rule {
+pub struct Rule {
     id: str,
     does: Option<Does>,
     priority: i64,
@@ -40,7 +40,7 @@ pub struct Manifest {
     pub binaries: Vec<str>,
     /// What of its variables no other program gets. One that ends with `*` stands for all that begin so.
     pub scrubs: Vec<str>,
-    priv rules: Vec<Rule>,
+    pub rules: Vec<Rule>,
 }
 
 /// What a screen says.
@@ -55,21 +55,21 @@ pub struct Found {
     pub is_aside: bool = false,
 }
 
-priv struct Text { lines: Vec<str>, joined: str, lowered: str }
+pub struct Text { lines: Vec<str>, joined: str, lowered: str }
 
-priv fn Part.text(r: Part, shows: Shows) -> Text {
+pub fn Part.text(r: Part, shows: Shows) -> Text {
     let lines = r.lines(shows)
     let joined = std.text.join(lines, "\n")
     Text { lowered: std.text.ascii_lower_str(joined), joined, lines }
 }
 
-priv fn hits(m: regex.Matcher, text: str) -> bool { m.is_match_bytes_at(std.bytes.of_str(text), 0) }
+pub fn hits(m: regex.Matcher, text: str) -> bool { m.is_match_bytes_at(std.bytes.of_str(text), 0) }
 
-priv fn When.holds(t: When, text: Text) -> bool {
+pub fn When.holds(t: When, text: Text) -> bool {
     match t {
         .Contains(words) => text.lowered.contains(words),
-        .Regex(m) => hits(m, text.joined),
-        .LineRegex(m) => text.lines.any { line => hits(m, line) },
+        .Regex { m, .. } => hits(m, text.joined),
+        .LineRegex { m, .. } => text.lines.any { line => hits(m, line) },
         .All(all) => all.all { one => one.holds(text) },
         .Any(all) => all.any { one => one.holds(text) },
         .Not(one) => !one[0].holds(text),
@@ -122,8 +122,8 @@ priv fn test_of(v: toml.Value, depth: u64, mut count: Count) -> When fails { Bad
         count.takes(pattern)?
         return match key {
             "contains" => .Contains(std.text.ascii_lower_str(pattern)),
-            "regex" => .Regex(matcher(pattern)?),
-            "line-regex" => .LineRegex(matcher(pattern)?),
+            "regex" => .Regex { m: matcher(pattern)?, pattern: pattern.clone() },
+            "line-regex" => .LineRegex { m: matcher(pattern)?, pattern: pattern.clone() },
             _ => fail bad("a match has no `$key` with words"),
         }
     }
@@ -185,7 +185,7 @@ pub fn Manifest.read(text: str) -> Manifest fails { Bad } {
 }
 
 /// Everything that is known.
-pub struct Book { priv all: Vec<Manifest> = [], priv called: Vec<(str, str)> = [] }
+pub struct Book { pub all: Vec<Manifest> = [], priv called: Vec<(str, str)> = [] }
 
 pub fn Book.new() -> Book { Book {} }
 
@@ -214,6 +214,8 @@ pub fn Book.at(b: Book, kind: str) -> Option<u64> { b.all.find_index { k => k.ki
 
 /// How it is called for a person.
 pub fn Book.name_of(b: Book, kind: str) -> str { if b.at(kind) is .Some(i) { b.all[i].name.clone() } else { kind.clone() } }
+
+pub fn Book.kinds(b: Book) -> Vec<str> { let all = [k.kind.clone() for k in b.all]; all.sort(); all }
 
 pub fn Book.reads(b: Book, kind: str, shows: Shows) -> Option<Found> { .Some(b.all[b.at(kind)?].reads(shows)) }
 

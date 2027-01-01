@@ -91,7 +91,11 @@ pub fn Shells.review(mut s: Shells, m: creator.Review) needs { Shelled } {
     let is_agent = launch.restore is .Some(_) || saved.conversation is .Some(_) || (!launch.argv.is_empty() && s.book.kind_in(launch.argv) is .Some(_))
     let again = terminal.tried(next)
     let whole: Option<str> = if next.argv.is_empty() { .Some("your shell, ${s.settings.shell}") } else if again is .Some(_) { .Some("and then your shell, ${s.settings.shell}") } else { .None }
+    // One like LD_PRELOAD can run something else, so the owner reads what each is set to.
+    let lines: Vec<str> = []
+    if whole is .Some(first) { lines.push(first) }
+    for (name, value) in next.env { lines.push("sets ${terminal.as_argument("${name}=${value}")}") }
     let directory = if again is .Some(_) { next.cwd.clone() } else { either(saved.directory, either(next.last_cwd, next.cwd)) }
-    let summary = wire.StartSummary { argv: next.argv.clone(), directory, env_names: [one.0.clone() for one in next.env], note: if needs_owner && is_agent { .Some(ANEW) } else { .None }, whole }
+    let summary = wire.StartSummary { argv: next.argv.clone(), directory, env_names: [one.0.clone() for one in next.env], note: if needs_owner && is_agent { .Some(ANEW) } else { .None }, whole: if lines.is_empty() { .None } else { .Some(std.text.join(lines, "\n")) } }
     s.says.push(.Reviewed(creator.Reviewed { request_id: m.request_id, generation: m.generation, options, summary, needs_owner }))
 }

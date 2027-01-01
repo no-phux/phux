@@ -21,12 +21,13 @@ pub fn command(given: Vec<str>, label: str) -> u8 needs { Io, std.sys.Random, ph
         return 2
     }
     // Before anything is opened.
-    match try read_policy(who_judges()) {
-        .Ok(warnings) => for one in warnings { say_line("warning", one) },
+    asked.policy = match try read_policy(who_judges()) {
+        .Ok(says) => { for one in says.warnings { say_line("warning", one) }; says },
         // After an upgrade its programs would be lost with it.
         .Err(no) => {
             say_line(if asked.resume is .Some(_) { "warning" } else { "error" }, "server: ${no.why}")
             if asked.resume is .None { std.sys.Stdio.eprintln("  hint: ${REMEDY}"); return 1 }
+            untrusted(no.why)
         },
     }
     if asked.resume is .Some(_) { takes_name(started_as()) }
@@ -43,20 +44,25 @@ priv const CALMS_NS: u64 = 1_000_000_000
 priv fn beside(asked: Asked) -> u8 needs { Io, std.sys.Random } {
     // Before there is another thread: one that does not know of it would let a signal end the process.
     let signals = std.sys.Signals.open([.Term, .Int, .Hup]) ?? { says_why("can not listen for signals", ""); return 1 }
-    let (files, around, code) = (Files.new(), machine.Around.here(home_of()), 0u8)
+    let (files, around, code) = (Files.new(who_judges()), machine.Around.here(home_of()), 0u8)
     scope {
         let reads = [fork { files.reads_files() } for _ in 0..READERS]
         let (tries, rules) = (fork { files.tries_servers() }, fork { files.reads_rules() })
         let lookers = [fork { files.looks(around) } for _ in 0..LOOKERS]
-        let turns = fork { files.in_turn(around) }
+        let (turns, lines) = (fork { files.in_turn(around) }, fork { files.writes_lines() })
+        let sharers = [fork { files.works_in_shares() } for _ in 0..SHARERS]
+        let dialers = [fork { files.dials() } for _ in 0..DIALERS]
         if (try run(asked, signals, files)) is .Err(no) { says_why(no.why, named_in(asked)); code = 1 }
         files.finish()
-        if !files.calms(CALMS_NS) { std.sys.Process.exit(code) }
+        if !files.calms(CALMS_NS) || files.is_dialing() { std.sys.Process.exit(code) }
         for one in move reads { one.join() }
         tries.join()
         rules.join()
         for one in move lookers { one.join() }
         turns.join()
+        lines.join()
+        for one in move sharers { one.join() }
+        for one in move dialers { one.join() }
     }
     files.release()
     std.sys.Signals.close(move signals) ?? {}
@@ -97,6 +103,7 @@ priv fn run(asked: Asked, signals: std.sys.SignalWatcher, files: Files) needs { 
     let seed = std.enc.hex_str(std.sys.Random.bytes(32) ?? { fail Refused { why: "the system has no chance to give" } })
     let begun = begins(asked, files)?
     say_line("info", "server: phux 2.0 (Ctrl-C to stop)")
+    if std.sys.Env.var_non_empty("RUST_LOG") is .Some(_) { say_line("info", "phux server started, process ${std.sys.Process.pid()}") }
     in_place(move begun, signals, asked, files, seed)?
     say_line("info", "server: shutting down cleanly")
 }
@@ -133,12 +140,14 @@ priv fn begins(asked: Asked, files: Files) -> Begun needs { Io, std.sys.Random }
 priv fn begins_cold(address: Address, asked: Asked, files: Files) -> (Vec<str>, store.Store, Host, std.os.Fd) needs { Io, std.sys.Random } fails { Refused } {
     let rules = Rules.first(config.config_path(), .None)?
     let edge = edge_words(own_edge(address.path), address.path, asked, phux_beside(installed(started_as())))?
+    is_allowed(edge)?
+    is_for_us_alone(place.state_dir())
     let (kept, host) = open(address.path, brings(store_at(address.path)?, files))?
     host.rules = rules
     // This computer is served all the same.
     edge = match try keeps_edge(address.path, edge) { .Ok(words) => words, .Err(no) => { host.no_edge = no.why.clone(); [] } }
     for path in others_beside(store_at(address.path) ?? "") { host.notes.push("another server could not use the store once, and what was done in it is in $path") }
-    let ready = try { host.registers(mut kept)?; address.listen()? }
+    let ready = try { host.registers(mut kept, asked.policy)?; address.listen()? }
     match move ready { .Ok(door) => (edge, kept, host, door), .Err(no) => { kept.close(); fail no } }
 }
 
@@ -156,6 +165,7 @@ priv fn in_place(move begun: Begun, signals: std.sys.SignalWatcher, asked: Asked
         host.may_have_keys = is_there_a_key(host.key_files)
     }
     host.label = asked.label.clone()
+    if asked.policy.no_share is .Some(why) { notes.push("nothing is shared: $why") }
     host.socket = address.path.clone()
     host.came = came_to(place.store(address.path))
     host.program = installed(started_as())
@@ -196,6 +206,19 @@ priv fn edge_words(at: str, socket: str, asked: Asked, phux: str) -> Vec<str> ne
         asked.listens({ name => place.unit.value(m, body, name) })
     } }
     asked.edge_args(at, socket, phux)
+}
+
+/// So long the edge has to say that it would start.
+priv const CHECKS_NS: u64 = 10_000_000_000
+
+/// Whoever wants to be reached from elsewhere, but not in this way, is told at once, and not by a server without an
+/// edge. One that can't be asked lets nobody in later either.
+pub fn is_allowed(edge: [str]) needs { std.sys.Process } fails { Refused } {
+    if edge.is_empty() { return }
+    let args: Vec<str> = ["--check"]
+    args.append_cloned(edge[1..].to_vec())
+    let said = std.sys.Process.run_status(std.sys.Command { args, timeout_ns: CHECKS_NS, ..std.sys.command(edge[0]) }) ?? { return }
+    if said.status == .Code(1) { fail Refused { why: std.text.trim(said.stderr).strip_prefix("phux-edge: ") ?? std.text.trim(said.stderr) } }
 }
 
 /// A server in Rust starts the next one from a copy of the program, which is of no use once that runs.

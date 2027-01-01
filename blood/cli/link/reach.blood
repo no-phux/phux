@@ -73,6 +73,11 @@ pub fn by_way(name: str, fd: i32, until: u64) -> Link needs { phux.Io } fails { 
     Link { line, socket: "", home: .On(name.clone()), through: "", far: name.clone() }
 }
 
+/// One whose way is no computer that was added. It is not asked for again.
+pub fn at_route(to: phux.there.Route, wait: u64) -> Link needs { phux.Io } fails { phux.line.Trouble } {
+    Link { line: phux.there.by_way(to.name, to.opened()?, wait)?, socket: "", home: .On(to.name.clone()), through: "" }
+}
+
 /// A new connection to the same server, or to the one in its place.
 pub fn Link.dialed(l: Link) -> phux.line.Line needs { phux.Io } fails { phux.Refusal } {
     if l.far.is_empty() { phux.met.greeted(l.socket, l.through, l.line.patience)? } else { phux.there.greeted(l.far, false, l.line.patience)? }

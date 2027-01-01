@@ -22,6 +22,8 @@ pub struct Asked {
     pub first: Option<First> = .Some(First {}),
     /// The version with the build, which only the whole program knows.
     pub label: str = VERSION,
+    /// What the administrator of this computer lets no server do.
+    pub policy: Policy = Policy {},
 }
 
 /// What the edge at `program` is started with. `phux` keeps the mail of the computers that joined this one. The computers that are linked are always reached, so it is not told.

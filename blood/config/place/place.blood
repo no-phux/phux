@@ -132,7 +132,9 @@ pub fn foreign_state() -> Option<str> needs { std.sys.Env, std.sys.Process, std.
 }
 
 /// Nothing where it is not known, as on a Mac.
-priv fn machine() -> str needs { std.sys.Env, std.sys.Fs } {
+priv fn machine() -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    // One computer is several in a test.
+    if is_dev() { if std.sys.Env.var_non_empty("PHUX_TEST_MACHINE_ID") is .Some(name) { return name } }
     let host = host()
     for path in ["/etc/machine-id", "/var/lib/dbus/machine-id"] {
         let id = (std.sys.Fs.read_text(path) ?? "").trim().clone()

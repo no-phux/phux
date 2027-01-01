@@ -27,6 +27,11 @@ pub fn Ui.fit_window(mut ui: Ui, s: std.sys.Winsize, mut core: bphux.state.Core)
 
 /// Takes in the whole frames the server sent.
 pub fn Ui.hear(mut ui: Ui, mut rx: std.bytes.Bytes, mut core: bphux.state.Core) fails { std.Malformed } {
+    match ui.opening.look(mut rx) {
+        .Frames => {},
+        .Waits => return,
+        .Not { how, why } => { ui.astray = .Some((how, why)); return },
+    }
     let before = heard(core.client)
     let at: u64 = 0
     while bphux.frame_len(rx, at)? is .Some(n) {

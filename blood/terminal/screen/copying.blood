@@ -1,0 +1,46 @@
+/// What the usual screen of a terminal shows, with the rows above it, read a few rows at a time so that nobody waits
+/// for a long history.
+namespace terminal
+
+/// One that is not done yet.
+pub struct Copying {
+    /// The rows above the screen that it still tries to have, and the most bytes that it may become.
+    priv lines: u64,
+    priv most: u64,
+    priv pen: engine.Pen,
+    priv next: u64,
+    /// As the screen was when it began.
+    priv past: u64,
+    priv size: Size,
+}
+
+pub enum Copied { Partly, Moved, Wholly(std.bytes.Bytes) }
+
+/// None while another screen is shown, as an editor has.
+pub fn Screen.begins_copy(s: Screen, lines: u64, most: u64) -> Option<Copying> {
+    if s.term.vt.is_alt_screen() { return .None }
+    let past = s.past()
+    .Some(Copying { lines, most, pen: engine.new_pen(engine.EMIT_VT), next: past - std.num.min(lines, past), past, size: s.size })
+}
+
+/// So many rows more, with colors, and rows that go on joined. Ask for nothing more once it says anything but
+/// `Partly`: it `Moved` if the rows are not where they were. What is at the top goes first where there is too much.
+pub fn Screen.copies(mut s: Screen, mut c: Copying, rows: u64) -> Copied {
+    if s.term.vt.is_alt_screen() || s.past() != c.past || s.size != c.size { return .Moved }
+    let (cols, last) = (s.size.cols.to_u64(), c.past + s.size.rows.to_u64() - 1)
+    let to = std.num.min(last, c.next + std.num.max(std.num.min(rows, last - c.next + 1), 1) - 1)
+    // One that goes on in the next row is read with that.
+    while to < last && s.term.vt.primary.row_meta(to).is_wrapped() { to += 1 }
+    let span = engine.Span { from: vt.AbsPoint.new(c.next, 0), to: vt.AbsPoint.new(to, cols - 1), rectangle: false }
+    engine.put_contents(mut c.pen, mut s.term, false, span, engine.Look { emit: engine.EMIT_VT, unwrap: true, trim: true })
+    engine.close_rows(mut s.term)
+    c.next = to + 1
+    if c.pen.out.len() > c.most {
+        if c.lines == 0 { return .Wholly(std.bytes.Bytes.new()) }
+        c.lines = std.num.min(c.lines, c.past) / 2
+        c.pen = engine.new_pen(engine.EMIT_VT)
+        c.next = c.past - c.lines
+        return .Partly
+    }
+    if to < last { .Partly } else { .Wholly(std.mem.take(mut c.pen.out)) }
+}
