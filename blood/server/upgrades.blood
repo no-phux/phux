@@ -240,6 +240,7 @@ pub fn Loop.was_tried(mut l: Loop, mut host: Host, said: Result<(), str>, now: u
     if up.step is .Looks {
         host.upgrading.withholds = true
         host.leaves_for_next()
+        host.ears.is_leaving(true)
         host.asks_how_chats_began()
         l.shuts_door()
         l.outside.tell(.Hold(true))
@@ -312,6 +313,7 @@ priv fn Loop.goes_on(mut l: Loop, mut host: Host, move up: Upgrade, no: Option<e
     l.outside.stays(now)
     l.logs.stays(now)
     l.outside.tell(.Hold(false))
+    host.ears.is_leaving(false)
     if no is .Some(why) { host.answered(call, .Err(why.clone())) }
     host.hears_withheld()
     if l.shut_until == Option.Some(NEVER) { l.shut_until = .Some(now) }
