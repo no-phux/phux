@@ -61,7 +61,7 @@ priv fn Host.would_apply(mut h: Host, i: u64, ask: client.Apply, runs: Option<Re
     let asked = edge.Asked { op: under_its_name(ask.op, h.starts.own), options: ask.options.clone() ?? [] }
     h.may_bring(i, asked.op, asked.options)?
     if runs is .Some(read) { if ask.op is .RunAgain(op) { if op.options_digest is .Some(_) { asked.options = [read.said.options.clone()] } } }
-    h.choose(mut asked, ask.operation)
+    h.choose(i, mut asked, ask.operation)
     edge.check(asked, h.m, caller, viewer)?
     let change: state.Ask = .Op(asked.op.clone())
     let given = h.given(caller, viewer.rights, change)
