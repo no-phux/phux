@@ -50,47 +50,6 @@ pub fn Shells.signal(mut s: Shells, i: u64, method: str, args: wire.Opaque, now:
     }
 }
 
-@derive(std.Json)
-priv struct ScreenAsked { scrollback: Option<u64> = .None, cells: bool = false, format: u8 = 0 }
-@derive(std.Json)
-priv struct ScreenState { schema_version: u32 = 1, pane: u32 = 0, cols: u16, rows: u16, lines: Vec<str>, scrollback: Vec<str>, title: Option<str> = .None }
-
-/// All that there is above the screen.
-priv const ALL_ROWS: u64 = 1_000_000
-
-pub fn Shells.screen(mut s: Shells, i: u64, args: wire.Opaque) -> Result<wire.Opaque, str> {
-    let asked = std.json.decode_bytes<ScreenAsked>(args.bytes) ?? { return .Err("its arguments can't be read") }
-    // blood/terminal gives text, and neither cells nor the cursor yet. That is said, and not left out.
-    if asked.cells || asked.format != 0 { return .Err("this server gives a screen only as text yet") }
-    let (n, size) = (s.all[i].n, s.all[i].size)
-    let above: u64 = match asked.scrollback { .None => 0, .Some(0) => ALL_ROWS, .Some(lines) => lines }
-    let text = s.ts.text(n, above) ?? { return .Err("its text can't be read") }
-    let about = s.ts.about(n) ?? { return .Err("its text can't be read") }
-    let lines: Vec<str> = [line.clone() for line in text.split("\n")]
-    let over = lines.len().saturating_sub(size.rows.to_u64())
-    let title: Option<str> = if about.title.is_empty() { .None } else { .Some(about.title.clone()) }
-    let said = ScreenState { cols: size.cols, rows: size.rows, lines: lines[over..].to_vec(), scrollback: lines[..over].to_vec(), title }
-    .Ok(wire.Opaque { format: "terminal.screen/1", bytes: std.bytes.of_str(std.json.encode(said)) })
-}
-
-@derive(std.Json)
-priv struct TextAsked { up: u64 = 0, then: u64 = 0 }
-@derive(std.Json)
-priv struct TextBlock { text: str, starts: Vec<u64>, up: u64, last: u64 }
-
-/// So many rows in one answer.
-priv const ROWS: u64 = 1000
-
-pub fn Shells.text(mut s: Shells, i: u64, args: wire.Opaque) -> Result<wire.Opaque, str> {
-    let asked = std.json.decode_bytes<TextAsked>(args.bytes) ?? { return .Err("its arguments can't be read") }
-    let text = s.ts.text(s.all[i].n, asked.up + ROWS) ?? { return .Err("its text can't be read") }
-    let lines: Vec<str> = [line.clone() for line in text.split("\n")]
-    let (starts, out): (Vec<u64>, str) = ([], "")
-    let end = lines.len().saturating_sub(asked.up)
-    for line in lines[end.saturating_sub(ROWS)..end] { starts.push(out.len()); out = "$out$line\n" }
-    .Ok(wire.Opaque { format: "application/json", bytes: std.bytes.of_str(std.json.encode(TextBlock { text: out, starts, up: asked.up, last: asked.then })) })
-}
-
 // ---- Running one again ----
 
 priv fn is_shell(argv: Vec<str>, usual: str) -> bool {

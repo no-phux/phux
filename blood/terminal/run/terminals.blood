@@ -180,6 +180,20 @@ pub fn Terminals.text(mut ts: Terminals, n: u64, lines: u64) -> Option<str> {
     .Some(ts.left[at].screen.text(lines))
 }
 
+/// The same row by row, with how the cells look if that is asked for.
+pub fn Terminals.state(mut ts: Terminals, n: u64, lines: u64, cells: bool) -> Option<State> {
+    if ts.find(n) is .Some(i) { ts.all[i].t.fill(); return .Some(ts.all[i].t.screen.state(lines, cells)) }
+    let at = (ts.left.find_index { one => one.n == n })?
+    .Some(ts.left[at].screen.state(lines, cells))
+}
+
+/// It drawn as HTML or as sequences, or how large it would be if that is too much.
+pub fn Terminals.rendered(mut ts: Terminals, n: u64, as_html: bool, unwrap: bool, lines: u64, most: u64) -> Option<Result<std.bytes.Bytes, u64>> {
+    if ts.find(n) is .Some(i) { ts.all[i].t.fill(); return .Some(ts.all[i].t.screen.rendered(as_html, unwrap, lines, most)) }
+    let at = (ts.left.find_index { one => one.n == n })?
+    .Some(ts.left[at].screen.rendered(as_html, unwrap, lines, most))
+}
+
 /// What a list of terminals shows of one.
 pub struct About {
     pub title: str,
