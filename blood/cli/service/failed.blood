@@ -1,0 +1,39 @@
+/// Why the unit of a server does not run, for who finds no server. launchd keeps no reason.
+namespace phux.service
+
+/// A unit that failed, or that waits to be started once more after it did. `why` is what the journal says of that start.
+pub struct Failed { pub unit: str, pub why: str = "" }
+
+/// The unit for the server at `socket`, if that is what fails.
+pub fn failed_unit(socket: str) -> Option<Failed> needs { std.sys.Env, std.sys.Process, std.sys.Fs } {
+    if !(place.unit.manager() is .Some(.Systemd)) || !(supervision(socket) is .Stopped) { return .None }
+    let unit = place.unit.systemd_unit()
+    let shown = told(["systemctl", "--user", "show", "--property=ActiveState,Result,InvocationID", unit.clone()])
+    let start = failed_start(shown)?
+    // An error names the cause. That it failed at all is only a warning.
+    for level in ["err", "warning"] {
+        let said = told(["journalctl", "--user", "--quiet", "--no-pager", "-n", "1", "-o", "cat", "USER_UNIT=$unit", "USER_INVOCATION_ID=$start", "-p", level.clone()])
+        let line = said.trim().split("\n")[0].trim()
+        if line.starts_with("$unit: ") { line = line[unit.len() + 2..].trim() }
+        if line != "" { return .Some(Failed { unit, why: "$line" }) }
+    }
+    .Some(Failed { unit })
+}
+
+/// The start that failed, if one did.
+priv fn failed_start(shown: str) -> Option<str> {
+    let state = property(shown, "ActiveState")
+    let fails = state == "failed" || state == "activating" && property(shown, "Result") != "success"
+    let start = property(shown, "InvocationID")
+    if fails && start != "" { .Some(start) } else { .None }
+}
+
+priv fn property(shown: str, name: str) -> str {
+    for line in shown.split("\n") { if line.starts_with("$name=") { return "${line[name.len() + 1..]}" } }
+    ""
+}
+
+/// What a tool says, or nothing when it fails.
+priv fn told(words: Vec<str>) -> str needs { std.sys.Process } {
+    match try phux.files.said(words) { .Ok(d) if d.status is .Code { code: 0 } => std.text.from_utf8_lossy(d.stdout), _ => "" }
+}

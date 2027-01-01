@@ -58,3 +58,38 @@ test "a session takes its blocks along" {
     let all = e.told(.SessionGone)
     assert all.len() == 1 && all[0].fact("terminal-id") == .Some("7")
 }
+
+/// The ears of the next server.
+priv fn Ears.next(had: Ears) -> Ears {
+    let next = with_one()
+    next.is_wanted = true
+    next.goes_on(std.json.Value.parse("{\"hooks\":${had.for_next()}}") ?? .Null, 5)
+    next
+}
+
+test "an upgrade is no news, and hides none" {
+    let before = with_one()
+    before.is_wanted = true
+    assert before.turned(PANE, .NeedsYou)? == .Some(("7", "", "blocked"))
+    let same = before.next()
+    for bit in [wire.Activity.Idle, .NeedsYou] { assert same.turned(PANE, bit)? == .None }
+    same.settles(SETTLES_NS + 4)
+    assert same.is_held()
+    same.settles(SETTLES_NS + 5)
+    assert !same.is_held() && same.heard.is_empty()
+    assert same.turned(PANE, .Idle)? == .Some(("7", "blocked", "idle"))
+    // It changed once nobody was told any more.
+    before.is_leaving(true)
+    assert before.turned(PANE, .Working)? == .None
+    let other = before.next()
+    other.settles(SETTLES_NS + 5)
+    assert other.heard.len() == 1 && other.heard[0].fact("from") == .Some("blocked") && other.heard[0].fact("to") == .Some("working")
+    // There is no next one after all.
+    before.is_leaving(false)
+    assert before.heard.len() == 1
+    // The server of before says nothing of it.
+    let fresh = with_one()
+    fresh.is_wanted = true
+    fresh.goes_on(std.json.Value.parse("{\"awake\":null}") ?? .Null, 5)
+    assert fresh.turned(PANE, .Working)? == .Some(("7", "", "working"))
+}

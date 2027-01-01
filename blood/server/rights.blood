@@ -16,3 +16,12 @@ pub fn Host.may_answer(h: Host, i: u64, key: wire.BlockKey, need: wire.Need) fai
 }
 
 pub fn needs_yes(what: str) -> edge.No { edge.No.new(.PermissionDenied, "needs_approval", "the owner has to approve that you $what") }
+
+/// The refusal with the permission that it takes, where it is one of its own.
+pub fn Host.says_what_lacks(h: Host, i: u64, need: wire.Need, on: state.On, no: edge.No) -> edge.No {
+    let .Some((scope, is_between)) = h.clients[i].viewer.rights.lacking(need, on) else { return no.clone() }
+    let is_enrolled = if h.clients[i].guest is .Some(g) { g.id.starts_with("sha256:") } else { false }
+    // What it is called there, only the computer in between knows.
+    let how = if is_between { ":HOST on the computer in between, with its name for this one" } else if is_enrolled { ". On that computer: phux workload grant ID $scope, then connect again" } else { "" }
+    edge.No { message: "${no.message}: that takes $scope$how", ..no.clone() }
+}

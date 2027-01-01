@@ -113,3 +113,22 @@ test "what a link shows has to be there, and older than it" {
         assert r.may(.Observe, .Session(h.m.intake)) == .Yes && r.may(.Observe, .Host) == .No && r.may(.Input, .Session(h.m.intake)) == .No
     }
 }
+
+priv fn Host.says_why_not(h: Host, i: u64, verb: wire.Verb) -> str { (h.lacks_on(i, wire.Need { verbs: [.Known(verb)], class: .Some(.Known(.Display)) }, .Host, "look at screen here") ?? needs_yes("")).message }
+
+test "a refusal names the permission that is missing for a screen" {
+    provide { std.sys.Host } {
+        let h = bare_host()?
+        let look = "you may not look at screen here"
+        let paired = greets(mut h, who("may", "[\"*@global\"]"))
+        let nameless = greets(mut h, std.text.replace(who("may", "[\"*@global\"]"), "sha256:ab", "ab"))
+        // The computer in between has to give it.
+        let passed = greets(mut h, "", .Some(["*@global"]))
+        // It only looks because it said so, and no grant changes that.
+        let looks = greets(mut h, "", .None, .Some(true))
+        std.test.assert_eq("paired", h.says_why_not(paired, .Observe), "$look: that takes observe@display. On that computer: phux workload grant ID observe@display, then connect again")
+        std.test.assert_eq("who has no record", h.says_why_not(nameless, .Observe), "$look: that takes observe@display")
+        std.test.assert_eq("through another", h.says_why_not(passed, .Observe), "$look: that takes observe@display:HOST on the computer in between, with its name for this one")
+        std.test.assert_eq("who only looks", h.says_why_not(looks, .Input), look)
+    }
+}

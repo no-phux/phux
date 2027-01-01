@@ -1,0 +1,55 @@
+/// What hooks hear of agents when a server is replaced: nothing but what changed. The next server hears bit by bit again
+/// what every agent does, and what the one before would tell at its very end could be lost with it.
+namespace phuxd
+
+/// So long after an upgrade agents are as they were. What they do is said again in parts, such as a question only after
+/// what its agent did before.
+priv const SETTLES_NS: u64 = 2_000_000_000
+
+/// What hooks heard of each block, for the next server. Null when none hears.
+pub fn Ears.for_next(e: Ears) -> str {
+    if !e.is_wanted { return "null" }
+    let all: Vec<str> = []
+    e.blocks.for_each { key, one => all.push("{\"block\":${text_of(key)},\"says\":\"${snake("${one.says}")}\",\"activity\":\"${snake("${one.does}")}\"}") }
+    "[${std.text.join(all, ",")}]"
+}
+
+/// Goes on from what the server before told. One that says nothing of it told all, or had no hooks.
+pub fn Ears.goes_on(mut e: Ears, memory: std.json.Value, now: u64) {
+    if !e.is_wanted || !(memory.get_view("hooks") is .Some(.List { .. })) { return }
+    for did in entries(memory, "hooks") {
+        let key = wire.part_from<wire.BlockKey>((did.get_view("block").cloned() ?? { continue }).encode()) ?? { continue }
+        let known = e.blocks.get_cloned(key) ?? { continue }
+        e.blocks.insert(key, KnownBlock { says: activity_of(did, "says"), does: activity_of(did, "activity"), ..known })
+    }
+    e.settles_at = .Some(now + SETTLES_NS)
+}
+
+/// A word that only a newer phux knows is as good as none.
+priv fn activity_of(did: std.json.Value, name: str) -> wire.Activity {
+    let said = word(did, name) ?? { return .Unknown }
+    [wire.Activity.Idle, .Working, .NeedsYou, .Done].find({ a => snake("$a") == said }) ?? .Unknown
+}
+
+pub fn Ears.is_held(e: Ears) -> bool { e.leaves || e.settles_at is .Some(_) }
+
+/// This server is being replaced, or goes on after all.
+pub fn Ears.is_leaving(mut e: Ears, leaves: bool) {
+    let had = std.mem.replace(mut e.leaves, leaves)
+    if had && !e.is_held() { e.tells_missed() }
+}
+
+/// Once all had time to say what they do.
+pub fn Ears.settles(mut e: Ears, now: u64) {
+    let at = e.settles_at ?? { return }
+    if now < at { return }
+    e.settles_at = .None
+    if !e.is_held() { e.tells_missed() }
+}
+
+/// What is not as hooks heard it last.
+priv fn Ears.tells_missed(mut e: Ears) {
+    let all: Vec<wire.BlockKey> = []
+    e.blocks.for_each { key, _ => all.push(key) }
+    for key in all { e.news(key) }
+}

@@ -109,7 +109,7 @@ pub fn Sessions.ends_talk(mut s: Sessions, i: u64) {
 /// Hangs up, and says why to those who look.
 pub fn Sessions.is_away(mut s: Sessions, i: u64, phase: agents.TalkPhase, why: str) {
     s.hangs_up(i)
-    if !s.all[i].talking.is_watched { return s.starts_over(i, agents.TalkCut {}) }
+    if !s.is_wanted(i) { return s.starts_over(i, agents.TalkCut {}) }
     if phase == .Away { s.all[i].talking.seeks_at = .Some(s.clock + SEEKS_NS) }
     let state = agents.TalkState { phase, why: .Some(why.clone()), busy: false, ..s.all[i].talking.picture.state.clone() }
     if s.all[i].talking.picture.state != state { s.changes_talk(i, [agents.TalkChange.State(state)]) }

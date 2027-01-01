@@ -33,6 +33,9 @@ pub struct Ears {
     pub heard: Vec<Heard> = [],
     /// Whether any hook wants to hear.
     pub is_wanted: bool = false,
+    /// It does not tell now what agents do: this server is being replaced, or came in the place of another just now.
+    pub leaves: bool = false,
+    pub settles_at: Option<u64> = .None,
 }
 
 priv fn known_block(b: wire.Block) -> KnownBlock {
@@ -130,6 +133,12 @@ priv fn Ears.status(mut e: Ears, block: wire.BlockKey, status: wire.Status) {
     let said = e.blocks.get_cloned(block) ?? { return }
     let detail: std.json.Value = if status.detail is .Some(raw) { std.json.Value.parse(raw.text()) ?? .Null } else { .Null }
     e.blocks.insert(block, KnownBlock { says, kind: plugin.word(detail, "agent_kind") ?? "", agent: plugin.word(detail, "agent") ?? "", ..said })
+    if !e.is_held() { e.news(block) }
+}
+
+/// Tells what is new of a block and its parts.
+pub fn Ears.news(mut e: Ears, block: wire.BlockKey) {
+    let said = e.blocks.get_cloned(block) ?? { return }
     let whole = if said.part_of is .Some(key) && e.blocks.contains(key) { key } else { block }
     let (now, had) = (e.does(whole), e.blocks.get_cloned(whole) ?? { return })
     if had.does == now { return }

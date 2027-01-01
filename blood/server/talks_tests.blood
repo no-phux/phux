@@ -47,7 +47,7 @@ priv fn Sessions.short(mut s: Sessions) -> str {
 }
 
 /// What the keeper hears, in short.
-priv fn Sessions.short_tells(mut s: Sessions) -> str {
+pub fn Sessions.short_tells(mut s: Sessions) -> str {
     let out: Vec<str> = []
     for one in s.take_tells() {
         out.push(match one { .TalkBegins(r) => "begins ${r.number}", .TalkEnds(n) => "ends $n", .TalkTook(n) => "took $n", .TalkWants(n, w) => match w { .Tell { number, text, .. } => "$n tell $number $text", .Stop { number } => "$n stop $number", .Answer { number, id, reply } => "$n answer $number $id $reply" }, _ => "?" })
@@ -56,7 +56,7 @@ priv fn Sessions.short_tells(mut s: Sessions) -> str {
 }
 
 /// It was looked for all that wanted it, and this was found.
-priv fn Sessions.finds(mut s: Sessions, found: TalkFound) { for (i, _, _) in s.looks_for() { s.found_agent(i, found) } }
+pub fn Sessions.finds(mut s: Sessions, found: TalkFound) { for (i, _, _) in s.looks_for() { s.found_agent(i, found) } }
 
 test "a conversation is read while somebody looks, and a little longer" {
     let s = with_talk()

@@ -5,7 +5,7 @@ namespace terminal
 /// The same calls on Linux and macOS.
 pub shareable extern service Sys {
     priv fn start(
-        argv: [u8], env: [u8], folders: [u8], strict: i32, cols: u32, rows: u32, width: u32, height: u32,
+        argv: [u8], env: [u8], folders: [u8], strict: i32, own: u32, note: [u8], cols: u32, rows: u32, width: u32, height: u32,
         mut fd: i32, mut pid: i32, mut said: i32,
     ) -> i32 fails { std.os.Errno } = "phux_start"
     priv fn beside(
@@ -55,9 +55,12 @@ priv fn Size.height(s: Size) -> u32 { std.num.min(s.rows.to_u32() * s.cell_h.to_
 pub struct Command {
     pub argv: Vec<str>,
     pub env: std.sys.EnvMap,
-    /// The first of them that it can enter. With `strict` the first or nothing.
+    /// The first of them that it can enter. With `strict` it does not start when one before that is there and withheld.
     pub folders: Vec<str>,
     pub strict: bool = false,
+    /// It was meant for one of the first so many. When it can enter none of them, it begins with this and why.
+    pub own: u64 = 0,
+    pub note: str = "",
 }
 
 /// Why a program is not there.
@@ -110,7 +113,7 @@ pub fn Child.start(c: Command, size: Size) -> Child needs { Tty } fails { NotSta
     let env = env_listed(c.env)
     let (fd, pid, said): (i32, i32, i32) = (-1, -1, -1)
     let started = try Sys.start(
-        listed(c.argv)?.view_of(), env.view_of(), listed(c.folders)?.view_of(), if c.strict { 1 } else { 0 },
+        listed(c.argv)?.view_of(), env.view_of(), listed(c.folders)?.view_of(), if c.strict { 1 } else { 0 }, c.own.to_u32(), std.bytes.of_str(c.note).view_of(),
         size.cols.to_u32(), size.rows.to_u32(), size.width(), size.height(), mut fd, mut pid, mut said,
     )
     if started is .Err(e) { fail NotStarted { stage: "spawn", errno: e.code } }

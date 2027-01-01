@@ -85,6 +85,9 @@ priv fn Log.detail(l: Log) -> SessionDetail {
     SessionDetail { provider: a.provider, native_id: a.native_id, fresh: a.fresh, pid: a.pid, activity: name_of(l.does), over: if l.ended is .Some(_) { .Some(true) } else { .None }, talk: if l.ended is .Some(_) { .None } else { l.offer.clone() } }
 }
 
+/// Whether its agent waits for a person.
+pub fn Log.is_asking(l: Log) -> bool { l.ended is .None && l.does == .NeedsYou }
+
 priv fn name_of(does: wire.Activity) -> str { match does { .Unknown => "unknown", .Idle => "idle", .Working => "working", .NeedsYou => "needs_you", .Done => "done" } }
 
 /// What it says of itself. What its agent does is only in the detail: as its own activity it would call a person twice.
