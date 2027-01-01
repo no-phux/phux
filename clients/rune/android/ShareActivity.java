@@ -12,6 +12,7 @@ import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -37,14 +38,13 @@ public final class ShareActivity extends Activity {
         if (link == null || link.length() > 16384) link = "";
 
         page = local(this, new LocalPage(getAssets(), link.trim()));
-        setContentView(page);
+        setContentView(framed(this, page));
         page.loadUrl(ORIGIN + "index.html");
     }
 
     static WebView local(Activity activity, LocalPage client) {
         activity.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         WebView page = new WebView(activity);
-        page.setFitsSystemWindows(true);
         page.setSaveEnabled(false);
         page.setImportantForAutofill(WebView.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
         WebSettings settings = page.getSettings();
@@ -58,6 +58,15 @@ public final class ShareActivity extends Activity {
         settings.setJavaScriptEnabled(true);
         page.setWebViewClient(client);
         return page;
+    }
+
+    /** Keeps the page clear of the system bars and the keyboard: a WebView does not do so itself. */
+    static FrameLayout framed(Activity activity, WebView page) {
+        FrameLayout frame = new FrameLayout(activity);
+        frame.setFitsSystemWindows(true);
+        frame.setBackgroundColor(0xff111111); // --paper in phux.css
+        frame.addView(page);
+        return frame;
     }
 
     @Override protected void onDestroy() {
