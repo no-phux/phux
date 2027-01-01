@@ -36,3 +36,7 @@ jobs:
           app="$RUNNER_TEMP/new/phux Server.app"
           codesign --force --sign - --identifier sh.phux.server "$app"
           ! bash packaging/keeps-permissions.sh "$app" || exit 1
+      - name: An app with one helper of somebody else is refused
+        run: |
+          codesign --force --sign - "$RUNNER_TEMP/new/Phux Blood.app/Contents/MacOS/phux-voice"
+          ! bash packaging/keeps-permissions.sh "$RUNNER_TEMP/new/Phux Blood.app" || exit 1
