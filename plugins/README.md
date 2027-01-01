@@ -7,6 +7,7 @@
 | [continuum](./continuum/README.md) | Save and restore workspace layouts | Starter or built-in |
 | [agent-stats](./agent-stats/README.md) | Track completed tasks and time worked | Built-in |
 | [host-stats](./host-stats/README.md) | Sample load, memory, swap and disk with a day of history | Built-in |
+| [omarchy](./omarchy/README.md) | Fit phux into an Omarchy desktop | `phux omarchy setup` |
 | [usage](./usage/README.md) | Check plan limits with vendors using local sign-ins | Built-in |
 | [agent-panes](./agent-panes/README.md) | Show individual agents and a session overview | [Install separately](./agent-panes/README.md#turning-it-on) |
 | [claude-talk](./claude-talk/README.md) | Show what you and Claude Code said in place of its terminal | [Install separately](./claude-talk/README.md#turning-it-on) |
