@@ -227,14 +227,21 @@ export function takeCompiler(name: string, file: string, isTrial: boolean): numb
 /**
  * Take the archive of all tests, compiled for CPU from the same Rust, to FILE. Output `run` is empty when they are to
  * be compiled, as also when TARGETS or the end-to-end tests are not among them, and `name` is what to call a note
- * about them, for the next run.
+ * about them, for the next run. A TRIAL, which nothing is published from, takes those of any run of this repository.
  */
-export function takeTests(cpu: string, file: string, targets: string, e2e: boolean): number {
+export function takeTests(
+  cpu: string,
+  file: string,
+  targets: string,
+  e2e: boolean,
+  isTrial: boolean,
+): number {
   const name = testArtifact(cpu);
   let run = "";
   try {
     fetchMain();
-    const found = find(name, api, onMain, undefined, `phux-tests-${cpu}`);
+    const trusted = isTrial ? compilerFrom("", true) : undefined;
+    const found = find(name, api, onMain, trusted, `phux-tests-${cpu}`);
     if (found !== undefined) {
       fetched(found.zip, found.digest, "phux-tests.tar.zst", file);
       check(file, targets, e2e);

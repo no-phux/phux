@@ -1,4 +1,3 @@
-import { check as checkEdge, plan as planEdge, take as takeEdge } from "./edge-build.ts";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { required, UsageError, type Command } from "../lib/command.ts";
@@ -13,7 +12,8 @@ import { main as chooseLanes } from "./lanes.ts";
 import { busy, sum, write } from "./proof.ts";
 import { built } from "./built.ts";
 import { isCarried, put, take } from "./carried.ts";
-import { takeCompiler, takeTests } from "./same-rust.ts";
+import { takeCompiler } from "./same-rust.ts";
+import { ready } from "./ready-commands.ts";
 import { check as checkArchive } from "./test-archive.ts";
 import { liveCheck } from "./live.ts";
 import { pointerCheck } from "./live-pointer.ts";
@@ -204,27 +204,6 @@ export const commands: Record<string, Command> = {
       return built(required(sha, "SHA"), required(into, "DIRECTORY"), known);
     },
   },
-  "blood-same-rust": {
-    summary: "Take the tests that an earlier commit compiled from the same Rust (CI).",
-    usage: "tests CPU FILE [TARGETS E2E]",
-    help: "It looks for a green package run whose commit is on origin/main, and takes the archive of all compiled tests to FILE, if TARGETS (as PHUX_UNIT_TARGETS) and with E2E `true` the end-to-end tests are in it. Output `run` names that run, and is empty when they are to be compiled.",
-    run([action, cpu, file, targets = "", e2e]) {
-      if (action !== "tests") throw new UsageError("tests");
-      return takeTests(required(cpu, "CPU"), required(file, "FILE"), targets, e2e === "true");
-    },
-  },
-  "blood-edge": {
-    summary:
-      "Find the phux-edge that a build of phux carries, or say which are to be compiled (CI).",
-    usage: "plan all|linux|macos | take TARGET FILE | check PROGRAM",
-    help: "An edge is the same as long as nothing changed of what goes into it: its crates, the lock file, the compiler and what builds it. It comes from this run, or from a green package run whose commit is on origin/main. plan says in output `missing` which systems have none, each with the name that its artifact has to get. take fails when there is none. check reads what cargo wrote beside a compiled one, and fails if it was made of a file that does not count.",
-    run([action, what, file]) {
-      if (action === "plan") return planEdge(required(what, "HOSTS"));
-      if (action === "take") return takeEdge(required(what, "TARGET"), required(file, "FILE"));
-      if (action === "check") return checkEdge(required(what, "PROGRAM"));
-      throw new UsageError("plan, take or check");
-    },
-  },
   "blood-test-archive": {
     summary: "Fail unless an archive of compiled tests has every program that is to run (CI).",
     usage: "FILE TARGETS E2E",
@@ -392,4 +371,5 @@ export const commands: Record<string, Command> = {
     },
   },
   ...judges,
+  ...ready,
 };

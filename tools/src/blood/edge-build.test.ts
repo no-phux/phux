@@ -31,6 +31,7 @@ test("what goes into the edge makes another one, and nothing else does", () => {
   into.push("rust-toolchain.toml", ".cargo/config.toml", "packaging/build-release-binaries.sh");
   for (const path of [...into, WORKFLOW]) expect(named(path, "1")).not.toBe(named(path, "2"));
   const not = ["crates/phux/src/lib.rs", "blood/server/main.blood", "CHANGELOG.md"];
+  not.push("crates/phux-edge/tests/door.rs", "crates/phux-edge/COMMANDS.md");
   for (const path of [...not, "crates/phux-edge-new/a.rs", ".github/workflows/build-cli.yml"])
     expect(named(path, "1")).toBe(named(path, "2"));
   expect(named("Cargo.toml", "1", TARGETS[1])).not.toBe(named("Cargo.toml", "1"));

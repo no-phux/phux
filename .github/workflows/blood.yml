@@ -169,6 +169,17 @@ jobs:
           path: ${{ env.GHOSTTY_DIR }}
           if-no-files-found: error
           overwrite: true
+      # For who builds phux on a computer of their own (tools/src/blood/ready.ts).
+      - id: page
+        if: endsWith(matrix.os, 'arm')
+        run: bun tools/main.ts blood-ready page-name
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: endsWith(matrix.os, 'arm')
+        with:
+          name: ${{ steps.page.outputs.name }}
+          path: ${{ env.GHOSTTY_DIR }}/web/phux.page
+          if-no-files-found: error
+          overwrite: true
 
   # The clock's commit had it before.
   lint:

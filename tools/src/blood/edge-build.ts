@@ -16,7 +16,7 @@ const EDGE = "crates/phux-pairing";
 export const WORKFLOW = ".github/workflows/build-edge.yml";
 
 /** Besides its crates. The portable processor and the flags are in the first script. */
-const BUILDS = [
+export const BUILDS = [
   "packaging/build-release-binaries.sh",
   "packaging/check-binary-portability.sh",
   "packaging/setup-linux-release-userspace.sh",
@@ -66,8 +66,12 @@ export function crates(root = ROOT): string[] {
   return [...seen].toSorted();
 }
 
+/** What a crate has beside its program. `check` fails if any of it does go in. */
+const BESIDE = /^crates\/[^/]+\/(?:(?:tests|benches|examples)\/|.*\.md$)/;
+
 /** Whether FILE, as git names it, goes into the edge. */
 export function counts(file: string, own: readonly string[]): boolean {
+  if (BESIDE.test(file)) return false;
   return (
     BUILDS.includes(file) ||
     file.startsWith(".cargo/") ||

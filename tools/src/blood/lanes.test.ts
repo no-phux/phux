@@ -1,3 +1,4 @@
+import { APART_OF_TESTS } from "./same-rust.ts";
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { repoPath } from "../lib/repo.ts";
@@ -102,6 +103,23 @@ test("the server and the command line in Blood are judged for what they are made
   // Alone, they have all of phux's tests and start nothing else.
   const one = only(lanes(undefined, false), ["judge"]);
   expect(one).toMatchObject({ ...whole, pool: false, client: false, rest: "", e2e: false });
+});
+
+// Of these jobs only the pool, the phone apps and `native` ask for Rust. What the judges and the client have of it is
+// the archive of the same Rust (same-rust.ts).
+test("a change in phux's Blood alone compiles no Rust", () => {
+  const members = readFileSync(repoPath("blood/workspace.blood"), "utf8").match(/"[a-z/]+"/g) ?? [];
+  // The Rust links the engine for as long as it is there.
+  const own = members
+    .map((member) => member.slice(1, -1))
+    .filter((one) => !one.startsWith("engine"));
+  for (const name of own) {
+    const path = `blood/${name}/any.blood`;
+    const one = lanes([path], false);
+    expect([name, one]).toMatchObject([name, { pool: false, pool_x86: false, rune: false }]);
+    expect(["", "server-mac"]).toContain(one.rest);
+    expect(APART_OF_TESTS.test(path)).toBe(true);
+  }
 });
 
 test("no package of phux in Blood is left out", () => {

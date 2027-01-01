@@ -58,6 +58,33 @@ blood-tui *ARGS: blood-tui-build
     PHUX_BLOOD_TUI="{{justfile_directory()}}/target/blood/bphux" target/debug/phux "$@"
 
 
+# phux in Blood, one program with its edge and the page of `phux web` in it. No Rust is compiled but a changed edge:
+# what it carries is ready-made (tools/src/blood/ready.ts). It is a developer build, so it has a server of its own.
+[group('build')]
+[doc('Build phux in Blood: target/blood/phux.')]
+build-blood: worktree-claim
+    bun tools/main.ts blood-ready phux target/blood/phux
+
+# Without the page, which takes longer than phux, unless it is for `phux web`.
+[group('build')]
+[doc('Build phux in Blood and run it: just run-blood attach.')]
+[positional-arguments]
+run-blood *ARGS: worktree-claim
+    #!/usr/bin/env bash
+    set -euo pipefail
+    page=()
+    if [[ "${1:-}" != web ]]; then page=(--without-page); fi
+    bun tools/main.ts blood-ready phux target/blood/phux ${page[@]+"${page[@]}"}
+    exec target/blood/phux "$@"
+
+# Blood remembers which tests passed on the same code, if they ask nothing of the system.
+[group('test')]
+[doc("Blood's own tests of the packages that changed, or of those named: just test-blood server cli.")]
+[positional-arguments]
+test-blood *PACKAGES: worktree-claim
+    dev/test-env-runner.sh --all bun tools/main.ts blood-ready test "$@"
+
+
 # CI hands on what other jobs built: BPHUX names a client, PHUX_TEST_ARCHIVE a
 # `just test-archive` archive. Then the checks below compile nothing.
 #
@@ -91,18 +118,14 @@ blood-server-check: blood-tui-build && (worktree-verify "blood-server-check")
     bun tools/main.ts blood-client-check target/blood/bphux target/debug/phux
 
 
+# The program that a judge tries when nobody names one, with the edge beside it, where it looks first. The judges take
+# the edge and the tests ready-made too, and compile them when their Rust has changed.
 [private]
-_blood-member DIR ENTRY OUT:
+_judged-blood:
     #!/usr/bin/env bash
     set -euo pipefail
-    blood="${BLOOD:-$(command -v blood || true)}"
-    if [[ -z "$blood" ]]; then
-      blood="$(bun tools/main.ts install-blood "${XDG_CACHE_HOME:-$HOME/.cache}/phux/blood")/blood"
-    fi
-    mkdir -p "{{justfile_directory()}}/target/blood"
-    cd "blood/{{DIR}}"
-    "$blood" pkg fetch
-    "$blood" build "{{ENTRY}}" --release -o "{{justfile_directory()}}/target/blood/{{OUT}}"
+    bun tools/main.ts blood-ready phux target/blood/phux --release --without-page
+    ln -sfn "$(bun tools/main.ts blood-ready edge)" target/blood/phux-edge
 
 # Runs phux's end-to-end tests with the Rust command line and another server: the one in blood/cli,
 # or the program that PHUX_TEST_SERVER names. Prints which pass. Those in
@@ -117,11 +140,8 @@ server-judge *ARGS: worktree-claim blood-tui-build && (worktree-verify "server-j
     set -euo pipefail
     server="${PHUX_TEST_SERVER:-}"
     if [[ -z "$server" ]]; then
-      just _blood-member cli phux.main phux
+      just _judged-blood
       server="{{justfile_directory()}}/target/blood/phux"
-      # It looks for the edge in its own folder.
-      cargo build -p phux-pairing
-      ln -sfn "${CARGO_TARGET_DIR:-{{justfile_directory()}}/target}/debug/phux-edge" "${server%/*}/phux-edge"
     fi
     # Some tests attach, and some have a phux 1.x beside it.
     export PHUX_TEST_BLOOD_TUI="{{justfile_directory()}}/target/blood/bphux"
@@ -140,12 +160,11 @@ cli-judge *ARGS: worktree-claim blood-tui-build && (worktree-verify "cli-judge")
     set -euo pipefail
     cli="${PHUX_TEST_CLI:-}"
     if [[ -z "$cli" ]]; then
-      just _blood-member cli phux.main phux
+      just _judged-blood
       cli="{{justfile_directory()}}/target/blood/phux"
     fi
     export PHUX_TEST_BLOOD_TUI="{{justfile_directory()}}/target/blood/bphux"
     bun tools/main.ts old-phux
-    if [[ -z "${PHUX_TEST_EDGE:-}" ]]; then cargo build -p phux-pairing; fi
     bun tools/main.ts cli-judge --cli "$cli" "$@"
 
 # The same with one program as all of phux, command line and server, and no Rust phux that the tests
@@ -159,10 +178,8 @@ switch-judge *ARGS: worktree-claim blood-tui-build && (worktree-verify "switch-j
     set -euo pipefail
     phux="${PHUX_TEST_CLI:-}"
     if [[ -z "$phux" ]]; then
-      just _blood-member cli phux.main phux
+      just _judged-blood
       phux="{{justfile_directory()}}/target/blood/phux"
-      cargo build -p phux-pairing
-      ln -sfn "${CARGO_TARGET_DIR:-{{justfile_directory()}}/target}/debug/phux-edge" "${phux%/*}/phux-edge"
     fi
     export PHUX_TEST_BLOOD_TUI="{{justfile_directory()}}/target/blood/bphux"
     bun tools/main.ts old-phux

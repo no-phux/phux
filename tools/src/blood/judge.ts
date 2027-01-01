@@ -1,7 +1,9 @@
 // phux's own end-to-end tests, against another server than the one in crates/phux-server.
-import { existsSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Failure, UsageError } from "../lib/command.ts";
+import { capture } from "../lib/process.ts";
 import { repoPath, ROOT } from "../lib/repo.ts";
 import { str, strings, table } from "../lib/value.ts";
 import { judgeAnswers } from "./answers.ts";
@@ -230,6 +232,19 @@ export const EVERY = "all()";
 const built = (name: string): string =>
   join(process.env["CARGO_TARGET_DIR"] ?? join(ROOT, "target"), "debug", name);
 
+/** Does `act` with the Rust phux that the tests have, which may be in their archive alone. */
+async function withRust<T>(act: (phux: string) => Promise<T>): Promise<T> {
+  const archive = process.env["PHUX_TEST_ARCHIVE"];
+  if (archive === undefined) return act(built("phux"));
+  const work = mkdtempSync(join(tmpdir(), "phux-rust."));
+  try {
+    capture(["tar", "--zstd", "-xf", archive, "-C", work, "target/debug/phux"]);
+    return await act(join(work, "target/debug/phux"));
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+}
+
 export const partition = (shard: Shard | undefined): readonly string[] =>
   shard === undefined ? [] : ["--partition", `slice:${shard.at}/${shard.of}`];
 
@@ -260,7 +275,8 @@ export async function judgeCli(cli: string, filter: string, shard?: Shard): Prom
     console.log([...lines, "", ...worth(all, help, " beside the server")].join("\n"));
     if (filter !== EVERY) return code;
     console.log("\nwhat the tools of `phux mcp` answer, against their schemas:");
-    const wrong = await judgeAnswers(cli, process.env["PHUX_TEST_SERVER"] ?? built("phux"));
+    const server = process.env["PHUX_TEST_SERVER"];
+    const wrong = await withRust((phux) => judgeAnswers(cli, server ?? phux));
     return Math.max(code, wrong);
   } finally {
     forget();
