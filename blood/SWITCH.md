@@ -8,7 +8,6 @@ It has two steps, each on its own word of the owner: `next` alone first, then `s
 
 ## Mended on a branch, not here yet
 
-- On a Mac: who hung up looks like who only ended what it says, and a question with much in the answer fails (`port/mac-mends`).
 - What #4420 changed in Rust, in Blood too. `tools/src/blood/cli-judge.toml` names the tests.
 
 ## To be seen
