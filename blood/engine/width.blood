@@ -1,9 +1,5 @@
-/// Functions that need no terminal.
+/// How wide a character is.
 namespace engine
-
-/// Columns one codepoint takes when it is printed on its own.
-@export("ghostty_unicode_codepoint_width")
-pub fn unicode_codepoint_width(cp: u32) -> u8 { scalar_width(cp) }
 
 pub fn scalar_width(cp: u32) -> u8 {
     if cp > 0x10FFFF { return 1 }
@@ -11,4 +7,3 @@ pub fn scalar_width(cp: u32) -> u8 {
     if cp >= 0x1F1E6 && cp <= 0x1F1FF { return 2 }
     std.text.char_width(std.text.Char(cp)).to_u8()
 }
-
