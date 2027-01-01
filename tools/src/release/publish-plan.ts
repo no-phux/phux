@@ -188,15 +188,19 @@ export function splitLanes(tags: readonly string[]): {
 const CI_WORKFLOW = ".github/workflows/ci.yml";
 const BLOOD_WORKFLOW = ".github/workflows/blood.yml";
 const RUNE_MACOS_WORKFLOW = ".github/workflows/rune-macos.yml";
+const RELEASE_BUILD_WORKFLOW = ".github/workflows/release-build.yml";
 
-function workflowConclusion(repository: string, sha: string, file: string, path: string): string {
+function pushRuns(repository: string, sha: string, file: string): unknown[] {
   const query = new URLSearchParams({ head_sha: sha, event: "push", per_page: "20" });
-  const runs = list(
+  return list(
     table(api.json(`repos/${repository}/actions/workflows/${file}/runs?${query.toString()}`))[
       "workflow_runs"
     ],
   );
-  return validationState(runs, sha, path);
+}
+
+function workflowConclusion(repository: string, sha: string, file: string, path: string): string {
+  return validationState(pushRuns(repository, sha, file), sha, path);
 }
 
 /** ci.yml's, and once that is green blood.yml's: only it tries the terminal client and the desktop app. */
@@ -278,6 +282,26 @@ export function applyRuneGate(
   const note = held.length === 0 ? "" : `still draft, rune-macos is not green: ${held.join("; ")}`;
   const blocked = note === "" ? plan.blocked : plan.blocked ? `${plan.blocked}; ${note}` : note;
   return { ...plan, publish, blocked };
+}
+
+/** Files of a run are kept for 14 days. */
+const KEPT_MS = 13 * 24 * 60 * 60 * 1000;
+
+/**
+ * What release-build.yml has of `sha`: `wait` while it runs, the id of its run when that is green, and nothing
+ * when release.yml has to build the files itself.
+ */
+export function builtAhead(
+  runs: readonly unknown[],
+  sha: string,
+  now: number,
+): { wait: boolean; run: string } {
+  const state = validationState(runs, sha, RELEASE_BUILD_WORKFLOW);
+  const own = runs.map(table).filter((run) => run["head_sha"] === sha);
+  if (state === "pending") return { wait: own.length > 0, run: "" };
+  const [latest] = own.toSorted((a, b) => Number(b["id"]) - Number(a["id"]));
+  const fresh = now - Date.parse(str(latest?.["updated_at"]) ?? "") < KEPT_MS;
+  return { wait: false, run: state === "success" && fresh ? String(latest?.["id"]) : "" };
 }
 
 /** How release.yml's scheduled plan treats one draft. */
@@ -362,8 +386,21 @@ export function main(): number {
   }
 
   const lanes = splitLanes(plan.publish);
+  const built = lanes.phux
+    ? builtAhead(
+        pushRuns(repository, tagSha(lanes.phux), "release-build.yml"),
+        tagSha(lanes.phux),
+        Date.now(),
+      )
+    : { wait: false, run: "" };
+  // The integrations may need the phux of their train, so they wait with it.
+  if (built.wait) {
+    console.log(`the files of ${lanes.phux} are being built; publish retries when that ends`);
+    return 0;
+  }
   writeOutputs({
     phux_tag: lanes.phux,
+    built: built.run,
     integration_tags: JSON.stringify(lanes.integration),
   });
   if (waitingOnCi)

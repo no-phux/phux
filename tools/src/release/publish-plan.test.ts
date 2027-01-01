@@ -2,6 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   applyRuneGate,
+  builtAhead,
   decide,
   nativeReleaseProof,
   parseTag,
@@ -247,5 +248,32 @@ describe("applyRuneGate", () => {
   test("a run already waiting on ci is left to that wait", () => {
     const waiting = ready([], { wait: true });
     expect(applyRuneGate(waiting, "event", lookup("failure"), shaOf)).toEqual(waiting);
+  });
+});
+
+describe("builtAhead", () => {
+  const now = Date.parse("2027-01-02T00:00:00Z");
+  const run = (status: string, conclusion: string | null, more = {}) => ({
+    id: 7,
+    head_sha: "a",
+    head_branch: "main",
+    event: "push",
+    path: ".github/workflows/release-build.yml",
+    status,
+    conclusion,
+    updated_at: "2027-01-01T23:00:00Z",
+    ...more,
+  });
+
+  test("waits for a run, takes a green one, and lets release.yml build in all other cases", () => {
+    const nothing = { wait: false, run: "" };
+    expect(builtAhead([run("in_progress", null)], "a", now)).toEqual({ wait: true, run: "" });
+    expect(builtAhead([run("completed", "success")], "a", now)).toEqual({ wait: false, run: "7" });
+    expect(builtAhead([run("completed", "failure")], "a", now)).toEqual(nothing);
+    expect(builtAhead([], "a", now)).toEqual(nothing);
+    expect(builtAhead([run("completed", "success")], "b", now)).toEqual(nothing);
+    // Its files are gone by then.
+    const old = run("completed", "success", { updated_at: "2026-12-10T00:00:00Z" });
+    expect(builtAhead([old], "a", now)).toEqual(nothing);
   });
 });
