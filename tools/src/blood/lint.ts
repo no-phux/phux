@@ -60,9 +60,18 @@ const ALONE = ["blood/dev", "blood/model", "plugins/claude-talk"].map((from): Pl
 });
 /** These are built where they are, in one workspace, and lie in it as they do in the repository. */
 const SERVER = join(ROOT, "blood");
-const MEMBERS = ["cli", "config", "edge", "engine", "plugin", "server", "state", "terminal", "wire", "words"].map(
-  (name) => `blood/${name}`,
-);
+const MEMBERS = [
+  "cli",
+  "config",
+  "edge",
+  "engine",
+  "plugin",
+  "server",
+  "state",
+  "terminal",
+  "wire",
+  "words",
+].map((name) => `blood/${name}`);
 for (const under of MEMBERS) ALONE.push({ cwd: SERVER, root: SERVER, from: "blood", under });
 const STORE = "blood/store";
 ALONE.push({ cwd: join(ROOT, STORE), root: SERVER, from: "blood", under: STORE });
