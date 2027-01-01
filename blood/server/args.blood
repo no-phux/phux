@@ -1,0 +1,85 @@
+/// The arguments of `phux server`, as the command line and the tests give them.
+namespace phuxd
+
+/// What a server is asked to be.
+@derive(Eq, Show)
+pub struct Asked {
+    /// Empty when none was named.
+    pub socket: str = "",
+    /// It ends once nobody was connected for so long.
+    pub alone_ns: Option<u64> = .None,
+    /// It leaves the terminal of whoever started it.
+    pub daemonize: bool = false,
+    /// It names a file for the sessions, as a service of phux 1.x does.
+    pub autosave: bool = false,
+    /// What was asked for that this server does not do yet, and goes on without.
+    pub without: Vec<str> = [],
+}
+
+/// Why it does not start. `usage` is for a mistake in the arguments.
+@derive(Eq, Show)
+pub struct Refused { pub why: str, pub usage: bool = false }
+
+/// Each takes a value.
+priv const VALUES: [str; 12] = ["--socket", "--exit-after-idle", "--session", "--seed-command", "--seed-cwd", "--log-level", "--autosave", "--webtransport", "--listen", "--quic", "--connect", "--resume"]
+/// Who asks for one of these counts on it, so a server without it must not start.
+priv const NEEDED: [str; 5] = ["--listen", "--quic", "--connect", "--hub", "--resume"]
+priv const FLAGS: [str; 3] = ["--daemonize", "--no-seed", "--hub"]
+
+priv fn usage(why: str) -> Refused { Refused { why: why.clone(), usage: true } }
+
+priv fn one_of(names: [str], name: str) -> bool {
+    for n in names { if n == name { return true } }
+    false
+}
+
+/// `a` is without the name of the program.
+pub fn Asked.of(a: [str]) -> Asked fails { Refused } {
+    let asked = Asked {}
+    let i: u64 = 0
+    while i < a.len() {
+        let whole = a[i].clone()
+        i += 1
+        if whole == "server" { continue }
+        let eq = if whole.starts_with("--") { whole.find("=") ?? whole.len() } else { whole.len() }
+        let name = whole[..eq].clone()
+        if one_of(FLAGS, whole) {
+            if one_of(NEEDED, name) { fail usage("${name} is not in this server yet") }
+            if name == "--daemonize" { asked.daemonize = true }
+            continue
+        }
+        if !one_of(VALUES, name) { fail usage("unexpected argument ${whole}") }
+        let value = ""
+        if eq < whole.len() { value = whole[eq + 1..].clone() } else {
+            if i == a.len() { fail usage("${name} needs a value") }
+            value = a[i].clone()
+            i += 1
+        }
+        if one_of(NEEDED, name) { fail usage("${name} is not in this server yet") }
+        if name == "--socket" { asked.socket = value }
+        else if name == "--exit-after-idle" { asked.alone_ns = .Some(duration_ns(value)?) }
+        else if name == "--autosave" { asked.autosave = true }
+        else if name == "--session" || name == "--seed-command" { asked.without.push("${name} ${value}") }
+    }
+    asked
+}
+
+priv const SECOND_NS: u64 = 1000000000
+priv const DAY_NS: u64 = 86400000000000
+
+/// `90`, `90s`, `1500ms`, `5m`, `2h` or `1d`: from a second to a day.
+priv fn duration_ns(text: str) -> u64 fails { Refused } {
+    let digits: u64 = 0
+    while digits < text.len() && text.byte(digits) >= '0' && text.byte(digits) <= '9' { digits += 1 }
+    let n = std.num.parse_u64(text[..digits]) ?? { fail usage("--exit-after-idle takes a time such as 30s") }
+    let unit = match text[digits..] {
+        "" | "s" => SECOND_NS,
+        "ms" => 1000000,
+        "m" => 60 * SECOND_NS,
+        "h" => 3600 * SECOND_NS,
+        "d" => DAY_NS,
+        _ => fail usage("--exit-after-idle takes a time such as 30s"),
+    }
+    if n > DAY_NS / unit || n * unit < SECOND_NS { fail usage("--exit-after-idle takes from 1s to 24h") }
+    n * unit
+}

@@ -89,3 +89,34 @@ blood-server-check: blood-tui-build && (worktree-verify "blood-server-check")
     fi
     bun tools/main.ts blood-client-live target/blood/bphux target/debug/phux
     bun tools/main.ts blood-client-check target/blood/bphux target/debug/phux
+
+
+[private]
+blood-server-build:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    blood="${BLOOD:-$(command -v blood || true)}"
+    if [[ -z "$blood" ]]; then
+      blood="$(bun tools/main.ts install-blood "${XDG_CACHE_HOME:-$HOME/.cache}/phux/blood")/blood"
+    fi
+    mkdir -p "{{justfile_directory()}}/target/blood"
+    cd blood/server
+    "$blood" pkg fetch
+    "$blood" build phuxd.main --release -o "{{justfile_directory()}}/target/blood/phuxd"
+
+# Runs phux's end-to-end tests with the Rust command line and another server: the one in blood/server,
+# or the program that PHUX_TEST_SERVER names. Prints which pass. Those in
+# tools/src/blood/server-judge.toml have to, and a new one that does is named. `--listed` runs only
+# those, and a nextest filterset only what it selects.
+[group('test')]
+[doc('Judge a phux server by the end-to-end tests: just server-judge [--listed | FILTER].')]
+[positional-arguments]
+server-judge *ARGS: worktree-claim && (worktree-verify "server-judge")
+    #!/usr/bin/env bash
+    set -euo pipefail
+    server="${PHUX_TEST_SERVER:-}"
+    if [[ -z "$server" ]]; then
+      just blood-server-build
+      server="{{justfile_directory()}}/target/blood/phuxd"
+    fi
+    bun tools/main.ts server-judge --server "$server" "$@"

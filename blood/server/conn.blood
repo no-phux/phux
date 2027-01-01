@@ -1,0 +1,170 @@
+/// One connection: bytes in, bytes out, and how much of either may wait. It knows frames and no more.
+namespace phuxd
+
+/// Read in one go. Who sends a lot is read again when the others had their turn.
+priv const READ: u64 = 65536
+/// Written in one go, for the same reason.
+priv const WRITE: u64 = 262144
+/// Once so much waits for a client, nothing more is read from it until it takes some.
+priv const BEHIND: u64 = 1048576
+/// It is given up when so much waits.
+pub const MOST_WAITS: u64 = 33554432
+/// Messages that are heard before the next connection has its turn.
+pub const AT_ONCE: u64 = 32
+pub const HELLO_NS: u64 = 10000000000
+/// How long a client gets to read the last that is said to it.
+pub const LAST_NS: u64 = 2000000000
+
+@derive(Copy, Eq, Show)
+pub enum Stage {
+    /// It has until then to say hello.
+    Greets { until_ns: u64 },
+    /// It is a client.
+    In,
+    /// It hears the last that is said to it, and nothing that it says counts.
+    Leaves { until_ns: u64 },
+}
+
+pub linear struct Conn {
+    pub id: u64,
+    pub fd: std.os.Fd,
+    pub stage: Stage,
+    /// Its number in the host while it is a client, from 1.
+    pub client: Option<u32> = .None,
+    /// The process at the other end.
+    pub pid: Option<i32>,
+    pub rx: std.bytes.Bytes,
+    pub tx: std.bytes.Bytes,
+    /// So much of `tx` is written already.
+    priv sent: u64 = 0,
+    /// Nothing more is written, and the other side knows.
+    priv shut: bool = false,
+    /// The other side says nothing more. It may still read.
+    priv ended: bool = false,
+    /// It is over: nobody is there, or it is given up.
+    pub gone: bool = false,
+    /// What the poll was last asked for.
+    pub asks: Wants = .Read,
+}
+
+/// What a connection waits for.
+@derive(Copy, Eq, Show)
+pub enum Wants { Read, Write, Both }
+
+pub fn Conn.new(id: u64, move fd: std.os.Fd, pid: Option<i32>, now_ns: u64) -> Conn {
+    Conn { id, fd, pid, stage: .Greets { until_ns: now_ns + HELLO_NS }, rx: std.bytes.Bytes.new(), tx: std.bytes.Bytes.new() }
+}
+
+pub fn Conn.waits(c: Conn) -> u64 { c.tx.len() - c.sent }
+
+pub fn Conn.wants(c: Conn) -> Wants {
+    if c.ended || c.waits() > BEHIND { .Write } else if c.waits() == 0 { .Read } else { .Both }
+}
+
+/// Nothing more is taken from it, and it is over once `tx` is written and it hung up.
+pub fn Conn.leaves(mut c: Conn, now_ns: u64) {
+    if !(c.stage is .Leaves { .. }) { c.stage = .Leaves { until_ns: now_ns + LAST_NS } }
+}
+
+/// When it is given up if nothing happens until then.
+pub fn Conn.until(c: Conn) -> Option<u64> {
+    match c.stage { .Greets { until_ns } | .Leaves { until_ns } => .Some(until_ns), .In => .None }
+}
+
+/// Takes in what came, unless it has to read its answers first.
+pub fn Conn.read(mut c: Conn, now_ns: u64) needs { std.os.Libc } {
+    // What it sent already is heard first, so never more than one long message waits here.
+    if c.ended || c.waits() > BEHIND || c.has_more() { return }
+    match try c.rx.read_from_fd_upto(c.fd, READ) {
+        .Ok(n) => c.ended = n == 0,
+        .Err(e) => c.gone = e.code != std.os.EAGAIN && e.code != std.os.EINTR,
+    }
+    if c.stage is .Leaves { .. } { c.rx.clear() }
+    // It said all of it, and may still wait for the answers.
+    if c.ended && c.rx.is_empty() { c.leaves(now_ns) }
+}
+
+priv fn Conn.longest(c: Conn) -> u64 { if c.stage is .In { wire.MAX_FRAME_LEN } else { wire.MAX_PRE_HELLO_FRAME_LEN } }
+
+/// Whether it can be heard now, without anything else from the other side.
+pub fn Conn.has_more(c: Conn) -> bool {
+    if c.stage is .Leaves { .. } || c.waits() > BEHIND { return false }
+    (wire.frame_len(c.rx.view_of(), c.longest()) ?? { return true }) is .Some(_)
+}
+
+/// Hears a few of the messages that are there.
+pub fn Conn.hear(mut c: Conn, mut host: Host, now_ns: u64) {
+    let heard: u64 = 0
+    while heard < AT_ONCE && c.has_more() {
+        heard += 1
+        if (try c.hear_one(mut host, now_ns)) is .Err(fault) {
+            // Who said no hello yet is told nothing.
+            if c.client is .Some(id) { let _ = host.take_out(id, mut c.tx); part(mut c.tx, .Some(fault.text())) }
+            c.leaves(now_ns)
+        }
+        if c.client is .Some(id) { if !host.take_out(id, mut c.tx) { c.gone = true } }
+    }
+    if c.ended && !c.has_more() && c.waits() <= BEHIND { c.leaves(now_ns) }
+}
+
+/// It fails on what can not be a message, and the connection ends.
+priv fn Conn.hear_one(mut c: Conn, mut host: Host, now_ns: u64) fails { wire.Fault } {
+    let .Some(len) = wire.frame_len(c.rx.view_of(), c.longest())? else { return }
+    let frame = c.rx.view_of()[..len].to_vec()
+    c.rx.consume(len)
+    let .Some(id) = c.client else { return c.greet(mut host, frame, now_ns)? }
+    match try wire.ToServer.decode(frame) {
+        .Ok(.Client(.Detach(_))) => { part(mut c.tx, .None); c.leaves(now_ns) },
+        .Ok(.Client(.Hello(_))) => { part(mut c.tx, .Some("you said hello before")); c.leaves(now_ns) },
+        .Ok(.Client(ask)) => host.ask(id, move ask),
+        // Creators come by a door of their own, which is not there yet.
+        .Ok(.Creator(_)) => { part(mut c.tx, .Some("a client can not speak for a creator")); c.leaves(now_ns) },
+        .Err(no) => {
+            if no.ends_connection() { fail no.fault }
+            if no.answer() is .Some(answer) { answer.encode(mut c.tx)? }
+        },
+    }
+}
+
+/// The first message, which has to be a `HELLO`.
+priv fn Conn.greet(mut c: Conn, mut host: Host, frame: [u8], now_ns: u64) fails { wire.Fault } {
+    let .Some(offered) = wire.offered_version(frame)? else { return c.leaves(now_ns) }
+    if offered.major != wire.VERSION.major {
+        wire.refuse_version(offered, mut c.tx)?
+        return c.leaves(now_ns)
+    }
+    match try wire.ToServer.decode(frame) {
+        .Ok(.Client(.Hello(hello))) => { c.client = .Some(host.join(hello)); c.stage = .In },
+        .Ok(_) => c.leaves(now_ns),
+        .Err(no) => fail no.fault,
+    }
+}
+
+/// The last that a client hears.
+pub fn part(mut out: std.bytes.Bytes, move why: Option<str>) {
+    wire.encode(server.Detached { message: move why }, mut out) ?? {}
+}
+
+pub fn Conn.close(move c: Conn) needs { std.os.Libc } {
+    let Conn { fd, .. } = move c
+    std.os.close_quiet(move fd)
+}
+
+/// Writes what it takes. A connection that is not read waits by itself: nobody else does.
+pub fn Conn.write(mut c: Conn) needs { std.os.Libc } {
+    let most = std.num.min(c.tx.len(), c.sent + WRITE)
+    while c.sent < most && !c.gone {
+        match try std.os.send(c.fd, c.tx.view_of()[c.sent..most]) {
+            .Ok(n) => c.sent += n,
+            .Err(e) => { if e.code != std.os.EAGAIN { c.gone = true }; break },
+        }
+    }
+    // Moving the rest each time would cost more than it frees.
+    if c.sent == c.tx.len() { c.tx.clear(); c.sent = 0 } else if c.sent > BEHIND { c.tx.consume(c.sent); c.sent = 0 }
+    if c.waits() > MOST_WAITS { c.gone = true }
+    if c.stage is .Leaves { .. } && c.waits() == 0 && !c.shut {
+        c.shut = true
+        std.os.shutdown_write(c.fd) ?? { c.gone = true }
+    }
+    c.gone = c.gone || c.shut && c.ended
+}

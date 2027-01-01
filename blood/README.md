@@ -10,6 +10,7 @@ The parts of phux that are written in [Blood](https://github.com/anomalyco/blood
 | [`phone/`](./phone) | The mobile event loop and C interface | The iOS app and Android's opt-in native workspace |
 | [`desktop/`](./desktop/README.md) | The shared graphical workspace and desktop host | [`desktop/GAPS.md`](./desktop/GAPS.md) lists what is missing |
 | [`voice/`](./voice) | `phux-voice`, which turns speech into text with the engine of Hex (`.config/hex.json`) | Beside the desktop app; it speaks lines of JSON |
+| [`server/`](./server/README.md) | phux's server, `phuxd` | The start of it: it lets clients in and has no terminals. `just server-judge` tries it |
 | [`dev/`](./dev) | What a person and CI check Blood code with, `pdev` | Takes over from `tools/src/blood` piece by piece; `pdev bench` so far |
 | [`model/`](./model) | Small models of the server that try every order of steps | phux-server's tests walk each on the real code; `blood run . -- NAME > FILE` writes the graph |
 | [`wire/`](./wire) | Protocol 2: every message and record, typed, to read and to write | For the server in Blood; `client/` still has its own |
@@ -35,6 +36,7 @@ export BLOOD=~/blood-toolchains/blood-COMMIT/blood
 (cd blood/engine && $BLOOD test .)            # the engine's own tests
 (cd blood/client && $BLOOD test .)            # the terminal client
 (cd blood/model && $BLOOD test .)             # the models of the server
+(cd blood/server && $BLOOD test .)            # the server
 (cd blood/wire && $BLOOD test .)              # protocol 2
 bun tools/main.ts blood-wire                  # its messages and records anew, after a change to the schema
 bun tools/main.ts desk test .                 # the desktop app
@@ -44,6 +46,7 @@ bun tools/main.ts web-app check               # the client in a browser, and its
 bun tools/main.ts web-app build DIRECTORY     # PHUX_WEB_PAGE=DIRECTORY has `phux web` use it
 bun tools/main.ts blood-lint                  # all of it
 just blood just test                          # phux's own tests on the Blood engine
+just server-judge                             # the server, by phux's own tests
 just blood-tui-check                          # the terminal client, by every probe and phux's own tests
 ```
 
