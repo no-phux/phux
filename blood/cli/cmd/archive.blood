@@ -67,7 +67,7 @@ pub fn run(c: Archive, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.R
     match try done(c, mut out) {
         .Ok(code) => code,
         // What to do about a file is said by why it was not taken.
-        .Err(no) => { if no.code != "cli_error" || !no.remedy.is_empty() { fail no }; out.error(no.message); 1 },
+        .Err(no) => { if no.code != "cli_error" || !no.remedy.is_empty() { fail no }; out.say(.Error, no.message); 1 },
     }
 }
 
@@ -91,13 +91,13 @@ priv fn export(output: Option<str>, mut out: phux.Out) -> u8 needs { phux.Io } f
         let front: Option<wire.BlockKey> = if shown is .Some(b) { .Some(b.block) } else { .None }
         l.watch(s.session.key)?
         let one = phux.archive.saved(l.current()?, front)
-        for w in one.warnings { out.warn(w) }
+        for w in one.warnings { out.say(.Warn, w) }
         one.session.active = shown is .Some(_) && shown == used
         all.sessions.push(one.session)
     }
     let text = std.json.encode_pretty(all)
     let .Some(path) = output else { out.line(text); return 0 }
-    match try written(path, text) { .Ok(_) => 0, .Err(why) => fail phux.archive.wrong("could not write ${path}: ${phux.line.in_words(why)}") }
+    match try written(path, text) { .Ok(_) => 0, .Err(why) => fail phux.refused("cli_error", "could not write ${path}: ${phux.line.in_words(why)}") }
 }
 
 priv fn written(path: str, text: str) needs { phux.Io } fails { std.sys.IoError } {
@@ -119,7 +119,7 @@ priv fn last_shown(host: wire.HostView, session: Option<wire.SessionKey>) -> Opt
 
 /// What is in it, without a server.
 priv fn plan(path: str, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
-    let text = try { text_of(path, false)? } catch { no => fail phux.archive.wrong("could not read ${path}: ${no.why}") }
+    let text = try { text_of(path, false)? } catch { no => fail phux.refused("cli_error", "could not read ${path}: ${no.why}") }
     let lines = phux.archive.lines(phux.archive.read(text)?)
     if out.json { out.answer(Planned { lines: [l.trim_end().clone() for l in lines if !l.trim_end().is_empty()] }) } else { for l in lines { out.line(l) } }
     0
@@ -139,7 +139,7 @@ priv fn text_of(path: str, pipes: bool) -> str needs { phux.Io } fails { Unread 
 priv fn import(path: str, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
     let l = phux.link.here(mut out, false)?
     let from = if path == "-" { "from stdin" } else { path }
-    let text = try { text_of(path, true)? } catch { no => fail phux.archive.wrong("could not read workspace archive ${from}: ${no.why}") }
+    let text = try { text_of(path, true)? } catch { no => fail phux.refused("cli_error", "could not read workspace archive ${from}: ${no.why}") }
     let all = phux.archive.read(text)?
     let known = [s.session.name.clone() for s in l.host()?.sessions]
     let done = Imported { restored: [], skipped_existing: [s.name.clone() for s in all.sessions if known.contains(s.name)], failed: [], warnings: [] }
@@ -156,7 +156,7 @@ priv fn import(path: str, mut out: phux.Out) -> u8 needs { phux.Io } fails { phu
             },
         }
     }
-    for f in done.failed { out.error("archive import: session ${phux.quoted(f.name)} failed: ${f.reason}") }
+    for f in done.failed { out.say(.Error, "archive import: session ${phux.quoted(f.name)} failed: ${f.reason}") }
     out.answer(done)
     if done.failed.is_empty() { 0 } else { 1 }
 }

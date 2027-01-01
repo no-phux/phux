@@ -79,7 +79,7 @@ priv fn fits(message: [u8], by: Signature, key: Vec<u8>) -> bool {
 /// The digest of `name` in `sidecar`, once one of `keys` has signed that. What is signed has the name too, so the digest of
 /// another release vouches for nothing here.
 pub fn signed_digest(sidecar: [u8], minisig: [u8], name: str, keys: Vec<str>) -> str fails { phux.Refusal } {
-    try { digest_in(sidecar, minisig, name, keys)? } catch { Distrust { why } => fail unsigned("the checksum for ${name} is not trusted: ${why}") }
+    try { digest_in(sidecar, minisig, name, keys)? } catch { Distrust { why } => fail refusal(.Unsigned, "the checksum for ${name} is not trusted: ${why}") }
 }
 
 priv fn digest_in(sidecar: [u8], minisig: [u8], name: str, keys: Vec<str>) -> str fails { Distrust } {

@@ -57,7 +57,7 @@ priv fn Host.goes_on_ending(mut h: Host, one: Unheld) -> Option<Unheld> needs { 
     if !is_there(one.proc) {
         // A creator that held it all the same says how it ended itself.
         if is_going { h.later(.Own(.RunEnded { block: one.block, run: one.run, outcome: .Unobserved, why: .None })) }
-        if is_going && one.does == .Ends && h.starts_again { h.later(.AgainIfOver(one.block, one.run)) }
+        if is_going && one.does == .Ends { h.goes_on_after(one.block, one.run) }
         return .None
     }
     match one.does {
@@ -116,5 +116,11 @@ priv fn Host.resumes_own(mut h: Host, block: wire.BlockKey, run: wire.RunId) {
 
 priv fn Host.ended_before(mut h: Host, block: wire.BlockKey, run: wire.RunId) {
     h.later(.Own(.RunEnded { block, run, outcome: .Unobserved, why: .None }))
-    if h.starts_again { h.later(.AgainIfOver(block, run)) }
+    h.goes_on_after(block, run)
+}
+
+/// It ended with its server, so it begins again, but for what somebody had asked to stop.
+priv fn Host.goes_on_after(mut h: Host, block: wire.BlockKey, run: wire.RunId) {
+    let was_stopped = if h.m.blocks.get_view(block) is .Some(row) { if row.run is .Some(had) { had.id != run || had.stop is .Some(_) } else { true } } else { true }
+    if h.starts_again && !was_stopped { h.later(.AgainIfOver(block, run)) }
 }

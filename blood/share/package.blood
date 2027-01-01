@@ -1,0 +1,10 @@
+/// `share`: a folder that several work in. Its paths, its files, what was removed, and what became of each. It waits for
+/// the disk, so the server runs it beside its loop.
+Package {
+    name: "share"
+    version: "0.1.0"
+    deps: [Dep { name: "regex", source: .Git { url: "https://github.com/anomalyco/blood.git", rev: "02d7dd3e91e50049a881107c8561d706500a8777", path: "pkg/regex" }, caps: [] }]
+    caps: []
+    test_caps: [.Fs, .Env, .Process, .Clock, .Random]
+    ffi: Ffi { symbols: ["renameat2", "renameatx_np", "kill"] }
+}

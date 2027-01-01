@@ -28,7 +28,7 @@ pub layer Net(way: view Way): Outside needs { phux.Io } {
     fn manifest(c: Channel) -> str fails { phux.Refusal } {
         let url = manifest_url(c)
         try { read(url, .Some(End { until: way.until, within: way.within }))? } catch {
-            no => fail if no.message.contains("404") { fetch("the ${c.name()} release manifest is not available (${url}); it is replaced in place when a release publishes, so retry in a minute") } else { no },
+            no => fail if no.message.contains("404") { refusal(.Fetch, "the ${c.name()} release manifest is not available (${url}); it is replaced in place when a release publishes, so retry in a minute") } else { no },
         }
     }
     fn manifest_signature(c: Channel) -> str fails { phux.Refusal } { read(manifest_signature_url(c), .Some(End { until: way.until, within: way.within }))? }
@@ -113,7 +113,7 @@ priv fn anew(c: Channel, end: End) -> Reread needs { phux.Io } fails { phux.Refu
 }
 
 priv fn by_api(url: str, end: End) -> str needs { phux.Io } fails { phux.Refusal } {
-    let .Some(api) = api_asset(url, .Some(end)) else { fail fetch("GitHub's API does not list ${url} now") }
+    let .Some(api) = api_asset(url, .Some(end)) else { fail refusal(.Fetch, "GitHub's API does not list ${url} now") }
     get(api, ACCEPT_FILE, "1048576", .Some(end))?
 }
 
@@ -158,17 +158,17 @@ priv fn fetched(ways: (Vec<str>, Vec<str>), end: Option<End>, to: Into) -> str n
             e => {
                 if e.kind is .NotFound { continue }
                 if e.kind is .TimedOut && end is .Some(End { within, .. }) { fail late(within) }
-                fail fetch("could not run `${words[0]}`: ${said(e)}")
+                fail refusal(.Fetch, "could not run `${words[0]}`: ${said(e)}")
             },
         }
         if out.status is .Code { code: 0 } { return out.stdout.clone() }
         let why = out.stderr.trim()
-        fail fetch("`${words[0]}` exited with ${ended(out.status)}${if why.is_empty() { "" } else { ": ${why}" }}")
+        fail refusal(.Fetch, "`${words[0]}` exited with ${ended(out.status)}${if why.is_empty() { "" } else { ": ${why}" }}")
     }
-    fail fetch("neither `curl` nor `wget` is on PATH; one of them is required to download a release")
+    fail refusal(.Fetch, "neither `curl` nor `wget` is on PATH; one of them is required to download a release")
 }
 
-priv fn late(within: u64) -> phux.Refusal { fetch("GitHub did not say within ${within} seconds what is published") }
+priv fn late(within: u64) -> phux.Refusal { refusal(.Fetch, "GitHub did not say within ${within} seconds what is published") }
 
 /// The same, with its size painted after the line as it grows.
 priv fn watched(cmd: std.sys.Command, to: Into) -> std.sys.Output needs { phux.Io } fails { std.sys.IoError } {

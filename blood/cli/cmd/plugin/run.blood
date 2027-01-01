@@ -49,7 +49,7 @@ priv fn change(c: Plugin, w: plugin.Writer, mut out: phux.Out) needs { phux.Io, 
 
 /// Lets a server that runs take up what changed. That none does is fine: the next one reads the file.
 pub fn ring(mut out: phux.Out, quiet: bool) needs { phux.Io } {
-    match phux.cfg.ring_quietly(out.socket) { .Ok(true) => if !quiet { out.line("signalled the running server") }, .Ok(false) => {}, .Err(why) => out.error(why) }
+    match try phux.cfg.ring_quietly(out.socket) { .Ok(true) => if !quiet { out.line("signalled the running server") }, .Ok(false) => {}, .Err(why) => out.say(.Error, why.text) }
 }
 
 /// What the config names, also what can not be read, and the text of the file itself.

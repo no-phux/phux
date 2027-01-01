@@ -54,3 +54,32 @@ test "of what an upgrade names only the copy of a program is taken away" {
         ("/tmp/phux-upgrade-a/../../home", "/tmp", false), ("/home/me", "/tmp", false), ("/tmp/other", "/tmp", false), ("/home/phux-upgrade-a1", "/tmp", false),
     ] { assert is_program_copy(copy, temp) == is_one }
 }
+
+test "a run whose number is something else by now is not taken for a terminal" {
+    let all: Vec<(Vec<i32>, Vec<i32>)> = [([9, 10], []), ([9, 9], [0, 1]), ([5, 9], [0]), ([9, 6], [1]), ([4, 9], [0])]
+    for (fds, bad) in all {
+        let file = written_for_next(5, 6, [left("one", .Some(fds[0])), left("four", .Some(fds[1]))])
+        file.push_str("{}")
+        let before = read_before(file.view_of())?
+        let found: Vec<i32> = []
+        for i in 0..2i32 { if is_another(before, 4, before.runs[i.to_u64()]) { found.push(i) } }
+        assert found == bad
+    }
+}
+
+test "a close that runs out while the next server is tried is done once that is given up" {
+    let b = new_bench()?
+    let block = b.block(b.ours)?
+    b.does(closes(.Block(block), 60_000))?
+    b.h.upgrading.withholds = true
+    b.h.at = wire.Stamp { n: b.h.at.n + 60_001 }
+    b.h.step()
+    b.settle()
+    assert b.h.m.closes.len() == 1 && b.h.m.blocks.contains(block)
+    b.h.hears_withheld()
+    // The loop wakes up for it at once.
+    assert b.h.until() is .Some(at) && at <= b.h.now
+    b.h.step()
+    b.settle()
+    assert b.h.m.closes.is_empty() && !b.h.m.blocks.contains(block)
+}

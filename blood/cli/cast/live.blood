@@ -1,0 +1,101 @@
+/// A recording that is written while it goes on: all that the terminal got, with its sizes and the marks. A write that
+/// fails ends it, and it plays up to there. crates/phux/src/commands/attach/blood/cast.rs is the reference.
+namespace phux.cast
+
+/// Blanks after the first line, so that how long it was can be written there at the end. For a day it takes 22.
+priv const ROOM: u64 = 32
+
+pub struct Live {
+    /// Below 0 if nothing is recorded, or nothing any more.
+    priv fd: i32 = -1,
+    priv why: str = "",
+    priv begun: u64 = 0,
+    priv head: str = "",
+    priv tape: Tape,
+    priv last: u64 = 0,
+    priv marks: Inbox = Inbox {},
+}
+
+pub fn no_live() -> Live needs { std.sys.Clock } { Live { tape: started() } }
+
+/// Starts one at `path`.
+pub fn live(path: str) -> Live needs { phux.Io } fails { std.sys.IoError } {
+    let tape = started()
+    let (cols, rows) = window() ?? (80, 24)
+    tape.picture((cols, rows), [], 0)
+    // No more than these, for people share recordings.
+    let env = [(n.clone(), std.sys.Env.var(n) ?? "") for n in ["SHELL", "TERM"] if std.sys.Env.var(n) is .Some(_)]
+    let head = Header { cols, rows, timestamp: .Some(tape.started), env }.line(2)
+    let l = Live { begun: std.sys.Clock.now(), head, tape }
+    let fd = std.sys.Fs.open(path, .Truncate)?
+    let begun = try std.sys.Fs.write_all(fd, std.bytes.of_str("${l.head}${std.text.repeat(" ", ROOM)}\n"))
+    l.fd = std.os.into_raw(move fd)
+    if begun is .Err(e) { std.sys.close_quiet(std.os.from_raw(l.fd)); fail e }
+    l.marks = inbox()
+    l
+}
+
+pub fn Live.is_on(l: Live) -> bool { l.fd >= 0 }
+
+/// The terminal got this.
+pub fn Live.output(mut l: Live, bytes: Vec<u8>) needs { phux.Io } {
+    if l.fd < 0 { return }
+    l.resized()
+    l.tape.output(bytes, l.now())
+    l.written()
+}
+
+/// Takes note of marks and of another size.
+pub fn Live.look(mut l: Live) needs { phux.Io } {
+    if l.fd < 0 { return }
+    l.resized()
+    l.tape.marks(l.marks.take(), l.now())
+    l.written()
+}
+
+/// Ends it, and says why it is not complete if it is not.
+pub fn Live.close(mut l: Live) -> str needs { phux.Io } {
+    l.look()
+    l.tape.cut(l.last)
+    l.written()
+    l.marks.close()
+    if l.fd < 0 { return l.why.clone() }
+    let fd = std.os.from_raw(l.fd)
+    l.fd = -1
+    let open = l.head.strip_suffix("}") ?? l.head
+    let line = "${open},\"duration\":${seconds(l.last)}}"
+    // A pipe has all but this.
+    if line.len() <= l.head.len() + ROOM { let _ = std.sys.Fs.write_at(fd, 0, std.bytes.of_str(line)) ?? 0 }
+    match try std.sys.Fs.close(move fd) { .Ok(_) => "", .Err(e) => phux.line.in_words(e) }
+}
+
+priv fn Live.now(l: Live) -> u64 needs { std.sys.Clock } { (std.sys.Clock.now() - l.begun) / 1000000 }
+
+priv fn Live.resized(mut l: Live) needs { phux.Io } {
+    if window() is .Some(size) && l.tape.size != .Some(size) { l.tape.picture(size, [], l.now()) }
+}
+
+/// Writes what the tape holds, and empties it.
+priv fn Live.written(mut l: Live) needs { phux.Io } {
+    let events = std.mem.take(mut l.tape.events)
+    if events.is_empty() { return }
+    let text = ""
+    for e in events { l.last = std.num.max(l.last, e.at); text.push(e.line(l.last, e.data)) }
+    l.put(text)
+}
+
+priv fn Live.put(mut l: Live, text: str) needs { phux.Io } {
+    if l.fd < 0 { return }
+    let .Err(e) = try std.os.write_raw_all(l.fd, std.bytes.of_str(text)) else { return }
+    l.why = phux.line.in_words(std.sys.io_of(e.code, ""))
+    std.sys.close_quiet(std.os.from_raw(l.fd))
+    l.fd = -1
+}
+
+/// Of this program's own terminal.
+priv fn window() -> Option<(u16, u16)> needs { phux.Io } {
+    let out = std.os.from_raw(1)
+    let size = provide { std.sys.Tty.Live } { try std.sys.Tty.winsize(out) }
+    let _ = std.os.into_raw(move out)
+    if size is .Ok(s) && s.cols > 0 && s.rows > 0 { .Some((s.cols, s.rows)) } else { .None }
+}

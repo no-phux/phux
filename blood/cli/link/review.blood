@@ -23,7 +23,7 @@ pub struct Reviewed {
 priv struct OfBlock { block: str }
 
 pub fn Link.review(mut l: Link, b: wire.BlockView) -> Result<Reviewed, phux.Refusal> needs { phux.Io } fails { phux.Refusal } {
-    match l.read_host_with("host.review", std.json.encode(OfBlock { block: b.block.key.text() }))? {
+    match l.read_host_json("host.review", std.json.encode(OfBlock { block: b.block.key.text() }))? {
         .Ok(text) => .Ok(std.json.decode<Reviewed>(text) ?? { fail refusal(.Nonsense("what it says of the block can't be read")) }),
         .Err(no) => .Err(refusal(.Refused(no))),
     }

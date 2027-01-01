@@ -69,7 +69,7 @@ priv fn distro(c: Distro, mut out: phux.Out) -> u8 needs { phux.Io, plugin.Carri
             },
             .Off(_) => distro_set(.None, mut out)?,
         }
-    } catch { e => fail invalid(e.text(), "check the distro path and `phux config check`; no selection was changed") }
+    } catch { e => fail phux.refused("invalid_config", e.text(), "check the distro path and `phux config check`; no selection was changed") }
     0
 }
 

@@ -118,7 +118,7 @@ pub fn Host.withholds(mut h: Host, client: u32, ask: wire.FromClient) -> bool {
 }
 
 /// This server goes on: what waited is done now.
-priv fn Host.hears_withheld(mut h: Host) {
+pub fn Host.hears_withheld(mut h: Host) {
     h.upgrading.withholds = false
     h.upgrading.weighs = 0
     h.is_upgraded = false
@@ -165,11 +165,12 @@ pub fn Loop.upgrades(mut l: Loop, mut host: Host, files: Files, now: u64) needs 
     match up.step {
         .Calms => if host.is_done() {
             l.shells.leaves(now)
+            l.shares.leave()
             // With nothing typed that waits, nothing else would wake the loop.
-            if l.shells.can_all_go() { return l.carries(mut host, move up, files, now) }
+            if l.shells.can_all_go() && l.shares.can_go() { return l.carries(mut host, move up, files, now) }
             up.step = .Leaves { until: now + CARRIES_NS }
         },
-        .Leaves { until } => if host.is_done() && (now >= until || l.shells.can_all_go()) { return l.carries(mut host, move up, files, now) },
+        .Leaves { until } => if host.is_done() && (now >= until || l.shells.can_all_go() && l.shares.can_go()) { return l.carries(mut host, move up, files, now) },
         .Answers { until } => if now >= until || host.owes_nothing() {
             host.returns = .Some(now)
             host.parts()
@@ -200,7 +201,7 @@ pub fn Loop.upgrades(mut l: Loop, mut host: Host, files: Files, now: u64) needs 
     l.holds(move up)
 }
 
-priv fn hangs(place: str) -> str { "$place does not answer, and the next server can't start before it does. Unmount it, or wait for it, and upgrade again" }
+priv fn hangs(place: str) -> str { "$place has not answered yet, and the next server can't start before it does. Wait a little and upgrade again: a large folder takes its time. If it never answers, its disk or computer is gone: unmount it" }
 
 /// Whether every client has hung up.
 priv fn Loop.is_left(l: Loop) -> bool { !l.conns.any({ c => c.client is .Some(_) }) }
@@ -252,6 +253,9 @@ priv fn Loop.shuts_door(mut l: Loop) needs { Io } {
 priv fn Loop.carries(mut l: Loop, mut host: Host, move up: Upgrade, files: Files, now: u64) needs { Io } {
     let (runs, stays) = l.shells.carry(now, up.drawn)
     runs.append_move(l.sessions.carry())
+    let (folders, hang) = l.shares.carry()
+    runs.append_move(folders)
+    stays.append_move(hang)
     let ends: Vec<WouldEnd> = []
     for one in stays {
         let row = host.m.blocks.get_cloned(one.0) ?? { continue }
@@ -282,6 +286,7 @@ priv fn Loop.goes_on(mut l: Loop, mut host: Host, move up: Upgrade, no: Option<e
     if move image is .Some(fd) { std.os.close_quiet(move fd) }
     if move file is .Some(fd) { std.os.close_quiet(move fd); let _ = std.sys.Fs.remove("${l.socket}.upgrade") ?? {} }
     l.shells.stays()
+    l.shares.stay()
     if step is .Parts { .. } || step is .Edge || step is .Helpers { .. } { l.rests = false; host.starts.tells.push(.Resume) }
     l.outside.stays(now)
     l.outside.tell(.Hold(false))
@@ -317,41 +322,4 @@ priv fn Loop.exec(l: Loop, up: Upgrade, memory: str) -> str needs { Io } {
     // Whatever failed, no program that is started later has them.
     for one in passed { let _ = std.os.Libc.fcntl(one, std.os.F_SETFD, std.os.FD_CLOEXEC) ?? 0 }
     failed
-}
-
-// ---- The start of the next one ----
-
-/// What the server before left, which this process was until now. The file stays open, and is as it was.
-pub fn left_in(fd: i32) -> Vec<u8> needs { std.os.Libc } fails { Refused } {
-    if fd <= 2 { fail refused("--resume takes the number of an open file") }
-    let all: Vec<u8> = []
-    let piece = Vec.zeroed_u8(1 << 20)
-    loop {
-        let n = std.os.Libc.pread(fd, mut piece, all.len().to_i64()) ?? { fail refused("what the server before left can't be read") }
-        if n <= 0 { return all }
-        all.push_bytes(piece[..n.to_u64()])
-    }
-}
-
-/// The runs that go on have a creator again. Gives those that do.
-pub fn Loop.take_up(mut l: Loop, move runs: Vec<GoesOn>, mut host: Host) -> Vec<(wire.BlockKey, wire.RunId)> needs { Shelled } {
-    let there: Vec<(wire.BlockKey, wire.RunId)> = []
-    for one in move runs {
-        let GoesOn { creator, block, run, carried, fd, engine } = move one
-        let Option.Some(maker) = (host.makers.find { m => !m.has_door && m.name.text() == creator }) else { continue }
-        let generation = maker.generation ?? { continue }
-        if maker.id == LOGS {
-            match try l.sessions.goes_on(block, run, generation, carried) { .Ok(_) => there.push((block, run)), .Err(no) => host.notes.push("the session of an agent does not go on: ${no.why}") }
-            continue
-        }
-        let taken = match fd {
-            .Some(raw) => try l.shells.ts.take_up(carried, std.os.from_raw(raw), move engine),
-            .None => try l.shells.ts.take_left(carried),
-        }
-        match taken {
-            .Ok(n) => { l.shells.goes_on(n, block, run, generation); there.push((block, run)) },
-            .Err(no) => host.notes.push("a terminal does not go on: ${no.why}"),
-        }
-    }
-    there
 }

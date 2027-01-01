@@ -14,7 +14,7 @@ pub const CONTRACT: u16 = 1
 priv const PIECE: u64 = 65536
 
 /// What a step of the terminals takes.
-pub bundle Shelled = { terminal.Runs, std.sys.Fs, std.sys.Env, std.sys.Process, Bsd }
+pub bundle Shelled = { terminal.Runs, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, Bsd }
 
 // ---- What they declare ----
 
@@ -63,6 +63,7 @@ priv struct Shell {
     size: terminal.Size,
     is_watched: bool = false,
     folder: Option<str>,
+    owed: Owed = Owed {},
     /// The one that its program said last, and whether there was output since the system was asked.
     said_folder: Option<str> = .None,
     may_have_moved: bool = false,
@@ -78,6 +79,8 @@ priv struct Shell {
     is_new: bool = true,
     was_looked_at: bool = false,
     title: Option<str> = .None,
+    /// Signals and clipboards that went to its program.
+    sent: Vec<Once> = [],
     /// It can go to the next server, or why not. None while that is not known.
     goes: Option<Result<(), str>> = .None,
 }
@@ -97,6 +100,10 @@ pub linear struct Shells {
     priv book: agents.Book,
     priv pace: agents.Pace,
     priv finds: Finds = Finds {},
+    /// What is kept on the disk, if anything is.
+    pub lines: Option<Lines> = .None,
+    /// Programs that have begun, for who gives each its place. The loop takes them out.
+    pub begun: Vec<wire.ProcIdentity> = [],
 }
 
 pub fn Shells.new(base: u64, move settings: terminal.Settings, clock: agents.Now, move book: agents.Book) -> Shells {
@@ -130,10 +137,10 @@ pub fn Shells.keep_only(mut s: Shells, is_there: (wire.BlockKey, wire.RunId) -> 
 }
 
 /// The server tells it something. `alias` is the number that people know the block by, and `up` what
-/// the client sent up that looks at it.
-pub fn Shells.told(mut s: Shells, what: wire.ToCreator, alias: Option<u64>, now: u64, up: Option<Vec<u8>> = .None) needs { Shelled } {
+/// the client sent up that looks at it. With `as_made` a run shows nothing of those before it.
+pub fn Shells.told(mut s: Shells, what: wire.ToCreator, alias: Option<u64>, now: u64, up: Option<Vec<u8>> = .None, as_made: bool = false) needs { Shelled } {
     match what {
-        .Start(m) => s.start(m, alias, now),
+        .Start(m) => s.start(m, alias, now, as_made),
         .Stop(m) => if s.at(m.block, m.run) is .Some(i) {
             if m.within_ms == Option.Some(0) { s.ts.signal(s.all[i].n, std.sys.SIGKILL, now) ?? {} }
             s.ts.stop(s.all[i].n, now)
@@ -161,7 +168,7 @@ priv fn cells(size: wire.Size) -> terminal.Size {
 /// The first, if there is one.
 pub fn either<T: std.Clone>(one: Option<T>, other: Option<T>) -> Option<T> { if one is .Some(_) { one.clone() } else { other.clone() } }
 
-pub fn Shells.start(mut s: Shells, m: creator.Start, alias: Option<u64>, now: u64) needs { Shelled } {
+pub fn Shells.start(mut s: Shells, m: creator.Start, alias: Option<u64>, now: u64, as_made: bool = false) needs { Shelled } {
     let size = if m.size is .Some(size) { cells(size) } else { terminal.UNSEEN }
     let env: Vec<(str, str)> = []
     if alias is .Some(n) { env = [("PHUX_TERMINAL_ID", "$n"), ("PHUX_TERMINAL_SERVER", s.settings.socket.clone())] }
@@ -176,7 +183,12 @@ pub fn Shells.start(mut s: Shells, m: creator.Start, alias: Option<u64>, now: u6
         terminal.Refused { why } => { s.says.push(.StartFailed(creator.StartFailed { message: why, ..no })); return },
         terminal.NotStarted { stage, errno } => { s.says.push(.StartFailed(creator.StartFailed { stage, errno: .Some(errno), message: "its program can not be started", ..no })); return },
     }
-    s.all.push(Shell { n: made, block: m.block, run: m.run, generation: m.generation, size, folder, branch_is: .Wanted, leaves: Leaves.of(saved, secret), seat: agents.Seat.new(s.pace, s.clock) })
+    if std.mem.take(mut s.lines) is .Some(l) {
+        l.runs(m.block, m.options)
+        if !as_made { s.ts.seed(made, l.seed(m.block, size.rows.to_u64())) }
+        s.lines = .Some(l)
+    }
+    s.all.push(Shell { n: made, owed: Owed { since: .Some((s.clock.ns, s.clock.ns)) }, block: m.block, run: m.run, generation: m.generation, size, folder, branch_is: .Wanted, leaves: Leaves.of(saved, secret), seat: agents.Seat.new(s.pace, s.clock) })
 }
 
 pub fn Shells.resize(mut s: Shells, i: u64, size: wire.Size) needs { Shelled } {
@@ -264,6 +276,7 @@ pub fn Shells.hear_one(mut s: Shells, i: u64, what: terminal.What) needs { Shell
     match what {
         .Started => {
             let proc: Option<wire.ProcIdentity> = if s.ts.processes(s.all[i].n) is .Some(p) { identity_of(p.0) } else { .None }
+            if proc is .Some(one) { s.begun.push(one.clone()) }
             s.says.push(.Started(creator.Started { generation, block, run, proc }))
             s.status(i)
         },
@@ -275,6 +288,7 @@ pub fn Shells.hear_one(mut s: Shells, i: u64, what: terminal.What) needs { Shell
             s.put_out(i, bytes)
             s.all[i].is_new = true
             s.all[i].may_have_moved = true
+            s.all[i].owed.touch(s.clock.ns)
             if s.all[i].was_looked_at { s.hear_modes(i); s.tells(i) } else { s.all[i].was_looked_at = true; s.all[i].looks_at = 0 }
         },
         .Redrawn => s.cut(i, .None, .Some(.Resized)),
@@ -303,6 +317,7 @@ pub fn Shells.hear_one(mut s: Shells, i: u64, what: terminal.What) needs { Shell
             s.tells(i)
             s.cut(i, .None, .Some(.Final))
             s.keep(i, true)
+            s.all[i].owed.at_once()
             s.all[i].is_over = true
             s.says.push(.Ended(creator.Ended { generation, block, run, outcome: .Known(outcome_of(how)) }))
         },

@@ -1,0 +1,34 @@
+namespace phuxd
+
+test "what was sent once is known to the next server, also if an older one wrote it" {
+    let operation = wire.OperationId { hi: 1, lo: 2 }
+    let all = [Once { at: 7, operation, asked: "x", no: .None }, Once { at: 8, operation, no: .Some("its \"program\" is gone") }]
+    let text = once_json(all)
+    let back = once_from(std.json.Value.parse(text)?)
+    assert back.len() == 2 && once_json(back) == text && back[0].operation == operation && back[0].asked == "x"
+    let named = wire.as_json(operation)
+    let left = "[{\"at\":1,\"operation\":$named,\"result\":{\"Err\":{\"failed\":{\"why\":\"no\"}}}},{\"at\":-1,\"operation\":$named,\"result\":{\"Ok\":null}},{\"at\":1,\"operation\":7,\"result\":{\"Ok\":null}},7]"
+    let read = once_from(std.json.Value.parse(left)?)
+    assert read.len() == 1 && read[0].no == Option.Some("no")
+    assert once_from(std.json.Value.parse("{}")?).is_empty()
+}
+
+test "a repeated signal is answered and not sent, and its operation is for nothing else" {
+    provide { std.sys.Host, std.os.Libc, terminal.Sys, Bsd } {
+        with_shells({ s =>
+            s.all.push(shell(1, "/"))
+            let call = agents.Call { method: "signal", args: wire.Opaque { format: "terminal.signal/1", bytes: std.bytes.of_str("{\"signal\":\"interrupt\"}") }, operation: .Some(wire.OperationId { hi: 1, lo: 2 }) }
+            // Its program is gone, and that stays the answer.
+            for _ in 0..2 { assert (try s.once(0, call, 0)).is_err() && s.all[0].sent.len() == 1 }
+            s.all[0].sent[0].no = .None
+            assert (try s.once(0, call, 0)).is_ok()
+            let other = agents.Call { method: "end", ..call.clone() }
+            let no = match try s.once(0, other, 0) { .Ok(_) => "", .Err(why) => why.why.clone() }
+            std.test.assert_eq("why", no, "this request id was already used for something else")
+            s.clock.at = wire.Stamp { n: REMEMBERS_MS + 1 }
+            assert (try s.once(0, call, 0)).is_err() && s.all[0].sent.len() == 1
+            s.all[0].sent = [Once { at: s.clock.at.n, operation: wire.OperationId { hi: 2, lo: n }, no: .None } for n in 0..MOST_ONCE]
+            assert (try s.once(0, call, 0)).is_err() && s.all[0].sent.len() == MOST_ONCE && s.all[0].sent[0].operation.lo == 1
+        })?
+    }
+}

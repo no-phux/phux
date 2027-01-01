@@ -20,3 +20,12 @@ test "a block waits for a person while it asks, until it says that it does somet
     n.says = does(.Done)
     assert n.tells(block, at, mut out) && n.is_at(.Done) && n.finished == Option.Some(at)
 }
+
+test "what could not be started says why, once" {
+    let block = wire.BlockKey {}
+    let run = wire.Run { id: wire.RunId { n: 1 }, server: wire.InstanceId { hi: 0, lo: 1 }, generation: wire.CreatorGeneration { n: 1 }, started: wire.Stamp { n: 1 }, state: .Failed, why: .Some("no such program") }
+    let n = Now { status: does(.Working) }
+    assert n.follow(block, .Some(run.clone())).len() == 2
+    assert n.status == Option.Some(wire.Status { note: .Some("no such program") })
+    assert n.follow(block, .Some(run.clone())).is_empty()
+}

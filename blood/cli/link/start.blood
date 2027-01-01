@@ -114,7 +114,7 @@ priv fn waited(begun: u64, who: str, socket: str) needs { phux.Io } fails { NoSe
 
 priv fn spawned(mut out: phux.Out, socket: str, first: Option<Seed>) needs { phux.Io } fails { NoServer } {
     let log = place.log()
-    if !out.json { out.info("starting the phux server at ${socket} (its log: ${log})") }
+    if !out.json { out.say(.Info, "starting the phux server at ${socket} (its log: ${log})") }
     let writes = opened(log)
     let before = written(log)
     let own = phux.place.server_program() ?? { fail NoServer { why: "phux does not know where its own program is" } }
@@ -179,7 +179,7 @@ priv fn idle(mut out: phux.Out) -> Option<str> needs { phux.Io } {
     if raw.is_empty() { return .None }
     let secs = if phux.is_digits(raw) { std.text.parse_u64(raw) ?? 0 } else { 0 }
     if secs > 0 && secs <= 86400 { return .Some("${secs}") }
-    if !out.json { out.warn("ignoring ${IDLE}=${raw} (want whole seconds, 1..=86400); the auto-spawned server will have no idle limit") }
+    if !out.json { out.say(.Warn, "ignoring ${IDLE}=${raw} (want whole seconds, 1..=86400); the auto-spawned server will have no idle limit") }
     .None
 }
 

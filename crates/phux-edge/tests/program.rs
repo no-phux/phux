@@ -17,6 +17,11 @@ type Tested<T = ()> = Result<T, Box<dyn Error>>;
 
 /// It, with a home of its own and nothing of this user's.
 fn program(home: &tempfile::TempDir) -> Command {
+    program_for(home, &[])
+}
+
+/// The same with these words in front.
+fn program_for(home: &tempfile::TempDir, first: &[&str]) -> Command {
     let mut program = Command::new(edge_bin());
     program
         .env_clear()
@@ -25,6 +30,7 @@ fn program(home: &tempfile::TempDir) -> Command {
         .env("XDG_STATE_HOME", home.path().join("state"))
         .env("XDG_RUNTIME_DIR", home.path())
         .env("PHUX_NO_AUTO_LISTEN", "1")
+        .args(first)
         .arg("--socket")
         .arg(home.path().join("phux2.sock"));
     program
@@ -123,6 +129,38 @@ fn it_listens_and_ends_when_it_is_told() -> Tested {
     Ok(())
 }
 
+/// Asked before there is a server, and with no socket to one.
+#[test]
+fn it_says_beforehand_why_it_would_not_start() -> Tested {
+    let home = tempfile::tempdir()?;
+    let check = |more: &dyn Fn(&mut Command)| {
+        let mut program = program_for(&home, &["--check"]);
+        more(&mut program);
+        program.stdin(Stdio::null()).output()
+    };
+    assert!(check(&|_| ())?.status.success());
+    let refused: [(&dyn Fn(&mut Command), &str); 3] = [
+        (
+            &|edge| drop(edge.args(["--quic", "127.0.0.1:0"])),
+            "[policy] mode",
+        ),
+        (
+            &|edge| drop(edge.env("PHUX_WORKLOAD_MTLS", "1")),
+            "PHUX_WORKLOAD_MTLS is retired",
+        ),
+        (
+            &|edge| drop(edge.env("PHUX_WORKLOAD_KEYS", "/no/keys")),
+            "PHUX_WORKLOAD_KEYS",
+        ),
+    ];
+    for (more, why) in refused {
+        let said = check(more)?;
+        assert_eq!(said.status.code(), Some(1), "{said:?}");
+        assert!(String::from_utf8_lossy(&said.stderr).contains(why), "{said:?}");
+    }
+    Ok(())
+}
+
 #[test]
 fn without_its_server_it_is_gone() -> Tested {
     let home = tempfile::tempdir()?;
@@ -193,7 +231,10 @@ fn with_a_folder_it_keeps_the_log_there() -> Tested {
     assert_eq!(log.hears()?, json!({ "log": env!("CARGO_PKG_VERSION") }));
     let missing = json!({ "n": 1, "count": 2, "from": 0, "to": 1 });
     log.says(&json!({ "missing": missing }))?;
-    assert_eq!(log.hears()?, json!({ "wrote": 1 }));
+    assert_eq!(
+        log.hears()?,
+        json!({ "wrote": 1, "counted": [], "settled": false })
+    );
     log.says(&json!({ "ends": true }))?;
     assert!(log.ends()?.status.success());
     let written = std::fs::read_to_string(dir.join("audit.jsonl"))?;
@@ -264,6 +305,12 @@ fn pipe_with(home: &tempfile::TempDir, more: &str, words: &[&str]) -> Tested<Edg
     let script = "#!/bin/sh
 : >\"$HOME/ssh-ran\"
 case \"$*\" in
+*'-O check'*) ;;
+*BatchMode=yes*) echo silent ;;
+*) echo asks ;;
+esac >>\"$HOME/ssh-ran\"
+case \"$*\" in
+*'-O check'*) exit 1 ;;
 *gone*) echo 'connect to host gone: No route to host' >&2; exit 255 ;;
 *away*) echo 'me@away: Permission denied (publickey).' >&2; exit 255 ;;
 *stdio-bridge*) exec /bin/cat ;;
@@ -303,6 +350,25 @@ fn a_command_has_its_way_to_another_computer() -> Tested {
     assert_eq!(back, frame);
     way.words.get_ref().shutdown(std::net::Shutdown::Both)?;
     assert!(way.ends()?.status.success());
+    Ok(())
+}
+
+/// The terminal may be drawn on by then.
+#[test]
+fn neither_its_login_nor_its_connection_asks() -> Tested {
+    let home = tempfile::tempdir()?;
+    let mut way = pipe(&home, &["pipe", "box"])?;
+    let mut said = String::new();
+    way.words.read_line(&mut said)?;
+    // Once a frame came back, both have run.
+    let mut frame = [0, 0, 0, 1, 0xee];
+    way.words.get_mut().write_all(&frame)?;
+    way.words.read_exact(&mut frame)?;
+    way.words.get_ref().shutdown(std::net::Shutdown::Both)?;
+    assert!(way.ends()?.status.success());
+    let ran = std::fs::read_to_string(home.path().join("ssh-ran"))?;
+    assert!(ran.lines().count() >= 2, "{ran}");
+    assert!(ran.lines().all(|how| how == "silent"), "{ran}");
     Ok(())
 }
 

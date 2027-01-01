@@ -153,17 +153,14 @@ pub fn Host.begins_what_came(mut h: Host) needs { std.sys.Fs, Bsd } {
     if h.starts_again { for one in waits { h.later(.Again(one.0)) } }
 }
 
-/// What was over before anyone came in says what it would run. What ended with a server goes on, also if that was not the
-/// last one: nothing was to begin by itself then, or that one ended before it did. What ended on its own, or was to
-/// stop, stays as it is, and after an upgrade so does all of it.
-pub fn Host.looks_at_what_is_over(mut h: Host) {
-    let begins = h.starts_again && !h.took_over
+/// What was over before anyone came in says what it would run, but for what begins by itself (`begins_what_ended`).
+pub fn Host.names_what_is_over(mut h: Host) {
+    let begins = h.starts_again && h.was is .Null
     let came = [one.0 for one in h.waiting()]
-    for key in h.m.blocks_where({ block => !state.may_be_running(block) }) {
+    for key in h.m.blocks_where({ row => !state.may_be_running(row) }) {
         let .Some(row) = h.m.blocks.get_cloned(key) else { continue }
-        let .Some(run) = row.run else { if !begins || !came.contains(key) { h.later(.NamesAgain(key)) }; continue }
-        let is_so = run.outcome == Option.Some(wire.Open.Known(wire.Outcome.Unobserved)) && run.stop is .None && row.facts.can_run_again
-        h.later(if begins && is_so { .AgainIfOver(key, run.id) } else { .NamesAgain(key) })
+        let goes_on = if row.run is .None { h.starts_again && came.contains(key) } else { begins && ended_with_a_server(row) }
+        if !goes_on { h.later(.NamesAgain(key)) }
     }
 }
 

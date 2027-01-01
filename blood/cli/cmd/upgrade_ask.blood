@@ -28,7 +28,7 @@ pub service Seam {
 pub layer Live(socket: str, quiet: bool): Seam needs { phux.Io } {
     fn send() -> Ack fails { phux.line.Trouble } { sent(socket, quiet, LONG)? }
     fn pause(ms: u64) { std.sys.Clock.sleep(std.time.Duration { ns: (ms * phux.MS).to_i64() }) }
-    fn say(line: str) { if !quiet { let out = phux.Out.of([]); out.info(line) } }
+    fn say(line: str) { if !quiet { let out = phux.Out.of([]); out.say(.Info, line) } }
 }
 
 pub fn asked() -> Ack needs { Seam } fails { phux.line.Trouble } {
@@ -65,7 +65,7 @@ priv fn sent(socket: str, quiet: bool, long: u64) -> Ack needs { phux.Io } fails
             .Err(.Refused(no)) => return .Refused(no.message),
             .Err(why) => fail why,
         }
-        if answer.no_way_back is .Some(why) && !quiet { let out = phux.Out.of([]); out.info(why) }
+        if answer.no_way_back is .Some(why) && !quiet { let out = phux.Out.of([]); out.say(.Info, why) }
         if answer.began { return followed(socket, before, log)? }
         let names = std.text.join(["${e.name} (${e.why})" for e in answer.ends], ", ")
         if quiet || !agreed("end ${names} and upgrade") { return .Refused("it would end ${names}") }
@@ -168,11 +168,11 @@ priv fn log_of(socket: str) -> str needs { phux.Io } { if socket == place.socket
 
 /// Lets the server at `socket` go on as the program that is installed now, in its own place, and waits until it answers
 /// again. What it says when it will not comes back. For the commands that restart a server.
-pub fn in_place(socket: str, quiet: bool) -> Result<(), str> needs { phux.Io } {
+pub fn in_place(socket: str, quiet: bool) needs { phux.Io } fails { phux.Why } {
     let ack = provide { Live(socket, quiet) } { try asked() }
     match ack {
-        .Err(why) => .Err(why.text()),
-        .Ok(.Refused(why)) => .Err(why.clone()),
-        .Ok(_) => .Ok(()),
+        .Err(why) => fail phux.Why { text: why.text() },
+        .Ok(.Refused(why)) => fail phux.Why { text: why },
+        .Ok(_) => {},
     }
 }

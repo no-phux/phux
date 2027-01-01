@@ -9,12 +9,15 @@ use std::time::{Duration, Instant};
 use phux_protocol::wire::{RemoteListenerSlot, RemoteListenerTransport, RemoteListenersReport};
 
 use super::card::Fact;
-use super::{
-    CONNECT_URI_PREFIX, HumanSecret, LinkOutput, LiveListeners, ServerPins, add_pins_to_document,
-    finish_human_mint, format_rfc3339, link_name, mint_pairing_bundle, no_live_server,
-    pair_document, push_link_credentials, rebind_server, resolve_certificate_paths,
-};
+use super::card::{HumanSecret, finish_human_mint};
+use super::identity::resolve_certificate_paths;
+use super::link::{ServerPins, push_link_credentials};
+use super::link_name::link_name;
+use super::mint::mint_pairing_bundle;
+use super::present::{LinkOutput, add_pins_to_document, format_rfc3339, pair_document};
+use super::{LiveListeners, no_live_server, rebind_server};
 use crate::commands::listening::listening;
+use phux_client_runtime::pairing::CONNECT_URI_PREFIX;
 
 /// How long a restarted server gets to report its iroh endpoint.
 const IROH_WAIT: Duration = Duration::from_secs(15);
@@ -219,7 +222,7 @@ fn enable_iroh(config: &Path) -> Result<(), String> {
                 config.display()
             ));
         }
-        None => crate::commands::service::write_paired_mode(config)?,
+        None => super::write_paired_mode(config)?,
         Some(phux_config::PolicyMode::Paired) => {}
     }
     phux_config::settings::write_edit(

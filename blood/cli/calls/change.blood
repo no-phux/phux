@@ -119,7 +119,7 @@ pub fn Calls.call_block(mut c: Calls, args: std.json.Value) -> std.json.Value ne
     let to = wire.BlockRef { host: c.whole()?.view.host, block: c.block(id)?.block.key }
     let answer = try c.links[0].read(to, method, body)
     // `false`: nobody was asked, so what needs a yes is refused.
-    if answer is .Err(no) && no.cause == "not_a_read" { answer = try c.links[0].call_sure(to, method, body, false) }
+    if answer is .Err(no) && no.cause == "not_a_read" { answer = try c.links[0].call(to, method, body, false) }
     let said = c.settle(move answer)?
     let text = std.text.from_utf8_lossy(said.bytes)
     lua.object([("format", lua.text(said.format)), ("result", std.json.Value.parse(text) ?? lua.text(text))])

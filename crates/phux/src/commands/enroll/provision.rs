@@ -14,6 +14,13 @@ use super::events::{EnrollEvent, EnrollFailure};
 use super::server::remote_phux_version;
 use super::ssh::ssh_run;
 
+/// The channel this binary was compiled as.
+pub(crate) fn channel_of_build() -> Channel {
+    phux_config::build_name::channel()
+        .and_then(Channel::parse)
+        .unwrap_or_default()
+}
+
 /// Where the official installer is served.
 const INSTALLER_URL: &str = "https://phux.sh/install";
 
@@ -64,7 +71,7 @@ const INSTALL_DIR: &str = "dir=\"${PHUX_INSTALL_DIR:-${HOME:?HOME is not set}/.l
                            case \"$dir\" in /*) ;; *) dir=\"$PWD/$dir\" ;; esac";
 
 fn install(ssh_host: &str, on_event: &mut dyn FnMut(EnrollEvent)) -> Result<String, EnrollFailure> {
-    let channel = super::super::update::channel::of_build();
+    let channel = channel_of_build();
     on_event(EnrollEvent::PhuxInstalling {
         channel: channel.as_str().to_owned(),
     });
@@ -140,7 +147,7 @@ fn update_if_older(
         to: local.to_owned(),
     });
     let mut argv = vec![remote_phux, "update"];
-    let channel = super::super::update::channel::of_build();
+    let channel = channel_of_build();
     if channel.tracks_commits() {
         argv.extend(["--channel", channel.as_str()]);
     }

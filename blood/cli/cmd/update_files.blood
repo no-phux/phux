@@ -13,11 +13,11 @@ pub fn is_dir(path: str) -> bool needs { std.sys.Fs } {
 }
 
 pub fn sync_directory(dir: str) needs { std.sys.Fs } fails { phux.Refusal } {
-    try { std.sys.Fs.sync_dir_os(std.path.OsPath.from_str(dir))? } catch { e => fail install("could not make directory ${dir} durable: ${said(e)}") }
+    try { std.sys.Fs.sync_dir_os(std.path.OsPath.from_str(dir))? } catch { e => fail refusal(.Install, "could not make directory ${dir} durable: ${said(e)}") }
 }
 
 pub fn sync_file(path: str, what: str) needs { std.sys.Fs } fails { phux.Refusal } {
-    try { flushed(path)? } catch { e => fail install("could not make ${what} ${path} durable: ${said(e)}") }
+    try { flushed(path)? } catch { e => fail refusal(.Install, "could not make ${what} ${path} durable: ${said(e)}") }
 }
 
 priv fn flushed(path: str) needs { std.sys.Fs } fails { std.sys.IoError } {
@@ -28,18 +28,18 @@ priv fn flushed(path: str) needs { std.sys.Fs } fails { std.sys.IoError } {
 
 /// `what` and how it failed is what is said then.
 pub fn moved(from: str, to: str, what: str) needs { std.sys.Fs } fails { phux.Refusal } {
-    try { std.sys.Fs.rename(from, to)? } catch { e => fail install("${what}: ${said(e)}") }
+    try { std.sys.Fs.rename(from, to)? } catch { e => fail refusal(.Install, "${what}: ${said(e)}") }
 }
 
 pub fn remove_dir(dir: str, what: str) needs { std.sys.Fs } fails { phux.Refusal } {
-    try { std.sys.Fs.remove_tree(dir)? } catch { e => fail install("could not ${what} ${dir}: ${said(e)}") }
+    try { std.sys.Fs.remove_tree(dir)? } catch { e => fail refusal(.Install, "could not ${what} ${dir}: ${said(e)}") }
 }
 
 /// The same file under another name too, with its mode, or a copy where the file system has no links.
 pub fn doubled(from: str, to: str, what: str) needs { std.sys.Fs } fails { phux.Refusal } {
     let linked = try std.sys.Fs.link_os(std.path.OsPath.from_str(from), std.path.OsPath.from_str(to))
     if linked is .Ok(_) { return }
-    try { let _ = std.sys.Fs.copy_file(from, to)? } catch { e => fail install("${what}: ${said(e)}") }
+    try { let _ = std.sys.Fs.copy_file(from, to)? } catch { e => fail refusal(.Install, "${what}: ${said(e)}") }
 }
 
 pub fn set_mode(path: str, mode: u16) needs { std.sys.Fs } fails { std.sys.IoError } {
@@ -66,7 +66,7 @@ pub fn staging(bin: str) -> str needs { std.sys.Fs } fails { phux.Refusal } {
     let (pid, nonce) = std.sys.Fs.temp_seed(STAGING)
     let path = "${bin}/${STAGING}${pid}-${nonce}"
     try { std.sys.Fs.create_dir(path)? } catch {
-        e => fail install("could not create a staging directory at ${path}: ${said(e)}\n${bin} must be writable by this user for phux to update in place"),
+        e => fail refusal(.Install, "could not create a staging directory at ${path}: ${said(e)}\n${bin} must be writable by this user for phux to update in place"),
     }
     path
 }

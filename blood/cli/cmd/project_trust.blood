@@ -20,6 +20,11 @@ pub fn is_approved(a: Approval) -> bool needs { phux.Io } fails { phux.repo.Unfi
     store(std.path.join(place.state_dir(), STORE))?.recipes.any({ had => had.is_for(a) && had.sha256 == a.sha256 })
 }
 
+/// Whether any bytes of it were.
+pub fn is_known(a: Approval) -> bool needs { phux.Io } fails { phux.repo.Unfit } {
+    store(std.path.join(place.state_dir(), STORE))?.recipes.any({ had => had.is_for(a) })
+}
+
 /// These bytes, and no longer those that were approved before.
 pub fn approve(a: Approval) needs { phux.Io } fails { phux.repo.Unfit } { let _ = changed(a, true)? }
 

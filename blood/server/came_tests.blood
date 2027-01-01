@@ -7,9 +7,9 @@ priv fn begins_after(outcome: wire.Outcome, begins: bool, took_over: bool, needs
     b.h.change(b.h.makers[0].caller(), .RunEnded { block, run: b.run_of(block), outcome: outcome.clone(), why: .None }, Beside {})?
     b.settle()
     b.h.starts_again = begins
-    b.h.took_over = took_over
-    b.h.looks_at_what_is_over()
-    b.h.looks_at_what_is_over()
+    if took_over { b.h.was = .Bool(true) }
+    b.h.begins_what_ended()
+    b.h.names_what_is_over()
     b.settle()
     for told in b.h.makers[0].told.clone() {
         if told is .Review(r) { b.h.reviewed(creator.Reviewed { request_id: r.request_id, generation: r.generation, options: r.options.clone(), summary: wire.StartSummary { argv: ["/bin/vi"] }, needs_owner }) }

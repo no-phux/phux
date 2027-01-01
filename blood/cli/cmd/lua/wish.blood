@@ -156,8 +156,18 @@ pub fn answer_to(prompt: std.json.Value, picked: std.json.Value, text: std.json.
     if text is .Str { .. } && lua.part(prompt, "allow_other").as_bool() == .Some(true) { lua.object([("other", text.clone())]) } else { none }
 }
 
+/// Whether the opener reads it as an address, and neither as an option of its own nor as a file.
+priv fn has_scheme(url: str) -> bool {
+    let end = url.find(":") ?? { return false }
+    let name = std.bytes.of_str(url[..end].lower())
+    end > 0 && is_letter(name[0]) && name.all({ b => is_letter(b) || b >= '0' && b <= '9' || b == '+' || b == '-' || b == '.' })
+}
+
+priv fn is_letter(b: u8) -> bool { b >= 'a' && b <= 'z' }
+
 /// Opens an address on the computer that the client runs on.
 pub fn opened(url: str) -> std.json.Value needs { std.sys.Process } fails { phux.calls.Wrong } {
+    if !has_scheme(url) { fail phux.calls.bad("url has to be an address with a scheme, such as https://phux.dev") }
     let opener = if std.os.macos() { "open" } else { "xdg-open" }
     // The shell puts it in the background, so nobody has to wait for its end.
     let line = "command -v \"$$1\" >/dev/null || exit 1; \"$$1\" \"$$2\" </dev/null >/dev/null 2>&1 &"

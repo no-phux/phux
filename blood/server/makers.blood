@@ -160,7 +160,10 @@ pub fn Host.start_with(mut h: Host, key: wire.BlockKey, run: wire.RunId, move an
         size, scale, contributed: contributed(block.made_by),
     }
     // Before what waited for it.
-    if h.maker_at(block.made_by.creator, now.generation) is .Some(i) { h.makers[i].told.insert(0, .Start(start)) ?? {} }
+    if h.maker_at(block.made_by.creator, now.generation) is .Some(i) {
+        if !h.makers[i].has_door && h.begins_as_made(key) { h.who.as_made.push(run) }
+        h.makers[i].told.insert(0, .Start(start)) ?? {}
+    }
 }
 
 /// A creator says something. What changes the records waits for its turn, and what comes after that for the same block
@@ -194,7 +197,7 @@ pub fn Host.hear_one(mut h: Host, i: u64, what: wire.FromCreator) {
         .Started(s) => h.report(i, .RunStarted { block: s.block, run: s.run, generation: s.generation, proc: s.proc.clone() }, Beside {}),
         .StartFailed(s) => {
             let outcome: wire.Outcome = .NotStarted(wire.OutcomeNotStarted { stage: s.stage.clone(), errno: s.errno })
-            h.report(i, .RunEnded { block: s.block, run: s.run, outcome, why: .Some(s.message.clone()) }, Beside {})
+            h.report(i, .RunEnded { block: s.block, run: s.run, outcome, why: status_line(s.message) }, Beside {})
         },
         .Ended(s) => {
             let outcome: wire.Outcome = if s.outcome is .Known(how) { how.clone() } else { .Unobserved }
@@ -238,6 +241,14 @@ pub fn Host.reported(mut h: Host, s: creator.Reported) {
         if !h.clients[i].listens() || h.lacks(i, spec.need, s.block) is .Some(_) { continue }
         h.clients[i].tell(news.events(h.m, h.live, h.clients[i].viewer, .None))
     }
+}
+
+/// Whether what this starts shows nothing of the runs before it. Ask once.
+pub fn Host.takes_as_made(mut h: Host, what: wire.ToCreator) -> bool {
+    let .Start(m) = what else { return false }
+    let was = h.who.as_made.contains(m.run)
+    h.who.as_made.retain { run => run != m.run }
+    was
 }
 
 /// The number that people know the block by that is to start.

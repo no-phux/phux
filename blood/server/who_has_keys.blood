@@ -28,6 +28,8 @@ pub struct Who {
     /// For the decision that is made right now. None: it did not ask.
     pub now: Option<WhoIsPaired> = .None,
     priv waits: Vec<(u32, Decides)> = [],
+    /// Runs that begin as their block was made, until their creator is told.
+    pub as_made: Vec<wire.RunId> = [],
     /// It had its time to come, and the doors open without it.
     pub opens: bool = false,
     /// This server started, and has no answer of it yet.

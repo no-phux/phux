@@ -1,0 +1,188 @@
+/// Files beneath an open folder, one name after the other. None of the names is followed where it is a link, so whoever
+/// changes the folder meanwhile leads nobody out of it.
+namespace share
+
+pub shareable extern service Renames {
+    @target(os: "linux")
+    fn renameat2(from_dir: i32, from: std.ffi.CStr, to_dir: i32, to: std.ffi.CStr, flags: u32) -> i32 fails { std.os.Errno } = "renameat2"
+    @target(os: "macos")
+    fn renameatx_np(from_dir: i32, from: std.ffi.CStr, to_dir: i32, to: std.ffi.CStr, flags: u32) -> i32 fails { std.os.Errno } = "renameatx_np"
+    fn kill(pid: i32, signal: i32) -> i32 fails { std.os.Errno } = "kill"
+}
+
+/// What a share works with.
+pub bundle Disk = { std.os.Libc, std.sys.Fs, std.sys.Clock, std.sys.Process, Renames }
+
+/// Fails where anything has the name.
+priv const RENAME_NOREPLACE: u32 = 1
+priv const RENAME_EXCL: u32 = 4
+/// The most names of one folder that are looked at.
+pub const MOST_LOOKED_AT: u64 = 100_000
+priv const CHUNK: u64 = 64 * 1024
+priv const PRIVATE: u32 = 0o600
+
+priv fn not_opened(path: str, e: std.os.Errno) -> No { No { why: if e.code == std.os.ENOENT { "$path does not exist" } else { "could not open $path: ${e.message()}" }, fault: if e.code == std.os.ENOENT { .Missing } else { .Other } } }
+
+/// What has the name in the folder, a link itself. None: nothing has.
+pub fn about(dir: std.os.DirFd, name: str, path: str) -> Option<std.sys.Stat> needs { Disk } fails { No } {
+    let found = dir.fstatat(name, std.os.AT_SYMLINK_NOFOLLOW) catch { e => { if e.code == std.os.ENOENT { return .None }; fail not_opened(path, e) } }
+    .Some(std.sys.stat_meta(found))
+}
+
+/// Why the name was not opened. Who asked hears of a link that it is one.
+priv fn why_closed(dir: std.os.DirFd, name: str, path: str, e: std.os.Errno) -> No needs { Disk } {
+    if (about(dir, name, path) ?? .None) is .Some(it) { if it.kind == .Symlink { return no("$path crosses a symbolic link") } }
+    not_opened(path, e)
+}
+
+/// A new handle on the folder. It reads the names from the start.
+priv fn again(dir: std.os.DirFd, path: str) -> std.os.DirFd needs { Disk } fails { No } { dir.open_dir_at_nofollow(".") catch { e => fail not_opened(path, e) } }
+
+pub fn name_of(path: str) -> str { let at = path.rfind("/") ?? { return path.clone() }; path[at + 1..].clone() }
+
+pub fn up_of(path: str) -> str { let at = path.rfind("/") ?? { return "" }; path[..at].clone() }
+
+/// The folder `up` of `root`, which is opened for `path`. Empty is the root itself.
+pub fn folder_for(root: std.os.DirFd, up: str, path: str) -> std.os.DirFd needs { Disk } fails { No } {
+    let dir = again(root, path)?
+    if up.is_empty() { return dir }
+    for name in up.split("/") {
+        let next = match try dir.open_dir_at_nofollow(name) {
+            .Ok(next) => next,
+            .Err(e) => { let why = why_closed(dir, name, path, e); std.os.DirFd.close_quiet(move dir); fail why },
+        }
+        std.os.DirFd.close_quiet(std.mem.replace(mut dir, move next))
+    }
+    dir
+}
+
+/// The folder that `path` is in.
+pub fn parent(root: std.os.DirFd, path: str) -> std.os.DirFd needs { Disk } fails { No } { folder_for(root, up_of(path), path)? }
+
+/// The folder that `path` is in. It is made if it is not there, and those above it.
+pub fn made_parent(root: std.os.DirFd, path: str) -> std.os.DirFd needs { Disk } fails { No } {
+    let dir = again(root, path)?
+    let up = up_of(path)
+    if up.is_empty() { return dir }
+    for name in up.split("/") {
+        let next = match try child_or_made(dir, name, path, 0o755) {
+            .Ok(next) => next,
+            .Err(why) => { std.os.DirFd.close_quiet(move dir); fail why },
+        }
+        std.os.DirFd.close_quiet(std.mem.replace(mut dir, move next))
+    }
+    dir
+}
+
+pub fn child_or_made(dir: std.os.DirFd, name: str, path: str, mode: u32) -> std.os.DirFd needs { Disk } fails { No } {
+    match try dir.open_dir_at_nofollow(name) {
+        .Ok(there) => return there,
+        .Err(e) => if e.code != std.os.ENOENT { fail why_closed(dir, name, path, e) },
+    }
+    if (try dir.mkdir_at_bytes(std.bytes.of_str(name), mode)) is .Err(e) { if e.code != std.os.EEXIST { fail not_opened(path, e) } }
+    dir.open_dir_at_nofollow(name) catch { e => fail why_closed(dir, name, path, e) }
+}
+
+/// A name in a folder, and what it is.
+pub struct Found { pub name: str, pub about: std.sys.Stat }
+
+/// The names of a folder, and whether there are more than are looked at. What is no text has no path here.
+pub fn names_in(dir: std.os.DirFd) -> (Vec<Found>, bool) needs { Disk } fails { No } {
+    let fresh = again(dir, "the folder")?
+    defer std.os.DirFd.close_quiet(move fresh)
+    let (out, cursor, chunk): (Vec<Found>, std.os.DirCursor, std.bytes.Bytes) = ([], std.os.DirCursor.new(), std.bytes.Bytes.new())
+    loop {
+        let .Some(one) = cursor.next(fresh, mut chunk, CHUNK) catch { e => fail not_opened("the folder", e) } else { break }
+        let name = std.text.from_utf8(chunk.view_of()[one.name_off..one.name_off + one.name_len].to_vec()) ?? { continue }
+        if out.len() >= MOST_LOOKED_AT { return (out, true) }
+        let about = std.sys.stat_meta(dir.fstatat(name, std.os.AT_SYMLINK_NOFOLLOW) ?? { continue })
+        out.push(Found { name, about })
+    }
+    (out, false)
+}
+
+priv const TO_READ: i32 = std.os.O_RDONLY | std.os.O_NONBLOCK | std.os.O_CLOEXEC
+
+/// A file, opened without waiting for the other end of a pipe.
+pub fn file_in(dir: std.os.DirFd, name: str, path: str) -> std.os.Fd needs { Disk } fails { No } {
+    dir.open_at_bytes(std.bytes.of_str(name), TO_READ | std.os.o_nofollow(), 0) catch { e => fail why_closed(dir, name, path, e) }
+}
+
+/// All of an open file up to `most` bytes, and one more if it has more.
+pub fn all_of(fd: std.os.Fd, path: str, most: u64) -> Vec<u8> needs { Disk } fails { No } {
+    let out = std.bytes.Bytes.new()
+    while out.len() <= most {
+        let n = std.sys.Fs.read_at(fd, out.len(), most + 1 - out.len(), mut out) catch { why => fail no("$path: ${why}") }
+        if n == 0 { break }
+    }
+    std.bytes.Bytes.into_vec(move out)
+}
+
+pub fn taken(path: str) -> No { No { why: "$path already exists", fault: .Taken } }
+
+/// Gives a file another name, which nothing may have yet.
+pub fn rename_new(from_dir: std.os.DirFd, from: str, to_dir: std.os.DirFd, to: str, path: str) needs { Disk } fails { No } {
+    let odd = no("$path is not a path inside this directory")
+    let moved = provide { std.mem.Arena } {
+        let (old, new) = (std.ffi.CStr.from_str(from) ?? { fail odd }, std.ffi.CStr.from_str(to) ?? { fail odd })
+        if std.os.target() is .MacOs { try Renames.renameatx_np(from_dir.raw_fd(), old, to_dir.raw_fd(), new, RENAME_EXCL) } else { try Renames.renameat2(from_dir.raw_fd(), old, to_dir.raw_fd(), new, RENAME_NOREPLACE) }
+    }
+    if moved is .Err(e) { fail if e.code == std.os.EEXIST { taken(path) } else { not_opened(path, e) } }
+}
+
+/// Writes all of a file. Whoever reads it meanwhile has the old one or the new one, and after a power cut there is one of
+/// them. With `is_new` nothing may have the name.
+pub fn write_file(root: std.os.DirFd, path: str, bytes: [u8], is_new: bool) needs { Disk } fails { No } {
+    let dir = made_parent(root, path)?
+    defer std.os.DirFd.close_quiet(move dir)
+    write_in(dir, name_of(path), path, bytes, is_new)?
+}
+
+pub fn write_in(dir: std.os.DirFd, name: str, path: str, bytes: [u8], is_new: bool) needs { Disk } fails { No } {
+    drop_left_over(dir)
+    let mode = PRIVATE
+    if about(dir, name, path)? is .Some(was) {
+        if is_new { fail taken(path) }
+        check_plain(was, path)?
+        // A script stays one, and nothing is given to another user.
+        mode = (was.mode & 0o777).to_u32()
+    }
+    let temp = "$TEMP${std.sys.Process.pid()}-${std.sys.Clock.now()}"
+    let flags = std.os.O_RDWR | std.os.O_CREAT | std.os.O_EXCL | std.os.O_CLOEXEC | std.os.o_nofollow()
+    let fd = dir.open_at_bytes(std.bytes.of_str(temp), flags, PRIVATE) catch { e => fail not_opened(path, e) }
+    defer std.os.close_quiet(move fd)
+    if (try fills(fd, path, bytes, mode)) is .Err(why) { dir.unlink_at(temp, 0) ?? {}; fail why }
+    let moved = if is_new { try rename_new(dir, temp, dir, name, path) } else { try rename_over(dir, temp, name, path) }
+    if moved is .Err(why) { dir.unlink_at(temp, 0) ?? {}; fail why }
+    // Everybody sees the new file by now, so this can not fail any more.
+    dir.sync() ?? {}
+}
+
+priv fn rename_over(dir: std.os.DirFd, from: str, to: str, path: str) needs { Disk } fails { No } {
+    dir.rename_at_bytes(std.bytes.of_str(from), dir, std.bytes.of_str(to)) catch { e => fail not_opened(path, e) }
+}
+
+priv fn fills(fd: std.os.Fd, path: str, bytes: [u8], mode: u32) needs { Disk } fails { No } {
+    if mode != PRIVATE { std.os.fchmod(fd.borrow().raw_fd(), mode) catch { e => fail not_opened(path, e) } }
+    std.os.write_all(fd, bytes) catch { e => fail not_opened(path, e) }
+    std.sys.Fs.sync(fd, .Stable) catch { why => fail no("$path: ${why}") }
+}
+
+/// Only a file with one name is changed: another name of it may be outside of the share.
+pub fn check_plain(it: std.sys.Stat, path: str) fails { No } {
+    if it.kind == .File && it.nlink == 1 { return }
+    fail no("$path ${match it.kind { .File => "has another name (a hard link), which may be outside of the share", .Dir => "is a folder", .Symlink => "is a link", _ => "is not a file" }}")
+}
+
+/// A server that was killed while it wrote left a file with its number. Those of servers that still run stay.
+priv fn drop_left_over(dir: std.os.DirFd) needs { Disk } {
+    for one in (names_in(dir) ?? { return }).0 {
+        if !key_of(one.name).starts_with(TEMP) { continue }
+        let rest = key_of(one.name)[TEMP.len()..].clone()
+        let pid = std.num.parse_i32(rest[..rest.find("-") ?? rest.len()]) ?? 0
+        if pid > 0 && runs(pid) { continue }
+        dir.unlink_at(one.name, 0) ?? {}
+    }
+}
+
+pub fn runs(pid: i32) -> bool needs { Renames } { match try Renames.kill(pid, 0) { .Ok(_) => true, .Err(e) => e.code != std.os.ESRCH } }

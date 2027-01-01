@@ -88,7 +88,7 @@ pub fn Address.claim(named: str) -> Address needs { std.sys.Fs, std.sys.Env, std
 
 /// Commands look at this lock to tell a busy server from a dead one, so its name is the one they know.
 priv fn lock(path: str) -> std.os.Fd needs { std.sys.Fs, std.sys.Clock } fails { Refused } {
-    let fd = std.sys.Fs.open("${path}.lock", .ReadWriteCreateNoFollow) ?? { fail refused("${path}.lock can not be opened") }
+    let fd = std.sys.Fs.open("${path}.lock", .ReadWriteCreateNoFollow) catch { why => fail refused("${path}.lock can not be opened: $why") }
     let held: Option<str> = try { take(fd, path)?; .None } catch { Refused { why, .. } => .Some(why) }
     if held is .Some(why) {
         std.sys.Fs.close_quiet(move fd)
@@ -105,7 +105,7 @@ priv fn take(fd: std.os.Fd, path: str) needs { std.sys.Fs, std.sys.Clock } fails
             .Ok(_) => return,
             .Err(e) => if !(e.kind is .WouldBlock) { fail refused("${path}.lock can not be locked") },
         }
-        if std.sys.Clock.now() >= until { fail refused("${path} is held by another phux server") }
+        if std.sys.Clock.now() >= until { fail refused("a phux server has ${path} already") }
         std.sys.Clock.sleep(std.time.nanos(LOCK_AGAIN_NS))
     }
 }

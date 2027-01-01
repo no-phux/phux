@@ -16,7 +16,7 @@ const WSS_UPGRADE_DEADLINE: Duration = Duration::from_millis(1500);
 /// Anything short of an answer leaves the entry as it was, and so does a
 /// route that went unanswered lately ([`enroll::udp_unanswered`]): the
 /// ssh attach that follows checks UDP again in the background.
-pub(super) fn promote_direct_route(entry: RemoteEntry) -> RemoteEntry {
+pub(crate) fn promote_direct_route(entry: RemoteEntry) -> RemoteEntry {
     if quic_candidate(&entry).is_some_and(|route| enroll::udp_unanswered(&route)) {
         return entry;
     }

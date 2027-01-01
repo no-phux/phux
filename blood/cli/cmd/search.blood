@@ -67,7 +67,7 @@ pub fn run(c: Search, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Re
         let l = phux.link.here(mut out, false)?
         let silent: u64 = 0
         let (places, names) = everywhere(mut l)?
-        if !places.is_empty() && (c.pattern.len() > MOST_TEXT || c.pattern.contains("\n")) { fail phux.misused("a search is for a short text on one line", "") }
+        if !places.is_empty() && (c.pattern.len() > MOST_TEXT || c.pattern.contains("\n")) { fail phux.refused("usage_error", "a search is for a short text on one line", "", 2) }
         let from: u64 = 0
         while from < places.len() {
             let to = std.num.min(from + MOST_BLOCKS, places.len())
@@ -75,7 +75,7 @@ pub fn run(c: Search, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Re
             silent += look(mut l, mut query, names[from..to], mut found.hits)?
             from = to
         }
-        if silent > 0 { out.warn("${silent} blocks did not answer in time and were left out") }
+        if silent > 0 { out.say(.Warn, "${silent} blocks did not answer in time and were left out") }
         found.hits.sort_by_key({ h => h.lines_up })
         found.hits.truncate(c.limit)
     }
@@ -104,7 +104,7 @@ priv fn look(mut l: phux.link.Link, mut q: Query, names: [(str, str)], mut hits:
     let silent: u64 = 0
     let (counted, before): (u16, u32) = (0, 0)
     loop {
-        let text = match l.read_host_with(METHOD, std.json.encode(q))? { .Ok(t) => t, .Err(no) => fail phux.link.refusal(.Refused(no)) }
+        let text = match l.read_host_json(METHOD, std.json.encode(q))? { .Ok(t) => t, .Err(no) => fail phux.link.refusal(.Refused(no)) }
         let page = std.json.decode<Page>(text) ?? { fail phux.link.refusal(.Nonsense("its search can't be read")) }
         for m in page.hits {
             if m.pane.to_u64() >= names.len() { continue }

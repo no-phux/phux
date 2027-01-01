@@ -8,17 +8,17 @@ pub fn read(path: str) -> Option<str> needs { std.sys.Fs } {
 }
 
 /// Puts `text` in the place of what stands there, and goes through a link.
-pub fn write(path: str, text: str) -> Result<(), str> needs { std.sys.Fs } {
-    match try std.sys.Fs.write(path, std.bytes.of_str(text)) { .Ok(_) => .Ok(()), .Err(e) => .Err(phux.line.in_words(e)) }
+pub fn write(path: str, text: str) needs { std.sys.Fs } fails { phux.Why } {
+    std.sys.Fs.write(path, std.bytes.of_str(text)) catch { e => fail phux.Why { text: phux.line.in_words(e) } }
 }
 
 /// Says who may read, write or run a file.
-pub fn with_mode(path: str, mode: u32) -> Result<(), str> needs { std.sys.Fs, std.os.Libc } {
-    let fd = match try std.sys.Fs.open(path, .Read) { .Ok(fd) => move fd, .Err(e) => return .Err(phux.line.in_words(e)) }
+pub fn with_mode(path: str, mode: u32) needs { std.sys.Fs, std.os.Libc } fails { phux.Why } {
+    let fd = std.sys.Fs.open(path, .Read) catch { e => fail phux.Why { text: phux.line.in_words(e) } }
     let raw = std.os.into_raw(move fd)
     let done = try std.os.fchmod(raw, mode)
     std.sys.Fs.close_quiet(std.os.from_raw(raw))
-    match done { .Ok(_) => .Ok(()), .Err(e) => .Err("${e}") }
+    if done is .Err(e) { fail phux.Why { text: "${e}" } }
 }
 
 /// What is read of a program, in bytes.
