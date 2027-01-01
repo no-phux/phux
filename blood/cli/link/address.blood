@@ -1,0 +1,23 @@
+/// The number of a block, with the computer that it is on.
+namespace phux.address
+
+/// Where a block is, seen from who reads the answer.
+@derive(Eq, Show)
+pub enum Home {
+    /// On the computer that this command was typed on.
+    Here,
+    /// On the one of this name.
+    On(str),
+}
+
+/// `@3`, or `box/@3`. Numbers are counted on each computer anew, so a bare one that came from elsewhere means another
+/// block here. That is why an address gives its number to nobody: `text` is all there is to get, and it has the
+/// computer. `wire.Alias` is what the server says, and nothing prints one.
+@derive(Eq, Show)
+pub struct Address { priv number: u32, priv home: Home }
+
+pub fn Address.of(alias: wire.Alias, home: Home) -> Address { Address { number: alias.n, home: home.clone() } }
+
+pub fn Address.text(a: Address) -> str {
+    match a.home { .Here => "@${a.number}", .On(computer) => "${computer}/@${a.number}" }
+}

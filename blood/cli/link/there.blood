@@ -1,0 +1,54 @@
+/// `--remote [USER@]HOST[:PORT]`: another computer.
+///
+/// Everything that reaches one will begin here: `phux.link.open` asks `dial` for a connection, and the link above it
+/// does not know how it was made. Dialing (QUIC, TLS, iroh, ssh) is still Rust, so for now `dial` refuses.
+namespace phux.there
+
+@derive(Eq, Show)
+pub struct Place { pub user: str, pub host: str, pub port: Option<u16> }
+
+/// Hands over a connected socket that carries the frames of protocol 2, once there is something that dials.
+pub fn dial(at: Place) -> i32 fails { phux.Refusal } { fail phux.not_here("`--remote`") }
+
+/// What people see before each address of that computer.
+pub fn Place.name(p: Place) -> str { if p.user.is_empty() { p.host.clone() } else { "${p.user}@${p.host}" } }
+
+pub fn read(typed: str, label: str) -> Place fails { phux.Refusal } {
+    let raw = typed.trim()
+    if raw.is_empty() { fail no("${label} needs a target, e.g. ${label} me@mini") }
+    if raw.contains("://") {
+        fail no("${label} takes [USER@]HOST[:PORT], not a URI (got ${phux.quoted(raw)}); register a full endpoint with `phux host add NAME ${raw}`")
+    }
+    let from = if raw.contains("@") { (raw.rfind("@") ?? 0) + 1 } else { 0 }
+    if from == 1 { fail no("${label} target ${phux.quoted(raw)} has an empty user") }
+    let user = if from == 0 { "" } else { raw[..from - 1].clone() }
+    let (host, port) = host_and_port(raw[from..].clone(), label)?
+    if host.is_empty() { fail no("${label} target ${phux.quoted(raw)} has an empty host") }
+    let first = host.byte(0)
+    if host.contains("/") || first == '@' || first == '#' || first == '.' || first == '=' {
+        fail no("${label} host ${phux.quoted(host)} must not contain '/' or start with a selector sigil (@ # . =)")
+    }
+    Place { user, host, port }
+}
+
+priv fn no(message: str) -> phux.Refusal { phux.misused(message, "run `phux --help` for usage") }
+
+priv fn host_and_port(rest: str, label: str) -> (str, Option<u16>) from {} fails { phux.Refusal } {
+    if rest.starts_with("[") {
+        let end = rest.find("]") ?? { fail no("${label} target ${phux.quoted(rest)} has an unclosed '['") }
+        let host = rest[1..end].clone()
+        let tail = rest[end + 1..].clone()
+        if tail.is_empty() { return (host, .None) }
+        if !tail.starts_with(":") { fail no("${label} target ${phux.quoted(rest)} has trailing text after ']'") }
+        return (host, .Some(port_of(tail[1..], label)?))
+    }
+    let parts = rest.split(":")
+    if parts.len() != 2 { return (rest.clone(), .None) }
+    (parts[0].clone(), .Some(port_of(parts[1], label)?))
+}
+
+priv fn port_of(text: str, label: str) -> u16 fails { phux.Refusal } {
+    let n = if phux.is_digits(text) { std.text.parse_u64(text) ?? 0 } else { 0 }
+    if n == 0 || n > 65535 { fail no("${label} port ${phux.quoted(text)} must be 1..=65535") }
+    n.to_u16()
+}

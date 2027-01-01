@@ -75,7 +75,6 @@ priv fn stop_of(words: [str]) -> str {
             .UnknownWord(w) => "word ${w}",
             .AfterDashes(t) => "dashes ${t.shown()}",
             .NoValue(t) => "value ${t.shown()}",
-            .Twice(t) => "twice ${t.shown()}",
             .Missing(t) => "missing ${t.shown()}",
             .Both(a, b) => "both ${a.shown()} ${b.shown()}",
             .NoSubcommand => "subcommand",
@@ -126,7 +125,7 @@ test "what is wrong has a name" {
     assert stop_of(["ls", "a", "b"]) == "word b"
     assert stop_of(["lss"]) == "word lss"
     assert stop_of(["ls", "--all", "work"]) == "both [SESSION] --all"
-    assert stop_of(["ls", "--all", "--all"]) == "twice --all"
+    assert stop_of(["ls", "--all", "--all"]) == stop_of(["ls", "--all"])
     assert stop_of(["ls", "--count"]) == "value --count"
     assert stop_of(["tag"]) == "subcommand"
     assert stop_of(["tag", "add", "@7"]) == "missing <TAGS>…"

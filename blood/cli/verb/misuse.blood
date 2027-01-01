@@ -58,7 +58,6 @@ pub fn explain(root: Node, line: Line, why: Misuse, words: Vec<str>) -> Lesson {
         .UnknownWord(word) => unknown_word(root, line, word, words),
         .AfterDashes(t) => Lesson { message: "'${t.shown()}' can only be given after '--'", below: "\n${usage}" },
         .NoValue(t) => Lesson { message: if t.said.joined { "equal sign is needed when assigning values to '--${t.long}=<${t.metavar()}>'" } else { "a value is required for '${t.shown()} <${t.metavar()}>' but none was supplied" }, below: more },
-        .Twice(t) => Lesson { message: "the argument '${t.shown()}' cannot be used multiple times", below: "\n${usage}" },
         .Missing(t) => Lesson { message: "the following required arguments were not provided:", below: "  ${t.shown()}\n\n${usage}", hint: needs_a_name(here, t, words) },
         .Both(a, b) => Lesson { message: "the argument '${a.shown()}' cannot be used with '${b.shown()}'", below: "\n${usage}" },
         .NoSubcommand => {

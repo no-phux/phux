@@ -25,7 +25,6 @@ pub enum Misuse {
     /// The words of this argument come after `--`.
     AfterDashes(Take),
     NoValue(Take),
-    Twice(Take),
     Missing(Take),
     Both(Take, Take),
     NoSubcommand,

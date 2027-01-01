@@ -2,7 +2,7 @@
 namespace phux
 
 /// What people read, and the number that it is built with.
-pub const VERSION: str = "2.0.0"
+pub const VERSION: str = "0.194.0" // x-release-please-version
 
 /// What a command may use.
 pub bundle Io = {
@@ -28,7 +28,10 @@ priv fn started(typed: Vec<str>, mut out: Out) -> u8 needs { Io } {
 
 priv fn run(root: Node, move line: Line, mut out: Out) -> u8 needs { Io } fails { Refusal } {
     let given = line.given[0].clone()
-    let asked = Root.take(mut given) ?? { fail misused("the options before the command do not fit", "run `phux --help` for usage") }
+    let asked = match try Root.take(mut given) {
+        .Ok(a) => a,
+        .Err(why) => return stopped(root, line, why, std.os.args(), mut out),
+    }
     may(asked, root, line)?
     out.socket = asked.socket ?? ""
     let .Some(leaf) = root.at(line.path).leaf else { fail not_here("attaching a terminal") }
@@ -51,8 +54,13 @@ priv fn may(asked: Root, root: Node, line: Line) fails { Refusal } {
     if asked.skill is .Some(_) && !line.path.is_empty() { fail misused("--skill is a standalone endpoint and cannot be combined with a command", usage) }
     if asked.capabilities { fail misused("--capabilities requires --json", "run `phux --capabilities --json`") }
     if line.path.is_empty() { return }
-    if asked.rec is .Some(_) { fail misused("--rec applies to `phux` and `phux attach`; to record a pane, run `phux rec`", usage) }
-    if asked.remote is .Some(_) { fail misused("--remote goes after the command", usage) }
+    if asked.rec is .Some(_) { fail misused("a root `--rec` belongs to the naked `phux` attach alone; use `phux attach --rec PATH` to record an attach, or `phux rec TARGET -o PATH` for headless capture", usage) }
+    if asked.remote is .Some(_) { fail misused("a root `--remote` belongs to the naked `phux` attach alone; place it after the verb instead (`phux ls --remote HOST`; `ls`, `new`, `kill`, `rename`, and `detach` take it), or use `phux attach --remote HOST` to name a session, a `--code`, or `--no-enroll`", usage) }
+    for slot in line.given[line.given.len() - 1].slots {
+        if slot.take.name != "remote" || slot.words.is_empty() { continue }
+        if asked.socket is .Some(_) { fail misused("--socket dials a local UDS and cannot combine with --remote; drop one", usage) }
+        let _ = phux.there.read(slot.words[slot.words.len() - 1], "--remote")?
+    }
     if asked.socket is .Some(_) && here.spec.said.alone {
         fail misused("`phux ${here.name()}` never dials a server, so --socket has no effect here; drop it", usage)
     }

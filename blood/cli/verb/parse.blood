@@ -150,16 +150,11 @@ priv fn Reader.word(mut r: Reader, root: Node, word: str) fails { Misuse } {
 /// What no single word shows: one that is there twice, two that exclude each other, one that is missing.
 priv fn Line.check(l: Line, root: Node) fails { Misuse } {
     for i in 0..l.given.len() {
-        l.given[i].once()?
         l.given[i].apart()?
         l.given[i].whole()?
     }
     let here = root.at(l.path)
     if !here.under.is_empty() && here.leaf is .None && !l.path.is_empty() { fail .NoSubcommand }
-}
-
-priv fn Given.once(g: Given) fails { Misuse } {
-    for s in g.slots { if s.times > 1 && !s.take.is_list() { fail .Twice(s.take.clone()) } }
 }
 
 /// Two options come before an argument and an option: those are the two that somebody typed.
@@ -175,7 +170,11 @@ priv fn Given.apart(g: Given) fails { Misuse } {
     }
     for i in 0..there.len() {
         if there[i].said.group.is_empty() { continue }
-        for j in i + 1..there.len() { if there[j].said.group == there[i].said.group { fail .Both(there[i].clone(), there[j].clone()) } }
+        for j in i + 1..there.len() {
+            if there[j].said.group != there[i].said.group { continue }
+            let (a, b) = if there[i].is_option() { (i, j) } else { (j, i) }
+            fail .Both(there[a].clone(), there[b].clone())
+        }
     }
 }
 
