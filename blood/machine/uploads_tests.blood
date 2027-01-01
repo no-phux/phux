@@ -1,0 +1,124 @@
+/// Files from clients.
+namespace machine
+
+priv fn piece(id: u8, offset: u64, data: str, whole: str = "") -> Put {
+    Put { id: [id; 16].to_vec(), offset, ending: "png", data: std.bytes.of_str(data).clone(), sha256: if whole.is_empty() { .None } else { .Some(std.crypto.sha256(std.bytes.of_str(whole)).to_vec()) } }
+}
+
+/// The piece as a client writes it.
+priv fn in_bytes(p: Put) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    out.push_bytes(p.id)
+    out.push_u64_be(p.offset)
+    push_text(mut out, p.ending)
+    out.push_u32_be(p.data.len().to_u32())
+    out.push_bytes(p.data)
+    out.push_byte(if p.sha256 is .Some(_) { 1 } else { 0 })
+    if p.sha256 is .Some(sum) { out.push_bytes(sum) }
+    std.bytes.Bytes.into_vec(move out)
+}
+
+/// Where it is then, how much of it is there, or why not.
+priv fn sent(u: Uploads, p: Put, whose: str = "owner") -> (u64, str) needs { std.sys.Fs, std.sys.Clock, std.os.Libc } {
+    let landed = u.take(whose, p) catch { why => return (0, "${why.code}: ${why.message}") }
+    (landed.next, landed.path ?? "")
+}
+
+priv fn files_in(dir: str) -> u64 needs { std.sys.Fs } { (std.sys.Fs.list(dir) ?? []).len() }
+
+test "a piece reads as it was written, and nothing else does" {
+    let p = piece(7, 5, "ab", "ab")
+    let bytes = in_bytes(p)
+    assert Put.read(bytes)? == p && Put.read(in_bytes(piece(7, 5, "ab")))?.sha256 is .None
+    bytes.push(0)
+    assert (try Put.read(bytes)) is .Err(_) && (try Put.read(in_bytes(p)[..30])) is .Err(_)
+    assert (try Put.read(in_bytes(Put { data: std.bytes.of_str(std.text.repeat("x", MOST_IN_PIECE + 1)).clone(), ..p.clone() }))) is .Err(_) && Put.read(in_bytes(Put { data: std.bytes.of_str(std.text.repeat("x", MOST_IN_PIECE)).clone(), ..p.clone() }))?.data.len() == MOST_IN_PIECE
+}
+
+test "what a client is told is a result of phux 1.x" {
+    assert said_landed(.Ok(Landed { next: 4, path: .Some("/a") })).bytes == [1, 4, 4, 0, 0, 0, 0, 2, 4, 17, 1, 5, 0, 0, 0, 0, 0, 0, 0, 4, 1, 0, 0, 0, 2, 47, 97]
+    assert said_landed(.Err(invalid("no"))).bytes[10..] == [2, 0, 200, 0, 0, 0, 2, 110, 111]
+}
+
+test "a file is there once all of it came, and a piece may come twice" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = std.r#test.TempDir.new()?
+        defer { dir.close_quiet() }
+        let u = Uploads { dir: "${dir.path()}/up" }
+        assert sent(u, piece(1, 0, "hello ")) == (6, "") && sent(u, piece(1, 0, "hello ")) == (6, "")
+        assert std.sys.Fs.lstat(u.dir)?.mode & 0o777 == 0o700 && std.sys.Fs.lstat(u.paths(piece(1, 0, "").name("owner"), "png").part)?.mode & 0o777 == 0o600
+        let (len, path) = sent(u, piece(1, 6, "world", "hello world"))
+        assert len == 11 && std.sys.Fs.read_text(path)? == "hello world" && sent(u, piece(1, 6, "world", "hello world")) == (11, path.clone())
+        // Another ending, and the same name from somebody else, is another file.
+        assert sent(u, Put { ending: "jpg", ..piece(1, 6, "world", "hello world") }).1.contains("extension changed")
+        let (_, other) = sent(u, piece(1, 0, "theirs", "theirs"), "credential:other")
+        assert other != path && !other.is_empty() && std.sys.Fs.read_text(path)? == "hello world"
+        assert sent(u, piece(1, 6, "earth")).1.contains("do not match the completed") && sent(u, piece(1, 11, "more")).1.contains("extends beyond")
+    }
+}
+
+test "a gap, other bytes, a name that is a path and a wrong digest are refused" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = std.r#test.TempDir.new()?
+        defer { dir.close_quiet() }
+        let u = Uploads { dir: dir.path().clone() }
+        assert sent(u, piece(2, 1, "x")).1.contains("expected at most 0, got 1")
+        assert sent(u, piece(2, 0, "abc")) == (3, "") && sent(u, piece(2, 0, "xbc")).1.contains("do not match the retained")
+        for ending in ["../png", "", "a.b", "12345678901234567"] { assert sent(u, Put { ending: ending.clone(), ..piece(3, 0, "x") }).1.contains("letters or digits") }
+        assert sent(u, piece(3, 0, "")).1.contains("progress") && sent(u, piece(3, 0xffff_ffff_ffff_ffff, "x")).1.contains("byte limit")
+        assert sent(u, piece(2, 0, "ab", "ab")).1.contains("ends before")
+        // Nothing stays of what came wrong.
+        let before = files_in(u.dir)
+        assert sent(u, piece(2, 3, "", "something else")).1.contains("SHA-256") && files_in(u.dir) == before - 2
+    }
+}
+
+test "somebody's link in the folder is not written through" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = std.r#test.TempDir.new()?
+        defer { dir.close_quiet() }
+        let u = Uploads { dir: dir.path().clone() }
+        std.sys.Fs.symlink("${u.dir}/mine", u.paths(piece(4, 0, "").name("owner"), "png").part)?
+        assert sent(u, piece(4, 0, "x")).1.starts_with("io:") && !std.sys.Fs.exists("${u.dir}/mine")?
+    }
+}
+
+test "the folder holds so many files and so much, and what began may go on" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = std.r#test.TempDir.new()?
+        defer { dir.close_quiet() }
+        let few = Uploads { dir: "${dir.path()}/few", most_files: 2 }
+        assert !sent(few, piece(1, 0, "one", "one")).1.is_empty() && sent(few, piece(2, 0, "tw")) == (2, "")
+        assert sent(few, piece(3, 0, "three")).1.contains("PHUX_UPLOAD_MAX_FILES") && sent(few, piece(2, 2, "o", "two")).0 == 3
+        assert sent(Uploads { most_files: 0, ..few.clone() }, piece(3, 0, "three")).0 == 5
+        let small = Uploads { dir: "${dir.path()}/small", most_bytes: 10 }
+        let path = sent(small, piece(1, 0, "123456", "123456")).1
+        assert sent(small, piece(2, 0, "123")) == (3, "") && sent(small, piece(2, 3, "45")).1.contains("PHUX_UPLOAD_MAX_BYTES")
+        // What was refused takes no room, and what is there adds nothing.
+        assert sent(small, piece(3, 0, "1234", "1234")).0 == 4 && sent(small, piece(1, 0, "123456", "123456")) == (6, path)
+    }
+}
+
+test "what began a day ago is thrown away, and what is whole stays" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = std.r#test.TempDir.new()?
+        defer { dir.close_quiet() }
+        let u = Uploads { dir: dir.path().clone() }
+        assert sent(u, piece(1, 0, "stale")).0 == 5 && sent(u, piece(2, 0, "fresh")).0 == 5
+        let path = sent(u, piece(3, 0, "done", "done")).1
+        let old = std.sys.FileTime.At { value: std.time.Timestamp { ns: std.sys.Clock.wall().ns - DAY_NS - 1_000_000_000 } }
+        let stale = u.paths(piece(1, 0, "").name("owner"), "png")
+        for one in [stale.part.clone(), stale.meta.clone(), path.clone(), u.paths(piece(3, 0, "").name("owner"), "png").meta] { std.sys.Fs.set_times(one, old, old)? }
+        assert files_in(u.dir) == 6 && sent(u, piece(4, 0, "next")).0 == 4 && files_in(u.dir) == 6
+        assert !std.sys.Fs.exists(stale.part)? && !std.sys.Fs.exists(stale.meta)? && std.sys.Fs.exists(path)?
+    }
+}
+
+test "the folder is where the server was told" {
+    let a = Around { env: ["HOME=/h", "XDG_DATA_HOME="] }
+    assert a.uploads()?.dir == "/h/.local/share/phux/uploads" && a.uploads()?.most_files == 10_000
+    a.env = ["HOME=/h", "XDG_DATA_HOME=/d", "PHUX_UPLOAD_MAX_FILES=0", "PHUX_UPLOAD_MAX_BYTES=5"]
+    assert a.uploads()?.dir == "/d/phux/uploads" && a.uploads()?.most_files == 0 && a.uploads()?.most_bytes == 5
+    a.env.push("PHUX_UPLOAD_DIR=/u")
+    assert a.uploads()?.dir == "/u" && (try Around {}.uploads()) is .Err(_)
+}

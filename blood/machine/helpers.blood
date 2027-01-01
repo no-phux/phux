@@ -1,0 +1,56 @@
+/// The programs that look something up for the server, `git`, `gh` and the `phux` beside it. They are known by the numbers
+/// of their processes, so that the server can end these before it ends, and nothing else that it started.
+namespace machine
+
+pub shareable service Helpers {
+    /// It has started. False when none may run any more.
+    fn began(pid: i32) -> bool
+    /// It was waited for.
+    fn ended(pid: i32)
+    /// From now on one may run, or none.
+    fn allows(may: bool)
+    fn may_run() -> bool
+    fn all() -> Vec<i32>
+}
+
+priv struct Listed { running: Vec<i32> = [], is_shut: bool = false }
+
+/// The one list of this process.
+pub layer OneList: Helpers {
+    let list: std.sync.Shared<std.sync.Mutex<Listed>> = std.sync.Shared.new_mutex<Listed>(Listed {})
+    fn began(pid: i32) -> bool { std.sync.Shared.with_mutex<Listed, bool>(list, |mut l: Listed| -> bool { l.running.push(pid); !l.is_shut }) }
+    fn ended(pid: i32) { std.sync.Shared.with_mutex<Listed, ()>(list, |mut l: Listed| { l.running.retain { one => one != pid } }) }
+    fn allows(may: bool) { std.sync.Shared.with_mutex<Listed, ()>(list, |mut l: Listed| { l.is_shut = !may }) }
+    fn may_run() -> bool { std.sync.Shared.with_mutex<Listed, bool>(list, |mut l: Listed| -> bool { !l.is_shut }) }
+    fn all() -> Vec<i32> { std.sync.Shared.with_mutex<Listed, Vec<i32>>(list, |mut l: Listed| -> Vec<i32> { l.running.clone() }) }
+}
+
+/// What a program said. `is_cut` if that was more than there is room for.
+pub struct Ran { pub ok: bool, pub code: Option<u8>, pub out: Vec<u8>, pub err: str, pub is_cut: bool, pub signal: Option<i32> = .None }
+
+/// Runs a program to its end. It reads `says`. What it started ends with it when it says more than `most` or takes too long.
+pub fn run_helper(c: std.sys.Command, most: u64, says: str = "") -> Ran needs { std.sys.Process, Helpers } fails { std.sys.IoError } {
+    if !Helpers.may_run() { fail no_more(c) }
+    let child = std.sys.spawn_io(c, std.sys.SpawnOptions { stdin: if says.is_empty() { .Null } else { .Pipe }, stdout: .Capture, stderr: .Capture, own_group: true, detached: false, reset_sigpipe: true })?
+    let pid = std.sys.IoChild.pid(child).to_i32()
+    defer { Helpers.ended(pid) }
+    if !Helpers.began(pid) { std.sys.IoChild.abort(move child); fail no_more(c) }
+    if !says.is_empty() {
+        // One that reads no more has said why.
+        match try child.write_all(std.bytes.of_str(says)) { .Ok(_) | .Err(_) => child.close_stdin() }
+    }
+    let out = std.bytes.Bytes.new()
+    loop {
+        match try child.read_stdout_some(mut out) {
+            .Ok(0) => break,
+            .Ok(_) => if out.len() > most { std.sys.IoChild.abort(move child); return Ran { ok: false, code: .None, out: out.view_of()[..most].to_vec(), err: "", is_cut: true } },
+            .Err(why) => { std.sys.IoChild.abort(move child); fail std.sys.io(why.kind, c.program) },
+        }
+    }
+    let ran = std.sys.IoChild.close(move child)?
+    let code: Option<u8> = if ran.status is .Code { code } { .Some(code) } else { .None }
+    let signal: Option<i32> = if ran.status is .Signal { number } { .Some(number.to_i32()) } else { .None }
+    Ran { ok: code == Option.Some(0), code, out: std.bytes.Bytes.into_vec(move out), err: ran.stderr, is_cut: false, signal }
+}
+
+priv fn no_more(c: std.sys.Command) -> std.sys.IoError { std.sys.io_of(std.os.EINTR, c.program) }

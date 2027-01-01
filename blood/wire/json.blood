@@ -1,0 +1,213 @@
+/// Records inside messages: JSON, in the shape that a store keeps. They come from peers, so their size, their
+/// depth and their names are checked before anything in them is read.
+namespace wire
+
+/// The most levels of JSON in a record.
+pub const MAX_NESTING: u64 = 256
+
+/// What a record is made of, down to a number. `read` may trust that the text is sound JSON.
+pub trait Part {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault };
+    fn write(x: Self, mut out: std.bytes.Bytes);
+}
+
+/// A list of choices that may grow.
+pub trait Choice {
+    /// Whether this build has a choice of that name.
+    fn knows(tag: str) -> bool;
+}
+
+/// A record that is a whole field of a message.
+pub trait Record {
+    fn name() -> str;
+    /// The most bytes it may have as text. They are counted before any of it is read.
+    fn max_bytes() -> u64;
+    /// Whether it asks for something. Doing half of what was asked is worse than nothing, so a request with a
+    /// part that is unknown here is refused. Anything else keeps that part.
+    fn is_request() -> bool;
+}
+
+/// What one record is read with.
+@derive(Copy)
+pub struct Reader {
+    /// How many unknown fields were met that the Rust has no place for. Whoever holds them decides what it means.
+    priv unknown: u64 = 0,
+    /// Whether this is inside several questions, or several answers.
+    priv in_several: bool = false,
+}
+
+/// A piece of JSON that nobody here reads. It is written back byte for byte.
+@derive(Eq)
+pub struct Raw { priv text: str }
+
+pub fn Raw.text(r: Raw) -> str { r.text.clone() }
+
+/// JSON that somebody wrote out.
+pub fn Raw.from_json(text: str) -> Raw fails { Fault } {
+    let _ = checked_doc(std.bytes.of_str(text), "a piece of JSON")?
+    Raw { text: text.clone() }
+}
+
+pub fn Raw.of_str(text: str) -> Raw { Raw { text: std.json.encode(text) } }
+
+/// The text that it is, when it is nothing but text.
+pub fn Raw.as_word(r: Raw) -> Option<str> { try std.json.decode<str>(r.text) }
+
+priv fn raw_of(n: std.json.DocNode) -> Raw { Raw { text: std.text.from_utf8_lossy(n.raw_bytes()) } }
+
+impl Part for Raw {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } { raw_of(n) }
+    fn write(x: Self, mut out: std.bytes.Bytes) { out.push_str(x.text) }
+}
+
+/// A field that a newer build added.
+@derive(Eq)
+pub struct Extra { pub name: str, pub value: Raw }
+
+/// A choice from a list that may grow. One that holds a field unknown here is unknown as a whole: it came from
+/// a newer build, and half of it is not what was said.
+@derive(Eq)
+pub enum Open<T> { Known(T), Unknown(Raw) }
+
+/// The choice, if this build understands all of it.
+pub fn Open.known<T>(o: Open<T>) -> Option<view T> from { o } { match o { .Known(choice) => .Some(choice), .Unknown(_) => .None } }
+
+impl<T: Part + Choice> Part for Open<T> {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        if !Choice.knows<T>(tagged(n, "a choice")?.tag) { return .Unknown(raw_of(n)) }
+        let before = r.unknown
+        let choice = Part.read<T>(n, mut r)?
+        if r.unknown == before { return .Known(move choice) }
+        r.unknown = before
+        .Unknown(raw_of(n))
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        match x {
+            .Known(choice) => choice.write(mut out),
+            .Unknown(raw) => raw.write(mut out),
+        }
+    }
+}
+
+/// The same as `T.read`, for a type that the place says.
+priv fn part<T: Part>(n: std.json.DocNode, mut r: Reader) -> T fails { Fault } { T.read(n, mut r)? }
+
+priv fn no(what: str, why: str) -> Fault { .Damaged { what: what.clone(), why: why.clone() } }
+
+priv fn whole(n: std.json.DocNode, max: u64) -> u64 fails { Fault } {
+    let .Some(x) = n.as_u64() else { fail no("a number", "expected a whole number from 0") }
+    if x > max { fail no("a number", "expected at most $max") }
+    x
+}
+
+impl Part for u8 {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } { whole(n, 255)?.to_u8() }
+    fn write(x: Self, mut out: std.bytes.Bytes) { out.push_u64(x.to_u64()) }
+}
+
+impl Part for u16 {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } { whole(n, 65_535)?.to_u16() }
+    fn write(x: Self, mut out: std.bytes.Bytes) { out.push_u64(x.to_u64()) }
+}
+
+impl Part for u32 {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } { whole(n, 4_294_967_295)?.to_u32() }
+    fn write(x: Self, mut out: std.bytes.Bytes) { out.push_u64(x.to_u64()) }
+}
+
+impl Part for u64 {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } { whole(n, std.u64.MAX)? }
+    fn write(x: Self, mut out: std.bytes.Bytes) { out.push_u64(x) }
+}
+
+impl Part for i32 {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let .Some(x) = n.as_i64() else { fail no("a number", "expected a whole number") }
+        if x < -2_147_483_648 || x > 2_147_483_647 { fail no("a number", "expected 32 bits") }
+        x.to_i32()
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) { out.push_i64(x.to_i64()) }
+}
+
+impl Part for bool {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        n.as_bool() ?? { fail no("a flag", "expected a boolean") }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) { out.push_str(if x { "true" } else { "false" }) }
+}
+
+impl Part for str {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        n.as_str() ?? { fail no("text", "expected a string") }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) { std.json.push_str(mut out, x) }
+}
+
+impl<T: Part> Part for Option<T> {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        if n.is_null() { return .None }
+        .Some(T.read(n, mut r)?)
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) { match x { .Some(v) => v.write(mut out), .None => out.push_str("null") } }
+}
+
+impl<T: Part> Part for Vec<T> {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        if !n.is_array() { fail no("a list", "expected an array") }
+        let all: Vec<T> = []
+        let items = n.elems()
+        while items.next(n) is .Some(item) { all.push(T.read(item, mut r)?) }
+        all
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('[')
+        for i in 0..x.len() {
+            if i > 0 { out.push_byte(',') }
+            x[i].write(mut out)
+        }
+        out.push_byte(']')
+    }
+}
+
+/// Names that the record chose, each with a value, in the order of the names.
+impl<T: Part> Part for std.BTreeMap<str, T> {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        if !n.is_object() { fail no("a map", "expected an object") }
+        let all = std.BTreeMap.new<str, T>()
+        let fields = n.fields()
+        while fields.next(n) is .Some(f) { all.insert(f.key_str(), T.read(f.value, mut r)?) }
+        all
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        x.for_each { name, value => member(mut out, name, value) }
+        out.push_byte('}')
+    }
+}
+
+impl<A: Part, B: Part> Part for (A, B) {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        if n.is_array() && n.len() == 2 && n.at(0) is .Some(a) && n.at(1) is .Some(b) {
+            return (A.read(a, mut r)?, B.read(b, mut r)?)
+        }
+        fail no("a pair", "expected an array of two")
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('[')
+        x.0.write(mut out)
+        out.push_byte(',')
+        x.1.write(mut out)
+        out.push_byte(']')
+    }
+}
+
+impl Part for [u8; 16] {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let bytes = part<Vec<u8>>(n, mut r)?
+        exactly(bytes, 16, "a list")?
+        let all: [u8; 16] = [0; 16]
+        for i in 0..16u64 { all[i] = bytes[i] }
+        all
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) { x.to_vec().write(mut out) }
+}

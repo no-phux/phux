@@ -1,0 +1,148 @@
+/// What the generated code for records is made of: objects, and choices with a tag.
+namespace wire
+
+/// An object whose fields are known by name.
+priv struct Object { n: std.json.DocNode, what: str }
+
+priv fn object(n: std.json.DocNode, what: str) -> Object from { n } fails { Fault } {
+    if !n.is_object() { fail no(what, "expected an object") }
+    Object { n, what: what.clone() }
+}
+
+/// A field that may be absent, or null.
+pub fn Object.may<T: Part>(o: Object, name: str, mut r: Reader) -> Option<T> fails { Fault } {
+    let .Some(n) = o.n.get(name) else { return .None }
+    if n.is_null() { return .None }
+    .Some(T.read(n, mut r)?)
+}
+
+pub fn Object.must<T: Part>(o: Object, name: str, mut r: Reader) -> T fails { Fault } {
+    let .Some(n) = o.n.get(name) else { fail .Missing { message: o.what.clone(), field: name.clone() } }
+    T.read(n, mut r)?
+}
+
+/// A field that has a default. Null is no way to leave it out.
+pub fn Object.or<T: Part>(o: Object, name: str, move absent: T, mut r: Reader) -> T fails { Fault } {
+    let .Some(n) = o.n.get(name) else { return absent }
+    T.read(n, mut r)?
+}
+
+/// The fields with none of these names.
+pub fn Object.others(o: Object, known: [str]) -> Vec<Extra> {
+    let all: Vec<Extra> = []
+    if o.n.len() == 0 { return all }
+    let fields = o.n.fields()
+    while fields.next(o.n) is .Some(f) {
+        let is_known = for name in known { if f.key_eq(name) { break true } } else { false }
+        if !is_known { all.push(Extra { name: f.key_str(), value: raw_of(f.value) }) }
+    }
+    all
+}
+
+/// The same where the Rust has no place for them: a choice or a request that holds one is not understood.
+pub fn Object.odd(o: Object, known: [str], mut r: Reader) -> Vec<Extra> {
+    let all = o.others(known)
+    r.unknown += all.len()
+    all
+}
+
+/// Nothing may be unknown in what says which thing is meant.
+pub fn Object.closed(o: Object, known: [str]) fails { Fault } {
+    if !o.others(known).is_empty() { fail .Unknown { what: "a field in", value: o.what.clone() } }
+}
+
+/// The same fields where what is there keeps its own unknown fields, so that whoever is around it may still be understood.
+pub fn Object.may_kept<T: Part>(o: Object, name: str, mut r: Reader) -> Option<T> fails { Fault } {
+    let before = r.unknown
+    let got = o.may<T>(name, mut r)?
+    r.unknown = before
+    got
+}
+
+pub fn Object.must_kept<T: Part>(o: Object, name: str, mut r: Reader) -> T fails { Fault } {
+    let before = r.unknown
+    let got = o.must<T>(name, mut r)?
+    r.unknown = before
+    got
+}
+
+pub fn Object.or_kept<T: Part>(o: Object, name: str, move absent: T, mut r: Reader) -> T fails { Fault } {
+    let before = r.unknown
+    let got = o.or<T>(name, move absent, mut r)?
+    r.unknown = before
+    got
+}
+
+/// One of several choices: `"here"`, or `{"on": ..}`.
+priv struct Tagged { tag: str, body: Option<std.json.DocNode>, what: str }
+
+priv fn tagged(n: std.json.DocNode, what: str) -> Tagged from { n } fails { Fault } {
+    if n.as_str() is .Some(tag) { return Tagged { tag, body: .None, what: what.clone() } }
+    if n.is_object() && n.len() == 1 {
+        let fields = n.fields()
+        if fields.next(n) is .Some(f) { return Tagged { tag: f.key_str(), body: .Some(f.value), what: what.clone() } }
+    }
+    fail no(what, "it is not a tagged choice")
+}
+
+/// A choice with nothing in it.
+pub fn Tagged.alone(t: Tagged) fails { Fault } {
+    if t.body is .Some(n) { if !n.is_null() { fail no(t.what, "nothing goes with this choice") } }
+}
+
+/// What is in a choice.
+pub fn Tagged.inside<T: Part>(t: Tagged, mut r: Reader) -> T fails { Fault } {
+    let .Some(n) = t.body else { fail no(t.what, "something goes with this choice") }
+    T.read(n, mut r)?
+}
+
+pub fn Tagged.inside_kept<T: Part>(t: Tagged, mut r: Reader) -> T fails { Fault } {
+    let before = r.unknown
+    let got = t.inside<T>(mut r)?
+    r.unknown = before
+    got
+}
+
+/// The same for several questions or answers. None of them may be several again, so nesting can't multiply the work.
+pub fn Tagged.several<T: Part>(t: Tagged, mut r: Reader) -> T fails { Fault } {
+    if r.in_several { fail no(t.what, "several inside several") }
+    r.in_several = true
+    let got = t.inside<T>(mut r)?
+    r.in_several = false
+    got
+}
+
+pub fn Tagged.unknown(t: Tagged) -> Fault { .Unknown { what: "a choice of", value: t.what.clone() } }
+
+/// One member of the object that is being written.
+priv fn member<T: Part>(mut out: std.bytes.Bytes, name: str, value: T) {
+    member_name(mut out, name)
+    value.write(mut out)
+}
+
+priv fn member_name(mut out: std.bytes.Bytes, name: str) {
+    if out.byte(out.len() - 1) != '{' { out.push_byte(',') }
+    std.json.push_str(mut out, name)
+    out.push_byte(':')
+}
+
+/// A member that is left out while it is absent.
+priv fn member_if<T: Part>(mut out: std.bytes.Bytes, name: str, value: Option<T>) {
+    if value is .Some(v) { member(mut out, name, v) }
+}
+
+priv fn others(mut out: std.bytes.Bytes, all: Vec<Extra>) { for one in all { member(mut out, one.name, one.value) } }
+
+/// A choice with something in it.
+priv fn choice<T: Part>(mut out: std.bytes.Bytes, tag: str, value: T) {
+    out.push_byte('{')
+    member(mut out, tag, value)
+    out.push_byte('}')
+}
+
+/// A set has each entry once, in order.
+priv fn sorted<T: Ord + Eq>(move all: Vec<T>) -> Vec<T> {
+    all.sort()
+    all.dedup()
+    all
+}
