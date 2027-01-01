@@ -2,6 +2,7 @@
 import { statSync } from "node:fs";
 import { basename } from "node:path";
 import { describe, Failure } from "../lib/command.ts";
+import { PAUSES } from "../lib/download.ts";
 import { list, str, table } from "../lib/value.ts";
 
 const RELEASES = "https://api.github.com/repos/no-phux/phux/releases/tags/";
@@ -40,8 +41,6 @@ export function compared(size: number, before: { name: string; size: number }): 
   return said;
 }
 
-/** Seconds before GitHub is asked again. A Mac's build of 25 minutes is lost when it does not answer. */
-const PAUSES = [5, 15, 40];
 type Ask = (url: string) => Promise<Response>;
 
 /** What URL answers, asked again while the network or GitHub itself fails. Any other refusal is final. */

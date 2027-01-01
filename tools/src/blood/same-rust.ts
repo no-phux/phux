@@ -16,6 +16,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { writeOutputs } from "../lib/actions.ts";
 import { describe, Failure } from "../lib/command.ts";
+import { download } from "../lib/download.ts";
 import { git } from "../lib/git.ts";
 import { api, type Api } from "../lib/github.ts";
 import { capture, captureBytes } from "../lib/process.ts";
@@ -185,7 +186,7 @@ function fetched(zip: string, digest: string, name: string, into: string): void 
 
 function fetchBranch(branch: string): void {
   const ref = `+refs/heads/${branch}:refs/remotes/origin/${branch}`;
-  git(["fetch", "-q", "--no-tags", "--depth=513", "origin", ref]);
+  download(["git", "fetch", "-q", "--no-tags", "--depth=513", "origin", ref], { cwd: ROOT });
 }
 
 const fetchMain = (): void => fetchBranch("main");
