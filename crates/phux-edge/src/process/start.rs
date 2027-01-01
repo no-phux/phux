@@ -202,7 +202,7 @@ fn does<E: Display>(what: impl Future<Output = Result<(), E>>) -> ExitCode {
 
 /// Write down what happens, for as long as this is kept.
 fn logs() -> impl Sized {
-    let log = crate::telemetry::init()
+    let log = crate::telemetry::init_at_once()
         .inspect_err(|why| complain(&format!("phux-edge has no log: {why}")));
     crate::telemetry::install_server_panic_hook();
     log
@@ -254,7 +254,7 @@ fn keeps_the_log(dir: &Path, words: OwnedFd) -> ExitCode {
     }
 }
 
-fn runtime() -> io::Result<tokio::runtime::Runtime> {
+pub(super) fn runtime() -> io::Result<tokio::runtime::Runtime> {
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -397,6 +397,7 @@ fn run(asked: Asked, (words, hands): (OwnedFd, OwnedFd)) -> Result<Ended, String
     tokio::task::LocalSet::new()
         .block_on(&runtime, async {
             outlives(&[SignalKind::interrupt(), SignalKind::hangup()])?;
+            reaps()?;
             let sockets = (stream(words)?, stream(hands)?);
             Ok(serve(sockets, BUILD, listening, &seen, comes_first, around).await)
         })
@@ -420,6 +421,13 @@ pub(super) fn around(socket: &Path, phux: Option<PathBuf>) -> Result<Around, Str
 fn stream(fd: OwnedFd) -> io::Result<UnixStream> {
     rustix::io::ioctl_fionbio(&fd, true)?;
     UnixStream::from_std(fd.into())
+}
+
+/// tokio waits for a child that was dropped only once something wakes it, and hears
+/// of ended children only after that. So that one stayed for as long as the edge had
+/// nothing to do. This lets each child that ends wake it.
+pub(super) fn reaps() -> io::Result<()> {
+    outlives(&[SignalKind::child()])
 }
 
 /// A terminal sends that to the server too, which then says when to end. What
