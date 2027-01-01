@@ -23,9 +23,13 @@ fn is_asked(server: &common::ServerGuard) -> Result<(), String> {
 }
 
 /// As the list shows them, for the shell shows what is typed too.
-fn assert_shown(painted: &str) {
+fn assert_shown(client: &common::PtyAttach) {
     for text in ["╭ Deploy the branch to staging?", "1 Yes", "2 No"] {
-        assert!(painted.contains(text), "{text} not shown: {painted}");
+        assert!(
+            client.has_shown(text),
+            "{text} not shown: {}",
+            client.screen()
+        );
     }
 }
 
@@ -51,7 +55,7 @@ fn c_a_q_shows_a_question_and_a_key_answers_it() -> Result<(), Box<dyn std::erro
     client.send(b"abc\x7f\x7f\x7f");
     client.send(b"\x01q");
     client.await_painted(&["Dismiss the question"], DEADLINE);
-    assert_shown(&client.painted());
+    assert_shown(&client);
     // Past "Read all of it" and "Yes".
     client.send(b"\x1b[B\x1b[B\r");
     client.await_painted(&["got=No"], DEADLINE);
@@ -81,10 +85,10 @@ fn a_question_asked_while_detached_is_shown_after_attach() -> Result<(), Box<dyn
     let list = "Dismiss the question";
     let opened = common::eventually(DEADLINE, || {
         client.send(b"\x01q");
-        common::eventually(Duration::from_secs(3), || client.painted().contains(list))
+        common::eventually(Duration::from_secs(3), || client.has_shown(list))
     });
-    assert!(opened, "no question opened: {}", client.painted());
-    assert_shown(&client.painted());
+    assert!(opened, "no question opened: {}", client.screen());
+    assert_shown(&client);
     // Past "Read all of it" and "Yes".
     client.send(b"\x1b[B\x1b[B\r");
     client.await_painted(&["got=No"], DEADLINE);
