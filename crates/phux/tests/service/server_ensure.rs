@@ -65,6 +65,7 @@ impl Fixture {
             .env("XDG_RUNTIME_DIR", self.dir.path())
             .env("PHUX_PROFILE", "ensure")
             .env(common::NO_UPDATE_CHECK_ENV, common::NO_UPDATE_CHECK_VALUE)
+            .env("PHUX_NO_AUTO_LISTEN", "1")
             .env("SHELL", "/bin/sh")
             .env("TERM", "xterm-256color")
             .env("RUST_LOG", "off")

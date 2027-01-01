@@ -106,7 +106,7 @@ blood-server-build:
 
 # Runs phux's end-to-end tests with the Rust command line and another server: the one in blood/server,
 # or the program that PHUX_TEST_SERVER names. Prints which pass. Those in
-# tools/src/blood/server-judge.toml have to, and a new one that does is named. `--listed` runs only
+# tools/src/blood/server-judge*.toml have to, and a new one that does is named. `--listed` runs only
 # those, and a nextest filterset only what it selects.
 [group('test')]
 [doc('Judge a phux server by the end-to-end tests: just server-judge [--listed | FILTER].')]
@@ -118,5 +118,8 @@ server-judge *ARGS: worktree-claim && (worktree-verify "server-judge")
     if [[ -z "$server" ]]; then
       just blood-server-build
       server="{{justfile_directory()}}/target/blood/phuxd"
+      # It looks for the edge in its own folder.
+      cargo build -p phux-edge
+      ln -sfn "${CARGO_TARGET_DIR:-{{justfile_directory()}}/target}/debug/phux-edge" "${server%/*}/phux-edge"
     fi
     bun tools/main.ts server-judge --server "$server" "$@"

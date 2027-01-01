@@ -70,7 +70,8 @@ impl Enrolled {
         paired::write_paired_policy(&far.home.path().join(".config/phux/config.toml"));
         ssh(&near, &far)?;
         let port = doors().ok_or("no free ports")?.0.port();
-        // On every address, as a computer that is really elsewhere.
+        // On every address, as a computer that is really elsewhere: one that listens
+        // only for itself is reached over ssh and no other way.
         let server = far.starts(&["--session", "work", "--quic", &format!("0.0.0.0:{port}")])?;
         until("its port", || {
             let status = far.phux(&["status", "--json"]).ok()?.json();

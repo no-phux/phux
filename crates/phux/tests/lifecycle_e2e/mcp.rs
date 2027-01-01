@@ -42,6 +42,7 @@ impl Mcp {
         command
             .env("PHUX_SOCKET", socket)
             .env("PHUX_PROFILE", profile)
+            .env(common::NO_AUTO_LISTEN_ENV, "1")
             .env(common::NO_UPDATE_CHECK_ENV, common::NO_UPDATE_CHECK_VALUE)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

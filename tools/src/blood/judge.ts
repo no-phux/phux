@@ -12,6 +12,7 @@ const LISTS = [
   LIST,
   "tools/src/blood/server-judge-agents.toml",
   "tools/src/blood/server-judge-plugins.toml",
+  "tools/src/blood/server-judge-edge.toml",
 ];
 
 /** The tests that have to pass, as `binary::module::test`. */

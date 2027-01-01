@@ -64,6 +64,12 @@ pub fn ToEdge.line(w: ToEdge) -> str {
     }
 }
 
+/// All of them or none, by the length of the whole line: one that is too long ends the edge, and the next one as well.
+pub fn blocks_words(host: wire.HostKey, there: Vec<wire.BlockKey>) -> ToEdge {
+    let all: ToEdge = .Blocks { host, there: .Some(there.clone()) }
+    if all.line().len() < LONGEST_WORDS { all } else { .Blocks { host, there: .None } }
+}
+
 priv fn keys_text(there: Option<Vec<wire.BlockKey>>) -> str {
     if there is .Some(all) { std.json.encode([one.text() for one in all]) } else { "null" }
 }

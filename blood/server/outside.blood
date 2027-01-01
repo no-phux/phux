@@ -49,9 +49,8 @@ pub linear struct Outside {
 pub fn Edge.of(move helper: terminal.Helper, mut host: Host, now: u64) -> Edge {
     let e = Edge { helper, since: now, rx: std.bytes.Bytes.new(), tx: std.bytes.Bytes.new() }
     e.says(.Server)
-    let blocks: ToEdge = .Blocks { host: host.m.host, there: .Some(host.m.blocks.keys_cloned()) }
-    if blocks.line().len() >= LONGEST_WORDS {
-        blocks = .Blocks { host: host.m.host, there: .None }
+    let blocks = blocks_words(host.m.host, host.m.blocks.keys_cloned())
+    if blocks is .Blocks { there: .None, .. } {
         host.notes.push("there are too many blocks for the edge: who was invited to one that went while it was away keeps that")
     }
     e.says(blocks)
