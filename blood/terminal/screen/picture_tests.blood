@@ -45,7 +45,7 @@ test "a picture is what the server in Rust draws" {
                 s.write(unescaped(lines[at + 1]).view_of())
                 // There 0 is all.
                 let history = std.num.parse_u64(lines[at])?
-                let drawn = s.drawn(if history == 0 { 1000 } else { history }, true, PICTURE_BYTES) ?? { std.bytes.Bytes.new() }
+                let drawn = s.drawn(if history == 0 { 1000 } else { history }, true, PICTURE_BYTES).map { move p => p.bytes } ?? { std.bytes.Bytes.new() }
                 let drawn = escaped(drawn.view_of())
                 std.test.assert_eq("${file.name}:${at + 1}\nwrote ${lines[at + 1]}\ndrawn ${drawn}\nthere ${lines[at + 2]}", drawn, lines[at + 2])
                 at += 3

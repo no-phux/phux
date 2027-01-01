@@ -214,7 +214,7 @@ priv fn Terminal.fill_some(mut t: Terminal) {
     if t.screen.fill_some(mut rest) { t.filling = .Some(move rest) }
 }
 
-pub fn Terminal.picture(mut t: Terminal, lines: u64) -> Option<std.bytes.Bytes> { t.fill(); t.screen.picture(lines) }
+pub fn Terminal.picture(mut t: Terminal, lines: u64) -> Option<Picture> { t.fill(); t.screen.picture(lines) }
 
 // ---- Signals and the end ----
 
