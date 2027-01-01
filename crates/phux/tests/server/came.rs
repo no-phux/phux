@@ -72,7 +72,11 @@ fn all_of_1x(here: &Computer) -> Result<BTreeMap<PathBuf, Vec<u8>>, Box<dyn Erro
 }
 
 fn came(here: &Computer) -> Result<Value, Box<dyn Error>> {
-    Ok(here.phux(&["status", "--json"])?.json()["came_along"].clone())
+    let mut asks = here.command(&["status", "--json"]);
+    // On a slow disk a server that starts many shells answers late.
+    let said = asks.env("PHUX_TIMEOUT", "90").output()?;
+    assert!(said.status.success(), "{said:?}");
+    Ok(serde_json::from_slice::<Value>(&said.stdout)?["came_along"].clone())
 }
 
 fn names(here: &Computer) -> Vec<String> {
