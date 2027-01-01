@@ -125,3 +125,10 @@ pub fn with_more<T: Verb>(mut s: Spec, said: Said) {
 }
 
 priv fn both(a: str, b: str) -> str { if a.is_empty() || b.is_empty() { "${a}${b}" } else { "${a}, ${b}" } }
+
+/// What a struct says, without a place among the commands.
+pub fn declared<T: Verb>() -> Spec {
+    let out = Spec {}
+    T.declare(mut out)
+    out
+}

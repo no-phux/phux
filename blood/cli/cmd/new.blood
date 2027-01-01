@@ -11,6 +11,8 @@ namespace phux.new
 /// explicit `-s NAME`.
 @derive(phux.Verb)
 @phux.Verb(name: "new", heading: "Sessions", order: 11, tool: "writes",
+    says: "Create a named session without attaching, returning its name and seed pane id through the canonical phux new --json surface. A named session is persistent: it stays, empty, after its last process exits, until phux_rm or phux_kill deletes it. Pass lifetime=ephemeral for one that ends with its last process.",
+    schema: r#"{"properties":{"socket":{"description":null}}}"#,
     examples: "phux new work\nphux new work -- htop\nphux new --json -s build -c /tmp")
 pub struct New {
     /// Session name. Omitted: the `session-name-template` (default: the cwd basename), disambiguated with a numeric
@@ -18,10 +20,10 @@ pub struct New {
     @phux.Verb(value: "NAME")
     pub name: Option<str>,
     /// Session name in flag form, required by `--json`. An error if it conflicts with NAME.
-    @phux.Verb(flag: "-s, --session")
+    @phux.Verb(flag: "-s, --session", tool: "name", schema: r#"{"required":true}"#, says: "Name for the new session. Required; a name already in use is rejected.")
     pub session: Option<str>,
     /// Working directory for the seed pane.
-    @phux.Verb(flag: "-c, --cwd")
+    @phux.Verb(flag: "-c, --cwd", tool: "cwd")
     pub cwd: Option<str>,
     @phux.Verb(with: true, needs: "--session")
     pub json: phux.Json<phux.link.Opened>,
@@ -30,7 +32,9 @@ pub struct New {
     pub env: Vec<phux.Assignment>,
     /// Make the create safe to retry: a repeat with the same key (32 hex digits) answers the first create's result
     /// instead of failing on the name. Headless `--json` mode only.
-    @phux.Verb(flag: "--idempotency-key", value: "HEX32", conflicts: "--empty", needs: "--json")
+    @phux.Verb(flag: "--idempotency-key", value: "HEX32", conflicts: "--empty", needs: "--json", tool: "idempotency_key",
+        schema: r#"{"minLength":32,"maxLength":32,"pattern":"^[0-9a-fA-F]{32}$"}"#,
+        says: "Make the create safe to retry: a repeat with the same 32-hex-digit key returns the first create's result instead of failing on the name. The server must advertise spawn_idempotency (phux_status features); otherwise the call is refused with unsupported_server.")
     pub idempotency_key: Option<str>,
     @phux.Verb(with: true)
     pub remote: phux.Remote,
@@ -38,11 +42,13 @@ pub struct New {
     @phux.Verb(flag: "--empty", conflicts: "--command, --env, --cwd, --ephemeral")
     pub empty: bool,
     /// Make the session ephemeral: it ends when its last process exits.
-    @phux.Verb(flag: "--ephemeral")
+    @phux.Verb(flag: "--ephemeral", tool: "lifetime", schema: r#"{"type":"string","enum":["persistent","ephemeral"]}"#,
+        says: "Whether the session survives its last process (persistent, the default) or ends with it (ephemeral).")
     pub ephemeral: bool,
     /// Command (and arguments) to run in the seed pane instead of the default shell. Must follow `--`: `phux new work
     /// -- htop`.
-    @phux.Verb(dashed: true)
+    @phux.Verb(dashed: true, tool: "command",
+        says: "Initial command (argv) for the seed pane. Omit or pass an empty array to use the server's default shell.")
     pub command: Vec<str>,
 }
 
