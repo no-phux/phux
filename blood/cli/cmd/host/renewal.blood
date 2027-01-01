@@ -69,7 +69,7 @@ pub fn Waiting.forget(move w: Waiting) -> Option<str> needs { phux.Io } {
 /// are one file, as `Box` and `box` are on most Macs: to begin that one would wait for this one for ever.
 pub fn Waiting.also_as(w: Waiting, to: str) -> Option<Waiting> needs { phux.Io } fails { std.sys.IoError } {
     let held = std.sys.Fs.stat_fd(w.file)?
-    if (try std.sys.Fs.stat(waits_at(to))) is .Ok(there) && there.dev == held.dev && there.inode == held.inode { return .None }
+    if (try std.sys.Fs.lstat(waits_at(to))) is .Ok(there) && there.dev == held.dev && there.inode == held.inode { return .None }
     let other = begin(to)?
     if w.ids() is .Some((old, new)) {
         copied(files_of(w.name, new), files_of(to, new), other.file, "${old}\n${new}\n") catch { e => { let _ = other.forget(); fail e } }

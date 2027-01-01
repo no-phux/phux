@@ -81,7 +81,7 @@ priv fn asked_of(with: With) -> str needs { std.sys.Fs } {
 
 /// When a copy was made.
 priv fn made_on(copy: str) -> str needs { std.sys.Fs } {
-    let is = std.sys.Fs.stat(copy) ?? { return "an unknown day ($copy)" }
+    let is = place.at_end(copy) ?? { return "an unknown day ($copy)" }
     day_and_time(is.modified)
 }
 

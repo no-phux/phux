@@ -74,7 +74,7 @@ priv fn in_folder(dir: str, name: str) -> str needs { std.sys.Fs } fails { confi
 
 priv fn layer_file(path: str) -> str needs { std.sys.Fs } fails { config.Trouble } {
     let real = std.sys.Fs.resolve(path) catch { e => { fail trouble("distro layer ${path}: ${config.io_reason(e)}") } }
-    if (try std.sys.Fs.stat(real)) is .Ok(s) && s.kind is .File { return real }
+    if (try place.at_end(real)) is .Ok(s) && s.kind is .File { return real }
     fail trouble("distro layer ${path}: not a layer file")
 }
 

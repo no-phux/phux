@@ -25,7 +25,7 @@ pub fn raises_open_limit() needs { Limits } {
 
 /// A link counts as what it leads to: `phux` of Homebrew is one.
 priv fn is_file(path: str) -> bool needs { std.sys.Fs } {
-    let there = std.sys.Fs.stat(std.sys.Fs.resolve(path) ?? { return false }) ?? { return false }
+    let there = place.at_end(path) ?? { return false }
     there.kind is .File
 }
 

@@ -3,7 +3,7 @@ namespace phux.doctor
 
 /// Also when nobody can look there, so that no check says well of what it did not see.
 pub fn may_be(path: str) -> bool needs { std.sys.Fs } {
-    match try std.sys.Fs.stat(path) { .Ok(_) => true, .Err(e) => !(e.kind is .NotFound) }
+    match try std.sys.Fs.lstat(path) { .Ok(_) => true, .Err(e) => !(e.kind is .NotFound) }
 }
 
 pub fn there(path: str) -> bool needs { std.sys.Fs } { std.sys.Fs.exists(path) ?? false }

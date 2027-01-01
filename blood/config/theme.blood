@@ -68,7 +68,7 @@ pub fn theme_file(theme: ThemeConfig, of_plugins: Vec<PluginTheme>) -> Option<st
 
 /// The colors in the file at `path`, or why it is not a theme that can be drawn.
 pub fn colors_at(path: str) -> Colors needs { std.sys.Fs } fails { NoTheme } {
-    let about = try { std.sys.Fs.stat(path)? } catch { e => fail NoTheme { why: "theme ${path}: ${io_reason(e)}" } }
+    let about = try { place.at_end(path)? } catch { e => fail NoTheme { why: "theme ${path}: ${io_reason(e)}" } }
     if about.len > MOST_COLORS { fail NoTheme { why: "theme ${path}: larger than ${MOST_COLORS} bytes" } }
     let text = try { read_file(path, .None)? } catch { Unread { why, .. } => fail NoTheme { why: "theme ${path}: ${why}" } }
     let table = try { parse(text, path)? } catch { Trouble { message, .. } => fail NoTheme { why: "theme ${path}: ${message}" } }

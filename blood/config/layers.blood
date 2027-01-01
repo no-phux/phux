@@ -29,7 +29,7 @@ priv fn read_file(path: str, each: Option<u64>) -> str needs { std.sys.Fs } fail
             std.Malformed { .. } => fail Unread { why: "stream did not contain valid UTF-8", missing: false },
         }
     }
-    let about = try { std.sys.Fs.stat(path)? } catch { e => fail Unread { why: io_reason(e), missing: e.kind is .NotFound } }
+    let about = try { place.at_end(path)? } catch { e => fail Unread { why: io_reason(e), missing: e.kind is .NotFound } }
     if about.kind is .Dir { fail Unread { why: "configuration file is not a regular file", missing: false } }
     let bytes = try { std.sys.Fs.read_regular_bounded(path, most)? } catch {
         e => fail Unread { why: if about.len > most { "configuration file exceeds the share stamp cap" } else { "configuration file is not a regular file" }, missing: e.kind is .NotFound },
@@ -141,8 +141,7 @@ priv fn starter_for(path: str) -> str needs { std.sys.Fs } {
 }
 
 pub fn is_file(path: str) -> bool needs { std.sys.Fs } {
-    let real = std.sys.Fs.resolve(path) ?? { return false }
-    let about = std.sys.Fs.stat(real) ?? { return false }
+    let about = place.at_end(path) ?? { return false }
     about.kind is .File
 }
 

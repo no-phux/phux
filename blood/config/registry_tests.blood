@@ -77,7 +77,7 @@ test "a file keeps its rights, and a link to it stays one" {
         remove(link, mini())?
         put(link, .Satellite, "box", [word("endpoint", "ssh://box")])?
         assert std.sys.Fs.lstat(link)?.kind is .Symlink
-        assert std.sys.Fs.stat(path)?.mode & 0o777 == 0o640
+        assert std.sys.Fs.lstat(path)?.mode & 0o777 == 0o640
         assert std.sys.Fs.read_text(path)?.ends_with("[[satellites]]\nname = \"box\"\nendpoint = \"ssh://box\"\n")
         assert std.sys.Fs.exists("${path}.registry.lock")?
     }

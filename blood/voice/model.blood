@@ -23,7 +23,7 @@ pub fn found() -> Option<str> needs { std.sys.Env, std.sys.Fs } {
     .None
 }
 
-priv fn size_of(path: str) -> u64 needs { std.sys.Fs } { (std.sys.Fs.stat(path) ?? { return 0 }).len }
+priv fn size_of(path: str) -> u64 needs { std.sys.Fs } { (std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path)) ?? { return 0 }).len }
 
 /// Fetches it, and goes on where an earlier try stopped. Says how far it is as `{"say":"got","at":PERCENT}`.
 pub fn fetch() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {

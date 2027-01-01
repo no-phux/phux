@@ -53,7 +53,7 @@ pub fn trouble(message: str) -> config.Trouble { config.Trouble { path: "", mess
 priv fn text_of(path: str) -> (Place, str) needs { std.sys.Fs } fails { config.Trouble } {
     let real = std.sys.Fs.resolve(path) catch { e => { fail no_file(e) } }
     let shown = path.clone()
-    if (std.sys.Fs.stat(real) catch { e => { fail no_file(e) } }).kind is .Dir {
+    if (place.at_end(real) catch { e => { fail no_file(e) } }).kind is .Dir {
         shown = std.path.join(path, FILE)
         real = std.sys.Fs.resolve(std.path.join(real, FILE)) catch { e => { fail no_file(e) } }
     }

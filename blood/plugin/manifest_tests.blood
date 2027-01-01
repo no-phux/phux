@@ -63,3 +63,14 @@ test "the plugins of this repository can be read, and a Lua script becomes a pro
         assert m.startup[0].command == ["phux", "lua", "script", "${dir.path()}/a.lua", "--capabilities", "{\"exec\":true,\"read\":[\"~/x\"],\"write\":false,\"network\":false}"]
     }
 }
+
+test "the colors of a theme may be a link" {
+    provide { std.sys.Host } {
+        let dir = std.test.TempDir.new()?
+        defer { dir.close_quiet() }
+        std.sys.write_text(std.path.join(dir.path(), "kept"), "")?
+        std.sys.Fs.make_dir_all(std.path.join(dir.path(), "t"))?
+        std.sys.Fs.symlink("../kept", std.path.join(dir.path(), "t/colors.toml"))?
+        assert said("[[themes]]\nname = \"t\"\npath = \"t\"", dir.path()) == "ok"
+    }
+}

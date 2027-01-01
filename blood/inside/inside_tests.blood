@@ -30,9 +30,9 @@ test "the edge is written once, and again when another file is in its place" {
             std.sys.Fs.remove(path)?
             std.sys.Fs.write("${dir.path()}/far", std.bytes.of_str("first"))?
             std.sys.Fs.symlink("${dir.path()}/far", path)?
-            assert edge_at(path)? && std.sys.Fs.stat(path)?.kind is .File
+            assert edge_at(path)? && std.sys.Fs.lstat(path)?.kind is .File
             assert std.sys.Fs.list("${dir.path()}/state/edge/one")?.len() == 1
-            assert std.sys.Fs.stat("${dir.path()}/state/edge/one")?.mode & 0o777 == 0o700
+            assert std.sys.Fs.lstat("${dir.path()}/state/edge/one")?.mode & 0o777 == 0o700
         }
     }
 }

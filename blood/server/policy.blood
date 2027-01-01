@@ -34,7 +34,7 @@ pub fn who_judges() -> str needs { std.sys.Fs, std.sys.Process, Bsd } { if place
 
 /// A folder that others can write to is for the command line to refuse, so it is enough that there is one.
 pub fn may_be_there(path: str) -> bool needs { std.sys.Fs } {
-    match try std.sys.Fs.stat(path[..path.rfind("/") ?? 0]) { .Ok(_) => true, .Err(why) => why.kind != .NotFound }
+    match try place.at_end(path[..path.rfind("/") ?? 0]) { .Ok(_) => true, .Err(why) => why.kind != .NotFound }
 }
 
 /// What nobody can read may forbid anything.
