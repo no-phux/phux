@@ -180,7 +180,7 @@ pub fn Host.take_turned(mut h: Host, maker: u64) -> Option<(str, Vec<str>)> {
     std.mem.take(mut h.makers[i].p.turned)
 }
 
-pub fn Host.rests(h: Host, maker: u64) -> u64 { if (h.makers.find { m => m.id == maker }) is .Some(m) { m.p.rests } else { 0 } }
+pub fn Host.rests(h: Host, maker: u64) -> u64 { if (h.makers.find { m => m.id == maker }) is .Some(m) { std.num.max(m.p.rests, h.waits_until(maker)) } else { 0 } }
 
 /// A line was heard that says nothing.
 pub fn Host.owes(mut h: Host, maker: u64, cost: u64) { if (h.makers.find_index { m => m.id == maker && !m.p.has_gone }) is .Some(i) { h.gives_back(i, cost) } }

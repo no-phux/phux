@@ -1,0 +1,79 @@
+/// What goes on while the store fails, and what of the rest is not lost.
+namespace phuxd
+
+priv fn Bench.says(mut b: Bench, what: wire.FromCreator) { b.h.heard(1, what.clone()) }
+
+priv fn Bench.ends_with(mut b: Bench, block: wire.BlockKey, code: i32) {
+    b.says(.Ended(creator.Ended { generation: wire.CreatorGeneration { n: 1 }, block, run: b.run_of(block), outcome: .Known(.Exited(wire.OutcomeExited { code })) }))
+}
+
+priv fn Bench.state(b: Bench, block: wire.BlockKey) -> Option<wire.RunState> { .Some((b.h.m.blocks.get_cloned(block)?).run?.state) }
+
+pub fn Bench.later_by(mut b: Bench, ms: u64) { b.h.now += ms * 1_000_000; b.h.step() }
+
+test "while the store fails what needs none goes on, and the rest is done once it works, in its order" {
+    let b = new_bench()?
+    let (ends, also, goes_on) = (b.block(b.ours)?, b.block(b.ours)?, b.block(b.ours)?)
+    let (owner, generation) = (b.owner(), wire.CreatorGeneration { n: 1 })
+    let _ = b.heard(owner)?
+    b.ends_with(ends, 3)
+    b.store_says(false)
+    b.ends_with(also, 4)
+    for n in 0..500u64 {
+        // The store is asked only now and then.
+        b.later_by(10)
+        b.store_says(false)
+        let (operation, request_id) = b.next()
+        b.h.ask(owner, .SendInput(client.SendInput { request_id, operation, block: b.here(goes_on), act: .Typed, input: wire.Opaque { format: "terminal.bytes/1", bytes: [13] } }))
+        b.says(.InputTaken(creator.InputTaken { generation, block: goes_on, run: b.run_of(goes_on), operation, verdict: .Taken }))
+    }
+    assert b.heard(owner)?.done == 500
+    assert b.h.kept.numbered() < 40
+    std.test.assert_eq("nobody hears of what is not kept", (b.state(ends), b.state(also)), (Option.Some(wire.RunState.Running), Option.Some(wire.RunState.Running)))
+    b.later_by(1000)
+    b.settle()
+    std.test.assert_eq("and then it is", (b.state(ends), b.state(also)), (Option.Some(wire.RunState.Ended), Option.Some(wire.RunState.Ended)))
+    // From then on all is as it was.
+    b.ends_with(goes_on, 0)
+    b.settle()
+    assert b.state(goes_on) == Option.Some(wire.RunState.Ended)
+}
+
+test "of what runs leave while the store fails the newest is kept, and who asks for something hears no at once" {
+    let b = new_bench()?
+    let (one, two, owner) = (b.block(b.ours)?, b.block(b.ours)?, b.owner())
+    for (block, text) in [(one, "a"), (two, "b"), (one, "c"), (one, "d")] {
+        b.says(.Keep(creator.Keep { generation: wire.CreatorGeneration { n: 1 }, block, run: b.run_of(block), state: json_of(text) }))
+        b.store_says(false)
+    }
+    b.h.ask(owner, .Apply(client.Apply { request_id: 9, operation: wire.OperationId { hi: 77, lo: 9 }, op: .BlockRename(wire.OpBlockRename { block: one, name: .Some("new") }) }))
+    b.store_says(false)
+    assert b.reason(owner)? == "store"
+    let kept: Vec<str> = []
+    b.later_by(1000)
+    for _ in 0..5 { for job in b.h.take_jobs() {
+        if job.job is .Commit(t) { for saved in t.saved { kept.push(std.text.from_utf8_lossy(saved.1.bytes)) } }
+        b.h.stored(job.number, .Done)
+    } }
+    std.test.assert_eq("in their order", std.text.join(kept, " "), "b d")
+    assert b.h.m.blocks.get_cloned(one) is .Some(row) && row.name is .None
+    // What can't get better is not tried for ever.
+    b.ends_with(one, 3)
+    for job in b.h.take_jobs() { b.h.stored(job.number, .Failed(.Damaged { why: "gone", backups: [] })) }
+    b.later_by(1000)
+    assert b.h.take_jobs().is_empty()
+}
+
+test "a program is not heard while what it said waits for the store, and others are" {
+    let t = acme_and_other()?
+    let _ = (t.announces(t.acme, "t")?, t.announces(t.other, "t")?)
+    let block = t.has(t.acme, "t")
+    t.b.h.heard(t.acme, .Ended(creator.Ended { generation: wire.CreatorGeneration { n: t.acme }, block, run: t.b.run_of(block), outcome: .Known(.Exited(wire.OutcomeExited { code: 3 })) }))
+    t.b.store_says(false)
+    assert t.b.h.rests(t.acme) == t.b.h.now + 1_000_000_000 && t.b.h.rests(t.other) < t.b.h.rests(t.acme)
+    assert t.b.h.m.blocks.contains(block)
+    // It may say it again, and does not have to.
+    t.b.later_by(1000)
+    t.b.settle()
+    assert !t.b.h.m.blocks.contains(block) && t.b.h.rests(t.acme) < t.b.h.now + 1_000_000_000
+}

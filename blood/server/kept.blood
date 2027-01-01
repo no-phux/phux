@@ -39,7 +39,7 @@ pub enum Then {
 pub struct Beside { pub options: Vec<wire.Opaque> = [], pub saved: Option<(wire.BlockKey, wire.Opaque)> = .None, pub filled: Option<state.Filled> = .None, pub runs: Option<wire.Digest> = .None, pub forget: Option<(wire.BlockKey, Option<str>)> = .None }
 
 /// `becomes` is what the records get once the store has it. Until then everybody sees and is judged by what was kept last.
-priv struct Pending { number: u64, done: state.Done, ask: state.Ask, becomes: state.Few, then: Then, by: Option<Doer>, at: wire.Stamp, homes: Vec<store.Lines> = [], saved: Option<(wire.BlockKey, u64)> = .None }
+priv struct Pending { number: u64, done: state.Done, ask: state.Ask, becomes: state.Few, then: Then, by: Option<Doer>, at: wire.Stamp, homes: Vec<store.Lines> = [], saved: Option<(wire.BlockKey, u64)> = .None, again: Option<Stuck> = .None }
 
 /// What waits until the records can be changed again.
 pub enum Later {
@@ -64,6 +64,8 @@ pub enum Later {
     AgainIfOver(wire.BlockKey, wire.RunId),
     /// To stop a run that another program has now, once that one heard that it does.
     Stops(state.Effect),
+    /// What the store could not take is tried again.
+    Stuck,
 }
 
 pub struct Kept {
@@ -80,12 +82,13 @@ pub struct Kept {
     pub landed: u64 = 0,
     priv after: std.BTreeMap<u64, After>,
     priv later: std.VecDeque<Later>,
+    pub waits: AllStuck,
     /// Requests of before that nobody knows the answer of.
     pub claimed: std.BTreeSet<wire.OperationId>,
     pub young: state.Young,
 }
 
-pub fn Kept.new(journal: u64) -> Kept { Kept { journal, after: std.BTreeMap.new(), later: std.VecDeque.new(), claimed: std.BTreeSet.new(), young: state.Young.new() } }
+pub fn Kept.new(journal: u64) -> Kept { Kept { journal, after: std.BTreeMap.new(), later: std.VecDeque.new(), waits: AllStuck.new(), claimed: std.BTreeSet.new(), young: state.Young.new() } }
 
 /// Whether a change or a place is on its way to the store. What a client asks then waits.
 pub fn Host.is_busy(h: Host) -> bool { h.kept.pending is .Some(_) || h.kept.placing > 0 }
@@ -195,6 +198,7 @@ pub fn Host.go_on(mut h: Host) {
             .NamesAgain(block) => h.review_for_itself(block, false),
             .AgainIfOver(block, run) => if h.run_is_over(block, run) { h.review_for_itself(block) },
             .Stops(what) => h.stops_if_going(what),
+            .Stuck => h.does_stuck(),
         }
     }
 }
@@ -239,6 +243,7 @@ pub fn Host.change_as(mut h: Host, operation: wire.OperationId, caller: state.Ca
     let by: Option<Doer> = if then is .Client { client, .. } { h.doer(client) } else { .None }
     let pending = Pending { number: 0, done, ask: ask.clone(), becomes, then: then.clone(), by, at: h.at }
     if pending.done.deltas.is_empty() { h.landed(pending); return }
+    if then is .Nobody && h.kept.waits.is_first() { return h.kept.waits.add(Stuck { caller: caller.clone(), ask: ask.clone(), beside }) }
     let t = store.Transition { journal_seq: h.kept.journal + 1, now: h.at, deltas: pending.done.deltas.clone(), receipt: pending.done.receipt.clone() }
     for delta in t.deltas {
         match delta {
@@ -251,6 +256,7 @@ pub fn Host.change_as(mut h: Host, operation: wire.OperationId, caller: state.Ca
     if beside.saved is .Some(one) { t.saved.push(one.clone()); pending.saved = .Some((one.0, one.1.bytes.len())) }
     if beside.forget is .Some(one) { t.forget.push(one.clone()) }
     pending.homes = t.homes.clone()
+    if then is .Nobody { pending.again = .Some(Stuck { caller: caller.clone(), ask: ask.clone(), beside }) }
     pending.number = h.give(.Commit(move t))
     h.kept.pending = .Some(pending)
 }
@@ -286,6 +292,7 @@ pub fn Host.stored(mut h: Host, number: u64, move answer: store.Answer) {
 
 /// The records stay as they are, and who asked hears why.
 pub fn Host.was_not_kept(mut h: Host, p: Pending, why: store.Error) {
+    if p.again is .Some(one) { return h.waits_for_store(one.clone(), why) }
     h.says_not_kept(p.then, why.text())
     let .Client { client, request_id } = p.then else { return }
     let code: wire.ErrorCode = if why is .Full(_) { .ResourceExhausted } else { .InternalError }
