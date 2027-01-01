@@ -43,7 +43,9 @@ pub fn until_within<T>(most: Duration, what: &str, mut look: impl FnMut() -> Opt
 pub fn built(name: &str) -> OsString {
     let names = ["CARGO", "NEXTEST"].map(|by| format!("{by}_BIN_EXE_{name}"));
     let binary = names.iter().find_map(std::env::var_os);
-    binary.expect("cargo says where it built it")
+    let binary = binary.expect("cargo says where it built it");
+    let judged = (name == "phux").then(|| crate::runner::with_server(binary.as_ref()));
+    judged.flatten().map_or(binary, Into::into)
 }
 
 /// The settings of a server that starts nothing again by itself.

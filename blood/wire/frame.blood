@@ -57,7 +57,7 @@ priv fn read_varint(body: [u8], mut at: u64) -> u64 fails { std.Malformed } {
 priv fn next_field(body: [u8], mut at: u64) -> (u64, u64, u64) fails { std.Malformed } {
     let id = read_varint(body, mut at)?
     if id > std.u32.MAX.to_u64() || at >= body.len() { fail std.Malformed { at } }
-    // The kind of value, which is always 4.
+    // The kind of value. Everybody writes 4, and like the Rust decoder this one takes any: the length says all.
     at += 1
     let length = read_varint(body, mut at)?
     if length > body.len() - at { fail std.Malformed { at } }
