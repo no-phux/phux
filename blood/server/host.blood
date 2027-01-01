@@ -187,7 +187,7 @@ pub fn Host.join(mut h: Host, hello: client.Hello, peer: Peer) -> u32 {
 }
 
 /// Whether both are one process.
-priv fn is_same(one: wire.ProcIdentity, other: wire.ProcIdentity) -> bool {
+pub fn is_same(one: wire.ProcIdentity, other: wire.ProcIdentity) -> bool {
     one.pid == other.pid && one.pgid == other.pgid && one.start_raw == other.start_raw && one.boot_id == other.boot_id
 }
 
@@ -196,6 +196,7 @@ pub fn Host.led_by(h: Host, leaders: Vec<wire.ProcIdentity>) -> Option<wire.Bloc
     for leader in leaders {
         let all = h.m.blocks_where { b => if b.run is .Some(run) { state.may_run(run.state) && (if run.proc is .Some(p) { is_same(p, leader) } else { false }) } else { false } }
         if !all.is_empty() { return .Some(wire.BlockRef { host: h.m.host, block: all[0] }) }
+        if h.just_started(leader) is .Some(block) { return .Some(wire.BlockRef { host: h.m.host, block }) }
     }
     .None
 }

@@ -76,6 +76,19 @@ pub fn Kept.numbered(k: Kept) -> u64 { k.numbered }
 
 pub fn Host.take_jobs(mut h: Host) -> Vec<Job> { std.mem.take(mut h.kept.jobs) }
 
+/// The block of a run that the records do not say yet to run as this process: it was started a moment ago, and its
+/// program may already ask for something.
+pub fn Host.just_started(h: Host, as: wire.ProcIdentity) -> Option<wire.BlockKey> {
+    if h.kept.pending is .Some(p) { if p.ask is .RunStarted { block, proc: .Some(proc), .. } { if is_same(proc, as) { return .Some(block) } } }
+    for i in 0..h.kept.later.len() {
+        let .Some(.Said { maker, what: .Started(s), .. }) = h.kept.later.get(i) else { continue }
+        // What another program says of a process has to be judged first.
+        let is_own = h.makers.any { m => m.id == maker && !m.has_door }
+        if is_own && s.proc is .Some(proc) { if is_same(proc, as) { return .Some(s.block) } }
+    }
+    .None
+}
+
 /// How often it is looked whether a copy of the store is due.
 priv const COPY_EVERY_NS: u64 = 3_600_000_000_000
 

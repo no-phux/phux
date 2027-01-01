@@ -31,6 +31,27 @@ test "a program asks from a block only as the process that runs there, and not a
     }
 }
 
+test "a program asks from its block before the store has that it was started" {
+    provide { std.sys.Host } {
+        let (h, at) = host_with_block()?
+        h.m.next_alias = wire.Alias { n: 2 }
+        let row = h.m.blocks.get_cloned(at.block) ?? { assert false; return }
+        let run = row.run ?? { assert false; return }
+        let starting = wire.Block { run: .Some(wire.Run { state: .Starting, proc: .None, ..run.clone() }), detached: .Some(wire.Detached { why: .Known(.Hidden), since: wire.Stamp { n: 1 } }), ..row }
+        h.m.blocks.insert(at.block, starting)
+        assert h.led_by([proc(70, 5)]) is .None
+        let said: wire.FromCreator = .Started(creator.Started { generation: run.generation, block: at.block, run: run.id, proc: .Some(proc(70, 5)) })
+        // While another change is on its way, and while this one is.
+        h.change(state.Caller.server(), .Op(.BlockRename(wire.OpBlockRename { block: at.block, name: .Some("other") })), Beside {}) catch { why => assert why.text() == "" }
+        h.heard(1, said)
+        assert h.led_by([proc(70, 5)]) == Option.Some(at)
+        h.stored(h.kept.numbered(), .Done)
+        assert h.is_busy() && h.led_by([proc(70, 5)]) == Option.Some(at) && h.led_by([proc(70, 6)]) is .None
+        h.stored(h.kept.numbered(), .Done)
+        assert !h.is_busy() && h.led_by([proc(70, 5)]) == Option.Some(at)
+    }
+}
+
 /// One of each, about a block and its session, from `caller` for somebody else.
 pub fn every_message(it: wire.BlockRef, session: wire.SessionKey, caller: Option<u32>) -> Vec<wire.FromClient> fails { wire.Fault } {
     let (request_id, operation) = (1u32, wire.OperationId { hi: 3, lo: 4 })
