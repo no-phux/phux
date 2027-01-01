@@ -68,22 +68,30 @@ source "$root/install/lib/test-install-host-cli.sh"
 installer_without_host_cli "$work/own.sh"
 KEY="$(tail -n 1 "$work/key.pub")" perl -pe "s/^RELEASE_KEYS='.*'\$/RELEASE_KEYS='\$ENV{KEY}'/" "$work/own.sh" >"$work/install.sh"
 grep -qF "$(tail -n 1 "$work/key.pub")" "$work/install.sh" || fail "the installer takes no key of ours"
-# For a try without Apple's certificate. The installer that people have refuses such an app, and install-proof.sh sees to that.
-if [ "${UNSIGNED:-false}" = true ]; then
+# Nothing of a phux that is here already.
+for name in $(env | sed -nE 's/^((PHUX|XDG)_[A-Z0-9_]*)=.*/\1/p'); do unset "$name"; done
+export HOME="$work/home"
+installs() { # INSTALLER
+  PATH="$work/tools:$PATH" PHUX_NO_SERVICE=1 PHUX_REQUIRE_SIGNATURE=1 sh "$1" --app --no-repo --no-modify-path \
+    --install-dir "$work/bin" --applications-dir "$work/apps"
+}
+# A try without Apple's certificate: the installer that people have must refuse the app, and a copy without that line goes on.
+if [ "${UNSIGNED:-false}" = true ] && [ "$(uname -s)" = Darwin ]; then
+  if installs "$work/install.sh" 2>"$work/refused"; then fail "an app that Apple has not notarized was installed"; fi
+  grep -qF "Apple has not notarized this Phux Blood as ours; nothing was installed" "$work/refused" || fail "refused for another reason: $(cat "$work/refused")"
+  [ ! -e "$work/apps/$app" ] && [ ! -e "$work/bin/phux" ] || fail "something was installed all the same"
+  echo "ok    the app without Apple's notarization is refused"
   grep -v -- '--check-notarization' "$work/install.sh" >"$work/unsigned.sh"
   [ "$(diff "$work/install.sh" "$work/unsigned.sh" | grep -c '^<')" -eq 1 ] || fail "the installer asks for Apple's certificate in another way"
   mv "$work/unsigned.sh" "$work/install.sh"
 fi
-
-# Nothing of a phux that is here already.
-for name in $(env | sed -nE 's/^((PHUX|XDG)_[A-Z0-9_]*)=.*/\1/p'); do unset "$name"; done
-export HOME="$work/home"
-PATH="$work/tools:$PATH" PHUX_NO_SERVICE=1 PHUX_REQUIRE_SIGNATURE=1 sh "$work/install.sh" --app --no-repo --no-modify-path \
-  --install-dir "$work/bin" --applications-dir "$work/apps"
+installs "$work/install.sh"
 
 [ "$(cat "$work/apps/$app/$build")" = "v$version" ] || fail "the app is of another release"
 [ "$(cat "$work/bin/.phux-blood-app")" = "$work/apps" ] || fail "phux update cannot find the app"
 "$work/apps/$app/$program" --version
+[ "$(uname -s)" != Darwin ] || [ "$(plutil -extract CFBundleShortVersionString raw "$work/apps/$app/Contents/Info.plist")" = "$version" ] ||
+  fail "Info.plist has another version"
 said="$("$work/bin/phux" --version)"
 echo "$said"
 [ "$#" -eq 2 ] || [ "$said" = "phux $version" ] || fail "phux is not $version"
