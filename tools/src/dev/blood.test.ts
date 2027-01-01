@@ -81,9 +81,7 @@ function roll(tags: string): { code: number; out: string; err: string; files: st
   try {
     const files = [
       ".config/blood-toolchain.json",
-      "blood/client/package.blood",
-      "blood/engine/package.blood",
-      "blood/engine/c/package.blood",
+      ...["engine", "engine/c", "client"].map((name) => `blood/${name}/package.blood`),
     ];
     for (const file of files) cpSync(join(ROOT, file), join(root, file));
     mkdirSync(join(root, "bin"));

@@ -1,9 +1,10 @@
+/// The words that start the client.
 namespace bphux
 
 /// `bphux attach SOCKET [--name NAME | --id N] [--pane @N | --tab N] [--viewer | --take] [--lock-size]
 /// [--recorded] [--again] [--near] [--host NAME --transport HOW] [--agent] [--linked NAME] [--handoff FILE] [--card TEXT]`: the terminal client. `--host`:
 /// SOCKET leads to a server on the machine NAME. `--card`: said once it is attached; its first line is the title. `--again`: the client before this one crashed. `--near`: the server is on this computer. Without a session it takes the one used last. What it cannot do yet is refused before the terminal is touched.
-priv fn attach_command(a: [str]) -> u8 needs { bphux.net.Io } {
+pub fn attach_command(a: [str]) -> u8 needs { bphux.net.Io } {
     let target = Target.Last
     let role: u8 = 0
     let locked = false
@@ -59,14 +60,4 @@ priv fn attach_command(a: [str]) -> u8 needs { bphux.net.Io } {
 priv fn refuse(why: str) -> u8 needs { std.sys.Stdio } {
     std.sys.Stdio.eprintln("bphux: ${why}")
     2
-}
-
-pub fn main() -> u8 {
-    provide { std.sys.Host, std.os.Libc, std.os.ExitCleanup, std.sys.ProcSys, bphux.net.ResizeSym, bphux.net.ParentSym, bphux.net.ModeSym } {
-        let a = std.os.args()
-        // Asked before each attach, to see whether this system can run the client.
-        if a.len() == 1 && a[0] == "--version" { std.sys.Stdio.write_out("bphux\n") ?? {}; return 0 }
-        if a.len() > 0 && a[0] == "attach" { return attach_command(a) }
-        refuse("usage: bphux attach SOCKET")
-    }
 }
