@@ -120,6 +120,10 @@ pull request never waits for a Mac, a release PR included: its merge commit is
 qualified once, on `main`, and nothing ships before that. The run is read-only,
 without signing secrets.
 
+Side branches have two of the five Mac runners between them: their Mac jobs wait
+for each other in the concurrency groups `mac-side-1` and `mac-side-2`, and a job
+of `main` waits for a Mac behind at most those two that already run.
+
 All workflows share five Mac runners, and a publish must always find one. So
 a Rune run starts on two of them, and `nix-package` holds one, every six
 hours and when the Nix files change. One Mac builds the simulator app, once for

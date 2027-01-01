@@ -48,6 +48,10 @@ permissions:
 
 jobs:
   mac:
+    # Side branches share two of the five Macs, so that main never waits for a queue of theirs.
+    concurrency:
+      group: ${{ github.ref == 'refs/heads/main' && format('desk-{0}', github.run_id) || 'mac-side-2' }}
+      queue: max
     runs-on: macos-26
     timeout-minutes: 75
     env:
