@@ -16,6 +16,8 @@ priv const QUEUED_NS: u64 = SECOND / 10
 priv const LOOKS_NS: u64 = 5 * SECOND
 /// A take under a receipt may lapse without another letter.
 priv const AGAIN_NS: u64 = 15 * SECOND
+/// Before it asks its door again that failed. While a person has no file numbers left, the door stays readable.
+priv const DOOR_NS: u64 = SECOND / 10
 priv const BACKLOG: i32 = 1024
 priv const DOOR: u64 = 0
 
@@ -122,7 +124,11 @@ pub fn Keeper.turn(mut k: Keeper, idle: u64) -> Option<Exit> needs { Io, Joined 
     if asked.is_err() || !is_there(k.socket) || !k.is_kept() { return .Some(.Gone) }
     for one in came { if one.token.raw != DOOR { k.forgets(one.token.raw) } }
     if came.any({ one => one.token.raw == DOOR }) {
-        if k.accepted() is .Some(talk) { if k.serves(talk) is .Some(why) { return .Some(why) } }
+        match try k.accepted() {
+            .Ok(.Some(talk)) => if k.serves(talk) is .Some(why) { return .Some(why) },
+            .Ok(.None) => {},
+            .Err(_) => std.sys.Clock.sleep(std.time.nanos(DOOR_NS)),
+        }
     }
     k.looks_at_clock()
     if k.parked.is_empty() && std.sys.Clock.now() >= k.busy.saturating_add(idle) { .Some(.Idle) } else { .None }
@@ -130,11 +136,15 @@ pub fn Keeper.turn(mut k: Keeper, idle: u64) -> Option<Exit> needs { Io, Joined 
 
 pub fn Keeper.is_kept(k: Keeper) -> bool needs { std.os.Libc } { k.keeps.all({ one => is_there(one) }) }
 
-pub fn Keeper.accepted(mut k: Keeper) -> Option<Talk> needs { Io } {
+/// `.None` when whoever was there has gone.
+pub fn Keeper.accepted(mut k: Keeper) -> Option<Talk> needs { Io } fails { std.os.Errno } {
     let door = std.os.from_raw(k.door.fd)
     let got = try std.os.accept_nonblocking(door)
     let _ = std.os.into_raw(move door)
-    match move got { .Ok(fd) => { k.busy = std.sys.Clock.now(); .Some(Talk.of(move fd)) }, .Err(_) => .None }
+    match move got {
+        .Ok(fd) => { k.busy = std.sys.Clock.now(); .Some(Talk.of(move fd)) },
+        .Err(why) => if why.code == std.os.EAGAIN || why.code == std.os.EINTR || why.code == std.os.ECONNABORTED { .None } else { fail why },
+    }
 }
 
 /// Who hangs up or is late costs only its own request.
@@ -202,7 +212,7 @@ priv fn done(w: Work, request: Request) -> Reply needs { Io, Joined } fails { Fa
 pub fn Keeper.leave(move k: Keeper, why: Exit) needs { Io, Joined } {
     if is_there(k.socket) { std.os.unlink(k.at.socket) ?? {} }
     let gone = why == Exit.Gone
-    while k.accepted() is .Some(talk) { k.ends_queued(talk, gone) }
+    while (k.accepted() ?? .None) is .Some(talk) { k.ends_queued(talk, gone) }
     // The waits of two builds would only send each other's keeper away.
     for one in k.parked { if gone { k.turned.push(one.talk) } else { one.talk.close() } }
     let Keeper { at, build, lock, door, poll, work, turned, .. } = move k
