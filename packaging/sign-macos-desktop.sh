@@ -121,6 +121,7 @@ if [[ ${#binaries[@]} -gt 0 ]]; then
         sign --force --options runtime "$file"
         codesign --verify --strict --verbose=2 "$file"
     done
+    bash "$(dirname "${BASH_SOURCE[0]}")/keeps-permissions.sh" "${binaries[@]}"
     zip -qj "$work/submission.zip" "${binaries[@]}"
     notarize "$work/submission.zip" "$work/binaries-notary.json"
     exit 0
@@ -142,6 +143,7 @@ if [[ -e "$app/Contents/MacOS/phux-voice" ]]; then
 fi
 sign --force --options runtime ${seal[@]+"${seal[@]}"} "$app"
 codesign --verify --deep --strict --verbose=2 "$app"
+bash "$(dirname "${BASH_SOURCE[0]}")/keeps-permissions.sh" "$app"
 # Before Apple gets it: a notarized app that cannot hear would be found only by people.
 [[ ${#seal[@]} -eq 0 ]] || bash "$blood/hears.sh" "$app"
 
