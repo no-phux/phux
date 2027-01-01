@@ -55,6 +55,13 @@ const WINDOWS = [
 ];
 /** What a new machine is set up with, and Neovim's plugin, which is tried there. */
 const NATIVE = NATIVE_SETUP_PATHS.filter((path) => path !== ".github/workflows/ci.yml");
+/** The server in Blood, which is tried on a Mac too. */
+const SERVER = [
+  ".config/{blood-toolchain,sqlite}.json",
+  "blood/{edge,engine,server,state,store,terminal,wire,words}/**",
+  "blood/workspace.blood",
+  "tools/src/blood/store.ts",
+];
 /** Values alone. The app has a copy of its own of them, and phux's tests try them. */
 const COLOURS = ["crates/phux-design/{tokens,src/generated,tests}/**"];
 /** What a push may hold and still have its app out before the whole list is over. clients/rune is in neither. */
@@ -113,6 +120,7 @@ export function lanes(paths: readonly string[] | undefined, released: boolean): 
   const rest = Object.entries({
     integrations: isWhole || needed.has("integrations"),
     native: isWhole || paths.some((path) => matchesAny(path, NATIVE)),
+    "server-mac": isWhole || paths.some((path) => matchesAny(path, SERVER)),
   })
     .flatMap(([part, isNeeded]) => (isNeeded ? [part] : []))
     .join(" ");
@@ -151,7 +159,7 @@ export function isQuick(paths: readonly string[], runs: readonly unknown[], base
   return !isRed && paths.every(isApp);
 }
 
-/** Of what a change needs, or of everything, no more than the jobs in ONLY. */
+/** Of what a change needs, or of everything, no more than the jobs in ONLY. A part of `rest` is one too. */
 export function only(chosen: Lanes, names: readonly string[]): Lanes {
   const wants = (name: string): boolean => names.includes(name);
   const some = {
@@ -161,7 +169,7 @@ export function only(chosen: Lanes, names: readonly string[]): Lanes {
     desktop: chosen.desktop && wants("desktop"),
     windows: chosen.windows && wants("windows"),
     rune: chosen.rune && wants("rune"),
-    rest: wants("rest") ? chosen.rest : "",
+    rest: wants("rest") ? chosen.rest : chosen.rest.split(" ").filter(wants).join(" "),
     counts: chosen.counts && wants("counts"),
   };
   const narrow = { unit_mode: "narrow", unit_targets: CLIENT_TARGETS } as const;
@@ -390,7 +398,7 @@ export interface Options {
   /** phux's tests on x86_64 and no more, tried once for a commit though its push did not need them. */
   readonly x86: boolean;
   readonly released: boolean;
-  /** Not chosen by what changed, but these: pool, client, desktop, windows, rune, rest. */
+  /** Not chosen by what changed, but these: pool, client, desktop, windows, rune, rest or a part of it. */
   readonly names: readonly string[];
 }
 

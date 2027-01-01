@@ -70,3 +70,27 @@ jobs:
       - run: |
           export PHUX_BLOOD_TUI="$GHOSTTY_DIR/bin/bphux"
           bash plugins/nvim/tests/check.sh target/debug/phux
+
+  # The server in Blood asks each system in its own way for terminals, sockets, locks and what is on the disk.
+  server-mac:
+    name: server in Blood on a Mac
+    if: contains(inputs.parts, 'server-mac')
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - *checkout
+      - uses: ./.github/actions/setup-bun
+      - uses: ./.github/actions/blood-engine
+        with:
+          github-token: ${{ github.token }}
+      - name: Test its packages
+        run: |
+          failed=()
+          for part in wire words engine engine/c state edge terminal server; do
+            echo "::group::$part"
+            (cd "blood/$part" && "$BLOOD" pkg fetch && "$BLOOD" test) || failed+=("$part")
+            echo "::endgroup::"
+          done
+          bun tools/main.ts blood-store test . || failed+=(store)
+          echo "failed: ${failed[*]:-none}"
+          [ "${#failed[@]}" -eq 0 ]

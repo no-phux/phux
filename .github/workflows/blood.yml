@@ -23,7 +23,7 @@ on:
         type: boolean
         default: false
       only:
-        description: On another branch, run no more than these - pool, client, desktop, windows, rune, rest, counts.
+        description: On another branch, run no more than these - pool, client, desktop, windows, rune, rest or a part of it, counts.
         type: string
         default: ""
       tip:
