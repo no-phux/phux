@@ -1,0 +1,78 @@
+/// Grok Build: the credits that its `/usage` shows, from its own proxy, with the session in `~/.grok/auth.json`. Which
+/// plan it is stands in the token. The session is only read.
+namespace phux.usage.grok
+
+pub const PROXY: str = "https://cli-chat-proxy.grok.com/v1"
+
+pub struct Session { pub key: str, pub user: Option<str>, pub expires_at_ms: Option<i64> }
+
+/// `proxy` may be another one: `GROK_CLI_CHAT_PROXY_BASE_URL`.
+pub fn looks(home: str, proxy: str, mut s: phux.usage.Source, now: i64, eager: bool) -> phux.usage.Look needs { std.sys.Fs } {
+    let .Some(v) = phux.usage.file("${home}/auth.json") else { return .Nothing }
+    let .Some(has) = session_of(v) else { return .Nothing }
+    let tier = tier_of(has.key)
+    let who = phux.usage.Plan {
+        provider: "grok", harness: "grok-build", plan: if tier is .Some(t) { .Some(t.0.clone()) } else { .None },
+        label: if tier is .Some(t) { .Some(t.1.clone()) } else { .None }, account: phux.usage.mark_of(has.user), source: "billing",
+    }
+    if has.expires_at_ms is .Some(at) && at <= now { return .Known(s.with_last(who, "unavailable", .Some("sign-in expired; run grok to refresh it"))) }
+    // The session goes over TLS alone.
+    if !proxy.starts_with("https://") { return .Known(who.now("error", .Some("GROK_CLI_CHAT_PROXY_BASE_URL must be an https:// URL"), .None, [])) }
+    let base = proxy.clone()
+    while base.ends_with("/") { base = base[..base.len() - 1].clone() }
+    let headers: Vec<(str, str)> = [("Authorization", "Bearer ${has.key}"), ("X-XAI-Token-Auth", "xai-grok-cli"), phux.usage.agent(), phux.usage.JSON]
+    if has.user is .Some(user) { headers.push(("x-userid", user.clone())) }
+    s.asks(who, phux.usage.Ask { url: "${base}/billing?format=credits", headers }, now, eager)
+}
+
+/// The file has a session for each issuer. The one that expires last is taken.
+pub fn session_of(v: std.json.Value) -> Option<Session> {
+    let best: Option<Session> = .None
+    for key in phux.values.keys_of(v) {
+        let one = phux.values.at(v, key)
+        if (phux.usage.text(one, "auth_mode") ?? "oidc") != "oidc" { continue }
+        let .Some(token) = phux.usage.text(one, "key") else { continue }
+        let s = Session { key: token, user: phux.usage.text(one, "user_id"), expires_at_ms: phux.usage.moment(one, "expires_at") }
+        if best is .Some(had) && (had.expires_at_ms ?? std.i64.MIN) > (s.expires_at_ms ?? std.i64.MIN) { continue }
+        best = .Some(s)
+    }
+    best
+}
+
+/// In the numbers of Grok Build.
+priv const TIERS: [(str, str); 8] = [
+    ("free", "Free"), ("supergrok", "SuperGrok"), ("x_basic", "X Basic"), ("x_premium", "X Premium"), ("x_premium_plus", "X Premium+"),
+    ("supergrok_heavy", "SuperGrok Heavy"), ("supergrok_lite", "SuperGrok Lite"), ("supergrok_plus", "SuperGrok Plus"),
+]
+
+pub fn tier_of(key: str) -> Option<(str, str)> {
+    let n = phux.usage.whole(phux.usage.claims(key), "tier")?
+    if n < 0 || n >= 8 { .None } else { .Some((TIERS[n.to_u64()].0.clone(), TIERS[n.to_u64()].1.clone())) }
+}
+
+/// `{config: {creditUsagePercent, currentPeriod: {type, start, end}}}`, or what older ones answer: `used` of
+/// `monthlyLimit`, and `billingPeriodStart` and `End`.
+pub fn windows(v: std.json.Value) -> Result<Vec<phux.usage.Window>, phux.usage.Trouble> {
+    if v is .Null { return .Err(.Failed("xAI billing reply was not JSON")) }
+    let c = phux.values.at(v, "config")
+    if !(c is .Object { .. }) { return .Err(.Failed("xAI billing reply had no allowance")) }
+    let period = phux.values.at(c, "currentPeriod")
+    let .Some(used) = used_of(c, period) else { return .Err(.Failed("xAI billing reply had no usage")) }
+    let (start, end) = (phux.usage.moment(period, "start"), phux.usage.moment(period, "end"))
+    if start is .None { start = phux.usage.moment(c, "billingPeriodStart") }
+    if end is .None { end = phux.usage.moment(c, "billingPeriodEnd") }
+    let kind = phux.usage.text(period, "type") ?? ""
+    let minutes: u32 = if kind.ends_with("WEEKLY") { 10080 } else { 43200 }
+    if start is .Some(a) && end is .Some(b) && b > a { minutes = std.num.min((b - a + 30000) / 60000, 4294967295).to_u32() }
+    let w = phux.usage.Window.long(minutes, used, end)
+    if kind.ends_with("MONTHLY") { w.id = "month"; w.label = "month" }
+    .Ok([w])
+}
+
+/// A zero is left out of the answer, so a period that has just begun says nothing of its use.
+priv fn used_of(c: std.json.Value, period: std.json.Value) -> Option<f64> {
+    if phux.usage.number(c, "creditUsagePercent") is .Some(n) { return .Some(n) }
+    let limit = phux.usage.number(phux.values.at(c, "monthlyLimit"), "val") ?? 0.0
+    if limit > 0.0 { return .Some((phux.usage.number(phux.values.at(c, "used"), "val") ?? 0.0) / limit * 100.0) }
+    if period is .Object { .. } { .Some(0.0) } else { .None }
+}

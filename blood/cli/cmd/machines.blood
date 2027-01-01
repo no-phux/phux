@@ -1,0 +1,15 @@
+/// The commands under `Machines` that are about other computers.
+namespace phux
+
+@derive(Family)
+pub enum Machines {
+    Cp(phux.cp.Cp),
+    Download(phux.download.Download),
+}
+
+pub fn Machines.run(c: Machines, mut out: Out) -> u8 needs { Io } fails { Refusal } {
+    match c {
+        .Cp(one) => phux.cp.run(one, mut out)?,
+        .Download(one) => phux.download.run(one, mut out)?,
+    }
+}
