@@ -12,12 +12,13 @@ use crate::server::until_within;
 
 /// The same program as if it were of the next version, in the place of another.
 fn puts_next_version(from: &Path, to: &Path) -> std::io::Result<()> {
-    let (own, next) = (b"2.0.0", b"2.0.9");
+    let own = env!("CARGO_PKG_VERSION").as_bytes();
+    let next = [&own[..own.len() - 1], b"9"].concat();
     let mut bytes = std::fs::read(from)?;
     let mut at = 0;
     while let Some(found) = bytes[at..].windows(own.len()).position(|part| part == own) {
         at += found;
-        bytes[at..at + next.len()].copy_from_slice(next);
+        bytes[at..at + next.len()].copy_from_slice(&next);
     }
     assert!(at > 0, "{} says no version", from.display());
     let partial = to.with_extension("other");
@@ -78,7 +79,8 @@ fn who_goes_back_has_its_own_edge() -> Tested {
         puts_next_version(&new, &beside)?;
         puts_next_version(&new.with_file_name("phux-edge"), &edge)?;
         std::fs::write(host.here.socket().with_extension("sock.stops"), step)?;
-        host.here.does(&["upgrade"])?;
+        let said = host.here.phux(&["upgrade"])?;
+        assert_eq!(said.code, Some(2), "{step}: {said:?}");
         sees(step);
         assert!(runs()?.to_string_lossy().ends_with(" (deleted)"), "{step}");
     }

@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { Failure, UsageError } from "../lib/command.ts";
 import { repoPath, ROOT } from "../lib/repo.ts";
 import { str, strings, table } from "../lib/value.ts";
+import { judgeAnswers } from "./answers.ts";
 import { filterset, runTests } from "./suites.ts";
 
 const LIST = "tools/src/blood/server-judge.toml";
@@ -97,6 +98,8 @@ export function askedOfRust(starts: string): string {
 
 /** So much longer the store takes for each change with `--late`: whoever counts on a quick disk is found. */
 const LATE_MS = "300";
+/** Left out then: it has ten thousand changes, one after another, which would take most of an hour. */
+const TOO_MANY = "server::terminal_browser::a_block_that_asked_for_too_much_splits_nothing_either";
 
 /** An archive has the tests of other packages too. */
 const OURS = "package(phux) & kind(test)";
@@ -115,7 +118,8 @@ export async function judge(
 ): Promise<number> {
   if (!existsSync(server)) throw new Failure(`there is no ${server}`);
   const browser = hasBrowser(process.env);
-  const listed = shareOf(readJudges(browser), shard);
+  const fits = readJudges(browser).filter((test) => !late || test !== TOO_MANY);
+  const listed = shareOf(fits, shard);
   if (what === "listed" && listed.length === 0) throw new Failure(`${LIST} names no test`);
   const filter = `${OURS} & (${what === "listed" ? filterset(listed) : what})`;
   if (!browser) console.log(`left out: ${named(BROWSER_LIST).length} that need a browser`);
@@ -204,11 +208,15 @@ export function cliVerdict(
   return { lines, code: broken.length > 0 ? 1 : 0 };
 }
 
-/** What `cli` reaches other computers with, as cargo builds it. */
-function edge(): string {
-  const target = process.env["CARGO_TARGET_DIR"] ?? join(ROOT, "target");
-  return process.env["PHUX_TEST_EDGE"] ?? join(target, "debug/phux-edge");
-}
+/** The filter that leaves out nothing. */
+export const EVERY = "all()";
+
+/** What cargo built. */
+const built = (name: string): string =>
+  join(process.env["CARGO_TARGET_DIR"] ?? join(ROOT, "target"), "debug", name);
+
+/** What `cli` reaches other computers with. */
+const edge = (): string => process.env["PHUX_TEST_EDGE"] ?? built("phux-edge");
 
 /** Run the tests that `filter` selects with `cli` wherever they run `phux`, and the Rust server. */
 export async function judgeCli(cli: string, filter: string, shard?: Shard): Promise<number> {
@@ -226,7 +234,10 @@ export async function judgeCli(cli: string, filter: string, shard?: Shard): Prom
     );
     const { lines, code } = cliVerdict(may, all);
     console.log(lines.join("\n"));
-    return code;
+    if (filter !== EVERY) return code;
+    console.log("\nwhat the tools of `phux mcp` answer, against their schemas:");
+    const wrong = await judgeAnswers(cli, process.env["PHUX_TEST_SERVER"] ?? built("phux"));
+    return Math.max(code, wrong);
   } finally {
     forget();
   }

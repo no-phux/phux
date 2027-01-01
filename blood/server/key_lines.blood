@@ -10,7 +10,9 @@ priv const READS_KEYS: u64 = 65536
 priv linear struct KeyLine {
     id: u64,
     fd: std.os.Fd,
-    block: Option<wire.BlockKey>,
+    block: Option<wire.BlockKey> = .None,
+    /// Who leads the sessions it was started in, which says of which block it is.
+    leaders: Vec<wire.ProcIdentity>,
     rx: std.bytes.Bytes,
     tx: std.bytes.Bytes,
     /// The request that it waits for.
@@ -58,9 +60,9 @@ priv fn Keys.lets_in(mut k: Keys, host: Host, socket: str) needs { std.os.Libc, 
         let peer = try std.os.unix_peer(fd)
         let .Ok(who) = peer else { std.os.close_quiet(move fd); continue }
         if std.os.current_euid() != Option.Some(who.uid()) || k.lines.len() >= MOST_KEY_LINES { std.os.close_quiet(move fd); continue }
-        let of = host.led_by(peer_of(who.pid(), socket, std.sys.Process.pid().to_i32()).leaders)
+        let leaders = peer_of(who.pid(), socket, std.sys.Process.pid().to_i32()).leaders.clone()
         k.last += 1
-        k.lines.push(KeyLine { id: k.last, fd, block: if of is .Some(at) { .Some(at.block) } else { .None }, rx: std.bytes.Bytes.new(), tx: std.bytes.Bytes.new() })
+        k.lines.push(KeyLine { id: k.last, fd, leaders, rx: std.bytes.Bytes.new(), tx: std.bytes.Bytes.new() })
     }
 }
 
@@ -76,8 +78,16 @@ priv fn KeyLine.hears(mut l: KeyLine, mut host: Host) needs { std.os.Libc } {
     l.asks(mut host)
 }
 
+/// It can ask before the store has that its block runs. Then it waits, or nobody would hear which block that was.
+priv fn KeyLine.is_known(mut l: KeyLine, host: Host) -> bool {
+    if l.block is .Some(_) || l.rx.is_empty() { return true }
+    if host.led_by(l.leaders) is .Some(at) { l.block = .Some(at.block); return true }
+    !host.is_about_to_know(l.leaders)
+}
+
 /// Its next messages, once they are whole and the one before is answered. Who does not read its answers is not heard.
 priv fn KeyLine.asks(mut l: KeyLine, mut host: Host) {
+    if !l.is_known(host) { return }
     let at: u64 = 0
     while !l.is_gone && !l.is_last && l.waits is .None && l.tx.len() <= LONGEST_KEY_MESSAGE && l.rx.len() >= at + 4 {
         let len = std.bytes.load_u32_be(l.rx.view_of(), at).to_u64()
@@ -108,7 +118,8 @@ pub fn Keys.step(mut k: Keys, mut host: Host, mut poll: std.sys.Poller) needs { 
     }
     let i: u64 = 0
     while i < k.lines.len() {
-        if k.lines[i].writes() { k.lines[i].asks(mut host); let _ = k.lines[i].writes() }
+        // Also of who waited until its block is known.
+        if k.lines[i].writes() || k.lines[i].tx.is_empty() { k.lines[i].asks(mut host); let _ = k.lines[i].writes() }
         k.lines[i].watch(mut poll)
         if !k.lines[i].is_gone { i += 1; continue }
         let line = k.lines.remove(i) ?? { continue }

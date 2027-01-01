@@ -29,7 +29,7 @@ pub fn Calls.watch(mut c: Calls, args: std.json.Value) -> wire.SessionKey needs 
 pub fn Calls.watch_block(mut c: Calls, id: str) -> wire.SessionKey needs { Io } fails { Wrong } {
     let alias = parse_block(id)?
     let host = c.host()?
-    let found = try c.links[0].twice({ l => try l.resolve("@${alias.n}") })
+    let found = try c.links[0].reads({ l => try l.resolve("@${alias.n}") })
     let all = c.settle(move found)?
     if all.is_empty() { fail missing("`@${alias.n}` names no block") }
     c.watch_key(host, all[0].session)?

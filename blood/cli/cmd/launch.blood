@@ -27,7 +27,7 @@ pub struct Launch {
     @phux.Verb(flag: "--session", names: true, value: "SESSION")
     pub session: Option<str>,
     @phux.Verb(with: true)
-    pub json: phux.Json<Launched>,
+    pub json: phux.Json<phux.Either<Launched, Listed>>,
     /// Existing local pane beside which to place the launched pane.
     @phux.Verb(flag: "--target", value: "TARGET", conflicts: "--list, --print, --acp", complete: "targets", tool: "target")
     pub target: Option<str>,

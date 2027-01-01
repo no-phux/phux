@@ -115,7 +115,7 @@ pub struct Mint {
 
 /// List stored credentials: id, minted, last seen, status, and expiry
 @derive(phux.Verb)
-@phux.Verb(name: "ls")
+@phux.Verb(name: "ls", alone: true)
 pub struct Ls {
     @phux.Verb(with: true, hidden: true)
     pub store: Store,
@@ -125,7 +125,7 @@ pub struct Ls {
 
 /// Revoke credentials unused for at least DURATION
 @derive(phux.Verb)
-@phux.Verb(name: "prune")
+@phux.Verb(name: "prune", alone: true)
 pub struct Prune {
     /// How long a credential may sit idle before prune revokes it (`30d`, `24h`, `90m`, or a bare number of seconds). Idle
     /// time is `last_seen` when recorded, otherwise the mint time.
@@ -139,7 +139,7 @@ pub struct Prune {
 
 /// Replace a credential's bearer secret with a bounded overlap
 @derive(phux.Verb)
-@phux.Verb(name: "rotate")
+@phux.Verb(name: "rotate", alone: true)
 pub struct Rotate {
     /// Stable credential ID printed when the credential was minted.
     @phux.Verb(value: "CREDENTIAL_ID")
@@ -162,7 +162,7 @@ pub struct Rotate {
 /// A `sha256:` id names an enrolled workload client certificate (the id `phux host add` and `phux workload add-key` print);
 /// it is revoked in the workload registry, exactly as `phux workload revoke` would.
 @derive(phux.Verb)
-@phux.Verb(name: "revoke")
+@phux.Verb(name: "revoke", alone: true)
 pub struct Revoke {
     /// Stable credential ID printed when the credential was minted, or an enrolled certificate's `sha256:` credential id,
     /// or the `t-` id of a guest.
@@ -176,7 +176,7 @@ pub struct Revoke {
 
 /// Approve the `phux pair --confirm` claim whose device shows CODE
 @derive(phux.Verb)
-@phux.Verb(name: "confirm")
+@phux.Verb(name: "confirm", alone: true)
 pub struct Confirm {
     /// The six-digit code on the device's screen.
     @phux.Verb(value: "CODE")
@@ -189,7 +189,7 @@ pub struct Confirm {
 
 /// Refuse the `phux pair --confirm` claim whose device shows CODE
 @derive(phux.Verb)
-@phux.Verb(name: "reject")
+@phux.Verb(name: "reject", alone: true)
 pub struct Reject {
     /// The six-digit code on the device's screen.
     @phux.Verb(value: "CODE")

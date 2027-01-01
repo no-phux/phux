@@ -16,6 +16,7 @@ use crate::paired;
 use crate::phone::doors;
 use crate::server::{built, until};
 
+mod by_the_edge;
 mod renewed;
 
 type Tested<T = ()> = Result<T, Box<dyn Error>>;
@@ -123,7 +124,8 @@ impl Enrolled {
     fn entry(&self) -> Tested<toml::Value> {
         let config = self.near.home.path().join(".config/phux/config.toml");
         let config: toml::Value = toml::from_str(&fs::read_to_string(config)?)?;
-        let mut all = config["remote"].as_array().ok_or("no list")?.iter();
+        let all = config.get("remote").and_then(toml::Value::as_array);
+        let mut all = all.ok_or("no list")?.iter();
         let one = all.find(|entry| entry["name"].as_str() == Some("box"));
         Ok(one.ok_or("no entry")?.clone())
     }

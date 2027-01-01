@@ -33,3 +33,13 @@ test "a computer whose name ssh would take for an option is refused" {
         assert no.exit == 2 && no.message.starts_with("--remote needs [USER@]HOST[:PORT], got ")
     }
 }
+
+priv fn why_of(text: str) -> Option<str> { let r: Option<Ran> = try std.json.decode<Ran>(text); if r is .Some(one) { one.why() } else { .Some("unread") } }
+
+test "a command on another computer says itself why it failed" {
+    assert why_of(r#"{"code": 0, "signal": null, "stdout": "", "stderr": "a banner"}"#) is .None
+    assert why_of(r#"{"code": 1, "stderr": " tic: not found\n"}"#) == .Some("tic: not found")
+    assert why_of(r#"{"code": 3, "stderr": ""}"#) == .Some("exit status: 3")
+    assert why_of(r#"{"code": null, "signal": 9}"#) == .Some("signal: 9")
+    assert exit_for("ssh: connect to host gone port 22: No route to host") == 4 && exit_for("tic: not found") == 1
+}

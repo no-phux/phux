@@ -244,3 +244,28 @@ test "a program that is full of requests still gets the rest of a long answer on
         assert got == 255_004 && d.k.lines.len() == 1
     }
 }
+
+test "who asks before the store has its block waits for that, and is then known by it" {
+    provide { std.sys.Host, std.os.Libc, Bsd } {
+        let at = std.r#test.TempDir.with_prefix("phux-keys")?
+        defer at.close() ?? {}
+        let d = new_desk(at.path())?
+        defer (move d).close()
+        let block = d.b.opens(d.b.session("work")?)?
+        let fd = d.comes()?
+        defer std.os.close_quiet(move fd)
+        d.goes_round()
+        // Whoever asks in this test is who leads the block.
+        let me = d.k.lines[0].leaders[0].clone()
+        d.b.h.change_or_note(state.Caller.server(), .Op(.SessionCreate(wire.OpSessionCreate { name: "other", lifetime: .Persistent, attrs: wire.Attrs {}, tabs: [] })), Beside {})
+        d.b.h.heard(1, .Started(creator.Started { generation: wire.CreatorGeneration { n: 1 }, block, run: d.b.run_of(block), proc: .Some(me) }))
+        asks_agent(fd, [11])
+        for _ in 0..2 {
+            d.goes_round()
+            assert says_agent(fd) == "waits" && d.b.h.lends.noted.is_empty()
+            d.b.store_says(true)
+        }
+        d.goes_round()
+        assert says_agent(fd) == "0000000105" && d.b.h.lends.noted.len() == 1 && d.b.h.lends.noted[0].0 == block
+    }
+}

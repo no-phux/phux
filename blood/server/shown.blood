@@ -41,12 +41,29 @@ pub fn Shells.screen(mut s: Shells, i: u64, args: wire.Opaque) -> wire.Opaque fa
     let asked = std.json.decode_bytes<ScreenAsked>(args.bytes) ?? { fail no_because("its arguments can't be read") }
     let way = asked.format & DRAWN
     if way > 2 { fail no_because("unknown GET_SCREEN format: ${asked.format}") }
-    if asked.format & SINCE_AGENT != 0 { fail no_because(NO_AGENT) }
     let n = s.all[i].n
     let above: u64 = match asked.scrollback { .None => 0, .Some(0) => ALL_ROWS, .Some(lines) => lines }
+    let since: Option<terminal.Since> = .None
+    if asked.format & SINCE_AGENT != 0 {
+        // A drawn screen has all of it.
+        if way != 0 { fail no_because("only the text of a screen is told since its agent started") }
+        let found = s.ts.since(n) ?? { fail no_because(NO_AGENT) }
+        above = std.num.min(above, found.above ?? above)
+        since = .Some(found)
+    }
     let state = s.ts.state(n, above, asked.cells) ?? { fail no_because("its screen can't be read") }
+    if since is .Some(found) { only_since(mut state, found, above) }
     let rendered: Option<Rendered> = s.drawn_as(n, way, asked.format & JOINED != 0, above)?
     wire.Opaque { format: "terminal.screen/1", bytes: std.bytes.of_str(std.json.encode(ScreenState { rendered, ..state_said(state) })) }
+}
+
+/// Takes away what is older.
+priv fn only_since(mut state: terminal.State, since: terminal.Since, above: u64) {
+    for row in 0..std.num.min(since.hides, state.screen.lines.len()) { state.screen.lines[row] = "" }
+    state.screen.wraps.retain { row => row.to_u64() >= since.hides }
+    if state.cells is .Some(looks) { state.cells = .Some([one.clone() for one in looks if one.row.to_u64() >= since.hides]) }
+    // It ends where the agent began, and not where somebody asked for no more.
+    if since.above == Option.Some(above) { state.is_cut = false }
 }
 
 priv const NO_AGENT: str = "this server did not see the pane's agent start (it may have restarted since), so it cannot tell the agent's output from what came before"
