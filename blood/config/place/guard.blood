@@ -62,8 +62,8 @@ pub fn in_use_at(path: str) -> Option<str> needs { std.sys.Env, std.sys.Fs } {
     .None
 }
 
-/// Whether the server of such a build may have the place of the phux in use. At the switch a release may, and only this changes.
-priv fn may_take_over(kind: place.BuildKind) -> bool { match kind { .Release => false, .Local | .Dev => false } }
+/// Whether the server of such a build may have the place of the phux in use.
+priv fn may_take_over(kind: place.BuildKind) -> bool { kind is .Release }
 
 /// The phux in use that has `path`, if the server of this build has to stay away from there.
 pub fn kept_from(path: str) -> Option<str> needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
