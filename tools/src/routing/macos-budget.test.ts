@@ -45,6 +45,9 @@ const MACOS_BUDGET = [
   // By hand, one at a time.
   "phone-proof.yml app on macos-26 | workflow_dispatch",
   "phone-proof.yml library on macos-26 | workflow_dispatch",
+  // The server and the command line in Blood, when they change and each night. No release waits for it.
+  "port.yml edge-mac → build-edge.yml mac on xcode-27 | push branches main, schedule 41 3 * * *, workflow_dispatch",
+  "port.yml mac on macos-26 | pull_request, push branches main, schedule 41 3 * * *, workflow_dispatch",
   "release.yml cli-build → build-cli.yml mac-upgrade on xcode-27 | schedule 5 15 * * *, workflow_dispatch, workflow_run ci blood rune-macos",
   "release.yml cli-build → build-cli.yml mac on xcode-27 | schedule 5 15 * * *, workflow_dispatch, workflow_run ci blood rune-macos",
   "release.yml desk-build → desk-build.yml mac on macos-26 | schedule 5 15 * * *, workflow_dispatch, workflow_run ci blood rune-macos",
@@ -60,6 +63,8 @@ const MACOS_BUDGET = [
   // One Mac for each transport, when the simulator's build has given its own back.
   "rune-macos.yml build → rune-build.yml ios-qualify on macos-26 | push branches main, workflow_dispatch",
   "rune-macos.yml build → rune-build.yml ios-qualify on macos-26 | push branches main, workflow_dispatch",
+  // By hand, before phux in Blood takes the place of the Rust one.
+  "soak.yml switch → switch.yml mac (aarch64-apple-darwin) on macos-26 | schedule 17 6 * * *, workflow_dispatch",
 ];
 
 test("macOS jobs stay on the budget", () => {
@@ -71,7 +76,7 @@ test("macOS jobs stay on the budget", () => {
 });
 
 test("side branches share two of the five Macs, and main waits behind none of them", () => {
-  // These run on main or a tag alone. Whoever starts build-cli.yml on a branch holds it to it.
+  // These run on main or a tag alone. Whoever starts build-cli.yml or build-edge.yml on a branch holds it to it.
   const own = new Set(["release.yml", "next.yml", "blood-tip.yml", "claude-talk-release.yml"]);
   const groups = (lane: Table) => {
     const limit = table(lane["concurrency"]);
@@ -85,7 +90,9 @@ test("side branches share two of the five Macs, and main waits behind none of th
     ...groups(jobs(workflow("blood.yml"))["cli-mac"] ?? {}),
     ...groups(jobs(workflow("release-rehearsal.yml"))["cli-build"] ?? {}),
   ]);
-  for (const file of workflowNames().filter((name) => !own.has(name) && name !== "build-cli.yml")) {
+  for (const file of workflowNames().filter(
+    (name) => !own.has(name) && !/^build-(?:cli|edge)\.yml$/.test(name),
+  )) {
     for (const [id, lane] of Object.entries(jobs(workflow(file)))) {
       if (calledWorkflow(uses(lane)) !== undefined || appleLegs(id, lane).length === 0) continue;
       const found = groups(lane);
