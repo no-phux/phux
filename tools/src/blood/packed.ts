@@ -366,6 +366,7 @@ export async function packedCheck(archive: string, say: (line: string) => void):
   // Short: a socket's path has a limit of about a hundred bytes.
   const home = new Home(mkdtempSync(join(tmpdir(), "bp.")));
   let server: Bun.Subprocess | undefined;
+  const log = join(home.folder, "server.err");
   try {
     await home.install(resolve(archive));
     home.configure();
@@ -374,12 +375,16 @@ export async function packedCheck(archive: string, say: (line: string) => void):
       cwd: home.folder,
       stdin: "ignore",
       stdout: "ignore",
-      stderr: "ignore",
+      stderr: Bun.file(log),
     });
     await until(
-      () => existsSync(join(home.folder, "run/s")),
-      () => "the server",
+      () => existsSync(join(home.folder, "run/s")) || server?.exitCode !== null,
+      () => `the server:\n${readFileSync(log, "utf8")}`,
     );
+    if (server.exitCode !== null)
+      throw new Failure(
+        `the server ended with ${String(server.exitCode)}:\n${readFileSync(log, "utf8")}`,
+      );
     await run([home.phux, "new", "--json", "-s", SESSION, "--", "/bin/sh"], home.env);
     const failed = await cases(home, say);
     if (failed > 0) throw new Failure(`${String(failed)} cases failed`);
