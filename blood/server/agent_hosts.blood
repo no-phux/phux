@@ -31,7 +31,9 @@ pub fn Host.tell_hosts(mut h: Host, done: state.Done) {
 }
 
 priv fn Host.tell_agent(mut h: Host, host: wire.BlockKey) {
-    let says = h.newest_says(host)
+    let newest = h.newest_session(host)
+    let says: Option<wire.Activity> = if newest is .Some(one) { one.1 } else { .None }
+    h.newest_told.push((host, if newest is .Some(one) { .Some(one.0) } else { .None }))
     let was = h.agents_told.get_cloned(host)
     if says is .None && was is .None { return }
     let row = h.m.blocks.get_cloned(host) ?? { let _ = h.agents_told.remove(host); return }
@@ -49,17 +51,18 @@ priv fn Host.tell_agent(mut h: Host, host: wire.BlockKey) {
     if says is .Some(does) { h.agents_told.insert(host, ToldAgent { run: run.id, does }) } else { let _ = h.agents_told.remove(host) }
 }
 
-/// What the newest session in a block says that its agent does. While it asks something, its agent waits. One whose
+/// The newest session in a block, and what it says that its agent does. While it asks something, its agent waits. One whose
 /// agent is over says nothing any more, and one that has no conversation yet nothing so far.
-priv fn Host.newest_says(h: Host, host: wire.BlockKey) -> Option<wire.Activity> {
-    let newest: Option<(u32, Option<wire.Activity>)> = .None
+priv fn Host.newest_session(h: Host, host: wire.BlockKey) -> Option<(wire.BlockKey, Option<wire.Activity>)> {
+    let newest: Option<(u32, wire.BlockKey, Option<wire.Activity>)> = .None
     for key in h.m.children_of(host) {
         let row = h.m.blocks.get_cloned(key) ?? { continue }
         if !is_session(row) { continue }
         let status = (h.live.blocks.get_cloned(key) ?? { continue }).status ?? { continue }
         let .Some(says) = agents.says_in(status) else { continue }
         if newest is .Some(had) { if had.0 > row.alias.n { continue } }
-        newest = .Some((row.alias.n, if status.activity == .Known(.NeedsYou) && says is .Some(_) { .Some(.NeedsYou) } else { says }))
+        newest = .Some((row.alias.n, key, if status.activity == .Known(.NeedsYou) && says is .Some(_) { .Some(.NeedsYou) } else { says }))
     }
-    newest?.1
+    let one = newest?
+    .Some((one.1, one.2))
 }

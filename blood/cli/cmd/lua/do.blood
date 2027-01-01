@@ -76,7 +76,7 @@ pub fn do(typed: Do, mut out: phux.Out) -> u8 needs { Io } fails { phux.Refusal 
         .Action(name) => of_config(name, c, given, scope, mut calls, mut out)?,
         _ => of_script(work, c, given, scope, calls, mut out)?,
     }
-    if lua.text_in(said, "error") is .Some(why) { out.error(why) } else { show(lua.part(said, "result"), mut out) }
+    if lua.text_in(said, "error") is .Some(why) { out.say(.Error, why) } else { show(lua.part(said, "result"), mut out) }
     exit_of(said)
 }
 

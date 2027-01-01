@@ -273,10 +273,10 @@ fn enroll_over_quic(
         ca: Some(pinned.to_owned()),
         route: pins.route.map(str::to_owned),
     };
-    let plan = super::super::attach::native::plan_quic_dial(
+    let plan = super::super::native::plan_quic_dial(
         rt,
         quic_target,
-        super::super::attach::native::RemoteCredentials {
+        super::super::native::RemoteCredentials {
             name: None,
             token: None,
             cert_fingerprint: pins.leaf.map(str::to_owned),

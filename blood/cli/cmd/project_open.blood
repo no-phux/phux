@@ -4,14 +4,17 @@ namespace phux.project
 /// Who makes terminals.
 priv const TERMINAL: str = "phux.terminal"
 
-priv fn open(c: Open, mut out: phux.Out) needs { phux.Io } fails { phux.Refusal } {
+priv fn open(c: Open, mut out: phux.Out) -> u8 needs { phux.Shows } fails { phux.Refusal } {
     let p = meant(c.target) catch { no => fail phux.refused("workspace", no.why, "pass a directory or a `[[projects]]` name", 1) }
     // Nobody is asked about a recipe whose session can not be shown after that.
-    if !out.json { fail if out.asks && out.screen { phux.not_here("showing a session") } else { phux.no_terminal() } }
+    if !out.json { out.needs_terminal()? }
     let l = phux.link.here(mut out, true)?
-    let created = !l.has_session_of(p)? && made(mut l, p)?
+    if !out.json { l.check_outside()? }
+    let created = !l.has_session_of(p)? && made(mut l, p, mut out)?
+    if !out.json { return l.present(phux.tui.What { session: .Some(p.session()) }, mut out)? }
     let first = first_of(l.session(l.known_session(p.session())?.session.key)?)
     out.answer(Opened { project: p.name.clone(), path: p.root.clone(), session: p.session(), created, terminal_id: first })
+    0
 }
 
 /// One of that name that was made elsewhere is refused.
@@ -23,9 +26,12 @@ priv fn phux.link.Link.has_session_of(mut l: phux.link.Link, p: Found) -> bool n
 }
 
 /// Whether it was made here. Somebody else may have been faster, and that is as good if it is for the same checkout.
-priv fn made(mut l: phux.link.Link, p: Found) -> bool needs { phux.Io } fails { phux.Refusal } {
+priv fn made(mut l: phux.link.Link, p: Found, mut out: phux.Out) -> bool needs { phux.Io } fails { phux.Refusal } {
     let (tabs, options): (Vec<wire.NewTab>, Vec<wire.Opaque>) = ([], [])
-    for t in allowed(p)? {
+    let wanted = allowed(p, mut out)?
+    // The question may have waited for an hour.
+    if !out.json { l = phux.link.here(mut out, true)? }
+    for t in wanted {
         let all: Vec<phux.link.Opening> = []
         for one in t.panes { all.push(l.opening_of(one)?) }
         let order: Vec<u64> = []
@@ -37,20 +43,38 @@ priv fn made(mut l: phux.link.Link, p: Found) -> bool needs { phux.Io } fails { 
     if repository is .Some(r) && p.name is .Some(name) && !name.trim().is_empty() { let own = r.clone(); own.name = name.trim().clone(); repository = .Some(own) }
     let attrs = wire.Attrs { project: .Some(p.label()), directory: .Some(p.root.clone()), repository }
     match try l.change(.SessionCreate(wire.OpSessionCreate { name: p.session(), lifetime: .Persistent, attrs, tabs }), options) {
-        .Ok(applied) => { let _ = l.opened(applied)?; true },
+        // Whoever looks at it sees what became of its programs.
+        .Ok(applied) => { if out.json { let _ = l.opened(applied)? }; true },
         .Err(no) => if no.cause == "name_taken" { let _ = l.has_session_of(p)?; false } else { fail no },
     }
 }
 
-/// What the recipe asks for, if it may run. Nobody can be asked here, so one that is not approved is refused.
-priv fn allowed(p: Found) -> Vec<Tab> needs { phux.Io } fails { phux.Refusal } {
+/// What the recipe asks for, if it may run.
+priv fn allowed(p: Found, mut out: phux.Out) -> Vec<Tab> needs { phux.Io } fails { phux.Refusal } {
     let fix = "fix the recipe, then open the project again"
     let .Some(r) = p.read() catch { e => fail phux.refused("workspace", e.why, fix, 1) } else {
         return tabs_in(Recipe {}, p.root) catch { e => fail phux.refused("workspace", e.why, fix, 1) }
     }
     let known = p.is_from_config || (is_approved(p.approval(r.sha256)) catch { e => fail phux.refused("workspace", e.why, "repair or remove the trust store", 1) })
-    if !known { fail phux.refused("workspace", "project recipe ${p.recipe} is not trusted", "read ${p.recipe} and run `phux project trust ${p.root}` to approve it", 2) }
+    if !known { asked(p, r, mut out)? }
     r.tabs
+}
+
+/// Whoever is at the terminal reads the recipe and says yes to these very bytes, or nothing of it runs.
+priv fn asked(p: Found, r: Read, mut out: phux.Out) needs { phux.Io } fails { phux.Refusal } {
+    if out.json || !out.asks { fail phux.refused("workspace", "project recipe ${p.recipe} is not trusted", "read ${p.recipe} and run `phux project trust ${p.root}` to approve it", 2) }
+    let own = p.approval(r.sha256)
+    out.say(.Warn, "${p.recipe} can run commands and ${if is_known(own) ?? false { "has changed since it was approved" } else { "has not been approved on this machine" }}:\n")
+    std.sys.Stdio.write_err_bytes("${for_review(r.text)}\n") ?? {}
+    out.confirm(false, "trust and run this recipe")?
+    approve(own) catch { e => fail phux.refused("workspace", e.why, "repair or remove the trust store", 1) }
+}
+
+/// What a terminal would obey or turn around is written out, so that no comment can hide a command.
+pub fn for_review(text: str) -> str {
+    let out = ""
+    for line in std.text.lines(phux.plain(text)) { out.push("    ${line}\n") }
+    out
 }
 
 priv fn phux.link.Link.opening_of(mut l: phux.link.Link, p: Pane) -> phux.link.Opening needs { phux.Io } fails { phux.Refusal } {

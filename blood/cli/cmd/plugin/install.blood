@@ -23,9 +23,9 @@ priv fn agree(m: plugin.Manifest, agreed: Option<str>, yes: bool, mut out: phux.
     let steps = plugin.steps_said(m.build)
     let nothing = if agreed is .Some(_) { "Nothing was updated." } else { "Nothing was installed." }
     if !yes && !out.asks { fail plugin.trouble("remote plugin build needs confirmation; pass --yes. Refused: ${steps}. ${nothing}") }
-    out.info("remote plugin ${m.id} will run build steps: ${steps}")
+    out.say(.Info, "remote plugin ${m.id} will run build steps: ${steps}")
     if yes { return }
-    out.info("Run these build steps? [y/N]")
+    out.say(.Info, "Run these build steps? [y/N]")
     let said = std.text.ascii_lower_str(phux.answer().trim())
     if said != "y" && said != "yes" { fail plugin.trouble("refused remote plugin build steps (${steps}). ${nothing}") }
 }

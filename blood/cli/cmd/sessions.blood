@@ -3,6 +3,7 @@ namespace phux
 
 @derive(Family)
 pub enum Sessions {
+    Attach(phux.attach.Attach),
     New(phux.new.New),
     Ls(phux.ls.Ls),
     Kill(phux.kill.Kill),
@@ -16,8 +17,9 @@ pub enum Sessions {
     @Family(with: true) Archive(phux.archive.cmd.Archive),
 }
 
-pub fn Sessions.run(c: Sessions, mut out: Out) -> u8 needs { Io } fails { Refusal } {
+pub fn Sessions.run(c: Sessions, mut out: Out) -> u8 needs { Shows } fails { Refusal } {
     match c {
+        .Attach(one) => phux.attach.run(one, mut out)?,
         .New(one) => phux.new.run(one, mut out)?,
         .Ls(one) => phux.ls.run(one, mut out)?,
         .Kill(one) => phux.kill.run(one, mut out)?,

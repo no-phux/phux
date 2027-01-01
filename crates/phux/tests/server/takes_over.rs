@@ -16,6 +16,9 @@ use crate::line::Computer;
 use crate::person::configure;
 use crate::server::{Server, program_at, until, until_within};
 
+#[cfg(target_os = "linux")]
+mod own_edge;
+
 type Tested = Result<(), Box<dyn Error>>;
 
 /// Each step until the store itself is open.

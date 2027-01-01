@@ -1,0 +1,35 @@
+/// A screen that is read a few rows at a time.
+namespace terminal
+
+priv fn read(mut s: Screen, lines: u64, most: u64, rows: u64) -> str {
+    let .Some(c) = s.begins_copy(lines, most) else { return "another screen" }
+    loop {
+        match s.copies(mut c, rows) {
+            .Partly => {},
+            .Moved => return "moved",
+            .Wholly(text) => return std.text.from_utf8_lossy(text.view_of()),
+        }
+    }
+}
+
+test "in parts it is the same as at once" {
+    let s = small_screen(7, 3)
+    for n in 0..20 { s.write(std.bytes.of_str("\x1b[3${n % 8}m$n \x1b[1mlonger than a row\x1b[0m\r\n\r\nabcdef\u{4e16}\u{754c} \r\n")) }
+    let whole = read(mut s, 100, 1 << 20, 1000)
+    assert whole.contains("longer than a row")
+    for rows in 1..9 { std.test.assert_eq("$rows rows", read(mut s, 100, 1 << 20, rows), whole) }
+    // Where it is too much, the end of it stays.
+    let less = read(mut s, 100, 400, 2)
+    assert less.len() <= 400 && less.len() > 50 && whole.ends_with(less[less.len() - 30..])
+}
+
+test "one that changed meanwhile is not read on, nor another screen" {
+    let s = small_screen(10, 2)
+    s.write(b"a\r\nb\r\nc\r\nd")
+    let .Some(c) = s.begins_copy(100, 1 << 20) else { assert false; return }
+    assert s.copies(mut c, 1) is .Partly
+    s.write(b"\r\ne")
+    assert s.copies(mut c, 1) is .Moved
+    s.write(b"\x1b[?1049h")
+    assert s.begins_copy(100, 1 << 20) is .None
+}

@@ -15,7 +15,7 @@ pub fn rex_in(dir: str, program: str) -> str needs { std.sys.Fs, std.sys.Process
     // Written beside it, so nobody runs half of one.
     let next = std.path.join(dir, ".rex.${std.sys.Process.pid()}")
     std.sys.Fs.write(next, std.bytes.of_str(text))?
-    if phux.files.with_mode(next, 0o755) is .Err(why) { fail std.sys.IoError { kind: .NotPermitted, path: why } }
+    phux.files.with_mode(next, 0o755) catch { why => fail std.sys.IoError { kind: .NotPermitted, path: why.text } }
     std.sys.Fs.rename(next, path)?
     dir.clone()
 }

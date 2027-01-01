@@ -115,8 +115,8 @@ priv fn log(c: Log, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refu
     } else { r.read(mut l, mut out)? ?? .Over }
     match end {
         .Over => {},
-        .Disconnected => { out.error("server closed the connection while following ${c.target}"); return 1 },
-        .Lost { after, next } => { out.error("${c.target} evicted records ${after + 1}..${next} before this follower read them; rerun to read what is retained"); return 1 },
+        .Disconnected => { out.say(.Error, "server closed the connection while following ${c.target}"); return 1 },
+        .Lost { after, next } => { out.say(.Error, "${c.target} evicted records ${after + 1}..${next} before this follower read them; rerun to read what is retained"); return 1 },
     }
     if c.follow || !out.json { return 0 }
     let parent: Option<str> = if r.its.host is .Some(h) { .Some(h.at.text()) } else { .None }

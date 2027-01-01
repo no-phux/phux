@@ -15,9 +15,9 @@ blood-tui-build: worktree-claim
     if [[ -z "$blood" ]]; then
       blood="$(bun tools/main.ts install-blood "${XDG_CACHE_HOME:-$HOME/.cache}/phux/blood")/blood"
     fi
-    cd blood/client
+    cd blood/tui
     "$blood" pkg fetch
-    "$blood" build bphux.main --release -o "{{justfile_directory()}}/target/blood/bphux"
+    "$blood" build tui.main --release -o "{{justfile_directory()}}/target/blood/bphux"
 
 # The page that `phux web` gives out, in the browser that CHROME names. PHUX_WEB_PAGE names a built one.
 [group('test')]
@@ -107,9 +107,10 @@ _blood-member DIR ENTRY OUT:
 # Runs phux's end-to-end tests with the Rust command line and another server: the one in blood/server,
 # or the program that PHUX_TEST_SERVER names. Prints which pass. Those in
 # tools/src/blood/server-judge*.toml have to, and a new one that does is named. `--listed` runs only
-# those, with `--shard M/N` one part of them, and a nextest filterset only what it selects.
+# those, with `--shard M/N` one part of them, and a nextest filterset only what it selects. With `--late` the disk of
+# the server is slow.
 [group('test')]
-[doc('Judge a phux server by the end-to-end tests: just server-judge [--listed [--shard M/N] | FILTER].')]
+[doc('Judge a phux server by the end-to-end tests: just server-judge [--late] [--listed [--shard M/N] | FILTER].')]
 [positional-arguments]
 server-judge *ARGS: worktree-claim && (worktree-verify "server-judge")
     #!/usr/bin/env bash
@@ -122,6 +123,8 @@ server-judge *ARGS: worktree-claim && (worktree-verify "server-judge")
       cargo build -p phux-edge
       ln -sfn "${CARGO_TARGET_DIR:-{{justfile_directory()}}/target}/debug/phux-edge" "${server%/*}/phux-edge"
     fi
+    # Some tests have a phux 1.x beside it.
+    bun tools/main.ts old-phux
     bun tools/main.ts server-judge --server "$server" "$@"
 
 # Runs phux's end-to-end tests with the command line in blood/cli, or the one that PHUX_TEST_CLI

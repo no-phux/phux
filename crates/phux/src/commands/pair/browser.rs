@@ -9,10 +9,11 @@ use phux_server::workload::WorkloadPaths;
 use phux_server::workload::tickets::{self, MintedTicket, TAB_SECONDS};
 use serde_json::json;
 
+use super::browser_link::{link_to, says_how_it_opens};
 use super::guest::{self, Whom};
 use super::paired_mode::refuse;
-use super::{Advertised, Expiry, PairHost, advertised_wss_url, format_rfc3339};
-use crate::commands::verbs::{link_to, says_how_it_opens};
+use super::present::format_rfc3339;
+use super::{Advertised, Expiry, PairHost, advertised_wss_url};
 
 /// What the command was given.
 pub(super) struct Asked<'a> {

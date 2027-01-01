@@ -64,3 +64,22 @@ test "without a picture there is no recording" {
 }
 
 test "one digit behind the point" { assert [tenths(0, 1000), tenths(1250, 1000), tenths(1750, 1000), tenths(99960, 1000)] == ["0.0", "1.2", "1.8", "100.0"] }
+
+test "a recording that goes on is read back, and says how long it was" {
+    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys } {
+        let path = "${temp_dir()}/phux-live-${std.os.current_pid()}.cast"
+        let l = live(path)?
+        l.output([0x61, 0xc3])
+        l.output([0xbc, 0x0a])
+        assert l.close() == "" && !l.is_on()
+        let text = std.sys.Fs.read_text(path)?
+        let c = load(path)?
+        std.sys.Fs.remove(path)?
+        assert text.lines()[0].contains(",\"duration\":0.")
+        assert [e.data.clone() for e in c.events] == ["a", "ü\n"]
+        assert (try live("/dev/full")) is .Err(_)
+        let none = no_live()
+        none.output([0x61])
+        assert none.close() == ""
+    }
+}

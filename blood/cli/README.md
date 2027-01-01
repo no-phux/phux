@@ -51,4 +51,5 @@ The struct is the only declaration. Its comment is the help, each field is an op
 - `phux update`: a channel's new name (`channel_was`, and `next` in the file of one that says `blood`). When it comes, a dry
   run neither renames the file nor says so, and keeps `channel_was` in its JSON (ffba9b829f).
 - The server. A command that needs one starts `phuxd` from the folder that `phux` itself is in, and `phux server` becomes it.
-- The store. `phux server restore`, and how much a 1.x server beside this one still has, wait for it.
+- The store. `phux server restore` has the `phuxd` beside it do the work. How much a 1.x server beside this one still has
+  waits for it.

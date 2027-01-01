@@ -52,12 +52,12 @@ pub struct New {
     pub command: Vec<str>,
 }
 
-pub fn run(c: New, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+pub fn run(c: New, mut out: phux.Out) -> u8 needs { phux.Shows } fails { phux.Refusal } {
     let operation = phux.link.keyed(c.idempotency_key)?
     let name = match c.name {
         .Some(name) => {
             if c.session is .Some(flag) && name != flag {
-                fail phux.misused("conflicting session names: '${name}' (positional) vs '${flag}' (-s) — pass just one", "pass either the positional NAME or `-s NAME`, not both")
+                fail phux.refused("usage_error", "conflicting session names: '${name}' (positional) vs '${flag}' (-s) — pass just one", "pass either the positional NAME or `-s NAME`, not both", 2)
             }
             name.clone()
         },
@@ -65,13 +65,14 @@ pub fn run(c: New, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refus
     }
     if !out.json {
         if !name.is_empty() { phux.name.check(name)? }
-        if !out.asks || !out.screen { fail phux.no_terminal() }
-        fail phux.not_here("showing a session")
+        out.needs_terminal()?
     }
     let is_named = c.name is .Some(_) || c.session is .Some(_)
     if is_named { phux.name.check(name)? }
-    let l = phux.link.at(mut out, c.remote, true)?
+    let to: Option<phux.attach.There> = if c.remote.remote is .Some(name) && !out.json { .Some(phux.attach.there(name, .None)?) } else { .None }
+    let l = if to is .Some(t) { t.met(mut out)? } else { phux.link.at(mut out, c.remote, true)? }
     if !is_named { name = phux.cfg.first_session([row.session.name.clone() for row in l.host()?.sessions]).0 }
+    if !out.json { l.check_outside()? }
     let is_far = c.remote.remote is .Some(_)
     let cwd: Option<str> = if c.cwd is .None && is_far { .None } else { .Some((c.cwd ?? (std.sys.cwd() ?? "")).clone()) }
     let attrs = wire.Attrs {}
@@ -87,7 +88,12 @@ pub fn run(c: New, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refus
     let op = wire.Op.SessionCreate(wire.OpSessionCreate { name: name.clone(), lifetime, attrs, tabs })
     let own = operation ?? phux.link.operation()?
     match try l.change_as(own, op, options) {
-        .Ok(applied) => { out.answer(l.opened(applied)?); 0 },
+        .Ok(applied) => {
+            // Whoever looks at it sees what became of its program.
+            if !out.json { return l.present(phux.tui.What { session: .Some(name), far: if to is .Some(t) { t.far.clone() } else { phux.tui.Far {} } }, mut out)? }
+            out.answer(l.opened(applied)?)
+            0
+        },
         .Err(no) => {
             if no.cause == "name_taken" { fail taken(name) }
             fail no

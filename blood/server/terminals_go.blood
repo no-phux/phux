@@ -22,13 +22,13 @@ pub fn Shells.can_all_go(s: Shells) -> bool { s.all.all { one => one.is_over || 
 pub fn Shells.stays(mut s: Shells) needs { Shelled } { s.ts.stay() }
 
 /// What the next process needs of each, and why some do not go.
-pub fn Shells.carry(mut s: Shells, now: u64) -> (Vec<GoesOn>, Vec<(wire.BlockKey, str)>) needs { Shelled } {
+pub fn Shells.carry(mut s: Shells, now: u64, drawn: bool = false) -> (Vec<GoesOn>, Vec<(wire.BlockKey, str)>) needs { Shelled } {
     let (runs, stays): (Vec<GoesOn>, Vec<(wire.BlockKey, str)>) = ([], [])
     for i in 0..s.all.len() {
         let one = s.all[i].clone()
         if one.goes is .Some(.Err(why)) { if !one.is_over { stays.push((one.block, why.clone())); continue } }
         s.notes_down(one)
-        match try s.ts.carry(one.n, now) {
+        match try s.ts.carry(one.n, now, drawn) {
             .Ok((carried, fd)) => runs.push(GoesOn { creator: terminal.NAME, block: one.block, run: one.run, carried: move carried, fd }),
             .Err(no) => if !one.is_over { stays.push((one.block, no.why.clone())) },
         }
@@ -63,6 +63,7 @@ pub fn Shells.goes_on(mut s: Shells, n: u64, block: wire.BlockKey, run: wire.Run
     let one = Shell { n, block, run, generation, size: about.size, folder: .None, branch_is: .Wanted, leaves, is_over: s.ts.note(n, PLACE) is .None, seat }
     if s.ts.note(n, PLACE) is .Some(text) { if (try wire.part_from<wire.Status>(text.encode())) is .Ok(was) { one.folder = was.directory.clone(); one.title = was.title.clone() } }
     if s.ts.note(n, SENT) is .Some(all) { one.sent = once_from(all) }
+    one.owed.touch(s.clock.ns)
     s.all.push(one)
     let i = s.all.len() - 1
     if s.all[i].is_over { return }

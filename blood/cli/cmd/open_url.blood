@@ -29,10 +29,10 @@ priv const OPENS: str = "open_link"
 priv const MAX_ASKED: u64 = 2048
 
 pub fn run(c: OpenUrl, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
-    let link = match phux.web.link(c.url) { .Ok(link) => link, .Err(why) => fail phux.misused(why, "") }
+    let link = phux.web.link(c.url) catch { why => fail phux.refused("usage_error", why.text, "", 2) }
     let l = phux.link.here(mut out, false)?
     if !l.has(OPENS) { fail not_opened("the server runs an older phux (${l.version()}), which opens no links", "`${phux.place.typed(l.socket, "upgrade")}` takes it along") }
-    let own = l.own()? ?? { fail phux.misused("this does not run in a pane, so there is nobody to ask", "run it in one") }
+    let own = l.own()? ?? { fail phux.refused("usage_error", "this does not run in a pane, so there is nobody to ask", "run it in one", 2) }
     if link.text.len() > MAX_ASKED { fail unopened("the link is over 2048 bytes", link) }
     // Such a client lists the questions of every session.
     if !l.host()?.clients.any({ one => one.features.contains(OPENS) }) { fail unopened("no client here can open links", link) }

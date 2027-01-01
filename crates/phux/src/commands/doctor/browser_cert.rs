@@ -1,7 +1,7 @@
 //! The certificate that browsers get, when `[browser]` asks for one.
 
 use super::Check;
-use crate::commands::verbs::{CertificateState, certificate_state};
+use crate::commands::pair::{CertificateState, certificate_state};
 
 pub(super) fn check_browser_cert() -> Option<Check> {
     // A file that does not load has a check of its own.

@@ -187,13 +187,13 @@ priv fn document(plan: phux.sorting.Plan, dry_run: bool, failures: Vec<str>) -> 
 }
 
 priv fn said(failures: Vec<str>, mut out: phux.Out) -> u8 needs { phux.Io } {
-    if !out.json { for one in failures { out.warn(one) } }
+    if !out.json { for one in failures { out.say(.Warn, one) } }
     if failures.is_empty() { 0 } else { 1 }
 }
 
 /// Takes the last run back, the last change first. What can't be is told, and kept for another try.
 priv fn undo(mut l: phux.link.Link, session: Option<str>, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
-    if session is .Some(_) { fail phux.misused("--undo takes the whole last run back, not that of one session", "") }
+    if session is .Some(_) { fail phux.refused("usage_error", "--undo takes the whole last run back, not that of one session", "", 2) }
     let run = phux.past.load()? ?? { fail nothing("there is no run to take back") }
     if run.host != l.host()?.host.text() { fail nothing("the last run was on another server") }
     let (left, failures): (Vec<phux.past.Step>, Vec<str>) = ([], [])

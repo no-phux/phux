@@ -171,8 +171,8 @@ pub fn by_tool(c: Ask, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.R
         .Branches => Asked { op: "branches" },
         .Status => Asked { op: "status" },
         .Pr => Asked { op: "pull_request" },
-        .Show => Asked { op: "show", sha: .Some(c.sha.clone() ?? { fail phux.misused("`op` show needs `sha`", "") }) },
-        .Diff => Asked { op: "diff", path: .Some(c.path.clone() ?? { fail phux.misused("`op` diff needs `path`", "") }), area: .Some(area(c.area ?? .Unstaged)) },
+        .Show => Asked { op: "show", sha: .Some(c.sha.clone() ?? { fail phux.refused("usage_error", "`op` show needs `sha`", "", 2) }) },
+        .Diff => Asked { op: "diff", path: .Some(c.path.clone() ?? { fail phux.refused("usage_error", "`op` diff needs `path`", "", 2) }), area: .Some(area(c.area ?? .Unstaged)) },
         .Log => Asked { op: "log", path: c.path.clone(), skip: .Some(c.skip ?? 0), limit: .Some(c.limit ?? 20) },
     }
     answer(c.target, move asked, mut out)?
@@ -187,7 +187,7 @@ priv fn answer(target: str, move asked: Asked, mut out: phux.Out) -> u8 needs { 
     let said = if folder.is_empty() {
         phux.values.record([("kind", phux.values.word("refused")), ("code", phux.values.word("cwd_unknown")), ("message", phux.values.word("this terminal's working directory is not known"))])
     } else {
-        match l.read_host_with("host.checkout", std.json.encode(InFolder { folder, request: asked }))? {
+        match l.read_host_json("host.checkout", std.json.encode(InFolder { folder, request: asked }))? {
             .Ok(text) => std.json.Value.parse(text) ?? { fail phux.link.refusal(.Nonsense("the answer is no JSON")) },
             .Err(no) => fail phux.link.refusal(.Refused(no)),
         }

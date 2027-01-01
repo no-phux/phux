@@ -108,7 +108,7 @@ priv fn setup(mut out: phux.Out) needs { phux.Io } fails { phux.Refusal } {
     std.sys.Fs.write(guard, std.bytes.of_str(SSH_GUARD)) catch { e => fail no("could not write ${guard}: ${config.io_reason(e)}") }
     let configured = said()
     if out.json { out.answer(Done { entry, ssh_guard: guard, term: place.terminfo.term(configured, true) }); return }
-    out.ok("installed ${place.terminfo.NAME} at ${entry}")
+    out.say(.Ok, "installed ${place.terminfo.NAME} at ${entry}")
     out.line(if configured == place.terminfo.AUTO { "New panes get TERM=${place.terminfo.NAME}." } else { "defaults.term = ${phux.quoted(configured)} still wins; set it to 'auto' to use ${place.terminfo.NAME}." })
     out.line("For ssh to hosts without it, add this to your shell's startup file:")
     out.line("  . ${phux.shell_quoted(guard)}")
@@ -132,7 +132,7 @@ priv fn no(message: str) -> phux.Refusal { phux.refused("cli_error", message, "i
 /// Waits for the part that dials: that one knows what the administrator of this computer forbids, and asks for a password once.
 priv fn host(destination: str) fails { phux.Refusal } {
     if destination.is_empty() || destination.starts_with("-") {
-        fail phux.misused("expected a machine name or ssh destination, got ${phux.quoted(destination)}", "name a machine from `phux host ls`, or user@host")
+        fail phux.refused("usage_error", "expected a machine name or ssh destination, got ${phux.quoted(destination)}", "name a machine from `phux host ls`, or user@host", 2)
     }
     fail phux.not_here("`phux terminfo host`")
 }

@@ -3,11 +3,10 @@
 
 use std::process::ExitCode;
 
-use super::super::enroll::{CertificateStatus, EnrollFailure};
+use super::super::enroll::{CertificateStatus, EnrollFailure, PORT_TAKEN};
 use super::super::json_err::{self, CliError, codes};
 use super::super::remote::{self};
 use super::super::satellite as satellite_registry;
-use super::super::service;
 
 use super::HostRole;
 use super::add_code::run_add_from_code;
@@ -337,7 +336,7 @@ pub(super) fn add_failure_error(
         EnrollFailure::NotListening(detail) => CliError::new(
             codes::REGISTRY,
             format!("phux on {ssh_host} accepts no network connections: {detail}"),
-            if detail.contains(service::PORT_TAKEN) {
+            if detail.contains(PORT_TAKEN) {
                 format!(
                     "pick a free port: `phux host add {ssh_host}{role_flag} --quic-port PORT`, \
                      or use the machine over ssh alone: `phux attach --ssh {ssh_host}`"

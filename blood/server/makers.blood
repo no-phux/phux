@@ -143,14 +143,21 @@ pub fn Host.need_to_open(h: Host, made_by: wire.FlavorRef) -> Option<wire.Need> 
 
 /// A run begins: its creator gets the options that came with the block.
 pub fn Host.start_with(mut h: Host, key: wire.BlockKey, run: wire.RunId, move answer: store.Answer) {
-    if h.asks_first(.Starts { block: key, run, stored: answer.clone() }) { return }
+    let payload: Option<store.Payload> = if answer is .Payload(p) { p.clone() } else { .None }
+    // The first run of a block has nothing of one before it, nor the lines that it showed. So it waits for nobody, whoever
+    // has a key.
+    let has_lines = run.n > 1 && h.rules.now.restore.scrollback > 0
+    let is_made = if payload is .Some(p) { is_as_made(p) && !has_lines } else { true }
+    if !is_made && h.asks_first(.Starts { block: key, run, stored: answer.clone() }) { return }
+    let comes_back = h.who.comes_back.contains(key)
+    h.who.comes_back.retain { one => one != key }
     let .Some(block) = h.m.blocks.get_cloned(key) else { return }
     let .Some(now) = block.run else { return }
     if now.id != run || now.state != .Starting { return }
-    let payload: Option<store.Payload> = if answer is .Payload(p) { p.clone() } else { .None }
-    let .Some(payload) = payload else {
-        let outcome: wire.Outcome = .NotStarted(wire.OutcomeNotStarted { stage: "options" })
-        return h.later(.Own(.RunEnded { block: key, run, outcome, why: .Some("how to start it is not on record") }))
+    let .Some(payload) = payload else { return h.not_started(key, run, "how to start it is not on record") }
+    if comes_back && !is_made && h.everybody() is .None {
+        h.not_started(key, run, "it can't be read whether a key starts it")
+        return h.leaves_it(key, run)
     }
     let with = h.starts_with(key, payload)
     let drawn = h.sizes.wanted(key)
@@ -160,7 +167,15 @@ pub fn Host.start_with(mut h: Host, key: wire.BlockKey, run: wire.RunId, move an
         size, scale, contributed: contributed(block.made_by),
     }
     // Before what waited for it.
-    if h.maker_at(block.made_by.creator, now.generation) is .Some(i) { h.makers[i].told.insert(0, .Start(start)) ?? {} }
+    if h.maker_at(block.made_by.creator, now.generation) is .Some(i) {
+        if !h.makers[i].has_door && h.begins_as_made(key) { h.who.as_made.push(run) }
+        h.makers[i].told.insert(0, .Start(start)) ?? {}
+    }
+}
+
+priv fn Host.not_started(mut h: Host, block: wire.BlockKey, run: wire.RunId, why: str) {
+    let outcome: wire.Outcome = .NotStarted(wire.OutcomeNotStarted { stage: "options" })
+    h.later(.Own(.RunEnded { block, run, outcome, why: .Some(why.clone()) }))
 }
 
 /// A creator says something. What changes the records waits for its turn, and what comes after that for the same block
@@ -238,6 +253,14 @@ pub fn Host.reported(mut h: Host, s: creator.Reported) {
         if !h.clients[i].listens() || h.lacks(i, spec.need, s.block) is .Some(_) { continue }
         h.clients[i].tell(news.events(h.m, h.live, h.clients[i].viewer, .None))
     }
+}
+
+/// Whether what this starts shows nothing of the runs before it. Ask once.
+pub fn Host.takes_as_made(mut h: Host, what: wire.ToCreator) -> bool {
+    let .Start(m) = what else { return false }
+    let was = h.who.as_made.contains(m.run)
+    h.who.as_made.retain { run => run != m.run }
+    was
 }
 
 /// The number that people know the block by that is to start.

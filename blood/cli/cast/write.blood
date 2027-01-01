@@ -12,10 +12,15 @@ pub fn Cast.text(c: Cast, version: u8) -> str fails { Bad } {
         let at = std.num.max(e.at, last)
         let stamp = if version == 3 { at - last } else { at }
         last = at
-        out.push("[${stamp / 1000}.${"${1000 + stamp % 1000}"[1..]}, \"${e.kind.letter()}\", ${std.json.encode(checked(e)?)}]\n")
+        out.push(e.line(stamp, checked(e)?))
     }
     out
 }
+
+pub fn Event.line(e: Event, stamp: u64, data: str) -> str { "[${seconds(stamp)}, \"${e.kind.letter()}\", ${std.json.encode(data)}]\n" }
+
+/// `1.005`, of milliseconds.
+pub fn seconds(at: u64) -> str { "${at / 1000}.${"${1000 + at % 1000}"[1..]}" }
 
 priv fn checked(e: Event) -> str fails { Bad } {
     match e.kind {
@@ -61,7 +66,7 @@ priv struct First {
     theme: Option<Colours> = .None,
 }
 
-priv fn Header.line(h: Header, version: u8) -> str {
+pub fn Header.line(h: Header, version: u8) -> str {
     let theme: Option<Colours> = if h.theme is .Some(t) { .Some(t.colours()) } else { .None }
     let first = First { version, timestamp: h.timestamp, idle_time_limit: h.idle, command: h.command.clone(), title: h.title.clone() }
     if !h.env.is_empty() {

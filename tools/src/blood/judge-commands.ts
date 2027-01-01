@@ -9,8 +9,8 @@ const shardOf = (text: string | undefined): Shard | undefined =>
 export const judges: Record<string, Command> = {
   "server-judge": {
     summary: "Run phux's end-to-end tests against another server program",
-    usage: "--server PROGRAM [--listed [--shard M/N] | FILTER]",
-    help: "The program is started wherever a test would start `phux server`, with its arguments and environment (crates/phux/tests/common/runner.rs). Every test in tools/src/blood/server-judge.toml and the lists beside it has to pass; those in server-judge-browser.toml count only where CHROME names a browser, which it has to in CI. One that passes and is not listed there is named, unless it also passes with a server that does nothing. --listed runs only the listed ones, with --shard the Mth of N parts of them, FILTER (a nextest filterset) only what it selects.",
+    usage: "--server PROGRAM [--late] [--listed [--shard M/N] | FILTER]",
+    help: "The program is started wherever a test would start `phux server`, with its arguments and environment (crates/phux/tests/common/runner.rs). Every test in tools/src/blood/server-judge.toml and the lists beside it has to pass; those in server-judge-browser.toml count only where CHROME names a browser, which it has to in CI. One that passes and is not listed there is named, unless it also passes with a server that does nothing. --listed runs only the listed ones, with --shard the Mth of N parts of them, FILTER (a nextest filterset) only what it selects. With --late each change takes the store 300 ms more, and without a FILTER only the listed tests run.",
     run(args) {
       const { values, positionals } = parseArgs({
         args,
@@ -19,6 +19,7 @@ export const judges: Record<string, Command> = {
           server: { type: "string" },
           listed: { type: "boolean", default: false },
           shard: { type: "string" },
+          late: { type: "boolean", default: false },
         },
       });
       const [filter, more] = positionals;
@@ -27,8 +28,9 @@ export const judges: Record<string, Command> = {
       if (values.shard !== undefined && !values.listed)
         throw new UsageError("--shard goes with --listed");
       const server = resolve(required(values.server, "--server"));
-      const what = values.listed ? "listed" : (filter ?? "all()");
-      return judge(server, what, shardOf(values.shard));
+      const listed = values.listed || (values.late && filter === undefined);
+      const how = { late: values.late, shard: shardOf(values.shard) };
+      return judge(server, listed ? "listed" : (filter ?? "all()"), how);
     },
   },
   "cli-judge": {

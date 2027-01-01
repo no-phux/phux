@@ -32,7 +32,7 @@ pub struct KeySkipped { pub binding: str, pub error: str }
 priv struct Bound { row: KeyRow, args: str, at: str }
 
 priv fn keys(c: Keys, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
-    let l = try { loaded()? } catch { e => fail failed(e.text()) }
+    let l = try { loaded()? } catch { e => fail phux.failed(e.text()) }
     let k = l.config.keybindings.clone()
     plugin.add_keys(mut k, l.unbound, plugin.running(l.config, config.config_path(), phux.VERSION))
     let prefix = k.prefix.clone()
@@ -57,7 +57,7 @@ priv fn keys(c: Keys, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Re
     } else if action is .Some(a) {
         out.line(if meant(a) is .Some(name) { "unknown action ${a}; try `phux config keys ${name}`" } else { "no key is bound to ${a}" })
     } else { out.line("no key bindings") }
-    for s in skipped { out.warn("skipped ${s.text()}") }
+    for s in skipped { out.say(.Warn, "skipped ${s.text()}") }
     0
 }
 

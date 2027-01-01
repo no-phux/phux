@@ -31,8 +31,8 @@ priv struct Reading {
     host: u32 = 0,
     all_listed: bool = false,
     listed: Vec<wire.SessionKey> = [],
-    /// Each session that is being read, with what came of it.
-    sessions: Vec<(wire.SessionKey, Option<wire.SessionView>)> = [],
+    /// Each session that is being read, with the request for it and what came of it.
+    sessions: Vec<(wire.SessionKey, u32, Option<wire.SessionView>)> = [],
     /// What none of them has is told.
     is_judged: bool = false,
 }
@@ -68,7 +68,7 @@ pub fn Follow.next(mut f: Follow, until: u64) -> Vec<std.json.Value> needs { Io 
             if f.lines.is_empty() { f.connect()? }
             f.take(.Some(until))?
         }
-        if went is .Err(_) { f.lines = []; f.again_at = std.sys.Clock.now() + RETRY }
+        if went is .Err(_) { for i in 0..f.lines.len() { f.lines[i].close() }; f.lines = []; f.again_at = std.sys.Clock.now() + RETRY }
         if !f.news.is_empty() || is_due { return f.says() }
     }
 }
@@ -95,7 +95,7 @@ priv fn Follow.take(mut f: Follow, until: Option<u64>) needs { Io } fails { phux
     let message = f.lines[0].next(until)? ?? { return }
     let out: Vec<std.json.Value> = []
     match message {
-        .Failed(no) => fail .Refused(no),
+        .Failed(no) => if !f.has_closed(no, mut out) { fail .Refused(no) },
         .HostViewed(part) => if part.request_id == f.reads.host { f.host_came(part, mut out)? },
         .SessionViewed(part) => f.session_came(part, mut out)?,
         .EventSent(e) => f.heard(e, mut out)?,
@@ -121,8 +121,9 @@ priv fn Follow.heard(mut f: Follow, e: server.EventSent, mut out: Vec<std.json.V
 priv fn Follow.host_came(mut f: Follow, part: server.HostViewed, mut out: Vec<std.json.Value>) needs { Io } fails { phux.line.Trouble } {
     for s in sessions(part.r#view) {
         f.reads.listed.push(s.key)
-        f.reads.sessions.push((s.key, .None))
-        f.lines[0].send(client.SessionRead { request_id: f.number(), session: s.key })?
+        let n = f.number()
+        f.reads.sessions.push((s.key, n, .None))
+        f.lines[0].send(client.SessionRead { request_id: n, session: s.key })?
     }
     if part.more == .Some(true) { return }
     f.reads.all_listed = true
@@ -131,12 +132,23 @@ priv fn Follow.host_came(mut f: Follow, part: server.HostViewed, mut out: Vec<st
     out.push(any_data())
 }
 
+/// Whether the server says so of a session that closed after it was listed. Then it is as if it had not been.
+pub fn Follow.has_closed(mut f: Follow, no: server.Failed, mut out: Vec<std.json.Value>) -> bool {
+    if !(no.code is .NotFound) { return false }
+    let i = f.reads.sessions.find_index({ s => no.request_id == .Some(s.1) }) ?? { return false }
+    let key = f.reads.sessions[i].0
+    f.reads.sessions.retain { s => s.0 != key }
+    f.reads.listed.retain { k => k != key }
+    if f.reads.all_listed { f.known.only(f.reads.listed, mut out) }
+    true
+}
+
 /// A part of a session. The blocks of one can come in several.
 priv fn Follow.session_came(mut f: Follow, part: server.SessionViewed, mut out: Vec<std.json.Value>) fails { phux.line.Trouble } {
     let v = try { part.r#view.read()? } catch { why => fail .Nonsense(why.text()) }
     let i = f.reads.sessions.find_index({ s => s.0 == v.session.key }) ?? { return }
-    if f.reads.sessions[i].1.clone() is .Some(had) { had.blocks.append_cloned(v.blocks); v = had }
-    if part.more == .Some(true) { f.reads.sessions[i].1 = .Some(v); return }
+    if f.reads.sessions[i].2.clone() is .Some(had) { had.blocks.append_cloned(v.blocks); v = had }
+    if part.more == .Some(true) { f.reads.sessions[i].2 = .Some(v); return }
     f.reads.sessions.retain { s => s.0 != v.session.key }
     f.known.read(v, mut out)
 }

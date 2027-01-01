@@ -57,11 +57,12 @@ pub fn Conn.hear_ask(mut c: Conn, mut host: Host, now_ns: u64) needs { std.sys.F
     if c.stage is .Leaves { .. } || c.client is .Some(_) { return }
     let end = std.bytes.find_byte(c.rx.view_of(), 0, c.rx.len(), '\n')
     if end == c.rx.len() || end >= LONGEST_REQUEST { if c.has_ended() || c.says_too_much() { c.leaves(now_ns) }; return }
-    if host.is_busy() { return }
+    // It may run in a block that the records do not say runs yet.
+    if host.is_busy() || host.is_about_to_know(c.peer.leaders) { return }
     let line = c.rx.view_of()[..end].to_vec()
     c.rx.clear()
     let ask = match try BrowserAsk.of(line) { .Ok(ask) => ask, .Err(no) => return c.says_last(no.answer(), now_ns) }
-    if !c.peer.is_certain && host.led_by(c.peer.leaders) is .None { return c.says_last(ask.refused("phux can't tell which program asks, so it does nothing for it"), now_ns) }
+    if !host.is_placed(c.peer) { return c.says_last(ask.refused("phux can't tell which program asks, so it does nothing for it"), now_ns) }
     let client = host.join(client.Hello.new("terminal-browser"), c.peer)
     c.client = .Some(client)
     c.asked = .Some(ask.id.clone())

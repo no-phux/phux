@@ -53,7 +53,7 @@ pub fn asked(root: phux.Node, words: Vec<str>, mut out: phux.Out) -> Option<u8> 
     if word == "all" || word == "commands" { out.write(inventory(root, out.ink, out.wide)); return .Some(0) }
     if topic(word) is .Some(page) { out.line(page); return .Some(0) }
     if root.child(word) is .Some(_) || word.starts_with("-") { return .None }
-    out.error("no command or help topic named `${word}`")
+    out.say(.Error, "no command or help topic named `${word}`")
     if root.meant(word, TOPICS.split(", "), "command or topic", "commands or topics") is .Some(hint) { out.hint(hint) }
     out.hint("topics: ${TOPICS}; commands: see `phux --help`")
     .Some(2)

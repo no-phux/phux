@@ -1,0 +1,10 @@
+namespace place
+
+test "a server stays with its kind of build" {
+    assert BuildKind.of("release\n") == Option.Some(BuildKind.Release) && BuildKind.of("phux 2.0.0\n") is .None
+    for next in [Option.Some(BuildKind.Release), .Some(.Local), .Some(.Dev), .None] { assert BuildKind.Dev.refuses(next) is .None }
+    assert BuildKind.Release.refuses(.Some(.Release)) is .None
+    assert BuildKind.Release.refuses(.Some(.Dev)) == Option.Some("refusing to hot-swap a release server into a dev build")
+    assert BuildKind.Release.refuses(.None) == Option.Some("refusing to hot-swap a release server into an unidentified build")
+    assert BuildKind.Local.refuses(.None) is .None && BuildKind.Local.refuses(.Some(.Dev)) is .Some(_)
+}

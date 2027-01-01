@@ -8,10 +8,10 @@ pub fn stopped(mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal }
     let socket = phux.place.chosen(out)
     if place.not_a_socket(socket) is .Some(what) { fail phux.refused("cli_error", "${what}; ${phux.met.ANOTHER_PATH}", "", 1) }
     match phux.probe.look(socket) {
-        .Absent => { out.info("no server running at ${socket}"); return 0 },
+        .Absent => { out.say(.Info, "no server running at ${socket}"); return 0 },
         .Stale => {
             phux.probe.reap(socket)
-            out.info("no server running at ${socket} (reaped a stale socket)")
+            out.say(.Info, "no server running at ${socket} (reaped a stale socket)")
             return 0
         },
         .Live => {},
@@ -25,7 +25,7 @@ pub fn stopped(mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal }
     loop {
         let past = std.sys.Clock.now() - begun
         if past >= ENDS_WITHIN * phux.SECOND { break }
-        if !(phux.probe.look(socket) is .Live) { phux.probe.reap(socket); out.ok("server stopped"); return 0 }
+        if !(phux.probe.look(socket) is .Live) { phux.probe.reap(socket); out.say(.Ok, "server stopped"); return 0 }
         phux.probe.pause(phux.probe.step(past))
     }
     fail phux.refused("cli_error", "the server was asked to end but is still listening on ${socket} after ${ENDS_WITHIN}s", "", 1)

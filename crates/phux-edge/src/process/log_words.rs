@@ -79,6 +79,10 @@ pub enum FromLog {
     Wrote {
         /// The number of a line.
         wrote: u64,
+        /// But these, which are only counted so far.
+        counted: Vec<u64>,
+        /// Whether all that was counted before this word is written now.
+        settled: bool,
     },
     /// It can't write, and ends.
     Failed {
