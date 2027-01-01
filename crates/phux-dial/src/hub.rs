@@ -3,6 +3,9 @@
 //! While a 1.x server has the port that a 2.0 hub was given, the hub listens
 //! [`BESIDE_OLD`] ports further on, and a computer that joins then writes that
 //! port down. It closes once 1.x has stopped, and the hub is on its own port.
+//!
+//! The other way round is [`or_beside`]: after 1.x has stopped, nobody is on the
+//! port that devices know until the 2.0 server takes it.
 
 use std::time::Duration;
 
@@ -27,17 +30,38 @@ pub async fn connect(
     alpn: &[u8],
 ) -> Result<(quinn::Endpoint, quinn::Connection), DialError> {
     let written = quic::connect_with_alpn(dial, alpn);
-    let Some(stays) = below(dial) else {
-        return written.await;
+    let stays = below(dial).map(|stays| async move {
+        let found = quic::connect_with_alpn(&stays, alpn).await;
+        found.ok()
+    });
+    or_beside(written, stays, |_| false).await
+}
+
+/// What `first` brings, or `other` when nobody answers there.
+///
+/// That is when nothing came of it for [`ALONE`], or when it failed and
+/// `is_unanswered`. The other is not begun before. Where that one brings nothing
+/// it is as if there were only the first.
+///
+/// # Errors
+///
+/// That of `first`.
+pub async fn or_beside<T, E>(
+    first: impl Future<Output = Result<T, E>>,
+    other: Option<impl Future<Output = Option<T>>>,
+    is_unanswered: impl Fn(&E) -> bool,
+) -> Result<T, E> {
+    let Some(other) = other else {
+        return first.await;
     };
-    let stays = async {
-        tokio::time::sleep(ALONE).await;
-        quic::connect_with_alpn(&stays, alpn).await
-    };
-    tokio::pin!(written);
-    tokio::select! {
-        found = &mut written => found,
-        Ok(found) = stays => Ok(found),
+    let (mut first, mut other) = (std::pin::pin!(first), std::pin::pin!(other));
+    match tokio::time::timeout(ALONE, &mut first).await {
+        Ok(Err(why)) if is_unanswered(&why) => other.await.ok_or(why),
+        Ok(made) => made,
+        Err(_) => tokio::select! {
+            made = &mut first => made,
+            Some(found) = &mut other => Ok(found),
+        },
     }
 }
 
@@ -121,6 +145,34 @@ mod tests {
         let (_endpoint, found) = connect(&at(written), SATELLITE_ALPN).await?;
         assert_eq!(found.remote_address(), written);
         Ok(())
+    }
+
+    /// One that refuses is there, and the other is not asked.
+    #[tokio::test(start_paused = true)]
+    async fn the_other_is_only_for_when_nobody_answers() {
+        use std::future::{pending, ready};
+        let gone = |why: &&str| *why == "gone";
+        let no: Result<u8, &str> = Err("gone");
+        assert_eq!(
+            or_beside(ready(no), Some(ready(Some(2))), gone).await,
+            Ok(2)
+        );
+        assert_eq!(or_beside(ready(no), Some(ready(None)), gone).await, no);
+        let refused = or_beside(ready(Err("no")), Some(ready(Some(2))), gone).await;
+        assert_eq!(refused, Err("no"));
+        assert_eq!(
+            or_beside(ready(Ok(1)), Some(ready(Some(2))), gone).await,
+            Ok(1)
+        );
+
+        let begun = tokio::time::Instant::now();
+        let silent = or_beside(pending(), Some(ready(Some(2))), gone).await;
+        assert_eq!((silent, begun.elapsed()), (Ok(2), ALONE));
+        let late = async {
+            tokio::time::sleep(ALONE * 2).await;
+            Ok(1)
+        };
+        assert_eq!(or_beside(late, Some(ready(None)), gone).await, Ok(1));
     }
 
     #[test]

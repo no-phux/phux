@@ -18,7 +18,7 @@ use crate::client::Client;
 use crate::common::PtyAttach;
 use crate::devices::dials;
 use crate::line::Computer;
-use crate::phone::{Paired, serves};
+use crate::phone::{Paired, Phone, serves};
 use crate::server::{SOON, Server, built, until};
 
 /// A server of either protocol.
@@ -291,6 +291,37 @@ fn a_2_0_server_beside_a_1x_one_is_reached() -> Result<(), Box<dyn Error>> {
     far.here.stops()?;
     second.wait()?;
     ends_1x(far)
+}
+
+/// The 2.0 server waits some minutes before it takes the ports of one that ended.
+/// Nobody is on them meanwhile.
+#[test]
+fn a_2_0_server_is_reached_as_soon_as_1x_has_ended() -> Result<(), Box<dyn Error>> {
+    let (mut far, mut second) = beside_1x()?;
+    let stands_in = || {
+        let said = far.here.phux(&["status"]).ok()?;
+        let both = said.out.matches("while phux 1.x has that port").count() == 2;
+        both.then_some(())
+    };
+    until("its doors beside the others", stands_in);
+    assert!(far.here.in_1x(&["kill", "--server"]).status()?.success());
+    far.server.wait()?;
+    for endpoint in endpoints(&far) {
+        let near = has_box(&far, &endpoint)?;
+        let listed = near.does(&["ls", "--remote", "box"]);
+        assert!(listed.contains("beside"), "{endpoint}: {listed}");
+        let (way, mut pipe) = pipes(&near)?;
+        let mut app = Client::over(way);
+        app.greet(Hello::new("a test"));
+        drop(app);
+        assert!(pipe.wait()?.success());
+        let mut phone = Phone::new(far.target(&endpoint)?)?;
+        phone.shows();
+    }
+    stands_in().ok_or("it had the ports already")?;
+    far.here.stops()?;
+    second.wait()?;
+    Ok(())
 }
 
 /// The desktop app has its way there from `phux host-pipe`.

@@ -40,7 +40,7 @@ pub(super) struct Bridge {
     place: Place,
     listener: UnixListener,
     dial: Dial,
-    /// Where a 2.0 server is while a 1.x one has the port of `dial`.
+    /// Where a 2.0 server is while a 1.x one has the port of `dial`, or had it.
     beside: Option<Target>,
     /// Made before the client started, and its first to use.
     first: Option<Session>,
@@ -104,7 +104,7 @@ impl Bridge {
         self.links.spawn(async move {
             let session = match first {
                 Some(session) => Ok(session),
-                None => Box::pin(Session::dial(&dial)).await,
+                None => Box::pin(Session::dial_or_beside(&dial, beside.as_ref())).await,
             };
             match session {
                 Ok(session) => session.relay(stream, beside).await,
