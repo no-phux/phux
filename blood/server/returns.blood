@@ -1,5 +1,5 @@
 /// Requests to a block whose program is on its way back: it went and starts again, or had run when an earlier server
-/// ended. They wait for it a short while, as opening a block does. Only what no program was ever given waits. What one had
+/// ended, or has just begun to run it. They wait for it a short while, as opening a block does. Only what no program was ever given waits. What one had
 /// may have been done, and who asked hears that nobody knows.
 namespace phuxd
 
@@ -26,12 +26,19 @@ priv fn goes_to_program(ask: wire.FromClient) -> Option<(wire.BlockRef, u64, boo
     }
 }
 
-/// Whether the run of this block goes on and its program is expected any moment.
+/// Whether it can be asked any moment: its program is on its way or has not yet said what it has, or its run begins, or
+/// begins again as it ended with its program.
 priv fn Host.is_coming_back(h: Host, key: wire.BlockKey) -> bool {
     let .Some(row) = h.m.blocks.get_cloned(key) else { return false }
     let .Some(run) = row.run else { return false }
-    let goes_on = row.home is .Here && state.may_run(run.state) && run.stop is .None
-    goes_on && h.maker_of(row) is .None && h.program_returns(row.made_by.creator)
+    if !(row.home is .Here) || run.stop is .Some(_) { return false }
+    run.state == .Starting || state.may_run(run.state) && h.program_returns(row.made_by.creator) || !state.is_open(run.state) && h.begins_soon(key, run.id, row.made_by.creator)
+}
+
+/// The server began to run it again, and nothing has come of that so far.
+priv fn Host.begins_soon(h: Host, key: wire.BlockKey, run: wire.RunId, name: wire.CreatorName) -> bool {
+    if h.starts.runs.contains((key, run)) && (h.has_one(name) || h.program_returns(name)) || h.is_to_be_read(key) { return true }
+    h.calls.all.any { call => if call.what is .Review(r) { r.begins() && r.block == key } else { false } }
 }
 
 /// Whether the request waits. Who may not know of the block hears at once that there is none.

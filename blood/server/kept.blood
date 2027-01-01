@@ -142,6 +142,16 @@ pub fn Host.is_starting(h: Host, block: wire.BlockKey, run: wire.RunId) -> bool 
     found || h.begins_later(block, run)
 }
 
+priv fn Later.begins(l: Later, block: wire.BlockKey) -> bool { match l { .AgainIfOver(b, _) => b == block, .Again(b) => b == block, _ => false } }
+
+/// Whether it is about to be asked what this block would run, as the server begins it by itself.
+pub fn Host.is_to_be_read(h: Host, block: wire.BlockKey) -> bool {
+    let found = h.who.waits.any({ one => if one.1 is .Reviews { block: b, review, .. } { b == block && review.begins() } else { false } })
+    for n in 0..h.kept.later.len() { if h.kept.later.get(n).cloned() is .Some(one) { found = found || one.begins(block) } }
+    h.kept.after.for_each { _, one => if one is .Reviews { block: b, review } { found = found || (b == block && review.begins()) } }
+    found
+}
+
 /// Does this before all else that waits.
 pub fn Host.next(mut h: Host, move what: Later) { h.kept.later.push_front(move what) }
 
