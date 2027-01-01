@@ -45,7 +45,8 @@ phux you built yourself keeps its own, separate sessions.
 
 ## It won't start or connect
 
-**`no server running`.** Run `phux`. That starts it.
+**`no server running`.** Run `phux`. That starts it. If it adds that the service
+failed, `journalctl --user -u UNIT` with the unit it names says more.
 
 **`can't enter ..., so this shell began at home`.** The folder is gone, or phux
 isn't allowed in it. A command isn't moved like this: if phux isn't allowed in its
