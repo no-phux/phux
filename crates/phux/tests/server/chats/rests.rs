@@ -60,9 +60,9 @@ fn a_chat_goes_on_after_its_program_ended() -> Tested {
     let began = Instant::now();
     host.here.does(&["upgrade", "--json"])?;
     assert!(began.elapsed() < Duration::from_secs(15));
-    let sent = send.wait_with_output()?;
-    let heard = String::from_utf8(sent.stderr)?;
-    let is_said = sent.status.success();
+    let ended = send.wait_with_output()?;
+    let heard = String::from_utf8(ended.stderr)?;
+    let is_said = ended.status.success();
     assert!(
         is_said || heard.contains("nothing was asked of it"),
         "{heard}"
