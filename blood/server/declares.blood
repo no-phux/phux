@@ -10,7 +10,7 @@ priv const LONGEST_CALL_MS: u32 = 600_000
 priv const LONGEST_SCHEMA: u64 = 65536
 
 pub fn read_declaration(declared: str) -> wire.Declaration fails { Turned } {
-    let given = std.json.Value.parse(declared) catch { _ => fail turned("declaration", "it is no JSON") }
+    let given = std.json.Value.parse(declared) ?? { fail turned("declaration", "it is no JSON") }
     if !(given is .Object { .. }) { fail turned("declaration", ": not an object") }
     let name = word(given, "name") ?? { fail turned("name", "creator_register has no string declaration.name") }
     let _ = wire.CreatorName.new(name) ?? { fail turned("name", "the creator name '$name' can not be one") }
@@ -20,7 +20,7 @@ pub fn read_declaration(declared: str) -> wire.Declaration fails { Turned } {
         let own = usable_methods(one)
         for o in usable<wire.OutputSpec>(one, "outputs") { if o.delivery is .Known(_) && is_known(o.watch) { outputs.push(o.clone()) } }
         for e in usable<wire.EventSpec>(one, "events") { if is_known(e.need) { events.push(e.clone()) } }
-        let f = wire.part_from<wire.Flavor>(without(one)) catch { _ => continue }
+        let f = wire.part_from<wire.Flavor>(without(one)) ?? { continue }
         if !(is_known(f.open_need) && is_known(f.input_need)) { continue }
         let lacks = outputs.len() + own.len() + events.len() < entries(one, "outputs").len() + entries(one, "methods").len() + entries(one, "events").len()
         let now = wire.Flavor { outputs, methods: own, events, ..f }
@@ -50,7 +50,7 @@ priv fn without(v: std.json.Value) -> str {
 
 priv fn usable<T: wire.Part>(v: std.json.Value, key: str) -> Vec<T> {
     let out: Vec<T> = []
-    for one in entries(v, key) { out.push(wire.part_from<T>(one.encode()) catch { _ => continue }) }
+    for one in entries(v, key) { out.push(wire.part_from<T>(one.encode()) ?? { continue }) }
     out
 }
 

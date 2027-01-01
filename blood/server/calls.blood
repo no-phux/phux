@@ -181,9 +181,7 @@ pub fn Host.answers_no_more(mut h: Host, maker: u64) {
     for number in [c.number for c in h.calls.all if c.maker == maker] { h.call_is_lost(number, "its creator went away") }
 }
 
-pub fn Host.call_is_late(mut h: Host, number: u32) { h.call_is_lost(number, "it took too long") }
-
-pub fn Host.call_is_lost(mut h: Host, number: u32, why: str) {
+pub fn Host.call_is_lost(mut h: Host, number: u32, why: str = "it took too long") {
     let .Some(i) = (h.calls.all.find_index { c => c.number == number }) else { return }
     let only_reads = match h.calls.all[i].what { .Method { operation, .. } => operation is .None, .Review(_) => true }
     h.answered(number, .Err(lost(only_reads, why)))

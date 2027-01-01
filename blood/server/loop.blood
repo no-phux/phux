@@ -32,7 +32,7 @@ priv const MOST_CONNS: u64 = 512
 /// Out of descriptors, most likely. It passes.
 priv const DOOR_AGAIN_NS: u64 = 100000000
 
-bundle Io = { std.os.Libc, std.sys.Poll, std.sys.Signals, std.sys.Clock, std.sys.Stdio, std.sys.Fs, terminal.Runs, store.Io, std.tasks.Tasks }
+bundle Io = { std.os.Libc, std.sys.Poll, std.sys.Signals, std.sys.Clock, std.sys.Stdio, std.sys.Fs, std.sys.Process, std.sys.Env, terminal.Runs, store.Io, std.tasks.Tasks }
 
 priv linear struct Loop {
     poll: std.sys.Poller,
@@ -107,7 +107,8 @@ priv fn Loop.rounds(mut l: Loop, mut host: Host, worker: store.Worker, files: Fi
         host.step()
         l.carry(mut host, worker, now)?
         for why in std.mem.take(mut host.notes) { std.sys.Stdio.eprintln("phux: warning: server: $why") }
-        for one in std.mem.take(mut host.reads) { files.give(one.0, one.1.clone()) }
+        for one in std.mem.take(mut host.reads) { files.give(.Read(one.0, one.1.clone())) }
+        for does in std.mem.take(mut host.starts.asked) { files.give(.Start { phux: host.phux.clone(), does: does.clone(), socket: l.socket.clone() }) }
         l.settle(mut host, now)?
         let end = l.end_at(alone_ns)
         if end is .Some(t) { if now >= t { return } }

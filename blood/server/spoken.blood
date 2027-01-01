@@ -44,7 +44,7 @@ priv fn forbidden(v: std.json.Value, registers: bool) -> Option<str> {
 
 pub fn Speaker.hear(mut s: Speaker, line: [u8]) -> Spoken {
     let text = std.text.from_utf8(line.to_vec()) ?? { return .Bad("damaged: it is not UTF-8") }
-    let v = std.json.Value.parse(text) catch { _ => return .Bad("damaged: it is no JSON") }
+    let v = std.json.Value.parse(text) ?? { return .Bad("damaged: it is no JSON") }
     let .Some(what) = word(v, "type") else { return .Bad("damaged: no type") }
     if forbidden(v, what == "creator_register") is .Some(name) { return .Bad("a creator may not send \"$name\"") }
     match try s.read(what, v) { .Ok(said) => said, .Err(no) => .Bad(no.why) }

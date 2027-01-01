@@ -8,6 +8,7 @@ pub struct Not { pub why: str, pub crossed: bool = false }
 pub fn not(why: str) -> Not { Not { why: why.clone() } }
 
 /// Who has a run that a program wants.
+@derive(Copy)
 priv enum Taken { Free, By(wire.CreatorGeneration), HandsOver }
 
 pub fn Host.announces(mut h: Host, i: u64, said: creator.AnnounceBlock) fails { Not } {
@@ -92,7 +93,7 @@ pub fn Host.says_it_has_it(mut h: Host, then: Then) {
         .Nobody | .Client { .. } => {},
         .Again { maker, what } => h.next(.Said { maker, what: what.clone(), cost: 0 }),
         .Resumed { maker, block, run } => {
-            h.says_resumed(maker, block, run, .Kept(wire.RunAnswerKept { logs: h.logs_of(block, run) }))
+            h.says_resumed(maker, block, run, .Kept(wire.RunAnswerKept {}))
             h.says_who_is_away([block])
             h.size_again(block)
         },
@@ -102,7 +103,7 @@ pub fn Host.says_it_has_it(mut h: Host, then: Then) {
             let .Some(block) = h.m.blocks.get_cloned(row.block) else { return }
             let .Some(run) = block.run else { return }
             let (at, run) = (h.here(row.block), run.id)
-            h.says_announced(maker, what.request_id, if is_new { .New(wire.AnnouncedNew { block: at, run }) } else { .Known(wire.AnnouncedKnown { block: at, run, logs: h.logs_of(row.block, run) }) })
+            h.says_announced(maker, what.request_id, if is_new { .New(wire.AnnouncedNew { block: at, run }) } else { .Known(wire.AnnouncedKnown { block: at, run }) })
             h.says_who_is_away([row.block])
             if what.what.status is .Some(status) { let news = h.live.status(h.m, row.block, status, h.at); h.announce(news) } else if what.what.clear.contains(.Known(.Status)) {
                 let news = h.live.status(h.m, row.block, wire.Status {}, h.at)
@@ -224,5 +225,3 @@ priv fn role_of(acts_for: wire.Open<wire.ActsFor>) -> wire.Role fails { Not } {
     }
 }
 
-/// The last record that is kept of each log.
-priv fn Host.logs_of(_h: Host, _block: wire.BlockKey, _run: wire.RunId) -> std.BTreeMap<str, u64> { std.BTreeMap.new() }

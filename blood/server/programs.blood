@@ -117,6 +117,7 @@ pub fn Host.came_up(mut h: Host, maker: u64, proof: wire.Secret, was_proven: boo
     let all = h.proofs.get_cloned(name) ?? []
     if !all.contains(line) { all.push(line) }
     h.proofs.insert(name.clone(), all)
+    h.declared.insert(name.clone(), h.makers[i].declaration.clone())
     if (h.makers.find { m => m.is_there() && m.generation is .Some(_) && m.name == name && m.line == line }) is .Some(before) {
         h.tell_maker(name, before.generation ?? generation, .Replaced(creator.Replaced {}))
         h.program_went(before.id, "its successor registered")
@@ -230,6 +231,8 @@ pub fn Host.list_done(mut h: Host, i: u64) {
     for at in expected { h.later(.NotTakenBack { block: at.0, run: at.1, generation }) }
     h.says_who_is_away(h.m.blocks_where({ b => b.made_by.creator == h.makers[i].name }))
     h.tells_released()
+    h.program_ended(h.makers[i].name.clone())
+    h.goes_on_with()
 }
 
 pub fn Host.not_taken_back(mut h: Host, block: wire.BlockKey, run: wire.RunId, generation: wire.CreatorGeneration) {
@@ -251,11 +254,16 @@ pub fn Host.tells_stops(mut h: Host) {
         let .Some(i) = h.stops_it(stop) else { continue }
         if !h.makers[i].has_door { continue }
         let generation = h.makers[i].generation ?? { continue }
-        h.makers[i].p.closed.push(key)
-        if h.makers[i].p.closed.len() > MOST_CLOSED { let _ = h.makers[i].p.closed.remove(0) ?? { continue } }
+        h.makers[i].p.was_closed(key)
         let why: wire.GoneWhy = if stop.bound_to is .Some(block) { .With(wire.GoneWhyWith { block }) } else { .Closed }
         h.makers[i].told.push(.ClosedHere(creator.ClosedHere { generation, block: stop.block, run: stop.run.id, why: .Known(why), within_ms: if stop.force { .Some(0) } else { .None } }))
     }
+}
+
+priv fn Program.was_closed(mut p: Program, key: (wire.BlockKey, wire.RunId)) {
+    let over = (p.closed.len() + 1).saturating_sub(MOST_CLOSED)
+    p.closed = p.closed[over..].to_vec()
+    p.closed.push(key)
 }
 
 /// Who is to stop it: who has it, or else who could take it back.

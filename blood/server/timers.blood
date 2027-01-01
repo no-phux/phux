@@ -14,6 +14,9 @@ pub enum Due {
     Call(u32),
     /// Receipts that are past their time go. The store drops its own.
     Prune,
+    /// The programs that a request waits for.
+    Comes(u32),
+    ComeBack,
     /// Programs were asked to stop what ends with this server.
     Leaves,
 }
@@ -54,8 +57,10 @@ pub fn Host.step(mut h: Host) {
             .Early { at, asked } => h.waited(at, asked),
             .Lease { block, number } => h.lease_is_over(block, number),
             .Sent(operation) => h.input_became(operation, .Unknown, .None),
-            .Call(number) => h.call_is_late(number),
+            .Call(number) => h.call_is_lost(number),
             .Prune => h.prunes(),
+            .Comes(number) => h.did_not_come(number),
+            .ComeBack => h.programs_come_back(),
             .Leaves => h.leaves_over(),
         }
     }

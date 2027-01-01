@@ -113,6 +113,10 @@ priv fn open_or_make(path: str, at: wire.Stamp) -> (store.Store, store.Read) nee
 
 /// Where people were, as the store has it.
 pub fn Host.remember(mut h: Host, kept: store.Store) needs { store.Sqlite } {
+    for one in kept.creators() ?? [] {
+        let text = one.1.declaration ?? { continue }
+        h.declared.insert(one.0.clone(), read_declaration(text) ?? { continue })
+    }
     for one in kept.homes() ?? [] { h.homes.insert((one.block, one.run), one.clone()) }
     let all = kept.shown(.Owner) ?? { return }
     for one in all {
@@ -148,4 +152,5 @@ pub fn Host.after_restart(mut h: Host) needs { std.sys.Fs } {
     for one in over { h.later(.Again(one.0)) }
     let all = h.m.blocks_where { _ => true }
     h.says_who_is_away(all)
+    h.waits_for_old_programs()
 }

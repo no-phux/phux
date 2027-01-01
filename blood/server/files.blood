@@ -1,4 +1,5 @@
-/// Reads files for clients, on a thread of its own: a disk can take long, and the loop waits for nobody.
+/// What can take long and the loop does not wait for, on a thread of its own: reading files for clients, and starting
+/// programs.
 namespace phuxd
 
 /// The most of a file in one answer.
@@ -8,8 +9,15 @@ priv const BLOCK: u64 = 256 * 1024
 pub struct Piece { path: str, offset: u64, max: u32 }
 
 /// The way to that thread and back. The number is that of the call that waits for it.
+pub enum Chore {
+    /// For the call with this number.
+    Read(u32, Piece),
+    /// One of phux's own programs, by what it does, for the server at this socket.
+    Start { phux: str, does: str, socket: str },
+}
+
 pub struct Files {
-    priv asked: std.sync.Channel<(u32, Piece)>,
+    priv asked: std.sync.Channel<Chore>,
     priv read: std.sync.Channel<(u32, Result<wire.Opaque, edge.No>)>,
     priv waker: std.sys.Waker,
 }
@@ -18,15 +26,17 @@ pub fn Files.new(waker: std.sys.Waker) -> Files needs { std.os.Libc } {
     Files { asked: std.sync.Channel.unbounded(), read: std.sync.Channel.unbounded(), waker: waker.share() }
 }
 
-pub fn Files.give(f: Files, number: u32, move piece: Piece) { let _ = f.asked.send((number, move piece)) }
+pub fn Files.give(f: Files, move chore: Chore) { let _ = f.asked.send(move chore) }
 
 pub fn Files.take(f: Files) -> Option<(u32, Result<wire.Opaque, edge.No>)> { if f.read.try_recv() is .Ok(one) { .Some(one) } else { .None } }
 
 /// The thread. Fork it.
-pub fn Files.keep(f: Files) needs { std.sys.Fs, std.os.Libc } {
+pub fn Files.keep(f: Files) needs { std.sys.Fs, std.os.Libc, std.sys.Process } {
     loop {
-        let (number, piece) = f.asked.recv() ?? { return }
-        let _ = f.read.send((number, try piece_of(piece)))
+        match f.asked.recv() ?? { return } {
+            .Read(number, piece) => { let _ = f.read.send((number, try piece_of(piece))) },
+            .Start { phux, does, socket } => start_program(phux, does, socket),
+        }
         f.waker.wake()
     }
 }
@@ -75,6 +85,27 @@ priv fn digest_of(fd: std.os.Fd) -> [u8; 32] needs { std.sys.Fs } fails { edge.N
         hash.update(block.view_of())
         at += n
     }
+}
+
+/// Leaves it running by itself. That it does not come is found out by waiting for it.
+priv const START: str = "PHUX_SOCKET=\"$$1\" PHUX_CREATOR_SERVER=\"$$1\" \"$$2\" creator \"$$3\" </dev/null >/dev/null 2>&1 &"
+
+priv fn start_program(phux: str, does: str, socket: str) needs { std.sys.Process } {
+    let c = std.sys.command("/bin/sh")
+    c.args = ["-c", START.clone(), "sh", socket.clone(), phux.clone(), does.clone()]
+    let _ = std.sys.Process.run(c) ?? { return }
+}
+
+/// The `phux` in the folder that this program was started from.
+pub fn phux_beside() -> str needs { std.sys.Fs, std.sys.Env } {
+    let all = std.os.args()
+    let own = if all.is_empty() { "" } else { all[0].clone() }
+    for at in [own, std.sys.Fs.resolve("/proc/self/exe") ?? ""] {
+        let cut = at.rfind("/") ?? { continue }
+        let found = "${at[..cut]}/phux"
+        if std.sys.Fs.exists(found) ?? false { return found }
+    }
+    "phux"
 }
 
 priv fn unreadable(why: str) -> edge.No { edge.No { outcome: .Failed, ..edge.No.new(.InternalError, "failed", why) } }

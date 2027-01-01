@@ -40,6 +40,8 @@ pub enum Later {
     Said { maker: u64, what: wire.FromCreator, cost: u64 },
     Registers { maker: u64, declared: str, proof: Option<wire.Secret> },
     CameUp { maker: u64, proof: wire.Secret, was_proven: bool, generation: wire.CreatorGeneration },
+    /// What a client asked for while a program had to come.
+    Asks(u32, wire.FromClient),
     /// A run that its program did not take back.
     NotTakenBack { block: wire.BlockKey, run: wire.RunId, generation: wire.CreatorGeneration },
     /// To run it again, as it ran when an earlier server ended.
@@ -92,6 +94,7 @@ pub fn Host.go_on(mut h: Host) {
             .Said { maker, what, cost } => h.hear_maker(maker, what, cost),
             .Registers { maker, declared, proof } => h.looks_up(maker, declared, proof),
             .CameUp { maker, proof, was_proven, generation } => h.came_up(maker, proof, was_proven, generation),
+            .Asks(client, ask) => h.ask(client, ask),
             .NotTakenBack { block, run, generation } => h.not_taken_back(block, run, generation),
             .Again(block) => h.review_for_itself(block),
         }

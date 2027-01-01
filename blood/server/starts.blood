@@ -1,0 +1,140 @@
+/// The programs that phux itself is for some blocks. The server starts one when it is first needed, and it connects as
+/// any other program does.
+namespace phuxd
+
+priv struct Own { name: str, does: str, flavor: str, formats: Vec<str> }
+
+priv fn own_programs() -> Vec<Own> {
+    [
+        Own { name: "sh.phux.document", does: "document", flavor: "document", formats: ["text/markdown", "text/plain", "application/json", "image/png", "image/jpeg", "image/gif", "image/webp"] },
+        Own { name: "sh.phux.window", does: "window", flavor: "", formats: [] },
+    ]
+}
+
+/// One program had web pages and documents once. An older client still asks that one for a document.
+priv const ONCE: str = "sh.phux.page"
+
+/// So long one has to register.
+priv const REGISTERS_NS: u64 = 10_000_000_000
+/// What it says when one does not.
+priv const AWAY: str = "creator_away"
+
+/// A request that waits for the programs that it needs.
+priv struct Coming { number: u32, client: u32, ask: client.Apply, creators: Vec<wire.CreatorName> }
+
+pub struct Starts {
+    /// What the loop is to start, by what each is asked to do.
+    pub asked: Vec<str> = [],
+    /// Started, and not registered yet, or not gone since.
+    priv running: Vec<wire.CreatorName> = [],
+    priv all: Vec<Coming> = [],
+    priv last: u32 = 0,
+}
+
+pub fn Host.can_start(_h: Host, name: wire.CreatorName) -> bool { own_programs().any { o => o.name == name.text() } }
+
+/// Which flavors open what, before any of the programs ran.
+pub fn opens_of(name: wire.CreatorName) -> Vec<wire.Opens> {
+    let own = own_programs().find({ o => o.name == name.text() && !o.formats.is_empty() }) ?? { return [] }
+    [wire.Opens { flavor: wire.FlavorName.new(own.flavor) ?? { return [] }, formats: own.formats.clone() }]
+}
+
+pub fn openers() -> Vec<wire.CreatorName> {
+    let out: Vec<wire.CreatorName> = []
+    for own in own_programs() { if !own.formats.is_empty() { out.push(wire.CreatorName.new(own.name) ?? { continue }) } }
+    out
+}
+
+pub fn Host.is_ready(h: Host, name: wire.CreatorName) -> bool { h.makers.any { m => m.name == name && m.has_listed() } }
+
+priv fn Host.starts_program(mut h: Host, name: wire.CreatorName) {
+    if h.starts.running.contains(name) || h.makers.any({ m => m.name == name && m.generation is .Some(_) }) { return }
+    let .Some(own) = (own_programs().find { o => o.name == name.text() }) else { return }
+    h.starts.running.push(name.clone())
+    h.starts.asked.push(own.does.clone())
+}
+
+/// It ended, or it never came.
+pub fn Host.program_ended(mut h: Host, name: wire.CreatorName) { h.starts.running.retain { one => one != name } }
+
+/// Who makes what this request opens or runs again.
+priv fn Host.makers_for(h: Host, op: wire.Op) -> Vec<wire.CreatorName> {
+    if op is .RunAgain(again) { return if h.m.blocks.get_view(again.block) is .Some(row) { [row.made_by.creator.clone()] } else { [] } }
+    [new.made_by.creator.clone() for new in state.Ask.new_blocks(.Op(op.clone()))]
+}
+
+/// Whether the request waits until the programs that it needs are there.
+pub fn Host.waits_for_programs(mut h: Host, i: u64, ask: client.Apply) -> bool fails { edge.No } {
+    let creators = h.makers_for(ask.op)
+    if creators.all({ name => h.is_ready(name) }) || !creators.all({ name => h.is_ready(name) || h.can_start(name) }) { return false }
+    if h.clients[i].calls >= MOST_CALLS { fail too_many() }
+    h.clients[i].calls += 1
+    for name in creators { if !h.is_ready(name) { h.starts_program(name) } }
+    h.starts.last += 1
+    let number = h.starts.last
+    h.starts.all.push(Coming { number, client: h.clients[i].id, ask: ask.clone(), creators })
+    h.timer(REGISTERS_NS, .Comes(number))
+    true
+}
+
+/// Requests go on that waited for this one.
+pub fn Host.goes_on_with(mut h: Host) {
+    for number in [one.number for one in h.starts.all if one.creators.all({ name => h.is_ready(name) })] {
+        let one = h.take_coming(number) ?? { continue }
+        h.later(.Asks(one.client, .Apply(one.ask.clone())))
+    }
+}
+
+priv fn Host.take_coming(mut h: Host, number: u32) -> Option<Coming> {
+    let n = h.starts.all.find_index({ one => one.number == number })?
+    let one = h.starts.all.remove(n) ?? { return .None }
+    if h.at(one.client) is .Some(i) { h.clients[i].calls -= 1 }
+    .Some(one)
+}
+
+pub fn Host.did_not_come(mut h: Host, number: u32) {
+    let one = h.take_coming(number) ?? { return }
+    let name = one.creators.find({ name => !h.is_ready(name) }) ?? { return }
+    h.program_ended(name)
+    h.fails(one.client, one.ask.request_id, .Some(one.ask.operation), edge.No.new(.Unavailable, AWAY, "${name.text()} was started and does not answer"))
+}
+
+/// What an older client asks for by the name that it had.
+pub fn under_its_name(op: wire.Op) -> wire.Op {
+    match op {
+        .Open(open) => .Open(wire.OpOpen { block: renamed(open.block), ..open.clone() }),
+        .TabOpen(open) => .TabOpen(wire.OpTabOpen { tab: renamed_in(open.tab), ..open.clone() }),
+        _ => op.clone(),
+    }
+}
+
+priv fn renamed_in(tab: wire.NewTab) -> wire.NewTab {
+    let .Leaf(stack) = tab.layout else { return tab.clone() }
+    if stack.blocks.len() != 1 { return tab.clone() }
+    wire.NewTab { layout: .Leaf(wire.NewStack { blocks: [renamed(stack.blocks[0])], ..stack.clone() }), ..tab.clone() }
+}
+
+priv fn renamed(block: wire.NewBlock) -> wire.NewBlock {
+    let own = own_programs()[0].clone()
+    let made_by = block.made_by.clone()
+    if made_by.creator.text() != ONCE || base_of(made_by).text() != own.flavor { return block.clone() }
+    made_by.creator = wire.CreatorName.new(own.name) ?? { return block.clone() }
+    wire.NewBlock { made_by, ..block.clone() }
+}
+
+/// Programs that were here before, and what of theirs went on, are started again if they do not come by themselves.
+pub fn Host.programs_come_back(mut h: Host) {
+    for name in h.away() { h.starts_program(name) }
+}
+
+/// Those that the server can start and that had a run when it ended.
+priv fn Host.away(h: Host) -> Vec<wire.CreatorName> {
+    let out: Vec<wire.CreatorName> = []
+    for key in h.m.blocks_where({ b => if b.run is .Some(run) { state.may_run(run.state) } else { false } }) {
+        let name = (h.m.blocks.get_cloned(key) ?? { continue }).made_by.creator
+        if h.can_start(name) && !h.is_ready(name) && !out.contains(name) { out.push(name) }
+    }
+    out
+}
+
+pub fn Host.waits_for_old_programs(mut h: Host) { if !h.away().is_empty() { h.timer(REGISTERS_NS, .ComeBack) } }
