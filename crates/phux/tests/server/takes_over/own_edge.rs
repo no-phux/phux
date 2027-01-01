@@ -1,7 +1,7 @@
 //! Who comes in from outside after an upgrade that went back.
 
 use std::os::unix::fs::PermissionsExt as _;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::Duration;
 
 use super::{Tested, install};
@@ -9,6 +9,7 @@ use crate::devices::dials;
 use crate::guests::Host;
 use crate::line::Computer;
 use crate::server::until_within;
+use crate::way_back::copies;
 
 /// The same program as if it were of the next version, in the place of another.
 fn puts_next_version(from: &Path, to: &Path) -> std::io::Result<()> {
@@ -38,14 +39,15 @@ fn install_over(from: &Path, to: &Path) -> std::io::Result<()> {
 /// the next lies in its place by then. So does one whose edge ends later on.
 #[test]
 fn who_goes_back_has_its_own_edge() -> Tested {
-    let Some(new) = std::env::var_os("PHUX_TEST_SERVER").map(PathBuf::from) else {
+    let mut here = Computer::new()?;
+    let Some((program, new)) = install(here.home.path())? else {
         return Ok(());
     };
-    let mut here = Computer::new()?;
-    here.program = install(here.home.path())?;
-    let beside = here.program.with_file_name("phux-test-server");
+    (here.program, here.profile) = (program, Some("dev"));
+    let beside = here.program.clone();
+    copies(&beside, &beside.with_file_name(".phux-update-backup/phux"))?;
     let edge = here.program.with_file_name("phux-edge");
-    std::fs::copy(&new, &beside)?;
+    copies(&new, &beside)?;
     std::fs::copy(new.with_file_name("phux-edge"), &edge)?;
     let host = Host::on(here)?;
     let pair = host.invites(&["plan", "--as", "Ana"]);
@@ -89,7 +91,7 @@ fn who_goes_back_has_its_own_edge() -> Tested {
     install_over(&new.with_file_name("phux-edge"), &edge)?;
     host.here.does(&["upgrade"])?;
     sees("the next one");
-    assert!(runs()?.ends_with("phux-test-server"));
+    assert_eq!(runs()?, beside);
     let found = format!(
         "find '{}' -path '*/builds/*/phux-edge'",
         host.here.home.path().display()

@@ -46,7 +46,7 @@ use between::Between;
 type Tested = Result<(), Box<dyn Error>>;
 
 /// What `phux pair` lets a phone do.
-pub const PHONE: &str = phux_server::workload::PAIRED_DEVICE_SCOPE;
+pub const PHONE: &str = phux_edge::workload::PAIRED_DEVICE_SCOPE;
 
 /// A computer that a phone is paired with, and how it is dialed.
 pub struct Paired {
