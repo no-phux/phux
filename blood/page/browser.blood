@@ -1,0 +1,64 @@
+/// Finding a browser, and how it is started.
+namespace page
+
+/// A shell moves the pipe to where the browser looks for it, for a program has only its first three files from us.
+priv const TO_3_AND_4: str = "exec \"$@\" 3<&0 4>&1 0</dev/null 1>&2"
+
+/// It draws nothing on this computer's screen, asks nothing, and goes on drawing though no window is in front. The
+/// profile goes with the page, so its cookies need no key from the system: without a keyring that takes half a minute,
+/// and on a Mac it asks.
+priv const FIXED: [str; 9] = [
+    "--headless=new", "--remote-debugging-pipe", "--no-first-run", "--no-default-browser-check", "--hide-crash-restore-bubble",
+    "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding", "--password-store=basic", "--use-mock-keychain",
+]
+
+/// Starts `browser`, a program and its arguments, with a profile of its own in `home`. The last word on each is ours.
+priv fn starts(browser: Vec<str>, home: str, is_alone: bool) -> tile.Say {
+    let argv: Vec<str> = ["/bin/sh", "-c", TO_3_AND_4, "sh"]
+    for word in browser { argv.push(word.clone()) }
+    for word in FIXED { argv.push(word.clone()) }
+    argv.push("--user-data-dir=$home/profile")
+    if is_alone { for word in ALONE { argv.push(word.clone()) } }
+    argv.push(EMPTY.clone())
+    .Run { argv, files: [("profile/Default/Preferences", RULE)] }
+}
+
+/// Why it went away while it was starting, in its own words.
+pub fn complaint(log: str) -> str {
+    for line in log.split("\n") {
+        let at: Option<u64> = try line.find(":FATAL:")
+        if at is .Some(n) { let said = line[n + 7..]; let cut: Option<u64> = try said.find("] "); return if cut is .Some(n) { said[n + 2..].clone() } else { said.clone() } }
+    }
+    "the browser ended before it showed a page"
+}
+
+/// What `command` of the settings names with its arguments, or the browser that is found here.
+pub fn found(command: Vec<str>) -> Vec<str> needs { std.sys.Fs, std.sys.Env } fails { tile.NotRun } {
+    let name = if command.is_empty() { "" } else { command[0].clone() }
+    for one in candidates(name) {
+        let path: Option<str> = if one.contains("/") { if is_file(one) { .Some(one.clone()) } else { .None } } else { on_path(one) }
+        if path is .Some(path) { let all: Vec<str> = [path]; for i in 1..command.len() { all.push(command[i].clone()) }; return all }
+    }
+    fail tile.NotRun { why: "there is no ${if name.is_empty() { "Chrome or Chromium" } else { name }} on this computer" }
+}
+
+/// A link counts as what it leads to, as `/usr/bin/google-chrome` is one.
+priv fn is_file(path: str) -> bool needs { std.sys.Fs } { if (try std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path))) is .Ok(s) { s.kind is .File } else { false } }
+
+priv fn on_path(name: str) -> Option<str> needs { std.sys.Fs, std.sys.Env } {
+    for dir in (std.sys.Env.var("PATH") ?? "").split(":") { if is_file("$dir/$name") { return .Some("$dir/$name") } }
+    .None
+}
+
+/// Where a browser of this name may be.
+priv fn candidates(name: str) -> Vec<str> {
+    if name.contains("/") { return [name.clone()] }
+    let known: Vec<str> = match std.text.ascii_lower_str(name) {
+        "" => ["Google Chrome", "Chromium", "google-chrome", "google-chrome-stable", "chromium", "chromium-browser"],
+        "chrome" | "google chrome" | "google-chrome" => ["Google Chrome", "google-chrome", "google-chrome-stable"],
+        "chromium" => ["Chromium", "chromium", "chromium-browser"],
+        _ => [name.clone()],
+    }
+    // An app there is a folder.
+    if std.os.target() is .MacOs { ["/Applications/$app.app/Contents/MacOS/$app" for app in known] } else { known }
+}

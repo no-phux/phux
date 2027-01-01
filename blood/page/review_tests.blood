@@ -1,0 +1,36 @@
+namespace page
+
+priv fn options(said: str) -> wire.Opaque { wire.Opaque { format: FORMAT, bytes: std.bytes.of_str(said) } }
+
+priv fn reads(said: str, kept: Option<wire.Opaque>) -> (Option<str>, Option<str>) { let (_, s) = review(options(said), kept); (s.note, s.whole) }
+
+test "a page says where it begins" {
+    assert reads(r#"{"url": "http://a.b/c"}"#, .None) == (.Some("http://a.b/c"), .None)
+    assert reads(r#"{"url": "http://me:key@a.b/c?do=it"}"#, .None) == (.Some("http://a.b/c…"), .Some("http://me:key@a.b/c?do=it"))
+    assert reads(r#"{"browser": "sh"}"#, .None) == (.None, .None)
+    // It went somewhere else, and goes on there.
+    let kept = options(r#"{"url": "http://c.d/?x=1"}"#)
+    let (starts, s) = review(options(r#"{"url": "http://a.b/"}"#), .Some(kept.clone()))
+    assert Options.read(starts)?.url == "http://c.d/?x=1"
+    assert s.note == .Some("http://c.d/…")
+    assert s.whole == .Some("http://c.d/?x=1\nwhere it was last; it was opened as http://a.b/")
+    assert reads(r#"{"url": "http://c.d/?x=1"}"#, .Some(kept)).1 == .Some("http://c.d/?x=1")
+}
+
+test "what was left in a page is said" {
+    let network = r#"{"shown": "a?b", "network": true}"#
+    let html = wire.Opaque { format: "text/html", bytes: std.bytes.of_str("<p>") }
+    assert reads(network, .Some(html)) == (.Some("with network: a?b"), .Some("a?b\nwith what an earlier run left in it: 3 bytes of text/html"))
+    // It went to an address from there.
+    let (note, whole) = reads(network, .Some(options(r#"{"url": "http://c.d/"}"#)))
+    assert note == .Some("with network: http://c.d/") && (whole ?? "").starts_with("http://c.d/\n")
+}
+
+test "nobody says with a page what is run" {
+    assert Options.read(options(r#"{"url": "a.b"}"#))?.url == "a.b"
+    for said in [r#"{"url": "a.b", "browser": "/bin/sh"}"#, r#"{"url": "a.b", "browser": ""}"#, r#"{"url": "a.b", "args": ["--utility-cmd-prefix=/bin/sh"]}"#] {
+        let why = if (try Options.read(options(said))) is .Err(no) { no.why } else { "" }
+        assert why.contains("the browser plugin")
+    }
+    assert (try Options.read(options(r#"{"program": "sh"}"#))).is_err()
+}
