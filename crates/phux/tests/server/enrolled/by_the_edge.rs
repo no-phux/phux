@@ -1,7 +1,6 @@
 //! The same through `phux-edge`, which writes no entry: that is up to whoever
 //! asks, as the command line in Blood does.
 
-use std::path::PathBuf;
 use std::process::Command;
 
 use serde_json::json;

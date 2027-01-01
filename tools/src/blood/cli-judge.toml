@@ -1,9 +1,8 @@
 # The end-to-end tests of crates/phux/tests with the command line in blood/cli
 # wherever they run `phux`, and the Rust server. `just cli-judge` runs them all.
 
-# What the command line in Blood lacks, or still refuses in part, and the Rust one
-# does for now. This list and the next one only shrink, and a test compares it
-# with blood/cli/verb/later.blood. `phux` alone is `attach`.
+# What the command line in Blood lacks, and the Rust one does for now. This list and
+# the next one only shrink, and a test compares it with blood/cli/verb/later.blood. `phux` alone is `attach`.
 rust = [
   "claim",
   "host minimal",
