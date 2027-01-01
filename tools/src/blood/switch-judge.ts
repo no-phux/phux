@@ -4,6 +4,7 @@ import { existsSync, writeFileSync } from "node:fs";
 import { Failure } from "../lib/command.ts";
 import { capture } from "../lib/process.ts";
 import { judgeAnswers } from "./answers.ts";
+import { bothWays } from "./both-ways.ts";
 import {
   edge,
   EVERY,
@@ -74,7 +75,13 @@ export async function judgeSwitch(phux: string, filter: string, { shard, count }
   for (const one of [phux, beside]) if (!existsSync(one)) throw new Failure(`there is no ${one}`);
   const { rust, alone: known } = readCliList();
   const may = excused(known, hasBrowser(process.env), lacking(process.env));
-  const own = { PHUX_TEST_CLI: phux, PHUX_TEST_SERVER: phux, PHUX_TEST_EDGE: beside };
+  const both = bothWays(phux);
+  const own = {
+    PHUX_TEST_CLI: phux,
+    PHUX_TEST_SERVER: phux,
+    PHUX_TEST_EDGE: beside,
+    ...both.env,
+  };
   const left = new Set<string>();
   const release = isRelease(phux);
   if (release) console.log(["left out, as this is a release:", ...DEVELOPERS].join("\n  "));
@@ -126,6 +133,7 @@ export async function judgeSwitch(phux: string, filter: string, { shard, count }
     console.log("\nwhat the tools of `phux mcp` answer, against their schemas:");
     return Math.max(code, await judgeAnswers(phux, phux));
   } finally {
+    both.forget();
     forget();
   }
 }
