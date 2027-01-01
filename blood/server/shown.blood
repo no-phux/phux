@@ -99,7 +99,7 @@ priv const ROWS: u64 = 1000
 
 pub fn Shells.text(mut s: Shells, i: u64, args: wire.Opaque) -> wire.Opaque fails { terminal.Refused } {
     let asked = std.json.decode_bytes<TextAsked>(args.bytes) ?? { fail no_because("its arguments can't be read") }
-    let text = s.ts.text(s.all[i].n, asked.up + ROWS) ?? { fail no_because("its text can't be read") }
+    let text = s.ts.text(s.all[i].n, asked.up.saturating_add(ROWS)) ?? { fail no_because("its text can't be read") }
     let lines: Vec<str> = [line.clone() for line in text.split("\n")]
     let (starts, out): (Vec<u64>, str) = ([], "")
     let end = lines.len().saturating_sub(asked.up)

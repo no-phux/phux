@@ -50,13 +50,13 @@ priv fn values_of(value: std.json.Value, path: str, mut out: Map<str, str>) {
 
 priv const OLD_TYPES: [str; 20] = [
     "CwdInheritance", "WindowSize", "ViewSpec", "MirrorConfigEntry", "MirrorFormat", "ProducerConfigEntry", "SessionConfigEntry",
-    "OrganizeConfig", "VoiceConfig", "LimitsConfig", "ShareConfig", "ShareEntry", "LegacyShareEntry",
+    "OrganizeCfg", "VoiceCfg", "LimitsCfg", "ShareCfg", "ShareEntry", "LegacyShareEntry",
     "Density", "HostScope", "JoinedAccess", "Kind", "Level", "Order", "Show",
 ]
 
 priv fn is_old_part(path: str) -> bool {
     for name in OLD_TYPES { if path.starts_with("/definitions/${name}") { return true } }
-    for (from, of) in [("/properties/", ""), ("/definitions/DefaultsConfig/properties/", "defaults."), ("/definitions/SidebarConfig/properties/", "sidebar."), ("/definitions/LocalHostConfig/properties/", "host."), ("/definitions/RemoteConfigEntry/properties/", "remote[]."), ("/definitions/SatelliteConfigEntry/properties/", "satellites[].")] {
+    for (from, of) in [("/properties/", ""), ("/definitions/DefaultsCfg/properties/", "defaults."), ("/definitions/SidebarCfg/properties/", "sidebar."), ("/definitions/LocalHostCfg/properties/", "host."), ("/definitions/RemoteConfigEntry/properties/", "remote[]."), ("/definitions/SatelliteConfigEntry/properties/", "satellites[].")] {
         if !path.starts_with(from) { continue }
         let rest = path[from.len()..].clone()
         let name = rest[..rest.find("/") ?? rest.len()].clone().replace("-append", "")

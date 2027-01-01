@@ -91,7 +91,11 @@ priv fn by_name(value: std.json.Value) -> std.json.Value {
     value.clone()
 }
 
+/// The schema has always called a table `ThemeCfg`, and the type of it is `ThemeConfig`.
+priv fn known_as(name: str) -> str { if name.ends_with("Config") { "${name[..name.len() - 6]}Cfg" } else { name.clone() } }
+
 priv fn named(name: str, of: std.json.Value, mut defs: Map<str, std.json.Value>) -> Vec<(str, std.json.Value)> {
+    let name = known_as(name)
     defs.insert(name.clone(), of.clone())
     [("$$ref", text("#/definitions/${name}"))]
 }
