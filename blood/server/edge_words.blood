@@ -14,18 +14,39 @@ pub enum EdgeWord {
     Gone { number: u64, why: wire.DetachReason },
     Paired(Option<Vec<Guest>>),
     Reached { computer: str, host: wire.HostKey },
-    /// As JSON, and which question it answers.
-    Listeners { ask: Option<u64>, all: str },
+    /// As JSON, where nobody asked for it.
+    Listeners(str),
+    Answers { ask: u64, what: EdgeAnswer },
     /// What it saw, as JSON.
     Saw(str),
-    Computers(str),
+}
+
+/// What this server asks it for somebody.
+@derive(Eq, Copy)
+pub enum EdgeAsk {
+    Listeners,
+    /// What runs on the computers that are linked.
+    Computers,
+    /// To read the config again.
+    Config,
+    /// A way in for one attach.
+    Door { ports: Option<(u16, u16)>, linger_secs: u32 },
+}
+
+/// `why` is for a person, where it could not. A door has a token in it, which is for who asked alone: an answer is never
+/// written down, nor any part of one that can't be read.
+pub enum EdgeAnswer {
+    Listeners(str),
+    Computers { all: str, why: Option<str> },
+    Config { why: Option<str> },
+    Door(Result<str, str>),
 }
 
 /// What this server says to it. Who is handed over comes with `carry_words`.
-pub enum ToEdge { Server, Hold(bool), Watch(bool), Listeners(u64), LinksEnd(wire.BlockKey), Ends(str),
+pub enum ToEdge { Server, Hold(bool), Watch(bool), Asks(u64, EdgeAsk), LinksEnd(wire.BlockKey), Ends(str),
     /// Every block that there is. Who was invited to another one of this host, or to a host that was here before, has
-    /// nothing left.
-    Blocks { host: wire.HostKey, there: Vec<wire.BlockKey> },
+    /// nothing left. None are too many for a line: then nobody is ended by it.
+    Blocks { host: wire.HostKey, there: Option<Vec<wire.BlockKey>> },
 }
 
 pub fn ToEdge.line(w: ToEdge) -> str {
@@ -33,23 +54,44 @@ pub fn ToEdge.line(w: ToEdge) -> str {
         .Server => "{\"server\":${std.json.encode(VERSION)}}",
         .Hold(on) => "{\"hold\":$on}",
         .Watch(on) => "{\"watch\":$on}",
-        .Listeners(ask) => "{\"listeners\":null,\"ask\":$ask}",
+        .Asks(number, ask) => ask.line(number),
         .LinksEnd(block) => "{\"links_end\":\"${block.text()}\"}",
-        .Blocks { host, there } => "{\"blocks\":{\"host\":\"${host.text()}\",\"there\":${std.json.encode([one.text() for one in there])}}}",
+        .Blocks { host, there } => "{\"blocks\":{\"host\":\"${host.text()}\",\"there\":${keys_text(there)}}}",
         .Ends(why) => "{\"ends\":${std.json.encode(why)}}",
     }
+}
+
+priv fn keys_text(there: Option<Vec<wire.BlockKey>>) -> str {
+    if there is .Some(all) { std.json.encode([one.text() for one in all]) } else { "null" }
+}
+
+priv fn EdgeAsk.line(a: EdgeAsk, number: u64) -> str {
+    let what = match a {
+        .Listeners => "\"listeners\":null",
+        .Computers => "\"computers\":null",
+        .Config => "\"config\":null",
+        .Door { ports, linger_secs } => {
+            let range = if ports is .Some(p) { "[${p.0},${p.1}]" } else { "null" }
+            "\"door\":{\"port_range\":$range,\"linger_secs\":$linger_secs}"
+        },
+    }
+    "{$what,\"ask\":$number}"
+}
+
+/// Whether that answers this.
+pub fn EdgeAsk.is_met_by(a: EdgeAsk, w: EdgeAnswer) -> bool {
+    match a { .Listeners => w is .Listeners(_), .Computers => w is .Computers { .. }, .Config => w is .Config { .. }, .Door { .. } => w is .Door(_) }
 }
 
 /// What others ask of the edge, as JSON, and what it has to hear.
 pub struct EdgeSeen {
     pub is_there: bool = false,
     pub listeners: str = "[]",
-    pub computers: str = "[]",
     /// Blocks that are gone, and the links to them with them.
     pub gone: Vec<wire.BlockKey> = [],
-    /// The calls that wait until it says where this computer is reached: those that it is not asked for yet, and the rest.
-    pub asks: Vec<u32> = [],
-    pub asked: Vec<u32> = [],
+    /// The calls that wait for its answer: those that it is not asked for yet, and the rest.
+    pub asks: Vec<(u32, EdgeAsk)> = [],
+    pub asked: Vec<(u32, EdgeAsk)> = [],
 }
 
 priv fn count_from_1(v: std.json.Value, name: str) -> u64 fails { Misread } {
@@ -90,21 +132,46 @@ priv fn comes_in(v: std.json.Value) -> EdgeWord fails { Misread } {
     .Comes { number, fd, who: if fits is .Err(no) { .Err(no) } else { try Guest.of(v.get_view("who") ?? std.json.Value.Null) } }
 }
 
-priv fn listeners_in(v: std.json.Value) -> EdgeWord fails { Misread } {
-    let ask: Option<u64> = .None
-    if v.get_view("ask") is .Some(_) { ask = .Some(count_from_1(v, "ask")?) }
-    let names: Vec<str> = if ask is .Some(_) { ["listeners", "ask"] } else { ["listeners"] }
-    exactly_these(v, names, "'listeners'")?
-    .Listeners { ask, all: list_in(v, "listeners")? }
+/// `null` where nothing went wrong.
+priv fn why_in(v: std.json.Value) -> Option<str> fails { Misread } {
+    let why = v.get_view("why") ?? std.json.Value.Null
+    if why.is_null() { return .None }
+    .Some(why.as_str() ?? { fail Misread { why: "'why' is no text" } })
+}
+
+/// It goes on to who asked as it came. What is wrong with it is said without any of it.
+priv fn door_in(v: std.json.Value) -> Result<str, str> fails { Misread } {
+    let (door, why) = (v.get_view("door") ?? std.json.Value.Null, why_in(v)?)
+    if door.is_null() { return .Err(why ?? { fail Misread { why: "there is no way in, and no word why" } }) }
+    exactly_these(door, ["transport", "port", "cert_fingerprint", "token", "credential_id", "linger_secs"], "'door'")?
+    .Ok(door.encode())
+}
+
+/// The names of all that an answer says, and what it is.
+priv fn answer_in(v: std.json.Value, what: str) -> EdgeAnswer fails { Misread } {
+    if what == "listeners" { exactly_these(v, ["listeners", "ask"], "'listeners'")?; return .Listeners(list_in(v, "listeners")?) }
+    exactly_these(v, [what.clone(), "why", "ask"], "'$what'")?
+    match what {
+        "computers" => .Computers { all: list_in(v, "computers")?, why: why_in(v)? },
+        "door" => .Door(door_in(v)?),
+        _ => {
+            let why = why_in(v)?
+            let is_read: Option<bool> = if v.get_view("config") is .Some(said) { said.as_bool() } else { .None }
+            let .Some(is_read) = is_read else { fail Misread { why: "'config' is neither yes nor no" } }
+            if is_read == (why is .Some(_)) { fail Misread { why: "'config' does not fit its 'why'" } }
+            .Config { why }
+        },
+    }
 }
 
 pub fn EdgeWord.of(line: [u8]) -> EdgeWord fails { Misread } {
     let v = std.json.Value.parse_bytes(line) ?? { fail Misread { why: "a line is no JSON" } }
     let what = ""
-    for one in ["comes", "edge", "stays", "gone", "paired", "reached", "listeners", "computers", "audit"] { if v.get_view(one) is .Some(_) { what = one.clone(); break } }
+    for one in ["comes", "edge", "stays", "gone", "paired", "reached", "listeners", "computers", "config", "door", "audit"] { if v.get_view(one) is .Some(_) { what = one.clone(); break } }
     if what == "comes" { return comes_in(v)? }
-    if what == "listeners" { return listeners_in(v)? }
-    let names: [str] = match what { "stays" => ["stays", "until"], "gone" => ["gone", "why"], "reached" => ["reached", "host"], "edge" | "paired" | "computers" | "audit" => [what.clone()], _ => fail Misread { why: "a line says nothing that is known" } }
+    if what == "listeners" && v.get_view("ask") is .None { exactly_these(v, ["listeners"], "'listeners'")?; return .Listeners(list_in(v, "listeners")?) }
+    if what == "listeners" || what == "computers" || what == "config" || what == "door" { return .Answers { ask: count_from_1(v, "ask")?, what: answer_in(v, what)? } }
+    let names: [str] = match what { "stays" => ["stays", "until"], "gone" => ["gone", "why"], "reached" => ["reached", "host"], "edge" | "paired" | "audit" => [what.clone()], _ => fail Misread { why: "a line says nothing that is known" } }
     exactly_these(v, names, "'$what'")?
     match what {
         "edge" => .Edge(text_in(v, "edge")?),
@@ -115,15 +182,15 @@ pub fn EdgeWord.of(line: [u8]) -> EdgeWord fails { Misread } {
         },
         "paired" => .Paired(paired_in(v)?),
         "reached" => .Reached { computer: text_in(v, "reached")?, host: wire.HostKey.from_text(text_in(v, "host")?) catch { _ => fail Misread { why: "'host' is no key" } } },
-        "audit" => .Saw(saw_in(v)?),
-        _ => .Computers(list_in(v, "computers")?),
+        _ => .Saw(saw_in(v)?),
     }
 }
 
-/// The line that hands a connection over. None if it does not fit, or too much was read of it already.
-pub fn carry_words(number: u64, fd: u64, to: client.To, within: Option<Vec<str>>, had: [u8]) -> Option<str> {
+/// The line that hands a connection over. `guest` is the number that it came with, and a program here has none. None if it does not fit, or too much was read of it already.
+pub fn carry_words(number: u64, fd: u64, guest: Option<u64>, to: client.To, within: Option<Vec<str>>, had: [u8]) -> Option<str> {
     if had.len() > MOST_HAD { return .None }
     let limit = if within is .Some(words) { std.json.encode(words) } else { "null" }
-    let line = "{\"carry\":$number,\"fd\":$fd,\"to\":${std.json.encode(to.computer)},\"request\":${to.request_id},\"within\":$limit,\"had\":\"${std.enc.base64_str(had, .Standard)}\"}"
+    let whose = if guest is .Some(n) { "$n" } else { "null" }
+    let line = "{\"carry\":$number,\"fd\":$fd,\"guest\":$whose,\"to\":${std.json.encode(to.computer)},\"request\":${to.request_id},\"within\":$limit,\"had\":\"${std.enc.base64_str(had, .Standard)}\"}"
     if line.len() < LONGEST_WORDS { .Some(line) } else { .None }
 }

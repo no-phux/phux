@@ -49,8 +49,12 @@ pub linear struct Outside {
 pub fn Edge.of(move helper: terminal.Helper, mut host: Host, now: u64) -> Edge {
     let e = Edge { helper, since: now, rx: std.bytes.Bytes.new(), tx: std.bytes.Bytes.new() }
     e.says(.Server)
-    let blocks: ToEdge = .Blocks { host: host.m.host, there: host.m.blocks.keys_cloned() }
-    if blocks.line().len() < LONGEST_WORDS { e.says(blocks) } else { host.notes.push("there are too many blocks for the edge: who was invited to one that is gone keeps that") }
+    let blocks: ToEdge = .Blocks { host: host.m.host, there: .Some(host.m.blocks.keys_cloned()) }
+    if blocks.line().len() >= LONGEST_WORDS {
+        blocks = .Blocks { host: host.m.host, there: .None }
+        host.notes.push("there are too many blocks for the edge: who was invited to one that went while it was away keeps that")
+    }
+    e.says(blocks)
     e
 }
 
@@ -160,13 +164,10 @@ pub fn Edge.hear(mut e: Edge, mut host: Host, mut conns: Vec<Conn>, mut next: u6
             .Paired(all) => { host.paired = all.clone(); host.judges_who_left() },
             // Which hosts are reached is news that this server does not tell yet.
             .Reached { .. } => {},
-            .Listeners { ask, all } => {
-                host.edge.listeners = all.clone()
-                if ask is .Some(number) { host.says_listeners(number) }
-            },
+            .Listeners(all) => host.edge.listeners = all.clone(),
+            .Answers { ask, what } => host.edge_answers(ask, what)?,
             // There is no signed log yet. Here it is at least to be read.
             .Saw(what) => host.notes.push("at ${host.at.n} the edge says: $what"),
-            .Computers(all) => host.edge.computers = all.clone(),
         }
     }
     if e.ended && e.line_end() is .None { fail Misread { why: "it ended" } }
@@ -179,13 +180,13 @@ pub fn Edge.hear(mut e: Edge, mut host: Host, mut conns: Vec<Conn>, mut next: u6
 priv fn Edge.asks_for(mut e: Edge, mut host: Host) {
     let watches = !host.left_on_records().is_empty()
     if watches != e.watches { e.says(.Watch(watches)); e.watches = watches }
-    for number in std.mem.take(mut host.edge.asks) { e.says(.Listeners(number.to_u64())); host.edge.asked.push(number) }
+    for (number, ask) in std.mem.take(mut host.edge.asks) { e.says(.Asks(number.to_u64(), ask)); host.edge.asked.push((number, ask)) }
 }
 
 /// Hands a whole connection over. What it fails with is for the client.
 priv fn Edge.carry(mut e: Edge, host: Host, c: Conn, to: client.To) needs { terminal.Tty } fails { Misread } {
-    let within: Option<Vec<str>> = if c.peer.guest is .Some(guest) { guest.within(host.m, to.computer)? } else { .None }
-    let line = carry_words(e.carried + 1, e.went + 1, to, within, c.rx.view_of()) ?? { fail Misread { why: "too much was sent before '${to.computer}' was reached" } }
+    let within: Option<Vec<str>> = if c.peer.guest is .Some(guest) { .Some(guest.within(to.computer)?) } else { .None }
+    let line = carry_words(e.carried + 1, e.went + 1, c.outside, to, within, c.rx.view_of()) ?? { fail Misread { why: "too much was sent before '${to.computer}' was reached" } }
     terminal.send_hand(e.helper.hands, c.fd, e.went + 1) catch { _ => fail Misread { why: "no other computer can be reached now" } }
     e.went += 1
     e.carried += 1
@@ -237,7 +238,7 @@ priv fn Loop.drops_edge(mut l: Loop, mut host: Host, why: str, now: u64) needs {
     let asks = std.mem.take(mut host.edge.asks)
     asks.append_move(std.mem.take(mut host.edge.asked))
     host.edge = EdgeSeen {}
-    for number in asks { host.answered(number, .Ok(json_of(host.listeners_text()))) }
+    for (number, ask) in asks { host.edge_is_silent(number, ask) }
     for i in 0..l.conns.len() { if l.conns[i].outside is .Some(_) { l.conns[i].gone = true } }
 }
 

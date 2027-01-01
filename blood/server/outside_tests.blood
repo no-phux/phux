@@ -43,7 +43,7 @@ priv fn Pairs.told(mut p: Pairs) -> str needs { terminal.Tty } {
 }
 
 /// What every edge hears first: the build, and which blocks there are.
-priv fn greeting(h: Host) -> str { "{\"server\":\"$VERSION\"}\n${ToEdge.Blocks { host: h.m.host, there: h.m.blocks.keys_cloned() }.line()}\n" }
+priv fn greeting(h: Host) -> str { "{\"server\":\"$VERSION\"}\n${ToEdge.Blocks { host: h.m.host, there: .Some(h.m.blocks.keys_cloned()) }.line()}\n" }
 
 priv fn Pairs.close(move p: Pairs) needs { terminal.Tty } {
     let Pairs { o, words, hands } = move p
@@ -163,11 +163,12 @@ priv fn guest(may: str) -> Peer { Peer { guest: read(who("may", may)) } }
 test "who goes to another computer is handed over whole, with what it sent and no more than it may" {
     provide { std.sys.Host, std.os.Libc, terminal.Sys } {
         let h = bare_host()?
-        let start = "{\"carry\":1,\"fd\":1,\"to\":\"box\",\"request\":5,\"within\""
+        let start = "\"to\":\"box\",\"request\":5,\"within\""
+        let (own, its) = ("{\"carry\":1,\"fd\":1,\"guest\":null,$start", "{\"carry\":1,\"fd\":1,\"guest\":7,$start")
         let all: Vec<(Peer, str, str)> = [
-            (Peer {}, "more", "$start:null,\"had\":\"bW9yZQ==\"}\n"),
-            (guest("[\"*@global\"]"), "", "$start:null,\"had\":\"\"}\n"),
-            (guest("[\"observe@global\",\"input@host\",\"?signal@host:box\",\"input@page:box\",\"input@page:other\"]"), "", "$start:[\"observe@global\",\"?signal@host\",\"input@page\"],\"had\":\"\"}\n"),
+            (Peer {}, "more", "$own:null,\"had\":\"bW9yZQ==\"}\n"),
+            (guest("[\"*@global\"]"), "", "$its:[\"*@global\"],\"had\":\"\"}\n"),
+            (guest("[\"observe@global\",\"input@host\",\"?signal@host:box\",\"input@page:box\",\"input@page:other\"]"), "", "$its:[\"observe@global\",\"?signal@host\",\"input@page\"],\"had\":\"\"}\n"),
             // Nothing that it may do reaches that one, or more was read than is handed over.
             (guest("[\"*@host\"]"), "", ""),
             (Peer {}, std.text.repeat("x", MOST_HAD + 1), ""),
@@ -177,6 +178,7 @@ test "who goes to another computer is handed over whole, with what it sent and n
             defer { p.close() }
             let conns: Vec<Conn> = [to_box(mut h, peer.clone(), behind)?]
             defer { close_all(move conns) }
+            if peer.guest is .Some(_) { conns[0].outside = .Some(7) }
             p.o.carries(h, mut conns, 1)
             assert conns[0].gone == !line.is_empty()
             std.test.assert_eq("line", p.told(), "${greeting(h)}$line")
@@ -264,5 +266,83 @@ test "who was renewed stays longer, and who asks where it is reached hears it fr
         let out = std.bytes.Bytes.new()
         h.take_out(id, mut out, 0)
         assert first(mut out)? == .BlockResult(server.BlockResult { request_id: 9, result: json_of("{\"schema_version\":1,\"listeners\":[2]}"), operation: .None })
+    }
+}
+
+/// What client `id` is told, with the next message in it.
+priv fn said_to(mut h: Host, id: u32) -> wire.ToClient fails { Misread } {
+    let out = std.bytes.Bytes.new()
+    h.take_out(id, mut out, 0)
+    first(mut out) ?? { fail Misread { why: "it is told nothing" } }
+}
+
+priv fn calls(mut h: Host, id: u32, n: u64, method: str, args: str) {
+    h.ask(id, .BlockCall(client.BlockCall { request_id: 9, operation: wire.OperationId { hi: 1, lo: n }, to: .Host, method: method.clone(), args: json_of(args) }))
+}
+
+test "the token of a way in is for the owner who asked, and is written down nowhere" {
+    provide { std.sys.Host, std.os.Libc, terminal.Sys } {
+        let h = bare_host()?
+        let p = pairs(mut h)?
+        defer { p.close() }
+        let conns: Vec<Conn> = []
+        defer { close_all(move conns) }
+        assert p.heard(mut h, mut conns) is .Ok(_)
+        let (owner, device) = (h.join(client.Hello.new("here"), Peer {}), h.join(client.Hello.new("phone"), guest("[\"*@global\"]")))
+        let other = h.join(client.Hello.new("there"), Peer {})
+        for c in mut h.clients { c.out = Out.new() }
+        let asks = "{\"port_range\":[50000,50001],\"linger_secs\":600}"
+        calls(mut h, device, 1, "host.open_listener", asks)
+        assert said_to(mut h, device)? is .Failed(_)
+        calls(mut h, owner, 2, "host.open_listener", asks)
+        assert p.heard(mut h, mut conns) is .Ok(_)
+        std.test.assert_eq("only the owner's goes on", p.told(), "${greeting(h)}{\"door\":{\"port_range\":[50000,50001],\"linger_secs\":600},\"ask\":1}\n")
+        let door = "{\"transport\":\"quic\",\"port\":50000,\"cert_fingerprint\":\"ab\",\"token\":\"SECRET\",\"credential_id\":\"sha256:1\",\"linger_secs\":600}"
+        p.says("{\"door\":$door,\"why\":null,\"ask\":1}")
+        assert p.heard(mut h, mut conns) is .Ok(_)
+        assert said_to(mut h, owner)? == .BlockResult(server.BlockResult { request_id: 9, result: json_of(door), operation: .Some(wire.OperationId { hi: 1, lo: 2 }) })
+        for c in h.clients { assert c.out.is_empty() }
+        // One that can't be read, or that nobody waits for, is not repeated either.
+        p.says("{\"door\":$door,\"why\":null,\"ask\":1}")
+        assert p.heard(mut h, mut conns) is .Ok(_)
+        p.says("{\"door\":${door.replace("\"port\"", "\"SECRET\"")},\"why\":null,\"ask\":1}")
+        let .Err(no) = p.heard(mut h, mut conns) else { fail Misread { why: "it was taken" } }
+        h.notes.push(no.why.clone())
+        for line in h.notes { assert !line.contains("SECRET") }
+        assert h.clients[h.at(other) ?? 9].out.is_empty()
+    }
+}
+
+test "the edge answers what it was asked, or why it can not" {
+    provide { std.sys.Host, std.os.Libc, terminal.Sys } {
+        let all: Vec<(str, str, Option<str>)> = [
+            ("host.computers", "{\"computers\":[{\"name\":\"box\"}],\"why\":null,\"ask\":1}", .Some("[{\"name\":\"box\"}]")),
+            ("host.computers", "{\"computers\":[],\"why\":\"broken\",\"ask\":1}", .None),
+            ("host.reload", "{\"config\":true,\"why\":null,\"ask\":1}", .Some("{\"changed\":[],\"waiting\":[]}")),
+            ("host.reload", "{\"config\":false,\"why\":\"broken\",\"ask\":1}", .None),
+        ]
+        for (method, line, hears) in all {
+            let h = bare_host()?
+            let p = pairs(mut h)?
+            defer { p.close() }
+            let conns: Vec<Conn> = []
+            defer { close_all(move conns) }
+            assert p.heard(mut h, mut conns) is .Ok(_)
+            let id = h.join(client.Hello.new("here"), Peer {})
+            h.clients[0].out = Out.new()
+            if method == "host.reload" { calls(mut h, id, 1, method, "{}") } else { h.ask(id, .BlockRead(client.BlockRead { request_id: 9, to: .Host, method: method.clone(), args: json_of("{}") })) }
+            assert h.clients[0].out.is_empty() && p.heard(mut h, mut conns) is .Ok(_)
+            p.says(line)
+            assert p.heard(mut h, mut conns) is .Ok(_)
+            match said_to(mut h, id)? {
+                .BlockResult(r) => std.test.assert_eq(method, std.text.from_utf8_lossy(r.result.bytes), hears ?? "a no"),
+                .Failed(no) => assert hears is .None && no.message == "broken",
+                _ => assert false,
+            }
+            // Without one nobody waits.
+            h.edge = EdgeSeen {}
+            h.ask(id, .BlockRead(client.BlockRead { request_id: 9, to: .Host, method: "host.computers", args: json_of("{}") }))
+            assert said_to(mut h, id)? is .BlockResult(_)
+        }
     }
 }
