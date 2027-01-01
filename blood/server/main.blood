@@ -5,14 +5,15 @@ pub shareable extern service phuxd.Session { fn setsid() -> i32 = "setsid" }
 
 priv fn say_line(level: str, text: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln("phux: ${level}: ${text}") }
 
-/// The server with these arguments. `phux` has it in itself, and runs it for `phux server`.
-pub fn command(given: Vec<str>) -> u8 needs { Io, std.sys.Random, phuxd.Session, phuxd.Limits } {
-    if given.contains("--version") { return says_version() }
+/// The server with these arguments, and the `label` of this build. `phux` has it in itself, and runs it for `phux server`.
+pub fn command(given: Vec<str>, label: str) -> u8 needs { Io, std.sys.Random, phuxd.Session, phuxd.Limits } {
+    if given.contains("--version") { return says_version(label) }
     if given.len() > 0 { if given[0] == "restore" { return restores(given.slice(1, given.len())) } }
     let asked = match try Asked.of(given) {
         .Ok(a) => a,
         .Err(no) => { say_line("error", no.why); return 2 },
     }
+    asked.label = label.clone()
     // A service that 1.x installed still says it, and has to start.
     if asked.autosave && std.sys.Env.var("PHUX_SERVICE_MANAGED").is_none() {
         say_line("error", "phux 2.0 has no `--autosave`: it keeps its sessions itself")
@@ -78,9 +79,9 @@ priv fn says_why(why: str, socket: str) needs { std.sys.Stdio } {
 }
 
 /// Another server asks so whether this program can take its place, and gives it what it would leave.
-priv fn says_version() -> u8 needs { Io } {
+priv fn says_version(label: str) -> u8 needs { Io } {
     if std.sys.Env.var("PHUX_PROBE_BUILD_KIND").is_some() { std.sys.Stdio.write_out("${place.build_kind().text()}\n") ?? { return 1 }; return 0 }
-    std.sys.Stdio.write_out("phux ${VERSION}\n") ?? { return 1 }
+    std.sys.Stdio.write_out("phux ${label}\n") ?? { return 1 }
     if std.sys.Env.var("PHUX_PROBE_UPGRADE_BLOB").is_none() { return 0 }
     let left = std.sys.Fs.read("/dev/stdin") ?? { return 1 }
     if (try tries(left)) is .Err(no) { say_line("error", no.why); return 1 }
@@ -154,6 +155,7 @@ priv fn in_place(move begun: Begun, signals: std.sys.SignalWatcher, asked: Asked
         host.key_files = files_of_keys(std.sys.Env.var_non_empty("PHUX_WORKLOAD_KEYS"), place.state_dir())
         host.may_have_keys = is_there_a_key(host.key_files)
     }
+    host.label = asked.label.clone()
     host.socket = address.path.clone()
     host.came = came_to(place.store(address.path))
     host.program = installed(started_as())
