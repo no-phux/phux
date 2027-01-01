@@ -22,12 +22,34 @@ struct Now {
     which: u32,
     /// It takes that long for each piece to the computer.
     slow: Duration,
+    /// What becomes of the one before.
+    old: Old,
     over: bool,
 }
 
+/// A network that another one took the place of.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Old {
+    Gone,
+    /// It is silent and keeps what it has.
+    Held,
+    /// What it kept arrives.
+    Late,
+}
+
 impl Now {
-    const fn is(self, which: u32) -> bool {
-        self.which == which && !self.over
+    fn is(self, which: u32) -> bool {
+        let is_old = self.old != Old::Gone && self.which == which + 1;
+        (self.which == which || is_old) && !self.over
+    }
+
+    /// Whether anything of that network passes, where the newest one does.
+    fn passes(self, which: u32, newest: bool) -> bool {
+        if self.which == which {
+            newest
+        } else {
+            self.old == Old::Late
+        }
     }
 }
 
@@ -45,6 +67,7 @@ impl Net {
                 down: true,
                 which: 0,
                 slow: Duration::ZERO,
+                old: Old::Gone,
                 over: false,
             }),
             turned: Condvar::new(),
@@ -111,9 +134,21 @@ impl Between {
                 down: true,
                 which: now.which + 1,
                 slow: Duration::ZERO,
+                old: Old::Gone,
                 over: false,
             };
         });
+    }
+
+    /// Another network, while the one before is silent and not over.
+    pub fn goes_beside(&self) {
+        self.changes();
+        self.net.turns(|now| now.old = Old::Held);
+    }
+
+    /// All that the silent one kept arrives.
+    pub fn lets_go(&self) {
+        self.net.turns(|now| now.old = Old::Late);
     }
 
     /// Datagrams.
@@ -164,11 +199,11 @@ impl Between {
                 let (near2, far2) = (near.try_clone().unwrap(), far.try_clone().unwrap());
                 let (up, down) = (passes.clone(), passes.clone());
                 thread::spawn(move || {
-                    carry(near, far, &up, now.which, |now| now.up.then_some(now.slow));
+                    carry(near, far, &up, now.which, |now| (now.up, now.slow));
                 });
                 thread::spawn(move || {
                     carry(far2, near2, &down, now.which, |now| {
-                        now.down.then_some(Duration::ZERO)
+                        (now.down, Duration::ZERO)
                     });
                 });
             }
@@ -193,7 +228,7 @@ fn carry(
     mut to: TcpStream,
     net: &Net,
     which: u32,
-    passes: fn(&Now) -> Option<Duration>,
+    passes: fn(&Now) -> (bool, Duration),
 ) {
     use io::ErrorKind::{TimedOut, WouldBlock};
     from.set_read_timeout(Some(LOOKS)).unwrap();
@@ -208,8 +243,8 @@ fn carry(
             Err(why) if matches!(why.kind(), WouldBlock | TimedOut) => continue,
             Err(_) => return,
         };
-        let now = net.waits(|now| passes(now).is_some() || !now.is(which));
-        net.passes(passes(&now).unwrap_or_default());
+        let now = net.waits(|now| now.passes(which, passes(now).0) || !now.is(which));
+        net.passes(passes(&now).1);
         if now.is(which) && to.write_all(&bytes[..len]).is_err() {
             return;
         }
