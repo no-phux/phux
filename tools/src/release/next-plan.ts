@@ -12,23 +12,20 @@ import { publishedSha } from "./release-manifest.ts";
 
 /** Release plumbing that the classifier sees as compile-free. */
 const BUILDERS = [
-  ".github/workflows/build-cli.yml",
-  "packaging/{build-release-binaries,pack-release,check-binary-portability}.sh",
+  ".github/workflows/build-{cli,edge}.yml",
+  "packaging/{build-release-binaries,pack-release,check-binary-portability,linux-sysroot}.sh",
   "packaging/{make-server-app,sign-macos-desktop}.sh",
   "packaging/setup-linux-release-userspace.sh",
   ".github/actions/blood-engine/**",
-  ".config/blood-toolchain.json",
-  "blood/{client,engine,web}/**",
+  ".config/{blood-toolchain,lua,sqlite}.json",
+  // The packages that blood/cli is made of.
+  "blood/{agents,cli,client,config,edge,engine,inside,lua,machine}/**",
+  "blood/{plugin,server,shipped,state,store,terminal,wire,words}/**",
   "tools/src/dev/blood*.ts",
-  // The page of `phux web` is in the program, and brings the font of the icons.
-  // It is built with our patches of Blood's packages, in the workspace of the desktop app.
-  "tools/src/blood/{web-app,desk,desk-patches,carried}.ts",
-  "blood/desktop/patches/*.patch",
-  "blood/desktop/workspace/**",
+  "tools/src/blood/{carried,edge-build,sources}.ts",
   "tools/src/release/build-name.ts",
   // Beside it in the archive.
   "THIRD-PARTY-NOTICES.md",
-  "clients/rune/assets/fonts/JetBrainsMono*",
 ];
 
 /** They need phux or lie beside its parts; none is in it. */

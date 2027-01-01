@@ -25,15 +25,15 @@ const BUILDS = [
   "rust-toolchain.toml",
 ];
 
-/** Where each system's edge is compiled: what the workflow makes a job of. */
-export const MACHINES: Readonly<Record<string, Readonly<Record<string, string>>>> = {
-  "x86_64-unknown-linux-gnu": { os: "ubuntu-24.04", container: "ubuntu:22.04" },
-  "aarch64-unknown-linux-gnu": { os: "ubuntu-24.04-arm", container: "ubuntu:22.04" },
-  "aarch64-apple-darwin": { os: "xcode-27", container: "" },
-};
+/** The systems that phux is released for, each with a job in the workflow. */
+export const TARGETS = [
+  "x86_64-unknown-linux-gnu",
+  "aarch64-unknown-linux-gnu",
+  "aarch64-apple-darwin",
+];
 
 function known(target: string): string {
-  if (!Object.hasOwn(MACHINES, target)) throw new Failure(`no edge is built for ${target}`);
+  if (!TARGETS.includes(target)) throw new Failure(`no edge is built for ${target}`);
   return target;
 }
 
@@ -91,15 +91,14 @@ function look(target: string, github: Api): ReturnType<typeof find> {
 
 /** HOSTS as build-cli.yml says them. */
 export function targetsOf(hosts: string): string[] {
-  const all = Object.keys(MACHINES);
   const isMac = (target: string): boolean => target.endsWith("-apple-darwin");
-  if (hosts === "all") return all;
-  if (hosts === "macos") return all.filter(isMac);
-  if (hosts === "linux") return all.filter((target) => !isMac(target));
+  if (hosts === "all") return TARGETS;
+  if (hosts === "macos") return TARGETS.filter(isMac);
+  if (hosts === "linux") return TARGETS.filter((target) => !isMac(target));
   throw new UsageError("all, linux or macos");
 }
 
-/** Says in output `missing` which systems' edges are to be compiled, as the rows of a job's matrix. */
+/** Says in output `missing` which systems' edges are to be compiled, and what to call each. */
 export function plan(hosts: string, github: Api = api): number {
   const targets = targetsOf(hosts);
   fetchMain();
@@ -108,8 +107,8 @@ export function plan(hosts: string, github: Api = api): number {
     console.error(`${target}: ${found === undefined ? "to compile" : `of run ${found.run}`}`);
     return found === undefined;
   });
-  const rows = missing.map((target) => ({ target, ...MACHINES[target], name: name(target) }));
-  writeOutputs({ missing: JSON.stringify(rows) });
+  const names = Object.fromEntries(missing.map((target) => [target, name(target)]));
+  writeOutputs({ missing: JSON.stringify(names) });
   return 0;
 }
 
