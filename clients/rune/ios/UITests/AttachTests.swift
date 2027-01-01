@@ -64,8 +64,7 @@ final class AttachTests: XCTestCase {
     @MainActor
     private func openMenu(_ library: XCUIElement) throws {
         for tap in 1...3 {
-            // Half of it can be under the edge of its group, which XCTest would not tap.
-            clip.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5)).tap()
+            clip.tap()
             if library.waitForExistence(timeout: 7) {
                 if tap > 1 { print("the menu came at tap \(tap)") }
                 return

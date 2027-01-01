@@ -51,6 +51,15 @@ test "every key above the keyboard can be reached, and a cut one says that there
     }
 }
 
+test "the paperclip is whole and wide enough on every phone" {
+    for wide in [320.0f32, 360.0, 375.0, 390.0, 393.0, 402.0, 412.0, 430.0, 440.0] {
+        let room = keys_room(held_facts(wide, true))
+        let k = keys_in(room)
+        // What fades at the end lies over none of it.
+        assert KEYS[0].0 == "attach" && k.slot >= desk.base.TOUCH && k.slot <= room - FADE
+    }
+}
+
 priv fn plain(wide: f32, keys: bool) -> desk.base.KeyRow { held_facts(wide, keys).keys_for(.Terminal) }
 
 test "the terminal reclaims the keys' space when the keyboard goes away" {
