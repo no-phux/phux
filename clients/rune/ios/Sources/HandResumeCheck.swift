@@ -8,6 +8,7 @@ extension HandSurface {
     func resumeKeepsTyping(_ probe: QualificationProbe, pause: Int) async throws {
         let word = "RESUMED" + UUID().uuidString.prefix(8)
         try probe.checkpoint("resume: before resign")
+        let writes = keyboard.input.documentWrites
         NotificationCenter.default.post(name: UIApplication.willResignActiveNotification, object: nil)
         try await Task.sleep(for: .milliseconds(300))
         guard keyboard.input.context == nil else {
@@ -16,10 +17,18 @@ extension HandSurface {
         try probe.checkpoint("resume: document gone")
         NotificationCenter.default.post(name: UIApplication.didBecomeActiveNotification, object: nil)
         try await wait("the keyboard's document back after resume") { self.keyboard.input.context != nil }
+        // The keyboard is really up here, and UIKit, given the document again, can hold the main thread.
+        guard keyboard.input.documentWrites == writes else {
+            throw NativeFailure.message("The resume gave the keyboard its document again: \(keyboard.input.documentWrites - writes) times")
+        }
         try probe.checkpoint("resume: document back")
         try await wait("the pane to make room again after resume") { self.keyboardRoom > self.safeAreaInsets.bottom + 1 }
         try probe.checkpoint("resume: room back")
         try await Task.sleep(for: .milliseconds(pause))
+        // Nobody can type while the keyboard is away. Each of the three was there once, and UIKit can take one back.
+        try await wait("the keyboard to type with after resume: up, with its document, in a room of its own") {
+            self.keyboard.isUp && self.keyboard.input.context != nil && self.keyboardRoom > self.safeAreaInsets.bottom + 1
+        }
         // The shell waits one column into a line, since a prompt may be longer than the word above it. On a full screen
         // the line scrolls, and a caret at its start would be where it was before.
         let (before, place) = (sizeFacts(), caretPlace())
