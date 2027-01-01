@@ -70,6 +70,13 @@ pub fn next_of(raw: i32) -> Option<i32> needs { std.os.Libc } fails { Wrong } {
     }
 }
 
+/// Who is at the other end.
+pub fn peer_of(raw: i32) -> Option<str> needs { std.os.Libc } {
+    let (at, len) = (std.os.SockAddrIn { len: 0, family: 0, port: 0, addr: 0, zero: [0; 120] }, std.os.SockLen { len: 128 })
+    let _ = std.os.Libc.getpeername(raw, mut at, mut len) ?? { return .None }
+    .Some((std.os.sockaddr_decode(at, len.len) ?? { return .None }).ip().text())
+}
+
 /// A key should not wait for the next one. A Unix socket has no such option.
 priv fn at_once(fd: std.os.Fd) needs { std.os.Libc } { std.os.set_option(fd, TCP, std.os.TCP_NODELAY, 1) ?? {} }
 priv const TCP: i32 = 6
@@ -147,9 +154,15 @@ priv fn is_localhost(host: str) -> bool {
     name == "localhost" || name.ends_with(".localhost") && !name.starts_with(".") && !name.contains("..")
 }
 
-pub fn addresses(host: str, port: u16) -> Vec<std.sys.SocketAddr> needs { std.sys.Dns } fails { Wrong } {
-    if (try std.sys.SocketAddr.parse_ip(host, port)) is .Ok(addr) { return [addr] }
-    if is_localhost(host) { return [std.sys.SocketAddr.localhost(port), std.sys.SocketAddr.localhost_v6(port)] }
+/// Where that is, if nobody has to be asked for it.
+pub fn known(host: str, port: u16) -> Option<Vec<std.sys.SocketAddr>> {
+    if (try std.sys.SocketAddr.parse_ip(host, port)) is .Ok(addr) { return .Some([addr]) }
+    if is_localhost(host) { .Some([std.sys.SocketAddr.localhost(port), std.sys.SocketAddr.localhost_v6(port)]) } else { .None }
+}
+
+/// Waits for a name, so it is only for what comes before the loop.
+priv fn addresses(host: str, port: u16) -> Vec<std.sys.SocketAddr> needs { std.sys.Dns } fails { Wrong } {
+    if known(host, port) is .Some(all) { return all }
     let all = std.sys.Dns.resolve(host) catch { _ => fail Wrong { why: "nobody knows the name $host" } }
     std.sys.SocketAddr.from_dns(all, port) ?? { fail Wrong { why: "nobody knows the name $host" } }
 }
