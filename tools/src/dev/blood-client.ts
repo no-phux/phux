@@ -1,4 +1,4 @@
-// The Blood terminal client (blood/client) as a release of the `blood` channel carries it.
+// The Blood terminal client (blood/client) as a release of the `next` channel carries it.
 import { chmodSync, mkdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { status } from "../lib/output.ts";
