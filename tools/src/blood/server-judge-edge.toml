@@ -6,6 +6,7 @@ judges = [
   "lifecycle_e2e::forward_e2e::a_reverse_forward_is_listed_and_closed_from_another_client",
   "lifecycle_e2e::forward_e2e::every_forward_is_served",
   "lifecycle_e2e::host_add_e2e::live_server::a_server_made_local_lets_nobody_in_after_an_upgrade",
+  "lifecycle_e2e::pane_scope_e2e::a_pane_runs_in_its_own_systemd_scope",
   "lifecycle_e2e::pair_enable_e2e::pair_enable_writes_paired_mode_and_mints",
   "lifecycle_e2e::whoami_e2e::a_paired_remote_client_survives_an_upgrade",
   "server::box_there::a_hint_names_the_computer_that_was_meant",
