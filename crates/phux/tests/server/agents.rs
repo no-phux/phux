@@ -255,6 +255,8 @@ fn a_hook_says_what_the_agent_does() {
     until("somebody typed", || is("idle"));
 
     waits();
+    // Its screen was read by then, and nothing is printed after the answer.
+    assert_eq!(phux(&server, &wait).code, Some(124), "it stays");
     phux(&server, &["ask", "--id", "go", &at, "Go?"]).ok();
     answer(&server, &at, "go", "yes").ok();
     until("it was answered", || is("idle"));

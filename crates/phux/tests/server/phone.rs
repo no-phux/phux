@@ -2,7 +2,8 @@
 //! is on.
 
 mod asked;
-mod between;
+mod away;
+pub mod between;
 mod chat;
 mod late;
 mod leads;
@@ -11,6 +12,7 @@ mod names;
 mod peek;
 mod ports;
 mod record;
+mod there_and_back;
 mod through;
 
 use std::error::Error;
@@ -213,6 +215,15 @@ impl Phone {
         ask: wire::Opaque,
     ) -> serde_json::Result<T> {
         let asked = self.computer.read(to, method, ask);
+        self.answered(method, asked)
+    }
+
+    /// The answer to what it asked.
+    fn answered<T: serde::de::DeserializeOwned>(
+        &mut self,
+        method: &str,
+        asked: Option<u32>,
+    ) -> serde_json::Result<T> {
         let bytes = self.hears(method, |news| match news {
             News::Said(said) => match &**said {
                 ToClient::BlockResult(answer) if Some(answer.request_id) == asked => {

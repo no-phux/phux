@@ -1,5 +1,5 @@
 import { resolve } from "node:path";
-import { wordsCheck } from "./words.ts";
+import { judges } from "./judge-commands.ts";
 import { parseArgs } from "node:util";
 import { required, UsageError, type Command } from "../lib/command.ts";
 import { pageCheck, webBuild } from "./web-app.ts";
@@ -250,18 +250,6 @@ export const commands: Record<string, Command> = {
       return (verb === "take" ? take : put)(what, required(phux, "PHUX"), required(file, "FILE"));
     },
   },
-  "blood-words": {
-    summary: "Type the words that plugins bring to phux, `phux omarchy` among them",
-    usage: "PHUX",
-    async run(args) {
-      const [phux, ...rest] = args;
-      if (rest.length > 0) throw new UsageError(`unexpected ${rest.join(" ")}`);
-      await wordsCheck(required(phux, "PHUX"), (line) => {
-        console.log(line);
-      });
-      return 0;
-    },
-  },
   "blood-packed": {
     summary:
       "Install a packed archive of the blood channel into a temporary HOME and attach with it",
@@ -378,4 +366,5 @@ export const commands: Record<string, Command> = {
       return check({ phux, blood }, positionals, Number(values.jobs));
     },
   },
+  ...judges,
 };

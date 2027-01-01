@@ -3,7 +3,8 @@
 use phux_client_core::blocks::{Holder, OpenTab, Request};
 use phux_core::block::BlockKey;
 use phux_protocol::ids::StreamId;
-use phux_protocol::v2::client::Hold;
+use phux_protocol::v2::client::{Hello, Hold};
+use phux_protocol::v2::server::EndWhy;
 use phux_protocol::wire::frame::ErrorCode;
 
 use crate::client::Client;
@@ -182,4 +183,30 @@ fn a_lease_is_not_pinned() {
         assert_eq!(no.refusal.unwrap().reason, "no_such_claim");
     }
     assert_eq!(typed_by(&on.one, on.block), None);
+}
+
+/// A block goes where somebody may do nothing: their view of it ends, and nobody waits for them to let it go.
+#[test]
+fn it_ends_when_the_block_goes_where_the_holder_may_not() {
+    let mut on = both();
+    let block = on.block;
+    let work = on.one.session.unwrap();
+    let mut hello = Hello::new("a guest");
+    hello.within = Some(vec![format!("*@session:{work}")]);
+    let mut guest = Client::greets(&on.server.socket(), hello);
+    guest.watch(work);
+    let view = guest.open_view(block, Some((80, 24)));
+    guest.shows(view, "ready");
+    guest.lease(block, Hold::Take, None).unwrap();
+    on.two
+        .until("theirs", |two| typed_by(two, block) == Some(false));
+    let other = session(&mut Client::new(&on.server.socket()), "other");
+    on.one.done(&Request::hide(block, other));
+    guest.until("the end", |guest| guest.views[&view].end.is_some());
+    assert_eq!(guest.views[&view].end, Some(EndWhy::BlockGone));
+    let mut late = Client::new(&on.server.socket());
+    late.watch(other);
+    assert_eq!(typed_by(&late, block), None);
+    on.two.type_in(on.second, "<free>");
+    on.two.shows(on.second, "<free>");
 }
