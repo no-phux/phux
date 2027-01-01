@@ -74,6 +74,25 @@ fn is_below_this_server(pid: i32) -> bool {
     pid != this && ancestry(pid).pids.contains(&this)
 }
 
+/// Whether a process that is in no block was started in one, or by a creator.
+/// `sessions` are those that it and the processes above it run in.
+///
+/// What the server runs itself, such as a hook, has the variables of a block
+/// and never was in one. Nor was what the system started for a pane, such as an
+/// app with `open` on a Mac: it runs in the session of init, which nothing gets
+/// into from a pane. A server that runs as a service can be in that one too.
+fn has_left(
+    sessions: &[i32],
+    is_ours: bool,
+    is_of_a_creator: impl FnOnce() -> bool,
+    is_marked: impl FnOnce() -> bool,
+) -> bool {
+    if !is_ours && sessions.contains(&1) {
+        return false;
+    }
+    is_of_a_creator() || !is_ours && is_marked()
+}
+
 impl Host {
     /// Who that process is ([`Server::caller`]). Only one that this server
     /// started waits, and only for the starts that are under way now.
@@ -135,19 +154,14 @@ impl Server {
     }
 
     /// Whether this process was started in a block of this server or by a
-    /// creator, and is in none now. What the server runs itself, such as a hook,
-    /// has the variables of a block and never was in one. Nor was what the
-    /// system started for a pane, such as an app with `open` on a Mac: it runs
-    /// in the session of init, which nothing gets into from a pane.
+    /// creator, and is in none now.
     pub(super) fn has_left_a_block(&self, pid: i32) -> bool {
-        if sessions(pid).any(|leader| leader == 1) {
-            return false;
-        }
+        let sessions: Vec<_> = sessions(pid).collect();
         let above = ancestry(pid).pids;
         let is_ours = above.contains(&std::process::id().cast_signed());
-        let has_mark =
-            |pid: i32| is_of_a_creator(pid, &self.at) || !is_ours && is_marked(pid, &self.at);
-        above.into_iter().any(has_mark)
+        let is_of_a_creator = || above.iter().any(|pid| is_of_a_creator(*pid, &self.at));
+        let is_marked = || above.iter().any(|pid| is_marked(*pid, &self.at));
+        has_left(&sessions, is_ours, is_of_a_creator, is_marked)
     }
 
     /// Who a client is.
@@ -197,5 +211,31 @@ impl Server {
                 Err(No::new(ErrorCode::NotFound, "not_found", why))
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::has_left;
+
+    /// What [`has_left`] says of a process in these sessions, which may be
+    /// below this server, when a creator or a block started it.
+    fn said(sessions: &[i32], is_ours: bool) -> (bool, bool) {
+        let by = |creator: bool| has_left(sessions, is_ours, || creator, || !creator);
+        (by(true), by(false))
+    }
+
+    #[test]
+    fn a_service_knows_what_its_creators_started() {
+        assert_eq!(said(&[70, 60], true), (true, false));
+        // launchd runs a service in its own session.
+        assert_eq!(said(&[70, 1], true), (true, false));
+    }
+
+    #[test]
+    fn what_the_system_started_for_a_pane_is_the_persons() {
+        assert_eq!(said(&[70], false), (true, true));
+        assert_eq!(said(&[70, 1], false), (false, false));
+        assert!(!has_left(&[70], false, || false, || false));
     }
 }
