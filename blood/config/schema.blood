@@ -1,0 +1,138 @@
+/// The JSON Schema (draft 7, which editors read) of `config.toml`, from the types in `keys/`.
+namespace config
+
+/// As docs/spec/config.schema.json holds it: names in order, and two spaces for each step.
+pub fn json_schema() -> str {
+    schema_of<Config>("Config", [("extends", record([
+        ("description", text("Config layers merged under this file, in order: a path, or a name for `layers/<name>.toml` beside it.")),
+        ("items", record([("type", text("string"))])), ("type", text("array")),
+    ]))])
+}
+
+/// The schema of a file that a `T` is read from. `more` is what it may hold that `T` does not have.
+pub fn schema_of<T: Setting>(title: str, more: Vec<(str, std.json.Value)>) -> str {
+    let .Table { table } = Setting.shape<T>() else { return "" }
+    let defs: Map<str, std.json.Value> = Map.new<str, std.json.Value>()
+    let root = table_schema(table, mut defs)
+    let props: Vec<(str, std.json.Value)> = fields_of(root.get("properties") ?? .Null)
+    props.append_cloned(more)
+    let named: Vec<(str, std.json.Value)> = []
+    for (name, value) in defs.entries() { named.push((name.clone(), value.clone())) }
+    let all: Vec<(str, std.json.Value)> = [(k.clone(), v.clone()) for (k, v) in fields_of(root) if k != "properties"]
+    all.push(("$$schema", text("http://json-schema.org/draft-07/schema#")))
+    all.push(("title", text(title)))
+    all.push(("definitions", in_order_of_names(named)))
+    all.push(("properties", in_order_of_names(props)))
+    "${std.json.encode_pretty(in_order_of_names(all))}\n"
+}
+
+priv fn text(value: str) -> std.json.Value { .Str { value: value.clone() } }
+
+/// Nothing is said of what has no text.
+priv fn record(pairs: Vec<(str, std.json.Value)>) -> std.json.Value { in_order_of_names([(k.clone(), v.clone()) for (k, v) in pairs if k != "description" || v.as_str() != .Some("")]) }
+
+priv fn list(move items: Vec<std.json.Value>) -> std.json.Value {
+    let out: buf<std.json.Value> = std.buf.new()
+    for i in items { std.buf.push(mut out, i.clone()) }
+    .List { items: out }
+}
+
+priv fn in_order_of_names(move pairs: Vec<(str, std.json.Value)>) -> std.json.Value {
+    pairs.sort_by { (a: (str, std.json.Value), b: (str, std.json.Value)) -> std.Ordering => a.0.cmp(b.0) }
+    config.internal.record(pairs)
+}
+
+priv fn fields_of(value: std.json.Value) -> Vec<(str, std.json.Value)> {
+    let .Object { keys, values } = value else { return [] }
+    [(keys[i].clone(), values[i].clone()) for i in 0..keys.len()]
+}
+
+/// A table that is not named: one of its own goes into `defs`.
+priv fn table_schema(t: Table, mut defs: Map<str, std.json.Value>) -> std.json.Value {
+    let props: Vec<(str, std.json.Value)> = []
+    let needed: Vec<std.json.Value> = []
+    for key in t.keys {
+        let of = key_schema(key, mut defs)
+        if is_list(key.shape) { props.push(("${key.name}-append", of.clone())) }
+        props.push((key.name.clone(), of))
+        if key.needed { needed.push(text(key.name)) }
+    }
+    let more: std.json.Value = if t.others.is_empty() { .Bool { value: false } } else { any_or(shape_schema(t.others[0], mut defs)) }
+    let out: Vec<(str, std.json.Value)> = [("additionalProperties", more), ("description", text(t.doc)), ("type", text("object"))]
+    if !props.is_empty() { out.push(("properties", in_order_of_names(props))) }
+    if !needed.is_empty() { out.push(("required", list(needed))) }
+    record(out)
+}
+
+/// A schema that lets everything through is `true` where a table says what else it may hold.
+priv fn any_or(fields: Vec<(str, std.json.Value)>) -> std.json.Value { if fields.is_empty() { .Bool { value: true } } else { record(fields) } }
+
+priv fn is_list(shape: Shape) -> bool {
+    match shape { .Many { .. } => true, .Maybe { of } => is_list(of[0]), _ => false }
+}
+
+priv fn key_schema(key: Key, mut defs: Map<str, std.json.Value>) -> std.json.Value {
+    let out = about(shape_schema(key.shape, mut defs), key.doc)
+    if key.high > 0 { put_limit("maximum", key.high, mut out) }
+    if key.low > 0 { put_limit("minimum", key.low, mut out) }
+    if !key.needed { out.push(("default", by_name(key.default))) }
+    record(out)
+}
+
+/// In place of the one that the type has.
+priv fn put_limit(name: str, n: i64, mut out: Vec<(str, std.json.Value)>) {
+    out.retain({ f => f.0 != name })
+    out.push((name.clone(), std.json.Value.from_i64(n)))
+}
+
+/// With a text beside it a name stands in a list of its own, as draft 7 wants.
+priv fn about(of: Vec<(str, std.json.Value)>, doc: str) -> Vec<(str, std.json.Value)> {
+    let out: Vec<(str, std.json.Value)> = if !doc.is_empty() && of.any({ f => f.0 == "$$ref" }) { [("allOf", list([record(of)]))] } else { [(k.clone(), v.clone()) for (k, v) in of] }
+    if !doc.is_empty() { out.push(("description", text(doc))) }
+    out
+}
+
+priv fn by_name(value: std.json.Value) -> std.json.Value {
+    if value is .Object { .. } { return in_order_of_names([(k.clone(), by_name(v)) for (k, v) in fields_of(value)]) }
+    value.clone()
+}
+
+/// The schema has always called a table `ThemeCfg`, and the type of it is `ThemeConfig`.
+priv fn known_as(name: str) -> str { if name.ends_with("Config") { "${name[..name.len() - 6]}Cfg" } else { name.clone() } }
+
+priv fn named(name: str, of: std.json.Value, mut defs: Map<str, std.json.Value>) -> Vec<(str, std.json.Value)> {
+    let name = known_as(name)
+    defs.insert(name.clone(), of.clone())
+    [("$$ref", text("#/definitions/${name}"))]
+}
+
+priv fn shape_schema(shape: Shape, mut defs: Map<str, std.json.Value>) -> Vec<(str, std.json.Value)> {
+    match shape {
+        .Switch => [("type", text("boolean"))],
+        .Text => [("type", text("string"))],
+        .Number => [("format", text("float")), ("type", text("number"))],
+        .Whole { name, high } => whole_schema(name, high),
+        .Maybe { of } => maybe_schema(shape_schema(of[0], mut defs)),
+        .Many { of } => [("items", record(shape_schema(of[0], mut defs))), ("type", text("array"))],
+        .Named { of } => [("additionalProperties", any_or(shape_schema(of[0], mut defs))), ("type", text("object"))],
+        .Table { table } => named(table.name, table_schema(table, mut defs), mut defs),
+        .Word { name, doc, words } => named(name, record([("description", text(doc)), ("oneOf", list([word_schema(w) for w in words]))]), mut defs),
+        .Either { name, doc, of } => named(name, record([("description", text(doc)), ("anyOf", list([record(about(shape_schema(one.shape, mut defs), one.doc)) for one in of]))]), mut defs),
+        .Anything => [],
+    }
+}
+
+priv fn word_schema(w: Word) -> std.json.Value { record([("const", text(w.word)), ("description", text(w.doc)), ("type", text("string"))]) }
+
+/// Editors know where 32 bits end, and are told where fewer do.
+priv fn whole_schema(name: str, high: u64) -> Vec<(str, std.json.Value)> {
+    let out: Vec<(str, std.json.Value)> = [("format", text("uint${name[1..]}")), ("minimum", std.json.Value.from_u64(0)), ("type", text("integer"))]
+    if high < 65536 { out.push(("maximum", std.json.Value.from_u64(high))) }
+    out
+}
+
+/// The same, or nothing at all.
+priv fn maybe_schema(of: Vec<(str, std.json.Value)>) -> Vec<(str, std.json.Value)> {
+    if of.any({ f => f.0 == "$$ref" }) { return [("anyOf", list([record(of), record([("type", text("null"))])]))] }
+    [(k.clone(), if k == "type" { list([v.clone(), text("null")]) } else { v.clone() }) for (k, v) in of]
+}

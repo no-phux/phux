@@ -1,0 +1,160 @@
+### satellites[].endpoint good
+## config.toml
+satellites = [{ name = "word é", endpoint = "word é" }]
+### satellites[].endpoint bad 1
+## config.toml
+satellites = [{ name = "word é", endpoint = 5 }]
+### satellites[].endpoint bad 2
+## config.toml
+satellites = [{ name = "word é", endpoint = true }]
+### satellites[].endpoint bad 3
+## config.toml
+satellites = [{ name = "word é", endpoint = ["a"] }]
+### satellites[].link good
+## config.toml
+satellites = [{ name = "word é", endpoint = "word é", link = "share-only" }]
+### satellites[].link bad 1
+## config.toml
+satellites = [{ name = "word é", endpoint = "word é", link = "wrong" }]
+### satellites[].link bad 2
+## config.toml
+satellites = [{ name = "word é", endpoint = "word é", link = 3 }]
+### satellites[].name good
+## config.toml
+satellites = [{ endpoint = "word é", name = "word é" }]
+### satellites[].name bad 1
+## config.toml
+satellites = [{ endpoint = "word é", name = 5 }]
+### satellites[].name bad 2
+## config.toml
+satellites = [{ endpoint = "word é", name = true }]
+### satellites[].name bad 3
+## config.toml
+satellites = [{ endpoint = "word é", name = ["a"] }]
+### satellites[].token-file good
+## config.toml
+satellites = [{ name = "word é", endpoint = "word é", token-file = "word é" }]
+### satellites[].token-file bad 1
+## config.toml
+satellites = [{ name = "word é", endpoint = "word é", token-file = 5 }]
+### satellites[].token-file bad 2
+## config.toml
+satellites = [{ name = "word é", endpoint = "word é", token-file = true }]
+### satellites[].token-file bad 3
+## config.toml
+satellites = [{ name = "word é", endpoint = "word é", token-file = ["a"] }]
+### sidebar good
+## config.toml
+sidebar = { agents-share = 7, enabled = false }
+### sidebar bad 1
+## config.toml
+sidebar = "x"
+### sidebar bad 2
+## config.toml
+sidebar = 5
+### sidebar bad 3
+## config.toml
+sidebar = { nonsense = 1 }
+### sidebar.* good
+## config.toml
+sidebar.agents-share = 7
+sidebar.enabled = false
+sidebar.position = "right"
+sidebar.rail = false
+sidebar.recent-first = true
+sidebar.width = 7
+### sidebar.* bad 1
+## config.toml
+sidebar.agents-share = -1
+sidebar.enabled = "yes"
+sidebar.position = "wrong"
+sidebar.rail = "yes"
+sidebar.recent-first = "yes"
+sidebar.width = -1
+### sidebar.* bad 2
+## config.toml
+sidebar.agents-share = "7"
+sidebar.enabled = 1
+sidebar.position = 3
+sidebar.rail = 1
+sidebar.recent-first = 1
+sidebar.width = "7"
+### sidebar.* bad 3
+## config.toml
+sidebar.agents-share = 1.0
+sidebar.width = 1.0
+### sidebar.* bad 4
+## config.toml
+sidebar.agents-share = 4294967296
+sidebar.width = 4294967296
+### mistyped sidebar
+## config.toml
+sidebar.agents-sharex = 1
+### status good
+## config.toml
+status = { center = [{ kind = "word é" }, { kind = "word é" }] }
+### status bad 1
+## config.toml
+status = "x"
+### status bad 2
+## config.toml
+status = 5
+### status bad 3
+## config.toml
+status = { nonsense = 1 }
+### status.* good
+## config.toml
+status.center = [{ kind = "word é" }, { kind = "word é" }]
+status.left = [{ kind = "word é" }, { kind = "word é" }]
+status.position = "top"
+status.right = [{ kind = "word é" }, { kind = "word é" }]
+### status.* bad 1
+## config.toml
+status.center = "x"
+status.left = "x"
+status.position = "wrong"
+status.right = "x"
+### status.* bad 2
+## config.toml
+status.center = [5]
+status.left = [5]
+status.position = 3
+status.right = [5]
+### status.* bad 3
+## config.toml
+status.center = { a = 1 }
+status.left = { a = 1 }
+status.right = { a = 1 }
+### mistyped status
+## config.toml
+status.centerx = 1
+### theme good
+## config.toml
+theme = { one = "word é" }
+### theme bad 1
+## config.toml
+theme = "x"
+### theme bad 2
+## config.toml
+theme = 5
+### theme bad 3
+## config.toml
+theme = { nonsense = 1 }
+### update good
+## config.toml
+update = { check = false }
+### update bad 1
+## config.toml
+update = "x"
+### update bad 2
+## config.toml
+update = 5
+### update bad 3
+## config.toml
+update = { nonsense = 1 }
+### update.* good
+## config.toml
+update.check = false
+### update.* bad 1
+## config.toml
+update.check = "yes"

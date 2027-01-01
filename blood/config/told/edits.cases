@@ -1,0 +1,141 @@
+### a value in its place
+## config.toml
+# my config
+
+
+[defaults]
+# keep this
+term   =   "xterm-256color"  # spaced
+mouse=false
+
+
+[sidebar]
+  width = 28 # narrow
+enabled = true
+
+# the end
+#: sidebar.width = 32
+#: sidebar.width = 1_0
+#: sidebar.width = -1
+#: sidebar.width = 70000
+#: sidebar.width = wide
+#: sidebar.width = unset
+#: sidebar.width
+#: sidebar.position = RIGHT
+#: sidebar.position = middle
+#: defaults.term = a "b" c
+#: defaults.term
+#: defaults.mouse = on
+#: defaults.mouse = maybe
+#: defaults.shell = /bin/zsh
+#: defaults.shell = unset
+#: defaults.browser = chrome --flag 'a b' "c $x \" d" e\ f
+#: defaults.browser = 'open
+#: defaults.browser = "open
+#: defaults.browser = open\
+#: defaults.browser = UNSET
+#: defaults.browser-shim = yes
+#: defaults.browser-shim = never
+#: defaults.history-bytes = 67108865
+#: defaults.keep-awake = Always
+#: theme.accent = #ff0000
+#: theme.accent = notacolor
+#: labs.plugin-ui = 1
+#: labs.none = true
+#: keybindings.prefix = C-b
+#: keybindings.prefix = not a chord
+#: width = 1
+#: sidebar..width = 1
+#: .width = 1
+#: sidebar.widht = 1
+#: sidebar.width.x = 1
+#: sidebar.width.x
+#: nope.width = 1
+#: update.check
+### an empty file
+## config.toml
+#: sidebar.width = 40
+### only comments
+## config.toml
+# phux config
+# [sidebar]
+# width = 28
+#: sidebar.width = 32
+### a parent without a header
+## config.toml
+[keybindings.prefix-table]
+"x" = "kill-pane"
+#: keybindings.prefix-table
+#: keybindings.prefix-table.x = detach
+#: keybindings.prefix-table.y = detach
+#: keybindings.prefix-table.y = nope
+#: keybindings.global.C-y = detach
+### dotted keys
+## config.toml
+sidebar.width = 28 # d
+sidebar.enabled = true
+#: sidebar.width = 30
+#: sidebar.width
+### tables in a line
+## config.toml
+sidebar = { width = 28, enabled = true }
+update = { check = false }
+#: sidebar.width = 30
+#: sidebar.width
+#: sidebar.enabled
+#: sidebar.position = right
+#: update.check
+#: chrome.title = x
+### a wrong value elsewhere
+## config.toml
+[sidebar]
+widht = 1
+#: chrome.compact-cols = 70
+### a wrong name elsewhere
+## config.toml
+[status]
+left = ["nope"]
+#: chrome.compact-cols = 70
+#: status.position = bottom
+### a list that stays
+## config.toml
+[status]
+left = [
+  # one
+  "session", # two
+  "tabs",
+]
+position = "top" # three
+right = []
+#: status.position = bottom
+#: status.position
+### broken
+## config.toml
+[sidebar
+#: sidebar.width = 1
+### entries of a list after it
+## config.toml
+[defaults]
+mouse = true
+
+# a friend
+[[remote]]
+name = "a"
+endpoint = "b"
+
+[sidebar]
+width = 3
+#: defaults.term = x
+#: theme.dim = red
+#: chrome.title = {session}
+#: remote.name = x
+### nothing is left
+## config.toml
+[sidebar]
+# why
+width = 3
+
+[theme]
+dim = "red"
+#: sidebar.width
+#: theme.dim

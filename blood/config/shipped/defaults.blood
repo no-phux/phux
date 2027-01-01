@@ -1,0 +1,190 @@
+/// What phux ships, for a person to read: defaults.
+namespace config
+
+pub const SHIPPED_DEFAULTS: str = r##"# phux default configuration.
+#
+# These are the settings phux ships with. Your ~/.config/phux/config.toml
+# is layered on top: any key you set there replaces the one below, and
+# everything you leave out keeps its default. Keep your file to the
+# settings you actually change.
+#
+#   phux config check   validate your file
+#   phux config show    print the merged result
+#   phux config keys    list every key binding and where it came from
+#
+# Key syntax:
+#   C-a     Ctrl+a
+#   M-a     Alt+a (also A-a)
+#   S-a     Shift+a; a bare capital "A" means the same
+#   Tab     a named key: Tab, BackTab, Enter, Esc, Space, Backspace,
+#           Delete, Insert, Up, Down, Left, Right, Home, End, PageUp,
+#           PageDown, F1 to F24, in any case
+#   ctrl-a  the same as C-a; alt-, shift- and cmd- work too, and join up:
+#           ctrl-shift-left
+#   |       punctuation is the key you press, so "|" is Shift+\ on a
+#           US layout; on other layouts write S- explicitly
+#
+# Every setting is listed at https://docs.phux.sh/reference/config.
+
+[defaults]
+# shell: the program a new pane runs. Unset uses the login shell, then $SHELL, then /bin/sh.
+
+# TERM for programs in new panes. "auto" is xterm-phux, phux's own entry
+# (styled underlines, synchronized output, true colour), once `phux
+# terminfo setup` has installed it, and xterm-256color until then:
+# 256 colours and the standard xterm keys, everywhere. Set "ghostty" for
+# its terminfo and the kitty keyboard protocol once the programs you use
+# handle it (htop is the usual holdout).
+term = "auto"
+
+# Scrollback per pane. Whichever limit is reached first trims the oldest
+# lines, and on anything wider than a narrow pane the byte limit is the
+# one that binds, so history-bytes decides how deep a pane goes:
+#
+#   history-bytes      rows kept at 80 cols   at 200 cols
+#   2 MiB              ~2669                  ~1030
+#   10 MiB (default)   ~14400                 ~5790
+#   32 MiB             ~47500                 ~19031
+#
+# The cost is memory, and only once a pane has printed that much: an idle
+# pane holds nothing, a flooded one about this many bytes. Multiply by
+# your busy panes before raising it. 67108864 (64 MiB) is the maximum.
+history-limit = 50000
+history-bytes = 10485760
+
+# How much of each agent's event log phux keeps (`phux agent log`). The
+# oldest records drop first. 67108864 (64 MiB) is the maximum.
+agent-log-bytes = 4194304
+
+# How many recent events the server keeps for a watcher (`phux watch`,
+# `phux wait`) that reconnects, so it can catch up on what it missed.
+# Whichever limit is reached first drops the oldest. 1048576 events and
+# 67108864 bytes are the maximums.
+event-journal-entries = 4096
+event-journal-bytes = 1048576
+
+# Have new panes' shells (zsh, bash, fish) mark their prompts and commands, so
+# `phux wait --output-only`, copy mode's last-output key and the exit widget
+# work without a line in your shell's startup file. Read when the server
+# starts. `phux config shell-integration SHELL` prints the same snippet to load
+# yourself instead.
+shell-integration = false
+
+# On a machine with no screen, a program that opens a browser (a sign-in,
+# `gh auth login`) goes nowhere. With this on, panes get a stand-in `BROWSER`
+# (and an `xdg-open`, last on PATH) that asks you whether to open the link on
+# your own machine; declined, or with nobody to ask, it prints the link in the
+# pane and copies it to your clipboard. Nothing opens by itself. Unset, it is
+# on when the server has no screen (not macOS, and no DISPLAY or
+# WAYLAND_DISPLAY) and no BROWSER; true or false forces it. Read when the server starts.
+# browser-shim = true
+
+# The older place for what shows web pages in panes here. It counts while
+# `command` under `[plugin-settings."com.phux.browser"]` says nothing.
+# browser = ["chromium"]
+
+# Keep a pane inspectable after its program exits: its exit status, last
+# screen, and scrollback stay until they expire or are closed. Off by
+# default; `phux run` and `phux spawn` can ask for it per pane. A kept
+# pane holds its scrollback in memory. 4096 is the maximum count.
+retain-on-exit = false
+retain-on-exit-secs = 600
+retain-on-exit-max-secs = 86400
+retain-on-exit-max = 256
+
+# Mouse support: click a pane to focus it, drag a divider to resize.
+# false leaves the mouse to your terminal's own selection.
+mouse = true
+
+# What happens when a program copies to the clipboard (OSC 52): "allow"
+# copies, "ask" asks first, "deny" ignores it. Only the focused pane can
+# copy.
+clipboard-write = "allow"
+
+# Whether a program may read your clipboard (OSC 52): "deny" never answers,
+# "ask" asks first, "allow" answers. Only the focused pane can read.
+clipboard-read = "deny"
+
+# Where a new pane starts:
+#   "inherit-focused"     the focused pane's directory (like tmux)
+#   "home"                always $HOME
+#   "session-root"        the directory the session was created in
+#   "last-cwd-per-window" the last directory used in that tab
+#   "fixed"               always fixed-cwd ($HOME when unset), for new
+#                         sessions too
+# Following the focused pane needs your shell to report its directory
+# (OSC 7); most do.
+cwd-inheritance = "inherit-focused"
+# fixed-cwd = "~/notes"
+
+# spawn-on-attach: the command a plain `phux` runs when it creates its
+# first session, through `$SHELL -c`. `phux new` ignores it. Unset runs
+# the shell.
+# spawn-on-attach = "htop"
+
+# Names for sessions phux creates for you. ${cwd-basename} is the
+# directory you ran phux from, so a row of project checkouts reads as
+# their names in the session picker; ${random-name} is a word pair such as
+# drifting-cedar. Set "default" for one fixed name.
+session-name-template = "${cwd-basename}"
+
+# attach-session: the session a plain `phux`, `phux attach` and a new desktop app
+# window open instead of the one used last, created when missing.
+# `phux attach NAME` and links still win.
+# attach-session = "scratch"
+
+# When two clients view one pane at different sizes, which size wins:
+#   "smallest" the smallest view; bigger ones get blank margins (like tmux)
+#   "largest"  the largest view; smaller ones are cropped
+#   "latest"   whichever client resized last
+#   "active"   whichever client you last used (typed, clicked or focused):
+#              pick up the phone and the pane fits it; go back to the
+#              desktop and it fits the desktop again
+#   "manual"   keep the current size
+window-size = "smallest"
+
+# Lock the terminal UI's view size when it attaches, as `phux attach
+# --lock-size` does: while it is attached, other clients (a phone, a second
+# laptop) see its panes letterboxed or cropped instead of resizing them.
+# The palette's "Lock view size" / "Unlock view size" switch it live.
+lock-size = false
+
+# Keep the machine from going to sleep by itself while agents are busy:
+#   "off"               never (the default)
+#   "while-agents-work" while any agent is working; sleep is allowed again
+#                       about 15 seconds after the last one stops
+#   "always"            for as long as the phux server runs
+# Uses caffeinate on macOS and systemd-inhibit on Linux. The screen may
+# still turn off, and closing a laptop lid still puts it to sleep.
+# `phux status` shows whether sleep is being held off. Read at server start.
+keep-awake = "off"
+
+# Variables every new pane starts with, over the server's own environment
+# (a server systemd, launchd or ssh started has little of it); `--env` on
+# one spawn still wins. On Linux, panes also get what /etc/environment
+# sets and the server lacks, as an ssh login does; on macOS, the per-user
+# TMPDIR when the server has none. So where /etc/environment names another
+# XDG_CONFIG_HOME, phux in a pane reads other settings than the server.
+# Values are never logged. Read when the server starts.
+#
+# [defaults.env]
+# GH_HOST = "github.example.com"
+
+# Share folders this hub serves on the share channel (`phux-share/1`).
+# `enabled = false` refuses the channel and lists nothing. Adding an entry
+# makes it read-write for every machine whose satellite entry says
+# `link = "full"`, unless `joined` narrows that or `exclude` names the
+# machine. A share key is a separate grant and is not widened by `joined`.
+# An empty list exposes nothing and creates nothing. `name` is 1 to 64
+# bytes of a-z, 0-9, and `-`, the same grammar as a share grant.
+#
+# [share]
+# enabled = true
+#
+# [[share.entries]]
+# name = "notes"
+# path = "~/phux-shares/notes"
+# joined = "rw"            # rw (default), ro, or none
+# exclude = ["sandbox"]    # named machines with no implicit grant here
+
+"##
