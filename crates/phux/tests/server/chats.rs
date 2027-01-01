@@ -7,6 +7,8 @@ use crate::line::Computer;
 use crate::server::until;
 
 mod devices;
+#[cfg(target_os = "linux")]
+mod rests;
 
 /// A chat in a session of its own, and what it is called: `@N`.
 fn made(host: &Host, name: &str) -> Tested<String> {
