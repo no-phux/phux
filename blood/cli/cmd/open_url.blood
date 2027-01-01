@@ -31,7 +31,7 @@ priv const MAX_ASKED: u64 = 2048
 pub fn run(c: OpenUrl, mut out: phux.Out) -> u8 needs { phux.Io, terminal.Sys } fails { phux.Refusal } {
     let link = phux.web.link(c.url) catch { why => fail phux.refused("usage_error", why.text, "", 2) }
     let l = phux.link.here(mut out, false)?
-    if !l.has(OPENS) { fail not_opened("the server runs an older phux (${l.version()}), which opens no links", "`${phux.place.typed(l.socket, "upgrade")}` takes it along") }
+    if !l.has(OPENS) { fail not_opened("the server runs an older phux (${l.version()}), which opens no links", phux.upgrade.remedy_at(l.socket)) }
     let own = l.own()? ?? { fail phux.refused("usage_error", "this does not run in a pane, so there is nobody to ask", "run it in one", 2) }
     if link.text.len() > MAX_ASKED { fail unopened("the link is over 2048 bytes", link) }
     // Such a client lists the questions of every session.

@@ -197,6 +197,7 @@ judges = [
   "server::way_back::missions::nobodys_mission_is_lost",
   "server::way_back::nothing_is_lost_or_there_twice_between_the_two",
   "server::way_back::side_by_side::neither_takes_what_the_other_one_needs",
+  "server::way_back::stays_old::only_what_an_upgrade_takes_along_is_said_to_be",
   "server::way_back::waited_for::nothing_that_ended_is_left",
   "server::way_back::what_a_person_has_goes_there_and_back",
   "server::way_back::what_the_released_one_can_not_read_is_refused_and_everything_runs_on",

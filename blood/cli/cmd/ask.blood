@@ -160,5 +160,5 @@ priv fn keeps_answers(mut l: phux.link.Link, of: phux.link.Found) needs { phux.I
     let .Some(f) = l.declared(of)? else { return }
     if !f.methods.any({ m => m.name == "ask" }) || f.methods.any({ m => m.name == "answer" }) { return }
     fail phux.refused("unsupported_server", "nothing was asked: the server runs an older phux (${l.version()}), which keeps no answers",
-        "`${phux.place.typed(l.socket, "upgrade")}` takes it along, and what runs in it goes on", 1)
+        phux.upgrade.remedy_at(l.socket, ", and what runs in it goes on"), 1)
 }
