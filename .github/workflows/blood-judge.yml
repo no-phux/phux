@@ -61,6 +61,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - *checkout
+      - uses: ./.github/actions/setup-bun
       - uses: ./.github/actions/setup-rust-lane
         with:
           cachix-auth-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
