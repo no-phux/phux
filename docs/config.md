@@ -93,9 +93,15 @@ confirms only that the request was sent.
 | `[notifications] from-programs` | When the server starts |
 | `[builtin-plugins]` | On `phux plugin enable` or `disable`; [reload after manual edits](./builtin-plugins.md) |
 | `[[hooks.<event>]]`, plugin event hooks, `[[satellites]]`, `[[uplink]]` | On server reload |
+| `[defaults]`: `shell`, `term`, `history-*`, `cwd-inheritance`, `fixed-cwd`, `agent-log-bytes`, `window-size`, `keep-awake` | On server reload, for what opens after it |
 | `[sidebar]` layout and hosts, `mouse` | On the next attach |
-| [`update.check`](./privacy.md#on-by-default) | The terminal UI checks on attach; reloading with `check = false` also suppresses pending notices |
-| The rest of `[defaults]`, `[policy]`, `[voice]`, `[limits]`, `[[restore.program]]` | When the server starts |
+| [`update.check`](./privacy.md#on-by-default) | The terminal UI checks every six hours and the desktop app once a day while it is on |
+| The rest of `[defaults]`, `[policy]`, `[voice]`, `[limits]`, `[forward]`, `[[restore.program]]` | When the server starts; the reload names each one that waits |
+
+The server and its terminal UI do nothing with
+[some of these settings](./reference/config.md#what-a-20-server-does-nothing-with).
+`phux config check` warns of each that you set and says what to do instead; it
+still exits 0.
 
 Replacing [hooks](./reference/hooks.md) cancels running hooks and discards
 queued events even if unchanged; events during replacement are dropped.
@@ -164,6 +170,15 @@ layer, and when it applies. Editing changes one line of `config.toml`, keeps
 comments, refuses an invalid result, then reloads. <kbd>Delete</kbd> removes
 your override; <kbd>C-z</kbd> undoes. A value from an extended file names
 that file.
+
+`phux config settings` prints the same list. `phux config set KEY VALUE` and
+`phux config unset KEY` make the same edits from a shell or a script:
+
+```sh
+phux config set sidebar.width 32
+phux config unset sidebar.width
+phux config reload
+```
 
 <a id="rune"></a>
 

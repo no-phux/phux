@@ -26,8 +26,10 @@ off isn't broken; it tells you how to turn it on.
 
 ## Something is gone
 
-**I closed a pane by mistake.** Run `phux reopen` right away. If you closed it in
-an app that offers Undo, it comes back with everything still running.
+**I closed a pane by mistake.** Run `phux reopen` right away. A pane or tab
+closed in the terminal client or the desktop app runs on for ten minutes, and
+comes back with everything still running. Until then `phux ls NAME` lists it as
+`closing`. `phux kill` ends a pane at once.
 
 <a id="after-a-crash-or-reboot"></a>
 
@@ -98,17 +100,6 @@ thinks what it thinks, name its pane:
 phux agent explain @7
 ```
 
-<a id="lag"></a>
-
-**Typing feels slow.** This shows where the time goes, once a second:
-
-```sh
-phux perf --watch 1
-```
-
-`phux perf trace --seconds 5` records it in detail, to open in
-[Perfetto](https://ui.perfetto.dev).
-
 ## Reporting a bug
 
 Press <kbd>Ctrl+A</kbd> then <kbd>B</kbd>. phux saves a report with its logs and
@@ -128,5 +119,5 @@ did, what you expected and what happened. Or ask on
 ## Looking for something?
 
 - [Server logs](./reference/cli.md#phux-logs)
-- <a id="shares"></a>[Errors from shared files](./share.md#errors)
+- [Commands of phux 1.x that are gone](./from-1x.md#commands-that-are-gone)
 - <a id="downgrading"></a>[Go back to an older phux](./install-options.md#downgrading)

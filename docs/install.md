@@ -36,14 +36,15 @@ add `~/.local/bin` to your `PATH`.
 
 ## Desktop app
 
-If you like a real app around your terminals, there's one for macOS 14 or later
-and for Linux:
+If you like a real app around your terminals, there's one for macOS 14.4 or
+later and for Linux:
 
 ```sh
 curl -fsSL https://phux.sh/install | sh -s -- --app
 ```
 
-It shows the same sessions as the `phux` command, and it updates itself.
+It shows the same sessions as the `phux` command, and `phux update`
+brings the newest of both.
 
 <a id="windows-wsl"></a>
 

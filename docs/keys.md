@@ -120,7 +120,9 @@ exclusive = true
 
 ### Copy-mode keys
 
-Press the prefix, then `[`. These are the terminal UI defaults.
+Press the prefix, then `[`. These are the terminal UI defaults. The prefix
+works here too; going to another pane or tab, or into a key mode, leaves copy
+mode.
 
 | Keys | Effect |
 | --- | --- |
@@ -152,16 +154,28 @@ selection:
 "C-g" = "clear-selection"
 ```
 
-Unrebound built-ins keep working; while typing a search, keys are text.
+Unrebound built-ins keep working; while typing a search, keys are text. A
+chord bound here wins over the prefix.
 
 <a id="rune-shortcuts"></a>
 
-## Desktop app shortcuts
+### Message keys
 
-The [shortcut table](./reference/app-keys.md) includes commands hidden from
-the palette. `copy-config` and `galaxy` appear in the palette only in
-developer mode; Quick Look, Manage Permissions and Toggle Full Screen are
-macOS-only.
+A pane that talks with you, such as a chat, has a line at its end. These work
+there in the terminal, the app and the browser:
+
+| Keys | Do |
+| --- | --- |
+| <kbd>S-Left</kbd>, <kbd>S-Right</kbd>, <kbd>S-Home</kbd>, <kbd>S-End</kbd> | Select. A drag does too, two clicks take a word and three take all. |
+| <kbd>C-Left</kbd>, <kbd>C-Right</kbd> or with <kbd>M-</kbd> | Go by words, and select with <kbd>S-</kbd>. |
+| <kbd>C-c</kbd>, <kbd>C-x</kbd> | Copy or cut what is selected. |
+| <kbd>C-z</kbd> | Undo. In a terminal also <kbd>C-_</kbd>. |
+| <kbd>C-y</kbd>, <kbd>C-S-z</kbd> | Redo. |
+
+On a Mac the app takes <kbd>Cmd</kbd> for the last three, and in the app on Linux
+<kbd>C-S-z</kbd> undoes. The Emacs keys of a shell work as well.
+
+## Desktop app shortcuts
 
 The desktop app has its own chords in `[rune.keys]`, separate from
 `[keybindings]`. The value is a command, or `"none"` to take a built-in
@@ -177,9 +191,8 @@ key-defaults = true   # false: only your chords, plus palette and Settings until
 "cmd+d" = "none"
 ```
 
-Modifiers are `cmd` (Super off macOS), `ctrl`, `alt`, and `shift`. Every
-default key and command name is in
-[Desktop app shortcuts](./reference/app-keys.md); an unknown name reports
+Modifiers are `cmd` (Super off macOS), `ctrl`, `alt`, and `shift`. An
+unknown name reports
 `no command named NAME`. Pane and host commands also answer to their titled
 words: `close-pane`, `next-pane`, `previous-pane`, `next-pane-in-session`,
 `previous-pane-in-session` and `hosts`.

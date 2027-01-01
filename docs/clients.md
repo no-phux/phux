@@ -50,7 +50,9 @@ answers to tap; a tap sends it right away. For the rest, type.
 
 **The phone can't connect?** It has to be able to reach your computer. The easy
 way is to have both on [Tailscale](https://docs.phux.sh/tailscale). Without it, run
-`phux pair --iroh` and scan that code; it finds its own way through. On iPhone,
+`phux pair --iroh` and scan that code; it finds its own way through. While phux
+1.x and 2.0 run side by side, a firewall has to let the phone through to the port
+two further on as well. On iPhone,
 allow Local Network when it asks.
 
 **It says "Outcome unknown" after you answered?** The connection dropped halfway.
@@ -73,10 +75,8 @@ Something not working? [When something breaks](./troubleshooting.md).
 ## Looking for something?
 
 - <a id="which-client"></a>[Several screens on one session](./client-options.md#several-screens-at-once)
-- <a id="native-terminal-windows"></a>[One pane per terminal window](./client-options.md#native-terminal-windows)
-- <a id="terminal-browser"></a>[A web browser in a pane](./client-options.md#terminal-browser)
+- <a id="terminal-browser"></a>[A web page as a tile](./resource-kinds.md#show-a-file-or-a-page), or in a terminal with [terminal-browser](./resource-kinds.md#terminal-browser)
 - <a id="two-hosts-in-one-app-window"></a>[Two machines side by side in the app](./client-options.md#two-hosts-in-one-app-window)
-- <a id="browser"></a>[phux in a web page](./client-options.md#browser)
 - <a id="host-colours"></a>[Colours for your machines](./client-options.md#host-colours)
   <a id="host-themes"></a>
 - <a id="pane-icons"></a>[Icons for your panes](./client-options.md#pane-icons)

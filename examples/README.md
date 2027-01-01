@@ -7,6 +7,7 @@ basics, see [Drive a terminal from a script](../docs/scripting.md).
 | --- | --- |
 | [Agents](./agents/README.md) | Resuming a watch, finding a question and answering it. |
 | [Thermite](./thermite/README.md) | A host-local operations console generated from systemd services. |
+| [Film](./film/README.md) | A creator for phux 2.0: a video file as a tile. |
 | [Lua session picker](./lua/sessions.lua) | An action and key binding for `init.lua`. |
 | [Theme plugin](./plugins/theme-pack/README.md) | A manifest and one theme, with no executable code. |
 | [Agent board](./plugins/agent-board/README.md) | Desktop plugin UI: sidebar section, title-bar item, panel and palette command. |

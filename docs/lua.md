@@ -68,7 +68,7 @@ Run this in the workspace where you edit your Lua files:
 phux lua types > rex.d.lua
 ```
 
-LuaLS reads the definition file for completion and diagnostics. Keep it in
+LuaLS reads the file for completion and diagnostics. Keep it in
 the workspace or add its directory to `Lua.workspace.library`. Set
 `Lua.runtime.version` to `Lua 5.1`. In scripts that use script-only methods,
 give a local alias the script type:
@@ -78,15 +78,10 @@ local script = rex --[[@as Rex.Script]]
 script.sleep(0.5)
 ```
 
-The file also describes the JSON documents for `phux api call` as
-`PhuxApi.<operation>.Input` and `PhuxApi.<operation>.Output`. For example,
-`PhuxApi.execution.result.Input` describes the request to
-`phux api call execution.result`. `rex.call` takes the Rex methods provided
+`rex.call` takes the Rex methods provided
 by its host, such as `session.list`.
 
-`phux lua types --check rex.d.lua` exits 1 if the file is stale. The
-workspace tests check the copy in `crates/phux/lua/rex.d.lua`. Regenerate
-it with `target/debug/phux lua types > crates/phux/lua/rex.d.lua`.
+`phux lua types --check rex.d.lua` exits 1 if the file is stale.
 
 ## In the terminal client
 
@@ -111,9 +106,8 @@ keys work as keys bound in `config.toml` do:
   An invalid `key` reports an error and matches nothing.
 - `phux config reload` also checks the Lua file. If key discovery fails,
   the previous settings stay active. Run `phux lua check` for details.
-- The client reads the file's keys on its own thread and gives it 3
-  seconds: a file that runs longer, or waits on a slow `rex.exec` at load,
-  loses the keys after that point. The Lua thread allows 30 seconds.
+- The client gives the file 3 seconds to name its keys: one that runs
+  longer, or waits on a slow `rex.exec` at load, loses those after that. The Lua thread allows 30 seconds.
 
 What only a client can do runs in the client that ran the action, since
 phux keeps focus, zoom, and floating panes in each client:
@@ -141,15 +135,25 @@ to filter, or set `value` to start with a filter; `placeholder` hints at what
 to type when the field is empty, and `confirm` labels the submit action. With
 `multiple = true`, Tab toggles a check and Enter returns checked IDs in list
 order, including hidden rows; if nothing is checked, Enter returns the
-highlighted ID. For a single choice, `allow_other = true` accepts unmatched
+highlighted ID. For one choice, `allow_other = true` accepts unmatched
 text as `{ text = ... }`.
 
 A question waits until no other question is on screen. Dismissal returns
-`cancelled`. The timeout includes time in the queue and defaults to 300 seconds
+`cancelled`. Its timeout includes the queue and defaults to 300 seconds
 (maximum 3,600). Errors from an action show on the status bar.
 
 Lua reaches the server over the socket the client attached through. Attached
 over SSH or QUIC, Lua runs without a server: its server calls fail.
+
+The Blood terminal client runs it in a process beside it:
+
+- `reload-config` reloads it. After a mistake the last good keys stay. A script
+  that still runs after two seconds is stopped, unless it waits for your answer.
+- Server calls to another machine fail for now.
+- After three unanswered questions in a row more are `cancelled` until you run
+  an action or key.
+- One layer is open at a time. Calls that change one, and
+  `session.float_block`, are `unsupported`.
 
 ## In the desktop app
 
@@ -171,6 +175,9 @@ a Lua thread of its own:
 - Server calls fail with `unsupported` for now: Lua in the app has no server
   connection yet.
 
+The [Blood app](./blood-desktop.md#your-lua-file) loads the file too, and server
+calls work there.
+
 ## From a shell
 
 ```sh
@@ -182,7 +189,7 @@ phux lua do -e 'return rex.args.id' --args '{"id":3}' id=7  # prints 7 offline
 
 `KEY=VALUE` pairs override the JSON object in `--args`; the last pair wins.
 The script sees `id=7` as a number in `rex.args`. With `--action`, the action
-reads the same input using its declared types. For example,
+reads the same input using its declared types. So
 `args = { id = "string", count = "number?" }` makes `id` required, passes `"7"`
 to the action, and lets you omit `count`. Use `--args -` to read JSON from
 stdin; if the script comes from stdin (`phux lua do -`), pass JSON inline or
@@ -195,146 +202,9 @@ follows server updates to the pane's foreground process. A script run inside a
 pane starts in that pane's session. A script has no client, so client actions
 fail with `no_client`.
 
-## Lua API signatures
+## The API
 
-Use `phux lua types` for the type definitions, including callback arguments
-and request and response records. Below, `?` marks an optional argument or a
-nullable result. Call functions with a dot; methods whose first argument is
-`self` take a colon, such as `timer:cancel()`. `Rex.Args` is a string-keyed
-table.
-
-`rex.match.uuid`, `rex.match.id`, `rex.match.name` and `rex.match.any` are
-callable matchers that accept a table with an optional `prefix`. Scripts also
-expose `rex.args`, optional `rex.session_id` and `rex.block_id`, and the five
-functions from `rex.wait` through `rex.every` below.
-
-| Function | Lua type |
-| --- | --- |
-| `rex.match.under` | `fun(dir: string): Rex.Matcher` |
-| `rex.json.encode` | `fun(value: any, options?: { indent?: boolean }): string?, string?` |
-| `rex.json.decode` | `fun(text: string): any, string?` |
-| `rex.client.queue` | `fun(action: string, args?: Rex.Args)` |
-| `rex.layout.block` | `fun(spec: Rex.Args): Rex.LayoutNode` |
-| `rex.layout.horizontal` | `fun(ratio: number, before: Rex.LayoutNode, after: Rex.LayoutNode): Rex.LayoutNode` |
-| `rex.layout.vertical` | `fun(ratio: number, before: Rex.LayoutNode, after: Rex.LayoutNode): Rex.LayoutNode` |
-| `rex.ui.input` | `fun(spec: Rex.Prompt): string?, string?, string?` |
-| `rex.ui.pick` | `fun(spec: Rex.Pick): string\|string[]\|{ text: string }\|nil, string?, string?` |
-| `process.wait` | `fun(self: Rex.Process, seconds?: number): Rex.ExecResult?, string?` |
-| `process.write` | `fun(self: Rex.Process, data: string): boolean?, string?` |
-| `process.close_stdin` | `fun(self: Rex.Process)` |
-| `process.kill` | `fun(self: Rex.Process, signal?: string\|integer): boolean` |
-| `process.running` | `fun(self: Rex.Process): boolean` |
-| `rex.exec` | `fun(argv: (string\|number)[], options?: Rex.ExecOptions): Rex.ExecResult?, string?` |
-| `rex.exec.start` | `fun(argv: (string\|number)[], options?: Rex.ExecStartOptions): Rex.Process?, string?` |
-| `timer.cancel` | `fun(self: Rex.Timer)` |
-| `timer.active` | `fun(self: Rex.Timer): boolean` |
-| `rex.block.call` | `fun(creator: string, method: string, args?: Rex.Args): any, string?` |
-| `rex.call` | `fun(method: string, args?: Rex.Args): any, string?` |
-| `rex.action` | `fun(spec: Rex.Action)` |
-| `rex.invoke` | `fun(action: string, args?: Rex.Args): any, string?` |
-| `rex.bind` | `fun(key: string, target: Rex.KeyTarget, args?: any)` |
-| `rex.unbind` | `fun(key: string\|Rex.Binding\|{ mode: string }, target?: Rex.KeyTarget): integer` |
-| `rex.bindings` | `fun(filter?: Rex.BindingFilter): Rex.Binding[]` |
-| `rex.mode` | `fun(name: string, options?: { exclusive?: boolean })` |
-| `rex.modes` | `fun(): Rex.Mode[]` |
-| `rex.servers` | `fun(): string[]` |
-| `rex.server` | `fun(label: string): Rex.Remote` |
-| `rex.set` | `fun(key: string, value: any)` |
-| `rex.host` | `fun(spec: Rex.HostSpec)` |
-| `rex.log` | `fun(level_or_message: any, message?: any)` |
-| `rex.on` | `fun(event: string, handler: Rex.EventHandler)` |
-| `rex.wait` | `fun(event: string, filter_or_seconds?: Rex.WaitFilter\|number, seconds?: number): Rex.Args?, Rex.Context\|string` |
-| `rex.sleep` | `fun(seconds: number)` |
-| `rex.stop` | `fun(code?: integer)` |
-| `rex.after` | `fun(seconds: number, callback: fun(ctx: Rex.Context)): Rex.Timer` |
-| `rex.every` | `fun(seconds: number, callback: fun(ctx: Rex.Context)): Rex.Timer` |
-
-### Prompt records
-
-`input` and `pick` require `title`. Optional strings: `placeholder`, `value`,
-`confirm`. `timeout` is seconds in (0, 3600], default 300. No answer returns
-`nil, reason` and optional detail.
-
-`pick` requires `items`: up to 2000 unique IDs indexed from 1 without gaps.
-Supply strings or tables with `id`, optional `title` (defaults to ID),
-`subtitle`, `detail`, `selected` (false) and `icon`. Known icons: `document`,
-`folder`, `branch`, `terminal`, `code`, `server`, `database`, `package`,
-`globe`, `link`, `person`, `tag`, `clock`, `star`, `gear`, `plus`. By default
-`pick` returns one ID. Set `multiple` for an ID list or `allow_other` for
-unmatched `{text = ...}`; both default off and conflict.
-
-### Server and client methods
-
-`rex.call("session.list")` and `rex.session.list()` address the same
-method. `rex.server(label)` returns a remote with `call`, `session`
-and `block.call`. The local session and block helpers fill missing IDs
-from context when available. Pass IDs explicitly on remote calls.
-
-| Prefix | Method suffixes |
-| --- | --- |
-| `server.` | `status`, `version` |
-| `client.` | `list`, `set_label` |
-| `target.` | `resolve` |
-| `block.` | `close` |
-| `session.` | `list`, `view`, `attach`, `detach`, `list_blocks`, `describe_block`, `create`, `destroy`, `set_label`, `set_block_label`, `set_window_label`, `close_window`, `new_window`, `new_split`, `new_block`, `swap_blocks`, `move_block`, `resize_pane` |
-| `com.superlogical.terminal.` | `write`, `format`, `process`, `pwd`, `title`, `size`, `list_dir`, `program_status` |
-| `client.` (requires a client) | `undo_close` |
-| `session.` (requires a client) | `focus_block`, `focus_direction`, `focus_next_pane`, `focus_previous_pane`, `focus_window`, `focus_next_window`, `focus_previous_window`, `zoom_block`, `new_layer`, `float_block`, `close_layer`, `resize_layer`, `raise_layer`, `lower_layer`, `set_layer_state` |
-
-The client decides which view operations it implements. The terminal
-adapter's `program_status` currently returns an empty `records` list.
-For status reporting see [OSC 7501](./program-protocol.md).
-
-### Script events
-
-For `rex.on(name, function(ctx, event) ... end)` and `rex.wait`, `ctx.origin`
-is `"event"`. `session_id` and `block_id` are optional; `client_id` and
-`server` are nil. Session creation and destruction bypass session filters.
-Server [config hooks](./reference/hooks.md) use separate names and keys.
-
-| Event | Payload fields |
-| --- | --- |
-| `session_created` | `session.session_id`, `session.label` |
-| `session_destroyed` | `session_id` |
-| `session_label_changed` | `label` |
-| `session_view_changed` | `revision` (zero if unknown) |
-| `window_created`, `window_label_changed` | `window_id`, `label` |
-| `window_closed` | `window_id` |
-| `block_created`, `block_closed` | `block_id` |
-| `terminal.title_changed`, `terminal.pwd_changed` | `title` or `pwd`, respectively |
-| `terminal.process_changed` | `foreground.name`. The first name sets a baseline. Only a different name triggers the event. |
-| `terminal.child_exited` | `exit_code`, plus `error` for nonzero status. Sent before `block_closed` when status is known. |
-| `terminal.bell` | No additional fields |
-
-Register handlers at load time. `rex.on` dispatches exact names in registration
-order. Successful `session.attach` and `session.detach` update a session filter.
-
-`rex.wait(name, seconds)` returns `event, ctx` or `nil, "timeout"`.
-Omit seconds to wait indefinitely; zero or less times out immediately.
-Use `rex.wait(name, filter, seconds)` to narrow the match:
-
-- A table requires equality for every listed field. When the payload
-  omits `session_id` or `block_id`, matching uses the context ID.
-- A function receives `(event, ctx)` and must return Boolean `true`.
-  The argument order is reversed from an `on` handler.
-
-```lua
-local event, ctx = rex.wait("terminal.title_changed", {title = "ready"}, 5)
-if not event then return ctx end  -- "timeout"
-return ctx.block_id
-```
-
-### Script timers
-
-`rex.after` schedules one callback; `rex.every` repeats it. Use nonnegative
-seconds; a repeating interval must stay positive after rounding to the clock
-duration. A script may have 1024 timers at once; scheduling a 1025th stops the
-script with code 1.
-
-```lua
-local timer = rex.after(5, function(ctx) rex.stop(1) end)
-if timer:active() then timer:cancel() end
-```
+[Lua API](./lua-api.md) lists the functions, methods, events and timers.
 
 ## What differs from Rex
 

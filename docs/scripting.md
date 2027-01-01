@@ -12,7 +12,7 @@ path. Every flag is in the [CLI reference](./reference/cli.md).
 
 ## Targets
 
-A target names a session, tab, or pane: `work`, `work:1.0`, `@7`, `'#build'`
+A target names a session, tab, or pane: `work`, `work:logs`, `@7`, `'#build'`
 ([all forms](./targets.md), `phux help targets`). **Use `@N` in
 scripts.** Names and tags can change under you, and `.` is whatever a person
 is looking at. Inside a pane, `$PHUX_TERMINAL_ID` is its number and
@@ -58,9 +58,8 @@ phux spawn --retain=600 -- make test
   layout, exited, with its last screen, until closed or the time passes, as
   every placed pane does under `[defaults] retain-on-exit = true`. A server
   too old to do this refuses the spawn with `unsupported_server`.
-- If a placed spawn's reply is lost, read its receipt with
-  `phux terminal operation` using the session and key from the error, rather
-  than spawning again.
+- If the reply is lost, spawn again with the same `--idempotency-key`: it opens
+  [only one](./durable-terminals.md).
 
 ### Picking, moving files and recovering a pane
 
@@ -100,10 +99,13 @@ foreground it exits 2, because the bytes would be keystrokes (`--force`
 skips the check). `--timeout` (default 600) covers the whole run; a timeout
 exits 125 and neither stops the command nor takes back what was typed.
 
+A command that ends the shell, such as `exit 7`, takes the pane with it. `run`
+still exits 7, but its output may be missing. Use `(exit 7)` to keep the shell.
+
 ## Reading a screen
 
 An ordinary `phux snapshot` reads a pane without attaching, resizing or
-moving focus. `--rendered` attaches a headless client to compose a frame.
+moving focus. `--rendered` puts a whole session in one picture.
 
 ```sh
 phux snapshot @7                         # text
@@ -179,8 +181,7 @@ phux resource wait --timeout 60 @7           # until the process exits
 ```
 
 A timeout exits 124. If the stream ends before the requested event, `watch`
-exits 1. Without `--until`, a pane closing normally exits 0. If stderr ends
-with a [resume cursor](./building.md#follow-events), pass it to `--after`.
+exits 1. Without `--until`, a pane closing normally exits 0.
 
 `resource wait` exits 0 when the process exits, 1 when the pane is gone, and
 124 on timeout.
@@ -196,7 +197,7 @@ phux on command_finished --target @7 -- jq -r '"\(.terminal) exited \(.exit_code
 
 No shell expansion. Handlers run one at a time, with only `PATH` inherited
 and a 30-second limit. It is a live subscription, not a queue: no history,
-no `--after`, no reconnect; a gap, disconnect, or handler failure exits
+no reconnect; a gap, disconnect, or handler failure exits
 nonzero. It follows one pane, so server-wide events such as
 `session_created` are refused (exit 2). Run only handlers you trust and
 treat event fields as data. For server-side rules, use [hooks](./hooks.md).
@@ -210,54 +211,38 @@ phux kill --yes @7       # end a pane
 phux rm --yes @7         # forget a pane whose process ended
 ```
 
-`phux ls work --json` limits the inventory to the `work` session and
-includes its `panes` array. `phux ls -l --json` includes that array for
-every local session.
-
-`phux ls --json --process` adds each terminal's `process`, the same object
-`phux resource show --json` reports: `child`, `foreground` (the tty's
-process group `pgid`, leader `start_ms` and `name`), `cwd`, `prompt`, and
-`exit`. An exited pane has `exit` set and a `null` `foreground`;
-`process: null` means the server could not read it. It costs one request per
-pane.
+`phux ls work --json` lists the `work` session alone. Each block has its
+`program` and `directory` ([all fields](./building.md#session-inventory)):
 
 ```sh
-phux ls --json --process | jq -r '.resources[] | select(.process.foreground) | "\(.id) \(.process.foreground.pgid) \(.process.foreground.start_ms)"'
+phux ls --json | jq -r '.blocks[] | select(.program) | "\(.at) \(.program) \(.directory)"'
 ```
-
-### Child panes
-
-A pane spawned from inside another is its child: `phux spawn` and MCP
-`phux_spawn` record the pane they [run in](./agent-reference.md#which-pane-is-yours) as its `parent`; `--parent @N` names
-another and `--parent none` none. A named-session spawn records a parent only
-with `--parent`. `phux ls --json` lists the `parent`, and the desktop sidebar
-folds children under it. The parent is `phux.parent/v1` pane metadata;
-closing it closes nothing, and children keep naming it.
 
 ### Unseen marks
 
-The server marks a pane when something happens in it that nobody saw: it
-printed (`output`), rang its bell (`bell`), or its agent went from working or
-blocked to done (`finished`). `phux ls --json` lists the strongest as the
-terminal's `unseen`, and omits it once someone has looked:
+The server marks a block when something happens in it that nobody saw: it
+wrote something, rang its bell, or finished what it was asked. A session's
+`unseen` in `phux ls --json` counts those that finished or rang:
 
 ```sh
-phux ls --json | jq -r '.resources[] | select(.unseen == "finished") | .id'
+phux ls --json | jq -r '.sessions[] | select(.unseen > 0) | "\(.name) \(.unseen)"'
 phux seen @7             # or a session, tab or #tag
 ```
 
-A look clears the mark on every client, and a pane shown by any client
-collects no mark. The terminal UI draws it on sidebar tab and agent rows;
-<kbd>C-a</kbd> <kbd>v</kbd> (`next-unseen`) visits waiting panes, then those
-that finished or rang, then those that printed, oldest first within each.
-Marks survive `phux upgrade`, not a server restart. They are `phux.unseen/v1`
-pane metadata; clients showing panes report `phux.in-view/v1` (`true` or
-`false`) after attaching.
+A look clears the mark on every device of the same person, and a block that is
+shown collects none. In the terminal UI <kbd>C-a</kbd> <kbd>v</kbd>
+(`next-unseen`) goes to the next one.
 
 **Destructive verbs ask.** `kill`, `rm`, `detach`, `approve` and
 `signal interrupt|terminate|kill` ask on a terminal; without one they exit 2
 (`confirmation_required`) unless you pass `--yes`. Every state-changing verb
 takes `--json`.
+
+`phux notify-mode TARGET unread-only` leaves a pane its marks and counts and
+takes its toast, sound and system notification; `off` takes the counts too, and
+`on` brings all of it back. It is for every client, stays over restarts, and
+`phux ls` shows it (`notices` in the JSON). An approval is still told, a
+question asked in the pane is not. What phux 1.x muted is not muted in 2.0.
 
 ## Notes
 
@@ -290,7 +275,8 @@ it, even when the pane runs on another host. The attached client treats them
 as the pane's own OSC 52 write and read, so `defaults.clipboard-write` and
 `defaults.clipboard-read` apply, with the same prompt
 ([clipboard](./program-sequences.md#clipboard-osc-52)). A paste exits 1 when
-the read is denied or declined. Shims make `pbcopy` and `pbpaste` use them:
+the read is denied or declined. A copy does too, and so do both
+when no person's client has the pane in front. Shims make `pbcopy` and `pbpaste` use them:
 
 ```sh
 printf '#!/bin/sh\nexec phux clipboard copy\n' > ~/bin/pbcopy
@@ -330,10 +316,7 @@ receipts and retry rules. Keep stdout and stderr separate.
 ## Exit codes
 
 `run` passes through child [exit codes](./reference/exit-codes.md), with
-`run` timeout as 125. Code 3 means a partial fleet lookup in most verbs; for
-`agent answer`, 3 is `answer_delivery_unknown`: read the pane and never resend.
-For structured questions, use `agent question-receipt` with the original
-reference and operation ID.
+`run` timeout as 125.
 
 ## Call phux from a program
 
@@ -344,17 +327,12 @@ branch on `error.code`
 `phux status --json`, `phux ls --all --json` and `phux doctor --json` print
 their document even when no server runs.
 
-Exit codes are in [the reference](./reference/exit-codes.md). One trap:
-`phux agent answer` exiting 3 (`answer_delivery_unknown`) means part of the
-answer may have arrived. Read the pane; never resend.
-
 Other ways in:
 
 - **MCP:** register `phux mcp` as a stdio server; `phux mcp --schema` lists
   the tools ([MCP](./agents.md#mcp)).
-- **Durable creation:** `phux terminal create` and `phux api list` for
-  integrations that must survive lost replies
-  ([durable terminal creation](./scripting.md#durable-terminal-creation)).
+- **After a lost reply:** `--idempotency-key` makes a command safe to send again
+  ([open a terminal only once](./durable-terminals.md)).
 - **The socket:** framing and handshake in [protocol](./protocol.md), every
   frame in [`wire-schema.json`](./spec/wire-schema.json); `phux runtime-info
   --json` prints this binary's protocol and capabilities.
@@ -372,6 +350,39 @@ Inside a pane, `PHUX_TERMINAL_ID` is your own pane and `PHUX_SOCKET` its
 server. Don't send keys to your own pane. Attaching back to the same server
 from inside it is refused (exit 2) unless `PHUX_ALLOW_NESTED` is set.
 
+## On a 2.0 server
+
+On the `blood` channel `phux` starts a 2.0 server. Its socket is called
+`phux2.sock` unless `--socket` or `PHUX_SOCKET` names another. One called
+`phux.sock` belongs to a 1.x server, which the two still reach. A script written for 1.x runs
+there as it is, but for these. A flag that a command does not take there is
+refused by name with `unsupported_server`, exit 2.
+
+| On 1.x | On 2.0 |
+| --- | --- |
+| `ls --json`: `resources[]`, `terminals[]`, a session's `panes` | `blocks[]`, each with `id`, `at` (`@N`), `creator`, `flavor`, `state`, `program`, `directory`. `schema_version` is 5. `computers[]` has the linked ones: `name`, `reachable`, `error` if not, `sessions[]`; it is empty with `SESSION` |
+| `ls --process`, `ls --all` | `program` and `directory` are there without a flag. `--all` adds to `computers[]` those you added |
+| `resource show --json` | `resource`, `kind`, `session`, `title`, `cwd`, `lifecycle`, `exit`, `controller`, `sized_by` and `ports` are the same; the rest is under `block` |
+| `resource wait`: `cursor`, `--after` | Ask again: the answer stays for as long as the pane is kept |
+| `resource methods`: `facet` | `effect` |
+| A command without a target | One that only looks takes the pane in front, else the one last shown to you, and names it. One that writes, types or ends takes its own pane or refuses; `notify` also takes the pane in front |
+| `work:1`, `work:1.0`: a tab's number | `work:logs`, the tab's name, or a key |
+| `phux restore`, `phux relaunch` | Start shells again, and agents whose conversation phux knows. Any other command waits for a person: Enter in the pane, or `phux relaunch --approve-raw @N` outside of phux |
+| `watch` words `agent_state`, `dirty`; `seq`, `--after` | [Events of a 2.0 server](./resource-kinds.md#watch-events) |
+| `notify --id` | Each note stands by itself |
+| `%claude` for an agent that phux found by its screen | Only one that has a name, from a hook, `agent set` or `rename`. `agent list` has the others under `@N` |
+| `agent set --state` | Refused. The hook of an agent says it with `agent report-state` |
+| `ask`: the answer is typed into the pane | [`ask --wait`](./building.md#read-and-answer-asks) prints it, and nothing is typed |
+| Metadata keys such as `phux.note/v1` | A key that begins with `phux.` is the server's own there. A plugin's keys begin with its id |
+| `whoami --json`: `grant`; `status --json`: `features` | Not there yet |
+| `api`, `fleet`, `pane`, `perf`, `process`, `terminal` | [Gone](./from-1x.md#commands-that-are-gone) |
+| `credentials`, `--acp` | [Not there yet](./from-1x.md#not-in-phux-20-yet) |
+| `agent doc` | [`phux show`](./resource-kinds.md#show-a-file-or-a-page) |
+
+[Hooks](./hooks.md), startup sidecars, actions and
+[Lua scripts](./lua.md#plugin-event-scripts) get the same variables on both, and
+a plugin keeps its state directory.
+
 ## Durable terminal creation
 
 <a id="lost-replies-and-retry-scope"></a>
@@ -379,4 +390,4 @@ from inside it is refused (exit 2) unless `PHUX_ALLOW_NESTED` is set.
 <a id="exact-execution-results"></a>
 
 If your program may crash or lose a reply halfway, create terminals so that you
-can ask later what happened: [durable terminal creation](./durable-terminals.md).
+can ask later what happened: [open a terminal only once](./durable-terminals.md).

@@ -33,13 +33,13 @@ see:
 
 ```text
 $ phux ls
-SESSION  STATUS
-api      needs you (1 agent waiting)
+SESSION  TABS  BLOCKS  NEEDS YOU
+api      1     1       1
 ```
 
 `phux attach api` takes you to the question.
 
-**Still says `1 running` while Grok is asking?** Run `grok plugin list` and look
+**No `NEEDS YOU` while Grok is asking?** Run `grok plugin list` and look
 for `phux`, then quit Grok and start it again.
 
 ## What you get

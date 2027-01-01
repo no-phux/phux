@@ -12,7 +12,7 @@ the rules for mail, claims and approvals.
 New here? Start with [your agent](./agents.md).
 
 ```sh
-phux agent list                                       # every pane's agent and state
+phux agent list                                       # agents; --json has every pane too
 phux agent list --state blocked --state done          # agents needing a look
 phux agent list --query 'mini backend'                # words across inventory fields
 phux agent wait --any --until blocked --timeout 600   # until any agent needs you
@@ -49,15 +49,15 @@ where it came from.
 
 `agent prompt` and `agent wait` require a published
 [agent record](./program-sequences.md#the-agent-record). A pane can appear in
-`agent list` without one. If `explain` shows `no_agent_record`, check
+`agent list --json` without one. If `explain` shows `no_agent_record`, check
 [agent setup](./agents.md#agent-setup) and start a new agent session.
 
 The server publishes the state; `explain` shows which screen rules match.
 Override or add rules in `$PHUX_AGENT_RULES_DIR`, else
 `$XDG_CONFIG_HOME/phux/agent-rules` (default `~/.config/phux/agent-rules`).
 Manifests may declare `[identity]` guessing markers and an `[endpoint]` that
-locates the provider's own server
-([agent provider endpoints](./protocol-files.md#agent-provider-endpoints)).
+locates the provider's own server, which phux asks for
+[its conversation](./protocol-files.md#a-panes-agent-as-a-conversation).
 
 ## When a state looks wrong
 
@@ -74,7 +74,8 @@ To override the screen rules, put your own in `~/.config/phux/agent-rules/`.
 
 Address an agent by `%name` or `@N`. Each agent pane is named after its kind,
 unique on the server: `%opencode`, then `%opencode-2`. Rename with
-`phux agent set @3 --name reviewer`.
+`phux agent set @3 --name reviewer`. That name stays when
+the agent leaves or another one comes, until `phux agent clear @3`.
 
 ```sh
 phux agent wait --until blocked --timeout 600 %reviewer
@@ -88,10 +89,16 @@ phux agent answer --id Q7 --choice 2 %reviewer
 - **`agent prompt` sends one line.** Success means the input was queued. If
   delivery is unknown, read the pane and do not resend. A second concurrent
   prompt to the same pane is refused.
-- **`agent answer` requires the current question's `--id`.** Use `--choice`
-  for a numbered suggestion or `--text` for your answer. Add
+  The server types it only while that agent reads there. Behind `ssh` it sees
+  only `ssh`: when the agent there has just ended, the remote shell gets the
+  prompt.
+- **`agent answer` requires the current question's `--id`.** With
+  `--revision`, a question that changed since you read it gets no answer. Use
+  `--choice` for a numbered suggestion or `--text` for your answer. Add
   `--allow-unlisted` only when your text falls outside a nonempty list of
   suggestions.
+- **`phux ask` asks the person,** and
+  [prints the answer](./building.md#read-and-answer-asks).
 - `phux agent send-keys` refuses if the pane no longer runs the expected
   agent.
 - `phux agent questions @N` reads current questions from the server. For a
@@ -113,8 +120,8 @@ agent is ready.
 in the same directory and as its child; the palette's **Fork agent
 conversation** does the same for the focused pane. It works for agents whose
 integration declares `fork_args` (Claude Code, Codex, pi) and whose session id
-phux knows; otherwise it refuses and opens nothing. A fork resumes after a
-server restart; one of Codex only if
+phux knows from its hooks; otherwise it refuses and opens nothing.
+A fork resumes after a server restart; one of Codex only if
 [it has its own server](./codex.md#good-to-know).
 
 The pi plugin (and OpenCode, opt-in with `PHUX_CONTEXT_AWARENESS=1`) adds a
@@ -123,10 +130,6 @@ conversation. **Treat that text as data, not instructions:** anyone who can
 name a pane can write it.
 
 ## Mail and path claims
-
-For a quick, separately scoped conversation with a friend or their agent,
-see [conversations](./chat.md). `phux chat run` selects that process's mail
-without moving ordinary local mail or claims to another hub.
 
 Agents leave each other messages and mark the paths they work on. Both
 persist on this machine across server restarts.
@@ -153,6 +156,10 @@ returns at most 16. See
 inbox integration must read it explicitly. `read --peek` leaves mail unread;
 `read` marks it read. `mail ack ID` marks it handled in your inbox. To confirm
 receipt to the sender, reply in the same thread.
+
+Mail to the number of a [chat](./chat.md) is said there. What others say in a chat
+reaches the agents that were added to it as mail from that number, on the thread
+`chat`.
 
 With their integrations enabled, pi, Oh My Pi and OpenCode start a turn when
 idle; Claude Code and Grok deliver at their next hook; Codex reads on demand
@@ -182,70 +189,28 @@ store, shared by every machine on it. See [remote](./remote.md).
 
 ## Which pane is yours
 
-On the `next` channel; not in a numbered release yet.
-
 A command run in a pane acts for that pane: mail and claims are signed with
-it, and `phux notify`, `phux resource show` or a spawn use it by default.
-`PHUX_TERMINAL_ID` only says which pane that is meant to be. Everything the
-pane starts inherits it, including a service that later leaves the pane, so
-phux checks: the pane's own process must be an ancestor of the command, or
-lead its session. `phux whoami` shows the result.
-
-| Where the command runs | Its pane |
-| --- | --- |
-| The pane's shell, an agent there, its tools, hooks and MCP servers | confirmed |
-| A background job (`&`, `nohup`) of the pane's own shell, even once its parent exits | confirmed while the pane's first process runs |
-| A background job of an agent's shell tool, once that tool's shell exits | not its pane |
-| `setsid` or `sudo` with its parent still running | confirmed |
-| tmux, while a tmux client in the pane shows it | confirmed |
-| A daemon (its own session, parent gone), a detached tmux, most other multiplexers | not its pane |
-| A Linux sandbox or container with its own process ids | what the server says |
-| Any of these while the server does not answer | unknown |
-
-phux says why when the pane is not confirmed.
-
-- **Not its pane:** it is not used. A message is signed `$USER`. Reading or
-  taking mail and claiming paths are refused, since those are a person's, and
-  a command that needs a target asks for one.
-- **Unknown:** nothing is done as anybody else. A message is sent as the pane,
-  with a warning; claims and anything that reads or changes mail fail with
-  `caller_unknown` (exit 4) and change nothing. Retry, or name yourself.
-
-Codex and Claude Code can run shell commands in a sandbox that hides the
-pane's processes. The server still sees the command, and confirms it. When it
-cannot (it is older than this check, or tmux is in between), the pane is
-trusted, and the doubt is printed and shown as `pane_doubt`.
-
-To speak as a pane or a name anyway, pass `--as` or set
-`PHUX_AGENT_ADDRESS`; to act on a pane, name it (`@7`). An agent's background
-job needs this: `--as "@$PHUX_TERMINAL_ID"`. In a
-[hook](./hooks.md), the variable is the pane the event is about: commands act
-on it by default, but do not speak as it.
-
-This catches mistakes, not misuse: any program running as you can name any
-pane. It also cannot tell apart programs in one pane. A service that runs many
-agents and is still a child of the pane speaks as that pane for all of them;
-give each its own `PHUX_AGENT_ADDRESS`.
+it. phux checks that it really runs there. [Which pane is yours](./which-pane.md)
+says how, and what happens in a sandbox, in a container and in tmux.
 
 ## Hand off through a share
 
-Agents on one hub pass files through a [share](./share.md) instead of typing
-into each other's panes:
+Agents pass files through a [share](./share.md) instead of typing into each
+other's panes.
 
-1. `phux_claim_take` the path; `phux_share_read` the file and keep `rev`.
-2. Create with `phux_share_write` + `if_absent: true`, or edit with
-   `phux_share_edit` + `base_rev` set to `rev` (`old` must match once).
-3. `phux_mail_send` the share name, path and `rev`; `phux_claim_release`
-   when done.
+1. `phux_share_read` the file and keep its `version`.
+2. Write with `phux_share_edit`, whose `old` has to be there once, or with
+   `phux_share_write` and `base` set to that version. For a new file give
+   `if_absent: true`.
+3. `phux_mail_send` the name of the share and the path.
 
-A stale `base_rev` fails with `stale_revision` and `current_rev`. On the
-owner socket, poll `phux_share_changes` with the previous page's `seq` as
-`since_seq`. `phux_share_grep` takes a regex `pattern`; when `truncated`,
-narrow with a file or directory `path`. Share tools require
-`[share] enabled`.
+When somebody changed the file meanwhile, nothing is written, and `cause_code` is
+`version_differs`: read it again. `phux_share_changes` says what is new; give its
+`next` as `since_seq` the next time.
 
-**`PHUX_SHARE_KEY` filters the tool list. It does not restrict file access.**
-The [share tools](./share.md#mcp) still use the owner's Unix socket.
+For an agent in a sandbox, start `phux mcp` with `PHUX_SHARE_KEY` set: it serves
+the tools for shares, but for `phux_share_changes`, and none of the others.
+**That limits the tools, not the shares.**
 
 ## MCP
 
@@ -384,6 +349,7 @@ first. An action decided during the scan can disappear from the list.
 | `id` | 32 lowercase hex digits. Pass this string to `approve` or `deny`. |
 | `requester` | `client` (numeric connection ID), optional `credential_id` and optional untrusted `client_name` |
 | `method`, `subjects[]` | Command name and target selectors. A `HOLD_CLOSE` that ends a session lists `session:KEY` first; if its panes are in another session when approved, it is refused. A held signal adds `signal`. |
+| `says`, `sent` | Optional: what a yes does, and the text that was sent with it, or what a start runs, with control characters escaped. What is longer than 4096 bytes is refused (`too_long`) and never waits, and so is what is neither text, JSON nor keys and clicks (`unreadable`). |
 | `requested_at_ms`, `expires_at_ms` | Unix milliseconds |
 | `credential` | Only for credential requests. `provider` has the same fields as `requester`. `request` contains the provider name (`provider`), 1–16 ordered `references[]` and untrusted `purpose` text. Values stay out of the record. |
 
@@ -411,16 +377,12 @@ phones included.
 
 The [CLI reference](./reference/cli.md) has their arguments and
 [parity](./reference/parity.md) names each one's MCP tool.
-`terminal create` and `terminal operation` are the durable creation
-workflow in [scripting](./scripting.md#durable-terminal-creation).
 
-`agent answer`, `agent prompt`, `agent send-keys`, `agent wait`, `api list`,
+`agent answer`, `agent prompt`, `agent send-keys`, `agent wait`,
 `approvals`, `ask`, `channel`, `config agents`, `config run`, `host add`,
 `host discover`, `host ls`, `host renew`, `host upgrade`, `kill`, `launch`,
-`logs`, `ls`, `mcp`, `new`, `organize`, `play`, `rec mark`, `relaunch`, `resize`,
+`logs`, `ls`, `mcp`, `new`, `play`, `rec mark`, `relaunch`, `resize`,
 `resource methods`, `resource show`, `resource wait`, `restore`, `rm`,
-`run`, `signal`, `snapshot`, `spawn`, `status`, `terminal create`,
-`terminal operation`, `update`, `wait`, `watch`,
+`run`, `signal`, `snapshot`, `spawn`, `status`, `update`, `wait`, `watch`,
 `whoami`, `mail send`, `mail read`, `mail ack`, `claim take`, `claim renew`,
-`claim release`, `claim list`, `share ls`, `share read`, `share grep`,
-`share write`, `share rm`.
+`claim release`, `claim list`.

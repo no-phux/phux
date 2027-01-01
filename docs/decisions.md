@@ -53,7 +53,7 @@ When changing a decision, update its tests and documentation.
   specification. `phux-core` and `phux-protocol` stay independent; the server
   bridges them.
 - File transfer rides the command envelope, never PTY input. `PUT_FILE` writes
-  only into a server-chosen sandbox; `GET_FILE` is `INPUT` on the server
+  only into a server-chosen sandbox; a file read is `INPUT` on the server
   because an input holder can already read the file
   ([files](./protocol-files.md)).
 - Checkout methods are typed requests keyed by a Terminal and resolved from
@@ -93,9 +93,8 @@ When changing a decision, update its tests and documentation.
 
 ## Clients
 
-- `phux-client-core` is sans-IO and compiles to wasm. `phux-client-runtime`
-  owns client orchestration. `phux-client-ffi` is the one binding crate,
-  until 2.0 removes it.
+- `phux-client-core` is sans-IO. `phux-client-runtime`
+  owns the way to a server.
 - Pane interiors are libghostty's; chrome is the client's. They never paint
   the same cell.
 
@@ -139,6 +138,18 @@ When changing a decision, update its tests and documentation.
   `phux`. Plugin actions stay external (`stdio-v1` JSON lines for interactive
   actions); there is no general in-process plugin host. Lua runs under its own
   runtime and limits ([lua](./lua.md)).
+
+## Core or plugin
+
+- phux holds, shows and guards tiles of any kind. Core and the server take a
+  feature only when that needs it, or when every client must agree on it.
+- What one person likes (an effect, a sound, a phrase to say), what one tool
+  or agent needs, and any way of working with agents is a
+  [plugin](./plugins.md), also when a first version in core would be shorter.
+- When a plugin cannot do it, the change to phux is the general hook that it
+  lacks, and the feature is the first plugin that uses the hook.
+- A new desktop setting, and plugin code compiled into `phux`, fail
+  `tools/src/policy/core-or-plugin.test.ts` until somebody decides on them.
 
 ## Not doing
 

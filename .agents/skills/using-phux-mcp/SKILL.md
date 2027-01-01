@@ -39,6 +39,10 @@ MCP's tool and argument names.
 6. Diagnose unexpected state with the read-only `phux_status` and `phux_doctor`
    tools before guessing.
 
+`phux_ls` lists `blocks`, whose `at` is the `@N`. A tool that the server does
+not serve answers `unsupported_server` and does nothing. For a pane that is made
+only once, use `phux_spawn` with an `idempotency_key`.
+
 ## Lifecycle and delivery
 
 Agent show/list operations are level reads; completion requires an observed
@@ -56,8 +60,8 @@ and `timed_out` means nothing was sent.
 
 Cancellation or a local deadline ends observation only; it does not undo input
 or stop the process. For `phux_resource_wait`, retain the returned cursor for
-resumption. `gone`, `timed_out`, or lost journal evidence is not a successful
-process exit.
+resumption; if there is none, the same call again answers. `gone`, `timed_out`,
+or lost journal evidence is not a successful process exit.
 
 ## Coordinating with other agents
 
@@ -73,32 +77,6 @@ and `phux_claim_release`. Taking again never adopts a live acquisition, even
 from your own pane, and a stale receipt must not be replaced with a newly
 listed fence automatically. Claims lapse at expiry, not when a worker appears
 finished.
-
-## Hand off through a share
-
-Pass a file to another agent with the share tools, not by typing into its pane.
-Read it with `phux_share_read` and keep `rev`. Create it with
-`phux_share_write` (`if_absent: true`), or change it with `phux_share_edit`
-(`base_rev` plus `old` and `new`; empty `new` deletes that occurrence). A
-`base_rev` that is not the file's current revision returns `stale_revision` and
-`current_rev`; read again. Do not invent a revision. Mail the share name, path,
-and rev, then `phux_claim_release` when the hand-off is done.
-
-`phux_share_ls` lists a directory, `phux_share_rm` removes a file, and
-`phux_share_grep` searches a regex; `truncated` means narrow the search with a
-file or directory `path`. Page `phux_share_read` by bytes (`offset`,
-`max_bytes`) or by lines (`line` is 1-based, `max_lines`), not both. On the
-owner socket, `phux_share_changes` returns one page immediately; pass its `seq`
-as `since_seq` next, even when empty, and on `cursor_expired` list the share
-again. While `[share] enabled` is false, every share tool returns
-`share disabled`.
-
-A sandboxed agent started with a non-empty UTF-8 `PHUX_SHARE_KEY` sees only the
-share tools and `phux_operation_status`; an empty, blank, or non-UTF-8 value
-refuses to start. The key limits the tool list, not file access: calls still
-use the owner Unix socket without credential checks, and a caller-supplied
-`socket` is rejected. `phux_share_changes` is unavailable in share-key mode
-(`not_yet_available`).
 
 ## Safety
 
