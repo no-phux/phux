@@ -10,7 +10,7 @@ type FeatureGraph = ReadonlyMap<string, ReadonlySet<string>>;
 
 export type Graphs = Readonly<
   Record<
-    "full" | "mcp" | "protocol" | "server" | "serverAlone" | "terminalApi" | "config",
+    "full" | "mcp" | "protocol" | "server" | "serverAlone" | "shipped" | "terminalApi" | "config",
     FeatureGraph
   >
 >;
@@ -28,7 +28,12 @@ export function parseTree(output: string): FeatureGraph {
   );
 }
 
-const TREE = "cargo tree --locked --edges normal,build --prefix none --format {p}|{f}".split(" ");
+const SHOW = "--prefix none --format {p}|{f}";
+const TREE = `cargo tree --locked --edges normal,build ${SHOW}`.split(" ");
+/** What ends up in the programs, without what only helps to build them. */
+const SHIPPED = `cargo tree --locked --edges normal -p phux -p phux-edge -p phux-mcp ${SHOW}`.split(
+  " ",
+);
 
 export function readGraphs(root = ROOT): Graphs {
   const tree = (...selection: string[]) =>
@@ -39,6 +44,7 @@ export function readGraphs(root = ROOT): Graphs {
     protocol: tree("-p", "phux-protocol"),
     server: tree("-p", "phux-server"),
     serverAlone: tree("-p", "phux-server", "--prune", "phux-edge"),
+    shipped: parseTree(capture(SHIPPED, { cwd: root })),
     terminalApi: tree("-p", "phux-terminal-api"),
     config: tree("-p", "phux-config"),
   };
@@ -52,7 +58,7 @@ function enables(graph: FeatureGraph, pkg: string, feature: string, label: strin
 
 /** Every violated boundary, as a message; empty when all hold. */
 export function violations(graphs: Graphs): string[] {
-  const { full, mcp, protocol, server, serverAlone, terminalApi, config } = graphs;
+  const { full, mcp, protocol, server, serverAlone, shipped, terminalApi, config } = graphs;
   const expect = new Expectations();
   for (const dependency of ["libghostty-vt", "libghostty-vt-sys", "phux-vt"]) {
     expect.that(!mcp.has(dependency), `headless MCP must not compile ${dependency}`);
@@ -83,6 +89,10 @@ export function violations(graphs: Graphs): string[] {
       `${name}: TLS 1.2 re-enabled without iroh`,
     );
   }
+  expect.that(
+    !shipped.has("ring"),
+    "ring is back, which has no post-quantum algorithms: use AWS-LC",
+  );
   // The edge has it: `phux-edge pipe` is how a command gets to another computer.
   expect.that(
     !serverAlone.has("phux-client-core"),

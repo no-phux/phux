@@ -111,7 +111,7 @@ nix = { version = "0.31", default-features = false, features = ["process", "sign
 
 [dev-dependencies]
 # Tests that come as a browser does.
-tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "logging"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs", "logging"] }
 phux-pairing = { workspace = true, features = ["testing"] }
 # The 1.x server that a person may still have.
 phux-old-server.workspace = true
@@ -141,5 +141,5 @@ jsonschema = { version = "0.60", default-features = false }
 # Writes the store of phux 1.x that `phux mission import` reads.
 rusqlite.workspace = true
 # The update tests sign fake releases as minisign does (Ed25519 over BLAKE2b-512).
-ring = "0.17"
+aws-lc-rs = { version = "1.18", default-features = false, features = ["aws-lc-sys"] }
 blake2 = "0.11"

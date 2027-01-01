@@ -74,11 +74,11 @@ futures-util = { version = "0.3", default-features = false, features = ["std", "
 # WebSocket transport; TLS is terminated by rustls below, not by tungstenite.
 tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
 # Remote-consumer auth and encryption (ADR-0031), vetted crates only: rustls
-# with the cmake-free `ring` provider for `wss://`, `subtle` for
+# with the AWS-LC provider for `wss://`, `subtle` for
 # constant-time token checks, `getrandom` for tokens, `sha2` + `hex` for
 # fingerprints.
 rustls.workspace = true
-tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "logging"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs", "logging"] }
 # Mozilla's root store for the one outbound HTTPS call the server makes: the
 # background-push notice to a device's gateway (ADR-0155). Data only, no code.
 webpki-roots = "1"
@@ -86,18 +86,15 @@ subtle = "2"
 getrandom = "0.4"
 sha2 = "0.11"
 hex = "0.4"
-# Ed25519 signatures on audit records (`docs/security.md#audit-log`); already locked
-# through rustls and rcgen, so nothing new enters Cargo.lock.
-ring = "0.17"
 # `TlsError::Rcgen` and the workload CA's CSR signing (same version and
 # AWS-LC backend as phux-dial, so one type).
 rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem", "x509-parser"] }
 # SubjectPublicKeyInfo from a verified mTLS leaf (workload credential ids).
 x509-parser = { version = "0.18", features = ["verify-aws"] }
-# ML-DSA-87, which ring lacks: a request's self-signature. Already locked
+# ML-DSA-87: a request's self-signature. Already locked
 # through rustls.
 aws-lc-rs = { version = "1.18", default-features = false, features = ["aws-lc-sys"] }
-# QUIC transport (ADR-0007) on the same rustls/`ring` stack; the `log`
+# QUIC transport (ADR-0007) on the same rustls stack; the `log`
 # feature is omitted because it would enable `tracing/log` workspace-wide.
 quinn.workspace = true
 # Shared dial/TLS stack for hub links; `provision` shares the self-signed

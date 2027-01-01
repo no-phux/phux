@@ -5,9 +5,9 @@ use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
+use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair as _};
 use base64::Engine as _;
 use phux_config::AuditReads;
-use ring::signature::{Ed25519KeyPair, KeyPair};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -274,7 +274,7 @@ fn load_or_create_key(dir: &Path) -> io::Result<Ed25519KeyPair> {
     let pkcs8 = match std::fs::read(&path) {
         Ok(bytes) => bytes,
         Err(err) if err.kind() == io::ErrorKind::NotFound => {
-            let generated = Ed25519KeyPair::generate_pkcs8(&ring::rand::SystemRandom::new())
+            let generated = Ed25519KeyPair::generate_pkcs8(&aws_lc_rs::rand::SystemRandom::new())
                 .map_err(|_| io::Error::other("could not generate the audit key"))?;
             let mut file = OpenOptions::new()
                 .write(true)
