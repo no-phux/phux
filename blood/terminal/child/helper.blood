@@ -47,6 +47,9 @@ pub fn kill_helper(pid: i32) needs { Tty } { if pid > 1 { let _ = Sys.kill(pid, 
 /// Sends one signal to one child that has not ended yet.
 pub fn signal(pid: i32, which: i32) needs { Tty } { if pid > 1 { let _ = Sys.kill(pid, which) ?? 0 } }
 
+/// Whether that process is there, whoever started it.
+pub fn runs(pid: i32) -> bool needs { Tty } { if pid <= 1 { false } else { match try Sys.kill(pid, 0) { .Ok(_) => true, .Err(no) => no.code == std.os.EPERM } } }
+
 /// Whether a child has ended. From then on its number may be another process's, so it is asked only once more.
 pub fn is_over(pid: i32) -> bool needs { Tty } {
     match try Sys.ended(pid) { .Ok(_) => true, .Err(e) => e.code != std.os.EAGAIN && e.code != std.os.EINTR }

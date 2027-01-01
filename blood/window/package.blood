@@ -10,4 +10,12 @@ Package {
         Dep { name: "tile", caps: [.Env, .Fs], allow_ffi: true }
         Dep { name: "image", source: .Git { url: "https://github.com/anomalyco/blood.git", rev: "02d7dd3e91e50049a881107c8561d706500a8777", path: "pkg/image" }, caps: [] }
     ]
+    ffi: Ffi {
+        symbols: ["phux_window_*"]
+        macos: Link {
+            c_sources: ["mac/window_mac.m", "mac/hands_mac.m", "mac/film_mac.m", "mac/tree_mac.m"]
+            c_flags: ["-std=c23", "-fobjc-arc", "-Wall", "-Wextra"]
+            frameworks: ["AppKit", "ApplicationServices", "CoreMedia", "CoreVideo", "Foundation", "ImageIO", "ScreenCaptureKit", "VideoToolbox"]
+        }
+    }
 }

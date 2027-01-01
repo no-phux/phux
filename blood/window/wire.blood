@@ -42,7 +42,7 @@ pub linear struct Wire {
 }
 
 /// A system that is there, for what is read, written and waited for.
-pub bundle Io = { std.os.Libc, std.sys.Fs, std.sys.Clock, std.sys.Env, std.sys.Process, std.sys.Stdio, terminal.Sys }
+pub bundle Io = { std.os.Libc, std.sys.Fs, std.sys.Clock, std.sys.Env, std.sys.Process, std.sys.Stdio, terminal.Sys, Mac }
 
 pub struct Gone { why: str }
 
