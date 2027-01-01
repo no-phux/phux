@@ -21,7 +21,7 @@ struct AgentLiveActivity: Widget {
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     VStack(alignment: .leading, spacing: 6) {
-                        Headline(presence: context.state)
+                        Headline(presence: context.state, stale: context.isStale)
                         AgentRows(presence: context.state, limit: 2)
                     }
                     .padding(.horizontal, 6)
@@ -47,7 +47,7 @@ struct AgentLockScreenCard: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 10) {
                 FoxEyes(presence, stale: stale).frame(height: 20)
-                Headline(presence: presence)
+                Headline(presence: presence, stale: stale)
                 Spacer(minLength: 4)
                 AsOf(presence: presence)
             }
@@ -56,13 +56,14 @@ struct AgentLockScreenCard: View {
     }
 }
 
-/// "2 need you", and beside it what else is going on and where.
+/// "2 need you", or "2 needed you" once that is old, and beside it what else is going on and where.
 struct Headline: View {
     let presence: AgentPresence
+    let stale: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(verbatim: presence.headline).font(.headline)
+            Text(verbatim: presence.headline(stale: stale)).font(.headline)
             if !aside.isEmpty {
                 Text(verbatim: aside).font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
@@ -71,7 +72,7 @@ struct Headline: View {
     }
 
     private var aside: String {
-        let working = presence.waiting > 0 && presence.working > 0 ? "\(presence.working) working" : ""
+        let working = !stale && presence.waiting > 0 && presence.working > 0 ? "\(presence.working) working" : ""
         return [working, presence.host].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 }
@@ -97,7 +98,7 @@ struct Count: View {
             .font(.body.weight(.semibold).monospacedDigit())
             .contentTransition(.numericText())
             .foregroundStyle(stale ? Color.secondary : Color(presence.waiting > 0 ? "StatusNeedsYou" : "StatusWorking"))
-            .accessibilityLabel(Text(verbatim: presence.headline))
+            .accessibilityLabel(Text(verbatim: presence.headline(stale: stale)))
     }
 }
 
