@@ -15,7 +15,7 @@ use crate::commands::build_cli_runtime;
 use crate::commands::doctor::Check;
 use crate::commands::doctor::count;
 use crate::commands::server::permissions::too_old;
-use crate::commands::update::handoff::command_at;
+use crate::commands::upgrade::all::remedy_at;
 
 /// Whether it answers, and what it has.
 pub(crate) async fn doctor(socket: &Path) -> Check {
@@ -49,8 +49,7 @@ pub(crate) async fn doctor(socket: &Path) -> Check {
     if program == ours {
         return Check::pass("server", detail);
     }
-    let upgrade = command_at(socket);
-    let upgrade = format!("`{upgrade}` takes it along; what runs in it goes on");
+    let upgrade = remedy_at(socket, "; what runs in it goes on");
     Check::warn("server", format!("{detail}; this phux is {ours}"), upgrade)
 }
 
