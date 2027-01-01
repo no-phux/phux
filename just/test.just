@@ -240,8 +240,8 @@ e2e-repro: worktree-claim
 [group('test')]
 [doc('Build the checkout CLI and run the agent example.')]
 examples-smoke: worktree-claim && (worktree-verify "examples-smoke")
-    cargo build --locked -p phux --bin phux
-    PHUX="{{justfile_directory()}}/target/debug/phux" bash dev/test-env-runner.sh --all bash examples/agents/tests/examples-smoke.sh
+    bun tools/main.ts blood-ready phux target/blood/phux --without-page
+    PHUX="{{justfile_directory()}}/target/blood/phux" bash dev/test-env-runner.sh --all bash examples/agents/tests/examples-smoke.sh
 
 
 # Protocol-only by default; pass explicit dev binaries and a new external
@@ -256,7 +256,7 @@ extension-examples *args: worktree-claim && (worktree-verify "extension-examples
 # qualified together. Includes clean Neovim and two attached TUI PTYs.
 [group('test')]
 [doc('Qualify standalone Neovim routing, packaging, lifecycle and two real TUI clients.')]
-nvim-check phux="target/debug/phux": worktree-claim && (worktree-verify "nvim-check")
+nvim-check phux="target/blood/phux": worktree-claim && (worktree-verify "nvim-check")
     bash plugins/nvim/tests/check.sh "{{phux}}"
 
 
@@ -291,5 +291,5 @@ test-cargo: worktree-claim old-phux
 # no network, nobody's home. Needs bubblewrap and the agent on PATH.
 [group('test')]
 [doc('Check which conversation phux knows of a real agent: claude, codex, grok, opencode, pi, omp.')]
-agent-real AGENT PHUX="target/debug/phux" *MORE: worktree-claim
+agent-real AGENT PHUX="target/blood/phux" *MORE: worktree-claim
     bun tools/main.ts agent-real "{{AGENT}}" --phux "{{PHUX}}" {{MORE}}

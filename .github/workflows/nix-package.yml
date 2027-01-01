@@ -101,3 +101,6 @@ jobs:
           skipPush: ${{ github.event_name == 'pull_request' }}
           pushFilter: '(-source$|nixpkgs\.tar\.gz$)'
       - run: nix build -L .#phux
+      # What takes its place with the next step. On a Mac it doesn't build yet (blood/SWITCH.md).
+      - if: runner.os == 'Linux'
+        run: nix build -L .#phux-blood && sh blood/server/alone.sh --no-page result/bin/phux

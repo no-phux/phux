@@ -5,7 +5,6 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
-  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -15,6 +14,8 @@ import { basename, join, resolve } from "node:path";
 import { Failure } from "../lib/command.ts";
 import { repoPath } from "../lib/repo.ts";
 import { table } from "../lib/value.ts";
+import { isInBlood } from "./carried.ts";
+import { carriedCases } from "./packed-rust.ts";
 
 const SESSION = "packed";
 /** After it, a client that fails is not taken for one that could not start. */
@@ -26,7 +27,7 @@ const LEFT = "\x1b[?1049l";
  */
 const KERNELS = process.platform === "darwin" ? 0x2000_0000 : 0;
 
-type Env = Record<string, string>;
+export type Env = Record<string, string>;
 
 export async function until(
   done: () => boolean | Promise<boolean>,
@@ -46,15 +47,21 @@ export async function run(argv: readonly string[], env: Env): Promise<string> {
   return out;
 }
 
-/** The client that `parent` runs. */
+/** The client below `parent`: the same program, started as that (blood/cli/attach/tui.blood), or the one that the phux
+ * in Rust carries. */
 async function clientOf(parent: number): Promise<number | undefined> {
   const all = await run(["ps", "-axo", "pid=,ppid=,args="], { PATH: "/usr/bin:/bin" });
+  const parents = new Map<number, number>();
+  const clients: number[] = [];
   for (const line of all.split("\n")) {
-    const [pid, ppid, program = "", verb] = line.trim().split(/\s+/);
-    const attached = basename(program).startsWith("bphux-") && verb === "attach";
-    if (Number(ppid) === parent && attached) return Number(pid);
+    const [pid, ppid, program = "", word] = line.trim().split(/\s+/);
+    parents.set(Number(pid), Number(ppid));
+    const carried = basename(program).startsWith("bphux-") && word === "attach";
+    if (word === "terminal-client" || carried) clients.push(Number(pid));
   }
-  return undefined;
+  const isBelow = (pid: number | undefined): boolean =>
+    pid !== undefined && (pid === parent || isBelow(parents.get(pid)));
+  return clients.find(isBelow);
 }
 
 /** What a program must give back. */
@@ -98,7 +105,7 @@ export class Attach {
     this.terminal = this.child.terminal;
   }
 
-  /** Waits for the shell in the session, drawn by the client that phux carries. */
+  /** Waits for the shell in the session, drawn by the client in phux. */
   async shown(): Promise<void> {
     await until(
       () => this.output.includes("ready>"),
@@ -275,16 +282,19 @@ function recorded(path: string): void {
   }
 }
 
+/** Runs phux with ARGS on a terminal and fails where CHECK does. */
+export type Attempt = (
+  what: string,
+  args: readonly string[],
+  check: (one: Attach) => Promise<void>,
+  env?: Env,
+  program?: string,
+) => Promise<void>;
+
 /** Runs every case, also after one that fails, and gives how many failed. */
 async function cases(home: Home, say: (line: string) => void): Promise<number> {
   let failed = 0;
-  const attempt = async (
-    what: string,
-    args: readonly string[],
-    check: (one: Attach) => Promise<void>,
-    env: Env = {},
-    program = home.phux,
-  ) => {
+  const attempt: Attempt = async (what, args, check, env = {}, program = home.phux) => {
     const one = new Attach(home, args, env, program);
     try {
       await check(one);
@@ -322,27 +332,7 @@ async function cases(home: Home, say: (line: string) => void): Promise<number> {
   const link = { PHUX_SSH: home.script("ssh", ssh(home.phux, home.env["PHUX_SOCKET"] ?? "")) };
   await attaches("phux attach --ssh", far, link);
   await attaches("phux new", ["new", "another"]);
-
-  // Nowhere to put the client: a file is where its directory should be.
-  const directory = join(home.folder, ".local/state/phux/blood-ui");
-  const beside = join(home.folder, "run/phux/blood-ui");
-  if (!existsSync(directory)) throw new Failure(`the client is not in ${directory}`);
-  rmSync(directory, { recursive: true });
-  writeFileSync(directory, "");
-  mkdirSync(join(home.folder, "run/phux"), { recursive: true, mode: 0o700 });
-  await attaches("a client that has no place in the state directory", session);
-  if (!existsSync(beside)) throw new Failure(`the client is not in ${beside}`);
-  rmSync(beside, { recursive: true });
-  writeFileSync(beside, "");
-  const refused = async (one: Attach) => {
-    await one.ended(1);
-    const why = one.output.split("\n").filter((line) => line.includes("cannot start"));
-    if (why.length !== 1) throw new Failure(`not one line with the reason:\n${one.output}`);
-  };
-  await attempt("a client that has no place at all", session, refused);
-  await attempt("the same with --ssh", far, refused, link);
-  rmSync(beside);
-  rmSync(directory);
+  if (!isInBlood(readFileSync(home.phux))) await carriedCases(home, attempt, session, [far, link]);
 
   if (Bun.which("bwrap") === null) say("not run, without bwrap: a read-only state directory");
   else {
@@ -351,10 +341,6 @@ async function cases(home: Home, say: (line: string) => void): Promise<number> {
     const sealed = home.script("sealed", `#!/bin/sh\n${bound} '${home.phux}' "$@"\n`);
     await attaches("a read-only state directory", session, {}, sealed);
   }
-  await attaches("a client written anew", session);
-  for (const name of readdirSync(directory)) chmodSync(join(directory, name), 0o600);
-  await attaches("a client that may not be run is written anew", session);
-  rmSync(directory, { recursive: true });
 
   await attempt("a client that fails at once", session, async (one) => {
     await one.crash();

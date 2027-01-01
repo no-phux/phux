@@ -1,17 +1,6 @@
-// The phux of an earlier commit on main that was made of the same Rust and the same engine. It becomes this
-// commit's when the terminal client, the page of `phux web` and the build's name in it are replaced, and nothing is compiled.
-// The compiled tests are found in the same way, and all of them run again.
-import {
-  chmodSync,
-  copyFileSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+// What an earlier commit on main compiled of the same sources is taken, in the place of compiling it again: the tests in
+// Rust, which all run again, and Blood's compiler. tools/src/blood/edge-build.ts takes the edge so.
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { writeOutputs } from "../lib/actions.ts";
@@ -23,34 +12,22 @@ import { capture, captureBytes } from "../lib/process.ts";
 import { ROOT } from "../lib/repo.ts";
 import { list, str, table, type Table } from "../lib/value.ts";
 import { engineName } from "../dev/blood.ts";
-import { nameBuild } from "../release/build-name.ts";
 import { pick, refusal } from "./built.ts";
 import { WORKFLOW } from "./proof.ts";
-import { put } from "./carried.ts";
 import { check } from "./test-archive.ts";
-
-/**
- * What cargo does not see. All else counts, so that a new folder makes a build too many and never one too few.
- * Of .github/, what builds phux counts: a flag may be set there.
- * The engine is of blood/ and tools/. It counts by its name, which is made of its sources, and by what builds it.
- */
-export const APART =
-  /^(?:\.beads|\.github(?!\/actions\/|\/workflows\/build-cli\.yml$)|blood|clients|packaging\/blood-desktop|tools)\//;
 
 const ENGINE_BUILD = "tools/src/dev/blood.ts";
 
 /**
- * Apple's signature comes into the client later and makes it longer. If the client has grown too much for its place
- * in a kept phux, phux is compiled.
+ * What cargo does not see of the tests. All else counts, so that a new folder makes a build too many and never one too
+ * few. One of them has a file of the phone app in it, and one of our actions compiles them.
+ * The engine is of blood/ and tools/. It counts by its name, which is made of its sources, and by what builds it.
  */
-const SIGNATURE = 128 * 1024;
-
-/** The same for the tests: one of them has a file of the phone app in it, and one of our actions compiles them. */
 export const APART_OF_TESTS =
   /^(?:\.beads|\.github(?!\/actions\/)|blood|packaging\/blood-desktop|tools)\//;
 
 /** TREE is `git ls-tree -r` of a commit, and APART what does not count of it. */
-export function keyOf(tree: string, others: readonly string[], apart = APART): string {
+export function keyOf(tree: string, others: readonly string[], apart: RegExp): string {
   const counts = tree.split("\n").filter((line) => !apart.test(line.split("\t")[1] ?? ""));
   return new Bun.CryptoHasher("sha256")
     .update(JSON.stringify([counts, others]))
@@ -69,37 +46,15 @@ export function withImports(file: string, seen = new Set<string>()): string[] {
   return [...seen].toSorted();
 }
 
-/** What compiles here: each says its version. */
-function toolchain(): string[] {
-  const tools = [
-    ["rustc", "-vV"],
-    ["cc", "--version"],
-    ["uname", "-sm"],
-  ];
-  if (process.platform === "darwin") tools.push(["xcrun", "--show-sdk-version"]);
-  return tools.map((tool) => capture(tool));
-}
-
 function engine(): string[] {
   const made = withImports(ENGINE_BUILD).map((file) => git(["rev-parse", `HEAD:${file}`]));
   return [engineName(ROOT, undefined), ...made];
-}
-
-function artifact(target: string): string {
-  const key = keyOf(git(["ls-tree", "-r", "HEAD"]), [target, ...engine(), ...toolchain()]);
-  return `phux-${target}-${key}`;
 }
 
 /** Their compilers are nix's, which flake.lock names. CPU is the runner's. */
 function testArtifact(cpu: string): string {
   const key = keyOf(git(["ls-tree", "-r", "HEAD"]), [cpu, ...engine()], APART_OF_TESTS);
   return `same-tests-${cpu}-${key}`;
-}
-
-/** What a run has to call the phux that it compiled. */
-export function keep(target: string): number {
-  writeOutputs({ name: artifact(target) });
-  return 0;
 }
 
 /**
@@ -145,16 +100,19 @@ function doubt(run: Table, landed: (sha: string) => string | undefined): string 
   return tree === undefined ? "its commit did not land" : refusal(run, sha, tree);
 }
 
-/** The tree of SHA if BRANCH, as it was fetched last, has that commit. */
-function onBranch(branch: string, sha: string): string | undefined {
+/** The tree of SHA if REF, as it is here, has that commit. */
+function treeIn(ref: string, sha: string): string | undefined {
   if (!/^[0-9a-f]{40}$/.test(sha)) return undefined;
   try {
-    git(["merge-base", "--is-ancestor", sha, `refs/remotes/origin/${branch}`], ROOT);
+    git(["merge-base", "--is-ancestor", sha, ref], ROOT);
     return git(["rev-parse", `${sha}^{tree}`], ROOT).trim();
   } catch {
     return undefined;
   }
 }
+
+const onBranch = (branch: string, sha: string): string | undefined =>
+  treeIn(`refs/remotes/origin/${branch}`, sha);
 
 export const onMain = (sha: string): string | undefined => onBranch("main", sha);
 
@@ -189,6 +147,12 @@ function fetchBranch(branch: string): void {
   download(["git", "fetch", "-q", "--no-tags", "--depth=513", "origin", ref], { cwd: ROOT });
 }
 
+/** What is checked out in CI is one commit. */
+function fetchHistory(): void {
+  const head = git(["rev-parse", "HEAD"], ROOT).trim();
+  download(["git", "fetch", "-q", "--no-tags", "--depth=513", "origin", head], { cwd: ROOT });
+}
+
 export const fetchMain = (): void => fetchBranch("main");
 
 /** One that is gone has no commits that count. */
@@ -200,47 +164,6 @@ function fetchCompilers(): void {
       console.error(describe(error));
     }
   }
-}
-
-/** What of blood/ is in PHUX and changes without the Rust: each is replaced, or this fails. */
-export function renew(phux: string, client: string, page: string): void {
-  put("client", phux, client, SIGNATURE);
-  put("page", phux, page);
-}
-
-/** Make PHUX of CHANNEL of an earlier one with CLIENT and PAGE in it. Whatever is missing or in doubt, and it is compiled. */
-export function take(
-  channel: string,
-  target: string,
-  phux: string,
-  client: string,
-  page: string,
-): number {
-  if (existsSync(phux)) throw new Failure(`${phux} is there already`);
-  const next = `${phux}.same`;
-  let run = "";
-  try {
-    fetchMain();
-    const found = find(artifact(target), api, onMain);
-    if (found !== undefined) {
-      fetched(found.zip, found.digest, "phux", next);
-      // An artifact does not keep it.
-      chmodSync(next, 0o755);
-      renew(next, client, page);
-      nameBuild(next, channel, "HEAD");
-      renameSync(next, phux);
-      run = found.run;
-    }
-  } catch (error) {
-    console.error(describe(error));
-  } finally {
-    rmSync(next, { force: true });
-  }
-  console.error(
-    run === "" ? "phux is compiled here" : `phux is of run ${run}, which had the same Rust`,
-  );
-  writeOutputs({ run });
-  return 0;
 }
 
 /**
@@ -255,6 +178,17 @@ export function compilerFrom(own: string, isTrial: boolean): (run: Table) => boo
     if (here === undefined || head !== here) return false;
     return isTrial || String(run["id"]) === own;
   };
+}
+
+/** A commit that whoever builds HEAD has the code of anyway. */
+const isKnown = (sha: string): boolean => (onMain(sha) ?? treeIn("HEAD", sha)) !== undefined;
+
+/**
+ * Whether RUN is this repository's, of a commit on main or in the history of HEAD. Whoever can push a branch can leave
+ * any program there under any name, and it may not get to people who never took that branch.
+ */
+export function isOfHistory(run: Table, known = isKnown): boolean {
+  return compilerFrom("", true)(run) && known(str(run["head_sha"]) ?? "");
 }
 
 /** The jobs that built with the compilers of a push, and ran all of our Blood's own tests. */
@@ -313,14 +247,22 @@ export function takeCompiler(name: string, file: string, isTrial: boolean): numb
 /**
  * Take the archive of all tests, compiled for CPU from the same Rust, to FILE. Output `run` is empty when they are to
  * be compiled, as also when TARGETS or the end-to-end tests are not among them, and `name` is what to call a note
- * about them, for the next run.
+ * about them, for the next run. A TRIAL, which nothing is published from, takes those of any run of a commit before it or on main.
  */
-export function takeTests(cpu: string, file: string, targets: string, e2e: boolean): number {
+export function takeTests(
+  cpu: string,
+  file: string,
+  targets: string,
+  e2e: boolean,
+  isTrial: boolean,
+): number {
   const name = testArtifact(cpu);
   let run = "";
   try {
     fetchMain();
-    const found = find(name, api, onMain, undefined, `phux-tests-${cpu}`);
+    if (isTrial) fetchHistory();
+    const trusted = isTrial ? isOfHistory : undefined;
+    const found = find(name, api, onMain, trusted, `phux-tests-${cpu}`);
     if (found !== undefined) {
       fetched(found.zip, found.digest, "phux-tests.tar.zst", file);
       check(file, targets, e2e);

@@ -55,9 +55,6 @@
 -   omarchy       Fit phux into an Omarchy desktop
   `phux agent explain`
 +                          (default: auto)
-  `phux config distro use`
--   <NAME_OR_PATH>
-+   <NAME_OR_PATH>  A bundled name, or a path to a layer file or its directory.
   `phux config keys`
 - Usage: phux config keys [--json] [ACTION]
 + Usage: phux config keys [--titles] [--json] [ACTION]

@@ -14,7 +14,7 @@ on:
     paths:
       - .github/workflows/release.yml
       - .github/workflows/release-*.yml
-      - .github/workflows/build-cli.yml
+      - .github/workflows/build-rust.yml
       - .github/workflows/desk-build.yml
       - packaging/*.sh
       - packaging/blood-desktop/*.sh
@@ -46,11 +46,10 @@ jobs:
     concurrency:
       group: ${{ github.ref == 'refs/heads/main' && format('rehearsal-cli-{0}', github.run_id) || (github.sha < '8' && 'mac-side-1' || 'mac-side-2') }}
       queue: max
-    uses: ./.github/workflows/build-cli.yml
+    uses: ./.github/workflows/build-rust.yml
     with:
       ref: ${{ github.sha }}
       id: ${{ needs.plan.outputs.tag }}
-      channel: stable
       sign: false
 
   desk-build:
