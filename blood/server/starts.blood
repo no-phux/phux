@@ -2,18 +2,6 @@
 /// any other program does.
 namespace phuxd
 
-/// Phux's own, behind those of plugins.
-pub fn own_offers() -> Vec<Offer> {
-    let formats: Vec<str> = ["text/markdown", "text/plain", "application/json", "image/png", "image/jpeg", "image/gif", "image/webp"]
-    let out: Vec<Offer> = []
-    for (name, does, flavor) in [(OWN_DOCUMENTS, "document", "document"), ("phux.chat", "chat", ""), ("sh.phux.window", "window", "")] {
-        let opens: Vec<wire.Opens> = []
-        if flavor != "" { opens.push(wire.Opens { flavor: wire.FlavorName.new(flavor) ?? { continue }, formats: formats.clone() }) }
-        out.push(Offer { name: wire.CreatorName.new(name) ?? { continue }, argv: ["phux", "creator", does.clone()], opens })
-    }
-    out
-}
-
 /// The first of each name, with what nobody before it opens.
 pub fn offers_by_name(all: Vec<Offer>) -> Vec<Offer> {
     let (out, taken): (Vec<Offer>, Vec<str>) = ([], [])
@@ -31,8 +19,6 @@ pub fn offers_by_name(all: Vec<Offer>) -> Vec<Offer> {
     out
 }
 
-priv const OWN_DOCUMENTS: str = "sh.phux.document"
-
 /// So long one has to register.
 priv const REGISTERS_NS: u64 = 10_000_000_000
 /// What it says when one does not.
@@ -46,7 +32,9 @@ priv struct Running { name: wire.CreatorName, since: u64, proc: Option<wire.Proc
 
 pub struct Starts {
     /// Who can be started. Before the plugins were read nobody knows, and then whoever starts them says.
-    priv offers: Vec<Offer> = offers_by_name(own_offers()),
+    priv offers: Vec<Offer> = [],
+    /// The ones that this program is itself, behind those of plugins.
+    pub own: Vec<Offer> = [],
     pub is_known: bool = true,
     /// Whoever starts them has said who they are, or that nobody can say. Until then nobody is told who opens what.
     pub was_told: bool = true,
@@ -65,6 +53,9 @@ pub struct Starts {
     priv runs: Vec<(wire.BlockKey, wire.RunId)> = [],
 }
 
+/// What this program is itself beside a server, as whoever started the server says.
+pub fn Host.knows_own(mut h: Host, own: Vec<Offer>) { h.starts.offers = offers_by_name(own); h.starts.own = own.clone() }
+
 priv fn Host.offer_of(h: Host, name: wire.CreatorName) -> Option<Offer> { h.starts.offers.find { o => o.name == name } }
 pub fn Host.can_start(h: Host, name: wire.CreatorName) -> bool { !h.starts.is_known || h.offer_of(name) is .Some(_) }
 
@@ -73,7 +64,7 @@ priv fn Host.is_running(h: Host, name: wire.CreatorName) -> bool { h.starts.runn
 /// Whether this name is one of phux's own programs, and no plugin has taken it.
 priv fn Host.is_from_phux(h: Host, name: wire.CreatorName) -> bool {
     let .Some(offer) = h.offer_of(name) else { return false }
-    offer.owner is .None && own_offers().any { o => o.name == name }
+    offer.owner is .None && h.starts.own.any { o => o.name == name }
 }
 
 /// Whether this can be a program that phux itself is, by a name that no other may have: it is the process that the server
@@ -100,7 +91,7 @@ pub fn Host.openers(h: Host) -> Vec<wire.CreatorName> { [o.name.clone() for o in
 /// The plugins of the settings are others now. What nobody names any more ends, and its blocks with it.
 pub fn Host.took_offers(mut h: Host, offers: Vec<Offer>) {
     let all = offers.clone()
-    all.append_move(own_offers())
+    all.append_cloned(h.starts.own)
     let before = std.mem.replace(mut h.starts.offers, offers_by_name(all))
     for name in [one.name.clone() for one in h.starts.running] { if h.offer_of(name) is .None { h.starts.tells.push(.End(name.clone())); h.starts.unnamed.push(name.clone()) } }
     let was_known = std.mem.replace(mut h.starts.is_known, true)

@@ -67,6 +67,8 @@ pub struct Around {
     pub profile: str,
     pub config: str,
     pub phux: str,
+    /// What phux is itself. Those of plugins are in the plan.
+    pub own: Vec<Offer> = [],
     /// What a program is given that is no terminal's.
     pub env: std.sys.EnvMap,
 }
@@ -284,7 +286,7 @@ pub fn without_ours(env: std.sys.EnvMap) -> std.sys.EnvMap {
 /// Phux's own and those of plugins. It stays when the server is replaced, so it is not bound to this one.
 priv fn Keeper.start_creator(mut k: Keeper, name: wire.CreatorName) needs { Keeps } {
     if k.creators.any({ c => c.0 == name }) { return }
-    let offer = k.plan.offers.find({ o => o.name == name }) ?? own_offers().find({ o => o.name == name }) ?? { return k.says.push(.Ended(name.clone(), .Some("nothing starts ${name.text()} here"))) }
+    let offer = k.plan.offers.find({ o => o.name == name }) ?? k.a.own.find({ o => o.name == name }) ?? { return k.says.push(.Ended(name.clone(), .Some("nothing starts ${name.text()} here"))) }
     match try k.began_creator(offer) { .Ok((n, pid)) => k.has_creator(name, n, pid), .Err(no) => k.says.push(.Ended(name.clone(), .Some("${name.text()} can't be started: ${no.why}"))) }
 }
 

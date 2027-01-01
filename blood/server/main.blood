@@ -3,9 +3,9 @@ namespace phuxd
 
 pub shareable extern service phuxd.Session { fn setsid() -> i32 = "setsid" }
 
-/// The server with these arguments, and the `label` of this build. `phux` has it in itself, and runs it for `phux server`.
-pub fn command(given: Vec<str>, label: str) -> u8 needs { Io, std.sys.Random, phuxd.Session, phuxd.Limits } {
-    if given.contains("--version") { return says_version(label) }
+/// The server with these arguments, the `label` of this build, and what it is itself beside a server. `phux` has it in itself, and runs it for `phux server`.
+pub fn command(given: Vec<str>, label: str, own: Vec<Offer>) -> u8 needs { Io, std.sys.Random, phuxd.Session, phuxd.Limits } {
+    if given.contains("--version") { return says_version(label, own) }
     if given.len() > 0 { if given[0] == "restore" { return restores(given.slice(1, given.len())) } }
     if given.len() > 0 { if given[0] == ASKS_OLD { return says_of_old(given.slice(1, given.len())) } }
     let asked = match try Asked.of(given) {
@@ -13,6 +13,7 @@ pub fn command(given: Vec<str>, label: str) -> u8 needs { Io, std.sys.Random, ph
         .Err(no) => { say_line("error", no.why); return 2 },
     }
     asked.label = label.clone()
+    asked.own = own.clone()
     // After an upgrade nobody waits for who reads it.
     if asked.resume is .None { opens_log() }
     // A service that 1.x installed still says it, and has to start.
@@ -86,12 +87,12 @@ priv fn says_why(why: str, socket: str) needs { std.sys.Env, std.sys.Stdio, std.
 }
 
 /// Another server asks so whether this program can take its place, and gives it what it would leave.
-priv fn says_version(label: str) -> u8 needs { Io } {
+priv fn says_version(label: str, own: Vec<Offer>) -> u8 needs { Io } {
     if std.sys.Env.var("PHUX_PROBE_BUILD_KIND").is_some() { std.sys.Stdio.write_out("${place.build_kind().text()}\n") ?? { return 1 }; return 0 }
     std.sys.Stdio.write_out("phux ${label}\n") ?? { return 1 }
     if std.sys.Env.var("PHUX_PROBE_UPGRADE_BLOB").is_none() { return 0 }
     let left = std.sys.Fs.read("/dev/stdin") ?? { return 1 }
-    if (try tries(left)) is .Err(no) { say_line("error", no.why); return 1 }
+    if (try tries(left, own)) is .Err(no) { say_line("error", no.why); return 1 }
     for one in [CAN_GO_ON, "upgrade-engines-readable", ANY_NAME, "upgrade-store-lock-taken-over"] { std.sys.Stdio.write_out("${one}\n") ?? { return 1 } }
     0
 }
@@ -135,7 +136,7 @@ priv fn begins_cold(address: Address, asked: Asked, files: Files) -> (Vec<str>, 
     if !edge.is_empty() { let _ = puts_edge(edge[0]) ?? false }
     let unasked = is_allowed(edge)?
     is_for_us_alone(place.state_dir())
-    let (kept, host) = open(address.path, brings(store_at(address.path)?, files))?
+    let (kept, host) = open(address.path, asked.own, brings(store_at(address.path)?, files))?
     host.rules = rules
     if unasked is .Some(why) { host.notes.push("nobody knows yet whether the settings let anybody in from outside, as $why") }
     // This computer is served all the same, and `starts_edge` tries that again.

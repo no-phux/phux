@@ -183,5 +183,5 @@ priv fn runs_instead(asked: edge.Asked, argv: Vec<str>) -> Option<edge.Asked> {
 
 /// What whoever starts programs beside this server has to know of it.
 pub fn Host.around(h: Host, s: terminal.Settings) -> Around needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
-    Around { server: h.server, socket: s.socket.clone(), store: place.store(s.socket), profile: place.state_dir(), config: h.rules.path.clone(), phux: h.phux.clone(), env: without_ours(s.env) }
+    Around { server: h.server, socket: s.socket.clone(), store: place.store(s.socket), profile: place.state_dir(), config: h.rules.path.clone(), phux: h.phux.clone(), own: h.starts.own.clone(), env: without_ours(s.env) }
 }
