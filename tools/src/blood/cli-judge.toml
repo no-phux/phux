@@ -48,6 +48,7 @@ rust = [
 # they name. That is no pass: CI, which has all that, has to show them as passed
 # before anybody counts them.
 [fails]
+"lifecycle_e2e::host_add_e2e::a_new_session_starts_the_stopped_server_and_a_scripts_does_not" = "attach"
 "lifecycle_e2e::workload_e2e::a_certificate_due_for_renewal_warns_and_is_renewed" = "doctor: when certificates end"
 "mcp::coord::mail_and_claims_reach_the_store_without_the_cli" = "plugins: mail, claims and missions"
 "mcp::coord::mail_unknown_reply_keeps_durable_identity_across_cached_failure_and_adapter_restart" = "plugins: mail, claims and missions"

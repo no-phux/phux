@@ -143,7 +143,8 @@ for a in "$@"; do
   if [ "$skip" ]; then skip=; continue; fi
   case "$a" in
     --) break ;;
-    --remote|--remote=*) dials=--remote ;;
+    --remote=*) dials=--remote ;;
+    --remote) dials=--remote skip=1 ;;
     --socket|--color|--rec) skip=1 ;;
     -h|--help|-V|--version|--skill*|--capabilities) word=${{word:--}} ;;
     -*) ;;
