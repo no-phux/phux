@@ -142,9 +142,15 @@ priv fn new_key(computer: str) -> phux.Refusal needs { phux.Io } {
     let entry = entry_of(computer)
     let remedy = match entry {
         .None => repairs(.None),
-        .Some(e) => if e.ssh is .Some(_) || e.endpoint.starts_with("ssh://") { "`${add_command(e)}` adds this computer anew" } else { "ask there for a new link, then `phux host add ${e.name} --code LINK`" },
+        .Some(e) => if e.ssh is .None && !e.endpoint.starts_with("ssh://") { "ask there for a new link, then `phux host add ${e.name} --code LINK`" }
+            else if is_unfinished(e.name) { "renew it with `phux host renew ${e.name}`" } else { "`${add_command(e)}` adds this computer anew" },
     }
     phux.refused("transport", "${away_words(computer)}it doesn't take this computer's key, which was taken back, has run out or was never right", remedy, 1)
+}
+
+/// Whether a renewal of its key broke off, which the next one finishes.
+priv fn is_unfinished(name: str) -> bool needs { phux.Io } {
+    match try std.sys.Fs.stat("${place.state_dir()}/remotes/${name}.renewal") { .Ok(s) => s.len > 0, .Err(_) => false }
 }
 
 /// What ssh is given for it.
