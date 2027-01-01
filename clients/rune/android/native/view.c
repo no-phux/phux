@@ -11,6 +11,7 @@ uint64_t blood_ui_capabilities(void) { return UI_CAP_TRIS | UI_CAP_ICONS; }
 uint64_t blood_ui_set_theme(uint64_t h, uint64_t light) { return 0; }
 uint64_t blood_ui_set_min_size(uint64_t h, float w, float height) { return 0; }
 uint64_t blood_ui_panel_origin(uint64_t h, float *xy, uint64_t len) { return 0; }
+uint64_t blood_ui_set_ime_cursor(uint64_t h, const UiImeCursor *cursor, uint64_t count) { return 0; }
 uint64_t blood_ui_set_glass(uint64_t h, const GlassKnobs *knobs, uint64_t len) { return 0; }
 
 extern int32_t blood_android_register_view(uint64_t);
