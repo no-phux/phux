@@ -1,0 +1,196 @@
+/// The agents that the plugins which are on can start, and what is run for one of them.
+namespace plugin
+
+/// Who has the templates that phux brings along.
+priv const BUILTIN: str = "phux.builtin"
+
+/// One template as it was found. A broken one says why.
+pub struct Found { pub plugin: str, pub root: str, pub path: str, pub says: Result<Integration, config.Trouble> }
+
+/// In a terminal, or through the protocol that the agent speaks.
+@derive(Copy, std.Eq)
+pub enum LaunchMode { Terminal, Acp }
+
+pub struct Launchable {
+    pub plugin: str,
+    pub integration: str,
+    pub display_name: Option<str>,
+    pub kind: Option<str>,
+    pub agent_kind: Option<str>,
+    pub speaks: bool,
+    /// The programs that it needs and that are not here.
+    pub missing: Vec<str>,
+}
+
+/// What is run for an agent, and where.
+pub struct Launch {
+    pub plugin: str,
+    pub integration: str,
+    pub display_name: Option<str>,
+    pub argv: Vec<str>,
+    pub cwd: str,
+    pub runs_in: RunsIn,
+    pub session: Option<Session>,
+    /// The provider, for one that is started through its protocol.
+    pub provider: Option<str>,
+}
+
+/// Why an agent can not be started.
+pub enum NoLaunch {
+    Config(str),
+    NotFound { name: str, available: Vec<str> },
+    NoCommand(str),
+    Other(str),
+}
+
+pub fn NoLaunch.text(n: NoLaunch) -> str {
+    match n {
+        .Config(why) => why.clone(),
+        .Other(why) => why.clone(),
+        .NotFound { name, .. } => "no launchable integration named ${config.escaped(name)} in any enabled plugin",
+        .NoCommand(name) => "integration ${config.escaped(name)} declares no `[launch]` command to launch",
+    }
+}
+
+/// Every template of the plugins that are on, in the order of the config and then by file name, and behind them those
+/// of phux that nobody has replaced. `all` are the plugins as the config names them.
+pub fn integrations(all: Vec<Configured>) -> Vec<Found> needs { std.sys.Fs, std.sys.Env } fails { NoLaunch } { integrations_by(all, { => })? }
+
+/// The same. `read` is called behind each file.
+pub fn integrations_by(all: Vec<Configured>, read: || -> ()) -> Vec<Found> needs { std.sys.Fs, std.sys.Env } fails { NoLaunch } {
+    let out: Vec<Found> = []
+    let seen: Vec<(str, str)> = []
+    for p in all {
+        if !p.enabled { continue }
+        let m = match p.manifest { .Ok(m) => m.clone(), .Err(why) => fail .Other("could not load ${p.at}: ${why.text()}") }
+        for (id, root) in seen { if id == m.id { fail .Other("enabled plugin id ${config.escaped(m.id)} is ambiguous between ${root} and ${m.root}") } }
+        seen.push((m.id.clone(), m.root.clone()))
+        for path in templates(m.root)? { out.push(Found { plugin: m.id.clone(), root: m.root.clone(), says: try read_integration(path), path: path.clone() }); read() }
+    }
+    for text in BUILTINS {
+        let i = integration_in(text, "") catch { config.Trouble { .. } => continue }
+        // A broken file of a plugin has its name too: its mistake shall not hide behind ours.
+        if out.any({ f => is_file_of(f.path, i.id) || f.says is .Ok(own) && own.id == i.id }) { continue }
+        pin(mut i)
+        out.push(Found { plugin: BUILTIN.clone(), root: "", path: "${i.id}.toml", says: .Ok(i) })
+    }
+    out
+}
+
+priv const MOST_TEMPLATES: u64 = 512
+
+priv fn templates(root: str) -> Vec<str> needs { std.sys.Fs } fails { NoLaunch } {
+    let dir = std.path.join(root, "integrations")
+    let names = try { std.sys.Fs.list(dir)? } catch { e => { if e.kind is .NotFound { return [] }; fail .Other("could not read integration directory ${dir}: ${config.io_reason(e)}") } }
+    let out: Vec<str> = [std.path.join(dir, e.name) for e in names if e.name.ends_with(".toml") && e.name.len() > 5]
+    if out.len() > MOST_TEMPLATES { fail .Other("there are more than ${MOST_TEMPLATES} integrations in ${dir}") }
+    out.sort()
+    out
+}
+
+priv fn is_file_of(path: str, id: str) -> bool { path == "${id}.toml" || path.ends_with("/${id}.toml") }
+
+/// An agent whose installer puts it at a known place is started from there when it is not on `PATH`.
+priv fn pin(mut i: Integration) needs { std.sys.Fs, std.sys.Env } {
+    let .Some(a) = i.acp else { return }
+    if a.install_paths.is_empty() { return }
+    let program = a.command[0].clone()
+    let found = executable(program)
+    for at in a.install_paths {
+        if found is .Some(_) { break }
+        let here = if at.starts_with("~/") { std.path.join(std.sys.Env.var("HOME") ?? { continue }, at[2..].clone()) } else { at.clone() }
+        if is_executable(here) { found = try_resolve(here) }
+    }
+    let .Some(own) = found else { return }
+    let pinned = a.clone()
+    pinned.command[0] = own.clone()
+    pinned.required_executables = [if name == program { own.clone() } else { name.clone() } for name in a.required_executables]
+    i.acp = .Some(pinned)
+}
+
+priv fn try_resolve(path: str) -> Option<str> needs { std.sys.Fs } { if (try std.sys.Fs.resolve(path)) is .Ok(p) { .Some(p.clone()) } else { .None } }
+
+priv fn is_executable(path: str) -> bool needs { std.sys.Fs } { if (try place.at_end(path)) is .Ok(s) { s.kind is .File && s.mode & 0o111 != 0 } else { false } }
+
+/// The program that runs here when somebody types `name`.
+pub fn executable(name: str) -> Option<str> needs { std.sys.Fs, std.sys.Env } { try_resolve(typed_path(name)?) }
+
+/// The same by the name that it has there. A program behind a link may go by that name.
+pub fn typed_path(name: str) -> Option<str> needs { std.sys.Fs, std.sys.Env } {
+    if name.contains("/") { return if is_executable(name) { .Some(name.clone()) } else { .None } }
+    for dir in (std.sys.Env.var("PATH") ?? "").split(":") { if is_executable(std.path.join(dir, name)) { return .Some(std.path.join(dir, name)) } }
+    .None
+}
+
+/// What is run for it in that way, and the programs that are missing for it.
+priv fn Integration.start_of(i: Integration, mode: LaunchMode) -> Option<(Starting, Vec<str>)> needs { std.sys.Fs, std.sys.Env } {
+    let how: Option<Starting> = match mode {
+        .Terminal => i.launch.clone(),
+        .Acp => if i.acp is .Some(a) { .Some(Starting { command: a.command.clone(), required_executables: a.required_executables.clone(), working_directory: a.working_directory }) } else { .None },
+    }
+    let .Some(s) = how else { return .None }
+    let missing: Vec<str> = [name.clone() for name in s.required_executables if executable(name) is .None]
+    .Some((s, missing))
+}
+
+/// What can be started. One whose programs are missing is only listed among those that speak a protocol.
+pub fn launchable(all: Vec<Found>, mode: LaunchMode) -> Vec<Launchable> needs { std.sys.Fs, std.sys.Env } {
+    let out: Vec<Launchable> = []
+    for f in all {
+        let .Ok(i) = f.says else { continue }
+        let .Some((_, missing)) = i.start_of(mode) else { continue }
+        if mode is .Terminal && !missing.is_empty() { continue }
+        out.push(Launchable {
+            plugin: f.plugin.clone(), integration: i.id.clone(), display_name: i.display_name.clone(), kind: i.kind.clone(),
+            agent_kind: if i.agent_identity is .Some(own) { own.kind.clone() } else { .None }, speaks: i.acp is .Some(_), missing,
+        })
+    }
+    out
+}
+
+pub struct LaunchAsk { pub integration: str, pub extra: Vec<str> = [], pub cwd: str, pub mode: LaunchMode = .Terminal }
+
+/// What is run for that agent. Two that claim one name are refused, and a broken template only when it is asked for.
+pub fn launch_of(all: Vec<Found>, ask: LaunchAsk) -> Launch needs { std.sys.Fs, std.sys.Env } fails { NoLaunch } {
+    let available: Vec<str> = []
+    let found: Option<(str, Result<Launch, NoLaunch>)> = .None
+    for f in all {
+        let i = match f.says {
+            .Ok(i) => i.clone(),
+            .Err(why) => { if is_file_of(f.path, ask.integration) { fail .Other("could not load integration template ${f.path}: ${why.text()}") }; continue },
+        }
+        let start = i.start_of(ask.mode)
+        if start is .Some((_, missing)) && missing.is_empty() && !available.contains(i.id) { available.push(i.id.clone()) }
+        if i.id != ask.integration { continue }
+        if found is .Some((first, _)) { fail .Other("enabled integration id ${config.escaped(i.id)} is ambiguous between plugins ${config.escaped(first)} and ${config.escaped(f.plugin)}") }
+        found = .Some((f.plugin.clone(), try started(f, i, start, ask)))
+    }
+    if found is .Some((_, outcome)) { return match outcome { .Ok(l) => l.clone(), .Err(why) => fail why.clone() } }
+    available.sort()
+    fail .NotFound { name: ask.integration.clone(), available }
+}
+
+priv fn started(f: Found, i: Integration, start: Option<(Starting, Vec<str>)>, ask: LaunchAsk) -> Launch fails { NoLaunch } {
+    let .Some((how, missing)) = start else {
+        fail if ask.mode is .Acp { .Other("integration ${config.escaped(i.id)} is terminal-only; it declares no `[acp]` SDK launch") } else { .NoCommand(i.id.clone()) }
+    }
+    if !missing.is_empty() { fail .Other("integration ${config.escaped(i.id)} is unavailable because these executables are not on PATH: ${std.text.join(missing, ", ")}") }
+    let argv: Vec<str> = [part.replace(ROOT, f.root) for part in how.command]
+    argv.append_cloned(ask.extra)
+    Launch {
+        plugin: f.plugin.clone(), integration: i.id.clone(), display_name: i.display_name.clone(), argv, session: i.session_identity.clone(),
+        cwd: if how.working_directory is .PluginRoot { f.root.clone() } else { ask.cwd.clone() }, runs_in: how.working_directory,
+        provider: if ask.mode is .Acp && i.acp is .Some(a) { .Some(a.provider.clone()) } else { .None },
+    }
+}
+
+/// Whether two words name one kind of agent.
+pub fn same_kind(a: str, b: str) -> bool { std.text.ascii_lower_str(a.trim().clone()) == std.text.ascii_lower_str(b.trim().clone()) }
+
+/// The integrations that say that they start agents of that kind, sorted.
+pub fn of_kind(all: Vec<Launchable>, kind: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for l in all { if l.agent_kind is .Some(own) && same_kind(own, kind) && !out.contains(l.integration) { out.push(l.integration.clone()) } }
+    out.sort()
+    out
+}

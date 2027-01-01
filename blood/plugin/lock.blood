@@ -1,0 +1,144 @@
+/// `plugins.lock`: where each installed plugin came from, and which folder of the store it is.
+namespace plugin
+
+pub const LOCK: str = "plugins.lock"
+priv const LOCK_FORM: u16 = 2
+
+@derive(config.Setting)
+pub struct LockFile {
+    pub version: u16 = 2,
+    @config.Setting(key: "plugin")
+    pub plugins: Vec<Locked> = [],
+}
+
+@derive(std.Eq, config.Setting)
+pub struct Locked {
+    pub id: str,
+    pub source: SourceKind,
+    /// The address of the repository without a password, or the whole path of a folder or an archive.
+    @config.Setting(key: "ref")
+    pub reference: str,
+    /// What `--rev` said.
+    pub branch: Option<str> = .None,
+    pub subdir: Option<str> = .None,
+    /// The commit that it is.
+    pub rev: Option<str> = .None,
+    /// The digest of the build steps that the person agreed to.
+    @config.Setting(key: "build_steps")
+    pub build_steps: Option<str> = .None,
+    /// Of what was fetched, before anything was built.
+    @config.Setting(key: "source_digest")
+    pub source_digest: Option<str> = .None,
+    /// Of what is installed.
+    @config.Setting(key: "content_digest")
+    pub content_digest: Option<str> = .None,
+    /// Its folder, from that of all plugins.
+    pub directory: Option<str> = .None,
+    /// It is from before folders had digests.
+    @config.Setting(key: "legacy_snapshot")
+    pub legacy_snapshot: bool = false,
+}
+
+@derive(Copy, std.Eq, config.Setting)
+pub enum SourceKind { Git, Dir, Tarball }
+
+pub fn SourceKind.word(k: SourceKind) -> str { match k { .Git => "git", .Dir => "dir", .Tarball => "tarball" } }
+
+pub fn LockFile.find(l: LockFile, id: str) -> Option<Locked> {
+    for p in l.plugins { if p.id == id { return .Some(p.clone()) } }
+    .None
+}
+
+pub fn LockFile.put(mut l: LockFile, entry: Locked) {
+    for i in 0..l.plugins.len() { if l.plugins[i].id == entry.id { l.plugins[i] = entry.clone(); return } }
+    l.plugins.push(entry.clone())
+}
+
+pub fn LockFile.drop(mut l: LockFile, id: str) { l.plugins = [p.clone() for p in l.plugins if p.id != id] }
+
+/// Nothing when there is no such file.
+pub fn read_lock(plugins: str) -> LockFile needs { std.sys.Fs } fails { config.Trouble } {
+    let path = std.path.join(plugins, LOCK)
+    parse_lock(text_or_empty(path)?, path)?
+}
+
+pub fn text_or_empty(path: str) -> str needs { std.sys.Fs } fails { config.Trouble } {
+    std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { kind, path: at } => if kind is .NotFound { "" } else { fail trouble("could not read ${path}: ${config.io_reason(std.sys.IoError { kind, path: at })}") },
+        std.Malformed { .. } => { fail trouble("could not read ${path}: stream did not contain valid UTF-8") },
+    }
+}
+
+/// A file of a newer phux is refused: it says which build steps were agreed to, and to write it back would lose
+/// what this phux does not know.
+pub fn parse_lock(text: str, path: str) -> LockFile fails { config.Trouble } {
+    if text.is_empty() { return LockFile {} }
+    let value = config.parse(text, "") catch { e => { fail trouble("could not parse ${path}: ${e.line}:${e.col}: ${e.message}") } }
+    lock_in(value, path)?
+}
+
+pub fn lock_in(value: toml.Value, path: str) -> LockFile fails { config.Trouble } {
+    if value.get("version") is .Some(.Int(form)) && form > LOCK_FORM.to_i64() { fail trouble("${path} is version ${form}, newer than this phux reads (${LOCK_FORM}); upgrade phux") }
+    if value.get("version") is .None { fail trouble("could not parse ${path}: missing field `version`") }
+    if config.first_misfit(value, config.Setting.shape<LockFile>(), []) is .Some(wrong) { fail trouble("could not parse ${path}: ${wrong.message}") }
+    let l = config.Setting.read<LockFile>(value)
+    if l.version == 0 { fail trouble("plugins.lock has unsupported version 0") }
+    if l.version == 1 { for i in 0..l.plugins.len() { if l.plugins[i].is_bare() { l.plugins[i].legacy_snapshot = true } } }
+    for p in l.plugins { let _ = p.folder("")? }
+    for i in 0..l.plugins.len() { for j in 0..i { if l.plugins[i].id == l.plugins[j].id { fail trouble("duplicate plugin id ${l.plugins[i].id} in plugins.lock") } } }
+    l.version = LOCK_FORM
+    l
+}
+
+priv fn Locked.is_bare(p: Locked) -> bool { p.directory is .None && p.content_digest is .None && p.source_digest is .None }
+
+/// Where it is in the store `plugins`. What the file says of that counts only if it is what the id and the digest
+/// make. Nothing for one from before.
+pub fn Locked.folder(p: Locked, plugins: str) -> Option<str> fails { config.Trouble } {
+    if p.legacy_snapshot && (p.directory is .Some(_) || p.content_digest is .Some(_)) { fail trouble("conflicting legacy and exact revision evidence for ${p.id}") }
+    if p.legacy_snapshot && p.is_bare() { return .None }
+    let .Some(directory) = p.directory else { fail trouble("incomplete immutable revision identity for ${p.id}") }
+    let .Some(digest) = p.content_digest else { fail trouble("incomplete immutable revision identity for ${p.id}") }
+    if digest.len() != 64 || !is_hex(digest) { fail trouble("invalid content digest for ${p.id}") }
+    if revision("", p.id, digest) != "/${directory}" { fail trouble("invalid immutable revision path for ${p.id}") }
+    .Some(revision(plugins, p.id, digest))
+}
+
+pub fn LockFile.text(l: LockFile) -> str {
+    let all = [p.clone() for p in l.plugins]
+    all.sort_by { (a: Locked, b: Locked) -> std.Ordering => a.id.cmp(b.id) }
+    let out = "version = ${LOCK_FORM}\n"
+    for p in all {
+        out.push("\n[[plugin]]\n")
+        let said: [(str, Option<str>); 10] = [
+            ("id", .Some(p.id.clone())), ("source", .Some(p.source.word())), ("ref", .Some(p.reference.clone())), ("branch", p.branch.clone()), ("subdir", p.subdir.clone()),
+            ("rev", p.rev.clone()), ("build_steps", p.build_steps.clone()), ("source_digest", p.source_digest.clone()), ("content_digest", p.content_digest.clone()), ("directory", p.directory.clone()),
+        ]
+        for (key, value) in said { if value is .Some(text) { out.push("${key} = ${config.toml_text(.Str(text.clone()))}\n") } }
+        if p.legacy_snapshot { out.push("legacy_snapshot = true\n") }
+    }
+    out
+}
+
+pub fn write_lock(plugins: str, l: LockFile) needs { std.sys.Fs } fails { config.Trouble } { write_whole(std.path.join(plugins, LOCK), l.text())? }
+
+/// The digest of build steps, or nothing when there are none. Each part has its length before it, so two different
+/// lists never look the same, and a step for no platform is another than one for all.
+pub fn steps_digest(steps: Vec<Build>) -> Option<str> {
+    if steps.is_empty() { return .None }
+    let text = "${steps.len()}:"
+    for s in steps {
+        if s.platforms is .Some(all) {
+            text.push("1:${all.len()}:")
+            for p in all { text.push("${p.label().len()}:${p.label()}") }
+        } else { text.push("0:") }
+        text.push("${s.command.len()}:")
+        for w in s.command { text.push("${w.len()}:${w}") }
+    }
+    let digest: [u8; 32] = [0; 32]
+    std.crypto.sha256_into(std.bytes.of_str(text), mut digest)
+    .Some(std.enc.hex_str(digest))
+}
+
+/// As the digest and the question before a build name it.
+pub fn Platform.label(p: Platform) -> str { match p { .Linux => "Linux", .Macos => "Macos", .Windows => "Windows" } }

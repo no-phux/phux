@@ -1,0 +1,30 @@
+/// The manifests are read from what the real programs showed, which is beside the Rust server for as long as there is
+/// one.
+namespace shipped
+
+priv const THERE: str = "../../crates/phux-agent-rules"
+
+priv fn text_at(path: str) -> str needs { std.sys.Fs } { std.sys.Fs.read_text("$THERE/$path") ?? { assert false; "" } }
+
+test "they are what the Rust server ships" {
+    let names = ["aider", "amp", "claude", "codex", "cursor-agent", "fx", "gemini", "goose", "grok", "omp", "opencode", "pi"]
+    let all = manifests()
+    assert all.len() == names.len()
+    provide { std.sys.Host } { for i in 0..names.len() { assert text_at("rules/${names[i]}.toml") == all[i] } }
+}
+
+priv fn known() -> agents.Book {
+    let book = agents.Book.new()
+    for text in manifests() { book.add(agents.Manifest.read(text) ?? { assert false; continue }) }
+    book
+}
+
+test "all of them can be read, and each is known by its name" {
+    let book = known()
+    assert book.kind_of("claude") == Option.Some("claude") && book.kind_of("Codex") == Option.Some("codex")
+    assert book.kind_of("zsh") is .None && book.name_of("nobody") == "nobody"
+}
+
+test "phux reads the talks itself of whoever says where its service is found" {
+    assert is_read_here("opencode") && !is_read_here("claude") && !is_read_here("nobody")
+}

@@ -1,0 +1,53 @@
+namespace plugin
+
+test "an action runs with what it needs to know, and is written down" {
+    provide { std.sys.SystemFs, std.sys.SystemProcess, std.sys.Clock.Live, std.sys.Env.Test } {
+        let dir = std.test.TempDir.new()?
+        defer { dir.close_quiet() }
+        let base = std.sys.Fs.resolve(dir.path())?
+        std.sys.Env.Test.set("PATH", "/usr/bin:/bin")
+        std.sys.Env.Test.set("SECRET", "x")
+        std.sys.write_text("${base}/${FILE}", r##"id = "example.a"
+name = "A"
+version = "1"
+min_phux_version = "0.1"
+[[actions]]
+id = "say"
+title = "Say"
+command = ["sh", "-c", "echo $SECRET $PHUX_PLUGIN_ID $PHUX_ACTION_CONTEXT; echo no >&2; sleep 30 & exit 3"]
+[[actions]]
+id = "slow"
+title = "Slow"
+command = ["sleep", "30"]
+[[actions]]
+id = "far"
+title = "Far"
+command = ["x"]
+protocol = "stdio-v1"
+"##)?
+        let all = configured(config.Config { plugins: [config.PluginConfigEntry { manifest: base.clone(), enabled: true }] }, "/c/config.toml", "0.194.0")
+        let state = "${base}/state"
+        let a = run_action(all, ActionAsk { plugin: "example.a", action: "say", context: "{}" }, state)?
+        assert a.ran.how is .Ended(.Some(3)) && a.ran.out == "example.a {}\n" && a.ran.err == "no\n" && a.ran.ms < 5000
+        let slow = run_action(all, ActionAsk { plugin: "example.a", action: "slow", context: "{}", within: 100 * 1000000 }, state)?
+        assert slow.ran.how is .TooSlow
+        for (action, why) in [("far", "stdio-v1"), ("none", "has no action \"none\"")] {
+            assert (try run_action(all, ActionAsk { plugin: "example.a", action: action.clone(), context: "{}" }, state)) is .Err(no) && no.why.contains(why)
+        }
+        let told = runs(state)?
+        assert told.len() == 4 && told[0].exit_code == .Some(3) && told[1].outcome == .Some("timed_out") && !told[3].is_good()
+        assert std.sys.Fs.exists(state_of(state, "example.a"))?
+    }
+}
+
+test "a log keeps the last hundred, and the end of what was said" {
+    provide { std.sys.Host } {
+        let dir = std.test.TempDir.new()?
+        defer { dir.close_quiet() }
+        for i in 0..300 { note_run(dir.path(), RunRecord { at_unix_ms: i, kind: "hook", name: "h", stdout: "a".repeat(4096) })? }
+        let told = runs(dir.path())?
+        assert told.len() == 100 && told[99].at_unix_ms == 299
+        assert std.sys.Fs.lstat(std.path.join(dir.path(), RUNS))?.len < 1048576
+    }
+    assert end_of("${"a".repeat(5000)}é") == "[... 906 bytes truncated]\n${"a".repeat(4094)}é"
+}

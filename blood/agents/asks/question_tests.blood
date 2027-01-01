@@ -1,0 +1,187 @@
+namespace agents
+
+priv const NOW: wire.Stamp = wire.Stamp { n: 1_000_000 }
+priv const AGENT: Front = Front { pgid: 7, started: 70, reads_keys: true }
+
+priv fn asked(suggestions: Vec<str> = [], question: str = "Go on?") -> Asks { Asks { question: question.clone(), suggestions: suggestions.clone() } }
+priv fn chose(ids: Vec<str>, words: Option<str> = .None) -> wire.Open<wire.Reply> { .Known(.Choice(wire.ReplyChoice { chosen: ids.clone(), custom: words.clone() })) }
+priv fn yes() -> wire.Open<wire.Reply> { .Known(.Text("yes")) }
+
+test "a long question is there whole" {
+    let q = Question.new(NOW)
+    let one = ""
+    for _ in 0..LONGEST_LINE / 2 { one = "${one}é" }
+    let short = q.ask("go", asked([], one), .Command, NOW)?.ask ?? { assert false; return }
+    assert short.title == one && short.body is .None
+    let long = q.ask("go", asked([], "${one}é"), .Command, NOW)?.ask ?? { assert false; return }
+    assert long.body == Option.Some("${one}é")
+    assert long.title.ends_with("é…") && long.title.len() <= LONGEST_LINE
+    let more = q.ask("go", asked([], "${one}é!"), .Command, NOW)?.ask ?? { assert false; return }
+    // The end counts.
+    assert more.body == Option.Some("${one}é!")
+    let lines = q.ask("go", asked([], "Drop it?\r\n\tAll\x1b of it.\n"), .Command, NOW)?.ask ?? { assert false; return }
+    assert lines.title == "Drop it? All of it." && lines.body == Option.Some("Drop it?\n\tAll of it.")
+    assert (try q.ask("go", asked([], " \n"), .Command, NOW)).is_err()
+}
+
+test "only one plain line is typed" {
+    let q = Question.new(NOW)
+    let ask = q.asks(.Some(asked(["yes", "no\rrm x"])), .Some(AGENT), NOW).ask ?? { assert false; return }
+    assert text_of(chose(["0"]), ask) == Option.Some("yes")
+    assert text_of(chose(["1"]), ask) is .None
+    for text in ["", " ", "a\nb", "a\x1b[201~b"] { assert text_of(.Known(.Text(text.clone())), ask) is .None }
+}
+
+/// Whatever else has the terminal may be a shell, which would run the answer as a command.
+test "an answer is typed for the program that asked and nobody else" {
+    let lines = Front { reads_keys: false, ..AGENT }
+    let other = Front { pgid: 8, ..AGENT }
+    let later = Front { started: 71, ..AGENT }
+    let table: Vec<(Option<Front>, Option<Front>, bool)> = [
+        (.Some(AGENT), .Some(AGENT), true), (.Some(lines), .Some(AGENT), true), (.Some(AGENT), .Some(lines), false), (.Some(AGENT), .Some(other), false),
+        (.Some(AGENT), .Some(later), false), (.Some(AGENT), .None, false), (.None, .Some(AGENT), false), (.None, .None, false),
+    ]
+    for (asker, front, is_typed) in table {
+        let q = Question.new(NOW)
+        let ask = q.asks(.Some(asked(["yes"])), asker, NOW).ask ?? { assert false; return }
+        assert ask.answerable == (asker is .Some(_))
+        let judged = q.answer(ask.id, ask.revision, yes(), front)
+        assert (judged is .Types(_)) == is_typed
+        // It is over once it was typed.
+        assert q.open is .Some(_)
+    }
+}
+
+test "an answer to a command is kept and not typed" {
+    let q = Question.new(NOW)
+    let first = q.ask("go", asked(["yes"]), .Command, NOW)?.ask ?? { assert false; return }
+    assert q.became("go", .Some(first.revision), NOW) == Option.Some(.Open)
+    assert q.answer(first.id, first.revision, yes(), .Some(AGENT)) == Judged.Says(.Taken, .None)
+    assert q.became("go", .Some(first.revision), NOW) == Option.Some(.Answered("yes"))
+    // The same name is another question, and has no answer yet.
+    let second = q.ask("go", asked(["yes"]), .Command, NOW)?.ask ?? { assert false; return }
+    assert second.revision > first.revision
+    assert q.became("go", .None, NOW) == Option.Some(.Open)
+    assert q.became("go", .Some(first.revision), NOW) == Option.Some(.Answered("yes"))
+    // A late one is no harm.
+    assert q.take_back("go", .Some(first.revision), NOW) is .None
+    assert q.take_back("go", .Some(second.revision), NOW) is .Some(_)
+    assert q.became("go", .Some(second.revision), NOW) == Option.Some(.Withdrawn)
+    for _ in 0..MOST_OVER {
+        let ask = q.ask("go", asked(["yes"]), .Command, NOW)?.ask ?? { assert false; return }
+        let _ = q.answer(ask.id, ask.revision, yes(), .None)
+    }
+    assert q.became("go", .Some(second.revision), NOW) is .None
+    assert q.became("other", .None, NOW) is .None
+}
+
+test "a question that somebody waits for is not taken back by the program" {
+    let q = Question.new(NOW)
+    let ask = q.ask("go", asked(["yes"]), .Command, NOW)?.ask
+    assert (try q.ask("other", asked(), .Dialog { front: .Some(AGENT), waits: true }, NOW)).is_err()
+    let turn = q.asks(.Some(asked()), .Some(AGENT), NOW)
+    assert turn.over is .None && turn.ask is .None
+    let turn = q.asks(.None, .None, NOW)
+    assert turn.over is .None && turn.ask is .None
+    assert q.is_seen(.Working) is .None && q.went_on() is .None
+    assert q.open == ask
+}
+
+test "a dialog that was refused is over when its program says it is idle" {
+    for (waits, over) in [(true, true), (false, false)] {
+        let q = Question.new(NOW)
+        let _ = q.ask("go", asked(["yes"]), .Dialog { front: .Some(AGENT), waits }, NOW)?
+        assert (q.is_told(.Idle) is .Some(_)) == over
+    }
+}
+
+test "a dialog is over when its program goes on" {
+    let q = Question.new(NOW)
+    let dialog = By.Dialog { front: .Some(AGENT), waits: false }
+    let ask = q.ask("go", asked(["yes"]), dialog, NOW)?.ask ?? { assert false; return }
+    // Nobody reads it.
+    assert q.became("go", .None, NOW) is .None
+    // Enter would take what its menu has marked, also for "no".
+    assert !ask.answerable
+    assert q.answer(ask.id, ask.revision, yes(), .Some(AGENT)) is .Says(.Refused, _)
+    // The hook may be faster than the screen.
+    assert q.is_seen(.Working) is .None && q.is_seen(.NeedsYou) is .None && q.is_seen(.Idle) is .None
+    assert q.is_seen(.Working) == Option.Some(ask.id)
+    let _ = q.ask("go", asked(["yes"]), dialog, NOW)?
+    // It says so.
+    assert q.went_on() is .Some(_)
+}
+
+test "asking again under the same id replaces it" {
+    let q = Question.new(NOW)
+    let first = q.ask("deploy", asked(["yes"]), .Command, NOW)?
+    assert first.ask is .Some(_) && first.over is .None
+    let again = q.ask("deploy", asked(["yes"]), .Command, NOW)?
+    // The same words are not a new question.
+    assert again.ask is .None && again.revision == first.revision
+    let changed = q.ask("deploy", asked(["no"], "Stop?"), .Command, NOW)?
+    assert changed.revision == first.revision + 1 && changed.over is .None
+    let other = q.ask("other", asked(), .Command, NOW)?
+    // It only grows.
+    assert other.revision == first.revision + 2
+    assert other.over == Option.Some(wire.AskId.new("deploy")?)
+    assert (try q.ask("", asked(), .Command, NOW)).is_err()
+}
+
+test "a question about a link is over after a while" {
+    let q = Question.new(NOW)
+    let link = Asks { link: .Some(wire.WebLink.new("https://acme.example/")?), ..asked() }
+    let ask = q.ask("page", link, .Command, NOW)?.ask ?? { assert false; return }
+    assert ask.form == .Known(.OpenLink) && ask.until == Option.Some(wire.Stamp { n: NOW.n + LINK_MS })
+    let later = wire.Stamp { n: NOW.n + LINK_MS }
+    assert q.became("page", .None, later) == Option.Some(.Withdrawn)
+    let again = q.ask("page", link, .Command, later)?.ask ?? { assert false; return }
+    assert again.revision > ask.revision
+}
+
+test "an answer that does not fit is not passed on" {
+    let q = Question.new(NOW)
+    let ask = q.ask("go", asked(["yes", "no"]), .Command, NOW)?.ask ?? { assert false; return }
+    for good in [chose(["0"]), chose([], .Some("later"))] { assert (try accepts(ask, good, NOW)).is_ok() }
+    for no in [chose([]), chose(["2"]), chose(["0", "1"]), chose(["0"], .Some("x"))] { assert (try accepts(ask, no, NOW)).is_err() }
+    assert (try accepts(ask, .Known(.Confirm(true)), NOW)).is_err()
+    let shown = wire.Ask { answerable: false, ..ask.clone() }
+    assert (try accepts(shown, chose(["0"]), NOW)).is_err()
+    let late = wire.Ask { until: .Some(wire.Stamp { n: NOW.n - 1 }), ..ask.clone() }
+    assert (try accepts(late, chose(["0"]), NOW)).is_err()
+}
+
+priv fn id(n: u64) -> wire.OperationId { wire.OperationId { hi: 0, lo: n } }
+
+test "one answer at a time is on its way, and the next run may ask the same" {
+    let a = Answers.new()
+    let of = Of { block: wire.BlockKey { hi: 1, lo: 1 }, ask: wire.AskId.new("word")?, revision: 1 }
+    let (one, two) = (wire.RunId { n: 1 }, wire.RunId { n: 2 })
+    let waiter = Waiter { client: 1, request: 1 }
+    assert a.ask(id(2), of, waiter) is .New
+    assert a.give(id(2), of, .Some(one), waiter)
+    assert a.ask(id(2), of, Waiter { client: 2, request: 5 }) is .OnItsWay
+    assert a.ask(id(2), Of { revision: 2, ..of.clone() }, waiter) is .Other
+    assert a.late(id(2)).len() == 2
+    assert a.is_answered(of, .Some(one)) && !a.is_answered(of, .Some(two))
+    assert a.ask(id(2), of, waiter) is .Judged(_)
+    // They heard already.
+    assert a.judge(id(2), Said { verdict: .Taken }).is_empty()
+    if a.ask(id(2), of, waiter) is .Judged(said) { assert said.verdict == .Unknown } else { assert false }
+}
+
+test "a question goes on in the next server process as it was" {
+    let now = wire.Stamp { n: 5_000 }
+    let front = Front { pgid: 7, started: 9, reads_keys: true }
+    for by in [By.Command, .Program(.Some(front)), .Dialog { front: .Some(front), waits: true }] {
+        let q = Question.new(now)
+        let _ = q.ask("old", Asks { question: "Really?" }, .Command, now)?
+        let _ = q.take_back("old", .None, now)
+        let _ = q.ask("new", Asks { question: "Go on?", suggestions: ["yes", "no"] }, by, now)?
+        let next = question_from(std.json.Value.parse(q.written())?, now)
+        assert next.open == q.open && next.by == by && next.asked == q.asked && next.over == q.over
+    }
+    // One that can't be read is over, and is answered by nobody.
+    let odd = question_from(std.json.Value.parse("{\"open\":{\"id\":1},\"by\":{\"Program\":{\"pgid\":\"x\"}},\"asked\":9000}")?, now)
+    assert odd.open is .None && odd.by == .Program(.None) && odd.asked == 9000
+}

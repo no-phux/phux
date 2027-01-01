@@ -1,0 +1,86 @@
+/// What the server says of the plugins that it runs: one file in its state folder, written anew every few seconds.
+/// It counts only for the server that is connected right now, and only for the plugins that the config has now.
+namespace plugin
+
+pub const REPORT: str = "plugin-activation.json"
+priv const MOST_REPORT: u64 = 1048576
+priv const MOST_OBSERVED: u64 = 1024
+/// How old it may be, in milliseconds.
+pub const FRESH: i64 = 20000
+
+/// The server at the other end of a connection.
+pub struct Live { pub socket: str, pub server: wire.InstanceId, pub pid: Option<i32> }
+
+/// The report, if it is of `live` and of `rows`. Otherwise why nothing is known, and the last report if it is at least of this server.
+pub enum Seen { Current(std.json.Value), Unknown { reason: str, last: Option<std.json.Value> } }
+
+priv fn nothing(reason: str) -> Seen { .Unknown { reason: reason.clone(), last: .None } }
+
+pub fn seen(state: str, live: Option<Live>, rows: Vec<Row>) -> Seen needs { std.sys.Fs, std.sys.Clock } {
+    let .Some(now) = live else { return nothing("local server observer unreachable or unavailable") }
+    let report = match try read_report(std.path.join(state, REPORT)) { .Ok(r) => r, .Err(e) => return nothing("activation observation unavailable: ${e.text()}") }
+    if wrong_server(report, now) is .Some(why) { return nothing(why) }
+    let source = report.get("source") ?? .Null
+    let ours = source_json(rows)
+    for key in ["rows", "entries", "manifests"] {
+        if !same_json(source.get(key) ?? .Null, ours.get(key) ?? .Null) {
+            return .Unknown { reason: "configured source differs from the reconciled activation generation", last: .Some(report) }
+        }
+    }
+    .Current(report)
+}
+
+priv fn read_report(path: str) -> std.json.Value needs { std.sys.Fs } fails { config.Trouble } {
+    let about = std.sys.Fs.lstat(path) catch { e => { fail failed(e) } }
+    if !(about.kind is .File) { fail trouble("activation report is not a regular file") }
+    if about.len > MOST_REPORT { fail trouble("activation report exceeds 1 MiB") }
+    let bytes = std.sys.Fs.read_regular_bounded(path, MOST_REPORT) catch { e => { fail failed(e) } }
+    let report = std.json.Value.parse(bytes.into_str() ?? "") ?? { fail trouble("it is not JSON") }
+    let entries: u64 = if report.get_view("entries") is .Some(.List { items }) { items.len() } else { MOST_OBSERVED + 1 }
+    if number(report, "schema_version") != .Some(1) || entries > MOST_OBSERVED { fail trouble("invalid activation report version or entry count") }
+    report
+}
+
+priv fn wrong_server(report: std.json.Value, live: Live) -> Option<str> needs { std.sys.Fs, std.sys.Clock } {
+    let pid = number(report, "server_pid") ?? 0
+    if pid <= 0 || live.pid != .Some(pid.to_i32()) || !is_named(report, live.server) { return .Some("activation report does not match the connected local server incarnation") }
+    if word(report, "socket") != .Some(live.socket.clone()) { return .Some("activation report belongs to another socket") }
+    let id = match try place.at_end(live.socket) { .Ok(s) => s.file_id(), .Err(e) => return .Some(config.io_reason(e)) } ?? { return .Some("local socket observation unsupported") }
+    if number(report, "socket_device") != .Some(id.dev.to_i64()) || number(report, "socket_inode") != .Some(id.low.to_i64()) { return .Some("activation observation socket was replaced") }
+    let age = now_ms() - (number(report, "observed_unix_ms") ?? 0)
+    if age < -1000 || age > FRESH { return .Some("activation observation heartbeat expired or clock changed") }
+    .None
+}
+
+/// The server's name is there as its bytes, the first first.
+priv fn is_named(report: std.json.Value, server: wire.InstanceId) -> bool {
+    let .Some(.List { items }) = report.get_view("server_incarnation") else { return false }
+    if items.len() != 16 { return false }
+    for i in 0..16 {
+        let half = if i < 8 { server.hi } else { server.lo }
+        if items[i].as_i64() != .Some((half >> (56 - 8 * (i % 8)) & 0xff).to_i64()) { return false }
+    }
+    true
+}
+
+pub fn now_ms() -> i64 needs { std.sys.Clock } { (std.sys.Clock.wall().ns / 1000000) }
+
+/// The same whatever order the keys are in.
+pub fn same_json(a: std.json.Value, b: std.json.Value) -> bool {
+    match (a, b) {
+        (.Object { keys, .. }, .Object { keys: others, .. }) => {
+            if keys.len() != others.len() { return false }
+            for i in 0..keys.len() {
+                let (.Some(x), .Some(y)) = (a.get_view(keys[i]), b.get_view(keys[i])) else { return false }
+                if !same_json(x, y) { return false }
+            }
+            true
+        },
+        (.List { items }, .List { items: others }) => {
+            if items.len() != others.len() { return false }
+            for i in 0..items.len() { if !same_json(items[i], others[i]) { return false } }
+            true
+        },
+        _ => a == b,
+    }
+}

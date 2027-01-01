@@ -1,0 +1,33 @@
+/// The agents that phux can start without a plugin. A template of the same name takes their place.
+namespace plugin
+
+priv const BUILTINS: [str; 2] = [
+    r#"id = "opencode"
+display_name = "OpenCode"
+kind = "terminal-agent"
+
+[agent_identity]
+name = "opencode"
+kind = "opencode"
+
+[acp]
+provider = "opencode"
+command = ["opencode", "acp"]
+required_executables = ["opencode"]
+install_paths = ["~/.opencode/bin/opencode"]
+auth_args = ["auth", "login"]
+"#,
+    r#"id = "fx"
+display_name = "fx"
+kind = "terminal-agent"
+
+[agent_identity]
+name = "fx"
+kind = "fx"
+
+[acp]
+provider = "fx"
+command = ["fx", "acp"]
+required_executables = ["fx"]
+"#,
+]

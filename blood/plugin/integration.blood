@@ -1,0 +1,166 @@
+/// How an agent is started: what an `integrations/*.toml` of a plugin says. Whoever gets one need not look again.
+namespace plugin
+
+pub const ROOT: str = "$${PHUX_PLUGIN_ROOT}"
+pub const SESSION: str = "$${PHUX_AGENT_SESSION_ID}"
+priv const MOST_EXECUTABLES: u64 = 16
+priv const MOST_NAME_BYTES: u64 = 255
+
+@derive(config.Setting)
+pub struct Integration {
+    pub id: str = "",
+    @config.Setting(key: "display_name")
+    pub display_name: Option<str> = .None,
+    /// What sort of program it is, such as `terminal-agent`. Not the kind of agent.
+    pub kind: Option<str> = .None,
+    pub launch: Option<Starting> = .None,
+    pub acp: Option<Talking> = .None,
+    /// What was there before `[acp]`.
+    pub native: Option<Anything> = .None,
+    @config.Setting(key: "session_identity")
+    pub session_identity: Option<Session> = .None,
+    @config.Setting(key: "agent_identity")
+    pub agent_identity: Option<Identity> = .None,
+}
+
+@derive(Copy, config.Setting)
+pub struct Anything {}
+
+/// What the program says that it is. `kind` is the word that the rules for screens use, such as `claude`.
+@derive(config.Setting)
+pub struct Identity { pub name: Option<str> = .None, pub kind: Option<str> = .None }
+
+@derive(Copy, std.Eq, config.Setting)
+pub enum RunsIn { Workspace, PluginRoot }
+
+@derive(config.Setting)
+pub struct Starting {
+    pub command: Vec<str> = [],
+    /// Programs without which it is not offered.
+    @config.Setting(key: "required_executables")
+    pub required_executables: Vec<str> = [],
+    @config.Setting(key: "working_directory")
+    pub working_directory: RunsIn = .Workspace,
+}
+
+/// An agent that speaks the Agent Client Protocol.
+@derive(config.Setting)
+pub struct Talking {
+    pub backend: Backend = .Acp,
+    pub provider: str,
+    /// Where its installer puts the program when it is not on `PATH`.
+    @config.Setting(key: "install_paths")
+    pub install_paths: Vec<str> = [],
+    /// What to call the program with to sign in.
+    @config.Setting(key: "auth_args")
+    pub auth_args: Vec<str> = [],
+    pub command: Vec<str> = [],
+    @config.Setting(key: "required_executables")
+    pub required_executables: Vec<str> = [],
+    @config.Setting(key: "working_directory")
+    pub working_directory: RunsIn = .Workspace,
+}
+
+@derive(Copy, std.Eq, config.Setting)
+pub enum Backend { Acp }
+
+/// How a conversation of the agent is named, and what it is called with to go on with one, to begin one under a name
+/// that we choose, and to begin a copy of one.
+@derive(config.Setting)
+pub struct Session {
+    pub mode: NamedBy,
+    /// The variable that holds the name of a conversation to go on with.
+    @config.Setting(key: "native_env")
+    pub native_env: str,
+    pub restore: RestoredBy,
+    @config.Setting(key: "resume_args")
+    pub resume_args: Option<Vec<str>> = .None,
+    @config.Setting(key: "fresh_args")
+    pub fresh_args: Option<Vec<str>> = .None,
+    @config.Setting(key: "fork_args")
+    pub fork_args: Option<Vec<str>> = .None,
+}
+
+@derive(Copy, std.Eq, config.Setting)
+pub enum NamedBy { NativeOrPhux, Phux }
+
+@derive(Copy, std.Eq, config.Setting)
+pub enum RestoredBy { ExternalCli, PhuxSession }
+
+pub fn read_integration(path: str) -> Integration needs { std.sys.Fs } fails { config.Trouble } {
+    // A pipe there, or a file without end, must not hold up who reads it.
+    if (try place.at_end(path)) is .Ok(is) { if !(is.kind is .File) || is.len > MOST_BYTES { fail trouble("integration template io: not a file of ${MOST_BYTES} bytes at most") } }
+    let text = try { std.sys.Fs.read_text(path)? } catch {
+        std.sys.IoError { kind, path: at } => fail trouble("integration template io: ${config.io_reason(std.sys.IoError { kind, path: at })}"),
+        std.Malformed { .. } => fail trouble("integration template io: stream did not contain valid UTF-8"),
+    }
+    integration_in(text, path)?
+}
+
+pub fn integration_in(text: str, path: str) -> Integration fails { config.Trouble } {
+    let shape = config.Setting.shape<Integration>()
+    let parsed = config.parse(text, path) catch { e => fail config.Trouble { path: path.clone(), message: e.message } }
+    // A template may say things that are not for us.
+    let others: Vec<str> = []
+    let value = pruned(parsed, shape, "", mut others)
+    if config.first_misfit(value, shape, []) is .Some(wrong) {
+        let key = config.path_text(wrong.path)
+        let is_named = key.is_empty() || wrong.message.starts_with("missing field")
+        fail config.Trouble { path: path.clone(), message: if is_named { wrong.message.clone() } else { "${key}: ${wrong.message}" } }
+    }
+    let i = config.Setting.read<Integration>(value)
+    if i.native is .Some(_) { fail trouble("legacy [native] backends are unsupported; declare [acp] with an explicit ACP argv") }
+    i.id = trimmed(.Some(i.id.clone())) ?? { fail trouble("${path}: integration template is missing a non-empty `id`") }
+    i.display_name = trimmed(i.display_name)
+    i.kind = trimmed(i.kind)
+    if i.agent_identity is .Some(own) { i.agent_identity = .Some(Identity { name: trimmed(own.name), kind: trimmed(own.kind) }) }
+    i.checked() catch { why => fail trouble("${path}: integration ${config.quoted(i.id)} ${why.message}") }
+    i
+}
+
+priv fn Integration.checked(mut i: Integration) fails { config.Trouble } {
+    if i.launch is .Some(l) { check_command(l.command)?; check_executables(l.required_executables)? }
+    if i.acp is .Some(a) { i.acp = .Some(checked_talk(a)?) }
+    let .Some(s) = i.session_identity else { return }
+    let own = s.clone()
+    own.native_env = s.native_env.trim().clone()
+    own.check()?
+    if i.launch is .Some(l) && own.resumes() { check_reader(l.command)? }
+    i.session_identity = .Some(own)
+}
+
+priv fn check_command(command: Vec<str>) fails { config.Trouble } {
+    if command.is_empty() { fail trouble("`[launch] command` must be a non-empty argv") }
+    if command[0].trim().is_empty() { fail trouble("`[launch] command[0]` (the program) must not be blank") }
+}
+
+priv fn check_executables(names: Vec<str>) fails { config.Trouble } {
+    if names.len() > MOST_EXECUTABLES || names.any({ n => n.is_empty() || n.trim() != n || n.len() > MOST_NAME_BYTES || has_slash(n) }) {
+        fail trouble("`[launch] required_executables` must contain at most ${MOST_EXECUTABLES} non-empty PATH executable names of at most ${MOST_NAME_BYTES} bytes")
+    }
+}
+
+priv fn has_slash(name: str) -> bool { name.contains("/") || name.contains("\\") }
+
+priv fn is_bad_arg(arg: str) -> bool { arg.is_empty() || arg.len() > 4096 || arg.contains("\0") }
+
+priv fn checked_talk(a: Talking) -> Talking fails { config.Trouble } {
+    let out = a.clone()
+    out.provider = a.provider.trim().clone()
+    let p = out.provider
+    if p.is_empty() || p.len() > 32 || p.skip_bytes(0, { b => b >= 'a' && b <= 'z' || b >= '0' && b <= '9' || b == '-' }) != p.len() {
+        fail trouble("`[acp] provider` must be a harness slug")
+    }
+    let bytes: u64 = 0
+    for arg in a.command { bytes += arg.len() }
+    if a.command.len() > 128 || bytes > 16384 || a.command.any({ arg => arg.len() > 4096 || arg.contains("\0") }) { fail trouble("[acp] command exceeds bounded executable argv") }
+    check_command(a.command)?
+    let program = a.command[0]
+    if !has_slash(program) && !out.required_executables.contains(program) { out.required_executables.push(program.clone()) }
+    check_executables(out.required_executables)?
+    if a.install_paths.len() > 8 || a.install_paths.any({ at => is_bad_arg(at) || !(at.starts_with("/") || at.starts_with("~/")) }) || !a.install_paths.is_empty() && has_slash(program) {
+        fail trouble("`[acp] install_paths` must be at most 8 absolute or `~/` paths for a bare `command[0]`")
+    }
+    if a.auth_args.len() > MOST_ARGS || a.auth_args.any({ arg => is_bad_arg(arg) }) { fail trouble("`[acp] auth_args` must be at most ${MOST_ARGS} non-empty arguments") }
+    out
+}
