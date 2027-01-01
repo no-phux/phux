@@ -208,7 +208,7 @@ pub(super) fn run_list(role: Option<HostRole>, json: bool) -> ExitCode {
 /// it; `None` until a certificate exists. Public: a paired device already
 /// holds it, which is how a handoff names this machine to one.
 fn local_fingerprint() -> Option<String> {
-    use phux_server::transport::tls;
+    use phux_edge::transport::tls;
     let (cert, _) = tls::operator_tls_paths(|var| std::env::var_os(var));
     tls::cert_fingerprint(&cert.unwrap_or_else(tls::default_cert_path)).ok()
 }
@@ -248,7 +248,7 @@ pub(super) fn auth_display(endpoint: &str, has_token: bool, has_pin: bool) -> &'
     if endpoint.trim().starts_with("ssh://") {
         return "ssh";
     }
-    if phux_server::hub::is_inbound_endpoint(endpoint) {
+    if phux_edge::hub::is_inbound_endpoint(endpoint) {
         // The satellite dials in with the credential its ticket enrolled.
         return "cert";
     }

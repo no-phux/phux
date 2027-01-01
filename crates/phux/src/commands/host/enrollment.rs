@@ -406,7 +406,7 @@ impl EnrollmentReport {
         serde_json::json!({
             "status": self.status.as_str(),
             "error": self.status.error(),
-            "credential_id": client_cert.and_then(phux_server::workload::stored_credential_id),
+            "credential_id": client_cert.and_then(phux_edge::workload::stored_credential_id),
             "expires_at": client_cert.and_then(enroll::admission_ends),
             "previous_credential_id": self.settlement.previous_credential_id,
             "previous_revoked": self.settlement.previous_revoked,

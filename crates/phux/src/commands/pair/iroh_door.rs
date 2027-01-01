@@ -45,7 +45,7 @@ pub(super) fn mint_iroh_link(
     // one not issued yet is provisioned by the restart and checked after.
     let certificate = resolve_certificate_paths(None).cert;
     let authority = || {
-        phux_server::transport::tls::presented_authority(&certificate)
+        phux_edge::transport::tls::presented_authority(&certificate)
             .ok()
             .flatten()
     };
