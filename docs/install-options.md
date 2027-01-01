@@ -93,7 +93,8 @@ nix profile install github:no-phux/phux
 
 In a flake, use `inputs.phux.packages.${system}.default`. Nix builds
 uncached revisions locally. Update with `nix profile upgrade phux`.
-This build has no terminal UI yet: it runs servers and commands, and can't attach.
+There is none for an Intel Mac: 2.0.4 is the last that Nix builds for one,
+`github:no-phux/phux/v2.0.4`.
 
 ## macOS permissions
 
@@ -258,10 +259,8 @@ phux update --rollback # undo the last update: its binaries and channel
 
 Coming from phux 1.x, what runs in your 1.x server goes on in it, and
 [your sessions come along](./recovery.md#coming-from-phux-1x).
-A phux built from source has no terminal UI unless it is built with one:
-`just blood-tui attach`. On a Mac phux needs
-macOS 14.4 or newer; on an older one, the installer and `phux update` stop
-before they replace anything.
+On a Mac phux needs macOS 14.4 or newer; on an older one, the installer and
+`phux update` stop before they replace anything.
 
 For Homebrew, apt, dnf, Cargo or Nix, use that manager instead.
 `phux update --check` reports who owns the install. `phux upgrade` hands a
@@ -318,19 +317,16 @@ Install the [platform packages](./development.md#platform-packages), then:
 
 ```sh
 git clone https://github.com/no-phux/phux && cd phux
-export PHUX_BLOOD_CLIENT="$PWD/target/blood/release/bphux"
-bun tools/main.ts blood-client ~/.cache/phux/blood "$PHUX_BLOOD_CLIENT"
-export PHUX_WEB_PAGE="$PWD/target/blood/web"
-bun tools/main.ts web-app build "$PHUX_WEB_PAGE"
-cargo install --locked --path crates/phux
+just install-dev
 ```
 
-The terminal UI is a program that `phux` carries. Without
-`PHUX_BLOOD_CLIENT` it carries none: servers and commands work, but
-`phux attach` can't, and says so. `PHUX_WEB_PAGE` is the same for the page of `phux web`.
+It fetches the pinned Blood compiler and installs `phux` into Cargo's bin
+directory, usually `~/.cargo/bin`. The network code, which is Rust, is
+compiled only when no finished one fits.
 
-`cargo install` normally uses the `default` [profile](./reference/files.md#profiles).
-Debug builds and binaries under `target/` default to `dev`. Check the
+Such a build is a developer's: it uses the `dev`
+[profile](./reference/files.md#profiles) wherever it is, with sessions of its
+own, and never touches a released phux. Check the
 active profile with `phux doctor`. See [Development](./development.md).
 
 ## Uninstall
@@ -356,7 +352,7 @@ you chose a custom app directory. On Windows, delete `phux.ps1` and
 ## Install errors
 
 - `no phux release for <os>/<arch>`: no build for your platform; see
-  [Requirements](#requirements) or [build from source](#build-from-source).
+  [Requirements](#requirements).
 - `checksum mismatch for <file>`: nothing was installed; run the script
   again.
 - `phux: command not found`: open a new shell, or add `~/.local/bin` to
