@@ -8,6 +8,7 @@ import { Failure } from "../lib/command.ts";
 import { status } from "../lib/output.ts";
 import { ROOT } from "../lib/repo.ts";
 import { compilerPath, exclusively, settle, WORK, workspace } from "./desk.ts";
+import { SOURCES, sources } from "./sources.ts";
 import { VOICE_WORK, voiceWorkspace } from "./voice.ts";
 
 const KNOWN = join(ROOT, "blood/lint-known.json");
@@ -57,8 +58,12 @@ const ALONE = ["blood/dev", "blood/model", "plugins/claude-talk"].map((from): Pl
 });
 /** These are built where they are, in one workspace, and lie in it as they do in the repository. */
 const SERVER = join(ROOT, "blood");
-const MEMBERS = ["engine", "machine", "tui", "wire", "words"].map((name) => `blood/${name}`);
+const MEMBERS = ["engine", "machine", "state", "terminal", "tui", "wire", "words"].map(
+  (name) => `blood/${name}`,
+);
 for (const under of MEMBERS) ALONE.push({ cwd: SERVER, root: SERVER, from: "blood", under });
+const STORE = "blood/store";
+ALONE.push({ cwd: join(ROOT, STORE), root: SERVER, from: "blood", under: STORE });
 /** It is compiled with the speech engine of Hex, in a workspace of its own. */
 const VOICE: Place = {
   cwd: join(VOICE_WORK, "voice"),
@@ -73,7 +78,7 @@ const holds = ({ from, under = from }: Place, file: string) => file.startsWith(`
 /** Whether a path from the root of the repository is Blood code that is linted. */
 export function isOurs(file: string): boolean {
   if (
-    !/^(?:blood\/(?:client|desktop|dev|engine|machine|model|phone|tui|voice|web|wire|words)|plugins\/claude-talk)\/.*\.blood$/.test(
+    !/^(?:blood\/(?:client|desktop|dev|engine|machine|model|phone|state|store|terminal|tui|voice|web|wire|words)|plugins\/claude-talk)\/.*\.blood$/.test(
       file,
     )
   )
@@ -252,6 +257,7 @@ function findingsIn(files: readonly string[], depth: Depth, limit?: number): Fin
       voiceWorkspace();
       continue;
     }
+    sources(SOURCES.filter(({ to }) => to === place.under));
     const fetched = sh([compilerPath(), "pkg", "fetch"], { cwd: place.cwd });
     if (fetched.code !== 0) throw new Failure(`blood pkg fetch: ${fetched.stderr}`);
   }

@@ -1,0 +1,103 @@
+/// Requests in every mixed order: the rules hold after each, one that is refused changes nothing, and the rows to store
+/// make the same records as the request did.
+namespace state
+
+@derive(Copy)
+priv struct Dice { n: u64 }
+
+pub fn Dice.below(mut d: Dice, most: u64) -> u64 {
+    d.n = d.n.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407)
+    (d.n >> 33) % most
+}
+
+pub fn Dice.one<T: std.Clone>(mut d: Dice, of: Vec<T>, other: T) -> T { if of.is_empty() { other.clone() } else { of[d.below(of.len())].clone() } }
+
+pub fn Dice.place(mut d: Dice, m: Model) -> wire.PlaceAt {
+    let block = d.one(m.blocks.keys_cloned(), wire.BlockKey {})
+    let session = d.one(m.sessions.keys_cloned(), m.intake)
+    match d.below(5) {
+        0 => .NewTab(wire.PlaceAtNewTab { session, index: if d.below(2) == 0 { .Some(0) } else { .None } }),
+        1 => .Stack(wire.PlaceAtStack { with: block }),
+        2 => .Edge(wire.PlaceAtEdge { tab: d.one(m.tabs.keys_cloned(), wire.TabKey {}), side: .Above }),
+        3 => .Detached(wire.PlaceAtDetached { session, why: .NotPlaced }),
+        _ => by_side(block),
+    }
+}
+
+pub fn Dice.ask(mut d: Dice, m: Model) -> Ask fails { Refusal } {
+    let (block, other) = (d.one(m.blocks.keys_cloned(), wire.BlockKey {}), d.one(m.blocks.keys_cloned(), wire.BlockKey {}))
+    let (tab, session) = (d.one(m.tabs.keys_cloned(), wire.TabKey {}), d.one(m.sessions.keys_cloned(), m.intake))
+    let run = wire.RunId { n: 1 + d.below(2) }
+    match d.below(24) {
+        0 => create("s${d.below(4)}")?,
+        1 | 2 | 3 => open(d.place(m))?,
+        4 | 5 => .Op(.Place(wire.OpPlace { block, at: d.place(m) })),
+        6 => .Op(.Swap(wire.OpSwap { a: block, b: other })),
+        7 => .Op(.TabMove(wire.OpTabMove { tab, to: session, index: 0 })),
+        8 => .Op(.TabLock(wire.OpTabLock { tab, locked: d.below(3) == 0 })),
+        9 => close(.Block(block), if d.below(2) == 0 { 0 } else { 50 }),
+        10 => close(.Tab(tab), if d.below(2) == 0 { 0 } else { 50 }),
+        11 => if d.below(3) == 0 { close(.Session(session), 50) } else { close(.Block(block), 50) },
+        12 => .Op(.UndoClose(wire.OpUndoClose {})),
+        13 | 14 => .Op(.Undo(wire.OpUndo { original: d.one(m.receipts.keys_cloned(), wire.OperationId {}) })),
+        15 => .Op(.SessionRename(wire.OpSessionRename { session, name: "s${d.below(4)}" })),
+        16 => .Op(.SessionSetLifetime(wire.OpSessionSetLifetime { session, lifetime: if d.below(2) == 0 { .Ephemeral } else { .Persistent } })),
+        17 => .Op(.Rebind(wire.OpRebind { block, bound_to: if d.below(4) == 0 { .None } else { .Some(other) } })),
+        18 => .RunStarted { block, run, generation: wire.CreatorGeneration { n: 1 }, proc: .None },
+        19 => .RunEnded { block, run, outcome: if d.below(2) == 0 { .Unobserved } else { .Exited(wire.OutcomeExited { code: 0 }) }, why: .None },
+        20 => .Op(.SetFront(wire.OpSetFront { block })),
+        21 => .Op(.SessionMove(wire.OpSessionMove { session, before: if d.below(2) == 0 { .None } else { .Some(d.one(m.sessions.keys_cloned(), m.intake)) } })),
+        22 => .Op(.BlockRename(wire.OpBlockRename { block, name: .Some("b${d.below(3)}") })),
+        _ => if m.closes.is_empty() { .Op(.StopRun(wire.OpStopRun { block, run, force: false })) } else { .CloseExpired(d.one(m.closes.keys_cloned(), wire.OperationId {})) },
+    }
+}
+
+/// What a store would have after writing these rows.
+priv fn write(mut m: Model, done: Done) {
+    for delta in done.deltas {
+        match delta {
+            .PutSession(r) => m.sessions.insert(r.key, r.clone()),
+            .DropSession(key) => { let _ = m.sessions.remove(key) },
+            .PutTab(r) => m.tabs.insert(r.key, r.clone()),
+            .DropTab(key) => { let _ = m.tabs.remove(key) },
+            .PutBlock(r) => m.blocks.insert(r.key, r.clone()),
+            .DropBlock(key) => { let _ = m.blocks.remove(key) },
+            .PutClose(r) => m.closes.insert(r.close, r.clone()),
+            .DropClose(key) => { let _ = m.closes.remove(key) },
+            .PutOwed(r) => m.owed.insert((r.host, r.block), r.clone()),
+            .DropOwed(host, block) => { let _ = m.owed.remove((host, block)) },
+            .PutStop(r) => m.stops.insert((r.block, r.run.id), r.clone()),
+            .DropStop(block, run) => { let _ = m.stops.remove((block, run)) },
+            .PutExternal(r) => m.externals.insert(ExternalName { creator: r.creator.clone(), id: r.id.clone() }, r.clone()),
+            .DropExternal(creator, id) => { let _ = m.externals.remove(ExternalName { creator: creator.clone(), id: id.clone() }) },
+            .PutReceipt(r) => m.receipts.insert(r.operation, r.clone()),
+            .NextAlias(alias) => { m.next_alias = alias },
+            _ => {},
+        }
+    }
+    if done.receipt is .Some(r) { m.receipts.insert(r.operation, r.clone()) }
+}
+
+test "whatever is asked in whatever order, each request is done whole or not at all" {
+    let (dones, refusals): (u64, u64) = (0, 0)
+    for seed in 0..30 {
+        let (b, d) = (bench(), Dice { n: seed })
+        for step in 0..60 {
+            b.now += 20
+            let ask = d.ask(b.m)?
+            let caller = if ask.only_from_server() { Caller.server() } else if ask is .RunStarted { .. } | .RunEnded { .. } | .Op(.Rebind(_)) { creator()? } else { owner() }
+            let before = b.m.twin()
+            b.n += 1
+            let given = b.given(ask.new_blocks().len(), caller)?
+            let _ = try b.m.would_be(wire.OperationId { hi: 7, lo: b.n }, ask, given, caller)
+            assert same(before, b.m)
+            match try b.asks(b.n, ask, caller) {
+                .Ok(done) => { dones += 1; write(mut before, done) },
+                .Err(_) => refusals += 1,
+            }
+            assert same(before, b.m)
+            assert b.m.rows().check().is_empty()
+        }
+    }
+    assert dones > 500 && refusals > 200
+}

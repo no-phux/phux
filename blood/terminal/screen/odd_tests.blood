@@ -1,0 +1,105 @@
+/// What no honest program writes. Everything that it writes is heard in this process, so none of it may end that.
+namespace terminal
+
+@derive(Copy)
+priv struct Dice { n: u64 }
+
+priv fn Dice.below(mut d: Dice, most: u64) -> u64 {
+    d.n = d.n.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407)
+    (d.n >> 33) % most
+}
+priv fn Dice.one(mut d: Dice, of: [str]) -> str { of[d.below(of.len())].clone() }
+
+priv const NUMBERS: [str; 16] = [
+    "", "0", "1", "2", "7", "24", "80", "255", "1000", "65535", "65536", "2147483647", "4294967295", "4294967296", "18446744073709551615", "99999999999999999999999",
+]
+/// Each `#` is a number.
+priv const ODD: [str; 34] = [
+    "\x1b[#;#H", "\x1b[#;#r", "\x1b[#;#s", "\x1b[#@", "\x1b[#P", "\x1b[#X", "\x1b[#L", "\x1b[#M", "\x1b[#S", "\x1b[#T", "\x1b[#A", "\x1b[#B", "\x1b[#C", "\x1b[#D", "\x1b[#G",
+    "\x1b[#b", "\x1b[#I", "\x1b[#Z", "\x1b[#;#;#m", "\x1b[38;5;#m", "\x1b[38;2;#;#;#m", "\x1b[?#h", "\x1b[?#l", "\x1b[8;#;#t", "\x1b[>#;#u", "\x1b[#;#;#;#$$r",
+    "\x1b]9;4;#;#\x07", "\x1b]133;D;#\x07", "\x1b]4;#;rgb:#/#/#\x07", "\x1b]1337;ReportCellSize=#\x07",
+    "\x1b_Ga=T,f=32,s=1,v=1,i=#,p=#,c=#,r=#,X=#,Y=#,z=#;AQIDBA==\x1b\\", "\x1b_Ga=T,f=32,s=#,v=#,x=#,y=#,w=#,h=#;AQIDBA==\x1b\\", "\x1b_Ga=p,i=#,p=#,c=#,r=#,x=#,y=#,w=#,h=#\x1b\\", "\x1b_Ga=p,i=#,P=#,Q=#,H=#,V=#\x1b\\",
+]
+priv const PLAIN: [str; 14] = ["a", "wide \u{4f60}\u{597d}", "\u{1f469}\u{200d}\u{1f680}", "\r\n", "\x1b[2J", "\x1bM", "\x1bD", "\x1b[?1049h", "\x1b[?1049l", "\x1b7", "\x1b8", "\x1b#8", "\x1bc", "\x1b]7;file://h/%a\u{e9}\x07"]
+
+priv fn Dice.sequence(mut d: Dice) -> str {
+    if d.below(4) == 0 { return d.one(PLAIN) }
+    let out = ""
+    for part in d.one(ODD).split("#") { if out != "" { out = "$out${d.one(NUMBERS)}" }; out = "$out$part" }
+    out
+}
+
+test "nothing that a program writes ends the server" {
+    let d = Dice { n: 20_270_101 }
+    for _ in 0..40u64 {
+        let s = small_screen(1 + d.below(90).to_u16(), 1 + d.below(30).to_u16())
+        for step in 0..120u64 {
+            let wrote = std.bytes.of_str(d.sequence())
+            // Some of it does not come whole.
+            s.write(wrote[..if d.below(20) == 0 { d.below(wrote.len() + 1) } else { wrote.len() }])
+            if step % 30 == 7 { let _ = s.resize(Size { cols: 1 + d.below(120).to_u16(), rows: 1 + d.below(40).to_u16(), cell_w: 1 + d.below(20).to_u16(), cell_h: 1 + d.below(30).to_u16() }) }
+            if step % 20 == 19 { let _ = s.picture(d.below(200)) }
+        }
+        assert s.state(50, true).size.cols == s.size.cols
+        let _ = s.text(50)
+        let _ = s.open_bytes()
+        if s.whole() is .Some(all) { let size = s.size; let _ = try Screen.from_whole(move all, size, Kept { lines: 100 }) }
+    }
+}
+
+test "no place of a pointer ends the server" {
+    let places = [0.0f64, -1.0, 65_536.5, 2_147_483_648.0, -2_147_483_649.0, 1.0e39, -1.0e300, std.f64.from_bits(0x7FF0_0000_0000_0000), std.f64.from_bits(0x7FF8_0000_0000_0000)]
+    let heard = 0u64
+    for modes in ["", "\x1b[?1006h", "\x1b[?1015h", "\x1b[?1005h", "\x1b[?1016h"] {
+        let s = small_screen(80, 24)
+        s.write(std.bytes.of_str("\x1b[?1003h$modes"))
+        for action in [0u32, 2, 1] { for x in places { for y in places {
+            let event = std.bytes.Bytes.new()
+            event.push_byte(EVENT_POINTER)
+            event.push_u32_be(action)
+            event.push_u32_be(1)
+            event.push_bytes([0, 0])
+            event.push_u64_be(x.to_bits())
+            event.push_u64_be(y.to_bits())
+            if (try read_act(event.view_of())) is .Ok(act) { let _ = try s.typed(act); heard += 1 }
+        } } }
+    }
+    assert heard == 5 * 3 * 9 * 9
+}
+
+test "no size that is asked for ends the server" {
+    let s = small_screen(80, 24)
+    for asked in [(80u32, 10_000u32), (1, 65_535), (10_000, 1), (80, 24), (500, 4_294_967_295), (0, 0), (65_535, 2), (80, 24)] {
+        for n in 0..30u64 { s.write(std.bytes.of_str("line $n\r\n")) }
+        let _ = s.resize(Size.of(asked.0, asked.1, 8, 16))
+        let _ = s.picture(5000)
+        let _ = s.text(50)
+        let all = s.whole() ?? { assert false; return }
+        let _ = try Screen.from_whole(move all, s.size, Kept { lines: 100 })
+        assert s.state(50, true).size == s.size
+    }
+}
+
+test "a sequence may come in two parts, and its terminal go on elsewhere in between" {
+    let d = Dice { n: 7 }
+    let all: Vec<str> = []
+    for odd in ODD { all.push(std.text.join(odd.split("#"), "2")) }
+    for plain in PLAIN { all.push(plain.clone()) }
+    for text in all {
+        let bytes = std.bytes.of_str("one\r\ntwo$text three")
+        let whole = small_screen(40, 6)
+        whole.write(bytes)
+        for cut in 1..bytes.len() {
+            let parts = small_screen(40, 6)
+            parts.write(bytes[..cut])
+            if d.below(4) == 0 {
+                let size = parts.size
+                let (kept, rest) = Screen.from_whole(parts.whole() ?? { continue }, size, Kept { lines: 100 })?
+                parts = kept
+                parts.fill(mut rest)
+            }
+            parts.write(bytes[cut..])
+            assert parts.text(50) == whole.text(50)
+        }
+    }
+}

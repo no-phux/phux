@@ -1,0 +1,147 @@
+/// What a program tells its terminal that others wait for.
+namespace terminal
+
+@derive(Eq, Show)
+pub enum Said {
+    Bell,
+    /// The title is another one.
+    Title,
+    /// So is the folder that it says it is in.
+    Folder,
+    /// OSC 9 and 777.
+    Note { title: str, body: str },
+    /// OSC 9;4, by its state: 0 none, 1 so far, 2 failed, 3 unknown, 4 waits.
+    Progress { state: u8, percent: Option<u8> },
+    /// A shell shows its prompt, and then reads what is typed (OSC 133).
+    Prompt,
+    Reads,
+    /// A command started, with its line if the shell gave it or marked what was typed, and one is over. An empty line is
+    /// a bare Return.
+    Runs { line: Option<str> },
+    Ran { code: Option<i32> },
+    /// The program's own word for how it is changed.
+    Status,
+    Reset,
+    /// The icon for its terminal, as it was sent (OSC 1337). An empty one takes it back.
+    Icon { icon: str },
+    /// It says how to start it again (OSC 7577). Whether that is so is for who knows the terminal's token.
+    Resumes { body: str },
+    /// The same in the older way, and that it takes it back.
+    Token(Option<Token>),
+}
+
+/// A variable as iTerm has them, in base64.
+priv const ICON: [u8] = b"SetUserVar=phux_icon="
+priv const ICON_BYTES: u64 = 64
+
+priv fn text_of(bytes: [u8]) -> str { std.text.from_utf8_lossy(bytes) }
+
+pub fn Screen.osc(mut s: Screen, body: [u8]) {
+    let .Some((command, at)) = engine.command_of(body) else { return }
+    let rest = body[at..]
+    match command {
+        0 | 2 => s.said.push(.Title),
+        7 => s.said.push(.Folder),
+        9 => s.osc9(rest),
+        133 => s.prompt(rest),
+        7577 => s.said.push(.Resumes { body: text_of(rest) }),
+        777 => s.note(rest),
+        1337 => if std.bytes.starts_with(rest, b"CurrentDir=") { s.said.push(.Folder) } else if std.bytes.starts_with(rest, ICON) { s.icon(rest[ICON.len()..]) },
+        // The clipboard (OSC 52) is for who looks: they get what the program wrote, and find it in that.
+        _ => {},
+    }
+}
+
+/// It may come without the `=` at its end. One that is no text changes nothing.
+priv fn Screen.icon(mut s: Screen, sent: [u8]) {
+    if sent.len() > ICON_BYTES { return }
+    let whole = std.bytes.Bytes.from_vec(sent.to_vec())
+    while whole.len() % 4 != 0 { whole.push_str("=") }
+    let .Ok(icon) = (try std.enc.base64_decode_vec(whole.view_of(), .Standard)) else { return }
+    if (try std.text.from_utf8(icon)) is .Ok(icon) { s.said.push(.Icon { icon }) }
+}
+
+/// A notification, except for ConEmu's numbered commands.
+priv fn Screen.osc9(mut s: Screen, rest: [u8]) {
+    if std.bytes.starts_with(rest, b"4;") { if progress_of(rest[2..]) is .Some(p) {
+        if p is .Progress { state, percent } { s.progress = "4;$state;${if percent is .Some(n) { "$n" } else { "" }}" }
+        s.said.push(p)
+        return
+    } }
+    if std.bytes.starts_with(rest, b"9;") { s.said.push(.Folder); return }
+    s.said.push(.Note { title: "", body: text_of(rest) })
+}
+
+priv fn progress_of(rest: [u8]) -> Option<Said> {
+    let semi = std.bytes.find_byte(rest, 0, rest.len(), ';')
+    if semi != 1 || rest[0] < '0' || rest[0] > '4' { return .None }
+    let state = rest[0] - '0'
+    if state == 0 || state == 3 { return .Some(.Progress { state, percent: .None }) }
+    let percent: Option<u8> = if state == 1 { .Some(0) } else { .None }
+    if semi < rest.len() { if engine.number(rest[semi + 1..]) is .Some(v) { percent = .Some(std.num.min(v, 100).to_u8()) } }
+    .Some(.Progress { state, percent })
+}
+
+/// `OSC 777 ; notify ; title ; body`.
+priv fn Screen.note(mut s: Screen, rest: [u8]) {
+    if !std.bytes.starts_with(rest, b"notify;") { return }
+    let end = std.bytes.find_byte(rest, 7, rest.len(), ';')
+    if end < rest.len() { s.said.push(.Note { title: text_of(rest[7..end]), body: text_of(rest[end + 1..]) }) }
+}
+
+priv fn Screen.prompt(mut s: Screen, rest: [u8]) {
+    if rest.is_empty() || (rest.len() > 1 && rest[1] != ';') { return }
+    let options = if rest.len() > 2 { rest[2..] } else { rest[0..0] }
+    match rest[0] {
+        'A' | 'N' | 'P' => { s.forgets_work(); s.said.push(.Prompt) },
+        'B' | 'I' => { s.reads_here(); s.said.push(.Reads) },
+        'C' => {
+            let given = line_of(options)
+            let line = if given == "" { s.typed_line() } else { Option.Some(given) }
+            s.typed_from = .None
+            s.said.push(.Runs { line })
+        },
+        'D' => s.said.push(.Ran { code: engine.signed(options[0..std.bytes.find_byte(options, 0, options.len(), ';')]) }),
+        _ => {},
+    }
+}
+
+/// At a prompt, and after its end, nothing works or waits any more, whatever it said last.
+pub fn Screen.forgets_work(mut s: Screen) {
+    let was = s.statuses.len()
+    s.statuses = s.statuses.filter { one => !(has_state(one.1, "working") || has_state(one.1, "blocked")) }
+    if s.statuses.len() != was { s.said.push(.Status) }
+}
+
+priv fn has_state(said: std.bytes.Bytes, state: str) -> bool { std.bytes.starts_with(said.view_of(), std.bytes.of_str("\x1b]7501;state=$state")) }
+
+priv fn line_of(options: [u8]) -> str {
+    if engine.option_of(options, "cmdline_url") is .Some((from, to)) { return text_of(engine.percent_decoded(options[from..to]).view_of()) }
+    if engine.option_of(options, "cmdline") is .Some((from, to)) { return text_of(engine.shell_unquoted(options[from..to]).view_of()) }
+    ""
+}
+
+/// An empty one takes it back.
+priv fn Screen.hears_token(mut s: Screen, app: str, token: str) {
+    let said = Token { app: app.clone(), token: token.clone() }
+    if token == "" { s.said.push(.Token(.None)) } else if said.is_valid() { s.said.push(.Token(.Some(said))) }
+}
+
+/// Keeps it as a sequence that says it again, to an engine that goes on from here.
+pub fn Screen.status(mut s: Screen, status: vt.ProgramStatus) {
+    let .Report { state, fields } = status else { return }
+    if fields.any({ f => f.key == "resume" }) { s.hears_token(engine.field(fields, "app"), engine.field(fields, "resume")) }
+    let id = engine.field(fields, "id")
+    let clears = state is .Clear
+    let gone = s.statuses.len()
+    s.statuses = s.statuses.filter { one => !(one.0 == id || (clears && (id == "" || one.0.starts_with("$id/")))) }
+    gone -= s.statuses.len()
+    if clears { if gone > 0 { s.said.push(.Status) }; return }
+    if s.statuses.len() >= STATUSES { let _ = s.statuses.remove(0) ?? { return } }
+    let again = std.bytes.Bytes.new()
+    again.push_str("\x1b]7501;state=${match state { .Idle => "idle", .Working => "working", .Done => "done", .Waiting => "blocked", .Failed => "error", .Clear => "clear" }}")
+    for f in fields { if f.key != "state" && f.key != "resume" { again.push_str(":${f.key}=${f.value}") } }
+    again.push_str("\x1b\\")
+    s.statuses.push((id, again))
+    s.said.push(.Status)
+}

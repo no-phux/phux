@@ -10,6 +10,7 @@
 )]
 
 mod attacks;
+mod blood;
 mod cost;
 mod crash;
 mod creators;

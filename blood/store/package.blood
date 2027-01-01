@@ -1,0 +1,15 @@
+/// `store`: what a host's server knows, in the same SQLite file as the Rust server (docs/organization-store.md).
+Package {
+    name: "store"
+    version: "0.1.0"
+    deps: [Dep { name: "wire", source: .Path { path: "../wire" }, caps: [] }]
+    ffi: Ffi {
+        symbols: ["sqlite3_*", "memcpy", "statvfs"]
+        // `bun tools/main.ts blood-store` puts it there, as `.config/sqlite.json` says. It is what the Rust is built with.
+        common: Link {
+            c_sources: ["vendor/sqlite3.c"]
+            c_flags: ["-O2", "-DSQLITE_THREADSAFE=1", "-DSQLITE_DQS=0", "-DSQLITE_OMIT_LOAD_EXTENSION", "-DHAVE_USLEEP=1", "-w"]
+        }
+        linux: Link { libs: ["m"] }
+    }
+}
