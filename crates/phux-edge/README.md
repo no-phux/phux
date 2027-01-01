@@ -142,7 +142,8 @@ is. When the record of `guest` is taken back, its way ends at once.
 **For a command** (`phux attach box`, `--remote`) no server is needed. The command starts `phux-edge pipe box` with one end of a
 socket pair as descriptor 0, and with `pipe --start box` a server is started there if none runs. `phux-edge sign-in box`
 only opens the way, which stays open a while for whoever comes next. The first line back is empty when it got there, or `sign-in WHY`, `refused WHY` or `lost
-WHY`, as with `phux host-pipe`, which is the same code ([`pipe.rs`](src/pipe.rs)) behind a socket that the caller listens on. Then frames follow as on the local socket. `ssh` can still ask on the terminal.
+WHY`, as with `phux host-pipe`, which is the same code ([`pipe.rs`](src/pipe.rs)) behind a socket that the caller listens on. Then frames follow as on the local socket.
+`pipe` never asks: where ssh would have to, it says `sign-in WHY`, and `sign-in box` is what asks, on the terminal.
 Each new try is a new pipe. Keys and tokens never come into the command's own process.
 
 Over QUIC a 1.x server hangs up on a 2.0 client before its refusal is out. So a command whose pipe ended without a word
