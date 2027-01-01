@@ -190,8 +190,29 @@ priv fn mac_vars(all: [u8]) -> str {
     std.text.from_utf8_lossy(all[at..end])
 }
 
-/// Who is at the other end of a connection to `socket`, where the process `server` is.
-pub fn peer_of(pid: Option<i32>, socket: str, server: i32) -> Peer needs { std.sys.Fs, Bsd } {
+/// Whether macOS tells no variables of this process.
+priv fn tells_no_vars(pid: i32) -> bool needs { Bsd } {
+    if !(std.os.target() is .MacOs) { return false }
+    let all = mac_says([1, 49, pid]) ?? { return true }
+    !has_vars(mac_vars(all))
+}
+
+/// What else macOS has behind the arguments has names in small letters.
+priv fn has_vars(vars: str) -> bool { vars.split("\0").any({ one => one.starts_with("_") || !one.is_empty() && std.text.is_ascii_upper(one.byte(0)) }) }
+
+/// Whether the first of some programs lost what started it, and nobody can say what that was: the first process of its
+/// session is gone too. The system itself started what is in its own session, such as Terminal, and what leads one is a
+/// server of its own, such as tmux.
+priv fn lost_its_parents(pid: i32, first: Proc, leader: Option<Proc>) -> bool {
+    if first.session == 1 || first.session == pid { return false }
+    let .Some(one) = leader else { return true }
+    // Another has its number by now.
+    one.session != first.session || first.started != 0 && one.started > first.started
+}
+
+/// Who is at the other end of a connection to `socket`, where the process `server` is. With `mute` as if the system
+/// told no variables of any.
+pub fn peer_of(pid: Option<i32>, socket: str, server: i32, mute: bool = false) -> Peer needs { std.sys.Fs, Bsd } {
     let p = Peer { is_certain: false }
     let .Some(first) = pid else { return p }
     let (at, all, sessions): (i32, Vec<i32>, Vec<i32>) = (first, [], [])
@@ -218,7 +239,15 @@ pub fn peer_of(pid: Option<i32>, socket: str, server: i32) -> Peer needs { std.s
     if is_ours || !sessions.contains(1) {
         p.has_left = all.any({ one => is_of_a_maker(one, socket) || !is_ours && is_marked(one, socket) })
     }
+    if p.is_certain && !is_ours && !p.has_left { p.is_certain = !is_adrift(all, mute) }
     p
+}
+
+/// Whether nothing says where the first of these was started: neither what is above it, nor its session, nor a variable.
+priv fn is_adrift(all: [i32], mute: bool) -> bool needs { std.sys.Fs, Bsd } {
+    let pid = all[all.len() - 1]
+    let .Some(first) = proc_of(pid) else { return true }
+    lost_its_parents(pid, first, proc_of(first.session)) && (mute || all.all({ one => tells_no_vars(one) }))
 }
 
 /// Notes the first process of a session, and says whether this can look on. One that is there and can not be told from a
