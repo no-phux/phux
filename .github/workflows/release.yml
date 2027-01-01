@@ -352,11 +352,17 @@ jobs:
       - name: Write the release notes and range
         id: range
         if: needs.cli.result == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
           bun tools/main.ts changelog-section --tag "$TAG" --output "$RUNNER_TEMP/release-notes.md"
           git checkout --quiet "refs/tags/$TAG"
-          base="$(git describe --tags --match 'v[0-9]*' --abbrev=0 HEAD^ 2>/dev/null || git rev-list --max-parents=0 HEAD)"
+          # From the published release before this one: a tag may belong to a draft that nobody got.
+          base="$(gh release list --exclude-drafts --exclude-pre-releases --limit 200 --json tagName --jq '.[].tagName' \
+            | grep -E '^v[0-9]' | sort -V | awk -v tag="$TAG" '$0 == tag { print before } { before = $0 }')"
+          [[ -n $base ]] || { echo "::error::no published release before $TAG"; exit 1; }
           echo "base=$base" >> "$GITHUB_OUTPUT"
       - uses: linear/linear-release-action@dd4fc407f860b9460d2cf0b3fb1edd8985cf443f # v0.18.2
         if: needs.cli.result == 'success'
