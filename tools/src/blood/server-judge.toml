@@ -3,12 +3,9 @@
 # only grows: it names each test that passes and is not here. Every one of them
 # fails with a server that does nothing, so a pass says something.
 #
-# Some tests run phux_server within themselves and can not judge another one:
-# server::{agreed,asks,moving,page::ends,renamed,resource,tiles} and one in
-# server::line. Those that copy `phux` elsewhere, or start one of 1.x, get the
-# server in that copy.
+# Tests that copy `phux` elsewhere, or start one of 1.x, get the server in that copy.
 #
-# All but one of server::chats are not here either: the server starts the phux beside it as `phux creator chat`, and the command
+# All but one of server::chats are not here: the server starts the phux beside it as `phux creator chat`, and the command
 # line in Rust lacks that command. `switch-judge` holds them all.
 
 judges = [
