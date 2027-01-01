@@ -47,3 +47,22 @@ jobs:
       - run: bash packaging/blood-desktop/stable-install.sh dist
         env:
           UNSIGNED: ${{ inputs.unsigned }}
+      # The channel's list says what is out. phux 1.x leaves its server to run on, so an update from there shows nothing.
+      - name: Get the release that is out
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/from" && cd "$RUNNER_TEMP/from"
+          download() { "$GITHUB_WORKSPACE/.github/again.sh" gh release download --clobber -R "$GITHUB_REPOSITORY" "$@"; }
+          download channels --pattern stable.json
+          version="$(jq -er .products.phux.version stable.json)"
+          if [[ "$version" == [01].* ]]; then echo "::notice::phux $version is out: no update of a 2.0 server is shown"; exit 0; fi
+          download "v$version" --pattern "phux-*v$version-$TARGET.tar.gz*"
+          echo "FROM=$PWD" >>"$GITHUB_ENV"
+      - name: Update from it while a server runs
+        if: env.FROM != ''
+        run: bash packaging/blood-desktop/stable-update.sh dist "$FROM"
+        env:
+          UNSIGNED: ${{ inputs.unsigned }}
