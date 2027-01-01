@@ -156,7 +156,7 @@ function onBranch(branch: string, sha: string): string | undefined {
   }
 }
 
-const onMain = (sha: string): string | undefined => onBranch("main", sha);
+export const onMain = (sha: string): string | undefined => onBranch("main", sha);
 
 /** Where a commit had passed before it got there, and its compiler made what was published. phux 2.0 was on BLOOD. */
 const COMPILERS = ["main", "BLOOD"] as const;
@@ -167,7 +167,7 @@ function onCompilers(sha: string): string | undefined {
 }
 
 /** Take the one file NAME out of an artifact. */
-function fetched(zip: string, digest: string, name: string, into: string): void {
+export function fetched(zip: string, digest: string, name: string, into: string): void {
   const bytes = captureBytes(["gh", "api", zip], { timeoutMs: 180_000 });
   if (new Bun.CryptoHasher("sha256").update(bytes).digest("hex") !== digest) {
     throw new Failure("the bytes are not those GitHub recorded");
@@ -189,7 +189,7 @@ function fetchBranch(branch: string): void {
   download(["git", "fetch", "-q", "--no-tags", "--depth=513", "origin", ref], { cwd: ROOT });
 }
 
-const fetchMain = (): void => fetchBranch("main");
+export const fetchMain = (): void => fetchBranch("main");
 
 /** One that is gone has no commits that count. */
 function fetchCompilers(): void {
