@@ -47,9 +47,19 @@ pub fn read_rules(path: str) -> config.Config needs { std.sys.Fs } fails { Refus
     (config.load_file(path, config.Limits {}) catch { no => fail refused(no.text()) }).config
 }
 
+/// The file, when it has to be read again. One reading is under way at most, and what is asked from now on waits for
+/// the next: this one may have seen what was there before.
+pub fn Host.rereads_now(mut h: Host) -> Option<str> {
+    if !h.rereads || h.read_for is .Some(_) { return .None }
+    h.rereads = false
+    h.read_for = .Some(std.mem.take(mut h.reloads))
+    h.starts.tells.push(.Asked)
+    .Some(h.rules.path.clone())
+}
+
 /// What these settings are about counts from now on. While they are wrong nothing changes.
 pub fn Host.took_rules(mut h: Host, read: Result<config.Config, Refused>) {
-    let calls = std.mem.take(mut h.reloads)
+    let calls = std.mem.take(mut h.read_for) ?? []
     match read {
         .Err(no) => {
             h.starts.tells.push(.Unread(no.why.clone()))
@@ -70,7 +80,7 @@ pub fn Host.took_rules(mut h: Host, read: Result<config.Config, Refused>) {
 /// The clients of the owner hear by this value that they have to read their settings again too.
 priv const RELOADED: str = "phux.config.reload/v1"
 
-/// `host.reload`. Who asks while they are read already hears the same.
+/// `host.reload`. Those who ask before they are read hear the same.
 pub fn Host.reload(mut h: Host, i: u64, ask: Use) fails { edge.No } {
     h.reloads.push(h.waits_for(i, ask, h.method_of(ask.to, ask.method)?))
     h.rereads = true

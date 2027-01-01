@@ -134,7 +134,7 @@ priv fn Loop.rounds(mut l: Loop, mut host: Host, worker: store.Worker, files: Fi
         l.carry(mut host, worker, now)?
         for why in std.mem.take(mut host.notes) { std.sys.Stdio.eprintln("phux: warning: server: $why") }
         for one in std.mem.take(mut host.reads) { files.give(.Read(one.0, one.1.clone())) }
-        if std.mem.take(mut host.rereads) { host.starts.tells.push(.Asked); files.give(.Reread(host.rules.path.clone())) }
+        if host.rereads_now() is .Some(path) { files.give(.Reread(path)) }
         for one in move std.mem.take(mut host.ears.heard) { beside.tell(.Heard(move one)) }
         for one in move std.mem.take(mut host.starts.tells) { beside.tell(move one) }
         l.edges(mut host, now)

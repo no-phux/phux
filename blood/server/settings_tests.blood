@@ -56,3 +56,17 @@ test "after an upgrade with a broken file the settings of before count until it 
         assert !h.rules.is_unknown && h.rules.unread is .None
     }
 }
+
+test "who asks while the settings are read hears of the next reading" {
+    provide { std.sys.Host } {
+        let h = bare_host()?
+        h.reloads = [1]
+        h.rereads = true
+        assert h.rereads_now() is .Some(_) && h.read_for == Option.Some([1])
+        h.reloads.push(2)
+        h.rereads = true
+        assert h.rereads_now() is .None
+        h.took_rules(.Err(refused("broken")))
+        assert h.reloads == [2] && h.rereads_now() is .Some(_) && h.read_for == Option.Some([2]) && h.rereads_now() is .None
+    }
+}
