@@ -239,7 +239,10 @@ impl Terminals {
         let directory = directory.filter(|path| path.as_os_str().len() <= MAX_DIRECTORY_BYTES);
         let source = EngineSource::Fresh {
             command: Some(command),
-            seed: kept.as_ref().map_or_else(Vec::new, |kept| kept.seed(rows)),
+            seed: kept
+                .as_ref()
+                .filter(|_| !start.hints.as_made)
+                .map_or_else(Vec::new, |kept| kept.seed(rows)),
         };
         let reports = Reports {
             token,
