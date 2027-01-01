@@ -49,7 +49,7 @@ pub fn to_share(path: str, leave_out: Vec<str>) -> (share.Options, str, bool) ne
 priv fn found(path: str) -> (str, bool, bool) needs { phux.Io } fails { std.sys.IoError } {
     if std.sys.Fs.exists(path)? {
         let real = std.sys.Fs.resolve(path)?
-        return (real, std.sys.Fs.stat(real)?.kind is .Dir, false)
+        return (real, place.at_end(real)?.kind is .Dir, false)
     }
     let there = if path.starts_with("/") { path.clone() } else { "${std.sys.Fs.resolve(".")?}/${path}" }
     let rest = ""

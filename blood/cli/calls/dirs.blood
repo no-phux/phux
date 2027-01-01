@@ -28,7 +28,7 @@ pub fn list_dir(cwd: Option<str>, args: std.json.Value) -> std.json.Value needs 
 /// A link counts as what it leads to. One that leads nowhere is left out.
 priv fn listed(path: str, name: str, files: bool) -> Option<std.json.Value> needs { std.sys.Fs } {
     let at = std.path.join(path, name)
-    let is_dir = (std.sys.Fs.stat(at) ?? { return .None }).kind is .Dir
+    let is_dir = (place.at_end(at) ?? { return .None }).kind is .Dir
     if !is_dir && !files { return .None }
     let all: Vec<(str, std.json.Value)> = [("name", lua.text(name))]
     if (try std.sys.Fs.read_link(at)) is .Ok(_) { all.push(("symlink", .Bool { value: true })) }

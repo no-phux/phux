@@ -21,7 +21,7 @@ pub fn Around.program(a: Around, name: str) -> Option<str> needs { std.sys.Fs } 
 }
 
 pub fn is_program(path: str) -> bool needs { std.sys.Fs } {
-    let about = std.sys.Fs.stat(std.sys.Fs.resolve(path) ?? { return false }) ?? { return false }
+    let about = std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path)) ?? { return false }
     about.kind == .File && about.mode & 0o111 != 0
 }
 
@@ -70,7 +70,7 @@ pub fn Checkout.at(dir: str, around: Around) -> Checkout needs { Runs } fails { 
     Checkout { root, around: around.clone() }
 }
 
-pub fn is_folder(path: str) -> bool needs { std.sys.Fs } { (std.sys.Fs.stat(std.sys.Fs.resolve(path) ?? { return false }) ?? { return false }).kind == .Dir }
+pub fn is_folder(path: str) -> bool needs { std.sys.Fs } { (std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path)) ?? { return false }).kind == .Dir }
 
 pub fn Checkout.git(c: Checkout, args: [str], most: u64 = 4096) -> Ran needs { Runs } fails { Trouble } { c.around.git(c.root, args, most)? }
 

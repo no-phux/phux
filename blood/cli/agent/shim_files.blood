@@ -176,7 +176,7 @@ priv fn put_through(rc: str, text: str) needs { phux.Io } fails { Unfit } {
     let path = if (try std.sys.Fs.read_link(rc)) is .Ok(_) {
         std.sys.Fs.resolve(rc) catch { e => fail unfit("could not resolve shell rc symlink ${rc}: ${phux.line.in_words(e)}") }
     } else { rc.clone() }
-    let stat: Option<std.sys.Stat> = try std.sys.Fs.stat(path)
+    let stat: Option<std.sys.Stat> = try place.at_end(path)
     put(path, text, if stat is .Some(s) { (s.mode & 0o777).to_u32() } else { 0o600 })?
 }
 

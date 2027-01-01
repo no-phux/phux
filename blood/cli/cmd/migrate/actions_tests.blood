@@ -1,0 +1,12 @@
+namespace phux.migrate
+
+test "settings, the terminal UI and the agent's prompt know the same actions" {
+    let told = [name.clone() for (name, _, _) in ACTIONS]
+    for name in config.ACTIONS {
+        std.test.assert_eq("${name} is in actions.blood, with what it takes and does", told.contains(name), true)
+        std.test.assert_eq("${name} is in bphux.input.ACTION_NAMES", bphux.input.is_action(name), true)
+    }
+    for name in told { std.test.assert_eq("${name} is in config.ACTIONS", config.is_action(name), true) }
+    for name in bphux.input.ACTION_NAMES { std.test.assert_eq("${name} is in config.ACTIONS", config.is_action(name), true) }
+    std.test.assert_eq("no action is there twice", told.len(), config.ACTIONS.len())
+}

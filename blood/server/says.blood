@@ -1,0 +1,23 @@
+/// What the server says to whoever runs it: on its stderr, and in the file that PHUX_LOG names.
+namespace phuxd
+
+priv fn named_log() -> Option<str> needs { std.sys.Env } { std.sys.Env.var_non_empty("PHUX_LOG") }
+
+/// Makes that file ready before there is a socket. If it is a pipe, this waits for its reader, and nobody is told that the
+/// server is there while it does.
+pub fn opens_log() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    let path = named_log() ?? { return }
+    let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), .Append, 0o600) catch { _ => return std.sys.Stdio.eprintln("phux: warning: server: PHUX_LOG can't be written: $path") }
+    std.sys.Fs.close_quiet(move fd)
+}
+
+/// A pipe that nobody reads any longer loses it, and the server goes on.
+pub fn says(line: str) needs { std.sys.Env, std.sys.Stdio, std.os.Libc } {
+    std.sys.Stdio.eprintln(line)
+    let path = named_log() ?? { return }
+    let fd = std.os.open(path, std.os.O_WRONLY | std.os.O_APPEND | std.os.O_NONBLOCK | std.os.O_CLOEXEC, 0) ?? { return }
+    std.os.write_all(fd, std.bytes.of_str("$line\n")) ?? {}
+    std.os.close_quiet(move fd)
+}
+
+pub fn say_line(level: str, text: str) needs { std.sys.Env, std.sys.Stdio, std.os.Libc } { says("phux: ${level}: ${text}") }

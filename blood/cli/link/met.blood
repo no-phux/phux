@@ -62,7 +62,7 @@ priv fn locked_out(socket: str) -> Option<str> needs { phux.Io } {
     let path = socket.clone()
     let (what, needed): (str, u16) = ("socket", 0o600)
     loop {
-        let found = try std.sys.Fs.stat(path)
+        let found = try place.at_end(path)
         if found is .Ok(stat) {
             let mode = stat.mode & 0o777
             if mode & needed == needed { return .None }

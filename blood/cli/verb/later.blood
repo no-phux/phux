@@ -2,9 +2,7 @@
 namespace phux.later
 
 /// The same as `rust` in tools/src/blood/cli-judge.toml, without those that only phux itself runs.
-pub const NAMES: [str; 5] = [
-    "host join", "host renew", "host ticket", "migrate", "mission",
-]
+pub const NAMES: [str; 1] = ["mission"]
 
 /// The command that `word` is, below the one that `line` leads to.
 pub fn named(root: phux.Node, line: phux.Line, word: str) -> Option<str> {

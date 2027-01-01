@@ -131,11 +131,12 @@ fn a_relay_runs_until_it_is_ended() -> Tested {
         .spawn()?;
     let mut shown = relay.stderr.take().ok_or("no stderr")?;
     let (mut said, mut byte) = (Vec::new(), [0]);
-    while !String::from_utf8_lossy(&said).contains(&at) && shown.read(&mut byte)? == 1 {
+    // The banner, and after it the line of the log.
+    while !String::from_utf8_lossy(&said).contains("max_conns=") && shown.read(&mut byte)? == 1 {
         said.push(byte[0]);
     }
     let said = String::from_utf8_lossy(&said).into_owned();
-    assert!(said.contains(&at), "{said}");
+    assert!(said.contains(&at) && said.contains("max_conns="), "{said}");
     assert!(relay.try_wait()?.is_none());
     relay.kill()?;
     relay.wait()?;

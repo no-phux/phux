@@ -113,6 +113,26 @@ test "a review that is still read does not run out of time" {
     assert waits && !b.h.reviews_for_itself()
 }
 
+test "nor does one whose answer waits for the store" {
+    let b = new_bench()?
+    let block = b.block(b.ours)?
+    b.h.change(b.h.makers[0].caller(), .RunEnded { block, run: b.run_of(block), outcome: .Unobserved, why: .None }, Beside {})?
+    b.settle()
+    b.h.review_for_itself(block, false)
+    b.settle()
+    let number = b.h.calls.last
+    let said = creator.Reviewed { request_id: number, generation: wire.CreatorGeneration { n: 1 }, options: wire.Opaque { format: "", bytes: [] }, summary: wire.StartSummary { argv: ["/bin/true"] }, needs_owner: false }
+    b.h.change(state.Caller.server(), .Op(.BlockRename(wire.OpBlockRename { block, name: .Some("mine") })), Beside {})?
+    // What another says with this number is no answer.
+    b.h.heard(b.h.makers[0].id + 77, .Reviewed(said.clone()))
+    assert b.h.is_busy() && !b.h.has_answer(number, b.h.makers[0].id)
+    b.h.heard(b.h.makers[0].id, .Reviewed(said))
+    b.h.call_is_due(number)
+    assert b.h.reviews_for_itself()
+    b.settle()
+    assert !b.h.reviews_for_itself()
+}
+
 test "only what ended with a server goes on at the next start, and the rest says what it was" {
     let vi = Option.Some("vi")
     assert begins_after(.Unobserved, true, false)?.0

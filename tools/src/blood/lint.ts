@@ -124,6 +124,16 @@ export function bareItems(file: string, source: string): Finding[] {
   });
 }
 
+/** `Fs.stat`, which reads as if it told of the file and tells of a link to it. Its other name says so. */
+export function looksAtLinks(file: string, source: string): Finding[] {
+  return source.split("\n").flatMap((line, i) => {
+    if (!/\bFs\.stat\(/.test(line)) return [];
+    const text =
+      "`Fs.stat` tells of a link itself | fix: `place.at_end` or `Fs.stat_follow_os` for what it leads to, `Fs.lstat` for the link";
+    return [{ file, line: i + 1, rule: "stat_of_a_link", text }];
+  });
+}
+
 /** The line, counted from 1, that declares NAME, such as `desk.app.App.update` or a test's title. */
 export function declaredAt(source: string, name: string): number | undefined {
   const namespace = /^namespace ([\w.]+)/m.exec(source)?.[1];
@@ -257,7 +267,8 @@ function lintAt(place: Place, files: readonly string[], limit?: number): Finding
   });
   if (ran.late) throw new Late("the compiler takes too long");
   const said = findingsOf(ran.stdout || ran.stderr, place.from, sources);
-  return [...said, ...[...sources].flatMap(([file, source]) => bareItems(file, source))];
+  const own = [...sources].flatMap((one) => [...bareItems(...one), ...looksAtLinks(...one)]);
+  return [...said, ...own];
 }
 
 /** `Quick` leaves out what only CI looks for. */
