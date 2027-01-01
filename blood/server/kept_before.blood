@@ -12,21 +12,32 @@ priv const MOST_BEFORE: u64 = 3
 /// Called while this program is only tried, by the process `server`, which still is the one before. The system knows that
 /// one by its folder, whatever `Current` leads to by now. Once this takes its place nobody can tell any more.
 pub fn leaves_before(server: i32, socket: str) needs { std.sys.Fs, std.os.Libc, Bsd } {
-    let program = image_at(server) ?? { return }
-    if !program.ends_with("/$APP") { return }
     let path = "$socket.before"
     std.sys.Fs.remove(path) ?? {}
+    let program = image_at(server) ?? { return }
+    if app_of(program).is_none() { return }
     let file = made_for_us(path) ?? { return }
-    let _ = std.sys.Fs.write_at(file, 0, std.bytes.of_str(program)) ?? 0
+    let _ = std.sys.Fs.write_at(file, 0, std.bytes.of_str("${mark_of(server) ?? ""}$program")) ?? 0
     std.os.close_quiet(move file)
 }
 
-/// What may have run before the program that is `installed` now, the likeliest first. This one was `started` by that name.
-pub fn kept_before(installed: str, started: str, socket: str) -> Vec<str> needs { std.sys.Fs, std.os.Libc } {
-    let said = (std.sys.Fs.read_text("$socket.before") ?? "").trim().clone()
+/// What a process keeps when it becomes another program, and no later one has.
+priv fn mark_of(pid: i32) -> Option<str> needs { std.sys.Fs, Bsd } { .Some("$pid ${began_at(pid)?} ") }
+
+/// What was left there for this very process, and not for one that an earlier try was for. It is used once.
+pub fn ran_before(socket: str, pid: i32) -> str needs { std.sys.Fs, Bsd } {
+    let said = std.sys.Fs.read_text("$socket.before") ?? ""
     std.sys.Fs.remove("$socket.before") ?? {}
+    let mark = mark_of(pid) ?? { return "" }
+    if said.starts_with(mark) { said[mark.len()..].clone() } else { "" }
+}
+
+/// What may have run before the program that is `installed` now, the likeliest first. This one was `started` by that name.
+/// What `said` names is only asked first: it has to be one of those that lie there like any other, and nobody else may
+/// have put those there.
+pub fn kept_before(installed: str, started: str, said: str) -> Vec<str> needs { std.sys.Fs, std.os.Libc } {
     let beside = "${place.folder(installed)}/$UPDATED_FROM"
-    if std.sys.Fs.exists(beside) ?? false { return [beside] }
+    if is_ours(beside, .File, WORLD) && is_ours(place.folder(beside), .Dir, WORLD) { return [beside] }
     let .Some((all, _)) = app_of(installed) else { return [] }
     let now = std.sys.Fs.read_link("$all/Current") ?? { return [] }
     // Who went back to this one has tried the others. They would send each other back for ever.
@@ -34,7 +45,7 @@ pub fn kept_before(installed: str, started: str, socket: str) -> Vec<str> needs 
     let (found, when): (Vec<str>, std.Map<str, i64>) = ([], std.Map.new())
     for one in std.sys.Fs.list(all) ?? [] {
         let program = "$all/${one.name}/$APP"
-        if one.name == "Current" || one.name == now || !(std.sys.Fs.exists(program) ?? false) { continue }
+        if one.name == "Current" || one.name == now || !is_all_ours(program, all) { continue }
         let installed_at = (std.sys.Fs.lstat("$all/${one.name}") ?? { continue }).modified.ns
         when.insert(program.clone(), if store.is_same_file(said, program) { i64.MAX } else { installed_at })
         found.push(program)
@@ -43,6 +54,29 @@ pub fn kept_before(installed: str, started: str, socket: str) -> Vec<str> needs 
     found.sort_by_key { one => -(when.get_cloned(one) ?? 0) }
     found.truncate(MOST_BEFORE)
     found
+}
+
+/// Who may write there, apart from its owner.
+priv const WORLD: u16 = 0o002
+priv const OTHERS: u16 = 0o022
+
+/// The program, and each folder from there up to `all`. No link leads to another place.
+priv fn is_all_ours(program: str, all: str) -> bool needs { std.sys.Fs, std.os.Libc } {
+    if !is_ours(program, .File, OTHERS) { return false }
+    let dir = place.folder(program)
+    while dir.len() >= all.len() {
+        if !is_ours(dir, .Dir, OTHERS) { return false }
+        dir = place.folder(dir)
+    }
+    true
+}
+
+/// It decides what runs with everybody's sessions: this user has put it there, or the administrator.
+priv fn is_ours(path: str, kind: std.sys.FileKind, others: u16) -> bool needs { std.sys.Fs, std.os.Libc } {
+    if (std.sys.Fs.lstat(path) ?? { return false }).kind != kind { return false }
+    let is = std.os.lstat_bytes(std.bytes.of_str(path)) ?? { return false }
+    let uid = std.sys.stat_uid(is)
+    (uid == 0 || std.os.current_euid() == .Some(uid)) && std.sys.stat_mode(is) & others == 0
 }
 
 /// The folder with all releases, and the name of the one that a program is of.
