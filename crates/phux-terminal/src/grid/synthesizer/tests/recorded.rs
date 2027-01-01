@@ -63,31 +63,45 @@ fn escaped(bytes: &[u8]) -> String {
 }
 
 #[test]
-fn blood_draws_the_same_pictures() {
-    let synth = SnapshotSynthesizer::new().expect("synthesizer");
+fn blood_draws_the_same_pictures() -> Result<(), Box<dyn std::error::Error>> {
+    let synth = SnapshotSynthesizer::new()?;
     let mut files = vec![String::new()];
     for (wrote, lines) in cases() {
         let mut terminal = fresh(SIZE.0, SIZE.1);
-        kitty_replay::configure_terminal_for_kitty_graphics(&mut terminal).expect("images");
-        terminal.resize(SIZE.0, SIZE.1, 8, 16).expect("size");
+        kitty_replay::configure_terminal_for_kitty_graphics(&mut terminal)?;
+        terminal.resize(SIZE.0, SIZE.1, 8, 16)?;
         terminal.vt_write(wrote.as_bytes());
         let drawn = synth.synthesize_with_scrollback(&terminal, Some(lines));
-        let drawn = drawn.expect("picture");
+        let drawn = drawn?;
         let all = [drawn.scrollback, drawn.bytes].concat();
-        let case = format!("{lines}\n{}\n{}\n", escaped(wrote.as_bytes()), escaped(&all));
+        let case = format!(
+            "{lines}\n{}\n{}\n",
+            escaped(wrote.as_bytes()),
+            escaped(&all)
+        );
         // No file is larger than people read.
-        if files.last().is_none_or(|file| file.len() + case.len() > 19_000) {
+        if files
+            .last()
+            .is_none_or(|file| file.len() + case.len() > 19_000)
+        {
             files.push(String::new());
         }
-        files.last_mut().expect("a file").push_str(&case);
+        let last = files.last_mut().ok_or("no file")?;
+        last.push_str(&case);
     }
-    let made = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../blood/terminal/made");
+    let made = Path::new(&std::env::var_os("CARGO_MANIFEST_DIR").ok_or("not run by cargo")?)
+        .join("../../blood/terminal/made");
     for (n, file) in files.iter().enumerate() {
         let path = made.join(format!("pictures_{n}.txt"));
         if std::env::var_os("RECORD_PICTURES").is_some() {
-            std::fs::write(&path, file).expect("written");
+            std::fs::write(&path, file)?;
         }
-        let recorded = std::fs::read_to_string(&path).expect("recorded");
-        assert!(recorded == *file, "{} is not what is drawn now", path.display());
+        let recorded = std::fs::read_to_string(&path)?;
+        assert!(
+            recorded == *file,
+            "{} is not what is drawn now",
+            path.display()
+        );
     }
+    Ok(())
 }

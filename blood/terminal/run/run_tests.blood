@@ -167,6 +167,8 @@ test "programs are answered, and what they say is told with a limit" {
         defer { (move b).close() }
         let n = b.sh(r#"stty raw -echo; printf '\033[18t'; head -c 10 | od -An -c; i=0; while [ $i -lt 50 ]; do printf '\a'; sleep 0.01; i=$((i+1)); done; printf '\033]2;mine\007'; exit"#)?
         b.sees("8   ;   2   4   ;   8   0   t")?
+        b.ts.give_clipboard(n, b"hi", .Some(1), std.sys.Clock.now())
+        assert(b.verdict(n, 1)? == .Taken)
         let _ = b.ends(n)?
         let rings = b.news.filter { one => one.what == What.Bell }
         assert(rings.len() >= 1 && rings.len() <= 4)
