@@ -212,22 +212,25 @@ extension HandSurface {
 
     /// Lets go of the selection, and is done once its menu is gone. Paste is in the middle of that menu, which goes up and
     /// down with its row whenever the program prints. So the finger comes down beside the menu, where it never is. While
-    /// the app takes a new connection there is no pane to touch, and the menu may go with the old one.
+    /// the app takes a new connection there is no pane to touch. The menu is away with it and comes back with it.
     func letGo(at place: CGPoint) async throws {
         var beside: CGPoint?
         try await wait("the pane beside the menu of the selection") {
             beside = nil
+            guard self.inPane(place) else { return false }
             guard self.pickMenu("Copy") != nil else { return true }
             guard let last = self.pickMenu("Select All") else { return false }
             let at = CGPoint(x: last.maxX + 8, y: place.y)
-            guard phux_native_pane_at(self.handle, Float(at.x), Float(at.y)) else { return false }
+            guard self.inPane(at) else { return false }
             beside = at
             return true
         }
         guard let beside else { return }
         await touch([beside])
-        try await wait("the selection let go") { self.pickMenu("Copy") == nil }
+        try await wait("the selection let go") { self.inPane(place) && self.pickMenu("Copy") == nil }
     }
+
+    private func inPane(_ at: CGPoint) -> Bool { phux_native_pane_at(handle, Float(at.x), Float(at.y)) }
 
     /// No step pastes. A finger of the check that hits Paste puts the word it copied last at the prompt, and that looks as
     /// if the phone had sent letters twice.
