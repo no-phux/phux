@@ -19,6 +19,8 @@ net="phux-pkg-$$"
 cleanup() {
   docker rm -f "$net-pkgs" "$net-ubuntu" "$net-fedora" >/dev/null 2>&1 || true
   docker network rm "$net" >/dev/null 2>&1 || true
+  # The containers write as root.
+  docker run --rm -v "$TMP:/w" ubuntu:24.04 sh -c 'rm -rf /w/*' >/dev/null 2>&1 || true
   rm -rf "$TMP"
 }
 trap cleanup EXIT
