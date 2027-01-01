@@ -91,7 +91,7 @@ jobs:
           minisign -G -W -f -p key.pub -s key >/dev/null
           KEY="$(tail -n 1 key.pub)" perl -pi -e "s/^RELEASE_KEYS='.*'\$/RELEASE_KEYS='\$ENV{KEY}'/" scripts/install.sh
           grep -qF "$(tail -n 1 key.pub)" scripts/install.sh
-          # Made from the lockfile alone, by a job of release.yml.
+          # Made from what is in the repository, by a job of release.yml.
           echo '{}' >"dist/phux-$TAG.cdx.json"
           PHUX_MINISIGN_SECRET_KEY="$(cat key)" bash packaging/stage-release.sh "$TAG" dist no-image
           ls -l dist
