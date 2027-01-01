@@ -19,9 +19,10 @@ use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::runtime::Builder;
 use tokio::sync::{Notify, mpsc};
-use tokio::task::{JoinSet, LocalSet, spawn_local};
-use tokio::time::timeout;
+use tokio::task::{JoinSet, LocalSet, spawn_local, yield_now};
+use tokio::time::{Instant, sleep_until, timeout};
 
+use super::super::works::PAUSE;
 use crate::service::Service;
 use crate::{Heard, News, Question, Talk, Tested, pair};
 
@@ -40,6 +41,8 @@ pub(super) struct World {
     pub(super) posts: Vec<(String, Value)>,
     /// So many posts are done and get no answer.
     pub(super) cuts: usize,
+    /// How many of those who asked for them know that no answer comes.
+    given_up: usize,
     /// What was asked without a body.
     pub(super) gets: Vec<String>,
     /// What is not answered before somebody lets it go on.
@@ -161,6 +164,33 @@ impl Fake {
         self.world.borrow_mut().streams.clear();
     }
 
+    /// What `done` gives, without the waits between its posts, none of which is
+    /// answered.
+    ///
+    /// A clock that is paused goes on to the next deadline as soon as nothing
+    /// can run, and what is on its way between two sockets does not count: on a
+    /// Mac it is late, and the time is up before the first post is sent. So
+    /// this keeps the clock where it is until a post was given up.
+    pub(super) async fn hurried<T>(&self, done: impl Future<Output = T>) -> T {
+        tokio::time::pause();
+        self.world.borrow_mut().cuts = usize::MAX;
+        let clock = async {
+            let mut before = self.world.borrow().given_up;
+            loop {
+                while self.world.borrow().given_up == before {
+                    yield_now().await;
+                }
+                before += 1;
+                // Both wait for the same moment, and the clock goes right there.
+                sleep_until(Instant::now() + PAUSE).await;
+            }
+        };
+        tokio::select! {
+            done = done => done,
+            () = clock => unreachable!("it has no end"),
+        }
+    }
+
     pub(super) fn answers(&self, asked: &str, status: u16, answer: Value) {
         let answer = (status, answer);
         self.world
@@ -252,6 +282,10 @@ async fn serve(mut stream: TcpStream, world: Rc<RefCell<World>>) {
         world.borrow_mut().answer(asked, body)
     };
     let Some((status, answer)) = answer else {
+        let _ = stream.shutdown().await;
+        // Whoever asked hangs up when that arrives.
+        let _ = stream.read_u8().await;
+        world.borrow_mut().given_up += 1;
         return;
     };
     let answer = answer.to_string();
