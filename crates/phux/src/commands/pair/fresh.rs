@@ -23,12 +23,12 @@ pub(super) fn mint_pairing_credential(
     tokens: &std::path::Path,
     replace_token: Option<&str>,
     output: LinkOutput<'_>,
-) -> Option<phux_server::auth::MintedCredential> {
+) -> Option<phux_edge::auth::MintedCredential> {
     let (expires_at, first_use_by) = (output.expires_at, output.first_use_by);
     let minted = if replace_token.is_none() && expires_at.is_none() && first_use_by.is_none() {
-        phux_server::auth::mint_token(tokens)
+        phux_edge::auth::mint_token(tokens)
     } else {
-        phux_server::auth::mint_terminal_credential(tokens, replace_token, expires_at, first_use_by)
+        phux_edge::auth::mint_terminal_credential(tokens, replace_token, expires_at, first_use_by)
     };
     let minted = match minted {
         Ok(minted) => minted,
@@ -48,9 +48,9 @@ pub(super) fn mint_pairing_credential(
 /// Mint the single-use enrollment ticket a `--enroll` link carries,
 /// with the ceiling `phux host add` enrolls with. `None` after
 /// reporting a failure.
-pub(super) fn mint_enrollment_ticket() -> Option<phux_server::workload::tickets::MintedTicket> {
-    use phux_server::workload::tickets;
-    let paths = phux_server::workload::WorkloadPaths::from_env();
+pub(super) fn mint_enrollment_ticket() -> Option<phux_edge::workload::tickets::MintedTicket> {
+    use phux_edge::workload::tickets;
+    let paths = phux_edge::workload::WorkloadPaths::from_env();
     match tickets::mint_ticket(
         &tickets::tickets_path(&paths.registry),
         vec![crate::commands::enroll::HOST_ADD_WORKLOAD_SCOPE.to_owned()],

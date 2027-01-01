@@ -13,7 +13,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use jiff::Timestamp;
-use phux_server::workload::{self, MaterialError, WorkloadError, WorkloadPaths};
+use phux_edge::workload::{self, MaterialError, WorkloadError, WorkloadPaths};
 use usage::{Subcommands, ValueEnum};
 
 use super::duration::{DAY_MS, DurationArg, Secs};

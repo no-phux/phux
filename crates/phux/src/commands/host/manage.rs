@@ -359,7 +359,7 @@ fn hold_renewal(name: &str, role: HostRole) -> Result<Option<Waiting>, String> {
 /// joined machine under a name the hub no longer adopts.
 pub(super) fn inbound_rename_refusal(row: &HostRow) -> Option<CliError> {
     let inbound =
-        row.role == HostRole::Satellite && phux_server::hub::is_inbound_endpoint(&row.endpoint);
+        row.role == HostRole::Satellite && phux_edge::hub::is_inbound_endpoint(&row.endpoint);
     inbound.then(|| {
         CliError::new(
             codes::USAGE_ERROR,
