@@ -55,8 +55,10 @@ pub fn usual_socket() -> str needs { std.sys.Env, std.os.Libc } {
 priv fn usual_folder(named: Option<str>, login: Option<str>) -> str needs { std.sys.Env } {
     if named is .Some(run) { return "${run}/phux" }
     if login is .Some(run) { return "${run}/phux" }
-    "/tmp/phux-${std.sys.Env.var("UID") ?? std.sys.Env.var("USER") ?? "default"}"
+    "/tmp/phux-${user()}"
 }
+
+pub fn user() -> str needs { std.sys.Env } { std.sys.Env.var("UID") ?? std.sys.Env.var("USER") ?? "default" }
 
 /// What the login made for this user. There is none on a Mac.
 priv fn login_folder() -> Option<str> needs { std.os.Libc } {
@@ -113,6 +115,8 @@ pub fn Address.claim(named: str) -> Address needs { std.sys.Fs, std.sys.Env, std
         fail refused("${path} is ${what}, not a socket; phux leaves it as it is: name another path with `--socket` or PHUX_SOCKET")
     }
     let _ = private_folder(dir)?
+    // Once it is there: somebody else may have made it, before or just now.
+    if shared_folder(path) is .Some(why) { fail refused(why) }
     Address { lock: lock(path)?, path }
 }
 
