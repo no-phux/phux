@@ -1,5 +1,8 @@
 //! What the command line asks of `phux-edge`, on the built program.
 
+#[path = "forms/network.rs"]
+mod network;
+
 use std::error::Error;
 use std::io::{BufRead as _, BufReader, Read as _, Write as _};
 use std::os::fd::OwnedFd;
@@ -406,7 +409,6 @@ fn words_that_are_not_known_end_it() -> Tested {
     Ok(())
 }
 
-/// Read at run time, as the tests may run in another checkout.
 /// Everything that `phux workload` does, with its own words in the answer.
 #[test]
 fn keys_are_signed_listed_and_taken_back() -> Tested {
@@ -466,6 +468,7 @@ fn keys_are_signed_listed_and_taken_back() -> Tested {
     Ok(())
 }
 
+/// Read at run time, as the tests may run in another checkout.
 fn edge_bin() -> String {
     ["CARGO_BIN_EXE_phux-edge", "NEXTEST_BIN_EXE_phux-edge"]
         .into_iter()
