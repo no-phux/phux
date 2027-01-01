@@ -1,7 +1,7 @@
 # The command line
 
-`phux`, in Blood. Only the commands in `cmd/` exist; any other word fails and says so. Nothing falls back to the Rust
-program, which is the one that ships.
+`phux`, in Blood. Only the commands in `cmd/` exist; any other word fails and says so. This is the one that
+ships.
 
 ## Add a command
 
