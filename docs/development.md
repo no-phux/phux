@@ -296,7 +296,11 @@ faster on Intel and on AMD. For two release builds by hand:
 `bun tools/main.ts blood-echo --gate BEFORE AFTER`. It fails when the middle
 letter takes 1 ms longer to be drawn, or the slowest of twenty 5 ms longer
 while nothing else runs, and always allows as much as BEFORE differs from
-itself. `--late 2` makes AFTER answer 2 ms later, which must fail.
+itself. Beside a pane that floods it also fails when a megabyte of the flood
+takes a quarter longer, or, when BEFORE's server is in Blood too, longer than
+BEFORE differs from itself. CI compares with the build that is out as well, as
+soon as that one is in Blood. `--late 2` makes AFTER answer 2 ms later, which
+must fail.
 
 The counts cover a key, output, a picture for 20 viewers, lists of 200 blocks and a
 change among them, each for the owner and for a guest with eight narrow grants.

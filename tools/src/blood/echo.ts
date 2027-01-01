@@ -4,6 +4,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { cpus } from "node:os";
 import { join, resolve } from "node:path";
+import { carries } from "./carried.ts";
 import { Server } from "./live.ts";
 import { detour, lateServer } from "./late.ts";
 import { table } from "../lib/value.ts";
@@ -14,7 +15,7 @@ const LETTERS = Array.from("éøßñçåüþðæ");
 /** Writes 800 kB again and again, and how often into a file. */
 const FLOOD = 'i=0; while :; do seq 100000 199999; i=$((i+1)); echo $i >"$HOME/floods"; done';
 const FLOOD_MB = 0.8;
-/** So much longer a megabyte of a flood may take. Most of it is the system's work, and differs that much by itself. */
+/** So much longer a megabyte of a flood may take than with a server in Rust, which reads on a thread of its own. */
 const FLOOD_ROOM = 0.25;
 const FRAME = "\x1b[?2026h";
 const SHELL = ["/bin/bash", "--norc", "--noprofile", "-i"];
@@ -136,6 +137,8 @@ class Terminal {
 
   /** Processor time so far, in seconds. */
   spent(): number {
+    // Only Linux tells it in files.
+    if (process.platform !== "linux") return Number.NaN;
     // phux starts the client that it carries, and waits for it.
     const all = [this.#child.pid, ...children(this.#child.pid)];
     const ticks = all.map((pid) => {
@@ -224,7 +227,13 @@ class Typist {
   /** How often the flood was through. */
   #floods(): number {
     const file = join(this.server.env["HOME"] ?? "", "floods");
-    return existsSync(file) ? Number(readFileSync(file, "utf8")) : 0;
+    if (!existsSync(file)) return 0;
+    // The shell empties the file before it writes, which takes it no time.
+    for (const end = performance.now() + 2000; performance.now() < end;) {
+      const often = readFileSync(file, "utf8").trim();
+      if (often !== "") return Number(often);
+    }
+    throw new Error(`${file} stays empty`);
   }
 
   /** Milliseconds that a megabyte of the flood took. */
@@ -323,7 +332,15 @@ export function verdict(
   return { extra, may, slower: !(extra <= may) };
 }
 
-/** Whether somebody who types waits longer at `after` than at `before`. */
+/** How much longer a megabyte of the flood may take. A server in Blood has to be as fast as the one in Blood before it,
+ * as far as that one is as fast as itself, or a little would be lost each time. */
+export function floodRoom(rounds: readonly Round[], inBlood: boolean): number {
+  return inBlood
+    ? Math.max(...rounds.map(([was, again]) => Math.abs(was - again)))
+    : FLOOD_ROOM * median(rounds.map(([was, again]) => (was + again) / 2));
+}
+
+/** Whether somebody who types waits longer at `after` than at `before`, or a flood beside it does. */
 export async function echoGate(
   before: Side,
   after: Side,
@@ -334,6 +351,8 @@ export async function echoGate(
   // GitHub gives one or another, and a letter takes longer on some.
   say(`on ${cpus()[0]?.model ?? "an unknown processor"}`);
   const sides = [before, before, after];
+  // Only such a phux has a place for an edge.
+  const inBlood = carries("edge", before.phux) !== undefined;
   for (const scene of SCENES) {
     if (scene.room === undefined) continue;
     const [middle, slow] = scene.room;
@@ -363,7 +382,7 @@ export async function echoGate(
       const [was, again, is] = round.map((one) => one.flood);
       return [was ?? Number.NaN, again ?? Number.NaN, is ?? Number.NaN];
     });
-    const found = verdict(each, FLOOD_ROOM * median(each.map(([was, again]) => (was + again) / 2)));
+    const found = verdict(each, floodRoom(each, inBlood));
     slower ||= found.slower;
     const lines = each.map((round) => round.map((ms) => ms.toFixed(0)).join(" "));
     say(
