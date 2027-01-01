@@ -13,7 +13,8 @@
 //! whoever means to can drop the variables.
 //!
 //! A program may ask before its start is on record. It waits for that, and is
-//! taken for nobody when it waits too long.
+//! taken for nobody when it waits too long. So is one that goes on when its
+//! block is gone.
 //!
 //! A sandbox hides nothing here: the kernel gives the number that the process
 //! has for this server, also when it has another inside.
@@ -74,6 +75,21 @@ fn is_of_a_creator(pid: i32, socket: &Path) -> bool {
 fn is_below_this_server(pid: i32) -> bool {
     let this = std::process::id().cast_signed();
     pid != this && ancestry(pid).pids.contains(&this)
+}
+
+/// Whether this server started that process, or what started it, for a block.
+/// Such a program leads a session of its own. What the server runs itself, such
+/// as a hook, stays in the session of the server. What a creator starts is told
+/// by its environment.
+fn is_of_a_run(pid: i32, socket: &Path) -> bool {
+    let this = std::process::id().cast_signed();
+    let first = std::iter::successors(Some(pid), |pid| process_parent(*pid).filter(|up| *up > 1))
+        .take(GENERATIONS)
+        .find(|pid| process_parent(*pid) == Some(this));
+    let session = |pid: i32| getsid(Some(Pid::from_raw(pid))).ok();
+    first.is_some_and(|first| {
+        session(first).is_none_or(|of| Some(of) != session(this)) && !is_of_a_creator(first, socket)
+    })
 }
 
 /// Whether a process that is in no block was started in one, or by a creator.
@@ -139,13 +155,14 @@ impl Server {
     /// The owner, and the block they ask from when the process is in one.
     /// Whether it is in none has to be seen too: it is
     /// [`Evidence::Unconfirmed`] when not all processes above it can be read,
-    /// nothing says where it was started, or it has no number for this server (0). Ask [`Host::caller`] first: this
-    /// does not wait for a start.
+    /// it has no number for this server (0), it was started for a block that is
+    /// gone, or nothing says where it was started. Ask [`Host::caller`] first:
+    /// this does not wait for a start.
     pub(super) fn caller(&self, pid: i32) -> Caller {
         let block = sessions(pid).find_map(|leader| self.led_by(leader));
         let evidence = match block {
             Some(_) => Evidence::SameSession,
-            None if ancestry(pid).complete && placed::is_placed(pid) => Evidence::Issued,
+            None if self.is_outside(pid) => Evidence::Issued,
             None => Evidence::Unconfirmed,
         };
         Caller {
@@ -155,9 +172,18 @@ impl Server {
         }
     }
 
+    /// Whether it is seen that this process, which is in no block, was started
+    /// outside of this server's blocks.
+    fn is_outside(&self, pid: i32) -> bool {
+        ancestry(pid).complete && !is_of_a_run(pid, &self.at) && placed::is_placed(pid)
+    }
+
     /// Whether this process was started in a block of this server or by a
     /// creator, and is in none now.
     pub(super) fn has_left_a_block(&self, pid: i32) -> bool {
+        if is_of_a_run(pid, &self.at) {
+            return true;
+        }
         let sessions: Vec<_> = sessions(pid).collect();
         let above = ancestry(pid).pids;
         let is_ours = above.contains(&std::process::id().cast_signed());
