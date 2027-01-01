@@ -1,6 +1,8 @@
 //! What a device may do on a computer that is linked to the one that it was
 //! paired with: no more than here, and only as long as it is paired here.
 
+use std::path::Path;
+
 use phux_client::blocks::{News, Once, State, same};
 use phux_client_core::blocks::Request;
 use phux_core::block::CloseTarget;
@@ -12,10 +14,21 @@ use crate::line::Computer;
 
 /// One that may do `scope` on everything, and a computer linked to its own.
 fn linked(scope: &str) -> Result<(Paired, Any), Box<dyn std::error::Error>> {
+    linked_to(scope, |_| vec!["/bin/cat".to_owned()])
+}
+
+/// The same with another program there, which gets the home of this one.
+pub(super) fn linked_to(
+    scope: &str,
+    program: impl Fn(&Path) -> Vec<String>,
+) -> Result<(Paired, Any), Box<dyn std::error::Error>> {
     let paired = Paired::at(Computer::socket, |_| Ok(scope.to_owned()))?;
     let far = Any::start(2);
-    far.does(&["new", "--json", "-s", "work", "--", "/bin/cat"]);
     let home = paired.here.home.path();
+    let program = program(home);
+    let program = program.iter().map(String::as_str);
+    let new = ["new", "--json", "-s", "work", "--"].into_iter();
+    far.does(&new.chain(program).collect::<Vec<_>>());
     stands_in(home, &far.command(&[]));
     let config = home.join(".config/phux/config.toml");
     let known = std::fs::read_to_string(&config)?;
