@@ -9,6 +9,6 @@ Package {
             caps: []
         }
     ]
-    caps: [.Fs, .Env]
-    test_caps: [.Fs, .Env, .Clock]
+    caps: [.Fs, .Env, .Process]
+    test_caps: [.Fs, .Env, .Clock, .Process]
 }
