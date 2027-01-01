@@ -1,0 +1,33 @@
+# Thrown away after one run.
+name: try-lists
+on:
+  push:
+    branches: [try/package-lists]
+permissions:
+  contents: read
+jobs:
+  rehearse:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: bash packaging/test-linux-packages.sh v2.0.2 v2.0.3
+        env:
+          GH_TOKEN: ${{ github.token }}
+  public:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          AGAIN_PAUSES: 20 40 80
+        run: |
+          set -euo pipefail
+          version="$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq '.tagName | ltrimstr("v")')"
+          installs() {
+            .github/again.sh docker run --rm -v "$PWD/scripts:/s:ro" -e PHUX_NO_SERVICE=1 "$1" sh -euc \
+              "$2 && sh /s/install.sh && phux --version | tee /dev/stderr | grep -qF 'phux $version'"
+          }
+          installs ubuntu:22.04 "apt-get update -qq && apt-get install -y -qq ca-certificates curl >/dev/null"
+          installs fedora:43 true
