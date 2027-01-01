@@ -1,0 +1,65 @@
+/// The `PHUX_*` variables that are not for people to set: what each group is for, and its names. `phux.help.ENVIRONMENT` has
+/// the others. A name that is in neither is one that nothing reads.
+namespace phux.reference
+
+pub struct Names { pub title: str, pub about: str, pub names: str }
+
+pub const RESERVED: [Names; 10] = [
+    Names { title: "Set in a pane", about: r#"The server sets these for the program a pane runs. `PHUX_TERMINAL_ID` is the pane's id as bare digits; `phux` verbs read it to mean "this pane" in a process that still runs there. `PHUX_TERMINAL_SERVER` is the socket of the server that gave that id, also where you set `PHUX_SOCKET` to another one."#, names: """
+        PHUX_FD_SHRINK_CWD PHUX_FD_SHRINK_STRICT_CWD PHUX_TERMINAL_ID PHUX_TERMINAL_SERVER PHUX_ZDOTDIR
+        """ },
+    Names { title: "Set for a creator", about: "phux sets it for a creator that it starts, and all that this one starts inherits it: the socket of the server that it makes blocks for. By it that server knows that a program is not you.", names: """
+        PHUX_CREATOR_SERVER
+        """ },
+    Names { title: "Set for an agent", about: r#"phux sets these when it starts or wraps an agent, and the agent integrations read them. A launch template spells two of them as `${PHUX_AGENT_SESSION_ID}` and `${PHUX_RESUME_TOKEN}`."#, names: """
+        PHUX_AGENT_ADDRESS PHUX_AGENT_EMIT_RAW PHUX_AGENT_ID PHUX_AGENT_KIND PHUX_AGENT_NAME PHUX_AGENT_PHUX_BIN PHUX_AGENT_PID PHUX_AGENT_REPORTING
+        PHUX_AGENT_TRANSCRIPT PHUX_BIN PHUX_RESUME_TOKEN
+        """ },
+    Names { title: "Set for hooks, plugin actions and link handlers", about: "phux sets these for a command it runs on an event, a plugin action or an opened link. [Plugins](../plugins.md) says which command gets which.", names: """
+        PHUX_ACTION_CONTEXT PHUX_BRANCH PHUX_CLIENT_ID PHUX_EVENT PHUX_EXIT_CODE PHUX_FOCUS PHUX_FROM PHUX_LINK_CWD PHUX_LINK_HOST PHUX_LINK_LINE
+        PHUX_LINK_PANE PHUX_LINK_PATH PHUX_LINK_URL PHUX_PANE PHUX_PLUGIN_ACTION_ID PHUX_PLUGIN_EVENT_ID PHUX_PLUGIN_ID PHUX_PLUGIN_INVOCATION
+        PHUX_PLUGIN_NAME PHUX_PLUGIN_PANE_ID PHUX_PLUGIN_ROOT PHUX_PLUGIN_STATE PHUX_PLUGIN_STATE_ROOT PHUX_PLUGIN_VERSION PHUX_REPO PHUX_SESSION
+        PHUX_TO PHUX_WINDOW PHUX_WORKTREE
+        """ },
+    Names { title: "Read by the agent integrations", about: "Settings of the packages under `integrations/`, which run the `phux` CLI.", names: """
+        PHUX_AGENT_TIMEOUT PHUX_CONTEXT_AWARENESS PHUX_TARGET
+        """ },
+    Names { title: "Read by the MCP server", about: "Set for a `phux mcp` that is to have the tools for shares and no others. It limits the tools and not the shares.", names: """
+        PHUX_SHARE_KEY
+        """ },
+    Names { title: "Passed between phux processes", about: "One phux process sets these for another: an upgrade handoff, a service manager's unit, an ssh bridge. Setting one by hand is not supported.", names: """
+        PHUX_ASKPASS PHUX_EDGE_CODE PHUX_EDGE_TOKEN PHUX_MCP_PID PHUX_PROBE_BUILD_KIND PHUX_PROBE_UPGRADE_BLOB PHUX_RECOVERY_TEST_SOCKET
+        PHUX_SERVICE_MANAGED PHUX_UNSEEDED PHUX_UPGRADE_LOG_LEVEL PHUX_UPGRADE_PRIVACY_AT_START PHUX_UPGRADE_SNAPSHOT_DIR PHUX_UPGRADE_SOURCE_EXE
+        PHUX_UPGRADE_STORE_LOCK PHUX_WAY
+        """ },
+    Names { title: "Unstable", about: "Read by the binary for tuning, diagnosis and maintainers' own verbs. They can change or go without notice. `PHUX_BLOOD_TUI` names the terminal UI to run in place of phux's own, and `PHUX_WEB_PAGE` the directory with the page that `phux web` gives out. `PHUX_WORKLOAD_MTLS` is retired and refused with the setting that replaced it; `PHUX_WT_ADDR` is retired with the WebTransport listener and ignored with a warning.", names: """
+        PHUX_AGENT_IDENTIFY_RECHECK_MS PHUX_AGENT_STARTUP_GRACE_MS PHUX_BLOOD_TUI PHUX_BRIDGE_WRITE_TIMEOUT_MS PHUX_DEMO_PANE
+        PHUX_DIRECT_PROBE_TIMEOUT_MS PHUX_DISTROS_DIR PHUX_ECHO_FAST PHUX_ECHO_HOPS PHUX_ENSURE_TIMEOUT_SECS PHUX_FIRST_QUIC_PORT
+        PHUX_FRAME_INTERVAL_MS PHUX_INPUT_GRACE_MS PHUX_NO_PANE_SCOPE PHUX_PLUGIN_GIT_TIMEOUT_MS PHUX_REC_MARK_DIR PHUX_RENDER_PROF
+        PHUX_REQUIRE_PAIRED PHUX_TTY_READINESS PHUX_WEB_PAGE PHUX_WORKLOAD_MTLS PHUX_WORK_IDLE_EXIT_SECS PHUX_WSL_DISTRO PHUX_WT_ADDR
+        """ },
+    Names { title: "Read by the installer", about: "The install script reads these; [Install](../install.md) documents the ones meant to be set.", names: """
+        PHUX_CHANNEL PHUX_DESKTOP_APPLICATIONS_DIR PHUX_DESKTOP_EXEC PHUX_DESKTOP_ICON PHUX_INSTALL_DIR PHUX_NO_MODIFY_PATH PHUX_NO_REPO
+        PHUX_NO_SERVICE PHUX_OS_RELEASE PHUX_REPO_URL PHUX_REQUIRE_SIGNATURE PHUX_VERSION
+        """ },
+    Names { title: "Repository tooling", about: "The build, the test runners, the release workflows and the development scripts of the phux repository. Normal product builds do not use these as runtime settings; optional qualification builds may read explicit test switches.", names: """
+        PHUX_AUTO_RELEASE PHUX_BASE_SHA PHUX_BINARY PHUX_BLESS_FROZEN PHUX_BLESS_WEB_FIXTURE PHUX_BLOOD_CLIENT PHUX_BUILD_BLOOD PHUX_BUILD_CHANNEL
+        PHUX_BUILD_SHA PHUX_CI_MBX PHUX_DECODE_FUZZ_ITERS PHUX_DECODE_FUZZ_SEED PHUX_DEMO_REPO PHUX_DESKTOP_DEV_SOCKET PHUX_DEV_CODESIGN_IDENTITY
+        PHUX_E2E PHUX_ENV PHUX_FFI_IOS_DEPLOYMENT_TARGET PHUX_FFI_MACOS_DEPLOYMENT_TARGET PHUX_GALLERY_OWNER PHUX_GLIBC_MAX PHUX_LIVE_PATH_TABLE_ONLY
+        PHUX_MACOS_MIN_MAX PHUX_MBX_EXPORT_HEADROOM PHUX_MINISIGN_SECRET_KEY PHUX_NEXTEST_FILTERSET PHUX_NEXTEST_PARTITION PHUX_NO_FORGE PHUX_NO_MBX
+        PHUX_NVIM_BIN PHUX_PACKAGES_GPG_KEY PHUX_PACKAGES_PUBLIC_KEY PHUX_PACKAGES_URL PHUX_PERF_BASELINE_UPDATE PHUX_PHONE_CONFIG PHUX_PHONE_HOME
+        PHUX_PHONE_REPO PHUX_PIXELS_DUMP PHUX_PI_REAL_SMOKE PHUX_PRIMARY_CHECKOUT PHUX_PRUNE_BASE PHUX_RELEASE_ARTIFACT PHUX_REV PHUX_RUNE_FEATURES
+        PHUX_RUNE_QUALIFICATION PHUX_SCRUB_CANARY PHUX_SOAK_ROUNDS PHUX_TOOLCHAIN_DIR PHUX_TRACE_DIR PHUX_UNIT_MODE PHUX_UNIT_TARGETS
+        PHUX_UPDATE_MIGRATE_GOLDENS PHUX_UPDATE_WIRE_SCHEMA PHUX_WORKTREE_LEASE_SECONDS PHUX_WORKTREE_OWNER PHUX_WORKTREE_TAKEOVER
+        PHUX_WORK_TEST_CHILD PHUX_WORK_TEST_EXPECT_BUSY PHUX_WORK_TEST_OP PHUX_WORK_TEST_OWNED PHUX_WORK_TEST_PATH PHUX_WORK_TEST_TITLE
+        """ },
+]
+
+/// What such a name begins and ends with, and what it is for.
+pub const FAMILIES: [(str, str, str); 3] = [
+    ("PHUX_", "_SESSION_ID", "the native session id an agent integration's `[session_identity] native_env` names"),
+    ("PHUX_NATIVE_", "", "reserved for the native agent host; a launch that sets one is refused"),
+    ("PHUX_TEST_", "", "test hooks; debug builds and the repository's own tests read them"),
+]
+
+pub fn Names.all(n: Names) -> Vec<str> { [w.clone() for w in n.names.replace("\n", " ").split(" ") if !w.is_empty()] }

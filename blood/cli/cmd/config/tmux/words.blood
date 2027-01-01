@@ -1,0 +1,175 @@
+/// What a command of tmux is in phux, and what an option is.
+namespace phux.cfg.tmux
+
+/// Whole lines: one more word, and it is not that command.
+priv const SAME: [(str, str, str); 21] = [
+    ("detach-client", "detach", ""),
+    ("last-pane", "last-pane", ""),
+    ("next-window", "next-tab", ""),
+    ("previous-window", "previous-tab", ""),
+    ("new-window", "new-tab", ""),
+    ("kill-pane", "kill-pane", "phux asks before killing the pane"),
+    ("rename-window", "rename-tab", ""),
+    ("rename-session", "rename-session", ""),
+    ("resize-pane -Z", "toggle-zoom", ""),
+    ("select-pane -t .+", "next-pane", ""),
+    ("select-pane -t .-", "previous-pane", ""),
+    ("switch-client -n", "next-session", ""),
+    ("switch-client -p", "previous-session", ""),
+    ("switch-client -l", "last-session", ""),
+    ("copy-mode", "copy-mode", "enters phux copy mode; navigation/selection keys differ"),
+    ("list-keys", "show-help", "opens phux help"),
+    ("command-prompt", "command-palette", "opens phux's action palette; tmux command syntax is not supported"),
+    ("choose-tree -Zw", "tab-picker", "opens phux's tab picker"),
+    ("choose-window", "tab-picker", "opens phux's tab picker"),
+    ("choose-tree -Zs", "session-picker", "opens phux's session picker"),
+    ("choose-session", "session-picker", "opens phux's session picker"),
+]
+
+pub fn action(name: str, args: Vec<toml.Entry>) -> toml.Value {
+    if args.is_empty() { return .Str(name.clone()) }
+    let out: Vec<toml.Entry> = [toml.Entry { key: "action", value: .Str(name.clone()) }]
+    out.append_cloned(args)
+    out.sort_by_key({ e => e.key.clone() })
+    .Table(out)
+}
+
+/// What `command` is, and what a person should know of the difference.
+pub fn meaning(command: Vec<str>, key: str, prefix: str, options: Vec<(str, str)>) -> Option<(toml.Value, Option<str>)> {
+    let words = without_message(command)
+    for (line, name, note) in SAME {
+        let whole: Vec<str> = [w.clone() for w in line.split(" ")]
+        if whole == words { return .Some((action(name, []), if note.is_empty() { .None } else { .Some(note.clone()) })) }
+    }
+    if words == ["split-window"] || words == ["split-window", "-v"] { return .Some((split("horizontal"), .None)) }
+    if words == ["split-window", "-h"] { return .Some((split("vertical"), .None)) }
+    if words.len() == 2 && words[0] == "select-pane" { return .Some((toward("focus-direction", words[1], .None)?, .None)) }
+    if (words.len() == 2 || words.len() == 3) && words[0] == "resize-pane" {
+        let amount = if words.len() == 3 { whole_number(words[2], 65535)? } else { 1 }
+        if amount == 0 { return .None }
+        return .Some((toward("resize-pane", words[1], .Some(amount))?, .None))
+    }
+    if words == ["send-prefix"] && (config.parse_chords(key) ?? []) == (config.parse_chords(prefix) ?? []) {
+        return .Some((.Str("none"), .Some("pressing the prefix twice sends it through in phux")))
+    }
+    if prompt(words) is .Some((name, note)) { return .Some((action(name, []), .Some(note.clone()))) }
+    numbered(command, options)
+}
+
+priv fn split(direction: str) -> toml.Value { action("split-pane", [toml.Entry { key: "direction", value: .Str(direction.clone()) }]) }
+
+priv fn toward(name: str, flag: str, amount: Option<i64>) -> Option<toml.Value> {
+    let way = match flag { "-L" => "left", "-R" => "right", "-U" => "up", "-D" => "down", _ => return .None }
+    let args: Vec<toml.Entry> = [toml.Entry { key: "direction", value: .Str(way) }]
+    if amount is .Some(n) { args.push(toml.Entry { key: "amount", value: .Int(n) }) }
+    .Some(action(name, args))
+}
+
+/// A message after the command says something and does nothing, if it is only text.
+priv fn without_message(command: Vec<str>) -> Vec<str> {
+    for i in 0..command.len() {
+        if command[i] != ";" { continue }
+        let rest = command[i + 1..].to_vec()
+        if rest.len() != 2 || rest[0] != "display" && rest[0] != "display-message" { return command.clone() }
+        let m = rest[1]
+        if m.starts_with("-") || m.contains("#(") || m.contains("#{") || m == ";" { return command.clone() }
+        return command[..i].to_vec()
+    }
+    command.clone()
+}
+
+/// Commands that ask something first, which phux does in its own way.
+priv fn prompt(words: Vec<str>) -> Option<(str, str)> {
+    if words.len() == 4 && words[0] == "confirm-before" && words[1] == "-p" {
+        if words[3] == "kill-window" { return .Some(("close-tab", "phux confirms closing the active tab using its own prompt")) }
+        if words[3] == "kill-pane" { return .Some(("kill-pane", "phux confirms killing the pane using its own prompt")) }
+    }
+    let line = std.text.join(words, " ")
+    if words.len() > 3 && (line == "command-prompt -I #W { rename-window %% }" || line == "command-prompt -I #W rename-window %%") { return .Some(("rename-tab", "opens phux's rename-tab prompt")) }
+    if words.len() > 3 && (line == "command-prompt -I #S { rename-session %% }" || line == "command-prompt -I #S rename-session %%") { return .Some(("rename-session", "opens phux's rename-session prompt")) }
+    if words.len() == 2 && words[0] == "source-file" && !words[1].starts_with("-") { return .Some(("reload-config", "reloads phux config, not the tmux file")) }
+    .None
+}
+
+/// `select-window -t :=3`. Only a number of the session that is shown, and no name.
+priv fn numbered(command: Vec<str>, options: Vec<(str, str)>) -> Option<(toml.Value, Option<str>)> {
+    if command.len() != 3 || command[0] != "select-window" || command[1] != "-t" { return .None }
+    let target = command[2].strip_prefix(":") ?? { return .None }
+    let first = whole_number(option(options, "base-index") ?? "0", 4294967295)?
+    let index = whole_number(target.strip_prefix("=") ?? target, 4294967295)? - first
+    if index < 0 { return .None }
+    .Some((action("select-tab", [toml.Entry { key: "index", value: .Int(index) }]), .Some("uses tab position after subtracting tmux base-index; gaps in tmux window numbering cannot be preserved")))
+}
+
+priv fn whole_number(text: str, most: i64) -> Option<i64> {
+    if text.is_empty() || text.len() > 10 || text.skip_bytes(0, { b => b >= '0' && b <= '9' }) != text.len() { return .None }
+    let n = std.num.parse_i64(text) ?? { return .None }
+    if n > most { .None } else { .Some(n) }
+}
+
+pub fn option(all: Vec<(str, str)>, name: str) -> Option<str> {
+    for (key, value) in all { if key == name { return .Some(value.clone()) } }
+    .None
+}
+
+/// The lines of `show-options`, in the order of their names.
+pub fn options_in(text: str) -> Vec<(str, str)> fails { config.Trouble } {
+    let out: Vec<(str, str)> = []
+    for line in text.split("\n") {
+        if line.trim().is_empty() { continue }
+        let words = config.shell_words(line) catch { e => fail plugin.trouble("cannot decode tmux option: ${e.message}") }
+        // An empty list is its name alone.
+        if words.is_empty() || words.len() > 2 { fail plugin.trouble("cannot decode tmux option: ${phux.cfg.shown(line)}") }
+        out.push((words[0].clone(), if words.len() == 2 { words[1].clone() } else { "" }))
+    }
+    out.sort_by_key({ row => row.0.clone() })
+    out
+}
+
+/// Options that phux has too: `(tmux, table, key)`.
+priv const OPTIONS: [(str, str, str); 5] = [
+    ("mouse", "defaults", "mouse"),
+    ("default-shell", "defaults", "shell"),
+    ("history-limit", "defaults", "history-limit"),
+    ("status-position", "status", "position"),
+    ("set-clipboard", "defaults", "clipboard-write"),
+]
+
+pub fn preferences(options: Vec<(str, str)>, window: Vec<(str, str)>, mut out: Plan) -> Vec<toml.Entry> {
+    let (defaults, status): (Vec<toml.Entry>, Vec<toml.Entry>) = ([], [])
+    for (name, table, key) in OPTIONS {
+        let .Some(said) = option(options, name) else { continue }
+        let .Some(value) = preference(name, said) else { out.note(name, "unsupported", "value has no direct phux equivalent"); continue }
+        let e = toml.Entry { key: key.clone(), value }
+        if table == "status" { status.push(e) } else { defaults.push(e) }
+        out.note(name, "mapped", "${table}.${key}")
+    }
+    for name in ["prefix2", "base-index", "default-command", "status-left", "status-right", "status", "status-style"] {
+        let said = option(options, name) ?? ""
+        if !said.is_empty() && std.text.ascii_lower_str(said) != "none" { out.note("${name} ${said}", "unsupported", "kept phux behavior; no automatic equivalent") }
+    }
+    for (name, said) in options { if name.starts_with("@") { out.note("${name} ${said}", "unsupported", "tmux plugin/user option; plugins are not ported") } }
+    for name in ["mode-keys", "pane-base-index"] { if option(window, name) is .Some(said) { out.note("${name} ${said}", "unsupported", "copy-mode keys and pane numbering differ in phux") } }
+    out.notes.push("Other tmux options retain phux defaults. Mouse behavior, scrollback byte limits, new-pane working directories, prompts, and copy-mode navigation differ; this is not a compatibility runtime.")
+    defaults.sort_by_key({ e => e.key.clone() })
+    let root: Vec<toml.Entry> = [toml.Entry { key: "defaults", value: .Table(defaults) }]
+    if !status.is_empty() { root.push(toml.Entry { key: "status", value: .Table(status) }) }
+    root
+}
+
+/// The table and the key of phux for an option, and the value if phux has one that is the same.
+pub fn setting(name: str, said: str) -> Option<(str, str, Option<toml.Value>)> {
+    for (theirs, table, key) in OPTIONS { if theirs == name { return .Some((table.clone(), key.clone(), preference(name, said))) } }
+    .None
+}
+
+priv fn preference(name: str, said: str) -> Option<toml.Value> {
+    match name {
+        "mouse" => match said { "on" => .Some(.Bool(true)), "off" => .Some(.Bool(false)), _ => .None },
+        "history-limit" => .Some(.Int(whole_number(said, 4294967295)?)),
+        "status-position" => if said == "top" || said == "bottom" { .Some(.Str(said.clone())) } else { .None },
+        // With `external` a copy of tmux itself still gets out, and one of a program in it does not.
+        "set-clipboard" => match said { "on" => .Some(.Str("allow")), "off" | "external" => .Some(.Str("deny")), _ => .None },
+        _ => if said.is_empty() { .None } else { .Some(.Str(said.clone())) },
+    }
+}

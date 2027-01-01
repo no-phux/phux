@@ -1,0 +1,69 @@
+/// Typing for a program, which may have to wait for a person.
+namespace phux.link
+
+/// Nobody may have typed for `ns`, and it waits for that no longer than `patience`.
+@derive(Copy, Eq, Show)
+pub struct Quiet { pub ns: u64, pub patience: u64 }
+
+/// From `--when-quiet` and `--timeout`.
+pub fn Quiet.of(when: Option<phux.Seconds>, timeout: Option<phux.Seconds>) -> Option<Quiet> {
+    let .Some(q) = when else { return .None }
+    .Some(Quiet { ns: q.ns, patience: if timeout is .Some(t) { t.ns } else { 60 * phux.SECOND } })
+}
+
+priv const LOOK: u64 = 200
+priv const GONE: str = "the agent it is for does not read there any more, so nothing was sent"
+
+/// Types `events` into a block, whole or not at all.
+pub fn Link.type_in(mut l: Link, to: Found, events: Vec<phux.events.Event>, quiet: Option<Quiet>) needs { phux.Io } fails { phux.Refusal } {
+    let _ = l.type_for(to, events, quiet, .None)?
+}
+
+/// The same, but only while the program called `reader` reads there. Returns what the server knows the input by.
+pub fn Link.type_for(mut l: Link, to: Found, events: Vec<phux.events.Event>, quiet: Option<Quiet>, reader: Option<str>) -> wire.OperationId needs { phux.Io } fails { phux.Refusal } {
+    let input = phux.events.packed(events)
+    let ms: Option<u32> = if quiet is .Some(q) { .Some(std.num.min(q.ns / phux.MS, 0xffffffff).to_u32()) } else { .None }
+    let until = if quiet is .Some(q) { std.sys.Clock.now() + q.patience } else { 0 }
+    let run = l.run_of(to)?
+    let (own, is_first) = (operation()?, true)
+    loop {
+        // An older server does not look who reads, so that is done here.
+        let looks = l.has(wire.FOR_READER)
+        if reader is .Some(name) && !looks && !phux.agents.reads(mut l, to, name)? { fail phux.refused("agent_mismatch", GONE, "", 2) }
+        let why = match try l.send_input(own, to.block, input, ms, reader) { .Ok(_) => return own, .Err(why) => why }
+        // The same operation again: a server that took it does not type it twice.
+        if why.is_lost() && is_first && l.comes_back() {
+            is_first = false
+            l.again()?
+            if run is .Some(_) && l.run_of(to)? != run {
+                fail phux.refused("outcome_unknown", "what ran there ended while the server was replaced, and nobody can say whether it got this", "", 1)
+            }
+            continue
+        }
+        if quiet is .None || !is_held(why) { fail refusal(why) }
+        if std.sys.Clock.now() >= until { fail phux.refused("timed_out", "someone kept typing there, so nothing was sent", "", 124) }
+        std.sys.Clock.sleep(std.time.millis(LOOK.to_i64()))
+        own = operation()?
+    }
+}
+
+priv fn is_held(why: phux.line.Trouble) -> bool {
+    let .Refused(no) = why else { return false }
+    if no.refusal is .Some(r) { r.reason == "not_taken" } else { false }
+}
+
+priv fn Link.run_of(mut l: Link, to: Found) -> Option<wire.RunId> needs { phux.Io } fails { phux.Refusal } {
+    let b = view_of(l.session(to.session)?, to.block.block) ?? { return .None }
+    if b.block.run is .Some(r) { .Some(r.id) } else { .None }
+}
+
+/// What a script may do after a failure: nothing was typed in the ones that `had` does not name.
+pub fn partly(no: phux.Refusal, had: Vec<str>) -> phux.Refusal {
+    let is_unknown = no.code == "outcome_unknown" || no.code == "server_disconnected" || no.code == "timeout"
+    let out = no.of_input(if had.is_empty() && !is_unknown { "not_applied" } else { "unknown" })
+    if !had.is_empty() {
+        out.message = "${no.message}; ${std.text.join(had, ", ")} got it before that"
+        out.remedy = "do not send it to the tag again: send it to each pane that lacks it"
+    }
+    out
+}

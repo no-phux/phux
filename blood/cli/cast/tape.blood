@@ -1,0 +1,62 @@
+namespace phux.cast
+
+/// What a terminal shows, as it becomes a recording.
+pub struct Tape {
+    priv started: u64,
+    /// The size of its first picture, and its last.
+    priv opening: Option<(u16, u16)> = .None,
+    priv size: Option<(u16, u16)> = .None,
+    pub events: Vec<Event> = [],
+    /// The start of a character whose rest has not come.
+    priv tail: Vec<u8> = [],
+}
+
+pub fn started() -> Tape needs { std.sys.Clock } { Tape { started: std.num.max(std.sys.Clock.wall().ns, 0).to_u64() / phux.SECOND } }
+
+/// A whole screen. The first one is where the recording starts.
+pub fn Tape.picture(mut t: Tape, size: (u16, u16), bytes: Vec<u8>, at: u64) {
+    let when = at
+    if t.size is .None { t.opening = .Some(size); when = 0 } else if t.size != .Some(size) { t.cut(at); t.events.push(Event { at, kind: .Resize, data: "${size.0}x${size.1}" }) }
+    t.size = .Some(size)
+    t.output(bytes, when)
+}
+
+/// A character that straddles two of them goes with the second.
+pub fn Tape.output(mut t: Tape, bytes: Vec<u8>, at: u64) {
+    t.tail.append_cloned(bytes)
+    let whole = std.bytes.utf8_safe_prefix_len(t.tail, t.tail.len())
+    let text = std.text.from_utf8_lossy(t.tail[..whole])
+    t.tail = t.tail[whole..].to_vec()
+    if !text.is_empty() { t.events.push(Event { at, kind: .Output, data: text }) }
+}
+
+/// What does not come whole any more is shown as broken.
+pub fn Tape.cut(mut t: Tape, at: u64) {
+    if t.tail.is_empty() { return }
+    t.tail = []
+    t.events.push(Event { at, kind: .Output, data: "\u{fffd}" })
+}
+
+/// The program ended, with -1 if nobody knows how.
+pub fn Tape.exit(mut t: Tape, status: Option<i32>, at: u64) {
+    t.cut(at)
+    t.events.push(Event { at, kind: .Exit, data: "${status ?? -1}" })
+}
+
+/// The end of the program stays last.
+pub fn Tape.marks(mut t: Tape, labels: Vec<str>, at: u64) {
+    if labels.is_empty() { return }
+    let ended: Option<Event> = try t.events.pop()
+    if ended is .Some(e) && !(e.kind is .Exit) { t.events.push(e.clone()); ended = .None }
+    let when = if ended is .Some(e) { e.at } else { at }
+    for l in labels { t.events.push(Event { at: when, kind: .Mark, data: l.clone() }) }
+    if ended is .Some(e) { t.events.push(e.clone()) }
+}
+
+/// Without a size there was no picture.
+pub fn Tape.cast(mut t: Tape, idle: Option<f64>) -> Option<Cast> {
+    t.cut(if t.events.is_empty() { 0 } else { t.events[t.events.len() - 1].at })
+    let (cols, rows) = t.opening?
+    if cols == 0 || rows == 0 { return .None }
+    .Some(Cast { header: Header { cols, rows, timestamp: .Some(t.started), idle }, events: std.mem.take(mut t.events) })
+}

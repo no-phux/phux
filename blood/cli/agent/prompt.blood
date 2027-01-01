@@ -1,0 +1,222 @@
+/// `phux agent prompt` and `send-keys`: input for the agent that is expected, and for no other.
+namespace phux.agents
+
+/// Hand an agent a turn's worth of work, with a delivery receipt
+///
+/// The prompt text and Enter ride one acknowledged, idempotent operation, so a caller that gets no answer can ask
+/// again without risking a duplicate turn. An older server or a pane on a linked machine is refused rather than
+/// downgraded. An OK means the bytes were queued, not consumed. If delivery comes back UNKNOWN, do not resend: read
+/// the pane.
+///
+/// `--wait` then blocks until an observed transition, as `phux agent wait` does. Two concurrent prompts to the same
+/// pane collide, and the later one is refused as busy.
+@derive(phux.Verb)
+@phux.Verb(name: "prompt", order: 130, tool: "acts", tool_name: "phux_agent_prompt",
+    schema: r#"{"properties":{"socket":{"description":null}}}"#, adds: "--wait",
+    says: "Deliver one single-line prompt through acknowledged, idempotent APPLY_INPUT and wait in the same process for a post-delivery lifecycle transition. This is the sound MCP completion primitive: splitting delivery and phux_agent_wait across calls can miss a fast turn. Admission is per pane: prompts to different panes run in parallel; serialize prompts to one pane. Success is a kernel tty-queue receipt, not proof the agent consumed the prompt. A timeout returns the canonical document with transition_observed=false; delivery still occurred. INPUT_DELIVERY_UNKNOWN is terminal: inspect the pane and do not resend.")
+pub struct Prompt {
+    /// Target selector (resolves to one pane).
+    @phux.Verb(complete: "targets", tool: "target")
+    pub target: str,
+    /// The prompt text. Single-line: a raw newline is refused.
+    @phux.Verb(tool: "text")
+    pub text: str,
+    /// Require the pane's declared agent name to be this one.
+    @phux.Verb(flag: "--expect-agent", value: "NAME", tool: "expect_agent")
+    pub expect_agent: Option<str>,
+    /// Require the pane's declared agent kind slug to be this one.
+    @phux.Verb(flag: "--expect-kind", value: "KIND", tool: "expect_kind")
+    pub expect_kind: Option<str>,
+    /// After delivering, block until the agent transitions into a lifecycle state.
+    @phux.Verb(flag: "--wait")
+    pub wait: bool,
+    /// Lifecycle state to wait for; repeat to OR several. Defaults to `idle`, `blocked`, `done`. Requires `--wait`.
+    @phux.Verb(flag: "--until", value: "STATE", tool: "until", schema: r#"{"maxItems":4}"#, says: "Post-delivery states to wait for, OR-ed. Default: idle, blocked, done.")
+    pub until: Vec<Until>,
+    /// Give up waiting after this long and exit 124. A bare number is seconds. The prompt was still delivered. Requires
+    /// `--wait` or `--when-quiet`; with `--when-quiet` it also caps the hold for a quiet pane (default 60s), and
+    /// running out of that sends nothing.
+    @phux.Verb(flag: "--timeout", value: "DURATION", tool: "timeout_secs", schema: r#"{"type":"integer","minimum":1,"maximum":3600}"#, adds: "600",
+        says: "Completion deadline in seconds. Default 600; bounded to 1..=3600.")
+    pub timeout: Option<phux.Seconds>,
+    /// Hold the prompt until no attached client has typed into the pane for this long and no typed line is left
+    /// unsubmitted, then send it whole. A bare number is seconds. Use it when a person may be typing in the pane.
+    @phux.Verb(flag: "--when-quiet", value: "DURATION")
+    pub when_quiet: Option<phux.Seconds>,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Prompted>,
+}
+
+/// Send keys to a pane, but only if it still hosts the expected agent
+///
+/// Like top-level `phux send-keys`, but it re-checks the pane's declared agent identity immediately before writing
+/// and refuses if the occupant changed. Every key is validated before any byte is written, and the batch rides one
+/// acknowledged operation. For prose you want an agent to act on, use `phux agent prompt`.
+@derive(phux.Verb)
+@phux.Verb(name: "send-keys", order: 160, tool: "acts", tool_name: "phux_agent_send_keys",
+    schema: r#"{"properties":{"socket":{"description":null}}}"#,
+    says: "Send keys to a pane, but only if it still hosts the expected agent. The agent-addressed sibling of phux_send_keys: it re-reads the pane's phux.agent/v1 record immediately before writing and REFUSES if the occupant changed, so a prompt cannot land in a shell that replaced the agent it was meant for. Use phux_send_keys when a pane, not an agent, is what you mean. Validation is all-or-nothing: every key spec is checked before a single byte is written, so a typo in the third key cannot leave the first two delivered. The whole batch uses acknowledged APPLY_INPUT. Success means write and flush completed on the PTY master (bytes reached the kernel tty queue), not that the agent consumed them. INPUT_DELIVERY_UNKNOWN is terminal: inspect the pane and do not resend.")
+pub struct SendKeys {
+    /// Target selector (resolves to one pane).
+    @phux.Verb(complete: "targets", tool: "target")
+    pub target: str,
+    /// Key specs: named keys (`Enter`, `C-c`, `M-x`, `Up`) or literal text. A literal run immediately before `Enter` is
+    /// sent as one submission-safe paste.
+    @phux.Verb(required: true, tool: "keys", schema: r#"{"minItems":1}"#)
+    pub keys: Vec<str>,
+    /// Require the pane's declared agent name to be this one.
+    @phux.Verb(flag: "--expect-agent", value: "NAME", tool: "expect_agent")
+    pub expect_agent: Option<str>,
+    /// Require the pane's declared agent kind slug to be this one.
+    @phux.Verb(flag: "--expect-kind", value: "KIND", tool: "expect_kind")
+    pub expect_kind: Option<str>,
+    @phux.Verb(with: true)
+    pub json: phux.Json<KeysSent>,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct KeysSent {
+    pub schema_version: u8 = 1,
+    pub terminal: str,
+    pub agent: SentTo,
+    /// How many.
+    pub keys: u64,
+    pub verified: bool = true,
+    pub delivery: str = "acked",
+    pub operation_id: str,
+    pub attempts: u32 = 1,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct SentTo { pub name: str, pub kind: Option<str> }
+
+@derive(std.Json, std.JsonSchema)
+pub struct Prompted {
+    pub schema_version: u8 = 1,
+    pub terminal: str,
+    pub delivery: str = "acked",
+    pub operation_id: str,
+    pub agent: PromptedOne,
+    pub pre_submit_state: str,
+    /// Nobody can say how old that state was.
+    pub staleness_bound_ms: Option<u64> = .None,
+    pub attempts: u32 = 1,
+    pub submit_ms: u64,
+    pub transition_observed: bool,
+    pub matched_by: Option<str>,
+    pub edge: Option<Transition>,
+    /// With `--wait`, how long that took.
+    pub waited_ms: Option<u64>,
+    pub degraded_to_polling: bool = false,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct PromptedOne { pub name: str, pub kind: Option<str>, pub state: str, pub session: Option<str> }
+
+/// How long a prompt may be.
+priv const LONGEST_PROMPT: u64 = 4096
+/// What one input may have, and how much is counted for each part of it besides its text.
+priv const MOST_EVENTS: u64 = 256
+priv const MOST_BYTES: u64 = 65536
+priv const AROUND: u64 = 283
+priv const EACH: u64 = 32
+
+priv fn unsent(at: str, move why: phux.Refusal) -> phux.Refusal {
+    why.message = "${at}: ${why.message}; nothing was sent"
+    why
+}
+
+priv fn too_large(at: str, unit: str, n: u64, most: u64, which: str) -> phux.Refusal {
+    unsent(at, phux.refused("input_too_large", "batch is ${n} ${unit}, over the ${most}-${unit} ${which}", "send less in one operation; phux will not split one batch across operations", 2))
+}
+
+priv fn check_text(at: str, text: str) fails { phux.Refusal } {
+    if text.is_empty() { fail unsent(at, phux.refused("prompt_empty", "the prompt text is empty", "pass the prompt text as the second argument", 2)) }
+    let lines = text.split("\n").len() - 1
+    if lines > 0 {
+        fail unsent(at, phux.refused("prompt_multiline", "the prompt text carries ${lines} raw newline(s); a pane that has not set bracketed-paste mode turns each one into a submission, and no client can observe that mode",
+            "send a single-line prompt; put multi-line content in a file the agent can read", 2))
+    }
+    if text.len() > LONGEST_PROMPT { fail too_large(at, "bytes", text.len(), LONGEST_PROMPT, "ceiling") }
+}
+
+/// A prompt says which of it is too long before anything else does.
+priv fn check_size(at: str, events: Vec<phux.events.Event>) fails { phux.Refusal } {
+    if events.len() > MOST_EVENTS { fail too_large(at, "events", events.len(), MOST_EVENTS, "protocol cap") }
+    let n = AROUND
+    for e in events { n += EACH + match e { .Key(k) => k.text.len(), .Paste(text) | .Untrusted(text) => text.len() } }
+    if n > MOST_BYTES { fail too_large(at, "bytes", n, MOST_BYTES, "protocol cap") }
+}
+
+/// What the agent that reads there is not, when it is not the one that is expected.
+priv fn other_than(r: Record, name: Option<str>, kind: Option<str>) -> Option<str> {
+    let (its, held) = ((r.kind ?? "").clone(), r.name.clone())
+    if name is .Some(want) && !is_same(held, want) && !(r.kind is .Some(_) && is_same(its, want)) { return .Some("'${held}', not '${want}'") }
+    if kind is .Some(want) && !is_same(its, want) { return .Some("'${held}' of kind '${its}', not kind '${want}'") }
+    .None
+}
+
+priv fn is_same(a: str, b: str) -> bool { std.text.ascii_lower_str(a.trim()) == std.text.ascii_lower_str(b.trim()) }
+
+priv struct Went { at: str, before: One, operation: wire.OperationId, ms: u64 }
+
+priv const DECLARE: str = "`phux send-keys --help` says how to type into the pane itself, and `phux agent set --help` how to declare the agent"
+
+/// Types `events` for the agent in `of`, if that is the one that is expected.
+priv fn send_to(mut l: phux.link.Link, of: phux.link.Found, events: Vec<phux.events.Event>, name: Option<str>, kind: Option<str>, quiet: Option<phux.link.Quiet>) -> Went needs { phux.Io } fails { phux.Refusal } {
+    let at = of.at.there()
+    check_size(at, events)?
+    l.watch(of.session)?
+    let none = unsent(at, phux.refused("no_agent_record", "the pane declares no phux.agent/v1 record, so there is no agent identity to verify", DECLARE, 2))
+    let before = agent_in(mut l, of.block.block, said_of(mut l, of.block.block)?)? ?? { fail none }
+    if other_than(before.record, name, kind) is .Some(who) {
+        fail unsent(at, phux.refused("agent_mismatch", "the pane is hosting ${who}", "re-resolve the target, or use `phux send-keys` if you meant the pane rather than the agent", 2))
+    }
+    // The state that a program told of outlives it, so without a name nobody can tell whether it still reads there.
+    let .Some(program) = before.record.kind.clone() else { fail none }
+    let started = std.sys.Clock.now()
+    let operation = l.type_for(of, events, quiet, .Some(program))?
+    Went { at, before, operation, ms: (std.sys.Clock.now() - started) / phux.MS }
+}
+
+priv fn send_keys(c: SendKeys, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    phux.keys.check(c.keys)?
+    let (l, rest) = phux.link.of(mut out, c.target)?
+    let of = l.block(rest)?
+    let went = send_to(mut l, of, phux.keys.events(c.keys), c.expect_agent, c.expect_kind, .None)?
+    let r = went.before.record
+    if out.json { out.answer(KeysSent { terminal: went.at.clone(), agent: SentTo { name: r.name.clone(), kind: r.kind.clone() }, keys: c.keys.len(), operation_id: went.operation.text() }) }
+    0
+}
+
+priv fn prompt(c: Prompt, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    if !c.wait && (!c.until.is_empty() || c.timeout is .Some(_) && c.when_quiet is .None) {
+        fail phux.refused("invalid_selector", "--until and --timeout describe a completion gate, which only --wait opens",
+            "add --wait, or drop them: without --wait this verb reports delivery, which is a different answer from completion", 2)
+    }
+    let until = words_of(c.until)
+    let started = std.sys.Clock.now()
+    let (l, rest) = phux.link.of(mut out, c.target)?
+    let of = l.block(rest)?
+    check_text(of.at.there(), c.text)?
+    let events: Vec<phux.events.Event> = [.Paste(std.bytes.of_str(c.text))]
+    events.append_cloned(phux.keys.events(["Enter"]))
+    let went = send_to(mut l, of, events, c.expect_agent, c.expect_kind, phux.link.Quiet.of(c.when_quiet, c.timeout))?
+    let got: Option<Turned> = if c.wait { .Some(turned(mut l, went.before, until, deadline_of(c.timeout))?) } else { .None }
+    let edge: Option<Transition> = if got is .Some(t) { t.edge.clone() } else { .None }
+    let took = (std.sys.Clock.now() - started) / phux.MS
+    let r = went.before.record
+    if out.json {
+        out.answer(Prompted {
+            terminal: went.at.clone(), operation_id: went.operation.text(), submit_ms: went.ms, pre_submit_state: r.state.clone(),
+            agent: PromptedOne { name: r.name.clone(), kind: r.kind.clone(), state: r.state.clone(), session: r.session.clone() },
+            transition_observed: edge is .Some(_), matched_by: if edge is .Some(_) { .Some("transition") } else { .None }, edge: edge.clone(),
+            waited_ms: if c.wait { .Some(took - std.num.min(went.ms, took)) } else { .None },
+        })
+    } else if edge is .Some(e) { out.line("${went.at}\t${r.name}\t${e.from} -> ${e.to}\tvia ${e.via}") }
+    let .Some(t) = got else { return 0 }
+    if edge is .Some(_) { return 0 }
+    // It was delivered, and no turn was seen to end. Both are said.
+    late(mut out, "prompt delivered to ${went.at} (operation ${went.operation.text()}), but no transition into a target state was observed before the timeout; it last held '${t.last}'",
+        "read the pane with `phux agent explain ${went.at}` before resending: the prompt was delivered, and resending is a duplicate turn")?
+}

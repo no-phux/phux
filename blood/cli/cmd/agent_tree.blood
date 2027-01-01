@@ -1,0 +1,184 @@
+/// `phux agent tree`: the elements of an application, which a program finds by name and not by where they are.
+namespace phux.agent.tree
+
+/// Read, follow, and mirror a pane's accessibility tree
+///
+/// An accessibility tree is a pane's child resource that a producer feeds with whole documents of an application's
+/// accessibility tree; `snapshot` reads the newest and `follow --until TEXT` waits on it. Needs a server that advertises
+/// `ACCESSIBILITY_TREE`.
+@derive(phux.Family)
+@phux.Family(name: "tree", order: 220)
+pub enum Trees { Click(Click), Follow(Follow), Snapshot(Snapshot), Open(Open), Publish(Publish), Mirror(Mirror) }
+
+/// Activate one element by node, not pixel: `--node ID` or `--name TEXT`
+@derive(phux.Verb)
+@phux.Verb(name: "click", order: 1, tool: "acts", tool_name: "phux_click_element",
+    says: "Click one element of an accessibility tree by node, not pixel, as `phux agent tree click`: name it by `node` (the `id` phux_tree_snapshot shows on each node) or by `name` (title or description, ignoring case; an exact name beats a substring) with an optional `role`. Several equal matches are an error listing their ids. The tree's producer presses the element (macOS AXPress, AT-SPI DoAction, a DevTools click on a page element); when the tree refuses input, or with `pixel`, the element's centre is clicked on the window surface beside it. Confirm with phux_tree_wait. Needs the owner socket or an `input@<control>` grant for the tree (and the surface on the pixel path). Not read-only, and destructive. Returns the node and `path` semantic or pixel.")
+pub struct Click {
+    /// The tree.
+    @phux.Verb(complete: "targets", tool: "target")
+    pub target: str,
+    /// The node's `id`, as the tree document gives it.
+    @phux.Verb(flag: "--node", value: "ID", tool: "node", says: "The node's `id`.", schema: r#"{"minLength":1,"maxLength":8192}"#)
+    pub node: Option<str>,
+    /// The node whose name (title or description) is TEXT, ignoring case; an exact name beats a substring.
+    @phux.Verb(flag: "--name", value: "TEXT", tool: "name", says: "The node's name.", schema: r#"{"minLength":1,"maxLength":8192}"#)
+    pub name: Option<str>,
+    /// With `--name`, only nodes of this role (`AXButton`, `push button`).
+    @phux.Verb(flag: "--role", value: "ROLE", needs: "--name", tool: "role", says: "With `name`, only nodes of this role (`AXButton`, `push button`, `button`).", schema: r#"{"minLength":1,"maxLength":8192}"#)
+    pub role: Option<str>,
+    /// Click the node's centre on the app's window surface beside the tree, skipping the producer's semantic action.
+    @phux.Verb(flag: "--pixel", tool: "pixel", says: "Click the centre on the window surface, skipping the producer's action.")
+    pub pixel: bool,
+    /// After the click, wait until a tree document contains this text.
+    @phux.Verb(flag: "--wait-until", value: "TEXT")
+    pub wait_until: Option<str>,
+    /// Give up waiting after this long. A bare number is seconds.
+    @phux.Verb(flag: "--timeout", value: "DURATION", needs: "--wait-until")
+    pub timeout: Option<phux.Seconds>,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Clicked>,
+}
+
+/// Print every document as it arrives
+@derive(phux.Verb)
+@phux.Verb(name: "follow", order: 2)
+pub struct Follow {
+    /// The tree.
+    @phux.Verb(complete: "targets")
+    pub target: str,
+    /// Stop as soon as a document contains this text.
+    @phux.Verb(flag: "--until", value: "TEXT")
+    pub until: Option<str>,
+    /// Give up after this long. A bare number is seconds.
+    @phux.Verb(flag: "--timeout", value: "DURATION")
+    pub timeout: Option<phux.Seconds>,
+    @phux.Verb(with: true)
+    pub json: phux.Json<phux.document.Tree>,
+}
+
+/// Print the tree's newest document, control characters shown as signs
+@derive(phux.Verb)
+@phux.Verb(name: "snapshot", order: 3, tool: "writes", tool_name: "phux_tree_snapshot",
+    says: "Read an accessibility tree's newest JSON document and its `seq`; `seq` 0 with a null document means nothing is published yet. Reads through an attach, which the kind table counts as a binding, so it is not annotated read-only; the document `phux agent tree snapshot --json` prints.")
+pub struct Snapshot {
+    /// The tree.
+    @phux.Verb(complete: "targets", tool: "target")
+    pub target: str,
+    @phux.Verb(with: true)
+    pub json: phux.Json<phux.document.Tree>,
+}
+
+/// Open one for a program of yours
+@derive(phux.Verb)
+@phux.Verb(name: "open", hidden: true)
+pub struct Open {
+    /// Whatever it was given.
+    @phux.Verb(raw: true, hidden: true)
+    pub args: Vec<str>,
+}
+/// Replace what it shows
+@derive(phux.Verb)
+@phux.Verb(name: "publish", hidden: true)
+pub struct Publish {
+    /// Whatever it was given.
+    @phux.Verb(raw: true, hidden: true)
+    pub args: Vec<str>,
+}
+/// Show what runs already
+@derive(phux.Verb)
+@phux.Verb(name: "mirror", hidden: true)
+pub struct Mirror {
+    /// Whatever it was given.
+    @phux.Verb(raw: true, hidden: true)
+    pub args: Vec<str>,
+}
+
+/// `surface` and `pixel` were for a click at a place, and are always null.
+@derive(std.Json, std.JsonSchema)
+pub struct Clicked {
+    pub schema_version: u8 = 1,
+    pub node: str,
+    pub role: str,
+    pub name: str,
+    pub path: str = "semantic",
+    pub surface: Option<str> = .None,
+    pub pixel: Option<Vec<u32>> = .None,
+}
+
+pub fn run(c: Trees, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    match c {
+        .Click(one) => click(one, mut out)?,
+        .Follow(one) => {
+            let .Some(text) = one.until else { fail phux.agent.gone("tree follow without --until", "with `--until TEXT` it waits for a text, and `snapshot` prints what is there now") }
+            wait(one.target, text, one.timeout, mut out)?.print_as(.Tree, .None, mut out)?
+        },
+        .Snapshot(one) => {
+            let (l, rest) = phux.link.of_read(mut out, one.target)?
+            let block = l.block(rest)?.block
+            phux.agent.read(mut l, block, "tree")?.print_as(.Tree, .None, mut out)?
+        },
+        .Open(_) => fail phux.agent.gone("tree open", phux.agent.CREATES),
+        .Publish(_) => fail phux.agent.gone("tree publish", phux.agent.CREATES),
+        .Mirror(_) => fail phux.agent.only_in_one("tree mirror"),
+    }
+    0
+}
+
+@derive(std.Json)
+priv struct Node { node: str }
+
+priv fn click(c: Click, mut out: phux.Out) needs { phux.Io } fails { phux.Refusal } {
+    if c.pixel || c.wait_until is .Some(_) { fail phux.agent.gone("tree click --pixel or --wait-until", "without them it activates the element, and `phux agent tree follow --until` waits") }
+    let (l, rest) = phux.link.of(mut out, c.target)?
+    let block = l.block(rest)?.block
+    let read = phux.agent.read(mut l, block, "tree")?
+    if (c.node is .Some(_)) == (c.name is .Some(_)) {
+        fail phux.refused("usage_error", "name exactly one of `--node ID` or `--name TEXT`", "`phux agent tree snapshot TREE` shows each node's id and title", 2)
+    }
+    let e = phux.element.find(phux.element.all(read.as_tree().document), c.node, c.name ?? "", c.role)?
+    phux.agent.act(mut l, block, "click", std.json.encode(Node { node: e.id.clone() }))?
+    if out.json { out.answer(Clicked { node: e.id, role: e.role, name: e.name }) } else { out.line("clicked [${e.id}] ${e.role} ${phux.quoted(e.name)}") }
+}
+
+priv const LOOK_AGAIN: u64 = 200 * phux.MS
+
+/// The tree as soon as `text` is in it. One is made only for who asks.
+pub fn wait(target: str, text: str, timeout: Option<phux.Seconds>, mut out: phux.Out) -> phux.document.Document needs { phux.Io } fails { phux.Refusal } {
+    let (l, rest) = phux.link.of_read(mut out, target)?
+    let block = l.block(rest)?.block
+    let until: Option<u64> = if timeout is .Some(t) { .Some(std.sys.Clock.now() + t.ns) } else { .None }
+    loop {
+        let had = l.hurry(until)
+        let read = try phux.agent.read(mut l, block, "tree")
+        l.calm(had)
+        match read {
+            .Ok(tree) => if std.text.from_utf8_lossy(tree.bytes).contains(text) { return tree },
+            .Err(no) => if phux.poll.past(until) { fail late(timeout) } else { fail no_tree(mut l, rest, block, no) },
+        }
+        if phux.poll.past(until) { fail late(timeout) }
+        let next = std.sys.Clock.now() + LOOK_AGAIN
+        std.sys.Clock.sleep(std.time.nanos((if until is .Some(end) { std.num.min(next, end) } else { next }) - std.sys.Clock.now()))
+    }
+}
+
+priv fn late(timeout: Option<phux.Seconds>) -> phux.Refusal {
+    let long = if timeout is .Some(t) { t.ns / phux.SECOND } else { 0 }
+    phux.refused("timed_out", "no document matched within ${long}s", "raise `--timeout` or loosen `--until`", 124)
+}
+
+/// Why the tree of `block` can't be read. One that never had a tree, or whose program is away, is still there: that is said
+/// as the server says it.
+priv fn no_tree(mut l: phux.link.Link, target: str, block: wire.BlockRef, no: phux.Refusal) -> phux.Refusal needs { phux.Io } {
+    if no.code != "no_such_target" { return no.clone() }
+    match try l.block(target) {
+        .Ok(now) if now.block == block => no.clone(),
+        .Err(other) if other.code != "no_such_target" => no.clone(),
+        _ => {
+            // Whoever waited reads `closed` as an answer, as it is one.
+            let closed = phux.refused("no_such_target", "the tree closed before a document matched", "", 1)
+            closed.cause = "closed"
+            closed
+        },
+    }
+}

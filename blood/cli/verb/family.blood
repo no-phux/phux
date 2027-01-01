@@ -1,0 +1,139 @@
+/// Puts commands below each other: an enum is the list, and the only one.
+namespace phux
+
+/// A list of commands. An enum with a name is a command that has others below it, such as `phux tag`; its comment
+/// and attributes are those of a command. One without a name only keeps some commands together.
+///
+/// ```
+/// /// Read and write pane tags
+/// @derive(phux.Family)
+/// @phux.Family(name: "tag", heading: "Tabs and panes")
+/// pub enum Tags { Add(Add), Ls(Ls) }
+/// ```
+///
+/// A command that has others below it and also runs alone, such as `phux server`, is a variant marked `itself`: then the
+/// help and the options of the list are those of that struct.
+///
+/// What runs is a `match` on the enum, so the compiler finds the command that somebody forgot.
+@deriver(derive_family, attrs: Said, uses: [Said, begin, end, leaf, itself, within, Verb, Given, Misuse, Listing, Turn])
+pub trait Family {
+    fn nodes(mut out: Listing);
+    /// How many commands are in it that run.
+    fn size() -> u64;
+    fn take(mut turn: Turn, mut g: Given) -> Self from {} fails { Misuse };
+}
+
+/// The commands that are listed so far. The last of `open` takes the next one.
+pub struct Listing { pub open: Vec<Node>, pub leaves: u64 = 0 }
+
+/// Which command runs: the one before which so many others stand.
+@derive(Copy)
+pub struct Turn { pub before: u64 }
+
+/// For the deriver: whether it is one of the next `size`.
+pub fn within(mut turn: Turn, size: u64) -> bool {
+    if turn.before < size { return true }
+    turn.before -= size
+    false
+}
+
+/// For the deriver.
+pub fn begin(mut out: Listing, doc: str, said: Said) {
+    if said.name.is_empty() { return }
+    let spec = Spec {}
+    head(mut spec, doc, said)
+    if said.json { one<bool>(mut spec, "json", JSON_HELP, Said { flag: "--json", shared: true }) }
+    out.open.push(Node { spec })
+}
+
+/// For the deriver.
+pub fn end(mut out: Listing, name: str) {
+    if name.is_empty() { return }
+    let node = out.open.pop() ?? { return }
+    out.add(move node)
+}
+
+/// For the deriver.
+pub fn leaf<T: Verb>(mut out: Listing) {
+    let spec = Spec {}
+    T.declare(mut spec)
+    let leaf = out.leaves
+    out.add(Node { spec, leaf: .Some(leaf) })
+    out.leaves += 1
+}
+
+/// For the deriver: the list's own command.
+pub fn itself<T: Verb>(mut out: Listing) {
+    let spec = Spec {}
+    T.declare(mut spec)
+    let last = out.open.len() - 1
+    out.open[last].spec = spec
+    out.open[last].leaf = .Some(out.leaves)
+    out.leaves += 1
+}
+
+priv fn Listing.add(mut out: Listing, move node: Node) {
+    let last = out.open.len() - 1
+    out.open[last].under.push(node)
+}
+
+/// Every command of `T` below `root`.
+pub fn tree<T: Family>(root: Spec) -> Node {
+    let out = Listing { open: [Node { spec: root.clone() }] }
+    T.nodes(mut out)
+    out.open.pop() ?? Node { spec: root.clone() }
+}
+
+priv fn family(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.Refused } {
+    let info = std.meta.def_info(s, s.target)
+    let .Enum { variants, .. } = info.shape else { fail std.meta.Refused { field: "", reason: "a list of commands is an enum" } }
+    let b = std.meta.builder(s)
+    let p0 = std.meta.param(mut b, 0)
+    let p1 = std.meta.param(mut b, 1)
+    let own = std.meta.def_attrs(s, s.target)
+    let doc = std.meta.str_lit(mut b, info.doc)
+    let about = said(s, mut b, own)?
+    let verb = std.meta.declared_use(s, "phux.Verb")?
+    let fits = std.meta.declared_use(s, "phux.within")?
+    let lists: Vec<std.meta.Expr> = [call(mut b, std.meta.declared_use(s, "phux.begin")?, [], [std.meta.inout_arg(p0), std.meta.read_arg(doc), std.meta.read_arg(about)])]
+    let size = std.meta.u64_lit(mut b, 0)
+    let taken: Option<std.meta.Expr> = .None
+    for i in 0..variants.len() {
+        let v = variants[variants.len() - 1 - i].clone()
+        if v.fields.len() != 1 { fail std.meta.Refused { field: v.name.clone(), reason: "a command stands in its variant: `Ls(Ls)`" } }
+        let ty = v.fields[0].ty
+        let more = std.meta.attr_bool(v.attrs, "with")?
+        let many = if more { std.meta.trait_call_typed(mut b, s.trait_def, "size", [ty], []) } else { std.meta.u64_lit(mut b, 1) }
+        size = quote { $size + $many }
+        let got = if more { std.meta.trait_call_typed(mut b, s.trait_def, "take", [ty], [std.meta.inout_arg(p0), std.meta.inout_arg(p1)]) } else { std.meta.trait_call_typed(mut b, verb, "take", [ty], [std.meta.inout_arg(p1)]) }
+        let value = std.meta.push_expr(mut b, .Propagate { value: got })
+        let made = std.meta.positional_variant(mut b, s.target, v.name, [std.meta.FieldInit { name: v.fields[0].name.clone(), value }])
+        taken = match taken {
+            // The last one: nothing else is left.
+            .None => .Some(made),
+            .Some(rest) => {
+                let asks = call(mut b, fits, [], [std.meta.inout_arg(p0), std.meta.read_arg(many)])
+                .Some(std.meta.if_expr(mut b, asks, made, rest))
+            },
+        }
+    }
+    for v in variants {
+        let ty = v.fields[0].ty
+        let more = std.meta.attr_bool(v.attrs, "with")?
+        let adds = if std.meta.attr_bool(v.attrs, "itself")? { "phux.itself" } else { "phux.leaf" }
+        lists.push(if more { std.meta.trait_call_typed(mut b, s.trait_def, "nodes", [ty], [std.meta.inout_arg(p0)]) } else { call(mut b, std.meta.declared_use(s, adds)?, [ty], [std.meta.inout_arg(p0)]) })
+    }
+    let name = std.meta.str_lit(mut b, std.meta.attr_str(own, "name", "")?)
+    lists.push(call(mut b, std.meta.declared_use(s, "phux.end")?, [], [std.meta.inout_arg(p0), std.meta.read_arg(name)]))
+    let .Some(take) = taken else { fail std.meta.Refused { field: "", reason: "a list of commands has one at least" } }
+    std.meta.emit(b, [
+        std.meta.ImplFn { name: "nodes", overflow: .Default, body: std.meta.block_stmts(mut b, lists) },
+        std.meta.ImplFn { name: "size", overflow: .Default, body: size },
+        std.meta.ImplFn { name: "take", overflow: .Default, body: take },
+    ])
+}
+
+@budget(max_steps: 8000000)
+pub fn derive_family(s: std.meta.Schema) -> std.meta.DerivePlan {
+    try { family(s)? } catch { std.meta.Refused { field, reason } => std.meta.DerivePlan.Refuse { field, reason } }
+}

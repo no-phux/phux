@@ -1,0 +1,69 @@
+/// `phux config reload`.
+namespace phux.cfg
+
+/// Re-read the layered config and apply it to the server and running clients in place
+///
+/// Validates the config locally first (a broken file fails here, with the parse error, and nothing is signalled), then
+/// rings the `phux.config.reload/v1` doorbell on the server. The server re-reads hooks, plugins and the machines it
+/// links to, and every attached client re-reads its own config file and rebuilds keybindings, theme, and status bar,
+/// without restarting. Clients whose re-read fails keep their previous config. If the server refuses its re-read (for
+/// example a bad `[[satellites]]` entry) it keeps its running config, and this exits non-zero with the reason.
+/// Deliberately explicit — the config file is never watched.
+@derive(phux.Verb, Copy)
+@phux.Verb(name: "reload")
+pub struct Reload {
+    @phux.Verb(with: true)
+    pub json: phux.Json<Reloaded>,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Reloaded {
+    pub schema_version: u32 = 1,
+    pub command: str = "config reload",
+    pub ok: bool = true,
+    pub applied: bool,
+    pub changed: Vec<str>,
+    pub not_applied: Vec<str>,
+    pub lines: Vec<str>,
+}
+
+@derive(std.Json)
+priv struct Reread { changed: Vec<str> = [], waiting: Vec<str> = [] }
+
+priv fn reload(c: Reload, mut out: phux.Out) -> u8 needs { phux.Io, lua.Library } fails { phux.Refusal } {
+    let _ = c
+    if wrong_here() is .Some(why) {
+        out.say(.Error, "config invalid, not signalling reload: ${why}")
+        out.hint("check TOML with `phux config check` and Lua with `phux lua check`")
+        return 1
+    }
+    let l = phux.link.here(mut out, false)?
+    let Reread { changed, waiting } = ring(mut l)?
+    let what = if changed.is_empty() { "no section changed" } else { "changed: ${std.text.join(changed, ", ")}" }
+    let lines: Vec<str> = ["config OK; the server applied it (${what})${if waiting.is_empty() { "" } else { ", except as listed below" }} and attached clients are reloading"]
+    for why in waiting { lines.push("not applied: ${why}") }
+    if out.json { out.answer(Reloaded { applied: waiting.is_empty(), changed, not_applied: waiting, lines }) } else { for line in lines { out.line(line) } }
+    0
+}
+
+/// Lets the server read its config again. Its clients then read theirs.
+priv fn ring(mut l: phux.link.Link) -> Reread needs { phux.Io } fails { phux.Refusal } {
+    let said = match l.call_host("host.reload", "{}")? { .Ok(s) => s, .Err(no) => fail phux.failed("the server refused the config and kept the running one: ${no.message}") }
+    std.json.decode<Reread>(said) catch { _ => fail phux.failed("config reload could not be confirmed: its answer can not be read") }
+}
+
+/// The same for a command that has changed the settings: whether a server took them. One that does not run is none.
+pub fn ring_quietly(socket: str) -> bool needs { phux.Io } fails { phux.Why } {
+    let l = match try phux.link.quick(if socket.is_empty() { place.socket() } else { socket.clone() }, 10 * phux.SECOND) { .Ok(l) => l, .Err(no) => { if no.code == "no_server" { return false }; fail phux.Why { text: no.message } } }
+    match try ring(mut l) { .Ok(_) => true, .Err(no) => fail phux.Why { text: no.message } }
+}
+
+/// What a check has against the file of this computer. Such a file is handed to nobody.
+priv fn wrong_here() -> Option<str> needs { phux.Io, lua.Library } {
+    let path = config.config_path()
+    let text = match try own_text(path) { .Ok(t) => t, .Err(e) => return .Some(e.message) }
+    match try config.check(text, path, themes()) { .Ok(r) => if r.is_ok() { phux.rex.wrong_in(path) } else { .Some(faults_of(r)) }, .Err(e) => .Some(e.text()) }
+}
+
+/// The findings on one line.
+pub fn faults_of(r: config.Report) -> str { std.text.join(["${f.path}: ${f.fault.label()}: ${f.message}" for f in r.findings if !f.is_warning], "; ") }

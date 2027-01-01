@@ -1,0 +1,187 @@
+/// `phux host`: the computers that were added here. crates/phux/src/commands/host is the reference.
+namespace phux.host
+
+/// Add and manage the machines phux reaches
+///
+/// `--role remote` (the default) manages the servers `phux attach <name>` dials (`[[remote]]`); `--role satellite` manages
+/// the machines a hub links and dials for its users (`[[satellites]]`).
+@derive(phux.Family)
+@phux.Family(name: "host", also: "machine", alone: true, heading: "Machines", order: 80, examples: "phux host add me@mini\nphux host ls\nphux host rm mini")
+pub enum Host {
+    Add(Add), Attach(Attach), Color(Colors), Disable(Disable), Discover(Discover), Enable(Enable), Join(Join), Ls(Ls), Minimal(Minimal), Rename(Rename), Renew(Renew), Rm(Rm),
+    Show(Show), Ticket(Ticket), Upgrade(Upgrade),
+}
+
+/// Attach to a registered remote host (same as `phux attach NAME`)
+@derive(phux.Verb)
+@phux.Verb(name: "attach")
+pub struct Attach {
+    /// Registered remote name.
+    @phux.Verb(value: "NAME", complete: "hosts")
+    pub name: str,
+}
+
+/// Set the colour a host is drawn in, or go back to its automatic one
+///
+/// Overrides the palette colour every client hashes a host's name to, for a `[[remote]]` or `[[satellites]]` entry, or for
+/// this machine with `--local` (`[host] color`). `auto` removes the override. A name registered in both roles needs
+/// `--role`.
+@derive(phux.Verb)
+@phux.Verb(name: "color")
+pub struct Colors {
+    /// `NAME COLOR` for a registered host, or `COLOR` alone with `--local`. COLOR is a palette id (blue, violet, magenta,
+    /// sky, coral, olive, slate, copper, green, navy) or `auto`.
+    @phux.Verb(value: "[NAME] COLOR", required: true)
+    pub args: Vec<str>,
+    /// Colour this machine instead of a registered host.
+    @phux.Verb(flag: "--local")
+    pub local: bool,
+    /// Disambiguate a name present in both registries.
+    @phux.Verb(flag: "--role", value: "ROLE")
+    pub role: Option<Role>,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Colored>,
+}
+
+/// Disable a linked machine or pause a remote without forgetting it
+///
+/// A running hub drops a disabled machine's link; a paused remote stays registered and nothing dials it.
+@derive(phux.Verb)
+@phux.Verb(name: "disable")
+pub struct Disable {
+    /// Registered host name.
+    @phux.Verb(value: "NAME", complete: "hosts")
+    pub name: str,
+    @phux.Verb(with: true)
+    pub json: phux.Json<std.json.Value>,
+}
+
+/// Enable a linked machine (a running local hub dials it now), or resume a paused remote
+@derive(phux.Verb)
+@phux.Verb(name: "enable")
+pub struct Enable {
+    /// Registered host name.
+    @phux.Verb(value: "NAME", complete: "hosts")
+    pub name: str,
+    @phux.Verb(with: true)
+    pub json: phux.Json<std.json.Value>,
+}
+
+/// List registered machines from both registries
+///
+/// With no `--role`, remotes and linked machines are merged into one table with a ROLE column; `--role` filters to one
+/// registry.
+@derive(phux.Verb, Copy)
+@phux.Verb(name: "ls", also: "list")
+pub struct Ls {
+    /// Show only this registry.
+    @phux.Verb(flag: "--role", value: "ROLE")
+    pub role: Option<Role>,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Listing>,
+}
+
+/// Rename a registered machine without changing its route or credentials
+@derive(phux.Verb)
+@phux.Verb(name: "rename")
+pub struct Rename {
+    /// Current registered name.
+    @phux.Verb(value: "NAME", complete: "hosts")
+    pub name: str,
+    /// New local label (does not rename the machine over the network).
+    @phux.Verb(value: "NEW_NAME")
+    pub new_name: str,
+    /// Disambiguate a name present in both registries.
+    @phux.Verb(flag: "--role", value: "ROLE")
+    pub role: Option<Role>,
+    @phux.Verb(with: true)
+    pub json: phux.Json<std.json.Value>,
+}
+
+/// Remove a registered machine
+///
+/// Its token file is left in place. A name registered in both registries is refused until `--role` disambiguates.
+@derive(phux.Verb)
+@phux.Verb(name: "rm", also: "remove")
+pub struct Rm {
+    /// Registered name.
+    @phux.Verb(value: "NAME", complete: "hosts")
+    pub name: str,
+    /// Which registry to remove from. Omitted: both are searched.
+    @phux.Verb(flag: "--role", value: "ROLE")
+    pub role: Option<Role>,
+    @phux.Verb(with: true)
+    pub json: phux.Json<std.json.Value>,
+}
+
+/// Show a registered machine, including its route and credential references
+@derive(phux.Verb)
+@phux.Verb(name: "show")
+pub struct Show {
+    /// Registered name.
+    @phux.Verb(value: "NAME", complete: "hosts")
+    pub name: str,
+    /// Disambiguate a name present in both registries.
+    @phux.Verb(flag: "--role", value: "ROLE")
+    pub role: Option<Role>,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Shown>,
+}
+
+/// In which list of the settings a computer is: one that is attached to, or one that the server here dials.
+@derive(cli.Value, Copy, std.Eq, std.Show, std.Json, std.JsonSchema)
+@std.Json(rename_all: "lowercase")
+pub enum Role { Remote, Satellite }
+
+pub fn Role.word(r: Role) -> str { match r { .Remote => "remote", .Satellite => "satellite" } }
+pub fn Role.other(r: Role) -> Role { match r { .Remote => .Satellite, .Satellite => .Remote } }
+pub fn Role.list(r: Role) -> config.registry.Role { match r { .Remote => .Remote, .Satellite => .Satellite } }
+
+pub fn run(c: Host, mut out: phux.Out) -> u8 needs { phux.Shows } fails { phux.Refusal } {
+    match c {
+        .Add(one) => add(one, mut out)?,
+        .Attach(one) => attach(one.name, mut out)?,
+        .Color(one) => color(one, mut out)?,
+        .Disable(one) => turn(one.name, false, mut out)?,
+        .Discover(one) => discover(one, mut out)?,
+        .Upgrade(one) => upgrade(one.name, mut out)?,
+        .Join(one) => join(one, mut out)?,
+        .Renew(one) => renew(one, mut out)?,
+        .Ticket(one) => ticket(one, mut out)?,
+        .Enable(one) => turn(one.name, true, mut out)?,
+        .Ls(one) => list(one.role, mut out)?,
+        .Minimal(one) => minimal(one, mut out)?,
+        .Rename(one) => rename(one, mut out)?,
+        .Rm(one) => remove(one, mut out)?,
+        .Show(one) => show(one, mut out)?,
+    }
+}
+
+priv fn attach(name: str, mut out: phux.Out) -> u8 needs { phux.Shows } fails { phux.Refusal } {
+    out.needs_terminal()?
+    let all = rows()?
+    if all.any({ r => r.name == name && r.role is .Remote }) {
+        return phux.attach.there(name, .None)?.present(phux.tui.What {}, mut out)?
+    }
+    let remedy = if all.any({ r => r.name == name }) {
+        "satellites are hub-dialed, not directly attachable; register a remote with `phux host add`"
+    } else { "`phux host ls --role remote` lists attachable hosts" }
+    fail phux.refused("registry", "no remote host named ${phux.quoted(name)}", remedy, 1)
+}
+
+/// The list could not be read or written.
+priv fn registry_failure(why: str) -> phux.Refusal {
+    phux.refused("registry", why, "fix the reported [[remote]] / [[satellites]] entry; `phux config path` names the config file", 1)
+}
+
+/// What the person gave can not be in it.
+priv fn misfit(why: str, code: u8 = 2) -> phux.Refusal { phux.refused("registry", why, "fix the flagged field and rerun `phux host add`", code) }
+
+priv const BAD_NAME: str = "satellite name must be non-empty and must not contain '/' or ':'"
+priv const BAD_REMOTE_NAME: str = "remote name must be non-empty, must not contain '/' or ':', and must not start with a selector sigil (@ # . =)"
+
+/// `/` and `:` part a computer from what is on it.
+priv fn is_name(name: str) -> bool { !name.is_empty() && name == name.trim() && !name.contains("/") && !name.contains(":") }
+
+/// One that a person types to get there, so it can not begin as other targets do.
+priv fn is_remote_name(name: str) -> bool { is_name(name) && !["@", "#", ".", "="].any({ sign => name.starts_with(sign) }) }

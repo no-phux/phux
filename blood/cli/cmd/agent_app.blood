@@ -1,0 +1,68 @@
+/// `phux agent app`, which is `phux spawn --app` by another name, and `phux agent native-command`.
+namespace phux.agent.app
+
+/// Launch an application and mirror it as resources
+///
+/// An application as resources: launched, mirrored from its own pane, and quit with it. `phux spawn --app` is the short
+/// form.
+@derive(phux.Family)
+@phux.Family(name: "app", order: 20)
+pub enum App { Run(Run) }
+
+/// Open an application as a tile beside this pane
+///
+/// As `phux spawn --app`. Killing the tile quits the application.
+@derive(phux.Verb)
+@phux.Verb(name: "run")
+pub struct Run {
+    /// The application: its name on macOS (`TextEdit`), a command on Linux; with `--browser`, the browser (`chrome`,
+    /// `chromium`, or a path).
+    pub name: str,
+    /// Open the web page at URL (default `about:blank`) in the browser NAME, with a fresh profile.
+    @phux.Verb(flag: "--browser", value: "URL", bare: "about:blank")
+    pub browser: Option<str>,
+    /// Print what would be launched and exit, launching nothing.
+    @phux.Verb(flag: "--dry-run")
+    pub dry_run: bool,
+    /// The pane it opens beside; this process's own pane when absent.
+    @phux.Verb(flag: "--pane", names: true, value: "PANE")
+    pub pane: Option<str>,
+    /// Arguments for the application; they follow `--`.
+    @phux.Verb(greedy: true)
+    pub args: Vec<str>,
+}
+
+pub fn run(c: App, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let .Run(one) = c
+    if one.dry_run { fail phux.only_in_one("`phux agent app`", "`phux spawn --help` says how to start the program; it opens its own window") }
+    let s = phux.spawn.app(one.name, one.pane ?? "self")
+    s.browser = one.browser.clone()
+    s.command = one.args.clone()
+    phux.spawn.run(s, mut out)?
+}
+
+/// Send a typed SDK intent to the exact `AgentSession` and activation
+///
+/// This never pastes, sends keys, takes another viewer's lease, or assumes that a queued dialog response was consumed.
+@derive(phux.Verb)
+@phux.Verb(name: "native-command", order: 110)
+pub struct NativeCommand {
+    /// `AgentSession` resource @N, not the pane it belongs to.
+    @phux.Verb(complete: "targets")
+    pub target: str,
+    /// Exact native activation from the session's structured view.
+    @phux.Verb(flag: "--activation", value: "ACTIVATION", required: true)
+    pub activation: str,
+    /// Nonzero command identity; retain it when querying an uncertain result.
+    @phux.Verb(flag: "--operation-id", value: "OPERATION_ID", required: true)
+    pub operation_id: u64,
+    /// `NativeIntent` JSON: prompt, interrupt or answer with exact IDs.
+    @phux.Verb(flag: "--intent", value: "INTENT", required: true)
+    pub intent: str,
+    /// Print JSON instead of text (`phux help json`).
+    @phux.Verb(flag: "--json")
+    pub json: bool,
+}
+
+/// It belonged to the session blocks of 1.x.
+pub fn native(_: NativeCommand) -> phux.Refusal { phux.refused("unsupported_server", "this command does not work on a phux 2.0 server", "", 2) }

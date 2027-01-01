@@ -1,0 +1,137 @@
+/// `phux play`.
+namespace phux.play
+
+/// Play a recording back as a live pane
+///
+/// Creates a new pane fed from FILE, then prints its id. The result is an ordinary pane: attach it, `phux snapshot` it,
+/// `phux resize` it, watch it from an agent, or `phux kill` it. It is not a viewer for your own shell — for that,
+/// `asciinema play FILE` is the right tool and needs no server.
+///
+/// TARGET says WHERE the pane goes: the playback pane is created beside it, splitting its tab. TARGET is never written
+/// to, and no flag makes playback take over a pane that already has a shell in it. The default is `.`, the focused pane.
+///
+/// The pane is resized to the recording's own grid first, and to each resize the recording contains, so lines wrap
+/// where they wrapped when it was captured; --no-fit leaves the grid alone. When the recording ends the pane holds its
+/// final frame until you kill it, so nothing races the last byte; --close ends the pane instead.
+@derive(phux.Verb)
+@phux.Verb(name: "play", heading: "Recording", order: 101,
+    examples: "phux play demo.cast\nphux play --speed 2 demo.cast @7\nphux play --loop --idle-limit 0.5 --json demo.cast")
+pub struct Play {
+    /// The .cast file to play.
+    pub file: str,
+    /// Selector for the pane the playback pane is created beside. Defaults to `.` (the focused pane). Never written to.
+    @phux.Verb(complete: "targets")
+    pub target: Option<str>,
+    /// Playback rate. 1 is real time, 2 is twice as fast, 0.5 half speed. Between 0.01 and 100; no events are ever
+    /// dropped.
+    @phux.Verb(flag: "--speed", value: "N", default: "1")
+    pub speed: Speed,
+    /// Collapse any pause longer than this down to it. A bare number is seconds. Defaults to the idle limit the
+    /// recording itself declares; 0 plays the raw timeline.
+    @phux.Verb(flag: "--idle-limit", value: "DURATION")
+    pub idle_limit: Option<phux.Seconds>,
+    /// Repeat the recording. Bare `--loop` repeats until the pane is killed; `--loop N` plays it N times.
+    @phux.Verb(flag: "--loop", value: "N", bare: "0")
+    pub loops: Option<u32>,
+    /// Placement axis: `horizontal` stacks the panes, `vertical` places them side-by-side.
+    @phux.Verb(flag: "--split", value: "SPLIT", default: "horizontal")
+    pub split: phux.layout.Split,
+    /// Fraction of the split retained by TARGET.
+    @phux.Verb(flag: "--ratio", value: "RATIO", default: "0.5")
+    pub ratio: phux.layout.Ratio,
+    /// Leave the pane's grid alone instead of fitting it to the recording's. Output wider than the pane will wrap.
+    @phux.Verb(flag: "--no-fit")
+    pub no_fit: bool,
+    /// Close the pane when playback ends, instead of holding the final frame until it is killed.
+    @phux.Verb(flag: "--close")
+    pub close: bool,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Playing>,
+    /// This runs in the pane, and writes the recording to it.
+    @phux.Verb(flag: "--pty-writer", hidden: true)
+    pub pty_writer: bool,
+}
+
+/// How many times as fast.
+@derive(Copy, Eq, Show)
+pub struct Speed { pub n: f64 }
+
+impl cli.Value for Speed {
+    fn kind() -> cli.Kind { .One }
+    fn choices() -> Vec<str> { [] }
+    fn read(move texts: Vec<str>) -> Speed fails { cli.ValueError } {
+        let text = texts[texts.len() - 1].clone()
+        let n = std.num.parse_f64(text) ?? { fail phux.unfit(text, "speed must be a number, got '${text}'") }
+        if !(n >= 0.01 && n <= 100.0) { fail phux.unfit(text, "speed must be between 0.01 and 100 (1 is real time), got '${text}'") }
+        Speed { n }
+    }
+}
+
+/// When that is, in nanoseconds since the start.
+pub fn Speed.due(s: Speed, ms: u64) -> u64 { std.num.min(ms.to_f64() * 1000.0 / s.n, 9007199254740992.0).to_u64() * 1000 }
+
+@derive(std.Json, std.JsonSchema)
+pub struct Playing {
+    pub schema_version: u32 = 1,
+    pub terminal_id: u32,
+    pub path: str,
+    pub cols: u16,
+    pub rows: u16,
+    pub events: u64,
+    pub speed: f64,
+    pub idle_limit: Option<f64>,
+    pub duration_ms: u64,
+    /// Nothing: until the pane is gone.
+    pub passes: Option<u32>,
+}
+
+/// How often it plays. `.None` is for ever.
+pub fn Play.passes(c: Play) -> Option<u32> { match c.loops { .None => .Some(1), .Some(0) => .None, .Some(n) => .Some(n) } }
+
+/// The recording with its pauses cut. Both who starts it and who plays it read it so, and say the same of it.
+pub fn Play.load(c: Play, path: str) -> phux.cast.Cast needs { phux.Io } fails { phux.Refusal } {
+    let cast = try { phux.cast.load(path)? } catch { no => fail wrong(if no.why.starts_with("io: ") && !(std.sys.Fs.exists(path) ?? true) { "play: cannot read ${path}: ${no.why[4..]}" } else { "play: ${path}: ${no.why}" }) }
+    let limit: Option<f64> = if c.idle_limit is .Some(s) { .Some(s.ns.to_f64() / phux.SECOND.to_f64()) } else { cast.header.idle }
+    cast.header.idle = if limit is .Some(s) { if s > 0.0 { .Some(s) } else { .None } } else { .None }
+    cast.calm(cast.header.idle)
+    cast
+}
+
+priv fn wrong(why: str) -> phux.Refusal { phux.refused("cli_error", why, "", 1) }
+
+pub fn run(c: Play, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    if c.pty_writer { return c.write(mut out) }
+    // The pane does not run in this folder.
+    let path = try { let _ = place.at_end(c.file)?; std.sys.Fs.resolve(c.file)? } catch { why => { out.say(.Error, "play: cannot read ${c.file}: ${phux.line.in_words(why)}"); return 1 } }
+    let cast = match try c.load(path) { .Ok(cast) => cast, .Err(no) => { out.say(.Error, no.message); return 1 } }
+    let socket = if out.socket.is_empty() { place.socket() } else { out.socket.clone() }
+    let (l, target) = phux.link.of_here(mut out, c.target ?? "", "this shows a screen, an app or files of this computer")?
+    let at: wire.PlaceAt = if c.target is .Some(_) { phux.layout.beside(l.block(target)?.block.block, c.split, c.ratio)? }
+    else if l.own()? is .Some(own) { phux.layout.beside(own.block.block, c.split, c.ratio)? }
+    else { .NewTab(wire.PlaceAtNewTab { session: l.for_a_new_one(.None)? }) }
+    let own = std.sys.Process.self_path() ?? { fail wrong("play: cannot resolve the phux binary to run in the pane") }
+    let made = l.put(phux.link.terminal(c.words(own, path, socket), .None, [])?, .None, .Ok(at))?
+    let .Some(pane) = made.terminal_id else { return 1 }
+    let ms = c.speed.due(cast.ends_at()) / phux.MS
+    let playing = Playing {
+        terminal_id: pane, path: path.clone(), cols: cast.header.cols, rows: cast.header.rows, events: cast.events.len(),
+        speed: c.speed.n, idle_limit: cast.header.idle, duration_ms: ms, passes: c.passes(),
+    }
+    if out.json { out.line(std.json.encode(playing)); return 0 }
+    out.line("playing ${place.leaf(path)} in terminal @${pane} (${cast.events.len()} events, ${phux.cast.tenths(ms, 1000)}s at ${plain(c.speed.n)}x)")
+    0
+}
+
+/// `2`, not `2.0`.
+pub fn plain(n: f64) -> str { let text = "$n"; (text.strip_suffix(".0") ?? text).clone() }
+
+/// How this program is started in the pane.
+priv fn Play.words(c: Play, own: str, path: str, socket: str) -> Vec<str> {
+    let out: Vec<str> = [own.clone(), "play", "--pty-writer", "--socket", socket.clone(), "--speed", plain(c.speed.n)]
+    if c.idle_limit is .Some(s) { out.append_cloned(["--idle-limit", "${s.ns / phux.MS}ms"]) }
+    if c.loops is .Some(n) { out.append_cloned(["--loop", "$n"]) }
+    if c.no_fit { out.push("--no-fit") }
+    if c.close { out.push("--close") }
+    out.append_cloned(["--", path.clone()])
+    out
+}

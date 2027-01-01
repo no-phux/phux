@@ -1,0 +1,219 @@
+/// What `phux archive` reads and writes: sessions, their tabs, the panes in these, and how the panes are laid out.
+/// Files of earlier versions are read too.
+namespace phux.archive
+
+@derive(std.Json)
+pub struct Archive { pub schema_version: u8, pub sessions: Vec<Session> }
+
+@derive(std.Json)
+pub struct Session {
+    pub name: str,
+    /// A person was in it last.
+    pub active: bool = false,
+    @std.Json(omit_empty: true)
+    pub cwd: Option<str> = .None,
+    /// Where it was saved. None is the server that is asked.
+    @std.Json(omit_empty: true)
+    pub host: Option<str> = .None,
+    @std.Json(omit_empty: true)
+    pub project: Option<str> = .None,
+    @std.Json(omit_empty: true)
+    pub project_link: Option<str> = .None,
+    @std.Json(omit_empty: true)
+    pub command: Option<Vec<str>> = .None,
+    pub windows: Vec<Window> = [],
+}
+
+/// A tab.
+@derive(std.Json)
+pub struct Window {
+    pub name: str,
+    pub active: bool = false,
+    /// Without one the panes stand beside each other.
+    @std.Json(omit_empty: true)
+    pub layout: Option<Layout> = .None,
+    pub panes: Vec<Pane> = [],
+}
+
+@derive(std.Json)
+pub struct Pane {
+    pub active: bool = false,
+    @std.Json(omit_empty: true)
+    pub title: Option<str> = .None,
+    @std.Json(omit_empty: true)
+    pub cwd: Option<str> = .None,
+    @std.Json(omit_empty: true)
+    pub command: Option<Vec<str>> = .None,
+    @std.Json(omit_empty: true)
+    pub agent_session: Option<Conversation> = .None,
+    @std.Json(omit_empty: true)
+    pub native_launch: Option<Recipe> = .None,
+    /// A project writes one. What ran in a pane is never saved.
+    @std.Json(omit_empty: true)
+    pub env: Option<std.Map<str, str>> = .None,
+    pub cols: u16 = 0,
+    pub rows: u16 = 0,
+}
+
+/// What 1.x wrote of an agent in a pane.
+@derive(std.Json)
+@std.Json(deny_unknown_fields: true)
+pub struct Conversation { pub plugin_id: str, pub integration_id: str, pub native_id: str }
+
+/// What 1.x wrote of an agent without a terminal. The three last may not be in an archive.
+@derive(std.Json)
+pub struct Recipe {
+    pub session: str,
+    pub backend: str,
+    pub provider: str,
+    pub command: Vec<str>,
+    pub cwd: Option<str> = .None,
+    pub env: std.Map<str, str>,
+    pub native_id: Option<str> = .None,
+    @std.Json(omit_empty: true)
+    pub guardian: Option<std.json.Value> = .None,
+    @std.Json(omit_empty: true)
+    pub guardian_key: Option<std.json.Value> = .None,
+    @std.Json(omit_empty: true)
+    pub guardian_expected: Option<std.json.Value> = .None,
+}
+
+pub enum Layout {
+    Pane { pane: u64 },
+    /// `ratio` is the part of the left or upper side.
+    Split { dir: Dir, ratio: f32, left: Layout, right: Layout },
+}
+
+/// How a `Layout` is written: with its `kind` beside the rest, which can't be derived for what holds itself.
+@derive(std.Json)
+priv struct Spot {
+    kind: str,
+    @std.Json(omit_empty: true)
+    pane: Option<u64> = .None,
+    @std.Json(omit_empty: true)
+    dir: Option<Dir> = .None,
+    @std.Json(omit_empty: true)
+    ratio: Option<f32> = .None,
+    @std.Json(omit_empty: true)
+    left: Option<Layout> = .None,
+    @std.Json(omit_empty: true)
+    right: Option<Layout> = .None,
+}
+
+impl std.Json for Layout {
+    fn to_json(x: Self, mut out: [u8], mut at: u64) {
+        let s = match x {
+            .Pane { pane } => Spot { kind: "pane", pane: .Some(pane) },
+            .Split { dir, ratio, left, right } => Spot { kind: "split", dir: .Some(dir), ratio: .Some(ratio), left: .Some(left.clone()), right: .Some(right.clone()) },
+        }
+        std.Json.to_json(s, mut out, mut at)
+    }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } { Layout.from_json_at(bytes, mut at, 0)? }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
+        let start = at
+        let s = Spot.from_json_at(bytes, mut at, depth)?
+        match s {
+            Spot { kind: "pane", pane: .Some(pane), .. } => .Pane { pane },
+            Spot { kind: "split", dir: .Some(dir), ratio: .Some(ratio), left: .Some(left), right: .Some(right), .. } => .Split { dir, ratio, left: left.clone(), right: right.clone() },
+            _ => fail std.json.Bad { at: start, expected: "a pane, or a split with its dir, ratio, left and right", found: .Open },
+        }
+    }
+    fn absent() -> Self fails { std.json.Bad } { fail std.json.Bad { at: 0, expected: "a layout", found: .End } }
+}
+
+@derive(std.Json, Copy, Eq)
+@std.Json(rename_all: "snake_case")
+pub enum Dir { Horizontal, Vertical }
+
+/// What is written now.
+pub const SCHEMA: u8 = 3
+
+pub fn read(text: str) -> Archive fails { phux.Refusal } {
+    let a = try { std.json.decode<Archive>(text)? } catch { why => fail phux.refused("cli_error", "invalid workspace archive JSON: ${told(why, text)}") }
+    if a.schema_version < 1 || a.schema_version > SCHEMA { fail phux.refused("cli_error", "unsupported workspace archive schema ${a.schema_version}; expected 1, 2 or ${SCHEMA}") }
+    check(a)?
+    a
+}
+
+/// What is wrong with a text that is no JSON, or not what was meant to be in it.
+pub fn told(why: std.json.Bad, text: str) -> str {
+    let at = why.location(std.bytes.of_str(text))
+    "expected ${why.expected}${if why.field is .Some(f) { " in `${f}`" } else { "" }} at line ${at.line} column ${at.column}"
+}
+
+priv fn check(a: Archive) fails { phux.Refusal } {
+    if a.schema_version == 1 && a.sessions.any({ s => s.windows.any({ w => w.panes.any({ p => p.agent_session is .Some(_) }) }) }) {
+        fail phux.refused("cli_error", "workspace archive schema 1 cannot contain native agent session records")
+    }
+    let names: Vec<str> = []
+    for s in a.sessions {
+        if s.name.trim().is_empty() { fail phux.refused("cli_error", "workspace archive contains a session with an empty name") }
+        if names.contains(s.name) { fail phux.refused("cli_error", "workspace archive contains duplicate session '${s.name}'") }
+        names.push(s.name.clone())
+        for w in s.windows { for p in w.panes { check_pane(a.schema_version, s.name, p)? } }
+    }
+}
+
+priv fn check_pane(schema: u8, session: str, p: Pane) fails { phux.Refusal } {
+    if p.native_launch is .Some(native) {
+        if schema != SCHEMA { fail phux.refused("cli_error", "native SDK recipes require workspace archive schema 3") }
+        if p.command is .Some(_) || p.agent_session is .Some(_) { fail phux.refused("cli_error", "a native SDK pane cannot also declare a terminal command or TUI agent session") }
+        if native.guardian is .Some(_) || native.guardian_key is .Some(_) || native.guardian_expected is .Some(_) {
+            fail phux.refused("cli_error", "archived native SDK recipes cannot carry source resource bindings or host runtime paths")
+        }
+    }
+    let .Some(agent) = p.agent_session else { return }
+    if agent.wrong() is .Some(why) { fail phux.refused("cli_error", "workspace archive session '${session}' has an invalid agent session record: ${why}") }
+}
+
+priv const LONGEST_NAME: u64 = 120
+priv const LONGEST_ID: u64 = 1024
+
+priv fn has_controls(text: str) -> bool { for n in std.text.chars(text) { if n < 0x20 || n >= 0x7f && n < 0xa0 { return true } }; false }
+
+priv fn Conversation.wrong(c: Conversation) -> Option<str> {
+    for (field, value) in [("plugin_id", c.plugin_id.clone()), ("integration_id", c.integration_id.clone())] {
+        if value.is_empty() || value.len() > LONGEST_NAME { return .Some("agent session ${field} must contain 1..=${LONGEST_NAME} UTF-8 bytes") }
+        if value.trim() != value || has_controls(value) { return .Some("agent session ${field} must be trimmed and control-free") }
+    }
+    let id = c.native_id
+    let why = if id.is_empty() { "value must not be empty" }
+    else if id.len() > LONGEST_ID { "value exceeds ${LONGEST_ID} UTF-8 bytes" }
+    else if id.trim() != id { "value must not have leading or trailing whitespace" }
+    else if id.starts_with("-") { "value must not begin with '-'" }
+    else if has_controls(id) { "value must not contain control characters" }
+    else { return .None }
+    .Some("invalid provider-native session identity: ${why}")
+}
+
+/// The pane that a session starts with, as its tab and its place there: the active one of the active tab if it can be.
+pub fn Session.seed(s: Session) -> Option<(u64, u64)> {
+    for i in 0..s.windows.len() {
+        let w = s.windows[i]
+        if !w.active { continue }
+        if w.panes.find_index({ p => p.active }) is .Some(at) { return .Some((i, at)) }
+        if !w.panes.is_empty() { return .Some((i, 0)) }
+        break
+    }
+    for i in 0..s.windows.len() { if s.windows[i].panes.find_index({ p => p.active }) is .Some(at) { return .Some((i, at)) } }
+    for i in 0..s.windows.len() { if !s.windows[i].panes.is_empty() { return .Some((i, 0)) } }
+    .None
+}
+
+pub fn Session.pane(s: Session, at: Option<(u64, u64)>) -> Option<Pane> { if at is .Some((w, p)) { .Some(s.windows[w].panes[p].clone()) } else { .None } }
+
+/// Its own directory, else that of its first pane.
+pub fn Session.directory(s: Session) -> Option<str> {
+    if s.cwd is .Some(dir) { return .Some(dir.clone()) }
+    let .Some(p) = s.pane(s.seed()) else { return .None }
+    p.cwd.clone()
+}
+
+/// What is in an archive, a line for each session, by name.
+pub fn lines(a: Archive) -> Vec<str> {
+    let sessions = a.sessions.clone()
+    sessions.sort_by_key({ s => s.name.clone() })
+    ["${s.name} host=${or(s.host, "local")} directory=${or(s.directory(), "-")} project=${or(s.project, "-")}" for s in sessions]
+}
+
+priv fn or(text: Option<str>, other: str) -> str { if text is .Some(t) { if !t.is_empty() { return t.clone() } }; other.clone() }

@@ -1,0 +1,97 @@
+/// Looks whether a server is at a socket. That the file is there says nothing: it outlives a server that fell.
+/// crates/phux-config-core/src/socket.rs is the reference.
+namespace phux.probe
+
+@derive(Copy, Eq, Show)
+pub enum State {
+    Absent,
+    /// The server that it belonged to is gone.
+    Stale,
+    /// Somebody accepts, or can not be asked. Nobody touches it then.
+    Live,
+}
+
+/// How long a server may hold its lock and refuse, before it counts as busy.
+priv const SETTLES_WITHIN: u64 = 2 * phux.SECOND
+priv const SPAWN_LOCK_WITHIN: u64 = 5 * phux.SECOND
+/// So often must it refuse before its socket is removed: one that is only busy refuses too.
+priv const LOOKS: u64 = 4
+
+pub fn pause(ns: u64) needs { std.sys.Clock } { std.sys.Clock.sleep(std.time.nanos(ns)) }
+
+/// Soon at first, and less often when it takes long.
+pub fn step(waited: u64) -> u64 { std.num.min(std.num.max(waited / 6, 4 * phux.MS), 25 * phux.MS) }
+
+pub fn accepts(socket: str) -> bool needs { phux.Io } {
+    let .Ok(fd) = try std.sys.Unix.connect(socket) else { return false }
+    std.sys.Net.close_quiet(move fd)
+    true
+}
+
+/// Nobody listens there, as far as the system says.
+priv fn refuses(socket: str) -> bool needs { phux.Io } {
+    match try std.sys.Unix.connect(socket) {
+        .Ok(fd) => { std.sys.Net.close_quiet(move fd); false },
+        .Err(e) => phux.line.is_nobody(e.kind),
+    }
+}
+
+/// A server holds the lock beside its socket as long as it lives.
+priv fn is_held(socket: str) -> bool needs { phux.Io } {
+    let .Ok(fd) = try std.sys.Fs.open("${socket}.lock", .ReadNonBlock) else { return false }
+    let got = try std.sys.Fs.lock(fd, .SharedNonBlocking)
+    std.sys.Fs.close_quiet(move fd)
+    got is .Err(e) && e.kind is .WouldBlock
+}
+
+pub fn look(socket: str) -> State needs { phux.Io } {
+    if !(std.sys.Fs.exists(socket) ?? false) { return .Absent }
+    if refuses(socket) && !is_held(socket) { .Stale } else { .Live }
+}
+
+/// The same for who starts a server when there is none. One that dies may let its address go before its lock.
+pub fn settled(socket: str) -> State needs { phux.Io } {
+    let begun = std.sys.Clock.now()
+    loop {
+        let state = look(socket)
+        if !(state is .Live) || std.sys.Clock.now() - begun >= SETTLES_WITHIN || !refuses(socket) { return state }
+        pause(20 * phux.MS)
+    }
+}
+
+/// Removes what a server left that is gone.
+pub fn reap(socket: str) needs { phux.Io } {
+    for i in 0..LOOKS {
+        if i > 0 { pause(100 * phux.MS) }
+        if !(look(socket) is .Stale) { return }
+    }
+    if place.not_a_socket(socket) is .None { std.sys.Fs.remove(socket) ?? {} }
+}
+
+/// Held by who starts a server at `socket`. A program of 1.x and one in Rust take the same one, so its name stays.
+pub linear struct Turn { priv fd: std.os.Fd }
+
+/// Nothing when it can not be had: a server that is one too many ends by itself.
+pub fn turn(socket: str) -> Option<Turn> needs { phux.Io } {
+    std.sys.Fs.create_dir_mode(place.folder(socket), 0o700) ?? {}
+    let path = "${place.folder(socket)}/${if place.leaf(socket) == place.LINE_ONE { "" } else { "${place.leaf(socket)}." }}spawn.lock"
+    if (try std.sys.Fs.lstat(path)) is .Ok(there) { if !(there.kind is .File) { return .None } }
+    let .Ok(fd) = try std.sys.Fs.open(path, .ReadWriteCreateNoFollow) else { return .None }
+    let begun = std.sys.Clock.now()
+    loop {
+        match try std.sys.Fs.lock(fd, .ExclusiveNonBlocking) {
+            .Ok(_) => return .Some(Turn { fd: move fd }),
+            .Err(e) => {
+                let waited = std.sys.Clock.now() - begun
+                if !(e.kind is .WouldBlock) || waited >= SPAWN_LOCK_WITHIN { std.sys.Fs.close_quiet(move fd); return .None }
+                pause(step(waited))
+            },
+        }
+    }
+}
+
+pub fn Turn.end(move t: Turn) needs { std.sys.Fs } {
+    let Turn { fd } = move t
+    std.sys.Fs.lock(fd, .Unlock) ?? {}
+    std.sys.Fs.close_quiet(move fd)
+}

@@ -1,0 +1,21 @@
+namespace phux.image
+
+priv const PNG: str = "iVBORw0KGgoAAAANSUhEUgAAAAUAAAADCAIAAADUVFKvAAAAEElEQVR4nGP4z8AARwzEcQCukw/x0F8jngAAAABJRU5ErkJggg=="
+
+test "a picture says how large it is" {
+    let b = std.enc.base64_decode_vec(std.bytes.of_str(PNG), .Standard)?
+    let i = size(b)
+    assert i.format() == .Some(.Png) && i.width() == .Some(5) && i.height() == .Some(3)
+    assert size(b[..23]) == Image {}
+    // A frame of 5 by 3 after a part that is skipped.
+    let jpeg: [u8] = [0xff, 0xd8, 0xff, 0xe0, 0, 4, 1, 2, 0xff, 0xff, 0xc2, 0, 11, 8, 0, 3, 0, 5, 1]
+    assert size(jpeg) == Image { png: false, width: 5, height: 3 }
+}
+
+test "what is cut off or no picture has no size" {
+    let cut: [u8] = [0xff, 0xd8, 0xff, 0xe0, 0]
+    let other: [u8] = [0xff, 0xd8, 0xff, 0xc3, 0, 11, 8, 0, 3, 0, 5, 1]
+    let scan: [u8] = [0xff, 0xd8, 0xff, 0xda, 0, 11, 8, 0, 3, 0, 5, 1]
+    for b in [cut, other, scan] { assert size(b) == Image {} }
+    assert size([]) == Image {} && size(std.bytes.of_str("GIF89a")) == Image {}
+}

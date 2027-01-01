@@ -1,0 +1,69 @@
+/// What Git says of a folder, for a person.
+namespace phux.git
+
+/// Every answer has some of these, and `kind` says which.
+@derive(std.Json)
+priv struct Said {
+    kind: str = "",
+    branch: Option<str> = .None,
+    upstream: Option<str> = .None,
+    ahead: u32 = 0,
+    behind: u32 = 0,
+    entries: Vec<Changed> = [],
+    text: str = "",
+    commits: Vec<Commit> = [],
+    branches: Vec<Branch> = [],
+    number: u64 = 0,
+    title: str = "",
+    state: str = "",
+    url: str = "",
+    checks: Vec<Check> = [],
+    commit: Option<Commit> = .None,
+    message: str = "",
+    diff: str = "",
+    code: str = "",
+}
+
+@derive(std.Json)
+priv struct Changed { path: str, area: str, code: str, added: Option<u32> = .None, deleted: Option<u32> = .None }
+
+@derive(std.Json)
+priv struct Commit { sha: str, short_sha: str = "", subject: str = "" }
+
+@derive(std.Json)
+priv struct Branch { name: str, current: bool = false, sha: str = "", subject: str = "" }
+
+@derive(std.Json)
+priv struct Check { name: str, state: str = "" }
+
+priv fn wide(word: str) -> str { "${word}${" ".repeat(10 - std.num.min(10, word.len()))}" }
+
+priv fn print(answer: std.json.Value, mut out: phux.Out) needs { phux.Io } fails { phux.Refusal } {
+    let s = std.json.decode<Said>(answer.encode()) ?? { fail phux.link.refusal(.Nonsense("the answer about the checkout can't be read")) }
+    match s.kind {
+        "status" => status(s, mut out),
+        "diff" => out.write(s.text),
+        "log" => for c in s.commits { out.line("${c.short_sha} ${c.subject}") },
+        "branches" => for b in s.branches { out.line("${if b.current { "*" } else { " " }} ${b.name} ${b.sha} ${b.subject}") },
+        "pull_request" => {
+            out.line("#${s.number} ${s.title} [${s.state}] ${s.url}")
+            for c in s.checks { out.line("  ${wide(c.state)} ${c.name}") }
+        },
+        "commit" => {
+            let sha = if s.commit is .Some(c) { c.sha.clone() } else { "" }
+            out.line("commit ${sha}\n\n${s.message.trim_end()}\n")
+            out.write(s.diff)
+        },
+        "refused" | "applied" => out.say(.Error, "git: ${s.code}: ${s.message}"),
+        _ => out.answer(answer),
+    }
+}
+
+priv fn status(s: Said, mut out: phux.Out) needs { phux.Io } {
+    let branch = s.branch.clone() ?? "(detached)"
+    out.line(if s.upstream is .Some(up) { "${branch}...${up} [ahead ${s.ahead}, behind ${s.behind}]" } else { branch })
+    for e in s.entries {
+        let counts = if e.added is .Some(more) && e.deleted is .Some(less) { " (+${more} -${less})" } else { "" }
+        out.line("${wide(e.area)} ${e.code} ${e.path}${counts}")
+    }
+}

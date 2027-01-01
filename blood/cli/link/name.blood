@@ -1,0 +1,29 @@
+/// Names of sessions.
+namespace phux.name
+
+priv const LONGEST: u64 = 256
+
+/// Refuses a name that the server would not keep as it is, or that a command would read as something else.
+pub fn check(name: str) fails { phux.Refusal } {
+    let .Some(why) = wrong(name) else { return }
+    fail phux.refused("invalid_session_name", "invalid session name ${phux.quoted(name)}: ${why}",
+        "pick a non-empty name of at most ${LONGEST} bytes, without control characters, `:`, `/@`, or a leading `@`, `#`, `%`, or `^`; `.` and `=` are reserved", 2)
+}
+
+priv fn wrong(name: str) -> Option<str> {
+    if name.trim().is_empty() { return .Some("a session name cannot be empty") }
+    if name.len() > LONGEST { return .Some("a session name cannot be longer than ${LONGEST} bytes") }
+    if has_control(name) { return .Some("a session name cannot contain a control character") }
+    if name == "." || name == "=" { return .Some("\"${name}\" is a reserved selector") }
+    for mark in ["@", "#", "%", "^"] {
+        if name.starts_with(mark) { return .Some("a session name cannot start with `${mark}`, which marks a pane id, tag, agent, or key") }
+    }
+    if name.contains(":") { return .Some("a session name cannot contain `:`, which separates the session from a window") }
+    if name.contains("/@") { return .Some("a session name cannot contain `/@`, which names a pane on another host") }
+    .None
+}
+
+priv fn has_control(text: str) -> bool {
+    for c in text.chars() { if c < 32 || c >= 127 && c < 160 { return true } }
+    false
+}

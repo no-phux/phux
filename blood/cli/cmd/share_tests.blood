@@ -1,0 +1,69 @@
+namespace phux.shares
+
+priv const NONE: u64 = std.u64.MAX
+
+test "whoever goes on where the last part ended has all of the file" {
+    let text = std.bytes.of_str("aä\n€uro\n\nlast")
+    for most in 1..=text.len() {
+        let all = std.bytes.Bytes.new()
+        let at: Option<u64> = .Some(0)
+        while at is .Some(from) {
+            let (start, end, next) = Part.Bytes(from, most).cut(text)
+            assert end > start
+            assert most < 3 || (try std.text.from_utf8(text[start..end].to_vec())) is .Ok(_)
+            all.push_bytes(text[start..end])
+            at = next
+        }
+        assert all.view_of() == text[..]
+    }
+    let lines: Vec<str> = []
+    let at: Option<u64> = .Some(1)
+    while at is .Some(from) {
+        let (start, end, next) = Part.Lines(from, 1).cut(text)
+        lines.push(std.text.from_utf8_lossy(text[start..end]))
+        at = next
+    }
+    assert lines == ["aä\n", "€uro\n", "\n", "last"]
+}
+
+test "a part past the end is empty" {
+    let text = std.bytes.of_str("abc")
+    assert Part.Bytes(9, 9).cut(text) == (3, 3, .None)
+    assert Part.Lines(9, 9).cut(text) == (3, 3, .None)
+    assert Part.Lines(1, NONE).cut(std.bytes.of_str("a\nb\n")) == (0, 4, .None)
+}
+
+test "what is no text goes as base64, and has no lines" {
+    let version = share.Version { version: "v", size: 2 }
+    let bytes: [u8; 2] = [0xff, 0xfe]
+    assert Part.Bytes(0, 9).described("a", version, bytes)?.data_base64 == .Some("//4=")
+    assert (try Part.Lines(1, 9).described("a", version, bytes)) is .Err(_)
+}
+
+/// A folder that may be shared. On a Mac the temporary ones belong to the system.
+priv fn free_dir(name: str) -> std.r#test.TempDir needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    std.r#test.TempDir.new_in(if std.os.target() is .MacOs { std.sys.Env.var("HOME") ?? "" } else { std.sys.temp_dir() }, name)?
+}
+
+test "a folder that is missing is not made before it may be shared, and a file is shared alone" {
+    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys, inside.Place, inside.Own } {
+        let dir = free_dir("phux-share")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let top = std.sys.Fs.resolve(dir.path())?
+        std.sys.Fs.make_dir_all("${top}/real/in")?
+        std.sys.Fs.symlink("${top}/real/in", "${top}/link")?
+        for (typed, folder) in [("a/b", "a/b"), ("a/./b/", "a/b"), ("link/new", "real/in/new"), ("link/../new", "real/new")] {
+            let (made, called, is_new) = to_share("${top}/${typed}", [])?
+            assert made.folder == "${top}/${folder}" && is_new && made.only is .None && made.leave_out is .None
+            assert called == folder[(folder.rfind("/") ?? 0) + 1..]
+        }
+        for no in ["a/.git/b", "a/../b", ".git"] { assert (try to_share("${top}/${no}", [])) is .Err(_) }
+        assert !std.sys.Fs.exists("${top}/a")? && !std.sys.Fs.exists("${top}/real/new")?
+        std.sys.Fs.write("${top}/real/c.md", std.bytes.of_str("x"))?
+        let (one, name, is_new) = to_share("${top}/real/c.md", ["logs"])?
+        assert one.folder == "${top}/real" && one.only == .Some("c.md") && name == "c.md" && !is_new
+        let out = one.leave_out ?? []
+        assert out.contains(".git") && out.contains("logs")
+        assert (try to_share("/", [])) is .Err(_)
+    }
+}

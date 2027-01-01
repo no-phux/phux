@@ -1,0 +1,240 @@
+/// `phux show`. What is shown is read here, by whoever runs this, and sent. The server and the program that has the
+/// tile are never told the name of a file.
+namespace phux.show
+
+/// Show a file or a web page as a tile
+///
+/// Markdown, text, JSON, HTML and pictures, or an `http` or `https` address. The tile opens beside this pane, and its
+/// number prints to stdout. The same command again shows what is there now in the same tile.
+///
+/// HTML from a file has no network unless `--network` is given. An address, HTML and SVG need a plugin that shows them
+/// where the server runs. The one that comes with phux needs Chrome or Chromium.
+@derive(phux.Verb)
+@phux.Verb(name: "show", heading: "Tabs and panes", order: 50, tool: "writes",
+    says: "Show a person a file or a web page as a tile beside this pane: Markdown, text, JSON, HTML, SVG, PNG, JPEG, GIF, WebP, or an http(s) address. Use it for a plan, a report or a picture that you made. The same `what` again shows its new content in the same tile. HTML from a file has no network unless `network` is true. The result's `resource_id` is the tile: a page is read with phux_tree_snapshot and phux_surface_snapshot.",
+    schema: r#"{"properties":{"socket":{"description":null},"target":{"type":null,"minLength":null,"maxLength":null}}}"#,
+    examples: "phux show plan.md\nphux show localhost:3000\nmake-report | phux show - --name report --type md\nphux show --follow notes.md")
+pub struct Show {
+    /// A file, `-` for standard input, or an address.
+    @phux.Verb(value: "FILE|ADDRESS", complete: "files", tool: "what", schema: r#"{"required":false,"type":null,"minLength":null,"maxLength":null}"#, says: "The absolute path of a file, or an address.")
+    pub what: str,
+    /// What the tile is called instead of the file's name.
+    @phux.Verb(flag: "--name", value: "NAME", tool: "name", schema: r#"{"type":null,"minLength":null,"maxLength":null,"description":null}"#)
+    pub name: Option<str>,
+    /// What it is, when its name does not say so: `md`, `html`, `text`, `json`, `svg`, `png`, `jpg`, `gif` or `webp`.
+    @phux.Verb(flag: "--type", value: "TYPE", tool: "type", schema: r#"{"type":null,"minLength":null,"maxLength":null,"description":null}"#)
+    pub kind: Option<str>,
+    /// Let shown HTML reach the network, which includes `localhost` and other devices near the server.
+    @phux.Verb(flag: "--network", tool: "network", schema: r#"{"type":null,"description":null}"#)
+    pub network: bool,
+    /// Show the file again whenever it changes, until Ctrl-C.
+    @phux.Verb(flag: "--follow")
+    pub follow: bool,
+    /// Open another tile, also when one shows this already.
+    @phux.Verb(flag: "--new", tool: "new", schema: r#"{"type":null,"description":null}"#)
+    pub new: bool,
+    /// Open it beside this pane instead.
+    @phux.Verb(flag: "--target", value: "TARGET", complete: "targets", tool: "target")
+    pub target: Option<str>,
+    /// Open it as a new tab in this session.
+    @phux.Verb(flag: "--session", names: true, value: "NAME", conflicts: "--target", tool: "session", schema: r#"{"type":null,"minLength":null,"maxLength":null,"description":null}"#)
+    pub session: Option<str>,
+    /// `vertical` places it at the side, `horizontal` below.
+    @phux.Verb(flag: "--split", value: "SPLIT", default: "vertical", tool: "split", schema: r#"{"type":null,"enum":null,"description":null}"#)
+    pub split: phux.layout.Split,
+    /// Fraction of the split that the other pane keeps.
+    @phux.Verb(flag: "--ratio", value: "RATIO", default: "0.5", tool: "ratio", schema: r#"{"type":"number","exclusiveMinimum":0,"exclusiveMaximum":1,"description":null}"#)
+    pub ratio: phux.layout.Ratio,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Shown>,
+}
+
+@derive(std.Json, std.JsonSchema, Copy)
+pub struct Shown {
+    pub schema_version: u32 = 1,
+    pub terminal_id: u32,
+    pub new: bool,
+    /// Whether a restart of the server leaves it there.
+    pub kept_over_restart: bool,
+}
+
+priv const LOOKS_EVERY: u64 = 300 * phux.MS
+/// Most that a tile is given, and most that is kept for after a restart.
+priv const MOST: u64 = 4194304
+priv const MOST_KEPT: u64 = 1048576
+priv const TYPES: str = "`--type` is md, html, text, json, svg, png, jpg, gif or webp"
+/// A page with nothing but one drawing. As a picture it runs none of its scripts.
+priv const PAGE: str = "<!doctype html><title></title><body style='margin:0'><img style='max-width:100%' src='data:image/svg+xml;base64,"
+
+@derive(Eq)
+priv enum Given { Address(str), Content(wire.Opaque) }
+
+/// What is to be shown, and what it is called.
+priv struct Content { name: str, given: Given }
+
+/// Where a new tile goes, and the session it is in then.
+priv struct Place { session: wire.SessionKey, at: wire.PlaceAt }
+
+pub fn run(c: Show, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let source = phux.source.read(c.what)
+    if c.follow && !(source is .File(_)) { fail phux.refused("usage_error", "`--follow` is for a file", "leave it out", 2) }
+    let content = read(c, source)?
+    let key = key_of(source, content)
+    let (l, target) = phux.link.of(mut out, c.target ?? "")?
+    let o = phux.opener.opening(mut l, match content.given { .Address(url) => .Address(url.clone()), .Content(given) => .Content { name: content.name.clone(), format: given.format.clone() } })?
+    let place = where_to(mut l, c, target)?
+    let known: Option<phux.link.Found> = if c.new { .None } else { shown_as(mut l, place.session, key, o.block.made_by)? }
+    let is_new = known is .None
+    let tile = if known is .Some(tile) { tile } else { opened(mut l, o, place.at)? }
+    // An address is where a new page went already.
+    if !(is_new && content.given is .Address(_)) {
+        match try give(mut l, tile, content.given) {
+            .Ok(_) => {},
+            .Err(no) => { if is_new { l.take_back(tile.block.block) }; fail no },
+        }
+    }
+    if is_new { remember(mut l, place.session, key, tile)? }
+    say(tile, content.given, is_new, mut out)
+    if c.follow { follow(mut l, c, source, tile, content.given)? }
+    0
+}
+
+/// What the bytes are: as it was said, as the file is called, or text.
+priv fn format_of(c: Show, path: str, bytes: Vec<u8>) -> str fails { phux.Refusal } {
+    if c.kind is .Some(said) { return phux.source.format(said) ?? { fail phux.refused("usage_error", "there is no type ${phux.quoted(said)}", TYPES, 2) } }
+    if phux.source.named(std.path.extension(path) ?? "") is .Some(format) { return format }
+    let is_text = match try std.text.from_utf8(bytes) { .Ok(text) => !text.contains("\0"), .Err(_) => false }
+    if !is_text { fail phux.refused("usage_error", "this is no text, and nothing says what it is", TYPES, 2) }
+    phux.source.TEXT.clone()
+}
+
+priv fn read(c: Show, source: phux.source.Source) -> Content needs { phux.Io } fails { phux.Refusal } {
+    let (path, got) = match source {
+        .Address(url) => return Content { name: (c.name ?? url).clone(), given: .Address(url.clone()) },
+        .Input => ("", try phux.taken_in(MOST)),
+        .File(path) => (path.clone(), try phux.file_of(path, MOST)),
+    }
+    let bytes = match got { .Ok(bytes) => bytes, .Err(e) => fail phux.refused("cli_error", "${phux.quoted(c.what)}: ${phux.line.in_words(e)}", "", 1) }
+    if bytes.len() > MOST { fail phux.refused("usage_error", "more than ${MOST >> 20} MiB cannot be shown", "", 2) }
+    let format = format_of(c, path, bytes)?
+    if c.network && format != phux.opener.HTML { fail phux.refused("usage_error", "`--network` is for HTML", "leave it out", 2) }
+    if format == phux.source.SVG {
+        format = phux.opener.HTML.clone()
+        bytes = std.bytes.of_str("${PAGE}${std.enc.base64_str(bytes, .Standard)}'>")
+    }
+    if format == phux.opener.HTML && !c.network { format = phux.opener.HTML_ALONE.clone() }
+    let name = (c.name ?? (std.path.file_name(path) ?? "shown")).clone()
+    Content { name, given: .Content(wire.Opaque { format, bytes }) }
+}
+
+/// Which tile it is, however often it is shown, as the name of a value of the session. It says no more than that two are
+/// the same. HTML with network is another than without: that is settled when its browser starts.
+priv fn key_of(source: phux.source.Source, content: Content) -> str needs { phux.Io } {
+    let what = match source {
+        .Input => content.name.clone(),
+        .Address(url) => url.clone(),
+        .File(path) => std.sys.Fs.resolve(path) ?? path.clone(),
+    }
+    let flavor = match content.given {
+        .Address(_) => "address",
+        .Content(given) => if given.format == phux.opener.HTML { "network" } else if given.format == phux.opener.HTML_ALONE { "html" } else { "document" },
+    }
+    let digest = std.crypto.sha256(std.bytes.of_str("${place.host()}\0${flavor}\0${what}"))
+    "show.${std.enc.hex_str(digest[0..16])}"
+}
+
+/// Beside the block that was named, else in the session that was, else beside the one that this was typed in.
+priv fn where_to(mut l: phux.link.Link, c: Show, target: str) -> Place needs { phux.Io } fails { phux.Refusal } {
+    let beside: Option<phux.link.Found> = if c.target is .Some(_) { .Some(l.block(target)?) } else if c.session is .Some(_) { .None } else { l.own()? }
+    if beside is .Some(one) { return Place { session: one.session, at: phux.layout.beside(one.block.block, c.split, c.ratio)? } }
+    let session = l.for_a_new_one(c.session)?
+    Place { session, at: .NewTab(wire.PlaceAtNewTab { session }) }
+}
+
+/// The tile that shows it already. Others may write that value too, so it can name one that is something else.
+priv fn shown_as(mut l: phux.link.Link, session: wire.SessionKey, key: str, made_by: wire.FlavorRef) -> Option<phux.link.Found> needs { phux.Io } fails { phux.Refusal } {
+    let .Some(value) = l.data_read(.Session(session), key)? else { return .None }
+    let block = std.text.from_utf8(value) ?? { return .None }
+    let tile = match try l.block("^${block}") {
+        .Ok(tile) => tile,
+        .Err(no) => { if no.code == "no_such_target" { return .None } else { fail no } },
+    }
+    // One that was moved away is somebody's own now.
+    if tile.session != session || !phux.opener.is_of(tile.made_by, made_by) { return .None }
+    wake(mut l, tile)?
+    .Some(tile)
+}
+
+/// Runs a tile again that ended, as after a restart of the server.
+priv fn wake(mut l: phux.link.Link, tile: phux.link.Found) needs { phux.Io } fails { phux.Refusal } {
+    let s = l.session(tile.session)?
+    if phux.link.view_of(s, tile.block.block) is .Some(b) {
+        if !phux.link.may_run(b) { l.done(.RunAgain(wire.OpRunAgain { block: b.block.key, expected: b.block.revision }), s)? }
+    }
+    let _ = l.started(tile)?
+}
+
+priv fn remember(mut l: phux.link.Link, session: wire.SessionKey, key: str, tile: phux.link.Found) needs { phux.Io } fails { phux.Refusal } {
+    // It is shown all the same if that is not allowed. The next time makes another tile.
+    let _ = l.data_write(.Session(session), key, std.bytes.of_str(tile.block.block.text()))?
+}
+
+priv fn opened(mut l: phux.link.Link, o: phux.link.Opening, at: wire.PlaceAt) -> phux.link.Found needs { phux.Io } fails { phux.Refusal } {
+    let applied = l.change(.Open(wire.OpOpen { block: o.block.clone(), at: at.clone() }), [o.options.clone()])?
+    if applied.blocks.is_empty() { fail phux.link.refusal(.Nonsense("it made nothing")) }
+    let tile = l.block("^${applied.blocks[0].block.block.text()}")?
+    // This waits until it runs, and says why it does not.
+    match try l.opened(applied) {
+        .Ok(_) => tile,
+        .Err(no) => {
+            l.take_back(tile.block.block)
+            let why = no.clone()
+            why.message = why.message.replace(" of ${tile.at.text()}", "")
+            why.remedy = ""
+            fail why
+        },
+    }
+}
+
+@derive(std.Json)
+priv struct Navigate { url: str }
+
+priv fn give(mut l: phux.link.Link, to: phux.link.Found, given: Given) needs { phux.Io } fails { phux.Refusal } {
+    let _ = match given {
+        .Address(url) => l.call(to.block, "navigate", phux.link.json_args(std.json.encode(Navigate { url: url.clone() })))?,
+        .Content(content) => l.call(to.block, "write", content)?,
+    }
+}
+
+priv fn say(tile: phux.link.Found, given: Given, is_new: bool, mut out: phux.Out) needs { phux.Io } {
+    let is_kept = match given { .Address(_) => true, .Content(content) => content.bytes.len() <= MOST_KEPT }
+    if out.json { out.answer(Shown { terminal_id: tile.at.parts().1, new: is_new, kept_over_restart: is_kept }); return }
+    let at = tile.at.text()
+    out.created(at, if is_new { "${at} shows it" } else { "${at} shows it anew" })
+    if !is_kept { std.sys.Stdio.eprintln("over ${MOST_KEPT >> 20} MiB is not kept: after a restart of the server, show it again") }
+}
+
+/// Shows the file again when it changed, until Ctrl-C or the tile is gone.
+priv fn follow(mut l: phux.link.Link, c: Show, source: phux.source.Source, tile: phux.link.Found, shown: Given) needs { phux.Io } fails { phux.Refusal } {
+    let watcher = std.sys.Signals.open([.Int]) ?? { fail phux.refused("cli_error", "signals cannot be watched", "", 1) }
+    let ended = try until_stopped(mut l, c, source, tile, shown, watcher)
+    std.sys.Signals.close(move watcher) ?? {}
+    ended?
+}
+
+priv fn until_stopped(mut l: phux.link.Link, c: Show, source: phux.source.Source, tile: phux.link.Found, shown: Given, watcher: std.sys.SignalWatcher) needs { phux.Io } fails { phux.Refusal } {
+    let had = shown.clone()
+    while (std.sys.Signals.wait(watcher, .Some(LOOKS_EVERY)) ?? .None) is .None {
+        // An editor may take it away for a moment to put a new one there.
+        let .Ok(now) = try read(c, source) else { continue }
+        if now.given == had { continue }
+        match try give(mut l, tile, now.given) {
+            .Ok(_) => { had = now.given.clone() },
+            .Err(no) => match no.code {
+                "no_such_target" => return,
+                "server_disconnected" => l.again()?,
+                _ => fail no,
+            },
+        }
+    }
+}

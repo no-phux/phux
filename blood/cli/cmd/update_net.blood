@@ -1,0 +1,199 @@
+/// Gets files with curl, or with wget where there is no curl. What makes a file good is checked afterwards, and not who
+/// fetched it. Each file that the releases will not serve is asked for once more by GitHub's API, which serves the same
+/// bytes.
+namespace phux.update
+
+/// How the network, the servers and the person are reached.
+pub struct Way {
+    /// Nothing is installed, so nobody waits for a publish to end.
+    pub is_look: bool,
+    /// When reading what is published is given up, and after how many seconds that is. A download has no end while it
+    /// keeps moving.
+    pub until: u64,
+    pub within: u64,
+    /// Somebody sees stderr.
+    pub shown: bool,
+    pub asking: phux.upgrade.Asking,
+}
+
+/// Nobody sees anything of it until `shown` says so.
+pub fn Way.of(is_look: bool, move asking: phux.upgrade.Asking) -> Way needs { std.sys.Clock } {
+    let within: u64 = if is_look { 10 } else { READS_WITHIN }
+    Way { is_look, until: std.sys.Clock.now() + within * phux.SECOND, within, shown: false, asking }
+}
+
+priv const READS_WITHIN: u64 = 30
+
+pub layer Net(way: view Way): Outside needs { phux.Io } {
+    fn manifest(c: Channel) -> Option<str> fails { phux.Refusal } {
+        match try read(manifest_url(c), .Some(End { until: way.until, within: way.within })) {
+            .Ok(body) => .Some(body),
+            .Err(no) => if no.message.contains("404") { .None } else { fail no },
+        }
+    }
+    fn manifest_signature(c: Channel) -> str fails { phux.Refusal } { read(manifest_signature_url(c), .Some(End { until: way.until, within: way.within }))? }
+    fn manifest_anew(c: Channel, turn: u64) -> Option<Result<Reread, phux.Refusal>> {
+        if turn >= PAUSES.len || way.is_look && turn > 0 { return .None }
+        std.sys.Clock.sleep(std.time.Duration { ns: (PAUSES[turn] * phux.SECOND).to_i64() })
+        let until = if way.is_look { way.until } else { std.sys.Clock.now() + READS_WITHIN * phux.SECOND }
+        .Some(try anew(c, End { until, within: way.within }))
+    }
+    fn download(url: str, path: str, line: str) fails { phux.Refusal } {
+        let to = Into { path: path.clone(), line: if way.shown { line.clone() } else { "" } }
+        try { save(url, "", to)? } catch {
+            first => {
+                let .Some(api) = api_asset(url, .None) else { fail first }
+                try { save(api, ACCEPT_FILE, to)? } catch { _ => fail first }
+            },
+        }
+    }
+    fn vouch_app(app: str) fails { phux.Refusal } { vouched_by_apple(app)? }
+    fn shows(line: str) { if way.shown { paint(line) } }
+    fn hand_off(which: phux.upgrade.Which) -> Vec<phux.upgrade.Served> { way.asking.go(which) }
+}
+
+/// Seconds before each turn to read a manifest anew: a minute in all.
+priv const PAUSES: [u64; 5] = [0, 5, 10, 20, 25]
+
+/// When it is given up, and after how many seconds that is.
+@derive(Copy)
+priv struct End { until: u64, within: u64 }
+
+priv const API: str = "https://api.github.com/repos/no-phux/phux/releases"
+priv const ACCEPT_FILE: str = "Accept: application/octet-stream"
+priv const ACCEPT_JSON: str = "Accept: application/vnd.github+json"
+
+/// Of a file under `RELEASES`: what the API knows of its release, and its name. `.None` for anything else.
+pub fn api_lookup(url: str) -> Option<(str, str)> {
+    let prefix = "${RELEASES}/"
+    if !url.starts_with(prefix) { return .None }
+    let rest = url[prefix.len()..].clone()
+    let parts = rest.split("/")
+    if parts.len() != 2 || !is_plain(parts[0]) || !is_plain(parts[1]) { return .None }
+    .Some(("${API}/tags/${parts[0]}", parts[1].clone()))
+}
+
+priv fn is_plain(part: str) -> bool {
+    !part.is_empty() && !part.starts_with(".")
+        && part.skip_bytes(0, { b => b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' || b == '.' || b == '-' || b == '_' || b == '+' }) == part.len()
+}
+
+/// Where the API has the file `name` of a release. Only a numbered file of our own releases will do.
+pub fn api_url(body: str, name: str) -> Option<str> {
+    let release = std.json.decode<std.json.Value>(body) ?? { return .None }
+    let .Some(assets) = release.get_view("assets") else { return .None }
+    for i in 0..assets.len() {
+        let .Some(one) = assets.at_view(i) else { continue }
+        if text_at(one, ["name"]) != .Some(name.clone()) { continue }
+        let url = text_at(one, ["url"]) ?? ""
+        let prefix = "${API}/assets/"
+        return if url.starts_with(prefix) && phux.is_digits(url[prefix.len()..]) { .Some(url) } else { .None }
+    }
+    .None
+}
+
+priv fn api_asset(url: str, end: Option<End>) -> Option<str> needs { phux.Io } {
+    let .Some((lookup, name)) = api_lookup(url) else { return .None }
+    let body = get(lookup, ACCEPT_JSON, "16777216", end) ?? { return .None }
+    api_url(body, name)
+}
+
+/// A small file as it is served. When neither way has it, the first says why.
+priv fn read(url: str, end: Option<End>) -> str needs { phux.Io } fails { phux.Refusal } {
+    try { get(url, "", "1048576", end)? } catch {
+        first => {
+            let .Some(api) = api_asset(url, end) else { fail first }
+            get(api, ACCEPT_FILE, "1048576", end) ?? { fail first }
+        },
+    }
+}
+
+priv fn anew(c: Channel, end: End) -> Reread needs { phux.Io } fails { phux.Refusal } {
+    Reread { body: by_api(manifest_url(c), end)?, signature: by_api(manifest_signature_url(c), end)? }
+}
+
+priv fn by_api(url: str, end: End) -> str needs { phux.Io } fails { phux.Refusal } {
+    let .Some(api) = api_asset(url, .Some(end)) else { fail refusal(.Fetch, "GitHub's API does not list ${url} now") }
+    get(api, ACCEPT_FILE, "1048576", .Some(end))?
+}
+
+/// Only https, and never without an end: curl and wget count for each try and each address, which adds up.
+priv fn get(url: str, accept: str, most: str, end: Option<End>) -> str needs { phux.Io } fails { phux.Refusal } {
+    let curl: Vec<str> = ["curl", "-fsSL", "--proto", "=https", "--connect-timeout", "10", "--max-time", "30", "--max-filesize", most.clone(), "--retry", "2"]
+    let wget: Vec<str> = ["wget", "-q", "--timeout=30", "--tries=2", "-O", "-"]
+    fetched(asking(curl, wget, accept, url, []), end, Into {})?
+}
+
+/// Into a file. A transfer that moves less than 1 KiB/s for a minute ends. A slow one that keeps moving goes on.
+priv fn save(url: str, accept: str, to: Into) needs { phux.Io } fails { phux.Refusal } {
+    let curl: Vec<str> = ["curl", "-fsSL", "--proto", "=https", "--connect-timeout", "10", "--speed-limit", "1024", "--speed-time", "60", "--retry", "2"]
+    let wget: Vec<str> = ["wget", "-q", "--timeout=60", "--tries=2", "-O", to.path.clone()]
+    let _ = fetched(asking(curl, wget, accept, url, ["-o", to.path.clone()]), .None, to)?
+}
+
+/// A file, and what is shown with its size while it comes. Without a line nothing is shown.
+priv struct Into { path: str = "", line: str = "" }
+
+/// Both commands with what they ask for.
+priv fn asking(move curl: Vec<str>, move wget: Vec<str>, accept: str, url: str, last: Vec<str>) -> (Vec<str>, Vec<str>) {
+    if !accept.is_empty() {
+        curl.append_cloned(["-H", accept.clone()])
+        wget.push("--header=${accept}")
+    }
+    curl.push(url.clone())
+    curl.append_cloned(last)
+    wget.push(url.clone())
+    (curl, wget)
+}
+
+priv fn fetched(ways: (Vec<str>, Vec<str>), end: Option<End>, to: Into) -> str needs { phux.Io } fails { phux.Refusal } {
+    for words in [ways.0.clone(), ways.1.clone()] {
+        let cmd = reading(words)
+        if end is .Some(End { until, within }) {
+            let now = std.sys.Clock.now()
+            if now >= until { fail late(within) }
+            cmd.timeout_ns = until - now
+        }
+        let out = try { if to.line.is_empty() { std.sys.Process.run_status(cmd)? } else { watched(cmd, to)? } } catch {
+            e => {
+                if e.kind is .NotFound { continue }
+                if e.kind is .TimedOut && end is .Some(End { within, .. }) { fail late(within) }
+                fail refusal(.Fetch, "could not run `${words[0]}`: ${said(e)}")
+            },
+        }
+        if out.status is .Code { code: 0 } { return out.stdout.clone() }
+        let why = out.stderr.trim()
+        fail refusal(.Fetch, "`${words[0]}` exited with ${ended(out.status)}${if why.is_empty() { "" } else { ": ${why}" }}")
+    }
+    fail refusal(.Fetch, "neither `curl` nor `wget` is on PATH; one of them is required to download a release")
+}
+
+priv fn late(within: u64) -> phux.Refusal { refusal(.Fetch, "GitHub did not say within ${within} seconds what is published") }
+
+/// The same, with its size painted after the line as it grows.
+priv fn watched(cmd: std.sys.Command, to: Into) -> std.sys.Output needs { phux.Io } fails { std.sys.IoError } {
+    paint(to.line)
+    let child = std.sys.spawn_io(cmd, std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Capture, own_group: false, reset_sigpipe: true })?
+    loop {
+        let over = try child.wait_within(250 * phux.MS)
+        let goes_on = over is .Ok(.None)
+        if !goes_on { break }
+        if downloaded(to.path) is .Some(n) { paint("${to.line} ${human_bytes(n)}") }
+    }
+    std.sys.IoChild.close(move child)?
+}
+
+/// How much has come, once there is something.
+pub fn downloaded(path: str) -> Option<u64> needs { std.sys.Fs } {
+    let met: Option<std.sys.Stat> = try std.sys.Fs.lstat(path)
+    if met is .Some(s) && s.len > 0 { .Some(s.len) } else { .None }
+}
+
+pub fn human_bytes(n: u64) -> str {
+    let (unit, name): (u64, str) = if n < 1024 { return "${n} B" } else if n < 1024 * 1024 { (1024, "KiB") } else { (1024 * 1024, "MiB") }
+    let tenths = (n * 10 + unit / 2) / unit
+    "${tenths / 10}.${tenths % 10} ${name}"
+}
+
+/// Writes the line of stderr anew. An empty one clears it.
+pub fn paint(line: str) needs { std.sys.Stdio } { std.sys.Stdio.write_err_bytes("\r\x1b[K${line}") ?? {} }

@@ -1,0 +1,59 @@
+/// The commands below each other, and the path from `phux` to one of them.
+namespace phux
+
+pub struct Node {
+    pub spec: Spec,
+    pub under: Vec<Node> = [],
+    /// How many commands that run stand before it in the list. One that only has others below it does not run.
+    pub leaf: Option<u64> = .None,
+}
+
+pub fn Node.name(n: Node) -> str { n.spec.said.name.clone() }
+
+pub fn Node.names(n: Node) -> Vec<str> {
+    let out = [n.name()]
+    for a in n.spec.said.also.split(" ") { if !a.is_empty() { out.push(a.clone()) } }
+    out
+}
+
+pub fn Node.child(n: Node, word: str) -> Option<u64> { n.under.find_index { u => u.names().contains(word) } }
+
+/// The node at the end of `path`, counted from this one.
+pub fn Node.at(n: Node, path: Vec<u64>) -> view Node from { n } {
+    let here: view Node = n
+    for i in path { here = here.under[i] }
+    here
+}
+
+/// `phux tag add`.
+pub fn Node.words(n: Node, path: Vec<u64>) -> str {
+    let out = n.name()
+    for i in 0..path.len() { out.push(" "); out.push(n.at(path.slice(0, i + 1)).name()) }
+    out
+}
+
+/// The first command on a path that asks no server: `phux skill` of `phux skill setup`.
+pub fn Node.alone(n: Node, path: Vec<u64>) -> Option<str> {
+    for i in 0..path.len() {
+        let here = path.slice(0, i + 1)
+        if n.at(here).spec.said.alone { return .Some(n.words(here)) }
+    }
+    .None
+}
+
+/// The options that a command takes: its own, and those that all above it share.
+pub fn Node.options(n: Node, path: Vec<u64>) -> Vec<Take> {
+    let out = [t.clone() for t in n.at(path).spec.takes if t.is_option()]
+    for i in 0..path.len() {
+        let above = n.at(path.slice(0, path.len() - 1 - i)).spec.takes
+        for t in above { if t.is_option() && t.said.shared { out.push(t.clone()) } }
+    }
+    out
+}
+
+/// Where the words of a command line lead, past options and values.
+pub fn Node.led(n: Node, words: Vec<str>) -> Vec<u64> {
+    let path: Vec<u64> = []
+    for w in words { if n.at(path).child(w) is .Some(i) { path.push(i) } }
+    path
+}

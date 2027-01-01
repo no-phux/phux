@@ -1,0 +1,65 @@
+/// Values that the server keeps for scripts and plugins, on the host or on a session, a window or a block, and lets go
+/// with it.
+namespace phux.calls
+
+pub fn Calls.data(mut c: Calls, method: str, args: std.json.Value) -> std.json.Value needs { Io } fails { Wrong } {
+    match method {
+        "get" => {
+            let key = required(args, "key")?
+            let rows = c.rows(args, key, false)?
+            // One that is not there has revision 0, which `set` takes as "still not there".
+            if rows.is_empty() { lua.object([("key", lua.text(key)), ("revision", std.json.Value.from_u64(0))]) } else { said(rows[0])? }
+        },
+        "list" => {
+            let all: Vec<std.json.Value> = []
+            for row in c.rows(args, text(args, "prefix")? ?? "", true)? { all.push(said(row)?) }
+            lua.object([("values", lua.list(all))])
+        },
+        "set" => c.set_value(args)?,
+        _ => fail unsupported("phux.data.${method}"),
+    }
+}
+
+/// Without a `value` the key goes. With the `revision` that a script read, it is refused when somebody else was there
+/// first.
+priv fn Calls.set_value(mut c: Calls, args: std.json.Value) -> std.json.Value needs { Io } fails { Wrong } {
+    let key = required(args, "key")?
+    let given = lua.part(args, "value")
+    let value: Option<Vec<u8>> = if given is .Null { .None } else { .Some(written(given)) }
+    let expected: Option<u64> = .None
+    if integer(args, "revision")? is .Some(n) {
+        if n < 0 { fail bad("revision must not be negative") }
+        expected = .Some(n.to_u64())
+    }
+    let at = c.place(args)?
+    c.connect()?
+    let did = try c.links[0].data_change(at, key, value, expected)
+    c.settle(move did)?
+    lua.object([])
+}
+
+priv fn Calls.rows(mut c: Calls, args: std.json.Value, key: str, is_start: bool) -> Vec<phux.link.Row> needs { Io } fails { Wrong } {
+    let at = c.place(args)?
+    c.connect()?
+    let rows = try c.links[0].data_rows(at, key, is_start)
+    c.settle(move rows)?
+}
+
+/// What the values belong to: the one thing that is named, else the host.
+priv fn Calls.place(mut c: Calls, args: std.json.Value) -> wire.DataAt needs { Io } fails { Wrong } {
+    if optional(args, "block_id")? is .Some(id) {
+        let _ = c.watch_block(id)?
+        return .Block(c.block(id)?.block.key)
+    }
+    if optional(args, "window_id")? is .Some(id) {
+        let (_, tab) = parse_window(id) ?? { fail missing("no window ${id}") }
+        return .Tab(tab)
+    }
+    if optional(args, "session_id")? is .Some(query) { return .Session(find(c.host()?, query)?.key) }
+    .Host
+}
+
+priv fn said(row: phux.link.Row) -> std.json.Value fails { Wrong } {
+    let value = std.text.from_utf8(row.value) ?? { fail bad("the value of ${config.escaped(row.key)} is no text") }
+    lua.object([("key", lua.text(row.key)), ("value", lua.text(value)), ("revision", std.json.Value.from_u64(row.revision))])
+}

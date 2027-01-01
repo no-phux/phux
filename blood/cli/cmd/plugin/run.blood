@@ -1,0 +1,76 @@
+/// Runs the commands that only read, and has the others one at a time.
+namespace phux.plugins
+
+pub fn run(c: Plugin, mut out: phux.Out) -> u8 needs { phux.Io, plugin.Carried } fails { phux.Refusal } {
+    try {
+        match c {
+            .Inspect(one) => inspect(one.name, mut out)?,
+            .List(_) => list(mut out)?,
+            .Log(one) => log(one, mut out)?,
+            .New(one) => scaffold(one, mut out)?,
+            .StatePath(one) => state_path(one, mut out)?,
+            .Validate(one) => return validate(one, mut out)?,
+            _ => changed(c, mut out)?,
+        }
+    } catch {
+        config.Trouble { path, message } => fail refused((config.Trouble { path, message }).text(), out.json),
+        phux.Refusal { code, message, remedy, exit, not_started, cause, recovery, is_plain } => fail phux.Refusal { code, message, remedy, exit, not_started, cause, recovery, is_plain },
+    }
+    0
+}
+
+/// The Rust program says what to do only in JSON.
+pub fn refused(why: str, json: bool) -> phux.Refusal {
+    if json { phux.refused("registry", why, "run `phux plugin list` to see configured plugins; `phux config path` names the config file", 1) } else { phux.failed(why) }
+}
+
+/// One that changes something: nobody else does at the same time, and the server hears of it.
+priv fn changed(c: Plugin, mut out: phux.Out) needs { phux.Io, plugin.Carried } fails { config.Trouble } {
+    let is_store = c is .Install(_) || c is .Update(_) || c is .Restore(_) || c is .Remove(_)
+    let w = plugin.Writer.open(config.config_path(), is_store, phux.VERSION)?
+    let done = try change(c, w, mut out)
+    w.close()
+    if done is .Err(e) { fail e }
+    if c is .Enable(_) || c is .Link(_) || c is .Install(_) || c is .Update(_) || c is .Restore(_) { phux.words.hear(mut out) }
+}
+
+priv fn change(c: Plugin, w: plugin.Writer, mut out: phux.Out) needs { phux.Io, plugin.Carried } fails { config.Trouble } {
+    match c {
+        .Disable(one) => switch_to(one.id, false, mut out)?,
+        .Enable(one) => switch_to(one.id, true, mut out)?,
+        .Link(one) => { link(one, mut out)?; ring(mut out, out.json) },
+        .Unlink(one) => { unlink(one.id, mut out)?; ring(mut out, out.json) },
+        .Install(one) => { install(one, w, mut out)?; ring(mut out, out.json) },
+        .Update(one) => { update(one, w, mut out)?; ring(mut out, out.json) },
+        .Restore(one) => { restore(one, w, mut out)?; ring(mut out, out.json) },
+        .Remove(one) => remove(one.id, w, mut out)?,
+        _ => {},
+    }
+}
+
+/// Lets a server that runs take up what changed. That none does is fine: the next one reads the file.
+pub fn ring(mut out: phux.Out, quiet: bool) needs { phux.Io } {
+    match try phux.cfg.ring_quietly(out.socket) { .Ok(true) => if !quiet { out.line("signalled the running server") }, .Ok(false) => {}, .Err(why) => out.say(.Error, why.text) }
+}
+
+/// What the config names, also what can not be read, and the text of the file itself.
+pub struct Known { pub path: str, pub text: str, pub all: Vec<plugin.Configured> }
+
+pub fn known() -> Known needs { phux.Io } fails { config.Trouble } {
+    let path = config.config_path()
+    let text = phux.cfg.own_text(path)?
+    Known { all: plugin.configured(config.load_text(text, path, config.Limits {})?.config, path, phux.VERSION), path, text }
+}
+
+/// The same when each has to be right.
+pub struct Held { pub said: str, pub at: str, pub enabled: bool, pub manifest: plugin.Manifest }
+
+pub fn Known.held(k: Known) -> Vec<Held> fails { config.Trouble } {
+    let out: Vec<Held> = []
+    for p in k.all {
+        let m = match p.manifest { .Ok(found) => found.clone(), .Err(e) => fail plugin.trouble("could not load ${p.at}: ${e.text()}") }
+        if out.any({ h => h.manifest.id == m.id }) { fail plugin.trouble("duplicate plugin id ${phux.quoted(m.id)}") }
+        out.push(Held { said: p.said.clone(), at: p.at.clone(), enabled: p.enabled, manifest: m })
+    }
+    out
+}

@@ -1,0 +1,41 @@
+namespace phux.project
+
+priv fn why(text: str) -> str { if (try recipe_in(text)) is .Err(e) { e.why.clone() } else { "" } }
+
+test "a recipe with something unknown in it is refused" {
+    assert why("[[tabs]]\npans = []").contains("tabs[0].pans")
+    assert why("[[tabs]]\n[[windows]]") == "use [[tabs]] or [[windows]], not both"
+    assert why("[[tabs]]\npanes = [{ split = { target = \"a\", direction = \"up\" } }]").contains("direction")
+    assert why("[[windows]]\nname = \"old\"").is_empty()
+    assert why(STARTER).is_empty()
+}
+
+/// The layout in a word: `a|b` side by side, `a/b` below each other, each with the part of the first.
+priv fn drawn(l: phux.archive.Layout) -> str {
+    match l { .Pane { pane } => "${pane}", .Split { dir, ratio, left, right } => "(${drawn(left)}${if dir is .Horizontal { "|" } else { "/" }}${(ratio * 100.0).round().to_u16()} ${drawn(right)})" }
+}
+
+test "a pane takes its place from the one that it splits" {
+    provide { std.sys.Host } {
+        let r = recipe_in("env = { A = \"1\", B = \"1\" }\n[[tabs]]\nenv = { B = \"2\" }\npanes = [{ id = \"a\", command = [\"x\", \"y z\"] }, { id = \"b\", exec = true, command = [\"c\"], split = { target = \"a\", direction = \"right\", ratio = 0.7 } }, { split = { target = \"a\", direction = \"down\" } }]")?
+        let tabs = tabs_in(r, "/")?
+        assert tabs.len() == 1 && tabs[0].name == "x"
+        assert drawn(tabs[0].layout) == "((0/50 2)|70 1)"
+        assert [e.value.clone() for e in tabs[0].panes[0].env] == ["1", "2"]
+        // A shell comes after the first, and nothing after the second.
+        assert tabs[0].panes[0].what is .Program(words) && words[0] == "/bin/sh" && words[words.len() - 1] == "y z"
+        assert tabs[0].panes[1].what is .Program(words) && words == ["c"]
+    }
+}
+
+test "a recipe may not lead phux elsewhere" {
+    provide { std.sys.Host } {
+        assert (try tabs_in(recipe_in("[env]\nPHUX_SOCKET = \"/x\"")?, "/")) is .Err(_)
+    }
+}
+
+test "the list of what was approved is written as it is read, and one that is broken approves nothing" {
+    let all = store_in(in_toml([Approval { identity: "/a \"b\"/.git", recipe: ".phux/project.toml", sha256: "ab" }]))?.recipes
+    assert all.len() == 1 && all[0].identity == "/a \"b\"/.git" && all[0].sha256 == "ab"
+    for text in ["not = [valid", "schema = 2", "schema = 1\nother = 1", "recipes = []"] { assert (try store_in(text)) is .Err(_) }
+}

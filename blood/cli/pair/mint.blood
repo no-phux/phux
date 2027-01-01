@@ -1,0 +1,153 @@
+/// Makes a credential and shows it once. Everything that could make it useless is settled before.
+namespace phux.pair
+
+priv const NO_AUTHORITY: str = "phone enrollment needs a server certificate issued by its workload CA, but this certificate predates the CA or was supplied separately; nothing was minted. `phux workload authority --rotate` then `phux upgrade` repairs an auto-provisioned legacy certificate, but rotates the CA: every paired device must re-pair and every workload credential must re-enroll. Operator-supplied certificates must be replaced by their owner. `--no-enroll` mints a link for a device that is already enrolled"
+priv const NO_QUIC: str = "phone pairing needs a device-dialable QUIC listener to enroll its certificate; none was minted. Bind one with `phux server --quic ADDR` (or use the overlay auto-listener), then retry. A loopback or wildcard bind without an overlay address cannot be advertised to a phone. `--no-enroll` mints a link for a device that is already enrolled"
+
+/// What is asked for, with what follows from it.
+pub struct Job {
+    pub c: Mint,
+    pub socket: str,
+    pub guest: Option<Whom>,
+    /// The device is to make a key of its own, whoever reads the answer.
+    pub asked: bool,
+    /// A terminal has room for the QR below the link.
+    pub shows_qr: bool,
+    /// The bearer ends unless a device uses it within the time of the link.
+    pub is_single: bool,
+}
+
+pub struct Ticket { pub id: str, pub secret: str, pub expires_at: i64 }
+pub struct Minted { pub id: str, pub generation: u64, pub token: str, pub expires_at: Option<str>, pub first_use_by: Option<str>, pub ticket: Option<Ticket>, pub starts: Option<phux.link.Reviewed> }
+
+pub fn socket_of(o: phux.Out) -> str needs { phux.Io } { if o.socket.is_empty() { place.socket() } else { o.socket.clone() } }
+
+priv fn mint(c: Mint, mut out: phux.Out) -> u8 needs { phux.Shows } fails { phux.Refusal } {
+    let e = edge(c.store.path())?
+    defer e.close()
+    may_pair(mut e)?
+    let guest: Option<Whom> = if c.only is .Some(only) { .Some(invited(only, c, mut out)?) } else { .None }
+    if guest is .Some(whom) && c.browser { return in_browser(mut e, c, whom, mut out)? }
+    if c.secret_file is .Some(path) { is_new(path)? }
+    let _ = e.ask_store("store", []) catch { no => fail refuse("failed to mint token: ${no.message}") }
+    let asked = c.enroll || c.confirm || guest is .Some(_)
+    let job = Job {
+        c: c.clone(), socket: socket_of(out), guest, asked,
+        shows_qr: !(c.qr || c.no_qr || out.json || c.secret_file is .Some(_)) && out.screen,
+        is_single: !c.reusable && c.expires is .None && (!out.json || asked),
+    }
+    if c.relay_route is .Some(route) { return job.by_relay(mut e, route, job.enrolls(true, out), mut out)? }
+    if c.iroh || c.host is .None && is_only_iroh(heard(job.socket)?.all) { return job.by_iroh(mut e, job.enrolls(true, out), mut out)? }
+    job.by_listener(mut e, mut out)?
+}
+
+/// The policy of this computer may forbid it.
+priv fn may_pair(mut e: Edge) needs { phux.Io } fails { phux.Refusal } {
+    let _ = e.ask("allowed", .Null) catch { no => fail if no.code == "permission_denied" { phux.refused(no.code, no.message, no.remedy, 2) } else { no } }
+}
+
+/// A server with a way in takes only devices with a key of their own, so each link that a person gets can make one.
+priv fn Job.enrolls(j: Job, has_link: bool, o: phux.Out) -> bool { !j.c.no_enroll && (j.asked || j.c.qr || !o.json && has_link) }
+
+priv fn Job.by_listener(j: Job, mut e: Edge, mut out: phux.Out) -> u8 needs { phux.Shows } fails { phux.Refusal } {
+    let at = addresses(mut e, j.c.host, opened(j.socket, j.c.enable, mut out)?)?
+    let enroll = j.enrolls(at.url is .Some(_), out)
+    if at.refusal(j.c.host, j.c.qr) is .Some(why) { fail refuse(why) }
+    // A camera needs an address that a phone gets to. For a program, one that is open here will do.
+    let camera = j.c.qr || j.shows_qr && at.url is .Some(_)
+    if enroll && (if camera { at.quic is .None } else { at.live.quic is .None }) { fail refuse(NO_QUIC) }
+    let cert = certificate(mut e, j.c.cert, .Some(at.names()), at.checked())?
+    // A provisional certificate that is refused below is not spoken of twice.
+    if phux.values.text(cert, "authority") is .None && enroll { out.warnings(cert, { w => w.starts_with("could not provision") }); fail refuse(NO_AUTHORITY) }
+    let made = j.minted(mut e, enroll, mut out)?
+    out.warnings(cert, { _ => true })
+    warn_of_names(cert, mut out)
+    let way = at.url is .Some(_)
+    let (leaf, authority) = (phux.values.text(cert, "fingerprint"), phux.values.text(cert, "authority"))
+    let name = name_for(j.c.name, at.called)
+    let pins = Pins { leaf: leaf.clone(), authority: authority.clone(), ticket: if made.ticket is .Some(t) { .Some(t.secret.clone()) } else { .None } }
+    let url = at.url ?? ""
+    let text = link("url=${url}${if at.quic is .Some(quic) { "&quic=${quic}" } else { "" }}", name, pins, made.token)
+    let shown: Option<str> = if way { .Some(text) } else { .None }
+    if out.json { return j.document(made, shown, Reached { leaf, authority, overlay: at.overlay, live: at.live }, [], mut out) }
+    let facts: Vec<Fact> = []
+    if leaf is .Some(leaf) { facts.push(Fact { label: "Server pin", value: "SHA-256 ${leaf}" }) }
+    if authority is .Some(ca) { facts.push(Fact { label: "Server CA", value: "${ca} (pinned; survives leaf renewal)" }) }
+    if !at.overlay.is_empty() { facts.push(Fact { label: "Overlay", value: std.text.join(at.overlay, ", ") }) }
+    j.show(mut e, Card { made, link: shown, name, leaf, facts }, mut out)?
+}
+
+/// What is known of the certificate. One is made for `names` when there is none, and it is asked whether it has `checked`.
+pub fn certificate(mut e: Edge, cert: Option<str>, names: Option<Vec<str>>, checked: Vec<str>) -> std.json.Value needs { phux.Io } fails { phux.Refusal } {
+    let make: std.json.Value = if names is .Some(all) { phux.values.words(all) } else { .Null }
+    e.ask("certificate", phux.values.record([("cert", maybe(cert)), ("make_for", make), ("covers", phux.values.words(checked))]))?
+}
+
+priv fn phux.Out.warnings(mut o: phux.Out, said: std.json.Value, which: (str) -> bool) needs { std.sys.Stdio } {
+    for w in texts(said, "warnings") { if which(w) { o.say(.Warn, "pair: ${w}") } }
+}
+
+/// Another certificate has another fingerprint, so that is for the person to decide.
+priv fn warn_of_names(cert: std.json.Value, mut out: phux.Out) needs { std.sys.Stdio } {
+    let missing = texts(cert, "uncovered")
+    if missing.is_empty() { return }
+    out.say(.Warn, "pair: this certificate does not name ${std.text.join(missing, ", ")} — a device that pins its fingerprint is unaffected, but a client that validates the server name (a browser, or curl --cacert) will refuse the handshake.")
+    out.say(.Warn, "pair: widening it means a NEW certificate and a NEW fingerprint, which un-pairs every already-paired device. To do it deliberately: rm ${phux.values.text(cert, "cert") ?? ""} ${phux.values.text(cert, "key") ?? ""} && phux pair, then re-pair every device.")
+}
+
+/// The ticket comes first, so that a failure leaves no credential behind.
+pub fn Job.minted(j: Job, mut e: Edge, enroll: bool, mut out: phux.Out) -> Minted needs { phux.Io } fails { phux.Refusal } {
+    try { j.made(mut e, enroll, mut out)? } catch { no => fail of_pair(no) }
+}
+
+priv fn Job.made(j: Job, mut e: Edge, enroll: bool, mut out: phux.Out) -> Minted needs { phux.Io } fails { phux.Refusal } {
+    let lasts: Option<u64> = if j.c.expires is .Some(t) { .Some(t.ns / phux.SECOND) } else { .None }
+    let ticket: Option<Ticket> = if j.guest is .Some(whom) { .Some(whom.ticket(mut e, false, lasts)?) } else if enroll { .Some(ticket_of(e.ask_store("ticket", [("guest", .Null), ("browser", phux.values.flag(false)), ("lasts", .Null)])?)) } else { .None }
+    let starts: Option<phux.link.Reviewed> = if j.guest is .Some(whom) && ticket is .Some(t) { whom.starts(mut e, t, mut out)? } else { .None }
+    let said = e.ask_store("mint", [
+        ("replace", maybe(j.c.replace_token)), ("expires_in", number(lasts)), ("first_use_in", number(if j.is_single { .Some(LINK_SECONDS) } else { .None })),
+        ("ticket", if ticket is .Some(t) { phux.values.word(t.id) } else { .Null }), ("guest", phux.values.flag(j.guest is .Some(_))), ("confirm", phux.values.flag(j.c.confirm)),
+    ])?
+    out.warnings(said, { _ => true })
+    if out.json && ticket is .None && !j.c.no_enroll && needs_certificate() {
+        out.say(.Warn, "pair: only a device that is already enrolled can connect with this link: it carries no enrollment ticket, and [policy] mode is \"paired\"; for a new device, mint it with `phux pair --json --enroll`")
+    }
+    Minted {
+        id: phux.values.text(said, "id") ?? "", generation: whole(said, "generation"), token: phux.values.text(said, "token") ?? "",
+        expires_at: phux.values.text(said, "expires_at"), first_use_by: phux.values.text(said, "first_use_by"), ticket, starts,
+    }
+}
+
+pub fn ticket_of(said: std.json.Value) -> Ticket {
+    Ticket { id: phux.values.text(said, "id") ?? "", secret: phux.values.text(said, "secret") ?? "", expires_at: phux.values.at(said, "expires_at").as_i64() ?? 0 }
+}
+
+/// With `tailnet-owner` the owner's own devices need none.
+priv fn needs_certificate() -> bool needs { phux.Io } {
+    match try phux.cfg.loaded() { .Ok(l) => l.config.policy.mode == .Some(.Paired) && !l.config.policy.tailnet_owner, .Err(_) => false }
+}
+
+/// What a program reads of where the server is.
+pub struct Reached { pub leaf: Option<str> = .None, pub authority: Option<str> = .None, pub overlay: Vec<str> = [], pub live: Live = Live {} }
+
+/// The one place where the bearer goes to stdout for a program. `phux host add` and the apps read it.
+pub fn Job.document(j: Job, made: Minted, link: Option<str>, at: Reached, more: [(str, std.json.Value)], mut out: phux.Out) -> u8 needs { phux.Io } {
+    let v = phux.values.record([
+        ("schema_version", phux.values.of("1")), ("token", phux.values.word(made.token)), ("cert_fingerprint", maybe(at.leaf)),
+        ("overlay_addresses", phux.values.words(at.overlay)), ("ws_addr", maybe(at.live.wss)), ("quic_addr", maybe(at.live.quic)),
+        ("connect_link", maybe(link)), ("tokens_path", phux.values.word(j.c.store.path())), ("credential_id", phux.values.word(made.id)),
+        ("generation", number(.Some(made.generation))), ("expires_at", maybe(made.expires_at)),
+    ])
+    for (key, value) in more { v = phux.values.with(v, key, value) }
+    v = phux.values.with(v, "ca_fingerprint", maybe(at.authority))
+    v = phux.values.with(v, "single_use", phux.values.flag(made.first_use_by is .Some(_)))
+    v = phux.values.with(v, "link_expires_at", maybe(made.first_use_by))
+    if made.ticket is .Some(t) {
+        v = phux.values.with(v, "enrollment_ticket", phux.values.word(t.secret))
+        v = phux.values.with(v, "enrollment_ticket_id", phux.values.word(t.id))
+        v = phux.values.with(v, "enrollment_expires_at", phux.values.of("${t.expires_at}"))
+    }
+    if j.guest is .Some(whom) { v = phux.values.with(v, "only", whom.document(made.starts)) }
+    out.answer(v)
+    0
+}

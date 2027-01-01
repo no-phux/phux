@@ -11,9 +11,12 @@ const HOME = "crates/phux-config-core/src/socket/line_two.rs";
 /** Where the command line and the server in Blood look. */
 const PLACE = "blood/config/place/place.blood";
 /** What a person reads: it has to name the default, and nothing else. */
-const TEXT = ["commands/man.rs", "environment.rs", "refdocs/files.rs"].map(
-  (path) => `crates/phux/src/${path}`,
-);
+const TEXT = [
+  ...["commands/man.rs", "environment.rs", "refdocs/files.rs"].map(
+    (path) => `crates/phux/src/${path}`,
+  ),
+  "blood/cli/pages.blood",
+];
 
 const TESTS = /testkit|_tests(\.rs$|\/)/;
 

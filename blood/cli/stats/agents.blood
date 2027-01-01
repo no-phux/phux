@@ -1,0 +1,180 @@
+/// How much work the agents here did. The bundled plugin runs this for each change of an agent, and each run is a
+/// program of its own: what was counted is in the plugin's folder, a file for each server.
+namespace phux.stats
+
+/// Compatibility entry point for the agent-stats plugin.
+@derive(Copy, phux.Verb)
+@phux.Verb(name: "stats", hidden: true)
+pub struct Stats {
+    /// Record the hook event and write the key.
+    @phux.Verb(flag: "--publish")
+    pub publish: bool,
+}
+
+/// Run the bundled agent-stats plugin's native worker.
+@derive(Copy, phux.Verb)
+@phux.Verb(name: "agent-stats-worker", hidden: true)
+pub struct AgentsWorker {
+    /// Record the hook event and write the key.
+    @phux.Verb(flag: "--publish")
+    pub publish: bool,
+}
+
+priv const KEY: str = "com.phux.agent-stats/v1"
+priv const PLUGIN: str = "com.phux.agent-stats"
+/// The agents that were heard of last stay.
+priv const MOST_AGENTS: u64 = 128
+/// Every writing goes to every client that looks.
+priv const MOST_BYTES: u64 = 16384
+priv const MOST_NAME: u64 = 48
+
+@derive(std.Json)
+pub struct Agent {
+    pub kind: str = "",
+    pub name: str = "",
+    /// Tasks that it finished.
+    pub turns: u64 = 0,
+    /// How long it worked, up to the last time that it stopped.
+    pub working_ms: i64 = 0,
+    /// Its last state, and since when.
+    pub state: str = "",
+    pub since_ms: i64 = 0,
+    pub first_seen_ms: i64 = 0,
+    pub updated_ms: i64 = 0,
+}
+
+priv fn said(name: str) -> str needs { std.sys.Env } { std.sys.Env.var(name) ?? "" }
+
+/// What happened, as the hook says it.
+pub enum Event { State(Change), Exit(str), Nothing }
+
+pub struct Change { pub at: str, pub kind: str = "", pub name: str = "", pub from: str = "", pub to: str }
+
+/// By the number of their terminal.
+pub struct Counted { pub agents: Vec<(str, Agent)> = [] }
+
+pub fn Counted.of(text: str) -> Counted {
+    let all = phux.values.at(phux.values.of(text), "agents")
+    let out = Counted {}
+    for id in phux.values.keys_of(all) {
+        if (try std.json.decode<Agent>(phux.values.at(all, id).encode())) is .Ok(a) { out.agents.push((id.clone(), a)) }
+    }
+    out
+}
+
+/// A finished task is `done`, or `idle` after `working` for those who never say `done`. `idle` after `done` is the same
+/// task.
+pub fn Counted.takes(mut c: Counted, e: Event, now: i64) {
+    match e {
+        .Nothing => {},
+        .Exit(at) => c.agents.retain({ one => one.0 != at }),
+        .State(new) => {
+            let i = c.agents.find_index({ one => one.0 == new.at }) ?? c.agents.len()
+            if i == c.agents.len() {
+                if new.to == "unknown" { return }
+                c.agents.push((new.at.clone(), Agent {}))
+            }
+            let (_, a) = c.agents[i].clone()
+            a.takes(new, now)
+            c.agents[i] = (new.at.clone(), a)
+            c.agents.sort_by_key({ one => one.0.clone() })
+        },
+    }
+}
+
+/// A time later than now is from a clock that was ahead, and counts as none.
+pub fn Counted.rights(mut c: Counted, now: i64) {
+    for i in 0..c.agents.len() {
+        let (id, a) = c.agents[i].clone()
+        if a.updated_ms > now { a.updated_ms = 0 }
+        if a.since_ms > now { a.since_ms = now }
+        c.agents[i] = (id, a)
+    }
+}
+
+priv fn Agent.takes(mut a: Agent, new: Change, now: i64) {
+    let Change { kind, name, from, to, .. } = new
+    // Another program in the same pane starts again.
+    if !kind.is_empty() && !a.kind.is_empty() && a.kind != kind { a = Agent {} }
+    if a.first_seen_ms == 0 { a.first_seen_ms = now }
+    if to == "done" || from == "working" && to == "idle" { a.turns += 1 }
+    if !kind.is_empty() { a.kind = kind.clone() }
+    if !name.is_empty() { a.name = cut(name) }
+    // A hook does not say when it happened. One that comes after a later one counts its task and changes nothing else.
+    if now < a.updated_ms { return }
+    if a.state == "working" && to != "working" { a.working_ms += std.num.max(now - a.since_ms, 0) }
+    if a.state != to { a.state = to.clone(); a.since_ms = now }
+    a.updated_ms = now
+}
+
+pub fn cut(name: str) -> str {
+    let out = ""
+    let n: u64 = 0
+    for c in name.chars() { if n == MOST_NAME { break }; out.push_scalar(c); n += 1 }
+    out
+}
+
+pub fn Agent.working_s(a: Agent, now: i64) -> i64 {
+    (a.working_ms + if a.state == "working" { std.num.max(now - a.since_ms, 0) } else { 0 }) / 1000
+}
+
+@derive(std.Json)
+priv struct Told { kind: str, name: str, turns: u64, working_s: i64, first_seen_ms: i64, updated_ms: i64 }
+
+/// What everybody gets. The oldest go until it is small enough.
+pub fn Counted.told(mut c: Counted, now: i64) -> str {
+    while c.agents.len() > MOST_AGENTS { c.forget_one() }
+    loop {
+        let parts = ["${std.json.encode(id)}:${std.json.encode(Told { kind: a.kind.clone(), name: a.name.clone(), turns: a.turns, working_s: a.working_s(now), first_seen_ms: a.first_seen_ms, updated_ms: a.updated_ms })}" for (id, a) in c.agents]
+        let text = "{\"v\":1,\"agents\":{${std.text.join(parts, ",")}}}"
+        if text.len() <= MOST_BYTES || c.agents.is_empty() { return text }
+        c.forget_one()
+    }
+}
+
+priv fn Counted.forget_one(mut c: Counted) {
+    let oldest: u64 = 0
+    for i in 0..c.agents.len() { if c.agents[i].1.updated_ms < c.agents[oldest].1.updated_ms { oldest = i } }
+    let id = c.agents[oldest].0.clone()
+    c.agents.retain({ one => one.0 != id })
+}
+
+pub fn Counted.text(c: Counted) -> str {
+    "{\"agents\":{${std.text.join(["${std.json.encode(id)}:${std.json.encode(a)}" for (id, a) in c.agents], ",")}}}"
+}
+
+/// Shows what was counted for this server. `--publish` counts what the hook says first and gives it to the server.
+pub fn run(publish: bool, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let now = std.sys.Clock.wall().ns / phux.MS.to_i64()
+    let dir = phux.published.folder_of(PLUGIN, std.sys.Env.var("PHUX_PLUGIN_STATE") ?? "")
+    let .Some(lock) = phux.published.locked(dir, "agent stats", true)? else { return 0 }
+    let did = try counted(publish, mut out, dir, now)
+    std.sys.Fs.close_quiet(move lock)
+    match did { .Ok(_) => 0, .Err(no) => fail no }
+}
+
+priv fn counted(publish: bool, mut out: phux.Out, dir: str, now: i64) needs { phux.Io } fails { phux.Refusal } {
+    let (name, path) = (phux.published.file_for(out), "${dir}/${phux.published.file_for(out)}")
+    // Older releases had it beside the state of phux itself.
+    let text = phux.files.read(path) ?? phux.files.read("${place.state_dir()}/agent-stats/${name}") ?? ""
+    let c = Counted.of(text)
+    if !publish { out.line(c.told(now)); return }
+    let l = phux.link.here(mut out, false)?
+    // A server without it is a new one, where the numbers of the terminals begin again.
+    if phux.published.here(mut l, KEY)? is .None { c = Counted {} }
+    // `now` is from before the wait for the lock, and another run may have counted since.
+    c.rights(std.sys.Clock.wall().ns / phux.MS.to_i64())
+    c.takes(happened(), now)
+    let told = c.told(now)
+    if (try phux.published.save(path, c.text())) is .Err(e) { out.say(.Warn, "agent stats: could not save ${path}: ${phux.line.in_words(e)}") }
+    phux.published.keep(mut l, KEY, told)?
+}
+
+priv fn happened() -> Event needs { std.sys.Env } {
+    let .Some(at) = std.sys.Env.var_non_empty("PHUX_TERMINAL_ID") else { return .Nothing }
+    match said("PHUX_EVENT") {
+        "agent-state-changed" => .State(Change { at, kind: said("PHUX_AGENT_KIND"), name: said("PHUX_AGENT_NAME"), from: said("PHUX_FROM"), to: std.sys.Env.var("PHUX_TO") ?? "unknown" }),
+        "pane-exit" => .Exit(at),
+        _ => .Nothing,
+    }
+}

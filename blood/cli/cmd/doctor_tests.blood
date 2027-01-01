@@ -1,0 +1,107 @@
+namespace phux.doctor
+
+test "counts of the checks close the report" {
+    let (good, bad_one, late) = (pass("a", "fine"), bad("c", "broken", "fix it"), warn("b", "unknown", "do something"))
+    assert summary([good.clone()]) == "All checks passed"
+    assert summary([good.clone(), late.clone()]) == "1 warning, no failures"
+    assert summary([late.clone(), late.clone()]) == "2 warnings, no failures"
+    assert summary([bad_one.clone()]) == "1 failure"
+    assert summary([bad_one.clone(), bad_one.clone(), late.clone()]) == "2 failures, 1 warning"
+    assert report([good, late], [], false).ends_with("\nWhat works here\n\n1 warning, no failures\n")
+}
+
+test "checks, hints and what works have one column" {
+    let works: Vec<Item> = [item(("t", "Transfer"), "off", "not on", "do a\ndo b")]
+    let said = report([pass("config", "fine"), warn("workload-authority", "missing", "init it\n  then retry"), bad("x", "broken", "")], works, false)
+    assert said == "✓  Config              fine\n!  Workload authority  missing\n                       hint: init it\n                       hint: then retry\n✗  X                   broken\n\nWhat works here\n–  Transfer            not on\n                       fix: do a\n                       fix: do b\n\n1 failure, 1 warning\n"
+}
+
+test "only the sign has a colour, and off has none" {
+    let t = phux.Table {}
+    row(mut t, "fail", "a", "broken", ["fix it"], "hint", true)
+    row(mut t, "off", "b", "not on", [], "hint", true)
+    assert std.text.join(t.lines(), "\n") == "\x1b[31m✗\x1b[0m  a  broken\n      hint: fix it\n–  b  not on"
+}
+
+test "names of checks in words" {
+    for (name, words) in [("config", "Config"), ("socket-path", "Socket path"), ("remote-cert", "Remote certificate"), ("client-certs", "Client certificates"), ("audit", "Audit log")] {
+        assert label(name) == words
+    }
+}
+
+test "what can not be seen yet is no pass" {
+    let not_yet = unseen("server-version", "whether it runs this phux")
+    // A line that has `phux: ` in it is one for stderr.
+    assert not_yet.status == "warn" && !not_yet.detail.contains("phux: ")
+}
+
+test "a variable that nothing reads is named" {
+    assert environment([]).status == "pass" && environment(["PHUX_SOCKET", "HOME"]).status == "pass"
+    let one = environment(["PHUX_SOCKT"])
+    assert one.status == "warn" && one.detail.starts_with("PHUX_SOCKT is not a variable")
+}
+
+test "a path that is too long for a socket" {
+    let one = socket_path("/tmp/${"x".repeat(200)}/phux.sock")
+    assert one.status == "fail" && one.hint is .Some(_)
+}
+
+test "filesystems of a network, as each system lists them" {
+    let linux = of_linux("22 1 8:1 / / rw - ext4 /dev/sda1 rw\n40 22 0:50 / /home/a\\040b rw shared:1 - nfs4 nas:/home rw\n41 40 8:2 / /home/a\\040b/disk rw - ext4 /dev/sdb rw\n")
+    assert on_network("/home/a b/state", linux) == .Some("nfs")
+    assert on_network("/home/a b/disk/state", linux) is .None && on_network("/home/a bc", linux) is .None
+    let mac = of_mac("/dev/disk3s1 on / (apfs, local, journaled)\n//me@nas/home on /Volumes/home (smbfs, nodev, nosuid)\nmap x on /net (autofs)\n")
+    assert on_network("/Volumes/home/x", mac) == .Some("smbfs") && on_network("/Users/me", mac) is .None
+}
+
+test "an old shim is told with what it does, a newer one with the other remedy" {
+    let path = "/data/phux/shims/claude"
+    let old = shim_check(.Some(1), 3, path)
+    assert old.status == "warn" && old.detail.contains("schema 1") && old.detail.contains("schema 3") && old.detail.contains(path)
+    assert (old.hint ?? "").contains("phux agent install-claude") && (old.hint ?? "").contains("detector")
+    assert (shim_check(.Some(2), 3, path).hint ?? "").contains("agent wait")
+    assert (shim_check(.Some(4), 3, path).hint ?? "").contains("phux update")
+    assert shim_check(.None, 3, path).status == "pass" && shim_check(.Some(3), 3, path).hint is .None
+}
+
+test "a skill of each agent" {
+    assert skill_check(.Stale, .Ours).status == "warn"
+    assert skill_check(.Missing, .Present).detail == "phux skill installed for codex, opencode, pi"
+    let none = skill_check(.Missing, .Missing)
+    assert none.status == "pass" && skill_item(none).status == "off" && skill_item(none).fix_command == .Some("phux skill setup")
+}
+
+priv const USER: str = "0::/user.slice/user-1000.slice"
+
+test "a server outside its unit is not supervised" {
+    let one = supervision(.Some(42), .Some("${USER}/session-3.scope\n"), "phux.service", { => true })
+    assert one.status == "warn" && one.detail.contains("pid 42") && (one.hint ?? "").contains("phux service install --adopt")
+    assert supervision(.None, .Some("${USER}/user@1000.service/app.slice/phux-dev.service\n"), "phux.service", { => true }).status == "warn"
+}
+
+test "one in its unit needs linger too" {
+    let unit = "${USER}/user@1000.service/app.slice/phux.service\n"
+    assert supervision(.Some(7), .Some(unit.clone()), "phux.service", { => true }).status == "pass"
+    let off = supervision(.Some(7), .Some(unit.clone()), "phux.service", { => false })
+    assert off.status == "warn" && (off.hint ?? "").contains("loginctl enable-linger")
+    let first = "12:pids:/user.slice\n1:name=systemd:/user.slice/user@1000.service/phux.service\n"
+    assert supervision(.Some(7), .Some(first), "phux.service", { => true }).status == "pass"
+    assert supervision(.Some(7), .None, "phux.service", { => true }).status == "warn"
+}
+
+test "a command for a shell elsewhere" {
+    assert from_here("mini", "pi install npm:@phux/pi") == "phux new --remote 'mini' -- sh -lc 'pi install npm:@phux/pi; exec \"$${SHELL:-sh}\" -l'"
+    assert from_here("me@box", "echo 'hi' && true").contains("echo '\\''hi'\\'' && true")
+}
+
+priv fn held_of(rows: str) -> phux.grants.Held fails { std.json.Bad } { std.json.decode("{\"executable\":\"/a/phux\",\"permissions\":[${rows}]}")? }
+
+test "permissions that came too late, or not at all" {
+    let granted = allowed(held_of("{\"service\":\"full_disk_access\",\"status\":\"granted\",\"at_start\":\"granted\"}")?)
+    assert granted.status == "pass" && granted.hint is .None
+    let late = allowed(held_of("{\"service\":\"full_disk_access\",\"status\":\"granted\",\"at_start\":\"denied\"}")?)
+    assert late.status == "warn" && late.detail.contains("granted after the server started") && (late.hint ?? "").contains("phux server restart")
+    let unasked = allowed(held_of("{\"service\":\"full_disk_access\",\"status\":\"not_determined\"}")?)
+    assert unasked.status == "pass" && (unasked.hint ?? "").contains("phux server permissions --open")
+    assert bundle(held_of("")?, .None).status == "pass" && bundle(held_of("")?, .Some("/Applications/phux Server.app")).status == "warn"
+}

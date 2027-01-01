@@ -1,0 +1,40 @@
+/// `--json` for the commands that say what they did in sentences: their lines become one document.
+namespace phux
+
+@derive(std.Json, std.JsonSchema)
+pub struct Lines {
+    pub schema_version: u32 = 1,
+    pub command: str,
+    pub ok: bool = true,
+    /// What the command prints without `--json`, without its empty lines.
+    pub lines: Vec<str>,
+}
+
+/// From here on `--json` keeps what goes to stdout, until `told`.
+pub fn Out.collect(mut o: Out) { if o.json { o.kept = .Some("") } }
+
+/// The end of what `collect` began. `done` is how the command went.
+pub fn Out.told(mut o: Out, command: str, move done: Result<u8, Refusal>) -> u8 needs { std.sys.Stdio } fails { Refusal } {
+    let said = (o.kept ?? "").clone()
+    o.kept = .None
+    let exit = match done {
+        .Ok(code) => code,
+        .Err(no) => {
+            if !o.json || no.code != "cli_error" || !no.not_started.is_empty() { fail no.clone() }
+            // The end says what to do about one that has no remedy of its own.
+            o.say(.Error, no.message)
+            if !no.remedy.is_empty() { o.hint(no.remedy) }
+            no.exit
+        },
+    }
+    if !o.json { return exit }
+    let lines: Vec<str> = [l.trim_end() for l in said.split("\n") if !l.trim_end().is_empty()]
+    if exit == 0 { o.answer(Lines { command: command.clone(), lines }); return 0 }
+    if o.has_error() { return exit }
+    o.say(.Error, if lines.is_empty() { "the command failed" } else { lines[0].clone() })
+    for i in 1..lines.len() { o.hint(lines[i]) }
+    exit
+}
+
+/// Keeps to itself what it is told. For work whose steps nobody asked about.
+pub fn Out.silent() -> Out { Out { json: true } }

@@ -1,0 +1,39 @@
+/// `phux chat invite` and `phux chat join`. To invite is `phux pair --only` with the chat's block, so there is one kind of
+/// guest, one list of them and one way to take it back.
+namespace phux.chat
+
+priv fn invite(c: Invite, mut out: phux.Out) -> u8 needs { phux.Shows } fails { phux.Refusal } {
+    let (chat, session) = shared(c.chat, mut out)?
+    // By its key: the name may be that of another block a moment later.
+    let words: Vec<str> = ["pair", "--only=^${chat.block.block.text()}", "--may=type", "--as=${c.person}"]
+    words.push(if c.browser { "--browser" } else { "--name=${chat.name.clone() ?? "chat"}" })
+    if c.host is .Some(host) { words.push("--host=${host}") }
+    if out.json { words.push("--json") }
+    let pair = read_pair(words) catch { _ => fail phux.refused("usage_error", "${phux.quoted(c.person)} cannot be a name, or the address is none", "", 2) }
+    if !out.json { out.line("They see this chat and that its session is called ${phux.quoted(session)}.") }
+    phux.pair.run(pair, mut out)?
+}
+
+/// The chat, and what its session is called. Only a chat: whoever may type into a terminal may run what they like.
+priv fn shared(target: str, mut out: phux.Out) -> (phux.link.Found, str) needs { phux.Io } fails { phux.Refusal } {
+    let l = phux.link.here(mut out, false)?
+    let chat = chat_of(mut l, target)?
+    let name = l.session(chat.session)?.session.name.clone()
+    (chat, name)
+}
+
+priv fn read_pair(words: Vec<str>) -> phux.pair.Pair fails { phux.Misuse } {
+    let root = phux.tree<phux.pair.Pair>(phux.Spec { said: phux.Said { name: "phux" } })
+    let line = phux.read(root, words)
+    if line.stop is .Some(why) { fail why.clone() }
+    let turn = phux.Turn { before: root.at(line.path).leaf ?? 0 }
+    let last = line.given[line.given.len() - 1].clone()
+    phux.pair.Pair.take(mut turn, mut last)?
+}
+
+/// Adds the computer under a name that nothing has yet, and shows the chat.
+priv fn join(c: Join, mut out: phux.Out) -> u8 needs { phux.Shows } fails { phux.Refusal } {
+    let name = phux.host.with_invitation(c.link, c.name, mut out)?
+    out.say(.Info, "next time, `phux attach ${phux.shell_word(name)}`")
+    phux.attach.there(name, .None)?.present(phux.tui.What {}, mut out)?
+}
