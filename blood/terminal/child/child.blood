@@ -9,7 +9,7 @@ pub shareable extern service Sys {
         mut fd: i32, mut pid: i32, mut said: i32,
     ) -> i32 fails { std.os.Errno } = "phux_start"
     priv fn beside(
-        argv: [u8], env: [u8], folder: [u8], out: i32, err: i32, bound: i32, private: i32, mut pid: i32, mut go: i32, mut said: i32,
+        argv: [u8], env: [u8], folder: [u8], input: i32, out: i32, err: i32, bound: i32, private: i32, mut pid: i32, mut go: i32, mut said: i32,
     ) -> i32 fails { std.os.Errno } = "phux_beside"
     priv fn pipe(mut r#from: i32, mut to: i32) -> i32 fails { std.os.Errno } = "phux_pipe"
     priv fn watch(pid: i32) -> i32 fails { std.os.Errno } = "phux_watch"

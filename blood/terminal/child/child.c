@@ -74,7 +74,7 @@ static char **strings(const uint8_t *list, uint64_t len) {
 }
 
 // From here to the exec only what a signal handler may do.
-struct plan { char **argv, **env, **folders; const char *path; char *file; int strict, slave, said, out, err, go, private; };
+struct plan { char **argv, **env, **folders; const char *path; char *file; int strict, slave, said, in, out, err, go, private; };
 
 static _Noreturn void failed(int said, int32_t stage) {
     int32_t what[2] = {stage, errno};
@@ -212,7 +212,7 @@ int phux_start(const uint8_t *argv, uint64_t argv_len, const uint8_t *env, uint6
 static _Noreturn void beside(struct plan *p) {
     setpgid(0, 0);
     int none = open("/dev/null", O_RDWR);
-    int from[5] = {none, p->out < 0 ? none : p->out, p->err < 0 ? none : p->err, p->said, p->go};
+    int from[5] = {p->in < 0 ? none : p->in, p->out < 0 ? none : p->out, p->err < 0 ? none : p->err, p->said, p->go};
     for (int i = 0; i < 5; i++) if ((from[i] = fcntl(from[i], F_DUPFD, 5)) < 0) failed(p->said, 3);
     for (int i = 0; i < 5; i++) if (dup2(from[i], i) < 0) failed(from[3], 3);
     if (keep_to_us(3) < 0 || keep_to_us(4) < 0 || fcntl(4, F_SETFL, 0) < 0) failed(3, 3);
@@ -231,16 +231,16 @@ static _Noreturn void beside(struct plan *p) {
     failed(3, 2);
 }
 
-// Starts a program without a terminal, the leader of a group of its own. It writes to `out` and `err`, or nowhere
-// where they are -1. It begins once there is a byte in `go`, and never when that is closed without one. A `bound` one
+// Starts a program without a terminal, the leader of a group of its own. It reads from `in` and writes to `out` and
+// `err`: where they are -1 it reads nothing and writes nowhere. It begins once there is a byte in `go`, and never when that is closed without one. A `bound` one
 // is asked to end when the thread that started it is gone (Linux). Nobody else can read the files that a `private` one
 // makes. `said` is as above.
 int phux_beside(const uint8_t *argv, uint64_t argv_len, const uint8_t *env, uint64_t env_len, const uint8_t *folder,
-                uint64_t folder_len, int32_t out, int32_t err, int32_t bound, int32_t private, int32_t *pid, int32_t *go, int32_t *said) {
+                uint64_t folder_len, int32_t in, int32_t out, int32_t err, int32_t bound, int32_t private, int32_t *pid, int32_t *go, int32_t *said) {
     int goes[2], says[2];
     if (open_pipe(goes) < 0) return -1;
     if (open_pipe(says) < 0) { close_both(goes[0], goes[1]); return -1; }
-    struct plan p = {.strict = bound, .private = private, .said = says[1], .out = out, .err = err, .go = goes[0]};
+    struct plan p = {.strict = bound, .private = private, .said = says[1], .in = in, .out = out, .err = err, .go = goes[0]};
     *pid = begin(&p, (struct texts){argv, argv_len, env, env_len, folder, folder_len}, beside);
     if (*pid > 0) setpgid(*pid, *pid);
     close_both(goes[0], says[1]);
