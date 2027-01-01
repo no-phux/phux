@@ -33,6 +33,7 @@ import { exitCheck } from "./outer-exits.ts";
 import { packedServerCheck } from "./packed-server.ts";
 import { sizeCheck } from "./size.ts";
 import { packedCheck } from "./packed.ts";
+import { screensCheck } from "./screens.ts";
 import { allCheck, upgradesCheck } from "./upgrades.ts";
 import { check } from "./run.ts";
 import { judges } from "./judge-commands.ts";
@@ -157,7 +158,7 @@ export const commands: Record<string, Command> = {
   "blood-lanes": {
     summary: "Choose blood.yml's jobs by what changed since its last green commit (CI).",
     usage: "BRANCH [--everything] [--x86] [--released] [--only NAMES]",
-    help: "--x86: only phux's tests on x86_64, unless they have passed on these files. --released says that this run builds the release archives, which need the engine. NAMES are of pool, client, judge, desktop, rune and rest, with spaces.",
+    help: "--x86: only phux's tests on x86_64, unless they have passed on these files. --released says that this run builds the release archives, which need the engine. NAMES are of pool, client, judge, desktop, rune and rest or a part of it, with spaces, and all of them run. With `changed` among them, those that the change needs.",
     run(args) {
       const { values, positionals } = parseArgs({
         args,
@@ -253,6 +254,20 @@ export const commands: Record<string, Command> = {
       const [phux, ...rest] = args;
       if (rest.length > 0) throw new UsageError(`unexpected ${rest.join(" ")}`);
       await wordsCheck(required(phux, "PHUX"), (line) => {
+        console.log(line);
+      });
+      return 0;
+    },
+  },
+  "blood-screens": {
+    summary:
+      "End the programs behind a program's own screen at a bad moment, and look at what is left",
+    usage: "PHUX [SERVER]",
+    help: "Needs sway and dbus-daemon. SERVER is phuxd, where phux does not have it in itself.",
+    async run(args) {
+      const [phux, server, ...rest] = args;
+      if (rest.length > 0) throw new UsageError(`unexpected ${rest.join(" ")}`);
+      await screensCheck(required(phux, "PHUX"), server, (line) => {
         console.log(line);
       });
       return 0;

@@ -11,7 +11,7 @@ import { capture, captureBytes } from "../lib/process.ts";
 import { ROOT } from "../lib/repo.ts";
 import { list, str, table, type Table } from "../lib/value.ts";
 import { assetName, serverAssetName, TARGETS } from "../release/manifest.ts";
-import { PARTIAL } from "./lanes.ts";
+import { PARTIAL } from "./past-runs.ts";
 import { counts } from "./proof.ts";
 
 /** What .github/actions/blood-built leaves for the Mac, and only there. */
