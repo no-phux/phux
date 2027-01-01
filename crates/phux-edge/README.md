@@ -167,7 +167,7 @@ It has one socket, as descriptor 0, with a JSON object in each line, 128 KiB at 
 | It says | That means |
 | --- | --- |
 | `{"log": BUILD}` | Its first line. |
-| `{"wrote": 12}` | Nothing up to that number is needed again: it is written, or it was no good and that is written. What is only counted is not written yet, so this can be a minute behind. |
+| `{"wrote": 60, "counted": [58, 60], "settled": true}` | Nothing up to 60 is needed again: it is written, or it was no good and that is written. But `counted` are only counted so far, so `phuxd` keeps those. `settled` says that all which were `counted` in the words before this one are written now. |
 | `{"failed": "…"}` | It can't write, and ends. It has said `wrote` for what it did write. `phuxd` starts the next one after a pause that grows, and says again what was not written. |
 
 - Nothing that happens waits for the log, and a server without one goes on. `phuxd` keeps lines until they are written, as

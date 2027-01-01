@@ -193,7 +193,10 @@ fn with_a_folder_it_keeps_the_log_there() -> Tested {
     assert_eq!(log.hears()?, json!({ "log": env!("CARGO_PKG_VERSION") }));
     let missing = json!({ "n": 1, "count": 2, "from": 0, "to": 1 });
     log.says(&json!({ "missing": missing }))?;
-    assert_eq!(log.hears()?, json!({ "wrote": 1 }));
+    assert_eq!(
+        log.hears()?,
+        json!({ "wrote": 1, "counted": [], "settled": false })
+    );
     log.says(&json!({ "ends": true }))?;
     assert!(log.ends()?.status.success());
     let written = std::fs::read_to_string(dir.join("audit.jsonl"))?;
