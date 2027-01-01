@@ -1,0 +1,122 @@
+/// What phux makes of the lines of a program that reads a conversation.
+namespace agents
+
+priv fn heard_line(mut s: TalkSpeaks, line: str) -> TalkHeard fails { TalkOver } { s.hears(std.bytes.of_str(line))? }
+priv fn about_s() -> SessionAbout { SessionAbout { provider: "acme", native_id: .Some("s") } }
+priv fn updated(update: str) -> str { "{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"s\",\"update\":$update}}" }
+priv fn chunk_line(kind: str, id: str, text: str) -> str {
+    updated("{\"sessionUpdate\":\"$kind\",\"messageId\":${if id == "" { "null" } else { std.json.encode(id) }},\"content\":{\"type\":\"text\",\"text\":${std.json.encode(text)}}}")
+}
+priv fn can_load(version: u64, loads: bool) -> str { "{\"id\":0,\"result\":{\"protocolVersion\":$version,\"agentCapabilities\":{\"loadSession\":$loads}}}" }
+
+/// One that is asked to load its session.
+priv fn loading() -> TalkSpeaks fails { TalkOver } {
+    let s = TalkSpeaks.new(about_s(), "/here")
+    assert heard_line(mut s, can_load(1, true))? is .Load
+    let _ = s.loads()
+    s
+}
+
+priv fn is_loaded_by(mut s: TalkSpeaks) -> TalkHeard fails { TalkOver } { heard_line(mut s, "{\"id\":1,\"result\":{}}")? }
+priv fn said_in(mut s: TalkSpeaks) -> Vec<(TalkRole, str)> { [(e.role, e.text.clone()) for e in s.picture.cut().entries] }
+
+test "it loads the session and offers nothing" {
+    let begins = std.json.Value.parse(acp_begins("1"))?
+    assert text_at(begins, "method") == Option.Some("initialize")
+    assert acp_begins("1").contains("\"clientCapabilities\":{}")
+    let s = TalkSpeaks.new(about_s(), "/here")
+    assert heard_line(mut s, can_load(1, true))? is .Load
+    assert s.loads().ends_with("\"method\":\"session/load\",\"params\":{\"sessionId\":\"s\",\"cwd\":\"/here\",\"mcpServers\":[]}}")
+}
+
+test "one that can't load is not asked to" {
+    for (line, why) in [(can_load(2, true), OTHER_ACP), (can_load(1, false), CANT_LOAD), ("{\"id\":1,\"result\":{}}", UNKNOWN_WORDS), ("{\"id\":0}", UNKNOWN_WORDS), ("[]", UNKNOWN_WORDS), ("secret", UNKNOWN_WORDS)] {
+        let s = TalkSpeaks.new(about_s(), "/here")
+        let Result.Err(no) = try heard_line(mut s, line) else { assert false; return }
+        assert no == TalkOver { why: why.clone() }
+    }
+}
+
+test "whatever it asks for is refused" {
+    let s = loading()?
+    for (method, no) in [("session/request_permission", "cancelled"), ("fs/read_text_file", "Method not found"), ("terminal/create", "Method not found")] {
+        let .Answer(line) = heard_line(mut s, "{\"id\":\"x1\",\"method\":\"$method\",\"params\":{}}")? else { assert false; return }
+        assert line.contains(no) && line.contains("\"x1\"")
+    }
+}
+
+test "messages are joined by their name or their place" {
+    let s = loading()?
+    for line in [
+        chunk_line("user_message_chunk", "1", "Hi\u{1b}[1m"), chunk_line("agent_message_chunk", "1", "Hel"), chunk_line("agent_message_chunk", "1", "lo"),
+        chunk_line("agent_thought_chunk", "", "hm"), chunk_line("agent_thought_chunk", "", "m"), chunk_line("agent_message_chunk", "", "A"), chunk_line("user_message_chunk", "", "B"),
+        updated("{\"sessionUpdate\":\"plan\",\"entries\":[]}"), updated("{\"sessionUpdate\":\"session_info_update\",\"title\":\"T\\nt\"}"),
+        "{\"method\":\"session/update\",\"params\":{\"sessionId\":\"child\",\"update\":{\"sessionUpdate\":\"user_message_chunk\",\"content\":{\"type\":\"text\",\"text\":\"no\"}}}}",
+    ] { assert heard_line(mut s, line)? is .Nothing }
+    assert !s.is_loaded()
+    let _ = is_loaded_by(mut s)?
+    assert s.is_loaded() && s.picture.state.title == Option.Some("T t") && s.picture.state.phase == .Live
+    assert said_in(mut s) == [(TalkRole.User, "Hi"), (.Assistant, "Hello"), (.Thinking, "hmm"), (.Assistant, "A"), (.User, "B")]
+}
+
+test "a tool is one entry that changes" {
+    let s = loading()?
+    let long = std.json.encode("${std.text.repeat("o", 9999)}end\u{7}")
+    for call in [
+        "{\"sessionUpdate\":\"tool_call\",\"toolCallId\":\"1\",\"title\":\"ls\\n-l\",\"name\":\"Bash\",\"kind\":\"execute\",\"status\":\"pending\"}",
+        "{\"sessionUpdate\":\"tool_call_update\",\"toolCallId\":\"1\",\"kind\":\"execute\",\"status\":\"completed\",\"content\":[{\"type\":\"content\",\"content\":{\"type\":\"text\",\"text\":$long}}]}",
+        "{\"sessionUpdate\":\"tool_call\",\"toolCallId\":\"2\",\"title\":\"x\",\"kind\":\"read\"}",
+        "{\"sessionUpdate\":\"tool_call_update\",\"toolCallId\":\"2\",\"status\":\"failed\",\"rawOutput\":\"gone\"}",
+        "{\"sessionUpdate\":\"tool_call_update\",\"toolCallId\":\"never\",\"status\":\"failed\"}",
+    ] { let _ = heard_line(mut s, updated(call))? }
+    let all = s.picture.cut().entries
+    assert all.len() == 2
+    let (one, two) = (all[0].tool.clone() ?? { assert false; return }, all[1].tool.clone() ?? { assert false; return })
+    assert one.name == "Bash" && one.summary == "ls -l" && one.status == .Ok && one.output.ends_with("oend") && one.output.len() == MOST_OUTPUT && all[0].truncated
+    assert two == ToolUse { name: "read", summary: "x", status: .Error, output: "gone" } && !all[1].truncated
+}
+
+test "one that is another now is loaded again" {
+    let changed = "{\"method\":\"$CHANGED\"}"
+    let s = loading()?
+    let _ = heard_line(mut s, chunk_line("user_message_chunk", "", "old"))?
+    // It changes while it is loaded, so this one is not shown.
+    assert heard_line(mut s, changed)? is .Nothing
+    assert is_loaded_by(mut s)? is .Load
+    assert !s.is_loaded()
+    let _ = s.loads()
+    assert said_in(mut s).is_empty()
+    let _ = heard_line(mut s, chunk_line("user_message_chunk", "", "new"))?
+    let _ = is_loaded_by(mut s)?
+    assert said_in(mut s) == [(TalkRole.User, "new")]
+    // It is shown until it is loaded again.
+    assert heard_line(mut s, changed)? is .Load
+    assert s.is_loaded()
+    let _ = s.loads()
+    assert !s.is_loaded()
+}
+
+test "why it can't is said and marked as theirs" {
+    let s = loading()?
+    let Result.Err(no) = try heard_line(mut s, "{\"id\":1,\"error\":{\"code\":-1,\"message\":\"No\\nfile\\u001b[2J\"}}") else { assert false; return }
+    assert no == TalkOver { why: REFUSED_TALK, says: .Some("No file") }
+}
+
+test "what a person wants is asked with a number, and its answer comes back with it" {
+    let s = TalkSpeaks.new(SessionAbout { provider: "acme", fresh: .Some(NewTalk { id: "new", directory: "/d", agent: "build", model: TalkModel { provider: "p", id: "m" } }) }, "/here")
+    let _ = heard_line(mut s, can_load(1, true))?
+    let load = s.loads()
+    assert load.contains("\"sessionId\":\"new\"") && load.contains("\"_meta\":{\"phux\":{\"fresh\":{\"id\":\"new\"")
+    assert s.tell(2, "op", "a \"b\"") == "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"_phux/session/tell\",\"params\":{\"sessionId\":\"new\",\"operation\":\"op\",\"text\":\"a \\\"b\\\"\"}}"
+    assert s.stop(3).contains("_phux/session/stop") && s.answer(4, "q", "{\"confirm\":true}").contains("\"reply\":{\"confirm\":true}")
+    let .Done(two, .Ok(result)) = heard_line(mut s, "{\"id\":2,\"result\":{\"entry\":\"e\"}}")? else { assert false; return }
+    assert two == 2 && text_at(result, "entry") == Option.Some("e")
+    let .Done(three, .Err(why)) = heard_line(mut s, "{\"id\":3,\"error\":{\"message\":\"no\"}}")? else { assert false; return }
+    assert three == 3 && why == "no"
+    let _ = heard_line(mut s, "{\"method\":\"session/update\",\"params\":{\"sessionId\":\"new\",\"update\":{\"sessionUpdate\":\"_phux_state\",\"busy\":true,\"model\":\"m\"}}}")?
+    assert s.picture.state.busy && s.picture.state.model == Option.Some("m")
+    let .Asks(all) = heard_line(mut s, "{\"method\":\"$QUESTIONS\",\"params\":{\"sessionId\":\"new\",\"questions\":[]}}")? else { assert false; return }
+    assert all is .List { .. }
+    // Those of another conversation are not this one's.
+    assert heard_line(mut s, "{\"method\":\"$QUESTIONS\",\"params\":{\"sessionId\":\"x\",\"questions\":[]}}")? is .Nothing
+}
