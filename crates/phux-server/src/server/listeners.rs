@@ -29,7 +29,7 @@ use crate::auth::{BearerAdmission, ConnectionIdentity, Link, LinkTo};
 use crate::edge::No;
 use crate::policy::seats::{Seat, Seats};
 use crate::policy::{ConnectionGrant, PolicyEngine, ScopedPolicy, let_in};
-use crate::runtime::{Home, IsBehind, Listening, ServerEnv, ServerError, one_is_beside};
+use crate::runtime::{ComesFirst, Home, Listening, ServerEnv, ServerError, looked_for};
 use crate::transport::Incoming;
 use crate::transport::quic::QuicListener;
 use crate::workload::{RegistryObservation, ReloadingWorkloadRegistry};
@@ -170,9 +170,9 @@ impl Home for Outside {
             .with_satellites(self.entry.ways.inbound())
     }
 
-    fn comes_first(&self) -> IsBehind {
+    fn comes_first(&self) -> ComesFirst {
         let at = self.entry.host.with(|server, _| server.at.clone());
-        Box::new(move || one_is_beside(&at))
+        Box::new(move || looked_for(&at))
     }
 
     fn stops(&self) -> &CancellationToken {

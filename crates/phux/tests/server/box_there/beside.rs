@@ -72,11 +72,7 @@ fn a_2_0_server_is_reached_as_soon_as_1x_has_ended() -> Result<(), Box<dyn Error
     stands_in().ok_or("it had the ports already")?;
     until_within(Duration::from_secs(60), "that they are free", || {
         let said = far.here.phux(&["status"]).ok()?;
-        let all = said
-            .out
-            .matches("it is free, and kept for three minutes")
-            .count()
-            == 2;
+        let all = said.out.matches("it is free, and kept for a while").count() == 2;
         all.then_some(())
     });
     far.here.stops()?;
