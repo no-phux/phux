@@ -51,15 +51,8 @@ function enables(graph: FeatureGraph, pkg: string, feature: string, label: strin
 }
 
 /** Every violated boundary, as a message; empty when all hold. */
-export function violations({
-  full,
-  mcp,
-  protocol,
-  server,
-  serverAlone,
-  terminalApi,
-  config,
-}: Graphs): string[] {
+export function violations(graphs: Graphs): string[] {
+  const { full, mcp, protocol, server, serverAlone, terminalApi, config } = graphs;
   const expect = new Expectations();
   for (const dependency of ["libghostty-vt", "libghostty-vt-sys", "phux-vt"]) {
     expect.that(!mcp.has(dependency), `headless MCP must not compile ${dependency}`);
