@@ -44,7 +44,6 @@ priv fn Host.passes(mut h: Host, ms: u64) needs { std.sys.Fs, std.sys.Clock, Bsd
         h.now += 5_000_000
         h.looks_after_unheld()
         while h.kept.pending is .Some(pending) { h.stored(pending.number, .Done) }
-        let _ = h.take_jobs()
         std.time.sleep(std.time.millis(1))
     }
 }
@@ -133,13 +132,8 @@ test "what somebody had asked to stop does not begin again with the next server"
             h.settle_runs([])
             if is_there_yet { h.passes(50); terminal.signal_group(a.proc.pgid, std.sys.SIGKILL) ?? {} }
             let is_read = false
-            for _ in 0..100u64 {
-                h.now += 50_000_000
-                h.looks_after_unheld()
-                while h.kept.pending is .Some(pending) { h.stored(pending.number, .Done) }
-                for job in h.take_jobs() { if job.job is .Payload(_) { is_read = true } }
-                std.time.sleep(std.time.millis(1))
-            }
+            h.passes(1_000)
+            for job in h.take_jobs() { if job.job is .Payload(_) { is_read = true } }
             assert is_read == !is_stopped
         }
     }
