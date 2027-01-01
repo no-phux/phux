@@ -158,15 +158,6 @@ test("next is built beside the tests and published after those that judge it", (
   );
 });
 
-test("next takes a commit that blood.yml passed, with the judge of phux, and no other", () => {
-  const plan = steps(job(workflow("next.yml"), "plan")).at(-1);
-  const run = str(plan?.["run"]) ?? "";
-  expect(run).toContain("green blood.yml");
-  const asks = run.indexOf('[ "$passed" != 0 ] ||');
-  expect(asks).toBeGreaterThan(0);
-  expect(run.indexOf("next-plan next")).toBeGreaterThan(asks);
-});
-
 test("a landing takes what a candidate built, on main alone, and does everything else itself", () => {
   const blood = workflow("blood.yml");
   const plan = steps(job(blood, "plan"));

@@ -16,6 +16,8 @@ import { appleLegs, budgetRows, type AppleLeg } from "./runner-labels.ts";
 // One line per way a macos-* or xcode-* leg enters the five-slot pool.
 // workflow_call does not start a run, so reusable workflows count through each caller.
 const MACOS_BUDGET = [
+  // Back to stable with the files of the build, before they are out. A few minutes.
+  "blood.yml back → blood-back.yml stable aarch64-apple-darwin on macos-26 | push branches main, workflow_dispatch",
   "blood.yml cli-mac → build-cli.yml mac on xcode-27 | push branches main, workflow_dispatch",
   // After the one above, when it has given its Mac back.
   "blood.yml cli-mac → build-cli.yml mac-upgrade on xcode-27 | push branches main, workflow_dispatch",
