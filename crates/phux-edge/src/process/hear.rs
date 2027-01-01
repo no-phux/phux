@@ -34,7 +34,7 @@ pub enum Deaf {
 #[derive(Debug)]
 pub(super) enum Heard {
     Word(ToEdge, Option<OwnedFd>),
-    /// It came with a descriptor, which is closed. Only that one is refused.
+    /// It hands over a connection, which is closed. Only that one is refused.
     Refused(serde_json::Error),
 }
 
@@ -64,7 +64,7 @@ impl Lines {
         };
         match serde_json::from_slice(&line) {
             Ok(word) => Ok(Heard::Word(word, hand)),
-            Err(why) if hand.is_some() => Ok(Heard::Refused(why)),
+            Err(why) if hand.is_some() && named.carry.is_some() => Ok(Heard::Refused(why)),
             Err(why) => Err(Deaf::Unread(why)),
         }
     }

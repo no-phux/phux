@@ -141,7 +141,7 @@ struct Ends {
 
 #[tokio::test]
 async fn a_line_that_is_refused_takes_its_descriptor_with_it() -> Tested {
-    let (refused, mut lines, mut ends) = heard("{\"what\":1,\"fd\":1}\n").await?;
+    let (refused, mut lines, mut ends) = heard("{\"carry\":1,\"fd\":1}\n").await?;
     assert!(matches!(refused, Ok(Heard::Refused(_))), "{refused:?}");
     drop(ends.far);
     assert!(is_closed(ends.near)?);
@@ -149,7 +149,7 @@ async fn a_line_that_is_refused_takes_its_descriptor_with_it() -> Tested {
     // The next line gets its own.
     let (mut near, far) = Plain::pair()?;
     give(&ends.hands, 2, far.as_fd()).await?;
-    let line = "{\"what\":1,\"fd\":2}\n{\"hold\":true}\n";
+    let line = "{\"carry\":2,\"fd\":2}\n{\"hold\":true}\n";
     ends.words.write_all(line.as_bytes()).await?;
     let refused = lines.next(&ends.edge_hands).await;
     assert!(matches!(refused, Ok(Heard::Refused(_))), "{refused:?}");
@@ -175,7 +175,7 @@ async fn a_line_that_cant_be_read_is_the_end() -> Tested {
         let (heard, ..) = heard(line).await?;
         assert!(matches!(heard, Err(Deaf::Unread(_))), "{line}: {heard:?}");
     }
-    let (heard, ..) = heard("{\"what\":1,\"fd\":2}\n").await?;
+    let (heard, ..) = heard("{\"carry\":2,\"fd\":2}\n").await?;
     assert!(matches!(heard, Err(Deaf::Astray(_))), "{heard:?}");
     Ok(())
 }

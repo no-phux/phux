@@ -23,8 +23,19 @@ agree on who is who. Then the edge ends, and all its connections with it. This h
 
 The edge moves both away from 0 and 1 at once, closed on exec, so that no `ssh` it starts has them. `phuxd` closes its
 ends on exec, so neither a shell nor its own next program has them. The first line each way is `{"edge": BUILD}` and
-`{"server": BUILD}`. They are always one build: another one is refused. A line that can't be read ends the edge, and
-so does one of more than 1 MiB, before room is made for it.
+`{"server": BUILD}`. They are always one build: another one is refused.
+
+A line that can't be read ends the edge, and so does one of more than 1 MiB, before room is made for it. There is one
+exception. Where a line hands over a connection, and that connection's number (`comes` or `carry`) and its `fd` can be
+read, anything else wrong with it refuses that connection alone: its descriptor is taken and closed, and the others go on.
+
+[`words.jsonl`](words.jsonl) has examples for both directions, good and bad, and what becomes of each: `taken`,
+`refused` (that connection) or `ends` (the edge). The tests of both sides read it. A new word goes in there first.
+
+`phuxd` starts it as `phux-edge --socket PATH [--listen ADDR] [--quic ADDR] [--connect RELAY] [--resume]`. `PATH` is
+its own socket, from which the edge knows whether phux 1.x has the ports. The others are as `phuxd` got them, and
+`--resume` is there after an upgrade: then an address that can't be had is no reason to end. `--hub` is not passed on, as
+the computers that are linked are always reached.
 
 ## Who is there
 
@@ -42,6 +53,9 @@ owner is asked about each time. They read back as exactly the same rights. `look
 it only looks, and at one thing, `{"only": "session:KEY" | "resource:KEY", "made": MS}`. `made` is when the link was
 made. What is newer than that is not shown, as it is something else under the same key. `from` has no port, and is
 `null` where a relay hides the address.
+
+`until` is in **seconds** since 1970, `made` in **milliseconds**, as blocks have it. `label` is `null` where there is no
+name, and never empty.
 
 Every field is always there. One that means more rights when it is empty says so in words: `"until": null` has no end,
 `"shows": null` is not held to one thing, `"for": null` acts for nobody else, `"looks": false` may do more than look.
@@ -68,8 +82,9 @@ dumpable, which closes this way there.
 the word of a record; for that `phuxd` says `{"watch": true}`, and `false` when nobody has. A record that was renewed
 gives `{"stays": 7, "until": …}`. `{"gone": 7, "why": "revoked" | "expired"}` ends a client at once,
 whatever it has sent already; one whose record now gives less has to come again. `phuxd` keeps `until` by its own
-clock, so an edge that hangs extends nothing. `{"paired": [who, …]}` lists what everybody who is paired may do, here
-or not, after each change, and `null` while that can't be read. `phuxd` needs it before it lets someone move a block
+clock, so an edge that hangs extends nothing. `{"paired": [{"id": …, "kind": …, "for": …, "may": […]}, …]}` lists
+what everybody who is paired may do, here or not, after each change, with just these four fields. It is `null` while
+that can't be read. `phuxd` needs it before it lets someone move a block
 to where others gain by it; with `null` only the owner does. If this list does not fit in a line, it is `null` too,
 which gives less.
 
@@ -98,7 +113,7 @@ other side to hang up, and closes.
 | --- | --- |
 | The edge dies | Its connections end, as when a network fails, and clients come back by themselves. Nothing that runs is touched. `phuxd` starts it again: at once, then after 1 s, doubling up to 30 s. Until then `phux status` says that nobody can connect from outside. |
 | `phuxd` dies | The words end, and the edge exits without another word. It never goes on alone. |
-| `phuxd` is upgraded | `{"hold": true}`: who comes waits at the door. `{"hold": false}` if it is called off. Else `{"ends": "restarting"}`: the edge closes its listeners, sends what is left, and exits. `phuxd` waits for that before its exec, for 2 s at most, and then kills it by its pid, so that the new program has no child that it does not know. The new `phuxd` starts its own. Clients from outside connect again, as at an upgrade today. |
+| `phuxd` is upgraded | `{"hold": true}`: who comes waits at the door. `{"hold": false}` if it is called off. Else `{"ends": "restarting"}` (`"stopping"` at a normal end): the edge closes its listeners, sends what is left, and exits. `phuxd` waits for that before its exec, for 2 s at most, and then kills it by its pid, so that the new program has no child that it does not know. The new `phuxd` starts its own. Clients from outside connect again, as at an upgrade today. |
 | Only the edge is new | There is no such case: both are of one build and are replaced together. |
 | There is no edge | `phuxd` works for this computer. A start with `--quic` or `--listen` fails and says why. |
 
@@ -141,7 +156,8 @@ puts its own time to it, and says that it is the edge's word.
 To the edge: `{"config": true}` (read it again), `{"door": {…}}` (a QUIC door for one attach), `{"links_end": KEY}`
 (the block of these browser links is gone). To the server: `{"listeners": […]}`, as `phux status` shows them, after
 each change. `{"listeners": null, "ask": 3}` asks for them, which also has the replies that lately could not leave this
-computer: those change all the time and are not told by themselves. And `{"computers": […]}`. What needs an answer has a number, `"ask": N`, which comes back with it.
+computer: those change all the time and are not told by themselves. And `{"computers": […]}`. What needs an answer has
+a number, `"ask": N`, which comes back with it.
 
 ## What stays fixed
 

@@ -8,6 +8,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
+use phux_protocol::ids::ResourceKey;
 use phux_protocol::v2 as wire;
 use phux_protocol::wire::RemoteListenerSlot;
 use phux_protocol::wire::frame::{DetachReason, MAX_PRE_HELLO_FRAME_LEN};
@@ -230,7 +231,8 @@ impl Edge {
             let word = match lines.next(hands).await {
                 Ok(Heard::Word(word, None)) => word,
                 Ok(Heard::Word(word, Some(_))) => {
-                    tracing::warn!(?word, "the server sent a descriptor with that");
+                    // The ways out come next. Until then it is hung up on.
+                    tracing::warn!(?word, "no connection is carried to another computer yet");
                     continue;
                 }
                 Ok(Heard::Refused(why)) => {
@@ -246,6 +248,9 @@ impl Edge {
                     let ask = Some(ask);
                     self.say(&ToServer::Listeners { ask, listeners }).await;
                 }
+                ToEdge::LinksEnd { links_end } => self.ends_links(links_end),
+                // It always comes with a descriptor.
+                ToEdge::Carry { .. } => {}
                 ToEdge::Watch { watch } => {
                     self.0.watches.set(watch);
                     self.0.comes.notify_one();
@@ -254,6 +259,17 @@ impl Edge {
                 ToEdge::Server { server } => return Ended::AnotherBuild(server),
             }
         }
+    }
+
+    /// Whoever looks at it in a browser is told by the watching.
+    fn ends_links(&self, block: ResourceKey) {
+        let tokens = self.0.listening.env.tokens_path();
+        // It may write a file, and nobody waits for it.
+        tokio::task::spawn_blocking(move || {
+            if let Err(why) = crate::auth::end_links_to(&tokens, block) {
+                tracing::error!(%why, "the links to a block that is gone were not ended");
+            }
+        });
     }
 
     /// What `accept` gives while the door is open.

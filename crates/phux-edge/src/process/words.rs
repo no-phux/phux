@@ -3,14 +3,22 @@
 //! Every field is always there. Where `null` gives more than a value would, one
 //! that is missing must not read as `null`: such a line is refused.
 
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD as BASE64;
 use phux_core::PrincipalId;
 use phux_core::actor::PrincipalKind;
+use phux_protocol::ids::ResourceKey;
+use phux_protocol::scope::{EffectiveClause, ScopeGrant, Selector};
 use phux_protocol::wire::RemoteListenerSlot;
+use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::audit::{Entry, Transport};
 use crate::auth::{ConnectionIdentity, Link};
 use crate::policy::{Authority, ConnectionGrant, Revocation};
+
+/// The most that may have been read behind a client's first message.
+const MOST_HAD: usize = 64 * 1024;
 
 /// The longest line, its end included.
 pub const LONGEST: usize = 1024 * 1024;
@@ -20,16 +28,18 @@ pub const LONGEST: usize = 1024 * 1024;
 #[serde(deny_unknown_fields)]
 pub struct Who {
     /// The credential they came with.
+    #[serde(deserialize_with = "text")]
     pub id: String,
     /// What kind of party that is.
     pub kind: PrincipalKind,
     /// Whose grant they use, if it is somebody else's.
     #[serde(rename = "for", deserialize_with = "said")]
     pub on_behalf_of: Option<String>,
-    /// What the owner calls them.
-    #[serde(deserialize_with = "said")]
+    /// What the owner calls them, if anything.
+    #[serde(deserialize_with = "label")]
     pub label: Option<String>,
     /// What they may do, in the words of a record.
+    #[serde(deserialize_with = "scopes")]
     pub may: Vec<String>,
     /// They only look, whatever they may do.
     pub looks: bool,
@@ -51,6 +61,7 @@ pub struct Who {
 #[serde(deny_unknown_fields)]
 pub struct Shows {
     /// It, as in a scope: `session:KEY` or `resource:KEY`.
+    #[serde(deserialize_with = "one_thing")]
     pub only: String,
     /// When the link was made, in milliseconds since 1970. What came to be
     /// later under the same key is something else.
@@ -69,7 +80,9 @@ impl Who {
             id: id.clone(),
             kind: grant.kind(),
             on_behalf_of: on_behalf_of(grant),
-            label: credential.and_then(|credential| credential.subject.clone()),
+            label: credential
+                .and_then(|credential| credential.subject.clone())
+                .filter(|label| !label.is_empty()),
             may: may(grant)?,
             looks: grant.is_view_only(),
             until: grant.expires_at.map(jiff::Timestamp::as_second),
@@ -89,17 +102,70 @@ fn said<'de, D: Deserializer<'de>, T: Deserialize<'de>>(field: D) -> Result<Opti
     Option::deserialize(field)
 }
 
+/// Some text, and not none.
+fn text<'de, D: Deserializer<'de>>(field: D) -> Result<String, D::Error> {
+    let text = String::deserialize(field)?;
+    if text.is_empty() {
+        return Err(D::Error::custom("it is empty"));
+    }
+    Ok(text)
+}
+
+fn label<'de, D: Deserializer<'de>>(field: D) -> Result<Option<String>, D::Error> {
+    let label = Option::<String>::deserialize(field)?;
+    if label.as_deref() == Some("") {
+        return Err(D::Error::custom("it is empty"));
+    }
+    Ok(label)
+}
+
+fn one_thing<'de, D: Deserializer<'de>>(field: D) -> Result<String, D::Error> {
+    let thing = String::deserialize(field)?;
+    match Selector::parse(&thing) {
+        Ok(Selector::Session(_) | Selector::Resource(_)) => Ok(thing),
+        _ => Err(D::Error::custom("it is no one thing")),
+    }
+}
+
+/// Words that a record could have.
+fn scopes<'de, D: Deserializer<'de>>(field: D) -> Result<Vec<String>, D::Error> {
+    let words = Vec::<String>::deserialize(field)?;
+    for word in &words {
+        ScopeGrant::parse(word).map_err(D::Error::custom)?;
+    }
+    Ok(words)
+}
+
+fn limit<'de, D: Deserializer<'de>>(field: D) -> Result<Option<Vec<String>>, D::Error> {
+    #[derive(Deserialize)]
+    struct Limit(#[serde(deserialize_with = "scopes")] Vec<String>);
+    Ok(Option::<Limit>::deserialize(field)?.map(|limit| limit.0))
+}
+
+/// Bytes in base64, as many as are read at once.
+fn had<'de, D: Deserializer<'de>>(field: D) -> Result<Vec<u8>, D::Error> {
+    let text = String::deserialize(field)?;
+    let bytes = BASE64.decode(text).map_err(D::Error::custom)?;
+    if bytes.len() > MOST_HAD {
+        return Err(D::Error::custom("more was read than at once"));
+    }
+    Ok(bytes)
+}
+
 /// A paired device, whether it is here or not.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Paired {
     /// Its credential.
+    #[serde(deserialize_with = "text")]
     pub id: String,
     /// What kind of party that is.
     pub kind: PrincipalKind,
     /// Whose grant it uses, if it is somebody else's.
-    #[serde(rename = "for")]
+    #[serde(rename = "for", deserialize_with = "said")]
     pub on_behalf_of: Option<String>,
     /// What it may do, in the words of its record.
+    #[serde(deserialize_with = "scopes")]
     pub may: Vec<String>,
 }
 
@@ -120,8 +186,8 @@ impl Paired {
 }
 
 /// What the edge says.
-#[derive(Debug, Clone, Serialize)]
-#[serde(untagged)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
 pub enum ToServer {
     /// Its build, first of all.
     Edge {
@@ -142,6 +208,7 @@ pub enum ToServer {
         /// The number of somebody who is here.
         stays: u64,
         /// When they have to go now, as in [`Who::until`].
+        #[serde(deserialize_with = "said")]
         until: Option<i64>,
     },
     /// Their record gives them nothing more.
@@ -154,6 +221,7 @@ pub enum ToServer {
     /// Everybody who is paired, or `null` while that can't be read.
     Paired {
         /// All of them, each time.
+        #[serde(deserialize_with = "said")]
         paired: Option<Vec<Paired>>,
     },
     /// What it saw, for the server's log.
@@ -164,7 +232,7 @@ pub enum ToServer {
     /// Where this computer is reached, after each change and when asked.
     Listeners {
         /// The number of the question, if it was asked.
-        #[serde(skip_serializing_if = "Option::is_none")]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         ask: Option<u64>,
         /// As `phux status` has them.
         listeners: Vec<RemoteListenerSlot>,
@@ -172,7 +240,7 @@ pub enum ToServer {
 }
 
 /// Why somebody has to go.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Why {
     /// It was taken back, or gives less.
@@ -222,6 +290,29 @@ pub enum ToEdge {
         /// Nothing else can be asked.
         listeners: (),
     },
+    /// A block is gone for good, and the browser links to it with it.
+    LinksEnd {
+        /// Its key.
+        links_end: ResourceKey,
+    },
+    /// A client here asked for another computer. The whole connection is the
+    /// edge's from now on.
+    Carry {
+        /// Its number from now on.
+        carry: u64,
+        /// The number of the descriptor.
+        fd: u64,
+        /// Which computer.
+        to: String,
+        /// What the far server's first answer is to.
+        request: u32,
+        /// What it may do there at most. `null`: the owner.
+        #[serde(deserialize_with = "limit")]
+        within: Option<Vec<String>>,
+        /// What was read behind its first message.
+        #[serde(deserialize_with = "had")]
+        had: Vec<u8>,
+    },
     /// Watch the records although nobody is here: somebody left and still has
     /// something on the word of one.
     Watch {
@@ -235,19 +326,35 @@ pub enum ToEdge {
     },
 }
 
-/// What [`ToEdge`] can name a descriptor with. It is read by itself, because one
-/// that comes with a line that is refused has to be taken all the same.
+/// Whose connection a line hands over, and the number of its descriptor. It is
+/// read by itself: one that comes with a line that is refused has to be taken
+/// all the same.
 #[derive(Debug, Deserialize)]
 pub struct Named {
-    /// Its number.
+    /// The connection's number.
+    #[serde(alias = "comes")]
+    pub carry: Option<u64>,
+    /// The descriptor's.
     pub fd: Option<u64>,
 }
 
 fn may(grant: &ConnectionGrant) -> Option<Vec<String>> {
-    let Authority::Scoped { granted, .. } = &grant.authority else {
+    let Authority::Scoped { effective, .. } = &grant.authority else {
         return None;
     };
-    Some(granted.grants().iter().map(ToString::to_string).collect())
+    let clauses = effective.clauses().iter();
+    clauses.map(one_word).collect()
+}
+
+/// `None` where two things have to hold at once: no one word says that, and one
+/// of them alone would give more.
+fn one_word(clause: &EffectiveClause) -> Option<String> {
+    let grant = ScopeGrant {
+        verbs: clause.verbs,
+        selector: clause.ceiling.clone(),
+        held: clause.held,
+    };
+    (clause.requested == clause.ceiling).then(|| grant.to_string())
 }
 
 fn on_behalf_of(grant: &ConnectionGrant) -> Option<String> {

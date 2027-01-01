@@ -5,7 +5,7 @@ use phux_protocol::ids::{ResourceKey, SessionKey};
 use phux_protocol::scope::{EffectiveScopeSet, TerminalScopeSet};
 use serde_json::{Value, json};
 
-use super::super::words::{LONGEST, ToEdge, ToServer, Who};
+use super::super::words::{LONGEST, Named, ToEdge, ToServer, Who};
 use super::Tested;
 use crate::auth::{AuthenticatedCredential, ConnectionIdentity};
 use crate::policy::testing::{parse_scopes, scoped_grant};
@@ -155,5 +155,65 @@ fn what_does_not_fit_in_a_line_is_not_said() -> Tested {
     assert_eq!(line(&who).map(|line| line.len()), Some(LONGEST));
     who.label = Some("a".repeat(more + 3));
     assert_eq!(line(&who), None);
+    Ok(())
+}
+
+#[derive(Debug, serde::Deserialize)]
+struct Example {
+    to: String,
+    then: String,
+    line: String,
+}
+
+/// What becomes of a line that is read as a `T`.
+fn read<T: serde::de::DeserializeOwned>(line: &str) -> (&'static str, String) {
+    let Ok(named) = serde_json::from_str::<Named>(line) else {
+        return ("ends", String::new());
+    };
+    match serde_json::from_str::<T>(line) {
+        Ok(_) => ("taken", String::new()),
+        Err(why) if named.fd.is_some() && named.carry.is_some() => ("refused", why.to_string()),
+        Err(why) => ("ends", why.to_string()),
+    }
+}
+
+/// The server's tests read the same file.
+#[test]
+fn each_example_is_read_as_it_says() -> Tested {
+    let mut wrong = Vec::new();
+    for example in include_str!("../../../words.jsonl").lines() {
+        let example: Example = serde_json::from_str(example)?;
+        let (then, why) = match example.to.as_str() {
+            "edge" => read::<ToEdge>(&example.line),
+            _ => read::<ToServer>(&example.line),
+        };
+        if then != example.then {
+            wrong.push(format!("{}: {then} {why}", example.line));
+        }
+        if then == "taken" && example.to == "server" {
+            // The edge writes it just so.
+            let said: ToServer = serde_json::from_str(&example.line)?;
+            let line: Value = serde_json::from_str(&example.line)?;
+            assert_eq!(serde_json::to_value(said)?, line);
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    Ok(())
+}
+
+#[test]
+fn what_no_one_word_can_say_lets_nobody_in() -> Tested {
+    let mut grant = scoped_grant(&parse_scopes(&["observe@global"]), None)?;
+    if let Authority::Scoped { effective, .. } = &mut grant.authority {
+        let (asked, ceiling) = (["observe@group:3"], ["observe,input@host"]);
+        *effective = EffectiveScopeSet::intersect(&parse_scopes(&asked), &parse_scopes(&ceiling))?;
+        assert!(!effective.is_empty());
+    }
+    assert_eq!(who(&grant), None);
+    // It goes by what is left of them, and not by what was given.
+    if let Authority::Scoped { effective, .. } = &mut grant.authority {
+        *effective = EffectiveScopeSet::default();
+    }
+    assert_eq!(who(&grant).ok_or("nobody")?.may, Vec::<String>::new());
     Ok(())
 }
