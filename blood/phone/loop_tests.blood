@@ -82,3 +82,29 @@ test "the panes beside are kept up often under a finger, and not at all out of v
     h.app.nearby = .Still
     assert does(mut h, ui.engine.EV_BLUR) is .Still && does(mut h, ui.engine.EV_MOVE) is .Seldom
 }
+
+test "the first key after a pause is typed, also when no turn came since the key before it" {
+    provide { std.sys.Host } {
+        let now = std.sys.Clock.now()
+        let h = held()
+        h.app = voice_app()
+        h.app.hand = .Some(desk.base.Hand {})
+        h.room = ui.WindowInfo { w: 393.0, h: 852.0, scale: 3.0, focused: true }
+        let _ = h.fit()
+        h.app.windows[0].list = false
+        let _ = h.app.settle()
+        h.put(.Resize { width: 393.0, height: 852.0 })
+        let _ = h.surface.window.step_with(h.app, mut h.view, ui.OutlineText {}, |a: desk.app.App, mut v: ui.View<desk.app.Event>| draw_all(a, mut v))
+        h.app.lines[0].core.out.clear()
+        // The last turn was for a key that was left out, and the pause after it is over.
+        h.app.now = now - 1_000_000_000
+        h.app.lines[0].deaf_ns = now - 300_000_000
+        let handle = std.hot.box_new<Held>(move h)
+        write(handle, b"a", true, 0, 0)
+        let .Some(after) = std.hot.try_box_take<Held>(handle) else { assert false; return }
+        let typed = after.app.lines[0].core.typed_out([desk.base.text_key("a")])
+        std.hot.box_put<Held>(handle, move after)
+        std.hot.box_drop<Held>(handle)
+        std.test.assert_eq("typed", typed, "1:a ")
+    }
+}
