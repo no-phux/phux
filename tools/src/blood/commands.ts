@@ -35,6 +35,7 @@ import { sizeCheck } from "./size.ts";
 import { packedCheck } from "./packed.ts";
 import { allCheck, upgradesCheck } from "./upgrades.ts";
 import { check } from "./run.ts";
+import { wire } from "./wire.ts";
 
 export const commands: Record<string, Command> = {
   desk: {
@@ -72,13 +73,22 @@ export const commands: Record<string, Command> = {
     summary: "Lint phux's own Blood; any finding fails, advice too",
     usage: "[--written] [FILE...]",
     help:
-      "Without FILE all of blood/{client,desktop,dev,engine,model}. Findings from before this gate\n" +
+      "Without FILE all of blood/{client,desktop,dev,engine,model,wire}. Findings from before this gate\n" +
       "stand in blood/lint-known.json, which it lowers and never raises. --written is for the hook of an\n" +
       "agent: one FILE, or the hook's JSON on stdin. It is silent unless there are findings, exit 2.",
     async run(args) {
       if (args[0] === "--written") return lintWritten(args[1] ?? hookFile(await Bun.stdin.text()));
       if (args[0] === "--warm") return warmFor(required(args[1], "FILE"));
       return args.length > 0 ? lintGiven(args) : lint();
+    },
+  },
+  "blood-wire": {
+    summary: "Write protocol 2 in Blood (blood/wire/made) from docs/spec/wire-schema-2.json",
+    usage: "[--check]",
+    help: "--check writes nothing, and fails when the files are not what the schema gives.",
+    run(args) {
+      const options = { check: { type: "boolean", default: false } } as const;
+      return wire(parseArgs({ args, options }).values.check);
     },
   },
   "desk-patches": {
