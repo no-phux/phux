@@ -35,6 +35,7 @@ pub bundle Writes = { Program, std.sys.Fs, std.sys.Clock, std.sys.Process, std.o
 
 pub const EDGE: str = "phux-edge"
 priv const PRIVATE: u32 = 0o700
+priv const NEW: str = ".new-"
 
 /// Why it can't be run from where it should be.
 @derive(Eq, Show)
@@ -96,7 +97,7 @@ priv fn is_there(path: str) -> bool needs { Program, std.sys.Fs, std.os.Libc } {
 
 /// Whole or not at all: who starts it meanwhile has the one of before.
 priv fn puts(dir: str, path: str) needs { Writes } fails { No } {
-    let partial = "$dir/.new-${std.sys.Process.pid()}-${std.sys.Clock.now()}"
+    let partial = "$dir/$NEW${std.sys.Process.pid()}-${std.sys.Clock.now()}"
     let how = std.os.O_WRONLY | std.os.O_CREAT | std.os.O_EXCL | std.os.O_CLOEXEC
     let fd = std.os.open_bytes(std.bytes.of_str(partial), how, PRIVATE) catch { e => fail failed(path, config.errno_reason(e.code)) }
     let went = Program.write(fd.borrow().raw_fd())
@@ -142,12 +143,15 @@ priv fn seen(path: str) -> Option<str> needs { std.sys.Fs } {
 }
 
 pub fn clears(all: str, own: str) needs { std.sys.Fs, std.sys.Clock } {
-    let now = std.sys.Clock.wall()
-    for one in std.sys.Fs.list(all) ?? { return } {
-        if one.name == own || !is_hash(one.name) { continue }
-        let seen = std.sys.Fs.stat("$all/${one.name}") ?? { continue }
-        if seen.kind is .Dir && now.ns - seen.modified.ns > DAY_NS { std.sys.Fs.remove_tree("$all/${one.name}") ?? {} }
-    }
+    for one in std.sys.Fs.list(all) ?? { return } { if one.name != own && is_hash(one.name) { clears_old("$all/${one.name}") } }
+    // What was being written when the computer went off.
+    for one in std.sys.Fs.list("$all/$own") ?? { return } { if one.name.starts_with(NEW) { clears_old("$all/$own/${one.name}") } }
+}
+
+priv fn clears_old(path: str) needs { std.sys.Fs, std.sys.Clock } {
+    let at = std.sys.Fs.stat(path) ?? { return }
+    if std.sys.Clock.wall().ns - at.modified.ns <= DAY_NS { return }
+    if at.kind is .Dir { std.sys.Fs.remove_tree(path) ?? {} } else if at.kind is .File { std.sys.Fs.remove(path) ?? {} }
 }
 
 priv fn is_hash(name: str) -> bool {
