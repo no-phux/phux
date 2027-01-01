@@ -73,7 +73,8 @@ pub fn serve(mut host: Host, move kept: store.Store, move settings: terminal.Set
     let worker = store.Worker.new(move kept, waker)
     let files = Files.new(waker)
     let socket = settings.socket.clone()
-    let shells = Shells.new(Whose.Maker(0).token().raw, move settings)
+    let book = book_from(settings.env, mut host.notes)
+    let shells = Shells.new(Whose.Maker(0).token().raw, move settings, agents.Now { at: host.at, ns: std.sys.Clock.now() }, move book)
     let l = Loop { poll, door, conns: [], next: 1, shut_until: .None, alone_since: .Some(std.sys.Clock.now()), ends: .None, shells, socket }
     let end: Result<(), std.sys.IoError> = .Ok(())
     scope {
@@ -127,7 +128,10 @@ priv fn Loop.rounds(mut l: Loop, mut host: Host, worker: store.Worker, files: Fi
 
 /// Passes on what the host wants of the store and of who makes blocks, and what those say, until nobody has more.
 priv fn Loop.carry(mut l: Loop, mut host: Host, worker: store.Worker, now: u64) needs { Io } fails { std.sys.IoError } {
+    l.shells.clock = agents.Now { at: host.at, ns: now }
     l.shells.ts.step(mut l.poll, now)?
+    l.shells.hear()
+    l.shells.look()
     loop {
         for i in 0..host.makers.len() {
             // Who has a door takes it there.
@@ -228,6 +232,7 @@ priv fn Loop.say_all(mut l: Loop, mut host: Host, now: u64) { for i in 0..l.conn
 priv fn Loop.wait(l: Loop, host: Host, now: u64, other: Option<u64>) -> Option<u64> {
     let at = other
     if host.until() is .Some(t) { at = .Some(std.num.min(at ?? t, t)) }
+    if l.shells.looks_next() is .Some(t) { at = .Some(std.num.min(at ?? t, t)) }
     if l.shells.ts.until(now) is .Some(t) { at = .Some(std.num.min(at ?? t, t)) }
     if l.shut_until is .Some(t) { at = .Some(std.num.min(at ?? t, t)) }
     for c in l.conns {

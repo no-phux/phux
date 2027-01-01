@@ -71,6 +71,9 @@ pub fn Answers.is_for(a: Answers, operation: wire.OperationId, block: wire.Block
     a.all.any { g => g.operation == operation && g.of.block == block && g.of.ask == ask && g.run == Option.Some(run) }
 }
 
+/// Which revision of its question this answer is for.
+pub fn Answers.revision_of(a: Answers, operation: wire.OperationId) -> Option<u64> { .Some(a.all[a.find(operation)?].of.revision) }
+
 /// Nobody judged it in time. Who waited is told that nobody knows.
 pub fn Answers.late(mut a: Answers, operation: wire.OperationId) -> Vec<Waiter> {
     let .Some(i) = a.find(operation) else { return [] }

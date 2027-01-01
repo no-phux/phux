@@ -26,29 +26,32 @@ pub fn Shells.view(mut s: Shells, m: creator.View) needs { Shelled } {
     }
 }
 
-pub fn Shells.answer(mut s: Shells, request_id: u32, generation: wire.CreatorGeneration, block: Option<wire.BlockKey>, run: Option<wire.RunId>, method: str, args: wire.Opaque, now: u64) needs { Shelled } {
+pub fn Shells.answer(mut s: Shells, request_id: u32, generation: wire.CreatorGeneration, block: Option<wire.BlockKey>, run: Option<wire.RunId>, call: agents.Call, now: u64) needs { Shelled } {
     let at = s.at(block ?? { return }, run ?? { return })
     let .Some(i) = at else { return s.failed(.Some(request_id), generation, .Refused, "its terminal is gone") }
-    match try s.result_of(i, method, args, now) {
+    match try s.result_of(i, call, now) {
         .Ok(result) => s.says.push(.MethodResult(creator.MethodResult { request_id, generation, result })),
         .Err(no) => s.failed(.Some(request_id), generation, .Refused, no.why),
     }
 }
 
-priv fn no_because(why: str) -> terminal.Refused { terminal.Refused { why: why.clone() } }
+pub fn no_because(why: str) -> terminal.Refused { terminal.Refused { why: why.clone() } }
 
-priv fn Shells.result_of(mut s: Shells, i: u64, method: str, args: wire.Opaque, now: u64) -> wire.Opaque needs { Shelled } fails { terminal.Refused } {
-    match method {
-        "signal" | "end" => s.signal(i, method, args, now)?,
-        "GET_SCREEN" => s.screen(i, args)?,
-        "text" => s.text(i, args)?,
-        _ => fail no_because("no method $method"),
+priv fn Shells.result_of(mut s: Shells, i: u64, call: agents.Call, now: u64) -> wire.Opaque needs { Shelled } fails { terminal.Refused } {
+    if is_about_agents(call.method) { return s.asked(i, call)? }
+    match call.method {
+        "signal" | "end" => s.signal(i, call.method, call.args, now)?,
+        "GET_SCREEN" => s.screen(i, call.args)?,
+        "text" => s.text(i, call.args)?,
+        _ => fail no_because("no method ${call.method}"),
     }
 }
 
 pub fn Shells.signal(mut s: Shells, i: u64, method: str, args: wire.Opaque, now: u64) -> wire.Opaque needs { Shelled } fails { terminal.Refused } {
     if args.format != "terminal.signal/1" { fail no_because("its arguments are terminal.signal/1") }
-    s.ts.signal(s.all[i].n, terminal.signal_of(method, args.bytes)?, now)?
+    let sent = terminal.signal_of(method, args.bytes)?
+    s.ts.signal(s.all[i].n, sent, now)?
+    if sent == std.os.SIGSTOP || sent == std.os.SIGCONT { s.all[i].seat.is_frozen = sent == std.os.SIGSTOP; s.status(i) }
     wire.Opaque { format: "terminal.sent/1", bytes: [] }
 }
 

@@ -55,3 +55,55 @@ pub fn peer_of(pid: Option<i32>, socket: str) -> Peer needs { std.sys.Fs } {
 priv fn is_marked(pid: i32, socket: str) -> bool needs { std.sys.Fs } {
     var_of(pid, "PHUX_TERMINAL_SERVER") == Option.Some(socket.clone()) || var_of(pid, "PHUX_CREATOR_SERVER") == Option.Some(socket.clone())
 }
+
+// ---- Who has a terminal ----
+
+/// So many processes of a terminal are looked at for one that runs in the background.
+priv const MOST_BELOW: u64 = 512
+/// How many ticks the system counts in a second, as it tells them to every program.
+priv const TICKS: u64 = 100
+
+/// When it began, which no later process of that number has in common with it.
+pub fn began_at(pid: i32) -> Option<u64> needs { std.sys.Fs } { .Some(proc_of(pid)?.started) }
+
+/// The words that it was started with.
+priv fn argv_of(pid: i32) -> Vec<str> needs { std.sys.Fs } {
+    let text = std.sys.Fs.read_text("/proc/$pid/cmdline") ?? { return [] }
+    let all: Vec<str> = []
+    for word in text.split("\0") { all.push(word.clone()) }
+    while !all.is_empty() && all[all.len() - 1].is_empty() { all.truncate(all.len() - 1) }
+    all
+}
+
+/// The process group that has the terminal of `child`.
+pub fn group_in_front(child: i32, pgid: i32) -> Option<agents.Group> needs { std.sys.Fs } {
+    let argv = argv_of(pgid)
+    if argv.is_empty() { return .None }
+    let started = began_at(pgid)
+    let since: Option<u64> = if started is .Some(at) { .Some(booted_at()? + at / TICKS) } else { .None }
+    .Some(agents.Group { pgid, started, argv, since, background: has_background(child, pgid) })
+}
+
+/// In seconds since 1970.
+priv fn booted_at() -> Option<u64> needs { std.sys.Fs } {
+    let text = std.sys.Fs.read_text("/proc/stat") ?? { return .None }
+    for line in text.split("\n") { if line.starts_with("btime ") { return .Some(std.num.parse_u64(line[6..].trim()) ?? { return .None }) } }
+    .None
+}
+
+priv fn has_background(child: i32, front: i32) -> bool needs { std.sys.Fs } {
+    let (all, at): (Vec<i32>, u64) = (children_of(child), 0)
+    while at < all.len() && at < MOST_BELOW {
+        if proc_of(all[at]) is .Some(one) { if one.group != front { return true } }
+        all.append_cloned(children_of(all[at]))
+        at += 1
+    }
+    false
+}
+
+priv fn children_of(pid: i32) -> Vec<i32> needs { std.sys.Fs } {
+    let text = std.sys.Fs.read_text("/proc/$pid/task/$pid/children") ?? { return [] }
+    let all: Vec<i32> = []
+    for word in text.split_whitespace() { all.push(std.num.parse_i32(word) ?? { continue }) }
+    all
+}
