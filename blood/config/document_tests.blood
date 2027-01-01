@@ -25,11 +25,11 @@ priv fn links(path: str) -> str needs { std.sys.Fs, std.sys.Clock, std.sys.Env, 
 
 test "a program that was just built links no computer to the phux in use" {
     provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Clock.Live } {
-        let dir = std.r#test.TempDir.with_prefix("config")?
+        // Its home is no scratch folder, as the one of a person is not, whatever TMPDIR says.
+        let dir = std.r#test.TempDir.new_in("/var/tmp", "config")?
         defer std.r#test.TempDir.close_quiet(move dir)
         let root = std.sys.Fs.resolve(std.r#test.TempDir.path(dir))?
-        // Its home is no scratch folder, as the one of a person is not.
-        std.sys.Env.Test.set("TMPDIR", "${root}/tmp")
+        std.sys.Env.Test.set("TMPDIR", root)
         std.sys.Env.Test.set("HOME", "${root}/home")
         let (path, link) = (config_path(), "${root}/link.toml")
         assert path == "${root}/home/.config/phux/config.toml"
