@@ -58,5 +58,6 @@ test("the help names the socket that is used", () => {
   const source = read(HOME);
   const [, constant] = /DEFAULT_SOCKET: &str = (\w+);/.exec(source) ?? [];
   const [, name = ""] = new RegExp(`${constant}: &str = "([^"]+)"`).exec(source) ?? [];
-  for (const path of TEXT) expect(new Set(RUST.get(path) ?? BLOOD.get(path))).toEqual(new Set([name]));
+  for (const path of TEXT)
+    expect(new Set(RUST.get(path) ?? BLOOD.get(path))).toEqual(new Set([name]));
 });
