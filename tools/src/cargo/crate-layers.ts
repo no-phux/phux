@@ -48,7 +48,7 @@ const LAYERS = [
   },
   {
     name: "adapters",
-    crates: ["phux-document", "phux-lua", "phux-mcp", "phux-page", "phux-window"],
+    crates: ["phux-document", "phux-lua", "phux-mcp", "phux-page", "phux-pairing", "phux-window"],
   },
   { name: "composition", crates: ["phux"] },
 ];
