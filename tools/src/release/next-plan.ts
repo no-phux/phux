@@ -19,8 +19,8 @@ const BUILDERS = [
   ".github/actions/blood-engine/**",
   ".config/{blood-toolchain,lua,sqlite}.json",
   // The packages that blood/cli is made of.
-  "blood/{agents,cli,client,config,document,edge,engine,inside,lua,machine,page}/**",
-  "blood/{plugin,server,share,shipped,state,store,terminal,tile,wire,words}/**",
+  "blood/{agents,chat,cli,client,config,document,edge,engine,inside,lua,machine,page}/**",
+  "blood/{plugin,server,share,shipped,state,store,terminal,tile,window,wire,words}/**",
   "tools/src/dev/blood*.ts",
   "tools/src/blood/{carried,edge-build,sources}.ts",
   "tools/src/release/build-name.ts",
