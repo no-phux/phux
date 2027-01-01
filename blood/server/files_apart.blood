@@ -40,9 +40,9 @@ pub fn Files.forward(f: Files, move one: PortWork) {
 pub fn Files.dials(f: Files) needs { Dials } {
     loop {
         let did: PortDid = match f.ports.recv() ?? { return } {
-            .Dial(id, to) => .Dialed(id, match try to.dial(f.phux) { .Ok(fd) => .Ok(std.os.into_raw(move fd)), .Err(no) => .Err(no.why) }),
-            .Ask(id, ip) => .Asked(id, match try may_come(f.phux, ip) { .Ok(_) => .Ok(()), .Err(no) => .Err(no.why) }),
-            .Listen(id, all, port) => .Bound(id, match try listens_at(all, port, f.phux) { .Ok(at) => .Ok(at), .Err(no) => .Err(no.why) }),
+            .Dial(id, to) => .Dialed(id, match try to.dial(f.edge) { .Ok(fd) => .Ok(std.os.into_raw(move fd)), .Err(no) => .Err(no.why) }),
+            .Ask(id, ip) => .Asked(id, match try may_come(f.edge, ip) { .Ok(_) => .Ok(()), .Err(no) => .Err(no.why) }),
+            .Listen(id, all, port) => .Bound(id, match try listens_at(all, port, f.edge) { .Ok(at) => .Ok(at), .Err(no) => .Err(no.why) }),
         }
         let _ = f.read.send(.Port(move did))
         f.did(f.dialing)
