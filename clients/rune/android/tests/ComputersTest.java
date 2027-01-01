@@ -249,6 +249,9 @@ public final class ComputersTest implements Computers.Vault {
         new ComputersTest(root).interrupted();
         new ComputersTest(root).lockedForgetAndInterruptedIndex();
         new ComputersTest(root).failedReplacementKeepsOriginal();
+        assert ShareActivity.isWeb("https://example.org/doc") && ShareActivity.isWeb("http://box.test:3000");
+        for (String url : new String[]{"intent://x#Intent;end", "file:///data", "javascript:1", "phux://connect", "about:blank"})
+            assert !ShareActivity.isWeb(url) : url;
         System.out.println("Computer migration, retry, replacement, forgetting and atomicity passed");
     }
 }
