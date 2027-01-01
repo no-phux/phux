@@ -1,0 +1,254 @@
+/// Works out, once after every change, what the areas are told and what the servers are.
+namespace desk.app
+
+/// What a turn of the loop leaves to do. Most turns bring no more than text that programs printed, and then the lists are
+/// as they were, however many panes there are. `told`: something else happened.
+pub fn App.catch_up(mut a: App, told: bool) -> bool {
+    let said = false
+    for l in mut a.lines { if std.mem.take(mut l.core.touched) { said = true } }
+    if said { let _ = a.settle(); return true }
+    if told || a.behind || a.windows.any({ w => !(w.between is .No) }) || a.lines.any({ l => l.core.approvals_due }) { return a.settle() }
+    if !std.mem.take(mut a.typed) && !a.lines.any({ l => l.core.printed }) { return false }
+    let called = a.names_shown()
+    let at: u64 = 0
+    for w in 0..a.windows.len() {
+        if a.arrange(w) || a.tend_said(w) { let _ = a.settle(); return true }
+        // The panes are the same ones, and so are their names.
+        for f in mut a.windows[w].facts.frames { for t in mut f.tiles { t.name = called[at].clone(); at += 1 } }
+        a.windows[w].facts.selection = selection_in(a.panes, a.windows[w])
+    }
+    false
+}
+
+/// True when the windows have to be drawn again though the person did nothing.
+pub fn App.settle(mut a: App) -> bool {
+    let changed = a.settle_once()
+    let cards = false
+    for w in 0..a.windows.len() { let _ = a.tend_said(w) }
+    for w in mut a.windows {
+        let now = w.cards_now()
+        if now != w.cards { w.cards = move now; cards = true }
+    }
+    // They need room now, and nothing else may happen for long.
+    if cards { let _ = a.settle_once() }
+    let previews = a.tend_previews()
+    changed || cards || previews
+}
+
+priv fn App.settle_once(mut a: App) -> bool {
+    a.tend_quick()
+    a.tend_stowed()
+    a.end_closing()
+    let less = a.windows.any({ w => w.closed })
+    a.windows.retain { w => !w.closed }
+    for g in mut a.panes.all { g.view.copy_on_select = a.copy_select }
+    a.not_on_quick()
+    a.hide()
+    for g in std.mem.take(mut a.goals) { if a.numbered(g.0) is .Some(n) { a.lines[n].go(g.1) } else { a.goals.push(g.clone()) } }
+    a.reach_hosts()
+    a.find_kept()
+    a.look_everywhere()
+    a.share_agent()
+    a.look_for_updates()
+    a.settle_plugins()
+    a.settle_lua()
+    a.settle_widgets()
+    a.settle_voice()
+    a.copy_late()
+    a.send_waiting()
+    let looked = a.look_after_server()
+    let waited = a.asked.len() + a.early.len()
+    a.open_asked()
+    a.hand_over()
+    // What became of it may have to be said.
+    let changed = looked || less || waited != a.asked.len() + a.early.len()
+    let called = a.names_shown()
+    a.say_kept()
+    a.unsay_no_talk()
+    a.settle_across()
+    for w in 0..a.windows.len() {
+        if a.stand_still(w) { changed = true }
+        a.arrive(w)
+        a.fill_as_kept(w)
+        if a.arrange(w) { changed = true }
+        a.take_sizes(w)
+        if a.goes_on(w) { changed = true }
+        if a.show_pages(w) { changed = true }
+    }
+    let kept: Vec<desk.base.PaneRef> = []
+    for w in a.windows { keep_all(w.facts.frames, mut kept); keep_all(w.drawn().frames, mut kept); kept.append_move(w.kept_panes.clone()) }
+    a.panes.keep(kept)
+    a.settle_through()
+    if a.seek_on() { changed = true }
+    // What was drawn right after a message had the facts from before it.
+    if std.mem.take(mut a.behind) { changed = true }
+    let found = a.found()
+    let computers = a.computers()
+    for w in 0..a.windows.len() { a.unfold_where(w, computers) }
+    a.mark_folded(mut computers)
+    name_panes(mut computers)
+    a.time_marks(mut computers)
+    if a.minute is .Some(t) && a.now >= t { changed = true }
+    a.minute = a.next_minute()
+    let waiting = a.waiting()
+    for q in mut waiting { if q.place.pane is .Some(p) { q.name = name_in(computers, q.computer, p) ?? q.name.clone() } }
+    for w in mut a.windows { for x in mut w.facts.frames { let computer = x.computer.clone(); name_tiles(mut x.tiles, computers, computer) } }
+    if called != a.names_shown() { changed = true }
+    let asked = a.asked_sign.clone()
+    let sign = a.asks_to_sign(computers)
+    if asked != a.asked_sign { changed = true }
+    let sections = sections_of(a.plugins.all, computers)
+    let says = a.widgets.says()
+    let (quick, now) = (a.quick, a.now)
+    let undo: Option<str> = if a.undo.is_empty() { .None } else { .Some(a.undo[a.undo.len() - 1].said()) }
+    for w in mut a.windows {
+        w.facts.look = a.look.clone()
+        w.facts.look.finish = a.manner.finish
+        let level = if a.hand is .Some(_) && a.motion is .Instant { desk.base.Smoothing.Off } else { a.manner.smoothing }
+        w.facts.smoothing = desk.base.Timing { level, style: a.manner.motion }
+        w.facts.system = a.shade.system
+        w.facts.held = desk.waiting.held_ids(w.areas.waiting).len()
+        w.facts.undo = undo.clone()
+        w.facts.search = found.clone()
+        let seen = seen_from(computers, w.facts.frames)
+        w.facts.waiting = waiting_from(waiting, w.facts.frames)
+        let next = if quick { without_quick(seen) } else { move seen }
+        let moved = desk.list.order(w.facts.computers) != desk.list.order(next)
+        desk.list.renewed(mut w.areas.list, now, moved)
+        w.facts.computers = move next
+        w.facts.sign = .None
+        w.facts.newer = a.updates.newer.clone()
+        w.facts.update_channel = a.updates.channel.clone()
+        w.facts.sections = sections.clone()
+        w.facts.widgets = says.clone()
+        w.facts.plugin_ask = .None
+        w.facts.plugin_card = .None
+        w.facts.selection = selection_in(a.panes, w)
+    }
+    if !a.windows.is_empty() {
+        let front = a.windows.find_index({ w => w.facts.window.focused }) ?? 0
+        a.windows[front].facts.sign = move sign
+        if a.show_plugins(front) { changed = true }
+        let waiting = a.windows[front].facts.waiting.clone()
+        let shown: Vec<desk.base.PaneRef> = []
+        if a.windows[front].facts.window.focused { for f in a.windows[front].facts.frames { for t in f.tiles { shown.push(t.pane.clone()) } } }
+        let told = desk.base.Out {}
+        if a.look_at_approvals(front, mut told) { changed = true }
+        desk.waiting.saw(mut a.windows[front].areas.waiting, waiting, shown, mut told)
+        a.carry_out(front, mut told)
+        a.tell_ends(computers, shown)
+        a.tell_notes(front, computers, shown)
+        a.leave_brought(computers)
+        a.greet(front)
+    }
+    if a.checked() { changed = true }
+    if a.tend_shares() { changed = true }
+    for w in 0..a.windows.len() {
+        let asks = desk.base.Out {}
+        if a.windows[w].look(mut asks) { a.opened = .Some(a.windows[w].id) }
+        a.carry_out(w, mut asks)
+    }
+    if a.tend_waiting() { changed = true }
+    changed
+}
+
+/// Closes a waiting list that the person has finished. While it is open the keyboard stays in it, whatever
+/// comes and goes there.
+priv fn App.tend_waiting(mut a: App) -> bool {
+    let any = false
+    for w in 0..a.windows.len() {
+        let .Some(o) = a.windows[w].top() else { continue }
+        if o.area != "waiting" { continue }
+        let facts = a.windows[w].facts.clone()
+        let next = desk.waiting.tend(mut a.windows[w].areas.waiting, facts)
+        let keys = desk.waiting.field_keys(a.windows[w].areas.waiting, facts)
+        if next is .Stays && keys == o.keys { continue }
+        let out = desk.base.Out {}
+        out.asks.push(if next is .Closes { .Close } else { .Open { over: desk.base.Over { keys, ..o } } })
+        a.carry_out(w, mut out)
+        a.opened = .Some(a.windows[w].id)
+        any = true
+    }
+    any
+}
+
+/// Two can have something selected when one is no terminal. The one with the keyboard is meant.
+priv fn selection_in(panes: desk.pane.Panes, w: Window) -> Option<desk.base.PaneRef> {
+    let first: Option<desk.base.PaneRef> = .None
+    for f in w.facts.frames { for t in f.tiles {
+        let here = w.facts.focus == .Some(t.pane.clone())
+        if !panes.selected(t.pane) && !w.areas.pages.selected(w.facts, t.pane, here) { continue }
+        if first is .None || here { first = .Some(t.pane.clone()) }
+    } }
+    first
+}
+
+/// Goes to the panes that had the keyboard when the app was last closed.
+priv fn App.find_kept(mut a: App) {
+    for s in std.mem.take(mut a.seek) {
+        let n = a.numbered(s.0) ?? { a.seek.push(s.clone()); continue }
+        if !a.lines[n].core.placed { a.seek.push(s.clone()); continue }
+        if a.lines[n].core.called(s.1) is .Some(p) { a.lines[n].core.act(.FocusPane { pane: p }) }
+    }
+}
+
+priv fn by_line(mut s: desk.base.Session, line: desk.base.LineId) {
+    s.line = line
+    for t in mut s.tabs { for p in mut t.panes { p.pane.line = line } }
+    for p in mut s.hidden { p.pane.line = line }
+}
+
+/// Marks what one window has in view.
+priv fn seen_from(computers: [desk.base.Computer], frames: [desk.base.Frame]) -> Vec<desk.base.Computer> {
+    let out = computers.to_vec()
+    for c in mut out {
+        let name = c.name.clone()
+        for s in mut c.sessions {
+            let session = s.name.clone()
+            let at = frames.find_index({ f => f.computer == name && f.session == session })
+            s.in_view = at is .Some(_)
+            for t in mut s.tabs { t.in_view = s.in_view && t.in_view }
+            // Of several connections to a session, each window goes by its own.
+            if at is .Some(i) { by_line(mut s, frames[i].line) }
+        }
+    }
+    out
+}
+
+/// A line that no window shows any more is told that nobody looks at it.
+priv fn App.hide(mut a: App) {
+    for n in 0..a.lines.len() {
+        if a.used(a.lines[n].id.n) { continue }
+        if a.lines[n].core.client.focused { a.lines[n].core.act(.WindowFocus { focused: false }) }
+    }
+}
+
+/// Puts connections in view that have something to show by now. Until then the last picture stays. A
+/// frame whose session has ended or became empty goes when there are others.
+priv fn App.arrive(mut a: App, w: u64) {
+    let i: u64 = 0
+    while i < a.windows[w].frames.len() {
+        let ends = a.windows[w].frames[i].had && a.now >= a.windows[w].frames[i].stays
+        let over = if a.numbered(a.windows[w].frames[i].line) is .Some(n) { a.lines[n].is_done() || ends && a.lines[n].is_over() } else { false }
+        if over && a.windows[w].frames.len() > 1 { a.drop_frame(w, i); continue }
+        if over && a.windows[w].frames[i].had { a.windows[w].frames[i].had = false; a.leave_ended(w) }
+        if over && a.windows[w].frames.len() == 1 { a.leave_missing(w) }
+        i += 1
+    }
+}
+
+/// The person takes the only pane of the window away. What comes next is connected to at once, and not only
+/// when the server has said that the pane is gone.
+pub fn App.go_on_from(mut a: App, w: u64, on: desk.base.PaneRef) {
+    if a.windows[w].frames.len() != 1 || a.windows[w].frames[0].line != on.line.n { return }
+    let n = a.line(on.line) ?? { return }
+    let panes: u64 = 0
+    for t in a.lines[n].core.client.tabs { for s in t.root.slots() { if s.pane() != on.pane { panes += 1 } } }
+    if panes == 0 { a.leave_ended(w) }
+}
+
+priv fn App.names_shown(a: App) -> Vec<str> {
+    let out: Vec<str> = []
+    for w in a.windows { for f in w.facts.frames { for t in f.tiles { out.push(t.name.clone()) } } }
+    out
+}

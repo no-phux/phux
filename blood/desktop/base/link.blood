@@ -1,0 +1,15 @@
+/// Reading links that another program may have written.
+namespace desk.base
+
+/// What the links that `phux pair` prints begin with. The last is how the web page hands one to the app.
+priv const PAIRS: [str; 3] = ["https://phux.sh/connect", "https://phux.phall.io/connect", "phux://connect"]
+
+/// What a link that pairs with a computer says of it, as it was written. None when it is another link.
+pub fn pair_fields(link: str) -> Option<str> {
+    for start in PAIRS {
+        if !link.starts_with(start) { continue }
+        let rest = link[start.len..]
+        if rest.is_empty() || rest.starts_with("?") || rest.starts_with("#") { return .Some(if rest.is_empty() { "" } else { rest[1..].clone() }) }
+    }
+    .None
+}

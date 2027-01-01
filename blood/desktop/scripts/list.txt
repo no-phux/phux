@@ -1,0 +1,12 @@
+# The list: computers, sessions, a pane, and hiding it.
+focus
+size 1100 700
+wait This computer
+shot /tmp/opencode/desk-list-dark.png
+click + New pane
+wait sh
+shot /tmp/opencode/desk-list-pane.png
+key ctrl-shift-b
+gone This computer
+key ctrl-shift-b
+wait This computer

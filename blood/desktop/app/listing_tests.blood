@@ -1,0 +1,48 @@
+namespace desk.app
+
+test "the same agent task names a pane here and in another session" {
+    let id = bphux.state.PaneId.local(1)
+    let p = bphux.state.Pane { id: id.clone(), replica: bphux.Replica.new(20, 4), agent: "opencode", program_title: "OC | Fix login" }
+    let other = bphux.state.OtherPane { id, session: [], program_title: p.program_title.clone() }
+    assert called(p) == "Fix login" && called_elsewhere(other, p.agent) == "Fix login"
+    p.title = "backend"
+    other.title = "backend"
+    assert called(p) == "backend" && called_elsewhere(other, p.agent) == "backend"
+}
+
+test "a bell nobody looked at marks the row, louder than work and quieter than a question" {
+    let p = bphux.state.Pane { id: bphux.state.PaneId.local(1), replica: bphux.Replica.new(20, 4) }
+    p.agent = "claude"
+    p.agent_state = "working"
+    assert mark_of(p) == .Working
+    p.bell = true
+    assert mark_of(p) == .Rang
+    p.agent_state = "blocked"
+    assert mark_of(p) == .Asks
+}
+
+test "what is muted keeps its mark, and neither waits nor counts nor is told when it ends" {
+    let a = app_with("")
+    attached(mut a, 0, [1, 2])
+    a.lines[0].core.client.panes[0].ask = .Some(bphux.state.Question { id: "q", text: "Go?" })
+    assert a.waiting().len() == 1 && !a.waiting()[0].silent
+    a.lines[0].core.client.panes[0].notices = .UnreadOnly
+    assert a.waiting().len() == 1 && a.waiting()[0].silent
+    a.lines[0].core.client.panes[0].notices = .Off
+    assert a.waiting().is_empty()
+    let _ = a.settle()
+    let p = tabs_of(a.lines[0])[0].panes[0].clone()
+    assert p.asks && p.mark is .Asks && p.notices is .Off
+}
+
+test "a program that ended is no shell: its row says so, here and in another session" {
+    let id = bphux.state.PaneId.local(1)
+    let p = bphux.state.Pane { id: id.clone(), replica: bphux.Replica.new(20, 4), flavor: "command", stopped: "This ended." }
+    assert called(p) == "command" && mark_of(p) == .Ended
+    assert called_elsewhere(bphux.state.OtherPane { id, session: [], ended: .Some("command") }, "") == "command"
+    p.stopped = ""
+    assert called(p).is_empty() && mark_of(p) == .Quiet
+    // Nor is a page that has said nothing yet.
+    p.is_content = true
+    assert called(p) == "command"
+}

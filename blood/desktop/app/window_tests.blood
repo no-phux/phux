@@ -1,0 +1,101 @@
+namespace desk.app
+
+test "stacked touch frames keep full height controls above each terminal" {
+    let a = app_with(TWO)
+    let held = [Held { line: 0 }, Held { line: 1, under: true }]
+    let touch = Corner { h: desk.base.TOUCH, lower: desk.base.TOUCH }
+    let p = plan(a.windows[0].room(), touch, .None, desk.base.TOUCH + 2.0 * EDGE, held)
+    for pair in p.frames {
+        assert pair.0.h == desk.base.TOUCH
+        assert pair.0.bottom() == pair.1.y
+    }
+    assert p.frames[0].0.x >= desk.base.TOUCH + 2.0 * EDGE
+}
+
+test "Glass shares a gutter across frame boundaries without shifting divider targets" {
+    let a = app_with(TWO)
+    let w: view Window = a.windows[0]
+    let held = [Held { line: 0 }, Held { line: 1, under: true }, Held { line: 2 }]
+    let p = plan(w.room(), Corner {}, .None, 13.0 * SHOW, held, false, true)
+    let classic = plan(w.room(), Corner {}, .None, 13.0 * SHOW, held)
+    assert p.frames[0].1.x == EDGE
+    assert p.frames[2].1.x - p.frames[0].1.right() == EDGE
+    assert p.frames[1].0.y + EDGE - p.frames[0].1.bottom() == EDGE
+    assert classic.frames[2].1.x - classic.frames[0].1.right() == 2.0 * EDGE
+    for i in 0..p.dividers.len() {
+        assert p.dividers[i].at.x == classic.dividers[i].at.x
+        assert p.dividers[i].at.y == classic.dividers[i].at.y
+    }
+}
+
+test "large terminal type leaves toolbar buttons beside the traffic lights" {
+    let a = app_with("")
+    let w: view Window = a.windows[0]
+    let corner = Corner { w: 90.0, h: 28.0 }
+    for size in [11.0f32, 24.0] {
+        for width in [181.375f32, 220.0] {
+            let p = plan(w.room(), corner, .Some(width), size * SHOW, w.frames, false, true)
+            assert p.corner.w == 96.0 && p.corner.h == 50.0
+            assert p.list is .Some(r) && r.y == 0.0 && r.w == width.floor()
+        }
+    }
+    let narrow = plan(w.room(), Corner {}, .Some(120.0), 24.0 * SHOW, w.frames, false, true)
+    assert narrow.list is .Some(r) && r.y == 0.0
+}
+
+priv fn corners(a: App) -> str {
+    let f: view desk.base.Facts = a.windows[0].facts
+    let list = if f.list is .Some(r) { "list ${r.y.to_u64()} " } else { "" }
+    "${list}head ${f.frames[0].head.x.to_u64()} ${f.frames[0].head.h.to_u64()}"
+}
+
+test "the list and the first name make room for the window's buttons" {
+    let a = app_with("")
+    std.test.assert_eq("without", corners(a), "list 0 head 220 30")
+    assert a.windows[0].set_corner(78.0, 32.0)
+    assert !a.windows[0].set_corner(78.0, 32.0)
+    let _ = a.settle()
+    std.test.assert_eq("with the list", corners(a), "list 0 head 220 32")
+    a.windows[0].list_w = 159.0
+    let _ = a.settle()
+    std.test.assert_eq("a narrow list is below them", corners(a), "list 32 head 159 32")
+    a.windows[0].list = false
+    let _ = a.settle()
+    std.test.assert_eq("without the list", corners(a), "head 130 32")
+    // Full screen.
+    let _ = a.windows[0].set_corner(0.0, 0.0)
+    let _ = a.settle()
+    std.test.assert_eq("full screen", corners(a), "head 52 30")
+}
+
+test "a press on the empty part at the top is taken once" {
+    let a = app_with("")
+    let c: ui.Cmds<Event> = ui.Cmds.new()
+    a.update(.In { win: a.windows[0].id, msg: .Bar { clicks: 2 } }, mut c)
+    assert a.windows[0].take_press() == .Some(2)
+    assert a.windows[0].take_press() is .None
+}
+
+test "the card of a question keeps off the pane that asks" {
+    let a = typing_app()
+    a.lines[0].core.client.panes[0].ask = .Some(bphux.state.Question { id: "q", text: "Ship it?" })
+    let _ = a.settle()
+    a.command("waiting")
+    let _ = a.settle()
+    let asks = read_now(a.windows[0].areas, a.windows[0].facts) ?? { assert false; return }
+    let (left, wide) = card_at(a.windows[0].areas, a.windows[0].facts)
+    assert left >= asks.x + asks.w || left + wide <= asks.x || left + wide >= asks.x + asks.w - EDGE - 0.5
+}
+
+test "two windows of one session each go to a question by their own connection" {
+    let a = typing_app()
+    let first = a.lines[0].id
+    let _ = a.dial("", .Last)
+    connect(mut a)
+    attached(mut a, 1, [1, 2])
+    let _ = a.open_with([Held { line: a.lines[1].id.n }], 0, true, 220.0f32)
+    a.lines[0].core.client.panes[0].ask = .Some(bphux.state.Question { id: "q", text: "Ship it?" })
+    let _ = a.settle()
+    assert a.windows[0].facts.waiting[0].place.line == first
+    assert a.windows[1].facts.waiting[0].place.line == a.lines[1].id
+}

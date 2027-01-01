@@ -1,0 +1,81 @@
+/// The strip above a pane under a finger.
+namespace desk.pane
+
+/// What the picture beside the name takes, with the gap.
+priv fn icon_take(f: desk.base.Facts) -> f32 { if f.hand is .Some(_) { 38.0 } else { 22.0 } }
+
+/// Under a finger the bar is high enough for where the pane is to stand below its name, unless the letters are large.
+priv fn two_lines(f: desk.base.Facts, t: desk.base.Tile) -> bool {
+    f.hand is .Some(_) && f.bar_size(desk.base.SMALL) + f.bar_size(desk.base.TINY) + 5.0 <= t.head.h - 6.0
+}
+
+/// Where the pane is, for the second line. It has that line to itself, so a long one is cut and not left out.
+priv fn under_name(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, primary: str, room: f32) -> str {
+    if room < 56.0 || !two_lines(f, t) { return "" }
+    ui.tokens.fit(context_says(f, x, t, primary, 10000.0), (room / letter(f)).to_u64(), .Right)
+}
+
+/// The tile that the list has for it, larger.
+priv fn hand_icon(f: desk.base.Facts, t: desk.base.Tile, mut v: ui.View<Msg>) {
+    let program: Option<u64> = if f.row(t.pane) is .Some(p) { desk.list.program_of(p) } else { .None }
+    v.row("kind", ui.Box { w: .Fixed { pt: 28.0 }, h: .Fixed { pt: 24.0 }, align: .Center, justify: .Center }) { mut v =>
+        v.row("large", ui.Box { w: .Hug, h: .Hug, style: v.style(ui.Style { scale: 1.35 }) }) { mut v => desk.list.tile(f, t.kind, 1, program, mut v) }
+    }
+}
+
+/// The key that brings the keyboard, where there is no row of keys.
+priv fn header_board(f: desk.base.Facts, t: desk.base.Tile, mut v: ui.View<Msg>) {
+    let ink = f.look.text
+    desk.base.disc_button(f, "board", "Show the keyboard", HIGH, t.head.h, .Glass, 24.0, mut v, |mut p: ui.canvas.Ctx| key_picture(mut p, "board", false, ui.canvas.StrokeStyle { width: 1.6, ink }), .Extra { name: "board" })
+}
+
+priv fn choose_session(f: desk.base.Facts, on: desk.base.PaneRef, mut out: desk.base.Out) {
+    if !f.over.is_empty() || f.tile(on) is .None { return }
+    out.asks.push(.Open { over: desk.base.Over { area: "finder", what: "sessions", on: .Some(on.clone()) } })
+}
+
+@derive(Copy)
+priv enum TitleDrag { Move, Pane, Tab }
+
+priv fn title_kind(f: desk.base.Facts, on: desk.base.PaneRef) -> TitleDrag {
+    if f.hand is .None { return .Move }
+    if f.frames.any({ x => x.folded.len() > 1 && x.folded.contains(on) }) { return .Pane }
+    if f.compact() { .Tab } else { .Move }
+}
+
+/// The host gives the title ownership of the drag, so its timer belongs here too.
+priv fn title_drag(mut s: State, f: desk.base.Facts, on: desk.base.PaneRef, e: ui.DragEvent, mut out: desk.base.Out) {
+    let kind = title_kind(f, on)
+    if kind is .Move { carry_title(on, e, mut out) }
+    if e.kind is .Start {
+        s.title_turn += 1
+        s.title = .Some(on.clone())
+        if kind is .Pane { out.asks.push(.After { area: "pane", what: "title ${s.title_turn}", ms: 400 }) }
+        return
+    }
+    if desk.base.is_pulled(e) || e.kind is .Cancel { s.title = .None }
+    if e.kind is .End { title_end(mut s, f, on, e, kind, mut out) }
+}
+
+priv fn title_end(mut s: State, f: desk.base.Facts, on: desk.base.PaneRef, e: ui.DragEvent, mode: TitleDrag, mut out: desk.base.Out) {
+    if !f.over.is_empty() { s.title = .None; return }
+    if s.title == .Some(on.clone()) {
+        // Give a second click time to rename the pane.
+        if f.hand is .None { out.asks.push(.After { area: "pane", what: "sessions ${s.title_turn}", ms: 300 }); return }
+        s.title = .None
+        choose_session(f, on, mut out)
+        return
+    }
+    if mode is .Move { return }
+    if e.dx.abs() >= 32.0 && e.dx.abs() > e.dy.abs() {
+        let direction = if e.dx < 0.0 { "next" } else { "previous" }
+        let kind = if mode is .Pane { "pane" } else { "tab" }
+        out.run_on("${direction}-${kind}", .Some(on.clone()))
+    }
+}
+
+/// Carry every phase, including the last one when a drag returns to its origin.
+priv fn carry_title(on: desk.base.PaneRef, e: ui.DragEvent, mut out: desk.base.Out) {
+    if e.kind is .Start { out.asks.push(.Focus { on: on.clone() }) }
+    out.asks.push(.Carry { on: on.clone(), drag: e })
+}

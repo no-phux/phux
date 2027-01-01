@@ -1,0 +1,79 @@
+/// What is closed fades, and is in nobody's way meanwhile.
+namespace desk.app
+
+test "a closed dialog fades, and the keys and presses are the panes' at once" {
+    let d = desk_with("find")?
+    d.app.motion = .Full
+    d.press(.Escape, ui.Mods {})
+    let w: view Window = d.app.windows[0]
+    assert w.top() is .None && w.closing is .Some(_)
+    let before = d.app.effects.len()
+    // Where the first row was: a second press of a double click picks nothing.
+    d.put(.Down { x: 500.0, y: 180.0 })
+    d.put(.Up { x: 500.0, y: 180.0 })
+    d.press(.Enter, ui.Mods {})
+    assert d.app.windows[0].top() is .None && d.app.effects.len() == before
+    let wake = d.app.closing_wake() ?? { assert false; return }
+    d.app.now = wake
+    d.app.end_closing()
+    assert d.app.windows[0].closing is .None && d.app.closing_wake() is .None
+}
+
+test "nothing fades for who wants less motion, and what opens next ends a fade" {
+    for motion in [ui.MotionPref.Reduced, ui.MotionPref.Instant] {
+        let d = desk_with("find")?
+        d.app.motion = motion
+        d.press(.Escape, ui.Mods {})
+        assert d.app.windows[0].top() is .None && d.app.windows[0].closing is .None
+    }
+    let d = desk_with("find")?
+    d.app.motion = .Full
+    d.app.manner.smoothing = .Off
+    d.press(.Escape, ui.Mods {})
+    assert d.app.windows[0].closing is .None
+}
+
+test "the picture of a closed dialog has no password" {
+    let d = desk_with("sign-in")?
+    d.app.motion = .Full
+    d.put(.Commit { text: "hunter" })
+    std.test.assert_eq("typed", text_in(d.app, "sign-in"), "hunter")
+    let out = desk.base.Out {}
+    d.app.close_over(0, 0, mut out)
+    let .Some(c) = d.app.windows[0].closing else { assert false; return }
+    assert c.areas.places.signing is .Some(x) && x.secret.is_empty()
+}
+
+/// Closing a whole session still asks. Select the destructive answer explicitly.
+priv fn asks_to_end() -> Desk fails { std.Malformed } {
+    let s = met()?
+    for _ in 0..4u64 { let _ = s.app.settle() }
+    s.app.command("end-session")
+    assert s.app.windows[0].top() is .Some(o) && o.what == "end-session"
+    s.app.windows[0].areas.make.ends = true
+    let d = desk_of(s.app)
+    d.app.motion = .Full
+    d
+}
+
+priv fn closes_one(a: App) -> bool { a.lines[0].core.client.panes.any({ p => !p.going.is_empty() }) }
+
+test "Return closes a session while the question is up, and nothing while it fades" {
+    let d = asks_to_end()?
+    d.press(.Enter, ui.Mods {})
+    assert closes_one(d.app)
+    let d = asks_to_end()?
+    d.press(.Escape, ui.Mods {})
+    assert d.app.windows[0].top() is .None && d.app.windows[0].closing is .Some(_)
+    d.press(.Enter, ui.Mods {})
+    assert d.app.windows[0].closing is .Some(_) && !closes_one(d.app)
+}
+
+test "the picture of a closed dialog has no link that lets somebody in" {
+    let d = desk_with("find")?
+    d.app.motion = .Full
+    d.app.windows[0].areas.places.phones.code = .Some(desk.places.Code { link: "https://phux.sh/connect#token=ab", credential: "aa", lines: [], way: "" })
+    d.press(.Escape, ui.Mods {})
+    let .Some(c) = d.app.windows[0].closing else { assert false; return }
+    assert c.areas.places.phones.code is .Some(x) && x.link.is_empty()
+}

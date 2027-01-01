@@ -1,0 +1,155 @@
+namespace desk.splits
+
+/// Only the grip takes a finger's width. Leave text along the rest of the
+/// divider available for scrolling and selection.
+pub fn grips(f: desk.base.Facts, mut v: ui.View<Msg>) {
+    for d in f.dividers {
+        let r = d.at
+        let mid = TOUCH_HALF
+        let x = r.x + r.w / 2.0
+        let y = r.y + if d.upright { r.h / 2.0 } else { d.line }
+        let pad = ui.Insets { left: x - mid, top: y - mid, right: 0.0, bottom: 0.0 }
+        v.col(divider_key(d.of), ui.Box.fill().with_style(v.style(ui.Style { pad }))) { mut v =>
+            v.stack("grip", ui.Box.fixed(desk.base.TOUCH, desk.base.TOUCH)) { mut v =>
+                let mark = if d.upright { ui.Rect.new(mid - 2.0, mid - 14.0, 4.0, 28.0) } else { ui.Rect.new(mid - 14.0, mid - 2.0, 28.0, 4.0) }
+                let _ = v.paint_rect(ui.PaintRect { at: mark, fill: f.look.quiet })
+            }
+            movable(d, mut v)
+        }
+    }
+}
+
+priv const TOUCH_HALF: f32 = desk.base.TOUCH / 2.0
+
+/// Draws the lines between panes. The names there are `pane`'s.
+pub fn draw(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
+    let _ = s
+    for i in 0..f.frames.len() {
+        let x: view desk.base.Frame = f.frames[i]
+        if x.tiles.is_empty() && x.still.is_empty() { at(mut v, "empty", i, x.body) { mut v => empty(f, x, mut v) } }
+    }
+    for d in f.dividers {
+        let look = ui.Style { pad: ui.Insets { left: d.at.x, top: d.at.y, right: 0.0, bottom: 0.0 }, ..desk.base.reveal_pane(f) }
+        v.col(divider_key(d.of), ui.Box.fill().with_style(v.style(look))) { mut v => divider(f, d, mut v) }
+    }
+}
+
+/// A split in one branch must not replay the entrances of later branches.
+priv fn divider_key(edge: desk.base.Edge) -> str {
+    match edge {
+        .Split { line, path } => {
+            let route = std.text.join([if second { "1" } else { "0" } for second in path], "")
+            "split:${line.n}:${line.gen}:$route"
+        },
+        .Frames { before, after } => "frames:$before:$after",
+        .List => "list",
+        .Dock => "dock",
+    }
+}
+
+/// Above the rest: what is said about a frame, and where a dragged pane would land. The pane itself is dimmed.
+pub fn marks(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
+    for i in 0..f.frames.len() {
+        let x: view desk.base.Frame = f.frames[i]
+        let .Some(says) = x.notice else { continue }
+        if x.aside() is .Some(end) { at(mut v, "aside", i, end) { mut v => aside(f, x, says, end, mut v) } } 
+        else if x.has_card() { desk.base.card(f, .Frame { at: i }, i, f.look.line, message(f, x), mut v) { mut v => if x.help is .Some(_) { desk.base.card_row(f, "answers", mut v) { mut v => helps(f, x, mut v) } } } }
+        else { at(mut v, "message", i, x.body) { mut v => alone(f, x, says, mut v) } }
+    }
+    if s.carried is .Some(p) && f.tile(p) is .Some(t) { desk.base.lifts(f, t.at, mut v) }
+    if s.landing is .Some(l) { desk.base.lands(f, l.at, mut v) }
+}
+
+/// A box at that place of a stack.
+priv fn at(mut v: ui.View<Msg>, name: str, i: u64, r: ui.Rect, body: |mut ui.View<Msg>| -> ()) {
+    v.col_at(name, i, ui.Box.fill().with_style(v.style(ui.Style { pad: ui.Insets { left: r.x, top: r.y, right: 0.0, bottom: 0.0 } }))) { mut v => body(mut v) }
+}
+
+priv fn small(f: desk.base.Facts, ink: ui.Color) -> ui.Style { desk.base.words(f.text_size(desk.base.SMALL), ink) }
+
+/// How high the card is that says it.
+pub fn message_high(f: desk.base.Facts, x: desk.base.Frame, wide: f32) -> f32 { desk.base.card_high(f, message(f, x), wide, if x.help is .Some(_) { 1 } else { 0 }) }
+
+/// Which one it is about is said where there are several.
+priv fn message(f: desk.base.Facts, x: desk.base.Frame) -> Vec<desk.base.Words> {
+    let out = [desk.base.Words { key: "text", text: x.notice.clone() ?? "", ink: x.notice_ink(f.look) }]
+    if f.frames.len() > 1 { out.push(desk.base.Words { key: "of", text: x.place(), ink: f.look.quiet }) }
+    out
+}
+
+/// There is no pane that it could hide.
+priv const ALONE: f32 = 380.0
+
+priv fn alone(f: desk.base.Facts, x: desk.base.Frame, says: str, mut v: ui.View<Msg>) {
+    v.col("place", ui.Box { w: .Fixed { pt: x.body.w }, h: .Hug, align: .End, style: v.style(ui.Style { pad: ui.Insets.all(4.0) }) }) { mut v =>
+        let look = v.style(ui.Style { pad: ui.Insets { left: 14.0, top: 6.0, right: 6.0, bottom: 6.0 }, ..desk.base.raised(f) })
+        v.row("card", ui.Box { w: .Fixed { pt: std.num.min(ALONE, x.body.w - 8.0) }, h: .Hug, gap: 10.0, align: .Center, style: look }) { mut v =>
+            v.col("words", ui.Box { w: .Fill, h: .Hug }) { mut v => v.text("text", says, v.style(desk.base.lines(f.text_size(desk.base.SMALL), x.notice_ink(f.look)))) }
+            helps(f, x, mut v)
+        }
+    }
+}
+
+/// What is said in the row of the names, where there is room for it.
+priv fn aside(f: desk.base.Facts, x: desk.base.Frame, says: str, end: ui.Rect, mut v: ui.View<Msg>) {
+    let background = if f.glass { ui.Color.clear() } else { f.look.ground }
+    v.row("strip", ui.Box { w: .Fixed { pt: end.w }, h: .Fixed { pt: end.h }, gap: desk.base.PAD, align: .Center, justify: .End, style: v.style(ui.Style { bg: .Some(background) }) }) { mut v =>
+        v.text("text", says, v.style(small(f, x.notice_ink(f.look))))
+        helps(f, x, mut v)
+    }
+}
+
+/// The button that ends it.
+priv fn helps(f: desk.base.Facts, x: desk.base.Frame, mut v: ui.View<Msg>) {
+    if x.help is .Some(help) { desk.base.small_button(f, "help", help, .Calm, mut v, if x.computer.is_empty() { .Run { name: "start-server" } } else { .Again { computer: x.computer.clone() } }) }
+}
+
+/// There is no picture to show.
+priv fn empty(f: desk.base.Facts, x: desk.base.Frame, mut v: ui.View<Msg>) {
+    v.col("why", ui.Box { w: .Fixed { pt: x.body.w }, h: .Fixed { pt: x.body.h }, gap: 12.0, align: .Center, justify: .Center }) { mut v =>
+        if x.opening { if !x.session.is_empty() { v.text("text", "Going to ${x.session}", v.style(desk.base.words(f.text_size(desk.base.BODY), f.look.quiet))) } }
+        else if x.notice is .None {
+            v.text("text", "There is no pane in ${x.session}.", v.style(desk.base.words(f.text_size(desk.base.BODY), f.look.quiet)))
+            desk.base.button(f, "new", "New Pane", .Main, mut v, .Run { name: "new-pane" })
+        }
+    }
+}
+
+/// Move the ink inside the stationary drag target. Each divider owns the
+/// springs in its keyed scope, so a drag can reverse before it settles.
+priv fn rule(f: desk.base.Facts, d: desk.base.Divider, mut v: ui.View<Msg>) -> ui.Rect {
+    let at = if d.upright { ui.Rect.new(((d.at.w - 1.0) / 2.0).floor(), 0.0, 1.0, d.at.h) } else { ui.Rect.new(0.0, d.line, d.at.w, 1.0) }
+    if f.smoothing.level is .Off { return at }
+    let token = f.smoothing.token(desk.base.REFLOW)
+    let key = "${d.upright}:${f.list is .Some(_)}:${f.dock is .Some(_)}:${f.window.w}:${f.window.h}"
+    at.x += v.spring("x:$key", d.at.x, token) - d.at.x
+    at.y += v.spring("y:$key", d.at.y, token) - d.at.y
+    if d.upright { at.h = v.spring("length:$key", at.h, token) }
+    else { at.w = v.spring("length:$key", at.w, token) }
+    at
+}
+
+priv fn divider(f: desk.base.Facts, d: desk.base.Divider, mut v: ui.View<Msg>) {
+    // The list and the panel have a ground of their own, and need no line.
+    let drawn = d.of is .Split { .. } || d.of is .Frames { .. }
+    // Beside the letters of both sides there is the same room.
+    v.stack("line", ui.Box.fixed(d.at.w, d.at.h)) { mut v =>
+        if drawn && !f.glass {
+            let r = rule(f, d, mut v)
+            let _ = v.paint_rect(ui.PaintRect { at: r, fill: f.look.line })
+        }
+    }
+    if f.hand is .None { movable(d, mut v) }
+}
+
+priv fn movable(d: desk.base.Divider, mut v: ui.View<Msg>) {
+    v.describe_label(if d.upright { "Move the line between left and right" } else { "Move the line between above and below" })
+    v.on_drag { e =>
+        if e.kind is .Move { .Some(.Divide { of: d.of.clone(), ratio: pulled_to(d, e) }) } else { .None }
+    }
+}
+
+/// Where the pointer is now. The rectangle of a drag is the one it began with.
+priv fn pulled_to(d: desk.base.Divider, e: ui.DragEvent) -> f32 {
+    if d.upright { (e.x - d.area.x) / d.area.w } else { (e.y - d.area.y) / d.area.h }
+}

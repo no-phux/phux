@@ -1,0 +1,161 @@
+# Settings, then a light theme so both looks are on record.
+focus
+linux key ctrl-shift-,
+mac key cmd-,
+wait Settings
+wait Theme
+wait Motion smoothing
+gone Text size
+wait Check for updates
+gone Could not find the settings file
+shot settings-dark.png
+# A section opens without changing its first setting.
+click Terminal, button
+wait Text size
+gone Scrollback
+shot terminal.png
+click Cursor, button
+wait Move the preview cursor
+wait Cursor style
+wait Rounded corners
+wait Laser trail
+click Increase Cursor motion
+wait Cursor motion, button, High
+click Decrease Cursor motion
+wait Cursor motion, button, Medium
+key enter
+wait Match app
+click Rounded corners
+wait Rounded corners, button, On
+click Laser trail
+wait Laser trail, button, On
+click Lightning
+wait Lightning, button, On
+key down
+wait Trail strength
+click Increase Trail strength
+wait Trail strength, button, 125%
+key enter
+wait Trail strength, button, 100%
+click Move the preview cursor
+sleep 60
+shot cursor.png
+click Input, button
+gone Move the preview cursor
+wait Scrollback
+wait Terminal bell
+mac wait Hold a letter
+mac click Hold a letter
+mac wait Accent menu
+mac click Hold a letter
+mac gone Accent menu
+linux gone Hold a letter
+gone Text size
+shot input.png
+click Notifications, button
+wait System notifications
+gone Terminal bell
+shot alerts.png
+click Search settings
+type scrollback
+wait Search results
+wait Scrollback
+gone Copy on select
+shot search.png
+type zzz
+wait No matching settings
+click Clear search
+wait Motion smoothing
+click Search settings
+type update
+wait Check now
+wait Update channel
+wait Automatic update checks
+shot updates.png
+click Clear search
+click Appearance, button
+wait Motion smoothing
+click Decrease Motion smoothing
+wait Low
+click Decrease Motion smoothing
+wait Off
+click Increase Motion smoothing
+click Increase Motion smoothing
+wait Medium
+click Terminal, button
+wait Text size
+click Increase Text size
+wait 14 pt
+click Decrease Text size
+wait 13 pt
+click Appearance, button
+# Up from the first setting wraps to the last section.
+key up
+wait Keep the computer awake
+click Keep the computer awake
+wait While an agent works
+# The server that runs has it at once.
+sh phux status --json | grep while-agents-work
+wait ended 0
+key down
+wait Motion smoothing
+click Terminal, button
+wait Font
+click Font
+wait System
+shot font-dark.png
+click System
+wait Text size
+click Appearance, button
+wait Motion smoothing
+click Theme
+wait keep it
+shot theme-dark.png
+click Light
+wait Settings
+shot settings-light.png
+size 420 400
+gone Space around text
+click Terminal, button
+wait Text size
+click Cursor, button
+wait Cursor style
+gone Laser trail
+key down
+key down
+key down
+wait Laser trail
+shot cursor-small.png
+key down
+wait Lightning
+key down
+wait Trail strength
+key down
+linux wait Copy on select
+mac wait Hold a letter
+click General, button
+wait Check now
+wait Update channel
+wait Automatic update checks
+shot app-small.png
+key up
+wait When an agent finishes
+key escape
+run find
+wait Search panes
+shot finder-light.png
+type update
+wait Check for Updates
+key escape
+run settings
+click General, button
+key down
+wait Update channel
+key enter
+wait Long-term support
+shot channels.png
+click Stable
+wait Switch and Install
+shot confirm.png
+click Cancel
+gone Switch and Install

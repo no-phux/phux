@@ -1,0 +1,43 @@
+namespace desk.app
+
+/// The app came back after a crash, with an answer for a question of its first pane, which is asked once more later.
+priv fn with_answer(w: u64) -> App {
+    let a = typing_app()
+    if w > 0 { let _ = a.open_with(a.windows[0].frames.clone(), 0, true, 220.0f32) }
+    a.windows[0].facts.window.focused = true
+    let q = bphux.state.Question { id: "q", text: "Ship it?" }
+    a.windows[w].areas.waiting.brought = [desk.waiting.Brought { id: ask_id(a.lines[0], a.lines[0].core.client.panes[0].id, q), name: "x", ask: "Ship it?", text: "yes but" }]
+    a
+}
+
+priv fn asks_again(mut a: App) { a.lines[0].core.client.panes[0].ask = .Some(bphux.state.Question { id: "q", text: "Ship it?" }) }
+
+priv fn passes(mut a: App) { let _ = a.settle(); a.now += ASKS_NS; let _ = a.settle() }
+
+test "an answer from before a crash goes back to its question, in every window" {
+    for w in 0..2u64 {
+        let a = with_answer(w)
+        asks_again(mut a)
+        passes(mut a)
+        let s = a.windows[w].areas.waiting
+        assert s.moved.is_empty() && s.drafts.len() == 1 && s.brought.is_empty()
+    }
+}
+
+test "a computer that is reached late has as long to ask again" {
+    let a = with_answer(0)
+    a.lines[0].core.client.connection = .Lost { why: "x", tries: 1 }
+    passes(mut a)
+    a.lines[0].core.client.connection = .Attached
+    let _ = a.settle()
+    assert a.windows[0].areas.waiting.brought.len() == 1
+    asks_again(mut a)
+    let _ = a.settle()
+    assert a.windows[0].areas.waiting.drafts.len() == 1
+}
+
+test "an answer whose question is gone is told" {
+    let a = with_answer(0)
+    passes(mut a)
+    assert a.windows[0].areas.waiting.brought.is_empty() && a.windows[0].areas.waiting.moved.len() == 1
+}

@@ -1,0 +1,43 @@
+# What an agent with the whole screen said before is found from its terminal, on a desktop and on a phone.
+# needs agent
+# before "$REPO/blood/desktop/scripts/talk.sh"
+focus
+size 1000 640
+wait $
+type clear; printf '\033[?1049h'; ~/opencode
+key enter
+wait opencode stands ready
+wait Show the conversation
+run find-in-pane
+wait Older match
+# Its screen has nothing of it.
+type tests of the parser
+wait 0 of 1
+wait Show the conversation
+shot terminal.png
+key enter
+wait Show the terminal
+wait 1 of 1
+shot found.png
+# Nothing of it: back to the terminal.
+type zzz
+wait No matches
+key escape
+gone Older match
+wait Show the conversation
+size 393 852
+phone 59 34
+wait work
+click work
+wait opencode stands ready
+run find-in-pane
+wait Older match
+type tests of the parser
+wait 0 of 1
+key enter
+wait Show the terminal
+wait 1 of 1
+shot phone.png
+key escape
+gone Older match
+wait Show the terminal

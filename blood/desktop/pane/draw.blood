@@ -1,0 +1,201 @@
+namespace desk.pane
+
+/// Draws the panes in view, each at its place, and their names above them.
+pub fn draw(s: State, f: desk.base.Facts, panes: Panes, pages: desk.pages.State, mut v: ui.View<Msg>) {
+    for i in 0..f.frames.len() {
+        let frame: view desk.base.Frame = f.frames[i]
+        names(f, frame, i, mut v)
+        for t in frame.tiles {
+            // Blood skips hits at zero opacity. Keep the terminal's target
+            // underneath the picture so a page can still handle its own hits.
+            placed(t.pane, "input", t.at, ui.Style {}, mut v) { mut v => target(f, t, mut v) }
+            painted(s, f, frame, t, panes, pages, mut v)
+        }
+        for t in frame.still {
+            placed(t.pane, "still", t.at, ui.Style {}, mut v) { mut v => still(f, t, panes, pages, mut v) }
+        }
+        connection_status(f, frame, i, mut v)
+    }
+    here_mark(f, mut v)
+}
+
+/// Leave the centre free for the session name, failure reason and retry button.
+priv fn connection_status(f: desk.base.Facts, x: desk.base.Frame, i: u64, mut v: ui.View<Msg>) {
+    let retry = x.notice is .Some(_) && f.computers.any({ c => c.name == x.computer && c.stands is .Lost && c.connecting() })
+    if !x.opening && !x.calm && !retry { return }
+    let r = x.body
+    if r.h < 144.0 || r.w < 48.0 { return }
+    let label = if x.calm { "Starting" } else if !x.still.is_empty() || retry { "Reconnecting" } else { "Connecting" }
+    at(mut v, "connection", i, r) { mut v =>
+        v.row("place", ui.Box { w: .Fixed { pt: r.w }, h: .Fixed { pt: r.h * 0.5 }, align: .Center, justify: .Center }) { mut v =>
+            let face = ui.Style { pad: ui.Insets.all(desk.base.PAD), radius: f.look.finish.panel, bg: .Some(f.look.side) }
+            v.row("badge", ui.Box { w: .Hug, h: .Hug, align: .Center, gap: desk.base.PAD, style: v.style(face) }) { mut v =>
+                desk.base.spinner(f, "progress", 18.0, mut v)
+                if r.w >= 160.0 { v.text("status", label, v.style(desk.base.words(f.text_size(desk.base.SMALL), f.look.text))) }
+            }
+        }
+    }
+}
+
+/// Clip the full-size terminal picture without resizing its grid. Interactive
+/// pages own their own hit targets and stay in the final layout.
+priv fn painted(s: State, f: desk.base.Facts, frame: desk.base.Frame, t: desk.base.Tile, panes: Panes, pages: desk.pages.State, mut v: ui.View<Msg>) {
+    let back = if frame.notice is .Some(_) { AWAY } else if f.focus != .Some(t.pane.clone()) && f.panes_shown() > 1 && !shows_picture(f, t) { BESIDE } else { 0.0 }
+    let at = if f.share(t.pane) is .Some(_) { t.at } else { desk.base.pane_bounds(f, frame, t, t.at, mut v) }
+    placed(t.pane, "pane", at, desk.base.reveal_pane(f), mut v) { mut v =>
+        let clip = v.style(ui.Style { clip_children: true })
+        v.row("crop", ui.Box { w: .Fixed { pt: at.w }, h: .Fixed { pt: at.h }, style: clip,
+            justify: if at.x > t.at.x && at.w < t.at.w { .End } else { .Start },
+            align: if at.y > t.at.y && at.h < t.at.h { .End } else { .Start } }) { mut v =>
+            tile(s, f, t, back, panes, pages, mut v)
+        }
+    }
+}
+
+/// Its colours are its own: only words step back.
+priv fn shows_picture(f: desk.base.Facts, t: desk.base.Tile) -> bool { if f.share(t.pane) is .Some(x) { x.picture } else { false } }
+
+/// A split can insert before a sibling. Keep each identity within its connection.
+priv fn placed(on: desk.base.PaneRef, name: str, r: ui.Rect, style: ui.Style, mut v: ui.View<Msg>, body: |mut ui.View<Msg>| -> ()) {
+    let look = ui.Style { pad: ui.Insets { left: r.x, top: r.y, right: 0.0, bottom: 0.0 }, ..style }
+    v.col_at(place_key(on, name), on.pane.id.to_u64(), ui.Box.fill().with_style(v.style(look))) { mut v => body(mut v) }
+}
+
+priv fn place_key(on: desk.base.PaneRef, name: str) -> str { "$name:${on.line.n}:${on.line.gen}:${on.pane.host}" }
+
+/// A box at that place of a stack.
+pub fn at(mut v: ui.View<Msg>, name: str, i: u64, r: ui.Rect, body: |mut ui.View<Msg>| -> ()) {
+    v.col_at(name, i, ui.Box.fill().with_style(v.style(ui.Style { pad: ui.Insets { left: r.x, top: r.y, right: 0.0, bottom: 0.0 } }))) { mut v => body(mut v) }
+}
+
+/// What the pane shows, chosen by its format alone.
+priv fn body(f: desk.base.Facts, t: desk.base.Tile, panes: Panes, pages: desk.pages.State, follows: bool, mut v: ui.View<Msg>) {
+    if f.share(t.pane) is .Some(x) && pages.page_of(t.pane) is .Some(p) {
+        let on = t.pane.clone()
+        v.scope("page", |move does: desk.pages.Msg| -> Msg { .Page { on: on.clone(), does: move does } }, |mut v: ui.View<desk.pages.Msg>| desk.pages.tile(p, f, x, ui.Size { w: t.at.w, h: t.at.h }, mut v))
+    } else if panes.of(t.pane) is .Some(g) { picture(t, g, follows, panes, mut v) }
+}
+
+priv fn tile(s: State, f: desk.base.Facts, t: desk.base.Tile, back: f32, panes: Panes, pages: desk.pages.State, mut v: ui.View<Msg>) {
+    v.stack("terminal", ui.Box.fixed(t.at.w, t.at.h).with_style(v.style(ui.Style { clip_children: true }))) { mut v =>
+        // The IME paints its preedit at the logical cursor from the first frame.
+        pinched(s, f, t, mut v) { mut v => body(f, t, panes, pages, s.composing.is_empty(), mut v) }
+        if back > 0.0 { pale(f, t, back, mut v) }
+        flips(f, t, mut v)
+        // One with a line of its own shows them there.
+        let on_line = f.share(t.pane) is .Some(x) && x.line is .Some(_)
+        if !s.composing.is_empty() && !on_line && f.focus == .Some(t.pane.clone()) { composed(f, t, panes, s.composing, mut v) }
+    }
+}
+
+priv fn target(f: desk.base.Facts, t: desk.base.Tile, mut v: ui.View<Msg>) {
+    v.rect("target", ui.Box.fixed(t.at.w, t.at.h))
+    v.describe_label(t.name)
+    v.on_input { move e => match e.kind {
+        .Key { .. } | .Text { .. } | .KeyUp { .. } | .Focus | .Blur | .Mods | .Composing { .. } => .Pass,
+        .Move => if f.focus == .Some(t.pane.clone()) || t.mouse { .Send(.Mouse { on: t.pane.clone(), event: move e }) } else { .Pass },
+        _ => .Send(.Mouse { on: t.pane.clone(), event: move e }),
+    } }
+}
+
+/// The part of it with the cursor, when another screen gave the pane a larger size.
+priv fn picture(t: desk.base.Tile, g: view Glass, follows: bool, panes: Panes, mut v: ui.View<Msg>) {
+    let (cell_w, cell_h) = (g.view.metrics.cell_w, g.view.metrics.cell_h)
+    let (x, y) = (t.left.to_f32() * cell_w, t.top.to_f32() * cell_h)
+    let cursor = ui.terminal.CursorPaint { rounded: panes.manner.rounded }
+    if follows { glide(t, g, panes.manner, mut cursor, mut v) }
+    if x == 0.0 && y == 0.0 { ui.terminal.view_pane_with(g.view, cursor, mut v); icons(panes.icons, g.view, cursor.moving is .Some(_), mut v); if follows { strike(t, g, panes.manner, mut v) }; return }
+    // At the end of a box that is too small it reaches out at the start by as much.
+    v.row("up", ui.Box { w: .Fixed { pt: t.at.w }, h: .Fixed { pt: t.at.h }, align: .End }) { mut v =>
+        v.col("left", ui.Box { w: .Fixed { pt: t.at.w }, h: .Fixed { pt: t.at.h + y }, align: .End }) { mut v =>
+            v.stack("moved", ui.Box.fixed(t.at.w + x, t.at.h + y)) { mut v => ui.terminal.view_pane_with(g.view, cursor, mut v); icons(panes.icons, g.view, cursor.moving is .Some(_), mut v); if follows { strike(t, g, panes.manner, mut v) } }
+        }
+    }
+}
+
+/// More than half a cell by the first 60 Hz frame. The view keeps both position
+/// and velocity across edits and drops the springs when the cursor disappears.
+priv const CARET: motion.Spring = motion.Spring { duration: 0.05, bounce: 0.0 }
+
+priv fn glide(t: desk.base.Tile, g: view Glass, manner: desk.base.Manner, mut cursor: ui.terminal.CursorPaint, mut v: ui.View<Msg>) {
+    let smoothing = manner.cursor_timing()
+    if smoothing.level is .Off || g.cursor is .Some(_) { return }
+    let .Some((col, row)) = g.view.movable_cursor() else { return }
+    // A tile can change panes or pan to another part of a larger grid.
+    let id = "${t.pane.line.n}:${t.pane.line.gen}:${t.pane.pane.host}:${t.pane.pane.id}:${t.left}:${t.top}:${g.cursor_epoch}"
+    let token = smoothing.token(CARET)
+    let x = v.spring("col:$id", col, token)
+    let y = v.spring("row:$id", row, token)
+    if x != col || y != row { cursor.moving = .Some((x, y)) }
+    if !manner.laser { return }
+    let tail = (desk.base.laser_tail(manner, "tail-x:$id", col, x, 1.0, mut v), desk.base.laser_tail(manner, "tail-y:$id", row, y, 1.0, mut v))
+    if tail != (x, y) { cursor.tail = .Some(tail) }
+}
+
+/// How far a pane without the keyboard steps back. All of it stays easy to read.
+priv const BESIDE: f32 = 0.28
+/// The same for one whose server is not reached now.
+priv const AWAY: f32 = 0.5
+/// Colours are mixed as light is, so white over dark text shows far more than black over light text.
+priv const ON_LIGHT: f32 = 0.35
+
+priv fn pale(f: desk.base.Facts, t: desk.base.Tile, much: f32, mut v: ui.View<Msg>) {
+    let part = if f.look.kind is .Light { much * ON_LIGHT } else { much }
+    v.stack("pale", ui.Box.fixed(t.at.w, t.at.h)) { mut v => let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, t.at.w, t.at.h), fill: f.look.ground.with_alpha(part) }) }
+}
+
+/// The last picture of a pane whose server is not reached now, paler than one that lives.
+priv fn still(f: desk.base.Facts, t: desk.base.Tile, panes: Panes, pages: desk.pages.State, mut v: ui.View<Msg>) {
+    v.stack("last", ui.Box.fixed(t.at.w, t.at.h)) { mut v =>
+        body(f, t, panes, pages, false, mut v)
+        pale(f, t, AWAY, mut v)
+    }
+    v.describe(0, "not connected")
+    v.describe_label(t.name)
+}
+
+/// Whether the program with the keyboard wants to know that a key came up.
+pub fn releases(f: desk.base.Facts) -> bool {
+    let .Some(on) = f.focus else { return false }
+    if f.tile(on) is .Some(t) { t.releases } else { false }
+}
+
+/// What a key does while the panes have the keyboard. One that a command is bound to is left to it.
+pub fn key(f: desk.base.Facts, e: ui.InputEvent) -> ui.Reply<Msg> {
+    if e.kind is .Composing { text, .. } { return .Send(.Composing { text: text.clone() }) }
+    let press: Option<bphux.state.Key> = match e.kind {
+        .Key { key, repeat } => {
+            let chord = desk.base.Chord.of(key, e.mods)
+            if f.takes(chord) { return desk.base.left(f, e) }
+            // It opened a panel until this version, so it types nothing for now. Take this line out after it.
+            if chord == desk.base.Chord.of(.Char { ch: 'p' }, ui.Mods { ctrl: true, shift: true }) && !f.mac { return .Take }
+            desk.base.key_press(key, e.mods, if repeat { .Repeat } else { .Down }, f.mac)
+        },
+        .KeyUp { key } => if releases(f) { desk.base.key_press(key, e.mods, .Release, f.mac) } else { .None },
+        .Text { text } => {
+            // On Linux a letter with Alt is a key. A Mac types signs of their own with it.
+            if e.mods.opt && !f.mac && text.len() == 1 {
+                let key: ui.KeyIn = .Char { ch: text.byte(0).to_u32() }
+                let chord = desk.base.Chord.of(key, e.mods)
+                if f.takes(chord) { return .Pass }
+                let press = desk.base.key_press(key, e.mods, .Down, f.mac)
+                // Else a capital would arrive as a small letter.
+                if press is .Some(k) { k.text = text.clone(); .Some(k) } else { .None }
+            } else { .Some(desk.base.text_key(text)) }
+        },
+        _ => .None,
+    }
+    if press is .Some(key) { .Send(.Key { key }) } else { .Pass }
+}
+
+/// Half of a flip is over in less than the eye sees, so the other side is there at once.
+priv const FLIP: motion.Spring = motion.Spring { duration: 0.14, bounce: 0.0 }
+
+/// A pane that went from its terminal to the conversation in it, or back, comes out of its ground. Both sides keep their
+/// size and place, and the keys go to the new one from the first frame.
+priv fn flips(f: desk.base.Facts, t: desk.base.Tile, mut v: ui.View<Msg>) {
+    if !t.has_talk || f.smoothing.level is .Off { return }
+    let there: f32 = if t.kind is .Talk { 1.0 } else { 0.0 }
+    let left = (there - v.spring("flip", there, f.smoothing.token(FLIP))).abs()
+    if left > 0.01 { v.rect("flips", ui.Box.fixed(t.at.w, t.at.h).with_style(v.style(ui.Style { bg: .Some(f.look.ground.with_alpha(std.num.min(left, 1.0))) }))) }
+}

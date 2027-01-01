@@ -1,0 +1,27 @@
+# Types at once into a session beside, and into a new window. See typing.desk.
+focus
+size 1000 640
+wait $
+run toggle-list
+type old=old
+key enter
+sh for n in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do phux new -s b$n --json; done
+wait ended 0
+# One beside it, which goes with its shell.
+repeat 20
+run show-beside session=b{n}
+type echo "[$old]b{n}x$((1+1))"
+key enter
+wait []b{n}x2
+type exit
+key enter
+gone []b{n}x2
+end
+# A new window, which has the same session. It comes to the front.
+repeat 20
+run new-window
+type echo n{n}x$((1+1))
+key enter
+wait n{n}x2
+run close-window
+end

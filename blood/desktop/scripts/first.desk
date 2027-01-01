@@ -1,0 +1,9 @@
+# The first start on a computer where no phux server runs. The app starts one, and what is typed meanwhile
+# reaches its first pane in full.
+# no server
+focus
+size 1000 640
+type echo first-$((1+1))
+key enter
+wait first-2
+shot first.png

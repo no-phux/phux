@@ -1,0 +1,23 @@
+# Real foreground changes, without invoking an agent or using credentials.
+# Each runs once before: a Mac looks a new program over at its first start, which can take seconds.
+# before printf '%s\n' '#include <stdio.h>' 'int main(void) { while (getchar() != EOF) {} }' | cc -x c - -o "$HOME/claude" && cp "$HOME/claude" "$HOME/codex" && cp "$HOME/claude" "$HOME/opencode" && for it in claude codex opencode; do "$HOME/$it" </dev/null; done
+focus
+size 1000 640
+wait $
+shot shell.png
+type ./claude
+key enter
+wait claude, text
+shot claude.png
+key ctrl-d
+gone claude, text
+shot back.png
+type ./codex
+key enter
+wait codex, text
+run new-pane
+wait 6 of 6
+type ./opencode
+key enter
+wait opencode, text
+shot agents.png

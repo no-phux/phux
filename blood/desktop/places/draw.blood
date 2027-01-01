@@ -1,0 +1,91 @@
+namespace desk.places
+
+priv const WIDE: f32 = 480.0
+
+/// What this area has open over the window.
+pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>) {
+    let all = rows(s, f, o.what)
+    // A dialog of ssh asks something, and has more room around it than one with rows.
+    if is_sign_in(o.what) {
+        desk.base.dialog(f, "Sign in", .Middle, WIDE, desk.base.ASKS, 12.0, mut v, |mut v: ui.View<Msg>| { if s.signing is .Some(x) { sign_dialog(x, f, mut v) } }) { mut v => v.on_input { move _e => .Pass } }
+        return
+    }
+    desk.base.dialog(f, title(o.what), .High, WIDE, desk.base.AROUND, 0.0, mut v, |mut v: ui.View<Msg>| {
+        head(s, f, o.what, mut v)
+        if o.what == "check" && s.doing.is_empty() { check_list(s, f, mut v) }
+        if o.what == "phone-code" { phone_code(s, f, mut v) }
+        v.scroll("rows", ui.Box { w: .Fill, h: .Fixed { pt: std.num.min(all.len().to_f32() * f.row_high(), f.low() * 0.5) } }) { mut v =>
+            desk.base.rows(f, 0, all.len(), .Some(s.at), mut v) { i, mut v => entry(f, all[i], i, mut v) }
+        }
+        foot(s, f, mut v)
+        let keys: Vec<(str, str)> = if s.at < all.len() && all[s.at].run is .Some(_) { [(desk.base.sign(f, .Enter), "choose")] } else { [] }
+        desk.base.hint(f, "", keys, mut v)
+    }) { mut v => v.on_input { move e => pressed(e) } }
+}
+
+priv fn entry(f: desk.base.Facts, r: Row, i: u64, mut v: ui.View<Msg>) {
+    let detail = [(r.detail.clone(), if r.warns { f.look.warn } else { f.look.quiet })]
+    let press = Msg.Take { row: .Some(i) }
+    if !r.connecting { desk.base.row(f, i, r.title, detail, move press, mut v); return }
+    v.row_at("connecting", i, ui.Box { w: .Fill, h: .Fixed { pt: f.row_high() }, align: .Center }) { mut v =>
+        desk.base.spinner(f, "progress", 14.0, mut v)
+        desk.base.row(f, i, r.title, detail, move press, mut v)
+    }
+}
+
+priv fn pressed(e: ui.InputEvent) -> ui.Reply<Msg> {
+    match e.kind {
+        .Key { key: .Down, .. } => .Send(.Step { by: 1 }),
+        .Key { key: .Up, .. } => .Send(.Step { by: -1 }),
+        .Key { key: .Enter, .. } => .Send(.Take { row: .None }),
+        _ => .Pass,
+    }
+}
+
+/// A text of any length, on as many lines as it needs.
+priv fn words_box(mut v: ui.View<Msg>, key: str, text: str, size: f32, color: ui.Color) {
+    v.text(key, text, v.style(ui.Style { pad: ui.Insets.xy(desk.base.PAD, 4.0), ..desk.base.lines(size, color) }))
+}
+
+priv fn head(s: State, f: desk.base.Facts, what: str, mut v: ui.View<Msg>) {
+    desk.base.list_title(f, title(what), mut v)
+    let said = words(s, f, what)
+    if what == "computers" { desk.base.typed_line(f, s.typed, said, mut v, |move e| pressed(e)) { move text => .Typed { text } }; return }
+    if f.computers.any({ c => c.connecting() && what == "computer ${c.name}" }) {
+        v.row("connecting", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: desk.base.PAD }) { mut v =>
+            desk.base.spinner(f, "progress", 14.0, mut v)
+            v.text_box("words", said, .Fill, .Hug, v.style(desk.base.lines(f.text_size(desk.base.SMALL), f.look.quiet)))
+        }
+        return
+    }
+    if !said.is_empty() { words_box(mut v, "words", said, f.text_size(desk.base.SMALL), f.look.quiet) }
+}
+
+/// What is being done, or what came of it.
+priv fn foot(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
+    if !s.doing.is_empty() { words_box(mut v, "doing", "${s.doing}…", f.text_size(desk.base.SMALL), f.look.quiet) }
+    else if !s.said.is_empty() { words_box(mut v, "said", s.said, f.text_size(desk.base.SMALL), if s.failed { f.look.warn } else { f.look.quiet }) }
+}
+
+/// Asks whether a pane of another computer may sign with a key of this one. It takes no keys, so nothing that
+/// is typed answers it.
+pub fn draw(f: desk.base.Facts, mut v: ui.View<Msg>) {
+    let .Some(q) = f.sign else { return }
+    desk.base.card(f, .Sign, 0, f.look.warn, signer_words(f, q), mut v) { mut v =>
+        if q.pane is .Some(_) { desk.base.card_row(f, "who", mut v) { mut v => desk.base.button(f, "show", "Show the Pane", .Bare, mut v, .Signer) } }
+        desk.base.card_row(f, "answers", mut v) { mut v =>
+            desk.base.button(f, "no", "Do Not Sign", .Calm, mut v, .Sign { yes: false })
+            if q.armed { desk.base.button(f, "yes", "Sign Once", .Calm, mut v, .Sign { yes: true }) } else { desk.base.button_later(f, "yes", "Sign Once", mut v, .Sign { yes: true }) }
+        }
+    }
+}
+
+pub fn sign_high(f: desk.base.Facts, q: desk.base.Sign, wide: f32) -> f32 { desk.base.card_high(f, signer_words(f, q), wide, if q.pane is .None { 1 } else { 2 }) }
+
+priv fn signer_words(f: desk.base.Facts, q: desk.base.Sign) -> Vec<desk.base.Words> {
+    [
+        desk.base.Words { key: "said", text: "${q.said()}.", ink: f.look.text },
+        desk.base.Words { key: "key", text: q.key.clone(), ink: f.look.quiet },
+        desk.base.Words { key: "care", text: "Say yes only when you expect it.", ink: f.look.quiet },
+    ]
+}

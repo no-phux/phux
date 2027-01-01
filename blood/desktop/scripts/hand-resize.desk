@@ -1,0 +1,157 @@
+# Keep one live split across a fold, an input method change and an unfold.
+focus
+size 402 874
+phone 59 34
+wait Sessions
+wait work
+shot compact-list.png
+click work
+wait $
+type echo left$((6*7))
+key enter
+wait left42
+run split-right
+type echo right$((6*7))
+key enter
+wait right42
+size 951 669
+phone 24 21
+wait left42
+wait right42
+wait Hide the List
+wait Show the keyboard
+phone 24 248 1
+wait Hide the keyboard
+gone Show the keyboard
+run new-session
+wait Options
+gone Hide the keyboard
+shot duo-create.png
+key escape
+phone 24 21
+wait Show the keyboard
+shot expanded.png
+# The title of the focused pane also contains "work".
+click 110 240
+wait Hide the List
+click Hide the List
+wait Show the List
+click Show the List
+wait Hide the List
+click Filter
+type zzznomatches
+wait No matches
+key escape
+wait This computer
+wait right42
+size 466 678
+phone 59 34
+gone left42
+wait right42
+shot folded.png
+hold 120 80 120 80
+wait Current
+shot pane-chooser.png
+drop 120 80
+wait Current
+key escape
+gone Current
+click More
+wait Switch Pane
+click Switch Pane
+wait Current
+click Left
+wait left42
+gone right42
+drag 155 80 85 80
+wait right42
+drag 80 80 150 80
+wait left42
+gone right42
+drag 155 80 85 80
+wait right42
+gone left42
+click Show the List
+wait Dismiss sessions
+run new-session
+phone 59 300 1
+wait Options
+shot phone-create.png
+type work
+wait Session already exists
+key escape
+phone 59 34
+shot folded-sessions.png
+click Show tabs in work
+wait Hide tabs in work
+shot folded-tabs.png
+click shell @2
+wait left42
+gone right42
+click Show the List
+wait Hide tabs in work
+click shell @3
+wait right42
+gone left42
+click Show the List
+wait Hide tabs in work
+click Hide tabs in work
+wait Show tabs in work
+click Filter
+type zzznomatches
+wait No matches
+key escape
+wait This computer
+click Dismiss sessions
+gone Dismiss sessions
+wait right42
+phone 59 310 1
+wait Escape
+type echo typing$((7*7))
+key enter
+wait typing49
+shot keyboard.png
+phone 59 34
+wait Show the keyboard
+size 951 669
+phone 24 21
+wait Hide the List
+wait left42
+wait typing49
+shot reopened.png
+drag 585 360 545 360
+wait left42
+wait typing49
+shot resized.png
+# Move the focused pane to the bottom of the left pane.
+hold 577 46 390 560
+shot moving.png
+drop 390 560
+wait Move the line between above and below
+shot rearranged.png
+click More
+wait Split Right
+click Split Right
+type echo nested$((8*8))
+key enter
+wait nested64
+gone left42
+gone typing49
+drag 375 46 295 46
+gone nested64
+drag 295 46 375 46
+wait nested64
+size 1366 900
+wait Move the line between left and right
+wait Move the line between above and below
+shot nested.png
+size 402 874
+phone 59 34
+wait nested64
+gone left42
+size 1366 900
+phone 24 21
+wait left42
+wait nested64
+wait typing49
+shot restored.png

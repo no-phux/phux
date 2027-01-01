@@ -1,0 +1,75 @@
+/// A document as rows, so that a list can draw any part of it at once. An agent or a computer
+/// far away wrote it: nothing in it is fetched or run, and HTML is shown as it is written.
+namespace desk.paper
+
+/// A piece of a row. `at` and `wide` are points.
+@derive(Copy)
+pub struct Part { pub at: f32, pub from: u64, pub to: u64, pub wide: f32, pub ink: bphux.paper.Ink, pub link: u64 = 0 }
+
+/// `y` is where it begins below the top of the document, and `high` is all of it. Its letters are in the middle of
+/// `text`, which begins `pad` below its top and `left` of the room's edge.
+@derive(Copy)
+pub struct Row {
+    pub kind: bphux.paper.Kind, pub voice: bphux.paper.Voice = .None, pub line: u64, pub quotes: u64, pub from: u64, pub to: u64,
+    /// The last of its paragraph, and whether it begins and ends its block of code or table.
+    pub last: bool = true, pub begins: bool = false, pub ends: bool = false,
+    pub y: f32 = 0.0, pub pad: f32 = 0.0, pub text: f32 = 0.0, pub high: f32 = 0.0, pub left: f32 = 0.0,
+}
+
+pub struct Paper {
+    pub doc: bphux.paper.Doc = bphux.paper.Doc {},
+    pub rows: Vec<Row> = [],
+    pub parts: Vec<Part> = [],
+    /// What it was laid out for.
+    priv laid: Option<Laid> = .None,
+    priv begin: f32 = 0.0,
+    /// How far the lines go, from the left edge of the room.
+    pub edge: f32 = 0.0,
+    /// And the tables. In what grows each goes as far as it needs, and that is `fars`: then this is the most.
+    priv far: f32 = 0.0,
+    priv fars: Vec<f32> = [],
+    /// Buttons that have just come where they are, and until when they can't be pressed: 0 when nobody has said it yet.
+    pub fresh: Vec<(str, u64)> = [],
+    /// The letters whose width nobody measured yet.
+    pub unknown: Map<u32, bool> = Map.new(),
+}
+
+pub fn Paper.new() -> Paper { Paper {} }
+
+pub fn Paper.of(source: str, by: bphux.paper.By) -> Paper { Paper { doc: bphux.paper.Doc.of(source, by) } }
+
+/// Text as it is written, each line for itself.
+pub fn Paper.plain(source: str) -> Paper { Paper { doc: bphux.paper.Doc.plain(source) } }
+
+/// The first row of the heading that `#name` leads to.
+pub fn Paper.row_named(p: Paper, name: str) -> Option<u64> {
+    let i = p.doc.heads.find_index({ h => h.0 == name })?
+    let line = p.doc.heads[i].1
+    p.rows.find_index({ r => r.line == line && r.kind is .Head { .. } })
+}
+
+/// The first row that comes from that line of the source or a later one.
+pub fn Paper.row_of(p: Paper, line: u64) -> u64 { p.rows.find_index({ r => r.line >= line && !(r.kind is .Space) }) ?? if p.rows.is_empty() { 0 } else { p.rows.len() - 1 } }
+
+pub fn Paper.text_of(p: Paper, part: Part) -> str { p.doc.text[part.from..part.to].clone() }
+
+/// The whole path of the file that `link` in the document `at` leads to. None when it leads elsewhere: to a site, or
+/// to what only a program knows.
+pub fn file_of(link: str, at: str) -> Option<str> {
+    if link.is_empty() || link.starts_with("//") || has_scheme(link) || !at.starts_with("/") { return .None }
+    let end = link.find("#") ?? link.len()
+    let name = bphux.state.unescaped(link[..end])?
+    if name.is_empty() { return .None }
+    let whole = if name.starts_with("/") { name } else { "${at[..(at.rfind("/") ?? 0)]}/${name}" }
+    let out: Vec<str> = []
+    for part in whole.split("/") {
+        if part == ".." { let _ = out.pop() ?? "" } else if !part.is_empty() && part != "." { out.push(part.clone()) }
+    }
+    .Some("/${std.text.join(out, "/")}")
+}
+
+/// `https:` and the like.
+priv fn has_scheme(link: str) -> bool {
+    let end = link.find(":") ?? { return false }
+    end > 0 && !link[..end].contains("/") && !link[..end].contains("#")
+}

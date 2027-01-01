@@ -1,0 +1,221 @@
+/// Brings what programs publish from the connections to the windows, and what the person does with it back.
+namespace desk.app
+
+/// A picture that a panel shows: what a program publishes, or a file on the computer of the pane `on`.
+@derive(Eq)
+pub struct Shown { on: desk.base.PaneRef, file: Option<str> }
+
+/// A picture that is to be drawn: `bytes` is its file.
+pub struct Sketch { pub of: Shown, pub version: u64, pub bytes: Vec<u8> }
+
+/// The same as pixels. No size when it is no picture.
+pub struct Painted { pub of: Shown, pub version: u64, pub size: Option<(u64, u64)>, pub pixels: Vec<u8> }
+
+/// What a window has of it.
+pub struct Hung { pub of: Shown, pub version: u64, pub image: ui.ImageId, pub w: u64, pub h: u64, pub at: u64 }
+
+priv fn is_picture(m: bphux.state.Content) -> bool { m.body() is .Picture }
+
+/// All that programs publish on the connections a window shows.
+priv fn App.shares(a: App, w: u64) -> Vec<desk.base.Share> {
+    let out: Vec<desk.base.Share> = []
+    for f in a.windows[w].frames {
+        let n = a.numbered(f.line) ?? { continue }
+        let line = a.lines[n].id
+        if !a.lines[n].is_up() {
+            // It is gone, or new and knows of nothing yet.
+            for x in a.windows[w].facts.shares { if x.on.line.n == f.line && !out.any({ y => y.on == x.on }) { out.push(desk.base.Share { away: true, ..x.clone() }) } }
+            continue
+        }
+        a.talks(w, n, mut out)
+        for m in a.lines[n].core.contents {
+            let on = desk.base.PaneRef { line, pane: m.id.clone() }
+            if out.any({ x => x.on == on }) { continue }
+            let line: Option<bphux.input.Line> = if a.lines[n].core.has_line(m.id) { .Some(m.draft.line.clone()) } else { .None }
+            let composing = if line is .Some(_) && a.windows[w].facts.focus == .Some(on.clone()) { a.windows[w].areas.pane.composing.clone() } else { "" }
+            // Whatever stopped it, it can't be used, and it says why. Enter is for the one with the keyboard.
+            let stopped = if a.lines[n].core.client.pane(m.id) is .Some(p) { p.stopped.clone() } else { "" }
+            if !stopped.is_empty() && a.windows[w].facts.focus != .Some(on.clone()) && a.lines[n].core.stopped_in(m.id) is .Some(s) { stopped = s.text }
+            out.push(desk.base.Share { on, undoes: line is .Some(_) && m.draft.undoes(), line, composing, tells: [t.text.clone() for t in m.tells], picture: is_picture(m), name: m.name.clone(), media: m.format.clone(), takes: m.takes, gone: m.gone || !stopped.is_empty(), refused: m.refused.clone(), says: if stopped.is_empty() { m.says.clone() } else { stopped }, note: m.note.clone(), version: m.version })
+        }
+    }
+    out
+}
+
+/// Whether something else stands on a line that is typed on, or above it. No server answers a key there.
+priv fn types_anew(was: [desk.base.Share], now: [desk.base.Share]) -> bool {
+    now.any({ x => (x.line is .Some(_) || !x.tells.is_empty()) && !was.any({ y => y.on == x.on && y.line == x.line && y.composing == x.composing && y.tells == x.tells }) })
+}
+
+/// Tells the windows what there is to show. True when a document came, or somebody typed under one.
+pub fn App.tend_shares(mut a: App) -> bool {
+    let any = false
+    for w in 0..a.windows.len() {
+        let now = a.shares(w)
+        if types_anew(a.windows[w].facts.shares, now) { any = true }
+        a.windows[w].facts.shares = move now
+        a.windows[w].look_at_shares()
+    }
+    for l in mut a.lines {
+        if std.mem.take(mut l.core.content_copy) is .Some(text) { a.effects.push(.Copy { text }) }
+    }
+    let came = false
+    let now_ns = a.now
+    for w in mut a.windows { for p in mut w.areas.pages.pages {
+        let had = p.reader.paper.fresh.len()
+        p.reader.paper.fresh.retain { x => now_ns < x.1 }
+        if p.reader.paper.fresh.len() < had { any = true }
+    } }
+    for w in 0..a.windows.len() { for on in a.windows[w].areas.pages.in_view() { if a.tell_document(w, on) { came = true } }; if a.arrive_across(w) { came = true } }
+    if came { for w in 0..a.windows.len() { let frames = std.mem.take(mut a.windows[w].facts.frames); for f in mut frames { a.tell_found(w, mut f) }; a.windows[w].facts.frames = move frames } }
+    any || came
+}
+
+priv fn needs_letters(text: str, mut out: Map<u32, bool>) { for ch in text.chars() { let letter: u32 = ch; if letter >= 32 { let _ = out.insert(letter, true) } } }
+
+/// The letters in the windows that are set like a document, and that nobody measured yet.
+pub fn App.unknown_letters(a: App) -> Vec<u32> {
+    let out: Map<u32, bool> = Map.new()
+    for w in a.windows {
+        for p in w.areas.pages.pages { for (ch, _) in p.reader.paper.unknown.entries() { let _ = out.insert(ch, true) } }
+        if w.areas.changes.page.paper is .Some(p) { for (ch, _) in p.unknown.entries() { let _ = out.insert(ch, true) } }
+        // What is typed or waits at a tile is set like a document.
+        for x in w.facts.shares {
+            if x.line is .Some(l) { needs_letters(l.text, mut out); needs_letters(x.composing, mut out) }
+            for t in x.tells { needs_letters(t, mut out) }
+            if x.talk is .Some(_) { needs_letters(x.says, mut out); needs_letters(x.refused, mut out) }
+        }
+        // So is what an agent asks at the end of its conversation.
+        for q in w.facts.waiting { needs_letters(q.text ?? "", mut out); needs_letters(q.more.body, mut out); for t in q.more.notes { needs_letters(t, mut out) }; for t in q.answers { needs_letters(t, mut out) } }
+    }
+    [ch for (ch, _) in out.entries() if a.letters.wide(ch, .Plain) is .None]
+}
+
+/// Laying out more than this takes long enough to be felt, so it is done once a second at most.
+priv const LARGE: u64 = 200000
+priv const REST_NS: u64 = 1000000000
+
+/// When a document that waits is read.
+pub fn App.shares_wake(a: App) -> Option<u64> {
+    let at: Option<u64> = .None
+    for w in a.windows { for p in w.areas.pages.pages {
+        if p.rests { at = .Some(std.num.min(at ?? p.rests_ns, p.rests_ns)) }
+        for x in p.reader.paper.fresh { at = .Some(std.num.min(at ?? x.1, x.1)) }
+    } }
+    at
+}
+
+priv fn App.tell_document(mut a: App, w: u64, on: desk.base.PaneRef) -> bool {
+    let k = a.windows[w].areas.pages.pages.find_index({ p => p.on == on }) ?? { return false }
+    a.windows[w].areas.pages.pages[k].rests = false
+    let n = a.line(on.line) ?? { return false }
+    if a.lines[n].core.shows_talk(on.pane) { return a.tell_talk(w, k, n) }
+    let i = a.lines[n].core.content_at(on.pane) ?? { return false }
+    let m: view bphux.state.Content = a.lines[n].core.contents[i]
+    // On a new connection it is counted anew.
+    if m.version == 0 { a.windows[w].areas.pages.pages[k].version = 0 }
+    if is_picture(m) || m.version == 0 || m.version == a.windows[w].areas.pages.pages[k].version { return false }
+    if a.now < a.windows[w].areas.pages.pages[k].rests_ns { a.windows[w].areas.pages.pages[k].rests = true; return false }
+    if m.bytes.len() > LARGE { a.windows[w].areas.pages.pages[k].rests_ns = a.now + REST_NS }
+    let whole = std.bytes.is_valid_utf8(m.bytes) && !m.bytes.any({ b => b == 0 })
+    let news = desk.base.News.Published { on: on.clone(), version: m.version, media: m.format.clone(), text: if whole { .Some(std.text.from_utf8_lossy(m.bytes)) } else { .None }, you: a.lines[n].core.reader_of(on.pane) }
+    a.heard(w, Asker { win: a.windows[w].id, area: "pages", what: "" }, move news)
+    for x in mut a.windows[w].areas.pages.pages[k].reader.paper.fresh { if x.1 == 0 { x.1 = a.now + bphux.paper.UNSEEN_NS } }
+    true
+}
+
+/// The next picture to be drawn: of those that changed the one that waited longest, so that a moving one leaves time
+/// for the others. Only the newest is ever here, so what comes too fast is left out.
+pub fn App.to_paint(a: App) -> Option<Sketch> {
+    let turns: Vec<(u64, u64, Shown, u64)> = []
+    for w in 0..a.windows.len() {
+        if !a.windows[w].seen { continue }
+        for of in a.windows[w].shown() {
+            let (at, had): (u64, u64) = if a.windows[w].hung.find_index({ h => h.of == of }) is .Some(i) { (a.windows[w].hung[i].at, a.windows[w].hung[i].version) } else { (0, 0) }
+            turns.push((at, w, of.clone(), had))
+        }
+    }
+    turns.sort_by_key { t => t.0 }
+    for (_, w, of, had) in turns {
+        if of.file is .Some(_) {
+            let page: view desk.changes.Page = a.windows[w].areas.changes.page
+            if page.stamp != had { return .Some(Sketch { of: of.clone(), version: page.stamp, bytes: page.picture.clone() }) }
+            continue
+        }
+        let n = a.line(of.on.line) ?? { continue }
+        let i = a.lines[n].core.content_at(of.on.pane) ?? { continue }
+        let m: view bphux.state.Content = a.lines[n].core.contents[i]
+        if is_picture(m) && m.version != had && !m.bytes.is_empty() { return .Some(Sketch { of: of.clone(), version: m.version, bytes: m.bytes.clone() }) }
+    }
+    .None
+}
+
+/// Puts a picture in every window that shows it, in the place of the one before.
+pub fn App.hang(mut a: App, win: u32, p: Painted, mut to: ui.Window) -> bool needs { ui.WindowHost } {
+    let w = a.window(win) ?? { return false }
+    if !a.windows[w].shown().contains(p.of) { return false }
+    let (wide, high) = p.size ?? (0, 0)
+    let image = ui.ImageId.none()
+    if a.windows[w].hung.find_index({ h => h.of == p.of }) is .Some(i) { let h = a.windows[w].hung.remove(i) ?? { return false }; image = h.image }
+    if wide == 0 { to.release_image(image); image = ui.ImageId.none() } else { image = to.replace_image(image, p.pixels, wide, high) }
+    a.windows[w].hung.push(Hung { of: p.of.clone(), version: p.version, image, w: if image.is_none() { 0 } else { wide }, h: high, at: a.now })
+    a.windows[w].tell_pictures()
+    true
+}
+
+/// Tells the servers what the person sees, so that they send the next. Called before the windows are drawn: what is new
+/// then is told in the next turn. True when there has to be one soon.
+pub fn App.tell_seen(mut a: App) -> bool {
+    let soon = false
+    for w in 0..a.windows.len() {
+        if !a.windows[w].seen { continue }
+        for on in a.windows[w].areas.pages.in_view() {
+            let k = a.windows[w].areas.pages.pages.find_index({ p => p.on == on }) ?? { continue }
+            let version = a.in_window(w, on, a.windows[w].areas.pages.pages[k].version)
+            if version != std.mem.replace(mut a.windows[w].areas.pages.pages[k].drawn, version) { soon = true; continue }
+            if a.line(on.line) is .Some(n) { a.lines[n].core.content_shown(on.pane, version) }
+        }
+    }
+    soon
+}
+
+/// Which version of what a pane shows the window has now. `read` is the one of the page, for what is no picture.
+priv fn App.in_window(a: App, w: u64, on: desk.base.PaneRef, read: u64) -> u64 {
+    let n = a.line(on.line) ?? { return 0 }
+    let i = a.lines[n].core.content_at(on.pane) ?? { return 0 }
+    let m: view bphux.state.Content = a.lines[n].core.contents[i]
+    if !is_picture(m) { return read }
+    // There is nothing to draw of an empty one.
+    if m.bytes.is_empty() { return m.version }
+    // One that could not be read hangs too, without an image.
+    let h = a.windows[w].hung.find_index({ h => h.of.on == on && h.of.file is .None }) ?? { return 0 }
+    a.windows[w].hung[h].version
+}
+
+/// Takes the pictures back that a window does not show any more.
+pub fn App.unhang(mut a: App, win: u32, mut to: ui.Window) needs { ui.WindowHost } {
+    let w = a.window(win) ?? { return }
+    if a.windows[w].hung.is_empty() { return }
+    let shown = a.windows[w].shown()
+    for h in a.windows[w].hung { if !shown.contains(h.of) { to.release_image(h.image) } }
+    a.windows[w].hung.retain { h => shown.contains(h.of) }
+    a.windows[w].tell_pictures()
+}
+
+pub fn Window.tell_pictures(mut w: Window) { w.facts.pictures = [desk.base.Picture { on: h.of.on.clone(), file: h.of.file.clone(), image: h.image, w: h.w, h: h.h } for h in w.hung] }
+
+pub fn Window.look_at_shares(mut w: Window) { desk.pages.look(mut w.areas.pages, w.facts) }
+
+pub fn Window.touch_page(mut w: Window, on: desk.base.PaneRef, touch: desk.base.Touch, mut out: desk.base.Out) -> bool { desk.pages.touch(mut w.areas.pages, w.facts, on, touch, mut out) }
+
+/// Which match is in view, in each pane that is no terminal.
+pub fn Window.tell_found(w: Window, mut to: desk.base.Frame) {
+    for t in mut to.tiles { if w.facts.share(t.pane) is .Some(_) { t.found = if w.areas.pages.page_of(t.pane) is .Some(p) { p.found() } else { .None } } }
+}
+
+/// All that may be a picture, and the file that is read when it is one.
+pub fn Window.shown(w: Window) -> Vec<Shown> {
+    let out: Vec<Shown> = [Shown { on: on.clone(), file: .None } for on in w.areas.pages.in_view()]
+    if w.areas.changes.open && !w.areas.changes.page.picture.is_empty() && w.areas.changes.doc is .Some(d) { out.push(Shown { on: d.on.clone(), file: .Some(d.path.clone()) }) }
+    out
+}

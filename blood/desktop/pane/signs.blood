@@ -1,0 +1,174 @@
+/// The icons of programs in a pane. `ui.terminal` keeps pictures of 48 forms a pane and a window has 256, so a long
+/// list of files in many colours would lose some. The app draws them as letters of its own font, which have no such end.
+namespace desk.pane
+
+/// A separator of a prompt, which has to meet its neighbours. `ui.terminal` draws those before it as it does boxes.
+priv fn is_separator(letter: u32) -> bool { letter >= 0xe0b8 && letter <= 0xe0d4 }
+
+/// Tells the terminal the icons in view. It draws the form that it was told in place of the box of a font without
+/// the letter: a separator from edge to edge, and nothing for an icon, which `icons` draws. A terminal that is sent
+/// anew knows none, so this is asked of each picture. What a program itself told stays.
+priv fn teach(font: Option<IconFont>, mut t: vt.Terminal, mut view: ui.terminal.PaneState) {
+    let .Some(f) = font else { return }
+    let seen = icons_of(view)
+    seen.retain { i => f.form(i) is .Some(_) }
+    if seen.any({ i => !t.glyph_contains(i) }) {
+        // A full store drops the oldest, which may be a program's own.
+        if t.sink.glyphs.len() >= vt.GLYPH_MAX_ENTRIES / 2 { forget(mut t) }
+        for i in seen { if !t.glyph_contains(i) && t.sink.glyphs.len() < vt.GLYPH_MAX_ENTRIES { tell(f, i, mut t) } }
+    }
+    ui.terminal.MediaSnapshot.clone_glyph_entries(t, mut view.media)
+}
+
+priv fn icons_of(view: ui.terminal.PaneState) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for row in view.snap.rows {
+        for run in row.runs {
+            if !run.pinned || !desk.base.has_icon(run.text) { continue }
+            for ch in run.text.chars() { let letter: u32 = ch; if desk.base.is_icon(letter) { out.push(letter) } }
+        }
+    }
+    out
+}
+
+/// Takes the empty forms back, which only the app tells.
+priv fn forget(mut t: vt.Terminal) {
+    let ours: Vec<u32> = [e.cp for e in t.sink.glyphs.entries if e.outline.points.is_empty()]
+    for i in ours { let _ = t.sink.glyphs.clear_one(i) }
+}
+
+/// The same for a terminal that the view has itself.
+pub fn teach_own(font: Option<IconFont>, mut view: ui.terminal.PaneState) {
+    let t = std.mem.replace(mut view.term, vt.Terminal.new(1, 1))
+    teach(font, mut t, mut view)
+    view.term = move t
+}
+
+priv fn tell(f: IconFont, letter: u32, mut t: vt.Terminal) {
+    let (from, to) = f.form(letter) ?? { return }
+    let form = if is_separator(letter) { f.bytes[from..to] } else { EMPTY[..] }
+    let told = vt.GlyphRegister {
+        cp: .Some(letter), format: .Glyf, reply: .None, upm: f.em.to_u32(), advance_width: f.advance.to_u32(), line_height: f.em.to_u32(), cell_width: 1,
+        size: .Stretch, align_x: .Start, align_y: .Start, pad: vt.GlyphPad { top: 0.0, right: 0.0, bottom: 0.0, left: 0.0 }, invalid_options: false,
+        raw_payload: coded(form),
+    }
+    let _ = vt.glyph_execute(mut t.sink.glyphs, .Register(move told), false)
+}
+
+/// Draws them over the terminal, whose own picture has their cells empty. While the cursor `moves`, all letters keep their ink.
+pub fn icons<Msg>(font: Option<IconFont>, view: ui.terminal.PaneState, moves: bool, mut v: ui.View<Msg>) {
+    let .Some(f) = font else { return }
+    if view.media.glyph_entries.is_empty() { return }
+    let up = if view.snap.rows.len() > view.snap.size.rows { view.snap_shift_pt } else { 0.0 }
+    v.stack("icons", ui.Box.fill()) { mut v =>
+        for y in 0..view.snap.rows.len() {
+            if view.snap.rows[y].runs.any({ r => r.pinned && desk.base.has_icon(r.text) }) { icons_in(f, view, y, up, moves, mut v) }
+        }
+    }
+}
+
+/// A row as it was laid out: its text, and the column of each byte.
+priv struct Laid { text: str = "", rows: Vec<u64> = [], from: Vec<u64> = [], to: Vec<u64> = [] }
+
+priv fn icons_in<Msg>(f: IconFont, view: ui.terminal.PaneState, y: u64, up: f32, moves: bool, mut v: ui.View<Msg>) {
+    let row: view vt.RowSnapshot = view.snap.rows[y]
+    let cols = vt.line_size_effective_cols(view.snap.size.cols, row.line_size)
+    let cell_w = if row.line_size is .Single { view.metrics.cell_w } else { view.metrics.cell_w * 2.0 }
+    let l = Laid {}
+    ui.terminal.snap_row_text_and_cols(row, y, cols, view.snap_width_method, view.snap_unmerged_ri, view.snap_wide_pua, mut l.text, mut l.rows, mut l.from, mut l.to)
+    let next: u64 = 0
+    for ch in l.text.chars() {
+        let letter: u32 = ch
+        let text = ""
+        std.text.push_scalar(mut text, letter)
+        let x = l.from[next]
+        next += text.len()
+        if !desk.base.is_icon(letter) || is_separator(letter) || !is_told_empty(view, letter) || is_covered(view, x, y) { continue }
+        let .Some(run) = row.runs.get_view(row.runs.find_index({ r => r.start_col <= x && x < r.end_col }) ?? { continue }) else { continue }
+        if run.style.has_attr(vt.ATTR_HIDDEN) { continue }
+        let high = f.high(letter) ?? { continue }
+        // One with a free cell behind it may take some of it.
+        let free = x + 1 < cols && (next >= l.text.len() || l.text.byte(next) == ' ')
+        let size = icon_size(cell_w * f.em / f.advance, high, view.metrics.cell_h, free)
+        // Beside the letters, as far as the row has room.
+        let lift = std.num.clamp(f.lift * view.font_size_pt, 0.0, std.num.max((view.metrics.cell_h - high * size) / 2.0, 0.0))
+        let _ = v.paint_text(text, ui.PaintText {
+            at: ui.Rect.new(x.to_f32() * cell_w + view.metrics.pad_x, y.to_f32() * view.metrics.cell_h + view.metrics.pad_y - up - lift, cell_w * 4.0, view.metrics.cell_h),
+            color: ui.terminal.srgb_to_ui(ink_at(view, run.style, x, y, moves), 1.0), font: ui.Font.sized(size, desk.base.ICONS),
+        })
+    }
+}
+
+/// `fits` is the size at which a letter fills its cell from side to side. Few sizes, since each is a font to load.
+priv fn icon_size(fits: f32, high: f32, cell_h: f32, free: bool) -> f32 {
+    for more in [1.5f32, 1.25] { if free && fits * more * high <= cell_h * 0.9 { return fits * more } }
+    for less in [1.0f32, 0.85] { if fits * less * high <= cell_h { return fits * less } }
+    fits * 0.7
+}
+
+/// A program can tell the terminal forms of its own, which it draws itself.
+priv fn is_told_empty(view: ui.terminal.PaneState, letter: u32) -> bool {
+    let i = view.media.find_glyph(letter) ?? { return false }
+    view.media.glyph_entries[i].outline.points.is_empty()
+}
+
+/// A program's picture lies over the text there, or `ui.terminal` says where a link goes.
+priv fn is_covered(view: ui.terminal.PaneState, x: u64, y: u64) -> bool {
+    let at = ((x.to_f32() + 0.5) * view.metrics.cell_w, (y.to_f32() + 0.5) * view.metrics.cell_h)
+    under_link(view, x, y) || view.media.draws.any({ d => d.z_index >= 0 && at.0 >= d.x_pt && at.0 < d.x_pt + d.w_pt && at.1 >= d.y_pt && at.1 < d.y_pt + d.h_pt })
+}
+
+/// `ui.terminal` says there where the link under the pointer goes.
+priv fn under_link(view: ui.terminal.PaneState, x: u64, y: u64) -> bool {
+    let .Some(link) = view.hover else { return false }
+    let rows = view.snap.rows.len()
+    let here = if link.row + 2 >= rows { y < 2 } else { y + 2 >= rows }
+    let long = match link.target { .Url(to) => to.len(), .File { path, .. } => path.len() }
+    here && x < long + 6
+}
+
+/// The colour that `ui.terminal` gives a letter there. It keeps that rule to itself.
+priv fn ink_at(view: ui.terminal.PaneState, style: vt.Style, x: u64, y: u64, moves: bool) -> vt.Rgb {
+    let shown: view vt.Palette = view.snap_palette
+    let (front, back) = (shown.get(.Foreground), shown.get(.Background))
+    if !moves && is_under_block(view, x, y) {
+        return if shown.bg_override is .Some(c) { c } else { view.snap_theme.cursor_text }
+    }
+    if view.selection_fg_override is .Some(c) && is_picked(view, x, y) { return c }
+    let (plain, ground) = if view.snap_reverse_video { (back, front) } else { (front, back) }
+    let (ink, under) = (one_of(shown, style.fg(), plain), one_of(shown, style.bg(), ground))
+    if style.has_attr(vt.ATTR_REVERSE) { std.mem.swap(mut ink, mut under) }
+    if style.has_attr(vt.ATTR_DIM) { ink = ui.terminal.srgb_dim_toward(ink, under) }
+    if view.min_contrast > 1.0 { ui.terminal.ensure_min_contrast(ink, under, view.min_contrast) } else { ink }
+}
+
+priv fn is_under_block(view: ui.terminal.PaneState, x: u64, y: u64) -> bool {
+    let .Visible { row, col, shape: .Block, blink } = view.snap.cursor else { return false }
+    view.focused && row == y && col == x && (!blink || !view.cursor_blink_enabled || view.cursor_blink_on)
+}
+
+priv fn is_picked(view: ui.terminal.PaneState, x: u64, y: u64) -> bool {
+    let .Some(s) = view.selection else { return false }
+    let row = view.snap.scroll.scrollback_len.saturating_sub(view.snap.scroll.viewport_offset) + y
+    // It takes in the whole of a line that goes on in the next row.
+    if s.kind is .Line && view.sel_line_range is .Some((first, last)) { return row >= first && row <= last }
+    let (from, to) = s.ordered()
+    if row < from.abs_row || row > to.abs_row { return false }
+    match s.kind {
+        .Line => true,
+        .Block => x >= std.num.min(s.anchor.col, s.focus.col) && x <= std.num.max(s.anchor.col, s.focus.col),
+        _ => (row > from.abs_row || x >= from.col) && (row < to.abs_row || x <= to.col),
+    }
+}
+
+priv fn one_of(p: vt.Palette, c: vt.Color, usual: vt.Rgb) -> vt.Rgb {
+    match c { .Default => usual, .Indexed(n) => p.get(.Palette(n)), .Rgb { r, g, b } => vt.Rgb { r, g, b } }
+}
+
+priv fn coded(form: [u8]) -> std.bytes.Bytes {
+    let room = Vec.filled(std.enc.base64_encoded_len(form.len(), .Standard), 0u8)
+    let _ = std.enc.base64_encode_into(form, .Standard, mut room)
+    let out = std.bytes.Bytes.with_capacity(room.len())
+    out.push_bytes(room)
+    out
+}

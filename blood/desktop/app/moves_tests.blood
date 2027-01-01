@@ -1,0 +1,30 @@
+namespace desk.app
+
+/// Two sessions side by side. The pane of the second has just moved into the first, and the server has not said so.
+priv fn moved_away() -> App {
+    let a = App.new(false)
+    a.open_window("", .Last)
+    a.windows[0].facts.window = ui.WindowInfo { w: 1000.0, h: 600.0, scale: 2.0, focused: true }
+    dialled(mut a)
+    attached(mut a, 0, [1])
+    a.visit(0, "", "other", .None, .Right)
+    dialled(mut a)
+    a.lines[1].core.client.session.name = "other"
+    attached(mut a, 1, [2])
+    let _ = a.settle()
+    a.undo.push(Undo { computer: "", session: "other", pane: pane_no(2), name: "sh", how: .Beside { by: .None }, win: a.windows[0].id, frames: a.windows[0].frames.clone(), at: 1 })
+    a
+}
+
+test "a move that is taken back at once keeps the place of the pane, whatever the server says late" {
+    let a = moved_away()
+    assert a.windows[0].frames.len() == 2 && a.windows[0].frames[1].had
+    a.undo_last(0)
+    let _ = a.settle()
+    a.lines[1].core.client.tabs.clear()
+    let _ = a.settle()
+    let kept = a.windows[0].frames.len()
+    a.now += 10000000000
+    let _ = a.settle()
+    assert kept == 2 && a.windows[0].frames.len() == 1
+}

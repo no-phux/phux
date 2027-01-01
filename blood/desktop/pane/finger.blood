@@ -1,0 +1,176 @@
+/// A finger in a pane. It scrolls by itself, since the phone says so as a wheel; a tap is a click, and one that
+/// rests selects.
+namespace desk.pane
+
+/// A finger is never still. Within this it has not moved.
+priv const STILL: f32 = 10.0
+/// The knob at each end of what is selected hangs this far off its row.
+priv const KNOB: f32 = 10.0
+
+priv fn finger(mut s: State, f: desk.base.Facts, t: desk.base.Tile, e: ui.InputEvent, mut out: desk.base.Out) {
+    match e.kind {
+        .Down { .. } => { s.tapped = .Some((e.x, e.y)); s.pivot = .None },
+        .Move => {
+            if s.pivot is .Some(p) { reach(mut s, t, p, cell_at(t, e.x, e.y), mut out); return }
+            if s.tapped is .Some(at) && (std.f32.abs(at.0 - e.x) > STILL || std.f32.abs(at.1 - e.y) > STILL) { s.tapped = .None }
+        },
+        .Up { .. } => {
+            let tap = std.mem.take(mut s.tapped) is .Some(_)
+            if std.mem.take(mut s.pivot) is .None && tap { tapped(mut s, f, t, e, mut out) }
+        },
+        .Cancel => { s.tapped = .None; s.pivot = .None },
+        .Wheel { .. } => if t.mouse { for_program(mut s, f, t, e, mut out) } else { for_person(mut s, f, t, e, mut out) },
+        _ => {},
+    }
+}
+
+/// What was selected is let go first. Else it is a click for the program that wants it, or it is on a link.
+priv fn tapped(mut s: State, f: desk.base.Facts, t: desk.base.Tile, e: ui.InputEvent, mut out: desk.base.Out) {
+    if f.focus != .Some(t.pane.clone()) { out.asks.push(.Focus { on: t.pane.clone() }) }
+    if t.picked is .Some(_) { out.asks.push(.Touch { on: t.pane.clone(), touch: .Deselect }); return }
+    if !t.mouse { let at = cell_at(t, e.x, e.y); out.asks.push(.LinkAt { on: t.pane.clone(), col: at.0, row: at.1 }); return }
+    for_program(mut s, f, t, ui.InputEvent { kind: .Down { button: .Left, clicks: 1 }, ..e }, mut out)
+    for_program(mut s, f, t, ui.InputEvent { kind: .Up { button: .Left }, ..e }, mut out)
+}
+
+/// A finger has rested at that point of the window, whatever the program wants of the mouse. One that holds an end
+/// of what is selected goes on holding it.
+priv fn rested(mut s: State, f: desk.base.Facts, on: desk.base.PaneRef, x: f32, y: f32, mut out: desk.base.Out) {
+    if s.pivot is .Some(_) { return }
+    let t = f.tile(on) ?? { return }
+    if x < t.at.x || y < t.at.y || x >= t.at.right() || y >= t.at.bottom() || t.cols == 0 { return }
+    let at = cell_at(t, x - t.at.x, y - t.at.y)
+    s.tapped = .None
+    s.pivot = .Some(at)
+    s.word = .None
+    out.asks.push(.Under { on: on.clone(), col: at.0, row: at.1 })
+    out.asks.push(.Touch { on: on.clone(), touch: .Word { col: at.0, row: at.1 } })
+}
+
+/// One end of what is selected is pulled. The other one stays, and so do both until the finger moves.
+priv fn pulled_end(mut s: State, f: desk.base.Facts, on: desk.base.PaneRef, last: bool, drag: ui.DragEvent, mut out: desk.base.Out) {
+    let t = f.tile(on) ?? { return }
+    if drag.kind is .Start { s.pivot = if t.picked is .Some(p) { .Some(if last { p.from } else { p.to }) } else { .None } }
+    if s.pivot is .Some(p) && drag.kind is .Move {
+        // The finger is on the knob, and the row is beside it.
+        let y = drag.y - t.at.y + if last { -KNOB - row_high(t) / 2.0 } else { KNOB + row_high(t) / 2.0 }
+        pull_to(t, p, cell_at(t, drag.x - t.at.x, y), mut out)
+    }
+    if !(drag.kind is .Start | .Move) { s.pivot = .None }
+}
+
+/// A finger that has selected a word goes on: the word stays whole, and more is selected as far as the finger is.
+priv fn reach(mut s: State, t: desk.base.Tile, rest: (u64, u64), at: (u64, u64), mut out: desk.base.Out) {
+    if s.word is .None && t.picked is .Some(p) && !before(rest, p.from) && !before(p.to, rest) { s.word = .Some((p.from, p.to)) }
+    let word = s.word ?? { return }
+    if before(at, word.0) { pull_to(t, word.1, at, mut out) } else { pull_to(t, word.0, if before(word.1, at) { at } else { word.1 }, mut out) }
+}
+
+/// Whether one cell is read before another, each a column and a row.
+priv fn before(a: (u64, u64), b: (u64, u64)) -> bool { a.1 < b.1 || a.1 == b.1 && a.0 < b.0 }
+
+priv fn row_high(t: desk.base.Tile) -> f32 { t.at.h / std.num.max(t.rows, 1).to_f32() }
+
+priv fn pull_to(t: desk.base.Tile, from: (u64, u64), to: (u64, u64), mut out: desk.base.Out) {
+    out.asks.push(.Touch { on: t.pane.clone(), touch: .Pick { from, to } })
+}
+
+/// Selects the cells from one to the other, as they are in view.
+priv fn select_cells(mut v: ui.terminal.PaneState, from: (u64, u64), to: (u64, u64)) {
+    let first = v.term.scrollback_len() - v.term.viewport_offset()
+    let s = vt.Selection { anchor: vt.AbsPoint.new(first + from.1, from.0), focus: vt.AbsPoint.new(first + to.1, to.0), kind: .Char }
+    v.term.set_selection(s)
+    v.selection = .Some(s)
+    v.snap_dirty = true
+}
+
+/// The word in that cell, or the cell alone where there is none.
+priv fn select_word(mut v: ui.terminal.PaneState, col: u64, row: u64) {
+    let (from, end) = (col, col)
+    while from > 0 && !cells(v.term, row, from - 1, from).trim().is_empty() && !cells(v.term, row, col, col + 1).trim().is_empty() { from -= 1 }
+    while end + 1 < v.term.cols() && !cells(v.term, row, end + 1, end + 2).trim().is_empty() && !cells(v.term, row, col, col + 1).trim().is_empty() { end += 1 }
+    select_cells(mut v, (from, row), (end, row))
+}
+
+/// The first and the last cell that are selected, as rows of what is in view. None while neither is.
+pub fn picked_in(g: Glass, t: vt.Terminal, rows: u64) -> Option<desk.base.Picked> {
+    let s = g.view.selection?
+    let (a, b) = s.ordered()
+    let first = t.scrollback_len() - t.viewport_offset()
+    if b.abs_row < first || a.abs_row >= first + rows { return .None }
+    .Some(desk.base.Picked {
+        from: if a.abs_row < first { (0, 0) } else { (a.col, a.abs_row - first) },
+        to: if b.abs_row >= first + rows { (t.cols() - 1, rows - 1) } else { (b.col, b.abs_row - first) },
+        above: a.abs_row < first, below: b.abs_row >= first + rows,
+    })
+}
+
+/// The knobs at both ends, and what can be done with what is between them.
+priv fn picked_marks(s: State, f: desk.base.Facts, t: desk.base.Tile, mut v: ui.View<Msg>) {
+    let p = t.picked ?? { return }
+    let (wide, high) = (t.at.w / std.num.max(t.cols, 1).to_f32(), row_high(t))
+    let (left, top) = (t.at.x - t.left.to_f32() * wide, t.at.y - t.top.to_f32() * high)
+    let (start, end) = (top + p.from.1.to_f32() * high, top + p.to.1.to_f32() * high)
+    // A resized phone can show only part of the terminal. Keep its handles off the navigation and keys.
+    if p.to.1 < t.top || p.from.1 >= t.top + t.rows { return }
+    if !p.above && p.from.1 >= t.top { knob(f, t.pane, false, left + p.from.0.to_f32() * wide, start, high, mut v) }
+    if !p.below && p.to.1 < t.top + t.rows { knob(f, t.pane, true, left + (p.to.0 + 1).to_f32() * wide, end, high, mut v) }
+    if s.pivot is .None { pick_menu(f, t, start, end + high, mut v) }
+}
+
+/// The bar is as high as its row, and the knob hangs off its outer end.
+priv fn knob(f: desk.base.Facts, on: desk.base.PaneRef, last: bool, x: f32, y: f32, high: f32, mut v: ui.View<Msg>) {
+    let side = desk.base.TOUCH
+    let top = if last { y + high + KNOB - side / 2.0 } else { y - KNOB - side / 2.0 }
+    at(mut v, if last { "knob-end" } else { "knob-start" }, 0, ui.Rect.new(x - side / 2.0, top, side, side)) { mut v =>
+        v.stack("knob", ui.Box.fixed(side, side)) { mut v =>
+            v.canvas_static("drawn", ui.Size { w: side, h: side }) { mut p =>
+                let mid = side / 2.0
+                let bar = ui.canvas.StrokeStyle { width: 2.0, ink: f.look.accent }
+                p.line(ui.canvas.Pt.new(mid, mid), ui.canvas.Pt.new(mid, if last { mid - KNOB } else { mid + KNOB }), bar)
+                p.arc(ui.canvas.Pt.new(mid, mid), 2.75, 0.0, 6.284, ui.canvas.StrokeStyle { width: 5.5, ink: f.look.accent })
+            }
+        }
+        v.describe_label(if last { "End of the selection" } else { "Start of the selection" })
+        v.on_drag { e => .Some(.PullEnd { on: on.clone(), last, drag: e }) }
+    }
+}
+
+/// The air on each side of a word.
+priv const PICK_AIR: f32 = 18.0
+
+/// About how wide a word is with it. This only says what has room: each button is as wide as its word really is.
+priv fn pick_wide(f: desk.base.Facts, word: str) -> f32 { f.bar_size(desk.base.TITLE) * 0.48 * desk.base.cells_of(word).to_f32() + 2.0 * PICK_AIR }
+
+/// A tap on a link belongs to a program that wants the mouse, so a finger that rests there can open it too. The pane's
+/// menu can select all where there is no room for that here.
+priv fn pick_words(f: desk.base.Facts, t: desk.base.Tile) -> Vec<(str, str)> {
+    let words: Vec<(str, str)> = []
+    if f.under is .Some(u) && u.on == t.pane && bphux.state.web_link(u.link) is .Some(_) { words.push(("open-under", "Open Link")) }
+    let link = !words.is_empty()
+    words.append_move([("copy", "Copy"), ("paste", "Paste")])
+    let last = ("select-all", "Select All")
+    if !link || sum([pick_wide(f, w.1) for w in words]) + pick_wide(f, last.1) <= f.window.w { words.push(last) }
+    words
+}
+
+priv fn sum(all: [f32]) -> f32 {
+    let n: f32 = 0.0
+    for x in all { n += x }
+    n
+}
+
+/// Above what is selected, or below it where there is no room, and always whole.
+priv fn pick_menu(f: desk.base.Facts, t: desk.base.Tile, top: f32, end: f32, mut v: ui.View<Msg>) {
+    let words = pick_words(f, t)
+    let far = desk.base.TOUCH + 2.0 * KNOB + desk.base.AROUND
+    let y = if top - far >= t.at.y { top - far } else { std.num.min(end + 2.0 * KNOB + desk.base.AROUND, t.at.bottom() - desk.base.TOUCH) }
+    at(mut v, "pick-menu", 0, ui.Rect.new(0.0, y, f.window.w, desk.base.TOUCH)) { mut v => v.row("middle", ui.Box { w: .Fixed { pt: f.window.w }, h: .Fixed { pt: desk.base.TOUCH }, justify: .Center }) { mut v =>
+        v.row("menu", ui.Box { w: .Hug, h: .Fixed { pt: desk.base.TOUCH }, style: v.style(desk.base.raised(f)) }) { mut v =>
+            for w in words {
+                let look = ui.Style { bg: .Some(ui.Color.clear()), pad: ui.Insets.xy(PICK_AIR, 0.0), ..desk.base.words(f.bar_size(desk.base.TITLE), f.look.text) }
+                v.button_box(w.0, w.1, .Hug, .Fixed { pt: desk.base.TOUCH }, v.style(look), .HeaderAction { on: t.pane.clone(), name: w.0.clone() })
+            }
+        }
+    } }
+}

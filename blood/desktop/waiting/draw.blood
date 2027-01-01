@@ -1,0 +1,267 @@
+namespace desk.waiting
+
+/// Use the same space beside the sidebar for placement and for fitting answers.
+pub fn card_width(f: desk.base.Facts) -> f32 {
+    let left = if f.list is .Some(at) && f.hand is .None { at.right() } else { 0.0 }
+    std.num.clamp(f.window.w - left - 2.0 * desk.base.AROUND, 0.0, 420.0)
+}
+
+/// Larger letters get more of the window, so that a usual question and its buttons are seen together.
+priv fn highest(f: desk.base.Facts) -> f32 { f.low() * if f.hand is .Some(h) { std.num.clamp(0.55 * h.text, 0.55, 0.85) } else { 0.55 } }
+
+priv fn scroll_room(f: desk.base.Facts, high: f32, answers: bool) -> f32 {
+    let footer = if answers { f.room_for(desk.base.HINT_H) + desk.base.AROUND } else { 0.0 }
+    std.num.max(high - 2.0 * desk.base.AROUND - footer, 0.0)
+}
+
+/// All that a window has above the keyboard of a phone.
+priv fn most(f: desk.base.Facts) -> f32 { f.low() - 2.0 * desk.base.AROUND - if f.hand is .Some(h) { h.safe.top } else { 0.0 } }
+
+/// Whether the field of the chosen card stands below the scrolling part. The keyboard of a phone leaves so little room
+/// that the field could scroll out of view there. One that is out of view loses the keyboard, and what is typed.
+pub fn field_below(f: desk.base.Facts, c: Card) -> bool { f.hand is .Some(_) && takes_words(c) }
+
+priv fn takes_words(c: Card) -> bool { c.about is .Question && c.note.is_empty() }
+
+/// What that field takes, with the line that says whose it is.
+priv fn foot_high(s: State, f: desk.base.Facts, all: [Card]) -> f32 {
+    if !all.any({ c => c.id == chosen(s) && field_below(f, c) }) { return 0.0 }
+    f.press_high() + desk.base.AROUND + if all.len() > 1 { foot_line(f) + desk.base.AROUND } else { 0.0 }
+}
+
+priv fn foot_line(f: desk.base.Facts) -> f32 { (f.text_size(desk.base.SMALL) * 1.35).ceil() }
+
+/// Another question can be in view above it, so it names its own where there are several.
+priv fn foot_field(s: State, f: desk.base.Facts, c: Card, several: bool, mut v: ui.View<Msg>) {
+    if several { desk.base.line_of("whose", "${c.name}: ${c.text}".replace("\n", " "), .Fill, foot_line(f), desk.base.words(f.text_size(desk.base.SMALL), f.look.quiet), mut v) }
+    field(s, f, c, desk.talk.told(f, c.more, wide_in(f)), true, mut v)
+}
+
+/// Where the field stands below, the chosen question is the first, and the list has another name for each, so that it
+/// begins at its top again. Else the question above the field could be another than the one that is answered.
+priv fn rows(s: State, foot: f32) -> str { if foot > 0.0 { "rows ${s.turns}" } else { "rows" } }
+
+/// What this area has open over the window: the waiting list, over the panes beside the list.
+pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>) {
+    let _ = o
+    if s.alone { troubles_alone(s, f, mut v); return }
+    let all = cards(s, f)
+    let foot = foot_high(s, f, all)
+    let high = if foot > 0.0 { std.num.max(highest(f), std.num.min(foot + LEAST_BODY, most(f))) } else { highest(f) }
+    let answers = answering(s, all)
+    v.col("keys", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+        let box = v.style(ui.Style { pad: ui.Insets.all(desk.base.AROUND), ..desk.base.raised(f) })
+        v.col("box", ui.Box { w: .Fill, h: .Hug, max_h: high, gap: desk.base.AROUND, style: box }) { mut v =>
+            v.scroll(rows(s, foot), ui.Box { h: .Hug, max_h: scroll_room(f, high - foot, answers), gap: desk.base.AROUND }) { mut v =>
+                // Server errors can span many lines. Keep the answer keys outside that scroll area.
+                if !fault(s).is_empty() { v.text("fault", fault(s), v.style(ink(f, f.look.bad))) }
+                if all.is_empty() && !s.deciding.is_empty() { v.text("sending", SENDING, v.style(ink(f, f.look.quiet))) }
+                else if all.is_empty() && s.troubles.is_empty() { v.text("empty", "The agent moved on. Nothing is waiting. Esc closes.", v.style(ink(f, f.look.quiet))) }
+                if foot > 0.0 { for i in 0..all.len() { if all[i].id == chosen(s) { card(s, f, all[i], i, true, all.len() > 1, mut v) } } }
+                for i in 0..all.len() { let here = all[i].id == chosen(s); if !here || foot == 0.0 { card(s, f, all[i], i, here, all.len() > 1, mut v) } }
+            }
+            if foot > 0.0 { for c in all { if c.id == chosen(s) { foot_field(s, f, c, all.len() > 1, mut v) } } }
+            if answers { how(s, f, all, mut v) }
+        }
+    }
+    v.describe_label("Waiting")
+    v.on_input { move e => desk.base.left(f, e) }
+    bind(s, f, mut v)
+}
+
+/// What went wrong, and nothing that could be answered by a tap or a key that was meant for something else.
+priv fn troubles_alone(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
+    let high = highest(f)
+    v.col("keys", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+        let box = v.style(ui.Style { pad: ui.Insets.all(desk.base.AROUND), ..desk.base.raised(f) })
+        v.col("box", ui.Box { w: .Fill, h: .Hug, max_h: high, gap: desk.base.AROUND, style: box }) { mut v =>
+            v.scroll("rows", ui.Box { h: .Hug, max_h: scroll_room(f, high, true) }) { mut v => v.text("fault", fault(s), v.style(ink(f, f.look.bad))) }
+            v.row("leave", ui.Box { h: .Hug, gap: 4.0 }) { mut v =>
+                plain(f, "OK", mut v, .Close)
+                if !cards(s, f).is_empty() { plain(f, "Show What Waits", mut v, .Rest) }
+            }
+        }
+    }
+    v.describe_label("Waiting")
+    v.on_input { move e => desk.base.left(f, e) }
+}
+
+/// What the keys do, for the chosen card.
+priv fn how(s: State, f: desk.base.Facts, all: [Card], mut v: ui.View<Msg>) {
+    let wide = card_width(f)
+    if wide < 190.0 {
+        v.row("hint", ui.Box { w: .Fill, h: .Fixed { pt: f.room_for(desk.base.HINT_H) }, align: .Center, justify: .Center }) { mut v =>
+            desk.base.keys_row(f, [(desk.base.sign(f, .Enter), "send")], wide - 2.0 * desk.base.AROUND, mut v)
+        }
+        return
+    }
+    let keys: Vec<(str, str)> = []
+    if wide >= 400.0 && all.any({ c => c.id == chosen(s) && !c.choices.is_empty() }) { keys.push((desk.base.sign(f, .Tab), "suggestion")) }
+    keys.push((desk.base.sign(f, .Enter), if wide >= 300.0 { "send the answer" } else { "send" }))
+    desk.base.hint(f, if s.held.is_empty() || f.hand is .Some(_) { "" } else { "An approval has its own key." }, keys, mut v)
+}
+
+priv fn answering(s: State, all: [Card]) -> bool {
+    all.any({ c => c.id == chosen(s) && c.about is .Question })
+}
+
+/// The list is a surface already. Only which of several the keys are for needs a line round it.
+priv fn card(s: State, f: desk.base.Facts, c: Card, i: u64, here: bool, several: bool, mut v: ui.View<Msg>) {
+    let line = if here { f.look.accent } else { ui.Color.clear() }
+    let box = v.style(if several { ui.Style { pad: ui.Insets.all(desk.base.PAD), radius: f.look.finish.control, border_w: desk.base.RULE, border: .Some(line) } } else { ui.Style { pad: ui.Insets.all(desk.base.PAD) } })
+    v.col("c${i}", ui.Box { h: .Hug, gap: desk.base.AROUND, style: box }) { mut v =>
+        let told = desk.talk.told(f, c.more, wide_in(f))
+        question(s, f, c, told, mut v)
+        if takes_words(c) && !(here && field_below(f, c)) { field(s, f, c, told, here, mut v) }
+        if c.about is .Question { aside(s, f, c, mut v) }
+        if c.about is .Approval { decisions(s, f, c, here, mut v) }
+        if c.about is .Moved { plain(f, "OK", mut v, .Dismiss { id: c.id.clone() }) }
+    }
+}
+
+/// What a card has for its words.
+priv fn wide_in(f: desk.base.Facts) -> f32 { std.num.max(card_width(f) - 2.0 * (desk.base.AROUND + desk.base.PAD + desk.base.RULE), 1.0) }
+
+/// The card scrolls too, so a low window still shows all of this.
+priv fn part_of(f: desk.base.Facts, told: desk.talk.Told) -> desk.talk.Part { told.part(f, std.num.max(highest(f) - f.text_size(AROUND_BODY), LEAST_BODY), true) ?? desk.talk.Part { shown: told.len() } }
+
+/// What else a card has, and what is left for a body at least.
+priv const AROUND_BODY: f32 = 240.0
+priv const LEAST_BODY: f32 = 132.0
+
+priv fn question(s: State, f: desk.base.Facts, c: Card, told: desk.talk.Told, mut v: ui.View<Msg>) {
+    identity(f, c, mut v)
+    if !c.text.is_empty() { v.text("ask", c.text, v.style(ink(f, f.look.text))) }
+    for i in 0..told.about.len() { v.text("about${i}", told.about[i], v.style(ink(f, f.look.quiet))) }
+    v.scope("body", |move m: desk.talk.Turns| -> Msg { .Reads(move m) }, |mut v: ui.View<desk.talk.Turns>| desk.talk.draw_told(told, s.reads, f, c.id, part_of(f, told), wide_in(f), mut v))
+    for i in 0..c.more.notes.len() { v.text("note${i}", c.more.notes[i], v.style(ink(f, f.look.quiet))) }
+    if !c.all.is_empty() { v.text("all", "It is about: ${std.text.join(c.all, ", ")}", v.style(ink(f, f.look.text))) }
+    if !c.who.is_empty() { v.text("asker", c.who, v.style(ink(f, f.look.quiet))) }
+    if !c.sent.is_empty() { v.text("sent", "Sent with it, by whoever asks:\n${desk.base.visible_lines(c.sent)}", v.style(ink(f, f.look.quiet))) }
+    if c.about is .Question && c.text.is_empty() { v.text("none", "This question has no text. Open the pane and answer there.", v.style(ink(f, f.look.warn))) }
+    if !c.note.is_empty() { v.text("note", c.note, v.style(ink(f, f.look.bad))) }
+    if !c.choices.is_empty() && c.note.is_empty() { choices(f, c, mut v) }
+}
+
+priv fn identity(f: desk.base.Facts, c: Card, mut v: ui.View<Msg>) {
+    v.row("who", ui.Box { h: .Hug, gap: desk.base.AROUND, align: .Start }) { mut v =>
+        // It ends with the computer, so it is never cut. A name has no lines of its own.
+        v.text_box("name", c.name.replace("\n", " "), .Fill, .Hug, v.style(ink(f, f.look.quiet)))
+        if c.about is .Approval { v.text("kind", "approval", v.style(ink(f, f.look.warn))) }
+    }
+}
+
+/// To see what the question is about, and what to do with one that says nothing.
+priv fn aside(s: State, f: desk.base.Facts, c: Card, mut v: ui.View<Msg>) {
+    if c.id.is_empty() { return }
+    v.row("aside", ui.Box { h: .Hug, gap: 4.0 }) { mut v =>
+        plain(f, "Show the Pane", mut v, .Visit { id: c.id.clone() })
+        if c.text.is_empty() { plain(f, "Dismiss", mut v, .Dismiss { id: c.id.clone() }) }
+    }
+}
+
+priv fn plain(f: desk.base.Facts, text: str, mut v: ui.View<Msg>, move msg: Msg) {
+    desk.base.button(f, text, text, .Calm, mut v, move msg)
+}
+
+/// Until the server has said what came of a decision.
+priv const SENDING: str = "Sending…"
+
+/// The keys act on the chosen card, the buttons on their own.
+priv fn decisions(s: State, f: desk.base.Facts, c: Card, here: bool, mut v: ui.View<Msg>) {
+    // The card says why.
+    if c.away { return }
+    if s.deciding.any({ d => d.id == c.id }) { v.text("sending", SENDING, v.style(ink(f, f.look.quiet))); return }
+    v.row("decide", ui.Box { h: .Hug, gap: if f.hand is .Some(_) { desk.base.PAD } else { 4.0 } }) { mut v =>
+        if !c.secret { decision(s, f, c, "Approve", true, mut v) }
+        decision(s, f, c, "Deny", false, mut v)
+    }
+    if !here || f.hand is .Some(_) { return }
+    v.text("keys", "${if c.secret { "" } else { "${f.keys_of("approve")} approves. " }}${f.keys_of("deny")} denies.", v.style(ink(f, f.look.quiet)))
+}
+
+priv fn decision(s: State, f: desk.base.Facts, c: Card, text: str, yes: bool, mut v: ui.View<Msg>) {
+    let msg: Msg = .Decide { id: c.id.clone(), yes, shown: held_ids(s) }
+    let weight: desk.base.Weight = if yes { .Main } else { .Calm }
+    if f.hand is .None { desk.base.button(f, text, text, weight, mut v, move msg); return }
+    // Each has its half of the card.
+    v.button_box(text, text, .Fill, .Fixed { pt: f.press_high() }, v.style(ui.Style { text_align: .Some(.Center), ..desk.base.button_look(f, weight) }), move msg)
+}
+
+priv fn choices_fit(f: desk.base.Facts, wide: f32, labels: [str]) -> bool {
+    let need = 2.0 * (desk.base.AROUND + desk.base.PAD)
+    let beside: f32 = if f.hand is .Some(_) { 36.0 } else { 2.0 * desk.base.SECTION }
+    for label in labels { need += desk.base.cells_of(label).to_f32() * f.wide_as(8.0, desk.base.BODY) + beside + desk.base.TIGHT }
+    need - desk.base.TIGHT <= wide
+}
+
+/// Side by side when there is room to show all of each, else one below the other.
+priv fn choices(f: desk.base.Facts, c: Card, mut v: ui.View<Msg>) {
+    if choices_fit(f, card_width(f), c.choices) {
+        v.row("choices", ui.Box { h: .Hug, gap: 4.0 }) { mut v => for k in 0..c.choices.len() { choice(f, c.id, c.choices[k], k, mut v) } }
+    } else {
+        v.col("choices", ui.Box { h: .Hug, gap: 4.0 }) { mut v => for k in 0..c.choices.len() { long_choice(f, c.id, c.choices[k], k, mut v) } }
+    }
+}
+
+/// The text of a button is cut where the room ends. This one goes on in a next line.
+priv fn long_choice(f: desk.base.Facts, id: str, text: str, k: u64, mut v: ui.View<Msg>) {
+    let hand = f.hand is .Some(_)
+    let style = v.style(ui.Style { pad: if hand { ui.Insets.xy(16.0, 11.0) } else { ui.Insets.xy(12.0, 5.0) }, radius: if hand { 16.0 } else { f.look.finish.control }, bg: .Some(f.look.under), hover_bg: .Some(f.look.picked) })
+    v.col("pick${k}", ui.Box { h: .Hug, style }) { mut v =>
+        v.on_click(.Choice { id: id.clone(), text: text.clone() })
+        v.text("text", text, v.style(ink(f, f.look.text)))
+    }
+}
+
+priv fn choice(f: desk.base.Facts, id: str, text: str, k: u64, mut v: ui.View<Msg>) {
+    desk.base.button(f, "pick${k}", text, .Calm, mut v, .Choice { id: id.clone(), text: text.clone() })
+}
+
+priv fn field(s: State, f: desk.base.Facts, c: Card, told: desk.talk.Told, here: bool, mut v: ui.View<Msg>) {
+    let hint = if c.more.words || c.choices.is_empty() { "Type an answer" } else { "Type one of these answers" }
+    if !here {
+        let empty = draft_for(s, c.id).is_empty()
+        let shown = if empty { hint } else { draft_for(s, c.id) }
+        let color = if empty { f.look.quiet } else { f.look.text }
+        if f.hand is .None { v.text("field", shown, v.style(ink(f, color))); return }
+        v.button_box("field", shown, .Fill, .Fixed { pt: f.press_high() }, v.style(ui.Style { font: face(f), ..desk.base.field_look(f, false, color) }), .Pick { id: c.id.clone() })
+        return
+    }
+    let id = c.id.clone()
+    let look = v.style(ui.Style { font: face(f), ..desk.base.field_look(f, true, if draft_for(s, c.id).is_empty() { f.look.quiet } else { f.look.text }) })
+    v.text_field("answer", desk.base.hinted(hint), field_of(s, c.id), ui.FieldSpec { h: .Fixed { pt: if f.hand is .Some(_) { f.press_high() } else { f.look.size + 17.0 } }, style: look }) { move change => .Edited { id: id.clone(), change: move change } }
+    // The field has the keyboard, so these win over its own keys. Return sends. Shift+Return stays and makes no line. Escape closes and keeps the draft.
+    v.on_key(.Enter, ui.Mods {}, .Send)
+    v.on_key(.Enter, ui.Mods { shift: true }, .Hold)
+    v.on_key(.Escape, ui.Mods {}, .Close)
+    v.on_key(.Up, ui.Mods {}, .Step { by: -1 })
+    v.on_key(.Down, ui.Mods {}, .Step { by: 1 })
+    v.on_key(.PageUp, ui.Mods {}, .Reads(told.page(f, c.id, part_of(f, told), true)))
+    v.on_key(.PageDown, ui.Mods {}, .Reads(told.page(f, c.id, part_of(f, told), false)))
+    v.on_input { move e => desk.base.left(f, e) }
+    suggest(mut v)
+}
+
+priv fn suggest(mut v: ui.View<Msg>) {
+    v.on_key(.Tab, ui.Mods {}, .Suggest { by: 1 })
+    v.on_key(.Tab, ui.Mods { shift: true }, .Suggest { by: -1 })
+}
+
+priv fn bind(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
+    let id = chosen(s)
+    v.key(.Up, ui.Mods {}, .Step { by: -1 })
+    v.key(.Down, ui.Mods {}, .Step { by: 1 })
+    v.key(.Enter, ui.Mods {}, .Send)
+    for k in f.keys {
+        if k.1 == "waiting" { v.key(k.0.key, k.0.mods, .Step { by: 1 }) }
+        if k.1 == "approve" { v.key(k.0.key, k.0.mods, .Decide { id: id.clone(), yes: true, shown: held_ids(s) }) }
+        if k.1 == "deny" { v.key(k.0.key, k.0.mods, .Decide { id: id.clone(), yes: false, shown: held_ids(s) }) }
+    }
+}
+
+priv fn face(f: desk.base.Facts) -> ui.Font { ui.Font.sized(f.letters_size(), ui.FACE_REGULAR) }
+
+priv fn ink(f: desk.base.Facts, color: ui.Color) -> ui.Style { ui.Style { font: face(f), color: .Some(color) } }
+
+

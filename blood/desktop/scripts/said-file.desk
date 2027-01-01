@@ -1,0 +1,14 @@
+# What is said of a wrong line in desktop.toml goes by itself, once the file is right again.
+focus
+wait $
+sh printf 'theme = [\n' > "$(dirname "$(phux config path)")/desktop.toml"
+wait of desktop.toml
+wait Fix that line
+shot said-file.png
+sh printf 'theme = "nord"\n' > "$(dirname "$(phux config path)")/desktop.toml"
+gone of desktop.toml
+# And once it is gone.
+sh printf '\ntheme = [\n' > "$(dirname "$(phux config path)")/desktop.toml"
+wait of desktop.toml
+sh rm "$(dirname "$(phux config path)")/desktop.toml"
+gone of desktop.toml

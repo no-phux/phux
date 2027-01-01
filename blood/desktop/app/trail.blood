@@ -1,0 +1,63 @@
+namespace desk.app
+
+priv const TRAIL: u64 = 50
+
+/// To the pane that had the keyboard before this one, and again back to this. Not to one of the line `except`. False when
+/// there is none.
+pub fn App.go_back(mut a: App, w: u64, except: Option<u64> = .None) -> bool {
+    let now: Option<Past> = if a.windows[w].facts.focus is .Some(f) { a.past(f) } else { .None }
+    let all = a.windows[w].trail.len()
+    for i in 0..all {
+        let to = a.windows[w].trail[all - 1 - i].clone()
+        if now is .Some(p) && to.is_same(p) { continue }
+        if a.out_of_sight(to) { continue }
+        let session = a.still_in(to) ?? { continue }
+        if except is .Some(n) && a.lines[n].is_to(to.computer, session) { continue }
+        let from = a.lines.find_index({ l => l.computer == to.computer })
+        let place: Option<desk.base.Place> = if from is .Some(n) { .Some(desk.base.Place { line: a.lines[n].id, session: session.clone(), pane: .Some(to.pane.clone()) }) } else { .None }
+        a.visit(w, to.computer, session, place, .Here)
+        return true
+    }
+    false
+}
+
+/// Whether the person took it off the screen. Going back is no wish to see it again.
+priv fn App.out_of_sight(a: App, p: Past) -> bool {
+    a.lines.any({ l => l.computer == p.computer && l.core.client.session.name == p.session && l.core.hidden().any({ h => h.0 == p.pane }) })
+}
+
+priv fn Past.is_same(p: Past, q: Past) -> bool { p.computer == q.computer && p.pane == q.pane }
+
+/// The panes that had the keyboard, as the finder can name them.
+pub fn App.recents(a: App, w: u64) -> Vec<desk.base.PaneRef> {
+    let out: Vec<desk.base.PaneRef> = []
+    for p in a.windows[w].trail {
+        let .Some(session) = a.still_in(p) else { continue }
+        let n = a.lines.find_index({ l => l.computer == p.computer && l.core.client.session.name == session })
+        let .Some(n) = n else { continue }
+        out.push(desk.base.PaneRef { line: a.lines[n].id, pane: p.pane.clone() })
+    }
+    out
+}
+
+pub fn App.past(a: App, on: desk.base.PaneRef) -> Option<Past> {
+    let n = a.line(on.line)?
+    .Some(Past { computer: a.lines[n].computer.clone(), session: a.lines[n].core.client.session.name.clone(), pane: on.pane.clone() })
+}
+
+/// The session that a pane is in now. None when it has ended.
+pub fn App.still_in(a: App, p: Past) -> Option<str> {
+    for l in a.lines {
+        if l.computer != p.computer || !l.core.placed || l.server.left { continue }
+        if l.core.session_with(p.pane) is .Some(s) { return .Some(s) }
+        if l.core.client.session.name == p.session { return .None }
+    }
+    if a.lines.any({ l => l.server.left && l.is_to(p.computer, p.session) }) { .None } else { .Some(p.session.clone()) }
+}
+
+pub fn Window.visited(mut w: Window, move now: Past) {
+    if !w.trail.is_empty() { if w.trail[w.trail.len() - 1] == now { return } }
+    w.trail.retain { p => !p.is_same(now) }
+    w.trail.push(move now)
+    if w.trail.len() > TRAIL { let _ = w.trail.remove(0) ?? { return } }
+}

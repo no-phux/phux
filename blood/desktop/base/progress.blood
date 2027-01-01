@@ -1,0 +1,25 @@
+namespace desk.base
+
+/// Pair with status text. Canvas drift keeps painting even when springs snap.
+pub fn spinner<Msg>(f: Facts, key: str, size: f32, mut v: ui.View<Msg>) {
+    if f.smoothing.level.preference(v.springs.pref) is .Full {
+        ui.kit.spinner(mut v, key, size, f.look.accent)
+        return
+    }
+    v.canvas_static(key, ui.Size { w: size, h: size }) { mut p =>
+        let mid = size / 2.0
+        p.arc(ui.canvas.Pt.new(mid, mid), mid - 1.0, 0.0, motion.TAU * 0.75, ui.canvas.StrokeStyle { width: 1.5, ink: f.look.accent, caps: ui.CAP_ROUND })
+    }
+    v.decorative()
+}
+
+/// Remote lines retry on their own. A stopped local server needs a person.
+pub fn Computer.connecting(c: Computer) -> bool {
+    !c.up && (c.stands is .Trying || c.stands is .Lost && !c.name.is_empty())
+}
+
+pub fn Computer.progress_word(c: Computer) -> str {
+    if c.stands is .Lost { "not reached · reconnecting" }
+    else if c.sessions.is_empty() { "connecting" }
+    else { "reconnecting" }
+}

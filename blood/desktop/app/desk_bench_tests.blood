@@ -1,0 +1,227 @@
+/// What a window costs: 1000 by 600 points, two panes beside each other and the list. A frame at 120 Hz has 8.3 ms.
+namespace desk.app
+
+priv fn bench_desk(field: str) -> Desk {
+    try { desk_with(field)? } catch { std.Malformed { .. } => Desk { app: App.new(false), scene: ui.Scene.open<Event>(4096, 1000.0, 600.0), shell: ui.Window.headless(.Dark) } }
+}
+
+/// An edit every four frames at 120 Hz, with a reversal before the cursor
+/// settles. Includes snapshot, layout and paint; excludes transport and GPU.
+pub fn bench_cursor_repeat(mut b: std.perf.Bencher) -> u64 {
+    let a = typing_app()
+    a.lines[0].core.client.panes[0].replica.gen.bootstrap = 1
+    a.lines[0].core.client.panes[0].replica.phase = .Live
+    let _ = a.settle()
+    let d = desk_of(move a)
+    let n: u64 = 0
+    while b.step() {
+        d.app.now += 8_333_333
+        if n % 4 == 0 {
+            let bytes = if n % 8 == 0 { b"x" } else { b"\x08" }
+            d.app.lines[0].core.client.panes[0].replica.screen.feed(bytes)
+            d.app.lines[0].core.client.panes[0].replica.seq += 1
+            d.app.lines[0].core.printed = true
+            let _ = d.app.catch_up(false)
+            d.app.lines[0].core.printed = false
+            let _ = d.app.news(false)
+            let _ = d.app.take_text_windows()
+            d.scene.invalidate()
+        }
+        d.put(.Tick { now_ns: d.app.now })
+        if n == 4 { assert d.scene.wants_frame_now() }
+        n += 1
+    }
+    n
+}
+
+/// The whole window from nothing. The kit draws less than this for most frames.
+pub fn bench_window(mut b: std.perf.Bencher) -> u64 {
+    let d = bench_desk("find")
+    d.press(.Escape, ui.Mods {})
+    let n: u64 = 0
+    while b.step() { d.scene = ui.Scene.open<Event>(4096, 1000.0, 600.0); d.shows(); n += d.shell.core.fb.quads.len() }
+    n
+}
+
+/// A letter in Find, from the key to the picture, over five hundred panes.
+pub fn bench_find_letter(mut b: std.perf.Bencher) -> u64 {
+    let d = bench_desk("find")
+    crowd(mut d.app.windows[0].facts.computers)
+    let n: u64 = 0
+    while b.step() { d.put(.Commit { text: "a" }); d.press(.Backspace, ui.Mods {}); n += 1 }
+    n
+}
+
+/// A step in the page of keys.
+pub fn bench_keys_step(mut b: std.perf.Bencher) -> u64 {
+    let d = bench_desk("keys")
+    let n: u64 = 0
+    while b.step() { d.press(if n % 2 == 0 { .Down } else { .Up }, ui.Mods {}); n += 1 }
+    n
+}
+
+/// Five hundred panes in the first session.
+priv fn crowd(mut c: Vec<desk.base.Computer>) {
+    if c.is_empty() || c[0].sessions.is_empty() { return }
+    let line = c[0].sessions[0].line
+    let panes = [desk.base.PaneRow { pane: desk.base.PaneRef { line, pane: bphux.state.PaneId.local(i.to_u32() + 100) }, name: "pane ${i}" } for i in 0..500u64]
+    c[0].sessions[0].tabs = [desk.base.Tab { index: 0, name: "crowd", panes: move panes }]
+}
+
+/// An app with so many panes, each in a tab of its own, of which one is on the screen.
+priv fn crowded(n: u32) -> Desk {
+    let a = app_with("")
+    a.restyle(.None, 13.0)
+    let tabs: Vec<bphux.state.Tab> = []
+    for i in 1..=n {
+        let id = bphux.state.PaneId.local(i)
+        a.lines[0].core.client.panes.push(bphux.state.Pane { id: id.clone(), key: [(i / 256).to_u8(), (i % 256).to_u8()], cwd: "/home/me/work", foreground: "vim", replica: bphux.Replica.new(80, 24) })
+        tabs.push(bphux.state.Tab { id: [(i / 256).to_u8(), (i % 256).to_u8()], name: "", root: leaf(i), focus: id.clone() })
+    }
+    a.lines[0].core.client.tabs = move tabs
+    a.lines[0].core.client.connection = .Attached
+    a.lines[0].core.client.sessions = [bphux.state.SessionRow { id: 1, name: a.lines[0].core.client.session.name.clone() }]
+    let _ = a.settle()
+    let d = Desk { app: move a, scene: ui.Scene.open<Event>(4096, 1000.0, 600.0), shell: ui.Window.headless(.Dark) }
+    d.shows()
+    d
+}
+
+/// A line that a pane out of sight prints beside two hundred, and one that the pane on the screen prints.
+pub fn bench_crowd_prints(mut b: std.perf.Bencher) -> u64 {
+    let d = crowded(200)
+    let n: u64 = 0
+    while b.step() {
+        d.app.lines[0].core.client.panes[n % 2].replica.screen.feed(b"a line\r\n")
+        d.app.lines[0].core.printed = true
+        if d.app.catch_up(false) { n += 2 } else { n += 1 }
+    }
+    n
+}
+
+/// A switch of tabs beside two hundred, from the command to the picture.
+pub fn bench_crowd_switch(mut b: std.perf.Bencher) -> u64 {
+    let d = crowded(200)
+    let n: u64 = 0
+    while b.step() { d.app.lines[0].core.act(.NextTab); let _ = d.app.catch_up(true); d.shows(); n += 1 }
+    n
+}
+
+/// Pictures as tiles beside a terminal that has the keyboard, and what the server says of them.
+priv struct Moving { d: Desk, sent: u64 = 0 }
+
+priv fn picture_block(i: u64) -> bphux.server.Key { bphux.server.Key { hi: 1, lo: i } }
+
+priv fn moving(n: u64) -> Moving {
+    let a = app_with("")
+    a.restyle(.None, 13.0)
+    with_panes(mut a, 0, [(i + 1).to_u32() for i in 0..=n])
+    a.lines[0].core.client.connection = .Attached
+    a.lines[0].core.link = .Some(bphux.server.Link.looking())
+    for i in 1..=n {
+        a.lines[0].core.client.panes[i].key = raw(picture_block(i))
+        a.lines[0].core.shows(picture_block(i), "image/png", .Nothing)
+    }
+    Moving { d: Desk { app: move a, scene: ui.Scene.open<Event>(4096, 1000.0, 600.0), shell: ui.Window.headless(.Dark) } }
+}
+
+priv fn Moving.comes(mut m: Moving, i: u64) { m.brings(i, "image/png", [137, 80, 78, 71]) }
+
+priv fn Moving.brings(mut m: Moving, i: u64, format: str, body: [u8]) {
+    m.sent += 1
+    m.d.app.now += 1000
+    let block = picture_block(i)
+    let _ = m.d.app.lines[0].core.newest(block, bphux.server.CUT_BEGIN, frame([(4, num(m.sent, 4)), (7, std.bytes.of_str(format))]))
+    let _ = m.d.app.lines[0].core.newest(block, bphux.server.CUT_CHUNK, frame([(4, num(m.sent, 4)), (6, body.to_vec())]))
+    let _ = m.d.app.lines[0].core.newest(block, bphux.server.CUT_READY, frame([(4, num(m.sent, 4))]))
+    let _ = m.d.app.catch_up(true)
+}
+
+/// The next one is decoded and is in the window. Says which pane it is in.
+priv fn Moving.hangs(mut m: Moving) -> Option<bphux.state.PaneId> {
+    let s = m.d.app.to_paint()?
+    let on = s.of.on.pane.clone()
+    let at = m.d.app.now
+    m.d.app.windows[0].hung.retain { h => h.of != s.of }
+    m.d.app.windows[0].hung.push(Hung { of: s.of.clone(), version: s.version, image: ui.ImageId.none(), w: 1280, h: 720, at })
+    m.d.app.windows[0].tell_pictures()
+    m.d.shows()
+    .Some(on)
+}
+
+test "a picture that moves leaves a turn for the one beside it" {
+    let m = moving(2)
+    let seen: Vec<bphux.state.PaneId> = []
+    for _ in 0..4u64 {
+        m.comes(1)
+        m.comes(2)
+        if m.hangs() is .Some(id) { seen.push(id) }
+    }
+    assert seen == [bphux.state.PaneId.local(2), bphux.state.PaneId.local(3), bphux.state.PaneId.local(2), bphux.state.PaneId.local(3)]
+}
+
+test "a window with the keyboard in a picture goes on to what a change became" {
+    for (takes_ns, late) in [(STILL_NS / 2, false), (STILL_NS * 2, true)] {
+        let m = moving(1)
+        m.comes(1)
+        let id = bphux.state.PaneId.local(2)
+        m.d.app.lines[0].core.client.tabs[0].focus = id.clone()
+        let line = m.d.app.lines[0].id
+        m.d.app.going.push(Going { pane: id, from: line, to: line, until: m.d.app.now + takes_ns })
+        let _ = m.d.app.settle()
+        assert m.d.app.windows[0].between is .Still { .. }
+        m.d.app.now += std.num.min(takes_ns, STILL_NS)
+        // The window is told to draw, and draws what there is now.
+        assert m.d.app.catch_up(false)
+        assert !(m.d.app.windows[0].between is .Still { .. }) && m.d.app.windows[0].between is .Late == late
+    }
+}
+
+test "the server is told of a picture once it was drawn, and pictures rest while nobody can see them" {
+    let m = moving(1)
+    m.comes(1)
+    m.d.app.lines[0].core.out.clear()
+    assert !m.d.app.tell_seen() && m.d.app.lines[0].core.out.is_empty()
+    let _ = m.hangs()
+    // This turn draws it, so there has to be another.
+    assert m.d.app.tell_seen() && m.d.app.lines[0].core.out.is_empty()
+    assert !m.d.app.tell_seen() && !m.d.app.lines[0].core.out.is_empty()
+    m.d.app.lines[0].core.out.clear()
+    assert !m.d.app.tell_seen() && m.d.app.lines[0].core.out.is_empty()
+    m.comes(1)
+    m.d.app.windows[0].seen = false
+    assert m.d.app.to_paint() is .None && !m.d.app.tell_seen()
+    m.d.app.windows[0].seen = true
+    assert m.d.app.to_paint() is .Some(_)
+}
+
+test "whatever takes the place of a picture is told of too, or the server sends nothing more" {
+    let m = moving(1)
+    let png: Vec<u8> = [137, 80, 78, 71]
+    // One that cannot be read hangs as well.
+    let all: Vec<(str, Vec<u8>)> = [("image/png", png.clone()), ("text/plain", b"one".to_vec()), ("text/plain", b"two".to_vec()), ("image/png", []), ("acme/9", b"\x00".to_vec()), ("image/png", png), ("text/plain", b"three".to_vec())]
+    for (format, body) in all {
+        m.brings(1, format, body)
+        let _ = m.hangs()
+        let _ = m.d.app.tell_seen()
+        m.d.app.lines[0].core.out.clear()
+        let _ = m.d.app.tell_seen()
+        assert !m.d.app.lines[0].core.out.is_empty()
+    }
+}
+
+/// The next picture of a tile, from the server's word to the window, without its pixels.
+pub fn bench_picture_next(mut b: std.perf.Bencher) -> u64 {
+    let m = moving(1)
+    while b.step() { m.comes(1); let _ = m.hangs() }
+    m.sent
+}
+
+/// A letter in the terminal beside it.
+pub fn bench_picture_key(mut b: std.perf.Bencher) -> u64 {
+    let m = moving(1)
+    m.comes(1)
+    let _ = m.hangs()
+    while b.step() { m.d.put(.Commit { text: "a" }); let _ = m.d.app.catch_up(true); m.sent += 1 }
+    m.sent
+}

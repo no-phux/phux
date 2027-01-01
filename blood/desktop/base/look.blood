@@ -1,0 +1,82 @@
+/// The colours and the text size, worked out once from the theme. Nothing draws with a colour of its own.
+namespace desk.base
+
+/// Window geometry and relief. Neither the palette nor the hit areas depend on them.
+@derive(Copy, Eq)
+pub struct Finish {
+    pub control: f32 = ROUND,
+    pub panel: f32 = ROUNDER,
+    pub pill: f32 = 20.0,
+    pub icon: f32 = 4.0,
+    pub depth: f32 = 1.0,
+}
+
+pub struct Look {
+    pub finish: Finish = Finish {},
+    pub kind: ui.terminal.ThemeKind = .Dark,
+    /// Points of the text in the panes.
+    pub size: f32 = 13.0,
+    /// Behind the panes.
+    pub ground: ui.Color,
+    /// Behind the list and what else stands beside the panes.
+    pub side: ui.Color,
+    /// Behind what lies over the window.
+    pub raised: ui.Color,
+    /// Behind the row that is picked, and behind the one under the pointer.
+    pub picked: ui.Color,
+    pub under: ui.Color,
+    pub line: ui.Color,
+    /// Around what lies over the window.
+    pub edge: ui.Color,
+    pub text: ui.Color,
+    pub quiet: ui.Color,
+    pub accent: ui.Color,
+    pub good: ui.Color,
+    pub warn: ui.Color,
+    pub bad: ui.Color,
+    /// What is found.
+    pub marks: Marks,
+    /// Behind a line that was added, and one that was taken out.
+    pub added: ui.Color,
+    pub removed: ui.Color,
+}
+
+/// `text` and `ground` are those of the terminal's theme.
+pub fn Look.of(kind: ui.terminal.ThemeKind, size: f32, text: vt.Rgb, ground: vt.Rgb) -> Look {
+    let inks = if kind is .Dark { ui.tokens.Theme.Dark } else { ui.tokens.Theme.Light }
+    let ink = ui.Color.srgb(text.r, text.g, text.b, 1.0)
+    let dark = kind is .Dark
+    Look {
+        kind, size, text: ink
+        ground: ui.Color.srgb(ground.r, ground.g, ground.b, 1.0)
+        // A little off the ground, whatever the theme: towards the text in the dark, and towards white in the light.
+        raised: if dark { between(ground, text, 0.08) } else { between(ground, vt.Rgb { r: 255, g: 255, b: 255 }, 0.7) }
+        side: between(ground, text, if dark { 0.035 } else { 0.045 })
+        picked: between(ground, text, if dark { 0.18 } else { 0.13 })
+        under: between(ground, text, if dark { 0.12 } else { 0.07 })
+        line: between(ground, text, if dark { 0.15 } else { 0.16 })
+        edge: between(ground, text, if dark { 0.22 } else { 0.20 })
+        quiet: from_bits(inks.ink(.Quiet).rgb)
+        accent: from_bits(inks.ink(.Link).rgb)
+        good: from_bits(inks.ink(.Ok).rgb)
+        warn: from_bits(inks.ink(.Warn).rgb)
+        bad: from_bits(inks.ink(.Danger).rgb)
+        marks: marks_of(colours(kind))
+        added: between(ground, rgb_of(inks.ink(.Ok).rgb), 0.20)
+        removed: between(ground, rgb_of(inks.ink(.Danger).rgb), 0.20)
+    }
+}
+
+/// `part` of the way from one colour to the other, as the eye sees it.
+priv fn between(a: vt.Rgb, b: vt.Rgb, part: f32) -> ui.Color {
+    ui.Color.srgb(step_to(a.r, b.r, part), step_to(a.g, b.g, part), step_to(a.b, b.b, part), 1.0)
+}
+
+priv fn step_to(a: u8, b: u8, part: f32) -> u8 { (a.to_f32() + (b.to_f32() - a.to_f32()) * part).round().to_u8() }
+
+priv fn from_bits(bits: u32) -> ui.Color {
+    let c = rgb_of(bits)
+    ui.Color.srgb(c.r, c.g, c.b, 1.0)
+}
+
+pub fn rgb_of(bits: u32) -> vt.Rgb { vt.Rgb { r: ((bits >> 16) & 255).to_u8(), g: ((bits >> 8) & 255).to_u8(), b: (bits & 255).to_u8() } }

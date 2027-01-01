@@ -1,0 +1,370 @@
+/// What the list looks like, with letters of the test's own.
+namespace desk.list
+
+test "empty sessions and rename follow the pane name as its icon disappears" {
+    let f = three()
+    let empty = Row { text: "no panes", depth: 2 }
+    for width in [120.0f32, 159.0, 160.0, 220.0] {
+        let at = ui.Rect.new(0.0, 0.0, width, 600.0)
+        f.list = .Some(at)
+        let x = field_at(State {}, f, at, 0, 2).0
+        assert x == PAD + row_style(f, empty).pad.left
+        assert x == if width < 160.0 { 18.0 } else { 50.0 }
+    }
+}
+
+test "a wide touch sidebar keeps rename clear of its fold button and pane icon" {
+    let f = three()
+    f.hand = .Some(desk.base.Hand {})
+    f.window.w = 951.0
+    let at = ui.Rect.new(0.0, 0.0, 320.0, 568.0)
+    f.list = .Some(at)
+    let all = rows(f)
+    assert all[1].folded is .Some(_) && all[2].pane is .Some(_)
+    let left = row_style(f, all[1]).pad.left
+    assert row_style(f, all[1]).pad.right >= desk.base.TOUCH
+    assert row_style(f, all[2]).pad.left == left
+    assert field_at(State {}, f, at, 1, 1).0 == PAD + left
+    assert field_at(State {}, f, at, 2, 2).0 == PAD + left + ICON + GAP
+}
+
+@derive(Copy)
+priv struct Letters { m: ui.FontMetrics }
+
+impl ui.engine.TextSystem for Letters {
+    fn line(t: Letters, font: ui.Font, bytes: Vec<u8>, at: u32, len: u32) -> ui.engine.GlyphMetrics { t.m.ink(7.0 * len.to_f32(), 1) }
+    fn wrap(t: Letters, font: ui.Font, bytes: Vec<u8>, at: u32, len: u32, width: f32) -> ui.engine.GlyphMetrics { t.m.ink(width, 1) }
+    fn empty(t: Letters, font: ui.Font) -> ui.engine.GlyphMetrics { t.m.ink(0.0, 1) }
+}
+
+/// How many texts there are, and how far the middle of the capitals is from the middle of its box at worst.
+priv fn off_centre(m: ui.FontMetrics) -> (u64, f32) {
+    let f = facts()
+    let line = desk.base.LineId { n: 1, gen: 0 }
+    // The buttons of a Mac window leave the count no room in the head.
+    f.held = 1
+    f.corner.w = 80.0
+    assert !badge_fits(f, 120.0)
+    f.computers = [desk.base.Computer { name: "", up: true, stands: .Here, sessions: [desk.base.Session { name: "work", line, tabs: [desk.base.Tab { index: 0, name: "one", panes: [marked(line, 1, .Asks)] }] }] }]
+    let v = ui.View.new<Msg>(256, 220.0, 400.0)
+    draw(State {}, f, ui.Rect.new(0.0, 0.0, 220.0, 400.0), mut v)
+    let laid = ui.engine.Laid.new(256)
+    ui.engine.place(v.decl, 220.0, 400.0, Letters { m }, mut laid)
+    let n: u64 = 0
+    let worst: f32 = 0.0
+    for i in 0..v.decl.len() {
+        if !(v.decl.kind[i] is .Text | .Button) || v.decl.text_len[i] == 0 { continue }
+        n += 1
+        let middle = ui.engine.resolved_base(v.decl, laid, i, laid.target[i].h) - m.cap_height / 2.0
+        worst = std.num.max(worst, (middle - laid.target[i].h / 2.0).abs())
+    }
+    (n, worst)
+}
+
+test "the letters are in the middle of every button and row, whatever the font" {
+    // One with much room below the letters, one with much above.
+    for m in [ui.FontMetrics { ascent: 10.0, descent: 6.0, leading: 1.0, cap_height: 9.0 }, ui.FontMetrics { ascent: 15.0, descent: 2.0, leading: 0.0, cap_height: 8.0 }] {
+        let (n, worst) = off_centre(m)
+        // The waiting count, computer, session, pane and its state.
+        std.test.assert_eq("texts", n, 5)
+        assert worst < 0.01
+    }
+}
+
+test "an empty search keeps the filter field in place with room to type in a narrow list, whatever waits" {
+    let f = three()
+    // The buttons of a Mac window leave the count no room in the head.
+    f.held = 1
+    f.corner.w = 80.0
+    assert !badge_fits(f, 120.0)
+    let at = ui.Rect.new(0.0, 0.0, 120.0, 600.0)
+    f.list = .Some(at)
+    let v = ui.View.new<Msg>(256, at.w, at.h)
+    let list = v.scope_id().child("list")
+    draw(State { filtering: true, query: "no such pane" }, f, at, mut v)
+    let laid = ui.engine.Laid.new(256)
+    ui.engine.place(v.decl, at.w, at.h, Letters { m: ui.FontMetrics { ascent: 10.0, descent: 6.0, leading: 1.0, cap_height: 9.0 } }, mut laid)
+    let field = list.child("foot").child("filter").child("field")
+    let empty = list.child("tree").child("empty")
+    let seen = false
+    let wide: f32 = 0.0
+    for i in 0..v.decl.len() {
+        if v.decl.id[i].bits == empty.bits { seen = true }
+        if v.decl.id[i].bits == field.bits { wide = laid.target[i].w }
+    }
+    assert seen && wide >= 70.0
+}
+
+test "the wheel over a row scrolls the list, a notch by more than a finger's step" {
+    let notch = ui.InputKind.Wheel { dx: 0.0, dy: 1.0, precise: false }
+    assert scrolled(three(), notch) is .Send(.Scroll { by }) && by == 3
+    let step = ui.InputKind.Wheel { dx: 0.0, dy: -4.0, precise: true }
+    assert scrolled(three(), step) is .Send(.Scroll { by }) && by == -1
+}
+
+priv struct Pulled { f: desk.base.Facts, s: State = State {}, said: str = "" }
+
+priv fn draw_pulled(p: Pulled, mut v: ui.View<Msg>) { draw(p.s, p.f, p.f.list ?? ui.Rect.new(0.0, 0.0, 0.0, 0.0), mut v) }
+
+test "the workspace name, detail and divider line up and the trailing edge resumes the session" {
+    let p = Pulled { f: three() }
+    p.f.hand = .Some(desk.base.Hand {})
+    p.f.window.w = 393.0
+    p.f.list = .Some(ui.Rect.new(0.0, 0.0, 393.0, 700.0))
+    let w = ui.Scene.open<Msg>(512, 393.0, 700.0)
+    w.prefer(.Instant)
+    let _ = w.step_with(p, mut ui.Window.headless(.Dark), ui.OutlineText {}, draw_pulled)
+    let row = ui.Id.root().child("list").child("tree").child("rows").child("row").index(rows(p.f)[2].same())
+    let hit = row.child("entry").child("in")
+    let name = w.rect_of(hit.child("labels").child("name")) ?? { assert false; return }
+    let detail = w.rect_of(hit.child("labels").child("detail")) ?? { assert false; return }
+    let line = w.rect_of(row.child("between").child("line")) ?? { assert false; return }
+    assert name.x == detail.x && name.x == line.x && name.right() == detail.right()
+    assert detail.y == name.bottom() + 3.0
+    let x = line.right() - 4.0
+    let y = (name.y + detail.bottom()) / 2.0
+    let _ = w.input_serial_with(mut p, .Down { x, y }, 1, draw_pulled, on_pulled)
+    let _ = w.input_serial_with(mut p, .Up { x, y }, 1, draw_pulled, on_pulled)
+    assert p.said == "go b"
+}
+
+priv fn on_pulled(mut p: Pulled, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    let out = desk.base.Out {}
+    update(mut p.s, p.f, move msg, mut out)
+    for a in out.asks {
+        match a {
+            .MoveSession { key, onto, .. } => p.said = "${key} to ${onto}",
+            .Show { place, .. } => p.said = "go ${place.session}",
+            .Run { act, on: .Some(on) } => p.said = "${act.name} ${on.pane.id}",
+            .Run { act, on: .None } => p.said = act.name.clone(),
+            .Fold { key, on, .. } => p.said = "fold ${key} ${on}",
+            _ => {},
+        }
+    }
+    cmds
+}
+
+test "the sidebar actions remain clickable beside native buttons and at the narrowest list width" {
+    for width in [120.0f32, 96.0 + toolbar_width(), 181.0, 202.0, 220.0] {
+        let p = Pulled { f: three() }
+        p.f.list = .Some(ui.Rect.new(0.0, 0.0, width, 600.0))
+        p.f.held = 1
+        if width > 120.0 { p.f.corner = ui.Size { w: 96.0, h: 50.0 } }
+        let w = ui.Scene.open<Msg>(256, width, 600.0)
+        w.prefer(.Instant)
+        let letters = Letters { m: ui.FontMetrics { ascent: 10.0, descent: 6.0, leading: 1.0, cap_height: 9.0 } }
+        let _ = w.step_with(p, mut ui.Window.headless(.Dark), letters, draw_pulled)
+        let top = TOP + head_h(p.f) / 2.0
+        let bottom = 600.0 - PAD - STRIP / 2.0
+        let right = width - PAD
+        let left = std.num.max(PAD, p.f.corner.w)
+        let compact = width > 120.0 && width < 202.0
+        let badge = if compact { (right - 74.0, bottom) } else { (right - 66.0, top) }
+        for (x, y, name) in [(left + 13.0, top, "toggle-list"), (badge.0, badge.1, "waiting"), (right - 40.0, top, "find"), (right - 14.0, top, "new-pane"), (right - 44.0, bottom, "new-session"), (right - 14.0, bottom, "computers")] {
+            let _ = w.input_serial_with(mut p, .Down { x, y }, 1, draw_pulled, on_pulled)
+            let _ = w.input_serial_with(mut p, .Up { x, y }, 1, draw_pulled, on_pulled)
+            std.test.assert_eq("command", p.said, name)
+        }
+        p.f.held = 0
+        let _ = w.step_with(p, mut ui.Window.headless(.Dark), letters, draw_pulled)
+        for (x, name) in [(left + 13.0, "toggle-list"), (right - 40.0, "find"), (right - 14.0, "new-pane")] {
+            let _ = w.input_serial_with(mut p, .Down { x, y: top }, 1, draw_pulled, on_pulled)
+            let _ = w.input_serial_with(mut p, .Up { x, y: top }, 1, draw_pulled, on_pulled)
+            std.test.assert_eq("without badge", p.said, name)
+        }
+    }
+}
+
+/// What comes of the pointer pressed there and let go at the other place.
+priv fn pulled(from: (f32, f32), to: (f32, f32)) -> str {
+    let p = Pulled { f: three() }
+    let w = ui.Scene.open<Msg>(256, 220.0, 600.0)
+    w.prefer(.Instant)
+    let _ = w.step_with(p, mut ui.Window.headless(.Dark), Letters { m: ui.FontMetrics { ascent: 10.0, descent: 6.0, leading: 1.0, cap_height: 9.0 } }, draw_pulled)
+    let _ = w.input_serial_with(mut p, .Down { x: from.0, y: from.1 }, 1, draw_pulled, on_pulled)
+    w.input_with(mut p, .Move { x: to.0, y: to.1 }, draw_pulled, on_pulled)
+    let _ = w.input_serial_with(mut p, .Up { x: to.0, y: to.1 }, 1, draw_pulled, on_pulled)
+    p.said
+}
+
+test "a session is pulled by its name to the place of another, and a press that stays there goes to it" {
+    let f = three()
+    let (a, b, c) = (middle_of(f, 1), middle_of(f, 3), middle_of(f, 5))
+    std.test.assert_eq("up", pulled((40.0, c), (40.0, a - 10.0)), "c to a")
+    std.test.assert_eq("down", pulled((40.0, a), (40.0, middle_of(f, 4))), "a to b")
+    std.test.assert_eq("stays", pulled((40.0, b), (40.0, b)), "go b")
+}
+
+test "a session can be pulled past the end of what is seen of the list" {
+    let f = three()
+    for i in 0..30 { f.computers[0].sessions.push(desk.base.Session { name: "s${i}", key: .Some("s${i}"), line: HERE, tabs: only(HERE, (100 + i).to_u32()) }) }
+    let p = Pulled { f }
+    let y = middle_of(p.f, 1)
+    let w = ui.Scene.open<Msg>(1024, 220.0, 600.0)
+    w.prefer(.Instant)
+    let _ = w.step_with(p, mut ui.Window.headless(.Dark), Letters { m: ui.FontMetrics { ascent: 10.0, descent: 6.0, leading: 1.0, cap_height: 9.0 } }, draw_pulled)
+    let _ = w.input_serial_with(mut p, .Down { x: 40.0, y }, 1, draw_pulled, on_pulled)
+    w.input_with(mut p, .Move { x: 40.0, y: 555.0 }, draw_pulled, on_pulled)
+    assert p.s.pull is .Some(_)
+    // As the clock would, until its own row is long out of view and the list at its end.
+    for i in 0..60 {
+        let out = desk.base.Out {}
+        heard(mut p.s, p.f, .Due { what: "edge" }, mut out)
+        assert out.asks.any({ a => a is .After { what: "edge", .. } })
+        let _ = w.step_with(p, mut ui.Window.headless(.Dark), Letters { m: ui.FontMetrics { ascent: 10.0, descent: 6.0, leading: 1.0, cap_height: 9.0 } }, draw_pulled)
+    }
+    assert p.s.anchor > 10
+    let _ = w.input_serial_with(mut p, .Up { x: 40.0, y: 555.0 }, 1, draw_pulled, on_pulled)
+    assert p.said.starts_with("a to s2")
+    let out = desk.base.Out {}
+    heard(mut p.s, p.f, .Due { what: "edge" }, mut out)
+    assert out.asks.is_empty()
+}
+
+test "a click on the trailing disclosure folds, and goes nowhere" {
+    let y = middle_of(three(), 3)
+    let x = 220.0 - PAD - target(three()) / 2.0
+    std.test.assert_eq("arrow", pulled((x, y), (x, y)), "fold b true")
+}
+
+priv fn right_click() -> ui.InputEvent {
+    ui.InputEvent { kind: .Down { button: .Right, clicks: 1 }, x: 40.0, y: 8.0, rect: ui.Rect.new(8.0, 100.0, 200.0, 32.0), mods: ui.Mods {}, time_ns: 0 }
+}
+
+test "a finger moves the rows by as much as itself, up to both ends" {
+    let f = three()
+    f.hand = .Some(desk.base.Hand {})
+    f.list = .Some(ui.Rect.new(0.0, 0.0, 320.0, 260.0))
+    assert row_h(f) >= desk.base.TOUCH && strip_h(f) == desk.base.TOUCH
+    let s = State {}
+    let out = desk.base.Out {}
+    update(mut s, f, .Roll { points: 20.0 }, mut out)
+    assert s.anchor == 0 && s.rest == 20.0
+    update(mut s, f, .Roll { points: 10000.0 }, mut out)
+    let (all, room) = (heights(rows(f), f), tree_h(f, 260.0))
+    let down = s.rest
+    let whole: f32 = 0.0
+    for i in 0..all.len() { whole += all[i]; if i < s.anchor { down += all[i] } }
+    assert std.f32.abs(down - (whole - room)) < 0.01
+    update(mut s, f, .Roll { points: -10000.0 }, mut out)
+    assert s.anchor == 0 && s.rest == 0.0
+}
+
+test "right click asks to end the inactive session on its own computer without showing it" {
+    for computer in ["", "other box"] {
+        let f = three()
+        f.focus = .Some(pane_row(HERE, 1).pane.clone())
+        f.computers[0].name = computer.clone()
+        f.computers[0].sessions[1].name = "two words"
+        let all = rows(f)
+        assert row_input(f, all[2], 2, right_click()) is .Pass
+        let .Send(msg) = row_input(f, all[3], 3, right_click()) else { assert false; return }
+        let s = State {}
+        let out = desk.base.Out {}
+        update(mut s, f, move msg, mut out)
+        assert out.asks.len() == 1 && out.asks[0] is .Open { over } && over.area == "list" && over.at == .Some((48.0, 108.0))
+        f.computers[0].sessions[0].folded = true
+        update(mut s, f, .UseSession { close: true }, mut out)
+        assert out.asks.len() == 3 && out.asks[1] is .Close
+        let .Run { act, on: .None } = out.asks[2] else { assert false; return }
+        assert act.name == "end-session" && act.args.len() == 2
+        assert desk.base.argument(act, "session") == "two words" && desk.base.argument(act, "computer") == computer
+    }
+}
+
+test "a replaced session cannot be closed through an old menu" {
+    let f = three()
+    let s = State { menu: .Some(rows(f)[3].clone()) }
+    f.computers[0].sessions[1].id += 1
+    let out = desk.base.Out {}
+    update(mut s, f, .UseSession { close: true }, mut out)
+    assert out.asks.len() == 1 && out.asks[0] is .Close
+}
+
+test "hover close addresses the pane under the pointer and leaves a split heading intact" {
+    let p = Pulled { f: attached_rows() }
+    p.f.focus = .Some(pane_row(HERE, 1).pane.clone())
+    let w = ui.Scene.open<Msg>(256, 220.0, 600.0)
+    w.prefer(.Instant)
+    let letters = Letters { m: ui.FontMetrics { ascent: 10.0, descent: 6.0, leading: 1.0, cap_height: 9.0 } }
+    let win = ui.Window.headless(.Dark)
+    let _ = w.step_with(p, mut win, letters, draw_pulled)
+    let x = 220.0 - 2.0 * PAD - desk.base.ASKS / 2.0
+    for row in [2u64, 3] {
+        let y = middle_of(p.f, row)
+        w.input_with(mut p, .Move { x: 80.0, y }, draw_pulled, on_pulled)
+        let _ = w.step_with(p, mut win, letters, draw_pulled)
+        w.input_with(mut p, .Move { x, y }, draw_pulled, on_pulled)
+        let _ = w.step_with(p, mut win, letters, draw_pulled)
+        let _ = w.input_serial_with(mut p, .Down { x, y }, 1, draw_pulled, on_pulled)
+        let _ = w.input_serial_with(mut p, .Up { x, y }, 1, draw_pulled, on_pulled)
+        std.test.assert_eq("target ${row} ${p.said}", p.said, if row == 2 { "go a" } else { "close-pane 12" })
+    }
+}
+
+test "working and finished leave the same name width and keep rename aligned" {
+    let f = attached_rows()
+    let r = rows(f)[3].clone()
+    r.text = "a long program name · checkout"
+    for width in [120.0f32, 220.0] {
+        let at = ui.Rect.new(0.0, 0.0, width, 600.0)
+        f.list = .Some(at)
+        let (left, _) = field_at(State {}, f, at, 3, r.depth)
+        for mark in [desk.base.Mark.Working, desk.base.Mark.Finished] {
+            r.mark = mark
+            let v = ui.View.new<Msg>(64, width - 2.0 * PAD, desk.base.ROW)
+            let id = v.scope_id().child("in")
+            words(State {}, f, r, 3, mut v)
+            let laid = ui.engine.Laid.new(64)
+            ui.engine.place(v.decl, width - 2.0 * PAD, desk.base.ROW, Letters { m: ui.FontMetrics { ascent: 10.0, descent: 6.0, leading: 1.0, cap_height: 9.0 } }, mut laid)
+            let name = v.decl.id.find_index({ x => x == id.child("name") }) ?? v.decl.len()
+            let state = v.decl.id.find_index({ x => x == id.child("state") }) ?? v.decl.len()
+            assert name < v.decl.len() && state < v.decl.len()
+            assert laid.target[name].x + PAD == left
+            assert laid.target[state].w == 12.0
+            assert laid.target[name].w == width - left - GAP - 12.0 - 2.0 * PAD
+        }
+    }
+}
+
+test "each split adds one back card until the icon is full" {
+    let f = facts()
+    for n in [1u64, 2, 3, 4, 5, 200] {
+        let v = ui.View.new<Msg>(64, 220.0, 600.0)
+        let icon = v.scope_id().child("tile")
+        tile(f, .Terminal, n, .None, mut v)
+        for i in 0..5u64 {
+            let id = icon.child("behind").index(i)
+            assert v.decl.id.contains(id) == (i + 1 < n && i < 4)
+        }
+    }
+}
+
+test "a flat pack keeps the picked fill without the bevel or shadow" {
+    let f = three()
+    f.look.finish = desk.base.Finish { pill: 3.0, depth: 0.0 }
+    f.focus = .Some(pane_row(HERE, 1).pane.clone())
+    let all = rows(f)
+    let v = ui.View.new<Msg>(32, 220.0, 600.0)
+    here_ground(State {}, f, all, heights(all, f), 0, all.len(), mut v)
+    let fills: u64 = 0
+    for i in 0..v.decl.len() {
+        let style = v.decl.style_of(i)
+        assert style.shadow_alpha == 0.0
+        if style.gradient is .Some(g) {
+            assert g.from == f.look.picked && g.to == f.look.picked
+            fills += 1
+        }
+    }
+    assert fills > 0
+}
+
+test "the title of the list grows with the text, and stays whole beside its buttons" {
+    let f = three()
+    f.hand = .Some(desk.base.Hand { text: 2.0 })
+    assert title_size(f, 500.0) == 2.0 * HAND_TITLE
+    let beside = title_size(f, 194.0)
+    assert beside > HAND_TITLE && beside * TITLE_WIDE <= 194.0 - 2.0 * PAD + 0.1
+    f.hand = .Some(desk.base.Hand { text: 0.8 })
+    assert title_size(f, 194.0) < HAND_TITLE
+}

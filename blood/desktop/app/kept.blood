@@ -1,0 +1,116 @@
+/// What the windows showed, kept in a file for the next start.
+namespace desk.app
+
+/// What is written down of the windows. A field that an older file lacks has its usual value.
+@derive(std.Json)
+priv struct KeptFrame { computer: str = "", session: str = "", share: f64 = 1.0, under: bool = false, tall: f64 = 1.0, pane: str = "" }
+@derive(std.Json)
+priv struct KeptDraft { id: str = "", name: str = "", ask: str = "", text: str = "" }
+@derive(std.Json)
+priv struct KeptWindow { at: u64 = 0, list: bool = true, hide_sidebar: bool = false, list_width: f64 = 220.0, frames: Vec<KeptFrame> = [], full: Vec<str> = [], size: Vec<f64> = [], place: Vec<f64> = [], drafts: Vec<KeptDraft> = [] }
+@derive(std.Json)
+priv struct KeptFold { computer: str = "", session: str = "" }
+@derive(std.Json)
+pub struct Kept { pub windows: Vec<KeptWindow> = [], pub version: str = "", closed: Vec<str> = [], told: Vec<str> = [], folded: Vec<KeptFold> = [], letters: f64 = 0.0 }
+
+/// The windows as they were, from what `kept` wrote. False when there is nothing to bring back.
+pub fn App.restore(mut a: App, text: str) -> bool {
+    let all = std.json.decode<Kept>(text) ?? { return false }
+    a.updates.told = all.version.clone()
+    a.brings_letters(all.letters)
+    a.gone = all.closed.clone()
+    a.told = all.told.clone()
+    a.folded = [(x.computer.clone(), x.session.clone()) for x in all.folded]
+    for w in all.windows {
+        let frames: Vec<Held> = []
+        for f in w.frames {
+            if f.session.is_empty() || !(f.share > 0.0) || !(f.tall > 0.0) { continue }
+            let quick = a.is_quick(f.computer, f.session)
+            let line = a.dial(f.computer, if quick { .Last } else { .Name { name: f.session.clone() } })
+            if !quick && !f.pane.is_empty() { a.seek.push((line, f.pane.clone())) }
+            frames.push(Held { line, share: f.share.to_f32(), tall: f.tall.to_f32(), under: f.under && !frames.is_empty() })
+        }
+        if frames.is_empty() { continue }
+        let at = std.num.min(w.at, frames.len() - 1)
+        let i = a.open_with(move frames, at, w.list, w.list_width.to_f32())
+        a.windows[i].hide_sidebar = w.hide_sidebar
+        a.windows[i].full = w.full.clone()
+        if a.comes_back { a.windows[i].areas.waiting.brought = [desk.waiting.Brought { id: d.id.clone(), name: d.name.clone(), ask: d.ask.clone(), text: d.text.clone() } for d in w.drafts] }
+        if pair(w.size) is .Some(size) && size.0 >= LEAST_WINDOW && size.1 >= LEAST_WINDOW { a.windows[i].opens = .Some(size) }
+        a.windows[i].opens_at = pair(w.place)
+        a.windows[i].place = pair(w.place)
+    }
+    !a.windows.is_empty()
+}
+
+/// The only session of a window was gone before the window came to it: another one takes its place, and the
+/// person is told. It is asked for once, so a computer without any session says so.
+pub fn App.leave_missing(mut a: App, w: u64) {
+    let n = a.showing(w) ?? { return }
+    let name = a.lines[n].server.goes_to()
+    if !a.lines[n].core.no_session || !a.lines[n].core.client.session.name.is_empty() || name.is_empty() { return }
+    let next = a.dial(a.lines[n].computer.clone(), .Last)
+    a.to_say.push((next, "The session ${name} is gone. This is another one."))
+    let at = a.windows[w].facts.at
+    a.windows[w].frames[at] = a.windows[w].frames[at].with(next)
+}
+
+/// How long a server has to say its questions again before one that was being answered counts as gone.
+priv const ASKS_NS: u64 = 30_000_000_000
+
+/// The app before this one crashed: opens what `text` has of it, with the answers that were being typed, and tells
+/// the person where they type. `why` is what is said. False when there is nothing to open.
+pub fn App.come_back(mut a: App, text: str, why: str) -> bool {
+    a.comes_back = true
+    if !a.restore(text) { return false }
+    if a.front() is .Some(w) && a.keyed(w) is .Some(line) { a.to_say.push((line, why.clone())) }
+    true
+}
+
+/// An answer that was typed before a crash waits no longer for a question that its computer does not ask.
+pub fn App.leave_brought(mut a: App, computers: [desk.base.Computer]) {
+    if !a.windows.any({ w => !w.areas.waiting.brought.is_empty() }) { return }
+    let here: Vec<str> = [c.name.clone() for c in computers if c.stands is .Here]
+    a.here_since.retain { h => here.contains(h.0) }
+    for c in here { if !a.here_since.any({ h => h.0 == c }) { a.here_since.push((c.clone(), a.now)) } }
+    let late: Vec<str> = [h.0.clone() for h in a.here_since if a.now >= h.1 + ASKS_NS]
+    if late.is_empty() { return }
+    for w in mut a.windows { let waiting = w.facts.waiting.clone(); desk.waiting.came_too_late(mut w.areas.waiting, waiting, late) }
+}
+
+/// Says what was kept for a connection, once that is there.
+pub fn App.say_kept(mut a: App) {
+    for s in std.mem.take(mut a.to_say) {
+        let n = a.numbered(s.0) ?? { a.to_say.push(s.clone()); continue }
+        a.lines[n].say(s.1)
+    }
+}
+
+priv fn pair(of: [f64]) -> Option<(f32, f32)> { if of.len() == 2 { .Some((of[0].to_f32(), of[1].to_f32())) } else { .None } }
+
+/// What to write down, or empty while a connection has not said what it shows.
+pub fn App.kept(a: App) -> str {
+    let all = Kept { version: a.updates.told.clone(), closed: newest(a.gone), told: newest(a.told), folded: [KeptFold { computer: x.0.clone(), session: x.1.clone() } for x in a.folded], letters: a.kept_letters() }
+    for w in a.windows {
+        if w.is_quick() { continue }
+        let one = KeptWindow { at: w.facts.at, list: w.list, hide_sidebar: w.hide_sidebar, list_width: w.list_w.to_f64(), full: w.full.clone() }
+        let info = w.facts.window
+        if info.w > 0.0 { one.size = [info.w.to_f64(), info.h.to_f64()] }
+        if w.place is .Some(at) { one.place = [at.0.to_f64(), at.1.to_f64()] }
+        one.drafts = [KeptDraft { id: d.id.clone(), name: d.name.clone(), ask: d.ask.clone(), text: d.text.clone() } for d in desk.waiting.typed_so_far(w.areas.waiting)]
+        for h in w.frames {
+            let n = a.numbered(h.line) ?? { return "" }
+            let session = a.lines[n].core.client.session.name.clone()
+            if session.is_empty() { return "" }
+            one.frames.push(KeptFrame { computer: a.lines[n].computer.clone(), session, share: h.share.to_f64(), under: h.under, tall: h.tall.to_f64(), pane: a.lines[n].lasting_focus() })
+        }
+        all.windows.push(move one)
+    }
+    if all.windows.is_empty() { "" } else { "${std.json.encode(all)}\n" }
+}
+
+/// So many are written down for the next start.
+priv const MOST_KEPT: u64 = 200
+
+/// The newest of them.
+priv fn newest(all: [str]) -> Vec<str> { all[all.len - std.num.min(all.len, MOST_KEPT)..].to_vec() }

@@ -1,0 +1,56 @@
+# needs creator run
+# Both are panes like any other: in the list until they have a place, in a split, zoomed, closed and brought back.
+focus
+size 1100 700
+wait $
+sh phux creator run -- sh "$REPO/blood/desktop/scripts/show.sh" "$REPO/docs/assets/logo.png" "$REPO/packaging/blood-desktop/icon.png" > "$HOME/made" 2>&1 & echo $! > "$HOME/creator"
+wait Plan hidden
+click Plan hidden
+gone Plan hidden
+wait first step
+# No session has the name that this one was made for, so the person puts it into the one in view.
+wait not in a session yet
+click Drawing
+gone not in a session yet
+wait Drawing, image
+wait Plan hidden
+sh phux insert-pane @2 @3 --split vertical && phux insert-pane @3 @4 --split horizontal
+gone hidden
+wait first step
+wait Drawing, image
+shot tiles.png
+click first step
+run find-in-pane
+wait Match capitals
+type step
+wait 1 of 1
+key escape
+gone Match capitals
+run select-all
+run copy
+run paste
+wait only shows something
+run fill-window
+gone Drawing, image
+run fill-window
+wait Drawing, image
+sh touch "$HOME/go"
+wait all done
+key m
+wait [x] all done
+key m
+gone [x] all done
+run close-pane
+wait Closed Plan
+gone all done
+run undo
+wait all done
+click Drawing, image
+run close-pane
+wait Closed Drawing
+run undo
+wait Drawing, image
+gone Not all that was typed
+shot tiles-back.png
+sh kill $(cat "$HOME/creator"); echo let go
+wait let go

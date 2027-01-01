@@ -1,0 +1,48 @@
+# Close a named shell and a running job without a question. Undo restores both.
+size 1000 640
+focus
+wait $
+run split-right
+type echo b$((1+1))
+key enter
+wait b2
+run rename-pane
+wait Name of the pane
+type my build
+key enter
+wait my build, text
+move 900 15
+wait Close pane
+click Close pane
+wait Closed my build
+gone b2
+run undo
+wait b2
+gone Closed
+run split-right
+type /bin/ca?; echo done-$((1+2))
+key enter
+# Only the name of the pane has this word, once the server knows what runs.
+wait cat
+mac key cmd-w
+linux key ctrl-shift-w
+gone /bin/ca?
+wait runs on out of sight
+shot close.png
+click Undo
+wait /bin/ca?
+gone out of sight
+# Kept again, and brought back by name from the panes out of sight.
+wait cat
+mac key cmd-w
+linux key ctrl-shift-w
+gone /bin/ca?
+run bring-back
+wait Out of sight
+wait cat
+key enter
+gone Out of sight
+wait /bin/ca?
+# The original shell resumes when the restored job reads EOF.
+key ctrl-d
+wait done-3

@@ -1,0 +1,55 @@
+focus
+size 1000 700
+wait $
+run settings
+click Color schemes
+wait Search settings
+wait keep it
+shot schemes.png
+key home
+key down
+key enter
+wait Motion smoothing
+click Shortcuts
+wait Search settings
+wait search commands or shortcuts
+type split
+wait Split Right
+shot shortcuts.png
+click Terminal, button
+wait Text size
+click Font
+wait keep it
+wait Search settings
+key escape
+wait Text size
+click Cursor, button
+wait Cursor style
+click Cursor style
+wait Underline
+click Back to Settings
+wait Laser trail
+key escape
+run find
+type color schemes
+wait Color Schemes
+key enter
+wait keep it
+gone Search settings
+key escape
+wait This computer
+run settings
+click Color schemes
+wait keep it
+click Search settings
+type scrollback
+wait Search results
+wait Scrollback
+key escape
+size 500 560
+run settings
+wait Theme
+click Theme
+wait Back to Settings
+key escape
+wait Corner style

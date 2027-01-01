@@ -1,0 +1,341 @@
+namespace desk.pane
+
+test "a pane title keeps explicit names intact and gives an idle shell its session" {
+    let t = tile_of()
+    let x = desk.base.Frame { line: t.pane.line, session: "Studio" }
+    t.name = "shell @${t.pane.pane.id}"
+    assert headline(x, t) == "Studio" && context_word(x, t, "Studio").is_empty()
+    x.tiles = [t.clone(), t.clone()]
+    assert context_word(x, t, "Studio") == "@${t.pane.pane.id}"
+    t.task = "Release · Friday @2"
+    t.name = t.task.clone()
+    t.branch = "main"
+    assert headline(x, t) == t.task && context_word(x, t, t.task) == "main"
+    x.computer = "build"
+    assert context_word(x, t, t.task) == "Studio on build"
+}
+
+priv struct Header { f: desk.base.Facts, s: State = State {}, out: desk.base.Out = desk.base.Out {} }
+
+priv fn draw_header(h: Header, mut v: ui.View<Msg>) {
+    show_tiles(h.f, mut v)
+}
+
+priv fn press_header(mut h: Header, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    update(mut h.s, h.f, move msg, mut h.out)
+    cmds
+}
+
+priv fn strip_id(t: desk.base.Tile) -> ui.Id {
+    ui.Id.root().child(place_key(t.pane, "name")).index(t.pane.pane.id.to_u64()).child("strip")
+}
+
+/// Under a finger the title belongs to its place, and not to the pane.
+priv fn touched_strip() -> ui.Id { ui.Id.root().child("title").index(0).child("strip") }
+
+test "the desktop name opens the workspace picker after a click" {
+    let t = tile_of()
+    t.head = ui.Rect.new(0.0, 0.0, 300.0, 22.0)
+    t.at = ui.Rect.new(0.0, 22.0, 300.0, 100.0)
+    let h = Header { f: facts(t) }
+    let scene = ui.Scene.open<Msg>(256, 320.0, 122.0)
+    scene.prefer(.Instant)
+    let _ = scene.step_with(h, mut ui.Window.headless(.Dark), ui.OutlineText {}, draw_header)
+    let _ = scene.input_serial_with(mut h, .Down { x: 10.0, y: 10.0 }, 1, draw_header, press_header)
+    let _ = scene.input_serial_with(mut h, .Up { x: 10.0, y: 10.0 }, 1, draw_header, press_header)
+    let due = due_in(h.out)
+    heard(mut h.s, h.f, .Due { what: due }, mut h.out)
+    assert h.out.asks.any({ a => a is .Open { over } && over.what == "sessions" })
+}
+
+test "only hovering the header reveals its tools and leaves the title draggable" {
+    let t = tile_of()
+    t.name = "shell"
+    t.head = ui.Rect.new(0.0, 0.0, 300.0, 22.0)
+    t.at = ui.Rect.new(0.0, 22.0, 300.0, 100.0)
+    let h = Header { f: facts(t) }
+    h.f.focus = .Some(desk.base.PaneRef { line: t.pane.line, pane: bphux.state.PaneId.local(2) })
+    let scene = ui.Scene.open<Msg>(256, 320.0, 122.0)
+    scene.prefer(.Instant)
+    let shell = ui.Window.headless(.Dark)
+    let strip = strip_id(t)
+    let label = strip.child("label")
+    let maximize = strip.child("fill-window").child("press")
+    let _ = scene.step_with(h, mut shell, ui.OutlineText {}, draw_header)
+    assert scene.rect_of(maximize) is .None
+    scene.input_with(mut h, .Move { x: 5.0, y: 80.0 }, draw_header, press_header)
+    let _ = scene.step_with(h, mut shell, ui.OutlineText {}, draw_header)
+    assert scene.rect_of(maximize) is .None
+    let resting = scene.rect_of(label.child("title"))
+    scene.input_with(mut h, .Move { x: 5.0, y: 10.0 }, draw_header, press_header)
+    let _ = scene.step_with(h, mut shell, ui.OutlineText {}, draw_header)
+    assert scene.rect_of(label.child("title")) == resting
+    let r = scene.rect_of(maximize) ?? { assert false; return }
+    assert r.x == 300.0 - 2.0 * TOOL
+    assert scene.rect_of(strip.child("move-to-window")) is .None
+    scene.input_with(mut h, .Move { x: 120.0, y: 10.0 }, draw_header, press_header)
+    let _ = scene.step_with(h, mut shell, ui.OutlineText {}, draw_header)
+    let right: f32 = 300.0 - 4.0 * TOOL
+    for name in ["split-right", "split-down", "fill-window", "close-pane"] {
+        let button = scene.rect_of(strip.child(name).child("press")) ?? { assert false; return }
+        assert button.x == right && button.w == TOOL
+        right += TOOL
+        let x = button.x + button.w / 2.0
+        scene.input_with(mut h, .Move { x, y: 10.0 }, draw_header, press_header)
+        let _ = scene.step_with(h, mut shell, ui.OutlineText {}, draw_header)
+        // Leaving the terminal may have sent a mouse event before the click.
+        h.out.asks.clear()
+        let _ = scene.input_serial_with(mut h, .Down { x, y: 10.0 }, 1, draw_header, press_header)
+        let _ = scene.input_serial_with(mut h, .Up { x, y: 10.0 }, 1, draw_header, press_header)
+        if name == "split-right" || name == "split-down" || name == "fill-window" {
+            assert h.out.asks.len() == 2 && h.out.asks[0] is .Focus { on } && on == t.pane
+        } else { assert h.out.asks.len() == 1 }
+        assert h.out.asks[h.out.asks.len() - 1] is .Run { act, on: .Some(p) } && act.name == name && p == t.pane
+    }
+    scene.input_with(mut h, .Move { x: 310.0, y: 10.0 }, draw_header, press_header)
+    let _ = scene.step_with(h, mut shell, ui.OutlineText {}, draw_header)
+    assert scene.rect_of(maximize) is .None
+    scene.input_with(mut h, .Move { x: 5.0, y: 10.0 }, draw_header, press_header)
+    let _ = scene.step_with(h, mut shell, ui.OutlineText {}, draw_header)
+    assert scene.rect_of(maximize) is .Some(_)
+    assert scene.rect_of(label.child("title").child("kind")) is .Some(_)
+    let _ = scene.input_serial_with(mut h, .Down { x: 5.0, y: 10.0 }, 2, draw_header, press_header)
+    scene.input_with(mut h, .Move { x: 100.0, y: 10.0 }, draw_header, press_header)
+    assert h.out.asks.any({ a => a is .Carry { on, .. } && on == t.pane })
+}
+
+test "a focused narrow detached pane keeps a drag handle and pop-back without hovering" {
+    let t = tile_of()
+    t.name = "a long title that will not fit"
+    t.head = ui.Rect.new(0.0, 0.0, 100.0, 34.0)
+    t.at = ui.Rect.new(0.0, 34.0, 100.0, 60.0)
+    let h = Header { f: facts(t) }
+    h.f.detached = true
+    let scene = ui.Scene.open<Msg>(256, 100.0, 94.0)
+    scene.prefer(.Instant)
+    let shell = ui.Window.headless(.Dark)
+    let _ = scene.step_with(h, mut shell, ui.OutlineText {}, draw_header)
+    let strip = strip_id(t)
+    let title = scene.rect_of(strip.child("label").child("title")) ?? { assert false; return }
+    let pop = scene.rect_of(strip.child("pop-back").child("press")) ?? { assert false; return }
+    assert title.w >= 40.0 && title.right() <= pop.x && pop.right() == 100.0
+    assert scene.rect_of(strip.child("move-to-window")) is .None
+    let x = pop.x + pop.w / 2.0
+    let _ = scene.input_serial_with(mut h, .Down { x, y: 17.0 }, 1, draw_header, press_header)
+    let _ = scene.input_serial_with(mut h, .Up { x, y: 17.0 }, 1, draw_header, press_header)
+    assert h.out.asks[0] is .Run { act, on: .Some(p) } && act.name == "pop-back" && p == t.pane
+}
+
+test "a button in the head stays where it is when the pointer comes to it" {
+    let t = tile_of()
+    t.name = "shell"
+    t.head = ui.Rect.new(0.0, 0.0, 400.0, 22.0)
+    t.at = ui.Rect.new(0.0, 22.0, 400.0, 100.0)
+    t.below = 3
+    let h = Header { f: facts(t) }
+    h.f.focus = .Some(desk.base.PaneRef { line: t.pane.line, pane: bphux.state.PaneId.local(2) })
+    let scene = ui.Scene.open<Msg>(256, 400.0, 122.0)
+    scene.prefer(.Instant)
+    let shell = ui.Window.headless(.Dark)
+    let _ = scene.step_with(h, mut shell, ui.OutlineText {}, draw_header)
+    let below = strip_id(t).child("label").child("below")
+    let r = scene.rect_of(below) ?? { assert false; return }
+    let (x, y) = (r.x + r.w / 2.0, r.y + r.h / 2.0)
+    scene.input_with(mut h, .Move { x, y }, draw_header, press_header)
+    let _ = scene.step_with(h, mut shell, ui.OutlineText {}, draw_header)
+    assert scene.rect_of(below) is .Some(now) && now.x == r.x
+    h.out.asks.clear()
+    let _ = scene.input_serial_with(mut h, .Down { x, y }, 1, draw_header, press_header)
+    let _ = scene.input_serial_with(mut h, .Up { x, y }, 1, draw_header, press_header)
+    assert h.out.asks.any({ a => a is .Touch { on, touch: .Bottom } && on == t.pane })
+}
+
+/// Draws the head as it is now. The scene can't know that a test changed the facts.
+priv fn drawn(h: Header, mut scene: ui.Scene<Msg>, mut shell: ui.Window) {
+    scene.invalidate()
+    let _ = scene.step_with(h, mut shell, ui.OutlineText {}, draw_header)
+}
+
+/// The middle of each button in the row, by its name.
+priv fn buttons_in(scene: ui.Scene<Msg>, t: desk.base.Tile) -> Vec<(str, f32)> {
+    let label = strip_id(t).child("label")
+    let at: Vec<(str, f32)> = []
+    for name in ["answer", "again", "shut", "below"] { if scene.rect_of(label.child(name)) is .Some(r) { at.push((name.clone(), r.x + r.w / 2.0)) } }
+    at
+}
+
+/// A pane beside the one with the keyboard, whose head has several buttons.
+priv fn with_buttons(ended: bool, waits: bool, wide: f32) -> (Header, desk.base.Tile) {
+    let t = tile_of()
+    t.name = "shell"
+    t.state = .Some("working")
+    t.head = ui.Rect.new(0.0, 0.0, wide, 22.0)
+    t.at = ui.Rect.new(0.0, 22.0, wide, 100.0)
+    t.below = 3
+    if ended { t.over = .Some("exited 0"); t.ended = true }
+    let h = Header { f: facts(t) }
+    h.f.focus = .Some(desk.base.PaneRef { line: t.pane.line, pane: bphux.state.PaneId.local(2) })
+    if waits { h.f.waiting = [desk.base.Waiting { place: desk.base.Place { line: t.pane.line, pane: .Some(t.pane.pane.clone()) }, computer: "", name: "shell", asked: "q1" }] }
+    (h, t)
+}
+
+test "no button in the head moves when the keyboard comes, and news gives way to them in a narrow row" {
+    for ended in [false, true] { for waits in [false, true] {
+        let (h, t) = with_buttons(ended, waits, 700.0)
+        let scene = ui.Scene.open<Msg>(256, 700.0, 122.0)
+        scene.prefer(.Instant)
+        let shell = ui.Window.headless(.Dark)
+        drawn(h, mut scene, mut shell)
+        let was = buttons_in(scene, t)
+        assert was.len() == 1 + if ended { 2 } else { 0 } + if waits { 1 } else { 0 }
+        h.f.focus = .Some(t.pane.clone())
+        drawn(h, mut scene, mut shell)
+        assert buttons_in(scene, t) == was
+        h.f.frames[0].tiles[0].head.w = 340.0
+        h.f.frames[0].tiles[0].at.w = 340.0
+        drawn(h, mut scene, mut shell)
+        assert buttons_in(scene, t).len() == if ended { 2 } else { 1 } + if waits { 1 } else { 0 }
+    } }
+}
+
+test "a second click on a button of the head that went does nothing" {
+    for wide in [700.0f32, 340.0] { for ended in [false, true] { for waits in [false, true] { for name in ["below", "shut", "again"] {
+        // Answer may come to where Close was. It only opens the question.
+        if waits && name != "below" { continue }
+        let (h, t) = with_buttons(ended, waits, wide)
+        let scene = ui.Scene.open<Msg>(256, 700.0, 122.0)
+        scene.prefer(.Instant)
+        let shell = ui.Window.headless(.Dark)
+        drawn(h, mut scene, mut shell)
+        let all = buttons_in(scene, t)
+        let b = all[all.find_index({ b => b.0 == name }) ?? { continue }].clone()
+        scene.input_with(mut h, .Move { x: b.1, y: 11.0 }, draw_header, press_header)
+        // The first click has done its work.
+        if name != "below" { update(mut h.s, h.f, .Again { on: t.pane.clone() }, mut h.out) }
+        if name == "below" { h.f.frames[0].tiles[0].below = 0 } else { h.f.frames[0].tiles[0].over = .None; h.f.frames[0].tiles[0].ended = false; h.f.frames[0].tiles[0].below = 0 }
+        drawn(h, mut scene, mut shell)
+        assert ended && name == "below" || scene.rect_of(strip_id(t).child("close-pane")) is .Some(_)
+        h.out = desk.base.Out {}
+        let _ = scene.input_serial_with(mut h, .Down { x: b.1, y: 11.0 }, 2, draw_header, press_header)
+        let _ = scene.input_serial_with(mut h, .Up { x: b.1, y: 11.0 }, 2, draw_header, press_header)
+        assert h.out.asks.is_empty()
+    } } } }
+}
+
+test "the buttons of one that ended stand at the end, and no tool comes under a double click there" {
+    let t = tile_of()
+    t.name = "page"
+    t.head = ui.Rect.new(0.0, 0.0, 400.0, 22.0)
+    t.at = ui.Rect.new(0.0, 22.0, 400.0, 100.0)
+    t.ended = true
+    t.over = .Some("not started")
+    let h = Header { f: facts(t) }
+    h.f.focus = .Some(t.pane.clone())
+    let scene = ui.Scene.open<Msg>(256, 400.0, 122.0)
+    scene.prefer(.Instant)
+    let shell = ui.Window.headless(.Dark)
+    let strip = strip_id(t)
+    let _ = scene.step_with(h, mut shell, ui.OutlineText {}, draw_header)
+    let shut = scene.rect_of(strip.child("label").child("shut")) ?? { assert false; return }
+    assert shut.x + shut.w > 400.0 - 2.0 * desk.base.PAD && shut.x + shut.w <= 400.0
+    assert scene.rect_of(strip.child("close-pane").child("press")) is .None
+    let s = State {}
+    let out = desk.base.Out {}
+    let split: Vec<Msg> = [Msg.HeaderAction { on: t.pane.clone(), name: "split-right" }, Msg.HeaderAction { on: t.pane.clone(), name: "split-right" }]
+    update(mut s, h.f, .Shut { on: t.pane.clone() }, mut out)
+    let n = out.asks.len()
+    update(mut s, h.f, split.pop() ?? { return }, mut out)
+    assert out.asks.len() == n
+    heard(mut s, h.f, .Due { what: "pressed" }, mut out)
+    update(mut s, h.f, split.pop() ?? { return }, mut out)
+    assert out.asks.len() > n
+}
+
+test "a double click on Close shuts one of two that ended" {
+    let t = tile_of()
+    t.ended = true
+    let other = desk.base.PaneRef { line: t.pane.line, pane: bphux.state.PaneId { id: 77 } }
+    let f = facts(t)
+    let s = State {}
+    let out = desk.base.Out {}
+    update(mut s, f, .Shut { on: t.pane.clone() }, mut out)
+    let n = out.asks.len()
+    update(mut s, f, .Shut { on: other.clone() }, mut out)
+    std.test.assert_eq("asks of the second press", "${out.asks.len() - n}", "0")
+}
+
+test "the same menu stays at the edge of a touch header across a fold" {
+    for (window, wide) in [(393.0f32, 349.0f32), (320.0f32, 276.0f32), (951.0f32, 362.0f32), (951.0f32, 200.0f32)] {
+        let t = tile_of()
+        t.name = "shell"
+        t.head = ui.Rect.new(0.0, 0.0, wide, desk.base.TOUCH)
+        t.at = ui.Rect.new(0.0, desk.base.TOUCH, wide, 100.0)
+        let h = Header { f: facts(t) }
+        h.f.focus = .Some(t.pane.clone())
+        h.f.hand = .Some(desk.base.Hand {})
+        h.f.window = ui.WindowInfo { w: window, h: 400.0, scale: 3.0, focused: true }
+        let scene = ui.Scene.open<Msg>(256, window, 400.0)
+        scene.prefer(.Instant)
+        let shell = ui.Window.headless(.Dark)
+        drawn(h, mut scene, mut shell)
+        let strip = touched_strip()
+        for name in ["split-right", "split-down", "fill-window", "close-pane"] { assert scene.rect_of(strip.child(name)) is .None }
+        let r = scene.rect_of(strip.child("more").child("press")) ?? { assert false; return }
+        assert r.w == desk.base.TOUCH && r.h == desk.base.TOUCH && r.right() == wide
+        let _ = scene.input_serial_with(mut h, .Down { x: r.x + 22.0, y: 22.0 }, 1, draw_header, press_header)
+        let _ = scene.input_serial_with(mut h, .Up { x: r.x + 22.0, y: 22.0 }, 1, draw_header, press_header)
+        assert h.out.asks.any({ a => a is .Open { over } && over.what == "menu" })
+    }
+}
+
+test "under a finger the button to the conversation is as high as the head and stands beside the menu" {
+    for text in [0.8f32, 1.0, 1.3, 2.0] { for wide in [349.0f32, 276.0] { for waits in [false, true] { for kind in [bphux.state.Shown.Terminal, bphux.state.Shown.Talk] {
+        let (h, _) = with_buttons(false, waits, wide)
+        h.f.frames[0].tiles[0].head.h = desk.base.TOUCH
+        h.f.frames[0].tiles[0].below = 0
+        h.f.frames[0].tiles[0].has_talk = true
+        h.f.frames[0].tiles[0].kind = kind
+        let t = h.f.frames[0].tiles[0].clone()
+        h.f.focus = .Some(t.pane.clone())
+        h.f.hand = .Some(desk.base.Hand { text })
+        h.f.window = ui.WindowInfo { w: wide + 44.0, h: 400.0, scale: 3.0, focused: true }
+        let scene = ui.Scene.open<Msg>(256, wide + 44.0, 400.0)
+        scene.prefer(.Instant)
+        let shell = ui.Window.headless(.Dark)
+        drawn(h, mut scene, mut shell)
+        let label = touched_strip().child("label")
+        let talk = scene.rect_of(label.child("talk")) ?? { assert false; return }
+        let title = scene.rect_of(label.child("title")) ?? { assert false; return }
+        let menu = scene.rect_of(touched_strip().child("more")) ?? { assert false; return }
+        assert talk.h == desk.base.TOUCH && talk.w >= desk.base.TOUCH && menu.right() == wide
+        let last = if waits { scene.rect_of(label.child("answer")) ?? { assert false; return } } else { talk }
+        assert title.right() <= talk.x && last.x >= talk.x && last.right() <= menu.x
+    } } } }
+}
+
+test "under a finger every button of the head is as high as it, wide enough and inside it" {
+    for (window, wide) in [(393.0f32, 349.0f32), (320.0f32, 276.0f32), (951.0f32, 700.0f32)] { for ended in [false, true] { for waits in [false, true] {
+        let (h, _) = with_buttons(ended, waits, wide)
+        h.f.frames[0].tiles[0].head.h = desk.base.TOUCH
+        let t = h.f.frames[0].tiles[0].clone()
+        h.f.focus = .Some(t.pane.clone())
+        h.f.hand = .Some(desk.base.Hand {})
+        h.f.window = ui.WindowInfo { w: window, h: 400.0, scale: 3.0, focused: true }
+        let scene = ui.Scene.open<Msg>(256, window, 400.0)
+        scene.prefer(.Instant)
+        let shell = ui.Window.headless(.Dark)
+        drawn(h, mut scene, mut shell)
+        let end = if scene.rect_of(touched_strip().child("more")) is .Some(m) { m.x } else { wide }
+        let seen: Vec<str> = []
+        for name in ["answer", "again", "shut", "below"] {
+            let r = scene.rect_of(touched_strip().child("label").child(name)) ?? { continue }
+            seen.push(name.clone())
+            assert r.h == desk.base.TOUCH && r.w >= desk.base.TOUCH && r.right() <= end
+        }
+        // In a small window the foot of the pane has the others.
+        let large = window > 600.0
+        assert seen.contains("answer") == waits && seen.contains("shut") == (ended && large) && seen.contains("again") == (ended && large)
+        assert seen.contains("below") == large
+        assert (scene.rect_of(touched_strip().child("more")) is .Some(_)) == !(ended && large)
+    } } }
+}

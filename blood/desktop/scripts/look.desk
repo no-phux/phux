@@ -1,0 +1,19 @@
+# Light finder. The menu is opened by name, not by a point.
+focus
+linux key ctrl-shift-,
+mac key cmd-,
+wait Settings
+click Theme
+wait keep it
+click Light
+wait Settings
+key escape
+linux key ctrl-shift-k
+mac key cmd-k
+wait Commands
+shot finder-light.png
+key escape
+# A program that asks what is behind its text hears of the theme that is on, in a pane that was there before it.
+type clear; bash -c 'stty raw -echo min 0 time 20; printf "\033]11;?\033\\"; dd bs=1 count=28 2>/dev/null | cut -c6-; stty sane'
+key enter
+wait rgb:f

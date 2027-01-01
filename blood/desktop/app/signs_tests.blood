@@ -1,0 +1,29 @@
+namespace desk.app
+
+test "a bell is heard only by who wants it, and many at once as one" {
+    let a = app_with("")
+    a.now = 5000000000
+    a.lines[0].core.bells = 1
+    a.hear_bells()
+    assert !a.effects.any({ e => e is .Ring })
+    a.manner.bell = true
+    a.lines[0].core.bells = 3
+    a.hear_bells()
+    a.lines[0].core.bells = 1
+    a.now += 1000
+    a.hear_bells()
+    assert a.effects.len() - a.effects.filter({ e => !(e is .Ring) }).len() == 1
+}
+
+test "the keyboard is kept from other apps while a password is typed on a Mac" {
+    let a = app_with("")
+    attached(mut a, 0, [1, 2])
+    a.windows[0].facts.window.focused = true
+    a.lines[0].core.client.panes[0].password = true
+    a.mac = false
+    assert !a.types_secret()
+    a.mac = true
+    assert a.types_secret()
+    a.windows[0].facts.window.focused = false
+    assert !a.types_secret()
+}

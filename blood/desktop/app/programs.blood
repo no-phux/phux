@@ -1,0 +1,128 @@
+/// What programs want of the person's own computer: its clipboard, and links opened.
+namespace desk.app
+
+/// Carries out what came from the programs of each connection.
+pub fn App.hear_programs(mut a: App) {
+    for i in 0..a.lines.len() {
+        let here = a.typed_in(a.lines[i].id)
+        let used = a.is_used(a.lines[i].id)
+        a.lines[i].core.reads_here = here is .Some(_)
+        a.lines[i].core.copies_here = used
+        if std.mem.take(mut a.lines[i].core.opening) is .Some(o) {
+            a.effects.push(.Reach { to: Reach { line: a.lines[i].id.n, computer: a.lines[i].computer.clone(), url: o.url.clone(), port: o.port, endpoint: a.endpoint(a.lines[i].computer) } })
+        }
+        let said = std.mem.replace(mut a.lines[i].core.tty, std.bytes.Bytes.new())
+        if said.len() == 0 { continue }
+        if !used { continue }
+        for c in clips(std.text.from_utf8(said.view_of().to_vec()) ?? "") {
+            match c {
+                .Read => if here is .Some(win) { a.effects.push(.Paste { to: Asker { win, area: "program", what: "${a.lines[i].id.n}" } }) },
+                .Write { text } => a.effects.push(.Copy { text: text.clone() }),
+                .Open { .. } => {},
+            }
+        }
+    }
+}
+
+/// Opens a link that a pane shows. `localhost` in it is the pane's own computer.
+pub fn App.reach(mut a: App, on: desk.base.PaneRef, url: str) {
+    let n = a.line(on.line) ?? { return }
+    let computer = a.lines[n].computer.clone()
+    let back: Option<bphux.state.WayBack> = if computer.is_empty() || !on.pane.host.is_empty() { .None } else { bphux.state.way_back(url) }
+    let to = Reach { line: on.line.n, computer, url: url.clone() }
+    if back is .Some(w) { to.url = w.url.clone(); to.port = .Some(w.port); to.endpoint = a.endpoint(to.computer) }
+    a.effects.push(.Reach { to })
+}
+
+priv fn App.endpoint(a: App, computer: str) -> str {
+    for h in a.hosts { if h.name == computer { return h.endpoint.clone() } }
+    ""
+}
+
+/// Whether a window has its keyboard in a pane of that connection, also behind the windows of others: what is
+/// copied there while the person looks elsewhere is still for them.
+priv fn App.is_used(a: App, line: desk.base.LineId) -> bool {
+    a.windows.any { w => match w.facts.focus { .Some(p) => p.line == line, .None => false } }
+}
+
+/// The window in use, when it has the keyboard in a pane of that connection.
+priv fn App.typed_in(a: App, line: desk.base.LineId) -> Option<u32> {
+    for w in a.windows { if w.facts.window.focused { if w.facts.focus is .Some(p) && p.line == line { return .Some(w.id) } } }
+    .None
+}
+
+/// The clipboard's part in what the client has for a terminal: `52;c;BASE64`, or `?` to read it.
+priv fn clips(said: str) -> Vec<desk.base.Wants> {
+    let out: Vec<desk.base.Wants> = []
+    let parts = said.split("\x1b]52;c;")
+    for i in 1..parts.len() {
+        let part: view str = parts[i]
+        let end = part.find("\x07") ?? part.find("\x1b") ?? part.len()
+        if part[..end] == "?" { out.push(.Read); continue }
+        let raw = std.enc.base64_decode_vec(std.bytes.of_str(part[..end]), .Standard) ?? { continue }
+        out.push(.Write { text: std.text.from_utf8(raw) ?? { continue } })
+    }
+    out
+}
+
+/// The clipboard, for the program that waits for it.
+pub fn App.answer(mut a: App, line: str, text: str) {
+    let n = std.num.parse_u64(line) ?? { return }
+    let k = a.numbered(n.to_u32()) ?? { return }
+    a.lines[k].core.clipboard(std.bytes.of_str(std.enc.base64_str(std.bytes.of_str(text), .Standard)))
+}
+
+/// The page that a pane in this window asks for is asked about beside it. One that no window shows waits in the list.
+/// True when one came up.
+pub fn App.show_pages(mut a: App, w: u64) -> bool {
+    let came = false
+    for f in a.windows[w].facts.frames { for t in f.tiles { if a.line(t.pane.line) is .Some(n) && a.lines[n].core.show_page_of(t.pane.pane) { came = true } } }
+    came
+}
+
+/// What the program in a pane waits to be allowed. The connection has one such question at a time.
+priv fn wants(c: bphux.state.Core, pane: bphux.state.PaneId) -> Option<desk.base.Wants> {
+    if c.client.overlay is .Some(.Link { link }) {
+        return if link.pane == pane { .Some(.Open { url: link.url.clone(), host: link.host.clone(), note: link.note.clone(), ready: c.now_ns >= link.ready_ns() }) } else { .None }
+    }
+    let .Some(.Confirm { yes, .. }) = c.client.overlay else { return .None }
+    if yes is .ReadClipboard { pane: p } { if p == pane { return .Some(.Read) } }
+    if yes is .CopyText { text } { if c.client.focus() == .Some(pane) { return .Some(.Write { text: text.clone() }) } }
+    .None
+}
+
+/// How the program of a pane ended, or why it is out of reach. True when nothing went wrong.
+priv fn ending(ended: Option<bphux.state.Ended>, down: bool, host: str) -> (Option<str>, bool) {
+    if ended is .Some(e) { return (.Some(bphux.screen.ended_text(e)), e.status == .Some(0)) }
+    if down { return (.Some(if host.is_empty() { "its computer is not reached" } else { "${host} is not reached" }), false) }
+    (.None, true)
+}
+
+/// Something was let go over a window. It goes to the pane under the pointer, and files to its computer first.
+pub fn App.dropped(mut a: App, win: u32, x: f32, y: f32, what: native.Dropped) {
+    let w = a.window(win) ?? { return }
+    let on: Option<desk.base.PaneRef> = .None
+    for f in a.windows[w].facts.frames { for t in f.tiles { if t.at.contains(x, y) { on = .Some(t.pane.clone()) } } }
+    let .Some(on) = on else { return }
+    if a.windows[w].facts.over.any({ o => !desk.base.is_beside(o.area) }) { return }
+    if what is .Items(items) { if a.sends_drop(win, on, items) { return } }
+    a.told(w, .Pane(.Dropped { on, text: match what { .Items(items) => desk.pane.quoted(items), .Text(text) => text.clone() } }))
+    if a.over_of(win) is .Some(_) { a.opened = .Some(win) }
+}
+
+/// Gives the window what it needs of the images in its panes, and takes back what is out of sight.
+/// True when there is more to draw.
+pub fn App.sync_images(mut a: App, win: u32, mut to: ui.Window) -> bool needs { ui.WindowHost } {
+    a.panes.release(win, mut to)
+    let w = a.window(win) ?? { return false }
+    a.windows[w].sync_frost(mut to)
+    let seen: Vec<desk.base.PaneRef> = []
+    for f in a.windows[w].facts.frames { for t in f.tiles { seen.push(t.pane.clone()) } }
+    let changed = false
+    for on in seen {
+        let n = a.line(on.line) ?? { continue }
+        let k = a.lines[n].core.client.panes.find_index({ p => p.id == on.pane }) ?? { continue }
+        if a.panes.sync(on, mut a.lines[n].core.client.panes[k], win, mut to) { changed = true }
+    }
+    changed
+}

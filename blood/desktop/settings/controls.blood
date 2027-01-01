@@ -1,0 +1,221 @@
+namespace desk.settings
+
+/// The first setting of each section. The keyboard still walks the whole sheet.
+priv fn sections(rows: [str]) -> Vec<u64> {
+    [i + 1 for i in 0..rows.len() if is_group(rows[i])]
+}
+
+priv fn bounds(rows: [str], at: u64) -> (u64, u64) {
+    let start: u64 = 1
+    for first in sections(rows) {
+        if first > at { return (start, first - 1) }
+        start = first
+    }
+    (start, rows.len())
+}
+
+priv const TAB_H: f32 = 36.0
+
+priv fn navigation_rows(rows: [str], terminal: bool) -> Vec<u64> {
+    let first = sections(rows)
+    if terminal { return [i for i in first if terminal_group(rows[i - 1])] }
+    [i for i in first if rows[i - 1] == parent_group(rows[i - 1])]
+}
+
+priv fn current_group(rows: [str], start: u64) -> str {
+    if start == 0 { "" } else { rows[start - 1].clone() }
+}
+
+priv fn parent_group(group: str) -> str {
+    if terminal_group(group) { "group-terminal" } else { group.clone() }
+}
+
+/// How many tabs stand side by side without one that is cut, and how high all of them are.
+priv fn tab_rows(f: desk.base.Facts, rows: [str], terminal: bool) -> (u64, f32) {
+    let shown = navigation_rows(rows, terminal)
+    let n = std.num.max(shown.len(), 1)
+    if f.hand is .None { return (n, TAB_H) }
+    let widest: u64 = 0
+    for first in shown { widest = std.num.max(widest, desk.base.cells_of(tab_title(rows[first - 1], terminal))) }
+    let need = widest.to_f32() * 0.46 * tab_size(f) + 6.0
+    let room = f.window.w - 2.0 * (desk.base.AROUND + desk.base.PAD) - 6.0
+    let beside = std.num.clamp((room / need).to_u64(), 1, n)
+    // Two and two look better than three and one.
+    if beside < n && beside * 2 > n { beside = (n + 1) / 2 }
+    let down = (n + beside - 1) / beside
+    (beside, down.to_f32() * f.room_for(TAB_H))
+}
+
+priv fn tab_size(f: desk.base.Facts) -> f32 {
+    if f.window.w >= 440.0 { return f.bar_size(desk.base.BODY) }
+    f.bar_size(if f.hand is .Some(_) { desk.base.TINY } else { desk.base.SMALL })
+}
+
+priv fn tab_title(group: str, terminal: bool) -> str { if terminal { group_title(group) } else { section_title(group) } }
+
+priv fn tabs(f: desk.base.Facts, rows: [str], current: str, terminal: bool, mut v: ui.View<Msg>) {
+    let size = tab_size(f)
+    let track = ui.Style { bg: .Some(f.look.side), radius: f.look.finish.control, pad: ui.Insets.all(3.0) }
+    let key = if terminal { "terminal" } else { "sections" }
+    let shown = navigation_rows(rows, terminal)
+    let (beside, high) = tab_rows(f, rows, terminal)
+    v.col(key, ui.Box { w: .Fill, h: .Fixed { pt: high }, gap: 2.0, style: v.style(track) }) { mut v =>
+        for down in 0..(shown.len() + beside - 1) / beside {
+            v.row_at("tabs", down, ui.Box { w: .Fill, h: .Fill, gap: 2.0 }) { mut v => tab_row(f, rows, shown[down * beside..std.num.min((down + 1) * beside, shown.len())], current, terminal, size, mut v) }
+        }
+    }
+    v.describe_label(if terminal { "Terminal settings" } else { "Settings navigation" })
+}
+
+priv fn tab_row(f: desk.base.Facts, rows: [str], shown: [u64], current: str, terminal: bool, size: f32, mut v: ui.View<Msg>) {
+    for first in shown {
+        let group = rows[first - 1].clone()
+        let title = tab_title(group, terminal)
+        let here = if terminal { group == current } else { group == parent_group(current) }
+        let style = desk.base.row_ground(f, here)
+        v.row(group, ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, style: v.style(style) }) { mut v =>
+            v.on_click(.Section { first })
+            v.describe(if here { ui.SELECTED } else { 0 }, "")
+            v.describe_label(title)
+            let ink = if here { f.look.text } else { f.look.quiet }
+            v.text("name", title, v.style(ui.Style { font: ui.Font.sized(size, ui.FACE_MEDIUM), ..desk.base.words(size, ink) }))
+        }
+    }
+}
+
+priv fn size_keys(f: desk.base.Facts, usual: str) -> str {
+    let less = f.keys_of("smaller-text")
+    let more = f.keys_of("bigger-text")
+    if less.is_empty() || more.is_empty() { usual.clone() } else { "${less}   /   ${more}" }
+}
+
+priv fn setting(f: desk.base.Facts, name: str, value: str, i: u64, here: bool, mut v: ui.View<Msg>) {
+    let (title, help) = words_of(name)
+    let ground = ui.Style { pad: ui.Insets.xy(desk.base.PAD, 0.0), ..desk.base.row_ground(f, here) }
+    v.row("setting${i}", ui.Box { w: .Fill, h: .Fixed { pt: setting_high(f) }, align: .Center, gap: desk.base.PAD, style: v.style(ground) }) { mut v =>
+        v.on_click(.Pick { row: i })
+        v.describe(0, value)
+        v.describe_label(title)
+        if stacks(f) && !switched(name) {
+            // In the place of its help, which would be cut.
+            v.col("below", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }) { mut v =>
+                desk.base.one_line("name", title, .Fill, ui.Style { font: ui.Font.sized(f.text_size(desk.base.BODY), ui.FACE_MEDIUM), ..desk.base.words(f.text_size(desk.base.BODY), f.look.text) }, mut v)
+                v.row("control", ui.Box { w: .Fill, h: .Hug, gap: desk.base.PAD, align: .Center }) { mut v => choice_of(f, name, value, i, mut v) }
+            }
+            return
+        }
+        v.col("label", ui.Box { w: .Fill, h: .Hug, gap: 3.0 }) { mut v =>
+            desk.base.one_line("name", title, .Fill, ui.Style { font: ui.Font.sized(f.text_size(desk.base.BODY), ui.FACE_MEDIUM), ..desk.base.words(f.text_size(desk.base.BODY), f.look.text) }, mut v)
+            desk.base.one_line("help", if name == "size" { size_keys(f, help) } else { help }, .Fill, desk.base.words(f.text_size(if f.hand is .Some(_) { desk.base.TINY } else { desk.base.SMALL }), f.look.quiet), mut v)
+        }
+        choice_of(f, name, value, i, mut v)
+    }
+}
+
+/// How high each row is. A name with its choice below it needs a line and a button.
+priv fn setting_high(f: desk.base.Facts) -> f32 {
+    let high = f.room_for(SETTING_H)
+    if stacks(f) { std.num.max(high, f.text_size(desk.base.BODY).round() + f.press_high() + 20.0) } else { high }
+}
+
+/// Whether the letters are too large for a name and its value side by side.
+priv fn stacks(f: desk.base.Facts) -> bool { if f.hand is .Some(h) { h.text > 1.0 && desk.base.dialog_wide(f, WIDE) < 316.0 * h.text } else { false } }
+
+priv fn choice_of(f: desk.base.Facts, name: str, value: str, i: u64, mut v: ui.View<Msg>) {
+    if name == "pane-material" { material_tiles(f, value, i, mut v) } else { control(f, name, value, i, mut v) }
+}
+
+priv fn material_tiles(f: desk.base.Facts, value: str, row: u64, mut v: ui.View<Msg>) {
+    let touch = f.hand is .Some(_)
+    let compact = f.window.w < 400.0 || stacks(f)
+    let high = if touch { f.press_high() } else { 42.0 }
+    v.row("materials", ui.Box { w: if touch { .Fill } else { .Hug }, h: .Fixed { pt: high }, gap: 6.0 }) { mut v =>
+        for title in ["Classic", "Glass"] {
+            let selected = title == value
+            let glass = title == "Glass"
+            let tile = material_style(f, selected)
+            let width = if compact { 62.0 } else { 106.0 }
+            v.row(title, ui.Box { w: if touch { .Fill } else { .Fixed { pt: width } }, h: .Fill, align: .Center, justify: .Center, gap: 6.0, style: v.style(tile) }) { mut v =>
+                v.on_click(.Adjust { row, by: if glass { 1 } else { -1 } })
+                v.describe(if selected { ui.SELECTED } else { 0 }, "")
+                v.describe_label("${title} pane material")
+                if !compact { miniature(glass, mut v) }
+                material_title(f, title, selected, mut v)
+            }
+        }
+    }
+}
+
+priv fn material_style(f: desk.base.Facts, selected: bool) -> ui.Style {
+    let edge = if selected { f.look.accent } else { f.look.edge }
+    ui.Style {
+        bg: .Some(f.look.side), radius: f.look.finish.control,
+        border: .Some(edge), border_w: if selected { 2.0 } else { 1.0 },
+    }
+}
+
+priv fn material_title(f: desk.base.Facts, title: str, selected: bool, mut v: ui.View<Msg>) {
+    let face = if selected { ui.FACE_SEMIBOLD } else { ui.FACE_MEDIUM }
+    let size = f.bar_size(desk.base.SMALL)
+    v.text("title", title, v.style(ui.Style { font: ui.Font.sized(size, face), ..desk.base.words(size, f.look.text) }))
+}
+
+/// The same sky behind each terminal makes the difference visible in any theme.
+priv fn miniature(glass: bool, mut v: ui.View<Msg>) {
+    let sky = ui.Gradient { from: ui.Color.srgb(68, 195, 226, 1.0), to: ui.Color.srgb(151, 92, 231, 1.0), vertical: false }
+    let scene = ui.Style { gradient: .Some(sky), radius: 5.0, pad: ui.Insets.all(4.0) }
+    v.col("preview", ui.Box.fixed(38.0, 28.0).with_style(v.style(scene))) { mut v =>
+        let white = ui.Color.srgb(255, 255, 255, 1.0)
+        let pane = ui.Style {
+            bg: .Some(ui.Color.srgb(24, 30, 48, if glass { 0.34 } else { 1.0 })),
+            border: .Some(white.with_alpha(if glass { 0.76 } else { 0.2 })), border_w: 1.0,
+            radius: 3.0, pad: ui.Insets.all(4.0),
+        }
+        v.col("screen", ui.Box.fill().with_style(v.style(pane))) { mut v =>
+            let ink = v.style(ui.Style { bg: .Some(white), radius: 1.0 })
+            v.rect("line", ui.Box.fixed(16.0, 2.0).with_style(ink))
+            v.rect("space", ui.Box.fixed(1.0, 3.0))
+            v.rect("prompt", ui.Box.fixed(7.0, 2.0).with_style(ink))
+        }
+    }
+}
+
+priv fn control(f: desk.base.Facts, name: str, value: str, i: u64, mut v: ui.View<Msg>) {
+    if name == "check-update" {
+        desk.base.button(f, "check", value, .Main, mut v, .Pick { row: i })
+        return
+    }
+    let ink = desk.base.words(f.text_size(desk.base.SMALL), f.look.text)
+    if stepper(name) {
+        desk.base.button(f, "less", "−", .Calm, mut v, .Adjust { row: i, by: -1 })
+        v.describe_label("Decrease ${label(name)}")
+        v.text("value", value, v.style(ink))
+        desk.base.button(f, "more", "+", .Calm, mut v, .Adjust { row: i, by: 1 })
+        v.describe_label("Increase ${label(name)}")
+        return
+    }
+    if switched(name) {
+        toggle(f, value == "On", mut v)
+        return
+    }
+    let box = ui.Style { pad: ui.Insets.xy(desk.base.PAD, 0.0), radius: f.look.finish.control, bg: .Some(f.look.side) }
+    v.row("choice", ui.Box { w: .Hug, max_w: if stacks(f) { f.window.w * 0.8 } else { std.num.min(f.window.w * 0.44, 240.0) }, h: .Fixed { pt: f.room_for(desk.base.BUTTON) }, align: .Center, gap: desk.base.PAD, style: v.style(box) }) { mut v =>
+        desk.base.one_line("value", value, .Hug, ink, mut v)
+        v.text("arrow", "›", v.style(desk.base.words(f.text_size(desk.base.TITLE), f.look.quiet)))
+    }
+}
+
+priv fn stepper(name: str) -> bool {
+    match name { "size" | "padding" | "scrollback" | "motion" | "cursor-motion" | "laser-strength" => true, _ => false }
+}
+
+priv fn switched(name: str) -> bool {
+    match name { "copy" | "bell" | "notes" | "icon" | "rounded" | "laser" | "lightning" => true, _ => false }
+}
+
+priv fn toggle(f: desk.base.Facts, on: bool, mut v: ui.View<Msg>) {
+    let track = ui.Style { bg: .Some(if on { f.look.accent } else { f.look.edge }), radius: f.look.finish.pill, pad: ui.Insets.all(3.0) }
+    v.row("switch", ui.Box { w: .Fixed { pt: 34.0 }, h: .Fixed { pt: 20.0 }, justify: if on { .End } else { .Start }, style: v.style(track) }) { mut v =>
+        v.rect("knob", ui.Box { w: .Fixed { pt: 14.0 }, h: .Fixed { pt: 14.0 }, style: v.style(ui.Style { bg: .Some(if on { f.look.ground } else { f.look.text }), radius: f.look.finish.pill }) })
+    }
+}

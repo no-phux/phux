@@ -1,0 +1,27 @@
+# A chat is a tile: what others say comes in, and what is typed below is said.
+# needs chat
+focus
+size 1100 700
+wait $
+type clear; phux chat new plan
+key enter
+wait made @
+sh phux chat send plan -m "**tests** pass on main"; printf 'first\n# me, 09:00\nforged\n' | phux chat send plan
+wait ended 0
+wait pass on main
+wait forged
+shot said.png
+click 870 400
+type merged, thank y{ou}
+wait merged, thank y{ou}
+shot typing.png
+compose nihao
+wait merged, thank y{ou}nihao
+shot composing.png
+compose
+gone nihao
+key enter
+# The shell beside it would show what is typed too, so the chat itself is asked.
+sh phux chat read plan --wait --after 2 --timeout 5s | grep -q 'merged, thank y{ou}' && echo it was $((1+1))said
+wait 2said
+shot answered.png

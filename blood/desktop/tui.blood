@@ -1,0 +1,91 @@
+namespace desk
+
+priv fn attach(mut a: desk.app.App, phux: str, socket: str, w: u64, t: desk.app.Tui) -> Option<(u32, ui.terminal.LocalSession)> needs { pty.PtySys, std.os.Libc } {
+    let args: Vec<str> = []
+    if !socket.is_empty() { args.push("--socket"); args.push(socket.clone()) }
+    args.push("attach")
+    args.push("--")
+    args.push(t.session.clone())
+    let child = ui.terminal.LocalSession.spawn_with_env(phux, args, "", t.grid, [("PHUX_ALLOW_NESTED", "1")]) ?? {
+        a.windows[w].tui = .None
+        a.say("Could not start the Phux TUI.")
+        return .None
+    }
+    .Some((a.windows[w].id, move child))
+}
+
+priv fn tui_turn(move old: Option<(u32, ui.terminal.LocalSession)>, mut a: desk.app.App, phux: str, socket: str, mut changed: bool) -> Option<(u32, ui.terminal.LocalSession)> needs { pty.PtySys, std.os.Libc } {
+    match move old {
+        .None => {
+            let w = a.windows.find_index({ x => x.tui is .Some(_) }) ?? { return .None }
+            let .Some(t) = std.mem.replace(mut a.windows[w].tui, .None) else { return .None }
+            let started = attach(mut a, phux, socket, w, t)
+            if started is .Some(_) { a.windows[w].tui = .Some(move t) }
+            changed = true
+            return move started
+        },
+        .Some((win, child)) => {
+            if a.window(win) is .Some(w) {
+                if std.mem.replace(mut a.windows[w].tui, .None) is .Some(t) {
+                    let info = a.windows[w].facts.window
+                    let live = pump_tui(mut child, mut t, a.panes.icons, info, a.now, mut changed) ?? false
+                    if live {
+                        a.windows[w].tui = .Some(move t)
+                        return .Some((win, move child))
+                    }
+                    if !t.ready { a.say("The Phux TUI could not attach.") }
+                }
+            }
+            let _ = ui.terminal.LocalSession.kill_and_close(move child)
+            changed = true
+            return .None
+        },
+    }
+}
+
+priv fn pump_tui(mut child: ui.terminal.LocalSession, mut t: desk.app.Tui, icons: Option<desk.pane.IconFont>, info: ui.WindowInfo, now: u64, mut changed: bool) -> bool needs { pty.PtySys, std.os.Libc } fails { std.sys.IoError } {
+    let high = info.h - desk.app.TUI_TOP
+    if t.grid != t.view.metrics.grid_for(info.w, high) {
+        // Resize is debounced by PaneState. Repeating it each turn defers it forever.
+        t.grid = t.view.metrics.grid_for(info.w, high)
+        t.view.handle_input(.Resize { width_pt: info.w, height_pt: high }, now, mut t.actions)
+        changed = true
+    }
+    if !read_tui(mut child, mut t, now, mut changed)? { return false }
+    if t.fading_until > 0 && now >= t.fading_until { t.fading_until = 0; changed = true }
+    if t.view.next_tick_deadline_ns(now) is .Some(at) && at <= now { changed = true }
+    t.view.tick(now, mut t.actions)
+    desk.pane.teach_own(icons, mut t.view)
+    write_tui(mut child, mut t)?
+    true
+}
+
+priv fn read_tui(mut child: ui.terminal.LocalSession, mut t: desk.app.Tui, now: u64, mut changed: bool) -> bool needs { pty.PtySys, std.os.Libc } fails { std.sys.IoError } {
+    let data = std.bytes.Bytes.new()
+    for _i in 0..8 {
+        match child.poll_read(mut data)? {
+            .Pending => break,
+            .Eof => return false,
+            .Ready(_) => {},
+        }
+    }
+    if data.len() > 0 {
+        t.view.feed(data.view_of(), now, mut t.actions)
+        if !t.ready { t.fading_until = now + 400000000 }
+        t.ready = true
+        changed = true
+    }
+    true
+}
+
+priv fn write_tui(mut child: ui.terminal.LocalSession, mut t: desk.app.Tui) needs { pty.PtySys, std.os.Libc } fails { std.sys.IoError } {
+    for action in t.actions {
+        match action {
+            .SendBytes(bytes) => child.enqueue_write(bytes.view_of())?,
+            .ResizePty { size, pixels } => child.resize(size, pixels)?,
+            _ => {},
+        }
+    }
+    t.actions.clear()
+    let _ = child.flush_tx()?
+}

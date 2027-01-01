@@ -1,0 +1,60 @@
+# The finder: empty shows the sessions, typing finds a command.
+focus
+wait $
+linux key ctrl-shift-k
+mac key cmd-k
+wait Commands
+shot finder.png
+type spl
+linux wait Ctrl+Shift+D
+mac wait Cmd+D
+shot finder-split.png
+key enter
+gone Commands
+wait shell @3
+# Letters outside ASCII go one at a time, and Tab moves the marked row. What is typed stays in the field.
+linux key ctrl-shift-k
+mac key cmd-k
+wait Commands
+type wä漢
+key backspace
+key backspace
+type or
+key tab
+type k
+wait work
+key escape
+gone Sessions
+# A line that is found is shown in its pane, though it is far above. Return takes it at once.
+type clear; seq 1 300; echo up-there$((1+1)); seq 301 $((300+299))
+key enter
+wait 599
+linux key ctrl-shift-k
+mac key cmd-k
+wait Commands
+type up-there
+wait In panes
+key enter
+wait Older match
+wait 1 of 1
+wait up-there2
+key escape
+gone Older match
+# A row that waited for a key does not wait after the page is closed, and takes no letter.
+run keys
+wait change it
+key enter
+wait Press the new key
+key space
+wait is typed in panes, so it needs
+key escape
+gone Press the new key
+linux key ctrl-shift-k
+mac key cmd-k
+wait Commands
+key space
+key escape
+gone Sessions
+type echo a b$((1+1))
+key enter
+wait a b2

@@ -1,0 +1,77 @@
+/// The app's own font of icons: letters of private use, which no font of a system has.
+namespace desk.pane
+
+/// Where its tables are. The numbers of a font file are big-endian.
+pub struct IconFont { bytes: Vec<u8>, groups: u64, count: u64, places: u64, wide_places: bool, forms: u64, pub em: f32, pub advance: f32,
+    /// How far above the middle of its line a capital of the panes' font has its own, in sizes of that font.
+    pub lift: f32 = 0.0 }
+
+/// The first bytes of a form are its count of outlines and its box.
+priv const FORM_HEAD: u64 = 10
+/// A form with no outline.
+priv const EMPTY: [u8; 10] = [0; 10]
+
+priv fn u16_at(b: [u8], at: u64) -> u64 { if at + 2 <= b.len() { std.bytes.load_u16_be(b, at).to_u64() } else { 0 } }
+priv fn u32_at(b: [u8], at: u64) -> u64 { if at + 4 <= b.len() { std.bytes.load_u32_be(b, at).to_u64() } else { 0 } }
+priv fn i16_at(b: [u8], at: u64) -> f32 { if at + 2 <= b.len() { std.bytes.load_i16_be(b, at).to_f32() } else { 0.0 } }
+
+priv fn table(b: [u8], name: str) -> Option<u64> {
+    for i in 0..u16_at(b, 4) {
+        let at = 12 + 16 * i
+        if at + 16 > b.len() { return .None }
+        if b[at..at + 4] == std.bytes.of_str(name) { return .Some(u32_at(b, at + 8)) }
+    }
+    .None
+}
+
+/// Where the groups of letters are that reach beyond the first plane.
+priv fn groups_of(b: [u8]) -> Option<u64> {
+    let map = table(b, "cmap")?
+    for i in 0..u16_at(b, map + 2) {
+        let at = map + u32_at(b, map + 8 + 8 * i)
+        if u16_at(b, at) == 12 { return .Some(at) }
+    }
+    .None
+}
+
+pub fn IconFont.read(move bytes: Vec<u8>) -> Option<IconFont> {
+    let groups = groups_of(bytes)?
+    let head = table(bytes, "head")?
+    let lines = table(bytes, "hhea")?
+    let places = table(bytes, "loca")?
+    let forms = table(bytes, "glyf")?
+    let (em, advance) = (i16_at(bytes, head + 18), i16_at(bytes, lines + 10))
+    if em <= 0.0 || advance <= 0.0 { return .None }
+    let (count, wide_places) = (u32_at(bytes, groups + 12), u16_at(bytes, head + 50) == 1)
+    .Some(IconFont { bytes: move bytes, groups: groups + 16, count, places, wide_places, forms, em, advance })
+}
+
+priv fn IconFont.number(f: IconFont, letter: u64) -> Option<u64> {
+    let (from, to) = (0u64, f.count)
+    while from < to {
+        let mid = (from + to) / 2
+        let at = f.groups + 12 * mid
+        if letter > u32_at(f.bytes, at + 4) { from = mid + 1 }
+        else if letter < u32_at(f.bytes, at) { to = mid }
+        else { return .Some(u32_at(f.bytes, at + 8) + letter - u32_at(f.bytes, at)) }
+    }
+    .None
+}
+
+priv fn IconFont.place(f: IconFont, n: u64) -> u64 {
+    f.forms + if f.wide_places { u32_at(f.bytes, f.places + 4 * n) } else { 2 * u16_at(f.bytes, f.places + 2 * n) }
+}
+
+/// Where the form of a letter begins and ends. None when the font lacks it.
+pub fn IconFont.form(f: IconFont, letter: u32) -> Option<(u64, u64)> {
+    let n = f.number(letter.to_u64())?
+    let (from, to) = (f.place(n), f.place(n + 1))
+    if to > f.bytes.len() || from + FORM_HEAD > to { return .None }
+    .Some((from, to))
+}
+
+/// How high the letter is, in sizes of the font.
+pub fn IconFont.high(f: IconFont, letter: u32) -> Option<f32> {
+    let (at, _) = f.form(letter)?
+    .Some((i16_at(f.bytes, at + 8) - i16_at(f.bytes, at + 4)) / f.em)
+}

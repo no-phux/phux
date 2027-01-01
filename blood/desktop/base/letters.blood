@@ -1,0 +1,26 @@
+/// How wide the letters of the app's own face are. An area has no window that it could ask, so it says which it
+/// needs, and the app measures them once.
+namespace desk.base
+
+@derive(Copy, Eq)
+pub enum Cut { Plain, Strong, Slanted }
+
+/// `turn` is another number after each change, and `size` that of the text they were measured for.
+pub struct Letters { known: Map<u32, [f32; 3]> = Map.new(), pub turn: u64 = 0, pub size: f32 = 0.0 }
+
+/// The width of a letter whose size is 1 point. None when it was not measured.
+pub fn Letters.wide(l: Letters, letter: u32, cut: Cut) -> Option<f32> {
+    let all = l.known.get(letter) ?? { return .None }
+    .Some(all[match cut { .Plain => 0u64, .Strong => 1, .Slanted => 2 }])
+}
+
+pub fn Letters.learn(mut l: Letters, letter: u32, wide: [f32; 3]) {
+    let _ = l.known.insert(letter, wide)
+    l.turn += 1
+}
+
+/// Another font: all of them are measured anew.
+pub fn Letters.forget(mut l: Letters) {
+    l.known = Map.new()
+    l.turn += 1
+}
