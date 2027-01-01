@@ -49,7 +49,8 @@ pub fn Around.run(a: Around, name: str, path: str, dir: str, args: [str], sets: 
     Ran { ok: code == Option.Some(0), code, out: ran.stdout, err: std.text.from_utf8_lossy(ran.stderr), is_cut: ran.truncated }
 }
 
-/// Runs it while it reads `says`.
+/// Runs it while it reads `says`. What it says back has no limit here: the one that is asked so, `check-ignore`, repeats
+/// some of the names that it reads, and nothing else.
 priv fn fed(c: std.sys.Command, says: str) -> Ran needs { std.sys.Process } fails { std.sys.IoError } {
     let child = std.sys.spawn_io(c, std.sys.SpawnOptions { stdin: .Pipe, stdout: .Capture, stderr: .Capture, own_group: true, detached: false, reset_sigpipe: true })?
     // One that reads no more has said why.
