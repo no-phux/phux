@@ -54,6 +54,9 @@ pub fn Host.decides_awake(mut h: Host) {
     if !std.mem.replace(mut h.awake.is_ticking, true) { h.timer(DECIDES_NS, .Awake) }
 }
 
+/// One more may work. That is not waited for, but when one rests it is: that may be for a moment.
+pub fn Host.stirred(mut h: Host) { if h.awake_mode() == .WhileAgentsWork && h.live.working(h.m) > h.awake.working { h.decides_awake() } }
+
 pub fn Host.awake_again(mut h: Host) { h.awake.is_ticking = false; if h.awake_mode() != .Off { h.decides_awake() } }
 
 /// What came of what was decided.
