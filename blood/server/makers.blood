@@ -107,7 +107,7 @@ pub fn Maker.caller(m: Maker) -> state.Caller {
     state.Caller { actor: store.Actor { principal: .Owner }, evidence: .Issued, creator: own }
 }
 
-pub fn Host.report(mut h: Host, i: u64, ask: state.Ask, move beside: Beside) { let _ = try h.change(h.makers[i].caller(), ask, move beside) }
+pub fn Host.report(mut h: Host, i: u64, ask: state.Ask, move beside: Beside) { h.change_or_note(h.makers[i].caller(), ask, move beside) }
 
 /// Whether it has this run now.
 pub fn Host.holds(h: Host, i: u64, key: wire.BlockKey, run: wire.RunId) -> bool {

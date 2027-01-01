@@ -61,7 +61,7 @@ priv fn push_shown(mut out: std.bytes.Bytes, value: Value) {
 /// Every row ever set aside, oldest first, or only those that nobody has seen.
 pub fn Db.quarantine(db: Db, unseen: bool) -> Vec<SetAside> needs { Sqlite } fails { Error } {
     let all: Vec<SetAside> = []
-    for raw in db.all(t_quarantine())? {
+    for raw in db.each_row(t_quarantine())? {
         let seen: Option<wire.Stamp> = if number(raw.get("seen")) is .Some(at) { .Some(stamp(at)) } else { .None }
         if unseen && seen.is_some() { continue }
         let damage = if raw.is_whole() { "" } else { "; this copy was damaged since" }
@@ -86,7 +86,7 @@ priv fn as_bytes(value: Value) -> Vec<u8> {
 
 /// The person was told of everything up to number `last`, so later starts do not say it again.
 pub fn Db.mark_seen(db: Db, last: i64) needs { Sqlite } fails { Error } {
-    for raw in db.all(t_quarantine())? {
+    for raw in db.each_row(t_quarantine())? {
         if raw.rowid > last || !(raw.get("seen") is .Null) { continue }
         // A copy that was itself damaged keeps the checksum that says so.
         if !raw.is_whole() {
@@ -104,7 +104,7 @@ pub fn Db.mark_seen(db: Db, last: i64) needs { Sqlite } fails { Error } {
 pub fn Db.forget(db: Db, block: wire.BlockKey, name: Option<str>) needs { Sqlite } fails { Error } {
     let hex = std.enc.hex_str(key_bytes(block.hi, block.lo))
     let quoted_name = if name is .Some(said) { std.json.encode(said) } else { "" }
-    for raw in db.all(t_quarantine())? {
+    for raw in db.each_row(t_quarantine())? {
         let texts = ["record", "columns", "reason"].to_vec().map { column => std.text.from_utf8_lossy(as_bytes(raw.get(column))) }
         let source = text(raw.get("source")) ?? ""
         let is_layout = source == "tabs" || source == "sessions"

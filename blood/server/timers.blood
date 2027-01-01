@@ -16,6 +16,7 @@ pub enum Due {
     Prune,
 }
 
+@derive(Copy)
 pub struct Timer { pub at: u64, pub due: Due }
 
 pub fn Host.timer(mut h: Host, after_ns: u64, due: Due) { h.timers.push(Timer { at: h.now + after_ns, due }) }
@@ -43,7 +44,7 @@ pub fn Host.prunes(mut h: Host) { h.m.prune(h.at); h.timer(PRUNE_EVERY_NS, .Prun
 pub fn Host.step(mut h: Host) {
     let (now, due): (u64, Vec<Due>) = (h.now, [])
     let rest: Vec<Timer> = []
-    for one in h.timers { if one.at <= now { due.push(one.due) } else { rest.push(one.clone()) } }
+    for one in h.timers { if one.at <= now { due.push(one.due) } else { rest.push(one) } }
     h.timers = rest
     for one in due {
         match one {

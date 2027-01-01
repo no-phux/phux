@@ -68,6 +68,7 @@ priv struct Shell {
 }
 
 /// An input that it did not say anything about yet.
+@derive(Copy)
 priv struct Ticket { n: u64, block: wire.BlockKey, run: wire.RunId, generation: wire.CreatorGeneration, operation: wire.OperationId }
 
 pub linear struct Shells {
@@ -80,7 +81,7 @@ pub linear struct Shells {
 }
 
 pub fn Shells.new(base: u64, move settings: terminal.Settings) -> Shells {
-    Shells { ts: terminal.Terminals.new(base, settings.kept.clone()), all: [], tickets: [], numbered: 0, settings, says: [] }
+    Shells { ts: terminal.Terminals.new(base, settings.kept), all: [], tickets: [], numbered: 0, settings, says: [] }
 }
 
 pub fn Shells.close(move s: Shells, mut poll: std.sys.Poller) needs { Shelled } {
@@ -259,11 +260,11 @@ pub fn Shells.hear_one(mut s: Shells, i: u64, what: terminal.What) needs { Shell
 
 @derive(std.Json)
 priv struct Notify { title: Option<str> = .None, body: str }
-@derive(std.Json)
+@derive(std.Json, Copy)
 priv struct LastEnded { exit_code: Option<i32> = .None }
-@derive(std.Json)
+@derive(std.Json, Copy)
 priv struct Commands { over: u64, last: LastEnded }
-@derive(std.Json)
+@derive(std.Json, Copy)
 priv struct Detail { commands: Option<Commands> = .None }
 
 priv fn Shell.commands(s: Shell) -> Commands { Commands { over: s.over, last: LastEnded { exit_code: s.last } } }

@@ -10,9 +10,7 @@ pub fn No.new(code: wire.ErrorCode, reason: str, message: str) -> No {
 }
 
 /// Nobody knows any more what became of it, so it must not simply be asked again.
-pub fn No.unknown(reason: str, message: str) -> No { No { outcome: .Unknown, ..No.new(.PreconditionFailed, reason, message) } }
-
-pub fn No.used() -> No { No.unknown("answer_lost", "this was asked before, and what became of it is not known any more") }
+pub fn No.unknown(reason: str = "answer_lost", message: str = "this was asked before, and what became of it is not known any more") -> No { No { outcome: .Unknown, ..No.new(.PreconditionFailed, reason, message) } }
 
 pub fn No.failed(n: No, request_id: Option<u32>, operation: Option<wire.OperationId>) -> server.Failed {
     server.Failed { request_id, code: n.code, message: n.message.clone(), refusal: .Some(n.refusal.clone()), outcome: .Some(n.outcome), operation }

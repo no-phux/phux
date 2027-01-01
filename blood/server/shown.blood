@@ -1,9 +1,9 @@
 /// What a terminal shows, as `GET_SCREEN` and `text` tell it.
 namespace phuxd
 
-@derive(std.Json)
+@derive(std.Json, Copy)
 priv struct ScreenAsked { scrollback: Option<u64> = .None, cells: bool = false, format: u8 = 0 }
-@derive(std.Json)
+@derive(std.Json, Copy)
 priv struct CursorSaid { x: u64, y: u64, visible: bool }
 @derive(std.Json)
 priv struct Wraps { lines: Vec<u32>, scrollback: Vec<u32> }
@@ -36,28 +36,28 @@ priv const DRAWN: u8 = 0x3F
 priv const SINCE_AGENT: u8 = 0x40
 priv const JOINED: u8 = 0x80
 
-pub fn Shells.screen(mut s: Shells, i: u64, args: wire.Opaque) -> Result<wire.Opaque, str> {
-    if args.format != "terminal.screen/1" { return .Err("GET_SCREEN is asked in terminal.screen/1") }
-    let asked = std.json.decode_bytes<ScreenAsked>(args.bytes) ?? { return .Err("its arguments can't be read") }
+pub fn Shells.screen(mut s: Shells, i: u64, args: wire.Opaque) -> wire.Opaque fails { terminal.Refused } {
+    if args.format != "terminal.screen/1" { fail no_because("GET_SCREEN is asked in terminal.screen/1") }
+    let asked = std.json.decode_bytes<ScreenAsked>(args.bytes) ?? { fail no_because("its arguments can't be read") }
     let way = asked.format & DRAWN
-    if way > 2 { return .Err("unknown GET_SCREEN format: ${asked.format}") }
-    if asked.format & SINCE_AGENT != 0 { return .Err(NO_AGENT) }
+    if way > 2 { fail no_because("unknown GET_SCREEN format: ${asked.format}") }
+    if asked.format & SINCE_AGENT != 0 { fail no_because(NO_AGENT) }
     let n = s.all[i].n
     let above: u64 = match asked.scrollback { .None => 0, .Some(0) => ALL_ROWS, .Some(lines) => lines }
-    let state = s.ts.state(n, above, asked.cells) ?? { return .Err("its screen can't be read") }
-    let rendered: Option<Rendered> = match s.drawn_as(n, way, asked.format & JOINED != 0, above) { .Ok(r) => r, .Err(why) => return .Err(why) }
-    .Ok(wire.Opaque { format: "terminal.screen/1", bytes: std.bytes.of_str(std.json.encode(ScreenState { rendered, ..state_said(state) })) })
+    let state = s.ts.state(n, above, asked.cells) ?? { fail no_because("its screen can't be read") }
+    let rendered: Option<Rendered> = s.drawn_as(n, way, asked.format & JOINED != 0, above)?
+    wire.Opaque { format: "terminal.screen/1", bytes: std.bytes.of_str(std.json.encode(ScreenState { rendered, ..state_said(state) })) }
 }
 
 priv const NO_AGENT: str = "this server did not see the pane's agent start (it may have restarted since), so it cannot tell the agent's output from what came before"
 
-priv fn Shells.drawn_as(mut s: Shells, n: u64, way: u8, joined: bool, above: u64) -> Result<Option<Rendered>, str> {
-    if way == 0 { return .Ok(.None) }
-    let drawn = s.ts.rendered(n, way == 1, joined, std.num.min(above, MOST_DRAWN), MOST_BYTES) ?? { return .Err("its screen can't be read") }
+priv fn Shells.drawn_as(mut s: Shells, n: u64, way: u8, joined: bool, above: u64) -> Option<Rendered> fails { terminal.Refused } {
+    if way == 0 { return .None }
+    let drawn = s.ts.rendered(n, terminal.Drawing { as_html: way == 1, unwrap: joined }, std.num.min(above, MOST_DRAWN), MOST_BYTES) ?? { fail no_because("its screen can't be read") }
     match drawn {
-        .Err(size) => .Err("rendered capture would be $size bytes, over the $MOST_BYTES-byte budget; retry with a narrower --tail/--scrollback"),
-        .Ok(bytes) => if way == 1 { .Ok(.Some(Rendered { format: "html", data: std.text.from_utf8_lossy(bytes.view_of()) })) }
-            else { .Ok(.Some(Rendered { format: "vt", data: std.enc.base64_str(bytes.view_of(), .Standard) })) },
+        .Err(size) => fail no_because("rendered capture would be $size bytes, over the $MOST_BYTES-byte budget; retry with a narrower --tail/--scrollback"),
+        .Ok(bytes) => if way == 1 { .Some(Rendered { format: "html", data: std.text.from_utf8_lossy(bytes.view_of()) }) }
+            else { .Some(Rendered { format: "vt", data: std.enc.base64_str(bytes.view_of(), .Standard) }) },
     }
 }
 
@@ -89,7 +89,7 @@ priv fn color_said(c: terminal.Color) -> ColorSaid {
     }
 }
 
-@derive(std.Json)
+@derive(std.Json, Copy)
 priv struct TextAsked { up: u64 = 0, then: u64 = 0 }
 @derive(std.Json)
 priv struct TextBlock { text: str, starts: Vec<u64>, up: u64, last: u64 }
@@ -97,12 +97,12 @@ priv struct TextBlock { text: str, starts: Vec<u64>, up: u64, last: u64 }
 /// So many rows in one answer.
 priv const ROWS: u64 = 1000
 
-pub fn Shells.text(mut s: Shells, i: u64, args: wire.Opaque) -> Result<wire.Opaque, str> {
-    let asked = std.json.decode_bytes<TextAsked>(args.bytes) ?? { return .Err("its arguments can't be read") }
-    let text = s.ts.text(s.all[i].n, asked.up + ROWS) ?? { return .Err("its text can't be read") }
+pub fn Shells.text(mut s: Shells, i: u64, args: wire.Opaque) -> wire.Opaque fails { terminal.Refused } {
+    let asked = std.json.decode_bytes<TextAsked>(args.bytes) ?? { fail no_because("its arguments can't be read") }
+    let text = s.ts.text(s.all[i].n, asked.up + ROWS) ?? { fail no_because("its text can't be read") }
     let lines: Vec<str> = [line.clone() for line in text.split("\n")]
     let (starts, out): (Vec<u64>, str) = ([], "")
     let end = lines.len().saturating_sub(asked.up)
     for line in lines[end.saturating_sub(ROWS)..end] { starts.push(out.len()); out = "$out$line\n" }
-    .Ok(wire.Opaque { format: "application/json", bytes: std.bytes.of_str(std.json.encode(TextBlock { text: out, starts, up: asked.up, last: asked.then })) })
+    wire.Opaque { format: "application/json", bytes: std.bytes.of_str(std.json.encode(TextBlock { text: out, starts, up: asked.up, last: asked.then })) }
 }

@@ -76,7 +76,7 @@ pub fn Host.start_reviewed(mut h: Host, review: Review, said: creator.Reviewed) 
     let op: wire.Op = .RunAgain(wire.OpRunAgain { options_digest: .Some(digest), ..review.op.clone() })
     let beside = Beside { options: [said.options.clone()] }
     let .Some(client) = review.client else {
-        if !said.needs_owner { h.change(state.Caller.server(), .Op(op), beside) catch { _ => return } }
+        if !said.needs_owner { h.change_or_note(state.Caller.server(), .Op(op), beside) }
         return
     }
     let .Some(ask) = review.ask else { return }

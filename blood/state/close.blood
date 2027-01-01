@@ -46,7 +46,7 @@ pub fn Work.may_close(w: Work, target: wire.CloseTarget, blocks: Vec<wire.BlockK
         let block = w.block(key)?
         let to: Option<wire.BlockKey> = .None
         if block.bound_to is .Some(parent) { if target != .Block(key) && blocks.contains(parent) { to = .Some(parent) } }
-        w.may_as(if only_unshown(block, target) { .Organize } else { .Terminate }, .Block(key), to)?
+        w.may(if only_unshown(block, target) { .Organize } else { .Terminate }, .Block(key), to)?
     }
 }
 
@@ -108,8 +108,8 @@ pub fn Work.undo_close(mut w: Work, close: Option<wire.OperationId>) fails { Ref
     let newest: Option<(u64, wire.OperationId)> = .None
     for id in w.m.closes.keys_cloned() {
         let .Some(close) = w.m.closes.get_cloned(id) else { continue }
-        let blocks = w.taken_by(close.target) catch { _ => continue }
-        w.may_close(close.target, blocks) catch { _ => continue }
+        let blocks = w.taken_by(close.target) catch { Refusal.Intake | Refusal.NotFound(_) => continue, why => fail why }
+        w.may_close(close.target, blocks) catch { Refusal.Unauthorized { .. } | Refusal.NotFound(_) => continue, why => fail why }
         if newest is .Some(n) { if (close.asked.n, id) < n { continue } }
         newest = .Some((close.asked.n, id))
     }

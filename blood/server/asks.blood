@@ -8,6 +8,7 @@ pub fn not_allowed(what: str) -> edge.No { edge.No.new(.PermissionDenied, "not_a
 pub fn needs(verb: wire.Verb) -> wire.Need { wire.Need { verbs: [.Known(verb)], class: .None } }
 
 /// The request in a message, if it has one, its operation, and whether it is for somebody else than who sent it.
+@derive(Copy)
 priv struct Head { request: Option<u32>, operation: Option<wire.OperationId> = .None, for_other: bool = false }
 
 priv fn head(request: u32, caller: Option<u32>, by: Option<wire.Attribution>, operation: Option<wire.OperationId> = .None) -> Head {
@@ -150,7 +151,7 @@ priv fn busy(until: wire.Stamp, now: wire.Stamp) -> edge.No {
 
 /// `APPLY`.
 pub fn Host.apply(mut h: Host, i: u64, ask: client.Apply) fails { edge.No } {
-    if h.kept.claimed.contains(ask.operation) { fail edge.No.used() }
+    if h.kept.claimed.contains(ask.operation) { fail edge.No.unknown() }
     let (caller, viewer, client) = (h.clients[i].caller.clone(), h.clients[i].viewer.clone(), h.clients[i].id)
     let asked = edge.Asked { op: ask.op.clone(), options: ask.options.clone() ?? [] }
     let is_new = !h.m.receipts.contains(ask.operation)
@@ -166,7 +167,7 @@ pub fn Host.apply(mut h: Host, i: u64, ask: client.Apply) fails { edge.No } {
 }
 
 pub fn Host.receipt_read(mut h: Host, i: u64, ask: client.ReceiptRead) fails { edge.No } {
-    if h.kept.claimed.contains(ask.operation) { fail edge.No.used() }
+    if h.kept.claimed.contains(ask.operation) { fail edge.No.unknown() }
     let .Some(done) = h.m.answered(ask.operation, h.clients[i].caller) else { fail edge.No.new(.NotFound, "no_such_operation", "nothing is known of that request") }
     let applied = edge.applied(done, h.m, h.clients[i].viewer)?
     if h.m.receipts.get_view(ask.operation) is .Some(receipt) { applied.is_close = .Some(receipt.op is .Close(_)) }

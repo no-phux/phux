@@ -14,7 +14,7 @@ priv enum After {
 }
 
 /// Who hears what became of a change.
-@derive(Eq)
+@derive(Eq, Copy)
 pub enum Then { Nobody, Client { client: u32, request_id: u32 } }
 
 /// What came with a request and is not in it.
@@ -67,7 +67,7 @@ pub fn Host.later(mut h: Host, move what: Later) {
 pub fn Host.go_on(mut h: Host) {
     while !h.is_busy() {
         match h.kept.later.pop_front() ?? { return } {
-            .Own(ask) => { let _ = try h.change(state.Caller.server(), ask, Beside {}) },
+            .Own(ask) => h.change_or_note(state.Caller.server(), ask, Beside {}),
             .Said(maker, what) => h.hear_maker(maker, what),
             .Again(block) => h.review_for_itself(block),
         }
@@ -80,6 +80,11 @@ pub fn Host.change(mut h: Host, caller: state.Caller, ask: state.Ask, move besid
     h.change_as(operation, caller, state.Rights.owner(), ask, move beside, .Nobody)?
 }
 
+/// For what nobody waits for: a no is only told in the log.
+pub fn Host.change_or_note(mut h: Host, caller: state.Caller, ask: state.Ask, move beside: Beside) {
+    h.change(caller, ask, move beside) catch { why => h.notes.push("a change was refused: ${why.text()}") }
+}
+
 /// Changes the records, all of it or nothing. Who asked hears of it once the store has it.
 pub fn Host.change_as(mut h: Host, operation: wire.OperationId, caller: state.Caller, rights: state.Rights, ask: state.Ask, move beside: Beside, then: Then) fails { state.Refusal } {
     let creators = std.BTreeMap.new<wire.CreatorName, Vec<wire.CreatorGeneration>>()
@@ -89,7 +94,7 @@ pub fn Host.change_as(mut h: Host, operation: wire.OperationId, caller: state.Ca
     let given = state.Given { server: h.server, now: h.at, creators, filled, rights: rights.clone(), seed: h.fresh(), whole_before }
     let was = h.m.clone()
     let done = h.m.apply(operation, ask, move given, caller)?
-    let pending = Pending { number: 0, done, ask: ask.clone(), was, then: then.clone(), at: h.at }
+    let pending = Pending { number: 0, done, ask: ask.clone(), was, then: then, at: h.at }
     if pending.done.deltas.is_empty() { h.landed(pending); return }
     let t = store.Transition { journal_seq: h.kept.journal + 1, now: h.at, deltas: pending.done.deltas.clone(), receipt: pending.done.receipt.clone() }
     for delta in t.deltas {

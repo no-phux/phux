@@ -95,15 +95,19 @@ priv fn color(c: engine.CColor) -> Color { match c.tag { 1 => .Palette(c.r), 2 =
 /// The color of an underline alone is not told.
 priv fn is_usual(style: engine.CStyle) -> bool { style.flags == 0 && style.fg.tag == 0 && style.bg.tag == 0 }
 
+/// How a screen is drawn.
+@derive(Copy)
+pub struct Drawing { pub as_html: bool = false, pub unwrap: bool = false }
+
 /// It drawn as HTML or as sequences, with the last `lines` rows above it, if that is at most `most` bytes.
-pub fn Screen.rendered(mut s: Screen, as_html: bool, unwrap: bool, lines: u64, most: u64) -> Result<std.bytes.Bytes, u64> {
+pub fn Screen.rendered(mut s: Screen, how: Drawing, lines: u64, most: u64) -> Result<std.bytes.Bytes, u64> {
     let past = s.past()
-    let emit = if as_html { engine.EMIT_HTML } else { engine.EMIT_VT }
+    let emit = if how.as_html { engine.EMIT_HTML } else { engine.EMIT_VT }
     let pen = engine.new_pen(emit)
     let alternate = s.term.vt.is_alt_screen()
     let from = vt.AbsPoint.new(past - std.num.min(lines, past), 0)
     let to = vt.AbsPoint.new(past + s.size.rows.to_u64() - 1, s.size.cols.to_u64() - 1)
-    engine.put_contents(mut pen, mut s.term, alternate, engine.Span { from, to, rectangle: false }, engine.Look { emit, unwrap, trim: true })
+    engine.put_contents(mut pen, mut s.term, alternate, engine.Span { from, to, rectangle: false }, engine.Look { emit, unwrap: how.unwrap, trim: true })
     engine.close_rows(mut s.term)
     if pen.out.len() > most { .Err(pen.out.len()) } else { .Ok(move pen.out) }
 }

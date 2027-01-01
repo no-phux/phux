@@ -120,7 +120,8 @@ pub fn Shape.select(s: Shape, def: Def) -> (Vec<str>, str) {
 /// One transaction, or none: where rows are, and what every write needs.
 priv struct Db { conn: Conn, shape: Shape, now: wire.Stamp }
 
-pub fn Db.each_sql(db: Db, def: Def, more: str, values: [Value]) -> Vec<RawRow> needs { Sqlite } fails { Error } {
+/// Every row of a table, or those that `more` leaves.
+pub fn Db.each_row(db: Db, def: Def, more: str = "", values: [Value] = []) -> Vec<RawRow> needs { Sqlite } fails { Error } {
     let (names, sql) = db.shape.select(def)
     let all: Vec<RawRow> = []
     let q = db.conn.query("$sql$more", values)?
@@ -129,12 +130,9 @@ pub fn Db.each_sql(db: Db, def: Def, more: str, values: [Value]) -> Vec<RawRow> 
     all
 }
 
-/// Every row of a table.
-pub fn Db.all(db: Db, def: Def) -> Vec<RawRow> needs { Sqlite } fails { Error } { db.each_sql(def, "", [])? }
-
 /// The row with these keys.
 pub fn Db.one(db: Db, def: Def, keys: [Value]) -> Option<RawRow> needs { Sqlite } fails { Error } {
-    let all = db.each_sql(def, " WHERE ${def.named()}", keys)?
+    let all = db.each_row(def, " WHERE ${def.named()}", keys)?
     if all.is_empty() { .None } else { .Some(all.swap_remove(0) ?? { return .None }) }
 }
 

@@ -46,7 +46,7 @@ priv fn creator_of(raw: RawRow) -> Creator {
 /// Every creator that was ever here, by name.
 pub fn Db.creators(db: Db) -> Vec<(wire.CreatorName, Creator)> needs { Sqlite } fails { Error } {
     let found: Vec<(wire.CreatorName, Creator)> = []
-    for raw in db.all(t_creators())? { if creator_name(raw.get("name")) is .Some(name) { found.push((name.clone(), creator_of(raw))) } }
+    for raw in db.each_row(t_creators())? { if creator_name(raw.get("name")) is .Some(name) { found.push((name.clone(), creator_of(raw))) } }
     found.sort_by { a, b => a.0.cmp(b.0) }
     found
 }
@@ -176,7 +176,7 @@ pub fn Db.given_out(db: Db) -> (u64, bool) needs { Sqlite } fails { Error } {
     let most: u64 = 0
     let are_whole = true
     for def in [t_creators(), t_registrations()] {
-        for raw in db.all(def)? {
+        for raw in db.each_row(def)? {
             if raw.is_whole() { most = std.num.max(most, unsigned(number(raw.get("generation")) ?? 0)) } else { are_whole = false }
         }
     }

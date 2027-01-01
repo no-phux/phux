@@ -188,10 +188,10 @@ pub fn Terminals.state(mut ts: Terminals, n: u64, lines: u64, cells: bool) -> Op
 }
 
 /// It drawn as HTML or as sequences, or how large it would be if that is too much.
-pub fn Terminals.rendered(mut ts: Terminals, n: u64, as_html: bool, unwrap: bool, lines: u64, most: u64) -> Option<Result<std.bytes.Bytes, u64>> {
-    if ts.find(n) is .Some(i) { ts.all[i].t.fill(); return .Some(ts.all[i].t.screen.rendered(as_html, unwrap, lines, most)) }
+pub fn Terminals.rendered(mut ts: Terminals, n: u64, how: Drawing, lines: u64, most: u64) -> Option<Result<std.bytes.Bytes, u64>> {
+    if ts.find(n) is .Some(i) { ts.all[i].t.fill(); return .Some(ts.all[i].t.screen.rendered(how, lines, most)) }
     let at = (ts.left.find_index { one => one.n == n })?
-    .Some(ts.left[at].screen.rendered(as_html, unwrap, lines, most))
+    .Some(ts.left[at].screen.rendered(how, lines, most))
 }
 
 /// What a list of terminals shows of one.

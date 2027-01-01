@@ -16,10 +16,10 @@ test "a picture lets what is about other blocks pass, and holds back its own" {
     let o = Out.new()
     let of_one = About { view: .Some(wire.StreamId { n: 1 }), block: .Some(key(1)) }
     let of_two = About { view: .Some(wire.StreamId { n: 2 }), block: .Some(key(2)) }
-    for n in 1..4 { o.put(server.Pong { nonce: n }, of_one, true) }
-    o.put(server.Pong { nonce: 4 }, of_one, false)
-    o.put(server.Pong { nonce: 5 }, of_two, false)
-    o.put(server.Pong { nonce: 6 }, About { block: .Some(key(1)) }, false)
+    for n in 1..4 { o.say(server.Pong { nonce: n }, of_one, true) }
+    o.say(server.Pong { nonce: 4 }, of_one, false)
+    o.say(server.Pong { nonce: 5 }, of_two, false)
+    o.say(server.Pong { nonce: 6 }, About { block: .Some(key(1)) }, false)
     let to = std.bytes.Bytes.new()
     o.take(mut to)
     assert nonces(to) == [1, 5]
@@ -31,7 +31,7 @@ test "a picture lets what is about other blocks pass, and holds back its own" {
 test "one that reads nothing is given up" {
     let o = Out.new()
     let much = server.Output { stream: wire.StreamId { n: 1 }, cut: 1, seq: 1, bytes: std.Vec.filled(200_000, 0u8) }
-    for _ in 0..20 { o.put(much, About { view: .Some(wire.StreamId { n: 1 }) }, false) }
+    for _ in 0..20 { o.say(much, About { view: .Some(wire.StreamId { n: 1 }) }, false) }
     assert o.is_behind(wire.StreamId { n: 1 }) && o.is_full() && !o.is_lost
     for _ in 0..200 { o.say(much) }
     assert o.is_lost

@@ -105,6 +105,7 @@ priv fn Loop.rounds(mut l: Loop, mut host: Host, worker: store.Worker, files: Fi
         host.at = wall()
         host.step()
         l.carry(mut host, worker, now)?
+        for why in std.mem.take(mut host.notes) { std.sys.Stdio.eprintln("phux: warning: server: $why") }
         for one in std.mem.take(mut host.reads) { files.give(one.0, one.1.clone()) }
         l.settle(mut host, now)?
         let end = l.end_at(alone_ns)

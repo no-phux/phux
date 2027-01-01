@@ -61,7 +61,7 @@ pub fn Live.line(l: Live, m: state.Model, key: wire.SessionKey, v: Viewer) -> Op
 }
 
 /// Which session comes first to somebody who names none.
-@derive(Eq, Ord)
+@derive(Eq, Ord, Copy)
 priv struct Rank { is_intake: bool, ago: u64, is_hidden: bool, created: u64, key: wire.SessionKey }
 
 /// The session that a name means, or without one the session to begin with: the one looked at last, and not the intake

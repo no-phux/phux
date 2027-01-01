@@ -1,7 +1,7 @@
 /// `phuxd`: phux's server, in the place of `phux server`.
 namespace phuxd
 
-extern service phuxd.Session { fn setsid() -> i32 = "setsid" }
+priv extern service phuxd.Session { fn setsid() -> i32 = "setsid" }
 
 priv fn say_line(level: str, text: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln("phux: ${level}: ${text}") }
 

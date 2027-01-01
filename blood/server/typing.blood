@@ -21,6 +21,7 @@ priv struct One {
 }
 
 /// What was typed into a view and is not answered yet. Only bad news is told.
+@derive(Copy)
 priv struct Typed { operation: wire.OperationId, at: At, seq: u64 }
 
 pub struct Sent { priv all: Vec<One> = [], priv typed: Vec<Typed> = [], priv numbered: u64 = 0 }

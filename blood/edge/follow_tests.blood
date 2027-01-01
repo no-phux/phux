@@ -2,6 +2,7 @@
 /// it now gets, whoever it is.
 namespace edge
 
+@derive(Copy)
 priv struct Dice { n: u64 }
 pub fn Dice.below(mut d: Dice, most: u64) -> u64 { d.n = d.n.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407); (d.n >> 33) % most }
 pub fn Dice.one<T: std.Clone>(mut d: Dice, of: Vec<T>, other: T) -> T { if of.is_empty() { other.clone() } else { of[d.below(of.len())].clone() } }

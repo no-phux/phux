@@ -2,6 +2,7 @@
 /// make the same records as the request did.
 namespace state
 
+@derive(Copy)
 priv struct Dice { n: u64 }
 
 pub fn Dice.below(mut d: Dice, most: u64) -> u64 {

@@ -152,7 +152,7 @@ pub fn Host.chunk(mut h: Host, at: At, output: str, seq: u64, body: [u8]) {
     match step {
         .Nothing => {},
         .Cut(p) => h.cut(at, p, true),
-        .Say => h.clients[i].out.put(server.Output { stream: at.stream, cut: cuts, seq, bytes: body.to_vec() }, About { view: .Some(at.stream), block }, false),
+        .Say => h.clients[i].out.say(server.Output { stream: at.stream, cut: cuts, seq, bytes: body.to_vec() }, About { view: .Some(at.stream), block }, false),
         .Draw => { h.draw(at); h.chunk(at, output, seq, body) },
     }
 }
@@ -160,7 +160,7 @@ pub fn Host.chunk(mut h: Host, at: At, output: str, seq: u64, body: [u8]) {
 /// A creator drew a picture: one that a view asked for, or one for everybody since output alone does not lead there.
 pub fn Host.came_cut(mut h: Host, s: creator.Cut) {
     let p = Picture { format: s.format.clone(), after: s.after, size: s.size.clone(), leaves_out: s.leaves_out == Option.Some(true), body: s.bytes.clone() }
-    let ours = h.views.where({ at, v => v.block == s.block && v.run == s.run && v.output == s.output })
+    let ours = h.views.where({ _, v => v.block == s.block && v.run == s.run && v.output == s.output })
     for at in ours {
         let .Some(v) = h.views.all.get_cloned(at) else { continue }
         if s.request_id is .Some(n) {
@@ -206,7 +206,7 @@ pub fn Host.cut(mut h: Host, at: At, p: Picture, own: bool) {
         for one in held.chunks {
             if one.0 > p.after { chunks.push((one.0, one.1.clone())); continue }
             if one.0 != next || one.1.len() > chunk { continue }
-            h.clients[i].out.put(server.Output { stream: at.stream, cut: v.cuts, seq: one.0, bytes: one.1.clone() }, about, false)
+            h.clients[i].out.say(server.Output { stream: at.stream, cut: v.cuts, seq: one.0, bytes: one.1.clone() }, about, false)
             next += 1
         }
     }
@@ -221,15 +221,15 @@ pub fn Host.cut(mut h: Host, at: At, p: Picture, own: bool) {
 pub fn Client.send_picture(mut c: Client, at: At, block: wire.BlockKey, cut: u32, p: Picture, is_picture: bool) {
     let about = About { view: .Some(at.stream), block: .Some(block) }
     let leaves_out: Option<bool> = if p.leaves_out { .Some(true) } else { .None }
-    c.out.put(server.CutBegin { stream: at.stream, cut, after: p.after, size: p.size.clone(), format: p.format.clone(), leaves_out }, about, false)
+    c.out.say(server.CutBegin { stream: at.stream, cut, after: p.after, size: p.size.clone(), format: p.format.clone(), leaves_out }, about, false)
     let (from, index): (u64, u32) = (0, 0)
     while from < p.body.len() {
         let to = std.num.min(from + c.chunk, p.body.len())
-        c.out.put(server.CutChunk { stream: at.stream, cut, index, bytes: p.body[from..to].to_vec() }, about, is_picture)
+        c.out.say(server.CutChunk { stream: at.stream, cut, index, bytes: p.body[from..to].to_vec() }, about, is_picture)
         from = to
         index += 1
     }
-    c.out.put(server.CutReady { stream: at.stream, cut }, about, false)
+    c.out.say(server.CutReady { stream: at.stream, cut }, about, false)
 }
 
 /// Has the creator draw it anew. What is put out meanwhile is kept.
@@ -304,7 +304,7 @@ pub fn Host.end_view(mut h: Host, at: At, why: wire.EndWhy, message: Option<str>
     h.watches(v, false)
     let last: Option<u64> = match v.goes { .Follows(n) | .Shows(n) => .Some(n), _ => .None }
     if h.at(at.client) is .Some(i) {
-        h.clients[i].out.put(server.ViewEnd { stream: at.stream, why, last, message: message.clone() }, About { view: .Some(at.stream), block: .Some(v.block) }, false)
+        h.clients[i].out.say(server.ViewEnd { stream: at.stream, why, last, message: message.clone() }, About { view: .Some(at.stream), block: .Some(v.block) }, false)
     }
     h.unsized_by(v.block, at)
 }

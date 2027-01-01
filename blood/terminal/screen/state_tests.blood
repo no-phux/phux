@@ -36,7 +36,7 @@ test "only cells that look like something are told" {
 
 test "what is drawn is not larger than allowed" {
     let s = of(10, 2, "\x1b[1mbold")
-    let .Ok(html) = s.rendered(true, false, 0, 10_000) else { assert false; return }
+    let .Ok(html) = s.rendered(Drawing { as_html: true }, 0, 10_000) else { assert false; return }
     assert std.text.from_utf8_lossy(html.view_of()).contains("bold")
-    assert s.rendered(false, false, 0, 3) is .Err(_)
+    assert s.rendered(Drawing {}, 0, 3) is .Err(_)
 }

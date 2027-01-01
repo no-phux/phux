@@ -119,7 +119,7 @@ pub fn Work.open_layout(mut w: Work, session: wire.SessionKey, new: wire.LayoutN
     match new {
         .Leaf(stack) => {
             let blocks: Vec<wire.BlockKey> = []
-            for one in stack.blocks { blocks.push(w.make_block(one, session, .None)?) }
+            for one in stack.blocks { blocks.push(w.open_new(one, session, .None)?) }
             .Leaf(stack_of(blocks, stack.front)?)
         },
         .Split(s) => {

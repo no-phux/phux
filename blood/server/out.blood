@@ -32,9 +32,7 @@ pub struct Out {
 
 pub fn Out.new() -> Out { Out { all: std.VecDeque.new(), views: std.BTreeMap.new() } }
 
-pub fn Out.say<M: wire.Message>(mut o: Out, message: M) { o.put(message, About {}, false) }
-
-pub fn Out.put<M: wire.Message>(mut o: Out, message: M, about: About, is_picture: bool) {
+pub fn Out.say<M: wire.Message>(mut o: Out, message: M, about: About = About {}, is_picture: bool = false) {
     if o.is_lost { return }
     let frame = std.bytes.Bytes.new()
     wire.encode(message, mut frame) ?? { o.is_lost = true; return }

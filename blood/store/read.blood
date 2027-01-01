@@ -12,7 +12,7 @@ priv struct Meta { all: std.BTreeMap<str, Vec<u8>> }
 /// Reads them from the table itself: its index may be damaged.
 pub fn Db.meta(db: Db) -> Meta needs { Sqlite } fails { Error } {
     let all = std.BTreeMap.new<str, Vec<u8>>()
-    for raw in db.all(t_meta())? {
+    for raw in db.each_row(t_meta())? {
         let (name, value) = (raw.get("k"), raw.get("v"))
         if name is .Text(key) && value is .Blob(bytes) && raw.was(raw.cells) { all.insert(key.clone(), bytes.clone()) } else {
             fail damaged("its own value ${text(name) ?? "without a name"}")
@@ -76,7 +76,7 @@ priv fn Db.page_faults(db: Db) -> Vec<str> needs { Sqlite } fails { Error } {
 /// Damage gave two rows of a table the same key or number, so no index can hold both. Puts right what the checksums prove,
 /// before anything is looked up in the table; what still repeats another row is set aside.
 priv fn Db.tell_apart(db: Db, def: Def) needs { Sqlite } fails { Error } {
-    let all = db.all(def)?
+    let all = db.each_row(def)?
     db.clear(def)?
     // Those that are certain first, so that no other can take their place.
     for turn in 0..3u64 {
@@ -139,7 +139,7 @@ priv fn run_was(raw: RawRow) -> Option<(Vec<Cell>, str)> {
 /// takes its place.
 priv fn Db.records<T: Row + wire.Part>(db: Db, mut aside: Aside) -> Vec<T> needs { Sqlite } fails { Error } {
     let rows: Vec<T> = []
-    for raw in db.all(Row.def<T>())? {
+    for raw in db.each_row(Row.def<T>())? {
         match judge<T>(raw) {
             .Whole(row) => rows.push(move row),
             .Mended(row, cells, why) => {
@@ -161,7 +161,7 @@ priv fn Db.records<T: Row + wire.Part>(db: Db, mut aside: Aside) -> Vec<T> needs
 
 /// The rows of a table that nothing in the records comes from. Damaged ones leave it.
 priv fn Db.check_others(db: Db, def: Def, mut aside: Aside) needs { Sqlite } fails { Error } {
-    for raw in db.all(def)? {
+    for raw in db.each_row(def)? {
         if raw.is_whole() { continue }
         let (why, then): (str, Then) = match prove(raw) {
             .Some(was) => (was.1.clone(), .Write(was.0.clone())),
@@ -175,7 +175,7 @@ priv fn Db.check_others(db: Db, def: Def, mut aside: Aside) needs { Sqlite } fai
 priv fn Db.receipts(db: Db, mut aside: Aside) -> (Vec<Receipt>, Vec<Claimed>) needs { Sqlite } fails { Error } {
     let receipts: Vec<Receipt> = []
     let claimed: Vec<Claimed> = []
-    for raw in db.all(t_receipts())? {
+    for raw in db.each_row(t_receipts())? {
         let said = text(raw.get("receipt")) ?? ""
         let read = try read_row<Receipt>(said)
         let id = operation_id(raw.get("operation"))

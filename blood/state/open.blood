@@ -2,6 +2,7 @@
 namespace state
 
 /// What a new block goes on from when its creator had one with the same id before.
+@derive(Copy)
 priv struct Identity {
     key: wire.BlockKey,
     last_run: Option<wire.RunId>,
@@ -17,7 +18,7 @@ pub fn Work.open(mut w: Work, new: wire.NewBlock, at: wire.PlaceAt, on: Option<w
     let (session, _) = w.target(at)?
     w.may(.Create, .Session(session))?
     if on is .Some(host) { w.may(.Create, .OtherHost(host))? }
-    let key = w.make_block(new, session, on)?
+    let key = w.open_new(new, session, on)?
     w.put_at(key, at)?
     w.reply.made = true
 }
@@ -50,7 +51,7 @@ pub fn Work.open_again(mut w: Work, new: wire.NewBlock, key: wire.BlockKey) fail
     w.take_back(key, generation, .None)?
 }
 
-pub fn Work.make_block(mut w: Work, new: wire.NewBlock, session: wire.SessionKey, on: Option<wire.HostKey>) -> wire.BlockKey fails { Refusal } {
+pub fn Work.open_new(mut w: Work, new: wire.NewBlock, session: wire.SessionKey, on: Option<wire.HostKey>) -> wire.BlockKey fails { Refusal } {
     if w.filled >= w.given.filled.len() { fail .Invalid("the server described another request") }
     let (facts, started_by) = (w.given.filled[w.filled].facts.clone(), w.given.filled[w.filled].started_by.clone())
     w.filled += 1
