@@ -39,12 +39,14 @@ pub struct Out {
     pub typed: Option<wire.StreamId> = .None,
     /// Something for it could not be written, or too much waits. It would wait forever, so it has to go.
     pub is_lost: bool = false,
+    /// It was told the last that it hears.
+    priv is_over: bool = false,
 }
 
 pub fn Out.new() -> Out { Out { all: std.VecDeque.new(), behind: std.VecDeque.new(), views: std.BTreeMap.new() } }
 
 pub fn Out.say<M: wire.Message>(mut o: Out, message: M, view: Option<wire.StreamId> = .None, is_picture: bool = false, opens: Option<wire.StreamId> = .None) {
-    if o.is_lost { return }
+    if o.is_lost || o.is_over { return }
     let frame = std.bytes.Bytes.new()
     wire.encode(message, mut frame) ?? { o.is_lost = true; return }
     let len = frame.len()
@@ -71,13 +73,16 @@ pub fn Out.waits_for_line(mut o: Out, n: u64) {
 /// Whether the log does not have yet what it did, with all lines up to `passed` in it.
 pub fn Out.is_held(o: Out, passed: u64) -> bool { o.logged > passed }
 
-/// What waits for its line is never said. What comes now waits for nothing.
-pub fn Out.drops_held(mut o: Out, passed: u64) {
-    for _ in 0..o.all.len() {
-        let one = o.all.pop_front() ?? { break }
-        if one.after > passed { o.waits -= one.frame.len() } else { o.all.push_back(one) }
-    }
+/// The client may not be here any more. Of all that waits it hears only this, and nothing after it.
+pub fn Out.says_last<M: wire.Message>(mut o: Out, message: M) {
+    o.all.clear()
+    o.behind.clear()
+    o.views = std.BTreeMap.new()
+    o.waits = 0
+    o.pictures = 0
     o.logged = 0
+    o.say(message)
+    o.is_over = true
 }
 
 /// Whether anything can go now.
@@ -98,7 +103,7 @@ priv fn is_in(views: [wire.StreamId], view: Option<wire.StreamId>) -> bool { if 
 
 /// Behind everything else, for bytes that are no answer a person waits for.
 pub fn Out.say_behind<M: wire.Message>(mut o: Out, message: M) {
-    if o.is_lost { return }
+    if o.is_lost || o.is_over { return }
     let frame = std.bytes.Bytes.new()
     wire.encode(message, mut frame) ?? { o.is_lost = true; return }
     o.behind.push_back(frame.view_of().to_vec())
