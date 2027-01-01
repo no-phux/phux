@@ -155,6 +155,9 @@ out. Nothing is rerun for that, as everywhere here. `next` and `blood` try again
 a draft, and the next run of `release.yml` builds it again ([stable](./releasing.md#stable)). Never take the check out to get a
 release through.
 
+The archives that a branch gets from `blood.yml` with `package` are releases of their channel like any other. Nothing in them
+tells them apart, so such a phux takes the place of the one that you work with. Try it with `PHUX_PROFILE=dev`.
+
 What a release needs:
 
 - **Stable CLI draft** (`release.yml`): a green `main` push `ci` for the
