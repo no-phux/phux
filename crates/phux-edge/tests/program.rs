@@ -257,9 +257,15 @@ fn a_log_on_a_full_disk_says_what_is_in_it_and_the_next_goes_on() -> Tested {
 
 /// It, with a program in the place of ssh, and the end that a command has.
 fn pipe(home: &tempfile::TempDir, words: &[&str]) -> Tested<Edge> {
+    pipe_with(home, "", words)
+}
+
+/// The same, with one more computer in the config.
+fn pipe_with(home: &tempfile::TempDir, more: &str, words: &[&str]) -> Tested<Edge> {
     let ssh = home.path().join("ssh");
     // Whatever comes goes back, as if a server were there.
     let script = "#!/bin/sh
+: >\"$HOME/ssh-ran\"
 case \"$*\" in
 *gone*) echo 'connect to host gone: No route to host' >&2; exit 255 ;;
 *away*) echo 'me@away: Permission denied (publickey).' >&2; exit 255 ;;
@@ -272,7 +278,7 @@ esac
         .map(|name| format!("[[remote]]\nname = \"{name}\"\nendpoint = \"ssh://{name}\"\n"));
     let config = home.path().join("config/phux");
     std::fs::create_dir_all(&config)?;
-    std::fs::write(config.join("config.toml"), hosts.concat())?;
+    std::fs::write(config.join("config.toml"), hosts.concat() + more)?;
     let mut pipe = Command::new(edge_bin());
     pipe.env_clear()
         .env("HOME", home.path())
@@ -319,9 +325,38 @@ fn a_command_hears_in_a_line_why_there_is_no_way() -> Tested {
         assert!(said.trim_start().starts_with(why), "{host}: {said}");
         assert!(way.ends()?.status.success());
     }
-    for words in [&["pipe"][..], &["pipe", "box", "more"], &["sign-in"]] {
+    for words in [
+        &["pipe"][..],
+        &["pipe", "box", "more"],
+        &["sign-in"],
+        &["is-old"],
+    ] {
         assert_eq!(pipe(&home, words)?.ends()?.status.code(), Some(2));
     }
+    Ok(())
+}
+
+/// Only its exit code says it, so each answer has its own.
+#[test]
+fn what_is_not_old_is_told_apart() -> Tested {
+    let home = tempfile::tempdir()?;
+    // Who is asked here never answers.
+    let silent = std::net::UdpSocket::bind("127.0.0.1:0")?;
+    let quic = format!(
+        "[[remote]]\nname = \"silent\"\nendpoint = \"quic://{}\"\n",
+        silent.local_addr()?
+    );
+    for (host, code) in [("box", 1), ("a;id", 1), ("nowhere", 1), ("silent", 3)] {
+        assert_eq!(
+            pipe_with(&home, &quic, &["is-old", host])?
+                .ends()?
+                .status
+                .code(),
+            Some(code),
+            "{host}"
+        );
+    }
+    assert!(!home.path().join("ssh-ran").exists());
     Ok(())
 }
 
