@@ -15,6 +15,8 @@ priv struct One {
     operation: wire.OperationId,
     by: wire.PrincipalId,
     block: wire.BlockKey,
+    /// Who was sent it, and alone can say what became of it.
+    maker: u64 = 0,
     /// Who hears of it, and with which request.
     waiting: Vec<(u32, u32)>,
     said: Option<Said> = .None,
@@ -22,7 +24,7 @@ priv struct One {
 
 /// What was typed into a view and is not answered yet. Only bad news is told.
 @derive(Copy)
-priv struct Typed { operation: wire.OperationId, at: At, seq: u64 }
+priv struct Typed { operation: wire.OperationId, block: wire.BlockKey, maker: u64, at: At, seq: u64 }
 
 pub struct Sent { priv all: Vec<One> = [], priv typed: Vec<Typed> = [], priv numbered: u64 = 0 }
 
@@ -69,12 +71,13 @@ priv fn Sent.makes_room(mut s: Sent) -> bool {
 
 priv fn is_typing(act: wire.Act) -> bool { act == .Typed || act == .Pasted }
 
-pub fn Host.tell_input(mut h: Host, block: wire.BlockKey, act: wire.Act, format: str, bytes: [u8], operation: wire.OperationId, quiet_ms: Option<u32>, for_reader: Option<str>) -> bool {
-    let .Some(row) = h.m.blocks.get_cloned(block) else { return false }
-    let .Some(i) = h.maker_of(row) else { return false }
-    let (generation, run) = (h.makers[i].generation ?? { return false }, row.run ?? { return false })
+/// Gives it to whoever made the block, and says who that is. None if nobody is there.
+pub fn Host.tell_input(mut h: Host, block: wire.BlockKey, act: wire.Act, format: str, bytes: [u8], operation: wire.OperationId, quiet_ms: Option<u32>, for_reader: Option<str>) -> Option<u64> {
+    let row = h.m.blocks.get_cloned(block)?
+    let i = h.maker_of(row)?
+    let (generation, run) = (h.makers[i].generation?, row.run?)
     h.makers[i].told.push(.BlockInput(creator.BlockInput { generation, block, run: run.id, act, format: format.clone(), bytes: bytes.to_vec(), operation: .Some(operation), quiet_ms, for_reader: for_reader.clone() }))
-    true
+    .Some(h.makers[i].id)
 }
 
 priv fn no_reader(agent: str) -> edge.No {
@@ -107,8 +110,8 @@ pub fn Host.send_input(mut h: Host, i: u64, ask: client.SendInput) fails { edge.
     if h.held_from(block, waiter.0) is .Some(no) { fail no }
     let waits = h.sent.all.count({ o => o.block == block && o.said is .None })
     if waits >= WAITING || !h.sent.makes_room() { fail edge.No.new(.ResourceExhausted, "busy", "too much input waits to be taken") }
-    if !h.tell_input(block, ask.act, ask.input.format, ask.input.bytes, ask.operation, ask.quiet_ms, for_reader) { fail edge.No.new(.PreconditionFailed, "away", "its creator is away") }
-    h.sent.all.push(One { operation: ask.operation, by, block, waiting: [waiter] })
+    let .Some(maker) = h.tell_input(block, ask.act, ask.input.format, ask.input.bytes, ask.operation, ask.quiet_ms, for_reader) else { fail edge.No.new(.PreconditionFailed, "away", "its creator is away") }
+    h.sent.all.push(One { operation: ask.operation, by, block, maker, waiting: [waiter] })
     h.timer(TAKES_NS, .Sent(ask.operation))
 }
 
@@ -123,10 +126,11 @@ pub fn Host.agent_of(h: Host, block: wire.BlockKey) -> Option<str> {
 @derive(std.Json)
 priv struct Reader { agent: Option<str> = .None }
 
-/// A creator says what became of an input, or nobody did in time.
-pub fn Host.input_became(mut h: Host, operation: wire.OperationId, verdict: wire.InputVerdict, why: Option<str>) {
+/// The creator `by` says what became of an input to this block, or nobody did in time. What it was not sent is not its
+/// to answer.
+pub fn Host.input_became(mut h: Host, operation: wire.OperationId, by: Option<(u64, wire.BlockKey)>, verdict: wire.InputVerdict, why: Option<str>) {
     let said = Said { verdict, why: why.clone() }
-    if (h.sent.typed.find_index { t => t.operation == operation }) is .Some(i) {
+    if (h.sent.typed.find_index { t => t.operation == operation && (by is .None || by == Option.Some((t.maker, t.block))) }) is .Some(i) {
         let one = h.sent.typed.remove(i) ?? { return }
         if verdict == .Taken { return }
         let (reason, message): (str, str) = match verdict {
@@ -136,7 +140,7 @@ pub fn Host.input_became(mut h: Host, operation: wire.OperationId, verdict: wire
         }
         return h.refuse_view(one.at, .Some(one.seq), edge.No.new(.InvalidCommand, reason, message))
     }
-    let .Some(i) = (h.sent.all.find_index { o => o.operation == operation }) else { return }
+    let .Some(i) = (h.sent.all.find_index { o => o.operation == operation && (by is .None || by == Option.Some((o.maker, o.block))) }) else { return }
     if h.sent.all[i].said is .Some(_) { return }
     let waiting = std.mem.take(mut h.sent.all[i].waiting)
     h.sent.all[i].said = .Some(said.clone())
@@ -173,11 +177,11 @@ pub fn Host.input(mut h: Host, at: At, ask: client.Input) {
     // No two are the same, and nobody has to guess them.
     h.sent.numbered += 1
     let operation = wire.OperationId { hi: h.server.hi, lo: h.sent.numbered }
-    if !h.tell_input(v.block, ask.act, v.input[n], ask.bytes, operation, .None, .None) {
+    let .Some(maker) = h.tell_input(v.block, ask.act, v.input[n], ask.bytes, operation, .None, .None) else {
         return h.refuse_view(at, .Some(ask.seq), edge.No.new(.InvalidCommand, "not_taken", "its creator is away"))
     }
     if h.sent.typed.len() == KEPT { let _ = h.sent.typed.remove(0) ?? { return } }
-    h.sent.typed.push(Typed { operation, at, seq: ask.seq })
+    h.sent.typed.push(Typed { operation, block: v.block, maker, at, seq: ask.seq })
 }
 
 pub fn Host.refuse_view(mut h: Host, at: At, input: Option<u64>, no: edge.No) {

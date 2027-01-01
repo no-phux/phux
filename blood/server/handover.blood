@@ -153,6 +153,6 @@ pub fn Host.knows_again(mut h: Host, memory: std.json.Value) {
 
 pub fn Host.types_again(mut h: Host, typed: [TypedInput]) {
     for one in typed {
-        if !h.tell_input(one.block, one.act, one.format, one.bytes, h.fresh_operation(), .None, .None) { h.notes.push("something that was typed during the upgrade is lost") }
+        if h.tell_input(one.block, one.act, one.format, one.bytes, h.fresh_operation(), .None, .None) is .None { h.notes.push("something that was typed during the upgrade is lost") }
     }
 }
