@@ -197,7 +197,7 @@ pub fn Host.hear_one(mut h: Host, i: u64, what: wire.FromCreator) {
         .Started(s) => h.report(i, .RunStarted { block: s.block, run: s.run, generation: s.generation, proc: s.proc.clone() }, Beside {}),
         .StartFailed(s) => {
             let outcome: wire.Outcome = .NotStarted(wire.OutcomeNotStarted { stage: s.stage.clone(), errno: s.errno })
-            h.report(i, .RunEnded { block: s.block, run: s.run, outcome, why: .Some(s.message.clone()) }, Beside {})
+            h.report(i, .RunEnded { block: s.block, run: s.run, outcome, why: status_line(s.message) }, Beside {})
         },
         .Ended(s) => {
             let outcome: wire.Outcome = if s.outcome is .Known(how) { how.clone() } else { .Unobserved }

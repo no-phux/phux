@@ -36,6 +36,17 @@ priv fn Wording.at(mut l: Wording, block: wire.BlockKey, run: wire.RunId, genera
     l.field("generation", generation)
 }
 
+/// How dense the display is stands with its size.
+priv fn Wording.size(mut l: Wording, size: wire.Size, scale: Option<u16>) {
+    l.inner("size", { o =>
+        o.field("width", size.width)
+        o.field("height", size.height)
+        o.field("unit", size.unit)
+        o.maybe("cell", size.cell)
+        o.maybe("scale", scale)
+    })
+}
+
 priv fn Wording.done(move l: Wording) -> std.bytes.Bytes {
     l.out.push_str("}\n")
     move l.out
@@ -67,7 +78,7 @@ pub fn Speaker.line(mut s: Speaker, m: wire.ToCreator, x: Beyond) -> std.bytes.B
         .Start(r) => start_line(r, x),
         .Announcement(r) => s.announcement(r),
         .BlockInput(r) => input(r),
-        .BlockResize(r) => { let l = Wording.new("block_resize"); l.at(r.block, r.run, r.generation); l.field("size", r.size); (move l).done() },
+        .BlockResize(r) => { let l = Wording.new("block_resize"); l.at(r.block, r.run, r.generation); l.size(r.size, r.scale); (move l).done() },
         .MethodRead(r) => asked("block_read", r, .None, x),
         .MethodCall(r) => asked("block_call", creator.MethodRead { request_id: r.request_id, generation: r.generation, block: r.block, run: r.run, method: r.method.clone(), args: r.args.clone(), by: r.by.clone(), within_ms: r.within_ms }, .Some(r.operation), x),
         .View(r) => s.view(r),
@@ -123,7 +134,7 @@ priv fn start_line(r: creator.Start, x: Beyond) -> std.bytes.Bytes {
         o.maybe("contributed", r.contributed)
         o.opaque("options", r.options)
         if r.saved is .Some(saved) { o.opaque("saved", saved) }
-        o.maybe("size", r.size)
+        if r.size is .Some(size) { o.size(size, r.scale) }
         o.inner("access", { a => a.field("socket", x.socket) })
     })
     (move l).done()

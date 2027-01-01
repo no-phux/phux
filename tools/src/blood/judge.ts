@@ -13,6 +13,8 @@ const LISTS = [
   "tools/src/blood/server-judge-agents.toml",
   "tools/src/blood/server-judge-plugins.toml",
   "tools/src/blood/server-judge-edge.toml",
+  // Only whoever names a browser can run these.
+  ...(process.env["CHROME"] === undefined ? [] : ["tools/src/blood/server-judge-browser.toml"]),
 ];
 
 /** The tests that have to pass, as `binary::module::test`. */
