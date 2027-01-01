@@ -69,11 +69,18 @@ priv fn again(path: str) -> Store needs { Io } fails { Error } {
 /// What it was about when it is not so: `assert wrong(..) == ""` shows that.
 priv fn wrong(is_so: bool, what: str) -> str { if is_so { "" } else { what.clone() } }
 
+/// What `testdata` has beside this file. A test can't ask where its own file is, so it is looked for from the folder of
+/// any package, from `blood` and from the root.
+priv fn testdata(name: str) -> Vec<u8> needs { Io } fails { Error } {
+    for up in ["..", "../..", ".", "blood"] { if read_start("$up/store/testdata/$name", 99_000)? is .Some(all) { return all.clone() } }
+    fail .Missing("store/testdata/$name")
+}
+
 /// A store with some of everything: each kind of record, runs that were kept and replaced, options and receipts. The
 /// server in Rust made it (2.0.3). What is in it.
 priv fn busy(path: str) -> Rows needs { Io } fails { Error } {
     for end in ["", "-wal", "-shm"] { remove("$path$end")? }
-    let packed = read_start("testdata/busy.deflate", 99_000)? ?? { fail .Missing("testdata/busy.deflate") }
+    let packed = testdata("busy.deflate")?
     let fd = open_private(path, std.os.O_EXCL)?
     let all = std.compress.deflate.inflate_raw(packed, 204_800) ?? { std.os.close_quiet(move fd); fail damaged("the packed store") }
     let done = try fd.borrow().pwrite(all, 0)
