@@ -46,8 +46,8 @@ The parts of phux that are written in [Blood](https://github.com/anomalyco/blood
 ## Work on it
 
 ```sh
-just build-blood                              # target/blood/phux, server and all
-just run-blood attach                         # the same, without the page of `phux web`, and run
+just build                                    # target/blood/phux, server and all
+just run attach                               # the same, without the page of `phux web`, and run
 just test-blood                               # the tests of what differs from main; or name packages: server cli
 ```
 

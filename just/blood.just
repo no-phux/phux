@@ -58,25 +58,6 @@ blood-tui *ARGS: blood-tui-build
     PHUX_BLOOD_TUI="{{justfile_directory()}}/target/blood/bphux" target/debug/phux "$@"
 
 
-# phux in Blood, one program with its edge and the page of `phux web` in it. No Rust is compiled but a changed edge:
-# what it carries is ready-made (tools/src/blood/ready.ts). It is a developer build, so it has a server of its own.
-[group('build')]
-[doc('Build phux in Blood: target/blood/phux.')]
-build-blood: worktree-claim
-    bun tools/main.ts blood-ready phux target/blood/phux
-
-# Without the page, which takes longer than phux, unless it is for `phux web`.
-[group('build')]
-[doc('Build phux in Blood and run it: just run-blood attach.')]
-[positional-arguments]
-run-blood *ARGS: worktree-claim
-    #!/usr/bin/env bash
-    set -euo pipefail
-    page=()
-    if [[ "${1:-}" != web ]]; then page=(--without-page); fi
-    bun tools/main.ts blood-ready phux target/blood/phux ${page[@]+"${page[@]}"}
-    exec target/blood/phux "$@"
-
 # Blood remembers which tests passed on the same code, if they ask nothing of the system.
 [group('test')]
 [doc("Blood's own tests of the packages that changed, or of those named: just test-blood server cli.")]

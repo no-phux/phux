@@ -54,7 +54,7 @@ function owned(socket: string | undefined, name: string): Where {
 
 /** A server, a home and settings that nobody used. They end with this. */
 async function throwaway(): Promise<Where> {
-  const built = join(ROOT, "target/debug/phux");
+  const built = join(ROOT, "target/blood/phux");
   const phux = process.env["PHUX"] ?? (existsSync(built) ? built : Bun.which("phux"));
   if (phux === null) throw new Failure("no phux on the PATH: install it, or name one with PHUX");
   const folder = mkdtempSync(join(tmpdir(), "desk-live-"));

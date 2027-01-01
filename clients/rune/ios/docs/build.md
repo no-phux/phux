@@ -10,8 +10,8 @@ outside the worktree:
 
 ```sh
 rustup target add aarch64-apple-ios-sim aarch64-apple-ios
-env -u PHUX_SOCKET -u PHUX_TERMINAL_ID -u PHUX_PROFILE cargo build --locked -p phux
-phux="$PWD/target/debug/phux"
+just build
+phux="$PWD/target/blood/phux"
 cd clients/rune
 cargo xtask ios build --target simulator --out /absolute/scratch/ios-sim
 cargo xtask ios build --target device --out /absolute/scratch/ios-device

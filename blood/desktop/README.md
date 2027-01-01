@@ -159,7 +159,7 @@ bun tools/main.ts desk live --preview duo    # wide mobile UI with a persistent 
 This builds the app and opens it as `Phux Live` beside the installed one. Save a file in `blood/desktop` or
 `blood/client`: the app is built and starts again with the same windows. When the build fails, the compiler says why
 and the app stays. Quit the app, or press ctrl-c, to end it. The first time takes minutes: it fetches the pinned
-compiler. `--socket PATH` is any other server. The server's phux is `PHUX`, else `target/debug/phux`, else the installed
+compiler. `--socket PATH` is any other server. The server's phux is `PHUX`, else `target/blood/phux`, else the installed
 one. The code is not optimized, so judge speed and long motion with `--release`, which builds slower.
 
 The previews use Blood's mobile layout and desktop input. Resize across 600 usable points
@@ -221,7 +221,7 @@ Tests are beside the code, in `*_tests.blood`: put facts and a message in, and l
 `desk page` uses a page of a real Chrome by a script (`scripts/page`), as a tile. `desk-page.yml` runs it, by hand or when that code changes.
 
 `desk run` starts a phux server of its own for each script, with one session, `work`, and stops it afterwards.
-It takes the phux of this tree, `target/debug/phux` (`cargo build -p phux`), or the one that `PHUX` names, and
+It takes the phux of this tree, `target/blood/phux` (`just build`), or the one that `PHUX` names, and
 never the one on `PATH`. A build from source has no terminal client: `BPHUX` names one, which `old-server` needs. `--jobs 8` runs eight scripts at a time. Several scripts write into
 `blood/.work/desk/scripts/NAME`, or into `--out DIR`: a `log`, and their pictures.
 In a `sh` step `$REPO` is this repo, and `$OLD_PHUX` the last released 1.x. A script that needs a command says so, `# needs COMMAND`, and is skipped when that phux lacks it. The last lines name
