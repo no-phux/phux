@@ -82,12 +82,12 @@ extension HandSurface {
 
     /// What `follow()` did to the keyboard, when it took more than 20 ms: the change made, and whether this was the
     /// first time the keyboard came up in this launch. A `follow()` that changed nothing never gets here.
-    @MainActor static func noteFollow(_ branch: String, since began: ContinuousClock.Instant) {
+    @MainActor static func noteFollow(_ branch: String, since began: ContinuousClock.Instant, steps: [String]) {
         let ms = Int(began.duration(to: .now) / .milliseconds(1))
         let firstUp = branch == "show" && !keyboardCameUp
         if branch == "show" { keyboardCameUp = true }
         guard ms > 20 else { return }
-        timingProbe?.note("keyboard follow \(branch) \(ms) ms, first time up in this launch: \(firstUp)")
+        timingProbe?.note("keyboard follow \(branch) \(ms) ms, first time up in this launch: \(firstUp), \(steps.isEmpty ? "UIKit given nothing" : steps.joined(separator: ", "))")
     }
 }
 #endif

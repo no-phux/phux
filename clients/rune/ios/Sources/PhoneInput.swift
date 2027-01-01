@@ -25,6 +25,14 @@ final class PhoneInput: UITextView, UITextViewDelegate {
     private var raw: Bool { context?.kind != "field" }
     private var dictating: Bool { textInputMode?.primaryLanguage == "dictation" }
     private var composing: Bool { markedTextRange != nil || dictating }
+    #if targetEnvironment(simulator)
+    /// How often UIKit was given a text or a selection, and how long each part of the last `synchronize` took. With the
+    /// keyboard up each of these may wait for the keyboard's own process.
+    private(set) var documentWrites = 0
+    private(set) var steps: [String] = []
+    override var text: String! { didSet { documentWrites += 1 } }
+    override var selectedRange: NSRange { didSet { documentWrites += 1 } }
+    #endif
 
     init() {
         super.init(frame: .zero, textContainer: nil)
@@ -42,8 +50,20 @@ final class PhoneInput: UITextView, UITextViewDelegate {
     }
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 
+    /// Runs one call to UIKit, and times it for the check.
+    private func timed(_ what: String, _ body: () -> Void) {
+        #if targetEnvironment(simulator)
+        let began = ContinuousClock.now
+        defer { steps.append("\(what) \(Int(began.duration(to: .now) / .milliseconds(1))) ms") }
+        #endif
+        body()
+    }
+
     func synchronize(_ next: InputContext) {
         synchronizing = true
+        #if targetEnvironment(simulator)
+        steps = []
+        #endif
         defer {
             synchronizing = false
             flushFinishedComposition()
@@ -63,7 +83,7 @@ final class PhoneInput: UITextView, UITextViewDelegate {
         context = next
         accessibilityLabel = next.label ?? (next.kind == "field" ? "Edit field" : "Terminal keyboard")
         if composition == nil { restoreDocument(next) }
-        if !isFirstResponder { becomeFirstResponder() }
+        if !isFirstResponder { timed("first responder") { becomeFirstResponder() } }
     }
 
     private func sameDocument(_ first: InputContext, _ second: InputContext) -> Bool {
@@ -93,8 +113,8 @@ final class PhoneInput: UITextView, UITextViewDelegate {
             ? InputSelection(anchor: next.anchor, focus: next.focus)
             : InputSelection(anchor: 1, focus: 1)
         programmatic {
-            if text != desired { text = desired }
-            if selectedRange != selection.range { selectedRange = selection.range }
+            if text != desired { timed("text") { text = desired } }
+            if selectedRange != selection.range { timed("selection") { selectedRange = selection.range } }
         }
     }
 
@@ -110,12 +130,20 @@ final class PhoneInput: UITextView, UITextViewDelegate {
 
     /// Inactive but still on screen (Control Center, a banner): forget the
     /// document without dropping a keyboard that would come straight back.
+    /// A pane's is only the two sentinels, and stays. UIKit, given it again
+    /// while the keyboard is up, may wait for the keyboard's own process, and
+    /// the main thread stood still for 28 seconds there. What was composed or
+    /// dictated ends, and a field's text goes.
     func suspend() {
+        let kept = context?.kind == "terminal" ? Self.rawDocument : ""
+        let ends = composing || composition != nil
         context = nil
         composition = nil
+        guard ends || text != Self.rawDocument else { return }
         programmatic {
             super.unmarkText()
-            text = ""
+            text = kept
+            if !kept.isEmpty { selectedRange = NSRange(location: 1, length: 0) }
         }
     }
 
