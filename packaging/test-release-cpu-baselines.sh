@@ -22,7 +22,7 @@ printf '#!/bin/sh\necho "strip $CARGO_PROFILE_RELEASE_STRIP $*"\n' > "$tmp/bin/s
 # Says what the build is called with.
 printf '#!/bin/sh\nshift; echo "bun $*"\n' > "$tmp/bin/bun"
 chmod +x "$tmp/bin/cargo" "$tmp/bin/strip" "$tmp/bin/bun"
-# As the blood channel builds, with a terminal client that needs nothing.
+# As the next channel builds, with a terminal client that needs nothing.
 GIT_DIR="$(git rev-parse --absolute-git-dir)"
 export GIT_DIR PHUX_BUILD_CHANNEL=blood PHUX_BUILD_SHA=HEAD
 mkdir -p "$tmp/engine/bin"

@@ -120,7 +120,7 @@ test("a failure of any job on main opens an issue, and a report that fails turns
   expect(needsOf(job(workflow("blood.yml"), "report")).toSorted()).toEqual(others.toSorted());
 });
 
-test("the blood channel is built beside the tests and published after those that judge it", () => {
+test("next is built beside the tests and published after those that judge it", () => {
   const blood = workflow("blood.yml");
   const publish = job(blood, "publish");
   const waits = needsOf(publish);
@@ -137,12 +137,9 @@ test("the blood channel is built beside the tests and published after those that
   expect(needsOf(job(blood, "cli"))).toEqual(["plan", "engine"]);
   // A Mac builds its own engine, and is what everybody waits for.
   expect(needsOf(job(blood, "cli-mac"))).toEqual(["plan"]);
-  // next.yml publishes the same channel.
-  expect(table(publish["concurrency"])["group"]).toBe("next-blood");
   // They wait in turn, and none cancels another's publish.
-  for (const owner of [publish, workflow("next.yml")]) {
-    expect(table(owner["concurrency"])["queue"]).toBe("max");
-  }
+  expect(table(publish["concurrency"])["group"]).toBe("next-next");
+  expect(table(publish["concurrency"])["queue"]).toBe("max");
   // A push waits for no other run before that.
   expect(table(blood["concurrency"])["group"]).toBe(
     "blood-${{ github.ref }}-${{ github.event_name == 'push' && github.sha || '' }}",
@@ -346,12 +343,7 @@ test("only main signs and publishes", () => {
   expect(job(blood, "cli")["secrets"]).toBeUndefined();
   expect(job(blood, "desk-proof")["secrets"]).toBeUndefined();
   // A release that somebody downloads is always signed.
-  for (const [file, id] of [
-    ["next.yml", "cli"],
-    ["release.yml", "cli-build"],
-  ] as const) {
-    expect(table(job(workflow(file), id)["with"])["sign"]).toBeUndefined();
-  }
+  expect(table(job(workflow("release.yml"), "cli-build")["with"])["sign"]).toBeUndefined();
 });
 
 test("the app's own tests start no phux, so a new setting never waits for a published one", () => {
