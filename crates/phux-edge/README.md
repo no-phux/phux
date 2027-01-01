@@ -99,7 +99,9 @@ links to start a block, in use or not. Both are `null`, with `why`, when only on
 they do not fit in a line. Then only the owner does such things.
 
 A command that takes a record back is done once that is written. So each message, in and out, waits for a new look when the
-files are not as they were at the last one: nothing that a device sends after that command arrives.
+files are not as they were at the last one: nothing that a device sends after that command arrives. What it is
+shown may run on for a moment, until `phuxd` has hung up. The records are for one computer: in a folder on the network, a
+change that another computer makes counts once the file system shows it here, as at each look.
 
 **When the records can't be read.** As today. Nobody new comes in on a record that can't be read. Those who are
 connected stay while it is only for a moment, and for 5 s (`REGISTRY_GRACE`) when the file is missing, broken or open

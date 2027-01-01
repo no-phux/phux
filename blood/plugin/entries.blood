@@ -47,6 +47,9 @@ pub struct Package {
     pub lua: Option<Lua> = .None,
 }
 
+/// The JSON Schema of `phux-plugin.toml`, for editors: docs/spec/plugin.schema.json.
+pub fn json_schema() -> str { config.schema_of<Package>("PluginManifest", []) }
+
 @derive(Copy, std.Eq, config.Setting)
 pub enum Platform { Linux, Macos, Windows }
 
@@ -120,15 +123,25 @@ pub enum Protocol {
 
 @derive(Copy, std.Eq, config.Setting)
 pub enum Capability {
+    /// Searchable selection on the invoking client.
     @config.Setting(key: "client.pick") ClientPick,
+    /// Text input on the invoking client.
     @config.Setting(key: "client.input") ClientInput,
+    /// Captured-session pane facts.
     @config.Setting(key: "panes.read") PanesRead,
+    /// Authorized path search on the captured pane's host and cwd.
     @config.Setting(key: "paths.read") PathsRead,
+    /// Client-local focus.
     @config.Setting(key: "panes.focus") PanesFocus,
+    /// Client-local arrangement resize.
     @config.Setting(key: "panes.resize") PanesResize,
+    /// Open a manifest-declared pane.
     @config.Setting(key: "panes.open") PanesOpen,
+    /// Close invocation-owned presentation.
     @config.Setting(key: "panes.close") PanesClose,
+    /// Paste through ordinary untrusted-input admission.
     @config.Setting(key: "panes.paste") PanesPaste,
+    /// Client-local notice.
     @config.Setting(key: "client.notify") ClientNotify,
 }
 

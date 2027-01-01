@@ -240,3 +240,21 @@ pub const EXIT_CODES: str = """
             `run` mirrors the exit code of the command it ran, so
             `phux run … && next` composes like a shell.
     """
+
+/// The names of a topic with what is said of each. A name stands after two spaces; what stands further in belongs to it.
+pub fn rows(topic: str) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    let (_, body) = cut(topic, "\n")
+    for line in body.lines() {
+        if line.trim().is_empty() { break }
+        let said = line.trim().clone()
+        if line.starts_with("   ") { out[out.len() - 1].1.push(" ${said}"); continue }
+        let (name, rest) = cut(said, " ")
+        out.push((name, rest.trim().clone()))
+    }
+    [(o.0.clone(), o.1.trim().clone()) for o in out]
+}
+
+pub fn cut(text: str, at: str) -> (str, str) {
+    match try text.split_once(at) { .Ok(two) => (two.before.clone(), two.after.clone()), .Err(_) => (text.clone(), "") }
+}
