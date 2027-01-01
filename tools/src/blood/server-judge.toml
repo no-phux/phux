@@ -274,6 +274,7 @@ judges = [
   "server::upgrade::it_says_what_macos_lets_it_do_since_it_began",
   "server::upgrade::nobody_gets_its_store_meanwhile",
   "server::upgrade::nothing_is_lost_over_ten_of_them",
+  "server::upgrade::script::a_script_in_its_place_replaces_nothing",
   "server::upgrade::what_is_typed_until_the_very_end_arrives",
   "server::verbs::a_block_and_a_session_are_renamed",
   "server::verbs::a_block_goes_where_it_is_put",
