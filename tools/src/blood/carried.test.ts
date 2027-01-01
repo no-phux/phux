@@ -48,7 +48,7 @@ test("a client goes in where the old one was, and comes out as it went in", () =
 test("a program without exactly one whole place is left alone", () => {
   writeFileSync(file, "new");
   const twice = Buffer.concat([program(3, 7), program(3, 7)]);
-  for (const bad of [Buffer.from("phux"), twice, program(8, 7), program(0, 7), program(3, 70)]) {
+  for (const bad of [Buffer.from("phux"), twice, program(8, 7), program(3, 70)]) {
     writeFileSync(phux, bad);
     expect(() => put("client", phux, file)).toThrow();
     expect(readFileSync(phux).equals(bad)).toBe(true);
@@ -59,6 +59,17 @@ test("a program without exactly one whole place is left alone", () => {
   writeFileSync(file, "new");
   expect(() => put("client", phux, file, 5)).toThrow("room for 2");
   expect(readFileSync(phux).equals(program(3, 7))).toBe(true);
+});
+
+test("it comes into a place that is empty until then", () => {
+  writeFileSync(phux, program(0, 7, "phux carries its own edge here:\n"));
+  expect(() => take("edge", phux, file)).toThrow("phux carries no edge");
+  writeFileSync(file, "signed");
+  put("edge", phux, file);
+  writeFileSync(file, "");
+  take("edge", phux, file);
+  expect(readFileSync(file, "utf8")).toBe("signed");
+  expect(statSync(file).mode & 0o777).toBe(0o755);
 });
 
 test("the client and the page have each their own place", () => {
