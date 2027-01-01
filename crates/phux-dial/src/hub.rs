@@ -47,7 +47,7 @@ pub async fn connect(
 
 /// What `first` brings, or `other` when nobody answers there.
 ///
-/// That is when nothing came of it for [`ALONE`], or when it failed and
+/// That is when nothing came of it for two seconds, or when it failed and
 /// `is_unanswered`. The other is not begun before. Where that one brings nothing
 /// it is as if there were only the first.
 ///
