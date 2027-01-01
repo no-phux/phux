@@ -12,6 +12,7 @@ pub enum Scripting {
     Whoami(phux.whoami.Whoami),
     Man(phux.man.Man),
     @Family(with: true) Skill(phux.skill.Skill),
+    @Family(with: true) Gone(phux.gone.Alone),
 }
 
 pub fn Scripting.run(c: Scripting, mut out: Out) -> u8 needs { Io } fails { Refusal } {
@@ -25,5 +26,6 @@ pub fn Scripting.run(c: Scripting, mut out: Out) -> u8 needs { Io } fails { Refu
         .Whoami(one) => phux.whoami.run(one, mut out)?,
         .Man(one) => phux.man.run(one, mut out),
         .Skill(one) => phux.skill.run(one, mut out)?,
+        .Gone(one) => phux.gone.alone(one)?,
     }
 }

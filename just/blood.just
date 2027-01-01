@@ -123,11 +123,12 @@ server-judge *ARGS: worktree-claim && (worktree-verify "server-judge")
 
 # Runs phux's end-to-end tests with the command line in blood/cli, or the one that PHUX_TEST_CLI
 # names, wherever they run `phux`. tools/src/blood/cli-judge.toml names what goes to the Rust command
-# line, and the tests that do not pass yet; all others have to.
+# line, and the tests that do not pass yet; all others have to. Tests of web pages need CHROME, which
+# names a Chromium.
 [group('test')]
 [doc('Judge the command line in Blood by the end-to-end tests: just cli-judge [FILTER].')]
 [positional-arguments]
-cli-judge *ARGS: worktree-claim && (worktree-verify "cli-judge")
+cli-judge *ARGS: worktree-claim blood-tui-build && (worktree-verify "cli-judge")
     #!/usr/bin/env bash
     set -euo pipefail
     cli="${PHUX_TEST_CLI:-}"
@@ -135,4 +136,6 @@ cli-judge *ARGS: worktree-claim && (worktree-verify "cli-judge")
       just _blood-member cli phux.main phux
       cli="{{justfile_directory()}}/target/blood/phux"
     fi
+    export PHUX_TEST_BLOOD_TUI="{{justfile_directory()}}/target/blood/bphux"
+    bun tools/main.ts old-phux
     bun tools/main.ts cli-judge --cli "$cli" "$@"

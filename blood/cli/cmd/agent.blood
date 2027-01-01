@@ -13,6 +13,7 @@ pub enum Agent {
     @phux.Family(with: true) Page(phux.agent.page.Page),
     @phux.Family(with: true) Surface(phux.agent.surface.Surface),
     @phux.Family(with: true) Tree(phux.agent.tree.Trees),
+    @phux.Family(with: true) Gone(phux.gone.Agents),
 }
 
 pub fn run(c: Agent, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
@@ -21,6 +22,7 @@ pub fn run(c: Agent, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Ref
         .Page(one) => phux.agent.page.run(one, mut out)?,
         .Surface(one) => phux.agent.surface.run(one, mut out)?,
         .Tree(one) => phux.agent.tree.run(one, mut out)?,
+        .Gone(one) => phux.gone.agents(one)?,
     }
 }
 

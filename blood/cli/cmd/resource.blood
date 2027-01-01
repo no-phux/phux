@@ -25,7 +25,7 @@ pub struct List {
 @phux.Verb(name: "execution", hidden: true)
 pub struct Execution {
     /// What they were asked.
-    @phux.Verb(greedy: true, hidden: true)
+    @phux.Verb(raw: true, hidden: true)
     pub args: Vec<str>,
 }
 
