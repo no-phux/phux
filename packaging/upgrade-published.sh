@@ -39,4 +39,6 @@ for channel; do
   if ! two "$out"; then echo "::error::$build is out, and has no 2.0 server: no upgrade from it can be shown"; exit 1; fi
   bun "$root/tools/main.ts" blood-upgrades 2.0 "$out" "$own"
   bun "$root/tools/main.ts" blood-upgrades all "$out" "$own"
+  # One that can't take over, and the old one goes on.
+  bun "$root/tools/main.ts" blood-upgrades back "$out" "$own"
 done
