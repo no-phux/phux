@@ -2,7 +2,9 @@
 focus
 size 1000 640
 wait $
-type clear; seq 1 5; echo alpha beta_gamma delta; printf 'x%.0s' $(seq 1 200); echo; echo at the end$((1+1))
+# The programs run before the screen is cleared: the sh of a Mac sometimes says something above what one prints, and
+# then every line is one further down.
+type n=$(seq 1 5) x=$(printf 'x%.0s' $(seq 1 200)); clear; echo "$n"; echo alpha beta_gamma delta; echo $x; echo at the end$((1+1))
 key enter
 wait at the end2
 # A word, with two clicks.
