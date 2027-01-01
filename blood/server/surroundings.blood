@@ -23,11 +23,17 @@ pub fn raises_open_limit() needs { Limits } {
     for wanted in [most, 1 << 20, 10_240] { if wanted > now && wanted < 1 << 62 && set_open_limit(wanted, most) { return } }
 }
 
+/// A link counts as what it leads to: `phux` of Homebrew is one.
+priv fn is_file(path: str) -> bool needs { std.sys.Fs } {
+    let there = std.sys.Fs.stat(std.sys.Fs.resolve(path) ?? { return false }) ?? { return false }
+    there.kind is .File
+}
+
 /// The environment of terminals, so that `phux` is found in them: a person's own if there is one, or else the one of
 /// this server.
 pub fn with_phux(move env: std.sys.EnvMap, program: str) -> std.sys.EnvMap needs { std.sys.Fs } {
     let path = env.get("PATH") ?? ""
-    for dir in path.split(":") { if (try std.sys.Fs.stat("${if dir.is_empty() { "." } else { dir }}/phux")) is .Ok(it) { if it.kind is .File { return move env } } }
+    for dir in path.split(":") { if is_file("${if dir.is_empty() { "." } else { dir }}/phux") { return move env } }
     let own = program[..program.rfind("/") ?? 0]
     if own.is_empty() || own.contains(":") { return move env }
     let before = env.clone()

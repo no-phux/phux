@@ -30,3 +30,9 @@ A new kind of block is a creator. No file but its own asks what kind a block is.
 
 `just server-judge` runs phux's own end-to-end tests with the Rust command line and this server. Those in
 `tools/src/blood/server-judge.toml` have to pass.
+
+## When this and the command line are one program
+
+`read_policy` in `policy.blood` runs `phux policy show` from the folder of `phuxd` and trusts its answer. In one program
+it has to call the function that the command does, or start its own file again. `phux_beside` must not be asked then: what
+it finds could be another `phux`, and that one would say whether this server may run.

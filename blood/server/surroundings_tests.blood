@@ -17,10 +17,11 @@ test "terminals find the phux of this server, unless the person has one" {
     provide { std.sys.Host } {
         let root = std.r#test.TempDir.with_prefix("phux-path")?
         let theirs = root.path().clone()
-        let wrote = try std.sys.Fs.write("$theirs/phux", [])
-        let paths = [with_phux(only_path(path), "/opt/a phux/phuxd").get("PATH") ?? "" for path in ["/none:/gone", "/none:$theirs", ""]]
+        // As Homebrew leaves it.
+        let wrote = try { std.sys.Fs.write("$theirs/phux", [])?; std.sys.Fs.create_dir("$theirs/bin")?; std.sys.Fs.symlink("$theirs/phux", "$theirs/bin/phux")? }
+        let paths = [with_phux(only_path(path), "/opt/a phux/phuxd").get("PATH") ?? "" for path in ["/none:/gone", "/none:$theirs", "$theirs/bin", ""]]
         root.close()?
         wrote?
-        assert paths == ["/none:/gone:/opt/a phux", "/none:$theirs", "/opt/a phux"]
+        assert paths == ["/none:/gone:/opt/a phux", "/none:$theirs", "$theirs/bin", "/opt/a phux"]
     }
 }
