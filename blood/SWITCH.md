@@ -22,7 +22,6 @@ It has two steps, each on its own word of the owner: `next` alone first, then `s
 - On a Mac: a window goes on drawing over the upgrade to this phux.
 - On a Mac that hides the variables of other programs itself (system protection on): who counts as the person. GitHub's Macs have
   it off, so that was only tried with a stand-in that hides them.
-- On a Mac: what a program copies comes to who is attached.
 - From a build of `next` with this phux back to the `stable` that people have, on Linux and on a Mac.
 - On a Mac: copying from TextEdit in a tile. On GitHub's Macs macOS asks something in front of it, and it takes no keys then. What
   is typed into it does show there (run 53202566318).
