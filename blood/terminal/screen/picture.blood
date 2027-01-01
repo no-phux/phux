@@ -122,6 +122,7 @@ priv fn Screen.put_screen(mut s: Screen, mut out: std.bytes.Bytes, images: bool,
         for mode in [47u16, 1047, 1049] { if (engine.get_mode(s.term, mode) ?? false) == on { s.put_mode(mut out, mode) } }
     }
     s.put_mode(mut out, CLUSTERS)
+    s.put_colors(mut out)
     let past = s.past()
     let _ = s.put_rows(mut out, past, past + s.size.rows.to_u64(), most)?
     if images { s.put_images(mut out, most)? }
@@ -130,6 +131,26 @@ priv fn Screen.put_screen(mut s: Screen, mut out: std.bytes.Bytes, images: bool,
 
 priv fn Screen.put_mode(s: Screen, mut out: std.bytes.Bytes, mode: u16) {
     out.push_str("\x1b[?${mode}${if engine.get_mode(s.term, mode) ?? false { "h" } else { "l" }}")
+}
+
+/// The colours that a program set. Those of the pane itself are of somebody's theme, and whoever looks has their own.
+/// Somebody may also have one that the program took back since, so the others are always taken back.
+priv fn Screen.put_colors(s: Screen, mut out: std.bytes.Bytes) {
+    let p = s.term.vt.palette
+    out.push_str("\x1b]104\x07")
+    for i in 0..p.overrides.len() { if p.overrides[i] is .Some(c) { put_color(mut out, "4;$i", c) } }
+    let own: [(u32, Option<vt.Rgb>); 3] = [(10, p.fg_override), (11, p.bg_override), (12, p.cursor_override)]
+    for (code, color) in own { if color is .Some(c) { put_color(mut out, "$code", c) } else { out.push_str("\x1b]1$code\x07") } }
+}
+
+priv fn put_color(mut out: std.bytes.Bytes, what: str, c: vt.Rgb) {
+    let said = "\x1b]$what;rgb:"
+    said.push_hex_u64(c.r.to_u64(), 2)
+    said.push("/")
+    said.push_hex_u64(c.g.to_u64(), 2)
+    said.push("/")
+    said.push_hex_u64(c.b.to_u64(), 2)
+    out.push_str("$said\x07")
 }
 
 /// The cursor, and the modes that change what whoever looks sends.
