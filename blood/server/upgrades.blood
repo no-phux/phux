@@ -41,6 +41,8 @@ priv enum UpgradeStep {
     Answers { until: u64 },
     /// The clients hang up.
     Parts { until: u64 },
+    /// The edge sends what it has left, and its process ends. The next program would not know it.
+    Edge,
 }
 
 pub linear struct Upgrade {
@@ -135,7 +137,12 @@ pub fn Loop.upgrades(mut l: Loop, mut host: Host, files: Files, now: u64) needs 
     let up = std.mem.take(mut l.upgrade) ?? { return }
     if l.ends is .Some(_) { return l.goes_on(mut host, move up, .Some(failed_as(.Refused, "the server is ending")), now) }
     match up.step {
-        .Calms => if !host.has_work() { l.shells.leaves(now); up.step = .Leaves { until: now + CARRIES_NS } },
+        .Calms => if !host.has_work() {
+            l.shells.leaves(now)
+            // With nothing typed that waits, nothing else would wake the loop.
+            if l.shells.can_all_go() { return l.carries(mut host, move up, files, now) }
+            up.step = .Leaves { until: now + CARRIES_NS }
+        },
         .Leaves { until } => if !host.has_work() && (now >= until || l.shells.can_all_go()) { return l.carries(mut host, move up, files, now) },
         .Answers { until } => if now >= until || host.owes_nothing() {
             host.returns = .Some(now)
@@ -144,7 +151,8 @@ pub fn Loop.upgrades(mut l: Loop, mut host: Host, files: Files, now: u64) needs 
             for i in 0..l.conns.len() { if l.conns[i].client is .Some(_) { l.conns[i].keeps = true; l.conns[i].leaves(now) } }
             up.step = .Parts { until: now + PARTS_NS }
         },
-        .Parts { until } => if (now >= until || l.is_left()) && !host.has_work() { return l.becomes(mut host, move up, now) },
+        .Parts { until } => if (now >= until || l.is_left()) && !host.has_work() { l.outside.ends_now("restarting", now); up.step = .Edge },
+        .Edge => if l.outside.is_gone() && !host.has_work() { return l.becomes(mut host, move up, now) },
         .Looks | .Tries => {},
     }
     l.holds(move up)
@@ -156,7 +164,7 @@ priv fn Loop.is_left(l: Loop) -> bool { !l.conns.any({ c => c.client is .Some(_)
 /// When the next step is due, whatever happens until then.
 pub fn Loop.upgrades_at(l: Loop, now: u64) -> Option<u64> {
     let .Some(up) = l.upgrade else { return .None }
-    match up.step { .Leaves { until } | .Answers { until } => .Some(until), .Parts { until } => .Some(if l.is_left() { now } else { until }), _ => .None }
+    match up.step { .Leaves { until } | .Answers { until } => .Some(until), .Parts { until } => .Some(if l.is_left() { now } else { until }), .Edge => if l.outside.is_gone() { .Some(now) } else { .None }, _ => .None }
 }
 
 /// The program was tried, or can't be.
@@ -166,6 +174,7 @@ pub fn Loop.was_tried(mut l: Loop, mut host: Host, said: Result<(), str>, now: u
     if up.step is .Looks {
         host.upgrading.withholds = true
         l.shuts_door()
+        l.outside.tell("{\"hold\":true}")
         up.step = .Calms
     } else {
         let _ = std.sys.Fs.remove("${l.socket}.upgrade") ?? {}
@@ -212,6 +221,8 @@ priv fn Loop.goes_on(mut l: Loop, mut host: Host, move up: Upgrade, no: Option<e
     let Upgrade { call, file, .. } = move up
     if move file is .Some(fd) { std.os.close_quiet(move fd); let _ = std.sys.Fs.remove("${l.socket}.upgrade") ?? {} }
     l.shells.stays()
+    l.outside.stays(now)
+    l.outside.tell("{\"hold\":false}")
     if no is .Some(why) { host.answered(call, .Err(why.clone())) }
     host.hears_withheld()
     if l.shut_until == Option.Some(NEVER) { l.shut_until = .Some(now) }

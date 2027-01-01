@@ -7,7 +7,7 @@ priv const SAVED: str = "terminal.saved/1"
 /// How often it is written at most, as a program can change its folder as often as it likes.
 priv const EVERY_NS: u64 = 1_000_000_000
 /// How often the program that said how to go on is looked for.
-priv const LOOKS_NS: u64 = 500_000_000
+priv const LOOKS_AGAIN_NS: u64 = 500_000_000
 /// One that is gone for so long has ended, and its terminal has not.
 priv const GOES_NS: u64 = 2_000_000_000
 
@@ -96,7 +96,7 @@ pub fn Leaves.take(mut l: Leaves, now: u64, all: bool = false) -> Option<wire.Op
 /// Forgets what a program said that ended while its terminal did not.
 pub fn Leaves.look(mut l: Leaves, now: u64, is_there: Whom -> bool) {
     if now < l.looks_at || (l.now.program is .None && l.now.token is .None) { return }
-    l.looks_at = now + LOOKS_NS
+    l.looks_at = now + LOOKS_AGAIN_NS
     let (program, token) = (if l.now.program is .Some(p) { !is_there(Whom { pid: p.pid.to_i32(), started: p.started }) } else { false }, if l.gave is .Some(who) { l.now.token is .Some(_) && !is_there(who) } else { false })
     if !program && !token { l.gone = .None; return }
     let since = l.gone ?? now

@@ -59,6 +59,29 @@ pub fn Host.ask(mut h: Host, client: u32, move ask: wire.FromClient) {
     if done is .Err(no) { if head.request is .Some(request) { h.fails(client, request, head.operation, no) } }
 }
 
+/// Refuses a message to who lacks what sending it takes. What takes something else for each record, method or view is
+/// judged where that is known. Anything new is not for who only looks until it is put here.
+pub fn Host.may_send(h: Host, i: u64, ask: wire.FromClient) fails { edge.No } {
+    let (verb, what, block): (wire.Verb, str, Option<wire.BlockRef>) = match ask {
+        .Hello(_) | .To(_) | .Ping(_) | .Detach(_) | .Apply(_) | .ReceiptRead(_) | .HostRead(_) | .SessionRead(_) | .Resolve(_) | .FlavorsRead(_)
+        | .CreatorsRead(_) | .Subscribe(_) | .ViewOpen(_) | .ViewClose(_) | .ViewUp(_) | .ViewShown(_) | .Input(_) | .Resize(_) | .Showing(_)
+        | .BlockRead(_) | .BlockCall(_) | .DataRead(_) | .DataWrite(_) => return,
+        .LeaseClaim(m) => (.Input, "take the keyboard", .Some(m.block)),
+        .AskAnswer(m) => (.Input, "answer it", .Some(m.block)),
+        .SendInput(m) => (.Input, "type into it", .Some(m.block)),
+        .SizeClaim(m) => (.Bind, "say how large it is", .Some(m.block)),
+        .DetachClients(_) => (.Signal, "make other clients leave", .None),
+        .Seen(_) => (.Bind, "say what was seen", .None),
+        _ => (.Bind, "do that", .None),
+    }
+    let .Some(at) = block else { if h.lacks_on(i, needs(verb), .Host, what) is .Some(no) { fail no }; return }
+    let key = h.seen_block(i, at)?.key
+    let need = needs(verb)
+    if verb == .Input { if h.flavor_of(key) is .Some(f) { need = f.input_need.clone() } }
+    if ask is .AskAnswer(_) { return h.may_answer(i, key, need)? }
+    if h.lacks(i, need, key, what) is .Some(no) { fail no }
+}
+
 pub fn Host.carry_out_ask(mut h: Host, i: u64, ask: wire.FromClient) fails { edge.No } {
     let client = h.clients[i].id
     h.may_send(i, ask)?

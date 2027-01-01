@@ -1,41 +1,9 @@
-/// What sending a message takes, where no record, method or view says it.
+/// What answering takes, next to what `Host.may_send` says of each message.
 namespace phuxd
 
-priv struct Takes { verb: wire.Verb, what: str, block: Option<wire.BlockRef> = .None }
-
-priv fn takes(ask: wire.FromClient) -> Option<Takes> {
-    match ask {
-        .LeaseClaim(m) => .Some(Takes { verb: .Input, what: "take the keyboard", block: .Some(m.block) }),
-        .AskAnswer(m) => .Some(Takes { verb: .Input, what: "answer it", block: .Some(m.block) }),
-        .SendInput(m) => .Some(Takes { verb: .Input, what: "type into it", block: .Some(m.block) }),
-        .SizeClaim(m) => .Some(Takes { verb: .Bind, what: "say how large it is", block: .Some(m.block) }),
-        .DetachClients(_) => .Some(Takes { verb: .Signal, what: "make other clients leave" }),
-        .Seen(_) => .Some(Takes { verb: .Bind, what: "say what was seen" }),
-        .Hello(_) | .To(_) | .Detach(_) | .Ping(_) | .Apply(_) | .ReceiptRead(_) | .HostRead(_) | .SessionRead(_) | .Resolve(_) | .FlavorsRead(_) | .CreatorsRead(_) | .Subscribe(_) => .None,
-        .ViewOpen(_) | .ViewClose(_) | .ViewUp(_) | .ViewShown(_) | .Input(_) | .Resize(_) | .Showing(_) => .None,
-        .BlockRead(_) | .BlockCall(_) | .DataRead(_) | .DataWrite(_) => .None,
-        // Anything new is not for who only looks until it is put here.
-        _ => .Some(Takes { verb: .Bind, what: "do that" }),
-    }
-}
-
-/// Refuses a message to who lacks what sending it takes.
-pub fn Host.may_send(h: Host, i: u64, ask: wire.FromClient) fails { edge.No } {
-    let Option.Some(t) = takes(ask) else { return }
-    let Option.Some(at) = t.block else {
-        if h.lacks_on(i, needs(t.verb), .Host, t.what) is .Some(no) { fail no }
-        return
-    }
-    let row = h.seen_block(i, at)?
-    // Its creator may have declared that typing there takes more.
-    let need = needs(t.verb)
-    if t.verb == .Input { if h.flavor_of(row.key) is .Some(f) { need = f.input_need.clone() } }
-    if ask is .AskAnswer(_) { return h.may_answer(i, row, need)? }
-    if h.lacks(i, need, row.key, t.what) is .Some(no) { fail no }
-}
-
 /// Who was given just this block may type into it, and answers nothing that is asked there.
-priv fn Host.may_answer(h: Host, i: u64, row: wire.Block, need: wire.Need) fails { edge.No } {
+pub fn Host.may_answer(h: Host, i: u64, key: wire.BlockKey, need: wire.Need) fails { edge.No } {
+    let .Some(row) = h.m.blocks.get_view(key) else { fail not_found("that block") }
     let (rights, on) = (h.clients[i].viewer.rights.to_answer(), state.On.block(row))
     let class: Option<wire.ControlClass> = .None
     if need.class is .Some(named) { let .Known(known) = named else { fail not_allowed("answer it") }; class = .Some(known) }

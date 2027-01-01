@@ -1,0 +1,56 @@
+namespace terminal
+
+test "a descriptor comes with its number, and anything else is refused" {
+    provide { std.sys.Host, std.os.Libc, Sys } {
+        let (here, there) = std.os.unix_pair()?
+        defer { std.os.close_quiet(move here); std.os.close_quiet(move there) }
+        let (one, other) = std.os.unix_pair()?
+        defer { std.os.close_quiet(move one); std.os.close_quiet(move other) }
+        assert refused(there) == std.os.EAGAIN
+        for n in [1u64, 0x1234_5678_9abc_def0] {
+            send_hand(here, one, n)?
+            let (fd, number) = receive_hand(there)?
+            defer std.os.close_quiet(move fd)
+            assert number == n
+            let _ = std.os.send(fd, [7])?
+            let got = std.bytes.Bytes.new()
+            assert got.read_from_fd_upto(other, 10)? == 1
+        }
+        // Eight bytes without one, one with a byte alone, and the end.
+        let _ = std.os.send(here, [1, 0, 0, 0, 0, 0, 0, 0])?
+        assert refused(there) == std.os.EPROTO
+        let _ = Sys.send_fd(here.borrow().raw_fd(), one.borrow().raw_fd())?
+        assert refused(there) == std.os.EPROTO
+        std.os.shutdown_write(here)?
+        assert refused(there) == std.os.EPIPE
+    }
+}
+
+priv fn refused(sock: std.os.Fd) -> i32 needs { Tty } {
+    match try receive_hand(sock) { .Ok(both) => { let (fd, _) = move both; std.os.close_quiet(move fd); 0 }, .Err(e) => e.code }
+}
+
+test "a helper has its two sockets and no other descriptor of the server" {
+    provide { std.sys.Host, std.os.Libc, Sys } {
+        let h = Helper.start(["/bin/sh", "-c", "echo $(ls /dev/fd) >&0; read line; exit 3"])?
+        let said = first_line(h.words)
+        // The fourth is the list that `ls` reads.
+        std.test.assert_eq("open", said, "0 1 2 3\n")
+        let pid = (move h).close()
+        ends(pid)
+        assert !exists(pid)
+    }
+}
+
+priv fn first_line(from: std.os.Fd) -> str needs { std.os.Libc, std.sys.Clock } {
+    let said = std.bytes.Bytes.new()
+    for _ in 0..5000 {
+        let _ = said.read_from_fd_upto(from, 100) ?? 0
+        let text = std.text.from_utf8_lossy(said.view_of())
+        if text.contains("\n") { return text }
+        std.time.sleep(std.time.millis(2))
+    }
+    "nothing"
+}
+
+priv fn ends(pid: i32) needs { Tty, std.sys.Clock } { for _ in 0..5000 { if is_over(pid) { return }; std.time.sleep(std.time.millis(2)) } }
