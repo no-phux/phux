@@ -301,19 +301,11 @@ jobs:
           two() { "$1" preview-upgrade --help >/dev/null 2>&1; }
           own=target/release/phux out="$PWD/.people/bin/phux"
           two "$own" || { echo "::error::this phux has no 2.0 server"; exit 1; }
-          # GitHub may not answer once, and the build would be lost.
-          again() {
-            for pause in 5 15 40; do
-              "$@" && return
-              echo "::warning::$1 failed, once more in $pause s"; sleep "$pause"
-            done
-            "$@"
-          }
           mkdir .people
-          HOME="$PWD/.people" again sh scripts/install.sh --channel blood --no-service --no-repo --no-modify-path --install-dir "${out%/*}"
+          HOME="$PWD/.people" .github/again.sh sh scripts/install.sh --channel blood --no-service --no-repo --no-modify-path --install-dir "${out%/*}"
           build="$("$out" --version)"
           # BLOOD was the channel's branch before main, and all of its builds come before main's.
-          again git fetch -q --no-tags --depth=513 origin main +refs/heads/BLOOD:refs/remotes/origin/BLOOD
+          .github/again.sh git fetch -q --no-tags --depth=513 origin main +refs/heads/BLOOD:refs/remotes/origin/BLOOD
           has() { git merge-base --is-ancestor "${build##*.}" "$1"; }
           if ! git cat-file -e "${build##*.}^{commit}"; then echo "::error::the history here does not reach back to $build"; exit 1; fi
           if ! has HEAD~1 && { has HEAD || ! has origin/BLOOD; }; then echo "::notice::$build is not of an earlier commit: no upgrade from it is shown"; exit 0; fi
