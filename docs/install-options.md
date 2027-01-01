@@ -90,8 +90,8 @@ nix profile install github:no-phux/phux
 
 In a flake, use `inputs.phux.packages.${system}.default`. Nix builds
 uncached revisions locally. Update with `nix profile upgrade phux`.
-There is none for an Intel Mac: 2.0.4 is the last that Nix builds for one,
-`github:no-phux/phux/v2.0.4`.
+There is none for an Intel Mac: 2.1.0 is the last that Nix builds for one,
+`github:no-phux/phux/v2.1.0`.
 
 ## macOS permissions
 

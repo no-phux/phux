@@ -177,8 +177,8 @@ pub fn host_target() -> str fails { phux.Refusal } {
         (.MacOs, .Aarch64) => "aarch64-apple-darwin",
         (.Linux, .X86_64) => "x86_64-unknown-linux-gnu",
         (.Linux, .Aarch64) => "aarch64-unknown-linux-gnu",
-        (.MacOs, .X86_64) => fail refusal(.Platform, "macos/x86_64 has no published release artifact; build from source"),
-        _ => fail refusal(.Platform, "this system has no published release artifact; build from source"),
+        (.MacOs, .X86_64) => fail refusal(.Platform, "there is no phux for an Intel Mac"),
+        _ => fail refusal(.Platform, "this system has no published release artifact"),
     }
 }
 
