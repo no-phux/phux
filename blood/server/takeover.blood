@@ -144,6 +144,7 @@ pub fn goes_on(fd: i32, asked: Asked) -> Begun needs { Io, std.sys.Random } fail
     std.os.close_quiet(std.os.from_raw(fd))
     if lock is .Some(n) { std.os.close_quiet(std.os.from_raw(n)) }
     if begun.before is .Some(b) { if back_open(b.memory) is .Some(n) { if is_open(n) { std.os.close_quiet(std.os.from_raw(n)) } } }
+    for n in begun.left_out { std.os.close_quiet(std.os.from_raw(n)) }
     if begun.before is .Some(b) { for pid in b.left_over(children) { begun.host.starts.tells.push(.Left(pid)) } }
     begun
 }

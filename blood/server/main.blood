@@ -120,6 +120,8 @@ pub linear struct Begun {
     pub edge: Vec<str>,
     pub runs_edge: Option<terminal.Helper> = .None,
     pub before: Option<Before> = .None,
+    /// The terminals that nobody has from here on. Their programs hear it once these are closed.
+    pub left_out: Vec<i32> = [],
 }
 
 priv fn begins(asked: Asked, files: Files) -> Begun needs { Io, std.sys.Random } fails { Refused } {
@@ -147,7 +149,7 @@ priv fn begins_cold(address: Address, asked: Asked, files: Files) -> (Vec<str>, 
 }
 
 priv fn in_place(move begun: Begun, signals: std.sys.SignalWatcher, asked: Asked, files: Files, seed: str) needs { Io, std.sys.Random } fails { Refused } {
-    let Begun { address, door, kept, host, edge, runs_edge, before } = move begun
+    let Begun { address, door, kept, host, edge, runs_edge, before, .. } = move begun
     let (rules, notes): (Rules, Vec<str>) = (host.rules.clone(), [])
     if rules.unread is .Some(why) { notes.push(if rules.is_unknown { "only the least is allowed, as nobody knows what the settings say: $why. Mend them and run `phux config reload`" } else { "the settings stay as they were before the upgrade: $why" }) }
     let writer = log_writer(if edge.is_empty() { own_edge(address.path) } else { edge[0].clone() }, place.store(address.path))

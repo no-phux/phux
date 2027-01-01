@@ -27,9 +27,12 @@ priv fn no_from(out: machine.Ran) -> str {
     if !said.is_empty() { said.clone() } else if out.code is .Some(code) { "it ended with $code and says nothing" } else if out.signal == Option.Some(KILLED) { "something killed it, which the system does when memory runs out" } else if out.signal is .Some(number) { "it ended with signal $number" } else { "the system ended it" }
 }
 
-/// Where it was when it crashed, if it said so.
+/// With this it ends when it says no itself.
+priv const SAYS_NO: u8 = 1
+
+/// Where it was when it crashed, if it said so. A fault in Blood ends a program with a code, and no signal.
 priv fn crashed_at(out: machine.Ran) -> Option<u64> {
-    let .Some(_) = out.signal else { return .None }
+    if out.code == Option.Some(SAYS_NO) { return .None }
     let last: Option<u64> = .None
     for line in std.text.from_utf8_lossy(out.out).split("\n") { if line.starts_with(AT) { last = .Some(std.num.parse_u64(line[AT.len()..]) ?? { continue }) } }
     last

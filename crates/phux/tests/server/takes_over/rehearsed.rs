@@ -30,8 +30,13 @@ fn a_crash_before_anything_is_done_ends_nothing() -> Tested {
     let at = with(&site.server, "work", &["cat"]);
     site.update(true)?;
     let before = blocks(&site);
-    for step in ["read there", "built there", "tried there"] {
-        site.stops(&format!("{step} dies"))?;
+    for step in [
+        "read there dies",
+        "built there dies",
+        "tried there dies",
+        "screen 0 traps",
+    ] {
+        site.stops(step)?;
         site.upgrade_in_vain();
         assert!(!site.is_the_new_one(), "{step}");
         phux(&site.server, &["send-keys", &at, step, "Enter"]).ok();

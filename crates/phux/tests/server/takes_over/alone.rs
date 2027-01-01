@@ -7,6 +7,8 @@ use std::time::{Duration, Instant};
 
 use super::{Site, Tested, blocks};
 use crate::cli::{phux, shows, with};
+use crate::page::ends::children;
+use crate::server::until;
 
 /// Another file of the same program, as an update puts it there.
 fn puts_another(site: &Site) -> Tested {
@@ -77,7 +79,9 @@ fn one_that_hangs_gives_all_back_to_itself() -> Tested {
     Ok(())
 }
 
-/// It would end this process, and every other one with it.
+/// It would end this process, and every other one with it. A fault in Blood ends
+/// a program with a code, and one below it with a signal. Who is left out hears
+/// that its terminal is gone, and is waited for.
 #[test]
 fn a_terminal_that_crashes_it_takes_no_other_along() -> Tested {
     let Some(site) = Site::new("")? else {
@@ -87,7 +91,7 @@ fn a_terminal_that_crashes_it_takes_no_other_along() -> Tested {
         with(&site.server, name, &["cat"]);
     }
     site.update(false)?;
-    site.stops("screen 0 crashes\nscreen 2 crashes")?;
+    site.stops("screen 0 traps\nscreen 2 crashes")?;
     site.upgrade();
     assert!(site.is_the_new_one());
     phux(&site.server, &["send-keys", "@1", "still here", "Enter"]).ok();
@@ -95,6 +99,10 @@ fn a_terminal_that_crashes_it_takes_no_other_along() -> Tested {
     let listed = phux(&site.server, &["ls"]);
     assert!(listed.out.contains("went-on"), "{listed:?}");
     assert_ne!(phux(&site.server, &["snapshot", "@2"]).code, Some(0));
+    until("the others are gone", || {
+        let all = children(site.server.pid()).into_iter();
+        (all.filter(|(_, args)| args.contains("cat")).count() == 1).then_some(())
+    });
     Ok(())
 }
 
