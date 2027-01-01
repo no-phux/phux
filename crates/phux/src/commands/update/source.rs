@@ -118,7 +118,7 @@ impl Install {
             }
             InstallSource::Dnf => Some("sudo dnf upgrade phux".to_owned()),
             InstallSource::Cargo => Some(format!(
-                "cargo builds no new phux any more; this puts the published one in its place, and what runs goes on:\n  \
+                "the published phux takes this one's place, and what runs goes on:\n  \
                  curl -fsSL https://phux.sh/install | sh -s -- --install-dir {}",
                 shell_quote(&self.bin_dir()?.to_string_lossy())
             )),
