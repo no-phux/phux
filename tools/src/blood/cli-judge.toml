@@ -24,7 +24,6 @@ rust = [
   "machine ticket",
   "machine upgrade",
   "mail",
-  "migrate",
   "mission",
   "omarchy",
   "policy",

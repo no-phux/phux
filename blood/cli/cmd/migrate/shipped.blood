@@ -1,0 +1,55 @@
+/// Holds a line for phux to what phux ships.
+namespace phux.migrate
+
+/// The same is not written, and anything else says what it replaces.
+pub fn Setting.against(s: Setting, table: Table, key: str, value: toml.Value, note: Option<str> = .None) -> Verdict {
+    let write = Written { table, key: key.clone(), value: value.clone(), note: note.clone() }
+    match table {
+        .Keys => {
+            let own = s.shipped.config.keybindings.prefix
+            if value is .Str(said) && said == own { return .Same(table, key.clone()) }
+            write.replaces = .Some("the prefix ${own}")
+            .Write(write)
+        },
+        .Prefix | .Global => {
+            let .Some(there) = s.shipped_on(table, key) else {
+                if is_none(value) { return .Covered("removes a binding; phux binds nothing on this key, so nothing is written") }
+                return .Write(write)
+            }
+            if text_of(there) == text_of(config.Setting.read(value)) { return .Same(table, key.clone()) }
+            write.replaces = .Some(text_of(there))
+            .Write(write)
+        },
+        .Defaults | .Status => {
+            let own = in_settings(if table is .Status { config.Setting.write(s.shipped.config.status) } else { config.Setting.write(s.shipped.config.defaults) }, key)
+            if own is .Some(there) && config.toml_text(there) == config.toml_text(value) { return .Same(table, key.clone()) }
+            write.note = .None
+            write.replaces = if own is .Some(there) { .Some(config.toml_text(there)) } else { .None }
+            .Write(write)
+        },
+    }
+}
+
+pub fn is_none(value: toml.Value) -> bool { value is .Str(name) && name == "none" }
+
+/// What phux does on that key.
+pub fn Setting.shipped_on(s: Setting, table: Table, key: str) -> Option<config.Action> {
+    let keys = config.parse_chords(key) ?? { return .None }
+    let all = if table is .Prefix { s.shipped.config.keybindings.prefix_table } else { s.shipped.config.keybindings.global }
+    for (spelling, does) in all.all { if (config.parse_chords(spelling) ?? []) == keys { return .Some(does.clone()) } }
+    .None
+}
+
+priv fn in_settings(of: std.json.Value, key: str) -> Option<toml.Value> {
+    let .Some(there) = config.in_toml(of).get(key) else { return .None }
+    .Some(there.clone())
+}
+
+/// An action as it stands in the settings.
+pub fn text_of(a: config.Action) -> str {
+    let .Some(args) = a.args else { return config.toml_text(.Str(a.name.clone())) }
+    let all: Vec<toml.Entry> = [toml.Entry { key: "action", value: .Str(a.name.clone()) }]
+    all.append_cloned(args)
+    all.sort_by_key({ e => e.key.clone() })
+    config.toml_text(.Table(all))
+}

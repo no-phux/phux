@@ -1,0 +1,26 @@
+==== --advanced --source tmux
+{"chosen":"C-Space","tmux":"C-Space","phux":"C-a"} "advanced" null null
+  (`[keybindings] prefix`, `C-Space` by default). `[keybindings.global]` fires on its
+The table below decides every tmux line. Copy its lines; do not translate them again. tmux's prefix table becomes `[keybindings.prefix-table]` (after phux's prefix, `C-Space` unless a line below sets it) and `bind -n` becomes `[keybindings.global]`.
+  write `prefix = "C-Space"` in `[keybindings]` (replaces the phux default `the prefix C-a`)
+  write `"%" = "none"` in `[keybindings.prefix-table]` (replaces the phux default `{ action = "split-pane", direction = "vertical" }`)
+No key is bound differently by two of the sources above.
+==== --prefix C-b --source tmux
+{"chosen":"C-b","tmux":"C-Space","phux":"C-a"} "beginner" null null
+  (`[keybindings] prefix`, `C-b` by default). `[keybindings.global]` fires on its
+The table below decides every tmux line. Copy its lines; do not translate them again. tmux's prefix table becomes `[keybindings.prefix-table]` (after phux's prefix, `C-b` unless a line below sets it) and `bind -n` becomes `[keybindings.global]`.
+tmux's prefix was C-Space. I chose C-b as my phux prefix: write `prefix = "C-b"` in `[keybindings]`. Every prefix-table line below fires after it.
+  nothing to do: I chose C-b as my phux prefix, not tmux's C-Space
+No key is bound differently by two of the sources above.
+==== --source herdr --source rex
+{"chosen":"C-a","tmux":null,"phux":"C-a"} "beginner" null null
+No key is bound differently by two of the sources above.
+==== --source ghostty --source zellij
+{"chosen":"C-a","tmux":null,"phux":"C-a"} "beginner" "tokyo-night" null
+  nothing to do: kept your phux theme `tokyo-night`; zellij's `dracula` is not applied
+  nothing to do: kept your phux theme `tokyo-night`; Ghostty's `dark:TokyoNight Storm,light:Catppuccin Latte` is not applied
+No key is bound differently by two of the sources above.
+==== --source herdr --agent codex
+{"chosen":"C-a","tmux":null,"phux":"C-a"} "beginner" null "codex"
+The file does not exist yet. Create it, and its directory if needed.
+No key is bound differently by two of the sources above.

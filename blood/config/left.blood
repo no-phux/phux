@@ -11,7 +11,7 @@ pub fn from_left(text: str) -> Config fails { Trouble } {
 }
 
 /// What nobody said is left out, as TOML has nothing for it.
-priv fn in_toml(value: std.json.Value) -> toml.Value {
+pub fn in_toml(value: std.json.Value) -> toml.Value {
     match value {
         .Object { keys, values } => .Table([toml.Entry { key: keys[i].clone(), value: in_toml(values[i]) } for i in 0..keys.len() if !(values[i] is .Null)]),
         .List { items } => .Array([in_toml(items[i]) for i in 0..items.len()]),
