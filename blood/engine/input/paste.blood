@@ -37,6 +37,19 @@ priv fn is_unsafe_byte(b: u8) -> bool {
 
 pub const PASTE_END: str = "\x1b[201~"
 
+/// Whether a shell would only show this. A new line would run it, and the end of a bracketed paste would let
+/// the rest out.
+pub fn paste_is_safe(data: [u8]) -> bool {
+    let end = std.bytes.of_str(PASTE_END)
+    let matched: u64 = 0
+    for b in data {
+        if b == '\n' || b == '\r' { return false }
+        matched = if b == end[matched] { matched + 1 } else if b == end[0] { 1 } else { 0 }
+        if matched == end.len() { return false }
+    }
+    true
+}
+
 /// A paste as the program is to get it.
 pub fn encode_paste(data: [u8], bracketed: bool) -> std.bytes.Bytes {
     let out = std.bytes.Bytes.with_capacity(data.len() + 12)
