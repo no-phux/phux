@@ -149,16 +149,19 @@ test.each([
   expect(releaseMetadataOnly([path], () => [invalid, valid])).toBe(false);
 });
 
-test("an integration for phux 2.0 has a version of its own, and phux itself has none", () => {
-  const read = (key: string) => () =>
-    [`{"${key}":"0.9.1"}`, `{"${key}":"0.10.0-blood.1"}`] as const;
-  expect(releaseMetadataOnly(["integrations/opencode-v2/package.json"], read("version"))).toBe(
-    true,
-  );
-  const manifest = ".release-please-manifest.json";
-  expect(releaseMetadataOnly([manifest], read("integrations/opencode-v2"))).toBe(true);
-  expect(releaseMetadataOnly([manifest], read("."))).toBe(false);
-});
+test.each(["next", "blood"])(
+  "an integration on %s has a version of its own, and phux itself has none",
+  (tag) => {
+    const read = (key: string) => () =>
+      [`{"${key}":"0.9.1"}`, `{"${key}":"0.10.0-${tag}.1"}`] as const;
+    expect(releaseMetadataOnly(["integrations/opencode-v2/package.json"], read("version"))).toBe(
+      true,
+    );
+    const manifest = ".release-please-manifest.json";
+    expect(releaseMetadataOnly([manifest], read("integrations/opencode-v2"))).toBe(true);
+    expect(releaseMetadataOnly([manifest], read("."))).toBe(false);
+  },
+);
 
 test.each([
   "package.json",
