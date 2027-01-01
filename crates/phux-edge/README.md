@@ -1,7 +1,8 @@
 # The edge
 
 `phux-edge` is everything of phux that touches a network: listeners, dialing, pairing, and the records of who may
-come in. It is the Rust code that was in `crates/phux-server`. `phuxd`, the server in [Blood](../../blood/server),
+come in. It is the Rust code that was in `crates/phux-server`. The program itself is built from
+[`phux-pairing`](../phux-pairing), which has what the command line asks of it. `phuxd`, the server in [Blood](../../blood/server),
 knows no network. It sees connections on this computer, and for each one who is there.
 
 The edge reads frame lengths, and of a way to another computer the first message in each direction. It never looks at
@@ -161,8 +162,30 @@ Its exit code is the answer, and stderr has the reason of 1 and 2:
 
 So only 0 means old, and only 3 means away.
 
-**Pairing and records** (`phux pair`, `host`, `workload`) are commands of `phux-edge` that work on the files, as they
-do now. The command line passes them on.
+**By address.** A server that nobody added is reached with `pipe` too, which then needs no record. It goes on as above, and
+it never asks either. One that is not known by a key is refused, as `phux attach` does.
+
+| Words | The way |
+| --- | --- |
+| `pipe --quic HOST:PORT [--cert-fingerprint FP] [--tls-server-name ROUTE [--ca-fingerprint SHA256]]` | QUIC. With a route it goes through a relay to the server that has this authority. |
+| `pipe --ws URL [--cert-fingerprint FP] [--tls-server-name NAME]` | WebSocket. |
+| `pipe --ssh [USER@]HOST [--remote-phux PATH] [--start]` | The bridge over ssh. Only with `--start` is a server started there. |
+
+**On the terminal**, where ssh may ask. These say on stderr what goes wrong, with the exit codes of `phux`, and the last
+line on stdout is the answer:
+
+| Words | The answer |
+| --- | --- |
+| `sign-in --ssh [USER@]HOST [--remote-phux PATH] [--udp-ports MIN-MAX]` | `{"way":"quic","at":"HOST:PORT","cert_fingerprint":"…","token":"…"}` once the listener that was opened there has answered, else `{"way":"ssh","why":"…"}`. The token is for who asked alone, and never in a log. |
+| `sign-in --remote COMPUTER [--no-enroll]` | What the computer is called, which was added if it was not there. |
+| `start COMPUTER` | None. Its server is started over ssh, as it is set up there. |
+
+**On the records**, with one line of JSON as the answer, or `{"error":{"code":…,"message":…,"hint":…}}` and an exit code
+that is not 0: `revoke-satellite NAME` says `{"revoked":N}`, how many keys that computer had here.
+
+A token for an address comes in `PHUX_EDGE_TOKEN`, and a link from `phux pair` in `PHUX_EDGE_CODE`, never in the words,
+which every program here can read. Both are out of the environment before ssh or anything else is started. A word that is
+not known ends it with 2, and nothing was done.
 
 ## The log
 

@@ -12,6 +12,13 @@ authors.workspace = true
 [lints]
 workspace = true
 
+[[bin]]
+name = "phux-edge"
+path = "src/main.rs"
+# Only a shim over the library.
+test = false
+doc = false
+
 [features]
 testing = []
 

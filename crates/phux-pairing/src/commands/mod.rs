@@ -10,6 +10,7 @@ pub mod json_err;
 pub mod link_error;
 pub mod listening;
 pub mod locked;
+pub mod meeting;
 pub mod native;
 pub mod pair;
 pub mod quote;

@@ -1,0 +1,179 @@
+//! What the command line asks of `phux-edge`, on the built program.
+
+use std::error::Error;
+use std::io::Read as _;
+use std::os::fd::OwnedFd;
+use std::os::unix::fs::PermissionsExt as _;
+use std::os::unix::net::UnixStream;
+use std::process::{Command, Output, Stdio};
+use std::time::Duration;
+
+use serde_json::{Value, json};
+
+type Tested<T = ()> = Result<T, Box<dyn Error>>;
+
+/// A home with a program in the place of ssh. It notes what it is given of
+/// secrets, which has to be nothing.
+struct Home(tempfile::TempDir);
+
+impl Home {
+    fn new() -> Tested<Self> {
+        let home = tempfile::tempdir()?;
+        let ssh = home.path().join("ssh");
+        let script = "#!/bin/sh
+env | grep -E '(CODE|TOKEN)=' >>\"$HOME/secrets\"
+case \"$*\" in
+*'-O check'*) exit 1 ;;
+-G*) echo 'hostname 127.0.0.1'; exit 0 ;;
+*gone*) echo 'connect to host gone: No route to host' >&2; exit 255 ;;
+*bootstrap*) echo 'no such command' >&2; exit 2 ;;
+*stdio-bridge*) exec /bin/cat ;;
+esac
+";
+        std::fs::write(&ssh, script)?;
+        std::fs::set_permissions(&ssh, std::fs::Permissions::from_mode(0o700))?;
+        std::fs::create_dir_all(home.path().join("config/phux"))?;
+        Ok(Self(home))
+    }
+
+    fn edge(&self, words: &[&str]) -> Command {
+        let home = self.0.path();
+        let mut edge = Command::new(edge_bin());
+        edge.env_clear()
+            .env("HOME", home)
+            .env("PATH", "/usr/bin:/bin")
+            .env("XDG_RUNTIME_DIR", home)
+            .env("XDG_CONFIG_HOME", home.join("config"))
+            .env("XDG_STATE_HOME", home.join("state"))
+            .env("PHUX_SSH", home.join("ssh"))
+            .env("PHUX_EDGE_TOKEN", "00ff")
+            .env("PHUX_EDGE_CODE", "phux://connect?nothing")
+            .stdin(Stdio::null())
+            .args(words);
+        edge
+    }
+
+    /// The lines that `pipe` says, as many as are asked for.
+    fn lines(&self, words: &[&str], count: usize) -> Tested<String> {
+        let (mut near, its_end) = UnixStream::pair()?;
+        near.set_read_timeout(Some(Duration::from_secs(20)))?;
+        let mut edge = self.edge(words);
+        let mut child = edge.stdin(Stdio::from(OwnedFd::from(its_end))).spawn()?;
+        drop(edge);
+        let mut said = Vec::new();
+        let (mut byte, mut ended) = ([0], 0);
+        while ended < count && near.read(&mut byte)? == 1 {
+            ended += usize::from(byte == *b"\n");
+            said.push(byte[0]);
+        }
+        drop(near);
+        child.wait()?;
+        Ok(String::from_utf8(said)?)
+    }
+
+    fn secrets(&self) -> String {
+        std::fs::read_to_string(self.0.path().join("secrets")).unwrap_or_default()
+    }
+}
+
+fn answer(output: &Output) -> Tested<Value> {
+    let said = String::from_utf8(output.stdout.clone())?;
+    Ok(serde_json::from_str(said.lines().last().ok_or("nothing")?)?)
+}
+
+#[test]
+fn an_address_is_called_or_refused_in_a_line() -> Tested {
+    let home = Home::new()?;
+    for (words, why) in [
+        // Nobody knows who would answer there.
+        (["--quic", "192.0.2.1:8788"], "refused refusing to dial"),
+        (["--ws", "wss://192.0.2.1:8787"], "refused refusing to dial"),
+        (
+            ["--ws", "ws://192.0.2.1:8787"],
+            "refused refusing plaintext",
+        ),
+        (["--quic", "nowhere"], "refused "),
+        (["--ssh", "-oProxyCommand=id"], "refused '"),
+    ] {
+        let said = home.lines(&["pipe", words[0], words[1]], 1)?;
+        assert!(said.starts_with(why), "{words:?}: {said}");
+    }
+    assert_eq!(home.lines(&["pipe", "--ssh", "box"], 1)?, "\n");
+    // ssh finds out only later, and then it comes instead of a frame.
+    let gone = home.lines(&["pipe", "--ssh", "gone"], 2)?;
+    assert!(gone.starts_with("\nlost "), "{gone}");
+    assert_eq!(home.secrets(), "", "ssh was given a secret");
+    Ok(())
+}
+
+#[test]
+fn a_first_meeting_says_which_way_it_is_from_now_on() -> Tested {
+    let home = Home::new()?;
+    let met = home.edge(&["sign-in", "--ssh", "box"]).output()?;
+    assert!(met.status.success());
+    let said = answer(&met)?;
+    assert_eq!(said["way"], "ssh");
+    assert!(
+        said["why"]
+            .as_str()
+            .is_some_and(|why| why.contains("exit 2"))
+    );
+    let gone = home.edge(&["sign-in", "--ssh", "gone"]).output()?;
+    assert!(!gone.status.success() && gone.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&gone.stderr).contains("ssh to gone failed"));
+    assert_eq!(home.secrets(), "", "ssh was given a secret");
+    Ok(())
+}
+
+/// Its own words say why, and the command adds nothing.
+#[test]
+fn a_computer_that_can_not_be_added_is_no_answer() -> Tested {
+    let home = Home::new()?;
+    let mut without = home.edge(&["sign-in", "--remote", "box", "--no-enroll"]);
+    let refused = without.env_remove("PHUX_EDGE_CODE").output()?;
+    assert!(!refused.status.success() && refused.stdout.is_empty());
+    let said = String::from_utf8_lossy(&refused.stderr).into_owned();
+    assert!(said.contains("box is not a registered host"), "{said}");
+    let bad = home.edge(&["sign-in", "--remote", "box"]).output()?;
+    assert!(!bad.status.success() && bad.stdout.is_empty());
+    assert!(!home.0.path().join("config/phux/config.toml").exists());
+    let start = home.edge(&["start", "box"]).output()?;
+    assert_eq!(start.status.code(), Some(1));
+    Ok(())
+}
+
+#[test]
+fn a_computer_without_a_key_has_none_to_take_back() -> Tested {
+    let home = Home::new()?;
+    let none = home.edge(&["revoke-satellite", "box"]).output()?;
+    assert!(none.status.success(), "{none:?}");
+    assert_eq!(answer(&none)?, json!({"revoked": 0}));
+    Ok(())
+}
+
+/// Nothing is done by half when a word is not known.
+#[test]
+fn words_that_are_not_known_end_it() -> Tested {
+    let home = Home::new()?;
+    for words in [
+        &["pipe", "--quic", "127.0.0.1:1", "--new"][..],
+        &["pipe", "--quic", "127.0.0.1:1", "--ca-fingerprint", "x"],
+        &["pipe", "--ssh"],
+        &["sign-in", "--ssh", "box", "--new"],
+        &["sign-in", "--remote"],
+        &["start"],
+        &["revoke-satellite", "a", "b"],
+    ] {
+        let ended = home.edge(words).output()?;
+        assert_eq!(ended.status.code(), Some(2), "{words:?}");
+    }
+    Ok(())
+}
+
+/// Read at run time, as the tests may run in another checkout.
+fn edge_bin() -> String {
+    ["CARGO_BIN_EXE_phux-edge", "NEXTEST_BIN_EXE_phux-edge"]
+        .into_iter()
+        .find_map(|key| std::env::var(key).ok())
+        .unwrap_or_default()
+}
