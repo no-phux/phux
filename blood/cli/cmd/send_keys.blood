@@ -56,7 +56,7 @@ pub struct Sent {
 
 pub fn run(c: SendKeys, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
     phux.keys.check(c.keys)?
-    let quiet: Option<phux.link.Quiet> = if c.when_quiet is .Some(q) { .Some(phux.link.Quiet { ns: q.ns, patience: if c.timeout is .Some(t) { t.ns } else { 60 * phux.SECOND } }) } else { .None }
+    let quiet = phux.link.Quiet.of(c.when_quiet, c.timeout)
     let (l, target) = phux.link.of(mut out, c.target)?
     let found = l.blocks(target)?
     let most: u64 = 0
@@ -64,7 +64,7 @@ pub fn run(c: SendKeys, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.
     for one in found {
         match try sent(mut l, one, c.keys, quiet) {
             .Ok(n) => { most = std.num.max(most, n); had.push(one.at.text()) },
-            .Err(no) => fail after(no, had),
+            .Err(no) => fail phux.link.partly(no, had),
         }
     }
     if out.json { out.answer(Sent { pane: found[0].at.text(), terminal_id: found[0].at.local(), terminal_ids: [f.at.local() for f in found], events: most }) }
@@ -80,15 +80,4 @@ priv fn sent(mut l: phux.link.Link, to: phux.link.Found, keys: Vec<str>, quiet: 
     let events = if takes_pastes { whole } else { single }
     l.type_in(to, events, quiet)?
     events.len()
-}
-
-/// What a script may do after a failure: nothing was typed in the ones that `had` does not name.
-priv fn after(no: phux.Refusal, had: Vec<str>) -> phux.Refusal {
-    let is_unknown = no.code == "outcome_unknown" || no.code == "server_disconnected" || no.code == "timeout"
-    let out = no.of_input(if had.is_empty() && !is_unknown { "not_applied" } else { "unknown" })
-    if !had.is_empty() {
-        out.message = "${no.message}; ${std.text.join(had, ", ")} got it before that"
-        out.remedy = "do not send it to the tag again: send it to each pane that lacks it"
-    }
-    out
 }

@@ -69,7 +69,7 @@ pub struct SessionRow {
 
 pub fn run(c: Ls, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
     if c.process {
-        fail phux.refused("unsupported_server", "`--process` does not work on a phux 2.0 server", "`phux ls --json` has the program of each block without it", 2)
+        fail phux.no_longer("--process", "`phux ls --json` has the program of each block without it")
     }
     let l = phux.link.at(mut out, c.remote, false)?
     let host = l.host()?

@@ -97,10 +97,11 @@ pub fn Link.address(l: Link, alias: wire.Alias) -> phux.address.Address { phux.a
 /// ` on 'box'`, for a sentence.
 pub fn Link.there(l: Link) -> str { if l.home is .On(computer) { " on '${computer}'" } else { "" } }
 
-priv fn Link.number(mut l: Link) -> u32 { l.asked += 1; l.asked }
+/// For what `Link` has no method for: a number for the question, `send`, and `answer` until the answer is there.
+pub fn Link.number(mut l: Link) -> u32 { l.asked += 1; l.asked }
 
 /// The next message that is not only news of the watched session. A refusal of request `id` fails.
-priv fn Link.answer(mut l: Link, id: u32) -> wire.ToClient needs { phux.Io } fails { phux.line.Trouble } {
+pub fn Link.answer(mut l: Link, id: u32) -> wire.ToClient needs { phux.Io } fails { phux.line.Trouble } {
     loop {
         match l.line.soon()? {
             .Failed(no) if no.request_id == .Some(id) => fail .Refused(no),
@@ -109,6 +110,8 @@ priv fn Link.answer(mut l: Link, id: u32) -> wire.ToClient needs { phux.Io } fai
         }
     }
 }
+
+pub fn Link.send<M: wire.Message>(mut l: Link, m: M) needs { phux.Io } fails { phux.line.Trouble } { l.line.send(m)? }
 
 priv fn Link.heard(mut l: Link, e: server.EventSent) { if e.session is .Some(_) && e.session == l.watched { l.stale = true } }
 
@@ -313,10 +316,15 @@ pub fn Link.became(mut l: Link, operation: wire.OperationId) -> Option<wire.Appl
 
 /// Lets a block do something.
 pub fn Link.call(mut l: Link, block: wire.BlockRef, method: str, args: wire.Opaque) -> wire.Opaque needs { phux.Io } fails { phux.Refusal } {
+    l.call_sure(block, method, args, false)?
+}
+
+/// The same. `sure` says that whoever asks has agreed to something dangerous.
+pub fn Link.call_sure(mut l: Link, block: wire.BlockRef, method: str, args: wire.Opaque, sure: bool) -> wire.Opaque needs { phux.Io } fails { phux.Refusal } {
     let id = l.number()
     let operation = operation()?
     try {
-        l.line.send(client.BlockCall { request_id: id, to: .Block(block), method: method.clone(), args: args.clone(), operation })?
+        l.line.send(client.BlockCall { request_id: id, to: .Block(block), method: method.clone(), args: args.clone(), operation, confirm: if sure { .Some(true) } else { .None } })?
         loop { if l.answer(id)? is .BlockResult(r) && r.request_id == id { return r.result } }
     } catch { why => fail refusal(why) }
 }

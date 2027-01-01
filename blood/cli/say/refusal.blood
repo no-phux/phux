@@ -36,6 +36,9 @@ pub fn misused(message: str, remedy: str) -> Refusal { refused("usage_error", me
 /// It is part of phux, and not of this program yet.
 pub fn not_here(what: str) -> Refusal { refused("cli_error", "${what} is not in this phux yet", "the phux of the stable channel has it", 1) }
 
+/// `flag` is from 1.x and does nothing on a 2.0 server. `instead` is what does.
+pub fn no_longer(flag: str, instead: str) -> Refusal { refused("unsupported_server", "`${flag}` does not work on a phux 2.0 server", instead, 2) }
+
 /// Something is to be shown, and there is nothing to show it on.
 pub fn no_terminal() -> Refusal {
     refused("not_a_terminal", "phux needs a terminal to attach, and stdin or stdout isn't one",

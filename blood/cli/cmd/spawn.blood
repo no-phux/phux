@@ -83,9 +83,9 @@ impl cli.Value for Keep {
 }
 
 pub fn run(c: Spawn, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
-    if c.satellite is .Some(_) { fail no_longer("--satellite", "`--target` with a block on that computer, such as `box/@1`, opens one beside it") }
-    if c.display && c.idempotency_key is .Some(_) { fail no_longer("--idempotency-key", "leave out one of the two: `--display` makes two blocks, and a key is for one") }
-    if c.parent is .Some(_) { fail no_longer("--parent", "leave it out; `--target` says beside which block it opens") }
+    if c.satellite is .Some(_) { fail phux.no_longer("--satellite", "`--target` with a block on that computer, such as `box/@1`, opens one beside it") }
+    if c.display && c.idempotency_key is .Some(_) { fail phux.no_longer("--idempotency-key", "leave out one of the two: `--display` makes two blocks, and a key is for one") }
+    if c.parent is .Some(_) { fail phux.no_longer("--parent", "leave it out; `--target` says beside which block it opens") }
     let operation = phux.link.keyed(c.idempotency_key)?
     let (l, target) = phux.link.of(mut out, c.target ?? "")?
     let at = try where_to(mut l, c, target)
@@ -101,8 +101,6 @@ pub fn run(c: Spawn, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Ref
     out.created(name, if made.session is .Some(s) { "made ${name} in ${s}" } else { "made ${name}, which has ended" })
     0
 }
-
-priv fn no_longer(flag: str, instead: str) -> phux.Refusal { phux.refused("unsupported_server", "`${flag}` does not work on a phux 2.0 server", instead, 2) }
 
 /// Beside a block, or in a new tab.
 priv fn where_to(mut l: phux.link.Link, c: Spawn, target: str) -> wire.PlaceAt needs { phux.Io } fails { phux.Refusal } {

@@ -5,6 +5,12 @@ namespace phux.link
 @derive(Copy, Eq, Show)
 pub struct Quiet { pub ns: u64, pub patience: u64 }
 
+/// From `--when-quiet` and `--timeout`.
+pub fn Quiet.of(when: Option<phux.Seconds>, timeout: Option<phux.Seconds>) -> Option<Quiet> {
+    let .Some(q) = when else { return .None }
+    .Some(Quiet { ns: q.ns, patience: if timeout is .Some(t) { t.ns } else { 60 * phux.SECOND } })
+}
+
 priv const LOOK: u64 = 200
 
 /// Types `events` into a block, whole or not at all.
@@ -40,4 +46,15 @@ priv fn is_held(why: phux.line.Trouble) -> bool {
 priv fn Link.run_of(mut l: Link, to: Found) -> Option<wire.RunId> needs { phux.Io } fails { phux.Refusal } {
     let b = view_of(l.session(to.session)?, to.block.block) ?? { return .None }
     if b.block.run is .Some(r) { .Some(r.id) } else { .None }
+}
+
+/// What a script may do after a failure: nothing was typed in the ones that `had` does not name.
+pub fn partly(no: phux.Refusal, had: Vec<str>) -> phux.Refusal {
+    let is_unknown = no.code == "outcome_unknown" || no.code == "server_disconnected" || no.code == "timeout"
+    let out = no.of_input(if had.is_empty() && !is_unknown { "not_applied" } else { "unknown" })
+    if !had.is_empty() {
+        out.message = "${no.message}; ${std.text.join(had, ", ")} got it before that"
+        out.remedy = "do not send it to the tag again: send it to each pane that lacks it"
+    }
+    out
 }

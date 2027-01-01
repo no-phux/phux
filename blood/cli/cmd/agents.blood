@@ -1,0 +1,13 @@
+/// The commands under `Agents`.
+namespace phux
+
+@derive(Family)
+pub enum Agents {
+    Signal(phux.signal.Send),
+}
+
+pub fn Agents.run(c: Agents, mut out: Out) -> u8 needs { Io } fails { Refusal } {
+    match c {
+        .Signal(one) => phux.signal.run(one, mut out)?,
+    }
+}
