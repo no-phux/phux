@@ -15,6 +15,8 @@ const MAX_DELAY: Duration = Duration::from_secs(30);
 /// A port that was held while a 1.x server ran is its own until it was free for
 /// this long. Its service tries five times to start it, 30 s apart.
 const STAYS_FREE: Duration = Duration::from_mins(3);
+/// What a port waits for that long.
+const KEPT: &str = "it is free, and kept for three minutes in case phux 1.x comes back";
 /// How often that is looked at. A restart is not missed by this.
 const LOOKS: Duration = Duration::from_secs(5);
 
@@ -60,7 +62,8 @@ pub(super) enum Retried {
 
 /// Probe with capped exponential backoff until the address binds, the error
 /// stops being transient, or `token` fires. `on_change` runs once per change of error kind, never
-/// per attempt, so a box waiting hours for its address logs one line.
+/// per attempt, so a box waiting hours for its address logs one line. A port that
+/// is free and not taken yet is such a change too.
 pub(super) async fn retry_until_bindable(
     first: ErrorKind,
     comes_first: IsBehind,
@@ -72,7 +75,7 @@ pub(super) async fn retry_until_bindable(
     let mut backoff = backoff();
     let mut is_behind = comes_first();
     let mut was_held = first == ErrorKind::AddrInUse;
-    let mut free_since = None;
+    let mut free_since: Option<Instant> = None;
     loop {
         let delay = free_since.map_or_else(|| backoff.next_delay(), |_| LOOKS);
         tokio::select! {
@@ -83,19 +86,21 @@ pub(super) async fn retry_until_bindable(
         is_behind |= comes_first();
         let err = match probe() {
             Ok(()) if !(is_behind && was_held) => return Retried::Bindable,
-            Ok(()) => {
-                if free_since.get_or_insert_with(Instant::now).elapsed() >= STAYS_FREE {
-                    return Retried::Bindable;
+            Ok(()) => match free_since {
+                Some(since) if since.elapsed() >= STAYS_FREE => return Retried::Bindable,
+                Some(_) => continue,
+                None => {
+                    free_since = Some(Instant::now());
+                    io::Error::other(KEPT)
                 }
-                continue;
+            },
+            Err(err) if !is_transient(&err) => return Retried::GaveUp(err),
+            Err(err) => {
+                free_since = None;
+                was_held |= err.kind() == ErrorKind::AddrInUse;
+                err
             }
-            Err(err) => err,
         };
-        free_since = None;
-        was_held |= err.kind() == ErrorKind::AddrInUse;
-        if !is_transient(&err) {
-            return Retried::GaveUp(err);
-        }
         if err.kind() != last {
             last = err.kind();
             on_change(&err);
@@ -211,6 +216,7 @@ mod tests {
             let at = start.elapsed().as_secs();
             at < 1000 && at % 100 < 60
         };
+        let mut said = vec![ErrorKind::AddrInUse];
         let outcome = retry_until_bindable(
             ErrorKind::AddrInUse,
             Box::new(is_there),
@@ -221,13 +227,16 @@ mod tests {
                     Ok(())
                 }
             },
-            |_| {},
+            |why| said.push(why.kind()),
             &CancellationToken::new(),
         )
         .await;
         assert!(matches!(outcome, Retried::Bindable));
         let waited = start.elapsed().as_secs();
         assert!((1140..1180).contains(&waited), "after {waited} s");
+        // Whether it is in use or only kept is said whenever that changes.
+        assert!(said.len() > 2 && said.is_sorted_by(|one, next| one != next));
+        assert_eq!(said.last(), Some(&ErrorKind::Other));
     }
 
     #[tokio::test(start_paused = true)]

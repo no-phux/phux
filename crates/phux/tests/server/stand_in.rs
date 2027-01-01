@@ -119,7 +119,7 @@ fn a_joined_computer_comes_back_to_a_hub_that_restarts_beside_1x() -> Result<(),
     };
     let before = until("the port of 1.x", old_is);
 
-    let open = format!("quic {beside} for {own} while phux 1.x has that port");
+    let open = format!("quic {beside} for {own} while that port is kept for phux 1.x");
     let is_open = || {
         let said = hub.phux(&["status"]).ok()?;
         said.out.contains(&open).then_some(())
@@ -201,7 +201,7 @@ fn a_computer_that_joined_on_the_port_of_1x_finds_the_hub_beside_it() -> Result<
             .then_some(())
     });
     let mut server = serves(&hub, &own)?;
-    let open = format!("quic {beside} for {own} while phux 1.x has that port");
+    let open = format!("quic {beside} for {own} while that port is kept for phux 1.x");
     until("the port beside it", || {
         let said = hub.phux(&["status"]).ok()?;
         said.out.contains(&open).then_some(())
