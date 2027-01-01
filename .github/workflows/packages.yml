@@ -55,8 +55,8 @@ jobs:
               --title "Package repositories" \
               --notes "apt and dnf metadata for phux. See docs/install.md#linux-package-repositories."
           fi
-          gh release upload repodata ./*.xml.gz Packages Packages.gz phux.asc phux.repo --clobber
-          gh release upload repodata repomd.xml repomd.xml.asc Release Release.gpg InRelease --clobber
+          "$GITHUB_WORKSPACE/.github/again.sh" gh release upload repodata ./*.xml.gz Packages Packages.gz phux.asc phux.repo --clobber
+          "$GITHUB_WORKSPACE/.github/again.sh" gh release upload repodata repomd.xml repomd.xml.asc Release Release.gpg InRelease --clobber
           gh release view repodata --json assets --jq '.assets[].name' | while read -r asset; do
             [[ -f $asset ]] || gh release delete-asset repodata "$asset" --yes
           done
