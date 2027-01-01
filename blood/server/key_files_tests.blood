@@ -1,0 +1,31 @@
+/// What a server without an edge knows of who is paired.
+namespace phuxd
+
+test "the files of keys are beside the one that is named" {
+    assert files_of_keys(.None, "/s/phux") == ["/s/phux/workload-keys", "/s/phux/enrollment-tickets", "/s/phux/guests"]
+    assert files_of_keys(.Some("/k/mine"), "/s/phux") == ["/k/mine", "/k/enrollment-tickets", "/k/guests"]
+    assert files_of_keys(.Some("mine"), "/s/phux") == ["mine", "enrollment-tickets", "guests"]
+}
+
+test "nobody has a key only where no file could name one" {
+    provide { std.sys.Host, std.os.Libc } {
+        let root = std.r#test.TempDir.with_prefix("phux-keys")?
+        let done = try looks_for_keys(root.path())
+        root.close()?
+        done?
+    }
+}
+
+priv fn looks_for_keys(root: str) needs { std.sys.Fs, std.os.Libc } fails { std.sys.IoError } {
+    let files = files_of_keys(.None, root)
+    assert !is_there_a_key(files) && !is_there_a_key(files_of_keys(.None, "$root/none"))
+    for path in files {
+        // Also when nothing can be read from it.
+        std.sys.write_text(path, "")?
+        assert is_there_a_key(files)
+        std.sys.Fs.remove(path)?
+        assert !is_there_a_key(files)
+    }
+    std.sys.write_text("$root/file", "")?
+    assert is_there_a_key(files_of_keys(.None, "$root/file"))
+}

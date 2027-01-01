@@ -1,0 +1,311 @@
+/// The edge: the process that has the network. It lets people in, and hands this server a socket for each of them, and
+/// who it is. When the two do not agree on who is who it ends, and everybody who came through it goes.
+namespace phuxd
+
+/// So long it has to say which build it is.
+priv const SAYS_NS: u64 = 10_000_000_000
+/// So long it has for the last that it sends.
+priv const EDGE_ENDS_NS: u64 = 2_000_000_000
+/// So often it is asked whether a killed one is gone.
+priv const LOOKS_NS: u64 = 10_000_000
+priv const FIRST_PAUSE_NS: u64 = 1_000_000_000
+priv const MOST_PAUSE_NS: u64 = 30_000_000_000
+/// One that ran so long is started again at once.
+priv const RAN_WELL_NS: u64 = 60_000_000_000
+/// It reads nothing any more.
+priv const MOST_TOLD: u64 = 8388608
+
+/// One that runs.
+pub linear struct Edge {
+    pub helper: terminal.Helper,
+    priv since: u64,
+    priv greeted: bool = false,
+    priv rx: std.bytes.Bytes,
+    priv tx: std.bytes.Bytes,
+    /// The last number of a descriptor that came, and of one that went.
+    priv came: u64 = 0,
+    priv went: u64 = 0,
+    priv carried: u64 = 0,
+    priv ended: bool = false,
+    /// Whether it watches the records although nobody is here.
+    priv watches: bool = false,
+    /// What the poll was asked for.
+    priv asks: Option<Wants> = .None,
+}
+
+pub linear struct Outside {
+    /// The program and its arguments. Empty if there is none.
+    priv argv: Vec<str>,
+    priv edge: Option<Edge> = .None,
+    /// One that is ending, until the system says that it is gone, and when it is killed.
+    priv dying: Option<(i32, u64)> = .None,
+    priv again_at: u64 = 0,
+    priv pause: u64 = 0,
+    /// It was told to end, and has until then.
+    priv ends: Option<u64> = .None,
+}
+
+/// It hears which blocks there are before anything lets somebody in.
+pub fn Edge.of(move helper: terminal.Helper, mut host: Host, now: u64) -> Edge {
+    let e = Edge { helper, since: now, rx: std.bytes.Bytes.new(), tx: std.bytes.Bytes.new() }
+    e.says(.Server)
+    host.edge.comes = true
+    // It ends for good who was invited to anything else, and the store of before has them again at the next start.
+    if host.beside is .Some(_) { return e }
+    let blocks = blocks_words(host.m.host, host.m.blocks.keys_cloned())
+    if blocks is .Blocks { there: .None, .. } {
+        host.notes.push("there are too many blocks for the edge: who was invited to one that went while it was away keeps that")
+    }
+    e.says(blocks)
+    e
+}
+
+pub fn Outside.new(argv: Vec<str>) -> Outside { Outside { argv: argv.clone() } }
+
+pub fn Edge.says(mut e: Edge, what: ToEdge) { e.tx.push_str(what.line()); e.tx.push_byte('\n') }
+
+pub fn Outside.tell(mut o: Outside, what: ToEdge) needs { terminal.Tty } {
+    let e = std.mem.take(mut o.edge) ?? { return }
+    e.says(what)
+    o.has(move e)
+}
+
+/// One is taken out to be changed, and this is where it goes back.
+pub fn Outside.has(mut o: Outside, move e: Edge) needs { terminal.Tty } { if move std.mem.replace(mut o.edge, .Some(move e)) is .Some(old) { terminal.kill_helper((move old).close()) } }
+
+pub fn Edge.close(move e: Edge) -> i32 needs { std.os.Libc } {
+    let Edge { helper, .. } = move e
+    (move helper).close()
+}
+
+/// It sends what is left and ends. No other is started until `stays`.
+pub fn Outside.ends_now(mut o: Outside, why: str, now: u64) needs { terminal.Tty } {
+    if o.ends is .Some(_) { return }
+    o.ends = .Some(now + EDGE_ENDS_NS)
+    o.tell(.Ends(why.clone()))
+}
+
+pub fn Outside.stays(mut o: Outside, now: u64) { o.ends = .None; o.again_at = now }
+
+/// Whether no process of it is left.
+pub fn Outside.is_gone(o: Outside) -> bool { o.edge is .None && o.dying is .None }
+
+pub fn Outside.close(move o: Outside) needs { terminal.Tty } {
+    let Outside { edge, dying, .. } = move o
+    if move edge is .Some(e) { terminal.kill_helper((move e).close()) }
+    if dying is .Some(one) { terminal.kill_helper(one.0) }
+}
+
+// ---- What it says ----
+
+priv fn Edge.read(mut e: Edge) needs { std.os.Libc } {
+    while !e.ended && e.line_end() is .None && e.rx.len() <= LONGEST_WORDS {
+        match try e.rx.read_from_fd_upto(e.helper.words, READ) {
+            .Ok(n) => e.ended = n == 0,
+            .Err(why) => { e.ended = why.code != std.os.EAGAIN && why.code != std.os.EINTR; return },
+        }
+    }
+}
+
+priv fn Edge.line_end(e: Edge) -> Option<u64> {
+    let at = std.bytes.find_byte(e.rx.view_of(), 0, e.rx.len(), '\n')
+    if at < e.rx.len() { .Some(at) } else { .None }
+}
+
+/// The next whole line. It fails on one that is too long, whole or not.
+priv fn Edge.next(mut e: Edge) -> Option<Vec<u8>> fails { Misread } {
+    let end = e.line_end()
+    if (end ?? e.rx.len()) >= LONGEST_WORDS { fail Misread { why: "a line is longer than $LONGEST_WORDS bytes" } }
+    let .Some(at) = end else { return .None }
+    let line = e.rx.view_of()[..at].to_vec()
+    e.rx.consume(at + 1)
+    .Some(line)
+}
+
+/// The descriptor that a line is about.
+priv fn Edge.hand(mut e: Edge, number: u64) -> std.os.Fd needs { terminal.Tty } fails { Misread } {
+    let (fd, came) = terminal.receive_hand(e.helper.hands) catch { _ => fail Misread { why: "the descriptor $number did not come" } }
+    e.came += 1
+    if came != e.came || number != e.came { std.os.close_quiet(move fd); fail Misread { why: "a descriptor has the number $came, its line $number, and ${e.came} was next" } }
+    fd
+}
+
+/// Hears what it said. What it says of who comes ends up in `conns`; a connection that is refused is closed.
+pub fn Edge.hear(mut e: Edge, mut host: Host, mut conns: Vec<Conn>, mut next: u64, is_shut: bool, now: u64) needs { std.sys.Fs, terminal.Tty } fails { Misread } {
+    e.read()
+    for _ in 0..AT_ONCE {
+        let .Some(line) = e.next()? else { break }
+        let word = EdgeWord.of(line)?
+        if !e.greeted {
+            if !(word is .Edge(build) && build == VERSION) { fail Misread { why: "it is not of this build" } }
+            e.greeted = true
+            host.edge.is_there = true
+            host.edge_greets()
+            continue
+        }
+        match word {
+            .Edge(_) => fail Misread { why: "it said twice which build it is" },
+            .Comes { number, fd, who } => {
+                let hand = e.hand(fd)?
+                if conns.any({ c => c.outside == Option.Some(number) }) { std.os.close_quiet(move hand); fail Misread { why: "two connections are $number" } }
+                let guest = match who { .Ok(guest) => guest.clone(), .Err(no) => { host.notes.push("the edge let somebody in who is refused: ${no.why}"); std.os.close_quiet(move hand); continue } }
+                if is_shut { std.os.close_quiet(move hand); continue }
+                let c = Conn.new(next, move hand, Peer { guest: .Some(guest) }, now)
+                c.outside = .Some(number)
+                next += 1
+                if conns.len() >= MOST_CONNS { part(mut c.tx, .Some("too many connections")); c.leaves(now) }
+                conns.push(move c)
+            },
+            .Stays { number, until } => if (conns.find_index { c => c.outside == Option.Some(number) }) is .Some(i) {
+                let .Some(guest) = conns[i].peer.guest else { continue }
+                conns[i].peer.guest = .Some(Guest { until, ..guest.clone() })
+                if conns[i].client is .Some(client) { if host.at(client) is .Some(at) { host.clients[at].guest = conns[i].peer.guest.clone() } }
+            },
+            .Gone { number, why } => if (conns.find_index { c => c.outside == Option.Some(number) }) is .Some(i) {
+                match conns[i].client { .Some(client) => if host.at(client) is .Some(at) { host.cuts(at, why) }, .None => conns[i].gone = true }
+            },
+            .Paired(all) => { host.paired = all.clone(); host.judges_who_left() },
+            .Reached { computer, host: there } => host.reached(computer, there),
+            .Listeners(all) => host.edge.listeners = all.clone(),
+            .Answers { ask, what } => host.edge_answers(ask, what)?,
+            .Saw(what) => host.log.add(host.at.n, .None, false, what),
+        }
+    }
+    if e.ended && e.line_end() is .None { fail Misread { why: "it ended" } }
+    if !e.greeted && now >= e.since + SAYS_NS { fail Misread { why: "it did not say which build it is" } }
+    if e.greeted { e.asks_for(mut host) }
+    if e.tx.len() > MOST_TOLD { fail Misread { why: "it reads nothing" } }
+}
+
+/// Asks it for what this server waits for.
+priv fn Edge.asks_for(mut e: Edge, mut host: Host) {
+    let watches = !host.left_on_records().is_empty()
+    if watches != e.watches { e.says(.Watch(watches)); e.watches = watches }
+    for (number, ask) in std.mem.take(mut host.edge.asks) { e.says(.Asks(number.to_u64(), ask.clone())); host.edge.asked.push((number, ask.clone())) }
+    for (to, counts) in std.mem.take(mut host.edge.posts) { e.says(.Push { to: to.clone(), counts }) }
+}
+
+/// Hands a whole connection over. What it fails with is for the client.
+priv fn Edge.carry(mut e: Edge, host: Host, c: Conn, to: client.To) needs { terminal.Tty } fails { Misread } {
+    let within: Option<Vec<str>> = if c.peer.guest is .Some(guest) { .Some(guest.within(to.computer)?) } else { .None }
+    let line = carry_words(e.carried + 1, e.went + 1, c.outside, to, within, c.rx.view_of()) ?? { fail Misread { why: "too much was sent before '${to.computer}' was reached" } }
+    terminal.send_hand(e.helper.hands, c.fd, e.went + 1) catch { _ => fail Misread { why: "no other computer can be reached now" } }
+    e.went += 1
+    e.carried += 1
+    e.tx.push_str(line)
+    e.tx.push_byte('\n')
+}
+
+/// Sends off who goes to another computer. From then on that connection is none of this server's.
+pub fn Outside.carries(mut o: Outside, host: Host, mut conns: Vec<Conn>, now: u64) needs { terminal.Tty } {
+    for i in 0..conns.len() {
+        let .Some(to) = std.mem.take(mut conns[i].goes_to) else { continue }
+        // Meanwhile it was taken back, or its time was over.
+        if conns[i].gone || conns[i].stage is .Leaves { .. } { continue }
+        if conns[i].peer.guest is .Some(guest) { if host.may_not_stay(guest) is .Some(_) { conns[i].turned_away(now); continue } }
+        let went: Result<(), Misread> = .Err(Misread { why: "no other computer can be reached from this server now" })
+        if move std.mem.take(mut o.edge) is .Some(e) { went = try e.carry(host, conns[i], to); o.has(move e) }
+        match went {
+            .Ok(_) => conns[i].gone = true,
+            .Err(no) => {
+                wire.encode(edge.No.new(.NotFound, "not_found", no.why).failed(.Some(to.request_id), .None), mut conns[i].tx) ?? {}
+                conns[i].leaves(now)
+            },
+        }
+    }
+}
+
+pub fn Edge.write(mut e: Edge) needs { std.os.Libc } {
+    if e.tx.is_empty() { return }
+    match try std.os.send(e.helper.words, e.tx.view_of()[..std.num.min(e.tx.len(), WRITE)]) {
+        .Ok(n) => e.tx.consume(n),
+        .Err(why) => if why.code != std.os.EAGAIN { e.ended = true },
+    }
+}
+
+// ---- Its process ----
+
+/// Everybody who came through it goes, and its process ends. Another one comes after a while.
+priv fn Loop.drops_edge(mut l: Loop, mut host: Host, why: str, now: u64) needs { Io } {
+    let .Some(e) = move std.mem.take(mut l.outside.edge) else { return }
+    // What it saw last may be lost, so the log says that it ended.
+    if l.outside.ends is .None { host.logs(LogEntry { kind: "command", action: "EDGE_ENDED", detail: "{\"why\":${std.json.encode(why)}}" }); host.notes.push("nobody can connect from outside: the edge is stopped, as $why") }
+    // One that hung up still ends what it started. The others have nothing more to do.
+    let (since, kill_at) = (e.since, if e.ended { now + EDGE_ENDS_NS } else { now })
+    std.sys.Poll.deregister_fd(mut l.poll, e.helper.words.borrow()) ?? {}
+    let pid = (move e).close()
+    l.outside.dying = .Some((pid, kill_at))
+    l.outside.sees_it_end(now)
+    l.outside.again_at = if now >= since + RAN_WELL_NS { l.outside.pause = 0; now } else { now + l.outside.pause }
+    l.outside.pause = std.num.clamp(l.outside.pause * 2, FIRST_PAUSE_NS, MOST_PAUSE_NS)
+    host.paired = .None
+    let asks = std.mem.take(mut host.edge.asks)
+    asks.append_move(std.mem.take(mut host.edge.asked))
+    host.edge = EdgeSeen {}
+    for (number, ask) in asks { host.edge_is_silent(number, ask) }
+    for i in 0..l.conns.len() { if l.conns[i].outside is .Some(_) { l.conns[i].gone = true } }
+}
+
+pub fn Outside.sees_it_end(mut o: Outside, now: u64) needs { terminal.Tty } {
+    let .Some((pid, kill_at)) = o.dying else { return }
+    if terminal.is_over(pid) { o.dying = .None } else if now >= kill_at { terminal.kill_helper(pid) }
+}
+
+priv fn Loop.starts_edge(mut l: Loop, mut host: Host, now: u64) needs { Io } {
+    if l.outside.argv.is_empty() || !l.outside.is_gone() || l.outside.ends is .Some(_) || now < l.outside.again_at { return }
+    if (try puts_edge(l.outside.argv[0])) is .Err(no) {
+        // A disk can be full for days.
+        if host.no_edge != no.why { host.notes.push("nobody can connect from outside: ${no.why}") }
+        host.no_edge = no.why
+        l.outside.again_at = now + MOST_PAUSE_NS
+        return
+    }
+    host.no_edge = ""
+    match try terminal.Helper.start(place.in_profile(l.outside.argv)) {
+        .Ok(helper) => l.outside.has(Edge.of(move helper, mut host, now)),
+        .Err(why) => { host.notes.push("the edge can't be started: ${std.os.Errno { code: why.errno }.message()}"); l.outside.again_at = now + MOST_PAUSE_NS },
+    }
+}
+
+/// The blocks that nobody is invited to any more. None as long as the store of before is not in use: there they still are.
+pub fn Host.links_over(mut h: Host) -> Vec<wire.BlockKey> {
+    let gone = std.mem.take(mut h.edge.gone)
+    if h.beside is .Some(_) { [] } else { gone }
+}
+
+/// Hears the edge, tells it what there is, and starts or ends it. It comes before the connections are heard, so that who
+/// is gone says nothing more.
+pub fn Loop.edges(mut l: Loop, mut host: Host, now: u64) needs { Io } {
+    l.outside.sees_it_end(now)
+    // Nobody is let in before what goes on is there again. But that may depend on who is paired, which the edge says.
+    if l.shut_until is .None || host.asks_who() { l.starts_edge(mut host, now) }
+    for block in host.links_over() { l.outside.tell(.LinksEnd(block)) }
+    let is_shut = l.shut_until == Option.Some(NEVER) && !l.comes_up() || l.ends is .Some(_)
+    let heard: Result<(), Misread> = .Ok(())
+    if move std.mem.take(mut l.outside.edge) is .Some(e) { heard = try e.hear(mut host, mut l.conns, mut l.next, is_shut, now); l.outside.has(move e) }
+    if heard is .Err(no) { return l.drops_edge(mut host, no.why, now) }
+    if l.outside.ends is .Some(until) { if now >= until { l.drops_edge(mut host, "it did not end", now) } }
+}
+
+/// Writes to it, and tells the poll what it waits for.
+pub fn Loop.edge_settles(mut l: Loop) needs { Io } fails { std.sys.IoError } {
+    let e = std.mem.take(mut l.outside.edge) ?? { return }
+    e.write()
+    let wants: Wants = if e.tx.is_empty() { .Read } else { .Both }
+    let asked: Result<(), std.sys.IoError> = .Ok(())
+    if e.asks != Option.Some(wants) {
+        let (fd, mine) = (e.helper.words.borrow(), Whose.Edge.token())
+        asked = if e.asks is .None { try std.sys.Poll.register_fd(mut l.poll, fd, mine, interest(wants)) } else { try std.sys.Poll.modify_fd(mut l.poll, fd, mine, interest(wants)) }
+        e.asks = .Some(wants)
+    }
+    l.outside.has(move e)
+    asked?
+}
+
+/// When there is something to do for it, whatever happens until then.
+pub fn Outside.until(o: Outside, now: u64) -> Option<u64> {
+    if o.dying is .Some(_) { return .Some(now + LOOKS_NS) }
+    let .Some(e) = o.edge else { return if o.argv.is_empty() || o.ends is .Some(_) { .None } else { .Some(o.again_at) } }
+    if e.line_end() is .Some(_) || e.ended { return .Some(now) }
+    if e.greeted { o.ends } else { .Some(std.num.min(e.since + SAYS_NS, o.ends ?? NEVER)) }
+}

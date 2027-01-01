@@ -1,0 +1,89 @@
+/// The text of a terminal as it is kept on the disk: characters, lines and colors. Whoever runs as this person can
+/// change such a file, so it is cleaned when it is written and again when it is read.
+namespace phuxd
+
+/// What a file may have, and a screen gives.
+pub const KEPT_BYTES: u64 = 8 * 1024 * 1024
+priv const DIVIDER: str = "-- before the restart, "
+priv const LONGEST_COLOR: u64 = 64
+
+/// Where in a sequence the next character is.
+@derive(Copy, Eq)
+priv enum Within { Text, Escape, Control, Words, Middle }
+
+priv struct Cleaner { at: Within = .Text, color: std.bytes.Bytes, out: std.bytes.Bytes }
+
+/// The last `most` lines of it, without any sequence but those for colors.
+pub fn clean(text: str, most: u64) -> str {
+    let c = Cleaner { color: std.bytes.Bytes.new(), out: std.bytes.Bytes.with_capacity(text.len()) }
+    for one in text.chars() {
+        let n: u32 = one
+        if !c.skips(n) { c.puts(n) }
+    }
+    let all = std.text.from_utf8_lossy(c.out.view_of())
+    let end = all.len()
+    while end > 0 && all.byte(end - 1) == '\n' { end -= 1 }
+    last_lines(all[..end].clone(), most)
+}
+
+priv fn is_control(n: u32) -> bool { n < 0x20 || (n >= 0x7f && n < 0xa0) }
+
+priv fn Cleaner.puts(mut c: Cleaner, n: u32) {
+    if n == 0x1b { c.at = .Escape } else if n == '\n' || !is_control(n) { push_char(mut c.out, n) }
+}
+
+priv fn push_char(mut out: std.bytes.Bytes, n: u32) {
+    let one = ""
+    std.text.push_scalar(mut one, n)
+    out.push_str(one)
+}
+
+/// Whether it belongs to a sequence. A line and the next sequence end one that is open.
+priv fn Cleaner.skips(mut c: Cleaner, n: u32) -> bool {
+    let is_end = n == 0x1b || n == '\n'
+    match c.at {
+        .Text => return false,
+        .Escape => { c.at = if is_end { .Text } else { after_escape(n) }; c.color.clear(); return !is_end },
+        .Control => return c.in_control(n),
+        .Words => if !is_end && n != 7 && n != 0x9c { return true },
+        .Middle => if !is_end { if n < 0x20 || n > 0x2f { c.at = .Text }; return true },
+    }
+    c.at = .Text
+    false
+}
+
+priv fn after_escape(n: u32) -> Within {
+    if n == '[' { return .Control }
+    if n == ']' || n == 'P' || n == 'X' || n == '^' || n == '_' { return .Words }
+    if n >= 0x20 && n <= 0x2f { .Middle } else { .Text }
+}
+
+priv fn Cleaner.in_control(mut c: Cleaner, n: u32) -> bool {
+    if n >= 0x20 && n <= 0x3f { push_char(mut c.color, n); return true }
+    c.at = .Text
+    if n < 0x40 || n > 0x7e { return false }
+    let is_color = n == 'm' && c.color.len() <= LONGEST_COLOR && c.color.view_of().to_vec().all({ b => (b >= '0' && b <= '9') || b == ';' || b == ':' })
+    if is_color { c.out.push_str("\x1b["); c.out.push_bytes(c.color.view_of()); c.out.push_str("m") }
+    true
+}
+
+priv fn last_lines(all: str, most: u64) -> str {
+    let (at, left) = (all.len(), most)
+    while at > 0 {
+        if all.byte(at - 1) == '\n' { left -= 1; if left == 0 { return all[at..].clone() } }
+        at -= 1
+    }
+    all.clone()
+}
+
+/// What a terminal of so many rows shows first: these lines and the time now, all above an empty screen. So nothing
+/// that reads the screen takes old text for new.
+pub fn above(kept: str, most: u64, rows: u64, now: str) -> str {
+    let text = clean(kept, most)
+    // A run that printed nothing adds no second divider under the first.
+    let last = text.rfind("\n") ?? 0
+    if last > 0 && text[last..].contains(DIVIDER) { text = text[..last].clone() }
+    if text.is_empty() { return "" }
+    let blank = "\r\n".repeat(rows)
+    "${text.replace("\n", "\r\n")}\x1b[0m\r\n\x1b[2m$DIVIDER$now --\x1b[0m$blank\x1b[H"
+}

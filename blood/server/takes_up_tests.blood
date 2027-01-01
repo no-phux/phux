@@ -1,0 +1,125 @@
+namespace phuxd
+
+priv fn review_of(number: u32) -> creator.Review fails { wire.Fault } {
+    let launch = terminal.Launch { argv: ["/bin/acme", "--go"], cwd: .Some("/") }
+    creator.Review {
+        request_id: number, generation: wire.CreatorGeneration { n: 1 }, flavor: wire.FlavorName.new("terminal")?,
+        options: wire.Opaque { format: terminal.OPTIONS, bytes: std.bytes.of_str(terminal.options_of(launch)) }, saved: .None,
+    }
+}
+
+test "the log says once that the settings are not read" {
+    provide { std.sys.Host, std.os.Libc } {
+        // Nobody reads them, as when their folder hangs.
+        let files = Files.new()
+        let none = files.rules_late_at()
+        files.give(.Reread("/gone/config.toml"))
+        let at = files.rules_late_at() ?? 0
+        let (early, late, again) = (files.rules_hang(at - 1), files.rules_hang(at), files.rules_hang(at + TALKS_NS))
+        let after = files.rules_late_at()
+        (move files).release()
+        assert none is .None && at > TALKS_NS && early is .None && late is .Some(_) && again is .None && after is .None
+    }
+}
+
+priv fn resumed(id: str) -> TakenUp { TakenUp { with: .Some(terminal.Launch { argv: ["/bin/acme", "--resume", id.clone()] }), is_agent: true } }
+
+/// Which of those goes on by itself, and how.
+priv fn goes_on_in_says(all: Vec<wire.FromCreator>) -> Vec<(u32, bool, str)> {
+    let out: Vec<(u32, bool, str)> = []
+    for one in all { if one is .Reviewed(said) { out.push((said.request_id, !said.needs_owner, said.summary.argv[said.summary.argv.len() - 1].clone())) } }
+    out
+}
+
+test "an agent waits to be read up on, and not for long" {
+    let (one, two, three) = (review_of(1)?, review_of(2)?, review_of(3)?)
+    provide { std.sys.Host, std.os.Libc, terminal.Sys, Bsd } { with_shells { mut s =>
+        s.clock.ns = 1_000
+        let still_at = 1_000 + TALKS_NS
+        s.review(one)
+        s.review(two)
+        // Nothing is said before it was read, and each is read once.
+        let (first, again, early) = (s.to_talk(still_at, false).len(), s.to_talk(still_at, false).len(), s.take_says().len())
+        let due = s.looks_next()
+        // One that comes meanwhile is read with the next ones.
+        s.review(three)
+        let (none, on_time) = (s.to_talk(still_at, false).len(), !s.talks_on(1, .Some(resumed("one"))))
+        let goes = goes_on_in_says(s.take_says())
+        s.clock.ns += TALKS_NS
+        let _ = s.to_talk(still_at, false)
+        let late = goes_on_in_says(s.take_says())
+        // It is too late for that one, and the host hears so.
+        let is_late = s.talks_on(2, .Some(resumed("two")))
+        let after = s.take_says().len()
+        assert first == 2 && again == 0 && early == 0 && none == 0 && due == Option.Some(still_at) && after == 0
+        assert on_time && goes == [(1u32, true, "one")].to_vec() && late == [(2u32, false, "--go"), (3u32, false, "--go")].to_vec() && is_late
+        assert s.to_talk(NEVER, false).len() == 1
+    }? }
+}
+
+test "many agents that wait for each other are not late" {
+    let all = [review_of(n.to_u32())? for n in 1..101]
+    provide { std.sys.Host, std.os.Libc, terminal.Sys, Bsd } { with_shells { mut s =>
+        s.clock.ns = 1_000
+        for one in all { s.review(one) }
+        let at_once = s.to_talk(s.clock.ns + TALKS_NS, false).len()
+        // Each takes 100 ms, and all of them 10 s.
+        for n in 1..101 {
+            s.clock.ns += 100_000_000
+            let _ = s.to_talk(s.clock.ns + TALKS_NS, false)
+            let _ = s.talks_on(n.to_u32(), .Some(resumed("$n")))
+        }
+        let goes = goes_on_in_says(s.take_says())
+        assert at_once == 100 && goes.len() == 100 && goes.all({ one => one.1 && one.2 == "${one.0}" }) && s.talks.until() is .None
+    }? }
+}
+
+test "what was asked while nothing is begun is read once that goes on" {
+    let one = review_of(1)?
+    provide { std.sys.Host, std.os.Libc, terminal.Sys, Bsd } { with_shells { mut s =>
+        s.review(one)
+        let given = s.to_talk(NEVER, false).len()
+        let late = s.talks_on(1, .None)
+        let (rests, again) = (s.to_talk(NEVER, true).len(), s.to_talk(NEVER, false).len())
+        let _ = s.talks_on(1, .Some(resumed("one")))
+        assert given == 1 && !late && rests == 0 && again == 1 && goes_on_in_says(s.take_says()) == [(1u32, true, "one")].to_vec()
+    }? }
+}
+
+test "all agents are left to a person when the reading hangs" {
+    let all = [review_of(n.to_u32())? for n in 1..101]
+    provide { std.sys.Host, std.os.Libc, terminal.Sys, Bsd } { with_shells { mut s =>
+        // Nobody reads, as when a folder hangs.
+        let files = Files.new()
+        s.clock.ns = std.sys.Clock.now()
+        for one in all { s.review(one) }
+        files.give(.Talks(s.to_talk(files.rules_still_at(s.clock.ns), false)))
+        let at = files.rules_still_at(s.clock.ns)
+        s.clock.ns = at - 1
+        let _ = s.to_talk(files.rules_still_at(s.clock.ns), false)
+        let early = s.take_says().len()
+        s.clock.ns = at
+        let _ = s.to_talk(files.rules_still_at(s.clock.ns), false)
+        let late = goes_on_in_says(s.take_says())
+        (move files).release()
+        assert early == 0 && late.len() == 100 && late.all({ one => !one.1 })
+    }? }
+}
+
+test "a hundred agents that were asked about at once all go on" {
+    provide { std.sys.Host, std.os.Libc } { provide { std.sys.Env.Test } {
+        let dir = std.r#test.TempDir.with_prefix("talks")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let at = std.r#test.TempDir.path(dir)
+        has_acme(at)?
+        std.sys.Env.Test.set("HOME", at)
+        std.sys.Env.Test.set("XDG_CONFIG_HOME", "$at/config")
+        let was = Talked { launch: terminal.Launch { argv: ["/bin/sh", "$at/plugin/agent.sh"], cwd: .Some(at.clone()) }, saved: had("acme", "one"), hears: false }
+        let files = Files.new()
+        files.reads_talks([(n.to_u32(), was.clone()) for n in 0..100])
+        let goes = 0u64
+        while files.take() is .Some(.Talk(_, .Some(one))) { if one.with is .Some(_) { goes += 1 } }
+        files.release()
+        assert goes == 100
+    } }
+}

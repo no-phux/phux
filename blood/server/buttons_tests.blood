@@ -1,0 +1,50 @@
+/// What becomes of a button that is held by who leaves.
+namespace phuxd
+
+/// A view of a client that came for it.
+priv fn Site.looks(mut s: Site) -> At {
+    let client = s.h.join(client.Hello.new("one"), Peer {})
+    At { client, stream: s.opens(client) }
+}
+
+priv fn Site.mouse(mut s: Site, at: At, action: i32, button: i32, format: u16 = 1) {
+    s.h.input(at, client.Input { stream: at.stream, seq: 1, act: .Pointer, format, bytes: outside(action, button) })
+    s.h.makers[0].told = []
+}
+
+/// The buttons that the program is told are let go of.
+priv fn Site.let_go(s: Site) -> Vec<i32> {
+    let out: Vec<i32> = []
+    for one in s.h.makers[0].told {
+        let .BlockInput(m) = one else { continue }
+        if (terminal.read_act(m.bytes) ?? { continue }) is .Pointer(mouse) { if m.act == .Pointer && m.format == EVENT && mouse.action == RELEASE && mouse.at.x < 0.0 { out.push(mouse.button) } }
+    }
+    out
+}
+
+test "who leaves lets go of the buttons that no other one holds there" {
+    provide { std.sys.Host } {
+        let s = site()?
+        let (leaves, stays) = (s.looks(), s.looks())
+        for button in [1i32, 2, 3, 5] { s.mouse(leaves, PRESS, button) }
+        // That one it let go of by itself, and a wheel nobody holds.
+        s.mouse(leaves, RELEASE, 2)
+        s.mouse(leaves, 2, 8)
+        s.mouse(stays, PRESS, 3)
+        s.h.leave(leaves.client)
+        assert s.let_go() == [1]
+        s.h.makers[0].told = []
+        s.h.end_view(stays, .Asked, .None)
+        assert s.let_go() == [3] && s.h.views.pressed.is_empty()
+    }
+}
+
+test "what is typed as bytes holds no button" {
+    provide { std.sys.Host } {
+        let s = site()?
+        let at = s.looks()
+        s.mouse(at, PRESS, 1, 0)
+        s.h.leave(at.client)
+        assert s.let_go().is_empty()
+    }
+}

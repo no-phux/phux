@@ -1,0 +1,144 @@
+namespace phuxd
+
+priv fn session_of(n: u64) -> wire.SessionKey { wire.SessionKey { hi: 1, lo: n } }
+priv fn block_of(n: u64) -> wire.BlockKey { wire.BlockKey { hi: 2, lo: n } }
+
+/// The records of a 1.x server. The tabs of session N are in its arrangement "layN".
+priv fn old_session(n: u64, name: str, more: str = "\"lifetime\":\"persistent\"") -> str {
+    "{\"key\":\"${session_of(n).text()}\",\"name\":${std.json.encode(name)},$more,\"arrangement\":\"lay$n\",\"attrs\":{\"project\":null},\"created\":5,\"revision\":3,\"members\":[]}"
+}
+
+priv fn old_terminal(n: u64, session: u64, launch: str, more: str = "\"activation\":null") -> str { old_resource(n, session, "terminal", "{\"terminal\":$launch}", "null", more) }
+
+priv fn old_resource(n: u64, session: u64, kind: str, launch: str, parent: str, more: str = "\"activation\":null", by: str = "\"owner\"") -> str {
+    "{\"key\":\"${block_of(n).text()}\",\"session\":\"${session_of(session).text()}\",\"name\":null,\"kind\":\"$kind\",\"provenance\":{\"created_by\":{\"principal\":$by},\"operation\":\"x\",\"parent\":$parent},\"launch\":$launch,\"on_exit\":\"remove\",$more,\"revision\":2}"
+}
+
+/// A shell that goes by this number.
+priv fn old_shell(n: u64, session: u64, number: u64) -> str { old_terminal(n, session, "{\"argv\":[],\"env\":[],\"pane_id\":$number}") }
+
+priv fn old_run(state: str, outcome: str = "null") -> str { "\"activation\":{\"id\":1,\"instance\":\"${wire.InstanceId { hi: 3, lo: 3 }.text()}\",\"state\":\"$state\",\"started\":7,\"ended\":9,\"outcome\":$outcome,\"host_proc\":null}" }
+
+priv fn in_spot(n: u64) -> str { "{\"target\":{\"member\":\"${block_of(n).text()}\"}}" }
+priv fn spot(n: u64) -> str { "{\"leaf\":${in_spot(n)}}" }
+priv const FAR_SPOT: str = "{\"leaf\":{\"target\":{\"satellite\":{\"host\":\"box\",\"id\":4}}}}"
+priv fn halves_of(left: str, right: str, dir: str = "horizontal", ratio: str = "0.3") -> str { "{\"split\":{\"dir\":\"$dir\",\"ratio\":$ratio,\"left\":$left,\"right\":$right}}" }
+
+priv fn old_tabs(n: u64, trees: Vec<str>) -> str {
+    let groups = [for_group(i, trees[i]) for i in 0..trees.len()]
+    "{\"key\":\"lay$n\",\"owner\":\"x\",\"groups\":[${std.text.join(groups, ",")}],\"revision\":1}"
+}
+
+priv fn for_group(i: u64, tree: str) -> str { "{\"id\":[1,2,$i],\"name\":\"tab $i\",\"tree\":$tree,\"focused\":null,\"zoomed\":false,\"locked\":true}" }
+
+priv fn has_come(sessions: Vec<str>, resources: Vec<str>, arrangements: Vec<str>, standing: Vec<(str, Vec<str>)> = []) -> Arrived needs { std.sys.Fs, Bsd } fails { Refused } {
+    let old = store.OldStore { host: wire.HostKey { hi: 9, lo: 9 }, intake: session_of(0), sessions: [old_session(0, "intake")], resources: resources.clone(), arrangements: arrangements.clone() }
+    for one in sessions { old.sessions.push(one.clone()) }
+    let all = arrive(old, standing)?
+    let broken = all.seed.rows.check()
+    if !broken.is_empty() { fail refused(broken[0].text()) }
+    all
+}
+
+priv fn sessions_by_name(a: Arrived) -> Vec<str> { [s.name.clone() for s in a.seed.rows.sessions] }
+priv fn numbers_by_key(a: Arrived) -> Vec<u32> { [b.alias.n for b in a.seed.rows.blocks] }
+
+/// Short words for a layout: the numbers of the keys, `*` behind the one in front.
+priv fn drawn_as(l: wire.LayoutNodeStack) -> str {
+    match l {
+        .Leaf(s) => { let out = ""; for i in 0..s.blocks.len() { out.push("${s.blocks[i].lo}${if i == s.front.to_u64() && s.blocks.len() > 1 { "*" } else { "" }} ") }; out.trim().clone() },
+        .Split(s) => "(${drawn_as(s.first)} ${if s.axis == .Row { "|" } else { "-" }}${s.share.n} ${drawn_as(s.second)})",
+    }
+}
+
+test "splits and stacks are as they were, and what is on another computer is counted" {
+    provide { std.sys.Host, std.os.Libc, Bsd } {
+        let stack = "{\"leaf\":{\"target\":{\"member\":\"${block_of(3).text()}\"},\"tabs\":[${in_spot(2)},${in_spot(4)}],\"shown_at\":1}}"
+        let trees = [halves_of(spot(1), halves_of(stack, FAR_SPOT, "vertical", "0.5")), FAR_SPOT.clone(), halves_of(FAR_SPOT, spot(5)), halves_of(spot(1), spot(6), "vertical", "0.00001")]
+        let a = has_come([old_session(1, "work")], [old_shell(n, 1, n) for n in 1..8], [old_tabs(1, trees.to_vec())])?
+        let tabs = a.seed.rows.tabs
+        // A block has one spot, and a tab without any is left out.
+        assert [drawn_as(t.layout) for t in tabs] == ["(1 |3000 2 3* 4)", "5", "6"]
+        assert tabs[0].locked && tabs[0].name == .Some("tab 0")
+        assert tabs[0].key == old_tab_key(session_of(1), [1, 2, 0]) && a.seed.rows.sessions[1].tabs.len() == 3
+        assert a.along == (Along { sessions: 1, tabs: 3, panes: 7, elsewhere: 3, others: 0 })
+        assert [b.detached is .Some(_) for b in a.seed.rows.blocks] == [false, false, false, false, false, false, true]
+    }
+}
+
+test "a part is never smaller than one can be" {
+    assert share_of(0.3).n == 3000
+    assert share_of(0.000001).n == 1
+    assert share_of(1.0).n == 9999
+}
+
+test "everyone keeps the number that people know it by, and none is given again" {
+    provide { std.sys.Host, std.os.Libc, Bsd } {
+        let runs = old_terminal(2, 1, "{\"argv\":[],\"env\":[],\"pane_id\":7}", old_run("running"))
+        let none = old_terminal(3, 1, "{\"argv\":[],\"env\":[]}")
+        let high = old_terminal(4, 1, "{\"argv\":[],\"env\":[],\"pane_id\":4000000000,\"parent\":20}")
+        let a = has_come([old_session(1, "work")], [old_shell(1, 1, 7), runs, none, high], [old_tabs(1, [FAR_SPOT.clone()])])?
+        // Above the highest, those that nobody knows of, and the one of the other computer.
+        assert numbers_by_key(a) == [1022, 7, 1023, 1024]
+        assert a.seed.rows.next_alias.n == 1025
+    }
+}
+
+test "what ended says how, and what ran there never ran here" {
+    provide { std.sys.Host, std.os.Libc, Bsd } {
+        let launch = "{\"argv\":[\"make\"],\"env\":[]}"
+        let states = [old_run("running"), old_run("lost"), old_run("completed", "{\"exit\":{\"status\":3}}"), old_run("completed", "{\"exit\":{\"signal\":9}}"), old_run("abandoned", "\"unobserved\""), old_run("completed", "{\"exit\":{}}")]
+        let a = has_come([old_session(1, "work")], [old_terminal(n + 1, 1, launch, states[n]) for n in 0..states.len()], [])?
+        let said = [if b.run is .Some(run) { if run.outcome is .Some(.Known(how)) { std.text.from_utf8_lossy(wire.to_json(how)?) } else { "?" } } else { "none" } for b in a.seed.rows.blocks]
+        assert said[0] == "none" && said[1] == "none"
+        assert said[2].contains("3") && said[3].contains("9") && said[4].contains("unobserved") && said[5].contains("false")
+        assert (has_come([old_session(1, "work")], [old_terminal(1, 1, launch, old_run("sleeping"))], []) catch { why => { assert why.why.contains("sleeping"); return } }).along.panes == 0
+    }
+}
+
+test "what is no terminal stays behind, and the picture and the tree of one app count once" {
+    provide { std.sys.Host, std.os.Libc, Bsd } {
+        let of = "\"${block_of(1).text()}\""
+        let all = [old_shell(1, 1, 1), old_resource(2, 1, "agent_session", "{\"agent\":{\"provider\":\"claude\"}}", of), old_resource(3, 1, "pixel_surface", "null", of),
+            old_resource(4, 1, "accessibility_tree", "null", of), old_resource(5, 1, "document", "null", "null"), old_resource(6, 1, "hologram", "null", "null")]
+        let a = has_come([old_session(1, "work")], all.to_vec(), [])?
+        assert a.along.panes == 1 && a.along.others == 3
+    }
+}
+
+test "names that a command reads as something else, and those that can't be shown" {
+    provide { std.sys.Host, std.os.Libc, Bsd } {
+        let all = [old_session(1, "a:1"), old_session(2, "a-1"), old_session(3, "@home"), old_session(4, "x\u{1b}y"), old_session(5, "gone", "\"lifetime\":\"ephemeral\"")]
+        let names = sessions_by_name(has_come(all.to_vec(), [], [])?)
+        // One that lasts only while something is in it is gone.
+        assert names == ["intake", "a-1-2", "a-1", "home", "xy ${session_of(4).text()}"]
+        assert sayable("=", []) == "unnamed"
+        assert a_name(" \t ") == .None
+    }
+}
+
+test "what phux kept running for the settings is made anew, unless it was changed" {
+    provide { std.sys.Host, std.os.Libc, Bsd } {
+        let settings = toml.parse("[[mirrors]]\ntarget = \"display:HDMI-A-1\"\nmax-width = 1280\n[[producers]]\nname = \"My Downloads\"\ncommand = [\"phux\", \"x\"]\n") ?? { assert false; return }
+        let standing = standing_in(settings)
+        assert standing[0].0 == "mirror-display-hdmi-a-1" && std.text.join(standing[0].1, " ") == "phux agent surface mirror --max-width 1280 -- display:HDMI-A-1"
+        assert standing[1].0 == "producer-my-downloads"
+        let launch = "{\"terminal\":{\"argv\":[\"/opt/phux\",\"x\"],\"env\":[]}}"
+        let own = old_resource(1, 1, "terminal", launch, "null", "\"activation\":null", "\"system\"")
+        let all = [old_session(1, "producer-my-downloads")]
+        assert has_come(all.to_vec(), [own.clone()], [], standing)?.along == (Along {})
+        assert has_come(all.to_vec(), [own, old_shell(2, 1, 2)], [], standing)?.along.panes == 2
+        // A person made it.
+        assert has_come(all.to_vec(), [old_resource(1, 1, "terminal", launch, "null")], [], standing)?.along.panes == 1
+    }
+}
+
+test "what came along is read as it was written, also by the command line" {
+    let proc = wire.ProcIdentity { pid: 5, pgid: 5, start_raw: 77, boot_id: [3; 16] }
+    let came = Came { along: Along { sessions: 2, panes: 3 }, panes: [(block_of(1), OldPane { is_shell: true }), (block_of(2), OldPane { proc: .Some(proc.clone()) })] }
+    let again = came_from(came.text()) ?? { assert false; return }
+    assert again.text() == came.text()
+    assert again.along == came.along && again.panes[1].1.proc == .Some(proc)
+    assert (came_from("{\"why\":\"it is \\\"cut\\\"\",\"is_said\":true}") ?? Came {}).why == .Some("it is \"cut\"")
+    assert came_from("nonsense") is .None
+}

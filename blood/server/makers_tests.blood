@@ -1,0 +1,17 @@
+namespace phuxd
+
+test "what is about a run waits until its creator is told to start it" {
+    provide { std.sys.Host, std.os.Libc } {
+        let h = bare_host()?
+        let (block, run, generation) = (wire.BlockKey { hi: 0, lo: 1 }, wire.RunId { n: 2 }, wire.CreatorGeneration { n: 1 })
+        h.is_up(Maker { id: 1, name: wire.CreatorName.new(terminal.NAME)?, declaration: declaration()?, generation: .Some(generation), line: [0; 32] })
+        h.give_then(.Payload(block), .Starts { block, run })
+        h.makers[0].told = [.Stop(creator.Stop { generation, block, run }), .Credit(creator.Credit { generation, bytes: 5 })]
+        let now = h.mail_for(0)
+        assert now.len() == 1 && now[0] is .Credit(_)
+        h.stored(1, .Payload(.None))
+        let then = h.mail_for(0)
+        assert then.len() == 1 && then[0] is .Stop(_)
+        assert h.mail_for(0).is_empty()
+    }
+}

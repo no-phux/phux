@@ -1,0 +1,20 @@
+/// What the tests of a takeover need of it.
+namespace phuxd
+
+/// A test writes the name of a step into a file beside the socket, and what happens there: it fails, hangs, crashes, traps, or
+/// something kills it. Only in a development build, whatever the environment says, and there not for the phux that somebody works with.
+pub fn stops_at(step: str, named: str) needs { Io } fails { Refused } {
+    // The one that it goes back to comes by here too.
+    let (fails, hangs) = (stops("$step fails once", named), stops("$step hangs once", named))
+    if fails || hangs { std.sys.Fs.remove("$named.stops") catch { e => fail refused("a test's file stays: $e") } }
+    if fails || stops("$step fails", named) { fail refused("a test stops it at `$step`") }
+    if hangs || stops("$step hangs", named) { while true { std.sys.Clock.sleep(std.time.nanos(1_000_000_000)) } }
+    if stops("$step dies", named) { terminal.kill_helper(std.sys.Process.pid().to_i32()) }
+    if stops("$step crashes", named) { terminal.signal(std.sys.Process.pid().to_i32(), 11) }
+    if stops("$step traps", named) { let none: Vec<u8> = []; let _ = none[named.len()] }
+}
+
+pub fn stops(what: str, named: str) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    if !place.is_dev() || place.profile() == "default" { return false }
+    (std.sys.Fs.read_text("$named.stops") ?? "").split("\n").contains(what)
+}

@@ -1,0 +1,136 @@
+/// Whose clipboard a program reaches, and when it hears that it reaches none.
+namespace phuxd
+
+priv struct Desk { h: Host, block: wire.BlockKey, asks: u32, person: u32, operation: u64 = 0 }
+
+/// A program that asks, and a person who has its block in front.
+priv fn desk() -> Desk needs { std.sys.Random } fails { std.os.Errno, wire.Fault } {
+    let (h, at) = host_with_block()?
+    let (asks, person) = (h.join(client.Hello.new("a program"), Peer { leaders: [proc(70, 5)] }), h.join(client.Hello.new("a person"), Peer {}))
+    let d = Desk { h, block: at.block, asks, person }
+    d.fronts(person, .Some(at.block))
+    d
+}
+
+priv fn Desk.fronts(mut d: Desk, client: u32, block: Option<wire.BlockKey>) { d.h.ask(client, .Showing(client.Showing { block })) }
+
+/// The next thing that it is answered.
+priv fn Desk.hears(mut d: Desk, client: u32) -> str {
+    d.h.step()
+    look_answer(mut d.h, d.h.at(client) ?? { return "it is gone" })
+}
+
+priv fn Desk.calls(mut d: Desk, client: u32, method: str, args: str) -> str {
+    d.operation += 1
+    writes(mut d.h, d.h.at(client) ?? { return "it is gone" }, "host.clipboard_$method", json_of(args), d.operation)
+}
+priv fn Desk.copies(mut d: Desk, text: str) -> str { d.calls(d.asks, "copy", "{\"block\":${text_of(d.block)},\"text\":${std.json.encode(text)}}") }
+priv fn Desk.pastes(mut d: Desk) -> str { d.calls(d.asks, "paste", "{\"block\":${text_of(d.block)}}") }
+priv fn Desk.offers(mut d: Desk, client: u32) -> str { asks(mut d.h, d.h.at(client) ?? { return "it is gone" }, "host.clipboard_next", "{}") }
+priv fn Desk.wanted(d: Desk, id: u64, more: str = "") -> str { "{\"id\":$id,\"block\":${text_of(d.block)}$more}" }
+
+test "the person who has the block in front is asked, and nobody else answers" {
+    provide { std.sys.Host } {
+        let d = desk()?
+        let looks = d.h.join(client.Hello { only_looks: .Some(true), ..client.Hello.new("only looks") }, Peer {})
+        d.fronts(looks, .Some(d.block))
+        let other = d.h.join(client.Hello.new("looks elsewhere"), Peer {})
+        for one in [looks, other] { assert d.offers(one) == "" }
+        assert d.copies("a").contains("runs an older phux")
+        assert d.offers(d.person) == ""
+        assert d.copies("a\nb") == "" && d.hears(d.person) == d.wanted(1, ",\"copy\":\"a\\nb\"")
+        assert d.pastes().contains("waits for the clipboard already")
+        assert d.calls(other, "reply", "{\"id\":1}").contains("nobody waits for that any more")
+        assert d.calls(d.person, "reply", "{\"id\":1}") == "null" && d.hears(d.asks) == "null"
+        assert d.calls(d.person, "reply", "{\"id\":1}").contains("nobody waits")
+        // The next one waits until the person's client asks again.
+        assert d.pastes() == "" && d.hears(d.person) == "" && d.offers(d.person) == d.wanted(2)
+        assert d.calls(d.person, "reply", "{\"id\":2,\"text\":\"c\"}") == "null" && d.hears(d.asks) == "\"c\""
+        assert d.hears(looks) == "" && d.hears(other) == ""
+    }
+}
+
+test "a program hears why it reached no clipboard" {
+    provide { std.sys.Host } {
+        let d = desk()?
+        let _ = d.offers(d.person)
+        for (said, why) in [("\"refused\":\"declined\"", "said no"), ("\"refused\":\"disabled\"", "clipboard-read is deny"), ("\"refused\":\"odd\"", "can't reach"), ("\"refused\":null", "something else"), ("\"text\":\"${std.text.repeat("a", MOST_COPIED + 1)}\"", "more than 1 MiB")] {
+            assert d.pastes() == ""
+            let n = d.h.clipboards.last
+            let _ = d.hears(d.person)
+            let _ = d.offers(d.person)
+            assert d.calls(d.person, "reply", "{\"id\":$n,$said}") == "null"
+            assert d.hears(d.asks).contains(why)
+        }
+        assert d.copies("").contains("nothing to copy") && d.copies(std.text.repeat("a", MOST_COPIED + 1)).contains("more than 1 MiB")
+        assert d.h.clipboards.asked.is_empty()
+    }
+}
+
+test "a program hears at once that the person went, or may not be asked any more" {
+    provide { std.sys.Host } {
+        for what in ["elsewhere", "gone", "held", "late"] {
+            let d = desk()?
+            let _ = d.offers(d.person)
+            assert d.pastes() == "" && d.hears(d.asks) == ""
+            match what {
+                "elsewhere" => d.fronts(d.person, .None),
+                "gone" => d.h.leave(d.person),
+                "held" => d.h.take_lease(d.block, d.h.at(d.asks) ?? 9, .None),
+                _ => d.h.now += CLIPBOARD_NS,
+            }
+            let said = d.hears(d.asks)
+            let why = if what == "late" { "did not answer in time" } else { "went to something else" }
+            assert said.contains(why)
+            if what != "gone" { assert d.calls(d.person, "reply", "{\"id\":1,\"text\":\"c\"}").contains("nobody waits") }
+        }
+    }
+}
+
+test "only who may type into the block asks for it, and only a person is asked" {
+    provide { std.sys.Host } {
+        let d = desk()?
+        let _ = d.offers(d.person)
+        let key = text_of(d.block)
+        let looks = d.h.clients[greets(mut d.h, who("may", "[\"observe@resource:${d.block.text()}\"]"))].id
+        assert d.calls(looks, "paste", "{\"block\":$key}").contains("may not do that")
+        let here = d.h.clients[greets(mut d.h, who("may", "[\"*@resource:${d.block.text()}\"]"))].id
+        assert d.calls(here, "paste", "{\"block\":$key}") == "" && d.h.clipboards.asked.len() == 1
+        // What has the block in front from inside of a block, or came through a hub, is no person.
+        let e = desk()?
+        e.fronts(e.person, .None)
+        e.fronts(e.asks, .Some(e.block))
+        let hub = e.h.clients[greets(mut e.h, "", .Some(["*@global"]))].id
+        e.fronts(hub, .Some(e.block))
+        for one in [e.asks, hub] { let _ = e.offers(one) }
+        assert e.pastes().contains("has it in front")
+    }
+}
+
+test "a server that ends owes nothing to who waits for a request" {
+    provide { std.sys.Host } {
+        let d = desk()?
+        let _ = d.offers(d.person)
+        assert d.h.owes_nothing()
+        d.h.now += CLIPBOARD_NS
+        // It asks again then.
+        assert d.hears(d.person) == "null" && d.offers(d.person) == ""
+        let _ = d.pastes()
+        assert !d.h.owes_nothing()
+    }
+}
+
+test "a program that asked for the clipboard is given text, and not without end" {
+    provide { std.sys.Host, std.os.Libc, terminal.Sys, Bsd } {
+        with_shells({ s =>
+            s.all.push(shell(1, "/"))
+            let long = "{\"text\":\"${std.text.repeat("a", MOST_COPIED + 1)}\"}"
+            let said: Vec<str> = []
+            for (format, text, ends) in [("terminal.clipboard/1", "{\"text\":\"a\"}", false), ("terminal.clipboard/1", long, false), ("terminal.clipboard/1", "{}", false), ("terminal.signal/1", "{\"text\":\"a\"}", false), ("terminal.clipboard/1", "{\"text\":\"a\"}", true)] {
+                s.all[0].is_over = ends
+                match try s.clipboard(0, wire.Opaque { format: format.clone(), bytes: std.bytes.of_str(text) }, 0) { .Ok(one) => said.push(one.format.clone()), .Err(no) => said.push(no.why.clone()) }
+            }
+            assert said == ["terminal.sent/1", "that is more than 1 MiB", "its arguments can't be read", "its arguments are terminal.clipboard/1", "its program has ended"]
+        })?
+    }
+}

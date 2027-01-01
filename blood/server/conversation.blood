@@ -1,0 +1,84 @@
+/// How an agent goes on with its conversation when its terminal is started again. What was stored only says which one it
+/// was. The command line comes from the integration that the person has now.
+namespace phuxd
+
+/// The conversation that `phux launch` gave an agent.
+@derive(std.Json)
+priv struct Given { plugin_id: str, integration_id: str, native_id: str }
+
+/// What takes it up, if its integration can. `all` are those that there are now.
+pub fn talk_again(all: Vec<plugin.Found>, launch: terminal.Launch, saved: Saved, hears: bool) -> Option<terminal.Launch> needs { std.sys.Fs, std.sys.Env } {
+    if launch.restore is .None && saved.conversation is .None && (!hears || saved.program is .None) { return .None }
+    let cwd = goes_on_in(launch, saved)?
+    if launch.restore is .Some(given) { return given_again(all, launch, given, cwd) }
+    if saved.conversation is .Some(had) { if of_kind(all, had.provider, cwd) is .Some(l) { if resumed_as(launch, l, had.native_id) is .Some(next) { return .Some(next) } } }
+    if !hears { return .None }
+    reported_again(all, launch, saved.program?.argv, cwd)
+}
+
+/// Whether it is how an integration starts its agent. One that can't go on is not to begin another conversation without a word.
+pub fn starts_agent(all: Vec<plugin.Found>, argv: Vec<str>) -> bool {
+    for f in all {
+        let .Ok(i) = f.says else { continue }
+        let .Some(start) = i.launch else { continue }
+        let own: Vec<str> = [part.replace(plugin.ROOT, f.root) for part in start.command]
+        if !own.is_empty() && argv.len() >= own.len() && argv[..own.len()].to_vec() == own { return true }
+    }
+    false
+}
+
+priv const MOST_SETTINGS: u64 = 8 * 1024 * 1024
+
+/// The integrations of the plugins that are on. `read` is called behind each file.
+pub fn installed_agents(read: || -> ()) -> Vec<plugin.Found> needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    let path = config.config_path()
+    let text = std.sys.Fs.read_text(path) ?? ""
+    let settings = config.load_text(text, path, config.Limits { all: MOST_SETTINGS }) ?? { return [] }
+    read()
+    plugin.integrations_by(plugin.configured_by(settings.config, path, VERSION, read), read) ?? []
+}
+
+priv fn given_again(all: Vec<plugin.Found>, launch: terminal.Launch, given: Vec<u8>, cwd: str) -> Option<terminal.Launch> needs { std.sys.Fs, std.sys.Env } {
+    let was = std.json.decode<Given>(std.text.from_utf8_lossy(given)) ?? { return .None }
+    let l = plugin.launch_of(all, plugin.LaunchAsk { integration: was.integration_id, cwd: cwd.clone() }) ?? { return .None }
+    if l.plugin != was.plugin_id { return .None }
+    let next = resumed_as(launch, l, was.native_id)?
+    // More was set than what names the conversation.
+    if launch.env.is_empty() || launch.env == next.env { .Some(next) } else { .None }
+}
+
+/// Nothing of its own report is run: only which conversation it names counts.
+priv fn reported_again(all: Vec<plugin.Found>, launch: terminal.Launch, argv: Vec<str>, cwd: str) -> Option<terminal.Launch> needs { std.sys.Fs, std.sys.Env } {
+    if argv.is_empty() { return .None }
+    let l = of_kind(all, terminal.base_name(argv[0]), cwd)?
+    let own = l.session.clone()?
+    let args = argv[1..].to_vec()
+    for id in args {
+        let whole = own.with_id(l.argv, own.resume_args, id) ?? { continue }
+        let words = whole[l.argv.len()..].to_vec()
+        if args.len() >= words.len() && args[..words.len()].to_vec() == words { return resumed_as(launch, l, id) }
+    }
+    .None
+}
+
+/// The only integration for that kind of agent, or else the one of that name.
+priv fn of_kind(all: Vec<plugin.Found>, kind: str, cwd: str) -> Option<plugin.Launch> needs { std.sys.Fs, std.sys.Env } {
+    let named = plugin.of_kind(plugin.launchable(all, .Terminal), kind)
+    if named.len() > 1 { return .None }
+    .Some(plugin.launch_of(all, plugin.LaunchAsk { integration: if named.is_empty() { kind.clone() } else { named[0].clone() }, cwd: cwd.clone() }) ?? { return .None })
+}
+
+priv fn resumed_as(launch: terminal.Launch, l: plugin.Launch, id: str) -> Option<terminal.Launch> {
+    let own = l.session.clone()?
+    let argv = own.with_id(l.argv, own.resume_args, id) ?? { return .None }
+    .Some(terminal.Launch { argv, cwd: .Some(l.cwd.clone()), env: [(own.native_env.clone(), id.clone())], last_cwd: .None, resume: .None, ..launch.clone() })
+}
+
+/// Where it goes on, which has to be there. What was given no folder began at home.
+priv fn goes_on_in(launch: terminal.Launch, saved: Saved) -> Option<str> needs { std.sys.Fs, std.sys.Env } {
+    for one in [saved.directory.clone(), launch.last_cwd.clone()] { if one is .Some(dir) { if is_dir(dir) { return .Some(dir.clone()) } } }
+    let first = if launch.cwd is .Some(dir) { dir.clone() } else { std.sys.Env.var("HOME")? }
+    if is_dir(first) { .Some(first) } else { .None }
+}
+
+priv fn is_dir(path: str) -> bool needs { std.sys.Fs } { (place.at_end(path) ?? { return false }).kind is .Dir }

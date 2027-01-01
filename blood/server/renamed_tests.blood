@@ -1,0 +1,58 @@
+/// Blocks that the program of before made, in a store.
+namespace phuxd
+
+priv fn run_of_before(state: wire.RunState) -> wire.Run {
+    wire.Run { id: wire.RunId { n: 1 }, server: wire.InstanceId { hi: 1, lo: 1 }, generation: wire.CreatorGeneration { n: 1 }, state, started: wire.Stamp { n: 1 }, ended: if state == .Ended { Option.Some(wire.Stamp { n: 2 }) } else { .None }, outcome: if state == .Ended { Option.Some(.Known(.Unobserved)) } else { .None } }
+}
+
+priv fn row_away(h: Host, key: wire.BlockKey) -> wire.Block fails { wire.Fault } {
+    let row = h.m.blocks.get_cloned(key) ?? { fail .Damaged { what: "the test", why: "no block" } }
+    wire.Block { detached: .Some(wire.Detached { why: .Known(.NotPlaced), since: wire.Stamp { n: 1 } }), ..row }
+}
+
+priv fn of_before(h: Host, like: wire.BlockKey, n: u32, flavor: str, state: wire.RunState) -> wire.Block fails { wire.Fault } {
+    let row = row_away(h, like)?
+    let made_by = wire.FlavorRef { creator: wire.CreatorName.new(ONCE)?, flavor: wire.FlavorName.new(flavor)? }
+    wire.Block { key: wire.BlockKey { hi: 2, lo: n.to_u64() }, alias: wire.Alias { n }, made_by, run: .Some(run_of_before(state)), ..row }
+}
+
+test "a block on record gets the name of its maker of today, in the store too, and one that goes on does not" {
+    provide { std.sys.Host, std.os.Libc, store.Sqlite, store.Disk } {
+        let (h, at) = host_with_block()?
+        let now = wire.Stamp { n: 50 }
+        let rows = h.m.rows()
+        rows.blocks = [
+            row_away(h, at.block)?,
+            of_before(h, at.block, 2, "document", .Ended)?, of_before(h, at.block, 3, "document", .Running)?, of_before(h, at.block, 4, "page", .Running)?,
+        ]
+        rows.next_alias = wire.Alias { n: 5 }
+        for goes_on in [true, false] {
+            let dir = std.r#test.TempDir.with_prefix("renamed")?
+            defer dir.close_quiet()
+            let path = dir.join("v2.sqlite3")?
+            store.Store.create(path, store.Seed { rows: rows.clone() }, now)?.close()
+            let (kept, read) = (move store.Store.open(path, now)?).apart()
+            let before = read.journal_seq
+            let named = try names_of_today(mut kept, mut read, own_of_tests(), goes_on, now)
+            // The next commit still fits.
+            let next = try kept.commit(store.Transition { journal_seq: read.journal_seq + 1, now })
+            kept.close()
+            named?
+            next?
+            assert read.journal_seq == before + 1
+            let (again, found) = (move store.Store.open(path, now)?).apart()
+            let same = try names_of_today(mut again, mut found, own_of_tests(), false, now)
+            again.close()
+            same?
+            let makers = [(one.key.lo, one.made_by.creator.text()) for one in read.rows.blocks]
+            makers.sort()
+            assert makers == [(1, terminal.NAME), (2, "sh.phux.document"), (3, if goes_on { ONCE } else { "sh.phux.document" }), (4, ONCE)]
+            for one in read.rows.blocks { if one.key.lo == 3 && !goes_on {
+                let .Some(run) = one.run else { continue }
+                assert run.state == .Ended && run.ended == Option.Some(now) && run.outcome is .Some(.Known(.Unobserved))
+                assert one.revision.n == 2
+            } }
+            if !goes_on { assert found.rows.blocks == read.rows.blocks }
+        }
+    }
+}

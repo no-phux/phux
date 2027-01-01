@@ -1,0 +1,116 @@
+/// Searching in blocks.
+namespace phuxd
+
+priv fn words(text: str, starts: [u64]) -> TextBlock { TextBlock { text: text.clone(), starts: starts.to_vec(), up: 0, last: 1 } }
+priv fn hits_in(b: TextBlock, word: str, room: u64 = 9) -> Vec<Hit> { let hits: Vec<Hit> = []; let _ = look_in(b, Sought { word: folded(word, false), exact: false, pane: 0, room }, mut hits); hits }
+
+test "the newest line comes first, with its row, and how often the word is in it" {
+    let b = words("one Two\nwide line that goes on two two\nthree\n", [0, 8, 20, 39])
+    let hits = hits_in(b, "TWO")
+    assert [(hit.up, hit.at, hit.count) for hit in hits] == [(1, 23, 2), (3, 4, 1)] && hits[1].text == "one Two"
+    let few: Vec<Hit> = []
+    assert look_in(b, Sought { word: "two", exact: true, pane: 0, room: 1 }, mut few) == 3 && few.len() == 1 && look_in(b, Sought { word: "two", exact: true, pane: 0, room: 9 }, mut few) == 4 && few.len() == 2
+    assert hits_in(words("", []), "x").is_empty() && hits_in(words("\n\n", [0, 1]), "x").is_empty()
+    assert hits_in(words("ÄÖ İx\n", [0]), "äö i").is_empty() && hits_in(words("ÄÖ İx\n", [0]), "öäö").is_empty() && hits_in(words("ÄÖ İx\n", [0]), "x")[0].at == 7
+}
+
+test "a creator that counts to the end of all numbers ends nothing" {
+    let b = TextBlock { up: 0xffff_ffff_ffff_ffff, ..words("one\ntwo\n", [0, 4]) }
+    assert hits_in(b, "o").len() == 2
+}
+
+test "a long line is cut around its first match" {
+    let many = std.text.repeat("你", 400)
+    let hit = hits_in(words("${many}needle${many}needle\n", [0]), "needle")[0].clone()
+    assert hit.text.len() <= LONGEST_HIT && hit.at > 0 && hit.count == 2 && hit.text[hit.at..].starts_with("needle你")
+    // A word as long as the cut is whole in it.
+    let needle = std.text.repeat("a", LONGEST_HIT)
+    assert hits_in(words("你$needle你\n", [0]), needle)[0].text == needle
+}
+
+priv fn looks_for_text(mut h: Host, i: u64, blocks: str, more: str = "") -> str {
+    asks(mut h, i, "host.search", "{\"panes\":$blocks,\"text\":\"needle\",\"exact\":false,\"each\":9,\"limit\":9,\"after\":null$more}")
+}
+
+/// What the creator was asked for, by the number of the question.
+priv fn told_reads(mut h: Host) -> Vec<(u32, str)> {
+    [(read.request_id, std.text.from_utf8_lossy(read.args.bytes)) for one in std.mem.take(mut h.makers[0].told) if one is .MethodRead(read)]
+}
+
+test "a block is read part by part until the time of an answer is over, and the next goes on there" {
+    provide { std.sys.Host } {
+        let (h, at) = host_with_block()?
+        let (i, j) = (greets(mut h, ""), greets(mut h, ""))
+        let blocks = "[{\"host\":\"${at.host.text()}\",\"block\":\"${at.block.text()}\"}]"
+        assert looks_for_text(mut h, i, blocks) == "" && looks_for_text(mut h, j, blocks) == ""
+        let first = told_reads(mut h)
+        // One at a time, for all who search.
+        assert first.len() == 1 && first[0].1 == "{\"up\":0,\"then\":0}"
+        h.now += 10 * MS_NS
+        h.call_done(first[0].0, .Ok(json_of("{\"text\":\"a needle\\n\",\"starts\":[0],\"up\":0,\"last\":7}")))
+        let second = told_reads(mut h)
+        assert second.len() == 1 && look_answer(mut h, i) == ""
+        h.now += 15 * MS_NS
+        h.call_done(second[0].0, .Ok(json_of("{\"text\":\"\",\"starts\":[],\"up\":0,\"last\":7}")))
+        assert look_answer(mut h, j) == "{\"hits\":[],\"rows\":0,\"next\":null,\"skipped\":[]}"
+        assert look_answer(mut h, i) == "{\"hits\":[{\"pane\":0,\"up\":0,\"text\":\"a needle\",\"at\":2,\"count\":1}],\"rows\":1,\"next\":{\"pane\":0,\"up\":1,\"rows\":7,\"hits\":1},\"skipped\":[]}"
+        assert h.searches.all.is_empty()
+    }
+}
+
+test "a creator that says nothing in time is left out, and what nobody may look in is not told of" {
+    provide { std.sys.Host } {
+        let (h, at) = host_with_block()?
+        let (own, other) = ("{\"host\":\"${at.host.text()}\",\"block\":\"${at.block.text()}\"}", "{\"host\":\"${at.host.text()}\",\"block\":\"${wire.BlockKey { hi: 9, lo: 9 }.text()}\"}")
+        let i = greets(mut h, "")
+        assert looks_for_text(mut h, i, "[$other,$own]") == ""
+        h.now += 51 * MS_NS
+        h.step()
+        assert look_answer(mut h, i) == "{\"hits\":[],\"rows\":0,\"next\":null,\"skipped\":[{\"pane\":1,\"why\":\"silent\"}]}"
+        let _ = told_reads(mut h)
+        let stranger = greets(mut h, "", .Some(["inventory@global"]))
+        assert looks_for_text(mut h, stranger, "[$own]") == "{\"hits\":[],\"rows\":0,\"next\":null,\"skipped\":[]}" && told_reads(mut h).is_empty()
+        // Who may look at this one alone finds what is in it.
+        let guest = greets(mut h, who("may", "[\"*@resource:${at.block.text()}\"]"))
+        assert looks_for_text(mut h, guest, "[$own]") == "" && told_reads(mut h).len() == 1
+        // A client that went away is not searched for.
+        h.leave(h.clients[guest].id)
+        assert looks_for_text(mut h, i, "[$own]") == ""
+    }
+}
+
+test "what is searched for is a short text on one line" {
+    provide { std.sys.Host } {
+        let h = bare_host()?
+        let i = greets(mut h, "")
+        for text in ["", "a\\nb", std.text.repeat("x", 513)] { assert asks(mut h, i, "host.search", "{\"panes\":[],\"text\":\"$text\",\"exact\":false,\"each\":9,\"limit\":9,\"after\":null}").contains("short text on one line") }
+        assert looks_for_text(mut h, i, "[]") == "{\"hits\":[],\"rows\":0,\"next\":null,\"skipped\":[]}"
+    }
+}
+
+test "a search gives nothing of a block that was taken away while it looked" {
+    for keeps in [true, false] {
+        let b = new_bench()?
+        let blocks = [b.block(b.ours)?, b.block(b.ours)?]
+        let guest = b.guest([state.Clause { on: .Session(b.ours), verbs: [.Inventory, .Observe] }])
+        let i = b.h.at(guest) ?? 9
+        let named = [for_search(b.here(one)) for one in blocks]
+        assert looks_for_text(mut b.h, i, "[${std.text.join(named, ",")}]") == ""
+        for n in 0..2u64 {
+            // Each has one page with the word.
+            let asked = told_reads(mut b.h)
+            assert asked.len() == 1
+            if n == 1 && !keeps {
+                b.h.clients[i].viewer.rights = state.Rights { clauses: .Some([state.Clause { on: .Block(blocks[1]), verbs: [.Inventory, .Observe] }]) }
+                b.h.clients[i].viewer.rights.follow(b.h.m)
+            }
+            b.h.call_done(asked[0].0, .Ok(json_of("{\"text\":\"a needle\\n\",\"starts\":[0],\"up\":0,\"last\":7}")))
+            let more = told_reads(mut b.h)
+            b.h.call_done(more[0].0, .Ok(json_of("{\"text\":\"\",\"starts\":[],\"up\":0,\"last\":7}")))
+        }
+        let said = look_answer(mut b.h, i)
+        assert said.contains("\"pane\":1") && said.contains("\"pane\":0") == keeps
+    }
+}
+
+priv fn for_search(at: wire.BlockRef) -> str { "{\"host\":\"${at.host.text()}\",\"block\":\"${at.block.text()}\"}" }

@@ -1,10 +1,10 @@
 # The terminal engine
 
 What a pane's program writes goes in here, and the screen, the history, encoded keys and snapshots come
-out. It works on Blood's own terminal, `vt`, and adds what libghostty does otherwise or more of.
-`c/` is a package of its own: it speaks libghostty-vt's C interface on top of this one, so the Rust crates
-link it with `GHOSTTY_DIR` in place of libghostty. `ghostty` in a name means that interface. It goes when
-the Rust does.
+out. It works on Blood's own terminal, `vt`, and adds what libghostty does otherwise or more of. The
+server in Blood uses it as it is (`blood/terminal`). `c/` is a package of its own: it speaks
+libghostty-vt's C interface on top of this one, so the Rust crates link it with `GHOSTTY_DIR` in place of
+libghostty. `ghostty` in a name means that interface. It goes when the Rust does.
 
 | | |
 |---|---|

@@ -1,0 +1,212 @@
+/// What is asked of a block while its program is on its way back.
+namespace phuxd
+
+/// A document whose program went while it goes on, and is started again. With it the owner, who asks.
+priv fn on_its_way() -> (Bench, wire.BlockKey, u32) needs { std.sys.Random } fails { std.os.Errno, wire.Fault, Misread } {
+    let (h, block) = with_document()?
+    h.programs_come_back()
+    let _ = told_now(mut h)
+    let b = Bench { h }
+    let owner = b.owner()
+    (b, block, owner)
+}
+
+/// It is there and has its block again. Gives back what it is asked, in that order.
+priv fn Bench.returns(mut b: Bench, block: wire.BlockKey) -> Vec<str> fails { wire.Fault } {
+    let _ = b.h.runs_again(block, true)?
+    b.settle()
+    b.was_asked()
+}
+
+/// What the newest program was asked since the last time.
+priv fn Bench.was_asked(mut b: Bench) -> Vec<str> {
+    let (out, last): (Vec<str>, u64) = ([], b.h.makers.len() - 1)
+    for one in std.mem.take(mut b.h.makers[last].told) {
+        match one {
+            .MethodCall(m) => out.push("${m.method} ${std.text.from_utf8_lossy(m.args.bytes)}"),
+            .MethodRead(m) => out.push("${m.method} ${std.text.from_utf8_lossy(m.args.bytes)}"),
+            .BlockInput(_) => out.push("input"),
+            _ => {},
+        }
+    }
+    out
+}
+
+priv fn Bench.reads(mut b: Bench, client: u32, block: wire.BlockKey, words: str) {
+    let (_, request_id) = b.next()
+    b.asks(client, .BlockRead(client.BlockRead { request_id, to: .Block(b.here(block)), method: "text", args: json_of(words) }))
+}
+
+priv fn Bench.signals(mut b: Bench, client: u32, block: wire.BlockKey, words: str) { b.calls(client, .Block(b.here(block)), "signal", json_of(words)) }
+
+priv fn Bench.types(mut b: Bench, client: u32, block: wire.BlockKey) {
+    let (operation, request_id) = b.next()
+    b.asks(client, .SendInput(client.SendInput { request_id, operation, block: b.here(block), act: .Typed, input: wire.Opaque { format: "terminal.bytes/1", bytes: [13] } }))
+}
+
+priv fn Bench.passes(mut b: Bench, ms: u64) { b.h.now += ms * 1_000_000; b.h.step(); b.settle() }
+
+test "what is asked of a block whose program comes back is done then, in its order" {
+    provide { std.sys.Host } {
+        let (b, block, one) = on_its_way()?
+        let two = b.owner()
+        // What is typed is for now, as long as nothing else of that client is ahead of it.
+        b.types(two, block)
+        assert b.reason(two)? != ""
+        b.signals(one, block, "1")
+        b.reads(one, block, "2")
+        b.signals(two, block, "3")
+        b.types(one, block)
+        b.passes(9_000)
+        b.reads(one, block, "4")
+        assert b.reason(one)? == "" && b.reason(two)? == ""
+        std.test.assert_eq("in order", std.text.join(b.returns(block)?, ", "), "signal 1, text 2, signal 3, input, text 4")
+        assert b.h.returns_wait.is_empty() && b.reason(one)? == ""
+        // Nothing of it is done again, and their time is over without a word.
+        b.passes(1_000)
+        assert b.was_asked().is_empty() && b.h.returns_wait.is_empty()
+    }
+}
+
+test "one whose program does not have it any more waits until it runs again" {
+    provide { std.sys.Host } {
+        let (b, block, owner) = on_its_way()?
+        b.signals(owner, block, "1")
+        // What it would run is read first.
+        assert b.h.runs_again(block, false)?
+        b.reads(owner, block, "2")
+        b.settle()
+        assert b.was_asked().is_empty() && b.reason(owner)? == ""
+    }
+}
+
+test "what the program that died had is not asked again" {
+    provide { std.sys.Host } {
+        let (b, block, owner) = on_its_way()?
+        assert b.returns(block)?.is_empty()
+        b.signals(owner, block, "1")
+        assert b.was_asked() == ["signal 1"]
+        b.h.program_went(7, "its connection ended")
+        b.h.program_ended(wire.CreatorName.new("sh.phux.document")?, .None)
+        b.settle()
+        let fails = b.heard(owner)?.fails
+        assert fails.len() == 1 && fails[0].outcome == Option.Some(wire.Failure.Unknown)
+        // The next one waits for the next program, which rests first.
+        b.signals(owner, block, "2")
+        b.passes(1_000)
+        assert told_now(mut b.h) == ["start sh.phux.document"] && b.reason(owner)? == ""
+        assert b.returns(block)? == ["signal 2"]
+    }
+}
+
+test "what runs out of time says so, and is not done later" {
+    provide { std.sys.Host } {
+        let (b, block, owner) = on_its_way()?
+        b.signals(owner, block, "1")
+        let (operation, request_id) = b.next()
+        b.asks(owner, .BlockCall(client.BlockCall { request_id, to: .Block(b.here(block)), method: "signal", args: json_of("2"), operation, within_ms: .Some(3_000) }))
+        b.passes(2_999)
+        assert b.reason(owner)? == ""
+        b.passes(1)
+        assert b.reason(owner)? == AWAY
+        b.passes(7_000)
+        let fails = b.heard(owner)?.fails
+        assert fails.len() == 1 && fails[0].code == .Unavailable && fails[0].outcome == Option.Some(wire.Failure.Refused)
+        assert b.returns(block)?.is_empty() && b.h.clients[0].calls == 0
+    }
+}
+
+test "only so many wait for a block, and who leaves takes along what they asked" {
+    provide { std.sys.Host } {
+        let (b, block, one) = on_its_way()?
+        let (two, three) = (b.owner(), b.owner())
+        for client in [one, two] { for _ in 0..32u64 { b.signals(client, block, "1") }; assert b.reason(client)? == "" }
+        b.signals(three, block, "3")
+        assert b.reason(three)? == "busy"
+        b.h.leave(one)
+        b.signals(three, block, "3")
+        assert b.reason(three)? == "" && b.returns(block)?.len() == 33
+    }
+}
+
+test "who can't know of a block does not wait for it" {
+    provide { std.sys.Host } {
+        let (b, block, _) = on_its_way()?
+        let stranger = b.guest([])
+        b.signals(stranger, block, "1")
+        assert b.reason(stranger)? == "not_found" && b.h.returns_wait.is_empty()
+    }
+}
+
+test "everybody hears at once when nobody comes any more" {
+    provide { std.sys.Host } {
+        for how in ["given up", "closed", "the server ends", "no plugin"] {
+            let (b, block, one) = on_its_way()?
+            let two = b.owner()
+            let name = wire.CreatorName.new("sh.phux.document")?
+            if how == "given up" { for _ in 0..5u64 { b.h.program_ended(name, .Some("out of memory")); b.passes(30_000) } }
+            b.signals(one, block, "1")
+            b.signals(two, block, "2")
+            assert b.reason(one)? == "" && b.reason(two)? == ""
+            match how {
+                "given up" => b.h.program_ended(name, .Some("out of memory")),
+                "closed" => b.does(closes(.Block(block)))?,
+                "the server ends" => b.h.parts(),
+                _ => { b.h.starts.offers = []; b.h.program_ended(name, .None) },
+            }
+            b.settle()
+            assert b.reason(one)? != "" && b.reason(two)? != "" && b.h.returns_wait.is_empty()
+        }
+    }
+}
+
+test "what was about to run again when the server was upgraded runs with the next one" {
+    provide { std.sys.Host } {
+        // Its program rests, or is there and does not have it any more.
+        for is_there in [false, true] {
+            let (b, block, _) = on_its_way()?
+            if is_there {
+                // It goes before it has said what it would run.
+                assert b.h.runs_again(block, false)?
+                b.h.program_went(7, "it ended")
+                b.h.begins_with_next(block)
+            }
+            let left = std.json.Value.parse(b.h.memory([]))?
+            let (next, _) = with_document()?
+            next.m = b.h.m.clone()
+            next.was = left
+            next.begins_what_ended()
+            assert next.begins_next().len() == 1
+            assert next.runs_again(block, false)?
+        }
+    }
+}
+
+test "a program that dies at every start keeps nobody waiting and is given up, after an upgrade too" {
+    provide { std.sys.Host } {
+        let name = wire.CreatorName.new("sh.phux.document")?
+        let (h, block) = with_document()?
+        // The first server is upgraded while it still tries.
+        for minutes in [1u64, 20, 20] {
+            h.begins_what_ended()
+            h.programs_come_back()
+            let b = Bench { h }
+            let owner = b.owner()
+            let (starts, last) = (0u64, 0u64)
+            for turn in 0..minutes * 6 {
+                b.signals(owner, block, "1")
+                for _ in 0..10u64 {
+                    for told in told_now(mut b.h) { if told == "start sh.phux.document" { starts += 1; last = turn; b.h.program_ended(name, .None) } }
+                    b.passes(1_000)
+                }
+                assert b.reason(owner)? != "" && b.h.returns_wait.is_empty()
+            }
+            assert starts > 1 && starts <= 6 && (minutes == 1 || last < 12)
+            let left = std.json.Value.parse(b.h.memory([]))?
+            let (next, _) = with_document()?
+            next.m = b.h.m.clone()
+            next.was = left
+            h = move next
+        }
+    }
+}

@@ -1,0 +1,13 @@
+namespace phuxd
+
+priv fn rights_of(clauses: [str]) -> state.Rights { state.Rights { clauses: .Some([state.Clause.of(one) ?? { return state.Rights.owner() } for one in clauses]) } }
+
+test "a device from when a pairing gave less is known by what it may do" {
+    assert is_an_old_device(rights_of([GAVE_ONCE]))
+    assert is_an_old_device(rights_of(["observe@display", "signal,input,bind,create,observe,inventory@global", "observe@window"]))
+    for no in [["observe@display"].to_vec(), [GAVE_ONCE, "organize@global"].to_vec(), ["*@global"].to_vec(), []] { assert !is_an_old_device(rights_of(no)) }
+    assert !is_an_old_device(state.Rights.owner())
+    let passed_on = rights_of([GAVE_ONCE])
+    passed_on.within = [[]]
+    assert !is_an_old_device(passed_on)
+}

@@ -1,0 +1,79 @@
+/// Who has a terminal, and what runs behind it.
+namespace phuxd
+
+/// So many processes of a terminal are looked at for one that runs in the background.
+priv const MOST_BELOW: u64 = 512
+/// How many ticks the system counts in a second, as it tells them to every program.
+priv const TICKS: u64 = 100
+
+/// When it began, which no later process of that number has in common with it.
+pub fn began_at(pid: i32) -> Option<u64> needs { std.sys.Fs, Bsd } {
+    let started = proc_of(pid)?.started
+    if started == 0 { .None } else { .Some(started) }
+}
+
+/// The words that it was started with.
+priv fn words_of_proc(pid: i32) -> Vec<str> needs { std.sys.Fs, Bsd } {
+    if std.os.target() is .MacOs { return mac_args(mac_says([1, 49, pid]) ?? { return [] }) }
+    let text = std.sys.Fs.read_text("/proc/$pid/cmdline") ?? { return [] }
+    let all: Vec<str> = []
+    for word in text.split("\0") { all.push(word.clone()) }
+    while !all.is_empty() && all[all.len() - 1].is_empty() { all.truncate(all.len() - 1) }
+    all
+}
+
+/// The process group that has the terminal of `child`.
+pub fn group_in_front(child: i32, pgid: i32) -> Option<agents.Group> needs { std.sys.Fs, Bsd } {
+    let argv = words_of_proc(pgid)
+    if argv.is_empty() { return .None }
+    // Until it becomes its program, a child has the words of who started it.
+    if pgid == child { if parent_of(child) is .Some(up) { if words_of_proc(up) == argv { return .None } } }
+    let started = began_at(pgid)
+    let since: Option<u64> = .None
+    // macOS counts in microseconds since 1970.
+    if started is .Some(at) { since = .Some(if std.os.target() is .MacOs { at / 1_000_000 } else { booted_at()? + at / TICKS }) }
+    .Some(agents.Group { pgid, started, argv, since, background: has_background(child, pgid) })
+}
+
+/// In seconds since 1970.
+priv fn booted_at() -> Option<u64> needs { std.sys.Fs, Bsd } {
+    let text = std.sys.Fs.read_text("/proc/stat") ?? { return .None }
+    for line in text.split("\n") { if line.starts_with("btime ") { return .Some(std.num.parse_u64(line[6..].trim()) ?? { return .None }) } }
+    .None
+}
+
+priv fn has_background(child: i32, front: i32) -> bool needs { std.sys.Fs, Bsd } {
+    let (all, at): (Vec<i32>, u64) = (children_of(child), 0)
+    while at < all.len() && at < MOST_BELOW {
+        if proc_of(all[at]) is .Some(one) { if one.group != front { return true } }
+        all.append_cloned(children_of(all[at]))
+        at += 1
+    }
+    false
+}
+
+pub fn children_of(pid: i32) -> Vec<i32> needs { std.sys.Fs, Bsd } {
+    if std.os.target() is .MacOs { return mac_children(pid) }
+    let text = std.sys.Fs.read_text("/proc/$pid/task/$pid/children") ?? { return [] }
+    let all: Vec<i32> = []
+    for word in text.split_whitespace() { all.push(std.num.parse_i32(word) ?? { continue }) }
+    all
+}
+
+/// More than macOS lets run at once.
+priv const MOST_PROCESSES: u64 = 1 << 20
+
+priv fn mac_children(pid: i32) -> Vec<i32> needs { Bsd } {
+    if !(std.os.target() is .MacOs) { return [] }
+    // A full list may lack some, so it is asked again with more room.
+    let room = MOST_BELOW
+    loop {
+        let out = Vec.zeroed_u8(room * 4)
+        let found = Bsd.proc_listchildpids(pid, mut out, (room * 4).to_i32())
+        if found <= 0 { return [] }
+        if found.to_u64() < room || room >= MOST_PROCESSES {
+            return [std.bytes.load_u32_le(out, n * 4).to_i32() for n in 0..std.num.min(found.to_u64(), room)].filter { one => one > 0 }
+        }
+        room *= 2
+    }
+}

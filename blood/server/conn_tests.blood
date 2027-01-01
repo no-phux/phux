@@ -1,0 +1,212 @@
+namespace phuxd
+
+priv const NOW: u64 = 1000000000
+
+/// A `HELLO` of `major`.0.0 from `name`.
+priv fn hello(name: str, major: u16) -> std.bytes.Bytes fails { wire.Fault } {
+    let out = std.bytes.Bytes.new()
+    let said = client.Hello.new(name)
+    said.major = major
+    wire.encode(said, mut out)?
+    out
+}
+
+priv fn ping(nonce: u64) -> std.bytes.Bytes fails { wire.Fault } {
+    let out = std.bytes.Bytes.new()
+    wire.encode(client.Ping { nonce }, mut out)?
+    out
+}
+
+/// Takes the first message from `all`.
+priv fn first(mut all: std.bytes.Bytes) -> wire.ToClient fails { wire.Fault, wire.Unreadable } {
+    let len = wire.frame_len(all.view_of(), wire.MAX_FRAME_LEN)? ?? { fail wire.Fault.Short("the answer") }
+    let frame = all.view_of()[..len].to_vec()
+    all.consume(len)
+    match wire.FromServer.decode(frame)? { .Client(m) => m, .Creator(_) => fail wire.Fault.Short("the answer") }
+}
+
+/// A host with nothing in it.
+pub fn bare_host() -> Host needs { std.sys.Random } fails { std.os.Errno } {
+    let rows = new_rows(wire.Stamp { n: 1 })?
+    let h = Host.new(state.Model.of(move rows), wire.InstanceId { hi: 1, lo: 2 }, "here", "/home/me", [7; 32], 0)
+    h.knows_own(own_of_tests())
+    h
+}
+
+/// A host, and a connection to it that already said `sent`.
+priv fn heard(mut host: Host, sent: [u8]) -> Conn needs { std.os.Libc } fails { std.os.Errno } {
+    let (ours, theirs) = std.os.unix_pair_nonblocking()?
+    std.os.close_quiet(move theirs)
+    let c = Conn.new(1, move ours, Peer {}, NOW)
+    c.rx.push_bytes(sent)
+    c.hear(mut host, NOW)
+    c
+}
+
+test "who connects hears which build this is" {
+    provide { std.sys.Host, std.os.Libc } {
+        let host = bare_host()?
+        host.label = "$VERSION+blood.0123456"
+        let c = heard(mut host, hello("one", 2)?.view_of())?
+        defer { c.close() }
+        let .HelloOk(said) = first(mut c.tx)? else { assert false; return }
+        assert said.program == "phux $VERSION+blood.0123456"
+    }
+}
+
+test "a client comes in, asks, and hears of another" {
+    provide { std.sys.Host, std.os.Libc } {
+        let host = bare_host()?
+        let sent = hello("one", 2)?
+        sent.push_bytes(ping(7)?.view_of())
+        let c = heard(mut host, sent.view_of())?
+        defer { c.close() }
+        assert first(mut c.tx)? is .HelloOk(_)
+        assert first(mut c.tx)? == .Pong(server.Pong { nonce: 7 })
+        let to = wire.Subscription { host: true, every_session: false, sessions: [], blocks: [] }
+        wire.encode(client.Subscribe { request_id: 3, to }, mut c.rx)?
+        c.hear(mut host, NOW)
+        assert first(mut c.tx)? == .Done(server.Done { request_id: 3 })
+        let other = heard(mut host, hello("two", 2)?.view_of())?
+        defer { other.close() }
+        c.take_from(mut host, NOW)
+        assert first(mut c.tx)? is .EventSent(_)
+    }
+}
+
+test "what it can not do is refused, and the connection goes on" {
+    provide { std.sys.Host, std.os.Libc } {
+        let host = bare_host()?
+        let c = heard(mut host, hello("one", 2)?.view_of())?
+        defer { c.close() }
+        let _ = first(mut c.tx)?
+        wire.encode(client.FlavorsRead { request_id: 8, host: .Some(wire.HostKey { hi: 9, lo: 9 }) }, mut c.rx)?
+        // One that no build knows yet, as a request and without one.
+        c.rx.push_bytes([0, 0, 0, 8, 0x50, 1, 4, 4, 0, 0, 0, 9, 0, 0, 0, 1, 0x50])
+        c.hear(mut host, NOW)
+        for request in [8u32, 9] {
+            let .Failed(no) = first(mut c.tx)? else { assert false; continue }
+            assert no.request_id == .Some(request)
+            assert no.code == .Unsupported
+        }
+        assert first(mut c.tx)? == .NotKnown(server.NotKnown { byte: 0x50 })
+        assert c.stage == .In
+    }
+}
+
+test "another major version hears what to do, and who says no hello hears nothing" {
+    provide { std.sys.Host, std.os.Libc } {
+        let host = bare_host()?
+        let old = heard(mut host, hello("old", 1)?.view_of())?
+        defer { old.close() }
+        assert first(mut old.tx)? is .Failed(_)
+        assert first(mut old.tx)? is .Detached(_)
+        let c = heard(mut host, ping(1)?.view_of())?
+        defer { c.close() }
+        assert c.tx.is_empty()
+        assert c.stage is .Leaves { .. }
+        assert host.clients.is_empty()
+    }
+}
+
+test "a flood is heard in turns, also from one that does not read its answers" {
+    provide { std.sys.Host, std.os.Libc } {
+        let host = bare_host()?
+        let sent = hello("one", 2)?
+        for i in 0..100u64 { sent.push_bytes(ping(i)?.view_of()) }
+        let c = heard(mut host, sent.view_of())?
+        defer { c.close() }
+        assert c.has_more()
+        let few = c.tx.len()
+        c.hear(mut host, NOW)
+        assert c.tx.len() > few
+        c.tx.resize(BEHIND + 1, 0)
+        // It may be stuck with what it sends, and then reads nothing before that is taken.
+        assert c.has_more() && c.wants() == .Both
+    }
+}
+
+test "a message that is cut off or too long ends the connection" {
+    provide { std.sys.Host, std.os.Libc } {
+        let host = bare_host()?
+        for bad in [[0u8, 0, 0, 0, 0], [0xFF, 0, 0, 0, 0], [0, 0, 0, 1, 0x59]] {
+            let sent = hello("one", 2)?
+            sent.push_bytes(bad)
+            let c = heard(mut host, sent.view_of())?
+            defer { c.close() }
+            let _ = first(mut c.tx)?
+            assert first(mut c.tx)? is .Detached(_)
+            assert c.stage is .Leaves { .. }
+        }
+    }
+}
+
+test "a program that is gone ends its connection, and no signal ends the server" {
+    provide { std.sys.Host, std.os.Libc } {
+        let host = bare_host()?
+        // `heard` closed the other end, so the answer to `HELLO` is for nobody.
+        let c = heard(mut host, hello("one", 2)?.view_of())?
+        defer { c.close() }
+        assert c.waits() > 0
+        c.write()
+        assert c.gone
+    }
+}
+
+test "nor when it goes between two messages that came in at the door" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = short_dir()?
+        defer { dir.close_quiet() }
+        let door = std.os.unix_listen_with_mode(std.path.join(dir.path(), "s"), 1, 0o600)?
+        let theirs = try std.os.unix_connect_nonblocking(std.path.join(dir.path(), "s"))
+        let came = try std.os.accept_nonblocking(door)
+        std.os.close_quiet(move door)
+        if move theirs is .Ok(fd) { std.os.close_quiet(move fd) }
+        let c = Conn.new(1, move came?, Peer {}, NOW)
+        defer { c.close() }
+        c.tx.push_bytes(b"to nobody")
+        c.write()
+        assert c.gone
+    }
+}
+
+test "who has read all it was sent is asked for more as long as there is more" {
+    provide { std.sys.Host } {
+        let h = bare_host()?
+        let id = h.join(client.Hello.new("one"), Peer {})
+        let (to, rounds) = (std.bytes.Bytes.new(), 0u64)
+        h.take_out(id, mut to, 0)
+        assert !h.has_for(id)
+        for n in 0..40u32 { h.say(id, server.Output { stream: wire.StreamId { n: 1 }, cut: 1, seq: n.to_u64(), bytes: std.Vec.filled(10_000, 0u8) }) }
+        // Each time the socket took everything.
+        while h.has_for(id) { to.clear(); h.take_out(id, mut to, 0); rounds += 1 }
+        assert rounds > 1 && h.clients[h.at(id) ?? 9].out.is_empty()
+    }
+}
+
+test "who leaves or is cut with something left for it keeps nobody busy" {
+    provide { std.sys.Host, std.os.Libc } {
+        for how in 0..3 {
+            let host = bare_host()?
+            let sent = hello("one", 2)?
+            let conns = Vec.new_linear<Conn>()
+            defer { (move conns).drain_with { move c => (move c).close() } }
+            conns.push(heard(mut host, sent.view_of())?)
+            let id = conns[0].client ?? 9
+            conns[0].tx.clear()
+            for n in 0..40u32 { host.say(id, server.Output { stream: wire.StreamId { n: 1 }, cut: 1, seq: n.to_u64(), bytes: std.Vec.filled(10_000, 0u8) }) }
+            assert host.has_for(id) && conns_until(conns, host, NOW) == .Some(NOW)
+            if how == 0 { conns[0].leaves(NOW) }
+            if how == 1 { host.clients[host.at(id) ?? 9].is_cut = true }
+            if how == 2 { host.clients[host.at(id) ?? 9].out.is_lost = true }
+            conns[0].take_from(mut host, NOW)
+            // Who reads nothing has no time to read the last.
+            assert conns[0].gone == (how == 2)
+            if conns[0].gone { continue }
+            // The socket took what there was, and the other end reads no more.
+            conns[0].tx.clear()
+            assert host.has_for(id) && conns[0].waits() == 0
+            assert conns_until(conns, host, NOW) is .Some(t) && t > NOW
+        }
+    }
+}

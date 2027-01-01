@@ -1,0 +1,53 @@
+/// What is done apart from the other files, as it may hang for long: work in shared folders, and connections.
+namespace phuxd
+
+/// So many threads work in shared folders. One share has five of them at most, four that read and one that changes, so
+/// one folder that hangs holds up no other. Four that hang do: then all threads but one wait for them.
+pub const SHARERS: u64 = 16
+
+/// The end waits longer for what is written.
+pub fn Files.did_share(f: Files, writes: bool) { if writes { f.did(f.writing) } else { f.did(f.busy) } }
+
+pub fn Files.share(f: Files, move one: ToShare) {
+    let writes = one.work.writes()
+    let _ = if writes { f.writing.fetch_add(1, .AcqRel) } else { f.busy.fetch_add(1, .AcqRel) }
+    if f.shares.send(move one).is_err() { f.did_share(writes) }
+}
+
+/// One of these threads.
+pub fn Files.works_in_shares(f: Files) needs { Chores, share.Renames } {
+    loop {
+        let ToShare { id, place, work } = f.shares.recv() ?? { return }
+        let writes = work.writes()
+        let rests: Option<str> = if f.rests.load(.Acquire) { .Some(NOT_NOW) } else { .None }
+        let since = f.enters(place, READ_NS)
+        let did = (move work).does(rests, std.time.wall_ns().to_u64() / 1_000_000)
+        f.leaves(place, since)
+        let _ = f.read.send(.Shared(id, move did))
+        f.did_share(writes)
+    }
+}
+
+/// So many connections are made at once. More wait, for ten seconds at most.
+pub const DIALERS: u64 = 16
+
+pub fn Files.forward(f: Files, move one: PortWork) {
+    let _ = f.dialing.fetch_add(1, .AcqRel)
+    if f.ports.send(move one).is_err() { f.did(f.dialing) }
+}
+
+/// One of these threads.
+pub fn Files.dials(f: Files) needs { Dials } {
+    loop {
+        let did: PortDid = match f.ports.recv() ?? { return } {
+            .Dial(id, to) => .Dialed(id, match try to.dial(f.edge) { .Ok(fd) => .Ok(std.os.into_raw(move fd)), .Err(no) => .Err(no.why) }),
+            .Ask(id, ip) => .Asked(id, match try may_come(f.edge, ip) { .Ok(_) => .Ok(()), .Err(no) => .Err(no.why) }),
+            .Listen(id, all, port) => .Bound(id, match try listens_at(all, port, f.edge) { .Ok(at) => .Ok(at), .Err(no) => .Err(no.why) }),
+        }
+        let _ = f.read.send(.Port(move did))
+        f.did(f.dialing)
+    }
+}
+
+/// Whether one still waits for another computer.
+pub fn Files.is_dialing(f: Files) -> bool { f.dialing.load(.Acquire) > 0 }
