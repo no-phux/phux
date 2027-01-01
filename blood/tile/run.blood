@@ -1,7 +1,7 @@
 /// The loop of a program that makes blocks: its connection to the server, and the programs of its blocks.
 namespace tile
 
-pub shareable extern service Session { fn setsid() -> i32 = "setsid" }
+pub shareable extern service Session { fn setsid() -> i32 = "setsid"; fn mkfifo(path: std.ffi.CStr, mode: u32) -> i32 fails { std.os.Errno } = "mkfifo" }
 
 /// What the person's settings say for each block that starts. It is asked anew every time.
 pub service Setting { fn says() -> Vec<str> fails { NotRun }; }

@@ -26,7 +26,17 @@ pub enum Axis { Upright, Level }
 
 /// A shot: its shape and the file that it is in. Nothing if the size changed meanwhile, so whoever still wants one asks again.
 @derive(Copy)
-pub struct Taken { why: Why, shot: Option<(Shape, i32)> }
+pub struct Taken { why: Why, shot: Option<(Shape, Pixels)> }
+
+/// Where the pixels of a shot are.
+@derive(Copy)
+pub enum Pixels { File(i32), OfMac(i64) }
+
+/// Nobody wants them.
+pub fn Pixels.drops(p: Pixels) needs { Mac } {
+    if !(std.os.target() is .MacOs) { return }
+    if p is .OfMac(one) { Mac.picture_ends(one) }
+}
 
 /// One that was asked for.
 @derive(Copy)
@@ -216,7 +226,7 @@ pub fn Screen.cut(mut s: Screen) needs { Io } {
     let i = 0u64
     while i < s.taken.len() {
         if s.taken[i].why != .Film { i += 1; continue }
-        if s.taken[i].shot is .Some((_, raw)) { shut(raw) }
+        if s.taken[i].shot is .Some((_, .File(raw))) { shut(raw) }
         let _ = s.taken.remove(i) ?? Taken { why: .Film, shot: .None }
     }
 }
@@ -240,7 +250,7 @@ priv fn Screen.draws(mut s: Screen, i: u64, e: Event) needs { Io } fails { Gone 
             if s.asked[i].buffer == 0 { fail lacks("its pixels are of an unknown kind") }
             s.w.ask(s.asked[i].frame, if s.asked[i].waits { 2 } else { 0 }, [.N(s.asked[i].buffer)])
         },
-        2 => { let why = s.asked[i].why; let shot = s.ends(i); s.taken.push(Taken { why, shot }) },
+        2 => { let why = s.asked[i].why; let shot: Option<(Shape, Pixels)> = if s.ends(i) is .Some((shape, raw)) { .Some((shape, .File(raw))) } else { .None }; s.taken.push(Taken { why, shot }) },
         3 => { let why = s.asked[i].why; if s.ends(i) is .Some((_, raw)) { shut(raw) }; s.taken.push(Taken { why, shot: .None }) },
         _ => {},
     }
@@ -353,6 +363,7 @@ pub fn Screen.acts(mut s: Screen, acts: [Act]) needs { Io } fails { Gone } {
             .Keymap(keymap) => s.has_keys(keymap)?,
             .Mods(held) => s.w.ask(s.keyboard, 2, [.N(held), .N(0), .N(0), .N(0)]),
             .Key(code, is_down) => s.w.ask(s.keyboard, 1, [.N(s.time()), .N(code), .N(if is_down { 1 } else { 0 })]),
+            .Holds(_) | .Types(_) => {},
         }
     }
 }
@@ -384,7 +395,7 @@ pub fn Screen.copied(mut s: Screen) -> Option<std.os.Fd> needs { Io } fails { Go
 pub fn Screen.close(move s: Screen) needs { Io } {
     let Screen { w, asked, taken, sendings, .. } = move s
     for one in asked { shut(one.pixels) }
-    for one in taken { if one.shot is .Some((_, raw)) { shut(raw) } }
+    for one in taken { if one.shot is .Some((_, .File(raw))) { shut(raw) } }
     for one in sendings { shut(one.to) }
     (move w).close()
 }

@@ -11,6 +11,7 @@ import { Home, run, until } from "./packed.ts";
 const HANGS = 40_000;
 /** The program that has them all. */
 const MAKER = /creator window$/;
+const EDGE = /\/phux-edge /;
 
 /** `serves` starts the server, if that is a program of its own. */
 export async function screensCheck(
@@ -60,7 +61,7 @@ export async function screensCheck(
   const nothing = async (within = 10_000): Promise<void> => {
     const end = Date.now() + within;
     for (;;) {
-      const left = (await all()).filter(({ args }) => !/creator window$|\/phux-edge /.test(args));
+      const left = (await all()).filter(({ args }) => !MAKER.test(args) && !EDGE.test(args));
       if (left.length === 0) return;
       if (Date.now() > end)
         throw new Failure(`goes on: ${left.map(({ args }) => args).join("\n")}`);
@@ -113,19 +114,23 @@ export async function screensCheck(
 
     await phux("relaunch", at);
     await runs(at);
+    // It comes back within a second or so, so each of them is looked for and not whether anything runs.
+    const had = new Set((await all()).filter(({ args }) => !EDGE.test(args)).map(({ pid }) => pid));
     process.kill(await one(MAKER), "SIGKILL");
-    await over(at);
-    await nothing();
+    await until(
+      async () => !(await all()).some(({ pid }) => had.has(pid)),
+      () => "all of it to end",
+    );
     say("ok  screens: what has them all is killed, and nothing of them goes on");
 
-    // Another one brings that program back, and it says that the first is over.
-    await runs((await phux("spawn", "--app", app)).trim());
-    await until(
-      async () => (await state(at)) === "ended",
-      () => `${at} to be over`,
-    );
-    await phux("relaunch", at);
+    // It is started again by itself, and runs again what it had.
     await runs(at);
+    await until(
+      async () => (await all()).some(({ args }) => args.endsWith("/app")),
+      () => "its program to run again",
+    );
+    say("ok  screens: it comes back by itself, and what it had runs again");
+
     server?.kill("SIGKILL");
     await server?.exited;
     await nothing(HANGS);

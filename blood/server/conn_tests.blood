@@ -28,7 +28,9 @@ priv fn first(mut all: std.bytes.Bytes) -> wire.ToClient fails { wire.Fault, wir
 /// A host with nothing in it.
 pub fn bare_host() -> Host needs { std.sys.Random } fails { std.os.Errno } {
     let rows = new_rows(wire.Stamp { n: 1 })?
-    Host.new(state.Model.of(move rows), wire.InstanceId { hi: 1, lo: 2 }, "here", "/home/me", [7; 32], 0)
+    let h = Host.new(state.Model.of(move rows), wire.InstanceId { hi: 1, lo: 2 }, "here", "/home/me", [7; 32], 0)
+    h.knows_own(own_of_tests())
+    h
 }
 
 /// A host, and a connection to it that already said `sent`.

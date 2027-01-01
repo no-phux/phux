@@ -30,7 +30,7 @@ pub fn refused_line(why: str) -> std.bytes.Bytes {
 }
 
 /// What the line does not get from the message itself.
-pub struct Beyond { pub host: wire.HostKey, pub alias: Option<u64>, pub named: Option<(wire.BlockKey, wire.Alias)>, pub socket: str }
+pub struct Beyond { pub host: wire.HostKey, pub alias: Option<u64>, pub named: Option<(wire.BlockKey, wire.Alias)>, pub socket: str, pub keys: Option<str> = .None }
 
 pub fn Speaker.line(mut s: Speaker, m: wire.ToCreator, x: Beyond) -> std.bytes.Bytes {
     match m {
@@ -95,7 +95,10 @@ priv fn start_line(r: creator.Start, x: Beyond) -> std.bytes.Bytes {
         o.opaque("options", r.options)
         if r.saved is .Some(saved) { o.opaque("saved", saved) }
         if r.size is .Some(size) { put_size(mut o, size, r.scale) }
+        // Where it was opened. Nobody says that yet, and a program may look in here all the same.
+        o.inner("hints", { h => h.field("directory", r.directory); if r.colors is .Some(colors) { h.opaque("colors", colors) } else { h.field("colors", Option<str>.None) } })
         o.inner("access", { a => a.field("socket", x.socket) })
+        o.maybe("ssh_keys", x.keys)
     })
     (move l).done()
 }

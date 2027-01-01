@@ -3,6 +3,9 @@ namespace tile
 
 /// So much is read at a time, so that one that never stops writing holds up nobody.
 priv const READS: u64 = 1024 * 1024
+/// A pipe with a name in the folder of each block. Only this program has it open to write, so whoever reads there hears when
+/// this one is gone, however that went.
+pub const ALIVE: str = "alive"
 /// How often somebody looks where the system does not say that something is over.
 priv const PEEKS_NS: u64 = 50 * MS
 
@@ -17,6 +20,8 @@ priv linear struct Run {
     /// Where it reads, and where to read what it writes.
     input: Option<std.os.Fd> = .None,
     out: Option<std.os.Fd> = .None,
+    /// This end of `ALIVE`.
+    alive: Option<std.os.Fd> = .None,
     tx: std.bytes.Bytes,
     wants: bool = false,
     /// It reads no more once it has all that.
@@ -56,6 +61,17 @@ pub fn Runs.does(mut r: Runs, mut poll: std.sys.Poller, move what: Do, now: u64)
     .None
 }
 
+/// Open for as long as this program is there.
+priv fn alive_in(home: str) -> std.os.Fd needs { Io } fails { std.os.Errno } {
+    let (at, rest) = ("$home/$ALIVE", std.os.O_NONBLOCK | std.os.O_CLOEXEC)
+    provide { std.mem.Arena } { let _ = Session.mkfifo(std.ffi.CStr.from_str(at) ?? { fail std.os.Errno { code: std.os.EINVAL } }, 0o600)? }
+    // It opens to write, without waiting, only while somebody reads.
+    let reads = std.os.open(at, std.os.O_RDONLY | rest, 0)?
+    let writes = try std.os.open(at, std.os.O_WRONLY | rest, 0)
+    std.os.close_quiet(move reads)
+    (move writes)?
+}
+
 priv fn begin(n: u64, home: str, argv: Vec<str>, files: Vec<(str, str)>) -> Run needs { Io } fails { NotRun } {
     std.sys.Fs.create_dir_mode(home, 0o700) ?? {}
     for (name, text) in files {
@@ -63,16 +79,17 @@ priv fn begin(n: u64, home: str, argv: Vec<str>, files: Vec<(str, str)>) -> Run 
         std.sys.Fs.make_dir_all(path[..path.rfind("/") ?? 0]) ?? {}
         std.sys.Fs.write(path, std.bytes.of_str(text)) catch { why => fail NotRun { why: "no folder for its profile: $why" } }
     }
-    let log = log_in(home) catch { why => fail NotRun { why: "$why" } }
-    let (out, to_out) = terminal.pipe() catch { no => { std.os.close_quiet(move log); fail NotRun { why: "$no" } } }
-    let (its, input) = terminal.pipe_to() catch { no => { std.os.close_quiet(move log); std.os.close_quiet(move out); std.os.close_quiet(move to_out); fail NotRun { why: "$no" } } }
+    let alive = alive_in(home) catch { why => fail NotRun { why: "no folder for its profile: $why" } }
+    let log = log_in(home) catch { why => { std.os.close_quiet(move alive); fail NotRun { why: "$why" } } }
+    let (out, to_out) = terminal.pipe() catch { no => { std.os.close_quiet(move alive); std.os.close_quiet(move log); fail NotRun { why: "$no" } } }
+    let (its, input) = terminal.pipe_to() catch { no => { std.os.close_quiet(move alive); std.os.close_quiet(move log); std.os.close_quiet(move out); std.os.close_quiet(move to_out); fail NotRun { why: "$no" } } }
     let started = try terminal.Program.start(terminal.Errand { argv: argv.clone(), env: std.sys.Env.snapshot() }, .Some(to_out.borrow()), .Some(log.borrow()), .Some(its.borrow()))
     std.os.close_quiet(move log)
     std.os.close_quiet(move to_out)
     std.os.close_quiet(move its)
     match move started {
-        .Ok(p) => { p.goes(); Run { n, home: home.clone(), p: .Some(move p), input: .Some(move input), out: .Some(move out), tx: std.bytes.Bytes.new() } },
-        .Err(no) => { std.os.close_quiet(move out); std.os.close_quiet(move input); fail NotRun { why: "it does not start: ${no.stage}, error ${no.errno}" } },
+        .Ok(p) => { p.goes(); Run { n, home: home.clone(), p: .Some(move p), input: .Some(move input), out: .Some(move out), alive: .Some(move alive), tx: std.bytes.Bytes.new() } },
+        .Err(no) => { std.os.close_quiet(move alive); std.os.close_quiet(move out); std.os.close_quiet(move input); fail NotRun { why: "it does not start: ${no.stage}, error ${no.errno}" } },
     }
 }
 
@@ -140,10 +157,11 @@ pub fn Runs.look(mut r: Runs, mut poll: std.sys.Poller, now: u64) -> Vec<News> n
         if r.all[i].ends(mut poll) is .Some(code) { out.push(.Ended { n: r.all[i].n, code, never: .None, log: complaints(r.all[i].home) }) }
         let is_tidy = if r.all[i].tidies_by is .Some(by) { r.all[i].p is .None && (now >= by || is_left(r.all[i].home)) } else { false }
         if !is_tidy { i += 1; continue }
-        let Run { n, home, p, input, out: from, .. } = r.all.remove(i) ?? { continue }
+        let Run { n, home, p, input, out: from, alive, .. } = r.all.remove(i) ?? { continue }
         if move p is .Some(p) { (move p).close() }
         if move input is .Some(fd) { std.os.close_quiet(move fd) }
         if move from is .Some(fd) { std.sys.Poll.deregister_fd(mut poll, fd.borrow()) ?? {}; std.os.close_quiet(move fd) }
+        if move alive is .Some(fd) { std.os.close_quiet(move fd) }
         std.sys.Fs.remove_tree(home) ?? {}
         out.push(.Tidied(n))
     }
@@ -172,9 +190,10 @@ pub fn Runs.trims(r: Runs) needs { Io } { for one in r.all { trim(one.home) } }
 pub fn Runs.close(move r: Runs) needs { Io } {
     let Runs { all } = move r
     for one in move all {
-        let Run { p, input, out, .. } = move one
+        let Run { p, input, out, alive, .. } = move one
         if move p is .Some(p) { p.signal(std.sys.SIGKILL); (move p).close() }
         if move input is .Some(fd) { std.os.close_quiet(move fd) }
         if move out is .Some(fd) { std.os.close_quiet(move fd) }
+        if move alive is .Some(fd) { std.os.close_quiet(move fd) }
     }
 }

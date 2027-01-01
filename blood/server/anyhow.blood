@@ -69,12 +69,12 @@ priv fn makes_beside(socket: str, runs: Vec<GoesOn>, asked: Asked) -> (store.Sto
         stops_at(if copy { "copy beside" } else if how == ELSEWHERE { "elsewhere" } else { "new beside" }, socket)?
         let dir = path[..path.len() - STORE.len() - 1]
         std.sys.Fs.create_dir_mode(dir, 0o700) ?? {}
-        match try made_beside(path, "$dir/$name", runs, copy, asked.policy) { .Ok((kept, host)) => return (kept, host, "$dir/$name"), .Err(no) => last = no.clone() }
+        match try made_beside(path, "$dir/$name", runs, copy, asked.policy, asked.own) { .Ok((kept, host)) => return (kept, host, "$dir/$name"), .Err(no) => last = no.clone() }
     }
     fail last
 }
 
-priv fn made_beside(old: str, path: str, runs: Vec<GoesOn>, copy: bool, policy: Policy) -> (store.Store, Host) needs { Io, std.sys.Random } fails { Refused } {
+priv fn made_beside(old: str, path: str, runs: Vec<GoesOn>, copy: bool, policy: Policy, own: Vec<Offer>) -> (store.Store, Host) needs { Io, std.sys.Random } fails { Refused } {
     if copy {
         let name = own_name()?
         let trial = store.try_alone(old, name) catch { why => fail refused(why.text()) }
@@ -84,7 +84,7 @@ priv fn made_beside(old: str, path: str, runs: Vec<GoesOn>, copy: bool, policy: 
         let made = store.Store.create(path, store.Seed { rows }, wall()) catch { why => fail refused(why.text()) }
         made.close()
     }
-    let (kept, host) = open_at(path, .None)?
+    let (kept, host) = open_at(path, .None, own)?
     if (try host.registers(mut kept, policy)) is .Err(no) { kept.close(); fail no }
     (kept, host)
 }

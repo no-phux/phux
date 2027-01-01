@@ -25,7 +25,7 @@ test "a request to sign names its key as ssh-add does, and nothing else has one"
 
 test "the log has who lends keys and each signature that was asked for, and no list" {
     let b = new_bench()?
-    b.h.lends.is_on = true
+    b.h.lends.at = .Some("/run/keys")
     b.h.now = 1
     let _ = b.logged_forwards()
     let sign = [13u8, 0, 0, 0, 1, 97]

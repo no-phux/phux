@@ -81,6 +81,15 @@ fn nothing_is_left(server: &Server) {
     until("nothing is left", || left(server).is_empty().then_some(()));
 }
 
+/// What ran `before` is gone. Once its maker is dead another one comes soon and
+/// runs the same again.
+fn it_is_gone(server: &Server, before: &[String]) {
+    until("what ran before is gone", || {
+        let now = left(server);
+        (!before.iter().any(|line| now.contains(line))).then_some(())
+    });
+}
+
 impl Here {
     fn new() -> Self {
         let server = Server::new();
@@ -304,8 +313,42 @@ fn nothing_of_a_program_outlasts_its_tile() {
     nothing_is_left(&here.server);
 
     here.form();
+    let all = left(&here.server);
     stop(maker(&here.server).unwrap());
-    nothing_is_left(&here.server);
+    it_is_gone(&here.server, &all);
+}
+
+/// Another program of phux may have the screen. While that stands still it can
+/// not hear that its maker is gone.
+#[test]
+#[ignore = "needs sway and a browser, named by CHROME"]
+fn a_screen_that_stands_still_ends_with_its_maker() {
+    let mut here = Here::new();
+    here.form();
+    let all = left(&here.server);
+    let maker = maker(&here.server).unwrap();
+    let holders = holders(maker);
+    for holder in &holders {
+        kill(*holder, Signal::SIGSTOP).unwrap();
+    }
+    stop(maker);
+    it_is_gone(&here.server, &all);
+    for holder in holders {
+        until("who had the screen goes", || kill(holder, None).err());
+    }
+}
+
+/// The programs that have the screens for `maker`, if it does not itself.
+fn holders(maker: i32) -> Vec<Pid> {
+    let said = Command::new("ps")
+        .args(["-axo", "pid=,ppid=,args="])
+        .output();
+    let said = String::from_utf8_lossy(&said.unwrap().stdout).into_owned();
+    let maker = maker.to_string();
+    let holds =
+        |line: &&str| line.split_whitespace().nth(1) == Some(&*maker) && line.contains(" --holds ");
+    let all = said.lines().filter(holds);
+    all.map(|line| Pid::from_raw(pid(line))).collect()
 }
 
 /// The program that this server started to have them.

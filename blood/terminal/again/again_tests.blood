@@ -134,7 +134,9 @@ test "the shell comes when a program that was tried is over, also one that stopp
         defer { (move b).close() }
         let argv = then_shell(["/bin/sh", "-i"], ["sh", "-c", "echo first; kill -STOP $$$$; echo second; exit 7"])
         let n = b.ts.start(Command { argv, env: std.sys.Env.snapshot(), folders: ["/usr"] }, Size { cols: 80, rows: 24 }, std.sys.Clock.now())?
-        b.sees("first\r\nsecond\r\n")?
+        // The shell of a Mac says in between that it stopped.
+        b.sees("first\r\n")?
+        b.sees("second\r\n")?
         b.type(n, "pwd; exit 3\r", 1)
         b.sees("/usr\r\n")?
         assert b.ends(n)? == .Exited(3)

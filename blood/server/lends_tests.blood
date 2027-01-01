@@ -7,7 +7,7 @@ priv bundle AtKeys = { std.os.Libc, std.sys.Poll, std.sys.Fs, std.sys.Process, B
 
 priv fn new_desk(at: str) -> Lending needs { AtKeys } fails { std.sys.IoError, wire.Fault, state.Refusal } {
     let b = new_bench()?
-    b.h.lends.is_on = true
+    b.h.lends.at = .Some("/run/keys")
     b.h.now = 1
     let notes: Vec<str> = []
     Lending { b, k: Keys.open("$at/s", true, mut notes), poll: std.sys.Poll.open()?, socket: "$at/s" }
@@ -65,7 +65,7 @@ priv fn Lending.replies(mut d: Lending, client: u32, id: u64, message: [u8]) -> 
 
 test "a request to list or sign goes to who offered last, and only that client answers it" {
     provide { std.sys.Host, std.os.Libc, Bsd } {
-        let at = std.r#test.TempDir.with_prefix("phux-keys")?
+        let at = short_dir()?
         defer at.close() ?? {}
         let d = new_desk(at.path())?
         defer (move d).close()
@@ -100,7 +100,7 @@ test "a request to list or sign goes to who offered last, and only that client a
 
 test "a program hears a no at once when nobody lends, and nothing but lists and signatures is passed on" {
     provide { std.sys.Host, std.os.Libc, Bsd } {
-        let at = std.r#test.TempDir.with_prefix("phux-keys")?
+        let at = short_dir()?
         defer at.close() ?? {}
         let d = new_desk(at.path())?
         defer (move d).close()
@@ -135,7 +135,7 @@ test "a program hears a no at once when nobody lends, and nothing but lists and 
 test "who lends and does not answer is not waited for, and the block hears of it once" {
     let b = new_bench()?
     let block = b.block(b.ours)?
-    b.h.lends.is_on = true
+    b.h.lends.at = .Some("/run/keys")
     let client = b.owner()
     b.h.now = 1
     let (_, request_id) = b.next()
@@ -154,7 +154,7 @@ test "who lends and does not answer is not waited for, and the block hears of it
 
 test "no socket is there unless the settings want it, and a file with its name stays" {
     provide { std.sys.Host, std.os.Libc } {
-        let at = std.r#test.TempDir.with_prefix("phux-keys")?
+        let at = short_dir()?
         defer at.close() ?? {}
         let notes: Vec<str> = []
         let on = Keys.open("${at.path()}/s", true, mut notes)
@@ -174,7 +174,7 @@ test "no socket is there unless the settings want it, and a file with its name s
 
 test "whoever asked is told when its lender went, also if another program asks at that time" {
     let b = new_bench()?
-    b.h.lends.is_on = true
+    b.h.lends.at = .Some("/run/keys")
     b.h.now = 1
     let client = b.owner()
     let (_, request_id) = b.next()
@@ -189,7 +189,7 @@ test "whoever asked is told when its lender went, also if another program asks a
 
 test "what a program asks ahead is heard in its turn and not without end, and its end is noticed" {
     provide { std.sys.Host, std.os.Libc, Bsd } {
-        let at = std.r#test.TempDir.with_prefix("phux-keys")?
+        let at = short_dir()?
         defer at.close() ?? {}
         let d = new_desk(at.path())?
         defer (move d).close()
@@ -215,7 +215,7 @@ test "what a program asks ahead is heard in its turn and not without end, and it
 
 test "a program that is full of requests still gets the rest of a long answer once it reads" {
     provide { std.sys.Host, std.os.Libc, Bsd } {
-        let at = std.r#test.TempDir.with_prefix("phux-keys")?
+        let at = short_dir()?
         defer at.close() ?? {}
         let d = new_desk(at.path())?
         defer (move d).close()
@@ -247,7 +247,7 @@ test "a program that is full of requests still gets the rest of a long answer on
 
 test "who asks before the store has its block waits for that, and is then known by it" {
     provide { std.sys.Host, std.os.Libc, Bsd } {
-        let at = std.r#test.TempDir.with_prefix("phux-keys")?
+        let at = short_dir()?
         defer at.close() ?? {}
         let d = new_desk(at.path())?
         defer (move d).close()

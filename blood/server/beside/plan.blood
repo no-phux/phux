@@ -33,11 +33,14 @@ pub struct Hook {
 }
 
 /// A program that makes blocks.
+@derive(Eq)
 pub struct Offer {
     pub name: wire.CreatorName,
     pub argv: Vec<str>,
     pub owner: Option<Owner> = .None,
     pub opens: Vec<wire.Opens> = [],
+    /// Who made this flavor before, if the blocks of that one are its own now.
+    pub was: Option<wire.FlavorRef> = .None,
 }
 
 pub struct Plan {

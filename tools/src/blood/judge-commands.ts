@@ -12,7 +12,7 @@ const shardOf = (text: string | undefined): Shard | undefined =>
 
 export const judges: Record<string, Command> = {
   "blood-policy": {
-    summary: "Run phux where an administrator forbids things, with a real /etc/phux/policy.toml",
+    summary: "Run phux where an administrator forbids things, with a real policy",
     usage: "[--without] PHUX",
     help: "It writes that file with sudo, so it refuses to run but on a runner of GitHub. --without writes none, and only looks whether all goes well where there is none.",
     async run(args) {
