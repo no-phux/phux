@@ -34,7 +34,7 @@ If an update is available, choose **Install** and then **Restart to Finish Updat
 Your sessions keep running. Checking manually leaves the daily check setting alone.
 Choose **Update channel** in General or the Software Update dialog to review a switch.
 **Switch and Install** brings phux and the app of that channel, and saves it for future updates.
-**Blood** and **Next** have the newest before a release does.
+**Next** has the newest before a release does.
 From a terminal, `phux update` brings the next version of both. Then quit the app and open it again.
 [Install options](./install-options.md) says where the files are and how to remove them.
 
