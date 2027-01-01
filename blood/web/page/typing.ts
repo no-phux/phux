@@ -27,29 +27,48 @@ export function typing(
   type: (bytes: string) => void,
 ): void {
   const mac = /Mac|iPhone|iPad/.test(navigator.platform);
+  const android = /Android/.test(navigator.userAgent);
   const held = new Map<string, HTMLButtonElement>();
   const isHeld = (key: string) => held.get(key)?.getAttribute("aria-pressed") === "true";
   const letGo = () => held.forEach((button) => button.setAttribute("aria-pressed", "false"));
-  /** What the field holds after `KEPT`, all of which was typed. */
+  /** What stands before it: `KEPT`, or nothing until the next `settle` after a Backspace took that. */
+  let kept = KEPT;
+  /** What the field holds after `kept`, all of which was typed. */
   let sent = "";
+  /** How much of it is not to be changed any more, and goes with the next `settle`. */
+  let done = 0;
   let composing = false;
   /** Leaves only what an input method may still change. The field stays as it is when that is all that it holds. */
   const settle = () => {
-    sent = HANGUL.exec(sent)?.[0] ?? "";
+    sent = HANGUL.exec(sent.slice(done))?.[0] ?? "";
+    done = 0;
+    kept = KEPT;
     if (sent.length > MOST) sent = sent.slice(-8);
     const value = KEPT + sent;
     if (field.value === value) return;
     field.value = value;
     field.setSelectionRange(value.length, value.length);
   };
+  let later: ReturnType<typeof setTimeout> | undefined;
+  /**
+   * Settles, but on Android not before the event is over: its keyboard would not hear that the cursor went back, and
+   * would take the next word that it composes apart after one letter. Until then `sent` has all that the field holds.
+   */
+  const soon = () => {
+    clearTimeout(later);
+    if (android) later = setTimeout(settle);
+    else settle();
+  };
   /** The cursor may be elsewhere now: what was typed is not to be changed any more. */
   const forget = () => {
     if (composing || sent === "") return;
-    sent = "";
-    settle();
+    done = sent.length;
+    soon();
   };
   /** Whether a Backspace is for the field, which then says what became of the syllable. */
   const inField = () => sent !== "" && !isHeld("Control") && !isHeld("Alt");
+  /** Whether a Backspace takes `KEPT`. Android's keyboard counts on it, and is told of the new one by `soon`. */
+  const takesKept = () => android && sent === "" && kept !== "";
   /** Types a key, with what the row holds for it. False: it is the browser's. */
   const press = (e: Press) => {
     const bytes = bytesOf(
@@ -71,17 +90,18 @@ export function typing(
   };
   /** Types what changed in the field. DATA is what the event has, for a field that held nothing. */
   const changed = (data: string) => {
-    const now = sent === "" ? data : field.value.replace(KEPT, "");
+    const now = sent === "" ? data : field.value.slice(kept.length);
     const [erased, added] = change(sent, now);
     sent = now;
-    if (!composing) settle();
+    if (!composing) soon();
     if (erased > 0) type("\x7f".repeat(erased));
     text(added);
   };
   field.addEventListener("keydown", (e) => {
     if (e.isComposing || e.keyCode === 229 || e.key === "Dead") return;
     const { key, code, shiftKey, altKey, ctrlKey, metaKey } = e;
-    if (key === "Backspace" && !(shiftKey || altKey || ctrlKey || metaKey) && inField()) return;
+    const plain = !(shiftKey || altKey || ctrlKey || metaKey);
+    if (key === "Backspace" && plain && (inField() || takesKept())) return;
     if (
       press({
         key,
@@ -100,6 +120,10 @@ export function typing(
     if (e.inputType === "deleteContentBackward") {
       if (inField()) return;
       press({ ...PLAIN, key: "Backspace" });
+      if (takesKept()) {
+        kept = "";
+        return;
+      }
     } else if (e.inputType === "insertLineBreak") press({ ...PLAIN, key: "Enter" });
     else return;
     e.preventDefault();
@@ -107,10 +131,14 @@ export function typing(
   field.addEventListener("input", (e) => {
     // What is composed waits for its end, but a syllable that was typed and is taken up again changes at once.
     const going = composing || (e as InputEvent).isComposing;
-    if (going && (sent === "" || field.value.startsWith(KEPT + sent))) return;
+    if (going && (sent === "" || field.value.startsWith(kept + sent))) return;
     changed((e as InputEvent).data ?? "");
   });
-  field.addEventListener("compositionstart", () => void (composing = true));
+  field.addEventListener("compositionstart", () => {
+    composing = true;
+    // What is composed stays in the field until it is done.
+    clearTimeout(later);
+  });
   field.addEventListener("compositionend", (e) => {
     composing = false;
     changed(e.data);
