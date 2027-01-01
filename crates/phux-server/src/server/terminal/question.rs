@@ -136,6 +136,8 @@ impl Question {
     /// What was carried here from the server process before.
     pub(super) fn goes_on(mut self) -> Self {
         self.end_if_over();
+        // The process before may not have had them written.
+        self.renamed.notify_one();
         let before = self.said.clone().filter(|_| self.open.is_some());
         Self { before, ..self }
     }

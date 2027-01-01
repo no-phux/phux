@@ -448,3 +448,18 @@ fn the_next_run_knows_what_was_asked_before() -> Result<(), String> {
     assert_eq!(program.names(), []);
     Ok(())
 }
+
+/// A server process that wrote no names may have been the one before, and this
+/// one would say at the next start that nothing was asked.
+#[tokio::test(start_paused = true)]
+async fn the_names_are_written_anew_after_an_upgrade() -> Result<(), String> {
+    let mut question = Question::default();
+    question.open_named("open", asked(&[]), None, By::Command)?;
+    let kept = serde_json::to_vec(&question).map_err(|why| why.to_string())?;
+    let kept: Question = serde_json::from_slice(&kept).map_err(|why| why.to_string())?;
+    let mut kept = kept.goes_on();
+    let told = tokio::time::timeout(Duration::from_secs(1), kept.renamed.notified()).await;
+    assert!(told.is_ok(), "nobody writes them");
+    assert_eq!(kept.names().len(), 1);
+    Ok(())
+}
