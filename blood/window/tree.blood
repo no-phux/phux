@@ -1,0 +1,229 @@
+/// What is in the windows of a screen, by role and name, for whoever cannot see them. Programs say it on a bus of their own
+/// (AT-SPI), which the bus of the screen knows. All on it is on this screen.
+namespace window
+
+priv const ACCESSIBLE: str = "org.a11y.atspi.Accessible"
+priv const COMPONENT: str = "org.a11y.atspi.Component"
+priv const NUMBER: str = "org.a11y.atspi.Value"
+priv const PROPERTIES: str = "org.freedesktop.DBus.Properties"
+priv const ROOT: str = "/org/a11y/atspi/accessible/root"
+/// One that is nothing.
+priv const NULL: str = "/org/a11y/atspi/null"
+/// Where a program says that something is which is not shown.
+priv const NOWHERE: i64 = -2_147_483_648
+/// More than anybody reads.
+priv const MOST_THINGS: u64 = 20_000
+/// A program may say that something is in itself.
+priv const DEEPEST: u64 = 60
+priv const TAKES: u64 = 15_000 * tile.MS
+
+/// Left, top, width and height.
+@derive(Copy, Eq, Show)
+pub struct Frame { x: i64 = 0, y: i64 = 0, width: i64 = 0, height: i64 = 0 }
+
+/// From the corner of its window, and from that of what the program takes for the screen. An open menu is a window of its own to
+/// some programs, and they do not say where that is. And under Wayland none knows where on the screen its windows are, but
+/// where they are to each other.
+@derive(Copy, Eq, Show)
+pub struct Frames { inside: Frame = Frame {}, on: Frame = Frame {} }
+
+/// How many pixels of the picture there are to a point of a window: pixels of the screen, in percent, and the picture has one of
+/// so many of those.
+@derive(Copy)
+pub struct Dense { scale: u32, every: u32 }
+
+priv fn Dense.pixels(d: Dense, points: i64) -> i64 { points * d.scale.to_i64() / (100 * std.num.max(d.every, 1).to_i64()) }
+
+/// What to add to a place in a window and to one on the screen, in points.
+@derive(Copy)
+pub struct Offset { wx: i64, wy: i64, sx: i64, sy: i64 }
+
+/// For the window that sway put there, and all of it as its program says it.
+pub fn Offset.of(window: Option<Shown>, top: Frames) -> Offset {
+    let Shown { x, y, width, height, .. } = if window is .Some(w) { w.clone() } else { Shown { id: 0, pid: 0, title: "", x: 0, y: 0, width: 0, height: 0, is_focused: false } }
+    // GTK 3 counts the shadow that it draws around a window as part of it, and sway does not. It is as wide on both sides.
+    // ponytail: half of what is more, wrong by the skew of an uneven shadow.
+    let (wx, wy) = if width == 0 && height == 0 { (x, y) } else { (x - std.num.max(top.inside.width - width, 0) / 2, y - std.num.max(top.inside.height - height, 0) / 2) }
+    Offset { wx, wy, sx: wx + top.inside.x - top.on.x, sy: wy + top.inside.y - top.on.y }
+}
+
+/// Where in the picture this is. Nowhere when it is not shown.
+pub fn Offset.in_picture(o: Offset, f: Frames, dense: Dense) -> Option<Frame> {
+    // Some know nothing of a screen, and say this of everything.
+    let is_known = f.on.x != 0 || f.on.y != 0
+    let (at, left, top) = if is_known { (f.on, o.sx, o.sy) } else { (f.inside, o.wx, o.wy) }
+    if at.x == NOWHERE || at.y == NOWHERE { return .None }
+    .Some(Frame { x: dense.pixels(at.x + left), y: dense.pixels(at.y + top), width: dense.pixels(at.width), height: dense.pixels(at.height) })
+}
+
+/// The one that an `id` names.
+pub fn named(id: str) -> At fails { Gone } {
+    let cut = id.find("/") ?? id.len()
+    let path = id[cut..].clone()
+    let is_path = path.len() > 1 && !path.contains("//") && !path.ends_with("/") && !std.bytes.of_str(path).any({ c => !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '/') })
+    if !is_path { fail gone("nothing there is called ${q(path)}") }
+    At { who: id[..cut].clone(), path }
+}
+
+/// One reading of it.
+priv linear struct Reading { bus: Bus, dense: Dense, left: u64 = MOST_THINGS, ends: u64 }
+
+priv fn Reading.start(knows: str, dense: Dense) -> Reading needs { Talks } fails { Gone } {
+    let first = Bus.to(knows)?
+    let address = try first.call("org.a11y.Bus", "/org/a11y/bus", "GetAddress", nothing())
+    (move first).close()
+    let said = address?
+    Reading { bus: Bus.to(said.text() ?? { fail gone("they have no bus") })?, dense, ends: std.sys.Clock.now() + TAKES }
+}
+
+priv fn Reading.close(move r: Reading) needs { Talks } { let Reading { bus, .. } = move r; (move bus).close() }
+
+/// All of it as JSON. `id` names one to press, and `frame` is where it is in the picture.
+pub fn tree_of(knows: str, windows: [Shown], dense: Dense) -> str needs { Talks } fails { Gone } {
+    let r = Reading.start(knows, dense)?
+    let said = try r.all(windows)
+    (move r).close()
+    said?
+}
+
+/// Presses what `id` names, as its program does it. Where that does nothing, this says where in the picture it is.
+pub fn presses(knows: str, windows: [Shown], dense: Dense, id: str) -> Option<(f64, f64)> needs { Talks } fails { Gone } {
+    let at = named(id)?
+    let r = Reading.start(knows, dense)?
+    let said = try r.presses(at, windows)
+    (move r).close()
+    said?
+}
+
+priv fn asked(at: At, of: str, method: str, with: Values) -> Ask { Ask { at: at.clone(), of: of.clone(), method: method.clone(), with: with.clone() } }
+
+/// The value that `at` has under that name.
+priv fn valued(at: At, of: str, name: str) -> Ask { asked(at, PROPERTIES, "Get", nothing().text(of).text(name)) }
+
+/// A text that stands where any value could.
+priv fn free_text(said: Result<Reader, str>) -> str {
+    let .Ok(r) = said else { return "" }
+    let r = r.clone()
+    if (r.kind() ?? "") == "s" { r.text() ?? "" } else { "" }
+}
+
+priv fn first_number(said: Result<Reader, str>) -> Option<u32> { let .Ok(r) = said else { return .None }; let r = r.clone(); r.n() }
+
+priv fn Reading.all(mut r: Reading, windows: [Shown]) -> str needs { Talks } fails { Gone } {
+    let registry = At { who: "org.a11y.atspi.Registry", path: ROOT }
+    let said = r.bus.ask(asked(registry, ACCESSIBLE, "GetChildren", nothing()))?
+    let programs = said.things()
+    let all: Vec<str> = []
+    for program in programs {
+        let theirs = r.theirs(program, windows)?
+        let one = r.one(program, .None)? ?? { continue }
+        let below: Vec<str> = []
+        for child in one.children { let offset = r.offset(child, theirs)?; if r.below(child, offset, DEEPEST)? is .Some(said) { below.push(said.clone()) } }
+        all.push("{${one.said},\"children\":[${std.text.join(below, ",")}]}")
+    }
+    "{\"id\":\"screen\",\"role\":\"screen\",\"children\":[${std.text.join(all, ",")}]}"
+}
+
+priv fn Reading.below(mut r: Reading, at: At, offset: Offset, deep: u64) -> Option<str> needs { Talks } fails { Gone } {
+    let one = r.one(at, .Some(offset))? ?? { return .None }
+    let (all, more): (Vec<str>, str) = ([], "")
+    for child in one.children {
+        // Whoever reads it knows that this is not all.
+        if deep == 0 || r.left == 0 || r.ends <= std.sys.Clock.now() { more = ",\"more\":true"; break }
+        if r.below(child, offset, deep - 1)? is .Some(said) { all.push(said.clone()) }
+    }
+    let children = if all.is_empty() { "" } else { ",\"children\":[${std.text.join(all, ",")}]" }
+    .Some("{${one.said}$more$children}")
+}
+
+/// What one says of itself, without the brackets, and what is in it.
+priv struct One { said: str, children: Vec<At> }
+
+/// Nothing when it is gone.
+priv fn Reading.one(mut r: Reading, at: At, offset: Option<Offset>) -> Option<One> needs { Talks } fails { Gone } {
+    r.left = std.num.max(r.left, 1) - 1
+    let said = r.bus.asks([
+        asked(at, ACCESSIBLE, "GetRoleName", nothing()), valued(at, ACCESSIBLE, "Name"), valued(at, ACCESSIBLE, "Description"),
+        asked(at, ACCESSIBLE, "GetInterfaces", nothing()), asked(at, ACCESSIBLE, "GetChildren", nothing()),
+    ])?
+    let .Ok(role) = said[0].clone() else { return .None }
+    let can: Vec<str> = []
+    if said[3].clone() is .Ok(r) { let r = r.clone(); can = r.texts() }
+    let out: Vec<str> = ["\"id\":${q("${at.who}${at.path}")}", "\"role\":${q(role.text()?)}"]
+    for (what, text) in [("title", free_text(said[1])), ("description", free_text(said[2])), ("value", r.value(at, can)?)] { if !text.is_empty() { out.push("\"$what\":${q(text)}") } }
+    if offset is .Some(offset) { if can.any({ c => c == COMPONENT }) { if r.extents(at)? is .Some(frames) { if offset.in_picture(frames, r.dense) is .Some(f) {
+        out.push("\"frame\":[${f.x},${f.y},${f.width},${f.height}]")
+    } } } }
+    let children: Vec<At> = []
+    if said[4].clone() is .Ok(r) { let r = r.clone(); children = r.things() }
+    let all = [if child.who.is_empty() { At { who: at.who.clone(), path: child.path.clone() } } else { child.clone() } for child in children if child.path != NULL]
+    .Some(One { said: std.text.join(out, ","), children: all })
+}
+
+/// What is set or written in it.
+priv fn Reading.value(mut r: Reading, at: At, can: [str]) -> str needs { Talks } fails { Gone } {
+    if can.any({ c => c == NUMBER }) {
+        let said = r.bus.asks([valued(at, NUMBER, "CurrentValue")])?
+        let .Ok(n) = said[0].clone() else { return "" }
+        if (n.kind() ?? "") != "d" { return "" }
+        n.fits(8)
+        let (low, high) = (n.n() ?? { return "" }, n.n() ?? { return "" })
+        let text = "${std.f64.from_bits(low.to_u64() | (high.to_u64() << 32))}"
+        return if text.ends_with(".0") { text[..text.len() - 2].clone() } else { text }
+    }
+    if !can.any({ c => c == "org.a11y.atspi.EditableText" }) { return "" }
+    let said = r.bus.asks([asked(at, "org.a11y.atspi.Text", "GetText", nothing().n("i", 0).n("i", 0xffff_ffff))])?
+    let .Ok(text) = said[0].clone() else { return "" }
+    text.text() ?? ""
+}
+
+/// The windows of the program that has this.
+priv fn Reading.theirs(mut r: Reading, at: At, windows: [Shown]) -> Vec<Shown> needs { Talks } fails { Gone } {
+    let said = r.bus.asks([asked(At { who: DBUS, path: "/org/freedesktop/DBus" }, DBUS, "GetConnectionUnixProcessID", nothing().text(at.who))])?
+    let pid = first_number(said[0]) ?? 0
+    [w.clone() for w in windows if w.pid == pid.to_i64() && pid != 0]
+}
+
+/// Where this is, in its window and on the screen.
+priv fn Reading.extents(mut r: Reading, at: At) -> Option<Frames> needs { Talks } fails { Gone } {
+    let said = r.bus.asks([asked(at, COMPONENT, "GetExtents", nothing().n("u", which)) for which in [1u32, 0]])?
+    let frames: Vec<Frame> = []
+    for one in said {
+        let .Ok(r) = one.clone() else { return .None }
+        r.fits(8)
+        frames.push(Frame { x: r.signed()?, y: r.signed()?, width: r.signed()?, height: r.signed()? })
+    }
+    .Some(Frames { inside: frames[0], on: frames[1] })
+}
+
+/// For the window `top` of a program that has these.
+priv fn Reading.offset(mut r: Reading, top: At, theirs: [Shown]) -> Offset needs { Talks } fails { Gone } {
+    let title = free_text(r.bus.asks([valued(top, ACCESSIBLE, "Name")])?[0])
+    let i = theirs.find_index({ w => w.title == title }) ?? theirs.find_index({ w => w.is_focused }) ?? 0
+    Offset.of(if theirs.is_empty() { .None } else { .Some(theirs[i].clone()) }, r.extents(top)? ?? Frames {})
+}
+
+priv fn Reading.presses(mut r: Reading, at: At, windows: [Shown]) -> Option<(f64, f64)> needs { Talks } fails { Gone } {
+    let done = r.bus.asks([asked(at, "org.a11y.atspi.Action", "DoAction", nothing().n("i", 0))])?
+    if first_number(done[0]) == .Some(1) { return .None }
+    let frames = r.extents(at)? ?? { fail gone("it does not say where it is") }
+    let theirs = r.theirs(at, windows)?
+    let top = r.top(at)?
+    let offset = r.offset(top, theirs)?
+    let f = offset.in_picture(frames, r.dense) ?? { fail gone("it is not shown now") }
+    .Some((f.x.to_f64() + f.width.to_f64() / 2.0, f.y.to_f64() + f.height.to_f64() / 2.0))
+}
+
+/// The window that this is in.
+priv fn Reading.top(mut r: Reading, at: At) -> At needs { Talks } fails { Gone } {
+    let top = at.clone()
+    for _ in 0..DEEPEST {
+        let said = r.bus.asks([valued(top, ACCESSIBLE, "Parent")])?
+        let .Ok(above) = said[0].clone() else { return top }
+        if (above.kind() ?? "") != "(so)" { return top }
+        let next = above.thing() ?? { return top }
+        if next.path == ROOT || next.path == NULL { return top }
+        top = next
+    }
+    top
+}

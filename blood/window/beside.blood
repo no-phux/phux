@@ -1,0 +1,101 @@
+/// What takes its time and that nobody's hands wait for: reading what is in the windows, and a notice on the screen of whoever
+/// sits there. A thread of its own does it.
+namespace window
+
+/// Somebody began to look, or did something there.
+pub const SEEN_THERE: str = "phux: somebody looks at this screen"
+pub const USED_THERE: str = "phux: this screen is being controlled"
+/// It is taken down once nothing was done for this long.
+priv const QUIET: u64 = 10_000 * tile.MS
+priv const NOTICES: str = "org.freedesktop.Notifications"
+priv const NOTICES_AT: str = "/org/freedesktop/Notifications"
+
+pub enum Errand {
+    /// For which call, of the sway and the bus there, and how dense the picture is.
+    Tree(u64, Reads),
+    Press(u64, Reads, str),
+    /// Say this to whoever sits there, in place of what was said before, or take that down.
+    Tells(str),
+    Closes,
+}
+
+/// Where that is read: of the programs on a screen of its own, or of what a Mac shows, whose picture is so wide.
+pub enum Reads { OfBus { socket: str, bus: str, dense: Dense }, OfMac(Target, u32) }
+
+pub enum Did {
+    Said(u64, str),
+    /// It has to be clicked there instead.
+    Click(u64, f64, f64),
+    Failed(u64, str),
+    Closed,
+}
+
+pub struct Beside { desktop: str, errands: std.sync.Channel<Errand>, did: std.sync.Channel<Did>, wakes: i32 }
+
+/// The thread. Fork it.
+pub fn Beside.works(b: Beside) needs { Talks } {
+    let up: Option<u32> = .None
+    loop {
+        let did: Option<Did> = match b.errands.recv() ?? { return } {
+            .Tree(call, of) => .Some(match try read_all(of) { .Ok(said) => Did.Said(call, said), .Err(no) => .Failed(call, if of is .OfMac(_, _) { no.why.clone() } else { "the programs there do not say what they show: ${no.why}" }) }),
+            .Press(call, of, id) => .Some(match try press_one(of, id) { .Ok(.None) => Did.Said(call, "{}"), .Ok(.Some((x, y))) => .Click(call, x, y), .Err(no) => .Failed(call, no.why.clone()) }),
+            .Tells(text) => { up = tells(b.desktop, text, up) catch { no => { std.sys.Stdio.eprintln("the desktop shows no notice: ${no.why}"); .None } }; .None },
+            // A person may have closed it already.
+            .Closes => { if up is .Some(id) { takes_down(b.desktop, id) ?? {} }; up = .None; .Some(.Closed) },
+        }
+        if did is .Some(did) { let _ = b.did.send(did.clone()); let _ = std.os.Libc.write(b.wakes, [1]) ?? 0 }
+    }
+}
+
+/// Waits a moment until all before this is done: a notice does not stay for a tile that is gone.
+pub fn Beside.is_quiet(b: Beside) {
+    for _ in 0..50 { match b.did.recv_timeout(20 * tile.MS) { .Ok(.Closed) => return, _ => {} } }
+}
+
+pub fn Beside.close(move b: Beside) { let Beside { errands, did, .. } = move b; errands.release(); did.release() }
+
+priv fn read_all(of: Reads) -> str needs { Talks } fails { Gone } {
+    match of { .OfBus { socket, bus, dense } => tree_of(bus, windows(socket)?, dense)?, .OfMac(target, width) => target.reads(width)? }
+}
+
+priv fn press_one(of: Reads, id: str) -> Option<(f64, f64)> needs { Talks } fails { Gone } {
+    match of { .OfBus { socket, bus, dense } => presses(bus, windows(socket)?, dense, id)?, .OfMac(target, _) => target.presses(id)? }
+}
+
+/// Where the bus of the person's desktop is.
+pub fn desktop() -> str needs { std.sys.Env } { std.sys.Env.var_non_empty("DBUS_SESSION_BUS_ADDRESS") ?? "unix:path=${std.sys.Env.var_non_empty("XDG_RUNTIME_DIR") ?? "/run"}/bus" }
+
+priv fn tells(address: str, text: str, up: Option<u32>) -> Option<u32> needs { Talks } fails { Gone } {
+    // It stays until it is closed.
+    let v = nothing().text("phux").n("u", up ?? 0).text("").text(text).text("")
+    v.lists()
+    let b = Bus.to(address)?
+    let said = try b.call(NOTICES, NOTICES_AT, "Notify", v.n("i", 0))
+    (move b).close()
+    let said = said?
+    said.n()
+}
+
+priv fn takes_down(address: str, id: u32) needs { Talks } fails { Gone } {
+    let b = Bus.to(address)?
+    let said = try b.call(NOTICES, NOTICES_AT, "CloseNotification", nothing().n("u", id))
+    (move b).close()
+    let _ = said?
+}
+
+/// What is up there, and until when.
+pub struct Notice { priv says: str = "", ends: u64 = tile.NEVER }
+
+/// Says what is done there. That somebody looks is not said in place of what they do.
+pub fn Notice.says(mut n: Notice, b: Beside, text: str, now: u64) {
+    n.ends = now + QUIET
+    if n.says == text || !n.says.is_empty() && text == SEEN_THERE { return }
+    n.says = text.clone()
+    let _ = b.errands.send(.Tells(text.clone()))
+}
+
+pub fn Notice.closes(mut n: Notice, b: Beside) {
+    n.ends = tile.NEVER
+    n.says = ""
+    let _ = b.errands.send(.Closes)
+}

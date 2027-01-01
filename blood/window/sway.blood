@@ -1,0 +1,109 @@
+/// What sway is asked over its own socket: its windows, and its size.
+namespace window
+
+priv const MAGIC: str = "i3-ipc"
+priv const RUN: u32 = 0
+priv const SUBSCRIBE: u32 = 2
+priv const TREE: u32 = 4
+/// The magic, a length and a kind.
+priv const HEAD: u64 = 14
+/// More than any tree of windows.
+priv const MOST_TREE: u64 = 16 * 1024 * 1024
+/// One that says nothing for so long hangs.
+priv const SWAY_MS: u64 = 10_000
+
+/// A window of a program. Its place is the top left of what the program draws, and its size that without a shadow, in points.
+@derive(Eq, Show)
+pub struct Shown { id: i64, pid: i64, title: str, x: i64, y: i64, width: i64, height: i64, is_focused: bool }
+
+/// A connection to it, and what came and was not heard yet.
+pub linear struct Link { sock: std.os.Fd, priv came: std.bytes.Bytes = std.bytes.Bytes.new() }
+
+priv fn Link.to(path: str, kind: u32, what: str) -> Link needs { Talks } fails { Gone } {
+    let sock = std.os.unix_connect(path) catch { e => fail gone("its screen is gone: $e") }
+    let said = std.bytes.Bytes.new()
+    said.push_bytes(std.bytes.of_str(MAGIC))
+    number(mut said, what.len().to_u32())
+    number(mut said, kind)
+    said.push_bytes(std.bytes.of_str(what))
+    std.os.write_all(sock, said.view_of()) catch { e => { std.os.close_quiet(move sock); fail gone("its screen is gone: $e") } }
+    Link { sock }
+}
+
+pub fn Link.close(move l: Link) needs { Talks } { let Link { sock, .. } = move l; std.os.close_quiet(move sock) }
+
+/// What it says next, if it says it within that time.
+pub fn Link.hear(mut l: Link, ms: u64) -> Option<std.json.Value> needs { Talks } fails { Gone } {
+    loop {
+        if l.came.len() >= HEAD {
+            let end = HEAD + (number_at(l.came.view_of(), 6) ?? 0).to_u64()
+            if std.text.from_utf8_lossy(l.came.view_of()[..6]) != MAGIC || end > MOST_TREE { fail gone("its screen speaks no i3") }
+            if l.came.len() >= end {
+                let said = std.json.Value.parse_bytes(l.came.view_of()[HEAD..end]) catch { _ => fail gone("its screen speaks no i3") }
+                l.came.consume(end)
+                return .Some(said)
+            }
+        }
+        if !ready([(l.sock.borrow().raw_fd(), std.os.POLLIN)], ms)[0] { return .None }
+        let n = l.came.read_from_fd_upto(l.sock, 65536) catch { e => fail gone("its screen is gone: $e") }
+        if n == 0 { fail gone("its screen is gone") }
+    }
+}
+
+priv fn asks(path: str, kind: u32, what: str) -> std.json.Value needs { Talks } fails { Gone } {
+    let l = Link.to(path, kind, what)?
+    let said = try l.hear(SWAY_MS)
+    (move l).close()
+    said? ?? { fail gone("its screen does not answer") }
+}
+
+/// Be `size` large.
+pub fn resize(path: str, size: Size) needs { Talks } fails { Gone } {
+    let done = asks(path, RUN, "output * mode --custom ${size.width}x${size.height}@60Hz scale ${size.scale / 100}.${(size.scale % 100) / 10}${size.scale % 10}")?
+    let first = done.at(0) ?? .Null
+    if is_on(first, "success") { return }
+    fail gone(tile.word(first, "error") ?? "sway said no")
+}
+
+/// Asks each window to close, as a person would.
+pub fn closes(path: str) needs { Talks } fails { Gone } { for one in windows(path)? { let _ = asks(path, RUN, "[con_id=${one.id}] kill")? } }
+
+/// The windows that are open.
+pub fn windows(path: str) -> Vec<Shown> needs { Talks } fails { Gone } {
+    let all: Vec<Shown> = []
+    collect(asks(path, TREE, "")?, mut all)
+    all
+}
+
+/// Hears of each change of a window, until sway ends.
+pub fn changes(path: str) -> Link needs { Talks } fails { Gone } {
+    let l = Link.to(path, SUBSCRIBE, "[\"window\"]")?
+    let _ = l.hear(SWAY_MS) catch { no => { (move l).close(); fail no } }
+    l
+}
+
+priv fn is_on(node: std.json.Value, name: str) -> bool { if node.get_view(name) is .Some(yes) { yes.as_bool() == Option.Some(true) } else { false } }
+
+priv fn number_in(node: std.json.Value, name: str) -> Option<i64> { if node.get_view(name) is .Some(n) { n.as_i64() } else { .None } }
+
+/// A side of a rectangle. No screen is that large.
+priv fn side(node: std.json.Value, of: str, name: str) -> i64 {
+    let n = if node.get_view(of) is .Some(rect) { number_in(rect, name) ?? 0 } else { 0 }
+    std.num.min(std.num.max(n, -1_000_000), 1_000_000)
+}
+
+pub fn collect(node: std.json.Value, mut all: Vec<Shown>) {
+    // Only a window has both.
+    if number_in(node, "id") is .Some(id) { if number_in(node, "pid") is .Some(pid) {
+        all.push(Shown {
+            id, pid, title: tile.word(node, "name") ?? "",
+            x: side(node, "rect", "x") + side(node, "window_rect", "x"),
+            y: side(node, "rect", "y") + side(node, "window_rect", "y"),
+            width: side(node, "window_rect", "width"), height: side(node, "window_rect", "height"),
+            is_focused: is_on(node, "focused"),
+        })
+    } }
+    for inner in ["nodes", "floating_nodes"] {
+        if node.get_view(inner) is .Some(more) { for i in 0..more.len() { if more.at_view(i) is .Some(one) { collect(one, mut all) } } }
+    }
+}

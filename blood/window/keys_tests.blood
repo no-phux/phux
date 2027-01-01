@@ -1,0 +1,40 @@
+namespace window
+
+priv fn press(key: str, mods: u16, text: str, unshifted: u32 = 0) -> engine.KeyEvent fails { tile.NotRun } {
+    let e = tile.named(key)?[0].clone()
+    e.mods = mods
+    e.unshifted = unshifted
+    e.text = std.bytes.Bytes.from_vec(std.bytes.of_str(text))
+    e
+}
+
+test "a key goes by what it types and not by where it is" {
+    let k = Keyboard { is_mac: false }
+    // The A of a French keyboard is where the American Q is.
+    std.test.assert_eq("a", k.did(press("KeyQ", 0, "a")?), [Act.Mods(0), Act.Key(30, true)])
+    std.test.assert_eq("held", k.did(press("KeyQ", tile.CTRL, "", 'a')?), [Act.Key(30, false), Act.Mods(4), Act.Key(30, true)])
+    std.test.assert_eq("rest", k.rest(), [Act.Key(30, false), Act.Mods(0)])
+}
+
+test "a character of another keyboard gets a key once" {
+    let k = Keyboard { is_mac: false }
+    let first = k.types("é")
+    let .Keymap(map) = first[0].clone() else { assert false; return }
+    assert map.contains("key <K183> { [ U00E9 ] }")
+    assert first[1] == Act.Mods(0) && first[2] == Act.Key(183, true)
+    assert k.types("é").len() == 4
+    let maps = k.types("一丁丂七丄丅丆万丈三上下")
+    let last = ""
+    for act in maps { if act is .Keymap(map) { last = map.clone() } }
+    assert !last.is_empty() && !last.contains("U00E9")
+}
+
+test "every key has a number of its own" {
+    let all: Vec<u32> = [one.0 for one in typing()]
+    for one in named_keys() { assert one.1 > 0; all.push(one.1) }
+    for i in 0..all.len() { assert all[i] < SPARE || all[i] >= SPARE + SPARES.to_u32(); for j in 0..i { assert all[i] != all[j] } }
+    assert on_keyboard('M') == .Some((50, true)) && on_keyboard('/') == .Some((53, false)) && on_keyboard('~') == .Some((41, true))
+    assert place_of(tile.named("Digit7")?[0].key) == .Some(8) && place_of(tile.named("Quote")?[0].key) == .Some(40)
+    assert place_of(tile.named("F13")?[0].key) is .None
+    assert place_of(tile.named("Numpad7")?[0].key) == .Some(71)
+}
