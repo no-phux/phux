@@ -45,6 +45,8 @@ priv struct Doing {
     clicked: Option<(u64, (f64, f64), i64)> = .None,
     /// Its window lies on top, and still macOS does not count it as the one that takes keys, whatever is asked.
     stays_behind: bool = false,
+    /// Keys that are down for a dialog, and so for the whole Mac.
+    down: Vec<u16> = [],
 }
 
 /// The thread. Fork it.
@@ -53,8 +55,11 @@ pub fn Hands.works(h: Hands) needs { OnMac } {
     let target = match h.does.recv() ?? { return } { .Begins(target) => target, _ => return }
     let d = Doing { target }
     loop {
-        let what = h.does.recv() ?? { return }
-        d.does(what) catch { no => std.sys.Stdio.eprintln("something was not done in a window: ${no.why}") }
+        let what = h.does.recv() ?? { d.lets_go(); return }
+        d.does(what) catch { no => {
+            std.sys.Stdio.eprintln("something was not done in a window: ${no.why}")
+            d.lets_go()
+        } }
     }
 }
 
@@ -86,7 +91,7 @@ priv fn Doing.comes(mut d: Doing, types: bool) -> Place needs { OnMac } fails { 
     there
 }
 
-/// A window on top is not enough to type: its program has to be the one that takes keys.
+/// A window on top is not enough to type: its program has to be the one that takes keys. One that does not say counts as such.
 priv fn Doing.is_active(d: Doing, types: bool) -> bool needs { OnMac } { !types || d.stays_behind || Mac.is_active(d.target.pid()) != 0 }
 
 priv fn Doing.goes_to_front(mut d: Doing, types: bool) -> (Place, bool) needs { OnMac } fails { Gone } {
@@ -151,18 +156,39 @@ priv fn Doing.does(mut d: Doing, what: Does) needs { OnMac } fails { Gone } {
 
 priv fn taken_by_mac(how: i32) fails { Gone } { if how == 0 { fail gone("macOS takes no input") } }
 
-/// Whether a key may go to whatever takes keys on this Mac: on a screen always, or else while that is the program `only`.
-priv fn goes_to_all(only: i32, is_active: i32) fails { Gone } {
-    if only != 0 && is_active == 0 { fail gone("a dialog is open in it, and another program takes what is typed") }
+/// Whether the press of a key may go to whatever takes keys on this Mac, for a dialog of a program that says this of itself
+/// (`Mac.is_active`). One that hangs says nothing.
+priv fn goes_to_all(is_active: i32) fails { Gone } {
+    if is_active <= 0 { fail gone("a dialog is open in it, and it doesn't take what is typed now") }
 }
 
-/// A key goes to the program `own`. If that is 0, it goes to whatever takes keys now, and that is asked anew for each one.
+/// Whether this key goes to the whole Mac, with those that are `down` there: pressed for a dialog, or let go after that, whatever
+/// is in front by then.
+priv fn is_for_all(mut down: Vec<u16>, key: MacKey, for_dialog: bool) -> bool {
+    let was = down.contains(key.code)
+    if key.is_down {
+        if for_dialog && !was { down.push(key.code) }
+        return for_dialog
+    }
+    if was { down.retain(|one| one != key.code) }
+    was
+}
+
+/// Or macOS is left with a key that is held down.
+priv fn Doing.lets_go(mut d: Doing) needs { Mac } {
+    for code in d.down { let _ = Mac.key(code, 0, 0, [], 0) }
+    d.down.clear()
+}
+
+/// A key goes to the program `own`. If that is 0, it goes to whatever takes keys now, which has to be `only` unless that is 0 too.
+/// That is asked anew for each one.
 priv fn Doing.acts(mut d: Doing, act: Act, own: i32, only: i32) needs { OnMac } fails { Gone } {
     match act {
         .Holds(held) => d.held = held,
         .Types(key) => {
-            if only != 0 { goes_to_all(only, Mac.is_active(only))? }
-            taken_by_mac(Mac.key(key.code, if key.is_down { 1 } else { 0 }, flags(key.held), std.bytes.of_str(key.text), own))?
+            if key.is_down && only != 0 { goes_to_all(Mac.is_active(only))? }
+            let to = if is_for_all(mut d.down, key, only != 0) { 0 } else { own }
+            taken_by_mac(Mac.key(key.code, if key.is_down { 1 } else { 0 }, flags(key.held), std.bytes.of_str(key.text), to))?
         },
         // Of a screen with Linux.
         _ => {},

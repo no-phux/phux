@@ -57,11 +57,11 @@ static id element(const WindowAt *w, NSString *title, NSString **why) {
     return found.count == 1 ? found[0] : nil;
 }
 
-/* Whether that program takes what is typed on this Mac. One that does not say counts as such. */
+/* Whether that program takes what is typed on this Mac: 1, 0, or -1 if it does not say. */
 int32_t phux_window_is_active(int32_t pid) {
     @autoreleasepool {
         id is = asked((__bridge AXUIElementRef)program(pid), T("AXFrontmost"));
-        return is == nil || [is boolValue];
+        return is == nil ? -1 : [is boolValue] ? 1 : 0;
     }
 }
 
