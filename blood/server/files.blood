@@ -274,7 +274,9 @@ priv fn tried(program: str, left: str) -> Result<(), str> needs { std.sys.Proces
 }
 
 /// The `phux` in the folder of this program.
-pub fn phux_beside(program: str) -> str { "${program[..program.rfind("/") ?? 0]}/phux" }
+pub fn phux_beside(program: str) -> str {
+    if place.leaf(program) == "phuxd" { "${place.folder(program)}/phux" } else { program.clone() }
+}
 
 priv fn unreadable(why: str) -> edge.No { edge.No { outcome: .Failed, ..edge.No.new(.InternalError, "failed", why) } }
 

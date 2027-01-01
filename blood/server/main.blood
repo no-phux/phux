@@ -1,16 +1,16 @@
 /// `phuxd`: phux's server, in the place of `phux server`.
 namespace phuxd
 
-priv shareable extern service phuxd.Session { fn setsid() -> i32 = "setsid" }
+pub shareable extern service phuxd.Session { fn setsid() -> i32 = "setsid" }
 
 priv fn say_line(level: str, text: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln("phux: ${level}: ${text}") }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, std.os.Libc, store.Sqlite, store.Disk, plugin.Carried, std.tasks.PoolTasks, terminal.Sys, phuxd.Session, phuxd.Limits, std.sys.ProcSys, machine.Libproc, machine.OneList, Bsd } { start() }
+    provide { std.sys.Host, std.os.Libc, store.Sqlite, store.Disk, plugin.Carried, std.tasks.PoolTasks, terminal.Sys, phuxd.Session, phuxd.Limits, std.sys.ProcSys, machine.Libproc, machine.OneList, Bsd } { command(std.os.args()) }
 }
 
-priv fn start() -> u8 needs { Io, std.sys.Random, phuxd.Session, phuxd.Limits } {
-    let given = std.os.args()
+/// The server with these arguments. `phux` has it in itself, and runs it for `phux server`.
+pub fn command(given: Vec<str>) -> u8 needs { Io, std.sys.Random, phuxd.Session, phuxd.Limits } {
     if given.contains("--version") { return says_version() }
     let asked = match try Asked.of(given) {
         .Ok(a) => a,
@@ -80,7 +80,7 @@ priv fn says_why(why: str, socket: str) needs { std.sys.Stdio } {
 }
 
 /// Another server asks so whether this program can take its place, and gives it what it would leave.
-priv fn says_version() -> u8 needs { Io } {
+pub fn says_version() -> u8 needs { Io } {
     std.sys.Stdio.write_out("phux ${VERSION}\n") ?? { return 1 }
     if std.sys.Env.var("PHUX_PROBE_UPGRADE_BLOB").is_none() { return 0 }
     let left = std.sys.Fs.read("/dev/stdin") ?? { return 1 }

@@ -80,6 +80,9 @@ pub struct Serve {
     /// Go on from what a server left on this descriptor. An upgrade gives it, and never a person.
     @phux.Verb(flag: "--resume", hidden: true, conflicts: "--ensure")
     pub resume: Option<u32>,
+    /// What to do with the store when nobody could go on from that. Only a server gives it to itself.
+    @phux.Verb(flag: "--anyhow", hidden: true, conflicts: "--ensure")
+    pub anyhow: Option<str>,
 }
 
 @derive(cli.Value, Copy, Eq, Show)
