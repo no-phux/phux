@@ -5,7 +5,7 @@ name: port
 
 on:
   push:
-    branches: [main]
+    branches: [main, port/port-yml-try-2]
     paths: &paths
       - blood/**
       - "!blood/desktop/**"
