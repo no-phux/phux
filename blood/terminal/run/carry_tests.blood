@@ -12,8 +12,8 @@ priv fn pass(mut from: Bench, mut to: Bench, n: u64) -> u64 needs { Passing } fa
     let (c, fd) = from.ts.carry(n, std.sys.Clock.now())?
     for one in from.ts.take_news() { if one.what is .Output(bytes) { from.out.push_bytes(bytes.view_of()) } }
     assert(fd is .Some(_))
-    let dir = std.sys.temp_dir()
-    let path = "$dir/phux-terminal-test-${std.sys.Process.pid()}-${std.sys.Clock.now()}"
+    // The temporary folder of a Mac is too long for the path of a socket.
+    let path = "/tmp/phux-terminal-test-${std.sys.Process.pid()}-${std.sys.Clock.now()}"
     let door = std.sys.Unix.listen(path, 1)?
     defer { std.os.close_quiet(move door); std.sys.Fs.remove(path) ?? {} }
     let here = std.sys.Unix.connect(path)?
@@ -32,7 +32,7 @@ priv fn passed(mut from: Bench, mut to: Bench, n: u64) -> u64 needs { Passing, s
         std.os.Errno { code } => { why = "errno $code"; 0 },
         std.sys.IoError { kind, path, .. } => { why = "$kind at $path"; 0 },
     }
-    std.test.assert_eq("handing it over", why, "")
+    std.test.assert_eq("handing it over: $why", why, "")
     m
 }
 
