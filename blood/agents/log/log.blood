@@ -57,6 +57,9 @@ pub struct Log {
     pub ended: Option<u64> = .None,
     seq: u64 = 0,
     added: Vec<Addition> = [],
+    stops: Vec<WasStopped> = [],
+    /// Whether its agent can be talked with here, as far as that is known. Each server process finds that out anew.
+    pub offer: Option<TalkOffer> = .None,
     records: std.VecDeque<str>,
     /// How many bytes they have, and the most that are kept.
     pub bytes: u64 = 0,
@@ -74,11 +77,12 @@ priv struct SessionDetail {
     @std.Json(omit_empty) pid: Option<i32>,
     activity: str,
     @std.Json(omit_empty) over: Option<bool>,
+    @std.Json(omit_empty) talk: Option<TalkOffer> = .None,
 }
 
 priv fn Log.detail(l: Log) -> SessionDetail {
     let a = l.about.clone()
-    SessionDetail { provider: a.provider, native_id: a.native_id, fresh: a.fresh, pid: a.pid, activity: name_of(l.does), over: if l.ended is .Some(_) { .Some(true) } else { .None } }
+    SessionDetail { provider: a.provider, native_id: a.native_id, fresh: a.fresh, pid: a.pid, activity: name_of(l.does), over: if l.ended is .Some(_) { .Some(true) } else { .None }, talk: if l.ended is .Some(_) { .None } else { l.offer.clone() } }
 }
 
 priv fn name_of(does: wire.Activity) -> str { match does { .Unknown => "unknown", .Idle => "idle", .Working => "working", .NeedsYou => "needs_you", .Done => "done" } }
@@ -174,7 +178,7 @@ pub fn Log.written(l: Log) -> str {
     let about = std.json.encode(l.about)
     let over = if l.ended is .Some(at) { ",\"over\":true},\"seq\":${l.seq},\"ended\":$at" } else { "},\"seq\":${l.seq},\"ended\":null" }
     let added = [a.text() for a in l.added]
-    let out = "{\"says\":${about[..about.len() - 1]},\"activity\":\"${name_of(l.does)}\"$over,\"added\":[${std.text.join(added, ",")}],\"stopped\":[]}\n"
+    let out = "{\"says\":${about[..about.len() - 1]},\"activity\":\"${name_of(l.does)}\"$over,\"added\":[${std.text.join(added, ",")}],\"stopped\":[${std.text.join([s.text() for s in l.stops], ",")}]}\n"
     let all: Vec<str> = [out]
     for at in 0..l.records.len() { if l.records.get(at).cloned() is .Some(line) { all.push(line) } }
     std.text.join(all, "")
@@ -205,6 +209,7 @@ pub fn log_from(text: str, most: u64) -> Log fails { Bad } {
         let (said, operation) = (std.json.decode<AdditionRead>(items[i].encode()) ?? { continue }, wire.part_from<wire.OperationId>(of.encode()) ?? { continue })
         l.added.push(Addition { operation, seq: said.seq, ts_ms: said.ts_ms, asks: said.asks })
     } }
+    if all.get_view("stopped").cloned() is .Some(.List { items }) { for i in 0..items.len() { if stop_from(items[i]) is .Some(one) { l.stops.push(one) } } }
     let rest = text[end + 1..].clone()
     for line in rest.split("\n") { if !line.is_empty() { l.keeps("$line\n") } }
     l

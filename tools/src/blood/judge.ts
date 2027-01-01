@@ -67,8 +67,11 @@ export function verdict(
   return { lines, code: broken.length > 0 ? 1 : 0 };
 }
 
+/** So much longer the store takes for each change with `--late`: whoever counts on a quick disk is found. */
+const LATE_MS = "300";
+
 /** Run the tests that `what` selects against `server`. Listed ones that fail are an error. */
-export async function judge(server: string, what: string): Promise<number> {
+export async function judge(server: string, what: string, late = false): Promise<number> {
   if (!existsSync(server)) throw new Failure(`there is no ${server}`);
   const browser = hasBrowser(process.env);
   const listed = readJudges(browser);
@@ -77,8 +80,10 @@ export async function judge(server: string, what: string): Promise<number> {
   if (!browser) console.log(`left out: ${named(BROWSER_LIST).length} that need a browser`);
   forget();
   try {
-    const all = await runTests(["--tests"], ["--profile", "judge", "-E", filter], {
+    const profile = late ? "judge-late" : "judge";
+    const all = await runTests(["--tests"], ["--profile", profile, "-E", filter], {
       PHUX_TEST_SERVER: server,
+      ...(late ? { PHUX_TEST_STORE_WAIT_MS: LATE_MS } : {}),
     });
     const fresh = [...all].flatMap(([test, ok]) => (ok && !listed.includes(test) ? [test] : []));
     const idle = new Set<string>();

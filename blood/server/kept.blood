@@ -37,7 +37,7 @@ pub enum Then {
 pub struct Beside { pub options: Vec<wire.Opaque> = [], pub saved: Option<(wire.BlockKey, wire.Opaque)> = .None, pub filled: Option<state.Filled> = .None, pub runs: Option<wire.Digest> = .None, pub forget: Option<(wire.BlockKey, Option<str>)> = .None }
 
 /// `becomes` is what the records get once the store has it. Until then everybody sees and is judged by what was kept last.
-priv struct Pending { number: u64, done: state.Done, ask: state.Ask, becomes: state.Few, then: Then, at: wire.Stamp, homes: Vec<store.Lines> = [] }
+priv struct Pending { number: u64, done: state.Done, ask: state.Ask, becomes: state.Few, then: Then, by: Option<Doer>, at: wire.Stamp, homes: Vec<store.Lines> = [] }
 
 /// What waits until the records can be changed again.
 pub enum Later {
@@ -201,7 +201,8 @@ pub fn Host.change_as(mut h: Host, operation: wire.OperationId, caller: state.Ca
     let given = h.given(caller, rights, ask, beside.filled)
     given.runs = beside.runs
     let (done, becomes) = h.m.would_be(operation, ask, move given, caller)?
-    let pending = Pending { number: 0, done, ask: ask.clone(), becomes, then: then.clone(), at: h.at }
+    let by: Option<Doer> = if then is .Client { client, .. } { h.doer(client) } else { .None }
+    let pending = Pending { number: 0, done, ask: ask.clone(), becomes, then: then.clone(), by, at: h.at }
     if pending.done.deltas.is_empty() { h.landed(pending); return }
     let t = store.Transition { journal_seq: h.kept.journal + 1, now: h.at, deltas: pending.done.deltas.clone(), receipt: pending.done.receipt.clone() }
     for delta in t.deltas {
@@ -260,6 +261,7 @@ pub fn Host.was_not_kept(mut h: Host, p: Pending, why: store.Error) {
 pub fn Host.landed(mut h: Host, p: Pending) {
     h.m.take_in(p.becomes)
     h.m.follow_receipts(p.done)
+    if p.by is .Some(by) { if p.ask is .Op(op) { h.logs_change(by, op, p.done) } }
     if p.then is .Client { client, request_id } { h.say_applied(client, request_id, p.done) }
     h.says_it_has_it(p.then)
     // Nobody else ends it now.

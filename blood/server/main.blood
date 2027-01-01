@@ -155,14 +155,16 @@ priv fn in_place(move begun: Begun, signals: std.sys.SignalWatcher, asked: Asked
     let Begun { address, door, kept, host, edge, runs_edge, before } = move begun
     let (rules, notes): (Rules, Vec<str>) = (host.rules.clone(), [])
     if rules.unread is .Some(why) { notes.push(if rules.is_unknown { "only the least is allowed, as nobody knows what the settings say: $why. Mend them and run `phux config reload`" } else { "the settings stay as they were before the upgrade: $why" }) }
+    let writer = log_writer(if edge.is_empty() { own_edge(address.path) } else { edge[0].clone() }, place.store(address.path))
+    host.log.has_writer = !writer.is_empty()
+    if writer.is_empty() { notes.push("nothing of what happens is in a signed log: there is no phux-edge beside this program") }
+    host.has_full_log = asked.policy.has_full_log
     let reaches: Vec<(str, str)> = []
     let doors = address.opens_aloud(move door, mut reaches, mut notes)
     drops_builds(address.path)
     host.has_edge = !edge.is_empty()
-    if edge.is_empty() {
-        host.key_files = files_of_keys(std.sys.Env.var_non_empty("PHUX_WORKLOAD_KEYS"), place.state_dir())
-        host.may_have_keys = is_there_a_key(host.key_files)
-    }
+    host.key_files = files_of_keys(std.sys.Env.var_non_empty("PHUX_WORKLOAD_KEYS"), place.state_dir())
+    host.may_have_keys = is_there_a_key(host.key_files)
     if asked.policy.no_share is .Some(why) { notes.push("nothing is shared: $why") }
     host.socket = address.path.clone()
     host.came = came_to(place.store(address.path))
@@ -186,7 +188,7 @@ priv fn in_place(move begun: Begun, signals: std.sys.SignalWatcher, asked: Asked
         host.knows_programs(memory)
         host.was = memory
     } else if asked.first is .Some(first) { host.begins_with(first, host.shell) }
-    let end = try serve(mut host, move kept, move settings, Sessions.new(log_bytes), move doors, signals, asked.alone_ns, move runs, edge, move runs_edge, files)
+    let end = try serve(mut host, move kept, move settings, Sessions.new(log_bytes), move doors, signals, asked.alone_ns, move runs, Helpers { edge, writer }, move runs_edge, files)
     address.leave()
     if end is .Err(why) { fail Refused { why: "the system can not wait for connections: $why" } }
 }
@@ -204,6 +206,12 @@ priv fn edge_words(at: str, socket: str, asked: Asked, phux: str) -> Vec<str> ne
         asked.listens({ name => place.unit.value(m, body, name) })
     } }
     asked.edge_args(at, socket, phux)
+}
+
+/// Who signs and writes the log of what happens, and where: beside the store. It is the same program as the edge.
+priv fn log_writer(at: str, folder: str) -> Vec<str> needs { std.sys.Fs } {
+    if (try std.sys.Fs.stat(at)).is_err() { return [] }
+    [at.clone(), "--log", "$folder/audit"]
 }
 
 /// So long the edge has to say that it would start.

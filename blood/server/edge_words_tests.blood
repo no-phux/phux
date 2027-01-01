@@ -5,9 +5,9 @@ namespace phuxd
 priv struct Example { to: str, then: str, why: str, line: str }
 
 /// From wherever in the repo the tests run. `to` is the side that reads them.
-priv fn examples(to: str) -> Vec<Example> needs { std.sys.Fs } fails { Misread } {
+priv fn examples(file: str) -> Vec<Example> needs { std.sys.Fs } fails { Misread } {
     for up in ["", "../", "../../", "../../../"] {
-        let text = std.sys.Fs.read_text("${up}crates/phux-edge/words/to-$to.jsonl") ?? { continue }
+        let text = std.sys.Fs.read_text("${up}crates/phux-edge/words/$file.jsonl") ?? { continue }
         let all: Vec<Example> = []
         for line in text.split("\n") { if !line.is_empty() { all.push(std.json.decode<Example>(line) ?? { fail Misread { why: "the example is no JSON: $line" } }) } }
         return all
@@ -26,7 +26,7 @@ priv fn then(line: str) -> str {
 
 test "each line of the edge is read as the edge means it" {
     provide { std.sys.Host } {
-        let all = [one.clone() for one in examples("server")?]
+        let all = [one.clone() for one in examples("to-server")?]
         assert all.len() > 50
         for one in all { std.test.assert_eq(one.line, then(one.line), one.then) }
     }
@@ -34,7 +34,7 @@ test "each line of the edge is read as the edge means it" {
 
 test "the edge reads each line that this server says" {
     provide { std.sys.Host } {
-        let all = [one.clone() for one in examples("edge")? if one.then == "taken"]
+        let all = [one.clone() for one in examples("to-edge")? if one.then == "taken"]
         let key = wire.BlockKey.from_text("aebagbafaydqqcikbmga2dqpca")?
         let host = wire.HostKey.from_text("aebagbafaydqqcikbmga2dqpca")?
         let grant = "{\"gateway\":\"https://push.example/v1/push\",\"grant\":\"0123456789abcdef\",\"host\":\"mini\"}"

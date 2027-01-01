@@ -82,6 +82,8 @@ pub struct Talk {
     /// has the same session open.
     @config.Setting(key: "only_reads")
     pub only_reads: bool,
+    /// What else it does for a person who uses phux in place of the terminal: `tell`, `stop` and `answer`.
+    pub can: Vec<str> = [],
     /// Names of variables that it gets as the agent has them, such as the one that says where the agent keeps its
     /// files.
     pub env: Vec<str> = [],
