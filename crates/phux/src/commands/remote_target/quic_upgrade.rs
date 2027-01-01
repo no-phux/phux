@@ -88,7 +88,7 @@ pub(crate) fn quic_candidate(entry: &RemoteEntry) -> Option<String> {
         // loopback `wss://` is a local test listener: guessing its QUIC port
         // would dial whatever else on this machine owns 8788.
         Endpoint::Ws(url) => kept.map(str::to_owned).or_else(|| {
-            if endpoint_port(&url) != Some(phux_server::runtime::DEFAULT_WS_PORT) {
+            if endpoint_port(&url) != Some(phux_edge::runtime::listeners::DEFAULT_WS_PORT) {
                 return None;
             }
             let host = endpoint_host(&url).filter(|host| !is_loopback(host))?;

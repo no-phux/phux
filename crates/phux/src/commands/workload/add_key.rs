@@ -7,7 +7,7 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
 use jiff::Timestamp;
-use phux_server::workload::{
+use phux_edge::workload::{
     self, ClientMaterial, MAX_MATERIAL_BYTES, PreparedEnrollment, WorkloadError, WorkloadPaths,
 };
 use serde_json::json;

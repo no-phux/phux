@@ -44,7 +44,7 @@ pub(super) fn mint_relay_link(
     // pair through a relay: the plain relayed stream is retired.
     // Refused before anything is minted.
     let Some(authority) =
-        phux_server::transport::tls::presented_authority(&resolve_certificate_paths(None).cert)
+        phux_edge::transport::tls::presented_authority(&resolve_certificate_paths(None).cert)
             .ok()
             .flatten()
     else {
