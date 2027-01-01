@@ -137,3 +137,24 @@ test "splitting a pane on a compact phone starts a smooth slide-in from the prev
     assert s.app.windows[0].settling_slide()
     assert s.app.windows[0].slide is .Some(x) && x.to.pane == next && x.committed
 }
+
+test "a swipe goes on under the finger when another connection takes the place of the one it began on" {
+    let s = held(393.0, 852.0)?
+    s.app.windows[0].to_front()
+    s.did = true
+    let _ = s.turn(2)?
+    let msg = s.app.windows[0].swipe(200.0, 320.0, -20.0) ?? { assert false; return }
+    s.app.windows[0].begin_slide(msg, -20.0)
+    assert s.app.windows[0].track_slide(-120.0) && live_slide(s.app.windows[0]).0 == -120.0
+    // Nothing moves while no pane is there.
+    let focus = std.mem.replace(mut s.app.windows[0].facts.focus, .None)
+    assert !slide_visible(s.app.windows[0])
+    s.app.windows[0].facts.focus = focus
+    s.app.lines[0].id.gen += 1
+    s.did = true
+    let _ = s.turn(3)?
+    let w: view Window = s.app.windows[0]
+    assert w.facts.focus is .Some(on) && on.line == s.app.lines[0].id
+    std.test.assert_eq("the sheet under the finger", live_slide(w).0, -120.0)
+    assert w.same_destination(-120.0)
+}
