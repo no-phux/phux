@@ -1,6 +1,6 @@
 /// C shapes and helpers shared by every exported function. Field order and enum values follow
 /// libghostty-vt 1.x (`include/ghostty/vt/*.h`); phux's Rust bindings assert the same layouts.
-namespace engine
+namespace ghostty
 
 pub const OK: i32 = 0
 pub const OUT_OF_MEMORY: i32 = -1
@@ -65,17 +65,6 @@ pub extern service Call {
 @repr(C) @derive(Copy)
 pub struct CStrView { pub ptr: Slot, pub len: u64 }
 
-@repr(C) @derive(Copy, Eq)
-pub struct CRgb { pub r: u8, pub g: u8, pub b: u8 }
-
-/// `GhosttyStyleColor`: the payload is a union of a palette index and an RGB triple, so `r` is
-/// also the palette index.
-@repr(C) @derive(Copy)
-pub struct CColor { pub tag: u8, pub r: u8, pub g: u8, pub b: u8 }
-
-@repr(C) @derive(Copy)
-pub struct CStyle { pub fg: CColor, pub bg: CColor, pub underline: CColor, pub flags: u16, pub reserved: u16 }
-
 @repr(C) @derive(Copy)
 pub struct CGridRef { pub node: Slot, pub x: u16, pub y: u16 }
 
@@ -92,9 +81,6 @@ pub struct CScroll { pub tag: i32, pub pad0: i32, pub value: i64, pub pad1: u64 
 
 @repr(C) @derive(Copy)
 pub struct CScrollbar { pub total: u64, pub offset: u64, pub len: u64 }
-
-@repr(C) @derive(Copy)
-pub struct CModeConfig { pub mode: u16, pub value: bool }
 
 @repr(C) @derive(Copy)
 pub struct CSelection { pub start: CGridRef, pub end: CGridRef, pub rectangle: bool }
@@ -193,6 +179,3 @@ pub fn ghostty_free(allocator: Option<Addr>, ptr: Option<Addr>, len: std.ffi.CSi
 /// `GhosttyReader` and `GhosttyWriter`: a function and the value it is called with.
 @repr(C) @derive(Copy)
 pub struct CReader { pub call: Slot, pub user: Slot }
-
-@repr(C) @derive(Copy)
-pub struct CPosition { pub x: f32, pub y: f32 }

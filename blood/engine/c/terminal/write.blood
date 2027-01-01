@@ -1,0 +1,110 @@
+/// Feeding the engine, and calling back for what it hands out on the way. A callback may ask the same
+/// terminal, so the terminal is back in its box before one runs.
+namespace ghostty
+
+pub fn write(t: Addr, data: [u8]) needs { std.Unsafe, Heap, Call, std.os.Libc, Media } {
+    let .Some(term) = take(t) else { return }
+    // libghostty answers a settings query that is cancelled as one it does not know.
+    let cancelled = data.len() > 0 && (data[0] == 0x18u8 || data[0] == 0x1Au8)
+        && std.bytes.starts_with(term[0].tail.view_of(), std.bytes.of_str("\x1bP$$q"))
+    if term[0].held.len() == 0 {
+        give(t, move term)
+        if cancelled { reply(t, std.bytes.of_str("\x1bP0$$r\x1b\\")) }
+        run(t, data)
+        return
+    }
+    let joined = std.mem.take(mut term[0].held)
+    give(t, move term)
+    joined.push_bytes(data)
+    run(t, joined.view_of())
+}
+
+priv fn run(t: Addr, data: [u8]) needs { std.Unsafe, Heap, Call, std.os.Libc, Media } {
+    let at: u64 = 0
+    while at < data.len() {
+        let .Some(term) = take(t) else { return }
+        let (next, step) = engine.advance(mut term[0], data, at)
+        if step is .Transfer(request) { step = engine.complete_graphics(mut term[0], read_medium(term[0], request)) }
+        let events: Vec<vt.Event> = []
+        term[0].vt.drain_events(mut events)
+        give(t, move term)
+        if step is .Decode { decode_images(t, mut events) }
+        deliver(t, move events)
+        perform(t, data, move step)
+        at = next
+    }
+}
+
+/// Sends replies and bells. Blood's other events are repeated in more detail by `perform`.
+pub fn deliver(t: Addr, move events: Vec<vt.Event>) needs { std.Unsafe, Heap, Call } {
+    for e in move events {
+        match e {
+            .Reply(bytes) => reply(t, bytes.view_of()),
+            .Bell => notify(t, OPT_BELL),
+            .OscExt(.ProgramStatus { status, .. }) => program_status(t, status),
+            _ => {},
+        }
+    }
+}
+
+pub fn reply(t: Addr, bytes: [u8]) needs { std.Unsafe, Call } {
+    let fp = hook(t, OPT_WRITE_PTY)
+    if fp != 0 { Call.bytes(fp, t, user(t), bytes) }
+}
+
+pub fn notify(t: Addr, option: u64) needs { std.Unsafe, Call } {
+    let fp = hook(t, option)
+    if fp != 0 { Call.event(fp, t, user(t)) }
+}
+
+priv fn perform(t: Addr, data: [u8], move step: engine.Step) needs { std.Unsafe, Heap, Call } {
+    match move step {
+        .Plain | .DefaultCursor | .Instead { .. } | .EraseOpen(_) | .Screen | .Wiped { .. } | .Transfer(_) | .Decode => {},
+        .StatusQuery(end) => if hook(t, OPT_PROGRAM_STATUS) != 0 {
+            reply(t, std.bytes.of_str("\x1b]7501;?:states=idle,working,done,blocked,error:kinds=permission,question,auth${end}"))
+        },
+        .Osc { from, to } => osc(t, data[from..to]),
+        .Size(kind) => report_size(t, kind),
+        .Title => report_title(t),
+        .Scheme => report_scheme(t),
+        .Reply(text) => reply(t, std.bytes.of_str(text)),
+        .Hold(held) => render_hold(t, held),
+        .Reset => { clear_progress(t); clear_program_status(t); notify(t, OPT_RESET) },
+    }
+}
+
+/// Tells the host to stop or resume drawing around synchronized output.
+pub fn render_hold(t: Addr, held: bool) needs { std.Unsafe, Call } {
+    let fp = hook(t, OPT_RENDER_HOLD)
+    if fp != 0 { Call.hold(fp, t, user(t), held) }
+}
+
+priv fn report_size(t: Addr, kind: u64) needs { std.Unsafe, Heap, Call } {
+    let fp = hook(t, OPT_SIZE)
+    if fp == 0 { return }
+    let out = c_memory(16)
+    defer c_release(out.slot())
+    let _ = store<engine.SizeReport>(out, engine.SizeReport { rows: 0, cols: 0, cell_w: 0, cell_h: 0 })
+    if !Call.fill(fp, t, user(t), out) { return }
+    let s = load<engine.SizeReport>(out)
+    let text = engine.size_report(match kind { 14 => 1, 16 => 2, 18 => 3, _ => 4 }, s)
+    reply(t, std.bytes.of_str(text))
+}
+
+priv fn report_title(t: Addr) needs { std.Unsafe, Call } {
+    let .Some(term) = take(t) else { return }
+    let on = term[0].title_report
+    let text = "\x1b]l${term[0].vt.title()}\x1b\\"
+    give(t, move term)
+    if on { reply(t, std.bytes.of_str(text)) }
+}
+
+priv fn report_scheme(t: Addr) needs { std.Unsafe, Heap, Call } {
+    let fp = hook(t, OPT_COLOR_SCHEME)
+    if fp == 0 { return }
+    let out = c_memory(4)
+    defer c_release(out.slot())
+    let _ = store<i32>(out, 0)
+    if !Call.fill(fp, t, user(t), out) { return }
+    reply(t, std.bytes.of_str(if load<i32>(out) == 1 { "\x1b[?997;1n" } else { "\x1b[?997;2n" }))
+}
