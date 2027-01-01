@@ -181,8 +181,9 @@ fn json_contract_violation(path: &str, out: &std::process::Output) -> Option<Str
                 .lines()
                 .all(|line| serde_json::from_str::<serde_json::Value>(line).is_ok())
     };
-    if status == 0 || REPORTS_ON_FAILURE.contains(&path) {
-        let text = stdout.trim();
+    let text = stdout.trim();
+    // Such a verb may also refuse what it was told, and then it is as any other.
+    if status == 0 || (REPORTS_ON_FAILURE.contains(&path) && !text.is_empty()) {
         return (text.is_empty() || !parses(text))
             .then(|| format!("exit {status} without JSON on stdout: {stdout:?}"));
     }

@@ -20,3 +20,16 @@ test "a unit of a shape that nobody here writes is left alone" {
     for body in ["", LAUNCHD.replace(">server<", ">run<")] { assert launchd_hub(body) is .Strange(_) }
     assert script_hub("phux server") is .Strange(_)
 }
+
+test "a unit that is a link stays one, and the file that it leads to has the word" {
+    provide { std.sys.Host } {
+        let root = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move root)
+        let (real, link) = ("${root.path()}/dotfiles.service", "${root.path()}/phux.service")
+        std.sys.Fs.write(real, std.bytes.of_str("ExecStart=/p server\n"))?
+        std.sys.Fs.symlink("dotfiles.service", link)?
+        rewritten(link, "ExecStart=/p server --hub\n")?
+        assert std.sys.Fs.read_link(link)? == "dotfiles.service"
+        assert std.sys.Fs.read_text(real)? == "ExecStart=/p server --hub\n"
+    }
+}
