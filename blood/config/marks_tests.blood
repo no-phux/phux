@@ -1,0 +1,36 @@
+namespace config
+
+test "the marks for shells are those of the repository" {
+    provide { std.sys.Host } { for (name, marks) in [("zsh", ZSH_MARKS), ("bash", BASH_MARKS), ("fish", FISH_MARKS)] {
+        assert marks == checked_in("crates/phux/src/commands/shell_integration/phux.${name}")?
+    } }
+}
+
+test "a page has every table below its name, and reads back" {
+    let text = "a = \"x\\ny\"\nb = [1, 2]\n\n[t.u]\nc = true\n\n[[t.v]]\nd = 'a\"b'\n\n[[t.v]]\ne = \"\"\"it's \" x\"\"\"\n\n[z]\n"
+    let value = parse(text, "")?
+    let page = toml_page(value)
+    assert shown(.Some(parse(page, "")?)) == shown(.Some(value))
+    assert page == text.replace("\"x\\ny\"", "\"\"\"\nx\ny\"\"\"")
+}
+
+test "a starter changes nothing" {
+    provide { std.sys.Host } {
+        assert toml_page(parse(starter(.None), "")?).is_empty()
+        assert starter(.Some("/a/b.toml")).contains("\nextends = [\"/a/b.toml\"]\n\n# [")
+    }
+}
+
+test "a key is found however its tables are written, and what can not work is left out" {
+    let text = "# mine\n[keybindings.global]\n\"M-Enter\" = \"toggle-zoom\"\n\n[keybindings.modes]\nresize = { x = \"exit-mode\" }\n"
+    assert set_on(text, ["keybindings", "global", "M-Enter"]) == .Some(3)
+    assert set_on(text, ["keybindings", "modes", "resize", "x"]) == .Some(6)
+    assert set_on(text, ["keybindings", "modes", "resize", "y"]) is .None
+    assert set_on("\n[a.\"%\"]\nb = 1\n", ["a", "%"]) == .Some(2)
+    provide { std.sys.Host } {
+        let k = load_text("[keybindings]\nprefix = \"nope\"\n[keybindings.global]\n\"Q-x\" = \"detach\"\n\"M-a\" = \"detach\"\n\"M-a b\" = \"detach\"\n", "/c.toml", Limits {})?.config.keybindings
+        let gone = k.settle()
+        assert k.prefix == "C-a" && k.global.all.len() == 1 && gone.len() == 3
+        assert gone[1].text() == "keybinding \"M-a b\": ambiguous prefix: 'M-a b' is both a binding and a prefix"
+    }
+}
