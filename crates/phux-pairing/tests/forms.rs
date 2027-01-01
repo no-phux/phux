@@ -340,6 +340,12 @@ fn words_that_are_not_known_end_it() -> Tested {
         // Nothing is on descriptor 3.
         &["enroll-link", "--", "box"],
         &["join"],
+        &["workload"],
+        &["workload", "nothing"],
+        &["workload", "authority", "--init", "--rotate"],
+        &["workload", "add-key", "--expires-in", "1"],
+        &["workload", "grant", "--", "one"],
+        &["workload", "sync-managed", "one", "two"],
         &["ticket", "--expires-in", "soon", "--", "box"],
         &["ticket", "--expires-in", "59", "--", "box"],
         &["ticket", "--expires-in", "86401", "--", "box"],
@@ -371,6 +377,65 @@ fn words_that_are_not_known_end_it() -> Tested {
 }
 
 /// Read at run time, as the tests may run in another checkout.
+/// Everything that `phux workload` does, with its own words in the answer.
+#[test]
+fn keys_are_signed_listed_and_taken_back() -> Tested {
+    let home = Home::new()?;
+    let asks = |words: &[&str], given: &str| -> Tested<(Value, Option<i32>)> {
+        let mut edge = home.edge(&[&["workload"], words].concat());
+        let mut edge = edge
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()?;
+        let mut stdin = edge.stdin.take().ok_or("no stdin")?;
+        // Most read nothing of it.
+        let _ = stdin.write_all(given.as_bytes());
+        drop(stdin);
+        let said = edge.wait_with_output()?;
+        Ok((answer(&said)?, said.status.code()))
+    };
+    let (missing, code) = asks(&["authority"], "")?;
+    assert_eq!(
+        (&missing["error"]["code"], code),
+        (&json!("workload"), Some(1))
+    );
+    let (made, code) = asks(&["authority", "--init"], "")?;
+    assert_eq!(code, Some(0), "{made}");
+    assert_eq!(made["payload"], Value::Null);
+
+    let request = rcgen::CertificateParams::new([])?
+        .serialize_request(&rcgen::KeyPair::generate()?)?
+        .pem()?;
+    let adds = [
+        "add-key",
+        "--scope",
+        "observe@host",
+        "--scope",
+        "input@host",
+    ];
+    let adds = [&adds[..], &["--expires-in", "3600", "--cert-stdout"]].concat();
+    let (added, code) = asks(&adds, &request)?;
+    assert_eq!(code, Some(0), "{added}");
+    let chain = added["payload"].as_str().ok_or("no certificate")?;
+    assert!(chain.starts_with("-----BEGIN CERTIFICATE-----"));
+    let id = added["document"]["credential_id"].as_str().ok_or("no id")?;
+    for (verb, count) in [("grant", 3), ("ungrant", 2)] {
+        let (done, code) = asks(&[verb, "--", id, "create@host"], "")?;
+        assert_eq!(code, Some(0), "{done}");
+        let (listed, _) = asks(&["list"], "")?;
+        let scopes = &listed["document"]["credentials"][0]["scopes"];
+        assert_eq!(scopes.as_array().map(Vec::len), Some(count), "{listed}");
+        assert!(listed["prose"][0].is_string());
+    }
+    assert_eq!(asks(&["revoke", "--", id], "")?.1, Some(0));
+    assert_eq!(
+        asks(&["list"], "")?.0["document"]["credentials"][0]["status"],
+        "revoked"
+    );
+    Ok(())
+}
+
 fn edge_bin() -> String {
     ["CARGO_BIN_EXE_phux-edge", "NEXTEST_BIN_EXE_phux-edge"]
         .into_iter()

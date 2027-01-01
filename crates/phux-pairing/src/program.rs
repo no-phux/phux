@@ -18,6 +18,7 @@ mod share_link;
 mod sign_in;
 mod ticket;
 mod words;
+mod workload;
 
 use std::ffi::OsString;
 use std::process::ExitCode;
@@ -68,6 +69,7 @@ fn form(words: Words) -> Option<(Form, Words)> {
         ("looks-again", "--ssh") => sign_in::looks_again,
         ("revoke-satellite", _) => revoke_satellite::run,
         ("share-link", _) => share_link::run,
+        ("workload", _) => workload::run,
         _ => return None,
     };
     Some((form, words))
