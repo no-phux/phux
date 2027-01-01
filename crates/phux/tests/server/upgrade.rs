@@ -17,6 +17,7 @@ use crate::life::{command, made, session, state};
 use crate::person::configure;
 use crate::server::{Server, runs, serving, until};
 
+mod awake;
 #[cfg(target_os = "linux")]
 mod script;
 

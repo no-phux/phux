@@ -111,7 +111,7 @@ pub fn Host.says_it_has_it(mut h: Host, then: Then) {
             let (at, run) = (h.here(row.block), run.id)
             h.says_announced(maker, what.request_id, if is_new { .New(wire.AnnouncedNew { block: at, run }) } else { .Known(wire.AnnouncedKnown { block: at, run }) })
             h.says_who_is_away([row.block])
-            if what.what.status is .Some(status) { let news = h.live.status(h.m, row.block, status, h.at); h.announce(news) } else if what.what.clear.contains(.Known(.Status)) {
+            if what.what.status is .Some(status) { let news = h.live.status(h.m, row.block, status, h.at); h.announce(news); h.stirred() } else if what.what.clear.contains(.Known(.Status)) {
                 let news = h.live.status(h.m, row.block, wire.Status {}, h.at)
                 h.announce(news)
             }
