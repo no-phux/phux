@@ -115,6 +115,7 @@ pub fn Host.withholds(mut h: Host, client: u32, ask: wire.FromClient) -> bool {
 /// This server goes on: what waited is done now.
 priv fn Host.hears_withheld(mut h: Host) {
     h.upgrading.withholds = false
+    h.tries_what_is_left()
     h.upgrading.weighs = 0
     h.is_upgraded = false
     for one in std.mem.take(mut h.upgrading.withheld) {
@@ -230,6 +231,7 @@ pub fn Loop.was_tried(mut l: Loop, mut host: Host, said: Result<(), str>, now: u
     }
     if up.step is .Looks {
         host.upgrading.withholds = true
+        host.leaves_for_next()
         l.shuts_door()
         l.outside.tell(.Hold(true))
         up.step = .Calms

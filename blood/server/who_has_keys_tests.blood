@@ -80,6 +80,14 @@ priv fn Bench.comes_back(mut b: Bench) -> wire.BlockKey fails { wire.Fault, stat
     block
 }
 
+/// Its creator has said what runs, and the edge is asked once more.
+priv fn Bench.begins_coming_back(mut b: Bench) fails { Misread } {
+    b.h.everybody_is(b.questions()[0], WhoIsPaired { all: .Some(Everybody {}) })
+    let (_, .Some(asked)) = b.told() else { fail Misread { why: "its creator was not asked" } }
+    b.h.reviewed(creator.Reviewed { request_id: asked.request_id, generation: asked.generation, options: asked.options.clone(), summary: wire.StartSummary { argv: ["make"] }, needs_owner: false })
+    b.stores(with_rest())
+}
+
 test "the first run of a block waits for no edge" {
     let b = new_bench()?
     b.says_paired(.Some([key_to(b.block(b.ours)?)?]))
@@ -118,12 +126,7 @@ test "what comes back stays as it is while nobody can say who is paired, and run
     for at_start in [false, true] {
         let b = new_bench()?
         let block = b.comes_back()?
-        if at_start {
-            b.h.everybody_is(b.questions()[0], WhoIsPaired { all: .Some(Everybody {}) })
-            let (_, .Some(asked)) = b.told() else { assert false; return }
-            b.h.reviewed(creator.Reviewed { request_id: asked.request_id, generation: asked.generation, options: asked.options.clone(), summary: wire.StartSummary { argv: ["make"] }, needs_owner: false })
-            b.stores(with_rest())
-        }
+        if at_start { b.begins_coming_back()? }
         b.h.makers[0].told = []
         b.h.notes = []
         b.waits_for(70_000_000_000)
@@ -183,6 +186,35 @@ test "an edge that missed the first answer holds up nobody else, and what comes 
     b.h.everybody_is(b.questions()[0], WhoIsPaired { all: .Some(Everybody {}) })
     let (_, .Some(asked)) = b.told() else { assert false; return }
     assert asked.saved is .Some(_) && asked.options == with_rest().options
+}
+
+test "an upgrade does not wait for the edge, and the next server tries what was left" {
+    for at_start in [false, true] {
+        let b = new_bench()?
+        let block = b.comes_back()?
+        if at_start { b.begins_coming_back()? }
+        b.h.makers[0].told = []
+        b.h.upgrading.withholds = true
+        b.h.leaves_for_next()
+        b.h.step()
+        b.stores(with_rest())
+        assert b.h.is_done() && !b.is_running(block) && b.told().0 is .None && b.told().1 is .None
+        let left = std.json.Value.parse(b.h.memory([]))?
+        // What comes meanwhile is left too.
+        b.h.edge_greets()
+        assert b.h.is_done()
+        // The next one has the same records, and its edge only comes.
+        b.h.upgrading.withholds = false
+        b.h.who = Who {}
+        b.h.edge.asks = []
+        b.h.knows_programs(left)
+        assert b.note(block).contains("comes back") && b.told().1 is .None
+        b.h.edge_greets()
+        b.stores(with_rest())
+        b.h.everybody_is(b.questions()[0], WhoIsPaired { all: .Some(Everybody {}) })
+        let (_, .Some(asked)) = b.told() else { assert false; return }
+        assert asked.saved is .Some(_) && asked.options == with_rest().options && b.note(block) == ""
+    }
 }
 
 test "with no key and no link on the disk what comes back begins at once" {

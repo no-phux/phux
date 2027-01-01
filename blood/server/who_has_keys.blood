@@ -64,6 +64,8 @@ pub fn Host.asks_first(mut h: Host, what: Decides) -> bool {
     if !h.has_edge || !(what is .Asks(_, _)) && !h.may_have_keys { h.knowing(h.without_edge(), what); return true }
     // Who comes back waits all the same: it would begin without what it had.
     if h.who.is_mute && !h.comes_back(what) { h.knowing(WhoIsPaired {}, what); return true }
+    // An upgrade does not wait for the edge: the next server tries that again.
+    if h.upgrading.withholds && h.comes_back(what) { h.knowing(WhoIsPaired {}, what); return true }
     h.calls.last += 1
     let number = h.calls.last
     h.who.waits.push((number, what.clone()))
@@ -137,6 +139,24 @@ pub fn Host.waits_no_more(mut h: Host, block: wire.BlockKey) {
     h.announce(news)
 }
 
+/// An upgrade begins, so what comes back stays as it is until the next server.
+pub fn Host.leaves_for_next(mut h: Host) { for one in h.who.patient.clone() { h.everybody_is(one.number, WhoIsPaired {}) } }
+
+/// What the next server tries again.
+pub fn Who.left_over(w: Who) -> str { "[${std.text.join(["[${text_of(block)},${text_of(run)}]" for (block, run) in w.left], ",")}]" }
+
+/// What the server before this one left. Where nobody is to be asked, it is tried now.
+pub fn Host.knows_left(mut h: Host, all: [std.json.Value]) {
+    for one in all {
+        let .List { items } = one else { continue }
+        if items.len() != 2 { continue }
+        let block = wire.part_from<wire.BlockKey>(items[0].encode()) ?? { continue }
+        h.who.left.push((block, wire.part_from<wire.RunId>(items[1].encode()) ?? { continue }))
+        h.says_it_waits(block)
+    }
+    if !h.has_edge || !h.may_have_keys { h.tries_what_is_left() }
+}
+
 /// Everybody is let in, whatever still waits for the edge.
 pub fn Host.opens_anyway(mut h: Host) {
     h.who.opens = true
@@ -147,6 +167,7 @@ pub fn Host.opens_anyway(mut h: Host) {
 
 /// Somebody can say it again, so what stayed behind is tried once more.
 pub fn Host.tries_what_is_left(mut h: Host) {
+    if h.upgrading.withholds { return }
     for (block, run) in std.mem.take(mut h.who.left) { h.later(.AgainIfOver(block, run)) }
 }
 
