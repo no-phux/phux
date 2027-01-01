@@ -18,16 +18,20 @@ priv fn listed(f: desk.base.Facts, computer: str, session: str) -> Option<view d
     .Some(f.computers[c].sessions[i])
 }
 
+priv fn not_there(f: desk.base.Facts, mut out: desk.base.Out) {
+    if f.at < f.frames.len() { out.asks.push(.Say { line: f.frames[f.at].line, text: desk.base.not_done("Close Session", "its session is not there") }) }
+}
+
 /// A menu names its target explicitly. Only an untargeted command follows the keyboard.
 pub fn ask_end(mut s: State, f: desk.base.Facts, act: bphux.input.Named, mut out: desk.base.Out) {
     let computer = desk.base.argument(act, "computer")
     let session = desk.base.argument(act, "session")
     if act.args.is_empty() {
-        let x = session_at(f) ?? { return }
+        let x = session_at(f) ?? { not_there(f, mut out); return }
         computer = x.computer.clone()
         session = x.session.clone()
     }
-    let x = listed(f, computer, session) ?? { return }
+    let x = listed(f, computer, session) ?? { not_there(f, mut out); return }
     if act.args.is_empty() && f.frames[f.at].line != x.line { return }
     // Return by itself never ends work.
     s.ends = false
