@@ -178,6 +178,8 @@ pub fn Loop.upgrades(mut l: Loop, mut host: Host, files: Files, now: u64) needs 
         },
         .Leaves { until } => if host.is_done() && (now >= until || l.shells.can_all_go() && l.shares.can_go()) { return l.carries(mut host, move up, files, now) },
         .Answers { until } => if now >= until || host.owes_nothing() {
+            // An answer that still waits for the log goes out, as the next server would not know of it.
+            if host.log.is_waited_for() { host.log.holds_nobody() }
             host.returns = .Some(now)
             host.parts()
             l.say_all(mut host, now)
@@ -334,10 +336,14 @@ priv fn Loop.becomes(mut l: Loop, mut host: Host, move up: Upgrade, now: u64) ne
     l.goes_on(mut host, move up, .None, now)
 }
 
+/// Whether the program is still the one that was looked at. Somebody may have written into the open one.
+pub fn Upgrade.is_as_seen(up: Upgrade) -> bool needs { std.os.Libc, std.sys.Process } {
+    built(up.program) == up.seen && (up.image is .None || built(up.image_path()) == up.seen)
+}
+
 priv fn Loop.exec(l: Loop, up: Upgrade, memory: str) -> str needs { Io } {
     let .Some(file) = up.file else { return "its file is gone" }
-    // Somebody may have written into the open one.
-    if built(up.program) != up.seen || (up.image is .Some(_) && built(up.image_path()) != up.seen) { return "another program was installed meanwhile" }
+    if !up.is_as_seen() { return "another program was installed meanwhile" }
     std.sys.Fs.truncate(file, up.written) catch { why => return "$why" }
     let _ = std.sys.Fs.write_at(file, up.written, std.bytes.of_str(memory)) catch { why => return "$why" }
     let fd = file.borrow().raw_fd()

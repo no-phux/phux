@@ -5,7 +5,6 @@ namespace phuxd
 pub const MOST_PROGRAMS: u64 = 32
 /// What a program may have said that is not dealt with.
 pub const CREDIT: u64 = 16 * 1024 * 1024
-priv const MOST_ASKS: u64 = 32
 pub const MOST_BLOCKS: u64 = 4096
 pub const LONGEST_RECORD: u64 = 64 * 1024
 pub const LONGEST_SNAPSHOT: u64 = 4 * 1024 * 1024
