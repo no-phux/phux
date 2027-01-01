@@ -15,7 +15,16 @@ import { Failure } from "../lib/command.ts";
 import { capture } from "../lib/process.ts";
 import { Server, until } from "./live.ts";
 import { installTalk, talksToServer, TALK_KEYS } from "./live-talk.ts";
-import { paths, PLUGIN, plugins, returns, sizes, switches, WORK } from "./live-server-more.ts";
+import {
+  paths,
+  PLUGIN,
+  plugins,
+  prints,
+  returns,
+  sizes,
+  switches,
+  WORK,
+} from "./live-server-more.ts";
 import { Peer, shell } from "./peer.ts";
 
 const OURS = "ours";
@@ -81,7 +90,7 @@ export async function serverCheck(
     keys("C-a", '"');
     keys("echo do''wn", "Enter");
     await step("a split opens, and what was typed ahead is in it", () =>
-      right().some((line) => line.trim() === "down"),
+      right().some(prints("down")),
     );
     await step("the other client has it too", () => text(OTHER).includes("down"));
     const rows = (): number => {
@@ -108,7 +117,10 @@ export async function serverCheck(
     await step("and then it is gone", () => !stacked() && rows() > 20);
     keys("C-a", "c");
     keys("echo ta''b", "Enter");
-    await step("a tab opens with the keyboard", () => /^.*│\s*tab\s*$/m.test(text()) && !divided());
+    await step(
+      "a tab opens with the keyboard",
+      () => /^.*│\s*(\$ )?tab\s*$/m.test(text()) && !divided(),
+    );
     keys("C-a", ",");
     await step("a name is asked for", () => text().includes("Tab name"));
     keys("C-u", "extra", "Enter");
