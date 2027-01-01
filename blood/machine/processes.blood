@@ -1,0 +1,45 @@
+/// A program and all that it started.
+namespace machine
+
+/// What macOS says of processes and of what they have open.
+pub shareable extern service Libproc {
+    @target(os: "macos")
+    fn proc_pidinfo(pid: i32, what: i32, about: u64, @ptr mut out: [u8], size: i32) -> i32 = "proc_pidinfo"
+    @target(os: "macos")
+    fn proc_pidfdinfo(pid: i32, fd: i32, what: i32, @ptr mut out: [u8], size: i32) -> i32 = "proc_pidfdinfo"
+    @target(os: "macos")
+    fn proc_listchildpids(pid: i32, @ptr mut out: [u8], size: i32) -> i32 = "proc_listchildpids"
+}
+
+/// Of a program that starts others without an end no more are looked at.
+priv const MOST_PROCESSES: u64 = 512
+
+/// This process and what is beneath it, parents before children.
+pub fn tree_of(root: i32) -> Vec<i32> needs { std.sys.Fs, Libproc } {
+    let (all, at) = ([root].to_vec(), 0u64)
+    while at < all.len() {
+        for child in children_of(all[at]) { if all.len() < MOST_PROCESSES { all.push(child) } }
+        at += 1
+    }
+    all
+}
+
+/// Each thread has those that it started.
+pub fn children_of(pid: i32) -> Vec<i32> needs { std.sys.Fs, Libproc } {
+    if std.os.target() is .MacOs { return mac_children(pid) }
+    let all: Vec<i32> = []
+    for thread in std.sys.Fs.list("/proc/$pid/task") ?? [] {
+        let text = std.sys.Fs.read_text("/proc/$pid/task/${thread.name}/children") ?? { continue }
+        for word in text.split_whitespace() { all.push(std.num.parse_i32(word) ?? { continue }) }
+    }
+    all
+}
+
+priv fn mac_children(pid: i32) -> Vec<i32> needs { Libproc } {
+    if !(std.os.target() is .MacOs) { return [] }
+    let out = Vec.zeroed_u8(MOST_PROCESSES * 4)
+    let found = Libproc.proc_listchildpids(pid, mut out, (MOST_PROCESSES * 4).to_i32())
+    if found <= 0 { return [] }
+    let all = [std.bytes.load_u32_le(out, n * 4).to_i32() for n in 0..std.num.min(found.to_u64(), MOST_PROCESSES)]
+    all.filter { one => one > 0 }
+}

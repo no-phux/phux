@@ -1,0 +1,60 @@
+/// Where ssh says that a client comes from. `phux stdio-bridge` writes it into the `HELLO` that it passes on, in place of
+/// what the client claimed there. It is a label, and nobody is given anything for it.
+/// crates/phux-protocol/src/wire/ssh_origin.rs is the reference.
+namespace wire
+
+@derive(Eq, Show)
+pub struct End { pub address: str, pub port: u16 }
+
+@derive(Eq, Show)
+pub struct SshOrigin {
+    pub client: End,
+    /// Where it reached sshd, when that is known.
+    pub server: Option<End> = .None,
+}
+
+/// Its field in `HELLO`.
+priv const SSH_ORIGIN: u64 = 9
+
+/// The `HELLO` in `frame` with `origin` as its only one. Every other field stays as it came, also one that nobody here
+/// knows. `.None` when the frame can go as it is: it is no `HELLO` that can be read, which the server refuses itself, or
+/// has none and gets none.
+pub fn stamped(frame: [u8], origin: Option<SshOrigin>) -> Option<std.bytes.Bytes> {
+    let .Ok((byte, body)) = try open_frame(frame) else { return .None }
+    if byte != client.Hello.byte() { return .None }
+    let out = std.bytes.Bytes.with_capacity(frame.len() + 128)
+    out.push_u32_be(0)
+    out.push_byte(byte)
+    let at: u64 = 0
+    while at < body.len() {
+        let from = at
+        let (id, _, _) = next_field(body, mut at) ?? { return .None }
+        if id != SSH_ORIGIN { out.push_bytes(body[from..at]) }
+    }
+    if origin is .None && out.len() == frame.len() { return .None }
+    if origin is .Some(o) {
+        let as_was = out.len()
+        put_origin(mut out, o)
+        // One that is too long would be refused. Without it the server only knows less.
+        if out.len() - LENGTH_PREFIX_LEN > MAX_PRE_HELLO_FRAME_LEN { out.truncate(as_was) }
+    }
+    out.put_u32_be(0, (out.len() - LENGTH_PREFIX_LEN).to_u32())
+    .Some(out)
+}
+
+priv fn put_origin(mut out: std.bytes.Bytes, o: SshOrigin) {
+    let value = std.bytes.Bytes.new()
+    put_end(mut value, o.client)
+    value.push_byte(if o.server.is_some() { 1 } else { 0 })
+    if o.server is .Some(server) { put_end(mut value, server) }
+    push_varint(mut out, SSH_ORIGIN)
+    out.push_byte(4)
+    push_varint(mut out, value.len())
+    out.push_bytes(value.view_of())
+}
+
+priv fn put_end(mut out: std.bytes.Bytes, e: End) {
+    out.push_u32_be(e.address.len().to_u32())
+    out.push_bytes(std.bytes.of_str(e.address))
+    out.push_u16_be(e.port)
+}

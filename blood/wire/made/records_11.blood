@@ -1,0 +1,580 @@
+/// Made by `bun tools/main.ts blood-wire` from docs/spec/wire-schema-2.json. Do not change it by hand.
+namespace wire
+
+/// A run on this host that must end and whose block is already gone.
+///
+/// What `Owed` is for another host. It is kept until its creator or the server
+/// says the run is over, so that a crash can't leave a program running that
+/// nothing remembers.
+@derive(Eq)
+pub struct PendingStop {
+    /// The block it ran.
+    pub block: BlockKey,
+    /// Who runs it.
+    pub creator: CreatorName,
+    /// The run as it was when its block went, process and registration
+    /// included.
+    pub run: Run,
+    /// What a restart of the server means for it.
+    pub ends_with: EndsWith,
+    /// The block it was bound to, if that is why it had to go.
+    pub bound_to: Option<BlockKey> = .None,
+    /// The request that ended its block.
+    pub close: OperationId,
+    /// Since when.
+    pub since: Stamp,
+    /// Kill it at once, without asking it to stop first.
+    pub force: bool = false,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for PendingStop {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "PendingStop")?
+        PendingStop {
+            block: o.must("block", mut r)?,
+            creator: o.must("creator", mut r)?,
+            run: o.must_kept("run", mut r)?,
+            ends_with: o.must("ends_with", mut r)?,
+            bound_to: o.may("bound_to", mut r)?,
+            close: o.must("close", mut r)?,
+            since: o.must("since", mut r)?,
+            force: o.or("force", false, mut r)?,
+            extra: o.others(["block", "creator", "run", "ends_with", "bound_to", "close", "since", "force"]),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "block", x.block)
+        member(mut out, "creator", x.creator)
+        member(mut out, "run", x.run)
+        member(mut out, "ends_with", x.ends_with)
+        member(mut out, "bound_to", x.bound_to)
+        member(mut out, "close", x.close)
+        member(mut out, "since", x.since)
+        member(mut out, "force", x.force)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// Where to put a block. A share left out is `Share.HALF`.
+@derive(Eq)
+pub enum PlaceAt {
+    /// In a tab of its own.
+    NewTab(PlaceAtNewTab),
+    /// Beside another block's whole spot, that block's stack included.
+    Beside(PlaceAtBeside),
+    /// Behind another block, sharing its spot.
+    Stack(PlaceAtStack),
+    /// Along a whole side of a tab, beside everything in it.
+    Edge(PlaceAtEdge),
+    /// Exactly where a block that could not be matched is
+    /// (`Home.Unmatched`), whose record goes: the same spot, or the
+    /// same reason for having none. Refused for any other block: nothing else
+    /// gives up its place to a new one.
+    InsteadOf(PlaceAtInsteadOf),
+    /// In no tab.
+    Detached(PlaceAtDetached),
+}
+
+impl Part for PlaceAt {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let t = tagged(n, "PlaceAt")?
+        match t.tag {
+            "new_tab" => .NewTab(t.inside(mut r)?),
+            "beside" => .Beside(t.inside(mut r)?),
+            "stack" => .Stack(t.inside(mut r)?),
+            "edge" => .Edge(t.inside(mut r)?),
+            "instead_of" => .InsteadOf(t.inside(mut r)?),
+            "detached" => .Detached(t.inside(mut r)?),
+            _ => fail t.unknown(),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        match x {
+            .NewTab(v) => choice(mut out, "new_tab", v),
+            .Beside(v) => choice(mut out, "beside", v),
+            .Stack(v) => choice(mut out, "stack", v),
+            .Edge(v) => choice(mut out, "edge", v),
+            .InsteadOf(v) => choice(mut out, "instead_of", v),
+            .Detached(v) => choice(mut out, "detached", v),
+        }
+    }
+}
+
+/// What is in `PlaceAt.NewTab`.
+@derive(Eq)
+pub struct PlaceAtNewTab {
+    /// The session.
+    pub session: SessionKey,
+    /// Where in its order; the end if left out.
+    pub index: Option<u16> = .None,
+    /// The tab's name.
+    pub name: Option<str> = .None,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for PlaceAtNewTab {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "PlaceAtNewTab")?
+        PlaceAtNewTab {
+            session: o.must("session", mut r)?,
+            index: o.may("index", mut r)?,
+            name: o.may("name", mut r)?,
+            extra: o.odd(["session", "index", "name"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "session", x.session)
+        member(mut out, "index", x.index)
+        member(mut out, "name", x.name)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// What is in `PlaceAt.Beside`.
+@derive(Eq)
+pub struct PlaceAtBeside {
+    /// That block, in front of its stack or not.
+    pub block: BlockKey,
+    /// Which side of it.
+    pub side: Side,
+    /// The new divider: the left or upper side's part, whichever side
+    /// the new block is on (`Share.rest` turns one into the other).
+    pub share: Option<Share> = .None,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for PlaceAtBeside {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "PlaceAtBeside")?
+        PlaceAtBeside {
+            block: o.must("block", mut r)?,
+            side: o.must("side", mut r)?,
+            share: o.may("share", mut r)?,
+            extra: o.odd(["block", "side", "share"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "block", x.block)
+        member(mut out, "side", x.side)
+        member(mut out, "share", x.share)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// What is in `PlaceAt.Stack`.
+@derive(Eq)
+pub struct PlaceAtStack {
+    /// That block.
+    pub with: BlockKey,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for PlaceAtStack {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "PlaceAtStack")?
+        PlaceAtStack {
+            with: o.must("with", mut r)?,
+            extra: o.odd(["with"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "with", x.with)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// What is in `PlaceAt.Edge`.
+@derive(Eq)
+pub struct PlaceAtEdge {
+    /// The tab.
+    pub tab: TabKey,
+    /// Which side of it.
+    pub side: Side,
+    /// The new divider, as in `Self.Beside`.
+    pub share: Option<Share> = .None,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for PlaceAtEdge {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "PlaceAtEdge")?
+        PlaceAtEdge {
+            tab: o.must("tab", mut r)?,
+            side: o.must("side", mut r)?,
+            share: o.may("share", mut r)?,
+            extra: o.odd(["tab", "side", "share"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "tab", x.tab)
+        member(mut out, "side", x.side)
+        member(mut out, "share", x.share)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// What is in `PlaceAt.InsteadOf`.
+@derive(Eq)
+pub struct PlaceAtInsteadOf {
+    /// That block.
+    pub block: BlockKey,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for PlaceAtInsteadOf {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "PlaceAtInsteadOf")?
+        PlaceAtInsteadOf {
+            block: o.must("block", mut r)?,
+            extra: o.odd(["block"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "block", x.block)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// What is in `PlaceAt.Detached`.
+@derive(Eq)
+pub struct PlaceAtDetached {
+    /// The session.
+    pub session: SessionKey,
+    /// Why.
+    pub why: Why,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for PlaceAtDetached {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "PlaceAtDetached")?
+        PlaceAtDetached {
+            session: o.must("session", mut r)?,
+            why: o.must("why", mut r)?,
+            extra: o.odd(["session", "why"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "session", x.session)
+        member(mut out, "why", x.why)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// An authenticated identity.
+@derive(Eq)
+pub enum PrincipalId {
+    /// The user the server runs as.
+    Owner,
+    /// A registered agent, device or automation credential, by name.
+    Credential(str),
+    /// The server itself.
+    System,
+}
+
+impl Part for PrincipalId {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let t = tagged(n, "PrincipalId")?
+        match t.tag {
+            "owner" => { t.alone()?; .Owner },
+            "credential" => .Credential(t.inside(mut r)?),
+            "system" => { t.alone()?; .System },
+            _ => fail t.unknown(),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        match x {
+            .Owner => std.json.push_str(mut out, "owner"),
+            .Credential(v) => choice(mut out, "credential", v),
+            .System => std.json.push_str(mut out, "system"),
+        }
+    }
+}
+
+impl Choice for PrincipalId {
+    fn knows(tag: str) -> bool {
+        match tag {
+            "owner" | "credential" | "system" => true,
+            _ => false,
+        }
+    }
+}
+
+/// A process that survives a server restart: `start_raw` tells a reused pid
+/// apart, `boot_id` a reboot.
+@derive(Eq)
+pub struct ProcIdentity {
+    /// Process id.
+    pub pid: i32,
+    /// Process group id.
+    pub pgid: i32,
+    /// The platform's own process start time.
+    pub start_raw: u64,
+    /// Which boot it was started in.
+    pub boot_id: [u8; 16],
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for ProcIdentity {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "ProcIdentity")?
+        ProcIdentity {
+            pid: o.must("pid", mut r)?,
+            pgid: o.must("pgid", mut r)?,
+            start_raw: o.must("start_raw", mut r)?,
+            boot_id: o.must("boot_id", mut r)?,
+            extra: o.odd(["pid", "pgid", "start_raw", "boot_id"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "pid", x.pid)
+        member(mut out, "pgid", x.pgid)
+        member(mut out, "start_raw", x.start_raw)
+        member(mut out, "boot_id", x.boot_id)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+impl Record for ProcIdentity {
+    fn name() -> str { "ProcIdentity" }
+    fn max_bytes() -> u64 { 4096 }
+    fn is_request() -> bool { false }
+}
+
+impl Value for ProcIdentity {
+    fn take(bytes: [u8], name: str) -> Self fails { Fault } { take_record<ProcIdentity, ProcIdentity>(bytes)? }
+    fn put(x: Self, mut out: std.bytes.Bytes) fails { Fault } { put_record<ProcIdentity, ProcIdentity>(x, mut out)? }
+}
+
+/// How far along something is.
+@derive(Eq)
+pub struct Progress {
+    /// Steps done.
+    pub done: u32,
+    /// Steps in all, when known.
+    pub total: Option<u32> = .None,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for Progress {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "Progress")?
+        Progress {
+            done: o.must("done", mut r)?,
+            total: o.may("total", mut r)?,
+            extra: o.odd(["done", "total"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "done", x.done)
+        member(mut out, "total", x.total)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// Who may see that a block exists.
+@derive(Copy, Eq, Show)
+pub enum Reach {
+    /// The owner's own local clients and paired devices.
+    OwnerOnly,
+    /// Whoever their grant allows, linked hosts included.
+    Granted,
+}
+
+impl Part for Reach {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let t = tagged(n, "Reach")?
+        match t.tag {
+            "owner_only" => { t.alone()?; .OwnerOnly },
+            "granted" => { t.alone()?; .Granted },
+            _ => fail t.unknown(),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        match x {
+            .OwnerOnly => std.json.push_str(mut out, "owner_only"),
+            .Granted => std.json.push_str(mut out, "granted"),
+        }
+    }
+}
+
+/// Why a request was refused, for a program. `ERROR.message` says it to a
+/// person.
+@derive(Eq)
+pub struct Refusal {
+    /// A stable word, such as `tab_locked` or `several_match`. More are
+    /// added; one not known is still a refusal.
+    pub reason: str,
+    /// Everything that was wrong, when there are several things.
+    pub why: Vec<str>,
+    /// The blocks in the way, or that it could have meant.
+    pub blocks: Vec<BlockRef>,
+    /// The tabs in the way.
+    pub tabs: Vec<TabKey>,
+    /// Who holds what was asked for.
+    pub held_by: Option<ClientRef> = .None,
+    /// When trying the same thing again may work.
+    pub again_in_ms: Option<u32> = .None,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for Refusal {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "Refusal")?
+        Refusal {
+            reason: o.must("reason", mut r)?,
+            why: o.must("why", mut r)?,
+            blocks: o.must("blocks", mut r)?,
+            tabs: o.must("tabs", mut r)?,
+            held_by: o.may_kept("held_by", mut r)?,
+            again_in_ms: o.may("again_in_ms", mut r)?,
+            extra: o.others(["reason", "why", "blocks", "tabs", "held_by", "again_in_ms"]),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "reason", x.reason)
+        member(mut out, "why", x.why)
+        member(mut out, "blocks", x.blocks)
+        member(mut out, "tabs", x.tabs)
+        member(mut out, "held_by", x.held_by)
+        member(mut out, "again_in_ms", x.again_in_ms)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+impl Record for Refusal {
+    fn name() -> str { "Refusal" }
+    fn max_bytes() -> u64 { 65536 }
+    fn is_request() -> bool { false }
+}
+
+impl Value for Refusal {
+    fn take(bytes: [u8], name: str) -> Self fails { Fault } { take_record<Refusal, Refusal>(bytes)? }
+    fn put(x: Self, mut out: std.bytes.Bytes) fails { Fault } { put_record<Refusal, Refusal>(x, mut out)? }
+}
+
+/// Whether a method may be asked again when its answer was lost.
+@derive(Copy, Eq, Show)
+pub enum Repeat {
+    /// Yes.
+    Safe,
+    /// Only with the same operation id.
+    Once,
+}
+
+impl Part for Repeat {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let t = tagged(n, "Repeat")?
+        match t.tag {
+            "safe" => { t.alone()?; .Safe },
+            "once" => { t.alone()?; .Once },
+            _ => fail t.unknown(),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        match x {
+            .Safe => std.json.push_str(mut out, "safe"),
+            .Once => std.json.push_str(mut out, "once"),
+        }
+    }
+}
+
+impl Choice for Repeat {
+    fn knows(tag: str) -> bool {
+        match tag {
+            "safe" | "once" => true,
+            _ => false,
+        }
+    }
+}
+
+/// An answer, in the shape its `AskForm` asks for. An answer to a form
+/// this build does not know is carried as it is.
+@derive(Eq)
+pub enum Reply {
+    /// To `AskForm.Confirm` and `AskForm.OpenLink`.
+    Confirm(bool),
+    /// To `AskForm.Choice`.
+    Choice(ReplyChoice),
+    /// To `AskForm.Text`.
+    Text(str),
+    /// To `AskForm.Several`: one for each, by its id, and never `Several`
+    /// again.
+    Several(std.BTreeMap<str, Open<Reply>>),
+    /// To `AskForm.Fields`: an object, which only the creator checks.
+    Fields(Raw),
+}
+
+impl Part for Reply {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let t = tagged(n, "Reply")?
+        match t.tag {
+            "confirm" => .Confirm(t.inside(mut r)?),
+            "choice" => .Choice(t.inside(mut r)?),
+            "text" => .Text(t.inside(mut r)?),
+            "several" => .Several(t.several(mut r)?),
+            "fields" => .Fields(t.inside(mut r)?),
+            _ => fail t.unknown(),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        match x {
+            .Confirm(v) => choice(mut out, "confirm", v),
+            .Choice(v) => choice(mut out, "choice", v),
+            .Text(v) => choice(mut out, "text", v),
+            .Several(v) => choice(mut out, "several", v),
+            .Fields(v) => choice(mut out, "fields", v),
+        }
+    }
+}
+
+impl Choice for Reply {
+    fn knows(tag: str) -> bool {
+        match tag {
+            "confirm" | "choice" | "text" | "several" | "fields" => true,
+            _ => false,
+        }
+    }
+}
+
+impl Record for Reply {
+    fn name() -> str { "Reply" }
+    fn max_bytes() -> u64 { 65536 }
+    fn is_request() -> bool { false }
+}
+
+impl Value for Reply {
+    fn take(bytes: [u8], name: str) -> Self fails { Fault } { take_record<Reply, Reply>(bytes)? }
+    fn put(x: Self, mut out: std.bytes.Bytes) fails { Fault } { put_record<Reply, Reply>(x, mut out)? }
+}

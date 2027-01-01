@@ -1,0 +1,505 @@
+/// Made by `bun tools/main.ts blood-wire` from docs/spec/wire-schema-2.json. Do not change it by hand.
+namespace wire
+
+/// A choice of one byte.
+@derive(Copy, Eq, Show)
+pub enum Act {
+    /// Keys.
+    Typed,
+    /// A paste.
+    Pasted,
+    /// A mouse or a finger.
+    Pointer,
+    /// The keyboard came or went.
+    Focus,
+    /// A program, not a person at this client.
+    Program,
+    /// One that this build does not know.
+    Other(u8),
+}
+
+pub fn Act.number(x: Act) -> u8 {
+    match x {
+        .Typed => 1,
+        .Pasted => 2,
+        .Pointer => 3,
+        .Focus => 4,
+        .Program => 5,
+        .Other(n) => n,
+    }
+}
+
+pub fn Act.from_number(n: u8) -> Act {
+    match n {
+        1 => .Typed,
+        2 => .Pasted,
+        3 => .Pointer,
+        4 => .Focus,
+        5 => .Program,
+        _ => .Other(n),
+    }
+}
+
+impl Value for Act {
+    fn take(bytes: [u8], name: str) -> Self fails { Fault } { Act.from_number(taken<u8>(bytes, name)?) }
+    fn put(x: Self, mut out: std.bytes.Bytes) fails { Fault } { x.number().put(mut out)? }
+}
+
+/// A choice of one byte.
+@derive(Copy, Eq, Show)
+pub enum CutWhy {
+    /// Its size changed.
+    Resized,
+    /// The run is over, and this is the last picture.
+    Final,
+    /// The creator lost its place.
+    Restarted,
+    /// One that this build does not know.
+    Other(u8),
+}
+
+pub fn CutWhy.number(x: CutWhy) -> u8 {
+    match x {
+        .Resized => 1,
+        .Final => 2,
+        .Restarted => 3,
+        .Other(n) => n,
+    }
+}
+
+pub fn CutWhy.from_number(n: u8) -> CutWhy {
+    match n {
+        1 => .Resized,
+        2 => .Final,
+        3 => .Restarted,
+        _ => .Other(n),
+    }
+}
+
+impl Value for CutWhy {
+    fn take(bytes: [u8], name: str) -> Self fails { Fault } { CutWhy.from_number(taken<u8>(bytes, name)?) }
+    fn put(x: Self, mut out: std.bytes.Bytes) fails { Fault } { x.number().put(mut out)? }
+}
+
+/// A choice of one byte.
+@derive(Copy, Eq, Show)
+pub enum DeliveryKind {
+    /// A starting picture, then every byte.
+    Stream,
+    /// Numbered records.
+    Log,
+    /// Only the newest value.
+    Snapshot,
+    /// One that this build does not know.
+    Other(u8),
+}
+
+pub fn DeliveryKind.number(x: DeliveryKind) -> u8 {
+    match x {
+        .Stream => 1,
+        .Log => 2,
+        .Snapshot => 3,
+        .Other(n) => n,
+    }
+}
+
+pub fn DeliveryKind.from_number(n: u8) -> DeliveryKind {
+    match n {
+        1 => .Stream,
+        2 => .Log,
+        3 => .Snapshot,
+        _ => .Other(n),
+    }
+}
+
+impl Value for DeliveryKind {
+    fn take(bytes: [u8], name: str) -> Self fails { Fault } { DeliveryKind.from_number(taken<u8>(bytes, name)?) }
+    fn put(x: Self, mut out: std.bytes.Bytes) fails { Fault } { x.number().put(mut out)? }
+}
+
+/// A choice of one byte.
+@derive(Copy, Eq, Show)
+pub enum EndWhy {
+    /// The client closed it.
+    Asked,
+    /// The block's run ended.
+    RunEnded,
+    /// The block is gone.
+    BlockGone,
+    /// Its creator went down.
+    CreatorAway,
+    /// The host it is on can't be reached.
+    HostUnreachable,
+    /// The client may no longer watch it.
+    NotAllowed,
+    /// One that this build does not know.
+    Other(u8),
+}
+
+pub fn EndWhy.number(x: EndWhy) -> u8 {
+    match x {
+        .Asked => 1,
+        .RunEnded => 2,
+        .BlockGone => 3,
+        .CreatorAway => 4,
+        .HostUnreachable => 5,
+        .NotAllowed => 6,
+        .Other(n) => n,
+    }
+}
+
+pub fn EndWhy.from_number(n: u8) -> EndWhy {
+    match n {
+        1 => .Asked,
+        2 => .RunEnded,
+        3 => .BlockGone,
+        4 => .CreatorAway,
+        5 => .HostUnreachable,
+        6 => .NotAllowed,
+        _ => .Other(n),
+    }
+}
+
+impl Value for EndWhy {
+    fn take(bytes: [u8], name: str) -> Self fails { Fault } { EndWhy.from_number(taken<u8>(bytes, name)?) }
+    fn put(x: Self, mut out: std.bytes.Bytes) fails { Fault } { x.number().put(mut out)? }
+}
+
+/// A choice of one byte.
+@derive(Copy, Eq, Show)
+pub enum Failure {
+    /// It was not tried. Nothing happened.
+    Refused,
+    /// It was tried and did not work.
+    Failed,
+    /// Nobody knows whether it happened.
+    Unknown,
+    /// Nothing the viewer can draw is something the creator can send.
+    NoFormat,
+    /// One that this build does not know.
+    Other(u8),
+}
+
+pub fn Failure.number(x: Failure) -> u8 {
+    match x {
+        .Refused => 1,
+        .Failed => 2,
+        .Unknown => 3,
+        .NoFormat => 4,
+        .Other(n) => n,
+    }
+}
+
+pub fn Failure.from_number(n: u8) -> Failure {
+    match n {
+        1 => .Refused,
+        2 => .Failed,
+        3 => .Unknown,
+        4 => .NoFormat,
+        _ => .Other(n),
+    }
+}
+
+impl Value for Failure {
+    fn take(bytes: [u8], name: str) -> Self fails { Fault } { Failure.from_number(taken<u8>(bytes, name)?) }
+    fn put(x: Self, mut out: std.bytes.Bytes) fails { Fault } { x.number().put(mut out)? }
+}
+
+/// A choice of one byte.
+@derive(Copy, Eq, Show)
+pub enum Hold {
+    /// Take it.
+    Take,
+    /// Give it up.
+    Release,
+    /// Take it, and keep it when someone types elsewhere.
+    Pin,
+    /// Keep it only until someone types elsewhere.
+    Unpin,
+    /// One that this build does not know.
+    Other(u8),
+}
+
+pub fn Hold.number(x: Hold) -> u8 {
+    match x {
+        .Take => 1,
+        .Release => 2,
+        .Pin => 3,
+        .Unpin => 4,
+        .Other(n) => n,
+    }
+}
+
+pub fn Hold.from_number(n: u8) -> Hold {
+    match n {
+        1 => .Take,
+        2 => .Release,
+        3 => .Pin,
+        4 => .Unpin,
+        _ => .Other(n),
+    }
+}
+
+impl Value for Hold {
+    fn take(bytes: [u8], name: str) -> Self fails { Fault } { Hold.from_number(taken<u8>(bytes, name)?) }
+    fn put(x: Self, mut out: std.bytes.Bytes) fails { Fault } { x.number().put(mut out)? }
+}
+
+/// A choice of one byte.
+@derive(Copy, Eq, Show)
+pub enum InputVerdict {
+    /// It was taken.
+    Taken,
+    /// It was refused, and nothing happened.
+    Refused,
+    /// None of it was: there was no room, or someone had just typed. It may be sent again.
+    NotTaken,
+    /// Nobody can say. It is never sent again.
+    Unknown,
+    /// Someone else alone may type there. Nothing happened.
+    Held,
+    /// The program it was for does not read there now. Nothing happened.
+    NoReader,
+    /// One that this build does not know.
+    Other(u8),
+}
+
+pub fn InputVerdict.number(x: InputVerdict) -> u8 {
+    match x {
+        .Taken => 1,
+        .Refused => 2,
+        .NotTaken => 3,
+        .Unknown => 4,
+        .Held => 5,
+        .NoReader => 6,
+        .Other(n) => n,
+    }
+}
+
+pub fn InputVerdict.from_number(n: u8) -> InputVerdict {
+    match n {
+        1 => .Taken,
+        2 => .Refused,
+        3 => .NotTaken,
+        4 => .Unknown,
+        5 => .Held,
+        6 => .NoReader,
+        _ => .Other(n),
+    }
+}
+
+impl Value for InputVerdict {
+    fn take(bytes: [u8], name: str) -> Self fails { Fault } { InputVerdict.from_number(taken<u8>(bytes, name)?) }
+    fn put(x: Self, mut out: std.bytes.Bytes) fails { Fault } { x.number().put(mut out)? }
+}
+
+/// A choice of one byte.
+@derive(Copy, Eq, Show)
+pub enum Verdict {
+    /// It was taken. The question is withdrawn everywhere.
+    Taken,
+    /// The creator refused it, and says why.
+    Refused,
+    /// Someone else answered first, or the question changed.
+    TooLate,
+    /// Nobody can say. It is never sent again.
+    Unknown,
+    /// One that this build does not know.
+    Other(u8),
+}
+
+pub fn Verdict.number(x: Verdict) -> u8 {
+    match x {
+        .Taken => 1,
+        .Refused => 2,
+        .TooLate => 3,
+        .Unknown => 4,
+        .Other(n) => n,
+    }
+}
+
+pub fn Verdict.from_number(n: u8) -> Verdict {
+    match n {
+        1 => .Taken,
+        2 => .Refused,
+        3 => .TooLate,
+        4 => .Unknown,
+        _ => .Other(n),
+    }
+}
+
+impl Value for Verdict {
+    fn take(bytes: [u8], name: str) -> Self fails { Fault } { Verdict.from_number(taken<u8>(bytes, name)?) }
+    fn put(x: Self, mut out: std.bytes.Bytes) fails { Fault } { x.number().put(mut out)? }
+}
+
+/// What kind of failure an `ERROR` is.
+@derive(Copy, Eq, Show)
+pub enum ErrorCode {
+    VersionIncompatible,
+    UnknownMessageType,
+    MalformedMessage,
+    FrameTooLarge,
+    CodecUnavailable,
+    Unsupported,
+    NotAttached,
+    AlreadyAttached,
+    SessionNotFound,
+    WindowNotFound,
+    TerminalNotFound,
+    ClientNotFound,
+    UnsupportedSatelliteRoute,
+    SatelliteUnreachable,
+    InvalidCommand,
+    PermissionDenied,
+    ResourceExhausted,
+    UnsafePaste,
+    InputLeaseHeld,
+    InputDeliveryUnknown,
+    CanonicalLimitExceeded,
+    InputNotWritten,
+    WrongResourceKind,
+    NotProducer,
+    RecordInvalid,
+    Overflow,
+    PreconditionFailed,
+    IncarnationChanged,
+    NotFound,
+    Unavailable,
+    InternalError,
+    /// One that this build does not know.
+    Other(u16),
+}
+
+pub fn ErrorCode.number(x: ErrorCode) -> u16 {
+    match x {
+        .VersionIncompatible => 1,
+        .UnknownMessageType => 2,
+        .MalformedMessage => 3,
+        .FrameTooLarge => 4,
+        .CodecUnavailable => 6,
+        .Unsupported => 7,
+        .NotAttached => 100,
+        .AlreadyAttached => 101,
+        .SessionNotFound => 102,
+        .WindowNotFound => 103,
+        .TerminalNotFound => 104,
+        .ClientNotFound => 105,
+        .UnsupportedSatelliteRoute => 106,
+        .SatelliteUnreachable => 107,
+        .InvalidCommand => 200,
+        .PermissionDenied => 201,
+        .ResourceExhausted => 202,
+        .UnsafePaste => 203,
+        .InputLeaseHeld => 204,
+        .InputDeliveryUnknown => 205,
+        .CanonicalLimitExceeded => 206,
+        .InputNotWritten => 207,
+        .WrongResourceKind => 208,
+        .NotProducer => 209,
+        .RecordInvalid => 210,
+        .Overflow => 211,
+        .PreconditionFailed => 212,
+        .IncarnationChanged => 213,
+        .NotFound => 214,
+        .Unavailable => 215,
+        .InternalError => 65535,
+        .Other(n) => n,
+    }
+}
+
+pub fn ErrorCode.from_number(n: u16) -> ErrorCode {
+    match n {
+        1 => .VersionIncompatible,
+        2 => .UnknownMessageType,
+        3 => .MalformedMessage,
+        4 => .FrameTooLarge,
+        6 => .CodecUnavailable,
+        7 => .Unsupported,
+        100 => .NotAttached,
+        101 => .AlreadyAttached,
+        102 => .SessionNotFound,
+        103 => .WindowNotFound,
+        104 => .TerminalNotFound,
+        105 => .ClientNotFound,
+        106 => .UnsupportedSatelliteRoute,
+        107 => .SatelliteUnreachable,
+        200 => .InvalidCommand,
+        201 => .PermissionDenied,
+        202 => .ResourceExhausted,
+        203 => .UnsafePaste,
+        204 => .InputLeaseHeld,
+        205 => .InputDeliveryUnknown,
+        206 => .CanonicalLimitExceeded,
+        207 => .InputNotWritten,
+        208 => .WrongResourceKind,
+        209 => .NotProducer,
+        210 => .RecordInvalid,
+        211 => .Overflow,
+        212 => .PreconditionFailed,
+        213 => .IncarnationChanged,
+        214 => .NotFound,
+        215 => .Unavailable,
+        65535 => .InternalError,
+        _ => .Other(n),
+    }
+}
+
+impl Value for ErrorCode {
+    fn take(bytes: [u8], name: str) -> Self fails { Fault } { ErrorCode.from_number(taken<u16>(bytes, name)?) }
+    fn put(x: Self, mut out: std.bytes.Bytes) fails { Fault } { x.number().put(mut out)? }
+}
+
+/// Why a `DETACHED` ends it.
+@derive(Copy, Eq, Show)
+pub enum DetachReason {
+    Requested,
+    ServerShutdown,
+    SessionKilled,
+    Replaced,
+    ProtocolError,
+    AuthenticationFailed,
+    AuthorizationRevoked,
+    AuthorizationExpired,
+    Restarting,
+    InternalError,
+    /// One that this build does not know.
+    Other(u8),
+}
+
+pub fn DetachReason.number(x: DetachReason) -> u8 {
+    match x {
+        .Requested => 0,
+        .ServerShutdown => 1,
+        .SessionKilled => 2,
+        .Replaced => 3,
+        .ProtocolError => 4,
+        .AuthenticationFailed => 5,
+        .AuthorizationRevoked => 6,
+        .AuthorizationExpired => 7,
+        .Restarting => 8,
+        .InternalError => 255,
+        .Other(n) => n,
+    }
+}
+
+pub fn DetachReason.from_number(n: u8) -> DetachReason {
+    match n {
+        0 => .Requested,
+        1 => .ServerShutdown,
+        2 => .SessionKilled,
+        3 => .Replaced,
+        4 => .ProtocolError,
+        5 => .AuthenticationFailed,
+        6 => .AuthorizationRevoked,
+        7 => .AuthorizationExpired,
+        8 => .Restarting,
+        255 => .InternalError,
+        _ => .Other(n),
+    }
+}
+
+impl Value for DetachReason {
+    fn take(bytes: [u8], name: str) -> Self fails { Fault } { DetachReason.from_number(taken<u8>(bytes, name)?) }
+    fn put(x: Self, mut out: std.bytes.Bytes) fails { Fault } { x.number().put(mut out)? }
+}

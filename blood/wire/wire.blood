@@ -1,0 +1,84 @@
+/// Protocol 2 of phux. A server reads a whole frame with `wire.ToServer.decode` and answers with
+/// `wire.ToClient.encode`:
+///
+///     match wire.ToServer.decode(frame)? {
+///         .Client(.Ping(ping)) => wire.encode(wire.server.Pong { nonce: ping.nonce }, mut out)?,
+///         ..
+///     }
+///
+/// What can't be read says itself whether the connection goes on (`Unreadable.ends_connection`) and what to answer
+/// (`Unreadable.answer`). The messages, records and choices are in `made/`, which docs/spec/wire-schema-2.json gives.
+namespace wire
+
+/// Any message that a server gets.
+@derive(Eq)
+pub enum ToServer { Client(FromClient), Creator(FromCreator) }
+
+/// Any message that a server sends.
+@derive(Eq)
+pub enum FromServer { Client(ToClient), Creator(ToCreator) }
+
+/// Reads exactly one whole frame.
+pub fn ToServer.decode(frame: [u8]) -> ToServer fails { Unreadable } {
+    let (byte, body) = opened(frame)?
+    try { to_server(byte, body)? } catch { f => fail unreadable(byte, body, f) }
+}
+
+priv fn to_server(byte: u8, body: [u8]) -> ToServer fails { Fault } {
+    if FromClient.from_body(byte, body)? is .Some(m) { return .Client(move m) }
+    if FromCreator.from_body(byte, body)? is .Some(m) { return .Creator(move m) }
+    fail unknown_message(byte)
+}
+
+/// Reads exactly one whole frame, compressed or not.
+pub fn FromServer.decode(frame: [u8]) -> FromServer fails { Unreadable } {
+    let (byte, body) = opened(frame)?
+    if byte != FRAME_COMPRESSED { return try { from_server(byte, body)? } catch { f => fail unreadable(byte, body, f) } }
+    let inner = try { inflate(body)? } catch { f => fail Unreadable { fault: f } }
+    try { from_server(inner[0], inner[1..inner.len()])? } catch { f => fail unreadable(inner[0], inner[1..inner.len()], f) }
+}
+
+priv fn from_server(byte: u8, body: [u8]) -> FromServer fails { Fault } {
+    if ToClient.from_body(byte, body)? is .Some(m) { return .Client(move m) }
+    if ToCreator.from_body(byte, body)? is .Some(m) { return .Creator(move m) }
+    fail unknown_message(byte)
+}
+
+pub fn ToServer.encode(m: ToServer, mut out: std.bytes.Bytes) fails { Fault } {
+    match m { .Client(x) => x.encode(mut out)?, .Creator(x) => x.encode(mut out)? }
+}
+
+pub fn FromServer.encode(m: FromServer, mut out: std.bytes.Bytes) fails { Fault } {
+    match m { .Client(x) => x.encode(mut out)?, .Creator(x) => x.encode(mut out)? }
+}
+
+priv fn opened(frame: [u8]) -> (u8, [u8]) from { frame } fails { Unreadable } {
+    try { open_frame(frame)? } catch { f => fail Unreadable { fault: f } }
+}
+
+priv fn unknown_message(byte: u8) -> Fault {
+    let hex = std.bytes.Bytes.new()
+    hex.push_hex(byte.to_u64(), 2, .Lower)
+    .Unknown { what: "message", value: "0x${hex.to_str() ?? ""}" }
+}
+
+/// Whether a message is about its connection and nothing else. These keep the fields that 1.x gave them, so the first
+/// of them is no request.
+priv fn is_greeting(byte: u8) -> bool {
+    match byte { 0x01 | 0x03 | 0x7F | 0x80 | 0x82 | 0xFF => true, _ => false }
+}
+
+/// `fault` in a message whose request can still be read.
+priv fn unreadable(byte: u8, body: [u8], move fault: Fault) -> Unreadable {
+    let request: Option<u32> = if is_greeting(byte) { .None } else { request_in(body) }
+    Unreadable { request_id: request, byte: .Some(byte), fault: move fault }
+}
+
+priv fn request_in(body: [u8]) -> Option<u32> {
+    let at: u64 = 0
+    while at < body.len() {
+        let (id, from, to) = next_field(body, mut at) ?? { return .None }
+        if id == 1 { return if to - from == 4 { .Some(std.bytes.load_u32_be(body, from)) } else { .None } }
+    }
+    .None
+}

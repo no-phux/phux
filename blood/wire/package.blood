@@ -1,0 +1,7 @@
+/// Protocol 2 of phux: every message and record, read and written. It touches nothing outside itself.
+Package {
+    name: "wire"
+    version: "0.1.0"
+    caps: []
+    test_caps: [.Fs]
+}

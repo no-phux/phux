@@ -1,0 +1,580 @@
+/// Made by `bun tools/main.ts blood-wire` from docs/spec/wire-schema-2.json. Do not change it by hand.
+namespace wire
+
+/// Every creator the server knows.
+@derive(Eq)
+pub struct CreatorList {
+    /// They, by name.
+    pub creators: Vec<CreatorLine>,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for CreatorList {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "CreatorList")?
+        CreatorList {
+            creators: o.must_kept("creators", mut r)?,
+            extra: o.others(["creators"]),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "creators", x.creators)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+impl Record for CreatorList {
+    fn name() -> str { "CreatorList" }
+    fn max_bytes() -> u64 { 2097152 }
+    fn is_request() -> bool { false }
+}
+
+impl Value for CreatorList {
+    fn take(bytes: [u8], name: str) -> Self fails { Fault } { take_record<CreatorList, CreatorList>(bytes)? }
+    fn put(x: Self, mut out: std.bytes.Bytes) fails { Fault } { put_record<CreatorList, CreatorList>(x, mut out)? }
+}
+
+/// Whose work an announced block does.
+@derive(Eq)
+pub enum CreatorRole {
+    /// Nobody said.
+    Unknown,
+    /// One party's.
+    One(CreatorClaim),
+    /// Several people or agents direct it.
+    Shared,
+}
+
+impl Part for CreatorRole {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let t = tagged(n, "CreatorRole")?
+        match t.tag {
+            "unknown" => { t.alone()?; .Unknown },
+            "one" => .One(t.inside_kept(mut r)?),
+            "shared" => { t.alone()?; .Shared },
+            _ => fail t.unknown(),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        match x {
+            .Unknown => std.json.push_str(mut out, "unknown"),
+            .One(v) => choice(mut out, "one", v),
+            .Shared => std.json.push_str(mut out, "shared"),
+        }
+    }
+}
+
+impl Choice for CreatorRole {
+    fn knows(tag: str) -> bool {
+        match tag {
+            "unknown" | "one" | "shared" => true,
+            _ => false,
+        }
+    }
+}
+
+/// What a plugin's value belongs to. It goes when that does.
+@derive(Copy, Eq)
+pub enum DataAt {
+    /// The host.
+    Host,
+    /// A session.
+    Session(SessionKey),
+    /// A tab.
+    Tab(TabKey),
+    /// A block.
+    Block(BlockKey),
+}
+
+impl Part for DataAt {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let t = tagged(n, "DataAt")?
+        match t.tag {
+            "host" => { t.alone()?; .Host },
+            "session" => .Session(t.inside(mut r)?),
+            "tab" => .Tab(t.inside(mut r)?),
+            "block" => .Block(t.inside(mut r)?),
+            _ => fail t.unknown(),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        match x {
+            .Host => std.json.push_str(mut out, "host"),
+            .Session(v) => choice(mut out, "session", v),
+            .Tab(v) => choice(mut out, "tab", v),
+            .Block(v) => choice(mut out, "block", v),
+        }
+    }
+}
+
+impl Record for DataAt {
+    fn name() -> str { "DataAt" }
+    fn max_bytes() -> u64 { 4096 }
+    fn is_request() -> bool { true }
+}
+
+impl Value for DataAt {
+    fn take(bytes: [u8], name: str) -> Self fails { Fault } { take_record<DataAt, DataAt>(bytes)? }
+    fn put(x: Self, mut out: std.bytes.Bytes) fails { Fault } { put_record<DataAt, DataAt>(x, mut out)? }
+}
+
+/// Everything a creator declares, sent when it registers.
+///
+/// Its name is checked against the plugin manifest or configuration that
+/// started it; saying it here proves nothing.
+@derive(Eq)
+pub struct Declaration {
+    /// Its name.
+    pub name: CreatorName,
+    /// Its own version.
+    pub version: str,
+    /// The contract it was written for (`CONTRACT`).
+    pub contract: u16,
+    /// Features the server must have. One it does not know refuses the
+    /// registration.
+    pub r#requires: Vec<str> = [],
+    /// Whether plugins may add flavors to it.
+    pub takes_flavors: bool = false,
+    /// What it can make.
+    pub flavors: Vec<Flavor> = [],
+    /// What can be asked of the creator itself. What can be asked of a block
+    /// is on its flavor.
+    pub methods: Vec<MethodSpec> = [],
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for Declaration {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "Declaration")?
+        Declaration {
+            name: o.must("name", mut r)?,
+            version: o.must("version", mut r)?,
+            contract: o.must("contract", mut r)?,
+            r#requires: sorted(o.or("requires", [], mut r)?),
+            takes_flavors: o.or("takes_flavors", false, mut r)?,
+            flavors: o.or_kept("flavors", [], mut r)?,
+            methods: o.or_kept("methods", [], mut r)?,
+            extra: o.others(["name", "version", "contract", "requires", "takes_flavors", "flavors", "methods"]),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "name", x.name)
+        member(mut out, "version", x.version)
+        member(mut out, "contract", x.contract)
+        member(mut out, "requires", x.r#requires)
+        member(mut out, "takes_flavors", x.takes_flavors)
+        member(mut out, "flavors", x.flavors)
+        member(mut out, "methods", x.methods)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+impl Record for Declaration {
+    fn name() -> str { "Declaration" }
+    fn max_bytes() -> u64 { 1048576 }
+    fn is_request() -> bool { false }
+}
+
+impl Value for Declaration {
+    fn take(bytes: [u8], name: str) -> Self fails { Fault } { take_record<Declaration, Declaration>(bytes)? }
+    fn put(x: Self, mut out: std.bytes.Bytes) fails { Fault } { put_record<Declaration, Declaration>(x, mut out)? }
+}
+
+/// How an output reaches its viewers.
+@derive(Copy, Eq, Show)
+pub enum Delivery {
+    /// A starting picture, then every byte. For terminals.
+    Stream,
+    /// Numbered records. For agents and jobs.
+    Log,
+    /// Only the newest value.
+    Snapshot,
+}
+
+impl Part for Delivery {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let t = tagged(n, "Delivery")?
+        match t.tag {
+            "stream" => { t.alone()?; .Stream },
+            "log" => { t.alone()?; .Log },
+            "snapshot" => { t.alone()?; .Snapshot },
+            _ => fail t.unknown(),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        match x {
+            .Stream => std.json.push_str(mut out, "stream"),
+            .Log => std.json.push_str(mut out, "log"),
+            .Snapshot => std.json.push_str(mut out, "snapshot"),
+        }
+    }
+}
+
+impl Choice for Delivery {
+    fn knows(tag: str) -> bool {
+        match tag {
+            "stream" | "log" | "snapshot" => true,
+            _ => false,
+        }
+    }
+}
+
+/// Why no tab holds a block, and since when.
+@derive(Eq)
+pub struct Detached {
+    /// Why.
+    pub why: Open<Why>,
+    /// Since when.
+    pub since: Stamp,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for Detached {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "Detached")?
+        Detached {
+            why: o.must("why", mut r)?,
+            since: o.must("since", mut r)?,
+            extra: o.odd(["why", "since"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "why", x.why)
+        member(mut out, "since", x.since)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// Why a block or its creator can't be used.
+@derive(Eq)
+pub struct Down {
+    /// Why.
+    pub why: Open<DownWhy>,
+    /// What to tell a person, such as which program to open.
+    pub note: Option<str> = .None,
+    /// When it is tried again.
+    pub again: Option<Stamp> = .None,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for Down {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "Down")?
+        Down {
+            why: o.must("why", mut r)?,
+            note: o.may("note", mut r)?,
+            again: o.may("again", mut r)?,
+            extra: o.odd(["why", "note", "again"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "why", x.why)
+        member(mut out, "note", x.note)
+        member(mut out, "again", x.again)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// Why something is down.
+@derive(Copy, Eq, Show)
+pub enum DownWhy {
+    /// Nothing by that creator's name is known here.
+    NotInstalled,
+    /// Its creator is not connected.
+    CreatorAway,
+    /// Its creator fell too far behind.
+    Overloaded,
+    /// Its host can't be reached.
+    HostUnreachable,
+}
+
+impl Part for DownWhy {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let t = tagged(n, "DownWhy")?
+        match t.tag {
+            "not_installed" => { t.alone()?; .NotInstalled },
+            "creator_away" => { t.alone()?; .CreatorAway },
+            "overloaded" => { t.alone()?; .Overloaded },
+            "host_unreachable" => { t.alone()?; .HostUnreachable },
+            _ => fail t.unknown(),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        match x {
+            .NotInstalled => std.json.push_str(mut out, "not_installed"),
+            .CreatorAway => std.json.push_str(mut out, "creator_away"),
+            .Overloaded => std.json.push_str(mut out, "overloaded"),
+            .HostUnreachable => std.json.push_str(mut out, "host_unreachable"),
+        }
+    }
+}
+
+impl Choice for DownWhy {
+    fn knows(tag: str) -> bool {
+        match tag {
+            "not_installed" | "creator_away" | "overloaded" | "host_unreachable" => true,
+            _ => false,
+        }
+    }
+}
+
+/// What a method does.
+@derive(Copy, Eq, Show)
+pub enum Effect {
+    /// Only reads. `BLOCK_READ` takes these and nothing else.
+    Read,
+    /// Changes something.
+    Write,
+    /// Needs to be confirmed.
+    Dangerous,
+}
+
+impl Part for Effect {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let t = tagged(n, "Effect")?
+        match t.tag {
+            "read" => { t.alone()?; .Read },
+            "write" => { t.alone()?; .Write },
+            "dangerous" => { t.alone()?; .Dangerous },
+            _ => fail t.unknown(),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        match x {
+            .Read => std.json.push_str(mut out, "read"),
+            .Write => std.json.push_str(mut out, "write"),
+            .Dangerous => std.json.push_str(mut out, "dangerous"),
+        }
+    }
+}
+
+impl Choice for Effect {
+    fn knows(tag: str) -> bool {
+        match tag {
+            "read" | "write" | "dangerous" => true,
+            _ => false,
+        }
+    }
+}
+
+/// What a missing creator or a server restart means for a running block.
+@derive(Copy, Eq, Show)
+pub enum EndsWith {
+    /// It runs in the server's hands. After a restart, its process is
+    /// checked.
+    Server,
+    /// It ends when its creator's process does.
+    Creator,
+    /// It lives elsewhere. After a restart it stays running until its
+    /// creator reports.
+    Itself,
+}
+
+impl Part for EndsWith {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let t = tagged(n, "EndsWith")?
+        match t.tag {
+            "server" => { t.alone()?; .Server },
+            "creator" => { t.alone()?; .Creator },
+            "itself" => { t.alone()?; .Itself },
+            _ => fail t.unknown(),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        match x {
+            .Server => std.json.push_str(mut out, "server"),
+            .Creator => std.json.push_str(mut out, "creator"),
+            .Itself => std.json.push_str(mut out, "itself"),
+        }
+    }
+}
+
+/// The body of an `EVENT`.
+@derive(Eq)
+pub struct Event {
+    /// What changed.
+    ///
+    /// A server sends a kind of change that is not in 2.0.0 only to a client
+    /// whose `HELLO.features` names it, and `Change.Other` to the rest.
+    /// So one this build does not know is a mistake, and the answer to it is
+    /// to read again.
+    pub change: Open<Change>,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for Event {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "Event")?
+        Event {
+            change: o.must("change", mut r)?,
+            extra: o.others(["change"]),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "change", x.change)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+impl Record for Event {
+    fn name() -> str { "Event" }
+    fn max_bytes() -> u64 { 1048576 }
+    fn is_request() -> bool { false }
+}
+
+impl Value for Event {
+    fn take(bytes: [u8], name: str) -> Self fails { Fault } { take_record<Event, Event>(bytes)? }
+    fn put(x: Self, mut out: std.bytes.Bytes) fails { Fault } { put_record<Event, Event>(x, mut out)? }
+}
+
+/// One event.
+@derive(Eq)
+pub struct EventSpec {
+    /// Its name.
+    pub name: str,
+    /// What a listener needs.
+    pub need: Need,
+    /// JSON Schema text for its body.
+    pub schema: Option<str> = .None,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for EventSpec {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "EventSpec")?
+        EventSpec {
+            name: o.must("name", mut r)?,
+            need: o.must_kept("need", mut r)?,
+            schema: o.may("schema", mut r)?,
+            extra: o.odd(["name", "need", "schema"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "name", x.name)
+        member(mut out, "need", x.need)
+        member(mut out, "schema", x.schema)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// How phux knows who a party is.
+@derive(Eq)
+pub enum Evidence {
+    /// The caller presented an identity this server issued, or connected
+    /// with its own credential.
+    Issued,
+    /// The caller runs in the same OS process session as the block's
+    /// program. Enough to place things beside it, not to sign as it.
+    SameSession,
+    /// A creator said so about its own blocks.
+    Vouched(EvidenceVouched),
+    /// Another host said so about a request it passed on. Shown, never used
+    /// for permission.
+    Relayed(EvidenceRelayed),
+    /// Read from a 1.x record that was never checked.
+    Imported,
+    /// Someone claimed it and it could not be confirmed.
+    Unconfirmed,
+}
+
+impl Part for Evidence {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let t = tagged(n, "Evidence")?
+        match t.tag {
+            "issued" => { t.alone()?; .Issued },
+            "same_session" => { t.alone()?; .SameSession },
+            "vouched" => .Vouched(t.inside(mut r)?),
+            "relayed" => .Relayed(t.inside(mut r)?),
+            "imported" => { t.alone()?; .Imported },
+            "unconfirmed" => { t.alone()?; .Unconfirmed },
+            _ => fail t.unknown(),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        match x {
+            .Issued => std.json.push_str(mut out, "issued"),
+            .SameSession => std.json.push_str(mut out, "same_session"),
+            .Vouched(v) => choice(mut out, "vouched", v),
+            .Relayed(v) => choice(mut out, "relayed", v),
+            .Imported => std.json.push_str(mut out, "imported"),
+            .Unconfirmed => std.json.push_str(mut out, "unconfirmed"),
+        }
+    }
+}
+
+impl Choice for Evidence {
+    fn knows(tag: str) -> bool {
+        match tag {
+            "issued" | "same_session" | "vouched" | "relayed" | "imported" | "unconfirmed" => true,
+            _ => false,
+        }
+    }
+}
+
+/// What is in `Evidence.Vouched`.
+@derive(Eq)
+pub struct EvidenceVouched {
+    /// The creator.
+    pub by: CreatorName,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for EvidenceVouched {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "EvidenceVouched")?
+        EvidenceVouched {
+            by: o.must("by", mut r)?,
+            extra: o.odd(["by"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "by", x.by)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// What is in `Evidence.Relayed`.
+@derive(Eq)
+pub struct EvidenceRelayed {
+    /// The host.
+    pub by: HostKey,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for EvidenceRelayed {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "EvidenceRelayed")?
+        EvidenceRelayed {
+            by: o.must("by", mut r)?,
+            extra: o.odd(["by"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "by", x.by)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}

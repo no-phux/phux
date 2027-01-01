@@ -1,0 +1,107 @@
+/// A record as a whole field of a message.
+namespace wire
+
+/// The JSON in `bytes`, when it is sound: no name is there twice at any depth, since which of the two was meant is
+/// anyone's guess.
+priv fn checked_doc(bytes: [u8], what: str) -> std.json.Doc from { bytes } fails { Fault } {
+    let doc = std.json.Doc.parse_bytes_with(bytes, .{ max_depth: MAX_NESTING, surrogates: .Reject }) catch {
+        std.json.Bad { at, .. } => fail no(what, "it is no JSON of at most $MAX_NESTING levels, at byte $at"),
+    }
+    check_names(doc.root(), what)?
+    doc
+}
+
+priv fn check_names(n: std.json.DocNode, what: str) fails { Fault } {
+    if n.is_number() && n.as_f64() is .None { fail no(what, "a number in it is too large") }
+    if n.is_array() {
+        let items = n.elems()
+        while items.next(n) is .Some(item) { check_names(item, what)? }
+    }
+    if !n.is_object() { return }
+    let names: Vec<str> = []
+    let fields = n.fields()
+    while fields.next(n) is .Some(f) {
+        names.push(f.key_str())
+        check_names(f.value, what)?
+    }
+    names.sort()
+    for i in 1..names.len() { if names[i] == names[i - 1] { fail no(what, "it repeats a name") } }
+}
+
+priv fn check_len<R: Record>(bytes: [u8]) fails { Fault } { if bytes.len() > R.max_bytes() { fail .Long(R.name()) } }
+
+/// Reads the record `R`, which is held as a `T`: itself, or an `Open` one.
+priv fn take_record<R: Record, T: Part>(bytes: [u8]) -> T fails { Fault } {
+    check_len<R>(bytes)?
+    let doc = checked_doc(bytes, R.name())?
+    let r = Reader {}
+    let got = T.read(doc.root(), mut r)?
+    if R.is_request() && r.unknown > 0 { fail .Unknown { what: "a field in", value: R.name() } }
+    got
+}
+
+priv fn put_record<R: Record, T: Part>(x: T, mut out: std.bytes.Bytes) fails { Fault } {
+    let start = out.len()
+    x.write(mut out)
+    if out.len() - start > R.max_bytes() { fail .Long(R.name()) }
+}
+
+/// A record that is not in a message by itself: a `Tell`, which is what a call of `TELL` holds, and its `TellResult`.
+pub fn from_json<T: Record + Part>(bytes: [u8]) -> T fails { Fault } { take_record<T, T>(bytes)? }
+
+/// Anything of the protocol as it is written, for a person to read.
+pub fn as_json<T: Part>(one: T) -> str {
+    let out = std.bytes.Bytes.new()
+    T.write(one, mut out)
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+pub fn to_json<T: Record + Part>(record: T) -> Vec<u8> fails { Fault } {
+    let out = std.bytes.Bytes.new()
+    put_record<T, T>(record, mut out)?
+    std.bytes.Bytes.into_vec(move out)
+}
+
+/// The method that tells a block something, and the format of its arguments.
+pub const TELL: str = "phux.tell/1"
+/// The format of its result.
+pub const TOLD: str = "phux.told/1"
+
+impl<T: Record + Part + Choice> Value for Open<T> {
+    fn take(bytes: [u8], name: str) -> Self fails { Fault } { take_record<T, Open<T>>(bytes)? }
+    fn put(x: Self, mut out: std.bytes.Bytes) fails { Fault } { put_record<T, Open<T>>(x, mut out)? }
+}
+
+/// A record that is passed on as it was written, and read only when asked. The message around it is good even when a
+/// part of the record is not.
+@derive(Eq)
+pub struct Written<T> { priv text: Vec<u8> }
+
+pub fn Written.new<T: Record + Part>(record: T) -> Written<T> fails { Fault } {
+    Written { text: to_json(record)? }
+}
+
+pub fn Written.read<T: Record + Part>(w: Written<T>) -> T fails { Fault } { from_json(w.text)? }
+
+/// Its JSON.
+pub fn Written.text<T>(w: Written<T>) -> [u8] from { w } { w.text }
+
+impl<T: Record + Part> Value for Written<T> {
+    fn take(bytes: [u8], name: str) -> Self fails { Fault } {
+        check_len<T>(bytes)?
+        let _ = checked_doc(bytes, Record.name<T>())?
+        Written { text: bytes.to_vec() }
+    }
+    fn put(x: Self, mut out: std.bytes.Bytes) fails { Fault } { out.push_bytes(x.text) }
+}
+
+/// A part of a record by itself, as a line of a creator has it.
+pub fn part_from<T: Part>(text: str) -> T fails { Fault } {
+    let bytes = std.bytes.of_str(text)
+    let doc = checked_doc(bytes, "a field")?
+    let r = Reader {}
+    T.read(doc.root(), mut r)?
+}
+
+/// Writes it as it stands in a record.
+pub fn put_part<T: Part>(x: T, mut out: std.bytes.Bytes) { x.write(mut out) }
