@@ -1,0 +1,27 @@
+namespace window
+
+test "keys are counted as a Mac counts them" {
+    for (c, code) in [(0u32 + 'a', 0u32), (0u32 + 'v', 9), (0u32 + 'b', 11), (0u32 + '1', 18), (0u32 + '5', 23), (0u32 + '0', 29), (0u32 + 'p', 35), (0u32 + 'l', 37), (0u32 + '.', 47), (0u32 + ' ', 49), (0u32 + '`', 50)] {
+        assert there_types(c) == .Some(code)
+    }
+    assert there_named("Enter") == .Some(36) && there_named("F12") == .Some(111) && there_named("F13") is .None
+}
+
+test "a Mac hears what a key types, and that Cmd+A is that of their layout" {
+    let k = Keyboard { is_mac: true }
+    let a = tile.named("KeyQ")?[0].clone()
+    a.text = std.bytes.Bytes.from_vec(std.bytes.of_str("a"))
+    a.unshifted = 'a'
+    std.test.assert_eq("a", k.did(a), [there(0, true, 0, "a")])
+    a.mods = tile.SUPER
+    std.test.assert_eq("held", k.did(a), [there(0, false, tile.SUPER, ""), there(0, true, tile.SUPER, "")])
+    std.test.assert_eq("rest", k.rest(), [there(0, false, 0, ""), Act.Holds(0)])
+    std.test.assert_eq("text", k.types("é\n"), [there(0, true, 0, "é"), there(0, false, 0, "é"), there(36, true, 0, ""), there(36, false, 0, "")])
+    assert flags(tile.SUPER | tile.SHIFT) == 0x120000
+}
+
+test "a window is found by its program and its title" {
+    let all = opened(std.bytes.of_str(r#"[{"id":1,"pid":1,"program":"Mail","title":"Inbox"},{"id":2,"pid":2,"program":"Safari","title":"News","x":1.5,"y":-2},{"id":3,"pid":2,"program":"Safari","title":"phux Docs"}]"#))
+    assert window_of(all, "safari", "")?.id == 2 && window_of(all, "Safari", "docs")?.id == 3 && all[1].x == 1.5 && all[1].y == -2.0
+    assert (try window_of(all, "Safari", "Inbox")) is .Err(_) && (try window_of(all, "Saf", "")) is .Err(_)
+}

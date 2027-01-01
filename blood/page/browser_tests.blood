@@ -1,0 +1,14 @@
+namespace page
+
+test "a browser may be a link, as Linux systems have it, and a folder is none" {
+    provide { std.sys.Host } {
+        let dir = std.test.TempDir.new()?
+        defer { dir.close_quiet() }
+        let (real, link) = ("${dir.path()}/real", "${dir.path()}/google-chrome")
+        std.sys.write_text(real, "#!/bin/sh\n")?
+        assert (try found([link.clone(), "--new"])) is .Err(_)
+        std.sys.Fs.symlink(real, link)?
+        assert found([link.clone(), "--new"])? == [link, "--new"]
+        assert (try found([dir.path()])) is .Err(_)
+    }
+}

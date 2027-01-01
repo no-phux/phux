@@ -1,0 +1,170 @@
+/// The browser's debugging protocol, over a pipe: messages of JSON with a zero byte after each. No port, for everyone on
+/// this computer could reach one, and with it all that a page is signed in to.
+namespace page
+
+/// A browser to ask.
+pub struct Browser {
+    /// For it to read.
+    priv tx: std.bytes.Bytes,
+    priv rx: std.bytes.Bytes,
+    priv looked: u64 = 0,
+    priv asked: u64 = 0,
+    /// The page that is asked, once there is one.
+    pub session: Option<str> = .None,
+    /// When it was told something and has said nothing since.
+    pub silent: Option<u64> = .None,
+    /// It was asked whether it is there, and has said nothing since.
+    pub is_doubted: bool = false,
+    pub now: u64 = 0,
+}
+
+pub enum Said {
+    Answer(u64, Result<std.json.Value, str>),
+    /// Something that it says by itself.
+    Event(str, std.json.Value),
+}
+
+/// Why a conversation does not go on.
+pub enum Stop {
+    /// It waits for the browser, or for its time.
+    Waits,
+    /// The browser did not answer in time.
+    Late,
+    Failed(str),
+    /// What was asked is not right.
+    Refused(str),
+}
+
+/// A conversation with the browser. Whoever has one writes it down from its beginning to its end, and it is gone through
+/// again whenever an answer came: this knows the answers up to there, so nothing is asked twice.
+pub struct Talk { priv steps: Vec<Step> = [], priv at: u64 = 0 }
+
+priv enum Step {
+    Asked { id: u64, until: u64 },
+    /// It was told, or this is when it goes on.
+    Past,
+    Sleeps(u64),
+    Has(std.json.Value),
+    Failed(str),
+    Late,
+}
+
+pub fn Browser.new() -> Browser { Browser { tx: std.bytes.Bytes.new(), rx: std.bytes.Bytes.new() } }
+
+/// Asks without wanting the answer. Everything is carried out in the order it was asked.
+pub fn Browser.say(mut b: Browser, method: str, params: str) { let _ = b.say_in(.None, method, params) }
+
+/// `session` is what it is about, when that is not the page.
+priv fn Browser.say_in(mut b: Browser, session: Option<str>, method: str, params: str) -> u64 {
+    b.asked += 1
+    b.tx.push_str("{\"id\":${b.asked},\"method\":\"$method\",\"params\":$params")
+    // The browser itself is asked about its pages.
+    if !method.starts_with("Target.") && !method.starts_with("Browser.") {
+        let of = if session is .Some(_) { session.clone() } else { b.session.clone() }
+        if of is .Some(of) { b.tx.push_str(",\"sessionId\":${q(of)}") }
+    }
+    b.tx.push_str("}\0")
+    if b.silent is .None { b.silent = .Some(b.now) }
+    b.asked
+}
+
+pub fn Browser.take_words(mut b: Browser) -> std.bytes.Bytes { std.mem.replace(mut b.tx, std.bytes.Bytes.new()) }
+
+pub fn Browser.hears(mut b: Browser, bytes: [u8]) -> Vec<Said> {
+    b.rx.push_bytes(bytes)
+    let out: Vec<Said> = []
+    loop {
+        let end = std.bytes.find_byte(b.rx.view_of(), b.looked, b.rx.len(), 0)
+        b.looked = end
+        if end == b.rx.len() { return out }
+        b.silent = .None
+        b.is_doubted = false
+        if (try std.json.Value.parse_bytes(b.rx.view_of()[..end])) is .Ok(v) { if understood(v) is .Some(said) { out.push(said) } }
+        b.rx.consume(end + 1)
+        b.looked = 0
+    }
+}
+
+priv fn understood(v: std.json.Value) -> Option<Said> {
+    if v.get_view("id") is .Some(id) {
+        let id = id.as_u64()?
+        if v.get_view("error") is .Some(e) { return .Some(.Answer(id, .Err(text(e, "message")))) }
+        return .Some(.Answer(id, .Ok(v.get("result") ?? .Null)))
+    }
+    .Some(.Event(v.get_view("method")?.as_str()?, v.get("params") ?? .Null))
+}
+
+// ---- Conversations ----
+
+/// Goes through it from its beginning.
+pub fn Talk.again(mut k: Talk) { k.at = 0 }
+
+/// When it goes on though nothing is heard.
+pub fn Talk.due(k: Talk) -> u64 {
+    if k.steps.is_empty() { return tile.NEVER }
+    match k.steps[k.steps.len() - 1] { .Asked { until, .. } => until, .Sleeps(until) => until, _ => tile.NEVER }
+}
+
+/// Whether this is the answer that it waits for.
+pub fn Talk.hears(mut k: Talk, id: u64, answer: Result<std.json.Value, str>) -> bool {
+    if k.steps.is_empty() { return false }
+    let last = k.steps.len() - 1
+    if !(k.steps[last] is .Asked { id: of, .. } && of == id) { return false }
+    k.steps[last] = match answer { .Ok(v) => .Has(v.clone()), .Err(why) => .Failed(why.clone()) }
+    true
+}
+
+/// Whether its time has come.
+pub fn Talk.wakes(mut k: Talk, now: u64) -> bool {
+    if k.due() > now { return false }
+    let last = k.steps.len() - 1
+    k.steps[last] = if k.steps[last] is .Asked { .. } { .Late } else { .Past }
+    true
+}
+
+/// What the browser answers.
+pub fn Browser.ask(mut b: Browser, mut k: Talk, method: str, params: str) -> std.json.Value fails { Stop } { b.ask_in(mut k, .None, tile.NEVER, method, params)? }
+
+/// The same within so many nanoseconds, of what `session` is about when that is not the page.
+pub fn Browser.ask_in(mut b: Browser, mut k: Talk, session: Option<str>, within: u64, method: str, params: str) -> std.json.Value fails { Stop } {
+    if k.at == k.steps.len() {
+        let id = b.say_in(session, method, params)
+        k.steps.push(.Asked { id, until: b.now.saturating_add(within) })
+    }
+    k.at += 1
+    match k.steps[k.at - 1] {
+        .Has(v) => v.clone(),
+        .Failed(why) => fail .Failed(why.clone()),
+        .Late => fail .Late,
+        _ => fail .Waits,
+    }
+}
+
+/// Tells it something, once.
+pub fn Browser.tell(mut b: Browser, mut k: Talk, method: str, params: str) {
+    if k.at == k.steps.len() { b.say(method, params); k.steps.push(.Past) }
+    k.at += 1
+}
+
+pub fn Browser.sleep(b: Browser, mut k: Talk, time: u64) fails { Stop } {
+    if k.at == k.steps.len() { k.steps.push(.Sleeps(b.now + time)) }
+    k.at += 1
+    if k.steps[k.at - 1] is .Sleeps(_) { fail .Waits }
+}
+
+// ---- JSON ----
+
+/// A text in JSON.
+pub fn q(text: str) -> str { std.json.encode(text) }
+
+/// An object of fields whose values are JSON already.
+pub fn o(fields: [(str, str)]) -> str { "{${std.text.join(["\"$name\":$value" for (name, value) in fields], ",")}}" }
+
+/// A text in an object, or nothing.
+pub fn text(v: std.json.Value, name: str) -> str { if v.get_view(name) is .Some(x) { x.as_str() ?? "" } else { "" } }
+/// What is below, or null.
+pub fn under(v: std.json.Value, name: str) -> std.json.Value { v.get(name) ?? .Null }
+pub fn listed(v: std.json.Value, name: str) -> Vec<std.json.Value> {
+    let .Some(all) = v.get_view(name) else { return [] }
+    if all is .List { .. } { [all.at(i) ?? .Null for i in 0..all.len()] } else { [] }
+}
