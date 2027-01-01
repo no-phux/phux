@@ -363,15 +363,16 @@ export async function backCheck(
       throw new Failure("it does not say that it went back, and why");
     await serves(pid, await label(older));
     await answer("second");
-    const back = await started(pid);
-    if (process.platform === "darwin" && !back.includes("/Versions/older/"))
-      throw new Failure(`it went back to another than the one that ran: ${back}`);
+    // The one that ran, and not the other that lies there.
+    const before = process.platform === "darwin" ? join(APPS, "older", APP) : BACKUP;
+    await runsFrom(pid, join(home.folder, before));
     say("ok  back: the one before goes on with every pane, and the person reads why");
 
     rmSync(taken);
     const named = await label(newer);
     await phux("upgrade", "--json");
     await serves(pid, named);
+    await runsFrom(pid, installed(home));
     await answer("third");
     say("ok  back: the next upgrade takes over");
 
@@ -379,6 +380,7 @@ export async function backCheck(
     await phux("new", "--json", "-s", "anew", "--", "/bin/cat");
     const anew = (await status())["pid"];
     await serves(anew, named);
+    await runsFrom(anew, installed(home));
     const begun = await started(anew);
     if (process.platform === "darwin" && !begun.includes("/Versions/Current/"))
       throw new Failure(`the server of the next start is not that of the app: ${begun}`);
