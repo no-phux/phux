@@ -2,7 +2,7 @@
 namespace phux.link
 
 pub const LIST: str = "`phux ls` lists the sessions, and with the name of one what is in it"
-priv const AGAIN: str = "`phux relaunch --help` says how to start it again, `phux restore` starts all that a restart of the server ended, and `phux spawn` opens a new block"
+pub const AGAIN: str = "`phux relaunch --help` says how to start it again, `phux restore` starts all that a restart of the server ended, and `phux spawn` opens a new block"
 
 pub fn refusal(why: phux.line.Trouble) -> phux.Refusal {
     let text = why.text()

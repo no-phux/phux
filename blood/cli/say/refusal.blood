@@ -42,6 +42,22 @@ pub fn no_terminal() -> Refusal {
         "from a script, create a session with `phux new -s NAME --json` and drive it with `phux send-keys` and `phux snapshot`.", 1)
 }
 
+/// What is known of a change that was not answered: whether it was made, and what a script does next.
+@derive(std.Json)
+priv struct Recovery { scope: RecoveryScope, effect_certainty: str, next_action: str }
+
+@derive(std.Json)
+priv struct RecoveryScope { kind: str }
+
+/// For input. `certainty` is `not_applied`, `applied` or `unknown`.
+pub fn Refusal.of_input(r: Refusal, certainty: str) -> Refusal {
+    let out = r.clone()
+    let next = if certainty == "not_applied" { "retry_new_operation" } else { "reconcile" }
+    let what = Recovery { scope: RecoveryScope { kind: "input_server_incarnation" }, effect_certainty: certainty.clone(), next_action: next }
+    out.recovery = .Some(std.json.decode<std.json.Value>(std.json.encode(what)) ?? .Null)
+    out
+}
+
 /// The one line that `--json` has instead of an answer.
 pub fn Refusal.document(r: Refusal, warnings: Vec<str>) -> str {
     let out = "{\"schema_version\":1,\"error\":{\"code\":${std.json.encode(r.code)},\"message\":${std.json.encode(r.message)}"

@@ -64,3 +64,11 @@ priv fn scaled(n: f64, size: u64) -> Option<u64> {
     let ns = n * size.to_f64()
     if ns >= 18000000000000000000.0 { .None } else { .Some(ns.round().to_u64()) }
 }
+
+/// Milliseconds in the largest unit that leaves no rest.
+pub fn long(ms: u64) -> str {
+    if ms == 0 { return "0s" }
+    let units: [(u64, str); 4] = [(86400000, "d"), (3600000, "h"), (60000, "m"), (1000, "s")]
+    for (size, unit) in units { if ms % size == 0 { return "${ms / size}${unit}" } }
+    "${ms}ms"
+}

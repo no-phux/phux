@@ -86,6 +86,11 @@ pub fn Out.write(mut o: Out, text: str) needs { std.sys.Stdio } {
     }
 }
 
+/// What is not text, as it is.
+pub fn Out.bytes(mut o: Out, data: [u8]) needs { std.os.Libc } {
+    if !o.closed { std.os.write_raw_all(1, data) ?? { o.closed = true } }
+}
+
 pub fn Out.line(mut o: Out, text: str) needs { std.sys.Stdio } { o.write("${text}\n") }
 
 pub fn Out.table(mut o: Out, t: Table) needs { std.sys.Stdio } { for l in t.lines() { o.line(l) } }

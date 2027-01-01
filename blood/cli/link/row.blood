@@ -124,7 +124,7 @@ pub fn Link.row(l: Link, s: wire.SessionView, b: wire.BlockView) -> BlockRow {
 
 /// What a terminal says of the program in it.
 @derive(std.Json)
-pub struct Detail { pub occupant: Option<Occupant> }
+pub struct Detail { pub agent: Option<str>, pub occupant: Option<Occupant> }
 
 @derive(std.Json, Show)
 pub struct Occupant {
@@ -145,6 +145,16 @@ pub fn occupant(b: wire.BlockView) -> Option<Occupant> {
 priv fn program(b: wire.BlockView) -> Option<str> {
     let .Some(o) = occupant(b) else { return .None }
     .Some((o.script ?? o.foreground).clone())
+}
+
+/// Whether a program that people talk to reads there.
+pub fn Link.converses(mut l: Link, to: Found) -> bool needs { phux.Io } fails { phux.Refusal } {
+    let b = view_of(l.session(to.session)?, to.block.block) ?? { return false }
+    if b.block.facts.converses { return true }
+    let .Some(st) = b.status else { return false }
+    if doing(b) is .Some(_) { return true }
+    let .Some(raw) = st.detail else { return false }
+    match try std.json.decode<Detail>(raw.text()) { .Ok(d) => d.agent is .Some(_), .Err(_) => false }
 }
 
 pub fn needs_you(b: wire.BlockView) -> bool {

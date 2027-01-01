@@ -49,10 +49,10 @@ priv const SAYS_WHY_WITHIN: u64 = 1
 pub fn Link.opened(mut l: Link, applied: wire.Applied) -> Opened needs { phux.Io } fails { phux.Refusal } {
     let session = applied.session
     let row: Option<BlockRow> = .None
-    let number: Option<u32> = .None
+    let (computer, number): (Option<str>, Option<u32>) = (if l.home is .On(name) { .Some(name.clone()) } else { .None }, .None)
     if applied.blocks.len() > 0 {
         let made = applied.blocks[0]
-        number = .Some(made.alias.n)
+        number = .Some(l.address(made.alias).parts().1)
         // One that has ended already is gone, and that is no mistake.
         match try l.block("^${made.block.block.text()}") {
             .Ok(found) => { session = .Some(found.session); row = .Some(l.started(found)?) },
@@ -61,7 +61,7 @@ pub fn Link.opened(mut l: Link, applied: wire.Applied) -> Opened needs { phux.Io
     }
     let name: Option<str> = .None
     for s in l.host()?.sessions { if session == .Some(s.session.key) { name = .Some(s.session.name.clone()) } }
-    Opened { terminal_id: number, satellite: if l.home is .On(computer) { .Some(computer.clone()) } else { .None }, session: name, replayed: applied.again, block: row }
+    Opened { terminal_id: number, satellite: computer, session: name, replayed: applied.again, block: row }
 }
 
 /// The block once it is not starting any more.

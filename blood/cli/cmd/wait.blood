@@ -25,7 +25,7 @@ pub struct Wait {
     pub until: Option<str>,
     /// Succeed once any single line matches this Rust regular expression. An invalid pattern is a usage error (exit 2).
     @phux.Verb(flag: "--regex", value: "PATTERN")
-    pub regex: Option<str>,
+    pub regex: Option<phux.pattern.Pattern>,
     /// Match only within the last N lines with content, reading that much history. Bare `--tail` uses 80; `--tail 0`
     /// uses all retained history, capped at 10000. Without it, only the viewport is read.
     @phux.Verb(flag: "--tail", value: "N", bare: "80")
@@ -47,6 +47,33 @@ pub struct Wait {
 }
 
 @derive(std.Json, std.JsonSchema)
-pub struct Waited { pub schema_version: u32 }
+pub struct Waited {
+    /// `met` or `timed_out`.
+    pub outcome: str,
+    pub polls: u32,
+    @std.Json(flatten: true)
+    pub screen: phux.screen.Screen,
+}
 
-pub fn run(c: Wait, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } { fail phux.not_here("`phux wait`") }
+pub fn run(c: Wait, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let started = std.sys.Clock.now()
+    let until: Option<u64> = if c.timeout is .Some(t) { .Some(started + t.up() * phux.SECOND) } else { .None }
+    let (l, target) = if c.session is .Some(typed) { phux.link.of(mut out, typed)? } else { (phux.link.here(mut out, false)?, "") }
+    let of = l.block_to_read(if target.is_empty() { .None } else { .Some(target) }, mut out)?
+    if !phux.screen.has_one(mut l, of)? { fail phux.not_here("waiting for what is no terminal") }
+    let called = (c.session ?? of.at.text()).clone()
+    let scope = phux.poll.Scope { tail: c.tail, output_only: c.output_only }
+    if c.output_only && !phux.poll.has_marks(phux.screen.read(mut l, of, phux.screen.Ask { scrollback: c.tail, cells: true })?) {
+        out.info("wait --output-only: this pane reports no OSC-133 shell marks, so no line can be identified as your typed input; matching every line. Enable shell integration, or match on text that appears only in output.")
+    }
+    let what: phux.poll.Until = if c.until is .Some(text) { .Shows(text.clone()) } else if c.regex is .Some(p) { .Matches(p.clone()) } else if c.idle is .Some(ms) { .Still(ms.ns) } else { .Still(500 * phux.MS) }
+    let got = phux.poll.run(mut l, of, what, scope, started, until)?
+    if out.json { out.answer(Waited { outcome: if got.met { "met" } else { "timed_out" }, polls: got.polls, screen: got.screen }) }
+    if got.met { return 0 }
+    let missed = match what {
+        .Shows(text) => "${called} never showed ${phux.quoted(text)}",
+        .Matches(p) => "${called} never matched ${phux.quoted(p.text)}",
+        .Still(ns) => "${called} was never idle for ${phux.long(ns / phux.MS)}",
+    }
+    fail phux.refused("timed_out", "wait timed out: ${missed}", "raise `--timeout`, or read the pane with `phux snapshot` to see why the condition never held", 124)
+}

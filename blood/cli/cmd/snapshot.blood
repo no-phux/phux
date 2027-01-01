@@ -17,7 +17,7 @@ pub struct Snapshot {
     @phux.Verb(value: "TARGET", complete: "targets")
     pub session: Option<str>,
     @phux.Verb(with: true)
-    pub json: phux.Json<Screen>,
+    pub json: phux.Json<phux.screen.Screen>,
     /// Include all retained history above the viewport. Use `--scrollback=N` for the most recent N rows; a following
     /// word is TARGET, never N.
     @phux.Verb(flag: "--scrollback", value: "N", bare: "0", joined: true)
@@ -61,10 +61,49 @@ pub struct Snapshot {
     pub rows: u16,
 }
 
-@derive(std.Json, std.JsonSchema)
-pub struct Screen { pub schema_version: u32 }
-
 @derive(cli.Value, Copy, Eq, Show)
 pub enum Format { Text, Html, Vt }
 
-pub fn run(c: Snapshot, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } { fail phux.not_here("`phux snapshot`") }
+pub fn run(c: Snapshot, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    if c.rendered { fail phux.not_here("`phux snapshot --rendered`") }
+    let (l, target) = if c.session is .Some(typed) { phux.link.of(mut out, typed)? } else { (phux.link.here(mut out, false)?, "") }
+    let of = l.block_to_read(if target.is_empty() { .None } else { .Some(target) }, mut out)?
+    if !phux.screen.has_one(mut l, of)? { fail phux.not_here("reading what is no terminal") }
+    if c.out is .Some(_) {
+        fail phux.misused("`--out` writes a document's content to a file, and ${of.at.text()} is a terminal", "drop `--out`; a terminal's screen prints on stdout")
+    }
+    let s = match try phux.screen.read(mut l, of, c.ask()) {
+        .Ok(s) => s,
+        .Err(no) => {
+            if !c.since_agent || no.code != "cli_error" { fail no }
+            fail phux.refused("no_agent_record", no.message, "read the pane without --since-agent only if what it printed before the agent is safe to see", 2)
+        },
+    }
+    if c.to_cursor { s.to_cursor() }
+    if c.unwrap { s.unwrap() }
+    if c.tail is .Some(n) { s.keep(n) }
+    if out.json { out.answer(s); return 0 }
+    if c.is_rendered() { return rendered(s, mut out)? }
+    if c.tail is .Some(n) { s.clip(n) }
+    s.print(of, out.screen && !c.unwrap, mut out)
+    0
+}
+
+priv fn Snapshot.is_rendered(c: Snapshot) -> bool { c.format == .Some(Format.Html) || c.format == .Some(Format.Vt) }
+
+/// What the server is asked for. The bits of `format` are its own: which, joined rows, and only since the agent came.
+priv fn Snapshot.ask(c: Snapshot) -> phux.screen.Ask {
+    let scrollback: Option<u32> = if c.scrollback is .Some(_) { c.scrollback } else if c.tail is .Some(_) { c.tail } else if c.since_agent { .Some(0) } else { .None }
+    let which: u8 = match c.format { .Some(.Html) => 1, .Some(.Vt) => 2, _ => 0 }
+    let joined: u8 = if which != 0 && c.unwrap { 0x80 } else { 0 }
+    let since: u8 = if c.since_agent { 0x40 } else { 0 }
+    phux.screen.Ask { scrollback, cells: c.cells, format: which | joined | since }
+}
+
+priv fn rendered(s: phux.screen.Screen, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let .Some(r) = s.rendered else { fail phux.refused("cli_error", "snapshot: server returned no rendered capture", "", 1) }
+    if r.format != "vt" { out.write(r.data); return 0 }
+    let bytes = std.enc.base64_decode_vec(std.bytes.of_str(r.data), .Standard) ?? { fail phux.refused("cli_error", "snapshot: malformed base64 in rendered VT capture", "", 1) }
+    out.bytes(bytes)
+    0
+}
