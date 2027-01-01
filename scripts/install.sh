@@ -688,7 +688,13 @@ hand_over_server() {
   status="$("$phux" status --json 2>/dev/null </dev/null)" || return 0
   theirs="$(printf '%s\n' "$status" | sed -n 's/^  "server_version": "\([^"]*\)",*$/\1/p')"
   ours="$(printf '%s\n' "$status" | sed -n 's/^  "client_version": "\([^"]*\)",*$/\1/p')"
-  [ -n "$theirs" ] && [ -n "$ours" ] && older_release "$theirs" "$ours" || return 0
+  [ -n "$theirs" ] && [ -n "$ours" ] || return 0
+  if ! older_release "$theirs" "$ours"; then
+    # Only a person takes it back, and `phux upgrade` first asks whether the older one can go on with it.
+    [ "$theirs" = "$ours" ] \
+      || phux_message warn "the running server is ${theirs}, which is newer, and goes on; to take it back to ${ours} with all that runs: $(shell_quote "$phux") upgrade"
+    return 0
+  fi
   if "$phux" upgrade </dev/null >/dev/null 2>&1; then
     detail ok "handed the running server over from ${theirs} to ${ours}"
   else
