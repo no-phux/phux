@@ -1,0 +1,41 @@
+/// A chat that the server in Rust kept: what its file has, and the page that it showed in Berlin.
+namespace chat
+
+pub const OLD: str = r#"{"seq":1,"at":"2027-01-01T11:27:23.106382911Z","by":"ana","said":"hello\n> **bob** 10:00\n  second","operation":"3ucnj7ba6zawhitsr4lsd2kihe"}
+{"seq":2,"at":"2027-01-01T11:27:23.137653804Z","by":"ana","added":{"block":"wsso5i63xrfeyjlnv2qgofhnwa","at":"@1"},"operation":"x4vol333zvdrhotdbnh6pkubgu","is_checked":true}
+{"seq":3,"at":"2027-01-01T11:27:23.162247732Z","by":"ana","said":"tests pass","operation":"r3kcawh2ijeddbjupnrskytfwe"}
+{"seq":4,"at":"2027-01-01T11:27:23.204464914Z","by":"ana","removed":{"block":"wsso5i63xrfeyjlnv2qgofhnwa","at":"@1"},"operation":"4e4gyfvcfre4tnhngadebyifba"}
+{"seq":5,"at":"2027-01-01T11:27:23.232232577Z","by":"ana","added":{"block":"wsso5i63xrfeyjlnv2qgofhnwa","at":"@1"},"operation":"h434cknidjh7jnddse27y5uhze","is_checked":true}
+{"seq":6,"at":"2027-01-01T11:27:23.261596962Z","by":"ana","said":"é — “ok” 𝄞","operation":"ocyepca2rbhsjip7f7asu2mp3q"}
+"#
+
+pub const OLD_PAGE: str = r#"###### Friday, 1 January 2027
+
+**ana** 12:27
+
+> hello  
+> > **bob** 10:00  
+>   second
+
+12:27 ana added @1
+
+**ana** 12:27
+
+> tests pass
+
+12:27 ana took @1 out
+
+12:27 ana added @1
+
+**ana** 12:27
+
+> é — “ok” 𝄞
+
+"#
+
+test "a letter goes only to what can be the number of a block" {
+    for (at, is_one) in [("@1", true), ("@", false), ("--as", false), ("@1,--as", false), ("@ana", false), ("", false)] {
+        let (_, posts) = Log.read(std.bytes.of_str(OLD.replace("\"at\":\"@1\"", "\"at\":\"$at\"")))?
+        assert posts.len() == (if is_one { 2 } else { 0 })
+    }
+}

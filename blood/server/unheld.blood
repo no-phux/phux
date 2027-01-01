@@ -121,6 +121,7 @@ priv fn Host.ended_before(mut h: Host, block: wire.BlockKey, run: wire.RunId) {
 
 /// It ended with its server, so it begins again, but for what somebody had asked to stop.
 priv fn Host.goes_on_after(mut h: Host, block: wire.BlockKey, run: wire.RunId) {
-    let was_stopped = if h.m.blocks.get_view(block) is .Some(row) { if row.run is .Some(had) { had.id != run || had.stop is .Some(_) } else { true } } else { true }
-    if h.starts_again && !was_stopped { h.later(.AgainIfOver(block, run)) }
+    let .Some(row) = h.m.blocks.get_cloned(block) else { return }
+    let had = row.run ?? { return }
+    if h.starts_again && had.id == run && had.stop is .None { h.again_by(row.made_by.creator, block, run) }
 }

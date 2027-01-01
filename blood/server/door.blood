@@ -36,6 +36,9 @@ pub fn Conn.is_program(mut c: Conn) -> bool {
     c.door is .Some(_)
 }
 
+/// Whether it asked for that already, and nobody has to find out who it is.
+pub fn Conn.is_registered(c: Conn) -> bool { if c.door is .Some(d) { d.maker is .Some(_) } else { false } }
+
 /// The end of the first line that is there, if it ends.
 priv fn Conn.line_end(mut c: Conn) -> Option<u64> {
     let .Some(d) = c.door else { return .None }
@@ -98,7 +101,7 @@ priv fn Conn.hear_line(mut c: Conn, mut host: Host, line: [u8], now_ns: u64) {
     match said {
         .Registers { declaration, proof } => if d.maker is .None {
             let id = PROGRAMS + c.id
-            match try host.comes(id, declaration, proof, c.peer.leaders) {
+            match try host.comes(id, declaration, proof, c.peer) {
                 .Ok(_) => { d.maker = .Some(id); d.holds = true; c.stage = .In },
                 .Err(no) => { c.tx.push_bytes(turned_away(no.code, no.why).view_of()); c.leaves(now_ns) },
             }
