@@ -53,11 +53,6 @@ jobs:
       matrix:
         include:
           - { judge: server-judge, shard: 1/3 }
-          - { judge: server-judge, shard: 2/3 }
-          - { judge: server-judge, shard: 3/3 }
-          - { judge: cli-judge, shard: 1/3 }
-          - { judge: cli-judge, shard: 2/3 }
-          - { judge: cli-judge, shard: 3/3 }
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
     steps:

@@ -174,7 +174,9 @@ test "a run shows what was before the restart, and nothing of it if it begins as
             let _ = b.h.m.blocks.remove(one)
             assert s.keeps_lines(b.h.m, 1).is_empty() && s.lines_until() == Option.Some(3 * QUIET_NS + SWEEP_NS)
             s.clock.ns += SWEEP_NS
-            assert s.keeps_lines(b.h.m, 1).len() == 1 && s.lines_until() is .None
+            let goes = s.keeps_lines(b.h.m, 1)
+            assert goes.len() == 1 && goes[0].text is .None && s.lines_until() is .None
+            assert s.keeps_lines(b.h.m, 1).is_empty()
         })?
     }
 }

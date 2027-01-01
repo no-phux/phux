@@ -104,6 +104,9 @@ pub fn Seat.is_there(mut s: Seat, o: Occupant) {
     s.tells.push(.Status)
 }
 
+/// The agent that was seen here, by its kind.
+pub fn Seat.agent(s: Seat) -> Option<str> { if s.d.agent is .Some(_) { s.d.agent_kind.clone() } else { .None } }
+
 pub fn Seat.occupant(s: Seat) -> Option<Occupant> { s.d.occupant.clone() }
 
 pub fn Seat.branch(s: Seat) -> Option<str> { if s.d.occupant is .Some(o) { o.branch.clone() } else { .None } }

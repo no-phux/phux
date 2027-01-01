@@ -4,15 +4,13 @@
 /// a name, and answers one line of JSON. The link is a secret: it goes to standard output and nowhere else.
 namespace phux.shares
 
-/// What the edge said: the link, and what a person reads with it, each with `warn` or `info` before it. Or why not.
+/// What the edge said: the link, and what a person reads with it, each with `warn` or `info` before it.
 @derive(std.Json)
 priv struct FromEdge {
     link: str = "",
     credential_id: str = "",
     expires_at: str = "",
     says: Vec<Vec<str>> = [],
-    why: str = "",
-    remedy: str = "",
 }
 
 @derive(std.Json)
@@ -22,9 +20,6 @@ priv struct LinkMade { schema_version: u32 = 1, link: str, credential_id: str, n
 priv struct ToShow { flag: str, key: str, warning: str = "" }
 
 pub fn link(c: ToLink, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
-    if place.machine_policy() is .Some(rules) {
-        fail phux.refused("permission_denied", "this phux does not read ${rules} yet, which may forbid a link; the phux of the stable channel does", "`phux policy` there shows it", 1)
-    }
     let l = phux.link.here(mut out, false)?
     let shows = to_show(mut l, c.name)?
     if !shows.warning.is_empty() { out.say(.Warn, shows.warning) }
@@ -41,17 +36,17 @@ pub fn link(c: ToLink, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.R
 }
 
 priv fn from_edge(socket: str, shows: ToShow, c: ToLink) -> FromEdge needs { phux.Io } fails { phux.Refusal } {
-    let args: Vec<str> = ["share-link", "--socket", socket.clone(), shows.flag.clone(), shows.key.clone(), "--secs", "${c.ttl.ns / phux.SECOND}", "--called=${c.name}"]
-    if c.host is .Some(host) { args.push("--host=${host}") }
+    let args: Vec<str> = ["share-link", "--socket", socket.clone(), shows.flag.clone(), shows.key.clone(), "--secs", "${c.ttl.ns / phux.SECOND}"]
+    if c.host is .Some(host) { args.push("--host"); args.push(host.clone()) }
+    args.push("--")
+    args.push(c.name.clone())
     let cmd = std.sys.argv_command(phux.there.edge_to(args)?)
     cmd.stdout = .Capture
     let done = std.sys.Process.run(cmd) ?? { fail phux.failed("could not run phux-edge") }
-    let said = std.json.decode<FromEdge>(done.stdout.trim()) ?? FromEdge {}
-    if said.link.is_empty() {
-        // Never what it printed: that may be half of a link.
-        fail phux.refused("usage_error", if said.why.is_empty() { "phux-edge made no link, and does not say why" } else { said.why.clone() }, said.remedy, 2)
-    }
-    said
+    let said = phux.values.of(done.stdout.trim())
+    if (try said.get("error")) is .Ok(no) { fail phux.pair.refusal(no, if phux.values.text(no, "code") == .Some("permission_denied") { 1 } else { 2 }) }
+    // Never what it printed: that may be half of a link.
+    std.json.decode<FromEdge>(done.stdout.trim()) ?? { fail phux.failed("phux-edge made no link, and does not say why") }
 }
 
 /// The block or the session of that name. When there are both it is not guessed: a session shows more.

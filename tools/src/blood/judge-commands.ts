@@ -1,7 +1,7 @@
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { required, UsageError, type Command } from "../lib/command.ts";
-import { judge, judgeCli, parseShard, type Shard } from "./judge.ts";
+import { EVERY, judge, judgeCli, parseShard, type Shard } from "./judge.ts";
 
 const shardOf = (text: string | undefined): Shard | undefined =>
   text === undefined ? undefined : parseShard(text);
@@ -43,7 +43,7 @@ export const judges: Record<string, Command> = {
         allowPositionals: true,
         options: { cli: { type: "string" }, shard: { type: "string" } },
       });
-      const [filter = "all()", more] = positionals;
+      const [filter = EVERY, more] = positionals;
       if (more !== undefined) throw new UsageError("name one FILTER");
       return judgeCli(resolve(required(values.cli, "--cli")), filter, shardOf(values.shard));
     },

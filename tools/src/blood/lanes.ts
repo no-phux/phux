@@ -69,7 +69,7 @@ const JUDGE = [
   ".github/workflows/blood-judge.yml",
   ".config/{lua,old-phux,sqlite}.json",
   "blood/{agents,cli,config,document,edge,inside,lua,machine,page,plugin,server,share,shipped,state,store,terminal,tile,wire,words}/**",
-  "crates/phux-edge/**",
+  "crates/phux-{edge,pairing}/**",
   "crates/phux-wire-fixtures/tests/v2/*.txt",
   "docs/spec/wire-schema-2.json",
   "tools/src/blood/{cli-judge,server-judge*}.toml",

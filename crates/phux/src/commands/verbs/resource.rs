@@ -371,11 +371,11 @@ async fn wait(
     let key = same::<BlockKey>(&found.block.block).map_err(LinkError::from)?;
     let session = same(&found.session).map_err(LinkError::from)?;
     // Listen first, then read: an end between the two is in the read.
-    if let Err(why) = server.link.watch(session).await {
-        if is_missing(&why) {
+    match server.keep(session).await {
+        Err(refusal) if refusal.err.code == codes::NO_SUCH_TARGET => {
             return Ok(finish(server.json, &Waited::gone(target, started)));
         }
-        return Err(why.into());
+        kept => kept?,
     }
     let ended = await_end(server, key, deadline).await?;
     let block = server.row(&found).await.ok();
