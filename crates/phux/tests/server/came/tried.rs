@@ -18,7 +18,8 @@ fn sets(here: &Computer, is_on: bool) -> Tested {
     let ed = here.home.path().join("ed");
     let text = format!(
         "[defaults]\nshell = \"/bin/sh\"\n[restore]\nprogram-resume = {is_on}\n\
-         [[restore.trust]]\ncommand = {ed:?}\n"
+         [[restore.trust]]\ncommand = \"{}\"\n",
+        ed.display()
     );
     configure(here.home.path(), &text)?;
     Ok(())
