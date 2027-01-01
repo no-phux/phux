@@ -2,7 +2,7 @@
 /// a program that somebody copied there while trying something.
 namespace place
 
-/// Packaging writes a 1 behind it into a finished program that it hands out, and `just build-blood` a 2, for a
+/// Packaging writes a 1 behind it into a finished program that it hands out, and `just build` a 2, for a
 /// developer's that may be installed: tools/src/release/build-name.ts. A short
 /// list would not be in the program as it stands here.
 priv const MARK: [u8; 32] = b"phux is handed out by packaging:"
