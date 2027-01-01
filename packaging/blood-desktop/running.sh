@@ -21,7 +21,8 @@ runs() { # the program of the server, as the system says it
   else readlink "/proc/$pid/exe"; fi
 }
 is_from() { # RELEASE: the server runs the program of it
-  if [ "$mac" -eq 1 ]; then [ "$(runs)" = "$HOME/Library/Application Support/sh.phux/Server/Versions/$1/phux Server.app/Contents/MacOS/phux" ]
+  # A server in Blood has a second name for its file, and the system may say either.
+  if [ "$mac" -eq 1 ]; then [ "$(runs)" -ef "$HOME/Library/Application Support/sh.phux/Server/Versions/$1/phux Server.app/Contents/MacOS/phux" ]
   else [ "$(runs)" = "$bin/phux" ]; fi
 }
 goes_on() { # WHEN WORD
