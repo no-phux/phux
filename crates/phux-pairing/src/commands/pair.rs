@@ -49,15 +49,20 @@ mod reviewed;
 mod tests;
 
 pub use browser_link::{link_to, says_how_it_opens};
+pub(crate) use certificate::pin as browser_pin;
 pub use certificate::{State as CertificateState, state as certificate_state};
-pub(crate) use confirm::spaced_code;
+pub(crate) use confirm::{answer as answer_claim, open as waits_still, spaced_code};
 pub(crate) use door::{Door, Lifetime, RelayRoute};
-pub(crate) use guest::MayArg;
+pub(crate) use guest::{MayArg, STARTS_FOR_SECONDS, rows as guest_rows};
+pub(crate) use identity::resolve_certificate_paths;
 pub use link_name::percent_encode;
 pub use listener_endpoint::{Advertised, advertised_quic_endpoint, advertised_wss_url};
 use live::{ListenerQueryError, LiveListeners, live_listeners, no_live_server};
+pub(crate) use manage::rfc3339 as listed_time;
 pub use mint::{PairHost, run, tokens_path};
+pub(crate) use opens::{Opens, opens as opens_in_a_browser};
 pub use paired_mode::write_paired_mode;
+pub(crate) use present::format_rfc3339;
 pub use rebind::rebind_server;
 pub use reviewed::what_it_runs;
 
