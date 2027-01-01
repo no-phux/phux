@@ -60,6 +60,7 @@ pub linear struct Ui {
     /// The machine the server is on, for one that is not this machine's.
     priv far: Far = Far {},
     priv typing: Typing = Typing {},
+    priv log: ClientLog = ClientLog {},
     /// When to ask next whether a newer phux is out. None until the session is there.
     priv newer_at: Option<u64> = .None,
     /// The person was looking at the terminal the last time round.
