@@ -8,8 +8,6 @@ It has two steps, each on its own word of the owner: `next` alone first, then `s
 
 ## Mended on a branch, not here yet
 
-- The log: what the edge writes for the server grows without end, and `--log-level` and the form of the log are not as in Rust
-  (`port/log`).
 - On a Mac: who hung up looks like who only ended what it says, and a question with much in the answer fails (`port/mac-mends`).
 - `phux agent app run --pane` offers no panes when somebody completes it.
 - The way back to phux in Rust from within the Mac's app (`port/way-back`).
