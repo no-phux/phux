@@ -15,7 +15,8 @@ only mentioned on stderr.
 | `conn.blood` | one connection: what may wait, `HELLO`, the end |
 | `host.blood` | the state, and what a client may ask of it |
 | `creators.blood` | what can make blocks; a terminal is the first |
-| `say.blood` | protocol 2 by hand, until `blood/wire` has all of it |
+
+Every message comes typed from [`blood/wire`](../wire).
 
 One thread owns the state and waits for everything in one poll. Nothing in it waits for anything else. A
 connection gets one read, a few messages and one write in each round, so a flood from one costs the others a

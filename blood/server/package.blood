@@ -3,5 +3,6 @@ Package {
     name: "phuxd"
     version: "0.1.0"
     entry: "phuxd.main"
+    deps: [Dep { name: "wire", caps: [] }]
     ffi: Ffi { symbols: ["setsid"] }
 }

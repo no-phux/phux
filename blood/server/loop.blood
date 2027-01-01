@@ -164,7 +164,7 @@ priv fn Loop.settle(mut l: Loop, mut host: Host, now: u64) needs { Io } fails { 
 
 /// Hands each connection what the host has for its client.
 priv fn Loop.say_all(mut l: Loop, mut host: Host) {
-    for i in 0..l.conns.len() { if l.conns[i].client is .Some(id) { host.take_out(id, mut l.conns[i].tx) } }
+    for i in 0..l.conns.len() { if l.conns[i].client is .Some(id) { if !host.take_out(id, mut l.conns[i].tx) { l.conns[i].gone = true } } }
 }
 
 /// How long nothing has to be done if nothing happens.
@@ -190,7 +190,7 @@ priv fn Loop.let_in(mut l: Loop, now: u64) needs { Io } fails { std.sys.IoError 
                 if !ours { std.os.close_quiet(move fd); continue }
                 let c = Conn.new(l.next, move fd, pid, now)
                 l.next += 1
-                if l.conns.len() >= MOST_CONNS { part(mut c.tx, .None, "too many connections"); c.leaves(now) }
+                if l.conns.len() >= MOST_CONNS { part(mut c.tx, .Some("too many connections")); c.leaves(now) }
                 if (try std.sys.Poll.register_fd(mut l.poll, c.fd.borrow(), Whose.Conn(c.id).token(), interest(.Read))).is_err() { c.gone = true }
                 l.conns.push(move c)
             },

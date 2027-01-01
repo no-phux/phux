@@ -23,6 +23,7 @@ judges = [
   "server::clipboard::outside_a_pane_it_is_nobodys_clipboard",
   "server::line::it_ends_when_nobody_was_there_for_so_long",
   "server::line::old::a_1x_server_is_reached_after_two_updates",
+  "server::line::what_it_can_not_do_yet_is_said",
   "server::lua::a_script_sees_who_is_connected",
   "server::lua_windows::a_script_is_told_what_needs_a_client_and_that_no_server_is_there",
   "server::mcp::a_refusal_is_that_of_the_verb",

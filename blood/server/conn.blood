@@ -84,12 +84,12 @@ pub fn Conn.read(mut c: Conn, now_ns: u64) needs { std.os.Libc } {
     if c.ended && c.rx.is_empty() { c.leaves(now_ns) }
 }
 
-priv fn Conn.longest(c: Conn) -> u64 { if c.stage is .In { MAX_FRAME } else { MAX_FIRST_FRAME } }
+priv fn Conn.longest(c: Conn) -> u64 { if c.stage is .In { wire.MAX_FRAME_LEN } else { wire.MAX_PRE_HELLO_FRAME_LEN } }
 
 /// Whether it can be heard now, without anything else from the other side.
 pub fn Conn.has_more(c: Conn) -> bool {
     if c.stage is .Leaves { .. } || c.waits() > BEHIND { return false }
-    (frame_len(c.rx.view_of(), c.longest()) ?? { return true }) is .Some(_)
+    (wire.frame_len(c.rx.view_of(), c.longest()) ?? { return true }) is .Some(_)
 }
 
 /// Hears a few of the messages that are there.
@@ -97,43 +97,52 @@ pub fn Conn.hear(mut c: Conn, mut host: Host, now_ns: u64) {
     let heard: u64 = 0
     while heard < AT_ONCE && c.has_more() {
         heard += 1
-        if (try c.hear_one(mut host, now_ns)) is .Err(why) {
+        if (try c.hear_one(mut host, now_ns)) is .Err(fault) {
             // Who said no hello yet is told nothing.
-            if c.client is .Some(id) { host.take_out(id, mut c.tx); part(mut c.tx, .None, why.why) }
+            if c.client is .Some(id) { let _ = host.take_out(id, mut c.tx); part(mut c.tx, .Some(fault.text())) }
             c.leaves(now_ns)
         }
-        if c.client is .Some(id) { host.take_out(id, mut c.tx) }
+        if c.client is .Some(id) { if !host.take_out(id, mut c.tx) { c.gone = true } }
     }
     if c.ended && !c.has_more() && c.waits() <= BEHIND { c.leaves(now_ns) }
 }
 
-priv fn Conn.hear_one(mut c: Conn, mut host: Host, now_ns: u64) fails { Refused } {
-    let .Some(len) = frame_len(c.rx.view_of(), c.longest())? else { return }
-    let frame = c.rx.view_of()[4..len].to_vec()
+/// It fails on what can not be a message, and the connection ends.
+priv fn Conn.hear_one(mut c: Conn, mut host: Host, now_ns: u64) fails { wire.Fault } {
+    let .Some(len) = wire.frame_len(c.rx.view_of(), c.longest())? else { return }
+    let frame = c.rx.view_of()[..len].to_vec()
     c.rx.consume(len)
-    let said = Said { kind: frame[0], body: frame[1..] }
-    if c.client is .Some(id) {
-        if said.kind == HELLO { fail Refused { why: "you said hello before" } }
-        if said.kind == DETACH { part(mut c.tx, .None, ""); return c.leaves(now_ns) }
-        return host.ask(id, said)?
+    let .Some(id) = c.client else { return c.greet(mut host, frame, now_ns)? }
+    match try wire.ToServer.decode(frame) {
+        .Ok(.Client(.Detach(_))) => { part(mut c.tx, .None); c.leaves(now_ns) },
+        .Ok(.Client(.Hello(_))) => { part(mut c.tx, .Some("you said hello before")); c.leaves(now_ns) },
+        .Ok(.Client(ask)) => host.ask(id, move ask),
+        // Creators come by a door of their own, which is not there yet.
+        .Ok(.Creator(_)) => { part(mut c.tx, .Some("a client can not speak for a creator")); c.leaves(now_ns) },
+        .Err(no) => {
+            if no.ends_connection() { fail no.fault }
+            if no.answer() is .Some(answer) { answer.encode(mut c.tx)? }
+        },
     }
-    if said.kind != HELLO { return c.leaves(now_ns) }
-    let major = said.number(2, 2)? ?? { fail Refused { why: "HELLO has no major" } }
-    if major != MAJOR.to_u64() {
-        other_version(mut c.tx, major, said.number(3, 2)? ?? 0, said.number(4, 2)? ?? 0)
-        return c.leaves(now_ns)
-    }
-    c.client = .Some(host.join(said)?)
-    c.stage = .In
 }
 
-priv fn other_version(mut out: std.bytes.Bytes, major: u64, minor: u64, patch: u64) {
-    let what = if major < MAJOR.to_u64() { "update phux there; a program started before an update keeps the old version until it is started again" } else { "update the phux server" }
-    let s = say(ERROR)
-    s.number(2, 2, ERROR_VERSION.to_u64())
-    s.text(3, "incompatible protocol: client offered ${major}.${minor}.${patch}, server requires ${MAJOR}.x; ${what}")
-    s.to(mut out)
-    part(mut out, .Some(INCOMPATIBLE), "")
+/// The first message, which has to be a `HELLO`.
+priv fn Conn.greet(mut c: Conn, mut host: Host, frame: [u8], now_ns: u64) fails { wire.Fault } {
+    let .Some(offered) = wire.offered_version(frame)? else { return c.leaves(now_ns) }
+    if offered.major != wire.VERSION.major {
+        wire.refuse_version(offered, mut c.tx)?
+        return c.leaves(now_ns)
+    }
+    match try wire.ToServer.decode(frame) {
+        .Ok(.Client(.Hello(hello))) => { c.client = .Some(host.join(hello)); c.stage = .In },
+        .Ok(_) => c.leaves(now_ns),
+        .Err(no) => fail no.fault,
+    }
+}
+
+/// The last that a client hears.
+pub fn part(mut out: std.bytes.Bytes, move why: Option<str>) {
+    wire.encode(server.Detached { message: move why }, mut out) ?? {}
 }
 
 pub fn Conn.close(move c: Conn) needs { std.os.Libc } {
