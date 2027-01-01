@@ -403,13 +403,14 @@ fn what_was_asked_to_stop_does_not_begin_again_after_a_crash() {
     let mut server = Server::new();
     let mut client = Client::new(&server.socket());
     let session = session(&mut client, "work");
-    let slow = "trap '' HUP TERM; echo pid-$$.; n=0; \
-        while [ $n -lt 30 ]; do sleep 0.1; n=$((n+1)); done";
+    let slow = "trap '' HUP TERM; echo pid''-$$.; n=0; \
+        while [ $n -lt 30 ]; do sleep 0.1; n=$((n+1)); done; exit\n";
     let mut open = || {
-        let mut opening = command(&["/bin/sh", "-c", slow]);
+        let mut opening = sh();
         opening.block.on_end = OnEnd::Keep;
         let block = made(&client.done(&Request::open_tab(session, None, &OpenTab::of(opening))));
         let view = client.open_view(block, Some((80, 24)));
+        client.type_in(view, slow);
         (block, number(&mut client, view, "pid-"))
     };
     let (stopped, goes_on) = (open(), open());

@@ -107,9 +107,9 @@ _blood-member DIR ENTRY OUT:
 # Runs phux's end-to-end tests with the Rust command line and another server: the one in blood/cli,
 # or the program that PHUX_TEST_SERVER names. Prints which pass. Those in
 # tools/src/blood/server-judge*.toml have to, and a new one that does is named. `--listed` runs only
-# those, and a nextest filterset only what it selects.
+# those, and a nextest filterset only what it selects. With `--late` the disk of the server is slow.
 [group('test')]
-[doc('Judge a phux server by the end-to-end tests: just server-judge [--listed | FILTER].')]
+[doc('Judge a phux server by the end-to-end tests: just server-judge [--late] [--listed | FILTER].')]
 [positional-arguments]
 server-judge *ARGS: worktree-claim && (worktree-verify "server-judge")
     #!/usr/bin/env bash

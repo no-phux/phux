@@ -1,7 +1,7 @@
 namespace phuxd
 
-priv fn policy_answer(allowed: bool, reason: str) -> str {
-    "{\"store\":\"valid\",\"warnings\":[\"odd\"],\"explain\":{\"sources\":[],\"decisions\":[{\"transport\":\"unix\",\"allowed\":$allowed$reason},{\"transport\":\"forward\",\"allowed\":false,\"reason\":\"no tunnels\"},{\"transport\":\"share\",\"allowed\":true}]}}"
+priv fn policy_answer(allowed: bool, reason: str, more: str = "") -> str {
+    "{\"store\":\"valid\",\"warnings\":[\"odd\"],\"explain\":{\"sources\":[],\"decisions\":[{\"transport\":\"unix\",\"allowed\":$allowed$reason},{\"transport\":\"forward\",\"allowed\":false,\"reason\":\"no tunnels\"},{\"transport\":\"share\",\"allowed\":true}]}$more}"
 }
 
 /// What a server hears of the policy from a command line that says this.
@@ -9,7 +9,7 @@ priv fn said_with(root: str, script: str) -> str needs { std.sys.Fs, std.sys.Pro
     let phux = "$root/phux"
     std.sys.Fs.write(phux, std.bytes.of_str("#!/bin/sh\n$script\n"))?
     set_mode(phux, 0o755)?
-    match try judged_by(phux) { .Ok(says) => "goes on, ${std.text.join(says.warnings, ", ")}, ${says.no_share ?? "shares"}, ${says.no_forward ?? "forwards"}", .Err(no) => no.why }
+    match try judged_by(phux) { .Ok(says) => "goes on, ${std.text.join(says.warnings, ", ")}, ${says.no_share ?? "shares"}, ${says.no_forward ?? "forwards"}${if says.has_full_log { ", each read" } else { "" }}", .Err(no) => no.why }
 }
 
 test "a server does not start against the machine policy, nor against one that nobody can read" {
@@ -18,13 +18,15 @@ test "a server does not start against the machine policy, nor against one that n
         let at = root.path().clone()
         let all = try { [said_with(at, script)? for script in [
             "echo '${policy_answer(true, "")}'", "echo '${policy_answer(false, ",\"reason\":\"network.deny-transports\"")}'", "echo '${policy_answer(true, "")}'; exit 1", "echo no", "echo '{\"warnings\":[],\"explain\":{\"decisions\":[]}}'",
+            "echo '${policy_answer(true, "", ",\"audit_reads\":\"full\"")}'", "echo '${policy_answer(true, "", ",\"audit_reads\":null")}'",
             "[ \"$*\" = 'policy show --explain --json' ] && echo '${policy_answer(true, "")}'",
         ]] }
         let (here, gone) = (may_be_there("$at/policy.toml"), may_be_there("$at/none/policy.toml"))
         root.close()?
         let all = all?
         assert all[0] == "goes on, odd, shares, no tunnels" && all[1] == "network.deny-transports" && all[2] == "the machine policy can not be trusted"
-        assert all[3].starts_with("the machine policy can not be read") && all[4].ends_with("says nothing of unix") && all[5] == all[0]
+        assert all[3].starts_with("the machine policy can not be read") && all[4].ends_with("says nothing of unix") && all[7] == all[0]
+        assert all[5] == "${all[0]}, each read" && all[6] == all[0]
         assert here && !gone
         assert (try judged_by("$at/none/phux")).is_err()
     }

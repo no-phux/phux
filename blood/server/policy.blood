@@ -12,14 +12,15 @@ priv struct Decision { transport: str, allowed: bool, reason: str = "" }
 @derive(std.Json)
 priv struct Explained { decisions: Vec<Decision> }
 @derive(std.Json)
-priv struct Judged { warnings: Vec<str>, explain: Explained }
+priv struct Judged { warnings: Vec<str>, explain: Explained, audit_reads: Option<str> = .None }
 
-/// What there is to say of the policy, and why nothing is shared or forwarded from here, if that is so.
+/// What there is to say of the policy, why nothing is shared or forwarded from here, if that is so, and whether each read
+/// has to be in the signed log.
 @derive(Eq, Show)
-pub struct Policy { pub warnings: Vec<str> = [], pub no_share: Option<str> = .None, pub no_forward: Option<str> = .None }
+pub struct Policy { pub warnings: Vec<str> = [], pub no_share: Option<str> = .None, pub no_forward: Option<str> = .None, pub has_full_log: bool = false }
 
 /// What holds where nobody can read it: all that it could forbid to a server that runs already.
-pub fn untrusted(why: str) -> Policy { Policy { no_share: .Some(why.clone()), no_forward: .Some(why.clone()) } }
+pub fn untrusted(why: str) -> Policy { Policy { no_share: .Some(why.clone()), no_forward: .Some(why.clone()), has_full_log: true } }
 
 /// Whether this server may run, and what it may do.
 pub fn read_policy(phux: str) -> Policy needs { std.sys.Fs, std.sys.Process } fails { Refused } {
@@ -40,7 +41,7 @@ pub fn may_be_there(path: str) -> bool needs { std.sys.Fs } {
 pub fn judged_by(phux: str) -> Policy needs { std.sys.Process } fails { Refused } {
     let judged = judgement(phux, [])?
     if judged.forbids("unix")? is .Some(why) { fail Refused { why } }
-    Policy { no_share: judged.forbids("share")?, no_forward: judged.forbids("forward", ["hosts", "egress", "ingress"])?, warnings: judged.warnings }
+    Policy { no_share: judged.forbids("share")?, no_forward: judged.forbids("forward", ["hosts", "egress", "ingress"])?, has_full_log: judged.audit_reads == Option.Some("full"), warnings: judged.warnings }
 }
 
 priv fn judgement(phux: str, about: Vec<str>) -> Judged needs { std.sys.Process } fails { Refused } {
