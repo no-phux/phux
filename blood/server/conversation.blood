@@ -6,10 +6,9 @@ namespace phuxd
 @derive(std.Json)
 priv struct Given { plugin_id: str, integration_id: str, native_id: str }
 
-/// What takes it up, if the integration can.
-pub fn talk_again(launch: terminal.Launch, saved: Saved, hears: bool) -> Option<terminal.Launch> needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+/// What takes it up, if its integration can. `all` are those that there are now.
+pub fn talk_again(all: Vec<plugin.Found>, launch: terminal.Launch, saved: Saved, hears: bool) -> Option<terminal.Launch> needs { std.sys.Fs, std.sys.Env } {
     if launch.restore is .None && saved.conversation is .None && (!hears || saved.program is .None) { return .None }
-    let all = installed_agents()
     let cwd = goes_on_in(launch, saved)?
     if launch.restore is .Some(given) { return given_again(all, launch, given, cwd) }
     if saved.conversation is .Some(had) { if of_kind(all, had.provider, cwd) is .Some(l) { if resumed_as(launch, l, had.native_id) is .Some(next) { return .Some(next) } } }
@@ -18,8 +17,8 @@ pub fn talk_again(launch: terminal.Launch, saved: Saved, hears: bool) -> Option<
 }
 
 /// Whether it is how an integration starts its agent. One that can't go on is not to begin another conversation without a word.
-pub fn starts_agent(argv: Vec<str>) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
-    for f in installed_agents() {
+pub fn starts_agent(all: Vec<plugin.Found>, argv: Vec<str>) -> bool {
+    for f in all {
         let .Ok(i) = f.says else { continue }
         let .Some(start) = i.launch else { continue }
         let own: Vec<str> = [part.replace(plugin.ROOT, f.root) for part in start.command]
@@ -30,12 +29,13 @@ pub fn starts_agent(argv: Vec<str>) -> bool needs { std.sys.Fs, std.sys.Env, std
 
 priv const MOST_SETTINGS: u64 = 8 * 1024 * 1024
 
-/// The integrations of the plugins that are on.
-priv fn installed_agents() -> Vec<plugin.Found> needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+/// The integrations of the plugins that are on. `read` is called behind each file.
+pub fn installed_agents(read: || -> ()) -> Vec<plugin.Found> needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
     let path = config.config_path()
     let text = std.sys.Fs.read_text(path) ?? ""
-    let read = config.load_text(text, path, config.Limits { all: MOST_SETTINGS }) ?? { return [] }
-    plugin.integrations(plugin.configured(read.config, path, VERSION)) ?? []
+    let settings = config.load_text(text, path, config.Limits { all: MOST_SETTINGS }) ?? { return [] }
+    read()
+    plugin.integrations_by(plugin.configured_by(settings.config, path, VERSION, read), read) ?? []
 }
 
 priv fn given_again(all: Vec<plugin.Found>, launch: terminal.Launch, given: Vec<u8>, cwd: str) -> Option<terminal.Launch> needs { std.sys.Fs, std.sys.Env } {

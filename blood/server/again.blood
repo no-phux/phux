@@ -73,12 +73,20 @@ pub fn Host.review_for_itself(mut h: Host, block: wire.BlockKey, begins: bool = 
     h.review(Review { block, revision: row.revision, client: .None, ask: .None, op, only_says: !begins })
 }
 
+/// What the server left to a person was only read too late. It begins after all, if nobody touched it since.
+pub fn Host.asks_once_more(mut h: Host, number: u32) {
+    let at = h.calls.left.find_index({ one => one.0 == number }) ?? { return }
+    let (_, block, revision) = h.calls.left.remove(at) ?? { return }
+    let .Some(row) = h.m.blocks.get_view(block) else { return }
+    if row.revision == revision && !state.may_be_running(row) { h.review_for_itself(block) }
+}
+
 /// Whether what ran before runs again, or never will. Who came earlier would hear that it has ended. An edge that can't be
 /// started holds up nobody, and one that hangs not for long.
 pub fn Host.is_back(h: Host) -> bool { !h.has_work() && !h.reviews_for_itself() && !(h.asks_who() && h.edge.can_be_asked() && !h.who.opens) }
 
 /// Whether a creator is still asked what such a block would run.
-priv fn Host.reviews_for_itself(h: Host) -> bool { h.calls.all.any({ call => if call.what is .Review(review) { review.client is .None } else { false } }) }
+pub fn Host.reviews_for_itself(h: Host) -> bool { h.calls.all.any({ call => if call.what is .Review(review) { review.client is .None } else { false } }) }
 
 pub fn Host.review(mut h: Host, review: Review) { h.give_then(.Payload(review.block), .Reviews { block: review.block, review: review.clone() }) }
 
@@ -143,6 +151,7 @@ pub fn Host.start_reviewed(mut h: Host, review: Review, said: creator.Reviewed) 
     let op: wire.Op = .RunAgain(review.op.clone())
     let beside = Beside { options: [said.options.clone()], runs: .Some(digest) }
     let .Some(client) = review.client else {
+        if said.needs_owner && !review.only_says { h.calls.left.push((said.request_id, row.key, row.revision)) }
         if said.needs_owner || review.only_says { h.name_stopped(row.key, said.summary) } else { h.begins_again(row.key, move op, move beside) }
         return
     }
