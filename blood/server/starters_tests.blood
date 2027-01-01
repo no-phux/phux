@@ -150,6 +150,17 @@ test "with a key each run begins as the block was made" {
     assert as_made(other) == other && as_made(launch_options(launch)) == launch_options(launch)
 }
 
+test "the creator of a terminal hears once that it begins as it was made" {
+    let b = new_bench()?
+    for (all, is_made) in [(Option.Some(Vec<Guest>.new()), false), (.None, true)] {
+        b.says_paired(all)
+        b.h.makers[0].told = []
+        let _ = b.opens(b.ours)?
+        let .Some(start) = b.h.makers[0].told.find({ what => what is .Start(_) }) else { assert false; return }
+        assert b.h.takes_as_made(start) == is_made && !b.h.takes_as_made(start)
+    }
+}
+
 test "a key that came while its creator still said what would run has that read again" {
     let b = new_bench()?
     b.says_paired(.Some([]))

@@ -133,10 +133,10 @@ pub fn Shells.keep_only(mut s: Shells, is_there: (wire.BlockKey, wire.RunId) -> 
 }
 
 /// The server tells it something. `alias` is the number that people know the block by, and `up` what
-/// the client sent up that looks at it.
-pub fn Shells.told(mut s: Shells, what: wire.ToCreator, alias: Option<u64>, now: u64, up: Option<Vec<u8>> = .None) needs { Shelled } {
+/// the client sent up that looks at it. With `as_made` a run shows nothing of those before it.
+pub fn Shells.told(mut s: Shells, what: wire.ToCreator, alias: Option<u64>, now: u64, up: Option<Vec<u8>> = .None, as_made: bool = false) needs { Shelled } {
     match what {
-        .Start(m) => s.start(m, alias, now),
+        .Start(m) => s.start(m, alias, now, as_made),
         .Stop(m) => if s.at(m.block, m.run) is .Some(i) {
             if m.within_ms == Option.Some(0) { s.ts.signal(s.all[i].n, std.sys.SIGKILL, now) ?? {} }
             s.ts.stop(s.all[i].n, now)
@@ -164,7 +164,7 @@ priv fn cells(size: wire.Size) -> terminal.Size {
 /// The first, if there is one.
 pub fn either<T: std.Clone>(one: Option<T>, other: Option<T>) -> Option<T> { if one is .Some(_) { one.clone() } else { other.clone() } }
 
-pub fn Shells.start(mut s: Shells, m: creator.Start, alias: Option<u64>, now: u64) needs { Shelled } {
+pub fn Shells.start(mut s: Shells, m: creator.Start, alias: Option<u64>, now: u64, as_made: bool = false) needs { Shelled } {
     let size = if m.size is .Some(size) { cells(size) } else { terminal.UNSEEN }
     let env: Vec<(str, str)> = []
     if alias is .Some(n) { env = [("PHUX_TERMINAL_ID", "$n"), ("PHUX_TERMINAL_SERVER", s.settings.socket.clone())] }
@@ -179,8 +179,12 @@ pub fn Shells.start(mut s: Shells, m: creator.Start, alias: Option<u64>, now: u6
         terminal.Refused { why } => { s.says.push(.StartFailed(creator.StartFailed { message: why, ..no })); return },
         terminal.NotStarted { stage, errno } => { s.says.push(.StartFailed(creator.StartFailed { stage, errno: .Some(errno), message: "its program can not be started", ..no })); return },
     }
-    if s.lines is .Some(l) { s.ts.seed(made, l.seed(m.block, size.rows.to_u64())) }
-    s.all.push(Shell { n: made, owed: Owed.of(m.options, s.clock.ns), block: m.block, run: m.run, generation: m.generation, size, folder, branch_is: .Wanted, leaves: Leaves.of(saved, secret), seat: agents.Seat.new(s.pace, s.clock) })
+    if std.mem.take(mut s.lines) is .Some(l) {
+        l.runs(m.block, m.options)
+        if !as_made { s.ts.seed(made, l.seed(m.block, size.rows.to_u64())) }
+        s.lines = .Some(l)
+    }
+    s.all.push(Shell { n: made, owed: Owed { since: .Some((s.clock.ns, s.clock.ns)) }, block: m.block, run: m.run, generation: m.generation, size, folder, branch_is: .Wanted, leaves: Leaves.of(saved, secret), seat: agents.Seat.new(s.pace, s.clock) })
 }
 
 pub fn Shells.resize(mut s: Shells, i: u64, size: wire.Size) needs { Shelled } {

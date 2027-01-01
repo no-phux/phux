@@ -43,8 +43,9 @@ pub struct Files {
     priv looks: std.sync.Channel<(For, machine.Look)>,
     /// What is done one after the other.
     priv turns: std.sync.Channel<(For, machine.Look)>,
-    /// What is kept of terminals.
-    priv lines: std.sync.Channel<LinesFile>,
+    /// What is kept of terminals: the newest of each, and a word for each that waits.
+    priv lines: std.sync.Mutex<Vec<LinesFile>>,
+    priv due: std.sync.Channel<()>,
     /// What was found in a folder serves the next search too.
     priv known: machine.Known,
     priv read: std.sync.Channel<Fetched>,
@@ -61,7 +62,7 @@ pub struct Files {
 
 pub fn Files.new() -> Files {
     Files {
-        reads: std.sync.Channel.unbounded(), tries: std.sync.Channel.unbounded(), rules: std.sync.Channel.unbounded(), looks: std.sync.Channel.unbounded(), turns: std.sync.Channel.unbounded(), lines: std.sync.Channel.unbounded(), known: machine.Known.new(), read: std.sync.Channel.unbounded(),
+        reads: std.sync.Channel.unbounded(), tries: std.sync.Channel.unbounded(), rules: std.sync.Channel.unbounded(), looks: std.sync.Channel.unbounded(), turns: std.sync.Channel.unbounded(), lines: std.sync.Mutex.new([]), due: std.sync.Channel.unbounded(), known: machine.Known.new(), read: std.sync.Channel.unbounded(),
         wakes: std.sync.Mutex.new([]), writing: std.sync.Atomic.new(0), busy: std.sync.Atomic.new(0), rests: std.sync.Atomic.new(false), doing: std.sync.Mutex.new([]),
     }
 }
@@ -155,19 +156,38 @@ priv fn Files.finds(f: Files, from: std.sync.Channel<(For, machine.Look)>, count
     }
 }
 
-/// These are written in any case, also while the server ends.
+/// These are written in any case, also while the server ends. One that still waits gives its place to the newer one.
 pub fn Files.keep_lines(f: Files, move all: Vec<LinesFile>) {
     for one in move all {
+        let path = one.path.clone()
+        let waited = f.lines.with { waits =>
+            let at = waits.find_index { other => other.path == path }
+            if at is .Some(i) { waits[i] = move one } else { waits.push(move one) }
+            at is .Some(_)
+        }
+        if waited { continue }
         let _ = f.writing.fetch_add(1, .AcqRel)
-        if f.lines.send(move one).is_err() { f.did(f.writing) }
+        if f.due.send(()).is_err() { f.did(f.writing) }
     }
 }
 
-/// The one thread for them.
+priv fn first_of(mut all: Vec<LinesFile>) -> Option<LinesFile> { .Some(all.remove(0) ?? { return .None }) }
+
+/// The one thread for them. It says once that a file can't be written, until it can be again.
 pub fn Files.writes_lines(f: Files) needs { std.sys.Fs } {
+    let failing: Vec<str> = []
     loop {
-        let one = f.lines.recv() ?? { return }
-        if (try (move one).write()) is .Err(no) { let _ = f.read.send(.Note(no.why.clone())) }
+        f.due.recv() ?? { return }
+        if f.lines.with({ waits => first_of(mut waits) }) is .Some(one) {
+            let path = one.path.clone()
+            let did = try (move one).write()
+            let was = failing.contains(path)
+            failing.retain { other => other != path }
+            if did is .Err(no) {
+                if !was { let _ = f.read.send(.Note(no.why.clone())) }
+                failing.push(path)
+            }
+        }
         f.did(f.writing)
     }
 }
@@ -183,7 +203,7 @@ pub fn Files.finish(f: Files) needs { machine.Helpers } {
     f.rules.close()
     f.looks.close()
     f.turns.close()
-    f.lines.close()
+    f.due.close()
     while f.reads.try_recv() is .Ok(_) { f.did(f.busy) }
     while f.tries.try_recv() is .Ok(_) { f.did(f.busy) }
     while f.rules.try_recv() is .Ok(_) { f.did(f.busy) }
@@ -225,14 +245,15 @@ pub fn end_helpers() needs { Ending } {
 }
 
 pub fn Files.release(move f: Files) needs { std.os.Libc } {
-    let Files { reads, tries, rules, looks, turns, lines, known, read, wakes, writing: _, busy: _, rests: _, doing } = move f
+    let Files { reads, tries, rules, looks, turns, lines, due, known, read, wakes, writing: _, busy: _, rests: _, doing } = move f
     let _ = std.sync.Mutex.into_inner(move doing)
     reads.release()
     tries.release()
     rules.release()
     looks.release()
     turns.release()
-    lines.release()
+    let _ = std.sync.Mutex.into_inner(move lines)
+    due.release()
     known.release()
     read.release()
     let all = std.sync.Mutex.into_inner(move wakes)

@@ -206,12 +206,16 @@ pub fn Terminals.rendered(mut ts: Terminals, n: u64, how: Drawing, lines: u64, m
     .Some(ts.left[at].screen.rendered(how, lines, most))
 }
 
-/// The same of its usual screen with colors, and rows that go on joined. None while another one is shown. What is at
-/// the top goes first where there is more than `most`.
-pub fn Terminals.kept_text(mut ts: Terminals, n: u64, lines: u64, most: u64) -> Option<std.bytes.Bytes> {
-    if ts.find(n) is .Some(i) { ts.all[i].t.fill(); return ts.all[i].t.screen.kept_text(lines, most) }
+/// The same of its usual screen, for whom it is to be kept. None while another one is shown.
+pub fn Terminals.begins_copy(mut ts: Terminals, n: u64, lines: u64, most: u64) -> Option<Copying> {
+    if ts.find(n) is .Some(i) { ts.all[i].t.fill(); return ts.all[i].t.screen.begins_copy(lines, most) }
     let at = (ts.left.find_index { one => one.n == n })?
-    ts.left[at].screen.kept_text(lines, most)
+    ts.left[at].screen.begins_copy(lines, most)
+}
+
+pub fn Terminals.copies(mut ts: Terminals, n: u64, mut c: Copying, rows: u64) -> Copied {
+    if ts.find(n) is .Some(i) { return ts.all[i].t.screen.copies(mut c, rows) }
+    if (ts.left.find_index { one => one.n == n }) is .Some(at) { ts.left[at].screen.copies(mut c, rows) } else { .Moved }
 }
 
 /// What one shows before its program says anything.
