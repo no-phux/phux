@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        try: [1, 2]
+        try: [early, rest]
     runs-on: macos-26
     timeout-minutes: 15
     env:
@@ -46,17 +46,31 @@ jobs:
           mkdir -p "$RUNNER_TEMP/proof"
           log="$RUNNER_TEMP/proof/said" sys="$RUNNER_TEMP/proof/system"
           : >"$log"
-          bun tools/main.ts desk run --jobs 2 --out "$RUNNER_TEMP/proof/scripts" blood/desktop/scripts/*.desk blood/desktop/scripts/packaged/*.desk >"$log" 2>&1 &
+          said() { gh api "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" -f state=pending -f context="$TRY" -f description="$(printf '%s' "$*" | cut -c1-139)" >/dev/null || true; }
+          export -f said
+          if [ "$TRY" = early ]; then
+            list=(blood/desktop/scripts/{undo-tab,typing-closing,early-commands,early-commands,early-commands}.desk)
+          else
+            list=()
+            for one in blood/desktop/scripts/*.desk blood/desktop/scripts/packaged/*.desk; do
+              case "$one" in */early-commands.desk) ;; *) list+=("$one") ;; esac
+            done
+          fi
+          # One after the other, each named before it starts.
+          (
+            code=0
+            for one in "${list[@]}"; do
+              said "starts $(basename "$one") $(memory_pressure -Q | grep -o '[0-9]*%') $(ps -A | wc -l) programs"
+              bun tools/main.ts desk run --jobs 1 --out "$RUNNER_TEMP/proof/scripts" "$one" || code=1
+            done
+            said "all over, $code"
+            exit "$code"
+          ) >"$log" 2>&1 &
           pid=$!
           # A Mac that stands still keeps no log, so what it did last is said outside of it.
           for turn in $(seq 48); do
             kill -0 "$pid" 2>/dev/null || break
             { date -u +%T; uptime; memory_pressure -Q; ps -Ao pid,ppid,etime,%cpu,rss,comm -r | head -15; } >>"$sys" 2>&1
-            now="$(ls -t "$RUNNER_TEMP/proof/scripts" 2>/dev/null | head -3 | tr "\n" " ")"
-            most="$(ps -Ao rss,comm -m | sed -n 2p | awk "{print int(\$1/1024) \"M \" \$NF}" | sed "s#.*/#&#" | cut -c1-40)" free="$(memory_pressure -Q | grep -o "[0-9]*%")"
-            load="$(sysctl -n vm.loadavg)"
-            gh api "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" -f state=pending -f context="scripts $TRY" \
-              -f description="$(printf '%s' "$turn $load free $free, $most | $now" | cut -c1-139)" >/dev/null || true
             sleep 12
           done
           if kill -0 "$pid" 2>/dev/null; then
