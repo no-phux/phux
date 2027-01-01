@@ -168,4 +168,5 @@ judges = [
   "server::run::creator_run_stops_when_replaced",
   "server::run::creator_run_stops_when_the_server_lets_the_program_go",
   "server::run::what_the_program_started_ends_with_it",
+  "server::talks::a_plugin_reads_what_was_said_while_someone_looks_and_it_is_on",
 ]

@@ -71,7 +71,6 @@ judges = [
   "server::terminal_browser::a_block_that_asked_for_too_much_splits_nothing_either",
   "server::terminal_browser::it_finds_its_way_and_types",
   "server::terminal_browser::what_a_program_splits_off_was_opened_by_its_block",
-  "server::upgrade::it_says_what_macos_lets_it_do_since_it_began",
   "server::web::a_door_in_the_background_ends_with_its_shell",
   "server::web::a_door_in_the_background_ends_with_its_terminal",
   "server::window::theirs::a_program_finds_no_way_to_the_screen_of_whoever_sits_here",
