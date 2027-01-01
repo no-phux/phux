@@ -1,0 +1,132 @@
+/// Claims on paths: a claim covers its path and all beneath it, for a time. All paths of one take have one number, the
+/// fence, which only grows. Renewing and giving back need exactly that number, so nobody does it to a later take.
+/// How agents share their work is an opinion. It is here as `phux claim` has it today, until a plugin can bring it.
+namespace mail
+
+priv const MOST_PATHS: u64 = 64
+priv const MOST_PATH: u64 = 4096
+priv const MOST_NOTE: u64 = 512
+pub const LONGEST_CLAIM: u64 = 24 * 60 * 60
+
+priv struct Held { pub key: str, pub claim: Claim }
+
+/// All paths or none. Those in the way are no failure.
+pub fn Work.take_claim(w: Work, holder: str, paths: [str], exclusive: bool, secs: u64, note: str) -> Outcome needs { store.Io } fails { Fault } {
+    let holder = Address.parse(holder)?
+    let paths = checked_paths(paths)?
+    check_secs(secs)?
+    if note.len() > MOST_NOTE || std.bytes.of_str(note).any({ b => b == 0 }) { fail misread("note", "is over 512 bytes or contains NUL") }
+    w.script(BEGIN)?
+    let done = try {
+        let now = w.lapses()?
+        let inside = [one.claim.clone() for one in w.held()? if in_the_way(one, paths, holder.key, exclusive)]
+        if !inside.is_empty() { Outcome { outcome: .Conflict, claims: inside } } else {
+            let fence = number(w.ask("INSERT INTO claim_fence (id, next) VALUES (1, 1) ON CONFLICT(id) DO UPDATE SET next = next + 1 RETURNING next", [])?)
+            let claims = [Claim { path: path.clone(), holder: holder.display.clone(), exclusive, fence, note: note.clone(), expires_at: now + secs } for path in paths]
+            for one in claims {
+                let _ = w.run("INSERT INTO claim (path, holder, holder_key, exclusive, fence, note, expires_at, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                    [.Text(one.path.clone()), .Text(one.holder.clone()), .Text(holder.key.clone()), .Integer(if exclusive { 1 } else { 0 }), .Integer(fence.to_i64()), .Text(one.note.clone()), .Integer(one.expires_at.to_i64()), .Text(now_text())])?
+            }
+            w.notes(holder, "claim_taken", std.json.encode(claims))?
+            Outcome { outcome: .Granted, claims }
+        }
+    }
+    w.ends(done.is_ok())?
+    done?
+}
+
+/// Only what has not lapsed. It never makes a claim.
+pub fn Work.renew_claim(w: Work, holder: str, fence: u64, secs: u64) -> Vec<Claim> needs { store.Io } fails { Fault } {
+    let holder = Address.parse(holder)?
+    check_secs(secs)?
+    let key = checked_fence(fence)?
+    w.script(BEGIN)?
+    let done = try {
+        let until = w.lapses()? + secs
+        let mine = [Claim { expires_at: until, ..one.claim.clone() } for one in w.held()? if one.key == holder.key && one.claim.fence == fence]
+        if mine.is_empty() { fail Fault.NoClaim { fence } }
+        let _ = w.run("UPDATE claim SET expires_at = ?1 WHERE holder_key = ?2 AND fence = ?3", [.Integer(until.to_i64()), .Text(holder.key.clone()), key])?
+        w.notes(holder, "claim_renewed", std.json.encode(mine))?
+        mine
+    }
+    w.ends(done.is_ok())?
+    done?
+}
+
+@derive(std.Json, Copy)
+priv struct GivenBack { pub fence: u64, pub released: u64 }
+
+/// How many paths it had. None once more is no failure.
+pub fn Work.release_claim(w: Work, holder: str, fence: u64) -> u64 needs { store.Io } fails { Fault } {
+    let holder = Address.parse(holder)?
+    let key = checked_fence(fence)?
+    w.script(BEGIN)?
+    let done = try {
+        let _ = w.lapses()?
+        let released = w.run("DELETE FROM claim WHERE holder_key = ?1 AND fence = ?2", [.Text(holder.key.clone()), key])?
+        if released > 0 { w.notes(holder, "claim_released", std.json.encode(GivenBack { fence, released }))? }
+        released
+    }
+    w.ends(done.is_ok())?
+    done?
+}
+
+pub fn Work.claims(w: Work, path: Option<str>, holder: Option<str>) -> Vec<Claim> needs { store.Io } fails { Fault } {
+    let path: Option<str> = if path is .Some(p) { .Some(checked_path(p)?) } else { .None }
+    let holder: Option<str> = if holder is .Some(h) { .Some(Address.parse(h)?.key) } else { .None }
+    w.script(BEGIN)?
+    let done = try {
+        let _ = w.lapses()?
+        [one.claim.clone() for one in w.held()? if (if path is .Some(p) { overlaps(p, one.claim.path) } else { true }) && (if holder is .Some(h) { h == one.key } else { true })]
+    }
+    w.ends(done.is_ok())?
+    done?
+}
+
+/// Takes away what has lapsed, by the clock as it is once nobody else writes. It says what time that was.
+priv fn Work.lapses(w: Work) -> u64 needs { store.Io } fails { Fault } {
+    let now = std.num.max(std.time.wall_ns(), 0).to_u64() / 1_000_000_000
+    let _ = w.run("DELETE FROM claim WHERE expires_at <= ?1", [.Integer(now.to_i64())])?
+    now
+}
+
+priv fn Work.held(w: Work) -> Vec<Held> needs { store.Sqlite } fails { Fault } {
+    let rows = w.rows("SELECT path, holder, holder_key, exclusive, fence, note, expires_at FROM claim ORDER BY path, fence", [])?
+    [Held { key: text(row[2])?, claim: Claim { path: text(row[0])?, holder: text(row[1])?, exclusive: number(row[3]) == 1, fence: number(row[4]), note: text(row[5])?, expires_at: number(row[6]) } } for row in rows]
+}
+
+priv fn Work.notes(w: Work, by: Address, kind: str, json: str) needs { store.Io } fails { Fault } {
+    let _ = w.run("INSERT INTO event (ts, actor, objective_id, operation_id, kind, json) VALUES (?1, ?2, NULL, ?3, ?4, ?5)", [.Text(now_text()), .Text(by.display.clone()), in_store(new_id()?)?, .Text(kind.clone()), .Text(json.clone())])?
+}
+
+priv fn in_the_way(one: Held, paths: [str], holder: str, exclusive: bool) -> bool {
+    one.key == holder && paths.any({ p => p == one.claim.path }) || (exclusive || one.claim.exclusive) && paths.any({ p => overlaps(p, one.claim.path) })
+}
+
+priv fn is_within(inner: str, outer: str) -> bool { inner == outer || inner.starts_with("$outer/") }
+priv fn overlaps(a: str, b: str) -> bool { is_within(a, b) || is_within(b, a) }
+
+priv fn check_secs(secs: u64) fails { Fault } { if secs == 0 || secs > LONGEST_CLAIM { fail misread("ttl", "must be 1 second to 24 hours") } }
+
+priv fn checked_fence(fence: u64) -> store.Value fails { Fault } {
+    if fence == 0 || fence > std.i64.MAX.to_u64() { fail misread("fence", "must be a positive signed 64-bit integer") }
+    .Integer(fence.to_i64())
+}
+
+priv fn checked_paths(said: [str]) -> Vec<str> fails { Fault } {
+    if said.len == 0 || said.len > MOST_PATHS { fail misread("paths", "name 1 to 64 paths") }
+    let all: Vec<str> = []
+    for one in said { let path = checked_path(one)?; if !all.contains(path) { all.push(path) } }
+    all
+}
+
+priv fn checked_path(said: str) -> str fails { Fault } {
+    if !said.starts_with("/") || said.len() > MOST_PATH || std.bytes.of_str(said).any({ b => b == 0 }) { fail misread("path", "must be an absolute path under 4 KiB") }
+    let end = said.len()
+    while end > 0 && said.byte(end - 1) == '/' { end -= 1 }
+    if end == 0 { fail misread("path", "cannot claim the whole filesystem") }
+    let path = said[..end].clone()
+    let closed = "$path/"
+    if closed.contains("//") || closed.contains("/./") || closed.contains("/../") { fail misread("path", "must be normalized, without empty, `.` or `..` segments") }
+    path
+}
