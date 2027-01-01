@@ -36,6 +36,16 @@ test "a 1.x server beside this one is asked for whenever this one is new, said o
     assert !desk.base.why_not(a.windows[0].facts, .Old).is_empty()
 }
 
+test "a 1.x server is asked for again when phux could not say, but not for ever" {
+    let a = app_with("")
+    for time in 1..3 {
+        a.heard_old(.Ran { what: "${time}", status: .Some(1), out: "", err: "phux: error: no answer" })
+        assert old_asks(a) == time
+    }
+    a.heard_old(.Ran { what: "3", status: .Some(1), out: "", err: "phux: error: no answer" })
+    assert old_asks(a) == 2
+}
+
 test "one button is told of at a time, and the old server waits for its turn" {
     let a = app_with("")
     a.lines[0].core.client.connection = .Attached
