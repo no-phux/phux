@@ -196,6 +196,7 @@ pub fn Host.landed(mut h: Host, p: Pending) {
     if p.done.receipt is .Some(row) { h.kept.young.note(row, h.at) }
     for one in p.homes { h.homes.insert((one.block, one.run), one.clone()) }
     h.tell(edge.Commit { done: p.done.clone(), ask: p.ask.clone(), at: p.at, after: h.m })
+    h.withdraw_after(p.done)
     for what in p.done.happened { h.acts_on(what, p.ask) }
     for effect in p.done.effects { h.carry_out(effect) }
     if h.has_programs() { h.tells_stops(); h.tells_released() }
@@ -211,8 +212,6 @@ pub fn Host.say_applied(mut h: Host, client: u32, request_id: u32, done: state.D
 
 pub fn Host.tell(mut h: Host, commit: edge.Commit) {
     let followed = h.live.follow(commit)
-    // Blocks that were granted by themselves may be in another session now.
-    for i in 0..h.clients.len() { h.clients[i].viewer.rights.follow(h.m) }
     for i in 0..h.clients.len() {
         if h.clients[i].listens() { h.clients[i].tell(commit.events(h.live, followed, h.clients[i].viewer)) }
     }
