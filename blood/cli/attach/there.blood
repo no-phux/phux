@@ -148,7 +148,7 @@ priv fn There.by_ssh(t: There, what: phux.tui.What, mut out: phux.Out) -> u8 nee
 pub fn its_client(to: str, program: str, session: Option<str>, what: phux.tui.What) -> u8 needs { phux.Io } fails { phux.Refusal } {
     // ssh would take it for an option.
     if to.starts_with("-") { fail phux.refused("usage_error", "${phux.quoted(to)} is no destination for ssh", "", 2) }
-    phux.there.on_terminal([std.sys.Env.var_non_empty("PHUX_SSH") ?? "ssh", "-t", "--", to.clone(), line_there(program, session, what)])?
+    phux.there.on_terminal([std.sys.Env.var_non_empty("PHUX_SSH") ?? "ssh", "-t", to.clone(), line_there(program, session, what)])?
 }
 
 /// What the shell there is given. All that the person asked for goes along.

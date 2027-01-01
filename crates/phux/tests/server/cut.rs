@@ -180,7 +180,7 @@ fn a_computer_with_another_key_is_not_shown() -> Tested {
     let (near, _far) = over_ssh()?;
     std::fs::write(near.home().join("refusal"), CHANGED)?;
     let mut person = near.at_a_terminal("attach", &["box/work"]);
-    person.await_painted(&["IDENTIFICATION HAS CHANGED"], SOON);
+    person.await_painted(&["a different host key than the one you trusted"], SOON);
     assert!(!person.wait_exit(SOON).success());
     assert!(person.terminal_is_cooked() && !was_written(&person, ENTERS));
     Ok(())
