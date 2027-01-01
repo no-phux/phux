@@ -2,7 +2,6 @@
 //! retried under their per-attempt caps; hard failures are not.
 
 use super::super::lane::{QUERY_ATTEMPTS, STEP_SECS, Stalled};
-use super::super::simulator::*;
 use super::simulator::lists;
 use super::{Fixture, Reply, UDID, ok, read};
 

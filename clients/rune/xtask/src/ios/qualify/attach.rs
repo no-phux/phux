@@ -9,7 +9,7 @@ use anyhow::{Context as _, Result, ensure};
 use nix::sys::signal::{Signal, kill};
 use nix::unistd::Pid;
 
-use super::lane::{Lane, strings, text, wait_until};
+use super::lane::{Lane, STEP_SECS, strings, text, wait_until};
 use super::reports::SESSION;
 
 /// The Xcode project, as `xcodebuild` wants it on disk.

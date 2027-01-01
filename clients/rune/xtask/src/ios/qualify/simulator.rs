@@ -21,6 +21,9 @@ pub(crate) const CONTAINER_TIMEOUT: u64 = 60;
 /// Settle for at most this long, until this many prompt answers in a row.
 pub(crate) const SETTLE_BUDGET: f64 = 300.0;
 const SETTLE_STREAK: usize = 3;
+/// A question that takes longer is given up, which fails nothing: it is asked
+/// again while there is time.
+const PROBE_SECS: u64 = 30;
 // Three fast replies can fit between two first-boot stalls. Before pairing,
 // observe prompt replies across a full initial enrollment window.
 pub(crate) const INSTALLED_WINDOW: f64 = 15.0;
@@ -144,10 +147,11 @@ impl Lane {
         let mut settled = false;
         while !settled && self.host.clock.now() - started < budget {
             let asked = self.host.clock.now();
-            let answered = match self.simctl(&["spawn", &udid, "launchctl", "list"]) {
-                Err(error) if error.is::<Stalled>() => None,
-                result => result.map(|_| Some(self.host.clock.now() - asked))?,
-            };
+            let answered =
+                match self.simctl_with(&["spawn", &udid, "launchctl", "list"], PROBE_SECS, 1) {
+                    Err(error) if error.is::<Stalled>() => None,
+                    result => result.map(|_| Some(self.host.clock.now() - asked))?,
+                };
             samples.push(answered);
             if streak == 0 {
                 prompt_since = asked;
