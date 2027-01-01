@@ -19,7 +19,7 @@ mod rest;
 pub(super) mod take;
 
 pub use private::Private;
-pub use rest::{Item, UNCHECKED};
+pub use rest::Item;
 
 /// Why nothing can be said. Nothing was changed.
 #[derive(Debug, thiserror::Error)]
@@ -274,9 +274,6 @@ impl fmt::Display for Preview {
                 "\nThese sessions, tabs and blocks all come over fine, with nothing to do \
                  afterwards."
             )?;
-            if self.rest.iter().any(|item| item.fate == UNCHECKED) {
-                writeln!(f, "What has not been checked is listed at the end.")?;
-            }
         }
         self.report.write_notes(f)?;
         writeln!(f, "\nOnly a running server knows")?;
