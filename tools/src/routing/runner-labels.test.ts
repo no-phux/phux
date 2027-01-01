@@ -85,3 +85,24 @@ test("numeric indices look up string keys on matrix objects", () => {
   const legs = appleLegs("build", { "runs-on": "${{ matrix.target[1] }}", strategy });
   expect(legs.map((leg) => leg.runsOn)).toEqual(["macos-26"]);
 });
+
+test("the budget counts each Apple matrix row regardless of how the runner is selected", () => {
+  const include = [
+    { lane: "first", os: "macos-26" },
+    { lane: "second", os: "ubuntu-24.04" },
+  ];
+  const legs = (runner: string) =>
+    appleLegs("test", { "runs-on": runner, strategy: { matrix: { include } } });
+  expect(legs("macos-26").map((leg) => leg.leg)).toEqual(["first", "second"]);
+  expect(legs("${{ matrix.os }}").map((leg) => leg.leg)).toEqual(["first"]);
+  expect(legs("${{ matrix['os'] }}").map((leg) => leg.leg)).toEqual(["first"]);
+  expect(legs("ubuntu-24.04")).toEqual([]);
+});
+
+test("Apple runner labels match case-insensitively across shards", () => {
+  const strategy = { matrix: { runner: ["Xcode-27", "Ubuntu-24.04"], shard: [1, 2] } };
+  const legs = (label: string) =>
+    appleLegs("build", { "runs-on": ["self-hosted", label], strategy }).map((leg) => leg.runsOn);
+  expect(legs("macOS-26")).toEqual(["macOS-26", "macOS-26", "macOS-26", "macOS-26"]);
+  expect(legs("${{ matrix.runner }}")).toEqual(["Xcode-27", "Xcode-27"]);
+});
