@@ -62,7 +62,7 @@ priv fn remove(id: str, w: plugin.Writer, mut out: phux.Out) needs { phux.Io } f
     let before = plugin.read_lock(plugins)?
     let locked = before.find(id)
     let dir: Option<str> = if locked is .Some(p) { p.folder(plugins) ?? .None } else { .None }
-    let d = config.Document.open(config.config_path(), false)?
+    let d = config.Document.open(config.config_path(), .ProductionState, false)?
     let entry = match try entry_to_drop(d.text, d.path, id, locked is .Some(_), dir) { .Ok(e) => e, .Err(e) => { d.close(); fail e } }
     let text = d.text.clone()
     if entry is .Some(e) { text = match try plugin.without_entry(text, e) { .Ok(t) => t, .Err(no) => { d.close(); fail no } } }

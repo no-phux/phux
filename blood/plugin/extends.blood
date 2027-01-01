@@ -55,7 +55,7 @@ pub fn chosen_distro(path: str) -> Option<str> needs { std.sys.Fs } fails { conf
 pub fn choose_distro(path: str, layer: Option<str>, version: str) needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock } fails { config.Trouble } {
     if place.guard.forbidden(path) is .Some(no) { fail trouble(no) }
     let real: Option<str> = if layer is .Some(file) { .Some(checked_layer(file, version)?) } else { .None }
-    let d = config.Document.open(path)?
+    let d = config.Document.open(path, .ProductionState)?
     match try with_distro(d.text, real, path) {
         .Err(e) => { d.close(); fail e },
         .Ok(text) => if text == d.text { d.close() } else { d.save(text)? },

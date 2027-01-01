@@ -95,7 +95,7 @@ priv fn save_new(path: str, text: str) needs { phux.Io } fails { config.Trouble 
 priv fn installed(path: str, text: str) -> str needs { phux.Io } fails { config.Trouble } {
     if place.guard.forbidden(path) is .Some(no) { fail plugin.trouble(no) }
     let layer = std.path.join(place.folder(path), LAYER)
-    let d = config.Document.open(path)?
+    let d = config.Document.open(path, .ProductionState)?
     match try with_layer(d.text, path, Saving { path: layer.clone(), text: text.clone() }) {
         .Err(e) => { d.close(); fail e },
         .Ok(new) => d.save(new) catch { e => fail plugin.trouble("${e.text()}; import layer retained at ${layer}; review it before retrying") },
