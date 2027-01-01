@@ -28,7 +28,11 @@ pub fn Host.run_again(mut h: Host, i: u64, ask: client.Apply, op: wire.OpRunAgai
     // The digest is of what its creator is about to say, so no options come with it.
     let trial = edge.Asked { op: .RunAgain(wire.OpRunAgain { options_digest: .None, ..op.clone() }), options: [] }
     edge.check(trial, h.m, h.clients[i].caller, h.clients[i].viewer)?
-    if state.may_be_running(row) { fail edge.No.refused(.StillRunning(op.block), h.m, h.clients[i].viewer, h.at) }
+    if state.may_be_running(row) {
+        // Who may not start it hears that, and not what it does.
+        let _ = h.waits_if_right(i, h.clients[i].viewer.rights.approved(), ask)?
+        fail edge.No.refused(.StillRunning(op.block), h.m, h.clients[i].viewer, h.at)
+    }
     if h.waits_to_be_read(i, row, ask, op)? { return }
     if h.clients[i].calls >= MOST_CALLS { fail too_many() }
     h.clients[i].calls += 1

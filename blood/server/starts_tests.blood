@@ -67,3 +67,20 @@ test "what a program was started for and does not have runs again" {
         }
     }
 }
+
+test "what ended with a server runs again with the next one, if nobody had stopped it" {
+    provide { std.sys.Host } {
+        for (is_stopped, is_wanted) in [(false, true), (true, true), (false, false)] {
+            let (h, block) = with_document()?
+            let row = h.m.blocks.get_cloned(block) ?? { assert false; return }
+            let stop: Option<wire.Open<wire.StopBy>> = if is_stopped { .Some(.Known(.Asking)) } else { .None }
+            let run = wire.Run { state: .Ended, outcome: .Some(.Known(.Unobserved)), stop, ..row.run ?? { assert false; return } }
+            h.m.blocks.insert(block, wire.Block { run: .Some(run), ..row })
+            h.starts_again = is_wanted
+            h.begins_what_ended()
+            let goes_on = is_wanted && !is_stopped
+            assert told_now(mut h).len() == (if goes_on { 1 } else { 0 })
+            assert h.runs_again(block, false)? == goes_on
+        }
+    }
+}

@@ -64,10 +64,14 @@ export async function runTests(
   env["PHUX_AUTO_SPAWN_EXIT_AFTER_IDLE"] = "600";
   Object.assign(env, add);
   let ran;
+  // phux takes no socket in a folder that others may write to, and no such test would reach it.
+  const mask = process.umask(0o022);
   try {
     ran = Bun.spawn(argv, { cwd: ROOT, env, stdin: "ignore", stdout: "inherit", stderr: "pipe" });
   } catch (error) {
     throw new Failure(`could not run cargo: ${describe(error)}`);
+  } finally {
+    process.umask(mask);
   }
   const text = await ran.stderr.text();
   await ran.exited;
