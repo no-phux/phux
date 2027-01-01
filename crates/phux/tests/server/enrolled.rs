@@ -19,6 +19,7 @@ use crate::server::{built, until};
 mod broke_off;
 mod by_the_edge;
 mod renewed;
+mod spelled;
 
 type Tested<T = ()> = Result<T, Box<dyn Error>>;
 

@@ -78,11 +78,24 @@ priv fn key_beside(cert: str) -> str { "${cert.strip_suffix(".pem") ?? cert}.key
 /// The certificate that the entry names.
 priv fn named_cert(name: str) -> Option<str> needs { phux.Io } { phux.there.entry_of(name)?.client_cert.clone() }
 
+/// Whether both are one file, also by another spelling or through a link.
+priv fn is_same(one: str, other: str) -> bool needs { phux.Io } {
+    if one == other { return true }
+    (std.sys.Fs.resolve(one) ?? { return false }) == (std.sys.Fs.resolve(other) ?? { return false })
+}
+
+priv fn is_cert(named: Option<str>, cert: str) -> bool needs { phux.Io } { if named is .Some(one) { is_same(one, cert) } else { false } }
+
+priv fn lists(all: Vec<str>, cert: str) -> bool needs { phux.Io } {
+    for one in all { if is_same(one, cert) { return true } }
+    false
+}
+
 /// Those that were made since, and that nothing names: no entry, no linked computer and no renewal that waits.
 priv fn Begun.unnamed(b: Begun, name: str) -> Vec<str> needs { phux.Io } {
     let named = named_certs() ?? { return [] }
     if waiting_ids(name) is .Some((_, new)) { named.push(files_of(name, new)[0].clone()) }
-    [cert.clone() for cert in certs_of(name) if !b.certs.contains(cert) && !named.contains(cert)]
+    [cert.clone() for cert in certs_of(name) if !lists(b.certs, cert) && !lists(named, cert)]
 }
 
 priv fn named_certs() -> Vec<str> needs { phux.Io } fails { phux.Refusal } {
@@ -95,14 +108,14 @@ priv fn named_certs() -> Vec<str> needs { phux.Io } fails { phux.Refusal } {
 /// Whether the key before is still used by another entry. It goes when that is over.
 pub fn Begun.is_shared(b: Begun, name: str) -> bool needs { phux.Io } {
     let .Some(cert) = b.cert else { return false }
-    named_cert(name) != .Some(cert.clone()) && (named_certs() ?? []).contains(cert)
+    !is_cert(named_cert(name), cert) && lists(named_certs() ?? [], cert)
 }
 
 /// The new key that the entry names, while the one before may still be let in there.
 pub fn Begun.unsettled(b: Begun, name: str) -> Option<str> needs { phux.Io } {
     let now = named_cert(name)?
     let had_one = b.cert is .Some(_) || b.key is .Some(_)
-    if !had_one || b.ssh is .None || b.cert == .Some(now.clone()) || b.certs.contains(now) || !certs_of(name).contains(now) || b.is_shared(name) { .None } else { .Some(now) }
+    if !had_one || b.ssh is .None || is_cert(b.cert, now) || lists(b.certs, now) || !lists(certs_of(name), now) || b.is_shared(name) { .None } else { .Some(now) }
 }
 
 /// Takes back the key that nothing names, whichever of the two that is.
@@ -150,6 +163,8 @@ priv fn Begun.settles(b: Begun, fresh: str, how: str, is_quiet: bool) -> Vec<str
 
 /// Nothing is going to name `cert`. One that came with a link is known only here, so a person has to end it there.
 priv fn Begun.drops(b: Begun, name: str, cert: str, mut out: phux.Out) needs { phux.Io } {
+    // The settings may have changed since somebody looked.
+    if lists(named_certs() ?? { return }, cert) { return }
     let id = phux.cert.credential_at(cert) ?? "its id can't be read"
     if b.ssh is .None {
         for file in [cert.clone(), key_beside(cert)] { std.sys.Fs.remove(file) ?? {} }

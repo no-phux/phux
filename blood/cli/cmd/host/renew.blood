@@ -48,7 +48,7 @@ priv fn renew(c: Renew, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.
 
 priv fn renewed(c: Renew, mut out: phux.Out) -> Enrollment needs { phux.Io } fails { phux.Refusal } {
     // One that broke off before its last step.
-    if waiting_ids(c.name) is .Some((_, new)) && named_cert(c.name) == .Some(files_of(c.name, new)[0].clone()) { return settled(c.name)? }
+    if waiting_ids(c.name) is .Some((_, new)) && is_cert(named_cert(c.name), files_of(c.name, new)[0]) { return settled(c.name)? }
     let is_as_asked = c.takes_new_key(mut out)?
     let said = settled(c.name)?
     if is_as_asked { return said }

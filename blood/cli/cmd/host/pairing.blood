@@ -141,7 +141,8 @@ pub fn Adding.settles(a: Adding, b: Begun, mut said: Enrollment, mut out: phux.O
 /// Writes the entry, and the new key into each linked computer that showed the one before. What is not written is taken back.
 pub fn Adding.records(a: Adding, e: Enrolled, fields: Vec<(str, Option<toml.Value>)>, mut out: phux.Out) needs { phux.Io } fails { phux.Refusal } {
     let old = named_cert(a.name)
-    let linked = if e.client_cert == old { [] } else { shown_to(old) }
+    let is_new = if old is .Some(path) { !is_cert(e.client_cert, path) } else { true }
+    let linked = if is_new { shown_to(old) } else { [] }
     let written = match e.pair() {
         .Some(pair) => try config.registry.put_with(config.config_path(), a.name, fields, pair, linked),
         .None => try config.registry.put(config.config_path(), .Remote, a.name, fields),
@@ -153,9 +154,8 @@ pub fn Adding.records(a: Adding, e: Enrolled, fields: Vec<(str, Option<toml.Valu
 /// The linked computers that are dialed with this key as well.
 priv fn shown_to(cert: Option<str>) -> Vec<str> needs { phux.Io } {
     let .Some(path) = cert else { return [] }
-    let real = std.sys.Fs.resolve(path) ?? path.clone()
     let c = phux.cfg.in_use() ?? { return [] }
-    [s.name.clone() for s in c.satellites if s.client_cert is .Some(its) && (its == path || (std.sys.Fs.resolve(its) ?? its.clone()) == real)]
+    [s.name.clone() for s in c.satellites if s.client_cert is .Some(its) && is_same(its, path)]
 }
 
 priv fn tell_linked(linked: Vec<str>, old: Option<str>, now: config.registry.Pair, mut out: phux.Out) needs { phux.Io } {
