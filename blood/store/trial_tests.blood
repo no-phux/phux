@@ -22,6 +22,11 @@ priv fn copies_of_before(path: str) -> Vec<str> needs { std.os.Libc } {
     all
 }
 
+test "no other program gets a store on a disk that is full" {
+    assert (try opens_with("/s", .Some(STARTS - 1))) is .Err(.Full(_))
+    assert (try opens_with("/s", .Some(STARTS))) is .Ok(_) && (try opens_with("/s", .None)) is .Ok(_)
+}
+
 test "a copy is kept whenever another program had the store, and the first one for good" {
     provide { std.sys.Host, std.os.Libc, Sqlite, Disk } {
         let Folder { dir, path } = move new_place()?

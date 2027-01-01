@@ -261,6 +261,8 @@ priv fn Loop.shuts_door(mut l: Loop) needs { Io } {
 
 /// Writes down what runs, unless something would end that nobody agreed to.
 priv fn Loop.carries(mut l: Loop, mut host: Host, move up: Upgrade, files: Files, now: u64) needs { Io } {
+    // The server in Rust does not look itself up to 2.0.3, and nobody could go on without the store.
+    if up.drawn { let could = try { has_room(store_at(l.socket)?)? }; if could is .Err(no) { return l.goes_on(mut host, move up, .Some(failed_as(.Refused, no.why)), now) } }
     let (runs, stays) = l.shells.carry(now, up.drawn)
     runs.append_move(l.sessions.carry())
     let (folders, hang) = l.shares.carry()

@@ -41,6 +41,14 @@ pub fn new_rows(at: wire.Stamp) -> store.Rows needs { std.sys.Random } fails { s
 /// The store of this socket's server.
 pub fn store_at(socket: str) -> str needs { std.sys.Fs, std.os.Libc, std.sys.Env, std.sys.Process } fails { Refused } { prepare(place.store(socket))? }
 
+/// Whether who takes the place of this server could open its store at `path`.
+pub fn has_room(path: str) needs { store.Io, std.sys.Fs, std.sys.Process } fails { Refused } {
+    // For tests, which can't fill a disk.
+    let is_full = !(place.build_kind() is .Release) && (std.sys.Fs.exists("${place.folder(path)}/v2.full") ?? false)
+    if is_full { fail refused(store.Error.Full(path.clone()).text()) }
+    store.could_open(path) catch { why => fail refused(why.text()) }
+}
+
 /// The store at `path` and the host in it. `held` is its lock, if that is open already. If it is a copy, `of` is the store
 /// that an error is about.
 pub fn open_at(path: str, held: Option<i32>, of: str = "", seed: Option<store.Seed> = .None) -> (store.Store, Host) needs { store.Io, std.sys.Fs, std.sys.Stdio, std.os.Libc, std.sys.Env, std.sys.Random, std.sys.Clock } fails { Refused } {
