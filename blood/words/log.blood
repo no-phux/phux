@@ -8,12 +8,15 @@ pub fn told_of(word: str) -> Option<Told> {
     match std.text.ascii_lower_str(word.trim()) { "off" => .Some(.Nothing), "error" => .Some(.Fault), "warn" => .Some(.Warning), "info" => .Some(.Info), "debug" => .Some(.Debug), "trace" => .Some(.Trace), _ => .None }
 }
 
-/// What a filter as `phux=debug,warn` says of phux. The word for phux itself counts before the one for all. `.None` if it
-/// says nothing of it: what it says of a module is for phux-edge.
-pub fn level_in(filter: str) -> Option<Told> {
-    let (all, own): (Option<Told>, Option<Told>) = (.None, .None)
+/// What a filter as `phux=debug,warn` says of lines `from` a module of phux. As in Rust, a word for a module is for all
+/// that begins with it, the longest counts, and any comes before the one for all. `.None` if it says nothing of it.
+pub fn level_in(filter: str, from: str = "phux") -> Option<Told> {
+    let (all, own, longest): (Option<Told>, Option<Told>, u64) = (.None, .None, 1)
     for one in filter.split(",") {
-        if (try one.trim().strip_prefix("phux=")) is .Ok(level) { own = told_of(level) } else if told_of(one) is .Some(level) { all = .Some(level) }
+        if (try one.trim().split_once("=")) is .Ok(named) {
+            let n = named.before.len()
+            if n >= longest && from.starts_with(named.before) && told_of(named.after) is .Some(level) { own = .Some(level); longest = n }
+        } else if told_of(one) is .Some(level) { all = .Some(level) }
     }
     if own is .Some(_) { own } else { all }
 }
