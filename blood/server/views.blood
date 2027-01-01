@@ -9,6 +9,9 @@ priv const COMES_NS: u64 = 250_000_000
 /// Most bytes of what a client sends up that are kept.
 pub const UP_BYTES: u64 = 4096
 
+/// What is looked at is looked through for each view, so nobody has more of them than this.
+pub const MOST_VIEWS: u64 = 1024
+
 /// What a view asks has its numbers above those of the other questions.
 pub const VIEWS: u64 = 0x8000_0000
 
@@ -74,9 +77,11 @@ pub struct Views {
     pub newest: std.BTreeMap<(wire.BlockKey, str), Newest>,
     pub asked: u64 = 0,
     pub turns: u64 = 0,
+    /// The buttons of a mouse that each holds down.
+    pub pressed: std.BTreeMap<At, Vec<i32>>,
 }
 
-pub fn Views.new() -> Views { Views { all: std.BTreeMap.new(), newest: std.BTreeMap.new() } }
+pub fn Views.new() -> Views { Views { all: std.BTreeMap.new(), newest: std.BTreeMap.new(), pressed: std.BTreeMap.new() } }
 
 pub fn Views.where(v: Views, is_one: (At, View) -> bool) -> Vec<At> {
     let out: Vec<At> = []
@@ -334,6 +339,7 @@ pub fn Host.end_if_done(mut h: Host, at: At) {
 
 pub fn Host.end_view(mut h: Host, at: At, why: wire.EndWhy, message: Option<str>) {
     let .Some(v) = h.views.all.remove(at) else { return }
+    h.lets_go(at, v.block)
     h.watches(v, false)
     let last: Option<u64> = match v.goes { .Follows(n) | .Shows(n) => .Some(n), _ => .None }
     if h.at(at.client) is .Some(i) {

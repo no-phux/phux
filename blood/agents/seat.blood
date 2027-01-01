@@ -96,7 +96,8 @@ priv fn Seat.heeds_words(mut s: Seat) {
 
 /// Who has the terminal is somebody else now, or reads in another way.
 pub fn Seat.is_there(mut s: Seat, o: Occupant) {
-    let now = Occupant { command: if s.d.occupant is .Some(had) { had.command.clone() } else { .None }, exit: if s.d.occupant is .Some(had) { had.exit } else { .None }, ..o.clone() }
+    let had = s.d.occupant.clone() ?? Occupant {}
+    let now = Occupant { command: had.command, exit: had.exit, branch: had.branch, ..o.clone() }
     if s.d.occupant == Option.Some(now.clone()) { return }
     s.d.occupant = .Some(now)
     s.heeds_words()
@@ -104,6 +105,10 @@ pub fn Seat.is_there(mut s: Seat, o: Occupant) {
 }
 
 pub fn Seat.occupant(s: Seat) -> Option<Occupant> { s.d.occupant.clone() }
+
+pub fn Seat.branch(s: Seat) -> Option<str> { if s.d.occupant is .Some(o) { o.branch.clone() } else { .None } }
+/// Its folder is in a checkout of this branch now, or in none.
+pub fn Seat.is_on(mut s: Seat, branch: Option<str>) { s.d.occupant = .Some(Occupant { branch: branch.clone(), ..s.d.occupant.clone() ?? Occupant {} }) }
 
 /// The shell runs this, or what it ran is over.
 pub fn Seat.runs(mut s: Seat, command: str) {

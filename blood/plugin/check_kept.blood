@@ -111,9 +111,7 @@ priv fn Talk.check(mut t: Talk) fails { config.Trouble } {
     t.command = words(t.command)?
 }
 
-priv fn is_variable(name: str) -> bool {
-    !name.is_empty() && !name.starts_with("PHUX_") && !(name.byte(0) >= '0' && name.byte(0) <= '9') && name.skip_bytes(0, { b => std.text.is_ascii_alnum(b) || b == '_' }) == name.len()
-}
+priv fn is_variable(name: str) -> bool { is_shell_name(name) && !name.starts_with("PHUX_") }
 
 /// `1.2` as two numbers.
 pub fn contract_of(text: str) -> Option<(u64, u64)> {

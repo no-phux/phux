@@ -16,6 +16,17 @@
 * Honor `PHUX_AGENT_TRANSCRIPT=0` and opt-in `full` tool output using the shared
   Pi/OMP transcript mapper.
 
+## [0.10.0](https://github.com/no-phux/phux/compare/omp-extension-v0.9.5...omp-extension-v0.10.0) (2027-01-01)
+
+
+### ⚠ BREAKING CHANGES
+
+* **plugins:** mail through `phux chat run` is gone.
+
+### Features
+
+* **plugins:** move agents, creators and plugins to 2.0 ([ec68809](https://github.com/no-phux/phux/commit/ec6880997ff04fad1350f3e723c9e9576e61efa8))
+
 ## [0.9.5](https://github.com/no-phux/phux/compare/omp-extension-v0.9.4...omp-extension-v0.9.5) (2026-12-26)
 
 

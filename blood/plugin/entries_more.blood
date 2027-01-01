@@ -9,7 +9,7 @@ pub struct Widget {
     pub kind: str,
     /// What this kind takes, as a widget of `[status]` has it.
     @config.Setting(rest: true)
-    pub opts: config.Named<toml.Value> = config.Named { all: [] },
+    pub options: config.Named<toml.Value> = config.Named { all: [] },
 }
 
 @derive(Copy, std.Eq, config.Setting)

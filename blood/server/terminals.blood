@@ -24,7 +24,7 @@ priv fn method(name: str, effect: wire.Effect, verb: wire.Verb, timeout_ms: u32)
 }
 
 priv fn flavor(name: str, title: str) -> wire.Flavor fails { wire.Fault } {
-    let methods = [method("signal", .Write, .Signal, 10_000), method("end", .Dangerous, .Signal, 10_000), method("GET_SCREEN", .Read, .Observe, 10_000), method("text", .Read, .Observe, 1_000)].to_vec()
+    let methods = [method("signal", .Write, .Signal, 10_000), method("end", .Dangerous, .Signal, 10_000), method("GET_SCREEN", .Read, .Observe, 10_000), method("text", .Read, .Observe, 1_000), method(PORTS, .Read, .Observe, 10_000)].to_vec()
     methods.append_move(asking_methods())
     wire.Flavor {
         name: wire.FlavorName.new(name)?, title: title.clone(), options_format: terminal.OPTIONS,
@@ -66,6 +66,8 @@ priv struct Shell {
     /// The one that its program said last, and whether there was output since the system was asked.
     said_folder: Option<str> = .None,
     may_have_moved: bool = false,
+    /// Of the checkout that it is in.
+    branch_is: BranchRead = .Known,
     /// What the next run of it will know.
     leaves: Leaves,
     is_over: bool = false,
@@ -94,6 +96,7 @@ pub linear struct Shells {
     pub clock: agents.Now,
     priv book: agents.Book,
     priv pace: agents.Pace,
+    priv finds: Finds = Finds {},
 }
 
 pub fn Shells.new(base: u64, move settings: terminal.Settings, clock: agents.Now, move book: agents.Book) -> Shells {
@@ -122,7 +125,7 @@ pub fn Shells.at(s: Shells, block: wire.BlockKey, run: wire.RunId) -> Option<u64
 /// What ended takes no room once its block is gone or runs something else.
 pub fn Shells.keep_only(mut s: Shells, is_there: (wire.BlockKey, wire.RunId) -> bool) {
     let gone = s.all.filter { one => one.is_over && !is_there(one.block, one.run) }
-    for one in gone { s.ts.forget(one.n) }
+    for one in gone { s.forgets_reads(one.n); s.ts.forget(one.n) }
     s.all.retain { one => !(one.is_over && !is_there(one.block, one.run)) }
 }
 
@@ -152,10 +155,7 @@ pub fn Shells.told(mut s: Shells, what: wire.ToCreator, alias: Option<u64>, now:
 
 priv fn cells(size: wire.Size) -> terminal.Size {
     let (w, h): (u16, u16) = size.cell ?? (0, 0)
-    terminal.Size {
-        cols: std.num.min(size.width, 65535).to_u16(), rows: std.num.min(size.height, 65535).to_u16(),
-        cell_w: if w == 0 { 8 } else { w }, cell_h: if h == 0 { 16 } else { h },
-    }
+    terminal.Size.of(size.width, size.height, if w == 0 { 8 } else { w }, if h == 0 { 16 } else { h })
 }
 
 /// The first, if there is one.
@@ -176,7 +176,7 @@ pub fn Shells.start(mut s: Shells, m: creator.Start, alias: Option<u64>, now: u6
         terminal.Refused { why } => { s.says.push(.StartFailed(creator.StartFailed { message: why, ..no })); return },
         terminal.NotStarted { stage, errno } => { s.says.push(.StartFailed(creator.StartFailed { stage, errno: .Some(errno), message: "its program can not be started", ..no })); return },
     }
-    s.all.push(Shell { n: made, block: m.block, run: m.run, generation: m.generation, size, folder, leaves: Leaves.of(saved, secret), seat: agents.Seat.new(s.pace, s.clock) })
+    s.all.push(Shell { n: made, block: m.block, run: m.run, generation: m.generation, size, folder, branch_is: .Wanted, leaves: Leaves.of(saved, secret), seat: agents.Seat.new(s.pace, s.clock) })
 }
 
 pub fn Shells.resize(mut s: Shells, i: u64, size: wire.Size) needs { Shelled } {
@@ -295,6 +295,7 @@ pub fn Shells.hear_one(mut s: Shells, i: u64, what: terminal.What) needs { Shell
         .Token(token) => s.hears_token(i, token),
         .Ran { code } => {
             let commands = s.all[i].seat.ran(code)
+            s.all[i].branch_is = s.all[i].branch_is.again()
             s.event(i, COMMAND_FINISHED, COMMAND_BODY, std.json.encode(commands))
             s.looks_soon(i)
         },
@@ -327,7 +328,11 @@ pub fn folder_of(said: [u8]) -> Option<str> {
     .Some(std.text.from_utf8_lossy(out.view_of()))
 }
 
-priv fn Shells.is_in(mut s: Shells, i: u64, folder: str) { s.all[i].folder = .Some(folder.clone()); s.all[i].leaves.now.directory = .Some(folder.clone()) }
+priv fn Shells.is_in(mut s: Shells, i: u64, folder: str) {
+    if s.all[i].folder != Option.Some(folder.clone()) { s.all[i].branch_is = s.all[i].branch_is.again() }
+    s.all[i].folder = .Some(folder.clone())
+    s.all[i].leaves.now.directory = .Some(folder.clone())
+}
 
 /// Not every shell says where it is. The system is asked once it has put something out.
 pub fn Shells.finds_folder(mut s: Shells, i: u64, child: i32) needs { Shelled } {

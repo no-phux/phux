@@ -1,7 +1,7 @@
 /// What the host itself can be asked: the methods that `BLOCK_READ` and `BLOCK_CALL` have for no block.
 namespace phuxd
 
-/// How they are asked and answer: JSON.
+/// How most of them are asked and answer: JSON.
 priv const JSON: str = "host.json/1"
 priv const WITHIN_MS: u32 = 100_000
 
@@ -32,6 +32,14 @@ priv fn host_methods() -> Vec<wire.MethodSpec> {
         spec_of("host.approve", .Write, nothing()),
         spec_of("host.file", .Read, needs(.Input)),
         spec_of("host.agents", .Read, needs(.Input)),
+        spec_of("host.folder", .Read, needs(.Input)),
+        spec_of("host.paths", .Read, needs(.Input)),
+        spec_of("host.checkout", .Read, needs(.Input)),
+        spec_of("host.checklist", .Read, needs(.Input)),
+        spec_of("host.put", .Write, needs(.Input)),
+        // Each block says by itself who may read it.
+        spec_of("host.search", .Read, nothing()),
+        spec_of("host.permissions", .Read, all_verbs()),
     ]
 }
 
@@ -39,7 +47,6 @@ priv fn host_methods() -> Vec<wire.MethodSpec> {
 priv struct ReviewAsked { block: str }
 
 pub fn Host.host_method(mut h: Host, i: u64, ask: Use) fails { edge.No } {
-    if ask.args.format != JSON { fail misasked("${ask.method} is asked in $JSON") }
     match ask.method {
         // It never keeps the computer awake.
         "host.awake" => h.say_json(i, ask, "null"),
@@ -51,23 +58,37 @@ pub fn Host.host_method(mut h: Host, i: u64, ask: Use) fails { edge.No } {
         "host.upgrade" => h.upgrade(i, ask)?,
         "host.returns" => { h.returns = .Some(h.now); h.say_json(i, ask, "null") },
         "host.review" => {
-            let asked = std.json.decode_bytes<ReviewAsked>(ask.args.bytes) ?? { fail misasked("its arguments can't be read") }
+            let asked = asked_in<ReviewAsked>(ask)?
             h.read_start(i, ask.request_id, wire.BlockKey.from_text(asked.block) ?? { fail misasked("that is no block") })?
         },
         "host.approvals" => h.list_approvals(i, ask)?,
         "host.approve" => h.decides(i, ask)?,
         "host.agents" => h.says_installed(i, ask)?,
         "host.file" => {
-            let asked = std.json.decode_bytes<FileAsked>(ask.args.bytes) ?? { fail misasked("its arguments can't be read") }
+            let asked = asked_in<FileAsked>(ask)?
             let number = h.waits_for(i, ask, h.method_of(ask.to, ask.method)?)
             h.reads.push((number, Piece { path: asked.path, offset: asked.offset, max: asked.max_bytes }))
         },
+        "host.folder" => h.looks_for(i, ask, .Folder(asked_in<FolderAsked>(ask)?.path))?,
+        "host.paths" => {
+            let asked = asked_in<PathsAsked>(ask)?
+            h.looks_for(i, ask, .Paths(asked.root, asked.query, asked.recursive))?
+        },
+        "host.checkout" => h.checkout(i, ask)?,
+        "host.checklist" => h.looks_for(i, ask, .Checklist(h.own_phux()))?,
+        "host.put" => h.looks_for(i, ask, .Put(whose(h.clients[i].caller), put_in(ask)?))?,
+        "host.search" => h.search(i, ask)?,
+        "host.permissions" => h.looks_for(i, ask, .Permissions(h.own_phux(), h.program.clone(), h.allowed.clone()))?,
         _ => fail not_yet(ask.method),
     }
 }
 
 @derive(std.Json)
 priv struct FileAsked { path: str, offset: u64, max_bytes: u32 }
+@derive(std.Json)
+priv struct FolderAsked { path: str }
+@derive(std.Json)
+priv struct PathsAsked { root: str, query: str, recursive: bool }
 
 pub fn Host.listeners_text(h: Host) -> str { "{\"schema_version\":1,\"listeners\":${h.edge.listeners}}" }
 
@@ -128,3 +149,13 @@ pub fn Host.say_json(mut h: Host, i: u64, ask: Use, json: str) {
 }
 
 pub fn json_of(json: str) -> wire.Opaque { wire.Opaque { format: JSON, bytes: std.bytes.of_str(json) } }
+
+priv fn put_in(ask: Use) -> machine.Put fails { edge.No } {
+    if ask.args.format != machine.PUT_PIECE { fail misasked("host.put is asked in ${machine.PUT_PIECE}") }
+    machine.Put.read(ask.args.bytes) catch { why => fail misasked(why.message) }
+}
+
+/// Two with this same name send the same file.
+priv fn whose(c: state.Caller) -> str {
+    match c.actor.principal { .Owner => "owner", .System => "system", .Credential(name) => "credential:$name" }
+}

@@ -17,7 +17,7 @@ use phux_protocol::wire::frame::{ErrorCode, FrameKind};
 use tokio::net::UnixStream;
 
 use crate::connection::io::Io;
-use crate::connection::{establish, sign_in};
+use crate::connection::{establish, establish_or_beside, sign_in};
 use crate::dial::DIAL_TIMEOUT;
 pub use crate::dial::{Dial, NoServer};
 pub use crate::handshake::NegotiatedBootstrap;
@@ -115,6 +115,25 @@ impl Session {
     // its callers' `Send` checks past the compiler's recursion limit.
     pub fn dial(dial: &Dial) -> impl Future<Output = Result<Self, SessionError>> + '_ {
         Self::dial_within(dial, DIAL_TIMEOUT)
+    }
+
+    /// [`Self::dial`], and `beside` when nobody answers there
+    /// ([`crate::Target::beside_old`]).
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::dial`], of `dial`.
+    pub async fn dial_or_beside(
+        dial: &Dial,
+        beside: Option<&crate::Target>,
+    ) -> Result<Self, SessionError> {
+        refuse_production_socket(dial)?;
+        sign_in(dial).await?;
+        let made = establish_or_beside(dial, beside);
+        let link = tokio::time::timeout(DIAL_TIMEOUT, made)
+            .await
+            .map_err(|_| dial_timed_out())??;
+        Ok(Self::over(link))
     }
 
     /// [`Self::dial`] bounded by `bound`.

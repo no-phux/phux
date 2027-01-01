@@ -1,0 +1,49 @@
+/// The bytes that draw a screen on a terminal of its size.
+namespace phux.frame
+
+/// What turns a terminal that shows `had` into `now`. Nothing if it is the same. Without `had` they take nothing for
+/// granted.
+pub fn Frame.update(now: Frame, had: Option<Frame>) -> str {
+    if had is .Some(f) && f == now { return "" }
+    let out = "\u{1b}[?2026h\u{1b}[?25l"
+    if had is .None { out.push("\u{1b}[0m\u{1b}[2J") }
+    let pen = Pen {}
+    for i in 0..now.cells.len() {
+        // The left half of a wide letter draws both.
+        if now.cells[i].grapheme.is_empty() { continue }
+        if had is .Some(f) && f.cells[i] == now.cells[i] { continue }
+        pen.draw(mut out, i, now.cols.to_u64(), now.cells[i])
+    }
+    out.push("\u{1b}[0m")
+    if now.cursor is .Some(c) { out.push("\u{1b}[${c.y.to_u32() + 1};${c.x.to_u32() + 1}H\u{1b}[?25h") }
+    out.push("\u{1b}[?2026l")
+    out
+}
+
+@derive(Copy)
+priv struct Pen {
+    /// The cell after the last one that was drawn, if the cursor is surely there.
+    next: Option<u64> = .None,
+    style: Option<Style> = .None,
+}
+
+priv fn Pen.draw(mut p: Pen, mut out: str, at: u64, cols: u64, cell: Cell) {
+    if p.next != .Some(at) { out.push("\u{1b}[${at / cols + 1};${at % cols + 1}H") }
+    if p.style != .Some(cell.style) { cell.style.wear(mut out); p.style = .Some(cell.style) }
+    out.push(cell.grapheme)
+    // A terminal may take a letter that is no plain one for wider or narrower, and at the end of a line the cursor stays.
+    let is_sure = std.bytes.of_str(cell.grapheme).all({ b => b < 128 }) && (at + 1) % cols != 0
+    p.next = if is_sure { .Some(at + 1) } else { .None }
+}
+
+/// Makes the pen exactly this, whatever it was.
+priv fn Style.wear(s: Style, mut out: str) {
+    out.push("\u{1b}[0")
+    let marks = [(s.bold, ";1"), (s.faint, ";2"), (s.italic, ";3"), (s.underline, ";4"), (s.blink, ";5"), (s.inverse, ";7"), (s.invisible, ";8"), (s.strikethrough, ";9"), (s.overline, ";53")]
+    for (is_on, mark) in marks { if is_on { out.push(mark) } }
+    let grounds: [(Colour, u32); 2] = [(s.fg, 38), (s.bg, 48)]
+    for (c, of) in grounds {
+        match c { .Default => {}, .Palette { index } => out.push(";${of};5;${index}"), .Rgb { r, g, b } => out.push(";${of};2;${r};${g};${b}") }
+    }
+    out.push("m")
+}

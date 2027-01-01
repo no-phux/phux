@@ -129,7 +129,7 @@ pub enum KeyFault { Ambiguous, Mode, NoMode }
 pub struct KeyTrouble { pub path: str, pub fault: KeyFault, pub message: str }
 
 /// What a reader of the keys would leave out, beside what can not be read by itself.
-pub fn key_troubles(k: KeybindingsCfg) -> Vec<KeyTrouble> {
+pub fn key_troubles(k: KeybindingsConfig) -> Vec<KeyTrouble> {
     let prefix = parse_chord(k.prefix) ?? Chord { mods: CTRL, code: 20 }
     let modes: Vec<str> = [name.clone() for (name, _) in k.modes.all if is_mode_name(name)]
     let out: Vec<KeyTrouble> = []
@@ -155,7 +155,7 @@ pub fn key_troubles(k: KeybindingsCfg) -> Vec<KeyTrouble> {
     out
 }
 
-priv fn prefix_trouble(k: KeybindingsCfg, prefix: Vec<Chord>, told: Vec<KeyTrouble>) -> KeyTrouble {
+priv fn prefix_trouble(k: KeybindingsConfig, prefix: Vec<Chord>, told: Vec<KeyTrouble>) -> KeyTrouble {
     let key = k.prefix.clone()
     for (binding, _) in k.global.all {
         let path = child_path("keybindings.global", binding)

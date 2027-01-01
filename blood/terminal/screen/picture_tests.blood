@@ -35,8 +35,10 @@ pub fn small_screen(cols: u16, rows: u16) -> Screen { Screen.new(Size { cols, ro
 test "a picture is what the server in Rust draws" {
     provide { std.sys.Host } {
         let count: u64 = 0
-        for file in std.sys.Fs.list("made")? {
-            let lines = std.sys.Fs.read_text("made/${file.name}")?.split("\n")
+        // From wherever the tests run.
+        let made = if (try std.sys.Fs.list("made")) is .Ok(_) { "made" } else { "../terminal/made" }
+        for file in std.sys.Fs.list(made)? {
+            let lines = std.sys.Fs.read_text("$made/${file.name}")?.split("\n")
             let at: u64 = 0
             while at + 2 < lines.len() {
                 let s = small_screen(12, 5)

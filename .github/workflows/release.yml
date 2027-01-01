@@ -160,37 +160,10 @@ jobs:
 
   # The files that people get, before they are out.
   desk-install:
-    name: install ${{ needs.plan.outputs.phux_tag }} (${{ matrix.target }})
+    name: install ${{ needs.plan.outputs.phux_tag }}
     needs: [plan, cli-build, desk-build]
     if: ${{ !cancelled() && needs.cli-build.result == 'success' && needs.desk-build.result == 'success' }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: macos-26
-            target: aarch64-apple-darwin
-          - os: ubuntu-24.04
-            target: x86_64-unknown-linux-gnu
-          - os: ubuntu-24.04-arm
-            target: aarch64-unknown-linux-gnu
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: "*-${{ matrix.target }}"
-          path: dist
-          merge-multiple: true
-      - name: Install minisign, and on Linux what a desktop has
-        run: |
-          if [ "$RUNNER_OS" = macOS ]; then brew install --quiet minisign; exit; fi
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends minisign xdg-utils desktop-file-utils libwayland-client0 \
-            libxkbcommon0 libxcb1 libxcb-randr0 libharfbuzz0b libfontconfig1 libfreetype6
-      - run: bash packaging/blood-desktop/stable-install.sh dist
+    uses: ./.github/workflows/release-install.yml
 
   # Named cli-* so the publish job's download picks it up beside the tarballs.
   sbom:
@@ -245,52 +218,23 @@ jobs:
           pattern: desk-*
           path: dist
           merge-multiple: true
-      - name: Package for apt and dnf
+      # release-rehearsal.yml does the same with keys of its own.
+      - name: Package, sign and see that all is there
         env:
           TAG: ${{ needs.plan.outputs.phux_tag }}
+          DESKTOP: ${{ needs.desk-build.result == 'success' && 'whole' || 'no-desktop' }}
           PHUX_PACKAGES_GPG_KEY: ${{ secrets.PHUX_PACKAGES_GPG_KEY }}
-        run: |
-          bash packaging/install-release-tools.sh rpm minisign
-          bash packaging/pack-linux-packages.sh "$TAG" dist
-      # The design tokens' CSS, for sites that pin a release instead of a commit.
-      - name: Stage the design-token CSS
-        run: |
-          cp crates/phux-design/tokens/css/phux-tokens.css dist/
-          (cd dist && shasum -a 256 phux-tokens.css > phux-tokens.css.sha256)
-      - name: Sign the checksums
-        env:
           PHUX_MINISIGN_SECRET_KEY: ${{ secrets.PHUX_MINISIGN_SECRET_KEY }}
-        run: |
-          shopt -s nullglob
-          bash packaging/sign-release.sh dist/phux-*.tar.gz.sha256 dist/phux-*.dmg.sha256 dist/phux*.deb.sha256 dist/phux*.rpm.sha256 dist/phux-tokens.css.sha256
+        run: bash packaging/stage-release.sh "$TAG" dist "$DESKTOP"
       # `gh release upload` adds assets and never touches the notes.
       - name: Attach every target and publish as Latest
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ needs.plan.outputs.phux_tag }}
-          DESK: ${{ needs.desk-build.result == 'success' }}
         run: |
           set -euo pipefail
           shopt -s nullglob
-          if [ "$DESK" = true ]; then
-            for name in {aarch64-apple-darwin,x86_64-unknown-linux-gnu,aarch64-unknown-linux-gnu}.tar.gz aarch64-apple-darwin.dmg; do
-              for suffix in "" .sha256 .sha256.minisig; do test -f "dist/phux-desktop-${TAG}-${name}${suffix}"; done
-            done
-          fi
-          for target in aarch64-apple-darwin x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu; do
-            for suffix in "" .sha256 .sha256.minisig; do test -f "dist/phux-${TAG}-${target}.tar.gz${suffix}"; done
-          done
-          # phux Server.app, installed beside the CLI on macOS.
-          for suffix in "" .sha256 .sha256.minisig; do
-            test -f "dist/phux-server-${TAG}-aarch64-apple-darwin.tar.gz${suffix}"
-          done
-          test -f "dist/phux-${TAG}.cdx.json"
-          for suffix in "" .sha256 .sha256.minisig; do test -f "dist/phux-tokens.css${suffix}"; done
-          for package in "phux_${TAG#v}_amd64.deb" "phux_${TAG#v}_arm64.deb" \
-            "phux-${TAG#v}-1.x86_64.rpm" "phux-${TAG#v}-1.aarch64.rpm"; do
-            for suffix in "" .sha256 .sha256.minisig; do test -f "dist/${package}${suffix}"; done
-          done
           gh release upload "$TAG" dist/phux-*.tar.gz dist/phux-*.tar.gz.sha256 dist/phux-*.tar.gz.sha256.minisig dist/phux-*.dmg* \
             dist/phux*.deb dist/phux*.rpm dist/phux*.deb.sha256* dist/phux*.rpm.sha256* \
             dist/*.cdx.json dist/phux-tokens.css* --clobber
@@ -309,11 +253,13 @@ jobs:
       AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
 
   # npm trusted publishing trusts the entry workflow file, so the integration
-  # release is dispatched, never called.
+  # release is dispatched, never called. It may need the phux of its train, so that one is public first.
   integrations:
     name: publish integrations
-    needs: plan
-    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.integration_tags != '[]' && needs.plan.outputs.integration_tags != '' }}
+    needs: [plan, cli]
+    if: >-
+      ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.integration_tags != '[]' && needs.plan.outputs.integration_tags != ''
+      && (needs.plan.outputs.phux_tag == '' || needs.cli.result == 'success') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:

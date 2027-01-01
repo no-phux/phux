@@ -57,7 +57,7 @@ pub fn Shells.goes_on(mut s: Shells, n: u64, block: wire.BlockKey, run: wire.Run
     let seat = agents.Seat.goes_on({ name => s.ts.note(n, name) }, about.title, s.pace, s.clock)
     let secret = if s.ts.note(n, SECRET) is .Some(had) { std.json.decode<str>(had.encode()) ?? "" } else { "" }
     let leaves = Leaves.goes_on(s.last_of(n), secret, s.clock.at.n / 1000)
-    let one = Shell { n, block, run, generation, size: about.size, folder: .None, leaves, is_over: s.ts.note(n, PLACE) is .None, seat }
+    let one = Shell { n, block, run, generation, size: about.size, folder: .None, branch_is: .Wanted, leaves, is_over: s.ts.note(n, PLACE) is .None, seat }
     if s.ts.note(n, PLACE) is .Some(text) { if (try wire.part_from<wire.Status>(text.encode())) is .Ok(was) { one.folder = was.directory.clone(); one.title = was.title.clone() } }
     s.all.push(one)
     let i = s.all.len() - 1

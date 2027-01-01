@@ -33,6 +33,14 @@ bundle Tty = { Sys, std.os.Libc }
 @derive(Copy, Eq, Show)
 pub struct Size { pub cols: u16, pub rows: u16, pub cell_w: u16 = 8, pub cell_h: u16 = 16 }
 
+/// The engine has no more columns or rows than this.
+pub const MOST_CELLS: u32 = 4096
+
+/// As near to what was asked for as there is. Whoever asked sees what it became.
+pub fn Size.of(cols: u32, rows: u32, cell_w: u16, cell_h: u16) -> Size {
+    Size { cols: std.num.clamp(cols, 1, MOST_CELLS).to_u16(), rows: std.num.clamp(rows, 1, MOST_CELLS).to_u16(), cell_w, cell_h }
+}
+
 priv fn Size.width(s: Size) -> u32 { std.num.min(s.cols.to_u32() * s.cell_w.to_u32(), 65535) }
 priv fn Size.height(s: Size) -> u32 { std.num.min(s.rows.to_u32() * s.cell_h.to_u32(), 65535) }
 

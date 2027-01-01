@@ -43,6 +43,23 @@ pub fn Link.own(mut l: Link) -> Option<Found> needs { phux.Io } fails { phux.Ref
     .Some(l.block("self")?)
 }
 
+/// Why this is not in the pane that its environment names, when that is sure. A program that left its pane still has the
+/// variable, and a hook of it is not to report for the pane.
+pub fn Link.pane_problem(mut l: Link) -> Option<str> needs { phux.Io } fails { phux.Refusal } {
+    let named = std.sys.Env.var("PHUX_TERMINAL_ID") ?? ""
+    let of = std.sys.Env.var("PHUX_TERMINAL_SERVER") ?? (std.sys.Env.var("PHUX_SOCKET") ?? "")
+    if named.is_empty() || !of.is_empty() && !phux.repo.same_place(of, l.socket) { return .None }
+    let id = std.num.parse_u32(named.strip_prefix("@") ?? named) ?? { return .Some("PHUX_TERMINAL_ID names pane ${named}, but that is not a pane id") }
+    if !l.host_has(id)? { return .Some("PHUX_TERMINAL_ID names pane @${id}, but its server has no such pane") }
+    let own = l.own()?
+    if l.asker() is .Unconfirmed || own is .Some(f) && f.at.number == id { return .None }
+    .Some("PHUX_TERMINAL_ID names pane @${id}, but this process is not running in it: it left the pane, inherited the variable elsewhere, or is a hook told which pane its event is about")
+}
+
+priv fn Link.host_has(mut l: Link, id: u32) -> bool needs { phux.Io } fails { phux.Refusal } {
+    match try l.block("@${id}") { .Ok(_) => true, .Err(no) => if no.code == "no_such_target" { false } else { fail no } }
+}
+
 /// What the server knows of who asks.
 @derive(Eq, Show)
 pub enum Asker { Block, NoBlock(str), Unconfirmed }
@@ -104,14 +121,31 @@ pub fn Link.blocks(mut l: Link, typed: str) -> Vec<Found> needs { phux.Io } fail
 /// The block to read: the named one, the one that somebody looks at, or the only one there is.
 pub fn Link.block_to_read(mut l: Link, typed: Option<str>, mut out: phux.Out) -> Found needs { phux.Io } fails { phux.Refusal } {
     if typed is .Some(t) { return l.block(t)? }
-    let own: Option<wire.SessionKey> = if l.own()? is .Some(f) { .Some(f.session) } else { .None }
+    if l.in_front()? is .Some(f) { return f }
+    let own = l.own_session()?
     let host = l.host()?
-    if last_shown(host, own) is .Some(b) { return l.block("^${b.block.text()}")? }
     let filled: Vec<wire.SessionLine> = [s.clone() for s in host.sessions if s.blocks > 0 && (own is .None || own == .Some(s.session.key))]
     if filled.is_empty() { fail phux.refused("no_such_target", "there is no block here", "`phux new` makes a session", 1) }
     if filled.len() > 1 || filled[0].blocks != 1 { if l.left_at(host, own, mut out)? is .Some(f) { return f } }
     if filled.len() == 1 { return l.block(filled[0].session.name)? }
     fail phux.refused("ambiguous_target", "no client shows a block now, so say which you mean", LIST, 2)
+}
+
+/// The block to change: the named one, or the one that this was typed in. Never a guess.
+pub fn Link.block_to_change(mut l: Link, typed: Option<str>) -> Found needs { phux.Io } fails { phux.Refusal } {
+    if typed is .Some(t) { return l.block(t)? }
+    l.own()? ?? { fail phux.refused("ambiguous_target", "this changes a block and was typed in none, so say which you mean", LIST, 2) }
+}
+
+/// The block that has the keyboard of the client that came last. In a block, of its own session.
+pub fn Link.in_front(mut l: Link) -> Option<Found> needs { phux.Io } fails { phux.Refusal } {
+    let own = l.own_session()?
+    let .Some(b) = last_shown(l.host()?, own) else { return .None }
+    .Some(l.block("^${b.block.text()}")?)
+}
+
+pub fn Link.own_session(mut l: Link) -> Option<wire.SessionKey> needs { phux.Io } fails { phux.Refusal } {
+    if l.own()? is .Some(f) { .Some(f.session) } else { .None }
 }
 
 /// Where somebody was before they left.

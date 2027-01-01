@@ -289,6 +289,7 @@ priv fn to_show(flavor: wire.Flavor, ask: client.ViewOpen) -> Found fails { edge
 pub fn Host.view_open(mut h: Host, i: u64, ask: client.ViewOpen) fails { edge.No } {
     let (row, client) = (h.seen_block(i, ask.block)?, h.clients[i].id)
     let key = row.key
+    if h.views.of_client(client).len() >= MOST_VIEWS { fail edge.No.new(.ResourceExhausted, "busy", "this client has $MOST_VIEWS views already") }
     let .Some(run) = row.run else { fail h.nothing_of(key) }
     let .Some(flavor) = h.flavor_of(key) else { fail h.nothing_of(key) }
     let Found { output, format } = to_show(flavor, ask)?

@@ -51,6 +51,10 @@ pub struct Said {
     /// JSON to change the schema with that the tool has otherwise: `{"minimum":1}`. `null` takes something out, and
     /// `"required"` says of a field whether the tool needs it.
     pub schema: str = "",
+    /// Of a command: options that a call of the tool always has. Of a field: what it is when the call leaves it out.
+    pub adds: str = "",
+    /// It is always the number of a block, so the tool offers no `resource_id` beside it.
+    pub exact: bool = false,
     /// Whatever the exit code, what it printed is its answer: `phux run` exits as the command did.
     pub any_exit: bool = false,
     /// It asks no server, so `--socket` means nothing to it.
@@ -77,7 +81,7 @@ pub struct Said {
     /// It takes every word that is left, also one that is an option of phux.
     pub raw: bool = false,
     /// It takes a number below zero, which looks like an option.
-    pub negative: bool = false,
+    pub signed: bool = false,
     /// It takes only what comes after `--`.
     pub dashed: bool = false,
     /// A list that has to have something in it.
@@ -86,12 +90,16 @@ pub struct Said {
     pub shared: bool = false,
     /// What a shell offers for it: `targets`, `hosts`, `files`.
     pub complete: str = "",
+    /// It names something that is there, which a shell can't offer: an empty word is refused, as for one that it can.
+    pub names: bool = false,
     /// The field is itself a group of options.
     pub with: bool = false,
+    /// In a list of commands: the one that runs when none below it is named.
+    pub itself: bool = false,
 }
 
-priv const TEXTS: [str; 17] = ["name", "also", "heading", "examples", "after", "tool", "tool_name", "says", "schema", "flag", "value", "default", "bare", "conflicts", "needs", "group", "complete"]
-priv const MARKS: [str; 11] = ["any_exit", "negative", "raw", "hidden", "alone", "joined", "greedy", "dashed", "required", "shared", "with"]
+priv const TEXTS: [str; 18] = ["adds", "name", "also", "heading", "examples", "after", "tool", "tool_name", "says", "schema", "flag", "value", "default", "bare", "conflicts", "needs", "group", "complete"]
+priv const MARKS: [str; 14] = ["names", "exact", "any_exit", "itself", "signed", "raw", "hidden", "alone", "joined", "greedy", "dashed", "required", "shared", "with"]
 
 priv fn said(s: std.meta.Schema, mut b: std.meta.Builder, attrs: Vec<std.meta.AttrArg>) -> std.meta.Expr fails { std.meta.Refused } {
     let inits: Vec<std.meta.FieldInit> = []

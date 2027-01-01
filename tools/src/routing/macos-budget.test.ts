@@ -46,7 +46,12 @@ const MACOS_BUDGET = [
   "release.yml cli-build → build-cli.yml mac-upgrade on xcode-27 | schedule 5 15 * * *, workflow_dispatch, workflow_run ci blood rune-macos",
   "release.yml cli-build → build-cli.yml mac on xcode-27 | schedule 5 15 * * *, workflow_dispatch, workflow_run ci blood rune-macos",
   "release.yml desk-build → desk-build.yml mac on macos-26 | schedule 5 15 * * *, workflow_dispatch, workflow_run ci blood rune-macos",
-  "release.yml desk-install aarch64-apple-darwin on macos-26 | schedule 5 15 * * *, workflow_dispatch, workflow_run ci blood rune-macos",
+  "release.yml desk-install → release-install.yml install aarch64-apple-darwin on macos-26 | schedule 5 15 * * *, workflow_dispatch, workflow_run ci blood rune-macos",
+  // Only when the way of a release itself has changed.
+  "release-rehearsal.yml cli-build → build-cli.yml mac on xcode-27 | push branches main, workflow_dispatch",
+  "release-rehearsal.yml cli-build → build-cli.yml mac-upgrade on xcode-27 | push branches main, workflow_dispatch",
+  "release-rehearsal.yml desk-build → desk-build.yml mac on macos-26 | push branches main, workflow_dispatch",
+  "release-rehearsal.yml install → release-install.yml install aarch64-apple-darwin on macos-26 | push branches main, workflow_dispatch",
   "rune-macos.yml build → rune-build.yml ios-native (ios-native-simulator) on macos-26 | push branches main, workflow_dispatch",
   "rune-macos.yml build → rune-build.yml ios-qualify on macos-26 | push branches main, workflow_dispatch",
 ];

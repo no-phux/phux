@@ -67,10 +67,18 @@ pub fn read(mut l: phux.link.Link, of: phux.link.Found, ask: Ask) -> Screen need
 
 priv fn nonsense() -> phux.Refusal { phux.refused("transport", "the server does not make sense: its screen can't be read", "", 1) }
 
-/// Whether a block has a screen of text at all.
-pub fn has_one(mut l: phux.link.Link, of: phux.link.Found) -> bool needs { phux.Io } fails { phux.Refusal } {
-    let flavor = l.declared(of)? ?? { return true }
-    flavor.methods.any({ m => m.name == METHOD })
+/// The flavor of a block that has no screen of text.
+pub fn without_one(mut l: phux.link.Link, of: phux.link.Found) -> Option<wire.Flavor> needs { phux.Io } fails { phux.Refusal } {
+    let flavor = l.declared(of)? ?? { return .None }
+    if flavor.methods.any({ m => m.name == METHOD }) { .None } else { .Some(flavor) }
+}
+
+/// Whether a block has one at all.
+pub fn has_one(mut l: phux.link.Link, of: phux.link.Found) -> bool needs { phux.Io } fails { phux.Refusal } { without_one(mut l, of)? is .None }
+
+/// For a command that types lines there.
+pub fn no_lines(at: phux.address.Address) -> phux.Refusal {
+    phux.misused("${at.text()} has no screen of text, so nothing can be run in it", "name a terminal; `phux ls --json` says of what kind each block is")
 }
 
 /// Rows with those that go on in the next one joined, of what is above the screen and of the screen.

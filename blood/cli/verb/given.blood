@@ -25,6 +25,8 @@ pub enum Misuse {
     /// The words of this argument come after `--`.
     AfterDashes(Take),
     NoValue(Take),
+    /// `--yes=no`: it is there or not.
+    NotAsked { take: Take, typed: str },
     Missing(Take),
     Both(Take, Take),
     NoSubcommand,

@@ -126,6 +126,7 @@ priv fn unlink(path: str) needs { std.sys.Fs } fails { Refused } {
 /// Nobody finds the server any more, and the next one may start.
 pub fn Address.leave(move a: Address) needs { std.sys.Fs } {
     unlink(a.path) ?? {}
+    unlink(a.aloud()) ?? {}
     let Address { path: _, lock } = move a
     std.sys.Fs.close_quiet(move lock)
 }

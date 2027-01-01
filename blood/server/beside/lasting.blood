@@ -19,6 +19,8 @@ pub struct Slot {
     began_once: bool = false,
     step: u64 = 0,
     failures: Vec<u64> = [],
+    /// How long its log was at the last look.
+    logged: u64 = 0,
     why: str = "",
 }
 
@@ -106,9 +108,16 @@ priv fn Keeper.slot_failed(mut k: Keeper, i: u64, why: str, ran_ns: u64, now: u6
 }
 
 pub fn Keeper.rotate(mut k: Keeper, now: u64) needs { Keeps } {
-    let was_long = false
-    for s in k.slots { if s.run is .Some(_) { was_long = rotate(s.what.log(k.a.store)) || was_long } }
-    k.rotates_at = now + if was_long { ROTATES_SOON_NS } else { ROTATES_NS }
+    let next: Option<u64> = .None
+    for s in mut k.slots {
+        if s.run is .None { continue }
+        let size = rotate(s.what.log(k.a.store))
+        let look = next_look(k.rotates_every, s.logged, size)
+        next = .Some(std.num.min(next ?? look, look))
+        s.logged = size
+    }
+    k.rotates_every = next ?? k.rotates_every
+    k.rotates_at = now + k.rotates_every
 }
 
 // ---- How they are ----

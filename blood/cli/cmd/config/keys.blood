@@ -62,7 +62,7 @@ priv fn keys(c: Keys, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Re
 }
 
 /// Those that work at any time, then those after the prefix, then those of each key mode.
-priv fn bound(j: config.Joined, k: config.KeybindingsCfg) -> Vec<Bound> needs { phux.Io } {
+priv fn bound(j: config.Joined, k: config.KeybindingsConfig) -> Vec<Bound> needs { phux.Io } {
     let out: Vec<Bound> = []
     table_of(j, ["keybindings", "global"], "", k.global, mut out)
     table_of(j, ["keybindings", "prefix-table"], "${k.prefix} ", k.prefix_table, mut out)

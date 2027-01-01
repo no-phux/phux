@@ -18,6 +18,9 @@ pub(crate) use super::BUNDLE_ID;
 pub(crate) const XCRUN: &str = "/usr/bin/xcrun";
 /// Tries of read-only simulator calls.
 pub(crate) const QUERY_ATTEMPTS: u32 = 3;
+/// How long one step of a tool, or the start of the server, may take. It ends a
+/// hang: a loaded runner took 42 s for a start that takes half a second.
+pub(crate) const STEP_SECS: u64 = 120;
 
 /// A child's whole environment.
 pub(crate) type Env = BTreeMap<OsString, OsString>;
@@ -265,7 +268,7 @@ impl Lane {
     }
 
     pub(crate) fn simctl(&mut self, call: &[&str]) -> Result<String> {
-        self.simctl_with(call, 30, 1)
+        self.simctl_with(call, STEP_SECS, 1)
     }
 
     /// `xcrun simctl`. A loaded runner's simulator can stall one call well
@@ -289,7 +292,11 @@ impl Lane {
     /// A screenshot of the owned simulator as `out/name` (read-only: retried).
     pub(crate) fn screenshot(&mut self, name: &str) -> Result<Vec<u8>> {
         let (udid, path) = (self.owned()?, text(&self.out.join(name)));
-        self.simctl_with(&["io", &udid, "screenshot", &path], 30, QUERY_ATTEMPTS)?;
+        self.simctl_with(
+            &["io", &udid, "screenshot", &path],
+            STEP_SECS,
+            QUERY_ATTEMPTS,
+        )?;
         // Decode the actual PNG, excluding the status bar and home indicator.
         // At this width neither 24- nor 32-bit rows need padding.
         let sample = self.scratch.join("screen.bmp");
@@ -306,7 +313,7 @@ impl Lane {
             "--out",
             &text(&sample),
         ]);
-        self.run(&decode, 30, None)?;
+        self.run(&decode, STEP_SECS, None)?;
         screen_pixels(&fs::read(sample)?)
             .with_context(|| format!("invalid simulator screenshot {name}"))
     }
@@ -320,7 +327,7 @@ impl Lane {
         let ps = strings(["/bin/ps", "-o", "comm=", "-p", &pid.to_string()]);
         let mut attempt = 1;
         let (_, path) = loop {
-            match self.quiet(&ps, None, 30) {
+            match self.quiet(&ps, None, STEP_SECS) {
                 Err(error) if attempt < QUERY_ATTEMPTS && error.is::<Stalled>() => attempt += 1,
                 result => break result?,
             }

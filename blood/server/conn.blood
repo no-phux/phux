@@ -37,6 +37,9 @@ pub linear struct Conn {
     pub goes_to: Option<client.To> = .None,
     /// The poll knows it.
     pub is_watched: bool = false,
+    pub words: Words = .Phux,
+    /// What another protocol calls the request that it waits with.
+    pub asked: Option<str> = .None,
     /// Set if it is a program that makes blocks.
     pub door: Option<Door> = .None,
     /// Nothing that it says is heard yet: the block that it may run in is not in the records, or what it asked waits
@@ -75,9 +78,10 @@ pub fn Conn.new(id: u64, move fd: std.os.Fd, move peer: Peer, now_ns: u64) -> Co
 }
 
 pub fn Conn.waits(c: Conn) -> u64 { c.tx.len() - c.sent }
+pub fn Conn.has_ended(c: Conn) -> bool { c.ended }
 
 pub fn Conn.wants(c: Conn) -> Wants {
-    if c.has_to_wait || c.has_unheard() { return .Rests }
+    if c.has_to_wait || c.has_unheard() || c.is_heaped() || c.words is .Browser && c.ended && c.waits() == 0 { return .Rests }
     if c.door is .Some(_) && c.waits() > BEHIND && !c.ended { return .Both }
     if c.ended || c.waits() > BEHIND { .Write } else if c.waits() == 0 { .Read } else { .Both }
 }
@@ -109,21 +113,33 @@ pub fn Conn.read(mut c: Conn, now_ns: u64) needs { std.os.Libc } {
         .Ok(n) => c.ended = n == 0,
         .Err(e) => c.gone = e.code != std.os.EAGAIN && e.code != std.os.EINTR,
     }
-    if c.stage is .Leaves { .. } && !c.keeps { c.rx.clear() }
+    if c.stage is .Leaves { .. } && !c.keeps { c.forgets_rest() }
     // It said all of it, and may still wait for the answers.
-    if c.ended && c.rx.is_empty() { c.leaves(now_ns) }
+    if c.ended && c.rx.is_empty() && c.asked is .None { c.leaves(now_ns) }
 }
 
 priv fn Conn.longest(c: Conn) -> u64 { if c.stage is .In { wire.MAX_FRAME_LEN } else { wire.MAX_PRE_HELLO_FRAME_LEN } }
 
 /// Whether it can be heard now, without anything else from the other side.
 pub fn Conn.has_more(c: Conn) -> bool {
-    if c.has_to_wait || c.held is .Some(_) || c.goes_to is .Some(_) || c.stage is .Leaves { .. } || c.waits() > BEHIND { return false }
+    if !(c.words is .Phux) || c.has_to_wait || c.held is .Some(_) || c.goes_to is .Some(_) || c.stage is .Leaves { .. } || c.waits() > BEHIND { return false }
     (wire.frame_len(c.rx.view_of(), c.longest()) ?? { return true }) is .Some(_)
 }
 
-/// Whether there is enough to hear before more is read.
-priv fn Conn.is_full(c: Conn) -> bool { if c.has_to_wait { true } else if c.door is .Some(_) { c.has_unheard() || c.rx.len() > LONGEST_LINE } else { c.has_more() } }
+/// Whether there is enough to hear before more is read. Nothing is heard from who leaves, and what stays unread would wake
+/// the loop without end.
+priv fn Conn.is_full(c: Conn) -> bool {
+    if c.stage is .Leaves { .. } { return c.keeps && c.is_heaped() }
+    if c.has_to_wait || c.is_heaped() { return true }
+    if c.door is .Some(_) { c.has_unheard() || c.rx.len() > LONGEST_LINE } else { c.has_more() }
+}
+
+/// Whether more waits here than the longest that it may say. It may not be heard for long: while the disk is busy, while
+/// another program takes over, or while a browser still has its answer to come.
+priv fn Conn.is_heaped(c: Conn) -> bool {
+    if c.words is .Browser { return c.says_too_much() }
+    c.door is .None && c.rx.len() > wire.MAX_FRAME_LEN
+}
 
 /// Whether nobody knows yet who it is.
 pub fn Conn.is_new(c: Conn) -> bool { c.stage is .Greets { .. } }
@@ -171,6 +187,7 @@ priv fn Conn.hear_held(mut c: Conn, mut host: Host) {
 /// Takes what the host has for its client, while there is room for it.
 pub fn Conn.take_from(mut c: Conn, mut host: Host, now_ns: u64) {
     if c.door is .Some(_) { return c.take_lines(mut host, now_ns) }
+    if c.words is .Browser { return c.take_answer(mut host, now_ns) }
     let .Some(id) = c.client else { return }
     if c.waits() <= BEHIND { host.take_out(id, mut c.tx, c.waits()) }
     if host.is_over(id) || host.is_cut(id) { c.leaves(now_ns) }
@@ -181,6 +198,7 @@ priv fn Conn.hear_one(mut c: Conn, mut host: Host, now_ns: u64) fails { wire.Fau
     let .Some(len) = wire.frame_len(c.rx.view_of(), c.longest())? else { return }
     let frame = c.rx.view_of()[..len].to_vec()
     c.rx.consume(len)
+    host.weighs(len)
     let .Some(id) = c.client else { return c.greet(mut host, frame, now_ns)? }
     match try wire.ToServer.decode(frame) {
         .Ok(.Client(.Detach(_))) => { part(mut c.tx, .None); c.leaves(now_ns) },
@@ -240,4 +258,17 @@ pub fn Conn.write(mut c: Conn) needs { std.os.Libc } {
         std.os.shutdown_write(c.fd) ?? { c.gone = true }
     }
     c.gone = c.gone || c.shut && c.ended
+}
+
+/// Until when the connections need nothing. `now` when one goes on at once.
+pub fn conns_until(conns: Vec<Conn>, host: Host, now: u64) -> Option<u64> {
+    let at: Option<u64> = .None
+    for c in conns {
+        if c.gone || (if c.door is .Some(_) { c.has_line(now) } else { c.has_more() }) { return .Some(now) }
+        // The socket took all of it at once, and says nothing when it is ready for the rest.
+        if c.words is .Phux && c.waits() == 0 && !(c.stage is .Leaves { .. }) { if c.client is .Some(id) { if host.has_for(id) { return .Some(now) } } }
+        if c.rests_until() is .Some(t) { if t > now { at = .Some(std.num.min(at ?? t, t)) } }
+        if c.until() is .Some(t) { at = .Some(std.num.min(at ?? t, t)) }
+    }
+    at
 }

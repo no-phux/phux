@@ -11,7 +11,7 @@ pub fn Host.begins_with(mut h: Host, first: First, shell: str) {
     let (launch, flavor) = (terminal.Launch { cwd: first.cwd.clone() }, terminal.SHELL)
     if first.command is .Some(text) { launch.argv = [shell.clone(), "-c", text.clone()]; flavor = terminal.COMMAND }
     let (creator, flavor) = (wire.CreatorName.new(terminal.NAME) ?? { return }, wire.FlavorName.new(flavor) ?? { return })
-    let options = wire.Opaque { format: terminal.OPTIONS, bytes: std.bytes.of_str(terminal.options_of(launch)) }
+    let options = wire.Opaque { format: terminal.OPTIONS, bytes: terminal.write_options(launch) }
     let digest = wire.Digest { bytes: std.crypto.sha256(options.bytes) }
     let block = wire.NewBlock { made_by: wire.FlavorRef { creator, flavor }, options_digest: digest, on_end: .Remove, reach: .Granted, borrow: false, start: .Yes }
     let tab = wire.NewTab { locked: false, layout: .Leaf(wire.NewStack { blocks: [block], front: 0 }) }

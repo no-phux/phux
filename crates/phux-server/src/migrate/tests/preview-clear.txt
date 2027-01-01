@@ -9,7 +9,6 @@ blocks here             2      2
 on other hosts          0      0
 
 These sessions, tabs and blocks all come over fine, with nothing to do afterwards.
-What has not been checked is listed at the end.
 
 Only a running server knows
 - the numbers of agent conversations, documents and app pictures
@@ -19,4 +18,4 @@ Only a running server knows
 So an @number can come out differently in the real move. That report has the final ones.
 
 Besides these
-- 1 paired device: will move, not checked yet
+- 1 paired device: 2.0 lets them in as before

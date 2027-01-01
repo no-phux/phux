@@ -18,8 +18,9 @@ const SWEEP_SKIP: &[&str] = &[
 ];
 
 /// Verdict verbs: their failure is a full report on stdout (`ok: false`),
-/// not an error document, by design.
-const REPORTS_ON_FAILURE: &[&str] = &["phux doctor", "phux status"];
+/// not an error document, by design. `project status` fails for a recipe that
+/// nobody approved, or that `project init` in another lane has yet to write.
+const REPORTS_ON_FAILURE: &[&str] = &["phux doctor", "phux status", "phux project status"];
 
 /// Public API verbs: they fail with the server's versioned operation error
 /// document (`schema_version`, `error.code`, `error.outcome`), which carries

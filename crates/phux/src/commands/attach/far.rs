@@ -184,13 +184,14 @@ async fn dial(
     let dial: Dial = at.plan().await.map_err(refused)?;
     let dial = dial.without_a_server(NoServer::Say);
     let first = dial.clone().without_a_server(no_server);
-    let first = Box::pin(Session::dial(&first))
+    let beside = at.beside_old();
+    let first = Box::pin(Session::dial_or_beside(&first, beside.as_ref()))
         .await
         .map_err(|why| failed(computer, &why.into()))?;
     // Not asked, as in an attach: a verb asks [`is_old`] once it hears nothing.
     // Not while it dials: until there is a socket, a signal just ends this.
     let signals = ends.watch();
-    let bridge = Bridge::open(&dial, at.beside_old(), first);
+    let bridge = Bridge::open(&dial, beside, first);
     let bridge = bridge.map_err(|why| failed(computer, &why.into()))?;
     Ok((bridge, signals))
 }

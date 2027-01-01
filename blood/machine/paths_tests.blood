@@ -1,0 +1,84 @@
+/// Files and folders for who types a path.
+namespace machine
+
+priv fn afresh(at: str, query: str) -> Paths needs { std.os.Libc, std.sys.Clock } fails { Not } {
+    let known = Known.new()
+    defer { known.release() }
+    paths_at(at, query, true, "", known)?
+}
+priv fn ends(p: Paths, root: str) -> Vec<str> { [one.at[root.len() + 1..].clone() for one in p.rows] }
+
+test "a folder is shown with its files and links, and none is gone through" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = std.r#test.TempDir.new()?
+        defer { dir.close_quiet() }
+        let at = made(dir, ["src"])?
+        std.sys.Fs.write("$at/src/nested.rs", [1])?
+        std.sys.Fs.write("$at/file with spaces", [1])?
+        std.sys.Fs.symlink("$at/src", "$at/alias")?
+        let known = Known.new()
+        defer { known.release() }
+        let p = paths_at(at, "", false, "", known)?
+        assert p.rows == [Path { at: "$at/alias", kind: .Folder(true) }, Path { at: "$at/file with spaces", kind: .File }, Path { at: "$at/src", kind: .Folder(false) }] && !p.is_cut
+        // A path is said as it was asked for, and not where the link leads.
+        let p = paths_at("$at/alias", "", false, "", known)?
+        assert p.rows[0].at == "$at/alias/nested.rs"
+        // In one folder the name counts as it is, and beneath it the letters in their order.
+        std.sys.Fs.write("$at/s_r_c", [1])?
+        assert ends(paths_at("~", "src", false, at, known)?, at) == ["src"] && ends(paths_at("~", "src", true, at, known)?, at) == ["src", "src/nested.rs", "s_r_c"]
+    }
+}
+
+test "a search finds what is deep beneath, and goes round in no link" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = std.r#test.TempDir.new()?
+        defer { dir.close_quiet() }
+        let at = made(dir, ["src"])?
+        std.sys.Fs.write("$at/src/remote_picker.rs", [1])?
+        std.sys.Fs.symlink(at, "$at/src/again")?
+        let known = Known.new()
+        defer { known.release() }
+        assert ends(paths_at(at, "rpr", true, "", known)?, at) == ["src/remote_picker.rs"]
+        // What is known is not looked for anew, though not for long.
+        std.sys.Fs.write("$at/src/picker_two", [1])?
+        assert ends(paths_at(at, "picker", true, "", known)?, at) == ["src/remote_picker.rs"]
+        assert ends(afresh(at, "picker")?, at).len() == 2
+        assert ends(paths_at(at, "again", true, "", known)?, at) == ["src/again"]
+        // Another folder there is another.
+        std.sys.Fs.write("$at/third", [1])?
+        assert ends(paths_at(at, "third", true, "", known)?, at) == ["third"]
+    }
+}
+
+test "what an answer does not hold is said to be missing" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = std.r#test.TempDir.new()?
+        defer { dir.close_quiet() }
+        let at = made(dir, [])?
+        for i in 100..210 { std.sys.Fs.write("$at/match-$i", [1])? }
+        std.sys.Fs.write("$at/.hidden-match", [1])?
+        let p = afresh(at, "match")?
+        assert p.rows.len() == MOST_ROWS && p.is_cut
+        assert afresh(at, ".hidden")?.rows.len() == 1
+        let deep = "$at/a"
+        for _ in 0..DEEPEST + 1 { deep = "$deep/next" }
+        std.sys.Fs.make_dir_all(deep)?
+        assert afresh(at, "next")?.is_cut
+    }
+}
+
+test "why nothing is found is said" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = std.r#test.TempDir.new()?
+        defer { dir.close_quiet() }
+        let at = made(dir, [])?
+        std.sys.Fs.create_dir_mode("$at/private", 0o000)?
+        let known = Known.new()
+        defer { known.release() }
+        for (root, query, deep, why) in [("$at/missing", "a", true, Why.Missing), ("src", "a", false, .Other), ("/", "", true, .Other), ("/", "a\0", false, .Other), ("/", std.text.repeat("x", 257), false, .Other)] {
+            let got: Option<Why> = if (try paths_at(root, query, deep, "", known)) is .Err(not) { .Some(not.why) } else { .None }
+            assert got == .Some(why)
+        }
+        if std.os.current_euid() != Option.Some(0) { assert (try paths_at("$at/private", "", false, "", known)) is .Err(Not { why: .Denied, .. }) }
+    }
+}

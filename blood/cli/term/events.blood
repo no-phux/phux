@@ -10,18 +10,30 @@ pub const ALT: u16 = 4
 pub struct Key { pub code: u32, pub mods: u16 = 0, pub used: u16 = 0, pub text: str = "", pub plain: Option<u32> = .None }
 
 @derive(Eq, Show)
-pub enum Event { Key(Key), Paste(Vec<u8>) }
+pub enum Event {
+    Key(Key),
+    Paste(Vec<u8>),
+    /// A paste that nobody vouches for: the terminal may refuse it.
+    Untrusted(Vec<u8>),
+}
 
 /// All of them as one input, so that nobody's typing comes between two.
 pub fn packed(events: Vec<Event>) -> wire.Opaque {
     let out = std.bytes.Bytes.new()
     for e in events {
         let one = std.bytes.Bytes.new()
-        match e { .Key(k) => put_key(mut one, k), .Paste(text) => { one.push_byte(3); one.push_byte(0); one.push_u32_be(text.len().to_u32()); one.push_bytes(text) } }
+        match e { .Key(k) => put_key(mut one, k), .Paste(text) => put_paste(mut one, 0, text), .Untrusted(text) => put_paste(mut one, 1, text) }
         out.push_u32_be(one.len().to_u32())
         out.push_bytes(one)
     }
     wire.Opaque { format: "terminal.events/1", bytes: out.view_of().to_vec() }
+}
+
+priv fn put_paste(mut out: std.bytes.Bytes, trust: u8, text: Vec<u8>) {
+    out.push_byte(3)
+    out.push_byte(trust)
+    out.push_u32_be(text.len().to_u32())
+    out.push_bytes(text)
 }
 
 priv fn put_key(mut out: std.bytes.Bytes, k: Key) {

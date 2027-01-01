@@ -35,7 +35,7 @@ import { sizeCheck } from "./size.ts";
 import { packedCheck } from "./packed.ts";
 import { allCheck, upgradesCheck } from "./upgrades.ts";
 import { check } from "./run.ts";
-import { judge } from "./judge.ts";
+import { judges } from "./judge-commands.ts";
 import { store } from "./store.ts";
 import { wire } from "./wire.ts";
 
@@ -96,7 +96,7 @@ export const commands: Record<string, Command> = {
   "blood-store": {
     summary: "Build and test the server's store in Blood (blood/store)",
     usage: "build store.main -o FILE | check | test . | prove",
-    help: "First it fetches SQLite as .config/sqlite.json pins it. `prove` holds the store against the Rust one: each opens what the other wrote, whole, damaged, and after a kill. Everything else goes to the compiler, whose paths are relative to blood/store.",
+    help: "First it fetches SQLite and Lua as .config/sqlite.json and .config/lua.json pin them. `prove` holds the store against the Rust one: each opens what the other wrote, whole, damaged, and after a kill. Everything else goes to the compiler, whose paths are relative to blood/store.",
     run: (args) => store(args),
   },
   "desk-patches": {
@@ -230,7 +230,7 @@ export const commands: Record<string, Command> = {
   "blood-compiler": {
     summary: "Take the Blood compiler that an earlier run kept (CI).",
     usage: "NAME FILE [--trial]",
-    help: "NAME is the artifact, and FILE gets the tar in it. It comes from this run, from a green package run whose commit is on origin/main, or from a push to main in which the jobs that try the compiler were green. With --trial it may be of any run of this repository: never where something is published, or kept for that. Output `run` is empty when there is none.",
+    help: "NAME is the artifact, and FILE gets the tar in it. It comes from this run, from a green package run whose commit is on origin/main or origin/BLOOD, or from a push to one of them in which the jobs that try the compiler were green. With --trial it may be of any run of this repository: never where something is published, or kept for that. Output `run` is empty when there is none.",
     run([name, file, trial]) {
       return takeCompiler(required(name, "NAME"), required(file, "FILE"), trial === "--trial");
     },
@@ -360,21 +360,5 @@ export const commands: Record<string, Command> = {
       return check({ phux, blood }, positionals, Number(values.jobs));
     },
   },
-  "server-judge": {
-    summary: "Run phux's end-to-end tests against another server program",
-    usage: "--server PROGRAM [--listed | FILTER]",
-    help: "The program is started wherever a test would start `phux server`, with its arguments and environment (crates/phux/tests/common/runner.rs). Every test in tools/src/blood/server-judge.toml, server-judge-agents.toml and server-judge-plugins.toml has to pass. One that passes and is not listed there is named, unless it also passes with a server that does nothing. --listed runs only the listed ones, FILTER (a nextest filterset) only what it selects.",
-    run(args) {
-      const { values, positionals } = parseArgs({
-        args,
-        allowPositionals: true,
-        options: { server: { type: "string" }, listed: { type: "boolean", default: false } },
-      });
-      const [filter, more] = positionals;
-      if (more !== undefined || (values.listed && filter !== undefined))
-        throw new UsageError("name either --listed or one FILTER");
-      const server = resolve(required(values.server, "--server"));
-      return judge(server, values.listed ? "listed" : (filter ?? "all()"));
-    },
-  },
+  ...judges,
 };

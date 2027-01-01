@@ -4,7 +4,7 @@
 namespace phuxd
 
 /// The phux that this is part of. A command compares it with its own.
-pub const VERSION: str = "0.194.0" // x-release-please-version
+pub const VERSION: str = "2.0.0" // x-release-please-version
 
 priv const MIN_CHUNK: u32 = 1024
 priv const MAX_CHUNK: u32 = 262144
@@ -126,6 +126,10 @@ pub struct Host {
     /// What the signed log does not have yet, and whether an administrator wants each read in it.
     pub log: LogBook = LogBook.new(),
     pub has_full_log: bool = false,
+    pub lookups: Lookups = Lookups {},
+    pub searches: Searches = Searches {},
+    /// What macOS allowed when this server began, over all upgrades.
+    pub allowed: Option<str> = .None,
     /// What the loop tells the person who runs this server.
     pub notes: Vec<str> = [],
     pub ears: Ears,
@@ -213,26 +217,29 @@ pub fn Host.join(mut h: Host, hello: client.Hello, peer: Peer) -> u32 {
 }
 
 /// Whether both are one process.
-priv fn is_same(one: wire.ProcIdentity, other: wire.ProcIdentity) -> bool {
+pub fn is_same(one: wire.ProcIdentity, other: wire.ProcIdentity) -> bool {
     one.pid == other.pid && one.pgid == other.pgid && one.start_raw == other.start_raw && one.boot_id == other.boot_id
 }
 
 /// The block whose program leads one of these sessions. Its number alone says nothing: once it is free another gets it.
-pub fn Host.led_by(h: Host, leaders: Vec<wire.ProcIdentity>) -> Option<wire.BlockRef> { led_in(h.m, leaders) }
-
-priv fn led_in(m: state.Model, leaders: Vec<wire.ProcIdentity>) -> Option<wire.BlockRef> {
+pub fn Host.led_by(h: Host, leaders: Vec<wire.ProcIdentity>) -> Option<wire.BlockRef> {
     for leader in leaders {
-        let all = m.blocks_where { b => if b.run is .Some(run) { state.may_run(run.state) && (if run.proc is .Some(p) { is_same(p, leader) } else { false }) } else { false } }
-        if !all.is_empty() { return .Some(wire.BlockRef { host: m.host, block: all[0] }) }
+        let all = h.m.blocks_where { b => is_led_by(b, leader) }
+        if !all.is_empty() { return .Some(wire.BlockRef { host: h.m.host, block: all[0] }) }
     }
     .None
+}
+
+priv fn is_led_by(b: wire.Block, leader: wire.ProcIdentity) -> bool {
+    let .Some(run) = b.run else { return false }
+    state.may_run(run.state) && (if run.proc is .Some(p) { is_same(p, leader) } else { false })
 }
 
 /// Whether one of these leads a block that the records do not say runs yet. Its first program can come before the store
 /// has that, and would be taken for somebody outside of it.
 pub fn Host.is_about_to_know(h: Host, leaders: Vec<wire.ProcIdentity>) -> bool {
     if leaders.is_empty() || h.led_by(leaders) is .Some(_) { return false }
-    h.kept.is_started_by(leaders) || (if h.kept.changes_to() is .Some(m) { led_in(m, leaders) is .Some(_) } else { false })
+    h.kept.is_started_by(leaders) || h.kept.changes_to().any({ b => leaders.any { one => is_led_by(b, one) } })
 }
 
 pub fn Host.leave(mut h: Host, client: u32) {
@@ -257,6 +264,12 @@ pub fn Host.take_out(mut h: Host, client: u32, mut to: std.bytes.Bytes, on_way: 
     h.clients[i].out.take(mut to)
     h.clients[i].out.on_way = on_way + to.len() - was
     if h.clients[i].out.has_room() && h.views.waits_for(client) { h.caught_up(client) }
+}
+
+/// Whether more goes to a client that has read all it was sent. `take_out` has to be asked, as nothing else may happen.
+pub fn Host.has_for(h: Host, client: u32) -> bool {
+    let .Some(i) = h.at(client) else { return false }
+    !h.clients[i].out.is_empty() || h.clients[i].out.on_way > 0 && h.views.waits_for(client)
 }
 
 /// Whether it can not stay: it reads nothing, or somebody asked it to go and it heard of that.

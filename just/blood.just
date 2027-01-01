@@ -92,7 +92,7 @@ blood-server-check: blood-tui-build && (worktree-verify "blood-server-check")
 
 
 [private]
-blood-server-build:
+_blood-member DIR ENTRY OUT:
     #!/usr/bin/env bash
     set -euo pipefail
     blood="${BLOOD:-$(command -v blood || true)}"
@@ -100,9 +100,9 @@ blood-server-build:
       blood="$(bun tools/main.ts install-blood "${XDG_CACHE_HOME:-$HOME/.cache}/phux/blood")/blood"
     fi
     mkdir -p "{{justfile_directory()}}/target/blood"
-    cd blood/server
+    cd "blood/{{DIR}}"
     "$blood" pkg fetch
-    "$blood" build phuxd.main --release -o "{{justfile_directory()}}/target/blood/phuxd"
+    "$blood" build "{{ENTRY}}" --release -o "{{justfile_directory()}}/target/blood/{{OUT}}"
 
 # Runs phux's end-to-end tests with the Rust command line and another server: the one in blood/server,
 # or the program that PHUX_TEST_SERVER names. Prints which pass. Those in
@@ -116,10 +116,29 @@ server-judge *ARGS: worktree-claim && (worktree-verify "server-judge")
     set -euo pipefail
     server="${PHUX_TEST_SERVER:-}"
     if [[ -z "$server" ]]; then
-      just blood-server-build
+      just _blood-member server phuxd.main phuxd
       server="{{justfile_directory()}}/target/blood/phuxd"
       # It looks for the edge in its own folder.
       cargo build -p phux-edge
       ln -sfn "${CARGO_TARGET_DIR:-{{justfile_directory()}}/target}/debug/phux-edge" "${server%/*}/phux-edge"
     fi
     bun tools/main.ts server-judge --server "$server" "$@"
+
+# Runs phux's end-to-end tests with the command line in blood/cli, or the one that PHUX_TEST_CLI
+# names, wherever they run `phux`. tools/src/blood/cli-judge.toml names what goes to the Rust command
+# line, and the tests that do not pass yet; all others have to. Tests of web pages need CHROME, which
+# names a Chromium.
+[group('test')]
+[doc('Judge the command line in Blood by the end-to-end tests: just cli-judge [FILTER].')]
+[positional-arguments]
+cli-judge *ARGS: worktree-claim blood-tui-build && (worktree-verify "cli-judge")
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cli="${PHUX_TEST_CLI:-}"
+    if [[ -z "$cli" ]]; then
+      just _blood-member cli phux.main phux
+      cli="{{justfile_directory()}}/target/blood/phux"
+    fi
+    export PHUX_TEST_BLOOD_TUI="{{justfile_directory()}}/target/blood/bphux"
+    bun tools/main.ts old-phux
+    bun tools/main.ts cli-judge --cli "$cli" "$@"

@@ -16,11 +16,22 @@ pub fn failed(why: str) -> Answer {
 /// One without a code is only a sentence.
 pub fn refused(no: phux.Refusal) -> Answer { failed(if no.code.is_empty() { no.message.clone() } else { no.document([]) }) }
 
+/// What a command prints a picture under, which is a part of the answer of its own and not of the document.
+pub const IMAGE: str = "_mcp_image_content"
+
+/// `format` is `png` or `jpeg`.
+pub fn image(format: str, bytes: [u8]) -> std.json.Value {
+    phux.values.record([("type", phux.values.word("image")), ("data", phux.values.word(std.enc.base64_str(bytes, .Standard))), ("mimeType", phux.values.word("image/${format}"))])
+}
+
 /// The result of `tools/call`. Programs read `structuredContent`; the text is the same for those that do not.
 pub fn Answer.content(a: Answer) -> std.json.Value {
     let whole = if a.document is .Object { .. } { a.document.clone() } else { phux.values.record([("result", a.document.clone())]) }
+    let picture = phux.values.at(whole, IMAGE)
+    whole = phux.values.without(whole, IMAGE)
     let part = phux.values.record([("type", phux.values.word("text")), ("text", phux.values.word(std.json.encode_pretty(whole)))])
-    phux.values.record([("content", phux.values.list([part])), ("structuredContent", whole), ("isError", phux.values.flag(a.bad))])
+    let parts: Vec<std.json.Value> = if picture is .Object { .. } { [part, picture] } else { [part] }
+    phux.values.record([("content", phux.values.list(parts)), ("structuredContent", whole), ("isError", phux.values.flag(a.bad))])
 }
 
 /// What a command that ended says. 124 is that the time was over: what it saw until then is the answer.

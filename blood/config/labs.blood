@@ -63,7 +63,7 @@ pub fn lab(id: str) -> Option<Lab> {
 }
 
 /// Whether it is on, by what the person said or by itself.
-pub fn LabsCfg.is_on(l: LabsCfg, id: str) -> bool {
+pub fn LabsConfig.is_on(l: LabsConfig, id: str) -> bool {
     if l.rest.get(id) is .Some(on) { return on }
     if lab(id) is .Some(known) { known.start ?? false } else { false }
 }

@@ -19,6 +19,11 @@ pub enum Due {
     Who(u32),
     /// A creator did not answer.
     Call(u32),
+    /// What this computer was asked for was not found in time.
+    Look(u32),
+    /// A checkout that somebody waits for is looked at again, or does not answer.
+    Stamps,
+    Unanswered(u32),
     /// Receipts that are past their time go. The store drops its own.
     Prune,
     /// The programs that a request waits for.
@@ -74,6 +79,9 @@ pub fn Host.step(mut h: Host) {
             .Listens(number) => h.answer_listeners(.Some(number)),
             .Who(number) => h.everybody_is(number, WhoIsPaired {}),
             .Call(number) => h.call_is_lost(number),
+            .Look(number) => h.looks_too_long(number),
+            .Stamps => h.stamps(),
+            .Unanswered(number) => h.no_stamp(number),
             .Prune => h.prunes(),
             .Copy => h.copies(),
             .Comes(number) => h.did_not_come(number),

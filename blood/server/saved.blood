@@ -175,7 +175,7 @@ pub fn Shells.hears_token(mut s: Shells, i: u64, token: Option<terminal.Token>) 
 }
 
 /// The settings say what may start again by itself.
-pub fn again_from(c: config.RestoreCfg, seed: str) -> terminal.Again {
+pub fn again_from(c: config.RestoreConfig, seed: str) -> terminal.Again {
     let env = shipped.variables()
     env.append_cloned(c.program_env)
     terminal.Again { hears: c.program_resume, trust: [one.command.clone() for one in c.trust], env, programs: [(one.app.clone(), one.command.clone()) for one in c.program], seed: seed.clone() }

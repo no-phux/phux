@@ -77,7 +77,7 @@ priv fn checks(book: agents.Book, kind: str, shows: agents.Shows, wanted: str) n
 test "the manifests read captured screens as what the programs did" {
     provide { std.sys.Host } {
         let book = known()
-        for row in lines_in(std.sys.Fs.read_text("agents/golden.txt") ?? { assert false; return }) {
+        for row in lines_in(std.sys.Fs.read_text("../shipped/agents/golden.txt") ?? { assert false; return }) {
             let fields = [f.clone() for f in row.split("\t")]
             let name = fields[3].clone()
             let lines = if name.starts_with("@") { named(name[1..]) } else { screen_at(name) }

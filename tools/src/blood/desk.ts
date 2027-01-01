@@ -12,6 +12,7 @@ import {
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { Failure } from "../lib/command.ts";
+import { download } from "../lib/download.ts";
 import { status } from "../lib/output.ts";
 import { ROOT } from "../lib/repo.ts";
 import { compiler, parseBloodPin } from "../dev/blood.ts";
@@ -95,8 +96,10 @@ function fetchPackages(directory: string, commit: string, names: readonly string
   done(["git", "init", "-q"], directory);
   done(["git", "sparse-checkout", verb, ...names.map((name) => `pkg/${name}`)], directory);
   const url = "https://github.com/anomalyco/blood.git";
-  done(["git", "fetch", "-q", "--depth", "1", "--filter=blob:none", url, commit], directory);
-  done(["git", "checkout", "-q", commit], directory);
+  const within = { cwd: directory };
+  download(["git", "fetch", "-q", "--depth", "1", "--filter=blob:none", url, commit], within);
+  // This fetches the files themselves.
+  download(["git", "checkout", "-q", commit], within);
 }
 
 /** A package's manifest without its tests, whose packages would be fetched too. */

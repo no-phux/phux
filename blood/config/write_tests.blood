@@ -79,7 +79,7 @@ test "a value is shown as it is written" {
 }
 
 test "a file is written whole, or not at all" {
-    provide { std.sys.SystemFs, std.sys.Env.Test, std.sys.Clock.Live } {
+    provide { std.sys.SystemFs, std.sys.SystemProcess, std.sys.Env.Test, std.sys.Clock.Live } {
         let dir = std.r#test.TempDir.with_prefix("config")?
         defer std.r#test.TempDir.close_quiet(move dir)
         let root = std.sys.Fs.resolve(std.r#test.TempDir.path(dir))?
@@ -98,10 +98,10 @@ test "a file is written whole, or not at all" {
         let _ = write_edit(link, "sidebar.width", .Set(.Int(3)))?
         assert std.sys.Fs.lstat(link)?.kind is .Symlink
         assert std.sys.Fs.read_text(path)? == "[sidebar]\nposition = \"right\"\nwidth = 3\n"
-        let no_link = try { Document.open(link, false)?.close(); "" } catch { error => error.message }
+        let no_link = try { Document.open(link, .ProductionState, false)?.close(); "" } catch { error => error.message }
         assert no_link == "${link} must not be a symlink"
         // Somebody else has the file.
-        let held = Document.open(path)?
+        let held = Document.open(path, .SharedSettings)?
         let busy = try { let _ = write_edit(path, "sidebar.width", .Set(.Int(4)))?; "" } catch { error => error.message }
         assert busy.starts_with("could not write ${path}: config is busy or could not be locked; retry: ")
         std.sys.Fs.write(path, std.bytes.of_str("# by hand\n")) ?? ()

@@ -31,6 +31,7 @@ priv const PROGRAMS: u64 = 1 << 32
 
 /// What the first byte says that this is.
 pub fn Conn.is_program(mut c: Conn) -> bool {
+    if !(c.words is .Phux) { return false }
     if c.door is .None && c.client is .None && !c.rx.is_empty() { if c.rx.view_of()[0] == '{' { c.door = .Some(Door { speaker: Speaker.new() }) } }
     c.door is .Some(_)
 }
@@ -43,6 +44,9 @@ priv fn Conn.line_end(mut c: Conn) -> Option<u64> {
     c.looked(end)
     if end < c.rx.len() { .Some(end) } else { .None }
 }
+
+/// Nothing of what it said and was not heard counts.
+pub fn Conn.forgets_rest(mut c: Conn) { c.rx.clear(); c.looked(0) }
 
 priv fn Conn.looked(mut c: Conn, at: u64) { if c.door is .Some(d) { let d = d.clone(); d.looked = at; c.door = .Some(d) } }
 

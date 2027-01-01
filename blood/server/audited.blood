@@ -15,7 +15,7 @@ priv fn change_deed(name: str, target: Option<str>, more: str = "") -> Option<De
 
 priv fn resource(key: wire.BlockKey) -> str { "resource:${key.text()}" }
 
-priv fn whose(to: wire.Target) -> str { match to { .Block(at) => resource(at.block), .Creator(name) => name.text(), .Host => "host" } }
+priv fn answered_by(to: wire.Target) -> str { match to { .Block(at) => resource(at.block), .Creator(name) => name.text(), .Host => "host" } }
 
 priv fn place_of(at: wire.DataAt) -> str {
     match at { .Host => "host", .Session(key) => "session:${key.text()}", .Tab(key) => "tab:${key.text()}", .Block(key) => resource(key) }
@@ -29,7 +29,7 @@ priv fn deed_of(ask: wire.FromClient) -> Option<Deed> {
         .HostRead(_) | .Resolve(_) | .FlavorsRead(_) | .CreatorsRead(_) | .ReceiptRead(_) | .Subscribe(_) => read_deed(name),
         .SessionRead(m) => read_deed(name, .Some("session:${m.session.text()}")),
         .ViewOpen(m) => read_deed(name, .Some(resource(m.block.block))),
-        .BlockRead(m) => read_deed("$name ${m.method}", .Some(whose(m.to))),
+        .BlockRead(m) => read_deed("$name ${m.method}", .Some(answered_by(m.to))),
         .DataRead(m) => read_deed(name, .Some(place_of(m.at))),
         .DataWrite(m) => change_deed(name, .Some(place_of(m.at)), "\"key\":${std.json.encode(m.key)},"),
         .AskAnswer(m) => change_deed(name, .Some(resource(m.block.block))),
@@ -103,7 +103,7 @@ pub fn Host.logs_change(mut h: Host, by: Doer, op: wire.Op, done: state.Done) {
 
 /// A method that does more than read, when it is given to who answers it.
 pub fn Host.logs_call(mut h: Host, by: Doer, ask: Use) {
-    if change_deed(ask.method, .Some(whose(ask.to)), "\"bytes\":${ask.args.bytes.len()},") is .Some(deed) { h.logs_deed(by, deed) }
+    if change_deed(ask.method, .Some(answered_by(ask.to)), "\"bytes\":${ask.args.bytes.len()},") is .Some(deed) { h.logs_deed(by, deed) }
 }
 
 /// A client had no right to what it asked for. It is the last that is said of it, so it may be gone.

@@ -88,6 +88,9 @@ test "whatever is asked in whatever order, each request is done whole or not at 
             let caller = if ask.only_from_server() { Caller.server() } else if ask is .RunStarted { .. } | .RunEnded { .. } | .Op(.Rebind(_)) { creator()? } else { owner() }
             let before = b.m.twin()
             b.n += 1
+            let given = b.given(ask.new_blocks().len(), caller)?
+            let _ = try b.m.would_be(wire.OperationId { hi: 7, lo: b.n }, ask, given, caller)
+            assert same(before, b.m)
             match try b.asks(b.n, ask, caller) {
                 .Ok(done) => { dones += 1; write(mut before, done) },
                 .Err(_) => refusals += 1,

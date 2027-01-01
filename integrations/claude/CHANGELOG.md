@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.10.0](https://github.com/no-phux/phux/compare/claude-plugin-v0.9.1...claude-plugin-v0.10.0) (2027-01-01)
+
+
+### ⚠ BREAKING CHANGES
+
+* **plugins:** mail through `phux chat run` is gone.
+
+### Features
+
+* **plugins:** move agents, creators and plugins to 2.0 ([ec68809](https://github.com/no-phux/phux/commit/ec6880997ff04fad1350f3e723c9e9576e61efa8))
+
 ## [0.9.1](https://github.com/no-phux/phux/compare/claude-plugin-v0.9.0...claude-plugin-v0.9.1) (2026-12-26)
 
 
