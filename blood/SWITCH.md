@@ -18,8 +18,6 @@ It has two steps, each on its own word of the owner: `next` alone first, then `s
 - The way back to phux in Rust from within the Mac's app (`port/way-back`).
 - What #4407 changed in Rust, in Blood too (`port/batch-2`).
 - What #4420 and #4454 changed in Rust, in Blood too. `tools/src/blood/cli-judge.toml` names the tests.
-- Who may see and do what: four mends, among them that who may only look can't call what changes something, whatever its
-  creator says of it.
 
 ## To be seen
 
