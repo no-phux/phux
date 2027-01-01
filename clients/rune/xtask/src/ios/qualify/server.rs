@@ -21,7 +21,7 @@ const QUOTE: &AsciiSet = &UNRESERVED.remove(b'_').remove(b'~').remove(b'/');
 
 /// The isolated server's environment: fresh private directories only.
 pub(crate) fn server_environment(scratch: &Path) -> Result<Env> {
-    for name in ["home", "config", "prefs"] {
+    for name in ["home", "config"] {
         fs::create_dir(scratch.join(name))?;
     }
     let at = |name: &str| text(&scratch.join(name));
@@ -31,8 +31,7 @@ pub(crate) fn server_environment(scratch: &Path) -> Result<Env> {
         ("XDG_DATA_HOME", at("data")), ("XDG_STATE_HOME", at("state")),
         ("PATH", "/usr/bin:/bin".into()), ("SHELL", "/bin/sh".into()),
         ("TERM", "xterm-256color".into()), ("TMPDIR", text(scratch)),
-        ("PHUX_PROFILE", "rune-ios-qualification".into()), ("PHUX_WS_SECURE", "1".into()),
-        ("RUNE_PREFS_DIR", at("prefs")),
+        ("PHUX_PROFILE", "blood-ios-qualification".into()), ("PHUX_WS_SECURE", "1".into()),
     ];
     let env = pairs.into_iter().map(|(k, v)| (k.into(), v.into()));
     Ok(env.collect())
@@ -49,24 +48,25 @@ struct Pair {
     enrollment_ticket: String,
 }
 
+/// Whether the server that wrote `log` is the one asked for: a phux without 2.0
+/// would serve 1.x at any socket.
+pub(crate) fn came_up(line_two: bool, log: &str) -> Result<()> {
+    let is_two = log.contains("server: phux 2.0 (");
+    ensure!(
+        is_two == line_two,
+        "the wrong server came up; see server.log"
+    );
+    Ok(())
+}
+
 impl Lane {
     /// Prepare this lane's private environment, policy and workload authority.
     fn prepare_server(&mut self) -> Result<Env> {
-        let mut env = if let Some(opencode) = &self.opencode_bin {
-            super::opencode::environment(&self.scratch, opencode)?
-        } else {
-            server_environment(&self.scratch)?
-        };
+        let mut env = server_environment(&self.scratch)?;
         // Extra server phases are opt-in for this isolated fixture only.
         let log = "phux=info,warn,phux_server::publication_diagnostics=debug,\
-                   phux_server::enrollment_diagnostics=debug,phux_server::native_launch=debug";
+                   phux_server::enrollment_diagnostics=debug";
         env.insert("RUST_LOG".into(), log.into());
-        if self.opencode_bin.is_some() {
-            // ACP owns a separate OpenCode server even when the direct
-            // service is warm. Its startup logs live in the guardian's PTY;
-            // retain them only as failure evidence, never readiness.
-            env.insert("OPENCODE_PRINT_LOGS".into(), "1".into());
-        }
         let config = self.scratch.join("config/phux");
         fs::create_dir_all(&config)?;
         fs::write(config.join("config.toml"), "[policy]\nmode = \"paired\"\n")?;
@@ -80,18 +80,17 @@ impl Lane {
     /// Start the isolated, paired dev server: the connection document the
     /// fresh simulator imports.
     pub(crate) fn start_server(&mut self) -> Result<Value> {
-        let (socket, address) = (self.scratch.join("s"), text(&self.scratch.join("s")));
+        // A 2.0 server is asked for by the name of its socket.
+        let name = if self.line_two { "phux2.sock" } else { "s" };
+        let socket = self.scratch.join(name);
+        let address = text(&socket);
         let env = self.prepare_server()?;
+        self.server_env = env.clone();
         let log = File::create(self.out.join("server.log"))?;
         let mut command = Command::new(&self.phux);
         command.args(["--socket", &address, "server", "--session", SESSION]);
         command.args(["--quic", "127.0.0.1:0", "--listen", "127.0.0.1:0"]);
-        let cwd = if self.opencode_bin.is_some() {
-            self.scratch.join("work")
-        } else {
-            self.scratch.clone()
-        };
-        command.env_clear().envs(&env).current_dir(cwd);
+        command.env_clear().envs(&env).current_dir(&self.scratch);
         command.stdin(Stdio::null());
         command.stdout(log.try_clone()?).stderr(log);
         let server = self
@@ -110,6 +109,10 @@ impl Lane {
             ensure!(!late, "isolated dev server never listened");
             self.host.clock.sleep(0.1);
         }
+        came_up(
+            self.line_two,
+            &fs::read_to_string(self.out.join("server.log"))?,
+        )?;
         self.pair_server(&env, &address)
     }
 

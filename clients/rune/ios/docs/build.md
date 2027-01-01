@@ -15,11 +15,16 @@ phux="$PWD/target/debug/phux"
 cd clients/rune
 cargo xtask ios build --target simulator --out /absolute/scratch/ios-sim
 cargo xtask ios build --target device --out /absolute/scratch/ios-device
-cargo xtask ios qualify --app '/absolute/scratch/ios-sim/Phux Rune.app' \
+cargo xtask ios qualify --server 2 --app '/absolute/scratch/ios-sim/Phux Rune.app' \
   --phux "$phux" --out /absolute/scratch/ios-proof
-cargo xtask ios qualify --app '/absolute/scratch/ios-sim/Phux Rune.app' \
+cargo xtask ios qualify --server 2 --app '/absolute/scratch/ios-sim/Phux Rune.app' \
   --phux "$phux" --transport wss --out /absolute/scratch/ios-wss-proof
 ```
+
+`--server 2` starts phux's 2.0 server. The simulator first pairs, sends a
+shell challenge through the native keyboard and waits for Blood to show the
+answer. It checks selection, scrolling and the session list at two sizes.
+Use `--server 1` with a 1.x binary to check the upgrade notice.
 
 ## How the build works
 

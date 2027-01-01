@@ -1,27 +1,12 @@
-# Clippy does not merge configs, so this copies the root clippy.toml's keys
-# (tests/policy/style.rs asserts they agree) and adds the design
-# language's raw-style ratchet (docs/design-language.md).
+# Clippy does not merge configs, so this copies the root clippy.toml's keys.
 msrv = "1.100"
 avoid-breaking-exported-api = false
 allow-unwrap-in-tests = true
 allow-expect-in-tests = true
 allow-panic-in-tests = true
 cognitive-complexity-threshold = 23
-# A product name the `opencode-view` feature's docs use, not code.
-doc-valid-idents = ["OpenCode", ".."]
 
-# Views style with `Tokens` (src/ui/tokens.rs).
 disallowed-methods = [
-    { path = "rune::el::El::shadow", reason = "use Tokens::elevate" },
-    { path = "rune::el::El::box_shadow", reason = "use Tokens::elevate" },
-    { path = "rune::tok::TextStyle::new", reason = "use a type role: tokens.ty.* or kit.ty.*" },
-    { path = "rune_kit::kit::Kit::neutral", reason = "use Tokens::kit" },
-    { path = "rune::color::Color::alpha", reason = "use a wash role or Tokens::alpha" },
-    { path = "rune::color::Color::from_oklab", reason = "use a colour role" },
-    { path = "rune::color::Color::mix", reason = "use a colour role" },
-    { path = "rune::color::oklch", reason = "use a colour role" },
-    { path = "rune::color::oklcha", reason = "use a colour role" },
-    { path = "rune::color::hex", reason = "use a colour role" },
     # The root's: rustls' process default is ambiguous with both backends.
     { path = "rustls::ClientConfig::builder", reason = "use builder_with_provider(phux_dial::tls::provider())" },
     { path = "rustls::ServerConfig::builder", reason = "use builder_with_provider(phux_dial::tls::provider())" },

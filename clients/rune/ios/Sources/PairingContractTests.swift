@@ -22,6 +22,7 @@ enum PairingContractTests {
         try tailnetProducerImport()
         try await confirmationAndCommit()
         try await saveRetry()
+        try pairedAgain()
         try await cancelledLateCompletion()
         return ["pairing-import", "pairing-confirmation", "pairing-save-retry", "pairing-cancelled-identity",
                 "tailnet-account", "tailnet-errors", "tailnet-import"]
@@ -35,11 +36,11 @@ enum PairingContractTests {
         try require(unnamed.name == "computer.example" && unnamed.host == "computer.example",
                     "a link without a name is shown by its host, never by its endpoint")
         try require(invite.configuration["ticket"] == nil, "ticket is never a saved configuration field")
-        try require(RuneController.isPairingWebLink(URL(string: link)!), "a phux.sh/connect universal link pairs")
+        try require(PhoneController.isPairingWebLink(URL(string: link)!), "a phux.sh/connect universal link pairs")
         for other in ["http://phux.sh/connect?x=1", "https://phux.sh.evil.example/connect?x=1",
                       "https://evil.example/connect?x=1", "https://phux.sh/connectx?x=1", "https://phux.sh/connect/x?x=1",
                       "https://phux.sh/?x=1"] {
-            try require(!RuneController.isPairingWebLink(URL(string: other)!), "universal links open only phux.sh/connect: \(other)")
+            try require(!PhoneController.isPairingWebLink(URL(string: other)!), "universal links open only phux.sh/connect: \(other)")
         }
         for invalid in [link + "\0ignored", String(repeating: "x", count: 16_385), "https://elsewhere.invalid/SECRET-CREDENTIAL"] {
             do {
@@ -121,6 +122,21 @@ enum PairingContractTests {
         try require(enrolled == 1 && saved == 1 && connected == 1, "one confirmation enrolls, saves and connects once")
         flow.cancel()
         try require(discarded == 0, "a saved identity is not discarded on sheet teardown")
+    }
+
+    private static func pairedAgain() throws {
+        func computer(_ endpoint: String, _ authority: String?, _ name: String?) -> [String: Any] {
+            var values: [String: Any] = ["endpoint": endpoint]
+            values["authority_ca"] = authority
+            values["name"] = name
+            return values
+        }
+        let others = [computer("quic://old:8788", "sha256:aa", "mini"), computer("quic://other:8788", "sha256:bb", "mini"),
+                      computer("quic://named:8788", "sha256:aa", "desk"), computer("quic://bare:8788", nil, "mini")]
+        try require(HostSettings.replaced(by: computer("quic://new:8788", "sha256:aa", "mini"), in: others) == ["quic://old:8788"],
+                    "a new pairing takes the place of an old one of the same computer, and of no other")
+        try require(HostSettings.replaced(by: computer("quic://new:8788", nil, "mini"), in: others).isEmpty,
+                    "a name alone does not make it the same computer")
     }
 
     private static func saveRetry() async throws {

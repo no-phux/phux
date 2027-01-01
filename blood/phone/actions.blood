@@ -1,0 +1,105 @@
+/// The phone's shortcuts and Lock Screen use the same list as the app.
+namespace phone
+
+@derive(std.Json)
+priv struct Destination { host: str, session: str, pane: str, key: str, folder: str, agent: str, state: str, focused: bool }
+
+@derive(std.Json)
+priv struct Choices { hosts: Vec<str> = [], panes: Vec<Destination> = [], last: Vec<LastFolder> = [] }
+
+priv fn state_of(p: desk.base.PaneRow) -> str {
+    if !p.notices.counts() { return "" }
+    match p.mark { .Asks => "needs_you", .Working => "working", _ => "" }
+}
+
+/// A session shortcut can only paste into a live, local terminal with a durable key.
+priv fn writable(l: desk.line.Line, session: str, id: bphux.state.PaneId) -> bool {
+    if !l.is_up() || l.session() != session || l.core.client.focus() != .Some(id.clone()) { return false }
+    let .Some(p) = l.core.client.pane(id) else { return false }
+    if p.is_content || p.password || p.ended is .Some(_) || !p.going.is_empty() { return false }
+    let .Some((k, _)) = l.core.run_of(id) else { return false }
+    let .Some(link) = l.core.link else { return false }
+    if link.watches || link.is_starting(k) || !link.takes_events(k) { return false }
+    l.core.far_of(k) is .None && l.core.awaits() is .None
+}
+
+/// A pane number can be reused, and a new program can run in the same block.
+priv fn destination_key(l: desk.line.Line, id: bphux.state.PaneId) -> str {
+    let .Some(link) = l.core.link else { return "" }
+    let .Some(k) = l.core.block_of(id) else { return "" }
+    let run = if l.core.run_of(id) is .Some(r) { "${r.1}" } else { "" }
+    "${link.host.text()}:${k.text()}:${run}"
+}
+
+priv fn Choices.add(mut out: Choices, a: desk.app.App, host: str, session: str, p: desk.base.PaneRow) {
+    let i = a.line(p.pane.line) ?? { return }
+    let id = p.pane.pane.clone()
+    let key = destination_key(a.lines[i], id)
+    out.panes.push(Destination { host: host.clone(), session: session.clone(), pane: id.address(), key,
+        folder: p.path.clone(), agent: p.agent.clone() ?? "", state: state_of(p), focused: writable(a.lines[i], session, id) })
+}
+
+priv fn choices(a: desk.app.App) -> Choices {
+    let out = Choices {}
+    for c in a.computers() {
+        if !c.up && !(c.stands is .Empty) { continue }
+        out.hosts.push(c.name.clone())
+        for s in c.sessions {
+            for t in s.tabs { for p in t.panes { out.add(a, c.name, s.name, p) } }
+            for p in s.hidden { out.add(a, c.name, s.name, p) }
+        }
+    }
+    out
+}
+
+@export("phux_native_choices")
+pub fn read_choices(handle: u64, mut out: [u8]) -> u64 {
+    let .Some(h) = std.hot.try_box_take<Held>(handle) else { return 0 }
+    defer std.hot.box_put<Held>(handle, move h)
+    let bytes = std.bytes.of_str(std.json.encode(Choices { last: h.last.clone(), ..choices(h.app) }))
+    if bytes.len() <= out.len { for i in 0..bytes.len() { out[i] = bytes[i] } }
+    bytes.len()
+}
+
+@derive(std.Json)
+priv struct Action { what: str, host: str, session: str, pane: str, key: str, folder: str, words: str, picked_host: bool = false, picked_folder: bool = false }
+
+/// Never hand words to a shell for parsing, nor interpret a leading dash as an option.
+priv fn start_agent(mut a: desk.app.App, w: u64, x: Action) -> bool {
+    if x.session.is_empty() || x.words.trim().is_empty() { return false }
+    if !a.computers().any({ c => c.name == x.host && (c.up || c.stands is .Empty) }) { return false }
+    let line = a.dial(x.host, .Create { name: x.session.clone(), cwd: x.folder.clone(), argv: ["claude", "--", x.words.clone()] })
+    a.windows[w].to_panes()
+    a.put_frame(w, line, .Here)
+    true
+}
+
+priv fn at_pane(mut a: desk.app.App, w: u64, x: Action) -> bool {
+    let id = bphux.state.pane_named(x.pane) ?? { return false }
+    let i = a.lines.find_index({ l => l.computer == x.host && l.is_up() && destination_key(l, id) == x.key && (x.what == "visit" || writable(l, x.session, id)) }) ?? { return false }
+    if x.key.is_empty() { return false }
+    if x.what == "paste" {
+        if x.words.trim().is_empty() { return false }
+        // Address one block, even when synchronized input is on. Never press Return.
+        a.lines[i].core.put(id, .Paste { text: std.bytes.of_str(x.words), trusted: false })
+    } else if x.what != "visit" { return false }
+    let place = desk.base.Place { line: a.lines[i].id, session: x.session.clone(), pane: .Some(id) }
+    a.windows[w].to_panes()
+    a.windows[w].to_front()
+    a.visit(w, x.host, x.session, .Some(place), .Here)
+    true
+}
+
+@export("phux_native_action")
+pub fn phone_action(handle: u64, bytes: [u8]) -> bool {
+    let x = std.json.decode_bytes<Action>(bytes) ?? { return false }
+    let .Some(h) = std.hot.try_box_take<Held>(handle) else { return false }
+    defer std.hot.box_put<Held>(handle, move h)
+    // Its computer may not be here yet, nor a window.
+    if x.what == "agent" { return h.take_words(x) }
+    let w = h.app.front() ?? { return false }
+    if x.what == "inbox" { h.came.push(.In { win: h.app.windows[w].id, msg: .Run { name: "waiting" } }); return true }
+    let ok = at_pane(mut h.app, w, x)
+    if ok { h.app.behind = true; h.surface.window.invalidate() }
+    ok
+}

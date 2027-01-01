@@ -8,19 +8,19 @@ license = "Apache-2.0"
 [lib]
 crate-type = ["staticlib"]
 
-[features]
-default = []
-# The explicit alias for a caller that names the shared feature. Ordinary
-# bridge builds inherit `opencode-view` from phux-rune's default graph, so
-# simulator and device bundles link it without passing this; the phone still
-# needs the lab.
-opencode-view = ["phux-rune/opencode-view"]
-
 [dependencies]
-phux-rune = { path = "../.." }
+bytes = "1"
+phux-client-runtime = { path = "../../../../crates/phux-client-runtime", default-features = false, features = ["iroh"] }
+serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-# Already in Rune's graph; the simulator fixture installs a target-only subscriber.
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "time"] }
 tracing = "0.1"
+url = "2"
+
+[dev-dependencies]
+# A QUIC server that refuses, as `phux-dial` tests with.
+quictun = { git = "https://github.com/no-phux/quictun", tag = "v0.3.0", default-features = false, features = ["provision", "testing"] }
+tempfile = "3"
 
 [lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

@@ -1,23 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The phux Android app: phux-rune's phone form under Rune's own Android
-     host (dev.rune.RuneActivity). The distributing build supplies the
-     application id, label and launcher icon; ${applicationId} is Gradle's
-     manifest placeholder. -->
+<!-- The distributing build supplies the application id, label and icon. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <!-- QUIC, WebSocket and iroh dials to paired computers. -->
     <uses-permission android:name="android.permission.INTERNET" />
-    <!-- Cx::network_status and App::on_network_change: a network change
-         redials instead of waiting on a dead read. -->
+    <!-- The bundled page probes its connection when connectivity returns. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Android 17 local network protection: a target-37 app needs this
          runtime permission to reach a computer at a private LAN address;
-         without it every datagram to one fails with EPERM. The host has no
-         runtime request path, so it is granted from the app's settings. -->
+         without it every datagram to one fails with EPERM. PhoneActivity
+         asks for it before the first such dial. -->
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
 
-    <!-- Not every Android device has a touchscreen; Rune drives D-pad and
-         keyboard focus as well. -->
+    <!-- Android also supports a D-pad and hardware keyboard. -->
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
 
     <!-- The paired computers' device key and pairing secrets are bound to
@@ -28,18 +23,13 @@
         android:label="@string/app_name"
         android:icon="@mipmap/ic_launcher"
         android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
-        <uses-library
-            android:name="androidx.window.extensions"
-            android:required="false" />
         <activity
-            android:name="dev.rune.RuneActivity"
+            android:name="dev.phux.phone.PhoneActivity"
             android:exported="true"
+            android:enableOnBackInvokedCallback="false"
             android:launchMode="singleTask"
-            android:windowSoftInputMode="adjustNothing"
+            android:windowSoftInputMode="stateAlwaysHidden|adjustResize"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode|keyboard|keyboardHidden|navigation|density|fontScale|locale|layoutDirection">
-            <meta-data
-                android:name="dev.rune.lib_name"
-                android:value="phux_rune_android" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -59,10 +49,24 @@
                 <data android:scheme="https" android:host="phux.sh" android:path="/connect" />
             </intent-filter>
         </activity>
-        <provider
-            android:name="dev.rune.RuneClipboardProvider"
-            android:authorities="${applicationId}.rune.clipboard"
-            android:exported="false"
-            android:grantUriPermissions="true" />
+        <!-- Shared sessions use the bundled client, isolated from paired computers. -->
+        <activity
+            android:name="dev.phux.phone.ShareActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode|keyboard|keyboardHidden|navigation|density|fontScale|locale|layoutDirection">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="link.phux.computer" android:path="/" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
     </application>
 </manifest>

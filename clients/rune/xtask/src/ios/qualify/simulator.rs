@@ -10,9 +10,7 @@ use anyhow::{Context as _, Result, bail, ensure};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::lane::{
-    Lane, MARKER, QUERY_ATTEMPTS, Stalled, XCRUN, copy_private, is_uuid, marker_command, text,
-};
+use super::lane::{Lane, QUERY_ATTEMPTS, Stalled, XCRUN, copy_private, is_uuid, remove, text};
 use super::reports::SESSION;
 
 /// The data-container lookup: tries, of this many seconds each.
@@ -102,7 +100,7 @@ impl Lane {
         )?)?;
         let [runtime, device] = simulator_pair(&runtimes.runtimes, &types.devicetypes)?;
         let suffix = RandomState::new().hash_one(std::process::id()) & 0xffff_ffff_ffff;
-        let name = format!("Rune qualification {suffix:012x}");
+        let name = format!("Blood qualification {suffix:012x}");
         let create = [
             XCRUN.to_owned(),
             "simctl".to_owned(),
@@ -121,8 +119,9 @@ impl Lane {
         let record = json!({"udid": udid, "runtime": runtime, "device_type": device});
         let record = serde_json::to_string_pretty(&record)? + "\n";
         fs::write(self.out.join("simulator.json"), record)?;
-        // -b boots and waits under one 240s deadline, not a boot call's 30s.
-        self.simctl_with(&["bootstatus", &udid, "-b"], 240, 1)?;
+        // A fresh iOS 26 simulator can spend over four minutes migrating
+        // Core Location before SpringBoard starts. App deadlines start later.
+        self.simctl_with(&["bootstatus", &udid, "-b"], 600, 1)?;
         // Installation can take tens of seconds and start another burst of
         // simulator work. Share the original settling budget across both
         // phases; neither the enrollment ticket nor the service is live yet.
@@ -202,67 +201,35 @@ impl Lane {
         let secret = documents.join("qualification-connection.json");
         self.documents = Some(documents);
         copy_private(&secret, serde_json::to_string(configuration)?.as_bytes())?;
-        self.diagnostic_prefixes.push("");
-        // A fresh install has no process to terminate first; cold launch on a
-        // loaded runner has outlasted 60s.
-        let input = marker_command(MARKER);
-        #[rustfmt::skip]
-        let launch = [
-            "launch", &udid, &bundle,
-            "--qualification-configuration", "qualification-connection.json",
-            "--qualification-session", SESSION, "--qualification-input", &input,
-            "--qualification-marker", MARKER,
-        ];
-        let output = self.simctl_with(&launch, 120, 1)?;
-        let pid = self.launched_pid(&output);
-        let pid = pid.with_context(|| format!("simctl returned no app PID: {output}"))?;
-        self.diagnostic_pid = Some(pid);
-        Ok(pid)
+        self.launch_probe(false)
     }
 
-    /// Launch the installed simulator app for the independent `OpenCode`
-    /// journey: the app's private lab config is on, and the probe gets the
-    /// exact agent, prompt and `OpenCode` mode. The terminal launch is unchanged.
-    pub(crate) fn launch_opencode(
-        &mut self,
-        configuration: &Value,
-        agent: &str,
-        prompt: &str,
-        question: &str,
-    ) -> Result<u32> {
+    pub(super) fn launch_probe(&mut self, resumed: bool) -> Result<u32> {
         let (udid, bundle) = (self.owned()?, self.bundle_id.clone());
-        let lookup = ["get_app_container", &udid, &bundle, "data"];
-        let found = self.simctl_with(&lookup, CONTAINER_TIMEOUT, CONTAINER_ATTEMPTS)?;
-        let container = PathBuf::from(found.trim());
-        if !container.is_absolute() || !container.is_dir() {
-            bail!("simctl returned no existing absolute app data container");
+        let documents = self.documents()?;
+        for name in [
+            "hand.json",
+            "blood-qualification.json",
+            "blood-probe-state.json",
+        ] {
+            remove(&documents.join(name))?;
         }
-        let documents = container.join("Documents");
-        if !documents.is_dir() {
-            fs::create_dir(&documents)?;
+        self.diagnostic_pid = None;
+        self.diagnostic_prefixes
+            .push(if resumed { "resume-" } else { "" });
+        // A fresh install has no process to terminate first; cold launch on a
+        // loaded runner has outlasted 60s.
+        let mut launch = vec!["launch", &udid, &bundle, "--qualification-session", SESSION];
+        if resumed {
+            launch.push("--qualification-resume");
         }
-        let config = container.join("Library/Application Support/phux");
-        fs::create_dir_all(&config)?;
-        fs::write(
-            config.join("config.toml"),
-            "[labs]\nopencode-timeline = true\n",
-        )?;
-        let secret = documents.join("qualification-connection.json");
-        self.documents = Some(documents);
-        copy_private(&secret, serde_json::to_string(configuration)?.as_bytes())?;
-        self.diagnostic_prefixes.push("");
-        #[rustfmt::skip]
-        let launch = [
-            "launch", &udid, &bundle,
-            "--qualification-configuration", "qualification-connection.json",
-            "--qualification-session", SESSION,
-            "--qualification-opencode", prompt,
-            "--qualification-opencode-question", question,
-            "--qualification-opencode-agent", agent,
-        ];
+        if !self.line_two {
+            launch.push("--qualification-older");
+        }
         let output = self.simctl_with(&launch, 120, 1)?;
-        let pid = self.launched_pid(&output);
-        let pid = pid.with_context(|| format!("simctl returned no app PID: {output}"))?;
+        let pid = self
+            .launched_pid(&output)
+            .context("simulator did not report the app PID")?;
         self.diagnostic_pid = Some(pid);
         Ok(pid)
     }

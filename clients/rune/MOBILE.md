@@ -2,56 +2,36 @@
 
 [Pair an iPhone](./ios/docs/connect.md) · [Set up Android](./android/README.md)
 
-No computer yet? Tap **Look around first** for a demo computer with sample
-agents. Nothing connects or is saved; **Exit demo** goes back to pairing.
-
-Open **Sessions** and tap a pane. Swipe between panes in a split, or choose
-one by name in **Pane actions**. Tap a session name to fold its tabs.
-
-## What works
+The phone shows the sessions of the desktop app, laid out for one hand. The
+computer needs phux 2. [The phone's view](../../blood/phone/README.md) says how
+it folds splits, what each swipe does and what is still missing.
 
 | To… | On your phone |
 | --- | --- |
-| Copy text | Hold to select, then copy. |
-| Paste | Tap **Paste** on the key bar. This returns to live output and uses bracketed paste if the program requested it. |
-| Move the cursor | Drag the arrow pad. Hold it off center to repeat. |
-| Read an agent as a chat | Tap the chat bubble at the top of a Claude or Codex pane. **Reply** opens the composer; the terminal symbol goes back. |
-| Answer an agent | Open **Inbox**. If delivery fails or is uncertain, your draft stays there. Check the pane before resending. |
-| Reopen a closed tab | Tap **Undo** before it expires. Leaving the app ends the closed panes. |
-| Recover a connection | Let the app retry. After a server restart, use **Restore** if the panes don't reopen. |
+| Open a session | Tap its name in **Sessions**. Tap its miniature for one tab or pane. |
+| Go back to the list | Swipe from the left edge. |
+| Type | Tap the terminal. The rightmost button above the keys hides the keyboard. |
+| Copy text on iPhone | Hold a word to select, then tap **Copy**. |
+| Step through panes | Swipe across the terminal, or swipe its title. |
 
-### Write a longer message on iPhone
+## Send a photo or a file from iPhone
 
-Tap the pencil or open the composer in **Pane actions**. Return adds a line;
-the up arrow sends. A draft with line breaks asks for confirmation. The composer keeps
-your draft if it can't confirm delivery. Use direct input for panes on other
-servers.
+Tap the paperclip above the keys, or **More → Attach Photo or File**. What you
+pick goes to the pane's computer, and its path is typed at the prompt. A file
+can have up to 48 MB. A photo in a format that agents can't read becomes JPEG,
+and a video that is too large is made smaller.
 
-### Start an agent by voice
+## Start an agent by voice on iPhone
 
-On iPhone, choose **Settings → Action Button → Shortcut → Phux → Talk to Phux**.
-By default, your request starts Claude Code in a new session in the last
-folder you used on the default host.
+Choose **Settings → Action Button → Shortcut → Phux → Talk to Phux**. What you
+say starts Claude Code on the computer and in the folder that the sheet names.
+Change them there or in the shortcut, or say them: “On powerhouse in tennis, add
+a login screen.” **Dictate to Phux** puts your words in a session's terminal
+instead and does not press Return.
 
-Pick a host and folder in the sheet, set them in the shortcut, or say them:
-“On powerhouse in tennis, add a login screen.” The app only recognizes names
-from your hosts and folders. Choose an existing session to dictate there instead.
+## Screen readers on iPhone
 
-## Preview the phone layout on desktop
-
-Start a [development server](./README.md#develop) on a temporary socket.
-Substitute that socket below. Keep the preview off your installed server.
-
-```sh
-cd clients/rune
-env -u PHUX_SOCKET -u PHUX_TERMINAL_ID -u PHUX_PROFILE \
-  cargo run -- --phone --socket /tmp/phux-test/s
-```
-
-Add `--snap phone.png --at 3 --size 393x852` to save a frame. The preview
-draws its own keyboard. Test native input and device services in the
-[iOS](./ios/README.md) or [Android](./android/README.md) app.
-
-## Stand-ins and next steps
-
-[Platform limits and device checks](./MOBILE_GAPS.md) · [Native OpenCode sessions](./OPENCODE_NATIVE.md)
+VoiceOver, Switch Control and Voice Control get an element for each thing on
+the screen. Reduce Motion is followed. The simulator checks this;
+real devices still need a check by hand for these three, dictation, input
+methods and haptics.

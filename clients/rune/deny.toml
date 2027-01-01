@@ -1,11 +1,9 @@
 # cargo-deny for this workspace's own lockfile (`just rune-deny`): the root
-# deny.toml's rules, plus the git source only Rune's graph uses. Rune has no
-# releases, and this client pins a `dev` revision.
+# deny.toml's rules.
 
 [graph]
 all-features = true
-# What ships; Windows-only crates in Rune's graph don't.
-targets = ["aarch64-apple-darwin", "x86_64-unknown-linux-gnu"]
+targets = ["aarch64-apple-ios", "aarch64-linux-android"]
 
 [advisories]
 yanked = "deny"
@@ -17,7 +15,7 @@ allow = [
     "Apache-2.0 WITH LLVM-exception",
     "BSD-2-Clause",
     "BSD-3-Clause",
-    # webpki-roots' Mozilla root list, in the shipping opencode-view graph.
+    # webpki-roots' Mozilla root list.
     "CDLA-Permissive-2.0",
     "ISC",
     "MIT",
@@ -26,10 +24,6 @@ allow = [
     "Zlib",
 ]
 confidence-threshold = 0.93
-exceptions = [
-    # Bundled Inter and IBM Plex Mono; notice-texts.ts ships both font licenses.
-    { crate = "rune-text-fonts", allow = ["OFL-1.1"] },
-]
 
 [bans]
 multiple-versions = "allow"
@@ -40,11 +34,6 @@ allow-wildcard-paths = true
 unknown-registry = "deny"
 unknown-git = "deny"
 allow-git = [
-    "https://github.com/anomalyco/rune",
-    # session-view, opencode-kit and opencode-pickers, in the shipping opencode-view graph.
-    "https://github.com/anomalyco/opencode",
-    # psychoscript, rune-psychoscript's engine, under the optional plugin-ui.
-    "https://github.com/anomalyco/psychoscript",
     "https://github.com/no-phux/quictun",
     # netwatch, under iroh (the root's patch).
     "https://github.com/no-phux/net-tools",

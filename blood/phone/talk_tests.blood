@@ -1,0 +1,79 @@
+namespace phone
+
+priv fn row(path: str) -> desk.base.PaneRow {
+    desk.base.PaneRow { pane: desk.base.PaneRef { line: desk.base.LineId { n: 1, gen: 0 }, pane: bphux.state.PaneId.local(1) }, name: "sh", path: path.clone() }
+}
+
+priv fn at(name: str, folders: [str]) -> desk.base.Computer {
+    let line = desk.base.LineId { n: 1, gen: 0 }
+    let tab = desk.base.Tab { index: 0, name: "", panes: [row(f) for f in folders] }
+    desk.base.Computer { name: name.clone(), up: true, stands: .Here, sessions: [desk.base.Session { name: "work", line, known: true, tabs: [tab] }] }
+}
+
+priv fn all() -> Vec<desk.base.Computer> {
+    [desk.base.Computer { name: "", up: false }, at("mini", ["/src/phux", "/src/web"]), at("mini-2", []), at("powerhouse-1", ["/w/AllAboutTennis", "/w/tennis"])]
+}
+
+priv fn asks(words: str) -> Action {
+    Action { what: "agent", host: "mini", session: "talk-1", pane: "", key: "", folder: "/src/phux", words: words.clone() }
+}
+
+priv fn goes(x: Action) -> str {
+    match placed(x, all(), [LastFolder { host: "powerhouse-1", folder: "/w/last" }], false) {
+        .Go { x: y } => "${y.host}|${y.folder}|${y.words}",
+        .Wait => "wait",
+        .No { why } => "no: ${why}",
+    }
+}
+
+test "a computer and a folder can be said before the task" {
+    std.test.assert_eq("both", goes(asks("On powerhouse in tennis, add a login screen.")), "powerhouse-1|/w/tennis|add a login screen.")
+    std.test.assert_eq("three words", goes(asks("on powerhouse 1 in the all about tennis then fix it")), "powerhouse-1|/w/AllAboutTennis|fix it")
+    std.test.assert_eq("last there", goes(asks("on powerhouse, to run the tests")), "powerhouse-1|/w/last|run the tests")
+    std.test.assert_eq("folder", goes(asks("in the web fix the header")), "mini|/src/web|fix the header")
+    std.test.assert_eq("whole name first", goes(asks("on mini in web tidy up")), "mini|/src/web|tidy up")
+}
+
+test "a task that only sounds like a place is left as it was typed" {
+    for said in ["in the readme, fix the typo", "on monday  we ship\nplan it", "add a login", "in tennis fix it"] {
+        std.test.assert_eq(said, goes(asks(said)), "mini|/src/phux|${said}")
+    }
+}
+
+test "what was picked by hand stays, and the names still leave the task" {
+    std.test.assert_eq("host", goes(Action { picked_host: true, ..asks("on powerhouse fix it") }), "mini|/src/phux|fix it")
+    std.test.assert_eq("folder", goes(Action { picked_folder: true, folder: "", ..asks("in web fix it") }), "mini||fix it")
+    std.test.assert_eq("shortcut", goes(Action { picked_host: true, picked_folder: true, host: "powerhouse", folder: "tennis", ..asks("fix it") }), "powerhouse-1|/w/tennis|fix it")
+    assert goes(Action { picked_folder: true, folder: "nowhere", ..asks("fix it") }).starts_with("no: No folder nowhere")
+    assert goes(Action { host: "gone", ..asks("fix it") }).starts_with("no: gone is not paired")
+    assert goes(asks("on powerhouse in tennis")).starts_with("no: Say what")
+}
+
+test "words said before the computer is here start one agent once it is" {
+    let h = held()
+    assert h.take_words(asks("on studio in web fix it"))
+    // Cold: no computers and no window yet.
+    assert !h.start_words(1) && h.waiting.len() == 1
+    h.app = voice_app()
+    let _ = h.start_words(2)
+    let _ = h.start_words(3)
+    assert h.waiting.is_empty() && h.edge.orders.is_empty()
+    assert h.app.effects.len() == 1
+    let .Dial { computer, target: .Create { argv, .. }, .. } = h.app.effects[0] else { assert false; return }
+    assert computer == "studio" && argv.len() == 3 && argv[0] == "claude"
+    assert h.last.len() == 1 && h.last[0].host == "studio"
+}
+
+test "words whose computer never comes are given back whole, once" {
+    let h = held()
+    let x = asks("on powerhouse in tennis, fix it")
+    assert h.take_words(x)
+    assert !h.start_words(5)
+    assert h.words_wake() == .Some(5 + PATIENCE)
+    assert !h.start_words(4 + PATIENCE)
+    assert h.start_words(5 + PATIENCE)
+    assert !h.start_words(6 + PATIENCE)
+    assert h.waiting.is_empty() && h.edge.orders.len() == 1 && h.edge.orders[0].what == "words"
+    let back = std.json.decode<Returned>(h.edge.orders[0].text) ?? { assert false; return }
+    assert back.x.words == x.words && !back.why.is_empty()
+}

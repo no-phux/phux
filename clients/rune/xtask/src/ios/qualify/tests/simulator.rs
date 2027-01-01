@@ -9,6 +9,7 @@ use serde_json::json;
 
 use super::super::lane::*;
 use super::super::reports::SESSION;
+use super::super::server::came_up;
 use super::super::simulator::*;
 use super::super::supervise;
 use super::lane::args;
@@ -93,7 +94,7 @@ fn boot_and_readiness_are_one_owned_operation_before_settling() {
     assert_eq!(fixture.simctl()[3], ["bootstatus", UDID, "-b"]);
     assert_eq!(
         read(&fixture.out("command-004.timing.json"))["deadline_seconds"],
-        240
+        600
     );
     assert_eq!(fixture.lane.udid.as_deref(), Some(UDID));
     let record = read(&fixture.out("simulator.json"));
@@ -101,7 +102,7 @@ fn boot_and_readiness_are_one_owned_operation_before_settling() {
         record,
         json!({"udid": UDID, "runtime": "com.apple.iOS-26-0", "device_type": "com.apple.iPhone-17"})
     );
-    assert!(fixture.simctl()[2][1].starts_with("Rune qualification "));
+    assert!(fixture.simctl()[2][1].starts_with("Blood qualification "));
 }
 
 #[test]
@@ -225,6 +226,7 @@ fn launching(container: Option<&'static str>) -> Fixture {
 #[test]
 fn launch_arguments_and_live_process_check() {
     let mut fixture = launching(None);
+    fixture.lane.line_two = true;
     let configuration = json!({"pairing_link": "private-never-in-argv"});
     assert_eq!(fixture.lane.launch(&configuration).unwrap(), 123);
     let simctl = fixture.simctl();
@@ -234,13 +236,16 @@ fn launch_arguments_and_live_process_check() {
         CONTAINER_TIMEOUT
     );
     let launch = &simctl[1];
-    for flag in [
-        "--qualification-input",
-        "--qualification-configuration",
-        "--qualification-marker",
-    ] {
-        assert!(launch.iter().any(|a| a == flag), "{flag}");
-    }
+    assert_eq!(
+        launch,
+        &[
+            "launch",
+            UDID,
+            BUNDLE_ID,
+            "--qualification-session",
+            SESSION
+        ]
+    );
     assert!(!launch.iter().any(|a| a == "--terminate-running-process"));
     assert!(!format!("{simctl:?}").contains("private-never-in-argv"));
     let session = launch
@@ -273,65 +278,9 @@ fn launch_arguments_and_live_process_check() {
 }
 
 #[test]
-fn opencode_launch_uses_only_its_owned_simulator_and_private_pairing_fixture() {
-    let mut fixture = launching(None);
-    let configuration = json!({"pairing_link": "private-never-in-argv"});
-    let prompt = "open this conversation";
-    let question = "ask a qualification question";
-    fixture.lane.udid = None;
-    assert!(
-        fixture
-            .lane
-            .launch_opencode(&configuration, "@31", prompt, question)
-            .is_err()
-    );
-    assert!(fixture.simctl().is_empty());
-
-    fixture.lane.udid = Some(UDID.to_owned());
-    let pid = fixture
-        .lane
-        .launch_opencode(&configuration, "@31", prompt, question)
-        .unwrap();
-    assert_eq!(pid, 123);
-    let simctl = fixture.simctl();
-    assert_eq!(simctl[0], ["get_app_container", UDID, BUNDLE_ID, "data"]);
-    assert_eq!(
-        simctl[1],
-        [
-            "launch",
-            UDID,
-            BUNDLE_ID,
-            "--qualification-configuration",
-            "qualification-connection.json",
-            "--qualification-session",
-            SESSION,
-            "--qualification-opencode",
-            prompt,
-            "--qualification-opencode-question",
-            question,
-            "--qualification-opencode-agent",
-            "@31",
-        ]
-    );
-    assert!(!format!("{simctl:?}").contains("private-never-in-argv"));
-    let container = fixture.documents();
-    let secret = container.join("Documents/qualification-connection.json");
-    assert_eq!(
-        fs::metadata(&secret).unwrap().permissions().mode() & 0o777,
-        0o600
-    );
-    assert_eq!(read(&secret), configuration);
-    let lab = container.join("Library/Application Support/phux/config.toml");
-    assert_eq!(
-        fs::read_to_string(lab).unwrap(),
-        "[labs]\nopencode-timeline = true\n"
-    );
-}
-
-#[test]
 fn require_alive_names_only_the_owned_simulators_app() {
     let other = format!(
-        "/Devices/{}/data/Rune.app/Rune",
+        "/Devices/{}/data/Phux.app/Phux",
         "AAAAAAAA-0000-4CCC-8DDD-EEEEEEEEEEEE"
     );
     for answer in [
@@ -348,7 +297,7 @@ fn require_alive_names_only_the_owned_simulators_app() {
 #[test]
 fn require_alive_retries_a_stalled_ps_query() {
     let mut attempts = 0;
-    let process = format!("/Devices/{UDID}/data/Phux Rune.app/Phux Rune");
+    let process = format!("/Devices/{UDID}/data/Phux.app/Phux Rune");
     let mut fixture = Fixture::new(move |_| {
         let process = process.clone();
         move |_: &[String]| {
@@ -422,6 +371,21 @@ fn server_pid_receipt_failure_still_stops_owned_server() {
     );
     assert_eq!(read(&fixture.out("cleanup.json")), json!({"errors": []}));
     assert!(fixture.simctl().is_empty());
+}
+
+#[test]
+fn a_server_must_be_the_one_that_was_asked_for() {
+    let one = "phux: info: server: listening on /tmp/s (Ctrl-C to stop)\n";
+    let two = "phux: info: server: phux 2.0 (Ctrl-C to stop)\n";
+    for (line_two, log, right) in [
+        (false, one, true),
+        (true, two, true),
+        (true, one, false),
+        (false, two, false),
+        (true, "", false),
+    ] {
+        assert_eq!(came_up(line_two, log).is_ok(), right, "{line_two} {log}");
+    }
 }
 
 #[test]

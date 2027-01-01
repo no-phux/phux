@@ -14,7 +14,7 @@ use super::lane::{Lane, copy_private, remove, text};
 
 /// The bridge's closed phase vocabulary (ios/bridge/src/diagnostics.rs).
 #[rustfmt::skip]
-pub(crate) const PHASES: [&str; 55] = [
+pub(crate) const PHASES: [&str; 67] = [
     "attempt_started", "dial_started", "dial_connected", "dial_deadline", "dial_plan_started",
     "dial_plan_ready", "ws_resolve", "ws_tcp_connect", "ws_tls_config", "ws_tls_handshake",
     "ws_upgrade", "ws_upgraded", "tls_sign_started", "tls_sign_returned", "hello_sent",
@@ -26,18 +26,12 @@ pub(crate) const PHASES: [&str; 55] = [
     "enroll_relay_connect", "enroll_open_stream", "enroll_write", "enroll_read", "enroll_drain",
     "enroll_decode", "enroll_chain", "enroll_succeeded", "enroll_failed", "enroll_deadline",
     "enroll_refused", "enroll_authority_changed", "enroll_unreachable", "enroll_stalled",
-    "enroll_exchange_failed",
+    "enroll_exchange_failed", "over_socket", "over_ssh", "over_link", "over_quic", "over_ws",
+    "over_iroh", "beside_old", "hello_deadline", "answered_old", "answered_two", "end_old",
+    "end_nonsense",
 ];
-/// The phases one attempt passes on its way to a usable inventory.
-#[rustfmt::skip]
-const READY: [&str; 7] = [
-    "dial_started", "dial_connected", "hello_sent", "hello_received", "hello_accepted",
-    "topology_received", "topology_applied",
-];
-
 /// The fixture processes every successful lane must seal: the fresh app and
-/// its ticketless relaunch. The direct journey and the `OpenCode` restart both
-/// run both.
+/// its ticketless relaunch.
 pub(crate) const fn required_prefixes() -> &'static [&'static str] {
     &["", "resume-"]
 }
@@ -67,16 +61,39 @@ pub(crate) fn row(line: &str) -> Result<Row> {
 pub(crate) struct Summary {
     pub events: usize,
     pub attempts: usize,
-    pub initial_deadlines: usize,
-    pub ready_attempts: usize,
-    pub ready_after_initial_deadline: bool,
+    pub connected_attempts: usize,
+    pub enrollments: usize,
+    pub quic: usize,
+    pub wss: usize,
     pub enrollment_failures: usize,
     pub enrollment_deadlines: usize,
 }
 
-/// A complete, ordered trace; with `ready`, one that certifies a clean run:
-/// a usable inventory, no enrollment failure, and raw input injected only
-/// after readiness on its own attempt, never refused.
+impl Summary {
+    fn observe(&mut self, phase: &str, phases: &BTreeSet<&str>) -> Result<()> {
+        match phase {
+            "enroll_succeeded" => self.enrollments += 1,
+            "enroll_failed" => self.enrollment_failures += 1,
+            "enroll_deadline" => self.enrollment_deadlines += 1,
+            "over_quic" | "over_ws" => {
+                ensure!(phases.contains("dial_started"), "transport before dial");
+            }
+            "dial_connected" => {
+                ensure!(!phases.contains(phase), "duplicate connection");
+                match (phases.contains("over_quic"), phases.contains("over_ws")) {
+                    (true, false) => self.quic += 1,
+                    (false, true) => self.wss += 1,
+                    _ => bail!("missing or ambiguous dial transport"),
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+}
+
+/// Blood handles the protocol after the bridge dials. Its visible results
+/// are checked separately, never inferred from transport establishment.
 pub(crate) fn validate_trace(data: &[u8], ready: bool) -> Result<Summary> {
     let whole = data.ends_with(b"\n");
     ensure!(whole, "empty trace or partial diagnostic tail");
@@ -98,45 +115,19 @@ pub(crate) fn validate_trace(data: &[u8], ready: bool) -> Result<Summary> {
             (false, true) => bail!("missing diagnostic attempt start"),
             _ => {}
         }
+        summary.observe(&row.phase, phases)?;
         phases.insert(&row.phase);
-        let deadlines = summary.initial_deadlines > 0;
-        match &*row.phase {
-            "initial_deadline" => summary.initial_deadlines += 1,
-            "enroll_failed" => summary.enrollment_failures += 1,
-            "enroll_deadline" => summary.enrollment_deadlines += 1,
-            "topology_applied" => summary.ready_after_initial_deadline |= deadlines,
-            _ => {}
-        }
     }
     summary.events = rows.len();
     summary.attempts = attempts.len();
-    let usable = |(_, phases): &&(u64, BTreeSet<&str>)| READY.iter().all(|p| phases.contains(p));
-    summary.ready_attempts = attempts.values().filter(usable).count();
+    summary.connected_attempts = summary.quic + summary.wss;
     if ready {
-        let usable = summary.ready_attempts > 0;
-        ensure!(usable, "missing usable inventory diagnostic phases");
+        ensure!(summary.connected_attempts > 0, "missing connected dial");
         if summary.enrollment_failures > 0 {
-            bail!("enrollment failure cannot be erased by later inventory");
+            bail!("enrollment failure cannot be erased by a later dial");
         }
-        validate_input_sequence(&rows)?;
     }
     Ok(summary)
-}
-
-fn validate_input_sequence(rows: &[Row]) -> Result<()> {
-    let (mut ready, mut injected) = (BTreeSet::new(), 0);
-    for row in rows {
-        let key = (row.connection, row.attempt);
-        match &*row.phase {
-            "input_ready" => drop(ready.insert(key)),
-            "input_refused" => bail!("refused raw input cannot certify clean success"),
-            "input_injected" if ready.contains(&key) => injected += 1,
-            "input_injected" => bail!("raw input preceded readiness on its attempt"),
-            _ => {}
-        }
-    }
-    ensure!(injected > 0, "missing injected raw input diagnostic phases");
-    Ok(())
 }
 
 /// The sealed producer's receipt: the only proof no whole write was lost.
@@ -155,19 +146,6 @@ pub(crate) fn validate_completion(data: &[u8], events: usize) -> Result<()> {
     let counted = status.events == events;
     ensure!(counted, "capture completion event count mismatch");
     Ok(())
-}
-
-/// Whether a live, possibly unfinished trace has a whole row in which the
-/// app applied a topology: its connection is ready. Never a validation.
-pub(crate) fn topology_applied(data: &[u8]) -> bool {
-    let whole = data
-        .iter()
-        .rposition(|&byte| byte == b'\n')
-        .map_or(&[][..], |end| &data[..end]);
-    let text = String::from_utf8_lossy(whole);
-    text.lines()
-        .filter_map(|line| row(line).ok())
-        .any(|row| row.phase == "topology_applied")
 }
 
 pub(crate) fn sha256(data: &[u8]) -> String {
@@ -190,7 +168,7 @@ impl Lane {
         if !self.diagnostic_sealed.insert(prefix) {
             return Ok(());
         }
-        let stem = format!("{prefix}rune-connection-diagnostics");
+        let stem = format!("{prefix}blood-connection-diagnostics");
         // A sealed preparation failure has no consumer to acknowledge
         // backgrounding; preservation still validates its seal.
         let reported = self.diagnostic_reports.contains(prefix);
@@ -198,7 +176,7 @@ impl Lane {
             return Ok(());
         }
         // Written after sealing returns, so termination cannot cut cleanup.
-        let background = documents.join("rune-background.json");
+        let background = documents.join("blood-background.json");
         if self.failure_evidence_requested {
             // Keep the original inode, unread until shutdown quiesces it.
             self.stage_failure_background()?;
@@ -210,7 +188,8 @@ impl Lane {
         let sealed = "no sealed connection capture receipt before termination";
         self.await_scene_report(&status, pid, sealed)?;
         let acknowledged = "no post-seal native background acknowledgement";
-        self.await_scene_report(&background, pid, acknowledged)?;
+        let ack = self.await_scene_report(&background, pid, acknowledged)?;
+        ensure!(ack == json!({"schema":1,"sealed":true}), "{acknowledged}");
         Ok(())
     }
 
@@ -226,7 +205,7 @@ impl Lane {
         let status = format!("{stem}.status.json");
         let documents = self.documents.as_ref();
         let sealed = documents.is_some_and(|d| d.join(&status).is_file());
-        let report = self.out.join(format!("{prefix}rune-qualification.json"));
+        let report = self.out.join(format!("{prefix}blood-qualification.json"));
         let report = fs::read(report).unwrap_or_default();
         let report: Option<Failure> = serde_json::from_slice(&report).ok();
         let failed = |r: Failure| r.schema == 1 && r.preparation_failed && !r.error.is_empty();
@@ -244,7 +223,7 @@ impl Lane {
             if self.diagnostic_receipts.contains_key(prefix) {
                 continue;
             }
-            let name = format!("{prefix}rune-connection-diagnostics.jsonl");
+            let name = format!("{prefix}blood-connection-diagnostics.jsonl");
             let mut receipt = json!({"file": name, "status": "invalid", "quiescent": quiescent});
             match self.retain_trace(prefix, &name, quiescent, &mut receipt) {
                 Ok(()) => receipt["status"] = "retained".into(),
@@ -266,7 +245,8 @@ impl Lane {
         let documents = self.documents.as_ref();
         let documents = documents.context("diagnostic container unavailable")?;
         let keep = |name: &str| -> Result<Vec<u8>> {
-            let data = fs::read(documents.join(name))?;
+            let data = super::scene::read_private(documents, name)
+                .map_err(|_| std::io::Error::other("unsafe diagnostic source"))?;
             copy_private(&self.out.join(name), &data)?;
             Ok(data)
         };
@@ -283,11 +263,27 @@ impl Lane {
         row["completion_file"] = completion_file.into();
         row["completion_sha256"] = sha256(&completion).into();
         row["sha256"] = sha256(&data).into();
-        let summary = validate_trace(&data, self.diagnostic_reports.contains(prefix))?;
+        let reported = self.diagnostic_reports.contains(prefix);
+        let summary = validate_trace(&data, reported)?;
         if let (Some(fields), Value::Object(more)) = (row.as_object_mut(), json!(summary)) {
             fields.extend(more);
         }
         validate_completion(&completion, summary.events)?;
+        if reported {
+            let expected = if self.transport == "quic" {
+                summary.quic
+            } else {
+                summary.wss
+            };
+            ensure!(
+                expected == summary.connected_attempts,
+                "wrong dial transport"
+            );
+            ensure!(
+                summary.enrollments == usize::from(prefix.is_empty()),
+                "unexpected enrollment count"
+            );
+        }
         ensure!(!is_pending, "capture completion still pending");
         ensure!(quiet, "diagnostic producer not quiescent");
         Ok(())
@@ -298,25 +294,12 @@ impl Lane {
             bail!("connection diagnostics did not cover both fixture processes");
         }
         let receipt = |prefix: &str| self.diagnostic_receipts.get(prefix);
-        let retained = |&prefix: &&str| receipt(prefix).is_some_and(|r| r["status"] == "retained");
+        let retained = |&prefix: &&str| {
+            self.diagnostic_reports.contains(prefix)
+                && receipt(prefix).is_some_and(|r| r["status"] == "retained")
+        };
         if !self.diagnostic_prefixes.iter().all(retained) {
             bail!("connection diagnostics incomplete; see connection-diagnostics.json");
-        }
-        if self.opencode_bin.is_some() {
-            // The OpenCode journey deliberately never injects a terminal
-            // InputKey. Both sealed traces must still prove that their own
-            // enrolled connection reached usable inventory.
-            for prefix in required_prefixes() {
-                ensure!(
-                    receipt(prefix).is_some_and(|row| {
-                        row["ready_attempts"]
-                            .as_u64()
-                            .is_some_and(|count| count > 0)
-                            && row["enrollment_failures"].as_u64() == Some(0)
-                    }),
-                    "OpenCode connection {prefix:?} never proved usable paired inventory"
-                );
-            }
         }
         Ok(())
     }
@@ -347,11 +330,6 @@ impl Lane {
         }
         if let Err(error) = self.stop_server() {
             errors.push(format!("server cleanup: {error:#}"));
-        }
-        if let Some(mut journey) = self.journey.take()
-            && let Err(error) = journey.stop()
-        {
-            errors.push(format!("OpenCode cleanup: {error:#}"));
         }
         self.failure_evidence_requested |= !errors.is_empty();
         if let Some(udid) = self.udid.clone() {
@@ -389,19 +367,6 @@ impl Lane {
         if let Err(error) = self.simctl_with(&["delete", udid], 60, 1) {
             errors.push(format!("delete {udid}: {error:#}"));
         }
-    }
-
-    /// `input_ready:true` before the first `InputKey` send, per process.
-    pub(crate) fn input_order(&self) -> Vec<String> {
-        let mut lines = Vec::new();
-        for (prefix, label) in [("", ""), ("resume-", " resume")] {
-            let trace = format!("{prefix}rune-connection-diagnostics.jsonl");
-            if let Ok(text) = fs::read_to_string(self.out.join(trace)) {
-                let label = format!("{}{label}", self.transport);
-                lines.extend(super::reports::input_order_lines(&label, &text));
-            }
-        }
-        lines
     }
 }
 

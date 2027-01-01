@@ -113,10 +113,6 @@ pub(crate) struct Args {
     /// `applinks:phux.sh`; repeat for several. Signing claims them.
     #[arg(long, value_parser = DOMAIN)]
     pub associated_domain: Vec<String>,
-    /// Explicit bridge Cargo features, comma-separated. The shipping graph
-    /// already links `opencode-view`; omitted keeps the ordinary native app.
-    #[arg(long)]
-    pub features: Option<String>,
 }
 
 impl Args {
@@ -145,7 +141,6 @@ pub(crate) fn main(args: Vec<String>) -> Result<u8> {
     let identity = args.identity(&cargo_version(&paths::rune())?);
     let mut host = Checkout;
     let mut build = Build::new(&mut host, &args.out, sim, release)?;
-    build.features = args.features.unwrap_or_default();
     let app = build.app(&identity);
     println!("{}", app.context("iOS build failed")?.display());
     Ok(0)
@@ -154,10 +149,10 @@ pub(crate) fn main(args: Vec<String>) -> Result<u8> {
 pub(crate) fn cargo_version(rune: &Path) -> Result<String> {
     let manifest: toml::Table = toml::from_str(&fs::read_to_string(rune.join("Cargo.toml"))?)?;
     let version = manifest
-        .get("package")
-        .and_then(|p| p.get("version")?.as_str());
+        .get("workspace")
+        .and_then(|w| w.get("package")?.get("version")?.as_str());
     Ok(version
-        .context("Cargo.toml names no package version")?
+        .context("Cargo.toml names no workspace version")?
         .to_owned())
 }
 
