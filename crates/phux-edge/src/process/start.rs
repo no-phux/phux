@@ -177,7 +177,12 @@ fn one(need: &str, mut words: impl Iterator<Item = OsString>) -> Result<OsString
 fn does<E: Display>(what: impl Future<Output = Result<(), E>>) -> ExitCode {
     let done = runtime()
         .map_err(|why| why.to_string())
-        .and_then(|runtime| runtime.block_on(what).map_err(|why| why.to_string()));
+        .and_then(|runtime| {
+            let done = runtime.block_on(what).map_err(|why| why.to_string());
+            // A name that is still looked up would hold it here.
+            runtime.shutdown_background();
+            done
+        });
     match done {
         Ok(()) => ExitCode::SUCCESS,
         Err(why) => {

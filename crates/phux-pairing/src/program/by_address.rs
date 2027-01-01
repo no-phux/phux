@@ -22,7 +22,10 @@ pub(super) fn pipe(mut words: Words, secrets: Secrets) -> Result<ExitCode, Strin
         Err(code) => return Ok(code),
     };
     let (name, dial) = way.plan(&runtime);
-    if let Err(why) = runtime.block_on(carry_dial(&name, dial, near)) {
+    let carried = runtime.block_on(carry_dial(&name, dial, near));
+    // A name that is still looked up would hold it here.
+    runtime.shutdown_background();
+    if let Err(why) = carried {
         error!("phux-edge: {why}");
         return Ok(ExitCode::FAILURE);
     }

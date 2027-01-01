@@ -19,7 +19,7 @@ use phux_client_runtime::dial::{Dial, NoServer};
 use phux_client_runtime::session::{Session, SessionError, control_caps};
 use phux_client_runtime::{Target, TlsClientIdentity, Transport};
 use phux_config::toml_registry::reject_duplicate_names;
-use tokio::io::AsyncWriteExt as _;
+use tokio::io::{AsyncWriteExt as _, Interest, Ready};
 use tokio::net::UnixStream;
 
 /// Carry the connection of `near` to the server of `host`.
@@ -61,7 +61,11 @@ async fn over(
 ) -> io::Result<()> {
     near.set_nonblocking(true)?;
     let mut last = UnixStream::from_std(near.try_clone()?)?;
-    let why = match reached.await {
+    let reached = tokio::select! {
+        reached = reached => reached,
+        () = hung_up(&last) => return Ok(()),
+    };
+    let why = match reached {
         Ok((dial, beside, session)) => {
             last.write_all(b"\n").await?;
             let ended = session.relay(UnixStream::from_std(near)?, beside).await;
@@ -73,6 +77,19 @@ async fn over(
         Err(why) => why,
     };
     last.write_all(format!("{why}\n").as_bytes()).await
+}
+
+/// The program at the other end is gone, as after Ctrl-C. Its shell may have let
+/// this one ignore that, and ssh would go on trying.
+async fn hung_up(near: &UnixStream) {
+    while !near
+        .ready(Interest::READABLE)
+        .await
+        .is_ok_and(Ready::is_read_closed)
+    {
+        // What it said already waits for the connection, and is always ready.
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
 }
 
 /// Only open the way to `host`, from a terminal in which ssh may ask. It stays
