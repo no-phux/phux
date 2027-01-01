@@ -318,7 +318,7 @@ test("a published phux never runs in a job that has Apple's keys", () => {
       .map((step) => [name, step["if"]]),
   );
   const condition =
-    "inputs.channel != 'stable' && env.TARGET != 'aarch64-unknown-linux-gnu' && " +
+    "(inputs.channel != 'stable' || env.KEYLESS) && env.TARGET != 'aarch64-unknown-linux-gnu' && " +
     "(!inputs.sign || runner.os != 'macOS' || env.KEYLESS) && hashFiles('tools/src/blood/upgrades.ts') != ''";
   expect(upgrades).toEqual(["build", "mac", "mac-upgrade"].map((name) => [name, condition]));
   // Neither the file, a step nor another job says that it has no keys.
