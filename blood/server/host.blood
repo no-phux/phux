@@ -4,7 +4,7 @@
 namespace phuxd
 
 /// The phux that this is part of. A command compares it with its own.
-pub const VERSION: str = "2.0.2" // x-release-please-version
+pub const VERSION: str = "2.0.3" // x-release-please-version
 
 priv const MIN_CHUNK: u32 = 1024
 priv const MAX_CHUNK: u32 = 262144
@@ -101,6 +101,8 @@ pub struct Host {
     pub makers: Vec<Maker> = [],
     /// The registrations that each run began with and was had by last, each by the hash of its proof.
     pub homes: std.BTreeMap<(wire.BlockKey, wire.RunId), store.Lines>,
+    /// So many bytes each block saved.
+    pub saved: std.BTreeMap<wire.BlockKey, u64>,
     /// The proofs that each program was given and can still show.
     pub proofs: std.BTreeMap<wire.CreatorName, Vec<[u8; 32]>>,
     pub starts: Starts = Starts {},
@@ -190,7 +192,7 @@ pub fn Host.new(move m: state.Model, server: wire.InstanceId, name: str, home: s
     let ears = Ears.new(m)
     Host {
         ears, live: edge.Live.of(m), m, server, name: name.clone(), home: home.clone(), at: wire.Stamp { n: 0 }, now: 0, seed,
-        kept: Kept.new(journal), views: Views.new(), sizes: Sizes.new(), leases: Leases.new(), sent: Sent.new(), calls: Calls.new(), clipboards: Clipboards.new(), answers: agents.Answers.new(), homes: std.BTreeMap.new(), proofs: std.BTreeMap.new(), declared: std.BTreeMap.new(), places: Places.new(),
+        kept: Kept.new(journal), views: Views.new(), sizes: Sizes.new(), leases: Leases.new(), sent: Sent.new(), calls: Calls.new(), clipboards: Clipboards.new(), answers: agents.Answers.new(), homes: std.BTreeMap.new(), saved: std.BTreeMap.new(), proofs: std.BTreeMap.new(), declared: std.BTreeMap.new(), places: Places.new(),
     }
 }
 
@@ -310,7 +312,7 @@ pub fn Host.take_out(mut h: Host, client: u32, mut to: std.bytes.Bytes, on_way: 
     let .Some(i) = h.at(client) else { return }
     let was = to.len()
     h.clients[i].out.on_way = on_way
-    h.clients[i].out.take(mut to)
+    h.clients[i].out.take(mut to, h.log.passed())
     h.clients[i].out.on_way = on_way + to.len() - was
     if h.clients[i].out.has_room() && h.views.waits_for(client) { h.caught_up(client) }
 }
@@ -318,8 +320,11 @@ pub fn Host.take_out(mut h: Host, client: u32, mut to: std.bytes.Bytes, on_way: 
 /// Whether more goes to a client that has read all it was sent. `take_out` has to be asked, as nothing else may happen.
 pub fn Host.has_for(h: Host, client: u32) -> bool {
     let .Some(i) = h.at(client) else { return false }
-    !h.clients[i].out.is_empty() || h.clients[i].out.on_way > 0 && h.views.waits_for(client)
+    h.clients[i].out.has_next(h.log.passed()) || h.clients[i].out.on_way > 0 && h.views.waits_for(client)
 }
+
+/// Whether what it is told of its last act waits for the log.
+pub fn Host.holds_answer(h: Host, client: u32) -> bool { if h.at(client) is .Some(i) { h.clients[i].out.is_held(h.log.passed()) } else { false } }
 
 /// Whether too much waits for it, or something that can't be written.
 pub fn Host.is_lost(h: Host, client: u32) -> bool { if h.at(client) is .Some(i) { h.clients[i].out.is_lost } else { false } }
@@ -371,7 +376,7 @@ pub fn Host.announce(mut h: Host, news: edge.News) {
 priv const RETURNS_WITHIN_NS: u64 = 10_000_000_000
 
 /// Whether everybody was told what became of what they asked for.
-pub fn Host.owes_nothing(h: Host) -> bool { h.calls.owes_nothing() && h.sent.is_told() && h.returns_wait.is_empty() && !h.answers.is_waited_for() }
+pub fn Host.owes_nothing(h: Host) -> bool { h.calls.owes_nothing() && h.sent.is_told() && h.returns_wait.is_empty() && !h.answers.is_waited_for() && !h.clients.any({ c => h.holds_answer(c.id) }) }
 
 /// The server ends.
 pub fn Host.parts(mut h: Host) {

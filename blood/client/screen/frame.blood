@@ -47,6 +47,8 @@ pub struct Frame {
     priv first_still: Vec<u64> = [],
     /// What the terminal can do to bring most of a scrolled pane to its place.
     priv slides: Vec<Slide> = [],
+    /// The line of keys of the box on top: where it starts, and its text.
+    priv hints: Option<(u64, u64, str)> = .None,
     /// The terminal can move rows between two columns.
     priv sides: bool = false,
 }
@@ -62,6 +64,7 @@ pub fn Frame.clear(mut f: Frame, cols: u64, rows: u64) {
     f.blank(cols * rows)
     f.clusters.clear()
     f.cursor = .None
+    f.hints = .None
     f.layer = 0
     f.covered.clear()
     f.plain = false

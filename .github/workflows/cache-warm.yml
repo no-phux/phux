@@ -60,6 +60,10 @@ jobs:
             cache: builds
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
+    # Without debug information, which no lint reads, and as the jobs that restore it have it.
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
     permissions:
       actions: write
       contents: read

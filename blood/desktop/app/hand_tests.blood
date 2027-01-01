@@ -411,3 +411,15 @@ test "the same size again draws all of it anew, moves nothing, and tells the ser
         }
     }
 }
+
+test "New Session from the list knows the computer of the session that was open" {
+    let s = held(393.0, 852.0)?
+    s.app.windows[0].to_front()
+    s.did = true
+    let _ = s.turn(2)?
+    let computer = s.app.windows[0].facts.frames[0].computer.clone()
+    s.does("toggle-list")?
+    assert s.app.windows[0].facts.frames.is_empty()
+    s.does("new-session")?
+    assert s.app.windows[0].areas.make.near == .Some(computer)
+}

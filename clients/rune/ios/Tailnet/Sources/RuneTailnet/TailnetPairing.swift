@@ -33,8 +33,8 @@ public enum TailnetPairingError: Error, Sendable, Equatable, LocalizedError {
             "The jump host \(name) accepts only SSH key sign-in, which Phux doesn't do."
         case let .jumpHost(name, .authenticationFailed):
             "The jump host \(name) refused that sign-in. Check its account name, and its password if it doesn't use Tailscale SSH."
-        case let .jumpHost(name, .hostKeyMismatch):
-            "The jump host \(name)'s SSH host key did not match your tailnet map."
+        case let .jumpHost(name, .hostKeyMismatch(keys)):
+            keys.explanation(of: "the jump host \(name)")
         case let .jumpHost(name, _):
             "Phux couldn't reach the jump host \(name). Check that it's online, on this tailnet, and has SSH on."
         case let .unreachableThroughJumpHost(name):
@@ -143,6 +143,15 @@ public enum TailnetPairing {
         } catch is TailnetPairingError {
             throw TailnetPairingError.jumpHost(jump.peer.name, .unreachable("not on this tailnet"))
         }
+    }
+
+    /// `peer` as `peers` lists it now, so trying again compares with today's
+    /// host keys. A computer that listed keys keeps them when the new list has
+    /// none: without a key to compare, any key would pass.
+    public static func current(_ peer: TailnetPeer, among peers: [TailnetPeer]) -> TailnetPeer {
+        guard let now = peers.first(where: { $0.id == peer.id }),
+              now.servesTailscaleSSH || !peer.servesTailscaleSSH else { return peer }
+        return now
     }
 
     private static func policy(for peer: TailnetPeer) -> SSHHostKeyPolicy {

@@ -55,14 +55,17 @@ pub fn Input.new(layers: [str]) -> Input {
     Input { problems, map, copy_keys: CopyKeys { remaps, stay }, decoder: Decoder.new(), sent }
 }
 
-/// The same person with a config read again: new keys, while what was typed and visited is kept.
+/// The same person with a config read again: new keys, while what was typed and visited is kept, and a
+/// key mode that the config still has stays on.
 pub fn Input.reload(mut i: Input, layers: [str]) {
+    let (mode, once) = (i.map.mode.clone(), i.map.once)
     let new = Input.new(layers)
     i.problems = std.mem.take(mut new.problems)
     i.copy_keys = std.mem.replace(mut new.copy_keys, CopyKeys {})
     i.map = std.mem.replace(mut new.map, Keymap.read([]))
     i.sent = new.sent
     if !i.lua.is_empty() { let lua = i.lua.clone(); i.lua_keys(layers, lua) }
+    if !mode.is_empty() { let _ = i.map.enter_mode(mode, once) }
 }
 
 /// Takes the keys of the person's Lua in place of those it had. Call `plugin_keys` after it.
@@ -131,7 +134,9 @@ pub fn Input.next(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen, n
         return .Some(i.done_with(c))
     }
     i.settle_reports(c, s)
-    if i.out.len() > 0 { return .Some(std.mem.take(mut i.out)) }
+    // A config read again changes the keys, and the client of a new connection knows of none.
+    let first = i.done_with(c)
+    if first.len() > 0 { return .Some(first) }
     if i.done >= i.queue.len() { return .None }
     // What is typed on the way to a question is for that question.
     if i.trip is .Some(t) { if t.errand is .Question { if !i.turns_back() { return .None } } }
@@ -223,8 +228,7 @@ pub fn Input.key(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen, k:
     }
     if c.overlay is .Some(o) {
         if o is .SidebarCursor { row } { i.sidebar_key(c, s, row, k); return }
-        if o is .Sheet { .. } { i.sheet_key(c, s, o, k); return }
-        if !(o is .WhichKey || o is .Card { .. }) { i.overlay_key(c, o, k); return }
+        if !(o is .WhichKey || o is .Card { .. }) { i.key_over(c, s, o, k); return }
         i.out.push(.Dismiss)
         // Enter only closes a card as well: a program would take it for a yes.
         if (k.code == K_ESCAPE || (k.code == K_ENTER && o is .Card { .. })) && is_bare(k) { i.map.reset(); return }
@@ -315,7 +319,12 @@ pub fn Input.start(mut i: Input, c: bphux.state.Client, move a: bphux.state.Acti
     if a is .FindPaths { root, query, host } {
         if focus_of(c) is .Some(id) { i.show(.Paths { pane: id, root: root.clone(), query: query.clone(), cursor: query.len(), chosen: 0, found: .None }) }
     }
-    if a is .FindJump { pane, session, text, nth } { i.travel(c, pane, session, if text.is_empty() { .Pane } else { .Text { text: text.clone(), nth } }); return }
+    if a is .FindJump { pane, session, text, nth } {
+        let asks = text.is_empty() && asks_there(c, pane)
+        if asks { i.save_origin(c) }
+        i.travel(c, pane, session, if asks { .Question } else if text.is_empty() { .Pane } else { .Text { text: text.clone(), nth } })
+        return
+    }
     // A question is read beside the pane that asks it.
     if a is .Show { overlay } { if overlay is .Menu { rows, .. } && rows.len() > 0 { if rows[rows.len() - 1].action is .Answer { pane, .. } {
         i.save_origin(c)

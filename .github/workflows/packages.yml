@@ -1,4 +1,4 @@
-# The signed apt and dnf repositories, and the AUR phux-bin package. Packages
+# The signed apt and dnf repositories, and the AUR phux-bin package once there is a key for it. Packages
 # stay on their vX.Y.Z releases; the metadata, rebuilt from the newest ones,
 # is the `repodata` release (as channels/ holds the manifests). GitHub Pages
 # would serve the same tree, but the org has Pages creation turned off.
@@ -34,6 +34,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: ./.github/actions/setup-bun
       - name: Install the repository tools
         run: bash packaging/install-release-tools.sh apt-utils createrepo-c
       - name: Build and sign the repositories
@@ -41,30 +42,52 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PHUX_PACKAGES_GPG_KEY: ${{ secrets.PHUX_PACKAGES_GPG_KEY }}
         run: bash packaging/build-package-repo.sh "$RUNNER_TEMP/site"
-      # Data before the signed indexes that name it, then drop what no
-      # index names. Never "latest": the CLI release is.
+      # Never "latest": the CLI release is.
       - name: Publish the repodata release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          cd "$RUNNER_TEMP/site/repodata"
           if ! gh release view repodata >/dev/null 2>&1; then
             gh release create repodata --prerelease --latest=false --target "$GITHUB_SHA" \
               --title "Package repositories" \
               --notes "apt and dnf metadata for phux. See docs/install.md#linux-package-repositories."
           fi
-          gh release upload repodata ./*.xml.gz Packages Packages.gz phux.asc phux.repo --clobber
-          gh release upload repodata repomd.xml repomd.xml.asc Release Release.gpg InRelease --clobber
-          gh release view repodata --json assets --jq '.assets[].name' | while read -r asset; do
-            [[ -f $asset ]] || gh release delete-asset repodata "$asset" --yes
-          done
+          bash packaging/publish-package-repo.sh "$RUNNER_TEMP/site"
+      # As a person does, from the public place. GitHub may hand out the lists before for a minute.
+      - name: Install the newest release with apt and dnf
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AGAIN_PAUSES: 20 40 80
+        run: |
+          set -euo pipefail
+          version="$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq '.tagName | ltrimstr("v")')"
+          installs() {
+            .github/again.sh docker run --rm -v "$PWD/scripts:/s:ro" -e PHUX_NO_SERVICE=1 "$1" sh -euc \
+              "$2 && sh /s/install.sh && phux --version | tee /dev/stderr | grep -qF 'phux $version'"
+          }
+          installs ubuntu:22.04 "apt-get update -qq && apt-get install -y -qq ca-certificates curl >/dev/null"
+          installs fedora:43 true
 
-  # Skipped cleanly until the maintainer creates the AUR account and adds
-  # its key as AUR_SSH_PRIVATE_KEY.
+  # A job's name cannot read a secret, and nobody should take the next job for a published package.
+  aur-key:
+    name: is there a key for the AUR?
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      there: ${{ steps.key.outputs.there }}
+    steps:
+      - id: key
+        env:
+          THERE: ${{ secrets.AUR_SSH_PRIVATE_KEY != '' }}
+        run: echo "there=$THERE" >>"$GITHUB_OUTPUT"
+
+  # The package does not exist until the maintainer has an AUR account and its key is AUR_SSH_PRIVATE_KEY.
+  # Until then this only writes what it would publish.
   aur:
-    name: AUR phux-bin
+    name: ${{ needs.aur-key.outputs.there == 'true' && 'AUR phux-bin' || 'AUR phux-bin (skipped, no AUR_SSH_PRIVATE_KEY)' }}
+    needs: aur-key
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -87,15 +110,17 @@ jobs:
           path: ${{ runner.temp }}/aur
           include-hidden-files: true
           retention-days: 7
+      - name: Say that nothing was published
+        if: needs.aur-key.outputs.there != 'true'
+        run: |
+          echo "::notice::AUR_SSH_PRIVATE_KEY is not set: phux-bin $TAG was not published to the AUR"
+          echo "**Skipped:** \`AUR_SSH_PRIVATE_KEY\` is not set, so phux-bin $TAG was not published to the AUR." >>"$GITHUB_STEP_SUMMARY"
       - name: Push to aur.archlinux.org
+        if: needs.aur-key.outputs.there == 'true'
         env:
           AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
         run: |
           set -euo pipefail
-          if [[ -z $AUR_SSH_PRIVATE_KEY ]]; then
-            echo "AUR_SSH_PRIVATE_KEY is not set; not publishing phux-bin to the AUR"
-            exit 0
-          fi
           mkdir -p ~/.ssh && chmod 700 ~/.ssh
           printf '%s\n' "$AUR_SSH_PRIVATE_KEY" > ~/.ssh/aur && chmod 600 ~/.ssh/aur
           # Published at https://aur.archlinux.org (SHA256:RFzBCUItH9LZS0cKB5UE6ceAYhBD5C8GeOBip8Z11+4).

@@ -1,0 +1,192 @@
+/// How long things stay, and who may write.
+namespace store
+
+priv const DAY: u64 = 24 * 60 * 60 * 1000
+
+/// A commit that does nothing but let time pass.
+priv fn passes(last: u64, now: u64) -> Transition { Transition { journal_seq: last + 1, now: wire.Stamp { n: now }, deltas: [] } }
+
+/// A store that holds `receipts` and nothing else.
+priv fn with_receipts(path: str, pattern: Receipt, times: Vec<u64>) -> Store needs { Io } fails { Error } {
+    let seed = empty_seed()
+    for i in 0..times.len() {
+        let one = pattern.clone()
+        one.operation = wire.OperationId { hi: std.u64.MAX, lo: std.u64.MAX - i }
+        one.at = wire.Stamp { n: times[i] }
+        seed.rows.receipts.push(one)
+    }
+    Store.create(path, seed, wire.Stamp { n: 1 })?
+}
+
+priv fn times_left(store: Store) -> Vec<i64> needs { Sqlite } fails { Error } {
+    store.db.conn.rows("SELECT at FROM receipts ORDER BY at", [])?.map { row => number(row[0]) ?? 0 }
+}
+
+priv fn a_receipt() -> Receipt needs { Io, std.sys.Fs, std.sys.Env } fails { Error, std.sys.IoError } {
+    let Folder { dir, path } = move new_place()?
+    let was = try busy(path)
+    dir.close_quiet()
+    was?.receipts[0].clone()
+}
+
+/// A host that asks again within two hours must hear the first answer, however much was asked in between.
+test "a full table of receipts keeps the last two hours" {
+    provide { std.sys.Host, std.os.Libc, Sqlite, Disk } {
+        let Folder { dir, path } = move new_place()?
+        defer dir.close_quiet()
+        let now = 10 * YOUNG_MS
+        // Nine too many: five that are old, the rest younger than two hours.
+        let made: Vec<u64> = []
+        for n in 0..RECEIPT_CAP + 9 { made.push(now - YOUNG_MS + n - 5) }
+        let store = with_receipts(path, a_receipt()?, made)?
+        defer store.close()
+        let lengths: Vec<u64> = []
+        let last = 0u64
+        for later in [0u64, 3, 99] {
+            store.commit(passes(last, now + later))?
+            last += 1
+            let kept = times_left(store)?
+            // The newest, as many as are young, or as many as there is room for.
+            let most = std.num.max(made.filter({ at => at >= now + later - YOUNG_MS }).len(), RECEIPT_CAP)
+            assert kept == made[made.len() - most..made.len()].to_vec().map { at => at.to_i64() }
+            lengths.push(kept.len())
+        }
+        assert lengths[0] > lengths[1] && lengths[1] > RECEIPT_CAP && lengths[2] == RECEIPT_CAP
+    }
+}
+
+test "a receipt goes after a day, and not before" {
+    provide { std.sys.Host, std.os.Libc, Sqlite, Disk } {
+        let Folder { dir, path } = move new_place()?
+        defer dir.close_quiet()
+        let store = with_receipts(path, a_receipt()?, [5, 6, 7])?
+        defer store.close()
+        store.commit(passes(0, 6 + RECEIPT_HORIZON_MS))?
+        assert times_left(store)? == [6, 7]
+    }
+}
+
+test "a block that goes takes its bytes, and its key stays gone for thirty days" {
+    provide { std.sys.Host, std.os.Libc, Sqlite, Disk } {
+        let Folder { dir, path } = move new_place()?
+        defer dir.close_quiet()
+        let was = busy(path)?
+        let (store, read) = (move Store.open(path, NOW)?).apart()
+        defer store.close()
+        let seq = read.journal_seq
+        let found = was.blocks.find({ b => (store.payload(b.key) ?? .None).is_some() && b.run.is_some() }) ?? { assert false; return }
+        let block = found.key
+        let run = found.run.clone() ?? { assert false; return }
+        assert store.payload(block)?.is_some()
+        let start = 50 * DAY
+        store.commit(Transition { journal_seq: seq + 1, now: wire.Stamp { n: start }, deltas: [.DropBlock(block), .PastRun(block, run.clone())] })?
+        assert store.payload(block)?.is_none() && store.is_gone(block)? && !was.blocks.any({ b => b.key != block && (store.is_gone(b.key) ?? true) })
+        assert store.past_runs(block)? == [run]
+        store.commit(passes(seq + 1, start + 29 * DAY))?
+        assert store.is_gone(block)? && store.past_runs(block)?.len() == 1
+        store.commit(passes(seq + 2, start + 31 * DAY))?
+        assert !store.is_gone(block)? && store.past_runs(block)?.is_empty()
+    }
+}
+
+test "a receipt that nobody can read, or of a request that is gone, still uses its id" {
+    provide { std.sys.Host, std.os.Libc, Sqlite, Disk } {
+        let Folder { dir, path } = move new_place()?
+        defer dir.close_quiet()
+        let was = busy(path)?
+        let id = was.receipts[0].operation
+        behind(path, "UPDATE receipts SET receipt = '{\"later\":1' WHERE operation = ?1", [of_operation(id)])?
+        for turn in 0..2u64 {
+            let (store, read) = (move Store.open(path, NOW)?).apart()
+            store.close()
+            assert read.claimed.len() == 1 && read.claimed[0].operation == id && read.mended == (turn == 0)
+            assert read.rows.receipts.len() + 1 == was.receipts.len() && read.rows.blocks == was.blocks
+            assert read.unseen[0].record == as_bytes(words("{\"later\":1"))
+        }
+        // A 2.0 server wrote these for a 1.x client. No build has the request any more, and nothing is wrong with the row.
+        for gone in ["session_await", "session_arrange"] {
+            let _ = busy(path)?
+            let store = again(path)?
+            let renamed = try {
+                for raw in store.db.each_row(t_receipts())? {
+                    if raw.get("operation") != of_operation(id) { continue }
+                    let cells = raw.cells.clone()
+                    for i in 0..cells.len() {
+                        if cells[i].name != "receipt" { continue }
+                        let said = text(cells[i].value) ?? ""
+                        let at = said.find("\"op\":{\"") ?? { fail damaged("no request") }
+                        let end = at + 7 + (said[at + 7..said.len()].find("\"") ?? 0)
+                        cells[i].value = words("${said[0..at + 7]}$gone${said[end..said.len()]}")
+                    }
+                    store.db.rewrite(raw, cells)?
+                }
+            }
+            store.close()
+            renamed?
+            for _ in 0..2u64 {
+                let (store, read) = (move Store.open(path, NOW)?).apart()
+                store.close()
+                assert !read.mended && read.unseen.is_empty() && read.claimed.len() == 1 && read.claimed[0].operation == id
+                assert !read.rows.receipts.any({ one => one.operation == id })
+            }
+        }
+    }
+}
+
+test "one server at a time, and one whose lock was deleted writes over nobody" {
+    provide { std.sys.Host, std.os.Libc, Sqlite, Disk } {
+        let Folder { dir, path } = move new_place()?
+        defer dir.close_quiet()
+        let was = busy(path)?
+        let (first, read) = (move Store.open(path, NOW)?).apart()
+        defer first.close()
+        assert why_not(path) is .Some(.InUse(_))
+        // Through a linked folder it is the same lock.
+        let linked = dir.join("linked")?
+        std.sys.Fs.symlink(split(path).0, linked)?
+        assert why_not("$linked/v2.sqlite3") is .Some(.InUse(_))
+        remove("$path.lock")?
+        let second = again(path)?
+        defer second.close()
+        assert (try first.commit(moves_all(was, read.journal_seq))) is .Err(.StaleWriter(_))
+    }
+}
+
+test "a commit that comes twice or too early is refused, and the store goes on" {
+    provide { std.sys.Host, std.os.Libc, Sqlite, Disk } {
+        let Folder { dir, path } = move new_place()?
+        defer dir.close_quiet()
+        let was = busy(path)?
+        let (store, read) = (move Store.open(path, NOW)?).apart()
+        let last = read.journal_seq
+        for given in [last + 2, last, 0, std.u64.MAX] {
+            let change = moves_all(was, last)
+            change.journal_seq = given
+            let done = try store.commit(change)
+            if !(done is .Err(.OutOfOrder { needs, given: said }) && needs == last + 1 && said == given) { store.close(); assert false; return }
+        }
+        let gone_on = try store.commit(puts(last, 9, "on"))
+        store.close()
+        gone_on?
+        let now = look_in(path)?
+        assert now.journal_seq == last + 1 && now.rows.tabs == was.tabs && now.rows.sessions.len() == was.sessions.len() + 1
+    }
+}
+
+test "what was lost by a file without its rules is only that row" {
+    provide { std.sys.Host, std.os.Libc, Sqlite, Disk } {
+        let Folder { dir, path } = move new_place()?
+        defer dir.close_quiet()
+        for (table, column) in [
+            ("blocks", "record"), ("sessions", "record"), ("tabs", "record"), ("blocks", "revision"), ("receipts", "receipt"),
+            ("payloads", "options"), ("creators", "generation"),
+        ] {
+            let what = "$table.$column"
+            let was = busy(path)?
+            behind_its_back(path, "PRAGMA writable_schema = ON; UPDATE sqlite_schema SET sql = replace(sql, 'NOT NULL', '') WHERE name = '$table'; PRAGMA writable_schema = RESET")?
+            behind(path, "UPDATE $table SET $column = NULL WHERE rowid = (SELECT min(rowid) FROM $table)", [])?
+            let now = settles(path, what)?
+            assert wrong(now.mended && now.rows.blocks.len() == was.blocks.len(), what) == ""
+        }
+    }
+}

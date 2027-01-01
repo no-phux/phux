@@ -40,25 +40,38 @@ const MACOS_BUDGET = [
   "nix-package.yml build on macos-26 | pull_request, push branches main, schedule 0 */6 * * *, workflow_dispatch",
   // The second schedule builds only when GitHub dropped the first: still one build in four hours.
   "next.yml cli → build-cli.yml mac on xcode-27 | schedule 17 */4 * * * 57 */4 * * *, workflow_dispatch",
-  // Skipped for next.
   "next.yml cli → build-cli.yml mac-upgrade on xcode-27 | schedule 17 */4 * * * 57 */4 * * *, workflow_dispatch",
   // As in the push before, whose edge these take.
   "next.yml cli → build-edge.yml mac on xcode-27 | schedule 17 */4 * * * 57 */4 * * *, workflow_dispatch",
-  "release.yml cli-build → build-edge.yml mac on xcode-27 | schedule 5 15 * * *, workflow_dispatch, workflow_run ci blood rune-macos",
+  "release.yml cli-build → build-edge.yml mac on xcode-27 | schedule 5 15 * * *, workflow_dispatch, workflow_run ci blood rune-macos release-build",
   "release-rehearsal.yml cli-build → build-edge.yml mac on xcode-27 | push branches main, workflow_dispatch",
+  // Only when something in the desktop app has changed since the last one.
+  "next.yml desk → desk-build.yml mac on macos-26 | schedule 17 */4 * * * 57 */4 * * *, workflow_dispatch",
+  "next.yml desk-proof → desk-proof.yml mac on macos-26 | schedule 17 */4 * * * 57 */4 * * *, workflow_dispatch",
+  "next.yml desk-proof → desk-proof.yml mac on macos-26 | schedule 17 */4 * * * 57 */4 * * *, workflow_dispatch",
   // By hand, one at a time.
   "phone-proof.yml app on macos-26 | workflow_dispatch",
   "phone-proof.yml library on macos-26 | workflow_dispatch",
-  "release.yml cli-build → build-cli.yml mac-upgrade on xcode-27 | schedule 5 15 * * *, workflow_dispatch, workflow_run ci blood rune-macos",
-  "release.yml cli-build → build-cli.yml mac on xcode-27 | schedule 5 15 * * *, workflow_dispatch, workflow_run ci blood rune-macos",
-  "release.yml desk-build → desk-build.yml mac on macos-26 | schedule 5 15 * * *, workflow_dispatch, workflow_run ci blood rune-macos",
-  "release.yml desk-install → release-install.yml install aarch64-apple-darwin on macos-26 | schedule 5 15 * * *, workflow_dispatch, workflow_run ci blood rune-macos",
+  "release.yml cli-build → build-cli.yml mac-upgrade on xcode-27 | schedule 5 15 * * *, workflow_dispatch, workflow_run ci blood rune-macos release-build",
+  "release.yml cli-build → build-cli.yml mac on xcode-27 | schedule 5 15 * * *, workflow_dispatch, workflow_run ci blood rune-macos release-build",
+  "release.yml desk-build → desk-build.yml mac on macos-26 | schedule 5 15 * * *, workflow_dispatch, workflow_run ci blood rune-macos release-build",
+  "release.yml desk-install → release-install.yml install aarch64-apple-darwin on macos-26 | schedule 5 15 * * *, workflow_dispatch, workflow_run ci blood rune-macos release-build",
+  // For a release commit alone, and then release.yml's five above do not run.
+  "release-build.yml cli-build → build-edge.yml mac on xcode-27 | push branches main",
+  "release-build.yml cli-build → build-cli.yml mac on xcode-27 | push branches main",
+  "release-build.yml cli-build → build-cli.yml mac-upgrade on xcode-27 | push branches main",
+  "release-build.yml desk-build → desk-build.yml mac on macos-26 | push branches main",
+  "release-build.yml install → release-install.yml install aarch64-apple-darwin on macos-26 | push branches main",
   // Only when the way of a release itself has changed.
   "release-rehearsal.yml cli-build → build-cli.yml mac on xcode-27 | push branches main, workflow_dispatch",
   "release-rehearsal.yml cli-build → build-cli.yml mac-upgrade on xcode-27 | push branches main, workflow_dispatch",
   "release-rehearsal.yml desk-build → desk-build.yml mac on macos-26 | push branches main, workflow_dispatch",
   "release-rehearsal.yml install → release-install.yml install aarch64-apple-darwin on macos-26 | push branches main, workflow_dispatch",
   "rune-macos.yml build → rune-build.yml ios-native (ios-native-simulator) on macos-26 | push branches main, workflow_dispatch",
+  // Beside the one above, and as a rule done before the two journeys start.
+  "rune-macos.yml build → rune-build.yml ios-device on macos-26 | push branches main, workflow_dispatch",
+  // One Mac for each transport, when the simulator's build has given its own back.
+  "rune-macos.yml build → rune-build.yml ios-qualify on macos-26 | push branches main, workflow_dispatch",
   "rune-macos.yml build → rune-build.yml ios-qualify on macos-26 | push branches main, workflow_dispatch",
   // By hand, before phux in Blood takes the place of the Rust one.
   "soak.yml switch → switch.yml mac (aarch64-apple-darwin) on macos-26 | schedule 17 6 * * *, workflow_dispatch",
@@ -70,6 +83,33 @@ test("macOS jobs stay on the budget", () => {
   const extra = found.filter((line) => !MACOS_BUDGET.includes(line));
   expect(extra.map((line) => `add a budget entry for ${line}`)).toEqual([]);
   expect(found).toEqual([...MACOS_BUDGET].toSorted());
+});
+
+test("side branches share two of the five Macs, and main waits behind none of them", () => {
+  // These run on main or a tag alone. Whoever starts build-cli.yml on a branch holds it to it, and build-edge.yml in it.
+  const own = new Set(["release.yml", "next.yml", "blood-tip.yml", "claude-talk-release.yml"]);
+  const held = new Set(["build-cli.yml", "build-edge.yml"]);
+  const groups = (lane: Table) => {
+    const limit = table(lane["concurrency"]);
+    // Without this a third run that waits would cancel the second.
+    expect(limit["queue"]).toBe("max");
+    const group = str(limit["group"]) ?? "";
+    expect(group).toMatch(/^\$\{\{ \(?github\.ref == 'refs\/heads\/main' .*github\.run_id/);
+    return group.match(/mac-side-\d/g) ?? [];
+  };
+  const shared = new Set([
+    ...groups(jobs(workflow("blood.yml"))["cli-mac"] ?? {}),
+    ...groups(jobs(workflow("release-rehearsal.yml"))["cli-build"] ?? {}),
+  ]);
+  for (const file of workflowNames().filter((name) => !own.has(name) && !held.has(name))) {
+    for (const [id, lane] of Object.entries(jobs(workflow(file)))) {
+      if (calledWorkflow(uses(lane)) !== undefined || appleLegs(id, lane).length === 0) continue;
+      const found = groups(lane);
+      expect(found).not.toEqual([]);
+      for (const group of found) shared.add(group);
+    }
+  }
+  expect([...shared].toSorted()).toEqual(["mac-side-1", "mac-side-2"]);
 });
 
 test("the budget counts each Apple matrix row regardless of how the runner is selected", () => {
@@ -167,11 +207,12 @@ test("dynamic matrices cannot silently reduce the Apple budget", () => {
   }
 });
 
-test("a run of rune-build holds one of the five Mac runners, and no job of it is advisory", () => {
+test("a run of rune-build starts on two of the five Mac runners, and no job of it is advisory", () => {
   const build = workflow("rune-build.yml");
   const mac = Object.entries(jobs(build)).filter(([id, lane]) => appleLegs(id, lane).length > 0);
   expect(mac.map(([id, lane]) => [id, needs(lane)])).toEqual([
     ["ios-native", []],
+    ["ios-device", []],
     ["ios-qualify", ["ios-native"]],
   ]);
   for (const [, lane] of mac) expect(lane["continue-on-error"]).toBeUndefined();

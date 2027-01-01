@@ -3,11 +3,12 @@
 
 use std::error::Error;
 use std::process::{Command, Stdio};
+use std::time::Instant;
 
 use crate::box_there::Any;
 use crate::cli::{phux, with};
 use crate::person::configure;
-use crate::server::{Server, until};
+use crate::server::{SOON, Server, until};
 
 type Tested = Result<(), Box<dyn Error>>;
 
@@ -43,9 +44,12 @@ fn has(server: &Server, program: &str) -> bool {
 
 /// Nothing that ended is left, looked at after all that ends with an upgrade did.
 fn none_is_left(server: &Server) {
+    let end = Instant::now() + SOON / 2;
     until("all that ended is gone", || {
-        let mut all = children(server.pid()).into_iter();
-        (!all.any(|(state, _)| state.starts_with('Z'))).then_some(())
+        let all = children(server.pid());
+        let is_gone = !all.iter().any(|(state, _)| state.starts_with('Z'));
+        assert!(is_gone || Instant::now() < end, "left: {all:#?}");
+        is_gone.then_some(())
     });
 }
 

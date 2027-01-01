@@ -127,6 +127,15 @@ extension UIAlertController {
     /// Setup and its alerts follow the window's appearance.
     @MainActor
     static func alert(title: String, message: String) -> UIAlertController {
-        UIAlertController(title: title, message: message, preferredStyle: .alert)
+        UIAlertController(title: title, message: message.unhyphenated, preferredStyle: .alert)
+    }
+}
+
+extension String {
+    /// An alert or a list's footer breaks a long word with a hyphen, which in a
+    /// fingerprint or a path reads as part of it. Zero-width spaces let it break
+    /// with none.
+    var unhyphenated: String {
+        replacing(/\S{25,}/) { word in word.output.map(String.init).joined(separator: "\u{200B}") }
     }
 }

@@ -87,3 +87,30 @@ test "what is searched for is a short text on one line" {
         assert looks_for_text(mut h, i, "[]") == "{\"hits\":[],\"rows\":0,\"next\":null,\"skipped\":[]}"
     }
 }
+
+test "a search gives nothing of a block that was taken away while it looked" {
+    for keeps in [true, false] {
+        let b = new_bench()?
+        let blocks = [b.block(b.ours)?, b.block(b.ours)?]
+        let guest = b.guest([state.Clause { on: .Session(b.ours), verbs: [.Inventory, .Observe] }])
+        let i = b.h.at(guest) ?? 9
+        let named = [for_search(b.here(one)) for one in blocks]
+        assert looks_for_text(mut b.h, i, "[${std.text.join(named, ",")}]") == ""
+        for n in 0..2u64 {
+            // Each has one page with the word.
+            let asked = told_reads(mut b.h)
+            assert asked.len() == 1
+            if n == 1 && !keeps {
+                b.h.clients[i].viewer.rights = state.Rights { clauses: .Some([state.Clause { on: .Block(blocks[1]), verbs: [.Inventory, .Observe] }]) }
+                b.h.clients[i].viewer.rights.follow(b.h.m)
+            }
+            b.h.call_done(asked[0].0, .Ok(json_of("{\"text\":\"a needle\\n\",\"starts\":[0],\"up\":0,\"last\":7}")))
+            let more = told_reads(mut b.h)
+            b.h.call_done(more[0].0, .Ok(json_of("{\"text\":\"\",\"starts\":[],\"up\":0,\"last\":7}")))
+        }
+        let said = look_answer(mut b.h, i)
+        assert said.contains("\"pane\":1") && said.contains("\"pane\":0") == keeps
+    }
+}
+
+priv fn for_search(at: wire.BlockRef) -> str { "{\"host\":\"${at.host.text()}\",\"block\":\"${at.block.text()}\"}" }
