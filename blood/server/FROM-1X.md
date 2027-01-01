@@ -7,13 +7,21 @@ Tried on 2027-01-01 with the server of this branch in Rust (`0.194.0`, a develop
 
 - **No released phux can install an archive with `phuxd` or `phux-edge` in it.** `phux update` of every version, 1.x
   too, and `install.sh` refuse an archive with any file but `phux`, `phux-mcp` and the licenses (`RELEASE_BINARIES`,
-  `allowed_members`). So either `phux` is one file that has the server in it, and brings the edge along, or a release in
-  Rust that knows the new names has to come first, and whoever skips that one is stuck. This page counts on one file.
+  `allowed_members`). Decided: **`phux` is one program in Blood, with the command line and `phuxd` in it, and carries
+  `phux-edge`** as it carries the terminal client today: in a place in the file, signed by Apple on its own, put in after
+  the build. Who builds that is not written here. This page counts on it, and on this:
+  - The edge is unpacked at the start of `phuxd`, not when it is needed, into a folder of the owner under *state* (not
+    *cache*), named by its hash, and compared with the carried bytes before each start of it. So `phuxd` starts the edge of
+    its own build also after `phux update` replaced the file. Nobody sweeps that folder while it runs.
+  - Tried on 2027-01-01, release builds for Linux, x86-64: command line 11.0 MB, `phuxd` 9.5 MB, both in one program
+    16.6 MB, `phux-edge` 24.1 MB, so about **41 MB** in all (17 MB with gzip). `--version`, `--help` and `ls` without a
+    server take the same time in all of them, with 75 MB of anything behind the program too: 3.1 to 3.7 ms.
 - The server in Rust tries a **copy of `phux` alone in a folder of its own**, and then becomes the installed `phux`. A
   `phuxd` beside the installed one is not beside the copy, and could be another one by the time it is needed.
 - It asks that copy four things, and the command line in Blood answers only the first two today: `--version`; `config
   check`; `PHUX_PROBE_BUILD_KIND=1 phux --version` (`release`, or a release refuses); `PHUX_PROBE_UPGRADE_BLOB=1 phux
-  --version` with the file on its input (the four words of `says_version`). To the last one, silence counts as a yes.
+  --version` with the file on its input (the four words of `says_version`). To the last one, a program that ends well and says none of them counts as a yes. One that crashes, ends with an error or takes 30 s is a no
+  (`preflight_blob`, `wait_until`), so the trial needs no process of its own around it.
 
 ## The ways
 
@@ -55,33 +63,47 @@ An old store is only read, or worked on as a copy, until the step called *for go
 | --- | --- | --- | --- |
 | a. looks at the copy of `phux` | Rust | refuses, goes on | the old one is gone as in any crash; its store is whole |
 | b. copies engines ahead, tries them | Rust, `phux --version` | goes on with pictures, or refuses | the same |
-| c. stops typing, writes the file, tries it | Rust, `phux --version` | refuses, types what waited | the same |
+| c. stops typing, writes the file, **tries all of e with it** | Rust starts `phux --version`, which reads the file, opens a copy of the store, compares the runs, builds every screen to its last line, and reads the arguments of its parent | refuses, types what waited. Also when it crashes or hangs | the same |
 | d. clients hang up, `exec` | Rust | `exec` fails: goes on | the same |
-| e. reads the file and its arguments; opens a **copy** of the store, checks that every run in the file is in it; builds the screens without reading a terminal; starts the edge | `phuxd` | **becomes the old program again**, with the same file, lock, socket and arguments | programs end. The store is as Rust left it: either one starts on it |
-| f. keeps that copy for good, as one file: `backups/v2.sqlite3/before-phuxd-TIME.sqlite3` | `phuxd` | the same: back | the same |
+| e. does the same again, and what c can't know: the lock, the socket, the edge, which has to say that it is there | `phuxd` | **becomes the old program again**, with the same file, lock, socket and arguments | programs end. The store is as Rust left it: either one starts on it |
+| f. keeps a copy of the store for good (below) | `phuxd` | the same: back | the same |
 | **g. for good**: opens the store itself, says that the runs are its own | `phuxd` | goes on without what failed, and says so. It never ends by itself | programs end; the next start of either one finds the store |
 | h. reads the terminals, takes clients in | `phuxd` | | as any crash |
 
 - **No way back after g.** Until then nothing that Rust has to read was changed: the file is read by position, no
   terminal was read, and the lock was never let go.
+- The worst is a crash in e: nobody goes back, and all programs end. That is why c does all of it first, with the same
+  functions. A **hang** in e or f leads back: one limit of 20 s for both, kept by a thread of its own, which can go back
+  while the other one still waits.
+- Before it goes back, `phuxd` ends the edge that it started and waits until it is gone, so its ports are free. What it
+  opened itself closes with `exec`; only the file, the lock of the store, the socket and the terminals stay open.
 - The old program is where `phux update` keeps it for `--rollback`: `.phux-update-backup/phux`, and on a Mac the release
-  before in `Versions`. It is asked first whether it can go on with the file. If it is not there, or can't, `phuxd` goes
-  on with every terminal that it can have and a new store beside the old one, which it leaves as it is, and says so in
-  each session. To end is the one thing that it never does.
+  before in `Versions`. It is asked first whether it can go on with the file.
+  If it is not there, or can't, `phuxd` goes on with every terminal that it can have and a
+  store beside the old one. To end is the one thing that it never does.
+- That must not make two truths. The usual name stays with the old store, always. The one beside it is called
+  `v2-TIME.sqlite3`. Such a server refuses to be upgraded, for its next start opens the old store again, and says where
+  the other one is, in `phux status` and its log. Nothing is merged or chosen by itself.
 - Never two on one store: the lock goes along open and is never free. Never none reachable: the listening socket goes
   along open, and whoever connects meanwhile waits.
 - **Test**: a real server in Rust and the real new program under load (a program that counts, one that gets lines,
-  an ended one, an editor, a split, names and tags, receipts asked for again). A development build of `phuxd` stops or
-  kills itself at a step that the test names (no release can), once for every step and once with each of the
+  an ended one, an editor, a split, names and tags, receipts asked for again). A development build of `phuxd` stops,
+  hangs or kills itself at a step that the test names (no release can), once for every step and once with each of the
   five faults above. After each: who answers, which programs run, no line missing or there twice, and the blocks of the
   store against those of before. Killed ones are then started with `phuxd` and with Rust.
+- Tests use only servers that they started, each with a socket, a home and a state folder of its own. The servers and
+  stores of the computer are not even read. Linux first; before the switch the same on a Mac, where the server runs from
+  `phux Server.app`.
 
 ### 2. The store at a cold start
 
-The same e to g without a file: copy, check, keep the copy, open. If there is a `before-phuxd-` copy already, `phuxd` has
-had this store, and it opens it as always. Half a copy has another name and is removed. If the store can't be read, it
-does not start, changes nothing and names `phux server restore`, as Rust does. Test: killed at each step, and a start
-with both programs after each.
+The same e to g without a file: copy, check, keep the copy, open. If the store can't be read, it does not start, changes
+nothing and names `phux server restore`, as Rust does.
+
+A copy `backups/v2.sqlite3/before-phuxd-TIME.sqlite3` is made **whenever another program than `phuxd` wrote the store
+last**, here and in f. `phuxd` notes in the store which generation it registered as last; a later one is somebody else's.
+The first of these copies stays for good, and of the others the last three. Half a copy has another name and is removed.
+Test: killed at each step, and a start with both programs after each; there and back twice, and three copies.
 
 ### 3. `phuxd` → Rust 2.0
 
@@ -98,11 +120,10 @@ with both programs after each.
 
 As `came.rs`, `old.rs` and `migrate/` do it: a copy of `org/v1.sqlite3` in a private folder is read, never the file
 itself, and its server is asked nothing. `came-along.json` is written before the store, as today, in the same format.
-No way back is needed: 1.x keeps all it has. Killed in between, the next start begins the same again. The names of
-makers that changed (`renamed.rs`) are put right at each start, in one change, but for runs that go on. Tests: the
+This has to work before the switch, as nobody is made to go through Rust 2.0. No way back is needed: 1.x keeps all it
+has. Killed in between, the next start begins the same again. The names of makers that changed (`renamed.rs`) are put right at each start, in one change, but for runs that go on. Tests: the
 stores of published 1.x versions in `crates/phux/tests/server/old-stores`, `server::came`, and a real 1.x server beside.
 
 ### 5. Copies and restore
 
-`phuxd` copies its store when it starts and never again, however long it runs: it has to look each hour, as Rust does.
-Then `phux server restore` with `--from`, `--empty` and `--from-1x` in the command line, as in Rust.
+`phuxd` copies its store each day, as Rust does. Missing is `phux server restore` with `--from`, `--empty` and `--from-1x` in the command line, as in Rust.
