@@ -39,7 +39,7 @@ priv fn grid(a: desk.app.App, win: u32) -> Option<desk.drive.Grid> {
 }
 
 /// One step of a script.
-priv fn perform(step: desk.drive.Step, win: u32, mut r: ui.app.Runner<u32, desk.app.Event>, mut a: desk.app.App) needs { std.sys.Process, ui.WindowHost, std.sys.Stdio, std.sys.Fs } {
+priv fn perform(step: desk.drive.Step, win: u32, mut r: ui.app.Runner<u32, desk.app.Event>, mut a: desk.app.App) needs { std.sys.Process, std.sys.Clock, ui.WindowHost, std.sys.Stdio, std.sys.Fs } {
     match step {
         .Post { kind, mods, a: x, b: y } => { let _ = r.with_window(win) { mut w => { let _ = w.post_event(kind, mods, x, y) } } },
         .Size { w: x, h: y } => { let _ = r.with_window(win) { mut w =>
@@ -64,6 +64,7 @@ priv fn perform(step: desk.drive.Step, win: u32, mut r: ui.app.Runner<u32, desk.
         .Sh { text } => a.effects.push(.Exec { to: desk.app.Asker { win: 0, area: "", what: "" }, args: ["/bin/sh", "-c", text.clone()], cwd: "" }),
         .Open { item } => a.ask(desk.edge.asked(item)),
         .Shot { path } => { let _ = r.with_window(win) { mut w => { let _ = w.screenshot(path) } } },
+        .Still { ms } => std.sys.Clock.sleep(std.time.nanos(ms * 1000000)),
         .Motion => a.motion = .Full,
         .Crash => std.sys.Process.kill(std.sys.Process.pid().to_u64(), 11) ?? {},
         .Give { x, y, items } => a.dropped(win, x.to_f32(), y.to_f32(), .Items(items.clone())),
