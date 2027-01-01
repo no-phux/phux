@@ -106,6 +106,32 @@ test "a program below one of another user is the owner's, unless that may be the
     assert b.h.clients[i].caller.evidence == .SameSession
 }
 
+/// Whether one below programs of another user with these numbers is the owner.
+priv fn Bench.lets_in_below(mut b: Bench, unread: Vec<i32>) -> bool {
+    let it = b.joins("it", Peer { unread: unread.clone() })
+    if b.h.at(it) is .Some(i) { b.h.clients[i].is_the_owner() } else { false }
+}
+
+test "a terminal of an earlier server whose program nobody knows can be above a program of another user" {
+    let b = new_bench()?
+    let _ = b.block(b.session("work")?)?
+    // Of its own it knows which they are.
+    assert b.lets_in_below([72])
+    b.h.server = wire.InstanceId { hi: 6, lo: 6 }
+    assert !b.lets_in_below([72]) && b.lets_in_below([])
+}
+
+test "only a Mac lets a program be looked past that can not be told from a later one" {
+    let there = Option.Some(Proc { up: 40, group: 72, session: 72, started: 0 })
+    for (is_mac, server, goes_on, unread, is_of_a_run) in [(true, 9i32, true, 1u64, false), (true, 40i32, true, 1u64, true), (false, 9i32, false, 0u64, false)] {
+        let p = Peer {}
+        assert p.is_below(72, .None, there, server, is_mac) == goes_on
+        assert p.unread.len() == unread && p.is_of_a_run == is_of_a_run && p.leaders.is_empty()
+    }
+    let p = Peer {}
+    assert p.is_below(72, .None, .None, 9, false) && p.is_below(1, .None, there, 9, true) && p.unread.is_empty()
+}
+
 test "a program that outlives its block is not the owner, and what the server runs itself is not taken for one" {
     provide { std.sys.Host, std.os.Libc, terminal.Sys, Bsd } {
         let b = new_bench()?
