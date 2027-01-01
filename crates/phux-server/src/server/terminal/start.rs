@@ -24,7 +24,7 @@ use phux_terminal_api::{
 use tokio_util::sync::CancellationToken;
 
 use super::super::sizes::UNSEEN;
-use super::again::{self, Ways, folder};
+use super::again::{self, Ways, folder, folders};
 use super::kept::OneKept;
 use super::last::{Last, Saved};
 use super::question::{Question, lost};
@@ -172,6 +172,24 @@ fn enters(folder: &Path) -> io::Result<()> {
     Ok(rustix::fs::access(folder, rustix::fs::Access::EXEC_OK)?)
 }
 
+/// The first of its folders that a command can begin in, or why not in the last.
+/// One that was given none begins at home.
+fn first_of(own: Vec<PathBuf>) -> Result<Option<PathBuf>, (PathBuf, io::Error)> {
+    let mut withheld = None;
+    for there in own {
+        match enters(&there) {
+            Ok(()) => return Ok(Some(there)),
+            Err(why) => withheld = Some((there, why)),
+        }
+    }
+    withheld.map_or(Ok(None), Err)
+}
+
+/// A name can hold what a terminal obeys.
+fn safe_name(folder: &Path) -> String {
+    folder.to_string_lossy().escape_debug().to_string()
+}
+
 /// A size in cells that the engine can have.
 pub(super) fn cells(size: Size) -> Result<(u16, u16), Refused> {
     let cells = |n: u32| u16::try_from(n).ok().filter(|n| *n > 0);
@@ -248,16 +266,29 @@ impl Terminals {
         let settings = self.settings.now();
         let hears = settings.restore.program_resume;
         let token = hears.then(mint_program_resume_token);
-        let mut folder = folder(&launch, &saved).or_else(|| start.hints.directory.clone());
-        // Where a person types, it may begin at home. A command would do there
-        // what was meant for its folder.
+        let from = start.hints.directory.clone();
+        let mut folder = if launch.argv.is_empty() {
+            folder(&launch, &saved).or(from)
+        } else {
+            // At home a command would do what was meant for its folder.
+            let mut own = folders(&launch, &saved);
+            if own.is_empty() {
+                own.extend(from);
+            }
+            first_of(own).map_err(|(there, why)| StartFailed {
+                errno: why.raw_os_error(),
+                ..failed(
+                    "cwd",
+                    format!("can't enter \"{}\": {why}", safe_name(&there)),
+                )
+            })?
+        };
+        // Where a person types, it may begin at home.
         let mut note = None;
         if let Some(there) = folder.as_deref().filter(|_| launch.argv.is_empty())
             && let Err(why) = enters(there)
         {
-            // A name can hold what a terminal obeys.
-            let there = there.to_string_lossy();
-            let there = there.escape_debug();
+            let there = safe_name(there);
             note = Some(format!(
                 "phux: can't enter \"{there}\", so this shell began at home: {why}\r\n"
             ));
