@@ -203,9 +203,12 @@ jobs:
         if: ${{ !inputs.built }}
         env:
           GH_TOKEN: ${{ github.token }}
+          CHANNEL: ${{ inputs.channel }}
         run: |
           chmod +x target/release/phux
           bun tools/main.ts blood-edge take "$TARGET" "$RUNNER_TEMP/phux-edge"
+          # It installs phux of the same channel on other computers.
+          [[ $CHANNEL == stable ]] || bun tools/main.ts build-name "$RUNNER_TEMP/phux-edge" "$CHANNEL" HEAD
           bun tools/main.ts blood-carried put edge target/release/phux "$RUNNER_TEMP/phux-edge"
           bun tools/main.ts blood-carried put page target/release/phux target/page/phux.page
       # A numbered release goes by its version alone. A server of a release goes on only as another one.

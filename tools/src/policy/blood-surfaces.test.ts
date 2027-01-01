@@ -302,8 +302,9 @@ test("phux gets its edge and its page, then its name, and Apple's signature afte
     };
     const order = [
       at("blood-edge take"),
+      at('build-name "$RUNNER_TEMP/phux-edge"'),
       at("blood-carried put page"),
-      at("build-name"),
+      at("build-name target/release/phux"),
       at("build-release target"),
     ];
     if (name === "mac") {
