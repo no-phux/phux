@@ -181,7 +181,7 @@ jobs:
           bun tools/main.ts blood-store check
           bun tools/main.ts blood-client "${XDG_CACHE_HOME:-$HOME/.cache}/phux/blood" "$GHOSTTY_DIR/bin/bphux"
           (cd blood/cli && "$BLOOD" pkg fetch && "$BLOOD" build phux.main --release -o "$RUNNER_TEMP/phux")
-          nix develop -c cargo build --locked -p phux-edge
+          nix develop -c cargo build --locked -p phux-pairing
           strip -o "$RUNNER_TEMP/phux-edge" target/debug/phux-edge
           bun tools/main.ts blood-carried put edge "$RUNNER_TEMP/phux" "$RUNNER_TEMP/phux-edge"
       # As above.
