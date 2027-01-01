@@ -94,7 +94,7 @@ when nothing is watched, when that can't be read, and when it does not fit in a 
 **Who is paired.** Before `phuxd` lets someone move a block to where others gain by it, or put something else in a block
 that a key starts, it asks `{"paired": null, "ask": 6}`. The answer is from the files at that moment: everybody with a
 record that counts, also where no listener lets them in now. Nobody was ever paired: that is `[]`. `starts` has the
-links that will start a block and were not used yet. Both are `null`, with `why`, when only one of them can't be read or
+links to start a block, in use or not. Both are `null`, with `why`, when only one of them can't be read or
 they do not fit in a line. Then only the owner does such things.
 
 **When the records can't be read.** As today. Nobody new comes in on a record that can't be read. Those who are
@@ -139,9 +139,10 @@ From then on no byte of it passes through `phuxd`. The edge dials, stamps `withi
 server to it, as [`hub/way.rs`](src/hub/way.rs) does. It says `{"reached": "box", "host": "…"}` when it learns which host that
 is. When the record of `guest` is taken back, its way ends at once.
 
-**For a command** (`phux attach box`, `--remote`) no server is needed. The command starts `phux-edge pipe box` with a
-socket pair as descriptor 0. The first line back is empty when it got there, or `sign-in WHY`, `refused WHY` or `lost
-WHY`, as with `phux host-pipe` today. Then frames follow as on the local socket. `ssh` can still ask on the terminal.
+**For a command** (`phux attach box`, `--remote`) no server is needed. The command starts `phux-edge pipe box` with one end of a
+socket pair as descriptor 0, and with `pipe --start box` a server is started there if none runs. `phux-edge sign-in box`
+only opens the way, which stays open a while for whoever comes next. The first line back is empty when it got there, or `sign-in WHY`, `refused WHY` or `lost
+WHY`, as with `phux host-pipe`, which is the same code ([`pipe.rs`](src/pipe.rs)) behind a socket that the caller listens on. Then frames follow as on the local socket. `ssh` can still ask on the terminal.
 Each new try is a new pipe. Keys and tokens never come into the command's own process.
 
 **Pairing and records** (`phux pair`, `host`, `workload`) are commands of `phux-edge` that work on the files, as they
@@ -197,7 +198,7 @@ which is `null` when it did not.
 
 | To the edge | What it does, and says |
 | --- | --- |
-| `{"blocks": {"host": KEY, "there": [KEY, …]}}` | Right behind the greeting: every block that this host has, with those that were closed and can still come back. Whoever was invited to one that is not there has nothing left, and nobody has who was invited by a store that was here before. Where they do not fit in a line, `there` is `null` and never a part of them: then nobody is ended by it, but the rest holds. |
+| `{"blocks": {"host": KEY, "there": [KEY, …]}}` | Right behind the greeting, but never from a server whose store is only for now: that would end everybody whom the real one invited. All else works without it. It says every block that this host has, with those that were closed and can still come back. Whoever was invited to one that is not there has nothing left, and nobody has who was invited by a store that was here before. Where they do not fit in a line, `there` is `null` and never a part of them: then nobody is ended by it, but the rest holds. |
 | `{"links_end": KEY}` | The block is gone for good. So are the browser links to it, and whoever was invited to nothing else. |
 | `{"listeners": null, "ask": 3}` | `{"listeners": […], "ask": 3}`, as `phux status` shows them. Without a number the edge says it after each change. Only the answer has the replies that lately could not leave this computer: those change all the time. |
 | `{"paired": null, "ask": 6}` | `{"paired": [{…}], "starts": [{"id": …, "block": KEY}], "why": null, "ask": 6}`: who is paired, here or not. |

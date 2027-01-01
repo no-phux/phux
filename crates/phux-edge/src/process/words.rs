@@ -246,7 +246,7 @@ pub enum ToServer {
         /// Everybody with a record, whether they are let in now or not.
         #[serde(deserialize_with = "said")]
         paired: Option<Vec<Paired>>,
-        /// Who will be able to start a block once they use their link.
+        /// The links to start a block, in use or not.
         #[serde(deserialize_with = "said")]
         starts: Option<Vec<Starts>>,
         /// Why nobody can say, for a person. Then both others are `None`.

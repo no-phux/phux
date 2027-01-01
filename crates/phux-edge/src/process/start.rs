@@ -1,12 +1,14 @@
 //! The program: what it is given, and its end.
 
 use std::ffi::OsString;
+use std::fmt::Display;
 use std::io::{self, Write as _};
 use std::net::SocketAddr;
 use std::os::fd::{AsFd, OwnedFd};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use phux_client_runtime::dial::NoServer;
 use phux_config::machine_policy::MachinePolicy;
 use rustix::net::sockopt;
 use rustix::net::{AddressFamily, SocketType};
@@ -15,6 +17,7 @@ use tokio::signal::unix::{SignalKind, signal};
 
 use super::{Around, Ended, Seen, keep, serve};
 use crate::hub::SatelliteSource;
+use crate::pipe::{carry, sign_in};
 use crate::runtime::ServerEnv;
 use crate::runtime::listeners::listening::Listening;
 use crate::runtime::listeners::{IsBehind, one_is_beside};
@@ -80,30 +83,95 @@ fn address(name: &str, value: OsString) -> Result<SocketAddr, String> {
 /// Be the edge of the server that started this process, with what it was given
 /// behind the program's name.
 ///
-/// With `--log DIR` it keeps the audit log there instead, and is on no network.
+/// With `--log DIR` it keeps the audit log there instead. With `pipe HOST` it is
+/// the way of one program to another computer, and `sign-in HOST` only opens that.
 pub fn main(words: impl IntoIterator<Item = OsString>) -> ExitCode {
-    let mut words = words.into_iter().peekable();
-    let keeps_log = words.next_if(|word| word == "--log").is_some();
-    let started = if keeps_log {
-        log_dir(words).and_then(|dir| Ok(Work::Log(dir, sockets(words_alone)?)))
-    } else {
-        Asked::of(words).and_then(|asked| Ok(Work::Edge(asked, sockets(words_and_hands)?)))
-    };
-    let work = match started {
-        Ok(started) => started,
+    let work = match Work::of(words) {
+        Ok(work) => work,
         Err(why) => {
             complain(&format!("phux-edge: {why}"));
             return ExitCode::from(2);
         }
     };
     hide();
-    let _log = crate::telemetry::init()
+    match work {
+        Work::Edge(asked, sockets) => is_the_edge(asked, sockets),
+        Work::Log(dir, words) => keeps_the_log(&dir, words),
+        Work::Pipe(host, no_server, near) => {
+            does(async { carry(&host, near.into(), no_server).await })
+        }
+        Work::SignIn(host) => does(async { sign_in(&host).await }),
+    }
+}
+
+/// What this process is for.
+enum Work {
+    Edge(Asked, (OwnedFd, OwnedFd)),
+    Log(PathBuf, OwnedFd),
+    Pipe(String, NoServer, OwnedFd),
+    SignIn(String),
+}
+
+impl Work {
+    fn of(words: impl IntoIterator<Item = OsString>) -> Result<Self, String> {
+        let mut words = words.into_iter().peekable();
+        let mut is = |word: &str| words.next_if(|next| next == word).is_some();
+        if is("--log") {
+            let dir = one("`--log` needs a folder", words)?;
+            return Ok(Self::Log(dir.into(), sockets(words_alone)?));
+        }
+        if is("pipe") {
+            let no_server = if is("--start") {
+                NoServer::Start
+            } else {
+                NoServer::Say
+            };
+            let host = one("`pipe` needs a computer", words)?;
+            return Ok(Self::Pipe(
+                text("pipe", host)?,
+                no_server,
+                sockets(words_alone)?,
+            ));
+        }
+        if is("sign-in") {
+            let host = one("`sign-in` needs a computer", words)?;
+            return Ok(Self::SignIn(text("sign-in", host)?));
+        }
+        Ok(Self::Edge(Asked::of(words)?, sockets(words_and_hands)?))
+    }
+}
+
+fn one(need: &str, mut words: impl Iterator<Item = OsString>) -> Result<OsString, String> {
+    match (words.next(), words.next()) {
+        (Some(word), None) if !word.is_empty() => Ok(word),
+        _ => Err(format!("{need}, and nothing else")),
+    }
+}
+
+/// Do it, and say on the terminal why not.
+fn does<E: Display>(what: impl Future<Output = Result<(), E>>) -> ExitCode {
+    let done = runtime()
+        .map_err(|why| why.to_string())
+        .and_then(|runtime| runtime.block_on(what).map_err(|why| why.to_string()));
+    match done {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(why) => {
+            complain(&format!("phux-edge: {why}"));
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// Write down what happens, for as long as this is kept.
+fn logs() -> impl Sized {
+    let log = crate::telemetry::init()
         .inspect_err(|why| complain(&format!("phux-edge has no log: {why}")));
     crate::telemetry::install_server_panic_hook();
-    let (asked, sockets) = match work {
-        Work::Edge(asked, sockets) => (asked, sockets),
-        Work::Log(dir, words) => return keeps_the_log(&dir, words),
-    };
+    log
+}
+
+fn is_the_edge(asked: Asked, sockets: (OwnedFd, OwnedFd)) -> ExitCode {
+    let _log = logs();
     let _raised = crate::descriptors::raise_descriptor_limit();
     match run(asked, sockets) {
         Ok(Ended::Told(why)) => {
@@ -126,20 +194,8 @@ pub fn main(words: impl IntoIterator<Item = OsString>) -> ExitCode {
     }
 }
 
-/// What this process is for.
-enum Work {
-    Edge(Asked, (OwnedFd, OwnedFd)),
-    Log(PathBuf, OwnedFd),
-}
-
-fn log_dir(mut words: impl Iterator<Item = OsString>) -> Result<PathBuf, String> {
-    match (words.next(), words.next()) {
-        (Some(dir), None) if !dir.is_empty() => Ok(dir.into()),
-        _ => Err("`--log` needs a folder, and nothing else".to_owned()),
-    }
-}
-
 fn keeps_the_log(dir: &Path, words: OwnedFd) -> ExitCode {
+    let _log = logs();
     let kept = runtime().and_then(|runtime| {
         tokio::task::LocalSet::new().block_on(&runtime, async {
             // It ends with its server, and has to hear the last of it.
@@ -181,7 +237,7 @@ fn words_and_hands() -> io::Result<(OwnedFd, OwnedFd)> {
 
 fn sockets<T>(take: fn() -> io::Result<T>) -> Result<T, String> {
     given(take)
-        .map_err(|why| format!("phuxd starts this program; by itself it can do nothing: {why}"))
+        .map_err(|why| format!("phux starts this program; by itself it can do nothing: {why}"))
 }
 
 /// What `take` takes, where no program that this one starts has it.
