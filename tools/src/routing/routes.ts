@@ -135,6 +135,8 @@ const ROUTES: Record<string, Surface[]> = {
   ".config/old-phux.json": ["phux"],
   // build-cli.yml alone times a letter against it.
   ".config/typing-phux.json": [],
+  // blood-judge.yml goes from it to phux in Blood and back.
+  ".config/released-phux.json": [],
   // The desktop app links the Blood engine. blood.yml runs everything else on it.
   ".config/blood-toolchain.json": ["rune"],
   "blood/engine/**": ["rune"],

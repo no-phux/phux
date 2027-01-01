@@ -11,7 +11,13 @@
 #
 # Beside the gate, a job runs the server for an hour with every kind of client
 # (`just soak-server`, docs/development.md#release-soak). It fails the run but sets
-# no status, so it does not gate promotion.
+# no status, so it does not gate promotion. Another does the same with the phux in
+# Blood of the branch that the run is on, as server and as command line. It opens
+# an issue when it is red at night. By hand:
+# `gh workflow run soak.yml --ref BRANCH -f what=blood`.
+#
+# Before phux in Blood takes the place of the Rust one, `-f what=switch -f run=RUN` tries the archives of that run,
+# which each run of port.yml has for Linux (switch.yml). `-f mac=true` has a Mac do it too, when the run has its archive.
 name: soak
 
 on:
@@ -24,17 +30,35 @@ on:
         required: false
         type: string
         default: ""
+      what:
+        description: The release, or only the phux in Blood of this branch, for a long time or as it will be out.
+        type: choice
+        options: [release, blood, switch]
+        default: release
+      minutes:
+        description: How long the one in Blood runs.
+        type: number
+        default: 60
+      run:
+        description: For switch, the run that has the release archives.
+        type: string
+        default: ""
+      mac:
+        description: For switch, on a Mac too.
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: soak-${{ inputs.ref || 'latest' }}
+  group: soak-${{ (inputs.what == 'blood' || inputs.what == 'switch') && format('{0}-{1}', inputs.what, github.ref) || inputs.ref || 'latest' }}
   cancel-in-progress: false
 
 jobs:
   soak:
     name: soak ${{ inputs.ref || 'latest stable' }}
+    if: inputs.what != 'blood' && inputs.what != 'switch'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 150
     permissions:
@@ -91,6 +115,7 @@ jobs:
 
   server-soak:
     name: server 1h ${{ inputs.ref || 'latest stable' }}
+    if: inputs.what != 'blood' && inputs.what != 'switch'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 120
     permissions:
@@ -139,3 +164,68 @@ jobs:
       - name: just soak-server 60
         if: steps.has.outputs.soak
         run: BPHUX="$GHOSTTY_DIR/bin/bphux" nix develop .#browser -c just soak-server 60
+
+  blood-soak:
+    name: phux in Blood
+    if: github.event_name == 'schedule' || inputs.what == 'blood'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      actions: read
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-bun
+      - uses: ./.github/actions/setup-rust-lane
+        with:
+          cachix-auth-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
+          cache-lane: test
+      - uses: ./.github/actions/blood-engine
+        with:
+          github-token: ${{ github.token }}
+      - name: Build it, with its edge inside
+        run: |
+          bun tools/main.ts blood-store check
+          bun tools/main.ts blood-client "${XDG_CACHE_HOME:-$HOME/.cache}/phux/blood" "$GHOSTTY_DIR/bin/bphux"
+          (cd blood/cli && "$BLOOD" pkg fetch && "$BLOOD" build phux.main --release -o "$RUNNER_TEMP/phux")
+          nix develop -c cargo build --locked -p phux-pairing
+          strip -o "$RUNNER_TEMP/phux-edge" target/debug/phux-edge
+          bun tools/main.ts blood-carried put edge "$RUNNER_TEMP/phux" "$RUNNER_TEMP/phux-edge"
+      # As above.
+      - run: sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0
+      - env:
+          MINUTES: ${{ inputs.minutes || 60 }}
+        run: |
+          export BPHUX="$GHOSTTY_DIR/bin/bphux" PHUX_TEST_SERVER="$RUNNER_TEMP/phux" PHUX_TEST_CLI="$RUNNER_TEMP/phux"
+          export PHUX_TEST_EDGE="$RUNNER_TEMP/phux-edge"
+          nix develop .#browser -c just soak-server "$MINUTES"
+
+  switch:
+    if: inputs.what == 'switch'
+    permissions:
+      actions: read
+      contents: read
+    uses: ./.github/workflows/switch.yml
+    with:
+      run: ${{ inputs.run }}
+      mac: ${{ inputs.mac }}
+    secrets:
+      CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
+
+  # Nobody looks at a run that nobody started.
+  blood-soak-report:
+    needs: blood-soak
+    if: ${{ !cancelled() && github.event_name == 'schedule' }}
+    permissions:
+      issues: write
+    uses: ./.github/workflows/blood-report.yml
+    with:
+      title: The nightly soak of phux in Blood failed
+      passed: ${{ needs.blood-soak.result == 'success' }}
+      what: ${{ github.sha }}
+      about: Memory, open files, threads, files on disk or the time of a key rose in an hour, or the hour did not go through. How to run it by hand is at the top of soak.yml. This issue closes itself after the next green night.

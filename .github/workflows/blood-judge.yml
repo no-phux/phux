@@ -1,0 +1,228 @@
+# The server and the command line in Blood, judged by phux's end-to-end tests (just/blood.just), so that what is
+# ported stays ported. `switch-judge` has one program as all of phux and no Rust one: what would happen if it took that
+# one's place today. What is red there may be, until phux changes over, but nothing that was green once (`count`). The
+# tests are those that port.yml compiled for the run, and only Blood is built here.
+name: blood-judge
+
+on:
+  workflow_call:
+    secrets:
+      CACHIX_AUTH_TOKEN:
+        required: false
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  programs:
+    name: phux in Blood
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-bun
+      - uses: ./.github/actions/blood-engine
+        with:
+          github-token: ${{ github.token }}
+      # The edge is Rust, and lies beside them in the archive of the tests. An artifact keeps no mode, so they are packed.
+      - run: |
+          bun tools/main.ts blood-store check
+          programs="$RUNNER_TEMP/programs"
+          mkdir "$programs"
+          cp "$GHOSTTY_DIR/bin/bphux" "$programs"
+          (cd blood/cli && "$BLOOD" pkg fetch && "$BLOOD" build phux.main --release -o "$programs/phux")
+          (cd plugins/claude-talk && "$BLOOD" pkg fetch && "$BLOOD" build --release -o "$programs/claude-talk")
+          tar --zstd -cf "$programs.tar.zst" -C "$programs" .
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: blood-programs-${{ runner.arch }}
+          path: ${{ runner.temp }}/programs.tar.zst
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+          overwrite: true
+
+  # A test has one try. One that wavers is mended, or named in the list of the servers.
+  judge:
+    name: ${{ matrix.judge }} ${{ matrix.shard }}
+    needs: programs
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { judge: server-judge, shard: 1/3 }
+          - { judge: server-judge, shard: 2/3 }
+          - { judge: server-judge, shard: 3/3 }
+          - { judge: switch-judge, shard: 1/3 }
+          - { judge: switch-judge, shard: 2/3 }
+          - { judge: switch-judge, shard: 3/3 }
+          # The terminal client, with the phux that people have beside it.
+          - { judge: beside-stable }
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 25
+    steps:
+      - *checkout
+      - uses: ./.github/actions/setup-bun
+      - &nix
+        uses: ./.github/actions/setup-rust-lane
+        with:
+          cachix-auth-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
+          build-cache: none
+      - &programs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        timeout-minutes: 5
+        with:
+          pattern: "{phux-tests,blood-programs}-${{ runner.arch }}"
+          merge-multiple: true
+          path: ${{ runner.temp }}
+      # As for the unit pool: a sandbox for agents and browsers, and a screen for programs with windows.
+      - &screen
+        run: |
+          sudo apt-get install -y --no-install-recommends bubblewrap sway dbus at-spi2-core
+          sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0
+      - &unpacked
+        name: Unpack the programs
+        run: |
+          mkdir "$RUNNER_TEMP/programs"
+          tar --zstd -xf "$RUNNER_TEMP/programs.tar.zst" -C "$RUNNER_TEMP/programs"
+          tar --zstd -xf "$RUNNER_TEMP/phux-tests.tar.zst" -C "$RUNNER_TEMP/programs" --strip-components 2 target/debug/phux-edge
+          # With its names it is larger than its place in phux.
+          strip "$RUNNER_TEMP/programs/phux-edge"
+          bun tools/main.ts blood-carried put edge "$RUNNER_TEMP/programs/phux" "$RUNNER_TEMP/programs/phux-edge"
+      - env:
+          JUDGE: ${{ matrix.judge }}
+          COUNT: ${{ runner.temp }}/switch-${{ strategy.job-index }}.json
+          SHARD: ${{ matrix.shard }}
+          PHUX_TEST_ARCHIVE: ${{ runner.temp }}/phux-tests.tar.zst
+        run: |
+          programs="$RUNNER_TEMP/programs"
+          # Some tests attach, whichever program they judge.
+          export BPHUX="$programs/bphux"
+          if [ "$JUDGE" = server-judge ]; then export PHUX_TEST_SERVER="$programs/phux"
+          else export PHUX_TEST_CLI="$programs/phux" PHUX_TEST_EDGE="$programs/phux-edge"; fi
+          # shellcheck disable=SC2016
+          judge() { nix develop .#browser -c bash -c 'CHROME="$(command -v chromium)" just "$@"' judge "$JUDGE" "$@"; }
+          case "$JUDGE" in
+            server-judge) judge --listed --shard "$SHARD" ;;
+            switch-judge) judge --count "$COUNT" --shard "$SHARD" ;;
+            *) judge ;;
+          esac
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && matrix.judge == 'switch-judge' }}
+        with:
+          name: switch-part-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/switch-*.json
+          retention-days: 3
+          overwrite: true
+
+  # How far phux in Blood is, in the summary of the run. Later runs hold theirs against it.
+  count:
+    name: the count
+    needs: judge
+    if: ${{ !cancelled() && needs.judge.result != 'skipped' }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    steps:
+      # The whole history, to know which counts are of earlier commits.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: ./.github/actions/setup-bun
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: switch-part-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/count
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: bun tools/main.ts switch-count "$RUNNER_TEMP/count" --earlier
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: switch-count
+          path: ${{ runner.temp }}/count/switch-count.json
+          retention-days: 90
+          overwrite: true
+
+  # Claude Code itself in a pane, of the version that integrations/claude pins. It is told a home, a key and a service that
+  # the test makes up, so it has nobody's sign-in and asks nobody.
+  claude:
+    name: with Claude Code
+    needs: programs
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+      - *checkout
+      - uses: ./.github/actions/setup-bun
+      - *nix
+      - *programs
+      - *screen
+      - *unpacked
+      - run: |
+          npm ci --ignore-scripts --prefix integrations/claude
+          install -D "$RUNNER_TEMP/programs/claude-talk" plugins/claude-talk/bin/claude-talk
+          claude="$PWD/integrations/claude/node_modules/@anthropic-ai/claude-code-linux-arm64/claude"
+          "$claude" --version
+          echo "CLAUDE=$claude" >> "$GITHUB_ENV"
+      - env:
+          JUDGE: server-judge
+          PHUX_TEST_ARCHIVE: ${{ runner.temp }}/phux-tests.tar.zst
+        run: &judges |
+          programs="$RUNNER_TEMP/programs"
+          export BPHUX="$programs/bphux"
+          if [ "$JUDGE" = server-judge ]; then export PHUX_TEST_SERVER="$programs/phux"
+          else export PHUX_TEST_CLI="$programs/phux" PHUX_TEST_EDGE="$programs/phux-edge"; fi
+          # shellcheck disable=SC2016
+          nix develop .#browser -c bash -c 'CHROME="$(command -v chromium)" just "$@"' judge "$JUDGE" 'binary(=server) & test(/^talks::claude::/)'
+      - if: ${{ !cancelled() }}
+        env:
+          JUDGE: switch-judge
+          PHUX_TEST_ARCHIVE: ${{ runner.temp }}/phux-tests.tar.zst
+        run: *judges
+
+  # The one file as people get it, with its edge inside and no other phux to be found.
+  alone:
+    name: the single file
+    needs: programs
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    steps:
+      - *checkout
+      - uses: ./.github/actions/setup-bun
+      - *nix
+      - *programs
+      - *screen
+      - *unpacked
+      # A page needs a browser.
+      - run: |
+          # shellcheck disable=SC2016
+          nix develop .#browser -c bash -c 'CHROME="$(command -v chromium)" sh blood/server/alone.sh "$RUNNER_TEMP/programs/phux"'
+      # Tests with libghostty leave it out, as that engine writes the rows otherwise.
+      - name: Both write a terminal's screen the same way
+        if: ${{ !cancelled() }}
+        env:
+          PHUX_TEST_REQUIRE_BLOOD_ENGINE: "1"
+        run: |
+          nix develop .#test-archive -c cargo nextest run --archive-file "$RUNNER_TEMP/phux-tests.tar.zst" \
+            --workspace-remap "$PWD" -E 'package(phux-terminal) & test(/::blood_draws_the_same_pictures$/)'
+      # What is behind a program's own screen ends with it, however it ends.
+      - if: ${{ !cancelled() }}
+        run: bun tools/main.ts blood-screens "$RUNNER_TEMP/programs/phux"
+      # Plugins bring words to phux, `phux omarchy` among them.
+      - if: ${{ !cancelled() }}
+        run: bun tools/main.ts blood-words "$RUNNER_TEMP/programs/phux"
+      # It writes a real /etc/phux/policy.toml, which the runner is thrown away with.
+      - name: Where an administrator forbids things
+        if: ${{ !cancelled() }}
+        run: bun tools/main.ts blood-policy "$RUNNER_TEMP/programs/phux"
+      - name: Where nothing may be run
+        if: ${{ !cancelled() }}
+        run: sh blood/server/no_room.sh noexec "$RUNNER_TEMP/programs/phux"
+      - name: On a full disk
+        if: ${{ !cancelled() }}
+        run: sh blood/server/no_room.sh full "$RUNNER_TEMP/programs/phux"
