@@ -53,7 +53,7 @@ pub struct No { pub why: str }
 /// The start of its SHA-256. None in a program that nobody put one into: a release has one.
 pub fn edge_hash() -> Option<str> needs { Program } { hash_of(.Edge) }
 
-priv fn hash_of(what: What) -> Option<str> needs { Program } { if Program.size(what) == 0 { .None } else { .Some(hex(Program.hash(what))) } }
+pub fn hash_of(what: What) -> Option<str> needs { Program } { if Program.size(what) == 0 { .None } else { .Some(hex(Program.hash(what))) } }
 
 priv fn hex(n: u64) -> str {
     let out: Vec<u8> = []

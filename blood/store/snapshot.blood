@@ -94,6 +94,9 @@ priv fn check_copy(at: str, expected: Vec<(str, i64)>) needs { Sqlite } fails { 
     if found != expected { fail .Copy("the copy does not hold what the store holds") }
 }
 
+/// The same for the copies of the store at `path`.
+pub fn clear_unfinished(path: str) needs { std.os.Libc } { clear_partials(copies_dir(path)) }
+
 /// Takes away what a server that was killed left half made. Only for whoever holds the store's lock.
 priv fn clear_partials(dir: str) needs { std.os.Libc } {
     for name in names_in(dir) ?? [] { if is_partial(name) { remove("$dir/$name") ?? {} } }

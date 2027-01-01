@@ -1,0 +1,21 @@
+/// `phux host minimal`: a script of integrations/minimal does it now.
+namespace phux.host
+
+/// Moved to an integration script; prints where it lives.
+@derive(phux.Verb)
+@phux.Verb(name: "minimal", hidden: true)
+pub struct Minimal {
+    /// Whatever it was given. The script takes the same, but for `--json`.
+    @phux.Verb(value: "ARGS", greedy: true)
+    pub args: Vec<str>,
+    /// Before the script's words; behind them it is one of `args`.
+    @phux.Verb(flag: "--json", hidden: true)
+    pub as_json: bool,
+}
+
+priv fn minimal(m: Minimal, mut out: phux.Out) -> u8 fails { phux.Refusal } {
+    if m.as_json || m.args.contains("--json") { out.json = true }
+    let rest = std.text.join([w.clone() for w in m.args if w != "--json" && w != "--"], " ")
+    let what = if rest.is_empty() { "setup" } else { rest }
+    fail phux.refused("usage_error", "`phux host minimal` moved to integrations/minimal", "run `bun integrations/minimal/phux-minimal.ts ${what}` from a phux checkout", 2)
+}
