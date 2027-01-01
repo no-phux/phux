@@ -10,6 +10,7 @@ import { main as publishPlan } from "./publish-plan.ts";
 import { releaseStatus } from "./status.ts";
 import { releaseDrift } from "./release-drift.ts";
 import { releaseManifest } from "./release-manifest.ts";
+import { replaceAssetsCommand } from "./replace-assets.ts";
 import { prReadyCommand } from "./pr-ready-ci.ts";
 
 const text = { type: "string" } as const;
@@ -22,6 +23,7 @@ export const commands: Record<string, Command> = {
     run: () => publishPlan(),
   },
   "release-manifest": releaseManifest,
+  "replace-assets": replaceAssetsCommand,
   "next-plan": {
     summary: "Decide whether next.yml rebuilds the CLI for a channel's green SHA (outputs).",
     usage: "next|blood SHA",
@@ -34,12 +36,14 @@ export const commands: Record<string, Command> = {
     },
   },
   "desk-plan": {
-    summary: "Decide whether blood.yml builds the desktop app for a commit (outputs).",
-    usage: "SHA",
+    summary: "Decide whether a channel needs a desktop app built of a commit (outputs).",
+    usage: "next|blood SHA",
     help: "It does when what the app is made of changed since the one that the channel offers. On another branch a changed proof counts too.",
-    run([sha, ...extra]) {
-      if (sha === undefined || extra.length > 0) throw new UsageError("expected one SHA");
-      return deskPlan(sha);
+    run([channel, sha, ...extra]) {
+      if (!isCommitChannel(channel) || sha === undefined || extra.length > 0) {
+        throw new UsageError("expected next or blood, then one SHA");
+      }
+      return deskPlan(channel, sha);
     },
   },
   "dispatch-integration-publishes": {

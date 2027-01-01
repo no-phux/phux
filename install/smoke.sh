@@ -11,13 +11,13 @@ unset ENV BASH_ENV ZDOTDIR
 export HOME="$work/home" SHELL=/bin/sh
 export XDG_CONFIG_HOME="$HOME/.config" XDG_STATE_HOME="$HOME/.local/state"
 export XDG_DATA_HOME="$HOME/.local/share" XDG_CACHE_HOME="$HOME/.cache"
-export XDG_RUNTIME_DIR="$work/run" PHUX_SOCKET="$work/phux.sock" PHUX_NO_UPDATE_CHECK=1
+export XDG_RUNTIME_DIR="$work/run" PHUX_SOCKET="$work/phux2.sock" PHUX_NO_UPDATE_CHECK=1
 mkdir -p "$HOME" "$XDG_RUNTIME_DIR"
 chmod 700 "$XDG_RUNTIME_DIR"
 
 cleanup() {
     if [[ -x "$phux" && -S "$PHUX_SOCKET" ]]; then
-        "$phux" kill --server --yes >/dev/null 2>&1 || true
+        "$phux" server stop --yes >/dev/null 2>&1 || true
     fi
     rm -rf -- "$work"
 }

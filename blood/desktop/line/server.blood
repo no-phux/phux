@@ -108,6 +108,12 @@ pub fn Server.goes_to(s: Server) -> str { match s.target { .Name { name } | .Cre
 /// The server has been reached, though it may not have answered yet.
 pub fn Server.is_open(s: Server) -> bool { s.fd >= 0 && !s.asking }
 
+/// How it stands, in words for a check that failed.
+pub fn Server.facts(s: Server, core: bphux.state.Core) -> str {
+    let way = if s.is_open() { "open" } else if s.fd >= 0 { "asking" } else { "none" }
+    "way ${way} dials ${s.dials} tries ${s.tries} placed ${core.placed} unheard ${s.unheard} slow ${s.slow} stuck ${s.stuck} rests ${s.rests_ns is .Some(_)} unsent ${s.tx.len()} unread ${s.rx.len()} pings ${s.pings}"
+}
+
 /// It had a connection and has none now, so nothing sent would arrive, whatever the session looks like.
 pub fn Server.is_cut(s: Server) -> bool { s.dials > 0 && !s.is_open() }
 

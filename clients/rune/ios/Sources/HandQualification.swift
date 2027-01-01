@@ -96,6 +96,7 @@ extension HandSurface {
         try await claudePane(probe, session: session)
         try await claudeQuestion(probe)
         keyboard.qualify("")
+        try await reopens(probe)
         try await reopenKeepsTyping(probe)
         try await checkOnReturn(probe)
         // Last: the swipes leave three new panes, and nothing runs after them.

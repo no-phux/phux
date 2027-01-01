@@ -44,6 +44,7 @@ import {
 } from "./manifest.ts";
 import { assetDigests, hasDesktop, recordedDigest, verifiedAsset } from "./release-assets.ts";
 import { compareVersions, parseTag, type Version } from "./publish-plan.ts";
+import { assetNamed, assetsOn, replaceAssets } from "./replace-assets.ts";
 import { CLI_FAMILIES, DESKTOP_FAMILIES, staleAssets } from "./stale-assets.ts";
 
 const REPO = "no-phux/phux";
@@ -123,7 +124,7 @@ function uploadFiles(tag: string, files: Record<string, string>, signed = false)
       capture(["bash", repoPath("packaging/sign-release.sh"), path]);
       return [path, `${path}.minisig`];
     });
-    ghRelease("upload", tag, ...paths, "--clobber");
+    replaceAssets(assetsOn(REPO, tag), paths);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -132,8 +133,9 @@ function uploadFiles(tag: string, files: Record<string, string>, signed = false)
 /** The manifest clients see now, or undefined before the first publish. */
 function publishedManifest(channel: Channel): Table | undefined {
   const name = `${channel}.json`;
-  if (!assetsOf(release("channels")).some((asset) => asset["name"] === name)) return undefined;
-  return table(JSON.parse(ghRelease("download", "channels", "--pattern", name, "--output", "-")));
+  const there = str(assetNamed(assetsOf(release("channels")), name)?.["name"]);
+  if (there === undefined) return undefined;
+  return table(JSON.parse(ghRelease("download", "channels", "--pattern", there, "--output", "-")));
 }
 
 function publishManifest(document: Table, current: Table | undefined): void {
@@ -325,7 +327,8 @@ export const publishedSha = (channel: CommitChannel, product = "phux"): string =
 function uploadBuilt(channel: CommitChannel, dist: string, built: Record<string, string>): Table[] {
   const paths = Object.keys(built).map((name) => join(dist, name));
   const files = paths.flatMap((path) => [path, `${path}.sha256`, `${path}.sha256.minisig`]);
-  ghRelease("upload", channel, ...files, "--clobber");
+  // A commit may be published twice, and its files are then out already.
+  replaceAssets(assetsOn(REPO, channel), files);
   const uploaded = assetsOf(release(channel));
   if (Object.entries(built).some(([name, digest]) => recordedDigest(uploaded, name) !== digest)) {
     throw new Failure("the uploaded bytes do not match the build");
@@ -334,16 +337,15 @@ function uploadBuilt(channel: CommitChannel, dist: string, built: Record<string,
 }
 
 /**
- * Publish the desktop app built at `sha` beside the CLI that the blood channel has now. Runs after
+ * Publish the desktop app built at `sha` beside the CLI that `channel` has now. Runs after
  * the CLI's publish and never at the same time: both write the manifest.
  */
-function publishDesktop(sha: string, dist: string): void {
+function publishDesktop(channel: CommitChannel, sha: string, dist: string): void {
   valid(SHA, sha, "sha");
-  const channel = "blood";
   const built = verifiedDesktop(channel, sha, dist);
   const current = publishedManifest(channel);
   const phux = manifestEntry(current);
-  if (!isTable(phux)) throw new Failure("the blood channel has no CLI yet");
+  if (!isTable(phux)) throw new Failure(`the ${channel} channel has no CLI yet`);
   const previous = entrySha(current, DESKTOP);
   // Of two pushes the later one may be done first. An app never goes back.
   if (overtaken(previous, sha)) {
@@ -401,13 +403,14 @@ function publishCommit(
 
 export const releaseManifest: Command = {
   summary: "Build or publish the channel manifests, or check their fixtures.",
-  usage: "stable|next|blood|blood-desktop|lts|fixtures [args]",
+  usage: "stable|next|next-desktop|blood|blood-desktop|lts|fixtures [args]",
   help: `  stable --out PATH [--publish]            build stable.json from the published releases
   lts --tag vX.Y.Z --out PATH [--publish]  point lts.json at a signed, soaked stable release
   next|blood --sha SHA --dist DIR          publish the CLI built at SHA to that channel;
                                            with --no-desktop the channel has no Phux Blood after it;
                                            --built-by RUN names the run that built it in the notes
-  blood-desktop --sha SHA --dist DIR       publish Phux Blood built at SHA to the blood channel
+  next-desktop|blood-desktop --sha SHA --dist DIR
+                                           publish Phux Blood built at SHA to that channel
   fixtures [--check]                       rewrite or check the golden fixtures`,
   run(args) {
     const flag = { type: "string" } as const;
@@ -437,8 +440,13 @@ export const releaseManifest: Command = {
       return 0;
     }
     switch (command) {
+      case "next-desktop":
       case "blood-desktop":
-        publishDesktop(required(values.sha, "--sha"), required(values.dist, "--dist"));
+        publishDesktop(
+          command === "next-desktop" ? "next" : "blood",
+          required(values.sha, "--sha"),
+          required(values.dist, "--dist"),
+        );
         return 0;
       case "stable":
         return stable(required(values.out, "--out"), values.publish === true);

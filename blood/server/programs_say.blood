@@ -144,11 +144,12 @@ priv fn Host.hears_of_run(mut h: Host, i: u64, what: wire.FromCreator, at: (wire
         .Withdraw(m) => { h.withdraws(i, m)?; return true },
         .Rebind(m) => { h.rebinds(i, m)?; return true },
         .AnswerTaken(m) => if !h.answers.is_for(m.operation, block, run, m.ask) { fail not("it was not sent that answer") },
-        .Keep(m) => if m.state.bytes.len() > store.MAX_SAVED_BYTES { fail not("it may keep ${store.MAX_SAVED_BYTES} bytes") },
+        .Keep(m) => h.may_save(block, m.state.bytes.len())?,
         .StatusChanged(m) => checks_status(m.status)?,
         .Asked(m) => {
             if !(flavor.facts.converses || flavor.facts.controllable || flavor.facts.needs_binding) { fail not("its flavor neither converses, nor can be typed into, nor needs a block to be bound to") }
             agents.check(m.ask) catch { no => fail not(no.why) }
+            h.may_ask(block, m.ask)?
         },
         .Reported(m) => {
             if !(flavor.events.any({ e => e.name == m.name })) { fail not("event ${m.name} is not declared") }

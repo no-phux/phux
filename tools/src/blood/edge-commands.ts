@@ -7,11 +7,14 @@ export const edges: Record<string, Command> = {
   "blood-edge": {
     summary:
       "Find the phux-edge that a build of phux carries, or say which are to be compiled (CI).",
-    usage: "plan all|linux|macos | take TARGET FILE | check PROGRAM | fits PROGRAM",
-    help: "An edge is the same as long as nothing changed of what goes into it: its crates, the lock file, the compiler and what builds it. It comes from this run, or from a green package run whose commit is on origin/main. plan says in output `missing` which systems have none, each with the name that its artifact has to get. take fails when there is none. check reads what cargo wrote beside a compiled one, and fails if it was made of a file that does not count, or does not fit. fits says alone whether PROGRAM, stripped, has room in phux, before phux is built, and warns from nine tenths of the room on.",
-    run([action, what, file]) {
-      if (action === "plan") return plan(required(what, "HOSTS"));
-      if (action === "take") return takeEdge(required(what, "TARGET"), required(file, "FILE"));
+    usage: "plan all|linux|macos CHANNEL | take TARGET FILE CHANNEL | check PROGRAM | fits PROGRAM",
+    help: "An edge is the same as long as nothing changed of what goes into it: its crates, the lock file, the compiler and what builds it. It comes from this run, or from a green package run whose commit is on origin/main; for the CHANNEL stable only from this run. plan says in output `missing` which systems have none, each with the name that its artifact has to get. take fails when there is none. check reads what cargo wrote beside a compiled one, and fails if it was made of a file that does not count, or does not fit. fits says alone whether PROGRAM, stripped, has room in phux, before phux is built, and warns from nine tenths of the room on.",
+    run([action, what, file, channel]) {
+      if (action === "plan") return plan(required(what, "HOSTS"), required(file, "CHANNEL"));
+      if (action === "take") {
+        const [target, into] = [required(what, "TARGET"), required(file, "FILE")];
+        return takeEdge(target, into, required(channel, "CHANNEL"));
+      }
       if (action === "check") return check(required(what, "PROGRAM"));
       if (action === "fits") return fits(required(what, "PROGRAM"));
       throw new UsageError("plan, take, check or fits");

@@ -12,8 +12,8 @@ use std::time::{Duration, Instant};
 
 use rustix::event::{PollFd, PollFlags};
 
+use crate::endpoint::timespec;
 use crate::error::Error;
-use crate::service::timespec;
 
 /// How long a reply may take, and the caller whose exit abandons it.
 #[derive(Debug, Clone, Copy)]

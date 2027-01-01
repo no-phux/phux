@@ -12,19 +12,20 @@ const ROOM = 24 * 1024;
 
 const HANDED_OUT = Buffer.from("phux is handed out by packaging:");
 
-/** Say in PROGRAM that it is a release, which only becomes another release. blood/config/place/build.blood reads it. */
-export function release(program: Buffer): void {
+/** Say in PROGRAM whose it is. A release only becomes another release, and a developer's build stays away from the phux
+ * in use, wherever it is installed. blood/config/place/build.blood reads it. */
+export function belong(program: Buffer, whose: "release" | "developer"): void {
   const mark = program.indexOf(HANDED_OUT);
   if (mark < 0 || program.includes(HANDED_OUT, mark + 1)) {
     throw new Failure("phux has no one place that says who hands it out");
   }
-  program.write("1", mark + HANDED_OUT.length);
+  program.write(whose === "release" ? "1" : "2", mark + HANDED_OUT.length);
 }
 
 /** Say in the finished FILE that packaging hands it out. */
 export function markRelease(file: string): number {
   const program = readFileSync(file);
-  release(program);
+  belong(program, "release");
   replace(file, program);
   return 0;
 }

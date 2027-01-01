@@ -26,32 +26,10 @@ use crate::coord::{
     RenewClaim, SendMail, Sent, TakeClaim, WaitMail,
 };
 use crate::error::Error;
-use crate::service::Joined;
 use crate::wire::{BUILD, Envelope, Fault, Request, Response};
 
 /// The host part that names the hub itself, from a satellite: `hub/@749`.
 pub const HUB: &str = "hub";
-
-/// Refuse a recipient on a machine that does not read its mail in this store,
-/// where the message would stay unread. `hub/` is this host only when it is one.
-pub(crate) fn check_reach(to: &[String], joined: Joined<'_>) -> Result<(), Error> {
-    if !to.iter().any(|to| to.contains('/')) {
-        return Ok(());
-    }
-    let joined = joined().map_err(Error::Store)?;
-    let unread = to.iter().find(|to| match to.trim().split_once('/') {
-        Some((HUB, _)) => joined.is_empty(),
-        Some((host, _)) => !joined.iter().any(|name| name == host),
-        None => false,
-    });
-    unread.map_or(Ok(()), |to| {
-        // What is no address at all is refused as that.
-        Address::parse(to)?;
-        Err(Error::NotJoined {
-            address: to.trim().to_owned(),
-        })
-    })
-}
 
 /// Answers one satellite's coordination calls against this hub's store.
 #[derive(Debug, Clone)]

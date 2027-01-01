@@ -58,7 +58,7 @@ phux-design.workspace = true
 # `phux agent surface standing` exits once `phux update` replaced its binary.
 phux-resource.workspace = true
 # `phux mail` and `phux claim`: the work store's keeper and client.
-phux-work.workspace = true
+phux-work = { workspace = true, features = ["store"] }
 phux-plugin.workspace = true
 phux-lua.workspace = true
 # `phux mcp`, which `phux-mcp` also starts.

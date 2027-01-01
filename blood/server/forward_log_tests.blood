@@ -40,6 +40,6 @@ test "the log has who lends keys and each signature that was asked for, and no l
     std.test.assert_eq("all", b.logged_forwards(), [
         "agent.sign $key denied {\"client\":null,\"name\":null,\"request\":null,\"reason\":\"no client offers an agent\"}",
         "agent.offer - allowed {\"client\":$client,\"name\":\"owner\",\"request\":null,\"reason\":null}",
-        "agent.sign $key denied {\"client\":$client,\"name\":\"owner\",\"request\":2,\"reason\":\"the offering client did not answer in time\"}",
+        "agent.sign $key denied {\"client\":$client,\"name\":\"owner\",\"request\":3,\"reason\":\"the offering client did not answer in time\"}",
     ])
 }

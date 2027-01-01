@@ -65,3 +65,28 @@ priv fn again(path: str) -> Store needs { Io } fails { Error } {
     let Opened { store, .. } = move Store.open(path, NOW)?
     store
 }
+
+/// What it was about when it is not so: `assert wrong(..) == ""` shows that.
+priv fn wrong(is_so: bool, what: str) -> str { if is_so { "" } else { what.clone() } }
+
+/// A store with some of everything: each kind of record, runs that were kept and replaced, options and receipts. The
+/// server in Rust made it (2.0.3). What is in it.
+priv fn busy(path: str) -> Rows needs { Io } fails { Error } {
+    for end in ["", "-wal", "-shm"] { remove("$path$end")? }
+    let packed = read_start("testdata/busy.deflate", 99_000)? ?? { fail .Missing("testdata/busy.deflate") }
+    let fd = open_private(path, std.os.O_EXCL)?
+    let all = std.compress.deflate.inflate_raw(packed, 204_800) ?? { std.os.close_quiet(move fd); fail damaged("the packed store") }
+    let done = try fd.borrow().pwrite(all, 0)
+    std.os.close_quiet(move fd)
+    if done is .Err(why) { fail io(path, why) }
+    look_in(path)?.rows.clone()
+}
+
+/// SQLite on the file itself, past the store, for one statement with values.
+priv fn behind(path: str, sql: str, values: [Value]) needs { Sqlite } fails { Error } {
+    let c = Conn.open(path, .ReadWrite)?
+    c.wait(BUSY_MS)
+    let done = try c.run(sql, values)
+    c.close()
+    assert wrong(done? > 0, sql) == ""
+}

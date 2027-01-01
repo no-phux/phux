@@ -47,6 +47,9 @@ struct Cli {
     /// Use 2 for terminal input, 1 to check the upgrade alert only.
     #[arg(long, default_value = "2", value_parser = ["1", "2"])]
     server: String,
+    /// Run the reopening step this often more, to look for a rare failure.
+    #[arg(long, default_value_t = 0, value_parser = clap::value_parser!(u32).range(..=40))]
+    reopens: u32,
 }
 
 fn absolute(value: &str) -> Result<PathBuf, &'static str> {
@@ -66,6 +69,7 @@ pub(crate) fn main(args: Vec<String>) -> Result<u8> {
         &cli.out,
         &cli.transport,
         cli.server == "2",
+        cli.reopens,
     )
     .context("iOS qualification failed")?;
     let check = if cli.server == "2" {
@@ -101,7 +105,14 @@ pub(crate) fn simulator_bundle_id(app: &Path) -> Result<String> {
     Ok(id.to_owned())
 }
 
-fn qualify(app: &Path, phux: &Path, out: &Path, transport: &str, line_two: bool) -> Result<()> {
+fn qualify(
+    app: &Path,
+    phux: &Path,
+    out: &Path,
+    transport: &str,
+    line_two: bool,
+    reopens: u32,
+) -> Result<()> {
     let bundle_id = simulator_bundle_id(app)?;
     fs::create_dir_all(out)?;
     if fs::read_dir(out)?.next().is_some() {
@@ -113,6 +124,7 @@ fn qualify(app: &Path, phux: &Path, out: &Path, transport: &str, line_two: bool)
     let mut lane = Lane::new(app, phux, out, scratch.path(), transport);
     lane.bundle_id = bundle_id;
     lane.line_two = line_two;
+    lane.reopens = reopens;
     supervise(&mut lane, Lane::pipeline)
 }
 

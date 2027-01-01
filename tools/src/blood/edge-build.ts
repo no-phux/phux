@@ -18,7 +18,7 @@ const PLACE = "blood/inside/inside.c";
 export const WORKFLOW = ".github/workflows/build-edge.yml";
 
 /** Besides its crates. The portable processor and the flags are in the first script. */
-const BUILDS = [
+export const BUILDS = [
   "packaging/build-release-binaries.sh",
   "packaging/check-binary-portability.sh",
   "packaging/setup-linux-release-userspace.sh",
@@ -68,8 +68,12 @@ export function crates(root = ROOT): string[] {
   return [...seen].toSorted();
 }
 
+/** What a crate has beside its program. `check` fails if any of it does go in. */
+const BESIDE = /^crates\/[^/]+\/(?:(?:tests|benches|examples)\/|.*\.md$)/;
+
 /** Whether FILE, as git names it, goes into the edge. */
 export function counts(file: string, own: readonly string[]): boolean {
+  if (BESIDE.test(file)) return false;
   return (
     BUILDS.includes(file) ||
     file.startsWith(".cargo/") ||
@@ -86,10 +90,19 @@ export function nameOf(target: string, tree: string, own: readonly string[]): st
 const name = (target: string): string =>
   nameOf(known(target), git(["ls-tree", "-r", "HEAD"]), crates());
 
-/** This run's own edge counts as well: what comes of it is published only when all of the run is green. */
-function look(target: string, github: Api): ReturnType<typeof find> {
+/**
+ * This run's own edge counts as well: what comes of it is published only when all of the run is green. A numbered
+ * release, for CHANNEL stable, takes no other: it compiles everything.
+ */
+export function look(
+  target: string,
+  channel: string,
+  github: Api,
+  onto = onMain,
+): ReturnType<typeof find> {
   const own = process.env["GITHUB_RUN_ID"] ?? "";
-  return find(name(target), github, onMain, (run) => own !== "" && String(run["id"]) === own);
+  const landed = channel === "stable" ? () => undefined : onto;
+  return find(name(target), github, landed, (run) => own !== "" && String(run["id"]) === own);
 }
 
 /** HOSTS as build-cli.yml says them. */
@@ -102,11 +115,11 @@ export function targetsOf(hosts: string): string[] {
 }
 
 /** Says in output `missing` which systems' edges are to be compiled, and what to call each. */
-export function plan(hosts: string, github: Api = api): number {
+export function plan(hosts: string, channel: string, github: Api = api): number {
   const targets = targetsOf(hosts);
   fetchMain();
   const missing = targets.filter((target) => {
-    const found = look(target, github);
+    const found = look(target, channel, github);
     console.error(`${target}: ${found === undefined ? "to compile" : `of run ${found.run}`}`);
     return found === undefined;
   });
@@ -116,10 +129,10 @@ export function plan(hosts: string, github: Api = api): number {
 }
 
 /** Takes the edge for TARGET to FILE. By now there has to be one. */
-export function take(target: string, file: string): number {
+export function take(target: string, file: string, channel: string): number {
   rmSync(file, { force: true });
   fetchMain();
-  const found = look(target, api);
+  const found = look(target, channel, api);
   if (found === undefined) throw new Failure(`no run has left ${name(target)}`);
   fetched(found.zip, found.digest, "phux-edge", file);
   console.error(`the edge is of run ${found.run}`);
@@ -135,6 +148,22 @@ export function forgotten(list: string, own: readonly string[], root = ROOT): st
     .map((file) => relative(root, file.replaceAll("\\ ", " ")));
   // What is made in the build comes of what counts.
   return files.filter((file) => !/^(?:\.\.\/|target\/)/.test(file) && !counts(file, own));
+}
+
+/** What TREE, of `cargo tree --prefix none`, has of SQLite. The edge asks the keeper of a store and opens none. */
+export function databases(tree: string): string[] {
+  const names = tree.split("\n").map((line) => line.split(" ")[0] ?? "");
+  return [...new Set(names.filter((name) => name.includes("sqlite")))];
+}
+
+/** All that is compiled for the edge, its tests' own needs left out. */
+function compiled(): string {
+  const words = ["tree", "--locked", "--manifest-path", join(ROOT, EDGE, "Cargo.toml")];
+  const ran = Bun.spawnSync(["cargo", ...words, "-e", "normal,build", "--prefix", "none"], {
+    stderr: "inherit",
+  });
+  if (ran.exitCode !== 0) throw new Failure("cargo does not say what the edge is compiled with");
+  return ran.stdout.toString();
 }
 
 /** How many bytes phux has for its edge, as SOURCE, which makes the place, says. */
@@ -159,7 +188,7 @@ export function fits(program: string): number {
   return 0;
 }
 
-/** Fails if PROGRAM, just compiled, was made of a file that does not count. */
+/** Fails if PROGRAM, just compiled, was made of a file that does not count, or has a database in it. */
 export function check(program: string): number {
   const list = `${program}.d`;
   if (!existsSync(list)) throw new Failure(`cargo has not said what ${program} is made of`);
@@ -170,5 +199,8 @@ export function check(program: string): number {
     throw new Failure(
       `${not.join(", ")} goes into the edge and does not count: tools/src/blood/edge-build.ts`,
     );
+  const has = databases(compiled());
+  if (has.length > 0)
+    throw new Failure(`${has.join(", ")} is in the edge: phux-work has its store for others`);
   return fits(program);
 }

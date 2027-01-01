@@ -1,20 +1,38 @@
 // How long a typed letter takes to be drawn, and how often a flood is: a phux and its terminal client,
-// next to other ones, in turn. The gate fails when one is slower than another differs from itself.
-import { readFileSync } from "node:fs";
+// next to other ones, in turn. The gate fails when one is slower than another differs from itself. What the flood
+// writes meanwhile counts as well: a server could else win the letters by letting the flood wait.
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { cpus } from "node:os";
 import { join, resolve } from "node:path";
+import { carries } from "./carried.ts";
 import { Server } from "./live.ts";
 import { detour, lateServer } from "./late.ts";
 import { table } from "../lib/value.ts";
 
 const WORK = "work";
+export const A_LINE = 40;
 /** Letters that no escape sequence and no number has, so that each is found where it is drawn. */
 const LETTERS = Array.from("éøßñçåüþðæ");
-const FLOOD = "while :; do seq 100000 199999; done";
+/** Writes 800 kB again and again, and how often into a file. */
+const FLOOD = 'i=0; while :; do seq 100000 199999; i=$((i+1)); echo $i >"$HOME/floods"; done';
+const FLOOD_MB = 0.8;
+/** So much longer a megabyte of a flood may take than with a server in Rust, which reads on a thread of its own. */
+const FLOOD_ROOM = 0.25;
+/** The least room beside a server in Blood. In a few rounds one can be as fast as itself by chance. */
+const SAME_ROOM = 0.03;
 const FRAME = "\x1b[?2026h";
-const SHELL = ["/bin/bash", "--norc", "--noprofile", "-i"];
-/** Takes back what is on the line, so that no command runs. */
+const SHELL = ["/bin/sh", "-c", 'exec /bin/bash --noprofile --rcfile "$HOME/rc" -i'];
+/** Takes back what is on the line, so that no command runs. The shell writes down what that was. */
 const FORGET = "\x15";
+/** The bash of a Mac is too old to know its own line, and writes nothing. */
+const RC = `PS1='$ '
+if ((BASH_VERSINFO[0] > 3)); then
+  : >"$HOME/got"
+  keeps() { printf '%s\\n' "$READLINE_LINE" >>"$HOME/got"; READLINE_LINE= READLINE_POINT=0; }
+  bind 'set bind-tty-special-chars off'
+  bind -x '"\\C-u": keeps'
+fi
+`;
 /** Clock ticks a second, as `/proc/PID/stat` counts processor time. */
 const TICKS = 100;
 
@@ -75,6 +93,8 @@ export interface Measure {
   readonly busy: number;
   /** Frames a second while somebody types. */
   readonly typing: number;
+  /** Milliseconds for a megabyte of the flood while somebody types. None where nothing floods. */
+  readonly flood: number;
 }
 
 class Terminal {
@@ -113,8 +133,8 @@ class Terminal {
     this.#child.terminal?.write(text);
   }
 
-  /** Types a letter and answers how many milliseconds it took to be drawn. */
-  async echo(letter: string): Promise<number> {
+  /** Types a letter and answers how many milliseconds it took to be drawn, or nothing when it was not. */
+  async echo(letter: string): Promise<number | undefined> {
     this.#tail = Buffer.alloc(0);
     this.#want = Buffer.from(letter);
     const drawn = new Promise<boolean>((done) => {
@@ -123,12 +143,13 @@ class Terminal {
     });
     const from = performance.now();
     this.type(letter);
-    if (!(await drawn)) throw new Error(`${letter} was not drawn in two seconds`);
-    return performance.now() - from;
+    return (await drawn) ? performance.now() - from : undefined;
   }
 
   /** Processor time so far, in seconds. */
   spent(): number {
+    // Only Linux tells it in files.
+    if (process.platform !== "linux") return Number.NaN;
     // phux starts the client that it carries, and waits for it.
     const all = [this.#child.pid, ...children(this.#child.pid)];
     const ticks = all.map((pid) => {
@@ -158,7 +179,11 @@ class Typist {
   readonly echo: number[] = [];
   #terminal: Terminal | undefined;
   #endWay: (() => void) | undefined;
-  #from = { frames: 0, bytes: 0, spent: 0 };
+  #pane = "";
+  /** What was typed since the line was last cleared, and all lines before. */
+  #line = "";
+  readonly #lines: string[] = [];
+  #from = { frames: 0, bytes: 0, spent: 0, floods: 0 };
 
   private constructor(readonly server: Server) {}
 
@@ -178,10 +203,12 @@ class Typist {
     // Readline takes a letter as one only where letters may be more than ASCII.
     server.env["LC_ALL"] = "C.UTF-8";
     if (side.client !== undefined) server.env["PHUX_BLOOD_TUI"] = side.client;
+    writeFileSync(join(this.#home, "rc"), RC);
     await server.start();
     const made = (...args: string[]): string =>
       `@${String(table(JSON.parse(server.run(...args)))["terminal_id"])}`;
     const panes = [made("new", "--json", "-s", WORK, "--", ...scene.typed)];
+    this.#pane = panes[0] ?? "";
     for (let i = 1; i < scene.panes; i++) {
       const program = i <= scene.floods ? ["/bin/sh", "-c", FLOOD] : ["/bin/cat"];
       const way = i % 2 === 1 ? "vertical" : "horizontal";
@@ -208,10 +235,75 @@ class Typist {
     return this.#terminal;
   }
 
+  get #home(): string {
+    return this.server.env["HOME"] ?? "";
+  }
+
+  /** Types a letter and waits until it is drawn. */
+  async types(letter: string): Promise<void> {
+    this.#line += letter;
+    const took = await this.terminal.echo(letter);
+    if (took !== undefined) {
+      this.echo.push(took);
+      return;
+    }
+    const screen = this.server.run("snapshot", this.#pane).trimEnd().split("\n").at(-1) ?? "";
+    this.forgets();
+    const got = (await this.#got())?.at(-1) ?? "nothing that it wrote down";
+    throw new Error(
+      `${letter} was not drawn in two seconds. Typed on this line: ${this.#lines.at(-1) ?? ""}. ` +
+        `The shell got: ${got}. The server's screen: ${screen}`,
+    );
+  }
+
+  /** Clears the line. */
+  forgets(): void {
+    this.terminal.type(FORGET);
+    this.#lines.push(this.#line);
+    this.#line = "";
+  }
+
+  /** The lines that the shell got, once it has as many as were typed. None from one that writes down none. */
+  async #got(): Promise<readonly string[] | undefined> {
+    const file = join(this.#home, "got");
+    if (!existsSync(file)) return undefined;
+    const read = (): string[] => readFileSync(file, "utf8").split("\n").slice(0, -1);
+    for (let i = 0; i < 100 && read().length < this.#lines.length; i++) await Bun.sleep(100);
+    return read();
+  }
+
+  /** Whether the shell got all that was typed, for a letter can be drawn and still be lost. */
+  async checks(): Promise<void> {
+    this.forgets();
+    const got = await this.#got();
+    if (got === undefined || got.join("\n") === this.#lines.join("\n")) return;
+    const at = this.#lines.findIndex((line, i) => line !== got[i]);
+    throw new Error(
+      `the shell did not get what was typed. Line ${at} was ${this.#lines[at] ?? "none"}, and it got ${got[at] ?? "none"}`,
+    );
+  }
+
   /** From now on what is drawn counts. */
   begins(): void {
     const { frames, bytes } = this.terminal;
-    this.#from = { frames, bytes, spent: this.terminal.spent() };
+    this.#from = { frames, bytes, spent: this.terminal.spent(), floods: this.#floods() };
+  }
+
+  /** How often the flood was through. */
+  #floods(): number {
+    const file = join(this.#home, "floods");
+    if (!existsSync(file)) return 0;
+    // The shell empties the file before it writes, which takes it no time.
+    for (const end = performance.now() + 2000; performance.now() < end;) {
+      const often = readFileSync(file, "utf8").trim();
+      if (often !== "") return Number(often);
+    }
+    throw new Error(`${file} stays empty`);
+  }
+
+  /** Milliseconds that a megabyte of the flood took. */
+  flooded(seconds: number): number {
+    return (seconds * 1000) / ((this.#floods() - this.#from.floods) * FLOOD_MB);
   }
 
   drew(seconds: number): { frames: number; kilobytes: number; busy: number } {
@@ -246,28 +338,39 @@ async function measure(
     const began = performance.now();
     for (let i = 0; i < letters; i++) await letterEach(typists, i, scene.lost === true);
     const seconds = (performance.now() - began) / 1000;
+    const took = typists.map((one) => ({
+      typing: one.drew(seconds).frames,
+      flood: one.flooded(seconds),
+    }));
+    if (scene.lost !== true) for (const one of typists) await one.checks();
     return typists.map((one, nth) => ({
       ...(alone[nth] ?? one.drew(unattended)),
       echo: one.echo.toSorted((a, b) => a - b),
-      typing: one.drew(seconds).frames,
+      typing: took[nth]?.typing ?? Number.NaN,
+      flood: took[nth]?.flood ?? Number.NaN,
     }));
   } finally {
     for (const one of typists) await one.close();
   }
 }
 
+/** The `i`th one. No line has the letter of the line before in the same place: a client that learns only after a new
+ * letter that the line was cleared has nothing to draw then, and the letter would seem lost. */
+export const letterAt = (i: number): string =>
+  LETTERS[(i + Math.floor(i / A_LINE)) % LETTERS.length] ?? "é";
+
 /** The `i`th letter of each, who do not always come in the same order. */
 async function letterEach(typists: readonly Typist[], i: number, lost: boolean): Promise<void> {
-  const letter = LETTERS[i % LETTERS.length] ?? "é";
+  const letter = letterAt(i);
   for (let k = 0; k < typists.length; k++) {
     const one = typists[(i + k) % typists.length];
     if (lost) one?.terminal.type(letter);
-    else one?.echo.push(await one.terminal.echo(letter));
+    else await one?.types(letter);
     // Not in step with anybody's frames.
     await Bun.sleep(20 + ((i * 7 + k * 5) % 23));
   }
-  if (i % 40 !== 39) return;
-  for (const one of typists) one.terminal.type(FORGET);
+  if (i % A_LINE !== A_LINE - 1) return;
+  for (const one of typists) one.forgets();
   // Else a letter may come again where it still stands, and is not drawn.
   await Bun.sleep(100);
 }
@@ -304,7 +407,15 @@ export function verdict(
   return { extra, may, slower: !(extra <= may) };
 }
 
-/** Whether somebody who types waits longer at `after` than at `before`. */
+/** How much longer a megabyte of the flood may take. A server in Blood has to be as fast as the one in Blood before it,
+ * as far as that one is as fast as itself, or a little would be lost each time. */
+export function floodRoom(rounds: readonly Round[], inBlood: boolean): number {
+  const middle = median(rounds.map(([was, again]) => (was + again) / 2));
+  if (!inBlood) return FLOOD_ROOM * middle;
+  return Math.max(SAME_ROOM * middle, ...rounds.map(([was, again]) => Math.abs(was - again)));
+}
+
+/** Whether somebody who types waits longer at `after` than at `before`, or a flood beside it does. */
 export async function echoGate(
   before: Side,
   after: Side,
@@ -315,6 +426,8 @@ export async function echoGate(
   // GitHub gives one or another, and a letter takes longer on some.
   say(`on ${cpus()[0]?.model ?? "an unknown processor"}`);
   const sides = [before, before, after];
+  // Only such a phux has a place for an edge.
+  const inBlood = carries("edge", before.phux) !== undefined;
   for (const scene of SCENES) {
     if (scene.room === undefined) continue;
     const [middle, slow] = scene.room;
@@ -339,6 +452,18 @@ export async function echoGate(
           `${found.extra.toFixed(2)} more${may}`,
       );
     }
+    if (scene.floods === 0) continue;
+    const each = all.map((round): Round => {
+      const [was, again, is] = round.map((one) => one.flood);
+      return [was ?? Number.NaN, again ?? Number.NaN, is ?? Number.NaN];
+    });
+    const found = verdict(each, floodRoom(each, inBlood));
+    slower ||= found.slower;
+    const lines = each.map((round) => round.map((ms) => ms.toFixed(0)).join(" "));
+    say(
+      `  ${found.slower ? "SLOWER " : ""}ms for a megabyte of the flood ${lines.join(" | ")} · ` +
+        `${found.extra.toFixed(0)} more, may be ${found.may.toFixed(0)}`,
+    );
   }
   return slower;
 }
@@ -359,5 +484,8 @@ function summary(rounds: readonly Measure[]): string {
     `unattended ${each((m) => m.frames)} frames/s ${each((m) => m.kilobytes)} KiB/s`,
     `${each((m) => m.busy * 100)}% cpu`,
     `typing ${each((m) => m.typing)} frames/s`,
+    ...(rounds.some((m) => Number.isFinite(m.flood))
+      ? [`flood ${each((m) => m.flood)} ms/MB`]
+      : []),
   ].join(" · ");
 }
