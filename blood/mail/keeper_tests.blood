@@ -1,0 +1,130 @@
+namespace mail
+
+priv layer NobodyJoined: Joined { fn names() -> Vec<str> fails { Fault } { [] } }
+priv layer BoxJoined: Joined { fn names() -> Vec<str> fails { Fault } { ["box"] } }
+
+priv const BUILD: str = "2.0.0/keeper-9"
+
+priv fn at(dir: std.r#test.TempDir) -> Endpoint { Endpoint.of("${dir.path()}/state", "${dir.path()}/run") }
+
+priv fn kept(at: Endpoint, build: str) -> Keeper needs { Io } fails { Fault } {
+    match move Keeper.open(at, build)? { .Keeps(k) => move k, .Not(_) => fail .Busy }
+}
+
+/// Somebody at the door, who has said `line`.
+priv fn asker(at: Endpoint, line: str) -> Talk needs { Io } {
+    let fd = std.os.unix_connect_nonblocking(at.socket) ?? { return Talk { fd: -1 } }
+    let talk = Talk.of(move fd)
+    talk.says(line, std.sys.Clock.now() + SECOND) ?? {}
+    talk
+}
+
+/// What it hears, or why it hears nothing.
+priv fn hears(t: Talk) -> Reply needs { Io } {
+    defer t.close()
+    let line = t.line(std.sys.Clock.now() + SECOND) catch { why => return .Fault(lost(why.text())) }
+    Reply.of(line) catch { why => return .Fault(why) }
+}
+
+priv fn letter(to: str, id: str) -> Request { .SendMail { thread: "t", from: "a", to: [to.clone()], body: "hi", operation_id: id.clone() } }
+priv fn waits(ms: u64) -> Request { .WaitMail { reader: "@7", timeout_ms: ms, limit: 0 } }
+
+test "a waiter gets the letter that comes, and one that hung up gets none" {
+    provide { std.sys.Host, std.os.Libc, store.Sqlite, store.Disk, NobodyJoined } {
+        let dir = std.r#test.TempDir.new()?
+        defer dir.close_quiet()
+        let at = at(dir)
+        let k = kept(at, BUILD)?
+        let gone = asker(at, waits(60000).line(BUILD))
+        assert k.turn(SECOND) is .None && k.parked.len() == 1
+        gone.close()
+        assert k.turn(SECOND) is .None && k.parked.is_empty()
+        let first = asker(at, waits(60000).line(BUILD))
+        let second = asker(at, waits(60000).line(BUILD))
+        let _ = (k.turn(SECOND), k.turn(SECOND))
+        let sends = asker(at, letter("@7", ONE).line(BUILD))
+        let _ = k.turn(SECOND)
+        assert hears(sends) is .Sent(_) && hears(first) is .Mail(all) && all.len() == 1
+        assert k.parked.len() == 1
+        // Who leaves for good closes those that wait.
+        k.leave(.Idle)
+        assert hears(second) == Reply.Fault(lost(Silence.Closed.text()))
+        assert !(std.sys.Fs.exists(at.socket)?) && !(std.sys.Fs.exists("${above(at.store)}/keeper.pid")?)
+    }
+}
+
+test "there is one keeper, and another build sends it away with the store free" {
+    provide { std.sys.Host, std.os.Libc, store.Sqlite, store.Disk, NobodyJoined } {
+        let dir = std.r#test.TempDir.new()?
+        defer dir.close_quiet()
+        let at = at(dir)
+        let k = kept(at, BUILD)?
+        match move (try Keeper.open(at, BUILD)) { .Ok(.Not(why)) => assert why == Exit.AlreadyRunning, .Ok(.Keeps(k)) => { k.leave(.Idle); assert false }, .Err(_) => assert false }
+        let other = asker(at, "{\"build\":\"3.0.0/keeper-9\",\"request\":{\"op\":\"whatever\"}}\n")
+        let same = asker(at, letter("@7", ONE).line(BUILD))
+        let waiting = asker(at, waits(60000).line(BUILD))
+        let why = k.turn(SECOND)
+        assert why == Option.Some(Exit.Stale)
+        k.leave(.Stale)
+        // What this build had at the door was done. The others may ask again.
+        assert hears(same) is .Sent(_) && hears(other) == Reply.Fault(.Stale { keeper: BUILD }) && hears(waiting) is .Fault(.Stale { .. })
+        let k = kept(at, "3.0.0/keeper-9")?
+        let again = asker(at, letter("@7", ONE).line("3.0.0/keeper-9"))
+        let _ = k.turn(SECOND)
+        assert hears(again) is .Sent(s) && s.idempotent_replay
+        assert k.turn(0) == Option.Some(Exit.Idle)
+        k.leave(.Idle)
+    }
+}
+
+test "what can't be read is refused with the build, and a store that is gone keeps nothing" {
+    provide { std.sys.Host, std.os.Libc, store.Sqlite, store.Disk, BoxJoined } {
+        let dir = std.r#test.TempDir.new()?
+        defer dir.close_quiet()
+        let at = at(dir)
+        let k = kept(at, BUILD)?
+        let odd = asker(at, "{\"build\":\"$BUILD\",\"request\":{\"op\":\"later\"}}\n")
+        let _ = k.turn(SECOND)
+        assert hears(odd) is .Fault(.BadRequest { keeper, .. }) && keeper == Option.Some(BUILD)
+        for (to, id, is_sent) in [("box/@1", ONE, true), ("hub/@1", TWO, true), ("other/@1", "00000000000000000000000000000003", false)] {
+            let one = asker(at, letter(to, id).line(BUILD))
+            let _ = k.turn(SECOND)
+            assert (hears(one) is .Sent(_)) == is_sent
+        }
+        std.sys.Fs.remove(at.store) ?? {}
+        let late = asker(at, letter("@1", ONE).line(BUILD))
+        assert k.turn(SECOND) == Option.Some(Exit.Gone)
+        k.leave(.Gone)
+        assert hears(late) is .Fault(.Stale { .. })
+    }
+}
+
+test "a store that can't be opened is told to who asks" {
+    provide { std.sys.Host, std.os.Libc, store.Sqlite, store.Disk, NobodyJoined } {
+        let dir = std.r#test.TempDir.new()?
+        defer dir.close_quiet()
+        let at = at(dir)
+        folder(above(at.store))
+        std.sys.Fs.write(at.store, std.bytes.of_str("no store at all, but long enough to be looked at as one"))?
+        let k = kept(at, BUILD)?
+        let one = asker(at, waits(0).line(BUILD))
+        let why = k.turn(SECOND)
+        k.leave(.StoreFailed)
+        assert why == Option.Some(Exit.StoreFailed) && hears(one) is .Fault(.Store { .. })
+    }
+}
+
+test "the socket is named as the Rust program names it" {
+    assert fnv1a(std.bytes.of_str("")) == 0xcbf2_9ce4_8422_2325 && fnv1a(std.bytes.of_str("a")) == 0xaf63_dc4c_8601_ec8c
+    assert Endpoint.of("/s", "/r").store == "/s/work/work-v1.sqlite"
+}
+
+test "a caller with no keeper and none to start hears so, and a wait keeps only the rest of its time" {
+    provide { std.sys.Host, std.os.Libc, store.Sqlite, store.Disk } {
+        let dir = std.r#test.TempDir.new()?
+        defer dir.close_quiet()
+        let c = Client { at: at(dir), build: BUILD, starts: .None }
+        assert (try c.asks(waits(0), Patience {})) is .Err(.Keeper { .. })
+    }
+    assert waits(500).after(200) == waits(300) && waits(500).after(900) == waits(0)
+}
