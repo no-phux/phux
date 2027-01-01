@@ -324,25 +324,6 @@ fn failed(error: &io::Error) {
     }
 }
 
-/// Route this thread's records to a log in `dir` (tests only).
-#[cfg(any(test, feature = "testing"))]
-pub fn capture_for_test(dir: &Path, rotate_at: u64) {
-    capture_for_test_with_reads(dir, rotate_at, AuditReads::Summary);
-}
-
-/// Route this thread's records to a log in `dir` with `reads` (tests only).
-///
-/// # Panics
-///
-/// When the log can't be opened.
-#[cfg(any(test, feature = "testing"))]
-#[allow(clippy::expect_used, reason = "tests only")]
-pub fn capture_for_test_with_reads(dir: &Path, rotate_at: u64, reads: AuditReads) {
-    let mut log = AuditLog::open_with_reads(dir, reads).expect("open test audit log");
-    log.rotate_at = rotate_at;
-    TEST_LOG.with(|slot| *slot.borrow_mut() = Some(log));
-}
-
 /// Flush pending summaries and stop routing this thread's records (tests only).
 #[cfg(any(test, feature = "testing"))]
 pub fn release_test_capture() {
@@ -351,4 +332,11 @@ pub fn release_test_capture() {
             let _ = log.flush_summaries();
         }
     });
+}
+
+/// Route this thread's records to `log` (tests only).
+#[cfg(any(test, feature = "testing"))]
+pub(crate) fn capture(mut log: AuditLog, rotate_at: u64) {
+    log.rotate_at = rotate_at;
+    TEST_LOG.with(|slot| *slot.borrow_mut() = Some(log));
 }
