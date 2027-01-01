@@ -291,7 +291,7 @@ test("a job that was cancelled or ran out of time holds back whoever publishes",
   }
 });
 
-test("phux gets its edge, then its name, and Apple's signature after all that changes it", () => {
+test("phux gets its edge and its page, then its name, and Apple's signature after all that changes it", () => {
   const build = workflow("build-cli.yml");
   for (const name of ["build", "mac"]) {
     const all = steps(job(build, name));
@@ -300,7 +300,12 @@ test("phux gets its edge, then its name, and Apple's signature after all that ch
       expect([name, what, found >= 0]).toEqual([name, what, true]);
       return found;
     };
-    const order = [at("blood-edge take"), at("build-name"), at("build-release target")];
+    const order = [
+      at("blood-edge take"),
+      at("blood-carried put page"),
+      at("build-name"),
+      at("build-release target"),
+    ];
     if (name === "mac") {
       const last = order.at(-1) ?? 0;
       const taken = at("blood-carried take edge", last);
@@ -318,7 +323,8 @@ test("phux gets its edge, then its name, and Apple's signature after all that ch
     expect(packing).toEqual(packing.toSorted((a, b) => a - b));
     const making = order.slice(0, -3);
     expect(making).toEqual(making.toSorted((a, b) => a - b));
-    expect(run(all[packing[0] ?? -1] ?? {})).toContain("blood-carried take edge");
+    for (const what of ["edge", "page"])
+      expect(run(all[packing[0] ?? -1] ?? {})).toContain(`blood-carried take ${what}`);
   }
 });
 

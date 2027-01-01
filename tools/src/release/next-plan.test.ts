@@ -19,8 +19,9 @@ test.each<[string[], boolean]>([
   [["tools/src/release/build-name.ts"], true],
   [["THIRD-PARTY-NOTICES.md"], true],
   [["blood/engine/grid/grid.blood"], true],
-  // The page for a browser is not in it.
-  [["blood/web/page/draw.ts"], false],
+  // The page for a browser is in it.
+  [["blood/web/page/draw.ts"], true],
+  [["clients/rune/assets/fonts/JetBrainsMonoNLNerdFontMono-Regular.ttf"], true],
   [["blood/README.md"], false],
   [["crates/phux/tests/server/devices.rs"], false],
   [["blood/client/app/app_tests.blood", "blood/web/page/page.test.ts"], false],

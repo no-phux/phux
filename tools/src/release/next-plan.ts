@@ -20,9 +20,10 @@ const BUILDERS = [
   ".config/{blood-toolchain,lua,sqlite}.json",
   // The packages that blood/cli is made of.
   "blood/{agents,chat,cli,client,config,document,edge,engine,inside,lua,machine,page}/**",
-  "blood/{plugin,server,share,shipped,state,store,terminal,tile,window,wire,words}/**",
+  "blood/{plugin,server,share,shipped,state,store,terminal,tile,web,window,wire,words}/**",
   "tools/src/dev/blood*.ts",
-  "tools/src/blood/{carried,edge-build,sources}.ts",
+  "clients/rune/assets/fonts/JetBrainsMono*",
+  "tools/src/blood/{carried,desk,edge-build,sources,web-app}.ts",
   "tools/src/release/build-name.ts",
   // Beside it in the archive.
   "THIRD-PARTY-NOTICES.md",

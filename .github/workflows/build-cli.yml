@@ -1,5 +1,5 @@
 # Build and package phux for every CLI target (ADR-0176).
-# It is one program in Blood (blood/cli), which carries phux-edge in Rust (build-edge.yml).
+# It is one program in Blood (blood/cli), which carries phux-edge in Rust (build-edge.yml) and the page of `phux web`.
 # Called by release.yml for a stable tag, and by next.yml and blood.yml for a commit of main.
 
 name: build-cli
@@ -102,9 +102,31 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
+  # One for every system. Xcode's clang makes no WebAssembly. Two calls in one run have each their own.
+  page:
+    name: page
+    if: ${{ !inputs.built }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup-bun
+      - *compiler
+      - name: Build the page of phux web
+        run: bun tools/main.ts web-app build "$RUNNER_TEMP/web"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: page-${{ inputs.hosts }}
+          path: ${{ runner.temp }}/web/phux.page
+          if-no-files-found: error
+          overwrite: true
+
   build:
     name: build ${{ matrix.target }}
-    needs: [edge, program]
+    needs: [edge, page, program]
     if: inputs.hosts != 'macos'
     runs-on: ${{ matrix.os }}
     # The oldest that phux promises to run on: all of it is tried here.
@@ -169,9 +191,15 @@ jobs:
         with:
           name: program-${{ matrix.target }}
           path: target/release
-      # Its place is empty until here. Below, a phux whose place stayed empty fails the build.
+      - &page
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: ${{ !inputs.built }}
+        with:
+          name: page-${{ inputs.hosts }}
+          path: target/page
+      # Their places are empty until here. Below, a phux with one that stayed empty fails the build.
       - &edge
-        name: Put the edge into phux
+        name: Put the edge and the page into phux
         if: ${{ !inputs.built }}
         env:
           GH_TOKEN: ${{ github.token }}
@@ -179,6 +207,7 @@ jobs:
           chmod +x target/release/phux
           bun tools/main.ts blood-edge take "$TARGET" "$RUNNER_TEMP/phux-edge"
           bun tools/main.ts blood-carried put edge target/release/phux "$RUNNER_TEMP/phux-edge"
+          bun tools/main.ts blood-carried put page target/release/phux target/page/phux.page
       # A numbered release goes by its version alone. A server of a release goes on only as another one.
       - &name
         name: Write into phux which build it is
@@ -193,9 +222,10 @@ jobs:
           test "$(PHUX_PROBE_BUILD_KIND=1 "$RUNNER_TEMP/asked" --version)" = release
 
       - &portable
-        name: Check that phux and the edge in it run on every supported system
+        name: Check that phux carries its page, and runs on every supported system with its edge
         run: |
           bun tools/main.ts blood-carried take edge target/release/phux "$RUNNER_TEMP/carried-edge"
+          bun tools/main.ts blood-carried take page target/release/phux "$RUNNER_TEMP/carried-page"
           bash packaging/check-binary-portability.sh target/release/phux "$RUNNER_TEMP/carried-edge"
 
       - &pack
@@ -271,8 +301,10 @@ jobs:
 
   mac:
     name: build aarch64-apple-darwin
-    needs: edge
-    if: ${{ !cancelled() && inputs.hosts != 'linux' && needs.edge.result == (inputs.built && 'skipped' || 'success') }}
+    needs: [edge, page]
+    if: >-
+      ${{ !cancelled() && inputs.hosts != 'linux' &&
+      needs.edge.result == (inputs.built && 'skipped' || 'success') && needs.page.result == needs.edge.result }}
     runs-on: xcode-27
     defaults: *bash
     timeout-minutes: 90
@@ -302,6 +334,7 @@ jobs:
       - name: Build phux
         if: ${{ !inputs.built }}
         run: bun tools/main.ts blood-phux "${XDG_CACHE_HOME:-$HOME/.cache}/phux/blood" target/release/phux
+      - *page
       - *edge
       - *name
 
