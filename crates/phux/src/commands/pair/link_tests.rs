@@ -1,6 +1,7 @@
 //! Link rendering: secrets stay out of the query, and the QR fits.
 
-use super::{ServerPins, build_connect_link, build_connect_link_pinned, parse_connect_link};
+use super::link::{ServerPins, build_connect_link, build_connect_link_pinned};
+use super::parse_connect_link;
 
 /// The secrets ride the fragment, which a browser never sends (#2396).
 #[test]
@@ -36,14 +37,14 @@ fn a_larger_qr_is_wider_and_the_scale_stays_inside_the_terminal() {
         Some("AB:CD"),
         &"ab".repeat(32),
     );
-    let small = super::render_qr_scaled(&link, 1).expect("scale 1");
-    let large = super::render_qr_scaled(&link, 2).expect("scale 2");
-    let width = super::art_width;
+    let small = super::qr::render_qr_scaled(&link, 1).expect("scale 1");
+    let large = super::qr::render_qr_scaled(&link, 2).expect("scale 2");
+    let width = super::qr::art_width;
     assert_eq!(width(&large), width(&small) * 2);
     let columns = u16::try_from(width(&small)).unwrap();
-    assert_eq!(super::qr_scale_that_fits(&link, columns), 1);
+    assert_eq!(super::qr::qr_scale_that_fits(&link, columns), 1);
     assert_eq!(
-        super::qr_scale_that_fits(&link, columns.saturating_mul(2)),
+        super::qr::qr_scale_that_fits(&link, columns.saturating_mul(2)),
         2
     );
 }
@@ -53,7 +54,7 @@ fn a_larger_qr_is_wider_and_the_scale_stays_inside_the_terminal() {
 #[test]
 fn the_expiry_line_states_a_single_use_deadline_plainly() {
     let deadline = jiff::Timestamp::from_second(1_800_000_000).ok().unwrap();
-    let mut secret = super::HumanSecret {
+    let mut secret = super::card::HumanSecret {
         credential_id: "cred",
         token: "ab",
         fingerprint: None,
@@ -67,7 +68,7 @@ fn the_expiry_line_states_a_single_use_deadline_plainly() {
         qr: false,
         default_qr: false,
         secret_file: None,
-        surface: super::SecretSurface::Text,
+        surface: super::present::SecretSurface::Text,
         hide_bearer: false,
         after: super::card::AfterMint::Exit,
         guest: None,
