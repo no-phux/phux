@@ -13,15 +13,23 @@ pub fn started_as() -> str needs { std.sys.Process } {
 /// Where the program is that is installed now. A name that was typed without a folder says nothing.
 pub fn installed(named: str) -> str needs { std.sys.Fs, Bsd } { if named.starts_with("/") { named.clone() } else { own_program() } }
 
-/// The program that is installed now, open. `.None` for a script: what runs it opens it by name, when this is closed.
-priv fn image_of(program: str) -> Option<std.os.Fd> needs { std.os.Libc, std.sys.Fs } {
+/// The program that is installed now, open.
+priv fn image_of(program: str) -> Option<std.os.Fd> needs { std.os.Libc } {
     if std.os.target() is .MacOs { return .None }
-    let fd = std.os.from_raw(std.os.Libc.open(program, std.os.O_RDONLY | std.os.O_CLOEXEC, 0) ?? { return .None })
-    let begins = std.bytes.Bytes.new()
-    let _ = std.sys.Fs.read_at(fd, 0, 2, mut begins) ?? 0
-    if std.text.from_utf8_lossy(begins.view_of()) == "#!" { std.os.close_quiet(move fd); return .None }
-    .Some(move fd)
+    .Some(std.os.from_raw(std.os.Libc.open(program, std.os.O_RDONLY | std.os.O_CLOEXEC, 0) ?? { return .None }))
 }
+
+/// Whether Linux starts this file without another program. What starts a script opens it a second time, after the last look,
+/// and a script that starts a server as its child would leave all that runs to a process that is not its parent.
+pub fn is_native(path: str) -> bool needs { std.os.Libc, std.sys.Fs } {
+    let fd = std.os.from_raw(std.os.Libc.open(path, std.os.O_RDONLY | std.os.O_CLOEXEC, 0) ?? { return false })
+    let begins = std.bytes.Bytes.new()
+    let _ = std.sys.Fs.read_at(fd, 0, 4, mut begins) ?? 0
+    std.os.close_quiet(move fd)
+    begins.len() == 4 && std.bytes.load_u32_be(begins.view_of(), 0) == ELF
+}
+/// How a program for Linux begins.
+priv const ELF: u32 = 0x7f454c46
 
 priv fn program_path(fd: std.os.Fd) -> str needs { std.sys.Process } { "/proc/${std.sys.Process.pid()}/fd/${fd.borrow().raw_fd()}" }
 
