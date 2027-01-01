@@ -10,6 +10,8 @@ pub struct Review {
     /// Who asked. None: the server itself, after it ended and started.
     client: Option<u32>,
     ask: Option<client.Apply>,
+    /// The request of `host.review`: it is only read, and nothing runs.
+    read: Option<u32> = .None,
     op: wire.OpRunAgain,
 }
 
@@ -51,8 +53,9 @@ pub fn Host.review_with(mut h: Host, key: wire.BlockKey, review: Review, answer:
 pub fn Host.not_reviewed(mut h: Host, review: Review, no: edge.No) {
     if review.client is .None { return }
     let .Some(client) = review.client else { return }
-    let .Some(ask) = review.ask else { return }
     if h.at(client) is .Some(i) { h.clients[i].calls -= 1 }
+    if review.read is .Some(request) { return h.fails(client, request, .None, misasked(no.message)) }
+    let .Some(ask) = review.ask else { return }
     h.fails(client, ask.request_id, .Some(ask.operation), edge.No { code: .PreconditionFailed, ..no.clone() })
 }
 
@@ -61,6 +64,7 @@ pub fn Host.reviewed(mut h: Host, said: creator.Reviewed) {
     let .Some(at) = (h.calls.all.find_index { c => c.number == said.request_id && c.what is .Review(_) }) else { return }
     let call = h.calls.all.remove(at) ?? { return }
     let .Review(review) = call.what else { return }
+    if review.read is .Some(request) { return h.say_read(review, request, said) }
     if (try h.start_reviewed(review, said)) is .Err(no) { h.not_reviewed(review, no) }
 }
 
@@ -83,6 +87,52 @@ pub fn Host.start_reviewed(mut h: Host, review: Review, said: creator.Reviewed) 
     let then: Then = .Client { client, request_id: ask.request_id }
     h.change_as(ask.operation, caller, viewer.rights, .Op(op), beside, then) catch { why => fail edge.No.refused(why, h.m, viewer, h.at) }
     h.clients[i].calls -= 1
+}
+
+/// What `host.review` answers. All text in it is as it was saved.
+@derive(std.Json)
+priv struct StartRead {
+    argv: Vec<str>, directory: Option<str>, env_names: Vec<str>, note: Option<str>, whole: Option<str>, is_cut: bool, needs_owner: bool,
+    /// Whether who asked may say so. A program in a block may not.
+    may_agree: bool,
+    revision: u64,
+    options_digest: str,
+}
+
+/// The most of it that is shown, and of one text.
+priv const MOST_READ: u64 = 256 * 1024
+priv const MOST_SHOWN: u64 = 4096
+
+/// Reads what a block would run, for a person who may then agree to it.
+pub fn Host.read_start(mut h: Host, i: u64, request: u32, block: wire.BlockKey) fails { edge.No } {
+    let row = h.seen_block(i, wire.BlockRef { host: h.m.host, block })?
+    if state.may_be_running(row) { fail edge.No.new(.PreconditionFailed, "still_running", "it is still running") }
+    h.clients[i].calls += 1
+    let op = wire.OpRunAgain { block, expected: row.revision }
+    h.review(Review { block, revision: row.revision, client: .Some(h.clients[i].id), ask: .None, read: .Some(request), op })
+}
+
+pub fn Host.say_read(mut h: Host, review: Review, request: u32, said: creator.Reviewed) {
+    let .Some(i) = h.at(review.client ?? { return }) else { return }
+    h.clients[i].calls -= 1
+    let one = said.summary
+    let length = if one.directory is .Some(d) { d.len() } else { 0 }
+    for text in one.argv { length += text.len() }
+    for text in one.env_names { length += text.len() }
+    if length > MOST_READ { return h.fails(h.clients[i].id, request, .None, misasked("what it would run is too long to show")) }
+    let (whole, is_cut) = (one.whole.clone(), false)
+    if one.whole is .Some(text) { if text.len() > MOST_SHOWN {
+        let kept = text.floor_char_boundary(MOST_SHOWN)
+        whole = .Some("${text[..kept]}… (cut: ${text.len() - kept} more bytes)")
+        is_cut = true
+    } }
+    let may_agree = h.clients[i].viewer.rights.is_owners && h.clients[i].viewer.is_person && h.clients[i].caller.block is .None
+    let digest = wire.Digest { bytes: std.crypto.sha256(said.options.bytes) }.text()
+    let read = StartRead {
+        argv: one.argv.clone(), directory: one.directory.clone(), env_names: one.env_names.clone(), note: one.note.clone(), whole, is_cut,
+        needs_owner: said.needs_owner, may_agree, revision: review.revision.n, options_digest: digest,
+    }
+    h.say(h.clients[i].id, server.BlockResult { request_id: request, result: json_of(std.json.encode(read)) })
 }
 
 /// Why nobody can say that a person asks, if so.

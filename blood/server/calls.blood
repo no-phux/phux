@@ -160,10 +160,3 @@ priv fn without_words(said: Result<wire.Opaque, edge.No>, is_call: bool, no: edg
         .Err(was) => .Err(edge.No { outcome: was.outcome, ..no.clone() }),
     }
 }
-
-// ---- What the host itself can be asked ----
-
-/// None yet: the methods of the host come with what they are about.
-priv fn host_methods() -> Vec<wire.MethodSpec> { [] }
-
-pub fn Host.host_method(mut _h: Host, _i: u64, ask: Use) fails { edge.No } { fail not_yet(ask.method) }

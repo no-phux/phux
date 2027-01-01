@@ -72,6 +72,8 @@ pub struct Host {
     /// Closes that could not end are not tried before this.
     pub closes_again: u64 = 0,
     pub places: Places,
+    /// When somebody said that it is ended now and started again right after.
+    pub returns: Option<u64> = .None,
 }
 
 pub fn Host.new(move m: state.Model, server: wire.InstanceId, name: str, home: str, seed: [u8; 32], journal: u64) -> Host {
@@ -198,8 +200,16 @@ pub fn Host.announce(mut h: Host, news: edge.News) {
     }
 }
 
+/// So long after `host.returns` an end is one that the next server follows.
+priv const RETURNS_WITHIN_NS: u64 = 10_000_000_000
+
 /// The server ends.
-pub fn Host.parts(mut h: Host) { for i in 0..h.clients.len() { h.clients[i].go(.ServerShutdown, "the server is shutting down") } }
+pub fn Host.parts(mut h: Host) {
+    let returns = if h.returns is .Some(at) { h.now < at + RETURNS_WITHIN_NS } else { false }
+    for i in 0..h.clients.len() {
+        if returns { h.clients[i].go(.Restarting, "the server is restarting") } else { h.clients[i].go(.ServerShutdown, "the server is shutting down") }
+    }
+}
 
 pub fn Client.go(mut c: Client, reason: wire.DetachReason, message: str) {
     c.out.say(server.Detached { reason: .Some(reason.number()), message: .Some(message.clone()) })

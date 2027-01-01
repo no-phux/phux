@@ -1,0 +1,56 @@
+/// What the host itself can be asked: the methods that `BLOCK_READ` and `BLOCK_CALL` have for no block.
+namespace phuxd
+
+/// How they are asked and answer: JSON.
+priv const JSON: str = "host.json/1"
+priv const WITHIN_MS: u32 = 100_000
+
+/// Every verb: only for who may do everything.
+priv fn all_verbs() -> wire.Need {
+    wire.Need { verbs: [wire.Open<wire.Verb>.Known(v) for v in [wire.Verb.Inventory, .Observe, .Create, .Bind, .Input, .Signal, .Organize, .Terminate]], class: .None }
+}
+
+priv fn nothing() -> wire.Need { wire.Need { verbs: [], class: .None } }
+
+priv fn spec_of(name: str, effect: wire.Effect, need: wire.Need) -> wire.MethodSpec {
+    wire.MethodSpec { name: name.clone(), effect: .Known(effect), need: need.clone(), drives: false, on_session: false, repeat: .Known(.Safe), timeout_ms: WITHIN_MS }
+}
+
+priv fn host_methods() -> Vec<wire.MethodSpec> {
+    [
+        spec_of("host.awake", .Read, needs(.Observe)),
+        spec_of("host.listeners", .Read, needs(.Input)),
+        spec_of("host.computers", .Read, all_verbs()),
+        spec_of("host.review", .Read, all_verbs()),
+        spec_of("host.returns", .Write, all_verbs()),
+    ]
+}
+
+@derive(std.Json)
+priv struct Listeners { schema_version: u32 = 1, listeners: Vec<str> = [] }
+@derive(std.Json)
+priv struct ReviewAsked { block: str }
+
+pub fn Host.host_method(mut h: Host, i: u64, ask: Use) fails { edge.No } {
+    if ask.args.format != JSON { fail misasked("${ask.method} is asked in $JSON") }
+    match ask.method {
+        // It never keeps the computer awake, and nobody reaches it from elsewhere yet.
+        "host.awake" => h.say_json(i, ask, "null"),
+        "host.listeners" => h.say_json(i, ask, std.json.encode(Listeners {})),
+        "host.computers" => h.say_json(i, ask, "[]"),
+        "host.returns" => { h.returns = .Some(h.now); h.say_json(i, ask, "null") },
+        "host.review" => {
+            let asked = std.json.decode_bytes<ReviewAsked>(ask.args.bytes) ?? { fail misasked("its arguments can't be read") }
+            h.read_start(i, ask.request_id, wire.BlockKey.from_text(asked.block) ?? { fail misasked("that is no block") })?
+        },
+        _ => fail not_yet(ask.method),
+    }
+}
+
+pub fn misasked(why: str) -> edge.No { edge.No.new(.InvalidCommand, "refused", why) }
+
+pub fn Host.say_json(mut h: Host, i: u64, ask: Use, json: str) {
+    h.say(h.clients[i].id, server.BlockResult { request_id: ask.request_id, result: json_of(json), operation: ask.operation })
+}
+
+pub fn json_of(json: str) -> wire.Opaque { wire.Opaque { format: JSON, bytes: std.bytes.of_str(json) } }
