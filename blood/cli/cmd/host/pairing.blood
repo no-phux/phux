@@ -125,7 +125,7 @@ pub fn Adding.over_ssh(a: Adding, c: Add, to: str, port: Option<u16>, mut out: p
     let e = match try c.enrolls(a.name, to, port, out.json) { .Ok(e) => e, .Err(no) => { a.put_right(mut out); fail no } }
     a.records(e, e.fields(c.session, .Some(to.clone())), mut out)?
     let said = e.report(e.client_cert)
-    if begun(a.name) is .Some(b) { a.settles(b, mut said, mut out) }
+    if noted(a.name).begun is .Some(b) { a.settles(b, mut said, mut out) }
     registered(found(a.name, .Some(.Remote), "show")?, e.how(), mut out, Registered { notes: e.notes(to), key: said })
 }
 
@@ -133,9 +133,9 @@ pub fn Adding.over_ssh(a: Adding, c: Add, to: str, port: Option<u16>, mut out: p
 pub fn Adding.settles(a: Adding, b: Begun, mut said: Enrollment, mut out: phux.Out) needs { phux.Io } {
     if b.is_shared(a.name) { said.warnings.push("the key before this one stays for now: another entry names it") }
     let .Some(fresh) = b.unsettled(a.name) else { a.put_right(mut out); return }
-    let .Some(s) = b.settled(a.name, fresh, mut out) else { said.warnings.push("the key before this one is not taken back"); return }
+    if b.is_shared(a.name) { a.put_right(mut out); return }
+    let .Some(s) = a.settled(b, fresh, mut out) else { said.warnings.push("the key before this one is not taken back"); return }
     said.settles(s)
-    a.is_done()
 }
 
 /// Writes the entry, and the new key into each linked computer that showed the one before. What is not written is taken back.

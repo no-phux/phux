@@ -171,3 +171,43 @@ fn a_key_that_another_entry_names_goes_after_it() -> Tested {
     assert!(said.contains(now[0].as_str().ok_or("no id")?), "{said}");
     both.ends()
 }
+
+/// A connection that drops is no reason to forget it, and neither is a new name.
+#[test]
+fn a_key_that_could_not_be_taken_back_goes_later() -> Tested {
+    if !is_here() {
+        return Ok(());
+    }
+    let both = Enrolled::new()?;
+    let refuses = both.near.home.path().join("refuses");
+    let mut owed = vec![both.adds()?["credential_id"].clone()];
+    fs::write(&refuses, "")?;
+    // What a second one leaves is added to what the first one left.
+    for _ in 0..2 {
+        both.loses("token-file")?;
+        let added = both.adds()?;
+        assert_eq!(added["status"], "enrolled", "{added}");
+        assert_eq!(added["previous_revoked"], false, "{added}");
+        for id in &owed {
+            both.doctor_names(id)?;
+        }
+        owed.push(added["credential_id"].clone());
+    }
+    let now = owed.pop().ok_or("no key")?;
+    assert_eq!(both.known("active")?.len(), 3);
+
+    both.does(&["host", "rename", "box", "crate"])?;
+    let said = both.phux(&["doctor", "--json"])?.out;
+    assert!(said.contains("--name crate"), "{said}");
+    both.does(&["host", "rename", "crate", "box"])?;
+    for id in &owed {
+        both.doctor_names(id)?;
+    }
+    fs::remove_file(refuses)?;
+    assert_eq!(both.adds()?["status"], "kept");
+    both.is_let_in_as(&now)?;
+    assert_eq!(both.files()?, Enrolled::files_of(&now)?);
+    let said = both.phux(&["doctor", "--json"])?.out;
+    assert!(!said.contains("broke off"), "{said}");
+    both.ends()
+}
