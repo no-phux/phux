@@ -211,7 +211,7 @@ fn a_paired_device_reaches_2_0_beside_a_1x_server() -> Result<(), Box<dyn Error>
     let beside = |at: SocketAddr| SocketAddr::new(at.ip(), at.port() + 2);
     for (kind, at) in [("quic", quic), ("wss", web)] {
         let open = format!(
-            "{kind} {} for {at} while phux 1.x has that port",
+            "{kind} {} for {at} while that port is kept for phux 1.x",
             beside(at)
         );
         until(&open, || {
@@ -227,7 +227,7 @@ fn a_paired_device_reaches_2_0_beside_a_1x_server() -> Result<(), Box<dyn Error>
     assert_eq!(made.code, Some(0), "{made:?}");
     let doctor = here.phux(&["doctor"])?;
     assert!(
-        doctor.out.contains("while phux 1.x has that port"),
+        doctor.out.contains("while that port is kept for phux 1.x"),
         "{doctor:?}"
     );
 
@@ -280,7 +280,10 @@ fn a_paired_device_reaches_2_0_beside_a_1x_server() -> Result<(), Box<dyn Error>
     // And while nobody has that one.
     finds_it()?;
     let status = here.phux(&["status"])?.out;
-    assert!(status.contains("while phux 1.x has that port"), "{status}");
+    assert!(
+        status.contains("while that port is kept for phux 1.x"),
+        "{status}"
+    );
     here.stops()?;
     new.wait()?;
     Ok(())

@@ -166,7 +166,7 @@ impl RemoteListenerSlot {
     #[must_use]
     pub fn stand_in_label(&self) -> Option<String> {
         let addr = self.instead_of.as_ref()?;
-        Some(format!("for {addr} while phux 1.x has that port"))
+        Some(format!("for {addr} while that port is kept for phux 1.x"))
     }
 
     /// A transport that was asked for and did not bind.
