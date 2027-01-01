@@ -38,7 +38,7 @@ export RUSTFLAGS="$rustflags"
 export PHUX_RELEASE_ARTIFACT=1
 # next and blood ship commits. A numbered release takes the time for whole-program optimization. Without
 # it a flood took the same processor time on both servers, and a typed key the same delay, within the noise.
-# The edge always takes it: without, it has 44 MB instead of 29, and phux has room for 32 MiB.
+# The edge always takes it: without, it has 44 MB instead of 33.8, and phux has room for 48 MiB.
 [[ $channel == stable || $program == phux-edge ]] || export CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
 # The mold of Ubuntu 22.04 takes --strip-debug for --strip-all, and a crash report would name no function.
 # So it strips nothing, and binutils takes the debug information out.
