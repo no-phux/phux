@@ -4,8 +4,8 @@
 come in. It is the Rust code that was in `crates/phux-server`. `phuxd`, the server in [Blood](../../blood/server),
 knows no network. It sees connections on this computer, and for each one who is there.
 
-The edge reads frame lengths, and of a way to another computer the first message in each direction. It never looks
-at what kind of block a frame is about, so a new kind needs nothing here.
+The edge reads frame lengths, and of a way to another computer the first message in each direction. It never looks at
+what kind of block a frame is about, so a new kind needs nothing here.
 
 ## Two sockets
 
@@ -17,13 +17,14 @@ at what kind of block a frame is about, so a new kind needs nothing here.
   when the line is read.
 
 Whoever reads such a line takes one descriptor and compares the numbers, also when it then refuses the line: the
-descriptor is closed then. If none is there, its number is another one, it came cut (`MSG_CTRUNC`, as when this process has no
-descriptor free), it came with fewer bytes, or one is there that no line is about, the two no longer agree on who is who.
-Then the edge ends, and all its connections with it. This holds in both directions.
+descriptor is closed then. If none is there, its number is another one, it came cut (`MSG_CTRUNC`, as when this
+process has no descriptor free), it came with fewer bytes, or one is there that no line is about, the two no longer
+agree on who is who. Then the edge ends, and all its connections with it. This holds in both directions.
 
 The edge moves both away from 0 and 1 at once, closed on exec, so that no `ssh` it starts has them. `phuxd` closes its
-ends on exec too, except for its own upgrade, so no shell has them. The first line each way is `{"edge": BUILD}` and
-`{"server": BUILD}`. They are always one build: another one is refused. A line that can't be read ends the edge.
+ends on exec, so neither a shell nor its own next program has them. The first line each way is `{"edge": BUILD}` and
+`{"server": BUILD}`. They are always one build: another one is refused. A line that can't be read ends the edge, and
+so does one of more than 1 MiB, before room is made for it.
 
 ## Who is there
 
@@ -40,8 +41,9 @@ does the edge make a socket pair, keep one end, and hand over the other with
 links: it only looks, and at that session or block, if it is older than the link.
 
 Every field is always there. One that means more rights when it is empty says so in words: `"until": null` has no end,
-`"shows": null` is not held to one thing, `"for": null` acts for nobody else, `"looks": false` may do more than look. Where one is
-missing, unknown or of another type, that connection is refused, and the others go on. The same holds for `within` in
+`"shows": null` is not held to one thing, `"for": null` acts for nobody else, `"looks": false` may do more than look.
+Where one is missing, unknown or of another type, that connection is refused, and the others go on. So is one whose
+`who` does not fit in a line: nothing in it is ever left out or made `null` for room. The same holds for `within` in
 `carry`, where `null` is the owner.
 
 Why nobody else can say this:
@@ -54,35 +56,36 @@ Why nobody else can say this:
 It is no wall against the edge itself: it runs as the user, and could connect to the public socket as the user's own
 program. That is how a hub reaches this computer, and stays as it is.
 
-Nor is it one against other programs of this user that may trace it or take its descriptors. Such a program can already
-reach the public socket as the user, so it gains little. The exception is a program that `phuxd` knows by its process and
-gives less, as one in a block. Today's server has the same limit. On Linux the edge makes itself not dumpable, which
-closes this way there.
+Nor is it one against other programs of this user that may trace it or take its descriptors. Such a program can
+already reach the public socket as the user, so it gains little. The exception is a program that `phuxd` knows by its
+process and gives less, as one in a block. Today's server has the same limit. On Linux the edge makes itself not
+dumpable, which closes this way there.
 
-**Taking back.** The edge watches the records. `{"gone": 7, "why": "revoked" | "expired"}` ends a client at once, whatever it
-has sent already; one whose record now gives less has to come again. `phuxd` keeps `until` by its own clock, so an edge
-that hangs extends nothing. `{"paired": [who, …]}` lists what everybody who is paired may do, here or not, after each
-change, and `null` while that can't be read. `phuxd` needs it before it lets someone move a block to where others gain
-by it; with `null` only the owner does.
+**Taking back.** The edge watches the records. `{"gone": 7, "why": "revoked" | "expired"}` ends a client at once,
+whatever it has sent already; one whose record now gives less has to come again. `phuxd` keeps `until` by its own
+clock, so an edge that hangs extends nothing. `{"paired": [who, …]}` lists what everybody who is paired may do, here
+or not, after each change, and `null` while that can't be read. `phuxd` needs it before it lets someone move a block
+to where others gain by it; with `null` only the owner does. If this list does not fit in a line, it is `null` too,
+which gives less.
 
-**When the records can't be read.** As today. Nobody new comes in on a record that can't be read. Those who are connected
-stay while it is only for a moment, and for 5 s (`REGISTRY_GRACE`) when the file is missing, broken or open to others; then all who are here on
-its word end. Their `until` counts all the time. The list of browser guests and the tokens give no verdict while they
-can't be read, so those stay until their end, as today.
+**When the records can't be read.** As today. Nobody new comes in on a record that can't be read. Those who are
+connected stay while it is only for a moment, and for 5 s (`REGISTRY_GRACE`) when the file is missing, broken or open
+to others; then all who are here on its word end. Their `until` counts all the time. The list of browser guests and
+the tokens give no verdict while they can't be read, so those stay until their end, as today.
 
-**When the watching stops.** Stricter than today. Watching runs in the one loop that lets people in and it reports each round, every
-250 ms while somebody is here. If it panics, returns, or has not finished a round for 10 s, the edge exits, and with it every connection that
-it vouched for. `phuxd` starts a new one.
+**When the watching stops.** Stricter than today. Watching runs in the one loop that lets people in and it reports
+each round, every 250 ms while somebody is here. If it panics, returns, or has not finished a round for 10 s, the edge
+exits, and with it every connection that it vouched for. `phuxd` starts a new one.
 
 ## Backpressure
 
 The socket pair is all of it. The edge holds one frame for each direction and reads the next when that one is written,
-so a slow network fills the pair, then what waits in `phuxd`, and there the rules for any client hold (1 MiB, 32 MiB). The
-pair is small (32 KiB) so that a key's answer does not stand behind much. The words carry no bytes of clients, and one
-slow connection never holds up another. Limits on handshakes and of 32 connections for each device stay here.
+so a slow network fills the pair, then what waits in `phuxd`, and there the rules for any client hold (1 MiB, 32 MiB).
+The pair is small (32 KiB) so that a key's answer does not stand behind much. The words carry no bytes of clients, and
+one slow connection never holds up another. Limits on handshakes and of 32 connections for each device stay here.
 
-The end goes the same way: `phuxd` writes its last frame and closes. The edge sends the rest, waits up to 2 s for the other
-side to hang up, and closes.
+The end goes the same way: `phuxd` writes its last frame and closes. The edge sends the rest, waits up to 2 s for the
+other side to hang up, and closes.
 
 ## When one of them ends
 
@@ -90,33 +93,36 @@ side to hang up, and closes.
 | --- | --- |
 | The edge dies | Its connections end, as when a network fails, and clients come back by themselves. Nothing that runs is touched. `phuxd` starts it again: at once, then after 1 s, doubling up to 30 s. Until then `phux status` says that nobody can connect from outside. |
 | `phuxd` dies | The words end, and the edge exits without another word. It never goes on alone. |
-| `phuxd` is upgraded | `{"hold": true}`: who comes waits at the door. `{"hold": false}` if it is called off. Else `{"ends": "restarting"}`: the edge closes its listeners, sends what is left, and exits within 2 s, or is killed by its pid. The new `phuxd` starts its own. Clients from outside connect again, as at an upgrade today. |
+| `phuxd` is upgraded | `{"hold": true}`: who comes waits at the door. `{"hold": false}` if it is called off. Else `{"ends": "restarting"}`: the edge closes its listeners, sends what is left, and exits. `phuxd` waits for that before its exec, for 2 s at most, and then kills it by its pid, so that the new program has no child that it does not know. The new `phuxd` starts its own. Clients from outside connect again, as at an upgrade today. |
 | Only the edge is new | There is no such case: both are of one build and are replaced together. |
 | There is no edge | `phuxd` works for this computer. A start with `--quic` or `--listen` fails and says why. |
 
 ## Ways out
 
-**For a client of `phuxd`** whose first message is `TO` another computer: `phuxd` checks what the client may do and hands the whole
-connection over, with what was read of it: `{"carry": 9, "fd": 4, "to": "box", "request": 1, "within": null, "had": "…"}`.
-`within` is what a paired device may do there at most, and `null` for the owner. From then on no byte of it passes
-through `phuxd`. The edge dials, stamps `within` into `HELLO`, and holds the far server to it, as `server/way.rs` does
-today. It says `{"reached": "box", "host": "…"}` when it learns which host that is. Taking back works as above.
+**For a client of `phuxd`** whose first message is `TO` another computer: `phuxd` checks what the client may do and
+hands the whole connection over, with what was read of it: `{"carry": 9, "fd": 4, "to": "box", "request": 1, "within":
+null, "had": "…"}`. `within` is what a paired device may do there at most, and `null` for the owner. This is only for
+a connection whose very first message is `TO`, so `phuxd` owes it no answer then, and has said nothing on it. `had` is
+what was read behind that message, in base64: 64 KiB at most, which is one read. With more the connection is refused.
+From then on no byte of it passes through `phuxd`. The edge dials, stamps `within` into `HELLO`, and holds the far
+server to it, as `server/way.rs` does today. It says `{"reached": "box", "host": "…"}` when it learns which host that
+is. Taking back works as above.
 
 **For a command** (`phux attach box`, `--remote`) no server is needed. The command starts `phux-edge pipe box` with a
-socket pair as descriptor 0. The first line back is empty when it got there, or `sign-in WHY`, `refused WHY` or `lost WHY`, as
-with `phux host-pipe` today. Then frames follow as on the local socket. `ssh` can still ask on the terminal. Each new try is
-a new pipe. Keys and tokens never come into the command's own process.
+socket pair as descriptor 0. The first line back is empty when it got there, or `sign-in WHY`, `refused WHY` or `lost
+WHY`, as with `phux host-pipe` today. Then frames follow as on the local socket. `ssh` can still ask on the terminal.
+Each new try is a new pipe. Keys and tokens never come into the command's own process.
 
-**Pairing and records** (`phux pair`, `host`, `workload`) are commands of `phux-edge` that work on the files, as they do now.
-The command line passes them on.
+**Pairing and records** (`phux pair`, `host`, `workload`) are commands of `phux-edge` that work on the files, as they
+do now. The command line passes them on.
 
 ## The other words
 
-To the edge: `{"config": true}` (read it again), `{"door": {…}}` (a QUIC door for one attach), `{"links_end": KEY}` (the block of these
-browser links is gone). To the server: `{"listeners": […]}`, as `phux status` shows them, after each change, and
-`{"computers": […]}`. What needs an answer has a number, `"ask": N`, which comes back with it.
+To the edge: `{"config": true}` (read it again), `{"door": {…}}` (a QUIC door for one attach), `{"links_end": KEY}`
+(the block of these browser links is gone). To the server: `{"listeners": […]}`, as `phux status` shows them, after
+each change, and `{"computers": […]}`. What needs an answer has a number, `"ask": N`, which comes back with it.
 
 ## What stays fixed
 
 X25519MLKEM768 only. An existing P-256 authority goes on working and is never issued anew by itself.
-`workload/material.rs` keeps its own check of signatures.
+`workload/material.rs` keeps its own check of signatures. 

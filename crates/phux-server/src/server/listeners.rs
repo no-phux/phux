@@ -11,7 +11,6 @@ use std::fmt;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use phux_config::{ConnectorConfigEntry, PolicyCfg};
 use phux_core::actor::Actor;
 use phux_core::block::{Block, BlockKey, Caller, Evidence, Model};
 use phux_protocol::ids::ResourceKey;
@@ -20,6 +19,7 @@ use phux_protocol::wire::RemoteListenerSlot;
 use phux_protocol::wire::frame::ErrorCode;
 use tokio_util::sync::CancellationToken;
 
+use super::Listen;
 use super::client::Client;
 use super::host::{Host, Server};
 use super::old::Old;
@@ -31,26 +31,12 @@ use crate::edge::No;
 use crate::policy::{ConnectionGrant, PolicyEngine, ScopedPolicy};
 use crate::runtime::{Home, IsBehind, Listening, ServerEnv, ServerError};
 use crate::transport::Incoming;
-use crate::transport::iroh::IrohListen;
 use crate::transport::quic::QuicListener;
 use crate::workload::{RegistryObservation, ReloadingWorkloadRegistry};
 
 /// How many connections one device may have at once. Each may keep up to 32 MB
 /// waiting that it does not read.
 pub(super) const SEATS: usize = 32;
-
-/// Where a server is reached beside its socket. Nowhere by default.
-#[derive(Debug, Clone, Default)]
-pub struct Listen {
-    /// What the person's config says about others.
-    pub policy: PolicyCfg,
-    /// The addresses, and where the certificates, tokens and records are.
-    pub env: ServerEnv,
-    /// The relays that it is reached through.
-    pub connectors: Vec<ConnectorConfigEntry>,
-    /// The iroh endpoint, if it has one.
-    pub iroh: Option<IrohListen>,
-}
 
 /// Who decides about whoever comes, and where they may. A server that `goes_on`
 /// from another keeps what runs in it whatever the config says, and is then
