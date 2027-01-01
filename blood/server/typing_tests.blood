@@ -75,3 +75,25 @@ test "nor for another's view: neither for its picture nor for what is typed ther
         assert hears(mut h, client) is .Some(_) && h.views.of_client(client).is_empty()
     }
 }
+
+test "input that nobody answered before an upgrade is not typed again after it" {
+    provide { std.sys.Host } {
+        let (h, blocks, client) = two_programs()?
+        h.ask(client, sends(h, blocks[0], 7))
+        let memory = h.memory([])
+        // The next server has the same records, and the same client comes back with the same request.
+        let (next, _, again) = two_programs()?
+        next.knows_again(std.json.Value.parse(memory)?)
+        next.ask(again, sends(next, blocks[0], 8))
+        assert next.makers[0].told.is_empty()
+        let .Some(.Failed(said)) = hears(mut next, again) else { fail Misread { why: "no such answer" } }
+        assert said.request_id == Option.Some(8) && said.outcome == Option.Some(.Unknown)
+        // One that was refused is refused again, for the same reason.
+        h.input_became(OPERATION, .None, .NoReader, .Some("codex"))
+        let (last, _, third) = two_programs()?
+        last.knows_again(std.json.Value.parse(h.memory([]))?)
+        last.ask(third, sends(last, blocks[0], 9))
+        let .Some(.Failed(said)) = hears(mut last, third) else { fail Misread { why: "no such answer" } }
+        assert said.message.contains("codex")
+    }
+}

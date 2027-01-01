@@ -30,11 +30,13 @@ pub struct Sent { priv all: Vec<One> = [], priv typed: Vec<Typed> = [], priv num
 
 pub fn Sent.new() -> Sent { Sent {} }
 
-/// What is known of those that are over, for the next server.
+/// All of them, for the next server. It can't tell what became of one that its block did not answer yet, and types none
+/// of them again.
 pub fn Sent.texts(s: Sent) -> Vec<str> {
     let out: Vec<str> = []
     for one in s.all {
-        if one.said is .Some(said) { out.push("{\"operation\":${text_of(one.operation)},\"by\":${text_of(one.by)},\"block\":${text_of(one.block)},\"verdict\":\"${snake("${said.verdict}")}\"}") }
+        let said = one.said.clone() ?? Said { verdict: .Unknown }
+        out.push("{\"operation\":${text_of(one.operation)},\"by\":${text_of(one.by)},\"block\":${text_of(one.block)},\"verdict\":\"${snake("${said.verdict}")}\",\"why\":${std.json.encode(said.why)}}")
     }
     out
 }
@@ -46,7 +48,7 @@ pub fn Sent.know(mut s: Sent, one: std.json.Value) {
     let verdict = [wire.InputVerdict.Taken, .NotTaken, .Refused, .NoReader, .Held, .Unknown].find({ v => snake("$v") == was }) ?? { return }
     s.all.push(One {
         operation: wire.part_from<wire.OperationId>(part_in(one, "operation")) ?? { return }, by: wire.part_from<wire.PrincipalId>(part_in(one, "by")) ?? { return },
-        block: wire.part_from<wire.BlockKey>(part_in(one, "block")) ?? { return }, waiting: [], said: .Some(Said { verdict: verdict }),
+        block: wire.part_from<wire.BlockKey>(part_in(one, "block")) ?? { return }, waiting: [], said: .Some(Said { verdict, why: word(one, "why") }),
     })
 }
 
