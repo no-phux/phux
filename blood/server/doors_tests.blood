@@ -8,7 +8,7 @@ priv fn starting(move outside: Outside, dir: str) -> Loop needs { Io } fails { s
     let phux = std.os.unix_listen_with_mode(std.path.join(dir, "s"), 1, 0o600) catch { why => { outside.close(); fail why } }
     let poll = std.sys.Poll.open() catch { why => { outside.close(); std.os.close_quiet(move phux); fail why } }
     let shells = Shells.new(Whose.Maker(0).token().raw, terminal.Settings { env: env.clone(), shell: "/bin/sh" }, agents.Now { at: wire.Stamp { n: 0 }, ns: 0 }, book_from(env, mut notes))
-    Loop { poll, doors: Doors { phux, aloud: .None }, conns: [], next: 1, shut_until: .Some(NEVER), alone_since: .None, ends: .None, shells, sessions: Sessions.new(1 << 20), outside, upgrade: .None, lock: -1, inhibitor: Inhibitor {}, socket: "" }
+    Loop { poll, doors: Doors { phux, aloud: .None }, conns: [], next: 1, shut_until: .Some(NEVER), alone_since: .None, ends: .None, shells, sessions: Sessions.new(1 << 20), outside, upgrade: .None, lock: -1, inhibitor: Inhibitor {}, socket: "", shares: Shares.new(""), ports: Ports.new(), keys: Keys.open("", false, mut notes) }
 }
 
 test "who comes from outside before the doors are open is heard once they are, unless its record is gone by then" {

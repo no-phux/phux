@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ROOT } from "../lib/repo.ts";
-import { name } from "./build-name.ts";
+import { name, release } from "./build-name.ts";
 
 const MARK = "phux says which build it is here";
 const program = (): Buffer =>
@@ -28,6 +28,17 @@ test("512 commits fit, and what is no name is refused", () => {
   const twice = Buffer.concat([program(), program()]);
   expect(() => name(twice, "blood", sha("a"), [])).toThrow("no one place");
   expect(() => name(program().subarray(0, 900), "blood", sha("a"), [])).toThrow("cut short");
+});
+
+test("a program in Blood says that it was handed out", () => {
+  const mark = "phux is handed out by packaging:";
+  const phux = Buffer.from(`before${mark}0after`);
+  release(phux);
+  expect(phux.toString()).toBe(`before${mark}1after`);
+  expect(() => release(Buffer.from("phux"))).toThrow("no one place");
+  expect(() => release(Buffer.concat([phux, phux]))).toThrow("no one place");
+  const blood = readFileSync(join(ROOT, "blood/config/place/build.blood"), "utf8");
+  expect(blood).toContain(`b"${mark}"`);
 });
 
 test("phux lays it out so", () => {

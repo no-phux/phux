@@ -320,7 +320,7 @@ fn a_program_that_can_not_run_replaces_nothing() -> Tested {
     let bad = [
         "exit 3",
         // It says of itself what it should, and can't go on from anything.
-        "[ -z \"$PHUX_PROBE_BUILD_KIND\" ] || echo dev; [ -z \"$PHUX_PROBE_UPGRADE_BLOB\" ]",
+        "[ -z \"$PHUX_PROBE_BUILD_KIND\" ] || echo local; [ -z \"$PHUX_PROBE_UPGRADE_BLOB\" ]",
     ];
     for (bad, word) in bad.into_iter().zip(["first", "second"]) {
         install(&installed, |at| {
@@ -346,7 +346,7 @@ fn a_program_with_another_engine_gets_pictures() -> Tested {
     shows(&server, &at, "drawn");
     let got = server.home.path().join("got");
     let reads_none = format!(
-        "[ -z \"$PHUX_PROBE_BUILD_KIND\" ] || echo dev; [ -n \"$PHUX_PROBE_UPGRADE_BLOB\" ] || exit 0; \
+        "[ -z \"$PHUX_PROBE_BUILD_KIND\" ] || echo local; [ -n \"$PHUX_PROBE_UPGRADE_BLOB\" ] || exit 0; \
          cat >> '{}'; exit 1",
         got.display(),
     );

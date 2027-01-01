@@ -272,9 +272,9 @@ pub fn Terminals.stay(mut ts: Terminals) needs { Tty } {
 
 /// What the next process needs of it, and the descriptor that goes with that while its program runs. It is open
 /// for a program that this process becomes.
-pub fn Terminals.carry(mut ts: Terminals, n: u64, now: u64) -> (Carried, Option<i32>) needs { Runs } fails { Refused } {
+pub fn Terminals.carry(mut ts: Terminals, n: u64, now: u64, drawn: bool = false) -> (Carried, Option<i32>) needs { Runs } fails { Refused } {
     if ts.find(n) is .Some(i) {
-        let c = ts.all[i].t.carry(now, mut ts.news)?
+        let c = ts.all[i].t.carry(now, mut ts.news, drawn)?
         ts.all[i].t.child.stays_open(true) ?? { fail Refused { why: "its terminal can't be passed on" } }
         return (c, .Some(ts.all[i].t.child.fd.borrow().raw_fd()))
     }

@@ -14,7 +14,7 @@ the loop.
 | `main`, `args`, `address`, `home` | the start: arguments, the socket and its lock, the folder of the store |
 | `guests` | who comes from another computer |
 | `settings`, `panes` | what the settings say, when they are read again, and what programs in terminals meet |
-| `looks`, `checkouts`, `files` | what the computer is asked ([`blood/machine`](../machine) finds it out), on threads beside the loop |
+| `looks`, `checkouts`, `files`, `files_apart` | what the computer is asked ([`blood/machine`](../machine) finds it out), on threads beside the loop |
 | `finds`, `buttons`, `clipboards`, `awake` | search in folders, mouse buttons of who leaves, copy and paste of linked computers, and no sleep |
 | `away` | what a phone hears while it is away |
 | `shares` | folders that several work in ([`blood/share`](../share) does what is asked), on threads too |
@@ -31,7 +31,7 @@ the loop.
 | `door`, `spoken`, `written`, `declares`, `programs`, `programs_say`, `announced` | programs that make blocks ([docs/creators.md](../../docs/creators.md)) |
 | `interpreter`, `browser` | a second socket for programs of another protocol, and the one of terminal-browser |
 | `starts` | which program makes what, phux's own and those of plugins, and who waits for one |
-| `upgrades`, `taken_up`, `handover`, `terminals_go` | the next server process, and the file that it gets. [From an older phux](./FROM-1X.md) |
+| `upgrades`, `becomes`, `taken_up`, `handover`, `terminals_go` | the next server process, and the file that it gets. [From an older phux](./FROM-1X.md) |
 | `beside/` | the programs that run beside the server: `runs` has them all, `keeper` decides for plugins (`plan`), `lasting` and `hooks` say when one runs, `orphans` ends those of a server that was killed, `found` asks the shell which agents there are, `report` says how they are |
 
 The rules of a change are in [`blood/state`](../state), what a client sees of it in [`blood/edge`](../edge), and every
