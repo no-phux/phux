@@ -5,6 +5,8 @@ namespace phuxd
 priv const READ: u64 = 65536
 /// Written in one go, for the same reason.
 priv const WRITE: u64 = 262144
+/// From now on nothing more comes in. `std.os` has only the other one.
+priv const SHUT_RD: i32 = 0
 /// Messages that are heard before the next connection has its turn.
 pub const AT_ONCE: u64 = 32
 pub const HELLO_NS: u64 = 10000000000
@@ -41,6 +43,8 @@ pub linear struct Conn {
     priv shut: bool = false,
     /// The other side says nothing more. It may still read.
     priv ended: bool = false,
+    /// What it types is taken until it hangs up, for the next server.
+    pub keeps: bool = false,
     /// It is over: nobody is there, or it is given up.
     pub gone: bool = false,
     /// What the poll was last asked for.
@@ -96,7 +100,7 @@ pub fn Conn.read(mut c: Conn, now_ns: u64) needs { std.os.Libc } {
         .Ok(n) => c.ended = n == 0,
         .Err(e) => c.gone = e.code != std.os.EAGAIN && e.code != std.os.EINTR,
     }
-    if c.stage is .Leaves { .. } { c.rx.clear() }
+    if c.stage is .Leaves { .. } && !c.keeps { c.rx.clear() }
     // It said all of it, and may still wait for the answers.
     if c.ended && c.rx.is_empty() { c.leaves(now_ns) }
 }
@@ -127,6 +131,20 @@ pub fn Conn.hear(mut c: Conn, mut host: Host, now_ns: u64) {
         c.take_from(mut host, now_ns)
     }
     if c.ended && c.held is .None && !c.has_more() && c.waits() <= BEHIND { c.leaves(now_ns) }
+}
+
+/// Takes the last that it sent. From now on it can send nothing, so nothing is taken from it and lost.
+pub fn Conn.last_words(mut c: Conn, mut host: Host) needs { std.os.Libc } {
+    let .Some(id) = c.client else { return }
+    c.keeps = false
+    let _ = std.os.Libc.shutdown(c.fd.borrow().raw_fd(), SHUT_RD) ?? 0
+    while (c.rx.read_from_fd_upto(c.fd, READ) ?? 0) > 0 {}
+    if std.mem.take(mut c.held) is .Some(ask) { host.ask(id, move ask) }
+    while (wire.frame_len(c.rx.view_of(), wire.MAX_FRAME_LEN) ?? { return }) is .Some(len) {
+        let said = try wire.ToServer.decode(c.rx.view_of()[..len])
+        c.rx.consume(len)
+        if said is .Ok(.Client(ask)) { if ask is .Input(_) { host.ask(id, ask) } }
+    }
 }
 
 /// What waited has its turn, if nothing is on its way to the disk any more.

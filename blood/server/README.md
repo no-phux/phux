@@ -1,31 +1,32 @@
 # phux's server in Blood
 
-`phuxd` takes the arguments of `phux server` and listens where the one in `crates/phux-server` would.
-It lets clients in, answers `HELLO`, `PING`, `HOST_READ`, `SUBSCRIBE` and `CREATORS_READ`, tells of clients
-that come and go, and refuses the rest as an unknown message. It keeps nothing: the host gets a new key with
-each start. Terminals, the store, creators in programs of their own and listeners beyond the Unix socket are
-still to come. An argument that asks for one of them is refused (`--quic`, `--resume`), or for a first session
-only mentioned on stderr.
+`phuxd` takes the arguments of `phux server` and listens where the one in `crates/phux-server` would. It keeps
+sessions, tabs and blocks in the [store](../store), runs terminals, lets other programs make blocks, and can be
+replaced by another build of itself while everything in it goes on. What it does not have yet: listeners beyond the
+Unix socket (`--quic` and its like are refused), devices and guests, questions that a block asks, hooks and plugins, and
+the config file.
 
-| File | What it has |
+One thread owns all state and waits for everything in one poll. `Host` is that state: every step of it takes what
+happened and never waits, and it touches no socket, disk or program. Work that blocks has a thread of its own and wakes
+the loop.
+
+| Files | What they have |
 | --- | --- |
-| `args.blood` | the arguments |
-| `place.blood` | the socket: the lock beside it, its folder, what a dead server left |
-| `loop.blood` | the main loop, which owns the sockets |
-| `conn.blood` | one connection: what may wait, `HELLO`, the end |
-| `host.blood` | the state, and what a client may ask of it |
-| `creators.blood` | what can make blocks; a terminal is the first |
+| `main`, `args`, `place`, `home` | the start: arguments, the socket and its lock, the folder of the store |
+| `loop`, `conn`, `out` | the loop, one connection, and what waits to be written to it |
+| `host`, `asks`, `calls`, `asked`, `data` | who is connected, what they ask, and the methods of blocks and of the host |
+| `kept`, `again`, `timers` | changes on their way to the disk, runs that start again, what is due later |
+| `views`, `shown`, `sizes`, `leases`, `typing`, `pace` | who looks, at what size, and who may type |
+| `makers`, `declared`, `terminals`, `screens` | who makes blocks. Only the last two know what a terminal is |
+| `door`, `spoken`, `written`, `declares`, `programs`, `programs_say`, `announced` | programs that make blocks ([docs/creators.md](../../docs/creators.md)) |
+| `starts` | phux's own programs for documents and windows, started when they are needed |
+| `upgrades`, `handover`, `terminals_go` | the next server process, and the file that it gets |
 
-Every message comes typed from [`blood/wire`](../wire).
+The rules of a change are in [`blood/state`](../state), what a client sees of it in [`blood/edge`](../edge), and every
+message comes typed from [`blood/wire`](../wire). A change is made on the records, goes to the store, and only then is
+anybody told. If the store can't take it, it never was.
 
-One thread owns the state and waits for everything in one poll. Nothing in it waits for anything else. A
-connection gets one read, a few messages and one write in each round, so a flood from one costs the others a
-moment. While more than 1 MiB waits for a client nothing more is read from it, and with 32 MiB it is dropped.
-Work that blocks, such as a write of the store, is for a task, which wakes the loop (`Whose.Work`). There is no
-task for each client: a task holds a thread while it waits.
-
-A new kind of block is a `Creator`. No other file asks what kind a block is. Its descriptors are in the same
-poll (`Whose.Maker`).
+A new kind of block is a creator. No file but its own asks what kind a block is.
 
 `just server-judge` runs phux's own end-to-end tests with the Rust command line and this server. Those in
 `tools/src/blood/server-judge.toml` have to pass.

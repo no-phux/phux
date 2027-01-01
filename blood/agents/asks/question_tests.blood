@@ -169,3 +169,19 @@ test "one answer at a time is on its way, and the next run may ask the same" {
     assert a.judge(id(2), Said { verdict: .Taken }).is_empty()
     if a.ask(id(2), of, waiter) is .Judged(said) { assert said.verdict == .Unknown } else { assert false }
 }
+
+test "a question goes on in the next server process as it was" {
+    let now = wire.Stamp { n: 5_000 }
+    let front = Front { pgid: 7, started: 9, reads_keys: true }
+    for by in [By.Command, .Program(.Some(front)), .Dialog { front: .Some(front), waits: true }] {
+        let q = Question.new(now)
+        let _ = q.ask("old", Asks { question: "Really?" }, .Command, now)?
+        let _ = q.take_back("old", .None, now)
+        let _ = q.ask("new", Asks { question: "Go on?", suggestions: ["yes", "no"] }, by, now)?
+        let next = question_from(std.json.Value.parse(q.written())?, now)
+        assert next.open == q.open && next.by == by && next.asked == q.asked && next.over == q.over
+    }
+    // One that can't be read is over, and is answered by nobody.
+    let odd = question_from(std.json.Value.parse("{\"open\":{\"id\":1},\"by\":{\"Program\":{\"pgid\":\"x\"}},\"asked\":9000}")?, now)
+    assert odd.open is .None && odd.by == .Program(.None) && odd.asked == 9000
+}

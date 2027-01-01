@@ -56,6 +56,13 @@ pub fn Seat.turn(mut s: Seat, t: Turn) {
     if t.ask is .Some(ask) { s.tells.push(.Ask(ask.clone())) }
 }
 
+/// The one that another process had. What its title asks was told there already.
+pub fn Seat.goes_on(move question: Question, commands: Option<Commands>, title: str, pace: Pace, now: Now) -> Seat {
+    Seat { question, d: Detail { commands }, title: title.clone(), ..Seat.new(pace, now) }
+}
+
+pub fn Seat.commands(s: Seat) -> Option<Commands> { s.d.commands }
+
 /// Whether it waits for a person.
 pub fn Seat.waits(s: Seat) -> bool { (s.says ?? s.does) == .NeedsYou }
 

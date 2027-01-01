@@ -12,6 +12,8 @@ pub struct Asked {
     pub daemonize: bool = false,
     /// It names a file for the sessions, as a service of phux 1.x does.
     pub autosave: bool = false,
+    /// The open file that the server before left for this one.
+    pub resume: Option<i32> = .None,
     /// What was asked for that this server does not do yet, and goes on without.
     pub without: Vec<str> = [],
 }
@@ -23,7 +25,7 @@ pub struct Refused { pub why: str, pub usage: bool = false }
 /// Each takes a value.
 priv const VALUES: [str; 12] = ["--socket", "--exit-after-idle", "--session", "--seed-command", "--seed-cwd", "--log-level", "--autosave", "--webtransport", "--listen", "--quic", "--connect", "--resume"]
 /// Who asks for one of these counts on it, so a server without it must not start.
-priv const NEEDED: [str; 5] = ["--listen", "--quic", "--connect", "--hub", "--resume"]
+priv const NEEDED: [str; 4] = ["--listen", "--quic", "--connect", "--hub"]
 priv const FLAGS: [str; 3] = ["--daemonize", "--no-seed", "--hub"]
 
 priv fn usage(why: str) -> Refused { Refused { why: why.clone(), usage: true } }
@@ -58,6 +60,7 @@ pub fn Asked.of(a: [str]) -> Asked fails { Refused } {
         if one_of(NEEDED, name) { fail usage("${name} is not in this server yet") }
         if name == "--socket" { asked.socket = value }
         else if name == "--exit-after-idle" { asked.alone_ns = .Some(duration_ns(value)?) }
+        else if name == "--resume" { asked.resume = .Some(std.num.parse_i32(value) ?? { fail usage("--resume takes the number of an open file") }) }
         else if name == "--autosave" { asked.autosave = true }
         else if name == "--session" || name == "--seed-command" { asked.without.push("${name} ${value}") }
     }

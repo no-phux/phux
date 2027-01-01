@@ -1,0 +1,28 @@
+/// What one server process leaves for the next.
+namespace phuxd
+
+priv fn left(text: str, fd: Option<i32>) -> GoesOn {
+    let block = wire.BlockKey { hi: 1, lo: text.len() }
+    GoesOn { creator: "phux.terminal", block, run: wire.RunId { n: 7 }, carried: terminal.Carried { format: "x/1", bytes: terminal.owned(std.bytes.of_str(text)) }, fd }
+}
+
+test "the next server reads what this one wrote" {
+    let file = written_for_next(5, 6, [left("one\n", .Some(9)), left("", .None)])
+    file.push_str("{\"typed\":[]}")
+    let before = read_before(file.view_of())?
+    assert(before.listener == 5 && before.lock == Option.Some(6) && before.runs.len() == 2)
+    assert(before.runs[0].block == wire.BlockKey { hi: 1, lo: 4 } && before.runs[0].run.n == 7 && before.runs[0].fd == Option.Some(9))
+    assert(std.text.from_utf8_lossy(before.runs[0].carried.bytes.view_of()) == "one\n")
+    assert(before.runs[1].fd is .None && before.memory.get_view("typed") is .Some(_))
+}
+
+test "a file that is cut short anywhere is refused" {
+    let file = written_for_next(5, 6, [left("one", .Some(9))])
+    for n in 0..file.len() { assert((try read_before(file.view_of()[..n])).is_err()) }
+    assert((try read_before(file.view_of())).is_ok())
+}
+
+test "the next program gets the same arguments and the file" {
+    assert(again_args(["server", "--resume", "4", "--daemonize"], "/s", 8) == ["server", "--daemonize", "--socket", "/s", "--resume", "8"])
+    assert(again_args(["--socket=/t"], "/s", 8) == ["--socket=/t", "--resume", "8"])
+}

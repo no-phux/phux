@@ -6,11 +6,12 @@ priv extern service phuxd.Session { fn setsid() -> i32 = "setsid" }
 priv fn say_line(level: str, text: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln("phux: ${level}: ${text}") }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, std.os.Libc, store.Sqlite, store.Disk, std.tasks.PoolTasks, terminal.Sys, phuxd.Session } { start() }
+    provide { std.sys.Host, std.os.Libc, store.Sqlite, store.Disk, std.tasks.PoolTasks, terminal.Sys, phuxd.Session, std.sys.ProcSys } { start() }
 }
 
 priv fn start() -> u8 needs { Io, std.sys.Random, phuxd.Session } {
     let given = std.os.args()
+    if given.contains("--version") { return says_version() }
     let asked = match try Asked.of(given) {
         .Ok(a) => a,
         .Err(no) => { say_line("error", no.why); return 2 },
@@ -27,31 +28,59 @@ priv fn start() -> u8 needs { Io, std.sys.Random, phuxd.Session } {
     0
 }
 
+/// Another server asks so whether this program can take its place, and gives it what it would leave.
+priv fn says_version() -> u8 needs { Io } {
+    std.sys.Stdio.write_out("phux ${VERSION}\n") ?? { return 1 }
+    if std.sys.Env.var("PHUX_PROBE_UPGRADE_BLOB").is_none() { return 0 }
+    let left = std.sys.Fs.read("/dev/stdin") ?? { return 1 }
+    if (try can_go_on(left)) is .Err(no) { say_line("error", no.why); return 1 }
+    for one in [CAN_GO_ON, "upgrade-engines-readable", "upgrade-any-socket-name", "upgrade-store-lock-taken-over"] { std.sys.Stdio.write_out("${one}\n") ?? { return 1 } }
+    0
+}
+
 priv fn run(asked: Asked) needs { Io, std.sys.Random } fails { Refused } {
     let named = if asked.socket.is_empty() { usual_socket() } else { asked.socket.clone() }
     let signals = std.sys.Signals.open([.Term, .Int, .Hup]) ?? { fail Refused { why: "can not listen for signals" } }
     say_line("info", "server: phux 2.0 (Ctrl-C to stop)")
-    let end = try at(named, signals, asked.alone_ns)
+    let end = try at(named, signals, asked)
     std.sys.Signals.close(move signals) ?? {}
     move end?
     say_line("info", "server: shutting down cleanly")
 }
 
-priv fn at(named: str, signals: std.sys.SignalWatcher, alone_ns: Option<u64>) needs { Io, std.sys.Random } fails { Refused } {
+priv fn at(named: str, signals: std.sys.SignalWatcher, asked: Asked) needs { Io, std.sys.Random } fails { Refused } {
     let address = Address.claim(named)?
-    let end = try in_place(address, signals, alone_ns)
+    let end = try in_place(address, signals, asked)
     address.leave()
     move end?
 }
 
-priv fn in_place(address: Address, signals: std.sys.SignalWatcher, alone_ns: Option<u64>) needs { Io, std.sys.Random } fails { Refused } {
-    let (kept, host) = open(address.path)?
-    let ready = try { host.register_own(mut kept, declaration() catch { _ => fail Refused { why: "what it can make has a name that none can have" } })?; address.listen()? }
+priv fn in_place(address: Address, signals: std.sys.SignalWatcher, asked: Asked) needs { Io, std.sys.Random } fails { Refused } {
+    let before: Option<Before> = if asked.resume is .Some(fd) { .Some(inherited(fd)?) } else { .None }
+    let lock: Option<i32> = if before is .Some(b) { either(b.lock, said_lock()) } else { .None }
+    let (kept, host) = open(address.path, lock)?
+    let ready = try { host.register_own(mut kept, declaration() catch { _ => fail Refused { why: "what it can make has a name that none can have" } })?; if before is .Some(b) { std.os.from_raw(b.listener) } else { address.listen()? } }
     let door = match move ready { .Ok(door) => door, .Err(no) => { kept.close(); fail no } }
-    host.after_restart()
     let shell = std.sys.Env.var_non_empty("SHELL") ?? "/bin/sh"
     host.socket = address.path.clone()
-    host.phux = phux_beside()
-    let settings = terminal.Settings { env: std.sys.Env.snapshot(), shell, version: VERSION, socket: address.path.clone() }
-    serve(mut host, move kept, move settings, move door, signals, alone_ns) ?? { fail Refused { why: "the system can not wait for connections" } }
+    host.program = installed(started_as())
+    host.phux = phux_beside(host.program)
+    let settings = terminal.Settings { env: own_env(), shell, version: VERSION, socket: address.path.clone() }
+    let runs: Vec<GoesOn> = []
+    if move before is .Some(b) {
+        let Before { runs: left, memory, .. } = move b
+        runs = move left
+        host.was = memory
+    }
+    serve(mut host, move kept, move settings, move door, signals, asked.alone_ns, move runs) ?? { fail Refused { why: "the system can not wait for connections" } }
 }
+
+/// Without what only an upgrade says.
+priv fn own_env() -> std.sys.EnvMap needs { std.sys.Env } {
+    let env = std.sys.Env.snapshot()
+    for name in SAID { env = (move env).unset(name) }
+    env
+}
+
+/// The lock of the store that the server in Rust left open.
+priv fn said_lock() -> Option<i32> needs { std.sys.Env } { .Some(std.num.parse_i32(std.sys.Env.var_non_empty(SAID[0])?) ?? { return .None }) }

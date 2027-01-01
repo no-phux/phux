@@ -44,14 +44,15 @@ pub struct Asks {
 @derive(Eq)
 pub enum Became { Open, Answered(str), Withdrawn }
 
-priv struct Over { id: str, revision: u64, became: Became }
+@derive(Eq)
+pub struct Over { id: str, revision: u64, became: Became }
 
 pub struct Question {
     open: Option<wire.Ask> = .None,
-    priv by: By = .Program(.None),
+    by: By = .Program(.None),
     /// Counts the questions. It begins with the time, as a later server counts on.
-    priv asked: u64,
-    priv over: Vec<Over> = [],
+    asked: u64,
+    over: Vec<Over> = [],
 }
 
 /// What is to be told: a question that is over, and one that is new.
@@ -69,7 +70,7 @@ pub fn Question.new(now: wire.Stamp) -> Question { Question { asked: now.n } }
 
 priv fn Question.is_waited_for(q: Question) -> bool { q.open is .Some(_) && q.by is .Command }
 
-priv fn Question.end_if_over(mut q: Question, now: wire.Stamp) {
+pub fn Question.end_if_over(mut q: Question, now: wire.Stamp) {
     let over = if q.open is .Some(ask) { if ask.until is .Some(until) { until.n <= now.n } else { false } } else { false }
     if over { let _ = q.close() }
 }

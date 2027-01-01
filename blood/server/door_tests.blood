@@ -1,0 +1,23 @@
+/// The lines of a program that makes blocks.
+namespace phuxd
+
+priv const DECLARED: str = "{\"name\":\"acme.notes\",\"version\":\"1\",\"contract\":1,\"flavors\":[]}"
+
+test "what is no message says why and is not heard" {
+    let s = Speaker.new()
+    for line in ["", "{", "[]", "{\"type\":3}"] { assert(s.hear(std.bytes.of_str(line)) is .Bad(_)) }
+    let bytes: [u8; 2] = [0xff, 0xfe]
+    assert(s.hear(bytes) is .Bad(_))
+}
+
+test "the first line of a program registers it" {
+    let s = Speaker.new()
+    let said = s.hear(std.bytes.of_str("{\"type\":\"creator_register\",\"declaration\":$DECLARED}"))
+    assert(said is .Registers { .. })
+}
+
+test "a declaration without a name is refused" {
+    assert((try read_declaration("{\"version\":\"1\"}")).is_err())
+    assert((try read_declaration("3")).is_err())
+    assert((try read_declaration(DECLARED)).is_ok())
+}

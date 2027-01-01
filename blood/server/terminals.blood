@@ -74,6 +74,8 @@ priv struct Shell {
     title: Option<str> = .None,
     /// What its agent said that it goes on with.
     conversation: Option<agents.Conversation> = .None,
+    /// It can go to the next server, or why not. None while that is not known.
+    goes: Option<Result<(), str>> = .None,
 }
 
 /// An input that it did not say anything about yet, and the question that it answers.
@@ -271,6 +273,8 @@ pub fn Shells.hear_one(mut s: Shells, i: u64, what: terminal.What) needs { Shell
         },
         .Redrawn => s.cut(i, .None, .Some(.Restarted)),
         .Changed => { s.hear_words(i); s.status(i); s.keep(i) },
+        .CanGo => { s.all[i].goes = .Some(.Ok(())) },
+        .Stays { why } => { s.all[i].goes = .Some(.Err(why.clone())) },
         .Bell => s.event(i, BELL, BELL, ""),
         .Note { title, body } => if agents.plain_note(agents.Note { title: title.clone(), body: .Some(body.clone()) }) is .Some(note) { s.event(i, NOTIFY, NOTIFY_BODY, std.json.encode(note)) },
         .Runs { line } => {

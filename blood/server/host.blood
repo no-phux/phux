@@ -58,6 +58,8 @@ pub struct Host {
     pub now: u64,
     /// Where it is found.
     pub socket: str = "",
+    /// Where this program is installed.
+    pub program: str = "",
     /// The program that phux is for everything else.
     pub phux: str = "phux",
     priv seed: [u8; 32],
@@ -87,6 +89,13 @@ pub struct Host {
     /// Closes that could not end are not tried before this.
     pub closes_again: u64 = 0,
     pub places: Places,
+    /// What the server before this one knew, until the runs that it is about are there.
+    pub was: std.json.Value = std.json.Value.Null,
+    /// The runs of this process' own creator that the server before gave it. One that had ended keeps its old generation.
+    pub came_along: Vec<(wire.BlockKey, wire.RunId)> = [],
+    pub upgrading: Upgrading = Upgrading {},
+    /// Somebody asked for one and was not answered yet.
+    pub is_upgraded: bool = false,
     /// What is read of files, and for which call. The loop takes it out after each step.
     pub reads: Vec<(u32, Piece)> = [],
     /// For the log, which the loop writes.
@@ -222,6 +231,9 @@ pub fn Host.announce(mut h: Host, news: edge.News) {
 
 /// So long after `host.returns` an end is one that the next server follows.
 priv const RETURNS_WITHIN_NS: u64 = 10_000_000_000
+
+/// Whether everybody was told what became of what they asked for.
+pub fn Host.owes_nothing(h: Host) -> bool { h.calls.is_empty() && h.sent.is_told() }
 
 /// The server ends.
 pub fn Host.parts(mut h: Host) {

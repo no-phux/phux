@@ -1,0 +1,61 @@
+/// A question as one server process leaves it for the next. The server in Rust writes and reads the same.
+namespace agents
+
+priv fn front_text(front: Option<Front>) -> str {
+    if front is .Some(f) { "{\"pgid\":${f.pgid},\"started\":${f.started},\"reads_keys\":${f.reads_keys}}" } else { "null" }
+}
+
+priv fn by_text(by: By) -> str {
+    match by {
+        .Command => "\"Command\"",
+        .Program(front) => "{\"Program\":${front_text(front)}}",
+        .Dialog { front, waits } => "{\"Dialog\":{\"agent\":${front_text(front)},\"waits\":$waits}}",
+    }
+}
+
+priv fn over_text(o: Over) -> str {
+    let state = match o.became { .Open => "{\"state\":\"open\"}", .Withdrawn => "{\"state\":\"withdrawn\"}", .Answered(text) => "{\"state\":\"answered\",\"answer\":${std.json.encode(text)}}" }
+    "{\"id\":${std.json.encode(o.id)},\"revision\":${o.revision},\"state\":$state}"
+}
+
+pub fn Question.written(q: Question) -> str {
+    let open = if q.open is .Some(ask) { wire.as_json(ask) } else { "null" }
+    "{\"open\":$open,\"by\":${by_text(q.by)},\"asked\":${q.asked},\"over\":[${std.text.join([over_text(one) for one in q.over], ",")}]}"
+}
+
+@derive(Copy, std.Json)
+priv struct FrontRead { pgid: i32, started: u64, reads_keys: bool }
+@derive(Copy, std.Json)
+priv struct DialogRead { agent: Option<FrontRead> = .None, waits: bool }
+@derive(std.Json)
+priv struct StateRead { state: str, answer: Option<str> = .None }
+@derive(std.Json)
+priv struct OverRead { id: str, revision: u64, state: StateRead }
+
+priv fn front_of(read: Option<FrontRead>) -> Option<Front> {
+    if read is .Some(f) { .Some(Front { pgid: f.pgid, started: f.started, reads_keys: f.reads_keys }) } else { .None }
+}
+
+/// Nobody is known to have asked it unless that can be read: then nothing is typed for it.
+priv fn by_from(said: std.json.Value) -> By {
+    if said.encode() == "\"Command\"" { return .Command }
+    if said.get_view("Dialog").cloned() is .Some(one) { if (try std.json.decode<DialogRead>(one.encode())) is .Ok(d) { return .Dialog { front: front_of(d.agent), waits: d.waits } } }
+    if said.get_view("Program").cloned() is .Some(one) { if (try std.json.decode<FrontRead>(one.encode())) is .Ok(f) { return .Program(front_of(.Some(f))) } }
+    .Program(.None)
+}
+
+/// A question that can't be read is over. Its number still counts on, as an answer to it may be on its way.
+pub fn question_from(said: std.json.Value, now: wire.Stamp) -> Question {
+    let q = Question.new(now)
+    if said.get_view("asked").cloned() is .Some(n) { q.asked = std.num.max(q.asked, std.num.parse_u64(n.encode()) ?? 0) }
+    if said.get_view("by").cloned() is .Some(by) { q.by = by_from(by) }
+    if said.get_view("open").cloned() is .Some(ask) { if (try wire.part_from<wire.Ask>(ask.encode())) is .Ok(open) { q.open = .Some(open) } }
+    if said.get_view("over").cloned() is .Some(.List { items }) {
+        for i in 0..items.len() {
+            let read = std.json.decode<OverRead>(items[i].encode()) ?? { continue }
+            q.over.push(Over { id: read.id.clone(), revision: read.revision, became: if read.state.answer is .Some(text) { .Answered(text) } else { .Withdrawn } })
+        }
+    }
+    q.end_if_over(now)
+    q
+}

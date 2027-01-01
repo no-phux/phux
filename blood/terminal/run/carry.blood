@@ -133,6 +133,13 @@ priv fn read_carried(c: Carried, move engine: Option<std.bytes.Bytes>, kept: Kep
     (head, notes, s, .Some(filling))
 }
 
+/// Whether this process could go on with it.
+pub fn can_take_up(c: Carried, engine: Option<std.bytes.Bytes>) fails { Refused } {
+    if c.format == LEFT { let _ = read_left(c, Kept {})?; return }
+    let own = if engine is .Some(e) { Option.Some(owned(e.view_of())) } else { Option<std.bytes.Bytes>.None }
+    let _ = read_carried(c, move own, Kept {})?
+}
+
 priv fn notes_of(head: [u8]) -> Vec<(str, std.json.Value)> {
     let out: Vec<(str, std.json.Value)> = []
     let .Ok(.Object { keys, values }) = try std.json.decode_value_bytes(head, std.json.MAX_DEPTH) else { return out }

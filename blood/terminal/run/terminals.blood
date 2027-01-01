@@ -117,6 +117,8 @@ priv fn watch(mut poll: std.sys.Poller, fd: std.os.Fd, token: u64, is: std.sys.I
 
 /// When the next step is due, if nothing happens before that.
 pub fn Terminals.until(ts: Terminals, now: u64) -> Option<u64> {
+    // What is not heard yet is due now.
+    if !ts.news.is_empty() { return .Some(now) }
     let at: Option<u64> = .None
     for w in ts.all { if w.t.until(now) is .Some(t) { at = sooner(at, t) } }
     at
@@ -272,4 +274,17 @@ pub fn Terminals.close(move ts: Terminals, mut poll: std.sys.Poller) needs { Run
         if is.starts { if t.child.starts is .Some(fd) { std.sys.Poll.deregister_fd(mut poll, fd.borrow()) ?? {} } }
         let _ = (move t).leave()
     }
+}
+
+/// What somebody noted of a running terminal for the next process, or the one before noted for this one.
+pub fn Terminals.note(ts: Terminals, n: u64, name: str) -> Option<std.json.Value> {
+    let i = ts.find(n)?
+    for (own, value) in ts.all[i].t.notes { if own == name { return .Some(value.clone()) } }
+    .None
+}
+
+pub fn Terminals.set_note(mut ts: Terminals, n: u64, name: str, value: std.json.Value) {
+    let .Some(i) = ts.find(n) else { return }
+    ts.all[i].t.notes.retain { one => one.0 != name }
+    ts.all[i].t.notes.push((name.clone(), value.clone()))
 }

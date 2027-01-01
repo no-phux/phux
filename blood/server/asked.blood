@@ -22,6 +22,7 @@ priv fn host_methods() -> Vec<wire.MethodSpec> {
         spec_of("host.listeners", .Read, needs(.Input)),
         spec_of("host.computers", .Read, all_verbs()),
         spec_of("host.review", .Read, all_verbs()),
+        wire.MethodSpec { repeat: .Known(.Once), ..spec_of("host.upgrade", .Write, all_verbs()) },
         spec_of("host.returns", .Write, all_verbs()),
         // For the owner alone, whatever somebody else was given.
         spec_of("host.approvals", .Read, nothing()),
@@ -42,6 +43,7 @@ pub fn Host.host_method(mut h: Host, i: u64, ask: Use) fails { edge.No } {
         "host.awake" => h.say_json(i, ask, "null"),
         "host.listeners" => h.say_json(i, ask, std.json.encode(Listeners {})),
         "host.computers" => h.say_json(i, ask, "[]"),
+        "host.upgrade" => h.upgrade(i, ask)?,
         "host.returns" => { h.returns = .Some(h.now); h.say_json(i, ask, "null") },
         "host.review" => {
             let asked = std.json.decode_bytes<ReviewAsked>(ask.args.bytes) ?? { fail misasked("its arguments can't be read") }

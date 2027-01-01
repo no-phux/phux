@@ -41,7 +41,9 @@ pub fn Host.maker_at(h: Host, name: wire.CreatorName, generation: wire.CreatorGe
 
 /// The registration that has the current run of this block.
 pub fn Host.maker_of(h: Host, block: wire.Block) -> Option<u64> {
-    h.maker_at(block.made_by.creator, block.run?.generation)
+    let run = block.run?
+    if run.state == .Ended && h.came_along.contains((block.key, run.id)) { return .Some(0) }
+    h.maker_at(block.made_by.creator, run.generation)
 }
 
 pub fn Host.line_of(h: Host, name: wire.CreatorName, generation: wire.CreatorGeneration) -> Option<[u8; 32]> {
