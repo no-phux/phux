@@ -32,3 +32,10 @@ test "what starts a program says its number or why there is none" {
     let .Err(no) = try pid_in("this Mac has no program that is called Nope") else { assert false; return }
     std.test.assert_eq("why", no.why, "this Mac has no program that is called Nope")
 }
+
+test "what is typed for a dialog goes to no other program" {
+    goes_to_all(0, 0)?
+    goes_to_all(4711, 1)?
+    let .Err(no) = try goes_to_all(4711, 0) else { assert false; return }
+    std.test.assert_eq("why", no.why, "a dialog is open in it, and another program takes what is typed")
+}
