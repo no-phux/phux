@@ -199,6 +199,8 @@ export class Home {
     this.phux = join(folder, "bin/phux");
     this.env = {
       HOME: folder,
+      // By this phux knows a home that is for a try, and a Mac's is not /tmp.
+      TMPDIR: tmpdir(),
       PATH: "/usr/bin:/bin",
       SHELL: "/bin/sh",
       PS1: "ready>",
