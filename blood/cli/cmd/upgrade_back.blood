@@ -49,6 +49,8 @@ pub fn went_back(socket: str) -> bool needs { phux.Io } {
         programs.push(image)
     }
     let root = phux.update.server_root()
+    // One that was started by the name `Current` still says so when that leads to another by now.
+    if root is .Some(app) { if phux.update.release_run_by(pid, app) is .Some(release) { return ![release, ""].contains(installed_in(app)) } }
     programs.any({ p => is_put_aside(p, root) })
 }
 
@@ -56,13 +58,16 @@ pub fn told(why: Option<str>) -> str {
     "the new program could not take over, and the server went on with the old one: ${why ?? "its log says why"}"
 }
 
+priv fn installed_in(root: str) -> str needs { std.sys.Fs } { std.sys.Fs.read_link("${root}/Versions/Current") ?? "" }
+
 /// Whether `program` is where an update keeps the one that it replaced: beside the new one, or on a Mac as a version that
 /// is not the current one, or where `phuxd` keeps its own there, `builds/BUILD` beside its store.
 pub fn is_put_aside(program: str, app: Option<str>) -> bool needs { std.sys.Fs } {
     let folder = place.folder(program)
     if place.leaf(folder) == phux.update.BACKUP || place.leaf(place.folder(folder)) == "builds" { return true }
     let .Some(root) = app else { return false }
-    let current = std.sys.Fs.read_link("${root}/Versions/Current") ?? { return false }
+    let current = installed_in(root)
+    if current.is_empty() { return false }
     for base in [root.clone(), phux.update.real(root)] {
         let rest = program.strip_prefix("${base}/Versions/") ?? { continue }
         let version = rest.split("/")[0].clone()
