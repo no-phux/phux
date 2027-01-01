@@ -62,8 +62,9 @@ pub fn Helper.close(move h: Helper) -> i32 needs { std.os.Libc } {
     pid
 }
 
-pub fn send_hand(sock: std.os.Fd, fd: std.os.Fd, number: u64) needs { Tty } fails { std.os.Errno } {
-    let _ = Sys.send_hand(sock.borrow().raw_fd(), fd.borrow().raw_fd(), number)?
+/// Gives a copy, which has to stay open until the other side says that it has its own.
+pub fn send_hand(sock: std.os.Fd, fd: std.os.Fd, number: u64) -> std.os.Fd needs { Tty } fails { std.os.Errno } {
+    std.os.from_raw(Sys.send_hand(sock.borrow().raw_fd(), fd.borrow().raw_fd(), number)?)
 }
 
 /// The next descriptor and its number. `EAGAIN` if none is there, `EPROTO` if what is there is not one whole one.
