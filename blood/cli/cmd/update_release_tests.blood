@@ -94,7 +94,7 @@ priv fn heard(move words: Vec<str>, move other: Vec<str>, end: Option<End>) -> s
 }
 
 test "a program that is slow, missing or fails is named, and the second one is for when the first is missing" {
-    provide { std.sys.Host, std.sys.FsSys, std.os.Libc } {
+    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys } {
         let none: Vec<str> = ["/nonexistent/wget"]
         let soon = End { until: std.sys.Clock.now() + 200 * phux.MS, within: 10 }
         assert heard(["/bin/sleep", "60"], none.clone(), .Some(soon)) == "GitHub did not say within 10 seconds what is published"

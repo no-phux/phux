@@ -46,7 +46,10 @@ pub fn judged(socket: str, computer: str, wait: u64, why: phux.line.Trouble) -> 
 priv fn unreached(socket: str, kind: std.sys.IoKind, said: str) -> phux.Refusal needs { phux.Io } {
     if phux.place.not_a_socket(socket) is .Some(what) { return phux.refused("no_server", what, ANOTHER_PATH, 1) }
     if phux.line.is_nobody(kind) {
-        return phux.refused("no_server", "no server running at ${socket}", "`${phux.place.typed(socket, "server --ensure")}` starts a 2.0 server", 1)
+        let starts = "`${phux.place.typed(socket, "server --ensure")}` starts a 2.0 server"
+        let .Some(old) = phux.old.beside(socket) else { return phux.refused("no_server", "no server running at ${socket}", starts, 1) }
+        let way = if old.is_reached { "`${phux.place.typed(old.socket, "ls")}` lists what runs there" } else { phux.old.far_way() }
+        return phux.refused("no_server", old.words(), "${way}; ${starts}", 1)
     }
     if kind is .Denied {
         let locked = locked_out(socket) ?? "a sandbox may forbid it: allow this socket there, or run phux outside"

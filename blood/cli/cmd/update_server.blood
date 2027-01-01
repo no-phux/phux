@@ -110,7 +110,7 @@ pub fn publish(root: str, app: str, release: str, used: Option<Vec<str>>) needs 
 }
 
 /// Which of the releases in `root` a program is of.
-priv fn release_of(root: str, program: str) -> Option<str> needs { std.sys.Fs } {
+pub fn release_of(root: str, program: str) -> Option<str> needs { std.sys.Fs } {
     let versions = "${real("${root}/Versions")}/"
     if !program.starts_with(versions) { return .None }
     let rest = program[versions.len()..].clone()

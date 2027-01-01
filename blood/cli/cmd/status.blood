@@ -33,7 +33,7 @@ pub struct Running {
     /// What keeps the computer awake, as the server says it.
     pub keep_awake: Option<std.json.Value>,
     pub remote_listeners: Vec<std.json.Value>,
-    /// A 1.x server beside this one. This program does not look for one.
+    /// A 1.x server beside this one. How much is in it is not known yet.
     pub old_server: Option<std.json.Value> = .None,
     pub came_along: Option<std.json.Value> = .None,
     pub pane_problem: Option<str> = .None,
@@ -87,7 +87,8 @@ pub fn run(c: Status, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Re
     if out.json {
         out.answer(Running {
             pid: l.pid(), socket: l.socket.clone(), host: host.name.clone(), protocol: phux.version.theirs(l), client_protocol: phux.version.ours(),
-            server_version: l.version(), client_version: phux.VERSION, clients: attached.len(), sessions: all, keep_awake: awake, remote_listeners: listeners,
+            server_version: l.version(), client_version: phux.update.own_label(), clients: attached.len(), sessions: all, keep_awake: awake, remote_listeners: listeners,
+            old_server: if phux.old.beside(l.socket) is .Some(b) { .Some(b.document()) } else { .None },
         })
         return 0
     }
@@ -109,6 +110,7 @@ pub fn run(c: Status, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Re
     let t = phux.Table.of(["SESSION", "TABS", "BLOCKS", "CLIENTS"])
     for r in made { t.row([phux.name_cell(r.name), "${r.windows}", "${r.blocks}", "${r.attached_clients}"]) }
     out.table(t)
+    phux.old.say(l.socket, mut out)
     0
 }
 
@@ -124,8 +126,8 @@ priv fn told(text: Result<str, server.Failed>) -> Option<std.json.Value> {
 }
 
 priv fn beside_ours(l: phux.link.Link) -> str needs { phux.Io } {
-    if l.version() == phux.VERSION { return phux.VERSION }
-    "${l.version()} (this client: ${phux.VERSION}); `${phux.place.typed(l.socket, "upgrade")}` takes it along"
+    if l.version() == phux.update.own_label() { return phux.update.own_label() }
+    "${l.version()} (this client: ${phux.update.own_label()}); `${phux.place.typed(l.socket, "upgrade")}` takes it along"
 }
 
 priv fn keeps_awake(v: std.json.Value) -> str {

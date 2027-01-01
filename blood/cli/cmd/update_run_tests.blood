@@ -1,7 +1,7 @@
 namespace phux.update
 
 test "a full update installs, checks and hands off, and tells each phase" {
-    provide { std.sys.Host, std.sys.FsSys, std.os.Libc } {
+    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys } {
         let dir = std.r#test.TempDir.new()?
         defer std.r#test.TempDir.close_quiet(move dir)
         let root = dir.path()
@@ -21,7 +21,7 @@ test "a full update installs, checks and hands off, and tells each phase" {
 }
 
 test "a look downloads nothing, and a dry run installs nothing" {
-    provide { std.sys.Host, std.sys.FsSys, std.os.Libc } {
+    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys } {
         let dir = std.r#test.TempDir.new()?
         defer std.r#test.TempDir.close_quiet(move dir)
         let root = dir.path()
@@ -58,7 +58,7 @@ priv fn refused(root: str) -> str needs { phux.Io } {
 }
 
 test "what no release key signed is never installed" {
-    provide { std.sys.Host, std.sys.FsSys, std.os.Libc } {
+    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys } {
         let dir = std.r#test.TempDir.new()?
         defer std.r#test.TempDir.close_quiet(move dir)
         let root = dir.path()
@@ -90,7 +90,7 @@ test "what no release key signed is never installed" {
 }
 
 test "an archive that was changed, cut short or is missing replaces nothing" {
-    provide { std.sys.Host, std.sys.FsSys, std.os.Libc } {
+    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys } {
         let dir = std.r#test.TempDir.new()?
         defer std.r#test.TempDir.close_quiet(move dir)
         let root = dir.path()
@@ -106,7 +106,7 @@ test "an archive that was changed, cut short or is missing replaces nothing" {
 }
 
 test "an older release needs its tag, and a tag needs no manifest" {
-    provide { std.sys.Host, std.sys.FsSys, std.os.Libc } {
+    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys } {
         let dir = std.r#test.TempDir.new()?
         defer std.r#test.TempDir.close_quiet(move dir)
         let root = dir.path()
@@ -137,7 +137,7 @@ priv fn is_old_pair(bin: str) -> bool needs { std.sys.Fs } {
 }
 
 test "a way back restores the programs, the channel and the server, once" {
-    provide { std.sys.Host, std.sys.FsSys, std.os.Libc } {
+    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys } {
         let dir = std.r#test.TempDir.new()?
         defer std.r#test.TempDir.close_quiet(move dir)
         let root = dir.path()
@@ -161,7 +161,7 @@ test "a way back restores the programs, the channel and the server, once" {
 }
 
 test "the channel is kept only when it was chosen for good" {
-    provide { std.sys.Host, std.sys.FsSys, std.os.Libc } {
+    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys } {
         let dir = std.r#test.TempDir.new()?
         defer std.r#test.TempDir.close_quiet(move dir)
         let root = dir.path()
@@ -182,7 +182,7 @@ test "the channel is kept only when it was chosen for good" {
 }
 
 test "an interrupted update is put right before another, and not by a look" {
-    provide { std.sys.Host, std.sys.FsSys, std.os.Libc } {
+    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys } {
         let dir = std.r#test.TempDir.new()?
         defer std.r#test.TempDir.close_quiet(move dir)
         let root = dir.path()
@@ -202,7 +202,7 @@ test "an interrupted update is put right before another, and not by a look" {
 }
 
 test "a commit that comes back has its channel, its number and its whole sha" {
-    provide { std.sys.Host, std.sys.FsSys, std.os.Libc } {
+    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys } {
         for (built_for, c) in [("", Channel.Next), (",\"built_for\":\"blood\"", .Blood)] {
             let dir = std.r#test.TempDir.new()?
             defer std.r#test.TempDir.close_quiet(move dir)

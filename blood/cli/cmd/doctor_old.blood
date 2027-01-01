@@ -23,7 +23,7 @@ priv fn absolute(name: str) -> Option<str> needs { std.sys.Env } {
     if path.starts_with("/") { .Some(path) } else { .None }
 }
 
-priv fn too_old() -> Vec<Check> needs { std.sys.Env, std.sys.Fs } {
+pub fn too_old() -> Vec<Check> needs { std.sys.Env, std.sys.Fs } {
     let .Some(p) = places() else { return [] }
     among(p)
 }

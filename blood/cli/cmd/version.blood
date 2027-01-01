@@ -33,7 +33,7 @@ pub fn theirs(l: phux.link.Link) -> Protocol {
 }
 
 pub fn run(c: Version, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
-    let client: Vec<(str, str)> = [("Client version", phux.VERSION), ("Client protocol", ours().text())]
+    let client: Vec<(str, str)> = [("Client version", phux.update.own_label()), ("Client protocol", ours().text())]
     let l = match try phux.link.at(mut out, c.remote, false) {
         .Ok(l) => l,
         .Err(no) => {
@@ -42,7 +42,7 @@ pub fn run(c: Version, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.R
         },
     }
     if out.json {
-        out.answer(Versions { client: Build { version: phux.VERSION, protocol: ours() }, server: Build { version: l.version(), protocol: theirs(l) } })
+        out.answer(Versions { client: Build { version: phux.update.own_label(), protocol: ours() }, server: Build { version: l.version(), protocol: theirs(l) } })
         return 0
     }
     client.append_cloned([("Server version", l.version()), ("Server protocol", theirs(l).text())])

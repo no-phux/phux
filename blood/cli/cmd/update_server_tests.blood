@@ -11,7 +11,7 @@ priv fn publish_server(root: str, cli: Asset) -> Asset needs { std.sys.Fs, std.s
 }
 
 test "the server app is there before the server goes on" {
-    provide { std.sys.Host, std.sys.FsSys, std.os.Libc } {
+    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys } {
         let dir = std.r#test.TempDir.new()?
         defer std.r#test.TempDir.close_quiet(move dir)
         let root = dir.path()
@@ -27,7 +27,7 @@ test "the server app is there before the server goes on" {
 }
 
 test "a release without a server app is installed all the same, and a foreign one never" {
-    provide { std.sys.Host, std.sys.FsSys, std.os.Libc } {
+    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys } {
         for foreign in [false, true] {
             let dir = std.r#test.TempDir.new()?
             defer std.r#test.TempDir.close_quiet(move dir)
@@ -47,7 +47,7 @@ test "a release without a server app is installed all the same, and a foreign on
 }
 
 test "a server app with a link or a file beside it is refused" {
-    provide { std.sys.Host, std.sys.FsSys, std.os.Libc } {
+    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys } {
         for (line, part) in [("ln -s /etc/passwd '${SERVER_APP}/x'", "is not a regular file"), ("touch y", "unexpected member"), ("rm '${SERVER_APP}/Contents/MacOS/phux'", "has no Contents/MacOS/phux")] {
             let dir = std.r#test.TempDir.new()?
             defer std.r#test.TempDir.close_quiet(move dir)
@@ -67,7 +67,7 @@ test "a server app with a link or a file beside it is refused" {
 }
 
 test "the way back points at the server that was kept, and throws nothing away" {
-    provide { std.sys.Host, std.sys.FsSys, std.os.Libc } {
+    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys } {
         let dir = std.r#test.TempDir.new()?
         defer std.r#test.TempDir.close_quiet(move dir)
         let root = dir.path()
@@ -86,7 +86,7 @@ test "the way back points at the server that was kept, and throws nothing away" 
 }
 
 test "what still runs stays, and everything when nobody can tell" {
-    provide { std.sys.Host, std.sys.FsSys, std.os.Libc } {
+    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys } {
         let dir = std.r#test.TempDir.new()?
         defer std.r#test.TempDir.close_quiet(move dir)
         let root = real(dir.path())

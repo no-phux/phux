@@ -11,6 +11,6 @@ Package {
             caps: []
         }
     ]
-    ffi: Ffi {},
+    ffi: Ffi { symbols: ["dup2"] },
     test_caps: [.Fs]
 }

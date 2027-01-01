@@ -38,7 +38,7 @@ priv fn ensure(seeds: bool, mut out: phux.Out) -> u8 needs { phux.Io } fails { p
     let done: Result<str, phux.ensure.Not> = if phux.place.too_long(socket) is .Some(why) { .Err(phux.ensure.Not { why: .Failed, text: why }) } else { try phux.ensure.ensured(socket, seeds) }
     match done {
         .Ok(how) => {
-            if out.json { out.line(std.json.encode(Ensured { socket: socket.clone(), disposition: how, near: near(socket), cli_version: phux.VERSION, server_log: phux.place.log() })) }
+            if out.json { out.line(std.json.encode(Ensured { socket: socket.clone(), disposition: how, near: near(socket), cli_version: phux.update.own_label(), server_log: phux.place.log() })) }
             0
         },
         .Err(no) => {
@@ -69,7 +69,7 @@ priv fn stop(yes: bool, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.
 }
 
 /// What ends with it. One that does not say is asked about all the same.
-priv fn ending(socket: str) -> str needs { phux.Io } {
+pub fn ending(socket: str) -> str needs { phux.Io } {
     let whatever = "stop the server and every program in it"
     let .Ok(l) = try phux.link.quick(socket, phux.link.patience() ?? 10 * phux.SECOND) else { return whatever }
     let .Ok(host) = try l.host() else { return whatever }
