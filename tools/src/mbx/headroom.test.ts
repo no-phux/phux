@@ -91,7 +91,27 @@ test("byte comparison reads past the first chunk", () => {
   });
 });
 
-test("the command drops downloads and links target copies without calling mbx", () => {
+/** A `df` that says the disk is full. */
+const FULL = "#!/bin/sh\necho header\necho '/dev/root 100000000 99999000 1000 100% /'\n";
+
+test("the command leaves everything alone when the export fits", () => {
+  scratch((root) => {
+    const home = join(root, "home");
+    const download = join(home, ".cargo/registry/sentinel");
+    put(download, "x");
+    put(join(home, ".cache/mbx/actions/cas/v1/blob"), "object");
+    const run = headroom({
+      PATH: "/usr/bin:/bin",
+      HOME: home,
+      PHUX_MBX_EXPORT_HEADROOM: "1",
+    });
+    expect(run.code, run.stderr).toBe(0);
+    expect(run.stdout).toContain("the export needs about");
+    expect(existsSync(download)).toBe(true);
+  });
+});
+
+test("on a full disk the command drops downloads and links target copies without calling mbx", () => {
   scratch((root) => {
     const home = join(root, "home");
     for (const dir of ["registry", "git", "bin"]) put(join(home, ".cargo", dir, "sentinel"), "x");
@@ -101,6 +121,7 @@ test("the command drops downloads and links target copies without calling mbx", 
     put(blob, "object");
     // GC invalidates the pending export group, so any mbx call fails the test.
     put(join(root, "bin/mbx"), "#!/bin/sh\necho mbx-was-called >&2\nexit 1\n", 0o755);
+    put(join(root, "bin/df"), FULL, 0o755);
     const path = [join(root, "bin"), dirname(process.execPath), "/usr/bin", "/bin"].join(":");
     const run = headroom({ PATH: path, HOME: home, PHUX_MBX_EXPORT_HEADROOM: "1" });
     expect(run.code, run.stderr).toBe(0);
@@ -131,11 +152,7 @@ test("the command retires pending receipts only when the export cannot fit", () 
     const object = join(store, "cas/v1/blake3/ab/blob");
     put(receipt, "pending");
     put(object, "object");
-    put(
-      join(root, "bin/df"),
-      "#!/bin/sh\necho header\necho '/dev/root 100000000 99999000 1000 100% /'\n",
-      0o755,
-    );
+    put(join(root, "bin/df"), FULL, 0o755);
     put(join(root, "bin/du"), "#!/bin/sh\necho '8000000\t'$2\n", 0o755);
     const env = { HOME: home, PHUX_MBX_EXPORT_HEADROOM: "1" };
 
