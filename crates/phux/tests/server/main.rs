@@ -135,7 +135,6 @@ mod upgrade;
 mod verbs;
 mod waited_for;
 mod watch;
-#[cfg(target_os = "linux")]
 mod way_back;
 mod ways;
 mod web;
