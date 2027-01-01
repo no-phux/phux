@@ -33,12 +33,16 @@ priv fn acts(left: [u8], copy: str) needs { Io, std.sys.Random } fails { Refused
 pub fn rehearsed(named: str, fd: i32, copy: str) needs { Io } fails { Refused } {
     // Its file may have another name by now, or none.
     let own = if std.os.target() is .Linux { "/proc/${std.sys.Process.pid()}/exe" } else { own_program() }
-    asks_with(named, fd, Next { program: own_program(), at: own, copy: copy.clone() }) catch { no => fail refused("it was tried once more before anything was done: ${no.why}") }
+    let since = std.sys.Clock.now()
+    asks_with(named, fd, Next { program: own_program(), at: own, copy: copy.clone() }) catch { no => {
+        if std.sys.Clock.now() - since >= TRIES_NS { notes_hang(named) }
+        fail refused("it was tried once more before anything was done: ${no.why}")
+    } }
 }
 
 /// Asks a program whether it can go on with what was left in `fd`.
 pub fn asks_with(named: str, fd: i32, next: Next) needs { Io } fails { Refused } {
-    let path = "$named.back"
+    let path = "$named$ASKS_WITH"
     let _ = std.sys.Fs.remove(path) ?? {}
     let file = made_for_us(path) catch { why => fail refused("what it is asked can't be written: ${why.message()}") }
     let wrote = try std.sys.Fs.write_at(file, 0, left_in(fd) ?? [])
@@ -46,4 +50,26 @@ pub fn asks_with(named: str, fd: i32, next: Next) needs { Io } fails { Refused }
     let can: Result<(), Refused> = if wrote is .Ok(_) { try tried(Next { left: path.clone(), ..next.clone() }) } else { .Err(refused("what it is asked can't be written")) }
     let _ = std.sys.Fs.remove(path) ?? {}
     can?
+}
+
+// ---- One that hangs ----
+
+/// How the file ends, beside the socket, with what was left for who is asked.
+pub const ASKS_WITH: str = ".back"
+priv const HUNG: str = ".hung"
+/// So long nobody waits once more for the same program.
+priv const HUNG_NS: i64 = 3_600_000_000_000
+
+/// The same for a copy of this program.
+priv fn this_program() -> str needs { std.sys.Fs, std.os.Libc, Bsd } { "$VERSION ${if seen(own_file()) is .Some(is) { is.len } else { 0 }}" }
+
+pub fn notes_hang(named: str) needs { std.sys.Fs, std.os.Libc, Bsd } { std.sys.Fs.write("$named$HUNG", std.bytes.of_str(this_program())) ?? {} }
+
+/// Fails if this program did not come to an end at this socket lately. Whoever asks would wait as long again.
+pub fn hung_here(named: str) needs { std.sys.Clock, std.sys.Fs, std.os.Libc, Bsd } fails { Refused } {
+    let at = "$named$HUNG"
+    if (std.sys.Fs.read_text(at) ?? "") != this_program() { return }
+    let .Some(is) = seen(at) else { return }
+    let ago = std.time.wall_ns() - is.modified.ns
+    if ago >= 0 && ago < HUNG_NS { fail refused("it did not come to an end when it was to take over ${ago / 60_000_000_000} minutes ago, as on a busy computer. It is tried again in ${(HUNG_NS - ago) / 60_000_000_000 + 1} minutes, or at once if you remove $at. $STAYS") }
 }

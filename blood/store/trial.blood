@@ -41,7 +41,7 @@ pub fn try_alone(path: str, creator: wire.CreatorName) -> Trial needs { Io } fai
     let dir = copies_dir(path)
     make_private_dir(dir)?
     clear_partials(dir)
-    for name in names_in(dir)? { if name.starts_with(TRYING) { remove("$dir/$name") ?? {} } }
+    clears_trials(path)
     has_room(path, size_of_store(path), space_left(path), 0)?
     let trial = Trial { path: trying(path)? }
     let done = try {
@@ -50,6 +50,12 @@ pub fn try_alone(path: str, creator: wire.CreatorName) -> Trial needs { Io } fai
     }
     if done is .Err(why) { trial.failed(); fail why }
     trial
+}
+
+/// Takes away what a program left that was killed while it tried something. Only for who has the lock of the store.
+pub fn clears_trials(path: str) needs { std.os.Libc } {
+    let dir = copies_dir(path)
+    for name in names_in(dir) ?? [] { if name.starts_with(TRYING) { remove("$dir/$name") ?? {} } }
 }
 
 /// Whether a copy to try something on, one to keep and what is written meanwhile fit on the disk.

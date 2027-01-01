@@ -80,6 +80,8 @@ An old store is only read, or worked on as a copy, until the step called *for go
   screen built, the store copied, tried, the edge there), and can go back while the other one still waits. So a hang
   ends, and much to take over is no hang. The old program gets 30 s more to say that it can have all again. If it says
   nothing in that time there is no way back, which the log tells, and phuxd goes on with the store as usual.
+  For an hour the same program then refuses in c, and says how to try it at once and the way with a stop.
+- **What a killed program leaves**, only the owner can read, and the next start of `phuxd` removes it.
 - **A number that is no open file** counts as none. Without the lock the store is locked anew, as Rust does. On the way
   back everything is passed on that is open.
 - **Signals** that end a server are watched for before there is a second thread, and the way back gives them free again:
@@ -134,8 +136,7 @@ back, and there never was one: the terminals belong to that process, in Rust and
 
 ### What was seen
 
-Tried on 2027-01-01 on Linux, with a real server in Rust that runs a program that counts each 5 ms, a `cat` that is typed
-into, a shell and a `sleep`. `crates/phux/tests/server/takes_over.rs` does most of it again.
+Tried on 2027-01-01 on Linux, with a server in Rust that runs a program that counts each 5 ms, a `cat`, a shell and a `sleep`. `crates/phux/tests/server/takes_over.rs` does most of it again.
 
 | What happens in e to g | Who serves then | Same process | Lines of the program that counts | Without an answer |
 | --- | --- | --- | --- | --- |
@@ -147,8 +148,7 @@ into, a shell and a `sleep`. `crates/phux/tests/server/takes_over.rs` does most 
 | killed at one of six steps | nobody | | the program is gone | until somebody starts one |
 | a guest was invited, and the store beside is used for a while | `phuxd` with the real edge | yes | | the guest comes in there, after the next start, and with Rust again |
 
-How long it takes goes by the history, not by the store, which stays small (4 MB with 232 blocks). Measured from `phux upgrade`
-to its answer, on a computer with 32 cores:
+How long it takes goes by the history, not by the store (4 MB with 232 blocks). Measured until `phux upgrade` answers:
 
 | Blocks | Lines in each | Server | Trial in c | All of it |
 | --- | --- | --- | --- | --- |
@@ -156,7 +156,7 @@ to its answer, on a computer with 32 cores:
 | 232, 31 of them in one tab | 10,000 | 1.8 GB | 2.8 s | 8.5 s |
 | 202 | 50,000, with `history-bytes` at 64 MB | 11 GB | 9.5 s | 27.7 s |
 
-No line was lost in any. Rust gives the trial 30 s: with about three times the last one it says no there, and nothing begins.
+No line was lost. Rust gives the trial 30 s: with about three times the last one it says no there.
 
 ### 2. The store at a cold start
 

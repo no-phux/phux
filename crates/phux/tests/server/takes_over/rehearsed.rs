@@ -5,6 +5,7 @@ use super::{Site, Tested, blocks};
 use crate::cli::{phux, shows, with};
 use crate::server::{Server, until};
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 /// What the process of the server started and waits for, that runs the program
 /// it is itself.
@@ -36,7 +37,7 @@ fn a_crash_before_anything_is_done_ends_nothing() -> Tested {
         phux(&site.server, &["send-keys", &at, step, "Enter"]).ok();
         shows(&site.server, &at, step);
         assert_eq!(blocks(&site), before, "{step}");
-        assert_eq!(site.stores(".trying-"), 0, "{step}");
+        assert_eq!(left_over(&site)?, [""; 0], "{step}");
     }
     Ok(())
 }
@@ -83,8 +84,25 @@ fn who_tries_it_first_has_nothing_of_the_server() -> Tested {
     Ok(())
 }
 
+/// What a program leaves that is killed while it tries something: copies of the
+/// store, and what the terminals showed.
+fn left_over(site: &Site) -> std::io::Result<Vec<String>> {
+    let copies = std::fs::read_dir(site.server.dir().join("backups/v2.sqlite3"))?;
+    let names = copies.flatten().map(|one| one.file_name());
+    let names = names.map(|name| name.to_string_lossy().into_owned());
+    let mut left: Vec<String> = names.filter(|name| name.starts_with(".trying-")).collect();
+    let asked_with = site.server.beside("sock.back");
+    left.extend(
+        asked_with
+            .exists()
+            .then(|| asked_with.display().to_string()),
+    );
+    Ok(left)
+}
+
 /// After that only a crash of the process itself is left. It ends the programs,
-/// and nothing else: the next start has all sessions.
+/// and nothing else: the next start has all sessions, and clears away what was
+/// tried. So it is in the place of the one in Rust, and in that of itself.
 #[test]
 fn a_crash_of_the_server_itself_leaves_its_store_whole() -> Tested {
     for step in ["read", "copied", "tried", "store", "opened"] {
@@ -94,13 +112,38 @@ fn a_crash_of_the_server_itself_leaves_its_store_whole() -> Tested {
         with(&site.server, "work", &["cat"]);
         site.update(true)?;
         let before = blocks(&site);
-        site.stops(&format!("{step} dies"))?;
-        phux(&site.server, &["upgrade"]);
-        assert!(!site.server.end().success(), "{step}");
-        site.stops("")?;
-        let home = std::mem::replace(&mut site.server.home, tempfile::tempdir()?);
-        site.server = Server::run_by(home, &site.installed);
-        assert_eq!(blocks(&site), before, "{step}");
+        for of in ["Rust", "itself"] {
+            site.stops(&format!("{step} dies"))?;
+            phux(&site.server, &["upgrade"]);
+            assert!(!site.server.end().success(), "{step}, {of}");
+            site.stops("")?;
+            let home = std::mem::replace(&mut site.server.home, tempfile::tempdir()?);
+            site.server = Server::run_by(home, &site.installed);
+            assert_eq!(blocks(&site), before, "{step}, {of}");
+            assert_eq!(left_over(&site)?, [""; 0], "{step}, {of}");
+        }
+    }
+    Ok(())
+}
+
+/// The next try would take as long and end the same way.
+#[test]
+fn nobody_waits_twice_for_one_that_hangs() -> Tested {
+    for step in ["tried there hangs", "opened hangs"] {
+        let Some(site) = Site::new("")? else {
+            return Ok(());
+        };
+        let at = with(&site.server, "work", &["cat"]);
+        site.update(true)?;
+        site.stops(step)?;
+        site.upgrade_in_vain();
+        let began = Instant::now();
+        let said = phux(&site.server, &["upgrade"]);
+        assert!(began.elapsed() < Duration::from_secs(10), "{step}");
+        assert_eq!(said.code, Some(2), "{step}: {said:?}");
+        assert!(!site.is_the_new_one(), "{step}");
+        phux(&site.server, &["send-keys", &at, "still here", "Enter"]).ok();
+        shows(&site.server, &at, "still here");
     }
     Ok(())
 }

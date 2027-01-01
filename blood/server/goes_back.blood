@@ -5,7 +5,7 @@ namespace phuxd
 /// What a person hears before such an upgrade.
 priv const NO_WAY_BACK: str = "there is no way back from this upgrade: the program of this server is not on the disk any more. If the new one can't use the store, it goes on beside it"
 /// What a person hears when the installed program can't have what runs.
-priv const STAYS: str = "Nothing has changed, and everything runs on. To use that program all the same, run `phux server stop` and then `phux`: sessions, tabs and names stay, and the programs in them end"
+pub const STAYS: str = "Nothing has changed, and everything runs on. To use that program all the same, run `phux server stop` and then `phux`: sessions, tabs and names stay, and the programs in them end"
 
 /// The program of this process.
 pub linear struct Own { priv path: str, priv fd: Option<std.os.Fd> }

@@ -142,7 +142,7 @@ pub fn Upgrade.close(move up: Upgrade) needs { std.os.Libc } {
 // ---- The steps ----
 
 /// The file at the end of all links.
-priv fn seen(path: str) -> Option<std.sys.Stat> needs { std.os.Libc } {
+pub fn seen(path: str) -> Option<std.sys.Stat> needs { std.os.Libc } {
     .Some(std.sys.stat_meta(std.os.stat_bytes(std.bytes.of_str(path)) ?? { return .None }))
 }
 

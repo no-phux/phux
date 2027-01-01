@@ -34,7 +34,7 @@ priv enum News {
 }
 
 /// Where the process goes if it can't go on here.
-priv struct Way { own: str, args: Vec<str>, env: std.sys.EnvMap, open: Vec<i32> = [], back: Option<Back> = .None, edge: Option<i32> = .None, reads: bool = false, tried: str = "" }
+priv struct Way { own: str, args: Vec<str>, env: std.sys.EnvMap, open: Vec<i32> = [], back: Option<Back> = .None, edge: Option<i32> = .None, reads: bool = false, tried: str = "", named: str = "" }
 
 pub fn own_name() -> wire.CreatorName fails { Refused } { wire.CreatorName.new(terminal.NAME) ?? { fail refused("what makes terminals here has a name that none can have") } }
 
@@ -66,6 +66,7 @@ pub fn tries(left: [u8]) needs { Io, std.sys.Random } fails { Refused } {
     let rules = Rules.first(config.config_path(), .Some(before.memory.clone()))?
     if rules.is_unknown { fail refused("the settings can't be read: ${rules.unread ?? ""}") }
     let asked = asked_of_parent()? ?? { return }
+    hung_here(absolute(named_in(asked)))?
     if inside.edge_hash() is .Some(_) { could_keep_edge(absolute(named_in(asked)))? } else { has_edge(asked)? }
     let path = store_at(absolute(named_in(asked)))?
     let trial = store.try_in_use(path) catch { why => fail refused(why.text()) }
@@ -99,7 +100,12 @@ pub fn asked_of_parent() -> Option<Asked> needs { std.sys.Fs, std.sys.Process, B
 pub fn open(socket: str, seed: Option<store.Seed> = .None) -> (store.Store, Host) needs { Io, std.sys.Random } fails { Refused } {
     let path = store_at(socket)?
     let name = own_name()?
-    if !store.is_from_another(path, name) { return open_at(path, .None, "", seed)? }
+    let _ = std.sys.Fs.remove("$socket$ASKS_WITH") ?? {}
+    if !store.is_from_another(path, name) {
+        let opened = open_at(path, .None, "", seed)?
+        store.clears_trials(path)
+        return opened
+    }
     let lock = store.Lock.take(path) catch { why => fail refused(why.text()) }
     let trial = match try store.try_alone(path, name) { .Ok(t) => t, .Err(why) => { lock.release(); fail refused(why.text()) } }
     let tried = try {
@@ -120,7 +126,7 @@ pub fn open(socket: str, seed: Option<store.Seed> = .None) -> (store.Store, Host
 pub fn goes_on(fd: i32, asked: Asked) -> Begun needs { Io, std.sys.Random } fails { Refused } {
     let told = std.sync.Channel.unbounded<News>()
     // Another thread has no way to ask for these.
-    let way = Way { own: own_program(), args: std.os.args(), env: std.sys.Env.snapshot(), open: [fd], tried: asked.anyhow.clone() }
+    let way = Way { own: own_program(), args: std.os.args(), env: std.sys.Env.snapshot(), open: [fd], tried: asked.anyhow.clone(), named: absolute(named_in(asked)) }
     let got = scope {
         let watch = fork { provide { std.sys.Env.Snapshot } { leads_back(told, way) } }
         let begun = try { if asked.anyhow.is_empty() { steps(fd, asked, told)? } else { (steps_anyhow(fd, asked, told)?, Option<i32>.None) } }
@@ -178,7 +184,10 @@ priv fn steps(fd: i32, asked: Asked, told: std.sync.Channel<News>) -> (Begun, Op
     for n in open { std.sys.close_on_exec(n) catch { _ => fail refused("$n is no open file") } }
     let _ = told.send(.Waits(TRIES_NS))
     let back = if is_from_phuxd(before.memory) { back_left(before.memory) } else { program_before(named, fd) }
+    let can_leave = back is .Some(_)
     let _ = told.send(if back is .Some(one) { .Back(one) } else { .Went })
+    // Who asked first was perhaps no program of this build.
+    if can_leave { hung_here(named)? }
     let rules = Rules.first(config.config_path(), .Some(before.memory.clone()))?
     stops_at("read", named)?
     for one in before.runs { if is_another(before, fd, one) { fail refused("what ran in ${one.block.text()} was not left open") } }
@@ -267,7 +276,7 @@ priv fn program_before(named: str, fd: i32) -> Option<Back> needs { Io } {
 
 // ---- The way back ----
 
-priv bundle Ways = { std.sys.Env, std.os.Libc, std.sys.Clock, std.sys.Stdio, std.sys.ProcSys, terminal.Tty, Bsd }
+priv bundle Ways = { std.sys.Fs, std.sys.Env, std.os.Libc, std.sys.Clock, std.sys.Stdio, std.sys.ProcSys, terminal.Tty, Bsd }
 
 /// The thread that leads back when something failed, or when it took too long. It returns when all went well, or if no
 /// program at all can be started.
@@ -286,7 +295,7 @@ priv fn leads_back(told: std.sync.Channel<News>, from: Way) needs { Ways } {
             .Ok(.Reads) => way.reads = true,
             .Ok(.Failed(why)) => return way.leaves(why),
             .Ok(.Done) => return,
-            .Err(_) => return way.leaves("it did not go on for ${GOES_ON_NS / 1_000_000_000} s"),
+            .Err(_) => { notes_hang(way.named); return way.leaves("it did not go on for ${GOES_ON_NS / 1_000_000_000} s") },
         }
     }
 }
