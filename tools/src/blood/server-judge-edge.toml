@@ -46,6 +46,7 @@ judges = [
   "server::browser_cert::a_server_does_not_wait_for_tailscale_to_end",
   "server::browser_cert::browsers_get_their_own_and_devices_the_one_that_they_know",
   "server::clipboard::a_program_on_a_linked_computer_reaches_it_as_well",
+  "server::clipboard::a_program_reaches_the_clipboard_of_who_has_its_pane_in_front",
   "server::devices::a_1x_server_keeps_its_port_when_it_is_restarted",
   "server::devices::a_computer_that_connects_by_itself_is_reached",
   "server::devices::a_linked_computer_says_that_it_took_the_key_back",
