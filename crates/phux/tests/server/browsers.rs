@@ -81,7 +81,7 @@ pub fn dials(at: &str, protocols: &str) -> Tested<Client> {
 
 /// Come as the page of `phux web` does, to its door at `host`.
 pub fn opens(host: &str, token: &str) -> Tested<Client> {
-    let mut request = format!("ws://{host}/").into_client_request()?;
+    let mut request = format!("ws://{host}/ws").into_client_request()?;
     let headers = request.headers_mut();
     headers.insert(
         SEC_WEBSOCKET_PROTOCOL,
