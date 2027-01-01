@@ -1,0 +1,107 @@
+/// `phux mcp`.
+namespace phux.mcp
+
+/// Serve MCP tools over stdin and stdout
+///
+/// `phux-mcp` is the same. With an argument it only prints: `--skill`, `--schema`, `--help`, and `--version`.
+@derive(phux.Verb)
+@phux.Verb(name: "mcp", heading: "Scripting", order: 141, examples: "phux mcp")
+pub struct Mcp {
+    /// One of the arguments above, or none.
+    @phux.Verb(greedy: true, raw: true)
+    pub args: Vec<str>,
+}
+
+@derive(std.Json)
+priv struct Asked { id: Option<std.json.Value>, method: str, params: Option<std.json.Value> }
+
+priv const SPEAKS: [str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"]
+
+pub fn run(c: Mcp, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let root = phux.commands()
+    if !c.args.is_empty() {
+        if c.args[0] == "--version" { out.line("phux-mcp ${phux.VERSION}"); return 0 }
+        if c.args[0] == "--schema" { out.answer(phux.tool.all(root)); return 0 }
+        fail phux.not_here("`phux mcp ${c.args[0]}`")
+    }
+    let lines = std.io.StdinLineReader.new(std.io.Options { max_line_bytes: 16 * 1024 * 1024 })
+    loop {
+        let next: Option<Option<str>> = try lines.next_line()
+        let .Some(.Some(line)) = next else { return 0 }
+        if line.trim().is_empty() { continue }
+        let .Ok(asked) = try std.json.decode<Asked>(line) else { told(.Null, "error", fault(-32700, "this is no JSON-RPC request"), mut out); continue }
+        // What has no id wants no answer.
+        let .Some(id) = asked.id else { continue }
+        match answer(root, asked, out) { .Ok(v) => told(id, "result", v, mut out), .Err(why) => told(id, "error", why, mut out) }
+        if out.closed { return 0 }
+    }
+}
+
+priv fn told(id: std.json.Value, key: str, move v: std.json.Value, mut out: phux.Out) needs { phux.Io } {
+    let o = std.json.object()
+    o.push("jsonrpc", .Str { value: "2.0" })
+    o.push("id", id)
+    o.push(key, v)
+    out.line(o.finish().encode())
+}
+
+priv fn fault(code: i64, message: str) -> std.json.Value {
+    let o = std.json.object()
+    o.push("code", std.json.Value.from_i64(code))
+    o.push("message", .Str { value: message.clone() })
+    o.finish()
+}
+
+priv fn empty() -> std.json.Value { std.json.object().finish() }
+
+priv fn answer(root: phux.Node, asked: Asked, out: phux.Out) -> Result<std.json.Value, std.json.Value> needs { phux.Io } {
+    let params = if asked.params is .Some(p) { p.clone() } else { empty() }
+    match asked.method {
+        "initialize" => .Ok(hello(params)),
+        "ping" => .Ok(empty()),
+        "tools/list" => {
+            let o = std.json.object()
+            o.push("tools", std.json.Value.parse(std.json.encode(phux.tool.all(root))) ?? .Null)
+            .Ok(o.finish())
+        },
+        "tools/call" => .Ok(called(root, params, out)),
+        _ => .Err(fault(-32601, "phux does not know `${asked.method}`")),
+    }
+}
+
+priv fn hello(params: std.json.Value) -> std.json.Value {
+    let wanted = text_of(params, "protocolVersion")
+    let version = if SPEAKS.any({ v => v == wanted }) { wanted } else { SPEAKS[0].clone() }
+    std.json.Value.parse("{\"protocolVersion\":\"${version}\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"phux\",\"version\":\"${phux.VERSION}\"}}") ?? .Null
+}
+
+priv fn text_of(v: std.json.Value, key: str) -> str {
+    let .Some(found) = v.get_view(key) else { return "" }
+    found.as_str() ?? ""
+}
+
+/// Runs the command in a process of its own, so that one call can neither end the others nor print between them.
+priv fn called(root: phux.Node, params: std.json.Value, out: phux.Out) -> std.json.Value needs { phux.Io } {
+    let args = params.get("arguments") ?? empty()
+    let words = match try phux.tool.words(root, text_of(params, "name"), args) { .Ok(w) => w, .Err(no) => return result(no.document([]), true) }
+    let own = std.sys.Process.self_path() ?? { return result("phux does not know where its own program is", true) }
+    let command = std.sys.command(own)
+    if !out.socket.is_empty() { for w in ["--socket", out.socket.clone()] { std.sys.arg(mut command, w) } }
+    for w in words { std.sys.arg(mut command, w) }
+    let ran = std.sys.run_bytes(command, 64 * 1024 * 1024) ?? { return result("phux could not run its own program", true) }
+    let is_good = ran.status is .Code { code: 0 }
+    let said = std.text.from_utf8_lossy(ran.stdout).trim_end().clone()
+    let complained = std.text.from_utf8_lossy(ran.stderr).trim_end().clone()
+    result(if said.is_empty() || !is_good && !complained.is_empty() { complained } else { said }, !is_good)
+}
+
+priv fn result(text: str, is_error: bool) -> std.json.Value {
+    let part = std.json.object()
+    part.push("type", .Str { value: "text" })
+    part.push("text", .Str { value: text.clone() })
+    let o = std.json.object()
+    o.push("content", phux.tool.list([part.finish()]))
+    if !is_error { match try std.json.Value.parse(text) { .Ok(v) => o.push("structuredContent", v), .Err(_) => {} } }
+    o.push("isError", .Bool { value: is_error })
+    o.finish()
+}

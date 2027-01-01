@@ -91,7 +91,14 @@ priv fn Reader.long(mut r: Reader, root: Node, word: str) fails { Misuse } {
     }
     if name == "help" { fail .Help { long: true } }
     if name == "version" && r.line.path.is_empty() { fail .Version }
+    if r.takes_any(root) { return r.word(root, word)? }
     fail .UnknownOption(word.clone())
+}
+
+/// Whether the next argument takes what looks like an option.
+priv fn Reader.takes_any(r: Reader, root: Node) -> bool {
+    let args = r.arguments(root)
+    r.filled < args.len() && args[r.filled].said.raw
 }
 
 /// One letter, or several of which only the last may take a value: `-ql`, `-cDIR`.
@@ -102,7 +109,10 @@ priv fn Reader.short(mut r: Reader, root: Node, word: str) fails { Misuse } {
         let letter = word.get_view(i, i + 1)
         let .Some(l) = letter else { fail .UnknownOption(word.clone()) }
         let found = options.find_index { o => o.short == l }
-        if found is .None && !built_in.contains(l) { fail .UnknownOption(word.clone()) }
+        if found is .None && !built_in.contains(l) {
+            if r.takes_any(root) { return r.word(root, word)? }
+            fail .UnknownOption(word.clone())
+        }
         if found is .Some(at) { if options[at].has_value() { break } }
     }
     for i in 1..word.len() {

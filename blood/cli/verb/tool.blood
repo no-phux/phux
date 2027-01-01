@@ -1,0 +1,151 @@
+/// Commands as tools of `phux mcp`: what each takes, and the command line that a call stands for.
+namespace phux.tool
+
+@derive(std.Json)
+pub struct Tool {
+    pub name: str,
+    pub description: str,
+    @std.Json(rename: "inputSchema")
+    pub input: std.json.Value,
+    @std.Json(rename: "outputSchema", omit_empty: true)
+    pub output: Option<std.json.Value>,
+    pub annotations: Hints,
+}
+
+@derive(std.Json, Copy)
+pub struct Hints {
+    @std.Json(rename: "readOnlyHint")
+    pub reads: bool,
+    @std.Json(rename: "destructiveHint")
+    pub destroys: bool,
+}
+
+/// `phux_send_keys`, for the command at `path`.
+priv fn name_of(root: phux.Node, path: Vec<u64>) -> str { root.words(path).replace(" ", "_").replace("-", "_").clone() }
+
+/// The path of every command that says `tool:`.
+priv fn paths(root: phux.Node, from: Vec<u64>) -> Vec<Vec<u64>> {
+    let out: Vec<Vec<u64>> = []
+    if !root.at(from).spec.said.tool.is_empty() { out.push(from.clone()) }
+    for i in 0..root.at(from).under.len() {
+        let below = from.clone()
+        below.push(i)
+        out.append_cloned(paths(root, below))
+    }
+    out
+}
+
+pub fn all(root: phux.Node) -> Vec<Tool> { [made(root, p) for p in paths(root, [])] }
+
+priv fn made(root: phux.Node, path: Vec<u64>) -> Tool {
+    let s = root.at(path).spec.clone()
+    let kind = s.said.tool.clone()
+    Tool {
+        name: name_of(root, path),
+        description: if s.long.is_empty() { s.about.clone() } else { "${s.about}. ${s.long}" },
+        input: input(s), output: s.answer.clone(),
+        annotations: Hints { reads: kind == "reads", destroys: kind == "acts" || kind == "ends" },
+    }
+}
+
+/// What a caller gives. `--json` is always on, and whoever ends something says so with `confirm` and not with `--yes`.
+priv fn takes(s: phux.Spec) -> Vec<phux.Take> {
+    [t.clone() for t in s.takes if t.name != "json" && !t.said.hidden && !(s.said.tool == "ends" && t.name == "yes")]
+}
+
+/// An argument goes by what stands for it in the help, which is the same word in every command.
+priv fn key(t: phux.Take) -> str {
+    let name = if t.is_option() || t.said.value.is_empty() { t.name.clone() } else { t.said.value.lower() }
+    name.replace("-", "_").clone()
+}
+
+priv fn input(s: phux.Spec) -> std.json.Value {
+    let fields = std.json.object()
+    let must: Vec<std.json.Value> = []
+    for t in takes(s) {
+        fields.push(key(t), field(t))
+        if t.must() { must.push(.Str { value: key(t) }) }
+    }
+    if s.said.tool == "ends" {
+        fields.push("confirm", std.json.Value.parse("{\"type\":\"boolean\",\"const\":true,\"description\":\"Nothing ends without it.\"}") ?? .Null)
+        must.push(.Str { value: "confirm" })
+    }
+    fields.push("socket", std.json.Value.parse("{\"type\":\"string\",\"description\":\"The server's socket. Default: PHUX_SOCKET, or that of this phux.\"}") ?? .Null)
+    let out = std.json.object()
+    out.push("type", .Str { value: "object" })
+    out.push("additionalProperties", .Bool { value: false })
+    out.push("properties", fields.finish())
+    out.push("required", list(must))
+    out.finish()
+}
+
+priv fn field(t: phux.Take) -> std.json.Value {
+    let one = std.json.object()
+    one.push("type", .Str { value: if t.has_value() { "string" } else { "boolean" } })
+    if !t.choices.is_empty() && t.has_value() { one.push("enum", list([std.json.Value.Str { value: c.clone() } for c in t.choices])) }
+    let out = one
+    if t.is_list() {
+        let list = std.json.object()
+        list.push("type", .Str { value: "array" })
+        list.push("items", out.finish())
+        out = list
+    }
+    out.push("description", .Str { value: t.help.clone() })
+    out.finish()
+}
+
+pub fn list(all: Vec<std.json.Value>) -> std.json.Value { std.json.Value.parse(std.json.encode(all)) ?? .Null }
+
+/// The words for a call: `phux_kill {"target": "@3", "confirm": true}` is `kill --json --yes -- @3`.
+pub fn words(root: phux.Node, name: str, args: std.json.Value) -> Vec<str> fails { phux.Refusal } {
+    let path = paths(root, []).find({ p => name_of(root, p) == name }) ?? { fail phux.misused("there is no tool `${name}`", "`tools/list` has them all") }
+    let s = root.at(path).spec.clone()
+    let known = takes(s)
+    if args is .Object { keys, .. } {
+        for i in 0..keys.len() { let k = keys[i]; if k != "socket" && !(k == "confirm" && s.said.tool == "ends") && !known.any({ t => key(t) == k }) { fail phux.misused("`${name}` takes no `${k}`", "") } }
+    }
+    let out: Vec<str> = []
+    if text(args, "socket") is .Some(path) { out.append_cloned(["--socket", path]) }
+    for i in 0..path.len() { out.push(root.at(path.slice(0, i + 1)).name()) }
+    out.push("--json")
+    if s.said.tool == "ends" {
+        let said = args.get_view("confirm") ?? { fail phux.misused("`${name}` ends something and needs `confirm`: true", "") }
+        if said.as_bool() != .Some(true) { fail phux.misused("`${name}` ends something and needs `confirm`: true", "") }
+        if s.takes.any({ t => t.name == "yes" }) { out.push("--yes") }
+    }
+    for t in known {
+        if !t.is_option() { continue }
+        let word = if t.long.is_empty() { "-${t.short}" } else { "--${t.long}" }
+        for v in values(args, key(t)) {
+            if t.has_value() { out.push("${word}=${v}") } else if v == "true" { out.push(word.clone()) }
+        }
+    }
+    let waits = known.any({ t => t.said.dashed })
+    if !waits { out.push("--") }
+    for dashed in [false, true] {
+        for t in known {
+            if t.is_option() || t.said.dashed != dashed { continue }
+            let given = values(args, key(t))
+            if dashed && !given.is_empty() { out.push("--") }
+            out.append_cloned(given)
+        }
+    }
+    out
+}
+
+priv fn text(args: std.json.Value, name: str) -> Option<str> {
+    let all = values(args, name)
+    if all.is_empty() { .None } else { .Some(all[0].clone()) }
+}
+
+/// What was given for one name. A number is as good as its text.
+priv fn values(args: std.json.Value, name: str) -> Vec<str> {
+    let .Some(v) = args.get_view(name) else { return [] }
+    match v {
+        .Null => [],
+        .List { items } => { let out: Vec<str> = []; for i in 0..items.len() { out.push(plain(items[i])) }; out },
+        _ => [plain(v)],
+    }
+}
+
+priv fn plain(v: std.json.Value) -> str { if v.as_str() is .Some(s) { s } else { v.encode() } }

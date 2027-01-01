@@ -64,6 +64,8 @@ pub struct Said {
     pub group: str = "",
     /// It takes every word after its first, also one that looks like an option.
     pub greedy: bool = false,
+    /// It takes a word that looks like an option too, if the command has no such option.
+    pub raw: bool = false,
     /// It takes only what comes after `--`.
     pub dashed: bool = false,
     /// A list that has to have something in it.
@@ -77,7 +79,7 @@ pub struct Said {
 }
 
 priv const TEXTS: [str; 14] = ["name", "also", "heading", "examples", "after", "tool", "flag", "value", "default", "bare", "conflicts", "needs", "group", "complete"]
-priv const MARKS: [str; 8] = ["hidden", "alone", "joined", "greedy", "dashed", "required", "shared", "with"]
+priv const MARKS: [str; 9] = ["raw", "hidden", "alone", "joined", "greedy", "dashed", "required", "shared", "with"]
 
 priv fn said(s: std.meta.Schema, mut b: std.meta.Builder, attrs: Vec<std.meta.AttrArg>) -> std.meta.Expr fails { std.meta.Refused } {
     let inits: Vec<std.meta.FieldInit> = []

@@ -3,11 +3,15 @@ namespace phux
 
 @derive(Family)
 pub enum Scripting {
+    Mcp(phux.mcp.Mcp),
     Completion(phux.completion.Completion),
+    GenReference(phux.gen_reference.GenReference),
 }
 
 pub fn Scripting.run(c: Scripting, mut out: Out) -> u8 needs { Io } fails { Refusal } {
     match c {
+        .Mcp(c) => phux.mcp.run(c, mut out)?,
         .Completion(c) => phux.completion.run(c, mut out)?,
+        .GenReference(c) => phux.gen_reference.run(c, mut out)?,
     }
 }
