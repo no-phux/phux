@@ -113,17 +113,40 @@ fn ssh_once_with_stdin(
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|err| format!("could not run {}: {err}", program.to_string_lossy()))?;
-    // The input is a few KB at most (a CSR, a terminfo source), well under
-    // a pipe buffer, so the write cannot block on output the child has not
-    // drained. A remote that exits without reading is reported by its
-    // status, not the broken pipe.
-    if let Some(mut pipe) = child.stdin.take() {
-        let _ = pipe.write_all(stdin);
+    let (stdout, stderr) = (child.stdout.take(), child.stderr.take());
+    let input = child.stdin.take();
+    let output = std::thread::scope(|scope| {
+        let stdout = scope.spawn(|| kept(stdout));
+        let stderr = scope.spawn(|| kept(stderr));
+        // A remote that exits without reading is reported by its status, not
+        // the broken pipe.
+        if let Some(mut pipe) = input {
+            let _ = pipe.write_all(stdin);
+        }
+        Ok::<_, std::io::Error>(std::process::Output {
+            stdout: stdout.join().unwrap_or_default(),
+            stderr: stderr.join().unwrap_or_default(),
+            status: child.wait()?,
+        })
+    });
+    output
+        .map(SshOutput::from)
+        .map_err(|err| format!("could not run {}: {err}", program.to_string_lossy()))
+}
+
+/// As much of each output is kept. Whoever writes there may never stop.
+const KEPT: u64 = 1024 * 1024;
+
+/// The beginning of what comes. The rest is read too, as the command would wait
+/// for that.
+fn kept(from: Option<impl std::io::Read>) -> Vec<u8> {
+    use std::io::Read as _;
+    let mut output = Vec::new();
+    if let Some(mut from) = from {
+        let _ = from.by_ref().take(KEPT).read_to_end(&mut output);
+        let _ = std::io::copy(&mut from, &mut std::io::sink());
     }
-    let output = child
-        .wait_with_output()
-        .map_err(|err| format!("could not run {}: {err}", program.to_string_lossy()))?;
-    Ok(SshOutput::from(output))
+    output
 }
 
 /// Whether ssh may record the host key of a host it has never seen
