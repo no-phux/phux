@@ -16,7 +16,7 @@ use super::{Done, EXIT_FAILURE, EXIT_USAGE, Refusal, Server, agents, codes};
 use crate::commands::OpenUrlArgs;
 use crate::commands::ls::local_hostname;
 use crate::commands::open_url::by_hand;
-use crate::commands::update::handoff::command_at;
+use crate::commands::upgrade::all::remedy_at;
 
 pub(super) async fn run(mut server: Server, args: OpenUrlArgs) -> Done {
     let link = WebLink::parse(&args.url)
@@ -24,7 +24,7 @@ pub(super) async fn run(mut server: Server, args: OpenUrlArgs) -> Done {
     if !server.link.asks_about_links() {
         let version = server.link.version();
         let message = format!("the server runs an older phux ({version}), which opens no links");
-        let remedy = format!("`{}` takes it along", command_at(&server.socket));
+        let remedy = remedy_at(&server.socket, "");
         return Err(not_opened(&message, &remedy));
     }
     let Some(block) = server.own_block().await? else {

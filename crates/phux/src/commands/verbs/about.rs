@@ -14,7 +14,7 @@ use super::aim::SessionLine;
 use super::ls::in_order;
 use super::{Done, Server, old};
 use crate::commands::status::{keep_awake_value, remote_value};
-use crate::commands::update::handoff::command_at;
+use crate::commands::upgrade::all::remedy_at;
 use crate::commands::{StatusArgs, VersionArgs, WhoamiArgs};
 use crate::human::{Table, key_values, name_cell};
 
@@ -31,8 +31,8 @@ fn beside_ours(theirs: &str, socket: &Path) -> String {
     if theirs == ours {
         return ours.to_owned();
     }
-    let upgrade = command_at(socket);
-    format!("{theirs} (this client: {ours}); `{upgrade}` takes it along")
+    let remedy = remedy_at(socket, "");
+    format!("{theirs} (this client: {ours}); {remedy}")
 }
 
 fn dotted(version: Version) -> String {

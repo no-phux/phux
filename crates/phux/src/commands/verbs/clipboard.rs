@@ -11,7 +11,7 @@ use serde_json::Value;
 use super::{Done, EXIT_FAILURE, EXIT_USAGE, Refusal, Server, codes};
 use crate::commands::cli::{ClipboardAction, ClipboardArgs};
 use crate::commands::clipboard::{prints, stdin_text};
-use crate::commands::update::handoff::command_at;
+use crate::commands::upgrade::all::remedy_at;
 
 pub(super) async fn run(mut server: Server, args: ClipboardArgs) -> Done {
     let Some(own) = server.own_block().await? else {
@@ -40,7 +40,7 @@ pub(super) async fn run(mut server: Server, args: ClipboardArgs) -> Done {
             return Err(Refusal::new(
                 codes::UNSUPPORTED_SERVER,
                 format!("the server runs an older phux ({version}), which reaches no clipboard"),
-                format!("`{}` takes it along", command_at(&server.socket)),
+                remedy_at(&server.socket, ""),
                 EXIT_FAILURE,
             ));
         }

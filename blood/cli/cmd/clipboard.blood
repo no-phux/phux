@@ -40,7 +40,7 @@ pub fn run(c: Clipboard, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux
     }
     let said = match l.call_host(method, asked)? {
         .Ok(said) => said,
-        .Err(no) if no.code is .NotFound => fail phux.refused("unsupported_server", "the server runs an older phux (${l.version()}), which reaches no clipboard", "`${phux.place.typed(l.socket, "upgrade")}` takes it along", 1),
+        .Err(no) if no.code is .NotFound => fail phux.refused("unsupported_server", "the server runs an older phux (${l.version()}), which reaches no clipboard", phux.upgrade.remedy_at(l.socket), 1),
         // A no of the person is no wrong use.
         .Err(no) => {
             let refusal = phux.link.refusal(.Refused(no))
