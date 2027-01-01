@@ -12,6 +12,7 @@ use phux_resource::proc_query::{process_argv, process_executable};
 use super::{LiveUpgrade, UpgradeAck, request_with_retry, version_of};
 use crate::commands::update::apply::BACKUP_DIR;
 use crate::commands::update::handoff::{Handoff, Served, command_at};
+use crate::commands::update::server_bundle::version_of as release_of;
 use crate::commands::update::source::{Probe, detect};
 
 /// Which servers are upgraded.
@@ -163,40 +164,50 @@ fn is_from(program: &Path, bin_dir: &Path, bundle: Option<&Path>) -> bool {
 }
 
 /// What a person can do about the older server at `socket`. `and` follows what
-/// `phux upgrade` does, which starts the server's own program again: one of
-/// another installation stays as old as it is.
+/// `phux upgrade` does.
 pub(crate) fn remedy_at(socket: &Path, and: &str) -> String {
+    let upgrade = command_at(socket);
     stays_old(socket).map_or_else(
-        || format!("`{}` takes it along{and}", command_at(socket)),
+        || format!("`{upgrade}` takes it along{and}"),
         |program| {
-            format!(
-                "the server runs {}, of another installation: update that one",
-                program.display()
-            )
+            let program = program.display();
+            format!("the server runs {program}, which `{upgrade}` starts again: update that one")
         },
     )
 }
 
-/// The program of the server, if an upgrade would change nothing.
+/// The program of the server, if an upgrade would only start the same again.
 fn stays_old(socket: &Path) -> Option<PathBuf> {
     let pid = server_pid(socket)?;
-    if is_replaced(pid) {
-        return None;
-    }
-    let mut asking = Asking::here(Some(socket), true);
-    if asking.bin_dir.is_none() {
+    let (program, runs) = (program_of(pid)?, process_executable(pid)?);
+    let asking = Asking::here(Some(socket), true);
+    let bin_dir = asking.bin_dir.or_else(|| {
         let own = phux_config::instance::running_executable().ok()?;
-        asking.bin_dir = own.parent().map(Path::to_path_buf);
-    }
-    asking.is_ours(pid).err().flatten()
+        Some(own.parent()?.to_path_buf())
+    })?;
+    let bundle = phux_config::server_bundle::root();
+    is_same_again(&program, &runs, &bin_dir, bundle.as_deref()).then_some(program)
 }
 
-/// Whether another program is by now where that one was started. Only Linux says so.
-fn is_replaced(pid: i32) -> bool {
-    process_executable(pid).is_some_and(|program| {
-        let named = phux_config::instance::without_deleted_suffix(&program);
-        named != program && named.is_file()
-    })
+/// Whether an upgrade finds no other program than the one that the server
+/// `runs`, which was started as `program`. Whoever asks is from `bin_dir`, and
+/// newer: so is what is there.
+fn is_same_again(program: &Path, runs: &Path, bin_dir: &Path, bundle: Option<&Path>) -> bool {
+    let named = phux_config::instance::without_deleted_suffix(runs);
+    if named != runs && named.is_file() {
+        return false;
+    }
+    bundle
+        .and_then(|root| is_current(runs, root))
+        .unwrap_or_else(|| !is_from(program, bin_dir, bundle))
+}
+
+/// Whether `program` is of the version of the server's app that an upgrade
+/// starts. Nothing when it is of none.
+fn is_current(program: &Path, root: &Path) -> Option<bool> {
+    let release = release_of(root, program)?;
+    let current = std::fs::read_link(root.join("Versions/Current")).ok()?;
+    Some(release == current)
 }
 
 /// The servers that do not run this phux, by the installation that this one is
@@ -266,6 +277,53 @@ mod tests {
         assert!(is_ours("bundle/Versions/1/phux"), "a version that went");
         assert!(!is_ours("other/phux"));
         assert!(!is_ours("lib/sub/phux"));
+        Ok(())
+    }
+
+    /// On a Mac the command is in `~/.local/bin` or of Homebrew, and the server
+    /// runs from its own app.
+    #[cfg(unix)]
+    #[test]
+    fn an_upgrade_takes_the_app_of_the_server_along_once_there_is_a_newer_one()
+    -> std::io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let home = dir.path().canonicalize()?;
+        let (root, app) = (home.join("Server"), "phux Server.app/Contents/MacOS/phux");
+        let of = |release: &str| root.join("Versions").join(release).join(app);
+        for program in [
+            of("v1"),
+            of("v2"),
+            home.join("bin/phux"),
+            home.join("Cellar/phux/2/bin/phux"),
+        ] {
+            std::fs::create_dir_all(program.parent().unwrap_or(&home))?;
+            std::fs::write(program, "")?;
+        }
+        let current = root.join("Versions/Current");
+        for bin_dir in ["bin", "Cellar/phux/2/bin"] {
+            let same_again = |program: &Path, runs: &Path| {
+                is_same_again(program, runs, &home.join(bin_dir), Some(&root))
+            };
+            // After an update, also one whose takeover went back.
+            std::os::unix::fs::symlink("v2", &current)?;
+            assert!(!same_again(&of("Current"), &of("v1")), "{bin_dir}");
+            assert!(!same_again(&of("v1"), &of("v1")), "{bin_dir}");
+            // Only the command is newer, and the app is as before.
+            assert!(same_again(&of("Current"), &of("v2")), "{bin_dir}");
+            std::fs::remove_file(&current)?;
+        }
+        // Without an app, Homebrew's link leads to the newer one.
+        std::fs::create_dir(home.join("links"))?;
+        let link = home.join("links/phux");
+        let (old, new) = ("Cellar/phux/1/bin/phux", "Cellar/phux/2/bin/phux");
+        std::os::unix::fs::symlink(home.join(new), &link)?;
+        let bin_dir = home.join("Cellar/phux/2/bin");
+        assert!(!is_same_again(
+            &link,
+            &home.join(old),
+            &bin_dir,
+            Some(&root)
+        ));
         Ok(())
     }
 }

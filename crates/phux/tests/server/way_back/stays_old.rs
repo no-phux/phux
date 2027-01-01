@@ -27,7 +27,7 @@ fn only_what_an_upgrade_takes_along_is_said_to_be() -> Tested {
     for newer in [&programs.blood, &PathBuf::from(built("phux"))] {
         here.program.clone_from(newer);
         let said = here.phux(&["status"])?.out;
-        let told = format!("the server runs {}, of another installation", own.display());
+        let told = format!("the server runs {}, which `", own.display());
         assert!(said.contains(&told), "{said}");
         assert!(!said.contains("takes it along"), "{said}");
     }

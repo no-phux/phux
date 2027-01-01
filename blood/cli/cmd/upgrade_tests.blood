@@ -78,7 +78,36 @@ test "a server is of an installation by its folder, the one from before and its 
     }
 }
 
-test "the words of a server that was asked are those that scripts know" {
+/// On a Mac the command is in `~/.local/bin` or of Homebrew, and the server runs from its own app.
+test "an upgrade takes the app of the server along once there is a newer one" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.new_in("/tmp", "phux-up")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let home = phux.update.real(dir.path())
+        let root = "${home}/Server"
+        let app: Option<str> = .Some(root.clone())
+        let (now, v1, v2) = ("${root}/Versions/Current/${APP}", "${root}/Versions/v1/${APP}", "${root}/Versions/v2/${APP}")
+        for program in [v1.clone(), v2.clone(), "${home}/bin/phux", "${home}/Cellar/phux/2/bin/phux"] {
+            std.sys.Fs.make_dir_all(place.folder(program))?
+            phux.update.put_file(program, "x", 0o755)?
+        }
+        std.sys.Fs.symlink("v2", "${root}/Versions/Current")?
+        for bin in ["${home}/bin", "${home}/Cellar/phux/2/bin"] {
+            // After an update, also one whose takeover went back.
+            assert !is_same_again(now, v1, bin, app) && !is_same_again(v1, v1, bin, app)
+            // Only the command is newer, and the app is as before.
+            assert is_same_again(now, v2, bin, app)
+        }
+        // Without an app, Homebrew's link leads to the newer one.
+        std.sys.Fs.symlink("${home}/Cellar/phux/2/bin/phux", "${home}/linked")?
+        assert !is_same_again("${home}/linked", "${home}/Cellar/phux/1/bin/phux", "${home}/Cellar/phux/2/bin", app)
+    }
+}
+
+priv const APP: str = "phux Server.app/Contents/MacOS/phux"
+
+test "the words of a server that was asked
+ are those that scripts know" {
     let all = [(Went.Upgrading, "upgrading"), (.NoServer, "no_server"), (.Skipped, "skipped"), (.WentBack("why"), "went_back"), (.Refused("why"), "refused"), (.Failed("why"), "failed"), (.Current, "current"), (.Behind("why"), "behind"), (.Elsewhere(.Some("why")), "other_installation")]
     for (one, name) in all {
         assert one.name() == name
