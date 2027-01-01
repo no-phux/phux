@@ -42,21 +42,22 @@ test "an agent goes on with the conversation it had, as its integration does tha
         std.sys.Env.Test.set("HOME", at)
         std.sys.Env.Test.set("XDG_CONFIG_HOME", "$at/config")
         let agent = "$at/plugin/agent.sh"
+        let all = installed_agents({ => })
         let was = terminal.Launch { argv: ["/bin/sh", agent.clone(), "a question"], cwd: .Some(at.clone()) }
-        let goes = talk_again(was, had("acme", "one"), false).get()?
+        let goes = talk_again(all, was, had("acme", "one"), false).get()?
         assert goes.argv == ["/bin/sh", agent.clone(), "--resume", "one"].to_vec() && goes.cwd == Option.Some(at.clone()) && goes.env == [("PHUX_ACME_SESSION_ID", "one")].to_vec()
         // What goes on is no other way to go on with the next one.
-        assert talk_again(goes, had("acme", "two"), false).get()?.argv == ["/bin/sh", agent, "--resume", "two"].to_vec()
+        assert talk_again(all, goes, had("acme", "two"), false).get()?.argv == ["/bin/sh", agent, "--resume", "two"].to_vec()
         // Another agent, none at all, a name that is an option, and a folder that is gone.
-        assert talk_again(was, had("other", "one"), true) is .None && talk_again(was, Saved {}, true) is .None
-        assert talk_again(was, had("acme", "a\nb"), false) is .None
-        assert talk_again(terminal.Launch { cwd: .Some("$at/gone"), ..was.clone() }, had("acme", "one"), false) is .None
-        assert starts_agent(was.argv) && !starts_agent(["/bin/sh", "$at/other.sh"]) && !starts_agent(["/bin/sh"])
+        assert talk_again(all, was, had("other", "one"), true) is .None && talk_again(all, was, Saved {}, true) is .None
+        assert talk_again(all, was, had("acme", "a\nb"), false) is .None
+        assert talk_again(all, terminal.Launch { cwd: .Some("$at/gone"), ..was.clone() }, had("acme", "one"), false) is .None
+        assert starts_agent(all, was.argv) && !starts_agent(all, ["/bin/sh", "$at/other.sh"]) && !starts_agent(all, ["/bin/sh"])
         // What `phux launch` gave it is only for the plugin that it was of, and for what was started with nothing more.
         let launched = terminal.Launch { restore: given("test.acme"), ..was.clone() }
-        assert talk_again(launched, Saved {}, false).get()?.argv[3] == "one"
-        assert talk_again(terminal.Launch { restore: given("other"), ..was.clone() }, Saved {}, false) is .None
-        assert talk_again(terminal.Launch { env: [("A", "b")], ..launched.clone() }, Saved {}, false) is .None
+        assert talk_again(all, launched, Saved {}, false).get()?.argv[3] == "one"
+        assert talk_again(all, terminal.Launch { restore: given("other"), ..was.clone() }, Saved {}, false) is .None
+        assert talk_again(all, terminal.Launch { env: [("A", "b")], ..launched.clone() }, Saved {}, false) is .None
     }
 }
 
@@ -68,11 +69,12 @@ test "of what an agent reported only its conversation counts" {
         has_acme(at)?
         std.sys.Env.Test.set("HOME", at)
         std.sys.Env.Test.set("XDG_CONFIG_HOME", "$at/config")
+        let all = installed_agents({ => })
         let was = terminal.Launch { argv: ["acme"], cwd: .Some(at.clone()) }
-        let goes = talk_again(was, reported_as(["/elsewhere/acme", "--resume", "one", "--more"]), true).get()?
+        let goes = talk_again(all, was, reported_as(["/elsewhere/acme", "--resume", "one", "--more"]), true).get()?
         assert goes.argv == ["/bin/sh", "$at/plugin/agent.sh", "--resume", "one"].to_vec()
-        assert talk_again(was, reported_as(["/elsewhere/acme", "--other", "one"]), true) is .None
+        assert talk_again(all, was, reported_as(["/elsewhere/acme", "--other", "one"]), true) is .None
         // Where nobody wants to hear such reports, none counts.
-        assert talk_again(was, reported_as(["/elsewhere/acme", "--resume", "one"]), false) is .None
+        assert talk_again(all, was, reported_as(["/elsewhere/acme", "--resume", "one"]), false) is .None
     }
 }

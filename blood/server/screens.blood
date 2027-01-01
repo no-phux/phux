@@ -91,9 +91,9 @@ pub fn Shells.review(mut s: Shells, m: creator.Review) needs { Shelled } {
     }
 }
 
-/// What was found out of an agent that waits for it.
-pub fn Shells.talks_on(mut s: Shells, number: u32, goes: TakenUp) {
-    let .Some(Talk { review: m, of, .. }) = s.talks.answered(number) else { return }
+/// What was found out of an agent that waited for it.
+pub fn Shells.talk_goes_on(mut s: Shells, t: Talk, goes: TakenUp) {
+    let (m, of) = (t.review.clone(), t.of.clone())
     if goes.with is .Some(next) { return s.says_it_runs(m, next, said_by(next)) }
     let is_agent = goes.is_agent || of.launch.restore is .Some(_) || of.saved.conversation is .Some(_) || (!of.launch.argv.is_empty() && s.book.kind_in(of.launch.argv) is .Some(_))
     s.says_it_runs(m, of.launch, m.options, .Some(is_agent))
