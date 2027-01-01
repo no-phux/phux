@@ -77,13 +77,16 @@ a successful upload to one does not establish availability on the other.
    moved under it, and after three hours of refused checks or a red `main`,
    with a failed run. `train-alert.yml` opens an issue for any failed run of
    a release workflow. `PHUX_AUTO_RELEASE=false` stops it.
-3. `release.yml` runs on `ci`, `blood` and `rune-macos` completions on `main`, daily,
-   and by dispatch. A draft ships only when its exact SHA has a green `main`
+3. `release.yml` runs on `ci`, `blood`, `rune-macos` and `release-build`
+   completions on `main`, daily, and by dispatch. A draft ships only when its exact SHA has a green `main`
    push `ci` and `blood`, and a full native receipt
    ([native qualification](./ci.md#native-apple-qualification)). It builds
    from the tag with the harness on `main`, so an infrastructure fix applies
    to an older tag on the next run. A CLI release needs all three targets and
    the CycloneDX SBOM or it stays a draft.
+   `release-build.yml` builds, signs and installs the files of a release commit
+   while those runs try it, and publishes nothing. `release.yml` waits for it
+   and takes its files, or builds them itself when it failed.
 4. It signs the checksums, publishes, rebuilds `stable.json`, runs
    `packages.yml`, publishes integrations, dispatches the website rebuild,
    nudges Homebrew, and reports the release to Linear.
