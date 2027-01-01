@@ -250,6 +250,15 @@ pub struct SatelliteSource(std::sync::Arc<SatelliteReader>);
 type SatelliteReader = dyn Fn() -> Result<Vec<SatelliteConfigEntry>, String> + Send + Sync;
 
 impl SatelliteSource {
+    /// What the person's config has, read anew each time.
+    #[must_use]
+    pub fn of_the_config() -> Self {
+        Self::new(|| {
+            let config = phux_config::loader::load().map_err(|why| why.to_string())?;
+            Ok(config.satellites)
+        })
+    }
+
     /// Wrap the function a reload calls to re-read the registry.
     pub fn new(
         read: impl Fn() -> Result<Vec<SatelliteConfigEntry>, String> + Send + Sync + 'static,
