@@ -3,8 +3,6 @@ namespace phuxd
 
 pub shareable extern service phuxd.Session { fn setsid() -> i32 = "setsid" }
 
-priv fn say_line(level: str, text: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln("phux: ${level}: ${text}") }
-
 /// The server with these arguments, and the `label` of this build. `phux` has it in itself, and runs it for `phux server`.
 pub fn command(given: Vec<str>, label: str) -> u8 needs { Io, std.sys.Random, phuxd.Session, phuxd.Limits } {
     if given.contains("--version") { return says_version(label) }
@@ -15,10 +13,12 @@ pub fn command(given: Vec<str>, label: str) -> u8 needs { Io, std.sys.Random, ph
         .Err(no) => { say_line("error", no.why); return 2 },
     }
     asked.label = label.clone()
+    // After an upgrade nobody waits for who reads it.
+    if asked.resume is .None { opens_log() }
     // A service that 1.x installed still says it, and has to start.
     if asked.autosave && std.sys.Env.var("PHUX_SERVICE_MANAGED").is_none() {
         say_line("error", "phux 2.0 has no `--autosave`: it keeps its sessions itself")
-        std.sys.Stdio.eprintln("  hint: start it without `--autosave`")
+        says("  hint: start it without `--autosave`")
         return 2
     }
     // Before anything is opened.
@@ -27,7 +27,7 @@ pub fn command(given: Vec<str>, label: str) -> u8 needs { Io, std.sys.Random, ph
         // After an upgrade its programs would be lost with it.
         .Err(no) => {
             say_line(if asked.resume is .Some(_) { "warning" } else { "error" }, "server: ${no.why}")
-            if asked.resume is .None { std.sys.Stdio.eprintln("  hint: ${REMEDY}"); return 1 }
+            if asked.resume is .None { says("  hint: ${REMEDY}"); return 1 }
             untrusted(no.why)
         },
     }
@@ -73,16 +73,16 @@ priv fn beside(asked: Asked) -> u8 needs { Io, std.sys.Random } {
 /// So the store begins when it says that.
 priv const DAMAGED: str = "the 2.0 store is damaged"
 
-priv fn says_why(why: str, socket: str) needs { std.sys.Stdio } {
+priv fn says_why(why: str, socket: str) needs { std.sys.Env, std.sys.Stdio, std.os.Libc } {
     if why.starts_with(DAMAGED) {
         say_line("error", "server failed: $why")
         let command = restore_command(socket)
         let back = if why.contains("there is no backup") { "" } else { "`$command` puts that back; " }
-        return std.sys.Stdio.eprintln("  hint: $back`$command --empty` begins with no sessions; the damaged files are kept")
+        return says("  hint: $back`$command --empty` begins with no sessions; the damaged files are kept")
     }
     if !why.starts_with(BROKEN) { return say_line("error", "server failed: $why") }
     say_line("error", "server: $why")
-    std.sys.Stdio.eprintln("  hint: run `phux config check`")
+    says("  hint: run `phux config check`")
 }
 
 /// Another server asks so whether this program can take its place, and gives it what it would leave.

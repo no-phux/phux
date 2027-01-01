@@ -82,8 +82,10 @@ fn assert_helper_cleaned_up(signal: Option<rustix::process::Signal>, script: &st
             .code(),
         Some(1)
     );
+    // One that the ensure did not start itself has ended with it, and is reaped
+    // by init a moment later.
     assert!(
-        !common::process_exists(helper.0),
+        common::eventually(HANG_GUARD, || !common::process_exists(helper.0)),
         "ensure orphaned temporary helper {}",
         helper.0
     );
