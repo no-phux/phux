@@ -347,8 +347,6 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: ./.github/actions/setup-bun
-        if: needs.cli.result == 'success'
       - name: Write the release notes and range
         id: range
         if: needs.cli.result == 'success'
@@ -357,7 +355,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          bun tools/main.ts changelog-section --tag "$TAG" --output "$RUNNER_TEMP/release-notes.md"
+          gh release view "$TAG" --json body --jq .body > "$RUNNER_TEMP/release-notes.md"
           git checkout --quiet "refs/tags/$TAG"
           # From the published release before this one: a tag may belong to a draft that nobody got.
           base="$(gh release list --exclude-drafts --exclude-pre-releases --limit 200 --json tagName --jq '.[].tagName' \
