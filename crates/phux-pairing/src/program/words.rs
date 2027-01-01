@@ -51,8 +51,14 @@ impl Words {
         at.map(|at| self.left.remove(at)).is_some()
     }
 
-    /// The one word that is left, which names `what`.
+    /// The one word that is left, which names `what`. Behind `--` it may look like
+    /// a flag.
     pub(super) fn one(mut self, what: &str) -> Result<String, String> {
+        if self.left.first().is_some_and(|word| word == "--") {
+            self.left.remove(0);
+        } else if let Some(flag) = self.left.iter().find(|word| word.starts_with('-')) {
+            return Err(format!("`{flag}` is not known to `{}`", self.form));
+        }
         match self.left.pop() {
             Some(word) if self.left.is_empty() && !word.is_empty() => Ok(word),
             _ => Err(format!("`{}` needs {what}, and nothing else", self.form)),
@@ -73,8 +79,11 @@ mod tests {
     use super::Words;
 
     fn words(all: &[&str]) -> Words {
-        let all: Vec<_> = all.iter().map(Into::into).collect();
-        Words::of(&all).expect("words")
+        let mut all = all.iter().map(|word| (*word).to_owned());
+        Words {
+            form: all.next().unwrap_or_default(),
+            left: all.collect(),
+        }
     }
 
     #[test]
@@ -102,6 +111,9 @@ mod tests {
         assert!(words(&["start"]).one("a computer").is_err());
         assert!(words(&["start", "a", "b"]).one("a computer").is_err());
         assert_eq!(words(&["start", "a"]).one("a computer").as_deref(), Ok("a"));
+        assert!(words(&["start", "-a"]).one("a computer").is_err());
+        let dashed = words(&["start", "--", "-a"]).one("a computer");
+        assert_eq!(dashed.as_deref(), Ok("-a"));
         let ended = words(&["pipe", "--new"]).end();
         assert!(ended.is_err_and(|why| why.contains("--new")));
     }

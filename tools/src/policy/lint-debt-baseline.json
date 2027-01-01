@@ -128,7 +128,7 @@
   "phux-pairing": {
     "allow": 7,
     "unwrap": 27,
-    "expect": 201,
+    "expect": 200,
     "sleep": 0
   },
   "phux-perf": {

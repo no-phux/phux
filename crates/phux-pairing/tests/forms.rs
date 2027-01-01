@@ -145,7 +145,7 @@ fn a_computer_that_can_not_be_added_is_no_answer() -> Tested {
 #[test]
 fn a_computer_without_a_key_has_none_to_take_back() -> Tested {
     let home = Home::new()?;
-    let none = home.edge(&["revoke-satellite", "box"]).output()?;
+    let none = home.edge(&["revoke-satellite", "--", "box"]).output()?;
     assert!(none.status.success(), "{none:?}");
     assert_eq!(answer(&none)?, json!({"revoked": 0}));
     Ok(())
@@ -192,6 +192,8 @@ fn words_that_are_not_known_end_it() -> Tested {
         &["sign-in", "--remote"],
         &["start"],
         &["pair", "more"],
+        // Without a socket there is nobody to answer.
+        &["pair"],
         &["revoke-satellite", "a", "b"],
     ] {
         let ended = home.edge(words).output()?;

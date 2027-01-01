@@ -1,7 +1,7 @@
 //! The program `phux-edge`.
 //!
 //! What the command line asks of it is here, one file for each form, and what
-//! each says is in the README of `phux-edge`. Without one of those it is the edge
+//! each says is in `COMMANDS.md` of `phux-edge`. Without one of those it is the edge
 //! of a server ([`phux_edge::process`]).
 
 mod by_address;
