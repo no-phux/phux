@@ -182,8 +182,6 @@ pub fn App.update(mut a: App, move e: Event, mut cmds: ui.Cmds<Event>) {
     if a.quit { cmds.quit() }
 }
 
-pub fn App.over_of(a: App, win: u32) -> Option<desk.base.Over> { if a.window(win) is .Some(w) { a.windows[w].top() } else { .None } }
-
 pub fn App.heard(mut a: App, w: u64, to: Asker, move news: desk.base.News) {
     if to.area == "places" { a.updates.manual(news) }
     let out = desk.base.Out {}
