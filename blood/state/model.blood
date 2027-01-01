@@ -1,0 +1,248 @@
+/// One host's records, and what can be asked of them. They are few, so what is looked for is looked through.
+namespace state
+
+/// A creator's own id, and the creator.
+@derive(Eq, Ord)
+pub struct ExternalName { pub creator: wire.CreatorName, pub id: wire.ExternalId }
+
+pub struct Model {
+    pub host: wire.HostKey,
+    /// The session that work with no other home goes to.
+    pub intake: wire.SessionKey,
+    /// The next number that a block gets. Numbers are never given again.
+    pub next_alias: wire.Alias,
+    pub sessions: std.BTreeMap<wire.SessionKey, wire.Session>,
+    pub tabs: std.BTreeMap<wire.TabKey, wire.Tab>,
+    pub blocks: std.BTreeMap<wire.BlockKey, wire.Block>,
+    /// Closes that can still be undone.
+    pub closes: std.BTreeMap<wire.OperationId, wire.PendingClose>,
+    /// Closes that other hosts have not confirmed.
+    pub owed: std.BTreeMap<(wire.HostKey, wire.BlockKey), wire.Owed>,
+    /// Runs that must end and whose block is gone.
+    pub stops: std.BTreeMap<(wire.BlockKey, wire.RunId), wire.PendingStop>,
+    /// What each creator's own ids mean. They outlive their blocks.
+    pub externals: std.BTreeMap<ExternalName, store.External>,
+    /// First answers to requests, for who asks again and for undo.
+    pub receipts: std.BTreeMap<wire.OperationId, store.Receipt>,
+}
+
+priv fn empty(host: wire.HostKey, intake: wire.SessionKey, next_alias: wire.Alias) -> Model {
+    Model {
+        host, intake, next_alias, sessions: std.BTreeMap.new(), tabs: std.BTreeMap.new(), blocks: std.BTreeMap.new(), closes: std.BTreeMap.new(),
+        owed: std.BTreeMap.new(), stops: std.BTreeMap.new(), externals: std.BTreeMap.new(), receipts: std.BTreeMap.new(),
+    }
+}
+
+/// A host with nothing but its intake.
+pub fn Model.new(host: wire.HostKey, intake: wire.SessionKey, now: wire.Stamp) -> Model {
+    let m = empty(host, intake, wire.Alias { n: 1 })
+    m.sessions.insert(intake, wire.Session {
+        key: intake, name: "intake", lifetime: .Persistent, tabs: [], r#view: 0, attrs: wire.Attrs {}, created: now, revision: wire.Revision { n: 1 },
+    })
+    m
+}
+
+/// The records of a host as its store has them. The store has checked them.
+pub fn Model.of(move rows: store.Rows) -> Model {
+    let store.Rows { host, intake, next_alias, sessions, tabs, blocks, closes, owed, stops, externals, receipts } = move rows
+    let m = empty(host, intake, next_alias)
+    for row in sessions { m.sessions.insert(row.key, row.clone()) }
+    for row in tabs { m.tabs.insert(row.key, row.clone()) }
+    for row in blocks { m.blocks.insert(row.key, row.clone()) }
+    for row in closes { m.closes.insert(row.close, row.clone()) }
+    for row in owed { m.owed.insert((row.host, row.block), row.clone()) }
+    for row in stops { m.stops.insert((row.block, row.run.id), row.clone()) }
+    for row in externals { m.externals.insert(ExternalName { creator: row.creator.clone(), id: row.id.clone() }, row.clone()) }
+    for row in receipts { m.receipts.insert(row.operation, row.clone()) }
+    m
+}
+
+pub fn Model.rows(m: Model) -> store.Rows {
+    let rows = store.Rows { host: m.host, intake: m.intake, next_alias: m.next_alias }
+    m.sessions.for_each { _k, row => rows.sessions.push(row.clone()) }
+    m.tabs.for_each { _k, row => rows.tabs.push(row.clone()) }
+    m.blocks.for_each { _k, row => rows.blocks.push(row.clone()) }
+    m.closes.for_each { _k, row => rows.closes.push(row.clone()) }
+    m.owed.for_each { _k, row => rows.owed.push(row.clone()) }
+    m.stops.for_each { _k, row => rows.stops.push(row.clone()) }
+    m.externals.for_each { _k, row => rows.externals.push(row.clone()) }
+    m.receipts.for_each { _k, row => rows.receipts.push(row.clone()) }
+    rows
+}
+
+pub fn Model.blocks_where(m: Model, is_one: wire.Block -> bool) -> Vec<wire.BlockKey> {
+    let out: Vec<wire.BlockKey> = []
+    m.blocks.for_each { key, row => if is_one(row) { out.push(key) } }
+    out
+}
+
+/// What is bound to this block, without what is bound to that.
+pub fn Model.children_of(m: Model, key: wire.BlockKey) -> Vec<wire.BlockKey> { m.blocks_where { b => b.bound_to == Option.Some(key) } }
+
+/// What is shown with this block.
+pub fn Model.guests_of(m: Model, key: wire.BlockKey) -> Vec<wire.BlockKey> { m.blocks_where { b => shown_with(b) == Option.Some(key) } }
+
+/// The blocks of a session, those that are bound to nothing first.
+pub fn Model.members_of(m: Model, session: wire.SessionKey) -> Vec<wire.BlockKey> {
+    let all = m.blocks_where { b => b.session == session && b.bound_to is .None }
+    all.append_move(m.blocks_where { b => b.session == session && b.bound_to is .Some(_) })
+    all
+}
+
+/// Whether anything keeps a session that ends when it is empty. What is bound is here only while another block is.
+pub fn Model.is_kept(m: Model, session: wire.SessionKey) -> bool { !(m.blocks_where { b => b.session == session && b.bound_to is .None }).is_empty() }
+
+pub fn Model.tabs_with(m: Model, block: wire.BlockKey) -> Vec<wire.TabKey> {
+    let out: Vec<wire.TabKey> = []
+    m.tabs.for_each { key, tab => if layout_holds(tab.layout, block) { out.push(key) } }
+    out
+}
+
+pub fn Model.tabs_of(m: Model, session: wire.SessionKey) -> Vec<wire.TabKey> {
+    let out: Vec<wire.TabKey> = []
+    m.tabs.for_each { key, tab => if tab.session == session { out.push(key) } }
+    out
+}
+
+pub fn Model.tab_of(m: Model, block: wire.BlockKey) -> Option<wire.TabKey> { first_of(m.tabs_with(block)) }
+
+pub fn Model.session_named(m: Model, name: str) -> Option<wire.SessionKey> {
+    let found: Option<wire.SessionKey> = .None
+    m.sessions.for_each { key, row => if found is .None && row.name == name { found = .Some(key) } }
+    found
+}
+
+pub fn Model.closes_of(m: Model, target: wire.CloseTarget) -> Vec<wire.OperationId> {
+    let out: Vec<wire.OperationId> = []
+    m.closes.for_each { key, row => if row.target == target { out.push(key) } }
+    out
+}
+
+pub fn Model.stops_of(m: Model, block: wire.BlockKey) -> Vec<wire.PendingStop> {
+    let out: Vec<wire.PendingStop> = []
+    m.stops.for_each { _k, row => if row.block == block { out.push(row.clone()) } }
+    out
+}
+
+/// The ids that name this block.
+pub fn Model.claims_on(m: Model, block: wire.BlockKey) -> Vec<ExternalName> {
+    let out: Vec<ExternalName> = []
+    m.externals.for_each { key, row => if row.block == block { out.push(key.clone()) } }
+    out
+}
+
+/// A block and everything that is bound to it, however deep, itself first.
+pub fn Model.with_bound(m: Model, key: wire.BlockKey) -> Vec<wire.BlockKey> {
+    let all: Vec<wire.BlockKey> = [key]
+    let at: u64 = 0
+    while at < all.len() {
+        for child in m.children_of(all[at]) { if !all.contains(child) { all.push(child) } }
+        at += 1
+    }
+    all
+}
+
+/// Every block that a close of this would take.
+pub fn Model.closed_by(m: Model, target: wire.CloseTarget) -> Vec<wire.BlockKey> {
+    let named: Vec<wire.BlockKey> = match target {
+        .Block(key) => if m.blocks.contains(key) { [key] } else { [] },
+        .Tab(key) => if m.tabs.get_view(key) is .Some(tab) { blocks_of(tab.layout) } else { [] },
+        .Session(key) => m.members_of(key),
+    }
+    let all: Vec<wire.BlockKey> = []
+    let seen = std.BTreeSet.new<wire.BlockKey>()
+    for key in named {
+        if seen.contains(key) { continue }
+        for bound in m.with_bound(key) { if seen.insert(bound) { all.push(bound) } }
+    }
+    all
+}
+
+/// The close that will take this block, if one is under way: its own, or that of what it is bound to or is in.
+pub fn Model.closed_with(m: Model, key: wire.BlockKey) -> Option<wire.OperationId> {
+    if m.closes.is_empty() { return .None }
+    for block in m.chain(key) {
+        let covers: Vec<wire.CloseTarget> = [.Block(block.key)]
+        if m.tab_of(block.key) is .Some(tab) { covers.push(.Tab(tab)) }
+        covers.push(.Session(block.session))
+        for target in covers { if first_of(m.closes_of(target)) is .Some(close) { return .Some(close) } }
+    }
+    .None
+}
+
+/// A block, what it is bound to, and so on.
+pub fn Model.chain(m: Model, key: wire.BlockKey) -> Vec<wire.Block> { m.chain_by(key) { b => b.bound_to } }
+
+/// A block, the one that `next` leads to from there, and so on, each once.
+pub fn Model.chain_by(m: Model, key: wire.BlockKey, next: wire.Block -> Option<wire.BlockKey>) -> Vec<wire.Block> {
+    let all: Vec<wire.Block> = []
+    let at = Option.Some(key)
+    while at is .Some(key) {
+        if (all.find_index { b => b.key == key }) is .Some(_) { break }
+        let .Some(block) = m.blocks.get_cloned(key) else { break }
+        at = next(block)
+        all.push(block)
+    }
+    all
+}
+
+/// The first one, if there is any.
+pub fn first_of<T: Copy>(all: Vec<T>) -> Option<T> { if all.is_empty() { .None } else { .Some(all[0]) } }
+
+/// The block that a reference names, if it is recorded here.
+pub fn Model.local(m: Model, wanted: wire.BlockRef) -> Option<wire.BlockKey> {
+    let .Some(block) = m.blocks.get_view(wanted.block) else { return .None }
+    let home = match block.home { .Here => m.host, .On(host) => host, .Unmatched(_) => return .None }
+    if home == wanted.host { .Some(wanted.block) } else { .None }
+}
+
+/// A block with the host that it runs on.
+pub fn Model.reference(m: Model, block: wire.Block) -> wire.BlockRef {
+    let host = match block.home { .On(host) => host, .Here | .Unmatched(_) => m.host }
+    wire.BlockRef { host, block: block.key }
+}
+
+pub fn Model.has(m: Model, target: wire.CloseTarget) -> bool {
+    match target { .Session(k) => m.sessions.contains(k), .Tab(k) => m.tabs.contains(k), .Block(k) => m.blocks.contains(k) }
+}
+
+/// The tab that a block stands in, and the block that it stands by there: itself, or what it runs in or is shown with.
+pub fn Model.position(m: Model, key: wire.BlockKey) -> Option<(wire.TabKey, wire.BlockKey)> {
+    let seen = std.BTreeSet.new<wire.BlockKey>()
+    let next: Vec<wire.BlockKey> = [key]
+    while (try next.pop()) is .Ok(key) {
+        if !seen.insert(key) { continue }
+        if m.tab_of(key) is .Some(tab) { return .Some((tab, key)) }
+        let .Some(block) = m.blocks.get_cloned(key) else { continue }
+        if block.runs_in is .Some(within) { if m.local(within) is .Some(other) { next.push(other) } }
+        if shown_with(block) is .Some(other) { next.push(other) }
+    }
+    .None
+}
+
+pub fn shown_with(block: wire.Block) -> Option<wire.BlockKey> {
+    if block.detached is .Some(detached) { if detached.why is .Known(.ShownWith(other)) { return .Some(other.block) } }
+    .None
+}
+
+pub fn may_run(state: wire.RunState) -> bool { state != .Ended && state != .Failed }
+
+/// Whether the block's program may be there. Of one that is borrowed nobody here knows.
+pub fn may_be_running(block: wire.Block) -> bool { if block.run is .Some(run) { may_run(run.state) } else { block.borrowed } }
+
+/// Receipts that are past their time go, as they do from the store.
+pub fn Model.prune(mut m: Model, now: wire.Stamp) {
+    let ages: Vec<(u64, wire.OperationId)> = []
+    m.receipts.for_each { key, row => ages.push((row.at.n, key)) }
+    ages.sort()
+    let over = ages.len().saturating_sub(store.RECEIPT_CAP)
+    let (old, young) = (now.n.saturating_sub(store.RECEIPT_HORIZON_MS), now.n.saturating_sub(store.YOUNG_MS))
+    for i in 0..ages.len() {
+        let (at, key) = ages[i]
+        if at >= old && !(i < over && at < young) { break }
+        let _ = m.receipts.remove(key)
+    }
+}
+
+/// Whether somebody has it, as far as anybody knows.
+pub fn is_open(state: wire.RunState) -> bool { may_run(state) && state != .Lost }

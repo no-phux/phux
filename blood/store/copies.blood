@@ -1,0 +1,70 @@
+/// The copies that a server makes of its store by itself.
+namespace store
+
+/// How the names of these begin. No other copy is ever taken away.
+priv const DAILY: str = "day-"
+/// How many of them stay.
+priv const KEPT: u64 = 3
+/// How old the newest gets before there is another.
+priv const DAY_NS: i64 = 86_400_000_000_000
+
+/// Where the copies of the store at `path` are.
+priv fn copies_dir(path: str) -> str {
+    let (dir, name) = split(path)
+    "$dir/backups/$name"
+}
+
+priv struct Made { is_past: bool, at: i64, path: str }
+
+/// The copies of the store at `path`, the newest first. One from more than a day ahead was made while the clock was wrong,
+/// and comes after all others.
+priv fn all_copies(path: str) -> Vec<Made> needs { std.os.Libc, std.sys.Clock } {
+    let (dir, now) = (copies_dir(path), std.time.wall_ns())
+    let all: Vec<Made> = []
+    for name in names_in(dir) ?? [] {
+        if !name.ends_with(".sqlite3") || name.len() == 8 { continue }
+        if (look("$dir/$name") ?? .None) is .Some(file) {
+            all.push(Made { is_past: file.modified.ns <= now.saturating_add(DAY_NS), at: file.modified.ns, path: "$dir/$name" })
+        }
+    }
+    all.sort_by { a, b => (b.is_past, b.at, b.path.clone()).cmp((a.is_past, a.at, a.path.clone())) }
+    all
+}
+
+/// The copies of the store at `path`, the newest first.
+pub fn backups(path: str) -> Vec<str> needs { std.os.Libc, std.sys.Clock } { all_copies(path).map { one => one.path.clone() } }
+
+/// Copies the store at `path`, unless that was done within a day, and takes the oldest of these copies away. Whoever holds
+/// the store may go on writing. Only for the server that holds it, and once at a time. Where the copy is.
+pub fn copy_each_day(path: str) -> Option<str> needs { Io } fails { Error } { each_day(path, { ns => std.sys.Clock.sleep(std.time.nanos(ns)); true })? }
+
+priv fn each_day(path: str, waits: u64 -> bool) -> Option<str> needs { Io } fails { Error } {
+    let before = all_copies(path)
+    before.retain { one => is_daily(one) }
+    if before.any({ one => is_within(one, DAY_NS) }) { return .None }
+    clear_partials(copies_dir(path))
+    let made = copy_while(path, "day", waits)?
+    for i in KEPT - 1..std.num.max(KEPT - 1, before.len()) { remove(before[i].path) ?? {} }
+    .Some(made)
+}
+
+/// Keeps the newest of these copies for good, under another name: what the store holds from now on is not what it held,
+/// and the next copies would push it out.
+pub fn set_copy_aside(path: str) needs { std.os.Libc, std.sys.Clock } {
+    for one in all_copies(path) {
+        if !is_daily(one) { continue }
+        let (dir, name) = split(one.path)
+        return rename(one.path, "$dir/before-${name[DAILY.len()..name.len()]}") ?? {}
+    }
+}
+
+/// Whether there is a copy of the last two days.
+pub fn is_kept_up(path: str) -> bool needs { std.os.Libc, std.sys.Clock } { all_copies(path).any({ one => is_within(one, DAY_NS * 2) }) }
+
+priv fn is_daily(copy: Made) -> bool { split(copy.path).1.starts_with(DAILY) }
+
+/// Either way: a clock that was wrong must not stop the copies.
+priv fn is_within(copy: Made, time: i64) -> bool needs { std.sys.Clock } {
+    let age = std.time.wall_ns().saturating_sub(copy.at)
+    age < time && age > 0 - time
+}
