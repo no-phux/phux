@@ -130,9 +130,10 @@ priv fn begins(asked: Asked, files: Files) -> Begun needs { Io, std.sys.Random }
 
 priv fn begins_cold(address: Address, asked: Asked, files: Files) -> (Vec<str>, store.Store, Host, std.os.Fd) needs { Io, std.sys.Random } fails { Refused } {
     let rules = Rules.first(config.config_path(), .None)?
-    let edge = edge_beside(own_program(), address.path, asked, phux_beside(installed(started_as())))?
+    let edge = edge_words(own_edge(address.path), address.path, asked, phux_beside(installed(started_as())))?
     let (kept, host) = open(address.path, brings(store_at(address.path)?, files))?
     host.rules = rules
+    edge = keeps_edge(address.path, edge)
     for path in others_beside(store_at(address.path) ?? "") { host.notes.push("another server could not use the store once, and what was done in it is in $path") }
     let ready = try { host.registers(mut kept)?; address.listen()? }
     match move ready { .Ok(door) => (edge, kept, host, door), .Err(no) => { kept.close(); fail no } }
@@ -144,6 +145,7 @@ priv fn in_place(move begun: Begun, signals: std.sys.SignalWatcher, asked: Asked
     if rules.unread is .Some(why) { notes.push(if rules.is_unknown { "only the least is allowed, as nobody knows what the settings say: $why. Mend them and run `phux config reload`" } else { "the settings stay as they were before the upgrade: $why" }) }
     let reaches: Vec<(str, str)> = []
     let doors = address.opens_aloud(move door, mut reaches, mut notes)
+    drops_builds(address.path)
     host.has_edge = !edge.is_empty()
     if edge.is_empty() {
         host.key_files = files_of_keys(std.sys.Env.var_non_empty("PHUX_WORKLOAD_KEYS"), place.state_dir())
@@ -176,11 +178,10 @@ priv fn in_place(move begun: Begun, signals: std.sys.SignalWatcher, asked: Asked
     if end is .Err(_) { fail Refused { why: "the system can not wait for connections" } }
 }
 
-/// The edge that came with this program, and what it is asked for. Without one this server is for this computer alone.
+/// The edge at `at`, and what it is asked for. Without one this server is for this computer alone.
 /// It is started whenever it is there, also when nothing was asked for: only it reads the settings, the environment and
 /// the records, where a listener, a linked computer, an [[uplink]], a key or a guest can be.
-priv fn edge_beside(program: str, socket: str, asked: Asked, phux: str) -> Vec<str> needs { std.sys.Env, std.sys.Process, std.sys.Fs } fails { Refused } {
-    let at = "${program[..program.rfind("/") ?? 0]}/phux-edge"
+priv fn edge_words(at: str, socket: str, asked: Asked, phux: str) -> Vec<str> needs { std.sys.Env, std.sys.Process, std.sys.Fs } fails { Refused } {
     if (try std.sys.Fs.stat(at)).is_err() {
         if asked.outside.is_empty() { return [] }
         fail Refused { why: "nobody can connect from outside (${asked.outside[0]}): there is no $at" }

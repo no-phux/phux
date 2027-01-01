@@ -178,10 +178,14 @@ neither program changes.
   names stay, and the programs end.
 - **From `phuxd` to a newer one**, the program to go back to is the `phuxd` that ran before, never Rust: only that one
   knows all that it left. It takes itself along. On Linux its own file stays open until the next one has taken over, so
-  there is a way back also when nobody kept a copy. macOS can't start an open file: there the file has to be at its
-  place still, as a release before is in `Versions`. If it is not, the log and the answer of `host.upgrade`
-  (`no_way_back`) say so before anything happens. One that came back does not go back to itself: if it can't go on
+  there is a way back also when nobody kept a copy. macOS can't start an open file: there the program is kept too, as the
+  edge is. Only if that failed the log and the answer of `host.upgrade` (`no_way_back`) say so before anything happens.
+  One that came back does not go back to itself: if it can't go on
   either, it goes on beside the store.
+- **Its edge** has to be of the same build, and by then the next one lies in its place. So each `phuxd` keeps the edge
+  that it starts in `builds/` beside its store, in a folder of its own build (`builds.blood`): a link where the disk
+  has links, or else a copy. It starts the edge from there also when that ends after `phux update`. The folders of other
+  builds go once a server has really taken over (`who_goes_back_has_its_own_edge`).
 - **Cold**: Rust opens the store that `phuxd` wrote. Tested by writing with one and reading with the other, every kind of
   record. If a later `phuxd` ever writes what Rust can't read, it raises `min_reader`, and Rust refuses and changes nothing.
 - If both fail: `phux server restore --from …before-phuxd-…` brings back the state of before. It says that what was
@@ -196,7 +200,8 @@ has. Killed in between, the next start begins the same again. All of it has 4 s,
 left, the server starts, and a person hears why nothing came. The names of makers that changed (`renamed.rs`) are put
 right at each start, in one change, but for runs that go on. Tests: the stores of published 1.x versions in `crates/phux/tests/server/old-stores`, `server::came`, and a real 1.x server beside.
 
-### 5. Copies and restore
+### 5. Copies and restore (written: `restore.blood`, `blood/store/bring.blood`)
 
-`phuxd` copies its store each day, as Rust does. Missing is `phux server restore` with `--from`, `--empty` and
-`--from-1x` in the command line, as in Rust.
+`phuxd` copies its store each day, as Rust does. `phux server restore` has `--from`, `--empty` and `--from-1x` as in Rust.
+The command line asks the person, and `phuxd restore` does it, as that is the program that knows the store: with `--asks`
+it only says what it would do. Once both are one program, that needs no process of its own.
