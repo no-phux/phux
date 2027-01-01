@@ -14,9 +14,26 @@ test "the name of a session is no other kind of target" {
 }
 
 test "what a removal would lose is counted" {
-    assert lost("") is .None
-    assert lost("?? a\n?? b\n") == .Some("2 untracked file(s)")
-    assert lost(" M a\n?? b\n") == .Some("1 modified and 1 untracked file(s)")
-    assert lost("!! .env\n!! target/\n") == .Some("2 file(s) or folder(s) that git ignores")
-    assert lost(" M a\n!! .env\n") == .Some("1 modified file(s), and 1 file(s) or folder(s) that git ignores")
+    assert Left.read("").text() is .None
+    assert Left.read("?? a\0?? b\0").text() == .Some("2 untracked file(s)")
+    assert Left.read(" M a\0?? b\0").text() == .Some("1 modified and 1 untracked file(s)")
+    assert Left.read("R  new\0?? old\0").text() == .Some("1 modified file(s)")
+    assert Left.read("!! .env\0!! b c\0").text() == .Some("what git ignores and nothing makes again: '.env', 'b c'")
+    assert Left.read(" M a\0!! 1\0!! 2\0!! 3\0!! 4\0!! 5\0").text() == .Some("1 modified file(s), and what git ignores and nothing makes again: '1', '2', '3' and 2 more")
+}
+
+test "what a build makes again is no loss, and a file of settings is one" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let top = dir.path()
+        for folder in ["target", "a/node_modules", "dist", "mine"] { std.sys.Fs.make_dir_all("${top}/${folder}")? }
+        std.sys.Fs.write("${top}/target/CACHEDIR.TAG", std.bytes.of_str("${CACHE}\n# made by cargo\n"))?
+        assert is_made_again(top, "dist/")
+        std.sys.Fs.write("${top}/dist/x", std.bytes.of_str(""))?
+        std.sys.Fs.write("${top}/.env", std.bytes.of_str("KEY=1"))?
+        std.sys.Fs.write("${top}/mine/CACHEDIR.TAG", std.bytes.of_str("something else"))?
+        for name in ["target/", "a/node_modules/"] { assert is_made_again(top, name) }
+        for name in ["dist/", "mine/", ".env", "a/"] { assert !is_made_again(top, name) }
+    }
 }
