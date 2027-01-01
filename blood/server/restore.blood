@@ -92,7 +92,7 @@ pub fn day_and_time(at: std.time.Timestamp) -> str {
 
 pub fn put(path: str, with: With) -> Vec<str> needs { Io, std.sys.Random } fails { Refused } {
     // Its server may be stopped, and then nothing else is in the way.
-    if place.guard.in_use_at(path) is .Some(root) { fail refused("$root is the phux that you use, and this program is in no release, so its store stays as it is") }
+    if place.guard.kept_from(path) is .Some(root) { fail refused("$root is the phux that you use, and this program is in no release, so its store stays as it is") }
     let (kept, said) = match with {
         .Backup { copy, is_named } => from_backup(path, copy, is_named)?,
         .Nothing => {
