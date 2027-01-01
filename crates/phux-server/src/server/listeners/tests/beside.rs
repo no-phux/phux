@@ -11,7 +11,7 @@ use super::site::listens;
 use super::*;
 use crate::policy::PolicyPosture;
 use crate::runtime::listeners::{AutoOverlayPorts, serve_auto_overlay_listeners};
-use crate::runtime::posture::auto_overlay_allowed;
+use phux_edge::runtime::posture::auto_overlay_allowed;
 
 /// A port that is held, and the address of the one beside it.
 fn held() -> Tested<(UdpSocket, SocketAddr)> {
