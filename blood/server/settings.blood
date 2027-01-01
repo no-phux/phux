@@ -15,13 +15,16 @@ pub struct Reread { pub config: config.Config, pub said: config.Reread }
 @derive(std.Json)
 priv struct Reloaded { changed: Vec<str>, waiting: Vec<str> }
 
+/// Why nothing starts then.
+pub const BROKEN: str = "cannot start: "
+
 /// With settings that can't be read nothing starts, as what they forbid would be allowed. What runs already goes on.
 pub fn Rules.first(goes_on: bool, mut notes: Vec<str>) -> Rules needs { std.sys.Fs, std.sys.Env } fails { Refused } {
     let path = config.config_path()
     let now = match try read_rules(path) {
         .Ok(now) => now,
         .Err(no) => {
-            if !goes_on { fail no }
+            if !goes_on { fail refused("$BROKEN${no.why}") }
             notes.push("the settings are left out: ${no.why}")
             (config.load_text("", path, config.Limits {}) ?? { fail no }).config
         },
