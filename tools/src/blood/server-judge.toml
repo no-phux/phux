@@ -120,6 +120,8 @@ judges = [
   "server::no_server::a_script_reads_whether_it_was_started",
   "server::no_server::a_server_that_hangs_costs_no_more_than_was_allowed",
   "server::no_server::an_app_says_whether_a_person_goes_there",
+  "server::numbers::no_number_of_a_client_ends_the_server",
+  "server::numbers::no_number_of_a_program_ends_the_server",
   "server::organize::a_block_without_a_folder_stays_where_it_is",
   "server::organize::a_run_that_does_nothing_leaves_the_one_before_to_be_undone",
   "server::organize::a_second_run_has_nothing_to_do",
