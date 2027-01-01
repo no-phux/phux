@@ -57,7 +57,7 @@ pub(crate) fn server_pid(socket: &Path) -> Option<i32> {
 /// one otherwise. Returns the failure exit code for the caller to bubble.
 pub(crate) fn report_no_server(err: &AttachError, socket_path: &Path, verb: &str) -> ExitCode {
     // The same lines for a person; under `--json`, the `no_server` document.
-    super::json_err::report_no_server(crate::json_output_requested(), err, socket_path, verb)
+    super::no_server::report_no_server(crate::json_output_requested(), err, socket_path, verb)
 }
 
 /// The lines [`report_no_server`] prints, against this process's server log.
@@ -86,7 +86,7 @@ pub(super) fn no_server_lines(
     if let AttachError::IncompatibleProtocol(message) = err {
         return other_version_lines(socket_path, message, pid);
     }
-    let refusal = json_err::transport_refusal(err, socket_path, verb, pid);
+    let refusal = phux_client::contract::transport_refusal(err, socket_path, verb, pid);
     let mut lines = vec![refusal.message];
     // A refusal whose message carries its own fix (an over-long socket
     // path) has no remedy, and the log and health check would not help.
