@@ -46,6 +46,22 @@ fn phux_cmd_disables_the_release_check() {
 }
 
 #[test]
+fn a_server_of_a_test_never_listens_by_itself() {
+    let socket = std::path::Path::new("phux2.sock");
+    let (cleared, _xdg, _home) = ServerSpawn::new("listens")
+        .env_clear()
+        .into_command(socket, |_| {});
+    for cmd in [phux_cmd("phux"), cleared] {
+        let said = |key: &str| cmd.get_envs().find(|(name, _)| *name == key);
+        let auto = said("PHUX_NO_AUTO_LISTEN").and_then(|(_, value)| value);
+        assert_eq!(auto, Some("1".as_ref()));
+        for address in ["PHUX_WS_ADDR", "PHUX_QUIC_ADDR"] {
+            assert!(said(address).is_none_or(|(_, value)| value.is_none()));
+        }
+    }
+}
+
+#[test]
 fn server_spawn_keeps_the_release_check_off_after_env_clear() {
     let socket = std::path::Path::new("phux2.sock");
     let (cmd, _xdg, _home) = ServerSpawn::new("notice")

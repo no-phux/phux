@@ -76,6 +76,8 @@ pub fn phux_command(home: &Path, socket: &Path) -> Command {
         .env("HOME", home)
         .env("PATH", "/usr/bin:/bin:/run/current-system/sw/bin")
         .env("SHELL", "/bin/sh")
+        // It listens where the test says and nowhere else.
+        .env("PHUX_NO_AUTO_LISTEN", "1")
         .env("PHUX_SOCKET", socket)
         .env("PHUX_REC_MARK_DIR", home.join("marks"))
         .current_dir(home);

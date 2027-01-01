@@ -39,6 +39,8 @@ pub const AMBIENT_PHUX_KEYS: &[&str] = &[
 /// next key.
 pub const NO_UPDATE_CHECK_ENV: &str = "PHUX_NO_UPDATE_CHECK";
 
+pub const NO_AUTO_LISTEN_ENV: &str = "PHUX_NO_AUTO_LISTEN";
+
 pub const NO_UPDATE_CHECK_VALUE: &str = "1";
 
 /// `PHUX_*` keys the test harness itself sets for every child (`just e2e`'s
@@ -68,6 +70,18 @@ pub fn ambient_phux_keys() -> Vec<OsString> {
     keys
 }
 
+/// A server of a test listens where the test says and nowhere else. By itself it
+/// would take fixed ports at the tailnet address of this machine, where the
+/// server of whoever runs the test listens.
+///
+/// Set this after `env_clear`. A test of the automatic listener removes it
+/// again, in words.
+pub fn listen_only_where_told(cmd: &mut Command) {
+    cmd.env(NO_AUTO_LISTEN_ENV, "1")
+        .env_remove("PHUX_WS_ADDR")
+        .env_remove("PHUX_QUIC_ADDR");
+}
+
 /// Drop inherited `PHUX_*` process state. Callers then set only the
 /// isolation table they mean. `PATH` and XDG are left alone.
 pub fn scrub_ambient_phux(cmd: &mut Command) {
@@ -80,7 +94,7 @@ pub fn scrub_ambient_phux(cmd: &mut Command) {
 /// `XDG_STATE_HOME`, `XDG_CONFIG_HOME` and `XDG_DATA_HOME` pointed at this test process's
 /// [`isolated_xdg`] directories. A caller that sets one of them afterwards
 /// wins; `env_clear` drops them and drops [`NO_UPDATE_CHECK_ENV`]. Call
-/// [`disable_update_check`] again after `env_clear`.
+/// [`disable_update_check`] and [`listen_only_where_told`] again after `env_clear`.
 pub fn phux_cmd(bin: impl AsRef<OsStr>) -> Command {
     let mut cmd = Command::new(bin);
     scrub_ambient_phux(&mut cmd);
@@ -89,6 +103,7 @@ pub fn phux_cmd(bin: impl AsRef<OsStr>) -> Command {
         .env("XDG_CONFIG_HOME", &xdg.config)
         .env("XDG_DATA_HOME", xdg.data());
     disable_update_check(&mut cmd);
+    listen_only_where_told(&mut cmd);
     cmd
 }
 
