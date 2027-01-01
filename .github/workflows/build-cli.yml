@@ -59,6 +59,7 @@ jobs:
     with:
       ref: ${{ inputs.ref }}
       hosts: ${{ inputs.hosts }}
+      channel: ${{ inputs.channel }}
 
   # Ubuntu 22.04's newest clang cannot compile what Blood emits. So a newer one has the clang, and takes the headers
   # and libraries of 22.04. `mac` makes its own: one job less waits for a Mac.
@@ -206,7 +207,7 @@ jobs:
           CHANNEL: ${{ inputs.channel }}
         run: |
           chmod +x target/release/phux
-          bun tools/main.ts blood-edge take "$TARGET" "$RUNNER_TEMP/phux-edge"
+          bun tools/main.ts blood-edge take "$TARGET" "$RUNNER_TEMP/phux-edge" "$CHANNEL"
           # It installs phux of the same channel on other computers.
           [[ $CHANNEL == stable ]] || bun tools/main.ts build-name "$RUNNER_TEMP/phux-edge" "$CHANNEL" HEAD
           bun tools/main.ts blood-carried put edge target/release/phux "$RUNNER_TEMP/phux-edge"

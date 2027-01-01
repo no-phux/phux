@@ -1,12 +1,14 @@
 import { expect, test } from "bun:test";
 import { join } from "node:path";
 import { git } from "../lib/git.ts";
+import type { Api } from "../lib/github.ts";
 import { ROOT } from "../lib/repo.ts";
 import {
   check,
   counts,
   crates,
   forgotten,
+  look,
   nameOf,
   TARGETS,
   targetsOf,
@@ -35,6 +37,44 @@ test("what goes into the edge makes another one, and nothing else does", () => {
   for (const path of [...not, "crates/phux-edge-new/a.rs", ".github/workflows/build-cli.yml"])
     expect(named(path, "1")).toBe(named(path, "2"));
   expect(named("Cargo.toml", "1", TARGETS[1])).not.toBe(named("Cargo.toml", "1"));
+});
+
+test("a numbered release takes an edge of its own run alone", () => {
+  const was = process.env["GITHUB_RUN_ID"];
+  // Green, and of a commit on main.
+  const run = {
+    path: ".github/workflows/blood.yml",
+    event: "push",
+    status: "completed",
+    conclusion: "success",
+    display_title: "blood",
+    head_sha: "a",
+    head_repository: { id: 1 },
+    repository: { id: 1 },
+    head_commit: { tree_id: "files" },
+    created_at: "2026-01-01T10:00:00Z",
+  };
+  const from = (id: number, channel: string): string | undefined => {
+    const github: Api = {
+      json: (path) => {
+        if (path.includes("/runs/")) return { id, ...run };
+        const name = new URL(path, "https://a").searchParams.get("name");
+        const digest = `sha256:${"0".repeat(64)}`;
+        const made = { created_at: "2026-01-01T10:30:00Z", expired: false, digest };
+        return { artifacts: [{ id: 9, name, ...made, workflow_run: { id, head_sha: "a" } }] };
+      },
+      bytes: () => new Uint8Array(),
+    };
+    return look(TARGETS[0] ?? "", channel, github, () => "files")?.run;
+  };
+  process.env["GITHUB_RUN_ID"] = "7";
+  try {
+    expect([from(7, "stable"), from(8, "stable")]).toEqual(["7", undefined]);
+    expect([from(7, "next"), from(8, "next")]).toEqual(["7", "8"]);
+  } finally {
+    if (was === undefined) delete process.env["GITHUB_RUN_ID"];
+    else process.env["GITHUB_RUN_ID"] = was;
+  }
 });
 
 test("all that counts besides the crates is there", () => {
