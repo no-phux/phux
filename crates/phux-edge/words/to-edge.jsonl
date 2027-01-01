@@ -41,3 +41,5 @@
 {"to":"edge","then":"ends","why":"no key","line":"{\"links_end\":\"box\"}"}
 {"to":"edge","then":"ends","why":"a word that nobody knows","line":"{\"what\":1}"}
 {"to":"edge","then":"ends","why":"no JSON","line":"what"}
+{"to":"edge","then":"taken","why":"who is paired?","line":"{\"paired\":null,\"ask\":6}"}
+{"to":"edge","then":"ends","why":"a question without a number","line":"{\"paired\":null}"}

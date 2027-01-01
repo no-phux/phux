@@ -17,9 +17,7 @@ impl Edge {
     pub(super) fn ends_who_is_left(&self, blocks: &Blocks) {
         let host = HostKey::from_bytes(*blocks.host.as_bytes());
         self.0.host.set(Some(host));
-        let Some((registry, tokens)) = self.records() else {
-            return;
-        };
+        let (registry, tokens) = self.records();
         let key = |block: &phux_protocol::v2::BlockKey| BlockKey::from_bytes(*block.as_bytes());
         let there = blocks.there.as_ref();
         let there: Option<BTreeSet<_>> = there.map(|there| there.iter().map(key).collect());
@@ -40,7 +38,7 @@ impl Edge {
     pub(super) fn ends_with(&self, block: ResourceKey) {
         let tokens = self.0.listening.env.tokens_path();
         // Before it says which blocks there are it has none to say this of.
-        let of = self.0.host.get().zip(self.records());
+        let of = self.0.host.get().map(|host| (host, self.records()));
         tokio::task::spawn_blocking(move || {
             if let Err(why) = crate::auth::end_links_to(&tokens, block) {
                 tracing::error!(%why, "the links to a block that is gone were not ended");
@@ -54,11 +52,11 @@ impl Edge {
         });
     }
 
-    /// Where the paired are, and what the browsers among them come with.
-    fn records(&self) -> Option<(PathBuf, PathBuf)> {
-        let registry = self.0.policy.workload_registry()?;
-        let tokens = self.0.listening.env.tokens_path();
-        Some((registry.path().to_owned(), tokens))
+    /// Where the paired are, and what the browsers among them come with. They are
+    /// there also when nobody is let in now.
+    fn records(&self) -> (PathBuf, PathBuf) {
+        let env = &self.0.listening.env;
+        (env.workload_paths().registry, env.tokens_path())
     }
 }
 

@@ -190,6 +190,16 @@ impl Paired {
     }
 }
 
+/// A link to start one block, which the owner made for what is in there.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Starts {
+    /// What `phux pair ls` calls it.
+    pub id: String,
+    /// The block.
+    pub block: BlockKey,
+}
+
 /// What the edge says.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(untagged, deny_unknown_fields)]
@@ -228,6 +238,20 @@ pub enum ToServer {
         /// All of them, each time.
         #[serde(deserialize_with = "said")]
         paired: Option<Vec<Paired>>,
+    },
+    /// The same when asked, from the files as they are then.
+    Everybody {
+        /// The number of the question.
+        ask: u64,
+        /// Everybody with a record, whether they are let in now or not.
+        #[serde(deserialize_with = "said")]
+        paired: Option<Vec<Paired>>,
+        /// Who will be able to start a block once they use their link.
+        #[serde(deserialize_with = "said")]
+        starts: Option<Vec<Starts>>,
+        /// Why nobody can say, for a person. Then both others are `None`.
+        #[serde(deserialize_with = "said")]
+        why: Option<String>,
     },
     /// What it saw, for the server's log.
     Audit {
@@ -409,6 +433,13 @@ pub enum ToEdge {
     /// A client here asked for another computer. The whole connection is the
     /// edge's from now on.
     Carry(Carry),
+    /// Who is paired, here or not?
+    Paired {
+        /// Comes back with the answer.
+        ask: u64,
+        /// Nothing else can be asked.
+        paired: (),
+    },
     /// What runs on the computers that are linked?
     Computers {
         /// Comes back with the answer.

@@ -11,6 +11,7 @@ mod left;
 mod log;
 pub mod log_words;
 mod out;
+mod paired;
 mod seen;
 mod start;
 mod watch;

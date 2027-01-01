@@ -4,6 +4,7 @@ use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
 use std::time::Duration;
 
 use super::edge::{Edge, Tell};
+use super::paired::everybody;
 use super::words::{Paired, ToServer};
 use crate::policy::{ConnectionGrant, RegistryStamp, Revocation, WatchedConnection};
 use crate::runtime::revocation::Watcher;
@@ -59,7 +60,7 @@ impl Edge {
         let paired = if watcher.has_given_up() {
             Some(Vec::new())
         } else {
-            registry.as_deref().and_then(paired)
+            registry.as_deref().and_then(read)
         };
         self.say_paired(paired, said).await;
         Some(pause)
@@ -150,15 +151,10 @@ fn watched_over() -> Sender<bool> {
     beats
 }
 
-/// Everybody who is paired, here or not. `None` when that can't be read now.
-fn paired(registry: &ReloadingWorkloadRegistry) -> Option<Vec<Paired>> {
-    let RegistryObservation::Loaded(records) = registry.observe() else {
-        return None;
-    };
-    let now = jiff::Timestamp::now().as_second();
-    let active = records.credentials().iter();
-    let active = active.filter(|record| record.is_active_at(now));
-    // One that gives nothing that can be read lets nobody in either.
-    let grants = active.filter_map(|record| ConnectionGrant::of_record(record, &records).ok());
-    Some(grants.filter_map(|grant| Paired::of(&grant)).collect())
+/// Everybody who is paired. `None` when that can't be read now.
+fn read(registry: &ReloadingWorkloadRegistry) -> Option<Vec<Paired>> {
+    match registry.observe() {
+        RegistryObservation::Loaded(records) => everybody(&records),
+        _ => None,
+    }
 }

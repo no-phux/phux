@@ -123,6 +123,33 @@ fn without_its_server_it_is_gone() -> Tested {
     Ok(())
 }
 
+/// Nothing says who may come in, as on most computers.
+#[test]
+fn without_a_policy_it_still_says_who_is_paired() -> Tested {
+    let home = tempfile::tempdir()?;
+    let mut edge = Edge::start(program(&home).env("PHUX_PROFILE", "default"))?;
+    edge.hears()?;
+    edge.says(&json!({ "server": env!("CARGO_PKG_VERSION") }))?;
+    let mut says = || loop {
+        edge.says(&json!({ "paired": null, "ask": 6 }))?;
+        let heard = edge.hears()?;
+        if heard["ask"] == json!(6) {
+            return Tested::Ok(heard);
+        }
+    };
+    let none = json!({ "paired": [], "starts": [], "why": null, "ask": 6 });
+    assert_eq!(says()?, none);
+    let state = home.path().join("state/phux");
+    std::fs::create_dir_all(&state)?;
+    std::fs::write(state.join("workload-keys"), "{")?;
+    let said = says()?;
+    assert!(
+        said["paired"].is_null() && said["why"].is_string(),
+        "{said}"
+    );
+    Ok(())
+}
+
 #[test]
 fn of_another_build_it_is_of_no_use() -> Tested {
     let home = tempfile::tempdir()?;

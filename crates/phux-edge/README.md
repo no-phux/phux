@@ -87,11 +87,15 @@ dumpable, which closes this way there.
 the word of a record; for that `phuxd` says `{"watch": true}`, and `false` when nobody has. A record that was renewed
 gives `{"stays": 7, "until": …}`. `{"gone": 7, "why": "revoked" | "expired"}` ends a client at once,
 whatever it has sent already; one whose record now gives less has to come again. `phuxd` keeps `until` by its own
-clock, so an edge that hangs extends nothing. `{"paired": [{"id": …, "kind": …, "for": …, "may": […]}, …]}` lists
-what everybody who is paired may do, here or not, after each change, with just these four fields. It is `null` while
-that can't be read. `phuxd` needs it before it lets someone move a block
-to where others gain by it; with `null` only the owner does. If this list does not fit in a line, it is `null` too,
-which gives less.
+clock, so an edge that hangs extends nothing. While it watches, `{"paired": [{"id": …, "kind": …, "for": …, "may": […]}, …]}`
+lists what everybody who is paired may do, here or not, after each change, with just these four fields. It is `null`
+when nothing is watched, when that can't be read, and when it does not fit in a line.
+
+**Who is paired.** Before `phuxd` lets someone move a block to where others gain by it, or put something else in a block
+that a key starts, it asks `{"paired": null, "ask": 6}`. The answer is from the files at that moment: everybody with a
+record that counts, also where no listener lets them in now. Nobody was ever paired: that is `[]`. `starts` has the
+links that will start a block and were not used yet. Both are `null`, with `why`, when only one of them can't be read or
+they do not fit in a line. Then only the owner does such things.
 
 **When the records can't be read.** As today. Nobody new comes in on a record that can't be read. Those who are
 connected stay while it is only for a moment, and for 5 s (`REGISTRY_GRACE`) when the file is missing, broken or open
@@ -196,6 +200,7 @@ which is `null` when it did not.
 | `{"blocks": {"host": KEY, "there": [KEY, …]}}` | Right behind the greeting: every block that this host has, with those that were closed and can still come back. Whoever was invited to one that is not there has nothing left, and nobody has who was invited by a store that was here before. Where they do not fit in a line, `there` is `null` and never a part of them: then nobody is ended by it, but the rest holds. |
 | `{"links_end": KEY}` | The block is gone for good. So are the browser links to it, and whoever was invited to nothing else. |
 | `{"listeners": null, "ask": 3}` | `{"listeners": […], "ask": 3}`, as `phux status` shows them. Without a number the edge says it after each change. Only the answer has the replies that lately could not leave this computer: those change all the time. |
+| `{"paired": null, "ask": 6}` | `{"paired": [{…}], "starts": [{"id": …, "block": KEY}], "why": null, "ask": 6}`: who is paired, here or not. |
 | `{"computers": null, "ask": 3}` | `{"computers": […], "why": null, "ask": 3}`: what runs on each computer that is linked, or why it is away. It takes 3 s at most. Where there is too much for a line, the computers with the most are named without it, and `why` in each says so. |
 | `{"config": null, "ask": 4}` | It reads the config again, and links the computers that it names now: `{"config": true, "why": null, "ask": 4}`. |
 | `{"door": {"port_range": null, "linger_secs": 0}, "ask": 5}` | It opens a way in over QUIC for one `phux attach --ssh`, for paired devices that have its token: `{"door": {…}, "why": null, "ask": 5}`. Who may ask for it is up to `phuxd`. The token is for who asked alone, and never in a log. |
