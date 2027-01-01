@@ -37,7 +37,8 @@ minisign -G -E -W -f -p "$work/key.pub" -s "$work/key" >/dev/null 2>&1 ||
 
 old="$(version_in "$from")" new="$(version_in "$dist")"
 kinds=(phux phux-desktop) with=(--app --applications-dir "$work/apps")
-[[ $old != [01].* ]] || kinds=(phux) with=()
+# That phux also knows no app whose certificate it could ask for.
+[[ $old != [01].* ]] || kinds=(phux) with=() unsigned=0
 [ "$mac" -eq 0 ] || kinds+=(phux-server)
 as_next() { # KIND: of DIST, under the name of the next version
   local was="$1-v$old-$target" stem="$1-v$new-$target" within="$work/next/$1"
