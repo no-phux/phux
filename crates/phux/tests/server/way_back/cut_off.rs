@@ -4,7 +4,6 @@
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::process::Child;
-use std::time::Duration;
 
 use crate::guests::Tested;
 use crate::line::Computer;
@@ -12,8 +11,46 @@ use crate::server::until;
 
 use super::{Programs, crosses, installs, is, makes, puts_between, says, shows};
 
-/// So long after an upgrade was asked for, in milliseconds.
-const MOMENTS: [u64; 8] = [0, 20, 60, 120, 200, 320, 500, 900];
+/// How far an upgrade is when the process is killed. What is missed, as it was too
+/// quick for who looks, is killed once it is over.
+#[derive(Clone, Copy, Debug)]
+enum Moment {
+    Asked,
+    /// What runs is written down.
+    Written,
+    /// And read by the next program, which may have begun.
+    Read,
+    /// The next program is there, and may be taking over.
+    Begun,
+    Answered,
+}
+
+const MOMENTS: [Moment; 5] = [
+    Moment::Asked,
+    Moment::Written,
+    Moment::Read,
+    Moment::Begun,
+    Moment::Answered,
+];
+
+impl Moment {
+    fn wait(self, here: &Computer, server: u32, next: &Path, asks: &mut Child) {
+        let left = here.socket().with_extension("sock.upgrade");
+        let mut was_there = false;
+        until(&format!("{self:?}"), || {
+            let is_there = left.exists();
+            was_there |= is_there;
+            let has_come = match self {
+                Self::Asked => true,
+                Self::Written => is_there,
+                Self::Read => was_there && !is_there,
+                Self::Begun => is(server, next).unwrap_or_default(),
+                Self::Answered => false,
+            };
+            (has_come || asks.try_wait().unwrap().is_some()).then_some(())
+        });
+    }
+}
 
 /// The programs end with the process, as with any crash. What was written down is
 /// there for either of the two.
@@ -28,21 +65,21 @@ fn killed_anywhere_it_keeps_what_was_written_down() -> Tested {
         "mail", "send", "bob", "-m", "hello", "--as", "ann", "-t", "t",
     ])?;
     let mut made = Vec::new();
-    for (n, after) in MOMENTS.into_iter().enumerate() {
+    for (n, moment) in MOMENTS.into_iter().cycle().take(15).enumerate() {
         for (way, next) in [&programs.blood, &programs.rust].into_iter().enumerate() {
             let name = format!("made-{n}-{way}");
             makes(&here, &name, &["/bin/cat"])?;
             made.push(name);
             installs(&here, next)?;
             let mut asks = here.command(&["upgrade"]).spawn()?;
-            std::thread::sleep(Duration::from_millis(after));
+            moment.wait(&here, server.id(), next, &mut asks);
             server.kill()?;
             server.wait()?;
             asks.wait()?;
             server = here.starts(&[])?;
             let listed = until("it answers", || says(&here, &["ls"]).ok());
             for name in &made {
-                assert!(listed.contains(name), "{after} ms, {name}: {listed}");
+                assert!(listed.contains(name), "{moment:?}, {name}: {listed}");
             }
             assert!(is(server.id(), next)?);
         }

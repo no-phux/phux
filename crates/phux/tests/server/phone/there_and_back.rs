@@ -2,11 +2,11 @@
 //! the one in Blood and back, and asks again for what nobody answered.
 
 use std::process::Stdio;
-use std::time::Duration;
 
 use super::between::Between;
 use super::{PHONE, Paired, Phone, Tested};
 use crate::line::Computer;
+use crate::server::until;
 use crate::way_back::{Programs, installs, is};
 
 /// It writes down all that it reads.
@@ -39,7 +39,7 @@ fn what_is_typed_goes_in_once_there_and_back() -> Tested {
         };
         // It arrives, and the phone never hears so.
         between.loses_answers();
-        let mut line = format!("before{round}.");
+        let line = format!("before{round}.");
         let mut keys = phone.types(block, &line);
         all.push_str(&(line + "\r"));
         paired.here.has(&all);
@@ -47,16 +47,13 @@ fn what_is_typed_goes_in_once_there_and_back() -> Tested {
         let mut upgrade = paired.here.command(&["upgrade", "--json"]);
         let mut upgrade = upgrade.stdout(Stdio::null()).spawn()?;
         let mut n = 0;
-        let ended = loop {
-            if let Some(ended) = upgrade.try_wait()? {
-                break ended;
-            }
+        let ended = until("the upgrade", || {
             n += 1;
-            line = format!("{round}.{n}");
+            let line = format!("{round}.{n}");
             keys.extend(phone.types(block, &line));
             all.push_str(&(line + "\r"));
-            std::thread::sleep(Duration::from_millis(5));
-        };
+            upgrade.try_wait().unwrap()
+        });
         assert!(ended.success() && is(pid, next)?, "{round}: {ended}");
         between.changes();
         phone.computer.look();
