@@ -6,7 +6,10 @@ use super::events::{EnrollEvent, EnrollFailure, ServicePolicy, Supervision};
 use super::identity::{ClientIdentityFiles, EnrollRequest};
 use super::pair::{PairReport, candidate_endpoints, probe};
 use super::ssh::{COMMAND_NOT_FOUND, SSH_FAILED, ssh_hostname, ssh_run};
-use crate::commands::service::PORT_TAKEN;
+
+/// Leads the refusal of a listener whose port is in use. `phux host add`
+/// recognizes it over ssh, so it is a contract with that caller.
+pub(crate) const PORT_TAKEN: &str = "another program on this machine already uses";
 
 /// Leads the far `phux service install`: the state directory it makes must
 /// be owner-only for paired mode, and a released phux takes the login's umask

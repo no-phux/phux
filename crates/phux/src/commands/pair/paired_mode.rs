@@ -21,6 +21,22 @@ const NO_PRIVATE_ADDRESS: &str = "no private network address";
 /// `[policy] mode` is unset. Default is no.
 pub(super) const PAIRED_MODE_PROMPT: &str = "phones need paired mode: the server will listen on your tailnet for enrolled devices only. turn it on and restart the server? (panes are kept) [y/N] ";
 
+/// Write `[policy] mode = "paired"` into `config`, creating the file and
+/// the `[policy]` table when they are missing. Existing keys and comments
+/// stay (`phux_config::settings::write_edit`).
+pub(crate) fn write_paired_mode(config: &Path) -> Result<(), String> {
+    phux_config::settings::write_edit(
+        config,
+        "policy.mode",
+        phux_config::settings::Edit::Set(toml::Value::String("paired".to_owned())),
+    )
+    .map_err(|err| format!("could not set [policy] mode in {}: {err}", config.display()))?;
+    // A paired server refuses to start on a state directory others can write.
+    let state = phux_config::instance::state_dir();
+    phux_server::owner_dir::tighten(&state)
+        .map_err(|err| format!("could not make {} owner-only: {err}", state.display()))
+}
+
 /// Where the paired-mode question is asked. Production reads the terminal;
 /// tests inject the answer and record whether a prompt happened.
 pub(super) trait ModePrompt {
@@ -92,7 +108,7 @@ impl ListenerSetup for LiveListenerSetup<'_> {
 
     fn write_paired(&mut self) -> Result<(), String> {
         let path = phux_config::loader::config_path();
-        crate::commands::service::write_paired_mode(&path)?;
+        write_paired_mode(&path)?;
         info!(
             "pair: set [policy] mode = \"paired\" in {}; restarting the server (panes are kept)",
             path.display()

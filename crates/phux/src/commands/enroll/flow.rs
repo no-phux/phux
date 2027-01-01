@@ -3,12 +3,12 @@
 use super::events::{EnrollEvent, EnrollFailure, Retired, Supervision};
 use super::identity::{CertificateStatus, ClientIdentityFiles, EnrollRequest};
 use super::pair::{PairReport, candidate_endpoints, first_quic_port, pair_over_ssh, probe};
+use super::server::PORT_TAKEN;
 use super::server::{
     ensure_remote_server_after_version, remote_phux_version, try_reuse_previous_credential,
 };
 use super::ssh::{ssh_hostname, ssh_run};
 use super::workload::{NO_SUCH_CREDENTIAL, enroll_client_certificate};
-use crate::commands::service::PORT_TAKEN;
 
 /// What the shared ssh middle produced.
 pub(crate) struct EnrollOutcome {

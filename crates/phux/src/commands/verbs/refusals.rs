@@ -201,13 +201,6 @@ pub(super) fn no_execution() -> Refusal {
     gone("`phux resource execution`", instead)
 }
 
-/// `--share-only` of `phux host ticket` and `phux host join`.
-pub(crate) fn no_share_only() -> Refusal {
-    let instead = "`phux pair --only SHARE` on the computer that has the share prints a link to it alone, \
-                   and `phux host add NAME --code LINK` on the other takes it";
-    gone("`--share-only`", instead)
-}
-
 impl From<LinkError> for Refusal {
     fn from(why: LinkError) -> Self {
         let message = why.to_string();
