@@ -29,6 +29,31 @@ pub fn there(computer: Option<&str>) -> Refusal {
     Refusal::new(codes::UNSUPPORTED_SERVER, message, remedy, EXIT_USAGE)
 }
 
+/// The computer that this process's target is on, when it is another one.
+static ASKED: OnceLock<String> = OnceLock::new();
+
+pub fn set_asked(computer: &str) {
+    let _ = ASKED.set(computer.to_owned());
+}
+
+/// The server that was asked is of 2.0 too, and could not read a request that
+/// has something newer in it, such as a new option.
+fn older() -> Refusal {
+    let (whose, remedy) = ASKED.get().map_or_else(
+        || {
+            (
+                "the server".to_owned(),
+                "`phux upgrade` replaces it, and what runs in it goes on",
+            )
+        },
+        |name| (format!("phux on '{name}'"), "run `phux update` there"),
+    );
+    let message = format!(
+        "{whose} is older than this phux and does not know all that was asked, so nothing was done"
+    );
+    Refusal::new(codes::UNSUPPORTED_SERVER, message, remedy, EXIT_USAGE)
+}
+
 /// What to do about the target of this process, when it is a name on another
 /// computer and the verb takes only numbers from there.
 static BY_NUMBER: OnceLock<String> = OnceLock::new();
@@ -45,6 +70,7 @@ impl From<LinkError> for Refusal {
     fn from(why: LinkError) -> Self {
         let message = why.to_string();
         match why {
+            LinkError::Refused(failed) if failed.is_from_older() => older(),
             LinkError::Refused(failed) => {
                 let unknown = failed.outcome == Some(Failure::Unknown);
                 let code = match failed.code {

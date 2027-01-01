@@ -323,6 +323,25 @@ mod tests {
         serde_json::from_value(came)
     }
 
+    /// As the server says it, which knows nothing of the option.
+    #[test]
+    fn an_older_server_of_2_0_is_named_as_that() {
+        let failed = phux_protocol::v2::server::Failed {
+            request_id: Some(1),
+            code: phux_protocol::wire::frame::ErrorCode::Unsupported,
+            message: "this build does not know a field in Op".to_owned(),
+            refusal: None,
+            outcome: None,
+            operation: None,
+        };
+        let why = phux_client::blocks::LinkError::Refused(failed.into());
+        assert!(why.to_string().contains("older than this phux"), "{why}");
+        let refusal = Refusal::from(why);
+        assert_eq!(refusal.err.code, codes::UNSUPPORTED_SERVER);
+        assert!(refusal.err.message.contains("older than this phux"));
+        assert_ne!(refusal.err.remedy, "");
+    }
+
     #[test]
     fn it_says_what_is_left_there() -> serde_json::Result<()> {
         assert_eq!(
