@@ -1,0 +1,38 @@
+namespace page
+
+test "an address may leave out how" {
+    for (said, meant) in [
+        ("phux.sh/docs", "https://phux.sh/docs"), ("phux.sh/a?b=c://d", "https://phux.sh/a?b=c://d"),
+        ("localhost:3000", "http://localhost:3000"), ("127.0.0.1:8080/a", "http://127.0.0.1:8080/a"),
+        ("[::1]:80", "http://[::1]:80"), ("http://a.b", "http://a.b"), (" HTTPS://a.b", "https://a.b"),
+        ("about:blank", "about:blank"), ("", "about:blank"),
+    ] { assert address(said)? == meant }
+}
+
+test "what may let somebody in is left out" {
+    for (whole, said) in [
+        ("https://a.b/c", "https://a.b/c"), ("a.b", "a.b"), ("", ""), ("about:blank", "about:blank"),
+        ("http://[::1]:80/a@b", "http://[::1]:80/a@b"), ("https://a.b/c?key=1", "https://a.b/c…"),
+        ("https://a.b/#key", "https://a.b/…"), ("https://me:key@a.b:1/c", "https://a.b:1/c…"),
+        ("https://me@key@a.b", "https://a.b…"), ("me:key@a.b?c", "a.b…"), ("https:///me:key@a.b", "https://a.b…"),
+        ("https://me:key@a.b\\c", "https://a.b\\c…"), ("a.b?to=https://me@c.d", "a.b…"),
+    ] { assert outward(whole) == said }
+}
+
+test "an address is no title" {
+    let url = "https://me:key@a.b:8080/c?key=1"
+    for title in ["a.b:8080/c?key=1", "https://a.b:8080/c?key=1", "a.b"] { assert is_address(title, url) }
+    for title in ["", "a.bc", "Welcome to a.b", "a.b, a shop", "key"] { assert !is_address(title, url) }
+    assert is_address("[::1]:80/a?b", "http://[::1]:80/a?b")
+    assert is_address("bücher.de/a?b", "https://xn--bcher-kva.de/a?b")
+    assert !is_address("Bücher und mehr", "https://xn--bcher-kva.de/")
+    assert !is_address("a", "about:blank")
+}
+
+test "a page goes to the web and nowhere else" {
+    for said in [
+        "file:///etc/hosts", "FILE:///etc/hosts", "file:/etc/hosts", "chrome://settings",
+        "devtools://devtools/bundled/inspector.html", "view-source:http://a.b", "data:text/html,a", "javascript:alert(1)",
+        "blob:http://a.b/1", "about:version", "ftp://a.b",
+    ] { assert (try address(said)).is_err() }
+}

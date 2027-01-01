@@ -1,0 +1,109 @@
+/// What is said to the server: a line of JSON for each message.
+namespace tile
+
+pub fn registers(declaration: str, proof: Option<str>) -> std.bytes.Bytes {
+    let l = wire.Line.new("creator_register")
+    l.json("declaration", declaration)
+    l.maybe("proof", proof)
+    (move l).done()
+}
+
+pub fn list_done(generation: wire.CreatorGeneration) -> std.bytes.Bytes { let l = wire.Line.new("list_done"); l.field("generation", generation); (move l).done() }
+
+priv fn about(what: str, key: Key, generation: wire.CreatorGeneration) -> wire.Line { let l = wire.Line.new(what); l.at(key.block, key.run, generation); l }
+
+pub fn resumed(key: Key, generation: wire.CreatorGeneration) -> std.bytes.Bytes { (move about("run_resumed", key, generation)).done() }
+pub fn started(key: Key, generation: wire.CreatorGeneration) -> std.bytes.Bytes { (move about("block_started", key, generation)).done() }
+
+pub fn can_not(key: Key, generation: wire.CreatorGeneration, stage: str, why: str) -> std.bytes.Bytes {
+    let l = about("block_failed", key, generation)
+    l.inner("failed", { o => o.field("stage", stage); o.field("why", why) })
+    (move l).done()
+}
+
+pub fn ended(key: Key, generation: wire.CreatorGeneration, outcome: wire.Outcome) -> std.bytes.Bytes {
+    let l = about("block_ended", key, generation)
+    l.field("outcome", outcome)
+    (move l).done()
+}
+
+pub fn status(key: Key, generation: wire.CreatorGeneration, s: wire.Status) -> std.bytes.Bytes {
+    let l = about("block_status", key, generation)
+    l.maybe("title", s.title)
+    l.field("activity", s.activity)
+    l.maybe("note", s.note)
+    (move l).done()
+}
+
+/// It ends with `block`.
+pub fn goes_with(key: Key, generation: wire.CreatorGeneration, block: wire.BlockKey) -> std.bytes.Bytes {
+    let l = about("block_rebind", key, generation)
+    l.field("bound_to", block)
+    (move l).done()
+}
+
+pub fn keeps(key: Key, generation: wire.CreatorGeneration, saved: wire.Opaque) -> std.bytes.Bytes {
+    let l = about("block_keep", key, generation)
+    l.opaque("saved", saved)
+    (move l).done()
+}
+
+pub fn event(key: Key, generation: wire.CreatorGeneration, name: str, body: wire.Opaque) -> std.bytes.Bytes {
+    let l = about("block_event", key, generation)
+    l.field("name", name)
+    l.opaque("body", body)
+    (move l).done()
+}
+
+pub fn taken(key: Key, generation: wire.CreatorGeneration, operation: wire.OperationId, no: Option<Untaken>) -> std.bytes.Bytes {
+    let l = about("input_taken", key, generation)
+    l.field("operation", operation)
+    match no {
+        .None => l.field("verdict", "taken"),
+        .Some(.NotTaken) => l.field("verdict", "not_taken"),
+        .Some(.Refused(why)) => l.inner("verdict", { o => o.inner("refused", { r => r.field("why", why) }) }),
+    }
+    (move l).done()
+}
+
+pub fn shows(key: Key, generation: wire.CreatorGeneration, p: Picture) -> std.bytes.Bytes {
+    let l = about("block_output", key, generation)
+    l.field("output", p.output)
+    l.inner("item", { i => i.inner("snapshot", { o =>
+        o.field("format", p.format)
+        if p.size is .Some(size) { o.json("size", size.json) }
+        o.bytes("body", p.body)
+    }) })
+    (move l).done()
+}
+
+pub fn answers(request: u32, answer: Result<wire.Opaque, No>) -> std.bytes.Bytes {
+    let l = wire.Line.new("block_result")
+    l.field("request", request)
+    l.inner("answer", { o => match answer {
+        .Ok(x) => o.opaque("ok", x),
+        .Err(no) => o.inner("failed", { f =>
+            let (how, why) = match no { .Refused(why) => ("refused", why.clone()), .Failed(why) => ("failed", why.clone()) }
+            f.inner(how, { w => w.field("why", why) })
+        }),
+    } })
+    let line = (move l).done()
+    if line.len() <= LONGEST_LINE { return line }
+    // Whoever asked for it hears that instead.
+    answers(request, .Err(.Failed("that is too large to send")))
+}
+
+pub fn reviewed(request: u32, options: wire.Opaque, summary: wire.StartSummary) -> std.bytes.Bytes {
+    let l = wire.Line.new("start_review")
+    l.field("request", request)
+    l.inner("answer", { a => a.inner("ok", { o => o.opaque("options", options); o.field("summary", summary); o.field("needs_owner", false) }) })
+    (move l).done()
+}
+
+/// What is to be kept is said whenever it changes.
+pub fn nothing_saved(request: u32) -> std.bytes.Bytes {
+    let l = wire.Line.new("block_saved")
+    l.field("request", request)
+    l.inner("answer", { o => o.json("ok", "null") })
+    (move l).done()
+}

@@ -1,0 +1,117 @@
+/// What the server says: a line of JSON for each message.
+namespace tile
+
+pub enum Heard {
+    Ready(Ready),
+    /// Nothing comes after it.
+    Refused { code: str, why: str },
+    Replaced,
+    Credit(u64),
+    Start(Key, Start),
+    Of(Key, Order),
+    Call { request: u32, of: Option<Key>, call: Call },
+    /// The server does not have it any more, or gave it to another program.
+    Gone(Key),
+    Review { request: u32, saved: wire.Opaque, kept: Option<wire.Opaque> },
+    Save(u32),
+    /// It is for whoever reads the log.
+    Note(str),
+    /// It asks for nothing.
+    Nothing,
+}
+
+pub struct Ready {
+    pub generation: wire.CreatorGeneration,
+    pub proof: str,
+    pub credit: u64,
+    pub runs: Vec<(Key, wire.RunState)>,
+}
+
+/// The longest line that either side says.
+pub const LONGEST_LINE: u64 = 8 * 1024 * 1024
+
+priv fn damaged(why: str) -> wire.Fault { .Damaged { what: "a line", why: why.clone() } }
+
+pub fn hear(line: [u8]) -> Heard {
+    let v = std.json.Value.parse_bytes(line) ?? { return .Note("the server said something that is no JSON") }
+    read(v) catch { why => .Note("the server said something unknown: ${why.text()}") }
+}
+
+priv fn read(v: std.json.Value) -> Heard fails { wire.Fault } {
+    match word(v, "type") ?? "" {
+        "creator_ready" => .Ready(ready(v)?),
+        "creator_refused" => .Refused { code: word(v, "code") ?? "", why: std.text.join(must<Vec<str>>(v, "why")?, "; ") },
+        "creator_replaced" => .Replaced,
+        "credit" => .Credit(must(v, "bytes")?),
+        "block_start" => { let s = part(v, "start")?; .Start(Key { block: must<wire.BlockRef>(s, "block")?.block, run: must(s, "run")? }, start(s)?) },
+        "block_input" => .Of(key(v)?, .Input(input(part(v, "input")?)?)),
+        "block_resize" => .Of(key(v)?, .Size(size(part(v, "size")?)?)),
+        "block_watched" => .Of(key(v)?, .Watched(must(v, "output")?, must(v, "watched")?)),
+        "block_read" | "block_call" => {
+            let of: Option<Key> = if v.get_view("of") is .Some(at) { .Some(key(at)?) } else { .None }
+            .Call { request: must(v, "request")?, of, call: call(part(v, "call")?)? }
+        },
+        "block_stop" => .Of(key(v)?, .Stop(within(part(v, "how")?)?)),
+        "block_closed" => .Of(key(v)?, .Stop(within(part(part(v, "gone")?, "how")?)?)),
+        "run_answered" => if part(v, "answer")?.get_view("kept") is .Some(_) { .Nothing } else { .Gone(key(v)?) },
+        "block_released" => .Gone(key(v)?),
+        "review_start" => .Review { request: must(v, "request")?, saved: opaque(part(v, "saved")?)?, kept: may_opaque(v, "kept")? },
+        "block_save" => .Save(must(v, "request")?),
+        "refused" | "unsupported" => .Note("the server did not take ${word(v, "what") ?? ""}: ${word(v, "why") ?? ""}"),
+        _ => .Nothing,
+    }
+}
+
+priv fn ready(v: std.json.Value) -> Ready fails { wire.Fault } {
+    let runs = [(Key { block: run.block.block, run: run.run }, run.state) for run in must<Vec<wire.OnRecord>>(v, "runs")?]
+    Ready { generation: must(v, "generation")?, proof: must(v, "proof")?, credit: must(part(v, "limits")?, "credit")?, runs }
+}
+
+priv fn call(v: std.json.Value) -> Call fails { wire.Fault } {
+    let names: Option<Named> = if v.get_view("names") is .Some(n) { if n.is_null() { .None } else { .Some(Named { block: must(n, "block")?, alias: must(n, "alias")? }) } } else { .None }
+    Call { method: must(v, "method")?, args: opaque(part(v, "args")?)?, from: may(v, "from")?, operation: may(v, "operation")?, names }
+}
+
+priv fn start(v: std.json.Value) -> Start fails { wire.Fault } {
+    let size: Option<Size> = if v.get_view("size") is .Some(s) { if s.is_null() { .None } else { .Some(size(s)?) } } else { .None }
+    let directory: Option<str> = if v.get_view("hints") is .Some(h) { if h.is_null() { .None } else { may(h, "directory")? } } else { .None }
+    Start { directory, ssh_keys: may(v, "ssh_keys")?, alias: may(v, "alias")?, flavor: must(v, "flavor")?, options: opaque(part(v, "options")?)?, saved: may_opaque(v, "saved")?, size }
+}
+
+priv fn input(v: std.json.Value) -> Input fails { wire.Fault } { Input { bytes: bytes(v, "body")?, operation: may(v, "operation")?, quiet_ms: may(v, "quiet_ms")? } }
+
+priv fn size(v: std.json.Value) -> Size fails { wire.Fault } { Size { width: must(v, "width")?, height: must(v, "height")?, scale: may(v, "scale")?, json: v.encode() } }
+
+/// `"now"`, or `{"ask": {"within_ms": …}}`.
+priv fn within(v: std.json.Value) -> Option<u32> fails { wire.Fault } {
+    let .Some(ask) = v.get_view("ask") else { return .None }
+    .Some(must(ask, "within_ms")?)
+}
+
+priv fn key(v: std.json.Value) -> Key fails { wire.Fault } { Key { block: must(v, "block")?, run: must(v, "run")? } }
+
+// ---- Fields ----
+
+pub fn word(v: std.json.Value, name: str) -> Option<str> { if v.get_view(name) is .Some(x) { x.as_str() } else { .None } }
+
+pub fn part(v: std.json.Value, name: str) -> view std.json.Value from { v } fails { wire.Fault } { v.get_view(name) ?? { fail damaged("no $name") } }
+
+priv fn may<T: wire.Part>(v: std.json.Value, name: str) -> Option<T> fails { wire.Fault } {
+    let .Some(x) = v.get_view(name) else { return .None }
+    if x.is_null() { .None } else { .Some(wire.part_from<T>(x.encode())?) }
+}
+
+priv fn must<T: wire.Part>(v: std.json.Value, name: str) -> T fails { wire.Fault } { may<T>(v, name)? ?? { fail damaged("no $name") } }
+
+priv fn bytes(v: std.json.Value, name: str) -> Vec<u8> fails { wire.Fault } {
+    let .Some(x) = v.get_view(name) else { return [] }
+    let text = x.as_str_view() ?? { fail damaged("$name is no text") }
+    std.enc.base64_decode_vec(std.bytes.of_str(text), .Standard) ?? { fail damaged("$name is no base64") }
+}
+
+priv fn opaque(v: std.json.Value) -> wire.Opaque fails { wire.Fault } { wire.Opaque { format: must(v, "format")?, bytes: bytes(v, "bytes")? } }
+
+priv fn may_opaque(v: std.json.Value, name: str) -> Option<wire.Opaque> fails { wire.Fault } {
+    let .Some(x) = v.get_view(name) else { return .None }
+    if x.is_null() { .None } else { .Some(opaque(x)?) }
+}
