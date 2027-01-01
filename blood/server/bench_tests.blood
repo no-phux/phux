@@ -28,8 +28,8 @@ priv fn new_bench(seed: str = "seed") -> Bench fails { wire.Fault, state.Refusal
     b
 }
 
-/// There is an edge now, and that is what it says of who is paired.
-pub fn Bench.says_paired(mut b: Bench, all: Option<Vec<Guest>>) { b.h.has_edge = true; b.h.may_have_keys = true; b.h.paired = all.clone() }
+/// There is an edge now, and that is what it says of who is paired. A file that may name a key is there too.
+pub fn Bench.says_paired(mut b: Bench, all: Option<Vec<Guest>>) { b.h.has_edge = true; b.h.key_files = ["/"]; b.h.may_have_keys = true; b.h.paired = all.clone() }
 
 /// The store has what it was given, or could not take it.
 pub fn Bench.store_says(mut b: Bench, is_kept: bool) { for one in b.h.take_jobs() { b.h.stored(one.number, if is_kept { .Done } else { .Failed(.Full("no room")) }) } }
