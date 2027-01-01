@@ -187,15 +187,6 @@ pub fn Live.end_asks(mut l: Live, m: state.Model, at: wire.Stamp) -> Vec<News> {
     [l.ask_over(m, one.0, one.1, at) for one in over]
 }
 
-/// These are all that the block asks now.
-pub fn Live.asks(mut l: Live, m: state.Model, block: wire.BlockKey, asks: Vec<wire.Ask>, at: wire.Stamp) -> News {
-    l.says(m, block, at, { now, out =>
-        for had in now.asks { if !(asks.any { ask => ask.id == had.id }) { out.push(.AskOver(wire.ChangeAskOver { block, ask: had.id.clone() })) } }
-        now.asks.retain { had => asks.any { ask => ask.id == had.id } }
-        for ask in asks { now.ask(block, ask, mut out) }
-    })
-}
-
 pub fn Live.ask_over(mut l: Live, m: state.Model, block: wire.BlockKey, ask: wire.AskId, at: wire.Stamp) -> News {
     l.says(m, block, at, { now, out =>
         let Option.Some(at) = now.asks.find_index({ had => had.id == ask }) else { return }
