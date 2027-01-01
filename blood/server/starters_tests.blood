@@ -10,7 +10,7 @@ priv fn Bench.ended(mut b: Bench) -> wire.BlockKey fails { wire.Fault, state.Ref
     block
 }
 
-priv fn Bench.ends(mut b: Bench, block: wire.BlockKey) fails { wire.Fault, state.Refusal } {
+priv fn Bench.ends(mut b: Bench, block: wire.BlockKey) fails { state.Refusal } {
     b.h.change(b.h.makers[0].caller(), .RunEnded { block, run: b.run_of(block), outcome: .Exited(wire.OutcomeExited { code: 0 }), why: .None }, Beside {})?
     b.settle()
 }
