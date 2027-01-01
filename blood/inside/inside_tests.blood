@@ -71,3 +71,20 @@ test "a program that was only built has no edge in it" {
     provide { Place, Own } { assert edge_hash() is .None }
     provide { std.os.Libc, Small("a", 0) } { assert edge_hash() == .Some("0123456789abcdef") }
 }
+
+test "a command compares the edge once, and again after any change" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = std.r#test.TempDir.new()?
+        defer dir.close_quiet()
+        provide { Small("first", 0) } {
+            let all = "${dir.path()}/phux/edge"
+            let path = edge_in(all)?
+            assert path == "$all/0123456789abcdef/phux-edge" && std.sys.Fs.read_text(path)? == "first"
+            let note = "${place.folder(path)}/seen"
+            let was = std.sys.Fs.read_text(note)?
+            assert edge_in(all)? == path && std.sys.Fs.read_text(note)? == was
+            std.sys.Fs.write(path, std.bytes.of_str("other"))?
+            assert edge_in(all)? == path && std.sys.Fs.read_text(path)? == "first" && std.sys.Fs.read_text(note)? != was
+        }
+    }
+}
