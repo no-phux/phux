@@ -7,7 +7,7 @@ use phux_core::resource::{LaunchSpec, TerminalLaunch};
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::client::SessionRead;
 use phux_protocol::v2::server::ToClient;
-use phux_server::server::SHELL;
+use phux_protocol::v2::terminal::SHELL;
 
 use crate::client::{Client, rand_bytes, same};
 use crate::life::{flavor, options};

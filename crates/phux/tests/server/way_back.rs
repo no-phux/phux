@@ -51,14 +51,14 @@ impl Programs {
 
     fn computer_at(&self, home: tempfile::TempDir) -> Tested<Computer> {
         let mut here = Computer::at(home, PathBuf::new())?;
-        here.is_released = true;
+        here.profile = Some("default");
         here.program = here.home.path().join(".local/bin/phux");
         installs(&here, &self.rust)?;
         Ok(here)
     }
 }
 
-fn copies(from: &Path, to: &Path) -> Tested {
+pub fn copies(from: &Path, to: &Path) -> Tested {
     std::fs::create_dir_all(to.parent().ok_or("no folder")?)?;
     let next = to.with_extension("next");
     // Not by this process: a program that it starts meanwhile would have the file

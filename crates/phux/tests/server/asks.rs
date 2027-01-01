@@ -1,10 +1,8 @@
-//! Answers to what a block asks, with a creator that asks. The server runs in
-//! this process, because the program has no such creator yet.
+//! Answers to what a block asks, with a creator that asks.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::UNIX_EPOCH;
 
 use phux_client_core::blocks::{OpenTab, Opening, Request};
 use phux_core::block::{BlockKey, Evidence, FlavorName, FlavorRef, HostKey, Opaque, Party};
@@ -22,20 +20,14 @@ use phux_resource::creator::{
     OutputSpec, Refused, Repeat, Reply, Resume, Review, Size, Start, StartFailed, Started, Stop,
     ViewFailed, ViewStart,
 };
-use phux_server::server::{JUDGES_WITHIN, SOCKET};
-use phux_server::state::now_stamp;
-use tempfile::TempDir;
 use tokio::sync::Notify;
-use tokio_util::sync::CancellationToken;
 
+use crate::beside::Beside;
 use crate::client::{Client, rand_bytes, same};
 use crate::life::{made, session};
-use crate::server::{run, until};
+use crate::server::{Server, until};
 
 const QUESTION: &str = "word";
-
-/// For a creator that does not say in time.
-const SHORT: Duration = Duration::from_millis(100);
 
 const KEYS: &str = "keys";
 
@@ -60,6 +52,16 @@ impl Heard {
 struct Asker {
     echo: Echo,
     heard: Arc<Heard>,
+}
+
+pub fn now_ms() -> u64 {
+    let now = UNIX_EPOCH.elapsed().unwrap();
+    now.as_millis().try_into().unwrap()
+}
+
+/// In a moment.
+fn soon() -> Stamp {
+    Stamp(now_ms() + 500)
 }
 
 fn question(revision: u64) -> Ask {
@@ -155,7 +157,7 @@ impl BlockIo for Asks {
         }
         if word == "soon" {
             let mut ask = question(2);
-            ask.until = Some(Stamp(now_stamp().0 + 500));
+            ask.until = Some(soon());
             self.core.ask(ask);
         }
         Box::pin(async move {
@@ -215,10 +217,9 @@ impl BlockIo for Asks {
 
 /// A server with that creator, one block of it, and who watches.
 pub struct Here {
-    home: TempDir,
+    beside: Option<Beside>,
+    server: Server,
     heard: Arc<Heard>,
-    stop: CancellationToken,
-    thread: Option<JoinHandle<()>>,
     pub host: HostKey,
     session: SessionKey,
     pub block: BlockKey,
@@ -226,28 +227,13 @@ pub struct Here {
 
 impl Here {
     pub fn new() -> (Self, Client) {
-        Self::that_waits(JUDGES_WITHIN)
-    }
-
-    /// One that waits so long for a verdict.
-    fn that_waits(within: Duration) -> (Self, Client) {
-        let home = tempfile::tempdir().unwrap();
-        let (heard, stop) = (Arc::new(Heard::default()), CancellationToken::new());
-        let (theirs, dir, stops) = (heard.clone(), home.path().join("two"), stop.clone());
-        let thread = std::thread::spawn(move || {
-            let echo = Echo::default();
-            run(
-                dir,
-                Arc::new(Asker {
-                    echo,
-                    heard: theirs,
-                }),
-                stops,
-                within,
-            );
-        });
-        let socket = home.path().join("two").join(SOCKET);
-        let mut client = Client::new(&socket);
+        let (server, heard) = (Server::new(), Arc::new(Heard::default()));
+        let asker = Asker {
+            echo: Echo::default(),
+            heard: heard.clone(),
+        };
+        let beside = Beside::of(&server.socket(), Arc::new(asker));
+        let mut client = Client::new(&server.socket());
         let session = session(&mut client, "work");
         let flavor = FlavorRef {
             creator: "toy.echo".parse().unwrap(),
@@ -258,10 +244,9 @@ impl Here {
         let opening = Opening::new(flavor, Echo::options("hello"));
         let open = Request::open_tab(session, None, &OpenTab::of(opening));
         let here = Self {
-            home,
+            beside: Some(beside),
+            server,
             heard,
-            stop,
-            thread: Some(thread),
             host: client.host,
             session,
             block: made(&client.done(&open)),
@@ -271,7 +256,7 @@ impl Here {
     }
 
     fn joined(&self) -> Client {
-        let mut client = Client::new(&self.home.path().join("two").join(SOCKET));
+        let mut client = Client::new(&self.server.socket());
         client.watch(self.session);
         client
     }
@@ -327,16 +312,8 @@ impl Here {
     }
 
     fn end(&mut self) {
-        self.stop.cancel();
-        if let Some(thread) = self.thread.take() {
-            thread.join().unwrap();
-        }
-    }
-}
-
-impl Drop for Here {
-    fn drop(&mut self) {
-        self.stop.cancel();
+        self.beside = None;
+        assert!(self.server.end().success());
     }
 }
 
@@ -458,7 +435,7 @@ fn an_answer_nobody_can_tell_of_is_not_given_again() {
 /// answer until the creator asks something new.
 #[test]
 fn a_creator_that_never_says_holds_up_nobody() {
-    let (here, mut client) = Here::that_waits(SHORT);
+    let (here, mut client) = Here::new();
     let id = new_id();
     for _ in 0..2 {
         assert_eq!(here.verdict(&mut client, id, 1, "never"), Verdict::Unknown);
@@ -479,7 +456,7 @@ fn a_creator_that_never_says_holds_up_nobody() {
 /// A verdict that comes after all still counts for the question.
 #[test]
 fn a_late_verdict_closes_the_question() {
-    let (here, mut client) = Here::that_waits(SHORT);
+    let (here, mut client) = Here::new();
     let id = new_id();
     assert_eq!(here.verdict(&mut client, id, 1, "later"), Verdict::Unknown);
     here.asks(&mut client, Some(1));
@@ -494,7 +471,7 @@ fn a_late_verdict_closes_the_question() {
 /// Its creator says no more, as one does that was killed.
 #[test]
 fn a_question_ends_with_its_time() {
-    let (here, mut client) = Here::that_waits(SHORT);
+    let (here, mut client) = Here::new();
     let refused = here.verdict(&mut client, new_id(), 1, "soon");
     assert_eq!(refused, Verdict::Refused);
     here.asks(&mut client, Some(2));
@@ -516,7 +493,7 @@ fn what_an_answer_says_is_kept_nowhere() {
         assert!(!view.contains(SECRET), "{view}");
     }
     here.end();
-    let files = files_in(here.home.path());
+    let files = files_in(here.server.home.path());
     assert!(files.iter().any(|file| file.ends_with("v2.sqlite3")));
     for file in files {
         let bytes = std::fs::read(&file).unwrap_or_default();
@@ -599,7 +576,7 @@ fn an_output_that_takes_more_than_looking_is_not_for_who_only_looks() {
             open.into()
         })
     };
-    let mut looker = Client::that_looks(&here.home.path().join("two").join(SOCKET));
+    let mut looker = Client::that_looks(&here.server.socket());
     looker.watch(here.session);
     let first = Echo::default().declare().flavors[0].outputs[0]
         .name

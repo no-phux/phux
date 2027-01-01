@@ -37,12 +37,6 @@ fn cargos() -> PathBuf {
     phux.into()
 }
 
-/// The Rust `phux` for a test that is about it: what runs before an update.
-pub fn rust_phux() -> PathBuf {
-    note("the Rust phux, on purpose");
-    cargos()
-}
-
 /// Write down for the judge, in `$PHUX_TEST_ASKED`, what this test has of Rust.
 pub fn note(what: &str) {
     use std::io::Write as _;

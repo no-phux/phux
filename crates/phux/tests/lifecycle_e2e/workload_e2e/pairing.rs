@@ -104,7 +104,7 @@ fn pair_enroll_ticket_failure_preserves_credentials_and_output() {
         assert!(!text(&out.stderr).contains(old));
         assert_eq!(std::fs::read(&tokens).unwrap(), before);
         assert!(
-            phux_server::auth::TokenStore::load(&tokens)
+            phux_edge::auth::TokenStore::load(&tokens)
                 .unwrap()
                 .verify(&bearer_bytes(old))
         );
@@ -129,7 +129,7 @@ fn pair_enroll_ticket_failure_preserves_credentials_and_output() {
     assert_eq!(next["enrollment_ticket"].as_str().unwrap().len(), 64);
     assert_ne!(next["token"], first["token"]);
     assert!(blocked_ticket.is_file(), "ticket was committed");
-    let store = phux_server::auth::TokenStore::load(&tokens).unwrap();
+    let store = phux_edge::auth::TokenStore::load(&tokens).unwrap();
     assert!(!store.verify(&bearer_bytes(old)));
     assert!(store.verify(&bearer_bytes(next["token"].as_str().unwrap())));
 

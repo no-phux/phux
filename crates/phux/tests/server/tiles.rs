@@ -2,7 +2,6 @@
 //! newest.
 
 use std::sync::Arc;
-use std::thread::JoinHandle;
 
 use phux_client_core::blocks::{OpenTab, Opening, Request};
 use phux_core::block::{BlockKey, CloseTarget, FlavorRef, PlaceAt, Side, TabKey};
@@ -12,44 +11,28 @@ use phux_protocol::ids::StreamId;
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::client::{BlockCall, Target, ViewOpen};
 use phux_protocol::v2::server::{DeliveryKind, EndWhy, Failed, Failure, ToClient};
-use phux_server::server::{JUDGES_WITHIN, SOCKET};
-use tempfile::TempDir;
-use tokio_util::sync::CancellationToken;
 
-use crate::cli::phux_at;
+use crate::beside::Beside;
+use crate::cli::phux;
 use crate::client::{Client, Newest, rand_bytes, same};
 use crate::life::{made, session, sh};
-use crate::server::run;
+use crate::server::Server;
 
 const BITMAP: &str = "toy.bitmap/1";
 
 /// A server that also has the creator `toy.board`, and a board on it.
 struct Here {
-    home: TempDir,
-    stop: CancellationToken,
-    thread: Option<JoinHandle<()>>,
+    _beside: Beside,
+    server: Server,
     session: SessionKey,
     board: BlockKey,
 }
 
-impl Drop for Here {
-    fn drop(&mut self) {
-        self.stop.cancel();
-        if let Some(thread) = self.thread.take() {
-            let ended = thread.join();
-            assert!(ended.is_ok() || std::thread::panicking());
-        }
-    }
-}
-
 impl Here {
     fn new() -> (Self, Client) {
-        let home = tempfile::tempdir().unwrap();
-        let stop = CancellationToken::new();
-        let (dir, stops) = (home.path().join("two"), stop.clone());
-        let thread =
-            std::thread::spawn(move || run(dir, Arc::new(Board::default()), stops, JUDGES_WITHIN));
-        let mut client = Client::new(&home.path().join("two").join(SOCKET));
+        let server = Server::new();
+        let beside = Beside::of(&server.socket(), Arc::new(Board::default()));
+        let mut client = Client::new(&server.socket());
         let session = session(&mut client, "work");
         let flavor = FlavorRef {
             creator: "toy.board".parse().unwrap(),
@@ -60,9 +43,8 @@ impl Here {
         let board = Opening::new(flavor, Board::options("one"));
         let open = Request::open_tab(session, None, &OpenTab::of(board));
         let here = Self {
-            home,
-            stop,
-            thread: Some(thread),
+            _beside: beside,
+            server,
             session,
             board: made(&client.done(&open)),
         };
@@ -70,7 +52,7 @@ impl Here {
     }
 
     fn joined(&self) -> Client {
-        let mut client = Client::new(&self.home.path().join("two").join(SOCKET));
+        let mut client = Client::new(&self.server.socket());
         client.watch(self.session);
         client
     }
@@ -259,8 +241,8 @@ fn a_kind_nobody_heard_of_is_read_into_a_file() {
     let client = here.joined();
     let board = client.mirror.view().unwrap().block(here.board).unwrap();
     let at = format!("@{}", board.alias.0);
-    let home = here.home.path();
-    let says = |args: &[&str]| phux_at(home, &home.join("two").join(SOCKET), args);
+    let home = here.server.home.path();
+    let says = |args: &[&str]| phux(&here.server, args);
     let told = says(&["snapshot", &at]);
     assert_eq!(told.code, Some(0), "{told:?}");
     assert!(told.out.starts_with("3 bytes of toy.bitmap/1"), "{told:?}");

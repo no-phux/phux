@@ -7,7 +7,6 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::SeqCst};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Condvar, Mutex};
-use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use phux_client_core::blocks::{OpenTab, Opening, Request};
@@ -24,13 +23,11 @@ use phux_resource::creator::{
     NewSnapshot, OpenView, OutputSpec, Refused, Repeat, Resume, Review, Size, SizeUnit, Start,
     StartFailed, StartSummary, Started, Stop, Tag, ViewFailed, ViewStart,
 };
-use phux_server::server::{JUDGES_WITHIN, SOCKET};
-use tempfile::TempDir;
-use tokio_util::sync::CancellationToken;
 
+use crate::beside::Beside;
 use crate::client::{Client, same};
 use crate::life::{command, made, session};
-use crate::server::run;
+use crate::server::Server;
 
 const FORMAT: &str = "film.picture/1";
 const PICTURE: usize = 100_000;
@@ -244,23 +241,12 @@ impl BlockIo for Run {
 
 /// A server with the film and 20 terminals.
 struct Here {
-    home: TempDir,
-    stop: CancellationToken,
-    thread: Option<JoinHandle<()>>,
+    _beside: Beside,
+    server: Server,
     session: SessionKey,
     film: Arc<Film>,
     block: BlockKey,
     shells: Vec<BlockKey>,
-}
-
-impl Drop for Here {
-    fn drop(&mut self) {
-        self.stop.cancel();
-        if let Some(thread) = self.thread.take() {
-            let ended = thread.join();
-            assert!(ended.is_ok() || std::thread::panicking());
-        }
-    }
 }
 
 impl Here {
@@ -274,12 +260,9 @@ impl Here {
             ticks: Mutex::default(),
             ticked: Condvar::new(),
         });
-        let home = tempfile::tempdir().unwrap();
-        let stop = CancellationToken::new();
-        let (dir, stops) = (home.path().join("two"), stop.clone());
-        let films = Arc::new(Films(film.clone()));
-        let thread = std::thread::spawn(move || run(dir, films, stops, JUDGES_WITHIN));
-        let mut client = Client::new(&home.path().join("two").join(SOCKET));
+        let server = Server::new();
+        let beside = Beside::of(&server.socket(), Arc::new(Films(film.clone())));
+        let mut client = Client::new(&server.socket());
         let session = session(&mut client, "work");
         let mut open =
             |what| made(&client.done(&Request::open_tab(session, None, &OpenTab::of(what))));
@@ -296,9 +279,8 @@ impl Here {
         };
         let block = open(Opening::new(flavor, none));
         Self {
-            home,
-            stop,
-            thread: Some(thread),
+            _beside: beside,
+            server,
             session,
             film,
             block,
@@ -306,13 +288,9 @@ impl Here {
         }
     }
 
-    fn socket(&self) -> PathBuf {
-        self.home.path().join("two").join(SOCKET)
-    }
-
     /// A client at the end of a line.
     fn joined(&self, line: Line) -> Client {
-        let mut client = Client::new(&line.to(&self.socket(), self.home.path()));
+        let mut client = Client::new(&line.to(&self.server.socket(), self.server.home.path()));
         client.watch(self.session);
         client
     }

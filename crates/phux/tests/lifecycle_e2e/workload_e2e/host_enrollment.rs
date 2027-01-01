@@ -114,7 +114,7 @@ fn assert_first_enrollment(
     assert_eq!(
         enrolled[0]["scopes"],
         serde_json::json!([
-            phux_server::workload::PAIRED_DEVICE_SCOPE,
+            phux_edge::workload::PAIRED_DEVICE_SCOPE,
             "observe@display",
             "observe@window"
         ])

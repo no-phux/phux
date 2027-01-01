@@ -215,7 +215,7 @@ fn send_refused(cli: &CliStore, to: &str) {
 
 /// Enroll `name` as `phux host ticket` and `phux host join` do.
 fn join(root: &Path, name: &str) {
-    use phux_server::workload::{WorkloadPaths, tickets};
+    use phux_edge::workload::{WorkloadPaths, tickets};
     let state = root.join("state/phux-lease-test");
     let paths = WorkloadPaths::with_overrides(
         Some(state.join("workload-ca.pem")),

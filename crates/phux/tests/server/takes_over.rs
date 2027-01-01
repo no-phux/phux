@@ -1,5 +1,5 @@
-//! Another program takes the place of this server while everything runs, the one
-//! that `just server-judge` judges. Whatever stops it there, all goes on.
+//! The server that is judged takes the place of the phux that people have while
+//! everything runs. Whatever stops it there, all goes on.
 //!
 //! It stops at a step that a file beside the socket names, in a development build
 //! alone (`blood/server/takeover.blood`).
@@ -14,7 +14,8 @@ use crate::crossing::{Crossing, asks, counts, listens, nothing_is_lost};
 use crate::guests::Host;
 use crate::line::Computer;
 use crate::person::configure;
-use crate::server::{Server, program_at, until, until_within};
+use crate::server::{Server, released_at, until, until_within};
+use crate::way_back::{copies, is};
 
 #[cfg(target_os = "linux")]
 mod alone;
@@ -30,32 +31,34 @@ const STEPS: [&str; 7] = [
     "read", "built", "copied", "tried", "edge", "store", "opened",
 ];
 
-/// The server of this repository in Rust, and where it is installed.
+/// The server of somebody who updates, and where it is installed.
 struct Site {
     server: Server,
     installed: PathBuf,
     new: PathBuf,
 }
 
-/// The phux of this repository, in a folder of a name that makes it a
-/// development build.
-fn install(home: &Path) -> Result<PathBuf, Box<dyn Error>> {
+/// The phux that is out, and the server that is judged, where both are there. The
+/// folder is one of a name that makes what is judged a development build.
+fn install(home: &Path) -> Result<Option<(PathBuf, PathBuf)>, Box<dyn Error>> {
+    let named = |key| std::env::var_os(key).map(PathBuf::from);
+    let (Some(old), Some(new)) = (named("PHUX_TEST_RELEASED"), named("PHUX_TEST_SERVER")) else {
+        return Ok(None);
+    };
     let installed = home.join("target/phux");
-    std::fs::create_dir(home.join("target"))?;
-    std::fs::copy(crate::runner::rust_phux(), &installed)?;
-    Ok(installed)
+    copies(&old, &installed)?;
+    Ok(Some((installed, new)))
 }
 
 impl Site {
     /// `None` when no other server is judged.
     fn new(config: &str) -> Result<Option<Self>, Box<dyn Error>> {
-        let Some(new) = std::env::var_os("PHUX_TEST_SERVER").map(PathBuf::from) else {
-            return Ok(None);
-        };
         let home = tempfile::tempdir()?;
         configure(home.path(), config)?;
-        let installed = install(home.path())?;
-        let server = Server::run_by(home, &installed);
+        let Some((installed, new)) = install(home.path())? else {
+            return Ok(None);
+        };
+        let server = Server::released(home, &installed);
         Ok(Some(Self {
             server,
             installed,
@@ -64,15 +67,12 @@ impl Site {
     }
 
     /// Install the other one, as `phux update` does.
-    fn update(&self, keeps_old: bool) -> std::io::Result<()> {
+    fn update(&self, keeps_old: bool) -> Tested {
         if keeps_old {
             let before = self.installed.with_file_name(".phux-update-backup");
-            std::fs::create_dir_all(&before)?;
-            std::fs::copy(&self.installed, before.join("phux"))?;
+            copies(&self.installed, &before.join("phux"))?;
         }
-        // A `phux` of this build has the other one serve that lies beside it.
-        let beside = self.installed.with_file_name("phux-test-server");
-        std::fs::copy(&self.new, beside).map(|_| ())
+        copies(&self.new, &self.installed)
     }
 
     /// The one that is kept takes so long to say that it can go on.
@@ -121,8 +121,7 @@ impl Site {
 
     /// Which program this process is now.
     fn is_the_new_one(&self) -> bool {
-        let exe = std::fs::read_link(format!("/proc/{}/exe", self.server.pid()));
-        exe.is_ok_and(|exe| exe.ends_with("phux-test-server"))
+        is(self.server.pid(), &self.new).unwrap()
     }
 
     fn stores(&self, starts: &str) -> usize {
@@ -289,7 +288,7 @@ fn without_the_old_one_everything_runs_on_beside_its_store() -> Tested {
         assert_eq!(again.code, Some(2), "{again:?}");
         site.stops("")?;
         assert!(site.server.end().success());
-        site.server = Server::run_by(
+        site.server = Server::released(
             std::mem::replace(&mut site.server.home, tempfile::tempdir()?),
             &site.installed,
         );
@@ -311,12 +310,6 @@ fn one_goes_back_to_the_one_that_ran_before() -> Tested {
     site.update(true)?;
     site.upgrade();
     assert!(site.is_the_new_one());
-    let beside = site.installed.with_file_name("phux-test-server");
-    let puts = |program: &Path| {
-        let next = beside.with_extension("new");
-        std::fs::copy(program, &next)?;
-        std::fs::rename(&next, &beside)
-    };
     let is_old = || {
         let exe = std::fs::read_link(format!("/proc/{}/exe", site.server.pid()));
         exe.is_ok_and(|exe| exe.to_string_lossy().ends_with(" (deleted)"))
@@ -326,7 +319,7 @@ fn one_goes_back_to_the_one_that_ran_before() -> Tested {
         shows(&site.server, &at, text);
     };
     for step in STEPS.into_iter().filter(|step| *step != "edge") {
-        puts(&site.new)?;
+        copies(&site.new, &site.installed)?;
         site.stops(&format!("{step} fails once"))?;
         site.upgrade_in_vain();
         types(step);
@@ -347,13 +340,13 @@ fn one_goes_back_to_the_one_that_ran_before() -> Tested {
 #[cfg(target_os = "linux")]
 #[test]
 fn a_guest_stays_while_the_store_of_before_can_not_be_used() -> Tested {
-    let Some(new) = std::env::var_os("PHUX_TEST_SERVER").map(PathBuf::from) else {
-        return Ok(());
-    };
     // What the session is called there: without the store nobody knows its name.
     for (step, called) in [("read fails", "went-on"), ("opened fails", "plan")] {
         let mut here = Computer::new()?;
-        here.program = install(here.home.path())?;
+        let Some((program, new)) = install(here.home.path())? else {
+            return Ok(());
+        };
+        (here.program, here.profile) = (program, Some("dev"));
         let mut host = Host::on(here)?;
         let pair = host.invites(&["plan", "--as", "Ana"]);
         let id = pair["enrollment_ticket_id"].as_str().ok_or("no id")?;
@@ -374,7 +367,7 @@ fn a_guest_stays_while_the_store_of_before_can_not_be_used() -> Tested {
             new.with_file_name("phux-edge"),
             program.with_file_name("phux-edge"),
         )?;
-        std::fs::copy(&new, program.with_file_name("phux-test-server"))?;
+        copies(&new, program)?;
         let stops = host.here.socket().with_extension("sock.stops");
         std::fs::write(&stops, step)?;
         host.here.does(&["upgrade"])?;
@@ -404,7 +397,7 @@ fn a_start_cut_off_anywhere_leaves_a_store_for_both() -> Tested {
     for step in ["copied", "tried", "store"] {
         assert!(site.server.end().success());
         site.stops(&format!("{step} dies"))?;
-        let died = program_at(site.installed.as_os_str(), site.server.home.path()).status()?;
+        let died = released_at(&site.installed, site.server.home.path()).status()?;
         assert!(!died.success(), "{step}: {died}");
         site.stops("")?;
         let mut is_first = true;
@@ -413,7 +406,7 @@ fn a_start_cut_off_anywhere_leaves_a_store_for_both() -> Tested {
                 assert!(site.server.end().success());
             }
             let home = std::mem::replace(&mut site.server.home, tempfile::tempdir()?);
-            site.server = Server::run_by(home, program);
+            site.server = Server::released(home, program);
             assert_eq!(blocks(&site), before, "{step}, {}", program.display());
         }
         assert_eq!(site.stores(".trying-"), 0, "{step}");

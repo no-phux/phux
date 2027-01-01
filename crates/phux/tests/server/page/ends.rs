@@ -5,12 +5,10 @@ use std::path::PathBuf;
 
 use nix::sys::signal::{Signal, kill};
 use nix::unistd::Pid;
-use phux_server::server::{Maker, SOCKET, serve};
-use tokio_util::sync::CancellationToken;
 
 use super::*;
 use crate::cli::phux_command;
-use crate::server::{in_this_thread, plain, runs};
+use crate::server::runs;
 
 /// What it says of itself is larger than any line may be.
 pub(super) const LONG: &str = "<!doctype html><title>empty</title><body><script>\
@@ -275,20 +273,14 @@ fn a_program_that_the_server_started_is_buried_after_an_upgrade() {
 /// What nobody here has a program for is somebody else's to start.
 #[test]
 fn whoever_asks_for_what_nobody_makes_reads_what_to_do() {
-    let home = tempfile::tempdir().unwrap();
-    let dir = home.path().join("two");
-    let stop = CancellationToken::new();
-    let _stops = stop.clone().drop_guard();
-    let mut config = plain(dir.clone(), stop);
-    // This program knows no such flag.
-    let ends = vec!["phux".into(), "--no-such-flag".into()];
-    config.programs = vec![Maker::new("acme.ends".parse().unwrap(), ends)];
-    std::thread::spawn(move || in_this_thread(serve(config)).unwrap());
-    let mut client = Client::new(&dir.join(SOCKET));
+    let server = Server::new();
+    // Where the program for pages wants its folder, so it can't begin.
+    std::fs::write(server.beside("pages"), "").unwrap();
+    let mut client = Client::new(&server.socket());
     let work = session(&mut client, "work");
     for (creator, says) in [
         ("acme.board", "Start the program that makes it"),
-        ("acme.ends", "was started and ended at once"),
+        (phux_page::CREATOR, "was started and ended at once"),
     ] {
         let mut opening = opening("http://a.invalid/");
         opening.block.made_by.creator = creator.parse().unwrap();

@@ -1,18 +1,17 @@
 //! What the server under test made of a 1.x store, next to what
-//! `phux_server::migrate` makes of it: every session, tab and block.
+//! the phux that is out makes of it: every session, tab and block.
 
 use std::os::unix::fs::{DirBuilderExt as _, MetadataExt as _};
 use std::path::Path;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::time::Duration;
 
-use phux_core::block::{Block, Opaque, Rows};
-use phux_core::{ResourceKey, Revision, SessionKey, Stamp};
-use phux_server::migrate::{Arrived, Standing, arrive};
-use phux_server::org_store::v2::Store;
-use rusqlite::{Connection, params};
+use phux_core::{ResourceKey, SessionKey};
+use rusqlite::types::ValueRef;
+use rusqlite::{Connection, OpenFlags, params};
 
 use super::*;
+use crate::way_back::copies;
 
 /// Where the server under test keeps what it has.
 fn new_store(here: &Computer) -> Result<PathBuf, Box<dyn Error>> {
@@ -30,82 +29,115 @@ fn new_store(here: &Computer) -> Result<PathBuf, Box<dyn Error>> {
     Err("no store".into())
 }
 
-/// Without what a start changes: a shell begins, and its block and session count that.
-fn plain_rows(mut rows: Rows) -> Rows {
-    for block in &mut rows.blocks {
-        block.run = None;
-        block.revision = Revision(0);
-    }
-    for session in &mut rows.sessions {
-        (session.revision, session.view) = (Revision(0), 0);
-    }
-    rows.receipts.clear();
-    rows.blocks.sort_by_key(|block| block.key);
-    rows.sessions.sort_by_key(|session| session.key);
-    rows.tabs.sort_by_key(|tab| tab.key);
-    rows
+/// Each row, by its table.
+type Tables = BTreeMap<&'static str, Vec<Vec<Value>>>;
+
+/// What a server made of a 1.x store.
+struct Made {
+    /// What it says of it.
+    along: Value,
+    rows: Tables,
 }
 
-fn options(store: &Store, block: &Block) -> Result<Option<Opaque>, Box<dyn Error>> {
-    Ok(store.payload(block.key)?.map(|payload| payload.options))
-}
+/// What is there after a start, without what that start changes: a shell begins,
+/// and its block and session count that.
+const ROWS: [(&str, &str); 5] = [
+    (
+        "meta",
+        "SELECT k, v FROM meta WHERE k IN ('host', 'intake', 'next_alias') ORDER BY k",
+    ),
+    (
+        "sessions",
+        "SELECT key, name, record FROM sessions ORDER BY key",
+    ),
+    (
+        "tabs",
+        "SELECT key, session, revision, record FROM tabs ORDER BY key",
+    ),
+    (
+        "blocks",
+        "SELECT key, alias, session, creator, flavor, record FROM blocks ORDER BY key",
+    ),
+    (
+        "payloads",
+        "SELECT block, options_format, options FROM payloads ORDER BY block",
+    ),
+];
 
 /// JSON may have its fields in another order.
-fn read(options: Option<&Opaque>) -> Result<Option<(String, Value)>, Box<dyn Error>> {
-    let read = |one: &Opaque| {
-        Ok::<_, serde_json::Error>((
-            one.format.to_string(),
-            serde_json::from_slice::<Value>(&one.bytes)?,
-        ))
-    };
-    Ok(options.map(read).transpose()?)
+fn value(of: ValueRef<'_>) -> Value {
+    match of {
+        ValueRef::Null => Value::Null,
+        ValueRef::Integer(n) => json!(n),
+        ValueRef::Real(n) => json!(n),
+        ValueRef::Text(bytes) | ValueRef::Blob(bytes) => {
+            let mut read = serde_json::from_slice(bytes).unwrap_or_else(|_| json!(bytes));
+            if let Some(fields) = read.as_object_mut() {
+                for counts in ["run", "revision", "view"] {
+                    fields.remove(counts);
+                }
+            }
+            read
+        }
+    }
 }
 
-/// Starts the server for the first time, ends it, and holds what it has to
-/// what Rust makes of the same store.
-fn begins_with_the_same(here: &Computer, expected: &Arrived) -> Tested {
-    let before = all_of_1x(here)?;
+fn rows(store: &Path) -> Result<Tables, Box<dyn Error>> {
+    let store = Connection::open_with_flags(store, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    let mut all = BTreeMap::new();
+    for (table, asks) in ROWS {
+        let mut asks = store.prepare(asks)?;
+        let columns = asks.column_count();
+        let found = asks.query_map([], |row| {
+            (0..columns).map(|n| Ok(value(row.get_ref(n)?))).collect()
+        })?;
+        all.insert(table, found.collect::<Result<_, _>>()?);
+    }
+    Ok(all)
+}
+
+/// Starts the server for the first time, and ends it.
+fn begins(here: &Computer) -> Result<Made, Box<dyn Error>> {
     here.does(&["server", "--ensure", "--no-seed"])?;
     let along = came(here)?;
     here.does(&["server", "stop", "--yes"])?;
+    let rows = rows(&new_store(here)?)?;
+    Ok(Made { along, rows })
+}
+
+/// It has the same as the other one.
+fn begins_with_the_same(here: &Computer, expected: &Made) -> Tested {
+    let before = all_of_1x(here)?;
+    let made = begins(here)?;
     assert_eq!(all_of_1x(here)?, before);
-    let wanted = expected.along;
-    assert_eq!(
-        along,
-        json!({
-            "sessions": wanted.sessions, "tabs": wanted.tabs, "panes": wanted.panes,
-            "left": { "elsewhere": wanted.elsewhere, "others": wanted.others },
-            "why_nothing": null,
-        })
-    );
-    let opened = Store::open(&new_store(here)?, Stamp(0))?;
-    for block in &expected.seed.rows.blocks {
-        let ours = options(&opened.store, block)?;
-        let theirs = expected.seed.payloads.get(&block.key).map(|p| &p.options);
-        assert_eq!(read(ours.as_ref())?, read(theirs)?, "{}", block.alias.0);
-    }
-    let (ours, theirs) = (
-        plain_rows(opened.model.into_rows()),
-        plain_rows(expected.seed.rows.clone()),
-    );
-    assert_eq!(
-        (ours.host, ours.intake, ours.next_alias),
-        (theirs.host, theirs.intake, theirs.next_alias)
-    );
-    assert_eq!(ours.sessions, theirs.sessions);
-    assert_eq!(ours.tabs, theirs.tabs);
-    assert_eq!(ours.blocks.len(), theirs.blocks.len());
-    for (ours, theirs) in ours.blocks.iter().zip(&theirs.blocks) {
-        assert_eq!(ours, theirs);
+    assert_eq!(made.along, expected.along);
+    for (table, _) in ROWS {
+        let (ours, theirs) = (&made.rows[table], &expected.rows[table]);
+        assert_eq!(ours.len(), theirs.len(), "{table}");
+        for (ours, theirs) in ours.iter().zip(theirs) {
+            assert_eq!(ours, theirs, "{table}");
+        }
     }
     Ok(())
 }
 
-fn rust_makes(here: &Computer) -> Result<Arrived, Box<dyn Error>> {
-    Ok(arrive(
-        &folder(here).join("v1.sqlite3"),
-        &Standing::default(),
-    )?)
+/// What the phux that is out makes of it on this computer, where nothing of that
+/// stays.
+fn released_makes(here: &mut Computer, released: &Path) -> Result<Made, Box<dyn Error>> {
+    let before = all_of_1x(here)?;
+    let judged = std::mem::replace(&mut here.program, here.home.path().join("released/phux"));
+    copies(released, &here.program)?;
+    here.profile = Some("dev");
+    let made = begins(here)?;
+    (here.program, here.profile) = (judged, None);
+    assert_eq!(all_of_1x(here)?, before);
+    let store = new_store(here)?;
+    fs::remove_dir_all(store.parent().ok_or("no folder")?)?;
+    Ok(made)
+}
+
+fn released() -> Option<PathBuf> {
+    std::env::var_os("PHUX_TEST_RELEASED").map(PathBuf::from)
 }
 
 fn store_of(here: &Computer) -> rusqlite::Result<Connection> {
@@ -195,21 +227,26 @@ fn odd_things(here: &Computer) -> Tested {
 }
 
 #[test]
-fn every_block_is_as_rust_makes_it() -> Tested {
+fn every_block_is_as_the_released_one_makes_it() -> Tested {
+    let Some(released) = released() else {
+        return Ok(());
+    };
     for (what, parts, is_odd) in [
         ("stable", STABLE, false),
         ("blood", BLOOD, false),
         ("odd", STABLE, true),
     ] {
-        let here = left_by(parts)?;
+        let mut here = left_by(parts)?;
         if is_odd {
             odd_things(&here)?;
         }
-        let expected = rust_makes(&here)?;
-        assert!(expected.along.panes > 8, "{what}");
+        let expected = released_makes(&mut here, &released)?;
+        let along = &expected.along;
+        assert!(along["panes"].as_u64() > Some(8), "{what}: {along}");
+        let others = along["left"]["others"].as_u64();
         assert!(
-            expected.along.others >= if is_odd { 3 } else { 1 },
-            "{what}"
+            others >= Some(if is_odd { 3 } else { 1 }),
+            "{what}: {along}"
         );
         begins_with_the_same(&here, &expected)?;
 
@@ -242,7 +279,10 @@ fn has_index(here: &Computer) -> bool {
 /// crashes, and nothing but that file says so.
 #[test]
 fn what_a_crash_left_in_the_second_file_comes_along() -> Tested {
-    let here = left_by(STABLE)?;
+    let Some(released) = released() else {
+        return Ok(());
+    };
+    let mut here = left_by(STABLE)?;
     let ran = tempfile::tempdir()?;
     let live = ran.path().join("v1.sqlite3");
     fs::rename(folder(&here).join("v1.sqlite3"), &live)?;
@@ -262,8 +302,11 @@ fn what_a_crash_left_in_the_second_file_comes_along() -> Tested {
 
     let looked = here.phux(&["preview-upgrade", "--json"])?;
     assert!(matches!(looked.code, Some(0 | 10)), "{looked:?}");
-    let expected = rust_makes(&here)?;
-    let named = |name: &str| expected.seed.rows.sessions.iter().any(|s| s.name == name);
+    let expected = released_makes(&mut here, &released)?;
+    let named = |name: &str| {
+        let text = json!(name.as_bytes());
+        expected.rows["sessions"].iter().any(|row| row[1] == text)
+    };
     assert!(named("zuletzt") && !named("leer"));
     begins_with_the_same(&here, &expected)?;
     assert!(!has_index(&here));

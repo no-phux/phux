@@ -1,22 +1,19 @@
 //! `phux resource`, and what `FLAVORS_READ` answers when a
-//! creator that is not a terminal is linked in.
+//! creator that is not a terminal is there too.
 
-use std::path::PathBuf;
 use std::sync::Arc;
-use std::thread::JoinHandle;
 
 use phux_client_core::blocks::{OpenTab, Request};
 use phux_creator_kit::toy::Echo;
 use phux_protocol::v2::client::{CreatorsRead, FlavorsRead};
 use phux_protocol::v2::server::ToClient;
-use phux_server::server::{JUDGES_WITHIN, SOCKET};
 use serde_json::Value;
-use tokio_util::sync::CancellationToken;
 
+use crate::beside::Beside;
 use crate::cli::{phux, with};
 use crate::client::Client;
 use crate::life::{command, made, session};
-use crate::server::{Server, run, until};
+use crate::server::{Server, until};
 
 /// Whose window sizes it, who types alone, and what a program in it serves.
 #[test]
@@ -161,52 +158,12 @@ fn a_block_can_be_waited_on() {
     assert_eq!(after.refusal().0, "unsupported_server");
 }
 
-/// A server with the terminal and `toy.echo`, so the answer cannot be a
-/// hard-coded terminal.
-struct WithEcho {
-    home: tempfile::TempDir,
-    stop: CancellationToken,
-    thread: Option<JoinHandle<()>>,
-}
-
-impl WithEcho {
-    fn new() -> Self {
-        let home = tempfile::tempdir().unwrap();
-        let dir = home.path().join("two");
-        let stop = CancellationToken::new();
-        let thread = std::thread::spawn({
-            let (dir, stop) = (dir.clone(), stop.clone());
-            move || run(dir, Arc::new(Echo::default()), stop, JUDGES_WITHIN)
-        });
-        until("a socket", || {
-            std::os::unix::net::UnixStream::connect(dir.join(SOCKET)).ok()
-        });
-        Self {
-            home,
-            stop,
-            thread: Some(thread),
-        }
-    }
-
-    fn socket(&self) -> PathBuf {
-        self.home.path().join("two").join(SOCKET)
-    }
-}
-
-impl Drop for WithEcho {
-    fn drop(&mut self) {
-        self.stop.cancel();
-        if let Some(thread) = self.thread.take() {
-            thread.join().unwrap();
-        }
-    }
-}
-
 #[test]
 fn flavors_and_creators_come_from_the_registry() {
-    let server = WithEcho::new();
+    // Beside the terminal, so the answer cannot be a hard-coded one.
+    let server = Server::new();
+    let _beside = Beside::of(&server.socket(), Arc::new(Echo::default()));
     let mut client = Client::new(&server.socket());
-    // The linked creator registers a moment after the socket listens.
     until("toy.echo", || {
         let answer = client.ask(|request_id| {
             CreatorsRead {
