@@ -16,6 +16,7 @@ use phux_protocol::wire::RemoteListenerSlot;
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize};
 
+use super::push::{Left, Push};
 use crate::audit::{Entry, Transport};
 use crate::auth::{ConnectionIdentity, Link};
 use crate::policy::{Authority, ConnectionGrant, Revocation};
@@ -294,6 +295,16 @@ pub enum ToServer {
         #[serde(deserialize_with = "said")]
         why: Option<String>,
     },
+    /// Whether what a phone wants to leave is of use.
+    Grant {
+        /// The number of the question.
+        ask: u64,
+        /// Whether it is.
+        grant: bool,
+        /// Why not, for a person.
+        #[serde(deserialize_with = "said")]
+        why: Option<String>,
+    },
     /// The config was read again.
     Config {
         /// The number of the question.
@@ -460,6 +471,18 @@ pub enum ToEdge {
         ask: u64,
         /// Nothing else can be asked.
         config: (),
+    },
+    /// Could something be posted to what a phone wants to leave?
+    Grant {
+        /// Comes back with the answer.
+        ask: u64,
+        /// What it would leave.
+        grant: Left,
+    },
+    /// Tell a phone that is away.
+    Push {
+        /// Which, and what.
+        push: Push,
     },
     /// Which blocks there are, once after the greeting.
     Blocks {

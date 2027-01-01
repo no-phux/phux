@@ -12,6 +12,7 @@ fn a_grant_is_bounded_and_its_gateway_is_https_or_loopback() {
     assert!(parse_grant(&value("http://push.example/push")).is_err());
     assert!(parse_grant(&value("ftp://push.example")).is_err());
     assert!(parse_grant(&value("https://user@push.example")).is_err());
+    assert!(parse_grant(&value(r"https://push.example/\r\nX: y")).is_err());
     assert!(parse_grant(br#"{"gateway":"https://x","grant":"short","host":"m"}"#).is_err());
     assert!(
         parse_grant(br#"{"gateway":"https://x","grant":"0123456789abcdef","host":""}"#).is_err()

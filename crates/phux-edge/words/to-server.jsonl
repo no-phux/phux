@@ -79,3 +79,6 @@
 {"to":"server","then":"taken","why":"the files can't be read, which is not nobody","line":"{\"ask\":6,\"paired\":null,\"starts\":null,\"why\":\"the registry is malformed\"}"}
 {"to":"server","then":"ends","why":"starts is missing","line":"{\"ask\":6,\"paired\":[],\"why\":null}"}
 {"to":"server","then":"ends","why":"why is missing","line":"{\"ask\":6,\"paired\":null,\"starts\":null}"}
+{"to":"server","then":"taken","why":"a phone may leave that","line":"{\"ask\":9,\"grant\":true,\"why\":null}"}
+{"to":"server","then":"taken","why":"and not that","line":"{\"ask\":9,\"grant\":false,\"why\":\"push gateway must be an https:// URL\"}"}
+{"to":"server","then":"ends","why":"why is missing","line":"{\"ask\":9,\"grant\":false}"}

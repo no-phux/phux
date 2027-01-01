@@ -205,6 +205,23 @@ which is `null` when it did not.
 | `{"computers": null, "ask": 3}` | `{"computers": […], "why": null, "ask": 3}`: what runs on each computer that is linked, or why it is away. It takes 3 s at most. Where there is too much for a line, the computers with the most are named without it, and `why` in each says so. |
 | `{"config": null, "ask": 4}` | It reads the config again, and links the computers that it names now: `{"config": true, "why": null, "ask": 4}`. |
 | `{"door": {"port_range": null, "linger_secs": 0}, "ask": 5}` | It opens a way in over QUIC for one `phux attach --ssh`, for paired devices that have its token: `{"door": {…}, "why": null, "ask": 5}`. Who may ask for it is up to `phuxd`. The token is for who asked alone, and never in a log. |
+| `{"grant": {…}, "ask": 9}` | `{"grant": true, "why": null, "ask": 9}`, or `false` and why nothing could be posted to that. |
+| `{"push": {"to": {…}, "waiting": 2, "working": 1}}` | It posts both counts there, once. There is no answer. |
+
+**Phones that are away.** A phone says with `host.away` where to post while its app is closed: `gateway`, `grant` (a secret)
+and `host`. `phuxd` asks with `grant` whether that is of use, and gives the phone the `why` if not. It keeps what the
+phone left in its store, next to who left it, and never prints it. Whom to tell, and when, is up to `phuxd`, as
+[`absent.rs`](../phux-server/src/server/absent.rs) has it:
+
+- Every 5 s it compares both counts with what it last sent for each device, and says `push` only where they differ.
+- Nothing goes to a device while the connection on which it said that is there. When it comes back and goes again, it is
+  told anew.
+- Whoever left it must still be able to ask for it now. `phuxd` asks who is `paired`. Whoever is not among them, or may
+  not approve any more, is forgotten. While the answer is `null`, nothing is sent and nobody is forgotten.
+
+Two counts are all that leaves this computer. No other field can be said, so no name, question or text of a pane gets
+into a push, or into the log of one. Whether this computer may post at all is in the administrator's policy, which the
+edge reads each time. So `phuxd` needs an edge too where a device left something and nobody listens.
 
 ## What stays fixed
 

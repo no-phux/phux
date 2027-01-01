@@ -27,6 +27,7 @@ use super::guest;
 use super::hands::{self, Astray};
 use super::hear::{Deaf, Heard, Lines};
 use super::out::Whose;
+use super::push::pushes;
 use super::seen::Seen;
 use super::words::{ToEdge, ToServer, Who};
 use crate::audit::{self, Transport};
@@ -305,6 +306,8 @@ impl Edge {
                 ToEdge::Paired { ask, .. } => self.says_paired(ask),
                 ToEdge::Computers { ask, .. } => self.says_computers(ask),
                 ToEdge::Door { ask, door } => self.opens(ask, &door).await,
+                ToEdge::Grant { ask, grant } => self.says_grant(ask, &grant).await,
+                ToEdge::Push { push } => pushes(&push),
                 ToEdge::Config { ask, .. } => self.follows(ask).await,
                 // It always comes with a descriptor.
                 ToEdge::Carry(_) => {}
