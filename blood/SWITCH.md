@@ -6,6 +6,11 @@ The switch goes out when the list is empty.
 
 It has two steps, each on its own word of the owner: `next` alone first, then `stable`.
 
+## To be made
+
+- Missions as a plugin, off by default: a program of its own that has only what phux gives every program. The 30 tests that
+  `tools/src/blood/cli-judge.toml` names for it pass then, or go with a word why.
+
 ## To be seen
 
 - Every change to the server, the edge or the command line in Rust that came to main after this port was cut has its
@@ -57,4 +62,4 @@ It has two steps, each on its own word of the owner: `next` alone first, then `s
 
 ## Decided by the owner, not by a commit
 
-Whether an Intel Mac gets no phux any more, what becomes of missions, and the word to switch, for each of the two steps.
+Whether an Intel Mac gets no phux any more, and the word to switch, for each of the two steps.
