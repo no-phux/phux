@@ -78,6 +78,9 @@ jobs:
         uses: ./.github/actions/blood-engine
         with:
           github-token: ${{ github.token }}
+      # Some tests attach, whichever program they judge.
+      - &client
+        run: bun tools/main.ts blood-client "${XDG_CACHE_HOME:-$HOME/.cache}/phux/blood" "$GHOSTTY_DIR/bin/bphux"
       # As for the judges of a push.
       - run: |
           sudo apt-get install -y --no-install-recommends bubblewrap sway dbus at-spi2-core
@@ -115,6 +118,7 @@ jobs:
       - *bun
       - *program
       - *engine
+      - *client
       - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
       - run: |
           export BPHUX="$GHOSTTY_DIR/bin/bphux" PHUX_TEST_CLI="$RUNNER_TEMP/programs/phux" PHUX_TEST_EDGE="$RUNNER_TEMP/programs/phux-edge"
