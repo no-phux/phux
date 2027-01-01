@@ -40,10 +40,8 @@ jobs:
         with:
           phase: ${{ matrix.phase }}
 
-  # Simulator and unsigned device bundles, driver tests, bridge checks and the
-  # same-source CLI share one toolchain. Both transport journeys then reuse
-  # the simulator bundle with zero recompilation. Neither target keeps a cache;
-  # the repository's caches have to fit in GitHub's 10 GB.
+  # The simulator bundle and the same-source CLI. Both transport journeys reuse
+  # them with zero recompilation.
   ios-native:
     name: ios-native-simulator
     if: inputs.hosts == 'macos'
@@ -57,7 +55,7 @@ jobs:
       - name: Toolchains
         run: |
           bun tools/main.ts setup-rust core
-          rustup target add aarch64-apple-ios-sim aarch64-apple-ios
+          rustup target add aarch64-apple-ios-sim
       # Sets GHOSTTY_DIR for the Mac, which the dev server below links.
       # The phone uses the same compiler to build libBloodPhone.
       - uses: ./.github/actions/blood-engine
@@ -103,15 +101,6 @@ jobs:
           fi
           grep -Fxq '## Blood (MIT)' "$app/THIRD-PARTY-NOTICES.txt"
           bash packaging/check-engine-notice.sh "$app/THIRD-PARTY-NOTICES.txt" "$app/PhuxRune"
-      - name: Test native tailnet trust, SSH and cancellation
-        run: |
-          helper="$RUNNER_TEMP/ios-simulator/tailnet"
-          xcrun --sdk macosx swift test --package-path "$helper/package" \
-            --scratch-path "$helper/test-build" --cache-path "$helper/cache" \
-            --config-path "$helper/config" --security-path "$helper/security" \
-            --manifest-cache local --disable-keychain --disable-netrc --force-resolved-versions \
-            --sdk "$(xcrun --sdk macosx --show-sdk-path)" --triple arm64-apple-macosx26.0 \
-            --jobs 8
       - name: Stage the qualification bundle
         run: |
           # `cargo xtask ios build` produced this checkout's driver above.
@@ -143,8 +132,26 @@ jobs:
             ${{ runner.temp }}/ios-simulator/Phux*.app
           if-no-files-found: warn
           retention-days: 14
-      # The device target cannot reuse simulator objects, but it does reuse
-      # this runner's checkout, toolchains, Cargo home and host-built xtask.
+
+  # The unsigned device bundle and the host tests of its tailnet package. It reuses no
+  # simulator object, and no journey waits for it.
+  ios-device:
+    name: ios-device
+    if: inputs.hosts == 'macos'
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-bun
+      - name: Toolchains
+        run: |
+          bun tools/main.ts setup-rust core
+          rustup target add aarch64-apple-ios
+      - uses: ./.github/actions/blood-engine
+        with:
+          github-token: ${{ github.token }}
       - name: Build and lint the unsigned device bundle
         env: *lint
         run: |
@@ -154,6 +161,15 @@ jobs:
         env:
           BUILD: ios-device
         run: *check-phone
+      - name: Test native tailnet trust, SSH and cancellation
+        run: |
+          helper="$RUNNER_TEMP/ios-device/tailnet"
+          xcrun --sdk macosx swift test --package-path "$helper/package" \
+            --scratch-path "$helper/test-build" --cache-path "$helper/cache" \
+            --config-path "$helper/config" --security-path "$helper/security" \
+            --manifest-cache local --disable-keychain --disable-netrc --force-resolved-versions \
+            --sdk "$(xcrun --sdk macosx --show-sdk-path)" --triple arm64-apple-macosx26.0 \
+            --jobs 8
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -167,15 +183,18 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
-  # One journey at a time, each with its own simulator, server and evidence: two
-  # simulators at once are too much for this Mac. In one job, so that they wait
-  # for a runner once.
+  # Each journey has its own Mac, simulator, server and evidence: two simulators
+  # at once are too much for one.
   ios-qualify:
-    name: ios-qualify
+    name: ios-qualify (${{ matrix.transport }})
     needs: ios-native
     if: inputs.hosts == 'macos'
+    strategy:
+      fail-fast: false
+      matrix:
+        transport: [quic, wss]
     runs-on: macos-26
-    timeout-minutes: 45
+    timeout-minutes: 30
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -186,22 +205,20 @@ jobs:
           mkdir -p "$RUNNER_TEMP/ios-simulator"
           ditto -x -k "$RUNNER_TEMP/ios-qualify-bundle/PhuxRune.app.zip" "$RUNNER_TEMP/ios-simulator"
           chmod +x "$RUNNER_TEMP/ios-qualify-bundle/phux" "$RUNNER_TEMP/ios-qualify-bundle/xtask"
-      - name: Qualify Blood over both transports
+      - name: Qualify Blood over one transport
         shell: bash
+        env:
+          TRANSPORT: ${{ matrix.transport }}
         run: |
           bundle="$RUNNER_TEMP/ios-qualify-bundle"
           app="$(find "$RUNNER_TEMP/ios-simulator" -maxdepth 1 -name 'Phux*.app' -print -quit)"
-          status=0
-          for lane in quic wss; do
-            "$bundle/xtask" ios qualify \
-              --app "$app" --phux "$bundle/phux" --transport "$lane" \
-              --out "$RUNNER_TEMP/ios-qualification/$lane" || status=1
-          done
-          exit "$status"
+          "$bundle/xtask" ios qualify \
+            --app "$app" --phux "$bundle/phux" --transport "$TRANSPORT" \
+            --out "$RUNNER_TEMP/ios-qualification/$TRANSPORT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: qualification-ios-native-journeys
+          name: qualification-ios-native-journeys-${{ matrix.transport }}
           path: ${{ runner.temp }}/ios-qualification
           if-no-files-found: warn
           retention-days: 14
