@@ -83,13 +83,38 @@ pub fn way(socket: i32, patience: u64, name: str = "phux") -> Line needs { Io } 
     l
 }
 
-/// The same through the socket of an attach to another computer, with its server greeted.
+/// The same at the socket that an attach has for its commands, with the server greeted. What is there may be the edge, which
+/// says first how it went, or the server itself, which says nothing before it is greeted.
 pub fn at_door(path: str, patience: u64) -> Line needs { Io } fails { Trouble } {
     let fd = try { std.sys.Unix.connect(path)? } catch { e => fail .Unreached { kind: e.kind, why: in_words(e) } }
-    let l = way(std.os.into_raw(move fd), patience)?
-    l.enter()?
+    let l = at_edge(std.os.into_raw(move fd), patience)
+    match try l.meets() { .Ok(_) => l, .Err(why) => { l.close(); fail why } }
+}
+
+/// At this end of a socket there may be the edge.
+pub fn at_edge(socket: i32, patience: u64) -> Line {
+    let l = fresh(socket, .None, patience, "phux")
+    l.is_way = true
     l
 }
+
+pub fn Line.meets(mut l: Line) needs { Io } fails { Trouble } {
+    l.says_hello()?
+    // Another computer may take longer to reach than a server takes to answer.
+    let end = if l.patience == 0 { 0u64 } else { std.sys.Clock.now() + std.num.max(l.patience, REACHES_WITHIN) }
+    while l.came.is_empty() {
+        let now = std.sys.Clock.now()
+        if end > 0 && now >= end { fail .Silent(std.num.max(l.patience, REACHES_WITHIN)) }
+        let left: i32 = if end == 0 { -1 } else { ((end - now) / phux.MS + 1).to_i32() }
+        if l.ready(left) is .Came { l.take()? }
+    }
+    // No frame begins with this byte: it would be too long.
+    if l.came.view_of()[0] == '\n' { let _ = l.words()? }
+    l.is_welcome()?
+    l.is_way = false
+}
+
+priv const REACHES_WITHIN: u64 = 30 * phux.SECOND
 
 /// Goes on to a computer that the server at the end of it has linked. Before it is greeted.
 pub fn Line.on_to(mut l: Line, computer: str) needs { Io } fails { Trouble } {
@@ -131,11 +156,19 @@ priv fn Line.words(mut l: Line) -> str needs { Io } fails { Trouble } {
 priv const LONGEST_WORDS: u64 = 65536
 
 priv fn Line.greet(mut l: Line) needs { Io } fails { Trouble } {
+    l.says_hello()?
+    l.is_welcome()?
+}
+
+priv fn Line.says_hello(mut l: Line) needs { Io } fails { Trouble } {
     if (try l.send(client.Hello.new(l.name))) is .Err(why) {
         // What the edge said before it ended is still to be read.
         if l.is_way { let _ = l.soon()? }
         fail why
     }
+}
+
+priv fn Line.is_welcome(mut l: Line) needs { Io } fails { Trouble } {
     let first = l.soon()?
     match first {
         .HelloOk(hello) => { l.hello = hello.clone() },
