@@ -54,31 +54,33 @@ fi
 # The man page and the shell completions are the same for both arches:
 # render them with the binary this host can run. A completion script asks
 # the installed binary for candidates at Tab time, so it holds no arch.
+# Without them there is no package: nobody would notice it in a release.
 # Debian's zsh reads vendor-completions, Fedora's site-functions.
-man_entry=""
-completion_entries=""
 host_stem="phux-${tag}-$(uname -m)-unknown-linux-gnu"
-if [[ -f "$dist/$host_stem.tar.gz" ]]; then
-  tar -xzf "$dist/$host_stem.tar.gz" -C "$work"
-  if "$work/$host_stem/phux" man >"$work/phux.1" 2>/dev/null; then
-    man_entry="  - { src: $work/phux.1, dst: /usr/share/man/man1/phux.1 }"
+[[ -f "$dist/$host_stem.tar.gz" ]] || die "$dist/$host_stem.tar.gz is missing"
+tar -xzf "$dist/$host_stem.tar.gz" -C "$work"
+# rendered FILE WORD...: what phux prints for these words.
+rendered() {
+  if ! "$work/$host_stem/phux" "${@:2}" >"$1" || [[ ! -s $1 ]]; then
+    die "$host_stem does not print \`phux ${*:2}\`"
   fi
-  for shell in bash zsh fish; do
-    "$work/$host_stem/phux" completion "$shell" >"$work/phux.$shell" 2>/dev/null || continue
-    case $shell in
-      bash) dsts=("/usr/share/bash-completion/completions/phux:") ;;
-      zsh) dsts=("/usr/share/zsh/vendor-completions/_phux:deb" "/usr/share/zsh/site-functions/_phux:rpm") ;;
-      fish) dsts=("/usr/share/fish/vendor_completions.d/phux.fish:") ;;
-    esac
-    for dst in "${dsts[@]}"; do
-      only="${dst#*:}"
-      completion_entries+="  - { src: $work/phux.$shell, dst: ${dst%%:*}${only:+, packager: $only} }"$'\n'
-    done
+}
+rendered "$work/phux.1" man
+man_entry="  - { src: $work/phux.1, dst: /usr/share/man/man1/phux.1 }"
+completion_entries=""
+for shell in bash zsh fish; do
+  rendered "$work/phux.$shell" completion "$shell"
+  case $shell in
+    bash) dsts=("/usr/share/bash-completion/completions/phux:") ;;
+    zsh) dsts=("/usr/share/zsh/vendor-completions/_phux:deb" "/usr/share/zsh/site-functions/_phux:rpm") ;;
+    fish) dsts=("/usr/share/fish/vendor_completions.d/phux.fish:") ;;
+  esac
+  for dst in "${dsts[@]}"; do
+    only="${dst#*:}"
+    completion_entries+="  - { src: $work/phux.$shell, dst: ${dst%%:*}${only:+, packager: $only} }"$'\n'
   done
-fi
-[[ -n $man_entry ]] || phux_warn "no man page: $host_stem could not render one"
+done
 completion_entries="${completion_entries%$'\n'}"
-[[ -n $completion_entries ]] || phux_warn "no shell completions: $host_stem could not render them"
 
 for pair in x86_64:amd64 aarch64:arm64; do
   target="${pair%%:*}-unknown-linux-gnu"
