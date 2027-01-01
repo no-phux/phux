@@ -143,13 +143,14 @@ fn command(home: &Path, socket: &Path) -> Command {
     command
 }
 
-fn command_env(home: &Path, socket: &Path) -> [(&'static str, PathBuf); 5] {
+fn command_env(home: &Path, socket: &Path) -> [(&'static str, PathBuf); 6] {
     [
         ("HOME", home.to_owned()),
         ("PATH", "/usr/bin:/bin:/run/current-system/sw/bin".into()),
         ("SHELL", "/bin/sh".into()),
         ("PHUX_SOCKET", socket.to_owned()),
         ("PHUX_SSH", home.join("ssh")),
+        ("PHUX_NO_AUTO_LISTEN", "1".into()),
     ]
 }
 

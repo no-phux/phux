@@ -28,7 +28,6 @@ fn two_free() -> Result<(SocketAddr, SocketAddr), Box<dyn Error>> {
 /// Its 2.0 server, with the port `own`.
 fn serves(hub: &Computer, own: &str) -> std::io::Result<Child> {
     hub.command(&["server", "--session", "work", "--quic", own])
-        .env("PHUX_NO_AUTO_LISTEN", "1")
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
