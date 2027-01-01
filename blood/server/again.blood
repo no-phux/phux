@@ -26,9 +26,21 @@ pub fn Host.run_again(mut h: Host, i: u64, ask: client.Apply, op: wire.OpRunAgai
     let trial = edge.Asked { op: ask.op.clone(), options: [] }
     edge.check(trial, h.m, h.clients[i].caller, h.clients[i].viewer)?
     if state.may_be_running(row) { fail edge.No.new(.PreconditionFailed, "still_running", "it is still running") }
+    let (caller, viewer) = (h.clients[i].caller.clone(), h.clients[i].viewer.clone())
+    h.may_open_again(i, row, op)?
+    h.would_change(caller, viewer.rights, .Op(ask.op.clone())) catch { why => {
+        if why is .CreatorAway(_) { if h.waits_for_programs(i, ask)? { return } }
+        fail edge.No.refused(why, h.m, viewer, h.at)
+    } }
     if h.clients[i].calls >= MOST_CALLS { fail too_many() }
     h.clients[i].calls += 1
     h.review(Review { block: op.block, revision: row.revision, client: .Some(h.clients[i].id), ask: .Some(ask.clone()), op: op.clone() })
+}
+
+/// Other options make it a new one: a right on what it was says nothing of what it will be.
+priv fn Host.may_open_again(h: Host, i: u64, row: wire.Block, op: wire.OpRunAgain) fails { edge.No } {
+    let .Some(need) = h.need_to_open(row.made_by) else { return }
+    if h.lacks_on(i, need, state.On.block(row, op.options_digest is .Some(_)), "open that") is .Some(no) { fail no }
 }
 
 /// The server begins what an earlier one had running.
@@ -84,9 +96,7 @@ pub fn Host.start_reviewed(mut h: Host, review: Review, said: creator.Reviewed) 
     let .Some(i) = h.at(client) else { return }
     let _ = h.seen_block(i, wire.BlockRef { host: h.m.host, block: review.block })?
     if said.needs_owner { h.clients[i].may_start(row)? }
-    // Other options make it a new one: a right on what it was says nothing of what it will be.
-    let on = state.On.block(row, review.op.options_digest is .Some(_))
-    if h.need_to_open(row.made_by) is .Some(need) { if h.lacks_on(i, need, on, "open that") is .Some(no) { fail no } }
+    h.may_open_again(i, row, review.op)?
     let (caller, viewer) = (h.clients[i].caller.clone(), h.clients[i].viewer.clone())
     let then: Then = .Client { client, request_id: ask.request_id }
     h.change_as(ask.operation, caller, viewer.rights, .Op(op), beside, then) catch { why => fail edge.No.refused(why, h.m, viewer, h.at) }
