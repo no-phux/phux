@@ -36,8 +36,12 @@ const MACOS_BUDGET = [
   "nix-package.yml build on macos-26 | pull_request, push branches main, schedule 0 */6 * * *, workflow_dispatch",
   // The second schedule builds only when GitHub dropped the first: still one build in four hours.
   "next.yml cli → build-cli.yml mac on xcode-27 | schedule 17 */4 * * * 57 */4 * * *, workflow_dispatch",
-  // Skipped but for the blood channel, in both callers.
+  // Skipped for a numbered release.
   "next.yml cli → build-cli.yml mac-upgrade on xcode-27 | schedule 17 */4 * * * 57 */4 * * *, workflow_dispatch",
+  // Only when something in the desktop app has changed since the last one.
+  "next.yml desk → desk-build.yml mac on macos-26 | schedule 17 */4 * * * 57 */4 * * *, workflow_dispatch",
+  "next.yml desk-proof → desk-proof.yml mac on macos-26 | schedule 17 */4 * * * 57 */4 * * *, workflow_dispatch",
+  "next.yml desk-proof → desk-proof.yml mac on macos-26 | schedule 17 */4 * * * 57 */4 * * *, workflow_dispatch",
   // By hand, one at a time.
   "phone-proof.yml app on macos-26 | workflow_dispatch",
   "phone-proof.yml library on macos-26 | workflow_dispatch",

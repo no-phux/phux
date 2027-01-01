@@ -221,10 +221,11 @@ jobs:
         name: Take the phux of a commit on main with the same Rust
         id: same
         if: >-
-          inputs.channel == 'blood' && !inputs.built && hashFiles('tools/src/blood/same-rust.ts') != ''
+          inputs.channel != 'stable' && !inputs.built && hashFiles('tools/src/blood/same-rust.ts') != ''
         env:
+          CHANNEL: ${{ inputs.channel }}
           GH_TOKEN: ${{ github.token }}
-        run: bun tools/main.ts blood-same-rust take "$TARGET" target/release/phux "$GHOSTTY_DIR/bin/bphux" "$GHOSTTY_DIR/web/phux.page"
+        run: bun tools/main.ts blood-same-rust take "$TARGET" target/release/phux "$GHOSTTY_DIR/bin/bphux" "$GHOSTTY_DIR/web/phux.page" "$CHANNEL"
       - &same-rust
         if: steps.same.outputs.run != ''
         run: echo "SAME_RUST=true" >> "$GITHUB_ENV"
@@ -277,7 +278,7 @@ jobs:
 
       - &size
         name: Compare the size with the build that is out
-        if: inputs.channel == 'blood' && hashFiles('tools/src/blood/size.ts') != ''
+        if: inputs.channel != 'stable' && hashFiles('tools/src/blood/size.ts') != ''
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: bun tools/main.ts blood-size "phux-$ID-$TARGET.tar.gz"
@@ -293,8 +294,10 @@ jobs:
       - &upgrades
         name: Upgrade the servers that people have
         if: >-
-          inputs.channel == 'blood' && env.TARGET != 'aarch64-unknown-linux-gnu' &&
+          inputs.channel != 'stable' && env.TARGET != 'aarch64-unknown-linux-gnu' &&
           (!inputs.sign || runner.os != 'macOS' || env.KEYLESS) && hashFiles('tools/src/blood/upgrades.ts') != ''
+        env:
+          CHANNEL: ${{ inputs.channel }}
         run: |
           set -euo pipefail
           # The verb is only in a phux that has the 2.0 server.
@@ -310,7 +313,7 @@ jobs:
             "$@"
           }
           mkdir .people
-          HOME="$PWD/.people" again sh scripts/install.sh --channel blood --no-service --no-repo --no-modify-path --install-dir "${out%/*}"
+          HOME="$PWD/.people" again sh scripts/install.sh --channel "$CHANNEL" --no-service --no-repo --no-modify-path --install-dir "${out%/*}"
           build="$("$out" --version)"
           # BLOOD was the channel's branch before main, and all of its builds come before main's.
           again git fetch -q --no-tags --depth=513 origin main +refs/heads/BLOOD:refs/remotes/origin/BLOOD
@@ -335,7 +338,7 @@ jobs:
       # A landing takes what a candidate has passed here.
       - name: Compare how soon a typed letter is seen
         if: >-
-          inputs.channel == 'blood' && !inputs.built && env.TARGET == 'x86_64-unknown-linux-gnu' &&
+          inputs.channel != 'stable' && !inputs.built && env.TARGET == 'x86_64-unknown-linux-gnu' &&
           hashFiles('tools/src/blood/echo.ts') != ''
         env:
           GH_TOKEN: ${{ github.token }}
@@ -469,7 +472,7 @@ jobs:
   mac-upgrade:
     name: upgrade aarch64-apple-darwin
     needs: mac
-    if: inputs.channel == 'blood' && inputs.sign && !inputs.built
+    if: inputs.channel != 'stable' && inputs.sign && !inputs.built
     runs-on: xcode-27
     defaults: *bash
     timeout-minutes: 10
